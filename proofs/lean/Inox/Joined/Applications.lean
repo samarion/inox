@@ -10458,11 +10458,11 @@ theorem setForall_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
     · cases hi
 
 open Eo SmtEval Smtm in
-/-- What the clauses of the typings read of the script `r`: its base clauses and definitions, and
-the terms of its facts. -/
+/-- What the clauses of the typings read of the script `r`: the definitions among its base clauses
+and those of its fresh symbols, and the terms of these and of its facts. -/
 def typedScan (r : TermSteps) : Inox.TypedTerms.Scan :=
-  Inox.TypedTerms.scanOf ((Inox.Extend.extend r.base r.fresh).map __eo_to_smt)
-    (r.facts.map __eo_to_smt) []
+  let Cs := (Inox.Extend.extend r.base r.fresh).map __eo_to_smt
+  Inox.TypedTerms.scanOf Cs (Cs ++ r.facts.map __eo_to_smt) []
 
 open Eo SmtEval Smtm in
 /-- The typed terms of the query of `r`, which the link `L` gives it from the input `R`: its
@@ -10475,11 +10475,19 @@ def typedRefs (R : InputRead) (r : TermSteps) (L : Link) : List Inox.TypedTerms.
       | _ => none).eraseDups
 
 open Eo SmtEval Smtm in
+/-- How many steps the clauses of the typings take from the terms `rs`: as many as their types are
+deep, and as the script has selections and definitions to follow. They end where no step gives a
+new term. -/
+def typedDepth (sc : Inox.TypedTerms.Scan) (rs : List Inox.TypedTerms.TRef) : Nat :=
+  (rs.map fun r => tyDepth r.T).foldr max 0 + sc.sels.length + sc.defs.length
+
+open Eo SmtEval Smtm in
 /-- The clauses that the types of the variables of the input give of the terms of the query
 (`Inox.TypedTerms.typingClauses`). -/
 def typedVarsX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   Inox.TypedTerms.typingClauses (dataOf r) R.ctors R.sorts (L.sig R).ctors
-    (Inox.TypedTerms.typingLeaf (dataOf r) (sigsR r) L.tys) 32 (typedScan r) (typedRefs R r L)
+    (Inox.TypedTerms.typingLeaf (dataOf r) (sigsR r) L.tys)
+    (typedDepth (typedScan r) (typedRefs R r L)) (typedScan r) (typedRefs R r L)
 
 open Eo SmtEval Smtm in
 /-- The clauses of `typedVarsX` hold in the models of the base clauses and definitions of the script
@@ -10504,7 +10512,7 @@ theorem typedVarsX_hold {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program}
       obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
       exact hsat.2 t ht)
     (fun _ h => absurd h List.not_mem_nil)
-    (Inox.TypedTerms.queryRefs_hold hO hTW hV hvars _) 32
+    (Inox.TypedTerms.queryRefs_hold hO hTW hV hvars _) _
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of

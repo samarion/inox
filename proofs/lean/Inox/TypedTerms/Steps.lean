@@ -931,12 +931,55 @@ end Sound
 
 /-! ## The steps of the steps -/
 
-/-- Two terms of a type are the same, as far as the search for the steps tells: it takes one of
-them only. -/
+/-- The type environments `a` and `b` are the same. -/
+def tenvBeq : List TypeBinding → List TypeBinding → Bool
+  | [], [] => true
+  | .TypeBinding x T e :: a, .TypeBinding y U e' :: b =>
+    decide (x = y) && tyBeq T U && tenvBeq e e' && tenvBeq a b
+  | _, _ => false
+
+theorem tenvBeq_eq : ∀ {a b : List TypeBinding}, tenvBeq a b = true → a = b
+  | [], [], _ => rfl
+  | .TypeBinding x T e :: a, .TypeBinding y U e' :: b, h => by
+    simp only [tenvBeq, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨rfl, hT⟩, he⟩, hab⟩ := h
+    rw [tyBeq_eq _ _ hT, tenvBeq_eq he, tenvBeq_eq hab]
+  | [], _ :: _, h | _ :: _, [], h => by simp [tenvBeq] at h
+
+/-- The variables `c` and `c'` of a context are the same. -/
+def CVar.same (c c' : CVar) : Bool :=
+  decide (c.x = c'.x) && LK.eqB c.k c'.k && tyBeq c.T c'.T && tyBeq c.A c'.A &&
+    decide (c.t = c'.t)
+
+theorem CVar.same_eq {c c' : CVar} (h : c.same c' = true) : c = c' := by
+  cases c; cases c'
+  simp only [CVar.same, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨rfl, hk⟩, hT⟩, hA⟩, rfl⟩ := h
+  rw [LK.eqB_eq _ _ hk, tyBeq_eq _ _ hT, tyBeq_eq _ _ hA]
+
+/-- The contexts `a` and `b` are the same. -/
+def ctxBeq : List CVar → List CVar → Bool
+  | [], [] => true
+  | c :: a, c' :: b => c.same c' && ctxBeq a b
+  | _, _ => false
+
+theorem ctxBeq_eq : ∀ {a b : List CVar}, ctxBeq a b = true → a = b
+  | [], [], _ => rfl
+  | c :: a, c' :: b, h => by
+    simp only [ctxBeq, Bool.and_eq_true] at h
+    rw [CVar.same_eq h.1, ctxBeq_eq h.2]
+  | [], _ :: _, h | _ :: _, [], h => by simp [ctxBeq] at h
+
+/-- The typed terms `r` and `r'` are the same. -/
 def TRef.same (r r' : TRef) : Bool :=
-  decide (r.z = r'.z) && tyBeq r.T r'.T &&
-    decide (r.ctx.map (fun c => (c.x, c.t)) = r'.ctx.map fun c => (c.x, c.t)) &&
-    decide (r.tenv.length = r'.tenv.length)
+  decide (r.z = r'.z) && LK.eqB r.k r'.k && tyBeq r.T r'.T && tyBeq r.A r'.A &&
+    ctxBeq r.ctx r'.ctx && tenvBeq r.tenv r'.tenv
+
+theorem TRef.same_eq {r r' : TRef} (h : r.same r' = true) : r = r' := by
+  cases r; cases r'
+  simp only [TRef.same, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨rfl, hk⟩, hT⟩, hA⟩, hc⟩, he⟩ := h
+  rw [LK.eqB_eq _ _ hk, tyBeq_eq _ _ hT, tyBeq_eq _ _ hA, ctxBeq_eq hc, tenvBeq_eq he]
 
 /-- The elements of `new` that are not among `seen`, nor before them in `new`. -/
 def fresh (seen : List (List SmtTerm × TRef)) :
