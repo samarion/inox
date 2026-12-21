@@ -196,7 +196,7 @@ theorem linkedWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : Term
       refine no_input_solution_tr sound hO hEC hRsp hty hAccept hrg hcheckg htrustg hsrcg L hapartg hplaing hR
         hlinkg htypedg hft hfnTg hinstg (hTQg _) hgL is hit (hTW _)
         (fun _ _ _ _ _ => factsHoldExcept_of_all ?_)
-      rw [e1, witFlag_interps]
+      rw [e1, witFlag_interps, typedVarsX_interps]
       show rg.facts.all (Inox.Rules.coveredMix rg (reachedCoveredT rg (L.refinements R) (resultRefsOf R rg L) L.fnT.isEmpty
         (appRefsOf R rg L) [] [] (witFlag R rg L) (typedVarsX R rg L))) = true
       rw [hcov]

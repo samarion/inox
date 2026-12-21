@@ -420,13 +420,13 @@ def rulesITSetCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 theorem rulesITCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) :
     rulesITCheck { R with interps := is } r L = rulesITCheck R r L := by
-  simp only [rulesITCheck, refs_interps, witFlag_interps]
+  simp only [rulesITCheck, refs_interps, witFlag_interps, typedVarsX_interps]
   rfl
 
 theorem rulesITSetCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) :
     rulesITSetCheck { R with interps := is } r L = rulesITSetCheck R r L := by
-  simp only [rulesITSetCheck, witFlag_interps]
+  simp only [rulesITSetCheck, witFlag_interps, typedVarsX_interps]
   rfl
 
 section
