@@ -849,49 +849,4 @@ theorem cxOk_of_free (hty : LogosTyping) {G : Graph} {O : Oracle} {P : Program}
     exact hfree y hyc M hwf hA i a ha
   next => exact absurd hsk (by simp)
 
-/-- `InputTrusted`, the trust of `no_input_solution_tr`, from the trust of the facts that neither
-the check nor `cxCovers` covers, where each counterexample instance is at a variable of the
-query that the link gives any value and follows from the base clauses (`cxCheck`). -/
-theorem inputTrusted_of_justified (hty : LogosTyping) {O : Oracle} {R : Joined.InputRead}
-    {r : TermSteps} {L0 : Joined.Link} (hcx : cxCheck R r L0 = true)
-    (h : ∀ L, Joined.linkCheckAt R r L = true →
-      TrustedFacts (Joined.appGraph (Joined.linkCd O R.program) O R L (Joined.codesT (Joined.linkCd O R.program)) (dataOf r)) O
-        (Joined.linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
-        (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L0.refinements R) (Joined.resultRefsOf R r L0) L0.fnT.isEmpty
-          (Joined.appRefsOf R r L0) [] [] (Joined.witFlag R r L0) (Joined.typedVarsX R r L0))))) :
-    Joined.InputTrusted O R r L0 :=
-  fun L hL bs hfree _ => factsHold_of_justified hty
-    (fun _ hA hwf => cxOk_of_free hty hcx hfree hwf hA) (h L hL bs)
-
-/-- `Joined.no_input_solution`, where each fact is covered by the check or follows where the
-counterexamples are ones (`justCovered`), as they are where each counterexample instance is at a
-variable of the query that the link gives any value and follows from the base clauses
-(`cxCheck`). -/
-theorem no_input_solution_cx {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
-    (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    {gs : List String} (hr : termSteps checked tups fns gs = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true)
-    {R : Joined.InputRead} (L : Joined.Link)
-    (hapart : apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r = true)
-    (hplain : plainCheck r = true)
-    (hall : r.facts.all (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements R)
-      (Joined.resultRefsOf R r L) L.fnT.isEmpty (Joined.appRefsOf R r L) [] [] (Joined.witFlag R r L) (Joined.typedVarsX R r L)))) = true)
-    (hcx : cxCheck R r L = true)
-    {sk ms gd ps : Bool} (hR : Joined.readInput certificate sk ms gd ps = .ok R)
-    (hlink : Joined.linkCheck R r L = true) (htyped : Joined.typedCheck R r L = true)
-    (hft : R.funTysOk = true) (hfnT : Joined.fnTCheck R r L = true)
-    (hTQ : O.TypingWF (Joined.linkProgram R r L))
-    (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
-    ∀ (is : List Interpretation), Joined.InputRead.InterpsTyped O { R with interps := is } →
-      O.TypingWF { R with interps := is }.program →
-      ∀ vs, ¬ Joined.InputSolution O { R with interps := is } vs := by
-  intro is hit hTW
-  let : Inox.Bridge.FunTyping := Joined.mkTyping (Joined.linkHs R r L)
-  have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
-  refine Joined.no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
-    htyped hft hfnT rfl hTQ hgL is hit hTW (inputTrusted_of_justified hty hcx fun _ _ => trustedFacts_of_all ?_)
-  rw [e1, Joined.witFlag_interps]
-  exact hall
-
 end Inox.Justified

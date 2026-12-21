@@ -852,10 +852,10 @@ def main (args : List String) : IO UInt32 := do
           let ax := Std.HashSet.ofList (Inox.Sources.axiomFacts r)
           let ri := Std.HashSet.ofList riL
           -- `enablesI`, reading the paths and the calls of all the steps once
-          let p := Inox.Rules.pathsSemP (pathsOf r) (Inox.Rules.allTargets r) r.fresh
-          let J := Inox.Rules.candsOf (Inox.Rules.startCands r) (Inox.Rules.allTargets r) r.fresh
+          let p := Inox.Rules.pathsSemP (pathsOf r) (Inox.Rules.semTargets r) r.fresh
+          let J := Inox.Rules.candsOf (Inox.Rules.startCands r) (Inox.Rules.semTargets r) r.fresh
           let enI := fun t => Inox.Rules.cyclicFactQ r p J (Inox.Rules.startCands r)
-            (Inox.Rules.allTargets r) t
+            (Inox.Rules.semTargets r) t
           -- `clausesI`, with the table of the clauses of the steps built once
           let qiL := r.facts.filter (Inox.Rules.queryIP pI D S Γ qs Qs)
           let qi := Std.HashSet.ofList qiL

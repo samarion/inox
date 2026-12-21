@@ -70,7 +70,7 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed
   let reached := fun t => r0 (__eo_to_smt t) || subR.any (fun q => decide (q.1 = t))
   let ep := pathsOf r
   let sc := startCands r
-  let tg := allTargets r
+  let tg := semTargets r
   let enables := fun t => cyclicFactP r ep sc tg t
   let qs := queryEv r
   let Qs := r.query.flatMap Inox.Instantiate.foralls
@@ -124,42 +124,5 @@ def CoverI.covers (c : CoverI) (r : TermSteps) (t : Term) : Bool :=
       (c.enables t || (c.query t ||
         (c.clauses.get.entailedBy (__eo_to_smt t) ||
           (guardedSubstC r.fresh c.clauses.get t || plainSubstC r.fresh c.clauses.get t)))))
-
-/-- What `coveredIX r X` reads from the certificate. -/
-def coverIX (r : TermSteps) (X : List SmtTerm) : CoverI :=
-  let src := Sources.sourceFacts r
-  let p := pathsI r
-  let J := callsI r
-  let D := dataOf r
-  let S := sigsR r
-  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let reached := fun t =>
-    let φ := __eo_to_smt t
-    p.unreach D S J φ || guardedEq p.eqs J φ || p.assumed D S J φ
-  let ep := pathsOf r
-  let sc := startCands r
-  let tg := allTargets r
-  let enables := fun t => cyclicFactP r ep sc tg t
-  let qs := queryEv r
-  let Qs := r.query.flatMap Inox.Instantiate.foralls
-  let query := fun t =>
-    p.instQuery D S Γ qs Qs [] false t || p.assumedQuery D S Γ qs true (__eo_to_smt t)
-  let cov := fun t => src.contains t || (reached t || enables t || query t)
-  { src, reached, enables, query
-    clauses := Thunk.mk fun _ =>
-      entailCache []
-        ((extend r.base r.fresh ++ r.facts.filter cov).map __eo_to_smt ++ guardedTrueD r ++
-          exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
-          substClauses r cov ++ witClausesV r D S Γ true ++ X) r.baseLits }
-
-theorem baseCovI_fun (r : TermSteps) :
-    baseCovI r = fun t => (Sources.sourceFacts r).contains t ||
-      (reachedI r t || enablesI r t || queryI r t) := rfl
-
-theorem coverIX_covers (r : TermSteps) (X : List SmtTerm) (t : Term) :
-    (coverIX r X).covers r t = coveredIX r X t := by
-  simp only [CoverI.covers, coverIX, thunk_get_mk, guardedSubstC_eq, plainSubstC_eq,
-    entailCache_entailedBy, coveredIX, reachedI, enablesI, queryI, clausesI, clausesOfI,
-    baseCovI_fun, Bool.or_assoc]
 
 end Inox.Rules

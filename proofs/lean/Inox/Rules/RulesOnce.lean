@@ -40,7 +40,7 @@ structure RuleCtx where
   Γ : List (Id × Ty)
   /-- `witClausesV r D S Γ true` -/
   W : List SmtTerm
-  /-- `startCands r` and `allTargets r` -/
+  /-- `startCands r` and `semTargets r` -/
   cands : List (SmtTerm × SmtTerm)
   cyc : List SmtTerm
   /-- `substituted r` -/
@@ -55,7 +55,7 @@ def ruleCtx (r : TermSteps) : RuleCtx :=
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   { p := pathsI r, J := callsI r, D, S, Γ, W := witClausesV r D S Γ true
-    cands := startCands r, cyc := allTargets r, sub := substituted r,
+    cands := startCands r, cyc := semTargets r, sub := substituted r,
     B := baseC r, F := freshC r }
 
 /-- `dispatchedB`, from what it reads of the certificate. -/

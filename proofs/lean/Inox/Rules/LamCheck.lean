@@ -180,13 +180,13 @@ theorem lamSigSplit_eq {e : Equation} {c : Id} {C : Ty} {xs : List (Id × Ty)}
     obtain ⟨rfl, rfl, rfl⟩ := h
     rfl
 
-/-- Checks whether `call` is one of `startCands r` whose `Unfold` start step holds under `(p, prem)`. -/
+/-- Checks whether `call` is one of `callsI r` whose `Unfold` start step holds under `(p, prem)`. -/
 def startReached (r : TermSteps) (p : Paths) (prem call : SmtTerm) : Bool :=
   r.fresh.any fun st =>
     match st with
     | .enables st' _ =>
       termTrueIn (p.under prem) prem (__eo_to_smt st') &&
-      (startCands r).any fun q => decide (q.1 = __eo_to_smt st') && decide (q.2 = call)
+      (callsI r).any fun q => decide (q.1 = __eo_to_smt st') && decide (q.2 = call)
     | _ => false
 
 -- All variable identifiers occurring anywhere in an expression, type, or parameter list.
@@ -1862,7 +1862,7 @@ def lamAssumesSiteB (p : Paths) (J : List (SmtTerm × SmtTerm)) (r : TermSteps)
   | some (c, C, xs) =>
     let cTerm := SmtTerm.UConst (nm c) (trT D C)
     let head := SmtTerm.UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty
-    ((startCands r).map (·.2) ++ J.map (·.2)).any fun call =>
+    ((callsI r).map (·.2) ++ J.map (·.2)).any fun call =>
       match smtArgs call with
       | u0 :: us =>
         decide (call = spine head (u0 :: us)) &&
@@ -2753,7 +2753,7 @@ private theorem holds_lamAssumesSiteB (hO : O.Sound) {PW : Program} (hTW : O.Typ
             simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at hmatch
             obtain ⟨hst', sc, hsc, hsc1, hsc2⟩ := hmatch
             have hstM := eval_of_termTrueIn hK hprem hst'
-            exact hsc2 ▸ called_of_start hI.1 hst hstM hsc hsc1
+            exact hsc2 ▸ called_of_start hI.1 hstM hsc hsc1
           | _ => simp at hmatch
         · exact called_of_callReached hO hTW hty hS hP hEnv hctx hJ hprem hcreach
       rw [hcl] at hcalled0
