@@ -58,13 +58,13 @@ def IntendedL (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) (sites : List L
   Intended G O P D S Γ env r M ∧ LamSites D S sites M
 
 /-- In the intended model, where the start of instances holds, each call that it starts gives a
-value (`callsI`). -/
+value (`startsI`). -/
 theorem called_of_start {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
     (hI : Intended G O P D S Γ env r M) {c : Term}
     (hc : __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true)
-    {q : SmtTerm × SmtTerm} (hq : q ∈ callsI r) (hq1 : q.1 = __eo_to_smt c) :
+    {q : SmtTerm × SmtTerm} (hq : q ∈ startsI r) (hq1 : q.1 = __eo_to_smt c) :
     Called G O P D S M q.2 :=
-  inv_intended hI q hq (hq1 ▸ hc)
+  inv_startsI hI q hq (hq1 ▸ hc)
 
 /-- **Unfold, of a lambda application, in the intended model.** Where the start of an instance of
 the template of a lambda application holds, its call being the application of the dispatcher to
@@ -85,7 +85,7 @@ theorem lam_unfold_intended (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hnb : noBinder (tr D S (xs ++ Γe) (bodyOf e)) = true)
     {st : Term}
     (hstart : __smtx_model_eval M (__eo_to_smt st) = SmtValue.Boolean true)
-    {q : SmtTerm × SmtTerm} (hq : q ∈ callsI r) (hq1 : q.1 = __eo_to_smt st)
+    {q : SmtTerm × SmtTerm} (hq : q ∈ startsI r) (hq1 : q.1 = __eo_to_smt st)
     (hq2 : q.2 = spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
       (.UConst (nm c) (trT D C) :: us)) :
     __smtx_model_eval M (.eq

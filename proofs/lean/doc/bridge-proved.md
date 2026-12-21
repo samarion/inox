@@ -714,33 +714,27 @@ joined-reading semantics guard `PropAssume` directly; `Inox.Certify.certify_soun
 bridge directly to `DecidedSolution`. What `inox-solution` says of the theorems
 that trust something is a diagnostic.
 
-In [`Inox/Certify/Rules.lean`](../Inox/Certify/Rules.lean), `linkedWhy` and
-`linkedWhy_sound` wire the intended-model rules theorems directly into `certify`:
-alongside `rulesICheck` (`no_input_solution_rulesI`, without refinements),
-`rulesITCheck` (`no_input_solution_rulesIT`, using `coveredITExt`, which
-combines `Inox.Rules.coveredIT` with `Inox.Rules.extraRulesB` for `Dispatched`,
-`SameLambda`, and `Witness`, `Inox.Reached.BodyInstN.bodyInstNI` and
-`Inox.Rules.CycleBlock.enablesEqB` gated by the computable `noFunSigsCheck`
-bridge to `FunTyping.any`, `Inox.Rules.Complete.openJunctionB` for
-`OpenJunctions` completeness assumptions, and computable
-`Inox.Rules.EqualityCheck.equalityI` over `eqIdsOf` backed by
-`Inox.Rules.EqLawsCheck.eqLawsCheck`) lifts the `(L.refinements R).isEmpty`
-restriction and handles field, result, and application refinements as well as
-typed query variables (`AdtOk` via `adtOk_of_forall₂`), while
-`rulesITSetCheck` (`no_input_solution_rulesIT_sets`, using `coveredITExtSet` and
-`no_agreeing_model_of_rulesITN`) additionally uses arbitrary-depth nested
-refined integer sets (`setNestQs` / `SetOkN` via
-`Inox.Certify.NestedSets.input_link_model_base_nest` and
-`setOkN_of_input_same`). Separately inside `Inox/Certify/Rules.lean`, section
-`LambdaRules` (`coveredITExtLam`, `rulesITLamCheck`, `holds_bodyLamCap_gated`) checks `Inox.Rules.LamExtract`
-capture/equality sites, `Inox.Rules.BodyLam`, and
-`Inox.Rules.FRespectsGraph.fRespects_noGraph`, cleanly gating `lamUnfoldB`
-(which needs `AppInj` / `SQ`-preservation) and `LamSites` / `SiteVarsOk` so
-the base `certify_sound` theorem remains unconditional. For arbitrary-depth
-nested sets of refined integers directly via `setNAt`, `linkedWhy` and
-`linkedWhy_sound` also wire `no_input_solution_setsN_linked` and
-`no_input_solution_setsNNoCx_linked` (from
-[`Inox/Certify/NestedSets.lean`](../Inox/Certify/NestedSets.lean)).
+In [`Inox/Certify/Check.lean`](../Inox/Certify/Check.lean), `linkedWhy` has one arm for an input
+linked with the query, `rulesCheck` (`no_input_solution_rules`, in
+[`Inox/Certify/Rules.lean`](../Inox/Certify/Rules.lean)). It checks that the intended model of the
+steps exists (`intendedCheck`), and that each fact is covered in it by a rule (`coveredITExt`) or
+follows from the facts before it (`coverAll`, in
+[`Inox/Certify/Cover.lean`](../Inox/Certify/Cover.lean)): where the counterexamples of the query are
+ones, or from the predicates of the members of the sets of the input. The rules are
+
+- `Inox.Rules.coveredITX`, the kinds of the base theorem, given clauses that hold in every intended
+  model (`intendedX`: the typings of the variables of the query, and its witnesses),
+- `Inox.Rules.extraRulesB` for `Dispatched`, `SameLambda` and `Witness`,
+- `bodyInstNI` and `enablesEqB`, where the signatures are first-order (`noFunSigsCheck`),
+- `openJunctionB` for the completeness of open junctions, `equalityI` under the laws that
+  `eqLawsCheck` shows, and `factRulesWithB` for the other kinds.
+
+The steps are hints: `arranged` ([`Inox/Rules/Arrange.lean`](../Inox/Rules/Arrange.lean)) puts those
+that depend on each other together, and `startChoices` chooses what their targets mean. An input with
+bags takes the same arm, through the encoding of its bags (`bagsWhy`).
+
+The section `LambdaRules` of `Inox/Certify/Rules.lean` (`coveredITExtLam`, `rulesITLamCheck`) has the
+checks of the sites of the lambdas, which no arm uses yet.
 With `--rules`, `inox-solution` also prints how the rules of `Inox/Rules` cover
 the facts of each certificate (the lines `enables`, `intended`, `sources`,
 `axioms`, `reachedI`, `rulesI`, `rulesL`, `rulesIT` and `rulesLam`); the

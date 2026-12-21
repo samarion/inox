@@ -124,8 +124,9 @@ def refClausesI (r : TermSteps) (Ra : List AppRef) : List SmtTerm :=
           | none => φ)
     else []).filter (p.refinedA D S Γ J Ra)
 
-/-- The clauses that hold in the intended models of the clauses of the steps: extending `clausesOfI`
-with `fieldClauses r Rf typed` and `refClausesI r Ra`. -/
+/-- The clauses that hold in the intended models of the clauses of the steps: the facts that the
+lemmas cover, what the meanings of the steps say (`onlyClauses`), the refinements of the fields and
+of the results of calls, and `X`. -/
 def clausesOfIT (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
     (Ra : List AppRef) (X : List SmtTerm := []) : List SmtTerm :=
   let cov := baseCovIT r Rf Rr typed Ra
@@ -270,7 +271,7 @@ theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty
     Holds (Intended G O P D S Γ env r) assums t := by
   intro M hM hsat
   have hC := ctx_intended hM hnd hsub hsat hbase hE halls
-  have hJ := inv_intended hM
+  have hJ := inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM hC
   simp only [reachedIT, Bool.or_eq_true, List.any_eq_true, List.mem_filter,
     decide_eq_true_eq] at h
   rcases h with h | ⟨q, ⟨hq, hq0⟩, rfl⟩
@@ -453,12 +454,13 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
         (fun M hMK hsat c hc =>
           refClausesI_sound hO hTW hty hS hP hEnv hDr hSr hΓr hRa
             (ctx_intended hMK.1 hnd hsub' hsat hbase hE halls)
-            (inv_intended hMK.1) hc)
+            (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hMK.1
+              (ctx_intended hMK.1 hnd hsub' hsat hbase hE halls)) hc)
         fun M hMK hsat c hc => ?_
       have hM := hMK.1
       have hKM := hMK.2
       have hC := ctx_intended hM hnd hsub' hsat hbase hE halls
-      have hJ := inv_intended hM
+      have hJ := inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM hC
       have hext : ∀ u ∈ extend r.base r.fresh,
           __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true :=
         fun u hu => hsat.2 u (hsub' hu)

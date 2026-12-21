@@ -84,21 +84,20 @@ def semOfBlock (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (done : List Ste
     if new'.length == new.length then new else semOfBlock p0 cands done cyc n new'
 
 /-- The targets of `cyc` and those of `blocks` whose meaning is semantic, given the steps `done` and
-the clauses `assums` before them: of the targets that start a call, or that a later fact enables
-(`late`), those whose blockers reach their calls. -/
-def semTargetsP (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (late : List SmtTerm) :
+the clauses `assums` before them: of the targets that start a call, those whose blockers reach their
+calls. -/
+def semTargetsP (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) :
     List SmtTerm → List Step → List Term → List (List Step) → List SmtTerm
   | cyc, _, _, [] => cyc
   | cyc, done, assums, b :: bs =>
     let new := b.filterMap fun st => match st with
       | .enables c bs =>
-        if (late.contains (__eo_to_smt c) || cands.any (·.1 == __eo_to_smt c)) &&
-            callsBefore cands c assums then some (c, bs) else none
+        if cands.any (·.1 == __eo_to_smt c) && callsBefore cands c assums then some (c, bs) else none
       | _ => none
     let before := match b with
       | [_] => done
       | _ => done ++ b
-    semTargetsP p0 cands late
+    semTargetsP p0 cands
       (cyc ++ (semOfBlock p0 cands before cyc (new.length + 1) new).map fun q => __eo_to_smt q.1)
       (done ++ b) (assums ++ b.flatMap Step.clauses) bs
 
@@ -106,7 +105,7 @@ def semTargetsP (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (late : List Sm
 calls of the instances that they start give values. The others mean that one of their blockers
 holds. -/
 def semTargets (r : TermSteps) : List SmtTerm :=
-  semTargetsP (pathsOf r) (startCands r) (cycTargets r) [] [] r.base (blocksOf r.fresh)
+  semTargetsP (pathsOf r) (startCands r) [] [] r.base (blocksOf r.fresh)
 
 /-- The paths of the intended model: the definitions of the steps, the calls of the query, and the
 targets that mean their blockers. -/
@@ -114,8 +113,14 @@ def pathsI (r : TermSteps) : Paths := pathsSem r (semTargets r) r.fresh
 
 /-- The starts of the instances with the calls that they start, of the targets that mean that
 these calls give values. -/
-def callsI (r : TermSteps) : List (SmtTerm × SmtTerm) :=
+def startsI (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   candsOf (startCands r) (semTargets r) r.fresh
+
+/-- The calls that give values in the intended models where their guards hold: those that the
+starts give values to, and those that evaluation goes through, given these, or that give values
+whatever their arguments (`guardedCallsOn`). -/
+def callsI (r : TermSteps) : List (SmtTerm × SmtTerm) :=
+  guardedCallsOn r (pathsI r) (startsI r)
 
 /-! ## The check -/
 

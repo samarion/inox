@@ -229,7 +229,7 @@ theorem holds_sourceFact (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
     exact defBinding_sound hty hsat.1 hb (hsat.2 d hd.2)
   exact srcClause_sound hty hsat.1 hσ
-    (eqInstOk_of_inv hO hty hS hP hE hsat.1 hM.1.1 (inv_semStarts (inv_intended hM) hσ)) hK hc
+    (eqInstOk_of_inv hO hty hS hP hE hsat.1 hM.1.1 (inv_semStarts (inv_startsI hM) hσ)) hK hc
 
 end Started
 

@@ -74,8 +74,8 @@ def Intended (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) (M : SmtModel) :
   Agrees G O P D S Γ env M ∧ ∀ st ∈ r.fresh, SemOnly (StartMeans G O P D S r) st M
 
 /-- The calls of the starts give values where their targets hold, in the intended models. -/
-theorem inv_intended {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
-    (hM : Intended G O P D S Γ env r M) : Inv G O P D S M (callsI r) :=
+theorem inv_startsI {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
+    (hM : Intended G O P D S Γ env r M) : Inv G O P D S M (startsI r) :=
   inv_sem (all := r.fresh) hM.2
 
 /-! ## The intended model exists -/

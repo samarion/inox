@@ -155,9 +155,7 @@ the theorems differ only in the facts they cover and in the models they are abou
   variables agree with a solution, and that `R` is about, satisfies the base clauses, given that
   the facts that `R` doesn't cover hold.
 
-The kinds of the base theorem are a rule, `ruleIT` (`coveredITX`), and so
-are the families added to them: `ruleEq` (the equality rules, `equalityI`) and `ruleFacts`
-(`factRulesWithB`). A new family is one more `FactRule` from its soundness lemma (`holds_…`), not
+The kinds of the base theorem are a rule, `ruleIT` (`coveredITX`). A new family is one more `FactRule` from its soundness lemma (`holds_…`), not
 one more theorem with the shared hypotheses.
 
 ## What this changes
@@ -237,8 +235,8 @@ one more theorem with the shared hypotheses.
   the intended model to arbitrary field refinements `Rf`, result refinements `Rr`, application
   refinements `Ra`, typed queries (`typed`, `AdtOk`), `bodyInst`/`bodyInst2` (when `Rf = []`),
   `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
-  proving `no_agreeing_model_of_rulesITK_nf` (through the rule `ruleIT`) and
-  `no_agreeing_model_of_rulesIT`.
+  extra clauses `X` that hold in the intended models, and proves
+  `no_agreeing_model_of_rulesITK_nf` through the rule `ruleIT`.
 
 ### Next: Unfold of lambda applications
 

@@ -12,8 +12,8 @@ holds (`StartMeans`).
 
 The paths of that model are those of `Inox/Rules/Enables.lean` for these meanings (`pathsI`,
 `ctx_sem`): the definitions of the steps, the calls of the query, and the blockers of the targets
-that mean them, and, as `J`, the calls of the starts of the others (`callsI`, `inv_sem`). With them, these lemmas hold in the
-intended models as they are (`ctx_intended`, `inv_intended`), and so do the clauses of the kinds
+that mean them, and, as `J`, the calls that the starts of the others and the paths give values to (`callsI`). With them, these lemmas hold in the
+intended models as they are (`ctx_intended`, `inv_callsI`), and so do the clauses of the kinds
 that they decide (`reachedI`).
 -/
 
@@ -96,6 +96,14 @@ theorem ctx_intended {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : Smt
   ctx_sem (all := r.fresh) (cands := startCands r) hM.1
     (fun _st hst _t ht => hsub (clause_mem_extend hst ht)) hsat hnd (fun _ h => h)
     hM.2 hbase hE halls
+
+/-- The guards of `callsI` imply that their calls give values, in the intended models. -/
+theorem inv_callsI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
+    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e) {M : SmtModel} (hM : Intended G O P D S Γ env r M)
+    (hC : Ctx G O P D S Γ env (pathsI r) M) : Inv G O P D S M (callsI r) :=
+  inv_guardedCallsOn hO hTW hty hS hP hEnv hDr hSr hEB hC (inv_startsI hM)
 
 end Sound
 

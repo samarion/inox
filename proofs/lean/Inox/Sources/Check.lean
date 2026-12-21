@@ -80,7 +80,7 @@ def sourceFacts (r : TermSteps) : List Term :=
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   let K := r.baseLits
   let eqs := funEqs r
-  let J := callsI r
+  let J := startsI r
   r.instances.flatMap fun (defs, cs) =>
     let σ := ((defs ++ r.typingCalls).filter ctx.contains).filterMap defBinding
     cs.filter (srcClauseB eqs (semStarts J σ) K σ)

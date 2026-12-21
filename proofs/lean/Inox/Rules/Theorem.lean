@@ -97,11 +97,11 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
       cases hc
       obtain ⟨hcy, hTa, hTb⟩ := hT
       have hcy : isCyc (semTargets r) a = false := by simpa using hcy
-      obtain ⟨ba, hba⟩ := eval_bool hty hsat.1 hTa
+      obtain ⟨ba, hba⟩ := Inox.Extend.eval_bool hty hsat.1 hTa
       have hTb' : ∀ b ∈ bs.map __eo_to_smt, ∃ v, __smtx_model_eval M b = .Boolean v := by
         intro b hb
-        obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb
-        exact eval_bool hty hsat.1 (hTb b hb)
+        obtain ⟨b', hb', rfl⟩ := List.mem_map.mp hb
+        exact Inox.Extend.eval_bool hty hsat.1 (hTb b' hb')
       obtain ⟨v, hv, hv'⟩ := eval_orAll _ hTb'
       cases ba
       · simp only [__smtx_model_eval, hba, hv]
@@ -117,14 +117,14 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
   split at hc
   · next hT =>
     cases hc
-    have ho := ho hT.1
-    obtain ⟨bg, hbg⟩ := eval_bool hty hsat.1 hT.2
-    obtain ⟨ba, hba⟩ := eval_bool hty hsat.1 hT.1
+    have hof := ho hT.1
+    obtain ⟨bg, hbg⟩ := Inox.Extend.eval_bool hty hsat.1 hT.2
+    obtain ⟨ba, hba⟩ := Inox.Extend.eval_bool hty hsat.1 hT.1
     split
     · next hr =>
       subst hr
       cases bg
-      · exact ho hbg
+      · exact hof hbg
       · have hcl := hsat.2 _ (hsub (clause_mem_extend hst (List.mem_singleton.mpr rfl)))
         simp only [eo_to_smt_mkImp, eo_to_smt_mkEq, __smtx_model_eval, hbg] at hcl
         rcases imp_true hcl with h' | h'
@@ -133,9 +133,9 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
             (y := __eo_to_smt (.Boolean true)) (by simpa only [__smtx_model_eval] using h')
             (by simp [__eo_to_smt, __smtx_model_eval])
     cases bg
-    · rw [ho hbg] at hba
+    · rw [hof hbg] at hba
       cases hba
-      simp only [__smtx_model_eval, hbg, ho hbg]
+      simp only [__smtx_model_eval, hbg, hof hbg]
       rfl
     · simp only [__smtx_model_eval, hbg, hba]
       cases ba <;> rfl

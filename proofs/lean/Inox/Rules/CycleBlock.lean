@@ -338,10 +338,12 @@ theorem called_of_callEqAlts {G : Graph} {O : Oracle} {P : Program} {D : List Da
 theorem holds_enablesEqB {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
+    {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
+    (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
       (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
@@ -359,7 +361,7 @@ theorem holds_enablesEqB {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
     case enables c' _ =>
       subst hc
       have hctx := ctx_intended hI hnd hsub hsat hbase hE halls
-      have hJ := inv_intended hI
+      have hJ := inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hI hctx
       refine enables_fact_of_means hty hsat.1 hbool
         ((hI.2 _ hst).trans (startMeans_sem hcy)) fun hbv q hq hq1 => ?_
       have hK : KSound M ((pathsI r).under (__eo_to_smt b)) :=

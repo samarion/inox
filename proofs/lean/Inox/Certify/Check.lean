@@ -75,27 +75,35 @@ def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List
 /-- `some why` where `b`. -/
 def arm (b : Bool) (why : String) : Option String := if b then some why else none
 
-/-- The arms of the input `R` linked with the query of `r`, one for each kind of models of the
-steps: those where the start literals of a function hold on the paths that evaluation takes
-(`no_input_solution_paths`), of the steps as `termSteps` reads them; and the intended model
-(`no_input_solution_rules`), of the steps as `arranged` puts them, cycles included. In both, a fact
-holds because the check covers it, or because it follows from the facts before it, with the
-counterexamples of the query and the refinements of the members of the sets of the input
-(`coverAll`). -/
+/-- The choices of what the targets of the steps mean in the intended model: that the calls that
+they start give values, where these are known, or, for none of them, that one of their blockers
+holds. -/
+def startChoices (r : TermSteps) : List (List (Term × Term)) :=
+  if r.starts.isEmpty then [[]] else [r.starts, []]
+
+/-- Whether the query of `r` reads as expressions of its program, and `L` links these with the input
+`R`: what the rules theorem has of the input. -/
+def linkedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  sourceCheck r && plainCheck r && linkCheck R r L && typedCheck R r L && fnTCheck R r L
+
+/-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`): each fact
+holds in the intended model of the steps, as `arranged` puts them, for one of the choices of the
+meanings of their targets (`startChoices`). A fact holds because a rule covers it, or because it
+follows from the facts before it, with the counterexamples of the query and the refinements of the
+members of the sets of the input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L := Link.choose certificate checked R r
-  if !(plainCheck r && linkCheck R r L && typedCheck R r L && R.funTysOk && fnTCheck R r L) then none
-  else
-  -- the covering arms may instantiate quantifiers guarded by the typing symbols of the link
+  -- the link of the steps as they are read, first, to give up early
+  if !(R.funTysOk && linkedCheck R r L) then none else
+  -- the rules may instantiate quantifiers guarded by the typing symbols of the link
   let rg : TermSteps := { r with guards := L.tys.map (·.1) }
-  arm (r.check && apart (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r && pathsCheck R rg L)
-    "the input has no solution" <|>
   -- the counterexamples of the query that aren't shown to be ones are read as any constants
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
-  arm (rulesCheck R (Inox.Rules.arranged rk) L)
-    "the input has no solution, where the rules hold in the intended model"
+  arm ((startChoices r).any fun starts =>
+      let r' := Inox.Rules.arranged { rk with starts }
+      rulesCheck R r' L && linkedCheck R r' L)
+    "the input has no solution"
 
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`). -/

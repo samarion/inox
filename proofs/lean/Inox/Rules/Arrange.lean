@@ -81,36 +81,31 @@ def orderCycles (sts : List Step) : List Step :=
   let (sts, n) := orderStepsPlaced sts
   if n == sts.length then sts else sts.take n ++ componentOrder (sts.drop n)
 
-/-- `r` with the steps `fresh` and those of its facts that `keep` says, in line. -/
-def withSteps (r : TermSteps) (fresh : List Step) (keep : List Bool) : TermSteps :=
-  let line {α : Type} (l : List α) : List α := ((l.zip keep).filter (·.2)).map (·.1)
-  { r with fresh, facts := line r.facts, kinds := line r.kinds, tags := line r.tags }
-
 /-- The steps of `r` where each target that starts no call, or doesn't mean that its calls give
-values, has all its blockers, those of its facts `(=> b c)` included, and where the steps that
-depend on each other are next to each other; and which facts are left. -/
-def arrangement (r : TermSteps) : List Step × List Bool :=
-  let starts := startCands r
-  let sem := (semTargets r).filter fun c => starts.any (·.1 == c)
+values, has all its blockers, those of the facts `(=> b c)` included, and where the steps that
+depend on each other are next to each other. -/
+def arrangement (r : TermSteps) : List Step :=
+  let sem := semTargets r
   let whole := Std.HashSet.ofList ((cycTargets r).filter (!sem.contains ·))
-  let blockerOf (t : Term) : Option (SmtTerm × Term) := match t with
+  let more := r.facts.filterMap fun t => match t with
     | .Apply (.Apply (.UOp .imp) b) c =>
       let c := __eo_to_smt c
       if whole.contains c then some (c, b) else none
     | _ => none
-  let more := r.facts.filterMap blockerOf
-  let fresh := if more.isEmpty then r.fresh else r.fresh.map fun st => match st with
+  orderCycles (if more.isEmpty then r.fresh else r.fresh.map fun st => match st with
     | .enables c bs =>
       let c' := __eo_to_smt c
       .enables c (bs ++ (more.filter (·.1 == c')).map (·.2)).eraseDups
-    | st => st
-  (orderCycles fresh, r.facts.map fun t => (blockerOf t).isNone)
+    | st => st)
 
 /-- `r` with the steps of its `arrangement`, where its intended model exists (`intendedCheck`), and
 `r` as it is where not. -/
 def arranged (r : TermSteps) : TermSteps :=
-  let a := arrangement r
-  let ok := intendedCheck (withSteps r a.1 a.2)
-  withSteps r (if ok then a.1 else r.fresh) (if ok then a.2 else r.facts.map fun _ => true)
+  let fresh := arrangement r
+  { r with fresh := if intendedCheck { r with fresh } then fresh else r.fresh }
+
+theorem arranged_assums (r : TermSteps) : (arranged r).assums = r.assums := rfl
+
+theorem arranged_trusted (r : TermSteps) : (arranged r).trusted = r.trusted := rfl
 
 end Inox.Rules
