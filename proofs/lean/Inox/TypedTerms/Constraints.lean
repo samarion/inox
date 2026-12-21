@@ -242,7 +242,7 @@ theorem value_eq_self {P : Program} : ∀ {T : Ty} {v : Value} {tenv : List Type
   | .ADTType s args, v, tenv, vs, h, hT, he => by
     obtain ⟨fns, cs, ss, is, fe, ft⟩ := P
     obtain ⟨c, tps, ws, c0, fields, s0, tparams, inv, eq, rfl, hc, hs, -, hp, -⟩ :=
-      (has_type_adt hO hTW).mp h
+      (Inox.Lowered.has_type_adt hO hTW).mp h
     simp only [foTy, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hT
     obtain ⟨⟨hse, hsE⟩, hargs⟩ := hT
     have hnone : sort_equality (.Program fns cs ss is fe ft) c = none := by
