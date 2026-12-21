@@ -681,7 +681,7 @@ variable of the bodies of the universal quantifiers that the query assumes (`Pat
 def allInstClauses (r : TermSteps) (t : SmtTerm) : List SmtTerm :=
   let ks := Inox.Rules.groundsSmt (Inox.Rules.withDefs r 4 [t])
   (Inox.Rules.pathsI r).alls.flatMap fun a => ks.filterMap fun u =>
-    if paramsB [(a.1, a.2.1)] [u] = true then
+    if paramsB [(a.1, a.2.1)] [u] = true ∧ smtNoReal a.2.1 = true then
       some (substSmt (bindParams [(a.1, a.2.1)] [u]) a.2.2)
     else none
 
@@ -707,7 +707,7 @@ theorem holds_allInstCheck : TagSound allInstCheck := by
   rename_i hp
   cases hu
   obtain ⟨x, T, b, rfl, hT, hB, hb, hasm⟩ := hC.alls a ha
-  exact eval_allInst hO hTQ hty hS_sig hP hEnv hC.wf hC.calls hC.vars hT hB hb hasm hp
+  exact eval_allInst hO hTQ hty hS_sig hP hEnv hC.wf hC.calls hC.vars hT hB hp.2 hb hasm hp.1
 
 /-- The checks of the facts by the tags of their clauses. -/
 def tagCheckList : List TagCheck :=
@@ -812,7 +812,7 @@ hold in the models that agree with a solution (`eval_allForall`), whatever their
 def cxAllsCheck (r : TermSteps) : Bool :=
   r.skolems.all fun (_, _, q, _) => match __eo_to_smt q with
     | .not (.exists s _ _) => (pathsOf r).alls.any fun a =>
-      paramsB [(a.1, a.2.1)] [.Var s a.2.1] &&
+      paramsB [(a.1, a.2.1)] [.Var s a.2.1] && smtNoReal a.2.1 &&
         decide (__eo_to_smt q = .not (.exists s a.2.1 (.not
           (substSmt (bindParams [(a.1, a.2.1)] [.Var s a.2.1]) a.2.2))))
     | _ => false
@@ -1093,10 +1093,10 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       · rename_i s _ _ _
         obtain ⟨a, ha, hq⟩ := List.any_eq_true.mp hq
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hq
-        obtain ⟨hp, hq⟩ := hq
+        obtain ⟨⟨hp, hRT⟩, hq⟩ := hq
         obtain ⟨x, T, b, rfl, hT, hB, hb, hasm⟩ := halls a ha
         rw [hq]
-        exact eval_allForallAs hO hTQ hty hS_sig hP hEnv hwf hM.1.1 hM.1.2.1 hT hB hb hasm hp
+        exact eval_allForallAs hO hTQ hty hS_sig hP hEnv hwf hM.1.1 hM.1.2.1 hT hB hRT hb hasm hp
       · cases hq
   have hnd : (Inox.Rules.targetsOf r.fresh).Nodup := by
     simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin

@@ -990,6 +990,7 @@ theorem eval_allInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : 
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {x : Id} {T : Ty} {b : Expr}
     (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hRT : smtNoReal (trT D T) = true)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true)
     {u : SmtTerm} (hp : paramsB [(nm x, trT D T)] [u] = true) :
     __smtx_model_eval M (substSmt (bindParams [(nm x, trT D T)] [u]) (tr D S ((x, T) :: Γ) b)) =
@@ -998,7 +999,7 @@ theorem eval_allInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : 
   | Env tys vars =>
   obtain ⟨hσ, hty1⟩ := params_of_paramsB hty hw hp
   obtain ⟨⟨hTy, hcan⟩, -⟩ := List.forall₂_cons.mp hty1
-  obtain ⟨u', hu', huT, hnd⟩ := value_of_typeof hS.data hB hTy hcan
+  obtain ⟨u', hu', huT, hnd⟩ := value_of_typeof hS.data hB hRT hTy hcan
   rcases Inox.FLocal.asmC_inv hO ha with ⟨e, -⟩ | ⟨-, h3⟩
   · cases e
   have hct := call_ty' hO hty hS hP
@@ -1064,6 +1065,7 @@ theorem eval_allForall (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {x : Id} {T : Ty} {b : Expr}
     (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hRT : smtNoReal (trT D T) = true)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true) :
     __smtx_model_eval M (tr D S Γ (.Forall [.Param x T] b)) = SmtValue.Boolean true := by
   have hct := call_ty' hO hty hS hP
@@ -1071,7 +1073,7 @@ theorem eval_allForall (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
   rw [tr_forall, eval_not_def, eval_exists_false]
   · rfl
   intro w hwT hwc hwv
-  obtain ⟨u', rfl, huT, hnd⟩ := value_of_typeof hS.data hB hwT hwc
+  obtain ⟨u', rfl, huT, hnd⟩ := value_of_typeof hS.data hB hRT hwT hwc
   have hat : ∀ v, trV D v = trV D u' → (∀ env', O.has_type P env' v T = true) →
       __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u'))
         (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
@@ -1118,6 +1120,7 @@ theorem eval_allForallAs (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {x : Id} {T : Ty} {b : Expr}
     (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hRT : smtNoReal (trT D T) = true)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true)
     {s : native_String}
     (hp : paramsB [(nm x, trT D T)] [.Var s (trT D T)] = true) :
@@ -1128,7 +1131,7 @@ theorem eval_allForallAs (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
   · rfl
   intro w hwT hwc hwv
   have h := eval_allInst hO hTW hty hS hP hE (wf_push hw s hwT hwc)
-    (fun m => callsOk_push (hc m) _ _ _) (varsOk_push hV _ _ _) hT hB hb ha hp
+    (fun m => callsOk_push (hc m) _ _ _) (varsOk_push hV _ _ _) hT hB hRT hb ha hp
   rw [eval_not_def, h] at hwv
   simp [__smtx_model_eval_not, native_not] at hwv
 

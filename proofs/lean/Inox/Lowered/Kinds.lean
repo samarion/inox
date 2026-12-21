@@ -1435,7 +1435,7 @@ def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
   | .bool, v, v' => VR K C v v'
   | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs' CT
   | .tuple _, _, _ => False
-  | .tupd c ks, .TupleV vs, .ADTV c' _ vs' => c' = c ∧ VKs K C ks vs vs'
+  | .tupd c ks, .TupleV vs, .ADTV c' _ vs' => c' = c ∧ VKs K C ks vs vs' CT
   | .tupd _ _, _, _ => False
   | .set e, .SetV _ xs, .SetV _ xs' => VEs K C e xs xs'
   | .set _, _, _ => False
@@ -1708,6 +1708,8 @@ theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
     ∀ {k : LK} {v v' : Value}, VK K C k v v' CT → VK K C k v v'
   | .tuple ks, v, v', h => by
     cases v <;> cases v' <;> first | exact vks_all h | exact (h : False).elim
+  | .tupd _ _, v, v', h => by
+    cases v <;> cases v' <;> first | exact ⟨h.1, vks_all h.2⟩ | exact (h : False).elim
   | .data _, _, _, h => vk_data.mpr ⟨(vk_data.mp h).1, .inl rfl⟩
   | .code _, _, _, h => vk_code.mpr ⟨(vk_code.mp h).1, .inl rfl⟩
   | .fn g _, _, _, ⟨j, ps, hv, rest⟩ =>

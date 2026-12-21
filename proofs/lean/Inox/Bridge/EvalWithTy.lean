@@ -730,7 +730,7 @@ private theorem evW_mapApply (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P
   rename_i x hx
   have hmT := ihm env _ hE hm
   have hxT := ihk env _ hE hx
-  obtain ⟨xs, d, rfl, hA, _, hkA, hd, hxs⟩ := hasV_map hmT
+  obtain ⟨_, _, xs, d, rfl, -, -, hA, _, hkA, hd, hxs⟩ := hasV_map hmT
   have hEM := (hasV_fragTy hmT).2.2.2
   dsimp only at he
   obtain ⟨hget, hvT⟩ := map_get_hasV hS.data hO P hPD hEM.1 hxs hd hxT
@@ -753,14 +753,14 @@ private theorem evW_mapUpdated (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D
   have hmT := ihm env _ hE hm
   have hxT := ihk env _ hE hx
   have hyT := ihw env _ hE hy
-  obtain ⟨xs, d, rfl, hA, hB, hkA, hd, hxs⟩ := hasV_map hmT
+  obtain ⟨_, _, xs, d, rfl, hA', hB', hA, hB, hkA, hd, hxs⟩ := hasV_map hmT
   have hEM := (hasV_fragTy hmT).2.2.2
   dsimp only at he
   ok_split he
   rename_i ys hys
   cases he
   obtain ⟨hysT, _⟩ := map_put_hasV hS.data hO P hPD hEM.1 hxs hxT hyT hys
-  exact hasV_map_of hA hB hkA hEM.1 hEM.2 hd hysT
+  exact hasV_map_of' hA' hB' hA hB hkA hEM.1 hEM.2 hd hysT
 
 end Cases
 
