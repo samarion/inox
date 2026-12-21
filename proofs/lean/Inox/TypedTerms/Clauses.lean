@@ -12,7 +12,8 @@ the conditions under which the term may not hold a value of its type:
 - the predicate of a refinement at its term (`predLeaf`), as a translation `pr` of the predicates
   of the input gives it, of which only `PredOk` matters: what it gives of a predicate that holds is
   true;
-- the invariant of the sort of a datatype at its term (`invLeaf`), as `iv` gives it (`InvOk`);
+- the invariant of the sort of a datatype at its term (`invLeaf`), which is the predicate that calls
+  its function (`holds_call_of_invariant`), so `pr` translates it too;
 - the call of the typing symbol of its type, up to the names of bound variables and to the type
   parameters that its environment binds (`typingLeaf`), for every type, those of functions too;
 - of an element that Logos chooses of a set, that it is one of it (`chosenClauses`).
@@ -65,11 +66,15 @@ def predLeaf (pr : PredTr) : Leaf := fun r => match r.T with
   | .RefinementType y U p => pr r.tenv (⟨y, r.k, U, r.A, r.z⟩ :: r.ctx) p
   | _ => []
 
-/-- The invariant of the sort of a datatype at its term: `iv f r` for the function `f` of the
-invariant. -/
-def invLeaf (ss : List ADTSort) (iv : Id → TRef → List SmtTerm) : Leaf := fun r => match r.T with
-  | .ADTType s _ => match lookup_sort ss s with
-    | .Ok (.Sort _ _ (some f) _) => iv f r
+/-- The variable of the value in the calls of invariants. -/
+def invVar : Id := "inv"
+
+/-- The invariant of the sort of a datatype at its term: the call of its function there, at the
+arguments of the type, is a predicate that `pr` translates. -/
+def invLeaf (ss : List ADTSort) (pr : PredTr) : Leaf := fun r => match r.T with
+  | .ADTType s args => match lookup_sort ss s with
+    | .Ok (.Sort _ _ (some f) _) =>
+      pr r.tenv (⟨invVar, r.k, r.T, r.A, r.z⟩ :: r.ctx) (.FunctionInvocation f args [.Variable invVar])
     | _ => []
   | _ => []
 
@@ -127,15 +132,6 @@ def PredOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C
   ∀ tenv ctx bs p, CtxOk D O Ps K C M tenv ctx bs → O.holds Ps (.Env tenv bs) p = true →
     ∀ c ∈ pr tenv ctx p, __smtx_model_eval M c = .Boolean true
 
-/-- What `iv` gives of the invariant `f` of a sort is true where the invariant holds of the value
-whose lowering the term holds. -/
-def InvOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
-    (M : SmtModel) (iv : Id → TRef → List SmtTerm) : Prop :=
-  ∀ r s args f bs v w, r.T = .ADTType s args → CtxOk D O Ps K C M r.tenv r.ctx bs →
-    HoldsAt D O Ps K C M (.Env r.tenv bs) r.z r.k r.T r.A v w →
-    O.invariant_holds Ps f args r.tenv v = true →
-    ∀ c ∈ iv f r, __smtx_model_eval M c = .Boolean true
-
 theorem LeafOk.append {l1 l2 : Leaf} (h1 : LeafOk D O Ps K C M l1)
     (h2 : LeafOk D O Ps K C M l2) : LeafOk D O Ps K C M fun r => l1 r ++ l2 r := by
   intro r hr c hc
@@ -154,11 +150,25 @@ theorem predLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pr : Pr
     exact h tenv (⟨y, k, U, A, z⟩ :: ctx) (.Binding y v :: bs) p ⟨rfl, ⟨w, he, hA, hU⟩, hc⟩ hp c hm
   · cases hm
 
+/-- The invariant of a value holds where the call of its function at a variable of that value
+does. -/
+theorem holds_call_of_invariant {PW : Program} (hTW : O.TypingWF PW) {P : Program} {f : Id}
+    {args : List Ty} {tenv : List TypeBinding} {x : Id} {v : Value} {bs : List Binding}
+    (h : O.invariant_holds P f args tenv v = true) :
+    O.holds P (.Env tenv (.Binding x v :: bs)) (.FunctionInvocation f args [.Variable x]) = true :=
+  hTW.answer_of_step (q := .holds P _ _) fun qa hqa => by
+    obtain ⟨E, hE, _, hs⟩ := (hTW.true_detC (.invariant_holds P f args tenv v)
+      (by simp [Question.IsExt]) h).unfold
+    have hi := hs qa hqa.1 fun r γ e => hqa.2 r γ (hE r γ e)
+    simp only [Oracle.rhsWith, decide_eq_true_eq] at hi ⊢
+    obtain ⟨fuel, r, hr⟩ := hi
+    exact ⟨fuel, r, by simpa [eval_with, eval_list_with, lookup_var, env_vars, env_types] using hr⟩
+
 theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality}
-    {ft : FunctionTypes} {iv : Id → TRef → List SmtTerm}
-    (h : InvOk D O (.Program fns cs ss is fe ft) K C M iv) :
-    LeafOk D O (.Program fns cs ss is fe ft) K C M (invLeaf ss iv) := by
+    {ft : FunctionTypes} {pr : PredTr}
+    (h : PredOk D O (.Program fns cs ss is fe ft) K C M pr) :
+    LeafOk D O (.Program fns cs ss is fe ft) K C M (invLeaf ss pr) := by
   rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, hc, v, w, hv⟩ c hm
   unfold invLeaf at hm
   simp only at hc hv hm
@@ -170,7 +180,8 @@ theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : Li
         typed_unfold hO hTW hv.2.2
       rw [hls] at hls'
       cases hls'
-      exact h ⟨tenv, ctx, z, k, _, A⟩ s args f bs v w rfl hc hv (hi f rfl) c hm
+      exact h tenv (⟨invVar, k, _, A, z⟩ :: ctx) (.Binding invVar v :: bs) _
+        ⟨rfl, ⟨w, hv⟩, hc⟩ (holds_call_of_invariant hTW (hi f rfl)) c hm
     · cases hm
   · cases hm
 
