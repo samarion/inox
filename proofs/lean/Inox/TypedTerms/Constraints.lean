@@ -302,7 +302,8 @@ end Typed
 
 /-- The type of `y : B` where the constraint `q` holds: a set of the elements of the type that `q`
 gives them, where it is a constraint on each member of `y` (as a Boolean implication or as one of
-propositions), or the refinement of `B` by `q`. -/
+propositions); the type that a constraint on another name of `y` gives; the type that each
+conjunct gives after those before it; or the refinement of `B` by `q`. -/
 def refOf (cs : List Constructor) (ss : List ADTSort) : Id → Ty → Expr → Ty
   | y, .SetType B, .Forall [.Param s B'] (.Implies (.ElementOfSet (.Variable s') (.Variable y')) q) =>
     let U := refOf cs ss s B q
@@ -317,8 +318,23 @@ def refOf (cs : List Constructor) (ss : List ADTSort) : Id → Ty → Expr → T
         !occurs_free_type y B && !occurs_free_type y U then .SetType U
     else .RefinementType y (.SetType B)
       (.Forall [.Param s B'] (.PropImplies (.ElementOfSet (.Variable s') (.Variable y')) q))
+  | y, B, .Let z (.Variable y') q =>
+    let U := refOf cs ss z B q
+    if y' == y && !occurs_free_type y B && !occurs_free_type y U then U
+    else .RefinementType y B (.Let z (.Variable y') q)
+  | y, B, .And qs => qs.attach.foldl (fun T ⟨q, _⟩ => refOf cs ss y T q) B
+  | y, B, .PropAnd qs => qs.attach.foldl (fun T ⟨q, _⟩ => refOf cs ss y T q) B
   | y, B, q => .RefinementType y B q
-termination_by _ B _ => sizeOf B
+termination_by _ _ q => sizeOf q
+
+/-- What a step keeps of a type, all of them keep. -/
+theorem foldl_keeps {α β : Type} {f : β → α → β} {I : β → Prop} : ∀ {l : List α} {b : β}, I b →
+    (∀ b a, a ∈ l → I b → I (f b a)) → I (l.foldl f b)
+  | [], _, h, _ => h
+  | a :: _, b, h, hs => by
+    rw [List.foldl_cons]
+    exact foldl_keeps (hs b a List.mem_cons_self h)
+      fun b' a' ha => hs b' a' (List.mem_cons_of_mem _ ha)
 
 section Sound
 open Inox.FMono Inox.Truth
@@ -336,7 +352,11 @@ theorem erase_resolve_refOf (cs : List Constructor) (ss : List ADTSort) (tys : L
     rw [hO.resolve, hO.resolve tys (.SetType B)]
     simp only [erase]
     exact congrArg _ ih
-  | case2 | case4 | case5 =>
+  | case5 y B z y' q U h ih => exact ih
+  | case7 y B qs ih | case8 y B qs ih =>
+    exact foldl_keeps (I := fun T => erase (O.resolve tys T) = erase (O.resolve tys B)) rfl
+      fun T ⟨q, hq⟩ _ hT => (ih T q hq).trans hT
+  | case2 | case4 | case6 | case9 =>
     rw [hO.resolve]
     simp only [erase]
 
@@ -410,6 +430,81 @@ theorem has_type_bind {tys : List TypeBinding} {vars : List Binding} {y : Id} {v
   · simpa only [Oracle.answer] using this
   · have : z ≠ y := fun h => by rw [h, hy] at hz; cases hz
     simp [lookup_var, this]
+
+/-- The value of a conjunction is a Boolean. -/
+theorem feval_and_bool {A : Asm} {n : Int} {env : Env} : ∀ {qs : List Expr} {r : Value},
+    feval_andA A noGraph O P n env qs = .Ok r → ∃ b, r = .BoolV b
+  | [], r, h => by rw [feval_andA] at h; cases h; exact ⟨_, rfl⟩
+  | e :: qs, r, h => by
+    rw [feval_andA] at h
+    split at h
+    · split at h
+      · exact feval_and_bool h
+      · cases h; exact ⟨_, rfl⟩
+    · cases h
+    · cases h
+
+/-- Each conjunct holds where the conjunction does. -/
+theorem and_true {A : Asm} {n : Int} {env : Env} : ∀ {qs : List Expr},
+    feval_andA A noGraph O P n env qs = .Ok (.BoolV true) → ∀ q ∈ qs,
+      ftruthA A noGraph O P n env q = .Ok true
+  | [], _, _, hq => by cases hq
+  | e :: qs, h, q, hq => by
+    rw [feval_andA] at h
+    split at h
+    · next b hb =>
+      split at h
+      · next hbt =>
+        subst hbt
+        rcases List.mem_cons.mp hq with rfl | hq
+        · refine ftruth_of_bool ?_
+          rw [feval_boolA] at hb
+          split at hb
+          · split at hb
+            · next hr => cases hb; exact hr
+            · cases hb
+          · cases hb
+          · cases hb
+        · exact and_true h q hq
+      · cases h
+    · cases h
+    · cases h
+
+/-- `and_true` of propositions. -/
+theorem all_true {A : Asm} {n : Int} {env : Env} : ∀ {qs : List Expr},
+    ftruth_allA A noGraph O P n env qs = .Ok true → ∀ q ∈ qs,
+      ftruthA A noGraph O P n env q = .Ok true
+  | [], _, _, hq => by cases hq
+  | e :: qs, h, q, hq => by
+    rw [ftruth_allA] at h
+    split at h
+    · next b hb =>
+      split at h
+      · next hbt =>
+        subst hbt
+        rcases List.mem_cons.mp hq with rfl | hq
+        · exact hb
+        · exact all_true h q hq
+      · cases h
+    · cases h
+    · cases h
+
+/-- The value of an expression has the truth of the expression. -/
+theorem ftruth_of_leaf {A : Asm} (hA : Inox.FLocal.ALocal A) {n : Int} {env : Env} {q : Expr}
+    (h : leafT (fevalA A noGraph O P n env q) (fun t penv =>
+      if n ≤ 0 then .OutOfFuel else if propForm t then ftruthA A noGraph O P (n - 1) penv t
+      else .Stuck) = .Ok true) : ∃ m, ftruthA A noGraph O P m env q = .Ok true := by
+  by_cases hp : propForm q = false
+  · exact ⟨n, by rw [ftruthA_leaf _ _ _ _ _ _ hp]; exact h⟩
+  · have hv : fevalA A noGraph O P n env q = .Ok (.PropV q (capture env q)) := by
+      cases q <;> (simp [propForm] at hp) <;> rw [fevalA]
+    rw [hv] at h
+    simp only [leafT] at h
+    split at h
+    · cases h
+    · split at h
+      · exact ⟨n - 1, by rw [← Inox.FLocal.ftruth_capture hA]; exact h⟩
+      · cases h
 
 include hO hTW in
 /-- The members of a set are of the type that the constraint on them gives. -/
@@ -507,7 +602,38 @@ theorem refOf_sound {tys : List TypeBinding}
       simpa using hm
     · cases hm
     · cases hm
-  | case2 | case4 | case5 =>
+  | case5 y B z y' q U hc ih =>
+    intro d n vars v hv h
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hc
+    obtain ⟨⟨rfl, hyB⟩, hyU⟩ := hc
+    have hx : fevalA (asmD noGraph O P d) noGraph O P n (.Env tys (.Binding y' v :: vars))
+        (.Variable y') = .Ok v := by
+      rw [fevalA]; simp [env_vars, lookup_var]
+    rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA, hx] at h
+    obtain ⟨m, hm⟩ := ftruth_of_leaf (Inox.FLocal.asmD_local _) h
+    rw [← has_type_bind hTW hyU (y := y') (v := v)]
+    exact ih (by rw [has_type_bind hTW hyB]; exact hv) hm
+  | case7 y B qs ih =>
+    intro d n vars v hv h
+    rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA] at h
+    have h' : feval_andA (asmD noGraph O P d) noGraph O P n (.Env tys (.Binding y v :: vars)) qs =
+        .Ok (.BoolV true) := by
+      cases hr : feval_andA (asmD noGraph O P d) noGraph O P n
+          (.Env tys (.Binding y v :: vars)) qs with
+      | Ok r =>
+        obtain ⟨b, rfl⟩ := feval_and_bool hr
+        rw [hr] at h
+        simpa [leafT] using h
+      | Stuck => rw [hr] at h; cases h
+      | OutOfFuel => rw [hr] at h; cases h
+    exact foldl_keeps (I := fun T => O.has_type P (.Env tys vars) v T = true) hv
+      fun T ⟨q, hq⟩ _ hT => ih T q hq hT (and_true h' q hq)
+  | case8 y B qs ih =>
+    intro d n vars v hv h
+    rw [ftruthA] at h
+    exact foldl_keeps (I := fun T => O.has_type P (.Env tys vars) v T = true) hv
+      fun T ⟨q, hq⟩ _ hT => ih T q hq hT (all_true h q hq)
+  | case2 | case4 | case6 | case9 =>
     intro d n vars v hv h
     exact (has_type_ref hO hTW).mpr ⟨hv, holds_of_ftruth hO hTW h⟩
 
