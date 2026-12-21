@@ -712,7 +712,7 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingW
     (hsol : InputSolution O R vs) :
     ∃ i, evalLP i D1.1 ≠ evalLP i D2.1 ∨
       (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ evalPV i D1.2 ≠ evalPV i D2.2) := by
-  obtain ⟨_, _, bs, _, hs⟩ := hsol
+  obtain ⟨_, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
   replace hn := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool hn
     (fun _ hv => by first | exact feval_not_bool hv))
@@ -1367,7 +1367,7 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hT
   simp only [decide_eq_true_eq] at h
   have hq := appInput_spec hin
   have hT := isIntFn_spec hT
-  obtain ⟨hty, _, bs, hbs, hs⟩ := hsol
+  obtain ⟨hty, bs, hbs, hs⟩ := hsol
   rw [hvars] at hty hbs
   obtain ⟨vf, rfl, hvf⟩ : ∃ vf, vs = [vf] ∧
       FunTyped O R (.FunctionType [.IntegerType] .IntegerType) vf := by

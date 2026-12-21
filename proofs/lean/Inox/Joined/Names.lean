@@ -754,6 +754,12 @@ def Link.instTargs (L : Link) (R : InputRead) (s : Id) : List Ty :=
   | .Ok (.Sort _ tps _ _) => if tps.isEmpty then [] else erase_all (L.sortTargs s)
   | _ => []
 
+/-- The type parameters of the sort `s` of the input with the type arguments of `instTargs`. -/
+def Link.instSub (L : Link) (R : InputRead) (s : Id) : List (Id × Ty) :=
+  match lookup_sort R.sorts s with
+  | .Ok (.Sort _ tps _ _) => tps.zip (L.instTargs R s)
+  | _ => []
+
 /-- The fields `fs` of a constructor of the sort `s` of the input, at the type arguments of the
 instance of `s` that is matched, without their refinements. -/
 def Link.instFields (L : Link) (R : InputRead) (s : Id) (fs : List Param) : List Param :=
@@ -1409,7 +1415,8 @@ def Link.fnSort (L : Link) (R : InputRead) (s : Id) : Bool :=
     | .Constructor c s0 fs => s0 != s || (L.κ.lookup c).isSome &&
       (L.instFields R s fs).all fun
         | .Param f T => plainField S (L.instTargs R) T ||
-          isArrow T && (L.fieldKind R (.Param f T) matches .code _) &&
+          isArrow T && fnFieldOk R (L.instSub R s) T &&
+            (L.fieldKind R (.Param f T) matches .code _) &&
             match L.fieldFnTy R f with
             | some U => tyEq 100 U (fnFieldTy (L.instArrow R s T))
             | none => false
@@ -1441,7 +1448,8 @@ variable `y` of the query: of the kind of the values of its sort for a sort of `
 def Link.ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) : Expr × LK :=
   match T with
   | .ADTType s Us =>
-    if (L.dataKind R s || L.fnSort R s) && tysEqB (erase_all Us) (L.instTargs R s) then
+    if (L.dataKind R s || L.fnSort R s && (!R.total || tysEqB (erase_all Us) Us)) &&
+        tysEqB (erase_all Us) (L.instTargs R s) then
       (.Variable y, .data s)
     else ctxOf y T
   | .TupleType Ts => match compKinds (L.dataArg R) Ts with
@@ -1462,7 +1470,8 @@ theorem ctxVar_ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) :
 
 theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
     L.ctxD R y T = ctxOf y T ∨
-      (∃ s Us, T = .ADTType s Us ∧ (L.dataKind R s || L.fnSort R s) = true ∧
+      (∃ s Us, T = .ADTType s Us ∧
+        (L.dataKind R s || L.fnSort R s && (!R.total || tysEqB (erase_all Us) Us)) = true ∧
         tysEqB (erase_all Us) (L.instTargs R s) = true ∧
         L.ctxD R y T = (.Variable y, .data s)) ∨
       ∃ Ts ks, T = .TupleType Ts ∧ compKinds (L.dataArg R) Ts = some ks ∧

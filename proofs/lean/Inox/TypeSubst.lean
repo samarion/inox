@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Founded
+import Batteries.Data.List.Basic
 
 /-!
 # Typing at types with their type parameters replaced
@@ -572,6 +573,118 @@ theorem bindS_bind_types (tparams : List Id) (Us : List Ty) (x : Id) :
   simp only [bindS]
   split <;> simp_all [dsubst_noS]
 
+
+/-- The fields of a value of a datatype that Inox gives the datatype are of the types of the
+fields of its constructor, in the environment binding the type parameters of its sort to the
+type arguments, each in the variables binding the fields before it. -/
+theorem adt_fields (hT : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eq ft) {env : Env} {c : Id} {tps : List Ty}
+    {vs : List Value} {s : Id} {Us : List Ty} {fs : List Param} {tparams : List Id}
+    {inv : Option Id} {eq0 : Option Id}
+    (hc : lookup_ctor cs c = .Ok (.Constructor c s fs))
+    (hs : lookup_sort ss s = .Ok (.Sort s tparams inv eq0))
+    (h : O.answer (.has_type P env (.ADTV c tps vs) (.ADTType s Us)) = true) :
+    O.answer (.params_have_types P (.Env (bind_types tparams Us (env_types env)) []) vs fs) =
+      true := by
+  have h' := h
+  rw [hT.answer (hT.wf h)] at h'
+  subst hP
+  simp only [Oracle.rhsWith, hc, hs, Bool.and_eq_true] at h'
+  exact h'.2.1
+
+/-- Values of parameters that Inox gives their types in a type environment are of the deeply
+substituted types without it, each in some variables. -/
+theorem params_dsubst (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv : List TypeBinding}
+    (hE : ERc σ tenv) : ∀ (fs : List Param) (vs : List Value) (w : List Binding),
+    O.answer (.params_have_types P (.Env tenv w) vs fs) = true →
+    List.Forall₂ (fun p v => match p with
+      | .Param _ T0 => ∃ w', O.answer (.has_type P (.Env [] w') v (dsubst σ T0)) = true) fs vs
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h => by
+    rw [hT.answer (hT.wf h)] at h; simp [Oracle.rhsWith] at h
+  | _ :: _, [], _, h => by
+    rw [hT.answer (hT.wf h)] at h; simp [Oracle.rhsWith] at h
+  | .Param x T0 :: fs, v :: vs, w, h => by
+    rw [hT.answer (hT.wf h)] at h
+    simp only [Oracle.rhsWith, env_bind, Bool.and_eq_true] at h
+    exact .cons ⟨w, by rw [← has_type_dsubst hT hE]; exact h.1⟩
+      (params_dsubst hT hE fs vs _ h.2)
+
+/-- The fields of a value of a datatype of closed type arguments that Inox gives the datatype
+without type environment are of the types of the fields of its constructor, where the type
+parameters of its sort are deeply substituted by the type arguments. -/
+theorem adt_fields_dsubst (hT : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eq : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eq ft) {E : List Binding} {c : Id} {tps : List Ty}
+    {vs : List Value} {s : Id} {Us : List Ty} {fs : List Param} {tparams : List Id}
+    {inv : Option Id} {eq0 : Option Id}
+    (hc : lookup_ctor cs c = .Ok (.Constructor c s fs))
+    (hs : lookup_sort ss s = .Ok (.Sort s tparams inv eq0))
+    (hU : ∀ U ∈ Us, pair_type [] [] [] U U = some [])
+    (h : O.has_type P (.Env [] E) (.ADTV c tps vs) (.ADTType s Us) = true) :
+    List.Forall₂ (fun p v => match p with
+      | .Param _ T0 => ∃ w', O.has_type P (.Env [] w') v
+          (dsubst (bindS noS (bind_types tparams Us [])) T0) = true) fs vs :=
+  params_dsubst hT (erc_bind_types erc_nil tparams Us hU) fs vs []
+    (adt_fields hT hP hc hs h)
+
 end
+
+
+/-! ## Erasure of substituted types -/
+
+section
+variable {σ1 σ2 : Id → Option Ty}
+
+mutual
+/-- Substitutions that bind the type parameters to types of the same erasure give types of the
+same erasure. -/
+theorem erase_dsubst_congr (h : ∀ x, (σ1 x).map erase = (σ2 x).map erase) :
+    ∀ t : Ty, erase (dsubst σ1 t) = erase (dsubst σ2 t)
+  | .TypeParameter x => by
+    have hx := h x
+    simp only [dsubst]
+    cases h1 : σ1 x <;> cases h2 : σ2 x <;> simp_all [erase]
+  | .TupleType ts => by simp only [dsubst, erase, erase_dsubsts_congr h ts]
+  | .SetType u => by simp only [dsubst, erase, erase_dsubst_congr h u]
+  | .BagType u => by simp only [dsubst, erase, erase_dsubst_congr h u]
+  | .MapType u w => by simp only [dsubst, erase, erase_dsubst_congr h u, erase_dsubst_congr h w]
+  | .FunctionType ts u => by
+    simp only [dsubst, erase, erase_dsubsts_congr h ts, erase_dsubst_congr h u]
+  | .ADTType s ts => by simp only [dsubst, erase, erase_dsubsts_congr h ts]
+  | .RefinementType x b p => by simp only [dsubst, erase, erase_dsubst_congr h b]
+  | .PiType ps u => by simp only [dsubst, erase, erase_psubst_congr h ps, erase_dsubst_congr h u]
+  | .SigmaType ps u => by
+    simp only [dsubst, erase, erase_psubst_congr h ps, erase_dsubst_congr h u]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by simp only [dsubst]
+theorem erase_dsubsts_congr (h : ∀ x, (σ1 x).map erase = (σ2 x).map erase) :
+    ∀ ts : List Ty, erase_all (dsubsts σ1 ts) = erase_all (dsubsts σ2 ts)
+  | [] => rfl
+  | t :: ts => by simp only [dsubsts, erase_all, erase_dsubst_congr h t, erase_dsubsts_congr h ts]
+theorem erase_psubst_congr (h : ∀ x, (σ1 x).map erase = (σ2 x).map erase) :
+    ∀ ps : List Param, erase_params (psubst σ1 ps) = erase_params (psubst σ2 ps)
+  | [] => rfl
+  | .Param x t :: ps => by
+    simp only [psubst, erase_params, erase_dsubst_congr h t, erase_psubst_congr h ps]
+end
+end
+
+/-- The substitution of `bind_types` with closed types gives each type parameter the first of its
+types, as the lookup of the type parameters zipped with the types does. -/
+theorem bindS_bind_types_lookup : ∀ (tparams : List Id) (Us : List Ty) (x : Id),
+    bindS noS (bind_types tparams Us []) x = (tparams.zip Us).lookup x
+  | [], _, x => by simp [bindS, bind_types, lookup_type]
+  | _ :: _, [], x => by simp [bindS, bind_types, lookup_type]
+  | y :: ids, U :: Us, x => by
+    have ih := bindS_bind_types_lookup ids Us x
+    simp only [bindS] at ih ⊢
+    simp only [bind_types, lookup_type, List.zip_cons_cons, List.lookup_cons]
+    by_cases hxy : x = y
+    · subst hxy; simp [dsubst_noS]
+    · rw [dite_eq_right hxy, ← ih]
+      have : (x == y) = false := by simpa using hxy
+      rw [this]
 
 end Inox.TypeSubst

@@ -881,7 +881,7 @@ theorem inputSolution_nestV {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
   obtain ⟨v, hlv, ⟨hofty, htype, _⟩ | ⟨_, hfn⟩⟩ := hbs_lookup
   · have htype0 : O.has_type R.program (.Env [] []) v (setTyN k) = true :=
       has_type_setTyN_env hO hTW k htype
-    obtain ⟨bs', hbs', hqmem⟩ := hsol.2.2
+    obtain ⟨bs', hbs', hqmem⟩ := hsol.2
     rw [hbs0] at hbs'
     cases hbs'
     obtain ⟨n, hft⟩ := hqmem q hq
@@ -1054,7 +1054,7 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
   intro is hit hTW hNest vs0 hsol
   let _ : FunTyping := mkTyping (linkHs { R with interps := is } r L)
-  obtain ⟨bs0, hbs0, _⟩ := hsol.2.2
+  obtain ⟨bs0, hbs0, _⟩ := hsol.2
   have hlink' : linkCheck { R with interps := is } r L = true := by
     rw [linkCheck_interps_aux]; exact hlink
   have htyped' : typedCheck { R with interps := is } r L = true := by
@@ -1120,7 +1120,7 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
       ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
   intro is hit hTW hNest vs0 hsol
   let _ : FunTyping := mkTyping (linkHs { R with interps := is } r L)
-  obtain ⟨bs0, hbs0, _⟩ := hsol.2.2
+  obtain ⟨bs0, hbs0, _⟩ := hsol.2
   have hlink' : linkCheck { R with interps := is } r L = true := by
     rw [linkCheck_interps_aux]; exact hlink
   have htyped' : typedCheck { R with interps := is } r L = true := by
@@ -1182,7 +1182,7 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
       ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
   intro is hit hTW vs0 hsol
   let _ : FunTyping := mkTyping (linkHs { R with interps := is } r L)
-  obtain ⟨bs0, hbs0, _⟩ := hsol.2.2
+  obtain ⟨bs0, hbs0, _⟩ := hsol.2
   have hlink' : linkCheck { R with interps := is } r L = true := by
     rw [linkCheck_interps_aux]; exact hlink
   have htyped' : typedCheck { R with interps := is } r L = true := by
@@ -1246,7 +1246,7 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
       ∀ vs0, ¬ InputSolution O { R with interps := is } vs0 := by
   intro is hit hTW vs0 hsol
   let _ : FunTyping := mkTyping (linkHs { R with interps := is } r L)
-  obtain ⟨bs0, hbs0, _⟩ := hsol.2.2
+  obtain ⟨bs0, hbs0, _⟩ := hsol.2
   have hlink' : linkCheck { R with interps := is } r L = true := by
     rw [linkCheck_interps_aux]; exact hlink
   have htyped' : typedCheck { R with interps := is } r L = true := by

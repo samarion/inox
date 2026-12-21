@@ -9437,17 +9437,21 @@ theorem has_fn_fields {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value
     (hK : ∀ c s fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) → s ∈ S →
       K c = some (s, A s, (instFieldsA R.sorts A s fs).map fieldKindOf))
     (hA : ∀ s ∈ S, erase_all (A s) = A s) {tparams : List Id} {Us : List Ty}
-    (hσ : ∀ p ∈ tparams.zip (erase_all Us), isArrow p.2 = false) :
+    (hσ : ∀ p ∈ tparams.zip (erase_all Us), isArrow p.2 = false)
+    (hUs : R.total = true → erase_all Us = Us) :
     ∀ {fs : List Param} {vs : List Value},
       OfTys R.ctors R.sorts (Inox.Simplified.substParams (tparams.zip Us) fs) vs →
       List.Forall₂ (fun p w => match p with
         | .Param _ T0 => isArrow T0 = true →
+          fnFieldOk R (tparams.zip (erase_all Us)) T0 = true →
+          (R.total = true → erase_all Us = Us) →
           FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w ∧
             ∀ E, O.has_type R.program (.Env [] E) w
               (erase (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0))) = true) fs vs →
       (∀ f T0, Param.Param f T0 ∈ fs →
         plainField S A (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0) = true ∨
         isArrow (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0) = true ∧
+          fnFieldOk R (tparams.zip (erase_all Us)) T0 = true ∧
           ∃ g, L.fieldKind R (.Param f T0) = .code g ∧
             ∀ w, FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w →
               (∀ E, O.has_type R.program (.Env [] E) w
@@ -9461,8 +9465,8 @@ theorem has_fn_fields {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value
     cases hvs with
     | cons hv hr =>
     simp only [List.map_cons]
-    refine .tupleCons ?_ (has_fn_fields hS hK hA hσ hr hws fun g U hm => hf g U (by simp [hm]))
-    rcases hf f T0 (by simp) with hp | ⟨harr, g, hg, hcd⟩
+    refine .tupleCons ?_ (has_fn_fields hS hK hA hσ hUs hr hws fun g U hm => hf g U (by simp [hm]))
+    rcases hf f T0 (by simp) with hp | ⟨harr, hok, g, hg, hcd⟩
     · rw [fieldKind_nfn L R (nfn_of_plainField hp), fieldKindOf, fieldKindOfTy_subst_erase]
       refine has_data_of_ofTy hS hK hv ?_
       rw [plainFieldE_subst]
@@ -9473,7 +9477,7 @@ theorem has_fn_fields {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value
       rw [hsub] 
       rw [hsub'] at hv
       rw [show L.fieldKind R (.Param f T0) = .code g from hg]
-      exact .code (hcd w (hw harr0).1 (hw harr0).2)
+      exact .code (hcd w (hw harr0 hok hUs).1 (hw harr0 hok hUs).2)
   | [], _ :: _, hvs, _, _ => by cases hvs
   | .Param _ _ :: _, [], hvs, _, _ => by simp only [Inox.Simplified.substParams] at hvs; cases hvs
 
@@ -9482,6 +9486,7 @@ of the kind of its sort. -/
 theorem has_fnSort {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true) {s : Id} {Us : List Ty} {v : Value}
     (hfn : L.fnSort R s = true) (htp : tysEqB (erase_all Us) (L.instTargs R s) = true)
+    (hUs : R.total = true → erase_all Us = Us)
     (hv : OfTy R.ctors R.sorts (.ADTType s Us) v) (hF : FieldFns O R (.ADTType s Us) v) :
     Has (L.sig R).kinds (CodeTy O R L) (.data s) v := by
   have htp := tysEqB_eq htp
@@ -9514,19 +9519,21 @@ theorem has_fnSort {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
     rw [← hif, htp]
     simp [Link.sig, hc', hc]
   refine .data hkc (has_fn_fields (List.all_eq_true.mpr hS) hK hA
-    (fun p hp => by rw [htp] at hp; exact instTargs_nfn' L R s p.2 (zip_snd_mem hp)) hvs
+    (fun p hp => by rw [htp] at hp; exact instTargs_nfn' L R s p.2 (zip_snd_mem hp)) hUs hvs
     (hF fs tparams inv eq hc hs) fun f T0 hm => ?_)
   have hm' := substParams_mem (σ := tparams.zip (erase_all Us)) hm
   rw [← hif] at hm'
   have := hfs _ hm'
   simp only [Bool.or_eq_true, Bool.and_eq_true] at this
-  rcases this with hp | ⟨⟨harr, hk⟩, hty⟩
+  rcases this with hp | ⟨⟨⟨harr, hok⟩, hk⟩, hty⟩
   · exact .inl hp
-  refine .inr ⟨harr, ?_⟩
   have hσ : ∀ p ∈ tparams.zip (erase_all Us), isArrow p.2 = false := fun p hp => by
     rw [htp] at hp; exact instTargs_nfn' L R s p.2 (zip_snd_mem hp)
   obtain ⟨hsub, harr0⟩ := arrow_of_subst hσ harr
-  rw [hsub] at hk hty
+  rw [hsub] at hk hty hok
+  simp only [Link.instSub, hs] at hok
+  rw [← htp] at hok
+  refine .inr ⟨harr, hok, ?_⟩
   -- the field is matched with the function `g` that its applications call
   generalize hfk : L.fieldKind R (.Param f T0) = k at hk
   cases k with
@@ -10363,7 +10370,7 @@ theorem df_fnSort {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {L
   rw [← hif] at hm'
   have := hfs _ hm'
   simp only [Bool.or_eq_true, Bool.and_eq_true] at this
-  rcases this with hp | ⟨⟨harr, hk⟩, hty⟩
+  rcases this with hp | ⟨⟨⟨harr, -⟩, hk⟩, hty⟩
   · left
     intro w hw
     have hpe : PlainFieldE (L.dataSorts R) (L.instTargs R)
@@ -10883,7 +10890,8 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
           obtain ⟨v', hv1', hF⟩ := bind_lookup_typed R.vars vs bs hbs hff x _ h2
           rw [hv1] at hv1'
           cases hv1'
-          exact ⟨has_fnSort hψ hfn htp hv2 hF, lowerT R.ctors R.sorts cd (L.sig R).ctors _ v,
+          obtain ⟨hfn, hUs⟩ := Bool.and_eq_true_iff.mp hfn
+          exact ⟨has_fnSort hψ hfn htp (fun ht => tysEqB_eq (by simpa [ht] using hUs)) hv2 hF, lowerT R.ctors R.sorts cd (L.sig R).ctors _ v,
             vk_of_vr_df rfl (hvr rfl rfl) (.inr (df_fnSort hψ hfn htp hv2)),
             fun _ _ => by simp only [fevalA, hlv]⟩
         simp only [Link.dataKind, Bool.and_eq_true, List.all_eq_true] at hdk
@@ -12250,7 +12258,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup q = some T →
           isIntSetTy T = true →
           ∃ v v', lookup_var bsIn x = .Ok v ∧ lookup_var bsOut q = .Ok v' ∧ SameSetV v v') := by
-  intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
+  intro vs ⟨hvsT, bs, hbs, hsol⟩
+  have hff := fieldFns_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
   let cd : Ty → Value → Int := linkCd O R.program
   have hCC : ClassCd O R.program cd := classCd_link
   have hvsE := erased_vars (E0 := fun _ => R.bindsOf vs) hO hTW hft R.vars vs (fun _ h => h) hvsT
@@ -12620,12 +12629,9 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     intro U g hk vars v ht
     obtain ⟨hs, -, g', hg', hf⟩ := witFnKind_shape hk
     cases hg'
-    obtain ⟨Ts, W, happ, he, hTs, hW, hWF, hP, -⟩ := fnTyGraph_wg hf
-    refine ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW (fun r => ?_) ht,
+    obtain ⟨Ts, W, happ, he, hTs, hW, -, hP, -⟩ := fnTyGraph_wg hf
+    exact ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW ht,
       fun E => by rw [he]; exact has_type_erase_fn hO hTW hs (fun h => by rw [hP] at h; cases h) ht E⟩
-    cases W with
-    | FunctionType As W' => exact absurd rfl (hWF As W')
-    | _ => trivial
   -- the typing functions of the link
   have htyp' := htyp
   simp only [typFnsCheck, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq]

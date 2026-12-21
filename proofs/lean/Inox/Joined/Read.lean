@@ -11,6 +11,7 @@ import Inox.LamBodies
 import Inox.Countable
 import Inox.ClassCodes
 import Inox.Joined.ClosedEnv
+import Inox.TypeSubst
 import Inox.TypingClass
 import Inox.PropRead
 import Inox.Extensional
@@ -4120,10 +4121,30 @@ def fnFieldTy : Ty → Ty
 theorem erase_fnFieldTy (T : Ty) : erase (fnFieldTy T) = erase T := by
   cases T <;> simp only [fnFieldTy, erase_plainTy]
 
+/-- The types of function values, possibly refined, whose parameters have no refinements (of
+integers or Booleans, where they are dependent): under total functions, their typing gives the
+termination of their values at their erasure. -/
+def totalFnTy : Ty → Bool
+  | .RefinementType _ B _ => totalFnTy B
+  | .FunctionType As _ => As.all fun A => tyEq 100 (erase A) A
+  | .PiType qs _ => (param_types qs).all intOrBool
+  | _ => false
+
+/-- The typing of Inox gives the function values of a field of the type `T` of a datatype, where
+the type parameters of the sort are the types of `σ`, the type that `FieldFns` gives them: its
+parameters are of `argFnOk` and its result of `resTyOk`, and under total functions its values
+terminate at its erasure (`totalFnTy`). -/
+def fnFieldOk (R : InputRead) (σ : List (Id × Ty)) (T : Ty) : Bool :=
+  (match fnFieldTy (arrowAt σ T) with
+    | .FunctionType Ts U => Ts.all (argFnOk R.ctors R.sorts) && resTyOk R.ctors R.sorts U
+    | _ => false) &&
+  (!R.total || totalFnTy (Inox.TypeSubst.dsubst (fun x => σ.lookup x) T))
+
 /-- The function values of the fields of the value `v` of a datatype of the type `T` are of the
 types of their fields, where the type parameters of the sort are the type arguments of `T`
 without their refinements, as `FunPlain` types them, and Inox types them at the erasure of these
-types. -/
+types, where the types are of `fnFieldOk` and, under total functions, the type arguments have no
+refinements. The typing of the input gives this of its variables (`fieldFns_vars`). -/
 def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T, v with
   | .ADTType s Us, .ADTV c _ vs =>
@@ -4131,6 +4152,8 @@ def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
       lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) →
       List.Forall₂ (fun p w => match p with
         | .Param _ T0 => isArrow T0 = true →
+          fnFieldOk R (tparams.zip (erase_all Us)) T0 = true →
+          (R.total = true → erase_all Us = Us) →
           FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w ∧
             ∀ E, O.has_type R.program (.Env [] E) w
               (erase (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0))) = true) fs vs
@@ -4182,26 +4205,14 @@ theorem has_type_closed {O : Oracle} (_hO : O.Sound) {P : Program} (hTW : O.Typi
 /-- Values of the variables of the input, of their types, that make all its constraints hold
 in its program. A value is of its type as Inox types it (`has_type`), in the
 environment of the values of the solution, which the refinements of the type may mention. A
-value other than a function value is of its type as `OfTy` types it too, and the function values
-of the fields of the values of datatypes are of their types as `FunPlain` types them
-(`FieldFns`). -/
+value other than a function value is of its type as `OfTy` types it too. -/
 def InputSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
   List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
       O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
-    List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, ∃ n, ftruth noGraph O R.program n (Env.Env [] bs) q = .Ok true
-
-/-- The types of function values, possibly refined, whose parameters have no refinements (of
-integers or Booleans, where they are dependent): under total functions, their typing gives the
-termination of their values at their erasure. -/
-def totalFnTy : Ty → Bool
-  | .RefinementType _ B _ => totalFnTy B
-  | .FunctionType As _ => As.all fun A => tyEq 100 (erase A) A
-  | .PiType qs _ => (param_types qs).all intOrBool
-  | _ => false
 
 theorem erase_all_of_all : ∀ {As : List Ty}, (As.all fun A => tyEq 100 (erase A) A) = true →
     erase_all As = As
@@ -4756,7 +4767,7 @@ closures, so at a Boolean they keep them; or where one is that a variable of a t
 `emptySetTy` isn't the empty set. -/
 theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
-  intro vs ⟨hvs, _, bs, hbs, hsol⟩
+  intro vs ⟨hvs, bs, hbs, hsol⟩
   obtain ⟨q, hq, hn⟩ := List.any_eq_true.mp h
   obtain ⟨n, hv⟩ := hsol q hq
   rw [Bool.or_eq_true] at hn

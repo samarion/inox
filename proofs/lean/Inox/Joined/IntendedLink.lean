@@ -4863,7 +4863,9 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
             · obtain ⟨v', hv1', hF⟩ := bind_lookup_typed R.vars vs bs hbs hff x _ hT
               rw [hv1] at hv1'
               cases hv1'
-              exact ⟨_, hv1, has_fnSort hψ hfnS htp hv2O hF,
+              obtain ⟨hfnS, hUs⟩ := Bool.and_eq_true_iff.mp hfnS
+              exact ⟨_, hv1,
+                has_fnSort hψ hfnS htp (fun ht => tysEqB_eq (by simpa [ht] using hUs)) hv2O hF,
                 lowerV Inox.Classes.classCode (L.sig R).ctors v,
                 Inox.Lowered.vk_of_vr rfl (hvr rfl rfl),
                 fun _ _ => by simp only [Inox.Semantics.fevalA, Inox.Semantics.env_vars, hlv]⟩
@@ -5720,7 +5722,8 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
           (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
           (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
           (Inox.Bridge.queryOf r.tuples (Inox.Bridge.appIds r) r.query) vs' := by
-  intro vs ⟨hvsT, hff, bs, hbs, hsol⟩
+  intro vs ⟨hvsT, bs, hbs, hsol⟩
+  have hff := fieldFns_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
   let : Inox.Bridge.FunTyping := mkTyping (linkHs R r L0)
   have hL := linkChecks_of hlink
   have hsrc' := hsrc
@@ -5935,11 +5938,9 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     intro U g0 hk vars v ht
     obtain ⟨hs, -, g', hg', hf⟩ := witFnKind_shape hk
     cases hg'
-    obtain ⟨Ts, W, happ, he, hTs, hW, hWF, hP, -⟩ := fnTyGraph_wg hf
-    exact hCode g0 v ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW (fun r0 => by
-      cases W with
-      | FunctionType As W' => exact absurd rfl (hWF As W')
-      | _ => trivial) ht, fun E => by rw [he]; exact has_type_erase_fn hO hTW hs (fun h => by rw [hP] at h; cases h) ht E⟩
+    obtain ⟨Ts, W, happ, he, hTs, hW, -, hP, -⟩ := fnTyGraph_wg hf
+    exact hCode g0 v ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW ht,
+      fun E => by rw [he]; exact has_type_erase_fn hO hTW hs (fun h => by rw [hP] at h; cases h) ht E⟩
   have hW : ∀ e ∈ Link.exs R, ∀ p ∈ witsC O R.program (L.wg R) L.ω (.Env [] bs) e,
       WitL (L.sig R).ctors Inox.Lowered.classCodes (.Env [] bs') p (L.wg R) L.ω := by
     intro e he p hp

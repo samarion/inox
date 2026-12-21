@@ -444,7 +444,7 @@ theorem no_input_solution_lamClo (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
   unfold lamCloCheck at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨hext, h⟩ := h
-  obtain ⟨_, _, bs, _, hs⟩ := hsol
+  obtain ⟨_, bs, _, hs⟩ := hsol
   have hq1 : ∀ q, R.query = [q] → ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true :=
     fun q hq => hs q (by rw [hq]; exact List.mem_singleton_self _)
   split at h

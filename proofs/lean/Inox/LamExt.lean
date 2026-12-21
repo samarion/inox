@@ -544,7 +544,7 @@ theorem no_input_solution_lamExt (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
   rename_i k1 D1 k2 D2 hD1 hD2
   simp only [Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨rfl, h⟩ := h
-  obtain ⟨_, _, bs, _, hs⟩ := hsol
+  obtain ⟨_, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs q (by rw [hq]; exact List.mem_singleton_self _)
   -- the truth of the extensional equality of the lambdas is the oracle's determined answer
   have hext' : ∀ β, O.ext_equal R.program
@@ -692,7 +692,7 @@ theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   have hP : R.program = .Program R.funs R.ctors R.sorts R.interps .ExtensionalEquality
       (if R.total then .TotalFunctions else .PartialFunctions) := by simp [InputRead.program, hext]
   have hE : Inox.Bridge.IsExt R.program := by rw [hP]; rfl
-  obtain ⟨hty, _, bs, hbs, hs⟩ := hsol
+  obtain ⟨hty, bs, hbs, hs⟩ := hsol
   rw [hvars] at hty hbs
   obtain ⟨vf, rfl, hvf⟩ : ∃ vf, vs = [vf] ∧
       FunTyped O R (.FunctionType [.IntegerType] .IntegerType) vf := by

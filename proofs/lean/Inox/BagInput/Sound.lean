@@ -192,15 +192,14 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
     (hN : N.Distinct) (hP : HasBags N Re.program) (hS : HasSort N inv bi eq Re.program)
     {T U : Ty} {k : Kind} (hk : varOk N T U k = true) {v : Value} (hv : Good v T)
     (B : List Binding) :
-    (Inox.Simplified.OfTy Re.ctors Re.sorts U (encVal N v) ∧
-      O.has_type Re.program (.Env [] B) (encVal N v) U = true ∧ isFnTy U = false) ∧
-    FieldFns O Re U (encVal N v) := by
+    Inox.Simplified.OfTy Re.ctors Re.sorts U (encVal N v) ∧
+      O.has_type Re.program (.Env [] B) (encVal N v) U = true ∧ isFnTy U = false := by
   unfold varOk at hk
   split at hk
   · obtain ⟨n, rfl⟩ := hv
-    exact ⟨⟨.int n, (has_type_int hO _ _ _).2 ⟨n, rfl⟩, rfl⟩, trivial⟩
+    exact ⟨.int n, (has_type_int hO _ _ _).2 ⟨n, rfl⟩, rfl⟩
   · obtain ⟨b, rfl⟩ := hv
-    refine ⟨⟨.bool b, ?_, rfl⟩, trivial⟩
+    refine ⟨.bool b, ?_, rfl⟩
     rw [hO.has_type]
     · rfl
     · twf
@@ -214,24 +213,9 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
     have hS' : HasSort N inv bi eq (.Program Re.funs Re.ctors Re.sorts Re.interps
         (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
         (if Re.total then .TotalFunctions else .PartialFunctions)) := hS
-    refine ⟨⟨ofTy_entries hP' hS' rfl (fun w hw => by obtain ⟨n, rfl⟩ := hw; exact .int n) hxs,
+    exact ⟨ofTy_entries hP' hS' rfl (fun w hw => by obtain ⟨n, rfl⟩ := hw; exact .int n) hxs,
       hO.det (has_type_entries hO hN hP hS (erase_int hO)
-        (fun w hw _ => by obtain ⟨n, rfl⟩ := hw; exact Oracle.Det.int) hxs .base B), rfl⟩, ?_⟩
-    obtain ⟨_, hnode, _⟩ := hP'
-    obtain ⟨_, _, hleaf⟩ := hS'
-    cases xs with
-    | nil =>
-      intro fs tparams inv' eq' hc _
-      rw [hleaf] at hc
-      cases hc
-      exact .nil
-    | cons e rest =>
-      cases e
-      intro fs tparams inv' eq' hc _
-      rw [hnode] at hc
-      cases hc
-      exact .cons (fun h => by simp [isArrow] at h) (.cons (fun h => by simp [isArrow] at h)
-        (.cons (fun h => by simp [isArrow] at h) .nil))
+        (fun w hw _ => by obtain ⟨n, rfl⟩ := hw; exact Oracle.Det.int) hxs .base B), rfl⟩
   · cases hk
 
 /-- The encodings of the values of the variables of the input with bags are values of their
@@ -245,16 +229,14 @@ theorem vars_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : I
       List.Forall₂ (fun v T => (Inox.Simplified.OfTy Re.ctors Re.sorts T v ∧
           O.has_type Re.program (.Env [] B) v T = true ∧ isFnTy T = false) ∨
         (O.has_type Re.program (.Env [] B) v T = true ∧ isFnTy T = true))
-        (vs.map (encVal N)) (re.map Prod.snd) ∧
-      List.Forall₂ (fun v T => FieldFns O Re T v) (vs.map (encVal N)) (re.map Prod.snd)
-  | [], [], [], [], _, _ => ⟨.nil, .nil⟩
+        (vs.map (encVal N)) (re.map Prod.snd)
+  | [], [], [], [], _, _ => .nil
   | (x, T) :: r0, (y, U) :: re, (z, k) :: rc, v :: vs, h, hg => by
     simp only [varsOk, Bool.and_eq_true] at h
     cases hg with
     | cons hv hrest =>
-    obtain ⟨h1, h2⟩ := enc_typed hO hN hP hS h.1.2 hv B
-    obtain ⟨r1, r2⟩ := vars_typed hO hTW hN hP hS B r0 re rc vs h.2 hrest
-    exact ⟨.cons (.inl h1) r1, .cons h2 r2⟩
+    exact .cons (.inl (enc_typed hO hN hP hS h.1.2 hv B))
+      (vars_typed hO hTW hN hP hS B r0 re rc vs h.2 hrest)
   | [], [], _ :: _, _, h, _ => by simp [varsOk] at h
   | [], _ :: _, _, _, h, _ => by simp [varsOk] at h
   | _ :: _, [], _, _, h, _ => by simp [varsOk] at h
@@ -393,7 +375,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig'
     obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hel⟩ := hsig'
     have hel := elem_int hel
-    obtain ⟨hty, _, bs, hbind, hq⟩ := hs
+    obtain ⟨hty, bs, hbind, hq⟩ := hs
     have htyOf0 : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
       simp [InputRead.tyOf, hft0]
     have htyOfE : Re.vars.map (fun p => Re.tyOf p.1 p.2) = Re.vars.map Prod.snd := by
@@ -417,9 +399,9 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
       (fun x k hk => by rw [hnames]; exact vars_rel hO _ _ _ vs bs hvars hbind hgood x k hk)
       (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
     have hvt := vars_typed (O := O) hO hTW hN hP hS (encBinds L.N bs) _ _ _ vs hvars hgood
-    refine ⟨vs.map (encVal L.N), ?_, hvt.2, encBinds L.N bs, hbind', ?_⟩
+    refine ⟨vs.map (encVal L.N), ?_, encBinds L.N bs, hbind', ?_⟩
     · rw [htyOfE, bindsOf_eq hbind']
-      exact hvt.1
+      exact hvt
     · intro q hq'
       obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'
       exact henc p hp

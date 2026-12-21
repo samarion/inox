@@ -35,7 +35,6 @@ def DecidedSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
       O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
-    List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, O.WFC (.holds R.program (Env.Env [] bs) q) ∧
         O.holds R.program (Env.Env [] bs) q = true ∧
@@ -47,13 +46,13 @@ evaluator of the proofs decides. -/
 theorem inputSolution_iff {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead} {vs : List Value} :
     InputSolution O R vs ↔ DecidedSolution O R vs := by
   constructor
-  · rintro ⟨h1, h2, bs, hbs, hq⟩
-    refine ⟨h1, h2, bs, hbs, fun q hmem => ?_⟩
+  · rintro ⟨h1, bs, hbs, hq⟩
+    refine ⟨h1, bs, hbs, fun q hmem => ?_⟩
     obtain ⟨n, hn⟩ := hq q hmem
     have := Inox.Truth.ftruth_holds hO hTW hn
     exact ⟨this.1, this.2, n, true, hn⟩
-  · rintro ⟨h1, h2, bs, hbs, hq⟩
-    refine ⟨h1, h2, bs, hbs, fun q hmem => ?_⟩
+  · rintro ⟨h1, bs, hbs, hq⟩
+    refine ⟨h1, bs, hbs, fun q hmem => ?_⟩
     obtain ⟨_, ht, hdec⟩ := hq q hmem
     exact (Inox.Truth.holds_iff_ftruth hO hTW hdec).1 ht
 
