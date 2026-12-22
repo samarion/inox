@@ -873,10 +873,11 @@ def Link.appTy (L : Link) (R : InputRead) (g : Id) : Option Ty :=
 
 /-- The functions that apply the function values of a type read as codes, for each type
 without refinements (`fnTyGraph`): the functions of `ψ` that are no graphs of typed function
-variables (`fnT`), at the type of their function values. A function value passed as an argument
-of a type of these is the code of a closure that they apply (`.code`). -/
+variables (`fnT`), and those of `wa`, as of the types of lambdas that no function variable has, at
+the type of their function values. A function value passed as an argument of a type of these is the
+code of a closure that they apply (`.code`). -/
 def Link.cg (L : Link) (R : InputRead) : List (Ty × Id) :=
-  L.ψ.filterMap fun (_, g) => if (L.fnT.lookup g).isSome then none else
+  (L.ψ.map (·.2) ++ L.wa.map (·.1)).filterMap fun g => if (L.fnT.lookup g).isSome then none else
     match L.appTy R g with
     | some (.FunctionType Ts U) => some (erase (.FunctionType Ts U), g)
     | _ => none
@@ -891,7 +892,7 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
   obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
   have hm := List.mem_of_find?_eq_some hp
   have he := Inox.Lowered.tyEq_eq _ _ _ (by simpa using List.find?_some hp)
-  obtain ⟨⟨x, g⟩, -, hq⟩ := List.mem_filterMap.mp hm
+  obtain ⟨g, -, hq⟩ := List.mem_filterMap.mp hm
   simp only at hq ⊢
   split at hq
   · cases hq
@@ -1249,27 +1250,89 @@ and `k` that of any of them, or they are the same up to the graphs that apply th
 def symKind (k k' : LK) : Bool :=
   vkSame k k' || k.primLike && k'.primLike || (k matches .prim) && (k' matches .code _) || k.like k'
 
-/-- No function value whose applications call `g` is a result of another function value. -/
-def Link.noRes (L : Link) (R : InputRead) (g : Id) : Bool :=
-  L.ψr.all (·.2 != g) && (L.ψ.map (·.2) ++ L.gt.map (·.1)).all fun g' => match L.appTy R g' with
-    | some (.FunctionType _ U) => (fnRes L.fg U).all (·.1 != g)
-    | _ => true
+/-- Inox types the values of the type `T`, a parameter of a function, that the lowering passes as
+they are: `T` is a type of `argTyOk`, or a type of function values without refinements, of `H`. -/
+def argAsIs (H : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  argTyOk cs ss T || (T matches .FunctionType _ _) && tyEq 100 (erase T) T && H T
 
-/-- No function value that a lambda of the link captures is a result of another function value. -/
-def Link.capAdm (L : Link) (R : InputRead) : Bool :=
+/-- The results of the function values whose applications call `g'` are function values whose
+applications call `g`. -/
+def Link.resSrc (L : Link) (R : InputRead) (g g' : Id) : Bool :=
+  L.resCode g' == some g || match L.appTy R g' with
+    | some (.FunctionType _ U) => (fnRes L.fg U).any (·.1 == g)
+    | _ => false
+
+/-- The functions whose results may be function values. -/
+def Link.resGs (L : Link) : List Id := L.ψ.map (·.2) ++ L.gt.map (·.1)
+
+/-- The function values that a function value takes at a parameter of the type `T` are of a function
+of `S`. -/
+def Link.argIn (L : Link) (R : InputRead) (S : List Id) (T : Ty) : Bool :=
+  match fnTyGraph L.fg T with
+  | some g => S.contains g
+  | none => match fnTyGraph (L.cg R) T with
+    | some g => S.contains g
+    | none => false
+
+/-- The function values whose applications call `g` that are results of other function values are of
+the type of these results, as Inox types them: the other function values are of a function of `S`,
+the functions whose function values Inox types, and the arguments they take are of the types of
+their parameters (`argAsIs`). -/
+def Link.resIn (L : Link) (R : InputRead) (S : List Id) (g : Id) : Bool :=
+  L.resGs.all fun g' => !L.resSrc R g g' || S.contains g' && match L.appTy R g' with
+    | some (.FunctionType Ts _) =>
+      Ts.all (argAsIs (L.argIn R S) R.ctors R.sorts) && Ts.all fun T => tyEq 100 (erase T) T
+    | _ => false
+
+/-- The function values that the lambdas of the link capture are admissible (`Link.resIn`). -/
+def Link.capIn (L : Link) (R : InputRead) (S : List Id) : Bool :=
   (L.lc ++ L.lf).all fun p => ((L.la.lookup p.1).getD []).all fun q =>
-    (L.ψ.lookup q.1).all (L.noRes R)
+    (L.ψ.lookup q.1).all (L.resIn R S)
 
 /-- Inox types the function values whose applications call `g` at the erasure of the type of `g`, in
-every environment: none is a result of another function value, and they are values of the variables
-of the input, or closures of lambdas of the link of a type of `fnTypedTy` (`Link.capAdm`). Inox types
-a closure so only if its applications have values, where functions are total. -/
-def Link.clTyped (L : Link) (R : InputRead) (g : Id) : Bool :=
-  L.noRes R g &&
+every environment, where it types those of the functions of `S`: they are values of the variables of
+the input, results of other function values (`Link.resIn`), or closures of lambdas of the link of a
+type of `fnTypedTy` (`Link.capIn`). Inox types a closure so only if its applications have values,
+where functions are total. -/
+def Link.clIn (L : Link) (R : InputRead) (S : List Id) (g : Id) : Bool :=
+  L.resIn R S g &&
     ((L.lm ++ (L.lc ++ L.lf)).all (·.2.2.2 != g) ||
-      !R.total && L.capAdm R && (match L.appTy R g with
+      !R.total && L.capIn R S && (match L.appTy R g with
         | some (.FunctionType Ts U) => fnTypedTy R.ctors R.sorts Ts U
         | _ => false))
+
+/-- The largest part of `S` whose members `ok` accepts of the part, found in `n` rounds. -/
+def fixIn (ok : List Id → Id → Bool) : Nat → List Id → List Id
+  | 0, _ => []
+  | n + 1, S => let S' := S.filter (ok S)
+    if S'.length == S.length then S else fixIn ok n S'
+
+theorem fixIn_ok {ok : List Id → Id → Bool} {g : Id} : ∀ {n : Nat} {S : List Id},
+    g ∈ fixIn ok n S → ok (fixIn ok n S) g = true
+  | 0, _, h => by simp [fixIn] at h
+  | n + 1, S, h => by
+    unfold fixIn at h ⊢
+    simp only at h ⊢
+    split at h
+    · next hl =>
+      rw [ite_eq_left hl]
+      exact List.length_filter_eq_length_iff.mp (by simpa using hl) g h
+    · next hl =>
+      rw [ite_eq_right hl]
+      exact fixIn_ok h
+
+/-- The functions of the link whose function values Inox types (`Link.clIn`). -/
+def Link.typedGs (L : Link) (R : InputRead) : List Id :=
+  let G := L.resGs ++ L.ψr.map (·.2) ++ L.wa.map (·.1)
+  fixIn (L.clIn R) (G.length + 1) G
+
+/-- Inox types the function values whose applications call `g` at the erasure of the type of `g`, in
+every environment (`Link.typedGs`). -/
+def Link.clTyped (L : Link) (R : InputRead) (g : Id) : Bool := (L.typedGs R).contains g
+
+theorem clTyped_spec {L : Link} {R : InputRead} {g : Id} (h : L.clTyped R g = true) :
+    L.clIn R (L.typedGs R) g = true :=
+  fixIn_ok (List.contains_iff_mem.mp h)
 
 /-- The arguments that a function value takes at a parameter of the type `T` of function values
 are of a function of `Link.clTyped`. -/
@@ -1279,11 +1342,6 @@ def Link.argTyped (L : Link) (R : InputRead) (T : Ty) : Bool :=
   | none => match fnTyGraph (L.cg R) T with
     | some g => L.clTyped R g
     | none => false
-
-/-- Inox types the values of the type `T`, a parameter of a function, that the lowering passes as
-they are: `T` is a type of `argTyOk`, or a type of function values without refinements, of `H`. -/
-def argAsIs (H : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  argTyOk cs ss T || (T matches .FunctionType _ _) && tyEq 100 (erase T) T && H T
 
 /-- The typing symbol `t` of the query holds of the results of the uninterpreted function `f`, of
 no type parameters: its type is the type of the results of `f`, a closed type, or the one that
