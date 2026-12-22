@@ -425,7 +425,7 @@ theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
   unfold check at h
   split at h
   · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-    exact h.1.1.1.2
+    exact h.1.1.2
   · cases h
 
 end
