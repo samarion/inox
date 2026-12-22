@@ -1226,6 +1226,10 @@ theorem wrapF_ok {o : Option (Id × Nat)} {f : List Value → Result Value} {vs 
     · next j hj => exact ⟨_, hj⟩
     · exact ⟨v, h⟩
 
+theorem wrapF_stuck {o : Option (Id × Nat)} {f : List Value → Result Value} {vs : List Value}
+    (h : f vs = .Stuck) : wrapF o f vs = .Stuck := by
+  cases o <;> simp [wrapF, h]
+
 /-- The graph of the functions that applications of function values call, and of the functions
 of no parameters that give the codes of the interpretations of uninterpreted functions. -/
 noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
@@ -5686,7 +5690,7 @@ theorem app_link_stuck {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
             ∃ gg, appGraph cd O R L (codesT cd) (dataOf r) g' = some gg ∧ gg (w' :: xs') = .Stuck := by
   intro g' ks k hk w w' hcw _ hct xs xs' hxs hvr fuel hst
   obtain ⟨ps, b, e, hwc⟩ := codeTy_clo hcw
-  obtain ⟨T, hT, hw, -, -⟩ := hcw
+  obtain ⟨T, hT, hw, -⟩ := hcw
   have hC : ClassCodes O R.program cd := hCC.1
   obtain ⟨j, B, rfl, hjC, hbj⟩ := hct ps b e hwc
   have hj := codesAt_le _ _ _ _ _ hjC
@@ -5694,22 +5698,25 @@ theorem app_link_stuck {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     obtain ⟨T1, v1, hT1, hj1⟩ := linkCT_ct_inv (codesAt_ct_of rfl hjC)
     obtain ⟨T2, hT2⟩ := codes_some hj hbj
     exact ⟨T2, (hC (hT2.trans hj1.symm)).1.trans (by simpa [Link.dTy, hT] using hT1), hT2⟩
-  have hk' : (L.appTy R g').bind (fun T => (funKinds L.τ (L.elemData R) L.fg (L.cg R) T).map
-      fun (ks, k) => (ks, ((L.resCode g').map LK.code).getD k)) = some (ks, k) := hk
+  have hk' := hk
+  simp only [Link.sig] at hk'
+  split at hk'
+  · cases hk'
+  next hna =>
   rw [hT] at hk'
   have hno : ∀ m r, apply O R.program true m w xs ≠ .Ok r :=
     Inox.Truth.fapply_stuck_no_apply hO hTW hst
-  obtain ⟨Ts, U, rfl, hS, hTs⟩ := appTy_args hψ hψr hgt hwa hT
+  obtain ⟨Ts, U, rfl, hS, hTs⟩ := appTy_args hψ hψr hgt hwa (by simpa using hna) hT
   have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
     cases hrc : L.resCode g' <;>
       simp only [Option.bind_some, funKinds, hrc, Option.map_none, Option.getD_none,
         Option.map_some, Option.getD_some, Option.some.injEq, Prod.mk.injEq] at hk' <;>
       exact hk'.1.symm
   subst hks
-  have hxa := args_of_has_fn hS hgt hTs hxs
-  refine ⟨appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ (L.elemData R) L.fg (L.cg R)
-      (L.argTyped R) Ts U, by simp only [appGraph, hT],
-    appFun_stuck hj fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => ?_⟩
+  have hxa := args_of_has_fn hS (cloSorts_spec hψ (cloSorts_ok L R)) hgt hTs hxs
+  refine ⟨wrapF (fnRes L.fg U) (appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ
+      (L.elemData R) L.fg (L.cg R) (L.argTyped R) Ts U), by simp only [appGraph, hT],
+    wrapF_stuck <| appFun_stuck hj fun w0 xs0 n0 r0 hb0 hvr0 hxs0 hm => ?_⟩
   obtain ⟨T1, h1⟩ := codes_some hj hb0
   obtain ⟨T0, hT0, h0⟩ := hjw
   obtain ⟨he, hc⟩ := hC (h1.trans h0.symm)
@@ -5719,8 +5726,8 @@ theorem app_link_stuck {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     · rwa [he, hT0] at h
   simp only [erase] at hfs
   obtain ⟨m, b', hb', -⟩ := csame_apply hO hTW hfs
-    (csames_of_vks hK hC hS hxa.1 (hxs0.imp fun _ _ h => h.1.1)
-      (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_self (args_of_argT hxa.2)) hvr hvr0) hm
+    (csames_of_vks hK hC hS (cloSorts_spec hψ (cloSorts_ok L R)) hxa.1 (hxs0.imp fun _ _ h => h.1.1)
+      (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcvs (args_of_argT hxa.2)) hvr hvr0) hm
   exact hno m b' hb'
 
 /-- No value of the class of the code of a value that isn't a function value has a value when
@@ -5740,6 +5747,17 @@ theorem codes_unit_no_apply {O : Oracle} {P : Program} (hC : ClassCodes O P cd) 
     | fo _ _ _ _ _ _ hg' => obtain ⟨_, _, _, h⟩ := hg'; cases h
     | perm hT => simp [foTy] at hT
 
+/-- An application of a function value of a code of the graph, whose applications have no value,
+gets stuck. -/
+theorem appGraph_stuck_ty {O : Oracle} {R : InputRead} {L : Link} {g' : Id} {Ts : List Ty}
+    {U : Ty} (hT : L.appTy R g' = some (.FunctionType Ts U)) {j : Int} {B : Value → Prop}
+    (hj : codesT cd j = some B)
+    (hB : ∀ w0, B w0 → ∀ xs m r, apply O R.program true m w0 xs ≠ .Ok r) (xs' : List Value) :
+    ∃ gg, appGraph cd O R L (codesT cd) (dataOf r) g' = some gg ∧ gg (.IntV j :: xs') = .Stuck :=
+  ⟨wrapF (fnRes L.fg U) (appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ (L.elemData R)
+      L.fg (L.cg R) (L.argTyped R) Ts U), by simp only [appGraph, hT],
+    wrapF_stuck <| appFun_stuck hj fun w0 xs0 n0 r0 hb0 _ _ hm => hB w0 hb0 xs0 n0 r0 hm⟩
+
 /-- The graph of an application of a code whose class has no value with a value when applied
 gets stuck. -/
 theorem appGraph_stuck_none {O : Oracle} {R : InputRead} {L : Link} {g' : Id} {ks : List LK}
@@ -5747,17 +5765,15 @@ theorem appGraph_stuck_none {O : Oracle} {R : InputRead} {L : Link} {g' : Id} {k
     (hj : codesT cd j = some B)
     (hB : ∀ w0, B w0 → ∀ xs m r, apply O R.program true m w0 xs ≠ .Ok r) (xs' : List Value) :
     ∃ gg, appGraph cd O R L (codesT cd) (dataOf r) g' = some gg ∧ gg (.IntV j :: xs') = .Stuck := by
-  have hk' : (L.appTy R g').bind (fun T => (funKinds L.τ (L.elemData R) L.fg (L.cg R) T).map
-      fun (ks, k) => (ks, ((L.resCode g').map LK.code).getD k)) = some (ks, k) := hk
+  simp only [Link.sig] at hk
+  split at hk
+  · cases hk
   cases hT : L.appTy R g' with
-  | none => simp [hT] at hk'
+  | none => simp [hT] at hk
   | some T =>
     cases T with
-    | FunctionType Ts U =>
-      exact ⟨appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ (L.elemData R) L.fg (L.cg R)
-          (L.argTyped R) Ts U, by simp only [appGraph, hT],
-        appFun_stuck hj fun w0 xs0 n0 r0 hb0 _ _ hm => hB w0 hb0 xs0 n0 r0 hm⟩
-    | _ => simp [hT, funKinds] at hk'
+    | FunctionType Ts U => exact appGraph_stuck_ty hT hj hB xs'
+    | _ => simp [hT, funKinds] at hk
 
 /-- An application of the closure of an interpretation to arguments that its parameters don't
 bind gets stuck. -/
@@ -6223,7 +6239,7 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
   have hff : f' = f := by simpa using List.find?_some hfd
   subst hff
   have hgc := unint_graphAt (cd := cd) (O := O) hυ hwa hm
-  obtain ⟨Ts, U, hxT, hgT, hS, hArgs, -⟩ := appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
+  obtain ⟨Ts, U, hxT, hgT, -, -, -, hL⟩ := appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
   generalize hθ : (L.θs.lookup f').getD [] = θ at hgc htot ⊢
   have hlen : tps.length = θ.length ∧ L.xTy R f' = some (plainTy (tyAt (tps.zip θ) T)) := by
     rcases hθs : L.θs.lookup f' with _ | θ'
@@ -6253,11 +6269,8 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
   have hun (hw : interpAt R f' θ = .UnitV) (xs : List Value) :
       ∃ gg, appGraph cd O R L (codesT cd) (dataOf r) g = some gg ∧
         gg (.IntV (cd (interpTy R f' θ) (interpAt R f' θ)) :: xs) = .Stuck := by
-    obtain ⟨ks, k, hk⟩ : ∃ ks k, (L.sig R).apps g = some (ks, k) := by
-      simp only [Link.sig, hgT, Option.bind_some, funKinds, Option.map_some]
-      exact ⟨_, _, rfl⟩
     rw [hw]
-    exact appGraph_stuck_none hk (codesT_eq cd (interpTy R f' θ) .UnitV)
+    exact appGraph_stuck_ty hgT (codesT_eq cd (interpTy R f' θ) .UnitV)
       (fun w0 hb0 xs m r => codes_unit_no_apply (cd := cd) (T0 := interpTy R f' θ) hCC.1
         (by rw [hdT, Link.dTy, hgT, Option.getD_some]; exact ⟨_, _, rfl⟩)
         (codesT_eq cd (interpTy R f' θ) .UnitV) hb0 xs m r) xs
@@ -6281,14 +6294,19 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     refine .inl ⟨interpAt R f' θ, _, ?_,
       (codesAt_ct (linkCT_ct hdT _) _).trans (codesT_eq cd (interpTy R f' θ) (interpAt R f' θ)),
       ⟨interpTy R f' θ, rfl⟩, hht, fun ht ks k hk vs hHas n r ha => ?_⟩
-    · refine codeTy_of_typed hO hTW happ (funTyped_plain hO hft) fun E => ?_
+    · refine codeTy_of_typed happ (funTyped_plain hO hft) fun E => ?_
       rw [erase_plainTy]
       exact has_type_erase_isFn hO hTW hfn htot hht E
-    · simp only [Link.sig, hgT, Option.bind_some, funKinds, Option.map_some,
+    · simp only [Link.sig] at hk
+      split at hk
+      · cases hk
+      next hna =>
+      obtain ⟨hS, hArgs, -⟩ := hL (by simpa using hna)
+      simp only [hgT, Option.bind_some, funKinds, Option.map_some,
         Option.some.injEq, Prod.mk.injEq] at hk
       obtain ⟨rfl, -⟩ := hk
-      exact hrr ht vs (argOfs_plainTy hfn hpT (args_of_argT (args_of_has_fn hS hgt
-        (hArgs.elim (fun h T hT => .inl (h T hT)) (·.1)) hHas).2)) n r ha
+      exact hrr ht vs (argOfs_plainTy hfn hpT (args_of_argT (args_of_has_fn hS
+        (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs hHas).2)) n r ha
 
 theorem isFunArrow_of_curried {T : Ty} (h : isCurried T = true) : isFunArrow T = true := by
   cases T with
@@ -13053,7 +13071,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         have hht := (hit.2 f' tps T hfm θ ps b hmi hlen.1).2.1
         have hcd : CodeTy O R L g (interpAt R f' θ) := by
           rw [hw]
-          refine codeTy_of_typed hO hTW happ (funTyped_plain hO hft) fun E => ?_
+          refine codeTy_of_typed happ (funTyped_plain hO hft) fun E => ?_
           have hfn : isFnTy (tyAt (tps.zip θ) T) = true := by
             rw [← isFnTy_plainTy, Option.some.inj hxT]; rfl
           rw [erase_plainTy]
@@ -14855,9 +14873,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · -- a Boolean expression that doesn't hold, lowered as the other constraints
             obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hh
             obtain ⟨hh', v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp hUn
-              hUnT hGF hLamC hInl hRef hMerge hBase (fun _ _ => rfl) rfl (max f0 0).toNat
-              ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hq) _ _ _ hEnv (max f0 0)
-              (Int.self_le_toNat _) _ hev
+              hUnT hGF hLamC.path hInl hRef hMerge hBase (fun _ _ => rfl) hPS rfl (max f0 0).toNat
+              ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ _ hq) _ _ _ hEnv (max f0 0)
+              (Int.self_le_toNat _) _ hev pathOk_nil
             obtain rfl := vt_prim_bool hh' hvt
             rw [Inox.Lowered.vr_bool rv] at hm
             exact ⟨max (max (max f0 0) B') 1, fun m hm' => nf_of_false
@@ -14880,12 +14898,12 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             obtain ⟨Na, hNa⟩ := hAsm g' hg
             exact ⟨Na, fun m hm => feval_boolA_true (hNa m hm)⟩
           obtain ⟨m0, hm0⟩ := hNt e he
-          exact hLS g' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLamC hInl
-              hRef hMerge hBase (fun _ _ => rfl) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
+          exact hLS g' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLamC.path hInl
+              hRef hMerge hBase (fun _ _ => rfl) hPS rfl (Pc := R.sorted) ⟨rfl, rfl⟩
               (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hGFs hTI hUp rfl hCgW hEnv (fun e he p hp => (hW e he p hp).toFalse) (keysIn_link hwkN)
               (qdOf_wf hO (dataOk_of_check (by
                 simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _)
-              1000 e (lamSub L g') (max m0 0) (le_max_right _ _) hNt hH
+              1000 [] e (lamSub L g') (max m0 0) (le_max_right _ _) hNt pathOk_nil hH
               ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m0 0) e _).ok hm0))) 4)
         (fun _ _ _ _ _ _ _ h _ => by simp [PCtx.plain] at h)
         1000 _ _ rfl).1 q q' hlow hf

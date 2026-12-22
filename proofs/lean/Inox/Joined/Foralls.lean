@@ -5567,7 +5567,7 @@ def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
   typedAsm R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g' ||
   (typings R ++ R.final).any fun e =>
     holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final)
-      (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L g')
+      (L.wg R) L.ω (Link.exs R) 1000 [] e (lamSub L g')
 
 /-- `guardOk` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
 conjunction, within `n` of them. -/
@@ -5591,7 +5591,7 @@ def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   (R.query.any fun q => Inox.PropRead.isPropE q &&
     plowP S PCtx.plain (fun _ e e' =>
         holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 [] e (lamSub L e'))
-      (fun _ e e' => lowersCheck S 1000 Γ e (lamSub L e') .prim ||
+      (fun _ e e' => lowersCheck S 1000 [] Γ e (lamSub L e') .prim ||
         R.extEq && (Link.exs R).any (exprEq 1000 e) &&
         falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' &&
         (L.gkeys R).all fun (y, _) => !occurs_free y e')
