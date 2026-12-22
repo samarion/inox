@@ -9,6 +9,7 @@ import Inox.Joined.Down
 import Inox.Joined.Fails
 import Inox.Joined.ForallData
 import Inox.Joined.ForallRef
+import Inox.Lowered.CapInj
 import Inox.Lowered.ConjunctsSound
 import Inox.Lowered.SplitSound
 import Inox.Joined.InvLow
