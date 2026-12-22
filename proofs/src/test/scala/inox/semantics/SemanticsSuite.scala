@@ -714,4 +714,37 @@ class SemanticsSuite extends AnyFunSuite {
       s"over $testedFunctions functions of ${files.size} files")
     assert(valueCount >= 1000 && stuck >= 50, s"only $valueCount values and $stuck stuck calls compared")
   }
+
+  test("Comparisons are translated by their types") {
+    import dsl._
+    val fT = FunctionType(Seq(IntegerType()), IntegerType())
+    val holderID = FreshIdentifier("Holder")
+    val holderConsID = FreshIdentifier("HolderCons")
+    val holder = mkSort(holderID)() { _ => Seq((holderConsID, Seq(ValDef(FreshIdentifier("f"), fT)))) }
+    val boxID = FreshIdentifier("Box")
+    val box = mkSort(boxID)("A") { case Seq(a) => Seq((FreshIdentifier("BoxCons"), Seq(ValDef(FreshIdentifier("v"), a)))) }
+    val syms = NoSymbols.withSorts(Seq(holder, box))
+    // the translation is the same in both modes, where quantifiers are always propositions
+    for (mode <- ast.QuantifierMode.values) {
+      given symbols: Symbols = syms.withQuantifiers(mode)
+      for ((tpe, compares) <- Seq[(Type, Boolean)](
+        fT -> true, TupleType(Seq(fT, IntegerType())) -> true, SetType(fT) -> true, ADTType(holderID, Seq()) -> true,
+        ADTType(boxID, Seq(fT)) -> true, ADTType(boxID, Seq(IntegerType())) -> false, IntegerType() -> false
+      )) {
+        val x = Variable.fresh("x", tpe)
+        val s = Variable.fresh("s", SetType(tpe))
+        val comparisons = Seq(Equals(x, x), ElementOfSet(x, s), SubsetOf(s, s))
+        if (mode == ast.QuantifierMode.Propositional)
+          for (e <- comparisons) assert((e.getType == PropType()) == compares, e.asString)
+        assert(comparisons.map(expr(_).get).map {
+          case _: S.ExtEquals | _: S.ExtElementOfSet | _: S.ExtSubsetOf => true
+          case _ => false
+        } == Seq.fill(3)(compares), s"for ${tpe.asString}")
+      }
+      // the equality of values with functions in their fields evaluates to a proposition
+      val sp = program(Map.empty)
+      val h = ADT(holderConsID, Seq(), Seq(Lambda(Seq("y" :: IntegerType()), IntegerLiteral(0))))
+      assert(Sem.eval(sp, false, fuel, S.Env(S.Nil(), S.Nil()), expr(Equals(h, h)).get).isInstanceOf[S.Ok[?]])
+    }
+  }
 }
