@@ -460,9 +460,9 @@ around the selection, or the constructors of the datatype, leave one
 constructor (`kindOf`), so that a let of the selection is its body with the
 selection for the variable (`letInline`), and a tester that they decide is
 their answer (`tester`). The connectives also have the same results over calls
-of functions whose bodies only give Booleans (`boolFns`, `boolEquiv`). The
-facts around a let that don't mention its variable hold in its body
-(`letFacts`).
+of functions whose bodies only give Booleans (`boolFns`, `boolEquiv`), and
+nested assumptions are one of the conjunction (`assumeAnd`). The facts around
+a let that don't mention its variable hold in its body (`letFacts`).
 
 A definition that checks a refinement of its result is simplified without the
 check: the steps are those of the value that it binds (`findSteps`). The steps
