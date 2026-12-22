@@ -166,7 +166,7 @@ theorem Coverage.invs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hi := hC.2.2.2.2
   have hg : C.sig.invs.lookup s = some g := hg
   simp only [invsCheck, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at hi
-  rcases hi with hi | ⟨⟨hel, hb⟩, hi⟩
+  rcases hi with ⟨hi, -⟩ | ⟨⟨⟨hel, hb⟩, hi⟩, -⟩
   · have := hi _ hr
     simp [hg] at this
   have h := hi _ hr
@@ -182,5 +182,32 @@ theorem Coverage.invs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     rw [lookup_cons]
     rfl
   exact inv_alike hB (elems_fo hel) hSo hfuns hT ⟨hk, _, e ▸ he⟩ hv
+
+/-- The predicates that refine the types of the fields of the sorts of `ranges` have the same truth on values
+that relate, where the coverage is checked. -/
+theorem Coverage.fields {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
+    {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
+    (hB : BaseCore O Ps P C.names R E T0 Ko C.sig.noPreds.sig inv bi eq b1 b2)
+    (hF : C.FunsIn O Ps P T0) (hT : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = T0 i) :
+    PredsAlike O Ps P C.names R E T0 Ko C.sig.noPreds.sig (fun k x p p' => (k, x, p, p') ∈ C.refs)
+      [] [] := by
+  intro k x p p' hr vars vars' v v' hv
+  have hi := hC.2.2.2.2
+  simp only [invsCheck, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at hi
+  rcases hi with ⟨-, hi⟩ | ⟨⟨⟨hel, hb⟩, -⟩, hi⟩
+  · simp [hi] at hr
+  have h := hi _ hr
+  simp only [refOk, Bool.and_eq_true] at h
+  have hSo : C.sig.noPreds.sig.Ok := sigOk_sound (S := C.sig) hC.1
+  have hfuns := C.funsFor hC (S := C.sig.bare C.bare C.bareAt) rfl rfl rfl rfl hb hF
+  have hk := foCheck_sound h.1
+  have he := encodesCheck_sound h.2
+  rw [bare_sig] at hfuns hk he
+  have e : (fun y => List.lookup y [(x, k)]) = fun y => if y = x then some k else Option.none := by
+    funext y
+    rw [lookup_cons]
+    rfl
+  exact ref_alike hB (elems_fo hel) hSo hfuns hT ⟨hk, _, e ▸ he⟩ vars vars' hv
 
 end Inox.Input

@@ -239,6 +239,25 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE :
     inhab := fun _ h => by cases h
     refined := fun _ _ _ _ _ h => h.elim }
 
+/-- A predicate on values without functions and what the encoder makes of it have the same truth on values that
+relate, which is well-founded. -/
+theorem ref_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 (S.bare S')) {Te : Nat → Ty → Prop} (hTe : ∀ i T, Te i T → O.resolve [] T = T0 i)
+    {k : Kind} {x : Id} {p p' : Expr} (h : PredEnc N (S.bare S') Te k x p p') (vars vars' : List Binding)
+    {v v' : Value} (hv : Rel O P N R E T0 Ko S k v v') :
+    O.WF (.holds Ps (.Env [] (.Binding x v :: vars)) p) ∧
+      O.WF (.holds P (.Env [] (.Binding x v' :: vars')) p') ∧
+        O.holds Ps (.Env [] (.Binding x v :: vars)) p = O.holds P (.Env [] (.Binding x v' :: vars')) p' := by
+  obtain ⟨⟨A, hA, hk⟩, u, h⟩ := h
+  exact pred_alike (env := .Env [] (.Binding x v :: vars)) (env' := .Env [] (.Binding x v' :: vars'))
+    (hB.bare (S' := S') hE) hSo hF h (.of hB.sound hTe (TysRel.nil N)) fun y ky hy => by
+      split at hy
+      · next e =>
+        cases hy
+        exact ⟨v, v', by simp [env_vars, lookup_var, e], by simp [env_vars, lookup_var, e],
+          rel_ctors (S := S) (S' := S.bare S') rfl rfl hA hv hk⟩
+      · cases hy
+
 /-- The call of the invariant `g` on the value of `x`, at the type arguments `tps`. -/
 def invCall (g : Id) (tps : List Ty) (x : Id) : Expr := .FunctionInvocation g tps [.Variable x]
 
@@ -261,15 +280,7 @@ theorem inv_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE : ∀
     (hv : Rel O P N R E T0 Ko S k v v') :
     O.WF (.invariant_holds Ps g tps [] v) ∧ O.WF (.invariant_holds P g (encTys N tps) [] v') ∧
       O.invariant_holds Ps g tps [] v = O.invariant_holds P g (encTys N tps) [] v' := by
-  obtain ⟨⟨A, hA, hk⟩, u, h⟩ := h
-  obtain ⟨⟨β, w⟩, ⟨γ, w'⟩, e⟩ := pred_alike (env := .Env [] [.Binding x v]) (env' := .Env [] [.Binding x v'])
-    (hB.bare (S' := S') hE) hSo hF h (.of hB.sound hTe (TysRel.nil N)) fun y ky hy => by
-      split at hy
-      · next e =>
-        cases hy
-        exact ⟨v, v', by simp [env_vars, lookup_var, e], by simp [env_vars, lookup_var, e],
-          rel_ctors (S := S) (S' := S.bare S') rfl rfl hA hv hk⟩
-      · cases hy
+  obtain ⟨⟨β, w⟩, ⟨γ, w'⟩, e⟩ := ref_alike hB hE hSo hF hTe h [] [] hv
   have d := w.of_rhs (rhs_inv Ps g tps [] v x)
   have d' := w'.of_rhs (rhs_inv P g (encTys N tps) [] v' x)
   exact ⟨⟨β, d⟩, ⟨γ, d'⟩, ((hB.sound.det d).trans (hB.sound.det w).symm).trans

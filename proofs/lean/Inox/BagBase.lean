@@ -60,12 +60,13 @@ noncomputable def sortsOks (oks : Id → Bool) (F : Id → List Ty → Kind → 
 
 open Inox.Local in
 /-- The sorts of `F` at their type arguments, which are plain types, have fields of types of elements
-that quantifiers may range over, and the encoded program `P` defines their encodings. -/
-def SortsOf (Ps P : Program) (S : Sig) (N : Names) (oks : Id → Bool) (F : Id → List Ty → Kind → Prop)
-    (T0 : Nat → Ty) (κ : Nat → Kind) : Prop :=
+that quantifiers may range over, and the encoded program `P` defines their encodings. The types of the
+fields of those without type arguments may be refined by predicates of `pred`. -/
+def SortsOf (Ps P : Program) (S : Sig) (N : Names) (oks : Id → Bool)
+    (pred : Kind → Id → Expr → Expr → Prop) (F : Id → List Ty → Kind → Prop) (T0 : Nat → Ty) (κ : Nat → Kind) : Prop :=
   ∀ s args k, F s args k → erase_all args = args ∧
     plainTys (sortsOks oks F) (fun _ => true) args = true ∧ ∃ tps, SortEnc Ps P N S
-      (fun T k => ElemOf S N oks F T0 κ T k ∧ erase T = T ∧ noBag N T = true) s args k tps
+      (fun k x p p' => args = [] ∧ pred k x p p') (fun T k => ElemOf S N oks F T0 κ T k ∧ erase T = T ∧ noBag N T = true) s args k tps
 
 open Inox.Local in
 /-- No sort is plain by assumption. -/
@@ -287,8 +288,9 @@ theorem plainPs_mono {ok ok' : Id → Bool} (h : ∀ s, ok s = true → ok' s = 
     exact ⟨plainTy_mono h hp.1, plainPs_mono h hp.2⟩
 
 /-- The types of elements that quantifiers may range over are plain. -/
-theorem elemOf_plain {oks : Id → Bool} {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
-    (hF : SortsOf Ps P S N oks F T0 κ) {T : Ty} {k : Kind} (h : ElemOf S N oks F T0 κ T k) :
+theorem elemOf_plain {oks : Id → Bool} {pred : Kind → Id → Expr → Expr → Prop}
+    {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
+    (hF : SortsOf Ps P S N oks pred F T0 κ) {T : Ty} {k : Kind} (h : ElemOf S N oks F T0 κ T k) :
     plainTy (sortsOks oks F) (fun _ => true) T = true := by
   induction h with
   | tparam a => simp only [plainTy]
@@ -323,8 +325,9 @@ theorem inv_moves {Q : Program} (hS : HasSort N inv bi Q) : InvMoves O Q inv := 
   exact exists_congr fun n => by rw [e n]
 
 /-- The sorts of `F` with type arguments are plain in the input. -/
-theorem plainSorts_input {oks : Id → Bool} (hoS : PlainSorts O Ps oks) {F : Id → List Ty → Kind → Prop}
-    {κ : Nat → Kind} (hF : SortsOf Ps P S N oks F T0 κ)
+theorem plainSorts_input {oks : Id → Bool} (hoS : PlainSorts O Ps oks) {pred : Kind → Id → Expr → Expr → Prop}
+    {F : Id → List Ty → Kind → Prop}
+    {κ : Nat → Kind} (hF : SortsOf Ps P S N oks pred F T0 κ)
     (hi : ∀ s args k g, F s args k → args ≠ [] → S.invs s = some g → InvMoves O Ps g) :
     PlainSorts O Ps (sortsOks oks F) := by
   have pl := fun T k => elemOf_plain (T := T) (k := k) hF
@@ -343,14 +346,15 @@ theorem plainSorts_input {oks : Id → Bool} (hoS : PlainSorts O Ps oks) {F : Id
   · rcases hs with hs | ⟨args, k, h, ha⟩
     · exact plainPs_mono mono (hoS.2 c c' s fields hs hl)
     · obtain ⟨-, -, tps, h1⟩ := hF s args k h
-      obtain ⟨ks, -, h2⟩ := h1.fields c fields ⟨_, hl⟩
+      obtain ⟨_, _, -, -, h2⟩ := h1.ctorS c fields ⟨_, hl⟩
       refine plainPs_of fun p hp => ?_
-      obtain ⟨k, h3⟩ := forall₂_mem h2 p hp
+      obtain ⟨k, h3⟩ := (h2.field fun _ _ _ _ h => ha h.1).1 p hp
       exact plain_of_subst _ (pl _ _ h3.1)
 
 /-- The sorts of `F` with type arguments are plain in the encoded program, with those of the encoder. -/
-theorem plainSorts_encoded {oks : Id → Bool} (hoP : PlainSorts O P oks) {F : Id → List Ty → Kind → Prop}
-    {κ : Nat → Kind} (hF : SortsOf Ps P S N oks F T0 κ) (hP : HasBags N P) (hS : HasSort N inv bi P)
+theorem plainSorts_encoded {oks : Id → Bool} (hoP : PlainSorts O P oks) {pred : Kind → Id → Expr → Expr → Prop}
+    {F : Id → List Ty → Kind → Prop}
+    {κ : Nat → Kind} (hF : SortsOf Ps P S N oks pred F T0 κ) (hP : HasBags N P) (hS : HasSort N inv bi P)
     (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hi : ∀ s args k g, F s args k → args ≠ [] → S.invs s = some g → InvMoves O P g) :
     PlainSorts O P (fun s => sortsOks oks F s || s == N.bag || s == N.wbag) := by
@@ -380,11 +384,10 @@ theorem plainSorts_encoded {oks : Id → Bool} (hoP : PlainSorts O P oks) {F : I
     · exact plainPs_mono mono (hoP.2 c c' s fields hs hl)
     · obtain ⟨-, -, tps, h1⟩ := hF s args k h
       obtain ⟨ps, hc⟩ := h1.ctorP c fields ⟨_, hl⟩
-      obtain rfl := CtorDef.eq ⟨_, hl⟩ (h1.ctorS c ps hc)
-      obtain ⟨ks, -, h2⟩ := h1.fields c ps hc
+      obtain ⟨_, _, hc', -, h2⟩ := h1.ctorS c ps hc
+      obtain rfl := CtorDef.eq ⟨_, hl⟩ hc'
       refine plainPs_of fun p hp => ?_
-      obtain ⟨q, hq, e⟩ := mem_encParams hp
-      obtain ⟨k, h3⟩ := forall₂_mem h2 q hq
+      obtain ⟨T, k, e, h3⟩ := (h2.field fun _ _ _ _ h => ha h.1).2 p hp
       rw [e]
       exact plain_enc N (by simp) (plainTy_mono (fun s h => by simp [h]) (plain_of_subst _ (pl _ _ h3.1)))
     · rcases hot c c' fields hl with rfl | rfl | rfl
@@ -400,8 +403,9 @@ theorem plainSorts_encoded {oks : Id → Bool} (hoP : PlainSorts O P oks) {F : I
 to, in the input and in the encoded program. -/
 theorem elemOf_moves {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool}
     (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
-    (hoP : PlainSorts O P oks) {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
-    (hF : SortsOf Ps P S N oks F T0 κ)
+    (hoP : PlainSorts O P oks) {pred : Kind → Id → Expr → Expr → Prop}
+    {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
+    (hF : SortsOf Ps P S N oks pred F T0 κ)
     (hi : ∀ s args k g, F s args k → args ≠ [] → S.invs s = some g → InvMoves O Ps g ∧ InvMoves O P g)
     {T : Ty} {k : Kind} (h : ElemOf S N oks F T0 κ T k) : Moves O Ps T ∧ Moves O P (encTy N T) := by
   have hp := elemOf_plain hF h
@@ -420,10 +424,12 @@ where those of the kind `κ i` relate as elements `i`. -/
 theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool}
     (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
-    (hoP : PlainSorts O P oks) {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
-    (hF : SortsOf Ps P S N oks F T0 κ)
+    (hoP : PlainSorts O P oks) {pred : Kind → Id → Expr → Expr → Prop}
+    {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
+    (hF : SortsOf Ps P S N oks pred F T0 κ)
     (hm : ∀ s args k g, F s args k → args ≠ [] → S.invs s = some g → InvMoves O Ps g ∧ InvMoves O P g)
     (hI : ∀ s args k, F s args k → InvAlike O Ps P N R E T0 Ko S s args k)
+    (hp : PredsAlike O Ps P N R E T0 Ko S pred [] [])
     (hκ : ∀ i v v', Rel O P N R E T0 Ko S (κ i) v v' → R i v v') (n : Nat) :
     ∀ {T : Ty} {k : Kind}, ElemOf S N oks F T0 κ T k → erase T = T → noBag N T = true →
       TypedBelow O Ps P N R E T0 Ko S [] [] T (encTy N T) k n := by
@@ -484,7 +490,12 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
   | @sort s args k h =>
     intro _ _
     obtain ⟨he, -, tps, h'⟩ := hF s args k h
-    simpa only [encTy] using sort_below hO h' he (fun T k h => elemOf_moves hB hoS hoP hF hm h.1)
+    have hp' : PredsAlike O Ps P N R E T0 Ko S (fun k x p p' => args = [] ∧ pred k x p p')
+        (bind_types tps args []) (bind_types tps (encTys N args) []) := fun k x p p' ⟨ha, hx⟩ => by
+      subst ha
+      obtain rfl : tps = [] := List.eq_nil_of_length_eq_zero h'.len.symm
+      exact hp k x p p' hx
+    simpa only [encTy] using sort_below hO h' he (fun T k h => elemOf_moves hB hoS hoP hF hm h.1) hp'
       (hI s args k h) fun T k h => ihn h.1 h.2.1 h.2.2
   | elem _ _ ih => exact fun he hn => elem (ih he hn)
   | @bag i _ ih =>
@@ -516,8 +527,9 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
 
 /-- A type of elements that quantifiers may range over has values, unless its kind says that it may
 have none. -/
-theorem elemOf_inhab (hO : O.Sound) {oks : Id → Bool} {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
-    (hF : SortsOf Ps P S N oks F T0 κ)
+theorem elemOf_inhab (hO : O.Sound) {oks : Id → Bool} {pred : Kind → Id → Expr → Expr → Prop}
+    {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
+    (hF : SortsOf Ps P S N oks pred F T0 κ)
     (hf : ∀ {T k}, ElemOf S N oks F T0 κ T k → erase T = T → noBag N T = true → ∀ n, Fixed O Ps T n)
     (he0 : ∀ i, erase (T0 i) = T0 i) (hn0 : ∀ i, noBag N (T0 i) = true) {T : Ty} {k : Kind}
     (h : ElemOf S N oks F T0 κ T k) : erase T = T → noBag N T = true → inhKind k = true →
@@ -594,11 +606,14 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     (closed : ∀ i, O.resolve [] (T0 i) = T0 i)
     (erased : ∀ i, erase (T0 i) = T0 i) (noBag : ∀ i, noBag N (T0 i) = true)
     {oks : Id → Bool} (hoS : PlainSorts O Ps oks) (hoP : PlainSorts O P oks)
-    {F : Id → List Ty → Kind → Prop} (hF : SortsOf Ps P S N oks F T0 κ)
+    {pred : Kind → Id → Expr → Expr → Prop}
+    {F : Id → List Ty → Kind → Prop} (hF : SortsOf Ps P S N oks pred F T0 κ)
     (hm' : ∀ s args k g, F s args k → args ≠ [] → S.invs s = some g → InvMoves O Ps g ∧ InvMoves O P g)
     (hI : BaseCore O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S inv bi eq b1 b2 →
       ∀ s args k, F s args k →
         InvAlike O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S s args k)
+    (hp : BaseCore O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S inv bi eq b1 b2 →
+      PredsAlike O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S pred [] [])
     (hq : ∀ i, S.quant i = true → ElemOf S N oks F T0 κ (T0 i) (κ i) ∧
       (S.elemKind i = .elem i → inhKind (κ i) = true))
     (hr : ∀ Te k x p p', ¬ S.refine Te k x p p') :
@@ -677,7 +692,7 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     let ⟨n, h⟩ := rel_lower hO hN hP up (fun n => (ok n).1.keyS) (fun n => (ok n).1.key) hA h (hfo i)
     ⟨n + 1, h⟩
   have alike := fun {T k} h he hn n =>
-    elemOf_alike core hSo hC hoS hoP hF hm' (hI core) kind n (T := T) (k := k) h he hn
+    elemOf_alike core hSo hC hoS hoP hF hm' (hI core) (hp core) kind n (T := T) (k := k) h he hn
   have fixed := fun {T k} (h : ElemOf S N oks F T0 κ T k) he hn n =>
     let ⟨m1, m2⟩ := elemOf_moves core hoS hoP hF hm' h
     (⟨m1.fixed hO fun v hv => (alike h he hn n).wfS [] v hv,
