@@ -223,10 +223,11 @@ theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List 
     bind := fun h => h.bind hO _ _
     body := fun h hf => body_ok hO h1 h hf
     interp := fun h hf => ⟨(int_ok hO h2 h hf).1, (int_ok hO h2 h hf).2, .refl _⟩
+    total := fun h => h.1
     bnd := fun {tys Γ ps Ts tys' vs vs' xs} h ht _ => by
       have e := ht.all hO (param_types ps)
       simp only [Decls.rules, Intended.soundRest_resolve_all_eq hO.toSoundRest] at h e
-      obtain ⟨h1, h2, rfl⟩ := h
+      obtain ⟨-, h1, h2, rfl⟩ := h
       have q := sq_bound (P := P) (vs := sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vs))
         (vs' := sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vs')) (xs := xs) h1 e
       exact ⟨⟨fun ⟨β, d⟩ => ⟨β, d.inv hT.rhs_sq q⟩,

@@ -9,7 +9,7 @@ import Inox.Quotient.Bound
 arguments, and the functions and constructors that satisfy laws. It gives the rules of `J`
 (`Decls.rules`) and, in the body of each function, the table that `infer` reads
 (`Decls.table`), whose entries are computed from the program and hold of the rules
-(`table_sound`). Quantifiers range over data without invariants and over functions (`bndB`). Extensional
+(`table_sound`). Quantifiers range over data without invariants and over functions (`bndB`), and need total functions. Extensional
 equality has no types in these rules yet, so that `infer` rejects the bodies that have some.
 -/
 
@@ -241,7 +241,7 @@ def Decls.rules (O : Oracle) : Rules where
   CLaw c θ g Ts := (c, θ, g, Ts) ∈ dc.claws
   Con c θ := (c, θ) ∈ dc.cons
   Int f θ Ts U := (f, θ, Ts, U) ∈ dc.ints
-  Bnd tys _ ps Ts := simpleA (O.resolve_all tys (param_types ps)) = true ∧
+  Bnd tys _ ps Ts := partialFns P = false ∧ simpleA (O.resolve_all tys (param_types ps)) = true ∧
     (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data (inList dc.det) t = true) ∧
       Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
@@ -325,7 +325,7 @@ def Decls.table (σ : List Param) : Table where
     | _ => true
   bnd _ ps :=
     let ts := subst_types σ (param_types ps)
-    if simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data (inList dc.det)) then
+    if !partialFns P && simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data (inList dc.det)) then
       some (stA dc.E ts) else none
   ext _ := false
   cap := ST.plain
@@ -466,9 +466,9 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     simp only [Decls.table] at h
     split at h <;> cases h
     next h =>
-    simp only [Bool.and_eq_true, List.all_eq_true] at h
-    simp only [Decls.rules, substA_at hO hs _ h.1.1]
-    exact ⟨h.1.2, h.2, trivial⟩
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
+    simp only [Decls.rules, substA_at hO hs _ h.1.1.2]
+    exact ⟨h.1.1.1, h.1.2, h.2, trivial⟩
   ext h := by cases h
   cap h := ST.plain_ok h
 
