@@ -1203,6 +1203,30 @@ theorem fapply_ev (h : FRespects Gr O P) (n : Int) {f g : Value} {vs ws : List V
   fapply_respects h.oracle h.graph (asmC_respects h.sound h.oracle h.graph h.ext h.types) h.ext n
     hf hv
 
+/-- The instances of a quantifier at equivalent values are true alike. -/
+theorem ftinstance_evs (h : FRespects Gr O P) {n : Int} {env : Env} {ps : List Param} {b : Expr}
+    {vs ws : List Value} (hv : EVs vs ws) {r : Bool} (hi : ftinstance Gr O P n env ps vs b = .Ok r) :
+    ftinstance Gr O P n env ps ws b = .Ok r := by
+  obtain ⟨ta, v1⟩ := env
+  obtain ⟨pairs, hj, hc⟩ := prop_inv (eqv_refl (.PropV (.Forall ps b) (.Env ta v1)))
+  simp only [pair_expr] at hj
+  obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+  have hlen := values_length hv
+  unfold ftinstanceA at hi ⊢
+  rcases bind_cases (param_ids ps) vs with ⟨bs, hb, hl⟩ | ⟨hb, hl⟩
+  · rcases bind_cases (param_ids ps) ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+    · rw [hb] at hi
+      rw [hb']
+      dsimp only at hi ⊢
+      have hrel := ((Rel.of_captures hc).binds ps ps vs ws bs bs' hb hb' hv).right
+      have := (feval_respects_k h.oracle h.graph
+        (asmC_respects h.sound h.oracle h.graph h.ext h.types) h.ext _ n (Nat.le_refl _) b b _ _ _ ta ta
+        ⟨ys, hys, hrel⟩).2
+      obtain ⟨r'', hs, rfl⟩ := this.ok hi
+      exact hs
+    · omega
+  · rw [hb] at hi; cases hi
+
 /-- Closures of one class applied with `fapply` to values give results of one class, at the same
 fuel. -/
 theorem fapply_same (h : FRespects Gr O P) {f g : Value} (hfg : Inox.Classes.Same f g) :

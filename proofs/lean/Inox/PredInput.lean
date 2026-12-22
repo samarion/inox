@@ -84,7 +84,7 @@ theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
     (hB : Base O Ps P C.names R E T0 Ko C.sig.noPreds.sig inv bi eq b1 b2)
     (hF : C.FunsIn O Ps P T0) : Base O Ps P C.names R E T0 Ko C.sig.sig inv bi eq b1 b2 := by
-  have hp := hC.2.2.2
+  have hp := hC.2.2.2.1
   simp only [predsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
   rcases hp with hp | ⟨⟨hel, hb⟩, hp⟩
   · have e : C.sig.noPreds = C.sig := by
@@ -111,7 +111,7 @@ theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   simp only [predOk, Bool.and_eq_true] at h
   obtain ⟨A, hA, hk⟩ := foCheck_sound h.1
   refine refined_of (S := C.sig.noPreds.sig) (S' := (C.sig.low C.low C.lowAt).sig) hlow hSo
-    (C.lowFuns hC hb hF) ⟨⟨A, hA, hk⟩, false, ?_⟩ hT vars vars'
+    (C.lowFuns hC hb hF) rfl ⟨⟨A, hA, hk⟩, false, ?_⟩ hT vars vars'
     ((rel_under_iff (S := C.sig.noPreds.sig) (S' := C.sig.sig) hA hk).2 hv)
   have he := encodesCheck_sound h.2
   have e : (fun y => List.lookup y [(x, k)]) = fun y => if y = x then some k else Option.none := by

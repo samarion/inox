@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.ClosedTyping
 import Inox.EncodedBack
 import Inox.WithAsm
 import Inox.MonoWith
@@ -25,38 +26,10 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
 
 /-! ## The types of arguments -/
 
-mutual
-theorem resolve_closed (hO : O.Sound) (tys : List TypeBinding) :
-    ∀ t : Ty, closedTy t = true → O.resolve tys t = t
-  | .TupleType ts, h => by rw [hO.resolve]; simp only [resolve_all_closed hO tys ts h]
-  | .ADTType _ ts, h => by rw [hO.resolve]; simp only [resolve_all_closed hO tys ts h]
-  | .SetType t, h => by rw [hO.resolve]; simp only [resolve_closed hO tys t h]
-  | .BagType t, h => by rw [hO.resolve]; simp only [resolve_closed hO tys t h]
-  | .RefinementType _ t _, h => by rw [hO.resolve]; simp only [resolve_closed hO tys t h]
-  | .MapType k v, h => by
-    simp only [closedTy, Bool.and_eq_true] at h
-    rw [hO.resolve]; simp only [resolve_closed hO tys k h.1, resolve_closed hO tys v h.2]
-  | .SigmaType ps t, h => by
-    simp only [closedTy, Bool.and_eq_true] at h
-    rw [hO.resolve]; simp only [resolve_params_closed hO tys ps h.1, resolve_closed hO tys t h.2]
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
-  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by rw [hO.resolve]
-  | .TypeParameter _, h | .FunctionType _ _, h | .PiType _ _, h | .PropType, h => by
-    simp [closedTy] at h
-theorem resolve_all_closed (hO : O.Sound) (tys : List TypeBinding) :
-    ∀ ts : List Ty, closedTys ts = true → O.resolve_all tys ts = ts
-  | [], _ => by rw [hO.resolve_all]
-  | t :: ts, h => by
-    simp only [closedTys, Bool.and_eq_true] at h
-    rw [hO.resolve_all]; simp only [resolve_closed hO tys t h.1, resolve_all_closed hO tys ts h.2]
-theorem resolve_params_closed (hO : O.Sound) (tys : List TypeBinding) :
-    ∀ ps : List Param, closedPs ps = true → O.resolve_params tys ps = ps
-  | [], _ => by rw [hO.resolve_params]
-  | .Param _ t :: ps, h => by
-    simp only [closedPs, Bool.and_eq_true] at h
-    rw [hO.resolve_params]
-    simp only [resolve_closed hO tys t h.1, resolve_params_closed hO tys ps h.2]
-end
+/-- The types of the elements of bags in environments without type bindings. -/
+theorem tysAt_nil (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) :
+    TysAt O N (fun i T => T = T0 i) T0 [] [] :=
+  .of hB.sound (fun i _ h => h ▸ hB.closed i) (.nil N)
 
 /-- The values that a comparison of functions ranges over relate: those of the erased type of an
 argument, in environments without bindings. -/
@@ -338,8 +311,12 @@ theorem fn_sameExt (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   cases hf with
   | @closure Te _ _ _ _ _ ps ps' body body' _ _ tys tys' vars vars' _ _ _ hT _ _ _ _ hps _ hty =>
   -- the arguments, which relate
-  have al := arg_alike hB hSo hF.2.2.2 hT (hty ha)
-  rw [encTy, ← param_types_enc, ← hps, hO.resolve, hO.resolve tys'] at al
+  have al := arg_alike hB hSo hF.2.2.2 (tysAt_nil hB.toBaseCore) (hty ha)
+  have eP : erase (O.resolve [] (encTy N (erase (O.resolve tys (.TupleType (param_types ps)))))) =
+      erase (O.resolve tys' (.TupleType (param_types ps'))) := by
+    rw [Inox.Bridge.resolve_empty hO, ← erase_enc, erase_erase, ← resolve_enc hO,
+      ← hT.2.2.1, encTy, ← param_types_enc, ← hps]
+  rw [eP, Inox.Bridge.resolve_empty hO, erase_erase, hO.resolve tys, hO.resolve tys'] at al
   simp only [erase] at al
   generalize eT : erase_all (O.resolve_all tys (param_types ps)) = Ts at al
   generalize eT' : erase_all (O.resolve_all tys' (param_types ps')) = Ts' at al

@@ -8387,7 +8387,7 @@ theorem wrap_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Ref
     simp only [programWithR]
     rw [lookup_ctor_ofR Rf hf, lookup_sort_of (findCtor_spec hf).1]
     simp only [refineParams, refineTy, hn, List.map_cons, List.map_nil]
-    rw [hTQ.params_cons_up hO hO.int_typed (Oracle.TypingWF.params_up hTQ hO rfl)]
+    rw [hTQ.params_cons_up hO hO.int_typed (hTQ.params_up hO rfl)]
     simp [hO.resolve_all]
   · cases hw
 

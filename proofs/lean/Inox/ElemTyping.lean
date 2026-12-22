@@ -150,7 +150,7 @@ variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id}
 
 /-- A tree that is of the datatype of trees where its elements are of `A` is also of it where they
 are of `A2`, where the values of `A` are and both resolve to the same type. -/
-theorem tree_move (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
+theorem tree_move (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct)
     (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P)
     {tys tys2 : List TypeBinding} {A A2 : Ty} (hr : O.resolve tys A = O.resolve tys2 A2)
     {n : Nat} (hA : ∀ v, sizeOf v < n → O.has_type P (.Env tys []) v A = true → O.Det (.has_type P (.Env tys2 []) v A2) true)
@@ -200,7 +200,7 @@ termination_by sizeOf t
 
 open Classical in
 /-- `tree_move` for the encoder's bags. -/
-theorem wrap_move (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
+theorem wrap_move (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct)
     (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P) (hW : HasWrap N eq P)
     (hCw : OnlyWrap N P) {tys tys2 : List TypeBinding} {A A2 : Ty}
     (hr : O.resolve tys A = O.resolve tys2 A2) {n : Nat} (hA : ∀ v, sizeOf v < n →
@@ -244,7 +244,7 @@ theorem wrap_move (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Dis
   · simp at h
 
 /-- The type of the encoder's bags of a type whose typing depends only on what it resolves to. -/
-theorem fixed_wrap (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
+theorem fixed_wrap (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct)
     (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P) (hW : HasWrap N eq P)
     (hCw : OnlyWrap N P) {A : Ty} {n : Nat} (hA : Fixed O P A n) :
     Fixed O P (.ADTType N.wbag [A]) (n + 1) := by

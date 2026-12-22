@@ -101,7 +101,7 @@ equalities of values that relate. -/
 structure Hyps : Prop where
   /-- The parameters of quantifiers whose types the encoder encodes. -/
   params : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
-    {ks : List Kind}, TysAt O N Te T0 tys tys' → ParamsOk S N Te ps ps' ks →
+    {ks : List Kind}, TysAt O N Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
     ∀ (vars vars' : List Binding),
       (∀ vs', ∃ β, O.DetC SQ (.params_have_types P (.Env tys' vars') vs' ps') β) ∧
       (∀ vs, O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true →
@@ -598,11 +598,14 @@ theorem rhs_forall_fails {O : Oracle} {qa : Question → Bool} {Q : Program}
   · rintro ⟨vs, bs, hp, hbs, h⟩
     exact ⟨vs, hp, by simp only [hbs]; exact h⟩
 
-theorem paramsOk_ids {S : Sig} {N : Inox.Bags.Names} {Te : Nat → Ty → Prop} :
-    ∀ {ps ps' : List Param} {ks : List Kind}, ParamsOk S N Te ps ps' ks →
+theorem paramsOk_ids {S : Sig} {N : Inox.Bags.Names} {Te : Nat → Ty → Prop} {b : Bool} :
+    ∀ {ps ps' : List Param} {ks : List Kind}, ParamsOk S N Te b ps ps' ks →
       param_ids ps' = param_ids ps ∧ ks.length = ps.length
   | _, _, _, .nil => ⟨rfl, rfl⟩
   | _, _, _, .cons _ hr => by
+    obtain ⟨h1, h2⟩ := paramsOk_ids hr
+    simp [param_ids, h1, h2]
+  | _, _, _, .oneWay _ _ hr => by
     obtain ⟨h1, h2⟩ := paramsOk_ids hr
     simp [param_ids, h1, h2]
 
@@ -1042,7 +1045,7 @@ theorem param_ids_len : ∀ (ps : List Param), (param_ids ps).length = ps.length
 omit hB hSo hF hasms in
 /-- The environments of instances of quantifiers whose parameters the body reads relate. -/
 theorem used_alike {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {ps ps' : List Param}
-    {ks : List Kind} (hk : ParamsOk S N Te ps ps' ks) {tys tys' : List TypeBinding}
+    {ks : List Kind} {b : Bool} (hk : ParamsOk S N Te b ps ps' ks) {tys tys' : List TypeBinding}
     {vars vars' : List Binding}
     (hE : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars')) {vs vs' : List Value}
     (hR : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) {bs bs' : List Binding}
@@ -1090,8 +1093,9 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
   simp only [ite_true] at hk
   subst hk
   cases he
-  case forall_ hk hkb hcb hb hub =>
+  case forall_ hk hkb hcb hb hub hb2 =>
     obtain rfl := hcb rfl
+    obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb
     have P3 := hH.params (tys := tys) (tys' := tys') hE.1 hk
       (cvars tys vq (.Forall ps (.BooleanLiteral true)))
@@ -1199,8 +1203,9 @@ theorem forall_fails_sim (hH : Hyps O Ps P N R E T0 Ko S)
   simp only [ite_true] at hk
   subst hk
   cases he
-  case forall_ hk hkb hcb hb hub =>
+  case forall_ hk hkb hcb hb hub hb2 =>
     obtain rfl := hcb rfl
+    obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb
     have P3 := hH.params (tys := tys) (tys' := tys') hE.1 hk
       (cvars tys vq (.Forall ps (.BooleanLiteral true)))
