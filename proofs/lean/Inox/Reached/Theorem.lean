@@ -639,7 +639,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
   have hF := foData_of_check hD'
   have hD := dataOk_of_check hD'
   have hS := sigOk_of_check hD hF hS'
-  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' hG hU (freeSigs_prop r)
+  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' hG hU (freeSigs_prop r) (freeSigs_safe r)
   have hPB := predBodies_of_check Rf hD hF (extra := extra) (fe := fe) hS' hE' hG
     (freeSigs_prop r)
   have hE : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
@@ -1109,7 +1109,7 @@ theorem base_true_of_solutionQR {G : Graph} {O : Oracle} (hO : O.Sound) (hty : L
   have hF := foData_of_check hD'
   have hD := dataOk_of_check hD'
   have hS := sigOk_of_check hD hF hS'
-  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' hG hU (freeSigs_prop r)
+  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' hG hU (freeSigs_prop r) (freeSigs_safe r)
   have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) := by
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx

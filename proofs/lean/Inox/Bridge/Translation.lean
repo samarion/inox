@@ -49,6 +49,9 @@ structure Sig where
   /-- Whether it is a predicate: its body is a proposition, so that its calls evaluate to
   propositions, and the model has, at its arguments, whether the proposition holds. -/
   prop : Bool := false
+  /-- Whether its calls to values of the types of its parameters never get stuck (`SafeSigs`): they
+  give a value or run out of fuel. -/
+  safe : Bool := false
 
 /-- The parameters `ps`, as the constants that stand for them. -/
 def ptys (D : List Data) (ps : List (Id × Ty)) : List (native_String × SmtType) :=
@@ -487,10 +490,10 @@ def tyEs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → L
 end
 
 /-- Whether an expression of the fragment is known not to get stuck (`noStuck`): it uses no
-division, remainder, modulo, function call, selector, assumption, let or quantifier, and equality
-only at the types whose values the semantics compares (`EqTy`, where `tyE` gives the type of the
-operands in `Γ`). The operations on sets and maps compare their elements and keys, and are left out
-with the rest. -/
+division, remainder, modulo, selector, assumption, application or quantifier, equality
+and the operations on sets only at the types whose values the semantics compares (`EqTy`, where
+`tyE` gives the type of the operands in `Γ`), as the keys of maps are, and it calls only functions
+that never get stuck (`Sig.safe`). A call may diverge, which is not getting stuck. -/
 def safeB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ | .BVLiteral _ _ _ | .StringLiteral _
   | .FractionLiteral _ _ => true
@@ -504,6 +507,17 @@ def safeB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
   | .BVToInt a | .IntToBV _ _ a => safeB D S Γ a
   | .And es | .Or es | .Tuple es | .ADT _ _ es => es.all (safeB D S Γ)
+  | .Let x v b => safeB D S Γ v && safeB D S ((x, tyE D S Γ v) :: Γ) b
+  | .FunctionInvocation f _ es =>
+    es.all (safeB D S Γ) && (match findSig S f with | some s => s.safe | none => false)
+  | .FiniteSet es _ => es.all (safeB D S Γ) && es.length ≤ 1
+  | .ElementOfSet a s => safeB D S Γ a && safeB D S Γ s && eqTyCheck D (tyE D S Γ a)
+  | .SetAdd s a => safeB D S Γ s && safeB D S Γ a && eqTyCheck D (tyE D S Γ a)
+  | .SubsetOf s u | .SetUnion s u | .SetIntersection s u | .SetDifference s u =>
+    safeB D S Γ s && safeB D S Γ u &&
+      (match tyE D S Γ s with | .SetType A => eqTyCheck D A | _ => false)
+  | .MapApply m k => safeB D S Γ m && safeB D S Γ k
+  | .MapUpdated m k w => safeB D S Γ m && safeB D S Γ k && safeB D S Γ w
   | _ => false
 
 /-- `e` is an expression of type `T` of the fragment that the bridge covers, where the functions
@@ -957,17 +971,23 @@ evaluate to propositions (`Inox/Props.lean`). -/
 def PredSig (G : Graph) (P : Program) (s : Sig) : Prop :=
   s.app = false ∧ s.prop = true ∧ s.fail = false ∧ s.ret = .BooleanType ∧ ∃ body, HasBody G P s body
 
+/-- The functions of `S` that are marked so have bodies in `P` that can't get stuck (`safeB`), with
+no checks of their results. -/
+def SafeSigs (G : Graph) (D : List Data) (S : List Sig) (P : Program) : Prop :=
+  ∀ s ∈ S, s.safe = true → ∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret ∧
+    safeB D S s.params body = true
+
 /-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
 answers its calls with values of its type, or it is what the applications of the function values
 of a type call (`AppSig`), or it says where the applications of function values fail
 (`FailSig`), as those that are marked so do, and those that order function values are answered so
-(`OrdOk`). -/
+(`OrdOk`), and those that are marked so never get stuck (`SafeSigs`). -/
 def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) : Prop :=
   (∀ s ∈ S, (s.prop = false → (s.app = false ∧
       ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
         FailSig G O P D s)) ∨
     AppSig G O P D s) ∧ (s.prop = true → PredSig G P s)) ∧ ProgData D P ∧
-    (∀ s ∈ S, s.fail = true → FailSig G O P D s) ∧ OrdOk G S
+    (∀ s ∈ S, s.fail = true → FailSig G O P D s) ∧ OrdOk G S ∧ SafeSigs G D S P
 
 /-- What `ProgTy` says of a function that is no predicate. -/
 theorem ProgTy.np {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
@@ -1010,7 +1030,10 @@ theorem ProgTy.fails {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P 
     (h : ProgTy G O D S P) : ∀ s ∈ S, s.fail = true → FailSig G O P D s := h.2.2.1
 
 theorem ProgTy.ords {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) : OrdOk G S := h.2.2.2
+    (h : ProgTy G O D S P) : OrdOk G S := h.2.2.2.1
+
+theorem ProgTy.safes {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) : SafeSigs G D S P := h.2.2.2.2
 
 section Calls
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
@@ -2447,14 +2470,16 @@ def VarsOk (Γ : List (Id × Ty)) (env : Env) (M : SmtModel) : Prop :=
     __smtx_model_eval M (.UConst (nm x) (trT D T)) = trV D v
 
 /-- The calls with `n` fuel of the functions of `S` to arguments of their types give values of
-their types. -/
+their types, and those of the functions that are marked so don't get stuck. -/
 def CallTy (n : Int) : Prop :=
   (∀ s ∈ S, s.prop = false → ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] tenv vs = .Ok v → HasV D v s.ret) ∧
   (∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
-  ∀ s ∈ S, s.app = true → ∀ fuel T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
-    HasV D g T → O.value_eq P fuel f g = .Ok c → c = decide (trV D f = trV D g)
+  (∀ s ∈ S, s.app = true → ∀ fuel T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
+    HasV D g T → O.value_eq P fuel f g = .Ok c → c = decide (trV D f = trV D g)) ∧
+  ∀ s ∈ S, s.safe = true → ∀ tenv vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+    fcall G O P n s.name [] tenv vs ≠ .Stuck
 
 /-- The calls with `n` fuel of the functions of `S` agree with the constants of the functions in
 `M`, and those that say where the applications of function values fail say so in `M`. -/
@@ -2901,7 +2926,7 @@ theorem cmpV_of (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
   · exact cmpV_of_eqTy hS.data hO P hPD hE
   · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa
     obtain ⟨hsS, happ, hps, -⟩ := findApp_spec hs
-    exact fun fuel x y c hx hy hc => hct.2.2 s hsS happ fuel _ x y c (by
+    exact fun fuel x y c hx hy hc => hct.2.2.1 s hsS happ fuel _ x y c (by
       cases hp : s.params with
       | nil => simp [hp] at hps
       | cons q qs =>

@@ -10468,7 +10468,7 @@ theorem progTy_of_source {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   exact progTy_of_checkR (O := O) (L.refinements R) (dataOk_of_check hsrc.1.1.1.1) hFo
-    hsrc.1.1.1.2 hsrc.1.1.2 hG hU (freeSigs_prop r)
+    hsrc.1.1.1.2 hsrc.1.1.2 hG hU (freeSigs_prop r) (freeSigs_safe r)
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of

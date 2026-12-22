@@ -1129,6 +1129,9 @@ structure Equation where
   of the result and the predicate, a term of the parameters and of that variable. A call of the
   function checks that its result satisfies them (`Inox.Bridge.wrapRefs`). -/
   refs : List (SmtEval.native_String × Term) := []
+  /-- whether the calls of the function never get stuck (`Inox.Bridge.safeB` of its body, which
+  the checker checks) -/
+  safe : Bool := false
 
 /-- The arguments of a call, if it is one. -/
 def callArgs : Term → Option (List Term)
