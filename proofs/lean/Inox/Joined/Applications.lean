@@ -15859,15 +15859,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         refine ⟨g y, by simpa only [env_vars] using hl' y (List.mem_map.mpr ⟨_, hm, rfl⟩), .inl ?_⟩
         (rw [(hTW.so hO).has_type] at ht <;> try twf)
         revert ht
-<<<<<<< ours
-        cases g y <;> simp [WitV, WitV.WitV0, keptTy, prim_has_type]
+        cases g y <;> simp [WitV, WitV.WitV0, keptTy]
       obtain ⟨B', hB'⟩ := lets_sound hO hTW hF hC hGf hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (fun _ _ => rfl) hPS rfl hNR hTI hUp
         hSk 1000 _ [] [] _ q (lamSub L q') (max n' 0) (le_max_right _ _) rfl hEnv
-=======
-        cases g y <;> simp [WitV, WitV.WitV0, keptTy]
-      obtain ⟨B', hB'⟩ := lets_sound hO hTW hF hC hGf hApp hUn hUnT hGF hLamC.path hInl hRef hMerge hBase (fun _ _ => rfl) hPS rfl hNR hTI hUp
-        hSk 1000 [] _ [] [] _ q (lamSub L q') (max n' 0) (le_max_right _ _) rfl hEnv pathOk_nil
->>>>>>> theirs
         (by simp) (by simp) hqq hqN
       exact ⟨_, hB'⟩
   obtain ⟨bs0, hbs0, hEnvI, hl0, hvs0, hvsT0, hRa0, hsol0, hFree, hRr, hGd, hTV0, hTr0, hTy0,
