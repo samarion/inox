@@ -13119,7 +13119,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hIH : InvsOn noGraph O R.program := invsOn_noGraph (invsHeld_of_heldOk hheld)
   have hRH : RefsOn noGraph O R.program (heldSet R.funs) :=
     refsOn_noGraph hO hTW (refsHeld_of_heldOk hheld)
-  have hTr : TruthOn noGraph O R.program := truthOn_noGraph hO hTW
+  have hTr : TruthOn noGraph O R.program (truthOk (L.sig R)) := truthOn_noGraph hO hTW
   have hF : Funs noGraph R.program (linkProgram R r L0) (L.sig R) := by
     intro f o g ks k hf
     obtain ⟨h, hn, hm⟩ := funs_name hf

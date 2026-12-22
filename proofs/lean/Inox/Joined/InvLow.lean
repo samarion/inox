@@ -59,23 +59,23 @@ theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O
     | _ => simp at hr
 
 /-- The functions of `invLowFn` hold of the lowerings of the values of their sorts. -/
-theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
     {Rf : List Refinement} {I : Id → Option Id} {extra : List FunDef} {C : Codes}
     {Cd : Vals} (hO : O.Sound) (hTW : O.TypingWF R.program)
-    (hBI : InvsBool O R.program) (hIH : InvsOn noGraph O R.program)
-    (hF : Funs noGraph R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
+    (hBI : InvsBool O R.program) (hIH : InvsOn Gs O R.program)
+    (hF : Funs Gs R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hC : Ctors R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
-    (hG : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → noGraph f = none → G g = none)
-    (hSrc : Source noGraph G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
+    (hG : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hSrc : Source Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
     (hApp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
         VKs (L.sig R).ctors C ks vs vs' CT →
-        ∀ fuel r, fapply noGraph O R.program fuel w vs = .Ok r → Has (L.sig R).kinds Cd k r ∧
+        ∀ fuel r, fapply Gs O R.program fuel w vs = .Ok r → Has (L.sig R).kinds Cd k r ∧
           ∃ r', VK (L.sig R).ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, (L.sig R).unints f = some (c, g) → ∀ fuel vs r,
-      unintEval noGraph O R.program fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O R.program fuel w vs = .Ok r ∧
+      unintEval Gs O R.program fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
         (∀ t, (L.sig R).utyp f = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
@@ -84,12 +84,12 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
           ∀ v', VK (L.sig R).ctors C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, (L.sig R).unintsT f θ = some (c, g) → ∀ fuel vs r,
-      unintEvalAt noGraph O R.program fuel f θ vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O R.program fuel w vs = .Ok r ∧
+      unintEvalAt Gs O R.program fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
     (hGF : ∀ f g ks k, (L.sig R).gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
       Has (L.sig R).kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall noGraph O R.program fuel f tps tenv vs = .Ok v →
+      fcall Gs O R.program fuel f tps tenv vs = .Ok v →
       Has (L.sig R).kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLamC : ValuesOk CT (L.sig R) C Cd G)
     (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
@@ -97,15 +97,15 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hRef : ∀ f xs r pred, (L.sig R).urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
       (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
       Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval noGraph O R.program fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O R.program fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
+      unintEval Gs O R.program fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+        feval Gs O R.program fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
         ∀ t, (L.sig R).rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hBase : (L.sig R).urefs ≠ [] →
-      BaseSound noGraph G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R) CT)
+      BaseSound Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R) CT)
     (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = ((L.sig R).kinds c tps).map (·.2))
-    (hPS : PartialOk noGraph G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
+    (hPS : PartialOk Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
     (hS0 : (L.sig R).tenv = [])
     (hS : SigOk (dataOf r) (sigsR r))
     (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
@@ -145,7 +145,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         · next B hps =>
           -- the invariant holds of the value in the semantics
           obtain ⟨E2, hw2⟩ := has_type_adt_resolved hO hTW _ T E w (Nat.lt_succ_self _) hw hres
-          have hwe : ∀ fuel, feval noGraph O R.program fuel (.Env [] [.Binding invVar w])
+          have hwe : ∀ fuel, feval Gs O R.program fuel (.Env [] [.Binding invVar w])
               (.Variable invVar) = .Ok w := fun fuel => by
             simp [fevalA, lookup_var, env_vars]
           obtain ⟨N, hN⟩ := inv_true (fns := R.funs) (cs := R.ctors) (ss := R.sorts)

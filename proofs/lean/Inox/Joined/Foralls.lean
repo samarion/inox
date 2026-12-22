@@ -516,7 +516,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
     | .Forall [.Param x T] body, .Implies g b'' =>
       match ω.lookup x, refChainB T with
       | some k, some (b, rs) => (S.total || instSafe body) && pickOk M S.wraps S.instOf ω tps (.Param x b) &&
-          !rs.isEmpty &&
+          !rs.isEmpty && rs.all (fun a => truthOk S a.2) &&
           (chainGuards rs g).length == rs.length &&
           chainCheck S Γ S.wraps ω b k [] [] (rs.zip (chainGuards rs g)) &&
           trueCheck S M ω tps n (uwctx Γ S.wraps S.instOf ω [.Param x b]) body b''
@@ -565,6 +565,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
       match ω.lookup x, tupDom T with
       | some k, some (bs, parts) =>
         (S.total || instSafe body) && pickOk M S.wraps S.instOf ω tps (.Param x (.TupleType bs)) && !parts.isEmpty &&
+          parts.all (fun a => truthOk S a.2) &&
           (chainGuards parts g).length == parts.length &&
           (parts.zip (chainGuards parts g)).all (fun a => bindsOk bs a.1.1 &&
             gcheck S (fun z => (bindOf z a.1.1).map fun q => valKOf q.2) (selCtx Γ k a.1.1) [] a.1.2 a.2) &&
@@ -1882,7 +1883,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2)) (hPS : PartialOk Gs G O Ps P S C Cd CT)
     (hS0 : S.tenv = [])
-    (hTr : TruthOn Gs O Ps) (hTI : ∀ t T b0 rs, S.tysI t = some T → refChainB T = some (b0, rs) → ∃ gt, G t = some gt ∧
+    (hTr : TruthOn Gs O Ps (truthOk S)) (hTI : ∀ t T b0 rs, S.tysI t = some T → refChainB T = some (b0, rs) → ∃ gt, G t = some gt ∧
       ∀ v, WitV.WitV0 v b0 → ∃ b, gt [v] = .Ok (.BoolV b) ∧
         (b = true → O.has_type Ps (.Env [] []) v T = true))
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
@@ -2036,7 +2037,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         · next k b0 rs hk hrs =>
           have hbk := refChainB_kept hrs
           simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
-          obtain ⟨⟨⟨⟨⟨hsafe, hpk⟩, hne⟩, hlen⟩, hcomp⟩, hb⟩ := h
+          obtain ⟨⟨⟨⟨⟨⟨hsafe, hpk⟩, hne⟩, hok⟩, hlen⟩, hcomp⟩, hb⟩ := h
           have hux : uwitVar S.wraps S.instOf ω x b0 = some (k, primK b0) := by
             simp [uwitVar, hk, pwitKind_kept hbk, witKind, hbk]
           have hall1 : [Param.Param x b0].all (pickOk M S.wraps S.instOf ω tps) = true := by
@@ -2121,7 +2122,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             rw [← hfst] at ha
             obtain ⟨b, hb, rfl⟩ := List.mem_map.1 ha
             obtain ⟨fu, hev⟩ := hq0 hc b hb
-            obtain ⟨hhw, hhv⟩ := hTr (Inox.FMono.ftruth_of_bool hev)
+            obtain ⟨hhw, hhv⟩ := hTr (List.all_eq_true.mp hok _ (List.of_mem_zip hb).1) hev
             exact hTW.det hO hhv
           cases c with
           | false =>
@@ -2305,7 +2306,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               have hev : feval Gs O Ps fuel
                   (Env.Env tys (Binding.Binding y v :: vars0)) (.BooleanLiteral true) =
                   .Ok (.BoolV true) := by simp [fevalA]
-              obtain ⟨hhw, hhv⟩ := hTr (Inox.FMono.ftruth_of_bool hev)
+              obtain ⟨hhw, hhv⟩ := hTr (by simp [truthOk, heldE]) hev
               exact hTW.det hO hhv
           have hpr : O.params_have_types Ps (Env.Env tys vars0) [v]
               [.Param x T] = true :=
@@ -2327,7 +2328,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         · next k bs parts hk hdom =>
           simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff,
             List.all_eq_true] at h
-          obtain ⟨⟨⟨⟨⟨hsafe, hpk⟩, hne⟩, hlen⟩, hcomp⟩, hb⟩ := h
+          obtain ⟨⟨⟨⟨⟨⟨hsafe, hpk⟩, hne⟩, hok⟩, hlen⟩, hcomp⟩, hb⟩ := h
           obtain ⟨vs, ks, hks, hwv', hux, hp1, hn1, hl⟩ :=
             tup_pick hO hTW hU htps hty hk hpk
           obtain ⟨tys, vars0⟩ := env
@@ -2346,7 +2347,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               _ [] p gy (bindsEnv_kinds hwv' hbok (Env.Env tys vars0)) hEy htyy (by simp) hgc
             refine ⟨c, N, fun f hf => by simp [feval_boolA, hm f hf], fun hc => ?_⟩
             obtain ⟨fu, hev⟩ := hq hc
-            obtain ⟨hhw, hhv⟩ := hTr (Inox.FMono.ftruth_of_bool hev)
+            obtain ⟨hhw, hhv⟩ := hTr (hok _ (List.of_mem_zip ha).1) hev
             exact hTW.det hO hhv
           obtain ⟨c, N1, hg1, hq⟩ := chainGuard_eval (Q := fun a : Binds × Expr =>
               O.DetC QEquiv.SQ (.holds Ps (bindsEnv (Env.Env tys vars0) vs a.1) a.2) true)
@@ -2391,7 +2392,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               subst hp
               have hev : feval Gs O Ps fuel (bindsEnv (Env.Env tys vars0) vs bnd)
                   (.BooleanLiteral true) = .Ok (.BoolV true) := by simp [fevalA]
-              obtain ⟨hhw, hhv⟩ := hTr (Inox.FMono.ftruth_of_bool hev)
+              obtain ⟨hhw, hhv⟩ := hTr (by simp [truthOk, heldE]) hev
               exact hTW.det hO hhv
           have hpr : O.params_have_types Ps (Env.Env tys vars0) [.TupleV vs]
               [.Param x T] = true :=
@@ -4705,7 +4706,7 @@ def lowerForallR (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
   | [.Param x T], e, [x'] =>
     if S.urefs.isEmpty && S.tenv.isEmpty then
       match refChainB T with
-      | some (b, rs) => if rs.isEmpty then none else do
+      | some (b, rs) => if rs.isEmpty || !rs.all (fun a => truthOk S a.2) then none else do
         let gs ← chainPreds S lc n Γ x' b [] rs
         let e' ← atK (lower S lc n (forallCtx Γ x x' (primK b)) e) .prim
         pure (.Forall [.Param x' b] (.Implies (andOfE gs) e'))

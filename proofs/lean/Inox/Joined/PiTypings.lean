@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Truth
+import Inox.Joined.HeldExpr
 import Inox.Joined.Up
 import Inox.Scoped
 
@@ -287,13 +288,19 @@ structure RefsOn (Gs : Graph) (O : Oracle) (P : Program) (B : List Id) : Prop wh
     ∃ f0 w0, feval Gs O P f0 (.Env tys (.Binding x v :: vars)) (piExpr x a? r p n) = .Ok w0 ∧
       value_holds O P w0 = true
 
-/-- The predicates that evaluate to a truth on the graph `Gs` have it in the semantics. -/
-def TruthOn (Gs : Graph) (O : Oracle) (P : Program) : Prop :=
-  ∀ {n : Int} {env : Env} {e : Expr} {r : Bool}, ftruth Gs O P n env e = .Ok r →
-    O.WFC (.holds P env e) ∧ O.holds P env e = r
+/-- The predicates of `ok` that evaluate to a Boolean on the graph `Gs` have its truth in the
+semantics. -/
+def TruthOn (Gs : Graph) (O : Oracle) (P : Program) (ok : Expr → Bool) : Prop :=
+  ∀ {n : Int} {env : Env} {e : Expr} {r : Bool}, ok e = true →
+    feval Gs O P n env e = .Ok (.BoolV r) → O.WFC (.holds P env e) ∧ O.holds P env e = r
 
-theorem truthOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) : TruthOn noGraph O Ps :=
-  fun h => Inox.Truth.ftruth_holds hO hTW h
+theorem truthOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {ok : Expr → Bool} :
+    TruthOn noGraph O Ps ok :=
+  fun _ h => Inox.Truth.ftruth_holds hO hTW (ftruth_of_bool h)
+
+/-- The predicates whose value on the graph of the input is their truth in the semantics: all of
+them where the input has no quotients, and those that are held where it has. -/
+def truthOk (S : LSig) (e : Expr) : Bool := !S.hasQuots || heldE S.held e
 
 theorem refsOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {B : List Id}
     (hRH : RefsHeld O Ps B) : RefsOn noGraph O Ps B where

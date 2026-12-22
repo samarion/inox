@@ -303,7 +303,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs Ps P
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2)) (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hTr : TruthOn Gs O Ps)
+    (hTr : TruthOn Gs O Ps (truthOk S))
     {lc : List Param → Expr → Option Id} {n : Nat}
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) :
@@ -321,7 +321,10 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs Ps P
       have hbk := refChainB_kept hrs
       split at hq
       · cases hq
-      · next hne =>
+      · next hne0 =>
+        simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false, List.all_eq_true,
+          Bool.not_eq_true] at hne0
+        obtain ⟨hne, hok⟩ := hne0
         simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
           Option.some.injEq] at hq
         obtain ⟨gs, hgs, b', hb', rfl⟩ := hq
@@ -371,7 +374,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs Ps P
               O.DetC QEquiv.SQ (.holds Ps (env_bind (Env.Env [] vars0) a.1 w) a.2) true := by
             intro a ha
             obtain ⟨fu, hev⟩ := hq0 rfl a ha
-            obtain ⟨-, hhv⟩ := hTr (Inox.FMono.ftruth_of_bool hev)
+            obtain ⟨-, hhv⟩ := hTr (hok a ha) hev
             exact hTW.det hO hhv
           have hrt := refChainB_has_type hTW (env := Env.Env [] vars0) T b0 rs hrs hw0 hqd
           have hpr : O.params_have_types Ps (Env.Env [] vars0) [w] [.Param x T] = true :=

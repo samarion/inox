@@ -44,9 +44,10 @@ def typingGuardsOk (S : LSig) (fk : GFK) (x : Id) : List (Id × Ty × Expr) → 
   | _, _ => false
 
 /-- The guard `g` of the typing symbol of the refined type `T` of integers, at its parameter `x`:
-the conjunction of the lowerings of the predicates of the refinements of `T`, innermost first. -/
+the conjunction of the lowerings of the predicates of the refinements of `T`, innermost first, in
+a program without quotients. -/
 def typingGuardOk (S : LSig) (fk : GFK) (x : Id) (T : Ty) (g : Expr) : Bool :=
-  intRef 100 T && match g with
+  !S.hasQuots && intRef 100 T && match g with
   | .And τs => typingGuardsOk S fk x (refsOf 100 T) τs
   | _ => false
 
@@ -226,16 +227,19 @@ theorem guards_agree {x : Id} {i : Int} {env' : Env}
   | [], _ :: _, hg, _, _ => by simp [typingGuardsOk] at hg
   | _ :: _, [], hg, _, _ => by simp [typingGuardsOk] at hg
 
-include hO hTW hLE hLS hfk in
+omit hLE hLS in
+include hO hTW hfk in
 /-- The typing symbol of a refined type of integers is what its guard evaluates to. -/
-theorem guard_agree {D : List Data} {K : Id → List Ty → Option Id} {C' : Codes} {sym x : Id} {T : Ty}
+theorem guard_agree {Gs : Graph} (hQ : S.hasQuots = false → Gs = noGraph)
+    (hLE : LowEval Gs G O P Ps S C Cd CT) (hLS : LowStuck Gs G O P Ps S C Cd CT) {D : List Data} {K : Id → List Ty → Option Id} {C' : Codes} {sym x : Id} {T : Ty}
     {g : Expr} (hg : typingGuardOk S fk x T g = true)
     (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) {n : Int} {tys : List TypeBinding}
     {vars : List Binding} {m : Int} {b : Bool} (tenv : List TypeBinding)
     (hm : feval G O P m (.Env tys (.Binding x (.IntV n) :: vars)) g = .Ok (.BoolV b)) :
     ∃ k, fcall G O P k sym [] tenv [.IntV n] = .Ok (.BoolV b) := by
-  simp only [typingGuardOk, Bool.and_eq_true] at hg
-  obtain ⟨hT, hg⟩ := hg
+  simp only [typingGuardOk, Bool.and_eq_true, Bool.not_eq_true'] at hg
+  obtain ⟨⟨hq, hT⟩, hg⟩ := hg
+  obtain rfl := hQ hq
   obtain ⟨τs, rfl⟩ : ∃ τs, g = .And τs := by
     cases g <;> first | exact ⟨_, rfl⟩ | cases hg
   simp only at hg
@@ -307,7 +311,8 @@ variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
 /-- The typing symbols of `guardsOf` agree with their guards, where the graph interprets each
 symbol by `typingGS` of the type of its first entry of `tys`. -/
 theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hLE : LowEval noGraph G O P Ps S C Cd CT) (hLS : LowStuck noGraph G O P Ps S C Cd CT)
+    {Gs : Graph} (hQ : S.hasQuots = false → Gs = noGraph)
+    (hLE : LowEval Gs G O P Ps S C Cd CT) (hLS : LowStuck Gs G O P Ps S C Cd CT)
     {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : Id → List Ty → Option Id} {C' : Ty → Codes}
     {tys : List (Id × LK × Ty)}
     (hTG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
@@ -327,9 +332,9 @@ theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     infer_sound hD hF Ss _ gd .bool hinf, ?_⟩
   intro n tenv
   refine ⟨fun tys' vars m b hm =>
-    guard_agree hO hTW hLE hLS (fkOf_ok true Ps) hck (hTG g g0 .int T hf) tenv hm, ?_⟩
+    guard_agree hO hTW (fkOf_ok true Ps) hQ hLE hLS hck (hTG g g0 .int T hf) tenv hm, ?_⟩
   simp only [typingGuardOk, Bool.and_eq_true] at hck
-  exact typing_total hO hTW hck.1 (hTG g g0 .int T hf) n tenv
+  exact typing_total hO hTW hck.1.2 (hTG g g0 .int T hf) n tenv
 
 end
 
