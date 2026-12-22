@@ -15525,7 +15525,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         exact ⟨max fuel B', fun f hf => hm f hf⟩
       -- the negated quantifiers are lowered to expressions that don't hold
       have hHF : ∀ e e', (R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) &&
-            falseQ (L.sig R) R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 (L.ctx R) [] e e' &&
+            falseQ (L.sig R) R L (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 (L.ctx R) e e' &&
             (L.gkeys R).all fun (y, _) => !occurs_free y e') = true →
           ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
             .Ok false →
@@ -16357,8 +16357,8 @@ theorem falseQ_interps (S : LSig) (L : Link) (D : List Data) (Sq : List Sig)
   induction n with
   | zero => rfl
   | succ n ih =>
-    funext Γ X e b'
-    have hk : fkQ { R with interps := is } L D Sq Γt Γ X = fkQ R L D Sq Γt Γ X := rfl
+    funext Γ e b'
+    have hk : fkR S { R with interps := is } L true D Sq Γt Γ = fkR S R L true D Sq Γt Γ := rfl
     unfold falseQ
     simp only [ih, hk]
 theorem app_interps (r : TermSteps) (L : Link) (x g : Id) :
