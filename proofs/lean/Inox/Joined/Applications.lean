@@ -14043,7 +14043,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         exact ⟨n, fa, fb, vs, ra, rb, h1, h2, feval_list_vars_inv h3, h4, h5⟩
       · exfalso
         rw [witDefParts_spec hp] at hfe
-        simp [Inox.Bridge.hasFnEq, tyE, hΓ, arrowTyB] at hfe
+        simp [Inox.Bridge.hasFnEq, Inox.Bridge.boolQ, tyE, hΓ, arrowTyB] at hfe
     refine ⟨fun w hw => ?_, fun w hw => ?_, fun a ha => ?_⟩
     rotate_left 2
     · -- the applications that the constraints of the query need have values, as these hold

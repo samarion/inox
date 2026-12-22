@@ -143,12 +143,19 @@ def evalShape : Bool → Expr → Bool
   | _, .Implies _ _ => false
   | _, _ => true
 
+/-- A condition of the query that holds: `true`, or one that `Gd` says holds. -/
+def gdT (Gd : Expr → Bool) : Expr → Bool
+  | .BooleanLiteral true => true
+  | g' => Gd g'
+
 /-- Whether the proposition `e`, under an assumption, a binding or a conditional, or an
 equivalence, is lowered to `e'`, which holds where `e` holds (`pos`) or doesn't hold where `e`
 doesn't (`!pos`), given what `recP` and `recN` say of its parts (`plowP` and `plowN` with less
 fuel):
 - an assumption of the query whose condition holds (`Gd`), or is what the condition of an
   assumption of the input is lowered to (`H`), over what the proposition is lowered to;
+- an implication of the query whose premise holds (`gdT`), to what the proposition is lowered
+  to;
 - the body of an assumption of the input, of a Boolean (`Assume`) or of a proposition
   (`PropAssume`), or of a binding whose variable it doesn't read;
 - a conditional of the input, on a Boolean (`IfExpr`) or on a proposition (`PropIf`), as a
@@ -165,6 +172,7 @@ def wrapLow (H : Expr → Expr → Bool) (Gd : Expr → Bool) (recP recN : Expr 
         match e with
         | .Assume q b => H q g' && rec' b b'
         | _ => false)
+    | .Implies g' b' => evalShape pos b' && gdT Gd g' && rec' e b'
     | _ => false) ||
   match e with
   | .Assume _ b | .PropAssume _ b => rec' b e'
@@ -1388,6 +1396,20 @@ theorem nf_assume {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.Boo
     NF O G Pq D Sq Γq env' m (.Assume g b) :=
   ⟨.assume hg h.1, fun hf _ => feval_assume_ok hg (h.2 (by simpa [hasFnEq] using hf) hs)⟩
 
+theorem ph_implies {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.BoolV true))
+    (h : PH O G Pq D Sq Γq env' m b) : PH O G Pq D Sq Γq env' m (.Implies g b) :=
+  ⟨.impR h.1, fun hf hs => by
+    obtain ⟨rfl, hs'⟩ := evalShape_implies hs
+    simp only [hasFnEq, Bool.or_eq_false_iff] at hf
+    exact feval_implies_true (h.2 hf.2 hs')⟩
+
+theorem nf_implies {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.BoolV true))
+    (h : NF O G Pq D Sq Γq env' m b) : NF O G Pq D Sq Γq env' m (.Implies g b) :=
+  ⟨.imp (.bool hg) h.1, fun hf hs => by
+    obtain ⟨rfl, hs'⟩ := evalShape_implies hs
+    simp only [hasFnEq, Bool.or_eq_false_iff] at hf
+    exact feval_implies_true (h.2 hf.2 hs')⟩
+
 theorem ph_iteT {m : Int} {c a b : Expr} (hc : PH O G Pq D Sq Γq env' m c)
     (hsc : evalShape true c = true) (ha : PH O G Pq D Sq Γq env' m a)
     (hsa : evalShape true a = true) : PH O G Pq D Sq Γq env' m (.IfExpr c a b) :=
@@ -1416,37 +1438,37 @@ theorem nf_iteF {m : Int} {c a b : Expr} (hc : NF O G Pq D Sq Γq env' m c)
     simp only [hasFnEq, Bool.or_eq_false_iff] at hf
     exact feval_ite_ok (t := false) (hc.2 hf.1.1 hsc) (hb.2 hf.2 hsb)⟩
 
-theorem ph_eqT (hO : O.Sound) {m : Int} {a b : Expr} (hT : tyE D Sq Γq a = .BooleanType)
+theorem ph_eqT (hO : O.Sound) {m : Int} {a b : Expr} (hq : Inox.Bridge.boolQ a = true)
     (ha : PH O G Pq D Sq Γq env' m a) (hsa : evalShape true a = true)
     (hb : PH O G Pq D Sq Γq env' m b) (hsb : evalShape true b = true) :
     PH O G Pq D Sq Γq env' m (.Equals a b) :=
-  ⟨.eqT hT ha.1 hb.1, fun hf _ => by
-    simp only [hasFnEq, Bool.or_eq_false_iff] at hf
-    simpa using feval_eq_bools hO (ha.2 hf.1.2 hsa) (hb.2 hf.2 hsb)⟩
+  ⟨.eqT (boolQ_tyE hq) ha.1 hb.1, fun hf _ => by
+    simp only [hasFnEq, hq, Bool.true_and, Bool.or_eq_false_iff] at hf
+    simpa using feval_eq_bools hO (ha.2 hf.2.1 hsa) (hb.2 hf.2.2 hsb)⟩
 
-theorem ph_eqF (hO : O.Sound) {m : Int} {a b : Expr} (hT : tyE D Sq Γq a = .BooleanType)
+theorem ph_eqF (hO : O.Sound) {m : Int} {a b : Expr} (hq : Inox.Bridge.boolQ a = true)
     (ha : NF O G Pq D Sq Γq env' m a) (hsa : evalShape false a = true)
     (hb : NF O G Pq D Sq Γq env' m b) (hsb : evalShape false b = true) :
     PH O G Pq D Sq Γq env' m (.Equals a b) :=
-  ⟨.eqF hT ha.1 hb.1, fun hf _ => by
-    simp only [hasFnEq, Bool.or_eq_false_iff] at hf
-    simpa using feval_eq_bools hO (ha.2 hf.1.2 hsa) (hb.2 hf.2 hsb)⟩
+  ⟨.eqF (boolQ_tyE hq) ha.1 hb.1, fun hf _ => by
+    simp only [hasFnEq, hq, Bool.true_and, Bool.or_eq_false_iff] at hf
+    simpa using feval_eq_bools hO (ha.2 hf.2.1 hsa) (hb.2 hf.2.2 hsb)⟩
 
-theorem nf_neTF (hO : O.Sound) {m : Int} {a b : Expr} (hT : tyE D Sq Γq a = .BooleanType)
+theorem nf_neTF (hO : O.Sound) {m : Int} {a b : Expr} (hq : Inox.Bridge.boolQ a = true)
     (ha : PH O G Pq D Sq Γq env' m a) (hsa : evalShape true a = true)
     (hb : NF O G Pq D Sq Γq env' m b) (hsb : evalShape false b = true) :
     NF O G Pq D Sq Γq env' m (.Equals a b) :=
-  ⟨.neTF hT ha.1 hb.1, fun hf _ => by
-    simp only [hasFnEq, Bool.or_eq_false_iff] at hf
-    simpa using feval_eq_bools hO (ha.2 hf.1.2 hsa) (hb.2 hf.2 hsb)⟩
+  ⟨.neTF (boolQ_tyE hq) ha.1 hb.1, fun hf _ => by
+    simp only [hasFnEq, hq, Bool.true_and, Bool.or_eq_false_iff] at hf
+    simpa using feval_eq_bools hO (ha.2 hf.2.1 hsa) (hb.2 hf.2.2 hsb)⟩
 
-theorem nf_neFT (hO : O.Sound) {m : Int} {a b : Expr} (hT : tyE D Sq Γq a = .BooleanType)
+theorem nf_neFT (hO : O.Sound) {m : Int} {a b : Expr} (hq : Inox.Bridge.boolQ a = true)
     (ha : NF O G Pq D Sq Γq env' m a) (hsa : evalShape false a = true)
     (hb : PH O G Pq D Sq Γq env' m b) (hsb : evalShape true b = true) :
     NF O G Pq D Sq Γq env' m (.Equals a b) :=
-  ⟨.neFT hT ha.1 hb.1, fun hf _ => by
-    simp only [hasFnEq, Bool.or_eq_false_iff] at hf
-    simpa using feval_eq_bools hO (ha.2 hf.1.2 hsa) (hb.2 hf.2 hsb)⟩
+  ⟨.neFT (boolQ_tyE hq) ha.1 hb.1, fun hf _ => by
+    simp only [hasFnEq, hq, Bool.true_and, Bool.or_eq_false_iff] at hf
+    simpa using feval_eq_bools hO (ha.2 hf.2.1 hsa) (hb.2 hf.2.2 hsb)⟩
 
 theorem max_le_l {N1 N2 m : Int} (h : max N1 N2 ≤ m) : N1 ≤ m := le_trans (le_max_left _ _) h
 theorem max_le_r {N1 N2 m : Int} (h : max N1 N2 ≤ m) : N2 ≤ m := le_trans (le_max_right _ _) h
@@ -1535,6 +1557,23 @@ theorem wrapLow_sound (r : Bool) {e e' : Expr} (h : wrapLow H Gd recP recN r e e
           obtain ⟨Nb, hNb⟩ := ihR b b' hr hb
           exact hasm Ng hNg Nb hNb
         · cases h
+    · next g' b' =>
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨⟨-, hg⟩, hr⟩ := h
+      have hgd : ∃ N, ∀ m, N ≤ m → feval G O Pq m env' g' = .Ok (.BoolV true) := by
+        by_cases hl : g' = .BooleanLiteral true
+        · subst hl; exact ⟨0, fun m _ => by rw [fevalA]⟩
+        · have hd : gdT Gd g' = Gd g' := by unfold gdT; split <;> simp_all
+          exact hGd g' (hd ▸ hg)
+      obtain ⟨Ng, hNg⟩ := hgd
+      obtain ⟨Nb, hNb⟩ := ihR e b' hr hh
+      refine ⟨max Ng Nb, fun m hm => ?_⟩
+      have hb' := hNb m (max_le_r hm)
+      cases r
+      · simp only [Bool.false_eq_true, ite_false] at hb' ⊢
+        exact nf_implies (hNg m (max_le_l hm)) hb'
+      · simp only [ite_true] at hb' ⊢
+        exact ph_implies (hNg m (max_le_l hm)) hb'
     · cases h
   · -- a form of the input
     split at h
@@ -1560,21 +1599,20 @@ theorem wrapLow_sound (r : Bool) {e e' : Expr} (h : wrapLow H Gd recP recN r e e
       · next a' b' =>
         simp only [Bool.and_eq_true] at h
         obtain ⟨⟨⟨⟨⟨⟨⟨⟨hq, haP⟩, haN⟩, hbP⟩, hbN⟩, hsa⟩, hsa'⟩, hsb⟩, hsb'⟩ := h
-        have hT := boolQ_tyE (D := D) (Sq := Sq) (Γ := Γq) hq
         obtain ⟨s, t, hs, ht, hst⟩ := ftruth_propEquals hh
         cases s <;> cases t <;> cases r <;> simp at hst <;> simp only [ite_true, ite_false, Bool.false_eq_true]
         · obtain ⟨N1, h1⟩ := ihN a a' haN hs
           obtain ⟨N2, h2⟩ := ihN b b' hbN ht
-          exact ⟨max N1 N2, fun m hm => ph_eqF hO hT (h1 m (max_le_l hm)) hsa' (h2 m (max_le_r hm)) hsb'⟩
+          exact ⟨max N1 N2, fun m hm => ph_eqF hO hq (h1 m (max_le_l hm)) hsa' (h2 m (max_le_r hm)) hsb'⟩
         · obtain ⟨N1, h1⟩ := ihN a a' haN hs
           obtain ⟨N2, h2⟩ := ihP b b' hbP ht
-          exact ⟨max N1 N2, fun m hm => nf_neFT hO hT (h1 m (max_le_l hm)) hsa' (h2 m (max_le_r hm)) hsb⟩
+          exact ⟨max N1 N2, fun m hm => nf_neFT hO hq (h1 m (max_le_l hm)) hsa' (h2 m (max_le_r hm)) hsb⟩
         · obtain ⟨N1, h1⟩ := ihP a a' haP hs
           obtain ⟨N2, h2⟩ := ihN b b' hbN ht
-          exact ⟨max N1 N2, fun m hm => nf_neTF hO hT (h1 m (max_le_l hm)) hsa (h2 m (max_le_r hm)) hsb'⟩
+          exact ⟨max N1 N2, fun m hm => nf_neTF hO hq (h1 m (max_le_l hm)) hsa (h2 m (max_le_r hm)) hsb'⟩
         · obtain ⟨N1, h1⟩ := ihP a a' haP hs
           obtain ⟨N2, h2⟩ := ihP b b' hbP ht
-          exact ⟨max N1 N2, fun m hm => ph_eqT hO hT (h1 m (max_le_l hm)) hsa (h2 m (max_le_r hm)) hsb⟩
+          exact ⟨max N1 N2, fun m hm => ph_eqT hO hq (h1 m (max_le_l hm)) hsa (h2 m (max_le_r hm)) hsb⟩
       · cases h
     · cases h
 
