@@ -19,7 +19,7 @@ open Inox.Semantics Inox.Bridge
 /-- The bags in `v` have positive multiplicities, those in the representations of quotients
 aside. -/
 inductive Pos (P : Program) : Value → Prop where
-  | base {v : Value} {k : Nat} : baseKind v = some k → Pos P v
+  | base {v : Value} {k : Kind} : baseKind v = some k → Pos P v
   | tuple {xs : List Value} : (∀ x ∈ xs, Pos P x) → Pos P (.TupleV xs)
   | set {b : Ty} {xs : List Value} : (∀ x ∈ xs, Pos P x) → Pos P (.SetV b xs)
   | bag {b : Ty} {xs : List BagEntry} : (∀ x n, BagEntry.BagEntry x n ∈ xs → Pos P x) →
@@ -101,7 +101,7 @@ theorem alike_veq {a a' b b' : Value} (ha : Alike O P F Rep S a a') (hb : Alike 
 
 omit hL in
 /-- Two values of a base shape are alike when they are the same. -/
-theorem alike_base {k : Nat} {a b : Value} :
+theorem alike_base {k : Kind} {a b : Value} :
     Alike O P F Rep (.base k) a b ↔ baseKind a = some k ∧ b = a := by
   constructor
   · rintro ⟨⟨ha, -⟩, ⟨hb, -⟩, h⟩

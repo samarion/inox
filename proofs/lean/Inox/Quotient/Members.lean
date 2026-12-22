@@ -177,7 +177,7 @@ variable {O : Oracle} (hO : O.Sound)
 include hO
 
 theorem int_eq (n a b : Int) : O.value_eq prog n (.IntV a) (.IntV b) = .Ok (decide (a = b)) := by
-  rw [ve_base hO.toSoundRest (k := 0) rfl rfl]; simp
+  rw [ve_base hO.toSoundRest (k := .int) rfl rfl]; simp
 
 theorem eqv_call {n : Int} (hn : 0 < n) (tps : List Ty) (a b c d : Int) :
     call O prog false n "eqv" tps [] [pair a b, pair c d] =
@@ -400,7 +400,7 @@ theorem cmpR : CmpSort (D O) prog "R" [] := by
   intro c hc
   rcases of_sort hc with ⟨-, e⟩ | ⟨rfl, -⟩
   · simp at e
-  · exact ⟨pair_eq, [.base 0, .base 0], by simp [D, fieldShapes, fields_pair, shapeA, shapeT],
+  · exact ⟨pair_eq, [.base .int, .base .int], by simp [D, fieldShapes, fields_pair, shapeA, shapeT],
       by simp [D, fields_pair, stA, stT, shapeT]⟩
 
 omit hO in
@@ -506,7 +506,7 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
     cases hr
     obtain ⟨e1, rfl⟩ := (r_base hO).1 h1
     obtain ⟨e2, rfl⟩ := (r_base hO).1 h2
-    have int : ∀ {v : Value}, baseKind v = some 0 → ∃ a, v = .IntV a := fun {v} h => by
+    have int : ∀ {v : Value}, baseKind v = some .int → ∃ a, v = .IntV a := fun {v} h => by
       cases v <;> simp [baseKind] at h; exact ⟨_, rfl⟩
     obtain ⟨a, rfl⟩ := int e1
     obtain ⟨b, rfl⟩ := int e2
@@ -548,10 +548,10 @@ theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog 
     ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t))))
       q T := by
   have e : ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t))))
-      = [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base 0)))] := by
+      = [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base .int)))] := by
     simp [vars, resolveT, resolveA, erase, erase_all, stT, E, cmpT, cmpA, shapeT]
   rw [e]
-  have hq : J (D O) O prog [] [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base 0)))] repQ rep :=
+  have hq : J (D O) O prog [] [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base .int)))] repQ rep :=
     j_rep (.var rfl)
   intro q h
   refine ⟨.bool, .inl rfl, ?_⟩
@@ -571,7 +571,7 @@ theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog 
   · refine .eq (j_sum (j_rep ?_)) (.lit rfl)
     have t : tag O [] [] = [] := by simp [tag, hO.resolve_all]
     have h1 := J.ctorR (D := D O) (O := O) (P := prog) (tys := []) (c := "pair") (tps := [])
-      (Γ := [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base 0)))])
+      (Γ := [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base .int)))])
       (es := [.IntegerLiteral 1, .IntegerLiteral 2]) (g := "eqv") (Ts := [.int, .int])
       ⟨rfl, t, rfl, rfl⟩ rfl (fun p hp => by
         simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
@@ -583,9 +583,9 @@ theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog 
 /-- What the solver assumes holds of the program and the constraints, for an oracle that admits
 no closures in the program but those of literals. -/
 theorem assumption_of (hT : O.TypingWF P0) (ha : ∀ t v, O.admits prog t v = false) :
-    QuotientAssumption (CmpArgs E) O prog (fieldShapes prog) A vars constraints := by
+    QuotientAssumption (TypedRep (CmpArgs E) O prog) O prog (fieldShapes prog) A vars constraints := by
   refine quotientAssumption_of (D := D O) (E := E) (Te := SameTys O) (W := fun _ _ => False)
-    hO hT (laws hO hT) (fun c f tps x y => equal hO hT)
+    hO hT (laws hO hT) (fun _ _ _ h => h) (fun c f tps x y => equal hO hT)
     (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
     (fun h => absurd ⟨"abs", "eqv", abs_eq⟩ h) (fun _ => checked hO hT) sortsCmp
     (fun _ _ _ _ _ h => h.elim) rfl (fun c θ ts h => by simp [D, h]) (fun _ _ h => h) ?_
@@ -631,7 +631,7 @@ noncomputable def oracle : Oracle := admitting fun P _ _ => decide (P ≠ prog)
 
 open Classical in
 /-- What `quotientAssumption_of` asks can be satisfied by a program with members. -/
-theorem assumption : QuotientAssumption (CmpArgs E) oracle prog (fieldShapes prog) A vars constraints := by
+theorem assumption : QuotientAssumption (TypedRep (CmpArgs E) oracle prog) oracle prog (fieldShapes prog) A vars constraints := by
   have h0 : ∀ (t : Ty) (v : Value), (fun (P : Program) (_ : Ty) (_ : Value) => decide (P ≠ prog))
       (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) t v = true := by simp [prog]
   exact assumption_of (admitting_sound (fun _ _ _ _ _ => rfl) h0)

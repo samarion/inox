@@ -138,10 +138,10 @@ theorem readFn_two {O : Oracle} {P : Program} {f : Id} {tps : List Ty} {tenv : L
   · rfl
 
 /-- What the solver assumes of a program with quotients: their equivalences are equivalences on
-the representations of the values of their types, and the functions of the program respect
-them. -/
-structure QuotientLaws (C : List Ty → Prop) (O : Oracle) (P : Program) : Prop where
-  laws : Laws O P (TypedRep C O P)
+representations `Rep`, those of the values of their types at least, and the functions of the program
+respect them. -/
+structure QuotientLaws (Rep : Id → List Ty → Value → Prop) (O : Oracle) (P : Program) : Prop where
+  laws : Laws O P Rep
   congr : Congruent O P
 
 /-- A program without quotients satisfies the laws, on any representations. -/

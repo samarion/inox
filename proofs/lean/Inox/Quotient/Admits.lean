@@ -130,11 +130,11 @@ theorem discipline_inert (hr : ∀ tys, Te tys tys) {Rep : Id → List Ty → Va
     subst hw <;> rw [← h1.2] at key ⊢ <;> exact key _ (.lit rfl) rfl
 
 /-- The discipline is about the closures that the oracle admits. -/
-theorem discipline_of_admits (hr : ∀ tys, Te tys tys)
+theorem discipline_of_admits {Rep : Id → List Ty → Value → Prop} (hr : ∀ tys, Te tys tys)
     (h : HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admissible O P T v = true →
       O.admits P (.FunctionType ts u) v = true →
-        R D O P (TypedRep (CmpArgs E) O P) Te (.fn (stA E ts) (stT E u)) v v) :
-    ReadDiscipline E D O P Te := by
+        R D O P Rep Te (.fn (stA E ts) (stT E u)) v v) :
+    ReadDiscipline E D O P Rep Te := by
   intro hQ T v ts u hT hv
   cases v <;> simp only [admitted, Bool.and_false, Bool.false_eq_true, Bool.and_eq_true,
     Bool.or_eq_true] at hv

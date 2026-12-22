@@ -129,7 +129,7 @@ of `Ps` without an equivalence constructor by constructor (`K`), and those of it
 relates them. -/
 inductive Lows (Ps : Program) (K : Id → Option Id) (Q : Value → Value → Prop) :
     Value → Value → Prop where
-  | base {v : Value} {k : Nat} : baseKind v = some k → Lows Ps K Q v v
+  | base {v : Value} {k : Kind} : baseKind v = some k → Lows Ps K Q v v
   | tuple {ps : List (Value × Value)} : (∀ p ∈ ps, Lows Ps K Q p.1 p.2) →
       Lows Ps K Q (.TupleV (ps.map (·.1))) (.TupleV (ps.map (·.2)))
   | set {b b' : Ty} {ps : List (Value × Value)} : (∀ p ∈ ps, Lows Ps K Q p.1 p.2) →
