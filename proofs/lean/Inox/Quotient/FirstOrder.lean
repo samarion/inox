@@ -54,8 +54,8 @@ theorem closed_resolveA {tys : List TypeBinding} : ∀ {ts : List Ty}, closedA t
 end
 
 mutual
-/-- First-order expressions that call functions of `S`. -/
-def foE (S : Id → Bool) : Expr → Bool
+/-- First-order expressions that call functions of `S`, and build values with constructors of `C`. -/
+def foE (S C : Id → Bool) : Expr → Bool
   | .Assume a b | .Let _ a b | .Equals a b | .Implies a b | .StringConcat a b | .Plus a b
   | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b | .LessThan a b
   | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b
@@ -64,35 +64,36 @@ def foE (S : Id → Bool) : Expr → Bool
   | .FPLessThan a b | .FPGreaterThan a b | .FPLessEquals a b | .FPGreaterEquals a b
   | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b | .SetIntersection a b | .SetUnion a b
   | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b | .BagIntersection a b
-  | .BagUnion a b | .BagDifference a b | .MapApply a b => foE S a && foE S b
+  | .BagUnion a b | .BagDifference a b | .MapApply a b => foE S C a && foE S C b
   | .Variable _ | .Error | .CharLiteral _ | .BVLiteral _ _ _ | .IntegerLiteral _
   | .FractionLiteral _ _ | .FPLiteral _ _ _ | .BooleanLiteral _ | .StringLiteral _
   | .UnitLiteral | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => true
-  | .FunctionInvocation a _ b => S a && foEs S b
+  | .FunctionInvocation a _ b => S a && foEs S C b
   | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c
-  | .FPDiv a b c | .MapUpdated a b c | .MapMerge a b c => foE S a && foE S b && foE S c
-  | .ADT _ _ a | .And a | .Or a | .Tuple a => foEs S a
+  | .FPDiv a b c | .MapUpdated a b c | .MapMerge a b c => foE S C a && foE S C b && foE S C c
+  | .ADT c _ a => C c && foEs S C a
+  | .And a | .Or a | .Tuple a => foEs S C a
   | .IsConstructor a _ | .ADTSelector a _ | .Not a | .StringLength a | .UMinus a | .BVNot a
   | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a
   | .BVSignedToUnsigned a | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a
   | .FPFromBinary _ _ a | .FPToReal a | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a
   | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a | .FPIsSubnormal a
-  | .TupleSelect a _ => foE S a
-  | .FPFMA a b c d => foE S a && foE S b && foE S c && foE S d
-  | .FiniteSet a b => foEs S a && closedT b
-  | .FiniteBag a b => foPs S a && closedT b
-  | .FiniteMap a b c d => foPs S a && foE S b && closedT c && closedT d
+  | .TupleSelect a _ => foE S C a
+  | .FPFMA a b c d => foE S C a && foE S C b && foE S C c && foE S C d
+  | .FiniteSet a b => foEs S C a && closedT b
+  | .FiniteBag a b => foPs S C a && closedT b
+  | .FiniteMap a b c d => foPs S C a && foE S C b && closedT c && closedT d
   | _ => false
-def foEs (S : Id → Bool) : List Expr → Bool
+def foEs (S C : Id → Bool) : List Expr → Bool
   | [] => true
-  | e :: es => foE S e && foEs S es
-def foPs (S : Id → Bool) : List ExprPair → Bool
+  | e :: es => foE S C e && foEs S C es
+def foPs (S C : Id → Bool) : List ExprPair → Bool
   | [] => true
-  | .ExprPair a b :: es => foE S a && foE S b && foPs S es
+  | .ExprPair a b :: es => foE S C a && foE S C b && foPs S C es
 end
 
-theorem foEs_mem {S : Id → Bool} : ∀ {es : List Expr}, foEs S es = true → ∀ e ∈ es, foE S e = true
+theorem foEs_mem {S C : Id → Bool} : ∀ {es : List Expr}, foEs S C es = true → ∀ e ∈ es, foE S C e = true
   | [], _, _, m => by cases m
   | _ :: _, h, e, m => by
     simp only [foEs, Bool.and_eq_true] at h
@@ -100,8 +101,8 @@ theorem foEs_mem {S : Id → Bool} : ∀ {es : List Expr}, foEs S es = true → 
     · exact h.1
     · exact foEs_mem h.2 e m
 
-theorem foPs_mem {S : Id → Bool} : ∀ {es : List ExprPair}, foPs S es = true →
-    ∀ a b, ExprPair.ExprPair a b ∈ es → foE S a = true ∧ foE S b = true
+theorem foPs_mem {S C : Id → Bool} : ∀ {es : List ExprPair}, foPs S C es = true →
+    ∀ a b, ExprPair.ExprPair a b ∈ es → foE S C a = true ∧ foE S C b = true
   | [], _, _, _, m => by cases m
   | .ExprPair _ _ :: _, h, a, b, m => by
     simp only [foPs, Bool.and_eq_true] at h
@@ -119,16 +120,23 @@ def boolE (B : Id → Bool) : Expr → Bool
   | .FunctionInvocation f _ _ => B f
   | _ => false
 
-/-- The invariants of the program are first-order, with Boolean results: `S` holds of them and of the
-functions that they call, whose bodies are first-order, and `B` of those that have Boolean
-results. -/
-structure FirstOrder (P : Program) (S B : Id → Bool) : Prop where
-  inv : ∀ s n xs f eq, lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) →
-    S f = true ∧ B f = true
-  body : ∀ f g xs ps pt r b, S f = true → lookup_fun (funs P) f = .Ok (.FunDef g xs ps pt r b) →
-    foE S b = true
-  bool : ∀ f g xs ps pt r b, B f = true → lookup_fun (funs P) f = .Ok (.FunDef g xs ps pt r b) →
-    boolE B b = true
+/-- The invariant of the sort of a constructor, if it has one, is in `S`. -/
+def invIn (P : Program) (S : Id → Bool) (c : Id) : Bool :=
+  match lookup_ctor (ctors P) c with
+  | .Ok (.Constructor _ s _) =>
+    match lookup_sort (sorts P) s with
+    | .Ok (.Sort _ _ (some f) _) => S f
+    | _ => true
+  | _ => true
+
+/-- The functions of `B` have Boolean results. -/
+def Bools (P : Program) (B : Id → Bool) : Prop := ∀ f g xs ps pt r b, B f = true →
+  lookup_fun (funs P) f = .Ok (.FunDef g xs ps pt r b) → boolE B b = true
+
+/-- The functions of `S` are first-order: their bodies only call functions of `S`, and only build
+values of sorts whose invariants are in `S`. -/
+def FirstOrder (P : Program) (S : Id → Bool) : Prop := ∀ f g xs ps pt r b, S f = true →
+  lookup_fun (funs P) f = .Ok (.FunDef g xs ps pt r b) → foE S (invIn P S) b = true
 
 /-! ## Evaluation -/
 
@@ -202,12 +210,12 @@ theorem fo_maps : ∀ {es : List ExprPair}, (∀ a b, ExprPair.ExprPair a b ∈ 
     rw [eval_map_entries_with, eval_map_entries_with, h.1, h.2]
     simp only [fo_maps fun a b h => H a b (.tail _ h)]
 
-variable (hO : O.SoundRest) {S B : Id → Bool} (hP : FirstOrder P S B)
+variable (hO : O.SoundRest) {S B : Id → Bool} (hP : FirstOrder P S)
 include hO hP
 
 omit hO in
 /-- The calls of the functions of `S`. -/
-theorem fo_call (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S e = true →
+theorem fo_call (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S (invIn P S) e = true →
       EqE O qa qa' P (n - 1) t t' e) {f : Id} (hf : S f = true) {tps tps' : List Ty}
     (h : erase_all (resolveA t tps) = erase_all (resolveA t' tps')) (vs : List Value) :
     call_with O qa P true n f tps t vs = call_with O qa' P true n f tps' t' vs := by
@@ -222,16 +230,16 @@ theorem fo_call (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S e = 
     dsimp only
     split
     · exact hpred (by omega) (fun ts => by rw [erase_bindA, h, ← erase_bindA]) b
-        (hP.body f g xs ps pt r b hf hl) _
+        (hP f g xs ps pt r b hf hl) _
     all_goals rfl
   | _ => rfl
 
-theorem fo_construct (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S e = true →
-      EqE O qa qa' P (n - 1) t t' e) (h : SameEr t t') (c : Id) (tps : List Ty)
-    (vs : List Binding) (xs : List Value) :
+theorem fo_construct (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S (invIn P S) e = true →
+      EqE O qa qa' P (n - 1) t t' e) (h : SameEr t t') {c : Id} (hc : invIn P S c = true)
+    (tps : List Ty) (vs : List Binding) (xs : List Value) :
     construct_with O qa P true n (.Env t vs) c tps xs =
       construct_with O qa' P true n (.Env t' vs) c tps xs := by
-  have hc : ∀ f, S f = true → ∀ us, call_with O qa P true n f tps t us =
+  have hf : ∀ f, S f = true → ∀ us, call_with O qa P true n f tps t us =
       call_with O qa' P true n f tps t' us := fun f hf us => fo_call hP hpred hf (h tps) us
   rw [construct_with, construct_with]
   simp only [env_types, Intended.soundRest_resolve_all_eq hO, h tps]
@@ -239,33 +247,34 @@ theorem fo_construct (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S
   | Program fs cs ss is eqm ft =>
   dsimp only
   split
-  · split
+  · next hk =>
+    split
     split
     · rfl
-    · next hs => rw [hc _ (hP.inv _ _ _ _ _ hs).1]
+    · next hs => rw [hf _ (by simpa only [invIn, ctors, sorts, hk, hs] using hc)]
     all_goals rfl
   all_goals rfl
 
-theorem eval_fo_step (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S e = true →
-      EqE O qa qa' P (n - 1) t t' e) (h : SameEr t t') : ∀ e, foE S e = true →
+theorem eval_fo_step (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S (invIn P S) e = true →
+      EqE O qa qa' P (n - 1) t t' e) (h : SameEr t t') : ∀ e, foE S (invIn P S) e = true →
         EqE O qa qa' P n t t' e := by
-  suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → foE S e = true → EqE O qa qa' P n t t' e from
+  suffices H : ∀ s, ∀ e : Expr, sizeOf e < s → foE S (invIn P S) e = true → EqE O qa qa' P n t t' e from
     fun e => H _ e (Nat.lt_succ_self _)
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs hf vs
-    have each : ∀ es : List Expr, sizeOf es < s → foEs S es = true →
+    have each : ∀ es : List Expr, sizeOf es < s → foEs S (invIn P S) es = true →
         ∀ e ∈ es, EqE O qa qa' P n t t' e := fun es hes hf e he =>
       ih e (by have := List.sizeOf_lt_of_mem he; omega) (foEs_mem hf e he)
-    have pair : ∀ es : List ExprPair, sizeOf es < s → foPs S es = true →
+    have pair : ∀ es : List ExprPair, sizeOf es < s → foPs S (invIn P S) es = true →
         ∀ a b, ExprPair.ExprPair a b ∈ es → EqE O qa qa' P n t t' a ∧ EqE O qa qa' P n t t' b :=
       fun es hes hf a b hm => by
         have := List.sizeOf_lt_of_mem hm
         simp only [ExprPair.ExprPair.sizeOf_spec] at this
         exact ⟨ih a (by omega) (foPs_mem hf a b hm).1, ih b (by omega) (foPs_mem hf a b hm).2⟩
-    have he : ∀ e : Expr, sizeOf e < s → foE S e = true → ∀ vs,
+    have he : ∀ e : Expr, sizeOf e < s → foE S (invIn P S) e = true → ∀ vs,
         eval_with O qa P true n (.Env t vs) e = eval_with O qa' P true n (.Env t' vs) e := ih
     have hL := fun es h1 h2 => fo_list (each es h1 h2)
     have hA := fun es h1 h2 => fo_and (each es h1 h2)
@@ -279,7 +288,7 @@ theorem eval_fo_step (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S
     have hse := fun e h1 h2 => fo_set (ih e h1 h2)
     have hbg := fun e h1 h2 => fo_bag (ih e h1 h2)
     have hc := fun f (hf : S f = true) tps us => fo_call hP hpred hf (h tps) us
-    have hK := fo_construct hO hP hpred h
+    have hK := fun c (hc : invIn P S c = true) => fo_construct hO hP hpred h hc
     have hT := fun u (hu : closedT u = true) => (closed_resolve (tys := t) hu).trans
       (closed_resolve (tys := t') hu).symm
     cases e <;> simp only [foE, Bool.and_eq_true, Bool.false_eq_true] at hf <;> simp at hs <;>
@@ -288,17 +297,17 @@ theorem eval_fo_step (hpred : 0 < n → ∀ {t t'}, SameEr t t' → ∀ e, foE S
         hR, hBE, hME, hb, hi, hr, hst, hse, hbg, hc, hK, Intended.soundRest_resolve_eq hO, hT]
 
 theorem eval_fo_k : ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ {t t'}, SameEr t t' → ∀ e,
-    foE S e = true → EqE O qa qa' P n t t' e
+    foE S (invIn P S) e = true → EqE O qa qa' P n t t' e
   | 0, _, hk => fun h => eval_fo_step hO hP (fun hn => absurd hk (by omega)) h
   | k + 1, n, hk => fun h => eval_fo_step hO hP (fun _ => eval_fo_k k (n - 1) (by omega)) h
 
 /-- First-order expressions have the same results whatever is assumed, in type environments that give
 types the same erasure. -/
-theorem eval_fo (h : SameEr t t') {e : Expr} (he : foE S e = true) : EqE O qa qa' P n t t' e :=
+theorem eval_fo (h : SameEr t t') {e : Expr} (he : foE S (invIn P S) e = true) : EqE O qa qa' P n t t' e :=
   eval_fo_k hO hP _ n (Nat.le_refl _) h e he
 
-omit hO in
-theorem call_boolean (hpred : 0 < n → ∀ e env r, boolE B e = true →
+omit hO hP in
+theorem call_boolean (hB : Bools P B) (hpred : 0 < n → ∀ e env r, boolE B e = true →
       eval_with O qa P true (n - 1) env e = .Ok r → ∃ b, r = .BoolV b) {f : Id} (hf : B f = true)
     {tps : List Ty} {vs : List Value} {r : Value}
     (h : call_with O qa P true n f tps t vs = .Ok r) : ∃ b, r = .BoolV b := by
@@ -313,7 +322,7 @@ theorem call_boolean (hpred : 0 < n → ∀ e env r, boolE B e = true →
     obtain ⟨g, xs, ps, pt, u, b⟩ := d
     dsimp only at h
     split at h
-    · exact hpred (by omega) b _ r (hP.bool f g xs ps pt u b hf hl) h
+    · exact hpred (by omega) b _ r (hB f g xs ps pt u b hf hl) h
     all_goals cases h
   all_goals cases h
 
@@ -341,28 +350,28 @@ theorem or_boolean {env : Env} : ∀ {es : List Expr} {r : Value},
       · exact or_boolean h
     all_goals cases h
 
-omit hO in
-theorem eval_boolean_step (hpred : 0 < n → ∀ e env r, boolE B e = true →
+omit hO hP in
+theorem eval_boolean_step (hB : Bools P B) (hpred : 0 < n → ∀ e env r, boolE B e = true →
       eval_with O qa P true (n - 1) env e = .Ok r → ∃ b, r = .BoolV b) : ∀ (e : Expr) (env : Env)
     (r : Value), boolE B e = true → eval_with O qa P true n env e = .Ok r → ∃ b, r = .BoolV b
   | .Let _ _ b, env, r, hb, h | .Assume _ b, env, r, hb, h => by
     simp only [boolE] at hb
     rw [eval_with] at h
     repeat' split at h
-    all_goals first | (cases h) | exact eval_boolean_step hpred b _ r hb h
+    all_goals first | (cases h) | exact eval_boolean_step hB hpred b _ r hb h
   | .IfExpr _ a b, env, r, hb, h => by
     simp only [boolE, Bool.and_eq_true] at hb
     rw [eval_with] at h
     repeat' split at h
     all_goals first
       | (cases h)
-      | exact eval_boolean_step hpred a _ r hb.1 ‹_›
-      | exact eval_boolean_step hpred b _ r hb.2 ‹_›
+      | exact eval_boolean_step hB hpred a _ r hb.1 ‹_›
+      | exact eval_boolean_step hB hpred b _ r hb.2 ‹_›
   | .FunctionInvocation f tps es, env, r, hb, h => by
     simp only [boolE] at hb
     rw [eval_with] at h
     split at h
-    · exact call_boolean hP hpred hb h
+    · exact call_boolean hB hpred hb h
     all_goals cases h
   | .And _, env, r, _, h => by rw [eval_with] at h; exact and_boolean h
   | .Or _, env, r, _, h => by rw [eval_with] at h; exact or_boolean h
@@ -376,137 +385,46 @@ theorem eval_boolean_step (hpred : 0 < n → ∀ e env r, boolE B e = true →
     all_goals first | cases h; done | (cases h; exact ⟨_, rfl⟩)
 termination_by e => sizeOf e
 
-omit hO in
-theorem eval_boolean_k : ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ (e : Expr) (env : Env) (r : Value),
+omit hO hP in
+theorem eval_boolean_k (hB : Bools P B) : ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ (e : Expr) (env : Env) (r : Value),
     boolE B e = true → eval_with O qa P true n env e = .Ok r → ∃ b, r = .BoolV b
-  | 0, _, hk => eval_boolean_step hP fun hn => absurd hk (by omega)
-  | k + 1, n, hk => eval_boolean_step hP fun _ => eval_boolean_k k (n - 1) (by omega)
+  | 0, _, hk => eval_boolean_step hB fun hn => absurd hk (by omega)
+  | k + 1, n, hk => eval_boolean_step hB fun _ => eval_boolean_k hB k (n - 1) (by omega)
 
-omit hO in
+omit hO hP in
 /-- The expressions of `boolE` have Boolean results. -/
-theorem eval_boolean {e : Expr} {env : Env} {r : Value} (he : boolE B e = true)
+theorem eval_boolean (hB : Bools P B) {e : Expr} {env : Env} {r : Value} (he : boolE B e = true)
     (h : eval_with O qa P true n env e = .Ok r) : ∃ b, r = .BoolV b :=
-  eval_boolean_k hP _ n (Nat.le_refl _) e env r he h
+  eval_boolean_k hB _ n (Nat.le_refl _) e env r he h
 
 /-- The calls of a first-order function with Boolean results have the same whatever is assumed. -/
-theorem FirstOrder.calls {f : Id} (h1 : S f = true) (h2 : B f = true) (θ : List Ty) (v : Value) :
+theorem FirstOrder.calls (hB : Bools P B) {f : Id} (h1 : S f = true) (h2 : B f = true) (θ : List Ty) (v : Value) :
     CallsAlike O P f θ v := by
   intro qa qa' n tps tps' tys tys' r e e' h
   simp only [Intended.soundRest_resolve_all_eq hO] at e e'
-  obtain ⟨b, rfl⟩ := call_boolean hP (fun _ e env r he h => eval_boolean hP he h) h2 h
+  obtain ⟨b, rfl⟩ := call_boolean hB (fun _ e env r he h => eval_boolean hB he h) h2 h
   refine ⟨b, n, rfl, ?_⟩
   rw [← h]
   exact (fo_call hP (fun _ _ _ h e he => eval_fo hO hP h he) h1 (e.trans e'.symm) [v]).symm
 
-theorem FirstOrder.invDet {W : Id → List Ty → Bool} : InvDet O P W := by
+theorem FirstOrder.invDet (hB : Bools P B) (hI : ∀ s n xs f eq,
+    lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) → S f = true ∧ B f = true)
+    {W : Id → List Ty → Bool} : InvDet O P W := by
   intro s θ c k fs n ys f eq xs _ _ _ hl _ _
-  have h := hP.inv _ _ _ _ _ hl
+  have h := hI _ _ _ _ _ hl
   intro _ _ _ _ _ _ _ _
-  exact hP.calls hO h.1 h.2 θ _
+  exact hP.calls hO hB h.1 h.2 θ _
 
-theorem FirstOrder.invAlike {D : Rules} {Rep : Id → List Ty → Value → Prop}
+theorem FirstOrder.invAlike (hB : Bools P B) (hI : ∀ s n xs f eq,
+    lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) → S f = true ∧ B f = true)
+    {D : Rules} {Rep : Id → List Ty → Value → Prop}
     {Te : List TypeBinding → List TypeBinding → Prop} : InvAlike D O P Rep Te := by
   intro c k s fs n ys f eq θ xs _ hl _
-  have h := hP.inv _ _ _ _ _ hl
+  have h := hI _ _ _ _ _ hl
   intro _ _ _ _ _ _ _ _
-  exact hP.calls hO h.1 h.2 θ _
+  exact hP.calls hO hB h.1 h.2 θ _
 
 end
 
-/-- The type of a field: one without refinements, refined by first-order predicates. -/
-def fieldFo (S B : Id → Bool) : Ty → Bool
-  | .RefinementType _ u p => foE S p && boolE B p && fieldFo S B u
-  | t => simpleT t
-
-theorem FirstOrder.field {O : Oracle} {P : Program} {S B : Id → Bool} (hP : FirstOrder P S B)
-    (hO : O.SoundRest) : ∀ {t : Ty}, fieldFo S B t = true → FieldOk O P t
-  | .RefinementType x u p, h => by
-    simp only [fieldFo, Bool.and_eq_true] at h
-    refine .ref (hP.field hO h.2) ?_
-    intro qa qa' n tys tys' vs r he h1
-    obtain ⟨b, rfl⟩ := eval_boolean hP h.1.2 h1
-    exact ⟨b, n, rfl, by rw [← h1]; exact (eval_fo hO hP he h.1.1 vs).symm⟩
-  | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
-  | .FunctionType _ _, h | .PiType _ _, h | .SigmaType _ _, h | .IntegerType, h | .BooleanType, h
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h | .FPType _ _, h
-  | .RoundingModeType, h | .PropType, h | .TypeParameter _, h => .simple h
-
-/-- The quotients of the program are of data, and the fields of the sorts of data are only refined by
-first-order predicates. -/
-def checkData (E : Bool → Id → Bool) (P : Program) (S B : Id → Bool) : Bool :=
-  (ctors P).all fun
-    | .Constructor c _ _ =>
-      match lookup_ctor (ctors P) c with
-      | .Ok (.Constructor _ s fs) =>
-        (!E true s || (param_types fs).all (fieldFo S B)) && ((sort_equality P c).isNone || E true s)
-      | _ => true
-
-/-- Decides `FirstOrder`, for the functions of lists. -/
-def checkFirstOrder (P : Program) (S B : List Id) : Bool :=
-  (sorts P).all (fun | .Sort _ _ inv _ => inv.all fun f => S.contains f && B.contains f) &&
-    S.all (fun f => match lookup_fun (funs P) f with
-      | .Ok (.FunDef _ _ _ _ _ b) => foE S.contains b
-      | _ => true) &&
-    B.all fun f => match lookup_fun (funs P) f with
-      | .Ok (.FunDef _ _ _ _ _ b) => boolE B.contains b
-      | _ => true
-
-theorem lookup_sort_mem {s : Id} {d : ADTSort} : ∀ {ss : List ADTSort},
-    lookup_sort ss s = .Ok d → d ∈ ss
-  | [], h => by simp [lookup_sort] at h
-  | .Sort _ _ _ _ :: ss, h => by
-    simp only [lookup_sort] at h
-    split at h
-    · cases h; exact .head _
-    · exact .tail _ (lookup_sort_mem h)
-
-theorem firstOrder_of_check {P : Program} {S B : List Id} (h : checkFirstOrder P S B = true) :
-    FirstOrder P S.contains B.contains := by
-  simp only [checkFirstOrder, Bool.and_eq_true, List.all_eq_true] at h
-  refine ⟨fun s n xs f eq hs => ?_, fun f g xs ps pt r b hf hl => ?_,
-    fun f g xs ps pt r b hf hl => ?_⟩
-  · simpa using h.1.1 _ (lookup_sort_mem hs)
-  · have := h.1.2 f (by simpa using hf)
-    rwa [hl] at this
-  · have := h.2 f (by simpa using hf)
-    rwa [hl] at this
-
-theorem data_of_check {E : Bool → Id → Bool} {O : Oracle} {P : Program} {S B : Id → Bool}
-    (hO : O.SoundRest) (hP : FirstOrder P S B) (h : checkData E P S B = true) :
-    DataProgram E O P := by
-  simp only [checkData, List.all_eq_true] at h
-  have key : ∀ {c k s fs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
-      (E true s = true → ∀ t ∈ param_types fs, fieldFo S B t = true) ∧
-        ((sort_equality P c).isNone = true ∨ E true s = true) := by
-    intro c k s fs hk
-    obtain ⟨h3, h4⟩ := lookup_ctor_spec hk
-    have := h _ h3
-    simp only [ctorId] at h4
-    subst h4
-    simp only [hk, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true] at this
-    exact ⟨fun he => this.1.resolve_left (by simp [he]), this.2⟩
-  refine ⟨fun c k s fs hk he t m => hP.field hO ((key hk).1 he t m), fun c s f hs he => ?_⟩
-  have hk : ∃ k fs, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) := by
-    cases P
-    simp only [ctorSort] at hs
-    split at hs
-    · next hk => cases hs; exact ⟨_, _, hk⟩
-    · cases hs
-  obtain ⟨k, fs, hk⟩ := hk
-  exact (key hk).2.resolve_left (by simp [he])
-
-/-- Where the quotients are of data, and the invariants and the refinements of data are first-order,
-some oracle admits exactly the closures that obey its discipline, if the laws of the equivalences
-hold for one oracle. -/
-theorem exists_exact_firstOrder {E : Bool → Id → Bool} {P : Program} {dc : Decls}
-    (hf : dc.flat = true) (hC : SortsCmp E P) {S B : List Id} (hI : checkFirstOrder P S B = true)
-    (hP : checkData E P S.contains B.contains = true) {a₀ : Program → Ty → Value → Bool}
-    (h₀ : Admission P a₀) (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P)) :
-    ∃ O : Oracle, O.Sound ∧ (∃ P', O.TypingWF P') ∧ O.Respects ∧
-      Laws O P (TypedRep (CmpArgs E) O P) ∧ ∀ T v, O.admits P T v = true ↔
-        Disciplined E (dc.rules P O) O P (TypedRep (CmpArgs E) O P) (SameTys O) T v :=
-  have hO := h₀.sound.toSoundRest
-  have h := firstOrder_of_check hI
-  exists_exact hf hC h₀ (data_of_check hO h hP) hL (h.invDet hO) (h.invAlike hO)
 
 end Inox.Quotient

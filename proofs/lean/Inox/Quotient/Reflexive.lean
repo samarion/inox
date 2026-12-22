@@ -183,7 +183,8 @@ section
 variable (hO : O.Sound) (hL : Laws O P Rep)
   (hS : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x) (hC : SortsCmp E P) (hW : SortsOk E P W)
   (hF : D.F = fieldShapes P)
-  (hFT : ∀ c θ ts, fieldTys P c θ = some ts → D.FT c θ = some (stA E ts))
+  (hFT : ∀ c s θ ts, ctorSort P c = some s → W s θ → fieldTys P c θ = some ts →
+    D.FT c θ = some (stA E ts))
   (hQ : HasQuotients P) (hR : ReadDiscipline E D O P Rep Te)
 include hO hL hS hC hW hF hFT hQ hR
 
@@ -234,11 +235,12 @@ theorem r_refl {T : Ty} {v : Value} (h : HasE O P T v) :
     intro hk
     by_cases hc : cmpT E false (.ADTType s tps) = true
     · exact cmp (.adt hs hf hl h ht) hc
-    · obtain ⟨he, hts⟩ := hW c s tps ts hs (hk.resolve_left hc) hf
+    · have hw := hk.resolve_left hc
+      obtain ⟨he, hts⟩ := hW c s tps ts hs hw hf
       simp only [cmpT] at hc
       simp only [stT, hc, Bool.false_eq_true, ite_false]
       have v : Valid O P c tps vs := let ⟨_, _, ht⟩ := ht; .typed ht
-      exact r_adt hs he (hFT c tps ts hf)
+      exact r_adt hs he (hFT c s tps ts hs hw hf)
         (lists hl fun p hp => ih p hp (hts _ (List.of_mem_zip (a := p.1) hp).2)) v v
   | clo e h => intro _; rw [stT]; exact hR hQ _ _ _ _ e h
   | prop => intro hk; simp [okT, cmpT] at hk
@@ -292,7 +294,8 @@ theorem quotientAssumption_of {P0 : Program} {A : Id → Option (List Ty)} {vars
     (hR : ReadDiscipline E D O P Rep Te) (hA : ¬ HasQuotients P → A = fun _ => none)
     (h : HasQuotients P → Checked D O P Rep Te A)
     (hC : SortsCmp E P) (hW : SortsOk E P W) (hF : D.F = fieldShapes P)
-    (hFT : ∀ c θ ts, fieldTys P c θ = some ts → D.FT c θ = some (stA E ts))
+    (hFT : ∀ c s θ ts, ctorSort P c = some s → W s θ → fieldTys P c θ = some ts →
+    D.FT c θ = some (stA E ts))
     (hTe : ∀ a b, Te a b → SameTys O a b)
     (hN : ∀ c θ Ts, D.FT c θ = some Ts → ∀ T ∈ Ts, T.Plain) (hCap : ∀ T, D.Cap T → T.Plain)
     (hB : ∀ f θ, A f = some θ → ∃ g tparams params ptypes r body U,

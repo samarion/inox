@@ -122,22 +122,25 @@ theorem closed_field (hO : O.Sound) {W : Id → List Ty → Bool} {T T' : List T
     (sub : ∀ (env : Env) (t : Ty), O.has_type P env v t = true →
       detB W (erase (resolveT (env_types env) t)) = true →
         O.DetC SQ (.has_type P (.Env [] []) v (erase (resolveT (env_types env) t))) true)
-    {t : Ty} (ht : FieldOk O P t) : ∀ bs, detB W (erase (resolveT T' t)) = true →
+    (hn : ∀ (env : Env) (t : Ty), O.has_type P env v t = true →
+      detB W (erase (resolveT (env_types env) t)) = true → NoFn v)
+    {t : Ty} (ht : FieldOk O P t) : ∀ bs, NoFnEnv bs → detB W (erase (resolveT T' t)) = true →
       O.has_type P (.Env T bs) v t = true → O.DetC SQ (.has_type P (.Env T' bs) v t) true := by
   have hE1 : ∀ t, erase (resolveT T t) = erase (resolveT T' t) := fun t => by
     simpa only [resolveA, erase_all, List.cons.injEq, and_true] using hE [t]
   induction ht with
   | @simple t h1 =>
-    intro bs hd h
+    intro bs _ hd h
     have h2 := sub _ _ h (by rw [show env_types (.Env T bs) = T from rfl, hE1]; exact hd)
     rw [show env_types (.Env T bs) = T from rfl, hE1, erase_simple _ (simple_resolve hs h1)] at h2
     exact h2.inv hT.rhs_sq (sq_equivalence.symm (sq_closed (simple_resolve hs h1)))
   | @ref x u p _ hp ih =>
-    intro bs hd h
+    intro bs hb hd h
     simp only [resolveT, erase] at hd
     rw [(hT.sound hO.toSoundRest).has_type _ _ _ _ (hT.has_type h)] at h
     simp only [Bool.and_eq_true] at h
-    have h1 := ih bs hd h.1
+    have h1 := ih bs hb hd h.1
+    have hb' := hb.cons (x := x) (hn _ _ (hT.detC _ _ h1) hd)
     have hq : O.answer (.holds P (env_bind (.Env T bs) x v) p) = true := h.2
     have h2 := hT.answer (hT.wf hq)
     rw [hq] at h2
@@ -146,7 +149,7 @@ theorem closed_field (hO : O.Sound) {W : Id → List Ty → Bool} {T T' : List T
     obtain ⟨m, r, h2, h3⟩ := h2
     have h4 : O.DetC SQ (.holds P (env_bind (.Env T' bs) x v) p) true := by
       refine hT.step fun qa _ => ?_
-      obtain ⟨b, m', rfl, h5⟩ := hp (qa' := qa) hE h2
+      obtain ⟨b, m', rfl, h5⟩ := hp (qa' := qa) hE hb' h2
       simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨m', _, h5, h3⟩
     exact hT.step fun qa hq => by
@@ -158,20 +161,23 @@ theorem closed_params (hO : O.Sound) {W : Id → List Ty → Bool} {T T' : List 
     ∀ {vs : List Value} {ps : List Param} {bs : List Binding}, (∀ v ∈ vs, ∀ (env : Env) (t : Ty),
       O.has_type P env v t = true → detB W (erase (resolveT (env_types env) t)) = true →
         O.DetC SQ (.has_type P (.Env [] []) v (erase (resolveT (env_types env) t))) true) →
+      (∀ v (env : Env) (t : Ty), O.has_type P env v t = true →
+        detB W (erase (resolveT (env_types env) t)) = true → NoFn v) → NoFnEnv bs →
       (∀ t ∈ param_types ps, FieldOk O P t) →
         detBs W (erase_all (resolveA T' (param_types ps))) = true →
           O.params_have_types P (.Env T bs) vs ps = true →
             O.DetC SQ (.params_have_types P (.Env T' bs) vs ps) true
-  | [], [], _, _, _, _, _ => hT.step fun _ _ => by simp only [Oracle.rhsWith]
-  | [], _ :: _, _, _, _, _, h | _ :: _, [], _, _, _, _, h => by
+  | [], [], _, _, _, _, _, _, _ => hT.step fun _ _ => by simp only [Oracle.rhsWith]
+  | [], _ :: _, _, _, _, _, _, _, h | _ :: _, [], _, _, _, _, _, _, h => by
     rw [(hT.sound hO.toSoundRest).params_have_types _ _ _ _ (hT.wf (q := .params_have_types ..) h)] at h
     cases h
-  | v :: vs, .Param x t :: ps, bs, sub, hf, hd, h => by
+  | v :: vs, .Param x t :: ps, bs, sub, hn, hb, hf, hd, h => by
     rw [(hT.sound hO.toSoundRest).params_have_types _ _ _ _ (hT.wf (q := .params_have_types ..) h)] at h
     simp only [Bool.and_eq_true] at h
     simp only [param_types, resolveA, erase_all, detBs, Bool.and_eq_true] at hf hd
-    have h1 := closed_field hT hO hE hs (sub v (.head _)) (hf t (.head _)) bs hd.1 h.1
-    have h2 := closed_params hO hE hs (bs := .Binding x v :: bs) (fun w m => sub w (.tail _ m))
+    have h1 := closed_field hT hO hE hs (sub v (.head _)) (hn v) (hf t (.head _)) bs hb hd.1 h.1
+    have h2 := closed_params hO hE hs (bs := .Binding x v :: bs) (fun w m => sub w (.tail _ m)) hn
+      (hb.cons (hn v _ _ (hT.detC _ _ h1) hd.1))
       (fun t m => hf t (.tail _ m)) hd.2 h.2
     exact hT.step fun qa hq => by
       simp only [Oracle.rhsWith, env_bind, hq.2 _ _ h1, hq.2 _ _ h2, Bool.and_self]
@@ -307,7 +313,8 @@ theorem closed_type_k : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat
             (by simp only [fieldTys, hc, hs])
           have := closed_params hT hO (T := bind_types tparams args (env_types env))
             (T' := bind_types tparams tps []) (fun ts => by rw [erase_bindA, ← htps])
-            (fun x => bind_simple hd.1) (vs := vs) (fun w hw => sub w (size_adt hw)) i2 i4 h1
+            (fun x => bind_simple hd.1) (vs := vs) (fun w hw => sub w (size_adt hw))
+            (fun _ _ _ h h' => noFn_typed hT hO.toSoundRest hW h h') .nil i2 i4 h1
           have e : tps = erase_all (O.resolve_all (env_types (.Env [] [])) tps) := by
             rw [show env_types (.Env [] []) = [] from rfl, resolveAll_nil hO.toSoundRest,
               erase_simpleA _ hd.1]
@@ -401,14 +408,14 @@ theorem DataProgram.sorts {E : Bool → Id → Bool} {O : Oracle} {P : Program}
   · exact hC.fields true c s θ ts (by
       cases P; simp only [ctors] at hk; simp only [ctorSort, hk]) hs.1 hs.2 (.inl rfl) hf
 
-/-- The representations of the quotients are the same for all the oracles. -/
-theorem typedRep_same {E : Bool → Id → Bool} {P P0 P0' : Program} {O O' : Oracle}
-    (hT : O.TypingWF P0) (hO : O.Sound) (hT' : O'.TypingWF P0') (hr : SameRest O O')
-    (hP : DataProgram E O P) (hC : SortsCmp E P)
-    (hI : InvDet O P (dataSort E)) {f : Id} {tps : List Ty} {x : Value}
-    (h : TypedRep (CmpArgs E) O P f tps x) : TypedRep (CmpArgs E) O' P f tps x := by
+/-- The value of a quotient that holds a representation has a type of data. -/
+theorem typedRep_det {E : Bool → Id → Bool} {P P0 : Program} {O : Oracle}
+    (hT : O.TypingWF P0) (hO : O.Sound) (hP : DataProgram E O P) {f : Id} {tps : List Ty} {x : Value}
+    (h : TypedRep (CmpArgs E) O P f tps x) : ∃ c env s args, sort_equality P c = some f ∧
+      O.has_type P env (.ADTV c tps [x]) (.ADTType s args) = true ∧
+        erase (resolveT (env_types env) (.ADTType s args)) = .ADTType s tps ∧
+          detB (dataSort E) (.ADTType s tps) = true := by
   obtain ⟨hc, c, env, s, args, he, h⟩ := h
-  have hW := hP.sorts hC
   have h0 := h
   rw [(hT.sound hO.toSoundRest).has_type _ _ _ _ (hT.has_type h)] at h0
   have key : erase_all (resolveA (env_types env) args) = tps ∧ ctorSort P c = some s := by
@@ -424,12 +431,29 @@ theorem typedRep_same {E : Bool → Id → Bool} {P P0 P0' : Program} {O O' : Or
         exact ⟨h1.symm, by simp [ctorSort, hk]⟩
       · cases h0
     · cases h0
-  have hd : detB (dataSort E) (.ADTType s tps) = true := by
-    have hs : simpleA tps = true := key.1 ▸ simple_eraseA _
-    have hq := hP.quot c s f key.2 he
-    simp [detB, dataSort, hs, hq, show cmpA E true tps = true from hc]
-  have e : erase (resolveT (env_types env) (.ADTType s args)) = .ADTType s tps := by
-    simp only [resolveT, erase, key.1]
+  refine ⟨c, env, s, args, he, h, by simp only [resolveT, erase, key.1], ?_⟩
+  have hs : simpleA tps = true := key.1 ▸ simple_eraseA _
+  have hq := hP.quot c s f key.2 he
+  simp [detB, dataSort, hs, hq, show cmpA E true tps = true from hc]
+
+/-- The representations of the quotients hold no function. -/
+theorem noFn_rep {E : Bool → Id → Bool} {P P0 : Program} {O : Oracle}
+    (hT : O.TypingWF P0) (hO : O.Sound) (hP : DataProgram E O P) (hC : SortsCmp E P) {f : Id}
+    {tps : List Ty} {x : Value} (h : TypedRep (CmpArgs E) O P f tps x) : NoFn x := by
+  obtain ⟨c, env, s, args, -, h, e, hd⟩ := typedRep_det hT hO hP h
+  cases noFn_typed hT hO.toSoundRest (hP.sorts hC) h (e ▸ hd) with
+  | scalar h => cases h
+  | adt h => exact h x (.head _)
+
+/-- The representations of the quotients are the same for all the oracles. -/
+theorem typedRep_same {E : Bool → Id → Bool} {P P0 P0' : Program} {O O' : Oracle}
+    (hT : O.TypingWF P0) (hO : O.Sound) (hT' : O'.TypingWF P0') (hr : SameRest O O')
+    (hP : DataProgram E O P) (hC : SortsCmp E P)
+    (hI : InvDet O P (dataSort E)) {f : Id} {tps : List Ty} {x : Value}
+    (h : TypedRep (CmpArgs E) O P f tps x) : TypedRep (CmpArgs E) O' P f tps x := by
+  have hc := h.1
+  obtain ⟨c, env, s, args, he, h, e, hd⟩ := typedRep_det hT hO hP h
+  have hW := hP.sorts hC
   have h1 := closed_type hT hO hW hI h (e ▸ hd)
   rw [e] at h1
   obtain ⟨β, d, d'⟩ := both_det (P := P) hT hT' hr hO.toSoundRest hW hI (v := .ADTV c tps [x]) (vs := []) hd

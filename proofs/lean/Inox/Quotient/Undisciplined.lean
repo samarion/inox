@@ -319,7 +319,7 @@ theorem undisciplined_values : ¬ ReadDiscipline E D O prog (TypedRep (CmpArgs E
     (fun c f tps x y hc _ _ _ => by
       obtain ⟨-, rfl⟩ := eq_abs hc; exact ⟨1, eqv_true 1 (by omega) _ _ _⟩)
     h (fun _ => rfl) (fun _ => checked) sortsCmp (fun _ _ _ _ _ h => h.elim) rfl
-    (fun c θ ts h => by simp [D, h]) (by rintro _ _ rfl; exact .refl _) ?_ (fun _ h => h.elim)
+    (fun _ _ _ _ _ _ h => by simp [D, h]) (by rintro _ _ rfl; exact .refl _) ?_ (fun _ h => h.elim)
     (fun _ _ h => by cases h) ?_ fun q hq => ?_)
   · intro c θ Ts hf T hT
     by_cases e : c = "abs"

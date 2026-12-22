@@ -197,8 +197,10 @@ hold no function in representations either (`cmpS`), the types of functions (`si
 constructors that satisfy the law of an equivalence (`claws`) and those that build other values
 (`cons`), the types of uninterpreted functions (`ints`), the plain types whose values are
 representations of an equivalence (`reps`), the sorts at type arguments whose values aren't compared
-(`data`), the functions that are answered by their results, at type arguments (`ans`), and the sorts
-without invariants, at type arguments, that quantifiers range over (`det`). -/
+(`data`), the functions that are answered by their results, at type arguments (`ans`), the sorts
+without invariants, at type arguments, that quantifiers range over (`det`), and the sorts that are
+only checked where their values are compared or at type arguments of `data`, as those whose
+invariants apply functions (`inv`). -/
 structure Decls where
   cmp : List Id
   cmpS : List Id
@@ -210,6 +212,7 @@ structure Decls where
   data : List (Id × List Ty)
   ans : List (Id × List Ty)
   det : List (Id × List Ty) := []
+  inv : List Id := []
 
 /-- The type parameters of a function. -/
 def tparamsOf (P : Program) (f : Id) : List Id :=
@@ -223,8 +226,24 @@ variable (P : Program) (dc : Decls)
 /-- The sorts whose values are compared. -/
 def Decls.E (b : Bool) (s : Id) : Bool := if b then dc.cmpS.contains s else dc.cmp.contains s
 
+/-- The fields of a constructor, at type arguments, and the shapes of the constructor hold values
+that are compared. -/
+def Decls.cmpCtor (c : Id) (θ : List Ty) : Bool :=
+  (sort_equality P c).isNone &&
+    match fieldTysB P c θ with
+    | some ts => cmpA dc.E false ts
+    | none => false
+
+/-- The constructor is of a sort of `inv`, at type arguments that aren't declared, whose values
+aren't compared. -/
+def Decls.skip (c : Id) (θ : List Ty) : Bool :=
+  match ctorSort P c with
+  | some s => dc.inv.contains s && !inList dc.data s θ && !dc.cmpCtor P c θ
+  | none => false
+
 /-- The types of the fields of a constructor. -/
-def Decls.ft (c : Id) (θ : List Ty) : Option (List ST) := (fieldTysB P c θ).map (stA dc.E)
+def Decls.ft (c : Id) (θ : List Ty) : Option (List ST) :=
+  if dc.skip P c θ then none else (fieldTysB P c θ).map (stA dc.E)
 
 /-- The function `f` has the type in the type environment `tys` of its body, by a law or not. -/
 def Decls.Has (O : Oracle) (law : Bool) (f : Id) (tys : List TypeBinding) (Ts : List ST) (U : ST) :
@@ -246,14 +265,6 @@ def Decls.rules (O : Oracle) : Rules where
       Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
   Cap := ST.Plain
-
-/-- The fields of a constructor, at type arguments, and the shapes of the constructor hold values
-that are compared. -/
-def Decls.cmpCtor (c : Id) (θ : List Ty) : Bool :=
-  (sort_equality P c).isNone &&
-    match fieldTysB P c θ with
-    | some ts => cmpA dc.E false ts
-    | none => false
 
 /-- The types of the field `sel` in the constructors of a sort. -/
 def Decls.fieldTs (s : Id) (θ : List Ty) (sel : Id) : List ST :=
@@ -347,10 +358,17 @@ theorem stA_map : ∀ {ts : List Ty}, cmpA dc.E false ts = true → stA dc.E ts 
     simp only [cmpA, Bool.and_eq_true] at h
     simp only [stA, shapeA, List.map_cons, stT_cmp h.1, stA_map h.2]
 
+theorem ft_data {c s : Id} {θ : List Ty} (hc : ctorSort P c = some s) (h : (s, θ) ∈ dc.data)
+    (hb : tysBeq θ θ = true) :
+    dc.ft P c θ = (fieldTysB P c θ).map (stA dc.E) := by
+  have : inList dc.data s θ = true := List.any_eq_true.2 ⟨_, h, by simp [hb]⟩
+  simp [Decls.ft, Decls.skip, hc, this]
+
 theorem cmpSort_ok {O : Oracle} {s : Id} {θ : List Ty}
     (h : (allCtors P s fun c => dc.cmpCtor P c θ) = true) : CmpSort (dc.rules P O) P s θ := by
   intro c hc
   have := allCtors_ok h hc
+  have hk : dc.skip P c θ = false := by simp [Decls.skip, hc, this]
   simp only [Decls.cmpCtor, Bool.and_eq_true, Option.isNone_iff_eq_none] at this
   obtain ⟨h1, h2⟩ := this
   refine ⟨h1, ?_⟩
@@ -358,7 +376,7 @@ theorem cmpSort_ok {O : Oracle} {s : Id} {θ : List Ty}
   case h_2 => cases h2
   next ts hts =>
   exact ⟨shapeA ts, by simp [Decls.rules, fieldShapes, ← fieldTysB_eq, hts],
-    by simp [Decls.rules, Decls.ft, hts, stA_map h2]⟩
+    by simp [Decls.rules, Decls.ft, hk, hts, stA_map h2]⟩
 
 theorem field_ok {s : Id} {θ : List Ty} {sel : Id} {T : ST} (h : dc.field P s θ sel = some T)
     {c k : Id} {fs : List Param} {Ts : List ST} {U : ST} (hc : ctorSort P c = some s)

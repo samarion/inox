@@ -72,7 +72,7 @@ def Decls.ctorOk (c : Id) : Bool :=
 
 /-- The values of a sort that aren't compared are of types that the check accepts. -/
 def Decls.dataOk (p : Id × List Ty) : Bool :=
-  allCtors P p.1 fun c => match fieldTysB P c p.2 with
+  tysBeq p.2 p.2 && allCtors P p.1 fun c => match fieldTysB P c p.2 with
     | some ts => (sort_equality P c).isNone && ts.all (okB dc.E dc.data)
     | none => true
 
@@ -290,10 +290,15 @@ theorem sortsCmp_ok (h1 : ∀ s ∈ dc.cmpS, dc.cmp.contains s = true)
     rw [he] at h3
     simpa using h3
 
+theorem dataOk_beq {p : Id × List Ty} (h : dc.dataOk P p = true) : tysBeq p.2 p.2 = true := by
+  simp only [Decls.dataOk, Bool.and_eq_true] at h; exact h.1
+
 theorem sortsOk_ok (h : ∀ p ∈ dc.data, dc.dataOk P p = true) :
     SortsOk dc.E P fun s ts => (s, ts) ∈ dc.data := by
   intro c s θ ts hc hW hf
-  have := allCtors_ok (h _ hW) hc
+  have h' := h _ hW
+  simp only [Decls.dataOk, Bool.and_eq_true] at h'
+  have := allCtors_ok h'.2 hc
   simp only [fieldTysB_eq, hf, Bool.and_eq_true, Option.isNone_iff_eq_none] at this
   exact ⟨this.1, fun t ht => okB_ok (List.all_eq_true.1 this.2 t ht)⟩
 
@@ -324,15 +329,20 @@ theorem assumption_of_check {P0 : Program} {Rep : Id → List Ty → Value → P
     (W := fun s ts => (s, ts) ∈ dc.data) hO hT hL hS hE hR (fun hn => ?_)
     (fun hQ => checked_of_check hO hT (fun h1 h2 h3 => rl_bound hO hT hL hS (sortsCmp_ok c1 c2)
       (sortsOk_ok c3) (detSorts_ok c3') rfl
-      (fun c θ ts h => by simp [Decls.rules, Decls.ft, fieldTysB_eq, h]) hQ hR h2 h1 h3) hD c4 c5 c6 c7 c8) (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
-    (fun c θ ts h => by simp [Decls.rules, Decls.ft, fieldTysB_eq, h]) (fun _ _ h => h) ?_ (fun _ h => h) ?_ ?_ ?_
+      (fun c s θ ts hs hm h => by
+        simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]) hQ hR h2 h1 h3) hD c4 c5 c6 c7 c8) (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
+    (fun c s θ ts hs hm h => by
+        simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]) (fun _ _ h => h) ?_ (fun _ h => h) ?_ ?_ ?_
   · rcases Bool.or_eq_true _ _ ▸ c0 with h | h
     · funext f; simp [Decls.A, List.isEmpty_iff.1 h]
     · obtain ⟨k, -, h⟩ := List.any_eq_true.1 h
       obtain ⟨g, h⟩ := Option.isSome_iff_exists.1 h
       exact absurd ⟨_, g, h⟩ hn
   · intro c θ Ts hf T hm
-    simp only [Decls.rules, Decls.ft, Option.map_eq_some_iff] at hf
+    simp only [Decls.rules, Decls.ft] at hf
+    split at hf
+    · cases hf
+    simp only [Option.map_eq_some_iff] at hf
     obtain ⟨ts, -, rfl⟩ := hf
     exact stA_plain ts T hm
   · intro f θ hA

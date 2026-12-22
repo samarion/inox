@@ -117,7 +117,7 @@ inductive HasE (O : Oracle) (P : Program) : Ty → Value → Prop where
       HasE O P (.ADTType s tps) (.ADTV c tps vs)
   | clo {ts : List Ty} {u T : Ty} {v : Value} : erase T = .FunctionType ts u →
       admitted O P T v = true → HasE O P (.FunctionType ts u) v
-  | prop {v : Value} : HasE O P .PropType v
+  | prop {v : Value} : ((∃ b, v = .BoolV b) ∨ ∃ e env, v = .PropV e env) → HasE O P .PropType v
 
 @[simp] theorem env_types_bind (env : Env) (x : Id) (v : Value) :
     env_types (env_bind env x v) = env_types env := by cases env; rfl
@@ -269,7 +269,12 @@ theorem hasE_of_type : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat)
   cases T with
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | BVType | FPType
   | RoundingModeType => unfold resolveT; exact .prim h
-  | PropType => unfold resolveT; exact .prop
+  | PropType =>
+    dsimp only at h
+    split at h
+    · unfold resolveT; exact .prop (.inl ⟨_, rfl⟩)
+    · unfold resolveT; exact .prop (.inr ⟨_, _, rfl⟩)
+    · cases h
   | FunctionType | PiType =>
     dsimp only at h
     split at h
