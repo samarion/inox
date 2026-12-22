@@ -310,8 +310,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
       simp only [FoTy, foTy] at hT
       simp only [Value.SetV.sizeOf_spec] at hs
       simp only [canonD]
-      rw [ha U _ ys (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h1.1 h2.1 hq.2,
-        h1.2.1, h2.2.1]
+      rw [ha U _ ys (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h1.1 h2.1 hq.2]
     case MapType K V =>
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1
       obtain ⟨k', t', ys, d', rfl, hq⟩ := (Inox.Equivalent.eqv_iff _ _).1 he
@@ -320,7 +319,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
       simp only [Value.MapV.sizeOf_spec] at hs
       simp only [canonD]
       rw [hm K V _ ys (by omega) hT.1 hT.2 h1.1.1.1 h2.1.1.1 hq.2.2.1,
-        ih V _ d' (by omega) hT.2 h1.1.1.2 h2.1.1.2 hq.2.2.2, h1.1.2.1, h2.1.2.1, h1.2, h2.2]
+        ih V _ d' (by omega) hT.2 h1.1.1.2 h2.1.1.2 hq.2.2.2]
     all_goals first
       | (simp [FoTy, foTy] at hT; done)
       | (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1

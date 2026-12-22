@@ -796,16 +796,6 @@ theorem ofTys_of_forall {cs : List Constructor} {ss : List ADTSort} :
   | [], [], .nil => .nil
   | _ :: _, _ :: _, .cons h hs => .cons h (ofTys_of_forall hs)
 
-theorem forall_of_ofTys {cs : List Constructor} {ss : List ADTSort} :
-    ∀ {vs : List Value} {Ts : List Ty}, OfTys cs ss (Ts.map (Param.Param "")) vs →
-      List.Forall₂ (fun x T => OfTy cs ss T x) vs Ts
-  | [], [], _ => .nil
-  | [], _ :: _, h => by cases h
-  | _ :: _, [], h => by cases h
-  | _ :: _, _ :: _, h => by
-    cases h with
-    | cons h hs => exact .cons h (forall_of_ofTys hs)
-
 /-- Values of integer or Boolean types have no function values in them. -/
 theorem cloFree_ib {cs : List Constructor} {ss : List ADTSort} :
     ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, intOrBool T = true) →
@@ -1313,46 +1303,6 @@ theorem pwE_refl {Rk Rw : Value → Value → Prop} : ∀ {es : List MapEntry},
   | .MapEntry k w :: _es, h =>
     ⟨(h k w (.head _)).1, (h k w (.head _)).2, pwE_refl fun a b hm => h a b (.tail _ hm)⟩
 
-mutual
-/-- A plain value holds no function values. -/
-theorem noClo_of_plain : ∀ {v : Value}, Plain v → has_closure v = false
-  | .TupleV _, h | .ADTV _ _ _, h => by
-    simp only [Plain, has_closure] at h ⊢
-    exact noClos_of_plains h
-  | .ClosureV _ _ _, h | .SetV _ _, h | .MapV _ _ _ _, h | .BagV _ _, h | .PropV _ _, h => by
-    simp [Plain] at h
-  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _
-  | .StringV _, _ | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by
-    simp [has_closure]
-/-- `noClo_of_plain` of each value. -/
-theorem noClos_of_plains : ∀ {vs : List Value}, Plains vs → any_has_closure vs = false
-  | [], _ => by simp [any_has_closure]
-  | _ :: _, ⟨h1, h2⟩ => by
-    simp only [any_has_closure, Bool.or_eq_false_iff]
-    exact ⟨noClo_of_plain h1, noClos_of_plains h2⟩
-end
-
-mutual
-/-- A value without collections outside closures and without function values is plain. -/
-theorem plain_of_noColl : ∀ {v : Value}, NoColl v → has_closure v = false → Plain v
-  | .TupleV _, h, hc | .ADTV _ _ _, h, hc => by
-    simp only [NoColl, has_closure, Plain] at h hc ⊢
-    exact plains_of_noColls h hc
-  | .ClosureV _ _ _, _, hc => by simp [has_closure] at hc
-  | .SetV _ _, h, _ | .MapV _ _ _ _, h, _ | .BagV _ _, h, _ | .PropV _ _, h, _ => by
-    simp [NoColl] at h
-  | .IntV _, _, _ | .BoolV _, _, _ | .UnitV, _, _ | .CharV _, _, _ | .RealV _ _, _, _
-  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _ => by
-    simp [Plain]
-/-- `plain_of_noColl` of each value. -/
-theorem plains_of_noColls : ∀ {vs : List Value}, NoColls vs → any_has_closure vs = false →
-    Plains vs
-  | [], _, _ => trivial
-  | _ :: _, ⟨h1, h2⟩, hc => by
-    simp only [any_has_closure, Bool.or_eq_false_iff] at hc
-    exact ⟨plain_of_noColl h1 hc.1, plains_of_noColls h2 hc.2⟩
-end
-
 /-- A value of a type of `primEK` is lowered to itself. -/
 theorem lowerIn_primEK {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id}
     {τ : List (Id × Id)} {E : Ty} {p : PK} (hp : primEK E = some p) {x : Value}
@@ -1448,78 +1398,6 @@ theorem collRes_res {D : List Data} {cs : List Constructor} {ss : List ADTSort}
         ⟨⟨(hkl a b hm').2.1, rfl⟩, ⟨(hwl a b hm').2.1, rfl⟩⟩), .inl rfl⟩
   | _ => simp [collRes] at hU
 
-
-mutual
-/-- Values of the types that data maps lower hold no collections outside closures. -/
-theorem noColl_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
-    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
-    ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v → fieldTyOk M T T' = true → NoColl v
-  | _, _, _, .int _, _ | _, _, _, .bool _, _ | _, _, _, .real _, _ => by simp [NoColl]
-  | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _ _ _, h
-  | _, _, T', .rm _, h | _, _, T', .str _, h | _, _, T', .tparam _ _, h | _, _, T', .fn, h | _, _, T', .pi, h | _, _, T', .sigma _, h
-  | _, _, T', .set _ _ _, h | _, _, T', .map _ _ _ _ _ _, h => by cases T' <;> simp [fieldTyOk] at h
-  | _, _, T', .refine hv, h => noColl_fieldTy hM hv (by rw [fieldTyOk] at h; exact h)
-  | _, _, T', @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs vtps he, h => by
-    obtain ⟨s', rfl, hm⟩ := fieldTyOk_adt h
-    have hd := List.all_eq_true.mp hM _ hm
-    simp only [hs] at hd
-    have hk := List.all_eq_true.mp hd _ (lookup_ctor_mem hc).1
-    simp only [bne_self_eq_false, Bool.false_or] at hk
-    split at hk
-    · split at hk
-      · simp only [Bool.and_eq_true] at hk
-        simp only [NoColl]
-        exact noColls_fieldsMatch hM hvs hk.2
-      · cases hk
-    · cases hk
-/-- `noColl_fieldTy` of each field. -/
-theorem noColls_fieldsMatch {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
-    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
-    ∀ {fs : List Param} {vs : List Value} {fs' : List (Id × Ty)}, OfTys cs ss fs vs →
-      fieldsMatch M fs fs' = true → NoColls vs
-  | _, _, _, .nil, _ => by simp [NoColls]
-  | _, _, [], .cons _ _, h => by simp [fieldsMatch] at h
-  | _, _, (_, _) :: _, @OfTys.cons _ _ _ T _ _ _ hv hr, h => by
-    simp only [fieldsMatch, Bool.and_eq_true, Bool.or_eq_true] at h
-    refine ⟨?_, noColls_fieldsMatch hM hr h.2⟩
-    rcases h.1 with h1 | ⟨h1, -⟩
-    · exact noColl_fieldTy hM hv h1
-    · cases T <;> simp [isArrow] at h1 <;> (cases hv; simp [NoColl])
-end
-
-mutual
-/-- Values of the tuple types that data maps lower hold no collections outside closures. -/
-theorem noColl_tupTy {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
-    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
-    ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v → tupTyOk D M T T' = true → NoColl v
-  | _, _, _, @OfTy.tuple _ _ Ts vs h, hT => by
-    obtain ⟨Ts0, Ts', he, rfl, hts, -⟩ := tupTyOk_tup hT
-    cases he
-    rw [← map_paramTy Ts] at hts
-    simp only [NoColl]
-    exact noColls_tupTys hM h hts
-  | _, _, _, .int .., hT | _, _, _, .bool .., hT | _, _, _, .real .., hT
-  | _, _, _, .bv .., hT | _, _, _, .tparam .., hT | _, _, _, .refine .., hT
-  | _, _, _, .fn .., hT | _, _, _, .pi .., hT | _, _, _, .sigma .., hT | _, _, _, .set .., hT | _, _, _, .map .., hT
-  | _, _, _, .adt .., hT | _, _, _, .char .., hT | _, _, _, .unit, hT
-  | _, _, _, .str .., hT | _, _, _, .fp .., hT | _, _, _, .rm .., hT => by
-    simp [tupTyOk] at hT
-/-- `noColl_tupTy` of each component. -/
-theorem noColls_tupTys {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
-    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
-    ∀ {fs : List Param} {vs : List Value} {Ts' : List Ty}, OfTys cs ss fs vs →
-      tupTysOk D M (fs.map paramTy) Ts' = true → NoColls vs
-  | _, _, _, .nil, _ => by simp [NoColls]
-  | _, _, [], .cons _ _, h => by simp [tupTysOk] at h
-  | _, _, _ :: _, .cons hv hr, h => by
-    simp only [List.map_cons, paramTy, tupTysOk, Bool.and_eq_true, Bool.or_eq_true] at h
-    refine ⟨?_, noColls_tupTys hM hr h.2⟩
-    rcases h.1 with (h1 | h1) | ⟨h1, -⟩
-    · exact noColl_fieldTy hM hv h1
-    · exact noColl_tupTy hM hv h1
-    · obtain ⟨_, _, _, rfl⟩ := ofTy_arrow_clo hv h1
-      simp [NoColl]
-end
 
 /-- The sets of `resOk` of wrappers of type parameters and of datatypes: their elements are of the
 types of their kinds in the bridge, lowered as `lowerIn` lowers them, related to them by the
@@ -4242,13 +4120,6 @@ theorem hasVs_ints {D : List Data} : ∀ {as : List Value} {Ts : List Ty},
     · rw [hT T List.mem_cons_self] at h
       exact hasV_int h
     · exact hasVs_ints hs (fun T h => hT T (List.mem_cons_of_mem _ h)) a' ha'
-
-theorem any_has_closure_false : ∀ {vs : List Value}, (∀ x ∈ vs, has_closure x = false) →
-    any_has_closure vs = false
-  | [], _ => by simp [any_has_closure]
-  | x :: xs, h => by
-    simp only [any_has_closure, Bool.or_eq_false_iff]
-    exact ⟨h x (by simp), any_has_closure_false fun y hy => h y (by simp [hy])⟩
 
 /-- A value without function values in it, as `has_closure` tells. -/
 theorem cloFree_has {v : Value} (h : CloFree v) : has_closure v = false := by

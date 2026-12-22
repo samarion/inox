@@ -46,7 +46,7 @@ def fkL (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List (I
     L.pre y == some x &&
     (match R.vars.lookup x with
       | some (.FunctionType Ts U) => tysEqB Ts (kindTys R L k) &&
-        extTy R.program (erase (.FunctionType Ts U)) && isFunTy (.FunctionType Ts U)
+        extTy R.program (erase (.FunctionType Ts U)) && isFunArrow (.FunctionType Ts U)
       | _ => false) &&
     (match k with
       | .fn _ _ => arrowTyB (tyE D S Γt (.Variable y))
@@ -58,7 +58,7 @@ theorem fkL_spec {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {Γt 
     {a a' : Expr} {k : LK} (h : fkL R L D S Γt a a' k = true) :
     ∃ x y Ts U, a = .Variable x ∧ a' = .Variable y ∧ L.pre y = some x ∧
       R.vars.lookup x = some (.FunctionType Ts U) ∧ Ts = kindTys R L k ∧
-      extTy R.program (erase (.FunctionType Ts U)) = true ∧ isFunTy (.FunctionType Ts U) = true ∧
+      extTy R.program (erase (.FunctionType Ts U)) = true ∧ isFunArrow (.FunctionType Ts U) = true ∧
       ((∃ h n, k = .fn h n ∧ arrowTyB (tyE D S Γt a') = true) ∨ ∃ g, k = .code g) := by
   cases a <;> cases a' <;> simp only [fkL, Bool.false_eq_true] at h
   rename_i x y

@@ -836,7 +836,7 @@ def Link.exs (R : InputRead) : List Expr := R.final.flatMap (topEx 1000)
 one parameter whose negation may hold: its witness is a function value that the input applies. -/
 def InputRead.witFnTy (R : InputRead) (x : Id) : Option Ty :=
   (Link.exs R).findSome? fun e => match e with
-    | .Forall [.Param x' T] _ => if x' == x && isFunTy (plainTy T) then some (plainTy T) else none
+    | .Forall [.Param x' T] _ => if x' == x && isFunArrow (plainTy T) then some (plainTy T) else none
     | _ => none
 
 /-- The type of the function values `x` that the input applies: of the variable or the
@@ -1301,7 +1301,8 @@ of the plain sorts `S` at its type arguments `A`, sets and maps of `primElTy`, a
 tuples of such types. -/
 def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .UnitType
-  | .FPType _ _ | .RoundingModeType => true
+  | .RoundingModeType => true
+  | .FPType e m => decide (1 ≤ e) && decide (2 ≤ m)
   | .BVType _ w => decide (0 < w)
   | .TypeParameter a => (τ.lookup a).isSome
   | .ADTType s Us => S.contains s && tysEqB Us (A s)
@@ -1704,7 +1705,7 @@ theorem ctxD_td {L : Link} {R : InputRead} {D : List Data} {c y : Id} {fs : List
 def Link.ctx (L : Link) (R : InputRead) : Id → Option (Expr × LK) := fun x =>
   match L.ρ.lookup x, R.vars.lookup x with
   | some y, some T =>
-    if isFunTy T then (L.ψ.lookup x).map fun g => (.Variable y, match L.fnT.lookup g with
+    if isFunArrow T then (L.ψ.lookup x).map fun g => (.Variable y, match L.fnT.lookup g with
       | some n => .fn g n
       | none => .code g) else
       match smKind L.τ (L.elemData R) T with
@@ -1825,7 +1826,7 @@ and so are the parameters of `g` after the first, with Booleans also, so that va
 that are the same SMT values are the same. -/
 def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
-  | some T, some T' => isFunTy T && tyEq 100 T T' &&
+  | some T, some T' => isFunArrow T && tyEq 100 T T' &&
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) &&
     match T with
     | .FunctionType Ts U =>
@@ -1918,7 +1919,7 @@ arguments are as `appCheck` asks, and a function of the query applies function v
 lowered types of the arguments and of the result, integers and values of plain sorts. -/
 def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
-  | some T, some T' => isFunTy T && tyEq 100 T T' &&
+  | some T, some T' => isFunArrow T && tyEq 100 T T' &&
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) &&
     match T with
     | .FunctionType Ts U =>

@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Kinds
+import Inox.Lowered.KindLike
 
 /-!
 # Values that are lowered alike are equal for the semantics
@@ -304,18 +304,6 @@ theorem canonD_keyStableD (hK : ∀ c d c', K c = some c' → K d = some c' → 
   obtain ⟨r, hr⟩ := hr
   exact (ve_keepsD hK w _ r _ r ⟨foV_clsVal fd fe, (hs v).1.1 r hr⟩
     ⟨foV_clsVal fd fun a b hm => fe a b (hsub hm), hr⟩).mpr rfl
-
-mutual
-/-- A kind other than of closures, also in tuples. -/
-def LK.noFn : LK → Bool
-  | .fn _ _ => false
-  | .tuple ks | .tupd _ ks => LK.noFns ks
-  | _ => true
-
-def LK.noFns : List LK → Bool
-  | [] => true
-  | k :: ks => k.noFn && LK.noFns ks
-end
 
 theorem bif_left {c : Bool} {p q : Prop} (h : bif c then p else p ∧ q) : p := by
   cases c

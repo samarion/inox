@@ -269,7 +269,7 @@ def varTyOk (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty → Bool :=
           | some T' => match L.td.lookup y with
             | some (c, _) => L.tdOk R D c T' T
             | none => primEq T' T || fieldTyOk L.μ T' T ||
-              (isFunTy T' && (T matches .IntegerType &&
+              (isFunArrow T' && (T matches .IntegerType &&
                 (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
               (match wrapTy L.τ T', T with
                 | some c, .ADTType s [] => wrapOk D c s
@@ -305,7 +305,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
         L.cs.any (·.1 == s.name) || L.fps.any (·.1 == s.name) ||
         (kind D s.ret).isSome && infer D (sigsR r) s.params (splitRefs b).2 == kind D s.ret)),
    ("the variables of the input are primitive, of datatypes, of functions or of tuples",
-    R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
+    R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunArrow p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2)),
    ("each expression of the query is what a constraint is lowered to",
     Qt.all (fun q' => litOk L W Γt Qt q' || R.extEq && Inox.Joined.witDefOk R L W Γt Qt q' ||

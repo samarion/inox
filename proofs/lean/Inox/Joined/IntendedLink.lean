@@ -1219,7 +1219,7 @@ structure LinkChecks (qOk : Inox.Semantics.Expr → Bool) (R : InputRead)
           Inox.Bridge.infer (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) x.1.params (Inox.Bridge.splitRefs x.2).2 ==
             Inox.Bridge.kind (Inox.Bridge.dataOf r) x.1.ret)) = true
   vars : R.vars.all (fun p =>
-      isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
+      isPrimTy p.2 || isDataTy p.2 || isFunArrow p.2 ||
         (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) = true
   query : ∀ q ∈ Inox.Bridge.queryOf r.tuples (Inox.Bridge.appIds r) r.query, qOk q = true
   funs : ∀ f g, (f, g) ∈ L.φ → ∀ g' ks k, (L.sig R).funs f = some (g', ks, k) →
@@ -1233,7 +1233,7 @@ structure LinkChecks (qOk : Inox.Semantics.Expr → Bool) (R : InputRead)
               | some (c, _) => L.tdOk R (Inox.Bridge.dataOf r) c T' x.2
               | none =>
               (primEq T' x.2 || fieldTyOk L.μ T' x.2 ||
-                isFunTy T' && ((match x.2 with | .IntegerType => true | _ => false) &&
+                isFunArrow T' && ((match x.2 with | .IntegerType => true | _ => false) &&
                   Option.all (fun g => (List.lookup g L.fnT).isNone) (List.lookup x0 L.ψ) ||
                   L.typedVar R r x0 x.2) ||
                 match wrapTy L.τ T', x.2 with | some c, .ADTType s [] => wrapOk (Inox.Bridge.dataOf r) c s | _, _ => false) ||
@@ -4627,13 +4627,13 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
     (hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, Inox.Semantics.lookup_var bs x = .Ok v ∧
         ((Inox.Simplified.OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ (FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) ∧
-        g y = if isFunTy T then L.fnVal x (Inox.Classes.classCode v)
+        g y = if isFunArrow T then L.fnVal x (Inox.Classes.classCode v)
           else tdWrap (L.td.lookup y) T (lowerQ R.ctors R.sorts Inox.Classes.classCodeT (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v))
     (hl' : ∀ y ∈ (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r)
         r.query).map Prod.fst, Inox.Semantics.lookup_var bs' y = .Ok (g y))
     (hDH : DataHas Inox.Classes.classCode (L.sig R).kinds (CodeTyE O R L) (L.sig R).ctors
       Inox.Lowered.classCodes R.ctors R.sorts (L.elemData R))
-    (hpd : ∀ x T, R.vars.lookup x = some T → isFunTy T = false →
+    (hpd : ∀ x T, R.vars.lookup x = some T → isFunArrow T = false →
       smKind L.τ (L.elemData R) T = none →
       (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true) :
     Inox.Lowered.EnvOk G O (linkProgram R r L0) (L.sig R).ctors Inox.Lowered.classCodes
@@ -4682,7 +4682,7 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
         .code (by simpa using hj) hB,
         fun _ _ => by simp only [Inox.Semantics.fevalA, Inox.Semantics.env_vars, hlv]⟩
     · next hf =>
-      have hfnf : isFunTy T = false := Bool.eq_false_iff.mpr hf
+      have hfnf : isFunArrow T = false := Bool.eq_false_iff.mpr hf
       simp only [hfnf, Bool.false_eq_true, ite_false] at hρy
       split at hx
       · next k0 hk0 =>
@@ -4719,7 +4719,7 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
           cases hv2T with
           | tparam _ i =>
             have hlv : Inox.Semantics.lookup_var bs' y = .Ok (.ADTV c0 [] [.IntV i]) := by
-              simp only [hl' y (List.mem_map.mpr ⟨_, hy0, rfl⟩), hgy, isFunTy, Bool.false_eq_true,
+              simp only [hl' y (List.mem_map.mpr ⟨_, hy0, rfl⟩), hgy, isFunArrow, Bool.false_eq_true,
                 ite_false]
               rw [lowerQ_none rfl]
               simp only [lowerIn, hc0, tdWrap_of_ne (T := .TypeParameter a) fun _ h => by cases h]
@@ -4881,9 +4881,9 @@ private theorem intended_hasV {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
       ∃ v, Inox.Semantics.lookup_var bs x = .Ok v ∧
         ((Inox.Simplified.OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ (FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) ∧
         queryVal Inox.Classes.classCodeT R r L bs AW [] WD sk y =
-          if isFunTy T then L.fnVal x (Inox.Classes.classCode v)
+          if isFunArrow T then L.fnVal x (Inox.Classes.classCode v)
           else tdWrap (L.td.lookup y) T (lowerQ R.ctors R.sorts Inox.Classes.classCodeT (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v))
-    (hpd : ∀ x T, R.vars.lookup x = some T → isFunTy T = false →
+    (hpd : ∀ x T, R.vars.lookup x = some T → isFunArrow T = false →
       smKind L.τ (L.elemData R) T = none →
       (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true)
     {I : Inox.Semantics.Id → Option Inox.Semantics.Id}
@@ -4947,7 +4947,7 @@ private theorem intended_hasV {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
           rw [htd] at hc1
           simp only [Link.tdOk, Bool.and_eq_true] at hc1
           obtain ⟨Ts, -, -, -, -, rfl, -⟩ := tdTyOk_spec hc1.1
-          simp only [isFunTy, Bool.false_eq_true, ite_false]
+          simp only [isFunArrow, Bool.false_eq_true, ite_false]
           rw [lowerQ_none rfl, lowerIn_none rfl]
           rcases hv with ⟨hvo, -⟩ | hf
           · obtain ⟨-, -, -, -, -, hh⟩ := lower_td (fs := fs) hdm hcsh hvo hc1.1
@@ -5003,16 +5003,16 @@ private theorem intended_hasV {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
               | _ => cases hT
           · have hsk : (smKind L.τ (L.elemData R) T').isSome = true := by
               simp only [smTyOk, Bool.and_eq_true] at hT; exact hT.1.1
-            have hnf : isFunTy T' = false := by
-              revert hsk; cases T' <;> simp [smKind, isFunTy]
+            have hnf : isFunArrow T' = false := by
+              revert hsk; cases T' <;> simp [smKind, isFunArrow]
             simp only [hnf, Bool.false_eq_true, ite_false]
             exact sm_hasV hFo hD hT (typed_of_sm (hv.imp_right And.left) hsk)
           · simp only [not_fun_of_tup hT, Bool.false_eq_true, ite_false]
             rw [lowerQ_none (smKind_tup hT), lowerIn_none (wrapTy_tup hT), lowerT_classCodeT]
             exact (lower_tup hdm hcsh (typed_of_not_fun' (hv.imp_right And.left) (tup_of_tupTyOk hT)) hT).2
           · have hcT := convEq_conv hT
-            have hnf : isFunTy T' = false := by
-              revert hcT; cases T' <;> simp [isConvTy, isFunTy]
+            have hnf : isFunArrow T' = false := by
+              revert hcT; cases T' <;> simp [isConvTy, isFunArrow]
             simp only [hnf, Bool.false_eq_true, ite_false]
             rw [lowerQ_none (by revert hcT; cases T' <;> simp [isConvTy, smKind]),
               lowerIn_none (by revert hcT; cases T' <;> simp [isConvTy, wrapTy]), lowerT_classCodeT]
@@ -5102,7 +5102,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
         ((Inox.Simplified.OfTy R.ctors R.sorts T v ∧ HasNA O R.program T v ∧
           isFnTy T = false) ∨ (FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) ∧
         queryVal Inox.Classes.classCodeT R r L bs AW [] WD sk y =
-          if isFunTy T then L.fnVal x (Inox.Classes.classCode v)
+          if isFunArrow T then L.fnVal x (Inox.Classes.classCode v)
           else tdWrap (L.td.lookup y) T (lowerQ R.ctors R.sorts Inox.Classes.classCodeT (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v))
     (hDH : DataHas Inox.Classes.classCode (L.sig R).kinds (CodeTyE O R L) (L.sig R).ctors
       Inox.Lowered.classCodes R.ctors R.sorts (L.elemData R))
@@ -5178,7 +5178,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
           rw [htd] at hc1
           simp only [Link.tdOk, Bool.and_eq_true] at hc1
           obtain ⟨Ts, -, -, -, -, rfl, -⟩ := tdTyOk_spec hc1.1
-          simp only [isFunTy, Bool.false_eq_true, ite_false]
+          simp only [isFunArrow, Bool.false_eq_true, ite_false]
           rw [lowerQ_none rfl, lowerIn_none rfl]
           rcases hv with ⟨ho, ht, -⟩ | hf
           · show O.has_type (Inox.Bridge.programWithR (Inox.Bridge.dataOf r) (L0.refinements R)
@@ -5253,8 +5253,8 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
               | _ => cases hT
           · have hsk : (smKind L.τ (L.elemData R) T').isSome = true := by
               simp only [smTyOk, Bool.and_eq_true] at hT; exact hT.1.1
-            have hnf : isFunTy T' = false := by
-              revert hsk; cases T' <;> simp [smKind, isFunTy]
+            have hnf : isFunArrow T' = false := by
+              revert hsk; cases T' <;> simp [smKind, isFunArrow]
             simp only [hnf, Bool.false_eq_true, ite_false]
             rcases hv with ⟨ho, ht, -⟩ | hf
             · show O.has_type (Inox.Bridge.programWithR (Inox.Bridge.dataOf r) (L0.refinements R)
@@ -5289,8 +5289,8 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
               exact lower_tup_typed hO hTW hTQm hdm hRC hIL ho ht hT (by first | exact lowerV_low _ _ .UnitType _)
             · obtain ⟨_, _, rfl, -⟩ := tupTyOk_tup hT; simp [FunPlain, isArrow] at hf
           · have hcT := convEq_conv hT
-            have hnf : isFunTy T' = false := by
-              revert hcT; cases T' <;> simp [isConvTy, isFunTy]
+            have hnf : isFunArrow T' = false := by
+              revert hcT; cases T' <;> simp [isConvTy, isFunArrow]
             simp only [hnf, Bool.false_eq_true, ite_false]
             rw [lowerQ_none (by revert hcT; cases T' <;> simp [isConvTy, smKind]),
               lowerIn_none (by revert hcT; cases T' <;> simp [isConvTy, wrapTy]), lowerT_classCodeT]
@@ -5446,7 +5446,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
         · obtain ⟨v, hv1, hv2⟩ := hbs p.1 .IntegerType hTk
           rcases hv2 with ⟨hv2, -⟩ | ⟨hv2, -⟩
           · cases hv2 with
-            | int i => exact ⟨i, by simp [laVal, hψ, hpq, hTk, hv1, isFunTy, lowerQ, smKind,
+            | int i => exact ⟨i, by simp [laVal, hψ, hpq, hTk, hv1, isFunArrow, lowerQ, smKind,
                 lowerIn, wrapTy, lowerV]⟩
           · exact absurd hv2.1 (by simp [isArrow])
         rw [laVal_none hψ hpq]
@@ -5808,7 +5808,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
   have hRH := refsHeld_of_heldOk (O := O) (cs := R.ctors) (is := R.interps)
     (eqs := if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
     (ft := if R.total then .TotalFunctions else .PartialFunctions) hL.held
-  have hpd : ∀ x T, R.vars.lookup x = some T → isFunTy T = false →
+  have hpd : ∀ x T, R.vars.lookup x = some T → isFunArrow T = false →
       smKind L.τ (L.elemData R) T = none →
       (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true := by
     intro x T hx hf hs
@@ -5897,7 +5897,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
   have hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, Inox.Semantics.lookup_var bs x = .Ok v ∧
         ((Inox.Simplified.OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ (FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) ∧
-        g y = if isFunTy T then L.fnVal x (Inox.Classes.classCode v)
+        g y = if isFunArrow T then L.fnVal x (Inox.Classes.classCode v)
           else tdWrap (L.td.lookup y) T (lowerQ R.ctors R.sorts Inox.Classes.classCodeT (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v) := by
     intro x T y hx hy
     obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs x T hx
@@ -5906,7 +5906,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
       ∃ v, Inox.Semantics.lookup_var bs x = .Ok v ∧
         ((Inox.Simplified.OfTy R.ctors R.sorts T v ∧ HasNA O R.program T v ∧
           isFnTy T = false) ∨ (FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) ∧
-        g y = if isFunTy T then L.fnVal x (Inox.Classes.classCode v)
+        g y = if isFunArrow T then L.fnVal x (Inox.Classes.classCode v)
           else tdWrap (L.td.lookup y) T (lowerQ R.ctors R.sorts Inox.Classes.classCodeT (L.sig R).ctors L.τ L.τs (L.elemData R) L.μ T v) := by
     intro x T y hx hy
     obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvsI x T hx
