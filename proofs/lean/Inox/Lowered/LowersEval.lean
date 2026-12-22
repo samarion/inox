@@ -2009,7 +2009,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                   replace hr := (hR hok).subset hO (set_vh hsa' ra) (set_vh hsb' rb) hr
                   refine ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hr, Inox.Bridge.subset_fuel hO hC.noEq f fuel]
+                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hr]
                 · cases hsb
               all_goals cases hsb
             · cases hsa
