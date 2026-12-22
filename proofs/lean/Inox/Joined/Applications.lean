@@ -5332,6 +5332,29 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
     | (simp [kindVTy, kindVTyOf] at hT; done)
     | cases hT; exact .base (by simp_all [erase, baseV, value_in_range])
 
+/-- The variables of `opCtx` have values. -/
+theorem opCtx_bound {O : Oracle} {R : InputRead} {L : Link}
+    {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
+    {vars : List Binding} {env' : Env} {CT : DCodes}
+    (hE : EnvOk G O P (L.sig R).ctors C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)
+    {Δ : Id → Option Ty} (hΔ : DeclV O R.program Δ vars) {e : Expr}
+    (h : ∀ x ∈ fvE e, (ibVarTy (opCtx R L Γ Δ e) x).isSome = true) :
+    CtxBound (opCtx R L Γ Δ e) vars e := by
+  refine fun x hx => ⟨fun hs => ?_, fun _ => h x (fvE_sound _ hx)⟩
+  obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hs
+  obtain ⟨p, hp, rfl⟩ := ibVarTy_mem hT
+  simp only [opCtx, List.mem_filterMap, Option.map_eq_some_iff] at hp
+  obtain ⟨y, -, U, hU, rfl⟩ := hp
+  cases hk : (Γ y).bind fun p => kindVTy R L p.2 with
+  | none =>
+    rw [hk] at hU
+    obtain ⟨T, hT, -⟩ := Option.map_eq_some_iff.mp (show (Δ y).map erase = some U from hU)
+    exact (hΔ y T hT).imp fun _ h => h.1
+  | some V =>
+    obtain ⟨⟨z, k⟩, hΓ, -⟩ := Option.bind_eq_some_iff.mp hk
+    obtain ⟨u, hu, -⟩ := hE _ _ _ hΓ
+    exact ⟨u, by simpa only [env_vars] using hu⟩
+
 /-- The variables of an operand have values of `TCV` at the types of `opCtx`. -/
 theorem opCtx_val {O : Oracle} {R : InputRead} {L : Link}
     {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
@@ -5359,7 +5382,10 @@ theorem opCtx_val {O : Oracle} {R : InputRead} {L : Link}
     rw [hk] at hU
     obtain ⟨T, hT, rfl⟩ := Option.map_eq_some_iff.mp (show (Δ y).map erase = some U from hU)
     rw [erase_erase]
-    exact hΔ y T a hT ha
+    obtain ⟨u, hu, ht⟩ := hΔ y T hT
+    rw [ha] at hu
+    cases hu
+    exact ht
   | some V =>
     rw [hk] at hU
     obtain rfl : V = U := Option.some.inj hU
@@ -5482,14 +5508,15 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     {Δ : Id → Option Ty} (hΔ : DeclV O R.program Δ vars)
     {a : Expr} {U : Ty} (h : opTyped R L Γ Δ a U = true) {f : Int} {v : Value}
     (hv : feval noGraph O R.program f (.Env [] vars) a = .Ok v) : TCV O R.program (erase U) v := by
-  unfold opTyped at h
+  simp only [opTyped, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hfv, h⟩ := h
   split at h
   · next T hT =>
     have := (ebeq_iff_r (erase_erase _)).mp h
     have hv' := Inox.Truth.feval_sound_guarded hO hTW hv
     rw [← Inox.Semantics.eval_with_answer] at hv'
     have := eval_with_tcv hO O.answer (gtOk_of_instances_ok (lamGt_ok R a)) hT
-      (opCtx_val hE hΔ a) (tys := []) tyAgree_nil hv'
+      (opCtx_val hE hΔ a) (opCtx_bound hE hΔ hfv) (tys := []) tyAgree_nil hv'
     simp_all [erase_erase]
   · cases h
 

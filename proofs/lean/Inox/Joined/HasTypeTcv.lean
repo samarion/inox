@@ -449,12 +449,12 @@ def declTy (P : Program) (ts : List (Id × Ty)) (Δ : Id → Option Ty) (x : Id)
   | some T => if hasTyFieldsB P && HasTyOk (pSs P) T then some T else none
   | none => Δ x
 
-/-- The variables have values of `TCV` at their erased declared types. -/
+/-- The declared variables have values, of `TCV` at their erased declared types. -/
 def DeclV (O : Oracle) (P : Program) (Δ : Id → Option Ty) (vars : List Binding) : Prop :=
-  ∀ x T a, Δ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a
+  ∀ x T, Δ x = some T → ∃ a, lookup_var vars x = .Ok a ∧ TCV O P (erase T) a
 
 theorem declV_none {O : Oracle} {P : Program} {vars : List Binding} :
-    DeclV O P (fun _ => none) vars := fun _ _ _ h => by cases h
+    DeclV O P (fun _ => none) vars := fun _ _ h => by cases h
 
 /-- The values of the variables, of their types, by their names. -/
 theorem bind_lookup_typed {Q : Value → Ty → Prop} :
@@ -489,7 +489,7 @@ theorem declV_input {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     DeclV O R.program (declTy R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) fun _ => none)
       bs := by
-  intro x T a hx ha
+  intro x T hx
   unfold declTy at hx
   split at hx
   · next U hl =>
@@ -504,8 +504,7 @@ theorem declV_input {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
           rw [List.map_map]
           exact h.1.imp fun _ _ hv => by rcases hv with hv | hv; exacts [hv.2.1, hv.1])
         x T hl
-      rw [ha] at hw
-      cases hw
+      refine ⟨w, hw, ?_⟩
       exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hok.1) hok.2 hQ
     · cases hx
   · cases hx
@@ -520,15 +519,15 @@ theorem declV_params {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
     ∀ {ps : List Param} {vs : List Value} {E : Env} {bs : List Binding}, env_types E = [] →
       O.params_have_types P E vs ps = true → bind_all (param_ids ps) vs = .Ok bs →
       DeclV O P (declTy P (declParams ps) Δ) (append_env bs vars)
-  | [], vs, E, bs, _, _, hb, x, T, a, hx, ha => by
+  | [], vs, E, bs, _, _, hb, x, T, hx => by
     cases vs with
     | nil =>
       simp only [param_ids, bind_all, Result.Ok.injEq] at hb
       subst hb
-      exact hΔ x T a hx ha
+      exact hΔ x T hx
     | cons => simp [param_ids, bind_all] at hb
-  | .Param y U :: ps, [], _, _, _, _, hb, _, _, _, _, _ => by simp [param_ids, bind_all] at hb
-  | .Param y U :: ps, v :: vs, .Env tys evs, bs, hE, hp, hb, x, T, a, hx, ha => by
+  | .Param y U :: ps, [], _, _, _, _, hb, _, _, _ => by simp [param_ids, bind_all] at hb
+  | .Param y U :: ps, v :: vs, .Env tys evs, bs, hE, hp, hb, x, T, hx => by
     have hp := (Lowered.params_have_types_iff hO hTW).mp hp
     simp only [env_types] at hE
     subst hE
@@ -538,11 +537,10 @@ theorem declV_params {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
     split at hb
     · next bs0 hb0 =>
       cases hb
-      simp only [append_env, lookup_var] at ha
+      simp only [append_env, lookup_var]
       by_cases hxy : x = y
       · subst hxy
-        simp only [dite_true, Result.Ok.injEq] at ha
-        subst ha
+        refine ⟨v, by simp only [dite_true], ?_⟩
         simp only [declTy, declParams, List.map_cons, List.lookup_cons_self] at hx
         split at hx
         · next hok =>
@@ -550,9 +548,9 @@ theorem declV_params {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
           simp only [Bool.and_eq_true] at hok
           exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hok.1) hok.2 hp.1
         · cases hx
-      · simp only [hxy, dite_false] at ha
+      · simp only [hxy, dite_false]
         refine declV_params hO hTW hΔ (E := env_bind (.Env [] evs) y v) (by simp [env_bind, env_types])
-          ((Lowered.params_have_types_iff hO hTW).mpr hp.2) hb0 x T a ?_ ha
+          ((Lowered.params_have_types_iff hO hTW).mpr hp.2) hb0 x T ?_
         simpa only [declTy, declParams, List.map_cons, List.lookup_cons, beq_false_of_ne hxy] using hx
     · cases hb
     · cases hb
