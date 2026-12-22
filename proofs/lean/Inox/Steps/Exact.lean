@@ -15,6 +15,7 @@ body gets stuck (`Lowered.BodyTo`). The checks here accept steps that keep every
 - a tester on a value of a datatype is decided by the testers around it (`tester`);
 - the connectives have the same results where their operands do, among which calls and variables
   whose values are Booleans (`boolEquiv`);
+- nested assumptions are one of the conjunction of what they assume (`assumeAnd`);
 - an assumption of `true` is its body, and a conditional on a literal is its branch
   (`trueAssume`, `litIte`).
 -/
@@ -333,10 +334,27 @@ def tester (cs : List Constructor) (Fs : List Fact) (t t' : Expr) : Bool :=
     | _ => false
   | _, _ => false
 
+/-- The conjuncts of `e`, `n` deep. -/
+def conjuncts : Nat → Expr → List Expr
+  | n + 1, .And es => es.flatMap (conjuncts n)
+  | _, e => [e]
+
+/-- What the nested assumptions at the top of `e` assume, and their body. -/
+def assumed : Expr → List Expr × Expr
+  | .Assume p a => let (ps, b) := assumed a; (conjuncts 100 p ++ ps, b)
+  | e => ([], e)
+
+/-- `t` and `t'` assume the same conjuncts, in the same order, of the same body. -/
+def assumeAnd (t t' : Expr) : Bool :=
+  let (ps, b) := assumed t
+  let (ps', b') := assumed t'
+  exprEq 1000 b b' && ps.length == ps'.length &&
+    (ps.zip ps').all fun (p, p') => exprEq 1000 p p'
+
 /-- The checks of the steps that keep the result both ways, whatever their rule. -/
 def exactCheck (cs : List Constructor) (Fs : List Fact) (t t' : Expr) : Bool :=
   letInline cs Fs t t' || tester cs Fs t t' || Logic.trueAssume Fs t t' || Logic.litIte Fs t t' ||
-    boolEquiv cs Fs t t'
+    assumeAnd t t' || boolEquiv cs Fs t t'
 
 section
 variable {As : Asm} {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -420,11 +438,90 @@ theorem not_not_eval {P : Program} {fuel : Int} {env : Env} {e : Expr}
   | Stuck => rfl
   | OutOfFuel => rfl
 
+/-- The result `r` where the propositions `ps` are assumed, one after the other. -/
+noncomputable def underAll (As : Asm) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (r : Result Value) :
+    List Expr → Result Value
+  | [] => r
+  | p :: ps => match feval_boolA As noGraph O P fuel env p with
+    | .Ok b => if b = true then underAll As O P fuel env r ps else .Stuck
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel
+
+theorem underAll_append {P : Program} {fuel : Int} {env : Env} {r : Result Value} :
+    ∀ ps qs : List Expr, underAll As O P fuel env r (ps ++ qs) =
+      underAll As O P fuel env (underAll As O P fuel env r qs) ps
+  | [], _ => rfl
+  | p :: ps, qs => by simp only [List.cons_append, underAll, underAll_append ps qs]
+
+theorem underAll_and {P : Program} {fuel : Int} {env : Env} {r : Result Value} :
+    ∀ es : List Expr, underAll As O P fuel env r [.And es] = underAll As O P fuel env r es
+  | [] => by simp [underAll, feval_boolA, fevalA, feval_andA]
+  | e :: es => by
+    have ih := underAll_and (P := P) (fuel := fuel) (env := env) (r := r) es
+    simp only [underAll] at ih ⊢
+    rw [feval_boolA, fevalA, feval_andA]
+    rw [feval_boolA, fevalA] at ih
+    cases feval_boolA As noGraph O P fuel env e with
+    | Ok b => cases b <;> simp_all
+    | Stuck => rfl
+    | OutOfFuel => rfl
+
+theorem underAll_conjuncts {P : Program} {fuel : Int} {env : Env} :
+    ∀ (n : Nat) (e : Expr) (r : Result Value),
+      underAll As O P fuel env r (conjuncts n e) = underAll As O P fuel env r [e]
+  | 0, e, r => by cases e <;> rfl
+  | n + 1, e, r => by
+    unfold conjuncts
+    split
+    · next m es heq =>
+      cases heq
+      rw [underAll_and]
+      induction es with
+      | nil => rfl
+      | cons a es ih =>
+        rw [List.flatMap_cons, underAll_append, ih, underAll_conjuncts n a]
+        rfl
+    · rfl
+
+theorem assumed_eval {P : Program} {fuel : Int} {env : Env} : ∀ e : Expr,
+    fevalA As noGraph O P fuel env e =
+      underAll As O P fuel env (fevalA As noGraph O P fuel env (assumed e).2) (assumed e).1 := by
+  intro e
+  unfold assumed
+  split
+  · next p a =>
+    simp only [underAll_append, underAll_conjuncts, ← assumed_eval a, underAll]
+    rw [fevalA]
+    cases feval_boolA As noGraph O P fuel env p with
+    | Ok b => cases b <;> simp
+    | Stuck => rfl
+    | OutOfFuel => rfl
+  · rfl
+termination_by e => sizeOf e
+
+theorem assumeAnd_eval {P : Program} {fuel : Int} {env : Env} {t t' : Expr}
+    (h : assumeAnd t t' = true) :
+    fevalA As noGraph O P fuel env t = fevalA As noGraph O P fuel env t' := by
+  have hz : ∀ {ps ps' : List Expr}, ps.length = ps'.length →
+      (ps.zip ps').all (fun (p, p') => exprEq 1000 p p') = true → ps = ps' := by
+    intro ps
+    induction ps with
+    | nil => intro ps' hl _; cases ps' <;> simp_all
+    | cons p ps ih =>
+      intro ps' hl h
+      cases ps' with
+      | nil => simp at hl
+      | cons p' ps' =>
+        simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h
+        rw [exprEq_eq _ _ _ h.1, ih (by simpa using hl) h.2]
+  simp only [assumeAnd, Bool.and_eq_true, beq_iff_eq] at h
+  rw [assumed_eval t, assumed_eval t', hz h.1.2 h.2, exprEq_eq _ _ _ h.1.1]
+
 theorem exactCheck_equiv {Fs : List Fact} {t t' : Expr} (h : exactCheck cs Fs t t' = true) :
     Equiv (A := As) O (.Program fns cs ss is eqm ft) Fs t t' := by
   intro fuel env hF
   simp only [exactCheck, Bool.or_eq_true] at h
-  rcases h with (((h | h) | h) | h) | h
+  rcases h with ((((h | h) | h) | h) | h) | h
   · unfold letInline at h
     split at h
     · next x v b =>
@@ -469,6 +566,7 @@ theorem exactCheck_equiv {Fs : List Fact} {t t' : Expr} (h : exactCheck cs Fs t 
     split at h
     · next c a b => rw [← exprEq_eq _ _ _ h]; cases c <;> simp [fevalA, feval_boolA]
     · cases h
+  · exact assumeAnd_eval h
   · simp only [boolEquiv, Bool.and_eq_true] at h
     rw [← not_not_eval fun v => boolVal_eval hF _ _ h.1.1,
       ← not_not_eval (e := t') fun v => boolVal_eval hF _ _ h.1.2]
