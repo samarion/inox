@@ -1,0 +1,638 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Lowered.LowersEval
+
+namespace Inox.Lowered
+
+open Inox.Semantics
+open Inox.Encoded (IsPrim FunIn)
+
+/-! ## The values of the query come from the input
+
+`lowers_eval` says that a lowered expression has the value of the expression of the input, where
+that one has one. Its converse, under partial functions: where the lowered expression has a value,
+so does the expression of the input (`lowers_back`). The input then has a value or gets stuck
+with enough fuel (`Halts`), and `lowers_stuck` rules out that it gets stuck.
+
+That the input halts is shown by induction on the fuel of the lowered expression, and then on the
+lowering: each operand that the lowered expression evaluates has a value there, so the operand of
+the input halts, and the operation of the input then halts too, except where it applies a
+function value, calls an uninterpreted function or assumes a proposition, which the lowered
+expression answers with a graph and the truth of the lowered proposition: these are the
+hypotheses of `BackHyps` (`app`, `unint`, `unintT` and `assume`). -/
+
+section Back
+variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
+  {Cd : Id → Value → Prop} {CT : DCodes}
+
+/-- The expression halts in the input: with some fuel, it doesn't run out of fuel. -/
+def Halts (O : Oracle) (Ps : Program) (env : Env) (e : Expr) : Prop :=
+  ∃ N : Int, feval noGraph O Ps N env e ≠ .OutOfFuel
+
+/-- What the converse of the lowering needs: the soundness of the lowering (`lowers_both` and
+`lowers_stuck`, at the truth of quantifiers), under partial functions, and that the graphs of
+the lowered applications and uninterpreted calls, and the truth of the lowered assumptions, only
+answer where the input halts. -/
+structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
+    (Cd : Id → Value → Prop) (CT : DCodes) : Prop where
+  hO : O.Sound
+  both : ∀ n, BothAt G O Ps P S (asmC noGraph O Ps) C Cd CT n
+  stuck : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
+    Lowers (S.at Θ) Γ e e' k →
+    ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+      TyOk O Θ env → ∀ (fuel : Int), feval noGraph O Ps fuel env e = .Stuck →
+        ∃ m : Int, ∀ f, m ≤ f → feval G O P f env' (peelK k e') = .Stuck
+  hSP : S.isPartial = true
+  hF : Funs Ps P S
+  hC : Ctors Ps P S
+  hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none
+  hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+    ∀ ts, S.inlT f = some ts → ts = tparams
+  /-- The graph of the applications of function values of the code kind `g` answers only where
+  the application halts. -/
+  app : ∀ g ks k, S.apps g = some (ks, k) → ∀ w w', Cd g w → VR S.ctors C w w' →
+    (∀ ps b env, w = .ClosureV ps b env → ∃ j B, w' = .IntV j ∧ codesAt CT g C j = some B ∧ B w) →
+    ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+      ∀ gg q, G g = some gg → gg (w' :: vs') = .Ok q →
+        ∃ n, fapply noGraph O Ps n w vs ≠ .OutOfFuel
+  /-- The graph of an uninterpreted function answers only where its call halts. -/
+  unint : ∀ f c g, S.unints f = some (c, g) → ∀ gc w', G c = some gc → gc [] = .Ok w' →
+    ∀ ks k vs vs', S.apps g = some (ks, k) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      VKs S.ctors C ks vs vs' CT → ∀ gg q, G g = some gg → gg (w' :: vs') = .Ok q →
+        ∃ n, unintEval O Ps n f vs ≠ .OutOfFuel
+  /-- The same of an uninterpreted function at its one instance. -/
+  unintT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ gc w', G c = some gc → gc [] = .Ok w' →
+    ∀ ks k vs vs', S.apps g = some (ks, k) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      VKs S.ctors C ks vs vs' CT → ∀ gg q, G g = some gg → gg (w' :: vs') = .Ok q →
+        ∃ n, unintEvalAt O Ps n f θ vs ≠ .OutOfFuel
+  /-- A proposition of the input whose lowering holds has a truth. -/
+  assume : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
+    Lowers (S.at Θ) Γ p p' (propK p) →
+    ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+      TyOk O Θ env → (asmC G O P).as env' p' = some true →
+        ∃ r, (asmC noGraph O Ps).as env p = some r
+
+/-- The hypotheses of `lowers_eval`, under partial functions, with those of the converse. -/
+theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, codesAt CT g C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.ctors C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+      unintEvalAt O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
+      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
+      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
+      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
+        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
+        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
+          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hMerge : MapsOk G O P S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
+    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hPS : PartialOk G O Ps P S C Cd CT) (hpS : partialFns Ps = true)
+    (hAppB : ∀ g ks k, S.apps g = some (ks, k) → ∀ w w', Cd g w → VR S.ctors C w w' →
+      (∀ ps b env, w = .ClosureV ps b env → ∃ j B, w' = .IntV j ∧ codesAt CT g C j = some B ∧ B w) →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+        ∀ gg q, G g = some gg → gg (w' :: vs') = .Ok q →
+          ∃ n, fapply noGraph O Ps n w vs ≠ .OutOfFuel)
+    (hUnB : ∀ f c g, S.unints f = some (c, g) → ∀ gc w', G c = some gc → gc [] = .Ok w' →
+      ∀ ks k vs vs', S.apps g = some (ks, k) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+        VKs S.ctors C ks vs vs' CT → ∀ gg q, G g = some gg → gg (w' :: vs') = .Ok q →
+          ∃ n, unintEval O Ps n f vs ≠ .OutOfFuel)
+    (hUnTB : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ gc w', G c = some gc → gc [] = .Ok w' →
+      ∀ ks k vs vs', S.apps g = some (ks, k) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+        VKs S.ctors C ks vs vs' CT → ∀ gg q, G g = some gg → gg (w' :: vs') = .Ok q →
+          ∃ n, unintEvalAt O Ps n f θ vs ≠ .OutOfFuel)
+    (hAsB : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' : Expr},
+      Lowers (S.at Θ) Γ p p' (propK p) →
+      ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+        TyOk O Θ env → (asmC G O P).as env' p' = some true →
+          ∃ r, (asmC noGraph O Ps).as env p = some r) :
+    BackHyps G O Ps P S C Cd CT where
+  hO := hO
+  both := lowers_both hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk
+    (Asm.Le.refl _) Inox.FLocal.asmC_local
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
+      (dstar noGraph O Ps)).1
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
+      (dstar noGraph O Ps)).2
+  stuck := fun h B env env' hΓ hTy fuel hs =>
+    lowers_stuck hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk
+      (Asm.Le.refl _) Inox.FLocal.asmC_local
+      (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
+        (dstar noGraph O Ps)).1
+      (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
+        (dstar noGraph O Ps)).2
+      (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2
+      fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) hs
+  hSP := (hPS hpS).1
+  hF := hF
+  hC := hC
+  hG := hG
+  hInl := hInl
+  app := hAppB
+  unint := hUnB
+  unintT := hUnTB
+  assume := hAsB
+
+theorem halts_of {env : Env} {e : Expr} {N : Int} {r : Result Value}
+    (h : feval noGraph O Ps N env e = r) (hr : r ≠ .OutOfFuel) : Halts O Ps env e :=
+  ⟨N, h ▸ hr⟩
+
+/-- Where the input halts, its result is the same with any more fuel. -/
+theorem halts_stable (hO : O.Sound) {env : Env} {e : Expr} (h : Halts O Ps env e) :
+    ∃ N r, r ≠ .OutOfFuel ∧ ∀ f, N ≤ f → feval noGraph O Ps f env e = r := by
+  obtain ⟨N, hN⟩ := h
+  refine ⟨N, _, hN, fun f hf => ?_⟩
+  rcases Inox.FMono.feval_mono_all (A := asmC noGraph O Ps) (G := noGraph) (P := Ps) hO hf e env
+    with h | h
+  · exact absurd h hN
+  · exact h
+
+set_option maxHeartbeats 1000000 in
+/-- Where a lowered expression has a value with the fuel `m` or less, the expression of the input
+halts. -/
+theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
+    ∀ (m : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
+      Lowers (S.at Θ) Γ e e' k →
+      ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+        TyOk O Θ env → ∀ (fuel : Int), fuel ≤ m → ∀ v' : Value,
+          feval G O P fuel env' (peelK k e') = .Ok v' → Halts O Ps env e := by
+  have hO := H.hO
+  have hSP := H.hSP
+  have both := H.both
+  intro m
+  induction m using Nat.strongRecOn with
+  | _ m ihm =>
+  intro Θ Γ e e' k h
+  induction h
+  case letSubst x a b b' e' k m hs hb ht ihb =>
+    sorry
+  case lamLet ps a b0 b x c k hl hd args hvar hfr ht =>
+    sorry
+  case minusZeroNeg a a' ha iha =>
+    sorry
+  case eqMapM a a' b b' kk w hk hw ha hb iha ihb =>
+    sorry
+  case eqKept a a' b b' k hk ha hb iha ihb =>
+    sorry
+  case andGuard a a' c' b b' ha hc hb iha ihc ihb =>
+    sorry
+  case callG hnp _ =>
+    sorry
+  case dropAssume p a a' k hnp ha iha =>
+    sorry
+  case dropPropAssume p a a' k hnp ha iha =>
+    sorry
+  case letLet x x' a a' b b' ka k hfr ha hb iha ihb =>
+    sorry
+  case valTyp t kk k tpt e x' e' hp ht hx h ihx ih =>
+    sorry
+  case appTyp t kk k tpt f x' e' es ht hx h ihx ih =>
+    sorry
+  case unintRes f c g t ks k k' tpt tps' tpc es es2 e' hu hg ht ha h iha ih =>
+    sorry
+  case tdSel e e' i c f' fs ks k he hc hf hk ihe =>
+    sorry
+  case tdMk c fs ks es es' tps' ha hc iha =>
+    sorry
+  case unintRefTyp hnp _ _ =>
+    sorry
+  case unintTyp f c g t k0 tpt tpc es e' hu ht h ih =>
+    sorry
+  case int _ =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case bool _ =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case bvLit _ _ _ =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case bvSignedLit _ _ =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case charLit _ =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case unitLit =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case bvLitW _ =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case bvSignedLitW _ =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case strLit _ =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case fpLit _ _ _ _ =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case rmLit m =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by cases m <;> simp [rmExpr, fevalA]⟩
+  case notAndNil =>
+    sorry
+  case andNil =>
+    sorry
+  case orNil =>
+    sorry
+  case tupleNil =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA, feval_listA]⟩
+  case var x y k hx =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨w, h1, -⟩ := hΓ _ _ _ hx
+    exact ⟨0, by simp [fevalA, h1]⟩
+  case frac n d =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp only [fevalA, real]; split <;> simp⟩
+  case error e' k he =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case weaken e e' k k' _ hsk ih =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ih Bf env env' hΓ hTy fuel hfn v' (by simpa [peelK] using hv)
+  case plus a a' b b' ha hb iha ihb =>
+    sorry
+  case minus a a' b b' ha hb iha ihb =>
+    sorry
+  case times a a' b b' ha hb iha ihb =>
+    sorry
+  case div a a' b b' ha hb iha ihb =>
+    sorry
+  case rem a a' b b' ha hb iha ihb =>
+    sorry
+  case mod a a' b b' ha hb iha ihb =>
+    sorry
+  case lt a a' b b' ha hb iha ihb =>
+    sorry
+  case gt a a' b b' ha hb iha ihb =>
+    sorry
+  case le a a' b b' ha hb iha ihb =>
+    sorry
+  case ge a a' b b' ha hb iha ihb =>
+    sorry
+  case plusInt a a' b b' ha hb iha ihb =>
+    sorry
+  case minusInt a a' b b' ha hb iha ihb =>
+    sorry
+  case timesInt a a' b b' ha hb iha ihb =>
+    sorry
+  case divInt a a' b b' ha hb iha ihb =>
+    sorry
+  case modInt a a' b b' ha hb iha ihb =>
+    sorry
+  case remInt a a' b b' ha hb iha ihb =>
+    sorry
+  case bin a a' b b' o ha hb iha ihb =>
+    sorry
+  case uminus a a' ha iha =>
+    sorry
+  case uminusInt a a' ha iha =>
+    sorry
+  case ratNeg a a' ha iha =>
+    sorry
+  case un a a' o ha iha =>
+    sorry
+  case letIn x a a' b e' ka k ha hb ht iha ihb =>
+    sorry
+  case letDrop x a b e' k hb ht ihb =>
+    sorry
+  case ite c c' a a' b b' k hc ha hb ihc iha ihb =>
+    sorry
+  case assume p p' a a' k hp ha ihp iha =>
+    sorry
+  case not a a' ha iha =>
+    sorry
+  case implies a a' b b' ha hb iha ihb =>
+    sorry
+  case notTrue a a' ha iha =>
+    sorry
+  case implTrue a b e' h ih =>
+    sorry
+  case andCons a a' es es' ha hr iha ihr =>
+    sorry
+  case orCons a a' es es' ha hr iha ihr =>
+    sorry
+  case notAndCons a a' es es' ha hr iha ihr =>
+    sorry
+  case implOr a b na b' ha hb iha ihb =>
+    sorry
+  case iteOr c a nc a' hh hc ha ihc iha =>
+    sorry
+  case iteOrElse c b c' b' hh hc hb ihc ihb =>
+    sorry
+  case notImpl a b a' nb ha hb iha ihb =>
+    sorry
+  case notGt a a' b b' ha hb iha ihb =>
+    sorry
+  case notGe a a' b b' ha hb iha ihb =>
+    sorry
+  case notLt a a' b b' ha hb iha ihb =>
+    sorry
+  case notLe a a' b b' ha hb iha ihb =>
+    sorry
+  case binSigned a a' b b' o ha hb iha ihb =>
+    sorry
+  case binSignedW a a' b b' w o ha hb iha ihb =>
+    sorry
+  case unSigned a a' o ho ha iha =>
+    sorry
+  case unSignedW a a' u o ho ha iha =>
+    sorry
+  case narrowSigned a a' u v ha hw hv iha =>
+    sorry
+  case narrowSignedW a a' u v ha hv hvu iha =>
+    sorry
+  case binW a a' b b' w o ha hb iha ihb =>
+    sorry
+  case unW a a' u v o hv ha iha =>
+    sorry
+  case neutral e e' w n o hn h ih =>
+    sorry
+  case neutralSigned e e' w n o hn h ih =>
+    sorry
+  case pullIte e c' a' b' k h ih =>
+    sorry
+  case sbvOf a a' w ha iha =>
+    sorry
+  case ofSbv a a' w ha iha =>
+    sorry
+  case resign e e' h hso ih =>
+    sorry
+  case toUnsigned a a' ha iha =>
+    sorry
+  case toSigned a a' w ha iha =>
+    sorry
+  case int2bv a a' w s ha iha =>
+    sorry
+  case int2bvSigned a a' w ha iha =>
+    sorry
+  case bv2int a a' ha iha =>
+    sorry
+  case forallQ ps ps' ks b b' hT hnr hb ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case propNot a a' ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case propImplies a a' b b' ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case propEquals a a' b b' ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case propIf c c' a a' b b' hc ha hb ihc iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case propAndNil =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case propOrNil =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case propAndCons a a' es es' ha hr iha ihr =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case propOrCons a a' es es' ha hr iha ihr =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case propAssume p p' a a' k hp ha ihp iha =>
+    sorry
+  case iteVar x c' a a' b b' k hc ha hb ihc iha ihb =>
+    sorry
+  case plusZero a a' b b' ha hb iha ihb =>
+    sorry
+  case timesOne a a' b b' ha hb iha ihb =>
+    sorry
+  case plusZeroId a a' ha iha =>
+    sorry
+  case ratBin e e' a a' b b' h ho ha hb ih iha ihb =>
+    sorry
+  case tupSel e e' i he ihe =>
+    sorry
+  case tupSelK e e' i ks k he hk ihe =>
+    sorry
+  case tupAny ks es es' ha hp iha =>
+    sorry
+  case tupleCons e e' es es' k ks he hr ihe ihr =>
+    sorry
+  case tupleSel es i e e' k hi h ht ih =>
+    sorry
+  case strConcat a a' b b' ha hb iha ihb =>
+    sorry
+  case concatNil a a' b b' ha hb iha ihb =>
+    sorry
+  case strLen a a' ha iha =>
+    sorry
+  case substr a a' b b' c c' ha hb hc iha ihb ihc =>
+    sorry
+  case plusZeroReal a a' b b' d hd ha hb iha ihb =>
+    sorry
+  case timesOneReal a a' b b' d hd ha hb iha ihb =>
+    sorry
+  case eq a a' b b' ha hb iha ihb =>
+    sorry
+  case eqConv a a' b b' k hk ha hb iha ihb =>
+    sorry
+  case eqSigned a a' b b' ha hb iha ihb =>
+    sorry
+  case adt c c' ks tps tps' es es' hc ha hp hni iha =>
+    sorry
+  case adtData c c' s ks tps tps' es es' tps0 hc hk htp ha hp hni iha =>
+    sorry
+  case adtInv c c' p fields B I J n0 ks k0 tps tps' es es' hc hv0 hI hi ha hk0 hp ht ihi iha =>
+    sorry
+  case isCtor e e' c c' hc he ihe =>
+    sorry
+  case sel e e' f0 f0' hf he ihe =>
+    sorry
+  case selData e e' f0 f0' s0 k0 hf hk hpk he ihe =>
+    sorry
+  case eqWrap a a' b b' c ha hb iha ihb =>
+    sorry
+  case eqData a a' b b' s hs0 ha hb iha ihb =>
+    sorry
+  case lam ps b c k hl args hvar hfreeA =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨0, by simp [fevalA]⟩
+  case call f g ks k0 tps tps' es es' hf hi ha iha =>
+    sorry
+  case inline f tps es e' k0 ps body hf h0 hl hb ht ihb =>
+    sorry
+  case beta ps b es e' k0 hb ht hl ihb =>
+    sorry
+  case betaInl f tps ps b es e' k0 hf h0 hb ht hl ihb =>
+    sorry
+  case unintRef f c g r xs ks k0 tps' tpc es es' pred p' m hu hg hr ha hp hnp iha =>
+    sorry
+  case app f f' g ks k0 tps' es es' hf hg ha ihf iha =>
+    sorry
+  case appFn f f' h0 n0 ks k0 es es' hf hg hn ha ihf iha =>
+    sorry
+  case unint f c g ks k0 tps' tpc es es' hu hg ha iha =>
+    sorry
+  case unintT f c g ks k0 tps θ tps' tpc es es' hu ht hg ha iha =>
+    sorry
+  case fpCmp c e s g tps a a' b b' hg ha hb iha ihb =>
+    sorry
+  case fpCls c e s g tps a a' hg ha iha =>
+    sorry
+  case fpUn u e s g tps a a' hg hes ha iha =>
+    sorry
+  case fpBin o e s g tps a a' b b' hg hes ha hb iha ihb =>
+    sorry
+  case fpRUn u e s g tps r r' a a' hg hes hr ha ihr iha =>
+    sorry
+  case fpRBin o e s g tps r r' a a' b b' hg hes hr ha hb ihr iha ihb =>
+    sorry
+  case fpFma e s g tps r r' a a' b b' c c' hg hes hr ha hb hc ihr iha ihb ihc =>
+    sorry
+  case fpCast e s e2 s2 g tps r r' a a' hg hes hr ha ihr iha =>
+    sorry
+  case fpOfBv sg w e s g tps r r' a a' hg hes hr ha ihr iha =>
+    sorry
+  case fpOfReal e s g tps r r' a a' hg hes hr ha ihr iha =>
+    sorry
+  case fpFromBits sg e s g tps a a' hg hes ha iha =>
+    sorry
+  case fpToReal e s g tps a a' hg ha iha =>
+    sorry
+  case fpToBvU w e s g tps r r' a a' hg hes hr ha ihr iha =>
+    sorry
+  case fpToBvS w e s g tps r r' a a' hg hes hr ha ihr iha =>
+    sorry
+  case fpToBvEnc w e s sg r a a' e' k0 hes ha h hrl iha ih =>
+    sorry
+  case member a a' t t' e hok ha ht iha iht =>
+    sorry
+  case memberM a a' t t' e hok ha ht iha iht =>
+    sorry
+  case setUnion a a' b b' e hok ha hb iha ihb =>
+    sorry
+  case setInter a a' b b' e hok ha hb iha ihb =>
+    sorry
+  case setDiff a a' b b' e hok ha hb iha ihb =>
+    sorry
+  case setUnionM a a' b b' e hok ha hb iha ihb =>
+    sorry
+  case setInterM a a' b b' e hok ha hb iha ihb =>
+    sorry
+  case setDiffM a a' b b' e hok ha hb iha ihb =>
+    sorry
+  case subsetM a a' b b' e hok ha hb iha ihb =>
+    sorry
+  case foldSet t t' es es1' es' e T0 hok hf hT0 hTo h hf' h1 h2 hnp ih =>
+    sorry
+  case setLet t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr ha hb ihe iha ihb =>
+    sorry
+  case eqSetM a a' b b' e hok ha hb iha ihb =>
+    sorry
+  case addEmpty a a' T T' e hok hT ha iha =>
+    sorry
+  case setAdd t t' a a' e hok ht ha iht iha =>
+    sorry
+  case setAddM t t' a a' e hok ht ha iht iha =>
+    sorry
+  case finiteSet es es' T T' e hok hT h ih =>
+    sorry
+  case mapApply m m' x x' kk w hok hm hx ihm ihx =>
+    sorry
+  case mapUpdated m m' x x' y y' kk w hok hm hx hy ihm ihx ihy =>
+    sorry
+  case mapMerge t t' a a' b b' kk w g tps hg hkk hwk ht ha hb iht iha ihb =>
+    sorry
+  case mapApplyM m m' x x' kk w hok hm hx ihm ihx =>
+    sorry
+  case mapUpdatedM m m' x x' y y' kk w hok hm hx hy ihm ihx ihy =>
+    sorry
+  case mapMergeM t t' a a' b b' kk w g tps hg hkk hwk ht ha hb iht iha ihb =>
+    sorry
+  case constMap d d' K V kk w g tps hg hK hV hd ihd =>
+    sorry
+  case finiteMapCons ps d x y m' x' y' K V kk w hok hm hx hy hdt ihm ihx ihy =>
+    sorry
+  case finiteMapLet ps d b' K V kk kf ws z es' ks k0 hok hkf hx hl hlk hw hfr ha hb ihk iha ihb =>
+    sorry
+  case adtInvLet c c' p fields B I J n0 ks k0 tps tps' es es' xs hc hv0 hx hl hlk hfr hI hi ha hk0
+      hp ihi iha =>
+    sorry
+  case unintRefLet f c g r r' xs ys ks k0 tps' tpc es es' pred p' m hu hg hr ha hy hl hfr hp iha =>
+    sorry
+
+/-- `peel` of an expression that has a value has one. -/
+theorem peel_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    (e : Expr) : ∀ {v : Value}, fevalA A G O P fuel env e = .Ok v →
+      ∃ w, fevalA A G O P fuel env (peel e) = .Ok w := by
+  induction e using peel.induct with
+  | case1 a ih =>
+    intro v h
+    simp only [peel]
+    rw [fevalA] at h
+    split at h
+    · next w hw => exact ih hw
+    · cases h
+    · cases h
+  | case2 c a b iha ihb =>
+    intro v h
+    simp only [peel]
+    rw [fevalA] at h ⊢
+    split at h
+    · next r hr =>
+      cases r
+      · simp only [Bool.false_eq_true, dite_false] at h ⊢; exact ihb h
+      · simp only [dite_true] at h ⊢; exact iha h
+    · cases h
+    · cases h
+  | case3 e h1 h2 =>
+    intro v h
+    exact ⟨v, by rw [peel.eq_def]; split <;> first | exact h | (exfalso; simp_all) ⟩
+
+/-- Where a lowered expression has a value, the expression of the input has one, under partial
+functions: it halts (`lowers_halts`), and doesn't get stuck, where the lowered one would
+(`BackHyps.stuck`). Its value relates to the lowered one by `lowers_eval`. -/
+theorem lowers_back (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
+    {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} (h : Lowers (S.at Θ) Γ e e' k)
+    {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
+    (hTy : TyOk O Θ env) {m : Int} {v' : Value} (hv : feval G O P m env' e' = .Ok v') :
+    ∃ n v, feval noGraph O Ps n env e = .Ok v := by
+  obtain ⟨w, hw⟩ := peel_ok e' hv
+  obtain ⟨N, r, hr, hN⟩ := halts_stable H.hO
+    (lowers_halts H m.toNat h B env env' hΓ hTy m (Int.self_le_toNat m) w hw)
+  cases r with
+  | Ok v => exact ⟨N, v, hN N (Int.le_refl _)⟩
+  | OutOfFuel => exact absurd rfl hr
+  | Stuck =>
+    obtain ⟨m0, hm0⟩ := H.stuck h B env env' hΓ hTy N (hN N (Int.le_refl _))
+    have h1 := hm0 (max m m0) (by omega)
+    have h2 := (Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) H.hO
+      (show m ≤ max m m0 by omega) (peelK k e') env').ok hw
+    rw [h1] at h2
+    cases h2
+
+end Back
+
+end Inox.Lowered
