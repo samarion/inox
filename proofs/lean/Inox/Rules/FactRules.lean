@@ -485,7 +485,7 @@ theorem eqInstOfCall?_sound {G : Graph} {O : Oracle} {P : Program} {D : List Dat
       rw [hs]
       refine hgood.2 fun s hs hfor => ?_
       obtain ⟨s', hs', us, vs, hl, hus, hvs, n, v, hres⟩ := hC
-      obtain ⟨-, body, hbody, _, _, hterm2⟩ := hfor
+      obtain ⟨-, _, body, hbody, _, _, hterm2⟩ := hfor
       have hhead : smtHead c = .UConst (nm s'.name) (s'.toDef D).ty := by
         rw [hl, smtHead_spine]; rfl
       have hargs : smtArgs c = us := by
@@ -538,6 +538,11 @@ def pureRefPredB (eqSyms : List Id) : List Id → Expr → Bool
     tps.isEmpty && eqSyms.contains f && args.all (pureRefPredB eqSyms bound)
   | _, _ => false
 
+/-- The equation `e` is that of a function of the program with the body read from it, and its
+function checks no result: its calls get the values of its body. -/
+def EqBodyP (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : Equation) : Prop :=
+  EqBody G P D S e ∧ e.refs = []
+
 /-- Loops down from `init` to a closed subset of `funEqs` equations whose bodies lie in
 `pureRefPredB`. -/
 def pureEqSymsLoop (eqs : List Equation) : Nat → List Id → List Id
@@ -545,7 +550,7 @@ def pureEqSymsLoop (eqs : List Equation) : Nat → List Id → List Id
   | n + 1, syms =>
     let next := syms.filter fun f =>
       eqs.any fun e =>
-        (sigOf e).name == f && !(sigOf e).prop &&
+        (sigOf e).name == f && (!(sigOf e).prop && e.refs.isEmpty) &&
           pureRefPredB syms ((sigOf e).params.map Prod.fst) (bodyOf e)
     if next.length == syms.length then syms else pureEqSymsLoop eqs n next
 
@@ -660,7 +665,7 @@ def adtInvFunOkB (D : List Data) (S : List Sig) (Rf : List Refinement) (eqs : Li
     eqSyms.contains invId &&
     match (sigOf e).params with
     | [(x0, .ADTType a' [])] =>
-      a' == a &&
+      a' == a && e.refs.isEmpty &&
       d.ctors.all fun (c, fs) => symInvOkB D S Rf eqSyms invId a x0 c fs 32 (bodyOf e)
     | _ => false
   | _, _, _ => false
@@ -827,7 +832,7 @@ private theorem mem_filter_length_eq {α : Type _} (p : α → Bool) :
 
 theorem pureEqSymsLoop_spec {eqs : List Equation} :
     ∀ n syms f, f ∈ pureEqSymsLoop eqs n syms →
-      ∃ e ∈ eqs, (sigOf e).name = f ∧ (sigOf e).prop = false ∧
+      ∃ e ∈ eqs, (sigOf e).name = f ∧ ((sigOf e).prop = false ∧ e.refs = []) ∧
         pureRefPredB (pureEqSymsLoop eqs n syms) ((sigOf e).params.map Prod.fst) (bodyOf e) = true
   | 0, _, f, hf => by simp [pureEqSymsLoop] at hf
   | n + 1, syms, f, hf => by
@@ -835,7 +840,8 @@ theorem pureEqSymsLoop_spec {eqs : List Equation} :
     split at hf
     · next hlen =>
       have hmem := mem_filter_length_eq _ (beq_iff_eq.mp hlen) f hf
-      simp only [List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hmem
+      simp only [List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq,
+        List.isEmpty_iff] at hmem
       obtain ⟨e, he, ⟨rfl, hprop⟩, hp⟩ := hmem
       exact ⟨e, he, rfl, hprop, by simp [hlen, hp]⟩
     · next hne =>
@@ -843,7 +849,7 @@ theorem pureEqSymsLoop_spec {eqs : List Equation} :
       simpa [hne] using ih
 
 theorem pureEqSyms_spec {eqs : List Equation} {f : Id} (hf : f ∈ pureEqSyms eqs) :
-    ∃ e ∈ eqs, (sigOf e).name = f ∧ (sigOf e).prop = false ∧
+    ∃ e ∈ eqs, (sigOf e).name = f ∧ ((sigOf e).prop = false ∧ e.refs = []) ∧
       pureRefPredB (pureEqSyms eqs) ((sigOf e).params.map Prod.fst) (bodyOf e) = true :=
   pureEqSymsLoop_spec _ _ f hf
 
@@ -896,7 +902,7 @@ private theorem lookup_var_env_bind_eq {vars1 vars2 : List Binding} {x : Id} {v 
 
 private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} {eqs : List Equation} {eqSyms : List Id}
-    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBody G P D S e ∧
+    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
     {k : Nat}
     (ihK : ∀ (fuel : Int) (e : Expr) (env1 env2 : Env) (bound : List Id),
@@ -910,9 +916,9 @@ private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Progr
   by_cases hf0 : fuel ≤ 0
   · rw [Inox.Semantics.call]; simp only [hf0, ↓reduceDIte]
     rw [fcallA]; simp only [hf0, ↓reduceDIte]
-  · obtain ⟨e, -, rfl, hEB, hpure⟩ := hEq f hf
+  · obtain ⟨e, -, rfl, ⟨hEB, hre⟩, hpure⟩ := hEq f hf
     obtain ⟨_, hbody, _, _, _, _⟩ := hEB
-    obtain ⟨hG, hlu⟩ := hbody
+    obtain ⟨hG, hlu⟩ := hasBody_of_refs hbody (refsOf_eq_nil hre)
     cases P with
     | Program fs cs ss is eqsP ft =>
       dsimp only at hlu
@@ -1171,7 +1177,7 @@ private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} {O : Oracle} {P : 
 
 private theorem eval_eq_feval_pure_Aux {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} {eqs : List Equation} {eqSyms : List Id}
-    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBody G P D S e ∧
+    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true) :
     ∀ (k s : Nat) (fuel : Int) (e : Expr) (env1 env2 : Env) (bound : List Id),
       fuel.toNat ≤ k → sizeOf e ≤ s →
@@ -1193,7 +1199,7 @@ private theorem eval_eq_feval_pure_Aux {A : Asm} {G : Graph} {O : Oracle} {P : P
 
 theorem eval_eq_feval_pure {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} {eqs : List Equation} {eqSyms : List Id}
-    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBody G P D S e ∧
+    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
     {fuel : Int} {e : Expr} {env1 env2 : Env} {bound : List Id}
     (hp : pureRefPredB eqSyms bound e = true)
@@ -1210,7 +1216,7 @@ private theorem hasTy_bool_of_infer {D : List Data} {S : List Sig} (hD : DataOk 
 private theorem eval_pure_bool_value {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : FoData D) {eqs : List Equation} {eqSyms : List Id}
-    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBody G P D S e ∧
+    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
     {E : Env} {y : Id} {A : Ty} {v w : Value} {pred : Expr} {fuel : Int}
     (hvA : HasV D v A) (hpure : pureRefPredB eqSyms [y] pred = true)
@@ -1248,7 +1254,7 @@ theorem refinement_eval_true {G : Graph} {O : Oracle} {P : Program} {D : List Da
     {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : FoData D)
     {eqs : List Equation} {eqSyms : List Id}
-    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBody G P D S e ∧
+    (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
       pureRefPredB eqSyms ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
     {M : SmtModel} (hwf : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {E : Env} {v : Value} {y : Id} {A : Ty} {pred : Expr} {u : SmtTerm}
@@ -1870,8 +1876,8 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
     {invId a x0 : Id} {d : Data} {eInv : Equation}
     (hDc : dataCheck D = true) (hda : findData D a = some d)
     (heInv : eInv ∈ eqs) (heName : (sigOf eInv).name = invId)
-    (heParams : (sigOf eInv).params = [(x0, .ADTType a [])])
-    (hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBody G P D S e ∧
+    (heParams : (sigOf eInv).params = [(x0, .ADTType a [])]) (hreInv : eInv.refs = [])
+    (hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
       pureRefPredB (pureEqSyms eqs) ((sigOf e).params.map Prod.fst) (bodyOf e) = true)
     (hCtors : ∀ c fs, (c, fs) ∈ d.ctors →
       symInvOkB D S Rf (pureEqSyms eqs) invId a x0 c fs 32 (bodyOf eInv) = true) :
@@ -2184,7 +2190,7 @@ private theorem adtInv_sound_aux {G : Graph} {O : Oracle} {P : Program} {D : Lis
     obtain ⟨nB, hnB⟩ := hSymLemma 32 (bodyOf eInv) hsym
     have hEBinv := hEB eInv heInv
     obtain ⟨_, hbody, _, _, _, _⟩ := hEBinv
-    obtain ⟨hG, hluFn⟩ := hbody
+    obtain ⟨hG, hluFn⟩ := hasBody_of_refs hbody (refsOf_eq_nil hreInv)
     rw [heName] at hG hluFn
     simp only [heParams, List.map] at hluFn
     cases P with
@@ -2241,20 +2247,20 @@ theorem adtInv_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     obtain ⟨hsProp, hsPars, hsRet⟩ := isAdt1Sig_spec hs1
     split at hrest
     · next x0 a' hparsE =>
-      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hrest
-      obtain ⟨rfl, hCtors⟩ := hrest
+      simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.isEmpty_iff] at hrest
+      obtain ⟨⟨rfl, hreInv⟩, hCtors⟩ := hrest
       obtain ⟨hsS, hsName⟩ := findSig_spec hs
       have heMem := List.mem_of_find?_eq_some heInv
       have heName : (sigOf eInv).name = invId := by
         have hp := List.find?_some heInv
         simpa [beq_iff_eq] using hp
-      have hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBody G P D S e ∧
+      have hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
           pureRefPredB (pureEqSyms eqs) ((sigOf e).params.map Prod.fst) (bodyOf e) = true := by
         intro f hf
-        obtain ⟨e, he, hn, _, hp⟩ := pureEqSyms_spec hf
-        exact ⟨e, he, hn, hEB e he, hp⟩
+        obtain ⟨e, he, hn, ⟨_, hre⟩, hp⟩ := pureEqSyms_spec hf
+        exact ⟨e, he, hn, ⟨hEB e he, hre⟩, hp⟩
       refine ⟨s, hsS, hsName, hsProp, hsPars, hsRet, fun v hvA hDet => ?_⟩
-      obtain ⟨n, hn⟩ := adtInv_sound_aux hO hTW hty hS hP hpw hEB hDc hda heMem heName hparsE hEq
+      obtain ⟨n, hn⟩ := adtInv_sound_aux hO hTW hty hS hP hpw hEB hDc hda heMem heName hparsE hreInv hEq
         (fun c fs hcf => hCtors (c, fs) hcf) (sizeOf v) v (Nat.le_refl _) hvA hDet
       exact ⟨n, hn n (Int.le_refl _)⟩
     · cases hrest
@@ -2457,11 +2463,11 @@ theorem adtFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Dat
       cases hdc : dataCheck D <;> simp_all
     have hD : DataOk D := dataOk_of_check hDc
     have hF : FoData D := foData_of_check hDc
-    have hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBody G P D S e ∧
+    have hEq : ∀ f ∈ pureEqSyms eqs, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G P D S e ∧
         pureRefPredB (pureEqSyms eqs) ((sigOf e).params.map Prod.fst) (bodyOf e) = true := by
       intro f hf
-      obtain ⟨e, he, hn, _, hp⟩ := pureEqSyms_spec hf
-      exact ⟨e, he, hn, hEB e he, hp⟩
+      obtain ⟨e, he, hn, ⟨_, hre⟩, hp⟩ := pureEqSyms_spec hf
+      exact ⟨e, he, hn, ⟨hEB e he, hre⟩, hp⟩
     have hTy := hTy_of_adtOk hbound hAdt htyped
     have ht' := List.mem_eraseDups.mp ht
     obtain ⟨info, hinfo, hmem⟩ := List.mem_flatMap.mp ht'

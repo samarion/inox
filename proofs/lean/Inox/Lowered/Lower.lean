@@ -74,6 +74,14 @@ def anyAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Exp
     let es' ← anyAll rec es
     pure (e' :: es')
 
+/-- The propositions `es`, each lowered by `rec` at its kind (`propK`). -/
+def propAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Expr)
+  | [] => some []
+  | e :: es => do
+    let e' ← atK (rec e) (propK e)
+    let es' ← propAll rec es
+    pure (e' :: es')
+
 /-- The negations of `es`, lowered by `rec` at any kind. -/
 def negAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Expr)
   | [] => some []
@@ -1020,6 +1028,18 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let p' ← atK (lower S lc n Γ p) (propK p)
       let (a', k) ← lower S lc n Γ a
       pure (.PropAssume p' a', k)
+    | .PropNot a => un1 (lower S lc n Γ a) (propK a) .PropNot .any
+    | .PropImplies a b =>
+      bin2 (lower S lc n Γ a) (lower S lc n Γ b) (propK a) (propK b) .PropImplies .any
+    | .PropEquals a b =>
+      bin2 (lower S lc n Γ a) (lower S lc n Γ b) (propK a) (propK b) .PropEquals .any
+    | .PropIf c a b => do
+      let c' ← atK (lower S lc n Γ c) (propK c)
+      let a' ← atK (lower S lc n Γ a) (propK a)
+      let b' ← atK (lower S lc n Γ b) (propK b)
+      pure (.PropIf c' a' b', .any)
+    | .PropAnd es => (propAll (lower S lc n Γ) es).map fun es' => (.PropAnd es', .any)
+    | .PropOr es => (propAll (lower S lc n Γ) es).map fun es' => (.PropOr es', .any)
     | _ => none
 
 end Inox.Lowered

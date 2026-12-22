@@ -1062,11 +1062,21 @@ structure Equation where
   /-- the names of the constants of the body that are variables and not functions of no
   parameters: the variables of the query that the body of a lambda captures -/
   locals : List String := []
+  /-- the checks of the refinements of the result of the function, innermost first: the variable
+  of the result and the predicate, a term of the parameters and of that variable. A call of the
+  function checks that its result satisfies them (`Inox.Bridge.wrapRefs`). -/
+  refs : List (SmtEval.native_String × Term) := []
 
 /-- The arguments of a call, if it is one. -/
 def callArgs : Term → Option (List Term)
   | .Apply f a => (callArgs f).map (· ++ [a])
   | .UConst _ _ => some []
+  | _ => none
+
+/-- The function of a call, if it is one. -/
+def headOf : SmtTerm → Option SmtEval.native_String
+  | .Apply f _ => headOf f
+  | .UConst f _ => some f
   | _ => none
 
 /-- The defining equation that `t` is, if it is `(= (f x1 … xn) body)`, where `f` and each
@@ -1147,16 +1157,33 @@ def keepsB (eqs : List Equation) (s : SmtEval.native_String) (T : SmtType) : Boo
 
 /-- The declarations of the clauses, followed by those of the templates' script that declare names
 they don't, and one `assume` per defining equation. -/
-def equationText (checked : Checked) (extra : List Sexp := []) : String :=
+def equationDecls (checked : Checked) (extra : List Sexp := []) : List Sexp :=
   let decls := declarations checked ++ extra
   let names : Std.HashSet String :=
     Std.HashSet.ofList (decls.flatMap fun c => (declaredNames c).getD [])
   let ofTemplates := checked.templateScript.filter fun c => match declaredNames c with
     | some ns => !ns.isEmpty && ns.all (!names.contains ·)
     | none => false
+  decls ++ ofTemplates
+
+def equationText (checked : Checked) (extra : List Sexp := []) : String :=
   let assumes := checked.sources.zipIdx.map fun (c, i) =>
     Sexp.expr [.atom "assume", .atom s!"inox.source.{i}", c]
-  "\n".intercalate ((decls ++ ofTemplates ++ assumes).map text) ++ "\n"
+  "\n".intercalate ((equationDecls checked extra ++ assumes).map text) ++ "\n"
+
+/-- The name that Logos reads the symbol `f` declared by `decls` with: `@u.i` for the `i`-th
+declared one. -/
+def logosName (decls : List Sexp) (f : String) : String := Id.run do
+  let mut i := 0
+  let mut out := f
+  for c in decls do
+    match c with
+    | .expr (.atom "declare-const" :: .atom n :: _)
+    | .expr (.atom "declare-fun" :: .atom n :: _) =>
+      i := i + 1
+      if n == f then out := s!"@u.{i}"
+    | _ => pure ()
+  return out
 
 /-- The function `f` that the defining equation `(= (f x…) body)` or `(= f body)` is that of. -/
 def sourceHead : Sexp → Option String
@@ -1276,12 +1303,37 @@ def equations (checked : Checked) : List Equation :=
       if checked.query.any fun q => heads.any (mentionsAtomS · q) then ([], [])
       else (srcs, (readFrom srcs dropAssumes).getD [])
   let read (f : Sexp → Sexp) : List Equation := (readFrom readable f).getD []
-  if checked.sources.any hasAssume then
+  let eqs := if checked.sources.any hasAssume then
     let marked := read markAssumes
     if marked.length = plain.length then
       List.zipWith (fun e m => { e with source := some m.term }) plain marked
     else plain
   else plain
+  -- the checks of the refined results (`Checked.resultChecks`), read with the declarations of the
+  -- variables of the results; a function whose checks don't read checks nothing
+  let checks : List (SmtEval.native_String × List (SmtEval.native_String × Term)) :=
+    let (_, decls) := liftSources (declarations checked) readable
+    checked.resultChecks.filterMap fun (f, sort, cs) =>
+      -- the variables of the result are declared last, so that the other symbols have the names
+      -- that they have in the equations
+      let ck := { checked with
+        sources := cs.map (·.2)
+        templateScript := checked.templateScript ++
+          cs.map fun (y, _) => Sexp.expr [.atom "declare-fun", .atom y, .expr [], sort] }
+      let all := equationDecls ck decls
+      match parseProof (equationText ck decls) with
+      | .ok (terms, _) =>
+        if terms.length == cs.length then
+          some ((logosName all f).toList.map Char.toNat,
+            List.zipWith (fun (y, _) t => ((logosName all y).toList.map Char.toNat, t)) cs terms)
+        else none
+      | .error _ => none
+  if checks.isEmpty then eqs
+  else eqs.map fun e => match e.term with
+    | .Apply (.Apply (.UOp .eq) call) _ => match headOf (__eo_to_smt call) with
+      | some f => { e with refs := (checks.lookup f).getD [] }
+      | none => e
+    | _ => e
 
 /-- The equations of the applications of the lambdas of a certificate to their parameters, which
 their dispatch function states, read as `equations` reads those of the functions. -/
@@ -1761,23 +1813,41 @@ def statedCounterexample (names : Std.HashSet SmtEval.native_String) (fresh : Li
     if others && skolemB k (abstractConst k ψ) ψ then some (k, abstractConst k ψ) else none
   | none => none
 
-/-- The steps `fresh` with, before each definition `(=> g (= c u))` of a local symbol `c` of the
-counterexamples `cs` of quantifiers, a step that makes the constant `k` of `u` a counterexample of
-the quantifier of which `u` is the instance at `k` (`statedCounterexample`), if it can be fresh there.
+/-- The steps `fresh` with, for each counterexample `(c, k, q, ψ)` of a quantifier, a step that
+makes the constant `k` a counterexample of the quantifier `q` of which `ψ` is the instance at `k`
+(`statedCounterexample`): as early as the steps before it define every other symbol that its
+clause mentions and some step defines, and before the definition of `c` and before the first
+step that mentions `k`, if it can be fresh there.
 Nothing relies on this: the check decides it. -/
-def withSkolems (base : List Term) (cs : List (Term × Term × Term)) (fresh : List Step) :
+def withSkolems (base : List Term) (cs : List (Term × Term × Term × Term)) (fresh : List Step) :
     List Step := Id.run do
   let mut names := addClauseNames {} base
   let mut out : Array Step := #[]
+  -- the number of steps still to come that define each symbol
+  let mut later : Std.HashMap Nat Nat := {}
   for st in fresh do
-    if let .defineGuarded c _ u := st then
-      if let some (_, k, q) := cs.find? (·.1 == c) then
-        let sk := Step.skolem k q (Instantiate.unguard u)
-        if freshB sk names then
-          out := out.push sk
-          names := addClauseNames names sk.clauses
+    if let some i := constNumber st.const then later := later.insert i (later.getD i 0 + 1)
+  let mut pending := cs.map fun (c, k, q, ψ) =>
+    (c, k, Step.skolem k q ψ, ((Step.skolem k q ψ).clauses.foldl uconsts {}).erase
+      ((constNumber k).getD 0))
+  for st in fresh do
+    let mut rest := []
+    for p@(c, k, sk, others) in pending do
+      let ready := others.toList.all fun i => (later.getD i 0) == 0
+      let due := st.const == c || st.clauses.any fun t => (constTerms [] t).contains k
+      if ready && freshB sk names then
+        out := out.push sk
+        names := addClauseNames names sk.clauses
+      else if !due then
+        rest := p :: rest
+    pending := rest.reverse
+    if let some i := constNumber st.const then later := later.insert i (later.getD i 0 - 1)
     out := out.push st
     names := addClauseNames names st.clauses
+  for (_, _, sk, _) in pending do
+    if freshB sk names then
+      out := out.push sk
+      names := addClauseNames names sk.clauses
   return out.toList
 
 /-- The definitions `(= c l)` of the variables `c` of the lambdas of the equations `lams` that the
@@ -1950,10 +2020,22 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let queryNames := addClauseNames {}
       (terms.take nq ++ completeTerms ++ rest.drop (nrules + nc + ndefs.sum))
     let statedSkolems := checked.skolems.map (·.filterMap fun k => numbers.get? (text k))
-    let sks := (cxDefsAt counts ruleTerms).filterMap fun (i, c, u, _) =>
-      (match statedSkolems[i]? with
+    -- the instance is read with the definitions of the local symbols of its body in place
+    -- (`closeAll`, `closeDefs`), such as those of a short-circuit encoding of its body, whose
+    -- symbols are only defined on their paths
+    let closed := closeAll cxs
+    -- the counterexample of a rule is defined by its first clause, of the instance: the others
+    -- define the local symbols of the paths of its body, which aren't counterexamples
+    let cxAt := cxDefsAt counts ruleTerms
+    let cxFirst := cxAt.filter fun e => (cxAt.find? (·.1 == e.1)).map (·.2.1) == some e.2.1
+    let sks := cxFirst.filterMap fun (i, c, u, _) =>
+      let tryAt (u : Term) := match statedSkolems[i]? with
         | some [n] => statedCounterexample queryNames fresh n u
-        | _ => none).map fun (k, q) => (c, k, q)
+        | _ => none
+      let uc := closeDefs defs 8 ((closed.lookup c).getD u)
+      match tryAt u with
+      | some (k, q) => some (c, k, q, Instantiate.unguard u, true)
+      | none => (tryAt uc).map fun (k, q) => (c, k, q, Instantiate.unguard uc, false)
     -- the instance at a counterexample where the evaluation of its body may fail holds unless it
     -- fails, `(=> tp (or body f))`, with a failure literal `f` that a definition `(=> g (= f m))`
     -- under the guard `g` of the instance defines: the source expressions have `m`, with `g` true,
@@ -2110,7 +2192,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let falses := unreachedDefs fresh defs unreached
     let facts := facts ++ cyclic ++ strict
     .ok { assums := [], base,
-          fresh := withSkolems base sks
+          fresh := withSkolems base (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
             (addDefinitions eqs base fresh (defs ++ copies ++ falses)),
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
@@ -2129,8 +2211,10 @@ def termStepsOfW (checked : Checked) (terms : List Term)
             (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++
             strict.map fun _ => none,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
-          skolems := sks.filterMap fun (c, k, q) => (cxs.find? (·.1 == c)).map fun (_, u, _) =>
-            (c, k, q, Instantiate.unguard u) }
+          -- those of the instances read with their definitions in place are only steps: their
+          -- counterexamples are fresh, and no source expression has their instances
+          skolems := (sks.filter (·.2.2.2.2)).filterMap fun (c, k, q, _) =>
+            (cxs.find? (·.1 == c)).map fun (_, u, _) => (c, k, q, Instantiate.unguard u) }
 
 /-- `termStepsOfW` with what it reads of the certificate (its equations, the marked reading of its
 clauses, its unconstrained symbols and the equations of its lambdas) read from `checked`. -/

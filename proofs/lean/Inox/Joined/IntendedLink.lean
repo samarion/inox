@@ -1210,7 +1210,7 @@ structure LinkChecks (qOk : Inox.Semantics.Expr → Bool) (R : InputRead)
         L.mg.any (fun m => m.h == x.1.name || m.c == x.1.name)) ||
         L.cs.any (·.1 == x.1.name)) || L.fps.any (·.1 == x.1.name) || L.lf.any (·.1 == x.1.name) ||
         ((Inox.Bridge.kind (Inox.Bridge.dataOf r) x.1.ret).isSome &&
-          Inox.Bridge.infer (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) x.1.params x.2 ==
+          Inox.Bridge.infer (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) x.1.params (Inox.Bridge.splitRefs x.2).2 ==
             Inox.Bridge.kind (Inox.Bridge.dataOf r) x.1.ret)) = true
   vars : R.vars.all (fun p =>
       isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
@@ -1783,7 +1783,7 @@ theorem funs_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
           | FunDef g0 tp' ps' _ _ b' =>
             simp only [hf1, hf2, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hfc
             rcases hfc with ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hlen1⟩, hlen2⟩, hbody⟩
-            refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody⟩
+            refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody (paramsCtx_fresh _ _ _)⟩
             · exact ⟨_, _, hf1⟩
             · exact ⟨_, _, hf2⟩
 
@@ -1810,7 +1810,7 @@ theorem rfuns_intended {qOk : Inox.Semantics.Expr → Bool} {R : InputRead}
         | FunDef g0 tp' ps' _ _ b' =>
           simp only [hf1, hf2, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hfc
           rcases hfc with ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hlen1⟩, hlen2⟩, hbody⟩
-          refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody⟩
+          refine ⟨tp, ps, ps', b, b', ?_, ?_, hnd, hlen1, hlen2, funBodyCheck_sound hbody (paramsCtx_fresh _ _ _)⟩
           · exact ⟨_, _, hf1⟩
           · exact ⟨_, _, hf2⟩
 
@@ -2886,7 +2886,7 @@ private structure LinkCheckParts (R : InputRead) (r : Inox.TermSteps) (L : Link)
        L.mg.any (fun m => m.h == p.1.name || m.c == p.1.name)) ||
        L.cs.any (·.1 == p.1.name)) || L.fps.any (·.1 == p.1.name) || L.lf.any (·.1 == p.1.name) ||
        (Inox.Bridge.kind (Inox.Bridge.dataOf r) p.1.ret).isSome &&
-         (Inox.Bridge.infer (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) p.1.params p.2 ==
+         (Inox.Bridge.infer (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r) p.1.params (Inox.Bridge.splitRefs p.2).2 ==
            Inox.Bridge.kind (Inox.Bridge.dataOf r) p.1.ret)) = true
   dataMap : dataMapOk R.ctors R.sorts (L.sig R).ctors (Inox.Bridge.dataOf r) L.μ = true
   ψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true
@@ -3224,7 +3224,7 @@ private theorem has_notColl {T : Id → Option (Id × List Inox.Semantics.Ty × 
   | set _ _ _ | map _ _ _ _ _ _ | mmap _ _ _ _ _ _ => exact absurd hk id
   | code hc | fn hc => exact hCd _ _ hc
   | int _ | tupleNil | tupleCons _ _ | data _ _ | wrap _ | bool _ | bv _ | char _ | unit
-  | real _ | sbv _ | fp _ _ | rm _ | str _ => trivial
+  | real _ | sbv _ | fp _ _ | rm _ | str _ | tupd _ => trivial
 
 private theorem has_tuple_notColl {T : Id → Option (Id × List Inox.Semantics.Ty × List Inox.Lowered.LK)}
     {Cd : Id → Inox.Semantics.Value → Prop}
@@ -3430,7 +3430,7 @@ private theorem apps_graphTy_of_mem {O : Inox.Semantics.Oracle} {qOk : Inox.Sema
       p.1.app = false → p.1.fail = false →
       (linkIntendedGraph O R L p.1.name = none ∧
         Inox.Bridge.HasTy (Inox.Bridge.dataOf r) (Inox.Bridge.sigsR r)
-          p.1.params p.2 p.1.ret) ∨
+          p.1.params (Inox.Bridge.splitRefs p.2).2 p.1.ret) ∨
         @Inox.Bridge.GraphTy (mkTyping (linkHs R r L0)) Inox.Bridge.FunCodes.classes
           (linkIntendedGraph O R L) (Inox.Bridge.dataOf r) p.1 := by
   rw [hHs]
@@ -3651,7 +3651,7 @@ private theorem apps_graphTy_of_mem {O : Inox.Semantics.Oracle} {qOk : Inox.Sema
       simp only [linkIntendedGraph, Inox.Lowered.intendedGraph, happs_none, hlamsC_none,
         intendedBaseG, hυ_none, hmg1_none, hmg2_none, hcs_none, hfps_none, hlm_none]
     have hty := @Inox.Bridge.infer_sound (mkTyping (linkHs R r L)) Inox.Bridge.FunCodes.classes
-      (Inox.Bridge.dataOf r) hD hFo (Inox.Bridge.sigsR r) p.1.params p.2 k0 hinfer
+      (Inox.Bridge.dataOf r) hD hFo (Inox.Bridge.sigsR r) p.1.params (Inox.Bridge.splitRefs p.2).2 k0 hinfer
     rw [kind_ty hk0] at hty
     exact ⟨hg_none, hty⟩
 
@@ -6603,7 +6603,8 @@ theorem intended_link_model_base_empty {O : Oracle} (hO : O.Sound)
     · exact (linkChecks_of (intendedLinkCheckWith_parts hAt).1).gt
   exact intended_link_model_base hO hRsp hty hsrc hplain hlink htyped hft hfnT hit hTW hTQ
     (IntendedFunHyps.empty hlc hυ hlm hgf hlf)
-    (IntendedCodeHyps.of_fnT_empty hLfn hfnT hgt hψ hψr hwa) hTyWF
+    (IntendedCodeHyps.of_fnT_empty hLfn
+      (by rw [fnTCheck_interps]; exact hfnT) hgt hψ hψr hwa) hTyWF
 
 theorem intended_link_model_with {plain : Bool} {O : Oracle}
     (htrustF : IntendedInputTrustedWith plain O R r L0)

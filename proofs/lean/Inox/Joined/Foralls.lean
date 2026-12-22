@@ -2928,6 +2928,19 @@ def freeBodyRen (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
     | _ => none
   | none => none
 
+/-- The body of a function of the input without the checks of the refinements of its result,
+`let y = b in assume(p, y)` (`readInput`), which the functions of the certificate leave out. -/
+def peelResultRefs : Expr → Expr
+  | .Let y a (.Assume p (.Variable y')) => if y = y' then peelResultRefs a else .Let y a (.Assume p (.Variable y'))
+  | .Let y a (.PropAssume p (.Variable y')) =>
+    if y = y' then peelResultRefs a else .Let y a (.PropAssume p (.Variable y'))
+  | b => b
+
+/-- The program's variables that no parameter of a function is, where no parameter is a signed
+bit-vector, whose context entry isn't a variable. -/
+def paramsFresh (ps' : List Id) (ks : List LK) (x' : Id) : Bool :=
+  ks.all (fun k => !(k matches .sbv _)) && !ps'.contains x'
+
 /-- The body of the function of the program of Logos that the function `s` of the query, which
 no equation defines, is: the body of `freeBodyRen` where the body of the function of the input is
 lowered to it, and otherwise the lowering of that body (`lower`), with its lets inlined and its
@@ -2943,16 +2956,34 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
       if ps.length == s.params.length && ks.length == ps.length then
         let S := (L0.sig R).scope f tp
         let Γ := paramsCtx ps (s.params.map Prod.fst) ks
-        let low : Option Expr := match k with
+        -- the body with the checks of its result, else without them (`peelResultRefs`)
+        let lowAt (b : Expr) : Option Expr := match k with
           | .sbv w => match atK (lower S lc 1000 Γ b) (.bv true w) with
             | some (.BVUnsignedToSigned b') => some b'
             | _ => none
           | k => atK (lower S lc 1000 Γ b) k
+        -- the body with the check of its result as a let of a variable that no parameter is
+        -- (`letLetCheck`), else with the check inlined, else without it
+        let ps' := s.params.map Prod.fst
+        let y' : Id := match b with
+          | .Let y _ _ => if ps'.contains y then y ++ "$r" else y
+          | _ => ""
+        let lowLet : Option Expr := match b, k with
+          | .Let _ _ _, .sbv _ => none
+          | .Let y a c, _ =>
+            if paramsFresh ps' ks y' then do
+              let a' ← atK (lower S lc 1000 Γ a) k
+              let c' ← atK (lower S lc 1000 (bindCtx Γ y (some (.Variable y', k))) c) k
+              pure (.Let y' a' c')
+            else none
+          | _, _ => none
+        let low : Option Expr := lowLet <|> lowAt b <|> lowAt (peelResultRefs b)
         match freeBodyRen R L0 s with
         | some b' =>
           let ok := match k with
-            | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w)
-            | k => lowersCheck S 1000 Γ b b' k
+            | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w) ||
+                lowersCheck S 1000 Γ (peelResultRefs b) (.BVUnsignedToSigned b') (.bv true w)
+            | k => lowersCheck S 1000 Γ b b' k || lowersCheck S 1000 Γ (peelResultRefs b) b' k
           if ok then some b' else low <|> some b'
         | none => low
       else freeBodyRen R L0 s
@@ -3038,17 +3069,101 @@ def qdOf (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Bool :=
     Inox.Bridge.simpleDataN (Inox.Bridge.simpleNames (dataOf r)) (dataOf r) &&
     (Inox.Bridge.simpleNames (dataOf r)).contains s && (findData (dataOf r) s).isSome
 
+
+/-- Where its body without the checks of the refinements of its result is lowered to `b'`, so is
+the body: where the checks hold, the body has the value of the body without them. -/
+theorem lowers_of_peelResultRefs {S : LSig} {Γ : Id → Option (Expr × LK)} {b' : Expr} {k : LK} :
+    ∀ {b : Expr}, Lowers S Γ (peelResultRefs b) b' k → Lowers S Γ b b' k
+  | b, h => by
+    unfold peelResultRefs at h
+    split at h
+    · rename_i y a p y'
+      by_cases hy : y = y'
+      · subst hy
+        simp only [ite_true] at h
+        exact .letIn (lowers_of_peelResultRefs h) (.dropAssume (.var (by simp [bindCtx])))
+      · simpa [hy] using h
+    · rename_i y a p y'
+      by_cases hy : y = y'
+      · subst hy
+        simp only [ite_true] at h
+        exact .letIn (lowers_of_peelResultRefs h) (.dropPropAssume (.var (by simp [bindCtx])))
+      · simpa [hy] using h
+    · exact h
+
+/-- The variables of the program that the context `Γ` of a function's parameters doesn't
+mention, which a let of the program may bind: `x'` where `fresh x'`. -/
+def CtxFresh (Γ : Id → Option (Expr × LK)) (fresh : Id → Bool) : Prop :=
+  ∀ x', fresh x' = true → ∀ z e kz, Γ z = some (e, kz) → ∃ w, e = .Variable w ∧ w ≠ x'
+
+/-- The body of a function of the input lowered to the body of its function in the program, both
+checking their results: lets of the result whose values are lowered at a kind, the program's
+variable a fresh one, and whose bodies, the checks, are lowered. -/
+def letLetCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (fresh : Id → Bool) (b b' : Expr)
+    (k : LK) : Bool :=
+  match b, b' with
+  | .Let x a c, .Let x' a' c' =>
+    fresh x' && (k :: [LK.bool, .prim, .int, .any]).any fun ka =>
+      lowersCheck S 1000 Γ a a' ka &&
+        lowersCheck S 1000 (bindCtx Γ x (some (.Variable x', ka))) c c' k
+  | _, _ => false
+
+theorem letLetCheck_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {fresh : Id → Bool}
+    {b b' : Expr} {k : LK} (hfr : CtxFresh Γ fresh) (h : letLetCheck S Γ fresh b b' k = true) :
+    Lowers S Γ b b' k := by
+  unfold letLetCheck at h
+  split at h
+  · rename_i x a c x' a' c'
+    simp only [Bool.and_eq_true, List.any_eq_true] at h
+    obtain ⟨hf, ka, -, ha, hc⟩ := h
+    exact .letLet (hfr x' hf) ((lowers_sound _ 1000).1 _ _ _ _ ha)
+      ((lowers_sound _ 1000).1 _ _ _ _ hc)
+  · cases h
+
 /-- The body `b` is lowered to the body `b'` of the kind of the result `k`: a signed bit-vector
 to the unsigned bits of its signed view. -/
-def funBodyCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (b b' : Expr) : LK → Bool
-  | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w)
-  | k => lowersCheck S 1000 Γ b b' k
+def funBodyCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (b b' : Expr) (k : LK)
+    (fresh : Id → Bool := fun _ => false) : Bool :=
+  match k with
+  | .sbv w => lowersCheck S 1000 Γ b (.BVUnsignedToSigned b') (.bv true w) ||
+      lowersCheck S 1000 Γ (peelResultRefs b) (.BVUnsignedToSigned b') (.bv true w)
+  | k => lowersCheck S 1000 Γ b b' k || lowersCheck S 1000 Γ (peelResultRefs b) b' k ||
+      letLetCheck S Γ fresh b b' k
 
+/-- The body of a function of the input lowers to that of its function in the program, with the
+checks of its result where the program has them too, else without them. -/
 theorem funBodyCheck_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {b b' : Expr} {k : LK}
-    (h : funBodyCheck S Γ b b' k = true) : Lowers S Γ b b' k := by
+    {fresh : Id → Bool} (h : funBodyCheck S Γ b b' k fresh = true) (hfr : CtxFresh Γ fresh) :
+    Lowers S Γ b b' k := by
+  unfold funBodyCheck at h
   cases k
-  case sbv w => exact .sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h)
-  all_goals exact (lowers_sound _ 1000).1 _ _ _ _ h
+  case sbv w =>
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact .sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h)
+    · exact lowers_of_peelResultRefs (.sbvOf ((lowers_sound _ 1000).1 _ _ _ _ h))
+  all_goals
+    simp only [Bool.or_eq_true] at h
+    rcases h with (h | h) | h
+    · exact (lowers_sound _ 1000).1 _ _ _ _ h
+    · exact lowers_of_peelResultRefs ((lowers_sound _ 1000).1 _ _ _ _ h)
+    · exact letLetCheck_sound hfr h
+
+theorem paramsCtx_fresh (ps ps' : List Id) (ks : List LK) :
+    CtxFresh (paramsCtx ps ps' ks) (paramsFresh ps' ks) := by
+  intro x' hf z e kz hz
+  simp only [paramsFresh, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
+    List.contains_eq_any_beq, List.any_eq_false, beq_iff_eq] at hf
+  obtain ⟨hks, hx⟩ := hf
+  simp only [paramsCtx, Option.map_eq_some_iff] at hz
+  obtain ⟨⟨y, ky⟩, hl, he⟩ := hz
+  have hm := Inox.Lowered.mem_of_lookup hl
+  have hm' := List.of_mem_zip hm
+  have hyk := List.of_mem_zip hm'.2
+  cases ky with
+  | sbv w => have := hks _ hyk.2; simp at this
+  | _ =>
+    simp only [paramEntry, Prod.mk.injEq] at he
+    exact ⟨y, he.1.symm, fun hy => hx y hyk.1 hy.symm⟩
 
 /-- The function `f` of the input is lowered to the function `g` of `P`. -/
 def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) : Bool :=
@@ -3056,7 +3171,7 @@ def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) 
   | .Ok (.FunDef f0 tp ps _ _ b), .Ok (.FunDef g0 tp' ps' _ _ b') =>
     f0 == f && g0 == g && tp'.isEmpty && decide ps'.Nodup &&
       ps.length == ks.length && ps'.length == ks.length &&
-      funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks) b b' k
+      funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks) b b' k (paramsFresh ps' ks)
   | _, _ => false
 
 /-- The fields `fs'` are those of `F` of the fields `fs`, position by position. -/
@@ -4993,7 +5108,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
     (S.apps s.name).isSome ||
     L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.h == s.name || m.c == s.name) ||
       L.cs.any (·.1 == s.name) || L.fps.any (·.1 == s.name) || L.lf.any (·.1 == s.name) ||
-      (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret) &&
+      (kind D s.ret).isSome && infer D (sigsR r) s.params (splitRefs b).2 == kind D s.ret) &&
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
     Qt.all qOk &&

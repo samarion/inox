@@ -187,7 +187,7 @@ The names that the simplifier records its steps under, in `src/main/scala/inox`.
 
 ## Types of the semantics
 
-Informational table computed from the Lean sources (not gated by `coverage.tsv`): all constructors of `Ty` in `proofs/semantics/Inox/Semantics.lean` across `Input.readSortTy` (with `fpSortTy`), `Source.kind`, and `Lowered.LK` (21 `LK` constructors in `Inox/Lowered/Kinds.lean`). 20 in all: 19 in `Input.readSortTy`, 10 in `Source.kind`, 15 with `Lowered.LK` (1 erased, 4 none).
+Informational table computed from the Lean sources (not gated by `coverage.tsv`): all constructors of `Ty` in `proofs/semantics/Inox/Semantics.lean` across `Input.readSortTy` (with `fpSortTy`), `Source.kind`, and `Lowered.LK` (22 `LK` constructors in `Inox/Lowered/Kinds.lean`). 20 in all: 19 in `Input.readSortTy`, 10 in `Source.kind`, 15 with `Lowered.LK` (1 erased, 4 none).
 
 | Type | `Input.readSortTy` | `Source.kind` | `Lowered.LK` | Note |
 | --- | --- | --- | --- | --- |
@@ -245,7 +245,7 @@ Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean
 
 ## `Lower.lower` executable coverage
 
-Informational table computed from the top-level match arms of `def lower` in `proofs/lean/Inox/Lowered/Lower.lean`. 98 / 114 `Expr` constructors have an executable lowering arm (16 omitted below, falling through to `none`).
+Informational table computed from the top-level match arms of `def lower` in `proofs/lean/Inox/Lowered/Lower.lean`. 104 / 114 `Expr` constructors have an executable lowering arm (10 omitted below, falling through to `none`).
 
 | Omitted `Expr` | Note |
 | --- | --- |
@@ -256,19 +256,13 @@ Informational table computed from the top-level match arms of `def lower` in `pr
 | `BagIntersection` | Handled through the datatype encoding in `BagInput/`. |
 | `BagUnion` | Handled through the datatype encoding in `BagInput/`. |
 | `BagDifference` | Handled through the datatype encoding in `BagInput/`. |
-| `PropAnd` | Lowered in `Joined/PropLink.lean`. |
-| `PropOr` | Lowered in `Joined/PropLink.lean`. |
-| `PropImplies` | Lowered in `Joined/PropLink.lean`. |
-| `PropNot` | Lowered in `Joined/PropLink.lean`. |
-| `PropEquals` | Lowered in `Joined/PropLink.lean`. |
-| `PropIf` | Lowered in `Joined/PropLink.lean`. |
 | `ExtEquals` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
 | `ExtElementOfSet` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
 | `ExtSubsetOf` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
 
 ## Zero-trust `certify` arm summary
 
-Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 7 theorem arms (1 in `linkedWhy`, 1 in `lamNeWhy`, 5 in `inputWhy`) and 2 tag checks.
+Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 7 theorem arms (1 in `linkedWhy`, 1 in `lamNeWhy`, 5 in `inputWhy`) and 5 tag checks.
 
 | Function | Condition | Verdict |
 | --- | --- | --- |
@@ -286,3 +280,6 @@ Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`cert
 | --- | --- | --- |
 | `some ("root", "no-failure")` | `noFailCheck` | `holds_noFailCheck` |
 | `none` | `callNoFailCheck` | `holds_callNoFailCheck` |
+| `some ("function-invocation", "typing-by-truth")` | `refFactCheck` | `holds_refFactCheck` |
+| `some ("forall", "body")` | `forallBodyCheck` | `holds_forallBodyCheck` |
+| `some ("function-invocation", "typing-by-truth")` | `allInstCheck` | `holds_allInstCheck` |

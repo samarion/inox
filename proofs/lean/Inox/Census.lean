@@ -211,6 +211,9 @@ def ppE : Nat → Inox.Semantics.Expr → String
     | .Forall ps b => s!"(forall ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
     | .Assume p b => s!"(assume {ppE n p} {ppE n b})"
     | .PropAssume p b => s!"(passume {ppE n p} {ppE n b})"
+    | .PropEquals a b => s!"(p= {ppE n a} {ppE n b})"
+    | .PropImplies a b => s!"(p=> {ppE n a} {ppE n b})"
+    | .PropNot a => s!"(pnot {ppE n a})"
     | .ElementOfSet a t => s!"(in {ppE n a} {ppE n t})"
     | .SetAdd t a => s!"(setadd {ppE n t} {ppE n a})"
     | .FiniteSet es T => s!"(set:{ppT 3 T}{String.join (es.map fun a => " " ++ ppE n a)})"
@@ -300,7 +303,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
       (S.apps s.name).isSome ||
       L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.h == s.name || m.c == s.name) ||
         L.cs.any (·.1 == s.name) || L.fps.any (·.1 == s.name) ||
-        (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret)),
+        (kind D s.ret).isSome && infer D (sigsR r) s.params (splitRefs b).2 == kind D s.ret)),
    ("the variables of the input are primitive, of datatypes, of functions or of tuples",
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2)),
@@ -530,7 +533,6 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
         s!"body={Inox.Lowered.lowersCheck S 1000 (Inox.Joined.uwctx Γ' S.wraps ω' ps) body b' .prim} M={M.length}"
     | _, _ => ""
   -- the parts of `lcCheck` and `lamCheck` that fail, for each lambda of the link
-  let F := Inox.Joined.ibFuns R.program
   let lamDiag := (L.lc ++ L.lm).filterMap fun (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []
     let Γl := if (L.lc.lookup c).isSome then L.laCtx R as else as.map fun p => (p.1, .IntegerType)
@@ -555,14 +557,10 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
         | some (.FunctionType Ts U) =>
           [("param types", Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts)),
            ("extEq", !R.extEq || Ts.all intOrBool && intOrBool U),
-           ("body (lamBodyB)", Inox.Joined.lamBodyB R Γl ps Ts b U),
-           ("ibTy", match Inox.Joined.ibTy (ibCtx (param_ids ps) Ts ++ Γl) b F with
-              | some T => tyEq 100 T (baseTy U) | none => false),
-           ("lamTyped", Inox.Joined.lamTyped R Γl ps b U (Inox.Joined.ibGt R.program)),
-           ("lamTyped with the called instances",
-              Inox.Joined.lamTyped R Γl ps b U (Inox.Joined.lamGt R b))]
+           ("integer or Boolean result", intOrBool (baseTy U)),
+           ("lamTyped", Inox.Joined.lamTyped R Γl ps b U (Inox.Joined.lamGt R b))]
         | _ => [])
-    some s!"lambda {c} -> {h}: fails {(parts.filter (!·.2)).map (·.1)}; callable {F.map (·.1)}; instances {(Inox.Joined.ibGt R.program).length}"
+    some s!"lambda {c} -> {h}: fails {(parts.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGt R b).length}"
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
     unmatched ++ fdiag ++ lamDiag
 

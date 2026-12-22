@@ -1079,6 +1079,47 @@ theorem call_with_body {G : Graph} {s : Sig} {body : Expr} (h : HasBody G P s bo
   simp only [hl]; rfl
 
 omit [FunCodes] in
+theorem call_with_bodyW {G : Graph} {s : Sig} {ws : List (Id × Expr)} {body : Expr}
+    (h : HasBodyW G P s ws body)
+    (hn : ¬n ≤ 0) (tps tenv vs) : call_with O qa P g n s.name tps tenv vs =
+      match bind_all (s.params.map Prod.fst) vs with
+      | .Ok bs => eval_with O qa P g (n - 1) (Env.Env (bind_types [] tps tenv) bs) (wrapRefs ws body)
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  obtain ⟨-, hl⟩ := h
+  cases P with
+  | Program fs _ _ _ _ _ =>
+  dsimp only at hl
+  rw [call_with, dite_eq_right_of_eq_false (eq_false hn)]
+  simp only [hl]; rfl
+
+/-- Where the body with the checks of its result has a value, so has the body, the same one. -/
+theorem eval_with_wrapRefs_ok :
+    ∀ (ws : List (Id × Expr)) {b : Expr} {env : Env} {v : Value} {n : Int},
+      eval_with O qa P g n env (wrapRefs ws b) = .Ok v → eval_with O qa P g n env b = .Ok v
+  | [], _, _, _, _, h => h
+  | (y, p) :: ws, b, env, v, n, h => by
+    have h1 := eval_with_wrapRefs_ok ws h
+    rw [eval_with] at h1
+    split at h1
+    · next u hu =>
+      have h2 : eval_with O qa P g n (env_bind env y u) (.Variable y) = .Ok v := by
+        unfold refCheck at h1
+        split at h1
+        · exact eval_with_propAssume_inv h1
+        · rw [eval_with] at h1
+          split at h1
+          · next c _ =>
+            cases c with
+            | true => simpa only [dite_true] using h1
+            | false => simp at h1
+          all_goals cases h1
+      rw [eval_with, lookup_env_bind, ite_eq_left rfl] at h2
+      cases h2
+      exact hu
+    all_goals cases h1
+
+omit [FunCodes] in
 /-- A function that isn't one of the program has no value. -/
 theorem call_with_no_fun {f : Id}
     (hp : match P with | .Program fs _ _ _ _ _ => ∀ fd, lookup_fun fs f ≠ .Ok fd)
@@ -1109,10 +1150,11 @@ theorem callTyW_of (hO : O.Sound) (hS : SigOk D S) {G : Graph} (hP : ProgTy G O 
     refine ⟨?_, fun s hs ha => happ n s hs ha⟩
     intro s hs hp tenv vs v hvs hc
     have hn : ¬n ≤ 0 := by omega
-    rcases hP.np hs hp with ⟨-, ⟨body, hbody, hbty⟩ | ⟨gf, hg, -⟩ | hfl⟩ | ha
-    · rw [call_with_body hbody hn] at hc
+    rcases hP.np hs hp with ⟨-, ⟨ws, body, hbody, hbty⟩ | ⟨gf, hg, -⟩ | hfl⟩ | ha
+    · rw [call_with_bodyW hbody hn] at hc
       ok_split hc
       rename_i bs hbs
+      replace hc := eval_with_wrapRefs_ok ws hc
       have hE : EnvTy D s.params (Env.Env (bind_types [] [] tenv) bs) := by
         intro x T hx w hw
         obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx

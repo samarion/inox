@@ -751,7 +751,7 @@ theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c c' : SmtTerm}
     (hpar : Called G O P D S M c') (h : reachesBody eqs K c c' = true) : Called G O P D S M c := by
   obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
-  obtain ⟨s, hs, -, body, hbody, hbty, hpe, hterm⟩ := hE e he
+  obtain ⟨s, hs, -, _, body, hbody, hbty, hpe, hterm⟩ := hE e he
   obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hcall⟩ := hpar
   rw [hterm] at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, smtHead_spine, smtArgs_spine, smtHead,
@@ -984,6 +984,160 @@ theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       obtain ⟨v, hv, hvT, hhas⟩ := hG.typed u' n huT hfe
       exact hinst v hvT (by rw [hv]; exact hu') hhas
 
+/-- The instance at any term `u` of the sort of its parameter of the body of a universal
+quantifier that holds, where the program gives the type of the parameter to its values
+(`QTyped`), or where the body is guarded by a guard that says so where it holds (`QGuarded`), is
+true: the value of `u` is that of a value of the type. -/
+theorem eval_allInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {x : Id} {T : Ty} {b : Expr}
+    (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hRT : smtNoReal (trT D T) = true)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true)
+    {u : SmtTerm} (hp : paramsB [(nm x, trT D T)] [u] = true) :
+    __smtx_model_eval M (substSmt (bindParams [(nm x, trT D T)] [u]) (tr D S ((x, T) :: Γ) b)) =
+      SmtValue.Boolean true := by
+  cases env with
+  | Env tys vars =>
+  obtain ⟨hσ, hty1⟩ := params_of_paramsB hty hw hp
+  obtain ⟨⟨hTy, hcan⟩, -⟩ := List.forall₂_cons.mp hty1
+  obtain ⟨u', hu', huT, hnd⟩ := value_of_typeof hS.data hB hRT hTy hcan
+  rcases Inox.FLocal.asmC_inv hO ha with ⟨e, -⟩ | ⟨-, h3⟩
+  · cases e
+  have hct := call_ty' hO hty hS hP
+  -- the terms of the body at `u` evaluate as the body does at a value of the value of `u`
+  have hThr : ∀ w, trV D w = __smtx_model_eval M u →
+      Through D S ((x, T) :: Γ) (substSmt (bindParams [(nm x, trT D T)] [u])) M
+        (boundModel D M x T (trV D w)) := by
+    intro w hwu e T' h'
+    rw [eval_subst hσ M _ (noBinder_tr h'), boundModel, ← push_setConsts,
+      eval_push_noVar _ _ _ _ _ (noVarB_tr h'), bindingValues_bindParams]
+    simp [bindValues, hwu]
+  have hval : ∀ e, HasTy D S ((x, T) :: Γ) e .BooleanType → ∀ w, HasV D w T →
+      trV D w = __smtx_model_eval M u → ∀ n bb,
+      feval G O P n (.Env tys (.Binding x w :: vars)) e = .Ok (.BoolV bb) →
+      __smtx_model_eval M (substSmt (bindParams [(nm x, trT D T)] [u]) (tr D S ((x, T) :: Γ) e)) =
+        SmtValue.Boolean bb := by
+    intro e he w hwT hwu n bb hfe
+    have hty2 := typed_trV hS.data M (nm x) hwT
+    have hev := ((ev hO hty hS hP.data (hct n) he) _ _ (envTy_bound hE hwT) hfe).2
+      _ (wf_bound hw x T hty2.1 hty2.2) (callsOk_bound hB (hc n) _) (varsOk_bound hV x T w)
+    rw [hThr w hwu e _ he, hev]
+    rfl
+  have hinst : ∀ v, HasV D v T → trV D v = __smtx_model_eval M u →
+      (∀ env', O.has_type P env' v T = true) →
+      __smtx_model_eval M (substSmt (bindParams [(nm x, trT D T)] [u]) (tr D S ((x, T) :: Γ) b)) =
+        SmtValue.Boolean true := by
+    intro v hvT hv hhas
+    have hpu : O.WFC (.params_have_types P
+        (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [v] [.Param x T]) →
+        O.params_have_types P
+        (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [v] [.Param x T]
+        = true := fun hwp => by
+      rw [(hTW.so hO).params_have_types _ _ _ _ hwp]
+      simp only [hhas, Bool.true_and]
+      rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
+    obtain ⟨m, hi⟩ := h3 [v] hpu
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by rw [instance_one]; exact bool_of_ev (ev hO hty hS hP.data (hct m) hb) (envTy_bound hE hvT))
+    rw [instance_one] at hi
+    exact hval b hb v hvT hv m true hi
+  rcases hT with hQ | ⟨g, b', rfl, hG⟩
+  · exact hinst u' huT hu' fun env' => hQ env' u' huT hnd
+  · cases hb with
+    | implies hg hb' =>
+    obtain ⟨n, bb, hfe⟩ := hG.total u' huT
+    have hgv := hval g hg u' huT hu' n bb hfe
+    cases bb
+    · have hty2 := typed_trV hS.data M (nm x) huT
+      obtain ⟨c, hcv⟩ := eval_bool hty (wf_bound hw x T hty2.1 hty2.2) (tr_typeof hS hb')
+      have hb'v := (hThr u' hu' b' _ hb').trans hcv
+      simp only [tr, substSmt] at hgv hb'v ⊢
+      show __smtx_model_eval_imp _ _ = _
+      rw [hgv, hb'v]
+      cases c <;> rfl
+    · obtain ⟨v, hv, hvT, hhas⟩ := hG.typed u' n huT hfe
+      exact hinst v hvT (by rw [hv]; exact hu') hhas
+
+/-- A universal quantifier that holds, where the program gives the type of the parameter to its
+values (`QTyped`), or where the body is guarded by a guard that says so where it holds
+(`QGuarded`), has a true term, whether or not the fields of the datatypes are refined. -/
+theorem eval_allForall (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {x : Id} {T : Ty} {b : Expr}
+    (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hRT : smtNoReal (trT D T) = true)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true) :
+    __smtx_model_eval M (tr D S Γ (.Forall [.Param x T] b)) = SmtValue.Boolean true := by
+  have hct := call_ty' hO hty hS hP
+  have hev := fun m => ev hO hty hS hP.data (hct m) hb
+  rw [tr_forall, eval_not_def, eval_exists_false]
+  · rfl
+  intro w hwT hwc hwv
+  obtain ⟨u', rfl, huT, hnd⟩ := value_of_typeof hS.data hB hRT hwT hwc
+  have hat : ∀ v, trV D v = trV D u' → (∀ env', O.has_type P env' v T = true) →
+      __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u'))
+        (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
+          SmtValue.Boolean true := fun v hv hhas => by
+    rw [← hv]
+    exact forall_at hO hTW hS hP.data hB hb hev hE ha (hhas _) hw hc hV
+  have htrue : __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u'))
+      (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) = SmtValue.Boolean true := by
+    rcases hT with hQ | ⟨g, b', rfl, hG⟩
+    · exact hat u' rfl fun env' => hQ env' u' huT hnd
+    · cases hb with
+      | implies hg hb' =>
+      cases env with
+      | Env tys vars =>
+      obtain ⟨n, bb, hfe⟩ := hG.total u' huT
+      cases bb
+      · have hty2 := typed_trV hS.data M (nm x) huT
+        have hgv := ((ev hO hty hS hP.data (hct n) hg) _ _ (envTy_bound hE huT) hfe).2
+          _ (wf_bound hw x T hty2.1 hty2.2) (callsOk_bound hB (hc n) _) (varsOk_bound hV x T u')
+        obtain ⟨cb, hcb⟩ := eval_bool hty (wf_bound hw x T hty2.1 hty2.2) (tr_typeof hS hb')
+        have hg' := (eval_bound hB M (trV D u') hg).trans hgv
+        have hb'' := (eval_bound hB M (trV D u') hb').trans hcb
+        simp only [tr, substSmt] at hg' hb'' ⊢
+        show __smtx_model_eval_imp _ _ = _
+        rw [hg', hb'']
+        cases cb <;> rfl
+      · obtain ⟨v, hv, -, hhas⟩ := hG.typed u' n huT hfe
+        exact hat v hv hhas
+  rw [eval_not_def, htrue] at hwv
+  simp [__smtx_model_eval_not, native_not] at hwv
+
+theorem varsOk_push {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hV : VarsOk D Γ env M)
+    (s : native_String) (T : SmtType) (w : SmtValue) :
+    VarsOk D Γ env (native_model_push M s T w) := by
+  intro y U hy v hv
+  rw [← hV y U hy v hv]
+  simp only [__smtx_model_eval]
+  rw [lookup_push]
+
+/-- `eval_allForall`, of the quantifier with any name `s` of its bound variable, which the body
+of `Paths.alls` has as the constant of the parameter (`eval_allInst` at the variable). -/
+theorem eval_allForallAs (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {x : Id} {T : Ty} {b : Expr}
+    (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hRT : smtNoReal (trT D T) = true)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (ha : asmC G O P env [.Param x T] b = some true)
+    {s : native_String}
+    (hp : paramsB [(nm x, trT D T)] [.Var s (trT D T)] = true) :
+    __smtx_model_eval M (.not (.exists s (trT D T) (.not (substSmt
+      (bindParams [(nm x, trT D T)] [.Var s (trT D T)]) (tr D S ((x, T) :: Γ) b))))) =
+      SmtValue.Boolean true := by
+  rw [eval_not_def, eval_exists_false]
+  · rfl
+  intro w hwT hwc hwv
+  have h := eval_allInst hO hTW hty hS hP hE (wf_push hw s hwT hwc)
+    (fun m => callsOk_push (hc m) _ _ _) (varsOk_push hV _ _ _) hT hB hRT hb ha hp
+  rw [eval_not_def, h] at hwv
+  simp [__smtx_model_eval_not, native_not] at hwv
+
 theorem eval_eq_true_eq {M : SmtModel} {x y : SmtTerm}
     (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true)
     (hy : ∀ r, __smtx_model_eval M y ≠ .RegLan r) :
@@ -1187,7 +1341,7 @@ theorem guardedEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP
     · exact eval_imp_true hty hM.wf hg
     · intro s hs hfor
       obtain ⟨s', hs', us, vs, hl, hus, hvs, n, v, hcall⟩ := hJ _ hmem hbg
-      obtain ⟨-, body, hbody, _, _, hterm⟩ := hfor
+      obtain ⟨-, _, body, hbody, _, _, hterm⟩ := hfor
       replace hl : lhs = _ := hl
       rw [hl] at hhead ⊢
       simp only [lhsOf, hterm, smtHead_spine, smtHead, smtArgs_spine, smtArgs,
@@ -1226,7 +1380,7 @@ theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
 /-- The equation `e` is that of the function read from it, with the body read from it, which is
 not a predicate. -/
 def EqBody (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : Equation) : Prop :=
-  sigOf e ∈ S ∧ HasBody G P (sigOf e) (bodyOf e) ∧
+  sigOf e ∈ S ∧ HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) ∧
     HasTy D S (sigOf e).params (bodyOf e) (sigOf e).ret ∧ e.params = ptys D (sigOf e).params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)

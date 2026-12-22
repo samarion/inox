@@ -221,6 +221,10 @@ structure Checked where
   /-- the defining equation `(= (@ l x1 … xn) body)` of each template whose source is the
   application of a lambda `l` -/
   lambdaSources : List Sexp := []
+  /-- the checks of the refined results of the functions of `sources`: the function, the sort of
+  its result, and for each refinement of it, innermost first, the variable of the result and the
+  predicate (`Lowering.Tables.resultChecks`) -/
+  resultChecks : List (String × Sexp × List (String × Sexp)) := []
   /-- for each rule, in the order of `applied`, the definitions `(symbol, meaning)` of the local
   symbols of its instance (`Inox/Meanings.lean`), when it is the instance of a template -/
   defined : List (List (Sexp × Sexp)) := []
@@ -535,11 +539,20 @@ def Checked.abstracted (c : Checked) : Checked :=
     let trusted ← c.trusted.mapM t
     let unconstrained ← c.unconstrained.mapM t
     let made ← c.made.mapM (·.mapM t)
+    let resultChecks ← c.resultChecks.mapM fun (f, sort, cs) => do
+      let a ← t (.atom f)
+      let d ← Opaque.absCommand (.expr [.atom "declare-fun", .atom "_", .expr [], sort])
+      let cs' ← cs.mapM fun (y, p) => do
+        let z ← t (.atom y)
+        pure ((match z with | .atom z => z | _ => y), ← t p)
+      pure ((match a with | .atom g => g | _ => f),
+        (match d with | .expr [_, _, _, S] => S | _ => sort), cs')
     pure { c with
       cpc := cpc, script := script, templateScript := templateScript,
       applied := applied, query := query, complete := complete, sources := sources,
       lambdaSources := lambdaSources, defined := defined, expressions := expressions,
-      skolems := skolems, trusted := trusted, unconstrained := unconstrained, made := made }
+      skolems := skolems, trusted := trusted, unconstrained := unconstrained, made := made,
+      resultChecks := resultChecks }
   let (a, st) := run.run {}
   -- the steps that became trusted ones conclude what they trust, which the proof assumes after
   -- its other assumptions, before its first step
@@ -661,6 +674,7 @@ def check (certificate : Sexp) : Check Checked := do
     let mut templateTags : Array (List ClauseTag) := #[]
     let mut lowered : Array Lowering.Source := #[]
     let mut lambdaSources : Array Sexp := #[]
+    let mut resultChecks : Array (String × Sexp × List (String × Sexp)) := #[]
     let mut expressions : Array (Option Sexp) := #[]
     let mut given : Array (List (String × Sexp) × Option Sexp) := #[]
     let mut fresh : Array (Option (Sexp × Bool × Bool)) := #[]
@@ -677,6 +691,15 @@ def check (certificate : Sexp) : Check Checked := do
           | [] => fail s!"template {i} has no source"
         let definition := match source with
           | .definition call (_ :: _) _ => (tables.defined call [] >>= tables.lower {}).toOption
+          | _ => none
+        -- the checks of the refined result of the function (`Inox.Bridge.wrapRefs`)
+        let checks := match source with
+          | .function call _ _ | .definition call _ _ =>
+            match tables.resultChecks call (fun k => s!"inox.result.{resultChecks.size}.{k}") with
+            | .ok (sort, cs@(_ :: _)) =>
+              if tables.hasMarker sort || cs.any (tables.hasMarker ·.2) then none
+              else some (sort, cs)
+            | _ => none
           | _ => none
         -- the application of a lambda, which its dispatch function states
         let applies := match source with
@@ -736,7 +759,16 @@ def check (certificate : Sexp) : Check Checked := do
             if !tables.hasMarker call && !tables.hasMarker body then
               if applies then
                 lambdaSources := lambdaSources.push (testers (.expr [.atom "=", call, body]))
-              else sources := sources.push (testers (.expr [.atom "=", call, body]))
+              else
+                sources := sources.push (testers (.expr [.atom "=", call, body]))
+                let head := match call with
+                  | .expr (.atom f :: _) => some f
+                  | .atom f => some f
+                  | _ => none
+                match checks, head with
+                | some (sort, cs), some f =>
+                  resultChecks := resultChecks.push (f, sort, cs.map fun (y, p) => (y, testers p))
+                | _, _ => pure ()
             expressions := expressions.push none
           | _ => expressions := expressions.push (tables.statement source)
         | .error why => fail s!"the source of template {i} can't be lowered: {why}"
@@ -856,6 +888,8 @@ def check (certificate : Sexp) : Check Checked := do
       defined := defined.map (·.map fun (v, m) => (v, callsTrue undeclared m))
       sources := sources.map (callsTrue undeclared)
       lambdaSources := lambdaSources.map (callsTrue undeclared)
+      resultChecks := resultChecks.map fun (f, S, cs) =>
+        (f, S, cs.map fun (y, p) => (y, callsTrue undeclared p))
     let queryExpressions := state.expressions.toList.map (callsTrue undeclared)
     pure (Checked.abstracted {
       asserts := clauses.size, rules := ruleLines.length, instances := state.instances,
@@ -865,7 +899,8 @@ def check (certificate : Sexp) : Check Checked := do
       query := queryIndices.map fun i => testers clauses[i]!,
       complete := completeIndices.map fun i => testers clauses[i]!,
       templateScript := templateScript, sources := sources.toList,
-      lambdaSources := lambdaSources.toList, defined := defined.toList,
+      lambdaSources := lambdaSources.toList, resultChecks := resultChecks.toList,
+      defined := defined.toList,
       expressions := queryExpressions, counterexamples := state.counterexamples.toList,
       skolems := state.skolems.toList,
       tags := state.tags.toList, unconstrained, made, starts := state.starts.toList })

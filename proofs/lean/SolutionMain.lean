@@ -213,6 +213,7 @@ def main (args : List String) : IO UInt32 := do
           IO.println s!"not shown {file} {n}: {d.why}"
           if links then
             if let some (c, checked, R, r) := d.at? then
+              IO.println s!"  result checks: {checked.resultChecks.map fun (f, _, cs) => (f, cs.length)}, read for {(r.equations.filter (!·.refs.isEmpty)).length} equations"
               for line in census c checked R r do IO.println s!"  census: {line}"
       (← IO.getStdout).flush
   IO.println (s!"certify holds of {proved} of {total} certificates " ++

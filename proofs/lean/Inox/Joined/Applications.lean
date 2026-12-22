@@ -7158,117 +7158,6 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   · next hxy =>
     simp [lookup_var] at hx
 
-theorem plainTy_refInt (Ts : List Ty) (y : Id) (p : Expr) :
-    plainTy (.FunctionType Ts (.RefinementType y .IntegerType p)) =
-      .FunctionType (Ts.map baseTy) .IntegerType := by
-  simp [plainTy, plainRes, baseTy, isFunArrow]
-
-theorem plainTy_piInt (ps : List Param) (y : Id) (p : Expr) :
-    plainTy (.PiType ps (.RefinementType y .IntegerType p)) =
-      .FunctionType ((param_types ps).map baseTy) .IntegerType := by
-  simp [plainTy, baseTy, isFunArrow]
-
-mutual
-/-- Values of types of `fieldPlain` have no function values in them, where the constructors are
-of `ctorsPlain`. -/
-theorem cloFree_fp {cs : List Constructor} {ss : List ADTSort} (hc : ctorsPlain cs ss = true) :
-    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → fieldPlain ss T = true → CloFree v
-  | _, _, .int _, _ => .prim rfl
-  | _, _, .bool _, _ => .prim rfl
-  | _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hcl hs hl hvs _ he, hp => by
-    subst he
-    cases tps with
-    | cons _ _ => simp [fieldPlain] at hp
-    | nil =>
-    simp only [fieldPlain] at hp
-    have htp : tparams = [] := List.eq_nil_of_length_eq_zero hl
-    subst htp
-    simp only [List.zip_nil_left, Inox.Simplified.substParams_nil] at hvs
-    have hcm := (Inox.Simplified.lookup_ctor_mem hcl).1
-    have hc' := List.all_eq_true.mp hc _ hcm
-    simp only [hp, Bool.not_true, Bool.false_or] at hc'
-    exact .adt (cloFrees_fp hc hvs hc')
-  | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp | _, _, .refine _, hp
-  | _, _, .fn, hp | _, _, .pi, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp | _, _, .char _, hp
-  | _, _, .unit, hp | _, _, .fp _ _ _, hp | _, _, .rm _, hp | _, _, .str _, hp
-  | _, _, .tuple _, hp => by simp [fieldPlain] at hp
-theorem cloFrees_fp {cs : List Constructor} {ss : List ADTSort} (hc : ctorsPlain cs ss = true) :
-    ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
-      (fs.all fun | .Param _ T => fieldPlain ss T) = true → ∀ x ∈ vs, CloFree x
-  | _, _, .nil, _ => fun _ h => by simp at h
-  | _, _, .cons h hr, hp =>
-    have hp' : _ ∧ _ := by simpa only [List.all_cons, Bool.and_eq_true] using hp
-    have h1 := cloFree_fp hc h hp'.1
-    have h2 := cloFrees_fp hc hr hp'.2
-    fun x hx => by
-      rcases List.mem_cons.mp hx with rfl | hx
-      exacts [h1, h2 x hx]
-end
-
-theorem cloFree_argOk0 {cs : List Constructor} {ss : List ADTSort} (hc : ctorsPlain cs ss = true)
-    {T : Ty} {v : Value} (h : OfTy cs ss T v) (hT : argOk0 ss T = true) : CloFree v := by
-  simp only [argOk0, Bool.or_eq_true] at hT
-  rcases hT with hT | hT
-  · exact cloFree_fp hc h hT
-  · cases T <;> simp at hT
-    cases h; exact .prim rfl
-
-theorem cloFree_argOks0 {cs : List Constructor} {ss : List ADTSort} (hc : ctorsPlain cs ss = true) :
-    ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
-      (∀ f T, Param.Param f T ∈ fs → argOk0 ss T = true) → ∀ x ∈ vs, CloFree x
-  | _, _, .nil, _, _, h => by cases h
-  | .Param f T :: _, _, .cons h hr, hT, v, hv => by
-    rcases List.mem_cons.mp hv with rfl | hv
-    · exact cloFree_argOk0 hc h (hT f T List.mem_cons_self)
-    · exact cloFree_argOks0 hc hr (fun f' T' h' => hT f' T' (List.mem_cons_of_mem _ h')) v hv
-
-theorem cloFree_ofTysI {cs : List Constructor} {ss : List ADTSort} :
-    ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
-      (∀ f T, Param.Param f T ∈ fs → T = .IntegerType) → ∀ v ∈ vs, CloFree v
-  | _, _, .nil, _, _, h => by cases h
-  | .Param f T :: _, _, .cons h hr, hT, v, hv => by
-    rcases List.mem_cons.mp hv with rfl | hv
-    · rw [hT f T List.mem_cons_self] at h
-      cases h; exact .prim rfl
-    · exact cloFree_ofTysI hr (fun f' T' h' => hT f' T' (List.mem_cons_of_mem _ h')) v hv
-
-/-- Values of types of `argOk` have no function values in them. -/
-theorem cloFree_argOk {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
-    (h : OfTy cs ss T v) (hT : argOk cs ss T = true) : CloFree v := by
-  simp only [argOk, Bool.or_eq_true, Bool.and_eq_true] at hT
-  rcases hT with hT | ⟨hc, hT | hT⟩
-  · cases T <;> simp [isIntTup] at hT
-    · cases h; exact .prim rfl
-    · next Ts =>
-      cases h with
-      | tuple hv =>
-        refine .tuple (cloFree_ofTysI hv fun f U hm => ?_)
-        obtain ⟨U1, hU1, he⟩ := List.mem_map.mp hm
-        simp only [Param.Param.injEq] at he
-        obtain ⟨-, rfl⟩ := he
-        have := hT U1 hU1
-        revert this; cases U1 <;> simp
-  · exact cloFree_argOk0 hc h hT
-  · cases T <;> simp at hT
-    next Ts =>
-    cases h with
-    | tuple hv =>
-      refine .tuple (cloFree_argOks0 hc hv fun f U hm => ?_)
-      obtain ⟨U1, hU1, he⟩ := List.mem_map.mp hm
-      simp only [Param.Param.injEq] at he
-      obtain ⟨-, rfl⟩ := he
-      exact hT _ hU1
-
-/-- Values of types of `argOk` have no function values in them. -/
-theorem cloFree_argOks {cs : List Constructor} {ss : List ADTSort} :
-    ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, argOk cs ss T = true) →
-      List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts → ∀ x ∈ xs, CloFree x
-  | _, _, _, .nil => fun _ h => by simp at h
-  | T :: _, _, hT, .cons h hr => fun x hx => by
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact cloFree_argOk h (hT T List.mem_cons_self)
-    · exact cloFree_argOks (fun T h => hT T (List.mem_cons_of_mem _ h)) hr x hx
-
 theorem vk_int {K : Id → Option Id} {C : Codes} {τ : List (Id × Id)} {i : Int} {a : Value}
     (h : VK K C (paramKind τ fg cg .IntegerType) (.IntV i) a) : a = .IntV i := by
   simp only [paramKind, paramKind0, wrapTy, fieldKindOfTy, VK] at h
@@ -11402,7 +11291,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     (freeBodies R r L0).length = (freeSigs r).length ∧
       ∀ p ∈ (freeSigs r).zip (freeBodies R r L0), p.1.app = false → p.1.fail = false →
         (appGraph cd O R L (codesT cd) (dataOf r) p.1.name = none ∧
-          HasTy (dataOf r) (sigsR r) p.1.params p.2 p.1.ret) ∨
+          HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret) ∨
         GraphTy (appGraph cd O R L (codesT cd) (dataOf r)) (dataOf r) p.1 := by
   unfold linkCheckAt linkCheckWith qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
@@ -12088,6 +11977,38 @@ def LinkModelWith (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (X : 
   SolutionQ G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (queryOf r.tuples (appIds r) r.query) vs
 
+/-- Whether a table of the link `L` names the function `g`: the graph of the link model
+(`appGraph`) answers the calls of no other function. -/
+def Link.answers (L : Link) (g : Id) : Bool :=
+  L.ψ.any (·.2 == g) || L.ψr.any (·.2 == g) || L.υ.any (·.2 == g) ||
+    L.mg.any (fun m => m.h == g || m.c == g) || L.cs.any (·.1 == g) || L.fps.any (·.1 == g) ||
+    (L.gt ++ L.wa).any (·.1 == g) || (L.lm ++ L.lc ++ L.lf).any (·.1 == g) ||
+    L.tysAll.any (·.1 == g) || L.gf.any (·.2 == g)
+
+theorem Link.answers_of {L : Link} {g : Id}
+    (h : (∃ x, (x, g) ∈ L.ψ) ∨ (∃ x, (x, g) ∈ L.ψr) ∨ (∃ f, (f, g) ∈ L.υ) ∨
+      (∃ m ∈ L.mg, m.h = g ∨ m.c = g) ∨ (∃ c ∈ L.cs, c.1 = g) ∨
+      (∃ q ∈ L.fps, q.1 = g) ∨ (∃ p ∈ L.gt ++ L.wa, p.1 = g) ∨
+      (∃ p ∈ L.lm ++ L.lc ++ L.lf, p.1 = g) ∨ ∃ t ∈ L.tysAll, t.1 = g) :
+    L.answers g = true := by
+  simp only [Link.answers, Bool.or_eq_true, List.any_eq_true, beq_iff_eq]
+  rcases h with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f, hf⟩ | ⟨m, hm, he⟩ | ⟨c, hc, he⟩ | ⟨q, hq, he⟩ |
+      ⟨p, hp, he⟩ | ⟨p, hp, he⟩ | ⟨t, ht, he⟩
+  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl ⟨_, hx, rfl⟩))))))))
+  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl (.inr ⟨_, hx, rfl⟩))))))))
+  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inr ⟨_, hf, rfl⟩)))))))
+  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inr ⟨m, hm, by simpa using he⟩))))))
+  · exact .inl (.inl (.inl (.inl (.inl (.inr ⟨c, hc, he⟩)))))
+  · exact .inl (.inl (.inl (.inl (.inr ⟨q, hq, he⟩))))
+  · exact .inl (.inl (.inl (.inr ⟨p, hp, he⟩)))
+  · exact .inl (.inl (.inr ⟨p, hp, he⟩))
+  · exact .inl (.inr ⟨t, ht, he⟩)
+
+theorem Link.answers_of_gf {L : Link} {g : Id} {p : Id × Id} (hp : p ∈ L.gf) (he : p.2 = g) :
+    L.answers g = true := by
+  simp only [Link.answers, Bool.or_eq_true, List.any_eq_true, beq_iff_eq]
+  exact .inr ⟨p, hp, he⟩
+
 /-- What a solution of the input gives of the query, without the facts that the check doesn't
 cover: the
 graph `G` is that of a link `L` that `linkCheckAt` accepts, and at the values `bs` of the
@@ -12234,7 +12155,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           R.vars.lookup x = some T →
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup q = some T →
           isIntSetTy T = true →
-          ∃ v v', lookup_var bsIn x = .Ok v ∧ lookup_var bsOut q = .Ok v' ∧ SameSetV v v') := by
+          ∃ v v', lookup_var bsIn x = .Ok v ∧ lookup_var bsOut q = .Ok v' ∧ SameSetV v v') ∧
+      (∀ g, L0.answers g = false → G g = none) := by
   intro vs ⟨hvsT, bs, hbs, hsol⟩
   have hvsO := hvsT
   have hff := fieldFns_vars hO hTW hft R.vars vs (fun _ h => h) hvsT
@@ -12311,7 +12233,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
         simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
         obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := hc
-        exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, funBodyCheck_sound hl⟩
+        exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
       · cases hc
     · cases hf'
   have hFb : Funs R.program (linkProgram R r L0) (L.sig R).base := by
@@ -12324,7 +12246,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
       simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
       obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := hc
-      exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, funBodyCheck_sound hl⟩
+      exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hc
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) := by
@@ -15338,6 +15260,20 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           exact ⟨.SetV A' xs, _, hv1, hlu, hsame⟩
       · simp [FunPlain, isArrow] at hfp
     | _ => simp [isIntSetTy] at hT
+  -- the graph answers only the functions that the tables of the link name
+  have hAnsN : ∀ g, L0.answers g = false → appGraph cd O R L (codesT cd) (dataOf r) g = none := by
+    intro g hg
+    rcases hgn : appGraph cd O R L (codesT cd) (dataOf r) g with _ | _
+    · rfl
+    exfalso
+    have hT : L0.answers g = true := by
+      by_cases hgf : ∃ p ∈ L.gf, p.2 = g
+      · obtain ⟨p, hp, he⟩ := hgf
+        rcases hLL with rfl | rfl <;> exact Link.answers_of_gf hp he
+      · have hgf' : ∀ p ∈ L.gf, p.2 ≠ g := fun p hp he => hgf ⟨p, hp, he⟩
+        rcases hLL with rfl | rfl <;> exact Link.answers_of (hGsome g (by rw [hgn]; simp) hgf')
+    rw [hg] at hT
+    cases hT
   refine ⟨_, _, hGe, hFree, hRr, hGd, fun hne => ?_, List.Forall₂.imp (fun _ _ k hc =>
       hTQ.det hO (q := .has_type _ _ _ _) (k hc)) hvsT0,
     fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0,
@@ -15348,7 +15284,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       rw [hLc, hLtys, hTVeq]; exact hTV0⟩, fun bs hb => ?_, ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
       h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1, by
         simp only [plainCheck, Bool.and_eq_true, List.all_eq_true] at hplain
-        exact hplain.1.2 q hq, h.2⟩⟩, hNestOk⟩
+        exact hplain.1.2 q hq, h.2⟩⟩, hNestOk, hAnsN⟩
   · -- the refinements of results ask that no function applies function values
     have h := hfnT
     simp only [fnTCheck, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at h
@@ -15549,11 +15485,39 @@ theorem input_link_model_base_nest {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           isIntSetTy T = true →
           ∃ v v', lookup_var bsIn x = .Ok v ∧ lookup_var bsOut q = .Ok v' ∧ SameSetV v v') := by
   intro vs hsol
-  obtain ⟨G, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv, hL, hSS, hS, hNest⟩ :=
+  obtain ⟨G, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv, hL, hSS, hS, hNest, -⟩ :=
     input_link_model_base_nest_core hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
   exact ⟨G, vs', ⟨hG, hU, hRr, hGd, hNA,
     fun ht => hT.imp fun _ _ k => k (.inl (List.isEmpty_iff.mp ht)),
     hRa, hWv, hL, hSS, hS⟩, hNest⟩
+
+/-- `input_link_model_base_nest`, where the graph also answers the calls of no function that the
+tables of the link don't name (`Link.answers`), such as a function of the query that no equation
+defines and whose body is that of the function of the input matched with it. -/
+theorem input_link_model_base_nest_free {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
+    (hty : Inox.Extend.LogosTyping) {r : TermSteps} (hsrc : sourceCheck r = true)
+    {R : InputRead} {L0 : Link}
+    (hplain : plainCheck r = true)
+    (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
+    (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
+    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
+    (hTQ : O.TypingWF (linkProgram R r L0)) :
+    ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelBase O R r L0 G vs' ∧
+      (∀ bsIn bsOut,
+        bind_all (R.vars.map Prod.fst) vs = .Ok bsIn →
+        bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' = .Ok bsOut →
+        ∀ x q T, (x, q) ∈ L0.ρ → L0.pre q = some x →
+          R.vars.lookup x = some T →
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup q = some T →
+          isIntSetTy T = true →
+          ∃ v v', lookup_var bsIn x = .Ok v ∧ lookup_var bsOut q = .Ok v' ∧ SameSetV v v') ∧
+      (∀ g, L0.answers g = false → G g = none) := by
+  intro vs hsol
+  obtain ⟨G, vs', hG, hU, hRr, hGd, hNA, hT, hRa, hWv, hL, hSS, hS, hNest, hAns⟩ :=
+    input_link_model_base_nest_core hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
+  exact ⟨G, vs', ⟨hG, hU, hRr, hGd, hNA,
+    fun ht => hT.imp fun _ _ k => k (.inl (List.isEmpty_iff.mp ht)),
+    hRa, hWv, hL, hSS, hS⟩, hNest, hAns⟩
 
 /-- The input half without trusting the facts: a solution of the input gives a base model of
 the query (`LinkModelBase`) where the link check holds. -/
