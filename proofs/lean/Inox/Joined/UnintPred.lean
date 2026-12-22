@@ -495,12 +495,15 @@ theorem buildU_ok (hO : O.Sound)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {kd : List (Id × SK) → Expr → Option SK}
     (hkd : KindsOk O (.Program c.funs c.ctors c.sorts is fe ft) kd)
-    (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp) {Pq : Program} {G : Graph}
+    (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
+    (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key) {Pq : Program} {G : Graph}
     {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
-    (hle : ∀ T, CodesLe (CF T) C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) : ∀ n,
+    (hle : ∀ T, CodesLe (CF T) C)
+    (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
+    (hcalls : CallsOk G O Pq c.data c.sigs 1 M) : ∀ n,
     RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildU c kd n) ∧
     RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
       (buildStepU c kd (buildU c kd n)) := by
@@ -511,7 +514,7 @@ theorem buildU_ok (hO : O.Sound)
     unfold buildStepU at hL
     split at hL
     · exact predAlts_ok hO hTW hpr hkd hrec _ _ _ _ _ _ _ _ _ hc hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hG hle hcalls hrec
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hG hle hcst hcalls hrec
         _ _ _ _ _ _ _ _ _ hc hz hL
   intro n
   induction n with
@@ -570,7 +573,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     kindU_ok hO hRsp hTW hit (fkOf_ok false _) 32 h hE
   exact altsClauses_sound (c := linkBuild R r L) hty hw hS
     (buildU_ok (c := linkBuild R r L) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
-      hG fnCodes_le
+      (linkBuild_key hO hTW hL.ctorInj) hG fnCodes_le hL.consts
       (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h) (hM.1 1) ks
 
 theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
