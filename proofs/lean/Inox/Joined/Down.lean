@@ -896,7 +896,7 @@ theorem more_sub (ω : List (Id × Id)) (ps : List Param) (vs : List Value) :
   split
   · next x T v =>
     simp only [moreKeys]
-    cases witKind (baseTy T) <;> simp [List.map_map, Function.comp_def]
+    cases moreKind (baseTy T) <;> simp [List.map_map, Function.comp_def]
   · simp
 
 theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (ω : List (Id × Id))
@@ -908,15 +908,13 @@ theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (
   · next x T v =>
     obtain ⟨v', hv', ht⟩ := one_param hO hTW h
     cases hv'
-    cases hk : witKind (baseTy T) with
+    cases hk : moreKind (baseTy T) with
     | none => simp [hk] at hp
     | some kd =>
       simp only [hk, List.mem_map] at hp
       obtain ⟨y, hy, rfl⟩ := hp
-      refine ⟨baseTy T, by simp only [moreKeys, hk]; exact List.mem_map.mpr ⟨y, hy, rfl⟩, ?_⟩
-      have ht' := has_type_base hO hTW _ ht
-      cases hT : baseTy T <;> rw [hT] at hk ht' <;> (rw [(hTW.so hO).has_type] at ht' <;> try twf) <;>
-        simp [witKind] at hk <;> cases v <;> simp_all [WitV]
+      exact ⟨witTy (baseTy T), by simp only [moreKeys, hk]; exact List.mem_map.mpr ⟨y, hy, rfl⟩,
+        moreKind_witV hO hTW hk ht⟩
   · cases hp
 
 theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env) (e : Expr) :
@@ -1104,13 +1102,13 @@ theorem more_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {p : Id × Va
   unfold more at h
   split at h
   · next x T v =>
-    cases hk : witKind (baseTy T) with
+    cases hk : moreKind (baseTy T) with
     | none => rw [hk] at h; simp at h
     | some k =>
       rw [hk] at h
       simp only [lookAll_app, List.mem_map] at h
       obtain ⟨y, hy, rfl⟩ := h
-      have hkT := witKindT_of hk
+      have hkT := moreKind_of hk
       cases hA : lookAll x ω with
       | nil =>
         rw [hA, List.nil_append] at hy
@@ -1186,7 +1184,11 @@ theorem moreKeys_nfn {ω : List (Id × Id)} {ps : List Param} {k : Id × Ty} (h 
     · next kk hk =>
       simp only [List.mem_map] at h
       obtain ⟨y, -, rfl⟩ := h
-      rintro ((⟨As, W, hA⟩ | ⟨qs, W, hA⟩) | ⟨_, _, hA⟩) <;> dsimp only at hA <;> rw [hA] at hk <;> simp [witKind] at hk
+      revert hk
+      generalize baseTy T = U
+      intro hk
+      rintro ((⟨As, W, hA⟩ | ⟨qs, W, hA⟩) | ⟨_, _, hA⟩) <;> dsimp only at hA <;> unfold witTy at hA <;>
+        split at hA <;> cases hA <;> simp [moreKind, witKindT, ewitKind, witKind] at hk
     · simp at h
   · simp at h
 
@@ -1503,7 +1505,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -1646,7 +1648,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -1665,9 +1667,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data s) v ∧ has_closure v = false)
     (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps S.held)
-    (hGFs : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) → call O Ps true fuel f tps tenv vs = .Ok v →
-      Has S.kinds Cd k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGFs : SemCalls G O Ps S C Cd CT)
     (hTI : ∀ t T, S.tysI t = some T → (refChain T).isSome → ∃ gt, G t = some gt ∧ ∀ i, ∃ b,
       gt [.IntV i] = .Ok (.BoolV b) ∧ (b = true → O.has_type Ps (.Env [] []) (.IntV i) T = true))
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
@@ -1896,25 +1896,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           · next vs hvs =>
             obtain ⟨hpos, bs, hbs, hbody⟩ := Lowered.fcall_inv rfl hFS hc'
             have hE' : EnvOk G O P S.ctors C S.kinds Cd B (inlineCtx Γ ps es)
-                (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT := by
-              intro p y k' hp
-              unfold inlineCtx at hp
-              split at hp
-              · next x hx =>
-                obtain ⟨w, hw1, hw2⟩ := Lowered.zip_lookup_eval ps es hvs hbs p _ hx
-                obtain ⟨u, h1, h2, u', h3, h4⟩ := hE x y k' hp
-                simp only [fevalA, h1, Result.Ok.injEq] at hw2
-                subst hw2
-                exact ⟨_, by simpa [env_vars] using hw1, h2, u', h3, h4⟩
-              · next i hx =>
-                simp only [Option.some.injEq, Prod.mk.injEq] at hp
-                obtain ⟨rfl, rfl⟩ := hp
-                obtain ⟨w, hw1, hw2⟩ := Lowered.zip_lookup_eval ps es hvs hbs p _ hx
-                simp only [fevalA, Result.Ok.injEq] at hw2
-                subst hw2
-                exact ⟨_, by simpa [env_vars] using hw1, .int i, _, .prim rfl,
-                  fun _ _ => by simp only [fevalA]⟩
-              · cases hp
+                (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT :=
+              envOk_inline hE hvs hbs
             have hav : argVals O Ps env es = vs := argVals_eq hO h0 (by simp only [fevalA, hvs])
             have hw : ∀ p ∈ wits O Ps cg ω (Env.Env (bind_types tparams [] (env_types env)) bs) body,
                 WitL S.ctors C env' p cg ω CT := by
@@ -2517,20 +2500,6 @@ noncomputable def codes (cd : Value → Int) (j : Int) : Option (Value → Prop)
 theorem codes_eq (cd : Value → Int) (v : Value) :
     codes cd (cd v) = some fun u => cd u = cd v := by
   simp only [codes, exists_apply_eq_apply, ite_true]
-
-open Classical in
-/-- The function values by their codes at types: a code stands for the function values that `cd`
-gives it at some type. -/
-noncomputable def codesT (cd : Ty → Value → Int) (j : Int) : Option (Value → Prop) :=
-  if ∃ T v, cd T v = j then some fun u => ∃ T, cd T u = j else none
-
-theorem codesT_eq (cd : Ty → Value → Int) (T : Ty) (v : Value) :
-    codesT cd (cd T v) = some fun u => ∃ T', cd T' u = cd T v := by
-  simp only [codesT, ite_eq_left (⟨T, v, rfl⟩ : ∃ T' v', cd T' v' = cd T v)]
-
-theorem codesT_code (cd : Ty → Value → Int) (T : Ty) (v : Value) :
-    ∃ B, codesT cd (cd T v) = some B ∧ B v :=
-  ⟨_, codesT_eq cd T v, T, rfl⟩
 
 theorem beh_refl (O : Oracle) (P : Program) (v : Value) : Beh O P v v := fun _ _ => Iff.rfl
 

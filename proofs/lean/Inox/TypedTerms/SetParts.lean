@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Clauses
 import Inox.Lowered.SetDistinct
-import Inox.Joined.SetGuard
+import Inox.Joined.CollGuard
 import Inox.Joined.SameTrV
 
 /-!
@@ -20,41 +20,38 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Semantics Inox.Lowe
 
 set_option linter.unusedSectionVars false
 
-/-- The kind of the primitive values of a type of the query, but of reals. -/
-def pkOf : Ty → Option PK
-  | .IntegerType => some .int
-  | .BooleanType => some .bool
-  | .BVType s w => some (.bv s w)
-  | .StringType => some .str
-  | _ => none
-
-/-- The type that a type refines. -/
-def primBase : Ty → Ty
-  | .RefinementType _ U _ => primBase U
-  | T => T
-
 /-- `U` is a primitive type of the query, `A`, or a refinement of it. -/
-def primOn (U A : Ty) : Bool := (pkOf A).isSome && tyBeq (primBase U) A
+def primOn (U A : Ty) : Bool := (collPrim A).isSome && tyBeq (stripRefs U) A
 
 /-- The kinds of sets of the primitive values of `A`, whose lowerings are themselves. -/
 def setKind (k : LK) (A : Ty) : Bool :=
   match k with
-  | .set (.prim p) | .mset (.prim p) => decide (pkOf A = some p)
+  | .set (.prim p) | .mset (.prim p) => decide (collPrim A = some p)
   | _ => kindLe k .any
 
 theorem setKind_noFn {k : LK} {A : Ty} (h : setKind k A = true) : k.noFn = true := by
   cases k <;> simp_all [setKind, kindLe, LK.eqB, LK.noFn]
 
+theorem resolve_stripRefs {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {p : PK} :
+    ∀ {T : Ty}, collPrim (stripRefs T) = some p → erase (O.resolve tenv T) = stripRefs T
+  | .RefinementType x U q, h => by
+    rw [resolve_refinement hO]
+    simp only [erase, stripRefs] at h ⊢
+    exact resolve_stripRefs hO h
+  | .IntegerType, h | .BooleanType, h | .StringType, h | .BVType _ _, h => by
+    simp only [stripRefs] at h ⊢
+    rw [resolve_frag (D := []) hO tenv _ (collPrim_frag h).1]
+    exact erase_frag (D := []) (collPrim_frag h).1
+  | .TupleType _, h | .FunctionType _ _, h | .PiType _ _, h | .SigmaType _ _, h | .UnitType, h
+  | .CharType, h | .RealType, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h | .PropType, h => by
+    simp [stripRefs, collPrim] at h
+
 variable [FunTyping] [FunCodes]
 
-theorem ofV_pkOf {D : List Data} {A : Ty} {p : PK} (h : pkOf A = some p) {v : Value}
-    (hv : HasV D v A) : p.ofV v := by
-  cases A <;> simp only [pkOf, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
-    cases v <;> simp only [HasV] at hv
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · obtain ⟨rfl, rfl, -⟩ := hv; exact ⟨_, rfl⟩
+theorem ofV_collPrim {D : List Data} {A : Ty} {p : PK} (h : collPrim A = some p) {v : Value}
+    (hv : HasV D v A) : p.ofV v :=
+  (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) h hv).2
 
 theorem isPrim_ofV {p : PK} {v : Value} (h : p.ofV v) : Inox.Encoded.IsPrim v = true := by
   cases p with
@@ -65,9 +62,9 @@ theorem isPrim_ofV {p : PK} {v : Value} (h : p.ofV v) : Inox.Encoded.IsPrim v = 
   | str => obtain ⟨_, rfl⟩ := h; rfl
 
 /-- Primitive values of a type are what their SMT values say. -/
-theorem trV_inj_pk {D : List Data} {A : Ty} (h : (pkOf A).isSome = true) {v w : Value}
+theorem trV_inj_pk {D : List Data} {A : Ty} (h : (collPrim A).isSome = true) {v w : Value}
     (hv : HasV D v A) (hw : HasV D w A) (he : trV D v = trV D w) : v = w := by
-  cases A <;> simp only [pkOf, Option.isSome_none, Bool.false_eq_true] at h <;>
+  cases A <;> simp only [collPrim, Option.isSome_none, Bool.false_eq_true] at h <;>
     cases v <;> simp only [HasV] at hv <;> cases w <;> simp only [HasV] at hw <;>
     simp only [trV, SmtValue.Numeral.injEq, SmtValue.Boolean.injEq, SmtValue.Binary.injEq,
       SmtValue.Seq.injEq] at he
@@ -82,63 +79,16 @@ section
 variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 include hO hTW
 
-theorem has_primBase {P : Program} {E : Env} {v : Value} : ∀ {U : Ty},
-    O.has_type P E v U = true → O.has_type P E v (primBase U) = true
-  | .RefinementType x U p, h => by
-    rw [primBase]
-    exact has_primBase ((has_type_ref hO hTW).mp h).1
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
-  | .FunctionType _ _, h | .ADTType _ _, h | .PiType _ _, h | .SigmaType _ _, h
-  | .PropType, h => by simpa only [primBase] using h
-
-theorem erase_resolve_primBase (tenv : List TypeBinding) : ∀ {U A : Ty}, (pkOf A).isSome = true →
-    primBase U = A → erase (O.resolve tenv U) = A
-  | .RefinementType x U p, A, hA, h => by
-    rw [hO.resolve]
-    simp only [erase]
-    exact erase_resolve_primBase tenv hA (by simpa only [primBase] using h)
-  | .IntegerType, _, _, rfl | .BooleanType, _, _, rfl | .StringType, _, _, rfl
-  | .BVType _ _, _, _, rfl => by rw [hO.resolve]; rfl
-  | .UnitType, _, hA, rfl | .CharType, _, hA, rfl | .RealType, _, hA, rfl
-  | .FPType _ _, _, hA, rfl | .RoundingModeType, _, hA, rfl
-  | .TypeParameter _, _, hA, rfl | .TupleType _, _, hA, rfl | .SetType _, _, hA, rfl
-  | .BagType _, _, hA, rfl | .MapType _ _, _, hA, rfl
-  | .FunctionType _ _, _, hA, rfl | .ADTType _ _, _, hA, rfl | .PiType _ _, _, hA, rfl
-  | .SigmaType _ _, _, hA, rfl | .PropType, _, hA, rfl => by simp [primBase, pkOf] at hA
+/-- A value of a refinement of a primitive type of the query is a value of that type. -/
+theorem hasV_has {D : List Data} {P : Program} {E : Env} {v : Value} {U A : Ty} {p : PK}
+    (hp : collPrim A = some p) (hU : stripRefs U = A) (h : O.has_type P E v U = true) :
+    HasV D v A :=
+  collPrim_hasV hO hp (hU ▸ has_type_stripRefs hO hTW h)
 
 /-- A value of a refinement of a primitive type is a primitive value. -/
-theorem ofV_has {P : Program} {E : Env} {v : Value} {U A : Ty} {p : PK} (hp : pkOf A = some p)
-    (hU : primBase U = A) (h : O.has_type P E v U = true) : p.ofV v := by
-  have h := has_primBase hO hTW h
-  rw [hU] at h
-  cases A <;> simp only [pkOf, Option.some.injEq, reduceCtorEq] at hp <;> subst hp <;>
-    have h := (has_type_prim hO hTW (by simp)).mp h <;> cases v <;>
-    simp only [prim_has_type, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · obtain ⟨⟨rfl, rfl⟩, -⟩ := h; exact ⟨_, rfl⟩
-
-/-- A value of a refinement of a primitive type of the query is a value of that type. -/
-theorem hasV_has {D : List Data} {P : Program} {E : Env} {v : Value} {U A : Ty}
-    (hF : FragTy D A) (hp : (pkOf A).isSome = true) (hU : primBase U = A)
-    (h : O.has_type P E v U = true) : HasV D v A := by
-  have h := has_primBase hO hTW h
-  rw [hU] at h
-  cases A <;> simp only [pkOf, Option.isSome_none, Bool.false_eq_true] at hp
-  case StringType => exact (str_has_type_iff hO).mp h
-  all_goals
-    have h := (has_type_prim hO hTW (by simp)).mp h
-    cases v <;>
-      simp only [prim_has_type, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-  · trivial
-  · trivial
-  · simp only [FragTy] at hF
-    obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := h
-    rw [pow2_eq (Int.le_of_lt hF)] at h2
-    exact ⟨rfl, rfl, hF, h1, h2⟩
+theorem ofV_has {P : Program} {E : Env} {v : Value} {U A : Ty} {p : PK} (hp : collPrim A = some p)
+    (hU : stripRefs U = A) (h : O.has_type P E v U = true) : p.ofV v :=
+  ofV_collPrim (D := []) hp (hasV_has hO hTW hp hU h)
 end
 
 variable {D : List Data} {O : Oracle} {P : Program} {M : SmtModel}
@@ -260,7 +210,7 @@ theorem setElems_of_typed {K : Id → Option Id} {C : Codes} {E : Env} {U A : Ty
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hw
     exact (agrees_trV hD M.usortDom _ _ (hys y hy)).2
   have hxV : ∀ x ∈ xs', HasV D x A := fun x hx =>
-    hasV_has hO hTW hF hpk hU (hxs x (hsub x hx))
+    hasV_has hO hTW hp hU (hxs x (hsub x hx))
   rw [trV, trVl_eq, hB] at he
   rw [trV, trVl_eq, trV, trVl_eq, hB, SmtValue.Set.injEq] at hvw
   have hA : trT D (erase b') = trT D A := by
@@ -307,8 +257,9 @@ theorem setElems_typed (hD : DataOk D) {K : Id → Option Id} {C : Codes}
   let ys := dedupTr (fun x => x) xs
   have hsub : ∀ y ∈ ys, y ∈ xs := fun y hy => dedupTr_sub _ hy
   have hAe : erase A = A := erase_frag hF
-  have hpy : ∀ y ∈ ys, p.ofV y := fun y hy => ofV_pkOf hp (hxs y (hsub y hy))
-  have her : erase (O.resolve tenv U) = A := erase_resolve_primBase hO hTW tenv hpk hU
+  have hpy : ∀ y ∈ ys, p.ofV y := fun y hy => ofV_collPrim hp (hxs y (hsub y hy))
+  have her : erase (O.resolve tenv U) = A := by
+    rw [← hU] at hp ⊢; exact resolve_stripRefs hO hp
   refine ⟨.SetV A ys, .SetV A ys, ?_, hasV_set_of hF hSE fun y hy => hxs y (hsub y hy),
     (has_type_set hO hTW).mpr ⟨A, ys, rfl, ?_, fun y hy => hty y (hsub y hy), 0, ?_⟩,
     VR.set rfl fun y hy => isPrim_ofV (hpy y hy)⟩

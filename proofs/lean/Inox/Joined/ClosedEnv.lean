@@ -5,7 +5,8 @@ import Inox.Founded
 # Typing at closed types, in environments of variables that they don't mention
 
 A type whose refinements are pure predicates of their own variables and of the parameters of the
-dependent types of function values that they are in (`closedIn`) types the same values whatever
+dependent types of function values, and of the components of the dependent pairs, that they are in
+(`closedDep`) types the same values whatever
 the other variables of the environment are. As answers, this is a question of the oracle in an
 environment `pre ++ E` that is determined where the same question in `pre` is
 (`det_closed_drop`), which `Oracle.Det.map` gives from the definitions of the questions, as the
@@ -146,8 +147,26 @@ theorem eval_or_with_congr : ∀ {es : List Expr},
 end Congr
 
 /-- The refinements of the type mention their own variables, those of the parameters of the
-dependent types of function values they are in, and `xs` only, also through the type arguments
+dependent types of function values and of the components of the dependent pairs they are in, and
+`xs` only, also through the type arguments
 of their calls. -/
+def closedDep : Nat → List Id → Ty → Bool
+  | 0, _, _ => false
+  | n + 1, xs, T => match T with
+    | .RefinementType y B p => pureIn (y :: xs) p && argsNoRef p && closedDep n xs B
+    | .FunctionType Ts U => Ts.all (closedDep n xs) && closedDep n xs U
+    | .PiType [] U => closedDep n xs U
+    | .PiType (.Param x T :: ps) U => closedDep n xs T && closedDep n (x :: xs) (.PiType ps U)
+    | .TupleType Ts => Ts.all (closedDep n xs)
+    | .SetType A | .BagType A => closedDep n xs A
+    | .MapType K V => closedDep n xs K && closedDep n xs V
+    | .ADTType _ Ts => Ts.all (closedDep n xs)
+    | .SigmaType [] U => closedDep n xs U
+    | .SigmaType (.Param x T :: ps) U => closedDep n xs T && closedDep n (x :: xs) (.SigmaType ps U)
+    | _ => true
+
+/-- `closedDep` of a type without dependent pairs: a variable of a type of
+dependent pairs is read by the types of its components (`sigPlain`). -/
 def closedIn : Nat → List Id → Ty → Bool
   | 0, _, _ => false
   | n + 1, xs, T => match T with
@@ -161,6 +180,33 @@ def closedIn : Nat → List Id → Ty → Bool
     | .ADTType _ Ts => Ts.all (closedIn n xs)
     | .SigmaType _ _ => false
     | _ => true
+
+/-- A type of `closedIn` is of `closedDep`. -/
+theorem closedDep_of_closedIn : ∀ (n : Nat) (xs : List Id) (T : Ty), closedIn n xs T = true →
+    closedDep n xs T = true
+  | 0, _, _, h => by simp [closedIn] at h
+  | n + 1, xs, T, h => by
+    have ih := closedDep_of_closedIn n
+    have hl : ∀ Ts : List Ty, Ts.all (closedIn n xs) = true → Ts.all (closedDep n xs) = true :=
+      fun Ts h => List.all_eq_true.mpr fun T hT => ih xs T (List.all_eq_true.mp h T hT)
+    unfold closedIn at h
+    unfold closedDep
+    split at h <;> (try simp only [Bool.and_eq_true] at h ⊢)
+    · exact ⟨h.1, ih _ _ h.2⟩
+    · exact ⟨hl _ h.1, ih _ _ h.2⟩
+    · exact ih _ _ h
+    · exact ⟨ih _ _ h.1, ih _ _ h.2⟩
+    · exact hl _ h
+    · exact ih _ _ h
+    · exact ih _ _ h
+    · exact ⟨ih _ _ h.1, ih _ _ h.2⟩
+    · exact hl _ h
+    · cases h
+    · split
+      all_goals first
+        | rfl
+        | (exfalso; simp_all; done)
+        | (exfalso; simp_all; rename_i hh; exact hh _ _ _ _ rfl rfl rfl rfl)
 
 /-- A predicate of `pureIn` has the same value in environments that have the same values of its
 variables, and the same types. -/
@@ -275,7 +321,7 @@ theorem eval_with_agree {O : Oracle} {qa : Question → Bool} {P : Program} {fue
   | _ => intro hp; simp [pureIn] at hp
 
 
-/-- The types of `closedIn`, without a bound on their depth. -/
+/-- The types of `closedDep`, without a bound on their depth. -/
 inductive Cl : List Id → Ty → Prop where
   | ref {xs : List Id} {y : Id} {B : Ty} {p : Expr} (hp : pureIn (y :: xs) p = true) (hB : Cl xs B) :
       Cl xs (.RefinementType y B p)
@@ -284,6 +330,9 @@ inductive Cl : List Id → Ty → Prop where
   | piNil {xs : List Id} {U : Ty} (hU : Cl xs U) : Cl xs (.PiType [] U)
   | piCons {xs : List Id} {x : Id} {T : Ty} {ps : List Param} {U : Ty} (hT : Cl xs T)
       (hr : Cl (x :: xs) (.PiType ps U)) : Cl xs (.PiType (.Param x T :: ps) U)
+  | sigNil {xs : List Id} {U : Ty} (hU : Cl xs U) : Cl xs (.SigmaType [] U)
+  | sigCons {xs : List Id} {x : Id} {T : Ty} {ps : List Param} {U : Ty} (hT : Cl xs T)
+      (hr : Cl (x :: xs) (.SigmaType ps U)) : Cl xs (.SigmaType (.Param x T :: ps) U)
   | tup {xs : List Id} {Ts : List Ty} (hT : ∀ T ∈ Ts, Cl xs T) : Cl xs (.TupleType Ts)
   | set {xs : List Id} {A : Ty} (hA : Cl xs A) : Cl xs (.SetType A)
   | bag {xs : List Id} {A : Ty} (hA : Cl xs A) : Cl xs (.BagType A)
@@ -301,35 +350,41 @@ inductive Cl : List Id → Ty → Prop where
   | tparam {xs : List Id} {a : Id} : Cl xs (.TypeParameter a)
   | prop {xs : List Id} : Cl xs .PropType
 
-theorem cl_of_closedIn : ∀ (n : Nat) (xs : List Id) (T : Ty), closedIn n xs T = true → Cl xs T
-  | 0, _, _, h => by simp [closedIn] at h
+theorem cl_of_closedDep : ∀ (n : Nat) (xs : List Id) (T : Ty), closedDep n xs T = true → Cl xs T
+  | 0, _, _, h => by simp [closedDep] at h
   | n + 1, xs, T, h => by
     cases T with
     | RefinementType y B p =>
-      simp only [closedIn, Bool.and_eq_true] at h
-      exact .ref h.1.1 (cl_of_closedIn n xs B h.2)
+      simp only [closedDep, Bool.and_eq_true] at h
+      exact .ref h.1.1 (cl_of_closedDep n xs B h.2)
     | FunctionType Ts U =>
-      simp only [closedIn, Bool.and_eq_true, List.all_eq_true] at h
-      exact .fn (fun T hT => cl_of_closedIn n xs T (h.1 T hT)) (cl_of_closedIn n xs U h.2)
+      simp only [closedDep, Bool.and_eq_true, List.all_eq_true] at h
+      exact .fn (fun T hT => cl_of_closedDep n xs T (h.1 T hT)) (cl_of_closedDep n xs U h.2)
     | PiType ps U =>
       cases ps with
-      | nil => simp only [closedIn] at h; exact .piNil (cl_of_closedIn n xs U h)
+      | nil => simp only [closedDep] at h; exact .piNil (cl_of_closedDep n xs U h)
       | cons q ps =>
         obtain ⟨x, T⟩ := q
-        simp only [closedIn, Bool.and_eq_true] at h
-        exact .piCons (cl_of_closedIn n xs T h.1) (cl_of_closedIn n (x :: xs) _ h.2)
+        simp only [closedDep, Bool.and_eq_true] at h
+        exact .piCons (cl_of_closedDep n xs T h.1) (cl_of_closedDep n (x :: xs) _ h.2)
     | TupleType Ts =>
-      simp only [closedIn, List.all_eq_true] at h
-      exact .tup fun T hT => cl_of_closedIn n xs T (h T hT)
-    | SetType A => simp only [closedIn] at h; exact .set (cl_of_closedIn n xs A h)
-    | BagType A => simp only [closedIn] at h; exact .bag (cl_of_closedIn n xs A h)
+      simp only [closedDep, List.all_eq_true] at h
+      exact .tup fun T hT => cl_of_closedDep n xs T (h T hT)
+    | SetType A => simp only [closedDep] at h; exact .set (cl_of_closedDep n xs A h)
+    | BagType A => simp only [closedDep] at h; exact .bag (cl_of_closedDep n xs A h)
     | MapType K V =>
-      simp only [closedIn, Bool.and_eq_true] at h
-      exact .map (cl_of_closedIn n xs K h.1) (cl_of_closedIn n xs V h.2)
+      simp only [closedDep, Bool.and_eq_true] at h
+      exact .map (cl_of_closedDep n xs K h.1) (cl_of_closedDep n xs V h.2)
     | ADTType s Ts =>
-      simp only [closedIn, List.all_eq_true] at h
-      exact .adt fun T hT => cl_of_closedIn n xs T (h T hT)
-    | SigmaType _ _ => simp [closedIn] at h
+      simp only [closedDep, List.all_eq_true] at h
+      exact .adt fun T hT => cl_of_closedDep n xs T (h T hT)
+    | SigmaType ps U =>
+      cases ps with
+      | nil => simp only [closedDep] at h; exact .sigNil (cl_of_closedDep n xs U h)
+      | cons q ps =>
+        obtain ⟨x, T⟩ := q
+        simp only [closedDep, Bool.and_eq_true] at h
+        exact .sigCons (cl_of_closedDep n xs T h.1) (cl_of_closedDep n (x :: xs) _ h.2)
     | IntegerType => exact .int
     | BooleanType => exact .bool
     | UnitType => exact .unit
@@ -412,6 +467,7 @@ def mvQ (E : List Binding) : Question → Question
   | .function_terminates P env f Ts => .function_terminates P (mvEnv E env) f Ts
   | .pi_has_type P env f ps U => .pi_has_type P (mvEnv E env) f ps U
   | .pi_terminates P env f ps => .pi_terminates P (mvEnv E env) f ps
+  | .sigma_has_type P env vs ps U => .sigma_has_type P (mvEnv E env) vs ps U
   | .all_have_type P env vs T => .all_have_type P (mvEnv E env) vs T
   | .bag_has_type P env xs T => .bag_has_type P (mvEnv E env) xs T
   | .map_has_type P env xs T U => .map_has_type P (mvEnv E env) xs T U
@@ -431,6 +487,7 @@ def CQ (E : List Binding) : Question → Prop
   | .function_terminates _ env _ Ts => ∃ xs, Here E env xs ∧ ∀ T ∈ Ts, Cl xs T
   | .pi_has_type _ env _ ps U => ∃ xs, Here E env xs ∧ Cl xs (.PiType ps U)
   | .pi_terminates _ env _ ps => ∃ xs U, Here E env xs ∧ Cl xs (.PiType ps U)
+  | .sigma_has_type _ env _ ps U => ∃ xs, Here E env xs ∧ Cl xs (.SigmaType ps U)
   | .all_have_type _ env _ T => ∃ xs, Here E env xs ∧ Cl xs T
   | .bag_has_type _ env _ T => ∃ xs, Here E env xs ∧ Cl xs T
   | .map_has_type _ env _ T U => ∃ xs, Here E env xs ∧ Cl xs T ∧ Cl xs U
@@ -494,6 +551,9 @@ theorem cl_mono {xs : List Id} {T : Ty} (h : Cl xs T) : ∀ {ys : List Id}, (∀
   | piNil _ ih => intro ys hys; exact .piNil (ih hys)
   | piCons _ _ ihT ihr => intro ys hys; exact .piCons (ihT hys) (ihr (by
       intro x hx; simp only [List.mem_cons] at hx ⊢; exact hx.imp_right (hys x)))
+  | sigNil _ ih => intro ys hys; exact .sigNil (ih hys)
+  | sigCons _ _ ihT ihr => intro ys hys; exact .sigCons (ihT hys) (ihr (by
+      intro x hx; simp only [List.mem_cons] at hx ⊢; exact hx.imp_right (hys x)))
   | tup _ ih => intro ys hys; exact .tup fun T hT => ih T hT hys
   | set _ ih => intro ys hys; exact .set (ih hys)
   | bag _ ih => intro ys hys; exact .bag (ih hys)
@@ -542,6 +602,21 @@ theorem cl_erase {xs : List Id} {T : Ty} (h : Cl xs T) (ys : List Id) : Cl ys (e
       refine .fn ?_ hU'
       intro T' h'
       simp only [erase_params, List.mem_cons] at h'
+      rcases h' with rfl | h'
+      · exact ihT
+      · exact hT' T' h'
+  | sigNil _ ih =>
+    rw [erase]
+    refine .tup fun T hT => ?_
+    simp only [erase_params, append_types, List.mem_singleton] at hT
+    exact hT ▸ ih
+  | sigCons _ _ ihT ihr =>
+    rw [erase]
+    rw [erase] at ihr
+    cases ihr with
+    | tup hT' =>
+      refine .tup fun T' h' => ?_
+      simp only [erase_params, append_types, List.mem_cons] at h'
       rcases h' with rfl | h'
       · exact ihT
       · exact hT' T' h'
@@ -697,6 +772,11 @@ theorem fE_have_types {Ts : List Ty} (hT : ∀ T ∈ Ts, Cl xs T) (vs : List Val
     fE E (.have_types P (.Env [] (pre ++ E)) vs Ts) = .have_types P (.Env [] pre) vs Ts := by
   rw [fE_of (show CQ E (.have_types P (.Env [] (pre ++ E)) vs Ts) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
 
+theorem fE_sig {ps : List Param} {U : Ty} (hT : Cl xs (.SigmaType ps U)) (vs : List Value) :
+    fE E (.sigma_has_type P (.Env [] (pre ++ E)) vs ps U) =
+      .sigma_has_type P (.Env [] pre) vs ps U := by
+  rw [fE_of (show CQ E (.sigma_has_type P (.Env [] (pre ++ E)) vs ps U) from ⟨xs, here hx, hT⟩)]; simp [mvQ, mvEnv, dropE_append]
+
 theorem fE_params {ps : List Param} {U : Ty} (hT : Cl xs (.PiType ps U)) (vs : List Value) :
     fE E (.params_have_types P (.Env [] (pre ++ E)) vs ps) =
       .params_have_types P (.Env [] pre) vs ps := by
@@ -758,10 +838,6 @@ theorem fE_inv {E : List Binding} {P : Program} {f : Id} {args : List Ty} {tenv 
     {v : Value} : fE E (.invariant_holds P f args tenv v) = .invariant_holds P f args tenv v :=
   fE_not (by simp [CQ])
 
-theorem fE_sigma {E : List Binding} {P : Program} {env : Env} {vs : List Value} {ps : List Param}
-    {U : Ty} : fE E (.sigma_has_type P env vs ps U) = .sigma_has_type P env vs ps U :=
-  fE_not (by simp [CQ])
-
 /-- The definition of a question of `CQ` without the bindings of `E` is that of the question,
 with the questions it consults moved likewise. -/
 theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question → Bool) :
@@ -804,7 +880,8 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
       | map hK hV => simp only [Oracle.rhsWith, Function.comp, env_types, fE_has_type hx hV, fE_map hx hK hV]; rfl
     | ADTType s args =>
       cases v <;> simp only [Oracle.rhsWith, Function.comp, env_types, fE_nil hE, fE_inv]; rfl
-    | SigmaType _ _ => cases hT
+    | SigmaType ps U =>
+      cases v <;> simp only [Oracle.rhsWith, Function.comp, fE_sig hx hT]
     | TypeParameter a => simp [Oracle.rhsWith, env_types, lookup_type]
     | _ => simp only [Oracle.rhsWith]
   | holds P env p =>
@@ -827,6 +904,26 @@ theorem rhs_comm {O : Oracle} {E : List Binding} (hE : E ≠ []) (qa : Question 
       | cons T Ts =>
         simp only [Oracle.rhsWith, Function.comp, fE_has_type hx (hT T List.mem_cons_self),
           fE_have_types hx (fun U hU => hT U (List.mem_cons_of_mem _ hU))]
+  | sigma_has_type P env vs ps U =>
+    obtain ⟨xs, ⟨pre, rfl, hx⟩, hT⟩ := hq
+    simp only [mvQ, mvEnv, dropE_append]
+    cases hT with
+    | sigNil hU =>
+      rcases vs with _ | ⟨v, _ | ⟨w, vs⟩⟩
+      · rfl
+      · simp only [Oracle.rhsWith, Function.comp, fE_has_type hx hU]
+      · rfl
+    | @sigCons _ x T ps _ hT1 hr =>
+      cases vs with
+      | nil => rfl
+      | cons v vs =>
+        have hx' : ∀ z ∈ x :: xs, z ∈ bIds (.Binding x v :: pre) := by
+          intro z hz
+          simp only [List.mem_cons, bIds, List.map_cons] at hz ⊢
+          exact hz.imp_right (hx z)
+        have h2 := fE_sig (E := E) (P := P) hx' hr vs
+        simp only [List.cons_append] at h2
+        simp only [Oracle.rhsWith, Function.comp, fE_has_type hx hT1, env_bind, h2]
   | params_have_types P env vs ps =>
     obtain ⟨xs, U, ⟨pre, rfl, hx⟩, hT⟩ := hq
     simp only [mvQ, mvEnv, dropE_append]
@@ -930,12 +1027,12 @@ theorem det_closed_drop {O : Oracle} {E : List Binding} (hE : E ≠ []) {q : Que
 /-- A value of a type whose refinements mention no variable is of it without the variables,
 where its typing is determined. -/
 theorem det_has_type_closed {O : Oracle} {P : Program} {E : List Binding} {v : Value} {T : Ty}
-    {n : Nat} (hT : closedIn n [] T = true) {β : Bool}
+    {n : Nat} (hT : closedDep n [] T = true) {β : Bool}
     (h : O.Det (.has_type P (.Env [] E) v T) β) : O.Det (.has_type P (.Env [] []) v T) β := by
   by_cases hE : E = []
   · subst hE; exact h
   have := det_closed_drop (E := E) hE (q := .has_type P (.Env [] ([] ++ E)) v T)
-    ⟨[], ⟨[], rfl, fun _ h => by cases h⟩, cl_of_closedIn n [] T hT⟩ (by simpa using h)
+    ⟨[], ⟨[], rfl, fun _ h => by cases h⟩, cl_of_closedDep n [] T hT⟩ (by simpa using h)
   simpa [mvQ, mvEnv, dropE_append] using this
 
 
@@ -1039,67 +1136,66 @@ theorem fv_pureIn {xs : List Id} {z : Id} :
   | IntegerLiteral _ | BooleanLiteral _ => intro _ _ hf; simp [occurs_free] at hf
   | _ => intro hp; simp [pureIn] at hp
 
-/-- The variables of a type of `closedIn n xs` are of `xs`. -/
-theorem fv_closedIn {z : Id} : ∀ (n : Nat) (xs : List Id) (T : Ty), closedIn n xs T = true →
+/-- The variables of a type of `closedDep n xs` are of `xs`. -/
+theorem fv_closedDep {z : Id} : ∀ (n : Nat) (xs : List Id) (T : Ty), closedDep n xs T = true →
     occurs_free_type z T = true → z ∈ xs
-  | 0, _, _, h, _ => by simp [closedIn] at h
+  | 0, _, _, h, _ => by simp [closedDep] at h
   | n + 1, xs, T, h, hf => by
-    have hl : ∀ ts : List Ty, ts.all (closedIn n xs) = true → occurs_free_types z ts = true →
+    have hl : ∀ ts : List Ty, ts.all (closedDep n xs) = true → occurs_free_types z ts = true →
         z ∈ xs := fun ts ha hf => by
       obtain ⟨t, ht, hft⟩ := (occurs_free_types_iff ts).1 hf
-      exact fv_closedIn n xs t (List.all_eq_true.1 ha t ht) hft
+      exact fv_closedDep n xs t (List.all_eq_true.1 ha t ht) hft
     cases T with
     | RefinementType y B p =>
-      simp only [closedIn, Bool.and_eq_true] at h
+      simp only [closedDep, Bool.and_eq_true] at h
       simp only [occurs_free_type, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
         decide_eq_false_iff_not] at hf
       rcases hf with hf | ⟨hne, hf⟩
-      · exact fv_closedIn n xs B h.2 hf
+      · exact fv_closedDep n xs B h.2 hf
       · have := fv_pureIn p h.1.1 h.1.2 hf
         simpa [hne] using this
     | FunctionType Ts U =>
-      simp only [closedIn, Bool.and_eq_true] at h
+      simp only [closedDep, Bool.and_eq_true] at h
       simp only [occurs_free_type, Bool.or_eq_true] at hf
       rcases hf with hf | hf
       · exact hl Ts h.1 hf
-      · exact fv_closedIn n xs U h.2 hf
-    | PiType ps U =>
+      · exact fv_closedDep n xs U h.2 hf
+    | PiType ps U | SigmaType ps U =>
       cases ps with
       | nil =>
-        simp only [closedIn] at h
+        simp only [closedDep] at h
         simp only [occurs_free_type, occurs_free_params, Bool.false_or, param_ids, mem_id,
           Bool.not_false, Bool.true_and] at hf
-        exact fv_closedIn n xs U h hf
+        exact fv_closedDep n xs U h hf
       | cons q ps =>
         obtain ⟨x, T⟩ := q
-        simp only [closedIn, Bool.and_eq_true] at h
-        have hr := fv_closedIn n (x :: xs) _ h.2 (z := z)
+        simp only [closedDep, Bool.and_eq_true] at h
+        have hr := fv_closedDep n (x :: xs) _ h.2 (z := z)
         simp only [occurs_free_type, occurs_free_params, Bool.or_eq_true, Bool.and_eq_true,
           Bool.not_eq_true', decide_eq_false_iff_not, param_ids, mem_id] at hf hr
         rcases hf with (hf | ⟨hne, hf⟩) | ⟨hm, hf⟩
-        · exact fv_closedIn n xs T h.1 hf
+        · exact fv_closedDep n xs T h.1 hf
         · simpa [hne] using hr (.inl hf)
         · simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hm
           simpa [hm.1] using hr (.inr ⟨hm.2, hf⟩)
     | TupleType Ts =>
-      simp only [closedIn] at h; simp only [occurs_free_type] at hf; exact hl Ts h hf
+      simp only [closedDep] at h; simp only [occurs_free_type] at hf; exact hl Ts h hf
     | ADTType s Ts =>
-      simp only [closedIn] at h; simp only [occurs_free_type] at hf; exact hl Ts h hf
+      simp only [closedDep] at h; simp only [occurs_free_type] at hf; exact hl Ts h hf
     | SetType A | BagType A =>
-      simp only [closedIn] at h; simp only [occurs_free_type] at hf
-      exact fv_closedIn n xs A h hf
+      simp only [closedDep] at h; simp only [occurs_free_type] at hf
+      exact fv_closedDep n xs A h hf
     | MapType K V =>
-      simp only [closedIn, Bool.and_eq_true] at h
+      simp only [closedDep, Bool.and_eq_true] at h
       simp only [occurs_free_type, Bool.or_eq_true] at hf
       rcases hf with hf | hf
-      · exact fv_closedIn n xs K h.1 hf
-      · exact fv_closedIn n xs V h.2 hf
-    | SigmaType _ _ => simp [closedIn] at h
+      · exact fv_closedDep n xs K h.1 hf
+      · exact fv_closedDep n xs V h.2 hf
     | _ => simp [occurs_free_type] at hf
 
-/-- Typings at a type of `closedIn n []` are equivalent questions in all environments of the
+/-- Typings at a type of `closedDep n []` are equivalent questions in all environments of the
 same types. -/
-theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] T = true)
+theorem sq_has_type_closedDep {P : Program} {n : Nat} {T : Ty} (hT : closedDep n [] T = true)
     {tys : List TypeBinding} {E E' : List Binding} {v : Value} :
     QEquiv.SQ (.has_type P (.Env tys E) v T) (.has_type P (.Env tys E') v T) := by
   obtain ⟨ps, h, -⟩ := Equivalent.refl_type (Equivalent.TEq.self tys) Equivalent.Diag.nil T
@@ -1107,7 +1203,18 @@ theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] 
   intro x y qs _ hm
   have hx := ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps h x y
     (hm _ (by simp [pair_var] at *; subst_vars; simp))).2.2.1
-  exact absurd (fv_closedIn n [] T hT hx) (by simp)
+  exact absurd (fv_closedDep n [] T hT hx) (by simp)
+
+/-- The variables of a type of `closedIn n xs` are of `xs`. -/
+theorem fv_closedIn {z : Id} (n : Nat) (xs : List Id) (T : Ty) (h : closedIn n xs T = true) :
+    occurs_free_type z T = true → z ∈ xs :=
+  fv_closedDep n xs T (closedDep_of_closedIn n xs T h)
+
+/-- `sq_has_type_closedDep` of a type of `closedIn`. -/
+theorem sq_has_type_closed {P : Program} {n : Nat} {T : Ty} (hT : closedIn n [] T = true)
+    {tys : List TypeBinding} {E E' : List Binding} {v : Value} :
+    QEquiv.SQ (.has_type P (.Env tys E) v T) (.has_type P (.Env tys E') v T) :=
+  sq_has_type_closedDep (closedDep_of_closedIn n [] T hT)
 
 /-- A value of a type whose refinements mention no variable is of it without the variables,
 as an oracle that answers equivalent questions alike types it. -/

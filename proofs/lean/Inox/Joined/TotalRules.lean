@@ -262,7 +262,7 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
 theorem inv_modelCalls (hty : LogosTyping) (hsrc : sourceCheck r = true) {M : SmtModel}
     (hw : model_wf M)
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
-      (codesT (linkCd O R.program)) L.tys)
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G) (C : List SmtTerm) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (modelCalls R r L C) := by
   have hFo := foData_of_source hsrc
@@ -322,10 +322,10 @@ theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progra
     (hE : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
-      (codesT (linkCd O R.program)) L.tys)
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).ctors
-      (codesT (linkCd O R.program)) (linkCT (linkCd O R.program) R L)
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
       (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)

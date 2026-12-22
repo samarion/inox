@@ -106,7 +106,7 @@ theorem envOk_forallsV {K : Id → Option Id} {T : Id → Option (Id × List Ty 
 theorem upOk_sub {up : Value → Value} {M M' : List (Id × List Ty × Id)}
     (h : UpOk G O Ps P S C Cd up M CT) (hs : ∀ m ∈ M', m ∈ M) : UpOk G O Ps P S C Cd up M' CT :=
   ⟨h.prim, fun v' s Ts s' E E' hm => h.data v' s Ts s' E E' (hs _ hm), h.wrap, h.tuple, h.total,
-    h.guarded⟩
+    h.guarded, h.code⟩
 
 /-- A value `w` of the type `T'` of a parameter of the query of `DataPs` is lowered from a value of
 the type `T` of the parameter of the input, and its typing has an answer. -/
@@ -118,13 +118,15 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     (hk : (T = .IntegerType ∧ T' = .IntegerType ∧ k = .int) ∨
       (T = .BooleanType ∧ T' = .BooleanType ∧ k = .prim) ∨
       (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
-      ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧ S.wraps a = some (c, s'))
+      (∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧
+        S.wraps a = some (c, s')) ∨
+      ∃ g, T' = .IntegerType ∧ k = .code g ∧ S.qfn T = some g)
     {E : Env} (E' : Env) (hE : env_types E = []) (w : Value) :
     O.WF (.has_type P E' w T') ∧
       (O.has_type P E' w T' = true → ∃ u, O.has_type Ps E u T = true ∧
         Has S.kinds Cd k u ∧ VK S.ctors C k u w CT) := by
   rcases hk with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ |
-    ⟨a, c, s', rfl, rfl, rfl, hwr⟩
+    ⟨a, c, s', rfl, rfl, rfl, hwr⟩ | ⟨g, rfl, rfl, hg⟩
   · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
       (.inl rfl) w
     refine ⟨hwt, fun h => ?_⟩
@@ -152,16 +154,22 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     have hl : lookup_type (env_types E) a = none := by rw [hE]; rfl
     exact ⟨.GenericV a i, (has_type_tparam_free hO hTW hl).mpr ⟨i, rfl⟩, .wrap i,
       ⟨i, [], rfl, rfl⟩⟩
+  · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
+      (.inl rfl) w
+    refine ⟨hwt, fun h => ?_⟩
+    rw [het] at h
+    cases w <;> simp [primOf] at h
+    exact hU.code T g hg E _ hE
 
 /-- The values of the parameters of a quantifier of the query over integers, Booleans, the sorts
 that `M` pairs with datatypes of the input and the datatypes that wrap the integers of type
 parameters are lowered from values of the types of the parameters of the quantifier of the input:
-`up` of them, and the integer that a wrapper wraps. Their typing has an answer. -/
+`up` of them, the integer that a wrapper wraps, and a function value that an integer stands for. Their typing has an answer. -/
 theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
     {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' []))) :
-    ∀ {qs qs' : List Param} {ks : List LK}, DataPs S.wraps M qs qs' ks → ∀ (E E' : Env),
+    ∀ {qs qs' : List Param} {ks : List LK}, DataPs S.wraps S.qfn M qs qs' ks → ∀ (E E' : Env),
       env_types E = [] →
       (∀ vs', O.WF (.params_have_types P E' vs' qs')) ∧
       ∀ vs', O.params_have_types P E' vs' qs' = true →
@@ -214,8 +222,9 @@ theorem dataVs_len {K : Id → Option Id} {T : Id → Option (Id × List Ty × L
   | [], [], [], _ => rfl
   | _ :: _, _ :: _, _ :: _, ⟨_, _, h⟩ => by simp only [List.length_cons, dataVs_len h]
 
-theorem dataPs_ids_len {W : Id → Option (Id × Id)} {M : List (Id × List Ty × Id)} :
-    ∀ {qs qs' : List Param} {ks : List LK}, DataPs W M qs qs' ks →
+theorem dataPs_ids_len {W : Id → Option (Id × Id)} {F : Ty → Option Id}
+    {M : List (Id × List Ty × Id)} :
+    ∀ {qs qs' : List Param} {ks : List LK}, DataPs W F M qs qs' ks →
       (param_ids qs').length = (param_ids qs).length
   | [], [], [], _ => rfl
   | .Param _ _ :: _, .Param _ _ :: _, _ :: _, ⟨_, h⟩ => by
@@ -248,7 +257,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,

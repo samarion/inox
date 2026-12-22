@@ -51,6 +51,10 @@ inductive QH (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   | impR {a b : Expr} (h : QH n Γ env b) : QH n Γ env (.Implies a b)
   | assume {p b : Expr} (hp : feval G O P n env p = .Ok (.BoolV true)) (h : QH n Γ env b) :
       QH n Γ env (.Assume p b)
+  /-- under the assumption of a proposition that holds -/
+  | assumeP {p b : Expr}
+      (hp : feval G O P n env (.PropAssume p (.BooleanLiteral true)) = .Ok (.BoolV true))
+      (h : QH n Γ env b) : QH n Γ env (.PropAssume p b)
   /-- a conditional whose condition holds, and whose first branch does -/
   | iteT {c a b : Expr} (hc : QH n Γ env c) (h : QH n Γ env a) : QH n Γ env (.IfExpr c a b)
   /-- a conditional whose condition doesn't hold, and whose second branch does -/
@@ -73,6 +77,10 @@ inductive QF (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   | imp {a b : Expr} (ha : QH n Γ env a) (hb : QF n Γ env b) : QF n Γ env (.Implies a b)
   | assume {p b : Expr} (hp : feval G O P n env p = .Ok (.BoolV true)) (h : QF n Γ env b) :
       QF n Γ env (.Assume p b)
+  /-- under the assumption of a proposition that holds -/
+  | assumeP {p b : Expr}
+      (hp : feval G O P n env (.PropAssume p (.BooleanLiteral true)) = .Ok (.BoolV true))
+      (h : QF n Γ env b) : QF n Γ env (.PropAssume p b)
   /-- a conditional whose condition holds, and whose first branch doesn't -/
   | iteT {c a b : Expr} (hc : QH n Γ env c) (h : QF n Γ env a) : QF n Γ env (.IfExpr c a b)
   /-- a conditional whose condition doesn't hold, nor its second branch -/
@@ -223,6 +231,10 @@ theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .B
   | _, .assume _ h, ht => by
     cases ht with
     | assume _ htb => simp only [tr]; exact qh_sound h htb
+  | _, .assumeP _ h, ht => by
+    cases ht with
+    | assumeAll _ _ _ htb => simp only [tr]; exact qh_sound h htb
+    | assumeAlls _ _ _ _ _ htb => simp only [tr]; exact qh_sound h htb
   | _, .iteT hc' h, ht => by
     cases ht with
     | ite htc hta _ =>
@@ -283,6 +295,10 @@ theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .B
   | _, .assume _ h, ht => by
     cases ht with
     | assume _ htb => simp only [tr]; exact qf_sound h htb
+  | _, .assumeP _ h, ht => by
+    cases ht with
+    | assumeAll _ _ _ htb => simp only [tr]; exact qf_sound h htb
+    | assumeAlls _ _ _ _ _ htb => simp only [tr]; exact qf_sound h htb
   | _, .iteT hc' h, ht => by
     cases ht with
     | ite htc hta _ =>

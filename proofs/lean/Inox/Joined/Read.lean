@@ -4919,8 +4919,9 @@ def readInputKinds (certificate : Sexp) :
       simps := (readSimps certificate us c encs).map propSimp
       funTys := (funTys ++ varFunTys ++ sigVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts
-      -- are named as the source symbols name them
-      sortTy := fun s => ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
+      -- are named as the source symbols name them, with their calls of the uninterpreted functions
+      -- read as those of the input
+      sortTy := fun s0 => let s := unintApps us 1000 s0; ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
         Inox.Input.readSortTy
           ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s).orElse
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of

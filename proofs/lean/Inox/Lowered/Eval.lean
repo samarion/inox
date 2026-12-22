@@ -328,17 +328,18 @@ def LamArgV (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c
   lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧
     VK S.ctors C (S.lamKind c x) w v CT
 
-/-- The lambdas that `S` names by constants (`LSig.lams`): in any environment that a lambda
-captures, of any type environment, its closure is of its kind, and the graph `G` of its constant
-gives the lowering of the closure at this kind from the arguments that stand for the captured
-values. -/
-def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) : Prop :=
-  ∀ c ps b k, S.lams c = some (ps, b, k) → ∀ env,
-    capture env (.Lambda ps b) = env →
+/-- The lambdas that `S` names by constants (`LSig.NamesLam`): in any environment, of any type
+environment, the closure that a lambda gives with the lets around it (`LSig.lamDefs`) in the program
+`Ps` is of its kind, and the graph `G` of its constant gives the lowering of the closure at this
+kind from the arguments that stand for the values of the captured variables. -/
+def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) (O : Oracle)
+    (Ps : Program) : Prop :=
+  ∀ c ps b k, S.NamesLam c ps b k → ∀ env,
     ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) vs →
-    Has S.kinds Cd k (.ClosureV ps b env) ∧
-      ∃ v', VK S.ctors C k (.ClosureV ps b env) v' CT ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok v'
+    ∀ fuel v, feval noGraph O Ps fuel env (letsE (S.lamDefs c) (.Lambda ps b)) = .Ok v →
+    Has S.kinds Cd k v ∧
+      ∃ v', VK S.ctors C k v v' CT ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok v'
 
 /-- The typing symbols of `S.valKinds` hold of what the values of their kinds are lowered to. -/
 def ValTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) : Prop :=
@@ -347,9 +348,9 @@ def ValTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (
 
 /-- What the graph gives of the values that the expressions of the query build: the lowerings of
 the closures of the lambdas that the query names, and the typings of values. -/
-structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) :
-    Prop where
-  lam : LamOk CT S C Cd G
+structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph)
+    (O : Oracle) (Ps : Program) : Prop where
+  lam : LamOk CT S C Cd G O Ps
   typ : ValTypOk CT S C Cd G
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
@@ -923,7 +924,7 @@ theorem pow2_dvd : ∀ (k : Nat) (v w : Int), (w - v).toNat = k → v ≤ w → 
     by_cases hw : w ≤ 0
     · have h1 : pow2 w = 1 := by rw [pow2]; simp [hw]
       have h2 : pow2 v = 1 := by rw [pow2]; simp [show v ≤ 0 by omega]
-      rw [h1, h2]; exact Int.dvd_refl 1
+      exact h1 ▸ h2 ▸ Int.dvd_refl 1
     · have h1 : pow2 w = 2 * pow2 (w - 1) := by rw [pow2]; simp [hw]
       rw [h1]
       exact Int.dvd_trans (pow2_dvd k v (w - 1) (by omega) (by omega)) (Int.dvd_mul_left _ _)
