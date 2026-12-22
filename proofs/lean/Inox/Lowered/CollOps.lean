@@ -795,6 +795,15 @@ theorem pm_has {e : LK} {xs xs' : List Value} (h : Pm (fun a b => VH T Cd K C e 
 theorem pm_vk {e : LK} {xs xs' : List Value} (h : Pm (fun a b => VH T Cd K C e a b CT) xs xs') :
     Pm (fun a b => VK K C e a b CT) xs xs' := pm_mono (fun _ _ h => h.2) h
 
+/-- The components of a tuple of values of one kind are of that kind. -/
+theorem has_tuple_all {e : LK} : ∀ {es : List Expr} {vs : List Value},
+      Has T Cd (.tuple (es.map fun _ => e)) (.TupleV vs) → ∀ v ∈ vs, Has T Cd e v
+  | [], [], _, _, hv => by cases hv
+  | _ :: es, _ :: _, .tupleCons h hr, v, hv => by
+    rcases List.mem_cons.mp hv with rfl | hv
+    · exact h
+    · exact has_tuple_all (es := es) hr v hv
+
 /-- Values of the kinds of elements that are lowered, as arguments are, are lowered as the
 elements of a set are. -/
 theorem pw_of_vks {e : LK} : ∀ {es : List Expr} {vs vs' : List Value},

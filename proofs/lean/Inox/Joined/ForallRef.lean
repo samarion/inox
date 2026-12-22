@@ -211,7 +211,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
         · cases hq
     have hEy : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ y x' (primK b))
         (.Env [] (.Binding y v :: vars0)) (.Env tys' (.Binding x' v :: vars')) CT :=
-      envOk_forall hE (kept_has hv) (witV0_prim hv) (primK_sub b)
+      envOk_forall hE (kept_has hv) (primK_sub b)
     obtain ⟨c1, N1, e1, hq1⟩ := lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
       hBase hPS hS0 hNR _ _ p g (varK_has hv) hEy rfl has hg
     cases c1 with
@@ -382,7 +382,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
             have hEx : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ x x' (primK b0))
                 (.Env [] (.Binding x w :: vars0))
                 (.Env tys' (.Binding x' w :: vars')) CT :=
-              envOk_forall hΓ (kept_has hw0) (witV0_prim hw0) (primK_sub b0)
+              envOk_forall hΓ (kept_has hw0) (primK_sub b0)
             obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
               hMerge hBase hPS hpf hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx hms
             refine hns (hC.partialP hpf) ⟨_, rfl⟩ ⟨max N1 m', ?_⟩
@@ -393,7 +393,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
           obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm2
           have hEx : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ x x' (primK b0))
               (.Env [] (.Binding x w :: vars0)) (.Env tys' (.Binding x' w :: vars')) CT :=
-            envOk_forall hΓ (kept_has hw0) (witV0_prim hw0) (primK_sub b0)
+            envOk_forall hΓ (kept_has hw0) (primK_sub b0)
           obtain ⟨hh, v', rv, hm⟩ :=
             lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hNR m.toNat
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m

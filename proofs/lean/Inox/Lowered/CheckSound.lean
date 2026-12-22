@@ -39,11 +39,17 @@ theorem foldArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {chk : LK →
   unfold foldArm at hc
   split at hc
   · next A el es es' hf hf' =>
-    simp only [Bool.and_eq_true] at hc
-    obtain ⟨es1, h1, h2, h3⟩ := foldOk_spec hc.1.2
+    simp only [Bool.and_eq_true, Bool.or_eq_true (_ && _)] at hc
     obtain ⟨T, hT⟩ := flatTy_of_flat hf
-    exact .foldSet hc.1.1.2 hf hT (by simpa [hT] using hc.2) (lowers_tuple (h el) h1) hf' h2 h3
-      (fun hp a ha => varAt_spec (List.all_eq_true.mp (by simpa [hp] using hc.1.1.1) a ha))
+    obtain ⟨⟨hok, hst⟩, ⟨hv, hfo⟩ | hl⟩ := hc
+    · obtain ⟨es1, h1, h2, h3⟩ := foldOk_spec hfo
+      exact .foldSet hok hf hT (by simpa [hT] using hst) (lowers_tuple (h el) h1) hf' h2 h3
+        fun hp => .inl fun a ha => varAt_spec (List.all_eq_true.mp (by simpa [hp] using hv) a ha)
+    · obtain ⟨es2, es1, T', hlo, hf2, rfl, h1⟩ := litArm_spec hl
+      cases hf.symm.trans hf2
+      cases hf'
+      exact .foldSet hok hf hT (by simpa [hT] using hst) (lowers_tuple (h el) h1) rfl
+        (fun _ h => h) (fun _ h => h) fun _ => .inr ⟨hlo, _, rfl⟩
   · cases hc
 
 /-- The checks of operands that the lowering drops or inlines under partial functions. -/

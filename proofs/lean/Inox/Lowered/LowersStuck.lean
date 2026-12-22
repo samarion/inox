@@ -3582,8 +3582,39 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     · cases hs
   case foldSet t t' es es1' es' e T0 hok hf hT0 hTo h hf' h1 h2 hnp ih =>
     intro Bf env env' hΓ hTy fuel hfn hst
+    have hins : ∀ xs0 v, (∀ x ∈ xs0, Has S.kinds Cd e x) → Has S.kinds Cd e v → ∃ ys,
+        set_insert O Ps fuel xs0 v = .Ok ys ∧ ∀ y ∈ ys, Has S.kinds Cd e y :=
+      fun xs0 v hx0 hv => so_insert hO (hDom (LSig.clOk_el hok hSP)) hx0 hv
+    rcases hnp (by simpa [LSig.at] using hSP) with hv | ⟨hl, T', rfl⟩
+    swap
+    · -- both sets evaluate the elements in the same order
+      have hsl : feval_listA A noGraph O Ps fuel env es = .Stuck := by
+        unfold LitOf at hl
+        split at hl
+        · next es0 T1 =>
+          subst hl
+          simp only [fevalA] at hst
+          split at hst
+          · next vs hvs =>
+            obtain ⟨hks, -⟩ :=
+              (both n h).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+            obtain ⟨ys, hys, -⟩ := insert_all_D hins (xs := []) (vs := vs) (by simp)
+              (has_tuple_all hks)
+            simp [hys] at hst
+          · next hs => exact hs
+          · cases hst
+        · next T1 a =>
+          subst hl
+          refine set_stuck_list hins (t := .SetAdd (.FiniteSet [] T1) a) rfl (fun x hx v hxv => ?_) hst
+          obtain rfl := List.mem_singleton.mp hx
+          obtain ⟨hks, -⟩ := (both n h).1 Bf env env' hΓ hTy fuel hfn (.TupleV [v])
+            (by simp only [fevalA, feval_listA, hxv])
+          exact has_tuple_all hks v (.head _)
+        · exact hl.elim
+      obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
+      exact ⟨m, fun f hf => by
+        simp only [peelK, peel, fevalA, tuple_stuck.mp (peelK_stuck (hm f hf))]⟩
     exfalso
-    have hv := hnp (by simpa [LSig.at] using hSP)
     obtain ⟨es2, hs2, hmem⟩ := flat_setArgs hf
     have hD : ∀ a ∈ es2, ∀ v, fevalA A noGraph O Ps fuel env a = .Ok v →
         Has S.kinds Cd e v := by
@@ -3599,7 +3630,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       obtain ⟨w, hw, -⟩ := hΓ x y _ hx
       exact ⟨w, by rw [fevalA]; exact hw⟩
     obtain ⟨vs, hvs⟩ := list_all_ok hok2
-    have := set_stuck_list (fun xs0 v hx0 hv => so_insert hO (hDom (LSig.clOk_el hok hSP)) hx0 hv) hs2 hD hst
+    have := set_stuck_list hins hs2 hD hst
     rw [hvs] at this
     cases this
   case setLet t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr ha hb ihe iha ihb =>

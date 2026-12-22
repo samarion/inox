@@ -1071,7 +1071,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             Option.some.injEq, Prod.mk.injEq] at hr
           obtain ⟨es', hes, rfl, rfl⟩ := hr
           exact .foldSet hok rfl rfl (storedTy_ok S T) (argsAt_lowers ihr hes) rfl
-            (fun _ h => h) (fun _ h => h)
+            (fun _ h => h) (fun _ h => h) fun _ => .inr ⟨rfl, _, rfl⟩
         · cases hr
       split at h
       · exact hmk h
@@ -1096,6 +1096,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
               cases h
               exact .foldSet (es := [a]) (es1' := [a']) hok rfl rfl hT.2
                 (.tupleCons (ihk ha) .tupleNil) rfl (fun _ h => h) (fun _ h => h)
+                fun _ => .inr ⟨rfl, _, rfl⟩
             · cases h
               exact .setAdd hok (ih ht) (ihk ha)
           · cases h

@@ -1947,11 +1947,6 @@ theorem vk_primLike_eq {k : LK} (hk : k.primLike = true) {v v' : Value} (h : VK 
     v' = v := by
   cases k <;> simp [LK.primLike] at hk <;> exact h.2
 
-/-- A value of a kind of `LK.primLike` is a lowering of itself. -/
-theorem vk_primLike_self {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {k : LK} (hk : k.primLike = true) {v : Value} (h : Has T Cd k v) : VK K C k v v CT := by
-  cases h <;> simp_all [LK.primLike, VK, IsPrim]
-
 /-- Values of kinds of `LK.primLike` are lowered to themselves. -/
 theorem vks_primLike_eq : ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.primLike = true →
       VKs K C ks vs vs' CT → vs' = vs
@@ -2902,15 +2897,52 @@ theorem varAt_spec {Γ : Id → Option (Expr × LK)} {k : LK} {a : Expr} (h : va
     · cases h
   · cases h
 
+/-- `t` is a literal of the elements `es`, in the order in which it evaluates them: a finite set, or
+an element added to the empty one. -/
+def LitOf : Expr → List Expr → Prop
+  | .FiniteSet es0 _, es => es0 = es
+  | .SetAdd (.FiniteSet [] _) a, es => es = [a]
+  | _, _ => False
+
+/-- `AllRel`, as a check. -/
+def allRelB (chk : Expr → Expr → Bool) : List Expr → List Expr → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => chk x y && allRelB chk xs ys
+  | _, _ => false
+
+theorem allRelB_spec {chk : Expr → Expr → Bool} : ∀ {es es' : List Expr},
+    allRelB chk es es' = true → AllRel chk es es'
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, h => by
+    simp only [allRelB, Bool.and_eq_true] at h
+    exact ⟨h.1, allRelB_spec h.2⟩
+  | [], _ :: _, h | _ :: _, [], h => by simp [allRelB] at h
+
+/-- `chk` relates the elements of the literal `t` to those of the finite set `t'`, position by
+position. -/
+def litArm (chk : Expr → Expr → Bool) : Expr → Expr → Bool
+  | .FiniteSet es _, .FiniteSet es' _ => allRelB chk es es'
+  | .SetAdd (.FiniteSet [] _) a, .FiniteSet [a'] _ => chk a a'
+  | _, _ => false
+
+theorem litArm_spec {chk : Expr → Expr → Bool} {t t' : Expr} (h : litArm chk t t' = true) :
+    ∃ es es' T', LitOf t es ∧ flat t = some es ∧ t' = .FiniteSet es' T' ∧ AllRel chk es es' := by
+  unfold litArm at h
+  split at h
+  · exact ⟨_, _, _, rfl, rfl, rfl, allRelB_spec h⟩
+  · exact ⟨_, _, _, rfl, rfl, rfl, h, trivial⟩
+  · cases h
+
 /-- The set `e` is built of elements that `chk` relates to those that `e'` is built of, and
 each of those of `e'` is one of these: for elements of a kind whose equality is kept, at the kind
-`k` of sets, whose stored type is that of `e`. -/
+`k` of sets, whose stored type is that of `e`. Under partial functions, the elements are variables,
+which have values, or both sets evaluate them in the same order (`litArm`). -/
 def foldArm (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : LK → Expr → Expr → Bool)
     (k : LK) (e e' : Expr) : Bool :=
   match k, flat e, flat e' with
   | .mset A el, some es, some es' =>
-    (!S.isPartial || es.all (varAt Γ el)) && S.clOk el &&
-      foldOk (chk el) es es' && (flatTy e).all (storedAtB S.tenv A)
+    S.clOk el && (flatTy e).all (storedAtB S.tenv A) &&
+      ((!S.isPartial || es.all (varAt Γ el)) && foldOk (chk el) es es' || litArm (chk el) e e')
   | _, _, _ => false
 
 /-- The function of a call of a function of no parameters. -/

@@ -163,7 +163,7 @@ theorem leafTy_up (hO : O.Sound) {T T' : Ty} {k : LK} (hk : leafTy T = some (T',
       refine ⟨kept_wf hkt, fun h => ?_⟩
       rw [has_type_kept hO hkt] at h
       obtain ⟨hk', hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) ⟨hkt, rfl⟩ h
-      exact ⟨w, by rw [has_type_kept hO hkt]; exact h, hk', vk_primLike_self (primK_primLike _) hk'⟩
+      exact ⟨w, by rw [has_type_kept hO hkt]; exact h, hk', vk_self (primK_sub _) hk'⟩
     · cases hk
 
 /-- A value `w` of the type `T'` of a parameter of the query of `DataPs` is lowered from a value of

@@ -1757,14 +1757,16 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hb : Lowers S Γ b b' (.mset B e)) :
       Lowers S Γ (.SubsetOf a b) (.SubsetOf a' b') .prim
   /-- A set that is built of elements (`flat`) is lowered to a finite set of what they are
-  lowered to, in any order, with or without repetitions. -/
+  lowered to, in any order, with or without repetitions. Under partial functions, the elements are
+  variables, which have values, or both sets evaluate them in the same order (`LitOf`). -/
   | foldSet {Γ : Id → Option (Expr × LK)} {t t' : Expr} {es es1' es' : List Expr}
       {A : Option Ty} {e : LK} {T : Ty} (hok : S.clOk e = true) (hf : flat t = some es)
       (hT : flatTy t = some T) (hTo : storedAtB S.tenv A T = true)
       (h : Lowers S Γ (.Tuple es) (.Tuple es1') (.tuple (es.map fun _ => e)))
       (hf' : flat t' = some es')
       (h1 : ∀ x ∈ es', x ∈ es1') (h2 : ∀ x ∈ es1', x ∈ es')
-      (hnp : S.isPartial = true → ∀ a ∈ es, ∃ x y, a = .Variable x ∧ Γ x = some (y, e)) :
+      (hnp : S.isPartial = true → (∀ a ∈ es, ∃ x y, a = .Variable x ∧ Γ x = some (y, e)) ∨
+        LitOf t es ∧ ∃ T', t' = .FiniteSet es1' T') :
       Lowers S Γ t t' (.mset A e)
   /-- A set of elements, lowered to lets of its lowered elements to the variables `xs`, in the
   order in which the set evaluates them, around a lowering of the set of these variables

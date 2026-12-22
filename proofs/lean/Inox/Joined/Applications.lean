@@ -12677,7 +12677,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     rcases h with ⟨hk, rfl, rfl⟩ | ⟨s, Ts, s', rfl, rfl, rfl, hds, hta, hct, -⟩
     · have hv0 := witV0_of_has hO hk hvU
       cases vr_prim hvr (witV0_prim hv0)
-      exact ⟨kept_has hv0, vk_primLike_self (primK_primLike _) (kept_has (K := (L.sig R).kinds) (Cd := CodeTy O R L) hv0)⟩
+      exact ⟨kept_has hv0, vk_self (primK_sub _) (kept_has (K := (L.sig R).kinds) (Cd := CodeTy O R L) hv0)⟩
     · exact ⟨dsorts_has hO hTW hds hta hct hvU,
         vk_of_vr_df (Cd := Cd) (sig_plain L R)
           (fun g w h => codeTy_clo (O := O) (R := R) (L := L) (g := g) (by rw [← hCd]; exact h)) rfl

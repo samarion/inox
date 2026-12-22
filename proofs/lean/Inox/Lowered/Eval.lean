@@ -1198,7 +1198,6 @@ theorem envOk_foralls {K : CMap} {T : Id → Option (Id × List Ty × List LK)} 
         subst h1 h2
         exact envOk_forall (envOk_foralls h hp hv hb0 hb0')
           (has_primOf (K := T) (Cd := Cd) hT hw).1
-          (by rcases hT with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> rfl)
           (hT.2 ▸ primK_sub _)
       · cases h2
       · cases h2

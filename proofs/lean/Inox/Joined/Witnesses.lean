@@ -694,7 +694,7 @@ theorem witV0_kind {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → V
     (h : WitV.WitV0 v U) : Has T Cd k v ∧ VK K C k v v CT ∧ k.plain = true := by
   obtain rfl := (witKind_spec hk).2
   have hk := (has_primOf (K := T) (Cd := Cd) ⟨h.1, rfl⟩ (primOf_iff.mpr h)).1
-  exact ⟨hk, vk_primLike_self (primK_primLike _) hk, primK_plain _⟩
+  exact ⟨hk, vk_self (primK_sub _) hk, primK_plain _⟩
 
 /-- The types of function values that `witFnKind` gives a kind. -/
 def FnShape (T : Ty) : Prop := (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W
