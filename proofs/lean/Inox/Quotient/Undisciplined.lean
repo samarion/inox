@@ -308,13 +308,13 @@ theorem undisciplined :
       Checked D O prog (TypedRep (CmpArgs E) O prog) (· = ·) (fun _ => none) ∧ SortsCmp E prog ∧
       (J D O prog [] ((vars.map Prod.fst).zip
         ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) constraint .bool) ∧
-      ¬ QuotientAssumption (CmpArgs E) O prog (fieldShapes prog) (fun _ => none) vars [constraint] :=
+      ¬ QuotientAssumption (TypedRep (CmpArgs E) O prog) O prog (fieldShapes prog) (fun _ => none) vars [constraint] :=
   ⟨⟨"abs", "eqv", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩, laws, checked, sortsCmp,
     checks, fun h => not_readsChosen hO hT (choice_least hO laws) h.reads⟩
 
 /-- The program has function values without the discipline. -/
-theorem undisciplined_values : ¬ ReadDiscipline E D O prog (· = ·) := fun h => by
-  refine (undisciplined hO hT).2.2.2.2.2 (quotientAssumption_of (W := fun _ _ => False) hO hT laws
+theorem undisciplined_values : ¬ ReadDiscipline E D O prog (TypedRep (CmpArgs E) O prog) (· = ·) := fun h => by
+  refine (undisciplined hO hT).2.2.2.2.2 (quotientAssumption_of (W := fun _ _ => False) hO hT laws (fun _ _ _ h => h)
     (fun c f tps x y hc _ _ _ => by
       obtain ⟨-, rfl⟩ := eq_abs hc; exact ⟨1, eqv_true 1 (by omega) _ _ _⟩)
     h (fun _ => rfl) (fun _ => checked) sortsCmp (fun _ _ _ _ _ h => h.elim) rfl
@@ -339,7 +339,7 @@ end
 
 /-- The solver's assumption doesn't follow from the laws and the check of the program, for the
 oracle of the semantics. -/
-theorem intended_undisciplined : ¬ QuotientAssumption (CmpArgs E) Oracle.intended prog (fieldShapes prog)
+theorem intended_undisciplined : ¬ QuotientAssumption (TypedRep (CmpArgs E) Oracle.intended prog) Oracle.intended prog (fieldShapes prog)
     (fun _ => none) vars [constraint] :=
   (undisciplined Oracle.intended_sound (Oracle.intended_typingWF _)).2.2.2.2.2
 

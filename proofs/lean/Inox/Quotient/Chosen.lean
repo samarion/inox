@@ -354,11 +354,12 @@ theorem sameV_bool (hO : O.Sound) {b : Bool} {w : Value} (h : SameV O Ps (.BoolV
     rw [hn]
 
 /-- An equivalence that the program respects holds of representations that can't be told apart. -/
-theorem equiv_of_sameV {C : List Ty → Prop} (hO : O.Sound) (hQ : QuotientLaws C O Ps)
-    (hT : ∀ c f tps x y, sort_equality Ps c = some f → TypedRep C O Ps f tps x →
-      TypedRep C O Ps f tps y → TypedArgs O Ps f tps [] [x, y]) {c f : Id} {tps : List Ty}
-    {x y : Value} (hc : sort_equality Ps c = some f) (hx : TypedRep C O Ps f tps x)
-    (hy : TypedRep C O Ps f tps y) (h : SameV O Ps x y) :
+theorem equiv_of_sameV {Rep' : Id → List Ty → Value → Prop} (hO : O.Sound)
+    (hQ : QuotientLaws Rep' O Ps)
+    (hT : ∀ c f tps x y, sort_equality Ps c = some f → Rep' f tps x →
+      Rep' f tps y → TypedArgs O Ps f tps [] [x, y]) {c f : Id} {tps : List Ty}
+    {x y : Value} (hc : sort_equality Ps c = some f) (hx : Rep' f tps x)
+    (hy : Rep' f tps y) (h : SameV O Ps x y) :
     ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true) := by
   obtain ⟨n, hn⟩ := hQ.laws.refl _ _ _ _ hc hx
   obtain ⟨m, w, hm, hw⟩ := (hQ.congr f tps [] [x, x] [x, y] (readFn_two (hT _ _ _ _ _ hc hx hx)) (hT _ _ _ _ _ hc hx hx)

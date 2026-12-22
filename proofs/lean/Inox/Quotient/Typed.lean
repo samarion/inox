@@ -705,58 +705,110 @@ theorem distinct_pairwise (hO : O.SoundRest) {C : Value → Prop} {n : Int}
     · cases h
     · cases h
 
-/-- A value of a comparable type has its shape. -/
-theorem hasS_of_hasE (hO : O.Sound) (hL : Laws O P (TypedRep (CmpArgs E) O P)) {T : Ty} {v : Value}
-    (h : HasE O P T v) : cmpT E false T = true →
-      HasS O P (fieldShapes P) (TypedRep (CmpArgs E) O P) (shapeT T) v := by
+/-- A value of a comparable type of size at most `k` has its shape, on any set of representations
+that satisfies the laws and has those of size less than `k`. -/
+theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (hL : Laws O P Rep) {k : Nat}
+    (hR : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → sizeOf x < k → Rep f tps x) {T : Ty}
+    {v : Value} (h : HasE O P T v) : sizeOf v ≤ k → cmpT E false T = true →
+      HasS O P (fieldShapes P) Rep (shapeT T) v := by
   induction h with
   | @prim T v h =>
-    intro _
+    intro _ _
     cases T <;> simp only [prim_has_type] at h <;> try cases h
     all_goals split at h <;> first | exact .base rfl | cases h
-  | generic => intro _; exact .base rfl
+  | generic => intro _ _; exact .base rfl
   | tuple hl _ ih =>
-    intro hc
+    intro hk hc
     simp only [cmpT] at hc
+    simp only [Value.TupleV.sizeOf_spec] at hk
     exact .tuple (by rw [shapeA_length, hl]) (zip_shapeA fun p hp =>
-      ih p hp (cmpA_mem hc _ (List.of_mem_zip (a := p.1) (b := p.2) hp).2))
-  | set _ ih => intro hc; exact .set fun x hx => ih x hx hc
+      ih p hp (by have := List.sizeOf_lt_of_mem (List.of_mem_zip (a := p.1) (b := p.2) hp).1; omega)
+        (cmpA_mem hc _ (List.of_mem_zip (a := p.1) (b := p.2) hp).2))
+  | set _ ih =>
+    intro hk hc
+    simp only [Value.SetV.sizeOf_spec] at hk
+    exact .set fun x hx => ih x hx (by have := List.sizeOf_lt_of_mem hx; omega) hc
   | @bag u _ _ he hd _ ih =>
-    intro hc
+    intro hk hc
     simp only [cmpT] at hc
-    have hx := fun x n hx => ih x n hx (cmpT_weak hC.weak hc false)
+    simp only [Value.BagV.sizeOf_spec] at hk
+    have hx := fun x n hx => ih x n hx (by
+      have := List.sizeOf_lt_of_mem hx
+      simp only [BagEntry.BagEntry.sizeOf_spec] at this; omega) (cmpT_weak hC.weak hc false)
     obtain ⟨n, hn⟩ := hd
-    refine .bag hx (distinct_pairwise (C := HasS O P (fieldShapes P) (TypedRep (CmpArgs E) O P) (shapeT u))
+    refine .bag hx (distinct_pairwise (C := HasS O P (fieldShapes P) Rep (shapeT u))
       hO.toSoundRest (fun x y sx sy h => ?_) (fun x h => ?_) hn)
     · exact (veq_iff hO).1 (veq_symm hO hL sy sx ((veq_iff hO).2 h))
     · obtain ⟨k, hk⟩ := mem_bag_elems' h
       exact ⟨hx x k hk, no_closure hC (he x k hk) hc⟩
   | map _ _ _ ih1 ih2 ih3 =>
-    intro hc
+    intro hk hc
     simp only [cmpT, Bool.and_eq_true] at hc
-    exact .map (fun x v m => ih1 x v m hc.1) (fun x v m => ih2 x v m hc.2) (ih3 hc.2)
+    exact .map (fun x v m => ih1 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_key m) hk)) hc.1)
+      (fun x v m => ih2 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_val m) hk)) hc.2)
+      (ih3 (Nat.le_of_lt (Nat.lt_of_lt_of_le size_map_default hk)) hc.2)
   | @adt s c tps ts vs hs hf hl _ ht ih =>
-    intro hc
+    intro hk hc
     simp only [cmpT, Bool.and_eq_true] at hc
+    simp only [Value.ADTV.sizeOf_spec] at hk
     cases he : sort_equality P c with
     | none =>
       have hts := hC.fields false _ _ _ _ hs hc.1 hc.2 (.inr he) hf
       exact .adt hs he (by simp only [fieldShapes, hf, Option.map_some]) (by rw [shapeA_length, hl])
-        (zip_shapeA fun p hp => ih p hp (cmpA_mem hts _ (List.of_mem_zip (a := p.1) (b := p.2) hp).2))
+        (zip_shapeA fun p hp => ih p hp
+          (by have := List.sizeOf_lt_of_mem (List.of_mem_zip (a := p.1) (b := p.2) hp).1; omega)
+          (cmpA_mem hts _ (List.of_mem_zip (a := p.1) (b := p.2) hp).2))
     | some f =>
       have h1 := hl.trans (hC.one _ _ _ _ he hf)
       match vs, h1, ht with
-      | [x], _, ⟨env, args, ht⟩ => exact .quot hs he ⟨hc.2, c, env, s, args, he, ht⟩
-  | clo | prop => intro hc; simp [cmpT] at hc
+      | [x], _, ⟨env, args, ht⟩ =>
+        exact .quot hs he (hR _ _ _ ⟨hc.2, c, env, s, args, he, ht⟩
+          (by simp only [List.cons.sizeOf_spec] at hk; omega))
+  | clo | prop => intro _ hc; simp [cmpT] at hc
 
-variable {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) (hL : QuotientLaws (CmpArgs E) O P)
-include hT hO hL
+variable {Rep : Id → List Ty → Value → Prop}
+
+/-- A value of a comparable type has its shape. -/
+theorem hasS_of_hasE (hO : O.Sound) (hL : Laws O P Rep)
+    (hR : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x) {T : Ty} {v : Value}
+    (h : HasE O P T v) (hc : cmpT E false T = true) : HasS O P (fieldShapes P) Rep (shapeT T) v :=
+  hasS_of_reps hC hO hL (fun f tps x h _ => hR f tps x h) h (Nat.le_refl _) hc
+
+/-- The representations of size less than `k`. -/
+def SmallRep (Rep : Id → List Ty → Value → Prop) (k : Nat) (f : Id) (tps : List Ty) (x : Value) :
+    Prop :=
+  Rep f tps x ∧ sizeOf x < k
+
+omit hC in
+/-- The laws of the equivalences may be proved from the same laws on smaller representations, as
+those of an equivalence that compares values which hold values of quotients. By `hasS_of_reps`,
+equality is then an equivalence on the values of comparable types that are smaller. -/
+theorem laws_of_small (h : ∀ k, Laws O P (SmallRep Rep k) → Laws O P (SmallRep Rep (k + 1))) :
+    Laws O P Rep := by
+  have h' : ∀ k, Laws O P (SmallRep Rep k) := fun k => by
+    induction k with
+    | zero => exact ⟨fun _ _ _ _ _ _ h => absurd h.2 (by omega), fun _ _ _ _ _ h => absurd h.2 (by omega),
+        fun _ _ _ _ _ _ _ h => absurd h.2 (by omega), fun _ _ _ _ _ _ _ _ _ h => absurd h.2 (by omega)⟩
+    | succ k ih => exact h k ih
+  exact {
+    total := fun c f tps x y hc hx hy => (h' (sizeOf x + sizeOf y + 1)).total c f tps x y hc
+      ⟨hx, by omega⟩ ⟨hy, by omega⟩
+    refl := fun c f tps x hc hx => (h' (sizeOf x + 1)).refl c f tps x hc ⟨hx, by omega⟩
+    symm := fun c f tps x y n hc hx hy => (h' (sizeOf x + sizeOf y + 1)).symm c f tps x y n hc
+      ⟨hx, by omega⟩ ⟨hy, by omega⟩
+    trans := fun c f tps x y z n m hc hx hy hz =>
+      (h' (sizeOf x + sizeOf y + sizeOf z + 1)).trans c f tps x y z n m hc
+        ⟨hx, by omega⟩ ⟨hy, by omega⟩ ⟨hz, by omega⟩ }
+
+variable {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) (hL : QuotientLaws Rep O P)
+  (hR : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x)
+include hT hO hL hR
 
 /-- A typed value of a comparable type has the shape of its type. -/
 theorem hasS_of_type {env : Env} {T : Ty} (hc : cmpT E false (erase (resolveT (env_types env) T)) = true)
     {v : Value} (h : O.has_type P env v T = true) :
-    HasS O P (fieldShapes P) (TypedRep (CmpArgs E) O P) (shapeT (erase (resolveT (env_types env) T))) v :=
-  hasS_of_hasE hC hO hL.laws
+    HasS O P (fieldShapes P) Rep (shapeT (erase (resolveT (env_types env) T))) v :=
+  hasS_of_hasE hC hO hL.laws hR
     (hasE_of_type hT hO _ v (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) hc
 
 /-! The equality of the values of a comparable type, in a program with quotients. -/
@@ -766,19 +818,19 @@ variable {env : Env} {T : Ty} (hc : cmpT E false (erase (resolveT (env_types env
 include hc ha
 
 theorem typed_veq_total (hb : O.has_type P env b T = true) : ∃ r, Veq O P a b r :=
-  veq_total hO hL.laws (hasS_of_type hC hT hO hL hc ha) (hasS_of_type hC hT hO hL hc hb)
+  veq_total hO hL.laws (hasS_of_type hC hT hO hL hR hc ha) (hasS_of_type hC hT hO hL hR hc hb)
 
 theorem typed_veq_refl : Veq O P a a true :=
-  veq_refl hO hL.laws (hasS_of_type hC hT hO hL hc ha)
+  veq_refl hO hL.laws (hasS_of_type hC hT hO hL hR hc ha)
 
 theorem typed_veq_symm (hb : O.has_type P env b T = true) {r : Bool} (h : Veq O P a b r) :
     Veq O P b a r :=
-  veq_symm hO hL.laws (hasS_of_type hC hT hO hL hc ha) (hasS_of_type hC hT hO hL hc hb) h
+  veq_symm hO hL.laws (hasS_of_type hC hT hO hL hR hc ha) (hasS_of_type hC hT hO hL hR hc hb) h
 
 theorem typed_veq_trans (hb : O.has_type P env b T = true) (hc' : O.has_type P env c T = true)
     (h1 : Veq O P a b true) (h2 : Veq O P b c true) : Veq O P a c true :=
-  veq_trans hO hL.laws (hasS_of_type hC hT hO hL hc ha) (hasS_of_type hC hT hO hL hc hb)
-    (hasS_of_type hC hT hO hL hc hc') h1 h2
+  veq_trans hO hL.laws (hasS_of_type hC hT hO hL hR hc ha) (hasS_of_type hC hT hO hL hR hc hb)
+    (hasS_of_type hC hT hO hL hR hc hc') h1 h2
 
 end Typed
 
