@@ -703,7 +703,10 @@ def paramKindCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) : Ty → Ty →
       some (pureKind S.paramKind (.MapType A B)) else
       (paramKindCheck N S Te A A').bind fun k => (paramKindCheck N S Te B B').bind fun k' =>
         if foCheck S k && encOk N A A' && encOk N B B' then some (.map k k') else none
-  | t, t' => if paramTyEq S t t' && pureCheck S [] t then some (pureKind S.paramKind t) else none
+  | t, t' =>
+    if paramTyEq S t t' && pureCheck S [] t then some (pureKind S.paramKind t) else
+      (Te.find? fun p => tyEq p.2 t && S.sig.quant p.1 && tyEq (encTy N t) t' && noBag N t).map
+        fun p => S.sig.elemKind p.1
 /-- The kinds of the components of a tuple. -/
 def paramKindsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) :
     List Ty → List Ty → Option (List Kind)
@@ -727,7 +730,7 @@ theorem paramKindCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} : ∀
       simp only [Bool.and_eq_true] at hp
       have hm := List.mem_of_find?_eq_some hf
       rw [tyEq_eq hp.1] at hm
-      exact .elem hm hp.2 (.inr rfl)
+      exact .elem hm hp.2 (.inr rfl) (by simp only [encTy]) (by simp only [noBag])
     · cases h
   · split at h
     · next hc =>
@@ -779,7 +782,12 @@ theorem paramKindCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} : ∀
       cases paramTyEq_eq hc.1
       cases h
       exact .pure (pureCheck_sound hc.2)
-    · cases h
+    · obtain ⟨⟨i, T⟩, hf, rfl⟩ := Option.map_eq_some_iff.1 h
+      have hp := List.find?_some hf
+      simp only [Bool.and_eq_true] at hp
+      have hm := List.mem_of_find?_eq_some hf
+      rw [tyEq_eq hp.1.1.1] at hm
+      exact .elem hm hp.1.1.2 (.inr rfl) (tyEq_eq hp.1.2).symm hp.2
 theorem paramKindsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} :
     ∀ {ts ts' : List Ty} {ks : List Kind}, paramKindsCheck N S Te ts ts' = some ks →
       ParamKind S.sig N (TeOf Te) (.TupleType ts) (.TupleType ts') (.tuple ks)

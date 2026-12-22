@@ -485,19 +485,24 @@ variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value 
 is. -/
 theorem tree_wf (hO : O.Sound) (hN : N.Distinct) {inv bi : Id} (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hC : OnlyTrees N P) {tys : List TypeBinding} {A : Ty}
-    (hA : ∀ v, O.WF (.has_type P (.Env tys []) v A)) (t : Value) {tys' : List TypeBinding} {B : Ty}
-    (bs : List Binding) (hu : Under N tys A tys' B) :
+    {n : Nat} (hA : ∀ v, sizeOf v < n → O.WF (.has_type P (.Env tys []) v A)) (t : Value)
+    (ht : sizeOf t ≤ n)
+    {tys' : List TypeBinding} {B : Ty} (bs : List Binding) (hu : Under N tys A tys' B) :
     O.WF (.has_type P (.Env tys' bs) t (.ADTType N.bag [B])) := by
   cases t
   case ADTV c tps vs =>
-    have el : ∀ v bs, O.WF (.has_type P (.Env (bind_types [N.T] [B] tys') bs) v
-        (.TypeParameter N.T)) := fun v bs => by
-      obtain ⟨β, d⟩ := hA v
+    have size : ∀ v ∈ vs, sizeOf v < sizeOf (Value.ADTV c tps vs) := fun v hv => by
+      have := List.sizeOf_lt_of_mem hv
+      simp only [Value.ADTV.sizeOf_spec]
+      omega
+    have el : ∀ v ∈ vs, ∀ bs, O.WF (.has_type P (.Env (bind_types [N.T] [B] tys') bs) v
+        (.TypeParameter N.T)) := fun v hv bs => by
+      obtain ⟨β, d⟩ := hA v (Nat.lt_of_lt_of_le (size v hv) ht)
       exact ⟨β, Oracle.Det.tparam (env := .Env (bind_types [N.T] [B] tys') bs) (y := N.T)
         (by simp [env_types, bind_types, lookup_type]) (under_det hu d)⟩
     have sub : ∀ v ∈ vs, ∀ bs, O.WF (.has_type P (.Env (bind_types [N.T] [B] tys') bs) v
-        (.ADTType N.bag [.TypeParameter N.T])) := fun v _ bs =>
-      tree_wf hO hN hP hS hC hA v bs (.step hu)
+        (.ADTType N.bag [.TypeParameter N.T])) := fun v hv bs =>
+      tree_wf hO hN hP hS hC hA v (Nat.le_trans (Nat.le_of_lt (size v hv)) ht) bs (.step hu)
     have hN' := hN
     have hP0 := hP
     have hS0 := hS
@@ -532,11 +537,11 @@ theorem tree_wf (hO : O.Sound) (hN : N.Distinct) {inv bi : Id} (hP : HasBags N P
       have hw : O.WF (.params_have_types (.Program fs cs ss is eqs ft)
           (.Env (bind_types [N.T] [B] (env_types (.Env tys' bs))) []) vs
           [.Param N.key (.TypeParameter N.T), .Param N.value .IntegerType]) := by
-        match vs with
-        | [] => wf_leaf
-        | [v1] => exact Oracle.WF.params_cons (el v1 _) (by wf_leaf)
-        | v1 :: _ :: rest =>
-          exact Oracle.WF.params_cons (el v1 _)
+        match vs, el with
+        | [], _ => wf_leaf
+        | [v1], el => exact Oracle.WF.params_cons (el v1 (by simp) _) (by wf_leaf)
+        | v1 :: _ :: rest, el =>
+          exact Oracle.WF.params_cons (el v1 (by simp) _)
             (Oracle.WF.params_cons (by wf_leaf) (by cases rest <;> wf_leaf))
       obtain ⟨β, d⟩ := hw
       refine ⟨β, d, fun hβ f hf => ?_⟩
@@ -570,11 +575,15 @@ def OnlyWrap (N : Names) : Program → Prop
 is. -/
 theorem wrap_wf (hO : O.Sound) (hN : N.Distinct) {inv bi eq : Id} (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hC : OnlyTrees N P) (hW : HasWrap N eq P) (hCw : OnlyWrap N P)
-    {tys : List TypeBinding} {A : Ty} (hA : ∀ v, O.WF (.has_type P (.Env tys []) v A)) (v : Value)
-    (bs : List Binding) : O.WF (.has_type P (.Env tys bs) v (.ADTType N.wbag [A])) := by
+    {tys : List TypeBinding} {A : Ty} (v : Value)
+    (hA : ∀ w, sizeOf w < sizeOf v → O.WF (.has_type P (.Env tys []) w A)) (bs : List Binding) :
+    O.WF (.has_type P (.Env tys bs) v (.ADTType N.wbag [A])) := by
   cases v
   case ADTV c tps vs =>
-    have tr := fun t => tree_wf hO hN hP hS hC hA t [] (.step .base)
+    have tr := fun t (ht : t ∈ vs) => tree_wf hO hN hP hS hC hA t (by
+      have := List.sizeOf_lt_of_mem ht
+      simp only [Value.ADTV.sizeOf_spec]
+      omega) [] (.step .base)
     cases P with
     | Program fs cs ss is eqs ft =>
     obtain ⟨hwrap, hwbag⟩ := hW
@@ -588,9 +597,9 @@ theorem wrap_wf (hO : O.Sound) (hN : N.Distinct) {inv bi eq : Id} (hP : HasBags 
     have hw : O.WF (.params_have_types (.Program fs cs ss is eqs ft)
         (.Env (bind_types [N.T] [A] (env_types (.Env tys bs))) []) vs
         [.Param N.tree (.ADTType N.bag [.TypeParameter N.T])]) := by
-      match vs with
-      | [] => wf_leaf
-      | t :: rest => exact Oracle.WF.params_cons (tr t) (by cases rest <;> wf_leaf)
+      match vs, tr with
+      | [], _ => wf_leaf
+      | t :: rest, tr => exact Oracle.WF.params_cons (tr t (by simp)) (by cases rest <;> wf_leaf)
     obtain ⟨β, d⟩ := hw
     exact ⟨β, d, fun _ f hf => by cases hf⟩
   all_goals wf_leaf
@@ -710,22 +719,80 @@ theorem has_type_bag (hO : O.Sound) (hN : N.Distinct) {inv bi eq : Id} (hP : Has
 
 /-! ## The bags of the semantics -/
 
+theorem bag_size {x : Value} {n : Int} {xs : List BagEntry} (b : Ty)
+    (h : BagEntry.BagEntry x n ∈ xs) : sizeOf x < sizeOf (Value.BagV b xs) := by
+  have := List.sizeOf_lt_of_mem h
+  simp only [BagEntry.BagEntry.sizeOf_spec, Value.BagV.sizeOf_spec] at this ⊢
+  omega
+
+theorem bag_entries_wf {env : Env} {A : Ty} : ∀ {xs : List BagEntry},
+    (∀ x n, BagEntry.BagEntry x n ∈ xs → O.WF (.has_type P env x A)) →
+    O.WF (.bag_has_type P env xs A)
+  | [], _ => by wf_leaf
+  | .BagEntry x n :: xs, hA => by
+    have h1 := hA x n List.mem_cons_self
+    have h2 := bag_entries_wf fun y m h => hA y m (List.mem_cons_of_mem _ h)
+    wf_of [h1, h2]
+
+theorem bag_entries_iff (hO : O.Sound) {env : Env} {A : Ty} : ∀ {xs : List BagEntry},
+    (∀ x n, BagEntry.BagEntry x n ∈ xs → O.WF (.has_type P env x A)) →
+    (O.bag_has_type P env xs A = true ↔
+      ∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ O.has_type P env x A = true)
+  | [], hA => by rw [hO.bag_has_type _ _ _ _ (bag_entries_wf hA)]; simp
+  | .BagEntry x n :: xs, hA => by
+    rw [hO.bag_has_type _ _ _ _ (bag_entries_wf hA)]
+    simp only [Bool.and_eq_true, decide_eq_true_eq,
+      bag_entries_iff hO fun y m h => hA y m (List.mem_cons_of_mem _ h), List.mem_cons,
+      BagEntry.BagEntry.injEq]
+    constructor
+    · rintro ⟨h1, h⟩ x' n' (⟨rfl, rfl⟩ | hm)
+      · exact h1
+      · exact h x' n' hm
+    · exact fun h => ⟨h x n (.inl ⟨rfl, rfl⟩), fun x' n' hm => h x' n' (.inr hm)⟩
+
 /-- The typing of the bags of the elements of a type is well-founded, where that of the elements
 is. -/
-theorem bag_wf {env : Env} {A : Ty} (hA : ∀ v, O.WF (.has_type P env v A)) (v : Value) :
+theorem bag_wf {env : Env} {A : Ty} {v : Value}
+    (hA : ∀ x, sizeOf x < sizeOf v → O.WF (.has_type P env x A)) :
     O.WF (.has_type P env v (.BagType A)) := by
   cases v
   case BagV b xs =>
-    have w : O.WF (.bag_has_type P env xs A) := by
-      induction xs with
-      | nil => wf_leaf
-      | cons e rest ih =>
-        cases e with
-        | BagEntry x n =>
-        have wx := hA x
-        wf_of [wx, ih]
+    have w := bag_entries_wf fun x n h => hA x (bag_size b h)
     wf_of [w]
   all_goals wf_leaf
+
+/-- The values of a type of bags. -/
+theorem bag_iff (hO : O.Sound) {env : Env} {A : Ty} {v : Value}
+    (hA : ∀ x, sizeOf x < sizeOf v → O.WF (.has_type P env x A)) :
+    O.has_type P env v (.BagType A) = true ↔ ∃ b xs, v = .BagV b xs ∧
+      erase b = erase (O.resolve (env_types env) A) ∧
+      (∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ O.has_type P env x A = true) ∧
+      ∃ fuel, distinct_values O P fuel (bag_elems xs) = .Ok true := by
+  rw [hO.has_type _ _ _ _ (bag_wf hA)]
+  constructor
+  · intro h
+    cases v <;> simp only [Bool.false_eq_true] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq,
+      bag_entries_iff hO fun x n h => hA x (bag_size _ h)] at h
+    exact ⟨_, _, rfl, h⟩
+  · rintro ⟨b, xs, rfl, h⟩
+    simpa only [Bool.and_eq_true, decide_eq_true_eq,
+      bag_entries_iff hO fun x n h => hA x (bag_size _ h)] using h
+
+/-- The bags of distinct values of a type are of the type of bags of it. -/
+theorem bag_det (hO : O.Sound) {env : Env} {A b : Ty} {xs : List BagEntry}
+    (hb : erase b = erase (O.resolve (env_types env) A))
+    (hx : ∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ O.Det (.has_type P env x A) true)
+    (hd : ∃ fuel, distinct_values O P fuel (bag_elems xs) = .Ok true) :
+    O.Det (.has_type P env (.BagV b xs) (.BagType A)) true := by
+  have hw := fun x n h => (⟨_, (hx x n h).2⟩ : O.WF (.has_type P env x A))
+  have w := bag_entries_wf hw
+  have w' : O.WF (.has_type P env (.BagV b xs) (.BagType A)) := by wf_of [w]
+  refine hO.det_true w' ?_
+  simp only [Oracle.answer]
+  rw [hO.has_type _ _ _ _ w']
+  simp only [Bool.and_eq_true, decide_eq_true_eq, bag_entries_iff hO hw]
+  exact ⟨hb, fun x n h => ⟨(hx x n h).1, hO.det (hx x n h).2⟩, hd⟩
 
 end
 

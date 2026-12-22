@@ -45,63 +45,73 @@ theorem encTy_inj {N : Names} {t t' : Ty} (h : noBag N t = true) (h' : noBag N t
     (e : encTy N t = encTy N t') : t = t' := by
   rw [← dec_enc N t h, e, dec_enc N t' h']
 
+mutual
+theorem encTys_self {N : Names} : ∀ {ts : List Ty}, (∀ t ∈ ts, encTy N t = t) → encTys N ts = ts
+  | [], _ => by simp only [encTys]
+  | t :: ts, h => by
+    simp only [encTys, h t List.mem_cons_self,
+      encTys_self fun u hu => h u (List.mem_cons_of_mem _ hu)]
+theorem noBags_of {N : Names} : ∀ {ts : List Ty}, (∀ t ∈ ts, noBag N t = true) → noBags N ts = true
+  | [], _ => by simp only [noBags]
+  | t :: ts, h => by
+    simp only [noBags, h t List.mem_cons_self,
+      noBags_of fun u hu => h u (List.mem_cons_of_mem _ hu), Bool.and_self]
+end
+
+theorem enc_baseTy {N : Names} {t : Ty}
+    (h : noBag N (baseTy t) = true ∧ encTy N (baseTy t) = baseTy t) :
+    noBag N t = true ∧ encTy N t = t := by
+  cases t <;> first | exact h | (simp only [baseTy] at h; simp only [noBag, encTy, h, and_self])
+
+theorem enc_params {N : Names} : ∀ {ps : List Param}, (∀ p ∈ ps, noBag N (paramTy p) = true ∧
+    encTy N (paramTy p) = paramTy p) → noBagPs N ps = true ∧ encParams N ps = ps
+  | [], _ => by simp only [noBagPs, encParams, and_self]
+  | .Param x t :: ps, h => by
+    have h1 := h _ List.mem_cons_self
+    have h2 := enc_params fun p hp => h p (List.mem_cons_of_mem _ hp)
+    simp only [paramTy] at h1
+    simp only [noBagPs, encParams, h1, h2, Bool.and_self, and_self]
+
+/-- The encoder keeps the types without bags. -/
+theorem pure_enc {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} (hw : D N.wbag = none)
+    {B : List Id} {t : Ty} (h : PureTy D ok R B t) : noBag N t = true ∧ encTy N t = t := by
+  induction h with
+  | int | bool | tparam _ => simp [noBag, encTy]
+  | prim h => cases h <;> simp [noBag, encTy]
+  | tuple _ ih =>
+    simp only [noBag, encTy, noBags_of fun t h => (ih t h).1, encTys_self fun t h => (ih t h).2,
+      and_self]
+  | set _ _ ih => simp only [noBag, encTy, ih, and_self]
+  | @adt s args tps ctors hs _ _ _ ih =>
+    have hne : s ≠ N.wbag := fun e => by rw [e, hw] at hs; cases hs
+    simp only [noBag, encTy, noBags_of fun t h => (ih t h).1, encTys_self fun t h => (ih t h).2,
+      Bool.and_true, bne_iff_ne, ne_eq, hne, not_false_eq_true, and_self]
+  | refine _ _ _ ih => simp only [noBag, encTy, ih, and_self]
+  | sigma _ _ _ ihps ihu =>
+    simp only [noBag, encTy, enc_params fun p hp => enc_baseTy (ihps p hp), enc_baseTy ihu,
+      Bool.and_self, and_self]
+  | map _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
+
+/-- The encoder makes of the type of a parameter of a quantifier what it makes of types. -/
+theorem paramKind_enc (hw : S.sorts N.wbag = none) {t t' : Ty} {k : Kind}
+    (h : ParamKind S N Te t t' k) : noBag N t = true ∧ encTy N t = t' := by
+  induction h with
+  | elem _ _ _ hT hn => exact ⟨hn, hT.symm⟩
+  | pure h => exact pure_enc hw h
+  | bag _ _ _ _ _ ih | set _ _ _ _ _ ih => simp only [noBag, encTy, ih, and_self]
+  | map _ _ _ _ _ _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
+  | tupleNil => simp only [noBag, noBags, encTy, encTys, and_self]
+  | tupleCons _ _ ih1 ih2 =>
+    simp only [noBag, encTy, Ty.TupleType.injEq] at ih2
+    simp only [noBag, noBags, encTy, encTys, ih1, ih2, Bool.and_self, and_self]
+
 /-- The type of a parameter of a quantifier is determined by what the encoder makes of it, where
 the wrapper of bags is no sort of the input. -/
 theorem paramKind_inj (hw : S.sorts N.wbag = none) {t t' : Ty} {k : Kind}
-    (h : ParamKind S N Te t t' k) :
-    ∀ {t2 : Ty} {k2 : Kind}, ParamKind S N Te t2 t' k2 → t = t2 := by
-  have hb : ∀ {A : List Ty}, ¬ PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) []
-      (.ADTType N.wbag A) := by
-    intro A hp
-    cases hp with
-    | prim h => cases h
-    | adt hs _ _ _ => rw [hw] at hs; cases hs
-  have ht : ∀ {t t' : Ty} {k : Kind}, ParamKind S N Te t t' k →
-      PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t' → t = t' := by
-    intro t t' k h
-    induction h with
-    | elem _ _ | pure _ | tupleNil => intro _; rfl
-    | bag _ _ _ _ _ _ => intro hp; exact absurd hp hb
-    | set _ _ _ _ _ ih =>
-      intro hp
-      cases hp with
-      | prim h => cases h
-      | set ht _ => rw [ih ht]
-    | map _ _ _ _ _ _ _ _ _ ih1 ih2 =>
-      intro hp
-      cases hp with
-      | prim h => cases h
-      | map hk _ ht _ => rw [ih1 hk, ih2 ht]
-    | tupleCons _ _ ih1 ih2 =>
-      intro hp
-      cases hp with
-      | prim h => cases h
-      | tuple hts =>
-        rw [ih1 (hts _ (by simp)), Ty.TupleType.inj (ih2 (.tuple fun x hx => hts x (by simp [hx])))]
-  induction h with
-  | elem _ _ => intro t2 k2 h2; cases h2 <;> rfl
-  | pure h => intro t2 k2 h2; exact (ht h2 h).symm
-  | bag _ _ _ _ _ ih =>
-    intro t2 k2 h2
-    cases h2 with
-    | pure h => exact absurd h hb
-    | bag h2 _ _ _ _ => rw [ih h2]
-  | set h hk h1 h2 h3 ih =>
-    intro t2 k2 h4
-    cases h4 with
-    | pure hp => exact ht (.set h hk h1 h2 h3) hp
-    | set h4 _ _ _ _ => rw [ih h4]
-  | map h h' hk h1 h2 h3 h4 h5 h6 ih1 ih2 =>
-    intro t2 k2 h7
-    cases h7 with
-    | pure hp => exact ht (.map h h' hk h1 h2 h3 h4 h5 h6) hp
-    | map h7 h8 _ _ _ _ _ _ _ => rw [ih1 h7, ih2 h8]
-  | tupleNil => intro t2 k2 h2; cases h2 <;> rfl
-  | tupleCons h hr ih1 ih2 =>
-    intro t2 k2 h2
-    cases h2 with
-    | pure hp => exact ht (.tupleCons h hr) hp
-    | tupleCons h' hr' => rw [ih1 h', Ty.TupleType.inj (ih2 hr')]
+    (h : ParamKind S N Te t t' k) {t2 : Ty} {k2 : Kind} (h2 : ParamKind S N Te t2 t' k2) : t = t2 :=
+  let ⟨n1, e1⟩ := paramKind_enc hw h
+  let ⟨n2, e2⟩ := paramKind_enc hw h2
+  encTy_inj n1 n2 (e1.trans e2.symm)
 
 /-- The parameters of a quantifier are determined by what the encoder makes of them. -/
 theorem paramsOk_inj (hw : S.sorts N.wbag = none) {ps ps' : List Param} {ks : List Kind}
@@ -124,7 +134,14 @@ theorem paramsOk_inhab {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N 
     rw [ih fun p hp => hi p (by simp [hp])]
     have h1 := hi _ (List.mem_cons_self ..)
     simp only [paramTy] at h1
-    cases h1 <;> cases hk <;> rfl
+    have key : ∀ {t t' : Ty} {k : Kind}, ParamKind S N Te t t' k → Inhab S Te t' → t = t' := by
+      intro t t' k hk h1
+      cases hk with
+      | elem _ _ _ hT _ =>
+        cases h1 <;> cases t <;>
+          first | rfl | (simp only [encTy, reduceCtorEq] at hT; done) | simpa only [encTy] using hT.symm
+      | _ => cases h1 <;> rfl
+    rw [key hk h1]
 
 /-- The hypothesis of the induction in `encodes_inj`, for a part of the term. -/
 theorem use_ih {a a' a2 : Expr} {u u2 : Bool} {Γ2 : Id → Option Kind}

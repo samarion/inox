@@ -87,7 +87,7 @@ the `Lean checker on the regression suite` workflow does.
   the input as it is, with its propositions and merges of maps, and about the
   encoded input only for bags, where a solution of the input gives one of it
   (`BagInput.solution_encoded`). What is left: bags in inputs with functions or
-  datatypes of their own, or of other elements than integers; nothing relates
+  datatypes of their own; nothing relates
   the encoded constraints to the sources of the templates; and the constructs
   that the lowering doesn't relate.
 - **The link between the proof and the script.** Nothing is left to prove
