@@ -733,7 +733,7 @@ theorem tr_cloFree_eq {O : Oracle} {P : Program} : ∀ {T : Ty} {a b : Value}, T
   | _, _, _, .fo _ _ _ _ _ hf _, hc => by
     obtain ⟨_, _, _, rfl⟩ := hf; exact absurd hc not_cloFree_closure
   | _, _, _, .clo .., hc => absurd hc not_cloFree_closure
-  | _, _, _, .prop .., hc | _, _, _, .set _, hc | _, _, _, .bag _, hc | _, _, _, .map _ _, hc => by
+  | _, _, _, .prop .., hc | _, _, _, .set _ _, hc | _, _, _, .bag _, hc | _, _, _, .map _ _ _, hc => by
     cases hc with | prim hp => simp [IsPrim] at hp
   | _, _, _, h@(.perm ..), hc => (tr_plain h (.inl (plain_of_cloFree hc))).symm
   | _, _, _, .mapS .., hc => by cases hc with | prim hp => simp [IsPrim] at hp
@@ -2372,6 +2372,15 @@ theorem trl_self_argW {O : Oracle} {P : Program} {S : List Id} {A : Id → List 
   | U :: _, _, hU, .cons h t => .cons (tr_self_argW hS (hU U List.mem_cons_self) h)
       (trl_self_argW hS (fun V hV => hU V (List.mem_cons_of_mem _ hV)) t)
 
+/-- Elements of a set of `setArg` are of `eqPrim`. -/
+theorem eqPrim_of_setArg {cs : List Constructor} {ss : List ADTSort} {E : Ty} {v : Value}
+    (hE : setArg (.SetType E) = true) (hv : OfTy cs ss E v) : Inox.Simplified.eqPrim v = true := by
+  simp only [setArg] at hE
+  cases E with
+  | BVType sg w => cases hv; rfl
+  | IntegerType | BooleanType | RealType => cases hv; rfl
+  | _ => simp [setElArg] at hE
+
 /-- Elements of a set of `setArg` are related to themselves at the erased element type. -/
 theorem tre_self_setEl {O : Oracle} {P : Program} {E : Ty} (hE : setArg (.SetType E) = true) :
     ∀ {xs : List Value}, (∀ x ∈ xs, OfTy (pCs P) (pSs P) E x) → TRE O P (erase E) xs xs
@@ -2431,14 +2440,18 @@ theorem csame_setArg {O : Oracle} {P : Program} {K : Id → Option Id} {C : Code
   | @set _ A xs hx hA hn =>
   cases h0 with
   | @set _ A0 ys hy hA0 hn0 =>
-  have hs : TR O P (erase (.SetType E)) (.SetV A xs) (.SetV A xs) := .set (tre_self_setEl hE hx)
-  have hs0 : TR O P (erase (.SetType E)) (.SetV A0 ys) (.SetV A0 ys) := .set (tre_self_setEl hE hy)
   have hpE : ∀ {v}, OfTy (pCs P) (pSs P) E v → Inox.Simplified.eqPrim v = true := fun hv => by
     simp only [setArg] at hE
     cases E with
     | BVType sg w => cases hv; rfl
     | IntegerType | BooleanType | RealType => cases hv; rfl
     | _ => simp [setElArg] at hE
+  have hs : TR O P (erase (.SetType E)) (.SetV A xs) (.SetV A xs) :=
+    have h := storedOk_of_nodup hA (fun v hv => hpE (hx v hv)) hn
+    .set (tre_self_setEl hE hx) ⟨h, h⟩
+  have hs0 : TR O P (erase (.SetType E)) (.SetV A0 ys) (.SetV A0 ys) :=
+    have h := storedOk_of_nodup hA0 (fun v hv => hpE (hy v hv)) hn0
+    .set (tre_self_setEl hE hy) ⟨h, h⟩
   have hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase (.SetType E)) = true := by
     simp only [setArg] at hE
     cases E <;> simp_all [setElArg, erase, foTy]
@@ -2515,9 +2528,12 @@ theorem tr_self_mapArg {O : Oracle} {P : Program} {A B : Ty} (hE : mapArg (.MapT
       exact .cons (hbase hpA hkw.1) (hbase hqB hkw.2)
         (ih fun k w hm => hes k w (List.mem_cons_of_mem _ hm))
   cases h with
-  | @map _ _ A1 B1 xs d hk hw hd _ _ _ =>
+  | @map _ _ A1 B1 xs d hk hw hd hek hew hn =>
   simp only [erase, hEA, hEB]
   exact .map (hself xs fun k w hm => ⟨hk k w hm, hw k w hm⟩) (hbase hqB hd)
+    (mapOk_of_nodup hek hew (fun k hm => by
+      obtain ⟨w, hm⟩ := mem_keys.mp hm
+      exact eqPrim_of_ofV (ofV_of_ofTy hpA (hk k w hm))) hn)
 
 /-- Maps of `mapArg` that their kind relates to lowered maps of the same default and lookups are
 of one class: they have the same default and lookups, and distinct primitive keys, so they have
@@ -2609,8 +2625,14 @@ theorem csame_mapArg {O : Oracle} {P : Program} {K : Id → Option Id} {C : Code
       have hdp : Inox.Simplified.eqPrim d0 = true := eqPrim_of_ofV (ofV_of_ofTy hqB hd)
       have hs1 : TR O P (.MapType A B) (.MapV A1 B1 xs d0) (.MapV A1 B1 xs d0) :=
         .map (hself fun k w hm => ⟨hk k w hm, hw k w hm⟩) (hbase hqB hd)
+          (mapOk_of_nodup hek hew (fun k hm => by
+            obtain ⟨w, hm⟩ := mem_keys.mp hm
+            exact eqPrim_of_ofV (hkp k w hm)) hn)
       have hs0 : TR O P (.MapType A B) (.MapV A0 B0 ys d0) (.MapV A0 B0 ys d0) :=
         .map (hself fun k w hm => ⟨hk0 k w hm, hw0 k w hm⟩) (hbase hqB hd0)
+          (mapOk_of_nodup hek0 hew0 (fun k hm => by
+            obtain ⟨w, hm⟩ := mem_keys.mp hm
+            exact eqPrim_of_ofV (hkp0 k w hm)) hn0)
       have hfwd := tr_map_lookups hfo hs0 hs1 (hek0.trans hek.symm) (hew0.trans hew.symm) hdp
         (nd hn0 hpy) (nd hn hpx) hpy hpx hl
       have hbwd := tr_map_lookups hfo hs1 hs0 (hek.trans hek0.symm) (hew.trans hew0.symm) hdp
@@ -2633,7 +2655,9 @@ theorem tr_self_argL {O : Oracle} {P : Program} {S : List Id} {A : Id → List T
   · cases T with
     | SetType E =>
       cases hx with
-      | set h _ _ => exact .set (tre_self_setEl hs h)
+      | set h hA hn =>
+        have hok := storedOk_of_nodup hA (fun v hv => eqPrim_of_setArg hs (h v hv)) hn
+        exact .set (tre_self_setEl hs h) ⟨hok, hok⟩
     | MapType A B => exact tr_self_mapArg (by simpa [setArg] using hs) hx
     | _ => simp [setArg, mapArg] at hs
 

@@ -260,9 +260,11 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         split at h
         rotate_left; · cases h
         rename_i t' xs
+        simp only [Bool.and_eq_true] at h
         simp only [erase]
         exact .set (tcve_of_checks (fun a ha t h => IHv a
-          (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h)
+          (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h.2)
+          (storedOk_iff.mpr ⟨by simpa [erase_erase] using h.1.1, h.1.2⟩)
       | BagType u =>
         dsimp only at h
         split at h
@@ -280,8 +282,10 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         simp only [erase]
         exact .map (tcvm_of_checks (fun a c ha t => ⟨fun h => IHv a
           (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h, fun h => IHv c
-          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.1)
-          (IHv d (by simp) w h.2)
+          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.2.1)
+          (IHv d (by simp) w h.2.2)
+          ⟨storedOk_iff.mpr ⟨by simpa [erase_erase] using h.1.1.1, h.1.2⟩,
+            by simpa [erase_erase] using h.1.1.2⟩
       | RefinementType y u p =>
         dsimp only at h
         simp only [erase]

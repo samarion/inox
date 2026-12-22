@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ChainCodes
+import Inox.Joined.Stored
 
 /-!
 # Lowering along types respects classes
@@ -227,10 +228,10 @@ theorem lowerT_cstep
     simp only [lowerT]
     exact lowerT_cstep hF hX h1 (tr_refine_inv h2) (tr_refine_inv h3) (tr_refine_inv h4)
   | _, _, _, h1@(.prop ..), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
-  | _, _, _, h1@(.set _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
+  | _, _, _, h1@(.set _ _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
   | _, _, _, h1@(.bag _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
-  | _, _, _, h1@(.map _ _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
-  | _, _, _, h1@(.mapS _ _ _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
+  | _, _, _, h1@(.map _ _ _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
+  | _, _, _, h1@(.mapS _ _ _ _), h2, h3, h4 => hX _ _ _ ⟨h1, h2, h3, h4⟩ (by simp) (by simp) (by simp)
   | _, _, _, .perm hT ha hb hc, _, _, _ => lowerT_fo hX _ _ _ _ (Nat.lt_succ_self _) hT ha hb hc
 /-- `lowerT_cstep` position by position. -/
 theorem lowerTs_cstep
@@ -365,9 +366,11 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
       (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true)
       (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a) :
       TCV O P .PropType (.PropV e (.Env tys vs))
-  | set {T t : Ty} {xs : List Value} (h : TCVE O P T xs) : TCV O P (.SetType T) (.SetV t xs)
+  | set {T t : Ty} {xs : List Value} (h : TCVE O P T xs) (hok : storedOk T t xs = true) :
+      TCV O P (.SetType T) (.SetV t xs)
   | bag {T t : Ty} {xs : List BagEntry} (h : TCVB O P T xs) : TCV O P (.BagType T) (.BagV t xs)
-  | map {K V k t : Ty} {xs : List MapEntry} {d : Value} (h : TCVM O P K V xs) (hd : TCV O P V d) :
+  | map {K V k t : Ty} {xs : List MapEntry} {d : Value} (h : TCVM O P K V xs) (hd : TCV O P V d)
+      (hok : storedOk K k (map_keys xs) = true ∧ erase t = erase V) :
       TCV O P (.MapType K V) (.MapV k t xs d)
   | refine {x : Id} {T : Ty} {p : Expr} {v : Value} (h : TCV O P T v) :
       TCV O P (.RefinementType x T p) v
@@ -412,9 +415,9 @@ theorem tcv_tr : ∀ {T : Ty} {v : Value}, TCV O P T v → TR O P T v v
   | _, _, .prop Γ hfv hval => .prop Γ hfv (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h)
-  | _, _, .set h => .set (tcve_tr h)
+  | _, _, .set h hok => .set (tcve_tr h) ⟨hok, hok⟩
   | _, _, .bag h => .bag (tcvb_tr h)
-  | _, _, .map h hd => .map (tcvm_tr h) (tcv_tr hd)
+  | _, _, .map h hd hok => .map (tcvm_tr h) (tcv_tr hd) ⟨hok.1, hok.1, hok.2⟩
   | _, _, .refine h => .refine (tcv_tr h)
   | _, _, .clo GT hGT σ Γ hb hval hag => .clo GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))

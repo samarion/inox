@@ -66,6 +66,25 @@ theorem storedOk_of {T t : Ty} {xs ys : List Value} (h : storedOk T t xs = true)
     (hy : prims_distinct ys = true) : storedOk T t ys = true :=
   storedOk_iff.mpr ⟨(storedOk_iff.mp h).1, hy⟩
 
+theorem prims_distinct_of_nodup {xs : List Value} (h : xs.Nodup) : prims_distinct xs = true :=
+  (prims_distinct_iff xs).mpr (h.imp fun {a _} hne (_ : eq_prim a = true) => hne)
+
+/-- A set of `OfTy`, of a stored type of the erasure of its type, satisfies `storedOk` where its
+elements are of `eqPrim`. -/
+theorem storedOk_of_nodup {T t : Ty} {xs : List Value} (ht : erase t = erase T)
+    (hp : ∀ x ∈ xs, Inox.Simplified.eqPrim x = true) (hn : (∀ x ∈ xs, Inox.Simplified.eqPrim x = true) → xs.Nodup) :
+    storedOk (erase T) t xs = true :=
+  storedOk_iff.mpr ⟨ht.trans (erase_erase T).symm, prims_distinct_of_nodup (hn hp)⟩
+
+/-- A map of `OfTy`, of stored types of the erasures of its types, satisfies `MapOk` where its keys
+are of `eqPrim`. -/
+theorem mapOk_of_nodup {K V k t : Ty} {xs : List MapEntry} (hk : erase k = erase K) (ht : erase t = erase V)
+    (hp : ∀ x ∈ map_keys xs, Inox.Simplified.eqPrim x = true)
+    (hn : (∀ x ∈ map_keys xs, Inox.Simplified.eqPrim x = true) → (map_keys xs).Nodup) :
+    MapOk K V k t xs xs :=
+  have h := storedOk_iff.mpr ⟨hk, prims_distinct_of_nodup (hn hp)⟩
+  ⟨h, h, ht⟩
+
 theorem keys_sublist : ∀ {xs ys : List MapEntry}, xs.Sublist ys → (map_keys xs).Sublist (map_keys ys)
   | _, _, .slnil => .slnil
   | _, .MapEntry _ _ :: _, .cons _ h => by simp only [map_keys]; exact .cons _ (keys_sublist h)
