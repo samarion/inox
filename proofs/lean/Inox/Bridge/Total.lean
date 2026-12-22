@@ -60,12 +60,12 @@ theorem set_contains_total {v : Value} (hv : HasV D v A) : ∀ xs : List Value,
     · exact ⟨_, rfl⟩
     · exact set_contains_total hv xs fun y hy => h y (.tail _ hy)
 
-theorem subset_total {ys : List Value} (hys : ∀ y ∈ ys, HasV D y A) : ∀ xs : List Value,
+theorem subset_hasV {ys : List Value} (hys : ∀ y ∈ ys, HasV D y A) : ∀ xs : List Value,
     (∀ x ∈ xs, HasV D x A) → ∃ b, O.subset P fuel xs ys = .Ok b
   | [], _ => by rw [hO.subset]; exact ⟨_, rfl⟩
   | x :: xs, h => by
     obtain ⟨b, hb⟩ := set_contains_total (fuel := fuel) hD hO P hPD hE (h x (.head _)) ys hys
-    obtain ⟨c, hc⟩ := subset_total hys xs fun y hy => h y (.tail _ hy)
+    obtain ⟨c, hc⟩ := subset_hasV hys xs fun y hy => h y (.tail _ hy)
     rw [hO.subset]
     dsimp only
     rw [hb]
