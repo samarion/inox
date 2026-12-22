@@ -801,7 +801,7 @@ function. -/
 def Link.fieldFnTy (L : Link) (R : InputRead) (f : Id) : Option Ty :=
   if (R.fvTy f).isSome then none else
   R.ctors.findSome? fun
-    | .Constructor _ s fs => ((L.instFields R s fs).find? (paramName · == f)).bind fun
+    | .Constructor _ s fs => (fs.find? (paramName · == f)).bind fun
       | .Param _ T => if isArrow T then some (fnFieldTy (L.instArrow R s T)) else none
 
 /-- The type of the uninterpreted function `f` with type parameters at its instance, without
@@ -1017,6 +1017,26 @@ def Link.fieldKind (L : Link) (R : InputRead) : Param → LK
       | some g => .code g
       | none => fieldKindOfTy T
     else fieldKindOfTy T
+
+/-- The kind of a field of function values is that of its name, whatever its type parameters are. -/
+theorem fieldKind_subst (L : Link) (R : InputRead) {σ : List (Id × Ty)} {f : Id} {T : Ty}
+    (h : isArrow T = true) :
+    L.fieldKind R (.Param f (Inox.Simplified.substTy σ T)) = L.fieldKind R (.Param f T) := by
+  cases T <;> simp [isArrow] at h <;>
+    simp [Link.fieldKind, Inox.Simplified.substTy, isArrow, fieldKindOfTy]
+
+/-- A field of function values of the kind of the codes of `g` is one that `ψ` matches with `g`. -/
+theorem fieldKind_code {L : Link} {R : InputRead} {f g : Id} {T : Ty} (h : isArrow T = true)
+    (hk : L.fieldKind R (.Param f T) = .code g) :
+    (R.fvTy f).isNone = true ∧ L.ψ.lookup f = some g := by
+  unfold Link.fieldKind at hk
+  simp only [h, Bool.true_and] at hk
+  split at hk
+  · next hnv =>
+    split at hk
+    · next g' hg => cases hk; exact ⟨hnv, hg⟩
+    · cases T <;> simp [isArrow, fieldKindOfTy] at h hk
+  · cases T <;> simp [isArrow, fieldKindOfTy] at h hk
 
 theorem fieldKind_nfn (L : Link) (R : InputRead) {f : Id} {T : Ty}
     (h : isArrow T = false) : L.fieldKind R (.Param f T) = fieldKindOf (.Param f T) := by
@@ -1432,8 +1452,8 @@ def Link.fnSort (L : Link) (R : InputRead) (s : Id) : Bool :=
     | _ => false) &&
   R.ctors.all fun
     | .Constructor c s0 fs => s0 != s || (L.κ.lookup c).isSome &&
-      (L.instFields R s fs).all fun
-        | .Param f T => plainField S (L.instTargs R) T ||
+      fs.all fun
+        | .Param f T => plainField S (L.instTargs R) (Inox.Simplified.substTy (L.instSub R s) T) ||
           isArrow T && fnFieldOk R (L.instSub R s) T &&
             (L.fieldKind R (.Param f T) matches .code _) &&
             match L.fieldFnTy R f with
