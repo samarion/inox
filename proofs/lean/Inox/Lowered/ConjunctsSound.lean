@@ -977,7 +977,7 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.ctors C k r v' →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
@@ -1025,7 +1025,7 @@ theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.ctors C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
@@ -1074,7 +1074,7 @@ theorem truthSound_at {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.Typin
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.ctors C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))

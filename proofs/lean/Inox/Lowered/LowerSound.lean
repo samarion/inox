@@ -561,29 +561,25 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {f : Id} {tps : List Ty}
     {es : List Expr} {e' : Expr} {k : LK} (h : lowerUnint S rec f tps es = some (e', k)) :
     Lowers S Γ (.UninterpretedCall f tps es) e' k := by
-  have hunT : ∀ {tps : List Ty}, (match S.unintsT f with
-      | some (θ, c, g) =>
-        if tysAtB S.tenv tps θ then match S.apps g with
-          | some (ks, k0) => (argsAt rec es ks).map fun es' =>
-            (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k0)
-          | none => none
-        else none
+  have hunT : ∀ {tps : List Ty}, (match S.unintAt f tps with
+      | some (c, g) => match S.apps g with
+        | some (ks, k0) => (argsAt rec es ks).map fun es' =>
+          (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k0)
+        | none => none
       | none => none) = some (e', k) →
       Lowers S Γ (.UninterpretedCall f tps es) e' k := by
     intro tps h
-    rcases hu : S.unintsT f with _ | ⟨θ, c, g⟩ <;> rw [hu] at h
+    rcases hu : S.unintAt f tps with _ | ⟨c, g⟩ <;> rw [hu] at h
     · cases h
-    · simp only at h
-      split at h
-      · next ht =>
-        rcases hg : S.apps g with _ | ⟨ks, k0⟩ <;> rw [hg] at h
-        · cases h
-        · simp only at h
-          obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
-          simp only [Prod.mk.injEq] at he
-          obtain ⟨rfl, rfl⟩ := he
-          exact .unintT hu (tysAt_of ht) hg (argsAt_lowers hrec hes)
+    · obtain ⟨θ, hu, ht⟩ := unintAt_spec hu
+      simp only at h
+      rcases hg : S.apps g with _ | ⟨ks, k0⟩ <;> rw [hg] at h
       · cases h
+      · simp only at h
+        obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact .unintT hu ht hg (argsAt_lowers hrec hes)
   cases tps with
   | nil =>
     simp only [lowerUnint] at h

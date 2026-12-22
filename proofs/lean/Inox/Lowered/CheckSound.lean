@@ -683,11 +683,12 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             exact .weaken (.unint hu hg (ihs _ _ _ _ ha)) hs
           · cases h
         · split at h
-          · next θ c g' ks k0 hu hg =>
+          · next c g' ks k0 hu hg =>
             simp only [Bool.and_eq_true, beq_iff_eq] at h
-            obtain ⟨⟨⟨⟨ht, rfl⟩, hn⟩, hs⟩, ha⟩ := h
+            obtain ⟨⟨⟨rfl, hn⟩, hs⟩, ha⟩ := h
             obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
-            exact .weaken (.unintT hu (tysAt_of ht) hg (ihs _ _ _ _ ha)) hs
+            obtain ⟨θ, hu, ht⟩ := unintAt_spec hu
+            exact .weaken (.unintT hu ht hg (ihs _ _ _ _ ha)) hs
           · cases h
       · rw [Bool.or_eq_true, Bool.or_eq_true] at h
         rcases h with (h | h) | h

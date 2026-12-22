@@ -397,8 +397,8 @@ def lowerApp (S : LSig) (rec : Expr → Option (Expr × LK)) (f' : Expr) (k : LK
     | none => none
   | _ => none
 
-/-- A call of an uninterpreted function: without type arguments (`unints`), or at its one instance
-of type arguments (`unintsT`), as the call of the dispatcher of the code of its interpretation on
+/-- A call of an uninterpreted function: without type arguments (`unints`), or at its type
+arguments (`unintsT`), as the call of the dispatcher of the code of its interpretation on
 that code and the arguments. -/
 def lowerUnint (S : LSig) (rec : Expr → Option (Expr × LK)) (f : Id) :
     List Ty → List Expr → Option (Expr × LK)
@@ -407,21 +407,17 @@ def lowerUnint (S : LSig) (rec : Expr → Option (Expr × LK)) (f : Id) :
       | some (ks, k) => (argsAt rec es ks).map fun es' =>
         (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k)
       | none => none
-    | none => match S.unintsT f with
-      | some (θ, c, g) =>
-        if tysAtB S.tenv [] θ then match S.apps g with
-          | some (ks, k) => (argsAt rec es ks).map fun es' =>
-            (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k)
-          | none => none
-        else none
-      | none => none
-  | tps, es => match S.unintsT f with
-    | some (θ, c, g) =>
-      if tysAtB S.tenv tps θ then match S.apps g with
+    | none => match S.unintAt f [] with
+      | some (c, g) => match S.apps g with
         | some (ks, k) => (argsAt rec es ks).map fun es' =>
           (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k)
         | none => none
-      else none
+      | none => none
+  | tps, es => match S.unintAt f tps with
+    | some (c, g) => match S.apps g with
+      | some (ks, k) => (argsAt rec es ks).map fun es' =>
+        (.FunctionInvocation g [] (.FunctionInvocation c [] [] :: es'), k)
+      | none => none
     | none => none
 
 /-- Lowers each key-value pair of a finite map left-to-right, wrapping a base lowered map

@@ -780,9 +780,9 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         tps.isEmpty && g' == g && nullaryOf c' == some c && Sub k0 k &&
           lowersArgs S n Γ es es' ks
       | _, _ => false) ||
-      (match S.unintsT f, S.apps g with
-      | some (θ, c, g'), some (ks, k0) =>
-        tysAtB S.tenv tps θ && g' == g && nullaryOf c' == some c && Sub k0 k &&
+      (match S.unintAt f tps, S.apps g with
+      | some (c, g'), some (ks, k0) =>
+        g' == g && nullaryOf c' == some c && Sub k0 k &&
           lowersArgs S n Γ es es' ks
       | _, _ => false)
     | .UninterpretedCall f tps es, .Assume p' e0 =>
@@ -1475,12 +1475,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hg : S.apps g = some (ks, k)) (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.UninterpretedCall f [] es)
         (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es')) k
-  /-- A call of an uninterpreted function with type arguments, of their types at its one
+  /-- A call of an uninterpreted function with type arguments, of their types at an
   instance: the call of the function that applications of function values of the code of its
   interpretation at that instance call, with that code, which a function of no parameters gives,
   and the arguments. -/
   | unintT {Γ : Id → Option (Expr × LK)} {f c g : Id} {ks : List LK} {k : LK}
-      {tps θ tps' tpc : List Ty} {es es' : List Expr} (hu : S.unintsT f = some (θ, c, g))
+      {tps θ tps' tpc : List Ty} {es es' : List Expr} (hu : S.unintsT f θ = some (c, g))
       (ht : TysAt S.tenv tps θ) (hg : S.apps g = some (ks, k))
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.UninterpretedCall f tps es)

@@ -1454,7 +1454,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.ctors C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
@@ -1597,7 +1597,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.ctors C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
@@ -1971,13 +1971,13 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
 (`lowerV`): what the elements of a set or a map of a variable need. -/
 abbrev DataHas (cd : Value → Int) (Tk : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop)
     (K : Id → List Ty → Option Id) (C : Codes) (cs : List Constructor) (ss : List ADTSort)
-    (ds : Id → Bool) : Prop :=
+    (ds : Insts) : Prop :=
   ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
     Has Tk Cd (.data s) x ∧ VR K C x (lowerV cd K x)
 
 theorem ekOf_ve {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {K : Id → List Ty → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ : List (Id × Id)} {ds : Id → Bool} :
+    {τ : List (Id × Id)} {ds : Insts} :
     ∀ {A : Ty}, DataHas cd Tk Cd K C cs ss ds →
     ∀ {e : EK}, ekOf τ ds A = some e → ∀ {x : Value}, OfTy cs ss A x →
     HE Tk Cd e x ∧ VE K C e x (lowE cd K e x)
@@ -2024,7 +2024,7 @@ theorem ekOf_ve {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Va
 
 theorem ekOf_veT {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {K : Id → List Ty → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} :
+    {τ τs : List (Id × Id)} {ds : Insts} {M : List (Ty × Id)} :
     ∀ {A : Ty}, DataHas cd Tk Cd K C cs ss ds →
     ∀ {e : EK}, ekOf τ ds A = some e → ∀ {x : Value}, OfTy cs ss A x →
     HE Tk Cd e x ∧ VE K C e x (lowET cd K τs M e A x)
@@ -2073,7 +2073,7 @@ theorem ekOf_veT {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → V
 
 theorem ekOf_ves {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {K : Id → List Ty → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ : List (Id × Id)} {ds : Id → Bool} {A : Ty} (hD : DataHas cd Tk Cd K C cs ss ds) {e : EK}
+    {τ : List (Id × Id)} {ds : Insts} {A : Ty} (hD : DataHas cd Tk Cd K C cs ss ds) {e : EK}
     (he : ekOf τ ds A = some e) :
     ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) → VEs K C e xs (xs.map (lowE cd K e))
   | [], _ => trivial
@@ -2082,7 +2082,7 @@ theorem ekOf_ves {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → V
 
 theorem ekOf_vesT {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {K : Id → List Ty → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} {A : Ty}
+    {τ τs : List (Id × Id)} {ds : Insts} {M : List (Ty × Id)} {A : Ty}
     (hD : DataHas cd Tk Cd K C cs ss ds) {e : EK}
     (he : ekOf τ ds A = some e) :
     ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) →
@@ -2093,7 +2093,7 @@ theorem ekOf_vesT {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → 
 
 theorem ekOf_ventries {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {K : Id → List Ty → Option Id} {C : Codes} {cs : List Constructor}
-    {ss : List ADTSort} {τ : List (Id × Id)} {ds : Id → Bool} {A B : Ty}
+    {ss : List ADTSort} {τ : List (Id × Id)} {ds : Insts} {A B : Ty}
     (hD : DataHas cd Tk Cd K C cs ss ds)
     {k w : EK} (hk : ekOf τ ds A = some k) (hw : ekOf τ ds B = some w) :
     ∀ {es : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss A a) →
@@ -2107,7 +2107,7 @@ theorem ekOf_ventries {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id 
 
 theorem ekOf_ventriesT {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {K : Id → List Ty → Option Id} {C : Codes} {cs : List Constructor}
-    {ss : List ADTSort} {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} {A B : Ty}
+    {ss : List ADTSort} {τ τs : List (Id × Id)} {ds : Insts} {M : List (Ty × Id)} {A B : Ty}
     (hD : DataHas cd Tk Cd K C cs ss ds)
     {k w : EK} (hk : ekOf τ ds A = some k) (hw : ekOf τ ds B = some w) :
     ∀ {es : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ es → OfTy cs ss A a) →
@@ -2122,7 +2122,7 @@ theorem ekOf_ventriesT {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id
 /-- An element of a kind of `ekOf` has codes that `CT` accepts at its kind, where the values of
 the datatypes of `ds` do. -/
 theorem ekOf_dfT {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id}
-    {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
+    {τ τs : List (Id × Id)} {ds : Insts} {M : List (Ty × Id)}
     (hDD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
       CT.plain = true ∨ DF CT (.data s) x (lowerV cd K x)) :
     ∀ {A : Ty} {e : EK}, ekOf τ ds A = some e → ∀ {x : Value}, OfTy cs ss A x →
@@ -2155,7 +2155,7 @@ theorem ekOf_dfT {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty
   | _ => simp [ekOf] at he
 
 theorem ekOf_dfsT {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id}
-    {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
+    {τ τs : List (Id × Id)} {ds : Insts} {M : List (Ty × Id)}
     (hDD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
       CT.plain = true ∨ DF CT (.data s) x (lowerV cd K x))
     {k w : EK} {A B : Ty} (hw : ekOf τ ds B = some w) :
@@ -2173,7 +2173,7 @@ theorem ekOf_dfsT {cs : List Constructor} {ss : List ADTSort} {K : Id → List T
 and is lowered to its value of the query (`lowerQ`). -/
 theorem sm_env {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {K : Id → List Ty → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
+    {τ τs : List (Id × Id)} {ds : Insts} {M : List (Ty × Id)}
     {cdT : Ty → Value → Int} {T : Ty} (hD : DataHas (cdT T) Tk Cd K C cs ss ds)
     (hDD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
       CT.plain = true ∨ DF CT (.data s) x (lowerV (cdT T) K x)) {k : LK}
@@ -2276,7 +2276,7 @@ theorem ek_frag {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {M : 
   | .MapType _ _, hok | .FunctionType _ _, hok | .RefinementType _ _ _, hok
   | .PropType, hok | .PiType _ _, hok | .SigmaType _ _, hok => by simp [ekTyOk] at hok
 
-theorem ek_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)}
+theorem ek_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds : Insts} {M : List (Ty × Id)}
     {K : Id → List Ty → Option Id} {cs : List Constructor} {ss : List ADTSort}
     (hD : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
       HasV D (lowerV cd K x) (.ADTType (lowData M s) [])) :
@@ -2329,7 +2329,7 @@ theorem ek_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
 
 /-- The value of the query of a variable of the input of a set or a map is of the type of the
 variable of the query. -/
-theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds : Id → Bool}
+theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds : Insts}
     {M : List (Ty × Id)} {T' T : Ty} {K : Id → List Ty → Option Id}
     {cs : List Constructor} {ss : List ADTSort}
     {cdT : Ty → Value → Int}
@@ -2379,7 +2379,7 @@ theorem sm_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
   | _ => simp [smKind] at hk
 
 theorem typed_of_sm {O : Oracle} {R : InputRead} {T : Ty} {v : Value} {τ : List (Id × Id)}
-    {ds : Id → Bool} (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
+    {ds : Insts} (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
     (hT : (smKind τ ds T).isSome = true) : OfTy R.ctors R.sorts T v := by
   rcases h with h | h
   · exact h.1
@@ -2425,7 +2425,7 @@ theorem not_fun_of_tup {D : List Data} {M : List (Ty × Id)} {T T' : Ty}
     (h : tupTyOk D M T T' = true) : isFunArrow T = false := by
   obtain ⟨_, _, rfl, -⟩ := tupTyOk_tup h; rfl
 
-theorem smKind_tup {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} {ds : Id → Bool}
+theorem smKind_tup {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} {ds : Insts}
     {T T' : Ty} (h : tupTyOk D M T T' = true) : smKind τ ds T = none := by
   obtain ⟨_, _, rfl, -⟩ := tupTyOk_tup h; rfl
 

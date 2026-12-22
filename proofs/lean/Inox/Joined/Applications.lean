@@ -905,7 +905,7 @@ value of the application of the value of the code `j` to the values of the types
 related to the arguments by the kinds of the parameters, where it has one of the type `U`,
 and none where it has none: an application without a value has none in Logos either. -/
 noncomputable def appFun (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (K : Id → List Ty → Option Id)
-    (C : Codes) (τ τs : List (Id × Id)) (μ : List (Ty × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)) (H : Ty → Bool) (Ts : List Ty) (U : Ty) (vs : List Value) :
+    (C : Codes) (τ τs : List (Id × Id)) (μ : List (Ty × Id)) (ds : Insts) (fg cg : List (Ty × Id)) (H : Ty → Bool) (Ts : List Ty) (U : Ty) (vs : List Value) :
     Result Value :=
   match vs with
   | .IntV j :: xs' => match C j with
@@ -920,7 +920,7 @@ noncomputable def appFun (cd : Ty → Value → Int) (O : Oracle) (R : InputRead
     | none => .Stuck
   | _ => .Stuck
 
-variable {H : Ty → Bool} {ds : Id → Bool}
+variable {H : Ty → Bool} {ds : Insts}
 
 /-- `appFun` answers a code and arguments as it answers the code and the same arguments up to
 closures of the same function and code (`SameArg`): it relates the values of the input to the
@@ -4889,7 +4889,7 @@ theorem lamArgs_src {vars : List Binding} {Q : Id × Id → Value → Value → 
     ⟨w :: us, .cons hw h⟩
 
 /-- The kind of a type of the input is none of function values. -/
-theorem valK_ne_fn (τ : List (Id × Id)) (ds : Id → Bool) (g : Id) :
+theorem valK_ne_fn (τ : List (Id × Id)) (ds : Insts) (g : Id) :
     ∀ T : Ty, valK τ ds T ≠ .code g ∧ ∀ n, valK τ ds T ≠ .fn g n
   | .RefinementType _ T _ => by simp only [valK]; exact valK_ne_fn τ ds g T
   | .BVType s w => by cases s <;> simp [valK]
@@ -7880,7 +7880,7 @@ theorem ekOf_ok {τ : List (Id × Id)} {ds E : Id → Bool}
 
 theorem ekOf_vhsT {cd : Value → Int} {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {K : Id → List Ty → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
-    {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} {A : Ty}
+    {τ τs : List (Id × Id)} {ds : Insts} {M : List (Ty × Id)} {A : Ty}
     (hD : DataHas cd Tk Cd K C cs ss ds) {e : EK}
     (he : ekOf τ ds A = some e) :
     ∀ {xs : List Value}, (∀ x ∈ xs, OfTy cs ss A x) →
@@ -8393,7 +8393,7 @@ theorem has_tuple_fields {K : Id → List Ty → Option (Id × List LK)} {Cd : I
 
 /-- A value of the kind of a parameter of a primitive type is of that type. -/
 theorem ofTy_of_has_scalar {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
-    {τ : List (Id × Id)} {ds : Id → Bool} {fg cg : List (Ty × Id)} {T : Ty} {v : Value}
+    {τ : List (Id × Id)} {ds : Insts} {fg cg : List (Ty × Id)} {T : Ty} {v : Value}
     (hT : basicTy T = true) (h : Has (L.sig R).kinds Cd (paramKind τ ds fg cg T) v) :
     OfTy R.ctors R.sorts T v := by
   have ha : argL [] (L.instTargs R) τ T = true := argL_basicTy hT
@@ -8402,7 +8402,7 @@ theorem ofTy_of_has_scalar {L : Link} {R : InputRead} {Cd : Id → Value → Pro
 
 /-- Values of the kinds of parameters of primitive types are of those types. -/
 theorem has_prims {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {τ : List (Id × Id)}
-    {ds : Id → Bool} {fg cg : List (Ty × Id)} : ∀ {Ts : List Ty} {vs : List Value},
+    {ds : Insts} {fg cg : List (Ty × Id)} : ∀ {Ts : List Ty} {vs : List Value},
     Ts.all basicTy = true → Has (L.sig R).kinds Cd (.tuple (Ts.map (paramKind τ ds fg cg))) (.TupleV vs) →
     List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) vs Ts
   | [], [], _, _ => .nil
@@ -11689,7 +11689,7 @@ theorem ib_of_int {Ts : List Ty} (h : ∀ T ∈ Ts, T = .IntegerType) : ∀ T �
 /-- Where the function of the graph has a value of the code of a function value of a type erased
 to integer parameters and results of integers or Booleans, at integers, the function value has
 the same value there. -/
-theorem appFun_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+theorem appFun_ib_back {H : Ty → Bool} {ds : Insts} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     (hTs : ∀ T ∈ Ts, T = .IntegerType) (hU : intOrBool U = true) {T : Ty}
@@ -11714,7 +11714,7 @@ theorem appFun_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty ×
 /-- Where a function value of a type of integer parameters and results of integers or Booleans
 has a value at integers, the function of the graph has the same value of its code, made at a type
 of the same erasure. -/
-theorem appFun_ib_fwd {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+theorem appFun_ib_fwd {H : Ty → Bool} {ds : Insts} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     (hTs : ∀ T ∈ Ts, T = .IntegerType) (hU : intOrBool U = true) {T : Ty}
@@ -11743,7 +11743,7 @@ theorem appFun_ib_fwd {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × 
 /-- A closure `mkClo h ps j` of the code of a function value of a type erased to integer
 parameters and results of integers or Booleans, applied at integers, has a value only where the
 function value has the same value. -/
-theorem mkClo_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
+theorem mkClo_ib_back {H : Ty → Bool} {ds : Insts} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
     {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {G : Graph} {h : Id}
     (hG : G h = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
@@ -11758,7 +11758,7 @@ theorem mkClo_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × 
 
 /-- A closure `mkClo h ps j` of the code of a function value of a type of integer parameters
 and results of integers or Booleans, applied at integers, has the values of the function value. -/
-theorem mkClo_ib_fwd {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
+theorem mkClo_ib_fwd {H : Ty → Bool} {ds : Insts} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
     {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {G : Graph} {h : Id}
     (hG : G h = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
@@ -11787,7 +11787,7 @@ theorem has_ib {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') 
 /-- Function values of a type of integer parameters and results of integers or Booleans that
 differ at integers (`PDiff`) have closures of their codes that differ there as `WitVF` asks: one
 has a value and the other has none, or both have values of distinct SMT values. -/
-theorem witF_mkClo {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
+theorem witF_mkClo {H : Ty → Bool} {ds : Insts} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
     {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {G : Graph} {h1 h2 : Id}
     (hG1 : G h1 = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
@@ -12700,7 +12700,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         rw [hj]
         exact utyp_graph hO hTW hit htys ht
       · cases h
-    have hUnT : ∀ f θ c g, (L.sig R).unintsT f = some (θ, c, g) → ∀ fuel vs res,
+    have hUnT : ∀ f θ c g, (L.sig R).unintsT f θ = some (c, g) → ∀ fuel vs res,
         unintEvalAt O R.program fuel f θ vs = .Ok res →
         ∃ w j B, CodeTy O R L g w ∧ codesAt (linkCT cd R L) g (codesT cd) j = some B ∧ B w ∧
           fapply noGraph O R.program fuel w vs = .Ok res ∧

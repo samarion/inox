@@ -414,7 +414,7 @@ theorem vk_mmap_canon {K : Id → List Ty → Option Id} {C : Codes} {CT : DCode
 section Results
 variable {D : List Data} {M : List (Ty × Id)} {cs : List Constructor} {ss : List ADTSort}
   {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
-  {C : Codes} {τ τs : List (Id × Id)} {ds : Id → Bool} {fo : Ty → Bool}
+  {C : Codes} {τ τs : List (Id × Id)} {ds : Insts} {fo : Ty → Bool}
 
 open Classical in
 /-- The elements of the kinds of `ekOf` are lowered, in their normal form, to what their kind
@@ -1029,7 +1029,7 @@ theorem csame_tuple_inv {Ts : List Ty} {a b : Value} (h : CSame O P (.TupleType 
     exact ⟨xs, zs, rfl, rfl, relTs_trans h h'⟩
 
 variable {D : List Data} {M : List (Ty × Id)} {K : Id → List Ty → Option Id} {τ τs : List (Id × Id)}
-  {ds : Id → Bool} {fo : Ty → Bool}
+  {ds : Insts} {fo : Ty → Bool}
 
 /-- Function values of one class are lowered to one code. -/
 theorem lowerR_clo (hC : ClassCd O P cd) {U : Ty} (hU : isArrow U = true) {r : Value} {ps : List Param}

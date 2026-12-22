@@ -1048,11 +1048,11 @@ structure LSig where
   /-- the types of the type parameters in scope: those of the instance of the function whose
   body is lowered -/
   tenv : List (Id × Ty) := []
-  /-- the uninterpreted functions of the input that calls with type arguments call, with the
-  type arguments of the one instance of the calls, the function of no parameters of Logos that
-  gives the code of its interpretation, and the function that applications of function values of
-  that code call -/
-  unintsT : Id → Option (List Ty × Id × Id) := fun _ => none
+  /-- the uninterpreted functions of the input that calls with type arguments call, at
+  these type arguments, with the function of no parameters of Logos that gives the code of its
+  interpretation at them, and the function that applications of function values of that code
+  call -/
+  unintsT : Id → List Ty → Option (Id × Id) := fun _ _ => none
   /-- the uninterpreted functions of the input without type arguments whose calls the lowering
   guards by the typing of the code of their interpretation: the typing symbol of the query of that
   code, which holds of it (`hUn`) -/
@@ -2222,6 +2222,18 @@ theorem funAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × List LK × LK}
   · split at h
     · next hc => exact ⟨_, h, fun θ hθ => by cases hθ; exact tysAt_of hc⟩
     · cases h
+
+/-- The functions of `S.unintsT` that the calls of the uninterpreted function `f` with the type
+arguments `tps` are lowered to calls of. -/
+def LSig.unintAt (S : LSig) (f : Id) (tps : List Ty) : Option (Id × Id) :=
+  if tysAtB S.tenv tps (tps.map (tyAt S.tenv)) then S.unintsT f (tps.map (tyAt S.tenv)) else none
+
+theorem unintAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × Id}
+    (h : S.unintAt f tps = some r) : ∃ θ, S.unintsT f θ = some r ∧ TysAt S.tenv tps θ := by
+  unfold LSig.unintAt at h
+  split at h
+  · next hc => exact ⟨_, h, tysAt_of hc⟩
+  · cases h
 
 /-- The operations whose operands are matched position by position, by a tag. -/
 def kids : Expr → Option (Nat × List Expr)

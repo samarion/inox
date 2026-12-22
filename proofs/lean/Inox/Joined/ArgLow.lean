@@ -357,7 +357,7 @@ hold no function values, and values of the same normal form are related at the e
 
 section Args
 
-variable {τ : List (Id × Id)} {ds : Id → Bool}
+variable {τ : List (Id × Id)} {ds : Insts}
 
 theorem primEl_ek {E : Ty} (h : primElTy E = true) :
     ∃ p, ekOf τ ds E = some (.prim p) ∧ p.ty = E ∧ erase E = E := by
@@ -788,7 +788,7 @@ theorem canonDs_sameArgs : ∀ {us vs ws : List Value}, canonDs us = canonDs vs 
         simp only [canonDs, h2]⟩
   | [], _ :: _, _, h, _ | _ :: _, [], _, h, _ => by simp [canonDs] at h
 
-theorem argL_paramKind {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
+theorem argL_paramKind {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Insts}
     {fg cg : List (Ty × Id)} {T : Ty} (h : argL S A τ T = true) :
     paramKind τ ds fg cg T = valK τ ds T := by
   cases T <;> first | rfl | simp [argL] at h
