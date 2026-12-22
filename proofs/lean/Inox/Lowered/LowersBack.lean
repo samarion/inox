@@ -1501,23 +1501,280 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
   case fpToBvEnc w e s sg r a a' e' k0 hes ha h hrl iha ih =>
     sorry
   case member a a' t t' e hok ha ht iha iht =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' t' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (iht Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (noOOF; done))
+    rename_i va sv
+    try simp only []
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR0
+    obtain ⟨hks, sv', rs, -⟩ := (both _ ht).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) sv hR1
+    obtain ⟨B0, xs, rfl⟩ := has_setV (.inl hks)
+    cases sv' <;> simp only [VK] at rs
+    obtain ⟨b, hb⟩ := so_contains hO (fuel := F) (backDom H hok) (pw_dom (set_vh hks rs)) ⟨_, lk_vh hka ra⟩
+    simp [set_elems, hb])
   case memberM a a' t t' e hok ha ht iha iht =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' t' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (iht Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (noOOF; done))
+    rename_i va sv
+    try simp only []
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR0
+    obtain ⟨hks, sv', rs, -⟩ := (both _ ht).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) sv hR1
+    obtain ⟨B0, xs, rfl⟩ := has_setV (.inr hks)
+    cases sv' <;> simp only [VK] at rs
+    cases hks with
+    | mset hxs =>
+    obtain ⟨b, hb⟩ := so_contains hO (fuel := F) (backDom H hok) (pm_dom (pm_vh hxs rs)) ⟨_, lk_vh hka ra⟩
+    simp [set_elems, hb])
   case setUnion a a' b b' e hok ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (rename_i x; cases x <;> simp; done))
+    rename_i va vb
+    try simp only []
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR0
+    obtain ⟨A1, xs, rfl⟩ := has_setV (.inl hka)
+    cases va' <;> simp only [VK] at ra
+    obtain ⟨hkb, vb', rb, -⟩ := (both _ hb).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) vb hR1
+    obtain ⟨B1, ys, rfl⟩ := has_setV (.inl hkb)
+    cases vb' <;> simp only [VK] at rb
+    obtain ⟨zs, hz⟩ := so_insert_all hO (fuel := F) (backDom H hok) (pw_dom (set_vh hka ra)) (pw_dom (set_vh hkb rb))
+    simp [set_elems, hz])
   case setInter a a' b b' e hok ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (rename_i x; cases x <;> simp; done))
+    rename_i va vb
+    try simp only []
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR0
+    obtain ⟨A1, xs, rfl⟩ := has_setV (.inl hka)
+    cases va' <;> simp only [VK] at ra
+    obtain ⟨hkb, vb', rb, -⟩ := (both _ hb).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) vb hR1
+    obtain ⟨B1, ys, rfl⟩ := has_setV (.inl hkb)
+    cases vb' <;> simp only [VK] at rb
+    obtain ⟨zs, hz⟩ := so_filter hO (fuel := F) (backDom H hok) (keep := true) (pw_dom (set_vh hkb rb)) (pw_dom (set_vh hka ra))
+    simp [set_elems, hz])
   case setDiff a a' b b' e hok ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (rename_i x; cases x <;> simp; done))
+    rename_i va vb
+    try simp only []
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR0
+    obtain ⟨A1, xs, rfl⟩ := has_setV (.inl hka)
+    cases va' <;> simp only [VK] at ra
+    obtain ⟨hkb, vb', rb, -⟩ := (both _ hb).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) vb hR1
+    obtain ⟨B1, ys, rfl⟩ := has_setV (.inl hkb)
+    cases vb' <;> simp only [VK] at rb
+    obtain ⟨zs, hz⟩ := so_filter hO (fuel := F) (backDom H hok) (keep := false) (pw_dom (set_vh hkb rb)) (pw_dom (set_vh hka ra))
+    simp [set_elems, hz])
   case setUnionM a a' b b' e hok ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (rename_i x; cases x <;> simp; done))
+    rename_i va vb
+    try simp only []
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR0
+    obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hka)
+    cases va' <;> simp only [VK] at ra
+    obtain ⟨hkb, vb', rb, -⟩ := (both _ hb).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) vb hR1
+    obtain ⟨B1, ys, rfl⟩ := has_setV (.inr hkb)
+    cases vb' <;> simp only [VK] at rb
+    cases hka with
+    | mset hxa =>
+    cases hkb with
+    | mset hxb =>
+    obtain ⟨zs, hz⟩ := so_insert_all hO (fuel := F) (backDom H hok) (pm_dom (pm_vh hxa ra)) (pm_dom (pm_vh hxb rb))
+    simp [set_elems, hz])
   case setInterM a a' b b' e hok ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (rename_i x; cases x <;> simp; done))
+    rename_i va vb
+    try simp only []
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR0
+    obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hka)
+    cases va' <;> simp only [VK] at ra
+    obtain ⟨hkb, vb', rb, -⟩ := (both _ hb).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) vb hR1
+    obtain ⟨B1, ys, rfl⟩ := has_setV (.inr hkb)
+    cases vb' <;> simp only [VK] at rb
+    cases hka with
+    | mset hxa =>
+    cases hkb with
+    | mset hxb =>
+    obtain ⟨zs, hz⟩ := so_filter hO (fuel := F) (backDom H hok) (keep := true) (pm_dom (pm_vh hxb rb)) (pm_dom (pm_vh hxa ra))
+    simp [set_elems, hz])
   case setDiffM a a' b b' e hok ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (rename_i x; cases x <;> simp; done))
+    rename_i va vb
+    try simp only []
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR0
+    obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hka)
+    cases va' <;> simp only [VK] at ra
+    obtain ⟨hkb, vb', rb, -⟩ := (both _ hb).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) vb hR1
+    obtain ⟨B1, ys, rfl⟩ := has_setV (.inr hkb)
+    cases vb' <;> simp only [VK] at rb
+    cases hka with
+    | mset hxa =>
+    cases hkb with
+    | mset hxb =>
+    obtain ⟨zs, hz⟩ := so_filter hO (fuel := F) (backDom H hok) (keep := false) (pm_dom (pm_vh hxb rb)) (pm_dom (pm_vh hxa ra))
+    simp [set_elems, hz])
   case subsetM a a' b b' e hok ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (rename_i x; cases x <;> simp; done))
+    rename_i va vb
+    try simp only []
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR0
+    obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hka)
+    cases va' <;> simp only [VK] at ra
+    obtain ⟨hkb, vb', rb, -⟩ := (both _ hb).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) vb hR1
+    obtain ⟨B1, ys, rfl⟩ := has_setV (.inr hkb)
+    cases vb' <;> simp only [VK] at rb
+    cases hka with
+    | mset hxa =>
+    cases hkb with
+    | mset hxb =>
+    obtain ⟨b, hb⟩ := so_subset hO (fuel := F) (backDom H hok) (pm_dom (pm_vh hxb rb)) (pm_dom (pm_vh hxa ra))
+    simp [set_elems, hb])
   case foldSet t t' es es1' es' e T0 hok hf hT0 hTo h hf' h1 h2 hnp ih =>
     sorry
   case setLet t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr ha hb ihe iha ihb =>
@@ -1557,23 +1814,231 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
     rw [hO.value_eq]
     by_cases hb : b1 = true <;> simp [hb1, hb2, hb])
   case addEmpty a a' T T' e hok hT ha iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA, feval_listA] at hv
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by revert hv; cases fevalA (asmC G O P) G O P fuel env' a' <;> simp
+    all_goals (
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    refine ⟨N0, ?_⟩
+    have hR0 := hN0 N0 (by omega)
+    clear hN0
+    generalize N0 = F at hR0 ⊢
+    simp only [fevalA, feval_setA, feval_listA, set_insert_all, hR0]
+    cases r0 <;> try (first | exact absurd rfl hr0 | (simp; done) | (noOOF; done))
+    rename_i va
+    try simp only []
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR0
+    obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := F) (backDom H hok) (xs := []) (by simp) ⟨_, lk_vh hka ra⟩
+    simp [set_elems, hy])
   case setAdd t t' a a' e hok ht ha iht iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' t' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iht Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (rename_i x; cases x <;> simp; done))
+    rename_i sv va
+    try simp only []
+    obtain ⟨hkt, tv', rt, -⟩ := (both _ ht).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) sv hR0
+    obtain ⟨A1, xs, rfl⟩ := has_setV (.inl hkt)
+    cases tv' <;> simp only [VK] at rt
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR1
+    obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := F) (backDom H hok) (pw_dom (set_vh hkt rt)) ⟨_, lk_vh hka ra⟩
+    simp [set_elems, hy])
   case setAddM t t' a a' e hok ht ha iht iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' t' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iht Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, feval_setA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (rename_i x; cases x <;> simp; done))
+    rename_i sv va
+    try simp only []
+    obtain ⟨hkt, tv', rt, -⟩ := (both _ ht).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) sv hR0
+    obtain ⟨A1, xs, rfl⟩ := has_setV (.inr hkt)
+    cases tv' <;> simp only [VK] at rt
+    cases hkt with
+    | mset hxt =>
+    obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR1
+    obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := F) (backDom H hok) (pm_dom (pm_vh hxt rt)) ⟨_, lk_vh hka ra⟩
+    simp [set_elems, hy])
   case finiteSet es es' T T' e hok hT h ih =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    split at hv
+    · next vs hvs =>
+      obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+        (ih Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [peelK, peel, fevalA, hvs]))
+      refine ⟨N0, ?_⟩
+      have hR0 := hN0 N0 (by omega)
+      simp only [fevalA]
+      cases hl : feval_listA (asmC noGraph O Ps) noGraph O Ps N0 env es with
+      | OutOfFuel => simp only [fevalA, hl] at hR0; exact absurd hR0.symm hr0
+      | Stuck => simp
+      | Ok ws =>
+        obtain ⟨hks, t', rt, -⟩ := (both _ h).1 Bf env env' hΓ hTy N0 (Int.self_le_toNat _) (.TupleV ws)
+          (by simp only [fevalA, hl])
+        obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
+        obtain ⟨zs, hz⟩ := so_insert_all hO (fuel := N0) (backDom H hok) (xs := []) (by simp)
+          (pw_dom (ves_of_vks hks hvks))
+        simp [hz]
+    · cases hv
+    · cases hv
   case mapApply m m' x x' kk w hok hm hx ihm ihx =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' m' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (ihm Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' x' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihx Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (noOOF; done))
+    rename_i mv xv
+    try simp only []
+    obtain ⟨hkm, mv', rm, -⟩ := (both _ hm).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) mv hR0
+    obtain ⟨hkx, xv', rx, -⟩ := (both _ hx).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) xv hR1
+    obtain ⟨A0, B0, xs, d0, rfl⟩ : ∃ A0 B0 xs d0, mv = .MapV A0 B0 xs d0 := by cases hkm; exact ⟨_, _, _, _, rfl⟩
+    cases hkm with
+    | map hmk hmw hmd =>
+    cases mv' <;> try (simp only [VK] at rm; done)
+    replace rm := (vk_map_iff.mp rm).1
+    obtain ⟨r, hr⟩ := so_map_get hO (fuel := F) (backDom H hok) (d := d0) ⟨_, lk_vh hkx rx⟩
+      (pwe_dom (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1))
+    simp [hr])
   case mapUpdated m m' x x' y y' kk w hok hm hx hy ihm ihx ihy =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' m' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (ihm Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' x' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihx Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    obtain ⟨_, hw2⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' y' = .Ok w := by lowok
+    obtain ⟨N2, r2, hr2, hN2⟩ := halts_stable hO
+      (ihy Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw2).choose_spec)
+    refine ⟨(max (max N0 N1) N2), ?_⟩
+    have hR0 := hN0 (max (max N0 N1) N2) (by omega)
+    clear hN0
+    have hR1 := hN1 (max (max N0 N1) N2) (by omega)
+    clear hN1
+    have hR2 := hN2 (max (max N0 N1) N2) (by omega)
+    clear hN2
+    generalize (max (max N0 N1) N2) = F at hR0 hR1 hR2 ⊢
+    simp only [fevalA, hR0, hR1, hR2]
+    cases r0 <;> cases r1 <;> cases r2 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | exact absurd rfl hr2 | (simp; done) | (noOOF; done))
+    rename_i mv xv yv
+    try simp only []
+    obtain ⟨hkm, mv', rm, -⟩ := (both _ hm).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) mv hR0
+    obtain ⟨hkx, xv', rx, -⟩ := (both _ hx).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) xv hR1
+    obtain ⟨A0, B0, xs, d0, rfl⟩ : ∃ A0 B0 xs d0, mv = .MapV A0 B0 xs d0 := by cases hkm; exact ⟨_, _, _, _, rfl⟩
+    cases hkm with
+    | map hmk hmw hmd =>
+    cases mv' <;> try (simp only [VK] at rm; done)
+    replace rm := (vk_map_iff.mp rm).1
+    obtain ⟨zs, hz, -⟩ := so_map_put (fuel := F) (backDom H hok) (v := yv) ⟨_, lk_vh hkx rx⟩
+      (pwe_dom (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1))
+    simp [hz])
   case mapMerge t t' a a' b b' kk w g tps hg hkk hwk ht ha hb iht iha ihb =>
     sorry
   case mapApplyM m m' x x' kk w hok hm hx ihm ihx =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' m' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (ihm Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' x' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihx Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    generalize (max N0 N1) = F at hR0 hR1 ⊢
+    simp only [fevalA, hR0, hR1]
+    cases r0 <;> cases r1 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | (simp; done) | (noOOF; done))
+    rename_i mv xv
+    try simp only []
+    have hDk : ∀ {a b : Value}, Has S.kinds Cd kk.lk a → Has S.kinds Cd kk.lk b → ∃ r, O.value_eq Ps F a b = .Ok r := fun ha hb => ⟨_, open Classical in ek_veq_canonD hO H.hC.eqKinds H.hC.eqSrc hok ha hb⟩
+    obtain ⟨hkm, -⟩ := (both _ hm).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) mv hR0
+    obtain ⟨hkx, -⟩ := (both _ hx).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) xv hR1
+    cases hkm with
+    | @mmap _ _ _ _ xs0 d0 hmk hmw _ _ _ _ =>
+    obtain ⟨r, hr⟩ := so_map_get hO hDk (d := d0) hkx hmk
+    simp [hr])
   case mapUpdatedM m m' x x' y y' kk w hok hm hx hy ihm ihx ihy =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' m' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (ihm Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' x' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihx Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    obtain ⟨_, hw2⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' y' = .Ok w := by lowok
+    obtain ⟨N2, r2, hr2, hN2⟩ := halts_stable hO
+      (ihy Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw2).choose_spec)
+    refine ⟨(max (max N0 N1) N2), ?_⟩
+    have hR0 := hN0 (max (max N0 N1) N2) (by omega)
+    clear hN0
+    have hR1 := hN1 (max (max N0 N1) N2) (by omega)
+    clear hN1
+    have hR2 := hN2 (max (max N0 N1) N2) (by omega)
+    clear hN2
+    generalize (max (max N0 N1) N2) = F at hR0 hR1 hR2 ⊢
+    simp only [fevalA, hR0, hR1, hR2]
+    cases r0 <;> cases r1 <;> cases r2 <;> try (first | exact absurd rfl hr0 | exact absurd rfl hr1 | exact absurd rfl hr2 | (simp; done) | (noOOF; done))
+    rename_i mv xv yv
+    try simp only []
+    have hDk : ∀ {a b : Value}, Has S.kinds Cd kk.lk a → Has S.kinds Cd kk.lk b → ∃ r, O.value_eq Ps F a b = .Ok r := fun ha hb => ⟨_, open Classical in ek_veq_canonD hO H.hC.eqKinds H.hC.eqSrc hok ha hb⟩
+    obtain ⟨hkm, -⟩ := (both _ hm).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) mv hR0
+    obtain ⟨hkx, -⟩ := (both _ hx).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) xv hR1
+    cases hkm with
+    | mmap hmk hmw hmd =>
+    obtain ⟨zs, hz, -⟩ := so_map_put (fuel := F) hDk (v := yv) hkx hmk
+    simp [hz])
   case mapMergeM t t' a a' b b' kk w g tps hg hkk hwk ht ha hb iht iha ihb =>
     sorry
   case constMap d d' K V kk w g tps hg hK hV hd ihd =>
