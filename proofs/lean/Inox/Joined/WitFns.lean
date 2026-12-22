@@ -29,11 +29,11 @@ theorem erase_baseTy_ib (U : Ty) (h : intOrBool (baseTy U) = true) : erase U = b
   generalize baseTy U = B at h
   cases B <;> simp_all [intOrBool, erase]
 
-theorem erase_all_ib : ∀ Ts : List Ty, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
+theorem erase_all_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
   | [], _ => rfl
   | T :: Ts, h => by
     have h1 := h T List.mem_cons_self
-    simp only [erase_all, erase_all_ib Ts fun U hU => h U (List.mem_cons_of_mem _ hU)]
+    simp only [erase_all, erase_all_ib fun U hU => h U (List.mem_cons_of_mem _ hU)]
     cases T <;> simp_all [intOrBool, erase]
 
 /-- `FunInner` only reads the types of integers and Booleans of a type of function values, which
@@ -43,14 +43,15 @@ theorem funInner_erase {O : Oracle} {R : InputRead} {U : Ty} {r : Value}
   cases U with
   | FunctionType Ts U' =>
     intro hTs hU
-    have hg := erase_all_ib Ts hTs
+    have hg := erase_all_ib hTs
     have hU' := erase_baseTy_ib U' hU
     have hb : baseTy (baseTy U') = baseTy U' := by
       generalize hB : baseTy U' = B at hU
       cases B <;> simp_all [intOrBool, baseTy]
     simp only [erase, FunInner, hg, hU', hb] at h
     obtain ⟨h1, h2⟩ := h hTs hU
-    exact ⟨(admissible_of_erase (by simp only [erase, hU', hg]; rw [← hU', erase_erase])).trans h1, h2⟩
+    exact ⟨(admissible_of_erase (by simp only [erase, hU', hg]; rw [← hU', erase_erase])).trans h1,
+      by rw [hg]; exact h2⟩
   | _ => trivial
 
 /-- A value that Inox gives, without variables of types, a type of function values `T` is a

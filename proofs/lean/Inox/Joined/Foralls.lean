@@ -4723,8 +4723,9 @@ def pathSelTy (R : InputRead) (s : Id) (tps : List Ty) (sel : Id) : Option Ty :=
     | .Constructor _ _ fs => (fieldTy fs sel).bind (fieldTyAt (plainOk R) (sortSub R.sorts s tps))
   match R.ctors.findSome? (fun | k@(.Constructor _ s' _) => if s' == s then tyOf k else none) with
   | some T =>
-    if R.ctors.all fun | k@(.Constructor _ s' _) =>
-      s' != s || (tyOf k).any (Inox.Lowered.tyEq 1000 · T) then some T else none
+    if R.ctors.all (fun
+        | k@(.Constructor _ s' _) => s' != s || (tyOf k).any (Inox.Lowered.tyEq 1000 · T)) then
+      some T else none
   | none => none
 
 /-- The type of a path of the input, an expression `p` that selects components of a variable of

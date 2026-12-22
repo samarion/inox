@@ -185,7 +185,7 @@ theorem pathTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
           rw [hs] at hvaT
           obtain ⟨c, vtps, vs, fs, tparams, rfl, hlc, hσ, hps⟩ :=
             Inox.Joined.has_type_adt hO hTW hvaT
-          have hf := pathSelTy_spec hT (lookup_ctor_mem hlc).1
+          have hf := pathSelTy_spec hT (Inox.Simplified.lookup_ctor_mem hlc).1
           cases hU : fieldTy fs sel with
           | none => simp [hU] at hf
           | some U =>
@@ -238,7 +238,7 @@ theorem pathTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
     obtain ⟨⟨T', hT', he⟩, hl⟩ := hp
     cases Inox.Lowered.tyEq_eq _ _ _ he
     obtain ⟨k', hl, hk⟩ := pathLowers_spec hl
-    exact ⟨g0, k, T', p, k', hf, hT', hl, hk⟩
+    exact ⟨g0, k, _, p, k', hf, hT', hl, hk⟩
   · cases h
 
 /-- The variable of the input of a path of the input (`pathTy`), and the path of the selections of
@@ -362,7 +362,7 @@ theorem erase_fieldTyAt {ok : Id → Bool} {σ : List (Id × Ty)} {U T : Ty}
       cases h
       cases List.isEmpty_iff.mp hσ
       have := erase_tsubst_dsubst (σ1 := fun _ => none) (σ2 := Inox.TypeSubst.noS)
-        (fun _ => rfl) U
+        (fun _ => rfl) T
       rw [Inox.TypeSubst.dsubst_noS] at this
       exact this
     · split at h
@@ -435,7 +435,7 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
         obtain ⟨v, hv, -⟩ := hV y T0 hx hc
         refine ⟨v, T0, hv, rfl, fun u hu w1 hw1 => ?_⟩
         have h0 : lookup_var bs y = .Ok u := by
-          simpa [fevalA, env_vars] using hu (fun _ _ _ => none) (fun _ => none) 0
+          simpa [fevalA, env_vars] using hu ⟨fun _ _ _ => none, fun _ _ => none⟩ (fun _ => none) 0
         rw [hv] at h0
         cases h0
         exact hw1
@@ -479,7 +479,7 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
         subst hws
         have hr' : w1 = w2 := hr
         subst hr'
-        have h0 := hu (fun _ _ _ => none) (fun _ => none) 0
+        have h0 := hu ⟨fun _ _ _ => none, fun _ _ => none⟩ (fun _ => none) 0
         simp only [fevalA, hva] at h0
         obtain ⟨-, hu'⟩ := nth_spec vs i u h0
         rw [lowerTs_getElem? ts vs _ hti hu', Option.some.injEq] at hj
@@ -564,7 +564,7 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       simp only [Result.Ok.injEq, Constructor.Constructor.injEq] at hlc0
       obtain ⟨-, -, hfs⟩ := hlc0
       subst hfs
-      have h0 := hu (fun _ _ _ => none) (fun _ => none) 0
+      have h0 := hu ⟨fun _ _ _ => none, fun _ _ => none⟩ (fun _ => none) 0
       simp only [fevalA, hva] at h0
       simp only [InputRead.program, hlc] at h0
       cases hU : fieldTy fields f with

@@ -929,7 +929,7 @@ theorem keysOf_mem {cg : List (Ty × Id)} {ω : List (Id × Id)} {x : Id} {U : T
 theorem fnKeys_of {CT : DCodes} {cg : List (Ty × Id)} {ω : List (Id × Id)} {ps : List Param}
     {dk : Id → List Ty → Bool} (h : KeysIn CT (keysOf cg ω ps)) : FnKeys CT cg ω ps dk := by
   refine h.imp id fun h x U y k hx hw hk => ?_
-  have hm := keysOf_mem (k := (y, witTy (baseTy U))) hx (by simp [keysOf, hw])
+  have hm := keysOf_mem (cg := cg) (ω := ω) (k := (y, witTy (baseTy U))) hx (by simp [keysOf, hw])
   obtain ⟨hS, hwt⟩ : CodedShape (baseTy U) ∧ witTy (baseTy U) = baseTy U := by
     rcases hk with ⟨g, rfl⟩ | ⟨s, tps, hU, -⟩
     · obtain ⟨-, hS, hwt⟩ := witVar_code hw
@@ -2167,7 +2167,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               exact hk1
             all_goals simp [witFnKind, baseTy] at hk
           obtain ⟨hA, hH, hV⟩ := witT_spec (T := S.kinds) (Cd := Cd) (K := S.ctors) (C := C) (CT := CT) hO hTW hkT
-            hvt
+            hvt (ty0 := False) False.elim
           have hW : WitV v (witTy (.SigmaType [.Param a A] U)) := by
             rcases hA with hA | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩
             · exact hA

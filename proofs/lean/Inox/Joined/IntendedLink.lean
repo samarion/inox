@@ -5881,7 +5881,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     intro p hp
     obtain ⟨e, he, hp⟩ := List.mem_flatMap.mp hp
     obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wg R) L.ω _ e rfl p hp
-    exact ⟨T, List.mem_flatMap.mpr ⟨e, he, hT⟩, hw⟩
+    exact ⟨T, List.mem_flatMap.mpr ⟨e, he, hT⟩, hw.toFalse⟩
   have hAWnone : ∀ y, (L.wkeys R).lookup y = none → AW.lookup y = none := by
     intro y hy
     cases hA : AW.lookup y with

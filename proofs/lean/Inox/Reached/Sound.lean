@@ -2766,7 +2766,7 @@ theorem pathT_sound {D : List Data} (hD : DataOk D) {M : SmtModel} {K : List (Sm
       simp only [pathT] at h
       by_cases hsa : s = a
       · subst hsa
-        simp only [if_true] at h
+        simp only [ite_true] at h
         cases hfd : findData D s with
         | none => rw [hfd] at h; simp at h
         | some d =>

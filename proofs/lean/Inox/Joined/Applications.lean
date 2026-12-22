@@ -13686,7 +13686,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       intro p hp
       obtain ⟨e, he, hp⟩ := List.mem_flatMap.mp hp
       obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wg R) L.ω _ e rfl p hp
-      exact ⟨T, List.mem_flatMap.mpr ⟨e, he, hT⟩, hw⟩
+      exact ⟨T, List.mem_flatMap.mpr ⟨e, he, hT⟩, hw.toFalse⟩
     have hAWnone : ∀ y, (L.wkeys R).lookup y = none → AW.lookup y = none := by
       intro y hy
       cases hA : AW.lookup y with
@@ -13711,7 +13711,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       intro p hp
       obtain ⟨e, he, hp⟩ := List.mem_flatMap.mp hp
       obtain ⟨T, hT, hw⟩ := witsC_ty hO hTW (L.wg R) L.ωg _ e rfl p hp
-      exact ⟨T, List.mem_flatMap.mpr ⟨e, he, hT⟩, hw⟩
+      exact ⟨T, List.mem_flatMap.mpr ⟨e, he, hT⟩, hw.toFalse⟩
     have hAWgnone : ∀ y, (L.gkeys R).lookup y = none → AWg.lookup y = none := by
       intro y hy
       cases hA : AWg.lookup y with

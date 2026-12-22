@@ -3,7 +3,7 @@ import Inox.Joined.FnArgs
 import Inox.Joined.ClosedEnv
 import Inox.QEquiv
 import Inox.Joined.WitFns
-import Inox.Joined.LamRen
+import Inox.Joined.LamTR
 
 /-!
 # Function values at erased types
@@ -401,7 +401,7 @@ theorem erase_tsubst_dsubst {σ1 σ2 : Id → Option Ty}
     simp only [erase, Inox.Local.tsubst, Inox.TypeSubst.dsubst, erase_tsubsts_psubst h ps,
       erase_tsubst_dsubst h u]
   | .SigmaType ps u => by
-    simp only [erase, Inox.Local.tsubst, Inox.TypeSubst.dsubst, Joined.tsubsts_append, erase_all_append',
+    simp only [erase, Inox.Local.tsubst, Inox.TypeSubst.dsubst, erase_all_tsubsts_append,
       erase_tsubsts_psubst h ps, Inox.Local.tsubsts, erase_all,
       erase_tsubst_dsubst h u]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
@@ -441,7 +441,7 @@ theorem fieldFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
   have he : erase (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) =
       erase (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS
         (bind_types tparams Us [])) T0) := by
-    rw [erase_fnFieldTy, arrowAt, if_pos hA]
+    rw [erase_fnFieldTy, arrowAt, ite_eq_left hA]
     exact erase_tsubst_dsubst (zip_erase_lookup tparams Us) T0
   have hs : (∃ As W, Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS
         (bind_types tparams Us [])) T0 = .FunctionType As W) ∨
