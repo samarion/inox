@@ -137,12 +137,12 @@ def ArgWit.ok (D : List Data) (low : Ty → LK → Ty → Bool) (w : ArgWit) : B
 
 section Sound
 variable [FunTyping] [FunCodes]
-variable {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes}
+variable {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {CT : DCodes}
   {M : SmtModel}
 
 /-- The model `M` takes the arguments of `w` where Inox determines that the function value isn't
 of its type. -/
-def WitOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def WitOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (M : SmtModel) (w : ArgWit) : Prop :=
   ∃ f f', HoldsAt D O Ps K C CT M (.Env [] []) w.t.z w.t.k (erase w.T) w.t.A f f' ∧
     ((__smtx_model_eval M w.con = .Boolean false ∧
@@ -154,7 +154,7 @@ def WitOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C 
 
 /-- What `low` says of a type, a kind and a type of the query: the values of the type have
 lowerings of them. -/
-def LowOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def LowOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (low : Ty → LK → Ty → Bool) : Prop :=
   ∀ T k A, low T k A = true → ∀ E v, O.has_type Ps (.Env [] E) v T = true →
     ∃ w, HasV D w A ∧ VK K C k v w ∧ VK K C k v w CT

@@ -94,26 +94,35 @@ theorem resolve_stripRefs {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} 
 
 variable [FunTyping] [FunCodes]
 
-/-- A value of a type of refined primitive values is lowered to itself. -/
-theorem vr_refPrim {O : Oracle} (hO : O.Sound) {Pw P : Program} (hTW : O.TypingWF Pw) {E : Env}
-    {K : Id → Option Id} {C : Codes} {T : Ty} {p : PK} (hT : collPrim (stripRefs T) = some p)
-    {v w : Value} (hv : O.has_type P E v T = true) (hr : VR K C v w) : w = v := by
-  have h := (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hT
-    (collPrim_hasV (D := []) hO hT (has_type_stripRefs hO hTW hv))).2
-  cases p with
-  | real => obtain ⟨_, _, rfl⟩ := h; cases hr; rfl
-  | _ => obtain ⟨_, rfl⟩ := h; cases hr; rfl
+/-- The sets of values of the primitive kind `p`, lowered to themselves, are lowerings at the kind
+`k`. -/
+def setKind (p : PK) : LK → Bool
+  | .mset _ e => Sub p.lk e
+  | .any => true
+  | _ => false
+
+theorem vk_setKind {K : CMap} {C : Codes} {CT : DCodes} {p : PK} {k : LK} (hk : setKind p k = true)
+    {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, p.ofV x) : VK K C k (.SetV A xs) (.SetV A xs) CT := by
+  have hs : ∀ {A0 : Option Ty} {e : LK}, Sub p.lk e = true →
+      VK K C (.mset A0 e) (.SetV A xs) (.SetV A xs) CT := fun he => by
+    simp only [VK]
+    exact ⟨fun x hx => ⟨x, hx, vk_sub he (vk_pk.mpr ⟨h x hx, rfl⟩)⟩,
+      fun x hx => ⟨x, hx, vk_sub he (vk_pk.mpr ⟨h x hx, rfl⟩)⟩⟩
+  cases k <;> simp only [setKind, Bool.false_eq_true] at hk
+  · exact vk_sub (k := .mset none p.lk) rfl (hs (by cases p <;> simp [PK.lk, Inox.Lowered.Sub]))
+  · exact hs hk
 
 /-- The set of the SMT values of values of the type `T` of refined primitive values is that of a set
-of the type of the sets of `T`, which is lowered to itself. -/
+of the type of the sets of `T`, which is lowered to itself at the kinds of `setKind`. -/
 theorem set_got {O : Oracle} (hO : O.Sound) {Pw P : Program} (hTW : O.TypingWF Pw) {D : List Data}
-    (hD : DataOk D) {tenv : List TypeBinding} {bs : List Binding} {K : Id → Option Id} {C : Codes}
+    (hD : DataOk D) {tenv : List TypeBinding} {bs : List Binding} {K : CMap} {C : Codes}
     {T : Ty} {p : PK} (hT : collPrim (stripRefs T) = some p) {us : List SmtValue}
     (hSE : SetEl D (stripRefs T))
     (hu : ∀ u ∈ us, ∃ v, (HasV D v (stripRefs T) ∧ O.has_type P (.Env tenv bs) v T = true) ∧
       u = trV D v) :
     ∃ w, .Set (setOf (trT D (stripRefs T)) us) = trV D w ∧ HasV D w (.SetType (stripRefs T)) ∧
-      O.has_type P (.Env tenv bs) w (.SetType T) = true ∧ VR K C w w := by
+      O.has_type P (.Env tenv bs) w (.SetType T) = true ∧
+        ∀ k CT, setKind p k = true → VK K C k w w CT := by
   classical
   obtain ⟨hF, -, -⟩ := collPrim_frag (D := D) hT
   obtain ⟨vs, hvs, rfl⟩ := exists_allP hu
@@ -125,7 +134,8 @@ theorem set_got {O : Oracle} (hO : O.Sound) {Pw P : Program} (hTW : O.TypingWF P
     cases p with
     | real => obtain ⟨_, _, rfl⟩ := this; rfl
     | _ => obtain ⟨_, rfl⟩ := this; rfl
-  refine ⟨.SetV (stripRefs T) xs, ?_, hasV_set_of hF hSE hxs, ?_, .set rfl fun x hx => (hof x hx).1⟩
+  refine ⟨.SetV (stripRefs T) xs, ?_, hasV_set_of hF hSE hxs, ?_,
+    fun k CT hk => vk_setKind hk fun x hx => (hof x hx).2⟩
   · rw [(trV_set_eq hD hF hxs fun v hv => (hvs v hv).1).mpr fun s => ?_]
     · simp only [trV, trVl_eq, erase_frag hF]
     · simp only [List.mem_map]
@@ -136,8 +146,9 @@ theorem set_got {O : Oracle} (hO : O.Sound) {Pw P : Program} (hTW : O.TypingWF P
         obtain ⟨y, hy, he⟩ := dedupTr_cover (trV D) hx
         exact ⟨y, hy, he⟩
   · refine (Inox.Lowered.has_type_set hO hTW).mpr ⟨_, xs, rfl, ?_, fun x hx =>
-      (hvs x (dedupTr_sub _ hx)).2, 0, distinct_of_nodup_pk hO (fun x hx => (hof x hx).2)
-        (List.Nodup.of_map _ (dedupTr_nodup (trV D) vs))⟩
+      (hvs x (dedupTr_sub _ hx)).2, 0, by
+        rw [distinct_values_pk hO fun x hx => (hof x hx).2]
+        exact congrArg _ (decide_eq_true (List.Nodup.of_map _ (dedupTr_nodup (trV D) vs)))⟩
     simp only [env_types]
     rw [resolve_stripRefs hO hT, erase_frag hF]
 

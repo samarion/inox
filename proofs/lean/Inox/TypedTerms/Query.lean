@@ -49,13 +49,13 @@ def varRefs (tot : Bool) (cs : List Constructor) (ss : List ADTSort) (vs : List 
 variable [FunTyping] [FunCodes]
 
 /-- Each variable has a value in `E`, of its type there, whose lowering its term holds. -/
-def VarsHold (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def VarsHold (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (M : SmtModel) (E : List Binding) (vs : List CVar) : Prop :=
   ∀ c ∈ vs, ∃ v w, lookup_var E c.x = .Ok v ∧
     HoldsAt D O Ps K C CT M (.Env [] E) c.t c.k c.T c.A v w
 
 section Sound
-variable {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes}
+variable {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {CT : DCodes}
   {M : SmtModel} {E : List Binding}
 
 theorem has_type_agree {PW : Program} (hTW : O.TypingWF PW) {tys : List TypeBinding}
@@ -159,7 +159,7 @@ def QVar.cvar (D : List Data) (c : QVar) : CVar :=
 
 /-- Where `E` gives the variables of the input their values, `env` gives those of the query, of
 the types `Γ`, the lowerings of these, each of the type of its variable. -/
-def QVarsTyped (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def QVarsTyped (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (Γ : List (Id × Ty)) (E : List Binding) (env : Env) (qs : List QVar) : Prop :=
   ∀ c ∈ qs, Γ.lookup c.q = some c.B ∧ ∃ v w u, lookup_var E c.x = .Ok v ∧
     lookup_var (env_vars env) c.q = .Ok u ∧ trV D u = trV D w ∧ HasV D w c.A ∧
@@ -167,19 +167,19 @@ def QVarsTyped (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id
 
 /-- What a solution of an input says of the variables of its query: the variables have values of
 their types, whose lowerings those of the query have, and the constraints of the input hold. -/
-def QueryTyped (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def QueryTyped (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (Γ : List (Id × Ty)) (env : Env) (qs : List QVar) (query : List Expr) : Prop :=
   ∃ E, QVarsTyped D O Ps K C CT Γ E env qs ∧
     ∀ q ∈ query, ∃ n, ftruth noGraph O Ps n (.Env [] E) q = .Ok true
 
 /-- The typed terms of a query: its variables, at their types and at those that the constraints of
 the input give them, and the constructors of no fields among the terms `ts`. -/
-def queryRefs (tot : Bool) (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+def queryRefs (tot : Bool) (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CMap)
     (qs : List QVar) (query : List Expr) (ts : List SmtTerm) : List TRef :=
   varRefs tot cs ss (qs.map (QVar.cvar D)) query ++ nullaryRefs D cs ss K ts
 
 section Query
-variable {D : List Data} {O : Oracle} {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
+variable {D : List Data} {O : Oracle} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
 
 theorem varsHold_of {Ps : Program} {Γ : List (Id × Ty)} {E : List Binding} {env : Env}
     {qs : List QVar} (h : QVarsTyped D O Ps K C CT Γ E env qs) (hvars : VarsOk D Γ env M) :

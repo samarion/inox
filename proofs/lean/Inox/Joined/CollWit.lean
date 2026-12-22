@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Up
-import Inox.Lowered.SetDistinct
+import Inox.Bridge.Binders
 
 /-!
 # Sets and maps of primitive values as witnesses
@@ -61,7 +61,7 @@ theorem collPrim_frag {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p
 /-- The values of a type of `collPrim` are of its kind. -/
 theorem collPrim_has {D : List Data} {T : Id → Option (Id × List Ty × List LK)}
     {Cd : Id → Value → Prop} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
-    (hv : HasV D v E) : Has T Cd (EK.prim p).lk v ∧ p.ofV v := by
+    (hv : HasV D v E) : Has T Cd p.lk v ∧ p.ofV v := by
   unfold collPrim at h
   split at h
   · cases h; cases v <;> simp only [HasV] at hv
@@ -92,30 +92,80 @@ theorem collPrim_hasV {O : Oracle} (hO : O.Sound) {D : List Data} {P : Program}
       rw [← pow2_eq hw.le, ← hv.1.2]; exact hv.2.2
   · cases h
 
-theorem veq_of_pw {K : Id → Option Id} {C : Codes} {p : PK} : ∀ {xs xs' : List Value},
-    VEs K C (.prim p) xs xs' → xs' = xs
-  | [], [], _ => rfl
-  | [], _ :: _, h | _ :: _, [], h => h.elim
-  | _ :: _, _ :: _, ⟨h, hs⟩ => by rw [h.2, veq_of_pw hs]
+theorem PK.lk_primLike (p : PK) : p.lk.primLike = true := by cases p <;> rfl
 
-theorem veq_of_pwE {K : Id → Option Id} {C : Codes} {p q : PK} : ∀ {xs xs' : List MapEntry},
-    VEntries K C (.prim p) (.prim q) xs xs' → xs' = xs
-  | [], [], _ => rfl
-  | [], _ :: _, h => by simp [PwE] at h
-  | .MapEntry _ _ :: _, [], h => by simp [PwE] at h
-  | .MapEntry _ _ :: _, .MapEntry _ _ :: _, ⟨h1, h2, hs⟩ => by rw [h1.2, h2.2, veq_of_pwE hs]
+/-- The lowerings at a primitive kind are the values of the kind themselves. -/
+theorem vk_pk {K : CMap} {C : Codes} {CT : DCodes} {p : PK} {v v' : Value} :
+    VK K C p.lk v v' CT ↔ p.ofV v ∧ v' = v := by
+  cases p <;> simp only [PK.lk, VK, PK.ofV]
 
-theorem pw_self {K : Id → Option Id} {C : Codes} {p : PK} : ∀ {xs : List Value},
-    (∀ x ∈ xs, p.ofV x) → VEs K C (.prim p) xs xs
-  | [], _ => trivial
-  | _ :: _, h => ⟨⟨h _ (.head _), rfl⟩, pw_self fun x hx => h x (.tail _ hx)⟩
+theorem isPrim_ofV {p : PK} {v : Value} (h : p.ofV v) : IsPrim v = true := by
+  cases p with
+  | real => obtain ⟨_, _, rfl⟩ := h; rfl
+  | _ => obtain ⟨_, rfl⟩ := h; rfl
 
-theorem pwE_self {K : Id → Option Id} {C : Codes} {p q : PK} : ∀ {xs : List MapEntry},
-    (∀ a b, MapEntry.MapEntry a b ∈ xs → p.ofV a ∧ q.ofV b) →
-      VEntries K C (.prim p) (.prim q) xs xs
-  | [], _ => trivial
-  | .MapEntry _ _ :: _, h => ⟨⟨(h _ _ (.head _)).1, rfl⟩, ⟨(h _ _ (.head _)).2, rfl⟩,
-      pwE_self fun a b hx => h a b (.tail _ hx)⟩
+/-- The values of kinds of `LK.primLike` are primitive. -/
+theorem isPrim_primLike {K : CMap} {C : Codes} {CT : DCodes} {k : LK} (hk : k.primLike = true)
+    {v v' : Value} (h : VK K C k v v' CT) : IsPrim v = true := by
+  cases k <;> simp only [LK.primLike, Bool.false_eq_true] at hk
+  case prim => exact h.1
+  case real => obtain ⟨⟨_, _, rfl⟩, -⟩ := h; rfl
+  all_goals obtain ⟨⟨_, rfl⟩, -⟩ := h; rfl
+
+/-- The kinds of `LK.primLike` have no function values. -/
+theorem noFn_primLike {k : LK} (hk : k.primLike = true) : k.noFn = true := by
+  cases k <;> simp_all [LK.primLike, LK.noFn]
+
+/-- A lookup by SMT values finds the default, or what the lookup of an equal key of an entry finds,
+where the keys are primitive. -/
+theorem getE_mget_prim {D : List Data} {d k : Value} : ∀ {es : List MapEntry},
+    (∀ a ∈ entryKeys es, IsPrim a = true) →
+      getE D d k es = d ∨ ∃ a ∈ entryKeys es, trV D a = trV D k ∧ getE D d k es = mget es d a
+  | [], _ => .inl rfl
+  | .MapEntry a b :: es, h => by
+    by_cases hk : trV D a = trV D k
+    · refine .inr ⟨a, by simp [map_keys], hk, ?_⟩
+      simp [getE, entKey, entVal, hk, mget, keyCls, entryKey, clsVal, entryVal]
+    · simp only [getE, entKey, hk, ite_false]
+      refine (getE_mget_prim fun a h' => h a (by simp [map_keys, h'])).imp id ?_
+      rintro ⟨a0, ha, he, hg⟩
+      refine ⟨a0, by simp [map_keys, ha], he, hg.trans ?_⟩
+      have hne : canonD a ≠ canonD a0 := fun hc => hk (by
+        rw [← canonD_prim_eq (h a (by simp [map_keys])) hc]; exact he)
+      simp [mget, keyCls, entryKey, hne]
+
+/-- Distinct values are distinct as the lowering checks sets and keys. -/
+theorem prims_distinct_of_nodup {xs : List Value} (h : xs.Nodup) : prims_distinct xs = true :=
+  (Inox.prims_distinct_iff xs).mpr
+    ((List.nodup_iff_pairwise_ne.mp h).imp fun {a b} (hab : a ≠ b) (_ : eq_prim a = true) => hab)
+
+section
+open Classical
+variable {O : Oracle} {P : Program} {fuel : Int}
+
+/-- The equality of the semantics compares primitive values of one kind as values. -/
+theorem value_eq_pk (hO : O.Sound) {p : PK} {a b : Value} (ha : p.ofV a) (hb : p.ofV b) :
+    O.value_eq P fuel a b = .Ok (decide (a = b)) := by
+  rw [hO.value_eq]
+  cases p with
+  | real => obtain ⟨_, _, rfl⟩ := ha; obtain ⟨_, _, rfl⟩ := hb; rfl
+  | _ => obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rfl
+
+theorem pk_noClo {p : PK} {v : Value} (h : p.ofV v) : contains_function v = false := by
+  cases p with
+  | real => obtain ⟨_, _, rfl⟩ := h; rfl
+  | _ => obtain ⟨_, rfl⟩ := h; rfl
+
+/-- The semantics finds primitive values of one kind distinct exactly where they are. -/
+theorem distinct_values_pk (hO : O.Sound) {p : PK} {xs : List Value} (hx : ∀ x ∈ xs, p.ofV x) :
+    distinct_values O P fuel xs = .Ok (decide xs.Nodup) := by
+  rw [distinct_of_eq hO (κ := id) (fun a ha => pk_noClo (hx a ha))
+    fun a ha b hb => value_eq_pk hO (hx a ha) (hx b hb), List.map_id]
+
+theorem nodup_of_distinct_pk (hO : O.Sound) {p : PK} {xs : List Value} (hx : ∀ x ∈ xs, p.ofV x)
+    (h : distinct_values O P fuel xs = .Ok true) : xs.Nodup := by
+  simpa [distinct_values_pk hO hx] using h
+end
 
 /-- The values of a type of `collPrim` don't depend on the datatypes of the query. -/
 theorem collPrim_any {D D' : List Data} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
@@ -167,35 +217,28 @@ theorem collPrim_resolve {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {
     simp [baseTy, collPrim] at h
 
 /-- Distinct primitive values of one kind are those that the semantics finds distinct. -/
-theorem distinct_of_nodup_pk {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {p : PK} :
-    ∀ {xs : List Value}, (∀ x ∈ xs, p.ofV x) → xs.Nodup →
-      distinct_values O P fuel xs = .Ok true
-  | [], _, _ => by simp [distinct_values]
-  | x :: xs, hx, h => by
-    obtain ⟨hm, hn⟩ := List.nodup_cons.mp h
-    unfold distinct_values
-    rw [dite_eq_right (by simp [pk_noClo (hx x List.mem_cons_self)]),
-      set_contains_pk hO (hx x List.mem_cons_self)
-      (fun y hy => hx y (List.mem_cons_of_mem _ hy))]
-    simp only [hm, decide_false, Bool.false_eq_true, ↓reduceDIte]
-    exact distinct_of_nodup_pk hO (fun y hy => hx y (List.mem_cons_of_mem _ hy)) hn
+theorem distinct_of_nodup_pk {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {p : PK}
+    {xs : List Value} (hx : ∀ x ∈ xs, p.ofV x) (h : xs.Nodup) :
+    distinct_values O P fuel xs = .Ok true := by
+  rw [distinct_values_pk hO hx, decide_eq_true h]
 
 /-- The type of the variable of the query that witnesses a parameter of a type of sets or maps of
 primitive values, which is the type without the refinements of these values, and its kind. -/
 def collWit : Ty → Option (Ty × LK)
-  | .SetType A => (collPrim (baseTy A)).map fun p => (.SetType (baseTy A), .set (.prim p))
+  | .SetType A => (collPrim (baseTy A)).map fun p => (.SetType (baseTy A), .mset (some (baseTy A)) p.lk)
   | .MapType A B => match collKey (baseTy A), collPrim (baseTy B) with
-    | some p, some q => some (.MapType (baseTy A) (baseTy B), .map (.prim p) (.prim q))
+    | some p, some q => some (.MapType (baseTy A) (baseTy B),
+        .mmap (some (baseTy A)) (some (baseTy B)) p.lk q.lk)
     | _, _ => none
   | _ => none
 
 /-- The value is a set or a map of the type `T` of the query, of distinct primitive elements, or
 keys, of the kind `k`. -/
 def CollV : Value → Ty → LK → Prop
-  | .SetV A xs, .SetType E, .set (.prim p) =>
-    collPrim E = some p ∧ erase A = E ∧ (∀ x ∈ xs, HasV [] x E) ∧ xs.Nodup
-  | .MapV A B es d, .MapType E F, .map (.prim p) (.prim q) =>
-    collKey E = some p ∧ collPrim F = some q ∧ erase A = E ∧ erase B = F ∧ HasV [] d F ∧
+  | .SetV A xs, .SetType E, k =>
+    ∃ p, k = .mset (some E) p.lk ∧ collPrim E = some p ∧ erase A = E ∧ (∀ x ∈ xs, HasV [] x E) ∧ xs.Nodup
+  | .MapV A B es d, .MapType E F, k =>
+    ∃ p q, k = .mmap (some E) (some F) p.lk q.lk ∧ collKey E = some p ∧ collPrim F = some q ∧ erase A = E ∧ erase B = F ∧ HasV [] d F ∧
       (∀ e ∈ es, HasV [] (entKey e) E ∧ HasV [] (entVal e) F) ∧ (map_keys es).Nodup
   | _, _, _ => False
 
@@ -230,7 +273,7 @@ theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     obtain ⟨B, xs, rfl, hB, hx, f, hd⟩ := (has_type_set hO hTW).mp hv
     have hxs : ∀ x ∈ xs, HasV [] x (baseTy A) := fun x hm =>
       collPrim_hasV hO hA (has_type_base hO hTW _ (hx x hm))
-    exact ⟨hA, hB.trans (collPrim_resolve hO hA), hxs, nodup_of_distinct_pk hO
+    exact ⟨p, rfl, hA, hB.trans (collPrim_resolve hO hA), hxs, nodup_of_distinct_pk hO
       (fun x hm => (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hA (hxs x hm)).2) hd⟩
   · next A B =>
     split at h
@@ -242,7 +285,7 @@ theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
         rintro ⟨a, b⟩ hm
         exact ⟨collPrim_hasV hO hA' (has_type_base hO hTW _ (hes a b hm).1),
           collPrim_hasV hO hB (has_type_base hO hTW _ (hes a b hm).2)⟩
-      exact ⟨hA, hB, h1.trans (collPrim_resolve hO hA'), h2.trans (collPrim_resolve hO hB),
+      exact ⟨p, q, rfl, hA, hB, h1.trans (collPrim_resolve hO hA'), h2.trans (collPrim_resolve hO hB),
         collPrim_hasV hO hB (has_type_base hO hTW _ hd), hx, nodup_of_distinct_pk hO
           (fun x hm => (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hA'
             (entKeys_hasV hx x hm)).2) hn⟩
@@ -250,61 +293,66 @@ theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
   · cases h
 
 theorem collV_cases {v : Value} {T : Ty} {k : LK} (h : CollV v T k) :
-    (∃ A xs E p, v = .SetV A xs ∧ T = .SetType E ∧ k = .set (.prim p) ∧
+    (∃ A xs E p, v = .SetV A xs ∧ T = .SetType E ∧ k = .mset (some E) p.lk ∧
       collPrim E = some p ∧ erase A = E ∧ (∀ x ∈ xs, HasV [] x E) ∧ xs.Nodup) ∨
-    ∃ A B es d E F p q, v = .MapV A B es d ∧ T = .MapType E F ∧ k = .map (.prim p) (.prim q) ∧
+    ∃ A B es d E F p q, v = .MapV A B es d ∧ T = .MapType E F ∧ k = .mmap (some E) (some F) p.lk q.lk ∧
       collKey E = some p ∧ collPrim F = some q ∧ erase A = E ∧ erase B = F ∧ HasV [] d F ∧
       (∀ e ∈ es, HasV [] (entKey e) E ∧ HasV [] (entVal e) F) ∧ (map_keys es).Nodup := by
   unfold CollV at h
   split at h
-  · exact .inl ⟨_, _, _, _, rfl, rfl, rfl, h⟩
-  · exact .inr ⟨_, _, _, _, _, _, _, _, rfl, rfl, rfl, h⟩
+  · obtain ⟨p, rfl, h⟩ := h
+    exact .inl ⟨_, _, _, _, rfl, rfl, rfl, h⟩
+  · obtain ⟨p, q, rfl, h⟩ := h
+    exact .inr ⟨_, _, _, _, _, _, _, _, rfl, rfl, rfl, h⟩
   · exact h.elim
-
-theorem df_primK {CT : DCodes} {p : PK} {v w : Value} : DF CT (EK.prim p).lk v w := by
-  cases p <;> (refine .other ?_ ?_ ?_ <;> simp [EK.lk])
 
 /-- The witness is of its kind. -/
 theorem collV_has {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {v : Value}
     {U : Ty} {k : LK} (h : CollV v U k) : Has T Cd k v := by
   rcases collV_cases h with ⟨A, xs, E, p, rfl, rfl, rfl, hE, hA, hx, hn⟩ |
     ⟨A, B, es, d, E, F, p, q, rfl, rfl, rfl, hE, hF, hA, hB, hd, hes, hn⟩
-  · refine .set (fun x hm => (collPrim_has hE (hx x hm)).1) ?_ hn
-    simp only [EK.StoredOk]
-    rw [hA, (collPrim_spec hE).2.1]
+  · refine .mset (fun x hm => (collPrim_has hE (hx x hm)).1) ?_ (prims_distinct_of_nodup hn)
+    rintro _ ⟨⟩
+    exact hA
   · have hE' := collKey_prim hE
-    refine .map (fun a b hab => (collPrim_has hE' (hes _ hab).1).1)
-      (fun a b hab => (collPrim_has hF (hes _ hab).2).1) (collPrim_has hF hd).1 ?_ ?_ hn
-    · simp only [EK.StoredOk]
-      rw [hA, (collPrim_spec hE').2.1]
-    · simp only [EK.StoredOk]
-      rw [hB, (collPrim_spec hF).2.1]
+    refine .mmap (fun a b hab => (collPrim_has hE' (hes _ hab).1).1)
+      (fun a b hab => (collPrim_has hF (hes _ hab).2).1) (collPrim_has hF hd).1 ?_ ?_
+      (prims_distinct_of_nodup (Inox.Lowered.map_keys _ ▸ hn))
+    · rintro _ ⟨⟩
+      exact hA
+    · rintro _ ⟨⟩
+      exact hB
 
-/-- The witness is related to its lowerings at its kind. -/
-theorem collV_vk {CT : DCodes} {K : Id → Option Id} {C : Codes} {v v' : Value} {U : Ty} {k : LK}
-    (h : CollV v U k) (hr : VR K C v v') : VK K C k v v' CT := by
-  rcases collV_cases h with ⟨A, xs, E, p, rfl, rfl, rfl, hE, hA, hx, hn⟩ |
-    ⟨A, B, es, d, E, F, p, q, rfl, rfl, rfl, hE, hF, hA, hB, hd, hes, hn⟩
-  · cases hr with
-    | prim h => simp [IsPrim] at h
-    | set _ _ =>
-      simp only [VK]
-      exact pw_self fun x hm => (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hE
-        (hx x hm)).2
-  · cases hr with
-    | prim h => simp [IsPrim] at h
-    | map _ _ hp _ =>
-      have hE' := collKey_prim hE
-      have hk := fun {v} => collPrim_has (D := []) (T := fun _ => none) (Cd := fun _ _ => False)
-        (v := v) hE'
-      have hw := fun {v} => collPrim_has (D := []) (T := fun _ => none) (Cd := fun _ _ => False)
-        (v := v) hF
-      refine vk_map_iff.mpr ⟨⟨pwE_self fun a b hab => ⟨(hk (hes _ hab).1).2, (hw (hes _ hab).2).2⟩,
-        (hw hd).2, rfl⟩, .inr ⟨?_, df_primK⟩⟩
-      clear hes hn h hp
-      induction es with
-      | nil => trivial
-      | cons e es ih => cases e; exact ⟨trivial, df_primK, ih⟩
+/-- A set of primitive values of one kind is related to itself, of any stored type. -/
+theorem vk_mset_self {K : CMap} {C : Codes} {CT : DCodes} {p : PK} {A : Option Ty} {B B' : Ty}
+    {xs : List Value} (h : ∀ x ∈ xs, p.ofV x) :
+    VK K C (.mset A p.lk) (.SetV B xs) (.SetV B' xs) CT := by
+  simp only [VK]
+  exact ⟨fun x hx => ⟨x, hx, vk_pk.mpr ⟨h x hx, rfl⟩⟩, fun x hx => ⟨x, hx, vk_pk.mpr ⟨h x hx, rfl⟩⟩⟩
+
+/-- A map of primitive keys and values of one kind each is related to itself, of any stored types. -/
+theorem vk_mmap_self {K : CMap} {C : Codes} {CT : DCodes} {p q : PK} {A B : Option Ty}
+    {A1 B1 A2 B2 : Ty} {es : List MapEntry} {d : Value}
+    (h : ∀ a b, MapEntry.MapEntry a b ∈ es → p.ofV a ∧ q.ofV b) (hd : q.ofV d) :
+    VK K C (.mmap A B p.lk q.lk) (.MapV A1 B1 es d) (.MapV A2 B2 es d) CT := by
+  simp only [VK]
+  have hm : ∀ a, q.ofV (mget es d a) := fun a => by
+    rcases mget_mem es d a with h' | ⟨_, hm, -⟩
+    · rw [h']; exact hd
+    · exact (h _ _ hm).2
+  have hk : ∀ a ∈ entryKeys es, p.ofV a := fun a ha => by
+    obtain ⟨w, hm⟩ := entryKeys_mem ha
+    exact (h _ _ hm).1
+  exact ⟨vk_pk.mpr ⟨hd, rfl⟩,
+    fun a ha _ => ⟨a, vk_pk.mpr ⟨hk a ha, rfl⟩, vk_pk.mpr ⟨hm a, rfl⟩⟩,
+    fun a ha => ⟨a, .prim (isPrim_ofV (hk a ha)), vk_pk.mpr ⟨hk a ha, rfl⟩,
+      vk_pk.mpr ⟨hm a, rfl⟩⟩,
+    fun a b hab => ⟨b, vk_pk.mpr ⟨(h a b hab).2, rfl⟩⟩⟩
+
+/-- A set or a map of the query is no primitive value. -/
+theorem collV_np {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : ¬IsPrim v = true := by
+  rcases collV_cases h with ⟨_, _, _, _, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, rfl, -⟩ <;>
+    simp [IsPrim]
 
 theorem collV_noClo {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : has_closure v = false := by
   rcases collV_cases h with ⟨_, _, _, _, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, rfl, -⟩ <;>
@@ -332,28 +380,51 @@ theorem collV_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
 
 /-- The lowering of the witness, which is itself up to its stored types, is one, of its type in the
 query. -/
-theorem collV_low {cd : Value → Int} {K : Id → Option Id} {C : Codes} {D : List Data} {v : Value}
+theorem collV_low {cd : Value → Int} {CT : DCodes} {K : CMap} {C : Codes} {D : List Data} {v : Value}
     {U : Ty} {k : LK} (h : CollV v U k) :
-    VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) U ∧ CollV (lowerV cd K v) U k := by
+    VK K C k v (lowerV cd K v) CT ∧ HasV D (lowerV cd K v) U ∧ CollV (lowerV cd K v) U k := by
   have h0 := h
   rcases collV_cases h with ⟨A, xs, G, p, rfl, rfl, rfl, hE, hA, hx, hn⟩ |
     ⟨A, B, es, d, G, F, p, q, rfl, rfl, rfl, hE, hF, hA, hB, hd, hes, hn⟩
   · obtain ⟨hF, hQ, -⟩ := collPrim_frag (D := D) hE
     have he : erase (erase A) = G := by rw [hA, erase_frag hF]
     simp only [lowerV]
-    exact ⟨.set (by rw [he, hA]) fun x hm => collPrim_isPrim hE (hx x hm),
-      hasV_set_of' he hF (.inl hQ) fun x hm => collPrim_any hE (hx x hm), hE, he, hx, hn⟩
+    exact ⟨vk_mset_self fun x hm => (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hE
+        (hx x hm)).2,
+      hasV_set_of' he hF (.inl hQ) fun x hm => collPrim_any hE (hx x hm), p, rfl, hE, he, hx, hn⟩
   · have hE' := collKey_prim hE
     obtain ⟨hFA, hEA, -⟩ := collPrim_frag (D := D) hE'
     obtain ⟨hFB, hEB, -⟩ := collPrim_frag (D := D) hF
     have he : erase (erase A) = G := by rw [hA, erase_frag hFA]
     have he' : erase (erase B) = F := by rw [hB, erase_frag hFB]
     simp only [lowerV]
-    exact ⟨.map (by rw [he, hA]) (by rw [he', hB])
-        (fun a b hab => ⟨collPrim_isPrim hE' (hes _ hab).1, collPrim_isPrim hF (hes _ hab).2⟩)
-        (collPrim_isPrim hF hd),
+    exact ⟨vk_mmap_self (fun a b hab =>
+          ⟨(collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hE' (hes _ hab).1).2,
+            (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hF (hes _ hab).2).2⟩)
+        (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hF hd).2,
       hasV_map_of' he he' hFA hFB (collKey_inf hE) hEA hEB (collPrim_any hF hd)
         fun e hm => ⟨collPrim_any hE' (hes e hm).1, collPrim_any hF (hes e hm).2⟩,
-      hE, hF, he, he', hd, hes, hn⟩
+      p, q, rfl, hE, hF, he, he', hd, hes, hn⟩
+
+/-- What a set or a map of the query is related to at its kind, it is related to at `.any`. -/
+theorem collV_any {K : CMap} {C : Codes} {CT : DCodes} {v v' : Value} {U : Ty} {k : LK}
+    (h : CollV v U k) (hv : VK K C k v v' CT) : VK K C .any v v' CT := by
+  refine vk_any.mpr (.kind ?_ (vk_iff_vkw.mp hv))
+  rcases collV_cases h with ⟨_, _, _, _, -, -, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, -, -, rfl, -⟩ <;> rfl
+
+/-- `collV_low` of the lowering along a type. -/
+theorem collV_lowT {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int} {CT : DCodes}
+    {K : CMap} {C : Codes} {v : Value} {T U : Ty} {k : LK} (h : CollV v U k) :
+    VK K C k v (lowerT cs ss cd K T v) CT := by
+  have hn : contains_function v = false := collV_noClo h
+  rw [lowOf_noClo (fun _ => 0) (lowerT_low cs ss cd K T v) hn]
+  exact (collV_low (D := []) h).1
+
+/-- A set or a map of the query is of no sort. -/
+theorem collV_not_adt {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {v : Value}
+    {U : Ty} {k : LK} (h : CollV v U k) {E : Env} {s : Id} {tps : List Ty}
+    (ht : O.has_type P E v (.ADTType s tps) = true) : False := by
+  (rw [(hTW.so hO).has_type] at ht <;> try twf)
+  rcases collV_cases h with ⟨_, _, _, _, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, rfl, -⟩ <;> simp at ht
 
 end Inox.Joined

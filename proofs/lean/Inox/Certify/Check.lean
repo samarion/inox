@@ -100,16 +100,16 @@ def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
     (tups', fns') :: (if tups.isEmpty || noFns then [] else [(tups', plain)])
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
-sets and maps for the parameters and the results of its functions, of sets related member by
-member, and of the datatypes of the instances of datatypes with type parameters. -/
-def kindReadings : List (Bool × Bool × Bool) := [(true, false, false), (true, true, false), (true, false, true)]
+sets and maps for the parameters and the results of its functions, and also those of the datatypes
+of the instances of datatypes with type parameters. -/
+def kindReadings : List (Bool × Bool) := [(true, false), (true, true)]
 
 /-- The readings of the input: the default one, `R0`, it with the steps of its simplifications
 as they are written, `plain`, and it with the kinds of the others where they are read. -/
 def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List Simplified.Step)) :
     List InputRead :=
-  R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, ms, gd) => match sigsAt sk ms gd with
-    | .ok sigs => some { R0 with sigs, reading := (sk, ms, gd) }
+  R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, gd) => match sigsAt sk gd with
+    | .ok sigs => some { R0 with sigs, reading := (sk, gd) }
     | .error _ => none
 
 /-! ## The arms -/

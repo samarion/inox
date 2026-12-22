@@ -1018,10 +1018,10 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
         ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w) →
       (L.fnT.isEmpty = true → Inox.AdtTypings.AdtOk O (linkProgram R r L)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) →
-    Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
+    Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys →
     LinkTruth O R r L G →
-    Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).ctors
+    Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
       (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
@@ -1234,10 +1234,10 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w) →
       (L.fnT.isEmpty = true → Inox.AdtTypings.AdtOk O (linkProgram R r L)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) →
-    Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
+    Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys →
     LinkTruth O R r L G →
-    Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).ctors
+    Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
       (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
@@ -1669,7 +1669,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (valuesOf R r L).1 := by
     intro M hM hsat
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
-    exact inv_totalK hO hRsp hTW hty hsrc hP hEB hTysG hTr hTV hM.1 hsat
+    exact inv_totalK hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hEB hTysG hTr hTV hM.1 hsat
       (Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
         (Inox.Rules.inv_callsLam hC hM hctx (hLam M hM hsat.1).1.runs) (appCall R r L))
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended

@@ -67,7 +67,7 @@ theorem lamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r : T
       (.Env [] bs)) {M : SmtModel}
     (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (.Env [] bs) M) :
-    RefsHold (dataOf r) O R.program (L0.sig R).ctors (codesT O R.program (linkCd O R.program))
+    RefsHold (dataOf r) O R.program (L0.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L0) M (lamRefs R r L0) := by
   intro t ht
   obtain ⟨⟨c, C0⟩, -, ht⟩ := List.mem_filterMap.mp ht
@@ -84,7 +84,7 @@ theorem lamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r : T
   -- the link of the graph reads the lambda as `L0` does
   obtain ⟨hB, hct, hcs, ht⟩ : lamRefB R L c = true ∧
       linkCT O (linkCd O R.program) R L0 = linkCT O (linkCd O R.program) R L ∧
-      (L0.sig R).ctors = (L.sig R).ctors ∧ lamRef R L (dataOf r) c C = some t := by
+      (L0.sig R).cmap = (L.sig R).cmap ∧ lamRef R L (dataOf r) c C = some t := by
     obtain ⟨_, rfl | rfl⟩ := hL.link
     · exact ⟨(congrFun (lamRefB_inBs R _ _) c).trans hok.1, rfl, rfl, ht⟩
     · exact ⟨(congrFun (lamRefB_inBs R _ _) c).trans hok.2, rfl, rfl, ht⟩
@@ -254,7 +254,7 @@ def witsOf (R : InputRead) (r : TermSteps) (L : Link) : List ArgWit :=
 /-- What a model that takes the arguments of `ws` says of them. -/
 def WitsOk [Inox.Bridge.FunTyping] (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
     (ws : List ArgWit) (M : SmtModel) : Prop :=
-  ∀ w ∈ ws, WitOk (dataOf r) O R.program (L.sig R).ctors
+  ∀ w ∈ ws, WitOk (dataOf r) O R.program (L.sig R).cmap
     (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M w
 
 /-- The constants of the steps keep the arguments that a model takes. -/
@@ -276,7 +276,7 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
     (hT : LinkTyped O R r L) {env : Env} {P : Program} {ws : List ArgWit}
     (hts : ∀ w ∈ ws, ∀ M, Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M → model_wf M →
-      RefHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
+      RefHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
         (linkCT O (linkCd O R.program) R L) M w.t)
     {M : SmtModel} (hM : Agrees G O P (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)

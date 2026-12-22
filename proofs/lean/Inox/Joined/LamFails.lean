@@ -26,7 +26,7 @@ set_option linter.unusedSectionVars false
 section
 variable [FunTyping]
 
-theorem vks_length {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+theorem vks_length {K : CMap} {C : Codes} {CT : DCodes} :
     ∀ {ks : List LK} {vs vs' : List Value}, VKs K C ks vs vs' CT → vs.length = vs'.length
   | [], [], [], _ => rfl
   | _ :: _, _ :: _, _ :: _, h => by
@@ -55,10 +55,10 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) i = some B)
     (hB : B (.ClosureV ps b (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b (.Env [] vs)))
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
-    (hE : EnvOk G O P (L.sig R).ctors (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
+    (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L))
     {xs ws : List Value} (hH : Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV xs))
-    (hV : VKs (L.sig R).ctors (codesT O R.program cd) ks xs ws (linkCT O cd R L))
+    (hV : VKs (L.sig R).cmap (codesT O R.program cd) ks xs ws (linkCT O cd R L))
     {bs : List Binding} (hbs : bind_all (xs0.map Prod.fst) ws = .Ok bs) :
     ∃ gg, G h = some gg ∧ ((∃ a, gg (.IntV i :: ws) = .Ok a) ↔
       HasVal G O P (.Env tys (append_env bs vars)) (Inox.Bridge.bodyOf q.eq)) := by
@@ -67,7 +67,7 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   obtain ⟨gg, hgg, hback⟩ := hrefl h ks k hl.kinds hA
   have hxl : xs.length = xs0.length := by
     have := bind_all_length hbs
-    rw [← vks_length hV] at this
+    rw [← (vks_length hV)] at this
     simpa using this
   obtain ⟨bs1, hbs1⟩ := bind_all_ok' (ids := param_ids ps) (vs := xs)
     (by rw [Inox.Encoded.param_ids_length, hlen, hxl])
@@ -117,7 +117,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B (.ClosureV ps b (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b (.Env [] vs)))
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
-    (hE : EnvOk G O P (L.sig R).ctors (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
+    (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
     (hEt : q.EnvOk D M tys vars)
     (hval : ∃ f, HasV D f (.FunctionType As B') ∧ trV D f = __smtx_model_eval M q.code)
@@ -133,7 +133,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
   obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := xs.map Prod.fst) (vs := ws)
     (by simpa using hws.length_eq.symm)
   refine ⟨ws, bs, ⟨hws, rfl, hbs⟩, ?_⟩
-  obtain ⟨us, hH, hV⟩ := lamArgs_back (Cd := CodeTy O R L) (C := codesT O R.program cd)
+  obtain ⟨us, hH, hV⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := CodeTy O R L) (C := codesT O R.program cd)
     (CT := linkCT O cd R L) hargs
     (List.forall₂_map_right_iff.mpr hws)
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW hC hG hsim hF hF' hl hA hr hlen hj hB hcd hE hH hV hbs

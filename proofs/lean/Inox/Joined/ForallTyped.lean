@@ -69,7 +69,7 @@ def GuardUp (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
   ∀ (E' : Env) (w : Value), O.WF (.has_type P E' w T') ∧
     (O.has_type P E' w T' = true → ∃ bb, GuardVal G g w bb ∧
       (bb = true → ∀ E, env_types E = [] → ∃ u, ¬O.DetC QEquiv.SQ (.has_type Ps E u T) false ∧
-        Has S.kinds Cd k u ∧ VK S.ctors C k u w CT))
+        Has S.kinds Cd k u ∧ VK S.cmap C k u w CT))
 
 /-- `GuardUp` of each parameter. -/
 def GuardPs (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
@@ -121,7 +121,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
         ∃ bbs, GuardVals G gs vs' bbs ∧
           (bbs.all id = true → ∀ E, env_types E = [] →
             ∃ us, ¬O.DetC QEquiv.SQ (.params_have_types Ps E us ps) false ∧
-              DataVs S.ctors S.kinds Cd C CT ks us vs')
+              DataVs S.cmap S.kinds Cd C CT ks us vs')
   | [], [], [], [], _, E' => by
     have hw : ∀ vs', O.WF (.params_have_types P E' vs' []) := fun vs' => by
       cases vs' <;> wf_leaf
@@ -219,9 +219,9 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
@@ -229,7 +229,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
         ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.ctors C k r v' CT →
+          ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
@@ -249,16 +249,15 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
         ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
+    (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hPS : PartialOk G O Ps P S C Cd CT)
     {lc : List Param → Expr → Option Id} {n : Nat} {M : List (Id × List Ty × Id)}
     {tys : List (Id × LK × Ty)} {μ : List (Ty × Id)} {qd : Id → Bool} {γ : List (Id × Id)}
     (hUp : ∀ x T p k g, guardedParam S M tys μ qd γ x T = some (p, k, g) →
       ∃ T', p = .Param x T' ∧ GuardUp G O Ps P S C Cd CT g T T' k)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
-    (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) :
+    (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) :
     RefTruthSound (lowerForallG S lc M tys μ qd γ n) Γ O Ps env G P env' := by
   intro qs b xs q hq fuel ht
   simp only [lowerForallG] at hq
@@ -312,7 +311,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       simp only [finstanceA, hbs] at hms
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
       obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
-        hMerge hBase hDk hPS hpf hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx hms
+        hMerge hBase hPS hpf hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx hms
       refine hns' (hC.partialP hpf) ⟨_, hbs'⟩ ⟨max m' 1, ?_⟩
       simp only [finstanceA, hbs']
       rw [fevalA, hge _ (by omega), hall]
@@ -323,11 +322,11 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
       obtain ⟨hh, v', rv, hm2⟩ :=
-        lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0
+        lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0
           hNR m.toNat (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m
           (Int.self_le_toNat m) _ hev
       obtain rfl := vt_prim_bool hh hvt
-      rw [vr_bool rv] at hm2
+      rw [vk_primLike_eq rfl rv] at hm2
       refine ⟨max (max m 0 + 2) B, ?_⟩
       simp only [ftinstanceA, hbs']
       refine Inox.FMono.ftruth_of_bool ?_

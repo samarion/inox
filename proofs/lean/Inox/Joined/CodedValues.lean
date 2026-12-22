@@ -191,7 +191,7 @@ theorem tcvl_length : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → x
   | _, _, .cons _ h => by simp only [List.length_cons, tcvl_length h]
 
 /-- Values of first-order types have no function values. -/
-theorem codedL_fo {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+theorem codedL_fo {K : CMap} {C : Codes} {CT : DCodes} :
     ∀ {Ts : List Ty} {ks : List LK} {xs ys : List Value},
       foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true → TCVL O P Ts xs →
       VKs K C ks xs ys CT → CodedL O P cd Ts xs ys
@@ -205,7 +205,7 @@ theorem codedL_fo {K : Id → Option Id} {C : Codes} {CT : DCodes} :
 /-! ## Values of one lowering are of one class -/
 
 section Csame
-variable {K : Id → Option Id}
+variable {K : CMap}
 
 /-- A closure of the input is lowered to an integer that stands for it, or to a closure that
 applies this integer. -/
@@ -495,7 +495,7 @@ def Holds (P : Program) (G : Ty → Prop) : Prop :=
 mutual
 /-- The lowering of a value along its type (`lowerT`) holds the codes of its function values at the
 types of their places. -/
-theorem coded_lowerT (hG : Holds P G) (K : Id → Option Id) : ∀ (T : Ty) (v : Value), G (erase T) →
+theorem coded_lowerT (hG : Holds P G) (K : CMap) : ∀ (T : Ty) (v : Value), G (erase T) →
     TCV O P (erase T) v → Coded O P cd (erase T) v (lowerT (pCs P) (pSs P) cd K T v)
   | .RefinementType x T p, v, hT, hv => by
     simp only [erase, lowerT] at hT hv ⊢; exact coded_lowerT hG K T v hT hv
@@ -555,7 +555,7 @@ theorem coded_lowerT (hG : Holds P G) (K : Id → Option Id) : ∀ (T : Ty) (v :
     · exact h.elim
 termination_by T v => (sizeOf v, sizeOf T)
 /-- `coded_lowerT` position by position. -/
-theorem codedL_lowerTs (hG : Holds P G) (K : Id → Option Id) : ∀ (Ts : List Ty) (vs : List Value),
+theorem codedL_lowerTs (hG : Holds P G) (K : CMap) : ∀ (Ts : List Ty) (vs : List Value),
     (∀ U ∈ erase_all Ts, G U) → TCVL O P (erase_all Ts) vs →
       CodedL O P cd (erase_all Ts) vs (lowerTs (pCs P) (pSs P) cd K Ts vs)
   | [], _, _, h => by
@@ -579,8 +579,8 @@ variable {R : InputRead} {L : Link} {S : List Id}
 mutual
 /-- Data of the sorts `S` (`CloSorts`), with function values in its fields, that is lowered at the
 codes of the link holds the codes of its function values at the types of their fields. -/
-theorem coded_of_clo (hS : L.CloSorts R S) {K : Id → Option Id}
-    (hKs : ∀ c, K c = (L.sig R).ctors c) : ∀ (x : Value) (U : Ty) {a : Value},
+theorem coded_of_clo (hS : L.CloSorts R S) {K : CMap}
+    (hKs : ∀ c, K c = (L.sig R).cmap c) : ∀ (x : Value) (U : Ty) {a : Value},
       plainField S (L.instTargs R) U = true → OfTy R.ctors R.sorts U x →
       TCV O R.program (erase U) x → VR K (codesT O R.program cd) x a →
       DF (linkCT O cd R L) (fieldKindOfTy U) x a → Coded O R.program cd (erase U) x a
@@ -643,8 +643,8 @@ theorem coded_of_clo (hS : L.CloSorts R S) {K : Id → Option Id}
     simp [plainField] at hp
 termination_by x U => (sizeOf x, sizeOf U)
 /-- `coded_of_clo` of the fields of a constructor. -/
-theorem codeds_of_clo (hS : L.CloSorts R S) {K : Id → Option Id}
-    (hKs : ∀ c, K c = (L.sig R).ctors c) :
+theorem codeds_of_clo (hS : L.CloSorts R S) {K : CMap}
+    (hKs : ∀ c, K c = (L.sig R).cmap c) :
     ∀ (xs : List Value) (σ : List (Id × Ty)) (fs : List Param) {as : List Value},
       (∀ f T, Param.Param f T ∈ fs → L.CloField R S σ f T) →
       OfTys R.ctors R.sorts (Inox.Simplified.substParams σ fs) xs →
@@ -709,7 +709,7 @@ type, as the code of none. The lowerings of the values of the type are of a type
 query. -/
 theorem lowDecides_coded {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF P) {opn : Bool}
-    (hX : opn = true → ¬IsExt P) (hC : ClassCodes O P cd) {K : Id → Option Id}
+    (hX : opn = true → ¬IsExt P) (hC : ClassCodes O P cd) {K : CMap}
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {CT : DCodes}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
@@ -737,7 +737,7 @@ values in it, at whose lowering the typing symbol of the type is `true`, is of t
 the function values in it is lowered to an integer that is the code of none. -/
 theorem param_typed_coded {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
-    (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {CT : DCodes}
     {gt : List Instance} (hgt : instances_ok R.program gt gt = true) {vars : List Binding}
     {k : LK} {T A : Ty} (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
@@ -761,7 +761,7 @@ dispatcher (`Link.cloArg`), at the codes of the link: they are those of the type
 theorem param_typed_data {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
     (hcl : L.CloSorts R (L.cloSorts R)) {gt : List Instance}
     (hgt : instances_ok R.program gt gt = true) {vars : List Binding} {T A : Ty}
     (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
@@ -769,12 +769,12 @@ theorem param_typed_data {R : InputRead} {L : Link} {D : List Data} (hD : DataOk
     (htc : tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T) = true) (hA : qArg S A = true)
     (hlow : ∀ k' u u', (fieldKindOfTy (erase T)).like k' = true →
       O.has_type R.program (.Env [] vars) u T = true →
-        VK (L.sig R).ctors (codesT O R.program cd) k' u u' → HasV D u' A)
+        VK (L.sig R).cmap (codesT O R.program cd) k' u u' → HasV D u' A)
     {v v' : Value} (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hv' : HasV D v' A)
-    (hvk : VK (L.sig R).ctors (codesT O R.program cd) (fieldKindOfTy (erase T)) v v'
+    (hvk : VK (L.sig R).cmap (codesT O R.program cd) (fieldKindOfTy (erase T)) v v'
       (linkCT O cd R L))
-    (h : typingGS D O R.program (L.sig R).ctors (L.fnCodes O cd R (codesT O R.program cd) T)
+    (h : typingGS D O R.program (L.sig R).cmap (L.fnCodes O cd R (codesT O R.program cd) T)
       (.Env [] vars) (fieldKindOfTy (erase T)) T [v'] = .Ok (.BoolV true)) :
     O.has_type R.program (.Env [] vars) v T = true ∨ DfltIn O R.program cd (erase T) v v' := by
   refine param_typed_coded hD hS hO hTW hX hC hK hgt hT hg htc hA hlow hv hv' hvk ?_ h

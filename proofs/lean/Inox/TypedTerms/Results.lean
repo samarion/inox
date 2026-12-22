@@ -26,14 +26,14 @@ the second. -/
 abbrev KindTo := List TypeBinding → Ty → LK → LK → Bool
 
 /-- The conditions under which the term `u` may not hold a value of the type `T` whose lowering is of
-the type `A` of the query, in several ways, each with the kind at which it is known: those of `build`,
-and none where a term of `known` is `u` and of the type `T`. -/
+the type `A` of the query, in several ways, each with the kind at which it is known: those of `build`
+at the kind `k`, and none where a term of `known` is `u` and of the type `T`. -/
 def argWays (c : BuildSig) (known : List TRef) (tenv : List TypeBinding) (ctx : List CVar)
-    (u : SmtTerm) (T A : Ty) : List (List SmtTerm × LK) :=
+    (u : SmtTerm) (k : LK) (T A : Ty) : List (List SmtTerm × LK) :=
   (known.filterMap fun r =>
     if r.z = u ∧ (r.tenv.isEmpty && tyBeq r.A A && sameClosed tenv T r.T) = true then some ([], r.k)
     else none).take 1 ++
-  (build c 12 true tenv ctx u T A).map (·, .any)
+  (build c 12 true tenv ctx u k T A).map (·, k)
 
 /-- The conditions under which the terms `us` may not hold values of the types of the parameters
 `ps`, each where those before it are bound, whose lowerings are of the types `As` of the query and of
@@ -43,7 +43,7 @@ def argAlts (c : BuildSig) (kindTo : KindTo) (known : List TRef) (tenv : List Ty
     List CVar → List Param → List Ty → List LK → List SmtTerm → List (List SmtTerm × List CVar)
   | ctx, [], [], [], [] => [([], ctx)]
   | ctx, .Param x T :: ps, A :: As, k :: ks, u :: us =>
-    ((argWays c known tenv ctx u T A).flatMap fun (G, k0) =>
+    ((argWays c known tenv ctx u k T A).flatMap fun (G, k0) =>
       if kindTo tenv T k0 k then
         (argAlts c kindTo known tenv (⟨x, k0, T, A, u⟩ :: ctx) ps As ks us).map fun (G', ctx') =>
           (G ++ G', ctx')
@@ -62,7 +62,7 @@ variable {c : BuildSig} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Typi
   {N : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
 
 /-- What `kindTo` says of the values of a type. -/
-def KindToOk (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def KindToOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (N : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (kindTo : KindTo) : Prop :=
   ∀ tenv T k0 k, kindTo tenv T k0 k = true → ∀ bs v w, O.has_type Ps (.Env tenv bs) v T = true →
     VK K C k0 v w CT → Has N Cd k v ∧ VK K C k v w CT
@@ -72,8 +72,8 @@ theorem argWays_ok
     (hb : ∀ n, RecOk c.data O Ps c.names C CT M (build c n)) {known : List TRef}
     (hk : ∀ r ∈ known, RefHold c.data O Ps c.names C CT M r) {tenv : List TypeBinding}
     {ctx : List CVar} {bs : List Binding} (hc : CtxOk c.data O Ps c.names C CT M tenv ctx bs)
-    {u : SmtTerm} {T A : Ty} (hu : AtTy c.data M u A) {G : List SmtTerm} {k0 : LK}
-    (hG : (G, k0) ∈ argWays c known tenv ctx u T A) :
+    {u : SmtTerm} {k : LK} {T A : Ty} (hu : AtTy c.data M u A) {G : List SmtTerm} {k0 : LK}
+    (hG : (G, k0) ∈ argWays c known tenv ctx u k T A) :
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
       ∃ v w, HoldsAt c.data O Ps c.names C CT M (.Env tenv bs) u k0 T A v w := by
   rcases List.mem_append.mp hG with hG | hG
@@ -91,9 +91,9 @@ theorem argWays_ok
     · cases h
   · obtain ⟨G', hG', h⟩ := List.mem_map.mp hG
     cases h
-    rcases hb 12 _ _ _ _ _ _ _ _ hc hu hG' with h | ⟨v, w, he, hA, ht, hv⟩
+    rcases hb 12 _ _ _ _ _ _ _ _ _ hc hu hG' with h | ⟨v, w, he, hA, ht, hv⟩
     · exact .inl h
-    · exact .inr ⟨v, w, he, hA rfl, ⟨ht, hv⟩, hv⟩
+    · exact .inr ⟨v, w, he, (hA rfl).1, ⟨ht, hv⟩, (hA rfl).2⟩
 
 include hTW in
 /-- One of the conditions of `argAlts` holds, or the terms hold values of the types of the

@@ -60,7 +60,7 @@ def OpenFn (O : Oracle) (Ps : Program) (env : Env) (T : Ty) (v : Value) : Prop :
 
 /-- The value `v'` of the lowered program is the lowering of a function value of `OpenFn` of the
 type `T`, at the kind `k` or one like it. -/
-def OpenAt (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (env : Env) (k : LK)
+def OpenAt (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (env : Env) (k : LK)
     (T : Ty) (v' : Value) : Prop :=
   ∃ k', k.like k' = true ∧ ∃ v, OpenFn O Ps env T v ∧ VK K C k' v v'
 
@@ -69,7 +69,7 @@ open Classical in
 intended model, as a function of the SMT values: `true` at the values of the same SMT value as
 the lowering of a value of `T`, or of a function value whose typing at `T` isn't determined to
 fail. -/
-noncomputable def typingGS (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id)
+noncomputable def typingGS (D : List Data) (O : Oracle) (Ps : Program) (K : CMap)
     (C : Codes) (env : Env) (k : LK) (T : Ty) : List Value → Result Value
   | [w] => .Ok (.BoolV (decide (∃ v', trV D v' = trV D w ∧
       (TypingAt O Ps K C env k T v' ∨ OpenAt O Ps K C env k T v'))))
@@ -77,7 +77,7 @@ noncomputable def typingGS (D : List Data) (O : Oracle) (Ps : Program) (K : Id �
 
 /-- A graph that answers a typing symbol by `typingGS` answers it as `GraphTy` asks. -/
 theorem graphTy_typingGS {G : Graph} {D : List Data} {O : Oracle} {Ps : Program}
-    {K : Id → Option Id} {C : Codes} {env : Env} {k : LK} {T : Ty} {s : Sig} {A : Ty}
+    {K : CMap} {C : Codes} {env : Env} {k : LK} {T : Ty} {s : Sig} {A : Ty}
     (hG : G s.name = some (typingGS D O Ps K C env k T)) (hp : s.params.map Prod.snd = [A])
     (hr : s.ret = .BooleanType) : GraphTy G D s := by
   refine ⟨_, hG, fun vs v hvs hv => ?_⟩
@@ -101,7 +101,7 @@ open Classical in
 /-- Where the call of a typing symbol is `true`, a value of the same SMT value is the lowering of
 a value of the type, or of a function value whose typing isn't determined to fail, at a kind like
 that of the symbol. -/
-theorem typingGS_true_or {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+theorem typingGS_true_or {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value}
     (h : typingGS D O Ps K C env k T [w] = .Ok (.BoolV true)) :
     ∃ v', trV D v' = trV D w ∧ ∃ k', k.like k' = true ∧ ∃ v,
@@ -115,7 +115,7 @@ theorem typingGS_true_or {D : List Data} {O : Oracle} {Ps : Program} {K : Id →
 /-- Where the call of a typing symbol of a type of values other than function values is `true`, a
 value of the same SMT value is the lowering of a value of the type, at a kind like that of the
 symbol. -/
-theorem typingGS_true {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+theorem typingGS_true {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value} (hT : isFnTy T = false)
     (h : typingGS D O Ps K C env k T [w] = .Ok (.BoolV true)) :
     ∃ v', trV D v' = trV D w ∧ ∃ k', k.like k' = true ∧ ∃ v, LTyped O Ps K C env k' T v v' := by
@@ -126,7 +126,7 @@ theorem typingGS_true {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Op
 open Classical in
 /-- The call of a typing symbol is `true` at the lowering of a value of the type, at a kind like
 that of the symbol. -/
-theorem typingGS_of {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+theorem typingGS_of {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {v' : Value}
     (h : TypingAt O Ps K C env k T v') :
     typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true) := by
@@ -138,7 +138,7 @@ theorem typingGS_of {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Opti
 open Classical in
 /-- The call of a typing symbol is `true` at the lowering of a function value whose typing isn't
 determined to fail. -/
-theorem typingGS_of_open {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+theorem typingGS_of_open {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {v' : Value}
     (h : OpenAt O Ps K C env k T v') :
     typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true) := by
@@ -149,7 +149,7 @@ theorem typingGS_of_open {D : List Data} {O : Oracle} {Ps : Program} {K : Id →
 
 /-- Where the SMT values of a type of values other than function values are those of one value each
 (`trV` is injective on them), `typingGS` is `typingG`. -/
-theorem typingGS_eq {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+theorem typingGS_eq {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value} (hT : isFnTy T = false)
     (hk : k.noFn = true)
     (hinj : ∀ v', trV D v' = trV D w → TypingOf O Ps K C env k T v' → v' = w) :

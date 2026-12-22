@@ -546,7 +546,8 @@ theorem insert_total (hO : O.Sound) (hC : CmpOk O P D A) {xs : List Value} {v : 
     rcases List.mem_cons.mp hy with rfl | hy
     · exact hv
     · exact hxs y hy
-  obtain ⟨c, hc⟩ := contains_ok hO hC (n := n) hxs hv
+  obtain ⟨c, hc⟩ := contains_ok hO hC (n := n)
+    (xs := without_functions xs) (fun x hx => hxs x (mem_without_functions.mp hx).1) hv
   rw [set_insert]
   split
   · exact ⟨_, rfl, hcons⟩

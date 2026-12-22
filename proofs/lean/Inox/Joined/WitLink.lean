@@ -22,7 +22,7 @@ open Inox.Semantics Inox.Bridge Inox.Classes Inox.Lowered
 
 /-- The closure that a function value is lowered to calls the function of its kind at the code of
 the function value. -/
-theorem vk_fn_inv {K : Id → Option Id} {C : Codes} {CT : DCodes} {h : Id} {n : Nat}
+theorem vk_fn_inv {K : CMap} {C : Codes} {CT : DCodes} {h : Id} {n : Nat}
     {ps : List Param} {b : Expr} {e : Env} {v' : Value}
     (hv : VK K C (.fn h n) (.ClosureV ps b e) v' CT) :
     ∃ j qs B, codesAt CT h C j = some B ∧ B (.ClosureV ps b e) ∧ v' = mkClo h qs j ∧
@@ -30,13 +30,13 @@ theorem vk_fn_inv {K : Id → Option Id} {C : Codes} {CT : DCodes} {h : Id} {n :
   simp only [VK] at hv
   obtain ⟨j, qs, hr, rfl, hnd, hlen⟩ := hv
   cases hr with
-  | code hj hb => exact ⟨j, qs, _, hj, hb, rfl, hnd, hlen⟩
+  | mk hj hb => exact ⟨j, qs, _, hj, hb, rfl, hnd, hlen⟩
 
 /-- How the graph `G` answers the applications of the function values that the function `h` is
 called for, at arguments of the kinds `ks` and with results of the kind `k`: it has a value of the
 code of a function value and of the lowerings of arguments exactly where the application has one,
 and its value is the lowering of that of the application. -/
-def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : Id → Option Id)
+def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : CMap)
     (T : Id → Option (Id × List Ty × List LK)) (C : Codes) (Cd : Id → Value → Prop) (CT : DCodes)
     (h : Id) (ks : List LK) (k : LK) : Prop :=
   ∀ w, Cd h w → ∀ j B, codesAt CT h C j = some B → B w → ∀ xs xs',
@@ -49,7 +49,7 @@ def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : Id → Option Id)
 variable [FunTyping] in
 /-- Function values that differ at arguments (`PDiff`) are lowered to closures that differ at the
 lowerings of the arguments. -/
-theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id}
+theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
     {T : Id → Option (Id × List Ty × List LK)} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
     {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {ks : List LK} {k : LK} {h1 h2 : Id}
     (hA1 : AppsBoth G O Ps K T C Cd CT h1 ks k) (hA2 : AppsBoth G O Ps K T C Cd CT h2 ks k)

@@ -184,7 +184,7 @@ The names that the simplifier records its steps under, in `src/main/scala/inox`.
 
 ## Types of the semantics
 
-Informational table computed from the Lean sources (not gated by `coverage.tsv`): all constructors of `Ty` in `proofs/semantics/Inox/Semantics.lean` across `Input.readSortTy` (with `fpSortTy`), `Source.kind`, and `Lowered.LK` (22 `LK` constructors in `Inox/Lowered/Kinds.lean`). 20 in all: 19 in `Input.readSortTy`, 10 in `Source.kind`, 15 with `Lowered.LK` (1 erased, 4 none).
+Informational table computed from the Lean sources (not gated by `coverage.tsv`): all constructors of `Ty` in `proofs/semantics/Inox/Semantics.lean` across `Input.readSortTy` (with `fpSortTy`), `Source.kind`, and `Lowered.LK` (20 `LK` constructors in `Inox/Lowered/Kinds.lean`). 20 in all: 19 in `Input.readSortTy`, 10 in `Source.kind`, 15 with `Lowered.LK` (1 erased, 4 none).
 
 | Type | `Input.readSortTy` | `Source.kind` | `Lowered.LK` | Note |
 | --- | --- | --- | --- | --- |
@@ -199,9 +199,9 @@ Informational table computed from the Lean sources (not gated by `coverage.tsv`)
 | `RoundingModeType` | yes | none | `.rm` | Lowered to unsigned 3-bit rounding-mode codes. |
 | `TypeParameter` | yes | none | `.wrap` | Uninterpreted sorts wrap integers in a datatype. |
 | `TupleType` | yes | `.tuple` | `.tuple` |  |
-| `SetType` | yes | `.set` | `.set`, `.mset` | `.mset` relates sets up to membership order. |
+| `SetType` | yes | `.set` | `.mset` | `.mset` relates sets by their members, whatever their order. |
 | `BagType` | yes | none | none | Covered via the datatype encoding in `BagInput/`. |
-| `MapType` | yes | `.map` | `.map`, `.mmap` | `.mmap` relates maps up to entry order. |
+| `MapType` | yes | `.map` | `.mmap` | `.mmap` relates maps by their lookups, whatever the order of their entries. |
 | `FunctionType` | yes | `.fn` | `.code`, `.fn` | `.code` for integer codes, `.fn` for closures. |
 | `ADTType` | yes | `.data` | `.data` |  |
 | `RefinementType` | yes | none | erased | Unwrapped to its base type in `ekOfTy`/`lowSetTy`; refinements are checked separately. |
