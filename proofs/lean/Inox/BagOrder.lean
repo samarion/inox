@@ -33,10 +33,12 @@ variable {O : Oracle} {P : Program} {N : Names} {R : Value → Value → Prop}
 theorem enc_same (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {xs ys : List BagEntry}
     {t : Value} (hx : Enc O P N R E xs t) (hy : Enc O P N R E ys t) :
     ∀ w, Dom R w → mult E xs w = mult E ys w := by
-  obtain ⟨_, d1, h1⟩ := hx
-  obtain ⟨_, d2, h2⟩ := hy
+  obtain ⟨_, h1⟩ := hx
+  obtain ⟨_, h2⟩ := hy
   rintro w ⟨w', hw⟩
-  exact mult_func hO hN hP (h1 w w' hw) (h2 w w' hw)
+  obtain ⟨_, m1⟩ := h1 w w' hw
+  obtain ⟨_, m2⟩ := h2 w w' hw
+  exact mult_func hO hN hP m1 m2
 
 /-- Two bags of elements of `K` are the same bag: they are canonical, of the same type, and give
 each element of `K` the same multiplicity. -/
