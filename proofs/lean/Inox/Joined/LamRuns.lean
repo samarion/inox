@@ -663,7 +663,7 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
   plain : (plainDatas D).all (plainData D (plainDatas D)) = true
   nodup : (xs.map Prod.fst).Nodup
   ctx : ∀ z e k, z ∉ param_ids ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ xs.map Prod.fst
-  low : ∃ k0, Lowers (L.sig R) [] (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
+  low : ∃ k0, Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
     (Inox.Bridge.bodyOf q.eq) k0 ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
   det : detK (L.sig R).eqSorts k = true
   noq : ∀ h', k = .code h' → L.qfTy (erase (L.dTy R h')) = false

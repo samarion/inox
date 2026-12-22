@@ -399,9 +399,10 @@ variable {c : BuildSig} {O : Oracle} {CT : DCodes} {M : SmtModel}
 
 /-- The typings of `symRefs` hold, where the graph interprets the typing symbols by `typingGS`. -/
 theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
-    (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs)
+    (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O P c.names C (.Env [] []) k T))
+      G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
+    (hle : ∀ T, CodesLe (CF T) C)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :
     GHold c.data O P c.names C CT M (symRefs c cs) := by
   intro Gs t ht
@@ -445,7 +446,7 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
   obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFree_of hR) hBf (noRealTy_sound hflat) hT.1 hT.2
   have hGg := hG _ _ _ _ hf
   rw [← hname] at hGg
-  obtain ⟨b, hb⟩ : ∃ b, typingGS c.data O P c.names C (.Env [] []) k T [w] = .Ok (.BoolV b) :=
+  obtain ⟨b, hb⟩ : ∃ b, typingGS c.data O P c.names (CF T) (.Env [] []) k T [w] = .Ok (.BoolV b) :=
     ⟨_, rfl⟩
   have hcall : fcall G O Pq 1 s.name [] [] [w] = .Ok (.BoolV b) := by
     rw [fcall_graph hGg (by decide)]; exact hb
@@ -470,7 +471,7 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
       refine like_eq ?_ hkk
       revert hk; cases k <;> simp [kindLe, LK.eqB, LK.noFn]
     subst hk'
-    have hr : VR c.names C v w' := kindLe_sound (k' := .any) hk hT.2
+    have hr : VR c.names C v w' := vr_mono (hle _) (kindLe_sound (k' := .any) hk hT.2)
     unfold symTy at hsym
     rcases Bool.or_eq_true_iff.mp hsym with hB' | hB'
     · have hvw := vr_of_trV hS.data hN w v w' B hB' hw hr hv'
