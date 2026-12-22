@@ -7,7 +7,7 @@ import Inox.LocalTyping
 # Inputs extended by arguments where two function values differ
 
 The input `R.addVarsL ds` has, for each definition of `ds`, variables beside those of `R` for the
-arguments where the values of its two function variables differ if they do. A solution of `R`
+arguments where the values of its two expressions differ if they do. A solution of `R`
 extends to one of the extended input (`inputSolution_addVarsL`) where the two are function values
 of a type of `ExtV` of parameters and results of `Sh`, and differ or have parameters of types that
 have values: the values of the arguments are where the two function values differ (`WDiff`).
@@ -312,12 +312,12 @@ def DiffStepP (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
   (∀ T ∈ d.Ts, Sh R.program T) ∧ Sh R.program d.U ∧ d.ws.length = d.Ts.length ∧
   FreshFor R d.ws ∧
   ∀ vs, InputSolution O R vs → ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∃ n fv gv,
-    eval O R.program true n (.Env [] bs) d.f = .Ok fv ∧
-    eval O R.program true n (.Env [] bs) d.g = .Ok gv ∧
+    feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
+    feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
     ExtV O R.program (.FunctionType d.Ts d.U) fv ∧ ExtV O R.program (.FunctionType d.Ts d.U) gv ∧
     (O.ext_equal R.program fv gv = false ∨ ∃ ys, TRL O R.program d.Ts ys ys) ∧
-    O.has_type R.program (.Env [] bs) fv (.FunctionType d.Ts d.U) = true ∧
-    O.has_type R.program (.Env [] bs) gv (.FunctionType d.Ts d.U) = true
+    (R.total = true → ∀ ys, TRL O R.program d.Ts ys ys →
+      (∃ a, Has O R.program fv ys a) ∧ ∃ c, Has O R.program gv ys c)
 
 /-- The input extended by the arguments of the definitions `ds`, one after the other. -/
 def InputRead.addVarsL (R : InputRead) : List DiffDef → InputRead
@@ -335,8 +335,8 @@ the other. -/
 def DiffsHold (O : Oracle) (R : InputRead) : List DiffDef → List Binding → List Value → Prop
   | [], _, xs => xs = []
   | d :: ds, bs, xs => ∃ ys zs, xs = ys ++ zs ∧ ys.length = d.ws.length ∧
-      (∃ n fv gv, eval O R.program true n (.Env [] bs) d.f = .Ok fv ∧
-        eval O R.program true n (.Env [] bs) d.g = .Ok gv ∧
+      (∃ n fv gv, feval noGraph O R.program n (.Env [] bs) d.f = .Ok fv ∧
+        feval noGraph O R.program n (.Env [] bs) d.g = .Ok gv ∧
         (WDiff O R.program R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv)) ∧
       DiffsHold O (R.addVars d.ws d.Ts) ds (bs ++ zipBinds d.ws ys) zs
 
@@ -350,20 +350,14 @@ theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
     ∃ xs, InputSolution O (R.addVarsL ds) (vs ++ xs) ∧ DiffsHold O R ds bs xs
   | [], _, _, _, _, _, h, _, _ => ⟨[], by simpa [InputRead.addVarsL] using h, rfl⟩
   | d :: ds, R, hTW, hE, ⟨⟨hTs, hU, hlen, hfr, hfg⟩, hok⟩, vs, hsol, bs, hbs => by
-    obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne, htf, htg⟩ := hfg vs hsol bs hbs
+    obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne, hT⟩ := hfg vs hsol bs hbs
     have hA := fun T h => argT0_of_sh hO hTW (hTs T h)
     have hR := resT0_of_fo hO hEC (sh_fo hU)
     obtain ⟨ys, hys, hd⟩ : ∃ ys, TRL O R.program d.Ts ys ys ∧
         (WDiff O R.program R.total fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv) := by
       cases he : O.ext_equal R.program fv gv
       · obtain ⟨ys, hys, hd⟩ := differ_args_partial hO hTW hEC hE hA hR hfE hgE he
-        refine ⟨ys, hys, .inl (hd.wdiff fun htot => ?_)⟩
-        have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
-            (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
-          simp [InputRead.program, htot]
-        have hh := have_types_sh hO hTW (E := bs) hTs hys
-        rw [hP] at htf htg hh ⊢
-        exact ⟨has_of_total hO hTW htf hh, has_of_total hO hTW htg hh⟩
+        exact ⟨ys, hys, .inl (hd.wdiff fun htot => hT htot ys hys)⟩
       · obtain ⟨ys, hys⟩ := hne.resolve_left (by simp [he])
         exact ⟨ys, hys, .inr ((ext_iff_csame hO hTW hEC hE (.fn hA (.res hR)) hfE hgE).1 he)⟩
     obtain ⟨hsol', hbs'⟩ := inputSolution_addVars hO hTW hsol hTs hlen hys hfr hbs

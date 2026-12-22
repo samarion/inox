@@ -5545,34 +5545,41 @@ def witArgsOk (Γ : Id → Option (Expr × LK)) : List LK → List Id → Bool
       | _ => false) && witArgsOk Γ ks ys
   | _, _ => false
 
-/-- A witness whose definition is a step, whose variables `a` and `b` the link reads from two variables `f` and
-`g` of the input, and whose arguments it reads from variables of the input whose values are
-arguments where the applications of `f` and `g` differ if `f` and `g` do (`Link.dw`): `a` and `b` are
-the closures that apply `f` and `g` through one function of the graph, of parameters of the kinds of the arguments
-and of results of one kind whose equality the lowering keeps (`eqLK`), lowered to values of a type
-that the query compares (`eqTyCheck`). -/
+/-- The dispatcher of the variable `y` of the query, where the link names a function value of the
+input by it: a variable or a lambda. -/
+def Link.sideFn (L : Link) (y : Id) : Option Id :=
+  match L.pre y with
+  | some x => L.ψ.lookup x
+  | none => (L.lm.lookup y).map (·.2.2)
+
+/-- The expression `e` of the input is lowered to the variable `y` of the query, a closure of `n`
+parameters that applies the function value of `e` through `h`. -/
+def sideLow (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (n : Nat) (e : Expr) (y : Id) :
+    Bool :=
+  fnVarOk R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) y &&
+    lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L (.Variable y)) (.fn h n)
+
+/-- A witness whose definition is a step, whose variables `a` and `b` two expressions `f` and `g` of
+the input are lowered to (`sideLow`), and whose arguments the link reads from variables of the input
+whose values are arguments where the applications of `f` and `g` differ if `f` and `g` do
+(`Link.dw`): `a` and `b` are the closures that apply `f` and `g` through one function of the graph,
+of parameters of the kinds of the arguments and of results of one kind whose equality the lowering
+keeps (`eqLK`), lowered to values of a type that the query compares (`eqTyCheck`). -/
 def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
   let S := L.sig R
   let D := dataOf r
-  let ys := w.2.2.2.2.map Prod.fst
-  match L.pre w.2.2.1.1, L.pre w.2.2.2.1.1 with
-  | some f, some g =>
-    match L.ctx R f, L.ctx R g with
-    | some (.Variable a, .fn h1 n1), some (.Variable b, .fn h2 n2) =>
-      a == w.2.2.1.1 && b == w.2.2.2.1.1 && h1 == h2 &&
-      L.ψ.lookup f == some h1 && L.ψ.lookup g == some h1 &&
-      (R.vars.lookup f).any isFunArrow && (R.vars.lookup g).any isFunArrow &&
-      L.dw.any (fun p => p.1 == f && p.2.1 == g && p.2.2.1 == ys &&
-        (L.appTy R h1).any fun T => tyEq 100 (erase p.2.2.2) (erase T)) &&
-      match S.apps h1, S.apps h2, L.appTy R h1, L.appTy R h2 with
-      | some (ks, k), some (ks', k'), some (.FunctionType _ U), some (.FunctionType _ U') =>
-        LK.eqBs ks' ks && LK.eqB k' k && n1 == ks.length && n2 == ks.length &&
-          eqLK S.eqSorts k && eqTyCheck D w.2.1.ret &&
-          resOk D L.μ L.τ L.τs (L.elemData R) R.fo U w.2.1.ret &&
-          resOk D L.μ L.τ L.τs (L.elemData R) R.fo U' w.2.1.ret && witArgsOk (L.ctx R) ks ys
-      | _, _, _, _ => false
+  match L.sideFn w.2.2.1.1 with
+  | some h =>
+    match S.apps h, L.appTy R h with
+    | some (ks, k), some (.FunctionType Ts U) =>
+      eqLK S.eqSorts k && eqTyCheck D w.2.1.ret &&
+        resOk D L.μ L.τ L.τs (L.elemData R) R.fo U w.2.1.ret &&
+        witArgsOk (L.ctx R) ks (w.2.2.2.2.map Prod.fst) &&
+        L.dw.any fun p => p.2.2.1 == w.2.2.2.2.map Prod.fst &&
+          tyEq 100 (erase p.2.2.2) (erase (.FunctionType Ts U)) &&
+          sideLow R r L h ks.length p.1 w.2.2.1.1 && sideLow R r L h ks.length p.2.1 w.2.2.2.1.1
     | _, _ => false
-  | _, _ => false
+  | none => false
 
 /-- The check takes the witnesses of the reached calls that two function values differ, at the link
 `L` (`witFOk`). -/

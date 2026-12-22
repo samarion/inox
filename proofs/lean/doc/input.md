@@ -576,6 +576,11 @@ fails and the values differ.
   where the two differ, and are any values of their types elsewhere. So the
   input doesn't have to say that the two differ: it may say so in a disjunction
   or under an assumption.
+- The two function values are those of variables or lambdas of the input
+  (`side_value` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)), which
+  the link lowers to the variables of the fact (`witFOk`). Where functions are
+  total, a lambda has a value at every argument where its body is of integers
+  and Booleans (`side_total`).
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).
