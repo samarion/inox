@@ -80,6 +80,66 @@ theorem domCheckP_sound {total : Bool} : ∀ {ps : List Param}, domCheckP total 
     exact ⟨domCheck_sound h.1, domCheckP_sound h.2⟩
 end
 
+mutual
+/-- The check of `FreeTy`: the contracts of the type are all in the types of parameters of
+functions. An argument of the erased type is of such a type (`typed_of_freeFnTy`). -/
+def freeFnTy (total : Bool) : Ty → Bool
+  | .RefinementType _ _ _ => false
+  | .TupleType Ts => freeFnTys total Ts
+  | .FunctionType As U => domChecks total As && freeFnTy total U
+  | .PiType ps U => domCheckP total ps && freeFnTy total U
+  | .SigmaType ps U => freeFnTyP total ps && freeFnTy total U
+  | T => isErased T
+/-- `freeFnTy` of each type. -/
+def freeFnTys (total : Bool) : List Ty → Bool
+  | [] => true
+  | T :: Ts => freeFnTy total T && freeFnTys total Ts
+/-- `freeFnTy` of the type of each parameter. -/
+def freeFnTyP (total : Bool) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => freeFnTy total T && freeFnTyP total ps
+end
+
+mutual
+theorem freeFnTy_sound {total : Bool} : ∀ {T : Ty}, freeFnTy total T = true → FreeTy total T
+  | .RefinementType _ _ _, h => by simp only [freeFnTy, Bool.false_eq_true] at h
+  | .TupleType Ts, h => by
+    simp only [freeFnTy] at h; simp only [FreeTy]; exact freeFnTys_sound h
+  | .FunctionType As U, h => by
+    simp only [freeFnTy, Bool.and_eq_true] at h
+    simp only [FreeTy]; exact ⟨domChecks_sound h.1, freeFnTy_sound h.2⟩
+  | .PiType ps U, h => by
+    simp only [freeFnTy, Bool.and_eq_true] at h
+    simp only [FreeTy]; exact ⟨domCheckP_sound h.1, freeFnTy_sound h.2⟩
+  | .SigmaType ps U, h => by
+    simp only [freeFnTy, Bool.and_eq_true] at h
+    simp only [FreeTy]; exact ⟨freeFnTyP_sound h.1, freeFnTy_sound h.2⟩
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .ADTType _ _, h | .PropType, h => by
+    simp only [freeFnTy] at h; simp only [FreeTy]; exact isErased_eq h
+theorem freeFnTys_sound {total : Bool} : ∀ {Ts : List Ty}, freeFnTys total Ts = true →
+    FreeTys total Ts
+  | [], _ => by simp only [FreeTys]
+  | T :: Ts, h => by
+    simp only [freeFnTys, Bool.and_eq_true] at h
+    simp only [FreeTys]; exact ⟨freeFnTy_sound h.1, freeFnTys_sound h.2⟩
+theorem freeFnTyP_sound {total : Bool} : ∀ {ps : List Param}, freeFnTyP total ps = true →
+    FreeTyP total ps
+  | [], _ => by simp only [FreeTyP]
+  | .Param _ T :: ps, h => by
+    simp only [freeFnTyP, Bool.and_eq_true] at h
+    simp only [FreeTyP]; exact ⟨freeFnTy_sound h.1, freeFnTyP_sound h.2⟩
+end
+
+/-- **An argument of a type whose contracts are all in parameters needs no guard**: a value of the
+erased type is of the type, with total and with partial functions, in every environment. -/
+theorem typed_of_freeFnTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T : Ty}
+    (hT : freeFnTy (totalFns P) T = true) {vars : List Binding} {v : Value}
+    (hv : O.has_type P (.Env [] vars) v (erase T) = true) :
+    O.has_type P (.Env [] vars) v T = true :=
+  typed_of_free hO hTW T (freeFnTy_sound hT) hv
+
 section
 variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
 
@@ -126,13 +186,13 @@ def ctCheck (total er opn both same : Bool) (Γ : List (Id × Ty)) : Ty → Bool
   | .RefinementType x B p => ctCheck total er opn both same Γ B &&
     predCheck cs ss GT ((x, B) :: Γ) p && (both || foTy ss (foSorts cs ss) (erase B))
   | .TupleType Ts => ctChecks total er opn both same Γ Ts
-  | .FunctionType As U => tcvTys ss (tcvSorts cs ss) (erase_all As) &&
-    (er && domChecks total As && isErased U ||
+  | .FunctionType As U => er && freeFnTy total (.FunctionType As U) ||
+    (tcvTys ss (tcvSorts cs ss) (erase_all As) &&
       (same || opn && envChecks cs ss GT Γ As) && (total || opn) &&
       (er || rawResCheck cs ss As U) && (er && domChecks total As || total) &&
       ctCheck total (er && domChecks total As) opn total same Γ U)
-  | .PiType ps U => tcvTys ss (tcvSorts cs ss) (erase_params ps) &&
-    (er && domCheckP total ps && isErased U ||
+  | .PiType ps U => er && freeFnTy total (.PiType ps U) ||
+    (tcvTys ss (tcvSorts cs ss) (erase_params ps) &&
       (same || opn && envCheckP cs ss GT Γ ps) && (total || opn) &&
       (er || rawResCheck cs ss (param_types ps) U) && (er && domCheckP total ps || total) &&
       ctCheck total (er && domCheckP total ps) opn total same
@@ -214,17 +274,17 @@ theorem ctCheck_sound : ∀ {T : Ty} {er opn both same : Bool} {Γ : List (Id ×
   | .FunctionType As U, er, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
-    refine ⟨h.1, h.2.imp (fun h => ⟨h.1.1, domChecks_sound h.1.2, isErased_eq h.2⟩) fun h =>
-      ⟨h.1.1.1.1.imp_right fun h => ⟨h.1, envChecks_sound h.2⟩, h.1.1.1.2,
-        h.1.1.2.imp_right rawResCheck_sound, _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩⟩
+    refine h.imp (fun h => ⟨h.1, freeFnTy_sound h.2⟩) fun h =>
+      ⟨h.1.1.1.1.1, h.1.1.1.1.2.imp_right fun h => ⟨h.1, envChecks_sound h.2⟩, h.1.1.1.2,
+        h.1.1.2.imp_right rawResCheck_sound, _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩
     · rw [Bool.and_eq_true] at he; exact ⟨he.1, domChecks_sound he.2⟩
     · exact h.1.2.resolve_left fun h' => by simp [h'.1, h'.2] at he
   | .PiType ps U, er, _, _, _, _, h => by
     simp only [ctCheck, Bool.and_eq_true, Bool.or_eq_true] at h
     simp only [CtOk]
-    refine ⟨h.1, h.2.imp (fun h => ⟨h.1.1, domCheckP_sound h.1.2, isErased_eq h.2⟩) fun h =>
-      ⟨h.1.1.1.1.imp_right fun h => ⟨h.1, envCheckP_sound h.2⟩, h.1.1.1.2,
-        h.1.1.2.imp_right rawResCheck_sound, _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩⟩
+    refine h.imp (fun h => ⟨h.1, freeFnTy_sound h.2⟩) fun h =>
+      ⟨h.1.1.1.1.1, h.1.1.1.1.2.imp_right fun h => ⟨h.1, envCheckP_sound h.2⟩, h.1.1.1.2,
+        h.1.1.2.imp_right rawResCheck_sound, _, fun he => ?_, fun he => ?_, ctCheck_sound h.2⟩
     · rw [Bool.and_eq_true] at he; exact ⟨he.1, domCheckP_sound he.2⟩
     · exact h.1.2.resolve_left fun h' => by simp [h'.1, h'.2] at he
   | .SigmaType ps U, _, _, _, _, _, h => by
