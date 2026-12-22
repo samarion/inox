@@ -4,6 +4,7 @@ import Inox.Joined.ClosedEnv
 import Inox.QEquiv
 import Inox.Joined.WitFns
 import Inox.Joined.LamTR
+import Inox.Joined.ScopedTyping
 
 /-!
 # Function values at erased types
@@ -458,35 +459,6 @@ theorem funTyped_ofE {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
   · exact h
 
 omit [Bridge.FunTyping]
-
-/-- The lookup of type parameters zipped with the erasures of types agrees, up to erasure, with
-the substitution that binds them to the types. -/
-theorem zip_erase_lookup (tparams : List Id) (Us : List Ty) (x : Id) :
-    ((tparams.zip (erase_all Us)).lookup x).map erase =
-      (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tparams Us []) x).map erase := by
-  rw [Inox.TypeSubst.bindS_bind_types_lookup]
-  induction tparams generalizing Us with
-  | nil => simp
-  | cons y ids ih =>
-    cases Us with
-    | nil => simp [erase_all]
-    | cons U Us =>
-      simp only [erase_all, List.zip_cons_cons, List.lookup_cons]
-      split <;> simp_all [Inox.Semantics.erase_erase]
-
-/-- A type that mentions no variable pairs with itself without pairing variables. -/
-theorem pair_closed {n : Nat} {T : Ty} (h : closedIn n [] T = true) :
-    pair_type [] [] [] T T = some [] := by
-  obtain ⟨ps, hps, -⟩ :=
-    Inox.Equivalent.refl_type (Inox.Equivalent.TEq.self []) Inox.Equivalent.Diag.nil T
-  rw [hps]
-  cases ps with
-  | nil => rfl
-  | cons p ps =>
-    obtain ⟨x, y⟩ := p
-    have hf := ((Inox.Equivalent.fr_all (tys1 := []) (tys2 := []) (sizeOf T + 1)).2 T
-      (Nat.lt_succ_self _) [] T) _ hps x y List.mem_cons_self
-    exact absurd (fv_closedIn n [] T h hf.2.2.1) (by simp)
 
 /-- A function value of a field of a value of a datatype, of the type of the field with the type
 arguments of the datatype substituted (as Inox types the fields), is of the types that `FieldFns`

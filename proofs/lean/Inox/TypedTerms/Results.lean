@@ -239,7 +239,7 @@ theorem has_type_result {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
     | ClosureV qs b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
       obtain ⟨⟨-, hf⟩, -⟩ := hf
-      exact (fht_with hO hTW hf hqa ha).2.2
+      exact (fht_with hO hTW hf hqa ha).2
         ((have_types_iff hO hTW).mpr (forall₂_of_params hO hTW hn (fun _ _ => rfl) hvs))
     | _ => simp at hf
   · next qs W =>
