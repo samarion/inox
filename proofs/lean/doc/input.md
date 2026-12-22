@@ -313,8 +313,9 @@ equivalence on them ([`ValueEq.lean`](../Inox/ValueEq.lean)).
 
 **What it doesn't cover yet.** Bags of values that hold functions, whose equality
 the semantics doesn't define, predicates of refined types of bags that call
-uninterpreted functions, quantifiers over values of sorts whose fields hold bags where the sort has an invariant or its
-fields have refined types, and quantifiers over other values.
+uninterpreted functions, quantifiers over values of sorts whose fields hold bags
+where the sort has an invariant or its fields have refined types, and quantifiers
+over other values.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
