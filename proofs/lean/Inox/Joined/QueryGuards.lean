@@ -19,7 +19,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Lowered
 
 theorem boolHead_val {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
-    {b : Expr} {v : Value} (hb : boolHead b = true) (h : fevalA A G O P n env b = .Ok v) :
+    {b : Expr} {v : Value} (hb : boolHeadQ b = true) (h : fevalA A G O P n env b = .Ok v) :
     ∃ bb, v = .BoolV bb := by
   cases b with
   | Equals l r =>
@@ -51,7 +51,7 @@ theorem boolHead_val {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} 
       · cases h; exact ⟨_, rfl⟩
     · cases h
     · cases h
-  | _ => simp [boolHead] at hb
+  | _ => simp [boolHeadQ] at hb
 
 /-- A parameter that is bound has a value. -/
 theorem lookup_bind_some : ∀ {ids : List Id} {ws : List Value} {bs : List Binding}
@@ -93,8 +93,8 @@ theorem implies_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} 
   simp only [feval_boolA, hg, hb]
   cases bb <;> simp
 
-theorem boolHead_propForm {b : Expr} (h : boolHead b = true) : Inox.FMono.propForm b = false := by
-  cases b <;> simp_all [boolHead, Inox.FMono.propForm]
+theorem boolHead_propForm {b : Expr} (h : boolHeadQ b = true) : Inox.FMono.propForm b = false := by
+  cases b <;> simp_all [boolHeadQ, Inox.FMono.propForm]
 
 /-- A guard of `symGuards` has a Boolean value where its variables have values. -/
 theorem symGuards_bool {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env}
@@ -127,19 +127,39 @@ of the graph of Boolean values at its parameters. -/
 theorem forall_guard {G : Graph} {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} {env : Env}
     {L : Link} (hsym : ∀ g, (L.tys.find? (·.1 == g)).isSome = true →
       ∃ gs, G g = some gs ∧ ∀ v, ∃ bb, gs [v] = .Ok (.BoolV bb)) {ps : List Param} {b g : Expr}
-    (hbh : boolHead b = true) (hg : symGuards L (param_ids ps) g = true)
+    (hbh : boolHeadQ b = true) (hg : symGuards L (param_ids ps) g = true)
     (h : ftruth G O P n env (.Forall ps b) = .Ok true) :
     ftruth G O P n env (.Forall ps (.Implies g b)) = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at h ⊢
   rw [Inox.FLocal.asmC_true_iff hO] at h ⊢
-  intro vs hvs
-  obtain ⟨m0, hm0⟩ := h vs hvs
-  refine ⟨max m0 1, ?_⟩
-  have hm1 := (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _) (le_max_left m0 1) env
-    ps vs b).ok hm0
-  have hpos : 0 < max m0 1 := by omega
+  intro vs hvs hns
   cases env with
   | Env tys vars =>
+  by_cases hst : partialFns P = true ∧ (∃ bs, bind_all (param_ids ps) vs = .Ok bs) ∧
+      ∃ m, finstanceA (asmC G O P) G O P m (.Env tys vars) ps vs b = .Stuck
+  · -- the instance gets stuck: the guard is false there, as the guarded instance doesn't
+    obtain ⟨hp, ⟨bs, hbs⟩, ms, hms⟩ := hst
+    have hm1 := (Inox.FMono.finstance_mono hO (Asm.Le.refl _) (le_max_left ms 1) _ ps vs b).stuck hms
+    simp only [finstanceA, hbs] at hm1
+    have hpos : 0 < max ms 1 := by omega
+    obtain ⟨bb, hc⟩ := symGuards_bool (A := asmC G O P) (G := G) (O := O) (P := P)
+      (env := .Env tys (append_env bs vars)) hsym hpos
+      (fun w hw => lookup_bind_some vars hbs w hw) hg
+    cases bb
+    · refine ⟨max ms 1, ?_⟩
+      simp only [ftinstanceA, hbs]
+      rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by simp [Inox.FMono.propForm]), fevalA]
+      simp [feval_boolA, hc, Inox.FMono.leafT]
+    · exfalso
+      refine hns hp ⟨_, hbs⟩ ⟨max ms 1, ?_⟩
+      simp only [finstanceA, hbs]
+      rw [fevalA]
+      simp [feval_boolA, hc, hm1]
+  obtain ⟨m0, hm0⟩ := h vs hvs fun hp hb hm => hst ⟨hp, hb, hm⟩
+  refine ⟨max m0 1, ?_⟩
+  have hm1 := (Inox.FMono.ftinstance_mono hO (Asm.Le.refl _) (le_max_left m0 1) _
+    ps vs b).ok hm0
+  have hpos : 0 < max m0 1 := by omega
   simp only [ftinstanceA] at hm1 ⊢
   split at hm1
   · next bs hbs =>

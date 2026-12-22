@@ -152,7 +152,8 @@ def allBodies (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List E
     (gs : List Id := []) : List (native_String × SmtType × SmtTerm) :=
   qs.flatMap fun q => (assumedAlls q).filterMap fun f => match f with
     | .Forall [.Param x T] b =>
-      if dataFree T || guardedBy S gs x T b then some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
+      if (dataFree T || guardedBy S gs x T b) && safeB D S ((x, T) :: Γ) b then
+        some (nm x, trT D T, tr D S ((x, T) :: Γ) b)
       else none
     | _ => none
 
@@ -440,12 +441,15 @@ def pathsOfOnce (r : TermSteps) : Paths :=
         if cyc.contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
       | _ => none
     K0 := r.baseLits
-    alls := allBodies D S Γ (pq.filter fun q => !hasFnEq D S Γ q) r.guards }
+    alls := allBodies D S Γ (pq.filter (fun q => !hasFnEq D S Γ q) ++
+      ((pq.filter (hasFnEq D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
+      r.guards }
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := by
   funext r
   simp only [pathsOf, pathsOfOnce, baseEv_eq_W, queryEv, fnEqOf, plainQuery, plainQueryW]
+  rfl
 
 /-! ## The functions whose calls give values
 
@@ -1319,14 +1323,14 @@ def Paths.refinedA (p : Paths) (D : List Data) (_S : List Sig) (Γ : List (Id ×
 
 /-- `φ` is `(=> g ψ)`, where `ψ` is an assumption that the evaluation of an expression of the
 query `qs` goes through, or that a divisor of it is not zero, under the literals that `g` makes
-known. Unless the program has no refinements (`plain`), `ψ` is not a quantifier, whose term
+known, and whose quantifiers of that term can't get stuck (`qSafeB`). Unless the program has no refinements (`plain`), `ψ` is not a quantifier, whose term
 agrees with it only there. -/
 def Paths.assumedQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (qs : List Expr) (plain : Bool) : SmtTerm → Bool
   | .imp g ψ =>
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
       (plain && qNoReal ψ || !isQuant ψ) && qs.any fun q =>
-        assumesW D S Γ (fun t => t) (p.under g) ψ q
+        assumesW D S Γ (fun t => t) (p.under g) ψ q && qSafeB D S Γ q ψ
   | _ => false
 
 /-- `Paths.assumedQuery`, reading the literals that `g` makes known once. -/
@@ -1336,7 +1340,7 @@ def Paths.assumedQueryOnce (p : Paths) (D : List Data) (S : List Sig) (Γ : List
     decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof ψ = .Bool) &&
       (plain && qNoReal ψ || !isQuant ψ) &&
         (let K := p.under g
-         qs.any fun q => assumesW D S Γ (fun t => t) K ψ q)
+         qs.any fun q => assumesW D S Γ (fun t => t) K ψ q && qSafeB D S Γ q ψ)
   | _ => false
 
 omit [FunTyping] [FunCodes] in

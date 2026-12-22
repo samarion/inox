@@ -6,14 +6,17 @@ import Inox.FMono
 /-!
 The encoder of bags (`inox.solvers.theories.BagEncoder`), in the semantics of Inox.
 
-The encoder makes a bag a value of the datatype
+The encoder makes a bag the class of a tree of the datatype
 
-    Bag[T] = Node(op: BigInt, left: Bag[T], right: Bag[T]) | Elem(key: T, value: BigInt) | Leaf
+    BagTree[T] = Node(op: BigInt, left: BagTree[T], right: BagTree[T]) | Elem(key: T, value: BigInt) | Leaf
 
-and its operations constructors of it: the empty bag is `Leaf`, a union, a difference and an
-intersection are `Node`s of the operations 0, 1 and another, and adding an element to a bag is
-the union with an `Elem`. The multiplicity of an element is the function `get` of the encoder,
-which the certificate checkers check the source definition of (`Inox.Encoders`).
+under the equivalence `equals` of the trees with the same multiplicities: a bag is a value
+`Bag(tree)` of the quotient sort `Bag[T]`, whose equality is `equals` (`HasWrap`). Its
+operations are constructors of trees: the empty bag is `Leaf`, a union, a difference and an
+intersection are `Node`s of the operations 0, 1 and another of the trees of their operands, and
+adding an element to a bag is the union with an `Elem`. The multiplicity of an element is the
+function `treeGet` of the encoder on the tree of the bag, which the certificate checkers check
+the source definition of (`Inox.Encoders`). Here `get` names `treeGet`.
 
 This file states what `get` computes: `Mult` is the multiplicity of an element in a value of
 that datatype, and `get_eval` shows that a call of `get` evaluates to it, in any program that
@@ -35,6 +38,9 @@ open Inox.Semantics
 local variables of `get`. -/
 structure Names where
   bag : Id
+  wbag : Id
+  wrap : Id
+  tree : Id
   node : Id
   elem : Id
   leaf : Id
@@ -65,6 +71,9 @@ structure Names.Distinct (N : Names) : Prop where
   x_v1 : N.x ≠ N.v1
   x_v2 : N.x ≠ N.v2
   v1_v2 : N.v1 ≠ N.v2
+  wrap_node : N.wrap ≠ N.node
+  wrap_elem : N.wrap ≠ N.elem
+  wrap_leaf : N.wrap ≠ N.leaf
 
 /-- The body of `get`, as the encoder defines it. -/
 def getBody (N : Names) : Expr :=
@@ -74,8 +83,8 @@ def getBody (N : Names) : Expr :=
   let v2 := Expr.Variable N.v2
   let T := Ty.TypeParameter N.T
   .IfExpr (.IsConstructor b N.node)
-    (.Let N.v1 (.FunctionInvocation N.get [T] [.ADTSelector b N.left, x])
-      (.Let N.v2 (.FunctionInvocation N.get [T] [.ADTSelector b N.right, x])
+    (.Let N.v1 (.FunctionInvocation N.get [T] [x, .ADTSelector b N.left])
+      (.Let N.v2 (.FunctionInvocation N.get [T] [x, .ADTSelector b N.right])
         (.IfExpr (.Equals (.ADTSelector b N.op) (.IntegerLiteral 0))
           (.Plus v1 v2)
           (.IfExpr (.Equals (.ADTSelector b N.op) (.IntegerLiteral 1))
@@ -88,7 +97,7 @@ def getBody (N : Names) : Expr :=
 /-- The program has the constructors of the encoder's datatype and its function `get`. -/
 def HasBags (N : Names) : Program → Prop
   | .Program fs cs _ _ _ _ =>
-    (∃ pts r, lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.b, N.x] pts r (getBody N))) ∧
+    (∃ pts r, lookup_fun fs N.get = .Ok (.FunDef N.get [N.T] [N.x, N.b] pts r (getBody N))) ∧
     lookup_ctor cs N.node = .Ok (.Constructor N.node N.bag
       [.Param N.op .IntegerType, .Param N.left (.ADTType N.bag [.TypeParameter N.T]),
        .Param N.right (.ADTType N.bag [.TypeParameter N.T])]) ∧
@@ -115,12 +124,12 @@ inductive Mult (O : Oracle) (P : Program) (N : Names) :
       (h1 : Mult O P N l x d1 m1) (h2 : Mult O P N r x d2 m2) :
       Mult O P N (.ADTV N.node tps [.IntV op, l, r]) x (max d1 d2 + 1) (combine op m1 m2)
 
-/-- A call of `get` on a value of the encoder's datatype and an element evaluates to the
+/-- A call of `get` on an element and a value of the encoder's datatype evaluates to the
 multiplicity of the element, with more fuel than the depth of the value. -/
 theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding), (d : Int) < fuel →
-      fcall noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) := by
+      fcall noGraph O P fuel N.get tps tenv [x, t] = .Ok (.IntV m) := by
   induction h with
   | leaf tps x =>
     intro fuel tps' tenv hf
@@ -129,7 +138,7 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
     obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
     rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega))]
     simp only [hget, bind_all, getBody]
-    simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf]
+    simp [fevalA, feval_boolA, feval_andA, lookup_var, env_vars, hN.node_leaf, hN.elem_leaf, hN.b_x]
   | elem tps k x n same hsame =>
     intro fuel tps' tenv hf
     cases P with
@@ -169,8 +178,8 @@ theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.D
 theorem get_eval_any {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding),
-      fcall noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) ∨
-        fcall noGraph O P fuel N.get tps tenv [t, x] = .OutOfFuel := by
+      fcall noGraph O P fuel N.get tps tenv [x, t] = .Ok (.IntV m) ∨
+        fcall noGraph O P fuel N.get tps tenv [x, t] = .OutOfFuel := by
   induction h with
   | leaf tps x =>
     intro fuel tps' tenv
@@ -239,8 +248,8 @@ def sameBody (N : Names) (same keys c1 c2 : Id) : Expr :=
         [.ADTSelector (.Variable keys) N.right, .Variable c1, .Variable c2]])
     (.IfExpr (.IsConstructor (.Variable keys) N.elem)
       (.Equals
-        (.FunctionInvocation N.get [T] [.Variable c1, .ADTSelector (.Variable keys) N.key])
-        (.FunctionInvocation N.get [T] [.Variable c2, .ADTSelector (.Variable keys) N.key]))
+        (.FunctionInvocation N.get [T] [.ADTSelector (.Variable keys) N.key, .Variable c1])
+        (.FunctionInvocation N.get [T] [.ADTSelector (.Variable keys) N.key, .Variable c2]))
       (.BooleanLiteral true))
 
 /-- The body of the encoder's `equals` on the parameters `b1` and `b2`. -/
@@ -367,18 +376,35 @@ def invBody (N : Names) (bi : Id) : Expr :=
   .Or [.Not (.IsConstructor (.Variable bi) N.elem),
     .GreaterEquals (.ADTSelector (.Variable bi) N.value) (.IntegerLiteral 0)]
 
-/-- The program defines the encoder's sort, with its invariant `inv` and its equality `eq`,
+/-- The program defines the encoder's sort, with its invariant `inv` and no equality,
 and the constructor `Leaf`. -/
-def HasSort (N : Names) (inv bi eq : Id) : Program → Prop
+def HasSort (N : Names) (inv bi : Id) : Program → Prop
   | .Program fs cs ss _ _ _ =>
     (∃ pts r, lookup_fun fs inv = .Ok (.FunDef inv [N.T] [bi] pts r (invBody N bi))) ∧
-    lookup_sort ss N.bag = .Ok (.Sort N.bag [N.T] (some inv) (some eq)) ∧
+    lookup_sort ss N.bag = .Ok (.Sort N.bag [N.T] (some inv) none) ∧
     lookup_ctor cs N.leaf = .Ok (.Constructor N.leaf N.bag [])
+
+/-- The program defines the encoder's bags: the sort `wbag` of the constructor `wrap` of one field
+`tree`, a tree, whose equality is `eq`. A bag is the class of its tree under `eq`. -/
+def HasWrap (N : Names) (eq : Id) : Program → Prop
+  | .Program _ cs ss _ _ _ =>
+    lookup_ctor cs N.wrap = .Ok (.Constructor N.wrap N.wbag
+      [.Param N.tree (.ADTType N.bag [.TypeParameter N.T])]) ∧
+    lookup_sort ss N.wbag = .Ok (.Sort N.wbag [N.T] none (some eq))
 
 section Construct
 variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id} {fuel : Int}
 
-theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : Int}
+theorem construct_wrap (hW : HasWrap N eq P) (env : Env) (tps : List Ty) (vs : List Value) :
+    fconstruct noGraph O P fuel env N.wrap tps vs =
+      .Ok (.ADTV N.wrap (erase_all (O.resolve_all (env_types env) tps)) vs) := by
+  cases P with
+  | Program fs cs ss is eqs _ =>
+  obtain ⟨hwrap, hwbag⟩ := hW
+  rw [fconstructA]
+  simp only [hwrap, hwbag]
+
+theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi P) {fuel : Int}
     (hf : 0 < fuel) (env : Env) (tps : List Ty) :
     fconstruct noGraph O P fuel env N.leaf tps [] =
       .Ok (.ADTV N.leaf (erase_all (O.resolve_all (env_types env) tps)) []) := by
@@ -391,7 +417,7 @@ theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi eq P) {fuel : In
   simp only [hinv, bind_all, invBody]
   simp [fevalA, feval_orA, feval_boolA, lookup_var, env_vars, hN.elem_leaf]
 
-theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
+theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (vs : List Value) :
     fconstruct noGraph O P fuel env N.node tps vs =
       .Ok (.ADTV N.node (erase_all (O.resolve_all (env_types env) tps)) vs) := by
@@ -405,7 +431,7 @@ theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv 
   simp only [hinv, bind_all, invBody]
   simp [fevalA, feval_orA, feval_boolA, lookup_var, env_vars, hN.node_elem, hN.node_elem.symm]
 
-theorem construct_elem (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi eq P)
+theorem construct_elem (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (k : Value) {n : Int}
     (hn : 0 ≤ n) :
     fconstruct noGraph O P fuel env N.elem tps [k, .IntV n] =
@@ -761,7 +787,7 @@ theorem enc_get (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hE : KeyEq 
     {xs : List BagEntry} (hxs : Canon E K xs) {t w : Value} (h : Enc O P N K E xs t) (hw : K w)
     (tps : List Ty) (tenv : List TypeBinding) :
     ∃ m, O.bag_get P fuel xs w = .Ok m ∧
-      ∃ fuel, fcall noGraph O P fuel N.get tps tenv [t, w] = .Ok (.IntV m) := by
+      ∃ fuel, fcall noGraph O P fuel N.get tps tenv [w, t] = .Ok (.IntV m) := by
   obtain ⟨_, d, hd⟩ := h
   exact ⟨_, bag_get_eq hO hE hxs hw, d + 1, get_eval hO hN hP (hd w hw) _ tps tenv (by omega)⟩
 
@@ -813,6 +839,19 @@ theorem enc_single (hE : KeyEq O P K E) {v : Value} (hv : K v) (n : Int) (tps tp
   by_cases hvw : E v w = true
   · simpa [mult, combine, hvw] using this
   · simpa [mult, combine, hvw] using this
+
+/-- The empty bag is also the `Node` of the operation 0 of a `Leaf` and of the `Elem` of `v` and
+the multiplicity 0: the encoding of a bag of one element whose multiplicity isn't positive, which
+keeps the element so that it gets stuck where the element does. -/
+theorem enc_single_zero (hE : KeyEq O P K E) {v : Value} (hv : K v) (tps tps' tps'' : List Ty) :
+    Enc O P N K E []
+      (.ADTV N.node tps [.IntV 0, .ADTV N.leaf tps'' [], .ADTV N.elem tps' [v, .IntV 0]]) := by
+  obtain ⟨hs, d, hd⟩ := enc_single (N := N) hE hv 0 tps tps' tps''
+  refine ⟨hs, d, fun w hw => ?_⟩
+  have := hd w hw
+  by_cases hvw : E v w = true
+  · simpa [mult, hvw] using this
+  · simpa [mult, hvw] using this
 
 /-- The difference of two bags is the `Node` of the operation 1 of their encodings. -/
 theorem enc_difference (hE : KeyEq O P K E) {xs ys : List BagEntry} (hxs : Canon E K xs)
@@ -977,13 +1016,11 @@ theorem eval_bool_ok {fuel : Int} {env : Env} {e : Expr} {b : Bool}
   · cases h
   · cases h
 
-theorem sort_equality_bag {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N inv bi eq P)
-    {c : Id} (hc : c = N.node ∨ c = N.elem ∨ c = N.leaf) : sort_equality P c = some eq := by
+theorem sort_equality_bag {eq : Id} (hW : HasWrap N eq P) : sort_equality P N.wrap = some eq := by
   cases P with
   | Program fs cs ss is eqs _ =>
-  obtain ⟨⟨_, _, hinv⟩, hsort, hleaf⟩ := hS
-  obtain ⟨⟨_, _, hget⟩, hnode, helem⟩ := hP
-  rcases hc with rfl | rfl | rfl <;> simp [sort_equality, hnode, helem, hleaf, hsort]
+  obtain ⟨hwrap, hwbag⟩ := hW
+  simp [sort_equality, hwrap, hwbag]
 
 end Expressions
 

@@ -981,25 +981,62 @@ theorem instance_one {Am : Asm} {Q : Program} {fuel : Int} {tys : List TypeBindi
       fevalA Am G O Q fuel (.Env tys (.Binding x w :: vars)) b := by
   simp [finstanceA, param_ids, bind_all, append_env]
 
-/-- The value `w` is of the type `T`, of the integers or the Booleans. -/
-def primOf : Ty → Value → Bool
-  | .IntegerType, .IntV _ | .BooleanType, .BoolV _ => true
-  | _, _ => false
+theorem pow2_eq_pow (w : Int) : pow2 w = 2 ^ w.toNat := by
+  by_cases hw : 0 ≤ w
+  · exact pow2_pow_eq hw
+  · rw [pow2, dite_eq_left (by omega), Int.toNat_of_nonpos (by omega)]; rfl
+
+theorem valid_chars_mem : ∀ {cs : List Int}, valid_chars cs = true →
+    ∀ c ∈ cs, 0 ≤ c ∧ c < 196608
+  | c :: cs, h, d, hd => by
+    simp only [valid_chars, Bool.and_eq_true, decide_eq_true_eq] at h
+    rcases List.mem_cons.mp hd with rfl | hd
+    · omega
+    · exact valid_chars_mem h.2 d hd
+
+/-- The value `w` is of the type `T`, of `keptTy`. -/
+def primOf (T : Ty) (w : Value) : Bool := keptTy T && prim_has_type w T
+
+theorem primOf_iff {T : Ty} {w : Value} :
+    primOf T w = true ↔ keptTy T = true ∧ prim_has_type w T = true := by
+  simp [primOf]
+
+/-- The typing of a value at a type of `keptTy` asks nothing, and is `prim_has_type`. -/
+theorem rhs_kept (qa : Question → Bool) {O : Oracle} {Q : Program} {E : Env} {v : Value} {T : Ty}
+    (h : keptTy T = true) : O.rhsWith qa (.has_type Q E v T) = prim_has_type v T := by
+  cases T <;> simp [keptTy] at h <;> simp only [Oracle.rhsWith]
+
+theorem kept_wf {Q : Program} {E : Env} {v : Value} {T : Ty} (h : keptTy T = true) :
+    O.WF (.has_type Q E v T) :=
+  Oracle.WF.intro fun qa _ => by rw [rhs_kept qa h, rhs_kept _ h]
+
+theorem has_type_kept (hO : O.Sound) {Q : Program} {E : Env} {v : Value} {T : Ty}
+    (h : keptTy T = true) : O.has_type Q E v T = primOf T v := by
+  rw [primOf, h, Bool.true_and]
+  exact hO.det (Oracle.Det.leaf (O := O) (q := .has_type Q E v T) fun qa _ => rhs_kept qa h)
 
 theorem has_primOf {K : Id → Option (Id × List Ty × List LK)} {T : Ty} {k : LK} {w : Value}
-    (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim))
+    (hT : keptTy T = true ∧ k = primK T)
     (h : primOf T w = true) : Has K Cd k w ∧ IsPrim w = true := by
-  rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> simp [primOf] at h
-  · exact ⟨.int _, rfl⟩
-  · exact ⟨.prim rfl, rfl⟩
+  obtain ⟨hT, rfl⟩ := hT
+  have h := (primOf_iff.mp h).2
+  cases T <;> simp [keptTy] at hT <;> cases w <;> simp [prim_has_type] at h
+  case IntegerType => exact ⟨.int _, rfl⟩
+  case BooleanType => exact ⟨.bool _, rfl⟩
+  case RealType => exact ⟨.real h, rfl⟩
+  case StringType => exact ⟨.str (valid_chars_mem h), rfl⟩
+  case BVType =>
+    obtain ⟨⟨rfl, rfl⟩, h0, h1⟩ := h
+    split at hT <;> simp_all
+    exact ⟨.bv ⟨hT, h0, by rwa [← pow2_eq_pow]⟩, rfl⟩
 
 /-- The values of the parameters of a quantifier over the integers or the Booleans, which don't
 depend on the program or the types. -/
 theorem pht_one (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : LK}
-    (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim)) (vs : List Value) :
+    (hT : keptTy T = true ∧ k = primK T) (vs : List Value) :
     O.params_have_types Q env vs [.Param x T] = true ↔ ∃ w, vs = [w] ∧ primOf T w = true := by
   have hw : ∀ w, O.WF (.has_type Q env w T) := by
-    intro w; rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> wf_leaf
+    intro w; exact kept_wf hT.1
   match vs with
   | [] => rw [hO.params_have_types _ _ _ _ (by wf_leaf)]; simp
   | w :: rest =>
@@ -1011,10 +1048,9 @@ theorem pht_one (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : 
     | nil =>
       simp (disch := wf_leaf) only [hO.params_have_types, Bool.and_true, List.cons.injEq,
         and_true, exists_eq_left']
-      rw [hO.has_type _ _ _ _ (hw w)]
-      rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> simp [primOf]
+      rw [has_type_kept hO hT.1]
 
-/-- The values `vs` of the parameters `ps`, of the integers and the Booleans. -/
+/-- The values `vs` of the parameters `ps`, of types of `keptTy`. -/
 def PrimVs : List Param → List Value → Prop
   | [], [] => True
   | .Param _ T :: ps, w :: vs => primOf T w = true ∧ PrimVs ps vs
@@ -1040,21 +1076,18 @@ theorem lookup_type_size : ∀ {tenv : List TypeBinding} {a y : Id} {u : Ty}
       simp only [List.cons.sizeOf_spec]
       omega
 
-/-- A value is of a type that is the integers or the Booleans where the type environment
-`tenv` resolves it, as it is of that type. -/
+/-- A value is of a type that is one of `keptTy` where the type environment `tenv` resolves it, as
+it is of that type. -/
 theorem has_type_resolve (hO : O.Sound) {Q : Program} {T' : Ty}
-    (hT' : T' = .IntegerType ∨ T' = .BooleanType) (tenv : List TypeBinding) (u : Ty)
+    (hT' : keptTy T' = true) (tenv : List TypeBinding) (u : Ty)
     (vars : List Binding) (w : Value) (h : O.resolve tenv u = T') :
     O.WF (.has_type Q (.Env tenv vars) w u) ∧
       O.has_type Q (.Env tenv vars) w u = primOf T' w := by
   rw [hO.resolve] at h
   cases u with
-  | IntegerType =>
+  | IntegerType | BooleanType | RealType | StringType | BVType =>
     subst h
-    exact ⟨by wf_leaf, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases w <;> rfl⟩
-  | BooleanType =>
-    subst h
-    exact ⟨by wf_leaf, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; cases w <;> rfl⟩
+    exact ⟨kept_wf hT', has_type_kept hO hT'⟩
   | TypeParameter a =>
     simp only at h
     split at h
@@ -1068,8 +1101,8 @@ theorem has_type_resolve (hO : O.Sound) {Q : Program} {T' : Ty}
       rw [hO.has_type _ _ _ _ hw]
       simp only [env_types, hl]
       exact ih.2
-    · rcases hT' with rfl | rfl <;> cases h
-  | _ => rcases hT' with rfl | rfl <;> cases h
+    · subst h; simp [keptTy] at hT'
+  | _ => subst h; simp [keptTy] at hT'
 termination_by sizeOf tenv
 decreasing_by assumption
 
@@ -1078,13 +1111,13 @@ the parameter of the quantifier of the query. -/
 theorem has_type_param (hO : O.Sound) {Q : Program} {Θ : List (Id × Ty)} {env : Env}
     (hty : TyOk O Θ env) {T T' : Ty}
     (hT : T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T')
-    (hT' : T' = .IntegerType ∨ T' = .BooleanType) (w : Value) :
+    (hT' : keptTy T' = true) (w : Value) :
     O.WF (.has_type Q env w T) ∧ O.has_type Q env w T = primOf T' w := by
   cases env with
   | Env tenv vars =>
   rcases hT with rfl | ⟨a, rfl, ha⟩
   · exact has_type_resolve hO hT' tenv T' vars w (by
-      rw [hO.resolve]; rcases hT' with rfl | rfl <;> rfl)
+      rw [hO.resolve]; cases T' <;> simp [keptTy] at hT' <;> rfl)
   · exact has_type_resolve hO hT' tenv _ vars w (hty a T' ha)
 
 /-- The typing of the values of the parameters of a quantifier over the integers and the
@@ -1101,10 +1134,7 @@ theorem pht_prims (hO : O.Sound) {Q : Program} {Θ : List (Id × Ty)} :
     rw [hO.params_have_types _ _ _ _ hw]
     cases vs <;> simp [PrimVs]
   | .Param x T :: ps, .Param x' T' :: ps', k :: ks, ⟨hT, hk, h⟩, env, hty, vs => by
-    have hT' : T' = .IntegerType ∨ T' = .BooleanType := by
-      rcases hk with ⟨rfl, -⟩ | ⟨rfl, -⟩
-      · exact .inl rfl
-      · exact .inr rfl
+    have hT' := hk.1
     match vs with
     | [] =>
       have hw : O.WF (.params_have_types Q env [] (.Param x T :: ps)) := by wf_leaf
@@ -1158,7 +1188,7 @@ theorem envOk_foralls {K : Id → Option Id} {T : Id → Option (Id × List Ty �
         subst h1 h2
         obtain ⟨hk, hpr⟩ := has_primOf (K := T) (Cd := Cd) hT hw
         exact envOk_forall (envOk_foralls h hp hv hb0 hb0') hk hpr
-          (by rcases hT with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> rfl)
+          (hT.2 ▸ primK_plain _)
       · cases h2
       · cases h2
     · cases h1
@@ -2127,7 +2157,7 @@ theorem map_take_mem {O : Oracle} (hO : O.Sound) {Ps : Program} {xs : List MapEn
         rcases map_take_mem hO h k r hm with hm | ⟨hk, hr⟩
         · rcases Inox.Encoded.map_put_sub hacc2 _ hm with he | he
           · cases he
-            exact .inr ⟨.head _, Inox.Bridge.map_get_val hO hv⟩
+            exact .inr ⟨.head _, Inox.Bridge.map_get_val hO.toSoundRest hv⟩
           · exact .inl he
         · exact .inr ⟨.tail _ hk, hr⟩
       · cases h

@@ -8,13 +8,12 @@ facts of each certificate. `Inox/Rules/` holds what is done of it.
 The README of the certificates (`src/main/scala/inox/solvers/certificates/README.md`) and
 `unrolling/RuleKernel.scala` say what the unrolling relies on: **every clause of the script holds
 under the intended interpretation of every solution**, where a blocker holds iff evaluation reaches
-the path it guards, a call term is the value of the call, and the equality symbol of a type is that
-type's equality. Each of the 20 kinds of `RuleKernel` says why its clauses hold under that
+the path it guards and a call term is the value of the call. Each of the 17 kinds of `RuleKernel` says why its clauses hold under that
 interpretation, in one sentence.
 
 The Lean checker doesn't prove that sentence per kind. It proves it for 4 kinds by construction
-(`Define`, `Hypothesis`, `Root`, `Outside` are fresh-symbol steps), for 3 in every model
-(`Congruence`, `Decreases`, `Reflexivity` under its axiom), and for the other 13 it recognises the
+(`Define`, `Hypothesis`, `Root`, `Outside` are fresh-symbol steps), for 2 in every model
+(`Congruence` and `Decreases`), and for the other 11 it recognises the
 individual facts that a certificate has (`reachedCoveredT`, 30 recognisers and clause families,
 below), and leaves the rest to `TrustedFacts`. A recogniser looks at the
 terms of one fact and rebuilds, from the shapes of the clauses around it, what the template's
@@ -50,6 +49,7 @@ hold in all such models. Here each gets one value, its meaning:
 | `SameLambda` representative | the lambda's value | the rule (already a step) |
 | an invariant symbol `inv$T` declared without a body | the program's invariant of `T` (the `invariants` of the lowering witness) | `(lowering (invariants ..))` |
 | a typing symbol (`tp!k`, typing functions) | `has_type` of its value at its type, not `true` | the template's `where` meanings |
+| a Boolean function that neither the query nor the program has (`fails!3` in `(= fails!2 (fails!3 f x))`) | `false` everywhere (`Silent`) | the clauses of the steps and the facts, `Inox/Rules/Silent.lean` |
 | unconstrained symbols (`rest`, `diverges`, open typings) | the meaning their junction states (`rest` of a dispatch: true) | `(unconstrained ...)` and `OpenJunctions` |
 
 The start of an instance is the one symbol whose meaning is semantic rather than a term: it is
@@ -125,7 +125,7 @@ and `Inox/Rules/Table.lean` dispatches by kind name, as the tag table and `Steps
 | Congruence | evaluation is a function of its operands, and functions respect the equalities they're given | equality laws (below) | `congB` (kept) |
 | Outside | as now | none | kept |
 | Witness | `start` means `f1 ≠ f2` where they need a witness; under extensional equality distinct functions differ on some input, which `ws` is (a step) | extensional function values (`AppExts`, link) | `witClausesV`, `WitsV`, `WitOk` |
-| Reflexivity, Symmetry, Transitivity | `eq` means the type's equality, an equivalence relation | equality laws (below) | `reflClauses` for Reflexivity through a dispatcher (proved, no law assumed); nothing yet for Symmetry and Transitivity |
+| Reflexivity, Symmetry, Transitivity (no longer emitted: the solvers compare the values of quotients) | `eq` means the type's equality, an equivalence relation | equality laws (below) | `reflClauses` for Reflexivity through a dispatcher (proved, no law assumed); nothing yet for Symmetry and Transitivity |
 | Dispatched | `rest` means the caller is a function value not yet found; an application reached has a function value, so `rest` is true or the blocker false | none | the unconstrained-`rest` root step (kept) |
 | DispatchFailure | an application dispatched to a lambda evaluates its body, so it fails iff the body does | none | `closFailClauses`, `lamClauses` (their failure half) |
 | SameLambda | as now (a step) | none | kept |
@@ -175,7 +175,10 @@ one more theorem with the shared hypotheses.
 
 ## Open questions
 
-1. **Equality laws (decided: a stated condition `EqLaws P`).** `RuleKernel` says "the equality rules assume that custom equalities are
+1. **Equality laws (decided: a stated condition `EqLaws P`).** This question and `EqLaws` are about
+   the certificates before quotients (`IsQuotient`), whose values the solvers compare with their own
+   equality: the three equality kinds are gone, and what the solver assumes of quotients is stated
+   in `semantics.md` (Admissible programs). `RuleKernel` said "the equality rules assume that custom equalities are
    equivalence relations, and Congruence that functions respect them. Nothing checks either."
    The semantics (`semantics.md`, Equality) calls the sort's equality function, so nothing in the
    semantics makes it an equivalence. Reflexivity, Symmetry, Transitivity and Congruence on custom
@@ -237,79 +240,77 @@ one more theorem with the shared hypotheses.
   `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
   extra clauses `X` that hold in the intended models, and proves
   `no_agreeing_model_of_rulesITK_nf` through the rule `ruleIT`.
+- The extra clauses `X` have what is known of the calls of uninterpreted functions
+  (`typedAppsX` of `Inox/Joined/AppResults.lean`): their results are of the types of their results,
+  refinements included, unless the typing of an argument fails.
+  - The calls are those of the starts and of the facts, and those that the clauses only name, where
+    evaluation goes through them (`stepCalls` of `Inox/Rules/StepCalls.lean`).
+  - The typings of the arguments follow from the typing symbols that the clauses call
+    (`symRefs` of `Inox/TypedTerms/Symbols.lean`): those of the types of scalars, of sets, maps and
+    tuples of them (`collTy`), and of datatypes of integers, Booleans and such datatypes. A type with a
+    real has none: a real of the models needs not be a fraction, and the graph says nothing of the others.
+- `Inox/Rules/Silent.lean`: the models are those that also read as `false` the Boolean functions that
+  the query doesn't constrain, such as the ones that say where the applications of an uninterpreted
+  function fail. So a definition that calls such a function doesn't fail where its call has a value.
+  `exists_silent` changes a model of the query to one of these, and `silentClauses` are what they
+  add to the entailment of the facts (`silentX` in `rulesCheck`).
 
-### Next: Unfold of lambda applications
+### The rules about lambdas (`Inox/Rules/LamRule.lean`, `Inox/Certify/Lambdas.lean`)
 
-What the corpus trusts now is mostly Unfold facts of lambda templates. In tip Closures2.scala-2,
-177 of the 187 trusted facts are `(=> start (= (dyn λ x) body))` (tag `lambda body`) and the
-conditions of the `assume`s of such bodies (tag `assume holds`). The lambdas' equations are in
-`r.lambdas`, but `lamsOf r` keeps none of them:
+The dispatcher of a function type applies a function value that the script knows only by its code.
+What a rule needs of a code is what its applications do, which `LamCode` states of a lambda of the
+query with its parameters, its body and the variables that it captures:
 
-- in the reading without hints of function values, no signature is a dispatcher (`app = false`),
-  so the codes are integers that nothing relates to closures;
-- 8 of the 11 codes are not variables of the query: they are closures that the bodies of the
-  program create, which `LamClos` (a variable of `Γ` that is a closure) can't state;
-- bodies that apply function values read as calls of the dispatcher, which `infer` and `tr` don't
-  type.
+| Rule | What it needs of the code | Theorem |
+|---|---|---|
+| Unfold of an application, and the conditions of the `assume`s of the body | the applications of the code run the body (`LamCode.Runs`) | `lamCode_runs` |
+| DispatchFailure | they fail exactly where the body does (`LamCode.FailsAs`) | `lamCode_failsAs` |
+| LambdaEquality, equal captured variables give equal lambdas | the two codes are then one (`LamsSame`) | `lamCodes_same` |
+| LambdaEquality, the lambdas are compared by their closures | equal codes have equal captured variables (`LamsApart`) | false in general, see below |
 
-The lemma to prove instead: a code symbol of a lambda template means the code (`funCode`) of the
-closure that evaluation creates at the lambda's site. In the models where the calls agree, the
-dispatcher at that code is the application of the closure (`CallsOk`, its dispatcher part). So
-where the template's start holds, which means the application is reached and gives a value, its
-body clause holds, and so do the conditions of the `assume`s that the body evaluates on the way.
-This needs the meaning of the code symbols as a step meaning (`Means.lean`), and the dispatcher
-model of function values (the intended dispatchers), which another thread proves.
+`lamCodesOf` computes the lambdas of an input whose codes the link relates to the script, and
+`lamTab_means` shows that they have these properties in every intended model of the linked program,
+at parameters, results and captured variables of any type. `holds_lamFactsB` concludes that every
+fact that `lamFactsB` covers holds, and the list of rules of an input (`coveredITExt`) has it.
+Nothing is assumed of the graph of function values.
 
-#### Status of the lambda Unfold work (lambda-code-closures)
+The link reads a function value of the query in one of two ways, as an integer code or as a closure
+that applies the graph (`mkClo`), and the theorems are of both (`Inox/Joined/LamRuns.lean`).
 
-`lamsOf` and the `clos*Clauses` now prove the body clauses of the lambdas created by the query
-itself, including bodies that apply other lambdas (`lamApp`), lambdas whose codes are variables of
-the query (`LamCap`: such a variable is the value of its lambda), bit-vector arguments and
-function-valued fields. On tip Closures2.scala-2 this leaves 55 uncovered facts (from 187), on
-Closures2.scala-3 93 (from 189). What remains is one gap, seen two ways:
+What is false, and what the checks ask instead:
 
-- lambdas created by function bodies (`diff`, `intersection` in Closures2-2: `lambda!7`, `lambda!9`,
-  made by the `Unfold` steps of those functions), whose bodies read the arguments of the instance
-  (`lt!1`, `(intersection!0!0 lt!1 …)`);
-- applications of function values reached through fields of sets (`(f!55 set123)` in
-  Closures2-3).
+- **The lowered body may have a value where the body of the input has none.** The lowering of
+  `let x = 1 / 0 in y` is `y`. `reflB` (`Inox/Joined/Reflect.lean`) checks that each part of the body
+  that can have no value is read by the lowered body, so that the two fail together.
+- **An application to an integer that is the code of no function value fails**, where the body may
+  ignore its argument. The rule of failures is for arguments of types without function values
+  (`lamArgsB`, `Inox/Joined/ArgKinds.lean`): the primitive types, tuples, and datatypes, recursive
+  ones included.
+- **Different lambdas may have one code.** `y => y + 1` and `y => 1 + y` are one function, so a graph
+  may answer them alike. The rule that compares lambdas by their closures is `lamApartRule`, a rule of
+  its own with `LamsApart` as its premise.
 
-Both apply a function value that the SMT side knows only by its code. A code says nothing of how
-its value applies unless the coding does: under the extensional coding equal codes apply alike
-(`Inox/Extensional.lean`), under the classes coding equal codes are equivalent closures, which
-apply alike only by a version of `apply_respects` (`Inox/Equivalent.lean`) for `fapply`.
+The table starts from every lambda equation of the certificate (`lamEqs`), whether the query reads
+the code of the lambda as an integer or as a function value.
 
-The plan, by the meanings of `Inox/Rules/Means.lean`:
+**The lambdas that the bodies of functions create.** The value of such a lambda is that of a function
+symbol at the values that it captures, which are the arguments of an instance of the function
+(`liftCodesOf`). They have the same properties, by the same theorems, at any captured terms that
+stand for values of the input (`capTermB`). For a captured function value this is a condition: the
+term is an integer of the script, an integer that no function value has as its code is possible, and
+the applications of a lambda that captures it are then not those of its body. The check takes
 
-1. `AppInj`: function values of a dispatcher's type with equal codes have the same results under
-   `fapply`, a named hypothesis needed only where these clauses are used; it holds of the
-   extensional coding. (Later: discharge it for the classes coding by porting `apply_respects`.)
-2. The start of a lambda-application template means that the application is reached and gives a
-   value (`callMeans` already reads dispatcher applications: `Called` takes `SRes`'s `fapply`
-   case); `enablesSemB` must see the application through the equalities that make its callee a
-   code (`lt!0 = diff(…) = fun1(lambda!7, …)`).
-3. The code symbols that a step makes mean the codes of the closures that evaluation creates at
-   the lambda's site, with the instance's arguments for the function's parameters.
-4. Under its start, a body clause holds: the application gives a value, by `AppInj` the closure of
-   the site gives it, and its body, read with the instance's arguments in place of the parameters
-   (a substitution lemma), has that value in the model.
+- the variables of function values of the input, and of the lambdas that the link knows
+  (`capCodeB`);
+- calls of functions of the input that always give a value (`classOf`, `Inox/Joined/Valued.lean`),
+  such as a composition of functions, at arguments that it takes. A call that may give no value is
+  excluded, since the script says nothing of such a call;
+- constants that a step of the certificate defines as such a term, such as another lambda that the
+  same body creates. The rules ask for these definitions as a guard of the lambda.
 
-#### The lemmas of the lambda rules (`Inox/Rules/LamUnfold.lean`)
-
-Each lemma says that the clause of its rule holds in a model where the code of each lambda is
-that of its closure (`LamAt`) and the dispatchers and failure functions are as `CallsOk` says.
-
-| Rule | Lemma | Hypotheses on the coding | Status |
-|---|---|---|---|
-| Unfold, of a lambda application | `lam_unfold` | `AppInj`: equal codes give values with equal codes | builds; `AppInj` for the classes coding is the port of `apply_respects` to `fapply` (separate thread) |
-| DispatchFailure | `lam_fails`: the failure function at the code is true iff the body has no value | none | builds |
-| Dispatched | none needed: `rest` is the unconstrained root symbol, `true` in the intended model, which makes `(=> (not rest) (not blocker))` hold | none | by meaning |
-| LambdaEquality, equal closures give equal lambdas | `lam_eq_ext` (via `ev_clo_agree`): closures of one lambda that give its free variables the same values are equivalent, so of one class | none (`FunCodes.same`) | builds |
-| LambdaEquality, intensional | `lam_eq_int` (equal codes: captured variables have values of one class), `lam_ne_int` (lambdas that don't match have different codes), in `Inox/Rules/LamEquality.lean` | `CodeSame`, proven for the coding by classes (`codeSame_classes`) | builds; rests on matches composing and reversing (`Inox/PairTrans.lean`) |
-
-`AppInj` and `CodeExt` are stated by eventual values (some fuel), the form that the codings can
-give: the extensional coding identifies closures with the same eventual values, and the classes
-coding gives equivalent, not equal, results.
+What the rules leave are the programs whose calls may give no value, since the theorems on the
+applications ask that every question of the evaluation is decided (`Decides`, `decides_total`), which
+`lamTab` takes from `R.total`.
 
 #### Steps that depend on each other (`Inox/Rules/Blocks.lean`, `Inox/Rules/Arrange.lean`)
 
@@ -329,20 +330,6 @@ coding gives equivalent, not equal, results.
 - **Equality-aware `Enables` (`Inox/Rules/CycleBlock.lean`):** `enablesEqB` closes call arguments
   under chains of equalities and bounded `Apply` congruence in `p.under b` (`eqClose`, `termEqAltsK`,
   `callEqAlts`), proved sound in `Intended G O P D S Γ env r` (`holds_enablesEqB`).
-
-#### Function-body lambda sites (`Inox/Rules/BodyLam.lean`)
-
-- `BodyLamSpec` models lambda closures created inside `Unfold` instances of an enclosing
-  function equation `fnEq ∈ funEqs r` under start literal `start` and call `call`
-  (`argTerms := smtArgs call`), binding formal parameters to `argTerms` via `CapSite.caps` while
-  outer query variables `Γ` fall back to their SMT constants via `capTerm`.
-- Under `Intended G O P D S Γ env r M`, `bodyLamSpec_env_of_start` (and
-  `bodyLamSpec_params_env_of_start`) uses `called_of_start` to recover typed semantic argument
-  values matching `argTerms`, producing environments satisfying `EnvTy`, `SiteEnvOk`,
-  `SiteTysOk`, and `CapVarsOk`.
-- `bodyLamSpecs` and `bodyCapSites0` provide computable environment-free capture-site extraction
-  (`lamCapI_skel_eq` proves `lamCapI` invariance in `site.env`), yielding `holds_bodyLamCap`
-  under `FunCodes.classes`.
 
 #### Remaining fact families (`Inox/Rules/FactRules.lean`)
 

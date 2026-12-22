@@ -133,13 +133,14 @@ theorem ev_foralls_plain (hS : SigOk D S) (hPD : ProgData D P) (hpl : PlainOn ns
     (hok : bindsPlain ns D (ps.map fun p => .Param p.1 p.2) = true) (hne : ps ≠ [])
     (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hR : ∀ p ∈ ps, smtNoReal (trT D p.2) = true)
     (hn : (ps.map Prod.fst).Nodup) (hb : HasTy D S (ps ++ Γ) b .BooleanType)
-    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType) :
+    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType)
+    (hns : partialFns P = true → ∀ m, NS G O P D m (ps ++ Γ) b) :
     QAll G O P D S Γ (ps.map fun p => .Param p.1 p.2) b := by
   simp only [bindsPlain, paramPairs_map, Bool.and_eq_true, List.all_eq_true] at hok
   obtain ⟨hsd, hok⟩ := hok
-  refine ev_foralls_of hO hS hne hB hR hn (fun env vs h => ?_) (fun env vs h => ?_) hb ih
+  refine ev_foralls_of hO hS hne hB hR hn (fun env vs h => ?_) (fun env vs h => ?_) hb ih hns
   · replace h := (params_have_types_iff hO hTW).mp h
-    clear hne hR hn hb ih hok
+    clear hne hR hn hb ih hok hns
     induction ps generalizing vs env with
     | nil => cases vs <;> simp_all [ParamsTyped]
     | cons p ps ihp =>
@@ -149,7 +150,7 @@ theorem ev_foralls_plain (hS : SigOk D S) (hPD : ProgData D P) (hpl : PlainOn ns
         exact .cons (hasV_of_has_typeC hO hTW hS.data hPD (hB p (.head _)) h.1)
           (ihp (fun q hq => hB q (.tail _ hq)) _ _ h.2)
   · refine (params_have_types_iff hO hTW).mpr ?_
-    clear hne hR hn hb ih
+    clear hne hR hn hb ih hns
     induction h generalizing env with
     | nil => trivial
     | cons h _ ihp =>
@@ -168,13 +169,13 @@ theorem pev_plain (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {pla
     (hpl : plain = true → ProgPlain D P) (hpn : PlainOn ns D P) (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {e : Expr} {pc : Bool} (h : PTy D S pc Γ e)
     (hk : quantsB (bindsOk plain ns D) e = true) :
-    ∀ n env b, EnvTy D Γ env → ftruth G O P n env e = .Ok b →
+    ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →
       ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
         VarsOk D Γ env M → __smtx_model_eval M (tr D S Γ e) = .Boolean b :=
-  pev_of hO hty hS hPD hct (fun _ _ _ hok hne hB hR hn hq hev =>
+  pev_of hO hty hS hPD hct (fun _ _ _ hok hne hB hR hn hq hev hns =>
     (Bool.or_eq_true_iff.mp hok).elim
-      (fun h => ev_foralls hO hS hPD (hpl h) hne hB hR hn hq hev)
-      (fun h => ev_foralls_plain hO hTW hS hPD hpn h hne hB hR hn hq hev)) h hk
+      (fun h => ev_foralls hO hS hPD (hpl h) hne hB hR hn hq hev hns)
+      (fun h => ev_foralls_plain hO hTW hS hPD hpn h hne hB hR hn hq hev hns)) h hk
 
 end Sound
 
