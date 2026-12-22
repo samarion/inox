@@ -2,6 +2,7 @@
 import Inox.Joined.DiffInput
 import Inox.Joined.WitVals
 import Inox.Joined.Link
+import Inox.Joined.WitLink
 
 /-!
 # Checking the extensions of an input by arguments where function values differ
@@ -246,5 +247,189 @@ theorem no_solution_withDiffs {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hEC
   rw [← addDiffs_interps] at h'
   exact no_solution_of_diffsCheck hO hR hEC hTW (by simp [IsExt, InputRead.program, hx]) ht
     (by rw [diffsCheck_interps]; exact hok) h'
+
+/-! ## Partial functions
+
+Where functions may have no value, the extension of the input is that by the arguments alone
+(`addVarsL`), whose values are where the applications of the two variables differ (`DiffAt`): one of
+them has no value and the other has one, or both have values that differ. -/
+
+/-- `diffStepCheck` of each definition, in the input extended by the arguments of those before
+it. -/
+def diffsCheckP (R : InputRead) : List DiffDef → Bool
+  | [] => true
+  | d :: ds => diffStepCheck R d && diffsCheckP (R.addVars d.ws d.Ts) ds
+
+/-- The variables of the definition `d`, as `Link.dw` has them. -/
+def DiffDef.dw (d : DiffDef) : Option (Id × Id × List Id) :=
+  match d.f, d.g with
+  | .Variable f, .Variable g => some (f, g, d.ws)
+  | _, _ => none
+
+/-- The definitions of `ds` that `diffStepCheck` takes, in the input extended by the arguments of
+those before them. -/
+def takeDiffs (R : InputRead) : List DiffDef → List DiffDef
+  | [] => []
+  | d :: ds => if diffStepCheck R d then d :: takeDiffs (R.addVars d.ws d.Ts) ds else takeDiffs R ds
+
+theorem takeDiffs_ok : ∀ (ds : List DiffDef) (R : InputRead), diffsCheckP R (takeDiffs R ds) = true
+  | [], _ => rfl
+  | d :: ds, R => by
+    unfold takeDiffs
+    split
+    · next h => simp only [diffsCheckP, h, takeDiffs_ok ds, Bool.and_self]
+    · exact takeDiffs_ok ds R
+
+/-- The definitions of the arguments of the witnesses with failures of `r`, at the link `L`: of each
+witness whose function variables are linked with variables of the input of a type of function
+values. -/
+def witDiffs (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
+  if !R.extEq then [] else
+  takeDiffs R <| ((witFsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r)
+      r.query)).filter (·.1.fail)).filterMap fun w =>
+    match L.pre w.2.2.1.1, L.pre w.2.2.2.1.1 with
+    | some f, some g => match R.vars.lookup f with
+      | some (.FunctionType Ts U) =>
+        some ⟨.Variable f, .Variable g, w.2.2.2.2.map Prod.fst, Ts, U⟩
+      | _ => none
+    | _, _ => none
+
+theorem witDiffs_ok (R : InputRead) (r : Inox.TermSteps) (L : Link) :
+    diffsCheckP R (witDiffs R r L) = true ∧ (witDiffs R r L = [] ∨ R.extEq = true) := by
+  unfold witDiffs
+  split
+  · exact ⟨rfl, .inl rfl⟩
+  · next h => exact ⟨takeDiffs_ok _ _, .inr (by simpa using h)⟩
+
+/-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
+names, and are where the function variables of the definitions differ. -/
+def Link.addWits (L : Link) (ds : List DiffDef) : Link :=
+  { L with
+    ρ := L.ρ ++ ds.flatMap fun d => d.ws.map fun w => (w, w)
+    dw := ds.filterMap DiffDef.dw }
+
+theorem diffsOkP_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :
+    ∀ (ds : List DiffDef) {R : InputRead}, O.TypingWF R.program → IsExt R.program →
+      diffsCheckP R ds = true → DiffsOkP O R ds
+  | [], _, _, _, _ => trivial
+  | d :: ds, R, hTW, hE, h => by
+    simp only [diffsCheckP, Bool.and_eq_true] at h
+    obtain ⟨hTs, hU, -, hlen, hfr, hfg⟩ := diffStep_of_check hO hEC hTW hE h.1
+    refine ⟨⟨hTs, hU, hlen, fun w hw => ?_, fun vs hs bs hbs => ?_⟩,
+      diffsOkP_of_check hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE h.2⟩
+    · obtain ⟨h1, h2, h3, h4, -⟩ := hfr w hw
+      exact ⟨h1, h2, h3, h4⟩
+    · obtain ⟨n, fv, gv, h1, h2, h3, h4, h5, -⟩ := hfg vs hs bs hbs
+      exact ⟨n, fv, gv, h1, h2, h3, h4, h5⟩
+
+theorem addVars_ids {R : InputRead} {ws : List Id} {Ts : List Ty} (h : ws.length = Ts.length) :
+    (R.addVars ws Ts).vars.map Prod.fst = R.vars.map Prod.fst ++ ws := by
+  simp only [InputRead.addVars, List.map_append]
+  rw [List.map_fst_zip (by omega)]
+
+theorem forall₂_zipBinds {ws : List Id} {ys : List Value} (hnd : ws.Nodup)
+    (hl : ws.length = ys.length) :
+    List.Forall₂ (fun w y => w ∈ ws ∧ lookup_var (zipBinds ws ys) w = .Ok y) ws ys := by
+  rw [List.forall₂_iff_zip]
+  exact ⟨hl, fun {w y} h => ⟨(List.of_mem_zip h).1, lookup_zipBinds hnd hl w y h⟩⟩
+
+/-- The values of the variables of the extended input are where the function variables of each
+definition differ (`DiffAt`). -/
+theorem diffsHold_at {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead} {vs xs : List Value}
+    {bs : List Binding}, diffsCheckP R ds = true → bind_all (R.vars.map Prod.fst) vs = .Ok bs →
+    DiffsHold O R ds bs xs → ∃ cs, bind_all ((R.addVarsL ds).vars.map Prod.fst) (vs ++ xs) =
+      .Ok (bs ++ cs) ∧ ∀ p ∈ ds.filterMap DiffDef.dw, DiffAt O R.program (bs ++ cs) p
+  | [], _, _, _, _, _, hbs, h => by
+    obtain rfl : _ = [] := h
+    exact ⟨[], by simpa [InputRead.addVarsL] using hbs, fun p hp => by simp at hp⟩
+  | d :: ds, R, vs, xs, bs, hc, hbs, h => by
+    simp only [diffsCheckP, Bool.and_eq_true] at hc
+    obtain ⟨ys, zs, rfl, hyl, ⟨n, fv, gv, hf, hg, hd⟩, hh⟩ := h
+    have hc1 := hc.1
+    unfold diffStepCheck at hc1
+    split at hc1
+    rotate_left
+    · cases hc1
+    next f g ef eg =>
+    simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true', decide_eq_true_eq,
+      beq_iff_eq] at hc1
+    obtain ⟨⟨⟨-, hnd⟩, hlen⟩, hfr⟩ := hc1
+    have hb1 : bind_all ((R.addVars d.ws d.Ts).vars.map Prod.fst) (vs ++ ys) =
+        .Ok (bs ++ zipBinds d.ws ys) := by
+      rw [addVars_ids hlen]
+      exact bind_all_append hbs (bind_all_zip hyl.symm)
+    obtain ⟨cs, hcs, hds⟩ := diffsHold_at ds hc.2 hb1 hh
+    refine ⟨zipBinds d.ws ys ++ cs, by simpa [InputRead.addVarsL, List.append_assoc] using hcs,
+      fun p hp => ?_⟩
+    simp only [List.filterMap_cons, DiffDef.dw, ef, eg, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · rw [ef] at hf
+      rw [eg] at hg
+      simp only [eval, env_vars] at hf hg
+      refine ⟨fv, gv, ys, lookup_append_of_ok hf, lookup_append_of_ok hg, ?_, hd⟩
+      refine (forall₂_zipBinds hnd hyl.symm).imp fun w y ⟨hw, hl⟩ => ?_
+      have hw' : w ∉ R.vars.map Prod.fst := by
+        have := (hfr w hw).1.1.1.1.1
+        simpa using this
+      have hk := keys_bind_all hbs w hw'
+      rw [lookup_append_of_ne hk]
+      exact lookup_append_of_ok hl
+    · rw [← List.append_assoc]
+      exact hds p hp
+
+theorem addVarsL_interps (is : List Interpretation) : ∀ (ds : List DiffDef) (R : InputRead),
+    ({ R with interps := is }).addVarsL ds = { R.addVarsL ds with interps := is }
+  | [], _ => rfl
+  | d :: ds, R => addVarsL_interps is ds (R.addVars d.ws d.Ts)
+
+theorem addVarsL_program : ∀ (ds : List DiffDef) (R : InputRead),
+    (R.addVarsL ds).program = R.program
+  | [], _ => rfl
+  | d :: ds, R => addVarsL_program ds (R.addVars d.ws d.Ts)
+
+theorem interpsTyped_addVarsL {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
+    InputRead.InterpsTyped O R → InputRead.InterpsTyped O (R.addVarsL ds)
+  | [], _, h => h
+  | d :: ds, R, h => interpsTyped_addVarsL ds (R := R.addVars d.ws d.Ts) h
+
+theorem diffsCheckP_interps (is : List Interpretation) : ∀ (ds : List DiffDef) (R : InputRead),
+    diffsCheckP { R with interps := is } ds = diffsCheckP R ds
+  | [], _ => rfl
+  | d :: ds, R => by
+    have h := diffsCheckP_interps is ds (R.addVars d.ws d.Ts)
+    simp only [diffsCheckP, diffStepCheck_interps]
+    rw [← h]
+    rfl
+
+/-- An input has no solution, whatever the interpretations of its uninterpreted functions, where
+its extension by the arguments of definitions of `diffsCheckP` has none whose values are where the
+function variables of the definitions differ, in a program that compares functions by their
+values. -/
+theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
+    {R : InputRead} {L : Link} {ds : List DiffDef} (hok : diffsCheckP R ds = true)
+    (hE : ds = [] ∨ R.extEq = true)
+    (h : ∀ (is : List Interpretation), InputRead.InterpsTyped O { R.addVarsL ds with interps := is } →
+      O.TypingWF { R.addVarsL ds with interps := is }.program →
+      ∀ vs, WitFIn O { R.addVarsL ds with interps := is } (L.addWits ds) vs →
+        ¬ InputSolution O { R.addVarsL ds with interps := is } vs) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      O.TypingWF { R with interps := is }.program →
+      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
+  intro is hit hTW
+  have h' := h is (by rw [← addVarsL_interps]; exact interpsTyped_addVarsL ds hit)
+    (by rw [← addVarsL_interps, addVarsL_program]; exact hTW)
+  rcases hE with rfl | hx
+  · exact fun vs => h' vs fun bs _ p hp => by simp [Link.addWits] at hp
+  rw [← addVarsL_interps] at h'
+  have hc : diffsCheckP { R with interps := is } ds = true := by rw [diffsCheckP_interps]; exact hok
+  have hx' : IsExt ({ R with interps := is } : InputRead).program := by
+    simp [IsExt, InputRead.program, hx]
+  refine no_solution_of_addVarsL hO hEC hTW hx' (diffsOkP_of_check hO hEC ds hTW hx' hc)
+    fun vs xs bs hbs hh => h' _ fun bs' hbs' p hp => ?_
+  obtain ⟨cs, hcs, hd⟩ := diffsHold_at ds hc hbs hh
+  rw [hcs] at hbs'
+  cases hbs'
+  rw [addVarsL_program]
+  exact hd p hp
 
 end Inox.Joined

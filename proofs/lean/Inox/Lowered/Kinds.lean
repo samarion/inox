@@ -1100,6 +1100,9 @@ structure LSig where
   closures that call the function that applies their codes (`.fn`), or their codes (`.code`). The
   arguments of the calls of a constant are the variables of `lamArgs` -/
   lams : Id → Option (List Param × Expr × LK) := fun _ => none
+  /-- further lambdas whose closures each constant of `lams` names, with that of `lams`: they have
+  the same function values over the same values of the variables that they capture -/
+  lamRens : Id → List (List Param × Expr) := fun _ => []
   /-- the variables that the lambda of each constant of `lams` captures and whose values its call
   takes as arguments, each with the variable of the query that gives its value, in the order of the
   arguments of the call -/
@@ -1345,30 +1348,31 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
   | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _ _, hk | _, .rm _, hk =>
     by simp at hk
 
-/-- The codes that the function values passed to each dispatcher may have (`ct`), checked also
+/-- The codes that the function values passed to each dispatcher may have, each code for the function
+value that it stands for there (`ct`), checked also
 inside data, through the kinds of the fields of each constructor (`fk`); `plain` checks nothing,
 as by default. `wk` gives the types that the variables of the query that witness function values
 are coded at. -/
 structure DCodes where
-  ct : Id → Int → Bool
+  ct : Id → Int → Value → Bool
   fk : Id → Option (List LK)
   plain : Bool
   wk : List (Id × Ty)
 
 /-- No check of the codes. -/
-def DCodes.all : DCodes := ⟨fun _ _ => true, fun _ => none, true, []⟩
+def DCodes.all : DCodes := ⟨fun _ _ _ => true, fun _ => none, true, []⟩
 
-/-- The codes `C` of the dispatcher `h` that `CT` accepts: the codes that the function values
-passed where `h` applies them may have. -/
+/-- The codes `C` of the dispatcher `h`, for the function values that `CT` accepts them for: those
+that the function values passed where `h` applies them may have. -/
 def codesAt (CT : DCodes) (h : Id) (C : Codes) : Codes :=
-  fun j => if (CT.plain || CT.ct h j) = true then C j else none
+  fun j => (C j).map fun B v => B v ∧ (CT.plain || CT.ct h j v) = true
 
 mutual
 /-- The codes of the function values of `v`, lowered to `v'`, at the positions of the kinds of a
 dispatcher, are codes that `CT` accepts for it, through tuples and the fields of data. -/
 inductive DF (CT : DCodes) : LK → Value → Value → Prop where
   | code {h : Id} {v v' : Value}
-      (hj : ∀ ps b env j, v = .ClosureV ps b env → v' = .IntV j → CT.ct h j = true) :
+      (hj : ∀ ps b env j, v = .ClosureV ps b env → v' = .IntV j → CT.ct h j v = true) :
       DF CT (.code h) v v'
   | tuple {ks : List LK} {v v' : Value}
       (h : ∀ vs vs', v = .TupleV vs → v' = .TupleV vs' → DFs CT ks vs vs') : DF CT (.tuple ks) v v'
@@ -1454,31 +1458,34 @@ def VKs (K : Id → Option Id) (C : Codes) (ks : List LK) (vs vs' : List Value)
   | _, _, _ => False
 end
 
-/-- The codes `C1` are among the codes `C2`. -/
-def CodesLe (C1 C2 : Codes) : Prop := ∀ j B, C1 j = some B → C2 j = some B
+/-- The codes `C1` are among the codes `C2`: a code of `C1` stands for the function values that it
+does in `C2`, or for fewer. -/
+def CodesLe (C1 C2 : Codes) : Prop :=
+  ∀ j B v, C1 j = some B → B v → ∃ B', C2 j = some B' ∧ B' v
 
-theorem codesAt_le (CT : DCodes) (h : Id) (C : Codes) : CodesLe (codesAt CT h C) C := by
-  intro j B hj
-  unfold codesAt at hj
-  split at hj
-  · exact hj
-  · cases hj
+theorem codesLe_refl (C : Codes) : CodesLe C C := fun _ B _ h hb => ⟨B, h, hb⟩
+
+/-- A code that `codesAt` keeps for a function value and a dispatcher is one of `C`, that `CT`
+accepts for them. -/
+theorem codesAt_inv {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop} {v : Value}
+    (hj : codesAt CT h C j = some B) (hb : B v) :
+    (∃ B', C j = some B' ∧ B' v) ∧ (CT.plain = true ∨ CT.ct h j v = true) := by
+  obtain ⟨B', hB, rfl⟩ := Option.map_eq_some_iff.mp hj
+  exact ⟨⟨B', hB, hb.1⟩, by simpa only [Bool.or_eq_true] using hb.2⟩
+
+/-- `codesAt` keeps the codes that `CT` accepts. -/
+theorem codesAt_mk {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop} {v : Value}
+    (hj : C j = some B) (hb : B v) (hc : CT.plain = true ∨ CT.ct h j v = true) :
+    ∃ B', codesAt CT h C j = some B' ∧ B' v :=
+  ⟨fun v => B v ∧ (CT.plain || CT.ct h j v) = true, by simp only [codesAt, hj, Option.map_some],
+    hb, by simpa only [Bool.or_eq_true] using hc⟩
+
+theorem codesAt_le (CT : DCodes) (h : Id) (C : Codes) : CodesLe (codesAt CT h C) C :=
+  fun _ _ _ hj hb => (codesAt_inv hj hb).1
 
 theorem codesAt_plain {CT : DCodes} (hp : CT.plain = true) (h : Id) (C : Codes) :
     codesAt CT h C = C := by
   funext j; simp [codesAt, hp]
-
-theorem codesAt_ct {CT : DCodes} {h : Id} {j : Int} (hj : CT.ct h j = true) (C : Codes) :
-    codesAt CT h C j = C j := by
-  simp [codesAt, hj]
-
-/-- A code that `codesAt` keeps for a dispatcher, with codes checked, is one that `CT` accepts. -/
-theorem codesAt_ct_of {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop}
-    (hp : CT.plain = false) (hj : codesAt CT h C j = some B) : CT.ct h j = true := by
-  unfold codesAt at hj
-  split at hj
-  · next hc => simpa [hp] using hc
-  · cases hj
 
 /-- Kinds of values without function values, where the datatypes of `S` have fields of such
 kinds. -/
@@ -1520,7 +1527,9 @@ theorem vr_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
   | _, _, .prim h => .prim h
   | _, _, .adt h hs => .adt h (vrs_mono hle hs)
   | _, _, .tuple hs => .tuple (vrs_mono hle hs)
-  | _, _, .code h hb => .code (hle _ _ h) hb
+  | _, _, .code h hb =>
+    let ⟨_, h', hb'⟩ := hle _ _ _ h hb
+    .code h' hb'
   | _, _, .prop p p' env env' => .prop p p' env env'
   | _, _, .set he hp => .set he hp
   | _, _, .map hA hB hp hd => .map hA hB hp hd
@@ -1587,27 +1596,21 @@ theorem vk_code_clo {K : Id → Option Id} {g : Id} {ps : List Param} {b : Expr}
   cases hr with
   | prim hp => simp [IsPrim] at hp
   | @code _ _ _ j B hj hb =>
-    refine ⟨j, B, rfl, ?_, hb⟩
-    rcases hd with hp | hd
-    · simp [codesAt, hp, hj]
-    · cases hd with
-      | code hc => simp [codesAt, hc ps b env j rfl rfl, hj]
+    obtain ⟨B', hj', hb'⟩ := codesAt_mk (CT := CT) (h := g) hj hb (hd.imp_right fun hd => by
+      cases hd with
+      | code hc => exact hc ps b env j rfl rfl
       | other hc => exact absurd rfl (hc _)
-      | noClo hn => simp [has_closure] at hn
+      | noClo hn => simp [has_closure] at hn)
+    exact ⟨j, B', rfl, hj', hb'⟩
 
 /-- A closure with a code that `CT` accepts for a dispatcher is of its kind. -/
 theorem vk_code_of {K : Id → Option Id} {g : Id} {ps : List Param} {b : Expr} {env : Env}
     {j : Int} {B : Value → Prop} (hj : codesAt CT g C j = some B) (hb : B (.ClosureV ps b env)) :
     VK K C (.code g) (.ClosureV ps b env) (.IntV j) CT := by
-  refine vk_code.mpr ⟨.code (codesAt_le _ _ _ _ _ hj) hb, ?_⟩
-  cases hp : CT.plain
-  · refine .inr (.code fun ps' b' env' j' hv hv' => ?_)
-    cases hv; cases hv'
-    unfold codesAt at hj
-    split at hj
-    · next hc => simpa [hp] using hc
-    · cases hj
-  · exact .inl rfl
+  obtain ⟨⟨B', hj', hb'⟩, hc⟩ := codesAt_inv hj hb
+  refine vk_code.mpr ⟨.code hj' hb', hc.imp_right fun hc => .code fun ps' b' env' j' hv hv' => ?_⟩
+  cases hv; cases hv'
+  exact hc
 
 theorem vk_map_iff {K : Id → Option Id} {k w : EK} {A B A' B' : Ty} {xs xs' : List MapEntry}
     {d d' : Value} :
@@ -2138,6 +2141,32 @@ theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = tru
     ps = ps' := by
   simp only [paramsEq, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
   exact params_eq_of_all tyBeq_eq ps ps' h.1 h.2
+
+/-- The lambda of the parameters `ps` and the body `b` is one whose closures the constant `c`
+names, of the kind `k`: that of `LSig.lams`, or one of `LSig.lamRens`. -/
+def LSig.NamesLam (S : LSig) (c : Id) (ps : List Param) (b : Expr) (k : LK) : Prop :=
+  ∃ ps0 b0, S.lams c = some (ps0, b0, k) ∧ ((ps, b) = (ps0, b0) ∨ (ps, b) ∈ S.lamRens c)
+
+/-- The kind of the closures of a lambda that the constant `c` names (`LSig.NamesLam`). -/
+def LSig.lamOf (S : LSig) (c : Id) (ps : List Param) (b : Expr) : Option LK :=
+  (S.lams c).bind fun (ps0, b0, k) =>
+    if ((ps0, b0) :: S.lamRens c).any fun q => paramsEq 1000 ps q.1 && exprEq 1000 b q.2 then
+      some k
+    else none
+
+theorem LSig.lamOf_spec {S : LSig} {c : Id} {ps : List Param} {b : Expr} {k : LK}
+    (h : S.lamOf c ps b = some k) : S.NamesLam c ps b k := by
+  obtain ⟨⟨ps0, b0, k0⟩, hl, h⟩ := Option.bind_eq_some_iff.mp h
+  dsimp only at h
+  split at h
+  · next ha =>
+    cases h
+    obtain ⟨⟨ps', b'⟩, hm, he⟩ := List.any_eq_true.mp ha
+    simp only [Bool.and_eq_true] at he
+    cases paramsEq_eq he.1
+    cases exprEq_eq _ _ _ he.2
+    exact ⟨ps0, b0, hl, by simpa using hm⟩
+  · cases h
 
 /-- The types `Ts` and `Ts'` are the same, position by position. -/
 def tysEqB (Ts Ts' : List Ty) : Bool := tysBeq Ts Ts'

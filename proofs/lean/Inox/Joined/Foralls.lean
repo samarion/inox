@@ -3826,7 +3826,20 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- with them through the graphs of their variables of the query
   let lamsC := F.lams.filter fun (y, _, _) => Γt.lookup y matches some .IntegerType
   let lamsF := F.lams.filter fun (y, _, _) => !(Γt.lookup y matches some .IntegerType)
-  let ψc := if lamsC.isEmpty && F.lfs.isEmpty then [] else R.vars.filterMap fun (x, T) =>
+  -- the lambdas of the bodies of functions that the certificate lifts to functions of Logos of the
+  -- parameters that they capture, with these parameters and their types
+  let paramOf (y : Id) : Option (Id × Ty) := L.φ.findSome? fun (f, g) =>
+    match lookup_fun R.funs f, r.equations.find? fun e => (sigOf e).name == g with
+    | .Ok (.FunDef _ [] ps pts _ _), some e =>
+      (((sigOf e).params.map Prod.fst).zip (ps.zip (erase_all pts))).lookup y
+    | _, _ => none
+  let lamsL : List (Id × List Param × Expr × List (Id × Ty)) := F.lfs.foldl (fun acc (c, ps, b, ys) =>
+    if acc.any (·.1 == c) || !(freeSigs r).any (fun s => s.name == c && !s.app && !s.fail &&
+        (s.ret matches .IntegerType)) then acc
+    else match ys.mapM paramOf with
+      | some xs => acc ++ [(c, ps, b, xs)]
+      | none => acc) []
+  let ψc := if lamsC.isEmpty && lamsL.isEmpty then [] else R.vars.filterMap fun (x, T) =>
     if isFunArrow T && (L.ψ.lookup x).isNone then
       (L.ρ.lookup x).bind fun y =>
         if Γt.lookup y matches some .IntegerType then some (x, fnGraph y) else none
@@ -3916,13 +3929,23 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- graphs of their own, one for each type without refinements, which only they apply
   -- the lambdas without captures of the bodies of functions without type parameters are
   -- compared in the same way, under names of their own
+  let same (ps : List Param) (b : Expr) (ps' : List Param) (b' : Expr) : Bool :=
+    Inox.Lowered.paramsEq 1000 ps' ps && exprEq 1000 b' b
+  -- the lifted lambdas are compared as those that the query names by integers
+  let lfL := lamsL.filterMap fun (c, ps, b, _) =>
+    if L.lf.any (·.1 == c) then none else
+    (((L.ψ.find? fun (x, g) => (fnT.lookup g).isNone &&
+        (L.xTy R x).any fun U => tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))).map
+          (·.2)).or ((wa.find? fun (_, U) =>
+        tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))).map (·.1))).map (c, ps, b, ·)
   let lamsB : List (Id × List Param × Expr × List (Id × Ty)) :=
-    (if bodyL then bodyLams L R else []).filter fun (_, ps, b, _) => (L.lm ++ lm ++ L.lc ++ lc).all fun m =>
-    !(Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2.1 b)
+    lamsL ++ (if bodyL then bodyLams L R else []).filter fun (_, ps, b, _) =>
+      (L.lm ++ lm ++ L.lc ++ lc).all (fun m => !same ps b m.2.1 m.2.2.1) &&
+        lamsL.all fun m => !same ps b m.2.1 m.2.2.1
   let (lc', wc) := lamCodeGraphs R r { L with ω, ωg, fnT, gt }
     (lamsC.map (fun (y, ps, b) => (y, ps, b, none)) ++
       lamsB.map fun (y, ps, b, xs) => (y, ps, b, some xs))
-    (L.lc.map (·.1) ++ lc.map (·.1) ++ L.lf.map (·.1))
+    (L.lc.map (·.1) ++ lc.map (·.1) ++ (L.lf ++ lfL).map (·.1))
   -- the lambdas of the bodies of functions are named by functions of Logos of their own, of the
   -- variables of the bodies that they capture, which the query doesn't have
   let lfB := lc'.filter fun (y, _) => lamsB.any (·.1 == y)
@@ -3934,14 +3957,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the fields of function values of the sorts, at their instances, are codes that the graph of
   -- their type applies
   let L := { L with ψ := L.ψ ++ fieldCodeGraphs R r { L with ω, ωg, fnT, gt, wa } }
-  -- the lambdas lifted to functions of Logos, applied to the values that they capture, are
-  -- compared in the same way
-  let lf := F.lfs.foldl (fun acc (c, ps, b) =>
-    if L.lf.any (·.1 == c) || acc.any (·.1 == c) then acc
-    else match L.ψ.find? (fun (x, g) => (fnT.lookup g).isNone &&
-        (L.xTy R x).any fun U => tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
-      | some (_, g) => acc ++ [(c, ps, b, g)]
-      | none => acc) [] ++ lfB
+  let lf := lfL ++ lfB
   -- the variables that the lambdas capture: witnesses and variables of the input, or those of the
   -- body that has the lambda
   let caps := { L with ω, ωg }.capVars Γt
@@ -3957,7 +3973,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       match (keys.lookup y).or (if L.pre y == some x then R.vars.lookup x else none) with
       | some .IntegerType | none => acc
       | some T => acc ++ [(x, T)]) acc) <|
-    (lfB.flatMap fun q => ((lamsB.lookup q.1).map (·.2.2)).getD []).foldl
+    (lf.flatMap fun q => ((lamsB.lookup q.1).map (·.2.2)).getD []).foldl
       (fun acc p => if p.2 matches .IntegerType || acc.any (·.1 == p.1) then acc
         else acc ++ [p]) []
   let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, lc := L.lc ++ lc, lf := L.lf ++ lf, la, lt, gt, fps, wa, ωg }
@@ -3970,6 +3986,13 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
     | some (_, _, xs) => xs.all fun p => capOk p.1
     | none => true
   let L : Link := { L with lf := L.lf.filter fun q => lfOk q.1 }
+  -- the lambdas that the query names by one constant, up to the names of the variables that they
+  -- bind
+  let lr := (F.lams ++ F.lfs).filter fun (y, ps, b) =>
+    (L.lm ++ (L.lc ++ L.lf)).all (fun m => m.1 != y ||
+      !(Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2.1 b)) &&
+    lrNamed L (y, ps, b)
+  let L : Link := { L with lr := L.lr ++ lr }
   -- the graphs that the query doesn't call, of types that the link doesn't lower
   let L : Link := { L with na :=
     ((L.ψ.filter fun (x, g) => !appCheckL R r L x g).map (·.2) ++
@@ -4394,8 +4417,10 @@ def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 
 /-- The code of the lambda `ps ↦ b` that the link names. -/
 def Link.lamCode (L : Link) (ps : List Param) (b : Expr) : Option Id :=
-  ((L.lm ++ L.lc).find? fun m =>
-    Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
+  let is (ps' : List Param) (b' : Expr) :=
+    Inox.Lowered.paramsEq 1000 ps' ps && Inox.Lowered.exprEq 1000 b' b
+  (((L.lm ++ L.lc).find? fun m => is m.2.1 m.2.2.1).map (·.1)).or
+    ((L.lr.find? fun m => is m.2.1 m.2.2).map (·.1))
 
 /-- An expression under the assumptions that it is printed with. -/
 def assumedBody : Expr → Expr
@@ -5063,25 +5088,34 @@ def guardOkN (R : InputRead) (r : TermSteps) (L : Link) : Nat → Expr → Bool
     | .And gs => gs.all (guardOkN R r L n)
     | _ => false
 
-/-- The expression `q'` of the query is what a proposition of the input is lowered to (`plowP`): it
-has an equality of function values, or it evaluates to what the proposition does (`evalShape`). -/
-def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+/-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
+(`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its negated
+quantifiers at their witnesses (`falseQ`), and those under bindings, where the constraints of the
+input say nothing of the variables, by `lowersCheck`. -/
+def plowR (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
   let S := L.sig R
-  let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let D := dataOf r
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  let Fk := fun (c : LetCtx) a a' k => R.extEq && fkR S R L false D (sigsR r) Γt c.Γ c.Δ a a' k
+  plowP S (letCtx S) (fun c e e' => if c.top then
+        holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final) (L.wg R)
+          L.ω (Link.exs R) 1000 e (lamSub L e')
+      else lowersCheck S 1000 c.Γ e (lamSub L e') .prim)
+    (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim ||
+      c.top && R.extEq && (Link.exs R).any (exprEq 1000 e) &&
+      falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
+      (L.gkeys R).all fun (y, _) => !occurs_free y e')
+    (boolExpr R.funs) (guardOkN R r L 4) Fk Fk 1000 ⟨L.ctx R, R.declTys, true⟩ q q'
+
+/-- The expression `q'` of the query is what a proposition of the input is lowered to (`plowR`): it
+has an equality of function values, or it evaluates to what the proposition does (`evalShape`). -/
+def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let D := dataOf r
   ((Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq ||
     !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
-  (R.query.any fun q => Inox.PropRead.isPropE q &&
-    plowP S PCtx.plain (fun _ e e' =>
-        holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
-      (fun _ e e' => lowersCheck S 1000 Γ e (lamSub L e') .prim ||
-        R.extEq && (Link.exs R).any (exprEq 1000 e) &&
-        falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' &&
-        (L.gkeys R).all fun (y, _) => !occurs_free y e')
-      (boolExpr R.funs) (guardOkN R r L 4) (fun _ => fkX R L D (sigsR r) Γt)
-      (fun _ => fkX R L D (sigsR r) Γt) 1000 Γ q q')
+  (R.query.any fun q => Inox.PropRead.isPropE q && plowR R r L q q')
 
 /-- An expression, or the one that a conditional on `true` takes. -/
 def iteTrue : Expr → Expr
@@ -5288,31 +5322,38 @@ def Link.withRefs (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let L0 := { L with ur := L.refsOf R, rf := L.φ.map Prod.fst }
   { L0 with rf := Link.rfreeOf R r (L.φ.length + 1) L0 }
 
-/-- The variable `y` of the query `Γt` is one of integers that the link gives any value
-(`queryVal` reads it from the values of skolems): no variable of the input, no witness, no lambda
-and no element of a set. -/
-def freeIntVar (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (y : Id) : Bool :=
-  (Γt.map Prod.fst).contains y && L.pre y == none && ((L.wkeys R).lookup y).isNone &&
-    (Γt.lookup y matches some .IntegerType) && (L.lc.lookup y).isNone && L.sd.all (·.2.1 != y)
+/-- The variables `ys` of the query are matched by `Γ` with variables of the input of the same names,
+whose values are lowered to theirs at the kinds `ks`. -/
+def witArgsOk (Γ : Id → Option (Expr × LK)) : List LK → List Id → Bool
+  | [], [] => true
+  | k :: ks, y :: ys => (match Γ y with
+      | some (.Variable y', k') => y' == y && Sub k' k
+      | _ => false) && witArgsOk Γ ks ys
+  | _, _ => false
 
-/-- A witness with failures whose variables `a` and `b` the link reads from variables `f` and `g`
-of the input of one type of function values of integer parameters and results of integers or
-Booleans, that the input says differ, and that the query applies through functions of the graph
-(`ψ`, `fnT`) at that type; its arguments are free variables of integers (`freeIntVar`), one for
-each parameter. -/
-def witFOk (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (w : WitF) : Bool :=
+/-- A witness with failures whose variables `a` and `b` the link reads from two variables `f` and
+`g` of the input, and whose arguments it reads from variables of the input whose values are
+arguments where the applications of `f` and `g` differ (`Link.dw`): `a` and `b` are the closures
+that apply `f` and `g` through functions of the graph, of parameters of the kinds of the arguments
+and of results of one kind whose equality the lowering keeps (`eqLK`), lowered to values of a type
+that the query compares (`eqTyCheck`). -/
+def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
+  let S := L.sig R
+  let D := dataOf r
+  let ys := w.2.2.2.2.map Prod.fst
   match L.pre w.2.2.1.1, L.pre w.2.2.2.1.1 with
-  | some f, some g =>
-    match R.vars.lookup f, R.vars.lookup g, L.ψ.lookup f, L.ψ.lookup g with
-    | some (.FunctionType Ts U), some Tg, some hf, some hg =>
-      R.extEq && tyEq 100 Tg (.FunctionType Ts U) && Ts.all (· matches .IntegerType) &&
-        intOrBool U && neqIn R f g &&
-        (Γt.map Prod.fst).contains w.2.2.1.1 && (Γt.map Prod.fst).contains w.2.2.2.1.1 &&
-        L.fnT.lookup hf == some Ts.length && L.fnT.lookup hg == some Ts.length &&
-        ((L.appTy R hf).map (tyEq 100 · (.FunctionType Ts U))).getD false &&
-        ((L.appTy R hg).map (tyEq 100 · (.FunctionType Ts U))).getD false &&
-        w.2.2.2.2.length == Ts.length && w.2.2.2.2.all (freeIntVar R L Γt ·.1)
-    | _, _, _, _ => false
+  | some f, some g => L.dw.contains (f, g, ys) &&
+    match L.ctx R f, L.ctx R g with
+    | some (.Variable a, .fn h1 n1), some (.Variable b, .fn h2 n2) =>
+      a == w.2.2.1.1 && b == w.2.2.2.1.1 &&
+      match S.apps h1, S.apps h2, L.appTy R h1, L.appTy R h2 with
+      | some (ks, k), some (ks', k'), some (.FunctionType _ U), some (.FunctionType _ U') =>
+        LK.eqBs ks' ks && LK.eqB k' k && n1 == ks.length && n2 == ks.length &&
+          eqLK S.eqSorts k && eqTyCheck D w.2.1.ret &&
+          resOk D L.μ L.τ L.τs (L.elemData R) R.fo U w.2.1.ret &&
+          resOk D L.μ L.τ L.τs (L.elemData R) R.fo U' w.2.1.ret && witArgsOk (L.ctx R) ks ys
+      | _, _, _, _ => false
+    | _, _ => false
   | _, _ => false
 
 /-- The witnesses of the reached calls that two function values differ are those of definitions
@@ -5324,9 +5365,7 @@ def witsAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       Qt.any (witDefinesAt L (L.wkeys R) Γt Qt (holdOf R r L) w.2.1.1 w.2.2.1.1 w.2.2.2.2.1
         (w.2.2.2.1.map Prod.fst))) &&
     (wits0Of r (dataOf r) Γt).all (fun w => Qt.any (witDefines L (L.wkeys R) Γt Qt (holdOf R r L) w.2.2.1)) &&
-    ((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).all (witFOk R L Γt) &&
-    decide ((((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).flatMap
-      fun w => w.2.2.2.2.map Prod.fst).Nodup)
+    ((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).all (witFOk R r L)
 
 /-- Whether the reached calls read the witnesses that two function values differ (`wit`): where
 each is that of a definition of the query that the check takes, at the link and at the link with

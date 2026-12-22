@@ -227,6 +227,9 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
 - **Lambdas.** `LSig.lams` gives the lambda that a name of the query stands for, with its kind, and
   `lamArgs` the variables that it captures, of any types. There is one rule (`Lowers.lam`) and one
   condition on the graph of the query (`LamOk`), for closed and capturing lambdas and for both kinds.
+  A name of the query may stand for several lambdas of the input that are the same up to the names
+  of the variables that they bind (`LSig.lamRens`, `Link.lr`): `Inox.Alpha.lamAlpha` compares them
+  as the semantics does, so that their closures over the same values are of one class.
 - **Types that the query leaves out.** `Link.na` lists the graphs whose applications the link
   doesn't lower, as their arguments or results are of types without a sort in the query. The function
   values of these types are still related, and can be captured, compared and passed on.
