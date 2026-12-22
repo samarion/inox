@@ -92,22 +92,22 @@ theorem arg_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     have e := hB.erased i
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [erase, hO.resolve_all, erase_all]
-    refine bag_alike hB ih hk ?_ ?_
+    refine bag_alike hB.toBaseCore ih hk ?_ ?_
     · rw [hT.1 i _ hi, e, hB.closed, e]
     · rw [hT.2.1 i _ hi, erase_enc, e]
       simp only [hO.resolve_all, erase_all, enc0, erase_enc, e]
   | set _ hk hn ih =>
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [erase]
-    exact set_alike hB ih hk (enc hn)
+    exact set_alike hB.toBaseCore ih hk (enc hn)
   | map _ _ hk hn hm ihk ihv =>
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [erase]
-    exact map_alike hB ihk ihv hk (enc hn) (enc hm)
+    exact map_alike hB.toBaseCore ihk ihv hk (enc hn) (enc hm)
   | tupleNil =>
     rw [encTy, encTys, hO.resolve, hO.resolve tys']
     simp only [hO.resolve_all, erase, erase_all]
-    exact tupleNil_alike hO
+    exact nil_alike hO
   | tupleCons _ _ iht ihr =>
     rw [encTy, encTys, hO.resolve, hO.resolve tys']
     simp only []
@@ -115,7 +115,7 @@ theorem arg_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [erase, erase_all]
     rw [encTy, hO.resolve, hO.resolve tys'] at ihr
     simp only [erase] at ihr
-    exact tupleCons_alike hO iht ihr
+    exact cons_alike hO iht ihr
 
 /-! ## The values of functions at related arguments -/
 

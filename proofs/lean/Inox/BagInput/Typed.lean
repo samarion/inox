@@ -29,7 +29,7 @@ def closedOk (ss : List ADTSort) (free : Bool) : Ty → Bool
   | .MapType K V => closedOk ss free K && closedOk ss free V
   | .TupleType Ts => closedsOk ss free Ts
   | .ADTType s args => sortOf ss s args.length && closedsOk ss free args
-  | T => readTy T
+  | T => Joined.readTy T
 /-- `closedOk` of each type. -/
 def closedsOk (ss : List ADTSort) (free : Bool) : List Ty → Bool
   | [] => true
@@ -59,7 +59,7 @@ def ctorsTyOk (cs : List Constructor) (ss : List ADTSort) : Bool :=
 
 /-- `T` is, in the environment of types `tenv`, the type `G`. -/
 inductive At (ss : List ADTSort) : List TypeBinding → Ty → Ty → Prop where
-  | prim {tenv : List TypeBinding} {T : Ty} (h : readTy T = true) : At ss tenv T T
+  | prim {tenv : List TypeBinding} {T : Ty} (h : Joined.readTy T = true) : At ss tenv T T
   | free {tenv : List TypeBinding} {a : Id} (h : lookup_type tenv a = none) :
       At ss tenv (.TypeParameter a) (.TypeParameter a)
   | bound {tenv uenv : List TypeBinding} {a b : Id} {u G : Ty}
@@ -98,7 +98,7 @@ theorem at_closed {ss : List ADTSort} {free : Bool} {tenv : List TypeBinding}
   | .StringType, _ | .RoundingModeType, _ | .FPType _ _, _ => .prim rfl
   | .BVType _ _, h => .prim (by simpa only [closedOk] using h)
   | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [closedOk, readTy] at h
+    simp [closedOk, Joined.readTy] at h
 theorem ats_closed {ss : List ADTSort} {free : Bool} {tenv : List TypeBinding}
     (hf : free = true → tenv = []) :
     ∀ Ts : List Ty, closedsOk ss free Ts = true → At ss tenv (.TupleType Ts) (.TupleType Ts)
@@ -120,7 +120,7 @@ theorem at_lookup {ss : List ADTSort} {tenv : List TypeBinding} {a : Id} :
       ∃ u G, lookup_type (bind_types tps args tenv) a = some (.TypeBinding a u tenv) ∧
         (tps.zip Gs).lookup a = some G ∧ At ss tenv u G
   | [], _, _, _, _, hm => by simp at hm
-  | b :: tps, _, _, .prim h, _, _ => by simp [readTy] at h
+  | b :: tps, _, _, .prim h, _, _ => by simp [Joined.readTy] at h
   | b :: tps, _, _, .tupleNil, hl, _ => by simp at hl
   | b :: tps, _, _, @At.tupleCons _ _ T G args Gs hT hr, hl, hm => by
     by_cases hab : a = b
@@ -173,7 +173,7 @@ refinements. -/
 theorem at_resolve (hO : O.Sound) {ss : List ADTSort} {tenv : List TypeBinding} {T G : Ty}
     (h : At ss tenv T G) : erase (O.resolve tenv T) = erase G := by
   induction h with
-  | prim h => cases ‹Ty› <;> simp_all [readTy, hO.resolve]
+  | prim h => cases ‹Ty› <;> simp_all [Joined.readTy, hO.resolve]
   | free h => rw [hO.resolve]; simp only [h]
   | bound hl _ ih => rw [hO.resolve]; simp only [hl]; exact ih
   | refine _ ih => rw [hO.resolve]; simp only [erase, ih]
@@ -276,13 +276,13 @@ theorem ofTy_at (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
       (hev.trans (at_resolve hO hT)) (nodup_of_distinct_values hO hn)
   | tupleNil =>
     intro v vars _ h
-    obtain ⟨vs, rfl, h⟩ := (has_type_tuple hO hTW).mp h
-    cases h
+    obtain ⟨vs, rfl, hvs⟩ := (has_type_tuple hO hTW).mp h
+    cases hvs
     exact .tuple .nil
   | tupleCons hT hr _ ihr =>
     intro v vars hk h
-    obtain ⟨vs, rfl, h⟩ := (has_type_tuple hO hTW).mp h
-    cases h with
+    obtain ⟨vs, rfl, hvs⟩ := (has_type_tuple hO hTW).mp h
+    cases hvs with
     | cons h1 h2 =>
     simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec] at hk
     have h2 := ihr (.TupleV _) vars (by simp only [Value.TupleV.sizeOf_spec]; omega)

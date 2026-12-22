@@ -114,55 +114,75 @@ end
 section
 variable {O : Oracle} {P : Program} {env : Env} {A B : Ty}
 
-theorem all_wf (hA : ∀ v, O.WF (.has_type P env v A)) :
-    ∀ xs, O.WF (.all_have_type P env xs A)
-  | [] => by wf_leaf
-  | x :: xs => by
-    have h1 := hA x
-    have h2 := all_wf hA xs
+theorem set_size {x : Value} {xs : List Value} (b : Ty) (h : x ∈ xs) :
+    sizeOf x < sizeOf (Value.SetV b xs) := by
+  have := List.sizeOf_lt_of_mem h
+  simp only [Value.SetV.sizeOf_spec]
+  omega
+
+theorem map_size {k w d : Value} {xs : List MapEntry} (kt vt : Ty)
+    (h : MapEntry.MapEntry k w ∈ xs) :
+    sizeOf k < sizeOf (Value.MapV kt vt xs d) ∧ sizeOf w < sizeOf (Value.MapV kt vt xs d) := by
+  have := List.sizeOf_lt_of_mem h
+  simp only [MapEntry.MapEntry.sizeOf_spec, Value.MapV.sizeOf_spec] at this ⊢
+  omega
+
+theorem default_size (d : Value) (xs : List MapEntry) (kt vt : Ty) :
+    sizeOf d < sizeOf (Value.MapV kt vt xs d) := by
+  simp only [Value.MapV.sizeOf_spec]
+  omega
+
+theorem all_wf : ∀ {xs : List Value}, (∀ x ∈ xs, O.WF (.has_type P env x A)) →
+    O.WF (.all_have_type P env xs A)
+  | [], _ => by wf_leaf
+  | x :: xs, hA => by
+    have h1 := hA x List.mem_cons_self
+    have h2 := all_wf fun y h => hA y (List.mem_cons_of_mem _ h)
     wf_of [h1, h2]
 
-theorem set_wf (hA : ∀ v, O.WF (.has_type P env v A)) (v : Value) :
+theorem set_wf {v : Value} (hA : ∀ x, sizeOf x < sizeOf v → O.WF (.has_type P env x A)) :
     O.WF (.has_type P env v (.SetType A)) := by
   cases v
   case SetV b xs =>
-    have w := all_wf hA xs
+    have w := all_wf fun x h => hA x (set_size b h)
     wf_of [w]
   all_goals wf_leaf
 
-theorem entries_wf (hA : ∀ v, O.WF (.has_type P env v A)) (hB : ∀ v, O.WF (.has_type P env v B)) :
-    ∀ xs, O.WF (.map_has_type P env xs A B)
-  | [] => by wf_leaf
-  | .MapEntry k w :: xs => by
-    have h1 := hA k
-    have h2 := hB w
-    have h3 := entries_wf hA hB xs
+theorem entries_wf : ∀ {xs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ xs →
+      O.WF (.has_type P env k A) ∧ O.WF (.has_type P env w B)) →
+    O.WF (.map_has_type P env xs A B)
+  | [], _ => by wf_leaf
+  | .MapEntry k w :: xs, h => by
+    obtain ⟨h1, h2⟩ := h k w List.mem_cons_self
+    have h3 := entries_wf fun k w hm => h k w (List.mem_cons_of_mem _ hm)
     wf_of [h1, h2, h3]
 
-theorem map_wf (hA : ∀ v, O.WF (.has_type P env v A)) (hB : ∀ v, O.WF (.has_type P env v B))
-    (v : Value) : O.WF (.has_type P env v (.MapType A B)) := by
+theorem map_wf {v : Value} (hA : ∀ x, sizeOf x < sizeOf v → O.WF (.has_type P env x A))
+    (hB : ∀ x, sizeOf x < sizeOf v → O.WF (.has_type P env x B)) :
+    O.WF (.has_type P env v (.MapType A B)) := by
   cases v
   case MapV kt vt xs d =>
-    have w := entries_wf hA hB xs
-    have wd := hB d
+    have w := entries_wf fun k w h => ⟨hA k (map_size kt vt h).1, hB w (map_size kt vt h).2⟩
+    have wd := hB d (default_size ..)
     wf_of [w, wd]
   all_goals wf_leaf
 
-theorem all_iff (hO : O.Sound) (hA : ∀ v, O.WF (.has_type P env v A)) : ∀ {xs : List Value},
-    O.all_have_type P env xs A = true ↔ ∀ x ∈ xs, O.has_type P env x A = true
-  | [] => by rw [hO.all_have_type _ _ _ _ (all_wf hA _)]; simp
-  | x :: xs => by
-    rw [hO.all_have_type _ _ _ _ (all_wf hA _)]
-    simp [all_iff hO hA]
+theorem all_iff (hO : O.Sound) : ∀ {xs : List Value}, (∀ x ∈ xs, O.WF (.has_type P env x A)) →
+    (O.all_have_type P env xs A = true ↔ ∀ x ∈ xs, O.has_type P env x A = true)
+  | [], hA => by rw [hO.all_have_type _ _ _ _ (all_wf hA)]; simp
+  | x :: xs, hA => by
+    rw [hO.all_have_type _ _ _ _ (all_wf hA)]
+    simp [all_iff hO fun y h => hA y (List.mem_cons_of_mem _ h)]
 
-theorem entries_iff (hO : O.Sound) (hA : ∀ v, O.WF (.has_type P env v A))
-    (hB : ∀ v, O.WF (.has_type P env v B)) : ∀ {xs : List MapEntry},
-    O.map_has_type P env xs A B = true ↔ ∀ k w, MapEntry.MapEntry k w ∈ xs →
-      O.has_type P env k A = true ∧ O.has_type P env w B = true
-  | [] => by rw [hO.map_has_type _ _ _ _ _ (entries_wf hA hB _)]; simp
-  | .MapEntry k w :: xs => by
-    rw [hO.map_has_type _ _ _ _ _ (entries_wf hA hB _)]
-    simp only [Bool.and_eq_true, entries_iff hO hA hB, List.mem_cons, MapEntry.MapEntry.injEq]
+theorem entries_iff (hO : O.Sound) : ∀ {xs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ xs →
+      O.WF (.has_type P env k A) ∧ O.WF (.has_type P env w B)) →
+    (O.map_has_type P env xs A B = true ↔ ∀ k w, MapEntry.MapEntry k w ∈ xs →
+      O.has_type P env k A = true ∧ O.has_type P env w B = true)
+  | [], hw => by rw [hO.map_has_type _ _ _ _ _ (entries_wf hw)]; simp
+  | .MapEntry k w :: xs, hw => by
+    rw [hO.map_has_type _ _ _ _ _ (entries_wf hw)]
+    simp only [Bool.and_eq_true, entries_iff hO fun k w hm => hw k w (List.mem_cons_of_mem _ hm),
+      List.mem_cons, MapEntry.MapEntry.injEq]
     constructor
     · rintro ⟨⟨h1, h2⟩, h⟩ k' w' (⟨rfl, rfl⟩ | hm)
       · exact ⟨h1, h2⟩
@@ -170,36 +190,76 @@ theorem entries_iff (hO : O.Sound) (hA : ∀ v, O.WF (.has_type P env v A))
     · exact fun h => ⟨h k w (.inl ⟨rfl, rfl⟩), fun k' w' hm => h k' w' (.inr hm)⟩
 
 /-- The values of a type of sets. -/
-theorem set_iff (hO : O.Sound) (hA : ∀ v, O.WF (.has_type P env v A)) {v : Value} :
+theorem set_iff (hO : O.Sound) {v : Value}
+    (hA : ∀ x, sizeOf x < sizeOf v → O.WF (.has_type P env x A)) :
     O.has_type P env v (.SetType A) = true ↔ ∃ b xs, v = .SetV b xs ∧
       erase b = erase (O.resolve (env_types env) A) ∧ (∀ x ∈ xs, O.has_type P env x A = true) ∧
       ∃ fuel, distinct_values O P fuel xs = .Ok true := by
-  rw [hO.has_type _ _ _ _ (set_wf hA v)]
+  rw [hO.has_type _ _ _ _ (set_wf hA)]
   constructor
   · intro h
     cases v <;> simp only [Bool.false_eq_true] at h
-    simp only [Bool.and_eq_true, decide_eq_true_eq, all_iff hO hA] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq,
+      all_iff hO fun x h => hA x (set_size _ h)] at h
     exact ⟨_, _, rfl, h⟩
   · rintro ⟨b, xs, rfl, h⟩
-    simpa only [Bool.and_eq_true, decide_eq_true_eq, all_iff hO hA] using h
+    simpa only [Bool.and_eq_true, decide_eq_true_eq,
+      all_iff hO fun x h => hA x (set_size _ h)] using h
+
+/-- The sets of distinct values of a type are of the type of sets of it. -/
+theorem set_det (hO : O.Sound) {b : Ty} {xs : List Value}
+    (hb : erase b = erase (O.resolve (env_types env) A))
+    (hx : ∀ x ∈ xs, O.Det (.has_type P env x A) true)
+    (hd : ∃ fuel, distinct_values O P fuel xs = .Ok true) :
+    O.Det (.has_type P env (.SetV b xs) (.SetType A)) true := by
+  have hw := fun x h => (⟨_, hx x h⟩ : O.WF (.has_type P env x A))
+  have w := all_wf hw
+  have w' : O.WF (.has_type P env (.SetV b xs) (.SetType A)) := by wf_of [w]
+  refine hO.det_true w' ?_
+  simp only [Oracle.answer]
+  rw [hO.has_type _ _ _ _ w']
+  simp only [Bool.and_eq_true, decide_eq_true_eq, all_iff hO hw]
+  exact ⟨hb, fun x h => hO.det (hx x h), hd⟩
 
 /-- The values of a type of maps. -/
-theorem map_iff (hO : O.Sound) (hA : ∀ v, O.WF (.has_type P env v A))
-    (hB : ∀ v, O.WF (.has_type P env v B)) {v : Value} :
+theorem map_iff (hO : O.Sound) {v : Value}
+    (hA : ∀ x, sizeOf x < sizeOf v → O.WF (.has_type P env x A))
+    (hB : ∀ x, sizeOf x < sizeOf v → O.WF (.has_type P env x B)) :
     O.has_type P env v (.MapType A B) = true ↔ ∃ kt vt xs d, v = .MapV kt vt xs d ∧
       erase kt = erase (O.resolve (env_types env) A) ∧
       erase vt = erase (O.resolve (env_types env) B) ∧ O.has_type P env d B = true ∧
       (∀ k w, MapEntry.MapEntry k w ∈ xs →
         O.has_type P env k A = true ∧ O.has_type P env w B = true) ∧
       ∃ fuel, distinct_values O P fuel (map_keys xs) = .Ok true := by
-  rw [hO.has_type _ _ _ _ (map_wf hA hB v)]
+  rw [hO.has_type _ _ _ _ (map_wf hA hB)]
   constructor
   · intro h
     cases v <;> simp only [Bool.false_eq_true] at h
-    simp only [Bool.and_eq_true, decide_eq_true_eq, entries_iff hO hA hB, and_assoc] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq, entries_iff hO fun k w h =>
+      ⟨hA k (map_size _ _ h).1, hB w (map_size _ _ h).2⟩, and_assoc] at h
     exact ⟨_, _, _, _, rfl, h⟩
   · rintro ⟨kt, vt, xs, d, rfl, h⟩
-    simpa only [Bool.and_eq_true, decide_eq_true_eq, entries_iff hO hA hB, and_assoc] using h
+    simpa only [Bool.and_eq_true, decide_eq_true_eq, entries_iff hO fun k w h =>
+      ⟨hA k (map_size _ _ h).1, hB w (map_size _ _ h).2⟩, and_assoc] using h
+
+/-- The maps of distinct keys of a type to values of another are of the type of maps. -/
+theorem map_det (hO : O.Sound) {kt vt : Ty} {xs : List MapEntry} {d : Value}
+    (hk : erase kt = erase (O.resolve (env_types env) A))
+    (hv : erase vt = erase (O.resolve (env_types env) B)) (hd : O.Det (.has_type P env d B) true)
+    (hx : ∀ k w, MapEntry.MapEntry k w ∈ xs →
+      O.Det (.has_type P env k A) true ∧ O.Det (.has_type P env w B) true)
+    (hn : ∃ fuel, distinct_values O P fuel (map_keys xs) = .Ok true) :
+    O.Det (.has_type P env (.MapV kt vt xs d) (.MapType A B)) true := by
+  have hw := fun k w h => (⟨⟨_, (hx k w h).1⟩, ⟨_, (hx k w h).2⟩⟩ :
+    O.WF (.has_type P env k A) ∧ O.WF (.has_type P env w B))
+  have w := entries_wf hw
+  have wd : O.WF (.has_type P env d B) := ⟨_, hd⟩
+  have w' : O.WF (.has_type P env (.MapV kt vt xs d) (.MapType A B)) := by wf_of [w, wd]
+  refine hO.det_true w' ?_
+  simp only [Oracle.answer]
+  rw [hO.has_type _ _ _ _ w']
+  simp only [Bool.and_eq_true, decide_eq_true_eq, entries_iff hO hw, and_assoc]
+  exact ⟨hk, hv, hO.det hd, fun k w h => ⟨hO.det (hx k w h).1, hO.det (hx k w h).2⟩, hn⟩
 
 end
 

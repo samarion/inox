@@ -386,7 +386,7 @@ theorem rel_value_eq_back (hB : EqBase O Ps P N R E Ko S eq b1 b2) {k : Kind}
 
 theorem rel_closure_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (k : Kind) :
     SameClosure fun v' v => Rel O P N R E T0 Ko S k v v' :=
-  fun v' v h => (rel_closure hB k v v' h).symm
+  fun v' v h => (rel_closure hB.toBaseCore k v v' h).symm
 
 /-- What the encoder makes of a term is a proposition where the term is. -/
 theorem encodes_propForm {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
@@ -992,7 +992,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     obtain ⟨_, h2⟩ := adt_arg (ite_false_inv h1) _ (.tail _ (.tail _ (.head _)))
     obtain ⟨ve', he'⟩ := adt_arg h2 _ (.head _)
     obtain ⟨ve, ee⟩ := (ihe hu).1 env env' hT hΓ fuel hfn _ he'
-    have hk : Dom (R i) ve := ⟨_, rel_bagKind hB hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
+    have hk : Dom (R i) ve := ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
     exact ⟨_, by
       simp only [fevalA, feval_bag_entriesA, feval_intA, ee,
         bag_set_eq (hB.keyS i) (xs := []) trivial hk]
@@ -1034,7 +1034,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
                 simp only [fevalA]; exact h2) _ (.head _)
               obtain ⟨ve, ee⟩ := (ihe hu).1 env env' hT hΓ fuel hfn _ he'
               exact ⟨ve, ee, fun _ =>
-                ⟨_, rel_bagKind hB hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩⟩
+                ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩⟩
             · obtain ⟨ve, ee, _⟩ := total_eval (O := O) (A := A) (fuel := fuel) hB.ctorS
                 (hs (hu.1.resolve_left (by decide))) (env := env) fun x k hx =>
                   let ⟨v, _, h1, _, h3⟩ := hΓ x k hx; ⟨v, h1, rel_ofKind h3⟩
@@ -1066,7 +1066,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     obtain ⟨vb', hb'⟩ := operand_inv hB.wrap ob hb'
     obtain ⟨vb, eb⟩ := (ihb hu).1 env env' hT hΓ fuel hfn _ hb'
     obtain ⟨ve, ee⟩ := (ihe hu).1 env env' hT hΓ fuel hfn _ he'
-    have hk : Dom (R i) ve := ⟨_, rel_bagKind hB hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
+    have hk : Dom (R i) ve := ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
     cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
     | bag _ t xs c args hxs henc hc =>
     exact ⟨_, by
@@ -1140,7 +1140,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       obtain ⟨vb, eb⟩ := (ihb hu).1 env env' hT hΓ fuel hfn _ hb'
       obtain ⟨ve, ee⟩ := (ihe hu).1 env env' hT hΓ fuel hfn _ he'
       have hk : Dom (R i) ve :=
-        ⟨_, rel_bagKind hB hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
+        ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
       cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
       | bag _ t xs c args hxs henc hc =>
       exact ⟨_, by
@@ -1318,7 +1318,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
     obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    have hr1 := (poly_tys hB hT hts).1
+    have hr1 := (poly_tys hB.toBaseCore hT hts).1
     simp only [fevalA] at hv'
     split at hv'
     · next vs' hvs' =>
@@ -1407,7 +1407,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
     obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
-    obtain ⟨_, hrS, hrP⟩ := poly_tys hB hT hts
+    obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hT hts
     obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_inv hIP hrP hv'
     obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
     have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
