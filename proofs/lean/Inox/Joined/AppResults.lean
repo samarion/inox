@@ -862,7 +862,7 @@ of the terms of the typing symbols (`symRefs`) and of the uninterpreted function
 values among the calls of `J` and among `B` (`appStep`); and those of the arguments `ws` where
 function values aren't of their types (`witRefs`). -/
 def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
-    (B : List AppTerm := []) (ls : List TRef := []) (ws : List ArgWit := []) :
+    (B : List AppTerm) (ls : List TRef) (ws : List ArgWit) :
     List (List SmtTerm × TRef) :=
   let D := dataOf r
   let A := appTermsOf D (sigsR r) J ++ B
@@ -896,7 +896,7 @@ def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
     (fun t => typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R) t ++
       (erasedLeaf R r L.tys (L.fnKindOk R) t ++
         (predLeaf (linkPredEval R r L) t ++ invLeaf R.sorts (linkPredEval R r L) t)))
-    (typedAll R r L J) ++ chosenClauses (typedScan r) ++
+    (typedAll R r L J B ls ws) ++ chosenClauses (typedScan r) ++
     ws.flatMap fun w => witTyping (dataOf r) (sigsR r) L.tys (L.fnKindOk R) w ++
       appFails R r L (appTermsOf (dataOf r) (sigsR r) J ++ B) w
 

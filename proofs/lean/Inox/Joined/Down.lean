@@ -1929,25 +1929,8 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           · next vs hvs =>
             obtain ⟨hpos, bs, hbs, hbody⟩ := Lowered.fcall_inv rfl hFS hc'
             have hE' : EnvOk G O P S.ctors C S.kinds Cd B (inlineCtx Γ ps es)
-                (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT := by
-              intro p y k' hp
-              unfold inlineCtx at hp
-              split at hp
-              · next x hx =>
-                obtain ⟨w, hw1, hw2⟩ := Lowered.zip_lookup_eval ps es hvs hbs p _ hx
-                obtain ⟨u, h1, h2, u', h3, h4⟩ := hE x y k' hp
-                simp only [fevalA, h1, Result.Ok.injEq] at hw2
-                subst hw2
-                exact ⟨_, by simpa [env_vars] using hw1, h2, u', h3, h4⟩
-              · next i hx =>
-                simp only [Option.some.injEq, Prod.mk.injEq] at hp
-                obtain ⟨rfl, rfl⟩ := hp
-                obtain ⟨w, hw1, hw2⟩ := Lowered.zip_lookup_eval ps es hvs hbs p _ hx
-                simp only [fevalA, Result.Ok.injEq] at hw2
-                subst hw2
-                exact ⟨_, by simpa [env_vars] using hw1, .int i, _, .prim rfl,
-                  fun _ _ => by simp only [fevalA]⟩
-              · cases hp
+                (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT :=
+              envOk_inline hE hvs hbs
             have hav : argVals O Ps env es = vs := argVals_eq hO h0 (by simp only [fevalA, hvs])
             have hw : ∀ p ∈ wits O Ps cg ω (Env.Env (bind_types tparams [] (env_types env)) bs) body,
                 WitL S.ctors C env' p cg ω CT := by

@@ -799,7 +799,7 @@ def readWitnesses (certificate : Sexp) (checked : Checked) : List (Id × Id) :=
       else []
     | _ => []
   let witnesses := (sectionOf certificate "rules").flatMap fun
-    | .expr (.atom "Instance" :: .expr [.atom "args", .expr (.atom "counterexample" :: _)] ::
+    | .expr (.atom "Instance" :: .expr (.atom "args" :: .expr (.atom "counterexample" :: _) :: _) ::
         .expr (.atom "instance" :: .atom i :: .expr binding :: _) :: _) =>
       let binding := binding.filterMap fun | .expr [.atom a, .atom b] => some (a, b) | _ => none
       match i.toNat? with
@@ -1629,17 +1629,23 @@ theorem refChainB_kept : ∀ {T b : Ty} {rs : List (Id × Expr)}, refChainB T = 
       · cases h
 
 /-- A chain of refinements of a type of `keptTy` isn't of function values. -/
-theorem refChainB_isFnTy : ∀ {T b : Ty} {rs : List (Id × Expr)}, refChainB T = some (b, rs) →
-    isFnTy T = false
-  | T, b, rs, h => by
-    cases T with
-    | RefinementType y t p =>
-      simp only [refChainB, Option.map_eq_some_iff] at h
-      obtain ⟨⟨b', rs'⟩, h', -⟩ := h
-      exact refChainB_isFnTy h'
-    | FunctionType _ _ => simp [refChainB, keptTy] at h
-    | PiType _ _ => simp [refChainB, keptTy] at h
-    | _ => rfl
+theorem refChainB_isFnTy {T b : Ty} {rs : List (Id × Expr)} (h : refChainB T = some (b, rs)) :
+    isFnTy T = false := by
+  have key : ∀ (n : Nat) (T b : Ty) (rs : List (Id × Expr)), sizeOf T ≤ n →
+      refChainB T = some (b, rs) → isFnTy T = false := by
+    intro n
+    induction n with
+    | zero => intro T; cases T <;> simp
+    | succ n ih =>
+      intro T b rs hn h
+      cases T <;> first
+        | rfl
+        | (simp [refChainB, keptTy] at h; done)
+        | (rename_i y t p
+           simp only [refChainB, Option.map_eq_some_iff] at h
+           obtain ⟨⟨b', rs'⟩, h', -⟩ := h
+           exact ih t b' rs' (by simp at hn; omega) h')
+  exact key _ T b rs (Nat.le_refl _) h
 
 /-- The type of a typing symbol of `L.tys` for a chain of refinements of a type of `keptTy`, at the
 kind of that type. -/
@@ -1738,6 +1744,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | .Ok (.FunDef f0 tps _ _ _ _) => if f0 = f then some tps else none
     | _ => none
   urefs := L.ur
+  nf f := (L.nf.find? (·.1 == f)).map (·.2)
   rfuns f := match L.rf.contains f, L.φ.lookup f, R.sigs.lookup f with
     | true, some g, some (ks, k) =>
       some (g, (L.fpKinds f (L.instKinds R f ks k).1, (L.instKinds R f ks k).2))

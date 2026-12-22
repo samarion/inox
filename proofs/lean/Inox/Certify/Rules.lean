@@ -690,6 +690,7 @@ theorem holds_allInstCheck : TagSound allInstCheck := by
     · cases hu
     rename_i hp
     obtain ⟨A, hA, hu⟩ := List.mem_filterMap.mp hu
+    dsimp only at hu
     split at hu
     swap
     · cases hu
@@ -791,7 +792,8 @@ def freeChecks (R : InputRead) (r : TermSteps) (L : Link) : Inox.Rules.ResultChe
     else none
 
 /-- The calls that have values where their guards hold: those that the steps and the bodies of the
-lambdas give (`Inox.Rules.callsLam`, `Inox.Rules.stepCalls`), and those under total functions (`totalK`). -/
+lambdas give (`Inox.Rules.callsLam`, `Inox.Rules.stepCalls`), and those that need no step
+(`totalK`). -/
 def valuesOf (R : InputRead) (r : TermSteps) (L : Link) :
     List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm) :=
   let J0 := Inox.Rules.callsLam r (dataOf r) (sigsR r) (lamTab R r L).run
