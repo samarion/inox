@@ -98,18 +98,18 @@ open Inox.Lowered in
 mutual
 /-- The kind `k` of values of the erased type `T` whose extensional equality is the equality of the
 values that they are lowered to: codes of function values that `Fn` accepts, values of first-order
-types whose equality the lowering keeps, tuples of such values, and datatypes at the type arguments
-of `D`. -/
+types whose equality the lowering keeps, tuples of such values, and the instances of datatypes
+of `D`, with their sorts and type arguments. -/
 def xk (cs : List Constructor) (ss : List ADTSort) (E : Id → Bool) (Fn : Id → Ty → Bool)
-    (D : Id → List Ty → Bool) : LK → Ty → Bool
+    (D : Id → Id → List Ty → Bool) : LK → Ty → Bool
   | .code g, T => Fn g T
   | .tuple ks, .TupleType Ts => xks cs ss E Fn D ks Ts
-  | .data s, .ADTType s' tps => s == s' && D s tps ||
-      eqLK E (.data s) && foTy ss (foSorts cs ss) (.ADTType s' tps)
+  | .data i, .ADTType s' tps => D i s' tps ||
+      eqLK E (.data i) && foTy ss (foSorts cs ss) (.ADTType s' tps)
   | k, T => eqLK E k && foTy ss (foSorts cs ss) T
 /-- `xk` of each kind and of the type at its position. -/
 def xks (cs : List Constructor) (ss : List ADTSort) (E : Id → Bool) (Fn : Id → Ty → Bool)
-    (D : Id → List Ty → Bool) : List LK → List Ty → Bool
+    (D : Id → Id → List Ty → Bool) : List LK → List Ty → Bool
   | [], [] => true
   | k :: ks, T :: Ts => xk cs ss E Fn D k T && xks cs ss E Fn D ks Ts
   | _, _ => false
@@ -118,11 +118,11 @@ end
 open Inox.Lowered in
 /-- The datatype `s` at the type arguments `tps` has no equality of its own, and the fields of its
 constructors are of kinds and types of `xk`. -/
-def xSort (P : Program) (E : Id → Bool) (Fn : Id → Ty → Bool) (D : Id → List Ty → Bool)
+def xSort (P : Program) (E : Id → Bool) (Fn : Id → Ty → Bool) (D : Id → Id → List Ty → Bool)
     (K : Id → List Ty → Option (Id × List LK)) (s : Id) (tps : List Ty) : Bool :=
   (pCs P).all fun | .Constructor c s' _ => s' != s || (sort_equality P c).isNone &&
-    (match K c, ctorTys (pCs P) (pSs P) s tps c with
-      | some (_, _, ks), some Fs => ks.all LK.plain && xks (pCs P) (pSs P) E Fn D ks (erase_all Fs)
+    (match K c tps, ctorTys (pCs P) (pSs P) s tps c with
+      | some (_, ks), some Fs => ks.all LK.plain && xks (pCs P) (pSs P) E Fn D ks (erase_all Fs)
       | _, _ => false)
 
 end Inox.Joined

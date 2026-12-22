@@ -48,11 +48,11 @@ theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : I
 
 section
 variable {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {P Q : Program} {E : Id → Bool}
-  {Fn : Id → Ty → Bool} {D : Id → List Ty → Bool} {T : Id → List Ty → Option (Id × List LK)}
+  {Fn : Id → Ty → Bool} {D : Id → Id → List Ty → Bool} {T : Id → List Ty → Option (Id × List LK)}
   {Cd : Id → Value → Prop} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes}
-  (hD : ∀ s tps, D s tps = true → xSort P E Fn D T s tps = true)
-  (hfk : ∀ c, CT.fk c = (T c).map (·.2.2)) (hp : CT.plain = false)
-  (hInj : ∀ c d c', K c = some c' → K d = some c' → c = d)
+  (hD : ∀ i s tps, D i s tps = true → xSort P E Fn D T s tps = true)
+  (hfk : ∀ c tps, CT.fk c tps = (T c tps).map (·.2)) (hp : CT.plain = false)
+  (hInj : ∀ c d tps tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   (hQe : ∀ c, sort_equality Q c = none)
   (hEq : ∀ k, eqLK E k = true → EqK O P Q T Cd K C CT k)
   (hFn : ∀ g U v w v' w', Fn g U = true → TCV O P U v → TCV O P U w →
@@ -133,14 +133,14 @@ theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), 
       simp only [Value.TupleV.sizeOf_spec] at hs
       exact hl m ks Ts vs ws _ _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hx tv' tw'
         hv hw rv rw'
-    · next s s' tps =>
-      simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hx
-      rcases hx with ⟨rfl, hx⟩ | hx
+    · next i s tps =>
+      simp only [Bool.or_eq_true] at hx
+      rcases hx with hx | hx
       · -- the constructions of a datatype
-        have hf : ∀ {x x' : Value}, TCV O P (.ADTType s tps) x → Has T Cd (.data s) x →
-            VK K C (.data s) x x' CT → ∃ c c' tps' xs xs' ks Fs, x = .ADTV c tps xs ∧
-              x' = .ADTV c' tps' xs' ∧ K c = some c' ∧ sort_equality P c = none ∧
-              T c = some (s, tps, ks) ∧ ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
+        have hf : ∀ {x x' : Value}, TCV O P (.ADTType s tps) x → Has T Cd (.data i) x →
+            VK K C (.data i) x x' CT → ∃ c c' tps' xs xs' ks Fs, x = .ADTV c tps xs ∧
+              x' = .ADTV c' tps' xs' ∧ K c tps = some c' ∧ sort_equality P c = none ∧
+              T c tps = some (i, ks) ∧ ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
               xks (pCs P) (pSs P) E Fn D ks (erase_all Fs) = true ∧ TCVL O P (erase_all Fs) xs ∧
               Has T Cd (.tuple ks) (.TupleV xs) ∧ VKs K C ks xs xs' CT := by
           intro x x' tx hx' rx
@@ -150,7 +150,7 @@ theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), 
           rename_i ks
           obtain ⟨rx, hdf⟩ := vk_data.mp rx
           have hdf := hdf.resolve_left (by simp [hp])
-          have hsc := hD _ _ hx
+          have hsc := hD _ _ _ hx
           simp only [xSort, List.all_eq_true] at hsc
           obtain ⟨c0, fs, hlk⟩ : ∃ c0 fs, lookup_ctor (pCs P) c = .Ok (.Constructor c0 s fs) := by
             unfold ctorTys at hF
@@ -176,7 +176,7 @@ theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), 
               cases hc'
               exact h
             | dataNo h => exact (h c tps xs _ _ _ rfl rfl).elim
-            | other _ _ h => exact absurd rfl (h s)
+            | other _ _ h => exact absurd rfl (h i)
             | noClo h =>
               simp only [has_closure] at h
               exact dfs_noClo h (has_tuple_length hh) (vrs_length hvs)
@@ -195,7 +195,7 @@ theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), 
           simp only [dite_true, decide_true, Bool.true_and]
           exact hl m ks _ vs ws _ _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hxs tv
             tw hv hw rv rw'
-        · have : c' ≠ d' := fun h => hcd (hInj _ _ _ hK (h ▸ hK2))
+        · have : c' ≠ d' := fun h => hcd (hInj _ _ _ _ _ hK (h ▸ hK2))
           simp [this, hcd]
       · exact hfo (by simpa using hx) tv tw hv hw rv rw'
     · exact hfo hx tv tw hv hw rv rw'

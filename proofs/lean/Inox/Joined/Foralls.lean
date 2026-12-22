@@ -447,7 +447,7 @@ def chainCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (W : Id → Option (
   | _, _, [] => true
   | pre, pg, ((y, p), gi) :: rest =>
     gcheck S (fun z => if z = y then some false else none)
-      (uwctx Γ W nm ((y, k) :: ω) [.Param y .IntegerType]) (pre.filterMap (renTo y)) p
+      (uwctx Γ W S.instOf ((y, k) :: ω) [.Param y .IntegerType]) (pre.filterMap (renTo y)) p
       (unwrapGuard pg gi) &&
     chainCheck S Γ W ω k (pre ++ [(y, p)]) (pg ++ [gi]) rest
 
@@ -952,7 +952,7 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
               refine ⟨up v, by simp [pick, hv, hl, fieldKindOfTy], a, fun y' k' h => ?_⟩
               simp only [Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
-              exact ⟨c, v, vk_of_vr_df (fieldKindOfTy_plain _) b d, hl⟩
+              exact ⟨c, v, vk_of_vr_df (fieldKindOfTy_plain _ _) b d, hl⟩
             · cases hw
           · unfold wrapTyOk at hw
             split at hw
@@ -1005,7 +1005,8 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
 
 theorem envOk_uwctx {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
     {T : Id → List Ty → Option (Id × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
-    {W : Id → Option (Id × Id)} {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} :
+    {W : Id → Option (Id × Id)} {nm : Id → List Ty → Id} {ω : List (Id × Id)} {env' : Env}
+    {tys : List TypeBinding} :
     ∀ {ps : List Param} {vs : List Value} {bs vars : List Binding},
     EnvOk G O P K C T Cd B Γ (.Env tys vars) env' CT →
     bind_all (param_ids ps) vs = .Ok bs → UOk K C T Cd W nm ω (env_vars env') CT ps vs →
@@ -1071,8 +1072,8 @@ theorem tupWit_of {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
     · simp at hk
 
 theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.TypingWF Q)
-    {v : Value} {T : Ty}
-    (h : O.has_type Q E v T = true) (hk : (uwitKind S.instOf T).isSome = true) : UWitV O Q v T := by
+    {nm : Id → List Ty → Id} {v : Value} {T : Ty}
+    (h : O.has_type Q E v T = true) (hk : (uwitKind nm T).isSome = true) : UWitV O Q v T := by
   cases T with
   | ADTType s args =>
     cases args with
@@ -1088,10 +1089,11 @@ theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
     exact tupWit_of hO hTW hk h'
   | _ => exact .inl (has_witV hO h (by simpa [uwitKind] using hk))
 
-theorem tps_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (vars : List Binding) :
+theorem tps_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (vars : List Binding)
+    {nm : Id → List Ty → Id} :
     ∀ {ps : List Param} {ws : List Value} {bs : List Binding} {E : Env},
       O.params_have_types Q E ws ps = true → bind_all (param_ids ps) ws = .Ok bs →
-      ∀ y T, (ps.map pparam).lookup y = some T → (uwitKind S.instOf T).isSome = true →
+      ∀ y T, (ps.map pparam).lookup y = some T → (uwitKind nm T).isSome = true →
         ∃ v, lookup_var (append_env bs vars) y = .Ok v ∧ UWitV O Q v T
   | [], _, _, _, _, _, y, T, h, _ => by simp at h
   | .Param _ _ :: _, [], _, _, h, _, _, _, _, _ => by (rw [(hTW.so hO).params_have_types] at h <;> try twf); simp at h
@@ -1639,7 +1641,7 @@ theorem chainCheck_eval {S : LSig} {Γ : Id → Option (Expr × LK)} {W : Id →
     {tys : List TypeBinding} {vars0 : List Binding} {i : Int} (hO : O.Sound)
     (hpart : ∀ (y : Id) (p g : Expr) (as : List Expr),
       gcheck S (fun z => if z = y then some false else none)
-        (uwctx Γ W nm ((y, k) :: ω) [.Param y .IntegerType]) as p g = true →
+        (uwctx Γ W S.instOf ((y, k) :: ω) [.Param y .IntegerType]) as p g = true →
       (∀ a ∈ as, ∃ fa, feval noGraph O Ps fa
         (Env.Env tys (Binding.Binding y (.IntV i) :: vars0)) a = .Ok (.BoolV true)) →
       ∃ c N, (∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' g = .Ok c) ∧
@@ -2057,7 +2059,7 @@ theorem tup_pick {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes
   have hp1' := hp1
   rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wf (by simpa [Oracle.answer] using hp1)),
     Bool.and_eq_true] at hp1'
-  have hwv := has_uwitV hO hTW hp1'.1 (by simp [uwitKind, hks])
+  have hwv := has_uwitV (nm := S.instOf) hO hTW hp1'.1 (by simp [uwitKind, hks])
   have hwv' : WitV v (.TupleType bs) := by
     rcases hwv with hwv | ⟨s', he, _⟩
     · exact hwv
@@ -2505,7 +2507,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               rw [hux] at h1
               simp only [Option.some.injEq, Prod.mk.injEq] at h1
               obtain ⟨rfl, rfl⟩ := h1
-              exact ⟨hhas, v', vk_of_vr_df (fieldKindOfTy_plain _) hvr hdf, hl⟩
+              exact ⟨hhas, v', vk_of_vr_df (fieldKindOfTy_plain _ _) hvr hdf, hl⟩
             have hE' := envOk_uwctx (ω := ω) (ps := [Param.Param x T]) hE
               (by simpa [param_ids] using hbs) hn1
             rw [hx] at hb2
