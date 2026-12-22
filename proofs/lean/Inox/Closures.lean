@@ -379,8 +379,8 @@ theorem exts_contains_function : ∀ {vs vs' : List Value}, Exts O P S vs vs' �
     simp only [any_contains_function, ext_contains_function h, exts_contains_function hs]
 end
 
-theorem without_functions_ext : ∀ {xs xs' : List Value}, Exts O P xs xs' →
-    Exts O P (without_functions xs) (without_functions xs')
+theorem without_functions_ext : ∀ {xs xs' : List Value}, Exts O P S xs xs' →
+    Exts O P S (without_functions xs) (without_functions xs')
   | _, _, .nil => by rw [without_functions]; exact .nil
   | _, _, .cons h hs => by
     rw [without_functions, without_functions, ext_contains_function h]
@@ -2781,8 +2781,9 @@ theorem insert_stuck (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fue
   by_cases hcl : contains_function v = true
   · rw [dite_eq_left hcl] at h; cases h
   rw [dite_eq_right hcl] at h ⊢
-  rw [contains_list hO (exts_sames hO hEq hs) v, contains_elem hO (ext_same hO hEq he) xs'] at h
-  cases hc : O.set_contains P fuel xs' v' with
+  rw [contains_list hO (exts_sames hO hEq (without_functions_ext hs)) v,
+    contains_elem hO (ext_same hO hEq he) (without_functions xs')] at h
+  cases hc : O.set_contains P fuel (without_functions xs') v' with
   | Ok b => rw [hc] at h; by_cases hb : b = true <;> simp [hb] at h
   | Stuck => rfl
   | OutOfFuel => rw [hc] at h; cases h

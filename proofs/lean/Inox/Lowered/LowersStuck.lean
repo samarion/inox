@@ -715,7 +715,8 @@ theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
   unfold set_insert
   split
   · exact ⟨_, rfl, hc⟩
-  · obtain ⟨b, hb⟩ := so_contains hO hD hx hv
+  · obtain ⟨b, hb⟩ := so_contains hO hD
+      (fun x hm => hx x (mem_without_functions.mp hm).1) hv
     rw [hb]
     simp only []
     split
@@ -3580,7 +3581,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         has_setV ((both n ha).1 Bf env env' hΓ hTy fuel hfn w hw).1))
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, feval_setA, peelK_stuck (hm f hf)]⟩
     · cases hs
-  case foldSet t t' es es1' es' e T0 hok hf hT0 hTo h hf' h1 h2 hnp ih =>
+  case foldSet t t' es es1' es' A0 e T0 hok hf hT0 hTo h hf' h1 h2 hnp ih =>
     intro Bf env env' hΓ hTy fuel hfn hst
     have hins : ∀ xs0 v, (∀ x ∈ xs0, Has S.kinds Cd e x) → Has S.kinds Cd e v → ∃ ys,
         set_insert O Ps fuel xs0 v = .Ok ys ∧ ∀ y ∈ ys, Has S.kinds Cd e y :=

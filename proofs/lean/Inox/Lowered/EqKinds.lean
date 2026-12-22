@@ -10,6 +10,12 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Encoded (IsPrim)
 
+/-- Values of the kind `k` compare as their lowerings do. -/
+def EqK (O : Oracle) (Ps P : Program) (T : Id → Option (Id × List Ty × List LK))
+    (Cd : Id → Value → Prop) (K : CMap) (C : Codes) (CT : DCodes) (k : LK) : Prop :=
+  ∀ {fuel : Int} {a a' b b' : Value} {r : Bool}, Has T Cd k a → Has T Cd k b → VK K C k a a' CT →
+    VK K C k b b' CT → O.value_eq Ps fuel a b = .Ok r → O.value_eq P fuel a' b' = .Ok r
+
 /-- Primitive values compare alike in every program. -/
 theorem value_eq_prims {O : Oracle} (hO : O.Sound) {Ps P : Program} {fuel : Int} {a b : Value}
     (ha : IsPrim a = true) : O.value_eq Ps fuel a b = O.value_eq P fuel a b := by

@@ -16,13 +16,6 @@ namespace Inox.Lowered
 
 open Inox.Semantics Inox.Bridge
 
-/-- Values of the kind `k` compare as the values that they are lowered to. -/
-def KeepsEq (O : Oracle) (Ps P : Program) (S : LSig) (Cd : Id → Value → Prop) (C : Codes)
-    (CT : DCodes) (k : LK) : Prop :=
-  ∀ {fuel : Int} {a a' b b' : Value} {r : Bool}, Has S.kinds Cd k a → Has S.kinds Cd k b →
-    VK S.cmap C k a a' CT → VK S.cmap C k b b' CT → O.value_eq Ps fuel a b = .Ok r →
-    O.value_eq P fuel a' b' = .Ok r
-
 /-- The expressions of the program `Ps` have the values of those of `P` that they are lowered to
 (`Lowers`) under conditions that hold, where the graph `G` answers the free functions of `P`, and `G` answers the codes of
 the function values of `Ps`. -/
@@ -37,16 +30,16 @@ structure LinkSim (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Code
     B w → ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
     ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
       ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r'
-  eqk : ∀ k, eqLK S.eqSorts k = true → KeepsEq O Ps P S Cd C CT k
+  eqk : ∀ k, eqLK S.eqSorts S.clSorts k = true → EqK O Ps P S.kinds Cd S.cmap C CT k
   vals : ValuesOk CT S C Cd G O Ps
 
 /-- Values of the kinds whose equality the lowering keeps compare as their lowerings do, where
 `Ctors` holds. -/
-theorem keepsEq_link {O : Oracle} (hO : O.Sound) {P Ps : Program} {S : LSig} {C : Codes}
+theorem eqK_link {O : Oracle} (hO : O.Sound) {P Ps : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {CT : DCodes} (hC : Ctors Ps P S) :
-    ∀ k, eqLK S.eqSorts k = true → KeepsEq O Ps P S Cd C CT k :=
+    ∀ k, eqLK S.eqSorts S.clSorts k = true → EqK O Ps P S.kinds Cd S.cmap C CT k :=
   fun _ hk _ _ _ _ _ _ ha hb ra rb hr =>
-    eq_kept (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq hk ⟨ha, ra⟩ ⟨hb, rb⟩ hr
+    eq_kept (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.clSrc hC.noEq hk ⟨ha, ra⟩ ⟨hb, rb⟩ hr
 
 /-- The variable `x` that a lambda captures has the value `w` of the input, of the kind that `kd`
 gives `x`, and the query passes `v` for it, which `w` is lowered to at this kind. -/

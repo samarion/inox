@@ -70,7 +70,7 @@ def lamLowB (R : InputRead) (L : Link) (D : List Data) (e : Equation) (kd : Id â
             (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b
             (Inox.Bridge.bodyOf e) .prim
         | none => false)) &&
-    detK (L.sig R).eqSorts k &&
+    detK (L.sig R).eqSorts (L.sig R).clSorts k &&
     (match k with | .code h' => !L.qfTy (erase (L.dTy R h')) | _ => true) &&
     ((k matches .code _) || foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) &&
       eqTyCheck D (sigOf e).ret)

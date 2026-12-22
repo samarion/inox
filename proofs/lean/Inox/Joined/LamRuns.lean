@@ -113,9 +113,9 @@ theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decid
 
 /-- The kinds of results whose lowering is one value of Logos: that of the code of a function
 value, and those whose equality the lowering keeps. -/
-def detK (E : Id → Bool) : LK → Bool
+def detK (E F : Id → Bool) : LK → Bool
   | .code _ => true
-  | k => eqLK E k
+  | k => eqLK E F k
 
 /-- **A result is lowered to one value of Logos.** Two values of the type `T` that the value `r` of
 the kind `k` and of the first-order type `U` is lowered to, or that a function value of the kind
@@ -127,7 +127,7 @@ one. -/
 theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {S : LSig}
     {Cd : Id → Value → Prop} {CT : DCodes} (hpl : CT.plain = false)
     (hsim : LinkSim G O P R.program S (codesT O R.program cd) Cd CT) {D : List Data} (hD : DataOk D)
-    (hPD : ProgData D P) {T U : Ty} {k : LK} (hk : detK S.eqSorts k = true)
+    (hPD : ProgData D P) {T U : Ty} {k : LK} (hk : detK S.eqSorts S.clSorts k = true)
     (hct : ∀ h, k = .code h → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j')
     (hU : (∃ h, k = .code h) ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
       (erase U) = true ∧ EqTy D T)) {r a b : Value} (hr : TR O R.program (erase U) r r)
@@ -144,7 +144,7 @@ theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Prog
     rw [hct h rfl _ _ _ (codesAt_inv hj1 hb1).2 (codesAt_inv hj2 hb2).2]
   · have hv := tr_valTy_r hr
     have hnc := fo_no_closure hfo hv
-    by_cases hq : eqLK S.eqSorts k = true
+    by_cases hq : eqLK S.eqSorts S.clSorts k = true
     · have h1 := value_eq_canonD (n := 0) hO.toSoundRest hfo hv hv
       have h2 := hsim.eqk k hq hH hH ha hb h1
       rw [value_eq_hasV hD hO P hPD hE haT hbT] at h2
@@ -457,7 +457,7 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
   ctx : ∀ z e k, z ∉ param_ids ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ xs.map Prod.fst
   low : ∃ k0, Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
     (Inox.Bridge.bodyOf q.eq) k0 ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
-  det : detK (L.sig R).eqSorts k = true
+  det : detK (L.sig R).eqSorts (L.sig R).clSorts k = true
   noq : ∀ h', k = .code h' → L.qfTy (erase (L.dTy R h')) = false
   res : (∃ h', k = .code h') ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
     (erase U) = true ∧ EqTy D (sigOf q.eq).ret)

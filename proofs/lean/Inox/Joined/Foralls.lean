@@ -5674,7 +5674,7 @@ def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
       match S.apps h1, S.apps h2, L.appTy R h1, L.appTy R h2 with
       | some (ks, k), some (ks', k'), some (.FunctionType _ U), some (.FunctionType _ U') =>
         LK.eqBs ks' ks && LK.eqB k' k && n1 == ks.length && n2 == ks.length &&
-          eqLK S.eqSorts k && eqTyCheck D w.2.1.ret &&
+          eqLK S.eqSorts S.clSorts k && eqTyCheck D w.2.1.ret &&
           resOk D L.μ L.τ L.τs (L.elemData R) R.fo U w.2.1.ret &&
           resOk D L.μ L.τ L.τs (L.elemData R) R.fo U' w.2.1.ret && witArgsOk (L.ctx R) ks ys
       | _, _, _, _ => false
