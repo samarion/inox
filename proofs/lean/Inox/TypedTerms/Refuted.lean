@@ -148,7 +148,7 @@ def dropRefuted (gs : List (List SmtTerm × TRef)) : List (List SmtTerm × TRef)
   gs.map fun (G, r) => (G.filter (!refutedInt ·), r)
 
 theorem dropRefuted_ok [FunTyping] [FunCodes] (hty : Inox.Extend.LogosTyping) {D : List Data}
-    {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
+    {O : Oracle} {P : Program} {K : Inox.Lowered.CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
     (hw : model_wf M) {gs : List (List SmtTerm × TRef)} (h : GHold D O P K C CT M gs) :
     GHold D O P K C CT M (dropRefuted gs) := by
   intro G r hm

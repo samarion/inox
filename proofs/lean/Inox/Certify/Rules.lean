@@ -1076,7 +1076,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
         ∀ q ∈ lamCodeFailsOf R r L, q.FailsIn G O (linkProgram R r L) (dataOf r) (sigsR r) M) →
     (∀ M, VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (Env.Env [] bs) M →
-      Inox.TypedTerms.RefsHold (dataOf r) O R.program (L.sig R).ctors
+      Inox.TypedTerms.RefsHold (dataOf r) O R.program (L.sig R).cmap
         (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
         (lamRefs R r L)) →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -1292,7 +1292,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         ∀ q ∈ lamCodeFailsOf R r L, q.FailsIn G O (linkProgram R r L) (dataOf r) (sigsR r) M) →
     (∀ M, VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (Env.Env [] bs) M →
-      Inox.TypedTerms.RefsHold (dataOf r) O R.program (L.sig R).ctors
+      Inox.TypedTerms.RefsHold (dataOf r) O R.program (L.sig R).cmap
         (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
         (lamRefs R r L)) →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
