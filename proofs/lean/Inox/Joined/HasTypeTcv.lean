@@ -147,7 +147,7 @@ theorem tyAgree_bind_resolve (tys : List TypeBinding) :
 /-! ## Primitive values and distinct elements -/
 
 /-- A primitive value of a restricted primitive type is a value of `baseV` there. -/
-theorem baseV_of_prim {ss : List ADTSort} {v : Value} {T : Ty} (hT : HasTyOk ss T = true)
+theorem baseV_of_hasTy {ss : List ADTSort} {v : Value} {T : Ty} (hT : HasTyOk ss T = true)
     (h : prim_has_type v T = true) : baseV T v = true := by
   cases T <;> cases v <;>
     simp only [prim_has_type, baseV, value_in_range, HasTyOk, Bool.false_eq_true] at h hT ⊢
@@ -237,7 +237,7 @@ theorem env_types_bind (env : Env) (x : Id) (v : Value) :
     env_types (env_bind env x v) = env_types env := by
   cases env; rfl
 
-theorem tcvl_of_sigma {tys : List TypeBinding} {B0 : Ty} :
+theorem tcvl_of_sigmaTyped {tys : List TypeBinding} {B0 : Ty} :
     ∀ {env : Env} {vs : List Value} {ps : List Param}, env_types env = tys →
       Lowered.SigmaTyped O P env vs ps B0 → HasPsOk (pSs P) ps = true →
       HasTyOk (pSs P) B0 = true →
@@ -253,12 +253,12 @@ theorem tcvl_of_sigma {tys : List TypeBinding} {B0 : Ty} :
     simp only [HasPsOk, Bool.and_eq_true] at hps
     rw [Intended.resolveP]
     exact .cons (ih v List.mem_cons_self env t he hps.1 h.1)
-      (tcvl_of_sigma (by rw [env_types_bind, he]) h.2 hps.2 hto
+      (tcvl_of_sigmaTyped (by rw [env_types_bind, he]) h.2 hps.2 hto
         fun a ha => ih a (List.mem_cons_of_mem _ ha))
   | _, [], [], _, h, _, _, _ | _, _ :: _ :: _, [], _, h, _, _, _
   | _, [], .Param _ _ :: _, _, h, _, _, _ => by simp [Lowered.SigmaTyped] at h
 
-theorem tcvl_of_params {tenv : List TypeBinding} {σ : List (Id × Ty)} (hag : TyAgree σ tenv) :
+theorem tcvl_of_paramsTyped {tenv : List TypeBinding} {σ : List (Id × Ty)} (hag : TyAgree σ tenv) :
     ∀ {env : Env} {vs : List Value} {ps : List Param}, env_types env = tenv →
       Lowered.ParamsTyped O P env vs ps → HasPsOk (pSs P) ps = true →
       (∀ a ∈ vs, ∀ env' t, env_types env' = tenv → HasTyOk (pSs P) t = true →
@@ -271,7 +271,7 @@ theorem tcvl_of_params {tenv : List TypeBinding} {σ : List (Id × Ty)} (hag : T
     simp only [param_types, List.map_cons, erase_all]
     have := ih v List.mem_cons_self env t he hps.1 h.1
     rw [tyAgree_erase hag t] at this
-    exact .cons this (tcvl_of_params hag (by rw [env_types_bind, he]) h.2 hps.2
+    exact .cons this (tcvl_of_paramsTyped hag (by rw [env_types_bind, he]) h.2 hps.2
       fun a ha => ih a (List.mem_cons_of_mem _ ha))
   | _, [], _ :: _, _, h, _, _ | _, _ :: _, [], _, h, _, _ => by simp [Lowered.ParamsTyped] at h
 
@@ -304,11 +304,11 @@ theorem tcv_of_has_type_sz (hF : HasTyFields P) :
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | RoundingModeType =>
     rw [has_type_prim hO hTW (by simp)] at h
     unfold Intended.resolveT
-    exact .base (baseV_of_prim hT h)
+    exact .base (baseV_of_hasTy hT h)
   | BVType _ _ | FPType _ _ =>
     rw [has_type_prim hO hTW (by simp)] at h
     unfold Intended.resolveT
-    exact .base (baseV_of_prim hT h)
+    exact .base (baseV_of_hasTy hT h)
   | PropType => simp [HasTyOk] at hT
   | TypeParameter x =>
     cases hl : lookup_type (env_types env) x with
@@ -382,7 +382,7 @@ theorem tcv_of_has_type_sz (hF : HasTyFields P) :
     simp only [HasTyOk, Bool.and_eq_true] at hT
     rw [Intended.resolveT]
     simp only [erase]
-    exact .tuple (tcvl_of_sigma rfl hvs hT.1 hT.2 fun a ha env' t he ht h => by
+    exact .tuple (tcvl_of_sigmaTyped rfl hvs hT.1 hT.2 fun a ha env' t he ht h => by
       have := IH a (by have := List.sizeOf_lt_of_mem ha; simp; omega) env' t (he ▸ hE) ht h
       rwa [he] at this)
   | «ADTType» s args =>
@@ -405,7 +405,7 @@ theorem tcv_of_has_type_sz (hF : HasTyFields P) :
     have hfs := hF c c0 s fields hc
     have hE' : HasTyEnv ss (bind_types tparams args (env_types env)) :=
       hasTyEnv_bind hE tparams args hargs
-    exact tcvl_of_params (tyAgree_bind_resolve (env_types env) tparams args) rfl hp hfs
+    exact tcvl_of_paramsTyped (tyAgree_bind_resolve (env_types env) tparams args) rfl hp hfs
       fun a ha env' t he ht h => by
         have := IH a (by have := List.sizeOf_lt_of_mem ha; simp; omega) env' t
           (by rw [he]; exact hE') ht h
