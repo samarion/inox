@@ -92,7 +92,7 @@ def lamArgsB (D : List Data) (K : Id → List Ty → Option Id) (T : Id → List
 
 section
 variable {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {A : List (Id × Id)}
-  {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes}
+  {Cd : Vals} {C : Codes} {CT : DCodes}
 
 mutual
 /-- A value without function values of a kind that `backB` accepts, related by its shape, is related
@@ -136,8 +136,13 @@ end
 section
 variable [FunTyping] {D : List Data} {K : Id → List Ty → Option Id}
   {T : Id → List Ty → Option (Id × List LK)} {cs : List (Id × List Ty)} {A : List (Id × Id)}
-  {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes}
+  {Cd : Vals} {C : Codes} {CT : DCodes}
+  (hdir : ∀ p ∈ A, ∀ c tps ks, T c tps = some (p.1, ks) → ∀ vs,
+    C.rep c tps vs = vs ∧ Cd.data (.ADTV c tps vs))
 
+include hdir
+
+set_option linter.unusedSectionVars false in
 mutual
 theorem back_val (hA : dataBackB D K T cs A = true) : ∀ (w : Value) {k : LK} {U : Ty},
     backB A k U = true → HasV D w U →
@@ -166,7 +171,8 @@ theorem back_val (hA : dataBackB D K T cs A = true) : ∀ (w : Value) {k : LK} {
           simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
           obtain ⟨rfl, h4⟩ := h4
           obtain ⟨us, hH, hV, hn⟩ := back_vals hA vs h4 hvs
-          exact ⟨.ADTV c tps us, .data hT hH, .adt hK hV, by simpa [has_closure] using hn⟩
+          have hd := hdir _ (List.contains_iff_mem.mp h) _ _ _ hT us
+          exact ⟨.ADTV c tps us, .data hT hH hd.2, .adt hK (by rw [hd.1]; exact hV), by simpa [has_closure] using hn⟩
         · cases h4
     case h_12 ks Ts =>
       match w, hw with
@@ -226,7 +232,7 @@ theorem arg_back (hA : dataBackB D K T cs A = true) {k : LK} {U : Ty} {w : Value
   · obtain ⟨rfl, rfl⟩ := of_decide_eq_true h
     obtain ⟨x, rfl, hr⟩ := hasV_bv hw
     exact ⟨.BVV true _ x, .sbv hr, by simp only [VK]; exact ⟨x, rfl, rfl⟩⟩
-  · obtain ⟨v, h1, h2, h3⟩ := back_val (Cd := Cd) (C := C) hA w h hw
+  · obtain ⟨v, h1, h2, h3⟩ := back_val (Cd := Cd) (C := C) hdir hA w h hw
     exact ⟨v, h1, vk_of_back k h h1 h2 h3⟩
 
 theorem args_back (hA : dataBackB D K T cs A = true) : ∀ {ks : List LK} {Us : List Ty}
@@ -237,17 +243,20 @@ theorem args_back (hA : dataBackB D K T cs A = true) : ∀ {ks : List LK} {Us : 
   | _ :: _, [], _, h, _ => by simp [argsB] at h
   | k :: ks, U :: Us, w :: ws, h, .cons hw hws => by
     simp only [argsB, Bool.and_eq_true] at h
-    obtain ⟨v, h1, h2⟩ := arg_back (Cd := Cd) (C := C) (CT := CT) hA h.1 hw
+    obtain ⟨v, h1, h2⟩ := arg_back (Cd := Cd) (C := C) (CT := CT) hdir hA h.1 hw
     obtain ⟨vs, h3, h4⟩ := args_back hA h.2 hws
     exact ⟨v :: vs, .tupleCons h1 h3, by simp only [VKs]; exact ⟨h2, h4⟩⟩
 
+omit hdir in
 /-- **Values of the query of the types `Us` are ones that values of the input are lowered to**, for
 the kinds and types that `lamArgsB` accepts. -/
 theorem lamArgs_back {ks : List LK} {Us : List Ty} {ws : List Value}
-    (h : lamArgsB D K T cs ks Us = true) (hw : List.Forall₂ (HasV D) ws Us) :
+    (h : lamArgsB D K T cs ks Us = true)
+    (hdir : ∀ p ∈ closePairs D K T cs (D.length + 1) (kindsPairs ks Us), ∀ c tps ks',
+      T c tps = some (p.1, ks') → ∀ vs, C.rep c tps vs = vs ∧ Cd.data (.ADTV c tps vs)) (hw : List.Forall₂ (HasV D) ws Us) :
     ∃ vs, Has T Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs ws CT := by
   simp only [lamArgsB, Bool.and_eq_true] at h
-  exact args_back h.1 h.2 hw
+  exact args_back hdir h.1 h.2 hw
 
 end
 

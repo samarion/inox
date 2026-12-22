@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Clauses
 import Inox.TypedTerms.PredKinds
+import Inox.Lowered.Typed
 
 /-!
 # The kinds of datatypes
@@ -150,7 +151,7 @@ theorem cloSorts_ok (cs : List Constructor) (N : Id → List Ty → Option (Id �
 section Sound
 variable {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
-  {N : Id → List Ty → Option (Id × List LK)} {I : Id → List Ty → Id} {Cd : Id → Value → Prop}
+  {N : Id → List Ty → Option (Id × List LK)} {I : Id → List Ty → Id} {Cd : Vals}
   {atomH : List TypeBinding → Ty → LK → Bool}
 
 theorem paramsTyped_forall {P : Program} {tenv : List TypeBinding} : ∀ {bs : List Binding}
@@ -165,6 +166,7 @@ theorem paramsTyped_forall {P : Program} {tenv : List TypeBinding} : ∀ {bs : L
 include hO in
 /-- The values of the types that `dataOk` accepts are of the kinds of their instances. -/
 theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
+    (hCd : Cd.Typed O (.Program fns cs ss is fe ft))
     (hA : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
       O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) v T = true → Has N Cd k v)
     {n : Nat} {A : List (Id × List Ty)} (h : dataOk cs ss N I atomH n A = true) :
@@ -187,7 +189,7 @@ theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
       simp only [env_types] at htps hps
       rw [Intended.soundRest_resolve_all_eq hO.toSoundRest] at htps
       subst htps
-      refine .data hN ?_
+      refine .data hN ?_ (hCd _ _ _ _ _ _ hv)
       have hlt : ∀ w ∈ vs, sizeOf w < m := fun w hw => by
         have := List.sizeOf_lt_of_mem hw
         simp only [Value.ADTV.sizeOf_spec] at hm
@@ -203,7 +205,7 @@ theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
         · next s2 =>
           simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at ha
           obtain ⟨q, hq, rfl, hq2⟩ := ha
-          exact dataOk_sound hTW hA (by simpa only [dataOk, List.all_eq_true] using h) m w hl q hq
+          exact dataOk_sound hTW hCd hA (by simpa only [dataOk, List.all_eq_true] using h) m w hl q hq
             ((has_type_sameClosed hTW hq2 bs [] w).symm.trans hw)
         · cases ha
     · cases h0
@@ -211,6 +213,7 @@ theorem dataOk_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
 include hO in
 /-- The values of a type are of the kinds that `dataH` accepts for it. -/
 theorem dataH_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
+    (hCd : Cd.Typed O (.Program fns cs ss is fe ft))
     (hA : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
       O.has_type (.Program fns cs ss is fe ft) (.Env tenv bs) v T = true → Has N Cd k v)
     {n : Nat} {tenv : List TypeBinding} {T : Ty} {k : LK}
@@ -225,7 +228,7 @@ theorem dataH_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
       dsimp only at he ha
       subst he
       cases tysEqB_eq ha
-      exact dataOk_sound hO hTW hA hok _ v (Nat.lt_succ_self _) _ hq
+      exact dataOk_sound hO hTW hCd hA hok _ v (Nat.lt_succ_self _) _ hq
         ((has_type_sameClosed hTW hs bs [] v).symm.trans hv)
     · cases h
 
@@ -246,7 +249,7 @@ theorem noClo_sound {S : List Id} {A : Id → List Ty} (hS : cloOk cs N A S = tr
   | tupd _ ih =>
     simp only [noClo] at hk
     exact ih (by simpa only [noClo] using hk)
-  | data hc _ ih =>
+  | data hc _ _ ih =>
     obtain ⟨rfl, s', fs, hm⟩ := hN _ _ _ _ hc
     simp only [noClo, List.contains_iff_mem] at hk
     have := List.all_eq_true.mp (List.all_eq_true.mp hS _ hk) _ hm

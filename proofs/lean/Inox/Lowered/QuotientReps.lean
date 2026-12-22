@@ -45,7 +45,7 @@ def shapeK (σ : Id → Id) (D : Id → List Ty) : LK → Shape
 fields `F` of the constructors and the representations `Rep` of the quotients (`shape`), and the
 constructions of these representations are of the kinds of the quotients (`mem`): the chosen members
 of the classes are chosen among these, and the lowering reads values of the kinds. -/
-structure KindsOk (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
+structure RepKinds (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
     (E : Id → Bool) (D : Id → List Ty) (σ : Id → Id) (F : Id → List Ty → Option (List Shape))
     (Rep : Id → List Ty → Value → Prop) : Prop where
   shape : ∀ {s : Id} {v : Value}, E s = true → Has T Cd (.data s) v →
@@ -60,7 +60,7 @@ variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × Lis
   {Rep : Id → List Ty → Value → Prop}
 
 /-- A value of a kind whose equality is kept has the shape of the kind. -/
-theorem KindsOk.hasS (hS : KindsOk O Ps T Cd E D σ F Rep) {k : LK} {v : Value}
+theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value}
     (hk : eqKind E k = true) (h : Has T Cd k v) : HasS O Ps F Rep (shapeK σ D k) v := by
   cases h with
   | data hc h hd => exact hS.shape hk (.data hc h hd)
@@ -86,7 +86,7 @@ theorem chosenRep_own {c : Id} (h : sort_equality Ps c = none) (tps : List Ty) (
 
 /-- The chosen member of the class of a value of a quotient is a construction of a representation of
 the kind of the quotient, which isn't larger. -/
-theorem chosen_spec (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : KindsOk O Ps T Cd E D σ F Rep)
+theorem chosen_spec (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : RepKinds O Ps T Cd E D σ F Rep)
     (hL : Laws O Ps Rep)
     {c s f : Id} {tps : List Ty} {vs : List Value} (hs : E s = true)
     (hf : sort_equality Ps c = some f) (h : Has T Cd (.data s) (.ADTV c tps vs)) :
@@ -122,7 +122,7 @@ theorem chosen_spec (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : KindsOk O 
 /-- The representatives of the values of a kind whose equality is kept end: those of the values of
 quotients in a chosen member have smaller chosen members. -/
 theorem chosen_ends (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
-    (hS : KindsOk O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) : ∀ (N : Nat),
+    (hS : RepKinds O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) : ∀ (N : Nat),
       (∀ {k : LK} {v : Value}, sizeOf v < N → eqKind E k = true → Has T Cd k v →
         ∃ w, RepV (chosenRep O Ps F Rep) v w) ∧
       ∀ {ks : List LK} {vs : List Value}, (∀ v ∈ vs, sizeOf v < N) → ks.all (eqKind E) = true →
@@ -184,7 +184,7 @@ theorem repShape_spec {f : Id} {tps : List Ty} {S : Shape} {x : Value}
   · next h0 => cases h; exact h0.choose_spec x hx
   · cases h
 
-theorem repShape_some (hQ : QuotKinds Ps T E D σ) (hS : KindsOk O Ps T Cd E D σ F Rep)
+theorem repShape_some (hQ : QuotKinds Ps T E D σ) (hS : RepKinds O Ps T Cd E D σ F Rep)
     {c s f : Id} {tps : List Ty} {ks : List LK} (hf : sort_equality Ps c = some f)
     (hc : T c tps = some (s, ks)) (hs : E s = true) :
     ∃ S, repShape O Ps F Rep f tps = some S := by
@@ -209,7 +209,7 @@ abbrev LowsK (O : Oracle) (Ps : Program) (F : Id → List Ty → Option (List Sh
 mutual
 /-- A value with its representatives is its lowering to the least members of the classes. -/
 theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
-    (hS : KindsOk O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) :
+    (hS : RepKinds O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) :
     ∀ {v w : Value} {k : LK}, RepV (chosenRep O Ps F Rep) v w → eqKind E k = true →
       Has T Cd k v → LowsK O Ps F Rep v w
   | _, _, _, .leaf hl, hk, h => by
@@ -248,7 +248,7 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
         exact .quot he (.shape e1 rfl he hr (h3 p (.head _)))
     | _ => simp [eqKind] at *
 theorem lows_of_repVs (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
-    (hS : KindsOk O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) :
+    (hS : RepKinds O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) :
     ∀ {vs ws : List Value} {ks : List LK}, RepVs (chosenRep O Ps F Rep) vs ws →
       ks.all (eqKind E) = true → Has T Cd (.tuple ks) (.TupleV vs) →
         ∃ ps : List (Value × Value), ps.map (·.1) = vs ∧ ws = ps.map (·.2) ∧
@@ -269,7 +269,7 @@ end
 equivalences of the input are equivalences of the representations (`hL`), and hold of equal ones
 (`hcongr`). -/
 theorem repsOk_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
-    (hS : KindsOk O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep)
+    (hS : RepKinds O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep)
     (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x →
       Rep f tps y → Veq O Ps x y true →
         ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true))

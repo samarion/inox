@@ -1267,10 +1267,10 @@ theorem subst_eval_gen {Gs : Graph} {x : Id} {w : Expr} {fuel : Int} {env env' :
 
 /-- Where `w` has the value `vw`, an expression where the variable `x` is `vw` has the value of
 the expression where `x` is `w`. -/
-theorem subst_eval {x : Id} {w : Expr} {fuel : Int} {env : Env} {vw : Value}
-    (hw : feval noGraph O P fuel env w = .Ok vw) :
+theorem subst_eval {Gs : Graph} {x : Id} {w : Expr} {fuel : Int} {env : Env} {vw : Value}
+    (hw : feval Gs O P fuel env w = .Ok vw) :
     ∀ n e e', subst x w n e = some e' →
-      feval noGraph O P fuel (env_bind env x vw) e = feval noGraph O P fuel env e' :=
+      feval Gs O P fuel (env_bind env x vw) e = feval Gs O P fuel env e' :=
   subst_eval_gen (env_types_bind env x vw) fun y => by
     by_cases hy : y = x
     · subst hy

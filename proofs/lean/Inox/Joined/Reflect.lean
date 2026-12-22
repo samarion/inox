@@ -409,12 +409,12 @@ def reflB (S : LSig) (K : Id → Bool) (F F' : Id → Option (List Id × Expr)) 
     | _, _ => false
 
 section Sound
-variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value → Prop}
+variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {K : Id → Bool} {F F' : Id → Option (List Id × Expr)}
 
 /-- The graph `G` answers the codes of the function values that the functions of `K` apply only
 where their applications have values. -/
-def AppRefl (K : Id → Bool) (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop)
+def AppRefl (K : Id → Bool) (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Vals)
     (CT : DCodes) : Prop :=
   ∀ g ks k, S.apps g = some (ks, k) → K g = true → ∃ gg, G g = some gg ∧
     ∀ w, Cd g w → ∀ w', VK S.ctors C (.code g) w w' CT →
@@ -439,7 +439,7 @@ theorem val_uniq (hO : O.Sound) {env : Env} {a : Expr} {n m : Int} {v w : Value}
   cases h2
   rfl
 
-variable (hO : O.Sound) (hsim : LinkSim G O P Ps S C Cd CT)
+variable (hO : O.Sound) (hsim : LinkSim noGraph G O P Ps S C Cd CT)
 
 include hO hsim in
 /-- An expression and its lowering, where both have values, have values that relate. -/

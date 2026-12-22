@@ -42,7 +42,7 @@ arguments `ws` that values `xs` of the input are lowered to. -/
 theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd) {D D' : List Data}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     {F F' : Id → Option (List Id × Expr)} (hF : Defines noGraph R.program F)
     (hF' : Defines G P F') {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
@@ -101,7 +101,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     {F F' : Id → Option (List Id × Expr)} (hF : Defines noGraph R.program F)
     (hF' : Defines G P F') {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs0 : List (Id × Ty)}
@@ -135,6 +135,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
   refine ⟨ws, bs, ⟨hws, rfl, hbs⟩, ?_⟩
   obtain ⟨us, hH, hV⟩ := lamArgs_back (Cd := CodeTy O R L) (C := codesT O R.program cd)
     (CT := linkCT O cd R L) hargs
+    (fun _ _ _ _ _ _ _ => ⟨rfl, trivial⟩)
     (List.forall₂_map_right_iff.mpr hws)
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW hC hG hsim hF hF' hl hA hr hlen hj hB hcd hE hH hV hbs
   subst hinst

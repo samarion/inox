@@ -46,10 +46,16 @@ class, the least member (`Lowered/QuotientReps.lean`):
   of the keys of maps, and of datatypes that hold values of quotients.
 - `source_of_typed` (`Lowered/QuotientTypes.lean`) proves all that the lowering needs of this
   reading (`Source`) from the assumption, where what the input constructs is typed.
+- `quotKindsB` (`Lowered/QuotientCheck.lean`) checks what the lowering needs of the kinds of the
+  fields of quotients, and `withQuots` and `quotGraph` (`Lowered/QuotientSig.lean`) add the class
+  functions and the reads of the query to the signature and the graph of a link.
+- Lemmas of the link are about any graph of the input. What they need of refinements, invariants
+  and truths (`RefsOn`, `InvsOn`, `TruthOn`) is proved for the graph that answers nothing, and
+  `Joined/HeldGraph.lean` proves it of the expressions that hold for any other.
 
 The representations are of primitive values and of datatypes of these. Those with function values,
 sets, maps or tuples inside aren't lowered yet, as the equality of datatypes with such fields isn't
-kept (`eqKind`). The link (`Joined/`) doesn't give the lowering these functions yet, so it still
+kept (`eqKind`). The link (`Joined/`) doesn't use these signatures and graphs yet, so it still
 rejects programs with quotients.
 
 The full build of `Lowered/` has no `sorry`.
@@ -70,7 +76,7 @@ Equalities that `lower` rejects:
    structurally, and their lowerings (unsigned bit-vectors) are injective encodings. So adding
    `.sbv`, `.fp` and `.rm` to `eqLK` needs only one case each in `eqK_of`.
 2. **Datatypes with an equality of their own** (`sort_equality`), as the link gives the lowering no
-   functions for them. The proof covers them (see the section on quotients below).
+   functions for them. The proof covers them (see the section on quotients above).
 3. **Closures.** The semantics gets stuck on `value_eq` of closures, so `Equals` of two closures
    never evaluates and there is nothing to relate. Equality of function values is what the
    extensional forms express, and those are encoded before the lowering.

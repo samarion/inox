@@ -112,7 +112,7 @@ variable [FunTyping] [FunCodes]
 theorem vr_refPrim {O : Oracle} (hO : O.Sound) {Pw P : Program} (hTW : O.TypingWF Pw) {E : Env}
     {K : Id → List Ty → Option Id} {C : Codes} {T : Ty} {p : PK} (hT : collPrim (stripRefs T) = some p)
     {v w : Value} (hv : O.has_type P E v T = true) (hr : VR K C v w) : w = v := by
-  have h := (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hT
+  have h := (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hT
     (collPrim_hasV (D := []) hO hT (has_type_stripRefs hO hTW hv))).2
   cases p with
   | real => obtain ⟨_, _, rfl⟩ := h; cases hr; rfl
@@ -134,7 +134,7 @@ theorem set_got {O : Oracle} (hO : O.Sound) {Pw P : Program} (hTW : O.TypingWF P
   let xs := dedupTr (trV D) vs
   have hxs : ∀ x ∈ xs, HasV D x (stripRefs T) := fun x hx => (hvs x (dedupTr_sub _ hx)).1
   have hof : ∀ x ∈ xs, IsPrim x = true ∧ p.ofV x := fun x hx => by
-    have := (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hT (hxs x hx)).2
+    have := (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) hT (hxs x hx)).2
     refine ⟨?_, this⟩
     cases p with
     | real => obtain ⟨_, _, rfl⟩ := this; rfl

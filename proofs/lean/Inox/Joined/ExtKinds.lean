@@ -41,7 +41,7 @@ theorem vks_of_dfs {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} 
     simp only [VKs]
     exact ⟨vk_of_vr_df hp.1 h (.inr hd), vks_of_dfs hp.2 hs hds⟩
 
-theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
+theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → ks.length = vs.length
   | [], [], _ => rfl
   | _ :: _, _ :: _, .tupleCons _ h => by simp [has_tuple_length h]
@@ -49,9 +49,10 @@ theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : I
 section
 variable {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {P Q : Program} {E : Id → Bool}
   {Fn : Id → Ty → Bool} {D : Id → Id → List Ty → Bool} {T : Id → List Ty → Option (Id × List LK)}
-  {Cd : Id → Value → Prop} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes}
+  {Cd : Vals} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes}
   (hD : ∀ i s tps, D i s tps = true → xSort P E Fn D T s tps = true)
   (hfk : ∀ c tps, CT.fk c tps = (T c tps).map (·.2)) (hp : CT.plain = false)
+  (hrep : ∀ c, sort_equality P c = none → ∀ tps vs, C.rep c tps vs = vs ∧ CT.rep c tps vs = vs)
   (hInj : ∀ c d tps tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   (hQe : ∀ c, sort_equality Q c = none)
   (hEq : ∀ k, eqLK E k = true → EqK O P Q T Cd K C CT k)
@@ -69,7 +70,7 @@ theorem ext_value_eq {U : Ty} {v w : Value} {m : Int} (hT : FoTy P U) (hv : TCV 
   have := ext_canonD hO hEC (max (sizeOf v) (sizeOf w) + 1) U v w (by omega) (by omega) hT h1 h2
   cases h : O.ext_equal P v w <;> simp_all
 
-include hD hfk hp hInj hQe hEq hFn
+include hD hfk hp hrep hInj hQe hEq hFn
 
 /-- Two values of kinds and types of `xk` are extensionally equal exactly when the values that they
 are lowered to are equal in the query. -/
@@ -146,8 +147,8 @@ theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), 
           intro x x' tx hx' rx
           obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tx
           cases hx' with
-          | data hc hh =>
-          rename_i ks
+          | data hc hh _ =>
+          rename_i ks _
           obtain ⟨rx, hdf⟩ := vk_data.mp rx
           have hdf := hdf.resolve_left (by simp [hp])
           have hsc := hD _ _ _ hx
@@ -169,11 +170,13 @@ theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), 
           cases rx with
           | prim h => simp [Inox.Encoded.IsPrim] at h
           | @adt _ c' _ tps' _ xs' hK hvs =>
+          rw [(hrep c hq tps xs).1] at hvs
           have hds : DFs CT ks xs xs' := by
             cases hdf with
             | data hc' h =>
               rw [hfk, hc] at hc'
               cases hc'
+              rw [(hrep c hq tps xs).2] at h
               exact h
             | dataNo h => exact (h c tps xs _ _ _ rfl rfl).elim
             | other _ _ h => exact absurd rfl (h i)

@@ -2,6 +2,7 @@
 import Inox.Joined.Names
 import Inox.Joined.PurePred
 import Inox.Lowered.TypingOf
+import Inox.Lowered.Typed
 
 namespace Inox.Joined
 
@@ -491,7 +492,7 @@ theorem instTargs_nfn (L : Link) (s : Id) :
 
 section Up
 variable {O : Oracle} {R : InputRead} {L : Link} {M : List (Id × List Ty × Id)}
-  {C : Codes} {Cd : Id → Value → Prop}
+  {C : Codes} {Cd : Vals}
 
 theorem upV_prim {A : Id → List Ty} {v : Value} (h : IsPrim v = true) : upV L A v = v := by
   cases v <;> simp_all [IsPrim, upV]
@@ -716,7 +717,7 @@ theorem fieldKinds_inst (hO : O.Sound) (nm : Id → List Ty → Id) (tps : List 
 /-- The induction hypothesis of `up_field`: values of the query of smaller sizes of a sort that
 `M` matches are lowered from their `upV`, of the sort of the input at the type arguments. -/
 def UpIH (O : Oracle) (R : InputRead) (L : Link) (M : List (Id × List Ty × Id))
-    (C : Codes) (Cd : Id → Value → Prop) (Q : Program) (n : Nat) : Prop :=
+    (C : Codes) (Cd : Vals) (Q : Program) (n : Nat) : Prop :=
   ∀ v, sizeOf v < n → ∀ s Ts s' E E' args, (s, Ts, s') ∈ M →
     O.resolve_all (env_types E) args = Ts → O.has_type Q E' v (.ADTType s' []) = true →
       O.has_type R.program E (upV L L.targs v) (.ADTType s args) = true ∧
@@ -1142,7 +1143,9 @@ theorem wrap_wf {O : Oracle} (hO : O.Sound) {D : List Data} {Q : Program} (hPD :
 /-- A value of a sort of the program of Logos that its program types is lowered from its `upV`,
 which is of the sort of the input that `M` matches with it, at type arguments that resolve to
 those that `M` gives. -/
-theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true) :
+theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true)
+    (hCd : Cd.Typed O R.program)
+    (hrep : ∀ m ∈ M, ∀ c fs tps vs, lookup_ctor R.ctors c = .Ok (.Constructor c m.1 fs) → C.rep c tps vs = vs) :
     ∀ n, UpIH O R L M C Cd Q n
   | 0, _, h, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, hsz, s, Ts, s', E, E', args, hm, hres, h => by
@@ -1198,13 +1201,14 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                   rw [resolve_inst hO tps4 args (env_types E) T, hres]
                   exact this
                 obtain ⟨a, c, d, e⟩ := up_fields hO hTW hTQ (Q := .Program fns cs ss is eqs ft)
-                  (up_typed hO hTW hTQ hM n) fs fields' vs
+                  (up_typed hO hTW hTQ hM hCd hrep n) fs fields' vs
                   (.Env (bind_types tps4 args (env_types E)) []) (.Env [] [])
                   hvs (by simpa using hl) hfs'
                   (by simpa [bind_types] using hpv)
                 simp only [upV, hpre, Option.map_some, Option.getD_some]
-                refine ⟨?_, .adt (by
-                  rw [hA', ctorAt_eq hlc0, hnm]; exact hκ) c, ?_, by simp only [has_closure]; exact e⟩
+                refine and_from ?_ fun ht => ⟨.adt (by
+                  rw [hA', ctorAt_eq hlc0, hnm]; exact hκ)
+                  (by rw [hrep _ hm _ _ _ _ hlc0]; exact c), ?_, by simp only [has_closure]; exact e⟩
                 · simp only [InputRead.program] at a ⊢
                   refine hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => ?_)
                   have ha := hqa.2 _ _ (hTW.det_params hO a)
@@ -1236,7 +1240,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                     hres] at d
                   rw [hA']
                   rw [hnm]
-                  exact .data hK d
+                  exact .data hK d (hCd _ _ _ _ _ _ (hA' ▸ ht))
               · cases hcc
             · cases hcc
           · cases hsI

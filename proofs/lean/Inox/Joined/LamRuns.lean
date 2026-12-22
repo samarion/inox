@@ -89,8 +89,11 @@ theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decid
 /-! ## Values that a value is lowered to -/
 
 mutual
-/-- A value without function values is lowered to one value of Logos. -/
-theorem vr_det {K : Id → List Ty → Option Id} {C : Codes} (D : List Data) : ∀ {v a b : Value},
+/-- A value without function values is lowered to one value of Logos, where the representatives of
+values without them have none either. -/
+theorem vr_det {K : Id → List Ty → Option Id} {C : Codes}
+    (hrep : ∀ c tps vs, any_has_closure vs = false → any_has_closure (C.rep c tps vs) = false)
+    (D : List Data) : ∀ {v a b : Value},
     has_closure v = false → VR K C v a → VR K C v b → trV D a = trV D b
   | _, _, _, _, .prim h, h2 => by rw [vr_prim h2 h]
   | _, _, _, hc, .adt h hs, h2 => by
@@ -100,7 +103,7 @@ theorem vr_det {K : Id → List Ty → Option Id} {C : Codes} (D : List Data) : 
       rw [h] at h'
       cases h'
       simp only [trV]
-      have := vrs_det D (by simpa only [has_closure] using hc) hs hs'
+      have := vrs_det hrep D (hrep _ _ _ (by simpa only [has_closure] using hc)) hs hs'
       split
       · rw [trVs_eq, trVs_eq, this]
       · rfl
@@ -108,7 +111,7 @@ theorem vr_det {K : Id → List Ty → Option Id} {C : Codes} (D : List Data) : 
     cases h2 with
     | prim h => simp [IsPrim] at h
     | tuple hs' =>
-      have := vrs_det D (by simpa only [has_closure] using hc) hs hs'
+      have := vrs_det hrep D (by simpa only [has_closure] using hc) hs hs'
       simp only [trV, trVl_eq, this]
       split
       · rw [trVs_eq, trVs_eq, this]
@@ -127,12 +130,14 @@ theorem vr_det {K : Id → List Ty → Option Id} {C : Codes} (D : List Data) : 
     | prim h => simp [IsPrim] at h
     | map hA' _ _ _ => simp only [trV, ← hA, ← hA']
 /-- `vr_det` of each value. -/
-theorem vrs_det {K : Id → List Ty → Option Id} {C : Codes} (D : List Data) : ∀ {vs as bs : List Value},
+theorem vrs_det {K : Id → List Ty → Option Id} {C : Codes}
+    (hrep : ∀ c tps vs, any_has_closure vs = false → any_has_closure (C.rep c tps vs) = false)
+    (D : List Data) : ∀ {vs as bs : List Value},
     any_has_closure vs = false → VRs K C vs as → VRs K C vs bs → as.map (trV D) = bs.map (trV D)
   | _, _, _, _, .nil, .nil => rfl
   | _, _, _, hc, .cons h hs, .cons h' hs' => by
     simp only [any_has_closure, Bool.or_eq_false_iff] at hc
-    rw [List.map_cons, List.map_cons, vr_det D hc.1 h h', vrs_det D hc.2 hs hs']
+    rw [List.map_cons, List.map_cons, vr_det hrep D hc.1 h h', vrs_det hrep D hc.2 hs hs']
 end
 
 /-- The kinds of results whose lowering is one value of Logos: that of the code of a function
@@ -146,8 +151,8 @@ def detK (E : Id → Bool) : LK → Bool
 the kind `k` and of the first-order type `U` is lowered to, or that a function value of the kind
 of a dispatcher is, are the same value of Logos. -/
 theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {S : LSig}
-    {Cd : Id → Value → Prop} {CT : DCodes} (hpl : CT.plain = false)
-    (hsim : LinkSim G O P R.program S (codesT O R.program cd) Cd CT) {D : List Data} (hD : DataOk D)
+    {Cd : Vals} {CT : DCodes} (hpl : CT.plain = false)
+    (hsim : LinkSim noGraph G O P R.program S (codesT O R.program cd) Cd CT) {D : List Data} (hD : DataOk D)
     (hPD : ProgData D P) {T U : Ty} {k : LK} (hk : detK S.eqSorts k = true)
     (hct : ∀ h, k = .code h → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j')
     (hU : (∃ h, k = .code h) ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
@@ -174,7 +179,7 @@ theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Prog
     · have hp : k.plain = true ∨ ∃ h, k = .code h := by
         cases k <;> simp_all [detK]
       rcases hp with hp | ⟨h, rfl⟩
-      · exact vr_det D hnc (vr_of_vk hp ha) (vr_of_vk hp hb)
+      · exact vr_det (fun _ _ _ h => h) D hnc (vr_of_vk hp ha) (vr_of_vk hp hb)
       · obtain ⟨ps, e, env, rfl⟩ := hclo h rfl
         simp [has_closure] at hnc
 
@@ -207,7 +212,7 @@ def argKindsB (S : List Id) : List LK → List Ty → Bool
   | _, _ => false
 end
 
-theorem pk_hasV {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem pk_hasV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {D : List Data} {p : PK} {A : Ty} (hA : p.isTy A = true) {v : Value}
     (h : Has T Cd (EK.prim p).lk v) : HasV D v A := by
   obtain rfl := PK.isTy_eq hA
@@ -357,7 +362,7 @@ theorem hasV_pk_prim {D : List Data} {p : PK} {A : Ty} (hA : p.isTy A = true) {v
 mutual
 /-- An argument `v` of the query of the normal form of `v''`, which `x` is lowered to, is the same
 value of Logos as one that `x` is lowered to. -/
-theorem arg_lowered {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem arg_lowered {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) : ∀ {k : LK} {A : Ty} {x v'' v : Value},
     argKindB S k A = true → Has T Cd k x → VK K C k x v'' CT → canonD v'' = canonD v → HasV D v A →
@@ -489,7 +494,7 @@ theorem arg_lowered {T : Id → List Ty → Option (Id × List LK)} {Cd : Id →
   | .mmap (.prim _) (.data _), A, _, _, _, hkA, _, _, _, _
   | .mmap (.prim _) (.set _), A, _, _, _, hkA, _, _, _, _ => by simp [argKindB] at hkA
 /-- `arg_lowered` of each argument. -/
-theorem args_lowered {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem args_lowered {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) :
     ∀ {ks : List LK} {As : List Ty} {xs vs'' vs : List Value}, argKindsB S ks As = true →
@@ -525,7 +530,7 @@ def lamBodyCtx (Γ : Id → Option (Expr × LK)) (ps ys : List Id) (ks : List LK
   | some (y, k) => some (.Variable y, k)
   | none => Γ z
 
-theorem lookup_params {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem lookup_params {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes}
     (vars1 vars2 : List Binding) : ∀ {ps ys : List Id} {ks : List LK} {vs vs' : List Value}
     {bs1 bs2 : List Binding}, ys.Nodup → Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT →
@@ -580,7 +585,7 @@ theorem lookup_params {T : Id → List Ty → Option (Id × List LK)} {Cd : Id �
 /-- The parameters of a lambda and the variables that it captures, at arguments and the values
 that these are lowered to. -/
 theorem envOk_lamBody {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id} {C : Codes}
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {CT : DCodes} {B : Int}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {CT : DCodes} {B : Int}
     {Γ : Id → Option (Expr × LK)} {vars1 vars2 : List Binding} {tys tys' : List TypeBinding}
     (hE : EnvOk G O P K C T Cd B Γ (.Env tys vars1) (.Env tys' vars2) CT) {ps ys : List Id}
     (hΓ : ∀ z e k, z ∉ ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ ys)
@@ -627,7 +632,7 @@ def primRes : Ty → Option LK
 
 /-- A primitive value of the type `U` that is lowered to `v'` is so at the kind of `U`. -/
 theorem has_primRes {P : Program} {O : Oracle} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {K : Id → List Ty → Option Id} {C : Inox.Lowered.Codes} {CT : DCodes} {U : Ty} {k : LK}
+    {Cd : Vals} {K : Id → List Ty → Option Id} {C : Inox.Lowered.Codes} {CT : DCodes} {U : Ty} {k : LK}
     (hU : primRes U = some k) {v v' : Value} (hv : TR O P U v v)
     (h : VK K C .prim v v' CT) : Has T Cd k v ∧ VK K C k v v' CT := by
   have hb := tr_valTy_r hv
@@ -695,7 +700,7 @@ link to `h` at `j` and the arguments `ws` are the values of the lowered body. -/
 theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
@@ -790,7 +795,7 @@ graph apply the codes, and the code of `q` is `j`. -/
 theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
@@ -851,7 +856,7 @@ theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
+    (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}

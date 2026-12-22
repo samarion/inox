@@ -309,7 +309,7 @@ open Classical in
 theorem vk_mmap_canon {tg : Id → Value → Value} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {k w : EK}
     {la lb : Value → Value} {t u t' u' : Ty} {es : List MapEntry} {d : Value}
     (fe : ∀ a b, MapEntry.MapEntry a b ∈ es → Low tg K C k la a ∧ Low tg K C w lb b)
-    (fd : Low tg K C w lb d) :
+    (fd : Low tg K C w lb d) (hnf : C.nf = canonD) :
     VK K C (.mmap k w) (.MapV t u es d) (.MapV t' u'
       ((sortE (mapNF (canonDE es) (canonD d))).map fun e =>
         .MapEntry (la (entryKey e)) (lb (entryVal e))) (lb (canonD d))) CT := by
@@ -344,7 +344,7 @@ theorem vk_mmap_canon {tg : Id → Value → Value} {K : Id → List Ty → Opti
     exact (hg n hn).1
   have hent : ∀ n ∈ N, Low tg K C k la (entryKey (g n)) ∧ Low tg K C w lb (entryVal (g n)) := fun n hn =>
     fe _ _ (mapEntry_eta (g n) ▸ (hg n hn).1)
-  simp only [VK]
+  simp only [VK, hnf]
   refine ⟨fd.1, N.map g, hsub, fun v => ?_, ?_, .inr ⟨?_, .noClo fd.2.1⟩⟩
   · have hcl : keyCls v (N.map g) = (N.filter fun n => decide (entryKey n = v)).map g := by
       simp only [keyCls, List.filter_map]
@@ -399,13 +399,13 @@ theorem vk_mmap_canon {tg : Id → Value → Value} {K : Id → List Ty → Opti
 
 section Results
 variable {D : List Data} {M : List (Ty × Id)} {cs : List Constructor} {ss : List ADTSort}
-  {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+  {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {C : Codes} {τ τs : List (Id × Id)} {ds : Insts} {fo : Ty → Bool}
 
 open Classical in
 /-- The elements of the kinds of `ekOf` are lowered, in their normal form, to what their kind
 relates them to. -/
-theorem el_low (hM : dataMapOk cs ss K D M = true) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
+theorem el_low (hM : dataMapOk cs ss K D M = true) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hrep : OwnReps cs M C)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
     (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false) :
     ∀ {E : Ty} {e : EK}, ekOf τ ds E = some e → ∀ {x : Value}, OfTy cs ss E x →
@@ -449,13 +449,13 @@ theorem el_low (hM : dataMapOk cs ss K D M = true) (hC : ∀ T v, ∃ B, C (cd T
       refine ⟨?_, hNC s hds x hx, hN⟩
       simp only [lowC, VE]
       rw [hN, lowerIn_none (by simp [wrapTy])]
-      exact (lower_tyL hM hC hx hf (lowerT_low cs ss cd K (.ADTType s []) x)).1
+      exact (lower_tyL hM hC hrep hx hf (lowerT_low cs ss cd K (.ADTType s []) x)).1
   | .SetType E, e, he, x, hx => by
     simp only [ekOf, Option.map_eq_some_iff] at he
     obtain ⟨e, he, rfl⟩ := he
     cases hx with
     | set hxs _ _ =>
-    have ih := fun x hx => el_low hM hC hDs hNC he (hxs x hx)
+    have ih := fun x hx => el_low hM hC hrep hDs hNC he (hxs x hx)
     refine ⟨?_, by simp [has_closure], fun x hx => (ih x hx).2.2⟩
     simp only [canonD, lowC, VE, canonDs_eq_map]
     refine ⟨fun x hx => ⟨_, List.mem_map_of_mem (mem_sortV.mpr (List.mem_dedup.mpr
@@ -548,7 +548,8 @@ theorem el_hasV (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
       have hf := hDs s hds
       simp only [lowC, lowTy]
       rw [unCanon_eq (noColl_fieldTy hM hx hf) (valTy_fieldTy hM hx hf), lowerIn_none (by simp [wrapTy])]
-      exact (lower_tyL (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hx hf
+      exact (lower_tyL (C := { code := fun _ => some fun _ => True }) hM (fun _ _ => ⟨_, rfl, trivial⟩)
+        (ownReps_plain ⟨fun _ _ _ => rfl, rfl⟩) hx hf
         (lowerT_low cs ss cd K (.ADTType s []) x)).2
   | .SetType E, e, he, hel, x, hx => by
     simp only [ekOf, Option.map_eq_some_iff] at he
@@ -608,7 +609,7 @@ mutual
 /-- A result of a type that `resOk` accepts, or a component of one, is related by the kind of its
 type to what it is lowered to. -/
 theorem resTy_vk {CT : DCodes} (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hrep : OwnReps cs M C) (hnf : C.nf = canonD)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
     (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false) :
     ∀ (U T' : Ty) {r : Value}, resTyOk D M τ τs ds fo U T' = true → OfTy cs ss U r →
@@ -616,7 +617,7 @@ theorem resTy_vk {CT : DCodes} (hM : dataMapOk cs ss K D M = true)
   | .SetType E, T', r, h, hr => by
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨e, he, -, -⟩ := smTyOk_set h.1
-    have := (el_low (τ := τ) (τs := τs) hM hC hDs hNC (E := .SetType E) (e := .set e) (by simp [ekOf, he]) hr).1
+    have := (el_low (τ := τ) (τs := τs) hM hC hrep hDs hNC (E := .SetType E) (e := .set e) (by simp [ekOf, he]) hr).1
     simp only [resKind, valK, he]
     cases hr
     simp only [canonD, lowC] at this ⊢
@@ -628,26 +629,26 @@ theorem resTy_vk {CT : DCodes} (hM : dataMapOk cs ss K D M = true)
     cases hr with
     | map hk' hw' hd _ _ _ =>
     simp only [canonD, lowC]
-    exact vk_mmap_canon (fun a b hm => ⟨el_low hM hC hDs hNC hk (hk' a b hm),
-      el_low hM hC hDs hNC hw (hw' a b hm)⟩) (el_low hM hC hDs hNC hw hd)
+    exact vk_mmap_canon (fun a b hm => ⟨el_low hM hC hrep hDs hNC hk (hk' a b hm),
+      el_low hM hC hrep hDs hNC hw (hw' a b hm)⟩) (el_low hM hC hrep hDs hNC hw hd) hnf
   | .TupleType Ts, T', r, h, hr => by
     cases T' <;> simp only [resTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
     cases hr with
     | tuple hv =>
     simp only [resKind, canonD, lowC, VK]
-    exact resTys_vks hM hC hDs hNC Ts _ h.1 (forall_of_ofTys hv)
+    exact resTys_vks hM hC hrep hnf hDs hNC Ts _ h.1 (forall_of_ofTys hv)
   | .RefinementType x T p, T', r, h, hr => by
     simp only [resTyOk] at h
     cases hr with
     | refine hv =>
     simp only [resKind, lowC]
-    exact resTy_vk hM hC hDs hNC T T' h hv
+    exact resTy_vk hM hC hrep hnf hDs hNC T T' h hv
   | .ADTType s Us, T', r, h, hr => by
     simp only [resTyOk] at h
     have hv : VR K C r (lowC cs ss cd K τ τs M (.ADTType s Us) (canonD r)) := by
       simp only [lowC]
       rw [unCanon_eq (noColl_fieldTy hM hr h) (valTy_fieldTy hM hr h), lowerIn_none (by simp [wrapTy])]
-      exact (lower_tyL hM hC hr h (lowerT_low _ _ _ _ _ _)).1
+      exact (lower_tyL hM hC hrep hr h (lowerT_low _ _ _ _ _ _)).1
     simp only [resKind]
     split
     · next hs =>
@@ -694,7 +695,7 @@ theorem resTy_vk {CT : DCodes} (hM : dataMapOk cs ss K D M = true)
     simp [resTyOk, isConvTy] at h
 /-- `resTy_vk` position by position. -/
 theorem resTys_vks {CT : DCodes} (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hrep : OwnReps cs M C) (hnf : C.nf = canonD)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
     (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false) :
     ∀ (Us Ts' : List Ty) {rs : List Value}, resTysOk D M τ τs ds fo Us Ts' = true →
@@ -705,7 +706,7 @@ theorem resTys_vks {CT : DCodes} (hM : dataMapOk cs ss K D M = true)
   | U :: Us, T' :: Ts', _, h, .cons h1 hr => by
     simp only [resTysOk, Bool.and_eq_true] at h
     simp only [resKinds, canonDs, lowCs, VKs]
-    exact ⟨resTy_vk hM hC hDs hNC U T' h.1 h1, resTys_vks hM hC hDs hNC Us Ts' h.2 hr⟩
+    exact ⟨resTy_vk hM hC hrep hnf hDs hNC U T' h.1 h1, resTys_vks hM hC hrep hnf hDs hNC Us Ts' h.2 hr⟩
 end
 
 mutual
@@ -831,7 +832,8 @@ theorem resTy_hasV (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
     simp only [resTyOk] at h
     simp only [lowC]
     rw [unCanon_eq (noColl_fieldTy hM hr h) (valTy_fieldTy hM hr h), lowerIn_none (by simp [wrapTy])]
-    exact (lower_tyL (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hr h
+    exact (lower_tyL (C := { code := fun _ => some fun _ => True }) hM (fun _ _ => ⟨_, rfl, trivial⟩)
+        (ownReps_plain ⟨fun _ _ _ => rfl, rfl⟩) hr h
       (lowerT_low _ _ _ _ _ _)).2
   | .TypeParameter a, T', r, h, hr => by
     simp only [resTyOk] at h
@@ -849,7 +851,7 @@ theorem resTy_hasV (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
     cases intTy_of h
     obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hr rfl
     obtain ⟨i, h1, -⟩ := clo_vr (cs := cs) (ss := ss) (K := K) (τ := τ) (cd := cd)
-      (C := fun _ => some fun _ => True) (fun _ _ => ⟨_, rfl, trivial⟩) (.FunctionType As B)
+      (C := { code := fun _ => some fun _ => True }) (fun _ _ => ⟨_, rfl, trivial⟩) (.FunctionType As B)
       (ps := ps) (b := b) (e := e) rfl
     simp only [lowC, canonD, h1, HasV]
   | .PiType As B, T', r, h, hr => by
@@ -857,7 +859,7 @@ theorem resTy_hasV (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
     cases intTy_of h
     obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hr rfl
     obtain ⟨i, h1, -⟩ := clo_vr (cs := cs) (ss := ss) (K := K) (τ := τ) (cd := cd)
-      (C := fun _ => some fun _ => True) (fun _ _ => ⟨_, rfl, trivial⟩) (.PiType As B)
+      (C := { code := fun _ => some fun _ => True }) (fun _ _ => ⟨_, rfl, trivial⟩) (.PiType As B)
       (ps := ps) (b := b) (e := e) rfl
     simp only [lowC, canonD, h1, HasV]
   | .IntegerType, T', r, h, hr | .BooleanType, T', r, h, hr | .RealType, T', r, h, hr
@@ -931,7 +933,7 @@ theorem resOk_lower (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
 /-- The result of an application of a function value is of the kind of the result of its type,
 and is related by it to its lowering. -/
 theorem resOk_vk (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hrep : OwnReps cs M C) (hnf : C.nf = canonD)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
     (hDk : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → Has T Cd (.data s) x)
     (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false)
@@ -940,7 +942,7 @@ theorem resOk_vk (hM : dataMapOk cs ss K D M = true)
     Has T Cd (resKind τ ds U) r ∧
       VK K C (resKind τ ds U) r (lowerR cs ss cd K τ τs M U r) CT := by
   simp only [resOk, Bool.and_eq_true] at h
-  exact ⟨resTy_has hDk U T' h.2 hr, resTy_vk hM hC hDs hNC U T' h.2 hr⟩
+  exact ⟨resTy_has hDk U T' h.2 hr, resTy_vk hM hC hrep hnf hDs hNC U T' h.2 hr⟩
 
 end Results
 

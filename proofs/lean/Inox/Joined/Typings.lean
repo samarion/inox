@@ -661,13 +661,13 @@ theorem params_len {O : Oracle} (hO : O.Sound) {Q : Program} (hTQ : O.TypingWF Q
 
 section UpG
 variable {O : Oracle} {R : InputRead} {L : Link} {M : List (Id × List Ty × Id)}
-  {C : Codes} {Cd : Id → Value → Prop} {A : List (Ty × Id × Id)} {As : Asm} {G : Graph}
+  {C : Codes} {Cd : Vals} {A : List (Ty × Id × Id)} {As : Asm} {G : Graph}
 
 /-- The induction hypothesis of `upG_field`: values of the query of smaller sizes, of the datatype
 of Logos of a typing function of `A` that holds of them, are lowered from their `upV`, of the type
 of the input of the typing function. -/
 def UpIHG (O : Oracle) (R : InputRead) (L : Link) (A : List (Ty × Id × Id)) (As : Asm)
-    (G : Graph) (C : Codes) (Cd : Id → Value → Prop) (Q : Program) (n : Nat) : Prop :=
+    (G : Graph) (C : Codes) (Cd : Vals) (Q : Program) (n : Nat) : Prop :=
   ∀ v, sizeOf v < n → ∀ s Ts g s' E E' args, (.ADTType s Ts, g, s') ∈ A →
     O.resolve_all (env_types E) args = Ts → O.has_type Q E' v (.ADTType s' []) = true →
     (∃ fuel tenv, fcallA As G O Q fuel g [] tenv [v] = .Ok (.BoolV true)) →
@@ -796,7 +796,11 @@ its `upV`, which is of the type of the input of the typing function, at type arg
 resolve to those of the type. -/
 theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true) (hA : typFnOk R L Q M A = true)
-    (hG : ∀ T g s', (T, g, s') ∈ A → G g = none) :
+    (hG : ∀ T g s', (T, g, s') ∈ A → G g = none)
+    (hCd : Cd.Typed O R.program)
+    (hrep : ∀ m ∈ M, ∀ c fs tps vs, lookup_ctor R.ctors c = .Ok (.Constructor c m.1 fs) → C.rep c tps vs = vs)
+    (hrepG : ∀ m ∈ A, ∀ s Ts, m.1 = .ADTType s Ts → ∀ c fs tps vs,
+      lookup_ctor R.ctors c = .Ok (.Constructor c s fs) → C.rep c tps vs = vs) :
     ∀ n, UpIHG O R L A As G C Cd Q n
   | 0, _, h, _, _, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, hsz, s, Ts, g, s', E, E', args, hm, hres, h, ⟨fuel, tenv, hf⟩ => by
@@ -873,15 +877,17 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
                 have hl1 : fs.length = fields'.length := by simpa using hl
                 have hi := nfn_of_zip hl1 hfs
                 obtain ⟨a, vr, d, e⟩ := upG_fields hO hTW hTQ hA (Q := .Program fns cs ss is eqs ft)
-                  (up_typed hO hTW hTQ hM n) (up_guarded hO hTW hTQ hM hA hG n) fs fields' vs
+                  (up_typed hO hTW hTQ hM hCd hrep n)
+                  (up_guarded hO hTW hTQ hM hA hG hCd hrep hrepG n) fs fields' vs
                   (.Env (bind_types tps4 args (env_types E)) []) (.Env [] []) hvs hl1
                   (fun f T hm => by
                     show O.resolve (bind_types tps4 args (env_types E)) T = _
                     rw [resolve_inst hO tps4 args (env_types E) T, hres])
                   hFG hpv'
                 simp only [upV, hpre, Option.map_some, Option.getD_some]
-                refine ⟨?_, .adt (by
-                  rw [herase, ctorAt_eq hlc0, hnm]; exact hκ) vr, ?_, by simp only [has_closure]; exact e⟩
+                refine and_from ?_ fun ht => ⟨.adt (by
+                  rw [herase, ctorAt_eq hlc0, hnm]; exact hκ)
+                  (by rw [hrepG _ hm _ _ rfl _ _ _ _ hlc0]; exact vr), ?_, by simp only [has_closure]; exact e⟩
                 · simp only [InputRead.program] at a ⊢
                   refine hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => ?_)
                   have ha := hqa.2 _ _ (hTW.det_params hO a)
@@ -911,7 +917,7 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
                     fieldKinds_inst hO L.nm tps4 args (env_types E) fs,
                     hres] at d
                   rw [herase]
-                  exact .data hK d
+                  exact .data hK d (hCd _ _ _ _ _ _ (herase ▸ ht))
               · cases hfn
             · cases hcc
           · cases hcc

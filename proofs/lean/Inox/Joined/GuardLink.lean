@@ -24,6 +24,8 @@ open Inox.Semantics
 open Inox.Lowered
 open Inox.Bridge
 
+variable {Gs : Graph}
+
 /-- The type `T` is that of the integers, refined. -/
 def intRef : Nat → Ty → Bool
   | 0, _ => false
@@ -139,25 +141,25 @@ theorem and_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} {env :
 
 section
 variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
-  {Cd : Id → Value → Prop} {CT : DCodes}
+  {Cd : Vals} {CT : DCodes}
 
 /-- The lowering evaluates as the expression does, where the expression has a value. -/
-def LowEval (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
-    (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
+def LowEval (Gs G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
+    (Cd : Vals) (CT : DCodes) : Prop :=
   ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
     ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
-    ∀ fuel v, feval noGraph O Ps fuel env e = .Ok v →
+    ∀ fuel v, feval Gs O Ps fuel env e = .Ok v →
       ∃ v', VK S.ctors C k v v' CT ∧ ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
 
 /-- The lowering gets stuck where the expression does. -/
-def LowStuck (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
-    (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
+def LowStuck (Gs G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
+    (Cd : Vals) (CT : DCodes) : Prop :=
   ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
     ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
-    ∀ fuel, feval noGraph O Ps fuel env e = .Stuck → ∃ m, feval G O P m env' e' = .Stuck
+    ∀ fuel, feval Gs O Ps fuel env e = .Stuck → ∃ m, feval G O P m env' e' = .Stuck
 
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-  (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
+  (hLE : LowEval noGraph G O P Ps S C Cd CT) (hLS : LowStuck noGraph G O P Ps S C Cd CT)
   {fk : GFK} (hfk : fkOk true Ps fk = true)
 
 include hO hTW hLE hLS hfk in
@@ -300,12 +302,12 @@ def guardsOf (S : LSig) (lc : List Param → Expr → Option Id) (fk : GFK) (D :
 
 section
 variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
-  {Cd : Id → Value → Prop} {CT : DCodes}
+  {Cd : Vals} {CT : DCodes}
 
 /-- The typing symbols of `guardsOf` agree with their guards, where the graph interprets each
 symbol by `typingGS` of the type of its first entry of `tys`. -/
 theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
+    (hLE : LowEval noGraph G O P Ps S C Cd CT) (hLS : LowStuck noGraph G O P Ps S C Cd CT)
     {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : Id → List Ty → Option Id} {C' : Ty → Codes}
     {tys : List (Id × LK × Ty)}
     (hTG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →

@@ -90,13 +90,13 @@ theorem link_kinds_mem {R : InputRead} {L : Link} {c i : Id} {θ : List Ty} {ks 
 /-- What the kinds of `linkPred` say, where the function values of the type of a dispatcher are
 those that it applies. -/
 theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {r : TermSteps} {L : Link} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
+    {r : TermSteps} {L : Link} {C : Codes} {Cd : Vals} {CT : DCodes} (hCd : Cd.Typed O R.program)
     (hC : ∀ g T v, L.appTy R g = some T → FunPlain O R T v →
       (∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) → Cd g v) :
     AtomsOk O R.program (linkPred R r L).low.ctors C (linkPred R r L).low.kinds Cd CT
       (linkPred R r L).atomH (linkPred R r L).atomR where
   has tenv T k h bs v hv := by
-    refine dataH_sound (Cd := Cd) hO hTW (fun tenv T k h bs v hv => ?_) h bs v hv
+    refine dataH_sound (Cd := Cd) hO hTW hCd (fun tenv T k h bs v hv => ?_) h bs v hv
     have hfn : ∀ g Ts U, L.appTy R g = some (.FunctionType Ts U) →
         sameClosed tenv T (erase (.FunctionType Ts U)) = true → Cd g v := by
       intro g Ts U hg hs
@@ -129,17 +129,17 @@ theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
 the models where the calls of the query agree with their evaluation. -/
 theorem linkPred_ok [FunTyping] [FunCodes] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) (hty : LogosTyping) {r : TermSteps} {L : Link}
-    {P : Program} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes} {Γ : List (Id × Ty)}
+    {P : Program} {C : Codes} {Cd : Vals} {CT : DCodes} {Γ : List (Id × Ty)}
     {env : Env} {M : SmtModel}
     (hS : SigOk (dataOf r) (sigsR r)) (hFo : FoData (dataOf r)) (hPD : ProgData (dataOf r) P)
     (hpl : (linkPred R r L).plain = true → ProgPlain (dataOf r) P)
     (hpn : PlainOn (linkPred R r L).plainNs (dataOf r) P) (hct : ∀ m, CallTy G O P (dataOf r) (sigsR r) m)
-    (hL : LowerTruth G O R.program P C Cd (L.sig R) CT)
+    (hCd : Cd.Typed O R.program) (hL : LowerTruth noGraph G O R.program P C Cd (L.sig R) CT)
     (hC : ∀ g T v, L.appTy R g = some T → FunPlain O R T v →
       (∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) → Cd g v)
     (hw : model_wf M) (hM : Agrees G O P (dataOf r) (sigsR r) Γ env M) :
-    PredEvalOk (dataOf r) O R.program (L.sig R).ctors C CT M (predTr (linkPred R r L)) :=
-  predTr_eval (c := linkPred R r L) hO hTW hty hS hFo hPD hpl hpn hct hL (atomsOk_link hO hTW hC)
+    PredEvalOk noGraph (dataOf r) O R.program (L.sig R).ctors C CT M (predTr (linkPred R r L)) :=
+  predTr_eval (c := linkPred R r L) hO hTW hty hS hFo hPD hpl hpn hct hL (atomsOk_link hO hTW hCd hC)
     hw hM.1 hM.2.2
 
 end Inox.TypedTerms

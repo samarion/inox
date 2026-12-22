@@ -10,7 +10,7 @@ The solver's assumption of quotients is about the representations that have the 
 kinds whose equality is kept have fields of the types of their kinds (`KindTys`), and the kinds only
 have values of these types (`TypedData`), the values of the one are those of the other
 (`hasE_of_has`, `has_of_hasE`), so the chosen members of the classes are of the kinds of the
-quotients (`kindsOk_typed`), and the lowering reads the input as it needs to under that assumption
+quotients (`repKinds_typed`), and the lowering reads the input as it needs to under that assumption
 (`source_of_typed`).
 -/
 
@@ -179,12 +179,12 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
 
 /-- The values of the kinds whose equality is kept have the shapes of the types of these kinds, and
 the constructions of typed representations are of the kinds of their quotients. -/
-theorem kindsOk_typed {C : Bool → Id → Bool} (hT : O.TypingWF P0) (hO : O.Sound)
+theorem repKinds_typed {C : Bool → Id → Bool} (hT : O.TypingWF P0) (hO : O.Sound)
     (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     (hd : ∀ v, Cd.data v ↔ TypedData O Ps T E v) (hC : SortsCmp C Ps)
     (hcmp : ∀ s, E s = true → cmpT C false (.ADTType (σ s) (D s)) = true)
     (hL : Laws O Ps (TypedRep (CmpArgs C) O Ps)) :
-    KindsOk O Ps T Cd E D σ (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps) where
+    RepKinds O Ps T Cd E D σ (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps) where
   shape hs h := hasS_of_hasE hC hO hL (fun _ _ _ h => h)
     (hasE_of_has hQ hK (fun v => (hd v).1) (k := .data _) hs h) (hcmp _ hs)
   mem := by
@@ -237,7 +237,7 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {code
     Source (classGraph O Ps (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds S.eqSorts⟩ CT :=
-  source_of_assumption hO hC hQ (kindsOk_typed hT hO hQ hK (fun _ => .rfl) hS hcmp hA.laws)
+  source_of_assumption hO hC hQ (repKinds_typed hT hO hQ hK (fun _ => .rfl) hS hcmp hA.laws)
     (constructsOk_typed hQ hK (fun _ => .rfl) hcon) hA hsig
 
 end

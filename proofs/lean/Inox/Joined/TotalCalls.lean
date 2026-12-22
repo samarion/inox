@@ -99,7 +99,7 @@ theorem lookup_zip_kinds : ∀ {ids : List Id} {ks : List LK}, ids.Nodup → ids
 
 /-- Names bound to related values are bound to values of their kinds. -/
 theorem lookup_kinds {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes}
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     ∀ {ids : List Id} {ks : List LK} {vs ws : List Value} {bs bs' : List Binding},
       bind_all ids vs = .Ok bs → bind_all ids ws = .Ok bs' → Has T Cd (.tuple ks) (.TupleV vs) →
       VKs K C ks vs ws CT → ∀ x k, (ids.zip ks).lookup x = some k →
@@ -387,7 +387,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   have hS := sigOk_of_check hD hFo hsrc.1.1.1.2
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
-    build_ok (c := linkBuild R r L) hO hTW hty hsat.1 hD (fkOf_ok false _) hpr hG fnCodes_le (hM.1 1)
+    build_ok (c := linkBuild R r L) hO hTW hty hsat.1 hD (fun _ _ _ _ _ => rfl) (fkOf_ok false _) hpr hG fnCodes_le (hM.1 1)
   rintro ⟨gd, c⟩ hq hgd
   unfold totalApps at hq
   split at hq

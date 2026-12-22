@@ -131,7 +131,7 @@ theorem trV_eq_ctor {D : List Data} (hD : DataOk D) {d : Data} (hdm : d ∈ D) (
     {v w' : Value} (hr : VR K C v w')
     (h : trV D w' = applyVs (.DtCons (nm d.name) d.decl i) (vs.map (trV D))) :
     ∃ c0 tps tps' us vs', v = .ADTV c0 tps us ∧ w' = .ADTV c tps' vs' ∧ K c0 tps = some c ∧
-      VRs K C us vs' ∧ vs'.map (trV D) = vs.map (trV D) := by
+      VRs K C (C.rep c0 tps us) vs' ∧ vs'.map (trV D) = vs.map (trV D) := by
   have hh := congrArg __smtx_apply_head_value h
   rw [head_applyVs] at hh
   cases hr with
@@ -241,7 +241,7 @@ theorem vr_of_trV (hD : DataOk D) {N : List Id} (hN : N.all (symData D N) = true
     have h' := h
     conv at h' => rhs; simp only [trV, hc, trVs_eq]
     obtain ⟨c0, tps0, tps', us, vs', rfl, rfl, hK, hs, hm⟩ := trV_eq_ctor hD hdm hp.1 hc hr h'
-    refine .adt hK (vrs_of_trV hD hN vs us vs' (fs.map Prod.snd) (fun T hT => ?_) hvs hs hm)
+    refine .adt hK (vrs_of_trV hD hN vs _ vs' (fs.map Prod.snd) (fun T hT => ?_) hvs hs hm)
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hT
     exact hfs f hf
   | .UnitV, _, _, B, hB, hw, _, _ | .CharV _, _, _, B, hB, hw, _, _ | .RealV _ _, _, _, B, hB, hw, _, _

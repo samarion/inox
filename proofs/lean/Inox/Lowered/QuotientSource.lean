@@ -106,7 +106,7 @@ theorem lowering_ex (hE : EqOk T E D)
   exact ⟨v', vr_unfactor hw hv⟩
 
 /-- The representation in a value of the kind of a quotient is one of the quotient. -/
-theorem KindsOk.rep (hS : KindsOk O Ps T Cd E D σ F Rep) (hQ : QuotKinds Ps T E D σ) {c s f : Id}
+theorem RepKinds.rep (hS : RepKinds O Ps T Cd E D σ F Rep) (hQ : QuotKinds Ps T E D σ) {c s f : Id}
     {tps : List Ty} {ks : List LK} {x : Value} (hf : sort_equality Ps c = some f)
     (hc : T c tps = some (s, ks)) (hs : E s = true) (h : Has T Cd (.data s) (.ADTV c tps [x])) :
     Rep f tps x := by
@@ -121,7 +121,7 @@ open Classical in
 as the input constructs them (`Source.abs`), where the equivalence of the quotient holds of
 representations that the input finds equal. -/
 theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
-    (hS : KindsOk O Ps T Cd E D σ F Rep)
+    (hS : RepKinds O Ps T Cd E D σ F Rep)
     (hK : ∀ c tps s ks, T c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
     (hR : RepsOk O Ps T Cd E C.rep) (hq : KeepsEq O Ps P T Cd K C E)
     (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
@@ -164,7 +164,7 @@ theorem select_one {ps : List Param} {f : Id} {v : Value} (h : fieldNames ps = [
 
 /-- The graph of the input answers the function that reads the field `sel` of the values of a
 quotient as the lowered program reads the field `f'` of their lowerings (`Source.read`). -/
-theorem read_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : KindsOk O Ps T Cd E D σ F Rep)
+theorem read_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : RepKinds O Ps T Cd E D σ F Rep)
     (hL : Laws O Ps Rep) (hrep : C.rep = chosenRep O Ps F Rep) {s sel f' : Id} {k : LK}
     (hs : E s = true) (hf : ∀ c tps ks, T c tps = some (s, ks) → ks = [k] ∧
       (∃ f ps, sort_equality Ps c = some f ∧ CtorIn c ps Ps ∧ fieldNames ps = [sel]) ∧
@@ -250,7 +250,7 @@ as their representatives, where the equivalences of the quotients are equivalenc
 representations (`hL`), and hold of those that the input finds equal (`hcongr`). -/
 theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value → Prop)}
     (hO : O.Sound) (hC : Ctors Ps P S) (hQ : QuotKinds Ps S.kinds S.eqSorts S.dtargs σ)
-    (hK : KindsOk O Ps S.kinds Cd S.eqSorts S.dtargs σ F Rep)
+    (hK : RepKinds O Ps S.kinds Cd S.eqSorts S.dtargs σ F Rep)
     (hCd : ConstructsOk Gs O Ps S.kinds Cd) (hL : Laws O Ps Rep)
     (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
       Veq O Ps x y true → ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true))
@@ -271,7 +271,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
 theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Value → Prop)}
     {A : Id → Option (List Ty)} {vars : List (Id × Ty)} {qs : List Expr}
     (hO : O.Sound) (hC : Ctors Ps P S) (hQ : QuotKinds Ps S.kinds S.eqSorts S.dtargs σ)
-    (hK : KindsOk O Ps S.kinds Cd S.eqSorts S.dtargs σ F Rep)
+    (hK : RepKinds O Ps S.kinds Cd S.eqSorts S.dtargs σ F Rep)
     (hCd : ConstructsOk (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A) O Ps S.kinds Cd)
     (hA : QuotientAssumption Rep O Ps F A vars qs)
     (hS : QuotSig (Inox.Quotient.classGraph O Ps (least O Ps F Rep) A) G Ps P S

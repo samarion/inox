@@ -59,11 +59,11 @@ section Sound
 variable [FunTyping] [FunCodes]
 variable {c : BuildSig} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   {Ps : Program} {C : Codes} {CT : DCodes} {M : SmtModel}
-  {N : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+  {N : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
 
 /-- What `kindTo` says of the values of a type. -/
 def KindToOk (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes)
-    (N : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (kindTo : KindTo) : Prop :=
+    (N : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (kindTo : KindTo) : Prop :=
   ∀ tenv T k0 k, kindTo tenv T k0 k = true → ∀ bs v w, O.has_type Ps (.Env tenv bs) v T = true →
     VK K C k0 v w CT → Has N Cd k v ∧ VK K C k v w CT
 

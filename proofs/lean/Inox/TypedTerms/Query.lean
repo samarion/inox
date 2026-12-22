@@ -197,13 +197,13 @@ theorem queryRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns 
     {qs : List QVar} {query : List Expr} {tot : Bool}
     (htot : tot = true → partialFns (.Program fns cs ss is fe ft) = false)
     (h : QueryTyped D O (.Program fns cs ss is fe ft) K C CT Γ env qs query)
-    (hvars : VarsOk D Γ env M) (ts : List SmtTerm) :
+    (hvars : VarsOk D Γ env M) (hr0 : ∀ c, C.rep c [] [] = []) (ts : List SmtTerm) :
     RefsHold D O (.Program fns cs ss is fe ft) K C CT M (queryRefs tot D cs ss K qs query ts) := by
   obtain ⟨E, hE, hq⟩ := h
   intro r hr
   rcases List.mem_append.mp hr with hr | hr
   · exact varRefs_hold hO hTW htot (varsHold_of hE hvars) hq r hr
-  · exact nullaryRefs_hold hO hTW r hr
+  · exact nullaryRefs_hold hO hTW hr0 r hr
 
 end Query
 

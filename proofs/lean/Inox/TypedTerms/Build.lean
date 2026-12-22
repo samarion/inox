@@ -402,6 +402,11 @@ variable [FunTyping] [FunCodes] {c : BuildSig} {O : Oracle}
 def AtTy (D : List Data) (M : SmtModel) (z : SmtTerm) (A : Ty) : Prop :=
   ∃ w, HasV D w A ∧ __smtx_model_eval M z = trV D w
 
+/-- The lowering reads the values of the constructors that `K` names as they are: they aren't
+quotients. -/
+def OwnNames (K : Id → List Ty → Option Id) (C : Codes) : Prop :=
+  ∀ c tps c', K c tps = some c' → ∀ vs, C.rep c tps vs = vs
+
 /-- `z` holds the lowering of a value of the type `T` of the input, which is of the type `A` of the
 query where `full` says so. -/
 def Got (D : List Data) (O : Oracle) (P : Program) (K : Id → List Ty → Option Id) (C : Codes) (M : SmtModel)
@@ -473,7 +478,7 @@ theorem vk_of_anyTo {D : List Data} {K : Id → List Ty → Option Id} (k : LK) 
         | set _ _ =>
           simp only [VK]
           exact Inox.Joined.pw_self fun x hx => (collPrim_has (T := fun _ _ => none)
-            (Cd := fun _ _ => False) ha (hxs x hx)).2
+            (Cd := { code := fun _ _ => False }) ha (hxs x hx)).2
       | _ => exact absurd ha hk
     | _ => exact absurd ha hk
   | _ => exact absurd ha hk
@@ -622,7 +627,7 @@ theorem sigmaTyped_of_params {P : Program} {U : Ty} : ∀ {ps : List Param} {E :
       exact ⟨h.1, h2⟩
 
 /-- The conditions of the values of a sort of the input. -/
-theorem adtAlts_ok (hD : DataOk c.data) {rec : Alts}
+theorem adtAlts_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C) {rec : Alts}
     (hrec : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec)
     {full : Bool} {tenv : List TypeBinding} {z : SmtTerm} {sI : Id} {args : List Ty} {n : Id}
     {G : List SmtTerm} {bs : List Binding} (hz : AtTy c.data M z (.ADTType n []))
@@ -686,7 +691,7 @@ theorem adtAlts_ok (hD : DataOk c.data) {rec : Alts}
               · exact .inl ⟨g, List.mem_append_right _ hg, hgt⟩
               · rw [← Intended.soundRest_resolve_all_eq hO.toSoundRest] at hK
                 refine .inr ⟨.ADTV cn (erase_all (O.resolve_all tenv args)) vs, .ADTV c' [] ws',
-                  ?_, fun h => ?_, ?_, .adt hK hrs⟩
+                  ?_, fun h => ?_, ?_, .adt hK (by rw [hOwn _ _ _ hK]; exact hrs)⟩
                 · rw [he]; simp only [trV, hc2, trVs_eq, hes]
                 · rw [← hn2]; exact hasV_adt hc2 (hfs h)
                 · exact (Lowered.has_type_adt hO hTW).mpr ⟨cn, _, vs, cn1, fields, s0, tparams, none, eq0,
@@ -829,8 +834,9 @@ theorem setAlts_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data) {
 
 /-- One step of `build` is sound where the steps under it are. -/
 theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
+    (hOwn : OwnNames c.names C)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {rec : Alts} (hrec : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec) :
     RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildStep c rec) := by
   intro full tenv ctx bs z T A G hc hz hG
@@ -918,15 +924,16 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
         · exact (has_type_sigma hO hTW).mpr ⟨vs, rfl, sigmaTyped_of_params hO hTW hp⟩
     · cases hG
   · -- a datatype
-    exact adtAlts_ok hO hTW hD hrec hz hG
+    exact adtAlts_ok hO hTW hD hOwn hrec hz hG
   · -- a set
     exact setAlts_ok hO hTW hty hwf hD hrec hc hz hG
   · cases hG
 
 /-- What `build` gives is sound at every depth. -/
 theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
+    (hOwn : OwnNames c.names C)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {Pq : Program} {G : Graph} {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
@@ -944,15 +951,16 @@ theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
         rw [Bool.not_eq_true] at hf
         subst hf
         exact symAlts_ok hO hTW hG hle hcalls hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr (build_ok hty hwf hD hfk hpr hG hle hcalls n) _ _ _ _ _ _ _ _ hc hz hL
+    · exact buildStep_ok hO hTW hty hwf hD hOwn hfk hpr (build_ok hty hwf hD hOwn hfk hpr hG hle hcalls n) _ _ _ _ _ _ _ _ hc hz hL
 
 
 open Classical in
 /-- The clauses that conclude typings hold in the models where the typing symbols of the query are
 those of its types: for every type and every term of the sort of the parameter of its symbol. -/
 theorem buildClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs)
+    (hOwn : OwnNames c.names C)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {Pq : Program} {G : Graph} {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
@@ -991,7 +999,7 @@ theorem buildClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.
             obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFreeT_of hR) hBf (noRealT_sound hflat)
               hT.1 hT.2
             refine orAll_true hty hwf hb (Or.imp_left holds_not_refuted ?_)
-            refine (buildStep_ok hO hTW hty hwf hS.data hfk hpr (build_ok hO hTW hty hwf hS.data hfk hpr hG hle hcalls n)
+            refine (buildStep_ok hO hTW hty hwf hS.data hOwn hfk hpr (build_ok hO hTW hty hwf hS.data hOwn hfk hpr hG hle hcalls n)
               _ [] [] [] z T B L trivial ⟨w, hw, he⟩ hL).imp_right fun ⟨v, w', he', hf', hT', hr⟩ => ?_
             have hGg := hG _ _ _ _ hf
             rw [← hname, hallC T hall] at hGg

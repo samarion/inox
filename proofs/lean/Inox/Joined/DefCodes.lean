@@ -168,8 +168,11 @@ theorem codeOf_csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
   · exact h
 
 /-- The function values that each integer stands for, at any type. -/
-def codesT (O : Oracle) (P : Program) (cd : Ty → Value → Int) (j : Int) : Option (Value → Prop) :=
-  some fun v => ∃ T, CodeOf O P cd T v j
+noncomputable def codesT (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Inox.Lowered.Codes where
+  code j := some fun v => ∃ T, CodeOf O P cd T v j
+  nf_prim := Inox.Lowered.canonD_prim_inj
+
+theorem codesT_plain {cd : Ty → Value → Int} : (codesT O P cd).Plain := ⟨fun _ _ _ => rfl, rfl⟩
 
 theorem codesT_code (cd : Ty → Value → Int) (T : Ty) (v : Value) :
     ∃ B, codesT O P cd (cd T v) = some B ∧ B v :=

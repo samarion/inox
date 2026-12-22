@@ -59,7 +59,7 @@ theorem collPrim_frag {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p
 
 /-- The values of a type of `collPrim` are of its kind. -/
 theorem collPrim_has {D : List Data} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
+    {Cd : Vals} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
     (hv : HasV D v E) : Has T Cd (EK.prim p).lk v ∧ p.ofV v := by
   unfold collPrim at h
   split at h
@@ -137,7 +137,7 @@ theorem trV_inj_prim {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p)
 /-- The values of a type of `collPrim` are compared alike in any program. -/
 theorem collPrim_scalar {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
     (hv : HasV D v E) : ScalarV v := by
-  have := (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) h hv).2
+  have := (collPrim_has (T := fun _ _ => none) (Cd := { code := fun _ _ => False }) h hv).2
   cases p with
   | real => obtain ⟨_, _, rfl⟩ := this; trivial
   | _ => obtain ⟨_, rfl⟩ := this; trivial
@@ -263,7 +263,7 @@ lowered to themselves. -/
 theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (hTW : O.TypingWF Ps) {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
     (hres : ∀ T, O.resolve [] T = T) {S : LSig} {C : Codes} {C' : Ty → Codes}
-    {Cd : Id → Value → Prop} {CT : DCodes} {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
+    {Cd : Vals} {CT : DCodes} {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
       G g = some (typingGS D O Ps S.ctors (C' T1) (.Env [] []) k1 T1))
     (hg : collGuard tys T g = true) (hcl : closedIn 100 [] T = true)

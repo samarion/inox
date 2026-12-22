@@ -636,10 +636,10 @@ theorem paramRefs_sound {P : Program} {sel : Nat → SmtTerm} {As : List Ty}
 /-- The elements of a lowered set, at any kind, are lowerings of elements of the type. -/
 theorem set_elems_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
     {E : Env} {k : LK} {U : Ty} {v : Value} {B : Ty} {xs' : List Value}
-    (h : LTyped O P K C E k (.SetType U) v (.SetV B xs')) :
+    (hR : C.RepTyped O P) (h : LTyped O P K C E k (.SetType U) v (.SetV B xs')) :
     ∀ w ∈ xs', ∃ u, LTyped O P K C E (elemK k) U u w ∧ VK K C (elemK k) u w CT := by
   intro w hw
-  rcases typed_unfold hO hTW h with ⟨e, b, xs, b', xs0, hk, rfl, he, -, -, hp⟩ | ⟨hk, -, hv⟩
+  rcases typed_unfold hO hTW hR h with ⟨e, b, xs, b', xs0, hk, rfl, he, -, -, hp⟩ | ⟨hk, -, hv⟩
   · cases he
     obtain ⟨u, -, hu⟩ := hp.2 w hw
     refine ⟨u, ?_⟩
@@ -806,7 +806,8 @@ theorem lTypedPs_length {P : Program} : ∀ {ps : List Param} {E : Env} {ks : Li
     simp [lTypedPs_length h.2]
 
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
-include hO hTW hD
+  (hR : C.RepTyped O (.Program fns cs ss is fe ft))
+include hO hTW hD hR
 
 /-- Each step from a term that holds a value of its type is one, unless one of its conditions
 holds. -/
@@ -824,7 +825,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
   · -- a refinement
     simp only [List.mem_singleton, Prod.mk.injEq] at hm
     obtain ⟨rfl, rfl⟩ := hm
-    exact .inr ⟨bs, hc, v, w, he, hA, (typed_unfold hO hTW hT).1, hV⟩
+    exact .inr ⟨bs, hc, v, w, he, hA, (typed_unfold hO hTW hR hT).1, hV⟩
   · -- a tuple
     next Ts =>
     obtain ⟨r0, hr0, heq⟩ := List.mem_map.mp hm
@@ -837,7 +838,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
       split at hj
       · next T A k' hTj hAj hkj =>
         cases hj
-        obtain ⟨vs, vs', rfl, hw, hl⟩ := typed_unfold hO hTW hT
+        obtain ⟨vs, vs', rfl, hw, hl⟩ := typed_unfold hO hTW hR hT
         obtain ⟨_, rfl, hvs⟩ := hasV_tuple hA
         cases tupOf_tupleV hw
         have hks := vk_comps hV
@@ -855,7 +856,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     simp only at hr0
     split at hr0
     · next As s dd hTT =>
-      obtain ⟨vs, vs', rfl, hw, hl⟩ := typed_unfold hO hTW hT
+      obtain ⟨vs, vs', rfl, hw, hl⟩ := typed_unfold hO hTW hR hT
       obtain ⟨_, rfl, hvs⟩ := hasV_tuple hA
       cases tupOf_tupleV hw
       obtain ⟨hl, hlen⟩ := lTypedPs_of_sigma hl
@@ -884,7 +885,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
         exact (agrees_trV hD M.usortDom _ _ (hxs y hy)).2)] at hl
       simp only [SmtValue.Boolean.injEq, decide_eq_true_eq, trVl_eq] at hl
       obtain ⟨w', hw', hea⟩ := List.mem_map.mp hl
-      obtain ⟨u, hu⟩ := set_elems_typed hO hTW hT w' hw'
+      obtain ⟨u, hu⟩ := set_elems_typed hO hTW hR hT w' hw'
       exact ⟨bs, hc, u, w', hea.symm, hxs w' hw', hu⟩
     · cases hm
   · -- a map
@@ -965,7 +966,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
               obtain ⟨hd, rfl, rfl⟩ := dataOfSort_spec hds
               obtain ⟨c2, vs2, d2, i2, fs2, rfl, hc2, -, hvs⟩ := hasV_data hA
               obtain ⟨c, tps, vs, c1', tps', vs', c0, fields0, s1, tparams1, inv, eq, rfl, hwe,
-                hK, hlc, hls', htps, hps, -⟩ := typed_unfold hO hTW hT
+                hK, hlc, hls', htps, hps, -⟩ := typed_unfold hO hTW hR hT
               cases hwe
               rw [hls] at hls'
               cases hls'
@@ -1006,7 +1007,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     · next y U uenv hl =>
       simp only [List.mem_singleton, Prod.mk.injEq] at hm
       obtain ⟨rfl, rfl⟩ := hm
-      have := typed_unfold hO hTW hT
+      have := typed_unfold hO hTW hR hT
       simp only [Unfold, env_types] at this
       rw [hl] at this
       exact .inr ⟨[], trivial, v, w, he, hA, this, hV⟩
@@ -1030,7 +1031,7 @@ theorem steps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     · split at hm
       · next hz => cases hm; exact .inr ⟨bs, hc, v, w, by rw [← he, ← hz]; exact hd.symm, h⟩
       · cases hm
-  · exact partSteps_sound hO hTW hD hty hwf hdefs hdf hr G r' hm
+  · exact partSteps_sound hO hTW hD hR hty hwf hdefs hdf hr G r' hm
 
 end Sound
 
