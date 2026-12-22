@@ -1424,17 +1424,12 @@ def typedArgs (r : TermSteps) : List SmtTerm :=
     | .eq _ (.Apply _ t) => some t
     | _ => none).eraseDups
 
-/-- The call `c` is one of a function of the query that applies function values, to all its
-arguments. -/
-def appCall (R : InputRead) (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
-  (sigsR r).any fun s => decide (smtHead c = .UConst (nm s.name) (s.toDef (dataOf r)).ty) &&
-    decide ((smtArgs c).length = s.params.length) && (s.app || ((L.sig R).apps s.name).isSome)
-
 /-- The typings of the terms of the query that those of the variables of the input, of the terms `ls`,
 of the terms of the typing symbols (`symRefs`), of the uninterpreted functions and their results
-(`codeRefs`, `codeResults`) and of the results of the functions of the input (`contractResults`) give, through the parts of values and through the applications of function
-values among the calls of `J` and among `B` (`appStep`); and those of the arguments `ws` where
-function values aren't of their types (`witRefs`). -/
+(`codeRefs`, `codeResults`) and of the results of the functions of the input (`contractResults`)
+give, through the parts of values and through the applications of function values among the calls of
+`J` and among `B` (`appStep`); and those of the arguments `ws` where function values aren't of their
+types (`witRefs`). -/
 def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
     (B : List AppTerm) (ls : List TRef) (ws : List ArgWit) :
     List (List SmtTerm × TRef) :=
