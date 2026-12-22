@@ -13783,6 +13783,21 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           simp only [fkX, Bool.and_eq_true] at hfx
           exact relK_code_eq hO hTW hEC (by simp [IsExt, InputRead.program, hfx.1]) (relO_fn hv rfl)
             (relO_fn hw rfl))
+        Inox.FLocal.asmC_local
+        (fun g' hg => by
+          -- a guard that a typing or a final constraint entails
+          unfold guardOk at hg
+          rw [← hLp0] at hg
+          simp only [List.any_eq_true] at hg
+          obtain ⟨e, he, hH⟩ := hg
+          obtain ⟨m0, hm0⟩ := hNt e he
+          exact hLS g' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLam hLamC hInl
+              hRef hMerge hBase (fun _ _ => rfl) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
+              (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hGFs hTI hUp rfl hCgW hEnv (fun e he p hp => (hW e he p hp).toFalse) (keysIn_link hwkN)
+              (qdOf_wf hO (dataOk_of_check (by
+                simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _)
+              1000 e (lamSub L g') (max m0 0) (le_max_right _ _) hNt hH
+              ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m0 0) e _).ok hm0)))
         1000).1 q q' hlow hf
       exact ⟨N, fun m hm => ⟨(hN m hm).1, fun hfe => (hN m hm).2 hfe (by
         simp only [hfe, Bool.false_or, Bool.not_false, Bool.true_and, Bool.or_eq_true,
@@ -14069,7 +14084,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         exact ⟨n, fa, fb, vs, ra, rb, h1, h2, feval_list_vars_inv h3, h4, h5⟩
       · exfalso
         rw [witDefParts_spec hp] at hfe
-        simp [Inox.Bridge.hasFnEq, tyE, hΓ, arrowTyB] at hfe
+        simp [Inox.Bridge.hasFnEq, Inox.Bridge.boolQ, tyE, hΓ, arrowTyB] at hfe
     refine ⟨fun w hw => ?_, fun w hw => ?_, fun a ha => ?_, fun w hw => ?_⟩
     rotate_left 2
     · -- the applications that the constraints of the query need have values, as these hold
@@ -14420,12 +14435,20 @@ theorem lowerOkW_interps (R : InputRead) (is : List Interpretation) (r : TermSte
 theorem lowM_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lowM { R with interps := is } r L = lowM R r L := rfl
 
+theorem guardOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    guardOk { R with interps := is } r L = guardOk R r L := by
+  funext q'
+  unfold guardOk
+  simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps,
+    typings_interps, exs_interps, typGuards_interps]
+  rfl
+
 theorem plowOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     plowOk { R with interps := is } r L = plowOk R r L := by
   funext q'
   unfold plowOk
   simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps,
-    typings_interps, exs_interps, falseQ_interps, typGuards_interps]
+    typings_interps, exs_interps, falseQ_interps, typGuards_interps, guardOk_interps]
   rfl
 
 theorem holdOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

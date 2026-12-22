@@ -5310,6 +5310,14 @@ def typedAsmsOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr �
       | _ => false)
   | _ + 1, _ => false
 
+/-- The condition `g'` of an assumption of the query is entailed (`holdsCheck`) by a typing or a
+final constraint of the input, so it is true where the input holds. -/
+def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
+  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  (typings R ++ R.final).any fun e =>
+    holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final)
+      (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L g')
+
 /-- The expression `q'` of the query is what a proposition of the input is lowered to (`plowP`): it
 has an equality of function values, or it evaluates to what the proposition does (`evalShape`). -/
 def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
@@ -5326,7 +5334,7 @@ def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
       (fun e e' => R.extEq && (Link.exs R).any (exprEq 1000 e) &&
         falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' &&
         (L.gkeys R).all fun (y, _) => !occurs_free y e')
-      (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q')
+      (boolExpr R.funs) (guardOk R r L) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q')
 
 /-- An expression, or the one that a conditional on `true` takes. -/
 def iteTrue : Expr → Expr
