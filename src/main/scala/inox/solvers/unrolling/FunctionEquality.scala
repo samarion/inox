@@ -25,17 +25,8 @@ enum FunctionEquality {
 object FunctionEquality {
   /** Whether values of type `tpe` can contain functions. Type parameters are assumed not to. */
   def containsFunctions(program: Program)(tpe: program.trees.Type): Boolean = {
-    import program.trees._
-    import program.symbols.{given, _}
-
-    def rec(tpe: Type, seen: Set[Identifier]): Boolean = tpe match {
-      case _: FunctionType | _: PiType => true
-      case adt: ADTType =>
-        !seen(adt.id) && adt.getSort.constructors.exists(_.fields.exists(vd => rec(vd.getType, seen + adt.id)))
-      case NAryType(tps, _) => tps.exists(rec(_, seen))
-    }
-
-    rec(tpe.getType, OrderedSet.empty)
+    import program.symbols.given
+    program.symbols.containsFunctions(tpe.getType)
   }
 
   /** Whether values of type `tpe` can contain a set or a bag whose elements can contain functions, or
@@ -45,7 +36,7 @@ object FunctionEquality {
     import program.trees._
     import program.symbols.{given, _}
 
-    def keys(tpe: Type): Boolean = containsFunctions(program)(tpe)
+    def keys(tpe: Type): Boolean = FunctionEquality.containsFunctions(program)(tpe)
 
     def rec(tpe: Type, seen: Set[Identifier]): Boolean = tpe match {
       case SetType(base) => keys(base) || rec(base, seen)

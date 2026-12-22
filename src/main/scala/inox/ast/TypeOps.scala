@@ -151,6 +151,59 @@ trait TypeOps {
     rec(tpe)
   }
 
+  /** Whether the values of `tpe` can contain functions, as a component, a field, an element, a key
+    * and so on. Type parameters are assumed not to. */
+  def containsFunctions(tpe: Type): Boolean = findsFunction(tpe)(_ => None)
+
+  /** Whether comparing two values of `tpe` compares functions: whether they contain functions,
+    * other than in the values of a quotient, which are compared with its equivalence (see
+    * [[Definitions.IsQuotient]]). */
+  def comparesFunctions(tpe: Type): Boolean =
+    findsFunction(tpe)(sort => Option.when(sort.isQuotient)(false))
+
+  /** The type of a comparison of values of `tpe`: their equality, or an operation of sets that
+    * observes the equality of their elements.
+    *
+    * Whether two functions are equal is a statement about all their arguments, like a quantifier,
+    * so a comparison of functions is a proposition where quantifiers are (see [[QuantifierMode]]).
+    * So is a comparison of the values of a quotient whose equivalence is a proposition. */
+  def comparisonType(tpe: Type): Type = modes.quantifiers match {
+    case QuantifierMode.Boolean => BooleanType()
+    case QuantifierMode.Propositional =>
+      val isProposition = findsFunction(tpe)(_.flags.collectFirst { case IsQuotient(eqv) =>
+        lookupFunction(eqv).exists(_.returnType.getType == PropType())
+      })
+      if (isProposition) PropType() else BooleanType()
+  }
+
+  /** Whether terms can compute with the equality of values of `tpe`: whether a map can look up
+    * its keys, a bag count its elements, and so on. The result of such an operation is data, which
+    * can't depend on a proposition, so these values can't contain functions where comparing them is
+    * a proposition (see [[comparisonType]]). The operations that don't depend on whether two of
+    * these values are equal, such as the union of sets, don't need this. */
+  def hasComputableEquality(tpe: Type): Boolean = modes.quantifiers match {
+    case QuantifierMode.Boolean => true
+    case QuantifierMode.Propositional => !comparesFunctions(tpe)
+  }
+
+  /** Whether `tpe` is or has a function type as a component, where `select` can answer for a sort
+    * instead of its type arguments and its fields. */
+  private def findsFunction(tpe: Type)(select: ADTSort => Option[Boolean]): Boolean = {
+    // the sorts already looked into: a recursive field adds nothing to the others
+    val seen = scala.collection.mutable.LinkedHashSet.empty[Identifier]
+    def rec(tpe: Type): Boolean = tpe match {
+      case (_: FunctionType) | (_: PiType) => true
+      case RefinementType(vd, _) => rec(vd.tpe)
+      case SigmaType(params, to) => params.exists(vd => rec(vd.tpe)) || rec(to)
+      case ADTType(id, tps) =>
+        val sort = lookupSort(id)
+        sort.flatMap(select).getOrElse(tps.exists(rec) || (seen.add(id) && sort.exists(
+          _.constructors.exists(_.fields.exists(vd => rec(vd.tpe))))))
+      case NAryType(tps, _) => tps.exists(rec)
+    }
+    rec(tpe)
+  }
+
   /** Whether the values of `tpe` can hold values of a quotient sort (see [[Definitions.IsQuotient]]),
     * so that structurally distinct values of `tpe` can be equal. The solvers compare them with
     * their own equality. */
