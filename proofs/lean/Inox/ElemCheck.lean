@@ -385,6 +385,21 @@ def rangesCheck (N : Inox.Bags.Names) (S : CSig) (refs : List SortRefs) (T0 : Na
     | some d => sortCheck N S refs T0 F [(s, d)] (s, args, k)
     | none => false
 
+/-- `rangesCheck` doesn't read the interpretations of the input. -/
+theorem rangesCheck_same {N : Inox.Bags.Names} {S : CSig} {refs : List SortRefs} {T0 : Nat → Ty}
+    {F : List (Id × List Ty × Kind)} {fs cs ss is is' eq eq' ft ft'} {P : Program} :
+    rangesCheck N S refs T0 F (.Program fs cs ss is eq ft) P =
+      rangesCheck N S refs T0 F (.Program fs cs ss is' eq' ft') P := by
+  have h1 : ∀ g, movesCheck (.Program fs cs ss is eq ft) g = movesCheck (.Program fs cs ss is' eq' ft') g :=
+    fun g => by
+      simp only [movesCheck, Inox.TypeFree.freeFuns_same (is := is) (is' := is') (eq := eq) (eq' := eq')
+        (ft := ft) (ft' := ft')]
+  have h2 : ∀ p, Inox.TypeFree.freeCheck (.Program fs cs ss is eq ft) p =
+      Inox.TypeFree.freeCheck (.Program fs cs ss is' eq' ft') p := fun p => Inox.TypeFree.freeCheck_same p
+  have h3 : ∀ I s, sortDefCheck (.Program fs cs ss is eq ft) P I s =
+      sortDefCheck (.Program fs cs ss is' eq' ft') P I s := fun I s => by cases P; rfl
+  simp only [rangesCheck, h1, h2, h3]
+
 theorem rangesCheck_sound {N : Inox.Bags.Names} {S : CSig} {refs : List SortRefs} {T0 : Nat → Ty}
     {F : List (Id × List Ty × Kind)} {Ps P : Program} (h : rangesCheck N S refs T0 F Ps P = true) :
     SortsOf Ps P S.sig N (fun _ => false) (fun s args tps k x p p' => (k, x, p, p') ∈ refsFor refs s args tps)

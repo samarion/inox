@@ -356,6 +356,19 @@ def freeCheck (Q : Program) (p : Expr) : Bool :=
     let F := freeFuns Q (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
     tyFree F.contains (freeFuns.ctorFree F cs ss) p
 
+/-- `freeFuns` reads only the functions, the constructors and the sorts of the program. -/
+theorem freeFuns_same {fs cs ss is is' eq eq' ft ft'} : ∀ (n : Nat) (F : List Id),
+    freeFuns (.Program fs cs ss is eq ft) n F = freeFuns (.Program fs cs ss is' eq' ft') n F
+  | 0, _ => rfl
+  | n + 1, F => by
+    have hf : freeFuns.free (.Program fs cs ss is eq ft) F = freeFuns.free (.Program fs cs ss is' eq' ft') F := rfl
+    simp only [freeFuns, hf,
+      freeFuns_same (is := is) (is' := is') (eq := eq) (eq' := eq') (ft := ft) (ft' := ft') n]
+
+theorem freeCheck_same {fs cs ss is is' eq eq' ft ft'} (p : Expr) :
+    freeCheck (.Program fs cs ss is eq ft) p = freeCheck (.Program fs cs ss is' eq' ft') p := by
+  simp only [freeCheck, freeFuns_same (is := is) (is' := is') (eq := eq) (eq' := eq') (ft := ft) (ft' := ft')]
+
 theorem freeFuns_ok : ∀ (n : Nat) (F : List Id), freeFuns Q n F = [] ∨
     ∀ f ∈ freeFuns Q n F, freeFuns.free Q (freeFuns Q n F) f = true
   | 0, _ => .inl rfl

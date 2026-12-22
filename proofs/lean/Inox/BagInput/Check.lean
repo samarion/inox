@@ -136,4 +136,11 @@ def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
       queriesOk R0.query Re.query C.covered
   | none => false
 
+/-- `check` doesn't read the interpretations of the input. -/
+theorem check_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (is : List Interpretation) :
+    check certificate { R0 with interps := is } Re = check certificate R0 Re := by
+  have h : ∀ {N S refs T0 F P}, rangesCheck N S refs T0 F ({ R0 with interps := is } : InputRead).program P =
+      rangesCheck N S refs T0 F R0.program P := rangesCheck_same
+  simp only [check, h]
+
 end Inox.BagInput
