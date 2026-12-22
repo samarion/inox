@@ -47,4 +47,5 @@ theorem ofTys_of_have_types {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.T
     exact .cons (ofTy_of_base T h1)
       (ofTys_of_have_types hO hTW (fun U hU => hT U (List.mem_cons_of_mem _ hU)) h.2)
 
+
 end Inox.Joined

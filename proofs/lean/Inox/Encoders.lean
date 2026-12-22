@@ -23,11 +23,11 @@ The check knows the encoders `propositions`, which changes no term, `bags` and `
     (bag.union a b)             is  (Bag (Node 0 <a> <b>))
     (bag.difference a b)        is  (Bag (Node 1 <a> <b>))
     (bag.intersection a b)      is  (Bag (Node 2 <a> <b>))
-    (bag.multiplicity e b)      is  (treeGet <b> e)
+    (bag.multiplicity e b)      is  (treeGet e <b>)
     (bag.singleton k v)         is  (Bag (ite false Leaf (Node 0 Leaf <elem>)))
 
-where `<elem>` is `(Elem k v)` when `v` is a positive literal, `Leaf` when it is another literal,
-and `(ite (> v 0) (Elem k v) Leaf)` otherwise, and where the operand `<b>` is the tree `t` when
+where `<elem>` is `(Elem k v)` when `v` is a positive literal, `(Elem k 0)` when it is another
+literal, and `(Elem k (ite (> v 0) v 0))` otherwise, and where the operand `<b>` is the tree `t` when
 `b` is encoded as `(Bag t)`, `(ite c <b1> <b2>)` when `b` is `(ite c b1 b2)`, and `(tree b)`
 otherwise. With `map-merge`, `(map.merge mask m1 m2)` is the call of the encoder's `mapMerge`.
 The symbols of an encoder are those of the sources that stand for an identifier of its name that
@@ -148,14 +148,14 @@ def treeDatatype : Sexp := pattern ("(par (?T) ((?Node (?op Int) (?left (?BagTre
   "(?right (?BagTree ?T))) (?Elem (?key ?T) (?value Int)) (?Leaf)))")
 
 /-- The sort parameters, the parameters, the sort and the body of `get`. -/
-def bagGet : Sexp := pattern ("((?T) ((?b (?Bag ?T)) (?x ?T)) Int " ++
-  "((as ?treeGet (?T)) ((as ?tree (?Bag ?T)) ?b) ?x))")
+def bagGet : Sexp := pattern ("((?T) ((?x ?T) (?b (?Bag ?T))) Int " ++
+  "((as ?treeGet (?T)) ?x ((as ?tree (?Bag ?T)) ?b)))")
 
 /-- The sort parameters, the parameters, the sort and the body of `treeGet`. -/
-def treeGet : Sexp := pattern ("((?T) ((?b (?BagTree ?T)) (?x ?T)) Int " ++
+def treeGet : Sexp := pattern ("((?T) ((?x ?T) (?b (?BagTree ?T))) Int " ++
   "(ite ((as (_ is ?Node) (?BagTree ?T)) ?b) " ++
-  "(let ((?v1 ((as ?treeGet (?T)) ((as ?left (?BagTree ?T)) ?b) ?x))) " ++
-  "(let ((?v2 ((as ?treeGet (?T)) ((as ?right (?BagTree ?T)) ?b) ?x))) " ++
+  "(let ((?v1 ((as ?treeGet (?T)) ?x ((as ?left (?BagTree ?T)) ?b)))) " ++
+  "(let ((?v2 ((as ?treeGet (?T)) ?x ((as ?right (?BagTree ?T)) ?b)))) " ++
   "(ite (= ((as ?op (?BagTree ?T)) ?b) 0) (+ ?v1 ?v2) " ++
   "(ite (= ((as ?op (?BagTree ?T)) ?b) 1) (ite (<= ?v1 ?v2) 0 (- ?v1 ?v2)) " ++
   "(ite (<= ?v1 ?v2) ?v1 ?v2))))) " ++
@@ -168,13 +168,13 @@ def sameOn : Sexp := pattern ("((?T) ((?keys (?BagTree ?T)) (?b1 (?BagTree ?T)) 
   "(ite ((as (_ is ?Node) (?BagTree ?T)) ?keys) " ++
   "(and ((as ?sameOn (?T)) ((as ?left (?BagTree ?T)) ?keys) ?b1 ?b2) ((as ?sameOn (?T)) ((as ?right (?BagTree ?T)) ?keys) ?b1 ?b2)) " ++
   "(or (not ((as (_ is ?Elem) (?BagTree ?T)) ?keys)) " ++
-  "(= ((as ?treeGet (?T)) ?b1 ((as ?key (?BagTree ?T)) ?keys)) ((as ?treeGet (?T)) ?b2 ((as ?key (?BagTree ?T)) ?keys))))))")
+  "(= ((as ?treeGet (?T)) ((as ?key (?BagTree ?T)) ?keys) ?b1) ((as ?treeGet (?T)) ((as ?key (?BagTree ?T)) ?keys) ?b2)))))")
 
 /-- The sort parameters, the parameters, the sort and the body of `equals`, the equivalence of the
 quotient: the trees have the same multiplicities, which the type of the result says, and which the
 body decides at the keys of both. -/
 def bagEquals : Sexp := pattern ("((?T) ((?b1 (?BagTree ?T)) (?b2 (?BagTree ?T))) " ++
-  "(! Bool :var ?res :restrict (= ?res (forall ((?x ?T)) (= ((as ?treeGet (?T)) ?b1 ?x) ((as ?treeGet (?T)) ?b2 ?x))))) " ++
+  "(! Bool :var ?res :restrict (= ?res (forall ((?x ?T)) (= ((as ?treeGet (?T)) ?x ?b1) ((as ?treeGet (?T)) ?x ?b2))))) " ++
   "(and ((as ?sameOn (?T)) ?b1 ?b1 ?b2) ((as ?sameOn (?T)) ?b2 ?b1 ?b2)))")
 
 /-- The invariant of the trees: multiplicities are not negative. -/
@@ -323,7 +323,7 @@ partial def relate (r : Relation) (i o : Sexp) (bound : List (String × String))
       | none => no i o
     else if bags && h == "bag.multiplicity" then
       match args, outs with
-      | [e, b], [.expr [.atom "as", g, .expr [_]], b2, e2] =>
+      | [e, b], [.expr [.atom "as", g, .expr [_]], e2, b2] =>
         if r.theory g "function" "treeGet" then do r.operand b b2 bound; r.relate e e2 bound
         else no i o
       | _, _ => no i o
@@ -362,11 +362,15 @@ partial def operand (r : Relation) (i o : Sexp) (bound : List (String × String)
 /-- Checks that `o` is the tree of the bag that the encoder makes of `i`, a term that builds a
 bag. -/
 partial def tree (r : Relation) (i o : Sexp) (bound : List (String × String)) : Lower Unit :=
-  let isElem (k v e : Sexp) : Lower Unit :=
-    match e with
-    | .expr [head, k2, v2] =>
-      if r.bagConstructor head "Elem" then do r.relate k k2 bound; r.relate v v2 bound else no i o
-    | _ => no i o
+  -- `v2` is the multiplicity that the encoder makes of `v`
+  let multiplicity (v v2 : Sexp) : Lower Unit :=
+    match isInt v with
+    | some n => if n > 0 then r.relate v v2 bound else if v2 == .atom "0" then pure () else no i o
+    | none =>
+      match v2 with
+      | .expr [.atom "ite", .expr [.atom ">", v3, .atom "0"], v4, .atom "0"] => do
+        r.relate v v3 bound; r.relate v v4 bound
+      | _ => no i o
   match i, o with
   | .expr [.atom "as", .atom "bag.empty", t], .expr [.atom "as", _, .expr [_, t2]] =>
     if r.bagConstructor o "Leaf" then r.relate t t2 bound else no i o
@@ -387,17 +391,10 @@ partial def tree (r : Relation) (i o : Sexp) (bound : List (String × String)) :
       match o with
       | .expr [.atom "ite", .atom "false", leaf, sum] =>
         match r.bagConstructor leaf "Leaf", r.node sum with
-        | true, some (.atom "0", leaf2, e) =>
-          if !r.bagConstructor leaf2 "Leaf" then no i o
-          else match isInt b with
-            | some n => if n > 0 then isElem a b e
-              else if r.bagConstructor e "Leaf" then pure () else no i o
-            | none =>
-              match e with
-              | .expr [.atom "ite", .expr [.atom ">", v2, .atom "0"], e', leaf3] =>
-                if r.bagConstructor leaf3 "Leaf" then do r.relate b v2 bound; isElem a b e'
-                else no i o
-              | _ => no i o
+        | true, some (.atom "0", leaf2, .expr [head, k2, v2]) =>
+          if r.bagConstructor leaf2 "Leaf" && r.bagConstructor head "Elem" then do
+            r.relate a k2 bound; multiplicity b v2
+          else no i o
         | _, _ => no i o
       | _ => no i o
     else no i o

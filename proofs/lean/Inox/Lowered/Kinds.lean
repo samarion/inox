@@ -339,6 +339,19 @@ def rmExpr : RoundingMode → Expr
   | .RTN => .RoundTowardNegative
   | .RTZ => .RoundTowardZero
 
+/-- Whether the expression is a literal rounding mode. -/
+def rmLit : Expr → Bool
+  | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
+  | .RoundTowardNegative | .RoundTowardZero => true
+  | _ => false
+
+theorem rmLit_spec : ∀ {r : Expr}, rmLit r = true → ∃ m, r = rmExpr m
+  | .RoundNearestTiesToEven, _ => ⟨.RNE, rfl⟩
+  | .RoundNearestTiesToAway, _ => ⟨.RNA, rfl⟩
+  | .RoundTowardPositive, _ => ⟨.RTP, rfl⟩
+  | .RoundTowardNegative, _ => ⟨.RTN, rfl⟩
+  | .RoundTowardZero, _ => ⟨.RTZ, rfl⟩
+
 /-- The comparisons of floating-point numbers of the input. -/
 inductive FpCmp where
   | eq | lt | gt | le | ge
@@ -1078,6 +1091,9 @@ structure LSig where
   with the parameters and the result of the refinement and the refinement, which the lowering
   assumes of their calls -/
   urefs : List (Id × List Id × Id × Expr) := []
+  /-- whether the functions of the input are total, so that no instance of a quantifier gets
+  stuck -/
+  total : Bool := false
   /-- the functions of `funs` whose bodies are lowered without assuming refinements of results
   of calls, which the lowering of these refinements calls -/
   rfuns : Id → Option (List Ty) → Option (Id × List LK × LK) := fun _ _ => none
@@ -1117,6 +1133,9 @@ structure LSig where
   closures that call the function that applies their codes (`.fn`), or their codes (`.code`). The
   arguments of the calls of a constant are the variables of `lamArgs` -/
   lams : Id → Option (List Param × Expr × LK) := fun _ => none
+  /-- further lambdas whose closures each constant of `lams` names, with that of `lams`: they have
+  the same function values over the same values of the variables that they capture -/
+  lamRens : Id → List (List Param × Expr) := fun _ => []
   /-- the variables that the lambda of each constant of `lams` captures and whose values its call
   takes as arguments, each with the variable of the query that gives its value, in the order of the
   arguments of the call -/
@@ -1129,6 +1148,19 @@ structure LSig where
   /-- the names of the fields of each constructor of the lowered program that tuples may be
   lowered to (kind `tupd`) -/
   tctors : Id → Option (List Id) := fun _ => none
+  /-- the function that applies the codes of the function values of a type of the input over which
+  the lowering quantifies by the integers: every integer stands for a function value of the type
+  (`Inox.Joined.CodeOf`) -/
+  qfn : Ty → Option Id := fun _ => none
+  /-- whether the functions of the input are partial (`PartialFunctions`), where the instances
+of its quantifiers that get stuck don't count: the lowering then keeps, of each operand that it
+drops or inlines, only those that can't get stuck (`Total`), and lowers the operands of the
+operations on numbers as primitive values (`opK`), so that the lowered expression gets stuck
+where the input does (`lowers_stuck`) -/
+  isPartial : Bool := false
+  /-- The function that applies the codes of the function values of a type, for the parameters that a
+  typing symbol guards. -/
+  gfn : Ty → Option Id := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -1136,6 +1168,32 @@ def eqKind (E : Id → Bool) : LK → Bool
   | .int | .bool | .real | .str | .bv _ _ => true
   | .data s => E s
   | _ => false
+
+/-- The kind of the operands of the operations on numbers: any value, or under partial functions
+(`LSig.isPartial`) primitive values, which are their own lowerings, so that an operation of the
+input gets stuck on its operands where the lowered one does on theirs. -/
+def opK (S : LSig) : LK := if S.isPartial then .prim else .any
+
+theorem sub_opK (S : LSig) : Sub (opK S) .any = true := by
+  unfold opK; split <;> rfl
+
+/-- The kind of the operand of a sum with zero that is lowered as the operand: any value, or under
+partial functions an integer, whose sum with zero has a value. -/
+theorem prim_sub_opK (S : LSig) : Sub .prim (opK S) = true := by unfold opK; split <;> rfl
+
+theorem sub_opK_of_prim (S : LSig) {k : LK} (h : Sub k .prim = true) : Sub k (opK S) = true := by
+  unfold opK; split
+  · exact h
+  · cases k <;> simp_all [Sub]
+
+/-- The kind of the operand of a signed view of a bit-vector of the width `w`: any value, or,
+under partial functions, an unsigned bit-vector, whose view can't get stuck, as rules that strip
+the view (`toUnsigned`, `eqSigned`) drop its check. -/
+def sK (S : LSig) (w : Int) : LK := if S.isPartial then .bv false w else .any
+
+theorem sub_sK (S : LSig) (w : Int) : Sub (sK S w) .any = true := by unfold sK; split <;> rfl
+
+def zeroK (S : LSig) : LK := if S.isPartial then .int else .any
 
 /-- The kinds of the values that the lambdas of `lams` capture: those whose equality the lowering
 keeps (`eqKind`), and function values, passed as their codes or as the closures that apply them. -/
@@ -1436,30 +1494,31 @@ theorem vr_has {K : Id → List Ty → Option Id} {T : Id → List Ty → Option
   | _, .char _, hk | _, .unit, hk | _, .sbv _, hk | _, .real _, hk | _, .fp _ _, hk | _, .rm _, hk =>
     by simp at hk
 
-/-- The codes that the function values passed to each dispatcher may have (`ct`), checked also
+/-- The codes that the function values passed to each dispatcher may have, each code for the function
+value that it stands for there (`ct`), checked also
 inside data, through the kinds of the fields of each constructor at its type arguments (`fk`); `plain` checks nothing,
 as by default. `wk` gives the types that the variables of the query that witness function values
 are coded at. -/
 structure DCodes where
-  ct : Id → Int → Bool
+  ct : Id → Int → Value → Bool
   fk : Id → List Ty → Option (List LK)
   plain : Bool
   wk : List (Id × Ty)
 
 /-- No check of the codes. -/
-def DCodes.all : DCodes := ⟨fun _ _ => true, fun _ _ => none, true, []⟩
+def DCodes.all : DCodes := ⟨fun _ _ _ => true, fun _ _ => none, true, []⟩
 
-/-- The codes `C` of the dispatcher `h` that `CT` accepts: the codes that the function values
-passed where `h` applies them may have. -/
+/-- The codes `C` of the dispatcher `h`, for the function values that `CT` accepts them for: those
+that the function values passed where `h` applies them may have. -/
 def codesAt (CT : DCodes) (h : Id) (C : Codes) : Codes :=
-  fun j => if (CT.plain || CT.ct h j) = true then C j else none
+  fun j => (C j).map fun B v => B v ∧ (CT.plain || CT.ct h j v) = true
 
 mutual
 /-- The codes of the function values of `v`, lowered to `v'`, at the positions of the kinds of a
 dispatcher, are codes that `CT` accepts for it, through tuples and the fields of data. -/
 inductive DF (CT : DCodes) : LK → Value → Value → Prop where
   | code {h : Id} {v v' : Value}
-      (hj : ∀ ps b env j, v = .ClosureV ps b env → v' = .IntV j → CT.ct h j = true) :
+      (hj : ∀ ps b env j, v = .ClosureV ps b env → v' = .IntV j → CT.ct h j v = true) :
       DF CT (.code h) v v'
   | tuple {ks : List LK} {v v' : Value}
       (h : ∀ vs vs', v = .TupleV vs → v' = .TupleV vs' → DFs CT ks vs vs') : DF CT (.tuple ks) v v'
@@ -1545,31 +1604,34 @@ def VKs (K : Id → List Ty → Option Id) (C : Codes) (ks : List LK) (vs vs' : 
   | _, _, _ => False
 end
 
-/-- The codes `C1` are among the codes `C2`. -/
-def CodesLe (C1 C2 : Codes) : Prop := ∀ j B, C1 j = some B → C2 j = some B
+/-- The codes `C1` are among the codes `C2`: a code of `C1` stands for the function values that it
+does in `C2`, or for fewer. -/
+def CodesLe (C1 C2 : Codes) : Prop :=
+  ∀ j B v, C1 j = some B → B v → ∃ B', C2 j = some B' ∧ B' v
 
-theorem codesAt_le (CT : DCodes) (h : Id) (C : Codes) : CodesLe (codesAt CT h C) C := by
-  intro j B hj
-  unfold codesAt at hj
-  split at hj
-  · exact hj
-  · cases hj
+theorem codesLe_refl (C : Codes) : CodesLe C C := fun _ B _ h hb => ⟨B, h, hb⟩
+
+/-- A code that `codesAt` keeps for a function value and a dispatcher is one of `C`, that `CT`
+accepts for them. -/
+theorem codesAt_inv {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop} {v : Value}
+    (hj : codesAt CT h C j = some B) (hb : B v) :
+    (∃ B', C j = some B' ∧ B' v) ∧ (CT.plain = true ∨ CT.ct h j v = true) := by
+  obtain ⟨B', hB, rfl⟩ := Option.map_eq_some_iff.mp hj
+  exact ⟨⟨B', hB, hb.1⟩, by simpa only [Bool.or_eq_true] using hb.2⟩
+
+/-- `codesAt` keeps the codes that `CT` accepts. -/
+theorem codesAt_mk {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop} {v : Value}
+    (hj : C j = some B) (hb : B v) (hc : CT.plain = true ∨ CT.ct h j v = true) :
+    ∃ B', codesAt CT h C j = some B' ∧ B' v :=
+  ⟨fun v => B v ∧ (CT.plain || CT.ct h j v) = true, by simp only [codesAt, hj, Option.map_some],
+    hb, by simpa only [Bool.or_eq_true] using hc⟩
+
+theorem codesAt_le (CT : DCodes) (h : Id) (C : Codes) : CodesLe (codesAt CT h C) C :=
+  fun _ _ _ hj hb => (codesAt_inv hj hb).1
 
 theorem codesAt_plain {CT : DCodes} (hp : CT.plain = true) (h : Id) (C : Codes) :
     codesAt CT h C = C := by
   funext j; simp [codesAt, hp]
-
-theorem codesAt_ct {CT : DCodes} {h : Id} {j : Int} (hj : CT.ct h j = true) (C : Codes) :
-    codesAt CT h C j = C j := by
-  simp [codesAt, hj]
-
-/-- A code that `codesAt` keeps for a dispatcher, with codes checked, is one that `CT` accepts. -/
-theorem codesAt_ct_of {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop}
-    (hp : CT.plain = false) (hj : codesAt CT h C j = some B) : CT.ct h j = true := by
-  unfold codesAt at hj
-  split at hj
-  · next hc => simpa [hp] using hc
-  · cases hj
 
 /-- Kinds of values without function values, where the datatypes of `S` have fields of such
 kinds. -/
@@ -1611,7 +1673,9 @@ theorem vr_mono {K : Id → List Ty → Option Id} {C1 C2 : Codes} (hle : CodesL
   | _, _, .prim h => .prim h
   | _, _, .adt h hs => .adt h (vrs_mono hle hs)
   | _, _, .tuple hs => .tuple (vrs_mono hle hs)
-  | _, _, .code h hb => .code (hle _ _ h) hb
+  | _, _, .code h hb =>
+    let ⟨_, h', hb'⟩ := hle _ _ _ h hb
+    .code h' hb'
   | _, _, .prop p p' env env' => .prop p p' env env'
   | _, _, .set he hp => .set he hp
   | _, _, .map hA hB hp hd => .map hA hB hp hd
@@ -1678,27 +1742,21 @@ theorem vk_code_clo {K : Id → List Ty → Option Id} {g : Id} {ps : List Param
   cases hr with
   | prim hp => simp [IsPrim] at hp
   | @code _ _ _ j B hj hb =>
-    refine ⟨j, B, rfl, ?_, hb⟩
-    rcases hd with hp | hd
-    · simp [codesAt, hp, hj]
-    · cases hd with
-      | code hc => simp [codesAt, hc ps b env j rfl rfl, hj]
+    obtain ⟨B', hj', hb'⟩ := codesAt_mk (CT := CT) (h := g) hj hb (hd.imp_right fun hd => by
+      cases hd with
+      | code hc => exact hc ps b env j rfl rfl
       | other hc => exact absurd rfl (hc _)
-      | noClo hn => simp [has_closure] at hn
+      | noClo hn => simp [has_closure] at hn)
+    exact ⟨j, B', rfl, hj', hb'⟩
 
 /-- A closure with a code that `CT` accepts for a dispatcher is of its kind. -/
 theorem vk_code_of {K : Id → List Ty → Option Id} {g : Id} {ps : List Param} {b : Expr} {env : Env}
     {j : Int} {B : Value → Prop} (hj : codesAt CT g C j = some B) (hb : B (.ClosureV ps b env)) :
     VK K C (.code g) (.ClosureV ps b env) (.IntV j) CT := by
-  refine vk_code.mpr ⟨.code (codesAt_le _ _ _ _ _ hj) hb, ?_⟩
-  cases hp : CT.plain
-  · refine .inr (.code fun ps' b' env' j' hv hv' => ?_)
-    cases hv; cases hv'
-    unfold codesAt at hj
-    split at hj
-    · next hc => simpa [hp] using hc
-    · cases hj
-  · exact .inl rfl
+  obtain ⟨⟨B', hj', hb'⟩, hc⟩ := codesAt_inv hj hb
+  refine vk_code.mpr ⟨.code hj' hb', hc.imp_right fun hc => .code fun ps' b' env' j' hv hv' => ?_⟩
+  cases hv; cases hv'
+  exact hc
 
 theorem vk_map_iff {K : Id → List Ty → Option Id} {k w : EK} {A B A' B' : Ty} {xs xs' : List MapEntry}
     {d d' : Value} :
@@ -1782,6 +1840,19 @@ theorem vks_length {K : Id → List Ty → Option Id} : ∀ {ks : List LK} {vs v
     simp [this.1, this.2]
   | [], [], _ :: _, h | [], _ :: _, _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by
     simp [VKs] at h
+
+/-- The operands of the operations on numbers relate as any values do (`opK`). -/
+theorem vk_opK {K : Id → List Ty → Option Id} {C : Codes} (S : LSig) {v v' : Value}
+    {CT : DCodes} : VK K C (opK S) v v' CT ↔ VR K C v v' := by
+  unfold opK; split <;> exact Iff.rfl
+
+theorem vk_sK {K : Id → List Ty → Option Id} {C : Codes} (S : LSig) (w : Int) {v v' : Value}
+    {CT : DCodes} : VK K C (sK S w) v v' CT ↔ VR K C v v' := by
+  unfold sK; split <;> exact Iff.rfl
+
+theorem vk_zeroK {K : Id → List Ty → Option Id} {C : Codes} (S : LSig) {v v' : Value}
+    {CT : DCodes} : VK K C (zeroK S) v v' CT ↔ VR K C v v' := by
+  unfold zeroK; split <;> exact Iff.rfl
 
 /-- A value of a kind that is in another relates to its lowered value at both. -/
 theorem dfs_of_vks {K : Id → List Ty → Option Id} (hp : CT.plain = false) :
@@ -1950,14 +2021,33 @@ def forallsCtx (Γ : Id → Option (Expr × LK)) : List Id → List Id → List 
   | x :: xs, x' :: xs', k :: ks => forallCtx (forallsCtx Γ xs xs' ks) x x' k
   | _, _, _ => Γ
 
+/-- The primitive types whose values are lowered to themselves: the integers, the Booleans, the
+reals, the strings and the unsigned bit-vectors of a positive width. -/
+def keptTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType => true
+  | .BVType false w => decide (0 < w)
+  | _ => false
+
+/-- The kind of the values of a type of `keptTy`. -/
+def primK : Ty → LK
+  | .BooleanType => .bool
+  | .RealType => .real
+  | .StringType => .str
+  | .BVType s w => .bv s w
+  | _ => .int
+
+theorem primK_primLike (T : Ty) : (primK T).primLike = true := by cases T <;> rfl
+
+theorem primK_plain (T : Ty) : (primK T).plain = true := by cases T <;> rfl
+
 /-- The parameters `ps` of a quantifier of the input and those, `ps'`, of the quantifier of the
-query, of the kinds `ks`: each of `ps'` is of the integers or the Booleans, and the one of `ps`
-of the same type, or of a type parameter that is that type at the instance `Θ`. -/
+query, of the kinds `ks`: each of `ps'` is of a type of `keptTy`, and the one of `ps` of the same
+type, or of a type parameter that is that type at the instance `Θ`. -/
 def PrimPs (Θ : List (Id × Ty)) : List Param → List Param → List LK → Prop
   | [], [], [] => True
   | .Param _ T :: ps, .Param _ T' :: ps', k :: ks =>
     (T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T') ∧
-    ((T' = .IntegerType ∧ k = .int) ∨ (T' = .BooleanType ∧ k = .prim)) ∧ PrimPs Θ ps ps' ks
+    (keptTy T' = true ∧ k = primK T') ∧ PrimPs Θ ps ps' ks
   | _, _, _ => False
 
 /-- The parameters `ps` at the instance `Θ` of the type parameters. -/
@@ -1983,38 +2073,44 @@ def instQ (Θ : List (Id × Ty)) : Expr → Expr
 @[simp] theorem instQ_nil (e : Expr) : instQ [] e = e := by
   cases e <;> simp [instQ]
 
-/-- Whether the type `T` of a parameter of the input is `T'`, of the integers or the Booleans,
-itself or as a type parameter at the instance `Θ`. -/
-def isTyIn (Θ : List (Id × Ty)) : Ty → Ty → Bool
-  | .IntegerType, .IntegerType => true
-  | .BooleanType, .BooleanType => true
-  | .TypeParameter a, T' => match Θ.lookup a, T' with
-    | some .IntegerType, .IntegerType => true
-    | some .BooleanType, .BooleanType => true
-    | _, _ => false
+/-- Whether the types `T` and `T'` of `keptTy` are the same. -/
+def keptEq : Ty → Ty → Bool
+  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType
+  | .StringType, .StringType => true
+  | .BVType s w, .BVType s' w' => s == s' && w == w'
   | _, _ => false
+
+theorem keptEq_eq {T T' : Ty} (h : keptEq T T' = true) : T' = T := by
+  unfold keptEq at h
+  split at h <;> simp_all
+
+/-- Whether the type `T` of a parameter of the input is `T'`, of `keptTy`, itself or as a type
+parameter at the instance `Θ`. -/
+def isTyIn (Θ : List (Id × Ty)) (T T' : Ty) : Bool :=
+  keptEq T T' || match T with
+  | .TypeParameter a => match Θ.lookup a with
+    | some U => keptEq U T'
+    | none => false
+  | _ => false
 
 theorem isTyIn_spec {Θ : List (Id × Ty)} {T T' : Ty} (h : isTyIn Θ T T' = true) :
     T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T' := by
-  unfold isTyIn at h
-  split at h
-  · exact .inl rfl
-  · exact .inl rfl
-  · next T0 a =>
-    split at h
-    · next hl => exact .inr ⟨a, rfl, hl⟩
-    · next hl => exact .inr ⟨a, rfl, hl⟩
+  simp only [isTyIn, Bool.or_eq_true] at h
+  rcases h with h | h
+  · exact .inl (keptEq_eq h)
+  · split at h
+    · next a =>
+      split at h
+      · next hl => exact .inr ⟨a, rfl, by rw [hl, keptEq_eq h]⟩
+      · cases h
     · cases h
-  · cases h
 
-/-- The kinds of the parameters `ps'` of a quantifier of the query over the integers and the
-Booleans, where those of `ps` are of the same types at the instance `Θ`. -/
+/-- The kinds of the parameters `ps'` of a quantifier of the query over types of `keptTy`, where
+those of `ps` are of the same types at the instance `Θ`. -/
 def primKs (Θ : List (Id × Ty)) : List Param → List Param → Option (List LK)
   | [], [] => some []
-  | .Param _ T :: ps, .Param _ .IntegerType :: ps' =>
-    if isTyIn Θ T .IntegerType then (primKs Θ ps ps').map (.int :: ·) else none
-  | .Param _ T :: ps, .Param _ .BooleanType :: ps' =>
-    if isTyIn Θ T .BooleanType then (primKs Θ ps ps').map (.prim :: ·) else none
+  | .Param _ T :: ps, .Param _ T' :: ps' =>
+    if keptTy T' && isTyIn Θ T T' then (primKs Θ ps ps').map (primK T' :: ·) else none
   | _, _ => none
 
 theorem primKs_spec {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK},
@@ -2022,20 +2118,14 @@ theorem primKs_spec {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : Lis
   | [], [], ks, h => by simp only [primKs, Option.some.injEq] at h; subst h; trivial
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [primKs] at h
   | .Param _ T :: ps, .Param _ T' :: ps', ks, h => by
-    have ih := @primKs_spec Θ ps ps'
-    cases T' <;> simp only [primKs, reduceCtorEq] at h
-    · split at h
-      · next hT =>
-        simp only [Option.map_eq_some_iff] at h
-        obtain ⟨ks0, h0, rfl⟩ := h
-        exact ⟨isTyIn_spec hT, .inl ⟨rfl, rfl⟩, ih h0⟩
-      · cases h
-    · split at h
-      · next hT =>
-        simp only [Option.map_eq_some_iff] at h
-        obtain ⟨ks0, h0, rfl⟩ := h
-        exact ⟨isTyIn_spec hT, .inr ⟨rfl, rfl⟩, ih h0⟩
-      · cases h
+    simp only [primKs] at h
+    split at h
+    · next hT =>
+      simp only [Bool.and_eq_true] at hT
+      simp only [Option.map_eq_some_iff] at h
+      obtain ⟨ks0, h0, rfl⟩ := h
+      exact ⟨isTyIn_spec hT.2, ⟨hT.1, rfl⟩, primKs_spec h0⟩
+    · cases h
 
 /-- The variables of the body of a function that is inlined at a call of the arguments `es`:
 each of its parameters `ps` whose argument is a variable is what that variable is. -/
@@ -2143,6 +2233,32 @@ theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = tru
     ps = ps' := by
   simp only [paramsEq, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
   exact params_eq_of_all tyBeq_eq ps ps' h.1 h.2
+
+/-- The lambda of the parameters `ps` and the body `b` is one whose closures the constant `c`
+names, of the kind `k`: that of `LSig.lams`, or one of `LSig.lamRens`. -/
+def LSig.NamesLam (S : LSig) (c : Id) (ps : List Param) (b : Expr) (k : LK) : Prop :=
+  ∃ ps0 b0, S.lams c = some (ps0, b0, k) ∧ ((ps, b) = (ps0, b0) ∨ (ps, b) ∈ S.lamRens c)
+
+/-- The kind of the closures of a lambda that the constant `c` names (`LSig.NamesLam`). -/
+def LSig.lamOf (S : LSig) (c : Id) (ps : List Param) (b : Expr) : Option LK :=
+  (S.lams c).bind fun (ps0, b0, k) =>
+    if ((ps0, b0) :: S.lamRens c).any fun q => paramsEq 1000 ps q.1 && exprEq 1000 b q.2 then
+      some k
+    else none
+
+theorem LSig.lamOf_spec {S : LSig} {c : Id} {ps : List Param} {b : Expr} {k : LK}
+    (h : S.lamOf c ps b = some k) : S.NamesLam c ps b k := by
+  obtain ⟨⟨ps0, b0, k0⟩, hl, h⟩ := Option.bind_eq_some_iff.mp h
+  dsimp only at h
+  split at h
+  · next ha =>
+    cases h
+    obtain ⟨⟨ps', b'⟩, hm, he⟩ := List.any_eq_true.mp ha
+    simp only [Bool.and_eq_true] at he
+    cases paramsEq_eq he.1
+    cases exprEq_eq _ _ _ he.2
+    exact ⟨ps0, b0, hl, by simpa using hm⟩
+  · cases h
 
 /-- The types `Ts` and `Ts'` are the same, position by position. -/
 def tysEqB (Ts Ts' : List Ty) : Bool := tysBeq Ts Ts'
@@ -2569,14 +2685,34 @@ def elemKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → O
     | _ => es.findSome? (dataElemOf S Γ)
   | _ + 1, _ => none
 
+/-- Whether `a` is a variable of the kind `k` in `Γ`. -/
+def varAt (Γ : Id → Option (Expr × LK)) (k : LK) : Expr → Bool
+  | .Variable x => match Γ x with
+    | some (_, k') => LK.eqB k' k
+    | none => false
+  | _ => false
+
+theorem varAt_spec {Γ : Id → Option (Expr × LK)} {k : LK} {a : Expr} (h : varAt Γ k a = true) :
+    ∃ x y, a = .Variable x ∧ Γ x = some (y, k) := by
+  unfold varAt at h
+  split at h
+  · next x =>
+    split at h
+    · next y k' hx =>
+      cases LK.eqB_eq _ _ h
+      exact ⟨x, y, rfl, hx⟩
+    · cases h
+  · cases h
+
 /-- The set `e` is built of elements that `chk` relates to those that `e'` is built of, and
 each of those of `e'` is one of these: for elements of a kind whose equality is kept, at a kind
 of sets that are related member by member. -/
 def foldArm (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : EK → Expr → Expr → Bool) (k : LK)
     (e e' : Expr) : Bool :=
   match elemKindOf S Γ 100 e, flat e, flat e' with
-  | some el, some es, some es' => el.ok S.eqSorts && Sub (.mset el) k && foldOk (chk el) es es' &&
-    (flatTy e).all el.storedOkB
+  | some el, some es, some es' =>
+    (!S.isPartial || es.all (varAt Γ el.lk)) && el.ok S.eqSorts && Sub (.mset el) k &&
+      foldOk (chk el) es es' && (flatTy e).all el.storedOkB
   | _, _, _ => false
 
 /-- The wrapper of the values of an uninterpreted sort that `e` has, where it is a variable of
@@ -2607,6 +2743,224 @@ theorem nullaryOf_spec {e : Expr} {c : Id} (h : nullaryOf e = some c) :
   split at h
   · cases h; exact ⟨_, rfl⟩
   · cases h
+
+/-- `TotalK Γ a k`: the expression `a` of the input has a value of the kind `k`, with any fuel,
+wherever the variables of `Γ` have values of their kinds (`total_ok`): it can't get stuck. Under
+partial functions (`LSig.isPartial`), the lowering only drops or inlines operands of this kind, since
+the input evaluates them where the lowered expression may not. -/
+inductive TotalK : (Id → Option (Expr × LK)) → Expr → LK → Prop where
+  | var {Γ : Id → Option (Expr × LK)} {x : Id} {y : Expr} {k : LK} (h : Γ x = some (y, k)) :
+      TotalK Γ (.Variable x) k
+  | int {Γ : Id → Option (Expr × LK)} (n : Int) : TotalK Γ (.IntegerLiteral n) .int
+  | bool {Γ : Id → Option (Expr × LK)} (b : Bool) : TotalK Γ (.BooleanLiteral b) .bool
+  | weaken {Γ : Id → Option (Expr × LK)} {a : Expr} {k k' : LK} (h : TotalK Γ a k)
+      (hs : Sub k k' = true) : TotalK Γ a k'
+  | plus {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.Plus a b) .int
+  | minus {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.Minus a b) .int
+  | times {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.Times a b) .int
+  | uminus {Γ : Id → Option (Expr × LK)} {a : Expr} (ha : TotalK Γ a .int) :
+      TotalK Γ (.UMinus a) .int
+  | lt {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.LessThan a b) .bool
+  | gt {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.GreaterThan a b) .bool
+  | le {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.LessEquals a b) .bool
+  | ge {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
+      TotalK Γ (.GreaterEquals a b) .bool
+  | not {Γ : Id → Option (Expr × LK)} {a : Expr} (ha : TotalK Γ a .bool) : TotalK Γ (.Not a) .bool
+  | ite {Γ : Id → Option (Expr × LK)} {c a b : Expr} {k : LK} (hc : TotalK Γ c .bool)
+      (ha : TotalK Γ a k) (hb : TotalK Γ b k) : TotalK Γ (.IfExpr c a b) k
+  | lambda {Γ : Id → Option (Expr × LK)} (ps : List Param) (b : Expr) :
+      TotalK Γ (.Lambda ps b) .any
+  | forallQ {Γ : Id → Option (Expr × LK)} (ps : List Param) (b : Expr) :
+      TotalK Γ (.Forall ps b) .any
+
+/-- Whether `a` has a value of the kind `k` with any fuel wherever the variables of `Γ` have
+values of their kinds (`TotalK`), in at most `n` steps of the check. -/
+def totalB : Nat → (Id → Option (Expr × LK)) → Expr → LK → Bool
+  | 0, _, _, _ => false
+  | n + 1, Γ, e, k =>
+    match e with
+    | .Variable x => match Γ x with
+      | some (_, k0) => Sub k0 k
+      | none => false
+    | .IntegerLiteral _ => Sub .int k
+    | .BooleanLiteral _ => Sub .bool k
+    | .Plus a b | .Minus a b | .Times a b =>
+      Sub .int k && totalB n Γ a .int && totalB n Γ b .int
+    | .UMinus a => Sub .int k && totalB n Γ a .int
+    | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
+      Sub .bool k && totalB n Γ a .int && totalB n Γ b .int
+    | .Not a => Sub .bool k && totalB n Γ a .bool
+    | .IfExpr c a b => totalB n Γ c .bool && totalB n Γ a k && totalB n Γ b k
+    | .Lambda _ _ | .Forall _ _ => Sub .any k
+    | _ => false
+
+theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr} {k : LK},
+    totalB n Γ e k = true → TotalK Γ e k
+  | 0, _, _, _, h => by simp [totalB] at h
+  | n + 1, Γ, e, k, h => by
+    cases e <;> simp only [totalB, Bool.and_eq_true] at h <;> try exact absurd h Bool.false_ne_true
+    case Variable x =>
+      split at h
+      · exact .weaken (.var ‹_›) h
+      · cases h
+    case IntegerLiteral => exact .weaken (.int _) h
+    case BooleanLiteral => exact .weaken (.bool _) h
+    case Plus => exact .weaken (.plus (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case Minus => exact .weaken (.minus (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case Times => exact .weaken (.times (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case UMinus => exact .weaken (.uminus (totalB_sound h.2)) h.1
+    case LessThan => exact .weaken (.lt (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case GreaterThan => exact .weaken (.gt (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case LessEquals => exact .weaken (.le (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case GreaterEquals => exact .weaken (.ge (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case Not => exact .weaken (.not (totalB_sound h.2)) h.1
+    case IfExpr => exact .ite (totalB_sound h.1.1) (totalB_sound h.1.2) (totalB_sound h.2)
+    case Lambda => exact .weaken (.lambda _ _) h
+    case Forall => exact .weaken (.forallQ _ _) h
+
+/-- The values of the arguments `es` of a call that the lowering inlines, or of a lambda that it
+applies, can't get stuck under partial functions, as those that it doesn't read are dropped. -/
+def ArgsTotal (S : LSig) (Γ : Id → Option (Expr × LK)) (es : List Expr) : Prop :=
+  S.isPartial = true → ∀ a ∈ es, TotalK Γ a .any
+
+theorem chk_rm {S : LSig} {r : Expr} (h : (!S.isPartial || rmLit r) = true) :
+    S.isPartial = true → ∃ m, r = rmExpr m :=
+  fun hp => rmLit_spec (by simpa [hp] using h)
+
+/-- The default of a finite map, which the lowered map evaluates before the entries and the input
+after them: under partial functions it has a value with any fuel, a total operand (`TotalK`) or
+a constructor without fields or invariant, so that an entry that gets stuck in the input doesn't
+leave the lowered map to diverge on the default instead. -/
+def DefTotal (S : LSig) (Γ : Id → Option (Expr × LK)) (d : Expr) : Prop :=
+  TotalK Γ d .any ∨ ∃ c tps, d = .ADT c tps [] ∧ (S.ctors c).isSome ∧ S.invs c = none
+
+/-- Whether the default of a finite map has a value with any fuel (`DefTotal`). -/
+def defTotalB (S : LSig) (Γ : Id → Option (Expr × LK)) (d : Expr) : Bool :=
+  totalB 1000 Γ d .any || match d with
+    | .ADT c _ [] => (S.ctors c).isSome && (S.invs c).isNone
+    | _ => false
+
+theorem defTotalB_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}
+    (h : defTotalB S Γ d = true) : DefTotal S Γ d := by
+  unfold defTotalB at h
+  rcases Bool.or_eq_true _ _ ▸ h with h | h
+  · exact .inl (totalB_sound h)
+  · cases d with
+    | ADT c tps args =>
+      cases args with
+      | nil =>
+        simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+        exact .inr ⟨c, tps, rfl, h.1, h.2⟩
+      | cons _ _ => simp at h
+    | _ => simp at h
+
+theorem chk_def {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}
+    (h : (!S.isPartial || defTotalB S Γ d) = true) : S.isPartial = true → DefTotal S Γ d :=
+  fun hp => defTotalB_sound (by simpa [hp] using h)
+
+/-- Lets of the variables `xs` to the expressions `es`, in order, the first outermost, around
+`b`: the lowered expressions that evaluate the arguments of a construction or a call before what
+reads them. -/
+def lets : List Id → List Expr → Expr → Expr
+  | x :: xs, e :: es, b => .Let x e (lets xs es b)
+  | _, _, b => b
+
+/-- The variables and values of the lets around an expression, and the expression in them. -/
+def unlets : Expr → List Id × List Expr × Expr
+  | .Let x e b => (x :: (unlets b).1, e :: (unlets b).2.1, (unlets b).2.2)
+  | b => ([], [], b)
+
+theorem unlets_spec (e : Expr) : (unlets e).1.length = (unlets e).2.1.length ∧
+    e = lets (unlets e).1 (unlets e).2.1 (unlets e).2.2 := by
+  induction e using unlets.induct with
+  | case1 x a c ih =>
+    simp only [unlets, List.length_cons, lets]
+    exact ⟨by rw [ih.1], congrArg _ ih.2⟩
+  | case2 b hb =>
+    unfold unlets
+    split
+    · next x a c => exact absurd rfl (hb x a c)
+    · simp [lets]
+
+theorem lets_append (r : Id) (a b : Expr) : ∀ {ys : List Id} {es : List Expr},
+    ys.length = es.length → lets (ys ++ [r]) (es ++ [a]) b = lets ys es (.Let r a b)
+  | [], [], _ => rfl
+  | y :: ys, e :: es, h => by
+    simp only [List.cons_append, lets]
+    rw [lets_append r a b (by simpa using h)]
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+
+/-- The variables `xs`, of the kinds `ks`, lowered to themselves: the arguments that the lowered
+lets bind, as the invariant or the refinement that the lowered expression checks reads them. -/
+def varsCtx (xs : List Id) (ks : List LK) : Id → Option (Expr × LK) :=
+  fun z => ((xs.zip ks).lookup z).map fun k => (.Variable z, k)
+
+/-- The keys and values of key-value pairs, in the order in which a finite map evaluates them. -/
+def pairArgs : List ExprPair → List Expr
+  | [] => []
+  | .ExprPair x y :: ps => x :: y :: pairArgs ps
+
+/-- The keys of key-value pairs. -/
+def pairKeys : List ExprPair → List Expr
+  | [] => []
+  | .ExprPair x _ :: ps => x :: pairKeys ps
+
+/-- The kinds of the keys and values of key-value pairs, in the order of `pairArgs`. -/
+def pairKs (kk w : EK) : List ExprPair → List LK
+  | [] => []
+  | _ :: ps => kk.lk :: w.lk :: pairKs kk w ps
+
+/-- The key-value pairs of variables, taken two by two. -/
+def pairVars : List Id → List ExprPair
+  | x :: y :: ws => .ExprPair (.Variable x) (.Variable y) :: pairVars ws
+  | _ => []
+
+/-- The expressions at the even positions of a list. -/
+def evens : List Expr → List Expr
+  | x :: _ :: r => x :: evens r
+  | [x] => [x]
+  | [] => []
+
+theorem pairKs_length (kk w : EK) : ∀ ps : List ExprPair, (pairKs kk w ps).length = 2 * ps.length
+  | [] => rfl
+  | _ :: ps => by simp only [pairKs, List.length_cons, pairKs_length kk w ps]; omega
+
+theorem pairArgs_length : ∀ ps : List ExprPair, (pairArgs ps).length = 2 * ps.length
+  | [] => rfl
+  | .ExprPair _ _ :: ps => by simp only [pairArgs, List.length_cons, pairArgs_length ps]; omega
+
+/-- The elements of a set of elements, in the order in which it evaluates them. -/
+def setArgs : Expr → Option (List Expr)
+  | .FiniteSet es _ => some es
+  | .SetAdd t a => (setArgs t).map (· ++ [a])
+  | _ => none
+
+/-- The set of elements `t` with its elements replaced by the variables `rxs`, the last first. -/
+def setFillR : Expr → List Id → Expr
+  | .SetAdd t _, x :: rxs => .SetAdd (setFillR t rxs) (.Variable x)
+  | .FiniteSet _ T, rxs => .FiniteSet (rxs.reverse.map .Variable) T
+  | e, _ => e
+
+theorem flat_setArgs : ∀ {t : Expr} {es : List Expr}, flat t = some es →
+    ∃ es2, setArgs t = some es2 ∧ ∀ x, x ∈ es2 ↔ x ∈ es
+  | .FiniteSet es T, es0, h => by
+    simp only [flat, Option.some.injEq] at h
+    subst h
+    exact ⟨es, rfl, fun _ => Iff.rfl⟩
+  | .SetAdd t a, es0, h => by
+    simp only [flat, Option.map_eq_some_iff] at h
+    obtain ⟨es1, h1, rfl⟩ := h
+    obtain ⟨es2, h2, h3⟩ := flat_setArgs h1
+    refine ⟨es2 ++ [a], by simp only [setArgs, h2, Option.map_some], fun x => ?_⟩
+    simp only [List.mem_append, List.mem_cons, h3, List.not_mem_nil, or_false]
+    exact Or.comm
+  | .Variable _, _, h => by simp [flat] at h
 
 /-- Equality check for `EK`. -/
 def ekEqB : EK → EK → Bool
@@ -2800,85 +3154,5 @@ end
 /-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
 truth reads, and a primitive value for another expression, whose value is its truth. -/
 def propK (e : Expr) : LK := if Inox.FMono.propForm e = true then .any else .prim
-
-/-- `TotalK Γ a k`: the expression `a` of the input has a value of the kind `k`, with any fuel,
-wherever the variables of `Γ` have values of their kinds (`total_ok`): it can't get stuck. Under
-partial functions, the lowering only drops or inlines operands of this kind, since the input
-evaluates them where the lowered expression may not. -/
-inductive TotalK : (Id → Option (Expr × LK)) → Expr → LK → Prop where
-  | var {Γ : Id → Option (Expr × LK)} {x : Id} {y : Expr} {k : LK} (h : Γ x = some (y, k)) :
-      TotalK Γ (.Variable x) k
-  | int {Γ : Id → Option (Expr × LK)} (n : Int) : TotalK Γ (.IntegerLiteral n) .int
-  | bool {Γ : Id → Option (Expr × LK)} (b : Bool) : TotalK Γ (.BooleanLiteral b) .bool
-  | weaken {Γ : Id → Option (Expr × LK)} {a : Expr} {k k' : LK} (h : TotalK Γ a k)
-      (hs : Sub k k' = true) : TotalK Γ a k'
-  | plus {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
-      TotalK Γ (.Plus a b) .int
-  | minus {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
-      TotalK Γ (.Minus a b) .int
-  | times {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
-      TotalK Γ (.Times a b) .int
-  | uminus {Γ : Id → Option (Expr × LK)} {a : Expr} (ha : TotalK Γ a .int) :
-      TotalK Γ (.UMinus a) .int
-  | lt {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
-      TotalK Γ (.LessThan a b) .bool
-  | gt {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
-      TotalK Γ (.GreaterThan a b) .bool
-  | le {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
-      TotalK Γ (.LessEquals a b) .bool
-  | ge {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .int) (hb : TotalK Γ b .int) :
-      TotalK Γ (.GreaterEquals a b) .bool
-  | not {Γ : Id → Option (Expr × LK)} {a : Expr} (ha : TotalK Γ a .bool) : TotalK Γ (.Not a) .bool
-  | ite {Γ : Id → Option (Expr × LK)} {c a b : Expr} {k : LK} (hc : TotalK Γ c .bool)
-      (ha : TotalK Γ a k) (hb : TotalK Γ b k) : TotalK Γ (.IfExpr c a b) k
-  | lambda {Γ : Id → Option (Expr × LK)} (ps : List Param) (b : Expr) :
-      TotalK Γ (.Lambda ps b) .any
-  | forallQ {Γ : Id → Option (Expr × LK)} (ps : List Param) (b : Expr) :
-      TotalK Γ (.Forall ps b) .any
-
-/-- Whether `a` has a value of the kind `k` with any fuel wherever the variables of `Γ` have
-values of their kinds (`TotalK`), in at most `n` steps of the check. -/
-def totalB : Nat → (Id → Option (Expr × LK)) → Expr → LK → Bool
-  | 0, _, _, _ => false
-  | n + 1, Γ, e, k =>
-    match e with
-    | .Variable x => match Γ x with
-      | some (_, k0) => Sub k0 k
-      | none => false
-    | .IntegerLiteral _ => Sub .int k
-    | .BooleanLiteral _ => Sub .bool k
-    | .Plus a b | .Minus a b | .Times a b =>
-      Sub .int k && totalB n Γ a .int && totalB n Γ b .int
-    | .UMinus a => Sub .int k && totalB n Γ a .int
-    | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
-      Sub .bool k && totalB n Γ a .int && totalB n Γ b .int
-    | .Not a => Sub .bool k && totalB n Γ a .bool
-    | .IfExpr c a b => totalB n Γ c .bool && totalB n Γ a k && totalB n Γ b k
-    | .Lambda _ _ | .Forall _ _ => Sub .any k
-    | _ => false
-
-theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr} {k : LK},
-    totalB n Γ e k = true → TotalK Γ e k
-  | 0, _, _, _, h => by simp [totalB] at h
-  | n + 1, _, e, _, h => by
-    cases e <;> simp only [totalB, Bool.and_eq_true] at h <;> try exact absurd h Bool.false_ne_true
-    case Variable _ =>
-      split at h
-      · exact .weaken (.var ‹_›) h
-      · cases h
-    case IntegerLiteral => exact .weaken (.int _) h
-    case BooleanLiteral => exact .weaken (.bool _) h
-    case Plus => exact .weaken (.plus (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
-    case Minus => exact .weaken (.minus (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
-    case Times => exact .weaken (.times (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
-    case UMinus => exact .weaken (.uminus (totalB_sound h.2)) h.1
-    case LessThan => exact .weaken (.lt (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
-    case GreaterThan => exact .weaken (.gt (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
-    case LessEquals => exact .weaken (.le (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
-    case GreaterEquals => exact .weaken (.ge (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
-    case Not => exact .weaken (.not (totalB_sound h.2)) h.1
-    case IfExpr => exact .ite (totalB_sound h.1.1) (totalB_sound h.1.2) (totalB_sound h.2)
-    case Lambda => exact .weaken (.lambda _ _) h
-    case Forall => exact .weaken (.forallQ _ _) h
 
 end Inox.Lowered

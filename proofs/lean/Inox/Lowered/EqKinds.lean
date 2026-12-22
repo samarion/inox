@@ -202,6 +202,123 @@ theorem eqKs_of
     · cases hr
 end
 
+
+include hO in
+theorem eqK_prim_stuck {k : LK} (hk : ∀ v, Has T Cd k v → IsPrim v = true)
+    (hv : ∀ v v', Has T Cd k v → VK K C k v v' CT → v' = v) {fuel : Int} {a a' b b' : Value}
+    (ha : Has T Cd k a) (hb : Has T Cd k b) (ra : VK K C k a a' CT) (rb : VK K C k b b' CT)
+    (h : O.value_eq Ps fuel a b = .Stuck) : O.value_eq P fuel a' b' = .Stuck := by
+  rw [hv _ _ ha ra, hv _ _ hb rb, ← value_eq_prims hO (hk _ ha) (hk _ hb)]
+  exact h
+
+include hQ in
+theorem eqK_ek_stuck {e : EK} (hok : e.ok E = true) {fuel : Int} {a a' b b' : Value}
+    (ha : Has T Cd e.lk a) (hb : Has T Cd e.lk b) (ra : VK K C e.lk a a' CT)
+    (rb : VK K C e.lk b b' CT) (h : O.value_eq Ps fuel a b = .Stuck) :
+    O.value_eq P fuel a' b' = .Stuck := by
+  obtain ⟨q, q1, -⟩ := hQ hok (fuel := fuel) (lk_vh ha ra) (lk_vh hb rb)
+  rw [h] at q1; cases q1
+
+include hO hE hs hQ in
+theorem eqK_mmap_stuck {kk w : EK} (hk : kk.ok E = true ∧ w.ok E = true) {fuel : Int}
+    {a a' b b' : Value} (ha : Has T Cd (.mmap kk w) a) (hb : Has T Cd (.mmap kk w) b)
+    (ra : VK K C (.mmap kk w) a a' CT) (rb : VK K C (.mmap kk w) b b' CT)
+    (h : O.value_eq Ps fuel a b = .Stuck) : O.value_eq P fuel a' b' = .Stuck := by
+  cases ha with
+  | mmap hxk hxw hxd =>
+  cases hb with
+  | mmap hyk hyw hyd =>
+  cases a' <;> try (simp only [VK] at ra; done)
+  cases b' <;> try (simp only [VK] at rb; done)
+  simp only [VK] at ra rb
+  obtain ⟨rd, zs, hzs, hzst, rz, -⟩ := ra
+  obtain ⟨re, ws, hws, hwst, rw', -⟩ := rb
+  obtain ⟨q, q1, -⟩ := mapeq_mmap hO hE hs hk.1 hk.2 (hQ hk.1) (hQ hk.2) (fuel := fuel)
+    (A' := .IntegerType) (B' := .IntegerType) (A2' := .IntegerType) (B2' := .IntegerType)
+    (fun a b hm => ⟨hxk a b hm, hxw a b hm⟩) (fun a b hm => ⟨hyk a b hm, hyw a b hm⟩)
+    hxd hyd hzs hzst hws hwst rz rw' rd re
+  rw [h] at q1; cases q1
+
+include hO hE hs hQ in
+mutual
+/-- Where the input's comparison of values of the kinds whose equality the lowering keeps gets
+stuck, so does the comparison of their lowerings. -/
+theorem eqK_stuck : ∀ (k : LK), eqLK E k = true → ∀ {fuel : Int} {a a' b b' : Value},
+    Has T Cd k a → Has T Cd k b → VK K C k a a' CT → VK K C k b b' CT →
+      O.value_eq Ps fuel a b = .Stuck → O.value_eq P fuel a' b' = .Stuck
+  | .int, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .prim .int) rfl ha hb ra rb h
+  | .bool, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .prim .bool) rfl ha hb ra rb h
+  | .real, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .prim .real) rfl ha hb ra rb h
+  | .bv _ _, _, _, _, _, _, _, ha, hb, ra, rb, h =>
+    eqK_ek_stuck hQ (e := .prim (.bv _ _)) rfl ha hb ra rb h
+  | .wrap _, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .wrap _) rfl ha hb ra rb h
+  | .data s, hk, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .data s) hk ha hb ra rb h
+  | .mset e, hk, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .set e) hk ha hb ra rb h
+  | .set e, hk, _, _, _, _, _, ha, hb, ra, rb, h => by
+    have hsub : Sub (.set e) (EK.lk (.set e)) = true := by simp [Sub, EK.lk]
+    exact eqK_ek_stuck hQ (e := .set e) hk (has_sub hsub ha) (has_sub hsub hb) (vk_sub hsub ra)
+      (vk_sub hsub rb) h
+  | .mmap kk w, hk, _, _, _, _, _, ha, hb, ra, rb, h =>
+    eqK_mmap_stuck hO hE hs hQ (by simpa [eqLK] using hk) ha hb ra rb h
+  | .map kk w, hk, _, _, _, _, _, ha, hb, ra, rb, h => by
+    have hsub : Sub (.map kk w) (.mmap kk w) = true := by simp [Sub]
+    exact eqK_mmap_stuck hO hE hs hQ (by simpa [eqLK] using hk) (has_sub hsub ha) (has_sub hsub hb)
+      (vk_sub hsub ra) (vk_sub hsub rb) h
+  | .tuple ks, hk, _, a, a', b, b', ha, hb, ra, rb, h => by
+    cases a <;> cases a' <;> simp only [VK] at ra
+    cases b <;> cases b' <;> simp only [VK] at rb
+    rw [hO.value_eq] at h ⊢
+    exact eqKs_stuck ks (by simpa [eqLK] using hk) ha hb ra rb h
+  | .prim, _, _, _, _, _, _, ha, hb, ra, rb, h =>
+    eqK_prim_stuck hO (fun v h => by cases h; assumption)
+      (fun v v' h r => vr_has (by simpa [VK] using r) h (.inr rfl)) ha hb ra rb h
+  | .str, _, _, _, _, _, _, ha, hb, ra, rb, h =>
+    eqK_prim_stuck hO (fun v h => by cases h; rfl)
+      (fun v v' h r => by cases h; exact vr_prim (by simpa [VK] using r) rfl) ha hb ra rb h
+  | .char, _, _, _, _, _, _, _, _, ra, rb, h | .sbv _, _, _, _, _, _, _, _, _, ra, rb, h
+  | .fp _ _, _, _, _, _, _, _, _, _, ra, rb, h | .rm, _, _, _, _, _, _, _, _, ra, rb, h => by
+    obtain ⟨x, rfl, rfl⟩ := ra
+    obtain ⟨y, rfl, rfl⟩ := rb
+    rw [hO.value_eq] at h
+    simp at h
+  | .unit, _, _, _, _, _, _, _, _, ra, rb, h => by
+    obtain ⟨rfl, rfl⟩ := ra
+    obtain ⟨rfl, rfl⟩ := rb
+    rw [hO.value_eq] at h
+    simp at h
+  | .any, hk, _, _, _, _, _, _, _, _, _, _ | .code _, hk, _, _, _, _, _, _, _, _, _, _
+  | .fn _ _, hk, _, _, _, _, _, _, _, _, _, _ => by simp [eqLK] at hk
+
+theorem eqKs_stuck : ∀ (ks : List LK), eqLKs E ks = true →
+    ∀ {fuel : Int} {vs vs' ws ws' : List Value},
+    Has T Cd (.tuple ks) (.TupleV vs) → Has T Cd (.tuple ks) (.TupleV ws) →
+    VKs K C ks vs vs' CT → VKs K C ks ws ws' CT → O.values_eq Ps fuel vs ws = .Stuck →
+      O.values_eq P fuel vs' ws' = .Stuck
+  | [], _, _, _, _, _, _, hv, hw, _, _, h => by
+    cases hv; cases hw
+    rw [hO.values_eq] at h; cases h
+  | k :: ks, hk, fuel, _, vs', _, ws', hv, hw, rv, rw, h => by
+    simp only [eqLKs, Bool.and_eq_true] at hk
+    cases hv with
+    | tupleCons hv1 hvr =>
+    cases hw with
+    | tupleCons hw1 hwr =>
+    cases vs' <;> simp only [VKs] at rv
+    cases ws' <;> simp only [VKs] at rw
+    rw [hO.values_eq] at h ⊢
+    simp only [] at h ⊢
+    split at h
+    · next b hb =>
+      rw [eqK_of hO hE hs hQ k hk.1 hv1 hw1 rv.1 rw.1 hb]
+      cases b
+      · simp at h
+      · simp only [dite_true] at h ⊢
+        exact eqKs_stuck ks hk.2 hvr hwr rv.2 rw.2 h
+    · next hb =>
+      rw [eqK_stuck k hk.1 hv1 hw1 rv.1 rw.1 hb]
+    · cases h
+end
+
 end
 
 end Inox.Lowered

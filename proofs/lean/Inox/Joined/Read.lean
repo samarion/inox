@@ -275,13 +275,6 @@ def basicTy : Ty → Bool
   | .FPType e s => decide (1 ≤ e ∧ 2 ≤ s)
   | _ => false
 
-/-- The primitive types whose values are lowered to themselves: the integers, the Booleans, the
-reals, the strings and the unsigned bit-vectors of a positive width. -/
-def keptTy : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .StringType => true
-  | .BVType false w => decide (0 < w)
-  | _ => false
-
 theorem basicTy_of_keptTy {T : Ty} (h : keptTy T = true) : basicTy T = true := by
   cases T <;> simp_all [keptTy, basicTy]
   case BVType s w => cases s <;> simp_all
@@ -626,7 +619,9 @@ are the same type of integers, booleans or reals, or `M` matches the type of a d
 with the datatype `T'`, or `T` refines a type that is lowered to `T'`. -/
 def fieldTyOk (M : List (Ty × Id)) (T T' : Ty) : Bool :=
   match T, T' with
-  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType => true
+  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType
+  | .StringType, .StringType => true
+  | .BVType false w, .BVType false w' => decide (w = w') && decide (0 < w)
   | .ADTType _ _, .ADTType s' [] => M.any fun (U, t) => tyEq 100 U T && t == s'
   | .RefinementType _ U _, T' => fieldTyOk M U T'
   | _, _ => false
@@ -885,9 +880,10 @@ def paramKind (τ : List (Id × Id)) (ds : Insts) (fg cg : List (Ty × Id)) (T :
 
 mutual
 /-- The kind of the result of the type `U` of a function value: that of its values (`valK`),
-where values of datatypes, also in tuples, are of any kind. -/
+where values of datatypes, also in tuples, are of the kind of their sort for the sorts of `ds`, at
+no type arguments, and of any kind otherwise. -/
 def resKind (τ : List (Id × Id)) (ds : Insts) : Ty → LK
-  | .ADTType _ _ => .any
+  | .ADTType s Us => if Us.isEmpty && ds s then .data s else .any
   | .TupleType Ts => .tuple (resKinds τ ds Ts)
   | .RefinementType _ T _ => resKind τ ds T
   | T => valK τ ds T
@@ -1152,12 +1148,12 @@ structure InputRead where
   /-- the functions, with the type parameters that their parameters and their results are, if
   they are type parameters -/
   ptps : List (Id × List (Option Id) × Option Id) := []
+  /-- whether the values of function types are total, as under `--assume-checked`, where the
+  instances of quantifiers don't get stuck, or partial (`function-types` of the certificate) -/
+  total : Bool := false
   /-- the type that a sort of the input reads as, with its refinements, such as the type of a
   typing symbol of the query (`Inox.typingSymbolType`) -/
   sortTy : Logos.Sexp → Option Ty := fun _ => none
-  /-- whether the functions of the input are total (`function-types total`): the front-end has
-  checked that nothing fails or diverges (`--assume-checked`) -/
-  total : Bool := false
   /-- the reading of the kinds of the parameters and of the results of the functions (`SigsAt`):
   of sets and maps, of sets related member by member, of the instances of datatypes -/
   reading : Bool × Bool × Bool := (false, false, false)
@@ -2348,17 +2344,39 @@ theorem tyAt_nil (T : Ty) : tyAt [] T = T := by
   cases T <;> simp [tyAt, Inox.Simplified.substTy_nil, Inox.Simplified.substTys_nil,
     Inox.Simplified.substParams_nil]
 
+/-- The result `r` of a function value of the type `T` at the arguments `xs` is of the type of its
+result, refinements included, where the parameters of a dependent type are bound to the arguments. -/
+def ResultAt (O : Oracle) (R : InputRead) (T : Ty) (xs : List Value) (r : Value) : Prop :=
+  match T with
+  | .FunctionType _ U => O.has_type R.program (.Env [] []) r U = true
+  | .PiType ps U => ∀ bs, bind_all (param_ids ps) xs = .Ok bs →
+      O.has_type R.program (.Env [] (append_env bs [])) r U = true
+  | _ => True
+
+/-- The results of the function value `v` of the type `T` are of the type of its result, refinements
+included, at all arguments of the types of its parameters without their refinements. -/
+def ResultsRefined (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
+  ∀ xs, List.Forall₂ (ArgOf O R) xs (paramTys T) → ∀ n r,
+    apply O R.program true n v xs = .Ok r → ResultAt O R T xs r
+
 /-- The interpretations of the uninterpreted functions that the definitions call are function
 values of their types, at the type arguments of the interpretation: their results are of the
 type of the result, refinements included, as those of the variables of function values are,
-where they have results; those without type parameters have interpretations. -/
+where they have results; those without type parameters have interpretations.
+
+Under total functions, their results are of the type of the result also where the arguments don't
+have the refinements of the parameters (`ResultsRefined`): Logos assumes this of every call, whose
+arguments the encoding doesn't guard in that mode. Where the front-end has checked every call, this
+loses nothing: what an interpretation does outside the domain of its function changes no evaluation,
+and it may have no result there. -/
 def InputRead.InterpsTyped (O : Oracle) (R : InputRead) : Prop :=
   (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps b, Interpretation.Interpretation f [] ps b ∈ R.interps) ∧
   ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps b,
     Interpretation.Interpretation f tps ps b ∈ R.interps → tparams.length = tps.length →
       let T' := tyAt (tparams.zip tps) T
       FunTyped O R T' (interpClosure T' ps b) ∧
-        O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true
+        O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true ∧
+        (R.total = true → ResultsRefined O R T' (interpClosure T' ps b))
 
 /-- The type of the result of a type of function values without its refinements, and without
 those of its own result where it is a type of function values. -/
@@ -3965,7 +3983,7 @@ def InputRead.neEmpty (R : InputRead) : Expr → Bool
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
 that never evaluates to `true`, or one of `neEmpty`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => neverIs R.ctors R.sorts 1000 true (R.partialOf q) || R.neEmpty q
+  R.query.any fun q => neverIs R.total R.ctors R.sorts 1000 true (R.partialOf q) || R.neEmpty q
 
 theorem bind_all_lookup : ∀ {xs : List Id} {as : List Value} {bs : List Binding} {x : Id}
     {w : Value}, bind_all xs as = .Ok bs → lookup_var bs x = .Ok w →
@@ -4108,7 +4126,8 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
     · exact Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (fun _ h => by simp at h) hv
-  exact neverIs_sound hO hTW (P := R.program) 1000 true _ hn m bs hm
+  exact neverIs_sound hO hTW (P := R.program) (tot := R.total)
+    (fun h => by simp [InputRead.program, h, partialFns]) 1000 true _ hn m bs hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
@@ -4460,9 +4479,77 @@ def renameBag (b : String) : Nat → Sexp → Sexp
   | n + 1, .expr items => .expr (items.map (renameBag b n))
   | _, s => s
 
+/-- The s-expressions of `text`, with the atoms that `names` renames. -/
+def sexpsOf (names : List (String × String)) (text : String) : List Sexp :=
+  match Logos.Sexp.Parser.sexp.run ("(" ++ text ++ ")") with
+  | .ok (.expr items) =>
+    items.map (sexpReplace (names.map fun (a, b) => (.atom a, .atom b)) 100)
+  | _ => []
+
+/-- The definitions of the encoder of bags that the definitions `sdefs` of the sources leave out,
+since the script doesn't use them, with their symbols: the function of the invariant of the
+datatype of the trees, and the datatype of the bags with its equality. They are of the first
+datatype and the first recursive function, and nothing relies on this choice:
+`Inox.BagInput.check` checks the definitions that it is given. -/
+def missingBagDefinitions (sdefs : List Sexp) : List Sexp × List Sexp :=
+  let tree := sdefs.findSome? fun
+    | .expr [.atom "declare-datatypes", .expr [.expr [.atom tree, _]],
+        .expr [.expr [.atom "par", _, .expr [
+          .expr (.atom node :: _ :: .expr (.atom left :: _) :: .expr (.atom right :: _) :: _),
+          .expr (.atom elem :: .expr (.atom key :: _) :: .expr (.atom value :: _) :: _), _]]]] =>
+      some [("Tree", tree), ("Node", node), ("left", left), ("right", right), ("Elem", elem),
+        ("key", key), ("value", value)]
+    | _ => none
+  let get := sdefs.findSome? fun
+    | .expr [.atom "define-fun-rec", .expr [.atom "par", _, .expr (.atom f :: .expr [_, _] :: _)]] =>
+      some f
+    | _ => none
+  match tree, get with
+  | some names, some get =>
+    let names := ("get", get) :: names
+    let inv := if sdefs.any fun
+        | .expr [.atom "datatype-invariant", .atom _, .atom _] => true
+        | _ => false
+      then ([], [])
+      else (sexpsOf names "
+        (define-fun (par (T) (inv!bag ((b!inv (Tree T))) Bool
+          (or (not ((as (_ is Elem) (Tree T)) b!inv)) (>= ((as value (Tree T)) b!inv) 0)))))
+        (datatype-invariant Tree inv!bag)",
+        sexpsOf [] "(inv!bag function \"inv!bag\" \"T\")")
+    let bag := if sdefs.any fun
+        | .expr (.atom "datatype-equality" :: _) => true
+        | _ => false
+      then ([], [])
+      else (sexpsOf names "
+        (declare-datatypes ((Bag!bag 1)) ((par (T) ((Of!bag (tree!bag (Tree T)))))))
+        (define-fun-rec (par (T) (sameOn!bag
+            ((keys!bag (Tree T)) (c1!bag (Tree T)) (c2!bag (Tree T))) Bool
+          (ite ((as (_ is Node) (Tree T)) keys!bag)
+            (and
+              ((as sameOn!bag (T)) ((as left (Tree T)) keys!bag) c1!bag c2!bag)
+              ((as sameOn!bag (T)) ((as right (Tree T)) keys!bag) c1!bag c2!bag))
+            (ite ((as (_ is Elem) (Tree T)) keys!bag)
+              (=
+                ((as get (T)) c1!bag ((as key (Tree T)) keys!bag))
+                ((as get (T)) c2!bag ((as key (Tree T)) keys!bag)))
+              true)))))
+        (define-fun (par (T) (equals!bag ((b1!bag (Tree T)) (b2!bag (Tree T))) Bool
+          (and
+            ((as sameOn!bag (T)) b1!bag b1!bag b2!bag)
+            ((as sameOn!bag (T)) b2!bag b1!bag b2!bag)))))
+        (datatype-equality Bag!bag equals!bag)",
+        sexpsOf [] "
+        (Bag!bag sort \"Bag!bag\")
+        (Of!bag constructor \"Of!bag\" \"Bag!bag\")
+        (tree!bag selector \"Of!bag\" \"Bag!bag\" \"0\")
+        (sameOn!bag function \"sameOn!bag\" \"T\")
+        (equals!bag function \"equals!bag\" \"T\")")
+    (inv.1 ++ bag.1, inv.2 ++ bag.2)
+  | _, _ => ([], [])
+
 /-- The certificate whose input is what the encoders make of it: the definitions of the sources
-of the script, among which the datatype and the functions of the encoder of bags, the encoded
-constraints, and the sorts, constructors, selectors and functions of the sources. -/
+of the script, among which the datatypes and the functions of the encoder of bags, with those that
+the script leaves out (`missingBagDefinitions`), the encoded constraints, and the sorts, constructors, selectors and functions of the sources. -/
 def encodedInput (certificate : Sexp) : Sexp :=
   match certificate with
   | .expr sections =>
@@ -4505,6 +4592,10 @@ def encodedInput (certificate : Sexp) : Sexp :=
       | .expr [.atom "declare-datatypes", _, .expr [.expr [.atom "par", .expr [t], _]]] => some t
       | _ => none
     let rename (t0 : Sexp) (d : Sexp) : Sexp := match d with
+      | .expr [.atom "declare-datatypes", sorts, .expr [.expr [.atom "par", .expr [t], ctors]]] =>
+        if t == t0 then d else
+        .expr [.atom "declare-datatypes", sorts,
+          .expr [.expr [.atom "par", .expr [t0], sexpReplace [(t, t0)] 100 ctors]]]
       | .expr [.atom k, .expr (.atom "par" :: .expr [t] :: rest)] =>
         if t == t0 then d else
         .expr [.atom k, .expr (.atom "par" :: .expr [t0] :: rest.map (sexpReplace [(t, t0)] 100))]
@@ -4523,8 +4614,14 @@ def encodedInput (certificate : Sexp) : Sexp :=
         | some f => .expr [.atom "datatype-invariant", .atom sort, .atom f]
         | none => d
       | d => d
+    let (missing, symbols) := missingBagDefinitions sdefs
+    let sdefs := sdefs ++ (match tp0 with
+      | some t0 => missing.map (rename t0)
+      | none => missing)
+    let ssyms := ssyms ++ symbols
+    -- the datatype of the bags is the one with an equality
     let b := (sdefs.findSome? fun
-      | .expr [.atom "declare-datatypes", .expr [.expr [.atom s, _]], _] => some s
+      | .expr [.atom "datatype-equality", .atom s, _] => some s
       | _ => none).getD "Bag"
     .expr (sections.map fun
       | .expr (.atom "input" :: items) => .expr (.atom "input" :: items.map fun
@@ -4890,6 +4987,9 @@ def readInputKinds (certificate : Sexp) :
   -- contains functions is extensional, a proposition (`Inox.PropRead.propify`)
   let extEq := !(sectionOf certificate "simplifications").contains
     (.expr [.atom "function-equality", .atom "none"])
+  -- the values of function types are total where the certificate says so
+  let total := (sectionOf certificate "simplifications").contains
+    (.expr [.atom "function-types", .atom "total"])
   let ctors : List Constructor := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
   let fnRets : List (Id × Ty) := fs.filterMap fun f =>
     (Inox.Input.readSortTy f.ctx f.tparams 100 f.ret).map (f.name, ·)
@@ -4928,9 +5028,6 @@ def readInputKinds (certificate : Sexp) :
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
-      -- the functions are total where the front-end has checked that nothing fails or diverges
-      total := (sectionOf certificate "simplifications").contains
-        (.expr [.atom "function-types", .atom "total"])
       simps := (readSimps certificate us c encs).map propSimp
       funTys := (funTys ++ varFunTys ++ sigVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts
@@ -4940,7 +5037,8 @@ def readInputKinds (certificate : Sexp) :
           ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s).orElse
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
         -- the input are read
-        fun _ => uninterpTy t s },
+        fun _ => uninterpTy t s
+      total },
     sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,

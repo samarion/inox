@@ -422,11 +422,12 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2)) :
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
+    (hPS : PartialOk G O Ps P S C Cd CT) :
     LowerTruth G O Ps P C Cd S CT where
-  truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk h hE hT hr
+  truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS h hE hT hr
   inline _ _ _ _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ _ _ hE hT _ hr :=
-    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hf ht hθ hp hp' himp h hE hT hr
+    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hf ht hθ hp hp' himp h hE hT hr
 
 /-- What `predTr` gives of a predicate that evaluates to true is true, in the models where the calls
 of the functions and of the predicates agree with their evaluation. -/
@@ -473,6 +474,7 @@ theorem predTr_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : L
           obtain ⟨w, _, h1, h2, -⟩ := hv.vars q A hqA
           have hqv' : lookup_var bs' q = .Ok v := hqv
           rw [h1] at hqv'; cases hqv'; exact h2)
+        (fun q A hqA => by obtain ⟨w, _, h1, -, -⟩ := hv.vars q A hqA; exact ⟨w, h1⟩)
         (hm m (Int.le_refl _)) _ hw' hc' (fun _ => hpc') hV'
     · cases ht
   · cases ht

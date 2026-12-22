@@ -92,7 +92,8 @@ theorem noColl_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Construc
   | _, _, _, .int _, _ | _, _, _, .bool _, _ | _, _, _, .real _, _ => by simp [NoColl]
   | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _ _ _, h
   | _, _, T', .rm _, h | _, _, T', .str _, h | _, _, T', .tparam _ _, h | _, _, T', .fn, h | _, _, T', .pi, h | _, _, T', .sigma _, h
-  | _, _, T', .set _ _ _, h | _, _, T', .map _ _ _ _ _ _, h => by cases T' <;> simp [fieldTyOk] at h
+  | _, _, T', .set _ _ _, h | _, _, T', .map _ _ _ _ _ _, h => by
+    cases T' <;> first | (simp [fieldTyOk] at h; done) | simp [NoColl]
   | _, _, T', .refine hv, h => noColl_fieldTy hM hv (by rw [fieldTyOk] at h; exact h)
   | _, _, T', @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs vtps he, h => by
     obtain ⟨s', rfl, hm⟩ := fieldTyOk_adt h
@@ -640,9 +641,17 @@ theorem resTy_vk {CT : DCodes} (hM : dataMapOk cs ss K D M = true)
     exact resTy_vk hM hC hDs hNC T T' h hv
   | .ADTType s Us, T', r, h, hr => by
     simp only [resTyOk] at h
-    simp only [resKind, lowC, VK]
-    rw [unCanon_eq (noColl_fieldTy hM hr h) (valTy_fieldTy hM hr h), lowerIn_none (by simp [wrapTy])]
-    exact (lower_tyL hM hC hr h (lowerT_low _ _ _ _ _ _)).1
+    have hv : VR K C r (lowC cs ss cd K τ τs M (.ADTType s Us) (canonD r)) := by
+      simp only [lowC]
+      rw [unCanon_eq (noColl_fieldTy hM hr h) (valTy_fieldTy hM hr h), lowerIn_none (by simp [wrapTy])]
+      exact (lower_tyL hM hC hr h (lowerT_low _ _ _ _ _ _)).1
+    simp only [resKind]
+    split
+    · next hs =>
+      simp only [Bool.and_eq_true, List.isEmpty_iff] at hs
+      obtain ⟨rfl, hs⟩ := hs
+      exact vk_of_vr_df rfl hv (.inr (.noClo (hNC s hs r hr)))
+    · simpa only [VK] using hv
   | .TypeParameter a, T', r, h, hr => by
     simp only [resTyOk] at h
     split at h
@@ -729,7 +738,14 @@ theorem resTy_has (hDk : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []
     simp only [resTyOk] at h
     cases hr with
     | refine hv => simp only [resKind]; exact resTy_has hDk U T' h hv
-  | .ADTType s Us, T', r, h, hr => by simp only [resKind]; exact .any _
+  | .ADTType s Us, T', r, h, hr => by
+    simp only [resKind]
+    split
+    · next hs =>
+      simp only [Bool.and_eq_true, List.isEmpty_iff] at hs
+      obtain ⟨rfl, hs⟩ := hs
+      exact hDk s hs r hr
+    · exact .any _
   | .TypeParameter a, T', r, h, hr => by
     simp only [resTyOk] at h
     split at h

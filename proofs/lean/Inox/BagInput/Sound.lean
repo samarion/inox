@@ -101,7 +101,7 @@ theorem bind_all_enc (N : Inox.Bags.Names) :
 def Good (v : Value) : Ty → Prop
   | .IntegerType => IsInt v
   | .BooleanType => ∃ b, v = .BoolV b
-  | .BagType .IntegerType => ∃ t xs, v = .BagV t xs ∧ Canon valEq IsInt xs
+  | .BagType .IntegerType => ∃ t xs, v = .BagV t xs ∧ erase t = .IntegerType ∧ Canon valEq IsInt xs
   | _ => True
 
 section
@@ -124,7 +124,7 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
   · (rw [(hTW.so hO).has_type] at ht <;> try twf)
     cases v <;> simp at ht
     rename_i t xs
-    refine ⟨t, xs, rfl, ?_⟩
+    refine ⟨t, xs, rfl, by simpa [hO.resolve, erase] using ht.1, ?_⟩
     obtain ⟨f, hf⟩ := ht.2.2
     exact canon_of_typed hO hTW (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw)
       (fun w ⟨n, hn⟩ => by subst hn; rfl) ht.2.1 hf
@@ -140,8 +140,8 @@ theorem rel_of_good (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} {S : Inox
     exact .int n
   · obtain ⟨b, rfl⟩ := hv
     exact .bool b
-  · obtain ⟨t, xs, rfl, hxs⟩ := hv
-    exact rel_entries (keyEq_int hO P) t hxs
+  · obtain ⟨t, xs, rfl, ht, hxs⟩ := hv
+    exact rel_entries (keyEq_int hO P) t (by rw [ht]; rfl) hxs
   · cases hk
 
 /-- The values of the variables of the input with bags relate to their encodings, in the
@@ -207,7 +207,7 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
   · rename_i b
     simp only [beq_iff_eq] at hk
     subst hk
-    obtain ⟨t, xs, rfl, hxs⟩ := hv
+    obtain ⟨t, xs, rfl, _, hxs⟩ := hv
     have hP' : HasBags N (.Program Re.funs Re.ctors Re.sorts Re.interps
         (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
         (if Re.total then .TotalFunctions else .PartialFunctions)) := hP
@@ -321,7 +321,7 @@ theorem elem_int {t : Ty} (h : (match t with | .IntegerType => true | _ => false
 
 /-- What `Coverage.encoded` assumes of the programs, where the check holds. -/
 theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
-    (hTW : O.TypingWF Re.program)
+    (hTW : O.TypingWF Re.program) (htot : R0.total = Re.total)
     (hnames : C.names = L.N)
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hsig : sigEmpty C = true) (hext : (C.sig.extEq || !R0.extEq) = true) :
@@ -361,7 +361,8 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     sortsP := by
       simp only [InputRead.program, Inox.Typing.SortsIn]
       intro s tps ctors h
-      simp [CSig.sig, hs] at h }
+      simp [CSig.sig, hs] at h
+    partialP := by simp only [InputRead.program, partialFns, htot]; cases Re.total <;> rfl }
 
 /-- A solution of the input with bags gives one of the encoded input, where the check holds. -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
@@ -371,9 +372,9 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
   unfold check at h
   split at h
   · next L _ =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
-    have hB := base_of (O := O) hO hTW hnames hb hsig hext
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hnames⟩, hb⟩, hsig⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
+    have hB := base_of (O := O) hO hTW htot hnames hb hsig hext
     obtain ⟨hN, hP, hS, -, -, -, -, hW⟩ := bagsCheck_sound hb
     have hsig' := hsig
     simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig'

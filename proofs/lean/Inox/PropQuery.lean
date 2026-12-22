@@ -70,11 +70,13 @@ theorem qh_of_q {n : Int} {Γ : List (Id × Ty)} {env : Env} {e e' : Expr}
     · cases hf with
       | assume _ h => exact ih.2 h
       | bool h => exact .bool (eval_of_q (.assume ‹_› hq) _ _ h)
-  | assumeQ hf hq _ =>
+  | assumeQ hf hq ih =>
     refine ⟨fun hh => ?_, fun hf' => ?_⟩
     · cases hh with
+      | assumeP _ h => exact ih.1 h
       | bool h => exact .bool (eval_of_q (.assumeQ hf hq) _ _ h)
     · cases hf' with
+      | assumeP _ h => exact ih.2 h
       | bool h => exact .bool (eval_of_q (.assumeQ hf hq) _ _ h)
   | ite hc ha hb iha ihb =>
     refine ⟨fun hh => ?_, fun hf => ?_⟩
@@ -134,6 +136,14 @@ theorem qh_conds_lt (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} 
       rcases hp with rfl | hp
       · exact pHolds_of_eval hp0
       · exact qh_conds_lt hO k _ (by simp at hk; omega) h p hp
+    | @assumeP a b hp0 h =>
+      cases a with
+      | Forall ps c =>
+        simp only [condsE, List.mem_cons] at hp
+        rcases hp with rfl | hp
+        · exact cond_eval hO _ hp0 _ (by simp [condsE])
+        · exact qh_conds_lt hO k _ (by simp at hk; omega) h p hp
+      | _ => simp [condsE] at hp
     | and h =>
       rename_i es
       simp only [condsE, List.mem_flatMap] at hp
@@ -176,6 +186,10 @@ theorem atomsQ_eval_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
       split at h
       · exact atomsQ_eval_lt k b (by omega) h a ha
       · cases h
+    case PropAssume p b =>
+      simp only [atomsQ] at ha
+      simp only [Expr.PropAssume.sizeOf_spec] at hk
+      exact atomsQ_eval_lt k b (by omega) (Inox.FMono.feval_propAssume_body h) a ha
     case Not y =>
       simp only [atomsQ] at ha
       split at ha
@@ -216,6 +230,7 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
         | or _ => simp [leafQ] at hl
         | imp _ _ => simp [leafQ] at hl
         | assume _ _ => simp [leafQ] at hl
+        | assumeP _ _ => simp [leafQ] at hl
         | iteT _ _ => simp [leafQ] at hl
         | iteF _ _ => simp [leafQ] at hl
         | neTF hT _ _ => simp [leafQ, hT, boolTyE] at hl
@@ -241,6 +256,10 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
     | @assume p b _ h =>
       simp only [atomsQ] at ha
       simp only [Expr.Assume.sizeOf_spec] at hk
+      exact atomsQ_qh_lt k b (by omega) h a ha
+    | @assumeP p b _ h =>
+      simp only [atomsQ] at ha
+      simp only [Expr.PropAssume.sizeOf_spec] at hk
       exact atomsQ_qh_lt k b (by omega) h a ha
     | bool h => exact atomsQ_eval_lt _ _ (Nat.lt_succ_self _) h a ha
 
@@ -271,27 +290,6 @@ theorem base_true_of_solutionQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
     exact qh_sound hO hty hS hPD (hct n) hE hw (hc n) hV ((qh_of_q hqq).1 hn) (hasTy_of_q hqq)
   · rw [htr]
     exact bool_sound hO hty hS hPD (hct n) hE hw (hc n) hV hpt (eval_of_pHolds hpt (qh_conds hO hn p hp))
-
-/-- `satisfies_star`, where the expressions of the base clauses hold in the reading `QH`. -/
-theorem satisfies_starQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {M0 : SmtModel}
-    (hM0 : model_wf M0) (cd : Codes) {vs : List Value} {bs : List Binding}
-    (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd))
-    (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) {base : List Term}
-    (hbase : ∀ t ∈ base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n, QH G O P D S n Γ (Env.Env [] bs) q) :
-    Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd (varsModel D M0 Γ vs)) base := by
-  have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
-  refine ⟨hw, fun t ht => ?_⟩
-  obtain ⟨q, hq, htr, n, hn⟩ := hbase t ht
-  have hE : EnvTy D Γ (Env.Env [] bs) := by
-    intro x T hx w hw'
-    obtain ⟨u, hu, huT⟩ := bind_lookup Γ vs bs hbs hvs x T hx
-    rw [lookup_var_det hw' hu]; exact huT
-  rw [htr]
-  exact qh_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hE hw
-    (callsOk_star hO hty hS hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl n)
-    (varsOk_star hΓ M0 cd hbs []) hn hq
 
 end PropQuery
 

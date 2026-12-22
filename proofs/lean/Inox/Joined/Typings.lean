@@ -61,6 +61,11 @@ theorem feval_substVar {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q Q' :
       | _ => rfl
     | _ => rfl
 
+/-- A predicate on `y` is itself at `y`. -/
+theorem substVar_self {y : Id} {p : Expr} (h : Inox.Typing.PureExpr y p) :
+    substVar y (.Variable y) p = p := by
+  induction h <;> simp_all [substVar]
+
 /-- The conjuncts of a branch of the body of a typing function. -/
 def conjsOf : Expr → List Expr
   | .And es => es
@@ -90,7 +95,7 @@ def guardsOk (F : List FunDef) (A : List (Ty × Id × Id)) (M : List (Id × List
     match U with
     | .RefinementType y B q =>
       Inox.Input.pureExprCheck y q && fieldPair F M B T' &&
-      decide (pkind (valKOf T') y q = some .bool) &&
+      decide (pkind (fun z => if z = y then some (valKOf T') else none) q = some .bool) &&
       match cs with
       | c :: cs => exprEq 100 c (substVar y sel q) && guardsOk F A M p fs fs' cs
       | [] => false
@@ -466,9 +471,18 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
         subst this
         intro e he
         rcases List.mem_cons.mp he with rfl | he
-        · obtain ⟨w', hw', c, rfl⟩ := pkind_eval hO (Q := Q) (fuel := 0) (t := []) (vs := [])
-            (valKOf_has hO hTQ hw) q _ hk
-          rw [← feval_substVar hO (hsel 0) (Inox.Input.pureExprCheck_sound hq)] at hw'
+        · have hpe := Inox.Input.pureExprCheck_sound hq
+          have hl : lookup_var (env_vars (.Env [] [.Binding y w])) y = .Ok w := by
+            simp [env_vars, lookup_var]
+          obtain ⟨w', hw', c, rfl⟩ := pkind_eval (A := As) (G := G) (P := Q) (fuel := 0) hO q
+            (.Env [] [.Binding y w]) _ _ (fun z k hz => by
+              split at hz
+              · next hzy => subst hzy; cases hz; exact ⟨w, hl, valKOf_has hO hTQ hw⟩
+              · cases hz) hk
+          have hself := feval_substVar (A := As) (G := G) hO (Q := Q) (Q' := Q) (fuel := 0)
+            (s := .Variable y) (by simpa only [fevalA] using hl) hpe [] []
+          rw [substVar_self hpe] at hself
+          rw [hself, ← feval_substVar hO (hsel 0) hpe] at hw'
           exact tot_of hO hw'
         · exact hrec cs' h e he
       · cases h

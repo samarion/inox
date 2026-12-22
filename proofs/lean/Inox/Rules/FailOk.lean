@@ -493,12 +493,12 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
         (eval_or_ff ?_ (iha hE hV hwf hC hVars ⟨n, v, hv⟩))
       simp only [__smtx_model_eval, hbc]
       rfl
-  | assumeAll _ _ _ _ ihb =>
+  | assumeAll _ _ _ _ _ ihb =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]
     exact ihb hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hO hv).2⟩
-  | assumeAlls _ _ _ _ _ _ ihb =>
+  | assumeAlls _ _ _ _ _ _ _ ihb =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]

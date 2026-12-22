@@ -47,10 +47,11 @@ theorem not_vr_closure {K : Id → List Ty → Option Id} {C : Codes} {v : Value
 
 /-- A value of the input that the lowering relates to a closure `mkClo h ps j`, of some kind, it
 relates to every closure of the same function and code with distinct parameters as many. -/
-theorem vk_mkClo {K : Id → List Ty → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : Id}
-    {ps qs : List Param} {j : Int} (hk : VK K C k x (mkClo h ps j))
+theorem vk_mkClo {K : Id → List Ty → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes}
+    {k : Inox.Lowered.LK} {x : Value} {h : Id}
+    {ps qs : List Param} {j : Int} (hk : VK K C k x (mkClo h ps j) CT)
     (hnd : (param_ids qs).Nodup) (hl : (param_ids ps).length = (param_ids qs).length) :
-    VK K C k x (mkClo h qs j) := by
+    VK K C k x (mkClo h qs j) CT := by
   cases k with
   | fn h' n =>
     obtain ⟨j', ps', hv, he, -, hn⟩ := hk
@@ -70,19 +71,19 @@ theorem vk_mkClo {K : Id → List Ty → Option Id} {C : Codes} {k : Inox.Lowere
   | fp e s => simp [VK, mkClo] at hk
   | rm => simp [VK, mkClo] at hk
   | tupd _ _ => cases x <;> simp [VK, mkClo] at hk
-  | _ => exact absurd hk not_vr_closure
+  | _ => exact absurd (Inox.Lowered.vk_all hk) not_vr_closure
 
-theorem vk_sameArg {K : Id → List Ty → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x v v' : Value}
-    (hk : VK K C k x v) (hs : SameArg v v') : VK K C k x v' := by
+theorem vk_sameArg {K : Id → List Ty → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes}
+    {k : Inox.Lowered.LK} {x v v' : Value} (hk : VK K C k x v CT) (hs : SameArg v v') : VK K C k x v' CT := by
   rcases hs with rfl | ⟨h, ps, qs, j, rfl, rfl, -, hnd, hl⟩
   · exact hk
   · exact vk_mkClo hk hnd hl
 
 /-- Values of the input that the lowering relates to arguments, of some kinds, it relates to the
 same arguments up to closures of the same function and code. -/
-theorem vks_sameArgs {K : Id → List Ty → Option Id} {C : Codes} :
-    ∀ {ks : List Inox.Lowered.LK} {xs vs vs' : List Value}, VKs K C ks xs vs →
-      List.Forall₂ SameArg vs vs' → VKs K C ks xs vs'
+theorem vks_sameArgs {K : Id → List Ty → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes} :
+    ∀ {ks : List Inox.Lowered.LK} {xs vs vs' : List Value}, VKs K C ks xs vs CT →
+      List.Forall₂ SameArg vs vs' → VKs K C ks xs vs' CT
   | [], [], [], [], _, .nil => trivial
   | _ :: _, _ :: _, _ :: _, _ :: _, h, .cons hs hss => by
     simp only [VKs] at h ⊢

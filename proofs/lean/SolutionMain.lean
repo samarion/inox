@@ -127,7 +127,10 @@ def diagnoseLinked (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps
   let L0 := Inox.Joined.Link.choose certificate checked R r
   let ds := Inox.Joined.diffDefsOf R r L0
   let R := R.addDiffs ds
-  let L := L0.addDiffs ds
+  let L1 := L0.addDiffs ds
+  let ws := Inox.Joined.witDiffs R r L1
+  let R := R.addVarsL ws
+  let L := L1.addWits ws
   (match firstFailing [
       ("the types of its function variables are not read", fun _ => R.funTysOk),
       ("the query has predicates", fun _ => plainCheck r),

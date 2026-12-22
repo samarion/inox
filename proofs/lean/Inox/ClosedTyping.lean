@@ -241,11 +241,6 @@ set_option hygiene false in
 macro "gmove" : tactic => `(tactic|
   (intros; apply gt_of <;> simp_all [CQ, tysOf, env_types, tyClosed, tysClosed]))
 
-theorem call_tys {O : Oracle} {P : Program} {g : Bool} {n : Int} (f : Id) (t t2 : List TypeBinding)
-    (vs : List Value) : call O P g n f [] t vs = call O P g n f [] t2 vs := by
-  rw [call, call]
-  simp only [bind_types_nil]
-
 theorem call_with_tys {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n : Int}
     (f : Id) (t t2 : List TypeBinding) (vs : List Value) :
     call_with O qa P g n f [] t vs = call_with O qa P g n f [] t2 vs := by

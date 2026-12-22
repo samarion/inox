@@ -35,7 +35,7 @@ def Link.lmArgsW (L : Link) (all : Bool) : List (Id × List Id) :=
 
 /-- The conjunct `e` of the query with the constants that name the closures of lambdas
 (`Link.lmArgsW`) read as calls, where `e` binds none of them, makes no closure and quantifies
-over nothing; otherwise `e`. The graph answers these calls with the values that the query's
+only where it assumes a quantifier; otherwise `e`. The graph answers these calls with the values that the query's
 variables have (`Inox.Subst.feval_substC`). -/
 def lamSubW (L : Link) (all : Bool) (e : Expr) : Expr :=
   if Inox.Subst.subOk (L.lmArgsW all) e then Inox.Subst.substC (L.lmArgsW all) e else e
@@ -121,9 +121,10 @@ def xTy (R : InputRead) (L : Link) : LK → Option Ty :=
     fun s => some (.ADTType (L.srt s) (L.instTargs R s))
 
 /-- The function values of the dispatcher `g` are of the erased type `U`, a type of functions of
-`extTy`. -/
+`extTy` over which no quantifier of the query quantifies. -/
 def xFn (R : InputRead) (L : Link) (g : Id) (U : Ty) : Bool :=
   isArrow (kindTy R L (.code g)) && extTy R.program (erase (kindTy R L (.code g))) &&
+    !L.qfTy (erase (kindTy R L (.code g))) &&
     tyEq 100 U (erase (kindTy R L (.code g)))
 
 /-- The instance `i` is one of `S`, of the sort `s` at the type arguments `tps`. -/
@@ -176,9 +177,10 @@ def fkE (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq :
       xOk R L k (erase U) && opTyped R L Γ Δ a U) &&
   lowersCheck S 1000 Γ a (lamSubW L all a') k
 where
-  /-- The operand is of the type `T` of function values of `extTy`. -/
+  /-- The operand is of the type `T` of function values of `extTy`, over which no quantifier of the
+  query quantifies: the codes of these are those of one class each. -/
   fnTyOk (T : Ty) : Bool :=
-    isArrow T && extTy R.program (erase T) && opTyped R L Γ Δ a T
+    isArrow T && extTy R.program (erase T) && !L.qfTy (erase T) && opTyped R L Γ Δ a T
 
 /-- `fkE`, or `fkE` of the renaming of the parameters of a lambda that the link names. -/
 def fkR (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq : List Sig)
