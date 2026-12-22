@@ -10039,7 +10039,7 @@ theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
   obtain ⟨Tin, -, hA⟩ := List.mem_flatMap.mp hA
   split at hA
   · next hf =>
-    refine (Inox.TypedTerms.build_ok (c := linkBuild R r L) hO hTW
+    refine (Inox.TypedTerms.build_ok (c := linkBuild R r L) hO hTW hty hw
       (dataOk_of_check hsrc'.1.1.1.1) (fkOf_ok false _) hpr hG fnCodes_le (hM.1 1) 12 _ [] [] [] z Tin T A
       trivial ⟨w, hwT, hz⟩ hA).imp_right fun ⟨v, v', he, _, hT, hr⟩ => ?_
     exact hL.typed Tin T v v' w hf hT hr (he.symm.trans hz) hwT

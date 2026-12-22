@@ -237,6 +237,14 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
   `Link.qf` lists these types: functions without refinements, of a result that has a closed literal
   (`dfltV`), where the functions of the input are partial. Values of these types can't be compared
   extensionally by their codes, as two integers may stand for the default one.
+- **Quantifiers guarded by the typing of a function value.** Over a dependent or refined type of
+  functions, the query guards the quantifier by the typing symbol of the type, which says what the
+  integer stands for, so nothing is asked of the other integers (`guardedFn`, `guardUp_link`). The
+  symbol has to read codes at its type: a function value with no value at any argument is of several
+  types of functions, with a code for each, and the dispatcher of one type doesn't apply its codes
+  at the others. So the typing symbol of a type of functions with a dispatcher holds of the codes
+  that stand for a function value of the type at that type (`Link.fnCodes`), and the query may assume
+  it of a term whose dispatcher applies function values of the same erasure (`Link.fnKindOk`).
 - **Types that the query leaves out.** `Link.na` lists the graphs whose applications the link
   doesn't lower, as their arguments or results are of types without a sort in the query. The function
   values of these types are still related, and can be captured, compared and passed on.
