@@ -62,31 +62,128 @@ theorem bind_all_ns : ∀ (xs : List Id) (vs : List Value), xs.length = vs.lengt
 section
 variable {G : Graph} {O : Oracle} {P : Program}
 
-theorem and_ns {n : Int} {env : Env} :
-    ∀ {es : List Expr}, (∀ e ∈ es, feval_bool G O P n env e ≠ .Stuck) →
-      feval_and G O P n env es ≠ .Stuck
-  | [], _, h' => by rw [Semantics.feval_andA] at h'; cases h'
-  | e :: es, h, h' => by
-    rw [Semantics.feval_andA] at h'
-    split at h'
-    · split at h'
-      · exact and_ns (fun x hx => h x (.tail _ hx)) h'
-      · cases h'
-    · exact h e (.head _) ‹_›
-    · cases h'
+/-- The facts `Φ` hold: each of the expressions evaluates to the Boolean with it. -/
+def FactsHold (G : Graph) (O : Oracle) (P : Program) (n : Int) (env : Env) (Φ : List (Expr × Bool)) :
+    Prop :=
+  ∀ p ∈ Φ, feval G O P n env p.1 = .Ok (.BoolV p.2)
 
-theorem or_ns {n : Int} {env : Env} :
-    ∀ {es : List Expr}, (∀ e ∈ es, feval_bool G O P n env e ≠ .Stuck) →
-      feval_or G O P n env es ≠ .Stuck
-  | [], _, h' => by rw [Semantics.feval_orA] at h'; cases h'
-  | e :: es, h, h' => by
-    rw [Semantics.feval_orA] at h'
-    split at h'
-    · split at h'
-      · cases h'
-      · exact or_ns (fun x hx => h x (.tail _ hx)) h'
-    · exact h e (.head _) ‹_›
-    · cases h'
+theorem FactsHold.append {n : Int} {env : Env} {Φ Ψ : List (Expr × Bool)}
+    (h1 : FactsHold G O P n env Φ) (h2 : FactsHold G O P n env Ψ) : FactsHold G O P n env (Φ ++ Ψ) :=
+  fun p hp => (List.mem_append.mp hp).elim (h1 p) (h2 p)
+
+theorem bool_val {n : Int} {env : Env} {e : Expr} {b : Bool}
+    (h : feval_bool G O P n env e = .Ok b) : feval G O P n env e = .Ok (.BoolV b) := by
+  rw [Semantics.feval_boolA] at h
+  split at h
+  · rename_i v hv
+    split at h
+    · cases h; exact hv
+    · cases h
+  · cases h
+  · cases h
+
+theorem and_ops {n : Int} {env : Env} : ∀ {es : List Expr},
+    feval_and G O P n env es = .Ok (.BoolV true) → ∀ e ∈ es, feval G O P n env e = .Ok (.BoolV true)
+  | [], _, _, he => by cases he
+  | a :: es, h, e, he => by
+    rw [Semantics.feval_andA] at h
+    split at h
+    · rename_i b hb
+      split at h
+      · rename_i hbt
+        subst hbt
+        rcases List.mem_cons.mp he with rfl | he
+        · exact bool_val hb
+        · exact and_ops h e he
+      · simp at h
+    · cases h
+    · cases h
+
+theorem or_ops {n : Int} {env : Env} : ∀ {es : List Expr},
+    feval_or G O P n env es = .Ok (.BoolV false) → ∀ e ∈ es, feval G O P n env e = .Ok (.BoolV false)
+  | [], _, _, he => by cases he
+  | a :: es, h, e, he => by
+    rw [Semantics.feval_orA] at h
+    split at h
+    · rename_i b hb
+      split at h
+      · simp at h
+      · rename_i hbt
+        have hbf : b = false := by simpa using hbt
+        subst hbf
+        rcases List.mem_cons.mp he with rfl | he
+        · exact bool_val hb
+        · exact or_ops h e he
+    · cases h
+    · cases h
+
+theorem holds_one {n : Int} {env : Env} {e : Expr} {b : Bool}
+    (h : feval G O P n env e = .Ok (.BoolV b)) : FactsHold G O P n env [(e, b)] :=
+  fun p hp => by rw [List.mem_singleton.mp hp]; exact h
+
+mutual
+/-- What the value of a Boolean says holds. -/
+theorem facts_hold {n : Int} {env : Env} (e : Expr) (b : Bool)
+    (h : feval G O P n env e = .Ok (.BoolV b)) : FactsHold G O P n env (boolFacts e b) := by
+  cases e with
+  | Not a =>
+    rw [boolFacts]
+    refine (holds_one h).append (Ψ := boolFacts a !b) ?_
+    rw [fevalA] at h
+    split at h
+    · rename_i c hc
+      have hcb : (!c) = b := by simpa using h
+      have hbc : (!b) = c := by rw [← hcb, Bool.not_not]
+      exact facts_hold a (!b) (by rw [hbc]; exact bool_val hc)
+    · cases h
+    · cases h
+  | And es =>
+    cases b with
+    | false => rw [boolFacts]; exacts [holds_one h, nofun, nofun, nofun, nofun]
+    | true =>
+      rw [fevalA] at h
+      rw [boolFacts]
+      exact factsL_hold es true (and_ops h)
+  | Or es =>
+    cases b with
+    | true => rw [boolFacts]; exacts [holds_one h, nofun, nofun, nofun, nofun]
+    | false =>
+      rw [fevalA] at h
+      rw [boolFacts]
+      exact factsL_hold es false (or_ops h)
+  | Implies x y =>
+    cases b with
+    | true => rw [boolFacts]; exacts [holds_one h, nofun, nofun, nofun, nofun]
+    | false =>
+      rw [fevalA] at h
+      rw [boolFacts]
+      split at h
+      · rename_i c hc
+        split at h
+        · rename_i hct
+          subst hct
+          split at h
+          · rename_i d hd
+            have hdf : d = false := by simpa using h
+            subst hdf
+            exact (facts_hold x true (bool_val hc)).append (facts_hold y false (bool_val hd))
+          · cases h
+          · cases h
+        · simp at h
+      · cases h
+      · cases h
+  | _ => simp only [boolFacts]; exact holds_one h
+termination_by sizeOf e
+
+theorem factsL_hold {n : Int} {env : Env} (es : List Expr) (b : Bool)
+    (h : ∀ e ∈ es, feval G O P n env e = .Ok (.BoolV b)) : FactsHold G O P n env (boolFactsL es b) := by
+  cases es with
+  | nil => intro p hp; simp [boolFactsL] at hp
+  | cons e es =>
+    rw [boolFactsL]
+    exact (facts_hold e b (h e (.head _))).append (factsL_hold es b fun x hx => h x (.tail _ hx))
+termination_by sizeOf es
+end
 
 theorem list_ns {n : Int} {env : Env} :
     ∀ {es : List Expr}, (∀ e ∈ es, feval G O P n env e ≠ .Stuck) →
@@ -108,6 +205,12 @@ variable [FunTyping] [FunCodes] {D : List Data}
 def NS (G : Graph) (O : Oracle) (P : Program) (D : List Data) (n : Int) (Γ : List (Id × Ty))
     (e : Expr) : Prop :=
   ∀ env, EnvTy D Γ env → EnvBd Γ env → feval G O P n env e ≠ .Stuck
+
+/-- `e` doesn't get stuck with `n` fuel wherever the variables of `Γ` have values of their types
+and the facts `Φ` hold. -/
+def NSP (G : Graph) (O : Oracle) (P : Program) (D : List Data) (n : Int) (Φ : List (Expr × Bool))
+    (Γ : List (Id × Ty)) (e : Expr) : Prop :=
+  ∀ env, EnvTy D Γ env → EnvBd Γ env → FactsHold G O P n env Φ → feval G O P n env e ≠ .Stuck
 
 theorem bool_ns {n : Int} {env : Env} {e : Expr} (h1 : feval G O P n env e ≠ .Stuck)
     (h2 : ∀ v, feval G O P n env e = .Ok v → HasV D v .BooleanType) :
@@ -145,12 +248,184 @@ theorem string_ns {n : Int} {env : Env} {e : Expr} (h1 : feval G O P n env e ≠
   · exact h1 ‹_›
   · cases h
 
+omit [FunTyping] [FunCodes] in
+theorem and_seq_ns {S : List Sig} {n : Int} {Γ : List (Id × Ty)} {env : Env} : ∀ {es : List Expr}
+    {Φ : List (Expr × Bool)}, (∀ e ∈ es, ∀ {Φ}, safeP D S Φ Γ e = true → FactsHold G O P n env Φ →
+      feval_bool G O P n env e ≠ .Stuck) →
+    safeSeq D S true Φ Γ es = true → FactsHold G O P n env Φ → feval_and G O P n env es ≠ .Stuck
+  | [], _, _, _, _, h' => by rw [Semantics.feval_andA] at h'; cases h'
+  | e :: es, Φ, h, hs, hΦ, h' => by
+    simp only [safeSeq, Bool.and_eq_true] at hs
+    rw [Semantics.feval_andA] at h'
+    split at h'
+    · rename_i b hb
+      split at h'
+      · rename_i hbt
+        subst hbt
+        exact and_seq_ns (fun x hx => h x (.tail _ hx)) hs.2
+          ((facts_hold e true (bool_val hb)).append hΦ) h'
+      · cases h'
+    · exact h e (.head _) hs.1 hΦ ‹_›
+    · cases h'
+
+omit [FunTyping] [FunCodes] in
+theorem or_seq_ns {S : List Sig} {n : Int} {Γ : List (Id × Ty)} {env : Env} : ∀ {es : List Expr}
+    {Φ : List (Expr × Bool)}, (∀ e ∈ es, ∀ {Φ}, safeP D S Φ Γ e = true → FactsHold G O P n env Φ →
+      feval_bool G O P n env e ≠ .Stuck) →
+    safeSeq D S false Φ Γ es = true → FactsHold G O P n env Φ → feval_or G O P n env es ≠ .Stuck
+  | [], _, _, _, _, h' => by rw [Semantics.feval_orA] at h'; cases h'
+  | e :: es, Φ, h, hs, hΦ, h' => by
+    simp only [safeSeq, Bool.and_eq_true] at hs
+    rw [Semantics.feval_orA] at h'
+    split at h'
+    · rename_i b hb
+      split at h'
+      · cases h'
+      · rename_i hbt
+        have hbf : b = false := by simpa using hbt
+        subst hbf
+        exact or_seq_ns (fun x hx => h x (.tail _ hx)) hs.2
+          ((facts_hold e false (bool_val hb)).append hΦ) h'
+    · exact h e (.head _) hs.1 hΦ ‹_›
+    · cases h'
+
+/-- The value that the literal of `litAt` stands for. -/
+def litV : Ty → Int → Value
+  | .RealType, _ => .RealV 0 1
+  | _, k => .IntV k
+
+omit [FunTyping] in
+theorem litAt_eval {T : Ty} {e : Expr} {k : Int} (h : litAt T e = some k) (n : Int) (env : Env) :
+    feval G O P n env e = .Ok (litV T k) ∧
+      (T = .IntegerType ∨ T = .RealType ∧ k = 0) := by
+  unfold litAt at h
+  split at h
+  · cases h
+    exact ⟨by rw [fevalA]; rfl, .inl rfl⟩
+  · rename_i d
+    split at h
+    · cases h
+    · rename_i hd
+      cases h
+      refine ⟨?_, .inr ⟨rfl, rfl⟩⟩
+      rw [fevalA]
+      have hr := real_eq (n := 0) hd
+      simpa [litV, ratOf] using hr
+  · cases h
+
+omit [FunTyping] in
+/-- A comparison that refutes that `b` is zero doesn't have its value where `b` is. -/
+theorem cmpRefutes_false {T : Ty} {b x y φ : Expr} {f : Int → Int → Bool} {r : Bool} {n : Int}
+    {env : Env} (h : cmpRefutes T b f x y r = true)
+    (hb : feval G O P n env b = .Ok (litV T 0))
+    (hf : ∀ i j, (T = .IntegerType ∨ T = .RealType ∧ i = 0 ∧ j = 0) →
+      feval G O P n env x = .Ok (litV T i) → feval G O P n env y = .Ok (litV T j) →
+      feval G O P n env φ = .Ok (.BoolV (f i j)))
+    (hr : feval G O P n env φ = .Ok (.BoolV r)) : False := by
+  simp only [cmpRefutes, Bool.or_eq_true, Bool.and_eq_true, Option.any_eq_true, bne_iff_ne,
+    ne_eq] at h
+  rcases h with ⟨hx, k, hk, hne⟩ | ⟨hx, k, hk, hne⟩
+  · obtain ⟨hy, hT⟩ := litAt_eval (G := G) (O := O) (P := P) hk n env
+    rw [← exprBeq_eq _ _ hx] at hb
+    have := hf 0 k (hT.imp id fun h => ⟨h.1, rfl, h.2⟩) hb hy
+    rw [hr] at this
+    exact hne (by injection this with h; injection h with h; exact h.symm)
+  · obtain ⟨hy, hT⟩ := litAt_eval (G := G) (O := O) (P := P) hk n env
+    rw [← exprBeq_eq _ _ hx] at hb
+    have := hf k 0 (hT.imp id fun h => ⟨h.1, h.2, rfl⟩) hy hb
+    rw [hr] at this
+    exact hne (by injection this with h; injection h with h; exact h.symm)
+
+omit [FunTyping] in
+/-- A fact that refutes that `b` is zero doesn't hold where `b` is. -/
+theorem refutesZero_false (hO : O.Sound) {T : Ty} {b φ : Expr} {r : Bool} {n : Int} {env : Env}
+    (h : refutesZero T b φ r = true) (hb : feval G O P n env b = .Ok (litV T 0))
+    (hr : feval G O P n env φ = .Ok (.BoolV r)) : False := by
+  unfold refutesZero at h
+  split at h <;> first
+    | cases h
+    | (refine cmpRefutes_false h hb (fun i j hT hx hy => ?_) hr
+       rw [fevalA, hx, hy]
+       rcases hT with rfl | ⟨rfl, rfl, rfl⟩
+       · simp only [litV, hO.value_eq, arith_lt, arith_le, ← Int.not_lt, decide_not,
+           Value.IntV.injEq]
+       · simp [litV, hO.value_eq, arith_lt, arith_le])
+
+omit [FunTyping] in
+/-- A divisor that `nonzero` accepts isn't zero, for the types of numbers whose division gets stuck
+on it. -/
+theorem nonzero_ne (hO : O.Sound) {T : Ty} {Φ : List (Expr × Bool)} {b : Expr} {n : Int} {env : Env}
+    (h : nonzero T Φ b = true) (hΦ : FactsHold G O P n env Φ)
+    (hT : T = .IntegerType ∨ T = .RealType) : feval G O P n env b ≠ .Ok (litV T 0) := by
+  intro hb
+  have h : litNonzero b = true ∨ (Φ.any fun p => refutesZero T b p.1 p.2) = true := by
+    rcases hT with rfl | rfl <;> exact (Bool.or_eq_true _ _).mp h
+  rcases h with h | h
+  · cases b with
+    | IntegerLiteral k =>
+      rw [fevalA] at hb
+      have hk : k ≠ 0 := of_decide_eq_true h
+      rcases hT with rfl | rfl <;> simp [litV] at hb
+      exact hk hb
+    | FractionLiteral k d =>
+      rw [fevalA] at hb
+      have hk : k ≠ 0 := of_decide_eq_true h
+      by_cases hd : d = 0
+      · simp [real, hd] at hb
+      rw [real_eq hd] at hb
+      rcases hT with rfl | rfl
+      · simp [litV] at hb
+      · simp only [litV, Result.Ok.injEq, Value.RealV.injEq, Rat.num_eq_zero] at hb
+        simp [ratOf, hk, hd] at hb
+    | _ => exact absurd h Bool.false_ne_true
+  · obtain ⟨p, hp, h⟩ := List.any_eq_true.mp h
+    exact refutesZero_false hO h hb (hΦ p hp)
+
+omit [FunTyping] [FunCodes] in
+/-- The value of `a` is not of a constructor that the facts refute. -/
+theorem refutesCtor_ne {Φ : List (Expr × Bool)} {a : Expr} {c : Id} {n : Int} {env : Env}
+    (h : refutesCtor Φ a c = true) (hΦ : FactsHold G O P n env Φ) {c' : Id} {tps : List Ty}
+    {vs : List Value} (ha : feval G O P n env a = .Ok (.ADTV c' tps vs)) : c' ≠ c := by
+  obtain ⟨⟨φ, r⟩, hp, h⟩ := List.any_eq_true.mp h
+  split at h
+  · rename_i a' c2 b heq
+    cases heq
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨h1, h2⟩ := h
+    have hf := hΦ _ hp
+    dsimp only at hf
+    rw [fevalA, exprBeq_eq _ _ h1, ha] at hf
+    simp only [Result.Ok.injEq, Value.BoolV.injEq] at hf
+    rintro rfl
+    rw [h2] at hf
+    by_cases hc : c2 = c' <;> simp [hc] at hf
+  · cases h
+
+omit [FunTyping] [FunCodes] in
+/-- The field at `j` of the values of a constructor. -/
+theorem select_field_at : ∀ {fs : List (Id × Ty)} {vs : List Value} {j : Nat} {x : Id} {T : Ty},
+    fs[j]? = some (x, T) → vs.length = fs.length →
+    ∃ v, select_field (fs.map fun f => Param.Param f.1 f.2) vs x = .Ok v
+  | [], _, _, _, _, h, _ => by simp at h
+  | f :: fs, [], _, _, _, _, hl => by simp at hl
+  | f :: fs, v :: vs, j, x, T, h, hl => by
+    rw [List.map_cons, select_field]
+    split
+    · exact ⟨_, rfl⟩
+    · rename_i hne
+      cases j with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+        subst h
+        simp at hne
+      | succ j => exact select_field_at (by simpa using h) (by simpa using hl)
+
 set_option hygiene false in
 /-- A binary operation of numbers, bit vectors or comparisons: its operands don't get stuck, and
 the operation doesn't on values of their types. -/
 macro "ns_bin " ha:ident hb:ident iha:ident ihb:ident : tactic => `(tactic| (
-  intro hs env hE hB hst
-  simp only [safeB, Bool.and_eq_true] at hs
+  intro Φ hs env hE hB hΦ hst
+  simp only [safeP, Bool.and_eq_true] at hs
   rw [fevalA] at hst
   split at hst
   · rename_i x hx
@@ -162,9 +437,53 @@ macro "ns_bin " ha:ident hb:ident iha:ident ihb:ident : tactic => `(tactic| (
       vd hy'
       simp [arith_plus, arith_minus, arith_times, arith_lt, arith_le, bv_binary, same_bv,
         real] at hst <;> simp_all [Rat.den_nz]
-    · exact $ihb hs.2 env hE hB ‹_›
+    · exact $ihb hs.2 env hE hB hΦ ‹_›
     · cases hst
-  · exact $iha hs.1 env hE hB ‹_›
+  · exact $iha hs.1 env hE hB hΦ ‹_›
+  · cases hst))
+
+set_option hygiene false in
+/-- A division of integers or of reals, whose divisor isn't zero. -/
+macro "ns_div " ha:ident hb:ident iha:ident ihb:ident hT:term : tactic => `(tactic| (
+  intro Φ hs env hE hB hΦ hst
+  simp only [safeP, Bool.and_eq_true, tyE_eq $ha] at hs
+  have hnz := nonzero_ne hO hs.2 hΦ $hT
+  rw [fevalA] at hst
+  split at hst
+  · rename_i x hx
+    split at hst
+    · rename_i y hy
+      have hx' := ((ev hO hty hS hPD hct $ha) env _ hE hx).1
+      have hy' := ((ev hO hty hS hPD hct $hb) env _ hE hy).1
+      vd hx'
+      vd hy'
+      rw [hy] at hnz
+      simp [arith_div, arith_rem, arith_mod, real] at hst <;> simp_all [litV]
+    · exact $ihb hs.1.2 env hE hB hΦ ‹_›
+    · cases hst
+  · exact $iha hs.1.1 env hE hB hΦ ‹_›
+  · cases hst))
+
+set_option hygiene false in
+/-- A division of bit vectors, which has a result on zero. -/
+macro "ns_bvdiv " ha:ident hb:ident iha:ident ihb:ident : tactic => `(tactic| (
+  intro Φ hs env hE hB hΦ hst
+  simp only [safeP, Bool.and_eq_true] at hs
+  rw [fevalA] at hst
+  split at hst
+  · rename_i x hx
+    split at hst
+    · rename_i y hy
+      have hx' := ((ev hO hty hS hPD hct $ha) env _ hE hx).1
+      have hy' := ((ev hO hty hS hPD hct $hb) env _ hE hy).1
+      vd hx'
+      vd hy'
+      simp only [arith_div, arith_rem, arith_mod, same_bv, decide_true, Bool.and_self] at hst
+      repeat' split at hst
+      all_goals simp_all
+    · exact $ihb hs.1.2 env hE hB hΦ ‹_›
+    · cases hst
+  · exact $iha hs.1.1 env hE hB hΦ ‹_›
   · cases hst))
 
 /-- The set operation doesn't get stuck on an operand that doesn't, of a type of sets. -/
@@ -291,11 +610,26 @@ theorem envBd_bind {Γ : List (Id × Ty)} {env : Env} {x : Id} {T : Ty} {w : Val
   · obtain ⟨v, hv⟩ := hB y Y (by simpa [List.lookup, beq_false_of_ne h] using hy)
     exact ⟨v, by simp [h, hv]⟩
 
+omit [FunTyping] [FunCodes] in
+/-- The facts that don't mention a variable hold where it has another value. -/
+theorem holds_bind {Φ : List (Expr × Bool)} {n : Int} {env : Env} {x : Id} {w : Value}
+    (hΦ : FactsHold G O P n env Φ) :
+    FactsHold G O P n (env_bind env x w) (Φ.filter fun p => !occurs_free x p.1) := by
+  intro p hp
+  obtain ⟨hp, hx⟩ := List.mem_filter.mp hp
+  have hx : occurs_free x p.1 = false := by simpa using hx
+  rw [← hΦ p hp]
+  cases env with
+  | Env tys vars =>
+  refine Inox.FLocal.feval_local (fun z hz => ?_) n
+  have hzx : z ≠ x := by rintro rfl; rw [hx] at hz; cases hz
+  simp [lookup_var, hzx]
+
 set_option hygiene false in
 /-- An operation on two sets doesn't get stuck, by the total operation `t` on their elements. -/
 macro "ns_sets " hs0:ident hu:ident ihs:ident ihu:ident t:term : tactic => `(tactic| (
-  intro hs env hE hB hst
-  simp only [safeB, Bool.and_eq_true, tyE_eq $hs0] at hs
+  intro Φ hs env hE hB hΦ hst
+  simp only [safeP, Bool.and_eq_true, tyE_eq $hs0] at hs
   have hC := cmpOk_of_eqTy hS.data hO hPD (eqTy_of_check hS.data hs.2)
   have hv1 := fun v h => ((ev hO hty hS hPD hct $hs0) env v hE h).1
   have hv2 := fun v h => ((ev hO hty hS hPD hct $hu) env v hE h).1
@@ -307,25 +641,26 @@ macro "ns_sets " hs0:ident hu:ident ihs:ident ihu:ident t:term : tactic => `(tac
       obtain ⟨_, hr⟩ := $t (set_elems_hasV hx hv1) (set_elems_hasV hy hv2)
       rw [hr] at hst
       cases hst
-    · exact set_ns ($ihu hs.1.2 env hE hB) hv2 ‹_›
+    · exact set_ns ($ihu hs.1.2 env hE hB hΦ) hv2 ‹_›
     · cases hst
-  · exact set_ns ($ihs hs.1.1 env hE hB) hv1 ‹_›
+  · exact set_ns ($ihs hs.1.1 env hE hB hΦ) hv1 ‹_›
   · cases hst))
 
-theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
+theorem noStuckP {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n)
-    {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) : safeB D S Γ e = true → NS G O P D n Γ e := by
+    {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
+    ∀ {Φ}, safeP D S Φ Γ e = true → NSP G O P D n Φ Γ e := by
   induction h with
   | var hx _ =>
-    intro _ env _ hB hst
+    intro _ _ env _ hB _ hst
     rw [fevalA] at hst
     obtain ⟨v, hv⟩ := hB _ _ hx
     rw [hv] at hst; cases hst
-  | int _ => intro _ _ _ _ hst; rw [fevalA] at hst; cases hst
-  | bool _ => intro _ _ _ _ hst; rw [fevalA] at hst; cases hst
+  | int _ => intro _ _ _ _ _ _ hst; rw [fevalA] at hst; cases hst
+  | bool _ => intro _ _ _ _ _ _ hst; rw [fevalA] at hst; cases hst
   | plus ha hb iha ihb =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
@@ -334,9 +669,9 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
         obtain ⟨_, rfl⟩ := hasV_int ((ev hO hty hS hPD hct ha) env _ hE hx).1
         obtain ⟨_, rfl⟩ := hasV_int ((ev hO hty hS hPD hct hb) env _ hE hy).1
         simp [arith_plus] at hst
-      · exact ihb hs.2 env hE hB ‹_›
+      · exact ihb hs.2 env hE hB hΦ ‹_›
       · cases hst
-    · exact iha hs.1 env hE hB ‹_›
+    · exact iha hs.1 env hE hB hΦ ‹_›
     · cases hst
 
   | minus ha hb iha ihb => ns_bin ha hb iha ihb
@@ -370,51 +705,60 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
   | bvAShr ha hb iha ihb => ns_bin ha hb iha ihb
   | bvLShr ha hb iha ihb => ns_bin ha hb iha ihb
   | ite hc _ _ ihc iha ihb =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true] at hs
     rw [fevalA] at hst
     split at hst
     · split at hst
-      · exact iha hs.1.2 env hE hB hst
-      · exact ihb hs.2 env hE hB hst
-    · exact bool_ns (ihc hs.1.1 env hE hB) (fun _ h => ((ev hO hty hS hPD hct hc) env _ hE h).1) ‹_›
+      · rename_i b hb hbt
+        subst hbt
+        exact iha hs.1.2 env hE hB ((facts_hold _ true (bool_val hb)).append hΦ) hst
+      · rename_i b hb hbt
+        have hbf : b = false := by simpa using hbt
+        subst hbf
+        exact ihb hs.2 env hE hB ((facts_hold _ false (bool_val hb)).append hΦ) hst
+    · exact bool_ns (ihc hs.1.1 env hE hB hΦ) (fun _ h => ((ev hO hty hS hPD hct hc) env _ hE h).1) ‹_›
     · cases hst
   | and hes ih =>
-    intro hs env hE hB hst
-    simp only [safeB, List.all_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
-    exact and_ns (fun e he => bool_ns (ih e he (hs e he) env hE hB)
-      (fun _ h => ((ev hO hty hS hPD hct (hes e he)) env _ hE h).1)) hst
+    exact and_seq_ns (fun e he _ hs hΦ => bool_ns (ih e he hs env hE hB hΦ)
+      (fun _ h => ((ev hO hty hS hPD hct (hes e he)) env _ hE h).1)) hs hΦ hst
   | or hes ih =>
-    intro hs env hE hB hst
-    simp only [safeB, List.all_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
-    exact or_ns (fun e he => bool_ns (ih e he (hs e he) env hE hB)
-      (fun _ h => ((ev hO hty hS hPD hct (hes e he)) env _ hE h).1)) hst
+    exact or_seq_ns (fun e he _ hs hΦ => bool_ns (ih e he hs env hE hB hΦ)
+      (fun _ h => ((ev hO hty hS hPD hct (hes e he)) env _ hE h).1)) hs hΦ hst
   | not ha iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · cases hst
-    · exact bool_ns (iha hs env hE hB) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
+    · exact bool_ns (iha hs env hE hB hΦ) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
     · cases hst
   | implies ha hb iha ihb =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true] at hs
     rw [fevalA] at hst
     split at hst
-    · split at hst
-      · split at hst
+    · rename_i b hb'
+      split at hst
+      · rename_i hbt
+        subst hbt
+        split at hst
         · cases hst
-        · exact bool_ns (ihb hs.2 env hE hB) (fun _ h => ((ev hO hty hS hPD hct hb) env _ hE h).1) ‹_›
+        · exact bool_ns (ihb hs.2 env hE hB
+            ((facts_hold _ true (bool_val hb')).append hΦ)) (fun _ h => ((ev hO hty hS hPD hct hb) env _ hE h).1) ‹_›
         · cases hst
       · cases hst
-    · exact bool_ns (iha hs.1 env hE hB) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
+    · exact bool_ns (iha hs.1 env hE hB hΦ) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
     · cases hst
   | @equals _ _ _ T ha hb _ iha ihb =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true] at hs
     have hT : EqTy D T := eqTy_of_check hS.data (by rw [← tyE_eq ha]; exact hs.2)
     rw [fevalA] at hst
     split at hst
@@ -424,156 +768,156 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
         rw [value_eq_hasV hS.data hO P hPD hT ((ev hO hty hS hPD hct ha) env _ hE hx).1
           ((ev hO hty hS hPD hct hb) env _ hE hy).1] at hst
         simp at hst
-      · exact ihb hs.1.2 env hE hB ‹_›
+      · exact ihb hs.1.2 env hE hB hΦ ‹_›
       · cases hst
-    · exact iha hs.1.1 env hE hB ‹_›
+    · exact iha hs.1.1 env hE hB hΦ ‹_›
     · cases hst
   | uminus ha iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
       simp [arith_neg] at hst
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | bvNeg ha iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
       simp [arith_neg] at hst
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | rNeg ha iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
       simp [arith_neg] at hst
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | bvNot ha iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
       simp at hst
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | u2s ha iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
       simp at hst
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | s2u ha iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
       simp at hst
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | narrow ha _ _ iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
       simp [bv_cast] at hst
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | widen ha _ iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
       simp [bv_cast] at hst
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | bv2int ha iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
       have hx' := ((ev hO hty hS hPD hct ha) env _ hE hx).1
       vd hx'
       simp at hst
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | int2bv ha _ iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · cases hst
-    · exact int_ns (iha hs env hE hB) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
+    · exact int_ns (iha hs env hE hB hΦ) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
     · cases hst
-  | bvLit _ _ _ => intro _ _ _ _ hst; rw [fevalA] at hst; cases hst
-  | strLit _ => intro _ _ _ _ hst; rw [fevalA] at hst; cases hst
-  | frac hd => intro _ _ _ _ hst; rw [fevalA] at hst; simp [real, hd] at hst
+  | bvLit _ _ _ => intro _ _ _ _ _ _ hst; rw [fevalA] at hst; cases hst
+  | strLit _ => intro _ _ _ _ _ _ hst; rw [fevalA] at hst; cases hst
+  | frac hd => intro _ _ _ _ _ _ hst; rw [fevalA] at hst; simp [real, hd] at hst
   | strConcat ha hb iha ihb =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true] at hs
     rw [fevalA] at hst
     split at hst
     · split at hst
       · cases hst
-      · exact string_ns (ihb hs.2 env hE hB) (fun _ h => ((ev hO hty hS hPD hct hb) env _ hE h).1) ‹_›
+      · exact string_ns (ihb hs.2 env hE hB hΦ) (fun _ h => ((ev hO hty hS hPD hct hb) env _ hE h).1) ‹_›
       · cases hst
-    · exact string_ns (iha hs.1 env hE hB) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
+    · exact string_ns (iha hs.1 env hE hB hΦ) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
     · cases hst
   | strLen ha iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · cases hst
-    · exact string_ns (iha hs env hE hB) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
+    · exact string_ns (iha hs env hE hB hΦ) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
     · cases hst
   | substr ha hb hc iha ihb ihc =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true] at hs
     rw [fevalA] at hst
     split at hst
     · split at hst
       · split at hst
         · split at hst <;> cases hst
-        · exact int_ns (ihc hs.2 env hE hB) (fun _ h => ((ev hO hty hS hPD hct hc) env _ hE h).1) ‹_›
+        · exact int_ns (ihc hs.2 env hE hB hΦ) (fun _ h => ((ev hO hty hS hPD hct hc) env _ hE h).1) ‹_›
         · cases hst
-      · exact int_ns (ihb hs.1.2 env hE hB) (fun _ h => ((ev hO hty hS hPD hct hb) env _ hE h).1) ‹_›
+      · exact int_ns (ihb hs.1.2 env hE hB hΦ) (fun _ h => ((ev hO hty hS hPD hct hb) env _ hE h).1) ‹_›
       · cases hst
-    · exact string_ns (iha hs.1.1 env hE hB) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
+    · exact string_ns (iha hs.1.1 env hE hB hΦ) (fun _ h => ((ev hO hty hS hPD hct ha) env _ hE h).1) ‹_›
     · cases hst
   | @adt _ c d i fs _ hc hl _ ih =>
-    intro hs env hE hB hst
-    simp only [safeB, List.all_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · cases P with
@@ -584,31 +928,31 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
       cases hst
     · refine list_ns (fun e he => ?_) ‹_›
       obtain ⟨T', hT'⟩ := mem_zip_left (bs := fs.map Prod.snd) (by simpa using hl) he
-      exact ih (e, T') hT' (hs e he) env hE hB
+      exact ih (e, T') hT' (safeAll_mem hs e he) env hE hB hΦ
     · cases hst
   | isCons _ ha iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
       obtain ⟨_, _, _, _, _, rfl, -⟩ := hasV_data ((ev hO hty hS hPD hct ha) env _ hE hx).1
       simp at hst
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | @tuple _ _ _ _ hl _ ih =>
-    intro hs env hE hB hst
-    simp only [safeB, List.all_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · cases hst
     · refine list_ns (fun e he => ?_) ‹_›
       obtain ⟨T', hT'⟩ := mem_zip_left hl he
-      exact ih (e, T') hT' (hs e he) env hE hB
+      exact ih (e, T') hT' (safeAll_mem hs e he) env hE hB hΦ
     · cases hst
   | tupSel ha h1 hT iha =>
-    intro hs env hE hB hst
-    simp only [safeB] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i x hx
@@ -617,11 +961,11 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
       refine nth_ns h1 ?_ hst
       rw [hvs.length_eq]
       exact (List.getElem?_eq_some_iff.mp hT).1
-    · exact iha hs env hE hB ‹_›
+    · exact iha hs env hE hB hΦ ‹_›
     · cases hst
   | @invoke _ s args hf hl hargs _ ih =>
-    intro hs env hE hB hst
-    simp only [safeB, hf, Bool.and_eq_true, List.all_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, hf, Bool.and_eq_true] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i vs hvs
@@ -630,25 +974,26 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
         (fun p hp => ev hO hty hS hPD hct (hargs p hp)) hvs).1
     · refine list_ns (fun e he => ?_) ‹_›
       obtain ⟨T', hT'⟩ := mem_zip_left (bs := s.params.map Prod.snd) (by simpa using hl) he
-      exact ih (e, T') hT' (hs.1 e he) env hE hB
+      exact ih (e, T') hT' (safeAll_mem hs.1 e he) env hE hB hΦ
     · cases hst
   | letIn _ _ hv _ ihv ihb =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true, tyE_eq hv] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true, tyE_eq hv] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i w hw
-      exact ihb hs.2 _ (envTy_bind hE ((ev hO hty hS hPD hct hv) env _ hE hw).1) (envBd_bind hB) hst
-    · exact ihv hs.1 env hE hB ‹_›
+      exact ihb hs.2 _ (envTy_bind hE ((ev hO hty hS hPD hct hv) env _ hE hw).1) (envBd_bind hB)
+        (holds_bind hΦ) hst
+    · exact ihv hs.1 env hE hB hΦ ‹_›
     · cases hst
   | setEmpty _ =>
-    intro _ env _ _ hst
+    intro _ _ env _ _ _ hst
     rw [fevalA, Semantics.feval_listA] at hst
     simp only [set_insert_all] at hst
     cases hst
   | setOne ha _ iha =>
-    intro hs env hE hB hst
-    simp only [safeB, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, safeAll, Bool.and_true, Bool.and_eq_true] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i vs hvs
@@ -660,11 +1005,11 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
         cases hst
       · cases hvs
       · cases hvs
-    · exact list_ns (fun e he => by rw [List.mem_singleton.mp he]; exact iha hs.1 env hE hB) ‹_›
+    · exact list_ns (fun e he => by rw [List.mem_singleton.mp he]; exact iha hs.1 env hE hB hΦ) ‹_›
     · cases hst
   | setAdd hs0 ha _ ihs iha =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true, tyE_eq ha] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true, tyE_eq ha] at hs
     have hC := cmpOk_of_eqTy hS.data hO hPD (eqTy_of_check hS.data hs.2)
     have hv1 := fun v h => ((ev hO hty hS hPD hct hs0) env v hE h).1
     rw [fevalA] at hst
@@ -676,13 +1021,13 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
           ((ev hO hty hS hPD hct ha) env _ hE hy).1
         rw [hr] at hst
         cases hst
-      · exact iha hs.1.2 env hE hB ‹_›
+      · exact iha hs.1.2 env hE hB hΦ ‹_›
       · cases hst
-    · exact set_ns (ihs hs.1.1 env hE hB) hv1 ‹_›
+    · exact set_ns (ihs hs.1.1 env hE hB hΦ) hv1 ‹_›
     · cases hst
   | elementOf ha hs0 _ iha ihs =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true, tyE_eq ha] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true, tyE_eq ha] at hs
     have hC := cmpOk_of_eqTy hS.data hO hPD (eqTy_of_check hS.data hs.2)
     have hv1 := fun v h => ((ev hO hty hS hPD hct hs0) env v hE h).1
     rw [fevalA] at hst
@@ -694,9 +1039,9 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
           ((ev hO hty hS hPD hct ha) env _ hE hy).1
         rw [hr] at hst
         cases hst
-      · exact set_ns (ihs hs.1.2 env hE hB) hv1 ‹_›
+      · exact set_ns (ihs hs.1.2 env hE hB hΦ) hv1 ‹_›
       · cases hst
-    · exact iha hs.1.1 env hE hB ‹_›
+    · exact iha hs.1.1 env hE hB hΦ ‹_›
     · cases hst
   | subsetOf hs0 hu _ ihs ihu => ns_sets hs0 hu ihs ihu (subset_total hO hC (n := n))
   | setUnion hs0 hu _ ihs ihu => ns_sets hs0 hu ihs ihu (insert_all_total hO hC (n := n))
@@ -705,8 +1050,8 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
   | setDiff hs0 hu _ ihs ihu =>
     ns_sets hs0 hu ihs ihu (fun h1 h2 => filter_total hO hC (n := n) (keep := false) h2 h1)
   | mapApply hm hk ihm ihk =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i mv hmv
@@ -719,13 +1064,13 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
         rw [(map_get_hasV hS.data hO P hPD hEM.1 hxs hd ((ev hO hty hS hPD hct hk) env _ hE hx).1).1]
           at hst
         cases hst
-      · exact ihk hs.2 env hE hB ‹_›
+      · exact ihk hs.2 env hE hB hΦ ‹_›
       · cases hst
-    · exact ihm hs.1 env hE hB ‹_›
+    · exact ihm hs.1 env hE hB hΦ ‹_›
     · cases hst
   | mapUpdated hm hk hw ihm ihk ihw =>
-    intro hs env hE hB hst
-    simp only [safeB, Bool.and_eq_true] at hs
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true] at hs
     rw [fevalA] at hst
     split at hst
     · rename_i mv hmv
@@ -741,13 +1086,68 @@ theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (h
             ((ev hO hty hS hPD hct hk) env _ hE hx).1 hxs
           rw [hr] at hst
           cases hst
-        · exact ihw hs.2 env hE hB ‹_›
+        · exact ihw hs.2 env hE hB hΦ ‹_›
         · cases hst
-      · exact ihk hs.1.2 env hE hB ‹_›
+      · exact ihk hs.1.2 env hE hB hΦ ‹_›
       · cases hst
-    · exact ihm hs.1.1 env hE hB ‹_›
+    · exact ihm hs.1.1 env hE hB hΦ ‹_›
     · cases hst
-  | _ => intro hs; simp [safeB] at hs
+  | div ha hb iha ihb => ns_div ha hb iha ihb (.inl rfl)
+  | rem ha hb iha ihb => ns_div ha hb iha ihb (.inl rfl)
+  | mod ha hb iha ihb => ns_div ha hb iha ihb (.inl rfl)
+  | rDiv ha hb iha ihb => ns_div ha hb iha ihb (.inr rfl)
+  | bvDiv ha hb iha ihb => ns_bvdiv ha hb iha ihb
+  | bvRem ha hb iha ihb => ns_bvdiv ha hb iha ihb
+  | bvMod ha hb iha ihb => ns_bvdiv ha hb iha ihb
+  | sDiv ha hb iha ihb => ns_bvdiv ha hb iha ihb
+  | sRem ha hb iha ihb => ns_bvdiv ha hb iha ihb
+  | sMod ha hb iha ihb => ns_bvdiv ha hb iha ihb
+  | assume hp _ ihp ihb =>
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, Bool.and_eq_true] at hs
+    obtain ⟨q, hq, hqp⟩ := List.any_eq_true.mp hs.2
+    simp only [Bool.and_eq_true] at hqp
+    have hpt := hΦ q hq
+    rw [exprBeq_eq _ _ hqp.1, hqp.2] at hpt
+    rw [fevalA, Semantics.feval_boolA, hpt] at hst
+    exact ihb hs.1.2 env hE hB hΦ (by simpa using hst)
+  | @sel _ a x d i j T hx ha iha =>
+    intro Φ hs env hE hB hΦ hst
+    simp only [safeP, selSafe, hx, Bool.and_eq_true, List.all_eq_true, List.mem_range,
+      Bool.or_eq_true, beq_iff_eq] at hs
+    rw [fevalA] at hst
+    split at hst
+    · rename_i w hw
+      obtain ⟨c', vs, d', i', fs', rfl, hc', hname, hvs⟩ :=
+        hasV_data ((ev hO hty hS hPD hct ha) env _ hE hw).1
+      obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+      obtain ⟨hd, c, fs, hi, hj⟩ := findSel_spec hx
+      have hdd : d' = d := data_eq_of_name hS.data.nodup hd' hd hname
+      subst hdd
+      have hii : i' = i := by
+        rcases hs.2 i' (List.getElem?_eq_some_iff.mp hi').1 with h | h
+        · exact h
+        · rw [hi'] at h
+          exact absurd rfl (refutesCtor_ne h hΦ hw)
+      subst hii
+      rw [hi] at hi'
+      cases hi'
+      cases P with
+      | Program fns cs ss is eq _ =>
+      obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 _ d' i' _ hc'
+      obtain ⟨v, hv⟩ := select_field_at hj (by simpa using hvs.length_eq)
+      simp only [hlc] at hst
+      rw [select_field_params hps, hv] at hst
+      cases hst
+    · exact iha hs.1 env hE hB hΦ ‹_›
+    · cases hst
+  | _ => intro Φ hs; simp [safeP] at hs
+
+/-- An expression that `safeB` accepts doesn't get stuck. -/
+theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
+    (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e : Expr}
+    {T : Ty} (h : HasTy D S Γ e T) (hs : safeB D S Γ e = true) : NS G O P D n Γ e :=
+  fun env hE hB => noStuckP hO hty hS hPD hct h hs env hE hB fun _ hp => by cases hp
 
 end
 
