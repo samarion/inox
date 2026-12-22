@@ -3,7 +3,7 @@ import Inox.Joined.DiffInput
 import Inox.Joined.FreeVarsComplete
 import Inox.Joined.HasTypeTcv
 import Inox.Joined.LamInstances
-import Inox.Joined.Valued
+import Inox.Joined.AlwaysValued
 
 /-!
 # Expressions of the input that have function values of a type

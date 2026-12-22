@@ -603,6 +603,14 @@ the typings of the query show to be the lowerings of values of a type of the
 input lowered to that type, where the clause has the conditions that they may
 not be as literals (`linkAlts`, `linkAlts_hold`): the fields of a datatype of
 Logos are refined as those of the input are (`linkTyped_link`).
+A quantifier skips the instances whose evaluation gets stuck, which that of a
+body without calls never does (`safeB`). For the others, the clause has the
+conditions under which the body may have no value (`valC`), given the calls that
+have some (`instC`, `eval_allsInstC` in
+[`Inox/Joined/InstVal.lean`](../Inox/Joined/InstVal.lean)). The check also takes
+the equations that the steps give of the terms of the fact, for the applications
+in these clauses (`congClauses`), so that an instance at a name of a term is also
+one at the term.
 The theorem also takes refinements `Rr` of the results of the free
 functions (`ResultRef`: a predicate of the parameters and of the result,
 where a parameter is the value of a function of no parameters), which it
@@ -692,14 +700,14 @@ ones, or from the predicates of the members of the sets of the input. The rules 
 - `Inox.Rules.extraRulesB` for `Dispatched`, `SameLambda` and `Witness`,
 - `bodyInstNI` and `enablesEqB`, where the signatures are first-order (`noFunSigsCheck`),
 - `openJunctionB` for the completeness of open junctions, `equalityI` under the laws that
-  `eqLawsCheck` shows, and `factRulesWithB` for the other kinds.
+  `eqLawsCheck` shows, and `factRulesWithB` for the other kinds, and
+- `Inox.Rules.lamFactsB` for the applications and the equalities of the lambdas of the query and of
+  the bodies of functions, where the program is total
+  ([`Inox/Certify/Lambdas.lean`](../Inox/Certify/Lambdas.lean), [what is missing](not-proved.md)).
 
 The steps are hints: `arranged` ([`Inox/Rules/Arrange.lean`](../Inox/Rules/Arrange.lean)) puts those
 that depend on each other together, and `startChoices` chooses what their targets mean. An input with
 bags takes the same arm, through the encoding of its bags (`bagsWhy`).
-
-The section `LambdaRules` of `Inox/Certify/Rules.lean` has the soundness lemmas of the checks of the
-sites of the lambdas, which no arm uses yet.
 
 **Running it.** `inox-solution`, an executable of the verification package
 ([`SolutionMain.lean`](../SolutionMain.lean)), prints `no solution` for each certificate of its files

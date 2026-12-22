@@ -153,10 +153,6 @@ def fo : Expr → Bool
 def foL : List Expr → Bool
   | [] => true
   | e :: es => fo e && foL es
-/-- The pairs of expressions are first-order. -/
-def foP : List ExprPair → Bool
-  | [] => true
-  | .ExprPair a b :: es => fo a && fo b && foP es
 end
 
 theorem foL_mem : ∀ {es : List Expr} {a : Expr}, foL es = true → a ∈ es → fo a = true
@@ -173,8 +169,6 @@ variable {O : Oracle} {P P' : Program} {fuel : Int}
 def Sim {α : Type} (r r' : Result α) : Prop := ∀ v, r = .Ok v → r' = .Ok v
 
 theorem Sim.refl {α : Type} (r : Result α) : Sim r r := fun _ h => h
-
-theorem Sim.of_eq {α : Type} {r r' : Result α} (h : r = r') : Sim r r' := h ▸ Sim.refl r
 
 /-! ## Comparisons -/
 
@@ -489,14 +483,6 @@ theorem lk_cons {vs vs' : List Binding} (h : ∀ x, Sim (lookup_var vs x) (looku
   split
   · exact Sim.refl _
   · exact h x
-
-theorem lk_append {vs vs' : List Binding} (h : ∀ x, Sim (lookup_var vs x) (lookup_var vs' x)) :
-    ∀ bs : List Binding, ∀ x,
-      Sim (lookup_var (append_env bs vs) x) (lookup_var (append_env bs vs') x)
-  | [] => by simpa [append_env] using h
-  | .Binding y v :: bs => by
-    simp only [append_env]
-    exact lk_cons (lk_append h bs) y v
 
 section
 variable {O : Oracle} {P P' : Program} {n : Int}

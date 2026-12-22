@@ -135,12 +135,12 @@ theorem condAlls_sound (hO : O.Sound) : ∀ (e : Expr), (∃ e', QTy D S Γ e e'
       cases hq with
       | leaf h =>
         cases h with
-        | @assumeAll _ x T q _ _ hB hq hb =>
+        | @assumeAll _ x T q _ _ hB hq _ hb =>
           obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
           refine ⟨fun ps' q' h => ?_, ⟨b, .leaf hb⟩, v, he⟩
           cases h
           exact .inr ⟨by simpa [paramPairs] using hB, by simp [paramPairs], hq, hasm⟩
-        | assumeAlls hl hB hn hq hb =>
+        | assumeAlls hl hB hn hq _ hb =>
           obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
           refine ⟨fun ps' q' h => ?_, ⟨b, .leaf hb⟩, v, he⟩
           cases h
@@ -312,6 +312,7 @@ theorem eval_allsInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {ps : List (Id × Ty)} {b : Expr} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
     (hn : (ps.map Prod.fst).Nodup) (hb : HasTy D S (ps ++ Γ) b .BooleanType)
+    (hsb : safeB D S (ps ++ Γ) b = true) (hBd : EnvBd Γ env)
     (ha : asmC G O P env (ps.map fun p => .Param p.1 p.2) b = some true)
     {us : List SmtTerm} (hp : paramsB (ptys D ps) us = true) {vs : List Value}
     (hvs : List.Forall₂ (fun v p => HasV D v p.2 ∧ ∀ env', O.has_type P env' v p.2 = true) vs ps)
@@ -336,8 +337,9 @@ theorem eval_allsInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
         (hTW.wf (q := .params_have_types _ _ _ _) h1)
       rw [List.map_cons, (hTW.so hO).params_have_types _ _ _ _ hw]
       simp only [h.2, h1, Bool.and_self]
-  obtain ⟨m, hi⟩ := h3 vs fun _ => hpt _ hvs
   have hus := hvs.imp fun _ _ h => h.1
+  obtain ⟨m, hi⟩ := h3 vs (fun _ => hpt _ hvs)
+    (ns_many (fun m => noStuck hO hty hS hP.data (hct m) hb hsb) hE hBd hus)
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
     (by simp [forall₂_length hus])
   have ih := ev hO hty hS hP.data (hct m) hb

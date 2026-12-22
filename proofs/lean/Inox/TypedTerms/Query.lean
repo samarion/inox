@@ -36,14 +36,14 @@ def ctxOver (vs : List CVar) (xs : List Id) : Option (List CVar) :=
 
 /-- The terms of the variables `vs` of an input of the constraints `query`, at their types and at
 the types that the constraints give them. -/
-def varRefs (cs : List Constructor) (ss : List ADTSort) (vs : List CVar) (query : List Expr) :
+def varRefs (tot : Bool) (cs : List Constructor) (ss : List ADTSort) (vs : List CVar) (query : List Expr) :
     List TRef :=
   vs.flatMap fun c =>
     ((ctxOver vs (fvT c.T)).map fun ctx => ⟨[], ctx, c.t, c.k, c.T, c.A⟩).toList ++
     query.filterMap fun q =>
       if occurs_free c.x q then
         (ctxOver vs (fvT c.T ++ (fvE q).filter (· != c.x))).map fun ctx =>
-          ⟨[], ctx, c.t, c.k, refOf cs ss c.x c.T q, c.A⟩
+          ⟨[], ctx, c.t, c.k, refOf tot cs ss c.x c.T q, c.A⟩
       else none
 
 variable [FunTyping] [FunCodes]
@@ -106,10 +106,11 @@ theorem ctxOver_ok {PW : Program} (hTW : O.TypingWF PW) {vs : List CVar}
 
 /-- The terms of the variables hold values of the types that the input declares and that its
 constraints give, where the constraints hold. -/
-theorem varRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {vs : List CVar}
+theorem varRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {tot : Bool}
+    (htot : tot = true → partialFns Ps = false) {vs : List CVar}
     (h : VarsHold D O Ps K C CT M E vs) {query : List Expr}
     (hq : ∀ q ∈ query, ∃ n, ftruth noGraph O Ps n (.Env [] E) q = .Ok true) :
-    RefsHold D O Ps K C CT M (varRefs (pCs Ps) (pSs Ps) vs query) := by
+    RefsHold D O Ps K C CT M (varRefs tot (pCs Ps) (pSs Ps) vs query) := by
   intro r hr
   obtain ⟨c, hc, hr⟩ := List.mem_flatMap.mp hr
   obtain ⟨v, w, hx, he, hA, hT, hW⟩ := h c hc
@@ -125,7 +126,7 @@ theorem varRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {vs : L
       refine ⟨bs, hb, v, w, he, hA, ⟨?_, hT.2⟩, hW⟩
       have hv : O.has_type Ps (.Env [] bs) v c.T = true := by
         rw [has_type_agree hTW fun z hz => hl z (List.mem_append_left _ hz)]; exact hT.1
-      refine refOf_sound hO hTW (tys := []) (by simp [foEnv]) c.x c.T q
+      refine refOf_sound hO hTW htot (tys := []) (by simp [foEnv]) c.x c.T q
         (d := dstar noGraph O Ps) (n := n) hv ?_
       rw [← hn]
       refine (Inox.FLocal.flocal_all (Inox.FLocal.asmD_local _) _).2 q (Nat.lt_succ_self _) n []
@@ -173,9 +174,9 @@ def QueryTyped (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id
 
 /-- The typed terms of a query: its variables, at their types and at those that the constraints of
 the input give them, and the constructors of no fields among the terms `ts`. -/
-def queryRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+def queryRefs (tot : Bool) (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
     (qs : List QVar) (query : List Expr) (ts : List SmtTerm) : List TRef :=
-  varRefs cs ss (qs.map (QVar.cvar D)) query ++ nullaryRefs D cs ss K ts
+  varRefs tot cs ss (qs.map (QVar.cvar D)) query ++ nullaryRefs D cs ss K ts
 
 section Query
 variable {D : List Data} {O : Oracle} {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
@@ -193,14 +194,15 @@ the values that a solution of the input gives them. -/
 theorem queryRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {Γ : List (Id × Ty)} {env : Env}
-    {qs : List QVar} {query : List Expr}
+    {qs : List QVar} {query : List Expr} {tot : Bool}
+    (htot : tot = true → partialFns (.Program fns cs ss is fe ft) = false)
     (h : QueryTyped D O (.Program fns cs ss is fe ft) K C CT Γ env qs query)
     (hvars : VarsOk D Γ env M) (ts : List SmtTerm) :
-    RefsHold D O (.Program fns cs ss is fe ft) K C CT M (queryRefs D cs ss K qs query ts) := by
+    RefsHold D O (.Program fns cs ss is fe ft) K C CT M (queryRefs tot D cs ss K qs query ts) := by
   obtain ⟨E, hE, hq⟩ := h
   intro r hr
   rcases List.mem_append.mp hr with hr | hr
-  · exact varRefs_hold hO hTW (varsHold_of hE hvars) hq r hr
+  · exact varRefs_hold hO hTW htot (varsHold_of hE hvars) hq r hr
   · exact nullaryRefs_hold hO hTW r hr
 
 end Query

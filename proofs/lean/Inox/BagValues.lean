@@ -50,13 +50,13 @@ theorem encodeEntries_ctor (T0 : Ty) (xs : List BagEntry) :
 
 /-- A bag of the semantics relates to its encoding. -/
 theorem rel_entries (hE : KeyEq O P K E) {T0 : Ty} {Ko : Value → Prop} {S : Inox.Encoded.Sig}
-    (t : Ty) {xs : List BagEntry} (hxs : Canon E K xs) :
+    (t : Ty) (ht : erase t = erase T0) {xs : List BagEntry} (hxs : Canon E K xs) :
     Inox.Encoded.Rel O P N K E T0 Ko S .bag (.BagV t xs) (encodeBag N T0 xs) := by
   obtain ⟨c, args, he, hc⟩ := encodeEntries_ctor (N := N) T0 xs
   have henc := enc_entries (O := O) (P := P) (N := N) hE T0 hxs
   rw [encodeBag, he]
   rw [he] at henc
-  exact .bag t xs c args hxs henc hc
+  exact .bag t xs c args hxs henc hc ht
 
 end
 
@@ -94,13 +94,6 @@ theorem inv_det (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi P)
     simp only [Oracle.rhsWith]
     exact decide_eq_true ⟨1, .BoolV true, by
       simp [inv_call (O := O) _ hN hP hS tps tenv hv, value_holds_with]⟩
-
-theorem inv_holds (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi P)
-    (tps : List Ty) (tenv : List TypeBinding) {v : Value}
-    (hv : (∃ tv args, v = .ADTV N.node tv args) ∨ (∃ tv, v = .ADTV N.leaf tv []) ∨
-      ∃ tv k n, v = .ADTV N.elem tv [k, .IntV n] ∧ 0 ≤ n) :
-    O.invariant_holds P inv tps tenv v = true :=
-  hO.det (inv_det hN hP hS tps tenv hv)
 
 /-- The types that the type parameter of the encoder's datatype stands for, in the environments
 of types where the fields of the encodings are typed: `T0` at the top, and the type parameter

@@ -833,15 +833,56 @@ def dropAssumes : Sexp → Sexp
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => dropAssumes e)
   | a => a
 
+/-- The string literal of the name `x`, with its quotes doubled as SMT-LIB has them. -/
+def nameLit (x : String) : Sexp := .atom ("\"" ++ x.replace "\"" "\"\"" ++ "\"")
+
+/-- The value `v` of the variable `x` of a `let`, marked with its name: `(ite (xor (= "x" "x")
+true) v v)`, which has the value of `v`. Logos replaces the variable by its value, and the mark
+says where it was. -/
+def markVar (x : String) (v : Sexp) : Sexp :=
+  .expr [.atom "ite", .expr [.atom "xor", .expr [.atom "=", nameLit x, nameLit x], .atom "true"],
+    v, v]
+
+/-- The body `b` of a `let` of the variables `xs`, marked with them: `(ite (xor (= x x) true) b
+b)`, or a conjunction of the equalities for several variables. With the variables replaced by
+their marked values, it says which variables are bound there, and to which values. -/
+def markBody (xs : List String) (b : Sexp) : Sexp :=
+  let eqs := xs.map fun x => Sexp.expr [.atom "=", .atom x, .atom x]
+  match eqs with
+  | [] => b
+  | [eq] => .expr [.atom "ite", .expr [.atom "xor", eq, .atom "true"], b, b]
+  | eqs => .expr [.atom "ite", .expr [.atom "xor", .expr (.atom "and" :: eqs), .atom "true"], b, b]
+
 /-- `e` with its assumptions marked in a form that Logos reads: each `(assume c b)` is
 `(ite (xor c false) b b)`, which has the value of `b`, and which no other expression is read
-as. -/
+as. The variables of a `let` that a source expression introduces are marked too (`markVar`,
+`markBody`), since Logos replaces them by their values. -/
 def markAssumes : Sexp → Sexp
   | .expr [.atom "assume", c, b] =>
     .expr [.atom "ite", .expr [.atom "xor", markAssumes c, .atom "false"], markAssumes b,
       markAssumes b]
+  | .expr [.atom "let", .expr bs, body] =>
+    let xs := bs.filterMap fun
+      | .expr [.atom x, _] => some x
+      | _ => none
+    -- the lets of the source expressions (`src.let`) are kept, which Logos reads by
+    -- substitution: the others, of the input, are inlined by the lowering
+    let keep := !xs.isEmpty && xs.length == bs.length && xs.all (·.startsWith "src.let")
+    .expr [.atom "let", .expr (bs.attach.map fun ⟨bnd, _hb⟩ =>
+        match _hm : bnd with
+        | .expr [.atom x, v] =>
+          .expr [.atom x, if keep then markVar x (markAssumes v) else markAssumes v]
+        | other => markAssumes other),
+      if keep then markBody xs (markAssumes body) else markAssumes body]
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => markAssumes e)
   | a => a
+termination_by e => sizeOf e
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := List.sizeOf_lt_of_mem _hb; subst _hm; simp_all; omega)
+    | (rename_i h; have := List.sizeOf_lt_of_mem h; omega)
 
 /-- `e` with the call of its typing symbol (`Inox.typingSymbol`) in place of each typing of a
 value, `((as typing!k T) mode x)`, and `true` in place of each inhabitedness of a type,
@@ -886,7 +927,7 @@ def allClauses (checked : Checked) (f : Sexp → Sexp := dropAssumes) : List Sex
 def clauseText (checked : Checked) (f : Sexp → Sexp := dropAssumes) : String :=
   let assumes := (allClauses checked f).zipIdx.map fun (c, i) =>
     Sexp.expr [.atom "assume", .atom s!"inox.clause.{i}", c]
-  "\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n"
+  "\n".intercalate ((declarations checked ++ checked.lambdaDecls ++ assumes).map text) ++ "\n"
 
 /-- The starts of the `Unfold` instances of templates whose source is a call, with these calls
 (`Checked.starts`), as Logos reads them: `(=> start (= call call))` each, after the declarations,
@@ -1278,8 +1319,10 @@ def paramSorts (decls : List Sexp) (f : String) : Option (List Sexp) :=
 
 /-- The defining equations `srcs` with their lambdas lifted (`liftLambdas`), and the declarations
 of the functions that they are calls of, each of the sorts of its captures to `Int`, the sort of
-the function values: the equations whose lambdas don't lift stay as they are. -/
-def liftSources (decls srcs : List Sexp) : List Sexp × List Sexp :=
+the function values, with the lambdas and their captures: the equations whose lambdas don't lift
+stay as they are. -/
+def liftSourcesL (decls srcs : List Sexp) :
+    List Sexp × List Sexp × List (Sexp × List (String × Sexp)) :=
   let (out, lams) := srcs.foldl (init := ([], [])) fun (out, lams) c =>
     match c with
     | .expr [.atom "=", .expr (.atom f :: xs), b] =>
@@ -1293,7 +1336,14 @@ def liftSources (decls srcs : List Sexp) : List Sexp × List Sexp :=
       | none => (out ++ [c], lams)
     | _ => (out ++ [c], lams)
   (out, lams.zipIdx.map fun ((_, caps), i) =>
-    Sexp.expr [.atom "declare-fun", .atom s!"inox.lam.{i}", .expr (caps.map (·.2)), .atom "Int"])
+    Sexp.expr [.atom "declare-fun", .atom s!"inox.lam.{i}", .expr (caps.map (·.2)), .atom "Int"],
+    lams)
+
+/-- The equations with their lambdas lifted, and the declarations of the functions that they are
+calls of (`liftSourcesL`). -/
+def liftSources (decls srcs : List Sexp) : List Sexp × List Sexp :=
+  let (out, ds, _) := liftSourcesL decls srcs
+  (out, ds)
 
 /-- The defining equations of the functions of a certificate, as Logos reads them, if it can,
 without their assumptions, which Logos doesn't read in a term: each `(assume c b)` is `b`. Where
@@ -1651,6 +1701,35 @@ def addDefinitions (eqs : List Equation) (base : List Term) (fresh : List Step) 
   orderSteps (fresh ++ defSteps.filter fun st => keeps st && unnamed st && once st &&
     !fresh.any (·.const == st.const))
 
+/-- The definitions of the values of the lambdas that the instances of the bodies of functions make
+(`Inox.lambdaIn`), each the call of the function that lifts the lambda in the defining equations
+(`liftSourcesL`), at the values of what it captures, with the declarations of these functions. A
+lambda that the equations don't lift has no definition. -/
+def liftDefined (checked : Checked) : Checked :=
+  let isLambda : Sexp × Sexp → Bool := fun (_, m) => match m with
+    | .expr (.atom h :: _) => h == lambdaIn
+    | _ => false
+  if !checked.defined.any (·.any isLambda) then checked else
+  let (out, decls, lams) := liftSourcesL (declarations checked) checked.sources
+  -- the equations are read with these functions only where all of them are (`equations`)
+  let read := match parseProof (equationText { checked with sources := out.map dropAssumes } decls) with
+    | .ok _ => true
+    | .error _ => false
+  let call (l : Sexp) (args : List Sexp) : Option Sexp := do
+    let i ← lams.findIdx? (·.1 == l)
+    let (_, caps) ← lams[i]?
+    let as ← caps.mapM fun (x, _) => args.findSome? fun
+      | .expr [.atom y, a] => if y == x then some a else none
+      | _ => none
+    let f := Sexp.atom s!"inox.lam.{i}"
+    pure (if as.isEmpty then f else .expr (f :: as))
+  { checked with
+    lambdaDecls := if read then decls else []
+    defined := checked.defined.map (·.filterMap fun (v, m) => match m with
+      | .expr [.atom h, l, .expr args] =>
+        if h == lambdaIn then (if read then (call l args).map (v, ·) else none) else some (v, m)
+      | _ => some (v, m)) }
+
 /-- The source expressions and the definitions of the local symbols of the instances, as Logos
 reads them, without the definitions of the symbols that nothing declares, which no clause
 mentions, if it can read them with the other clauses; failing that, the definitions alone, or the
@@ -1658,6 +1737,7 @@ source expressions alone; and failing that, neither. -/
 def usableDefinitions (checked : Checked) : Checked :=
   let names : Std.HashSet String := Std.HashSet.ofList
     ((declarations checked).flatMap fun c => (declaredNames c).getD [])
+  let checked := liftDefined checked
   let checked := { checked with defined := checked.defined.map (·.filter fun (v, _) =>
     match v with
     | .atom n => names.contains n
@@ -2421,8 +2501,6 @@ def trustedTerms (checked : Checked) : List Term :=
   | .ok (terms, _) => terms
   | .error _ => []
 
-
-
 /-- Parses the proof and the clauses, and makes the steps of the rules. The datatypes of the names
 `tups` are read back as tuples (`TermSteps.tuples`), and the constants and the functions of `fns`
 as function values and as their applications (`TermSteps.fns`): both are hints, which the reading
@@ -2598,10 +2676,6 @@ def TermSteps.keeps (r : TermSteps) : Bool :=
   r.fresh.all fun st => match asConst (__eo_to_smt st.const) with
     | some (s, T) => keepsB r.equations s T
     | none => true
-
-/-- The facts that are not unfoldings of a defining equation. -/
-def TermSteps.otherFacts (r : TermSteps) : List Term :=
-  r.facts.filter (!unfoldB r.equations ·)
 
 /-- Why `check` fails. -/
 def TermSteps.why (r : TermSteps) : String := Id.run do
@@ -2892,17 +2966,7 @@ theorem litMap_get (t : SmtTerm) : ∀ K : List (SmtTerm × Bool), (litMap K)[t]
     rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful) (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful), litMap_get t K]
     simp only [known, smtBEq_iff]
 
-/-- `lookupOr`, with the literals in a table. -/
-def lookupOrM (m : LitMap) (t r : SmtTerm) : SmtTerm :=
-  match m[t]? with
-  | some b => .Boolean b
-  | none => r
-
-theorem lookupOrM_eq (K : List (SmtTerm × Bool)) (t r : SmtTerm) :
-    lookupOrM (litMap K) t r = lookupOr K t r := by
-  simp only [lookupOrM, lookupOr, litMap_get]
-
-/-- `lookupOrM`, computing `r` only where the table has no value for `t`. -/
+/-- `lookupOr`, with the literals in a table, computing `r` only where it has no value for `t`. -/
 @[inline] def lookupOrL (m : LitMap) (t : SmtTerm) (r : Unit → SmtTerm) :
     SmtTerm :=
   match m[t]? with
@@ -3230,23 +3294,6 @@ theorem termSteps_guards {checked : Checked} {tups : List SmtEval.native_String}
       | ok r0 =>
         rw [hq] at h
         simp only [Except.map, Except.ok.injEq] at h
-        rw [← h]
-
-/-- The steps asked with the guard symbols `gs` are those asked without, with `gs`. -/
-theorem termSteps_withGuards {checked : Checked} {tups : List SmtEval.native_String}
-    {fns : FnHints} {r : TermSteps} (h : termSteps checked tups fns = .ok r) (gs : List String) :
-    termSteps checked tups fns gs = .ok { r with guards := gs } := by
-  unfold termSteps at h ⊢
-  split at h
-  · cases h
-  · dsimp only at h ⊢
-    split at h
-    · cases h
-    · cases hs : termStepsOf (usableDefinitions checked) ‹_› tups fns with
-      | error e => rw [hs] at h; cases h
-      | ok r0 =>
-        rw [hs] at h
-        simp only [Except.map, Except.ok.injEq] at h ⊢
         rw [← h]
 
 end Inox

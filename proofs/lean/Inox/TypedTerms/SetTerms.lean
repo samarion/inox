@@ -94,7 +94,7 @@ theorem distinct_of_nodup_pk {O : Oracle} (hO : O.Sound) {P : Program} {fuel : I
 theorem resolve_stripRefs {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {p : PK} :
     ∀ {T : Ty}, collPrim (stripRefs T) = some p → erase (O.resolve tenv T) = stripRefs T
   | .RefinementType x U q, h => by
-    rw [resolve_refinement hO]
+    rw [hO.resolve]
     simp only [erase, stripRefs] at h ⊢
     exact resolve_stripRefs hO h
   | .IntegerType, h | .BooleanType, h | .StringType, h | .BVType _ _, h => by
