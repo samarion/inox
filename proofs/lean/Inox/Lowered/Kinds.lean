@@ -628,8 +628,8 @@ def FpFn.graph : FpFn → List Value → Result Value
 primitive values, whose equality is that of the values whatever the program, any value,
 tuples, of the arguments of calls, values of the datatype `s`, whose fields are of their
 kinds, codes of the function values whose applications call `g`, values of an
-uninterpreted sort of the input, which are integers lowered to the construction of the
-constructor `c` of a datatype that wraps them, and sets and maps of elements of any kinds. -/
+uninterpreted sort of the input, which are those of the type parameter `w.1`, lowered to the
+construction of the constructor `w.2` of a datatype that wraps their integers, and sets and maps of elements of any kinds. -/
 inductive LK where
   | int
   | prim
@@ -637,7 +637,7 @@ inductive LK where
   | tuple (ks : List LK)
   | data (s : Id)
   | code (g : Id)
-  | wrap (c : Id)
+  | wrap (w : Id × Id)
   /-- the Booleans -/
   | bool
   /-- sets of elements of the kind `e`, of the stored type of the erasure `A` where it is known,
@@ -863,7 +863,7 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | data {s c : Id} {tps : List Ty} {ks : List LK} {vs : List Value} (hc : T c = some (s, tps, ks))
       (h : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.data s) (.ADTV c tps vs)
   | code {g : Id} {v : Value} (h : Cd g v) : Has T Cd (.code g) v
-  | wrap {c : Id} (i : Int) : Has T Cd (.wrap c) (.IntV i)
+  | wrap {w : Id × Id} (i : Int) : Has T Cd (.wrap w) (.GenericV w.1 i)
   | bool (b : Bool) : Has T Cd .bool (.BoolV b)
   /-- a set of elements of the kind `e`, of a stored type of the erasure of the kind (`StoredAt`),
   whose elements are distinct where they are primitive (`prims_distinct`) -/
@@ -1399,7 +1399,7 @@ def AtomR (C : Codes) (CT : DCodes) : LK → Value → Value → Prop
   | .bv s w, v, v' => (∃ x, v = .BVV s w x) ∧ v' = v
   | .real, v, v' => (∃ n d, v = .RealV n d) ∧ v' = v
   | .str, v, v' => (∃ xs, v = .StringV xs) ∧ v' = v
-  | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
+  | .wrap w, v, v' => ∃ i tps, v = .GenericV w.1 i ∧ v' = .ADTV w.2 tps [.IntV i]
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
   | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x
@@ -1451,7 +1451,7 @@ def VK (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all
   | .any, v, v' => AnyR K C (VKw K C CT) v v'
   | .data s, v, v' => DataR K (VKw K C CT) s v v'
   | .code h, v, v' => CodeR (codesAt CT h C) v v'
-  | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
+  | .wrap w, v, v' => ∃ i tps, v = .GenericV w.1 i ∧ v' = .ADTV w.2 tps [.IntV i]
   | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs' CT
   | .tuple _, _, _ => False
   | .tupd c ks, .TupleV vs, .ADTV c' _ vs' => c' = c ∧ VKs K C ks vs vs' CT
@@ -2515,7 +2515,7 @@ def kindOfTy (S : LSig) : Ty → Option LK
   | .UnitType => some .unit
   | .FPType e s => some (.fp e s)
   | .RoundingModeType => some .rm
-  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap c
+  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap (a, c)
   | .ADTType s _ => some (.data s)
   | .TupleType ts => (kindsOfTys S ts).map .tuple
   | .SetType A => (kindOfTy S A).map (.mset (closedErase A))

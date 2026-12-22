@@ -1187,14 +1187,14 @@ def Link.dataKind (L : Link) (R : InputRead) (s : Id) : Bool :=
   R.ctors.all fun | .Constructor c s0 _ => !S.contains s0 || (L.κ.lookup c).isSome
 
 /-- Whether a Logos type `T` of a map-merge function matches the element kind `e`: primitive types
-match their primitive kinds, and a wrapper datatype `s` matches `.wrap c` when `τ`/`τs` pair some
-type parameter with constructor `c` and datatype `s`. -/
+match their primitive kinds, and a wrapper datatype `s` matches `.wrap (a, c)` when `τ`/`τs` pair
+the type parameter `a` with the constructor `c` and the datatype `s`. -/
 def mergeEkMatch (τ τs : List (Id × Id)) : Ty → LK → Bool
   | .IntegerType, .int => true
   | .BooleanType, .bool => true
   | .RealType, .real => true
   | .BVType s w, .bv s' w' => s == s' && w == w'
-  | .ADTType s [], .wrap c => τ.any fun (a, c') => c' == c && τs.lookup a == some s
+  | .ADTType s [], .wrap w => τ.contains w && τs.lookup w.1 == some s
   | _, _ => false
 
 /-- The datatypes whose values are elements of the sets and the maps of the variables of the input

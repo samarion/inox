@@ -226,7 +226,7 @@ def ppE : Nat → Inox.Semantics.Expr → String
 def lkStr : Inox.Lowered.LK → String
   | .int => "int" | .prim => "prim" | .any => "any" | .bool => "bool"
   | .tuple _ => "tuple" | .data s => s!"data {s}" | .code g => s!"code {g}"
-  | .wrap c => s!"wrap {c}" | .mset _ e => s!"mset ({lkStr e})"
+  | .wrap w => s!"wrap {w.2}" | .mset _ e => s!"mset ({lkStr e})"
   | .mmap _ _ k w => s!"mmap ({lkStr k}) ({lkStr w})"
   | .bv s w => s!"bv {s} {w}" | .char => "char" | .unit => "unit" | .sbv w => s!"sbv {w}"
   | .fn h n => s!"fn {h} {n}" | .real => "real" | .fp e s => s!"fp {e} {s}" | .rm => "rm" | .str => "str"
@@ -269,7 +269,7 @@ def varTyOk (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty → Bool :=
               (isFunArrow T' && (T matches .IntegerType &&
                 (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
               (match wrapTy L.τ T', T with
-                | some c, .ADTType s [] => wrapOk D c s
+                | some w, .ADTType s [] => wrapOk D w.2 s
                 | _, _ => false) ||
               smTyOk D L.τ L.τs (L.elemData R) L.μ T' T || tupTyOk D L.μ T' T ||
               convEq D L.μ T' T

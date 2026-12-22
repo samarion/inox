@@ -138,7 +138,7 @@ def tyK : Nat → List TypeBinding → Ty → Option SK
   | n + 1, tenv, .RefinementType _ U _ => tyK n tenv U
   | n + 1, tenv, .TypeParameter x => match lookup_type tenv x with
     | some (.TypeBinding _ U uenv) => tyK n uenv U
-    | none => some .int
+    | none => none
   | _, _, _ => none
 
 /-- The kinds of the variables of a context that are integers or Booleans. -/
@@ -260,9 +260,7 @@ def buildStep (c : BuildSig) (rec : Alts) : Alts := fun full tenv ctx z k T A =>
     | none => []
   | .TypeParameter x, A => match lookup_type tenv x with
     | some (.TypeBinding _ U uenv) => rec full uenv [] z k U A
-    | none => match A with
-      | .IntegerType => if Sub .int k then [[]] else []
-      | _ => []
+    | none => []
   | .TupleType Ts, .TupleType As => match trT c.data (.TupleType As), tupKinds k As.length with
     | .Datatype s dd, some ks =>
       if Ts.all fun T => !(fvT T).contains "" then
@@ -431,9 +429,7 @@ theorem tyK_has {P : Program} {v : Value} : ∀ {n : Nat} {tenv : List TypeBindi
     case TypeParameter x =>
       split at h
       · next hl => exact ih h ((has_type_tparam_bound hO hTW (env := .Env _ _) hl).mp hv)
-      · next hl =>
-        cases h
-        exact (has_type_tparam_free hO hTW (env := .Env _ _) hl).mp hv
+      · cases h
     all_goals
       subst h
       have := (has_type_prim hO hTW (by simp)).mp hv
@@ -779,17 +775,7 @@ theorem buildStep_ok (hD : DataOk c.data)
       rcases hrec _ uenv [] [] _ _ _ _ _ trivial hz hG with h | ⟨v, w, he, hf, hT, hr⟩
       · exact .inl h
       · exact .inr ⟨v, w, he, hf, (has_type_tparam_bound hO hTW (env := .Env _ _) hl).mpr hT, hr⟩
-    · next hl =>
-      split at hG
-      · split at hG
-        · next hk =>
-          obtain ⟨w, hw, he⟩ := hz
-          cases w <;> try no_hasV hw
-          exact .inr ⟨_, _, he, fun _ => ⟨hw, vk_sub hk ⟨⟨_, rfl⟩, rfl⟩⟩,
-            (has_type_tparam_free hO hTW (env := .Env _ _) hl).mpr ⟨_, rfl⟩,
-            vk_sub hk ⟨⟨_, rfl⟩, rfl⟩⟩
-        · cases hG
-      · cases hG
+    · cases hG
   · -- a tuple
     next Ts As =>
     split at hG

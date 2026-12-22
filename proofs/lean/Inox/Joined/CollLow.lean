@@ -37,7 +37,7 @@ theorem noClo_of_plain : ∀ {v : Value}, Plain v → has_closure v = false
   | .ClosureV _ _ _, h | .SetV _ _, h | .MapV _ _ _ _, h | .BagV _ _, h | .PropV _ _, h => by
     simp [Plain] at h
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _
-  | .StringV _, _ | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by
+  | .StringV _, _ | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ => by
     simp [has_closure]
 /-- `noClo_of_plain` of each value. -/
 theorem noClos_of_plains : ∀ {vs : List Value}, Plains vs → any_has_closure vs = false
@@ -57,7 +57,7 @@ theorem plain_of_noColl : ∀ {v : Value}, NoColl v → has_closure v = false �
   | .SetV _ _, h, _ | .MapV _ _ _ _, h, _ | .BagV _ _, h, _ | .PropV _ _, h, _ => by
     simp [NoColl] at h
   | .IntV _, _, _ | .BoolV _, _, _ | .UnitV, _, _ | .CharV _, _, _ | .RealV _ _, _, _
-  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _ => by
+  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _ | .GenericV _ _, _, _ => by
     simp [Plain]
 /-- `plain_of_noColl` of each value. -/
 theorem plains_of_noColls : ∀ {vs : List Value}, NoColls vs → any_has_closure vs = false →
@@ -165,7 +165,7 @@ theorem lowerV_canonD (c : Value → Int) (K : Id → Option Id) : ∀ {v : Valu
   | .ADTV _ _ _, h => by simp only [NoColl] at h; simp only [canonD, lowerV, lowerVs_canonDs c K h]
   | .SetV _ _, h | .MapV _ _ _ _, h | .PropV _ _, h | .BagV _ _, h => by simp [NoColl] at h
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
-  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .ClosureV _ _ _, _ => by simp only [canonD]
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ | .ClosureV _ _ _, _ => by simp only [canonD]
 /-- `lowerV_canonD` of each value. -/
 theorem lowerVs_canonDs (c : Value → Int) (K : Id → Option Id) : ∀ {vs : List Value}, NoColls vs →
     lowerVs c K (canonDs vs) = lowerVs c K vs

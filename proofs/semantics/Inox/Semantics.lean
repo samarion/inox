@@ -183,6 +183,7 @@ inductive Value : Type where
   | BVV (signed : Bool) (width : Int) (bits : Int) : Value
   | FPV (exponent : Int) (significand : Int) (bits : Int) : Value
   | RoundingModeV (mode : RoundingMode) : Value
+  | GenericV (tp : Id) (id : Int) : Value
   | TupleV (elems : List Value) : Value
   | ClosureV (params : List Param) (body : Expr) (env : Env) : Value
   | SetV (base : Ty) (elems : List Value) : Value
@@ -3529,6 +3530,8 @@ def eq_prim (v : Value) : Bool :=
     true
   | (Value.StringV _) =>
     true
+  | (Value.GenericV _ _) =>
+    true
   | _ =>
     false)
 
@@ -4683,6 +4686,8 @@ def value_type (O : Oracle) (P : Program) (gt : List Instance) (v : Value) : Opt
     (Option.some (Ty.FPType ex m))
   | (Value.RoundingModeV _) =>
     (Option.some Ty.RoundingModeType)
+  | (Value.GenericV x _) =>
+    (Option.some (Ty.TypeParameter x))
   | (Value.TupleV xs) =>
     (map_tuple_type (value_types O P gt xs))
   | (Value.ClosureV ps b env) =>
@@ -4794,10 +4799,10 @@ def base_value (t : Ty) (v : Value) : Bool :=
       true
     | _ =>
       false)
-  | (Ty.TypeParameter _) =>
+  | (Ty.TypeParameter x) =>
     (match v with
-    | (Value.IntV _) =>
-      true
+    | (Value.GenericV y _) =>
+      (decide (x = y))
     | _ =>
       false)
   | (Ty.BVType sg w) =>
@@ -4854,8 +4859,8 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
       false)
   | (Ty.BagType u) =>
     (match v with
-    | (Value.BagV _ xs) =>
-      (bag_check O P gt u xs)
+    | (Value.BagV bt xs) =>
+      ((decide ((erase bt) = (erase u))) && (bag_check O P gt u xs))
     | _ =>
       false)
   | (Ty.MapType k w) =>
@@ -5996,6 +6001,8 @@ def equiv_value (v : Value) (w : Value) : Bool :=
   | (Value.FPV _ _ _) =>
     (decide (v = w))
   | (Value.RoundingModeV _) =>
+    (decide (v = w))
+  | (Value.GenericV _ _) =>
     (decide (v = w))
   | (Value.TupleV vs) =>
     (match w with
@@ -7718,8 +7725,8 @@ def Oracle.rhs_has_type (O : Oracle) (qa : Question → Bool) (P : Program) (env
       (O.rhs_has_type qa P (Env.Env uenv List.nil) v u)
     | Option.none =>
       (match v with
-      | (Value.IntV _) =>
-        true
+      | (Value.GenericV y _) =>
+        (decide (x = y))
       | _ =>
         false))
   | (Ty.TupleType ts) =>
@@ -7829,8 +7836,8 @@ def Oracle.rhs_has_shape (O : Oracle) (qa : Question → Bool) (P : Program) (en
       (O.rhs_has_shape qa P (Env.Env uenv List.nil) v u)
     | Option.none =>
       (match v with
-      | (Value.IntV _) =>
-        true
+      | (Value.GenericV y _) =>
+        (decide (x = y))
       | _ =>
         false))
   | (Ty.TupleType ts) =>
@@ -7938,8 +7945,8 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         (O.rhs_has_type qa P (Env.Env uenv List.nil) v u)
       | Option.none =>
         (match v with
-        | (Value.IntV _) =>
-          true
+        | (Value.GenericV y _) =>
+          (decide (x = y))
         | _ =>
           false))
     | (Ty.TupleType ts) =>
@@ -8120,8 +8127,8 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         (O.rhs_has_shape qa P (Env.Env uenv List.nil) v u)
       | Option.none =>
         (match v with
-        | (Value.IntV _) =>
-          true
+        | (Value.GenericV y _) =>
+          (decide (x = y))
         | _ =>
           false))
     | (Ty.TupleType ts) =>
@@ -8449,6 +8456,12 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         (Result.Ok (decide (a = b)))
       | _ =>
         Result.Stuck)
+    | (Value.GenericV _ _) =>
+      (match b with
+      | (Value.GenericV _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.TupleV xs) =>
       (match b with
       | (Value.TupleV ys) =>
@@ -8733,8 +8746,8 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
         (O.has_type P (Env.Env uenv List.nil) v u)
       | Option.none =>
         (match v with
-        | (Value.IntV _) =>
-          true
+        | (Value.GenericV y _) =>
+          (decide (x = y))
         | _ =>
           false))
     | (Ty.TupleType ts) =>
@@ -8928,8 +8941,8 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
         (O.has_shape P (Env.Env uenv List.nil) v u)
       | Option.none =>
         (match v with
-        | (Value.IntV _) =>
-          true
+        | (Value.GenericV y _) =>
+          (decide (x = y))
         | _ =>
           false))
     | (Ty.TupleType ts) =>

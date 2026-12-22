@@ -173,7 +173,7 @@ def uwitKind : Ty → Option LK
 that a variable of the query may stand for: those of `uwitKind`, or the wrappers that `W` gives
 of a type parameter. -/
 def pwitKind (W : Id → Option (Id × Id)) : Ty → Option LK
-  | .TypeParameter a => (W a).map fun (c, _) => .wrap c
+  | .TypeParameter a => (W a).map fun (c, _) => .wrap (a, c)
   | .ADTType s (_ :: _) => some (.data s)
   | T => uwitKind T
 
@@ -201,9 +201,9 @@ def wrapTyOk (W : Id → Option (Id × Id)) : Ty → Ty → Bool
     | none => false
   | _, _ => false
 
-/-- The integer that a value of a wrapper wraps. -/
-def unwrapV : Value → Value
-  | .ADTV _ _ [v] => v
+/-- The value of the type parameter `a` whose integer a value of its wrapper wraps. -/
+def unwrapV (a : Id) : Value → Value
+  | .ADTV _ _ [.IntV i] => .GenericV a i
   | v => v
 
 /-- Whether a variable of the query of the sort `T'` may stand for a parameter of the sort `T`:
@@ -234,7 +234,9 @@ def pick (up : Value → Value) (W : Id → Option (Id × Id)) (ω : List (Id ×
   | .Param x T :: ps =>
     (match uwitVar W ω x T with
       | some (y, k) => match lookup_var vars y with
-        | .Ok v => if k matches .wrap _ then unwrapV v else up v
+        | .Ok v => match k with
+          | .wrap w => unwrapV w.1 v
+          | _ => up v
         | _ => dflt T
       | none => dflt T) :: pick up W ω vars ps
 
@@ -946,9 +948,7 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
               have hk : k1 = fieldKindOfTy (.ADTType s Ts) := by
                 cases Ts <;> simp [pwitKind, uwitKind, fieldKindOfTy] at hk1 ⊢ <;> exact hk1.symm
               subst hk
-              have hnw : ¬ (fieldKindOfTy (.ADTType s Ts) matches .wrap _) := by
-                cases Ts <;> simp [fieldKindOfTy]
-              refine ⟨up v, by simp [pick, hv, hl, hnw], a, fun y' k' h => ?_⟩
+              refine ⟨up v, by simp [pick, hv, hl, fieldKindOfTy], a, fun y' k' h => ?_⟩
               simp only [Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
               exact ⟨c, v, b, hl⟩
@@ -969,10 +969,10 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
                 · cases v <;> simp [WitV] at hwv
                 cases he
                 obtain ⟨i, rfl⟩ := hU.wrap _ a c s0 E' hW ht
-                refine ⟨.IntV i, by simp [pick, hv, hl, unwrapV], ?_, fun y' k' h => ?_⟩
+                refine ⟨.GenericV a i, by simp [pick, hv, hl, unwrapV], ?_, fun y' k' h => ?_⟩
                 · have hl : lookup_type (env_types E) a = none := by rw [hty]; rfl
                   exact hO.has_type_of_det (Oracle.Det.leaf fun qa _ => by
-                    rw [Oracle.rhsWith_tparam_none qa hl])
+                    rw [Oracle.rhsWith_tparam_none qa hl]; simp)
                 · simp only [Option.some.injEq, Prod.mk.injEq] at h
                   obtain ⟨rfl, rfl⟩ := h
                   exact ⟨.wrap i, _, ⟨i, [], rfl, rfl⟩, hl⟩
@@ -3465,7 +3465,7 @@ theorem smKindIs_eq {τ : List (Id × Id)} {ds : Id → Bool} {T : Ty} {k : LK}
 datatype `s` of `c`, which wraps the integers (`wrapOk`) and whose field has no refinement. -/
 def wrapSymOk (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (A : Ty) : Bool :=
   match k, A with
-  | .wrap c, .ADTType s [] => wrapOk (dataOf r) c s && (L.refinements R).all (·.1 != c)
+  | .wrap (_, c), .ADTType s [] => wrapOk (dataOf r) c s && (L.refinements R).all (·.1 != c)
   | _, _ => false
 
 /-- The typing symbols of the link, with their kinds and types. -/
@@ -5433,7 +5433,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
               (isFunArrow T' && (T matches .IntegerType &&
                 (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
               (match wrapTy L.τ T', T with
-                | some c, .ADTType s [] => wrapOk D c s
+                | some w, .ADTType s [] => wrapOk D w.2 s
                 | _, _ => false) ||
               smTyOk D L.τ L.τs (L.elemData R) L.μ T' T || tupTyOk D L.μ T' T ||
               convEq D L.μ T' T

@@ -61,7 +61,7 @@ theorem κ_prim {v : Value} (h : IsPrim v = true) : κ v = v := by
 theorem κ_adt {c : Id} {tps : List Ty} {i : Int} : κ (.ADTV c tps [.IntV i]) = .ADTV c [] [.IntV i] :=
   rfl
 
-theorem keyV_adt {c d : Id} {tps : List Ty} {i : Int} : KeyV (.wrap d) (.ADTV c tps [.IntV i]) :=
+theorem keyV_adt {c : Id} {d : Id × Id} {tps : List Ty} {i : Int} : KeyV (.wrap d) (.ADTV c tps [.IntV i]) :=
   ⟨c, tps, i, rfl⟩
 
 /-- The values of the kind `e` of the input are lowered to keys. -/
@@ -720,11 +720,11 @@ theorem hasV_key (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) 
   | [.IntV i], _ => exact ⟨c, i, rfl, d, j, _, hc, rfl⟩
   | [], h | _ :: _ :: _, h => simp [HasVs] at h
   | [.BoolV _], h | [.UnitV], h | [.CharV _], h | [.RealV _ _], h | [.StringV _], h
-  | [.BVV _ _ _], h | [.FPV _ _ _], h | [.RoundingModeV _], h | [.TupleV _], h
+  | [.BVV _ _ _], h | [.FPV _ _ _], h | [.RoundingModeV _], h | [.GenericV _ _], h | [.TupleV _], h
   | [.ClosureV _ _ _], h | [.SetV _ _], h | [.BagV _ _], h | [.MapV _ _ _ _], h
   | [.ADTV _ _ _], h => simp [HasVs, HasV] at h
 
-theorem keyV_of_hasV {c0 : Id} (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) :
+theorem keyV_of_hasV {c0 : Id × Id} (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) :
     KeyV (.wrap c0) v ∧ κ v = v := by
   obtain ⟨c, i, rfl, -⟩ := hasV_key hw h
   exact ⟨keyV_adt, rfl⟩

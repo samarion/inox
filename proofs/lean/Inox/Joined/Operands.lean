@@ -78,23 +78,25 @@ def kindVTy (R : InputRead) (L : Link) : LK → Option Ty :=
 a kind has none, their declared types (`Δ`). -/
 def opCtx (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (e : Expr) :
     List (Id × Ty) :=
-  (fvsE e).filterMap fun x =>
+  (fvE e).eraseDups.filterMap fun x =>
     (((Γ x).bind fun p => kindVTy R L p.2) <|> (Δ x).map erase).map (x, ·)
 
 /-- The expression `a` type checks at the erased type `U`, where its variables have the types of
-`opCtx`. -/
+`opCtx`, which has them all: the semantics types the values that a closure captures, also those
+that only the types in its body mention. -/
 def opTyped (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr)
     (U : Ty) : Bool :=
-  match tcE R.ctors R.sorts (instL (lamGt R a)) [] (opCtx R L Γ Δ a) a with
-  | some T => ebeq T (erase U)
-  | none => false
+  ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).isSome) &&
+    match tcE R.ctors R.sorts (instL (lamGt R a)) [] (opCtx R L Γ Δ a) a with
+    | some T => ebeq T (erase U)
+    | none => false
 
 mutual
 /-- The type of the values of the kind `k` in which extensional equality compares function values:
 `kindVTyOf`, and the types of sets, of maps and of the wrappers of type parameters. -/
 def xTyOf (Fn W Dt : Id → Option Ty) : LK → Option Ty
   | .tuple ks => (xTysOf Fn W Dt ks).map .TupleType
-  | .wrap c => W c
+  | .wrap c => W c.2
   | .mset _ e => (xTyOf Fn W Dt e).map .SetType
   | .mmap _ _ k w => (xTyOf Fn W Dt k).bind fun K => (xTyOf Fn W Dt w).map (.MapType K ·)
   | k => kindVTyOf Fn Dt k

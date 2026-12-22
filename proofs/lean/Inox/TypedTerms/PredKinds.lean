@@ -51,7 +51,10 @@ def hasK (atomH : List TypeBinding → Ty → LK → Bool) :
     | .RefinementType _ U _ => hasK atomH n tenv U k
     | .TypeParameter x => match lookup_type tenv x with
       | some (.TypeBinding _ U uenv) => hasK atomH n uenv U k
-      | none => (k matches .int | .prim | .wrap _)
+      | none => match k with
+        | .prim => true
+        | .wrap w => w.1 == x
+        | _ => false
     | .IntegerType => (k matches .int | .prim)
     | .BooleanType => (k matches .bool | .prim)
     | .RealType => (k matches .real | .prim)
@@ -109,7 +112,7 @@ def bestK (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool
     | .RefinementType _ U _ => bestK atomH atomR atomC n tenv U k
     | .TypeParameter x => match lookup_type tenv x with
       | some (.TypeBinding _ U uenv) => bestK atomH atomR atomC n uenv U k
-      | none => if Sub k .any then .int else k
+      | none => if Sub k .any then .prim else k
     | .IntegerType => if Sub k .any then .int else k
     | .BooleanType => if Sub k .any then .bool else k
     | .RealType => if Sub k .any then .real else k
@@ -242,7 +245,7 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
           (env := .Env tenv bs) hl).mp hv)
       · next hl =>
         obtain ⟨i, rfl⟩ := (has_type_tparam_free hO hTW (env := .Env tenv bs) hl).mp hv
-        cases k <;> first | exact .int _ | exact .prim rfl | exact .wrap _ | simp at h
+        cases k <;> first | exact .prim rfl | (simp only [beq_iff_eq] at h; exact h ▸ .wrap _) | simp at h
     · have hv := (has_type_prim hO hTW (by simp)).mp hv
       cases v <;> simp [prim_has_type] at hv
       cases k <;> first | exact .int _ | exact .prim rfl | simp at h
