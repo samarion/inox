@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FLocal
 import Inox.Joined.TypedEval
+import Inox.Joined.ChainCodes
 import Inox.Reached
 import Inox.Input
 import Inox.Lowered
@@ -356,13 +357,6 @@ def isFunTy : Ty → Bool
       T matches .ADTType _ _ || T matches .TypeParameter _ || T matches .TupleType _ ||
       T matches .FunctionType _ _) && (U matches .FunctionType _ _) && isFunTy U
   | _ => false
-
-/-- The code of a value: an even integer, by `valueCode`, an injection of the values into the
-integers. -/
-noncomputable def vcode (v : Value) : Int := 2 * Inox.Countable.valueCode v
-
-theorem vcode_inj {v u : Value} (h : vcode v = vcode u) : v = u :=
-  Inox.Countable.valueCode_inj (by simp only [vcode] at h; omega)
 
 mutual
 /-- The value of the query of a value of the input: its constructors are those that `K` matches

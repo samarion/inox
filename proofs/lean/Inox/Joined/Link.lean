@@ -228,10 +228,19 @@ theorem erase_subst (tps : List Id) (Us : List Ty) : ∀ T : Ty,
   | .ADTType s Ts => by
     simp only [Inox.Simplified.substTy, erase_adt]
     rw [erase_substs tps Us Ts]
+  | .TupleType Ts => by
+    simp only [Inox.Simplified.substTy, erase, erase_substs tps Us Ts]
+  | .SetType T => by simp only [Inox.Simplified.substTy, erase, erase_subst tps Us T]
+  | .BagType T => by simp only [Inox.Simplified.substTy, erase, erase_subst tps Us T]
+  | .MapType A B => by
+    simp only [Inox.Simplified.substTy, erase, erase_subst tps Us A, erase_subst tps Us B]
+  | .FunctionType Ts U => by
+    simp only [Inox.Simplified.substTy, erase, erase_substs tps Us Ts, erase_subst tps Us U]
+  | .RefinementType _ T _ => by
+    simp only [Inox.Simplified.substTy, erase, erase_subst tps Us T]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _
-  | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _
-  | .RefinementType _ _ _ => rfl
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .PiType _ _
+  | .SigmaType _ _ => rfl
 theorem erase_substs (tps : List Id) (Us : List Ty) : ∀ Ts : List Ty,
     erase_all (Inox.Simplified.substTys (tps.zip Us) Ts) =
       erase_all (Inox.Simplified.substTys (tps.zip (erase_all Us)) Ts)
@@ -253,10 +262,10 @@ theorem plainFieldE_subst {S : List Id} {A : Id → List Ty} (tps : List Id) (Us
   | .ADTType s Ts => by
     simp only [Inox.Simplified.substTy, PlainFieldE]
     rw [erase_substs tps Us Ts]
+  | .RefinementType _ T _ => plainFieldE_subst tps Us T
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _
-  | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _
-  | .RefinementType _ _ _ => Iff.rfl
+  | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => Iff.rfl
 
 theorem mem_substParams {σ : List (Id × Ty)} : ∀ {fs : List Param} {f : Id} {T : Ty},
     Param.Param f T ∈ Inox.Simplified.substParams σ fs →

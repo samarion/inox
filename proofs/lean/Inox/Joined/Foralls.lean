@@ -4712,6 +4712,12 @@ def setTypingAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → B
 /-- `T` where it mentions no variable (`closedIn`). -/
 def pathClosedTy (T : Ty) : Option Ty := if closedIn 100 [] T then some T else none
 
+/-- The sort `s` has as many type parameters as there are types in `tps`. -/
+def sortArgsOk (ss : List ADTSort) (s : Id) (tps : List Ty) : Bool :=
+  match lookup_sort ss s with
+  | .Ok (.Sort _ tparams _ _) => tparams.length == tps.length
+  | _ => false
+
 /-- The type of the field `sel` of the values of the sort `s` at the type arguments `tps`: that
 of each of its constructors, at these type arguments (`fieldTyAt`), where they all have the field
 at one type. -/
@@ -4721,7 +4727,8 @@ def pathSelTy (R : InputRead) (s : Id) (tps : List Ty) (sel : Id) : Option Ty :=
   match R.ctors.findSome? (fun | k@(.Constructor _ s' _) => if s' == s then tyOf k else none) with
   | some T =>
     if R.ctors.all (fun
-        | k@(.Constructor _ s' _) => s' != s || (tyOf k).any (Inox.Lowered.tyEq 1000 · T)) then
+        | k@(.Constructor _ s' _) => s' != s || (tyOf k).any (Inox.Lowered.tyEq 1000 · T)) &&
+        sortArgsOk R.sorts s tps then
       some T else none
   | none => none
 

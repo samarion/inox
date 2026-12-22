@@ -2,6 +2,7 @@
 import Inox.Joined.LamTREval
 import Inox.QEquiv
 import Inox.EquivSymm
+import Inox.Countable
 
 
 /-!
@@ -19,6 +20,13 @@ since it is related to itself (`csame_apply_args`).
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
+
+/-- The code of a value: an even integer, by `valueCode`, an injection of the values into the
+integers. -/
+noncomputable def vcode (v : Value) : Int := 2 * Inox.Countable.valueCode v
+
+theorem vcode_inj {v u : Value} (h : vcode v = vcode u) : v = u :=
+  Inox.Countable.valueCode_inj (by simp only [vcode] at h; omega)
 
 variable {O : Oracle} {P : Program}
 

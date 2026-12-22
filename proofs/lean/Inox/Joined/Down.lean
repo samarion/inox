@@ -318,11 +318,9 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
     rcases Bool.or_eq_true_iff.mp hinst with hinst | harr
     swap
     · -- a field of function values, which is lowered to a field of integers
-        have hsub : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = T := by
-          cases T <;> simp [isArrow] at harr <;> rfl
-        rw [hsub] at hm href
         obtain ⟨hm1 | hm1, hm2⟩ := hm
-        · cases T <;> simp [isArrow] at harr <;> cases T' <;> simp [fieldTyOk] at hm1
+        · cases T <;> simp [isArrow] at harr <;> cases T' <;>
+            simp [fieldTyOk, Inox.Simplified.substTy] at hm1
         simp only [Bool.and_eq_true] at hm1
         cases T' <;> simp at hm1
         have hrest := lower_fields hO hTW hPF hTQ hI ih fs fs' vs ws (env_bind E f v)
@@ -346,7 +344,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
         unfold refineTy
         split at href
         · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
-        · next a b y q hf => cases T <;> simp [isArrow] at harr <;> simp at href
+        · next a b y q hf => cases T <;> simp [isArrow] at harr <;> simp [Inox.Simplified.substTy] at href
     rcases hm with ⟨hm1 | hm1, hm2⟩
     swap
     · have hrest := lower_fields hO hTW hPF hTQ hI ih fs fs' vs ws (env_bind E f v)
@@ -682,11 +680,9 @@ theorem vh_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} (hT
       | other hc => exact absurd rfl (hc _ _ _)
     rcases Bool.or_eq_true_iff.mp hinst with hinst | harr
     swap
-    · have hsub : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = T := by
-        cases T <;> simp [isArrow] at harr <;> rfl
-      rw [hsub] at hm
-      obtain ⟨hm1 | hm1, -⟩ := hm
-      · cases T <;> simp [isArrow] at harr <;> cases T' <;> simp [fieldTyOk] at hm1
+    · obtain ⟨hm1 | hm1, -⟩ := hm
+      · cases T <;> simp [isArrow] at harr <;> cases T' <;>
+          simp [fieldTyOk, Inox.Simplified.substTy] at hm1
       simp only [Bool.and_eq_true] at hm1
       cases T' <;> simp at hm1
       have hres : isArrow (O.resolve (env_types E) T) = true := by

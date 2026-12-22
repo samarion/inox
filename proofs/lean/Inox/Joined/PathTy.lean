@@ -126,10 +126,27 @@ theorem pathSelTy_spec {R : InputRead} {s sel : Id} {tps : List Ty} {T : Ty}
   · split at h
     · next hall =>
       cases h
-      have hf := List.all_eq_true.mp hall _ hc
+      simp only [Bool.and_eq_true] at hall
+      have hf := List.all_eq_true.mp hall.1 _ hc
       simp only [bne_self_eq_false, Bool.false_or, Option.any_eq_true] at hf
       obtain ⟨T', hT', he⟩ := hf
       rw [hT', Inox.Lowered.tyEq_eq _ _ _ he]
+    · cases h
+  · cases h
+
+/-- The type arguments of a sort whose selectors `pathSelTy` types are as many as its type
+parameters. -/
+theorem pathSelTy_len {R : InputRead} {s sel : Id} {tps : List Ty} {T : Ty}
+    (h : pathSelTy R s tps sel = some T) {s' : Id} {tparams : List Id} {inv eq : Option Id}
+    (hs : lookup_sort R.sorts s = .Ok (.Sort s' tparams inv eq)) :
+    tparams.length = tps.length := by
+  unfold pathSelTy at h
+  simp only at h
+  split at h
+  · split at h
+    · next hall =>
+      simp only [Bool.and_eq_true, sortArgsOk, hs, beq_iff_eq] at hall
+      exact hall.2
     · cases h
   · cases h
 
@@ -1010,7 +1027,7 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       rw [lowerT_congr (erase_stripRefs Ta).symm, hts] at hm
       have hct : ctorTys R.ctors R.sorts s tps c2 =
           some ((param_types fields).map (esubst fun x => (tparams.zip tps).lookup x)) := by
-        simp [ctorTys, hlc, hsrt]
+        simp [ctorTys, hlc, hsrt, pathSelTy_len hT1 hsrt]
       simp only [lowerT, hct] at hm
       subst hm
       obtain ⟨c3, vs2, d2, fs2, w2, hw2, hc2, hd2, hj, hr⟩ := hm2

@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.Read
 import Inox.Joined.ChainCodes
 import Inox.Joined.TypedClosures
 import Inox.Joined.Stored
