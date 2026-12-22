@@ -12253,7 +12253,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             · rfl
             · exact (chainCodeT_eq hcl).symm
       have hfp := lamTyped_clo (O := O) hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt (vs := vs)
-        (ctxBound_captured hsc fun p hp => (forall₂_mem hws p hp).imp fun _ ⟨_, h, _⟩ => ⟨_, h⟩)
+        (ctxBound_captured hsc fun p hp => let ⟨_, u, h, _⟩ := forall₂_mem hws p hp; ⟨u, h⟩)
         (fun x T a hx ha => by
           rcases hrel x T hx with ⟨a1, _, h1, -, h, -⟩ | ⟨h1, -⟩ <;> rw [ha] at h1 <;> cases h1
           exact h) tys
