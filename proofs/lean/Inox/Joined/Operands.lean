@@ -91,11 +91,11 @@ def fnVarOk (R : InputRead) (L : Link) (y : Id) : Bool :=
   | none => (L.lm.lookup y).isSome
 
 /-- An expression of the query whose values that are closures are those of the variables of
-`fnVarOk`. -/
-def closShape (R : InputRead) (L : Link) : Expr → Bool
-  | .Variable y => fnVarOk R L y
-  | .IfExpr _ a b => closShape R L a && closShape R L b
-  | .Assume _ a => closShape R L a
+`ok`. -/
+def closShape (ok : Id → Bool) : Expr → Bool
+  | .Variable y => ok y
+  | .IfExpr _ a b => closShape ok a && closShape ok b
+  | .Assume _ a => closShape ok a
   | _ => false
 
 /-- The operand `a` of an extensional equality is lowered to `a'` at the kind `k` of function
@@ -103,7 +103,7 @@ values of a type of `extTy`, where `Γ` lowers its variables. -/
 def fkE (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (a a' : Expr) (k : LK) : Bool :=
   (match k with
-    | .fn _ _ => arrowTyB (tyE D Sq Γt a') && closShape R L a'
+    | .fn _ _ => arrowTyB (tyE D Sq Γt a') && closShape (fnVarOk R L) a'
     | .code _ => true
     | _ => false) &&
   isArrow (kindTy R L k) && extTy R.program (erase (kindTy R L k)) &&

@@ -3899,15 +3899,18 @@ apply, with the entries of `lc` that compare these lambdas through them: the lam
 `lcCheck` accepts, whose graphs `waCheck` accepts. -/
 @[irreducible] def lamCodeGraphs (R : InputRead) (r : TermSteps) (L : Link) (lams : List (Id × List Param × Expr))
     (known : List Id) : List (Id × List Param × Expr × Id) × List (Id × Ty) :=
+  let keys := L.wkeys R ++ L.gkeys R
   let capTy (x : Id) : Ty := match L.ψ.lookup x with
-    | none => .IntegerType
+    | none => (((L.ω ++ L.ωg).lookup x).bind fun y =>
+        (keys.lookup y).or (if L.pre y == some x then R.vars.lookup x else none)).getD .IntegerType
     | some g => ((L.appTy R g).filter fun
         | .FunctionType _ _ => (L.fnT.lookup g).isNone
         | _ => false).getD .IntegerType
   let lcTy (ps : List Param) (b : Expr) : Option Ty :=
     let Ts := param_types ps
     let xs := (L.ω ++ L.ωg).filter fun (x, _) => occurs_free x (.Lambda ps b)
-    if !lamClosedIn (xs.map Prod.fst) ps b then none else
+    if !lamClosedIn (xs.map Prod.fst) ps b ||
+      xs.any (fun (x, _) => (L.ψ.lookup x).isNone && !L.capTy R (capTy x)) then none else
     ((tcE R.ctors R.sorts (instL (lamGt R b)) [] ((param_ids ps).zip (erase_all Ts) ++
       xs.map fun (x, _) => (x, erase (capTy x))) b).map (.FunctionType Ts ·)).filter fun
         | .FunctionType Ts U => R.extOk (.FunctionType Ts U) &&
@@ -4121,7 +4124,14 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let la := (L.lm ++ lm ++ L.lc ++ lc ++ L.lf ++ lf).filterMap fun (y, ps, b, _) =>
     let xs := (ω ++ ωg).filter fun (x, _) => occurs_free x (.Lambda ps b)
     if xs.isEmpty then none else some (y, xs)
-  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, lc := L.lc ++ lc, lf := L.lf ++ lf, la, gt, fps, wa, ωg }
+  -- the types of the captured witnesses of other types than the integers
+  let keys := let L := { L with ω, ωg, wa }; L.wkeys R ++ L.gkeys R
+  let lt := la.foldl (fun acc (_, xs) => xs.foldl (fun acc (x, y) =>
+    if (L.ψ.lookup x).isSome || acc.any (·.1 == x) then acc else
+      match (keys.lookup y).or (if L.pre y == some x then R.vars.lookup x else none) with
+      | some .IntegerType | none => acc
+      | some T => acc ++ [(x, T)]) acc) []
+  let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, lc := L.lc ++ lc, lf := L.lf ++ lf, la, lt, gt, fps, wa, ωg }
   -- the datatypes of Logos of instances guarded by typing functions are matched with their
   -- instances without refinements, as their fields have none
   let ns := typingFunNames checked
