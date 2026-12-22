@@ -5427,7 +5427,8 @@ def witsAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   ((witsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).all (fun w =>
       Qt.any (witDefinesAt L (L.wkeys R) Γt Qt (holdOf R r L) w.2.1.1 w.2.2.1.1 w.2.2.2.2.1
         (w.2.2.2.1.map Prod.fst))) &&
-    (wits0Of r (dataOf r) Γt).all fun w => Qt.any (witDefines L (L.wkeys R) Γt Qt (holdOf R r L) w.2.2.1)
+    (wits0Of r (dataOf r) Γt).all (fun w => Qt.any (witDefines L (L.wkeys R) Γt Qt (holdOf R r L) w.2.2.1)) &&
+    ((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).isEmpty
 
 /-- Whether the reached calls read the witnesses that two function values differ (`wit`): where
 each is that of a definition of the query that the check takes, at the link and at the link with
