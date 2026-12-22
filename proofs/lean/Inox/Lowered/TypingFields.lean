@@ -52,7 +52,7 @@ theorem typingOf_field {fs : List FunDef} {cs : List Constructor} {ss : List ADT
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
     {K : CMap} {C : Codes} {k : LK} {s : Id} {v' : Value}
     (h : TypingOf O (.Program fs cs ss is fe ft) K C (.Env [] []) k (.ADTType s []) v') :
-    ∃ c tps c' tps' vs' ks c0 fields, v' = .ADTV c' tps' vs' ∧
+    ∃ c c' tps' vs' ks c0 fields, v' = .ADTV c' tps' vs' ∧
       (∃ θ, K c θ = some c' ∧ FieldKs K k c θ vs'.length ks) ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields) ∧
       ∀ (j : Nat) (x : Id) (U : Ty) (kj : LK) (w' : Value) (n : Nat),
@@ -63,7 +63,7 @@ theorem typingOf_field {fs : List FunDef} {cs : List Constructor} {ss : List ADT
   obtain ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, hK, hc,
     -, -, hps, -⟩ := typed_unfold hO hTW (T := .ADTType s []) hv
   have hl : vs.length = vs'.length := (vks_length (lTypedPs_vks hps)).1
-  refine ⟨c, tps, c', tps', vs', ks, c0, fields, rfl, hl ▸ hK, hc,
+  refine ⟨c, c', tps', vs', ks, c0, fields, rfl, hl ▸ hK, hc,
     fun j x U kj w' n hj hkj hw' hcl => ?_⟩
   obtain ⟨w, k, vj, vj', -, hvj', hk, hU⟩ := lTypedPs_get fields hps hj
   rw [hvj'] at hw'
