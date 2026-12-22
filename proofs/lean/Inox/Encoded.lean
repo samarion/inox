@@ -585,6 +585,17 @@ inductive Total (S : Sig) : (Id → Option Kind) → Expr → Kind → Prop wher
       (hc : S.ctors c = some (s, fs))
       (ha : Total S Γ (.Tuple es) (.tuple (fs.map Prod.snd))) : Total S Γ (.ADT c tps es) (.adt s)
 
+/-- The tree of a bag in which the encoder sets the multiplicity of an element (`Bags.set`): the
+tree of the bag `b`, without the element `x` as many times as it is there (`get`), and with it `y`
+times, where `y` is positive. -/
+def setTree (N : Names) (A : Ty) (b x y : Id) : Expr :=
+  .ADT N.wrap [A] [.ADT N.node [A] [.IntegerLiteral 0,
+    .ADT N.node [A] [.IntegerLiteral 1, .ADTSelector (.Variable b) N.tree,
+      .ADT N.elem [A] [.Variable x,
+        .FunctionInvocation N.get [A] [.ADTSelector (.Variable b) N.tree, .Variable x]]],
+    .IfExpr (.GreaterThan (.Variable y) (.IntegerLiteral 0)) (.ADT N.elem [A] [.Variable x, .Variable y])
+      (.ADT N.leaf [A] [])]]
+
 /-- `e'` is what the encoder makes of `e`, an expression of the kind `k`, with `Te` the types
 of the elements and `Γ` the kinds of the variables. A function keeps the kinds `Γ0` of the
 variables of its body other than its parameters. The encoding is flat (`u`) when it has no
@@ -708,6 +719,19 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
           (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
             .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) (.ADT N.elem [A] [.Variable x, m''])
               (.ADT N.leaf [A] [])])])) (.bag i) false
+  /-- A bag of several elements: the bag of all but the last element, in which the encoder sets
+  the multiplicity of the last one, as the evaluation of the entries does (`setTree`). The bag,
+  the element and the multiplicity are bound to `b`, `x` and `y` in turn, and the encoding of each
+  doesn't read the variables bound before it. -/
+  | snoc {cl : Bool} {Γ : Id → Option Kind} (i : Nat) {T : Ty} (hT : Te i T) {ps : List ExprPair}
+      {e e' m m' b' : Expr} {k : Kind} {base A : Ty} (hA : Refines (encTy N T) A) (hk : BagKind S i k)
+      (b x y : Id) (hxb : x ≠ b) (hyb : y ≠ b) (hyx : y ≠ x)
+      (hb : Encodes N S Te cl Γ (.FiniteBag ps base) b' (.bag i) false)
+      (he : Encodes N S Te cl (fun z => if z = b then none else Γ z) e e' k false)
+      (hm : Encodes N S Te cl (fun z => if z = x then none else if z = b then none else Γ z) m m'
+        .int false) :
+      Encodes N S Te cl Γ (.FiniteBag (ps ++ [.ExprPair e m]) base)
+        (.Let b b' (.Let x e' (.Let y m' (setTree N A b x y)))) (.bag i) false
   | add {cl : Bool} {Γ : Id → Option Kind} (i : Nat) {T : Ty} (hT : Te i T) {b b' b'' e e' : Expr} {k : Kind} (hk : BagKind S i k)
       (hb : Encodes N S Te cl Γ b b' (.bag i) false) (ob : IsOperand N b' b'')
       (he : Encodes N S Te cl Γ e e' k false) :
@@ -3154,6 +3178,95 @@ theorem map_entries_join {A : Asm} {G : Graph} {Q : Program} {fuel : Int} {env :
     · cases h1
     · cases h1
 
+theorem bind_tys {env : Env} {x : Id} {w : Value} : env_types (env_bind env x w) = env_types env := by
+  cases env; rfl
+
+theorem lookup_bind_self {env : Env} {x : Id} {w : Value} :
+    lookup_var (env_vars (env_bind env x w)) x = .Ok w := by
+  cases env; simp [env_bind, env_vars, lookup_var]
+
+theorem lookup_bind_other {env : Env} {x z : Id} {w : Value} (h : z ≠ x) :
+    lookup_var (env_vars (env_bind env x w)) z = lookup_var (env_vars env) z := by
+  cases env; simp [env_bind, env_vars, lookup_var, h]
+
+/-- The values of the variables relate where the encoding binds one that the context drops. -/
+theorem bind_none {Γ : Id → Option Kind} {env env' : Env} {x : Id} {w : Value}
+    (hΓ : ∀ y k, Γ y = some k → ∃ v v', lookup_var (env_vars env) y = .Ok v ∧
+      lookup_var (env_vars env') y = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') :
+    ∀ y k, (if y = x then none else Γ y) = some k → ∃ v v', lookup_var (env_vars env) y = .Ok v ∧
+      lookup_var (env_vars (env_bind env' x w)) y = .Ok v' ∧ Rel O P N R E T0 Ko S k v v' := by
+  intro y k hy
+  have hyx : y ≠ x := fun h => by subst h; simp at hy
+  rw [lookup_bind_other hyx]
+  exact hΓ y k (by simpa [hyx] using hy)
+
+/-- The entries of a literal of a bag evaluate in turn. -/
+theorem bag_entries_append {A : Asm} {G : Graph} {Q : Program} {fuel : Int} {env : Env} :
+    ∀ (ps qs : List ExprPair) (acc : List BagEntry),
+      feval_bag_entriesA A G O Q fuel env acc (ps ++ qs) =
+        match feval_bag_entriesA A G O Q fuel env acc ps with
+        | .Ok acc2 => feval_bag_entriesA A G O Q fuel env acc2 qs
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel
+  | [], qs, acc => by simp [feval_bag_entriesA]
+  | .ExprPair k c :: ps, qs, acc => by
+    simp only [List.cons_append, feval_bag_entriesA]
+    split
+    · split
+      · split
+        · exact bag_entries_append ps qs _
+        · rfl
+        · rfl
+      · rfl
+      · rfl
+    · rfl
+    · rfl
+
+/-- The encoding of a bag in which the multiplicity of an element is set: `setTree`. -/
+theorem enc_set (hE : KeyEq O Ps (Dom (R i)) (E i)) (hR : KeyRel O P (R i) (E i))
+    {xs : List BagEntry} (hxs : Canon (E i) (Dom (R i)) xs) {t v v' : Value}
+    (ht : Enc O P N (R i) (E i) xs t) (hv : R i v v') (n : Int) (tps tps' tps2 tps3 : List Ty) :
+    Enc O P N (R i) (E i) (Bags.set (E i) xs v n)
+      (.ADTV N.node tps [.IntV 0, .ADTV N.node tps' [.IntV 1, t,
+          .ADTV N.elem tps2 [v', .IntV (Bags.mult (E i) xs v)]],
+        if 0 < n then .ADTV N.elem tps3 [v', .IntV n] else .ADTV N.leaf tps3 []]) := by
+  obtain ⟨⟨_, _, s1⟩, h1⟩ := ht
+  have hvd : Dom (R i) v := ⟨_, hv⟩
+  have s2 : ∃ d ks, Shape N (Cod (R i)) (if 0 < n then .ADTV N.elem tps3 [v', .IntV n]
+      else .ADTV N.leaf tps3 []) d ks := by
+    split
+    · exact ⟨_, _, .elem _ _ _ ⟨v, hv⟩⟩
+    · exact ⟨_, _, .leaf _⟩
+  obtain ⟨_, _, s2⟩ := s2
+  refine ⟨⟨_, _, .node tps 0 _ _ _ _ _ _ (.node tps' 1 _ _ _ _ _ _ s1 (.elem tps2 v' _ ⟨v, hv⟩))
+    s2⟩, fun w w' hw => ?_⟩
+  have hwd : Dom (R i) w := ⟨_, hw⟩
+  obtain ⟨d1, m1⟩ := h1 w w' hw
+  obtain ⟨d2, m2⟩ := mult_elem (N := N) hR hv hw (Bags.mult (E i) xs v) tps2
+  have h0 := mult_nonneg hxs w
+  rw [mult_set hE hxs hvd hwd n]
+  by_cases hn : 0 < n
+  · obtain ⟨d3, m3⟩ := mult_elem (N := N) hR hv hw n tps3
+    have := Mult.node tps 0 _ _ w' _ _ _ _ (Mult.node tps' 1 _ _ w' _ _ _ _ m1 m2) m3
+    simp only [hn, ↓reduceIte]
+    have key : combine 0 (combine 1 (Bags.mult (E i) xs w) (if E i v w then Bags.mult (E i) xs v else 0))
+        (if E i v w then n else 0) = (if E i v w then n else Bags.mult (E i) xs w) := by
+      by_cases hvw : E i v w = true
+      · rw [mult_congr hE hxs hvd hwd hvw]; simp [Bags.combine, hvw]
+      · simp only [Bags.combine, hvw]; simp; omega
+    rw [key] at this
+    exact ⟨_, this⟩
+  · have := Mult.node tps 0 _ _ w' _ _ _ _ (Mult.node tps' 1 _ _ w' _ _ _ _ m1 m2)
+      (Mult.leaf (O := O) (P := P) (N := N) tps3 w')
+    simp only [hn, ↓reduceIte]
+    have key : combine 0 (combine 1 (Bags.mult (E i) xs w) (if E i v w then Bags.mult (E i) xs v else 0))
+        0 = (if E i v w then 0 else Bags.mult (E i) xs w) := by
+      by_cases hvw : E i v w = true
+      · rw [mult_congr hE hxs hvd hwd hvw]; simp [Bags.combine, hvw]
+      · simp only [Bags.combine, hvw]; simp; omega
+    rw [key] at this
+    exact ⟨_, this⟩
+
 /-- The bound on the fuel of an encoding without operations of bags, from those of its parts. -/
 local macro "bnd" hu:ident : tactic => `(tactic| first
   | exact absurd $hu (by decide)
@@ -4111,6 +4224,94 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
             construct_wrap hB.wrap, lit_types hB.toBaseCore hTx hi hA]
             rfl
+        · cases hxs
+        · cases hxs
+      · cases hxs
+      · cases hxs
+    · cases hv
+    · cases hv
+  | @snoc cl Γ i T hi ps e e' m m' b' k base A0 hA hek b x y hxb hyb hyx _ _ _ ihb ihe ihm =>
+    intro hw
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihb := (ihb hw).1
+    replace ihe := (ihe hw).1
+    replace ihm := (ihm hw).1
+    intro env env' hT hΓ fuel hfn v hv
+    simp only [fevalA, bag_entries_append] at hv
+    split at hv
+    · next xs hxs =>
+      cases hv
+      split at hxs
+      · next acc hacc =>
+        simp only [feval_bag_entriesA] at hxs
+        split at hxs
+        · next ve he =>
+          split at hxs
+          · next n hn =>
+            obtain ⟨W, n1, bd1, hR1, e1⟩ :=
+              ihb env env' hT hΓ fuel hfn (.BagV (O.resolve (env_types env) base) acc)
+                (by simp only [fevalA, hacc])
+            cases hR1 with
+            | bag _ _ _ c args hcan henc hc ht =>
+            obtain ⟨ve', n2, bd2, hR2, e2⟩ :=
+              ihe env (env_bind env' b (.ADTV N.wrap [encTy N (T0 i)] [.ADTV c [encTy N (T0 i)] args])) (by rw [bind_tys]; exact hT)
+                (bind_none hΓ) fuel hfn ve he
+            have hr := rel_bagKind hB.toBaseCore hek hR2
+            have hk : Dom (R i) ve := ⟨_, hr⟩
+            obtain ⟨vm', n3, bd3, hR3, e3⟩ := ihm env (env_bind (env_bind env' b (.ADTV N.wrap [encTy N (T0 i)] [.ADTV c [encTy N (T0 i)] args])) x ve')
+              (by rw [bind_tys, bind_tys]; exact hT) (bind_none (bind_none hΓ)) fuel hfn _
+              (Inox.Prim.intA_ok hn)
+            cases hR3
+            obtain ⟨d, hd⟩ := henc.2 _ _ hr
+            simp only [bag_set_eq (hB.keyS i) hcan hk] at hxs
+            cases hxs
+            refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 0,
+                .ADTV N.node [encTy N (T0 i)] [.IntV 1, .ADTV c [encTy N (T0 i)] args,
+                  .ADTV N.elem [encTy N (T0 i)] [ve', .IntV (Bags.mult (E i) acc ve)]],
+                if 0 < n then .ADTV N.elem [encTy N (T0 i)] [ve', .IntV n]
+                else .ADTV N.leaf [encTy N (T0 i)] []]],
+              max (max (max n1 n2) n3) (d + 1), fun hu => by bnd hu,
+              .bag i _ _ N.node _ (canon_set (hB.keyS i) hcan hk n)
+                (enc_set (hB.keyS i) (hB.key i) hcan henc hr n _ _ _ _) (Or.inl rfl) ht,
+              fun f hf => ?_⟩
+            have hTf := lit_types hB.toBaseCore hT hi hA
+            simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega)]
+            simp only [setTree]
+            generalize hS : Expr.ADTSelector (.Variable b) N.tree = S
+            generalize hG : Expr.FunctionInvocation N.get [A0] [S, .Variable x] = G
+            have hS' : fevalA A' noGraph O P f (env_bind (env_bind (env_bind env' b
+                (.ADTV N.wrap [encTy N (T0 i)] [.ADTV c [encTy N (T0 i)] args])) x ve') y (.IntV n)) S =
+                .Ok (.ADTV c [encTy N (T0 i)] args) := by
+              rw [← hS]
+              exact operand_eval hB.wrap (.sel _) (by
+                simp only [fevalA, lookup_bind_other hyb.symm, lookup_bind_other hxb.symm, lookup_bind_self]
+                rfl)
+            have hG' : fevalA A' noGraph O P f (env_bind (env_bind (env_bind env' b
+                (.ADTV N.wrap [encTy N (T0 i)] [.ADTV c [encTy N (T0 i)] args])) x ve') y (.IntV n)) G =
+                .Ok (.IntV (Bags.mult (E i) acc ve)) := by
+              rw [← hG]
+              simp only [fevalA, feval_listA, hS', lookup_bind_other hyx.symm, lookup_bind_self]
+              exact get_eval hO hB.names hB.bags hd f _ _ (by omega)
+            have h0 := mult_nonneg hcan ve
+            by_cases hpos : 0 < n
+            · simp only [fevalA, feval_listA, feval_boolA, hG', lookup_bind_self,
+                lookup_bind_other hyx.symm, arith_lt, hpos, decide_true, ↓reduceIte,
+                construct_leaf hB.names hB.sort (show 0 < f by omega),
+                construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) _ [_] ve'
+                  (show (0 : Int) ≤ n by omega),
+                construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) _ [_] ve' h0,
+                construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
+                construct_wrap hB.wrap, hS', bind_tys, hTf]
+              rfl
+            · simp only [fevalA, feval_listA, feval_boolA, hG', lookup_bind_self,
+                lookup_bind_other hyx.symm, arith_lt, hpos, decide_false, ↓reduceIte,
+                construct_leaf hB.names hB.sort (show 0 < f by omega),
+                construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) _ [_] ve' h0,
+                construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
+                construct_wrap hB.wrap, hS', bind_tys, hTf]
+              rfl
+          · cases hxs
+          · cases hxs
         · cases hxs
         · cases hxs
       · cases hxs
