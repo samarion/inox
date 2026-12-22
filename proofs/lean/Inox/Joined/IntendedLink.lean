@@ -3224,7 +3224,7 @@ private theorem has_notColl {T : Id → Option (Id × List Inox.Semantics.Ty × 
   | set _ _ _ | map _ _ _ _ _ _ | mmap _ _ _ _ _ _ => exact absurd hk id
   | code hc | fn hc => exact hCd _ _ hc
   | int _ | tupleNil | tupleCons _ _ | data _ _ | wrap _ | bool _ | bv _ | char _ | unit
-  | real _ | sbv _ | fp _ _ | rm _ | str _ | tupd _ => trivial
+  | real _ | sbv _ | fp _ _ | rm _ | str _ => trivial
 
 private theorem has_tuple_notColl {T : Id → Option (Id × List Inox.Semantics.Ty × List Inox.Lowered.LK)}
     {Cd : Id → Inox.Semantics.Value → Prop}
