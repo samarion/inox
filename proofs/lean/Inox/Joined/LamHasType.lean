@@ -234,17 +234,6 @@ def CapVal (O : Oracle) (P : Program) (T : Ty) (a : Value) : Prop :=
   capTyped (pCs P) (pSs P) T = true ∧ TCV O P (erase T) a ∨
     isArrow T = true ∧ admissible O P T a = true
 
-/-- The instances that the semantics accepts are of functions of the program. -/
-theorem funsOk_of_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
-    FunsOk P gt := fun g tps ts u hm => by
-  have hc := instances_ok_mem h _ hm
-  cases P with
-  | Program fs cs ss is eqs x =>
-    simp only [instances_ok, Bool.and_true] at hc
-    split at hc
-    · next hl => exact ⟨_, hl⟩
-    · cases hc
-
 /-- The semantics checks a value of `CapVal` at its type, with some consistent instances. -/
 theorem capVal_checks {O : Oracle} {P : Program} {T : Ty} {a : Value} (h : CapVal O P T a) :
     ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧ value_checks O P gt (erase T) a = true := by

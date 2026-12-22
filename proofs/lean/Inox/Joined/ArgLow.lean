@@ -673,7 +673,7 @@ mutual
 theorem foV_qArg {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plainData D S) = true) :
     ∀ (v : Value) (T : Ty), qArg S T = true → HasV D v T → FoV v
   | .IntV _, _, _, _ | .BoolV _, _, _, _ | .UnitV, _, _, _ | .CharV _, _, _, _ | .RealV _ _, _, _, _
-  | .StringV _, _, _, _ | .BVV _ _ _, _, _, _ | .FPV _ _ _, _, _, _ | .RoundingModeV _, _, _, _ =>
+  | .StringV _, _, _, _ | .BVV _ _ _, _, _, _ | .FPV _ _ _, _, _, _ | .RoundingModeV _, _, _, _ | .GenericV _ _, _, _, _ =>
     .prim rfl
   | .TupleV vs, T, hT, h => by
     cases T <;> simp only [HasV] at h

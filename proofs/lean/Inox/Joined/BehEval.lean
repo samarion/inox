@@ -238,7 +238,8 @@ theorem hv_has_closure : ∀ (v : Value) {w : Value}, HV O P v w → has_closure
   | .MapV _ _ _ _, _, h => by obtain ⟨_, _, rfl, _⟩ := hv_map h; simp [has_closure]
   | .PropV _ (.Env _ _), _, h => by obtain ⟨_, rfl, _⟩ := hv_prop h; simp [has_closure]
   | .IntV _, _, h | .BoolV _, _, h | .UnitV, _, h | .CharV _, _, h | .RealV _ _, _, h
-  | .StringV _, _, h | .BVV _ _ _, _, h | .FPV _ _ _, _, h | .RoundingModeV _, _, h => by
+  | .StringV _, _, h | .BVV _ _ _, _, h | .FPV _ _ _, _, h | .RoundingModeV _, _, h
+  | .GenericV _ _, _, h => by
     rcases hv_scalar_or h with rfl | ⟨h1, _⟩
     · rfl
     · simp [scalar] at h1
@@ -255,7 +256,7 @@ def vkind : Value → Nat
   | .IntV _ => 0 | .BoolV _ => 1 | .UnitV => 2 | .CharV _ => 3 | .RealV _ _ => 4
   | .StringV _ => 5 | .BVV _ _ _ => 6 | .FPV _ _ _ => 7 | .RoundingModeV _ => 8
   | .TupleV _ => 9 | .ClosureV _ _ _ => 10 | .SetV _ _ => 11 | .BagV _ _ => 12
-  | .MapV _ _ _ _ => 13 | .ADTV _ _ _ => 14 | .PropV _ _ => 15
+  | .MapV _ _ _ _ => 13 | .ADTV _ _ _ => 14 | .PropV _ _ => 15 | .GenericV _ _ => 16
 
 /-- Related values have the same constructor. -/
 theorem hv_kind {v w : Value} (h : HV O P v w) : vkind w = vkind v := by

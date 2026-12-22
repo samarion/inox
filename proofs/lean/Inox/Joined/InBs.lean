@@ -41,9 +41,8 @@ theorem falseQ_inBs (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id �
   | zero => rfl
   | succ n ih =>
     funext Γ Δ e b'
-    have hk : fkR S R (L.withInBs bs) true D Sq Γt Γ Δ = fkR S R L true D Sq Γt Γ Δ := rfl
     unfold falseQ
-    simp only [ih, hk]
+    simp only [ih]
     rfl
 
 theorem pathsTo_inBs (S : LSig) (Γ : Id → Option (Expr × LK)) :
@@ -103,11 +102,16 @@ theorem guardOkN_inBs : ∀ n, guardOkN R r (L.withInBs bs) n = guardOkN R r L n
   | 0 => by funext g; simp only [guardOkN, guardOk_inBs]
   | n + 1 => by funext g; simp only [guardOkN, guardOk_inBs, guardOkN_inBs n]
 
+theorem plowR_inBs : plowR R r (L.withInBs bs) = plowR R r L := by
+  funext q q'
+  unfold plowR
+  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs]
+  rfl
+
 theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by
   funext q
   unfold plowOk
-  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs]
-  rfl
+  simp only [plowR_inBs]
 
 theorem branchesOk_inBs (F A M Q p σ) (cs : List Constructor) :
     ∀ e, branchesOk F A M (L.withInBs bs) Q p σ cs e = branchesOk F A M L Q p σ cs e := by

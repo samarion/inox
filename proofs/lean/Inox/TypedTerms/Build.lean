@@ -138,7 +138,7 @@ def tyK : Nat → List TypeBinding → Ty → Option SK
   | n + 1, tenv, .RefinementType _ U _ => tyK n tenv U
   | n + 1, tenv, .TypeParameter x => match lookup_type tenv x with
     | some (.TypeBinding _ U uenv) => tyK n uenv U
-    | none => some .int
+    | none => none
   | _, _, _ => none
 
 /-- The kinds of the variables of a context that are integers or Booleans. -/
@@ -247,9 +247,7 @@ def buildStep (c : BuildSig) (rec : Alts) : Alts := fun full tenv ctx z T A =>
     | none => []
   | .TypeParameter x, A => match lookup_type tenv x with
     | some (.TypeBinding _ U uenv) => rec full uenv [] z U A
-    | none => match A with
-      | .IntegerType => [[]]
-      | _ => []
+    | none => []
   | .TupleType Ts, .TupleType As => match trT c.data (.TupleType As) with
     | .Datatype s dd =>
       if Ts.all fun T => !(fvT T).contains "" then
@@ -430,9 +428,7 @@ theorem tyK_has {P : Program} {v : Value} : ∀ {n : Nat} {tenv : List TypeBindi
     case TypeParameter x =>
       split at h
       · next hl => exact ih h ((has_type_tparam_bound hO hTW (env := .Env _ _) hl).mp hv)
-      · next hl =>
-        cases h
-        exact (has_type_tparam_free hO hTW (env := .Env _ _) hl).mp hv
+      · cases h
     all_goals
       subst h
       have := (has_type_prim hO hTW (by simp)).mp hv
@@ -761,12 +757,7 @@ theorem buildStep_ok (hD : DataOk c.data)
       rcases hrec _ uenv [] [] _ _ _ _ trivial hz hG with h | ⟨v, w, he, hf, hT, hr⟩
       · exact .inl h
       · exact .inr ⟨v, w, he, hf, (has_type_tparam_bound hO hTW (env := .Env _ _) hl).mpr hT, hr⟩
-    · next hl =>
-      split at hG
-      · obtain ⟨w, hw, he⟩ := hz
-        cases w <;> try no_hasV hw
-        exact .inr ⟨_, _, he, fun _ => hw, (has_type_tparam_free hO hTW (env := .Env _ _) hl).mpr ⟨_, rfl⟩, .prim rfl⟩
-      · cases hG
+    · cases hG
   · -- a tuple
     next Ts As =>
     split at hG
