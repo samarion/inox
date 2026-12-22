@@ -1354,48 +1354,36 @@ def CodeTy (O : Oracle) (R : InputRead) (L : Link) (g : Id) (w : Value) : Prop :
   ∃ T, L.appTy R g = some T ∧ FunPlain O R T w ∧
     (∀ E, ((R.total = false ∨ L.termG R g = true) →
         O.has_type R.program (.Env [] E) w (erase T) = true) ∧
-      O.has_shape R.program (.Env [] E) w (erase T) = true) ∧
+      admissible O R.program (erase T) w = true) ∧
     (L.termG R g = true → TermFn O R T w)
-
-/-- A function value of the erasure of a type of function values, dependent or not, is of its
-shape. -/
-theorem has_shape_erase_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {E : List Binding} {T : Ty} {w : Value}
-    (hfn : (∃ Ts U, T = .FunctionType Ts U) ∨ ∃ ps U, T = .PiType ps U)
-    (h : O.has_type P (.Env [] E) w (erase T) = true) : O.has_shape P (.Env [] E) w (erase T) = true := by
-  rcases hfn with ⟨Ts, U, rfl⟩ | ⟨ps, U, rfl⟩
-  · simp only [erase] at h ⊢; exact has_shape_of_has_type_fnE hO hTW h
-  · simp only [erase, erase_params_types] at h ⊢; exact has_shape_of_has_type_fnE hO hTW h
 
 /-- The typing that `CodeTy` asks of a function value, from its typing at the erasure of its type
 in every environment. -/
-theorem codeTyE_of {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem codeTyE_of {O : Oracle} {R : InputRead}
     {X : Prop} {T : Ty} {w : Value} (hfp : FunPlain O R T w)
     (h : ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true) (E : List Binding) :
     (X → O.has_type R.program (.Env [] E) w (erase T) = true) ∧
-      O.has_shape R.program (.Env [] E) w (erase T) = true := by
-  refine ⟨fun _ => h E, has_shape_erase_of_has_type hO hTW ?_ (h E)⟩
-  obtain ⟨-, hf⟩ := hfp
-  cases T <;> first | exact .inl ⟨_, _, rfl⟩ | exact .inr ⟨_, _, rfl⟩ | exact hf.elim
+      admissible O R.program (erase T) w = true := by
+  exact ⟨fun _ => h E, (admissible_of_erase (erase_erase T)).trans hfp.1⟩
 
 /-- The typing that `CodeTy` asks of a function value, from `ErTy` and its typing at the erasure
 of its type where the second condition holds. -/
 theorem codeTyE_er {O : Oracle} {R : InputRead} {X : Prop} {T : Ty} {w : Value} (h : ErTy O R T w)
     (hX : X → ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true) (E : List Binding) :
     ((R.total = false ∨ X) → O.has_type R.program (.Env [] E) w (erase T) = true) ∧
-      O.has_shape R.program (.Env [] E) w (erase T) = true :=
-  ⟨fun c => c.elim (h E).1 (fun x => hX x E), (h E).2⟩
+      admissible O R.program (erase T) w = true :=
+  ⟨fun c => c.elim (fun ht => h.1 ht E) (fun x => hX x E), h.2⟩
 
 /-- The conditions of `CodeTy` on a function value of a type, from its being plain and typed at the
 erasure of the type, and its termination where its code says so. -/
 theorem codeTy_mk {O : Oracle} {R : InputRead} {Y : Prop} {T : Ty} {w : Value}
     (h : FunPlain O R T w ∧
       (∀ E, (R.total = false ∨ TermFn O R T w) → O.has_type R.program (.Env [] E) w (erase T) = true) ∧
-      ∀ E, O.has_shape R.program (.Env [] E) w (erase T) = true)
+      admissible O R.program (erase T) w = true)
     (ht : Y → TermFn O R T w) :
     FunPlain O R T w ∧ (∀ E, ((R.total = false ∨ Y) → O.has_type R.program (.Env [] E) w (erase T) = true) ∧
-      O.has_shape R.program (.Env [] E) w (erase T) = true) ∧ (Y → TermFn O R T w) :=
-  ⟨h.1, fun E => ⟨fun c => h.2.1 E (c.imp_right ht), h.2.2 E⟩, ht⟩
+      admissible O R.program (erase T) w = true) ∧ (Y → TermFn O R T w) :=
+  ⟨h.1, fun E => ⟨fun c => h.2.1 E (c.imp_right ht), h.2.2⟩, ht⟩
 
 /-- A type of `primEK` is a type of the bridge that it compares. -/
 theorem primEK_ty {D : List Data} {E : Ty} {p : PK} (hE : primEK E = some p) :
@@ -2381,8 +2369,8 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
         subst hpT
         have hfp' := hfp
         obtain ⟨-, ⟨ps, b, e, rfl, -⟩, -⟩ := hfp
-        exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-          by rw [← he]; exact ⟨fun htot => (hty E).1 (.inl htot), (hty E).2⟩⟩ ih2,
+        exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ =>
+          by rw [← he]; exact ⟨fun htot E => (hty E).1 (.inl htot), (hty []).2⟩⟩ ih2,
           .cons (fun htm E => by
             rw [← he]; exact (hty E).1 (.inr (by simpa [Link.termT, hg] using htm))) ih3⟩
       · obtain ⟨⟨g, hg⟩, As, B, rfl⟩ := fnArg_spec hc
@@ -2400,8 +2388,8 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
           subst hpT
           have hfp' := hfp
           obtain ⟨-, ⟨ps, b, e, rfl, -⟩, -⟩ := hfp
-          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-            by rw [← he]; exact ⟨fun htot => (hty E).1 (.inl htot), (hty E).2⟩⟩ ih2,
+          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ =>
+            by rw [← he]; exact ⟨fun htot E => (hty E).1 (.inl htot), (hty []).2⟩⟩ ih2,
             .cons (fun htm E => by
               rw [← he]; exact (hty E).1 (.inr (by simpa [Link.termT, hfg] using htm))) ih3⟩
         | none =>
@@ -2414,8 +2402,8 @@ theorem args_of_has_fn {O : Oracle} (hO : O.Sound) {L : Link} {R : InputRead} (h
           cases hT''
           have hfp' := hfp
           obtain ⟨-, ⟨ps, b, e, rfl, -⟩, -⟩ := hfp
-          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ E =>
-            by rw [← he]; exact ⟨fun htot => (hty E).1 (.inl htot), (hty E).2⟩⟩ ih2,
+          exact ⟨.cons .fn ih1, .cons ⟨.fn, fun _ =>
+            by rw [← he]; exact ⟨fun htot E => (hty E).1 (.inl htot), (hty []).2⟩⟩ ih2,
             .cons (fun htm E => by
               rw [← he]; exact (hty E).1 (.inr (by simpa [Link.termT, hfg, hg] using htm))) ih3⟩
 
@@ -3739,7 +3727,7 @@ theorem has_type_argOkF {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
     · simp only [fnArgOk, Bool.and_eq_true] at h
       rw [← Inox.Lowered.tyEq_eq _ _ _ h.2]
       rcases htot with htot | htm
-      · exact (ha.1.2 hf vars).1 htot
+      · exact (ha.1.2 hf).1 htot vars
       · exact ha.2 htm vars
 
 /-- The parameters of a type of function values of the types `Ts`, from the position `i`: of the
@@ -6344,8 +6332,7 @@ theorem funPlainE_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
       (∀ E, (R.total = false ∨ TermFn O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs))) →
         O.has_type R.program (.Env [] E) (.ClosureV ps b (.Env tys vs))
           (erase (.FunctionType Ts U)) = true) ∧
-      ∀ E, O.has_shape R.program (.Env [] E) (.ClosureV ps b (.Env tys vs))
-        (erase (.FunctionType Ts U)) = true := by
+      admissible O R.program (erase (.FunctionType Ts U)) (.ClosureV ps b (.Env tys vs)) = true := by
   have h := funPlain_lamB hO hpe0 hpe hU hE hF hTs hA hC hag
   have hTs' : ∀ T ∈ Ts, intOrBool (baseTy T) = true := fun T hT => by
     obtain ⟨P, hP, hPe⟩ := mem_erase_all_inv (hpe0 ▸ mem_erase_all hT)
@@ -6353,7 +6340,7 @@ theorem funPlainE_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     rw [← hPe, erase_ib (hpi P hP)]
     exact hpi P hP
   exact ⟨h, fun E ht => has_type_of_funPlain hO hTW ht hTs' hU.ib h E,
-    fun E => has_shape_of_funPlain hO hTW hTs' hU.ib h E⟩
+    (admissible_of_erase (erase_erase _)).trans h.1⟩
 
 /-- The function values of `CodeTy` are closures. -/
 theorem codeTy_clo {O : Oracle} {R : InputRead} {L : Link} {g : Id} {w : Value}
@@ -7084,7 +7071,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       cases hr1' with
       | @fn _ _ ps b e =>
       have hcd : CodeTy O R L g0 (.ClosureV ps b e) :=
-        ⟨_, hgT0, funPlain_of_erase hO hTW hc2 (hrE []), codeTyE_of hO hTW (funPlain_of_erase hO hTW hc2 (hrE [])) hrE,
+        ⟨_, hgT0, funPlain_of_erase hO hTW hc2 (hrE []), codeTyE_of (funPlain_of_erase hO hTW hc2 (hrE [])) hrE,
           fun ht => (termG_ψr (Inox.Lowered.mem_of_lookup hl) ht).elim⟩
       have hvr0 : VR (L.sig R).ctors (codesT cd) (.ClosureV ps b e)
           (.IntV (cd (.FunctionType Ts1 U1) (.ClosureV ps b e))) :=
@@ -12352,7 +12339,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           rw [he]
           exact has_type_erase_fn hO hTW hs (fun h => by
             rw [hc.resolve_right fun hg => (termG_wa hT0 hg).elim] at h; cases h) ht E,
-        by rw [he]; exact has_shape_erase_fn hO hTW hs ht E⟩,
+        by rw [he]; exact admissible_erase_fn hO hTW hs ht⟩,
       fun hg => (termG_wa hT0 hg).elim⟩
     cases W with
     | FunctionType As W' => exact absurd rfl (hWF As W')
@@ -12574,14 +12561,15 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             have hfp := funTyped_plain hO hTW hft
             have hfn : isFnTy (tyAt (tps.zip θ) T) = true := by
               rw [← isFnTy_plainTy, Option.some.inj hxT]; rfl
-            refine ⟨_, hgT.trans hxT.symm, hfp, codeTyE_er (fun E => ?_)
+            refine ⟨_, hgT.trans hxT.symm, hfp, codeTyE_er ?_
                 (fun ht => absurd (termG_ψ (Inox.Lowered.mem_of_lookup hg) ht)
                   (by simp [InputRead.termVar, hvn])),
               fun ht => absurd (termG_ψ (Inox.Lowered.mem_of_lookup hg) ht)
                 (by simp [InputRead.termVar, hvn])⟩
+            unfold ErTy
             rw [erase_plainTy]
-            exact ⟨fun htot => has_type_erase_isFn hO hTW hfn (fun h => by simp [htot] at h) hht E,
-              has_shape_erase_isFn hO hTW hfn hht E⟩
+            exact ⟨fun htot E => has_type_erase_isFn hO hTW hfn (fun h => by simp [htot] at h) hht E,
+              admissible_erase_isFn hO hTW hfn hht⟩
           · rw [hw, fapply_interp hpos hbs]; exact hr
           · have hT : L.appTy R c0 = none := appTy_none hψc hψrc (wa_not_unint hwac hm)
             obtain ⟨q, hq⟩ : ∃ q, L.υ.find? (·.2 == c0) = some q := by
@@ -12672,14 +12660,15 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           have hfp := funTyped_plain hO hTW hft
           have hfn : isFnTy (tyAt (tps.zip θ) T) = true := by
             rw [← isFnTy_plainTy, Option.some.inj hxT]; rfl
-          refine ⟨_, happ, hfp, codeTyE_er (fun E => ?_)
+          refine ⟨_, happ, hfp, codeTyE_er ?_
               (fun ht => absurd (termG_ψ (Inox.Lowered.mem_of_lookup hg) ht)
                 (by simp [InputRead.termVar, hvn])),
             fun ht => absurd (termG_ψ (Inox.Lowered.mem_of_lookup hg) ht)
               (by simp [InputRead.termVar, hvn])⟩
+          unfold ErTy
           rw [erase_plainTy]
-          exact ⟨fun htot => has_type_erase_isFn hO hTW hfn (fun h => by simp [htot] at h) hht E,
-            has_shape_erase_isFn hO hTW hfn hht E⟩
+          exact ⟨fun htot E => has_type_erase_isFn hO hTW hfn (fun h => by simp [htot] at h) hht E,
+            admissible_erase_isFn hO hTW hfn hht⟩
         have hfa : fapply noGraph O R.program fuel (interpAt R f' θ) vs = .Stuck := by
           rw [hw]
           simp only at hst

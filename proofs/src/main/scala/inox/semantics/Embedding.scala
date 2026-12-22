@@ -72,8 +72,8 @@ object Embedding {
   def propEquality(t: Type)(using Symbols): Option[TypedFunDef] = propEquality(t, Set.empty)
 
   private def propEquality(t: Type, seen: Set[Identifier])(using symbols: Symbols): Option[TypedFunDef] = t match {
-    case adt: ADTType if adt.getSort.hasEquality =>
-      val tfd = adt.getSort.equality.get
+    case adt: ADTType if adt.getSort.definition.isQuotient =>
+      val tfd = adt.getSort.definition.quotient.get.typed(adt.tps)
       if (!seen(tfd.id) && isProposition(tfd.fd.fullBody, seen + tfd.id, Set.empty)) Some(tfd) else None
     case _ => None
   }
@@ -216,7 +216,10 @@ object Embedding {
       case ADTSelector(a, id) => expr(a).map(S.ADTSelector(_, id))
       case Equals(l, r) if !isProposition(l) && !isProposition(r) && propEquality(l.getType).isDefined =>
         val tfd = propEquality(l.getType).get
-        for (ts <- types(tfd.tps); a <- expr(l); b <- expr(r)) yield S.FunctionInvocation(tfd.id, ts, list(Seq(a, b)))
+        // the equivalence is of the representations of the two values
+        val rep = l.getType.asInstanceOf[ADTType].getSort.definition.representation.id
+        for (ts <- types(tfd.tps); a <- expr(l); b <- expr(r))
+          yield S.FunctionInvocation(tfd.id, ts, list(Seq(a, b).map(S.ADTSelector(_, rep))))
       case Equals(l, r) if !isProposition(l) && !isProposition(r) && hasFunctions(l.getType) =>
         two(l, r)(S.ExtEquals(_, _))
       case e @ Equals(l, r) if isProposition(e) => two(l, r)(S.PropEquals(_, _))
@@ -302,7 +305,7 @@ object Embedding {
         case scala.Some(id) => S.Some(id)
         case scala.None => S.None()
       }
-      S.Sort(s.id, list(s.tparams.map(_.id)), option(s.invariant.map(_.id)), option(s.equality.map(_.id)))
+      S.Sort(s.id, list(s.tparams.map(_.id)), option(s.invariant.map(_.id)), option(s.quotient.map(_.id)))
     }),
     S.Nil(),
     S.NoFunctionEquality(),
@@ -427,8 +430,6 @@ object Embedding {
     def pi_has_type(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param], to: S.Type): Boolean = throw Unsupported()
     def function_terminates(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type]): Boolean = throw Unsupported()
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
-    def function_has_shape(P: S.Program, env: S.Env, f: S.Value, from: S.List[S.Type], to: S.Type): Boolean = throw Unsupported()
-    def has_shape(P: S.Program, env: S.Env, v: S.Value, t: S.Type): Boolean = throw Unsupported()
     def admissible(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
     // the variables of a term: those that occur free in it are among them
     private def variables(x: Any): Set[Identifier] = x match {

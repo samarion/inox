@@ -413,4 +413,431 @@ theorem resAll_ofTy_mono (hO : O.Sound) {gt : List Instance} (hgt : instances_ok
 
 end
 
+/-! ## Function values of `fnTyOk`
+
+`funTyped_of_has_type` lives here rather than in `Read.lean` so its `ctorsShape`/`fieldShape`
+branch can obtain result typing from `tcv_of_admissible` and `apply_with_tr` using syntactic type preservation. -/
+
+theorem erase_fieldShape {ss : List ADTSort} : ∀ {T : Ty}, fieldShape ss T = true →
+    erase T = baseTy T
+  | .IntegerType, _ | .BooleanType, _ | .ADTType _ [], _ => rfl
+  | .RefinementType _ U _, h => by
+    simp only [fieldShape] at h
+    simp only [erase, baseTy]
+    exact erase_fieldShape h
+
+theorem esubst_fieldShape (σ : Id → Option Ty) {ss : List ADTSort} {T : Ty}
+    (h : fieldShape ss T = true) : esubst σ T = baseTy T := by
+  unfold esubst
+  rw [erase_fieldShape h]
+  rcases fieldShape_base h with he | he | ⟨_, he, _⟩ <;> rw [he] <;> rfl
+
+theorem tcvl_fields_of {O : Oracle} {P : Program} {cs : List Constructor} {ss : List ADTSort}
+    {vs : List Value}
+    (ih : ∀ (v : Value) (T : Ty), v ∈ vs → fieldShape ss T = true →
+      Inox.Simplified.OfTy cs ss T v → TCV O P (erase T) v) :
+    ∀ (fs : List Param),
+      (∀ f T, Param.Param f T ∈ fs → fieldShape ss T = true) →
+      Inox.Simplified.OfTys cs ss fs vs →
+      TCVL O P (erase_all ((param_types fs).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) vs := by
+  induction vs with
+  | nil =>
+    intro fs _ h
+    cases h
+    exact .nil
+  | cons v vs ihv =>
+    intro fs hf h
+    cases h with
+    | cons h1 hr =>
+      simp only [param_types, List.map_cons, erase_all_cons]
+      have hT := hf _ _ (.head _)
+      rw [esubst_fieldShape _ hT, ← erase_baseTy]
+      exact .cons (ih v _ (.head _) hT h1)
+        (ihv (fun w U hw => ih w U (.tail _ hw)) _ (fun f U hq => hf f U (.tail _ hq)) hr)
+
+/-- A value of a type of `fieldShape`, as `OfTy` types it, is a value of `TCV` at its erasure. -/
+theorem tcv_ofTy {O : Oracle} {R : InputRead} (hC : ctorsShape R.ctors R.sorts = true) :
+    ∀ (k : Nat) (v : Value) (T : Ty), sizeOf v < k → fieldShape R.sorts T = true →
+      Inox.Simplified.OfTy R.ctors R.sorts T v → TCV O R.program (erase T) v
+  | 0, _, _, hk, _, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, v, T, hk, hT, h => by
+    have hb := ofTy_baseTy h
+    rw [erase_fieldShape hT]
+    rcases fieldShape_base hT with he | he | ⟨s, he, hs⟩ <;> rw [he] at hb ⊢
+    · cases hb; exact .base rfl
+    · cases hb; exact .base rfl
+    · cases hb with
+      | @adt c _ _ fs vs tparams _ _ hc hsl _ hvs _ hev =>
+      cases tparams with
+      | cons => simp [sortShape, hsl] at hs
+      | nil =>
+      subst hev
+      have hfs : ∀ f T, Param.Param f T ∈ fs → fieldShape R.sorts T = true := by
+        have hm := (Inox.Simplified.lookup_ctor_mem hc).1
+        have := List.all_eq_true.mp hC _ hm
+        simp only [hs, Bool.not_true, Bool.false_or, List.all_eq_true] at this
+        intro f T hp
+        exact this _ hp
+      refine .adt (s := s) (tps := []) (c := c) (t := []) (xs := vs)
+        (Fs := (param_types fs).map (esubst fun x => ([] : List (Id × Ty)).lookup x))
+        (by simp [ctorTys, InputRead.program, pCs, pSs, hc, hsl]) ?_ rfl
+      simp only [List.zip_nil_left, Inox.Simplified.substParams_nil] at hvs
+      refine tcvl_fields_of (fun w U hw hU hwt => tcv_ofTy hC k w U ?_ hU hwt) fs hfs hvs
+      have := List.sizeOf_lt_of_mem hw
+      simp only [Value.ADTV.sizeOf_spec] at hk
+      omega
+
+theorem tcvl_ofTy {O : Oracle} {R : InputRead} (hC : ctorsShape R.ctors R.sorts = true) :
+    ∀ {xs : List Value} {Ts : List Ty},
+      List.Forall₂ (fun x T => Inox.Simplified.OfTy R.ctors R.sorts T x) xs Ts →
+      (∀ T ∈ Ts, fieldShape R.sorts T = true) →
+      TCVL O R.program (erase_all Ts) xs
+  | [], [], .nil, _ => .nil
+  | _ :: _, T :: _Ts, .cons h hs, hT =>
+    .cons (tcv_ofTy hC _ _ T (Nat.lt_succ_self _) (hT T List.mem_cons_self) h)
+      (tcvl_ofTy hC hs fun U hU => hT U (List.mem_cons_of_mem _ hU))
+
+/-- The fields of a constructor, of types of `G` where the type parameters of `σ` are their types,
+are values of `TCV` at the types without refinements of the fields. -/
+theorem tcvl_params {O : Oracle} {P : Program} {cs : List Constructor} {ss : List ADTSort}
+    {G : Ty → Prop} {σ : List (Id × Ty)} {vs : List Value}
+    (ih : ∀ (v : Value) (T : Ty), v ∈ vs → G T → Inox.Simplified.OfTy cs ss T v → TCV O P T v) :
+    ∀ (fs : List Param),
+      (∀ f T, Param.Param f T ∈ fs → G (Inox.Simplified.substTy σ T) ∧
+        erase (esubst (fun x => σ.lookup x) T) = Inox.Simplified.substTy σ T) →
+      Inox.Simplified.OfTys cs ss (Inox.Simplified.substParams σ fs) vs →
+      TCVL O P (erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) vs := by
+  induction vs with
+  | nil =>
+    intro fs _ h
+    cases fs with
+    | nil => exact .nil
+    | cons p fs => cases p; simp only [Inox.Simplified.substParams] at h; cases h
+  | cons v vs ihv =>
+    intro fs hf h
+    cases fs with
+    | nil => simp only [Inox.Simplified.substParams] at h; cases h
+    | cons p fs =>
+    cases p with
+    | Param f T =>
+    simp only [Inox.Simplified.substParams] at h
+    cases h with
+    | cons h1 hr =>
+    obtain ⟨hG, he⟩ := hf f T (.head _)
+    simp only [param_types, List.map_cons, erase_all_cons]
+    rw [he]
+    exact .cons (ih v _ (.head _) hG h1)
+      (ihv (fun w U hw => ih w U (.tail _ hw)) fs (fun g U hq => hf g U (.tail _ hq)) hr)
+
+/-- The types of a class `G` of integers, Booleans and datatypes without refinements whose fields
+are of `G` in turn: a value of one, as `OfTy` types it, is a value of `TCV` at it. -/
+theorem tcv_ofTy_closed {O : Oracle} {R : InputRead} {G : Ty → Prop}
+    (hG : ∀ T, G T → T = .IntegerType ∨ T = .BooleanType ∨ ∃ s tps, T = .ADTType s tps ∧
+      erase_all tps = tps ∧ ∀ c fs tparams inv eq,  lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
+        lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) → tparams.length = tps.length →
+        ∀ f U, Param.Param f U ∈ fs → G (Inox.Simplified.substTy (tparams.zip tps) U) ∧
+          erase (esubst (fun x => (tparams.zip tps).lookup x) U) =
+            Inox.Simplified.substTy (tparams.zip tps) U) :
+    ∀ (k : Nat) (v : Value) (T : Ty), sizeOf v < k → G T →
+      Inox.Simplified.OfTy R.ctors R.sorts T v → TCV O R.program T v
+  | 0, _, _, hk, _, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, v, T, hk, hT, h => by
+    rcases hG T hT with rfl | rfl | ⟨s, tps, rfl, he, hf⟩
+    · cases h; exact .base rfl
+    · cases h; exact .base rfl
+    · cases h with
+      | @adt c _ _ fs vs tparams inv eq hc hs hl hvs vtps hev =>
+      subst hev
+      refine .adt (Fs := (param_types fs).map (esubst fun x => (tparams.zip tps).lookup x))
+        (by simp [ctorTys, InputRead.program, pCs, pSs, hc, hs]) ?_ he
+      refine tcvl_params (fun w U hw hU hwt => tcv_ofTy_closed hG k w U ?_ hU hwt) fs
+        (hf c fs tparams inv eq hc hs hl) hvs
+      have := List.sizeOf_lt_of_mem hw
+      simp only [Value.ADTV.sizeOf_spec] at hk
+      omega
+
+theorem lookup_groundsOk {ss : List ADTSort} {a : Id} : ∀ {tps : List Id} {Gs : List Ty},
+    tps.length = Gs.length → groundsOk ss Gs = true → a ∈ tps →
+    ∃ G, (tps.zip Gs).lookup a = some G ∧ groundOk ss G = true
+  | [], _, _, _, hm => by simp at hm
+  | b :: tps, [], hl, _, _ => by simp at hl
+  | b :: tps, G :: Gs, hl, hG, hm => by
+    simp only [groundsOk, Bool.and_eq_true] at hG
+    by_cases hab : a = b
+    · subst hab; exact ⟨G, by simp, hG.1⟩
+    · obtain ⟨G', h1, h2⟩ := lookup_groundsOk (tps := tps) (by simpa using hl) hG.2
+        (by simpa [hab] using hm)
+      have : (a == b) = false := by simpa using hab
+      exact ⟨G', by simp [List.lookup, this, h1], h2⟩
+
+mutual
+/-- A type of a field of `fieldOk`, where the type parameters are types of `groundOk`, is one, and
+`ctorTys` instantiates it as `OfTy` does. -/
+theorem substTy_groundOk {ss : List ADTSort} {tps : List Id} {Gs : List Ty}
+    (hl : tps.length = Gs.length) (hG : groundsOk ss Gs = true) :
+    ∀ {F : Ty}, fieldOk ss tps F = true →
+      groundOk ss (Inox.Simplified.substTy (tps.zip Gs) F) = true ∧
+      esubst (fun x => (tps.zip Gs).lookup x) F = Inox.Simplified.substTy (tps.zip Gs) F
+  | .IntegerType, _ | .BooleanType, _ => ⟨rfl, rfl⟩
+  | .TypeParameter a, h => by
+    simp only [fieldOk, decide_eq_true_eq] at h
+    obtain ⟨G, h1, h2⟩ := lookup_groundsOk hl hG h
+    simp [Inox.Simplified.substTy, esubst, erase, Inox.Local.tsubst, h1, h2]
+  | .ADTType s args, h => by
+    simp only [fieldOk, Bool.and_eq_true] at h
+    obtain ⟨h1, h2, h3⟩ := substTys_groundsOk hl hG h.2
+    simp only [Inox.Simplified.substTy, groundOk, esubst, erase, Inox.Local.tsubst,
+      Bool.and_eq_true, h3, h.1, h1, h2, and_self]
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [fieldOk] at h
+theorem substTys_groundsOk {ss : List ADTSort} {tps : List Id} {Gs : List Ty}
+    (hl : tps.length = Gs.length) (hG : groundsOk ss Gs = true) :
+    ∀ {Fs : List Ty}, fieldsOk ss tps Fs = true →
+      groundsOk ss (Inox.Simplified.substTys (tps.zip Gs) Fs) = true ∧
+      Inox.Local.tsubsts (fun x => (tps.zip Gs).lookup x) (erase_all Fs) =
+        Inox.Simplified.substTys (tps.zip Gs) Fs ∧
+      (Inox.Simplified.substTys (tps.zip Gs) Fs).length = Fs.length
+  | [], _ => ⟨rfl, rfl, rfl⟩
+  | F :: Fs, h => by
+    simp only [fieldsOk, Bool.and_eq_true] at h
+    obtain ⟨h1, h2⟩ := substTy_groundOk hl hG h.1
+    obtain ⟨h3, h4, h5⟩ := substTys_groundsOk hl hG h.2
+    simp only [esubst] at h2
+    simp only [Inox.Simplified.substTys, groundsOk, erase_all, Inox.Local.tsubsts, h1, h2, h3, h4,
+      List.length_cons, h5, Bool.and_self, and_self]
+end
+
+theorem tcv_groundOk {O : Oracle} {R : InputRead} (hC : ctorsPlainG R.ctors R.sorts = true)
+    {v : Value} {T : Ty} (hT : groundOk R.sorts T = true)
+    (h : Inox.Simplified.OfTy R.ctors R.sorts T v) : TCV O R.program T v := by
+  refine tcv_ofTy_closed (G := fun T => groundOk R.sorts T = true) (fun T hT => ?_) _ v T
+    (Nat.lt_succ_self _) hT h
+  cases T with
+  | IntegerType => exact .inl rfl
+  | BooleanType => exact .inr (.inl rfl)
+  | ADTType s tps =>
+    simp only [groundOk, Bool.and_eq_true] at hT
+    refine .inr (.inr ⟨s, tps, rfl, erase_all_ground _ _ hT.2, ?_⟩)
+    intro c fs tparams inv eq hc hs hl f U hU
+    have hf : fieldOk R.sorts tparams U = true := by
+      have := List.all_eq_true.mp hC _ (Inox.Simplified.lookup_ctor_mem hc).1
+      have hi := hT.1
+      simp only [sortPlainG, hs] at hi
+      split at hi <;> try cases hi
+      next heq =>
+      cases heq
+      simp only [hs, List.all_eq_true] at this
+      exact this _ hU
+    obtain ⟨h1, h2⟩ := substTy_groundOk hl hT.2 hf
+    exact ⟨h1, by rw [h2, erase_ground _ _ h1]⟩
+  | _ => simp [groundOk] at hT
+
+theorem tcv_fieldPlain {O : Oracle} {R : InputRead} (hC : ctorsPlain R.ctors R.sorts = true)
+    {v : Value} {T : Ty} (hT : fieldPlain R.sorts T = true)
+    (h : Inox.Simplified.OfTy R.ctors R.sorts T v) : TCV O R.program T v := by
+  refine tcv_ofTy_closed (G := fun T => fieldPlain R.sorts T = true) (fun T hT => ?_) _ v T
+    (Nat.lt_succ_self _) hT h
+  cases T with
+  | IntegerType => exact .inl rfl
+  | BooleanType => exact .inr (.inl rfl)
+  | ADTType s tps =>
+    cases tps with
+    | cons => simp [fieldPlain] at hT
+    | nil =>
+    simp only [fieldPlain] at hT
+    refine .inr (.inr ⟨s, [], rfl, rfl, ?_⟩)
+    intro c fs tparams inv eq hc hs hl f U hU
+    have hf : fieldPlain R.sorts U = true := by
+      have := List.all_eq_true.mp hC _ (Inox.Simplified.lookup_ctor_mem hc).1
+      simp only [hT, Bool.not_true, Bool.false_or, List.all_eq_true] at this
+      exact this _ hU
+    rw [List.zip_nil_right, Inox.Simplified.substTy_nil]
+    refine ⟨hf, ?_⟩
+    cases U with
+    | IntegerType | BooleanType => rfl
+    | ADTType s' as =>
+      cases as with
+      | nil => rfl
+      | cons => simp [fieldPlain] at hf
+    | _ => simp [fieldPlain] at hf
+  | _ => simp [fieldPlain] at hT
+
+theorem tcv_argTyOk0 {O : Oracle} {R : InputRead} {v : Value} {T : Ty}
+    (hT : argTyOk0 R.ctors R.sorts T = true)
+    (h : Inox.Simplified.OfTy R.ctors R.sorts T v) : TCV O R.program T v := by
+  cases T with
+  | ADTType s tps =>
+    cases tps with
+    | nil =>
+      simp only [argTyOk0, Bool.and_eq_true] at hT
+      exact tcv_fieldPlain hT.2 (by simp [fieldPlain, hT.1]) h
+    | cons a as =>
+      simp only [argTyOk0, Bool.and_eq_true] at hT
+      exact tcv_groundOk hT.2 hT.1 h
+  | IntegerType | BooleanType | TypeParameter _ | RealType | CharType | UnitType | FPType _ _
+  | RoundingModeType | StringType | BVType _ _ => cases h; exact .base (by simp [baseV])
+  | _ => simp [argTyOk0] at hT
+
+theorem tcvl_argTyOk0 {O : Oracle} {R : InputRead} : ∀ {vs : List Value} {Ts : List Ty},
+    (∀ T ∈ Ts, argTyOk0 R.ctors R.sorts T = true) →
+    Inox.Simplified.OfTys R.ctors R.sorts (Ts.map (Param.Param "")) vs → TCVL O R.program Ts vs
+  | [], [], _, _ => .nil
+  | [], _ :: _, _, h => by cases h
+  | _ :: _, [], _, h => by cases h
+  | _ :: _, T :: _, hT, h => by
+    cases h with
+    | cons h hr =>
+    exact .cons (tcv_argTyOk0 (hT T List.mem_cons_self) h)
+      (tcvl_argTyOk0 (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hr)
+
+theorem tcv_argTyOk {O : Oracle} {R : InputRead} {v : Value} {T : Ty}
+    (hT : argTyOk R.ctors R.sorts T = true)
+    (h : Inox.Simplified.OfTy R.ctors R.sorts T v) : TCV O R.program T v := by
+  cases T with
+  | TupleType Ts =>
+    simp only [argTyOk, List.all_eq_true] at hT
+    cases h with
+    | tuple h => exact .tuple (tcvl_argTyOk0 hT h)
+  | _ => exact tcv_argTyOk0 (by simpa [argTyOk] using hT) h
+
+/-- An argument of a type of `argShapeOk`, as `ArgOf` gives it, is a value of `TCV` at the erasure
+of the type. -/
+theorem tcv_argOf {O : Oracle} (hO : O.SoundRest) {R : InputRead} {v : Value} {T : Ty}
+    (hT : argShapeOk R.ctors R.sorts T = true) (h : ArgOf O R v T) :
+    TCV O R.program (erase T) v := by
+  by_cases hf : isFnTy T = true
+  · obtain ⟨_, _, ht⟩ := tcv_of_admissible hO (h.2 hf).2
+    rwa [erase_erase] at ht
+  simp only [argShapeOk, Bool.or_eq_true, Bool.and_eq_true] at hT
+  rcases hT with (hT | hT) | ⟨hC, hT⟩
+  · have h1 := h.1
+    cases T with
+    | RefinementType y T0 q =>
+      simp only [argTyOkR] at hT
+      cases h1 with
+      | refine h0 =>
+      rw [erase, erase_arg hT]
+      exact tcv_argTyOk hT h0
+    | _ =>
+      simp only [argTyOkR] at hT
+      rw [erase_arg hT]
+      exact tcv_argTyOk hT h1
+  · exact absurd hT hf
+  · exact tcv_ofTy hC _ v T (Nat.lt_succ_self _) hT h.1
+
+theorem tcvl_argOf {O : Oracle} (hO : O.SoundRest) {R : InputRead} :
+    ∀ {xs : List Value} {Ts : List Ty}, List.Forall₂ (ArgOf O R) xs Ts →
+      (∀ T ∈ Ts, argShapeOk R.ctors R.sorts T = true) → TCVL O R.program (erase_all Ts) xs
+  | [], [], .nil, _ => .nil
+  | _ :: _, T :: _, .cons h hs, hT =>
+    .cons (tcv_argOf hO (hT T List.mem_cons_self) h)
+      (tcvl_argOf hO hs fun U hU => hT U (List.mem_cons_of_mem _ hU))
+
+/-- `ofTy_of_tr` at the erasure of a type of `resTyOkS`. -/
+theorem ofTy_of_trS {O : Oracle} {P : Program} {U : Ty} (hU : resTyOkS U = true) {v : Value}
+    (h : TR O P (erase U) v v) (cs : List Constructor) (ss : List ADTSort) :
+    Inox.Simplified.OfTy cs ss (baseTy U) v := by
+  have hv := tr_valTy h
+  rw [erase_baseTy] at hv
+  unfold resTyOkS at hU
+  split at hU
+  · next he =>
+    rw [he] at hv ⊢; cases v <;> simp [erase, valTy, baseV] at hv; exact .int _
+  · next he =>
+    rw [he] at hv ⊢; cases v <;> simp [erase, valTy, baseV] at hv; exact .bool _
+  · next he =>
+    rw [he] at hv ⊢; cases v <;> simp [erase, valTy, baseV] at hv; exact .fn
+  · next he =>
+    rw [he] at hv ⊢; cases v <;> simp [erase, valTy, baseV] at hv; exact .tparam _ _
+  · cases hU
+
+/-- A closure that type checks at the erasure of a type of function values of parameters `Ts` of
+`argShapeOk` and a result `U` of `resTyOkS` has, on arguments of `ArgOf`, values of `U` as `OfTy`
+types them, whether the functions of the input are partial or total. -/
+theorem ofTy_apply_of_admissible {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty}
+    {Ts : List Ty} {U : Ty} {v : Value} (he : erase T = .FunctionType (erase_all Ts) (erase U))
+    (hTs : ∀ A ∈ Ts, argShapeOk R.ctors R.sorts A = true) (hU : resTyOkS U = true)
+    (hadm : admissible O R.program T v = true) {xs : List Value}
+    (hxs : List.Forall₂ (ArgOf O R) xs Ts) {qa : Question → Bool} {n : Int} {r : Value}
+    (ha : apply_with O qa R.program true n v xs = .Ok r) :
+    Inox.Simplified.OfTy R.ctors R.sorts (baseTy U) r := by
+  obtain ⟨_, _, htcv⟩ := tcv_of_admissible hO.toSoundRest hadm
+  rw [he] at htcv
+  exact ofTy_of_trS hU (apply_with_tr hO qa (tcv_tr (tcv_oracle htcv))
+    (tcvl_tr (tcvl_oracle (tcvl_argOf hO.toSoundRest hxs hTs))) ha) _ _
+
+/-- A function value that Inox gives a type of `fnTyOk` is of it as `FunTyped` types it. -/
+theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
+    (hT : fnTyOk R.total R.ctors R.sorts T = true) {E : List Binding}
+    (h : O.has_type R.program (Env.Env [] E) v T = true) :
+    FunTypedE O R E T v := by
+  cases T <;> simp only [fnTyOk, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at hT <;>
+    try (cases hT; done)
+  · next Ts U =>
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    cases v with
+    | ClosureV ps b e =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
+      simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
+      rw [hTW.admitted] at hadm
+      refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
+      have F := fht_with hO hTW hf hqa ha
+      simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
+        Inox.Bridge.resolve_empty hO] at F
+      rcases hT with (⟨hTs, hU⟩ | ⟨hTs, hU⟩) | ⟨⟨hM, hTs⟩, hU⟩
+      · exact ⟨ofTy_resE hO hTW hU (F.1 (have_types_argOf hO hTW hxs hTs)),
+          fun hht => F.2 hht⟩
+      · exact ⟨ofTy_apply_of_admissible hO (by simp only [erase]) hTs hU hadm hxs ha,
+          fun hht => F.2 hht⟩
+      · have hr := F.1 (have_types_argOf hO hTW hxs hTs)
+        rw [erase_baseTy] at hr
+        refine ⟨?_, fun hht => F.2 hht⟩
+        have he : erase (baseTy U) = baseTy U := erase_monoTy hU
+        rw [he] at hr
+        exact ofTy_of_has_type hO hTW (monoSorts_of hM) (sizeOf r + 1) r _ _ (by omega) hU hr
+    | _ => simp at h
+  · next qs U =>
+    obtain ⟨hTs, hU⟩ := hT
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    cases v with
+    | ClosureV ps b e =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
+      simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
+      rw [hTW.admitted] at hadm
+      refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
+      obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
+        rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
+      exact ⟨ofTy_apply_of_admissible hO (by simp only [erase, erase_params_types]) hTs hU hadm hxs ha, fun hpt => ⟨bs, hbs, by
+        have := (pht_with hO hTW hf hqa hbs ha).2 hpt
+        simpa only [env_types, env_vars] using this⟩⟩
+    | _ => simp at h
+
+/-- The function values of the variables of the input, of their types as Inox types them, are of
+them as `FunTyped` types them, where the types are of `fnTyOk` (`funTysOk`). -/
+theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hR : R.funTysOk = true) {E : Ty → List Binding} :
+    ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
+    List.Forall₂ (fun v T => (Inox.Simplified.OfTy R.ctors R.sorts T v ∧
+      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+      (O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = true)) vs
+      (ps.map fun p => R.tyOf p.1 p.2) →
+    List.Forall₂ (fun v T => (Inox.Simplified.OfTy R.ctors R.sorts T v ∧
+      O.has_type R.program (Env.Env [] []) v T = true ∧ isFnTy T = false) ∨
+      FunTypedE O R (E T) T v) vs
+      (ps.map fun p => R.tyOf p.1 p.2)
+  | [], _, _, h => by simpa using h
+  | (x, T) :: ps, v :: vs, hm, .cons h hs => by
+    refine .cons ?_ (funTyped_vars hO hTW hR ps vs (fun p hp => hm p (by simp [hp])) hs)
+    have hx := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hR).1).2 (x, T)
+      (hm (x, T) (by simp))
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at hx
+    rcases h with h | ⟨ht, hf⟩
+    · exact .inl h
+    · exact .inr (funTyped_of_has_type hO hTW (hx.resolve_left (by simp [hf])) ht)
+
 end Inox.Joined

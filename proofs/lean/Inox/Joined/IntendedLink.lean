@@ -6087,7 +6087,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
           rw [he]
           exact has_type_erase_fn hO hTW hs (fun h => by
             rw [hc.resolve_right fun hg => (termG_wa hT0 hg).elim] at h; cases h) ht E,
-        by rw [he]; exact has_shape_erase_fn hO hTW hs ht E⟩,
+        by rw [he]; exact admissible_erase_fn hO hTW hs ht⟩,
       fun hg => (termG_wa hT0 hg).elim⟩
   have hW : ∀ e ∈ Link.exs R, ∀ p ∈ witsC O R.program (L.wg R) L.ω (.Env [] bs) e,
       WitL (L.sig R).ctors Inox.Lowered.classCodes (.Env [] bs') p (L.wg R) L.ω := by

@@ -2,7 +2,6 @@
 import Inox.Joined.FnArgs
 import Inox.Joined.ClosedEnv
 import Inox.QEquiv
-import Inox.Joined.WitFns
 import Inox.Joined.LamRen
 
 /-!
@@ -20,6 +19,11 @@ variable [Inox.Bridge.FunTyping]
 
 open Inox.Semantics
 open Inox.Simplified (OfTy)
+
+omit [Bridge.FunTyping] in
+theorem erase_all_length : ∀ Ts : List Ty, (erase_all Ts).length = Ts.length
+  | [] => rfl
+  | _ :: Ts => by simp only [erase_all, List.length_cons, erase_all_length Ts]
 
 omit [Bridge.FunTyping] in
 theorem erase_all_intOrBool : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) →
@@ -97,7 +101,7 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
         rw [erase_params_types] at this
         simp only [ha, hbs, and_self, decide_true, Bool.and_true, Bool.not_true,
           Bool.false_or, Bool.and_eq_true] at this ⊢
-        exact ⟨this.1, this.2.1⟩
+        exact this.1
       · simp [ha]
     have hadm' : admitted O R.program (O.resolve [] (erase (.PiType qs W)))
         (.ClosureV ps b e) = true := by
@@ -174,171 +178,20 @@ theorem totalFn_of_check {b f t : Bool} (h : (!b || !f || t) = true) (hf : f = t
     b = true → t = true := by
   intro hb; subst hb; subst hf; simpa using h
 
-omit [Bridge.FunTyping] in
-/-- Shapes at an erased type are equivalent questions in all environments without types. -/
-theorem sq_has_shape_erase {P : Program} {T : Ty} {E E' : List Binding} {v : Value} :
-    QEquiv.SQ (.has_shape P (.Env [] E) v (erase T)) (.has_shape P (.Env [] E') v (erase T)) :=
-  .inr (.step (.has_shape (Equivalent.eqv_refl v)
-    (Inox.QEquiv.senv_nil E E' (Inox.QEquiv.closedN_erase T []))))
-
-omit [Bridge.FunTyping] in
-/-- A value of the shape of an erased type in an environment without types is of it in any
-environment without types. -/
-theorem has_shape_erase_env {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program}
-    {T : Ty} {E E' : List Binding} {v : Value}
-    (h : O.has_shape P (.Env [] E) v (erase T) = true) :
-    O.has_shape P (.Env [] E') v (erase T) = true := by
-  have := hT.respecting _ _ (sq_has_shape_erase (P := P) (T := T) (E := E) (E' := E')
-    (v := v))
-  simp only [Oracle.answer] at this
-  rw [← this]; exact h
-
-omit [Bridge.FunTyping] in
-/-- `has_type_erase_fun` for shapes, whether the functions of the input are partial or total. -/
-theorem has_shape_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
-    (hTW : O.TypingWF R.program) {vars : List Binding} {As : List Ty} {W : Ty} {v : Value}
-    (h : O.has_type R.program (.Env [] vars) v (.FunctionType As W) = true) :
-    O.has_shape R.program (.Env [] vars) v (erase (.FunctionType As W)) = true := by
-  have h0 := h
-  (rw [(hTW.so hO).has_type] at h <;> try twf)
-  cases v with
-  | ClosureV ps b e =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
-    have hd : O.DetC QEquiv.SQ (.function_has_type R.program (.Env [] vars) (.ClosureV ps b e) As W)
-        true := hTW.det hO hf
-    have hf' : O.DetC QEquiv.SQ (.function_has_type R.program (.Env [] vars) (.ClosureV ps b e)
-        (erase_all As) (erase W)) true := by
-      refine hTW.step fun qa hqa => ?_
-      have hr := hd.rhs hqa
-      simp only [Oracle.rhsWith, decide_eq_true_eq] at hr ⊢
-      intro vs fuel r
-      have := hr vs fuel r
-      simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
-        Inox.Bridge.resolve_empty hO] at this ⊢
-      rw [erase_all_erase_all, erase_erase]
-      by_cases ha : apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r
-      · simp only [ha, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this ⊢
-        exact ⟨this.1, this.2.1, this.2.1⟩
-      · simp [ha]
-    have hfs : O.DetC QEquiv.SQ (.function_has_shape R.program (.Env [] vars) (.ClosureV ps b e)
-        (erase_all As) (erase W)) true := by
-      refine hTW.step fun qa hqa => ?_
-      have ht := hf'.rhs hqa
-      simp only [Oracle.rhsWith, decide_eq_true_eq] at ht ⊢
-      intro vs fuel r
-      have := ht vs fuel r
-      simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
-        Inox.Bridge.resolve_empty hO] at this ⊢
-      simp only [erase_all_erase_all, erase_erase, Bool.or_eq_true,
-        Bool.and_eq_true] at this ⊢
-      rcases this with h1 | ⟨h1, -⟩
-      · exact .inl h1
-      · exact .inr h1
-    simp only [erase]
-    exact hTW.detC (.has_shape R.program (.Env [] vars) (.ClosureV ps b e) _) _
-      (hTW.det_of_rhs hO fun qa hqa => by
-        simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
-        refine ⟨?_, ?_, hqa _ (hTW.detC _ _ hfs)⟩
-        · rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO] at hadm
-          rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO,
-            admitted_erase (u := .FunctionType As W) (by
-            simpa only [erase] using erase_erase (.FunctionType As W))]
-          exact hadm
-        rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_all_empty hO] at hps
-        rw [hps]
-        simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_all_erase_all])
-  | _ => simp at h
-
-/-- `has_type_erase_pi` for shapes. -/
-theorem has_shape_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
-    (hTW : O.TypingWF R.program) {vars : List Binding} {qs : List Param} {W : Ty} {v : Value}
-    (h : O.has_type R.program (.Env [] vars) v (.PiType qs W) = true) :
-    O.has_shape R.program (.Env [] vars) v (erase (.PiType qs W)) = true := by
-  (rw [(hTW.so hO).has_type] at h <;> try twf)
-  cases v with
-  | ClosureV ps b e =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
-    rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_params_empty hO] at hps
-    have hl : ps.length = qs.length := by
-      have := congrArg List.length hps
-      rwa [erase_all_length, resolve_all_length hO, param_types_len, erase_params_types,
-        erase_all_length, param_types_len] at this
-    have hd : O.DetC QEquiv.SQ (.pi_has_type R.program (.Env [] vars) (.ClosureV ps b e) qs W)
-        true := hTW.det hO hf
-    have hf' : O.DetC QEquiv.SQ (.function_has_type R.program (.Env [] vars) (.ClosureV ps b e)
-        (erase_params qs) (erase W)) true := by
-      refine hTW.step fun qa hqa => ?_
-      have hr := hd.rhs hqa
-      simp only [Oracle.rhsWith, decide_eq_true_eq] at hr ⊢
-      intro vs fuel r
-      by_cases ha : apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r
-      · obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) vs (by
-          rw [apply_with_length ha, hl, Inox.Simplified.param_ids_length])
-        have := hr vs fuel r bs
-        simp only [env_types, env_vars, Inox.Bridge.resolve_params_empty hO,
-          Inox.Bridge.resolve_all_empty hO, Inox.Bridge.resolve_empty hO] at this ⊢
-        rw [erase_params_types, erase_all_erase_all, erase_erase]
-        rw [erase_params_types] at this
-        simp only [ha, hbs, and_self, decide_true, Bool.and_true, Bool.not_true,
-          Bool.false_or, Bool.and_eq_true] at this ⊢
-        exact ⟨this.1, this.2.1⟩
-      · simp [ha]
-    have hfs : O.DetC QEquiv.SQ (.function_has_shape R.program (.Env [] vars) (.ClosureV ps b e)
-        (erase_params qs) (erase W)) true := by
-      refine hTW.step fun qa hqa => ?_
-      have ht := hf'.rhs hqa
-      simp only [Oracle.rhsWith, decide_eq_true_eq] at ht ⊢
-      intro vs fuel r
-      have := ht vs fuel r
-      simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
-        Inox.Bridge.resolve_empty hO] at this ⊢
-      simp only [erase_params_types, erase_all_erase_all, erase_erase, Bool.or_eq_true,
-        Bool.and_eq_true] at this ⊢
-      rcases this with h1 | ⟨h1, -⟩
-      · exact .inl h1
-      · exact .inr h1
-    simp only [erase]
-    exact hTW.detC (.has_shape R.program (.Env [] vars) (.ClosureV ps b e) _) _
-      (hTW.det_of_rhs hO fun qa hqa => by
-        simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
-        refine ⟨?_, ?_, hqa _ (hTW.detC _ _ hfs)⟩
-        · rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO] at hadm
-          rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO,
-            admitted_erase (u := .PiType qs W) (by
-            simpa only [erase] using erase_erase (.PiType qs W))]
-          exact hadm
-        rw [hps]
-        simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_params_types,
-          erase_all_erase_all])
-  | _ => simp at h
-
-/-- A closure that Inox gives a type of function values, dependent or not, in an environment
-without types, is of the shape of its erasure in every environment without types, whether the
-functions of the input are partial or total. -/
-theorem has_shape_erase_fn {O : Oracle} (hO : O.Sound) {R : InputRead}
+/-- A closure that Inox gives a type of function values, which may be refined, type checks at its
+erasure, whether the functions of the input are partial or total. -/
+theorem admissible_erase_isFn {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {v : Value}
-    (hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W)
-    (h : O.has_type R.program (.Env [] vars) v T = true) (E : List Binding) :
-    O.has_shape R.program (.Env [] E) v (erase T) = true := by
-  rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩
-  · exact has_shape_erase_env hTW (has_shape_erase_fun hO hTW h)
-  · exact has_shape_erase_env hTW (has_shape_erase_pi hO hTW h)
-
-/-- `has_type_erase_isFn` for shapes, whether the functions of the input are partial or total. -/
-theorem has_shape_erase_isFn {O : Oracle} (hO : O.Sound) {R : InputRead}
-    (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {v : Value}
-    (hT : isFnTy T = true) (h : O.has_type R.program (.Env [] vars) v T = true)
-    (E : List Binding) : O.has_shape R.program (.Env [] E) v (erase T) = true := by
+    (hT : isFnTy T = true) (h : O.has_type R.program (.Env [] vars) v T = true) :
+    admissible O R.program (erase T) v = true := by
   rw [erase_baseTy T]
-  exact has_shape_erase_fn hO hTW (fnShape_baseTy hT) (has_type_base hO hTW T h) E
+  exact admissible_erase_fn hO hTW (fnShape_baseTy hT) (has_type_base hO hTW T h)
 
 /-- A function value is of the erasure of its type in every environment without types where the
-functions of the input are partial, and of its shape in all of them. -/
+functions of the input are partial, and type checks at it. -/
 def ErTy (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
-  ∀ E, (R.total = false → O.has_type R.program (.Env [] E) v (erase T) = true) ∧
-    O.has_shape R.program (.Env [] E) v (erase T) = true
+  (R.total = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) ∧
+    admissible O R.program (erase T) v = true
 
 /-- The function values of the variables of the input, of their types as Inox types them, are
 of the erasure of the types of `vars`, in every environment without types. -/
@@ -361,25 +214,27 @@ theorem erased_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       (O.has_type R.program (Env.Env [] (E0 (R.tyOf x T))) v (R.tyOf x T) = true ∧
         isFnTy (R.tyOf x T) = true) at h
     change isFnTy T = true → ErTy O R T v
-    intro hfT E
+    intro hfT
     unfold InputRead.tyOf at h
     cases hl : R.funTys.lookup x with
     | none =>
       rw [hl, Option.getD_none] at h
       rcases h with h | h
       · rw [h.2.2] at hfT; cases hfT
-      · exact ⟨fun ht => has_type_erase_isFn hO hTW hfT (fun h => by simp [ht] at h) h.1 E, has_shape_erase_isFn hO hTW hfT h.1 E⟩
+      · exact ⟨fun ht E => has_type_erase_isFn hO hTW hfT (fun h => by simp [ht] at h) h.1 E,
+          admissible_erase_isFn hO hTW hfT h.1⟩
     | some T' =>
       rw [hl, Option.getD_some] at h
       simp only [hl] at hx
       have he := Inox.Lowered.tyEq_eq _ _ _ hx
       subst he
       have hfT' : isFnTy T' = true := by rwa [isFnTy_plainTy] at hfT
+      unfold ErTy
       rw [erase_plainTy]
       rcases h with h | h
       · rw [h.2.2] at hfT'; cases hfT'
-      · exact ⟨fun ht => has_type_erase_isFn hO hTW hfT' (fun h => by simp [ht] at h) h.1 E,
-          has_shape_erase_isFn hO hTW hfT' h.1 E⟩
+      · exact ⟨fun ht E => has_type_erase_isFn hO hTW hfT' (fun h => by simp [ht] at h) h.1 E,
+          admissible_erase_isFn hO hTW hfT' h.1⟩
 
 omit [Bridge.FunTyping] in
 theorem isFnTy_of_funPlain {O : Oracle} {R : InputRead} {T : Ty} {v : Value}

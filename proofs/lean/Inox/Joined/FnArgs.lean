@@ -147,22 +147,6 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     cases β
     · simp [hqa.2 _ _ (hTW.detC_of_det hβ)]
     · simp [hqa.2 _ _ (hTW.det_has_type hO (hty qa hqa vs fuel r ha (hO.det hβ)))]
-  have hUe : intOrBool (erase U) = true := by rw [erase_of_intOrBool U hU]; exact hU
-  have hq2 : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
-      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
-      (!qa (.have_shapes R.program (.Env [] E) vs (erase_all Ts)) ||
-        qa (.has_shape R.program (.Env [] E) r (erase U))) = true := by
-    intro qa hqa vs fuel r ha
-    obtain ⟨β, hβ, hβ'⟩ := have_shapes_ib_two (O := O) (P := R.program)
-      (Q := R.program) (env := .Env [] E) (env' := .Env [] E) vs hib
-    cases β
-    · simp [hqa.2 _ _ (hTW.detC_of_det hβ)]
-    · obtain ⟨γ, hγ, hγ'⟩ := det_has_shape_ib_two (O := O) (P := R.program)
-        (Q := R.program) (env := .Env [] E) (env' := .Env [] E) hUe r
-      have := hty qa hqa vs fuel r ha (hO.det hβ')
-      have hγt : γ = true := (hO.det hγ').symm.trans this
-      subst hγt
-      simp [hqa.2 _ _ (hTW.detC_of_det hγ)]
   have hf : O.DetC QEquiv.SQ (.function_has_type R.program (.Env [] E) (.ClosureV ps b e)
       (erase_all Ts) (erase U)) true := by
     refine hTW.step fun qa hqa => ?_
@@ -170,11 +154,10 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     intro vs fuel r
     by_cases ha : apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r
     · have h1 := hq qa hqa vs fuel r ha
-      have h2 := hq2 qa hqa vs fuel r ha
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
         Inox.Bridge.resolve_empty hO]
       rw [erase_all_erase_all, erase_erase]
-      simp only [ha, decide_true, Bool.not_true, Bool.false_or, h1, h2, Bool.and_self]
+      simp only [ha, decide_true, Bool.not_true, Bool.false_or, h1, Bool.and_self]
     · simp [ha]
   exact hTW.up_has_type hO fun qa hqa => by
     simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
@@ -184,70 +167,6 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       hqa (.function_terminates R.program (.Env [] E) (.ClosureV ps b e) (erase_all Ts))
         (term_of_termFn hO hTW hTs hterm), by
       rw [hTW.admitted]; simpa only [env_types] using hadm'⟩
-
-/-- A function value of a type of function values of integer and Boolean parameters and result,
-as `FunPlain` reads it, is of the shape of the type without refinements as Inox types it, in any environment:
-the functions of the input are partial. -/
-theorem has_shape_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {Ts : List Ty} {U : Ty}
-    {x : Value} (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
-    (h : FunPlain O R (.FunctionType Ts U) x) (E : List Binding) :
-    O.has_shape R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
-  obtain ⟨hadm, ⟨ps, b, e, rfl, hpe⟩, happ⟩ := h
-  have hadm' : admissible O R.program (O.resolve [] (erase (.FunctionType Ts U)))
-      (.ClosureV ps b e) = true := by
-    rw [Inox.Bridge.resolve_empty hO, admissible_of_erase (erase_erase _)]; exact hadm
-  simp only [erase] at hadm' ⊢
-  have hty : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
-      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
-      O.have_types R.program (.Env [] E) vs (erase_all Ts) = true →
-      O.has_type R.program (.Env [] E) r (erase U) = true := by
-    intro qa hqa vs fuel r ha hv'
-    have hxs := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hTs hv'
-    have hargs : List.Forall₂ (ArgOf O R) vs Ts :=
-      args_of_ofTy hxs fun T hT => by
-        have := hTs T hT
-        rw [← isFnTy_baseTy]
-        revert this
-        cases baseTy T <;> simp [intOrBool, isFnTy]
-    exact has_type_erase_of_ofTy hO hTW hU (happ vs hargs qa hqa fuel r ha).1
-  have hib : ∀ T ∈ erase_all Ts, intOrBool T = true := by
-    intro T hT
-    obtain ⟨T0, hT0, rfl⟩ := mem_erase_all_inv hT
-    rw [erase_of_intOrBool T0 (hTs T0 hT0)]
-    exact hTs T0 hT0
-  have hUe : intOrBool (erase U) = true := by rw [erase_of_intOrBool U hU]; exact hU
-  have hq2 : ∀ qa : Question → Bool, O.ConsistentC qa → ∀ vs fuel r,
-      apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r →
-      (!qa (.have_shapes R.program (.Env [] E) vs (erase_all Ts)) ||
-        qa (.has_shape R.program (.Env [] E) r (erase U))) = true := by
-    intro qa hqa vs fuel r ha
-    obtain ⟨β, hβ, hβ'⟩ := have_shapes_ib_two (O := O) (P := R.program)
-      (Q := R.program) (env := .Env [] E) (env' := .Env [] E) vs hib
-    cases β
-    · simp [hqa.2 _ _ (hTW.detC_of_det hβ)]
-    · obtain ⟨γ, hγ, hγ'⟩ := det_has_shape_ib_two (O := O) (P := R.program)
-        (Q := R.program) (env := .Env [] E) (env' := .Env [] E) hUe r
-      have := hty qa hqa vs fuel r ha (hO.det hβ')
-      have hγt : γ = true := (hO.det hγ').symm.trans this
-      subst hγt
-      simp [hqa.2 _ _ (hTW.detC_of_det hγ)]
-  have hf : O.DetC QEquiv.SQ (.function_has_shape R.program (.Env [] E) (.ClosureV ps b e)
-      (erase_all Ts) (erase U)) true := by
-    refine hTW.step fun qa hqa => ?_
-    simp only [Oracle.rhsWith, decide_eq_true_eq]
-    intro vs fuel r
-    by_cases ha : apply_with O qa R.program true fuel (.ClosureV ps b e) vs = .Ok r
-    · have h2 := hq2 qa hqa vs fuel r ha
-      simp only [ha, decide_true, Bool.not_true, Bool.false_or]
-      exact h2
-    · simp [ha]
-  exact hTW.detC (.has_shape R.program (.Env [] E) (.ClosureV ps b e)
-      (.FunctionType (erase_all Ts) (erase U))) _ (hTW.det_of_rhs hO fun qa hqa => by
-    simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
-    refine ⟨by rw [hTW.admitted]; simpa only [env_types] using hadm', ?_, hqa _ (hTW.detC _ _ hf)⟩
-    rw [hpe]; simp only [env_types]
-    rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all])
 
 omit [Bridge.FunTyping] in
 theorem intOrBool_baseTy_of_erase :
@@ -290,40 +209,15 @@ theorem has_type_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (
     rw [he.2, erase_of_intOrBool B hB]
     exact hB
 
-/-- `has_shape_of_funPlain` at a type of function values with the same erasure as one of integer
-and Boolean parameters and result. -/
-theorem has_shape_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {T : Ty}
-    {Ts' : List Ty} {U' : Ty} {x : Value}
-    (hT : ∃ As B, T = .FunctionType As B ∧ (∀ A ∈ As, intOrBool (baseTy A) = true) ∧
-      intOrBool (baseTy B) = true)
-    (he : erase (.FunctionType Ts' U') = erase T) (h : FunPlain O R (.FunctionType Ts' U') x)
-    (E : List Binding) :
-    O.has_shape R.program (.Env [] E) x (erase T) = true := by
-  obtain ⟨As, B, rfl, hAs, hB⟩ := hT
-  simp only [erase, Ty.FunctionType.injEq] at he
-  have := has_shape_of_funPlain hO hTW (fun T0 h0 => ?_) ?_ h E
-  · simp only [erase] at this ⊢
-    rw [he.1, he.2] at this
-    exact this
-  · obtain ⟨A, hA, hAe⟩ := mem_erase_all_inv (he.1 ▸ mem_erase_all h0)
-    apply intOrBool_baseTy_of_erase
-    rw [← hAe, erase_of_intOrBool A (hAs A hA)]
-    exact hAs A hA
-  · apply intOrBool_baseTy_of_erase
-    rw [he.2, erase_of_intOrBool B hB]
-    exact hB
-
 /-- A function value of `has_type_of_funPlain_erase` is an argument of the type as `ArgOf` asks. -/
 theorem argOf_fn_of_funPlain_erase {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {T : Ty} {Ts' : List Ty} {U' : Ty} {x : Value}
     (hT : ∃ As B, T = .FunctionType As B ∧ (∀ A ∈ As, intOrBool (baseTy A) = true) ∧
       intOrBool (baseTy B) = true)
-    (he : erase (.FunctionType Ts' U') = erase T) (h : FunPlain O R (.FunctionType Ts' U') x)
-    (E : List Binding) :
-    (R.total = false → O.has_type R.program (.Env [] E) x (erase T) = true) ∧
-      O.has_shape R.program (.Env [] E) x (erase T) = true :=
-  ⟨fun htot => has_type_of_funPlain_erase hO hTW (.inl htot) hT he h E,
-    has_shape_of_funPlain_erase hO hTW hT he h E⟩
+    (he : erase (.FunctionType Ts' U') = erase T) (h : FunPlain O R (.FunctionType Ts' U') x) :
+    (R.total = false → ∀ E, O.has_type R.program (.Env [] E) x (erase T) = true) ∧
+      admissible O R.program (erase T) x = true :=
+  ⟨fun htot E => has_type_of_funPlain_erase hO hTW (.inl htot) hT he h E,
+    (admissible_of_erase ((erase_erase T).trans he.symm)).trans h.1⟩
 
 end Inox.Joined
