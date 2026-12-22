@@ -289,6 +289,27 @@ theorem ok_of_rm {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {
   · cases h
   · cases h
 
+theorem ok_plus_l {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {a b : Expr} {w : Value} (h : fevalA A G O P fuel env (.Plus a b) = .Ok w) :
+    ∃ w, fevalA A G O P fuel env a = .Ok w := by
+  rw [fevalA] at h
+  repeat' (split at h <;> try cases h)
+  all_goals first | exact ⟨_, ‹_›⟩ | exact ok_of_string ‹_›
+
+theorem ok_times_l {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {a b : Expr} {w : Value} (h : fevalA A G O P fuel env (.Times a b) = .Ok w) :
+    ∃ w, fevalA A G O P fuel env a = .Ok w := by
+  rw [fevalA] at h
+  repeat' (split at h <;> try cases h)
+  all_goals first | exact ⟨_, ‹_›⟩ | exact ok_of_string ‹_›
+
+theorem ok_stringconcat_l {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {a b : Expr} {w : Value} (h : fevalA A G O P fuel env (.StringConcat a b) = .Ok w) :
+    ∃ w, fevalA A G O P fuel env a = .Ok w := by
+  rw [fevalA] at h
+  repeat' (split at h <;> try cases h)
+  all_goals first | exact ⟨_, ‹_›⟩ | exact ok_of_string ‹_›
+
 /-- That an operand of a lowered expression that has a value has one, from what the inversion of
 its evaluation gives. -/
 macro "lowok" : tactic => `(tactic| first
@@ -298,7 +319,11 @@ macro "lowok" : tactic => `(tactic| first
   | exact ok_of_string ‹feval_stringA _ _ _ _ _ _ _ = .Ok _›
   | exact ok_of_set ‹feval_setA _ _ _ _ _ _ _ = .Ok _›
   | exact ok_of_bag ‹feval_bagA _ _ _ _ _ _ _ = .Ok _›
-  | exact ok_of_rm ‹feval_rmA _ _ _ _ _ _ _ = .Ok _›)
+  | exact ok_of_rm ‹feval_rmA _ _ _ _ _ _ _ = .Ok _›
+  | exact ok_plus_l ‹_›
+  | exact ok_times_l ‹_›
+  | exact ok_stringconcat_l ‹_›
+  | exact ok_stringconcat_l (ok_of_string ‹feval_stringA _ _ _ _ _ _ (.StringConcat _ _) = .Ok _›).choose_spec)
 
 theorem halts_of {env : Env} {e : Expr} {N : Int} {r : Result Value}
     (h : feval noGraph O Ps N env e = r) (hr : r ≠ .OutOfFuel) : Halts O Ps env e :=
@@ -404,7 +429,18 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
   case lamLet ps a b0 b x c k hl hd args hvar hfr ht =>
     sorry
   case minusZeroNeg a a' ha iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    refine ⟨N0, ?_⟩
+    have hR0 := hN0 N0 (by omega)
+    clear hN0
+    simp only [fevalA, hR0]
+    cases r0 <;> noOOF)
   case eqMapM a a' b b' kk w hk hw ha hb iha ihb =>
     sorry
   case eqKept a a' b b' k hk ha hb iha ihb =>
@@ -1014,13 +1050,101 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
   case notImpl a b a' nb ha hb iha ihb =>
     sorry
   case notGt a a' b b' ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    have hG : fevalA (asmC noGraph O Ps) noGraph O Ps (max N0 N1) env (.GreaterThan a b) ≠ .OutOfFuel := by
+      simp only [fevalA, hR0, hR1]
+      cases r0 <;> cases r1 <;> noOOF
+    simp only [fevalA]
+    split
+    · simp
+    · simp
+    · next hh => rw [feval_boolA_oof] at hh; exact absurd hh hG)
   case notGe a a' b b' ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    have hG : fevalA (asmC noGraph O Ps) noGraph O Ps (max N0 N1) env (.GreaterEquals a b) ≠ .OutOfFuel := by
+      simp only [fevalA, hR0, hR1]
+      cases r0 <;> cases r1 <;> noOOF
+    simp only [fevalA]
+    split
+    · simp
+    · simp
+    · next hh => rw [feval_boolA_oof] at hh; exact absurd hh hG)
   case notLt a a' b b' ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    have hG : fevalA (asmC noGraph O Ps) noGraph O Ps (max N0 N1) env (.LessThan a b) ≠ .OutOfFuel := by
+      simp only [fevalA, hR0, hR1]
+      cases r0 <;> cases r1 <;> noOOF
+    simp only [fevalA]
+    split
+    · simp
+    · simp
+    · next hh => rw [feval_boolA_oof] at hh; exact absurd hh hG)
   case notLe a a' b b' ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    have hG : fevalA (asmC noGraph O Ps) noGraph O Ps (max N0 N1) env (.LessEquals a b) ≠ .OutOfFuel := by
+      simp only [fevalA, hR0, hR1]
+      cases r0 <;> cases r1 <;> noOOF
+    simp only [fevalA]
+    split
+    · simp
+    · simp
+    · next hh => rw [feval_boolA_oof] at hh; exact absurd hh hG)
   case binSigned a a' b b' o ha hb iha ihb =>
     sorry
   case binSignedW a a' b b' w o ha hb iha ihb =>
@@ -1165,9 +1289,43 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
     · cases hv
     · cases hv
   case plusZero a a' b b' ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel] at hv
+    rw [fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    simp only [fevalA, hR0, hR1]
+    cases r0 <;> cases r1 <;> noOOF)
   case timesOne a a' b b' ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel] at hv
+    rw [fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    simp only [fevalA, hR0, hR1]
+    cases r0 <;> cases r1 <;> noOOF)
   case plusZeroId a a' ha iha =>
     sorry
   case ratBin e e' a a' b b' h ho ha hb ih iha ihb =>
@@ -1201,7 +1359,24 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
     simp only [fevalA, hR0, hR1]
     cases r0 <;> cases r1 <;> noOOF)
   case concatNil a a' b b' ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel] at hv
+    rw [fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    simp only [fevalA, hR0, hR1]
+    cases r0 <;> cases r1 <;> noOOF)
   case strLen a a' ha iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
@@ -1239,9 +1414,43 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
     simp only [fevalA, hR0, hR1, hR2]
     cases r0 <;> cases r1 <;> cases r2 <;> noOOF)
   case plusZeroReal a a' b b' d hd ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel] at hv
+    rw [fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    simp only [fevalA, hR0, hR1]
+    cases r0 <;> cases r1 <;> noOOF)
   case timesOneReal a a' b b' d hd ha hb iha ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel] at hv
+    rw [fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' a' = .Ok w := by lowok
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO
+      (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
+    obtain ⟨_, hw1⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' b' = .Ok w := by lowok
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+      (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
+    refine ⟨(max N0 N1), ?_⟩
+    have hR0 := hN0 (max N0 N1) (by omega)
+    clear hN0
+    have hR1 := hN1 (max N0 N1) (by omega)
+    clear hN1
+    simp only [fevalA, hR0, hR1]
+    cases r0 <;> cases r1 <;> noOOF)
   case eq a a' b b' ha hb iha ihb =>
     sorry
   case eqConv a a' b b' k hk ha hb iha ihb =>
