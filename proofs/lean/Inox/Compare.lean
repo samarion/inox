@@ -121,7 +121,7 @@ theorem arg_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
 
 section
 variable (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
-  (ht : S.totalFns = true) {ks : List Kind} {k : Kind} {f f' : Value} {vs vs' : List Value}
+  (ht : S.totalFns = true ∧ S.asms = false) {ks : List Kind} {k : Kind} {f f' : Value} {vs vs' : List Value}
   (hf : Rel O P N R E T0 Ko S (.fn ks k) f f')
   (hv : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) (qa qa' : Question → Bool)
 include hB hSo hF ht hf hv
@@ -144,7 +144,7 @@ theorem apply_fwd {n : Int} {v : Value} (h : apply_with O qa Ps true n f vs = .O
         rw [← Inox.FMono.feval_with] at h
         obtain ⟨v', m, _, hR, e⟩ := (encodes_both (w := true) (A := Inox.FMono.asmW qa Ps)
           (A' := Inox.FMono.asmW qa' P) hB hSo hF (fun _ _ _ _ _ _ h => by cases h)
-          nofun nofun (n - 1).toNat hb fun _ => hcb ht).1
+          nofun (by simp [ht.2]) (n - 1).toNat hb fun _ => hcb ht.1).1
           (Env.Env tys (append_env bs vars)) (Env.Env tys' (append_env bs' vars'))
           (by simpa [env_types] using hTc)
           (fun x kx hx => by
@@ -182,11 +182,11 @@ theorem apply_back {n : Int} {v' : Value} (h : apply_with O qa' P true n f' vs' 
         rw [hp, hbs'] at hbs''
         cases hbs''
         rw [← Inox.FMono.feval_with] at h
-        have hcb := hcb ht
+        have hcb := hcb ht.1
         obtain ⟨v, e⟩ := (encodes_back (w := true) (A := Inox.FMono.asmW qa Ps)
           (A' := Inox.FMono.asmW qa' P) (A2 := Inox.FMono.asmW qa' P) hB hSo hF
-          ⟨fun _ _ _ _ _ _ h => (by cases h), nofun, nofun⟩ (.refl _)
-          ⟨fun _ _ _ _ _ _ _ h => (by cases h), nofun⟩ (n - 1).toNat hb ⟨.inr hcb, fun _ => hcb⟩).1
+          ⟨fun _ _ _ _ _ _ h => (by cases h), by simp [ht.2], nofun⟩ (.refl _)
+          ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [ht.2]⟩ (n - 1).toNat hb ⟨.inr hcb, fun _ => hcb⟩).1
           (Env.Env tys (append_env bs vars)) (Env.Env tys' (append_env bs' vars'))
           (by simpa [env_types] using hTc)
           (fun x kx hx => by
@@ -232,7 +232,7 @@ def SameAt (O : Oracle) (qa : Question → Bool) (Q : Program) (f g : Value) (vs
 open Classical in
 /-- Two functions are equal in the input where their encodings are, where their values are. -/
 theorem fn_sameExt (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) {ks : List Kind} {k : Kind}
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) {ks : List Kind} {k : Kind}
     (ha : S.cmpArgs ks = true)
     (hk : ∀ {a a' b b'}, Rel O P N R E T0 Ko S k a a' → Rel O P N R E T0 Ko S k b b' →
       SameExt O Ps P a a' b b')
@@ -451,8 +451,8 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2)
       cases c <;> cases a <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;>
         exact fun _ _ => rfl
     exact leaf_sameExt hB (l _) (l _) (.prim c a h) hb
-  | bag i t xs c args hxs henc hc ht =>
-    refine leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => ?_) (.bag i t xs c args hxs henc hc ht)
+  | bag i t xs c args hxs henc hc ht hto =>
+    refine leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => ?_) (.bag i t xs c args hxs henc hc ht hto)
       hb
     simp only [Oracle.rhsWith, sort_equality_bag hB.wrap]
   | map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5 =>
