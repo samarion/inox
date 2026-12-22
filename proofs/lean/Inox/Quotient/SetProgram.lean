@@ -262,7 +262,7 @@ theorem oracle_sound : oracle.Sound ∧
     oracle.TypingWF (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) := by
   have h0 : ∀ (t : Ty) (v : Value), (fun (P : Program) (_ : Ty) (_ : Value) => decide (P ≠ prog))
       (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) t v = true := by simp [prog]
-  exact ⟨admitting_sound (fun _ _ _ _ _ => rfl) h0, admitting_typingWF (fun _ _ _ _ _ => rfl) h0⟩
+  exact ⟨admitting_sound fun _ _ _ _ _ => rfl, admitting_typingWF (fun _ _ _ _ _ => rfl) h0⟩
 
 /-- What the theorem asks can be satisfied by a program with bags of sets. -/
 theorem assumption : QuotientAssumption (RepP oracle_sound.1 oracle_sound.2) oracle prog

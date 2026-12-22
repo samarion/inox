@@ -637,7 +637,7 @@ open Classical in
 theorem assumption : QuotientAssumption (TypedRep (CmpArgs E) oracle prog) oracle prog (fieldShapes prog) A vars constraints := by
   have h0 : ∀ (t : Ty) (v : Value), (fun (P : Program) (_ : Ty) (_ : Value) => decide (P ≠ prog))
       (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) t v = true := by simp [prog]
-  exact assumption_of (admitting_sound (fun _ _ _ _ _ => rfl) h0)
+  exact assumption_of (admitting_sound fun _ _ _ _ _ => rfl)
     (admitting_typingWF (fun _ _ _ _ _ => rfl) h0) fun _ _ => by
       simp [oracle, admitting_admits]
 
