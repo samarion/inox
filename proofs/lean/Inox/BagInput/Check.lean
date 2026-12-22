@@ -132,7 +132,8 @@ def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
     let C := coversRead (Inox.Input.readInput certificate (some L.N))
     decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program &&
       sigEmpty C.sig && elemsOk C && ctorsTyOk Re.ctors Re.sorts &&
-      (C.sig.extEq || !R0.extEq) && R0.funTys.isEmpty && Re.funTys.isEmpty &&
+      (C.sig.extEq || !R0.extEq) && (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) &&
+      R0.funTys.isEmpty && Re.funTys.isEmpty &&
       Re.unintTys.isEmpty && varsOk C Re.sorts R0.vars Re.vars C.vars &&
       queriesOk R0.query Re.query C.covered
   | none => false

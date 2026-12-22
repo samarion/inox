@@ -268,7 +268,8 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (hTW : O.TypingWF Re.program) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hsig : sigEmpty C.sig = true) (hel : elemsOk C = true)
-    (hext : (C.sig.extEq || !R0.extEq) = true) :
+    (hext : (C.sig.extEq || !R0.extEq) = true)
+    (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true) :
     ∃ R E, Base O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
   rw [hnames]
@@ -289,7 +290,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     hO hTW hN hP hS hW hoT hoW hQ h12 hSo (calls_same hcs _ _)
     { eq := fun _ _ _ h _ => h.elim, refl := fun _ h => h.elim, symm := fun _ _ h _ _ => h.elim
       trans := fun _ _ _ h _ _ _ _ => h.elim }
-    (fun _ h => h.elim) (fun _ _ h _ _ _ => h.elim)
+    (fun _ h => h.elim) (fun _ _ h _ _ _ => h.elim) (fun _ _ h => h.elim)
     (fun c _ _ h => by simp [hc] at h) (fun c _ _ h => by simp [hc] at h)
     (fun c _ _ h => by simp [hpc] at h) (fun c _ _ h => by simp [hpc] at h)
     (fun f g h => by simp [CSig.sig, hm] at h)
@@ -305,6 +306,15 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (fun i => (ok i).1.1.2)
     (fun i hi => ⟨fun _ => true, ⟨fun c _ _ h => by simp [hc] at h, fun c _ _ h => by simp [hpc] at h⟩,
       by simpa [hi] using (ok i).1.2⟩)
+    (fun ⟨ks, hks⟩ => by
+      have hne : C.sig.cmpArgs.isEmpty = false := by
+        have hks : C.sig.cmpArgs.any (kindsEq ks) = true := hks
+        cases hl : C.sig.cmpArgs with
+        | nil => simp [hl] at hks
+        | cons => rfl
+      simp only [hne, Bool.false_or, beq_iff_eq] at hcmp
+      simp only [InputRead.program, ComparesFns, hcmp])
+    (fun i => Inox.Bridge.resolve_empty hO _)
     (fun i => tyEq_eq (ok i).1.1.1.1.2) (fun i => hnames ▸ (ok i).1.1.1.2)
     (plainSorts_none _) (plainSorts_none _)
     (fun i hi => by
@@ -330,10 +340,10 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
   split at h
   · next L _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hcs⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hcs⟩, hext⟩, hcmp⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
     have hok := coversRead_ok (Inox.Input.readInput certificate (some L.N))
     have hSo := sigOk_sound hok.1
-    obtain ⟨R, E, hB⟩ := base_of (O := O) hO hTW hSo hnames hb hsig hel hext
+    obtain ⟨R, E, hB⟩ := base_of (O := O) hO hTW hSo hnames hb hsig hel hext hcmp
     simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
     obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hcalls⟩ := hsig
     have hT := elems_at hO hel
