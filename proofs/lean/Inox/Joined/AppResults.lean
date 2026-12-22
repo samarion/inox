@@ -42,7 +42,7 @@ function `g` of the link. -/
 def fnKindOk (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (g : Id) : Bool :=
   match L.appTy R g with
   | some (.FunctionType Ts U) => tenv.isEmpty && isFnTy T && (!R.total || totalFnTy T) &&
-      recOk R.ctors R.sorts (.FunctionType Ts U) && tyEq 100 (erase T) (erase (.FunctionType Ts U))
+      tyEq 100 (erase T) (erase (.FunctionType Ts U))
   | _ => false
 
 /-- The kinds of the values of the types of the input that the link takes function values to. -/
@@ -92,12 +92,13 @@ theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List 
   split at h
   · next Ts U hg =>
     simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.or_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨⟨⟨⟨rfl, hT⟩, htot⟩, hr⟩, he⟩ := h
+    obtain ⟨⟨⟨rfl, hT⟩, htot⟩, he⟩ := h
     have ht : ∀ E, O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true := by
       intro E
       rw [← Inox.Lowered.tyEq_eq _ _ _ he]
       exact has_type_erase_isFn hO hTW hT (fun h => htot.resolve_left (by simp [h])) hv E
-    exact ⟨_, hg, funPlain_of_erase hO hTW hr (ht []), fun _ => ht⟩
+    exact ⟨_, hg, funPlain_at hO hTW (by simp only [erase, isArrow]) (ht []) rfl
+      (erase_erase _).symm, fun _ => ht⟩
   · cases h
 
 theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} :
