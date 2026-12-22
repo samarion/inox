@@ -68,7 +68,7 @@ theorem relL_ib {j : Nat} : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ 
       have hxy : x = y := by
         cases T <;> simp only [intOrBool, Bool.false_eq_true] at hT0 <;>
           (cases x <;> simp [valTy, baseV] at ha) <;> (cases y <;> simp [valTy, baseV] at hb) <;>
-          simp_all [canonP]
+          simp_all [canonD]
       subst hxy
       exact ⟨rfl, .cons (ibv_of_baseV hT0 hb') ht⟩
     | _ => simp_all [intOrBool]

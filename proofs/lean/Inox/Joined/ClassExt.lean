@@ -33,7 +33,7 @@ theorem trk_ib {j : Nat} {T : Ty} (hT : intOrBool T = true) {a b : Value}
     have hxy : a = b := by
       cases T <;> simp only [intOrBool, Bool.false_eq_true] at hT <;>
         (cases a <;> simp [valTy, baseV] at ha) <;> (cases b <;> simp [valTy, baseV] at hb) <;>
-        simp_all [canonP]
+        simp_all [canonD]
     subst hxy
     exact ⟨rfl, ibv_of_baseV hT ha'⟩
   | _ => first | simp_all [intOrBool]

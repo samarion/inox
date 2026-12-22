@@ -5,8 +5,8 @@ import Inox.Joined.LamTR
 
 At a first-order type (`foTy`), the semantics compares values without getting stuck, by their
 normal forms (`value_eq_canonD`): sets by their elements and maps by the values that a lookup
-finds, whatever order they list them in. Values with the same normal form up to that order
-(`canonP`) thus compare alike (`canonD_canonP`).
+finds, whatever order they list them in and however often. Related values have the same normal
+form (`tr_fo`).
 -/
 
 namespace Inox.Joined
@@ -64,93 +64,6 @@ theorem sortE_eq_of_perm {es fs : List MapEntry} (hk : (es.map entryKey).Nodup) 
   have ha' := (sortE_perm es).mem_iff.mp ha
   have hb' := h.mem_iff.mpr ((sortE_perm fs).mem_iff.mp hb)
   exact List.inj_on_of_nodup_map hk ha' hb' hka
-
-/-! ## Stable sorting by a key -/
-
-section SortBy
-variable {α : Type} (f : α → Int)
-
-theorem sortBy_perm (l : List α) : (sortBy f l).Perm l := List.mergeSort_perm _ _
-
-theorem sortBy_pairwise (l : List α) : (sortBy f l).Pairwise fun a b => f a ≤ f b := by
-  have := List.pairwise_mergeSort (le := fun a b => decide (f a ≤ f b))
-    (fun a b c h1 h2 => by simp only [decide_eq_true_eq] at *; omega)
-    (fun a b => by simp only [Bool.or_eq_true, decide_eq_true_eq]; omega) l
-  simpa [sortBy] using this
-
-/-- Sorting keeps the order of the values of each key. -/
-theorem filter_sortBy (l : List α) (κ : Int) :
-    (sortBy f l).filter (fun a => decide (f a = κ)) = l.filter (fun a => decide (f a = κ)) := by
-  have hc : (l.filter fun a => decide (f a = κ)).Pairwise fun a b => decide (f a ≤ f b) = true := by
-    refine List.Pairwise.imp_of_mem ?_ (List.pairwise_of_forall (R := fun _ _ => True)
-      (fun _ _ => trivial))
-    intro a b ha hb _
-    simp only [List.mem_filter, decide_eq_true_eq] at ha hb
-    simp [ha.2, hb.2]
-  have hs := List.sublist_mergeSort (le := fun a b => decide (f a ≤ f b))
-    (fun a b c h1 h2 => by simp only [decide_eq_true_eq] at *; omega)
-    (fun a b => by simp only [Bool.or_eq_true, decide_eq_true_eq]; omega) hc List.filter_sublist
-  have hs' := hs.filter (fun a => decide (f a = κ))
-  rw [List.filter_filter] at hs'
-  simp only [Bool.and_self] at hs'
-  refine (hs'.eq_of_length ?_).symm
-  exact ((sortBy_perm f l).filter _).length_eq.symm
-
-theorem eq_of_pairwise_filter : ∀ {l1 l2 : List α}, l1.Pairwise (fun a b => f a ≤ f b) →
-    l2.Pairwise (fun a b => f a ≤ f b) →
-    (∀ κ, l1.filter (fun a => decide (f a = κ)) = l2.filter (fun a => decide (f a = κ))) →
-    l1 = l2
-  | [], [], _, _, _ => rfl
-  | [], b :: l2, _, _, h => by have := h (f b); simp at this
-  | a :: l1, [], _, _, h => by have := h (f a); simp at this
-  | a :: l1, b :: l2, h1, h2, h => by
-    have hab : f a = f b := by
-      have ha : a ∈ b :: l2 := by
-        have hm : a ∈ (a :: l1).filter fun x => decide (f x = f a) := by simp
-        rw [h (f a)] at hm
-        exact (List.mem_filter.mp hm).1
-      have hb : b ∈ a :: l1 := by
-        have hm : b ∈ (b :: l2).filter fun x => decide (f x = f b) := by simp
-        rw [← h (f b)] at hm
-        exact (List.mem_filter.mp hm).1
-      have e1 : f a ≤ f b := by
-        rcases List.mem_cons.mp hb with rfl | hb
-        · exact le_refl _
-        · exact List.rel_of_pairwise_cons h1 hb
-      have e2 : f b ≤ f a := by
-        rcases List.mem_cons.mp ha with rfl | ha
-        · exact le_refl _
-        · exact List.rel_of_pairwise_cons h2 ha
-      omega
-    have heq : a = b := by
-      have := h (f a)
-      simp only [List.filter_cons, decide_true, ite_true, hab] at this
-      exact (List.cons.inj this).1
-    subst heq
-    congr 1
-    refine eq_of_pairwise_filter h1.of_cons h2.of_cons fun κ => ?_
-    have := h κ
-    simp only [List.filter_cons] at this
-    split at this
-    · exact (List.cons.inj this).2
-    · exact this
-
-theorem sortBy_eq_iff {l1 l2 : List α} : sortBy f l1 = sortBy f l2 ↔
-    ∀ κ, l1.filter (fun a => decide (f a = κ)) = l2.filter (fun a => decide (f a = κ)) := by
-  constructor
-  · intro h κ; rw [← filter_sortBy f l1, h, filter_sortBy]
-  · intro h
-    exact eq_of_pairwise_filter f (sortBy_pairwise f l1) (sortBy_pairwise f l2) fun κ => by
-      rw [filter_sortBy, filter_sortBy, h]
-
-theorem sortBy_eq_of_perm {l1 l2 : List α} (hk : (l1.map f).Nodup) (h : l1.Perm l2) :
-    sortBy f l1 = sortBy f l2 := by
-  refine List.Perm.eq_of_pairwise (fun a b ha hb h1 h2 => ?_) (sortBy_pairwise f l1)
-    (sortBy_pairwise f l2) (((sortBy_perm f l1).trans h).trans (sortBy_perm f l2).symm)
-  exact List.inj_on_of_nodup_map hk ((sortBy_perm f l1).mem_iff.mp ha)
-    (h.mem_iff.mpr ((sortBy_perm f l2).mem_iff.mp hb)) (le_antisymm h1 h2)
-
-end SortBy
 
 /-- A constructor with a custom equality belongs to a sort with a custom equality. -/
 theorem sortEq_of_ctorTys {P : Program} {s : Id} {tps : List Ty} {c f : Id} {Fs : List Ty}
@@ -636,176 +549,60 @@ theorem value_eq_canonD (hO : O.SoundRest) {T : Ty} {a b : Value}
 
 end Main
 
-/-! ## Normal forms up to order -/
-
-theorem canonDE_eq_map : ∀ es : List MapEntry,
-    canonDE es = es.map fun e => .MapEntry (canonD (entryKey e)) (canonD (entryVal e))
-  | [] => rfl
-  | .MapEntry k v :: es => by simp [canonDE, entryKey, entryVal, canonDE_eq_map es]
-
-theorem canonDE_perm {es fs : List MapEntry} (h : es.Perm fs) : (canonDE es).Perm (canonDE fs) := by
-  rw [canonDE_eq_map, canonDE_eq_map]; exact h.map _
-
-theorem firstKeys_of_nodup : ∀ {es : List MapEntry}, (es.map entryKey).Nodup → firstKeys es = es
-  | [], _ => rfl
-  | e :: es, h => by
-    simp only [List.map_cons, List.nodup_cons] at h
-    simp only [firstKeys, firstKeys_of_nodup h.2, List.cons.injEq, true_and]
-    refine List.filter_eq_self.mpr fun f hf => ?_
-    simp only [decide_eq_true_eq]
-    intro he; exact h.1 (he ▸ List.mem_map_of_mem hf)
-
-theorem mapNF_perm {es fs : List MapEntry} (hk : (es.map entryKey).Nodup) (h : es.Perm fs)
-    (δ : Value) : (mapNF es δ).Perm (mapNF fs δ) := by
-  have hk' : (fs.map entryKey).Nodup := (h.map entryKey).nodup_iff.mp hk
-  simp only [mapNF, firstKeys_of_nodup hk, firstKeys_of_nodup hk']
-  exact h.filter _
+/-! ## Classes of the equality -/
 
 theorem eqKey_eq_iff {a b : Value} : eqKey a = eqKey b ↔ canonD a = canonD b :=
   ⟨fun h => Inox.Countable.valueCode_inj h, fun h => by simp [eqKey, h]⟩
 
+/-- The value that a lookup finds in the class `κ` of keys. -/
+noncomputable def lookupK (κ : Int) (xs : List MapEntry) (d : Value) : Value :=
+  ((clsE κ xs).head?.map entryVal).getD d
+
+theorem clsE_cons (κ : Int) (x : MapEntry) (es : List MapEntry) :
+    clsE κ (x :: es) = if eqKey (entryKey x) = κ then x :: clsE κ es else clsE κ es := by
+  simp only [clsE, List.filter_cons, decide_eq_true_eq]
+
+theorem lookupK_cons (κ : Int) (x : MapEntry) (es : List MapEntry) (d : Value) :
+    lookupK κ (x :: es) d = if eqKey (entryKey x) = κ then entryVal x else lookupK κ es d := by
+  unfold lookupK; rw [clsE_cons]; split <;> rfl
+
 /-- A lookup in normal forms finds the first entry of the key's class. -/
-theorem lookupC_filter (κ δ : Value) : ∀ es : List MapEntry, lookupC (canonDE es) (canonD κ) δ =
-    ((es.filter fun e => decide (eqKey (entryKey e) = eqKey κ)).head?.map
-      (fun e => canonD (entryVal e))).getD δ
+theorem lookupC_canonDE (κ d : Value) : ∀ es : List MapEntry,
+    lookupC (canonDE es) (canonD κ) (canonD d) = canonD (lookupK (eqKey κ) es d)
   | [] => rfl
   | .MapEntry k v :: es => by
-    simp only [canonDE, lookupC, List.filter_cons, entryKey, entryVal]
-    by_cases hk : canonD k = canonD κ
-    · simp [hk, eqKey_eq_iff.mpr hk]
-    · have : ¬eqKey k = eqKey κ := fun h => hk (eqKey_eq_iff.mp h)
-      simp only [hk, ite_false, this, decide_false, Bool.false_eq_true]
-      exact lookupC_filter κ δ es
+    rw [lookupK_cons]
+    simp only [canonDE, lookupC, entryKey, entryVal, eqKey_eq_iff, lookupC_canonDE κ d es]
+    split <;> rfl
 
-theorem canonDE_keys_canonD (es : List MapEntry) :
-    ∀ κ ∈ (canonDE es).map entryKey, ∃ k, κ = canonD k := by
-  intro κ hκ
-  rw [canonDE_keys] at hκ
-  obtain ⟨k, -, rfl⟩ := List.mem_map.mp hκ
-  exact ⟨k, rfl⟩
+theorem has_closure_canonD : ∀ v : Value, has_closure (canonD v) = has_closure v := by
+  suffices h : ∀ s v, sizeOf v < s → has_closure (canonD v) = has_closure v from
+    fun v => h _ v (Nat.lt_succ_self _)
+  intro s
+  induction s with
+  | zero => intro v h; omega
+  | succ s ih =>
+    have hl : ∀ xs : List Value, (∀ x ∈ xs, sizeOf x < s) →
+        any_has_closure (canonDs xs) = any_has_closure xs := by
+      intro xs
+      induction xs with
+      | nil => intro _; rfl
+      | cons x xs ihs =>
+        intro h
+        simp only [canonDs, any_has_closure]
+        rw [ih x (h x List.mem_cons_self), ihs fun z hz => h z (List.mem_cons_of_mem _ hz)]
+    intro v hs
+    cases v <;> simp only [canonD, has_closure]
+    · rename_i xs
+      simp only [Value.TupleV.sizeOf_spec] at hs
+      exact hl xs fun x hx => by have := List.sizeOf_lt_of_mem hx; omega
+    · rename_i c t xs
+      simp only [Value.ADTV.sizeOf_spec] at hs
+      exact hl xs fun x hx => by have := List.sizeOf_lt_of_mem hx; omega
 
-/-- The entries of a class of keys after dropping lone entries of the value `δ`. -/
-theorem clsE_dropD (δ : Value) (κ : Int) (L : List MapEntry) :
-    clsE κ (dropD δ L) = dropC δ (clsE κ L) := by
-  have h : clsE κ (dropD δ L) =
-      (clsE κ L).filter fun e => !decide ((clsE κ L).length = 1 ∧ entryVal e = δ ∧
-        scalarK (entryKey e) = true) := by
-    unfold dropD clsE
-    rw [List.filter_filter, List.filter_filter]
-    refine List.filter_congr fun e _ => ?_
-    by_cases he : eqKey (entryKey e) = κ <;> simp [he]
-  rw [h]
-  generalize clsE κ L = l
-  match l with
-  | [] => rfl
-  | [x] =>
-    by_cases hx : entryVal x = δ ∧ scalarK (entryKey x) = true
-    · simp [dropC, hx.1, hx.2]
-    · have : (!decide (entryVal x = δ) || !scalarK (entryKey x)) = true := by
-        by_cases h1 : entryVal x = δ
-        · have h2 : scalarK (entryKey x) = false := by simpa [h1] using hx
-          simp [h2]
-        · simp [h1]
-      simp [dropC, ite_eq_right hx, this]
-  | x :: y :: r => simp [dropC]
-
-theorem dropC_of_ne_single {δ : Value} {l : List MapEntry} (h : ∀ x, l ≠ [x]) : dropC δ l = l := by
-  match l with
-  | [] => rfl
-  | [x] => exact absurd rfl (h x)
-  | x :: y :: r => rfl
-
-/-- A lookup in a class finds `δ`'s image whether or not a lone entry of the value `δ` is
-dropped. -/
-theorem head_dropC (δ D : Value) (g : Value → Value) (hg : g δ = D) (l : List MapEntry) :
-    ((dropC δ l).head?.map (fun e => g (entryVal e))).getD D =
-      (l.head?.map (fun e => g (entryVal e))).getD D := by
-  match l with
-  | [] => rfl
-  | [x] =>
-    by_cases hx : entryVal x = δ ∧ scalarK (entryKey x) = true
-    · simp only [dropC, ite_eq_left hx]; simp [hx.1, hg]
-    · simp only [dropC, ite_eq_right hx]
-  | x :: y :: r => rfl
-
-/-- Classes with the same entries once lone entries of `δ` are dropped have the same entries
-after their first. -/
-theorem dropC_tail {δ : Value} : ∀ {l l' : List MapEntry}, dropC δ l = dropC δ l' → l.tail = l'.tail
-  | [], [], _ | [_], [], _ | [], [_], _ | [_], [_], _ => rfl
-  | [], _ :: _ :: _, h => by simp [dropC] at h
-  | _ :: _ :: _, [], h => by simp [dropC] at h
-  | [x], y :: z :: r, h => by
-    simp only [dropC] at h; split at h <;> simp at h
-  | y :: z :: r, [x], h => by
-    simp only [dropC] at h; split at h <;> simp at h
-  | _ :: _ :: _, _ :: _ :: _, h => by simp only [dropC] at h; rw [h]
-
-mutual
-theorem canonD_canonP : ∀ v : Value, canonD (canonP v) = canonD v
-  | .TupleV xs => by simp only [canonP, canonD, canonDs_canonPs]
-  | .ADTV c t xs => by simp only [canonP, canonD, canonDs_canonPs]
-  | .SetV t xs => by
-    simp only [canonP, canonD, Value.SetV.injEq, true_and]
-    refine sortV_eq_of_perm ?_
-    rw [← canonDs_canonPs xs]
-    refine List.Perm.dedup ?_
-    rw [canonDs_eq_map, canonDs_eq_map]
-    exact (sortBy_perm _ _).map _
-  | .MapV k t es d => by
-    have hn : ∀ fs δ, ((firstKeys (canonDE fs)).filter fun e => entryVal e ≠ δ) =
-        mapNF (canonDE fs) δ := fun _ _ => rfl
-    simp only [canonP, canonD, canonD_canonP d, Value.MapV.injEq, true_and, and_true, hn]
-    refine sortE_mapNF_eq.mpr fun κ => ?_
-    rw [← canonDE_canonPE es]
-    by_cases hκ : ∃ k, κ = canonD k
-    · obtain ⟨k, rfl⟩ := hκ
-      rw [lookupC_filter, lookupC_filter, filter_sortBy]
-      change ((clsE (eqKey k) (dropD _ _)).head?.map _).getD _ = ((clsE (eqKey k) _).head?.map _).getD _
-      rw [clsE_dropD]
-      exact head_dropC _ _ canonD (canonD_canonP d) _
-    · have h1 : κ ∉ (canonDE (sortBy (fun e => eqKey (entryKey e))
-          (dropD (canonP d) (canonPE es)))).map entryKey :=
-        fun h => hκ (canonDE_keys_canonD _ κ h)
-      have h2 : κ ∉ (canonDE (canonPE es)).map entryKey :=
-        fun h => hκ (canonDE_keys_canonD _ κ h)
-      rw [lookupC_not_mem h1, lookupC_not_mem h2]
-  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ => by simp [canonP, canonD]
-
-theorem canonDs_canonPs : ∀ xs : List Value, canonDs (canonPs xs) = canonDs xs
-  | [] => rfl
-  | x :: xs => by simp only [canonPs, canonDs, canonD_canonP x, canonDs_canonPs xs]
-
-theorem canonDE_canonPE : ∀ es : List MapEntry, canonDE (canonPE es) = canonDE es
-  | [] => rfl
-  | .MapEntry k v :: es => by
-    simp only [canonPE, canonDE, canonD_canonP k, canonD_canonP v, canonDE_canonPE es]
-end
-
-/-- Values with the same normal form up to order have the same normal form. -/
-theorem canonD_of_canonP {a b : Value} (h : canonP a = canonP b) : canonD a = canonD b := by
-  rw [← canonD_canonP a, h, canonD_canonP]
-
-/-! ## Closures -/
-
-mutual
-theorem has_closure_canonP : ∀ v : Value, has_closure (canonP v) = has_closure v
-  | .TupleV xs => by simp only [canonP, has_closure, any_has_closure_canonPs]
-  | .ADTV c t xs => by simp only [canonP, has_closure, any_has_closure_canonPs]
-  | .SetV _ _ | .MapV _ _ _ _ => by simp [canonP, has_closure]
-  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ => by simp [canonP]
-
-theorem any_has_closure_canonPs : ∀ xs : List Value,
-    any_has_closure (canonPs xs) = any_has_closure xs
-  | [] => rfl
-  | x :: xs => by
-    simp only [canonPs, any_has_closure, has_closure_canonP x, any_has_closure_canonPs xs]
-end
-
-theorem has_closure_of_canonP {a b : Value} (h : canonP a = canonP b) :
+theorem has_closure_of_canonD {a b : Value} (h : canonD a = canonD b) :
     has_closure a = has_closure b := by
-  rw [← has_closure_canonP a, h, has_closure_canonP]
+  rw [← has_closure_canonD a, h, has_closure_canonD]
 
 section NoClosure
 variable {cs : List Constructor} {ss : List ADTSort}
@@ -869,51 +666,25 @@ theorem fo_no_closure {T : Ty} {v : Value} (hT : foTy ss (foSorts cs ss) T = tru
 
 end NoClosure
 
-/-! ## Sets up to the order of the classes of their elements -/
+/-! ## Sets by the classes of their elements -/
 
 /-- The elements of the class `κ` of the equality. -/
 noncomputable def cls (κ : Int) (xs : List Value) : List Value :=
   xs.filter fun x => decide (eqKey x = κ)
 
-/-- Lists with the same elements of each class of the equality, in the same order, up to order. -/
-def ClassEq (xs ys : List Value) : Prop := ∀ κ, canonPs (cls κ xs) = canonPs (cls κ ys)
+/-- Lists with elements of the same classes of the equality. -/
+def ClassEq (xs ys : List Value) : Prop := ∀ κ, cls κ xs = [] ↔ cls κ ys = []
 
-theorem canonPs_eq_map : ∀ xs : List Value, canonPs xs = xs.map canonP
-  | [] => rfl
-  | x :: xs => by simp [canonPs, canonPs_eq_map xs]
-
-theorem eqKey_canonP (v : Value) : eqKey (canonP v) = eqKey v := by
-  simp [eqKey, canonD_canonP]
-
-theorem eqKey_of_canonP {a b : Value} (h : canonP a = canonP b) : eqKey a = eqKey b := by
-  rw [← eqKey_canonP a, h, eqKey_canonP]
-
-theorem filter_canonPs (κ : Int) (xs : List Value) :
-    (canonPs xs).filter (fun y => decide (eqKey y = κ)) = canonPs (cls κ xs) := by
-  simp only [canonPs_eq_map, cls, List.filter_map, Function.comp_def, eqKey_canonP]
-
-theorem canonP_set_iff {t t' : Ty} {xs ys : List Value} :
-    canonP (.SetV t xs) = canonP (.SetV t' ys) ↔ erase t = erase t' ∧ ClassEq xs ys := by
-  simp only [canonP, Value.SetV.injEq, sortBy_eq_iff, filter_canonPs, ClassEq]
+theorem mem_cls {κ : Int} {xs : List Value} {x : Value} : x ∈ cls κ xs ↔ x ∈ xs ∧ eqKey x = κ := by
+  simp [cls]
 
 theorem cls_cons (κ : Int) (v : Value) (xs : List Value) :
     cls κ (v :: xs) = if eqKey v = κ then v :: cls κ xs else cls κ xs := by
   simp only [cls, List.filter_cons, decide_eq_true_eq]
 
-theorem classEq_refl (xs : List Value) : ClassEq xs xs := fun _ => rfl
+theorem classEq_refl (xs : List Value) : ClassEq xs xs := fun _ => Iff.rfl
 
 theorem classEq_symm {xs ys : List Value} (h : ClassEq xs ys) : ClassEq ys xs := fun κ => (h κ).symm
-
-/-- Lists of values with the same normal forms up to order, position by position, have the same
-classes. -/
-theorem classEq_of_forall2 : ∀ {xs ys : List Value},
-    List.Forall₂ (fun x y => canonP x = canonP y) xs ys → ClassEq xs ys
-  | [], [], .nil => classEq_refl []
-  | x :: xs, y :: ys, .cons h t => fun κ => by
-    rw [cls_cons, cls_cons, eqKey_of_canonP h]
-    split
-    · simp only [canonPs, h, classEq_of_forall2 t κ]
-    · exact classEq_of_forall2 t κ
 
 theorem exists_iff_cls {xs : List Value} {v : Value} :
     (∃ x ∈ xs, canonD x = canonD v) ↔ cls (eqKey v) xs ≠ [] := by
@@ -921,40 +692,36 @@ theorem exists_iff_cls {xs : List Value} {v : Value} :
     eqKey_eq_iff]
   exact ⟨fun ⟨x, hx, h⟩ => ⟨x, hx, h⟩, fun ⟨x, hx, h⟩ => ⟨x, hx, h⟩⟩
 
-theorem cls_nil_iff {xs ys : List Value} (h : ClassEq xs ys) (κ : Int) :
-    cls κ xs = [] ↔ cls κ ys = [] := by
-  have := congrArg List.length (h κ)
-  rw [canonPs_eq_map, canonPs_eq_map, List.length_map, List.length_map] at this
-  rw [← List.length_eq_zero_iff, ← List.length_eq_zero_iff, this]
-
 theorem classEq_exists {xs ys : List Value} {v v' : Value} (h : ClassEq xs ys)
-    (hv : eqKey v = eqKey v') :
+    (hv : canonD v = canonD v') :
     (∃ x ∈ xs, canonD x = canonD v) ↔ (∃ y ∈ ys, canonD y = canonD v') := by
-  rw [exists_iff_cls, exists_iff_cls, hv]; exact not_congr (cls_nil_iff h _)
-
-theorem classEq_cons {xs ys : List Value} {v v' : Value} (h : ClassEq xs ys)
-    (hv : canonP v = canonP v') : ClassEq (v :: xs) (v' :: ys) := fun κ => by
-  rw [cls_cons, cls_cons, eqKey_of_canonP hv]
-  split
-  · simp only [canonPs, hv, h κ]
-  · exact h κ
-
-theorem classEq_perm_of {xs ys : List Value} (h : ClassEq xs ys) :
-    (canonPs xs).Perm (canonPs ys) := by
-  have h1 := (sortBy_perm eqKey (canonPs xs)).symm
-  have h2 := sortBy_perm eqKey (canonPs ys)
-  have he : sortBy eqKey (canonPs xs) = sortBy eqKey (canonPs ys) :=
-    ((sortBy_eq_iff eqKey).mpr fun κ => by rw [filter_canonPs, filter_canonPs, h κ])
-  rw [he] at h1
-  exact h1.trans h2
+  rw [exists_iff_cls, exists_iff_cls, eqKey_eq_iff.mpr hv]; exact not_congr (h _)
 
 theorem classEq_mem {xs ys : List Value} (h : ClassEq xs ys) {x : Value} (hx : x ∈ xs) :
-    ∃ y ∈ ys, canonP y = canonP x := by
-  have hm : canonP x ∈ canonPs ys := (classEq_perm_of h).mem_iff.mp
-    (by rw [canonPs_eq_map]; exact List.mem_map_of_mem hx)
-  rw [canonPs_eq_map] at hm
-  obtain ⟨y, hy, he⟩ := List.mem_map.mp hm
-  exact ⟨y, hy, he⟩
+    ∃ y ∈ ys, canonD y = canonD x := (classEq_exists h rfl).mp ⟨x, hx, rfl⟩
+
+/-- Sets are the same for the equality if they have elements of the same classes. -/
+theorem canonD_set_iff {t t' : Ty} {xs ys : List Value} :
+    canonD (.SetV t xs) = canonD (.SetV t' ys) ↔ ClassEq xs ys := by
+  rw [canonD_set_eq]
+  constructor
+  · rintro ⟨h1, h2⟩ κ
+    simp only [List.eq_nil_iff_forall_not_mem, mem_cls]
+    constructor
+    · rintro h y ⟨hy, rfl⟩
+      obtain ⟨x, hx, he⟩ := h2 y hy
+      exact h x ⟨hx, eqKey_eq_iff.mpr he⟩
+    · rintro h x ⟨hx, rfl⟩
+      obtain ⟨y, hy, he⟩ := h1 x hx
+      exact h y ⟨hy, eqKey_eq_iff.mpr he⟩
+  · exact fun h => ⟨fun x hx => classEq_mem h hx, fun y hy => classEq_mem (classEq_symm h) hy⟩
+
+theorem classEq_cons {xs ys : List Value} {v v' : Value} (h : ClassEq xs ys)
+    (hv : canonD v = canonD v') : ClassEq (v :: xs) (v' :: ys) := fun κ => by
+  rw [cls_cons, cls_cons, eqKey_eq_iff.mpr hv]
+  split
+  · simp
+  · exact h κ
 
 section FoSets
 variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {T : Ty}
@@ -1039,9 +806,10 @@ theorem classEq_insert_all {xs ys vs ws r r' : List Value} (hxy : ClassEq xs ys)
     ClassEq r r' := fun κ => by
   rw [hr κ, hr' κ]
   by_cases h : cls κ xs = []
-  · rw [ite_eq_left h, ite_eq_left ((cls_nil_iff hxy κ).mp h), canonPs_eq_map, canonPs_eq_map,
-      List.map_take, List.map_take, ← canonPs_eq_map, ← canonPs_eq_map, hvw κ]
-  · rw [ite_eq_right h, ite_eq_right (fun h' => h ((cls_nil_iff hxy κ).mpr h')), hxy κ]
+  · rw [ite_eq_left h, ite_eq_left ((hxy κ).mp h)]
+    simpa using hvw κ
+  · rw [ite_eq_right h, ite_eq_right (fun h' => h ((hxy κ).mpr h'))]
+    exact hxy κ
 
 theorem set_filter_fo {ys : List Value} (keep : Bool)
     (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) T y = true) : ∀ {xs : List Value},
@@ -1062,120 +830,52 @@ theorem set_filter_fo {ys : List Value} (keep : Bool)
 
 end FoSets
 
-theorem canonPs_eq_iff : ∀ {xs ys : List Value},
-    canonPs xs = canonPs ys ↔ List.Forall₂ (fun x y => canonP x = canonP y) xs ys
-  | [], [] => by simp [canonPs]
-  | [], _ :: _ | _ :: _, [] => by simp [canonPs]
-  | x :: xs, y :: ys => by
-    simp only [canonPs, List.cons.injEq, List.forall₂_cons, canonPs_eq_iff (xs := xs)]
-
-theorem forall2_filter {R : Value → Value → Prop} {p p' : Value → Bool} :
-    ∀ {l l' : List Value}, List.Forall₂ R l l' → (∀ a ∈ l, ∀ b ∈ l', p a = p' b) →
-      List.Forall₂ R (l.filter p) (l'.filter p')
-  | [], [], .nil, _ => .nil
-  | a :: l, b :: l', .cons h t, hp => by
-    have ht := forall2_filter t fun x hx y hy =>
-      hp x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy)
-    rw [List.filter_cons, List.filter_cons, hp a List.mem_cons_self b List.mem_cons_self]
-    split
-    · exact .cons h ht
-    · exact ht
-
-theorem cls_filter (κ : Int) (xs : List Value) (p : Value → Bool) :
-    cls κ (xs.filter p) = (cls κ xs).filter p := by
-  simp only [cls, List.filter_filter, Bool.and_comm]
-
-theorem mem_cls {κ : Int} {xs : List Value} {x : Value} : x ∈ cls κ xs ↔ x ∈ xs ∧ eqKey x = κ := by
-  simp [cls]
-
 theorem classEq_filter {xs xs' ys ys' : List Value} (keep : Bool) (hx : ClassEq xs xs')
     (hy : ClassEq ys ys') :
     ClassEq (xs.filter fun x => decide (∃ y ∈ ys, canonD y = canonD x) == keep)
-      (xs'.filter fun x => decide (∃ y ∈ ys', canonD y = canonD x) == keep) := fun κ => by
-  rw [cls_filter, cls_filter]
-  refine canonPs_eq_iff.mpr (forall2_filter (canonPs_eq_iff.mp (hx κ)) fun a ha b hb => ?_)
-  have hab : eqKey a = eqKey b := (mem_cls.mp ha).2.trans (mem_cls.mp hb).2.symm
-  have he : (∃ y ∈ ys, canonD y = canonD a) ↔ (∃ y ∈ ys', canonD y = canonD b) := by
-    have h1 := classEq_exists hy hab
-    exact h1
-  by_cases h : ∃ y ∈ ys, canonD y = canonD a
-  · simp [h, he.mp h]
-  · have h' : ¬∃ y ∈ ys', canonD y = canonD b := fun h' => h (he.mpr h')
-    simp only [h, h', decide_false]
+      (xs'.filter fun x => decide (∃ y ∈ ys', canonD y = canonD x) == keep) := by
+  have key : ∀ {xs xs' ys ys' : List Value}, ClassEq xs xs' → ClassEq ys ys' → ∀ κ,
+      cls κ (xs.filter fun x => decide (∃ y ∈ ys, canonD y = canonD x) == keep) = [] →
+      cls κ (xs'.filter fun x => decide (∃ y ∈ ys', canonD y = canonD x) == keep) = [] := by
+    intro xs xs' ys ys' hx hy κ h
+    simp only [List.eq_nil_iff_forall_not_mem, mem_cls, List.mem_filter] at h ⊢
+    rintro b ⟨⟨hb, hk⟩, rfl⟩
+    obtain ⟨a, ha, hab⟩ := classEq_mem (classEq_symm hx) hb
+    refine h a ⟨⟨ha, ?_⟩, eqKey_eq_iff.mpr hab⟩
+    rwa [decide_eq_decide.mpr (classEq_exists hy hab)]
+  exact fun κ => ⟨key hx hy κ, key (classEq_symm hx) (classEq_symm hy) κ⟩
 
-/-! ## Maps up to the order of the classes of their keys -/
+/-! ## Maps by the classes of their keys -/
 
+/-- Maps whose lookups find the same values for the equality. -/
+def MapClassEq (d e : Value) (es fs : List MapEntry) : Prop :=
+  ∀ κ, canonD (lookupK κ es d) = canonD (lookupK κ fs e)
 
-/-- Entries with the same entries of each class of keys, in the same order, up to order. -/
-def MapClassEqX (es fs : List MapEntry) : Prop := ∀ κ, canonPE (clsE κ es) = canonPE (clsE κ fs)
+theorem lookupK_nil {κ : Int} {es : List MapEntry} (h : clsE κ es = []) (d : Value) :
+    lookupK κ es d = d := by simp [lookupK, h]
 
-/-- Entries with the same entries of each class of keys, in the same order, up to order and up to
-a lone entry of the default `δ` of a class (`dropC`), which a lookup can't tell from none. -/
-def MapClassEq (δ : Value) (es fs : List MapEntry) : Prop :=
-  ∀ κ, dropC δ (canonPE (clsE κ es)) = dropC δ (canonPE (clsE κ fs))
+theorem exists_of_clsE {κ : Int} {es : List MapEntry} (h : ¬clsE κ es = []) :
+    ∃ e ∈ es, eqKey (entryKey e) = κ := by
+  obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ h
+  exact ⟨e, by simpa [clsE] using he⟩
 
-theorem MapClassEqX.drop {es fs : List MapEntry} (h : MapClassEqX es fs) (δ : Value) :
-    MapClassEq δ es fs := fun κ => by rw [h κ]
-
-theorem canonPE_eq_map : ∀ es : List MapEntry,
-    canonPE es = es.map fun e => .MapEntry (canonP (entryKey e)) (canonP (entryVal e))
-  | [] => rfl
-  | .MapEntry k v :: es => by simp [canonPE, entryKey, entryVal, canonPE_eq_map es]
-
-theorem entryKey_mk (a b : Value) : entryKey (.MapEntry a b) = a := rfl
-theorem entryVal_mk (a b : Value) : entryVal (.MapEntry a b) = b := rfl
-
-theorem filter_canonPE (κ : Int) (es : List MapEntry) :
-    (canonPE es).filter (fun e => decide (eqKey (entryKey e) = κ)) = canonPE (clsE κ es) := by
-  simp only [canonPE_eq_map, clsE, List.filter_map, Function.comp_def, entryKey_mk, eqKey_canonP]
-
-theorem canonPE_tail (es : List MapEntry) : canonPE es.tail = (canonPE es).tail := by
-  cases es with
-  | nil => rfl
-  | cons e es => cases e; rfl
-
-theorem clsE_canonPE (κ : Int) (es : List MapEntry) : clsE κ (canonPE es) = canonPE (clsE κ es) :=
-  filter_canonPE κ es
-
-theorem canonP_map_iff {k t k' t' : Ty} {es fs : List MapEntry} {d e : Value} :
-    canonP (.MapV k t es d) = canonP (.MapV k' t' fs e) ↔
-      erase k = erase k' ∧ erase t = erase t' ∧ MapClassEq (canonP d) es fs ∧ canonP d = canonP e := by
-  simp only [canonP, Value.MapV.injEq, sortBy_eq_iff]
+/-- Maps are the same for the equality if their lookups find the same values. -/
+theorem canonD_map_iff {k t k' t' : Ty} {es fs : List MapEntry} {d e : Value} :
+    canonD (.MapV k t es d) = canonD (.MapV k' t' fs e) ↔
+      canonD d = canonD e ∧ MapClassEq d e es fs := by
+  rw [canonD_map_eq]
+  simp only [lookupC_canonDE]
   constructor
-  · rintro ⟨hk, ht, hs, hd⟩
-    refine ⟨hk, ht, fun κ => ?_, hd⟩
-    have h1 := hs κ
-    rw [← hd] at h1
-    change clsE κ _ = clsE κ _ at h1
-    rwa [clsE_dropD, clsE_dropD, clsE_canonPE, clsE_canonPE] at h1
-  · rintro ⟨hk, ht, hc, hd⟩
-    refine ⟨hk, ht, fun κ => ?_, hd⟩
-    change clsE κ _ = clsE κ _
-    rw [← hd, clsE_dropD, clsE_dropD, clsE_canonPE, clsE_canonPE]
-    exact hc κ
-
-theorem clsE_cons (κ : Int) (x : MapEntry) (es : List MapEntry) :
-    clsE κ (x :: es) = if eqKey (entryKey x) = κ then x :: clsE κ es else clsE κ es := by
-  simp only [clsE, List.filter_cons, decide_eq_true_eq]
-
-theorem canonPE_eq_iff : ∀ {es fs : List MapEntry},
-    canonPE es = canonPE fs ↔ List.Forall₂ (fun x y => canonP (entryKey x) = canonP (entryKey y) ∧
-      canonP (entryVal x) = canonP (entryVal y)) es fs
-  | [], [] => by simp [canonPE]
-  | [], _ :: _ | _ :: _, [] => by simp [canonPE_eq_map]
-  | .MapEntry a b :: es, .MapEntry c d :: fs => by
-    simp only [canonPE, List.cons.injEq, MapEntry.MapEntry.injEq, List.forall₂_cons, entryKey,
-      entryVal, canonPE_eq_iff (es := es)]
-
-theorem mapClassEq_of_forall2 : ∀ {es fs : List MapEntry},
-    List.Forall₂ (fun x y => canonP (entryKey x) = canonP (entryKey y) ∧
-      canonP (entryVal x) = canonP (entryVal y)) es fs → MapClassEqX es fs
-  | [], [], .nil => fun _ => rfl
-  | x :: es, y :: fs, .cons h t => fun κ => by
-    rw [clsE_cons, clsE_cons, eqKey_of_canonP h.1]
-    split
-    · exact canonPE_eq_iff.mpr (.cons h (canonPE_eq_iff.mp (mapClassEq_of_forall2 t κ)))
-    · exact mapClassEq_of_forall2 t κ
+  · rintro ⟨hd, h1, h2⟩
+    refine ⟨hd, fun κ => ?_⟩
+    by_cases hx : clsE κ es = []
+    · by_cases hy : clsE κ fs = []
+      · rw [lookupK_nil hx, lookupK_nil hy, hd]
+      · obtain ⟨y, hm, rfl⟩ := exists_of_clsE hy
+        exact (h2 y hm).symm
+    · obtain ⟨x, hm, rfl⟩ := exists_of_clsE hx
+      exact h1 x hm
+  · exact fun ⟨hd, h⟩ => ⟨hd, fun x _ => h _, fun y _ => (h _).symm⟩
 
 section FoMaps
 variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {K : Ty}
@@ -1245,57 +945,26 @@ theorem map_remove_fo {k : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ 
 
 end FoMaps
 
-theorem mapClassEq_remove {δ : Value} {es fs r r' : List MapEntry} {k k' : Value}
-    (h : MapClassEq δ es fs) (hk : eqKey k = eqKey k')
-    (hr : ∀ κ, clsE κ r = if κ = eqKey k then (clsE κ es).tail else clsE κ es)
-    (hr' : ∀ κ, clsE κ r' = if κ = eqKey k' then (clsE κ fs).tail else clsE κ fs) :
-    MapClassEq δ r r' ∧ canonPE (clsE (eqKey k) r) = canonPE (clsE (eqKey k) r') := by
-  have ht : canonPE (clsE (eqKey k) es).tail = canonPE (clsE (eqKey k) fs).tail := by
-    rw [canonPE_tail, canonPE_tail]; exact dropC_tail (h _)
-  refine ⟨fun κ => ?_, ?_⟩
-  · rw [hr κ, hr' κ, ← hk]
-    split
-    · rename_i hκ; subst hκ; rw [ht]
-    · exact h κ
-  · rw [hr, hr', ← hk, ite_eq_left rfl, ite_eq_left rfl, ht]
-
-theorem mapClassEq_cons {δ : Value} {es fs : List MapEntry} {x y : MapEntry} (h : MapClassEq δ es fs)
-    (hx : canonPE (clsE (eqKey (entryKey x)) es) = canonPE (clsE (eqKey (entryKey x)) fs))
-    (hk : canonP (entryKey x) = canonP (entryKey y)) (hv : canonP (entryVal x) = canonP (entryVal y)) :
-    MapClassEq δ (x :: es) (y :: fs) := fun κ => by
-  rw [clsE_cons, clsE_cons, ← eqKey_of_canonP hk]
+theorem mapClassEq_put {d e : Value} {es fs r r' : List MapEntry} {x y : MapEntry}
+    (h : MapClassEq d e es fs) (hk : canonD (entryKey x) = canonD (entryKey y))
+    (hv : canonD (entryVal x) = canonD (entryVal y))
+    (hr : ∀ κ, clsE κ r = if κ = eqKey (entryKey x) then (clsE κ es).tail else clsE κ es)
+    (hr' : ∀ κ, clsE κ r' = if κ = eqKey (entryKey y) then (clsE κ fs).tail else clsE κ fs) :
+    MapClassEq d e (x :: r) (y :: r') := fun κ => by
+  rw [lookupK_cons, lookupK_cons, ← eqKey_eq_iff.mpr hk]
   split
-  · rename_i hκ; subst hκ
-    rw [canonPE_eq_iff.mpr (.cons ⟨hk, hv⟩ (canonPE_eq_iff.mp hx))]
-  · exact h κ
-
-/-- The value that a lookup finds in a class, in normal form. -/
-theorem canonP_head (l : List MapEntry) (d : Value) :
-    canonP ((l.head?.map entryVal).getD d) = ((canonPE l).head?.map entryVal).getD (canonP d) := by
-  cases l with
-  | nil => rfl
-  | cons e l => cases e; rfl
-
-/-- Lookups in maps with the same entries of each class find values with the same normal forms
-up to order. -/
-theorem lookup_mapClassEq {es fs : List MapEntry} {d e : Value} (h : MapClassEq (canonP d) es fs)
-    (κ : Int) (hd : canonP d = canonP e) :
-    canonP (((clsE κ es).head?.map entryVal).getD d) = canonP (((clsE κ fs).head?.map entryVal).getD e) := by
-  rw [canonP_head, canonP_head, ← hd]
-  have h1 := head_dropC (canonP d) (canonP d) id rfl (canonPE (clsE κ es))
-  have h2 := head_dropC (canonP d) (canonP d) id rfl (canonPE (clsE κ fs))
-  simp only [id] at h1 h2
-  rw [← h1, ← h2, h κ]
+  · exact hv
+  · rename_i hκ
+    have hκ' : κ ≠ eqKey (entryKey x) := fun h => hκ h.symm
+    have := h κ
+    unfold lookupK at this ⊢
+    rwa [hr κ, hr' κ, ← eqKey_eq_iff.mpr hk, ite_eq_right hκ', ite_eq_right hκ']
 
 /-! ## Merges of maps -/
 
 /-- The entries whose keys are not in `ks`. -/
 noncomputable def withoutC (ks : List Value) (es : List MapEntry) : List MapEntry :=
   es.filter fun e => !decide (∃ x ∈ ks, canonD x = canonD (entryKey e))
-
-/-- The value that a lookup finds in the class `κ` of keys. -/
-noncomputable def lookupK (κ : Int) (xs : List MapEntry) (d : Value) : Value :=
-  ((clsE κ xs).head?.map entryVal).getD d
 
 /-- The entries of the class `κ` after putting the keys `ks` of that class with their values in
 `xs`, starting from the entries `A` of that class. -/
@@ -1323,28 +992,21 @@ theorem clsE_without (κ : Int) (ks : List Value) (es : List MapEntry) :
       simp only [Bool.not_eq_true', decide_eq_false_iff_not, not_not]
       exact (hp e he).mpr h
 
-theorem mapClassEq_without {δ : Value} {es fs : List MapEntry} {ks ks' : List Value}
-    (h : MapClassEq δ es fs) (hk : ClassEq ks ks') :
-    MapClassEq δ (withoutC ks es) (withoutC ks' fs) := fun κ => by
-  rw [clsE_without, clsE_without]
-  by_cases hc : cls κ ks = []
-  · rw [ite_eq_left hc, ite_eq_left ((cls_nil_iff hk κ).mp hc)]; exact h κ
-  · rw [ite_eq_right hc, ite_eq_right (fun h' => hc ((cls_nil_iff hk κ).mpr h'))]
+/-- A lookup after putting keys of a class finds their value, if there are any. -/
+theorem head_takeK (κ : Int) (xs : List MapEntry) (d : Value) : ∀ (ks : List Value) (A : List MapEntry),
+    (takeK κ xs d A ks).head?.map entryVal =
+      if ks = [] then A.head?.map entryVal else some (lookupK κ xs d)
+  | [], _ => rfl
+  | k :: ks, A => by
+    simp only [takeK, reduceCtorEq, ite_false, head_takeK κ xs d ks]
+    split <;> rfl
 
-theorem takeK_congr {δ : Value} {κ : Int} {xs xs' : List MapEntry} {d d' : Value}
-    (hl : canonP (lookupK κ xs d) = canonP (lookupK κ xs' d')) :
-    ∀ {ks ks' : List Value} {A A' : List MapEntry}, canonPs ks = canonPs ks' →
-      dropC δ (canonPE A) = dropC δ (canonPE A') →
-      dropC δ (canonPE (takeK κ xs d A ks)) = dropC δ (canonPE (takeK κ xs' d' A' ks'))
-  | [], [], _, _, _, hA => hA
-  | [], _ :: _, _, _, h, _ | _ :: _, [], _, _, h, _ => by simp [canonPs] at h
-  | k :: ks, k' :: ks', A, A', h, hA => by
-    simp only [canonPs, List.cons.injEq] at h
-    simp only [takeK]
-    refine takeK_congr hl h.2 ?_
-    have ht : canonPE A.tail = canonPE A'.tail := by
-      rw [canonPE_tail, canonPE_tail]; exact dropC_tail hA
-    simp only [canonPE, h.1, hl, ht]
+/-- The entries of a class after putting its keys in a map without them: one, if there are any. -/
+theorem takeK_nil (κ : Int) (xs : List MapEntry) (d : Value) : ∀ (ks : List Value) (hk : ks ≠ [])
+    (A : List MapEntry), takeK κ xs d A ks = .MapEntry (ks.getLast hk) (lookupK κ xs d) :: A.tail
+  | [k], _, A => rfl
+  | k :: k' :: ks, _, A => by
+    rw [takeK, takeK_nil κ xs d (k' :: ks) (by simp)]; rfl
 
 section FoMerge
 variable {O : Oracle} {P : Program} (hO : O.SoundRest) {n : Int} {K : Ty}
@@ -1419,13 +1081,25 @@ theorem map_take_fuel {xs : List MapEntry} {d : Value} {m : Int}
 
 end FoMerge
 
-theorem mapClassEq_take {δ : Value} {xs xs' acc acc' r r' : List MapEntry} {ks ks' : List Value}
-    {d d' : Value} (hx : MapClassEq (canonP d) xs xs') (hd : canonP d = canonP d') (hk : ClassEq ks ks')
-    (ha : MapClassEq δ acc acc')
-    (hr : ∀ κ, clsE κ r = takeK κ xs d (clsE κ acc) (cls κ ks))
-    (hr' : ∀ κ, clsE κ r' = takeK κ xs' d' (clsE κ acc') (cls κ ks')) : MapClassEq δ r r' := fun κ => by
-  rw [hr κ, hr' κ]
-  exact takeK_congr (lookup_mapClassEq hx κ hd) (hk κ) (ha κ)
+theorem mapClassEq_take {δ δ' : Value} {xs xs' ys ys' r r' : List MapEntry} {ks ks' : List Value}
+    {d d' : Value} (hx : MapClassEq d d' xs xs') (hy : MapClassEq δ δ' ys ys') (hk : ClassEq ks ks')
+    (hr : ∀ κ, clsE κ r = takeK κ xs d (clsE κ (withoutC ks ys)) (cls κ ks))
+    (hr' : ∀ κ, clsE κ r' = takeK κ xs' d' (clsE κ (withoutC ks' ys')) (cls κ ks')) :
+    MapClassEq δ δ' r r' := fun κ => by
+  have hyκ := hy κ
+  unfold lookupK at hyκ ⊢
+  rw [hr κ, hr' κ, head_takeK, head_takeK, clsE_without, clsE_without]
+  by_cases h : cls κ ks = []
+  · simpa only [ite_eq_left h, ite_eq_left ((hk κ).mp h)] using hyκ
+  · simpa only [ite_eq_right h, ite_eq_right (fun h' => h ((hk κ).mpr h')), Option.getD_some]
+      using hx κ
+
+/-- The value that a lookup finds in a class, in normal form. -/
+theorem canonD_head (l : List MapEntry) (d : Value) :
+    canonD ((l.head?.map entryVal).getD d) = ((canonDE l).head?.map entryVal).getD (canonD d) := by
+  cases l with
+  | nil => rfl
+  | cons e l => cases e; rfl
 
 /-! ## Related values of first-order types -/
 
@@ -1433,42 +1107,44 @@ section
 variable {O : Oracle} {P : Program}
 
 mutual
-/-- At a first-order type, related values have the same normal form up to order. -/
+/-- At a first-order type, related values are the same for the equality. -/
 theorem tr_fo : ∀ {T : Ty} {a b : Value}, TR O P T a b →
-    foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonP a = canonP b
+    foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonD a = canonD b
   | _, _, _, .base _, _ => rfl
-  | _, _, _, .tuple h, hT => by simp only [canonP]; rw [trl_fo h (by simpa only [foTy] using hT)]
-  | _, _, _, .adt hF h _ _, hT => by simp only [canonP]; rw [trl_fo h (ctorTys_foTys hF hT)]
-  | _, _, _, .set h _, hT => by simp only [canonP]; rw [tre_fo h (by simpa only [foTy] using hT)]
+  | _, _, _, .tuple h, hT => by simp only [canonD]; rw [trl_fo h (by simpa only [foTy] using hT)]
+  | _, _, _, .adt hF h _ _, hT => by simp only [canonD]; rw [trl_fo h (ctorTys_foTys hF hT)]
+  | _, _, _, .set h _, hT => by simp only [canonD]; rw [tre_fo h (by simpa only [foTy] using hT)]
   | _, _, _, .map h hd _, hT => by
     simp only [foTy, Bool.and_eq_true] at hT
-    simp only [canonP]; rw [trm_fo h hT.1 hT.2, tr_fo hd hT.2]
+    simp only [canonD]; rw [trm_fo h hT.1 hT.2, tr_fo hd hT.2]
   | _, _, _, .refine h, hT => tr_fo h (by simpa only [foTy] using hT)
   | _, _, _, .perm _ _ _ h, _ => h
   | _, _, _, .mapS _ h hd _, hT => by
     simp only [foTy, Bool.and_eq_true] at hT
-    exact canonP_map_iff.mpr ⟨rfl, rfl, fun κ => by rw [trm_fo (h κ) hT.1 hT.2], tr_fo hd hT.2⟩
+    exact canonD_map_iff.mpr ⟨tr_fo hd hT.2, fun κ => by
+      unfold lookupK
+      rw [canonD_head, canonD_head, trm_fo (h κ) hT.1 hT.2, tr_fo hd hT.2]⟩
   | _, _, _, .bag _, hT | _, _, _, .fo .., hT | _, _, _, .clo .., hT | _, _, _, .prop .., hT => by
     simp [foTy] at hT
 
 theorem trl_fo : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
-    foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true → canonPs xs = canonPs ys
+    foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true → canonDs xs = canonDs ys
   | _, _, _, .nil, _ => rfl
   | _, _, _, .cons h t, hT => by
     simp only [foTys, Bool.and_eq_true] at hT
-    simp only [canonPs]; rw [tr_fo h hT.1, trl_fo t hT.2]
+    simp only [canonDs]; rw [tr_fo h hT.1, trl_fo t hT.2]
 
 theorem tre_fo : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
-    foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonPs xs = canonPs ys
+    foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonDs xs = canonDs ys
   | _, _, _, .nil, _ => rfl
-  | _, _, _, .cons h t, hT => by simp only [canonPs]; rw [tr_fo h hT, tre_fo t hT]
+  | _, _, _, .cons h t, hT => by simp only [canonDs]; rw [tr_fo h hT, tre_fo t hT]
 
 theorem trm_fo : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true →
-    foTy (pSs P) (foSorts (pCs P) (pSs P)) V = true → canonPE xs = canonPE ys
+    foTy (pSs P) (foSorts (pCs P) (pSs P)) V = true → canonDE xs = canonDE ys
   | _, _, _, _, .nil, _, _ => rfl
   | _, _, _, _, .cons h hv t, hK, hV => by
-    simp only [canonPE]; rw [tr_fo h hK, tr_fo hv hV, trm_fo t hK hV]
+    simp only [canonDE]; rw [tr_fo h hK, tr_fo hv hV, trm_fo t hK hV]
 end
 
 end
