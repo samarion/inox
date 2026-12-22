@@ -2508,9 +2508,9 @@ theorem args_of_has_fn {O : Oracle} {L : Link} {R : InputRead} {r : TermSteps}
       true)
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) :
     ∀ {Ts : List Ty} {xs : List Value},
-      (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
+      (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨ fnArg L.fg T = true ∨
         fnArg (L.cg R) T = true) →
-      Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ L.fg (L.cg R)))) (.TupleV xs) →
+      Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)))) (.TupleV xs) →
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
         List.Forall₂ (ArgT O R (L.argTyped R)) xs Ts
   | [], [], _, _ => ⟨.nil, .nil⟩
@@ -2579,16 +2579,16 @@ theorem argCase {L : Link} {R : InputRead} {r : TermSteps}
     (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) =
       true)
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) {T : Ty}
-    (hT : ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
+    (hT : argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨ fnArg L.fg T = true ∨
       fnArg (L.cg R) T = true) :
     (∃ As B h, T = .FunctionType As B ∧
-      (paramKind L.τ L.fg (L.cg R) T = .code h ∨ ∃ n, paramKind L.τ L.fg (L.cg R) T = .fn h n) ∧
+      (paramKind L.τ (L.elemData R) L.fg (L.cg R) T = .code h ∨ ∃ n, paramKind L.τ (L.elemData R) L.fg (L.cg R) T = .fn h n) ∧
       erase (L.dTy R h) = erase T) ∨ setArg T = true ∨
       ∀ x, OfTy R.ctors R.sorts T x → CloFree x := by
   have viaFg : ∀ As B g, fnTyGraph L.fg (.FunctionType As B) = some g →
       ∃ As' B' h, Ty.FunctionType As B = .FunctionType As' B' ∧
-        (paramKind L.τ L.fg (L.cg R) (.FunctionType As B) = .code h ∨
-          ∃ n, paramKind L.τ L.fg (L.cg R) (.FunctionType As B) = .fn h n) ∧
+        (paramKind L.τ (L.elemData R) L.fg (L.cg R) (.FunctionType As B) = .code h ∨
+          ∃ n, paramKind L.τ (L.elemData R) L.fg (L.cg R) (.FunctionType As B) = .fn h n) ∧
         erase (L.dTy R h) = erase (.FunctionType As B) := by
     intro As B g hg
     obtain ⟨T', hT', he, -⟩ := fnTyGraph_gt hgt hg
@@ -3791,7 +3791,7 @@ def dispOk (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (n : Nat) (s : Si
     match s.params.map Prod.snd, L.appTy R h with
     | .FunctionType As B :: As', some (.FunctionType _ U) =>
       As.length == n && As'.length == n && (B matches .IntegerType) &&
-        resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B
+        resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U B
     | _, _ => false
 
 /-- The refinements of the results of the applications of the variables of function values
@@ -4167,7 +4167,7 @@ graph `h` gives values of type `B` when it is the graph of the applications of a
 variable whose lowered result type `resOk` takes to `B`. The typing of function values that the
 link theorem picks (`mkTyping`) types the closures that call these graphs. -/
 def linkHs (R : InputRead) (r : TermSteps) (L : Link) (_As : List Ty) (B : Ty) (h : Id) : Prop :=
-  ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B = true
+  ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U B = true
 
 theorem withRefs_appRefs {R : InputRead} {r : TermSteps} (L : Link) :
     (L.withRefs R r).appRefs R r = L.appRefs R r := rfl
@@ -4773,8 +4773,8 @@ theorem eq_of_nodup_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.m
 /-- The parameters of a function variable: of `ArgL`, or, where the results are not codes, of `ArgL` or `fnArg` (of typed function values
 or of codes). -/
 def ArgsL (L : Link) (R : InputRead) (g : Id) (Ts : List Ty) : Prop :=
-  (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T) ∨
-    ((∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
+  (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true) ∨
+    ((∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨ fnArg L.fg T = true ∨
       fnArg (L.cg R) T = true) ∧
       L.resCode g = none)
 
@@ -4806,12 +4806,12 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       (∀ p ∈ L.φ, p.2 ≠ g) ∧
       (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
       ((∃ s ∈ freeSigs r, s.name = g ∧
-        (L.resCode g = none → resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true) ∧
+        (L.resCode g = none → resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret = true) ∧
         (∀ g0, L.resCode g = some g0 → s.ret = .IntegerType) ∧ ∃ Ts',
         s.params.map Prod.snd = .IntegerType :: Ts' ∧
           ∀ T ∈ Ts', qArg (plainDatas (dataOf r)) T = true) ∨
         (∀ s ∈ freeSigs r, s.name ≠ g) ∧ L.resCode g = none ∧
-          resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U U = true) := by
+          resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U U = true) := by
   unfold appCheck at h
   split at h
   · next T T' hx hg =>
@@ -4850,7 +4850,7 @@ theorem appCheckT_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       (∀ p ∈ L.φ, p.2 ≠ g) ∧
       (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
       (∀ s ∈ sigsR r, s.name ≠ g) ∧ L.resCode g = none ∧ L.fnT.lookup g = some Ts.length ∧
-      ∃ s ∈ freeSigs r, s.app = true ∧ resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true ∧ ∃ As,
+      ∃ s ∈ freeSigs r, s.app = true ∧ resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret = true ∧ ∃ As,
         s.params.map Prod.snd = .FunctionType As s.ret :: As ∧ As.length = Ts.length ∧
           ∀ T ∈ As, plainQField (plainDatas (dataOf r)) T = true ∨
             ∃ As' B', T = .FunctionType As' B' := by
@@ -4893,7 +4893,7 @@ theorem appCheckL_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       (∀ e ∈ r.equations, (sigOf e).name ≠ g) ∧
       (∀ p ∈ L.φ, p.2 ≠ g) ∧
       (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
-      (L.resCode g = none → ∃ T', resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U T' = true) := by
+      (L.resCode g = none → ∃ T', resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U T' = true) := by
   unfold appCheckL at h
   split at h
   · obtain ⟨Ts, U, h1, h2, h3, h4, h5, h6, h7, -, -, -, s, -, -, hr, -⟩ := appCheckT_spec h
@@ -4929,12 +4929,12 @@ theorem rappCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
     (h : rappCheck R r L x g = true) : ∃ Ts0 Ts U,
       L.xTy R x = some (.FunctionType Ts0 (.FunctionType Ts U)) ∧
       L.appTy R g = some (.FunctionType Ts U) ∧
-      (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg (L.cg R) T = true) ∧
+      (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨ fnArg (L.cg R) T = true) ∧
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
       (∀ e ∈ r.equations, (sigOf e).name ≠ g) ∧
       (∀ p ∈ L.φ, p.2 ≠ g) ∧ (∀ p ∈ L.ψ, p.2 ≠ g) ∧
       (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
-      ∃ s ∈ freeSigs r, s.name = g ∧ resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true ∧ ∃ Ts',
+      ∃ s ∈ freeSigs r, s.name = g ∧ resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret = true ∧ ∃ Ts',
         s.params.map Prod.snd = .IntegerType :: Ts' ∧
           ∀ T ∈ Ts', qArg (plainDatas (dataOf r)) T = true := by
   unfold rappCheck at h
@@ -5450,7 +5450,7 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
         Option.some.injEq, Prod.mk.injEq] at hk hks
       obtain ⟨rfl, rfl⟩ := hk
       obtain ⟨-, rfl⟩ := hks
-      have hTs0 : ∀ T ∈ Ts0, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
+      have hTs0 : ∀ T ∈ Ts0, argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨ fnArg L.fg T = true ∨
           fnArg (L.cg R) T = true := by
         rcases hArgs with h | h
         · exact fun T hT => .inl (h T hT)
@@ -7203,9 +7203,9 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   have cls : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) =
         true →
-      (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
+      (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨ fnArg L.fg T = true ∨
         fnArg (L.cg R) T = true) →
-      (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s = true) →
+      (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s = true) →
       Has (L.sig R).kinds (CodeTy O R L) k v ∧
         ∃ v', VK (L.sig R).ctors (codesT cd) k v v' (linkCT cd R L) ∧ ∃ gg,
           appGraph cd O R L (codesT cd) (dataOf r) g' = some gg ∧ gg (.IntV j :: xs') = .Ok v' := by
@@ -7232,14 +7232,14 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   have plain : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) =
         true →
-      (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T) →
-      (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s = true) →
+      (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true) →
+      (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s = true) →
       Has (L.sig R).kinds (CodeTy O R L) k v ∧
         ∃ v', VK (L.sig R).ctors (codesT cd) k v v' (linkCT cd R L) ∧ ∃ gg,
           appGraph cd O R L (codesT cd) (dataOf r) g' = some gg ∧ gg (.IntV j :: xs') = .Ok v' :=
     fun Ts U hTU hrc hS hTs hU => cls Ts U hTU hrc hS (fun T h => .inl (hTs T h)) hU
   have hib : ∀ Ts : List Ty, (∀ T ∈ Ts, intOrBool T = true) → ∀ T ∈ Ts,
-      ArgL (L.plainSorts R) (L.instTargs R) L.τ T := by
+      argL (L.plainSorts R) (L.instTargs R) L.τ T = true := by
     intro Ts h T hT
     have := h T hT
     cases T <;> simp [intOrBool, plainField, ArgL] at this ⊢
@@ -7340,7 +7340,7 @@ theorem appTy_args {R : InputRead} {r : TermSteps} {L : Link}
     {g : Id} {T : Ty} (hT : L.appTy R g = some T) :
     ∃ Ts U, T = .FunctionType Ts U ∧
       (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
-      ∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
+      ∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨ fnArg L.fg T = true ∨
         fnArg (L.cg R) T = true := by
   rcases appTy_cases hT with ⟨x, hf, hx⟩ | ⟨hf0, x, T0, hf, hx, hres⟩ | ⟨hf0, hfr0, hgl⟩ |
     ⟨hf0, hfr0, -, hwl⟩
@@ -7378,7 +7378,7 @@ theorem app_link_ex {O : Oracle} (hO : O.Sound) {R : InputRead}
       ∀ q, gg (.IntV j :: xs') = .Ok q → ∃ n v, apply O R.program true n w xs = .Ok v := by
   obtain ⟨T, hT, hwP, -⟩ := hw
   obtain ⟨Ts, U, rfl, hS, hTs⟩ := appTy_args hψ hψr hgt hwa hT
-  have hks : ks = Ts.map (paramKind L.τ L.fg (L.cg R)) := by
+  have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
     have hk' : (L.appTy R g).bind (fun T => (funKinds L.τ (L.elemData R) L.fg (L.cg R) T).map
         fun (ks, k) => (ks, ((L.resCode g).map LK.code).getD k)) = some (ks, k) := hk
     simp only [hT, Option.bind_some, funKinds, Option.map_some, Option.some.injEq,
@@ -12123,7 +12123,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
       simp only at hgT hsn hsr hsc
       have hps : p.1 = s :=
         eq_of_nodup_map (List.nodup_append.mp hnd).2.1 (List.of_mem_zip hp).1 hs hsn.symm
-      have hr : resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true ∨
+      have hr : resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret = true ∨
           (∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧ s.ret = .IntegerType := by
         cases hrc : L.resCode p.1.name with
         | none => exact .inl (hsr hrc)

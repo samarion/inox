@@ -2609,7 +2609,7 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
     {Ts : List Inox.Semantics.Ty} {U : Inox.Semantics.Ty}
     (hg : (L.sig R).apps s.name = some (ks, k))
     (hTg : intendedTg R L s.name = some (.FunctionType Ts U))
-    (hRes : (L.resCode s.name = none → resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true) ∧
+    (hRes : (L.resCode s.name = none → resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret = true) ∧
       (∀ g0, L.resCode s.name = some g0 → s.ret = .IntegerType))
     (hnd : noDataApp R L s.name = true) :
     ∀ j vs' v, Inox.Lowered.dispG O R.program (L.sig R) Inox.Lowered.classCodes
@@ -2674,7 +2674,7 @@ private theorem dispG_hasV_of_noDataApp {O : Inox.Semantics.Oracle}
       have hcontra : ∀ {k0 : Inox.Lowered.LK} {U0 : Inox.Semantics.Ty},
           k0 = .code g0 →
           Inox.Lowered.KT (intendedTg R L) (fun s => (L.sig R).dsorts s = true) (L.sig R).dtargs k0 U0 →
-          resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U0 s.ret = true → False := by
+          resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U0 s.ret = true → False := by
         intro k0 U0 hk0 hkt hrok
         cases hkt with
         | ref _ => simp [resOk, wrapTy, tupTyOk, convEq, sbvEq, collRes] at hrok
@@ -2775,14 +2775,14 @@ private theorem argL_base_plainDispK {S : List Inox.Semantics.Id}
     | _ => simp_all [primArg, paramKind0, wrapTy, fieldKindOfTy, PlainDispK]
 
 private theorem plainDispK_paramKind {L : Link} {R : InputRead} {T : Inox.Semantics.Ty}
-    (hArg : ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨
+    (hArg : argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨
       fnArg L.fg T = true ∨ fnArg (L.cg R) T = true)
-    (hFK : Inox.Lowered.FK (paramKind L.τ L.fg (L.cg R) T) = true) :
-    PlainDispK (paramKind L.τ L.fg (L.cg R) T) := by
+    (hFK : Inox.Lowered.FK (paramKind L.τ (L.elemData R) L.fg (L.cg R) T) = true) :
+    PlainDispK (paramKind L.τ (L.elemData R) L.fg (L.cg R) T) := by
   rcases hArg with hArg | hfg | hcg
   · rcases hArg with h | h | hb | ⟨Us, rfl, hUs⟩ | hs
     · have hp : ∀ {T'}, plainField (L.plainSorts R) (L.instTargs R) T' = true →
-          paramKind L.τ L.fg (L.cg R) T' = paramKind0 L.τ T' := by
+          paramKind L.τ (L.elemData R) L.fg (L.cg R) T' = paramKind0 L.τ T' := by
         intro T' h'
         cases T' <;> simp_all [plainField, paramKind]
       rw [hp h]
@@ -2831,10 +2831,10 @@ private theorem plainDispK_paramKind {L : Link} {R : InputRead} {T : Inox.Semant
 
 private theorem plainDispKs_map {L : Link} {R : InputRead} :
     ∀ {Ts : List Inox.Semantics.Ty},
-      (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨
+      (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨
         fnArg L.fg T = true ∨ fnArg (L.cg R) T = true) →
-      Inox.Lowered.FKs (Ts.map (paramKind L.τ L.fg (L.cg R))) = true →
-      PlainDispKs (Ts.map (paramKind L.τ L.fg (L.cg R)))
+      Inox.Lowered.FKs (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) = true →
+      PlainDispKs (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)))
   | [], _, _ => by simp [PlainDispKs]
   | T :: Ts, hArg, hFK => by
     simp only [List.map_cons, Inox.Lowered.FKs, Bool.and_eq_true] at hFK
@@ -3096,8 +3096,8 @@ private theorem apps_trV_ext {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
     simp only [intendedTg, hApp0]
   have hmem : h ∈ intendedGs R L := intendedTg_mem hTg
   obtain ⟨ks, k, happs⟩ : ∃ ks k, (L.sig R).apps h = some (ks, k) ∧
-      ks = Ts.map (paramKind L.τ L.fg (L.cg R)) :=
-    ⟨Ts.map (paramKind L.τ L.fg (L.cg R)),
+      ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) :=
+    ⟨Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)),
       ((L.resCode h).map Inox.Lowered.LK.code).getD (resKind L.τ (L.elemData R) U),
       by simp only [Link.sig, hApp0, Option.bind_some, funKinds, Option.map_some], rfl⟩
   have hg_eq : g = Inox.Lowered.dispG O R.program (L.sig R) Inox.Lowered.classCodes
@@ -3113,7 +3113,7 @@ private theorem apps_trV_ext {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
     have hAC := List.all_eq_true.mp hDisp.2 h hmem
     simp only [happs.1, hTg, Bool.and_eq_true] at hAC
     exact hAC.1.1
-  have hArgs : ∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨
+  have hArgs : ∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨
       fnArg L.fg T = true ∨ fnArg (L.cg R) T = true := by
     have hFnE : L.fnT = [] := List.isEmpty_iff.mp hfnT
     rcases linkCheckWith_appTy (linkCheckWith_parts hlc) hFnE hApp0 with
@@ -3281,7 +3281,7 @@ private theorem dispG_graphTy {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
         (plainData (Inox.Bridge.dataOf r) (plainDatas (Inox.Bridge.dataOf r))) = true ∧
       ∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
         (∀ T ∈ Ts', qArg (plainDatas (Inox.Bridge.dataOf r)) T = true) ∧
-      ((L.resCode s.name = none → resOk (Inox.Bridge.dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true) ∧
+      ((L.resCode s.name = none → resOk (Inox.Bridge.dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret = true) ∧
         (∀ g0, L.resCode s.name = some g0 → s.ret = .IntegerType)) := by
     rcases linkCheckWith_appTy hp hFnE hAppT with
       ⟨x, _, _, happChk⟩ | ⟨x, _, _, hrappChk⟩ | ⟨_, hwa⟩
@@ -3822,7 +3822,7 @@ private theorem freeOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantic
           have hTg : intendedTg R L h = some (.FunctionType Ts U) := by
             simp only [intendedTg, hApph]
           obtain ⟨ks, k, happs⟩ : ∃ ks k, (L.sig R).apps h = some (ks, k) :=
-            ⟨Ts.map (paramKind L.τ L.fg (L.cg R)),
+            ⟨Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)),
               ((L.resCode h).map Inox.Lowered.LK.code).getD (resKind L.τ (L.elemData R) U),
               by simp [Link.sig, hApph, funKinds]⟩
           have hg_eq : linkIntendedGraph O R L h = some (Inox.Lowered.dispG O R.program (L.sig R)
@@ -3845,7 +3845,7 @@ private theorem freeOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantic
             · exact List.all_eq_true.mp hDispRet.2.1.1 (x, h) hmemψ
             · exact List.all_eq_true.mp hDispRet.2.1.2 (x, h) hmemψr
             · exact List.all_eq_true.mp hDispRet.2.2 (h, .FunctionType Ts U) hmemwa
-          have hRes' : (L.resCode h = none → resOk (Inox.Bridge.dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true) ∧
+          have hRes' : (L.resCode h = none → resOk (Inox.Bridge.dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret = true) ∧
               (∀ g0, L.resCode h = some g0 → s.ret = .IntegerType) := by
             rw [← hResEq]
             rw [hμEq, hτEq, hτsEq, hedEq] at hResh
@@ -3912,7 +3912,7 @@ private theorem freeOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantic
         · intro h ⟨Ts, U, hApph, _⟩
           rw [hAppEq] at hApph
           have happs : ∃ ks k, (L.sig R).apps h = some (ks, k) :=
-            ⟨Ts.map (paramKind L.τ L.fg (L.cg R)),
+            ⟨Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)),
               ((L.resCode h).map Inox.Lowered.LK.code).getD (resKind L.τ (L.elemData R) U),
               by simp [Link.sig, hApph, funKinds]⟩
           obtain ⟨ks, k, happs⟩ := happs
@@ -4077,7 +4077,7 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
           simp only [intendedTg, hAppg]
         have hmem_g : g ∈ intendedGs R L := intendedTg_mem hTg
         obtain ⟨ks, k, happs⟩ : ∃ ks k, (L.sig R).apps g = some (ks, k) ∧
-            ks = Ts.map (paramKind L.τ L.fg (L.cg R)) ∧
+            ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) ∧
             k = ((L.resCode g).map Inox.Lowered.LK.code).getD (resKind L.τ (L.elemData R) U) :=
           ⟨_, _, by simp [Link.sig, hAppg, funKinds], rfl, rfl⟩
         have hkt : Inox.Lowered.ktCheck (intendedTg R L) (fun s => (L.sig R).dsorts s = true)
@@ -4209,7 +4209,7 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
               rw [happs.2.1]
               have hks_all : ∀ ps0 : List Inox.Semantics.Param,
                   (∀ T ∈ Inox.Semantics.param_types ps0, T = .IntegerType) →
-                  List.map (paramKind L.τ L.fg (L.cg R)) (Inox.Semantics.param_types ps0) =
+                  List.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) (Inox.Semantics.param_types ps0) =
                     List.replicate ps0.length .int := by
                 intro ps0 hpi0
                 induction ps0 with
