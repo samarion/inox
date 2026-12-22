@@ -162,10 +162,14 @@ structure Sig where
   /-- Whether the bodies of lambdas have no operations of bags. An application is then of a function
   that needs no more fuel in the encoded program. -/
   flatFns : Bool := false
-  /-- Whether the bodies of lambdas have values in the input where their encodings do: they have
-  no assumptions of propositions, and the encoder drops no element of theirs that may have no
-  value. -/
+  /-- Whether the bodies of lambdas have values in the input where their encodings do: the encoder
+  drops no element of theirs that may have no value, and they have no assumptions of propositions,
+  unless `asms`. -/
   totalFns : Bool := false
+  /-- Whether bodies may have assumptions of propositions and still have values in the input where
+  their encodings do. They then do so only with answers that say of enough assumptions in the input
+  that they hold. -/
+  asms : Bool := false
   /-- The functions whose bodies are so, as `flat` and `funsAt` name them. -/
   total : Id → List Nat → Bool := fun _ _ => false
   totalAt : Id → List Ty → Bool := fun _ _ => false
@@ -482,7 +486,7 @@ results of such kinds themselves. A sort may be recursive, such as a list of fun
 function may not have values that hold functions of the same kind. -/
 inductive CmpExt (S : Sig) : Kind → Prop where
   | mk {K : Kind → Prop} {F : List Kind → Kind → Prop} (hK : ∀ k, K k → ExtParts S K F k)
-      (ht : ∀ ks k, F ks k → S.totalFns = true) (ha : ∀ ks k, F ks k → S.cmpArgs ks = true)
+      (ht : ∀ ks k, F ks k → S.totalFns = true ∧ S.asms = false) (ha : ∀ ks k, F ks k → S.cmpArgs ks = true)
       (hF : ∀ ks k, F ks k → CmpExt S k) {k : Kind} (h : K k) : CmpExt S k
 
 /-- Types that have values in any program: integers, booleans and elements. -/
@@ -830,10 +834,11 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te cl Γ a a' ka u)
       (hr : Encodes N S Te cl Γ (.PropOr es) (.PropOr es') .prop u) :
       Encodes N S Te cl Γ (.PropOr (a :: es)) (.PropOr (a' :: es')) .prop u
-  | propAssume {Γ : Id → Option Kind} {u : Bool} {p p' b b' : Expr} {kp k : Kind}
+  | propAssume {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {p p' b b' : Expr} {kp k : Kind}
+      (hcl : cl = true → S.asms = true)
       (hkp : kp = .bool ∨ Inox.FMono.propForm p = true) (hp : Encodes N S Te false Γ p p' kp u)
-      (hb : Encodes N S Te false Γ b b' k u) :
-      Encodes N S Te false Γ (.PropAssume p b) (.PropAssume p' b') k u
+      (hb : Encodes N S Te cl Γ b b' k u) :
+      Encodes N S Te cl Γ (.PropAssume p b) (.PropAssume p' b') k u
   | uninterp {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {is : List Nat} {f : Id} {tps : List Ty}
       {ks : List Kind} {k : Kind} {es es' : List Expr} (hf : S.unint f is = some (ks, k))
       (hts : ElemTys Te is tps) (hnb : noBags N tps = true) (hu : u = true → S.flat f is = true)
@@ -3192,7 +3197,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
         ∀ r, A env ps body = some r → A' env' ps' body' = some r)
     (hX : w = false → ExtAlike O Ps P N R E T0 Ko S)
-    (hAs : w = false → ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
+    (hAs : w = false ∨ S.asms = true → ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
       Encodes N S Te cl Γ p p' kp u → (kp = .bool ∨ Inox.FMono.propForm p = true) →
       ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
@@ -5080,7 +5085,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               exact e2'⟩
       · cases hr
       · cases hr
-  | @propAssume Γ u p p' b b' kp k hkp hpE _ _ ihb =>
+  | @propAssume cl Γ u p p' b b' kp k hcl hkp hpE _ _ ihb =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
@@ -5088,7 +5093,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     split at hv
     · next hc =>
       obtain ⟨v', m2, bd2, hR, e2⟩ := (ihb hw).1 env env' hT hΓ fuel hfn v hv
-      have hc' := hAs (by cases w; rfl; exact absurd (hw rfl) (by decide)) hpE hkp env env' hT hΓ true hc
+      have hc' := hAs (by cases w; exact .inl rfl; exact .inr (hcl (hw rfl))) hpE hkp env env' hT hΓ true hc
       exact ⟨v', m2, bd2, hR, fun f hf => by simp only [fevalA, hc', e2 f hf]⟩
     · cases hv
     · cases hv

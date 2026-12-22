@@ -1096,7 +1096,7 @@ theorem extCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, extCheck S n k = t
     all_goals
       have h2 := (h.2 _ hk).2
       simp only [Bool.and_eq_true] at h2
-    · exact h2.1.1
+    · exact ⟨h2.1.1, rfl⟩
     · exact h2.1.2
     · exact extCheck_sound n h2.2
 
@@ -2052,7 +2052,7 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .propOrCons (propKind_ok _) (iha h.1) (ihr h.2)
   · next ihp ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .propAssume (propKind_ok _) (ihp h.1) (ihb h.2)
+    exact .propAssume nofun (propKind_ok _) (ihp h.1) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .extEquals (extCheck_sound _ h.1.1) (iha h.1.2) (ihb h.2)
