@@ -519,9 +519,11 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
           .function_has_type P (.Env t2 w2) f (tsubsts σ ts) (tsubst σ u) := by bmove
       have e2 : ∀ f, gb σ tenv t2 w2 (.function_terminates P (.Env tenv w) f ts) =
           .function_terminates P (.Env t2 w2) f (tsubsts σ ts) := by bmove
+      have e3 : ∀ f, gb σ tenv t2 w2 (.congruent P f) = .congruent P f := fun f => by
+        simp [gb, tysOf]
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
-        Function.comp, e1, e2, env_types]
+        Function.comp, e1, e2, e3, env_types]
       simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
         resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
@@ -691,7 +693,8 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     refine .inl ⟨id, hid, fun qa => ?_⟩
     simp only [substQ, tsubsts, Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t]
   | holds | pi_has_type | pi_terminates | sigma_has_type | params_have_types | prop_holds
-  | prop_fails | fails | ext_equal | assumption_holds | assumption_fails => simp [CQ, substQ] at hc
+  | prop_fails | fails | ext_equal | congruent | assumption_holds | assumption_fails =>
+    simp [CQ, substQ] at hc
 
 /-- A typing at a type whose type parameters stand for a closed type is the typing at that type,
 in any environment. -/
@@ -882,9 +885,15 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
           (.function_terminates P (.Env t2 w2) f (tsubsts σ ts)) =
           .function_terminates P (.Env tenv w) f ts :=
         fun f => (hinv_ne (by fne)).trans (hinv_of (by finj) id f)
+      have e3 : ∀ f, hinv (fun f => .function_has_type P (.Env t2 w2) f (tsubsts σ ts)
+          (tsubst σ u)) (fun f => .function_has_type P (.Env tenv w) f ts u)
+          (hinv (fun f => .function_terminates P (.Env t2 w2) f (tsubsts σ ts))
+            (fun f => .function_terminates P (.Env tenv w) f ts) id)
+          (.congruent P f) = .congruent P f :=
+        fun f => (hinv_ne (by fne)).trans (hinv_ne (by fne))
       simp only [tsubst]
       cases v <;> simp (config := {failIfUnchanged := false}) only [Oracle.rhsWith,
-        Function.comp, e1, e2, env_types]
+        Function.comp, e1, e2, e3, env_types]
       simp only [resolve_all_ers hO hE hc.1, resolve_all_closed hO t2 hc.1,
         resolve_ers hO hE (t := .FunctionType ts u) (by simp [tsubst, tyClosed, hc.1, hc.2]),
         resolve_closed hO t2 (t := .FunctionType (tsubsts σ ts) (tsubst σ u))
@@ -1079,7 +1088,8 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     refine .inl fun qa => ⟨id, hid, ?_⟩
     simp only [substQ, tsubsts, Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t]
   | holds | pi_has_type | pi_terminates | sigma_has_type | params_have_types | prop_holds
-  | prop_fails | fails | ext_equal | assumption_holds | assumption_fails => simp [CQ, substQ] at hc
+  | prop_fails | fails | ext_equal | congruent | assumption_holds | assumption_fails =>
+    simp [CQ, substQ] at hc
 
 /-- A typing at the closed type that a type stands for, under bindings whose type parameters
 stand for their types, is the typing at that type. -/

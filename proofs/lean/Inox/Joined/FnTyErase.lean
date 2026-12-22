@@ -85,10 +85,11 @@ theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
       refine ⟨⟨?_, hqa _ (hTW.detC _ _ hf')⟩, ?_, by
           simpa only [env_types] using hadm'⟩
       swap
-      · cases ht : R.total
+      · refine ⟨?_, hqa _ hterm.2⟩
+        cases ht : R.total
         · exact hqa _ (Inox.Typing.function_terminates_of_partial hO
             (by simp [InputRead.program, Inox.Typing.PartialFns, ht]))
-        · rw [hAs ht]; exact hqa _ hterm
+        · rw [hAs ht]; exact hqa _ hterm.1
       rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_all_empty hO] at hps
       rw [hps]
       simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_all_erase_all]
@@ -315,14 +316,14 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
     exact hTW.up_has_type hO fun qa hqa => by
       simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
       refine ⟨⟨?_, hqa _ (hTW.detC _ _ hf')⟩,
-        hqa _ ?_, by
+        ⟨hqa _ ?_, hqa _ hterm.2⟩, by
           simpa only [env_types] using hadm'⟩
       swap
       · cases ht : R.total
         · exact Inox.Typing.function_terminates_of_partial hO
             (by simp [InputRead.program, Inox.Typing.PartialFns, ht])
         · rw [erase_params_types, detTys_erase (hP ht)]
-          exact fterm_of_pterm hO hTW (hP ht) hterm
+          exact fterm_of_pterm hO hTW (hP ht) hterm.1
       rw [hps]
       simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_params_types,
         erase_all_erase_all]

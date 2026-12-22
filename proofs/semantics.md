@@ -2307,6 +2307,22 @@ diverge: the refinements of the parameters are the function's precondition.
 The definitions of the program are not typed, and their termination is not part
 of this mode: a proof that relies on it takes it as a hypothesis.
 
+In both modes, a value of a function type or of a dependent function type is
+also congruent (`congruent`): it gives equal results on equal inputs of its
+parameter types without their refinements. Inputs are equal when their
+elements are, as `ext-equal` says: functions extensionally, the values of a
+quotient by its equivalence, and the others structurally. On two equal inputs,
+either neither has a value, whatever the fuel, or both have one and these are
+equal, as `ext-equal` says, or, for propositions, which it never finds equal,
+when they hold alike and fail alike. A closure that tells equal values apart,
+such as one that reads the representation of a quotient's value, is then of no
+function type, and quantifiers and free variables range over congruent
+functions only. Congruence is asked on the inputs without refinements, as Inox's
+solver gives a function one result per class of inputs on all of them, not only
+where the refinements of its parameters hold. A lambda that a query
+writes may still tell equal values apart: its closure is then of no function
+type, as one whose result has the wrong type is.
+
 Types are checked in an environment, as the predicates of refinements can
 refer to variables. The dependent types bind their parameters in it: a value
 of `(PiType params to)` is a closure whose parameters have the types of
@@ -2442,7 +2458,8 @@ well-founded.
     ((ClosureV params _ cenv)
       (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
                 (function-has-type P env v from to))
-        (and (function-terminates P env v from) (admitted P (resolve (env-types env) t) v))))
+        (and (and (function-terminates P env v from) (congruent P v))
+          (admitted P (resolve (env-types env) t) v))))
     (_ false)))
 
 (case has-type (PiType ps to)
@@ -2450,7 +2467,8 @@ well-founded.
     ((ClosureV params _ cenv)
       (and (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
                 (pi-has-type P env v ps to))
-        (and (pi-terminates P env v ps) (admitted P (resolve (env-types env) t) v))))
+        (and (and (pi-terminates P env v ps) (congruent P v))
+          (admitted P (resolve (env-types env) t) v))))
     (_ false)))
 
 (case has-type (SigmaType ps to)
@@ -2520,6 +2538,35 @@ well-founded.
       (forall ((vs (List Value)))
         (or (not (params-have-types P env vs ps))
           (exists ((fuel Int) (r Value)) (= (apply P true fuel f vs) (Ok r))))))))
+
+;; the closure `f` gives equal results on equal inputs of its parameter types without their
+;; refinements, with its type parameters replaced by what they stand for: on two inputs that are
+;; equal, element by element, as `ext-equal` says, either neither has a value, whatever the fuel,
+;; or both have values that are equal
+(define (congruent (P Program) (f Value)) Bool
+  (match f
+    ((ClosureV params _ cenv)
+      (forall ((vs (List Value)) (ws (List Value)))
+        (or (not (and (and (have-types P (Env (Nil) (Nil)) vs (erase-all (resolve-all (env-types cenv) (param-types params))))
+                           (have-types P (Env (Nil) (Nil)) ws (erase-all (resolve-all (env-types cenv) (param-types params)))))
+                      (all-ext-equal P vs ws)))
+          (or
+            (forall ((fuel Int) (x Value))
+              (and (not (= (apply P true fuel f vs) (Ok x))) (not (= (apply P true fuel f ws) (Ok x)))))
+            (exists ((fuel Int) (x Value) (y Value))
+              (and (and (= (apply P true fuel f vs) (Ok x)) (= (apply P true fuel f ws) (Ok y)))
+                (equal-results P x y)))))))
+    (_ false)))
+
+;; results are equal as `ext-equal` says, and propositions, which it never finds equal, when they
+;; hold alike and fail alike
+(define (equal-results (P Program) (x Value) (y Value)) Bool
+  (match x
+    ((PropV _ _)
+      (match y
+        ((PropV _ _) (and (= (value-holds P x) (value-holds P y)) (= (value-fails P x) (value-fails P y))))
+        (_ false)))
+    (_ (ext-equal P x y))))
 
 (define (sigma-has-type (P Program) (env Env) (vs (List Value)) (ps (List Param)) (to Type)) Bool
   (match ps
@@ -5104,8 +5151,10 @@ goes through an assumption, with an application of a function value or a
 quantifier over a type of functions in an assumed proposition read as a call
 of every function.
 
-The solver assumes more of a program with quotients, which neither the
-semantics nor Inox's checks give:
+The solver assumes more of a program with quotients. The semantics gives only
+the part that the types of functions require (`congruent`): function values
+give equal results on equal arguments. Neither the semantics nor Inox's checks
+give the rest:
 
 - the equivalence of each quotient gives a boolean on all representations and
   is reflexive, symmetric and transitive, and holds of equal representations;
