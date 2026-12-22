@@ -1496,7 +1496,10 @@ closures its type without refinements (`typed_of_tcv`,
 [`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)), if the type is of `typedTy`: function
 values may take function values at any depth, and return function values and tuples of them. Sets,
 bags and maps are left out. Where functions are total, a closure has a type only if its applications
-terminate. The function values that other function values return have their type there where the ones
+terminate. Those of a lambda of integers and Booleans do where the checker finds a value for its body at
+any arguments (`typed_lam`, [`Joined/LamTyped.lean`](../Inox/Joined/LamTyped.lean)), so the variables
+of the query that name such lambdas have their types too (`valLamRefs`,
+[`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The function values that other function values return have their type there where the ones
 that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.
@@ -1514,6 +1517,14 @@ is of the type of the elements and the others are a typed set, and a set of one 
 are where their parts are (`setAlts`, `setElems_typed`,
 [`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). Sets of values of datatypes, of
 sets and of reals have no such clauses.
+
+A type of function values over integers and Booleans may refine its parameters and its result, as
+`(x: {x | x > 0}) => {r | r > x}` does. A function value of the type without refinements is of it unless,
+for one of the refinements of the result, the refinement is false at some arguments of which those of
+the parameters hold (`refinedNegs_ok`,
+[`TypedTerms/FnForalls.lean`](../Inox/TypedTerms/FnForalls.lean)). Where the query unrolls such a
+typing at an argument that nothing else names, that argument is read as a counterexample of the
+quantifier that says so (`withTypingArgs`, [`Terms.lean`](../Inox/Terms.lean)).
 
 ### Quantifiers that are false
 
