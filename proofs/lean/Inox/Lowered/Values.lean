@@ -349,6 +349,25 @@ theorem any_tuple_inv {K : CMap} {CT : DCodes} {vs : List Value} {t : Value}
     case data => cases vk_data.mp r
     all_goals exact r.elim
 
+/-- A value of a kind of `LK.primLike` is lowered to itself. -/
+theorem vk_primLike {K : CMap} {CT : DCodes} {T : Id → Option (Id × List Ty × List LK)} {k : LK}
+    (hk : k.primLike = true) {v : Value} (h : Has T Cd k v) : VK K C k v v CT := by
+  cases h <;> simp only [LK.primLike, Bool.false_eq_true] at hk
+  case prim h => exact ⟨h, rfl⟩
+  all_goals exact ⟨⟨_, rfl⟩, rfl⟩
+
+/-- A construction is lowered to one of the constructor of `K`. -/
+theorem any_adt_inv {K : CMap} {CT : DCodes} {c : Id} {tps : List Ty} {vs : List Value} {t : Value}
+    (h : VK K C .any (.ADTV c tps vs) t CT) :
+    ∃ c' tps' vs', t = .ADTV c' tps' vs' ∧ K c = some c' := by
+  cases vk_any.mp h with
+  | prim hp => simp [IsPrim] at hp
+  | adt hc _ => exact ⟨_, _, _, rfl, hc⟩
+  | @kind k _ _ hc r =>
+    cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
+    case data => cases vk_data.mp r with | mk hc _ _ => exact ⟨_, _, _, rfl, hc⟩
+    all_goals exact r.elim
+
 theorem any_bool {K : CMap} {CT : DCodes} {b : Bool} {t : Value}
     (h : VK K C .any (.BoolV b) t CT) : t = .BoolV b := any_prim h rfl
 
