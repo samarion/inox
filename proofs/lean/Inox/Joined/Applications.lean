@@ -893,7 +893,7 @@ theorem args_self {O : Oracle} {R : InputRead} : ∀ {xs : List Value} {Ts : Lis
   | _, _, .cons h hs => .cons (tcv_tr h.2) (args_self hs)
 
 /-- Arguments of `ArgOf` are of their erased types. -/
-theorem args_tcv {O : Oracle} {R : InputRead} {xs : List Value} {Ts : List Ty}
+theorem args_tcvs {O : Oracle} {R : InputRead} {xs : List Value} {Ts : List Ty}
     (h : List.Forall₂ (ArgOf O R) xs Ts) :
     List.Forall₂ (fun v T => TCV O R.program (erase T) v) xs Ts :=
   h.imp fun _ _ h => h.2
@@ -5458,7 +5458,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
       appGraph_app hT hnf, appFun_app_classN hO hTW hCC hj hbj hjw
         (tr_self_of_funPlain hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hcl hxa.1 hxs0
-          (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcv (args_of_argT hxa.2)) hvrL hvr0)
+          (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcvs (args_of_argT hxa.2)) hvrL hvr0)
         hvr hxa.2 (args_self (args_of_argT hxa.2)) hv hr
         fun _ hc => resOk_csame hCC hdm (fun _ h => h) hU hr hc⟩
   -- the applications whose results are function values that a graph applies
@@ -5507,7 +5507,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     rw [appFun_app_classN hO hTW hCC hj hbj hjw (tr_self_of_funPlain hw)
       (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hcl hxa.1 hxs0
         (fun T0 hT0 => argCase hgt (hTs T0 hT0))
-        (args_tcv (args_of_argT hxa.2)) hvrL hvr0) hvr
+        (args_tcvs (args_of_argT hxa.2)) hvrL hvr0) hvr
       hxa.2
       (args_self (args_of_argT hxa.2)) hv .fn fun _ hc => lowerR_clo hCC rfl hc]
     simp [lowerR, canonD, lowC, lowerIn, wrapTy, lowerT]
@@ -5589,7 +5589,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
       rw [appFun_app_classN hO hTW hCC hj hbj hjw (tr_self_of_funPlain hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hcl hxs1 hxs0
           (fun T0 hT0 => argCase hgt (hTs T0 hT0))
-          (args_tcv (args_of_argT hxa)) hvrL hvr0) hvr
+          (args_tcvs (args_of_argT hxa)) hvrL hvr0) hvr
         hxa
         (args_self (args_of_argT hxa)) hv .fn fun _ hc => lowerR_clo hCC rfl hc]
       simp [lowerR, canonD, lowC, lowerIn, wrapTy, lowerT]
@@ -6009,7 +6009,7 @@ theorem app_link_ex {O : Oracle} (hO : O.Sound) {R : InputRead}
   have hcl := cloSorts_spec hψ (cloSorts_ok L R)
   have hxa := args_of_has_fn hS hcl hgt hTs hxs
   have hargs := csames_of_vks hK hC hS hcl hxa.1 (args_ofTy (args_of_argT hxs0))
-    (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcv (args_of_argT hxa.2))
+    (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcvs (args_of_argT hxa.2))
     hvr hvr0
   -- the two function values are of one class
   have hjC' := codesAt_le _ _ _ _ _ hjC
