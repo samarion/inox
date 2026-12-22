@@ -577,7 +577,9 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .MapMerge a b c =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b, tcE cs ss GT σ Γ c with
     | some (.SetType K0), some (.MapType K V), some (.MapType K2 V2) =>
-      if ebeq K0 K && ebeq K2 K && ebeq V2 V
+      -- the entries of the result follow the order of the elements of the set, which related maps
+      -- may only change at first-order keys
+      if ebeq K0 K && ebeq K2 K && ebeq V2 V && foTy ss (foSorts cs ss) K
       then some (.MapType K V) else none
     | _, _, _ => none
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
@@ -872,11 +874,11 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       (hok : MapOk K V k t xs ys) :
       TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
   /-- sets that match each element of one with one of the other -/
-  | setS {T t : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
+  | setS {T t t' : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
       (hx : valAll (pCs P) (pSs P) T xs = true) (hy : valAll (pCs P) (pSs P) T ys = true)
       (h : TREg O P R d T as bs) (hm : Mem2 as bs xs ys)
-      (hok : storedOk T t xs = true ∧ storedOk T t ys = true) :
-      TRg O P R d (.SetType T) (.SetV t xs) (.SetV t ys)
+      (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
+      TRg O P R d (.SetType T) (.SetV t xs) (.SetV t' ys)
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
@@ -992,11 +994,11 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
   /-- sets that match each element of one with one of the other, related to it or, without
   closures, the same up to the equality: sets that list their elements in another order, or keep
   other elements among those that the equality finds the same -/
-  | setS {T t : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
+  | setS {T t t' : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
       (hx : valAll (pCs P) (pSs P) T xs = true) (hy : valAll (pCs P) (pSs P) T ys = true)
       (h : TRE O P T as bs) (hm : Mem2 as bs xs ys)
-      (hok : storedOk T t xs = true ∧ storedOk T t ys = true) :
-      TR O P (.SetType T) (.SetV t xs) (.SetV t ys)
+      (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
+      TR O P (.SetType T) (.SetV t xs) (.SetV t' ys)
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}

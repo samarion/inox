@@ -37,7 +37,7 @@ theorem cfV_adt {c : Id} {t : List Ty} {xs : List Value} : cfV (.ADTV c t xs) �
 theorem cfV_set {t : Ty} {xs : List Value} : cfV (.SetV t xs) ↔ ∀ x ∈ xs, cfV x := by
   simp only [cfV, canonD, has_closure]
   rw [any_no_closure_iff, canonDs_eq_map]
-  simp [cfV, mem_sortV]
+  simp [mem_sortV]
 
 theorem not_cfV_closure {ps : List Param} {b : Expr} {env : Env} : ¬ cfV (.ClosureV ps b env) := by
   simp [cfV, canonD, has_closure]
@@ -369,7 +369,10 @@ theorem ve_cmp_step {s : Nat}
     rw [hO.value_eq]; dsimp only
     rw [IH V d e (by omega) hT.2 ha.2 hb.2 (hc.imp And.left And.left)]
     dsimp only
-    rw [se_of hO hT.1 kx ky kx fun k _ => hB _, se_of hO hT.1 kx ky ky fun k _ => hB _]
+    have hse := fun (ks : List MapEntry) hk =>
+      se_of hO hT.1 (B := fun κ => decide (canonD (lookupK κ xs d) = canonD (lookupK κ ys e)))
+        kx ky (ks := ks) hk fun k _ => hB _
+    rw [hse xs kx, hse ys ky]
     dsimp only
     have hiff := canonD_map_eq (k := k) (t := t) (k' := k') (t' := t') (xs := xs) (ys := ys)
       (d := d) (e := e)

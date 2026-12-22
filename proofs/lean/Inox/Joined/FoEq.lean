@@ -776,6 +776,16 @@ theorem tr_fo : ∀ {T : Ty} {a b : Value}, TR O P T a b →
   | _, _, _, .tuple h, hT => by simp only [canonD]; rw [trl_fo h (by simpa only [foTy] using hT)]
   | _, _, _, .adt hF h _ _, hT => by simp only [canonD]; rw [trl_fo h (ctorTys_foTys hF hT)]
   | _, _, _, .set h _, hT => by simp only [canonD]; rw [tre_fo h (by simpa only [foTy] using hT)]
+  | _, _, _, .setS _ _ _ h hm _, hT => by
+    have hp := tre_fo_zip h (by simpa only [foTy] using hT)
+    exact canonD_set_eq.mpr ⟨fun x hx => by
+        obtain ⟨y, hy, h | h⟩ := hm.1 x hx
+        · exact ⟨y, hy, (hp _ h).symm⟩
+        · exact ⟨y, hy, h.1.symm⟩,
+      fun y hy => by
+        obtain ⟨x, hx, h | h⟩ := hm.2 y hy
+        · exact ⟨x, hx, hp _ h⟩
+        · exact ⟨x, hx, h.1⟩⟩
   | _, _, _, .map h hd _, hT => by
     simp only [foTy, Bool.and_eq_true] at hT
     simp only [canonD]; rw [trm_fo h hT.1 hT.2, tr_fo hd hT.2]
@@ -800,6 +810,15 @@ theorem tre_fo : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonDs xs = canonDs ys
   | _, _, _, .nil, _ => rfl
   | _, _, _, .cons h t, hT => by simp only [canonDs]; rw [tr_fo h hT, tre_fo t hT]
+
+theorem tre_fo_zip : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+    foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → ∀ p ∈ xs.zip ys, canonD p.1 = canonD p.2
+  | _, _, _, .nil, _, _, hp => by simp at hp
+  | _, _, _, .cons h t, hT, p, hp => by
+    rw [List.zip_cons_cons] at hp
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact tr_fo h hT
+    · exact tre_fo_zip t hT p hp
 
 theorem trm_fo : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true →

@@ -3069,10 +3069,10 @@ theorem nodup_of_distinct_values {O : Oracle} (hO : O.Sound) {P : Program} {fuel
   | [], _, _ => List.nodup_nil
   | x :: xs, h, hx => by
     unfold distinct_values at h
-    have hc : ¬ has_closure x = true := by
-      have := hx x List.mem_cons_self
-      cases x <;> simp_all [eqPrim, has_closure]
-    rw [dite_eq_right hc] at h
+    have hc : ∀ y : Value, eqPrim y = true → has_closure y = false := fun y hy => by
+      cases y <;> simp_all [eqPrim, has_closure]
+    rw [dite_eq_right (by simp [hc x (hx x List.mem_cons_self)]),
+      without_closures_eq fun y hy => hc y (hx y (List.mem_cons_of_mem _ hy))] at h
     split at h
     · next b hb =>
       split at h

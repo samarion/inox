@@ -683,15 +683,15 @@ related at the indices that the index gives them (`tup`, `el`, `key`, `val`, `ad
 closures and propositions it may relate anything, since the oracle's equality is stuck on them.
 The oracle compares two values related at one index, so their parts too. At the indices `fo`, the
 relation may be anything that the oracle's equality respects (`hFo` of `rr_value_eq_s`), such as
-sets and maps that list their elements in another order; at the indices `mc`, maps may be related
-otherwise, as long as the equality of values related at smaller sizes gives the equality of those
+sets and maps that list their elements in another order; at the indices `mc`, sets and maps may be
+related otherwise, as long as the equality of values related at smaller sizes gives the equality of those
 (`hMc`). -/
 structure Structural {I : Type} (R : I → Value → Value → Prop) (fo mc : I → Prop) (tup : I → List I)
     (el key val : I → I) (adt : I → Id → List I) : Prop where
   leaf : ∀ {i : I} {a w : Value}, ¬ fo i → R i a w → leafV a = true → w = a
   tuple : ∀ {i : I} {xs : List Value} {w : Value}, ¬ fo i → R i (.TupleV xs) w →
     ∃ ys, w = .TupleV ys ∧ RLi R (tup i) xs ys
-  set : ∀ {i : I} {t : Ty} {xs : List Value} {w : Value}, ¬ fo i → R i (.SetV t xs) w →
+  set : ∀ {i : I} {t : Ty} {xs : List Value} {w : Value}, ¬ fo i → ¬ mc i → R i (.SetV t xs) w →
     ∃ ys, w = .SetV t ys ∧ RL (R (el i)) xs ys
   bag : ∀ {i : I} {t : Ty} {xs : List BagEntry} {w : Value}, ¬ fo i → R i (.BagV t xs) w →
     ∃ ys, w = .BagV t ys ∧ RB (R (el i)) xs ys
@@ -739,10 +739,10 @@ theorem rr_value_eq_s : ∀ s i, HVr O P (R i) n s := by
         exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.value_eq]; exact h1) rfl
       · cases hr
     case SetV t xs =>
-      obtain ⟨xs', rfl, hxs⟩ := hS.set hfi ha
+      obtain ⟨xs', rfl, hxs⟩ := hS.set hfi hmi ha
       split at hr
       · rename_i u ys
-        obtain ⟨ys', rfl, hys⟩ := hS.set hfi hb
+        obtain ⟨ys', rfl, hys⟩ := hS.set hfi hmi hb
         simp only [Value.SetV.sizeOf_spec] at hsa hsb
         have sx : ∀ z ∈ xs, sizeOf z < s := fun z hz => by
           have := List.sizeOf_lt_of_mem hz; omega

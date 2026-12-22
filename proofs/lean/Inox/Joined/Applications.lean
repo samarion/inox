@@ -7624,6 +7624,8 @@ theorem distinct_map {O : Oracle} (hO : O.Sound) {Ps P : Program} {Rr : Value �
     have hx := h x (by simp)
     have hr : ∀ y ∈ xs, Rr y (f y) := fun y hy => h y (List.mem_cons_of_mem _ hy)
     simp only [List.map_cons, distinct_values, (hn hx).1, (hn hx).2, Bool.false_eq_true, dite_false]
+    rw [without_closures_eq fun y hy => (hn (hr y hy)).1, without_closures_eq (xs := xs.map f) fun y hy => by
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy; exact (hn (hr z hz)).2]
     rw [Inox.Lowered.set_contains_pm hO hq hx (xs := xs) (xs' := xs.map f)
       ⟨fun y hy => ⟨f y, List.mem_map_of_mem hy, hr y hy⟩, fun y hy => by
         obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy; exact ⟨z, hz, hr z hz⟩⟩,

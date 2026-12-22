@@ -32,7 +32,7 @@ theorem tr_scalar {T : Ty} {a b : Value} (h : TR O P T a b)
   | tuple => rcases hT with h | h | h <;> cases h
   | adt => rcases hT with h | h | h <;> cases h
   | fo => rcases hT with h | h | h <;> cases h
-  | set _ | bag _ | map _ _ | mapS _ _ | clo | prop | refine _ => rcases hT with h | h | h <;> cases h
+  | set _ | setS | bag _ | map _ _ | mapS _ _ | clo | prop | refine _ => rcases hT with h | h | h <;> cases h
   | perm _ ha hb hc =>
     refine ⟨?_, ?_⟩ <;> rcases hT with rfl | rfl | rfl <;>
       (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha) <;>
@@ -2457,7 +2457,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         · rename_i hKV
           cases hok
           simp only [Bool.and_eq_true] at hKV
-          obtain ⟨⟨hK0, hK2⟩, hV2⟩ := hKV
+          obtain ⟨⟨⟨hK0, hK2⟩, hV2⟩, hK⟩ := hKV
           have h1 := ebeq_sound hK0; subst h1
           have h2 := ebeq_sound hK2; subst h2
           have h3 := ebeq_sound hV2; subst h3
@@ -2486,44 +2486,14 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                         dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
                         dsimp only; rw [hw' m]; dsimp only; rw [ht' m]) hrel
                     cases hv
-                  by_cases hfs : foI P (.SetType (erase K2))
-                  · have hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K2) = true := by
-                      simpa only [foI, foTy] using hfs
-                    split at hv
-                    · rename_i kt2 vt2 ys d2
-                      obtain ⟨_, _, _, _, xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=
-                        merge_cls hO (n := n) hK hfo huu hmm1 hmm2
-                      rw [hw] at hv; dsimp only at hv; rw [ht] at hv; cases hv
-                      exact closeV 0 _ (fun m _ h3 h2 h1 => by
-                        dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
-                        dsimp only; rw [hw' m]; dsimp only; rw [ht' m]) hrel
-                    cases hv
-                  have hfm : ¬ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K2) = true := fun h =>
-                    hfs (by simpa only [foI, foTy] using h)
-                  obtain ⟨_, _, _, xs', _, d1', h0, rfl, hxs, hd1⟩ := tr_map_inv hfm hmm1
-                  cases h0
                   split at hv
                   · rename_i kt2 vt2 ys d2
-                    obtain ⟨_, _, _, ys', _, d2', h0, rfl, hys, hd2⟩ := tr_map_inv hfm hmm2
-                    cases h0
-                    split at hv
-                    · rename_i rest hrest
-                      have hpy := tr_map_pd hmm2
-                      refine absorbV (er_both (rr_map_without hO (tr_hv hO hM _) (tr_set_elems hfs huu) hys)
-                        (fun _ h => map_without_pd hpy.1 h) (fun _ _ h => map_without_pd hpy.2 h) rest hrest) ?_
-                      intro rest' hrr
-                      split at hv
-                      · rename_i zs hzs
-                        cases hv
-                        refine absorbV (er_both (rr_map_take hO (tr_hv hO hM _) hxs hd1 hrr.1 (tr_set_elems hfs huu))
-                          (fun _ h => map_take_pd hO hrr.2.1 h) (fun _ _ h => map_take_pd hO hrr.2.2 h) zs hzs) ?_
-                        intro zs' hzz
-                        exact closeV 0 _ (fun m _ h5 h4 h3 h2 h1 => by
-                          dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
-                          dsimp only; rw [h4]; dsimp only; rw [h5])
-                          (.map (rm_trm hzz.1) hd2 (mapOk_of hmm2 hzz.2.1 hzz.2.2))
-                      all_goals cases hv
-                    all_goals cases hv
+                    obtain ⟨_, _, _, _, xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=
+                      merge_cls hO (n := n) hK hfo huu hmm1 hmm2
+                    rw [hw] at hv; dsimp only at hv; rw [ht] at hv; cases hv
+                    exact closeV 0 _ (fun m _ h3 h2 h1 => by
+                      dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
+                      dsimp only; rw [hw' m]; dsimp only; rw [ht' m]) hrel
                   cases hv
                 cases hv
               all_goals cases hv

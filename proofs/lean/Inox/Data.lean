@@ -2493,8 +2493,23 @@ theorem no_closure_k {D : List Data} :
           rw [hs]; exact this
         have hfo := hFD.1 _ hdm hn (c, fs) (List.mem_of_getElem? hcm) f hf
         exact ⟨hfo.1, .inr ⟨hFD.1, hfo.2⟩⟩) hxU
-    · obtain ⟨Ba, xs, rfl, -⟩ := hasV_set ha; simp [has_closure]
-    · obtain ⟨A1, B1, xs, d, rfl, -⟩ := hasV_map ha; simp [has_closure]
+    · obtain ⟨Ba, xs, rfl, -, -, hxs⟩ := hasV_set ha
+      simp only [has_closure]
+      exact any_no_closure_iff.mpr fun x hx => no_closure_k k x A (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hka
+        omega) hE (hxs x hx)
+    · have hf := hasV_fragTy ha
+      simp only [FragTy] at hf
+      obtain ⟨A1, B1, xs, d, rfl, -, -, -, -, -, hd, hxs⟩ := hasV_map ha
+      simp only [Value.MapV.sizeOf_spec] at hka
+      simp only [has_closure, Bool.or_eq_false_iff]
+      refine ⟨any_no_closure_map_iff.mpr fun k' v hm => ?_, no_closure_k k d B (by omega) hf.2.2.2.2 hd⟩
+      have h1 := sizeOf_entries hm
+      have h2 := hxs _ hm
+      simp only [entKey, entVal] at h1 h2
+      exact ⟨no_closure_k k k' A (by omega) hf.2.2.2.1 h2.1,
+        no_closure_k k v B (by omega) hf.2.2.2.2 h2.2⟩
     · exact absurd hE.1 id
     · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
       simp only [has_closure]

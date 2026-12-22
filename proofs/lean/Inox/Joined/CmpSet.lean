@@ -354,17 +354,105 @@ theorem trm_cf : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
     (cfV (lookupK κ xs d) ∨ cfV (lookupK κ ys d')) →
     canonD (lookupK κ xs d) = canonD (lookupK κ ys d')
   | _, _, _, _, .nil, _, _, κ, _, _, hd, hc => hd hc
-  | _, _, _, _, .cons h hv t, hK, hV, κ, _, _, hd, hc => by
-    have hk := eqKey_eq_iff.mpr (tr_fo h hK)
-    rw [lookupK_cons, lookupK_cons] at hc ⊢
-    simp only [entryKey, entryVal, ← hk] at hc ⊢
-    split
-    · rename_i hκ
-      rw [ite_eq_left hκ, ite_eq_left hκ] at hc
+  | _, _, _, _, .cons (a := a) (b := b) (c := c) (d := e) (as := as) (bs := bs) h hv t, hK, hV, κ,
+      d, d', hd, hc => by
+    have hk : eqKey a = eqKey b := eqKey_eq_iff.mpr (tr_fo h hK)
+    by_cases hκ : eqKey a = κ
+    · have e1 : lookupK κ (.MapEntry a c :: as) d = c := by
+        rw [lookupK_cons]; exact ite_eq_left hκ
+      have e2 : lookupK κ (.MapEntry b e :: bs) d' = e := by
+        rw [lookupK_cons]; exact ite_eq_left (hk ▸ hκ)
+      rw [e1, e2] at hc ⊢
       exact tr_cf hv hV hc
-    · rename_i hκ
-      rw [ite_eq_right hκ, ite_eq_right hκ] at hc
+    · have e1 : lookupK κ (.MapEntry a c :: as) d = lookupK κ as d := by
+        rw [lookupK_cons]; exact ite_eq_right hκ
+      have e2 : lookupK κ (.MapEntry b e :: bs) d' = lookupK κ bs d' := by
+        rw [lookupK_cons]; exact ite_eq_right (hk ▸ hκ)
+      rw [e1, e2] at hc ⊢
       exact trm_cf t hK hV κ hd hc
+end
+
+mutual
+theorem tr_has_closure : ∀ {T : Ty} {a b : Value}, TR O P T a b → has_closure a = has_closure b
+  | _, _, _, .base _ => rfl
+  | _, _, _, .tuple h => by simp only [has_closure]; exact trl_has_closure h
+  | _, _, _, .adt _ h _ _ => by simp only [has_closure]; exact trl_has_closure h
+  | _, _, _, .fo _ _ _ _ _ hf hg => by
+    obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
+  | _, _, _, .clo .. => rfl
+  | _, _, _, .prop .. => rfl
+  | _, _, _, .set h _ => by simp only [has_closure]; exact tre_has_closure h
+  | _, _, _, .setS (as := as) (bs := bs) (xs := xs) (ys := ys) _ _ _ h hm _ => by
+    -- related elements both have closures or both none, and the others match without closures
+    have hp : ∀ p ∈ as.zip bs, has_closure p.1 = has_closure p.2 := tre_has_closure_zip h
+    simp only [has_closure]
+    rw [Bool.eq_iff_iff, any_has_closure_iff, any_has_closure_iff]
+    constructor
+    · rintro ⟨x, hx, hc⟩
+      obtain ⟨y, hy, h | h⟩ := hm.1 x hx
+      · exact ⟨y, hy, (hp _ h).symm.trans hc⟩
+      · rw [h.2.1] at hc; cases hc
+    · rintro ⟨y, hy, hc⟩
+      obtain ⟨x, hx, h | h⟩ := hm.2 y hy
+      · exact ⟨x, hx, (hp _ h).trans hc⟩
+      · rw [h.2.2] at hc; cases hc
+  | _, _, _, .bag h => by simp only [has_closure]; exact trb_has_closure h
+  | _, _, _, .map h hd _ => by
+    simp only [has_closure]; rw [trm_has_closure h, tr_has_closure hd]
+  | _, _, _, .mapS (xs := xs) (ys := ys) _ h hd _ => by
+    simp only [has_closure]
+    rw [tr_has_closure hd]
+    congr 1
+    -- the entries of each class of keys are related
+    have hc := fun κ => trm_has_closure (h κ)
+    rw [Bool.eq_iff_iff, any_has_closure_map_iff, any_has_closure_map_iff]
+    have key : ∀ {xs ys : List MapEntry},
+        (∀ κ, any_has_closure_map (clsE κ xs) = any_has_closure_map (clsE κ ys)) →
+        (∃ k v, .MapEntry k v ∈ xs ∧ (has_closure k = true ∨ has_closure v = true)) →
+        ∃ k v, .MapEntry k v ∈ ys ∧ (has_closure k = true ∨ has_closure v = true) := by
+      rintro xs ys hc ⟨k, v, hm, hkv⟩
+      have hm : MapEntry.MapEntry k v ∈ clsE (eqKey k) xs := by
+        simp only [clsE]; exact List.mem_filter.mpr ⟨hm, by simp [entryKey]⟩
+      have h1 := any_has_closure_map_iff.mpr ⟨k, v, hm, hkv⟩
+      obtain ⟨k', v', hm', h'⟩ := any_has_closure_map_iff.mp ((hc (eqKey k)).symm.trans h1)
+      exact ⟨k', v', (List.mem_filter.mp hm').1, h'⟩
+    exact ⟨key hc, key fun κ => (hc κ).symm⟩
+  | _, _, _, .refine h => tr_has_closure h
+  | _, _, _, .perm hT ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
+
+theorem trl_has_closure : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+    any_has_closure xs = any_has_closure ys
+  | _, _, _, .nil => rfl
+  | _, _, _, .cons h t => by
+    simp only [any_has_closure]; rw [tr_has_closure h, trl_has_closure t]
+
+theorem tre_has_closure : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+    any_has_closure xs = any_has_closure ys
+  | _, _, _, .nil => rfl
+  | _, _, _, .cons h t => by
+    simp only [any_has_closure]; rw [tr_has_closure h, tre_has_closure t]
+
+theorem tre_has_closure_zip : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+    ∀ p ∈ xs.zip ys, has_closure p.1 = has_closure p.2
+  | _, _, _, .nil, _, hp => by simp at hp
+  | _, _, _, .cons h t, p, hp => by
+    rw [List.zip_cons_cons] at hp
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact tr_has_closure h
+    · exact tre_has_closure_zip t p hp
+
+theorem trb_has_closure : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys →
+    any_has_closure_bag xs = any_has_closure_bag ys
+  | _, _, _, .nil => rfl
+  | _, _, _, .cons h t => by
+    simp only [any_has_closure_bag]; rw [tr_has_closure h, trb_has_closure t]
+
+theorem trm_has_closure : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
+    any_has_closure_map xs = any_has_closure_map ys
+  | _, _, _, _, .nil => rfl
+  | _, _, _, _, .cons h hv t => by
+    simp only [any_has_closure_map]
+    rw [tr_has_closure h, tr_has_closure hv, trm_has_closure t]
 end
 
 end Rel

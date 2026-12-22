@@ -1115,7 +1115,7 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
         · rename_i hKV
           cases hok
           simp only [Bool.and_eq_true] at hKV
-          obtain ⟨⟨hK0, hK2⟩, hV2⟩ := hKV
+          obtain ⟨⟨⟨hK0, hK2⟩, hV2⟩, -⟩ := hKV
           have h1 := ebeq_sound hK0; subst h1
           have h2 := ebeq_sound hK2; subst h2
           have h3 := ebeq_sound hV2; subst h3

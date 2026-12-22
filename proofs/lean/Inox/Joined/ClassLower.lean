@@ -157,7 +157,7 @@ theorem tr_plain : ∀ {T : Ty} {a b : Value}, TR O P T a b → Plain a ∨ Plai
     rcases hp with hp | hp
     · exact eq_of_canonD_noColl a b _ (noColl_of_plain hp) ha hb h
     · exact (eq_of_canonD_noColl b a _ (noColl_of_plain hp) hb ha h.symm).symm
-  | _, _, _, .mapS .., hp => by simp [Plain] at hp
+  | _, _, _, .mapS .., hp | _, _, _, .setS .., hp => by simp [Plain] at hp
   | _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
     subst hf hg; simp [Plain] at hp
   | _, _, _, .clo .., hp | _, _, _, .prop .., hp | _, _, _, .bag _, hp => by simp [Plain] at hp
@@ -229,7 +229,7 @@ theorem noColl_tr : ∀ {T : Ty} {a b : Value}, TR O P T a b → (NoColl a ↔ N
   | _, _, _, .adt _ h _ _ => by simp only [NoColl]; exact noColls_trl h
   | _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, .prop .. => by simp [NoColl]
-  | _, _, _, .set _ _ | _, _, _, .bag _ | _, _, _, .map _ _ _ | _, _, _, .mapS .. => by simp [NoColl]
+  | _, _, _, .set _ _ | _, _, _, .setS .. | _, _, _, .bag _ | _, _, _, .map _ _ _ | _, _, _, .mapS .. => by simp [NoColl]
   | _, _, _, .refine h => noColl_tr h
   | _, a, b, .perm _ _ _ h => by rw [← noColl_canonD a, h, noColl_canonD b]
   | _, _, _, .clo .. => by simp [NoColl]
@@ -353,7 +353,7 @@ theorem lowerT_cstepN
   | _, _, _, _, .base _, _, _, _, _ => rfl
   | _, _, _, hT, .refine _, _, _, _, _ => absurd hT (erase_ne_refine _ _ _ _)
   | _, _, _, _, .prop .., _, _, _, hN => by simp [NoColl] at hN
-  | _, _, _, _, .set _ _, _, _, _, hN | _, _, _, _, .bag _, _, _, _, hN
+  | _, _, _, _, .set _ _, _, _, _, hN | _, _, _, _, .setS .., _, _, _, hN | _, _, _, _, .bag _, _, _, _, hN
   | _, _, _, _, .mapS .., _, _, _, hN | _, _, _, _, .map _ _ _, _, _, _, hN => by simp [NoColl] at hN
   | _, a, b, _, .perm _ ha hb h, _, _, _, hN => by rw [eq_of_canonD_noColl a b _ hN ha hb h]
 /-- `lowerT_cstepN` position by position. -/
