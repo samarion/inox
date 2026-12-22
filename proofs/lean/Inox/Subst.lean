@@ -490,7 +490,7 @@ theorem feval_substC_s (hO : O.Sound) {cs : List (Id × List Id)} : ∀ s, ∀ e
     all_goals (simp only [subOk, Bool.and_eq_true, Bool.false_eq_true] at hsc)
     all_goals (try (casesm* _ ∧ _))
     all_goals (simp only [substC])
-    all_goals (first | rfl | rw [fevalA, fevalA])
+    all_goals rw [fevalA, fevalA]
     all_goals subst_auto
 
 /-- An expression of `subOk cs` evaluates like its substitute `substC cs`, at positive fuel, where
