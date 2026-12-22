@@ -25,18 +25,18 @@ open Inox.Semantics Inox.Simplified Inox.Lowered
 
 /-- The values of the kind are primitive ones, which the equality of the semantics compares by
 identity. -/
-def primK : LK → Bool
+def primParam : LK → Bool
   | .int | .bool | .bv _ _ | .char | .unit | .real | .str | .sbv _ => true
   | _ => false
 
-theorem primK_value {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {k : LK}
-    {v : Value} (hk : primK k = true) (h : Has T Cd k v) : primValue v = true := by
-  cases h <;> simp_all [primK, primValue]
+theorem primParam_value {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {k : LK}
+    {v : Value} (hk : primParam k = true) (h : Has T Cd k v) : primValue v = true := by
+  cases h <;> simp_all [primParam, primValue]
 
 /-- The facts that the kinds `ks` of the parameters `params` give in the body of a function. -/
 def kindFacts (params : List Id) (ks : List LK) : List Fact :=
   params.filterMap fun x => match (params.zip ks).lookup x with
-    | some k => if primK k then some (.prim x) else none
+    | some k => if primParam k then some (.prim x) else none
     | none => none
 
 theorem bind_kind {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} :
@@ -78,7 +78,7 @@ theorem kindFacts_hold {As : Asm} {O : Oracle} {P : Program}
     · next hp =>
       cases hx
       obtain ⟨v, hv, hkv⟩ := bind_kind h hb hk
-      exact ⟨v, hv, primK_value hp hkv⟩
+      exact ⟨v, hv, primParam_value hp hkv⟩
     · cases hx
   · cases hx
 
@@ -98,12 +98,27 @@ def bodySteps (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : Li
   | [], e => e
   | s :: steps, e => bodySteps cs ss part Fs steps ((bodyStep cs ss part Fs s e).getD e)
 
+/-- The steps of the simplification among `simps` that starts at `b`, at the positions of `b`. A
+definition that assumes a contract of its result, `(let r e (assume p r))`, or its precondition,
+is simplified without them: the steps of `e` are then those of the value of the `let`, and those of
+the body of an assumption are at its second operand. -/
+def findSteps (simps : List (Expr × List Step)) (b : Expr) : Option (List Step) :=
+  match simps.find? (fun p => exprEq 1000 p.1 b) with
+  | some (_, steps) => some steps
+  | none =>
+    let under := fun (pre : List Nat) (steps : List Step) =>
+      steps.map fun s => { s with pos := pre ++ s.pos }
+    match b with
+    | .Let _ v _ => (findSteps simps v).map (under [1, 0, 1])
+    | .Assume _ a => (findSteps simps a).map (under [2])
+    | _ => none
+
 /-- The body `b` of a function of the parameters `params` of the kinds `ks`, after the steps of
 its simplification among `simps`. -/
 def bodySimp (cs : List Constructor) (ss : List ADTSort) (part : Bool)
     (simps : List (Expr × List Step)) (params : List Id) (ks : List LK) (b : Expr) : Expr :=
-  match simps.find? (fun p => exprEq 1000 p.1 b) with
-  | some (_, steps) => bodySteps cs ss part (kindFacts params ks) steps b
+  match findSteps simps b with
+  | some steps => bodySteps cs ss part (kindFacts params ks) steps b
   | none => b
 
 section

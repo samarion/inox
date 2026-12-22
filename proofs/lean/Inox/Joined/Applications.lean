@@ -16220,11 +16220,14 @@ theorem invLowFn_interps (R : InputRead) (is : List Interpretation) (r : TermSte
 theorem refsOf_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     L.refsOf { R with interps := is } = L.refsOf R := rfl
 
+theorem funCheck_interps (S : LSig) (R : InputRead) (is : List Interpretation) :
+    funCheck S { R with interps := is } = funCheck S R := rfl
+
 theorem rfreeOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) :
     ∀ n L, Link.rfreeOf { R with interps := is } r n L = Link.rfreeOf R r n L
   | 0, _ => rfl
   | n + 1, L => by
-    simp only [Link.rfreeOf, sig_interps, fb_interps, rfreeOf_interps R is r n]
+    simp only [Link.rfreeOf, sig_interps, fb_interps, funCheck_interps, rfreeOf_interps R is r n]
 
 theorem withRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     L.withRefs { R with interps := is } r = L.withRefs R r := by
