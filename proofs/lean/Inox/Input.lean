@@ -1178,12 +1178,11 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
     decide (param_ids ps' = param_ids (encParams N ps)) &&
       tysEq (param_types ps') (param_types (encParams N ps)) && noBagPs N ps &&
       encodesCheck N S Te g
-        ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k
-        true
+        ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k u
   | Γ, .Application callee es, .Application callee' es', k, u =>
     (match g Γ callee with
       | .fn ks k2 =>
-        kindEq k2 k && encodesCheck N S Te g Γ callee callee' (.fn ks k2) u &&
+        !u && kindEq k2 k && encodesCheck N S Te g Γ callee callee' (.fn ks k2) u &&
           encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | _ => false)
   | Γ, .UninterpretedCall f tps es, .UninterpretedCall f' tps' es', k, u =>
@@ -1192,12 +1191,12 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false)
   | _, .Error, .Error, _, _ => true
-  | Γ, .Forall ps body, .Forall ps' body', .prop, _ =>
+  | Γ, .Forall ps body, .Forall ps' body', .prop, u =>
     (match paramsCheck N S Te ps ps' with
       | some ks =>
-        encodesCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' (propKind body) true
+        encodesCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' (propKind body) u
       | none => paramsEq ps ps' && ps.all (fun p => inhabCheck S Te (paramTy p)) &&
-          encodesCheck N S Te g (dropIds (param_ids ps) Γ) body body' (propKind body) true)
+          encodesCheck N S Te g (dropIds (param_ids ps) Γ) body body' (propKind body) u)
   | _, .FractionLiteral n d, .FractionLiteral n' d', .prim .real, _ => n == n' && d == d'
   | _, .BVLiteral sg w x, .BVLiteral sg' w' x', .prim .bv, _ => sg == sg' && w == w' && x == x'
   | Γ, .Division a b, .Division a' b', .prim c, u =>
@@ -1332,7 +1331,7 @@ decreasing_by
 theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     {g : List (Id × Kind) → Expr → Kind} {Γ : List (Id × Kind)} {e e' : Expr} {k : Kind}
     {u : Bool} : encodesCheck N S Te g Γ e e' k u = true →
-      Encodes N S.sig Te (fun x => Γ.lookup x) e e' k u := by
+      Encodes N S.sig (TeOf Te) (fun x => Γ.lookup x) e e' k u := by
   fun_induction encodesCheck N S Te g Γ e e' k u <;> intro h
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, hk⟩ := h
@@ -1385,14 +1384,9 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     · exact .ge (iha h.1) (ihb h.2)
     · exact .primOp (.ge _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
   · next iha ihb =>
-    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨⟨⟨⟨h0, hn⟩, hu⟩, h1⟩, h2⟩ := h
-    rcases h0 with hx | ⟨hk, hs⟩
-    · exact .eq (A := fun _ => true) (fun h' => by simp [CSig.sig, hx] at h')
-        (.inl (by simpa [CSig.sig] using hx)) (nbSig_sound hn)
-        (fun e => hu.resolve_left (by simp [e])) (iha h1) (ihb h2)
-    · exact .eq (fun _ => foSig_sound hs) (.inr hk) (nbSig_sound hn)
-        (fun e => hu.resolve_left (by simp [e])) (iha h1) (ihb h2)
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
+    exact .eq hc hu (iha h.1.2) (ihb h.2)
   · next iha => exact .not (iha h)
   · exact .andNil
   · next iha ihb =>
@@ -1417,12 +1411,14 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     simp only [Bool.and_eq_true] at h
     exact .assume (iha h.1) (ihb h.2)
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨hbase, ⟨⟨rfl, htw⟩, rfl⟩, ht⟩ := h
+    obtain ⟨hl, ⟨rfl, rfl⟩, ht⟩ := h
     cases tyEq_eq ht
-    exact .empty (refinesCheck_sound hbase) (refinesCheck_sound htw)
+    obtain ⟨T, hT, hbase, htw⟩ := litAt_sound hl
+    exact .empty _ hT hbase htw
   · rename_i ihe ihm
     simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
-    obtain ⟨hbase, ⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, htw⟩, rfl⟩, rfl⟩, ht0⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht1⟩, hx⟩ := h
+    obtain ⟨hl, ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, ht0⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht1⟩, hx⟩ := h
+    obtain ⟨T, hT, hbase, htw⟩ := litAt_sound hl
     cases tyEq_eq ht0
     cases tyEq_eq ht
     cases tyEq_eq ht1
@@ -1433,58 +1429,60 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
       split at hm
       · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hm
         obtain ⟨rfl, hn⟩ := hm
-        exact .single (refinesCheck_sound hbase) (refinesCheck_sound htw) _ hn (bagKindCheck_sound hk) (ihe _ he)
+        exact .single _ hT hbase htw _ hn (bagKindCheck_sound hk) (ihe _ he)
       · cases hm
     · simp only [Bool.and_eq_true, beq_iff_eq] at hx
       obtain ⟨⟨rfl, ht2⟩, hm⟩ := hx
       cases tyEq_eq ht2
       split at hm
-      · exact .singleZero (refinesCheck_sound hbase) (refinesCheck_sound htw) _ (by simpa using hm)
+      · exact .singleZero _ hT hbase htw _ (by simpa using hm)
       · cases hm
     · simp only [Bool.and_eq_true, beq_iff_eq] at hx
       obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, ht2⟩, rfl⟩, ht3⟩, hk⟩, he⟩, hm⟩, hm2⟩ := hx
       cases tyEq_eq ht2
       cases tyEq_eq ht3
-      exact .singleIf (refinesCheck_sound hbase) (refinesCheck_sound htw) (bagKindCheck_sound hk) (ihe _ he) (ihm _ hm) (ihm _ hm2)
+      exact .singleIf _ hT hbase htw (bagKindCheck_sound hk) (ihe _ he) (ihm _ hm) (ihm _ hm2)
     · cases hx
   · next ihb1 ihb2 ihe =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, htw⟩, rfl⟩, ht⟩, rfl⟩, rfl⟩, ht2⟩, rfl⟩, hb⟩, hk⟩, he⟩ := h
-    cases tyEq_eq htw
+    obtain ⟨T, hT, rfl⟩ := encAt_sound htw
     cases tyEq_eq ht
     cases tyEq_eq ht2
-    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) ihb1 ihb2 hb
-    exact .add (bagKindCheck_sound hk) hb ob (ihe he)
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (P := fun x => Encodes N S.sig (TeOf Te) _ _ x (.bag _) false) ihb1 ihb2 hb
+    exact .add _ hT (bagKindCheck_sound hk) hb ob (ihe he)
   · next iha1 iha2 ihb1 ihb2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨rfl, htw⟩, rfl⟩, ht⟩, rfl⟩, ha⟩, hb⟩ := h
-    cases tyEq_eq htw
+    obtain ⟨T, hT, rfl⟩ := encAt_sound htw
     cases tyEq_eq ht
-    obtain ⟨_, ha, oa⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) iha1 iha2 ha
-    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) ihb1 ihb2 hb
-    exact .union ha oa hb ob
+    obtain ⟨_, ha, oa⟩ := operand_sound (N := N) (P := fun x => Encodes N S.sig (TeOf Te) _ _ x (.bag _) false) iha1 iha2 ha
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (P := fun x => Encodes N S.sig (TeOf Te) _ _ x (.bag _) false) ihb1 ihb2 hb
+    exact .union _ hT ha oa hb ob
   · next iha1 iha2 ihb1 ihb2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨rfl, htw⟩, rfl⟩, ht⟩, rfl⟩, ha⟩, hb⟩ := h
-    cases tyEq_eq htw
+    obtain ⟨T, hT, rfl⟩ := encAt_sound htw
     cases tyEq_eq ht
-    obtain ⟨_, ha, oa⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) iha1 iha2 ha
-    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) ihb1 ihb2 hb
-    exact .difference ha oa hb ob
+    obtain ⟨_, ha, oa⟩ := operand_sound (N := N) (P := fun x => Encodes N S.sig (TeOf Te) _ _ x (.bag _) false) iha1 iha2 ha
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (P := fun x => Encodes N S.sig (TeOf Te) _ _ x (.bag _) false) ihb1 ihb2 hb
+    exact .difference _ hT ha oa hb ob
   · next iha1 iha2 ihb1 ihb2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨rfl, htw⟩, rfl⟩, ht⟩, rfl⟩, ha⟩, hb⟩ := h
-    cases tyEq_eq htw
+    obtain ⟨T, hT, rfl⟩ := encAt_sound htw
     cases tyEq_eq ht
-    obtain ⟨_, ha, oa⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) iha1 iha2 ha
-    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) ihb1 ihb2 hb
-    exact .intersection ha oa hb ob
+    obtain ⟨_, ha, oa⟩ := operand_sound (N := N) (P := fun x => Encodes N S.sig (TeOf Te) _ _ x (.bag _) false) iha1 iha2 ha
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (P := fun x => Encodes N S.sig (TeOf Te) _ _ x (.bag _) false) ihb1 ihb2 hb
+    exact .intersection _ hT ha oa hb ob
   · next ihe ihb1 ihb2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨rfl, ht⟩, hk⟩, he⟩, hb⟩ := h
-    cases tyEq_eq ht
-    obtain ⟨_, hb, ob⟩ := operand_sound (N := N) (Te := Te) (P := fun x => Encodes N S.sig Te _ _ x .bag false) ihb1 ihb2 hb
-    exact .mult (bagKindCheck_sound hk) (ihe he) hb ob
+    obtain ⟨T, hT, rfl⟩ := encAt_sound ht
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N)
+      (P := fun x => Encodes N S.sig (TeOf Te) _ _ x (.bag _) false) ihb1 ihb2 hb
+    exact .mult _ hT (bagKindCheck_sound hk) (ihe he) hb ob
+  · cases h
   · exact .tupleNil
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
@@ -1502,13 +1500,12 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨rfl, htp⟩, hte⟩, h⟩ := h
-    cases tysEq_eq htp
+    obtain ⟨⟨⟨rfl, ht⟩, hnb⟩, h⟩ := h
     split at h
     · next s2 fs hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨rfl, ha⟩ := h
-      exact .adt _ hl (fun t ht => tyEq_eq (List.all_eq_true.1 hte t ht)) (ih fs ha)
+      exact .adt _ _ hl (tysEq_eq ht) hnb (ih fs ha)
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -1537,73 +1534,59 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     · next s hg => exact .isCtor _ (ih s h)
     · next s ks hg => exact .isCtorApp _ (ih2 s ks h)
     · cases h
-  · next ih ih' =>
-    simp only [Bool.or_eq_true] at h
-    rcases h with h | h
-    rotate_left
-    · simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
-      obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, ht⟩, he⟩, hnb⟩, h⟩ := h
-      cases tysEq_eq ht
-      split at h
-      · next Tf ks k2 hl =>
-        simp only [Bool.and_eq_true] at h
-        cases kindEq_eq h.1
-        exact .callAt hl
-          (ih' ks h.2) (tysEq_eq he) hnb
-      · cases h
+  · next hl ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨hu, rfl⟩, h⟩ := h
+    obtain ⟨⟨⟨rfl, ht⟩, hnb⟩, h1, h2⟩ := h
+    cases tysEq_eq ht
+    cases kindEq_eq h1
+    obtain ⟨is, he, hts, hu⟩ := S.entry_sound hl
+    exact .callPoly he hts hnb hu (ih h2)
+  · next hl ih =>
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    obtain ⟨⟨⟨rfl, ht⟩, hnb⟩, hu, h⟩ := h
+    cases tysEq_eq ht
+    subst hu
     split at h
-    · next A B ks k2 t0 t hl =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨⟨⟨⟨rfl, ht0⟩, ht⟩, hk⟩, ha⟩ := h
-      cases tyEq_eq ht0
-      cases tyEq_eq ht
-      cases kindEq_eq hk
-      exact .callPoly hl (fun h1 => by subst h1; simpa [CSig.sig] using hu)
-        (by simp only [hl] at ih; exact ih ha)
-    · next Tf ks k2 _ hl =>
+    · next ks k2 ha =>
       simp only [Bool.and_eq_true] at h
       cases kindEq_eq h.1
-      exact .callMono _ hl (fun h1 => by subst h1; simpa [CSig.sig] using hu)
-        (by simp only [hl] at ih; exact ih h.2) rfl
+      exact .callAt ha (ih ks h.2) hnb
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     have hps := params_eq_of h.1.1.1 (tysEq_eq h.1.1.2)
-    exact .lambda _ (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
+    exact .lambda (fun hu => hu.elim (fun h => by simp [CSig.sig] at h) id) _
+      (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
       (fun p hp => (lamKeep_free hp).2) (by rw [hps, param_ids_encParams]) (ih h.2) hps h.1.2
   · next ihf iha =>
     simp only [Bool.and_eq_true] at h
-    cases kindEq_eq h.1.1
-    exact .app (ihf h.1.2) (iha h.2)
+    cases kindEq_eq h.1.1.2
+    exact .app (fun hu => by simp [hu] at h) (ihf h.1.2) (iha h.2)
   · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨hu, rfl⟩, h⟩ := h
+    obtain ⟨⟨⟨rfl, ht⟩, hnb⟩, h⟩ := h
     split at h
-    · next p ks k2 hl =>
+    · next ks k2 hl =>
       simp only [Bool.and_eq_true] at h
-      obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-      cases tpsCheck_eq h1
-      cases tpsCheck_eq h2
-      cases kindEq_eq h3
-      exact .uninterp hl (fun h1 => by subst h1; simpa [CSig.sig] using hu) (ih ks h4)
+      cases tysEq_eq ht
+      cases kindEq_eq h.1
+      obtain ⟨is, he, hts, hu⟩ := S.entry_sound hl
+      exact .uninterp he hts hnb hu (ih ks _ h.2)
     · cases h
   · exact .error _
   · next ih =>
     have hok := paramsCheck_sound ‹paramsCheck N S Te _ _ = some _›
     have hb := ih h
     simp only [List.lookup_append] at hb
-    exact .forall_ hok (propKind_ok _) hb
+    exact .forall_ id hok (propKind_ok _) hb
   · next ih =>
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    obtain ⟨⟨⟨⟨hp, hi⟩, hne⟩, hnf⟩, hb⟩ := h
+    obtain ⟨⟨hp, hi⟩, hb⟩ := h
     cases paramsEq_eq hp
     have hb := ih hb
     simp only [lookup_drop] at hb
-    exact .forallUnused (fun p hp => inhabCheck_sound (hi p hp)) hne
-      (noFnCheck_sound hnf) (propKind_ok _) hb
+    exact .forallUnused id (fun p hp => inhabCheck_sound (hi p hp)) (propKind_ok _) hb
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact .frac _ _
@@ -1755,52 +1738,58 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
   · next iha => exact .primOp (.fpIsNormal _ _) (.tupleCons (iha h) .tupleNil) rfl
   · next iha => exact .primOp (.fpIsSubnormal _ _) (.tupleCons (iha h) .tupleNil) rfl
   · simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨h1, h2⟩, h3⟩ := h
-    cases tyEq_eq h1
-    cases tyEq_eq h2
-    exact .setEmpty h3
+    cases tyEq_eq h.1
+    exact .setEmpty _ h.2
   · next iha ihe =>
     simp only [Bool.and_eq_true] at h
-    exact .setAdd (iha h.1) (ihe h.2)
+    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
+    exact .setAdd hc hu (iha h.1.2) (ihe h.2)
   · next ihe iha =>
     simp only [Bool.and_eq_true] at h
-    exact .member (ihe h.1) (iha h.2)
+    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
+    exact .member hc hu (ihe h.1.2) (iha h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .subset (iha h.1) (ihb h.2)
+    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
+    exact .subset hc hu (iha h.1.2) (ihb h.2)
   · simp at h
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .setUnion (iha h.1) (ihb h.2)
+    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
+    exact .setUnion hc hu (iha h.1.2) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .setInter (iha h.1) (ihb h.2)
+    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
+    exact .setInter hc hu (iha h.1.2) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .setDiff (iha h.1) (ihb h.2)
+    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
+    exact .setDiff hc hu (iha h.1.2) (ihb h.2)
   · next ihm iha ihb =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨⟨hu, h0⟩, hk⟩, hv⟩, hm⟩, ha⟩, hb⟩ := h
+    obtain ⟨⟨⟨⟨⟨hu, h0⟩, hk⟩, hm⟩, ha⟩, hb⟩ := h
     simp only [Bool.not_eq_true'] at hu
     subst hu
     split at h0
     · next f0 g hS =>
       simp only [beq_iff_eq] at h0
       subst h0
-      exact .mapMerge hS hk hv (ihm hm) (iha ha) (ihb hb)
+      exact .mapMerge hS (cmpCheck_sound hk).1 (ihm hm) (iha ha) (ihb hb)
     · cases h0
   · next ihd =>
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
-    obtain ⟨rfl, c1⟩ := closedSame_sound h1
-    obtain ⟨rfl, c2⟩ := closedSame_sound h2
-    exact .mapEmpty h3 h4 c1 c2 (ihd h5)
+    cases tyEq_eq h1
+    cases tyEq_eq h3
+    exact .mapEmpty h2 h4 (ihd h5)
   · next ihm ihk =>
     simp only [Bool.and_eq_true] at h
-    exact .mapApply (ihm h.1) (ihk h.2)
+    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
+    exact .mapApply hc hu (ihm h.1.2) (ihk h.2)
   · next ihm ihk ihw =>
     simp only [Bool.and_eq_true] at h
-    exact .mapUpdated (ihm h.1.1) (ihk h.1.2) (ihw h.2)
+    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1.1
+    exact .mapUpdated hc hu (ihm h.1.1.2) (ihk h.1.2) (ihw h.2)
   · next iha => exact .propNot (propKind_ok _) (iha h)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h

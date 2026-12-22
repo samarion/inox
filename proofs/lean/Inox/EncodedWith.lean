@@ -1027,7 +1027,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv
   | callAt => intro hu; cases hu
   | mapMerge => intro hu; cases hu
-  | @lambda Γ u Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb _ =>
+  | @lambda Γ u ub hub Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb _ =>
     intro hu env env' hT hΓ fuel hfn v hv
     cases env with
     | Env tys vars =>
@@ -1044,9 +1044,9 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         · rw [Inox.Canon.lookup_sort_trim (hfree p hp)]; exact e1
         · rw [Inox.Canon.lookup_sort_trim (hfree' p hp)]; exact e2)
     exact ⟨_, 0, fun hu => by bnd hu,
-        .closure Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb,
+        .closure (fun h => hub (.inl h)) Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb,
       fun _ _ => by rw [eval_with]; rfl⟩
-  | app _ _ ihf iha =>
+  | app hff _ _ ihf iha =>
     intro hu
     replace ihf := (ihf hu)
     replace iha := (iha hu)
@@ -1062,7 +1062,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
         cases h1
         cases hRf with
-        | @closure Tc Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
+        | @closure Tc ub hub Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
           rw [apply_with] at hv
           by_cases hf0 : fuel ≤ 0
@@ -1075,7 +1075,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               cases n with
               | zero => omega
               | succ m =>
-              obtain ⟨v', m2, bdm, hRv, e3⟩ := (ihn m (Nat.lt_succ_self m) hb rfl)
+              obtain ⟨v', m2, bdm, hRv, e3⟩ := (ihn m (Nat.lt_succ_self m) hb (hub (hff hu)))
                 (Env.Env tys (append_env bs vars)) (Env.Env tys' (append_env bs' vars'))
                 (by simpa [env_types] using hTc)
                 (fun x kx hx => by
@@ -1088,7 +1088,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
                     exact ⟨u, u', by rw [g1, h1], by rw [g2, h2], h3⟩)
                 (fuel - 1) (by omega) v hv
               refine ⟨v', max (max n1 n2) (max (m2 + 1) 1),
-                fun hu => by have := bd1 hu; have := bd2 hu; have := bdm rfl; omega, hRv,
+                fun hu => by have := bd1 hu; have := bd2 hu; have := bdm (hub (hff hu)); omega, hRv,
                 fun f' hf' => ?_⟩
               simp only [eval_with, e1 f' (by omega), eval_tuple_invW (e2 f' (by omega))]
               rw [apply_with, dite_eq_right_of_eq_false (eq_false (by omega))]
@@ -1540,16 +1540,16 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv
     · cases hv
 
-  | @forall_ Γ u ps ps' body body' ks kb hk hkb hb _ =>
+  | @forall_ Γ u ub hub ps ps' body body' ks kb hk hkb hb _ =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forall_ (u := u) hk hkb hb) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
-  | @forallUnused Γ u ps body body' kb hps hkb hb _ =>
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forall_ (u := u) hub hk hkb hb) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+  | @forallUnused Γ u ub hub ps body body' kb hps hkb hb _ =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forallUnused (u := u) hps hkb hb) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
+    exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forallUnused (u := u) hub hps hkb hb) hT.2.2 hΓ, fun f _ => by rw [eval_with]⟩
   | @propNot Γ u a a' ka hka ha0 iha =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
@@ -2116,7 +2116,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
   | lambda =>
     intro _
     exact fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [eval_with]⟩
-  | app hf ha ihf iha =>
+  | app hff hf ha ihf iha =>
     intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with] at hv'
     split at hv'
@@ -2129,7 +2129,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         obtain ⟨vs, _, rfl, h1⟩ := rel_tuple_inv hR rfl
         cases h1
         cases fwd_relW hB hF hQ hf hu hT hΓ efv hfv' with
-        | @closure Tc Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
+        | @closure Tc ub hub Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
           rw [apply_with] at hv'
           by_cases hf0 : fuel ≤ 0
@@ -2146,7 +2146,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               cases n with
               | zero => omega
               | succ m =>
-              obtain ⟨v, ev⟩ := (ihn m (Nat.lt_succ_self m) hb rfl)
+              obtain ⟨v, ev⟩ := (ihn m (Nat.lt_succ_self m) hb (hub (hff hu)))
                 (Env.Env tys (append_env bs vars)) (Env.Env tys' (append_env bs' vars'))
                 (by simpa [env_types] using hTc)
                 (fun x kx hx => by
@@ -2530,10 +2530,10 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       · cases hv'
     · cases hv'
     · cases hv'
-  | forall_ hk hkb hb ihb =>
+  | forall_ hub hk hkb hb ihb =>
     intro hu
     exact fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [eval_with]⟩
-  | forallUnused hps hkb hb ihb =>
+  | forallUnused hub hps hkb hb ihb =>
     intro hu
     exact fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [eval_with]⟩
   | propNot hka ha iha =>

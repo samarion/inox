@@ -247,10 +247,14 @@ evaluates there compares none. Otherwise, as when functions are compared
 extensionally, an equality is covered when its operands are of a kind without
 functions, which those of sorts with type parameters are not taken to be.
 
-**Fuel.** A quantifier holds when all of its instances hold with the same fuel,
-so the theorem also bounds the fuel of an encoding that has no operations of
-bags by the fuel of its expression, and covers quantifiers, lambdas and
-functions whose bodies are of these.
+**Fuel.** An encoding with operations of bags may need more fuel than its
+expression, as the encoder calls its own functions. That matters nowhere in the
+theorem: each instance of a quantifier holds with a fuel of its own, so the
+bodies of quantifiers, lambdas and functions may have operations of bags. The
+theorem still bounds the fuel of an encoding without such operations by that of
+its expression, which its converse ([`EncodedBack.lean`](../Inox/EncodedBack.lean))
+needs. `Sig.flatFns` says that no lambda has such operations in its body, where
+an application has that bound too.
 
 **What it assumes.**
 
@@ -348,7 +352,9 @@ which are those that make the sorts of the parameters those of the arguments.
 
 An input that has both bags and functions that are compared or quantified over
 is not covered: the encoded program has more definitions, and so more functions,
-than that of the input.
+than that of the input. For quantifiers over functions of bags, the theorem
+would be false: a function of the encoded program can select the tree that a bag
+was built with, and so give different results on two equal bags.
 
 ## The steps of the simplification
 

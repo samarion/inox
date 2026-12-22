@@ -166,6 +166,9 @@ structure Sig where
   quant : Nat → Bool
   /-- Whether the input may compare functions, extensionally. -/
   extEq : Bool
+  /-- Whether the bodies of lambdas have no operations of bags. An application is then of a function
+  that needs no more fuel in the encoded program. -/
+  flatFns : Bool := false
   /-- The functions that the predicates of refined types of quantified parameters may call,
   with their parameters and bodies, which are the same in both programs. -/
   calls : Inox.CallPred.Calls := fun _ => none
@@ -660,29 +663,32 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (hb : Encodes N S Te Γ b b' (.map kk kv) false) :
       Encodes N S Te Γ (.MapMerge m a b) (.FunctionInvocation f tps [m', a', b']) (.map kk kv)
         false
-  | lambda {Γ : Id → Option Kind} {u : Bool} (Γ0 : List (Id × Kind)) {ps ps' : List Param}
+  | lambda {Γ : Id → Option Kind} {u ub : Bool}
+      (hub : S.flatFns = true ∨ u = true → ub = true) (Γ0 : List (Id × Kind)) {ps ps' : List Param}
       {body body' : Expr} {ks : List Kind} {k : Kind} (hΓ : ∀ p ∈ Γ0, Γ p.1 = some p.2)
       (hfree : ∀ p ∈ Γ0, occurs_free p.1 (.Lambda ps body) = true)
       (hfree' : ∀ p ∈ Γ0, occurs_free p.1 (.Lambda ps' body') = true)
       (hp : param_ids ps = param_ids ps')
-      (hb : Encodes N S Te (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x) body body' k true)
+      (hb : Encodes N S Te (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x) body body' k ub)
       (hps : ps' = encParams N ps) (hnb : noBagPs N ps = true) :
       Encodes N S Te Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u
   | app {Γ : Id → Option Kind} {u : Bool} {f f' : Expr} {es es' : List Expr} {ks : List Kind}
-      {k : Kind} (hf : Encodes N S Te Γ f f' (.fn ks k) u)
+      {k : Kind} (hub : u = true → S.flatFns = true) (hf : Encodes N S Te Γ f f' (.fn ks k) u)
       (ha : Encodes N S Te Γ (.Tuple es) (.Tuple es') (.tuple ks) u) :
       Encodes N S Te Γ (.Application f es) (.Application f' es') k u
-  | forall_ {Γ : Id → Option Kind} {u : Bool} {ps ps' : List Param} {body body' : Expr}
+  | forall_ {Γ : Id → Option Kind} {u ub : Bool} (hub : u = true → ub = true)
+      {ps ps' : List Param} {body body' : Expr}
       {ks : List Kind} {kb : Kind} (hk : ParamsOk S N Te ps ps' ks)
       (hkb : kb = .bool ∨ Inox.FMono.propForm body = true)
       (hb : Encodes N S Te (fun x => (((param_ids ps).zip ks).lookup x).or (Γ x)) body body'
-        kb true) :
+        kb ub) :
       Encodes N S Te Γ (.Forall ps body) (.Forall ps' body') .prop u
-  | forallUnused {Γ : Id → Option Kind} {u : Bool} {ps : List Param} {body body' : Expr}
+  | forallUnused {Γ : Id → Option Kind} {u ub : Bool} (hub : u = true → ub = true)
+      {ps : List Param} {body body' : Expr}
       {kb : Kind} (hps : ∀ p ∈ ps, Inhab S Te (paramTy p))
       (hkb : kb = .bool ∨ Inox.FMono.propForm body = true)
       (hb : Encodes N S Te (fun x => if x ∈ param_ids ps then none else Γ x) body body'
-        kb true) :
+        kb ub) :
       Encodes N S Te Γ (.Forall ps body) (.Forall ps body') .prop u
   | propNot {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {ka : Kind}
       (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te Γ a a' ka u) :
@@ -826,11 +832,12 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
       (hr : Rel O P N R E T0 Ko S (.tuple (fs.map Prod.snd)) (.TupleV vs) (.TupleV vs'))
       (htps : tps' = tps ∨ tps' = encTys N tps ∧ noBags N tps = true) :
       Rel O P N R E T0 Ko S (.adt s) (.ADTV c tps vs) (.ADTV c tps' vs')
-  | closure {Te : Nat → Ty → Prop} (Γ0 : List (Id × Kind)) {ps ps' : List Param} {body body' : Expr}
+  | closure {Te : Nat → Ty → Prop} {ub : Bool} (hub : S.flatFns = true → ub = true)
+      (Γ0 : List (Id × Kind)) {ps ps' : List Param} {body body' : Expr}
       {ks : List Kind} {k : Kind} {tys tys' : List TypeBinding} {vars vars' : List Binding}
       {vs vs' : List Value} (hp : param_ids ps = param_ids ps')
       (hT : TysAt O N Te T0 tys tys')
-      (hb : Encodes N S Te (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x) body body' k true)
+      (hb : Encodes N S Te (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x) body body' k ub)
       (hr : Rel O P N R E T0 Ko S (.tuple (Γ0.map Prod.snd)) (.TupleV vs) (.TupleV vs'))
       (hv : (Γ0.map Prod.fst).map (lookup_var vars) = vs.map Result.Ok)
       (hv' : (Γ0.map Prod.fst).map (lookup_var vars') = vs'.map Result.Ok)
@@ -3873,7 +3880,7 @@ theorem encodes_both (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (_hSo : S.
       · cases hsv
     · cases hv'
     · cases hv'
-  | @lambda Γ u Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb _ =>
+  | @lambda Γ u ub hub Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb _ =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     cases env with
@@ -3891,9 +3898,9 @@ theorem encodes_both (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (_hSo : S.
         · rw [Inox.Canon.lookup_sort_trim (hfree p hp)]; exact e1
         · rw [Inox.Canon.lookup_sort_trim (hfree' p hp)]; exact e2)
     exact ⟨_, 0, fun hu => by bnd hu,
-        .closure Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb,
+        .closure (fun h => hub (.inl h)) Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb,
       fun _ _ => by rw [fevalA]; rfl⟩
-  | app _ _ ihf iha =>
+  | app hff _ _ ihf iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihf := ihf.1
     replace iha := iha.1
@@ -3909,7 +3916,7 @@ theorem encodes_both (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (_hSo : S.
         obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
         cases h1
         cases hRf with
-        | @closure Tc Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
+        | @closure Tc ub hub Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
           rw [fapplyA] at hv
           by_cases hf0 : fuel ≤ 0
@@ -3935,7 +3942,7 @@ theorem encodes_both (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (_hSo : S.
                     exact ⟨u, u', by rw [g1, h1], by rw [g2, h2], h3⟩)
                 (fuel - 1) (by omega) v hv
               refine ⟨v', max (max n1 n2) (max (m2 + 1) 1),
-                fun hu => by have := bd1 hu; have := bd2 hu; have := bdm rfl; omega, hRv,
+                fun hu => by have := bd1 hu; have := bd2 hu; have := bdm (hub (hff hu)); omega, hRv,
                 fun f' hf' => ?_⟩
               simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
               rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
@@ -4392,12 +4399,12 @@ theorem encodes_both (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (_hSo : S.
     · cases hv
     · cases hv
 
-  | @forall_ Γ u ps ps' body body' ks kb hk hkb hb _ =>
+  | @forall_ Γ u ub hub ps ps' body body' ks kb hk hkb hb _ =>
     refine ⟨?_, fun _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forall_ (u := u) hk hkb hb) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forall_ (u := u) hub hk hkb hb) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       cases hq : A env ps body with
@@ -4405,14 +4412,14 @@ theorem encodes_both (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (_hSo : S.
       | some c =>
         rw [hq] at hr
         cases hr
-        have := hA (.forall_ (u := u) hk hkb hb) env env' hT hΓ r hq
+        have := hA (.forall_ (u := u) hub hk hkb hb) env env' hT hΓ r hq
         exact ⟨0, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
-  | @forallUnused Γ u ps body body' kb hps hkb hb _ =>
+  | @forallUnused Γ u ub hub ps body body' kb hps hkb hb _ =>
     refine ⟨?_, fun _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forallUnused (u := u) hps hkb hb) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forallUnused (u := u) hub hps hkb hb) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       cases hq : A env ps body with
@@ -4420,7 +4427,7 @@ theorem encodes_both (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (_hSo : S.
       | some c =>
         rw [hq] at hr
         cases hr
-        have := hA (.forallUnused (u := u) hps hkb hb) env env' hT hΓ r hq
+        have := hA (.forallUnused (u := u) hub hps hkb hb) env env' hT hΓ r hq
         exact ⟨0, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
   | @propNot Γ u a a' ka hka ha0 iha =>
     refine ⟨?_, fun _ => ?_⟩
@@ -4668,7 +4675,7 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
     cases env' with
     | Env tys' vars' =>
     cases henc with
-    | @forall_ _ _ _ _ _ _ ks kb hk hkb hb =>
+    | @forall_ _ _ _ _ _ _ _ _ ks kb hk hkb hb =>
       have alike := params_alike hB hSo hF.2.2.2 (tys := tys) (tys' := tys') hT hk
       have inst : ∀ vs vs', Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
           ∀ (c : Bool) (m : Int),
@@ -4722,7 +4729,7 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact inst vs vs' hr _ _ hm
     | primOp hp _ _ => cases hp
-    | @forallUnused _ _ _ _ _ kb hps hkb hb =>
+    | @forallUnused _ _ _ _ _ _ _ kb hps hkb hb =>
       have hS := hB.elemsS (tys := tys) (tys' := tys') hT
       have hP := hB.elemsP (tys := tys) (tys' := tys') hT
       obtain ⟨vsS, hvsS⟩ := params_inhab hO hS ps hps
