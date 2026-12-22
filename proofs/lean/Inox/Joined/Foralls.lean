@@ -3200,7 +3200,7 @@ def fnTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
     | some T => isFnTy (R.tyOf x T) && closedIn 100 [] (R.tyOf x T) &&
       (match L.ctx R x, L.tys.find? (·.1 == g) with
         | some (.Variable q', k), some (_, k', T') =>
-          q' == q && symKind k' k && Inox.Lowered.tyEq 100 T' (R.tyOf x T)
+          q' == q && symKind k' k && Inox.Lowered.tyEq 100 T' (R.tyOf x T) && L.fnKindOk R T' k
         | _, _ => false)
     | none => false
 
@@ -3222,7 +3222,7 @@ def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
         match L.tys.find? (·.1 == g) with
         | some (_, k', T') =>
           if symKind k' k && Inox.Lowered.tyEq 100 T' (R.tyOf x T) &&
-              closedIn 100 [] (R.tyOf x T) then some (q, g) else none
+              closedIn 100 [] (R.tyOf x T) && L.fnKindOk R T' k then some (q, g) else none
         | none => none
       | none => none
     | _, _ => none
@@ -4760,9 +4760,15 @@ def collGuard (tys : List (Id × LK × Ty)) (T : Ty) (g : Id) : Bool :=
     | _ => false) && Inox.Lowered.tyEq 100 T' T
   | _ => false
 
+/-- The sort of a parameter of a type `T` of function values whose values a typing symbol guards, the
+integers, and the kind of these values: codes that the dispatcher of the function values of `T`
+applies (`LSig.gfn`), or that nothing applies, where there is none. -/
+def guardedFn (S : LSig) (T : Ty) : Option (Ty × LK) :=
+  if isFnTy T then some (.IntegerType, ((S.gfn T).map LK.code).getD .any) else none
+
 /-- The parameter of the type `T` of a quantifier of the input, under the name `x`, as the query
 has it, with its kind and the typing symbol that guards it: at the sort that `T` is lowered to
-(`guardedSort`, `guardedTup`, `guardedColl`), guarded, where `γ` has a typing symbol of `T` for `x`, or as
+(`guardedSort`, `guardedTup`, `guardedFn`, `guardedColl`), guarded, where `γ` has a typing symbol of `T` for `x`, or as
 `dataParam` has it, without a guard. -/
 def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
     (μ : List (Ty × Id)) (qd : Id → Bool) (γ : List (Id × Id)) (x : Id) (T : Ty) :
@@ -4770,7 +4776,7 @@ def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × 
   match γ.find? fun e => e.1 == x && tyGuard tys T e.2 with
   | some (_, g) =>
     if closedDep 100 [] T then
-      ((guardedSort S μ qd T).or (guardedTup T)).map fun (T', k) => (.Param x T', k, some g)
+      (((guardedSort S μ qd T).or (guardedTup T)).or (guardedFn S T)).map fun (T', k) => (.Param x T', k, some g)
     else none
   | none => match γ.find? fun e => e.1 == x && collGuard tys T e.2 with
     | some (_, g) =>
@@ -4991,7 +4997,7 @@ def leafTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
       closedIn 100 [] T &&
       (match Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es, L.tys.find? (·.1 == g) with
         | some (e'', k), some (_, k', T') => Inox.Lowered.exprEq 1000 e'' e' && symKind k' k &&
-          Inox.Lowered.tyEq 100 T' T
+          Inox.Lowered.tyEq 100 T' T && L.fnKindOk R T' k
         | _, _ => false)
     | _ => false) ||
   (match T with
@@ -5280,17 +5286,19 @@ def pathsTo (R : InputRead) (L : Link) (S : Inox.Lowered.LSig) (Γ : Id → Opti
     | _ => [])).filter fun p => pathLowers L S Γ (fun _ => true) p e
 
 /-- The expression `e` of the query is the lowering, where `Γ` gives the variables of `R`, of a path
-of them of the type of the typing symbol `g`, whose call at `e` then holds. -/
-def pathTypedIn (R : InputRead) (L : Link) (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × LK))
-    (g : Id) (e : Expr) : Bool :=
+of them of the type of the typing symbol `g`, of a kind that `ok` accepts for this type, whose call
+at `e` then holds. -/
+def pathTypedIn (R : InputRead) (ok : Ty → LK → Bool) (L : Link) (S : Inox.Lowered.LSig)
+    (Γ : Id → Option (Expr × LK)) (g : Id) (e : Expr) : Bool :=
   match L.tys.find? (·.1 == g) with
   | some (_, k, T) => (pathsTo R L S Γ 1000 e).any fun p =>
-    (pathTy R 1000 p).any (Inox.Lowered.tyEq 1000 · T) && pathLowers L S Γ (symKind k) p e
+    (pathTy R 1000 p).any (Inox.Lowered.tyEq 1000 · T) && 
+      pathLowers L S Γ (fun k' => symKind k k' && ok T k') p e
   | none => false
 
 /-- `pathTypedIn` of the paths of the input. -/
 def pathTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
-  pathTypedIn R L (L.sig R) (L.ctx R) g e
+  pathTypedIn R (L.fnKindOk R) L (L.sig R) (L.ctx R) g e
 
 /-- The input whose only variable is `y`, of the type `T`. -/
 def InputRead.only (R : InputRead) (y : Id) (T : Ty) : InputRead :=
@@ -5306,7 +5314,7 @@ type, of a negated quantifier that is a conjunct of a constraint of the input (`
 witness is then a value of that type. -/
 def witTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
   (L.wkeys R).any fun (y, T) => adtWitOk R L y && closedIn 100 [] T &&
-    pathTypedIn (R.only y T) L (L.sig R) (L.witCtx R y T) g e
+    pathTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e
 
 /-- The variables and the paths of their values of `a` and of `b` are the same. -/
 def depsEq : List (Id × Expr) → List (Id × Expr) → Bool
@@ -5320,7 +5328,7 @@ def depTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
   (L.tys.find? (·.1 == g)).isNone && match L.tysD.find? (·.1 == g) with
   | some (_, k, T, δ) => (pathsTo R L (L.sig R) (L.ctx R) 1000 e).any fun p =>
     (depTy R 1000 p).any (fun t => Inox.Lowered.tyEq 1000 t.1 T && depsEq t.2 δ) &&
-      pathLowers L (L.sig R) (L.ctx R) (symKind k) p e
+      pathLowers L (L.sig R) (L.ctx R) (fun k' => symKind k k' && L.fnKindOk R T k') p e
   | none => false
 
 /-- An assumption of the query that holds where its variables are the lowerings of those of a

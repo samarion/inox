@@ -1141,6 +1141,9 @@ drops or inlines, only those that can't get stuck (`Total`), and lowers the oper
 operations on numbers as primitive values (`opK`), so that the lowered expression gets stuck
 where the input does (`lowers_stuck`) -/
   isPartial : Bool := false
+  /-- The function that applies the codes of the function values of a type, for the parameters that a
+  typing symbol guards. -/
+  gfn : Ty → Option Id := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/

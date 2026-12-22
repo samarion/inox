@@ -927,7 +927,7 @@ theorem more_sub (ω : List (Id × Id)) (ps : List Param) (vs : List Value) :
   split
   · next x T v =>
     simp only [moreKeys]
-    cases witKind (baseTy T) <;> simp [List.map_map, Function.comp_def]
+    cases moreKind (baseTy T) <;> simp [List.map_map, Function.comp_def]
   · simp
 
 theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (ω : List (Id × Id))
@@ -939,14 +939,13 @@ theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (
   · next x T v =>
     obtain ⟨v', hv', ht⟩ := one_param hO hTW h
     cases hv'
-    cases hk : witKind (baseTy T) with
+    cases hk : moreKind (baseTy T) with
     | none => simp [hk] at hp
     | some kd =>
       simp only [hk, List.mem_map] at hp
       obtain ⟨y, hy, rfl⟩ := hp
-      refine ⟨baseTy T, by simp only [moreKeys, hk]; exact List.mem_map.mpr ⟨y, hy, rfl⟩, ?_⟩
-      have hkT := (witKind_spec hk).1
-      exact (witV_kept hkT).mpr (witV0_of_has hO hkT (has_type_base hO hTW _ ht))
+      exact ⟨witTy (baseTy T), by simp only [moreKeys, hk]; exact List.mem_map.mpr ⟨y, hy, rfl⟩,
+        moreKind_witV hO hTW hk ht⟩
   · cases hp
 
 theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env) (e : Expr) :
@@ -1134,13 +1133,13 @@ theorem more_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {p : Id × Va
   unfold more at h
   split at h
   · next x T v =>
-    cases hk : witKind (baseTy T) with
+    cases hk : moreKind (baseTy T) with
     | none => rw [hk] at h; simp at h
     | some k =>
       rw [hk] at h
       simp only [lookAll_app, List.mem_map] at h
       obtain ⟨y, hy, rfl⟩ := h
-      have hkT := witKindT_of hk
+      have hkT := moreKind_of hk
       cases hA : lookAll x ω with
       | nil =>
         rw [hA, List.nil_append] at hy
@@ -1216,7 +1215,11 @@ theorem moreKeys_nfn {ω : List (Id × Id)} {ps : List Param} {k : Id × Ty} (h 
     · next kk hk =>
       simp only [List.mem_map] at h
       obtain ⟨y, -, rfl⟩ := h
-      rintro ((⟨As, W, hA⟩ | ⟨qs, W, hA⟩) | ⟨_, _, hA⟩) <;> dsimp only at hA <;> rw [hA] at hk <;> simp [witKind, keptTy] at hk
+      revert hk
+      generalize baseTy T = U
+      intro hk
+      rintro ((⟨As, W, hA⟩ | ⟨qs, W, hA⟩) | ⟨_, _, hA⟩) <;> dsimp only at hA <;> unfold witTy at hA <;>
+        split at hA <;> cases hA <;> simp [moreKind, witKindT, ewitKind, witKind, keptTy] at hk
     · simp at h
   · simp at h
 
@@ -1696,9 +1699,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data s) v ∧ has_closure v = false)
     (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps S.held)
-    (hGFs : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) → call O Ps true fuel f tps tenv vs = .Ok v →
-      Has S.kinds Cd k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGFs : SemCalls G O Ps S C Cd CT)
     (hTI : ∀ t T b0 rs, S.tysI t = some T → refChainB T = some (b0, rs) → ∃ gt, G t = some gt ∧
       ∀ v, WitV.WitV0 v b0 → ∃ b, gt [v] = .Ok (.BoolV b) ∧
         (b = true → O.has_type Ps (.Env [] []) v T = true))

@@ -110,4 +110,13 @@ theorem typingAt_iff {O : Oracle} {P : Program} {K : Id → Option Id} {C : Code
     TypingAt O P K C env k T v' ↔ TypingOf O P K C env k T v' :=
   ⟨fun ⟨_, hl, h⟩ => like_eq hk hl ▸ h, typingAt_of⟩
 
+/-- The codes `CF T` of the function values of each type `T`, at which the typing symbol of `T` reads
+them, are among the codes `C`, and those that `CT` accepts for a kind that `ok` allows for `T` are
+of `CF T`. -/
+structure CodesAtTy (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+    (CF : Ty → Codes) (ok : Ty → LK → Bool) : Prop where
+  le : ∀ T, CodesLe (CF T) C
+  vk : ∀ {T : Ty} {k : LK} {vars : List Binding} {v v' : Value}, ok T k = true →
+    O.has_type Ps (.Env [] vars) v T = true → VK K C k v v' CT → VK K (CF T) k v v'
+
 end Inox.Lowered

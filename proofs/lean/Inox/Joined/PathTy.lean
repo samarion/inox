@@ -416,10 +416,11 @@ theorem vk_of_symKind {K : Id → Option Id} {C : Codes} {a b : LK} (h : symKind
 
 /-- What `pathTypedIn` says: `e` is the lowering of a path of the variables, of the type of the typing
 symbol `g`. -/
-theorem pathTypedIn_spec {R : InputRead} {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)}
-    {g : Id} {e : Expr} (h : pathTypedIn R L S Γ g e = true) :
+theorem pathTypedIn_spec {R : InputRead} {ok : Ty → LK → Bool} {L : Link} {S : LSig}
+    {Γ : Id → Option (Expr × LK)} {g : Id} {e : Expr} (h : pathTypedIn R ok L S Γ g e = true) :
     ∃ g0 k T p k', L.tys.find? (·.1 == g) = some (g0, k, T) ∧ pathTy R 1000 p = some T ∧
-      Inox.Lowered.lower S L.lamCode 1000 Γ p = some (e, k') ∧ symKind k k' = true := by
+      Inox.Lowered.lower S L.lamCode 1000 Γ p = some (e, k') ∧ symKind k k' = true ∧
+      ok T k' = true := by
   unfold pathTypedIn at h
   split at h
   · next g0 k T hf =>
@@ -428,7 +429,8 @@ theorem pathTypedIn_spec {R : InputRead} {L : Link} {S : LSig} {Γ : Id → Opti
     obtain ⟨⟨T', hT', he⟩, hl⟩ := hp
     cases Inox.Lowered.tyEq_eq _ _ _ he
     obtain ⟨k', hl, hk⟩ := pathLowers_spec hl
-    exact ⟨g0, k, _, p, k', hf, hT', hl, hk⟩
+    rw [Bool.and_eq_true] at hk
+    exact ⟨g0, k, _, p, k', hf, hT', hl, hk.1, hk.2⟩
   · cases h
 
 theorem depsEq_eq : ∀ {a b : List (Id × Expr)}, depsEq a b = true → a = b
@@ -445,7 +447,7 @@ theorem depTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
     L.tys.find? (·.1 == g) = none ∧ ∃ g0 k T δ p k',
       L.tysD.find? (·.1 == g) = some (g0, k, T, δ) ∧ depTy R 1000 p = some (T, δ) ∧
       Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p = some (e, k') ∧
-      symKind k k' = true := by
+      symKind k k' = true ∧ L.fnKindOk R T k' = true := by
   unfold depTypedAsm at h
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
   obtain ⟨h0, h⟩ := h
@@ -457,14 +459,15 @@ theorem depTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
     cases Inox.Lowered.tyEq_eq _ _ _ he
     cases depsEq_eq hd
     obtain ⟨k', hl, hk⟩ := pathLowers_spec hl
-    exact ⟨h0, g0, k, _, _, p, k', hf, hT', hl, hk⟩
+    rw [Bool.and_eq_true] at hk
+    exact ⟨h0, g0, k, _, _, p, k', hf, hT', hl, hk.1, hk.2⟩
   · cases h
 
 /-- What `witTypedAsm` says. -/
 theorem witTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
     (h : witTypedAsm R L g e = true) :
     ∃ y T, (y, T) ∈ L.wkeys R ∧ adtWitOk R L y = true ∧ closedIn 100 [] T = true ∧
-      pathTypedIn (R.only y T) L (L.sig R) (L.witCtx R y T) g e = true := by
+      pathTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e = true := by
   obtain ⟨⟨y, T⟩, hm, h⟩ := List.any_eq_true.mp h
   simp only [Bool.and_eq_true] at h
   exact ⟨y, T, hm, h.1.1, h.1.2, h.2⟩
