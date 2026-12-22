@@ -518,7 +518,7 @@ theorem free_all : ∀ s : Nat,
   | succ s ih =>
     constructor
     · intro e hs he rho
-      cases e <;> (try simp at hs) <;> simp only [esubst] at he <;> (try injections) <;>
+      cases e <;> simp at hs <;> simp only [esubst] at he <;> (try injections) <;>
         unfold pair_expr <;> free_auto
     · intro t hs ht rho
       by_cases htp : ∃ x, t = .TypeParameter x
@@ -527,7 +527,7 @@ theorem free_all : ∀ s : Nat,
       have ht' : ∀ x, t ≠ .TypeParameter x := fun x h => htp ⟨x, h⟩
       rw [Equivalent.pair_type_shape ht' (Equivalent.not_bound ht'),
         Equivalent.pair_type_shape ht' (Equivalent.not_bound ht')]
-      cases t <;> (try simp at hs) <;> (try exact absurd ⟨_, rfl⟩ htp) <;>
+      cases t <;> simp at hs <;> (try exact absurd ⟨_, rfl⟩ htp) <;>
         simp only [dsubst] at ht <;> (try injections) <;>
         unfold pair_shape <;> dsimp only <;> free_auto
 
