@@ -56,11 +56,9 @@ abbrev Z : Ty := .ADTType "Z" []
 def eqvBody : Expr := .Equals (.Times (v "x") (v "x")) (.Times (v "y") (v "y"))
 def squareBody : Expr := .Times (v "x") (v "x")
 
-/-- The encoder's functions and sorts of bags, and those of the program. -/
-def prog : Program := .Program
-  [.FunDef "eqv" [] ["x", "y"] [.IntegerType, .IntegerType] .BooleanType eqvBody,
-    .FunDef "square" [] ["x"] [.IntegerType] .IntegerType squareBody,
-    .FunDef "get" ["T"] ["bag", "x"] [B T, T] .IntegerType (tget T (sel "bag" "tree") (v "x")),
+/-- The functions, the constructors and the sorts of the encoder of bags. -/
+def bagFuns : List FunDef :=
+  [.FunDef "get" ["T"] ["bag", "x"] [B T, T] .IntegerType (tget T (sel "bag" "tree") (v "x")),
     .FunDef "treeGet" ["T"] ["t", "x"] [Tr T, T] .IntegerType treeGetBody,
     .FunDef "sameOn" ["T"] ["keys", "b1", "b2"] [Tr T, Tr T, Tr T] .BooleanType sameBody,
     .FunDef "equals" ["T"] ["b1", "b2"] [Tr T, Tr T] equalsType
@@ -68,15 +66,21 @@ def prog : Program := .Program
     .FunDef "inv" ["T"] ["bag"] [Tr T] .BooleanType
       (.Or [.Not (.IsConstructor (v "bag") "Elem"),
         .GreaterEquals (sel "bag" "value") (.IntegerLiteral 0)])]
+def bagCtors : List Constructor :=
   [.Constructor "Bag" "Bag" [.Param "tree" (Tr T)],
     .Constructor "Node" "BagTree" [.Param "op" .IntegerType, .Param "left" (Tr T),
       .Param "right" (Tr T)],
     .Constructor "Elem" "BagTree" [.Param "key" T, .Param "value" .IntegerType],
-    .Constructor "Leaf" "BagTree" [],
-    .Constructor "abs" "Z" [.Param "rep" .IntegerType]]
-  [.Sort "Bag" ["T"] none (some "equals"), .Sort "BagTree" ["T"] (some "inv") none,
-    .Sort "Z" [] none (some "eqv")] []
-  .NoFunctionEquality .TotalFunctions
+    .Constructor "Leaf" "BagTree" []]
+def bagSorts : List ADTSort :=
+  [.Sort "Bag" ["T"] none (some "equals"), .Sort "BagTree" ["T"] (some "inv") none]
+
+/-- The encoder's functions and sorts of bags, and those of the program. -/
+def prog : Program := .Program
+  (.FunDef "eqv" [] ["x", "y"] [.IntegerType, .IntegerType] .BooleanType eqvBody ::
+    .FunDef "square" [] ["x"] [.IntegerType] .IntegerType squareBody :: bagFuns)
+  (.Constructor "abs" "Z" [.Param "rep" .IntegerType] :: bagCtors)
+  (.Sort "Z" [] none (some "eqv") :: bagSorts) [] .NoFunctionEquality .TotalFunctions
 
 /-- The type of bags of these integers, and their fields. -/
 abbrev BZ : Ty := B Z
@@ -159,22 +163,25 @@ theorem theory : Bag.Theory names "equals" "b1" "b2" "inv" "bag" prog where
   params := by decide
   trees := by
     intro c h
-    simp only [ctorSort, prog, lookup_ctor, names] at h ⊢
+    simp only [ctorSort, prog, bagCtors, lookup_ctor, names] at h ⊢
     grind
   unique := by
     intro c h
-    simp only [sort_equality, prog, lookup_ctor, lookup_sort, names] at h ⊢
+    simp only [sort_equality, prog, bagCtors, bagSorts, lookup_ctor, lookup_sort, names] at h ⊢
     grind
 
-theorem eq_eqv {c f : Id} (h : sort_equality prog c = some f) (hf : f ≠ "equals") :
-    c = "abs" ∧ f = "eqv" := by
-  simp only [sort_equality, prog, lookup_ctor, lookup_sort] at h
+theorem eq_of {c f : Id} (h : sort_equality prog c = some f) : f = "eqv" ∨ f = "equals" := by
+  simp only [sort_equality, prog, bagCtors, bagSorts, lookup_ctor, lookup_sort] at h
+  grind
+
+theorem eq_eqv {c : Id} (h : sort_equality prog c = some "eqv") : c = "abs" := by
+  simp only [sort_equality, prog, bagCtors, bagSorts, lookup_ctor, lookup_sort] at h
   grind
 
 /-! ## The laws of the program's own quotient -/
 
 /-- The representations of the integers up to their sign. -/
-def Rep (_ : Id) (_ : List Ty) (x : Value) : Prop := ∃ n, x = .IntV n
+def Rep (x : Value) : Prop := ∃ n, x = .IntV n
 
 section
 variable {O : Oracle} (hO : O.Sound)
@@ -196,7 +203,7 @@ theorem eqv_iff {tps : List Ty} {a b : Int} :
     · rw [call] at h; simp [show n ≤ 0 by omega] at h
   · intro h; exact ⟨1, by rw [eqv_call hO _ _ _ (by omega), decide_eq_true h]⟩
 
-theorem eqv_laws : LawsAt O prog "eqv" (Rep "eqv") where
+theorem eqv_laws : LawsAt O prog "eqv" fun _ => Rep where
   total := by rintro tps _ _ ⟨a, rfl⟩ ⟨b, rfl⟩; exact ⟨1, _, eqv_call hO _ _ _ (by omega)⟩
   refl := by rintro tps _ ⟨a, rfl⟩; exact (eqv_iff hO).2 rfl
   symm := by
@@ -205,20 +212,73 @@ theorem eqv_laws : LawsAt O prog "eqv" (Rep "eqv") where
     rintro tps _ _ _ n m ⟨a, rfl⟩ ⟨b, rfl⟩ ⟨c, rfl⟩ h h'
     exact (eqv_iff hO).2 (((eqv_iff hO).1 ⟨n, h⟩).trans ((eqv_iff hO).1 ⟨m, h'⟩))
 
+/-- The representations of the values of the program's own quotient are integers. -/
+theorem typed_rep {P0 : Program} (hT : O.TypingWF P0) {E : Bool → Id → Bool} {tps : List Ty}
+    {x : Value} (h : TypedRep (CmpArgs E) O prog "eqv" tps x) : Rep x := by
+  obtain ⟨-, c, env, s, args, h1, h2⟩ := h
+  obtain rfl := eq_eqv h1
+  have h3 := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) h2
+  rw [Intended.resolveT, erase] at h3
+  generalize erase_all (Intended.resolveA (env_types env) args) = θ at h3
+  cases h3 with
+  | prim h => simp [prim_has_type] at h
+  | adt _ hf _ he _ =>
+    simp only [fieldTys, prog, bagCtors, bagSorts, lookup_ctor, lookup_sort] at hf
+    simp [param_types, Intended.resolveA, Intended.resolveT, erase_all, erase] at hf
+    subst hf
+    have h4 := he (x, .IntegerType) (by simp)
+    cases h4 with | prim h4 =>
+    cases x <;> simp only [prim_has_type, Bool.false_eq_true] at h4
+    exact ⟨_, rfl⟩
+
+omit hO in
+theorem sortsCmp : SortsCmp decls.E prog := by
+  have hc := checks
+  simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
+  exact sortsCmp_ok hc.1.1.1.1.1.1.1.1.1.1.2 hc.1.1.1.1.1.1.1.1.1.2
+
+variable {P0 : Program} (hT : O.TypingWF P0)
+
+/-- The program's own quotient, whose representations are integers. -/
+def own : QuotientPart O prog decls.E :=
+  .const "eqv" (fun _ => Rep) (eqv_laws hO) (fun _ _ => typed_rep hO hT) (by
+    rintro tps _ _ ⟨a, rfl⟩ ⟨b, rfl⟩ ⟨m, h⟩
+    have := h m (Int.le_refl _)
+    dsimp only at this
+    rw [hO.value_eq] at this
+    exact (eqv_iff hO).2 (by simp at this; rw [this]))
+
+/-- The quotients of the program. -/
+def quots : List (QuotientPart O prog decls.E) := [own hO hT, Bag.part theory hO sortsCmp hT]
+
 /-- The representations of the program: integers and the trees of bags. -/
-abbrev Reps (O : Oracle) : Id → List Ty → Value → Prop := Bag.Reps O prog names "equals" Rep
+abbrev RepP : Id → List Ty → Value → Prop := RepOf (quots hO hT)
 
-theorem laws : Laws O prog (Reps O) :=
-  Bag.laws theory hO fun c f hc hf => by obtain ⟨-, rfl⟩ := eq_eqv hc hf; exact eqv_laws hO
+theorem apart : Apart (quots hO hT) :=
+  apart_of_nodup (show ["eqv", "equals"].Nodup by decide)
 
-theorem square_law : LawAt decls prog O (Reps O)
+theorem covered (c f : Id) (h : sort_equality prog c = some f) : ∃ p ∈ quots hO hT, p.eq = f := by
+  rcases eq_of h with rfl | rfl
+  · exact ⟨_, .head _, rfl⟩
+  · exact ⟨_, .tail _ (.head _), rfl⟩
+
+theorem laws : Laws O prog (RepP hO hT) := laws_of_parts (apart hO hT) (covered hO hT)
+
+theorem rep_own (θ : List Ty) (x : Value) : RepP hO hT "eqv" θ x ↔ Rep x :=
+  repOf_iff (apart hO hT) (p := own hO hT) (.head _)
+
+theorem rep_bag (θ : List Ty) (x : Value) :
+    RepP hO hT "equals" θ x ↔ Bag.Trees O prog names (RepP hO hT) θ x :=
+  repOf_iff (apart hO hT) (p := Bag.part theory hO sortsCmp hT) (.tail _ (.head _))
+
+theorem square_law : LawAt decls prog O (RepP hO hT)
     ⟨"square", [], [.rep "eqv" []], .int, true⟩ := by
   intro vs vs' n tps tys tps' tys' w h _ _ hw
   cases h with | cons h1 h =>
   cases h
   obtain ⟨hx, hy, e⟩ := r_rep.1 h1
-  obtain ⟨a, rfl⟩ := (Bag.reps_other (by decide)).1 hx
-  obtain ⟨b, rfl⟩ := (Bag.reps_other (by decide)).1 hy
+  obtain ⟨a, rfl⟩ := (rep_own hO hT _ _).1 hx
+  obtain ⟨b, rfl⟩ := (rep_own hO hT _ _).1 hy
   have ev : ∀ (c : Int) tps tys, Ev (fun n => fcall noGraph O prog n "square" tps tys [.IntV c])
       (.IntV (c * c)) := fun c tps tys => ⟨1, fun n hn => by
     dsimp only
@@ -229,58 +289,29 @@ theorem square_law : LawAt decls prog O (Reps O)
   exact ⟨_, ev b tps' tys', (eqv_iff hO).1 e ▸ r_intV hO _⟩
 
 /-- The laws that are declared hold. -/
-theorem declared : decls.Laws prog O (Reps O) := by
-  refine laws_of_entries hO (fun s hs hl => ?_) (Bag.claws_law theory hO (laws hO) Bag.reps_iff rfl)
-    fun {g θ T x y} hm h => ?_
+theorem declared : decls.Laws prog O (RepP hO hT) := by
+  refine laws_of_entries hO (fun s hs hl => ?_)
+    (Bag.claws_law theory hO (laws hO hT) (rep_bag hO hT) rfl) fun {g θ T x y} hm h => ?_
   · simp only [decls, List.mem_append] at hs
     rcases hs with hs | hs
-    · exact Bag.sigs_law theory hO (laws hO) Bag.reps_iff rfl s hs
+    · exact Bag.sigs_law theory hO (laws hO hT) (rep_bag hO hT) rfl s hs
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
       rcases hs with rfl | rfl | rfl | rfl | rfl | rfl
-      · exact square_law hO
+      · exact square_law hO hT
       all_goals cases hl
   · simp only [decls, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm
     obtain ⟨rfl, rfl, rfl⟩ := hm
     obtain ⟨a, rfl, rfl⟩ := r_int hO h
-    exact ⟨.other (by decide) ⟨a, rfl⟩, .other (by decide) ⟨a, rfl⟩, (eqv_iff hO).2 rfl⟩
-
-/-- The representations of the values of the program's own quotient are integers. -/
-theorem typed_rep {P0 : Program} (hT : O.TypingWF P0) {f : Id} {tps : List Ty} {x : Value}
-    (hf : f ≠ "equals") (h : TypedRep (CmpArgs decls.E) O prog f tps x) : Rep f tps x := by
-  obtain ⟨-, c, env, s, args, h1, h2⟩ := h
-  obtain ⟨rfl, rfl⟩ := eq_eqv h1 hf
-  have h3 := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) h2
-  rw [Intended.resolveT, erase] at h3
-  generalize erase_all (Intended.resolveA (env_types env) args) = θ at h3
-  cases h3 with
-  | prim h => simp [prim_has_type] at h
-  | adt _ hf _ he _ =>
-    simp only [fieldTys, prog, lookup_ctor, lookup_sort] at hf
-    simp [param_types, Intended.resolveA, Intended.resolveT, erase_all, erase] at hf
-    subst hf
-    have h4 := he (x, .IntegerType) (by simp)
-    cases h4 with | prim h4 =>
-    cases x <;> simp only [prim_has_type, Bool.false_eq_true] at h4
-    exact ⟨_, rfl⟩
+    exact ⟨(rep_own hO hT _ _).2 ⟨a, rfl⟩, (rep_own hO hT _ _).2 ⟨a, rfl⟩, (eqv_iff hO).2 rfl⟩
 
 /-- What the solver assumes holds of the program and the constraints, for an oracle that admits
 no closures in the program but those of literals. -/
-theorem assumption_of {P0 : Program} (hT : O.TypingWF P0)
-    (ha : ∀ t v, O.admits prog t v = false) :
-    QuotientAssumption (Reps O) O prog (fieldShapes prog) decls.A vars constraints := by
-  have hc := checks
-  simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
-  refine assumption_of_check checks hO hT (laws hO)
-    (fun f tps x h => Bag.typed theory hO (sortsCmp_ok hc.1.1.1.1.1.1.1.1.1.1.2 hc.1.1.1.1.1.1.1.1.1.2)
-      (laws hO) hT (fun _ _ _ hf h => typed_rep hO hT hf h) h)
-    (fun c f tps x y hc hx hy h => Bag.reps_equal theory hO (laws hO) ?_ hc hx hy h)
-    (declared hO) (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
-  rintro c f tps _ _ hc hf ⟨a, rfl⟩ ⟨b, rfl⟩ ⟨m, h⟩
-  obtain ⟨-, rfl⟩ := eq_eqv hc hf
-  have := h m (Int.le_refl _)
-  dsimp only at this
-  rw [hO.value_eq] at this
-  exact (eqv_iff hO).2 (by simp at this; rw [this])
+theorem assumption_of (ha : ∀ t v, O.admits prog t v = false) :
+    QuotientAssumption (RepP hO hT) O prog (fieldShapes prog) decls.A vars constraints :=
+  assumption_of_check checks hO hT (laws hO hT)
+    (fun _ _ _ h => typed_of_parts (apart hO hT) (covered hO hT) h)
+    (fun _ _ _ _ _ hc hx hy h => equal_of_parts (apart hO hT) (covered hO hT) hc hx hy h)
+    (declared hO hT) (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
 
 end
 
@@ -289,13 +320,15 @@ open Classical in
 noncomputable def oracle : Oracle := admitting fun P _ _ => decide (P ≠ prog)
 
 open Classical in
-/-- What the theorem asks can be satisfied by a program with bags of the values of a quotient. -/
-theorem assumption : QuotientAssumption (Reps oracle) oracle prog (fieldShapes prog) decls.A vars
-    constraints := by
+theorem oracle_sound : oracle.Sound ∧
+    oracle.TypingWF (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) := by
   have h0 : ∀ (t : Ty) (v : Value), (fun (P : Program) (_ : Ty) (_ : Value) => decide (P ≠ prog))
       (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) t v = true := by simp [prog]
-  exact assumption_of (admitting_sound (fun _ _ _ _ _ => rfl) h0)
-    (admitting_typingWF (fun _ _ _ _ _ => rfl) h0) fun _ _ => by
-      simp [oracle, admitting_admits]
+  exact ⟨admitting_sound (fun _ _ _ _ _ => rfl) h0, admitting_typingWF (fun _ _ _ _ _ => rfl) h0⟩
+
+/-- What the theorem asks can be satisfied by a program with bags of the values of a quotient. -/
+theorem assumption : QuotientAssumption (RepP oracle_sound.1 oracle_sound.2) oracle prog
+    (fieldShapes prog) decls.A vars constraints :=
+  assumption_of oracle_sound.1 oracle_sound.2 fun _ _ => by simp [oracle, admitting_admits]
 
 end Inox.Quotient.BagProgram

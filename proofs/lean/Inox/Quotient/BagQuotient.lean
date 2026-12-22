@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Quotient.BagTree
-import Inox.Quotient.Entries
+import Inox.Quotient.Parts
 import Inox.Quotient.Same
 
 /-!
@@ -9,9 +9,9 @@ import Inox.Quotient.Same
 A program has the theory of bags (`Theory`) when it has the sorts of the encoder of bags, their
 constructors only, and its functions. Its quotient satisfies the laws of an equivalence at every type
 of elements, on the representations `Trees`: the trees whose keys are values of the shape of this
-type. The proof goes by the size of the representations (`laws_step`, for `laws_of_small`), as the
-elements may be values of quotients too, of bags among them. The trees of the values of the type of
-bags are such trees, where the type of the elements is one whose values are compared
+type. The elements may be values of quotients too, of bags among them, whose laws the proof assumes
+(`lawsAt`): bags are one `part` of the quotients of a program. The trees of the values of the type
+of bags are such trees, where the type of the elements is one whose values are compared
 (`typed_step`), and trees that are equal as data are equal as bags (`equal`).
 
 What the encoder makes of the operations of bags satisfies the laws that the check declares, at each
@@ -39,17 +39,6 @@ structure Theory (N : Names) (eq b1 b2 inv bi : Id) (P : Program) : Prop where
   trees : ∀ {c}, ctorSort P c = some N.bag → c = N.node ∨ c = N.elem ∨ c = N.leaf
   unique : ∀ {c}, sort_equality P c = some eq → c = N.wrap
 
-/-- The type of the elements at type arguments. -/
-def arg (N : Names) (θ : List Ty) : Ty :=
-  erase (resolveT (bind_types [N.T] θ []) (.TypeParameter N.T))
-
-theorem arg_one (N : Names) (t : Ty) : arg N [t] = erase t := by
-  rw [arg, bind_types, Semantics.Intended.resolveT_tp_some (by simp [lookup_type]; exact ⟨rfl, rfl, rfl⟩),
-    QEquiv.resolveT_nil]
-
-theorem arg_arg (N : Names) (θ : List Ty) : arg N [arg N θ] = arg N θ := by
-  rw [arg_one, arg, erase_erase]
-
 section
 variable {O : Oracle} {P : Program} {N : Names} {eq b1 b2 inv bi : Id}
 
@@ -71,29 +60,21 @@ theorem tree_eq {c : Id} (h : ctorSort P c = some N.bag) : sort_equality P c = n
   cases P; simp only [ctors] at h; simp [sort_equality, h, T.sort.2.1]
 
 theorem fields_node (θ : List Ty) : fieldTys P N.node θ =
-    some [.IntegerType, .ADTType N.bag [arg N θ], .ADTType N.bag [arg N θ]] := by
+    some [.IntegerType, .ADTType N.bag [argTy N.T θ], .ADTType N.bag [argTy N.T θ]] := by
   cases P
-  have e : ∀ tys, resolveT tys (.ADTType N.bag [.TypeParameter N.T]) =
-      .ADTType N.bag [resolveT tys (.TypeParameter N.T)] := fun tys => by
-    generalize e : resolveT tys (.TypeParameter N.T) = u
-    rw [resolveT]; simp only [resolveA, e]
-  simp only [fieldTys, T.bags.2.1, T.sort.2.1, param_types, resolveA, e, erase_all, erase, arg]
+  simp only [fieldTys, T.bags.2.1, T.sort.2.1, param_types, resolveA, erase_all, argTy_sort]
   simp [resolveT, erase]
-theorem fields_elem (θ : List Ty) : fieldTys P N.elem θ = some [arg N θ, .IntegerType] := by
+theorem fields_elem (θ : List Ty) : fieldTys P N.elem θ = some [argTy N.T θ, .IntegerType] := by
   cases P
-  simp only [fieldTys, T.bags.2.2, T.sort.2.1, param_types, resolveA, erase_all, arg]
+  simp only [fieldTys, T.bags.2.2, T.sort.2.1, param_types, resolveA, erase_all, argTy]
   simp [resolveT, erase]
 theorem fields_leaf (θ : List Ty) : fieldTys P N.leaf θ = some [] := by
   cases P
   simp only [fieldTys, T.sort.2.2, T.sort.2.1, param_types, resolveA, erase_all]
 theorem fields_wrap (θ : List Ty) : fieldTys P N.wrap θ =
-    some [.ADTType N.bag [arg N θ]] := by
+    some [.ADTType N.bag [argTy N.T θ]] := by
   cases P
-  have e : ∀ tys, resolveT tys (.ADTType N.bag [.TypeParameter N.T]) =
-      .ADTType N.bag [resolveT tys (.TypeParameter N.T)] := fun tys => by
-    generalize e : resolveT tys (.TypeParameter N.T) = u
-    rw [resolveT]; simp only [resolveA, e]
-  simp only [fieldTys, T.wrap.1, T.wrap.2, param_types, resolveA, e, erase_all, erase, arg]
+  simp only [fieldTys, T.wrap.1, T.wrap.2, param_types, resolveA, erase_all, argTy_sort]
 
 end Theory
 
@@ -105,7 +86,7 @@ variable (T : Theory N eq b1 b2 inv bi P)
 representations of bags. -/
 def Trees (O : Oracle) (P : Program) (N : Names) (Rep : Id → List Ty → Value → Prop) (θ : List Ty) :
     Value → Prop :=
-  Tree N (HasS O P (fieldShapes P) Rep (shapeT (arg N θ)))
+  Tree N (HasS O P (fieldShapes P) Rep (shapeT (argTy N.T θ)))
 
 variable {Rep : Id → List Ty → Value → Prop} (hO : O.Sound)
 include T hO
@@ -118,7 +99,7 @@ include hL
 value of its shape. -/
 theorem eq_iff {θ : List Ty} {a b : Value} (ha : Trees O P N Rep θ a) (hb : Trees O P N Rep θ b)
     (tps : List Ty) : (∃ n, call O P false n eq tps [] [a, b] = .Ok (.BoolV true)) ↔
-      ∀ w, HasS O P (fieldShapes P) Rep (shapeT (arg N θ)) w →
+      ∀ w, HasS O P (fieldShapes P) Rep (shapeT (argTy N.T θ)) w →
         mul N (eqB O P) w a = mul N (eqB O P) w b :=
   equals_iff hO T.names T.bags (cmp_shape hO hL _) T.equals T.params ha hb tps
 
@@ -136,17 +117,6 @@ theorem lawsAt : LawsAt O P eq (Trees O P N Rep) where
     ((eq_iff T hO hL hx hy tps).1 ⟨n, h⟩ w hw).trans ((eq_iff T hO hL hy hz tps).1 ⟨n', h'⟩ w hw)
 
 end
-
-/-- The laws of bags on trees of a size, from all laws on smaller representations. -/
-theorem laws_step (hR : ∀ θ x, Rep eq θ x → Trees O P N Rep θ x) {k : Nat}
-    (hL : Laws O P (SmallRep Rep k)) : LawsAt O P eq (SmallRep Rep (k + 1) eq) := by
-  have h := lawsAt T hO hL
-  have sm : ∀ {θ x}, SmallRep Rep (k + 1) eq θ x → Trees O P N (SmallRep Rep k) θ x :=
-    fun {θ x} hx => (hR θ x hx.1).mono fun v hv hs =>
-      hasS_small hv (by have := hx.2; omega)
-  exact ⟨fun tps x y hx hy => h.total tps x y (sm hx) (sm hy), fun tps x hx => h.refl tps x (sm hx),
-    fun tps x y n hx hy => h.symm tps x y n (sm hx) (sm hy),
-    fun tps x y z n n' hx hy hz => h.trans tps x y z n n' (sm hx) (sm hy) (sm hz)⟩
 
 /-! ## The invariant of the trees -/
 
@@ -229,7 +199,7 @@ where all smaller representations are of `Rep`. -/
 theorem tree_of_type {P0 : Program} (hT : O.TypingWF P0) {k : Nat}
     (hR : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → sizeOf x < k → Rep f tps x) {A : Ty}
     {x : Value} (h : HasE O P A x) : ∀ {θ}, A = .ADTType N.bag θ → sizeOf x ≤ k →
-      cmpT E false (arg N θ) = true → Trees O P N Rep θ x := by
+      cmpT E false (argTy N.T θ) = true → Trees O P N Rep θ x := by
   induction h with
   | prim h => rintro θ rfl; simp [prim_has_type] at h
   | generic | tuple | set | bag | map | clo | prop => intro θ e; cases e
@@ -243,9 +213,11 @@ theorem tree_of_type {P0 : Program} (hT : O.TypingWF P0) {k : Nat}
         have h1 := he (a, .IntegerType) (by simp)
         have hl' : sizeOf l < sizeOf (Value.ADTV N.node tps [a, l, r]) := size_adt (by simp)
         have hr' : sizeOf r < sizeOf (Value.ADTV N.node tps [a, l, r]) := size_adt (by simp)
-        have h2 := ih (l, .ADTType N.bag [arg N tps]) (by simp) rfl (by dsimp only; omega) (by rwa [arg_arg])
-        have h3 := ih (r, .ADTType N.bag [arg N tps]) (by simp) rfl (by dsimp only; omega) (by rwa [arg_arg])
-        rw [Trees, arg_arg] at h2 h3
+        have h2 := ih (l, .ADTType N.bag [argTy N.T tps]) (by simp) rfl (by dsimp only; omega)
+          (by rwa [argTy_arg])
+        have h3 := ih (r, .ADTType N.bag [argTy N.T tps]) (by simp) rfl (by dsimp only; omega)
+          (by rwa [argTy_arg])
+        rw [Trees, argTy_arg] at h2 h3
         cases h1 with | prim h1 =>
         cases a <;> simp only [prim_has_type, Bool.false_eq_true] at h1
         exact .node _ _ h2 h3
@@ -256,7 +228,7 @@ theorem tree_of_type {P0 : Program} (hT : O.TypingWF P0) {k : Nat}
         have ha : sizeOf a < sizeOf (Value.ADTV N.elem tps [a, b]) := size_adt (by simp)
         cases h1 with | prim h1 =>
         cases b <;> simp only [prim_has_type, Bool.false_eq_true] at h1
-        refine .elem _ (hasS_of_reps hC hO hL hR (he (a, arg N tps) (by simp)) (by omega) hc) ?_
+        refine .elem _ (hasS_of_reps hC hO hL hR (he (a, argTy N.T tps) (by simp)) (by omega) hc) ?_
         obtain ⟨env, args, ht⟩ := ht
         have hP := T.bags
         have hS := T.sort
@@ -285,12 +257,11 @@ theorem typed_step {P0 : Program} (hT : O.TypingWF P0) {θ : List Ty} {x : Value
   | prim h => simp [prim_has_type] at h
   | adt _ hf _ he _ =>
     rw [T.fields_wrap] at hf; cases hf
-    have h4 := he (x, .ADTType N.bag [arg N θ]) (by simp)
+    have h4 := he (x, .ADTType N.bag [argTy N.T θ]) (by simp)
     have := tree_of_type T hO hC hL hT hR h4 rfl (Nat.le_refl _) (by
-      rw [arg_arg]
-      exact cmpT_weak hC.weak (cmpT_bind (E := E) hC.weak [N.T] hc (t := .TypeParameter N.T)
-        (b := true) rfl) false)
-    rwa [Trees, arg_arg] at this
+      rw [argTy_arg]
+      exact argTy_cmp hC.weak N.T hc)
+    rwa [Trees, argTy_arg] at this
 
 end
 
@@ -300,10 +271,10 @@ include hL
 
 /-- Trees that are equal as data are equal as bags. -/
 theorem mul_of_veq {θ : List Ty} {x y : Value} (hx : Trees O P N Rep θ x) (hy : Trees O P N Rep θ y)
-    (h : Veq O P x y true) {w : Value} (hw : HasS O P (fieldShapes P) Rep (shapeT (arg N θ)) w) :
+    (h : Veq O P x y true) {w : Value} (hw : HasS O P (fieldShapes P) Rep (shapeT (argTy N.T θ)) w) :
     mul N (eqB O P) w x = mul N (eqB O P) w y := by
   have hN := T.names
-  have eq := (cmp_shape hO hL (F := fieldShapes P) (shapeT (arg N θ))).equiv
+  have eq := (cmp_shape hO hL (F := fieldShapes P) (shapeT (argTy N.T θ))).equiv
   have adt : ∀ {c d tps tps' xs ys}, ctorSort P c = some N.bag →
       Veq O P (.ADTV c tps xs) (.ADTV d tps' ys) true →
       c = d ∧ ∃ M, ∀ n, M ≤ n → O.values_eq P n xs ys = .Ok true := by
@@ -388,7 +359,7 @@ omit hF in
 /-- Two trees of one bag. -/
 theorem rep_iff {θ : List Ty} {x y : Value} : Rl (.rep eq θ) x y ↔
     Trees O P N Rep θ x ∧ Trees O P N Rep θ y ∧
-      ∀ w, HasS O P (fieldShapes P) Rep (shapeT (arg N θ)) w →
+      ∀ w, HasS O P (fieldShapes P) Rep (shapeT (argTy N.T θ)) w →
         mul N (eqB O P) w x = mul N (eqB O P) w y := by
   rw [r_rep, RepR, hR, hR]
   exact and_congr_right fun hx => and_congr_right fun hy => eq_iff T hO hL hx hy θ
@@ -404,7 +375,7 @@ theorem key_of {S : Shape} {x y : Value} (h : Rl (.sh S) x y) :
 
 /-- The function `treeGet` gives equal elements the same multiplicity in the trees of one bag. -/
 theorem get_law {θ : List Ty} {vs vs' : List Value}
-    (h : RLl [.rep eq θ, .sh (shapeT (arg N θ))] vs vs') :
+    (h : RLl [.rep eq θ, .sh (shapeT (argTy N.T θ))] vs vs') :
     ∃ m, ∀ tps tys, Ev (fun n => fcall noGraph O P n N.get tps tys vs) (.IntV m) ∧
       Ev (fun n => fcall noGraph O P n N.get tps tys vs') (.IntV m) := by
   cases h with | cons h1 h =>
@@ -412,7 +383,7 @@ theorem get_law {θ : List Ty} {vs vs' : List Value}
   cases h
   obtain ⟨hx, hy, e⟩ := (rep_iff T hO hL hR).1 h1
   obtain ⟨hv, hw, e'⟩ := key_of hF h2
-  have hK := cmp_shape hO hL (F := fieldShapes P) (shapeT (arg N θ))
+  have hK := cmp_shape hO hL (F := fieldShapes P) (shapeT (argTy N.T θ))
   refine ⟨_, fun tps tys => ⟨get_ev hO T.names T.bags hK hx hv tps tys, ?_⟩⟩
   rw [e _ hv, mul_congr hK.equiv hy hv hw e']
   exact get_ev hO T.names T.bags hK hy hw tps tys
@@ -481,7 +452,7 @@ theorem node_law {θ : List Ty} {xs ys : List Value}
 /-- The trees of equal elements with the same multiplicity, that the invariant holds of, are of one
 bag. The invariant holds of both or of none. -/
 theorem elem_law {θ : List Ty} {xs ys : List Value}
-    (h : RLl [.sh (shapeT (arg N θ)), .int] xs ys) (hi : InvHolds O P N.elem θ xs) :
+    (h : RLl [.sh (shapeT (argTy N.T θ)), .int] xs ys) (hi : InvHolds O P N.elem θ xs) :
     InvHolds O P N.elem θ ys ∧
       RepR O P Rep eq θ (.ADTV N.elem θ xs) (.ADTV N.elem θ ys) := by
   cases h with | cons h1 h =>
@@ -489,7 +460,7 @@ theorem elem_law {θ : List Ty} {xs ys : List Value}
   cases h
   obtain ⟨hv, hw, e⟩ := key_of hF h1
   obtain ⟨n, rfl, rfl⟩ := r_int hO h2
-  have hK := cmp_shape hO hL (F := fieldShapes P) (shapeT (arg N θ))
+  have hK := cmp_shape hO hL (F := fieldShapes P) (shapeT (argTy N.T θ))
   have hn : 0 ≤ n := by
     obtain ⟨tps, tys, m, r, hm, h1, h2⟩ := inv_known T T.elem_sort hi
     rw [fcall_noGraph, inv_elem T _ _ hm] at h1
@@ -538,7 +509,7 @@ include T hO hL hR ht
 
 /-- The laws of the functions of bags hold, at every type of elements. -/
 theorem sigs_law : ∀ s ∈ sigs N eq inv t (shapeT t), LawAt dc P O Rep s := by
-  have e : arg N [t] = t := by rw [arg_one, ht]
+  have e : argTy N.T [t] = t := by rw [argTy_one, ht]
   intro s hs
   simp only [sigs, List.mem_cons, List.not_mem_nil, or_false] at hs
   rcases hs with rfl | rfl
@@ -554,7 +525,7 @@ theorem sigs_law : ∀ s ∈ sigs N eq inv t (shapeT t), LawAt dc P O Rep s := b
 
 /-- The laws of the constructors of trees hold, at every type of elements. -/
 theorem claws_law : ∀ p ∈ claws N eq t (shapeT t), CLawAt dc P O Rep p := by
-  have e : arg N [t] = t := by rw [arg_one, ht]
+  have e : argTy N.T [t] = t := by rw [argTy_one, ht]
   have tag_of : ∀ {c xs}, ctorSort P c = some N.bag → InvHolds O P c [t] xs →
       ∃ tps tys, tag O tys tps = [t] := fun hc h => by
     obtain ⟨k, fs, hk⟩ := ctorSort_ok hc
@@ -574,101 +545,16 @@ theorem claws_law : ∀ p ∈ claws N eq t (shapeT t), CLawAt dc P O Rep p := by
 
 end
 
-/-! ## Bags next to other quotients -/
-
-/-- The representations of a program with bags and other quotients: trees, whose keys are of shapes
-with these representations themselves, and those that `Rep` gives of the other quotients. -/
-inductive Reps (O : Oracle) (P : Program) (N : Names) (eq : Id) (Rep : Id → List Ty → Value → Prop) :
-    Id → List Ty → Value → Prop where
-  | leaf (θ tps : List Ty) : Reps O P N eq Rep eq θ (.ADTV N.leaf tps [])
-  | elem (θ tps : List Ty) {k : Value} {n : Int} :
-      HasS O P (fieldShapes P) (Reps O P N eq Rep) (shapeT (arg N θ)) k → 0 ≤ n →
-      Reps O P N eq Rep eq θ (.ADTV N.elem tps [k, .IntV n])
-  | node (θ tps : List Ty) (op : Int) {l r : Value} : Reps O P N eq Rep eq θ l →
-      Reps O P N eq Rep eq θ r → Reps O P N eq Rep eq θ (.ADTV N.node tps [.IntV op, l, r])
-  | other {f : Id} {θ : List Ty} {x : Value} : f ≠ eq → Rep f θ x → Reps O P N eq Rep f θ x
-
-section
-variable {O : Oracle} {P : Program} {N : Names} {eq b1 b2 inv bi : Id}
-  {Rep : Id → List Ty → Value → Prop}
-
-theorem reps_iff (θ : List Ty) (x : Value) :
-    Reps O P N eq Rep eq θ x ↔ Trees O P N (Reps O P N eq Rep) θ x := by
-  constructor
-  · have key : ∀ k x, sizeOf x < k → Reps O P N eq Rep eq θ x →
-        Trees O P N (Reps O P N eq Rep) θ x := by
-      intro k
-      induction k with
-      | zero => intro _ h; omega
-      | succ k ih =>
-        intro x hk h
-        cases h with
-        | leaf => exact .leaf _
-        | elem _ _ hv hn => exact .elem _ hv hn
-        | @node _ tps op l r hl hr =>
-          have h1 : sizeOf l < sizeOf (Value.ADTV N.node tps [.IntV op, l, r]) := size_adt (by simp)
-          have h2 : sizeOf r < sizeOf (Value.ADTV N.node tps [.IntV op, l, r]) := size_adt (by simp)
-          exact .node _ _ (ih _ (by omega) hl) (ih _ (by omega) hr)
-        | other hf => exact absurd rfl hf
-    exact key _ _ (Nat.lt_succ_self _)
-  · intro h
-    induction h with
-    | leaf => exact .leaf _ _
-    | elem _ hk hn => exact .elem _ _ hk hn
-    | node _ _ _ _ ihl ihr => exact .node _ _ _ ihl ihr
-
-theorem reps_other {f : Id} (hf : f ≠ eq) {θ : List Ty} {x : Value} :
-    Reps O P N eq Rep f θ x ↔ Rep f θ x := by
-  constructor
-  · intro h
-    cases h with
-    | leaf | elem | node => exact absurd rfl hf
-    | other _ h => exact h
-  · exact .other hf
-
-variable (T : Theory N eq b1 b2 inv bi P) (hO : O.Sound)
-include T hO
-
-/-- The laws of a program with bags, from those of its other quotients. -/
-theorem laws (h : ∀ c f, sort_equality P c = some f → f ≠ eq → LawsAt O P f (Rep f)) :
-    Laws O P (Reps O P N eq Rep) :=
-  laws_of_steps fun k c f hc hL => by
-    by_cases e : f = eq
-    · subst e; exact laws_step T hO (fun θ x => (reps_iff θ x).1) hL
-    · exact (h c f hc e).mono fun θ x hx => (reps_other e).1 hx.1
-
-/-- The representations of the values of the types of the program, those of bags included, where
-those of the other quotients are among `Rep`. -/
-theorem typed {E : Bool → Id → Bool} (hC : SortsCmp E P)
-    (hL : Laws O P (Reps O P N eq Rep)) {P0 : Program} (hT : O.TypingWF P0)
-    (hR : ∀ f tps x, f ≠ eq → TypedRep (CmpArgs E) O P f tps x → Rep f tps x) {f : Id}
-    {tps : List Ty} {x : Value} (h : TypedRep (CmpArgs E) O P f tps x) :
-    Reps O P N eq Rep f tps x := by
-  have key : ∀ k f tps x, sizeOf x < k → TypedRep (CmpArgs E) O P f tps x →
-      Reps O P N eq Rep f tps x := by
-    intro k
-    induction k with
-    | zero => intro _ _ _ h; omega
-    | succ k ih =>
-      intro f tps x hk h
-      by_cases e : f = eq
-      · subst e
-        exact (reps_iff _ _).2 (typed_step T hO hC hL hT
-          (fun f tps y hy hs => ih f tps y (by omega) hy) h)
-      · exact .other e (hR f tps x e h)
-  exact key _ _ _ _ (Nat.lt_succ_self _) h
-
-/-- Equal representations are of one class. -/
-theorem reps_equal (hL : Laws O P (Reps O P N eq Rep))
-    (hE : ∀ c f tps x y, sort_equality P c = some f → f ≠ eq → Rep f tps x → Rep f tps y →
-      Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true)) {c f : Id}
-    {tps : List Ty} {x y : Value} (hc : sort_equality P c = some f)
-    (hx : Reps O P N eq Rep f tps x) (hy : Reps O P N eq Rep f tps y) (h : Veq O P x y true) :
-    ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true) := by
-  by_cases e : f = eq
-  · subst e; exact equal T hO hL ((reps_iff _ _).1 hx) ((reps_iff _ _).1 hy) h tps
-  · exact hE c f tps x y hc e ((reps_other e).1 hx) ((reps_other e).1 hy) h
-
-end
+/-- The bags of a program, as a quotient next to its others. -/
+def part {O : Oracle} {P : Program} {N : Names} {eq b1 b2 inv bi : Id} {E : Bool → Id → Bool}
+    (T : Theory N eq b1 b2 inv bi P) (hO : O.Sound) (hC : SortsCmp E P) {P0 : Program}
+    (hT : O.TypingWF P0) : QuotientPart O P E where
+  eq := eq
+  reps R := Trees O P N R
+  small h hR := Tree.mono h fun _ hk hs =>
+    hasS_reps hk fun f θ y h h' => hR f θ y h (Nat.lt_trans h' hs)
+  laws hL := lawsAt T hO hL
+  typed hL hR h := typed_step T hO hC hL hT hR h
+  equal hL hx hy h := equal T hO hL hx hy h _
 
 end Inox.Quotient.Bag
