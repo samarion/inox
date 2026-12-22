@@ -505,10 +505,10 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       R.vars.all fun (x, T) => match R.funTys.lookup x with
         | some T' => tyEq 100 (varTy T') T
         | none => true),
-    (s!"the function types are read (fnTyOk): {(R.vars.filter fun (x, T) =>
-        isFnTy (R.tyOf x T) && !fnTyOk R.ctors R.sorts (R.tyOf x T)).map fun (x, T) =>
+    (s!"the function types are read (isArrow): {(R.vars.filter fun (x, T) =>
+        isFnTy (R.tyOf x T) && !isArrow (R.tyOf x T)).map fun (x, T) =>
           s!"{x} : {ppT 4 (R.tyOf x T)}"}",
-      R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)),
+      R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || isArrow (R.tyOf x T)),
     (s!"the other types are closed: {(R.vars.filter fun (x, T) =>
         !isFnTy (R.tyOf x T) && !closedIn 100 [] T).map fun (x, T) =>
           s!"{x} : {ppT 4 T}"}",
@@ -539,10 +539,8 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     let parts : List (String × Bool) := [
       ("lc", (L.lc.lookup c).isSome && Inox.Joined.lcCheck R r L (c, ps, b, h)),
       ("lm", (L.lm.lookup c).isSome && Inox.Joined.lamCheck R L (c, ps, b, h)),
-      ("int-bool params", (param_types ps).all intOrBool),
-      ("no type parameters", R.funs.all (fun fd => match fd with | .FunDef _ tps _ _ _ _ => tps.isEmpty)),
-      ("in scope", Inox.Scoped.inScope (param_ids ps ++ as.map Prod.fst) b),
-      ("captures", (L.la.lookup c).isSome || (capsOf ps b).isEmpty),
+      ("closed in the captured variables, no type parameter",
+        Inox.Joined.lamClosedIn (as.map Prod.fst) ps b),
       ("varsOf c is Int", (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup c matches some .IntegerType),
       ("fnT h", (L.fnT.lookup h).isNone),
       ("appTy h", (L.appTy R h).isSome),
@@ -557,7 +555,6 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
         | some (.FunctionType Ts U) =>
           [("param types", Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts)),
            ("extEq", !R.extEq || Ts.all intOrBool && intOrBool U),
-           ("integer or Boolean result", intOrBool (baseTy U)),
            ("lamTyped", Inox.Joined.lamTyped R Γl ps b U (Inox.Joined.lamGt R b))]
         | _ => [])
     some s!"lambda {c} -> {h}: fails {(parts.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGt R b).length}"
