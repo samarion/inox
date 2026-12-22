@@ -51,7 +51,7 @@ theorem relK_ext_of_code {Tk : LK → Ty} {k k' : LK} {v w v' w' : Value}
   rw [← hk] at hiw h
   refine (ext_iff_csame hO hTW hEC hE hT hiv hiw).2 ?_
   rcases (chainCodeT_inv h).2 with rfl | hc
-  · exact .step (cstep_self (extV_tr hiv))
+  · exact .step (cstep_self (selfT_ext hE (extV_tr hiv)))
   · exact hc
 
 /-- Function values related by `RelK` at a common code kind are extensionally equal exactly when

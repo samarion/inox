@@ -94,15 +94,13 @@ def appStepAt (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (A 
   appStepWith R r L A (argAlts (linkBuild R r L) R.total (linkKindTo R r L) known t.tenv t.ctx ps) t U
     dep
 
-/-- Those where an argument is a function value of `ws` whose typing isn't refuted, for a result whose
-typings are determined. -/
+/-- Those where an argument is a function value of `ws` whose typing isn't refuted. -/
 def appOpenAt (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (ws : List ArgWit)
     (A : List AppTerm) (t : TRef) (ps : List Param) (U : Ty) (dep : Bool) :
     List (List SmtTerm × TRef) :=
   if ws.isEmpty then [] else
-  appStepWith R r L A (fun As ks us =>
-    (openAlts (linkBuild R r L) R.total (linkKindTo R r L) known ws t.tenv false t.ctx ps As ks us).filter
-      fun (_, ctx') => refK (linkBuild R r L).fk (ctxK t.tenv (if dep then ctx' else t.ctx)) U) t U dep
+  appStepWith R r L A
+    (openAlts (linkBuild R r L) R.total (linkKindTo R r L) known ws t.tenv false t.ctx ps) t U dep
 
 /-- The typings of the applications `A` of the function value of the term `t`, where the terms
 `known` hold values of their types and `ws` are the arguments where function values aren't of their
@@ -480,26 +478,12 @@ theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
   unfold appOpenAt
   split
   · exact fun _ _ h => absurd h List.not_mem_nil
-  refine appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht (ps := ps)
-    (Q := fun vs ctx' => ParamsOpen O R.program (.Env t.tenv bs) vs ps ∧
-      CtxOk (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
-        (linkCT O (linkCd O R.program) R L) M t.tenv ctx' (bindArgs ps vs bs) ∧
-      refK (linkBuild R r L).fk (ctxK t.tenv (if dep then ctx' else t.ctx)) U = true)
-    (fun _ _ _ _ _ _ hws0 hus0 hm => ?_) fun _ _ _ _ _ _ _ vs ctx' hvs _ m q ha => ?_
-  · obtain ⟨hm, hdec⟩ := List.mem_filter.mp hm
-    exact (openAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr
+  exact appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht (ps := ps)
+    (Q := fun vs _ => ParamsOpen O R.program (.Env t.tenv bs) vs ps)
+    (fun _ _ _ _ _ _ hws0 hus0 hm => openAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr
       (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
-      (linkKindTo_ok (r := r) hO hTW) hk hws hctx hws0 hus0 hm).imp id
-      fun ⟨vs, ws, h1, h2, h3, h4, h5, h6⟩ => ⟨vs, ws, ⟨h1, h6, hdec⟩, h2, h3, h4, h5, h6⟩
-  · obtain ⟨hvs, hctx', hdec⟩ := hvs
-    have hc : CtxOk (dataOf r) O R.program (L.sig R).ctors
-        (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M t.tenv
-        (if dep then ctx' else t.ctx) (if dep then bindArgs ps vs bs else bs) := by
-      cases dep
-      · exact hctx
-      · exact hctx'
-    exact typed_of_unrefuted hTW (wfc_refK hO hTW (fkOf_ok false _) (ctxK_ok hO hTW hc) q hdec)
-      (result_open hO hTW hparts ht.2.2.1.1 hvs ha)
+      (linkKindTo_ok (r := r) hO hTW) hk hws hctx hws0 hus0 hm)
+    fun _ _ _ _ _ _ _ _ _ hvs _ _ _ ha => has_type_result_open hO hTW hparts ht.2.2.1.1 hvs ha
 
 /-- The typings that `appStep` gives of a term hold where the term holds a value of its type. -/
 theorem appStep_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
