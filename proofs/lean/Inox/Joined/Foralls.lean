@@ -3878,7 +3878,7 @@ def Link.graphTy (L : Link) (R : InputRead) (r : TermSteps) : Ty → Bool
     let S := L.plainSorts R
     S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
     Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T || fnArg (L.cg R) T) &&
-    (resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U)
+    (resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U)
   | _ => false
 
 /-- The lambdas without captures of the bodies of the functions of `φ` without type parameters,
@@ -3959,7 +3959,7 @@ is matched with a field. -/
           let T := erase (.FunctionType As B)
           -- `appCheck` compares the type of the field with that of the graph
           let same (U : Ty) : Bool := tyEq 100 (.FunctionType As B) U
-          if !same T || !L.graphTy R r T || !resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) B B ||
+          if !same T || !L.graphTy R r T || !resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo B B ||
             (fnTyGraph L.fg T).isSome then ψf else
           match fnTyGraph (L.cg R ++ L.wg R) T with
           | some g => if L.wa.any (·.1 == g) || !(L.appTy R g).any same then ψf else ψf ++ [(f, g)]
@@ -4021,10 +4021,10 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let ψ := ψ ++ L.ρ.filterMap fun (x, y) =>
     if ψ.any (·.1 == x) then none else
     match R.vars.lookup x, Γt.lookup y with
-    | some T, some .IntegerType => if isFunTy T then some (x, "app$" ++ x) else none
+    | some T, some .IntegerType => if isFunArrow T then some (x, "app$" ++ x) else none
     -- those that the query has as function values are applied through the graphs of their
     -- variables, also where it only passes or compares them
-    | some T, some (.FunctionType _ _) => if isFunTy T then some (x, fnGraph y) else none
+    | some T, some (.FunctionType _ _) => if isFunArrow T then some (x, fnGraph y) else none
     | _, _ => none
   -- a parameter of a quantifier that a variable of the query witnesses is no function variable of
   -- the input, even where the matching pairs its applications with those of the function that
@@ -4037,7 +4037,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let lamsC := F.lams.filter fun (y, _, _) => Γt.lookup y matches some .IntegerType
   let lamsF := F.lams.filter fun (y, _, _) => !(Γt.lookup y matches some .IntegerType)
   let ψc := if lamsC.isEmpty && F.lfs.isEmpty then [] else R.vars.filterMap fun (x, T) =>
-    if isFunTy T && (L.ψ.lookup x).isNone then
+    if isFunArrow T && (L.ψ.lookup x).isNone then
       (L.ρ.lookup x).bind fun y =>
         if Γt.lookup y matches some .IntegerType then some (x, fnGraph y) else none
     else none
@@ -4293,7 +4293,7 @@ the function values (`resOk`), and that applies function values of kinds (`funKi
 model gives it the graph of the applications (`appGraph`), as to the functions of `ψ`. -/
 def waFree (R : InputRead) (r : TermSteps) (L : Link) (Ts : List Ty) (U : Ty) (g : Id)
     (s : Sig) : Bool :=
-  s.name != g || !s.app && !s.fail && resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret &&
+  s.name != g || !s.app && !s.fail && resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret &&
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) &&
     (match s.params.map Prod.snd with
       | .IntegerType :: Ts' => Ts'.all (plainQField (plainDatas (dataOf r)))
@@ -4302,7 +4302,7 @@ def waFree (R : InputRead) (r : TermSteps) (L : Link) (Ts : List Ty) (U : Ty) (g
 
 theorem waFree_spec {R : InputRead} {r : TermSteps} {L : Link} {Ts : List Ty} {U : Ty} {g : Id}
     {s : Sig} (h : waFree R r L Ts U g s = true) (hn : s.name = g) :
-    s.app = false ∧ s.fail = false ∧ resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s.ret = true ∧
+    s.app = false ∧ s.fail = false ∧ resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret = true ∧
       (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
       (∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
         ∀ T ∈ Ts', plainQField (plainDatas (dataOf r)) T = true) ∧
@@ -4340,7 +4340,7 @@ def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
     let S := L.plainSorts R
     S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
     Ts.all (argL S (L.instTargs R) L.τ) &&
-    (resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U) &&
+    (resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U) &&
     L.fnT.lookup p.1 == some Ts.length &&
     L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
     L.mg.all (fun m => m.h != p.1 && m.c != p.1) && L.cs.all (·.1 != p.1) &&
@@ -4352,8 +4352,8 @@ def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
 theorem gtCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (h : gtCheck R r L p = true) : ∃ Ts U, p.2 = .FunctionType Ts U ∧
     (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
-    (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T) ∧
-    (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s = true) ∧ L.fnT.lookup p.1 = some Ts.length ∧
+    (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true) ∧
+    (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s = true) ∧ L.fnT.lookup p.1 = some Ts.length ∧
     (∀ q ∈ L.ψ, q.2 ≠ p.1) ∧ (∀ q ∈ L.ψr, q.2 ≠ p.1) ∧ (∀ q ∈ L.υ, q.2 ≠ p.1) ∧
     (∀ m ∈ L.mg, m.h ≠ p.1 ∧ m.c ≠ p.1) ∧ (∀ q ∈ L.cs, q.1 ≠ p.1) ∧
     (∀ q ∈ L.φ, q.2 ≠ p.1) ∧ (∀ e ∈ r.equations, (sigOf e).name ≠ p.1) ∧
@@ -4367,7 +4367,7 @@ theorem gtCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hS, hTs⟩, hres⟩, hfn⟩, hψ⟩, hψr⟩, hυ⟩, hmg⟩, hcs⟩, hφ⟩, he⟩, hf⟩,
       hlm⟩, hu⟩ := h
     obtain ⟨s, -, hs⟩ := List.any_eq_true.mp hres
-    exact ⟨Ts, U, hp, List.all_eq_true.mpr hS, fun T hT => argL_spec (hTs T hT), ⟨s, hs⟩, hfn,
+    exact ⟨Ts, U, hp, List.all_eq_true.mpr hS, hTs, ⟨s, hs⟩, hfn,
       hψ, hψr, hυ, hmg, hcs, hφ, he, hf, hlm, hu⟩
   · cases h
 
@@ -4418,9 +4418,9 @@ theorem gtCheck_names {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
 theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (h : waCheck R r L p = true) : ∃ Ts U, p.2 = .FunctionType Ts U ∧
     (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
-    (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
+    (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨ fnArg L.fg T = true ∨
       fnArg (L.cg R) T = true) ∧
-    (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s = true) ∧ (∀ s ∈ freeSigs r, waFree R r L Ts U p.1 s = true) ∧
+    (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s = true) ∧ (∀ s ∈ freeSigs r, waFree R r L Ts U p.1 s = true) ∧
     (∀ q ∈ L.ψ, q.2 ≠ p.1) ∧ (∀ q ∈ L.ψr, q.2 ≠ p.1) ∧ (∀ q ∈ L.υ, q.2 ≠ p.1) ∧
     (∀ m ∈ L.mg, m.h ≠ p.1 ∧ m.c ≠ p.1) ∧ (∀ q ∈ L.cs, q.1 ≠ p.1) ∧
     (∀ q ∈ L.φ, q.2 ≠ p.1) ∧ (∀ e ∈ r.equations, (sigOf e).name ≠ p.1) ∧
@@ -4439,7 +4439,7 @@ theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     have h := hTs T hT
     simp only [Bool.or_eq_true] at h
     rcases h with (h1 | h1) | h1
-    · exact .inl (argL_spec h1)
+    · exact .inl h1
     · exact .inr (.inl h1)
     · exact .inr (.inr h1)
   · cases h
@@ -5302,7 +5302,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
     L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.h == s.name || m.c == s.name) ||
       L.cs.any (·.1 == s.name) || L.fps.any (·.1 == s.name) || L.lf.any (·.1 == s.name) ||
       (kind D s.ret).isSome && infer D (sigsR r) s.params (splitRefs b).2 == kind D s.ret) &&
-    R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
+    R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunArrow p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
     Qt.all qOk &&
     L.φ.all (fun (f, _) => match S.funs f with
@@ -5315,7 +5315,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
           | some T' => match L.td.lookup y with
             | some (c, _) => L.tdOk R D c T' T
             | none => primEq T' T || fieldTyOk L.μ T' T ||
-              (isFunTy T' && (T matches .IntegerType &&
+              (isFunArrow T' && (T matches .IntegerType &&
                 (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
               (match wrapTy L.τ T', T with
                 | some c, .ADTType s [] => wrapOk D c s

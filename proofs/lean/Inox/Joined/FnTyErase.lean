@@ -450,10 +450,10 @@ omit [Bridge.FunTyping] in
 theorem funTyped_ofE {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨
       (FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))
-    (hT : isFunTy T = true) :
+    (hT : isFunArrow T = true) :
     FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true := by
   rcases h with h | h
-  · cases T <;> simp [isFunTy] at hT
+  · cases T <;> simp [isFunArrow] at hT
     simp [isFnTy] at h
   · exact h
 

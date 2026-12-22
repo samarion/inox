@@ -150,7 +150,7 @@ theorem xDt_ok {R : InputRead} {L : Link} {s : Id} {tps : List Ty}
 function values of the input: the closures that are its values have the parameters `fnParams`. -/
 def fnVarOk (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (y : Id) : Bool :=
   (Γt.lookup y).isSome && match L.pre y with
-  | some x => (R.vars.lookup x).any isFunTy
+  | some x => (R.vars.lookup x).any isFunArrow
   | none => (L.lm.lookup y).isSome
 
 /-- An expression of the query whose values that are closures are those of the variables of

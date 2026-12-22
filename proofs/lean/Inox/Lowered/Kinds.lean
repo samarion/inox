@@ -3,6 +3,7 @@ import Inox.Encoded
 import Inox.FMono
 import Inox.Lowered.Mk
 import Inox.ExprEq
+import Inox.NormalForm
 
 namespace Inox.Lowered
 
@@ -765,125 +766,53 @@ def EK.Distinct : EK → List Value → Prop
 /-- The keys of the entries of a map, as the semantics lists them. -/
 abbrev entryKeys (xs : List MapEntry) : List Value := map_keys xs
 
-/-- A list with the elements of `l`, the same for lists with the same elements: the normal form of
-the elements of a set of keys. -/
-noncomputable def setRep (l : List Value) : List Value :=
-  Classical.epsilon fun r : List Value => ∀ v, v ∈ r ↔ v ∈ l
-
-theorem mem_setRep {l : List Value} {v : Value} : v ∈ setRep l ↔ v ∈ l :=
-  Classical.epsilon_spec (p := fun r : List Value => ∀ v, v ∈ r ↔ v ∈ l)
-    ⟨l, fun _ => Iff.rfl⟩ v
-
-theorem setRep_eq_iff {L1 L2 : List Value} : setRep L1 = setRep L2 ↔ ∀ v, v ∈ L1 ↔ v ∈ L2 := by
-  constructor
-  · intro h v
-    rw [← mem_setRep, h, mem_setRep]
-  · intro h
-    have : (fun r : List Value => ∀ v, v ∈ r ↔ v ∈ L1) = fun r => ∀ v, v ∈ r ↔ v ∈ L2 :=
-      funext fun r => propext (forall_congr' fun v => iff_congr Iff.rfl (h v))
-    simp only [setRep, this]
-
-mutual
-/-- A value with the type arguments of its datatype values dropped and the elements of its sets
-in a normal form of their normal forms (`setRep`): the equality of the semantics compares the values of the kinds whose
-equality the lowering keeps as these. -/
-noncomputable def keyNF : Value → Value
-  | .ADTV c _ vs => .ADTV c [] (keyNFs vs)
-  | .TupleV vs => .TupleV (keyNFs vs)
-  | .SetV _ xs => .SetV .UnitType (setRep (keyNFs xs))
-  | v => v
-/-- `keyNF` of each value. -/
-noncomputable def keyNFs : List Value → List Value
-  | [] => []
-  | v :: vs => keyNF v :: keyNFs vs
-end
-
-theorem keyNFs_eq_map : ∀ vs : List Value, keyNFs vs = vs.map keyNF
-  | [] => by simp [keyNFs]
-  | v :: vs => by simp [keyNFs, keyNFs_eq_map vs]
-
-/-- Sets have the same normal form when each element of one has an element of the other of the
-same normal form. -/
-theorem keyNF_set_eq {t t' : Ty} {xs ys : List Value} :
-    keyNF (.SetV t xs) = keyNF (.SetV t' ys) ↔
-      (∀ x ∈ xs, ∃ y ∈ ys, keyNF y = keyNF x) ∧ (∀ y ∈ ys, ∃ x ∈ xs, keyNF x = keyNF y) := by
-  simp only [keyNF, Value.SetV.injEq, true_and, setRep_eq_iff, keyNFs_eq_map,
-    List.mem_map]
-  constructor
-  · intro h
-    refine ⟨fun x hx => ?_, fun y hy => ?_⟩
-    · obtain ⟨y, hy, e⟩ := (h (keyNF x)).mp ⟨x, hx, rfl⟩
-      exact ⟨y, hy, e⟩
-    · obtain ⟨x, hx, e⟩ := (h (keyNF y)).mpr ⟨y, hy, rfl⟩
-      exact ⟨x, hx, e⟩
-  · rintro ⟨h1, h2⟩ v
-    constructor
-    · rintro ⟨x, hx, rfl⟩
-      exact h1 x hx
-    · rintro ⟨y, hy, rfl⟩
-      exact h2 y hy
-
-/-- The key of an entry of a map. -/
-def mapEntryKey : MapEntry → Value
-  | .MapEntry k _ => k
-
-open Classical in
-/-- `ys` has the entries of `xs`, those of keys equal up to type arguments (`keyNF`) in the order
-they come in `xs`: lookups, which find the first entry of an equal key, find the same entry in
-both. -/
-def KeyStable (ys xs : List MapEntry) : Prop :=
-  ∀ v, ys.filter (fun e => decide (keyNF (mapEntryKey e) = v)) =
-    xs.filter (fun e => decide (keyNF (mapEntryKey e) = v))
-
-theorem keyStable_refl (xs : List MapEntry) : KeyStable xs xs := fun _ => rfl
-
-theorem keyStable_perm {ys xs : List MapEntry} (h : KeyStable ys xs) : ys.Perm xs := by
-  classical
-  rw [List.perm_iff_count]
-  intro e
-  have := congrArg (List.count e) (h (keyNF (mapEntryKey e)))
-  rwa [List.count_filter (by simp), List.count_filter (by simp)] at this
-
 section DropDefault
 open Classical
 
 /-- The entries of `l` whose key is of the class `v` (of the normal form `v`). -/
 noncomputable def keyCls (v : Value) (l : List MapEntry) : List MapEntry :=
-  l.filter fun e => decide (keyNF (mapEntryKey e) = v)
-
-/-- The value of an entry of a map. -/
-def mapEntryVal : MapEntry → Value
-  | .MapEntry _ b => b
+  l.filter fun e => decide (canonD (entryKey e) = v)
 
 /-- The entries of a class of keys, without a lone entry of the value `d`: a lookup of the class
 finds `d` either way, and removing its key empties the class either way. -/
 noncomputable def dropC (d : Value) : List MapEntry → List MapEntry
-  | [e] => if mapEntryVal e = d then [] else [e]
+  | [e] => if entryVal e = d then [] else [e]
   | l => l
 
-/-- `ys` has the entries of each class of keys of `xs` in their order, but for lone entries of the
-value `d` (the default of the map), which a lookup can't tell from no entry. -/
-def KeyStableD (d : Value) (ys xs : List MapEntry) : Prop :=
-  ∀ v, dropC d (keyCls v ys) = dropC d (keyCls v xs)
+/-- The value of the first of the entries `C`, or `d` without entries: what a lookup of a key finds,
+where `C` are the entries of its class. -/
+noncomputable def clsVal (d : Value) (C : List MapEntry) : Value := C.head?.elim d entryVal
+
+/-- `ys` and `xs` have related lookups: what `ys` has for each class of keys, or its default `d`, is
+related by `U` to what `xs` has, and the entries of `ys` that others hide are hidden entries of
+`xs`. -/
+def KeyStableD (U : Value → Value → Prop) (d : Value) (ys xs : List MapEntry) : Prop :=
+  ∀ v, U (clsVal d (keyCls v ys)) (clsVal d (keyCls v xs)) ∧
+    (keyCls v ys).tail ⊆ (keyCls v xs).tail
 
 /-- The entries of `es` but those alone in their class of keys of the value `d`. -/
 noncomputable def dropX (d : Value) (es : List MapEntry) : List MapEntry :=
-  es.filter fun e => !decide ((keyCls (keyNF (mapEntryKey e)) es).length = 1 ∧ mapEntryVal e = d)
+  es.filter fun e => !decide ((keyCls (canonD (entryKey e)) es).length = 1 ∧ entryVal e = d)
 
-theorem keyStableD_of {ys xs : List MapEntry} (h : KeyStable ys xs) (d : Value) :
-    KeyStableD d ys xs := fun v => by
-  simp only [keyCls]
-  rw [h v]
+theorem clsVal_dropC (d : Value) : ∀ C : List MapEntry, clsVal d (dropC d C) = clsVal d C
+  | [] => rfl
+  | [e] => by by_cases h : entryVal e = d <;> simp [dropC, clsVal, h]
+  | _ :: _ :: _ => rfl
 
-theorem keyStableD_refl (d : Value) (xs : List MapEntry) : KeyStableD d xs xs := fun _ => rfl
+theorem keyStableD_mono {U V : Value → Value → Prop} (h : ∀ a b, U a b → V a b) {d : Value}
+    {ys xs : List MapEntry} (hs : KeyStableD U d ys xs) : KeyStableD V d ys xs :=
+  fun v => ⟨h _ _ (hs v).1, (hs v).2⟩
+
+theorem keyStableD_refl {U : Value → Value → Prop} (hU : ∀ a, U a a) (d : Value)
+    (xs : List MapEntry) : KeyStableD U d xs xs := fun _ => ⟨hU _, List.Subset.refl _⟩
 
 theorem mem_keyCls {v : Value} {l : List MapEntry} {e : MapEntry} :
-    e ∈ keyCls v l ↔ e ∈ l ∧ keyNF (mapEntryKey e) = v := by
+    e ∈ keyCls v l ↔ e ∈ l ∧ canonD (entryKey e) = v := by
   simp [keyCls]
 
 theorem dropC_idem (d : Value) : ∀ l : List MapEntry, dropC d (dropC d l) = dropC d l
   | [] => rfl
-  | [e] => by by_cases h : mapEntryVal e = d <;> simp [dropC, h]
+  | [e] => by by_cases h : entryVal e = d <;> simp [dropC, h]
   | _ :: _ :: _ => rfl
 
 /-- Classes of the same entries but for lone entries of `d` have the same entries after their
@@ -908,21 +837,30 @@ theorem dropC_tail {d : Value} : ∀ {C1 C2 : List MapEntry}, dropC d C1 = dropC
     simp only [dropC] at h
     rw [h]
 
+/-- Lists with the same entries of each class but for lone entries of the default have the same
+lookups. -/
+theorem keyStableD_of_dropC {U : Value → Value → Prop} (hU : ∀ a, U a a) {d : Value}
+    {ys xs : List MapEntry} (h : ∀ v, dropC d (keyCls v ys) = dropC d (keyCls v xs)) :
+    KeyStableD U d ys xs := fun v => by
+  refine ⟨?_, ?_⟩
+  · rw [← clsVal_dropC, h v, clsVal_dropC]; exact hU _
+  · rw [dropC_tail (h v)]
+
 theorem keyCls_dropX (d v : Value) (es : List MapEntry) :
     keyCls v (dropX d es) = dropC d (keyCls v es) := by
   have h1 : keyCls v (dropX d es) = (keyCls v es).filter
-      (fun e => !decide ((keyCls v es).length = 1 ∧ mapEntryVal e = d)) := by
+      (fun e => !decide ((keyCls v es).length = 1 ∧ entryVal e = d)) := by
     simp only [keyCls, dropX, List.filter_filter]
     apply List.filter_congr
     intro e _
-    by_cases he : keyNF (mapEntryKey e) = v
+    by_cases he : canonD (entryKey e) = v
     · subst he; simp
     · simp [he]
   rw [h1]
   generalize keyCls v es = C
   match C with
   | [] => simp [dropC]
-  | [e] => by_cases h : mapEntryVal e = d <;> simp [dropC, h]
+  | [e] => by_cases h : entryVal e = d <;> simp [dropC, h]
   | a :: b :: l => simp [dropC]
 
 theorem dropX_subset (d : Value) (es : List MapEntry) : dropX d es ⊆ es :=
@@ -1461,6 +1399,19 @@ inductive DFs (CT : DCodes) : List LK → List Value → List Value → Prop whe
       (hs : DFs CT ks vs vs') : DFs CT (k :: ks) (v :: vs) (v' :: vs')
 end
 
+/-- What the value `a` of the kind `w` of the input is lowered to, `b` is, with the codes that `CT`
+accepts: a lookup that finds `b` may find `a` in a map that is lowered in its place. -/
+def EntUp (K : Id → Option Id) (C : Codes) (CT : DCodes) (w : EK) (a b : Value) : Prop :=
+  (∀ r, VE K C w a r → VE K C w b r) ∧ (CT.plain = true ∨ ∀ r, DF CT w.lk a r → DF CT w.lk b r)
+
+theorem entUp_refl {K : Id → Option Id} {C : Codes} {CT : DCodes} {w : EK} (a : Value) :
+    EntUp K C CT w a a := ⟨fun _ h => h, .inr fun _ h => h⟩
+
+theorem EntUp.map {K : Id → Option Id} {C : Codes} {CT : DCodes} {w : EK} {a b r : Value}
+    (h : EntUp K C CT w a b) (hr : VE K C w a r ∧ (CT.plain = true ∨ DF CT w.lk a r)) :
+    VE K C w b r ∧ (CT.plain = true ∨ DF CT w.lk b r) :=
+  ⟨h.1 r hr.1, h.2.elim .inl fun h2 => hr.2.imp_right (h2 r)⟩
+
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: as `VR`
 relates them, except that an integer of an uninterpreted sort is lowered to the construction of
@@ -1491,7 +1442,8 @@ def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
   | .mset e, .SetV _ xs, .SetV _ xs' => MS K C e xs xs'
   | .mset _, _, _ => False
   | .mmap k w, .MapV _ _ xs d, .MapV _ _ xs' d' =>
-    VE K C w d d' ∧ ∃ ys, ys ⊆ xs ∧ KeyStableD d ys xs ∧ VEntries K C k w ys xs' ∧
+    VE K C w d d' ∧ ∃ ys, ys ⊆ xs ∧ KeyStableD (EntUp K C CT w) d ys xs ∧
+      VEntries K C k w ys xs' ∧
       (CT.plain = true ∨ PwE (fun _ _ => True) (DF CT w.lk) ys xs' ∧ DF CT w.lk d d')
   | .mmap _ _, _, _ => False
   | .bv _ _, v, v' => VR K C v v'
@@ -1796,7 +1748,7 @@ theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
   | .mmap _ _, v, v', h => by
     cases v <;> cases v' <;> try exact (h : False).elim
     obtain ⟨hd, ys, hsub, hs, he, -⟩ := h
-    exact ⟨hd, ys, hsub, hs, he, .inl rfl⟩
+    exact ⟨hd, ys, hsub, keyStableD_mono (fun _ _ h => ⟨h.1, .inl rfl⟩) hs, he, .inl rfl⟩
   | .int, _, _, h | .prim, _, _, h | .any, _, _, h | .wrap _, _, _, h | .bool, _, _, h
   | .bv _ _, _, _, h | .real, _, _, h | .char, _, _, h
   | .unit, _, _, h | .sbv _, _, _, h | .fp _ _, _, _, h | .rm, _, _, h | .str, _, _, h => h
@@ -1823,7 +1775,7 @@ theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true)
     | (obtain ⟨rfl, rfl⟩ := hs
        cases v <;> cases v' <;> try exact (h : False).elim
        obtain ⟨⟨he, hd⟩, hdf⟩ := vk_map_iff.mp h
-       exact ⟨hd, _, List.Subset.refl _, keyStableD_refl _ _, he, hdf⟩)
+       exact ⟨hd, _, List.Subset.refl _, keyStableD_refl entUp_refl _ _, he, hdf⟩)
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
     | (obtain ⟨rfl, hs⟩ := hs; obtain rfl := LK.eqBs_eq _ _ hs; exact h)
     | (cases v <;> cases v' <;> simp only [VK] at h ⊢;
