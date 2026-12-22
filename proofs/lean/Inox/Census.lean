@@ -368,10 +368,19 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
         (L.refinements R).all (·.1 != c)),
    ("all of linkCheck", linkCheck R r L)]
 
+/-- The parts of `fkE` of an operand of an extensional equality that fail. -/
+def operandStr (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (Γ : Id → Option (Expr × Inox.Lowered.LK))
+    (Δ : Id → Option Ty) (a a' : Expr) (k : Inox.Lowered.LK) : String :=
+  let T := Inox.Joined.kindTy R L k
+  let t := tcE R.ctors R.sorts (Inox.Joined.instL (Inox.Joined.lamGt R a)) [] (Inox.Joined.opCtx R L Γ Δ a) a
+  s!" [of {ppT 5 T}, ext {Inox.Joined.extTy R.program (erase T)}, checks at {t.map (ppT 5)}, variables " ++
+    s!"{(Inox.Joined.opCtx R L Γ Δ a).map fun p => (p.1, ppT 4 p.2)}, lowered " ++
+    s!"{Inox.Lowered.lowersCheck S 1000 Γ a (Inox.Joined.lamSubW L true a') k}: {ppE 6 (Inox.Joined.lamSubW L true a')}]"
+
 /-- Where `plowP` (or `plowN` when `neg`) fails on a proposition lowered to `p'`. -/
 partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.Lowered.LK))
-    (H HF : Expr → Expr → Bool) (Bl : Expr → Bool) (Fk : Expr → Expr → Inox.Lowered.LK → Bool) (neg : Bool) (p p' : Expr) :
-    String :=
+    (H HF : Expr → Expr → Bool) (Bl : Expr → Bool) (Fk : Expr → Expr → Inox.Lowered.LK → Bool) (neg : Bool) (p p' : Expr)
+    (say : Expr → Expr → Inox.Lowered.LK → String := fun _ _ _ => "") : String :=
   let ok := if neg then Inox.Joined.plowN S Γ H HF Bl Fk Fk 1000 p p' else Inox.Joined.plowP S Γ H HF Bl Fk Fk 1000 p p'
   if ok then "" else
   match p, p' with
@@ -379,31 +388,31 @@ partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.
     let ka := Inox.Joined.fnKindOf S Γ a a'
     let kb := Inox.Joined.fnKindOf S Γ b b'
     s!"extLow {ppE 4 a} ~> {ppE 4 a'} [{ka.map lkStr}], {ppE 4 b} ~> {ppE 4 b'} [{kb.map lkStr}]" ++
-      s!" fk={ka.map (Fk a a')}/{kb.map (Fk b b')}" ++
+      s!" fk={ka.map (Fk a a')}{ka.map (say a a')}/{kb.map (Fk b b')}{kb.map (say b b')}" ++
       (match ka with
        | some k => s!" lowA={Inox.Lowered.lowersCheck S 1000 Γ a a' k} lowB={Inox.Lowered.lowersCheck S 1000 Γ b b' k}"
        | none => "")
   | .PropNot (.PropImplies l r), .And [l', r'] =>
-    let x := plowBlame S Γ H HF Bl Fk neg l l'
-    if x == "" then plowBlame S Γ H HF Bl Fk neg (.PropNot r) r' else x
-  | .PropNot a, .Not a' => plowBlame S Γ H HF Bl Fk (!neg) a a'
+    let x := plowBlame S Γ H HF Bl Fk neg l l' say
+    if x == "" then plowBlame S Γ H HF Bl Fk neg (.PropNot r) r' say else x
+  | .PropNot a, .Not a' => plowBlame S Γ H HF Bl Fk (!neg) a a' say
   | .PropAnd ps, .And ps' =>
     if ps.length != ps'.length then s!"PropAnd of {ps.length} ~> And of {ps'.length}" else
-    ((ps.zip ps').map fun (a, a') => plowBlame S Γ H HF Bl Fk neg a a').foldl
+    ((ps.zip ps').map fun (a, a') => plowBlame S Γ H HF Bl Fk neg a a' say).foldl
       (fun acc x => if acc == "" then x else acc) ""
   | .PropOr ps, .Or ps' | .PropOr ps, .Implies (.BooleanLiteral true) (.Or ps') =>
     if ps.length != ps'.length then s!"PropOr of {ps.length} ~> Or of {ps'.length}" else
-    ((ps.zip ps').map fun (a, a') => plowBlame S Γ H HF Bl Fk true a a').foldl
+    ((ps.zip ps').map fun (a, a') => plowBlame S Γ H HF Bl Fk true a a' say).foldl
       (fun acc x => if acc == "" then x else acc) ""
   | .PropImplies a b, .Implies (.BooleanLiteral true) (.Or [a', b']) =>
-    let x := plowBlame S Γ H HF Bl Fk true (.PropNot a) a'
-    if x == "" then plowBlame S Γ H HF Bl Fk true b b' else x
+    let x := plowBlame S Γ H HF Bl Fk true (.PropNot a) a' say
+    if x == "" then plowBlame S Γ H HF Bl Fk true b b' say else x
   | .PropImplies a b, .Or [a', b'] =>
-    let x := plowBlame S Γ H HF Bl Fk true (.PropNot a) a'
-    if x == "" then plowBlame S Γ H HF Bl Fk true b b' else s!"(or) " ++ x
+    let x := plowBlame S Γ H HF Bl Fk true (.PropNot a) a' say
+    if x == "" then plowBlame S Γ H HF Bl Fk true b b' say else s!"(or) " ++ x
   | .PropImplies a b, .Implies a' b' =>
-    let x := plowBlame S Γ H HF Bl Fk true a a'
-    if x == "" then plowBlame S Γ H HF Bl Fk neg b b' else x
+    let x := plowBlame S Γ H HF Bl Fk true a a' say
+    if x == "" then plowBlame S Γ H HF Bl Fk neg b b' say else x
   | e, e' => s!"{if neg then "N" else "P"} base {shape e} ~> {shape e'}: {ppE 6 e} ~> {ppE 6 e'} (prop {Inox.PropRead.isPropE e})"
     ++ (match e, e' with
       | .Forall ps body, .PropAssume (.Forall ps' b') (.BooleanLiteral true) =>
@@ -426,7 +435,7 @@ partial def falseBlame (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (D : L
       (Inox.Joined.declTy R.program (Inox.Joined.declParams ps) Δ) body b'
   | _, .Implies (.BooleanLiteral true) b'' => "T " ++ falseBlame S R L D Sq Γt ω Γ Δ e b''
   | _, _ => plowBlame S Γ (fun e e' => Inox.Lowered.lowersCheck S 1000 Γ e (Inox.Joined.lamSubW L true e') .prim)
-      (Inox.Joined.falseB S L Γ) (fun _ => false) (Inox.Joined.fkR S R L true D Sq Γt Γ Δ) true e b' ++
+      (Inox.Joined.falseB S L Γ) (fun _ => false) (Inox.Joined.fkR S R L true D Sq Γt Γ Δ) true e b' (operandStr S R L Γ Δ) ++
       s!" [lowB {Inox.Lowered.lowersCheck S 1000 Γ e (Inox.Joined.lamSubW L true b') .prim}: {ppE 6 (Inox.Joined.lamSubW L true b')}]"
 
 /-- `falseBlame` of a negated quantifier. -/
