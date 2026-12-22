@@ -22,6 +22,10 @@ congruence of the functions of the program (`Congruent`) isn't enough for it:
 - a function that terminates on each member of a class may do so because it calls itself on
   another member, and does not terminate when it reads the chosen one each time.
 
+So this is more than Stainless ensures of its quotient classes: its measures may differ on the
+members of a class, and it accepts functions of the second kind, which the theorems that assume
+`ReadsChosen` say nothing of.
+
 `QuotientAssumption` is all that is assumed of a program with quotients, with the laws of the
 equivalences. A program without quotients satisfies it (`assumption_of_noEq`), and has the same
 evaluations with and without the graph (`readGraph_of_noEq`).
