@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Read
 import Inox.Joined.LamTR
-import Inox.Joined.Shapes
+import Inox.Joined.TcvOfTyped
 import Inox.Lowered.KindLike
 
 namespace Inox.Joined
@@ -1304,25 +1304,14 @@ def Link.resIn (L : Link) (R : InputRead) (S : List Id) (g : Id) : Bool :=
       Ts.all (argAsIs (L.argIn R S) R.ctors R.sorts) && Ts.all fun T => tyEq 100 (erase T) T
     | _ => false
 
-/-- The semantics types the values that the lambdas of the link capture: the function values are
-admissible (`Link.resIn`), and the other values are of types of `capTyped`. -/
-def Link.capIn (L : Link) (R : InputRead) (S : List Id) : Bool :=
-  (L.lm ++ (L.lc ++ L.lf)).all fun p => ((L.la.lookup p.1).getD []).all fun q =>
-    match L.capG R q.1 with
-    | some g => L.resIn R S g
-    | none => (L.lt.lookup q.1).all (capTyped R.ctors R.sorts)
-
 /-- Inox types the function values whose applications call `g` at the erasure of the type of `g`, in
-every environment, where it types those of the functions of `S`: they are values of the variables of
-the input, results of other function values (`Link.resIn`), or closures of lambdas of the link of a
-type of `fnTypedTy` (`Link.capIn`). Inox types a closure so only if its applications have values,
-where functions are total. -/
+every environment, where it types those of the functions of `S`: functions are partial and the
+erasure is of `typedTy`, or no lambda of the link gives them, so that they are values of the
+variables of the input or results of other function values (`Link.resIn`). Where functions are
+total, Inox types a closure only if its applications have values. -/
 def Link.clIn (L : Link) (R : InputRead) (S : List Id) (g : Id) : Bool :=
-  L.resIn R S g &&
-    ((L.lm ++ (L.lc ++ L.lf)).all (·.2.2.2 != g) ||
-      !R.total && L.capIn R S && (match L.appTy R g with
-        | some (.FunctionType Ts U) => fnTypedTy R.ctors R.sorts Ts U
-        | _ => false))
+  !R.total && (L.appTy R g).any (fun T => typedTy R.ctors R.sorts (erase T)) ||
+    L.resIn R S g && (L.lm ++ (L.lc ++ L.lf)).all (·.2.2.2 != g)
 
 /-- The largest part of `S` whose members `ok` accepts of the part, found in `n` rounds. -/
 def fixIn (ok : List Id → Id → Bool) : Nat → List Id → List Id
@@ -1354,8 +1343,11 @@ every environment (`Link.typedGs`). -/
 def Link.clTyped (L : Link) (R : InputRead) (g : Id) : Bool := (L.typedGs R).contains g
 
 theorem clTyped_spec {L : Link} {R : InputRead} {g : Id} (h : L.clTyped R g = true) :
-    L.clIn R (L.typedGs R) g = true :=
-  fixIn_ok (List.contains_iff_mem.mp h)
+    (R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedTy R.ctors R.sorts (erase T) = true) ∨
+      L.resIn R (L.typedGs R) g = true ∧ ∀ p ∈ L.lm ++ (L.lc ++ L.lf), p.2.2.2 ≠ g := by
+  have h : L.clIn R (L.typedGs R) g = true := fixIn_ok (List.contains_iff_mem.mp h)
+  simpa only [Link.clIn, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', Option.any_eq_true,
+    List.all_eq_true, bne_iff_ne] using h
 
 /-- The arguments that a function value takes at a parameter of the type `T` of function values
 are of a function of `Link.clTyped`. -/
