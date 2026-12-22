@@ -790,6 +790,8 @@ def sortsOf (c : Ctx) (definitions : List Sexp) :
           (tps.filterMap fun | .atom a => some a | _ => none, ctors)
         | .expr ctors => ([], ctors)
         | _ => ([], [])
+      let c := { c with params := tps ++ c.params }
+      let c := { c with pred := fun p => (readExpr c 1000 p).toOption }
       let ctors := ctors.mapM fun (ctor : Sexp) => match ctor with
         | .expr (.atom k :: fields) => do
           let ps ← fields.mapM fun (field : Sexp) => match field with

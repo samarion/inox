@@ -777,9 +777,8 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
       | some d' => ann d d'
       | none => d
     | _ => d
-  let withPreds (c : Ctx) : Ctx := { c with pred := fun p => (readExpr c 1000 p).toOption }
-  let sortsIn := sortsOf (withPreds cin) datasIn
-  let sortsOut := sortsOf (withPreds { cout with table := { cout.table with sorts := tin.sorts } })
+  let sortsIn := sortsOf cin datasIn
+  let sortsOut := sortsOf { cout with table := { cout.table with sorts := tin.sorts } }
     (datasEnc.map (·.2))
   let sortsEnc := sortsIn.map fun (s, tps, ctors) =>
     let outs := ((sortsOut.lookup s).map (·.2)).getD []
