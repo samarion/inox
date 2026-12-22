@@ -905,6 +905,48 @@ theorem tupTyOk_tup {D : List Data} {M : List (Ty × Id)} {T T' : Ty}
   cases T <;> cases T' <;> simp only [tupTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
   exact ⟨_, _, rfl, rfl, h.1, h.2⟩
 
+/-- A variable of the input of the type of tuples `T` is lowered to a variable of the query of
+the datatype `T'` of the constructor `c`, a construction of `c` of its components: `c` is a
+constructor of `T'` whose fields are of the types that `tupTysOk` lowers the components of `T` to,
+position by position. -/
+def tdTyOk (D : List Data) (M : List (Ty × Id)) (c : Id) : Ty → Ty → Bool
+  | .TupleType Ts, .ADTType s [] => match findCtor D c with
+    | some (d, _, fs) => d.name == s && tupTysOk D M Ts (fs.map Prod.snd)
+    | none => false
+  | _, _ => false
+
+theorem tdTyOk_spec {D : List Data} {M : List (Ty × Id)} {c : Id} {T T' : Ty}
+    (h : tdTyOk D M c T T' = true) : ∃ Ts s d i fs, T = .TupleType Ts ∧ T' = .ADTType s [] ∧
+      findCtor D c = some (d, i, fs) ∧ d.name = s ∧ tupTysOk D M Ts (fs.map Prod.snd) = true := by
+  unfold tdTyOk at h
+  split at h
+  · split at h
+    · next d i fs hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact ⟨_, _, d, i, fs, rfl, rfl, hc, h.1, h.2⟩
+    · cases h
+  · cases h
+
+/-- The value of the query of a value `v` of the input of the type `T`, where the variable of the
+input is lowered to a construction of the constructor `c` of its components (`Link.td`): the
+components of a tuple are the fields of the construction. -/
+def tdWrap : Option (Id × List Id) → Ty → Value → Value
+  | some (c, _), .TupleType _, .TupleV vs => .ADTV c [] vs
+  | _, _, v => v
+
+@[simp] theorem tdWrap_none (T : Ty) (v : Value) : tdWrap none T v = v := by
+  unfold tdWrap; split <;> simp_all
+
+theorem tdWrap_tuple (c : Id) (fs : List Id) (Ts : List Ty) (vs : List Value) :
+    tdWrap (some (c, fs)) (.TupleType Ts) (.TupleV vs) = .ADTV c [] vs := rfl
+
+theorem tdWrap_of_ne {o : Option (Id × List Id)} {T : Ty} {v : Value}
+    (h : ∀ Ts, T ≠ .TupleType Ts) : tdWrap o T v = v := by
+  unfold tdWrap; split <;> simp_all
+
+theorem tdWrap_set (o : Option (Id × List Id)) (A : Ty) (v : Value) :
+    tdWrap o (.SetType A) v = v := tdWrap_of_ne fun _ h => by cases h
+
 /-- The fields `fs` of the input are lowered to the fields `fs'` of Logos, position by
 position. -/
 def fieldsMatch (M : List (Ty × Id)) : List Param → List (Id × Ty) → Bool

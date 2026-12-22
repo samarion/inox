@@ -547,6 +547,36 @@ theorem lower_tups (hM : dataMapOk cs ss K D M = true)
     VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) Ts' :=
   lower_tupsL (cd := fun _ => cd) hM (fun _ v => hC v) hv h (lowerVs_low _ K .UnitType vs)
 
+/-- An input tuple lowered to the construction `c` of a datatype (`tdTyOk`): its components are
+lowered as those of a tuple, and the construction of them is of the type of the datatype. -/
+theorem lower_tdL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) {c : Id} {fs : List Id} {T : Ty} {v : Value}
+    {T' : Ty} {w : Value} (hv : OfTy cs ss T v) (hT : tdTyOk D M c T T' = true)
+    (hw : LowOf cd K v w) :
+    ∃ Ts vs ws, T = .TupleType Ts ∧ v = .TupleV vs ∧ w = .TupleV ws ∧ VR K C v w ∧
+      HasV D (tdWrap (some (c, fs)) T w) T' := by
+  obtain ⟨Ts, s, d, i, fs', rfl, rfl, hfc, hdn, hts⟩ := tdTyOk_spec hT
+  cases hv with
+  | tuple h =>
+    rw [← map_paramTy Ts] at hts
+    cases hw with
+    | tuple hws =>
+      obtain ⟨hr, hv⟩ := lower_tupsL hM hC h hts hws
+      refine ⟨_, _, _, rfl, rfl, rfl, .tuple hr, ?_⟩
+      simp only [tdWrap, HasV]
+      exact ⟨by trivial, d, i, fs', hfc, hdn, hv⟩
+    | other _ ht => exact absurd rfl (ht _)
+
+/-- `lower_tdL` with the codes of one type. -/
+theorem lower_td (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) {c : Id} {fs : List Id} {T : Ty} {v : Value}
+    {T' : Ty} (hv : OfTy cs ss T v) (hT : tdTyOk D M c T T' = true) :
+    ∃ Ts vs, T = .TupleType Ts ∧ v = .TupleV vs ∧ VR K C v (lowerV cd K v) ∧
+      HasV D (tdWrap (some (c, fs)) T (lowerV cd K v)) T' := by
+  obtain ⟨Ts, vs, -, h1, h2, -, h3, h4⟩ :=
+    lower_tdL (cd := fun _ => cd) (fs := fs) hM (fun _ v => hC v) hv hT (lowerV_low _ K .UnitType v)
+  exact ⟨Ts, vs, h1, h2, h3, h4⟩
+
 /-- A character, the value of the unit type, a floating-point number or a rounding mode of the
 input, of a type that `convEq` lowers, is lowered to a value of that type. -/
 theorem conv_hasV {C : Codes} (hM : dataMapOk cs ss K D M = true)
