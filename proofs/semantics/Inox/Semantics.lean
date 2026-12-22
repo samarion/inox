@@ -3468,6 +3468,9 @@ def param_types (ps : List Param) : List Ty :=
 def fp_format (e : Int) (s : Int) : Bool :=
   ((decide ((1 : Int) ≤ e)) && (decide ((2 : Int) ≤ s)))
 
+def fp_bits_ok (e : Int) (s : Int) (x : Int) : Bool :=
+  ((fp_format e s) && ((decide ((0 : Int) ≤ x)) && (decide (x < (pow2 (e + s))))))
+
 def value_in_range (v : Value) : Bool :=
   (match v with
   | (Value.CharV c) =>
@@ -3479,7 +3482,7 @@ def value_in_range (v : Value) : Bool :=
   | (Value.BVV _ w x) =>
     ((decide ((0 : Int) < w)) && ((decide ((0 : Int) ≤ x)) && (decide (x < (pow2 w)))))
   | (Value.FPV e s x) =>
-    ((fp_format e s) && ((decide ((0 : Int) ≤ x)) && (decide (x < (pow2 (e + s))))))
+    ((fp_bits_ok e s x) && (decide ((fp_canonical e s x) = x)))
   | _ =>
     true)
 
@@ -3513,6 +3516,35 @@ def map_keys (xs : List MapEntry) : List Value :=
     List.nil
   | (List.cons (MapEntry.MapEntry k _) rest) =>
     (List.cons k (map_keys rest)))
+
+def eq_prim (v : Value) : Bool :=
+  (match v with
+  | (Value.IntV _) =>
+    true
+  | (Value.BoolV _) =>
+    true
+  | (Value.RealV _ _) =>
+    true
+  | (Value.BVV _ _ _) =>
+    true
+  | (Value.StringV _) =>
+    true
+  | _ =>
+    false)
+
+def mem_value (v : Value) (xs : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons y rest) =>
+    ((decide (v = y)) || (mem_value v rest)))
+
+def prims_distinct (xs : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    (((!(eq_prim x)) || (!(mem_value x rest))) && (prims_distinct rest)))
 
 def scalar_type (t : Ty) : Bool :=
   (match t with
@@ -4072,7 +4104,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
     | (Expr.FractionLiteral _ _) =>
       (Option.some Ty.RealType)
     | (Expr.FPLiteral ex m x) =>
-      (if _h : (value_in_range (Value.FPV ex m x)) = true then
+      (if _h : (fp_bits_ok ex m x) = true then
         (Option.some (Ty.FPType ex m))
       else
         Option.none)
@@ -4816,8 +4848,8 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
       false)
   | (Ty.SetType u) =>
     (match v with
-    | (Value.SetV _ xs) =>
-      (all_check O P gt u xs)
+    | (Value.SetV st xs) =>
+      (((decide ((erase st) = (erase u))) && (prims_distinct xs)) && (all_check O P gt u xs))
     | _ =>
       false)
   | (Ty.BagType u) =>
@@ -4828,8 +4860,8 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
       false)
   | (Ty.MapType k w) =>
     (match v with
-    | (Value.MapV _ _ xs d) =>
-      ((map_check O P gt k w xs) && (value_checks O P gt w d))
+    | (Value.MapV kt wt xs d) =>
+      ((((decide ((erase kt) = (erase k))) && (decide ((erase wt) = (erase w)))) && (prims_distinct (map_keys xs))) && ((map_check O P gt k w xs) && (value_checks O P gt w d)))
     | _ =>
       false)
   | (Ty.RefinementType _ u _) =>

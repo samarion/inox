@@ -3410,13 +3410,16 @@ object Semantics {
     def fp_format(e: BigInt, s: BigInt): Boolean =
       ((BigInt(1) <= e) && (BigInt(2) <= s))
 
+    def fp_bits_ok(e: BigInt, s: BigInt, x: BigInt): Boolean =
+      (fp_format(e, s) && ((BigInt(0) <= x) && (x < pow2((e + s)))))
+
     def value_in_range(v: Value): Boolean =
       ((v) match {
         case CharV(c) => ((BigInt(0) <= c) && (c < BigInt(65536)))
         case RealV(n, d) => ((BigInt(0) < d) && (gcd(abs(n), d) == BigInt(1)))
         case StringV(cs) => valid_chars(cs)
         case BVV(_, w, x) => ((BigInt(0) < w) && ((BigInt(0) <= x) && (x < pow2(w))))
-        case FPV(e, s, x) => (fp_format(e, s) && ((BigInt(0) <= x) && (x < pow2((e + s)))))
+        case FPV(e, s, x) => (fp_bits_ok(e, s, x) && (fp_canonical(e, s, x) == x))
         case _ => true
       })
 
@@ -3448,6 +3451,28 @@ object Semantics {
       ((xs) match {
         case Nil() => Nil()
         case Cons(MapEntry(k, _), rest) => Cons(k, map_keys(rest))
+      })
+
+    def eq_prim(v: Value): Boolean =
+      ((v) match {
+        case IntV(_) => true
+        case BoolV(_) => true
+        case RealV(_, _) => true
+        case BVV(_, _, _) => true
+        case StringV(_) => true
+        case _ => false
+      })
+
+    def mem_value(v: Value, xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(y, rest) => ((v == y) || mem_value(v, rest))
+      })
+
+    def prims_distinct(xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => ((!(eq_prim(x)) || !(mem_value(x, rest))) && prims_distinct(rest))
       })
 
     /** `has-shape` in the semantics, which quantifies over values: an oracle gives it. */
@@ -3939,7 +3964,7 @@ object Semantics {
                 None()
               })
             case FractionLiteral(_, _) => Some(RealType())
-            case FPLiteral(ex, m, x) => (if (value_in_range(FPV(ex, m, x))) {
+            case FPLiteral(ex, m, x) => (if (fp_bits_ok(ex, m, x)) {
                 Some(FPType(ex, m))
               } else {
                 None()
@@ -4586,7 +4611,7 @@ object Semantics {
             case _ => false
           })
         case SetType(u) => ((v) match {
-            case SetV(_, xs) => all_check(v_P, gt, u, xs)
+            case SetV(st, xs) => (((erase(st) == erase(u)) && prims_distinct(xs)) && all_check(v_P, gt, u, xs))
             case _ => false
           })
         case BagType(u) => ((v) match {
@@ -4594,7 +4619,7 @@ object Semantics {
             case _ => false
           })
         case MapType(k, w) => ((v) match {
-            case MapV(_, _, xs, d) => (map_check(v_P, gt, k, w, xs) && value_checks(v_P, gt, w, d))
+            case MapV(kt, wt, xs, d) => ((((erase(kt) == erase(k)) && (erase(wt) == erase(w))) && prims_distinct(map_keys(xs))) && (map_check(v_P, gt, k, w, xs) && value_checks(v_P, gt, w, d)))
             case _ => false
           })
         case RefinementType(_, u, _) => value_checks(v_P, gt, u, v)

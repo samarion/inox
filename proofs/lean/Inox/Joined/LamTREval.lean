@@ -296,6 +296,12 @@ theorem tr_adt_erase {s c : Id} {tps Fs t : List Ty} {xs ys : List Value}
   obtain ⟨Fs', hF', he⟩ := ctorTys_erase hF
   exact .adt hF' (he ▸ h) heq hta
 
+/-- A resolved type erases as the erasure of its substitution. -/
+theorem resolve_tag (hO : O.SoundRest) {tys : List TypeBinding} {σ : List (Id × Ty)}
+    (hag : TyAgree σ tys) (t : Ty) :
+    erase (O.resolve tys t) = erase (erase (erase (esubst (fun x => σ.lookup x) t))) := by
+  rw [Intended.soundRest_resolve_eq hO, tyAgree_erase hag, erase_erase, erase_erase]
+
 /-- A construction records the type arguments of its type. -/
 theorem construct_tags (hO : O.SoundRest) {tys : List TypeBinding} {σ : List (Id × Ty)}
     (hag : TyAgree σ tys) (tps : List Ty) :
@@ -568,9 +574,9 @@ macro "sc_fin" : tactic => `(tactic| (
     (try rcases hTz with ⟨rfl, rfl⟩) <;> subst_vars <;>
     (try cases ‹Value.BVV _ _ _ = Value.BVV _ _ _›) <;>
     (try cases ‹Value.FPV _ _ _ = Value.FPV _ _ _›) <;>
-    (try simp only [value_in_range, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hRx) <;>
-    (try simp only [value_in_range, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hRy) <;>
-    (try simp only [value_in_range, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hRz) <;>
+    (try simp only [value_in_range, fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hRx) <;>
+    (try simp only [value_in_range, fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hRy) <;>
+    (try simp only [value_in_range, fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hRz) <;>
     (try simp only [erase]) <;> (try (exact baseV_bv (by omega) _)) <;>
     simp_all [baseV, erase, baseV_bv, vr_rat, vr_real_neg, vr_fp_op, vr_fp_neg, vr_fp_abs,
       vr_fp_max, vr_fp_fma, vr_fp_round_integral, vr_fp_sqrt, vr_fp_canonical, vr_real_neg2,
@@ -1380,7 +1386,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
     case FPLiteral e m i =>
       split at hok
       · rename_i hvr
-        simp only [value_in_range, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hvr
+        simp only [fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hvr
         cases hok; rw [eval] at hv; cases hv
         exact ⟨0, _, .base (by
           simp only [erase, baseV, beq_self_eq_true, Bool.true_and]
@@ -1710,8 +1716,10 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               cases hv
               have hR := vr_of_baseV hbx
               simp only [erase, baseV, beq_self_eq_true, Bool.true_and]
-              exact vr_fpv hfmt.1 hfmt.2 (Inox.Lowered.FpRange.fp_cast_range hfmt.1 hfmt.2
-                (fun n d h => by subst h; simp [value_in_range] at hR; omega) hr)
+              have hd : ∀ n d, x = .RealV n d → 0 ≤ d :=
+                fun n d h => by subst h; simp [value_in_range] at hR; omega
+              exact vr_fpv hfmt.1 hfmt.2 (Inox.Lowered.FpRange.fp_cast_range hfmt.1 hfmt.2 hd hr)
+                (Inox.Lowered.FpCanon.fp_cast_canon hfmt.1 hfmt.2 hd hr)
             all_goals cases hv
           all_goals cases hv
         all_goals cases hv
@@ -1975,12 +1983,14 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             split at hv
             · rename_i zs hzs
               cases hv
-              refine absorbV (rr_set_insert_all hO (tr_hv hO hM _) (tr_hc _) .nil
-                (trl_all hys hall) zs hzs) ?_
+              refine absorbV (er_both (rr_set_insert_all hO (tr_hv hO hM _) (tr_hc _) .nil
+                (trl_all hys hall)) (fun _ h => set_insert_all_pd hO rfl h)
+                (fun _ _ h => set_insert_all_pd hO rfl h) zs hzs) ?_
               intro zs' hzz
               exact closeV 0 _ (fun m _ h2 h1 => by
                 dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; simp only [env_types])
-                (.set (rl_tre hzz))
+                (.set (rl_tre hzz.1) ⟨storedOk_iff.mpr ⟨resolve_tag hO hag _, hzz.2.1⟩,
+                  storedOk_iff.mpr ⟨resolve_tag hO hag _, hzz.2.2⟩⟩)
             all_goals cases hv
           all_goals cases hv
         · cases hok
@@ -2355,7 +2365,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           rw [eval] at hv
           split at hv
           · rename_i zs hzs
-            refine absorbV (er_tmap_entries hO hM .nil hP IHP zs hzs) ?_
+            refine absorbV (er_both (er_tmap_entries hO hM .nil hP IHP) (fun _ h => eval_map_entries_pd hO rfl h)
+              (fun _ _ h => eval_map_entries_pd hO rfl h) zs hzs) ?_
             intro zs' hzz
             split at hv
             · rename_i w hw
@@ -2364,7 +2375,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               intro w' hww
               exact closeV 0 _ (fun m _ h2 h1 => by
                 dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; simp only [env_types])
-                (.map (rm_trm hzz) hww)
+                (.map (rm_trm hzz.1) hww ⟨storedOk_iff.mpr ⟨resolve_tag hO hag _, hzz.2.1⟩,
+                  storedOk_iff.mpr ⟨resolve_tag hO hag _, hzz.2.2⟩, resolve_tag hO hag _⟩)
             all_goals cases hv
           all_goals cases hv
         · cases hok
@@ -2495,17 +2507,20 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                     cases h0
                     split at hv
                     · rename_i rest hrest
-                      refine absorbV (rr_map_without hO (tr_hv hO hM _) (tr_set_elems hfs huu) hys rest hrest) ?_
+                      have hpy := tr_map_pd hmm2
+                      refine absorbV (er_both (rr_map_without hO (tr_hv hO hM _) (tr_set_elems hfs huu) hys)
+                        (fun _ h => map_without_pd hpy.1 h) (fun _ _ h => map_without_pd hpy.2 h) rest hrest) ?_
                       intro rest' hrr
                       split at hv
                       · rename_i zs hzs
                         cases hv
-                        refine absorbV (rr_map_take hO (tr_hv hO hM _) hxs hd1 hrr (tr_set_elems hfs huu)
-                          zs hzs) ?_
+                        refine absorbV (er_both (rr_map_take hO (tr_hv hO hM _) hxs hd1 hrr.1 (tr_set_elems hfs huu))
+                          (fun _ h => map_take_pd hO hrr.2.1 h) (fun _ _ h => map_take_pd hO hrr.2.2 h) zs hzs) ?_
                         intro zs' hzz
                         exact closeV 0 _ (fun m _ h5 h4 h3 h2 h1 => by
                           dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
-                          dsimp only; rw [h4]; dsimp only; rw [h5]) (.map (rm_trm hzz) hd2)
+                          dsimp only; rw [h4]; dsimp only; rw [h5])
+                          (.map (rm_trm hzz.1) hd2 (mapOk_of hmm2 hzz.2.1 hzz.2.2))
                       all_goals cases hv
                     all_goals cases hv
                   cases hv

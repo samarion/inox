@@ -2570,16 +2570,20 @@ well-founded.
 (define (fp-format (e Int) (s Int)) Bool
   (and (<= 1 e) (<= 2 s)))
 
+;; the bits of a floating-point number of a format of the operations
+(define (fp-bits-ok (e Int) (s Int) (x Int)) Bool
+  (and (fp-format e s) (and (<= 0 x) (< x (pow2 (+ e s))))))
+
 ;; the scalars within the ranges of their types: characters, strings of valid characters,
-;; normalized fractions, and the bits of bit-vectors of positive widths and of floating-point
-;; numbers of their formats
+;; normalized fractions, the bits of bit-vectors of positive widths, and the bits of
+;; floating-point numbers of their formats, with the one NaN that the operations give
 (define (value-in-range (v Value)) Bool
   (match v
     ((CharV c) (and (<= 0 c) (< c 65536)))
     ((RealV n d) (and (< 0 d) (= (gcd (abs n) d) 1)))
     ((StringV cs) (valid-chars cs))
     ((BVV _ w x) (and (< 0 w) (and (<= 0 x) (< x (pow2 w)))))
-    ((FPV e s x) (and (fp-format e s) (and (<= 0 x) (< x (pow2 (+ e s))))))
+    ((FPV e s x) (and (fp-bits-ok e s x) (= (fp-canonical e s x) x)))
     (_ true)))
 
 (define (distinct-values (P Program) (fuel Int) (xs (List Value))) (Result Bool)
@@ -2600,6 +2604,27 @@ well-founded.
   (match xs
     ((Nil) (Nil))
     ((Cons (MapEntry k _) rest) (Cons k (map-keys rest)))))
+
+;; the values that equality compares as values: integers, Booleans, reals, bit-vectors and strings
+(define (eq-prim (v Value)) Bool
+  (match v
+    ((IntV _) true)
+    ((BoolV _) true)
+    ((RealV _ _) true)
+    ((BVV _ _ _) true)
+    ((StringV _) true)
+    (_ false)))
+
+(define (mem-value (v Value) (xs (List Value))) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons y rest) (or (= v y) (mem-value v rest)))))
+
+;; the values of `eq-prim` among `xs` are distinct, as the set and map operations keep them
+(define (prims-distinct (xs (List Value))) Bool
+  (match xs
+    ((Nil) true)
+    ((Cons x rest) (and (or (not (eq-prim x)) (not (mem-value x rest))) (prims-distinct rest)))))
 ```
 
 A value has the shape of a type when it has the type with none of its
@@ -3137,7 +3162,7 @@ they capture and read checked at the types that `value-type` gives them.
         ((CharLiteral c) (if (value-in-range (CharV c)) (Some (CharType)) (None)))
         ((BVLiteral sg w x) (if (value-in-range (BVV sg w x)) (Some (BVType sg w)) (None)))
         ((FractionLiteral _ _) (Some (RealType)))
-        ((FPLiteral ex m x) (if (value-in-range (FPV ex m x)) (Some (FPType ex m)) (None)))
+        ((FPLiteral ex m x) (if (fp-bits-ok ex m x) (Some (FPType ex m)) (None)))
         ((StringLiteral cs) (if (value-in-range (StringV cs)) (Some (StringType)) (None)))
         ((RoundNearestTiesToEven) (Some (RoundingModeType)))
         ((RoundNearestTiesToAway) (Some (RoundingModeType)))
@@ -3573,9 +3598,17 @@ they capture and read checked at the types that `value-type` gives them.
             ((Some ctx) (and (ctx-vars ctx e) (captured-check P gt e (Nil) vars)))
             ((None) false)))
         (_ false)))
-    ((SetType u) (match v ((SetV _ xs) (all-check P gt u xs)) (_ false)))
+    ((SetType u)
+      (match v
+        ((SetV st xs) (and (and (= (erase st) (erase u)) (prims-distinct xs)) (all-check P gt u xs)))
+        (_ false)))
     ((BagType u) (match v ((BagV _ xs) (bag-check P gt u xs)) (_ false)))
-    ((MapType k w) (match v ((MapV _ _ xs d) (and (map-check P gt k w xs) (value-checks P gt w d))) (_ false)))
+    ((MapType k w)
+      (match v
+        ((MapV kt wt xs d)
+          (and (and (and (= (erase kt) (erase k)) (= (erase wt) (erase w))) (prims-distinct (map-keys xs)))
+            (and (map-check P gt k w xs) (value-checks P gt w d))))
+        (_ false)))
     ((RefinementType _ u _) (value-checks P gt u v))
     ((FunctionType ts u)
       (match v

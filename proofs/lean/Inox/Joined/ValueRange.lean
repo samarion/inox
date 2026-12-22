@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LamTR
 import Inox.Lowered.FpRange
+import Inox.Lowered.FpCanon
 import Inox.Data
 import Inox.Joined.Link
 
@@ -179,16 +180,17 @@ theorem valid_chars_take : ∀ (n : Int) {a : List Int}, valid_chars a = true �
 
 /-- A value of `baseV` is within the range of its type. -/
 theorem vr_of_baseV {T : Ty} {v : Value} (h : baseV T v = true) : value_in_range v = true := by
-  cases T <;> cases v <;> simp_all [baseV, value_in_range]
+  cases T <;> cases v <;> simp only [baseV, Bool.and_eq_true, Bool.false_eq_true] at h <;>
+    first | exact h | exact h.2 | rfl
 
 section
-open Inox.Lowered.FpRange
+open Inox.Lowered.FpRange Inox.Lowered.FpCanon
 
 /-- A floating-point value of bits of its format, for a format of the operations. -/
-theorem vr_fpv {e s x : Int} (he : 1 ≤ e) (hs : 2 ≤ s) (hx : InR e s x) :
-    value_in_range (.FPV e s x) = true := by
-  simp only [value_in_range, fp_format, Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨⟨he, hs⟩, hx⟩
+theorem vr_fpv {e s x : Int} (he : 1 ≤ e) (hs : 2 ≤ s) (hx : InR e s x)
+    (hc : fp_canonical e s x = x) : value_in_range (.FPV e s x) = true := by
+  simp only [value_in_range, fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨⟨⟨he, hs⟩, hx⟩, hc⟩
 
 variable {e s x y z : Int} (he : 1 ≤ e) (hs : 2 ≤ s)
 include he hs
@@ -196,35 +198,36 @@ include he hs
 theorem vr_fp_op {op : FPOp} {rm : RoundingMode} (hx0 : 0 ≤ x) (hx1 : x < pow2 (e + s))
     (hy0 : 0 ≤ y) (hy1 : y < pow2 (e + s)) :
     value_in_range (.FPV e s (fp_op op rm e s x y)) = true :=
-  vr_fpv he hs (fp_op_range he hs ⟨hx0, hx1⟩ ⟨hy0, hy1⟩)
+  vr_fpv he hs (fp_op_range he hs ⟨hx0, hx1⟩ ⟨hy0, hy1⟩) (fp_op_canon he hs)
 
 theorem vr_fp_neg (hx0 : 0 ≤ x) (hx1 : x < pow2 (e + s)) :
     value_in_range (.FPV e s (fp_neg e s x)) = true :=
-  vr_fpv he hs (fp_neg_range he hs ⟨hx0, hx1⟩)
+  vr_fpv he hs (fp_neg_range he hs ⟨hx0, hx1⟩) (fp_neg_canon he hs)
 
 theorem vr_fp_abs (hx0 : 0 ≤ x) (hx1 : x < pow2 (e + s)) :
     value_in_range (.FPV e s (fp_abs e s x)) = true :=
-  vr_fpv he hs (fp_abs_range he hs ⟨hx0, hx1⟩)
+  vr_fpv he hs (fp_abs_range he hs ⟨hx0, hx1⟩) (fp_abs_canon he hs)
 
 theorem vr_fp_max {mx : Bool} (hx0 : 0 ≤ x) (hx1 : x < pow2 (e + s)) (hy0 : 0 ≤ y)
     (hy1 : y < pow2 (e + s)) : value_in_range (.FPV e s (fp_max e s x y mx)) = true :=
-  vr_fpv he hs (fp_max_range he hs ⟨hx0, hx1⟩ ⟨hy0, hy1⟩)
+  vr_fpv he hs (fp_max_range he hs ⟨hx0, hx1⟩ ⟨hy0, hy1⟩) fp_max_canon
 
 theorem vr_fp_fma {rm : RoundingMode} (hz0 : 0 ≤ z) (hz1 : z < pow2 (e + s)) :
     value_in_range (.FPV e s (fp_fma rm e s x y z)) = true :=
-  vr_fpv he hs (fp_fma_range he hs ⟨hz0, hz1⟩)
+  vr_fpv he hs (fp_fma_range he hs ⟨hz0, hz1⟩) (fp_fma_canon he hs)
 
 theorem vr_fp_round_integral {rm : RoundingMode} (hx0 : 0 ≤ x) (hx1 : x < pow2 (e + s)) :
     value_in_range (.FPV e s (fp_round_integral rm e s x)) = true :=
   vr_fpv he hs (fp_round_integral_range he hs ⟨hx0, hx1⟩)
+    (fp_round_integral_canon he hs)
 
 theorem vr_fp_sqrt {rm : RoundingMode} (hx0 : 0 ≤ x) (hx1 : x < pow2 (e + s)) :
     value_in_range (.FPV e s (fp_sqrt rm e s x)) = true :=
-  vr_fpv he hs (fp_sqrt_range he hs ⟨hx0, hx1⟩)
+  vr_fpv he hs (fp_sqrt_range he hs ⟨hx0, hx1⟩) (fp_sqrt_canon he hs)
 
 theorem vr_fp_canonical (hx0 : 0 ≤ x) (hx1 : x < pow2 (e + s)) :
     value_in_range (.FPV e s (fp_canonical e s x)) = true :=
-  vr_fpv he hs (fp_canonical_range he hs ⟨hx0, hx1⟩)
+  vr_fpv he hs (fp_canonical_range he hs ⟨hx0, hx1⟩) canon_canonical
 
 end
 
@@ -243,7 +246,7 @@ theorem vr_of_ofTy {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .real h => by obtain ⟨q, rfl, rfl⟩ := h; exact vr_rat q
   | _, _, .bv h => vr_bvv h.1 h.2.1 (by rw [pow2_eq' (by omega)]; exact h.2.2)
   | _, _, .char h => by simp only [value_in_range, Bool.and_eq_true, decide_eq_true_eq]; exact h
-  | _, _, .fp h _ hf => vr_fpv hf.1 hf.2 ⟨h.1, by rw [pow2_eq' (by omega)]; exact h.2⟩
+  | _, _, .fp h hc hf => vr_fpv hf.1 hf.2 ⟨h.1, by rw [pow2_eq' (by omega)]; exact h.2⟩ hc
   | _, _, .str h => by simp only [value_in_range]; exact valid_chars_of_bound h
   | _, _, .refine h => vr_of_ofTy h
   | _, _, .int _ | _, _, .bool _ | _, _, .adt .. | _, _, .unit | _, _, .rm _ | _, _, .tparam _ _
