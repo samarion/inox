@@ -76,11 +76,13 @@ def shSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
   if S.all (fun s => sortFieldsSh cs ss S s && (foSorts cs ss).contains s) then S else []
 
 /-- Types of functions whose parameters are of `shTy`, curried ones included, and whose final
-results are too, and the types of `shTy`. -/
-def extTy (P : Program) : Ty → Bool
-  | .FunctionType Ts U =>
-    shTys (pSs P) (shSorts (pCs P) (pSs P)) (fun _ => true) Ts && extTy P U
-  | T => shTy (pSs P) (shSorts (pCs P) (pSs P)) (fun _ => true) T
+results are too, and the types of `shTy`, given the constructors `cs` and the sorts `ss`. -/
+def extTyOf (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => shTys ss (shSorts cs ss) (fun _ => true) Ts && extTyOf cs ss U
+  | T => shTy ss (shSorts cs ss) (fun _ => true) T
+
+/-- `extTyOf` of the constructors and the sorts of a program. -/
+def extTy (P : Program) : Ty → Bool := extTyOf (pCs P) (pSs P)
 
 /-- Where the input has extensional equalities of function values, those of the type `T` are
 compared by their codes: the type is of `extTy`. -/

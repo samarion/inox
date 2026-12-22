@@ -22,7 +22,7 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 variable {O : Oracle} {P : Program}
 
 /-- The first-order types of the program. -/
-abbrev Fo (P : Program) (T : Ty) : Prop := foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true
+abbrev FoTy (P : Program) (T : Ty) : Prop := foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true
 
 /-! ## The levels of the relation at first-order types -/
 
@@ -31,32 +31,32 @@ variable {R : Nat → Ty → Value → Value → Prop} {d : Nat}
 
 mutual
 /-- At a first-order type, values related at a level are related. -/
-theorem trg_fo : ∀ {T : Ty} {a b : Value}, TRg O P R d T a b → Fo P T → TR O P T a b
+theorem trg_fo : ∀ {T : Ty} {a b : Value}, TRg O P R d T a b → FoTy P T → TR O P T a b
   | _, _, _, .base h, _ => .base h
-  | _, _, _, .tuple h, hT => .tuple (trlg_fo h (by simpa only [Fo, foTy] using hT))
+  | _, _, _, .tuple h, hT => .tuple (trlg_fo h (by simpa only [FoTy, foTy] using hT))
   | _, _, _, .adt hF h heq hta, hT => .adt hF (trlg_fo h (ctorTys_foTys hF hT)) heq hta
-  | _, _, _, .set h hok, hT => .set (treg_fo h (by simpa only [Fo, foTy] using hT)) hok
+  | _, _, _, .set h hok, hT => .set (treg_fo h (by simpa only [FoTy, foTy] using hT)) hok
   | _, _, _, .map h hd hok, hT => by
-    simp only [Fo, foTy, Bool.and_eq_true] at hT
+    simp only [FoTy, foTy, Bool.and_eq_true] at hT
     exact .map (trmg_fo h hT.1 hT.2) (trg_fo hd hT.2) hok
-  | _, _, _, .refine h, hT => .refine (trg_fo h (by simpa only [Fo, foTy] using hT))
+  | _, _, _, .refine h, hT => .refine (trg_fo h (by simpa only [FoTy, foTy] using hT))
   | _, _, _, .perm hF ha hb h, _ => .perm hF ha hb h
   | _, _, _, .mapS hK h hd hok, hT => by
-    simp only [Fo, foTy, Bool.and_eq_true] at hT
+    simp only [FoTy, foTy, Bool.and_eq_true] at hT
     exact .mapS hK (fun κ => trmg_fo (h κ) hT.1 hT.2) (trg_fo hd hT.2) hok
   | _, _, _, .bag _, hT | _, _, _, .fo .., hT | _, _, _, .clo .., hT | _, _, _, .prop .., hT => by
-    simp [Fo, foTy] at hT
+    simp [FoTy, foTy] at hT
 theorem trlg_fo : ∀ {Ts : List Ty} {xs ys : List Value}, TRLg O P R d Ts xs ys →
     foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true → TRL O P Ts xs ys
   | _, _, _, .nil, _ => .nil
   | _, _, _, .cons h t, hT => by
     simp only [foTys, Bool.and_eq_true] at hT
     exact .cons (trg_fo h hT.1) (trlg_fo t hT.2)
-theorem treg_fo : ∀ {T : Ty} {xs ys : List Value}, TREg O P R d T xs ys → Fo P T →
+theorem treg_fo : ∀ {T : Ty} {xs ys : List Value}, TREg O P R d T xs ys → FoTy P T →
     TRE O P T xs ys
   | _, _, _, .nil, _ => .nil
   | _, _, _, .cons h t, hT => .cons (trg_fo h hT) (treg_fo t hT)
-theorem trmg_fo : ∀ {K V : Ty} {xs ys : List MapEntry}, TRMg O P R d K V xs ys → Fo P K → Fo P V →
+theorem trmg_fo : ∀ {K V : Ty} {xs ys : List MapEntry}, TRMg O P R d K V xs ys → FoTy P K → FoTy P V →
     TRM O P K V xs ys
   | _, _, _, _, .nil, _, _ => .nil
   | _, _, _, _, .cons h hv t, hK, hV => .cons (trg_fo h hK) (trg_fo hv hV) (trmg_fo t hK hV)
@@ -65,7 +65,7 @@ end
 end Level
 
 /-- At first-order types, lists of values related at a level are related. -/
-theorem relL_fo {j : Nat} : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, Fo P T) →
+theorem relL_fo {j : Nat} : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
     RelL (TRk O P j) Ts xs ys → TRL O P Ts xs ys
   | [], [], [], _, _ => .nil
   | [], _ :: _, _, _, h | [], [], _ :: _, _, h => by simp [RelL] at h
@@ -74,7 +74,7 @@ theorem relL_fo {j : Nat} : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ 
     rw [trk_def] at h
     exact .cons (trg_fo h (hT T (.head _))) (relL_fo (fun U hU => hT U (.tail _ hU)) t)
 
-theorem trl_refl_r : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, Fo P T) → TRL O P Ts xs ys →
+theorem trl_refl_r : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) → TRL O P Ts xs ys →
     TRL O P Ts ys ys
   | _, _, _, _, .nil => .nil
   | T :: _, _, _, hT, .cons h t =>
@@ -85,12 +85,12 @@ theorem trl_refl_r : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, Fo 
 
 /-- The semantics gives the first-order type `T` exactly the values of `T`. -/
 def ArgT0 (O : Oracle) (P : Program) (T : Ty) : Prop :=
-  Fo P T ∧ ∀ v, O.has_type P noEnv v T = true ↔ valTy (pCs P) (pSs P) T v = true
+  FoTy P T ∧ ∀ v, O.has_type P noEnv v T = true ↔ valTy (pCs P) (pSs P) T v = true
 
 /-- Values of the first-order type `T` are extensionally equal exactly when their normal forms up
 to order are the same. -/
 def ResT0 (O : Oracle) (P : Program) (T : Ty) : Prop :=
-  Fo P T ∧ ∀ a b, valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
+  FoTy P T ∧ ∀ a b, valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
     (O.ext_equal P a b = true ↔ canonP a = canonP b)
 
 /-- Types of `ResT0`, and types of functions from types of `ArgT0` to such types. -/
@@ -149,7 +149,7 @@ theorem has_apply (hO : O.Sound) {Ts : List Ty} {U : Ty} {f g : Value}
 
 /-- Closures are related at a type of functions of first-order parameters where each result of the
 first at arguments is related to a result of the second at related arguments. -/
-theorem tr_of_results (hO : O.Sound) {Ts : List Ty} {U : Ty} (hFo : ∀ T ∈ Ts, Fo P T)
+theorem tr_of_results (hO : O.Sound) {Ts : List Ty} {U : Ty} (hFo : ∀ T ∈ Ts, FoTy P T)
     {f g : Value} (hf : ∃ ps b e, f = .ClosureV ps b e) (hg : ∃ ps b e, g = .ClosureV ps b e)
     (hfg : ∀ xs ys r, TRL O P Ts xs ys → Has O P f xs r → ∃ r', Has O P g ys r' ∧ TR O P U r r') :
     TR O P (.FunctionType Ts U) f g := by
@@ -186,7 +186,7 @@ theorem extV_of_same (hO : O.Sound) {T : Ty} (hT : ExtT O P T) {f g : Value}
     obtain ⟨ps, b, e, rfl⟩ := hfc
     exact absurd (fo_no_closure hT.1 (tr_valTy (extV_tr hf))) (by simp [has_closure])
   | @fn Ts U hTs _ =>
-  have hFo : ∀ T ∈ Ts, Fo P T := fun T h => (hTs T h).1
+  have hFo : ∀ T ∈ Ts, FoTy P T := fun T h => (hTs T h).1
   unfold ExtV at hf ⊢
   obtain ⟨ht, hfc, hpf, hr⟩ := hf
   have hgg : TR O P (.FunctionType Ts U) g g := tr_of_results hO hFo hg hg fun xs ys r hxy hg => by
@@ -202,7 +202,7 @@ theorem extV_of_same (hO : O.Sound) {T : Ty} (hT : ExtT O P T) {f g : Value}
 /-! ## Classes at first-order types -/
 
 /-- Equivalent values of a first-order type have the same normal form up to order. -/
-theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → Fo P T →
+theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T →
     valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
     Inox.Equivalent.EV a b → canonP a = canonP b := by
   intro s
@@ -227,7 +227,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → Fo P T �
         simp only [canonPs]
         rw [ih U x y (hs x List.mem_cons_self) hF.1 h1.1 h2.1 e1,
           ihs xs ys (fun z hz => hs z (List.mem_cons_of_mem _ hz)) hF.2 h1.2 h2.2 e2]
-    have ha : ∀ (U : Ty) (xs ys : List Value), (∀ x ∈ xs, sizeOf x < s) → Fo P U →
+    have ha : ∀ (U : Ty) (xs ys : List Value), (∀ x ∈ xs, sizeOf x < s) → FoTy P U →
         valAll (pCs P) (pSs P) U xs = true → valAll (pCs P) (pSs P) U ys = true →
         Inox.Equivalent.EVs xs ys → canonPs xs = canonPs ys := by
       intro U xs
@@ -249,7 +249,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → Fo P T �
           simp only [canonPs]
           rw [ih U x y (hs x List.mem_cons_self) hF h1.1 h2.1 e1,
             ihs ys (fun z hz => hs z (List.mem_cons_of_mem _ hz)) hF h1.2 h2.2 e2]
-    have hm : ∀ (K V : Ty) (xs ys : List MapEntry), sizeOf xs < s → Fo P K → Fo P V →
+    have hm : ∀ (K V : Ty) (xs ys : List MapEntry), sizeOf xs < s → FoTy P K → FoTy P V →
         valMap (pCs P) (pSs P) K V xs = true → valMap (pCs P) (pSs P) K V ys = true →
         Inox.Equivalent.EM xs ys → canonPE xs = canonPE ys := by
       intro K V xs
@@ -277,7 +277,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → Fo P T �
     intro T0 a b hs hT0 h10 h20 he
     obtain ⟨hf, -, hnr⟩ := unref_fo_valTy (cs := pCs P) (ss := pSs P)
       (E := foSorts (pCs P) (pSs P)) T0 a
-    have hT : Fo P (unrefTy T0) := hf.trans hT0
+    have hT : FoTy P (unrefTy T0) := hf.trans hT0
     have h1 := (unref_fo_valTy (E := foSorts (pCs P) (pSs P)) T0 a).2.1.trans h10
     have h2 := (unref_fo_valTy (E := foSorts (pCs P) (pSs P)) T0 b).2.1.trans h20
     generalize unrefTy T0 = T at hT h1 h2 hnr
@@ -288,7 +288,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → Fo P T �
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1
       obtain ⟨ys, rfl, hq⟩ := (Inox.Equivalent.eqv_iff _ _).1 he
       simp only [valTy] at h2
-      simp only [Fo, foTy] at hT
+      simp only [FoTy, foTy] at hT
       simp only [Value.TupleV.sizeOf_spec] at hs
       simp only [canonP]
       rw [hl Ts _ ys (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h1 h2 hq]
@@ -308,7 +308,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → Fo P T �
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1
       obtain ⟨t', ys, rfl, hq⟩ := (Inox.Equivalent.eqv_iff _ _).1 he
       simp only [valTy, storedOk, Bool.and_eq_true, decide_eq_true_eq] at h1 h2
-      simp only [Fo, foTy] at hT
+      simp only [FoTy, foTy] at hT
       simp only [Value.SetV.sizeOf_spec] at hs
       simp only [canonP]
       rw [ha U _ ys (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h1.1 h2.1 hq.2,
@@ -317,18 +317,18 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → Fo P T �
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1
       obtain ⟨k', t', ys, d', rfl, hq⟩ := (Inox.Equivalent.eqv_iff _ _).1 he
       simp only [valTy, storedOk, Bool.and_eq_true, decide_eq_true_eq] at h1 h2
-      simp only [Fo, foTy, Bool.and_eq_true] at hT
+      simp only [FoTy, foTy, Bool.and_eq_true] at hT
       simp only [Value.MapV.sizeOf_spec] at hs
       simp only [canonP]
       rw [hm K V _ ys (by omega) hT.1 hT.2 h1.1.1.1 h2.1.1.1 hq.2.2.1,
         ih V _ d' (by omega) hT.2 h1.1.1.2 h2.1.1.2 hq.2.2.2, h1.1.2.1, h2.1.2.1, h1.2, h2.2]
     all_goals first
-      | (simp [Fo, foTy] at hT; done)
+      | (simp [FoTy, foTy] at hT; done)
       | (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1
          rw [(Inox.Equivalent.eqv_iff _ _).1 he])
 
 /-- Values of one class at a first-order type have the same normal form up to order. -/
-theorem csame_fo {T : Ty} (hT : Fo P T) {a b : Value} (h : CSame O P T a b) :
+theorem csame_fo {T : Ty} (hT : FoTy P T) {a b : Value} (h : CSame O P T a b) :
     canonP a = canonP b := by
   induction h with
   | step h =>
@@ -364,7 +364,7 @@ theorem tr_of_ext (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.E
     obtain ⟨-, ⟨qs, c, e', rfl⟩, -, hrg⟩ := hg
     simp only [ptypes, Option.some.injEq] at hp'
     rw [ext_equal_closure hO hE (hEC P _ _), hp'] at he
-    have hFo : ∀ T ∈ Ts, Fo P T := fun T h => (hTs T h).1
+    have hFo : ∀ T ∈ Ts, FoTy P T := fun T h => (hTs T h).1
     -- the results at related arguments are related
     refine tr_of_results hO hFo hfc ⟨_, _, _, rfl⟩ fun xs ys r hxy hr => ?_
     have hyy := trl_refl_r hFo hxy

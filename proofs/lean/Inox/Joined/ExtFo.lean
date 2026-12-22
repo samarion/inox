@@ -32,7 +32,7 @@ theorem ext_rhs (hEC : O.ExtCoherent) (a b : Value) :
 
 /-- At a first-order type, extensional equality compares the normal forms for the equality. -/
 theorem ext_canonD (hO : O.Sound) (hEC : O.ExtCoherent) : ∀ (s : Nat) (T : Ty) (a b : Value),
-    sizeOf a < s → sizeOf b < s → Fo P T → valTy (pCs P) (pSs P) T a = true →
+    sizeOf a < s → sizeOf b < s → FoTy P T → valTy (pCs P) (pSs P) T a = true →
     valTy (pCs P) (pSs P) T b = true → (O.ext_equal P a b = true ↔ canonD a = canonD b) := by
   intro s
   induction s with
@@ -58,7 +58,7 @@ theorem ext_canonD (hO : O.Sound) (hEC : O.ExtCoherent) : ∀ (s : Nat) (T : Ty)
     intro T0 a b hs hs' hT0 h10 h20
     obtain ⟨hf, -, hnr⟩ := unref_fo_valTy (cs := pCs P) (ss := pSs P)
       (E := foSorts (pCs P) (pSs P)) T0 a
-    have hT : Fo P (unrefTy T0) := hf.trans hT0
+    have hT : FoTy P (unrefTy T0) := hf.trans hT0
     have h1 := (unref_fo_valTy (E := foSorts (pCs P) (pSs P)) T0 a).2.1.trans h10
     have h2 := (unref_fo_valTy (E := foSorts (pCs P) (pSs P)) T0 b).2.1.trans h20
     generalize unrefTy T0 = T at hT h1 h2 hnr
@@ -72,7 +72,7 @@ theorem ext_canonD (hO : O.Sound) (hEC : O.ExtCoherent) : ∀ (s : Nat) (T : Ty)
     case TupleType Ts =>
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1
       cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at h2
-      simp only [Fo, foTy] at hT
+      simp only [FoTy, foTy] at hT
       simp only [Value.TupleV.sizeOf_spec] at hs hs'
       simp only [Oracle.rhsWith, all_ext_equal_with_answer, canonD, Value.TupleV.injEq]
       exact hl Ts _ _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
@@ -100,7 +100,7 @@ theorem ext_canonD (hO : O.Sound) (hEC : O.ExtCoherent) : ∀ (s : Nat) (T : Ty)
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1
       cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at h2
       rename_i t xs t' ys
-      simp only [Fo, foTy] at hT
+      simp only [FoTy, foTy] at hT
       simp only [Bool.and_eq_true] at h1 h2
       have h1 := valAll_iff.mp h1.1
       have h2 := valAll_iff.mp h2.1
@@ -114,7 +114,7 @@ theorem ext_canonD (hO : O.Sound) (hEC : O.ExtCoherent) : ∀ (s : Nat) (T : Ty)
       · rw [ih U x y (hx x hm) (hy y hm') hT (h1 x hm) (h2 y hm')]; exact eq_comm
       · rw [ih U y x (hy y hm) (hx x hm') hT (h2 y hm) (h1 x hm')]; exact eq_comm
     all_goals first
-      | (simp [Fo, foTy] at hT; done)
+      | (simp [FoTy, foTy] at hT; done)
       | (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1
          simpa only [Oracle.rhsWith, decide_eq_true_eq] using hve)
 
@@ -299,7 +299,7 @@ theorem prims_nodup_iff {xs : List Value} (h : ∀ x ∈ xs, eq_prim x = true) :
   rw [prims_distinct_iff]
   exact ⟨fun hp => hp.imp_of_mem fun ha _ hne => hne (h _ ha), fun hp => hp.imp (S := fun a b => eq_prim a = true → a ≠ b) fun hne _ => hne⟩
 
-theorem distinct_key (hO : O.Sound) {n : Int} {T : Ty} (hT : keyTy T = true) (hF : Fo P T) :
+theorem distinct_key (hO : O.Sound) {n : Int} {T : Ty} (hT : keyTy T = true) (hF : FoTy P T) :
     ∀ {xs : List Value}, (∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) →
       (distinct_values O P n xs = .Ok true ↔ xs.Nodup)
   | [], _ => by simp [distinct_values]
@@ -833,14 +833,14 @@ extensionally equal exactly when they are of one class (`ext_iff_csame`). -/
 theorem extT_of_extTy (hO : O.Sound) (hTW : O.TypingWF P) (hEC : O.ExtCoherent) :
     ∀ {T : Ty}, extTy P T = true → ExtT O P T
   | .FunctionType Ts U, h => by
-    simp only [extTy, Bool.and_eq_true, shTys_iff] at h
+    simp only [extTy, extTyOf, Bool.and_eq_true, shTys_iff] at h
     exact .fn (fun T hT => argT0_of_sh hO hTW (h.1 T hT)) (extT_of_extTy hO hTW hEC h.2)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h
   | .MapType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h | .RefinementType _ _ _, h =>
-    .res (resT0_of_sh hO hEC (by simpa only [extTy] using h))
+    .res (resT0_of_sh hO hEC (by simpa only [extTy, extTyOf] using h))
 
 /-! ## Function values of the types -/
 
@@ -854,7 +854,7 @@ theorem tcv_unref : ∀ {T : Ty} {v : Value}, TCV O P (unrefTy T) v → TCV O P 
 
 /-- Values of the shape of a first-order type are values of the type whose closures, of which they
 have none, are type checked. -/
-theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → Fo P T →
+theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → FoTy P T →
     valTy (pCs P) (pSs P) T v = true → TCV O P T v := by
   intro s
   induction s with
@@ -875,7 +875,7 @@ theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → Fo P
     intro T0 v hs hT0 h0
     obtain ⟨hf, hv, hnr⟩ := unref_fo_valTy (cs := pCs P) (ss := pSs P)
       (E := foSorts (pCs P) (pSs P)) T0 v
-    have hT : Fo P (unrefTy T0) := hf.trans hT0
+    have hT : FoTy P (unrefTy T0) := hf.trans hT0
     have h := hv.trans h0
     refine tcv_unref ?_
     generalize unrefTy T0 = T at hT h hnr
@@ -884,7 +884,7 @@ theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → Fo P
     case RefinementType x U p => exact absurd rfl (hnr x U p)
     case TupleType Ts =>
       cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
-      simp only [Fo, foTy] at hT
+      simp only [FoTy, foTy] at hT
       simp only [Value.TupleV.sizeOf_spec] at hs
       exact .tuple (hl Ts _ (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h)
     case ADTType sn tps =>
@@ -898,14 +898,14 @@ theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → Fo P
       · simp at h
     case SetType U =>
       cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
-      simp only [Fo, foTy] at hT
+      simp only [FoTy, foTy] at hT
       simp only [Value.SetV.sizeOf_spec] at hs
       simp only [Bool.and_eq_true] at h
       exact .set (tcve_iff.2 fun x hx => ih U x (by have := List.sizeOf_lt_of_mem hx; omega) hT
         (valAll_iff.mp h.1 x hx)) h.2
     case MapType K V =>
       cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
-      simp only [Fo, foTy, Bool.and_eq_true] at hT
+      simp only [FoTy, foTy, Bool.and_eq_true] at hT
       simp only [Value.MapV.sizeOf_spec] at hs
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       refine .map (tcvm_iff.2 fun a b hm => ?_) (ih V _ (by omega) hT.2 h.1.1.2) ⟨h.1.2, h.2⟩
@@ -914,10 +914,10 @@ theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → Fo P
       have hv := valMap_iff.mp h.1.1.1 _ hm
       exact ⟨ih K a (by omega) hT.1 hv.1, ih V b (by omega) hT.2 hv.2⟩
     all_goals first
-      | (simp [Fo, foTy] at hT; done)
+      | (simp [FoTy, foTy] at hT; done)
       | exact .base (by simpa only [valTy] using h)
 
-theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, Fo P T) →
+theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
     TRL O P Ts xs ys → TCVL O P Ts xs
   | _, _, _, _, .nil => .nil
   | _, _, _, hT, .cons h t => .cons (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (hT _ (.head _))
@@ -927,7 +927,7 @@ theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, Fo
 theorem extV_of_tcv (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') : ∀ {T : Ty},
     extTy P T = true → ∀ {v : Value}, TCV O P T v → ExtV O P T v
   | .FunctionType Ts U, hT, v, h => by
-    simp only [extTy, Bool.and_eq_true, shTys_iff] at hT
+    simp only [extTy, extTyOf, Bool.and_eq_true, shTys_iff] at hT
     unfold ExtV
     obtain ⟨ps, b, e, rfl⟩ := tcv_closure h
     refine ⟨tcv_tr h, ⟨ps, b, e, rfl⟩, by rw [ptypes, tcv_params hO.toSoundRest h],
