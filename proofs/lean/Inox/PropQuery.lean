@@ -70,11 +70,13 @@ theorem qh_of_q {n : Int} {Γ : List (Id × Ty)} {env : Env} {e e' : Expr}
     · cases hf with
       | assume _ h => exact ih.2 h
       | bool h => exact .bool (eval_of_q (.assume ‹_› hq) _ _ h)
-  | assumeQ hf hq _ =>
+  | assumeQ hf hq ih =>
     refine ⟨fun hh => ?_, fun hf' => ?_⟩
     · cases hh with
+      | assumeP _ h => exact ih.1 h
       | bool h => exact .bool (eval_of_q (.assumeQ hf hq) _ _ h)
     · cases hf' with
+      | assumeP _ h => exact ih.2 h
       | bool h => exact .bool (eval_of_q (.assumeQ hf hq) _ _ h)
   | ite hc ha hb iha ihb =>
     refine ⟨fun hh => ?_, fun hf => ?_⟩
@@ -134,6 +136,14 @@ theorem qh_conds_lt (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} 
       rcases hp with rfl | hp
       · exact pHolds_of_eval hp0
       · exact qh_conds_lt hO k _ (by simp at hk; omega) h p hp
+    | @assumeP a b hp0 h =>
+      cases a with
+      | Forall ps c =>
+        simp only [condsE, List.mem_cons] at hp
+        rcases hp with rfl | hp
+        · exact cond_eval hO _ hp0 _ (by simp [condsE])
+        · exact qh_conds_lt hO k _ (by simp at hk; omega) h p hp
+      | _ => simp [condsE] at hp
     | and h =>
       rename_i es
       simp only [condsE, List.mem_flatMap] at hp
@@ -176,6 +186,10 @@ theorem atomsQ_eval_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
       split at h
       · exact atomsQ_eval_lt k b (by omega) h a ha
       · cases h
+    case PropAssume p b =>
+      simp only [atomsQ] at ha
+      simp only [Expr.PropAssume.sizeOf_spec] at hk
+      exact atomsQ_eval_lt k b (by omega) (Inox.FMono.feval_propAssume_body h) a ha
     case Not y =>
       simp only [atomsQ] at ha
       split at ha
@@ -216,6 +230,7 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
         | or _ => simp [leafQ] at hl
         | imp _ _ => simp [leafQ] at hl
         | assume _ _ => simp [leafQ] at hl
+        | assumeP _ _ => simp [leafQ] at hl
         | iteT _ _ => simp [leafQ] at hl
         | iteF _ _ => simp [leafQ] at hl
         | neTF hT _ _ => simp [leafQ, hT, boolTyE] at hl
@@ -241,6 +256,10 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
     | @assume p b _ h =>
       simp only [atomsQ] at ha
       simp only [Expr.Assume.sizeOf_spec] at hk
+      exact atomsQ_qh_lt k b (by omega) h a ha
+    | @assumeP p b _ h =>
+      simp only [atomsQ] at ha
+      simp only [Expr.PropAssume.sizeOf_spec] at hk
       exact atomsQ_qh_lt k b (by omega) h a ha
     | bool h => exact atomsQ_eval_lt _ _ (Nat.lt_succ_self _) h a ha
 
