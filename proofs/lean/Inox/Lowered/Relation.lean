@@ -734,7 +734,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (!(a matches .Lambda _ _) && !isLetsLam b && hasLam 1000 b &&
         match Inox.Simplified.substL x a 1000 b with
         | some b' => lowersCheck S n Γ b' e' k
-        | none => false))
+        | none => false)) ||
+      S.isPartial && !(a matches .Lambda _ _) && !isLetsLam b &&
+        match Inox.Simplified.substL x a 1000 b with
+        | some b' => strictB 1000 Γ a b' && lowersCheck S n Γ b' e' k
+        | none => false
     | .IntegerLiteral a, .IntegerLiteral b => a == b && Sub .int k
     | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .bool k
     | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .real k
@@ -1243,10 +1247,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.Let x a b) e' k
   /-- A let which the lowering inlines in the body of the let, whose lambdas that capture the
   variable then have the let around them (`substL`): applications of the lambda of a let are then
-  those of `beta`. -/
+  those of `beta`. Under partial functions, the value of the let can't get stuck, or the body
+  always reads it. -/
   | letSubst {Γ : Id → Option (Expr × LK)} {x : Id} {a b b' e' : Expr} {k : LK}
       {m : Nat} (hs : Inox.Simplified.substL x a m b = some b')
-      (hb : Lowers S Γ b' e' k) (ht : S.isPartial = true → TotalK Γ a .any) :
+      (hb : Lowers S Γ b' e' k)
+      (ht : S.isPartial = true → TotalK Γ a .any ∨ ∃ n, strictB n Γ a b' = true) :
       Lowers S Γ (.Let x a b) e' k
   | int {Γ : Id → Option (Expr × LK)} (n : Int) :
       Lowers S Γ (.IntegerLiteral n) (.IntegerLiteral n) .int

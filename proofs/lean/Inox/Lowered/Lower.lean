@@ -455,7 +455,11 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       (match a with
         | .Lambda _ _ =>
           if isLetsLam b then none else (Inox.Simplified.substL x a 1000 b).bind (lower S lc n Γ)
-        | _ => none)
+        | _ =>
+          if S.isPartial && !isLetsLam b then
+            (Inox.Simplified.substL x a 1000 b).bind fun b' =>
+              if strictB 1000 Γ a b' then lower S lc n Γ b' else none
+          else none)
     | .IntegerLiteral i => some (.IntegerLiteral i, .int)
     | .BooleanLiteral b => some (.BooleanLiteral b, .bool)
     | .FractionLiteral a b => some (.FractionLiteral a b, .real)

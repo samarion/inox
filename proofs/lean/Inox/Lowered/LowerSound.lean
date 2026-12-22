@@ -659,8 +659,13 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · split at h
           · cases h
           obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
-          exact .letSubst hs (ih hb) fun _ => .lambda _ _
-        · cases h
+          exact .letSubst hs (ih hb) fun _ => .inl (.lambda _ _)
+        · split at h
+          · obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
+            split at hb
+            · next hst => exact .letSubst hs (ih hb) fun _ => .inr ⟨_, hst⟩
+            · cases hb
+          · cases h
     case IntegerLiteral => obtain ⟨rfl, rfl⟩ := h; exact .int _
     case BooleanLiteral => obtain ⟨rfl, rfl⟩ := h; exact .bool _
     case FractionLiteral => obtain ⟨rfl, rfl⟩ := h; exact .frac _ _

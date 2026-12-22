@@ -2729,6 +2729,34 @@ theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr
     case Lambda => exact .weaken (.lambda _ _) h
     case Forall => exact .weaken (.forallQ _ _) h
 
+mutual
+
+/-- Whether `e` gets stuck wherever `a` does, where the variables of `Γ` have values of their kinds:
+it evaluates `a` after operands that can't get stuck only (`totalB`), whatever they evaluate to. -/
+def strictB : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
+  | 0, _, _, _ => false
+  | n + 1, Γ, a, e => exprEq 1000 a e ||
+    match e with
+    | .Not b | .UMinus b | .ADTSelector b _ | .IsConstructor b _ | .TupleSelect b _
+    | .Implies b _ | .Let _ b _ => strictB n Γ a b
+    | .Plus b c | .Minus b c | .Times b c | .Division b c | .Remainder b c | .Modulo b c
+    | .LessThan b c | .GreaterThan b c | .LessEquals b c | .GreaterEquals b c | .Equals b c =>
+      strictB n Γ a b || (totalB 1000 Γ b .any && strictB n Γ a c)
+    | .Assume p b => strictB n Γ a p || (totalB 1000 Γ p .bool && strictB n Γ a b)
+    | .IfExpr c b d =>
+      strictB n Γ a c || (totalB 1000 Γ c .bool && strictB n Γ a b && strictB n Γ a d)
+    | .And (b :: _) | .Or (b :: _) => strictB n Γ a b
+    | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es => strictL n Γ a es
+    | _ => false
+
+/-- `strictB` of operands that are evaluated in turn. -/
+def strictL : Nat → (Id → Option (Expr × LK)) → Expr → List Expr → Bool
+  | 0, _, _, _ => false
+  | _, _, _, [] => false
+  | n + 1, Γ, a, e :: es => strictB n Γ a e || (totalB 1000 Γ e .any && strictL n Γ a es)
+
+end
+
 /-- The values of the lets of `ds` can't get stuck (`TotalK`) where the variables of `Γ` have values
 of their kinds and those of the lets before each have any values. -/
 def LetsTotal : (Id → Option (Expr × LK)) → List (Id × Expr) → Prop

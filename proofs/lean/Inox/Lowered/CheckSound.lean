@@ -546,8 +546,15 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           rw [← exprEq_eq _ _ _ he]
           exact .weaken (.var hx) hs
         · cases h
-      · rw [Bool.or_eq_true] at h
-        rcases h with h | h
+      · rw [Bool.or_eq_true, Bool.or_eq_true] at h
+        rcases h with (h | h) | h
+        rotate_right
+        · rw [Bool.and_eq_true] at h
+          obtain ⟨-, h⟩ := h
+          split at h
+          · rw [Bool.and_eq_true] at h
+            exact .letSubst ‹_› (ih _ _ _ _ h.2) fun _ => .inr ⟨_, h.1⟩
+          · cases h
         · split at h
           · split at h
             · split at h
@@ -561,7 +568,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · rw [Bool.and_eq_true] at h
             obtain ⟨hl, h⟩ := h
             split at h
-            · refine .letSubst ‹_› (ih _ _ _ _ h) fun _ => ?_
+            · refine .letSubst ‹_› (ih _ _ _ _ h) fun _ => .inl ?_
               split at hl
               · exact .lambda _ _
               · cases hl
@@ -581,7 +588,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · rw [Bool.and_eq_true] at h
             obtain ⟨-, h⟩ := h
             split at h
-            · exact .letSubst ‹_› (ih _ _ _ _ h) ht
+            · exact .letSubst ‹_› (ih _ _ _ _ h) fun hp => .inl (ht hp)
             · cases h
       · simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨rfl, hs⟩ := h

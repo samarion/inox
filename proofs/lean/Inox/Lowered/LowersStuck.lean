@@ -1044,7 +1044,10 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     · next w hw =>
       rw [Inox.Simplified.substL_evalA hAl hw _ _ _ hs] at hst
       exact ihb Bf env env' hΓ hTy fuel hfn hst
-    · next hsa => exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht hSP) fuel)
+    · next hsa =>
+      rcases ht hSP with ht | ⟨m, ht⟩
+      · exact absurd hsa (total_not_stuck (envOk_all hΓ) ht fuel)
+      · exact ihb Bf env env' hΓ hTy fuel hfn (strict_stuck (envOk_all hΓ).has hsa m b' ht)
     · cases hst
   case lamLet ps a b0 b x c k hl hd args hvar hfr ht =>
     intro Bf env env' hΓ hTy fuel hfn hst
