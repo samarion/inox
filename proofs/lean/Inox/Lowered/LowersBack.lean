@@ -54,6 +54,11 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
       ∀ gg q, G g = some gg → gg (w' :: vs') = .Ok q →
         ∃ n, fapply noGraph O Ps n w vs ≠ .OutOfFuel
+  /-- The functions that apply function values, and those that give the code of the
+  interpretation of an uninterpreted function, have graphs. -/
+  appG : ∀ g ks k, S.apps g = some (ks, k) → ∃ gg, G g = some gg
+  unintG : ∀ f c g, S.unints f = some (c, g) → ∃ gc, G c = some gc
+  unintTG : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∃ gc, G c = some gc
   /-- The graph of an uninterpreted function answers only where its call halts. -/
   unint : ∀ f c g, S.unints f = some (c, g) → ∀ gc w', G c = some gc → gc [] = .Ok w' →
     ∀ ks k vs vs', S.apps g = some (ks, k) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
@@ -110,6 +115,9 @@ theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hPS : PartialOk G O Ps P S C Cd CT) (hpS : partialFns Ps = true)
+    (hAG : ∀ g ks k, S.apps g = some (ks, k) → ∃ gg, G g = some gg)
+    (hUG : ∀ f c g, S.unints f = some (c, g) → ∃ gc, G c = some gc)
+    (hUTG : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∃ gc, G c = some gc)
     (hAppB : ∀ g ks k, S.apps g = some (ks, k) → ∀ w w', Cd g w → VR S.ctors C w w' →
       (∀ ps b env, w = .ClosureV ps b env → ∃ j B, w' = .IntV j ∧ codesAt CT g C j = some B ∧ B w) →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -150,6 +158,9 @@ theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
   hC := hC
   hG := hG
   hInl := hInl
+  appG := hAG
+  unintG := hUG
+  unintTG := hUTG
   app := hAppB
   unint := hUnB
   unintT := hUnTB
@@ -492,6 +503,64 @@ theorem args_back (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
     rw [e1 _ (by omega)] at h1
     cases h1
     exact ⟨N, .inr ⟨vs, hvs, hHas, hvrs⟩⟩
+
+/-- An operand of the input that halts, where the lowered one has a value: it gets stuck, or has
+a value of its kind that relates to the lowered one. -/
+theorem val_back (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
+    {Γ : Id → Option (Expr × LK)} {a a' : Expr} {k : LK}
+    (ha : Lowers (S.at Θ) Γ a a' k) {B : Int} {env env' : Env}
+    (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (hTy : TyOk O Θ env)
+    (hT : Halts O Ps env a) {fuel : Int} {w' : Value}
+    (hw : feval G O P fuel env' a' = .Ok w') :
+    ∃ N, (∀ f, N ≤ f → feval noGraph O Ps f env a = .Stuck) ∨
+      ∃ w, (∀ f, N ≤ f → feval noGraph O Ps f env a = .Ok w) ∧
+        Has S.kinds Cd k w ∧ VK S.ctors C k w w' CT := by
+  obtain ⟨N, r, hr, hN⟩ := halts_stable H.hO hT
+  cases r with
+  | OutOfFuel => exact absurd rfl hr
+  | Stuck => exact ⟨N, .inl hN⟩
+  | Ok w =>
+    obtain ⟨hHas, w'', rw, Ne1, -, e1⟩ :=
+      (H.both N.toNat ha).1 B env env' hΓ hTy N (Int.self_le_toNat N) _ (hN N (Int.le_refl _))
+    have h1 := (Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) H.hO
+      (show fuel ≤ max fuel (max N Ne1) by omega) a' env').ok hw
+    rw [e1 _ (by omega)] at h1
+    cases h1
+    exact ⟨N, .inr ⟨w, hN, hHas, rw⟩⟩
+
+/-- An application that halts halts with more fuel. -/
+theorem apply_ne (hO : O.Sound) {n M : Int} (hnm : n ≤ M) {w : Value} {vs : List Value}
+    (h : fapply noGraph O Ps n w vs ≠ .OutOfFuel) : fapply noGraph O Ps M w vs ≠ .OutOfFuel := by
+  rcases Inox.FMono.fapply_mono_allA (A := asmC noGraph O Ps) (G := noGraph) (P := Ps) hO
+    (Asm.Le.refl _) hnm w vs with h1 | h1
+  · exact absurd h1 h
+  · rw [h1]; exact h
+
+/-- A call of an uninterpreted function at an instance that halts halts with more fuel. -/
+theorem unintAt_ne (hO : O.Sound) {n M : Int} (hnm : n ≤ M) {f : Id} {θ : List Ty}
+    {vs : List Value} (h : unintEvalAt O Ps n f θ vs ≠ .OutOfFuel) :
+    unintEvalAt O Ps M f θ vs ≠ .OutOfFuel := by
+  unfold unintEvalAt at *
+  by_cases h1 : n ≤ 0
+  · simp [h1] at h
+  rw [if_neg h1] at h
+  rw [if_neg (by omega)]
+  cases Ps with
+  | Program fns cs ss is eqs x =>
+  simp only at h ⊢
+  split at h
+  · next params body _ =>
+    split at h
+    · next bs hbs =>
+      rcases Inox.FMono.feval_mono_all (A := asmC noGraph O _) (G := noGraph)
+        (P := Program.Program fns cs ss is eqs x) hO (show n - 1 ≤ M - 1 by omega) body
+        (.Env [] bs) with h2 | h2
+      · exact absurd h2 h
+      · rw [h2]; exact h
+    · simp
+    · exact absurd rfl h
+  · simp
+  · exact absurd rfl h
 
 /-- `peel` of an expression that has a value has one. -/
 theorem peel_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
@@ -1942,13 +2011,151 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
   case unintRef f c g r xs ks k0 tps' tpc es es' pred p' m hu hg hr ha hp hnp iha =>
     exact absurd hnp (by simp [LSig.at, hSP])
   case app f f' g ks k0 tps' es es' hf hg ha ihf iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    split at hv
+    · next wl hwl =>
+      simp only [feval_listA] at hwl
+      split at hwl
+      · next w0 hw0 =>
+        split at hwl
+        · next ws hws =>
+          cases hwl
+          obtain ⟨gg, hgg⟩ := H.appG g ks k0 hg
+          rw [fcallA] at hv
+          split at hv
+          · cases hv
+          rw [hgg] at hv
+          obtain ⟨Nf, hst | ⟨w, hwN, hHasf, hrf⟩⟩ := val_back H hf hΓ hTy
+            (ihf Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec) hw0
+          · exact ⟨Nf, by simp [fevalA, hst Nf (Int.le_refl _)]⟩
+          have hT : feval G O P fuel env' (.Tuple es') = .Ok (.TupleV ws) := by
+            simp only [fevalA, hws]
+          obtain ⟨Na, hsa | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_back H ha hΓ hTy
+            (iha Bf env env' hΓ hTy fuel hfn _ hT) hws
+          · refine ⟨max Nf Na, ?_⟩
+            simp [fevalA, hwN (max Nf Na) (by omega), hsa (max Nf Na) (by omega)]
+          cases hHasf with
+          | code hcd =>
+          obtain ⟨n, hn⟩ := H.app g ks k0 hg w w0 hcd (vk_code.mp hrf).1
+            (fun ps b env hw => by subst hw; exact vk_code_clo hrf) vs ws hHas hvrs gg v' hgg hv
+          refine ⟨max (max Nf Na) n, ?_⟩
+          simp only [fevalA, hwN (max (max Nf Na) n) (by omega), hvs (max (max Nf Na) n) (by omega)]
+          exact apply_ne hO (by omega) hn
+        · cases hwl
+        · cases hwl
+      · cases hwl
+      · cases hwl
+    · cases hv
+    · cases hv
   case appFn f f' h0 n0 ks k0 es es' hf hg hn ha ihf iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    split at hv
+    · next cl hcl =>
+      split at hv
+      · next ws hws =>
+        obtain ⟨gg, hgg⟩ := H.appG h0 ks k0 hg
+        obtain ⟨Nf, hst | ⟨w, hwN, hHasf, hrf⟩⟩ := val_back H hf hΓ hTy
+          (ihf Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hcl).choose_spec) hcl
+        · exact ⟨Nf, by simp [fevalA, hst Nf (Int.le_refl _)]⟩
+        have hT : feval G O P fuel env' (.Tuple es') = .Ok (.TupleV ws) := by
+          simp only [fevalA, hws]
+        obtain ⟨Na, hsa | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_back H ha hΓ hTy
+          (iha Bf env env' hΓ hTy fuel hfn _ hT) hws
+        · refine ⟨max Nf Na, ?_⟩
+          simp [fevalA, hwN (max Nf Na) (by omega), hsa (max Nf Na) (by omega)]
+        cases hHasf with
+        | fn hcd =>
+        obtain ⟨j, qs, hr, rfl, hnd, hlen⟩ := hrf
+        have hl := vks_length hvrs
+        have h1 := fapply_mkClo_fuel hv
+        rw [fapply_mkClo hgg hnd j (by omega) h1] at hv
+        obtain ⟨n, hn⟩ := H.app h0 ks k0 hg w _ hcd (vr_mono (codesAt_le CT h0 C) hr)
+          (fun ps b env hw => by
+            subst hw
+            cases hr with
+            | code hj hb => exact ⟨_, _, rfl, hj, hb⟩) vs ws hHas hvrs gg v' hgg hv
+        refine ⟨max (max Nf Na) n, ?_⟩
+        simp only [fevalA, hwN (max (max Nf Na) n) (by omega), hvs (max (max Nf Na) n) (by omega)]
+        exact apply_ne hO (by omega) hn
+      · cases hv
+      · cases hv
+    · cases hv
+    · cases hv
   case unint f c g ks k0 tps' tpc es es' hu hg ha iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    split at hv
+    · next wl hwl =>
+      simp only [feval_listA, fevalA] at hwl
+      split at hwl
+      · next w0 hw0 =>
+        split at hwl
+        · next ws hws =>
+          cases hwl
+          obtain ⟨gg, hgg⟩ := H.appG g ks k0 hg
+          obtain ⟨gc, hgc⟩ := H.unintG f c g hu
+          rw [fcallA] at hv
+          split at hv
+          · cases hv
+          rw [hgg] at hv
+          rw [fcallA] at hw0
+          split at hw0
+          · cases hw0
+          rw [hgc] at hw0
+          have hT : feval G O P fuel env' (.Tuple es') = .Ok (.TupleV ws) := by
+            simp only [fevalA, hws]
+          obtain ⟨Na, hsa | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_back H ha hΓ hTy
+            (iha Bf env env' hΓ hTy fuel hfn _ hT) hws
+          · exact ⟨Na, by simp [fevalA, hsa Na (Int.le_refl _)]⟩
+          obtain ⟨n, hn⟩ := H.unint f c g hu gc w0 hgc hw0 ks k0 vs ws hg hHas hvrs gg v' hgg hv
+          refine ⟨max Na n, ?_⟩
+          rw [feval_unint hO (hvs (max Na n) (by omega)), ← unintEval_at]
+          exact unintAt_ne (n := n) (M := max Na n) hO (by omega) (by rw [unintEval_at]; exact hn)
+        · cases hwl
+        · cases hwl
+      · cases hwl
+      · cases hwl
+    · cases hv
+    · cases hv
   case unintT f c g ks k0 tps θ tps' tpc es es' hu ht hg ha iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    split at hv
+    · next wl hwl =>
+      simp only [feval_listA, fevalA] at hwl
+      split at hwl
+      · next w0 hw0 =>
+        split at hwl
+        · next ws hws =>
+          cases hwl
+          obtain ⟨gg, hgg⟩ := H.appG g ks k0 hg
+          obtain ⟨gc, hgc⟩ := H.unintTG f θ c g hu
+          rw [fcallA] at hv
+          split at hv
+          · cases hv
+          rw [hgg] at hv
+          rw [fcallA] at hw0
+          split at hw0
+          · cases hw0
+          rw [hgc] at hw0
+          have hT : feval G O P fuel env' (.Tuple es') = .Ok (.TupleV ws) := by
+            simp only [fevalA, hws]
+          obtain ⟨Na, hsa | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_back H ha hΓ hTy
+            (iha Bf env env' hΓ hTy fuel hfn _ hT) hws
+          · exact ⟨Na, by simp [fevalA, hsa Na (Int.le_refl _)]⟩
+          obtain ⟨n, hn⟩ := H.unintT f θ c g hu gc w0 hgc hw0 ks k0 vs ws hg hHas hvrs gg v' hgg hv
+          refine ⟨max Na n, ?_⟩
+          rw [feval_unintAt (by rw [tysAt_resolve hO hTy ht, tysAt_erase ht])
+            (hvs (max Na n) (by omega))]
+          exact unintAt_ne hO (by omega) hn
+        · cases hwl
+        · cases hwl
+      · cases hwl
+      · cases hwl
+    · cases hv
+    · cases hv
   case fpCmp c e s g tps a a' b b' hg ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     cases c
