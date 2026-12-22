@@ -871,11 +871,11 @@ def Link.appTy (L : Link) (R : InputRead) (g : Id) : Option Ty :=
       | none => L.wa.lookup g
 
 /-- The functions that apply the function values of a type read as codes, for each type
-without refinements (`fnTyGraph`): the functions of `ψ` that are no graphs of typed function
-variables (`fnT`), at the type of their function values. A function value passed as an argument
-of a type of these is the code of a closure that they apply (`.code`). -/
+without refinements (`fnTyGraph`): the functions of `ψ`, and then those of `wa`, that are no
+graphs of typed function variables (`fnT`), at the type of their function values. A function value
+passed as an argument of a type of these is the code of a closure that they apply (`.code`). -/
 def Link.cg (L : Link) (R : InputRead) : List (Ty × Id) :=
-  L.ψ.filterMap fun (_, g) => if (L.fnT.lookup g).isSome then none else
+  (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).filterMap fun g => if (L.fnT.lookup g).isSome then none else
     match L.appTy R g with
     | some (.FunctionType Ts U) => some (erase (.FunctionType Ts U), g)
     | _ => none
@@ -890,7 +890,7 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
   obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
   have hm := List.mem_of_find?_eq_some hp
   have he := Inox.Lowered.tyEq_eq _ _ _ (by simpa using List.find?_some hp)
-  obtain ⟨⟨x, g⟩, -, hq⟩ := List.mem_filterMap.mp hm
+  obtain ⟨g, -, hq⟩ := List.mem_filterMap.mp hm
   simp only at hq ⊢
   split at hq
   · cases hq
