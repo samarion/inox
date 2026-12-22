@@ -409,7 +409,7 @@ theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
     LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
       ((L.sig R).lamKind c)
       (if clo then mkClo h (Inox.Lowered.fnParams ps.length) else .IntV)
-      (L.lcCode (linkCd O R.program) R ps b h ((lamCaps L c).map Prod.fst)) bs c ps b h
+      (L.lcCode O (linkCd O R.program) R ps b h ((lamCaps L c).map Prod.fst)) bs c ps b h
       (lamCaps L c) := by
   have hf' := List.all_eq_true.mp hf
   simp only [Bool.and_eq_true, Bool.not_eq_true', and_assoc] at hf'
@@ -810,7 +810,7 @@ theorem liftLam_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
       List.forall₂_map_left_iff.mpr (Inox.Joined.forall₂_of_map f l.caps hP)
     rw [← hla] at h1
     exact List.forall₂_map_left_iff.mp h1
-  obtain ⟨hhas, v', hvk, gc, hgc, hgv⟩ := hL.sim.vals.lam _ ps b _ hlk envI
+  obtain ⟨hhas, v', hvk, gc, hgc, hgv⟩ := hL.sim.vals.lam _ ps b _ ⟨_, _, hlk, .inl rfl⟩ envI
     (Inox.FMono.capture_idem _ _) (l.caps.map f)
     (hargs (P := fun x v => ∃ w, lookup_var (env_vars envI) x = .Ok w ∧
       LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) (codesT O R.program (linkCd O R.program))
@@ -999,7 +999,7 @@ theorem lamCodes_same {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
         (lamCaps L (LamCode.codeVar q)) ws ∧
       __smtx_model_eval M q.code = trV (dataOf r)
         ((if clo then mkClo h (Inox.Lowered.fnParams ps.length) else .IntV)
-          (L.lcCode (linkCd O R.program) R ps b h
+          (L.lcCode O (linkCd O R.program) R ps b h
             ((lamCaps L (LamCode.codeVar q)).map Prod.fst) ws)) := by
     intro q hq
     obtain ⟨e, he, hqe⟩ := hqs q hq
