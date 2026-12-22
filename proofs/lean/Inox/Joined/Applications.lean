@@ -11,7 +11,6 @@ import Inox.Joined.ForallData
 import Inox.Joined.ForallRef
 import Inox.Lowered.ConjunctsSound
 import Inox.Lowered.SplitSound
-import Inox.Lowered.IntendedClasses
 import Inox.Joined.InvLow
 import Inox.Joined.Held
 import Inox.Joined.Mk
@@ -1108,7 +1107,8 @@ theorem appGraph_app {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : Li
     {Ts : List Ty} {U : Ty} (hT : L.appTy R g = some (.FunctionType Ts U))
     (hU : fnRes L.fg U = none) :
     appGraph cd O R L C D g =
-      some (appFun cd O R (L.sig R).ctors C L.τ L.τs L.μ L.fg (L.cg R) (L.argTyped R) Ts U) := by
+      some (appFun cd O R (L.sig R).ctors C L.τ L.τs L.μ (L.elemData R) L.fg (L.cg R) (L.argTyped R)
+        Ts U) := by
   simp only [appGraph, hT, hU, wrapF]
 
 /-- The sorts of the variables of the refinement of the result `y`, of type `B`, of a function
@@ -4498,7 +4498,7 @@ theorem lamsC_mem {L : Link} {c h : Id} {ps : List Param} {b : Expr}
   | none => exact .inr (Inox.Lowered.mem_of_lookup (by simpa [hc] using hl))
 
 /-- What `CodeTy` asks of a closure of a lambda of the link, which captures the variables
-`Link.la`, of the types that `Γ` gives them: values of `capTyped` where `Link.capAdm` asks it, and function
+`Link.la`, of the types that `Γ` gives them: values of `capTyped` where `Link.capIn` asks it, and function
 values of `CodeTy`. -/
 theorem codeTy_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {L : Link} {c h : Id} {ps : List Param} {b : Expr} {Γ : List (Id × Ty)} {Ts : List Ty} {U : Ty}
@@ -4510,7 +4510,7 @@ theorem codeTy_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
     (hv : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)))
     (hl : (c, ps, b, h) ∈ L.lm ++ (L.lc ++ L.lf))
     (hval : ∀ p ∈ (L.la.lookup c).getD [], ∃ T a, ibVarTy Γ p.1 = some T ∧
-      lookup_var vs p.1 = .Ok a ∧ ((L.capAdm R = true → capTyped R.ctors R.sorts T = true) ∧
+      lookup_var vs p.1 = .Ok a ∧ ((L.capIn R (L.typedGs R) = true → capTyped R.ctors R.sorts T = true) ∧
           TCV O R.program (erase T) a ∨ (c, ps, b, h) ∈ L.lc ++ L.lf ∧ isArrow T = true ∧
           ∃ g, L.ψ.lookup p.1 = some g ∧ L.appTy R g = some T ∧ CodeTy O R L g a)) :
     CodeTy O R L h (.ClosureV ps b (.Env tys vs)) := by
@@ -4658,9 +4658,9 @@ theorem lamArg_tcv {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value �
     · cases hT
 
 /-- The types of the captured values that aren't function values are of `capTyped`, where
-`Link.capAdm` asks it. -/
-theorem capTyped_of_capAdm {R : InputRead} {L : Link} {c : Id} {l : List Param × Expr × Id}
-    {as : List (Id × Id)} {p : Id × Id} {T : Ty} (h : L.capAdm R = true)
+`Link.capIn` asks it. -/
+theorem capTyped_of_capIn {R : InputRead} {L : Link} {c : Id} {l : List Param × Expr × Id}
+    {as : List (Id × Id)} {p : Id × Id} {T : Ty} (h : L.capIn R (L.typedGs R) = true)
     (hm : (c, l) ∈ L.lc ++ L.lf) (hla : L.la.lookup c = some as) (hp : p ∈ as)
     (hn : L.ψ.lookup p.1 = none) (hT : L.laTy R p.1 = some T) :
     capTyped R.ctors R.sorts T = true := by
@@ -12397,7 +12397,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               rcases hwit p hp with ⟨hn, hlT⟩ | ⟨g, Ts', U', hs, hA, -, hlt⟩
               · obtain ⟨T0, hT0⟩ := Option.isSome_iff_exists.mp hlT
                 rw [hT0]
-                exact .inl ⟨fun hA => capTyped_of_capAdm hA (lamsC_mem hl2) hla hp hn hT0,
+                exact .inl ⟨fun hA => capTyped_of_capIn hA (lamsC_mem hl2) hla hp hn hT0,
                   lamArg_tcv hn hT0 hl.2.1⟩
               · have hk : (L.sig R).lamKind c p.1 = .code g := by simp only [Link.sig, hs]
                 have hH : Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind c p.1) u' := hl.2.1
@@ -12720,7 +12720,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · rw [fnRes_resOk hres] at hv
             simp only [wrapF] at hv
             exact appFun_ty hdm (foData_of_source hsrc) (fun s hs => (elemData_spec hs).2.2)
-              (fun s hs x hx => elemData_noClo hs hx) hres _ v hv
+              hres _ v hv
           · obtain ⟨A2, B2, rfl, -, -⟩ := fnRes_spec hU
             rw [hB1] at hfr ⊢
             rw [hU] at hv
