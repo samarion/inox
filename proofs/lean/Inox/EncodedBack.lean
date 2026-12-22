@@ -1055,6 +1055,56 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       · cases hb
     · cases h2
     · cases h2
+  | @singleLet cl Γ i T hi e e' m m' m'' k base A0 hbase hA0 hek he x hm hm2 ihe ihm ihm2 =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    rw [fevalA] at hv'
+    split at hv'
+    · next ve' he' =>
+      obtain ⟨ve, ee⟩ := (ihe hu).1 env env' hT hΓ fuel hfn _ he'
+      have hk : Dom (R i) ve :=
+        ⟨_, rel_bagKind hB.toBaseCore hek (fwd_rel hB hSo hF hA hle he hu hT hΓ ee he')⟩
+      -- the multiplicity is evaluated where the element is bound, which it doesn't read
+      have hTx : TysAt O N Te T0 (env_types env) (env_types (env_bind env' x ve')) := by
+        cases env'; exact hT
+      have hΓx : ∀ y k, (if y = x then none else Γ y) = some k → ∃ v v',
+          lookup_var (env_vars env) y = .Ok v ∧
+          lookup_var (env_vars (env_bind env' x ve')) y = .Ok v' ∧
+            Rel O P N R E T0 Ko S k v v' := fun y k hy => by
+        have hyx : y ≠ x := fun h => by subst h; simp at hy
+        obtain ⟨u, u', h1, h2, hRu⟩ := hΓ y k (by simpa [hyx] using hy)
+        cases env'
+        exact ⟨u, u', h1, by simpa [env_bind, env_vars, lookup_var, hyx] using h2, hRu⟩
+      obtain ⟨_, h1⟩ := adt_arg hv' _ (.head _)
+      obtain ⟨_, h2⟩ := adt_arg (ite_false_inv h1) _ (.tail _ (.tail _ (.head _)))
+      simp only [fevalA, feval_boolA] at h2
+      split at h2
+      · next b hb =>
+        split at hb
+        · next bv hbv =>
+          split at hbv
+          · next vm' hm' =>
+            obtain ⟨vm, em⟩ := (ihm hu).1 env _ hTx hΓx fuel hfn _ hm'
+            cases fwd_rel hB hSo hF hA hle hm hu hTx hΓx em hm' with
+            | int mv =>
+            by_cases hpos : 0 < mv
+            · exact ⟨_, by
+                simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em,
+                  bag_set_eq (hB.keyS i) (xs := []) trivial hk]
+                rfl⟩
+            · exact ⟨_, by
+                simp only [fevalA, feval_bag_entriesA, feval_intA, ee, em, bag_set, bag_remove,
+                  dite_eq_right hpos]
+                rfl⟩
+          · cases hbv
+          · cases hbv
+        · cases hb
+        · cases hb
+      · cases h2
+      · cases h2
+    · cases hv'
+    · cases hv'
   | add i hi hek hb ob he ihb ihe =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -1564,6 +1614,33 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       exact ⟨_, by simp only [fevalA, feval_map_entriesA, ed]; rfl⟩
     · cases hv'
     · cases hv'
+  | @mapLit cl Γ u kk kv ks ks' vs vs' d d' kt vt hn hkt hvt hks hvs hd ihks ihvs ihd =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    simp only [fevalA] at hv'
+    split at hv'
+    · next xs' hxs' =>
+      split at hv'
+      · next dv' hd' =>
+        have hl : ks'.length = vs'.length := by
+          rw [(tuple_len hks).2, (tuple_len hvs).2]; simp
+        obtain ⟨kvs', ws', h1, h2, h3⟩ := map_entries_split hl hxs'
+        obtain ⟨tk, ek⟩ := (ihks hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list h1)
+        obtain ⟨kvs, hk1, rfl⟩ := list_of_tuple ek
+        have hR1 := fwd_rel hB hSo hF hA hle hks hu hT hΓ ek (tuple_of_list h1)
+        obtain ⟨tw, ew⟩ := (ihvs hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list h2)
+        obtain ⟨ws, hw1, rfl⟩ := list_of_tuple ew
+        have hR2 := fwd_rel hB hSo hF hA hle hvs hu hT hΓ ew (tuple_of_list h2)
+        obtain ⟨dv, ed⟩ := (ihd hu).1 env env' hT hΓ fuel hfn _ hd'
+        obtain ⟨ys, hy, e4⟩ := Inox.SetOps.putAll_up (rel_value_eq_back (fuel := fuel) hB.eqs)
+          (R' := fun v' v => Rel O P N R E T0 Ko S _ v v') (rel_rep hR1).symm (rel_rep hR2).symm
+          .nil h3
+        exact ⟨_, by simp only [fevalA, map_entries_join hk1 hw1 (Up.at e4), ed]; rfl⟩
+      · cases hv'
+      · cases hv'
+    · cases hv'
+    · cases hv'
   | mapApply hn hm hk ihm ihk =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -1626,6 +1703,25 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
     exact ⟨_, by simp only [fevalA, feval_listA, set_insert_all]; rfl⟩
+  | @setLit cl Γ u k es es' t hn ht ha iha =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    simp only [fevalA] at hv'
+    split at hv'
+    · next vs' hvs' =>
+      split at hv'
+      · next xs' hxs' =>
+        obtain ⟨tv, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
+        obtain ⟨vs, hvs, rfl⟩ := list_of_tuple et
+        have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
+        obtain ⟨zs, hz, e3⟩ := insert_all_up hO (rel_value_eq_back hB.eqs) (rel_closure_back hB _)
+          (rel_rep hR).symm .nil hxs'
+        exact ⟨_, by simp only [fevalA, hvs, Up.at e3]; rfl⟩
+      · cases hv'
+      · cases hv'
+    · cases hv'
+    · cases hv'
   | setAdd hn ha he iha ihe =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
