@@ -273,13 +273,19 @@ def lamAtB (D : List Data) (S : List Sig) (s : Sig) (q : LamCode) (u : SmtTerm) 
     decide (q.guard = .Boolean true ∨ __smtx_typeof q.guard = .Bool) &&
     paramsB q.eq.params (q.code :: us)
 
+/-- The arguments `as`, and each where the code of one of the lambdas `qs` is that of the function
+value: a script may say what the application of a lambda is only where another term is known to be the
+lambda. -/
+def withCodes (qs : List LamCode) (as : List (List SmtTerm)) : List (List SmtTerm) :=
+  (as ++ as.flatMap fun us => qs.map fun q => q.code :: us.tail).eraseDups
+
 /-- What the applications of the codes of the lambdas `run` and `fail` are, at the arguments that the
-terms `ts` have the functions `ps` of: those of `run` have the value of the body unless they fail,
+terms `ts` have the functions `ps` of (`withCodes`): those of `run` have the value of the body unless they fail,
 and those of `fail` fail exactly where the body does. -/
 def lamClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ps : List (Sig × Sig))
     (J : List (SmtTerm × SmtTerm)) (call : Id → List SmtTerm → Option SmtTerm)
     (run fail : List LamCode) (ts : List SmtTerm) : List SmtTerm :=
-  ps.flatMap fun p => (failArgsIn D ts p.1).flatMap fun us =>
+  ps.flatMap fun p => (withCodes (run ++ fail) (failArgsIn D ts p.1)).flatMap fun us =>
     match us, argConds D S Γ J (p.2.params.map Prod.snd) us with
     | u :: us, some A =>
       ((run.filter fun q => lamAtB D S p.2 q u us && noBinder (q.bodyT D S)).flatMap fun q =>
