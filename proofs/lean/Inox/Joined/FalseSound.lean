@@ -129,11 +129,12 @@ end Kinds
 closures of a lambda and of its renaming have one code. -/
 theorem fkR_relK {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link} {all : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
+    {Δ : Id → Option Ty}
     {Tk : LK → Ty} {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
     {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound)
-    (hOp : ∀ a v, fkE S R L all D Sq Γt Γ a a' k = true →
+    (hOp : ∀ a v, fkE S R L all D Sq Γt Γ Δ a a' k = true →
       fevalA A noGraph O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P Tk X k v v' ∧ Ev v')
-    {a : Expr} {v : Value} (hk : fkR S R L all D Sq Γt Γ a a' k = true)
+    {a : Expr} {v : Value} (hk : fkR S R L all D Sq Γt Γ Δ a a' k = true)
     (hv : fevalA A noGraph O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P Tk X k v v' ∧ Ev v' := by
   rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, h⟩
   · exact hOp a v h hv
@@ -380,24 +381,26 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   (hσ : ∀ e' m v, 1 ≤ m → feval G O Pq m env' (lamSubW L true e') = .Ok v →
     feval G O Pq m env' e' = .Ok v)
   -- the operands of extensional equalities
-  (hOp : ∀ Γ vars a a' k f v, 0 ≤ f →
-    EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
-    fkE S R L true D Sq Γq Γ a a' k = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
+  (hOp : ∀ Γ Δ vars a a' k f v, 0 ≤ f →
+    EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
+    fkE S R L true D Sq Γq Γ Δ a a' k = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
     ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v')
   (hX : ExtX O Ps Pq X)
-include hO hEC hTW hE hCg hDK hTk hLow hσ hOp hX
+  -- the declared types are those of the input
+  (hP : R.program = Ps)
+include hP hO hEC hTW hE hCg hDK hTk hLow hσ hOp hX
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
-    ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (vars : List Binding) (e b' : Expr)
-      (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
-      falseQ S R L D Sq Γq τok cg ω n Γ e b' = true →
+    ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (vars : List Binding)
+      (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
+      DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →
       ftruth noGraph O Ps fuel (.Env [] vars) e = .Ok false →
       (∀ p ∈ wits O Ps cg ω (.Env [] vars) e, WitL S.ctors C env' p cg ω CT) →
       KeysIn CT (witKeys cg ω e) →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
-  | 0, _, _, _, _, _, _, _, h, _, _, _ => by cases h
-  | n + 1, Γ, vars, e, b', fuel, h0, hEo, h, he, hw, hK => by
+  | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by cases h
+  | n + 1, Γ, Δ, vars, e, b', fuel, h0, hEo, hΔ, h, he, hw, hK => by
     -- what the base check lowers
     have hFB : ∀ a a', falseB S L Γ a a' = true →
         ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok false →
@@ -432,15 +435,17 @@ theorem falseQ_sound :
         simp only [wits, List.mem_append] at hw
         have hE' := envOk_wctx (ω := ω) hO hTW hCg (by simp [capture, env_types]) hEo hp hbs (fun p hp' => hw p (.inl hp'))
           (fnKeys_of (hK.mono fun k hk => by simp only [witKeys, List.mem_append]; exact .inl hk))
+        have hΔ' : DeclV O Ps (declTy R.program (declParams ps) Δ) (append_env bs vars) := by
+          rw [hP]; exact declV_params hO hTW hΔ (by simp [capture, env_types]) hp hbs
         rw [hx] at hb hw
-        exact falseQ_sound n _ _ body b' Nw hNw hE' h hb
+        exact falseQ_sound n _ _ _ body b' Nw hNw hE' hΔ' h hb
           (fun p hp' => hw p (.inr (.inr hp')))
           (hK.mono fun k hk => by simp only [witKeys, List.mem_append]; exact .inr (.inr hk))
       · cases h
     · -- an implication from `true`
       split at h
       · next b'' =>
-        obtain ⟨N, hN⟩ := falseQ_sound n Γ vars e b'' fuel h0 hEo h
+        obtain ⟨N, hN⟩ := falseQ_sound n Γ Δ vars e b'' fuel h0 hEo hΔ h
           he hw (by simpa [witKeys] using hK)
         exact ⟨N, fun m hm => ⟨.imp (.bool (by rw [fevalA])) (hN m hm).1,
           fun hf hs => feval_implies_true ((hN m hm).2 (by simpa [hasFnEq] using hf)
@@ -468,8 +473,10 @@ theorem falseQ_sound :
           · exact envOk_wctxD hO hTW hCg hDK hE0 hEo hp hbs (fun p hp' => hw p (.inl hp'))
               (fnKeys_of hKo)
         obtain ⟨B', hm⟩ := typedGuardsOk_true hO hTW hTk h.1 hE0 hp hbs hE'
+        have hΔ' : DeclV O Ps (declTy R.program (declParams ps) Δ) (append_env bs vars) := by
+          rw [hP]; exact declV_params hO hTW hΔ hE0 hp hbs
         rw [hx] at hb hw
-        obtain ⟨N, hN⟩ := falseQ_sound n _ _ body b'' Nw hNw hE' h.2 hb
+        obtain ⟨N, hN⟩ := falseQ_sound n _ _ _ body b'' Nw hNw hE' hΔ' h.2 hb
           (fun p hp' => hw p (.inr (.inr hp')))
           (hK.mono fun k hk => by simp only [witKeys, List.mem_append]; exact .inr (.inr hk))
         refine ⟨max B' N, fun m hle => ?_⟩
@@ -480,12 +487,12 @@ theorem falseQ_sound :
         exact feval_implies_true (hb'.2 (by simpa [hasFnEq] using hf) hs')
       · cases h
     · -- a proposition
-      have hL : ∀ a a' k, (fkR S R L true D Sq Γq Γ a a' k = true ∨
-            fkR S R L true D Sq Γq Γ a a' k = true) →
+      have hL : ∀ a a' k, (fkR S R L true D Sq Γq Γ Δ a a' k = true ∨
+            fkR S R L true D Sq Γq Γ Δ a a' k = true) →
           ∀ v, fevalA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok v →
           ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m →
             feval G O Pq m env' a' = .Ok v' := fun a a' k hk v hv =>
-        fkR_relK hO (fun a v h hv => hOp Γ vars a a' k fuel v h0 hEo h hv) (hk.elim id id) hv
+        fkR_relK hO (fun a v h hv => hOp Γ Δ vars a a' k fuel v h0 hEo hΔ h hv) (hk.elim id id) hv
       have hB : ∀ a a', lowersCheck S 1000 Γ a (lamSubW L true a') .prim = true →
           ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok true →
           ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok (.BoolV true) := by
@@ -493,7 +500,7 @@ theorem falseQ_sound :
         obtain ⟨B', hB'⟩ := hLow Γ _ a (lamSubW L true a') fuel true h0 rfl hEo ha hh
         exact ⟨max B' 1, fun m hm => hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
       have hHF : ∀ a a', (falseB S L Γ a a' ||
-            (wpath e).any (exprEq 1000 a) && falseQ S R L D Sq Γq τok cg ω n Γ a a') = true →
+            (wpath e).any (exprEq 1000 a) && falseQ S R L D Sq Γq τok cg ω n Γ Δ a a') = true →
           ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok false →
           ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
         intro a a' ha hh
@@ -501,7 +508,7 @@ theorem falseQ_sound :
         rcases ha with ha | ⟨⟨a0, ha0, hae⟩, ha⟩
         · exact hFB a a' ha hh
         · obtain rfl := exprEq_eq _ _ _ hae
-          exact falseQ_sound n Γ vars _ a' fuel h0 hEo ha hh
+          exact falseQ_sound n Γ Δ vars _ a' fuel h0 hEo hΔ ha hh
             (fun p hp => hw p (wits_wpath _ _ ha0 p hp))
             (hK.mono (witKeys_wpath _ _ ha0))
       exact (plow_sound (Rel := RelO O Ps (kindTy R L) X) (D := D) (Sq := Sq) (Γq := Γq) hL hB

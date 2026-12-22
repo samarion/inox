@@ -2,8 +2,8 @@
 import Inox.Lowered.TypingOf
 import Inox.Joined.TypedEval
 import Inox.Joined.Stored
-import Inox.Joined.Link
 import Inox.Joined.Read
+import Inox.Joined.Up
 import Inox.CheckEquiv
 
 /-!
@@ -25,8 +25,9 @@ values of their types as the semantics admits them, whatever their types.
 
 The proof is by induction on the size of the value, then on the size of the type and of the
 environment of types, as a type parameter bound in `tys` is resolved in the environment of its
-binding. Under `InputSolution`, each variable of the input is so a value of `TCV` at its erased
-declared type (`ctxV_of_inputSolution`).
+binding. The variables in scope are so values of `TCV` at their erased declared types (`declTy`):
+those of the input under `InputSolution` (`declV_input`), and the parameters of quantifiers
+(`declV_params`).
 -/
 
 namespace Inox.Joined
@@ -429,47 +430,129 @@ theorem tcv_of_has_type_nil (hF : HasTyFields P) {vars : List Binding} {v : Valu
 
 end
 
-theorem mem_of_lookup_some : ∀ {l : List (Id × Ty)} {x : Id} {T : Ty}, l.lookup x = some T →
-    (x, T) ∈ l
-  | [], _, _, h => by simp at h
-  | (y, U) :: l, x, T, h => by
-    by_cases hxy : x = y
-    · subst hxy
-      simp only [List.lookup_cons_self, Option.some.injEq] at h
-      subst h; exact List.mem_cons_self
-    · simp only [List.lookup_cons, beq_false_of_ne hxy] at h
-      exact List.mem_cons_of_mem _ (mem_of_lookup_some h)
+/-! ## The declared types of the variables in scope -/
 
-theorem ibVarTy_eq_lookup : ∀ (Γ : List (Id × Ty)) (x : Id), ibVarTy Γ x = Γ.lookup x
-  | [], _ => rfl
-  | (y, T) :: Γ, x => by
-    by_cases h : x = y
-    · subst h; simp [ibVarTy]
-    · simp [ibVarTy, h, List.lookup_cons, ibVarTy_eq_lookup Γ x, beq_false_of_ne h]
+/-- `HasTyFields`, checked. -/
+def hasTyFieldsB (P : Program) : Bool :=
+  (pCs P).all fun | .Constructor _ _ fs => HasPsOk (pSs P) fs
 
-/-- Under `InputSolution`, the variables of the input are values of `TCV` at their erased declared
-types, where these are restricted. -/
-theorem ctxV_of_inputSolution {O : Oracle} (hO : O.Sound) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hF : HasTyFields R.program)
-    (hT : ∀ p ∈ R.vars, HasTyOk (pSs R.program) (R.tyOf p.1 p.2) = true)
+theorem hasTyFieldsB_ok {P : Program} (h : hasTyFieldsB P = true) : HasTyFields P := by
+  intro c c0 s fs hl
+  exact List.all_eq_true.mp h _ (Inox.Simplified.lookup_ctor_mem hl).1
+
+/-- The declared types of the variables in scope where `ts` declares its variables under `Δ`, those
+that `HasTyOk` restricts: a variable of `ts` of another type has none, and hides that of `Δ`. -/
+def declTy (P : Program) (ts : List (Id × Ty)) (Δ : Id → Option Ty) (x : Id) : Option Ty :=
+  match ts.lookup x with
+  | some T => if hasTyFieldsB P && HasTyOk (pSs P) T then some T else none
+  | none => Δ x
+
+/-- The variables have values of `TCV` at their erased declared types. -/
+def DeclV (O : Oracle) (P : Program) (Δ : Id → Option Ty) (vars : List Binding) : Prop :=
+  ∀ x T a, Δ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a
+
+theorem declV_none {O : Oracle} {P : Program} {vars : List Binding} :
+    DeclV O P (fun _ => none) vars := fun _ _ _ h => by cases h
+
+/-- The values of the variables, of their types, by their names. -/
+theorem bind_lookup_typed {Q : Value → Ty → Prop} :
+    ∀ (ps : List (Id × Ty)) (vs : List Value)
+    (bs : List Binding), bind_all (ps.map Prod.fst) vs = .Ok bs →
+    List.Forall₂ Q vs (ps.map Prod.snd) →
+    ∀ x T, ps.lookup x = some T → ∃ v, lookup_var bs x = .Ok v ∧ Q v T
+  | [], _, _, _, _, x, T, hx => by simp at hx
+  | (y, U) :: ps, v :: vs, bs, h, .cons hv hvs, x, T, hx => by
+    simp only [List.map_cons] at h
+    rw [bind_all] at h
+    split at h
+    · next bs' hbs' =>
+      cases h
+      by_cases hxy : x = y
+      · subst hxy
+        simp only [List.lookup_cons_self, Option.some.injEq] at hx
+        subst hx
+        exact ⟨v, by rw [lookup_var, dite_eq_left_of_eq_true (eq_true rfl)], hv⟩
+      · have hx' : ps.lookup x = some T := by
+          have hb : (x == y) = false := beq_false_of_ne hxy
+          simp only [List.lookup, hb] at hx
+          exact hx
+        obtain ⟨w, hw, hwT⟩ := bind_lookup_typed ps vs bs' hbs' hvs x T hx'
+        exact ⟨w, by rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw, hwT⟩
+    · cases h
+    · cases h
+
+/-- Under `InputSolution`, the variables of the input are values of `TCV` at their declared types. -/
+theorem declV_input {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {vs : List Value} (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
-    CtxV O R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) bs := by
+    DeclV O R.program (declTy R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) fun _ => none)
+      bs := by
   intro x T a hx ha
-  rw [ibVarTy_eq_lookup] at hx
-  have hmem : (x, T) ∈ R.vars.map fun p => (p.1, R.tyOf p.1 p.2) := mem_of_lookup_some hx
-  obtain ⟨p, hp, hpe⟩ := List.mem_map.mp hmem
-  have hTok : HasTyOk (pSs R.program) T = true := by
-    have := hT p hp; rw [Prod.ext_iff] at hpe; simp only at hpe; rw [← hpe.2]; exact this
-  obtain ⟨w, hw, hQ⟩ := bind_lookup_typed (Q := fun v T =>
-      O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true)
-    (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs (by rw [List.map_map]; exact hbs)
-    (by
-      rw [List.map_map]
-      exact h.1.imp fun _ _ hv => by rcases hv with hv | hv; exacts [hv.2.1, hv.1])
-    x T hx
-  rw [ha] at hw
-  cases hw
-  exact tcv_of_has_type_nil hO hTW hF hTok hQ
+  unfold declTy at hx
+  split at hx
+  · next U hl =>
+    split at hx
+    · next hok =>
+      cases hx
+      simp only [Bool.and_eq_true] at hok
+      obtain ⟨w, hw, hQ⟩ := bind_lookup_typed (Q := fun v T =>
+          O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true)
+        (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs (by rw [List.map_map]; exact hbs)
+        (by
+          rw [List.map_map]
+          exact h.1.imp fun _ _ hv => by rcases hv with hv | hv; exacts [hv.2.1, hv.1])
+        x T hl
+      rw [ha] at hw
+      cases hw
+      exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hok.1) hok.2 hQ
+    · cases hx
+  · cases hx
+
+/-- The variables of parameters, with their declared types. -/
+def declParams (ps : List Param) : List (Id × Ty) := ps.map fun | .Param x T => (x, T)
+
+/-- Under quantified parameters that have values of their types, the variables in scope are values
+of `TCV` at their declared types. -/
+theorem declV_params {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {Δ : Id → Option Ty} {vars : List Binding} (hΔ : DeclV O P Δ vars) :
+    ∀ {ps : List Param} {vs : List Value} {E : Env} {bs : List Binding}, env_types E = [] →
+      O.params_have_types P E vs ps = true → bind_all (param_ids ps) vs = .Ok bs →
+      DeclV O P (declTy P (declParams ps) Δ) (append_env bs vars)
+  | [], vs, E, bs, _, _, hb, x, T, a, hx, ha => by
+    cases vs with
+    | nil =>
+      simp only [param_ids, bind_all, Result.Ok.injEq] at hb
+      subst hb
+      exact hΔ x T a hx ha
+    | cons => simp [param_ids, bind_all] at hb
+  | .Param y U :: ps, [], _, _, _, _, hb, _, _, _, _, _ => by simp [param_ids, bind_all] at hb
+  | .Param y U :: ps, v :: vs, .Env tys evs, bs, hE, hp, hb, x, T, a, hx, ha => by
+    have hp := (Lowered.params_have_types_iff hO hTW).mp hp
+    simp only [env_types] at hE
+    subst hE
+    simp only [Lowered.ParamsTyped] at hp
+    simp only [param_ids] at hb
+    rw [bind_all] at hb
+    split at hb
+    · next bs0 hb0 =>
+      cases hb
+      simp only [append_env, lookup_var] at ha
+      by_cases hxy : x = y
+      · subst hxy
+        simp only [dite_true, Result.Ok.injEq] at ha
+        subst ha
+        simp only [declTy, declParams, List.map_cons, List.lookup_cons_self] at hx
+        split at hx
+        · next hok =>
+          cases hx
+          simp only [Bool.and_eq_true] at hok
+          exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hok.1) hok.2 hp.1
+        · cases hx
+      · simp only [hxy, dite_false] at ha
+        refine declV_params hO hTW hΔ (E := env_bind (.Env [] evs) y v) (by simp [env_bind, env_types])
+          ((Lowered.params_have_types_iff hO hTW).mpr hp.2) hb0 x T a ?_ ha
+        simpa only [declTy, declParams, List.map_cons, List.lookup_cons, beq_false_of_ne hxy] using hx
+    · cases hb
+    · cases hb
 
 end Inox.Joined

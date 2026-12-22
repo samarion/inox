@@ -39,25 +39,27 @@ def wpath : Expr → List Expr
 /-- Whether `e`, where it is false, is lowered to `b'`, which then doesn't hold in the reading
 `QF`, where the parameters of its quantifiers are the variables of the query that witness them
 (`ω`). The guard of a quantifier may be the typings of its parameters, which `τok` checks
-(`typedGuardsOk`). -/
+(`typedGuardsOk`). The declared types of the variables in scope are `Δ`. -/
 def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (τok : TypGuards) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
-    Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
-  | 0, _, _, _ => false
-  | n + 1, Γ, e, b' => falseB S L Γ e b' ||
+    Nat → (Id → Option (Expr × LK)) → (Id → Option Ty) → Expr → Expr → Bool
+  | 0, _, _, _, _ => false
+  | n + 1, Γ, Δ, e, b' => falseB S L Γ e b' ||
     (match e with
-    | .Forall ps body => falseQ S R L D Sq Γt τok cg ω n (wctx Γ cg ω ps) body b'
+    | .Forall ps body => falseQ S R L D Sq Γt τok cg ω n (wctx Γ cg ω ps)
+        (declTy R.program (declParams ps) Δ) body b'
     | _ => false) ||
     (match b' with
-    | .Implies (.BooleanLiteral true) b'' => falseQ S R L D Sq Γt τok cg ω n Γ e b''
+    | .Implies (.BooleanLiteral true) b'' => falseQ S R L D Sq Γt τok cg ω n Γ Δ e b''
     | _ => false) ||
     (match e, b' with
     | .Forall ps body, .Implies τ b'' => [wctx Γ cg ω ps, wctxD S Γ cg ω ps].any fun Γ' =>
-      typedGuardsOk τok Γ' ps τ && falseQ S R L D Sq Γt τok cg ω n Γ' body b''
+      typedGuardsOk τok Γ' ps τ && falseQ S R L D Sq Γt τok cg ω n Γ'
+        (declTy R.program (declParams ps) Δ) body b''
     | _, _ => false) ||
     plowN S Γ (fun e e' => lowersCheck S 1000 Γ e (lamSubW L true e') .prim)
       (fun e' b'' => falseB S L Γ e' b'' ||
-        (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ e' b'')
-      (fun _ => false) (fkR S R L true D Sq Γt Γ) (fkR S R L true D Sq Γt Γ) 1000 e b'
+        (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
+      (fun _ => false) (fkR S R L true D Sq Γt Γ Δ) (fkR S R L true D Sq Γt Γ Δ) 1000 e b'
 
 end Inox.Joined

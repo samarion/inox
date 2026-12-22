@@ -40,8 +40,8 @@ theorem falseQ_inBs (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id �
   induction n with
   | zero => rfl
   | succ n ih =>
-    funext Γ e b'
-    have hk : fkR S R (L.withInBs bs) true D Sq Γt Γ = fkR S R L true D Sq Γt Γ := rfl
+    funext Γ Δ e b'
+    have hk : fkR S R (L.withInBs bs) true D Sq Γt Γ Δ = fkR S R L true D Sq Γt Γ Δ := rfl
     unfold falseQ
     simp only [ih, hk]
     rfl
