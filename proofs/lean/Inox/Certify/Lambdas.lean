@@ -104,13 +104,6 @@ def lamCode? (D : List Data) (Γ : List (Id × Ty)) (e : Equation) : Option LamC
   | (c, C) :: _ => some (lamCodeOf D Γ e c C)
   | [] => none
 
-/-- The equations of the applications of the lambdas of the certificate, whose bodies read the
-variables of the query as variables, and not as calls of functions of no parameters
-(`globalsOf`). -/
-def lamEqs (r : TermSteps) : List Equation :=
-  r.lambdas.map fun e => { e with locals :=
-    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst }
-
 /-- The variable of the query that is the code of the lambda of `q`. -/
 def LamCode.codeVar (q : LamCode) : Id := (((sigOf q.eq).params.map Prod.fst).head?).getD ""
 
@@ -164,6 +157,22 @@ def capCodeB (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (
         occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p
     | _ => false)
 
+/-- The term `u` is a variable of the query of the type `T` that the link matches with one of the
+input, whose value is lowered to that of `u` at the kind `k`. -/
+def capVarB (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (k : LK) (T : Ty)
+    (u : SmtTerm) : Bool :=
+  Γ.any fun z => decide (u = .UConst (nm z.1) (trT D T)) &&
+    (match Γ.lookup z.1 with
+      | some T' => tyBeq T' T
+      | none => false) &&
+    match L.pre z.1 with
+    | some x => match L.ctx R x with
+      | some (a, k0) => match capAt a k0 k with
+        | some (.Variable y) => y == z.1
+        | _ => false
+      | none => false
+    | none => false
+
 /-- The functions of the input without type parameters, with their parameters and bodies. -/
 def srcFun (R : InputRead) (f : Id) : Option (List Id × Expr) :=
   match lookup_fun R.funs f with
@@ -175,7 +184,7 @@ def varsCtx (xs : List (Id × LK)) : Id → Option (Expr × LK) := fun z =>
   (xs.lookup z).map fun k => (.Variable z, k)
 
 /-- Whether the term `u`, of the type `T`, has the value of a value of the input of the kind `k`, to
-the depth `n`: a code (`capCodeB`), a term of a type whose values are all lowerings of values of the
+the depth `n`: a variable of the input (`capVarB`), a code (`capCodeB`), a term of a type whose values are all lowerings of values of the
 kind, a constant that `Δ` defines as such a term, the call of a function that lifts a lambda of the body
 of a function, at values that the lambda captures, or the call of a function of the input that
 always gives a value (`classOf`), whose arguments have values of the kinds of its parameters. -/
@@ -183,7 +192,7 @@ def capTermB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : Lis
     (Δ : List (SmtTerm × SmtTerm)) : Nat → LK → Ty → SmtTerm → Bool
   | 0, _, _, _ => false
   | n + 1, k, T, u =>
-    (match k with
+    capVarB R L D Γ k T u || (match k with
     | .code g => (T matches .IntegerType) && capCodeB R L D Γ g u
     | k => capValB D Γ T u &&
       lamArgsB D (L.sig R).ctors (L.sig R).kinds (L.κ.map Prod.fst) [k] [T]) ||
@@ -554,6 +563,55 @@ theorem capCode_spec {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} 
     obtain ⟨ws0, ws, B, h1, h2, h3, h4, -⟩ := lamVar_of_info hL hbs hi hf
     exact ⟨_, _, h1, .code h4, Inox.Lowered.vk_code_of h2 h3⟩
 
+/-- A term that `capVarB` accepts has the value of a variable of the input. -/
+theorem capVar_spec {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
+    {vs : List Value} (hL : LamsLinked O R r L0 L G vs) {bs : List Binding}
+    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
+      .Ok bs)
+    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (.Env [] bs)) {M : SmtModel}
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (.Env [] bs) M) {k : LK} {T : Ty} {u : SmtTerm}
+    (h : capVarB R L (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) k T u =
+      true) :
+    ∃ v w, HasV (dataOf r) v T ∧ __smtx_model_eval M u = trV (dataOf r) v ∧
+      Has (L.sig R).kinds (CodeTy O R L) k w ∧
+      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k w v
+        (linkCT O (linkCd O R.program) R L) := by
+  simp only [capVarB, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨z, -, ⟨rfl, hz⟩, h⟩ := h
+  split at hz
+  swap
+  · cases hz
+  next T' hz' =>
+  cases tyBeq_eq _ _ hz
+  split at h
+  swap
+  · cases h
+  next x hx =>
+  split at h
+  swap
+  · cases h
+  next a k0 hc =>
+  split at h
+  swap
+  · cases h
+  next y ha =>
+  rw [beq_iff_eq] at h
+  subst h
+  obtain ⟨bsI, B0, hE⟩ := hL.env bs hbs
+  obtain ⟨w, -, h1, v, h2, h3⟩ := hE _ _ _ hc
+  rcases capAt_spec ha with ⟨rfl, rfl⟩ | ⟨n, rfl, rfl, rfl⟩
+  · have h3 := h3 (max B0 1) (le_max_left _ _)
+    simp only [fevalA, env_vars] at h3
+    exact ⟨v, w, hEnv _ _ hz' v h3, hV _ _ hz' v h3, h1, h2⟩
+  · cases h1 with
+    | @bv _ _ x hb =>
+      rw [vk_prim_eq h2 rfl] at h3
+      have h3 := unsigned_of h3 (max B0 1) (le_max_left _ _)
+      simp only [fevalA, env_vars] at h3
+      exact ⟨_, _, hEnv _ _ hz' _ h3, hV _ _ hz' _ h3, .sbv hb, _, rfl, rfl⟩
+
 /-- The guard of a lambda of the body of a function gives its definitions. -/
 theorem guard_defs {M : SmtModel} : ∀ {ds : List (SmtTerm × SmtTerm)},
     __smtx_model_eval M (ds.foldr (fun d g => .and (.eq d.1 d.2) g) (.Boolean true)) =
@@ -653,7 +711,8 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
   | n + 1, k, T, u, h0 => by
     unfold capTermB at h0
     simp only [Bool.or_eq_true (_ || _), Bool.or_eq_true] at h0
-    rcases h0 with ((h | h) | h) | h
+    rcases h0 with (((h | h) | h) | h) | h
+    · exact capVar_spec hL hbs hEnv hV h
     · split at h
       · next g =>
         simp only [Bool.and_eq_true] at h

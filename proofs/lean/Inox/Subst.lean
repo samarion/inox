@@ -113,23 +113,23 @@ def subOk (cs : List (Id × List Id)) : Expr → Bool
   | .FPIsSubnormal x0 => subOk cs x0
   | .Tuple x0 => subOkL cs x0
   | .TupleSelect x0 _ => subOk cs x0
-  | .FiniteSet _ _ => false
-  | .SetAdd _ _ => false
-  | .ElementOfSet _ _ => false
-  | .SubsetOf _ _ => false
-  | .SetIntersection _ _ => false
-  | .SetUnion _ _ => false
-  | .SetDifference _ _ => false
-  | .FiniteBag _ _ => false
-  | .BagAdd _ _ => false
-  | .MultiplicityInBag _ _ => false
-  | .BagIntersection _ _ => false
-  | .BagUnion _ _ => false
-  | .BagDifference _ _ => false
-  | .FiniteMap _ _ _ _ => false
-  | .MapApply _ _ => false
-  | .MapUpdated _ _ _ => false
-  | .MapMerge _ _ _ => false
+  | .FiniteSet x0 _ => subOkL cs x0
+  | .FiniteBag x0 _ => subOkE cs x0
+  | .FiniteMap x0 x1 _ _ => subOkE cs x0 && subOk cs x1
+  | .SetAdd x0 x1 => subOk cs x0 && subOk cs x1
+  | .ElementOfSet x0 x1 => subOk cs x0 && subOk cs x1
+  | .SubsetOf x0 x1 => subOk cs x0 && subOk cs x1
+  | .SetIntersection x0 x1 => subOk cs x0 && subOk cs x1
+  | .SetUnion x0 x1 => subOk cs x0 && subOk cs x1
+  | .SetDifference x0 x1 => subOk cs x0 && subOk cs x1
+  | .BagAdd x0 x1 => subOk cs x0 && subOk cs x1
+  | .MultiplicityInBag x0 x1 => subOk cs x0 && subOk cs x1
+  | .BagIntersection x0 x1 => subOk cs x0 && subOk cs x1
+  | .BagUnion x0 x1 => subOk cs x0 && subOk cs x1
+  | .BagDifference x0 x1 => subOk cs x0 && subOk cs x1
+  | .MapApply x0 x1 => subOk cs x0 && subOk cs x1
+  | .MapUpdated x0 x1 x2 => subOk cs x0 && subOk cs x1 && subOk cs x2
+  | .MapMerge x0 x1 x2 => subOk cs x0 && subOk cs x1 && subOk cs x2
   | _ => false
 /-- The proposition is a quantifier whose parameters are no name of `cs` nor any of their variables,
 of a body of `subOk` or another such quantifier. -/
@@ -140,6 +140,10 @@ def subOkP (cs : List (Id × List Id)) : Expr → Bool
 def subOkL (cs : List (Id × List Id)) : List Expr → Bool
   | [] => true
   | e :: es => subOk cs e && subOkL cs es
+/-- `subOk` of both expressions of each pair. -/
+def subOkE (cs : List (Id × List Id)) : List ExprPair → Bool
+  | [] => true
+  | .ExprPair a b :: es => subOk cs a && subOk cs b && subOkE cs es
 end
 
 mutual
@@ -220,11 +224,32 @@ def substC (cs : List (Id × List Id)) : Expr → Expr
   | .FPIsSubnormal x0 => .FPIsSubnormal (substC cs x0)
   | .Tuple x0 => .Tuple (substCL cs x0)
   | .TupleSelect x0 y0 => .TupleSelect (substC cs x0) y0
+  | .FiniteSet x0 y1 => .FiniteSet (substCL cs x0) y1
+  | .FiniteBag x0 y1 => .FiniteBag (substCE cs x0) y1
+  | .FiniteMap x0 x1 y2 y3 => .FiniteMap (substCE cs x0) (substC cs x1) y2 y3
+  | .SetAdd x0 x1 => .SetAdd (substC cs x0) (substC cs x1)
+  | .ElementOfSet x0 x1 => .ElementOfSet (substC cs x0) (substC cs x1)
+  | .SubsetOf x0 x1 => .SubsetOf (substC cs x0) (substC cs x1)
+  | .SetIntersection x0 x1 => .SetIntersection (substC cs x0) (substC cs x1)
+  | .SetUnion x0 x1 => .SetUnion (substC cs x0) (substC cs x1)
+  | .SetDifference x0 x1 => .SetDifference (substC cs x0) (substC cs x1)
+  | .BagAdd x0 x1 => .BagAdd (substC cs x0) (substC cs x1)
+  | .MultiplicityInBag x0 x1 => .MultiplicityInBag (substC cs x0) (substC cs x1)
+  | .BagIntersection x0 x1 => .BagIntersection (substC cs x0) (substC cs x1)
+  | .BagUnion x0 x1 => .BagUnion (substC cs x0) (substC cs x1)
+  | .BagDifference x0 x1 => .BagDifference (substC cs x0) (substC cs x1)
+  | .MapApply x0 x1 => .MapApply (substC cs x0) (substC cs x1)
+  | .MapUpdated x0 x1 x2 => .MapUpdated (substC cs x0) (substC cs x1) (substC cs x2)
+  | .MapMerge x0 x1 x2 => .MapMerge (substC cs x0) (substC cs x1) (substC cs x2)
   | e => e
 /-- `substC` of each expression. -/
 def substCL (cs : List (Id × List Id)) : List Expr → List Expr
   | [] => []
   | e :: es => substC cs e :: substCL cs es
+/-- `substC` of both expressions of each pair. -/
+def substCE (cs : List (Id × List Id)) : List ExprPair → List ExprPair
+  | [] => []
+  | .ExprPair a b :: es => .ExprPair (substC cs a) (substC cs b) :: substCE cs es
 end
 
 theorem subOkL_mem {cs : List (Id × List Id)} : ∀ {es : List Expr} {a : Expr}, subOkL cs es = true →
@@ -337,6 +362,46 @@ theorem feq_string {env env' : Env} {e e' : Expr}
     feval_string G O P n env e = feval_string G O P n env' e' := by
   rw [feval_stringA, feval_stringA, h]
 
+theorem feq_set {env env' : Env} {e e' : Expr} (h : feval G O P n env e = feval G O P n env' e') :
+    feval_set G O P n env e = feval_set G O P n env' e' := by
+  rw [feval_setA, feval_setA, h]
+
+theorem feq_bag {env env' : Env} {e e' : Expr} (h : feval G O P n env e = feval G O P n env' e') :
+    feval_bag G O P n env e = feval_bag G O P n env' e' := by
+  rw [feval_bagA, feval_bagA, h]
+
+theorem subOkE_mem {cs : List (Id × List Id)} : ∀ {es : List ExprPair} {a b : Expr},
+    subOkE cs es = true → .ExprPair a b ∈ es → subOk cs a = true ∧ subOk cs b = true
+  | .ExprPair _ _ :: es, a, b, h, hm => by
+    simp only [subOkE, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hm with he | hm
+    · cases he; exact h.1
+    · exact subOkE_mem h.2 hm
+
+theorem feq_bag_entries {env env' : Env} {cs : List (Id × List Id)} :
+    ∀ {es : List ExprPair}, (∀ a b, .ExprPair a b ∈ es →
+        feval G O P n env a = feval G O P n env' (substC cs a) ∧
+        feval G O P n env b = feval G O P n env' (substC cs b)) → ∀ acc,
+      feval_bag_entries G O P n env acc es = feval_bag_entries G O P n env' acc (substCE cs es)
+  | [], _, acc => by rw [substCE, feval_bag_entriesA, feval_bag_entriesA]
+  | .ExprPair a b :: rest, h, acc => by
+    have ih := feq_bag_entries fun a b ha => h a b (List.mem_cons_of_mem _ ha)
+    rw [substCE, feval_bag_entriesA, feval_bag_entriesA, (h a b List.mem_cons_self).1,
+      feq_int (h a b List.mem_cons_self).2]
+    simp only [ih]
+
+theorem feq_map_entries {env env' : Env} {cs : List (Id × List Id)} :
+    ∀ {es : List ExprPair}, (∀ a b, .ExprPair a b ∈ es →
+        feval G O P n env a = feval G O P n env' (substC cs a) ∧
+        feval G O P n env b = feval G O P n env' (substC cs b)) → ∀ acc,
+      feval_map_entries G O P n env acc es = feval_map_entries G O P n env' acc (substCE cs es)
+  | [], _, acc => by rw [substCE, feval_map_entriesA, feval_map_entriesA]
+  | .ExprPair a b :: rest, h, acc => by
+    have ih := feq_map_entries fun a b ha => h a b (List.mem_cons_of_mem _ ha)
+    rw [substCE, feval_map_entriesA, feval_map_entriesA, (h a b List.mem_cons_self).1,
+      (h a b List.mem_cons_self).2]
+    simp only [ih]
+
 theorem feq_list {env env' : Env} {cs : List (Id × List Id)} :
     ∀ {es : List Expr}, (∀ a ∈ es, feval G O P n env a = feval G O P n env' (substC cs a)) →
       feval_list G O P n env es = feval_list G O P n env' (substCL cs es)
@@ -387,6 +452,10 @@ macro "subst_auto" : tactic => `(tactic| repeat' (first
   | rw [feq_int (ih _ (by omega) (by assumption) _ _ hv)]
   | rw [feq_rm (ih _ (by omega) (by assumption) _ _ hv)]
   | rw [feq_string (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_set (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_bag (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_bag_entries fun a b ha => hpair _ (by omega) (by assumption) a b ha]
+  | rw [feq_map_entries fun a b ha => hpair _ (by omega) (by assumption) a b ha]
   | rw [feq_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
       (subOkL_mem (by assumption) ha) _ _ hv]
   | rw [feq_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
@@ -451,6 +520,15 @@ theorem feval_substC_s (hO : O.Sound) {cs : List (Id × List Id)} : ∀ s, ∀ e
             cases b <;> simp only [subOkP, Bool.false_eq_true] at hb
             simp only [substC, fevalA, reduceCtorEq]
     have ih := fun e hs hsc tys vs hv => (ih0 e hs).1 hsc n hn tys vs hv
+    have hpair : ∀ es : List ExprPair, sizeOf es < s → subOkE cs es = true →
+        ∀ a b, .ExprPair a b ∈ es →
+        feval G O P n (.Env tys vs) a = feval G O P n (.Env tys vs) (substC cs a) ∧
+        feval G O P n (.Env tys vs) b = feval G O P n (.Env tys vs) (substC cs b) := by
+      intro es hes hok a b hm
+      have := List.sizeOf_lt_of_mem hm
+      simp only [ExprPair.ExprPair.sizeOf_spec] at this
+      have h := subOkE_mem hok hm
+      exact ⟨ih a (by omega) h.1 _ _ hv, ih b (by omega) h.2 _ _ hv⟩
     cases e
     case Variable x =>
       simp only [substC]
