@@ -646,14 +646,18 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         split at h
         · next hb => cases h; exact .letIn (ih hl) (ih hb)
         · split at h
-          · obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
-            exact .letLam hs (ih hb)
+          · split at h
+            · cases h
+            obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
+            exact .letSubst hs (ih hb)
           · cases h
       | none =>
         simp only [hl, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.bind_none] at h
         split at h
-        · obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
-          exact .letLam hs (ih hb)
+        · split at h
+          · cases h
+          obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
+          exact .letSubst hs (ih hb)
         · cases h
     case IntegerLiteral => obtain ⟨rfl, rfl⟩ := h; exact .int _
     case BooleanLiteral => obtain ⟨rfl, rfl⟩ := h; exact .bool _
@@ -1616,11 +1620,11 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           split at h
           · rename_i hc
             simp only [Bool.and_eq_true] at hc
-            obtain ⟨⟨hp, hb⟩, hfr⟩ := hc
+            obtain ⟨⟨⟨hd, hp⟩, hb⟩, hfr⟩ := hc
             obtain ⟨as, has, h⟩ := Option.map_eq_some_iff.mp h
             cases h
             cases paramsEq_eq hp; cases exprEq_eq _ _ _ hb
-            exact .lam hl (capArgs_spec has) (List.all_eq_true.mp hfr)
+            exact .lam hl (List.isEmpty_iff.mp hd) (capArgs_spec has) (List.all_eq_true.mp hfr)
           · cases h
         · cases h
       · cases h

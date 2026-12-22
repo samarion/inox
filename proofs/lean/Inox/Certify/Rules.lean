@@ -711,7 +711,8 @@ def coveredITExt (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (t
   Inox.Rules.equalityI r (eqIdsOf r) t ||
   Inox.Rules.factRulesWithB r Rf Rr typed Ra [] t ||
   tagI r te t ||
-  Inox.Rules.lamFactsB r (Inox.Rules.pathsI r) (Inox.Rules.callsI r) (dataOf r) (sigsR r) T t
+  Inox.Rules.lamFactsB r (Inox.Rules.pathsI r)
+    (Inox.Rules.callsLam r (dataOf r) (sigsR r) T.run) (dataOf r) (sigsR r) T t
 
 /-- The clauses that hold in the intended models of the query, whatever the facts: the typings of its
 variables and of the applications of function values that have values (`typedAppsX`), and what makes the values of its variables witnesses where the check of
@@ -747,11 +748,12 @@ def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
         (intendedX R r L) (lamTab R r L) · (teOf R r L))
 
 /-- `coveredITExt`, given what `coveredITX` reads from the certificate (`c`), what the rule
-recognizers read of it (`k`), whether its signatures are first-order (`fo`) and `eqIdsOf r`
-(`ids`). -/
+recognizers read of it (`k`), whether its signatures are first-order (`fo`), `eqIdsOf r` (`ids`)
+and the calls that evaluation goes through, also in the bodies of the lambdas of `T` (`Jl`). -/
 def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (fo : Bool) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool) (Ra : List AppRef)
-    (T : Inox.Rules.LamTab) (t : Term) (te : TagEnv := { plain := Rf.isEmpty }) : Bool :=
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term)
+    (te : TagEnv := { plain := Rf.isEmpty }) : Bool :=
   c.covers r t ||
   Inox.Rules.extraRulesBP k r t ||
   (fo && (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t)) ||
@@ -759,13 +761,14 @@ def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (fo : Boo
   Inox.Rules.equalityIP k ids t ||
   Inox.Rules.factRulesWithB r Rf Rr typed Ra [] t ||
   tagI r te t ||
-  Inox.Rules.lamFactsB r k.p k.J k.D k.S T t
+  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t
 
 theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (X : List SmtTerm) (T : Inox.Rules.LamTab) (t : Term)
     (te : TagEnv := { plain := Rf.isEmpty }) :
     coveredITExtWith (Inox.Rules.coverITX r Rf Rr typed Ra X) (Inox.Rules.ruleCtx r X)
-      (noFunSigsCheck (dataOf r) (sigsR r)) (eqIdsOf r) r Rf Rr typed Ra T t te =
+      (noFunSigsCheck (dataOf r) (sigsR r)) (eqIdsOf r) r Rf Rr typed Ra T
+      (Inox.Rules.callsLam r (dataOf r) (sigsR r) T.run) t te =
       coveredITExt r Rf Rr typed Ra X T t te := by
   simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt,
     ← Inox.Rules.extraRulesB_eq_P, ← Inox.Rules.bodyInstNI_eq_P r X,
@@ -786,7 +789,8 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let rc := Inox.Rules.ruleCtx r X
   let ids := eqIdsOf r
   let T := lamTab R r L
-  k X fun t => coveredITExtWith c rc fo ids r Rf Rr typed Ra T t (teOf R r L)
+  let Jl := Inox.Rules.callsLam r (dataOf r) (sigsR r) T.run
+  k X fun t => coveredITExtWith c rc fo ids r Rf Rr typed Ra T Jl t (teOf R r L)
 
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/
 def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=

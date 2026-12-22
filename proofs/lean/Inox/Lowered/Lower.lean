@@ -452,7 +452,8 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         let (a', ka) ← lower S lc n Γ a
         lower S lc n (bindCtx Γ x (some (a', ka))) b) <|>
       (match a with
-        | .Lambda _ _ => (Inox.Simplified.subst x a 1000 b).bind (lower S lc n Γ)
+        | .Lambda _ _ =>
+          if isLetsLam b then none else (Inox.Simplified.substL x a 1000 b).bind (lower S lc n Γ)
         | _ => none)
     | .IntegerLiteral i => some (.IntegerLiteral i, .int)
     | .BooleanLiteral b => some (.BooleanLiteral b, .bool)
@@ -991,7 +992,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
     | .Lambda ps b => match lc ps b with
       | some c => match S.lams c with
         | some (ps', b', k) =>
-          if paramsEq 1000 ps ps' && exprEq 1000 b b' && freeOk (.Lambda ps b) (S.lamArgs c) then
+          if (S.lamDefs c).isEmpty && paramsEq 1000 ps ps' && exprEq 1000 b b' && freeOk (.Lambda ps b) (S.lamArgs c) then
             (capArgs S c Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, k)
           else none
         | none => none

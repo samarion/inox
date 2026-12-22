@@ -17,6 +17,16 @@ open Inox.Semantics
 
 variable {O : Oracle} {P : Program}
 
+/-- The types of a context without their refinements. -/
+theorem ibVarTy_map_erase (x : Id) : ∀ Γ : List (Id × Ty),
+    ibVarTy (Γ.map fun p => (p.1, erase p.2)) x = (ibVarTy Γ x).map erase
+  | [] => rfl
+  | (y, U) :: Γ => by
+    simp only [List.map_cons, ibVarTy]
+    split
+    · rfl
+    · exact ibVarTy_map_erase x Γ
+
 /-- `Γ` has the types of the free variables of `e` that the environment `vs` binds, and of no other
 free variable. The variables that `e` reads have types in `Γ`, so they are bound; those that only
 the types in `e` mention needn't be. -/
