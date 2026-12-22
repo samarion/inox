@@ -470,4 +470,200 @@ theorem j_pair (hO : O.SoundRest) (hS : D.Stable P) {e : Expr} {T : ST} (hj : J 
 
 end
 
+/-! ## The variables of matching closures -/
+
+/-- The types that the variables paired with `y` have in `Γ`, all at once. -/
+def pairedT (Γ : List (Id × ST)) (y : Id) : List IdPair → Option ST
+  | [] => none
+  | .IdPair a b :: r => if b = y then
+      match look Γ a, pairedT Γ y r with
+      | some T, some U => some (.both T U)
+      | some T, none => some T
+      | none, o => o
+    else pairedT Γ y r
+
+theorem pairedT_proj {Γ : List (Id × ST)} {x y : Id} {T : ST} (hx : look Γ x = some T) :
+    ∀ {ps : List IdPair}, IdPair.IdPair x y ∈ ps → ∃ S, pairedT Γ y ps = some S ∧ S.Proj T
+  | .IdPair a b :: r, h => by
+    rw [pairedT]
+    rcases List.mem_cons.1 h with e | h
+    · cases e
+      simp only [ite_true, hx]
+      split
+      · next e _ => cases e; exact ⟨_, rfl, .left .refl⟩
+      · next e _ => cases e; exact ⟨_, rfl, .refl⟩
+      · next e => cases e
+    · obtain ⟨S, hS, hP⟩ := pairedT_proj hx h
+      split
+      · rw [hS]
+        split
+        · next e => cases e; exact ⟨_, rfl, .right hP⟩
+        · next e => cases e
+        · exact ⟨S, rfl, hP⟩
+      · exact ⟨S, hS, hP⟩
+
+/-- The context of a closure that matches one that has the context `Γ`, by the pairs `ps`. -/
+def pairedΓ (Γ : List (Id × ST)) (ps : List IdPair) : List IdPair → List (Id × ST)
+  | [] => []
+  | .IdPair _ b :: r => match pairedT Γ b ps with
+    | some S => (b, S) :: pairedΓ Γ ps r
+    | none => pairedΓ Γ ps r
+
+theorem look_pairedΓ {Γ : List (Id × ST)} {ps : List IdPair} {y : Id} {S : ST} :
+    ∀ {r : List IdPair}, look (pairedΓ Γ ps r) y = some S → pairedT Γ y ps = some S
+  | [], h => by simp [pairedΓ, look] at h
+  | .IdPair _ b :: r, h => by
+    rw [pairedΓ] at h
+    split at h
+    · next e =>
+      rw [look] at h
+      split at h
+      · next h1 => cases h; rw [h1]; exact e
+      · exact look_pairedΓ h
+    · exact look_pairedΓ h
+
+theorem pairedΓ_look {Γ : List (Id × ST)} {ps : List IdPair} {x y : Id} {S : ST}
+    (hS : pairedT Γ y ps = some S) :
+    ∀ {r : List IdPair}, IdPair.IdPair x y ∈ r → look (pairedΓ Γ ps r) y = some S
+  | .IdPair _ b :: r, h => by
+    rw [pairedΓ]
+    rcases List.mem_cons.1 h with e | h
+    · cases e; rw [hS]; simp [look]
+    · split
+      · next e =>
+        rw [look]
+        split
+        · next h1 => rw [← h1, hS] at e; cases e; rfl
+        · exact pairedΓ_look hS h
+      · exact pairedΓ_look hS h
+
+theorem ctxP_paired (Γ : List (Id × ST)) (ps : List IdPair) :
+    CtxP [] ps Γ (pairedΓ Γ ps ps) := by
+  intro x y qs hq hm T hT
+  simp only [pair_var, Option.some.injEq] at hq
+  subst hq
+  have hxy := hm _ List.mem_cons_self
+  obtain ⟨S, hS, hP⟩ := pairedT_proj hT hxy
+  exact ⟨S, pairedΓ_look hS hxy, hP⟩
+
+/-! ## Equivalent values are related to themselves alike -/
+
+/-- Equivalent values are representations alike, and satisfy the invariants alike. -/
+structure RespRep (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) : Prop where
+  rep : ∀ {f θ v w}, equiv_value v w = true → Rep f θ v → Rep f θ w
+  valid : ∀ {c θ xs ys}, equiv_values xs ys = true → Valid O P c θ xs → Valid O P c θ ys
+  /-- The representations are those of equivalences of the program. -/
+  sort : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f
+
+section
+variable {D : Rules} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
+  {Te : List TypeBinding → List TypeBinding → Prop}
+
+/-- A value that is related to another is related to itself. -/
+theorem r_left (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep O P Rep) (hr : ∀ tys, Te tys tys)
+    {T : ST} {a b : Value} (h : R D O P Rep Te T a b) : R D O P Rep Te T a a := by
+  induction h with
+  | sh h => exact .sh (alike_refl hO hL h.1)
+  | tup h1 h2 _ ih =>
+    refine .tup h1 h1 fun i T a b e1 e2 e3 => ?_
+    rw [e2] at e3; cases e3
+    have hi := (List.getElem?_eq_some_iff.1 e2).1
+    exact ih i T a _ e1 e2 (List.getElem?_eq_getElem (by omega))
+  | adt h0 h1 h2 h3 h4 _ v1 _ ih =>
+    refine .adt h0 h1 h2 h3 h3 (fun i T a b e1 e2 e3 => ?_) v1 v1
+    rw [e2] at e3; cases e3
+    have hi := (List.getElem?_eq_some_iff.1 e2).1
+    exact ih i T a _ e1 e2 (List.getElem?_eq_getElem (by omega))
+  | raw h0 h1 h2 h3 h4 _ ih =>
+    refine .raw h0 h1 h2 h3 h3 fun i T a b e1 e2 e3 => ?_
+    rw [e2] at e3; cases e3
+    have hi := (List.getElem?_eq_some_iff.1 e2).1
+    exact ih i T a _ e1 e2 (List.getElem?_eq_getElem (by omega))
+  | map l r h1 _ _ _ _ _ ih3 _ ih5 ih6 =>
+    exact .map id id h1 h1 (fun k v m => ih3 k v m) (fun k v m => ih3 k v m) ih5
+      fun k hk => ih6 k hk
+  | @clo ps b tys tys' vs vs' Ts U Γ τ hl hj _ hk _ _ _ _ ih =>
+    refine r_clo hl hj (hr tys) .refl ⟨CapR.refl (D := D) (O := O) (P := P) (Rep := Rep)
+      (Te := Te) |>.binds, fun x T v w hx hv hw => ?_⟩
+    rw [hv] at hw; cases hw
+    obtain ⟨w, hw⟩ := (bindR_of hk).lookup hv
+    exact ih x T v w hx hv hw
+  | @prop e tys tys' vs vs' Γ τ hj _ hk _ _ _ _ ih =>
+    refine r_prop hj (hr tys) .refl ⟨CapR.refl (D := D) (O := O) (P := P) (Rep := Rep)
+      (Te := Te) |>.binds, fun x T v w hx hv hw => ?_⟩
+    rw [hv] at hw; cases hw
+    obtain ⟨w, hw⟩ := (bindR_of hk).lookup hv
+    exact ih x T v w hx hv hw
+  | rep h =>
+    obtain ⟨c, hc⟩ := hs.sort h.1
+    exact .rep ⟨h.1, h.1, hL.refl c _ _ _ hc h.1⟩
+  | both _ _ iha ihb => exact .both iha ihb
+
+theorem values_at : ∀ {xs ys : List Value}, equiv_values xs ys = true → xs.length = ys.length ∧
+    ∀ (i : Nat) y, ys[i]? = some y → ∃ x, xs[i]? = some x ∧ equiv_value x y = true
+  | [], [], _ => ⟨rfl, fun i y h => by simp at h⟩
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+  | x :: xs, y :: ys, h => by
+    simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+    obtain ⟨h1, h2⟩ := values_at h.2
+    refine ⟨by simp [h1], fun i z hz => ?_⟩
+    cases i with
+    | zero => simp at hz; subst hz; exact ⟨x, rfl, h.1⟩
+    | succ i => simpa using h2 i z (by simpa using hz)
+
+theorem map_ev_mem : ∀ {xs ys : List MapEntry}, equiv_map xs ys = true →
+    ∀ k v, MapEntry.MapEntry k v ∈ ys → ∃ k' v', MapEntry.MapEntry k' v' ∈ xs ∧
+      equiv_value k' k = true ∧ equiv_value v' v = true
+  | [], [], _, _, _, h => by cases h
+  | [], .MapEntry _ _ :: _, h, _, _, _ => by simp at h
+  | .MapEntry _ _ :: _, [], h, _, _, _ => by simp at h
+  | .MapEntry a b :: xs, .MapEntry c d :: ys, h, k, v, hm => by
+    simp only [Equivalent.map_cons, Bool.and_eq_true] at h
+    rcases List.mem_cons.1 hm with e | hm
+    · cases e; exact ⟨a, b, .head _, h.1.1, h.1.2⟩
+    · obtain ⟨k', v', h1, h2⟩ := map_ev_mem h.2 k v hm
+      exact ⟨k', v', .tail _ h1, h2⟩
+
+theorem bag_ev_mem : ∀ {xs ys : List BagEntry}, equiv_bag xs ys = true →
+    ∀ k n, BagEntry.BagEntry k n ∈ ys → ∃ k', BagEntry.BagEntry k' n ∈ xs ∧
+      equiv_value k' k = true
+  | [], [], _, _, _, h => by cases h
+  | [], .BagEntry _ _ :: _, h, _, _, _ => by simp at h
+  | .BagEntry _ _ :: _, [], h, _, _, _ => by simp at h
+  | .BagEntry a n :: xs, .BagEntry c m :: ys, h, k, l, hm => by
+    simp only [Equivalent.bag_cons, Bool.and_eq_true, decide_eq_true_eq] at h
+    rcases List.mem_cons.1 hm with e | hm
+    · cases e; exact ⟨a, h.1.1 ▸ .head _, h.1.2⟩
+    · obtain ⟨k', h1, h2⟩ := bag_ev_mem h.2 k l hm
+      exact ⟨k', .tail _ h1, h2⟩
+
+section
+variable (hR : O.Respects)
+include hR
+
+theorem eqB_ev {a a' b b' : Value} (ha : equiv_value a a' = true) (hb : equiv_value b b' = true) :
+    eqB O P a b = eqB O P a' b' := by
+  have e : ∀ n, O.value_eq P n a b = O.value_eq P n a' b' := fun n =>
+    Equivalent.value_eq_eq hR ha hb
+  have e' : (fun n => O.value_eq P n a b) = fun n => O.value_eq P n a' b' := funext e
+  simp only [eqB, Veq]
+  exact decide_eq_decide.2 (by rw [e'])
+
+theorem mapGetB_ev {k d d' : Value} (hd : equiv_value d d' = true) :
+    ∀ {xs ys : List MapEntry}, equiv_map xs ys = true →
+      equiv_value (mapGetB (eqB O P) k d xs) (mapGetB (eqB O P) k d' ys) = true
+  | [], [], _ => hd
+  | [], .MapEntry _ _ :: _, h => by simp at h
+  | .MapEntry _ _ :: _, [], h => by simp at h
+  | .MapEntry a b :: xs, .MapEntry c e :: ys, h => by
+    simp only [Equivalent.map_cons, Bool.and_eq_true] at h
+    simp only [mapGetB, eqB_ev hR h.1.1 (Equivalent.eqv_refl k)]
+    split
+    · exact h.1.2
+    · exact mapGetB_ev hd h.2
+
+end
+end
+
 end Inox.Quotient
