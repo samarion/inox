@@ -93,7 +93,7 @@ the first of its name, and `sI` has no type parameters and no invariant. -/
 def nullaryOf (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id) (sI c' : Id) :
     Bool :=
   match (cs.filter fun ct => match ct with
-      | .Constructor c s _ => K c == some c' && s == sI).head? with
+      | .Constructor c s _ => K c [] == some c' && s == sI).head? with
   | some (.Constructor c _ _) => match lookup_ctor cs c, lookup_sort ss sI with
     | .Ok (.Constructor _cn s []), .Ok (.Sort _s0 [] none _eqo) => s == sI
     | _, _ => false

@@ -433,7 +433,8 @@ def ctorRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id
     List TRef :=
   match dataOfSort D s dd, lookup_sort ss sI with
   | some d, .Ok (.Sort _ tparams _ _) => match d.ctors[i]? with
-    | some (c', fs') => match cs.filter fun | .Constructor c s _ => K c == some c' && s == sI with
+    | some (c', fs') => match cs.filter fun | .Constructor c s _ =>
+          K c (erase_all (Intended.resolveA r.tenv args)) == some c' && s == sI with
       | [.Constructor _ _ fields] =>
         paramRefs (fun j => .Apply (.DtSel s dd i j) r.z) (fs'.map Prod.snd)
           (bind_types tparams args r.tenv) 0 [] (List.replicate fields.length .any) fields
@@ -962,7 +963,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
               obtain ⟨hd, rfl, rfl⟩ := dataOfSort_spec hds
               obtain ⟨c2, vs2, d2, i2, fs2, rfl, hc2, -, hvs⟩ := hasV_data hA
               obtain ⟨c, tps, vs, c1', tps', vs', c0, fields0, s1, tparams1, inv, eq, rfl, hwe,
-                hK, hlc, hls', -, hps, -⟩ := typed_unfold hO hTW hT
+                hK, hlc, hls', htps, hps, -⟩ := typed_unfold hO hTW hT
               cases hwe
               rw [hls] at hls'
               cases hls'
@@ -973,7 +974,9 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
               cases hcf
               obtain ⟨rfl, hmem⟩ := lookup_ctor_mem hlc
               have hin := (List.mem_filter (p := fun (x : Constructor) => match x with
-                | .Constructor c s _ => K c == some c' && s == sI)).mpr ⟨hmem, by simp [hK]⟩
+                | .Constructor c s _ =>
+                  K c (erase_all (Intended.resolveA tenv args)) == some c' && s == sI)).mpr
+                ⟨hmem, by simp [← hK, htps, Intended.soundRest_resolve_all_eq hO.toSoundRest, env_types]⟩
               rw [hcands] at hin
               simp only [List.mem_singleton, Constructor.Constructor.injEq] at hin
               obtain ⟨rfl, -, rfl⟩ := hin
