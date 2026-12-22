@@ -176,14 +176,15 @@ theorem waCheck_inBs : waCheck R r (L.withInBs bs) = waCheck R r L := by
   simp only [argC_inBs]
   rfl
 
-theorem laCheck_inBs : laCheck R r (L.withInBs bs) = laCheck R r L := by
+theorem laTy_inBs : (L.withInBs bs).laTy R = L.laTy R := by
   have h : (L.withInBs bs).capTy R = L.capTy R := by
     funext T; simp only [Link.capTy, argN_inBs]; rfl
-  have h' : (L.withInBs bs).laTy R = L.laTy R := by
-    funext x; unfold Link.laTy; simp only [h]; rfl
+  funext x; unfold Link.laTy; simp only [h]; rfl
+
+theorem laCheck_inBs : laCheck R r (L.withInBs bs) = laCheck R r L := by
   funext p
   unfold laCheck
-  simp only [h', wkeys_inBs]
+  simp only [laTy_inBs, wkeys_inBs]
   rfl
 
 theorem lamFree_inBs : lamFree R r (L.withInBs bs) = lamFree R r L := by

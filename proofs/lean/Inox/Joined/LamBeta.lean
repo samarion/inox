@@ -427,7 +427,7 @@ theorem exchange_up (hO : O.Sound) {t t' : Expr}
         · cases hfa
       · intro f hm
         cases List.mem_singleton.mp hm
-        exact ⟨fun m e w hle => (feval_mono_all hO hle e env).ok, hf⟩
+        exact ⟨fun m env' e w hle => (feval_mono_all hO hle e env').ok, hf⟩
     by_cases ht : ∃ k w, feval noGraph O P k env t = .Ok w
     · obtain ⟨k, w, hw⟩ := ht
       obtain ⟨m, hm⟩ := h k env w hw

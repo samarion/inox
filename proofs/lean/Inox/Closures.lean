@@ -2537,7 +2537,7 @@ theorem facts_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : 
   | kinded K x k => exact this
   | boolFn f => exact this
   | refines t t' =>
-    exact ⟨fun k e v hk => (Inox.FMono.feval_mono_all hO hk e env).ok,
+    exact ⟨fun k env' e v hk => (Inox.FMono.feval_mono_all hO hk e env').ok,
       fun k v hk => this.2 k v (Int.le_trans hnm hk)⟩
 
 theorem gholds_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {G : List (Id × Expr)}

@@ -2606,6 +2606,62 @@ def fnTCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   (L.lm.all (lamCheck R L) && L.lc.all (lcCheck R r L)) &&
     (r.fns.ords.isEmpty && (L.lf.all (lfCheck R r L) && L.lr.all (lrCheck R L)))
 
+section Refs
+variable (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding)
+  (u : List (Id × List Id × Id × Expr)) (f : List Id)
+
+/-! What a link assumes of the results of calls (`Link.ur`, `Link.rf`) and the solution that it
+carries (`Link.inBs`) don't matter for the checks of its lambdas. -/
+
+mutual
+theorem argN_refs : ∀ T : Ty, ({ L with ur := u, rf := f } : Link).argN R T = L.argN R T
+  | .RefinementType _ T _ => by simp only [Link.argN, argN_refs T]
+  | .TupleType Ts => by simp only [Link.argN, argNs_refs Ts]
+  | .SetType E => by simp only [Link.argN, argN_refs E]; rfl
+  | .MapType A B => by simp only [Link.argN, argN_refs B]; rfl
+  | .FunctionType _ _ | .ADTType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType
+  | .RealType | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
+  | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => by simp only [Link.argN]; rfl
+
+theorem argNs_refs : ∀ Ts : List Ty, ({ L with ur := u, rf := f } : Link).argNs R Ts = L.argNs R Ts
+  | [] => by simp only [Link.argNs]
+  | T :: Ts => by simp only [Link.argNs, argN_refs T, argNs_refs Ts]
+end
+
+theorem laTy_refs : ({ L with ur := u, rf := f } : Link).laTy R = L.laTy R := by
+  have h : ({ L with ur := u, rf := f } : Link).capTy R = L.capTy R := by
+    funext T; simp only [Link.capTy, argN_refs]; rfl
+  funext x; unfold Link.laTy; simp only [h]; rfl
+
+theorem laCheck_refs : laCheck R r { L with ur := u, rf := f } = laCheck R r L := by
+  funext p; unfold laCheck; simp only [laTy_refs]; rfl
+
+theorem lamCheck_inBs : lamCheck R (L.withInBs bs) = lamCheck R L := by
+  funext p; unfold lamCheck; simp only [Link.laCtx, laTy_inBs]; rfl
+
+theorem lamCheck_refs : lamCheck R { L with ur := u, rf := f } = lamCheck R L := by
+  funext p; unfold lamCheck; simp only [Link.laCtx, laTy_refs]; rfl
+
+theorem lcCheck_inBs : lcCheck R r (L.withInBs bs) = lcCheck R r L := by
+  funext p; unfold lcCheck; simp only [Link.laCtx, laTy_inBs, laCheck_inBs, wkeys_inBs]; rfl
+
+theorem lcCheck_refs : lcCheck R r { L with ur := u, rf := f } = lcCheck R r L := by
+  funext p; unfold lcCheck; simp only [Link.laCtx, laTy_refs, laCheck_refs]; rfl
+
+theorem lfCheck_inBs : lfCheck R r (L.withInBs bs) = lfCheck R r L := by
+  funext p; unfold lfCheck; simp only [Link.laCtx, laTy_inBs]; rfl
+
+theorem lfCheck_refs : lfCheck R r { L with ur := u, rf := f } = lfCheck R r L := by
+  funext p; unfold lfCheck; simp only [Link.laCtx, laTy_refs]; rfl
+
+theorem lrCheck_inBs : lrCheck R (L.withInBs bs) = lrCheck R L := by
+  funext p; unfold lrCheck; simp only [Link.laCtx, laTy_inBs]; rfl
+
+theorem lrCheck_refs : lrCheck R { L with ur := u, rf := f } = lrCheck R L := by
+  funext p; unfold lrCheck; simp only [Link.laCtx, laTy_refs]; rfl
+
+end Refs
+
 /-- The types of the graphs that the link applies typed function variables through (`fnT`): the
 graph `h` gives values of type `B` when it is the graph of the applications of a function
 variable whose results the query has as values of `B` (`Link.fitsAt`). The typing of function values that the
@@ -13291,7 +13347,8 @@ theorem kept_tuple {K : CMap} {C : Codes} {Cd : Id → Value → Prop} {CT : DCo
     simp only [List.all_cons, Bool.and_eq_true] at hT
     obtain ⟨h1, h2⟩ := ih hT.2
     simp only [argKs, argK_kept hT.1, VKs]
-    exact ⟨.tupleCons (kept_has hv) h1, vk_primLike (primK_primLike T) (kept_has hv), h2⟩
+    have hh : Has K.kinds Cd (primK T) v := kept_has hv
+    exact ⟨.tupleCons hh h1, vk_primLike (primK_primLike T) hh, h2⟩
 
 /-- A value of the kind of a variable that a lambda captures relates to its lowering at this kind:
 it has no function values in it. -/
@@ -13533,18 +13590,18 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {bs :
           Bool.false_eq_true, ite_false]
       rw [hlw]
       simp only [lowerT] at hr ⊢
+      clear hlw hA hwq hct hT hw
+      generalize lowerTs R.ctors R.sorts cd (L.sig R).ctors Ts vs = ws at hr ⊢
       cases hr with
       | tuple hr =>
         congr 1
-        clear hlw hA hwq hct hT hw
-        generalize lowerTs R.ctors R.sorts cd (L.sig R).ctors Ts vs = ws at hr
         induction hvs generalizing ws with
         | nil => cases hr; rfl
         | cons hv _ ih =>
           simp only [List.all_cons, Bool.and_eq_true] at hTs
           cases hr with
           | cons h1 h2 => rw [ih hTs.2 _ h2, any_prim (vk_any_of_vr (CT := (linkCT O cd R L)) h1) (witV0_prim hv)]
-      | prim hp => simp [IsPrim] at hp
+      | prim _ => rfl
     | none =>
       refine ⟨Ts.map dflt, ?_, tup_dflt (List.all_eq_true.mp hTs)⟩
       have hlw := laVal.eq_def cd R r L bs AW' q
@@ -13638,7 +13695,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
           obtain ⟨vs, hv, hvs⟩ := laVal_tuple (bs := bs) hAWv hAWw (hwit q hq) hψq hpq hng hT hco
           rw [hv] at hl
           rw [hT, hv]
-          exact ⟨.TupleV vs, hl, kept_tuple hco hvs⟩
+          exact ⟨.TupleV vs, hl, kept_tuple (K := (L.sig R).cmap) hco hvs⟩
         · cases hco
       split at hco
       swap
@@ -14280,23 +14337,28 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     have h := hfnT
     simp only [fnTCheck, Bool.and_eq_true, List.all_eq_true] at h
     have h' := h.1.1 p (hLlm ▸ hp)
-    obtain ⟨c0, ps0, b0, h0⟩ := p
-    simp only [lamCheck] at h' ⊢
-    rw [hLfnT, hLap, hLla] at h'
-    rcases hLL with rfl | rfl <;> exact h'
+    rcases hLL with rfl | rfl
+    · exact (congrFun ((lamCheck_inBs R _ bs).trans (lamCheck_refs R L0 [] L0.rf)) p).trans h'
+    · exact (congrFun ((lamCheck_inBs R _ bs).trans (lamCheck_refs R L0 _ _)) p).trans h'
   -- the lambdas whose closures' codes the link names by constants
   have hlcc : ∀ p ∈ L.lc, lcCheck R r L p = true := by
     intro p hp
     have h := hfnT
     simp only [fnTCheck, Bool.and_eq_true, List.all_eq_true] at h
     have h' := h.1.2 p (hLlc ▸ hp)
-    rcases hLL with rfl | rfl <;> exact h'
+    rcases hLL with rfl | rfl
+    · exact (congrFun ((lcCheck_inBs R r _ bs).trans (lcCheck_refs R r L0 [] L0.rf)) p).trans h'
+    · exact (congrFun ((lcCheck_inBs R r _ bs).trans (lcCheck_refs R r L0 _ _)) p).trans h'
   -- the lambdas that the certificate lifts to functions of the query
   have hlfc : ∀ p ∈ L.lf, lfCheck R r L p = true := by
     intro p hp
     have h := hfnT
     simp only [fnTCheck, Bool.and_eq_true, List.all_eq_true] at h
-    rcases hLL with rfl | rfl <;> exact h.2.2.1 p hp
+    rcases hLL with rfl | rfl
+    · exact (congrFun ((lfCheck_inBs R r _ bs).trans (lfCheck_refs R r L0 [] L0.rf)) p).trans
+        (h.2.2.1 p hp)
+    · exact (congrFun ((lfCheck_inBs R r _ bs).trans (lfCheck_refs R r L0 _ _)) p).trans
+        (h.2.2.1 p hp)
   have hGsome : ∀ g', appGraph cd O R L (codesT O R.program cd) (dataOf r) g' ≠ none →
       L.own g' = false →
       (∃ x, (x, g') ∈ L.ψ) ∨ (∃ x, (x, g') ∈ L.ψr) ∨ (∃ f, (f, g') ∈ L.υ) ∨
@@ -14973,15 +15035,18 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have h := hfnT
       simp only [fnTCheck, Bool.and_eq_true, List.all_eq_true] at h
       have h' := h.1.1 p (hLlm ▸ hp)
-      obtain ⟨c0, ps0, b0, h0⟩ := p
-      simp only [lamCheck] at h' ⊢
-      rw [hLfnT, hLap, hLla] at h'
-      rcases hLL with rfl | rfl <;> exact h'
+      rcases hLL with rfl | rfl
+      · exact (congrFun ((lamCheck_inBs R _ bs).trans (lamCheck_refs R L0 [] L0.rf)) p).trans h'
+      · exact (congrFun ((lamCheck_inBs R _ bs).trans (lamCheck_refs R L0 _ _)) p).trans h'
     -- the lambdas that are those of their constants up to the names of the variables they bind
     have hlrc : ∀ p ∈ L.lr, lrCheck R L p = true := by
       have h := hfnT
       simp only [fnTCheck, Bool.and_eq_true, List.all_eq_true] at h
-      rcases hLL with rfl | rfl <;> exact h.2.2.2
+      rcases hLL with rfl | rfl
+      · exact fun p hp =>
+          (congrFun ((lrCheck_inBs R _ bs).trans (lrCheck_refs R L0 [] L0.rf)) p).trans (h.2.2.2 p hp)
+      · exact fun p hp =>
+          (congrFun ((lrCheck_inBs R _ bs).trans (lrCheck_refs R L0 _ _)) p).trans (h.2.2.2 p hp)
     have hLams : ∀ c ps0 b0 k, (L.sig R).lams c = some (ps0, b0, k) →
         letsIn ps0 ((L.sig R).lamDefs c) = true ∧ ∀ vs ws,
         List.Forall₂ (fun p v => ∃ w, lookup_var vs p.1 = .Ok w ∧
@@ -17087,6 +17152,29 @@ theorem argNs_interps (L : Link) : ∀ Ts : List Ty,
 end
 theorem argC_interps (L : Link) : L.argC { R with interps := is } = L.argC R := by
   funext T; simp only [Link.argC, argN_interps]
+theorem laTy_interps (L : Link) : L.laTy { R with interps := is } = L.laTy R := by
+  have h : L.capTy { R with interps := is } = L.capTy R := by
+    funext T; simp only [Link.capTy, argN_interps]; rfl
+  funext x; unfold Link.laTy; simp only [h]; rfl
+
+theorem laCheck_interps (r : TermSteps) (L : Link) : laCheck { R with interps := is } r L = laCheck R r L := by
+  funext p; unfold laCheck; simp only [laTy_interps]; rfl
+
+theorem lamFree_interps (r : TermSteps) (L : Link) : lamFree { R with interps := is } r L = lamFree R r L := by
+  funext p; unfold lamFree; simp only [laCheck_interps]; rfl
+
+theorem lamCheck_interps (L : Link) : lamCheck { R with interps := is } L = lamCheck R L := by
+  funext p; unfold lamCheck; simp only [Link.laCtx, laTy_interps]; rfl
+
+theorem lrCheck_interps (L : Link) : lrCheck { R with interps := is } L = lrCheck R L := by
+  funext p; unfold lrCheck; simp only [Link.laCtx, laTy_interps]; rfl
+
+theorem lcCheck_interps (r : TermSteps) (L : Link) : lcCheck { R with interps := is } r L = lcCheck R r L := by
+  funext p; unfold lcCheck; simp only [Link.laCtx, laTy_interps, laCheck_interps]; rfl
+
+theorem lfCheck_interps (r : TermSteps) (L : Link) : lfCheck { R with interps := is } r L = lfCheck R r L := by
+  funext p; unfold lfCheck; simp only [Link.laCtx, laTy_interps]; rfl
+
 theorem app_interps (r : TermSteps) (L : Link) (x g : Id) :
     appCheckL { R with interps := is } r L x g = appCheckL R r L x g := by
   unfold appCheckL appCheckT appCheck
@@ -17275,7 +17363,7 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
     fb_interps, final_interps, heldFacts_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps, typedAsmsOk_interps, strippedOk_interps,
     lowerOk_interps, lowerOkW_interps, plowOk_interps, lowM_interps,
-    rapp_interps, gt_interps, wa_interps]
+    rapp_interps, gt_interps, wa_interps, lamFree_interps]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 
@@ -17335,6 +17423,8 @@ theorem appRefsOf_interps (R : InputRead) (is : List Interpretation) (r : TermSt
 
 theorem fnTCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     fnTCheck { R with interps := is } r L = fnTCheck R r L := by
+  simp only [fnTCheck, lamCheck_interps, lcCheck_interps, lfCheck_interps,
+    lrCheck_interps]
   rfl
 
 end Inox.Joined

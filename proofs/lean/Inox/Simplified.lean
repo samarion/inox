@@ -253,8 +253,8 @@ def Fact.Holds (fuel : Int) (env : Env) (f : Fact) (A : Asm := asmC noGraph O P)
         ∃ s' fs, lookup_ctor (ctorsOf P) c = .Ok (.Constructor c s' fs)
   | .boolFn f => ∀ n tps tenv vs v, fcallA A noGraph O P n f tps tenv vs = .Ok v →
       ∃ b, v = .BoolV b
-  | .refines t t' => (∀ m e v, fuel ≤ m → fevalA A noGraph O P fuel env e = .Ok v →
-        fevalA A noGraph O P m env e = .Ok v) ∧
+  | .refines t t' => (∀ m env' e v, fuel ≤ m → fevalA A noGraph O P fuel env' e = .Ok v →
+        fevalA A noGraph O P m env' e = .Ok v) ∧
       ∀ m v, fuel ≤ m → fevalA A noGraph O P m env t = .Ok v → fevalA A noGraph O P m env t' = .Ok v
 
 /-- `t'` refines `t` under the facts `Fs`: in every environment where the facts hold, wherever
@@ -1981,12 +1981,11 @@ theorem keep_hold (hA : Inox.FLocal.ALocal As) {fuel : Int} {env : Env} {x : Id}
     exact ⟨u, hl hy h1, (letAvoids_eval hA hvv h).trans h2⟩
   case refines t t' =>
     obtain ⟨⟨h1, h2⟩, rfl⟩ := h
-    refine ⟨fun m e w hle => ?_, fun m w hle hw => ?_⟩
-    · exact hf.1 m e w hle
-    · have hvv' := hf.1 m v vv hle hvv
-      rw [letAvoids_eval hA hvv' h1] at hw
-      rw [letAvoids_eval hA hvv' h2]
-      exact hf.2 m w hle hw
+    refine ⟨hf.1, fun m w hle hw => ?_⟩
+    have hvv' := hf.1 m env v vv hle hvv
+    rw [letAvoids_eval hA hvv' h1] at hw
+    rw [letAvoids_eval hA hvv' h2]
+    exact hf.2 m w hle hw
   case prim y => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case typed y T => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case kinded K y k => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
@@ -2334,7 +2333,7 @@ theorem rewriteAt_equiv (hO : O.Sound) (hA : Inox.FLocal.ALocal As) {r : List Fa
     · next ps b c =>
       split at h
       · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact equiv_EqLam hO (rewriteAt_equiv hO (fun Fs t t' h => hr Fs t t' (filter_some h).1)
+        exact equiv_EqLam hO (rewriteAt_equiv hO hA (fun Fs t t' h => hr Fs t t' (filter_some h).1)
           _ _ _ _ hb)
       · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
@@ -2649,7 +2648,7 @@ theorem rewriteAt_refines (hO : O.Sound) (hA : Inox.FLocal.ALocal As) {r : List 
     · next ps b c =>
       split at h
       · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refines_of_equiv (equiv_EqLam hO (rewriteAt_equiv hO
+        exact refines_of_equiv (equiv_EqLam hO (rewriteAt_equiv hO hA
           (fun Fs t t' h => hq Fs t t' (filter_some h).1 (filter_some h).2) _ _ _ _ hb))
       · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         exact refines_Equals_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
@@ -5049,7 +5048,8 @@ def stepsApply (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) :
 
 /-- The steps that hold refine the expression that they start from. -/
 theorem stepsApply_refines {As : Asm} {O : Oracle} {P : Program} {cs : List Constructor}
-    {ss : List ADTSort} (hO : O.Sound) (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft)
+    {ss : List ADTSort} (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
+    (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft)
     (Fs : List Fact) :
     ∀ (steps : List Step) (e e' : Expr), stepsApply cs ss Fs steps e = some e' →
       Refines (A := As) O P Fs e e'
@@ -5057,8 +5057,8 @@ theorem stepsApply_refines {As : Asm} {O : Oracle} {P : Program} {cs : List Cons
   | s :: steps, e, e', h => by
     simp only [stepsApply, Option.bind_eq_some_iff] at h
     obtain ⟨e1, h1, h2⟩ := h
-    refine refines_trans (rewriteAt_refines hO ?_ ?_ Fs s.pos e e1 h1)
-      (stepsApply_refines hO hP Fs steps e1 e' h2)
+    refine refines_trans (rewriteAt_refines hO hA ?_ ?_ Fs s.pos e e1 h1)
+      (stepsApply_refines hO hA hP Fs steps e1 e' h2)
     · intro Fs t t' ht
       split at ht
       · next hc => cases ht; exact ruleCheck_refines hO hP hc
