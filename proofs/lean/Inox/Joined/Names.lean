@@ -1621,6 +1621,29 @@ def gfInfo (R : InputRead) (f : Id) : Option (Id × List Ty × Ty) :=
     else none
   | _ => none
 
+/-- `i` is the name of the instance of the sort `s` at the type arguments `Us`. -/
+def Link.instIs (L : Link) (R : InputRead) (i s : Id) (Us : List Ty) : Bool :=
+  L.nm s (erase_all Us) == i && L.srt i == s && tysEqB (erase_all Us) (L.instTargs R i)
+
+theorem instIs_spec {L : Link} {R : InputRead} {i s : Id} {Us : List Ty}
+    (h : L.instIs R i s Us = true) :
+    L.nm s (erase_all Us) = i ∧ L.srt i = s ∧ erase_all Us = L.instTargs R i := by
+  simp only [Link.instIs, Bool.and_eq_true, beq_iff_eq] at h
+  exact ⟨h.1.1, h.1.2, tysEqB_eq h.2⟩
+
+/-- The instance of `dataKind` of the sort `s` at the type arguments `Us`. -/
+def Link.dataArg (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : Option Id :=
+  let i := L.nm s (erase_all Us)
+  if L.dataKind R i && L.instIs R i s Us then some i else none
+
+theorem dataArg_spec {L : Link} {R : InputRead} {i s : Id} {Us : List Ty}
+    (h : L.dataArg R s Us = some i) : L.dataKind R i = true ∧ L.instIs R i s Us = true := by
+  unfold Link.dataArg at h
+  simp only at h
+  split at h
+  · next hc => cases h; simpa using hc
+  · cases h
+
 /-- The name of the instance of the function `f` that calls at the type arguments `o` are lowered
 at, or of the function where they are lowered alike whatever their type arguments are (`none`). -/
 def Link.nameAt (L : Link) (f : Id) : Option (List Ty) → Option Id
@@ -1679,7 +1702,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   fieldKinds i f := R.ctors.findSome? fun
     | .Constructor _ s fs => if s != L.srt i then none else
       ((L.instFields R i fs).find? (paramName · == f)).map (L.fieldKind R i)
-  dsorts s := L.dataKind R s
+  dsorts s θ := (L.dataArg R s θ).isSome
   dtargs s := L.instTargs R s
   instOf := L.nm
   insts x := R.ctors.flatMap fun
@@ -1879,29 +1902,6 @@ def Link.fnSort (L : Link) (R : InputRead) (i : Id) : Bool :=
             match L.fieldFnTy R (L.fieldKey i f) with
             | some U => tyEq 100 U (fnFieldTy (L.instArrow R i T))
             | none => false
-
-/-- `i` is the name of the instance of the sort `s` at the type arguments `Us`. -/
-def Link.instIs (L : Link) (R : InputRead) (i s : Id) (Us : List Ty) : Bool :=
-  L.nm s (erase_all Us) == i && L.srt i == s && tysEqB (erase_all Us) (L.instTargs R i)
-
-theorem instIs_spec {L : Link} {R : InputRead} {i s : Id} {Us : List Ty}
-    (h : L.instIs R i s Us = true) :
-    L.nm s (erase_all Us) = i ∧ L.srt i = s ∧ erase_all Us = L.instTargs R i := by
-  simp only [Link.instIs, Bool.and_eq_true, beq_iff_eq] at h
-  exact ⟨h.1.1, h.1.2, tysEqB_eq h.2⟩
-
-/-- The instance of `dataKind` of the sort `s` at the type arguments `Us`. -/
-def Link.dataArg (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : Option Id :=
-  let i := L.nm s (erase_all Us)
-  if L.dataKind R i && L.instIs R i s Us then some i else none
-
-theorem dataArg_spec {L : Link} {R : InputRead} {i s : Id} {Us : List Ty}
-    (h : L.dataArg R s Us = some i) : L.dataKind R i = true ∧ L.instIs R i s Us = true := by
-  unfold Link.dataArg at h
-  simp only at h
-  split at h
-  · next hc => cases h; simpa using hc
-  · cases h
 
 mutual
 /-- The kind of a component of a variable of a type of tuples: the integers, the Booleans and

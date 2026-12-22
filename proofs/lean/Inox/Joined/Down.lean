@@ -1620,9 +1620,9 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
     (hS0 : S.tenv = []) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
       Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
-    (hDK : ∀ s tps E v, S.dsorts s = true → erase_all tps = S.dtargs s → closedTys tps = true →
+    (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
-      Has S.kinds Cd (.data s) v ∧ has_closure v = false)
+      Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ has_closure v = false)
     (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps S.held)
     (hGFs : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) → call O Ps true fuel f tps tenv vs = .Ok v →

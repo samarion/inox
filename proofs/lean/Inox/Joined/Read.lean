@@ -1089,20 +1089,17 @@ theorem kindEq_eq {a b : LK} (h : kindEq a b = true) : a = b := by
   split at h <;> simp_all
 
 /-- `F` gives the field `p` the datatype `s` and its kind. -/
-def fieldKindOk (F : Id → Option (Id × LK)) (K : Param → LK) (s : Id) (p : Param) : Bool :=
+def fieldKindOk (F : Id → Option LK) (K : Param → LK) (p : Param) : Bool :=
   match F (paramName p) with
-  | some (s', k) => s' == s && kindEq k (K p)
+  | some k => kindEq k (K p)
   | none => false
 
-theorem fieldKindOk_eq {F : Id → Option (Id × LK)} {K : Param → LK} {s : Id} {p : Param}
-    (h : fieldKindOk F K s p = true) : F (paramName p) = some (s, K p) := by
+theorem fieldKindOk_eq {F : Id → Option LK} {K : Param → LK} {p : Param}
+    (h : fieldKindOk F K p = true) : F (paramName p) = some (K p) := by
   unfold fieldKindOk at h
   split at h
-  · next s' k he =>
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    rw [he, h.1, kindEq_eq h.2]
+  · next k he => rw [he, kindEq_eq h]
   · cases h
-
 
 /-- The input: its functions, with the kinds of their parameters and of their results, its
 constraints, its variables and whether it may compare functions. -/
