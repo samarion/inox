@@ -23,16 +23,26 @@ namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge
 
 /-- The types of the check: `sh S` is of the values of a shape, which the program compares, `adt`
-of the values of a sort without an equivalence at type arguments, `rep f θ` of the
-representations that the equivalence `f` compares. -/
+of the values of a sort without an equivalence at type arguments, `raw` of these values where their
+own invariant may not hold, as the argument of the invariant itself, `rep f θ` of the
+representations that the equivalence `f` compares, `both T U` of the values that have both types: one
+variable may stand for two that closures equivalent to its own capture. -/
 inductive ST : Type where
   | sh (S : Shape)
   | tup (Ts : List ST)
   | adt (s : Id) (θ : List Ty)
+  | raw (s : Id) (θ : List Ty)
   | map (K : Shape) (V : ST)
   | fn (Ts : List ST) (U : ST)
   | prop
   | rep (f : Id) (θ : List Ty)
+  | both (T U : ST)
+
+/-- The values of the type `T` have the type `U`, as one of those that `T` names. -/
+inductive ST.Proj : ST → ST → Prop where
+  | refl {T : ST} : T.Proj T
+  | left {T U V : ST} : T.Proj V → (ST.both T U).Proj V
+  | right {T U V : ST} : U.Proj V → (ST.both T U).Proj V
 
 abbrev ST.int : ST := .sh (.base .int)
 abbrev ST.bool : ST := .sh (.base .bool)
@@ -44,7 +54,8 @@ def ST.Truthy (T : ST) : Prop := T = .bool ∨ T = .prop
 (`F`) and as types (`FT`), the types of the representations of an equivalence (`RepT`), the types
 of the functions whose bodies are checked (`Body`) and of those that satisfy a law (`Law`), in the
 type environments of their bodies, the constructors that satisfy the law of an equivalence on their
-fields (`CLaw`), the types of the uninterpreted functions at resolved type arguments (`Int`), those
+fields (`CLaw`), the constructors that the checked code builds values with, whose invariants are
+answered (`Con`), the types of the uninterpreted functions at resolved type arguments (`Int`), those
 of the parameters of quantifiers (`Bnd`), the types whose extensional
 equality can be asked (`Ext`), and those of the variables that closures and propositions capture
 (`Cap`). -/
@@ -55,6 +66,7 @@ structure Rules where
   Body : Id → List TypeBinding → List ST → ST → Prop
   Law : Id → List TypeBinding → List ST → ST → Prop
   CLaw : Id → List Ty → Id → List ST → Prop
+  Con : Id → List Ty → Prop
   Int : Id → List Ty → List ST → ST → Prop
   Bnd : List TypeBinding → List (Id × ST) → List Param → List ST → Prop
   Ext : ST → Prop
@@ -72,14 +84,6 @@ def look : List (Id × ST) → Id → Option ST
 /-- The functions of a program. -/
 def funs : Program → List FunDef
   | .Program fs _ _ _ _ _ => fs
-
-/-- The constructors of a program. -/
-def ctors : Program → List Constructor
-  | .Program _ cs _ _ _ _ => cs
-
-/-- The sorts of a program. -/
-def sorts : Program → List ADTSort
-  | .Program _ _ ss _ _ _ => ss
 
 /-- The type of the field `sel` among fields of types `Ts`. -/
 def fieldT : List Param → List ST → Id → Option ST
@@ -112,18 +116,15 @@ def InvOk (tys : List TypeBinding) (c : Id) (tps : List Ty) (T : ST) : Prop :=
     lookup_sort (sorts P) s = .Ok (.Sort n tparams (some inv) eq) →
       ∃ U, SigAt D P tys inv tps [T] U ∧ U.Truthy
 
-/-- The type arguments of a value, resolved in a type environment. -/
-def tag (tys : List TypeBinding) (tps : List Ty) : List Ty := erase_all (O.resolve_all tys tps)
-
 /-- The free variables of `e` have types in the context that closures and propositions may
 capture. -/
 def Captures (Γ : List (Id × ST)) (e : Expr) : Prop :=
-  ∀ x, occurs_free x e = true → ∃ T, look Γ x = some T ∧ D.Cap T
+  ∀ x, occurs_free x e = true → ∃ T U, look Γ x = some T ∧ T.Proj U ∧ D.Cap U
 
 /-- The expression has the type, in the type environment `tys` and a context: see the
 introduction. -/
 inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop where
-  | var {Γ x T} : look Γ x = some T → J tys Γ (.Variable x) T
+  | var {Γ x T U} : look Γ x = some T → T.Proj U → J tys Γ (.Variable x) U
   | lit {Γ e k} : litKind e = some k → J tys Γ e (.sh (.base k))
   | err {Γ T} : J tys Γ .Error T
   | let_ {Γ x a b T U} : J tys Γ a T → J tys ((x, T) :: Γ) b U → J tys Γ (.Let x a b) U
@@ -151,10 +152,12 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   -- values of the sorts without an equivalence
   | ctor {Γ c tps es s Ts} : ctorSort P c = some s → sort_equality P c = none →
       D.FT c (tag O tys tps) = some Ts → es.length = Ts.length →
-      (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → InvOk D P tys c tps (.adt s (tag O tys tps)) →
+      (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → D.Con c (tag O tys tps) →
+      InvOk D P tys c tps (.raw s (tag O tys tps)) →
       J tys Γ (.ADT c tps es) (.adt s (tag O tys tps))
-  | isCtor {Γ e s θ c} : J tys Γ e (.adt s θ) → J tys Γ (.IsConstructor e c) .bool
-  | field {Γ e s θ sel T} : J tys Γ e (.adt s θ) →
+  | adtW {Γ e s θ} : J tys Γ e (.adt s θ) → J tys Γ e (.raw s θ)
+  | isCtor {Γ e s θ c} : J tys Γ e (.raw s θ) → J tys Γ (.IsConstructor e c) .bool
+  | field {Γ e s θ sel T} : J tys Γ e (.raw s θ) →
       (∀ c k fs Ts U, ctorSort P c = some s → lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
         D.FT c θ = some Ts → fieldT fs Ts sel = some U → U = T) → J tys Γ (.ADTSelector e sel) T
   | adtS {Γ e s θ} : J tys Γ e (.adt s θ) → CmpSort D P s θ → J tys Γ e (.sh (.adt s θ))
@@ -250,7 +253,11 @@ inductive R : ST → Value → Value → Prop where
   | adt {s c θ Ts xs ys} : ctorSort P c = some s → sort_equality P c = none → D.FT c θ = some Ts →
       xs.length = Ts.length → ys.length = Ts.length →
       (∀ (i : Nat) T a b, Ts[i]? = some T → xs[i]? = some a → ys[i]? = some b → R T a b) →
-      R (.adt s θ) (.ADTV c θ xs) (.ADTV c θ ys)
+      Valid O P c θ xs → Valid O P c θ ys → R (.adt s θ) (.ADTV c θ xs) (.ADTV c θ ys)
+  | raw {s c θ Ts xs ys} : ctorSort P c = some s → sort_equality P c = none → D.FT c θ = some Ts →
+      xs.length = Ts.length → ys.length = Ts.length →
+      (∀ (i : Nat) T a b, Ts[i]? = some T → xs[i]? = some a → ys[i]? = some b → R T a b) →
+      R (.raw s θ) (.ADTV c θ xs) (.ADTV c θ ys)
   | map {K V t u t' u' xs ys d d'} (l r : Value → Value) :
       (∀ k v, MapEntry.MapEntry k v ∈ xs → Good O P D.F Rep K k) →
       (∀ k v, MapEntry.MapEntry k v ∈ ys → Good O P D.F Rep K k) →
@@ -279,6 +286,7 @@ inductive R : ST → Value → Value → Prop where
         R T v w) →
       R .prop (.PropV e (.Env tys vs)) (.PropV e (.Env tys' vs'))
   | rep {f θ x y} : RepR O P Rep f θ x y → R (.rep f θ) x y
+  | both {T U a b} : R T a b → R U a b → R (.both T U) a b
 
 /-- `R` position by position. -/
 inductive RL : List ST → List Value → List Value → Prop where

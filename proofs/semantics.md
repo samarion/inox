@@ -5116,7 +5116,9 @@ semantics nor Inox's checks give:
 - the precondition of such a function, and the invariant of such a
   constructor, hold of every member of a class or of none;
 - the same goes for the bodies of the function values that `admits` accepts,
-  and for those of the interpretations of uninterpreted functions.
+  and for those of the interpretations of uninterpreted functions, and the
+  values that these function values capture satisfy the invariants of their
+  sorts, which their types don't check.
 
 Then each read of a representation may give any member of the class of its
 value without changing the truth of a constraint. That functions give equal

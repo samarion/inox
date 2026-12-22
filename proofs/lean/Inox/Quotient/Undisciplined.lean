@@ -61,6 +61,7 @@ def D : Rules where
   Body _ _ _ _ := False
   Law _ _ _ _ := False
   CLaw _ _ _ _ := False
+  Con _ _ := False
   Int _ _ _ _ := False
   Bnd _ _ _ _ := False
   Ext _ := False
@@ -120,7 +121,7 @@ theorem checked {Rep : Id → List Ty → Value → Prop} :
   ctorRel h := h.elim
   lawDef _ h := h.elim
   ctorDef h := h.elim
-  inv h := h.elim
+  inv h := h.elim (fun ⟨_, _, h⟩ => h.elim) False.elim
   noRead _ := ⟨rfl, fun _ _ _ => ⟨id, id⟩⟩
   answered h := h.elim
   inst h := by cases h
@@ -138,10 +139,10 @@ theorem checks : J D O prog [] ((vars.map Prod.fst).zip
       = [("f", .fn [.sh (.adt "Q" [])] .int), ("q", .sh (.adt "Q" []))] := by
     simp [vars, resolveT, resolveA, erase, erase_all, stT, stA, E, cmpA, shapeT]
   rw [e]
-  refine .eq (S := .base .int) (.app (Ts := [.sh (.adt "Q" [])]) (.var rfl) rfl fun p hp => ?_)
+  refine .eq (S := .base .int) (.app (Ts := [.sh (.adt "Q" [])]) (.var rfl .refl) rfl fun p hp => ?_)
     (.lit rfl)
   simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_singleton] at hp
-  subst hp; exact .var rfl
+  subst hp; exact .var rfl .refl
 
 /-! ## The types of the values -/
 

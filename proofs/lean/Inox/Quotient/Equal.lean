@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FMono
 import Inox.Quotient.Collections
 import Inox.Quotient.Laws
 
@@ -16,27 +17,57 @@ functions.
 namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge
 
-/-- The bags in `v` have positive multiplicities, those in the representations of quotients
-aside. -/
-inductive Pos (P : Program) : Value → Prop where
-  | base {v : Value} {k : Kind} : baseKind v = some k → Pos P v
-  | tuple {xs : List Value} : (∀ x ∈ xs, Pos P x) → Pos P (.TupleV xs)
-  | set {b : Ty} {xs : List Value} : (∀ x ∈ xs, Pos P x) → Pos P (.SetV b xs)
-  | bag {b : Ty} {xs : List BagEntry} : (∀ x n, BagEntry.BagEntry x n ∈ xs → Pos P x) →
-      BagPos xs → Pos P (.BagV b xs)
+/-- The constructors of a program. -/
+def ctors : Program → List Constructor
+  | .Program _ cs _ _ _ _ => cs
+
+/-- The sorts of a program. -/
+def sorts : Program → List ADTSort
+  | .Program _ _ ss _ _ _ => ss
+
+/-- The type arguments of a value, resolved in a type environment. -/
+def tag (O : Oracle) (tys : List TypeBinding) (tps : List Ty) : List Ty :=
+  erase_all (O.resolve_all tys tps)
+
+/-- The invariant of the sort of `c`, if it has one, holds of the value of `c` at `θ` that holds
+`xs`. -/
+def InvHolds (O : Oracle) (P : Program) (c : Id) (θ : List Ty) (xs : List Value) : Prop :=
+  ∀ k s fs n tparams inv eq, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
+    lookup_sort (sorts P) s = .Ok (.Sort n tparams (some inv) eq) →
+      ∃ tps tys m r, tag O tys tps = θ ∧ fcall noGraph O P m inv tps tys [.ADTV c θ xs] = .Ok r ∧
+        (r = .BoolV true ∨ ∃ t e, r = .PropV t e)
+
+/-- The invariant of the sort of `c`, if it has one, is known of the value of `c` at `θ` that holds
+`xs`: an evaluation found that it holds, as the construction of the value asks, the value has a
+type, which asks the same, or the invariant is known of an equivalent value. -/
+inductive Valid (O : Oracle) (P : Program) (c : Id) (θ : List Ty) : List Value → Prop where
+  | inv {xs : List Value} : InvHolds O P c θ xs → Valid O P c θ xs
+  | typed {xs : List Value} {env : Env} {s : Id} {args : List Ty} :
+      O.has_type P env (.ADTV c θ xs) (.ADTType s args) = true → Valid O P c θ xs
+  | equiv {xs ys : List Value} : equiv_values xs ys = true → Valid O P c θ xs → Valid O P c θ ys
+
+/-- The bags in `v` have positive multiplicities and its values of sorts without an equivalence
+satisfy their invariants, but for those in the representations of quotients. -/
+inductive Pos (O : Oracle) (P : Program) : Value → Prop where
+  | base {v : Value} {k : Kind} : baseKind v = some k → Pos O P v
+  | tuple {xs : List Value} : (∀ x ∈ xs, Pos O P x) → Pos O P (.TupleV xs)
+  | set {b : Ty} {xs : List Value} : (∀ x ∈ xs, Pos O P x) → Pos O P (.SetV b xs)
+  | bag {b : Ty} {xs : List BagEntry} : (∀ x n, BagEntry.BagEntry x n ∈ xs → Pos O P x) →
+      BagPos xs → Pos O P (.BagV b xs)
   | map {k v : Ty} {xs : List MapEntry} {d : Value} :
-      (∀ x w, MapEntry.MapEntry x w ∈ xs → Pos P x) →
-      (∀ x w, MapEntry.MapEntry x w ∈ xs → Pos P w) → Pos P d → Pos P (.MapV k v xs d)
-  | adt {c : Id} {tps : List Ty} {xs : List Value} : (∀ x ∈ xs, Pos P x) → Pos P (.ADTV c tps xs)
+      (∀ x w, MapEntry.MapEntry x w ∈ xs → Pos O P x) →
+      (∀ x w, MapEntry.MapEntry x w ∈ xs → Pos O P w) → Pos O P d → Pos O P (.MapV k v xs d)
+  | adt {c : Id} {tps : List Ty} {xs : List Value} : Valid O P c tps xs → (∀ x ∈ xs, Pos O P x) →
+      Pos O P (.ADTV c tps xs)
   | quot {c f : Id} {tps : List Ty} {xs : List Value} : sort_equality P c = some f →
-      Pos P (.ADTV c tps xs)
+      Pos O P (.ADTV c tps xs)
 
 section
 variable (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
   (Rep : Id → List Ty → Value → Prop)
 
 /-- A value of a shape, whose bags have positive multiplicities. -/
-def Good (S : Shape) (v : Value) : Prop := HasS O P F Rep S v ∧ Pos P v
+def Good (S : Shape) (v : Value) : Prop := HasS O P F Rep S v ∧ Pos O P v
 
 /-- Two values of a shape that the program finds equal. -/
 def Alike (S : Shape) (a b : Value) : Prop :=

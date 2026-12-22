@@ -364,13 +364,13 @@ theorem val_proj {t : Expr} {Ts : List ST} {i : Int} {T : ST} (ht : Vl t (.tup T
   obtain ⟨w, hw, r⟩ := r'.nth hi hv hT
   exact ⟨w, h1.step1 fun m e => by rw [fevalA, e]; exact hw, r⟩
 
-theorem val_isCtor {e : Expr} {s c : Id} {θ : List Ty} (he : Vl e (.adt s θ)) (hO : O.Sound) : Vl (.IsConstructor e c) .bool := by
+theorem val_isCtor {e : Expr} {s c : Id} {θ : List Ty} (he : Vl e (.raw s θ)) (hO : O.Sound) : Vl (.IsConstructor e c) .bool := by
   intro v hv
   rw [fevalA] at hv
   split at hv <;> try cases hv
   next u hu =>
   obtain ⟨u', h1, r⟩ := he u hu
-  obtain ⟨d, Ts, xs, ys, rfl, rfl, -⟩ := r_adt_inv r
+  obtain ⟨d, Ts, xs, ys, rfl, rfl, -⟩ := r_raw_inv r
   cases hv
   exact ⟨_, h1.step1 fun m e => by rw [fevalA, e], r_boolV hO _⟩
 
@@ -380,7 +380,7 @@ theorem ctorSort_lookup {c k s s' : Id} {fs : List Param} (h : ctorSort P c = so
   simp only [ctors] at h'
   simpa [ctorSort, h'] using h
 
-theorem val_field {e : Expr} {s sel : Id} {θ : List Ty} {T : ST} (he : Vl e (.adt s θ))
+theorem val_field {e : Expr} {s sel : Id} {θ : List Ty} {T : ST} (he : Vl e (.raw s θ))
     (hT : ∀ c k fs Ts U, ctorSort P c = some s →
       lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) → D.FT c θ = some Ts →
         fieldT fs Ts sel = some U → U = T) : Vl (.ADTSelector e sel) T := by
@@ -389,7 +389,7 @@ theorem val_field {e : Expr} {s sel : Id} {θ : List Ty} {T : ST} (he : Vl e (.a
   split at hv <;> try cases hv
   next u hu =>
   obtain ⟨u', h1, r⟩ := he u hu
-  obtain ⟨d, Ts, xs, ys, rfl, rfl, hs, -, hF, r'⟩ := r_adt_inv r
+  obtain ⟨d, Ts, xs, ys, rfl, rfl, hs, -, hF, r'⟩ := r_raw_inv r
   cases P with
   | Program fs cs ss is eqm ft =>
   dsimp only at hv
