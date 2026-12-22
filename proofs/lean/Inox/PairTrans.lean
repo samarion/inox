@@ -9,10 +9,6 @@ places. Two matches, of `e` with `f` and of `f` with `g`, compose: `e` matches `
 with `z` only where the first pairs `x` with some `y` and the second `y` with `z` (`tr_expr`). The
 binders that the three expressions are under compose the same way (`Comp`). A match reverses:
 `f` matches `e`, with the pairs and the binders reversed (`sw_expr`).
-
-`Inox/Rules/LamEquality.lean` uses them to show that two closures of one class (`Same`), which a
-chain of equivalent closures links, capture values of one class at the variables that their
-lambdas pair.
 -/
 
 namespace Inox.PairTrans
