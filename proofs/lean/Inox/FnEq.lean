@@ -28,13 +28,22 @@ set_option linter.unusedSectionVars false
 
 variable [FunTyping] [FunCodes]
 
-/-- Whether `e` has an equality of function values where `QH` reads it. -/
+/-- Whether `T` is the type of the Booleans. -/
+def boolTyE : Ty → Bool
+  | .BooleanType => true
+  | _ => false
+
+theorem boolTyE_iff {T : Ty} : boolTyE T = true ↔ T = .BooleanType := by
+  cases T <;> simp [boolTyE]
+
+/-- Whether `e` has an equality of function values where `QH` reads it: under negations,
+connectives, assumptions, conditionals (in their conditions too) and equalities of Booleans. -/
 def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Equals a _ => arrowTyB (tyE D S Γ a)
+  | .Equals a b => arrowTyB (tyE D S Γ a) || hasFnEq D S Γ a || hasFnEq D S Γ b
   | .Not a => hasFnEq D S Γ a
   | .Implies a b => hasFnEq D S Γ a || hasFnEq D S Γ b
   | .Assume _ b => hasFnEq D S Γ b
-  | .IfExpr _ a b => hasFnEq D S Γ a || hasFnEq D S Γ b
+  | .IfExpr c a b => hasFnEq D S Γ c || hasFnEq D S Γ a || hasFnEq D S Γ b
   | .And es => es.attach.any fun ⟨e, _⟩ => hasFnEq D S Γ e
   | .Or es => es.attach.any fun ⟨e, _⟩ => hasFnEq D S Γ e
   | _ => false
@@ -47,22 +56,24 @@ def fnEqOf (r : TermSteps) (q : Expr) : Bool :=
 def queryEv (r : TermSteps) : List Expr :=
   (plainQuery r).filter fun q => !fnEqOf r q
 
-/-- `e` is neither a connective, an assumption nor an equality of function values: it holds or
-doesn't in the reading `QH` only as it evaluates. -/
+/-- `e` is neither a connective, an assumption, a conditional, an equality of Booleans nor an
+equality of function values: it holds or doesn't in the reading `QH` only as it evaluates. -/
 def leafQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .And _ | .Or _ | .Not _ | .Implies _ _ | .Assume _ _ => false
-  | .Equals a _ => !arrowTyB (tyE D S Γ a)
+  | .And _ | .Or _ | .Not _ | .Implies _ _ | .Assume _ _ | .IfExpr _ _ _ => false
+  | .Equals a _ => !arrowTyB (tyE D S Γ a) && !boolTyE (tyE D S Γ a)
   | _ => true
 
 /-- The conjuncts of `e`, through its conjunctions and the bodies of its assumptions, that are
-neither connectives nor equalities of function values, or negations of such: where `e` holds in
+neither connectives, conditionals, equalities of Booleans nor equalities of function values, or
+negations of such: where `e` holds in
 the reading `QH`, each of them evaluates to `true`. -/
 def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List Expr
   | .And es => es.attach.flatMap fun ⟨e, _⟩ => atomsQ D S Γ e
   | .Assume _ b => atomsQ D S Γ b
   | .Not a => if leafQ D S Γ a then [.Not a] else []
-  | .Or _ | .Implies _ _ => []
-  | .Equals a b => if arrowTyB (tyE D S Γ a) then [] else [.Equals a b]
+  | .Or _ | .Implies _ _ | .IfExpr _ _ _ => []
+  | .Equals a b =>
+    if arrowTyB (tyE D S Γ a) || boolTyE (tyE D S Γ a) then [] else [.Equals a b]
   | e => [e]
 
 /-- The terms of which `t` is made, `t` included. -/
