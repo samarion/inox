@@ -3240,14 +3240,14 @@ theorem eqCheck_spec (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : 
 semantics does (`AppSig`), or they say where these applications fail, which the model, and not
 the graph, interprets (`FailSig`), as those marked so do, and those that order function values
 are answered by a rank that decreases along captures (`OrdOk`), and those that are marked so
-have bodies that can't get stuck (`safeB`). -/
+have bodies that can't get stuck (`safeB`), or the graph answers them so (`AnswersNS`). -/
 def FreeOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S U : List Sig) : Prop :=
   (∀ s ∈ U, (s.app = false ∧
     ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
       FailSig G O P D s)) ∨
       AppSig G O P D s) ∧ (∀ s ∈ U, s.fail = true → FailSig G O P D s) ∧ OrdOk G U ∧
-    ∀ s ∈ U, s.safe = true → ∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret ∧
-      safeB D S s.params body = true
+    ∀ s ∈ U, s.safe = true → (∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret ∧
+      safeB D S s.params body = true) ∨ AnswersNS G D s
 
 /-- No function orders function values: any rank does. -/
 theorem ordOk_of_none {G : Graph} {U : List Sig} (h : ∀ s ∈ U, s.ord = false) : OrdOk G U :=
@@ -3334,7 +3334,7 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
       have hq := eqCheck_of_P hc hp
       simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq
       obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hq.1.2
-      refine ⟨bodyOf e, hb, ?_, hsb⟩
+      refine .inl ⟨bodyOf e, hb, ?_, hsb⟩
       rw [kind_spec hk]
       exact infer_sound hD hF _ _ _ k (hq.2.trans hk)
     · exact hU.2.2.2 s hs hsf
@@ -3424,10 +3424,10 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
     (hFail : ∀ s ∈ U, s.fail = true →
       FailSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
     (hOr : ∀ s ∈ U, s.ord = false)
-    (hSf : ∀ p ∈ U.zip bodies, p.1.safe = true → p.1.app = false ∧ p.1.fail = false ∧
+    (hSf : ∀ p ∈ U.zip bodies, p.1.safe = true → (p.1.app = false ∧ p.1.fail = false ∧
       G p.1.name = none ∧ (splitRefs p.2).1 = [] ∧
       HasTy D (sigsOf eqs ++ U) p.1.params (splitRefs p.2).2 p.1.ret ∧
-      safeB D (sigsOf eqs ++ U) p.1.params (splitRefs p.2).2 = true) :
+      safeB D (sigsOf eqs ++ U) p.1.params (splitRefs p.2).2 = true) ∨ AnswersNS G D p.1) :
     FreeOk G O (programWithR D R eqs (freeDefs U bodies) fe) D (sigsOf eqs ++ U) U := by
   have hnd := (sigOk_of_check hD hF hS).nodup
   rw [List.map_append] at hnd
@@ -3448,10 +3448,12 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
   refine ⟨?_, hFail, ordOk_of_none hOr, fun s hs hsf => ?_⟩
   swap
   · obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
-    obtain ⟨hA, hFl, hG, hr, hty, hsb⟩ := hSf _ hp hsf
+    rcases hSf _ hp hsf with ⟨hA, hFl, hG, hr, hty, hsb⟩ | hns
+    swap
+    · exact .inr hns
     have hb := hBody hs hp hA hFl hG
     rw [hr] at hb
-    exact ⟨_, hb, hty, hsb⟩
+    exact .inl ⟨_, hb, hty, hsb⟩
   intro s hs
   by_cases hA' : s.app = true
   · exact .inr (hApp s hs hA')

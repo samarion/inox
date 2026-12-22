@@ -1430,7 +1430,11 @@ private theorem progTy_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle}
     · rw [happ.1] at hsn; simp at hsn
   · have hsn := hS s hs
     rw [hf] at hsn; simp at hsn
-  · exact ⟨@ordOk_of_none FunTyping.any _ G S fun s hs => (hS s hs).1.1.2, h.2.2.2.2⟩
+  · refine ⟨@ordOk_of_none FunTyping.any _ G S fun s hs => (hS s hs).1.1.2, fun s hs hsf => ?_⟩
+    rcases h.2.2.2.2 s hs hsf with hb | ⟨g, hg, hns⟩
+    · exact .inl hb
+    · exact .inr ⟨g, hg, fun vs hvs => hns vs (forall₂_hasV_ofFunAny inst D hD
+        (noFunTyList_of_all fun p hp => (hS s hs).1.2 p hp) hvs)⟩
 
 private theorem intended_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}

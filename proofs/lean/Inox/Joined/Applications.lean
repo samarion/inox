@@ -3692,6 +3692,37 @@ theorem typingAll_graph {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} 
       · obtain ⟨t', ht', rfl⟩ := List.mem_map.mp ht
         exact absurd he (by simpa using List.find?_eq_none.mp h1 _ ht')
 
+/-- The functions that the graph always answers (`Link.total`) never get stuck. -/
+theorem answersNS_of_total {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {C : Codes}
+    (hcs : ∀ c ∈ L.cs, constCheck R r L c = true) (htys : ∀ t ∈ L.tysAll, tysCheck R r L t = true)
+    (hnd : ((freeSigs r).map Sig.name).Nodup) {s : Sig} (hs : s ∈ freeSigs r)
+    (h : L.total s.name = true) : AnswersNS (appGraph cd O R L C D) D s := by
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · obtain ⟨c0, hc0⟩ : ∃ c, L.cs.find? (·.1 == s.name) = some c := by
+      rcases h' : L.cs.find? (·.1 == s.name) with _ | c0
+      · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
+        exact absurd he (by simpa using List.find?_eq_none.mp h' _ hc)
+      · exact ⟨c0, h'⟩
+    have he0 : c0.1 = s.name := by simpa using List.find?_some hc0
+    obtain ⟨g0, K, V⟩ := c0
+    obtain ⟨⟨s', hs', hsn, hsp, -⟩, -, hT, hυ, hm, -, -⟩ :=
+      constCheck_spec (hcs _ (List.mem_of_find?_eq_some hc0))
+    obtain rfl : s = s' := eq_of_nodup_map hnd hs hs' (he0.symm.trans hsn.symm)
+    simp only at he0
+    subst he0
+    refine ⟨_, const_graph hc0 hT hυ hm, fun vs hvs => ?_⟩
+    rw [hsp] at hvs
+    match vs, hvs with
+    | [_], .cons _ .nil => simp [Inox.Lowered.constG]
+  · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
+    obtain ⟨env, k, T, hm0, hG⟩ := typingAll_graph (cd := cd) (O := O) (C := C)
+      (D := D) htys ⟨c, hc, by simpa using he⟩
+    obtain ⟨A, hA, -⟩ := (tysCheck_spec (htys _ hm0)).1 s hs rfl
+    refine ⟨_, hG, fun vs hvs => ?_⟩
+    rw [hA] at hvs
+    match vs, hvs with
+    | [_], .cons _ .nil => simp [typingGS]
+
 /-- The graph of a link whose typing symbols `tysCheck` accepts interprets them by `typingGS`. -/
 theorem tysGraph_appGraph {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {C : Codes}
     (htys : ∀ t ∈ L.tys, tysCheck R r L t = true) :
@@ -14603,17 +14634,27 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       unfold resultRefsOf
       rw [hLrr]
       exact rrOk_link hCC.1 hO hTW hit hυ hwac hψ hC.ctorInj
-    -- the functions that are marked so have bodies that can't get stuck
+    -- the functions that are marked so have bodies that can't get stuck, or the graph answers them
     have hSafe : ∀ p ∈ (freeSigs r).zip (freeBodies R r L0), p.1.safe = true →
-        p.1.app = false ∧ p.1.fail = false ∧
+        (p.1.app = false ∧ p.1.fail = false ∧
           appGraph cd O R L (codesT O R.program cd) (dataOf r) p.1.name = none ∧
           (splitRefs p.2).1 = [] ∧
           HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret ∧
-          safeB (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 = true := by
+          safeB (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 = true) ∨
+          AnswersNS (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (dataOf r) p.1 := by
       intro p hp hs
       have h := (hfree p hp).1
-      simp only [hs, Bool.not_true, Bool.false_or, safeFree, Bool.and_eq_true, Bool.not_eq_true',
-        List.isEmpty_iff, beq_iff_eq] at h
+      simp only [hs, Bool.not_true, Bool.false_or, safeFree] at h
+      rcases Bool.or_eq_true_iff.mp h with ht | h
+      · right
+        have hsrc' := hsrc
+        simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+        have hnd := (sigOk_of_check (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
+          hsrc'.1.1.1.2).nodup
+        rw [sigsR, List.map_append] at hnd
+        exact answersNS_of_total hcsc htysA (List.nodup_append.mp hnd).2.1 (List.of_mem_zip hp).1 ht
+      left
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, beq_iff_eq] at h
       obtain ⟨⟨⟨⟨⟨⟨hA, hFl⟩, hAn⟩, hr⟩, hk⟩, hi⟩, hsb⟩ := h
       obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
       have hsrc' := hsrc
