@@ -1575,7 +1575,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (valuesOf R r L).1 := by
     intro M hM hsat
     have hC := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
-    exact inv_totalK hO hRsp hTW hty hsrc hP hEB hTysG hTr hTV hM.1 hsat
+    exact inv_totalK hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hEB hTysG hTr hTV hM.1 hsat
       (Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hC
         (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hC) (appCall R r L))
   have hX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)

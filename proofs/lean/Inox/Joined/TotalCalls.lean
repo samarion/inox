@@ -194,11 +194,11 @@ theorem call_of_app (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
       (.weaken (.bool true) (by simp [e, propK, Inox.FMono.propForm]; rfl))
     · exact ⟨z, (hΓv z y kz hz).1, (hΓv z y kz hz).2⟩
     · simp only [Γ, (hdol x hx).1, ite_false, h, Option.map_some]
-  have hEnv : EnvOk G O (linkProgram R r L) ((L.accepted R r).sig R).ctors
+  have hEnv : EnvOk G O (linkProgram R r L) ((L.accepted R r).sig R).cmap
       (codesT O R.program (linkCd O R.program)) ((L.accepted R r).sig R).kinds (CodeTy O R L) 0 Γ
       (.Env [] (.Binding "f" v :: bs)) (.Env [] (.Binding "f" w :: bs'))
       (linkCT O (linkCd O R.program) R L) := by
-    have hc : ((L.accepted R r).sig R).ctors = (L.sig R).ctors ∧
+    have hc : ((L.accepted R r).sig R).cmap = (L.sig R).cmap ∧
         ((L.accepted R r).sig R).kinds = (L.sig R).kinds := by
       rcases accepted_cases L R r with h | h <;> rw [h] <;> exact ⟨rfl, rfl⟩
     rw [hc.1, hc.2]
@@ -278,7 +278,7 @@ theorem called_of_app (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       cases hvr with
       | code hj hb => exact ⟨_, hj, hb⟩
     obtain ⟨m, q, hq⟩ := call_of_app hO hRsp hTW hL hk hcv
-      (vk_code_of (K := (L.sig R).ctors) hj hb) hvs hvks ha
+      (vk_code_of (K := (L.sig R).cmap) hj hb) hvs hvks ha
     obtain ⟨gg, hgg, -, -⟩ := hL.apps _ _ _ hk _ hcv _ _ hj hb _ _ hvs hvks
     have hn : ¬ m ≤ 0 := by
       intro h0; rw [fcallA, dite_eq_left h0] at hq; cases hq
@@ -357,8 +357,9 @@ theorem argsTyped_ok (hty : LogosTyping) {D : List Data} (hD : DataOk D) (hrf : 
 /-- The calls of `totalApps` have values where their guards hold. -/
 theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
+    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
@@ -371,7 +372,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (totalApps R r L C J) := by
-  have hall := typedAll_ok hO hTW hty hsrc hP hG hL hV hM hsat hJ
+  have hall := typedAll_ok hO hTW hty hsrc hK hP hG hL hV hM hsat hJ
   have hk : RefsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M ((typedAll R r L J).filterMap fun (G, t) =>
         if G.isEmpty then some t else none) := by

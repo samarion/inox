@@ -125,7 +125,7 @@ function values of the type: with `g` an integer that codes nothing, which stand
 function value, the lambda `x => g` evaluates to `g`, while the graph answers the code of the default
 one. -/
 theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {S : LSig}
-    {Cd : Id → Value → Prop} {CT : DCodes} (hpl : CT.plain = false)
+    {Cd : Id → Value → Prop} {CT : DCodes}
     (hsim : LinkSim G O P R.program S (codesT O R.program cd) Cd CT) {D : List Data} (hD : DataOk D)
     (hPD : ProgData D P) {T U : Ty} {k : LK} (hk : detK S.eqSorts S.clSorts k = true)
     (hct : ∀ h, k = .code h → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j')
