@@ -9791,6 +9791,42 @@ theorem feval_of_holds_total {O : Oracle} (hO : O.Sound) (hR : O.Respects) {PW :
   cases this
   exact ⟨m, hv⟩
 
+/-- The result of a call of an uninterpreted function without type parameters, of any type
+`PiType ps U`, at arguments that have the types of its parameters, has the type `U` of its
+result, with the parameters bound to the arguments: its interpretation is of its type
+(`InterpsTyped`). The premise on the arguments is all that the refinements of `U` need. -/
+theorem unint_typed_of_args {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {f : Id} {ps : List Param} {U : Ty}
+    (hfm : (f, [], Ty.PiType ps U) ∈ R.unintTys) {fuel : Int} {vs : List Value} {v : Value}
+    (hargs : List.Forall₂ (ArgOf O R) vs (param_types ps))
+    (hpt : O.params_have_types R.program (.Env [] []) vs ps = true)
+    (hv : unintEval O R.program fuel f vs = .Ok v) :
+    OfTy R.ctors R.sorts (baseTy U) v ∧ ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧
+      O.has_type R.program (.Env [] (append_env bs [])) v U = true := by
+  unfold unintEval at hv
+  by_cases hpos : fuel ≤ 0
+  · simp [hpos] at hv
+  simp only [hpos, ite_false, InputRead.program] at hv
+  split at hv
+  · next f0 tps0 ps' b hl =>
+    obtain ⟨hmi, ps'', b', hi⟩ := lookup_interpretation_mem hl
+    simp only [Interpretation.Interpretation.injEq] at hi
+    obtain ⟨h1, h2, rfl, rfl⟩ := hi
+    subst f0 tps0
+    split at hv
+    · next bs' hbs' =>
+      have hft := (hit.2 f [] _ hfm [] ps' b hmi rfl).1
+      simp only [List.zip_nil_left, tyAt_nil] at hft
+      have happ : apply O R.program true fuel (interpClosure (.PiType ps U) ps' b) vs = .Ok v :=
+        Inox.Truth.fapply_sound_guarded hO hTW (by rw [fapply_interp hpos hbs']; exact hv)
+      unfold FunTyped FunTypedE at hft
+      obtain ⟨hof, hty⟩ := (hft.2.2 vs hargs).answer hTW fuel v happ
+      exact ⟨hof, hty hpt⟩
+    · cases hv
+    · cases hv
+  · cases hv
+  · cases hv
+
 /-- The refinements of the results of the uninterpreted functions of `refsOf` hold of the
 results of their interpretations, with some fuel, where their arguments are of the kinds of the
 parameters of the functions that applications of their codes call. -/
@@ -9825,49 +9861,27 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
     simp only [Link.sig, hgT, Option.bind_some, funKinds] at hg
     obtain ⟨rfl, -⟩ := hg
     have hpr := has_prims hpt hHas
-    unfold unintEval at hv
-    by_cases hpos : fuel ≤ 0
-    · simp [hpos] at hv
-    simp only [hpos, ite_false, InputRead.program] at hv
-    split at hv
-    · next f0 tps0 ps' b hl =>
-      obtain ⟨hmi, ps'', b', hi⟩ := lookup_interpretation_mem hl
-      simp only [Interpretation.Interpretation.injEq] at hi
-      obtain ⟨h1, h2, rfl, rfl⟩ := hi
-      subst f0 tps0
-      split at hv
-      · next bs' hbs' =>
-        have hft := (hit.2 f' [] _ hfm [] ps' b hmi rfl).1
-        simp only [List.zip_nil_left, tyAt_nil] at hft
-        have happ : apply O R.program true fuel
-            (interpClosure (.PiType ps (.RefinementType y B pred)) ps' b) vs = .Ok v := by
-          exact Inox.Truth.fapply_sound_guarded hO hTW (by rw [fapply_interp hpos hbs']; exact hv)
-        unfold FunTyped at hft
-        obtain ⟨hof, hty⟩ := (hft.2.2 vs (argOfs_prims hpr)).answer hTW fuel v happ
-        obtain ⟨bs, hbs, ht⟩ := hty (pht_prims hO hTW ps vs _ hpr)
-        obtain ⟨hw_hh, hh⟩ := (refHolds_of_has_type hO hTW _ ht).1
-        have hh0 := hh
-        rw [(hTW.so hO).holds _ _ _ hw_hh] at hh
-        simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
-        obtain ⟨fuel0, w0, he, hw0⟩ := hh
-        obtain rfl := holds_bool (by
-          simp only [InputRead.program] at he
-          exact boolExpr_eval hO hbe he) hw0
-        obtain ⟨fuel1, hp1⟩ := (show ∀ {E : Env}, eval O R.program true fuel0 E pred =
-            .Ok (.BoolV true) → O.holds R.program E pred = true →
-            ∃ n, feval noGraph O R.program n E pred = .Ok (.BoolV true) from fun he hh => by
-          rcases hhe with hhe | htot
-          · exact ⟨_, hRH _ _ hhe _ _ he⟩
-          · exact feval_of_holds_total hO hR hTW htot hh he) he hh0
-        refine ⟨fuel1, bs, hbs, by simpa [env_bind, append_env_nil] using hp1,
-          fun f'' ps'' U'' hfd'' => by
-            rw [hfd] at hfd''
-            cases hfd''
-            exact hof⟩
-      · cases hv
-      · cases hv
-    · cases hv
-    · cases hv
+    obtain ⟨hof, bs, hbs, ht⟩ := unint_typed_of_args hO hTW hit hfm (argOfs_prims hpr)
+      (pht_prims hO hTW ps vs _ hpr) hv
+    obtain ⟨hw_hh, hh⟩ := (refHolds_of_has_type hO hTW _ ht).1
+    have hh0 := hh
+    rw [(hTW.so hO).holds _ _ _ hw_hh] at hh
+    simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
+    obtain ⟨fuel0, w0, he, hw0⟩ := hh
+    obtain rfl := holds_bool (by
+      simp only [InputRead.program] at he
+      exact boolExpr_eval hO hbe he) hw0
+    obtain ⟨fuel1, hp1⟩ := (show ∀ {E : Env}, eval O R.program true fuel0 E pred =
+        .Ok (.BoolV true) → O.holds R.program E pred = true →
+        ∃ n, feval noGraph O R.program n E pred = .Ok (.BoolV true) from fun he hh => by
+      rcases hhe with hhe | htot
+      · exact ⟨_, hRH _ _ hhe _ _ he⟩
+      · exact feval_of_holds_total hO hR hTW htot hh he) he hh0
+    refine ⟨fuel1, bs, hbs, by simpa [env_bind, append_env_nil] using hp1,
+      fun f'' ps'' U'' hfd'' => by
+        rw [hfd] at hfd''
+        cases hfd''
+        exact hof⟩
   · cases hu
 
 theorem rfuns_funs {L : Link} {R : InputRead} {f : Id} {x : Id × List LK × LK}
