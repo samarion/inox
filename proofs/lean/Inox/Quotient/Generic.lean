@@ -589,6 +589,7 @@ theorem checked : Checked (D O) O prog (Rep O) (SameTys O) A where
     body := fun h hf => j_body hO h.1 h.2 hf
     interp := False.elim
     bnd := False.elim
+    total := False.elim
     ext := False.elim }
   refl := .refl
   eucl := .eucl
