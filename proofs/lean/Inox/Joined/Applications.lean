@@ -14577,8 +14577,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           | (intro h; exact h.2.elim)
       obtain ⟨qs, b, e, rfl⟩ := hclo
       cases T' <;> first
-        | simp only [lowerT, lowerV]
         | exact (hft'.2 : False).elim
+        | simp only [lowerT, lowerV]
     -- the functions that say where applications of function values fail do so in that typing
     have hFailS : ∀ s ∈ freeSigs r, s.fail = true →
         FailSig (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) s := by
@@ -14731,7 +14731,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       subst hy
       have hc := hvars _ hy1
       simp only [hpre, lookup_nodup hnd' hT] at hc
-      exact ⟨_, by simpa only [env_vars] using hl,
+      refine ⟨_, by simpa only [env_vars] using hl,
         (awit_vh (cd := cd) (C := codesT cd) hO hTW hdm hRCw (codesT_code cd) hwv hc
           (lowerT_low _ _ _ _ _ _)).1, .inr ⟨fun _ _ hT hg => df_witFn hT hg,
           fun s tps hT' hd hcl => ?_⟩⟩
