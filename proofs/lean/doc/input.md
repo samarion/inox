@@ -326,9 +326,10 @@ How the input is read:
   lambda is read with its refinements. A tuple or a function sort with a named
   component is the dependent type that Inox reads it as (`SigmaType`,
   `PiType`), but for a sort of the elements of bags in which no component
-  depends on another, which is a tuple of refined types (`readElemTy`). A predicate may have comparisons, arithmetic, equalities,
-  connectives, assumptions, calls, applications and selections of components
-  of tuples (`readPure`). A parameter whose sort has a refinement that isn't
+  depends on another, which is a tuple of refined types (`readElemTy`). A
+  predicate may have comparisons, arithmetic, equalities, connectives,
+  assumptions, calls, applications and selections of components of tuples
+  (`readPure`). A parameter whose sort has a refinement that isn't
   read is refused, where reading the sort without it would state the theorem of another
   input.
 - **Uninterpreted sorts.** The sorts that no definition declares are read as
