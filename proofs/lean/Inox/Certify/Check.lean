@@ -190,8 +190,9 @@ def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   let encoded := encodedInput certificate
   match readInput encoded false false true with
   | .ok Re =>
-    if Inox.BagInput.check certificate R0 Re then
-      (linkedWhy encoded checked r Re).map fun _ =>
+    -- the contracts that are assumed are those of the functions of `R0`
+    if Inox.BagInput.check certificate R0 { Re with contracts := [] } then
+      (linkedWhy encoded checked r { Re with contracts := [] }).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
   | .error _ => none

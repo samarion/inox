@@ -171,7 +171,7 @@ def sideTotal (R : InputRead) (e : Expr) (Ts : List Ty) (U : Ty) : Bool :=
     | some T => Inox.Lowered.tyEq 100 T (.FunctionType Ts U)
     | none => false
   | .Lambda ps b => (param_ids ps).length == Ts.length &&
-      valued R.funs R.ctors R.sorts (instL (lamGt R e)) 1000
+      valued R.funs R.ctors R.sorts (instL (lamGt R e)) 1000 []
         ((sideFuns R e).filter fun p => !mem_id p.1 (param_ids ps))
         ((param_ids ps).zip Ts ++ sideCtx R e) b
   | _ => false
@@ -236,7 +236,7 @@ theorem side_total (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     simp only [fevalA, Result.Ok.injEq] at hev
     subst hev
     obtain ⟨a, ⟨k, hk⟩, -⟩ := valued_sound hO (gtOk_of_instances_ok (lamGt_ok R (.Lambda ps b)))
-      _ _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
+      _ tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
       (ctxV_bind (ctxV_trim hV _) (by rwa [erase_all_id fun T hT => sh_erase (hTs T hT)]) hcs)
       (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))
       (funsV_bind hF hcs (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
