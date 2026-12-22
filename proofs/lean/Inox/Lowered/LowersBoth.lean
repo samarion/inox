@@ -761,7 +761,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
-    (hAle : A.Le (asmC noGraph O Ps))
+    (hAle : A.Le (asmC noGraph O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
       S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
@@ -4333,7 +4333,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
         · exact tyOk_nil _ _
         · exact tyOk_bind hO (tysAt_resolve hO hTy (hi θ hfi))
       obtain ⟨v1, hv1, hsame⟩ :=
-        (hTo A hAle Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (fuel - 1)).1 v hbody
+        (hTo A hAle hAl Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (fuel - 1)).1 v hbody
       obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := (ihn m (Nat.lt_succ_self m) hlow).1 0
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
@@ -5525,7 +5525,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors Ps
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
-    (hAle : A.Le (asmC noGraph O Ps))
+    (hAle : A.Le (asmC noGraph O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
       S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
@@ -5555,7 +5555,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors Ps
   fun n => lowers_bothN (N := n) hO hF hC hG
     (fun _ _ _ g ks k hg w hcd j B hc hb vs vs' hHas hvrs fuel _ r hr =>
       hApp g ks k hg w hcd j B hc hb vs vs' hHas hvrs fuel r hr)
-    hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hAle hA hAs n (Nat.le_refl n)
+    hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hAle hAl hA hAs n (Nat.le_refl n)
 
 end Evaluation
 

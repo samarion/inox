@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Simplified
+import Inox.Steps.Table
 import Inox.Lowered.Relation
 
 /-!
@@ -87,16 +87,16 @@ the result both ways. -/
 def bodyStep (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : List Fact)
     (s : Step) (e : Expr) : Option Expr :=
   let rev := fun Fs t t' => revCheck cs ss s.rule Fs t t'
-  rewriteAt (fun Fs t => if ruleCheck cs ss s.rule Fs t s.result && (!part || rev Fs t s.result)
+  rewriteAt (fun Fs t => if (ruleCheck cs ss s.rule Fs t s.result ||
+      Inox.Steps.stepCheck s.rule Fs t s.result) && (!part || rev Fs t s.result)
     then some s.result else none) rev Fs s.pos e
 
-/-- `e` after its steps, up to the first that isn't checked. -/
+/-- `e` after those of its steps that hold, each where those before it that hold have been taken: a
+step in the body of a lambda or of a quantifier is left out, and the ones around it are taken. -/
 def bodySteps (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : List Fact) :
     List Step → Expr → Expr
   | [], e => e
-  | s :: steps, e => match bodyStep cs ss part Fs s e with
-    | some e' => bodySteps cs ss part Fs steps e'
-    | none => e
+  | s :: steps, e => bodySteps cs ss part Fs steps ((bodyStep cs ss part Fs s e).getD e)
 
 /-- The body `b` of a function of the parameters `params` of the kinds `ks`, after the steps of
 its simplification among `simps`. -/
@@ -114,11 +114,12 @@ def Keeps (As : Asm) (O : Oracle) (P : Program) (part : Bool) (Fs : List Fact) (
     Prop :=
   Refines (A := As) O P Fs b b1 ∧ (part = true → Equiv (A := As) O P Fs b b1)
 
-theorem bodyStep_keeps (hO : O.Sound) (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft)
-    {part : Bool} {Fs : List Fact} {s : Step} {e e' : Expr}
-    (h : bodyStep cs ss part Fs s e = some e') : Keeps As O P part Fs e e' := by
-  have key : ∀ Fs t t', (if ruleCheck cs ss s.rule Fs t s.result &&
-      (!part || revCheck cs ss s.rule Fs t s.result) then some s.result else none) = some t' →
+theorem bodyStep_keeps (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
+    (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft) {part : Bool} {Fs : List Fact}
+    {s : Step} {e e' : Expr} (h : bodyStep cs ss part Fs s e = some e') : Keeps As O P part Fs e e' := by
+  have key : ∀ Fs t t', (if (ruleCheck cs ss s.rule Fs t s.result ||
+      Inox.Steps.stepCheck s.rule Fs t s.result) && (!part || revCheck cs ss s.rule Fs t s.result)
+      then some s.result else none) = some t' →
       Refines (A := As) O P Fs t t' ∧
         (revCheck cs ss s.rule Fs t t' = true → Equiv (A := As) O P Fs t t') ∧
         (part = true → Equiv (A := As) O P Fs t t') := by
@@ -127,7 +128,8 @@ theorem bodyStep_keeps (hO : O.Sound) (hP : ∃ fs is eqm ft, P = .Program fs cs
     · next hc =>
       cases ht
       simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
-      have hr := ruleCheck_refines (As := As) hO hP hc.1
+      have hr := hc.1.elim (ruleCheck_refines (As := As) hO hP)
+        (Inox.Steps.stepCheck_refines hO hA)
       have hP0 := hP
       obtain ⟨fns, is, eqm, ft, hP'⟩ := hP0
       refine ⟨hr, revCheck_equiv hP' hr, fun hp => ?_⟩
@@ -139,19 +141,20 @@ theorem bodyStep_keeps (hO : O.Sound) (hP : ∃ fs is eqm ft, P = .Program fs cs
       (fun Fs t t' ht hq => (key Fs t t' ht).2.1 hq) _ _ _ _ h,
     fun hp => rewriteAt_equiv hO (fun Fs t t' ht => (key Fs t t' ht).2.2 hp) _ _ _ _ h⟩
 
-theorem bodySteps_keeps (hO : O.Sound) (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft)
-    {part : Bool} {Fs : List Fact} :
+theorem bodySteps_keeps (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
+    (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft) {part : Bool} {Fs : List Fact} :
     ∀ (steps : List Step) (e : Expr), Keeps As O P part Fs e (bodySteps cs ss part Fs steps e)
   | [], _ => ⟨refines_refl, fun _ _ _ _ => rfl⟩
   | s :: steps, e => by
     unfold bodySteps
-    split
-    · next e' h =>
-      have h1 := bodyStep_keeps (As := As) hO hP h
-      have h2 := bodySteps_keeps (part := part) (Fs := Fs) hO hP steps e'
-      exact ⟨refines_trans h1.1 h2.1,
-        fun hp fuel env hF => (h1.2 hp fuel env hF).trans (h2.2 hp fuel env hF)⟩
-    · exact ⟨refines_refl, fun _ _ _ _ => rfl⟩
+    have h1 : Keeps As O P part Fs e ((bodyStep cs ss part Fs s e).getD e) := by
+      cases h : bodyStep cs ss part Fs s e with
+      | some e' => exact bodyStep_keeps hO hA hP h
+      | none => exact ⟨refines_refl, fun _ _ _ _ => rfl⟩
+    have h2 := bodySteps_keeps (part := part) (Fs := Fs) hO hA hP steps
+      ((bodyStep cs ss part Fs s e).getD e)
+    exact ⟨refines_trans h1.1 h2.1,
+      fun hp fuel env hF => (h1.2 hp fuel env hF).trans (h2.2 hp fuel env hF)⟩
 
 end
 
@@ -163,9 +166,9 @@ theorem bodySimp_to {O : Oracle} {P : Program} {cs : List Constructor} {ss : Lis
   unfold bodySimp
   split
   · next steps _ =>
-    intro A _ Cd tys vs bs hHas hbs fuel
+    intro A _ hA Cd tys vs bs hHas hbs fuel
     have hF := kindFacts_hold (As := A) (O := O) (P := P) (tys := tys) hHas hbs fuel
-    obtain ⟨h1, h2⟩ := bodySteps_keeps (As := A) hO hP (part := S.isPartial)
+    obtain ⟨h1, h2⟩ := bodySteps_keeps (As := A) hO hA hP (part := S.isPartial)
       (Fs := kindFacts params ks) steps b
     exact ⟨fun v hv => ⟨v, h1 fuel _ v hF hv, .inl rfl⟩,
       fun hp hs => (h2 hp fuel _ hF).symm.trans hs⟩

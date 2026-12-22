@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.SetDistinct
 import Inox.Lowered.SubstA
+import Inox.FLocal
 
 namespace Inox.Lowered
 
@@ -2112,10 +2113,10 @@ def SameV (k : LK) (v v1 : Value) : Prop :=
 /-- The body `b1` may stand for `b`, the body of a function of the input of the parameters
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
 has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
-decided (`Asm`), and in a program with partial functions it is stuck where `b` is. -/
+decided (`Asm`) from the variables that they capture, and in a program with partial functions it is stuck where `b` is. -/
 def BodyTo (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK) (k : LK)
     (b b1 : Expr) : Prop :=
-  ∀ A : Asm, A.Le (asmC noGraph O Ps) → ∀ (Cd : Id → Value → Prop) tys vs bs,
+  ∀ A : Asm, A.Le (asmC noGraph O Ps) → Inox.FLocal.ALocal A → ∀ (Cd : Id → Value → Prop) tys vs bs,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ fuel,
       (∀ v, fevalA A noGraph O Ps fuel (.Env tys bs) b = .Ok v →
         ∃ v1, fevalA A noGraph O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
@@ -2124,7 +2125,7 @@ def BodyTo (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List 
 
 theorem BodyTo.refl {O : Oracle} {Ps : Program} {S : LSig} {params : List Id} {ks : List LK}
     {k : LK} {b : Expr} : BodyTo O Ps S params ks k b b :=
-  fun _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ h => h⟩
+  fun _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ h => h⟩
 
 /-- The functions of `S` are those of `Ps`, whose type parameters the relation ignores, and
 their bodies, or what the simplifications of the input make of them (`BodyTo`), are lowered to

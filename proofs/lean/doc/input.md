@@ -416,6 +416,39 @@ It proves that
 - so what the steps rewrite a constraint into refines it up to closures
   (`stepsApplyX_refines`).
 
+### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
+
+Inox simplifies the body of a function before it lowers it, and the certificate
+records the steps as those of a constraint. The program of the input keeps the
+definition as it is, and the theorems are about that program. The steps are
+used where a definition is compared with the equation of the query that it is
+lowered to (`funCheck`): the equation may be that of the body, or of the body
+after its steps (`bodySimp`).
+
+The simplified body stands for the definition (`BodyTo`, `bodySimp_to`): at
+every call, whatever the types of the parameters and of the result, it has the
+value of the definition where that has one, with the same fuel and whatever the
+truth of the quantifiers that are decided. The induction on the fuel that
+relates the calls of the input to those of the query (`lowers_both`) then goes
+through the simplified body. Under `PartialFunctions` a definition that gets
+stuck must stay stuck, so there a step is taken only where it keeps the result
+both ways (`revCheck`).
+
+The steps are those that keep the values: the rules of `Simplified.lean` and
+those of the first table of `Steps/Table.lean`, whose lemmas hold for any truth
+of the quantifiers that reads only the variables that they capture. The steps
+are taken in order, and these are left out:
+
+- a step in the body of a quantifier or of a lambda, whose value is the term
+  itself, which the step changes;
+- a call that is unfolded, or evaluated up to closures;
+- a step that relies on the refinement of a parameter: a call in the semantics
+  doesn't check its arguments.
+
+Replacing the bodies in the program itself would not do in general: whether a
+value is of a refinement type is what the quantifiers of its predicate say, and
+a step in the body of one may change whether they are decided.
+
 ## Function values
 
 In the bridge a function value is an integer, its code. This section says
