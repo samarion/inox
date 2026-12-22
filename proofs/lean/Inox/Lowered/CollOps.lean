@@ -693,7 +693,7 @@ theorem foV_noClo : ∀ {v : Value}, FoV v → has_closure v = false
   | .ClosureV _ _ _, h => by cases h with | prim h => simp [IsPrim] at h
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _ | .BVV _ _ _, _
   | .FPV _ _ _, _ | .RoundingModeV _, _ | .SetV _ _, _ | .MapV _ _ _ _, _ | .BagV _ _, _
-  | .PropV _ _, _ => rfl
+  | .PropV _ _, _ | .GenericV _ _, _ => rfl
 theorem foVs_noClo : ∀ {vs : List Value}, (∀ v ∈ vs, FoV v) → any_has_closure vs = false
   | [], _ => rfl
   | v :: vs, h => by
@@ -715,7 +715,7 @@ theorem noClo_of_eq (hO : O.Sound) (hne : ∀ c, sort_equality P c = none) {n : 
   | .ClosureV _ _ _, h => by rw [hO.value_eq] at h; cases h
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _ | .BVV _ _ _, _
   | .FPV _ _ _, _ | .RoundingModeV _, _ | .SetV _ _, _ | .MapV _ _ _ _, _ | .BagV _ _, _
-  | .PropV _ _, _ => rfl
+  | .PropV _ _, _ | .GenericV _ _, _ => rfl
 theorem noClos_of_eq (hO : O.Sound) (hne : ∀ c, sort_equality P c = none) {n : Int} :
     ∀ {vs : List Value}, O.values_eq P n vs vs = .Ok true → any_has_closure vs = false
   | [], _ => rfl
