@@ -426,6 +426,78 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
         rw [← kindOf_erase, hTe, kindOf_erase] at hr
         exact ⟨_, hr⟩
 
+/-- The values of bindings, as `g` makes those of each variable. -/
+def encVarsBy (g : Id → Value → Value) : List Binding → List Binding
+  | [] => []
+  | .Binding x v :: rest => .Binding x (g x v) :: encVarsBy g rest
+
+theorem lookup_encVarsBy (g : Id → Value → Value) {x : Id} {v : Value} :
+    ∀ {vars : List Binding}, lookup_var vars x = .Ok v → lookup_var (encVarsBy g vars) x = .Ok (g x v)
+  | [], h => by simp [lookup_var] at h
+  | .Binding y w :: rest, h => by
+    simp only [lookup_var, encVarsBy] at h ⊢
+    by_cases hxy : x = y
+    · subst hxy; simp only [↓reduceDIte, Result.Ok.injEq] at h ⊢; rw [h]
+    · simp only [hxy, ↓reduceDIte] at h ⊢; exact lookup_encVarsBy g h
+
+/-- An encoding of `v` at kind `k`, if there is one. -/
+noncomputable def relEnc (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+    (k : Kind) (v : Value) : Value :=
+  open Classical in
+  if h : ∃ v', Rel O P N R E T0 Ko S k v v' then h.choose else v
+
+theorem relEnc_rel {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+    {k : Kind} {v v' : Value} (h : Rel O P N R E T0 Ko S k v v') :
+    Rel O P N R E T0 Ko S k v (relEnc O P N R E T0 Ko S k v) := by
+  have hex : ∃ v', Rel O P N R E T0 Ko S k v v' := ⟨v', h⟩
+  simp only [relEnc, hex, ↓reduceDIte]; exact hex.choose_spec
+
+/-- The encodings of the captured values, at the kinds that `Γ` gives their variables. -/
+noncomputable def capEnc (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+    (Γ : Id → Option Kind) (x : Id) (v : Value) : Value :=
+  relEnc O P N R E T0 Ko S ((Γ x).getD .int) v
+
+/-- A closure of a lambda with an `Encodes` derivation, whose captured values check at the types of
+a context that gives their variables the kinds of `Γ`, relates to the closure of the encoding with
+the encodings of the captured values. -/
+theorem lambda_value_rel
+    (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
+      (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
+      (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
+        (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
+    (hBK : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t))
+    (hKS : ∀ i, KeyEq O (.Program fs cs ss is' eqv ft) (Dom (R i)) (E i))
+    (hKP : ∀ i, KeyRel O P (R i) (E i))
+    (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
+    (hO : O.Sound) (hnc : ∀ i v v', R i v v' → has_closure v = false)
+    (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.IntV n))
+    {Te' : Nat → Ty → Prop} {cl u : Bool} {Γ : Id → Option Kind} {ps ps' : List Param}
+    {body body' : Expr} {ks : List Kind} {k : Kind}
+    (he : Encodes N S Te' cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u)
+    {tys tys' : List TypeBinding} {vars : List Binding} (hTy : TysAt O N Te' T0 tys tys')
+    (hArg : S.cmpArgs ks = true →
+      ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks))
+    {ctx : List Param} {gt : List Instance}
+    (hΓ : ∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps body) = true →
+      ∃ t, ctx_type ctx x = some t ∧ kindOf K t = kx)
+    (hvals : ∀ x t, occurs_free x (.Lambda ps body) = true → ctx_type ctx x = some t →
+      ∃ v, lookup_var vars x = .Ok v ∧
+        value_checks O (.Program fs cs ss is' eqv ft) gt (erase t) v = true ∧
+        Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (erase t) v) :
+    Rel O P N R E T0 Ko S (.fn ks k) (.ClosureV ps body (.Env tys vars))
+      (.ClosureV ps' body' (.Env tys' (encVarsBy (capEnc O P N R E T0 Ko S Γ) vars))) := by
+  refine lambda_closure_rel he hTy hArg fun x kx hx hfree => ?_
+  obtain ⟨t, ht, hk⟩ := hΓ x kx hx hfree
+  obtain ⟨v, hl, hc, ha⟩ := hvals x t hfree ht
+  have hex := value_rel hC hBK hKS hKP hkR hO hnc htp ha hc
+  rw [kindOf_erase, hk] at hex
+  refine ⟨v, _, hl, lookup_encVarsBy _ hl, ?_⟩
+  obtain ⟨w, hw⟩ := hex
+  simp only [capEnc, hx, Option.getD_some]; exact relEnc_rel hw
+
 /-- `value_rel` for a value admitted at `t`, such as one that `has_type` gives at a type of
 functions: it checks at `erase t` under some instances of the functions of the program. -/
 theorem admitted_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
