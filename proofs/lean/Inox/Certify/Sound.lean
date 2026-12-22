@@ -109,6 +109,9 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   simp only at h
   obtain ⟨hds, hE⟩ := diffDefsOf_ok R r (Link.choose input checked R r)
   refine no_solution_withDiffs hO hRsp hEC hds hE ?_ is hit (hTW _)
+  obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addDiffs (diffDefsOf R r (Link.choose input checked R r))) r
+    ((Link.choose input checked R r).addDiffs (diffDefsOf R r (Link.choose input checked R r)))
+  refine no_solution_withWits hO hEC hws hEw ?_
   intro is hit _
   split at h
   · simp at h
