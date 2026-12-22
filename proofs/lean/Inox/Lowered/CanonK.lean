@@ -495,12 +495,6 @@ def ElCtors (E : Id → Bool) (T : Id → Option (Id × List Ty × List LK)) : P
 theorem ElCtors.fo {T : Id → Option (Id × List Ty × List LK)} (h : ElCtors E T) : FoCtors E T :=
   fun c s tps ks hc hs => elKs_foKs (h c s tps ks hc hs)
 
-/-- The datatypes of `E` are of `F`, and the constructors of those of `F` have fields of kinds of
-`clK`. -/
-def ClCtors (E F : Id → Bool) (T : Id → Option (Id × List Ty × List LK)) : Prop :=
-  (∀ s, E s = true → F s = true) ∧
-    ∀ c s tps ks, T c = some (s, tps, ks) → F s = true → clKs E F ks = true
-
 mutual
 theorem elK_clK {F : Id → Bool} (hF : ∀ s, E s = true → F s = true) :
     ∀ {k : LK}, elK E k = true → clK E F k = true

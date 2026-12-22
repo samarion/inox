@@ -105,10 +105,10 @@ def xk (cs : List Constructor) (ss : List ADTSort) (E : Id → Bool) (Fn : Id �
   | .code g, T => Fn g T
   | .tuple ks, .TupleType Ts => xks cs ss E Fn D ks Ts
   | .data s, .ADTType s' tps => s == s' && D s tps ||
-      eqLK E (.data s) && foTy ss (foSorts cs ss) (.ADTType s' tps)
+      eqLK E E (.data s) && foTy ss (foSorts cs ss) (.ADTType s' tps)
   | .mset A k, .SetType T => xk cs ss E Fn D k T ||
-      eqLK E (.mset A k) && foTy ss (foSorts cs ss) (.SetType T)
-  | k, T => eqLK E k && foTy ss (foSorts cs ss) T
+      eqLK E E (.mset A k) && foTy ss (foSorts cs ss) (.SetType T)
+  | k, T => eqLK E E k && foTy ss (foSorts cs ss) T
 /-- `xk` of each kind and of the type at its position. -/
 def xks (cs : List Constructor) (ss : List ADTSort) (E : Id → Bool) (Fn : Id → Ty → Bool)
     (D : Id → List Ty → Bool) : List LK → List Ty → Bool

@@ -687,7 +687,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (Sub .prim k && lowersCheck S n Γ a (.BVUnsignedToSigned a') .prim &&
         lowersCheck S n Γ b (.BVUnsignedToSigned b') .prim) ||
       (Sub .prim k && match eqKindOf S Γ a b with
-        | some k0 => eqLK S.eqSorts k0 && lowersCheck S n Γ a a' k0 && lowersCheck S n Γ b b' k0
+        | some k0 => eqLK S.eqSorts S.clSorts k0 && lowersCheck S n Γ a a' k0 && lowersCheck S n Γ b b' k0
         | none => false)
     | .Not a, .Not a' => Sub .prim k && lowersCheck S n Γ a a' .any
     | .Implies a b, .Implies a' b' =>
@@ -894,33 +894,33 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ (.Not b) nb .any
     | .ElementOfSet a t, .ElementOfSet a' t' =>
       Sub .prim k && match (kindOf S Γ t).map LK.weak with
-        | some (.mset A e) => elK S.eqSorts e && lowersCheck S n Γ a a' e &&
+        | some (.mset A e) => clK S.eqSorts S.clSorts e && lowersCheck S n Γ a a' e &&
           lowersCheck S n Γ t t' (.mset A e)
         | _ => false
     | .SubsetOf a b, .SubsetOf a' b' =>
       Sub .prim k && match eqKindOf S Γ a b with
-        | some (.mset A e) => elK S.eqSorts e && lowersCheck S n Γ a a' (.mset A e) &&
+        | some (.mset A e) => clK S.eqSorts S.clSorts e && lowersCheck S n Γ a a' (.mset A e) &&
           lowersCheck S n Γ b b' (.mset A e)
         | _ => false
     | .SetAdd t a, .SetAdd t' a' =>
       match collKind S Γ k (.SetAdd t a) with
       | some (.mset A e) => Sub (.mset A e) k &&
         (foldArm S (fun el x x' => lowersCheck S n Γ x x' el) (.mset A e) (.SetAdd t a) (.SetAdd t' a') ||
-          (elK S.eqSorts e && lowersCheck S n Γ t t' (.mset A e) && lowersCheck S n Γ a a' e))
+          (clK S.eqSorts S.clSorts e && lowersCheck S n Γ t t' (.mset A e) && lowersCheck S n Γ a a' e))
       | _ => false
     | .SetUnion a b, .SetUnion a' b' =>
       match collKind S Γ k (.SetUnion a b) with
-      | some (.mset A e) => Sub (.mset A e) k && elK S.eqSorts e &&
+      | some (.mset A e) => Sub (.mset A e) k && clK S.eqSorts S.clSorts e &&
         lowersCheck S n Γ a a' (.mset A e) && lowersCheck S n Γ b b' (.mset A e)
       | _ => false
     | .SetIntersection a b, .SetIntersection a' b' =>
       match collKind S Γ k (.SetIntersection a b) with
-      | some (.mset A e) => Sub (.mset A e) k && elK S.eqSorts e &&
+      | some (.mset A e) => Sub (.mset A e) k && clK S.eqSorts S.clSorts e &&
         lowersCheck S n Γ a a' (.mset A e) && lowersCheck S n Γ b b' (.mset A e)
       | _ => false
     | .SetDifference a b, .SetDifference a' b' =>
       match collKind S Γ k (.SetDifference a b) with
-      | some (.mset A e) => Sub (.mset A e) k && elK S.eqSorts e &&
+      | some (.mset A e) => Sub (.mset A e) k && clK S.eqSorts S.clSorts e &&
         lowersCheck S n Γ a a' (.mset A e) && lowersCheck S n Γ b b' (.mset A e)
       | _ => false
     | .FiniteSet es T, .FiniteSet es' T' =>
@@ -1562,21 +1562,21 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (he : Lowers S Γ e e' (.data s)) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') k
   /-- The equality of values of a kind whose equality the lowering keeps (`eqLK`). -/
   | eqKept {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {k : LK}
-      (hk : eqLK S.eqSorts k = true) (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :
+      (hk : eqLK S.eqSorts S.clSorts k = true) (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :
       Lowers S Γ (.Equals a b) (.Equals a' b') .prim
   /-- The membership of an element in a set. -/
   | member {Γ : Id → Option (Expr × LK)} {a a' t t' : Expr} {A : Option Ty} {e : LK}
-      (hok : elK S.eqSorts e = true) (ha : Lowers S Γ a a' e) (ht : Lowers S Γ t t' (.mset A e)) :
+      (hok : clK S.eqSorts S.clSorts e = true) (ha : Lowers S Γ a a' e) (ht : Lowers S Γ t t' (.mset A e)) :
       Lowers S Γ (.ElementOfSet a t) (.ElementOfSet a' t') .prim
   /-- The inclusion of a set in another. -/
   | subset {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {A B : Option Ty} {e : LK}
-      (hok : elK S.eqSorts e = true) (ha : Lowers S Γ a a' (.mset A e))
+      (hok : clK S.eqSorts S.clSorts e = true) (ha : Lowers S Γ a a' (.mset A e))
       (hb : Lowers S Γ b b' (.mset B e)) :
       Lowers S Γ (.SubsetOf a b) (.SubsetOf a' b') .prim
   /-- A set that is built of elements (`flat`) is lowered to a finite set of what they are
   lowered to, in any order, with or without repetitions. -/
   | foldSet {Γ : Id → Option (Expr × LK)} {t t' : Expr} {es es1' es' : List Expr}
-      {A : Option Ty} {e : LK} {T : Ty} (hok : elK S.eqSorts e = true) (hf : flat t = some es)
+      {A : Option Ty} {e : LK} {T : Ty} (hok : clK S.eqSorts S.clSorts e = true) (hf : flat t = some es)
       (hT : flatTy t = some T) (hTo : storedAtB S.tenv A T = true)
       (h : Lowers S Γ (.Tuple es) (.Tuple es1') (.tuple (es.map fun _ => e)))
       (hf' : flat t' = some es')
@@ -1584,21 +1584,21 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ t t' (.mset A e)
   /-- A set with one more element. -/
   | setAdd {Γ : Id → Option (Expr × LK)} {t t' a a' : Expr} {A : Option Ty} {e : LK}
-      (hok : elK S.eqSorts e = true) (ht : Lowers S Γ t t' (.mset A e)) (ha : Lowers S Γ a a' e) :
+      (hok : clK S.eqSorts S.clSorts e = true) (ht : Lowers S Γ t t' (.mset A e)) (ha : Lowers S Γ a a' e) :
       Lowers S Γ (.SetAdd t a) (.SetAdd t' a') (.mset A e)
   /-- The union of two sets. -/
   | setUnion {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {A B : Option Ty} {e : LK}
-      (hok : elK S.eqSorts e = true) (ha : Lowers S Γ a a' (.mset A e))
+      (hok : clK S.eqSorts S.clSorts e = true) (ha : Lowers S Γ a a' (.mset A e))
       (hb : Lowers S Γ b b' (.mset B e)) :
       Lowers S Γ (.SetUnion a b) (.SetUnion a' b') (.mset A e)
   /-- The intersection of two sets. -/
   | setInter {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {A B : Option Ty} {e : LK}
-      (hok : elK S.eqSorts e = true) (ha : Lowers S Γ a a' (.mset A e))
+      (hok : clK S.eqSorts S.clSorts e = true) (ha : Lowers S Γ a a' (.mset A e))
       (hb : Lowers S Γ b b' (.mset B e)) :
       Lowers S Γ (.SetIntersection a b) (.SetIntersection a' b') (.mset A e)
   /-- The difference of two sets. -/
   | setDiff {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {A B : Option Ty} {e : LK}
-      (hok : elK S.eqSorts e = true) (ha : Lowers S Γ a a' (.mset A e))
+      (hok : clK S.eqSorts S.clSorts e = true) (ha : Lowers S Γ a a' (.mset A e))
       (hb : Lowers S Γ b b' (.mset B e)) :
       Lowers S Γ (.SetDifference a b) (.SetDifference a' b') (.mset A e)
   /-- The value of a key in a map. -/
@@ -1821,6 +1821,11 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
     elKs S.eqSorts ks = true := by intros; simp_all
   /-- the datatypes whose equality is kept have no equalities of their own in the input -/
   eqSrc : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → S.eqSorts s = true →
+    sort_equality Ps c = none := by intros; simp_all
+  /-- the datatypes of `eqSorts` are of `clSorts`, whose fields are of the kinds of `clK` -/
+  clKinds : ClCtors S.eqSorts S.clSorts S.kinds := by constructor <;> intros <;> simp_all
+  /-- the datatypes of `clSorts` have no equalities of their own in the input -/
+  clSrc : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → S.clSorts s = true →
     sort_equality Ps c = none := by intros; simp_all
   /-- the constructors that tuples are lowered to are those of `P`, with fields of distinct
   names -/

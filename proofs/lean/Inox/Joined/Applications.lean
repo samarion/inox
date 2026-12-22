@@ -4532,6 +4532,10 @@ theorem elKs_eq_all (E : Id → Bool) : ∀ ks : List LK, elKs E ks = ks.all (el
   | [] => rfl
   | k :: ks => by simp only [elKs, List.all_cons, elKs_eq_all E ks]
 
+theorem clKs_eq_all (E F : Id → Bool) : ∀ ks : List LK, clKs E F ks = ks.all (clK E F)
+  | [] => rfl
+  | k :: ks => by simp only [clKs, List.all_cons, clKs_eq_all E F ks]
+
 /-- The kind of a field is that of its type, or that of the codes of a dispatcher. -/
 theorem fieldKind_cases (L : Link) (R : InputRead) (f : Id) (T : Ty) :
     L.fieldKind R (.Param f T) = fieldKindOfTy T ∨ ∃ g, L.fieldKind R (.Param f T) = .code g := by
@@ -5532,7 +5536,7 @@ theorem extX_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
   rw [hU] at hU'
   cases hU'
   refine xk_ext hO hEC (E := (L.sig R).eqSorts) (fun s tps h => xDt_ok h) hC.ctorInj hC.noEq
-    (fun k hk => eq_kept (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq hk)
+    (fun k hk => eq_kept (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.eqKinds.cl hC.eqSrc hC.noEq hk)
     (fun g U v w v' w' hg tv tw rv rw' => ?_) _ k _ v w v' w' m (Nat.lt_succ_self _) hx tv tw hv hw rv rw'
   simp only [xFn, Bool.and_eq_true] at hg
   obtain ⟨⟨harr, hext⟩, hT⟩ := hg
@@ -11927,9 +11931,28 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     · cases hc
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) := by
+    have fields : ∀ {c s tps ks} {chk : LK → Bool} {l : Id → Bool},
+        (L.sig R).kinds c = some (s, tps, ks) → l s = true → L.fieldsAll R chk l = true →
+          ks.all chk = true := fun {c s tps ks chk l} hk hl h => by
+      simp only [Link.sig] at hk
+      split at hk
+      · next c' c0 s0 fs h1 h2 =>
+        cases hk
+        have := List.all_eq_true.mp h (c, c') (Inox.Lowered.mem_of_lookup h1)
+        simpa only [h2, hl, Bool.not_true, Bool.false_or] using this
+      · cases hk
+    have nosrc : ∀ {c}, R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) = true →
+        sort_equality R.program c = none := fun {c} h => by
+      simp only [sort_equality, InputRead.program]
+      split
+      · split
+        · next h2 => simpa using List.all_eq_true.mp h _ (Inox.Simplified.lookup_sort_mem h2)
+        · rfl
+      · rfl
     refine ⟨fun c c' hc => ?_, fun c d c' hc hd => ?_, fun f g f' hf hg => ?_,
       fun c s tps ks hk => ?_, fun c p fs B hv => ?_, sortEq_programWithR _ _ _ _,
-      fun c s tps ks hk hs => ?_, fun c s tps ks hk hs => ?_, fun c fs h => ?_⟩
+      fun c s tps ks hk hs => ?_, fun c s tps ks hk hs => ?_, ⟨fun s hs => ?_, fun c s tps ks hk hs => ?_⟩,
+      fun c s tps ks hk hs => ?_, fun c fs h => ?_⟩
     rotate_right 1
     · simp only [Link.sig, Option.map_eq_some_iff] at h
       obtain ⟨⟨y, c1, fs1⟩, hf, hfs⟩ := h
@@ -11940,45 +11963,15 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       rw [← hLrefs] at hm
       exact tdCtorCheck_sound hm
     rotate_left 5
-    · have hl : (L.eqList R).contains s = true := hs
-      have hne : L.eqList R ≠ [] := by intro h; rw [h] at hl; cases hl
-      unfold Link.eqList at hne
-      dsimp only at hne
-      split at hne
-      · next hok =>
-        simp only [Bool.and_eq_true] at hok
-        have hE : (L.sig R).eqSorts = ((L.eqList R).contains ·) := rfl
-        rw [hE]
-        have hl' := hl
-        unfold Link.eqList at hl' ⊢
-        dsimp only at hl' ⊢
-        rw [ite_eq_left (by simp only [Bool.and_eq_true]; exact hok)] at hl' ⊢
-        simp only [Link.sig] at hk
-        split at hk
-        · next c' c0 s0 fs h1 h2 =>
-          cases hk
-          have := List.all_eq_true.mp hok.2 (c, c') (Inox.Lowered.mem_of_lookup h1)
-          simp only [h2, hl', Bool.not_true, Bool.false_or] at this
-          rw [elKs_eq_all]
-          exact this
-        · cases hk
-      · exact absurd rfl hne
-    · have hl : (L.eqList R).contains s = true := hs
-      have hne : L.eqList R ≠ [] := by intro h; rw [h] at hl; cases hl
-      unfold Link.eqList at hne
-      dsimp only at hne
-      split at hne
-      · next hok =>
-        simp only [Bool.and_eq_true] at hok
-        simp only [sort_equality, InputRead.program]
-        split
-        · split
-          · next h2 =>
-            have := List.all_eq_true.mp hok.1 _ (Inox.Simplified.lookup_sort_mem h2)
-            simpa using this
-          · rfl
-        · rfl
-      · exact absurd rfl hne
+    · rw [elKs_eq_all]; exact fields hk hs (keptList_spec hs).2
+    · exact nosrc (keptList_spec hs).1
+    · exact Bool.or_eq_true_iff.mpr (.inl hs)
+    · rcases Bool.or_eq_true_iff.mp hs with hs | hs
+      · have h := elKs_clKs (F := (L.sig R).clSorts) (fun s h => Bool.or_eq_true_iff.mpr (.inl h))
+          (by rw [elKs_eq_all]; exact fields hk hs (keptList_spec hs).2)
+        exact h
+      · rw [clKs_eq_all]; exact fields hk hs (keptList_spec hs).2
+    · rcases Bool.or_eq_true_iff.mp hs with hs | hs <;> exact nosrc (keptList_spec hs).1
     · have hk := hctors (c, c') (Inox.Lowered.mem_of_lookup hc)
       simp only [show (L.sig R).ctors c = some c' from hc] at hk
       unfold ctorCheck at hk

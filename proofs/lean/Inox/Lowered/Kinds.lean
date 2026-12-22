@@ -1093,6 +1093,9 @@ structure LSig where
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
+  /-- the datatypes of the elements of sets, whose values may hold function values: those without an
+  equality of their own, of fields of the kinds of `clK`, among them those of `eqSorts` -/
+  clSorts : Id → Bool := fun _ => false
   /-- the functions of the input whose bodies are held (`Inox.Joined.heldSet`): the predicates
   of the refinements that the checks read are held with them, so that they have the same values
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
@@ -2640,22 +2643,28 @@ def clKs (E F : Id → Bool) : List LK → Bool
   | k :: ks => clK E F k && clKs E F ks
 end
 
+/-- The datatypes of `E` are of `F`, and the constructors of those of `F` have fields of kinds of
+`clK`. -/
+def ClCtors (E F : Id → Bool) (T : Id → Option (Id × List Ty × List LK)) : Prop :=
+  (∀ s, E s = true → F s = true) ∧
+    ∀ c s tps ks, T c = some (s, tps, ks) → F s = true → clKs E F ks = true
+
 mutual
-/-- The kinds whose equality the lowering keeps: primitive values, characters, unit, strings,
-values of uninterpreted sorts, of datatypes whose equality is kept, sets and maps of element
-kinds whose equality is kept, and tuples of such kinds. -/
-def eqLK (E : Id → Bool) : LK → Bool
+/-- The kinds of the values whose equality is lowered to the equality of what they are lowered to:
+primitive values and function values, those of the kinds of `clK`, and tuples of such kinds. Where
+the semantics compares two of them, the lowered program gives the same answer. -/
+def eqLK (E F : Id → Bool) : LK → Bool
   | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _
-  | .sbv _ | .fp _ _ | .rm => true
-  | .data s => E s
-  | .mset _ e => elK E e
-  | .mmap _ _ k w => elK E k && elK E w
-  | .tuple ks => eqLKs E ks
+  | .sbv _ | .fp _ _ | .rm | .code _ => true
+  | .data s => F s
+  | .mset _ e => clK E F e
+  | .mmap _ _ k w => elK E k && clK E F w
+  | .tuple ks => eqLKs E F ks
   | _ => false
 /-- `eqLK` of each kind. -/
-def eqLKs (E : Id → Bool) : List LK → Bool
+def eqLKs (E F : Id → Bool) : List LK → Bool
   | [] => true
-  | k :: ks => eqLK E k && eqLKs E ks
+  | k :: ks => eqLK E F k && eqLKs E F ks
 end
 
 /-- The set `e` is built of elements that `chk` relates to those that `e'` is built of, and
@@ -2663,7 +2672,7 @@ each of those of `e'` is one of these: for elements of a kind whose equality is 
 `k` of sets, whose stored type is that of `e`. -/
 def foldArm (S : LSig) (chk : LK → Expr → Expr → Bool) (k : LK) (e e' : Expr) : Bool :=
   match k, flat e, flat e' with
-  | .mset A el, some es, some es' => elK S.eqSorts el && foldOk (chk el) es es' &&
+  | .mset A el, some es, some es' => clK S.eqSorts S.clSorts el && foldOk (chk el) es es' &&
     (flatTy e).all (storedAtB S.tenv A)
   | _, _, _ => false
 

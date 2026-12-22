@@ -39,7 +39,7 @@ variable {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {P Q : Program} {E : 
   (hD : ∀ s tps, D s tps = true → xSort P E Fn D K.kinds s tps = true)
   (hInj : ∀ c d c', K c = some c' → K d = some c' → c = d)
   (hQe : ∀ c, sort_equality Q c = none)
-  (hEq : ∀ k, eqLK E k = true → ∀ {m : Int} {a a' b b' : Value} {r : Bool},
+  (hEq : ∀ k, eqLK E E k = true → ∀ {m : Int} {a a' b b' : Value} {r : Bool},
     VH K.kinds Cd K C k a a' CT → VH K.kinds Cd K C k b b' CT → O.value_eq P m a b = .Ok r →
       O.value_eq Q m a' b' = .Ok r)
   (hFn : ∀ g U v w v' w', Fn g U = true → TCV O P U v → TCV O P U w →
@@ -155,7 +155,7 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
         cases O.ext_equal P _ _ <;> simp
     intro k U v w v' w' m hs hx tv tw hv hw rv rw'
     -- values of first-order types
-    have hfo : ∀ {k U}, (eqLK E k && foTy (pSs P) (foSorts (pCs P) (pSs P)) U) = true →
+    have hfo : ∀ {k U}, (eqLK E E k && foTy (pSs P) (foSorts (pCs P) (pSs P)) U) = true →
         TCV O P U v → TCV O P U w → Has K.kinds Cd k v → Has K.kinds Cd k w → VK K C k v v' CT →
         VK K C k w w' CT → O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) ∧
           O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧
