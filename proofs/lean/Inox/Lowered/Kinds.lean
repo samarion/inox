@@ -2624,6 +2624,23 @@ def elKs (E : Id → Bool) : List LK → Bool
 end
 
 mutual
+/-- The kinds of the elements of sets: those of `elK`, function values, and the sets, maps, tuples
+and datatypes of `F` that hold them, where the keys of maps are of `elK`. -/
+def clK (E F : Id → Bool) : LK → Bool
+  | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
+  | .code _ => true
+  | .data s => F s
+  | .mset _ e => clK E F e
+  | .mmap _ _ k w => elK E k && clK E F w
+  | .tuple ks => clKs E F ks
+  | _ => false
+/-- `clK` of each kind. -/
+def clKs (E F : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => clK E F k && clKs E F ks
+end
+
+mutual
 /-- The kinds whose equality the lowering keeps: primitive values, characters, unit, strings,
 values of uninterpreted sorts, of datatypes whose equality is kept, sets and maps of element
 kinds whose equality is kept, and tuples of such kinds. -/

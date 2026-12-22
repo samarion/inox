@@ -495,6 +495,33 @@ def ElCtors (E : Id → Bool) (T : Id → Option (Id × List Ty × List LK)) : P
 theorem ElCtors.fo {T : Id → Option (Id × List Ty × List LK)} (h : ElCtors E T) : FoCtors E T :=
   fun c s tps ks hc hs => elKs_foKs (h c s tps ks hc hs)
 
+/-- The datatypes of `E` are of `F`, and the constructors of those of `F` have fields of kinds of
+`clK`. -/
+def ClCtors (E F : Id → Bool) (T : Id → Option (Id × List Ty × List LK)) : Prop :=
+  (∀ s, E s = true → F s = true) ∧
+    ∀ c s tps ks, T c = some (s, tps, ks) → F s = true → clKs E F ks = true
+
+mutual
+theorem elK_clK {F : Id → Bool} (hF : ∀ s, E s = true → F s = true) :
+    ∀ {k : LK}, elK E k = true → clK E F k = true
+  | .mset _ e, h => elK_clK hF (k := e) h
+  | .mmap _ _ k w, h => by
+    simp only [elK, clK, Bool.and_eq_true] at h ⊢; exact ⟨h.1, elK_clK hF h.2⟩
+  | .tuple ks, h => elKs_clKs hF (ks := ks) h
+  | .data _, h => hF _ h
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
+  | .sbv _, _ | .fp _ _, _ | .rm, _ => rfl
+  | .prim, h | .any, h | .code _, h | .fn _ _, h | .tupd _ _, h => by simp [elK] at h
+theorem elKs_clKs {F : Id → Bool} (hF : ∀ s, E s = true → F s = true) :
+    ∀ {ks : List LK}, elKs E ks = true → clKs E F ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [elKs, clKs, Bool.and_eq_true] at h ⊢; exact ⟨elK_clK hF h.1, elKs_clKs hF h.2⟩
+end
+
+theorem ElCtors.cl {T : Id → Option (Id × List Ty × List LK)} (h : ElCtors E T) : ClCtors E E T :=
+  ⟨fun _ h => h, fun c s tps ks hc hs => elKs_clKs (fun _ h => h) (h c s tps ks hc hs)⟩
+
 /-- The equality of the semantics compares `a` and `b` by their normal forms. -/
 def EqC (O : Oracle) (P : Program) (a b : Value) : Prop :=
   ∀ n, O.value_eq P n a b = .Ok (decide (canonD a = canonD b))
@@ -673,8 +700,8 @@ theorem eqC2_has (hO : O.Sound) {T : Id → Option (Id × List Ty × List LK)}
   eqC2_has_step hO hE hs (max (sizeOf a) (sizeOf b) + 1) (by omega) (by omega) hk ha hb
 
 theorem rels_eqC2 (hO : O.Sound) {R : LK → Value → Value → Prop}
-    (hR : ∀ k, elK E k = true → ∀ {a a' b b'}, R k a a' → R k b b' → EqC2 O P a' b') :
-    ∀ {ks : List LK} {xs as ys bs : List Value}, elKs E ks = true → Rels R ks xs as →
+    (hR : ∀ k, clK E F k = true → ∀ {a a' b b'}, R k a a' → R k b b' → EqC2 O P a' b') :
+    ∀ {ks : List LK} {xs as ys bs : List Value}, clKs E F ks = true → Rels R ks xs as →
       Rels R ks ys bs → EqC2 O P (.TupleV as) (.TupleV bs)
   | [], xs, as, ys, bs, _, h1, h2 => by
     cases xs <;> cases as <;> simp only [Rels] at h1
@@ -683,15 +710,15 @@ theorem rels_eqC2 (hO : O.Sound) {R : LK → Value → Value → Prop}
   | k :: ks, xs, as, ys, bs, hk, h1, h2 => by
     cases xs <;> cases as <;> simp only [Rels] at h1
     cases ys <;> cases bs <;> simp only [Rels] at h2
-    simp only [elKs, Bool.and_eq_true] at hk
+    simp only [clKs, Bool.and_eq_true] at hk
     exact eqC2_tuple_cons hO (hR _ hk.1 h1.1 h2.1) (rels_eqC2 hO hR hk.2 h1.2 h2.2)
 
 theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none) {R : LK → Value → Value → Prop}
-    (hR : ∀ k, elK E k = true → ∀ {a a' b b'}, R k a a' → R k b b' → EqC2 O P a' b') {k : LK}
-    (hk : elK E k = true) {a a' b b' : Value} (h1 : VKF K C CT R k a a')
+    (hE : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none) {R : LK → Value → Value → Prop}
+    (hR : ∀ k, clK E F k = true → ∀ {a a' b b'}, R k a a' → R k b b' → EqC2 O P a' b') {k : LK}
+    (hk : clK E F k = true) {a a' b b' : Value} (h1 : VKF K C CT R k a a')
     (h2 : VKF K C CT R k b b') : EqC2 O P a' b' := by
-  cases k <;> simp only [elK, Bool.false_eq_true, Bool.and_eq_true] at hk
+  cases k <;> simp only [clK, Bool.false_eq_true, Bool.and_eq_true] at hk
   case int | bool | bv | str =>
     obtain ⟨⟨i, rfl⟩, rfl⟩ := h1
     obtain ⟨⟨j, rfl⟩, rfl⟩ := h2
@@ -709,7 +736,7 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c
     subst e
     obtain rfl := hK _ _ _ hc hc'
     rw [hks] at hks'; cases hks'
-    exact rels_eqC2 hO hR (hE _ _ _ _ hks hk) hr hr'
+    exact rels_eqC2 hO hR (hE.2 _ _ _ _ hks hk) hr hr'
   case wrap c =>
     obtain ⟨i, _, rfl, rfl⟩ := h1
     obtain ⟨j, _, rfl, rfl⟩ := h2
@@ -718,6 +745,10 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c
   case char | sbv | fp | rm =>
     obtain ⟨i, rfl, rfl⟩ := h1
     obtain ⟨j, rfl, rfl⟩ := h2
+    constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
+  case code g =>
+    cases (h1 : CodeR _ _ _) with | mk _ _ =>
+    cases (h2 : CodeR _ _ _) with | mk _ _ =>
     constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
   case unit =>
     obtain ⟨rfl, rfl⟩ := h1
@@ -746,7 +777,7 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c
         · obtain ⟨x, -, r, -⟩ := h2.2.2.1 _ ha; exact ⟨x, r⟩
       obtain ⟨_, r⟩ := key ha
       obtain ⟨_, r'⟩ := key hb
-      exact hR _ hk.1 r r'
+      exact hR _ (elK_clK hE.1 hk.1) r r'
     · have va : ∃ x, R w x a := by
         rcases ha with rfl | ⟨k, hm⟩
         · exact ⟨_, h1.1⟩
@@ -760,44 +791,52 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c
       exact hR _ hk.2 r r'
 
 theorem vkn_eqC2 (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none) : ∀ (n : Nat) (k : LK), elK E k = true →
+    (hE : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none) : ∀ (n : Nat) (k : LK), clK E F k = true →
       ∀ {a a' b b' : Value}, VKn K C CT n k a a' → VKn K C CT n k b b' → EqC2 O P a' b'
   | 0, _, _, _, _, _, _, h, _ => h.elim
   | n + 1, _, hk, _, _, _, _, h1, h2 => vkF_eqC2 hO hK hE hne (vkn_eqC2 hO hK hE hne n) hk h1 h2
 
-/-- The semantics compares what values of a kind of elements are lowered to by their normal
+/-- The semantics compares what values of a kind of `clK` are lowered to by their normal
 forms. -/
-theorem eqC2_low (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none) {k : LK} (hk : elK E k = true)
+theorem eqC2_cl (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    (hE : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none) {k : LK} (hk : clK E F k = true)
     {a a' b b' : Value} (h1 : VK K C k a a' CT) (h2 : VK K C k b b' CT) : EqC2 O P a' b' := by
   obtain ⟨n, h1⟩ := vk_iff_vkw.mp h1
   obtain ⟨m, h2⟩ := vk_iff_vkw.mp h2
   exact vkn_eqC2 hO hK hE hne (max n m) k hk (vkn_le (Nat.le_max_left _ _) h1)
     (vkn_le (Nat.le_max_right _ _) h2)
 
+/-- The semantics compares what values of a kind of elements are lowered to by their normal
+forms. -/
+theorem eqC2_low (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none) {k : LK} (hk : elK E k = true)
+    {a a' b b' : Value} (h1 : VK K C k a a' CT) (h2 : VK K C k b b' CT) : EqC2 O P a' b' :=
+  eqC2_cl hO hK hE.cl hne (elK_clK (fun _ h => h) hk) h1 h2
+
 theorem rels_foV {R : LK → Value → Value → Prop}
-    (hR : ∀ k, elK E k = true → ∀ {a a'}, R k a a' → FoV a') :
-    ∀ {ks : List LK} {xs as : List Value}, elKs E ks = true → Rels R ks xs as → ∀ a ∈ as, FoV a
+    (hR : ∀ k, clK E F k = true → ∀ {a a'}, R k a a' → FoV a') :
+    ∀ {ks : List LK} {xs as : List Value}, clKs E F ks = true → Rels R ks xs as → ∀ a ∈ as, FoV a
   | [], xs, as, _, h => by cases xs <;> cases as <;> simp only [Rels] at h; simp
   | k :: ks, xs, as, hk, h => by
     cases xs <;> cases as <;> simp only [Rels] at h
-    simp only [elKs, Bool.and_eq_true] at hk
+    simp only [clKs, Bool.and_eq_true] at hk
     exact List.forall_mem_cons.2 ⟨hR _ hk.1 h.1, rels_foV hR hk.2 h.2⟩
 
-theorem vkn_foV (hE : ElCtors E K.kinds) : ∀ (n : Nat) (k : LK), elK E k = true →
+theorem vkn_foV (hE : ClCtors E F K.kinds) : ∀ (n : Nat) (k : LK), clK E F k = true →
     ∀ {a a' : Value}, VKn K C CT n k a a' → FoV a'
   | 0, _, _, _, _, h => h.elim
   | n + 1, k, hk, a, a', h => by
     have hR := vkn_foV hE n
     simp only [VKn] at h
-    cases k <;> simp only [elK, Bool.false_eq_true, Bool.and_eq_true] at hk
+    cases k <;> simp only [clK, Bool.false_eq_true, Bool.and_eq_true] at hk
     case int | bool | bv | str => obtain ⟨⟨i, rfl⟩, rfl⟩ := h; exact .prim rfl
     case real => obtain ⟨⟨i, _, rfl⟩, rfl⟩ := h; exact .prim rfl
-    case data s => cases h with | mk hc hks hr => exact .adt (rels_foV hR (hE _ _ _ _ hks hk) hr)
+    case data s => cases h with | mk hc hks hr => exact .adt (rels_foV hR (hE.2 _ _ _ _ hks hk) hr)
     case wrap c =>
       obtain ⟨i, _, rfl, rfl⟩ := h
       exact .adt fun x hx => by rcases List.mem_singleton.mp hx with rfl; exact .prim rfl
     case char | sbv | fp | rm => obtain ⟨i, rfl, rfl⟩ := h; exact .prim rfl
+    case code g => cases (h : CodeR _ _ _) with | mk _ _ => exact .prim rfl
     case unit => obtain ⟨rfl, rfl⟩ := h; exact .tuple (by simp)
     case tuple ks =>
       cases a <;> cases a' <;> try exact h.elim
@@ -808,14 +847,19 @@ theorem vkn_foV (hE : ElCtors E K.kinds) : ∀ (n : Nat) (k : LK), elK E k = tru
     case mmap A B k w =>
       cases a <;> cases a' <;> try exact h.elim
       exact .map (hR _ hk.2 h.1)
-        (fun k v hm => let ⟨_, _, r, _⟩ := h.2.2.1 k (by rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, hm, rfl⟩); hR _ hk.1 r)
+        (fun k v hm => let ⟨_, _, r, _⟩ := h.2.2.1 k (by rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, hm, rfl⟩); hR _ (elK_clK hE.1 hk.1) r)
         (fun k v hm => let ⟨_, r⟩ := h.2.2.2 k v hm; hR _ hk.2 r)
+
+/-- What values of a kind of `clK` are lowered to is first-order. -/
+theorem cl_foV (hE : ClCtors E F K.kinds) {k : LK} (hk : clK E F k = true) {a a' : Value}
+    (h : VK K C k a a' CT) : FoV a' :=
+  let ⟨n, h⟩ := vk_iff_vkw.mp h
+  vkn_foV hE n k hk h
 
 /-- What values of a kind of elements are lowered to is first-order. -/
 theorem vk_foV (hE : ElCtors E K.kinds) {k : LK} (hk : elK E k = true) {a a' : Value}
     (h : VK K C k a a' CT) : FoV a' :=
-  let ⟨n, h⟩ := vk_iff_vkw.mp h
-  vkn_foV hE n k hk h
+  cl_foV hE.cl (elK_clK (fun _ h => h) hk) h
 
 /-- The equality of the semantics compares values of a kind of elements as it compares what they are
 lowered to. -/

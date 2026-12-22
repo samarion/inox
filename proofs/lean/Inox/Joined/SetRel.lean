@@ -191,7 +191,7 @@ theorem contains_setRel {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P
     (hx : SetRel O P T xs xs') (hv : ERel O P T v v') :
     ER Eq (O.set_contains P n xs v) (fun m => O.set_contains P m xs' v') := by
   intro r hr
-  obtain ⟨h1, h2⟩ := contains_ok hO hr
+  obtain ⟨h1, h2⟩ := contains_inv hO hr
   cases r with
   | true =>
     obtain ⟨x, hxm, he⟩ := h1 rfl
@@ -211,7 +211,7 @@ theorem contains_setRel {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P
         obtain ⟨x, hxm, hxx⟩ := hx.2 x' hxm'
         obtain ⟨N, b, rfl, hN⟩ := erel_hv hO hT HV x v x' v' (hs x hxm) hsv hxx hv _ (h2 rfl x hxm)
         exact ⟨N, hN⟩
-    exact ⟨N, _, rfl, fun m hm => contains_false hO (hN m hm)⟩
+    exact ⟨N, _, rfl, fun m hm => contains_false_of hO (hN m hm)⟩
 
 /-- Inclusion gives the same results on matched sets. -/
 theorem subset_setRel {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P T) n s)
@@ -219,16 +219,16 @@ theorem subset_setRel {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P T
     (hx : SetRel O P T xs xs') (hy : SetRel O P T ys ys') :
     ER Eq (O.subset P n xs ys) (fun m => O.subset P m xs' ys') := by
   intro r hr
-  rcases (subset_ok hO).mp hr with ⟨rfl, h⟩ | ⟨rfl, x, hxm, h⟩
+  rcases (subset_iff hO).mp hr with ⟨rfl, h⟩ | ⟨rfl, x, hxm, h⟩
   · obtain ⟨N, hN⟩ := eventually_all (l := xs')
       (Q := fun m x' => O.set_contains P m ys' x' = .Ok true) fun x' hxm' => by
         obtain ⟨x, hxm, hxx⟩ := hx.2 x' hxm'
         obtain ⟨N, b, rfl, hN⟩ := contains_setRel hO hT HV hsy (hsx x hxm) hy hxx _ (h x hxm)
         exact ⟨N, hN⟩
-    exact ⟨N, _, rfl, fun m hm => (subset_ok hO).mpr (.inl ⟨rfl, hN m hm⟩)⟩
+    exact ⟨N, _, rfl, fun m hm => (subset_iff hO).mpr (.inl ⟨rfl, hN m hm⟩)⟩
   · obtain ⟨x', hxm', hxx⟩ := hx.1 x hxm
     obtain ⟨N, b, rfl, hN⟩ := contains_setRel hO hT HV hsy (hsx x hxm) hy hxx _ h
-    exact ⟨N, _, rfl, fun m hm => (subset_ok hO).mpr (.inr ⟨rfl, x', hxm', hN m hm⟩)⟩
+    exact ⟨N, _, rfl, fun m hm => (subset_iff hO).mpr (.inr ⟨rfl, x', hxm', hN m hm⟩)⟩
 
 /-- The equality gives the same results on matched sets, if it does on related elements. -/
 theorem set_hv {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P T) n s) :
@@ -349,40 +349,13 @@ theorem insOf_setRel {T : Ty} (hT : CmpP P T) {xs xs' vs vs' r r' : List Value}
 
 /-! ## Intersection and difference -/
 
-omit hO in
-theorem set_filter_ok {ys : List Value} {keep : Bool} : ∀ {xs r : List Value},
-    set_filter O P n xs ys keep = .Ok r ↔ (∀ x ∈ xs, ∃ b, O.set_contains P n ys x = .Ok b) ∧
-      r = xs.filter fun x => decide (O.set_contains P n ys x = .Ok keep)
-  | [], r => by rw [set_filter]; simp [eq_comm]
-  | x :: xs, r => by
-    rw [set_filter]
-    cases hc : O.set_contains P n ys x with
-    | Ok b =>
-      cases hf : set_filter O P n xs ys keep with
-      | Ok zs =>
-        obtain ⟨h1, h2⟩ := set_filter_ok.mp hf
-        by_cases hb : b = keep
-        · subst hb h2
-          rw [List.filter_cons_of_pos (by simp [hc])]
-          dsimp only; rw [dite_eq_left rfl, Result.Ok.injEq]
-          exact ⟨fun h => ⟨List.forall_mem_cons.mpr ⟨⟨_, hc⟩, h1⟩, h.symm⟩, fun h => h.2.symm⟩
-        · subst h2
-          rw [List.filter_cons_of_neg (by simp [hc, hb])]
-          dsimp only; rw [dite_eq_right hb, Result.Ok.injEq]
-          exact ⟨fun h => ⟨List.forall_mem_cons.mpr ⟨⟨_, hc⟩, h1⟩, h.symm⟩, fun h => h.2.symm⟩
-      | Stuck | OutOfFuel =>
-        simp only [reduceCtorEq, List.forall_mem_cons, false_iff, not_and]
-        intro h _
-        rw [set_filter_ok.mpr ⟨h.2, rfl⟩] at hf; cases hf
-    | Stuck | OutOfFuel => simp [hc]
-
 /-- Filters of matched sets by matched sets give matched sets. -/
 theorem filter_setRel {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P T) n s) (keep : Bool)
     {xs xs' ys ys' : List Value} (hsx : ∀ x ∈ xs, sizeOf x < s) (hsy : ∀ y ∈ ys, sizeOf y < s)
     (hx : SetRel O P T xs xs') (hy : SetRel O P T ys ys') :
     ER (SetRel O P T) (set_filter O P n xs ys keep) (fun m => set_filter O P m xs' ys' keep) := by
   intro r hr
-  obtain ⟨hok, rfl⟩ := set_filter_ok.mp hr
+  obtain ⟨hok, rfl⟩ := set_filter_iff.mp hr
   -- the results for the elements of the second set are those for any element matched with them
   obtain ⟨N, hN⟩ := eventually_all (l := xs')
     (Q := fun m x' => ∀ x ∈ xs, ERel O P T x x' → O.set_contains P m ys' x' = O.set_contains P n ys x)
@@ -403,7 +376,7 @@ theorem filter_setRel {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P T
     obtain ⟨b, hb⟩ := hok x hxm
     exact ⟨b, fun m hm => by rw [hN m hm x' hxm' x hxm hxx, hb]⟩
   refine ⟨N, xs'.filter fun x => decide (O.set_contains P N ys' x = .Ok keep), ⟨?_, ?_⟩,
-    fun m hm => set_filter_ok.mpr ⟨fun x' hxm' => (hch x' hxm').imp fun b hb => hb m hm, ?_⟩⟩
+    fun m hm => set_filter_iff.mpr ⟨fun x' hxm' => (hch x' hxm').imp fun b hb => hb m hm, ?_⟩⟩
   · intro x hxm
     obtain ⟨hxm, hk⟩ := List.mem_filter.mp hxm
     obtain ⟨x', hxm', hxx⟩ := hx.1 x hxm

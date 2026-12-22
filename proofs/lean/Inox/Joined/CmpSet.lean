@@ -1,4 +1,5 @@
 import Inox.Joined.CmpEq
+import Inox.SetOps
 
 /-!
 # Sets of values that may contain functions
@@ -43,46 +44,6 @@ theorem values_eq_true : ∀ {Ts : List Ty} {xs ys : List Value},
       · rw [dite_eq_right hbt] at hr; cases hr
     · cases hr
     · cases hr
-
-theorem contains_ok {v : Value} : ∀ {xs : List Value} {r : Bool}, O.set_contains P n xs v = .Ok r →
-    (r = true → ∃ x ∈ xs, O.value_eq P n x v = .Ok true) ∧
-      (r = false → ∀ x ∈ xs, O.value_eq P n x v = .Ok false)
-  | [], r, h => by rw [hO.set_contains] at h; cases h; simp
-  | x :: xs, r, h => by
-    rw [hO.set_contains] at h; dsimp only at h
-    split at h
-    · rename_i b hb
-      by_cases hbt : b = true
-      · subst hbt
-        rw [dite_eq_left rfl] at h; cases h
-        exact ⟨fun _ => ⟨x, .head _, hb⟩, fun h => by cases h⟩
-      · rw [dite_eq_right hbt] at h
-        obtain ⟨h1, h2⟩ := contains_ok h
-        refine ⟨fun hr => ?_, fun hr y hy => ?_⟩
-        · obtain ⟨y, hy, h⟩ := h1 hr; exact ⟨y, .tail _ hy, h⟩
-        · rcases List.mem_cons.mp hy with rfl | hy
-          · rw [hb, Bool.eq_false_iff.mpr hbt]
-          · exact h2 hr y hy
-    · cases h
-    · cases h
-
-theorem contains_false {v : Value} : ∀ {xs : List Value},
-    (∀ x ∈ xs, O.value_eq P n x v = .Ok false) → O.set_contains P n xs v = .Ok false
-  | [], _ => by rw [hO.set_contains]
-  | x :: xs, h => by
-    rw [hO.set_contains]; dsimp only; rw [h x (.head _)]
-    simp only [Bool.false_eq_true, dite_false]
-    exact contains_false fun y hy => h y (.tail _ hy)
-
-theorem subset_ok {ys : List Value} : ∀ {xs : List Value} {r : Bool}, O.subset P n xs ys = .Ok r ↔
-    r = true ∧ (∀ x ∈ xs, O.set_contains P n ys x = .Ok true) ∨
-      r = false ∧ ∃ x ∈ xs, O.set_contains P n ys x = .Ok false
-  | [], r => by rw [hO.subset]; cases r <;> simp
-  | x :: xs, r => by
-    rw [hO.subset]; dsimp only
-    rw [both_eq_ok, subset_ok, subset_ok]
-    simp only [List.forall_mem_cons, List.exists_mem_cons_iff]
-    simp
 
 theorem value_eq_cf_step {s : Nat}
     (IH : ∀ T a b, max (sizeOf a) (sizeOf b) < s → CmpP P T →
@@ -167,9 +128,9 @@ theorem value_eq_cf_step {s : Nat}
             (∀ x ∈ ys, valTy (pCs P) (pSs P) U x = true) → O.subset P n xs ys = .Ok true →
             ∀ x ∈ xs, ∃ y ∈ ys, cfV y ∧ canonD y = canonD x := by
           intro xs ys h1 h2 hx hy h x hm
-          have h := (subset_ok hO).mp h
+          have h := (subset_iff hO).mp h
           simp only [true_and, Bool.true_eq_false, false_and, or_false] at h
-          obtain ⟨y, hy', hyx⟩ := (contains_ok hO (h x hm)).1 rfl
+          obtain ⟨y, hy', hyx⟩ := (contains_inv hO (h x hm)).1 rfl
           have := List.sizeOf_lt_of_mem hm; have := List.sizeOf_lt_of_mem hy'
           exact ⟨y, hy', IH U y x (by omega) hT (hy y hy') (hx x hm) hyx⟩
         have h1 := key (by omega) (by omega) ha hb hsub
