@@ -38,10 +38,13 @@ def InvHolds (O : Oracle) (P : Program) (c : Id) (θ : List Ty) (xs : List Value
         (r = .BoolV true ∨ ∃ t e, r = .PropV t e)
 
 /-- The invariant of the sort of `c`, if it has one, is known of the value of `c` at `θ` that holds
-`xs`: an evaluation found that it holds, as the construction of the value asks, or the value has a
-type, which asks the same. -/
-def Valid (O : Oracle) (P : Program) (c : Id) (θ : List Ty) (xs : List Value) : Prop :=
-  InvHolds O P c θ xs ∨ ∃ env s args, O.has_type P env (.ADTV c θ xs) (.ADTType s args) = true
+`xs`: an evaluation found that it holds, as the construction of the value asks, the value has a
+type, which asks the same, or the invariant is known of an equivalent value. -/
+inductive Valid (O : Oracle) (P : Program) (c : Id) (θ : List Ty) : List Value → Prop where
+  | inv {xs : List Value} : InvHolds O P c θ xs → Valid O P c θ xs
+  | typed {xs : List Value} {env : Env} {s : Id} {args : List Ty} :
+      O.has_type P env (.ADTV c θ xs) (.ADTType s args) = true → Valid O P c θ xs
+  | equiv {xs ys : List Value} : equiv_values xs ys = true → Valid O P c θ xs → Valid O P c θ ys
 
 /-- The bags in `v` have positive multiplicities and its values of sorts without an equivalence
 satisfy their invariants, but for those in the representations of quotients. -/

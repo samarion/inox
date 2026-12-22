@@ -548,10 +548,9 @@ theorem ctxP_paired (Γ : List (Id × ST)) (ps : List IdPair) :
 
 /-! ## Equivalent values are related to themselves alike -/
 
-/-- Equivalent values are representations alike, and satisfy the invariants alike. -/
-structure RespRep (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop) : Prop where
+/-- Equivalent values are representations alike. -/
+structure RespRep (P : Program) (Rep : Id → List Ty → Value → Prop) : Prop where
   rep : ∀ {f θ v w}, equiv_value v w = true → Rep f θ v → Rep f θ w
-  valid : ∀ {c θ xs ys}, equiv_values xs ys = true → Valid O P c θ xs → Valid O P c θ ys
   /-- The representations are those of equivalences of the program. -/
   sort : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f
 
@@ -560,7 +559,7 @@ variable {D : Rules} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value 
   {Te : List TypeBinding → List TypeBinding → Prop}
 
 /-- A value that is related to another is related to itself. -/
-theorem r_left (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep O P Rep) (hr : ∀ tys, Te tys tys)
+theorem r_left (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (hr : ∀ tys, Te tys tys)
     {T : ST} {a b : Value} (h : R D O P Rep Te T a b) : R D O P Rep Te T a a := by
   induction h with
   | sh h => exact .sh (alike_refl hO hL h.1)
@@ -690,7 +689,7 @@ theorem distinct_ev : ∀ {xs ys : List Value}, equiv_values xs ys = true →
     exact ⟨n, by rw [← Equivalent.value_eq_eq hR h.1 e]; exact hn⟩
 
 /-- Equivalent values have the same shapes. -/
-theorem hasS_ev (hs : RespRep O P Rep) {F : Id → List Ty → Option (List Shape)} {S : Shape}
+theorem hasS_ev (hs : RespRep P Rep) {F : Id → List Ty → Option (List Shape)} {S : Shape}
     {v w : Value} (h : HasS O P F Rep S v) (hw : equiv_value v w = true) :
     HasS O P F Rep S w := by
   induction h generalizing w with
@@ -740,7 +739,7 @@ theorem hasS_ev (hs : RespRep O P Rep) {F : Id → List Ty → Option (List Shap
     | _ :: _ :: _, h => simp at h
 
 omit hR in
-theorem pos_ev (hs : RespRep O P Rep) {v w : Value} (h : Pos O P v)
+theorem pos_ev {v w : Value} (h : Pos O P v)
     (hw : equiv_value v w = true) : Pos O P w := by
   induction h generalizing w with
   | @base v k hk =>
@@ -775,7 +774,7 @@ theorem pos_ev (hs : RespRep O P Rep) {v w : Value} (h : Pos O P v)
       exact ih2 k' v' m e2
   | adt hv _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
-    refine .adt (hs.valid h hv) fun y hy => ?_
+    refine .adt (hv.equiv h) fun y hy => ?_
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
     obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
     exact ih x (List.mem_of_getElem? hx) e
@@ -803,7 +802,7 @@ theorem r_paired {Γ : List (Id × ST)} {y : Id} {w : Value} : ∀ {ps : List Id
     · exact ih h
 
 /-- A value equivalent to one that is related to another is related to itself. -/
-theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep O P Rep) (hr : ∀ tys, Te tys tys)
+theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (hr : ∀ tys, Te tys tys)
     (hS : D.Stable P) {T : ST} {a b w : Value} (h : R D O P Rep Te T a b)
     (hw : equiv_value a w = true) : R D O P Rep Te T w w := by
   have fields : ∀ {Ts : List ST} {xs ys ws : List Value}, equiv_values xs ws = true →
@@ -835,7 +834,7 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep O P Rep) (hr : ∀
       exact ih x T v v' hx hv hv' h
     | _ => rw [hv] at h; simp [Equivalent.lk] at h
   induction h generalizing w with
-  | sh h => exact .sh (alike_refl hO hL ⟨hasS_ev hR hs h.1.1 hw, pos_ev hs h.1.2 hw⟩)
+  | sh h => exact .sh (alike_refl hO hL ⟨hasS_ev hR hs h.1.1 hw, pos_ev h.1.2 hw⟩)
   | tup h1 h2 _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     have hl := (values_at h).1.symm.trans h1
@@ -844,7 +843,7 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep O P Rep) (hr : ∀
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     have hl := (values_at h).1.symm.trans h3
     exact .adt h0 h1 h2 hl hl (fields h h4 fun i T a b e1 e2 e3 => @ih i T a b e1 e2 e3)
-      (hs.valid h v1) (hs.valid h v1)
+      (v1.equiv h) (v1.equiv h)
   | raw h0 h1 h2 h3 h4 _ ih =>
     obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
     have hl := (values_at h).1.symm.trans h3
@@ -855,7 +854,7 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep O P Rep) (hr : ∀
       fun k v m => by
         obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v m
         have := h1 k' v' m
-        exact ⟨⟨hasS_ev hR hs this.1 e1, pos_ev hs this.2 e1⟩, ih3 k' v' m e2⟩
+        exact ⟨⟨hasS_ev hR hs this.1 e1, pos_ev this.2 e1⟩, ih3 k' v' m e2⟩
     exact .map id id (fun k v m => (g k v m).1) (fun k v m => (g k v m).1)
       (fun k v m => (g k v m).2) (fun k v m => (g k v m).2) (ih5 hd)
       fun k hk => ih6 k hk (mapGetB_ev hR hd h)

@@ -145,7 +145,7 @@ theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) 
     | none =>
       have hts := hC.fields false _ _ _ _ hs hc.1 hc.2 (.inr he) hf
       obtain ⟨env, args, ht⟩ := ht
-      refine .adt (.inr ⟨env, s, args, ht⟩) fun v hv => ?_
+      refine .adt (.typed ht) fun v hv => ?_
       obtain ⟨t, ht, hm⟩ := mem_zip_left hl v hv
       exact ih _ hm (cmpA_mem hts t ht)
   | clo | prop => intro hc; simp [cmpT] at hc
@@ -237,7 +237,7 @@ theorem r_refl {T : Ty} {v : Value} (h : HasE O P T v) :
     · obtain ⟨he, hts⟩ := hW c s tps ts hs (hk.resolve_left hc) hf
       simp only [cmpT] at hc
       simp only [stT, hc, Bool.false_eq_true, ite_false]
-      have v : Valid O P c tps vs := .inr (let ⟨env, args, ht⟩ := ht; ⟨env, s, args, ht⟩)
+      have v : Valid O P c tps vs := let ⟨_, _, ht⟩ := ht; .typed ht
       exact r_adt hs he (hFT c tps ts hf)
         (lists hl fun p hp => ih p hp (hts _ (List.of_mem_zip (a := p.1) hp).2)) v v
   | clo e h => intro _; rw [stT]; exact hR hQ _ _ _ _ e h

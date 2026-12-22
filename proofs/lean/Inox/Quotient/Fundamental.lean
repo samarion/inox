@@ -512,7 +512,7 @@ theorem fund_step (hL : Laws O P Rep) (hT : Truths D O P Rep Te A G') :
     have v2 := hC.con' (by rw [← hD.tag ht]; exact hn) hm
     rw [← hD.tag ht] at v2
     exact ⟨_, h1.step2 h2 fun m e1 e2 => by rw [fevalA, e1]; exact e2,
-      r_adt hc hq hF r (.inl (hC.con hn (fconstruct_ok hO hA hv))) (.inl v2)⟩
+      r_adt hc hq hF r (.inv (hC.con hn (fconstruct_ok hO hA hv))) (.inv v2)⟩
   | adtW _ ihe =>
     refine ⟨fun v hv => ?_, fun h => absurd h (not_truthy nofun nofun)⟩
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv
