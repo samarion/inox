@@ -8,13 +8,12 @@ facts of each certificate. `Inox/Rules/` holds what is done of it.
 The README of the certificates (`src/main/scala/inox/solvers/certificates/README.md`) and
 `unrolling/RuleKernel.scala` say what the unrolling relies on: **every clause of the script holds
 under the intended interpretation of every solution**, where a blocker holds iff evaluation reaches
-the path it guards, a call term is the value of the call, and the equality symbol of a type is that
-type's equality. Each of the 20 kinds of `RuleKernel` says why its clauses hold under that
+the path it guards and a call term is the value of the call. Each of the 17 kinds of `RuleKernel` says why its clauses hold under that
 interpretation, in one sentence.
 
 The Lean checker doesn't prove that sentence per kind. It proves it for 4 kinds by construction
-(`Define`, `Hypothesis`, `Root`, `Outside` are fresh-symbol steps), for 3 in every model
-(`Congruence`, `Decreases`, `Reflexivity` under its axiom), and for the other 13 it recognises the
+(`Define`, `Hypothesis`, `Root`, `Outside` are fresh-symbol steps), for 2 in every model
+(`Congruence` and `Decreases`), and for the other 11 it recognises the
 individual facts that a certificate has (`reachedCoveredT`, 30 recognisers and clause families,
 below), and leaves the rest to `TrustedFacts`. A recogniser looks at the
 terms of one fact and rebuilds, from the shapes of the clauses around it, what the template's
@@ -50,6 +49,7 @@ hold in all such models. Here each gets one value, its meaning:
 | `SameLambda` representative | the lambda's value | the rule (already a step) |
 | an invariant symbol `inv$T` declared without a body | the program's invariant of `T` (the `invariants` of the lowering witness) | `(lowering (invariants ..))` |
 | a typing symbol (`tp!k`, typing functions) | `has_type` of its value at its type, not `true` | the template's `where` meanings |
+| a Boolean function that neither the query nor the program has (`fails!3` in `(= fails!2 (fails!3 f x))`) | `false` everywhere (`Silent`) | the clauses of the steps and the facts, `Inox/Rules/Silent.lean` |
 | unconstrained symbols (`rest`, `diverges`, open typings) | the meaning their junction states (`rest` of a dispatch: true) | `(unconstrained ...)` and `OpenJunctions` |
 
 The start of an instance is the one symbol whose meaning is semantic rather than a term: it is
@@ -125,7 +125,7 @@ and `Inox/Rules/Table.lean` dispatches by kind name, as the tag table and `Steps
 | Congruence | evaluation is a function of its operands, and functions respect the equalities they're given | equality laws (below) | `congB` (kept) |
 | Outside | as now | none | kept |
 | Witness | `start` means `f1 ≠ f2` where they need a witness; under extensional equality distinct functions differ on some input, which `ws` is (a step) | extensional function values (`AppExts`, link) | `witClausesV`, `WitsV`, `WitOk` |
-| Reflexivity, Symmetry, Transitivity | `eq` means the type's equality, an equivalence relation | equality laws (below) | `reflClauses` for Reflexivity through a dispatcher (proved, no law assumed); nothing yet for Symmetry and Transitivity |
+| Reflexivity, Symmetry, Transitivity (no longer emitted: the solvers compare the values of quotients) | `eq` means the type's equality, an equivalence relation | equality laws (below) | `reflClauses` for Reflexivity through a dispatcher (proved, no law assumed); nothing yet for Symmetry and Transitivity |
 | Dispatched | `rest` means the caller is a function value not yet found; an application reached has a function value, so `rest` is true or the blocker false | none | the unconstrained-`rest` root step (kept) |
 | DispatchFailure | an application dispatched to a lambda evaluates its body, so it fails iff the body does | none | `closFailClauses`, `lamClauses` (their failure half) |
 | SameLambda | as now (a step) | none | kept |
@@ -175,7 +175,10 @@ one more theorem with the shared hypotheses.
 
 ## Open questions
 
-1. **Equality laws (decided: a stated condition `EqLaws P`).** `RuleKernel` says "the equality rules assume that custom equalities are
+1. **Equality laws (decided: a stated condition `EqLaws P`).** This question and `EqLaws` are about
+   the certificates before quotients (`IsQuotient`), whose values the solvers compare with their own
+   equality: the three equality kinds are gone, and what the solver assumes of quotients is stated
+   in `semantics.md` (Admissible programs). `RuleKernel` said "the equality rules assume that custom equalities are
    equivalence relations, and Congruence that functions respect them. Nothing checks either."
    The semantics (`semantics.md`, Equality) calls the sort's equality function, so nothing in the
    semantics makes it an equivalence. Reflexivity, Symmetry, Transitivity and Congruence on custom
@@ -237,6 +240,20 @@ one more theorem with the shared hypotheses.
   `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
   extra clauses `X` that hold in the intended models, and proves
   `no_agreeing_model_of_rulesITK_nf` through the rule `ruleIT`.
+- The extra clauses `X` have what is known of the calls of uninterpreted functions
+  (`typedAppsX` of `Inox/Joined/AppResults.lean`): their results are of the types of their results,
+  refinements included, unless the typing of an argument fails.
+  - The calls are those of the starts and of the facts, and those that the clauses only name, where
+    evaluation goes through them (`stepCalls` of `Inox/Rules/StepCalls.lean`).
+  - The typings of the arguments follow from the typing symbols that the clauses call
+    (`symRefs` of `Inox/TypedTerms/Symbols.lean`): those of the types of scalars, of sets, maps and
+    tuples of them (`collTy`), and of datatypes of integers, Booleans and such datatypes. A type with a
+    real has none: a real of the models needs not be a fraction, and the graph says nothing of the others.
+- `Inox/Rules/Silent.lean`: the models are those that also read as `false` the Boolean functions that
+  the query doesn't constrain, such as the ones that say where the applications of an uninterpreted
+  function fail. So a definition that calls such a function doesn't fail where its call has a value.
+  `exists_silent` changes a model of the query to one of these, and `silentClauses` are what they
+  add to the entailment of the facts (`silentX` in `rulesCheck`).
 
 ### Next: Unfold of lambda applications
 

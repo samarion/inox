@@ -1067,6 +1067,23 @@ inductive FnTy where
   | tup (as : List FnTy)
   | map (a b : FnTy)
 
+mutual
+/-- Whether two types of the hints are the same. -/
+def beqFnTy : FnTy → FnTy → Bool
+  | .base t1, .base t2 => decide (t1 = t2)
+  | .fn a1 b1, .fn a2 b2 => beqFnTyList a1 a2 && beqFnTy b1 b2
+  | .set a1, .set a2 => beqFnTy a1 a2
+  | .tup a1, .tup a2 => beqFnTyList a1 a2
+  | .map a1 b1, .map a2 b2 => beqFnTy a1 a2 && beqFnTy b1 b2
+  | _, _ => false
+
+/-- Whether two lists of types of the hints are the same. -/
+def beqFnTyList : List FnTy → List FnTy → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => beqFnTy x y && beqFnTyList xs ys
+  | _, _ => false
+end
+
 /-- The function values that a certificate names, a hint of the reading of its terms. -/
 structure FnHints where
   /-- the constants of the script that are function values, with their types -/
@@ -1088,6 +1105,9 @@ structure FnHints where
   /-- whether the conclusions of the negated instances at counterexamples whose guards stay local
   symbols are source expressions too (`termStepsOf`): the census may not link them -/
   negs : Bool := true
+  /-- the symbols of the script that stand for the variables of the input, which are variables of
+  the query even where its clauses don't mention them (`namedVars`) -/
+  named : List String := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
@@ -1443,6 +1463,35 @@ structure TermSteps where
   that the link answers by the typings of their types -/
   guards : List String := []
 
+/-- The constant `d` of a clause of a `Witness` rule with failures, `(=> s (or (not (= e1 e2))
+(or (and (not e1) (and (not e2) (and d true))) false)))`: whether the applications differ where
+neither fails. -/
+def witFailDiffer : Term → Option Nat
+  | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .or)
+      (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) e1) e2)))
+      (.Apply (.Apply (.UOp .or) (.Apply (.Apply (.UOp .and) (.Apply (.UOp .not) e1'))
+        (.Apply (.Apply (.UOp .and) (.Apply (.UOp .not) e2'))
+          (.Apply (.Apply (.UOp .and) d) (.Boolean true))))) (.Boolean false))) =>
+    if e1 == e1' && e2 == e2' then constNumber d else none
+  | _ => none
+
+/-- The arguments of an application `(f a1 … an)`. -/
+def appArgs : Term → List Term
+  | .Apply f a => appArgs f ++ [a]
+  | _ => []
+
+/-- The constants `d` of the `Witness` rules with failures among the rules `applied` of the
+clauses `terms` (`witFailDiffer`). -/
+def witFailDiffers (applied : List (String × Nat)) (terms : List Term) : Std.HashSet Nat := Id.run do
+  let mut out : Std.HashSet Nat := {}
+  let mut rest := terms
+  for (kind, n) in applied do
+    if kind == "Witness" then
+      for t in rest.take n do
+        if let some i := witFailDiffer t then out := out.insert i
+    rest := rest.drop n
+  return out
+
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
 blocker has a plain `Define` of which the target is a conjunct. -/
@@ -1473,6 +1522,10 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
         if let .Apply (.Apply (.UOp .imp) _) c := t then
           if let some i := constNumber c then defined := defined.insert i
     rest := rest.drop n
+  -- the constants of whether the applications of a witness with failures differ, which the
+  -- instance of its expression defines: the definition is a step rather than a fact of the source
+  -- expression, which fails where an application fails
+  let differs := witFailDiffers applied terms
   let mut terms := terms
   let mut fresh : Array Step := #[]
   let mut facts : Array Term := #[]
@@ -1538,6 +1591,14 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
           fresh := fresh.push (.outside c g (parsed.filterMap (·.map (·.2.2))))
         else facts := facts ++ ts.toArray
       | _ => facts := facts ++ ts.toArray
+    | "Instance" =>
+      for t in ts do
+        match t with
+        | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c@(.UConst i _)) rhs) =>
+          if differs.contains i && !defined.contains i && !fresh.any (·.const == c) then
+            fresh := fresh.push (.defineGuarded c g rhs)
+          else facts := facts.push t
+        | _ => facts := facts.push t
     | "SameLambda" =>
       -- the representative of a lambda is a fresh constant that the lambda defines, unless an
       -- earlier step has it
@@ -1665,6 +1726,9 @@ def factEntries (checked : Checked) (counts : List (String × Nat)) (terms : Lis
   (entries.zip terms).filterMap fun ((k, k', c, tag), t) =>
     if ["Define", "Hypothesis", "Root", "Enables"].contains k then none
     else if k' == "Counterexample" && steps.any (fun st => st.clauses == [t]) then none
+    else if k == "Instance" && steps.any (fun st => match st with
+      | .defineGuarded .. => st.clauses == [t]
+      | _ => false) then none
     else if k == "Outside" && steps.any (fun st => match st with
       | .outside .. => st.clauses.contains t
       | _ => false) then none
@@ -1742,6 +1806,47 @@ def unconstrainedTerms (checked : Checked) : List Term :=
   match parseProof ("\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n") with
   | .ok (terms, _) => terms
   | .error _ => []
+
+/-- The declarations of the clauses, then those of the templates' script that declare other
+names, as the equations are read (`equationText`). -/
+def allDeclarations (checked : Checked) : List Sexp :=
+  let decls := declarations checked
+  let names : Std.HashSet String :=
+    Std.HashSet.ofList (decls.flatMap fun c => (declaredNames c).getD [])
+  decls ++ checked.templateScript.filter fun c => match declaredNames c with
+    | some ns => !ns.isEmpty && ns.all (!names.contains ·)
+    | none => false
+
+/-- The equalities with themselves of the symbols `ss` of the session, as Logos reads them after
+the declarations of the certificate, each with its symbol; none where Logos doesn't read one. -/
+def namedTerms (checked : Checked) (ss : List String) : List (String × Term) :=
+  let probes := ss.zipIdx.map fun (x, i) =>
+    Sexp.expr [.atom "assume", .atom s!"inox.witness.{i}", .expr [.atom "=", .atom x, .atom x]]
+  match parseProof ("\n".intercalate ((allDeclarations checked ++ probes).map text) ++ "\n") with
+  | .ok (terms, _) => if terms.length != ss.length then [] else ss.zip terms
+  | .error _ => []
+
+/-- The equalities with themselves of the constants that are variables of the query although no
+clause of `r` mentions them, which the link with the input chooses: the counterexamples of
+quantifiers, such as the code of a function value that only the facts apply, and the variables of
+the input (`FnHints.named`), such as one that only a lambda captures. They hold in every model, so
+nothing relies on this choice. The constants that the steps of `r` define are none of them, nor are
+those of types that may have function values, which the bridge doesn't compare. -/
+def namedVars (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
+  let baseNames := addClauseNames {} r.base
+  let eqs := (r.skolems.map fun (_, k, _, _) => Term.Apply (.Apply (.UOp .eq) k) k) ++
+    (if fns.named.isEmpty then [] else (namedTerms checked fns.named).map (·.2))
+  eqs.eraseDups.filter fun
+    | .Apply (.Apply (.UOp .eq) k) _ => match asConst (__eo_to_smt k) with
+      | some (s, T) => !baseNames.contains s && mentionsNone r.fresh k &&
+        match fns.vars.lookup s with
+        | some A => fns.apps.any fun p => beqFnTy A p.2
+        | none => match T with
+          | .Int | .Bool | .Real | .BitVec _ | .Seq .Char => true
+          | .Datatype _ _ | .Set _ | .Map _ _ => fns.fields.isEmpty
+          | _ => false
+      | none => false
+    | _ => false
 
 /-- The source expressions among the clauses `terms` of the second parse, which come last. -/
 def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
@@ -2118,7 +2223,25 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => none
     let negs := if fns.negs then (exprTerms.filter (!mentionsNone fresh ·)).filterMap negConcl
       else []
-    let exprs := exprTerms.filter (mentionsNone fresh) ++ negs
+    -- the source expression of a witness with failures, `(= d (not (= (A a ws) (B b ws))))`,
+    -- whose `d` is a step (`ruleSteps`), is left out, as it fails where an application fails;
+    -- its arguments that no other source expression mentions stay variables of the query, with
+    -- `(= w w)` for each
+    let differs := witFailDiffers counts ruleTerms
+    let isWitSrc (e : Term) : Bool := match e with
+      | .Apply (.Apply (.UOp .eq) (.UConst i _)) (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) _) _)) =>
+        differs.contains i && fresh.any (constNumber ·.const == some i)
+      | _ => false
+    let witSrcs := exprTerms.filter fun e => isWitSrc e && !mentionsNone fresh e
+    let kept := exprTerms.filter (mentionsNone fresh) ++ negs
+    let keptNames := addClauseNames {} (terms.take nq ++ kept)
+    let witArgs : List Term := (witSrcs.flatMap fun e => match e with
+      | .Apply (.Apply (.UOp .eq) _) (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) A) _)) =>
+        ((appArgs A).drop 1).filter fun w => match asConst (__eo_to_smt w) with
+          | some (n, _) => !keptNames.contains n && mentionsNone fresh w
+          | none => false
+      | _ => []).eraseDups
+    let exprs := kept ++ witArgs.map fun w => Extend.mkEq w w
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
     let base := terms.take nq ++ exprs ++ completeBase.map (·.1)
@@ -2244,7 +2367,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
             | .Apply (.Apply (.UOp .eq) _) rhs => typingCall.is rhs
             | _ => false,
           expressions := exprs.length, negs := negs.length,
-          foldable := exprTerms.any fun e => !mentionsNone fresh e,
+          foldable := exprTerms.any fun e => !mentionsNone fresh e && !witSrcs.contains e,
           completeBase := completeBase.length,
           kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
             (completeFacts.map fun (_, c) => ("complete", c)) ++
@@ -2380,14 +2503,7 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
       let ks := (skFacts.foldl constTerms []).filter fun k => match asConst (__eo_to_smt k) with
         | some (s, _) => sks.contains s
         | none => false
-      -- the counterexamples of quantifiers that the base clauses don't mention, such as the code
-      -- of a function value that only the facts apply, are variables of the query, which the
-      -- link with the input chooses, as their reflexive equalities
-      let baseNames := addClauseNames {} r.base
-      let cxEqs := ((r.skolems.map fun (_, k, _, _) => k).eraseDups.filter fun k =>
-        match asConst (__eo_to_smt k) with
-        | some (s, .Int) => !baseNames.contains s && mentionsNone r.fresh k
-        | _ => false).map fun k => Term.Apply (.Apply (.UOp .eq) k) k
+      let cxEqs := namedVars checked fns r
       { r with assums, query := query ++ cxEqs, base := r.base ++ conds ++ cxEqs,
                trusted := trusted.map (·.1), fns,
                fresh := r.fresh ++ witnessSteps ks skFacts,
@@ -2465,14 +2581,7 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
       let ks := (skFacts.foldl constTerms []).filter fun k => match asConst (__eo_to_smt k) with
         | some (s, _) => sks.contains s
         | none => false
-      -- the counterexamples of quantifiers that the base clauses don't mention, such as the code
-      -- of a function value that only the facts apply, are variables of the query, which the
-      -- link with the input chooses, as their reflexive equalities
-      let baseNames := addClauseNames {} r.base
-      let cxEqs := ((r.skolems.map fun (_, k, _, _) => k).eraseDups.filter fun k =>
-        match asConst (__eo_to_smt k) with
-        | some (s, .Int) => !baseNames.contains s && mentionsNone r.fresh k
-        | _ => false).map fun k => Term.Apply (.Apply (.UOp .eq) k) k
+      let cxEqs := namedVars checked fns r
       { r with assums, query := query ++ cxEqs, base := r.base ++ conds ++ cxEqs,
                trusted := trusted.map (·.1), fns,
                fresh := r.fresh ++ witnessSteps ks skFacts,

@@ -50,9 +50,10 @@ def stepsOf (p : Parsed) (tups : List SmtEval.native_String) (h : FnHints) : Ste
     nbase := readingOf fun _ => termStepsP p tups { h with negs := false }
     nfold := readingOf fun _ => termStepsP p tups { h with negs := false, fold := true } }
 
-/-- The readings of the script with each of its hints (`hintsOf`), the first of which is none. -/
+/-- The readings of the script with each of its hints (`hintsOf`), the first of which is the
+plain one (`plainHints`). -/
 def tableOf (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) : List Steps :=
-  stepsOf p [] {} :: ((hintsOf certificate checked).drop 1).map fun (tups, h) => stepsOf p tups h
+  stepsOf p [] (plainHints certificate checked) :: ((hintsOf certificate checked).drop 1).map fun (tups, h) => stepsOf p tups h
 
 /-- `termsWhy`, where `ok` says whether the steps `r` are in the fragment. -/
 def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok : Bool) :
@@ -106,7 +107,7 @@ theorem hintedWhyS_eq (certificate : Logos.Sexp) (checked : Checked)
   simp only [hintedWhyS, stepsOf, termSteps_eq_P, foldsWhyS_eq, hintedWhy]
   rfl
 
-/-- `lamNeWhy` of the reading `b` of the script without hints. -/
+/-- `lamNeWhy` of the plain reading `b` of the script. -/
 def lamNeWhyS (certificate : Logos.Sexp) (b : Reading) : Option String :=
   match b.steps.get, readInput certificate with
   | .ok r, .ok R =>
@@ -143,7 +144,7 @@ theorem tableOf_eq (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) :
   split <;> rfl
 
 theorem lamNeWhyS_eq (certificate : Logos.Sexp) (checked : Checked) :
-    lamNeWhyS certificate (stepsOf (parsed checked) [] {}).base = lamNeWhy certificate checked :=
+    lamNeWhyS certificate (stepsOf (parsed checked) [] (plainHints certificate checked)).base = lamNeWhy certificate checked :=
   rfl
 
 theorem inputSolutionWhyW_eq (certificate : Logos.Sexp) :

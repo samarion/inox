@@ -236,7 +236,8 @@ theorem lamNeWhy_sound {certificate : Logos.Sexp} {checked : Checked}
     simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
     obtain ⟨⟨⟨hnil, hcheck⟩, hsrc⟩, hne⟩ := hc
     have htrust : r.TrustedHold := fun t ht => by rw [hnil] at ht; cases ht
-    exact Inox.LamInput.no_input_solution_lamNe sound hO (hTW R0.program) hty hAccept hr hcheck htrust hsrc hR0 hne
+    exact Inox.LamInput.no_input_solution_lamNe sound hO (hTW R0.program) hty hAccept rfl rfl rfl hr
+      hcheck htrust hsrc hR0 hne
   · simp at h
 
 end

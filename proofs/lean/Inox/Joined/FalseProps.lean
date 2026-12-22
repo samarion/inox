@@ -57,9 +57,10 @@ def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
       typedGuardsOk τok Γ' ps τ && falseQ S R L D Sq Γt τok cg ω n Γ'
         (declTy R.program (declParams ps) Δ) body b''
     | _, _ => false) ||
-    plowN S Γ (fun e e' => lowersCheck S 1000 [] Γ e (lamSubW L true e') .prim)
-      (fun e' b'' => falseB S L Γ e' b'' ||
+    plowN S PCtx.plain (fun _ e e' => lowersCheck S 1000 [] Γ e (lamSubW L true e') .prim)
+      (fun _ e' b'' => falseB S L Γ e' b'' ||
         (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
-      (fun _ => false) (fkR S R L true D Sq Γt Γ Δ) (fkR S R L true D Sq Γt Γ Δ) 1000 e b'
+      (fun _ => false) (fun _ => false) (fun _ => fkR S R L true D Sq Γt Γ Δ)
+      (fun _ => fkR S R L true D Sq Γt Γ Δ) 1000 Γ e b'
 
 end Inox.Joined

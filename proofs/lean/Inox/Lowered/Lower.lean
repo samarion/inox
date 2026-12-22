@@ -256,7 +256,7 @@ def ekOfTy (S : LSig) : Ty → Option EK
   | .RealType => some (.prim .real)
   | .BVType s w => some (.prim (.bv s w))
   | .StringType => some (.prim .str)
-  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap c
+  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap (a, c)
   | .ADTType s _ => if S.eqSorts s then some (.data s) else none
   | .SetType A => (ekOfTy S A).map .set
   | .RefinementType _ U _ => ekOfTy S U
@@ -372,27 +372,14 @@ def lowerFpToBvEnc (S : LSig) (w : Int) (sg : Bool) (e s : Int) (r' a' : Expr) :
     pure (e', k)
   else none
 
-/-- The captures `caps` of a lambda are variables of `Γ` of primitive values, each lowered to the
-call of its constant. -/
-def capsOk (Γ : Id → Option (Expr × LK)) (caps : List (Id × Id)) : Bool :=
-  caps.all fun p => match Γ p.1 with
-    | some (.FunctionInvocation c [] [], k) => c == p.2 && (k matches .int | .prim | .bool)
-    | _ => false
-
 /-- The variables of `ps` occur free in `e`. -/
 def freeOk (e : Expr) (ps : List (Id × Id)) : Bool := ps.all fun p => occurs_free p.1 e
 
-/-- The lowerings in `Γ` of the integer variables `args` that a lambda captures, which the call of
-its constant takes as its arguments: variables of the query in the query, and the lowerings of the
-parameters and the lets of a function in its body. -/
-def capArgs (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) : Option (List Expr) :=
-  args.mapM fun p => match Γ p.1 with
-    | some (a, .int) => some a
-    | _ => none
-
-/-- The lowerings in `Γ` of the variables `args` captured by the lambda of the constant `c` of
-`lamsC`, of their kinds `lamKind`, of `lamK`. -/
-def capArgsC (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) :
+/-- The lowerings in `Γ` of the variables `args` that the lambda of the constant `c` of `lams`
+captures, of their kinds `lamKind`, of `lamK`, which the call of the constant takes as its arguments:
+variables of the query in the query, and the lowerings of the parameters and the lets of a function
+in its body. -/
+def capArgs (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) :
     Option (List Expr) :=
   args.mapM fun p => match Γ p.1 with
     | some (a, k) => if k.eqB (S.lamKind c p.1) && lamK S.eqSorts k then some a else none
@@ -1013,17 +1000,12 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → List Exp
     | .UninterpretedCall f tps es => lowerUnint S (lower S lc n ρ Γ) f tps es
     | .Lambda ps b => match lc ps b with
       | some c => match S.lams c with
-        | some (ps', b', h, m, caps) =>
-          if paramsEq 1000 ps ps' && exprEq 1000 b b' && S.lamOk ρ ps b && capsOk Γ caps &&
-              freeOk (.Lambda ps b) (caps ++ S.lamArgs c) then
-            (capArgs Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, .fn h m)
+        | some (ps', b', k) =>
+          if paramsEq 1000 ps ps' && exprEq 1000 b b' && S.lamOk ρ ps b &&
+              freeOk (.Lambda ps b) (S.lamArgs c) then
+            (capArgs S c Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, k)
           else none
-        | none => match S.lamsC c with
-          | some (ps', b', h) =>
-            if paramsEq 1000 ps ps' && exprEq 1000 b b' && S.lamOk ρ ps b && freeOk (.Lambda ps b) (S.lamArgs c) then
-              (capArgsC S c Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, .code h)
-            else none
-          | none => none
+        | none => none
       | none => none
     | .Forall ps b =>
       if S.urefs.isEmpty then

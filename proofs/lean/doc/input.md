@@ -247,7 +247,7 @@ whether each encoded expression is what the encoder makes of its expression
 `covers_encoded` states the theorem for a certificate: where the constraints
 that are covered all evaluate to `true` in a program that has the functions of
 the input, so do their encoded terms in a program that has their bodies after
-the encoders and defines the encoder's datatype as the encoder does, on values
+the encoders and defines the encoder's datatypes as the encoder does, on values
 of the free variables that relate.
 
 How the input is read:
@@ -261,7 +261,7 @@ How the input is read:
   read is refused, where reading the sort without it would state the theorem of another
   input.
 - **Uninterpreted sorts.** The sorts that no definition declares are read as
-  type parameters, whose values are the integers.
+  type parameters, whose values are their own, one for each integer.
 - **Floating-point numbers** are read as Inox prints them. A literal
   `(fp #bS #bE #bM)` is the `FPLiteral` of its bits. `(_ to_fp e s)` with a
   rounding mode is an `FPCast`, as is `(_ to_fp_unsigned e s)`, whose operand
@@ -1103,6 +1103,17 @@ the variable, whose results are function values whose applications, where they
 have values, have values of the type of their results (`FunInner`), as Inox
 types them.
 
+In the reading with the hints for function values, a typed function variable is
+lowered to the closure that applies its code through the graph of its type
+(`Link.fnT`), and so are the results of its applications that are function
+values, and the results of those, to any depth: the graph of a type answers
+with the closures that apply the codes of the results through the graph of the
+type of the results (`fnRes`, `wrapF`). The dispatchers of the query then apply
+the results as they apply any function value, where the types of the query are
+those of the graphs down the chain of results (`Link.resFits`). The parameters
+of these types may be function values too, of types whose own parameters are,
+to any depth (`fnParts1`, `gtCheck`).
+
 **Refinements that the query may assume of applications.**
 
 - Where the results of a variable of function values of integers are refined
@@ -1390,15 +1401,22 @@ the uninterpreted functions whose parameters are of these types without refineme
 for assumptions, so a predicate that both assumes and calls an uninterpreted function gets no such
 clause.
 
+The values that `admissible` admits at a type are exactly the values of type-checked closures at
+the type without refinements (`admissible_iff_tcv`,
+[`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and whatever the
+closures capture. The values of an unbound type parameter carry the parameter (`GenericV`), so a
+closure may capture them, as `(y: T) => x == y` does.
+
 A typing of a function value at its type without refinements holds of the closures of the lambdas of
-the query too (`Link.clTyped`). Inox gives a closure such a type (`has_type_of_funPlain`,
-[`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)) where it is admissible and evaluation
-takes the arguments that Inox types to values of the type of the result. The closures of a lambda
-whose body type checks are admissible (`admissible_lam_caps`), whatever function values, reals and
-datatypes they capture: the instances of functions that the semantics checks each captured value
-with are merged with those of the body. The parameters may be of function types; sets, bags and maps
-are left out, as are the results of other function values, and total functions, where a closure has
-a type only if its applications terminate.
+the query too (`Link.clTyped`). Where functions are partial, Inox gives every value of type-checked
+closures its type without refinements (`typed_of_tcv`,
+[`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)), if the type is of `typedTy`: function
+values may take function values at any depth, and return function values and tuples of them. Sets,
+bags and maps are left out. Where functions are total, a closure has a type only if its applications
+terminate. The function values that other function values return have their type there where the ones
+that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
+graphs whose function values are typed are the largest set of graphs that this holds of
+(`Link.typedGs`), so that function values may return and take each other's.
 
 The converse, that a term is of a type, comes from the same types
 (`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
@@ -1536,7 +1554,7 @@ query (`Link.guardSyms`), which would need its program to type the closures.
 
 ## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
 
-The link doesn't relate the bags of the input to the encoder's datatype in the
+The link doesn't relate the bags of the input to the encoder's bags in the
 query. Instead, `encodedInput` reads the input as the encoder makes it: the
 definitions of the encoder, which the certificate names in its `encoders`
 witness, and the encoded terms of the constraints, which the link lowers to the
@@ -1549,9 +1567,11 @@ inputs of variables of the integers, the Booleans and the bags of integers,
 with no functions or datatypes of their own.
 
 A bag literal of one element with a positive multiplicity, `(bag.singleton e
-n)`, is encoded as the `Node` of a `Leaf` and of the `Elem` of `e` and `n`, under
-an `ite` whose condition is `false` (the encoder's test for the elements before
-it, of which there are none): `Encodes.single`, which `encodesCheck` checks.
+n)`, is encoded as the bag of the `Node` of a `Leaf` and of the `Elem` of `e` and
+`n`, under an `ite` whose condition is `false` (the encoder's test for the
+elements before it, of which there are none): `Encodes.single`, which
+`encodesCheck` checks. The operand of an operation is the tree of a bag: the
+tree that a bag is built of, or the field `tree` of another bag (`IsOperand`).
 
 The constraints of `expressions/bags` with one bag operation, and those with
 bag literals of one element, have no solution so.

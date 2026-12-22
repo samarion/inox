@@ -296,7 +296,7 @@ theorem has_type_tparam_bound {P : Program} {env : Env} {v : Value} {x y : Id} {
 
 theorem has_type_tparam_free {P : Program} {env : Env} {v : Value} {x : Id}
     (hl : lookup_type (env_types env) x = none) :
-    O.has_type P env v (.TypeParameter x) = true ↔ ∃ i, v = .IntV i := by
+    O.has_type P env v (.TypeParameter x) = true ↔ ∃ i, v = .GenericV x i := by
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
@@ -374,7 +374,7 @@ theorem function_has_type_apply {P : Program} {env : Env} {f : Value} {As : List
   have := h vs fuel r
   simp only [ha, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true,
     Bool.not_eq_true', hvs, Bool.false_or] at this
-  exact this.2.2
+  exact this.2
 
 theorem has_type_pi {P : Program} {env : Env} {v : Value} {ps' : List Param} {B : Ty} :
     O.has_type P env v (.PiType ps' B) = true ↔
@@ -406,7 +406,7 @@ theorem pi_has_type_apply {P : Program} {env : Env} {f : Value} {ps : List Param
   have := h vs fuel r bs
   simp only [hb, ha, decide_true, Bool.and_self, Bool.not_true, Bool.false_or, Bool.and_eq_true,
     Bool.or_eq_true, Bool.not_eq_true', (params_have_types_iff hO hTW).mpr hvs] at this
-  exact this.2.2
+  exact this.2
 
 theorem has_type_prim {P : Program} {env : Env} {v : Value} {T : Ty}
     (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType ∨ T = .CharType ∨ T = .RealType ∨
@@ -709,7 +709,7 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
   | .TypeParameter x, v, v' =>
     match lookup_type (env_types env) x with
     | some (.TypeBinding _ u uenv) => LTyped O P K C (Env.Env uenv []) k u v v'
-    | none => (∃ i, v = .IntV i) ∧ VK K C k v v'
+    | none => (∃ i, v = .GenericV x i) ∧ VK K C k v v'
   | .FunctionType As B, v, v' => VK K C k v v' ∧ ∃ ps body cenv, v = .ClosureV ps body cenv ∧
     erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
       erase_all (O.resolve_all (env_types env) As) ∧

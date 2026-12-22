@@ -269,13 +269,14 @@ theorem lam_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     (he : Inox.Equivalent.EV (.ClosureV ps0 b0 (.Env tys vs1)) (.ClosureV ps b (.Env [] vs1))) :
     chainCodeT O P T (.ClosureV ps0 b0 (.Env tys vs1)) =
       chainCodeT O P T (.ClosureV ps b (.Env [] vs2)) := by
-  have h1 : TCV O P T (.ClosureV ps b (.Env [] vs1)) := by
+  have h1 : TR O P T (.ClosureV ps b (.Env [] vs1)) (.ClosureV ps b (.Env [] vs1)) := by
     subst hT
-    refine .clo GT hGT [] Γ hb (fun x T a hx ha => ?_) tyAgree_nil
-    rcases h x T hx with ⟨a', _, h1, _, h2, _⟩ | ⟨h1, _⟩
-    · rw [h1] at ha; cases ha; exact h2
-    · rw [h1] at ha; cases ha
-  exact (chainCodeT_eq (.step ⟨hs, tcv_tr h1, .inr he⟩)).trans
+    have hE := tenv_of_tcv (O' := O) (P := P) (Γ := Γ) (vs := vs1) fun x T a hx ha => by
+      rcases h x T hx with ⟨a', _, h1, _, h2, _⟩ | ⟨h1, _⟩
+      · rw [h1] at ha; cases ha; exact h2
+      · rw [h1] at ha; cases ha
+    exact .clo GT hGT [] Γ hb hE.1 hE.2.1 hE.2.2 tyAgree_nil
+  exact (chainCodeT_eq (.step ⟨hs, h1, .inr he⟩)).trans
     (clo_code GT hGT [] Γ [] hb tyAgree_nil (envSame_of_codes h) hT)
 
 end
