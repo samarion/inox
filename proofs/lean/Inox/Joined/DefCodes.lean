@@ -1,0 +1,243 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.ClassLower
+import Inox.Joined.Down
+import Inox.Joined.ScopedTyping
+import Inox.Joined.TypedClosures
+
+/-!
+# The function values that integers stand for
+
+The query quantifies over the integers where the input quantifies over function values, but not
+every integer is the code of a function value of a type. An integer that is the code of none stands
+for a default function value of the type (`dfltV`), whose body is a literal, so that every integer
+stands for a function value of the type (`codeOf_total`), and for those of one class only
+(`codeOf_uniq`).
+-/
+
+namespace Inox.Joined
+
+set_option linter.unusedSectionVars false
+open Inox.Semantics Inox.Bridge Inox.Classes
+
+mutual
+/-- A closed expression of a type, where the type has one without datatypes. -/
+def dfltE : Ty → Option Expr
+  | .IntegerType => some (.IntegerLiteral 0)
+  | .BooleanType => some (.BooleanLiteral false)
+  | .UnitType => some .UnitLiteral
+  | .RealType => some (.FractionLiteral 0 1)
+  | .StringType => some (.StringLiteral [])
+  | .SetType T => some (.FiniteSet [] T)
+  | .BagType T => some (.FiniteBag [] T)
+  | .TupleType Ts => (dfltEs Ts).map .Tuple
+  | .FunctionType Ts U => (dfltE U).map (.Lambda (Ts.map (.Param "$x")))
+  | _ => none
+/-- `dfltE` of each type. -/
+def dfltEs : List Ty → Option (List Expr)
+  | [] => some []
+  | T :: Ts => match dfltE T, dfltEs Ts with
+    | some e, some es => some (e :: es)
+    | _, _ => none
+end
+
+/-- The default function value of a type of functions: one of any arguments whose body is
+`dfltE`. -/
+def dfltV : Ty → Option Value
+  | .FunctionType Ts U =>
+    (dfltE U).map fun b => .ClosureV (Ts.map (.Param "$x")) b (.Env [] [])
+  | _ => none
+
+theorem param_types_dflt (Ts : List Ty) : param_types (Ts.map (.Param "$x")) = Ts := by
+  induction Ts with
+  | nil => rfl
+  | cons T Ts ih => simp only [List.map_cons, param_types, ih]
+
+mutual
+theorem dfltE_tc {cs : List Constructor} {ss : List ADTSort}
+    {GT : List (Id × List Ty × List Ty × Ty)} :
+    ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE T = some e →
+      tcE cs ss GT [] Γ e = some (erase T)
+  | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .RealType, _, _, h => by
+    simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase]
+  | .StringType, _, _, h => by
+    simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase, value_in_range, valid_chars]
+  | .SetType T, _, _, h => by
+    simp only [dfltE, Option.some.injEq] at h; subst h
+    have := esubst_nil T
+    simp only [List.lookup_nil] at this
+    simp [tcE, tcL, erase, this, erase_erase]
+  | .BagType T, _, _, h => by
+    simp only [dfltE, Option.some.injEq] at h; subst h
+    have := esubst_nil T
+    simp only [List.lookup_nil] at this
+    simp [tcE, tcP, erase, this, erase_erase]
+  | .TupleType Ts, _, _, h => by
+    simp only [dfltE, Option.map_eq_some_iff] at h
+    obtain ⟨es, h, rfl⟩ := h
+    simp [tcE, erase, dfltEs_tc h]
+  | .FunctionType Ts U, _, _, h => by
+    simp only [dfltE, Option.map_eq_some_iff] at h
+    obtain ⟨b, h, rfl⟩ := h
+    simp only [tcE, erase, dfltE_tc h, Option.map_some, param_types_dflt]
+    rw [← esubsts_nil Ts]
+  | .CharType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .RoundingModeType, _, _, h
+  | .TypeParameter _, _, _, h | .MapType _ _, _, _, h | .ADTType _ _, _, _, h
+  | .RefinementType _ _ _, _, _, h | .PropType, _, _, h | .PiType _ _, _, _, h
+  | .SigmaType _ _, _, _, h => by simp [dfltE] at h
+theorem dfltEs_tc {cs : List Constructor} {ss : List ADTSort}
+    {GT : List (Id × List Ty × List Ty × Ty)} :
+    ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs Ts = some es →
+      tcL cs ss GT [] Γ es = some (erase_all Ts)
+  | [], _, _, h => by simp only [dfltEs, Option.some.injEq] at h; subst h; simp [tcL, erase_all]
+  | T :: Ts, _, _, h => by
+    simp only [dfltEs] at h
+    split at h
+    · next e es he hes =>
+      cases h
+      simp [tcL, erase_all, dfltE_tc he, dfltEs_tc hes]
+    · cases h
+end
+
+variable {O : Oracle} {P : Program} {cd : Ty → Value → Int}
+
+/-- The default function value of a type is of the erased type. -/
+theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV T = some v) : TCV O P (erase T) v := by
+  cases T <;> simp only [dfltV, reduceCtorEq] at h
+  case FunctionType Ts U =>
+  obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
+  have := TCV.clo (O := O) (P := P) (ps := Ts.map (.Param "$x")) (b := b) (tys := []) (vs := [])
+    [] gtOk_nil [] [] (dfltE_tc hb) (fun x _ => by simp [ibVarTy, lookup_var])
+    (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
+  simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
+
+/-- The integer `j` is the code of no function value of the erasure of `T`, which has a default
+function value, `v`. -/
+def DfltAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (v : Value) (j : Int) :
+    Prop :=
+  dfltV (erase T) = some v ∧ ∀ T' w, erase T' = erase T → TCV O P (erase T) w → cd T' w ≠ j
+
+/-- The integer `j` stands for the function value `v` at the type `T`: it is its code, or the code of
+no function value of the type, and `v` is the default one. -/
+def CodeOf (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (v : Value) (j : Int) :
+    Prop :=
+  (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ DfltAt O P cd T v j
+
+theorem codeOf_cd (cd : Ty → Value → Int) (T : Ty) (v : Value) : CodeOf O P cd T v (cd T v) :=
+  .inl ⟨T, rfl, rfl⟩
+
+theorem codeOf_erase {T T' : Ty} (h : erase T = erase T') {v : Value} {j : Int}
+    (hv : CodeOf O P cd T v j) : CodeOf O P cd T' v j := by
+  simpa only [CodeOf, DfltAt, h] using hv
+
+/-- Every integer stands for a function value of a type that has a default one. -/
+theorem codeOf_total {T : Ty} (h : (dfltV (erase T)).isSome = true) (j : Int) :
+    ∃ v, CodeOf O P cd T v j ∧ TCV O P (erase T) v := by
+  by_cases hj : ∃ T' w, erase T' = erase T ∧ TCV O P (erase T) w ∧ cd T' w = j
+  · obtain ⟨T', w, hT, hw, hj⟩ := hj
+    exact ⟨w, .inl ⟨T', hT, hj⟩, hw⟩
+  · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
+    exact ⟨v, .inr ⟨hv, fun T' w hT hw he => hj ⟨T', w, hT, hw, he⟩⟩,
+      by simpa only [erase_erase] using dfltV_tcv (O := O) (P := P) hv⟩
+
+/-- An integer stands for the function values of one class of a type. -/
+theorem codeOf_uniq (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
+    (hu : CodeOf O P cd T u j) (hw : CodeOf O P cd T w j) (tu : TCV O P (erase T) u)
+    (tw : TCV O P (erase T) w) : u = w ∨ CSame O P (erase T) u w := by
+  rcases hu with ⟨T1, h1, hu⟩ | ⟨hu, nu⟩ <;> rcases hw with ⟨T2, h2, hw⟩ | ⟨hw, nw⟩
+  · obtain ⟨-, h⟩ := hC (hu.trans hw.symm)
+    rwa [h1] at h
+  · exact absurd hu (nw T1 u h1 tu)
+  · exact absurd hw (nu T2 w h2 tw)
+  · exact .inl (Option.some.inj (hu.symm.trans hw))
+
+/-- `codeOf_uniq`, of one class. -/
+theorem codeOf_csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
+    (hu : CodeOf O P cd T u j) (hw : CodeOf O P cd T w j) (tu : TCV O P (erase T) u)
+    (tw : TCV O P (erase T) w) : CSame O P (erase T) u w := by
+  rcases codeOf_uniq hC hu hw tu tw with rfl | h
+  · exact .step (cstep_self (tcv_tr tu))
+  · exact h
+
+/-- The function values that each integer stands for, at any type. -/
+def codesT (O : Oracle) (P : Program) (cd : Ty → Value → Int) (j : Int) : Option (Value → Prop) :=
+  some fun v => ∃ T, CodeOf O P cd T v j
+
+theorem codesT_code (cd : Ty → Value → Int) (T : Ty) (v : Value) :
+    ∃ B, codesT O P cd (cd T v) = some B ∧ B v :=
+  ⟨_, rfl, T, codeOf_cd cd T v⟩
+
+/-- The integer `j` stands for `v`, a function value of the type `T`. -/
+def TypedCodeOf (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (v : Value) (j : Int) :
+    Prop :=
+  CodeOf O P cd T v j ∧ TCV O P (erase T) v
+
+/-- The code of a function value at a type stands for it at each type of the same erasure. -/
+theorem typedCodeOf_cd {T T' : Ty} (h : erase T' = erase T) {v : Value}
+    (hv : TCV O P (erase T) v) : TypedCodeOf O P cd T v (cd T' v) := ⟨.inl ⟨T', h, rfl⟩, hv⟩
+
+theorem TypedCodeOf.csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
+    (hu : TypedCodeOf O P cd T u j) (hw : TypedCodeOf O P cd T w j) : CSame O P (erase T) u w :=
+  codeOf_csame hC hu.1 hw.1 hu.2 hw.2
+
+open Classical in
+/-- A function value of the type `T` that `j` stands for, where there is one. -/
+noncomputable def decodeT (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (j : Int) :
+    Value :=
+  if h : ∃ v, TypedCodeOf O P cd T v j then h.choose else .IntV j
+
+theorem decodeT_spec {T : Ty} {v : Value} {j : Int} (hv : TypedCodeOf O P cd T v j) :
+    TypedCodeOf O P cd T (decodeT O P cd T j) j := by
+  have h : ∃ v, TypedCodeOf O P cd T v j := ⟨v, hv⟩
+  simp only [decodeT, dite_eq_left h]
+  exact h.choose_spec
+
+/-- The integer of a type, so that every integer is one of a type. -/
+def tyInt : Ty → Int
+  | .BVType _ n => n
+  | _ => 0
+
+open Classical in
+/-- Codes at types such that each integer that stands for a function value is its code at some
+type. -/
+noncomputable def allCd (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Ty → Value → Int :=
+  fun T v => if ∃ T', CodeOf O P cd T' v (tyInt T) then tyInt T else cd T v
+
+theorem allCd_of {T : Ty} {v : Value} {j : Int} (h : CodeOf O P cd T v j) :
+    allCd O P cd (.BVType true j) v = j := by
+  unfold allCd
+  exact ite_eq_left ⟨T, h⟩
+
+theorem codesT_all (cd : Ty → Value → Int) (T : Ty) (v : Value) :
+    ∃ B, codesT O P cd (allCd O P cd T v) = some B ∧ B v := by
+  refine ⟨_, rfl, ?_⟩
+  unfold allCd
+  split
+  · next h => exact h
+  · exact ⟨T, codeOf_cd cd T v⟩
+
+mutual
+/-- A lowering with codes is one with those of `allCd`. -/
+theorem lowOf_all {K : Id → Option Id} :
+    ∀ {v w : Value}, LowOf cd K v w → LowOf (allCd O P cd) K v w
+  | .ClosureV ps b e, _, .clo T => by
+    have h := LowOf.clo (cd := allCd O P cd) (K := K) (ps := ps) (b := b) (e := e)
+      (.BVType true (cd T (.ClosureV ps b e)))
+    rwa [allCd_of (codeOf_cd cd T _)] at h
+  | _, _, .tuple h => .tuple (lowOfs_all h)
+  | _, _, .adt h => .adt (lowOfs_all h)
+  | _, _, .other hc ht ha => by
+    rw [lowerV_other (cd' := allCd O P cd .UnitType) hc ht ha]
+    exact .other hc ht ha
+/-- `lowOf_all`, position by position. -/
+theorem lowOfs_all {K : Id → Option Id} :
+    ∀ {vs ws : List Value}, LowOfs cd K vs ws → LowOfs (allCd O P cd) K vs ws
+  | _, _, .nil => .nil
+  | _, _, .cons h hs => .cons (lowOf_all h) (lowOfs_all hs)
+end
+
+/-- What holds of the lowerings with the codes of `allCd` holds of those with codes. -/
+theorem invLow_of_all {Pin Pout : Program} {K I : Id → Option Id}
+    (h : InvLow (allCd O P cd) O Pin Pout K I) : InvLow cd O Pin Pout K I :=
+  fun s g hg T E w hw hr w' hw' => h s g hg T E w hw hr w' (lowOf_all hw')
+
+end Inox.Joined
