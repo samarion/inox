@@ -14,9 +14,13 @@ values, though they may read their representations. `QuotientLaws O P` states it
 - `laws`: the laws of `Inox/Quotient/ValueEq.lean` on the representations of the values of the
   quotients (`TypedRep`): the representations `x` of the values `abs(x)` that have the type of
   the quotient, at the type arguments `tps` that they hold, in some environment;
-- `congr`: a call of a function of the program, on arguments equal to those of another call,
-  has a result equal to that of the other call, or the same failure. Invariants are functions of
-  the program, so they are congruent too.
+- `congr`: a function of the program has results that can't be told apart on arguments that
+  can't (`SameV`): equal values, or values, closures included, that hold equal ones at the same
+  places. The arguments have the types of the parameters, since an equivalence is only one on the
+  values of its type. Invariants are functions of the program, so they are congruent too.
+
+`semantics.md` also assumes this of the refinements in the types of the program and of the
+constraints of the query, which are not functions: `QuotientLaws` doesn't state it of them.
 
 A program without quotients satisfies the laws whatever its representations
 (`laws_of_noEq`), so the assumption is only needed of programs with quotients
@@ -36,17 +40,51 @@ type arguments `tps`, and has the type of its sort in some environment. -/
 def TypedRep (O : Oracle) (P : Program) (f : Id) (tps : List Ty) (x : Value) : Prop :=
   ∃ c env s args, sort_equality P c = some f ∧ O.has_type P env (.ADTV c tps [x]) (.ADTType s args)
 
-/-- Two values that are the same, or equal with enough fuel. -/
-def EqV (O : Oracle) (P : Program) (v w : Value) : Prop := v = w ∨ Veq O P v w true
+/-- Two values that programs can't tell apart, if they respect the equivalences of the quotients:
+the same value, two equal ones, or two that hold such values at the same places. Closures and
+propositions, which are not compared, are the same code where the variables have such values. -/
+inductive SameV (O : Oracle) (P : Program) : Value → Value → Prop where
+  | refl (v : Value) : SameV O P v v
+  | eq {v w : Value} : Veq O P v w true → SameV O P v w
+  | tuple {ps : List (Value × Value)} : (∀ p ∈ ps, SameV O P p.1 p.2) →
+      SameV O P (.TupleV (ps.map (·.1))) (.TupleV (ps.map (·.2)))
+  | adt {c : Id} {tps : List Ty} {ps : List (Value × Value)} : (∀ p ∈ ps, SameV O P p.1 p.2) →
+      SameV O P (.ADTV c tps (ps.map (·.1))) (.ADTV c tps (ps.map (·.2)))
+  | set {b : Ty} {ps : List (Value × Value)} : (∀ p ∈ ps, SameV O P p.1 p.2) →
+      SameV O P (.SetV b (ps.map (·.1))) (.SetV b (ps.map (·.2)))
+  | bag {b : Ty} {ps : List ((Value × Value) × Int)} : (∀ p ∈ ps, SameV O P p.1.1 p.1.2) →
+      SameV O P (.BagV b (ps.map fun p => .BagEntry p.1.1 p.2))
+        (.BagV b (ps.map fun p => .BagEntry p.1.2 p.2))
+  | map {k v : Ty} {ps : List ((Value × Value) × (Value × Value))} {d d' : Value} :
+      (∀ p ∈ ps, SameV O P p.1.1 p.1.2) → (∀ p ∈ ps, SameV O P p.2.1 p.2.2) → SameV O P d d' →
+      SameV O P (.MapV k v (ps.map fun p => .MapEntry p.1.1 p.2.1) d)
+        (.MapV k v (ps.map fun p => .MapEntry p.1.2 p.2.2) d')
+  | closure {ps : List Param} {b : Expr} {tys : List TypeBinding}
+      {vars : List (Id × (Value × Value))} : (∀ p ∈ vars, SameV O P p.2.1 p.2.2) →
+      SameV O P (.ClosureV ps b (.Env tys (vars.map fun p => .Binding p.1 p.2.1)))
+        (.ClosureV ps b (.Env tys (vars.map fun p => .Binding p.1 p.2.2)))
+  | prop {b : Expr} {tys : List TypeBinding} {vars : List (Id × (Value × Value))} :
+      (∀ p ∈ vars, SameV O P p.2.1 p.2.2) →
+      SameV O P (.PropV b (.Env tys (vars.map fun p => .Binding p.1 p.2.1)))
+        (.PropV b (.Env tys (vars.map fun p => .Binding p.1 p.2.2)))
 
-/-- The calls of the functions of the program on equal arguments have equal results, and fail
-alike: a call that gets stuck on some arguments gets stuck on equal ones, and one that has a
-value has an equal value on equal ones. -/
+/-- The arguments `vs` have the types of the parameters of the function `f` of `P`, at the type
+arguments `tps`, which may mention the parameters. -/
+def TypedArgs (O : Oracle) (P : Program) (f : Id) (tps : List Ty) (tenv : List TypeBinding)
+    (vs : List Value) : Prop :=
+  match P with
+  | .Program fs _ _ _ _ _ => ∃ g tparams params ptypes r body bs,
+      lookup_fun fs f = .Ok (.FunDef g tparams params ptypes r body) ∧ bind_all params vs = .Ok bs ∧
+        O.have_types P (.Env (bind_types tparams tps tenv) bs) vs ptypes
+
+/-- The functions of the program respect the equivalences of the quotients: on arguments of the
+types of its parameters that can't be told apart, a function has results that can't be told
+apart, or gets stuck on both. -/
 def Congruent (O : Oracle) (P : Program) : Prop :=
   ∀ (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs ws : List Value),
-    List.Forall₂ (EqV O P) vs ws →
+    TypedArgs O P f tps tenv vs → TypedArgs O P f tps tenv ws → List.Forall₂ (SameV O P) vs ws →
       (∀ n v, call O P false n f tps tenv vs = .Ok v →
-        ∃ m w, call O P false m f tps tenv ws = .Ok w ∧ EqV O P v w) ∧
+        ∃ m w, call O P false m f tps tenv ws = .Ok w ∧ SameV O P v w) ∧
       (∀ n, call O P false n f tps tenv vs = .Stuck → ∃ m, call O P false m f tps tenv ws = .Stuck)
 
 /-- What the solver assumes of a program with quotients: their equivalences are equivalences on
@@ -72,16 +110,5 @@ theorem Laws.mono {O : Oracle} {P : Program} {Rep Rep' : Id → List Ty → Valu
   symm c f tps x y n hc hx hy := h.symm c f tps x y n hc (hR _ _ _ hx) (hR _ _ _ hy)
   trans c f tps x y z n n' hc hx hy hz :=
     h.trans c f tps x y z n n' hc (hR _ _ _ hx) (hR _ _ _ hy) (hR _ _ _ hz)
-
-/-- `EqV` is an equivalence on the values of a shape whose quotient values are typed. -/
-theorem eqV_trans {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)} {T : Shape}
-    (hO : O.Sound) (hL : QuotientLaws O P) {a b c : Value}
-    (ha : HasS O P F (TypedRep O P) T a) (hb : HasS O P F (TypedRep O P) T b)
-    (hc : HasS O P F (TypedRep O P) T c) (hab : EqV O P a b) (hbc : EqV O P b c) : EqV O P a c := by
-  rcases hab with rfl | hab
-  · exact hbc
-  rcases hbc with rfl | hbc
-  · exact .inr hab
-  · exact .inr (veq_trans hO hL.laws ha hb hc hab hbc)
 
 end Inox.Quotient
