@@ -328,13 +328,14 @@ theorem takeDiffs_ok : ∀ (ds : List DiffDef) (R : InputRead), diffsCheckP R (t
     · next h => simp only [diffsCheckP, h, takeDiffs_ok ds, Bool.and_self]
     · exact takeDiffs_ok ds R
 
-/-- The definitions of the arguments of the witnesses with failures of `r`, at the link `L`: of each
-witness whose function variables are linked with variables of the input of a type of function
+/-- The definitions of the arguments of the witnesses of `r` whose definitions are steps, at the
+link `L`: of each witness whose function variables are linked with variables of the input of a type of function
 values. -/
 def witDiffs (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
   if !R.extEq then [] else
-  takeDiffs R <| ((witFsOf r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r)
-      r.query)).filter (·.1.fail)).filterMap fun w =>
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  takeDiffs R <| ((witFsOf r (dataOf r) (sigsR r) Γ).filter (·.1.fail) ++
+      witTsOf r (dataOf r) (sigsR r) Γ).filterMap fun w =>
     match L.pre w.2.2.1.1, L.pre w.2.2.2.1.1 with
     | some f, some g => match R.vars.lookup f with
       | some (.FunctionType Ts U) =>
@@ -370,8 +371,8 @@ theorem diffsOkP_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :
     · obtain ⟨h1, h2, h3, h4, -⟩ := hfr w hw
       exact ⟨h1, h2, h3, h4⟩
     · obtain ⟨-, hin⟩ := h1
-      obtain ⟨n, fv, gv, h1, h2, h3, h4, h5, -⟩ := hfg vs hs bs hbs
-      refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp h5 fun hi => ?_⟩
+      obtain ⟨n, fv, gv, h1, h2, h3, h4, h5, h6⟩ := hfg vs hs bs hbs
+      refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp h5 fun hi => ?_, h6⟩
       obtain ⟨ys, hys, -⟩ := inhab_list hTW (hasValue_typed hO hTW) d.Ts
         (List.all_eq_true.mpr hi)
       rw [erase_all_id fun T hT => sh_erase (hTs T hT)] at hys
@@ -393,7 +394,7 @@ definition differ (`DiffAt`). -/
 theorem diffsHold_at {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead} {vs xs : List Value}
     {bs : List Binding}, diffsCheckP R ds = true → bind_all (R.vars.map Prod.fst) vs = .Ok bs →
     DiffsHold O R ds bs xs → ∃ cs, bind_all ((R.addVarsL ds).vars.map Prod.fst) (vs ++ xs) =
-      .Ok (bs ++ cs) ∧ ∀ p ∈ ds.filterMap DiffDef.dw, DiffAt O R.program (bs ++ cs) p
+      .Ok (bs ++ cs) ∧ ∀ p ∈ ds.filterMap DiffDef.dw, DiffAt O R.program R.total (bs ++ cs) p
   | [], _, _, _, _, _, hbs, h => by
     obtain rfl : _ = [] := h
     exact ⟨[], by simpa [InputRead.addVarsL] using hbs, fun p hp => by simp at hp⟩
@@ -447,6 +448,10 @@ theorem addVarsL_program : ∀ (ds : List DiffDef) (R : InputRead),
   | [], _ => rfl
   | d :: ds, R => addVarsL_program ds (R.addVars d.ws d.Ts)
 
+theorem addVarsL_total : ∀ (ds : List DiffDef) (R : InputRead), (R.addVarsL ds).total = R.total
+  | [], _ => rfl
+  | d :: ds, R => addVarsL_total ds (R.addVars d.ws d.Ts)
+
 theorem interpsTyped_addVarsL {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
     InputRead.InterpsTyped O R → InputRead.InterpsTyped O (R.addVarsL ds)
   | [], _, h => h
@@ -492,7 +497,7 @@ theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
   obtain ⟨cs, hcs, hd⟩ := diffsHold_at ds hc hbs hh
   rw [hcs] at hbs'
   cases hbs'
-  rw [addVarsL_program]
+  rw [addVarsL_program, addVarsL_total]
   exact hd p hp
 
 end Inox.Joined

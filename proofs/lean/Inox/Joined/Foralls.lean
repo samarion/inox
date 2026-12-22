@@ -5553,7 +5553,7 @@ def witArgsOk (Γ : Id → Option (Expr × LK)) : List LK → List Id → Bool
       | _ => false) && witArgsOk Γ ks ys
   | _, _ => false
 
-/-- A witness with failures whose variables `a` and `b` the link reads from two variables `f` and
+/-- A witness whose definition is a step, whose variables `a` and `b` the link reads from two variables `f` and
 `g` of the input, and whose arguments it reads from variables of the input whose values are
 arguments where the applications of `f` and `g` differ if `f` and `g` do (`Link.dw`): `a` and `b` are
 the closures that apply `f` and `g` through one function of the graph, of parameters of the kinds of the arguments
@@ -5591,7 +5591,8 @@ def witsAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       Qt.any (witDefinesAt L (L.wkeys R) Γt Qt (holdOf R r L) w.2.1.1 w.2.2.1.1 w.2.2.2.2.1
         (w.2.2.2.1.map Prod.fst))) &&
     (wits0Of r (dataOf r) Γt).all (fun w => Qt.any (witDefines L (L.wkeys R) Γt Qt (holdOf R r L) w.2.2.1)) &&
-    ((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).all (witFOk R r L)
+    ((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).all (witFOk R r L) &&
+    (witTsOf r (dataOf r) (sigsR r) Γt).all fun w => R.total && witFOk R r L w
 
 /-- Whether the reached calls read the witnesses that two function values differ (`wit`): where
 each is that of a definition of the query that the check takes, at the link and at the link with

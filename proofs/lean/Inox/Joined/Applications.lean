@@ -11332,7 +11332,7 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hC : Ctors R.program Pq (L.sig R)) {bs bs' : List Binding}
     (hEnv : EnvOk (appGraph cd O R L (codesT cd) (dataOf r)) O Pq (L.sig R).ctors (codesT cd)
       (L.sig R).kinds (CodeTy O R L) 0 (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') (linkCT cd R L))
-    (hdw : ∀ p ∈ L.dw, DiffAt O R.program bs p)
+    (hdw : ∀ p ∈ L.dw, DiffAt O R.program R.total bs p)
     (hcd : ∀ {T : Ty} {a b : Value}, CSame O R.program (erase T) a b → cd T a = cd T b)
     (hval : ∀ x T y v u, R.vars.lookup x = some T → L.pre y = some x → isFunArrow T = true →
       lookup_var bs x = .Ok v → lookup_var bs' y = .Ok u → u = L.fnVal x (cd (L.xCodeTy R x) v))
@@ -11340,13 +11340,17 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
     ∃ ca cb cs, lookup_var bs' w.2.2.1.1 = .Ok ca ∧ lookup_var bs' w.2.2.2.1.1 = .Ok cb ∧
       List.Forall₂ (fun q c => lookup_var bs' q.1 = .Ok c) w.2.2.2.2 cs ∧
       (trV (dataOf r) ca ≠ trV (dataOf r) cb →
-        (Fails (appGraph cd O R L (codesT cd) (dataOf r)) O Pq ca cs ∧
+        ((Fails (appGraph cd O R L (codesT cd) (dataOf r)) O Pq ca cs ∧
           ¬Fails (appGraph cd O R L (codesT cd) (dataOf r)) O Pq cb cs) ∨
         (¬Fails (appGraph cd O R L (codesT cd) (dataOf r)) O Pq ca cs ∧
           Fails (appGraph cd O R L (codesT cd) (dataOf r)) O Pq cb cs) ∨
         ∃ n x m y, fapply (appGraph cd O R L (codesT cd) (dataOf r)) O Pq n ca cs = .Ok x ∧
           fapply (appGraph cd O R L (codesT cd) (dataOf r)) O Pq m cb cs = .Ok y ∧
-          trV (dataOf r) x ≠ trV (dataOf r) y) := by
+          trV (dataOf r) x ≠ trV (dataOf r) y) ∧
+        (R.total = true → ∃ n x m y,
+          fapply (appGraph cd O R L (codesT cd) (dataOf r)) O Pq n ca cs = .Ok x ∧
+          fapply (appGraph cd O R L (codesT cd) (dataOf r)) O Pq m cb cs = .Ok y ∧
+          trV (dataOf r) x ≠ trV (dataOf r) y)) := by
   unfold witFOk at h
   dsimp only at h
   split at h
@@ -14176,7 +14180,25 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · exfalso
         rw [witDefParts_spec hp] at hfe
         simp [Inox.Bridge.hasFnEq, Inox.Bridge.boolQ, tyE, hΓ, arrowTyB] at hfe
-    refine ⟨fun w hw => ?_, fun w hw => ?_, fun a ha => ?_, fun w hw => ?_⟩
+    have hval : ∀ x T y v u, R.vars.lookup x = some T → L.pre y = some x → isFunArrow T = true →
+        lookup_var bs x = .Ok v → lookup_var bs0 y = .Ok u →
+        u = L.fnVal x (cd (L.xCodeTy R x) v) := by
+      intro x T y v u hx hp hT hv hu
+      have hy : y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst := by
+        by_contra hy
+        rw [keys_bind_all hbs0 y hy] at hu
+        cases hu
+      have hl := hl0 y hy
+      simp only [gS, queryVal, hp, hx, hv, hT, ite_true] at hl
+      rw [hu] at hl
+      exact Result.Ok.inj hl
+    -- the witnesses whose definitions are steps
+    have hwF : ∀ {w : WitF}, witFOk R r L w = true → _ := fun {w} h =>
+      witFOk_sound hO hTW hCC (dataOk_of_check (by
+          simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1))
+        (foData_of_source hsrc) (progData_programWithR _ _ _ _ _) hdm hψ hψr hgtc hwac hC hEnv0
+        (by rw [hLdw]; exact hWI bs hbs) (fun h => chainCodeT_eq h) hval h
+    refine ⟨fun w hw => ?_, fun w hw => ?_, fun a ha => ?_, fun w hw => ?_, fun w hw => ?_⟩
     rotate_left 2
     · -- the applications that the constraints of the query need have values, as these hold
       simp only [appOksOf, List.mem_flatMap] at ha
@@ -14189,24 +14211,13 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨cf, x, h1, h2⟩ := query_apps (hn.imp id (fun h => h.2)) (f, cs) hfc
       exact ⟨cf, h1, n, x, h2⟩
     · -- the witnesses with failures
-      have hval : ∀ x T y v u, R.vars.lookup x = some T → L.pre y = some x → isFunArrow T = true →
-          lookup_var bs x = .Ok v → lookup_var bs0 y = .Ok u →
-          u = L.fnVal x (cd (L.xCodeTy R x) v) := by
-        intro x T y v u hx hp hT hv hu
-        have hy : y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst := by
-          by_contra hy
-          rw [keys_bind_all hbs0 y hy] at hu
-          cases hu
-        have hl := hl0 y hy
-        simp only [gS, queryVal, hp, hx, hv, hT, ite_true] at hl
-        rw [hu] at hl
-        exact Result.Ok.inj hl
-      obtain ⟨ca, cb, cs, h1, h2, h3, h4⟩ := witFOk_sound hO hTW hCC (dataOk_of_check (by
-          simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1))
-        (foData_of_source hsrc) (progData_programWithR _ _ _ _ _) hdm hψ hψr hgtc hwac hC hEnv0
-        (by rw [hLdw]; exact hWI bs hbs) (fun h => chainCodeT_eq h) hval (hwL.2 w hw)
-      exact ⟨ca, cb, cs, h1, h2, h3, h4⟩
-    · obtain ⟨q, hq, hdq⟩ := hwL.1.1 w hw
+      obtain ⟨ca, cb, cs, h1, h2, h3, h4⟩ := hwF (hwL.1.2 w hw)
+      exact ⟨ca, cb, cs, h1, h2, h3, fun h => (h4 h).1⟩
+    · -- the witnesses without failures
+      have hw' := hwL.2 w hw
+      obtain ⟨ca, cb, cs, h1, h2, h3, h4⟩ := hwF hw'.2
+      exact ⟨ca, cb, cs, h1, h2, h3, fun h => (h4 h).2 hw'.1⟩
+    · obtain ⟨q, hq, hdq⟩ := hwL.1.1.1 w hw
       simp only [witDefinesAt, Bool.and_eq_true] at hdq
       obtain ⟨hok, hm⟩ := hdq
       split at hm
@@ -14221,7 +14232,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         · exact ⟨fb, fa, vs, _, h2, h1, h3', hdv q hq hok _ _ _ _ hp, fun _ =>
             .inr (.inr ⟨⟨m, rb, h5⟩, ⟨m, ra, h4⟩, rfl⟩)⟩
       · cases hm
-    · obtain ⟨q, hq, hdq⟩ := hwL.1.2 w hw
+    · obtain ⟨q, hq, hdq⟩ := hwL.1.1.2 w hw
       simp only [witDefines, Bool.and_eq_true] at hdq
       obtain ⟨hok, hm⟩ := hdq
       split at hm
