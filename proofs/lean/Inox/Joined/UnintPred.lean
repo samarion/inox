@@ -81,7 +81,7 @@ theorem unint_total (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at hc
   obtain ⟨rfl, rfl⟩ := hc
   have hmem := List.mem_of_find?_eq_some hfd
-  obtain ⟨ps0, b0, hi0⟩ := hit.1 _ _ hmem
+  obtain ⟨ps0, b0, hi0⟩ := hit.2.1 _ _ hmem
   obtain ⟨i, hl⟩ : ∃ i, lookup_interpretation R.interps f' [] = .Ok i := by
     clear hfd hmem
     generalize R.interps = is at hi0
@@ -98,7 +98,7 @@ theorem unint_total (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.
           cases he
           exact ⟨rfl, rfl⟩
   obtain ⟨hi, ps', b, rfl⟩ := lookup_interpretation_mem hl
-  have ht := (hit.2 _ _ _ hmem [] ps' b hi rfl).2.1
+  have ht := (hit.2.2 _ _ _ hmem [] ps' b hi rfl).2.1
   simp only [List.zip_nil_left, tyAt_nil] at ht
   have hpt : ParamsTyped O R.program (.Env [] []) vs ps := paramsTyped_of_sk hO hTW hks hvs
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by

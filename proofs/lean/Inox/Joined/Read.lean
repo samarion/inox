@@ -1121,6 +1121,24 @@ theorem fieldKindOk_eq {F : Id → Option (Id × LK)} {K : Param → LK} {s : Id
   · cases h
 
 
+/-- A function `f` of the input, of the type parameters `tparams`, whose parameters and result are of
+the types `ps` and `U`, refinements included, and whose body is `body` before it checks the
+refinements of the result (`postBody`). -/
+structure Contract where
+  f : Id
+  tparams : List Id
+  ps : List Param
+  U : Ty
+  body : Expr
+
+/-- The body `b` where its value is assumed to have the refinements of the type `U`, innermost first,
+other than those of its parts: this is how the calls of a function of the result type `U` check it. -/
+def postBody : Ty → Expr → Expr
+  | .RefinementType y T q, b =>
+    .Let y (postBody T b) (if Inox.Input.isProp q then .PropAssume q (.Variable y)
+      else .Assume q (.Variable y))
+  | _, b => b
+
 /-- The input: its functions, with the kinds of their parameters and of their results, its
 constraints, its variables and whether it may compare functions. -/
 structure InputRead where
@@ -1142,6 +1160,9 @@ structure InputRead where
   /-- the uninterpreted functions that the definitions call, with their type parameters and
   their types of function values, where these are read -/
   unintTys : List (Id × List Id × Ty) := []
+  /-- the functions of the input whose results are of refined types, with these types and with their
+  bodies before the check of the result, where these are read -/
+  contracts : List Contract := []
   /-- the functions, with the type parameters that their parameters and their results are, if
   they are type parameters -/
   ptps : List (Id × List (Option Id) × Option Id) := []
@@ -2356,6 +2377,19 @@ def ResultsRefined (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   ∀ xs, List.Forall₂ (ArgOf O R) xs (paramTys T) → ∀ n r,
     apply O R.program true n v xs = .Ok r → ResultAt O R T xs r
 
+/-- The contracts of the functions of the input hold: at arguments of the types of the parameters,
+refinements included, a value of the body, before the check of the result, is of the type of the
+result, refinements included. So the precondition implies the postcondition, which the front-end
+checks for each function on its own, and the solver assumes of the calls.
+
+Under partial functions, the function may diverge or get stuck at such arguments. Under total ones,
+as under `--assume-checked`, the body has a value there: it is of its type as a function value, and
+those are total. -/
+def InputRead.ContractsHold (O : Oracle) (R : InputRead) : Prop :=
+  ∀ c ∈ R.contracts, ∀ θ, c.tparams.length = θ.length →
+    let env : Env := .Env (bind_types c.tparams θ []) []
+    O.has_type R.program env (.ClosureV c.ps c.body env) (.PiType c.ps c.U) = true
+
 /-- The interpretations of the uninterpreted functions that the definitions call are function
 values of their types, at the type arguments of the interpretation: their results are of the
 type of the result, refinements included, as those of the variables of function values are,
@@ -2365,9 +2399,11 @@ Under total functions, their results are of the type of the result also where th
 have the refinements of the parameters (`ResultsRefined`): Logos assumes this of every call, whose
 arguments the encoding doesn't guard in that mode. Where the front-end has checked every call, this
 loses nothing: what an interpretation does outside the domain of its function changes no evaluation,
-and it may have no result there. -/
+and it may have no result there.
+
+The contracts of the functions of the input hold too (`ContractsHold`). -/
 def InputRead.InterpsTyped (O : Oracle) (R : InputRead) : Prop :=
-  (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps b, Interpretation.Interpretation f [] ps b ∈ R.interps) ∧
+  R.ContractsHold O ∧ (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps b, Interpretation.Interpretation f [] ps b ∈ R.interps) ∧
   ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps b,
     Interpretation.Interpretation f tps ps b ∈ R.interps → tparams.length = tps.length →
       let T' := tyAt (tparams.zip tps) T
@@ -4381,6 +4417,14 @@ def peelRefs : Nat → Sexp → Sexp × List (String × Sexp)
       (b, rs ++ [(y, p)])
     | s => (s, [])
 
+/-- The body that `n` checks of refinements of its value wrap, with their variables and predicates,
+innermost first. -/
+def peelPost : Nat → Expr → Option (Expr × List (Id × Expr))
+  | 0, b => some (b, [])
+  | n + 1, .Let y b (.Assume q (.Variable z)) | n + 1, .Let y b (.PropAssume q (.Variable z)) =>
+    if y = z then (peelPost n b).map fun (b, qs) => (b, qs ++ [(y, q)]) else none
+  | _, _ => none
+
 /-- The refinements of the type mention no variable other than their own: a sort of function
 values whose refinements mention the variable of a parameter is a dependent type, which this
 type doesn't say. -/
@@ -5026,6 +5070,18 @@ def readInputKinds (certificate : Sexp) :
   let Γq := vars ++ funTys.map fun (f, T) => (f, plainTy T)
   let read := (read.zip fs).map fun (d, f) => match d with
     | .FunDef g tps ps pts r b => FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)
+  -- the functions whose results are of refined types, whose refinements are those that the bodies
+  -- check
+  let contracts : List Contract := (read.zip fs).filterMap fun (d, f) => match d with
+    | FunDef.FunDef g tps xs _ _ b => do
+      let (base, refs) := peelRefs 100 f.ret
+      let (b, qs) ← peelPost refs.length b
+      let U := qs.foldl (fun T (y, q) => Ty.RefinementType y T q)
+        (← Inox.Input.readSortTy f.ctx f.tparams 100 base)
+      if tyEq 100 (erase U) U then none
+      let ps ← (xs.zip f.sorts).mapM fun (x, s) =>
+        (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (Param.Param x)
+      pure ⟨g, tps, ps, U, b⟩
   -- the steps of a simplification are read as the constraint is, the variables that their
   -- quantifiers and lambdas bind of the types of their parameters
   let propSimp : Expr × List Step → Expr × List Step := fun (e, ss) =>
@@ -5034,6 +5090,7 @@ def readInputKinds (certificate : Sexp) :
   pure ({
       funs := read ++ invFuns,
       query := (query ++ refinedVars.map (·.2.2)).map (prop Γq), unintTys
+      contracts
       ptps := fs.map fun f =>
         let tp : Sexp → Option Id := fun
           | .atom a => if f.tparams.contains a then some a else none
