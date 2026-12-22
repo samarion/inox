@@ -4212,6 +4212,19 @@ applies (`witFnKind`). -/
 def witFnTyOk (cg : List (Ty × Id)) (T' T : Ty) : Bool :=
   (T matches .IntegerType) && (witFnKind cg T').isSome
 
+/-- The types of the query that the results of the type `U` of function values may be lowered to:
+the type itself with its type parameters, datatypes and bit-vectors replaced, the bit-vectors that
+stand for characters, floating-point numbers and rounding modes, or a datatype of the query.
+`resOk` checks which of these is one. -/
+def resTys (D : List Data) (M : List (Ty × Id)) (τs : List (Id × Id)) (U : Ty) : List Ty :=
+  lowTy τs M U :: lowConstTy τs M U :: smTy τs M U ::
+    (match U with
+      | .CharType => .BVType false 16
+      | .FPType e s => .BVType false (e + s)
+      | .RoundingModeType => .BVType false 3
+      | U => U) ::
+    D.map fun d => .ADTType d.name []
+
 /-- The function `s` of the query, if it is `g`, is a function that the applications of the
 function values of the type `.FunctionType Ts U` call (the reading without the hints for function
 values, where the query applies `g`): no dispatcher or function that says where applications
@@ -4255,7 +4268,7 @@ def waCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
     (Ts.all (argL S (L.instTargs R) L.τ) ||
       Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T || fnArg (L.cg R) T) &&
         !R.extEq && intOrBool (baseTy U)) &&
-    [Ty.IntegerType, .BooleanType].any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U) &&
+    (resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U) &&
     (freeSigs r).all (waFree R r L Ts U p.1) &&
     L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
     L.mg.all (fun m => m.h != p.1 && m.c != p.1) && L.cs.all (·.1 != p.1) &&
@@ -4264,7 +4277,7 @@ def waCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
   | _ => false
 
 /-- The graph `p.1` of `gt` applies the function values of the type `p.2`, of parameters of
-`argL` and of a result that `resOk` reads as integers or Booleans: `fnT` gives it the number of
+`argL` and of a result that `resOk` reads as a type of the query: `fnT` gives it the number of
 parameters of the type, and it is no function of Logos and no function that the link names
 otherwise. -/
 def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
@@ -4273,7 +4286,7 @@ def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
     let S := L.plainSorts R
     S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
     Ts.all (argL S (L.instTargs R) L.τ) &&
-    [Ty.IntegerType, .BooleanType].any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U) &&
+    (resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U) &&
     L.fnT.lookup p.1 == some Ts.length &&
     L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
     L.mg.all (fun m => m.h != p.1 && m.c != p.1) && L.cs.all (·.1 != p.1) &&

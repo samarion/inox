@@ -132,6 +132,7 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .set _ _ _, _, _ => .any _
   | _, _, .map _ _ _ _ _ _, _, _ => .any _
   | _, _, .tuple _, _, _ => .any _
+  | _, _, .sigma _, _, _ => .any _
   | _, _, .refine h, hf, hb => by
     rw [kindOfTy]
     exact has_of_typed h (by simpa [isFnTy] using hf) (by simpa [bagPropFree] using hb)
@@ -239,8 +240,17 @@ theorem erase_subst (tps : List Id) (Us : List Ty) : ∀ T : Ty,
   | .RefinementType _ T _ => by
     simp only [Inox.Simplified.substTy, erase, erase_subst tps Us T]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .PiType _ _
-  | .SigmaType _ _ => rfl
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => rfl
+  | .PiType ps U => by
+    simp only [Inox.Simplified.substTy, erase, erase_substPs tps Us ps, erase_subst tps Us U]
+  | .SigmaType ps U => by
+    simp only [Inox.Simplified.substTy, erase, erase_substPs tps Us ps, erase_subst tps Us U]
+theorem erase_substPs (tps : List Id) (Us : List Ty) : ∀ ps : List Param,
+    erase_params (Inox.Simplified.substPs (tps.zip Us) ps) =
+      erase_params (Inox.Simplified.substPs (tps.zip (erase_all Us)) ps)
+  | [] => rfl
+  | .Param _ T :: ps => by
+    simp only [Inox.Simplified.substPs, erase_params, erase_subst tps Us T, erase_substPs tps Us ps]
 theorem erase_substs (tps : List Id) (Us : List Ty) : ∀ Ts : List Ty,
     erase_all (Inox.Simplified.substTys (tps.zip Us) Ts) =
       erase_all (Inox.Simplified.substTys (tps.zip (erase_all Us)) Ts)
@@ -487,7 +497,7 @@ theorem lower_tupL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = tru
     | other _ ht => exact absurd rfl (ht _)
   | _, _, _, _, .int .., hT, _ | _, _, _, _, .bool .., hT, _ | _, _, _, _, .real .., hT, _
   | _, _, _, _, .bv .., hT, _ | _, _, _, _, .tparam .., hT, _ | _, _, _, _, .refine .., hT, _
-  | _, _, _, _, .fn .., hT, _ | _, _, _, _, .pi .., hT, _ | _, _, _, _, .set .., hT, _ | _, _, _, _, .map .., hT, _
+  | _, _, _, _, .fn .., hT, _ | _, _, _, _, .pi .., hT, _ | _, _, _, _, .sigma .., hT, _ | _, _, _, _, .set .., hT, _ | _, _, _, _, .map .., hT, _
   | _, _, _, _, .adt .., hT, _ | _, _, _, _, .char .., hT, _ | _, _, _, _, .unit, hT, _ => by
     simp [tupTyOk] at hT
 /-- `lower_tupL` of each component. -/

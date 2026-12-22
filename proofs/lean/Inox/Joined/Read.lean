@@ -1389,15 +1389,6 @@ theorem monoSorts_of {cs : List Constructor} {ss : List ADTSort} (h : monoSortsB
   · have := h.2 _ (Inox.Simplified.lookup_sort_mem hs)
     simpa using this
 
-theorem lookup_sort_name : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {inv eq : Option Id},
-    lookup_sort ss s = .Ok (.Sort t tps inv eq) → t = s
-  | [], _, _, _, _, _, h => by simp [lookup_sort] at h
-  | .Sort u a b c :: ss, s, t, tps, inv, eq, h => by
-    rw [lookup_sort] at h
-    split at h
-    · next hs => cases h; exact hs.symm
-    · exact lookup_sort_name h
-
 theorem lookup_sort_noEq : ∀ {D : List Data} {s : Id} {x : ADTSort},
     lookup_sort (D.map fun d => .Sort d.name [] none none) s = .Ok x →
       ∃ t, x = .Sort t [] none none
@@ -3261,16 +3252,6 @@ theorem ofTy_tparam {O : Oracle} (hO : O.Sound) {P : Program} {vars : List Bindi
 
 theorem erase_readTy {T : Ty} (h : readTy T = true) : erase T = T := by
   cases T <;> simp_all [readTy, erase]
-
-/-- A real whose denominator is positive and coprime with its numerator is a rational. -/
-theorem rat_of_canon {n d : Int} (h0 : 0 < d) (hg : Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) :
-    ∃ q : ℚ, n = q.num ∧ d = q.den := by
-  have ha : Inox.Semantics.abs n = (n.natAbs : Int) := by
-    unfold Inox.Semantics.abs; split <;> omega
-  have hd : d = (d.toNat : Int) := by omega
-  rw [ha, hd, gcd_nat] at hg
-  have hc : n.natAbs.Coprime d.toNat := by exact_mod_cast hg
-  exact ⟨⟨n, d.toNat, by omega, hc⟩, rfl, hd⟩
 
 /-- Inox types the values of scalar types as `OfTy` does. -/
 theorem ofTy_readTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
