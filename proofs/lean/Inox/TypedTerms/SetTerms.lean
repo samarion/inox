@@ -77,20 +77,6 @@ theorem allAlts_spec {cap : Nat} {rec : SmtTerm → List (List SmtTerm)} :
     · obtain ⟨G', h1, h2⟩ := allAlts_spec hG2 t' ht
       exact ⟨G', h1, fun _ h => List.mem_append_right _ (h2 h)⟩
 
-/-- Distinct primitive values of one kind are those that the semantics finds distinct. -/
-theorem distinct_of_nodup_pk {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {p : PK} :
-    ∀ {xs : List Value}, (∀ x ∈ xs, p.ofV x) → xs.Nodup →
-      distinct_values O P fuel xs = .Ok true
-  | [], _, _ => by simp [distinct_values]
-  | x :: xs, hx, h => by
-    obtain ⟨hm, hn⟩ := List.nodup_cons.mp h
-    unfold distinct_values
-    rw [dite_eq_right (by simp [pk_noClo (hx x List.mem_cons_self)]),
-      set_contains_pk hO (hx x List.mem_cons_self)
-      (fun y hy => hx y (List.mem_cons_of_mem _ hy))]
-    simp only [hm, decide_false, Bool.false_eq_true, ↓reduceDIte]
-    exact distinct_of_nodup_pk hO (fun y hy => hx y (List.mem_cons_of_mem _ hy)) hn
-
 theorem resolve_stripRefs {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {p : PK} :
     ∀ {T : Ty}, collPrim (stripRefs T) = some p → erase (O.resolve tenv T) = stripRefs T
   | .RefinementType x U q, h => by
