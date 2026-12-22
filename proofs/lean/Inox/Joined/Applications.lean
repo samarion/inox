@@ -7610,9 +7610,10 @@ theorem relK_of_vk {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
   cases hvr with
   | prim hp => simp [Inox.Encoded.IsPrim] at hp
   | code hj hb =>
+    rename_i j B
     have hr : VR (L.sig R).ctors
         (codesAt (linkCT (linkCd O R.program) R L) g (codesT (linkCd O R.program)))
-        (.ClosureV ps b e) (.IntV _) := by
+        (.ClosureV ps b e) (.IntV j) := by
       refine .code ?_ hb
       cases hdf with
       | code hct => exact (codesAt_ct (hct _ _ _ _ rfl rfl) _).trans hj
