@@ -98,9 +98,11 @@ end
 
 /-- The kind at which the lowerings of values of the type `T` of the input, at the kind `k`, have the
 values of the type `B` of the query of their SMT values: that of any value, where the values of `B` are
-determined by their SMT values among these lowerings, or `k`. -/
+determined by their SMT values among these lowerings, or `k`. The type `T` isn't one of function
+values. -/
 def symKind (N : List Id) (k : LK) (T B : Ty) : Option LK :=
-  if symField N B && kindLe k .any then some .any
+  if isFnTy T then none
+  else if symField N B && kindLe k .any then some .any
   else if collTy k T B && k.noFn then some k else none
 
 /-- The typings of the terms of the calls `cs` of typing symbols, each unless the call is false. -/
@@ -807,8 +809,11 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
     show __smtx_model_eval_not _ = _
     rw [hev]; rfl
   | true =>
-    obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGS_true hb
     unfold symKind at hsym
+    split at hsym
+    · cases hsym
+    next hfn =>
+    obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGS_true (Bool.not_eq_true _ ▸ hfn) hb
     split at hsym
     · next hk =>
       rw [Bool.and_eq_true] at hk

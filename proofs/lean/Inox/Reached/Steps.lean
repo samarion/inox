@@ -49,24 +49,32 @@ theorem eval_uconst_setConst {s a : native_String} {T A : SmtType} (M : SmtModel
     exact absurd hk h
   · rfl
 
+/-- Reinterpreting a constant that is no function and no variable of the query keeps the models where
+the calls and the variables agree. -/
+theorem agrees_keeps {Γ : List (Id × Ty)} {env : Env} {s : native_String} {T : SmtType}
+    (h1 : ∀ s' ∈ S, ¬(nm s'.name = s ∧ (s'.toDef D).ty = T))
+    (h2 : ∀ p ∈ Γ, ¬(nm p.1 = s ∧ trT D p.2 = T)) : Keeps (Agrees G O P D S Γ env) s T := by
+  intro M v ⟨hcalls, hvars, hpcalls⟩
+  refine ⟨fun m => (hcalls m).of_same fun s' hs' ws => ?_, fun x T' hx w hw => ?_,
+    fun m s' hs' hpr tenv vs b hvs hp => ?_⟩
+  · rw [applyAll_setConst, eval_uconst_setConst M v (h1 s' hs')]
+  · have hmem : (x, T') ∈ Γ := by
+      obtain ⟨l₁, l₂, rfl, _⟩ := List.lookup_eq_some_iff.mp hx
+      simp
+    rw [eval_uconst_setConst M v (h2 (x, T') hmem)]
+    exact hvars x T' hx w hw
+  · rw [applyAll_setConst, eval_uconst_setConst M v (h1 s' hs')]
+    exact hpcalls m s' hs' hpr tenv vs b hvs hp
+
 /-- Reinterpreting a fresh symbol keeps the models where the calls and the variables agree, when
 the fresh symbols are apart from them. -/
 theorem keeps_of_apart {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
     (h : apart D S Γ r = true) : ∀ st ∈ r.fresh, KeepsConst (Agrees G O P D S Γ env) st.const := by
-  intro st hst s T hc M v ⟨hcalls, hvars, hpcalls⟩
+  intro st hst s T hc
   have h := List.all_eq_true.mp h st hst
   simp only [hc, asConst, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
     decide_eq_false_iff_not] at h
-  refine ⟨fun m => (hcalls m).of_same fun s' hs' ws => ?_, fun x T' hx w hw => ?_,
-    fun m s' hs' hpr tenv vs b hvs hp => ?_⟩
-  · rw [applyAll_setConst, eval_uconst_setConst M v (h.1 s' hs')]
-  · have hmem : (x, T') ∈ Γ := by
-      obtain ⟨l₁, l₂, rfl, _⟩ := List.lookup_eq_some_iff.mp hx
-      simp
-    rw [eval_uconst_setConst M v (h.2 (x, T') hmem)]
-    exact hvars x T' hx w hw
-  · rw [applyAll_setConst, eval_uconst_setConst M v (h.1 s' hs')]
-    exact hpcalls m s' hs' hpr tenv vs b hvs hp
+  exact agrees_keeps h.1 h.2
 
 /-- The universal quantifiers that an expression of the fragment that has a value assumes are
 assumptions of the query that hold. -/
@@ -3638,90 +3646,41 @@ theorem plainSubst_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel}
   rw [← eval_substN hσ _ _ hnb]
   exact he
 
-/-- The typing of the result of an application that `typedApp` accepts holds where the clauses
-of the steps and the refinements `refs` do, and the constants of the steps hold only as their
-steps say. -/
+/-- The typing of the result of an application that `typedApp` accepts holds where the terms that
+`ok` accepts do, and the constants of the steps hold only as their steps say. -/
 theorem typedApp_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
     (hwf : model_wf M)
-    (hcl : ∀ st ∈ fresh, ∀ t ∈ st.clauses,
-      __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true)
-    (hO : ∀ st ∈ fresh, isEnablesStep st = false → st.Only M) {refs : List SmtTerm}
-    (hR : ∀ c ∈ refs, __smtx_model_eval M c = SmtValue.Boolean true) {res : SmtTerm}
-    (h : typedApp fresh refs res = true) :
+    (hO : ∀ st ∈ fresh, isEnablesStep st = false → st.Only M) {ok : Term → Bool}
+    (hR : ∀ t, ok t = true → __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true)
+    {res : SmtTerm} (h : typedApp fresh ok res = true) :
     __smtx_model_eval M res = SmtValue.Boolean true := by
   obtain ⟨st, hst, h⟩ := List.any_eq_true.mp h
   cases st <;> simp only [reduceCtorEq] at h
   rename_i c tb u
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨hc, hres⟩, htb⟩, hnb, hψ⟩ := h
+  obtain ⟨⟨⟨hc, hres⟩, htb⟩, hok⟩ := h
   obtain ⟨bg, hbg⟩ := eval_bool hty hwf htb
+  rw [← hc]
   cases bg
-  · rw [← hc]
-    exact hO _ hst rfl (by rw [hc]; exact hres) hbg
-  · have hσ : ∀ e ∈ guardedBindings fresh tb ++ plainBindings fresh,
-        (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
-        M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
-      intro e he'
-      rcases List.mem_append.mp he' with he' | he'
-      · obtain ⟨st, hst', hb⟩ := List.mem_filterMap.mp he'
-        cases st <;> simp only [reduceCtorEq] at hb
-        rename_i c' g' u'
-        split at hb
-        · next hgg =>
-          have hgg : g' = tb := beq_iff_eq.mp hgg
-          subst hgg
-          have hcl' := hcl _ hst' (Extend.mkImp g' (Extend.mkEq c' u'))
-            (List.mem_singleton.mpr rfl)
-          rw [eo_to_smt_mkImp] at hcl'
-          simp only [__smtx_model_eval, hbg] at hcl'
-          rcases imp_true hcl' with h' | h'
-          · cases h'
-          · exact defBinding_sound hty hwf hb (by rw [eo_to_smt_mkEq]; exact h')
-        · cases hb
-      · obtain ⟨st, hst', hb⟩ := List.mem_filterMap.mp he'
-        cases st <;> simp only [reduceCtorEq] at hb
-        rename_i c' u'
-        exact defBinding_sound hty hwf hb
-          (hcl _ hst' (Extend.mkEq c' u') (List.mem_singleton.mpr rfl))
-    rw [← eval_substN hσ _ _ hnb]
-    obtain ⟨ψ, hψm, hψ⟩ := List.any_eq_true.mp hψ
-    have hψt := hR ψ hψm
-    split at hψ
-    · next g δ φ =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hψ
-      obtain ⟨⟨hg, hnb'⟩, he⟩ := hψ
-      rw [he, eval_substN hσ _ _ hnb']
-      subst hg
-      simp only [__smtx_model_eval, hbg] at hψt
-      rcases imp_true hψt with h' | h'
-      · cases h'
-      · simpa only [__smtx_model_eval, __smtx_model_eval_imp] using h'
-    · next g φ _ =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hψ
-      obtain ⟨⟨hg, hnb'⟩, he⟩ := hψ
-      rw [he, eval_substN hσ _ _ hnb']
-      subst hg
-      simp only [__smtx_model_eval, hbg] at hψt
-      rcases imp_true hψt with h' | h'
-      · cases h'
-      · exact h'
-    · cases hψ
+  · exact hO _ hst rfl (by rw [hc]; exact hres) hbg
+  · have h' := hR _ hok
+    rw [eo_to_smt_mkImp] at h'
+    simp only [__smtx_model_eval, hbg] at h'
+    exact (imp_true h').resolve_left (by simp)
 
 /-- What `typedChain` accepts holds where the clauses of the steps, the definitions `defs`, the
-literals `K` and the refinements `refs` do. -/
+literals `K` and the terms that `ok` accepts do. -/
 theorem typedChain_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
     (hwf : model_wf M)
-    (hcl : ∀ st ∈ fresh, ∀ t ∈ st.clauses,
-      __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true)
     (hO : ∀ st ∈ fresh, isEnablesStep st = false → st.Only M) {defs : List (SmtTerm × SmtTerm)}
     (hD : ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
-    {K : List (SmtTerm × Bool)} (hK : KSound M K) {refs : List SmtTerm}
-    (hR : ∀ c ∈ refs, __smtx_model_eval M c = SmtValue.Boolean true) :
-    ∀ (n : Nat) (t : SmtTerm), typedChain fresh defs K refs n t = true →
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {ok : Term → Bool}
+    (hR : ∀ t, ok t = true → __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true) :
+    ∀ (n : Nat) (t : SmtTerm), typedChain fresh defs K ok n t = true →
       __smtx_model_eval M t = SmtValue.Boolean true
   | 0, _, h => by simp [typedChain] at h
   | n + 1, t, h => by
-    have ih := typedChain_sound hty hwf hcl hO hD hK hR n
+    have ih := typedChain_sound hty hwf hO hD hK hR n
     unfold typedChain at h
     split at h
     · next x y =>
@@ -3733,7 +3692,7 @@ theorem typedChain_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
       obtain ⟨ba, hba⟩ := eval_bool hty hwf h.1
       have hc : __smtx_model_eval M c = SmtValue.Boolean true := by
         rcases h.2 with h' | h'
-        · exact typedApp_sound hty hwf hcl hO hR h'
+        · exact typedApp_sound hty hwf hO hR h'
         · exact ih c h'
       simp only [__smtx_model_eval, hba, hc]
       cases ba <;> rfl
@@ -3742,7 +3701,7 @@ theorem typedChain_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
       simp only [Bool.or_eq_true, decide_eq_true_eq, List.any_eq_true, Bool.and_eq_true] at h
       rcases h with (h | h) | ⟨d, hd, hdc, h⟩
       · exact hK _ (known_mem h)
-      · exact typedApp_sound hty hwf hcl hO hR h
+      · exact typedApp_sound hty hwf hO hR h
       · subst hdc
         exact Inox.eval_eq_bool (hD d hd) (ih _ h)
 
@@ -3753,9 +3712,9 @@ theorem typedFn_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
       __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true)
     (hO : ∀ st ∈ fresh, isEnablesStep st = false → st.Only M) {defs : List (SmtTerm × SmtTerm)}
     (hD : ∀ d ∈ defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
-    {K : List (SmtTerm × Bool)} (hK : KSound M K) {refs : List SmtTerm}
-    (hR : ∀ c ∈ refs, __smtx_model_eval M c = SmtValue.Boolean true) {t : Term}
-    (h : typedFn fresh defs K refs t = true) :
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {ok : Term → Bool}
+    (hR : ∀ t, ok t = true → __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true) {t : Term}
+    (h : typedFn fresh defs K ok t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   unfold typedFn at h
   split at h
@@ -3779,7 +3738,7 @@ theorem typedFn_sound (hty : LogosTyping) {fresh : List Step} {M : SmtModel}
       simp only [__smtx_model_eval, hbs] at hcl'
       rcases imp_true hcl' with h' | h'
       · cases h'
-      · have hr := typedChain_sound hty hwf hcl hO hD hK hR _ _ hch
+      · have hr := typedChain_sound hty hwf hO hD hK hR _ _ hch
         have hc := Inox.eval_eq_bool (x := __eo_to_smt c) (y := __eo_to_smt rhs)
           (by simpa only [__smtx_model_eval] using h') hr
         simp only [__smtx_model_eval, hbs, hc]
@@ -4035,8 +3994,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       exact typedFn_sound hty hsat.1
         (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht)))
         (fun st hs he => hG.2.1 st hs (Or.inl he)) hM.defs hK
-        (fun c hc => hC c (List.mem_append_right _ (List.mem_append_right _
-          (List.mem_append_left _ hc)))) h
+        (fun _ h => guardedSubst_sound hty hsub hsat hC hK h) h
     · exact plainSubst_sound hty hsub hsat hC hK h
 
 end Steps

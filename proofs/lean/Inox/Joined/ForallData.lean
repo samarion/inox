@@ -272,7 +272,7 @@ theorem dataPs_ids_len {W : Id → Option (Id × Id)} {F : Ty → Option Id}
 /-- `DataTruthSound`: where a quantifier of the input over integers, Booleans and the datatypes
 that `M` pairs with sorts of Logos holds, the one of the query over these sorts, with the body
 lowered from its body, holds. -/
-theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →

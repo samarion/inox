@@ -173,7 +173,8 @@ theorem fo_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
   have vx := tr_valTy (tcv_tr hx)
   have vy := tr_valTy (tcv_tr hy)
   have h := (vk_canonD hK hG hk h1 h2 (foV_of_fo hT vx) (foV_of_fo hT vy)).mpr hc
-  exact .step ⟨tcv_tr hx, tcv_tr hy, .inl ⟨.perm hT vx vy h, .perm hT vy vx h.symm⟩⟩
+  exact .step ⟨fun _ _ => tcv_tr (tcv_oracle hx), fun _ _ => tcv_tr (tcv_oracle hy),
+    .inl fun _ _ => ⟨.perm hT vx vy h, .perm hT vy vx h.symm⟩⟩
 
 theorem keyTy_prim {K : Ty} {v : Value} (h : keyTy K = true) (hv : TCV O P K v) :
     eq_prim v = true := by

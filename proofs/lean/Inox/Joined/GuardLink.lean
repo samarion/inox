@@ -31,6 +31,12 @@ def intRef : Nat → Ty → Bool
   | n + 1, .RefinementType _ B _ => intRef n B
   | _ + 1, _ => false
 
+/-- The integers are no function values. -/
+theorem intRef_isFnTy : ∀ (n : Nat) (T : Ty), intRef n T = true → isFnTy T = false
+  | _ + 1, .IntegerType, _ => rfl
+  | n + 1, .RefinementType _ B _, h => intRef_isFnTy n B h
+  | 0, _, h => by simp [intRef] at h
+
 /-- The lowerings `τs` of the predicates of the refinements `rs` at the variable `x` of the
 integers, in order, of the fragment of `tk`. -/
 def typingGuardsOk (S : LSig) (fk : GFK) (x : Id) : List (Id × Ty × Expr) → List Expr → Bool
@@ -98,7 +104,9 @@ theorem typingGS_intRef {D : List Data} {Ps : Program} {K : CMap} {C : Codes}
   congr 2
   cases hb : O.has_type Ps (.Env [] []) (.IntV i) T
   · apply decide_eq_false
-    rintro ⟨v', hv', hat⟩
+    rintro ⟨v', hv', hat | ⟨_, _, _, ho, _⟩⟩
+    swap
+    · exact absurd ho.1 (by simp [intRef_isFnTy n T hT])
     obtain ⟨v, hty, hvk⟩ := (typingAt_iff rfl).mp hat
     obtain ⟨⟨j, rfl⟩, -⟩ := (has_type_intRef hO hTW n T hT).mp hty
     obtain rfl := hvk.2
@@ -106,7 +114,7 @@ theorem typingGS_intRef {D : List Data} {Ps : Program} {K : CMap} {C : Codes}
     subst hv'
     rw [hb] at hty; cases hty
   · apply decide_eq_true
-    exact ⟨.IntV i, rfl, typingAt_of ⟨.IntV i, hb, ⟨⟨_, rfl⟩, rfl⟩⟩⟩
+    exact ⟨.IntV i, rfl, .inl (typingAt_of ⟨.IntV i, hb, ⟨⟨_, rfl⟩, rfl⟩⟩)⟩
 
 end
 

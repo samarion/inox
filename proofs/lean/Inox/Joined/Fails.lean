@@ -23,7 +23,7 @@ open Inox.Encoded (FunIn IsPrim)
 /-- The body of a quantifier that fails, lowered at the witnesses of its parameters, is false
 where the variables of the query that witness them have the values of the witnesses. -/
 theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -160,7 +160,7 @@ theorem forall_inst_false {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} 
 /-- `fails_lowered` at an instance `Θ` of the type parameters, for parameters of the integers or
 the Booleans. -/
 theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -226,7 +226,7 @@ or the Booleans at the instance of the type arguments, which fails, lowered at t
 call, at that instance, and at the witnesses of the parameters of the quantifier, is false where
 the variables of the query that witness them have the values of the witnesses. -/
 theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -337,7 +337,7 @@ def forallDK (dk : Id → List Ty → Option Id) : Expr → Id → List Ty → O
 whose witnesses are the values of the variables of the query that witness them, of the kinds of
 `wctxK`. -/
 theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →

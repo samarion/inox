@@ -245,14 +245,16 @@ def adtAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) 
   | _, _ => []
 
 /-- The conditions that a typing symbol of the type `T`, of a kind that `kOk` accepts, does not hold
-of `z`, of one symbol at most. -/
+of `z`, of one symbol at most. The symbol of a type of function values other than its own erasure
+also holds of function values whose typing isn't determined (`Inox.Joined.OpenAt`). -/
 def symsFor (kOk : LK → Bool) (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (T A : Ty) :
     List (List SmtTerm) :=
   (c.tys.filterMap fun (g, _) =>
     match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
     | some (_, k', T'), some s => match s.params.map Prod.snd with
       | [B] =>
-        if !s.prop && tyBeq B A && kOk k' && sameClosed tenv T T' then
+        if !s.prop && tyBeq B A && kOk k' && sameClosed tenv T T' &&
+            (!Inox.Joined.isFnTy T' || tyEq 100 (erase T') T') then
           some [.not (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)]
         else none
       | _ => none
@@ -575,8 +577,9 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
     rw [fcall_graph hGg (by decide)]
     unfold typingGS
     exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_true
-      (show ∃ v', trV c.data v' = trV c.data w ∧ TypingAt O _ c.names C (.Env [] []) k T v'
-        from ⟨w', he'.symm.trans he, typingAt_of ⟨v, hT', hVK⟩⟩))
+      (show ∃ v', trV c.data v' = trV c.data w ∧
+        (TypingAt O _ c.names C (.Env [] []) k T v' ∨ OpenAt O _ c.names C (.Env [] []) k T v')
+        from ⟨w', he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩)⟩))
   have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
   rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
       = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,
@@ -853,7 +856,7 @@ theorem symsFor_ok {kOk : LK → Bool} (hkOk : ∀ k, kOk k = true → k.noFn = 
       · next hok =>
         cases hm
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-        obtain ⟨⟨⟨hprop, hBA⟩, hk⟩, hsame⟩ := hok
+        obtain ⟨⟨⟨⟨hprop, hBA⟩, hk⟩, hsame⟩, hfn⟩ := hok
         have hBA := tyBeq_eq _ _ hBA
         subst hBA
         have hsS := List.mem_of_find?_eq_some hs
@@ -880,7 +883,12 @@ theorem symsFor_ok {kOk : LK → Bool} (hkOk : ∀ k, kOk k = true → k.noFn = 
           show __smtx_model_eval_not _ = _
           rw [hev]; rfl
         | true =>
-          obtain ⟨v', hv', k'', hkk, v, hT⟩ := typingGS_true hb
+          obtain ⟨v', hv', k'', hkk, v, hT0, hvk⟩ := typingGS_true_or hb
+          have hT : LTyped O P c.names (CF T') (.Env [] []) k'' T' v v' := by
+            refine ⟨hT0.elim id fun ho => ?_, hvk⟩
+            rcases Bool.or_eq_true_iff.mp hfn with h | h
+            · rw [ho.1] at h; cases h
+            · exact tyEq_eq _ _ _ h ▸ ho.2.1
           have hk'' := like_eq (hkOk k' hk) hkk
           subst hk''
           refine .inr ⟨_, _, v, v', ⟨T', rfl⟩, hk, hv', ?_, hT.2⟩

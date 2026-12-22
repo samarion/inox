@@ -1115,6 +1115,9 @@ structure LSig where
   with the parameters and the result of the refinement and the refinement, which the lowering
   assumes of their calls -/
   urefs : List (Id × List Id × Id × Expr) := []
+  /-- the function of the lowered program that has no value at the arguments that a function of it
+  holds of, such as the function that says where the applications of codes fail -/
+  nf : Id → Option Id := fun _ => none
   /-- whether the functions of the input are total, so that no instance of a quantifier gets
   stuck -/
   total : Bool := false
