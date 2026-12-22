@@ -1155,7 +1155,7 @@ structure LSig where
   arguments of the call -/
   lamArgs : Id → List (Id × Id) := fun _ => []
   /-- the kinds of the variables of `lamArgs` of each constant of `lams`, whose values its call
-  takes (`lamK`): values whose equality the lowering keeps, passed as their lowerings, and function
+  takes: values without function values, passed as their lowerings, and function
   values, passed as their codes or as the closures that apply them, which the function of the
   constant decodes -/
   lamKind : Id → Id → LK := fun _ _ => .int
@@ -1208,20 +1208,6 @@ def sK (S : LSig) (w : Int) : LK := if S.isPartial then .bv false w else .any
 theorem sub_sK (S : LSig) (w : Int) : Sub (sK S w) .any = true := by unfold sK; split <;> rfl
 
 def zeroK (S : LSig) : LK := if S.isPartial then .int else .any
-
-/-- The kinds of the values that the lambdas of `lams` capture: those whose equality the lowering
-keeps (`eqKind`), and function values, passed as their codes or as the closures that apply them. -/
-def lamK (E : Id → Bool) : LK → Bool
-  | .code _ | .fn _ _ => true
-  | k => eqKind E k
-
-/-- `eqKind` of the kind, or of each component of the tuple of components that it is. -/
-def eqKindT (E : Id → Bool) : LK → Bool
-  | .tuple ks => ks.all (eqKind E)
-  | k => eqKind E k
-
-theorem eqKindT_of {E : Id → Bool} {k : LK} (h : eqKind E k = true) : eqKindT E k = true := by
-  cases k <;> simp_all [eqKindT, eqKind]
 
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }

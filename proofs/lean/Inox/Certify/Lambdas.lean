@@ -89,7 +89,7 @@ def lamOkB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List 
     | some (clo, ps, b, h) =>
       (match Γ.lookup c with | some C' => tyBeq C' C | none => false) &&
       (lamCaps L c).all (fun p => occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) &&
-        L.capOk R p.1) &&
+        L.capOk R p) &&
       lamLowB R L D e ((L.sig R).lamKind c) h [] ps b (lamCaps L c) xs &&
       (if clo then
         (match C with | .FunctionType As _ => tysBeq (xs.map Prod.snd) As | _ => false) &&
@@ -161,7 +161,7 @@ def capCodeB (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (
       | none => false) ||
     match lamInfo L z.1 with
     | some (false, ps, b, h) => h == g && (lamCaps L z.1).all fun p =>
-        occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p.1
+        occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p
     | _ => false)
 
 /-- The functions of the input without type parameters, with their parameters and bodies. -/
@@ -196,8 +196,7 @@ def capTermB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : Lis
         decide ((smtArgs u).length = s.params.length) &&
         decide (((L.sig R).lamArgs s.name).map Prod.fst).Nodup &&
         ((smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params)).all fun a =>
-          lamK (L.sig R).eqSorts ((L.sig R).lamKind s.name a.2.1.1) &&
-            capTermB R L D S Γ Δ n ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
+          capTermB R L D S Γ Δ n ((L.sig R).lamKind s.name a.2.1.1) a.2.2.2 a.1
       | none => false) ||
     S.any fun s => !s.prop && tyBeq s.ret T &&
       decide (u = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs u)) &&
@@ -221,7 +220,7 @@ def liftOkB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List
   | some (ps, b, .code h), (_, .IntegerType) :: xs =>
     dataCheck D && decide (((lamCaps L l.sig.name).map Prod.fst) = l.caps.map LiftCap.src) &&
     decide (l.caps.map LiftCap.src).Nodup && decide (l.caps.map LiftCap.id).Nodup &&
-    l.caps.all (fun p => lamK (L.sig R).eqSorts ((L.sig R).lamKind l.sig.name p.src) &&
+    l.caps.all (fun p =>
       capTermB R L D S Γ l.defs 1000 ((L.sig R).lamKind l.sig.name p.src) p.ty p.tm) &&
     lamLowB R L D l.eq ((L.sig R).lamKind l.sig.name) h
       (((L.sig R).lamDefs l.sig.name).map Prod.fst) ps
@@ -371,7 +370,7 @@ theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
       .Ok bs) {c : Id} {clo : Bool} {ps : List Param} {b : Expr} {h : Id}
     (hi : lamInfo L c = some (clo, ps, b, h))
     (hf : (lamCaps L c).all (fun p => occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) &&
-        L.capOk R p.1) = true) :
+        L.capOk R p) = true) :
     LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
       ((L.sig R).lamKind c)
       (if clo then mkClo h (Inox.Lowered.fnParams ps.length) else .IntV)
@@ -587,7 +586,6 @@ theorem liftCall_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
     {ty : α → Ty} {tm : α → SmtTerm} {f wf : α → Value}
     (hsrc : ((L.sig R).lamArgs s.name).map Prod.fst = as.map src)
     (hst : s.params.map Prod.snd = as.map ty) (hn : (as.map src).Nodup)
-    (hK : ∀ a ∈ as, lamK (L.sig R).eqSorts ((L.sig R).lamKind s.name (src a)) = true)
     (hf : ∀ a ∈ as, HasV (dataOf r) (f a) (ty a))
     (hfe : ∀ a ∈ as, __smtx_model_eval M (tm a) = trV (dataOf r) (f a))
     (hwf : ∀ a ∈ as, Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind s.name (src a)) (wf a))
@@ -615,7 +613,7 @@ theorem liftCall_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
       LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) (codesT O R.program (linkCd O R.program))
         (CodeTy O R L) s.name x w v) (as.map src) (as.map f) :=
     List.forall₂_map_left_iff.mpr (Inox.Joined.forall₂_of_map f as fun a ha =>
-      ⟨wf a, hb a ha, hK a ha, hwf a ha, hwfk a ha⟩)
+      ⟨wf a, hb a ha, hwf a ha, hwfk a ha⟩)
   obtain ⟨hhas, v', hvk, gc, hgc, hgv⟩ := hLf (Inox.Classes.zipBind (as.map src) (as.map wf)) _
     (List.forall₂_map_left_iff.mp
       (Eq.subst (motive := fun l => List.Forall₂ _ l (as.map f)) hsrc.symm hargs))
@@ -706,10 +704,10 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
           Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind s.name a.2.1.1) w ∧
           VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ((L.sig R).lamKind s.name a.2.1.1) w v
             (linkCT O (linkCd O R.program) R L) := fun a ha =>
-        capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV hΔ (hargs a ha).2
+        capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV hΔ (hargs a ha)
       choose! q w hq hqe hwh hwk using hv
       obtain ⟨-, -, hh, v', hvk, hvT, hve⟩ := liftCall_spec hO hL hty hS hP hcalls hs hsp hlk
-        hsrc hst (hsrc ▸ hnd) (fun a ha => (hargs a ha).1) hq hqe hwh hwk
+        hsrc hst (hsrc ▸ hnd) hq hqe hwh hwk
       refine ⟨v', _, hvT, ?_, hh, hvk⟩
       rw [hu, ← hve, hl1]
     · simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
@@ -832,7 +830,7 @@ theorem liftLam_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
       Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind l.sig.name p.src) w ∧
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ((L.sig R).lamKind l.sig.name p.src) w v
         (linkCT O (linkCd O R.program) R L) := fun p hp =>
-    capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV (guard_defs hg) (hcaps p hp).2
+    capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV (guard_defs hg) (hcaps p hp)
   choose! f wf hf hfe hwf hwfk using hval
   have hvs : List.Forall₂ (fun p v => v = f p ∧ p ∈ l.caps) l.caps (l.caps.map f) :=
     Inox.Joined.forall₂_of_map _ _ fun p hp => ⟨rfl, hp⟩
@@ -840,7 +838,7 @@ theorem liftLam_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
   -- the function value of the lambda in these values, whose code the graph gives
   let vsI := Inox.Classes.zipBind (l.caps.map LiftCap.src) (l.caps.map wf)
   obtain ⟨hds, hbI, hhas, v', hvk, -, hcode⟩ := liftCall_spec hO hL hty hS hP hcalls hs
-    (by simpa using hsp) (hsn ▸ hlk) (hsn ▸ hla) hst hns (hsn ▸ fun p hp => (hcaps p hp).1) hf hfe
+    (by simpa using hsp) (hsn ▸ hlk) (hsn ▸ hla) hst hns hf hfe
     (hsn ▸ hwf) (hsn ▸ hwfk)
   rw [hsn] at hds hhas hvk hcode
   have hcd : CodeTy O R L h (letsFn O R.program ((L.sig R).lamDefs l.sig.name) ps b vsI) := by

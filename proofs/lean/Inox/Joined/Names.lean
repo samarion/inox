@@ -1727,6 +1727,10 @@ def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
     typedTy R.ctors R.sorts (erase T) && (dfltV (compSorts R.ctors R.sorts) (erase T)).isSome then fnTyGraph (L.cg R) T
   else none
 
+/-- The type of a variable `x` that a lambda captures and that `Link.capG` doesn't read as a function
+value. -/
+def Link.ltTy (L : Link) (x : Id) : Ty := (L.lt.lookup x).getD .IntegerType
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   total := R.total
@@ -1813,9 +1817,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some g => match L.fnT.lookup g with
       | some n => .fn g n
       | none => .code g
-    | none => match L.lt.lookup x with
-      | some T => valK L.τ (L.elemData R) T
-      | none => .int
+    | none => argK L.τ (L.elemData R) (L.cg R) (L.ltTy x)
 
 /-- A lambda of `Link.lr` is that of its constant up to the names of the variables that they bind,
 and captures the variables of `Link.la`, as that of the constant does. -/
@@ -1843,12 +1845,12 @@ theorem sig_apps_inv {L : Link} {R : InputRead} {g : Id} {p : List LK × LK}
     cases h
   | false => exact ⟨rfl, (sig_apps hn).symm.trans h⟩
 
-/-- The values of the type `T` that a lambda captures are of the kind of their type (`valK`), which
-carries their typing (`argL`), and at which a value of the query is that of one value. -/
+/-- The values of the type `T` that a lambda captures are those that an argument of a function value
+may be (`Link.argN`): their kind (`argK`) carries their typing, and those that a value of the query
+stands for are of one class. -/
 def Link.capTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) &&
-    argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo T &&
-    eqKindT (L.sig R).eqSorts (valK L.τ (L.elemData R) T)
+    L.argN R T
 
 theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.elemData R s = true) :
     (L.dataKind R s = true ∧ L.instTargs R s = []) ∧ (L.sig R).eqSorts s = true ∧

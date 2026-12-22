@@ -1,0 +1,61 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Lowered.Kinds
+
+/-!
+# The kind of the value of an expression, as its operation gives it
+
+The lowering gives the operations on primitive values the kind of any primitive value. A lambda
+captures a parameter of a function at the kind of the type of the parameter, so that the arguments of
+the calls of the function are of that kind: `shapeK` gives the kind of the Booleans, of the strings and
+of the unsigned bit-vectors that operations give. `Lowered/ShapeSound.lean` proves that values are of
+this kind.
+-/
+
+namespace Inox.Lowered
+
+open Inox.Semantics
+
+/-- The width of the unsigned bit-vector that `e` gives, where it has a value, with the variables
+of the kinds of `Γ`. -/
+def bvShape (Γ : Id → Option (Expr × LK)) : Expr → Option Int
+  | .Variable x => match Γ x with
+    | some (_, .bv false w) => some w
+    | _ => none
+  | .BVLiteral false w x => if 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat then some w else none
+  | .IntToBV w false _ => if 0 < w then some w else none
+  | .BVNarrowingCast a w | .BVWideningCast a w =>
+    if 0 < w then (bvShape Γ a).map fun _ => w else none
+  | .IfExpr _ a b | .BVAnd a b | .BVOr a b | .BVXor a b => match bvShape Γ a, bvShape Γ b with
+    | some w, some w' => if w = w' then some w else none
+    | _, _ => none
+  | .Plus a _ | .Minus a _ | .Times a _ | .Division a _ | .Remainder a _ | .Modulo a _
+  | .UMinus a | .BVNot a | .BVShiftLeft a _ | .BVAShiftRight a _ | .BVLShiftRight a _ => bvShape Γ a
+  | _ => none
+
+/-- The kind of the value of `e`, where it has one, as its operation gives it: the Booleans, the
+strings for a string, or the unsigned bit-vectors of one width. -/
+def shapeK (Γ : Id → Option (Expr × LK)) : Expr → Option LK
+  | .And _ | .Or _ | .Implies _ _ | .Not _ | .Equals _ _ | .IsConstructor _ _ | .LessThan _ _
+  | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .ElementOfSet _ _ => some .bool
+  | .StringLiteral cs => if cs.all fun c => decide (0 ≤ c ∧ c < 196608) then some .str else none
+  | e => (bvShape Γ e).map (.bv false)
+
+/-- The lowering of kind `k'` of what is lowered to `a` of kind `k`: `a` itself, or its bits where
+`a` is the signed view of a bit-vector. -/
+def capAt (a : Expr) (k k' : LK) : Option Expr :=
+  if k.eqB k' then some a else match a, k, k' with
+    | .BVUnsignedToSigned a0, .bv true w, .sbv w' => if w == w' then some a0 else none
+    | _, _, _ => none
+
+theorem capAt_spec {a a0 : Expr} {k k' : LK} (h : capAt a k k' = some a0) :
+    k = k' ∧ a = a0 ∨ ∃ w, k' = .sbv w ∧ k = .bv true w ∧ a = .BVUnsignedToSigned a0 := by
+  unfold capAt at h
+  split at h
+  · next hk => exact .inl ⟨LK.eqB_eq _ _ hk, Option.some.inj h⟩
+  · split at h
+    · split at h
+      · next hw => cases h; rw [beq_iff_eq.mp hw]; exact .inr ⟨_, rfl, rfl, rfl⟩
+      · cases h
+    · cases h
+
+end Inox.Lowered

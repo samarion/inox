@@ -2272,6 +2272,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       simp only [peelK, peel, peel_bin, feval_bin, peel_stuck (e := e') (hm f hf)]⟩
   case pullIte e c' a' b' k h ih => exact ih
   case sbvOf a a' w ha iha => exact iha
+  case shape e e' k ha hs iha => exact iha
   case ofSbv a a' w ha iha => exact iha
   case resign e e' h hso ih =>
     intro Bf env env' hΓ hTy fuel hfn hs
