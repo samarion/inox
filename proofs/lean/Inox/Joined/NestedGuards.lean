@@ -10,8 +10,11 @@ reads those inside it too: in the components of tuples and in the results of fun
 nesting. Values of one class at the erased type (`CSame`) are of the same types (`has_type_csame`),
 where the types are of `TyOk`: the predicates of their refinements type check, and the types of
 the parameters of their function types are decided (`ArgsOk`), and, where function types are
-partial, the value has the results that determination gives it (`DetVals`). The value need only be of the erased type. Dependent function
-and tuple types, and contracts in the type arguments of datatypes and collections, aren't covered.
+partial, the value has the results that determination gives it (`DetVals`). The value need only be
+of the erased type. The types of the parameters are decided where they are primitive types, their
+tuples, or refinements of decided types by determined predicates (`argOk_prim`, `argOk_tuple`,
+`argOk_ref`). Dependent function and tuple types, and contracts in the type arguments of datatypes
+and collections, aren't covered.
 -/
 
 namespace Inox.Joined
@@ -73,11 +76,12 @@ theorem relTs_of_csame_tuple {Ts : List Ty} {a b : Value} (h : CSame O P (.Tuple
 
 end Lists
 
-/-- For a program whose function types are partial: the function values of `V` have the values that determination gives them: applied to values of
-`V`, a value that they have with any answers that agree with determination, they have with those of
-the oracle, and it is of `V`. Evaluation reads the answers at assumptions of propositions only, so
-this leaves out function values that assume a proposition that isn't determined. Function types
-that aren't partial need none of this: their values have results with the oracle's answers. -/
+/-- For a program whose function types are partial: the function values of `V` have the values that
+determination gives them: applied to values of `V`, a value that they have with any answers that
+agree with determination, they have with those of the oracle, and it is of `V`. Evaluation reads
+the answers at assumptions of propositions only, so this leaves out function values that assume a
+proposition that isn't determined. Function types that aren't partial need none of this: their
+values have results with the oracle's answers. -/
 structure DetVals (O : Oracle) (P : Program) (V : Value → Prop) : Prop where
   tuple : ∀ {xs : List Value}, V (.TupleV xs) → ∀ x ∈ xs, V x
   app : ∀ {f : Value} {vs : List Value} {qa : Question → Bool} {n : Int} {r : Value}, V f →
@@ -359,7 +363,8 @@ mutual
 /-- Values of one class at the erased type are of the same types: a value of the erased type is of
 `T` where a value of its class is, for the types of `TyOk`, whose refinements may be at the top, in
 the components of tuples and in the results of function types. -/
-theorem has_type_csame : ∀ (T : Ty), TyOk O P V GT Γ vars T → ∀ {u v : Value}, (Typing.PartialFns P → V v) →
+theorem has_type_csame : ∀ (T : Ty), TyOk O P V GT Γ vars T → ∀ {u v : Value},
+    (Typing.PartialFns P → V v) →
     CSame O P (erase T) u v → O.has_type P (.Env [] vars) u T = true →
       O.has_type P (.Env [] vars) v (erase T) = true → O.has_type P (.Env [] vars) v T = true
   | .RefinementType x B p, hT, u, v, hv0, h, hu, hv => by
@@ -376,7 +381,8 @@ theorem has_type_csame : ∀ (T : Ty), TyOk O P V GT Γ vars T → ∀ {u v : Va
     cases e
     obtain ⟨_, e, hv⟩ := (has_type_tuple hO hTW).mp hv
     cases e
-    exact (has_type_tuple hO hTW).mpr ⟨ys, rfl, have_types_csame Ts hT (fun hP => (hV hP).tuple (hv0 hP)) hxy hu hv⟩
+    exact (has_type_tuple hO hTW).mpr ⟨ys, rfl,
+      have_types_csame Ts hT (fun hP => (hV hP).tuple (hv0 hP)) hxy hu hv⟩
   | .FunctionType As U, hT, u, v, hv0, h, hu, hv => by
     simp only [TyOk] at hT
     refine has_type_fn_of_results hO hTW hV hT.1 hv0 hv fun vs n r hvs ha => ?_
@@ -416,7 +422,8 @@ theorem have_types_csame : ∀ (Ts : List Ty), TyOks O P V GT Γ vars Ts → ∀
     | cons hu hus => cases hv with
       | cons hv hvs =>
         exact .cons (has_type_csame T hT.1 (fun hP => hvs0 hP _ List.mem_cons_self) h.1 hu hv)
-          (have_types_csame Ts hT.2 (fun hP x hx => hvs0 hP x (List.mem_cons_of_mem _ hx)) h.2 hus hvs)
+          (have_types_csame Ts hT.2 (fun hP x hx => hvs0 hP x (List.mem_cons_of_mem _ hx)) h.2 hus
+            hvs)
 end
 
 include hO hTW hV hGT hE in
