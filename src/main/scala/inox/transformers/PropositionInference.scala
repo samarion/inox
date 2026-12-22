@@ -80,11 +80,10 @@ trait PropositionInference extends SymbolTransformer {
     * each set of type parameters that contain functions, so there are finitely many of them, also
     * when functions call each other at ever larger types. */
   private def instantiate(syms: Symbols, es: Seq[Expr]): (Symbols, Seq[Expr]) = {
-    import scala.collection.mutable.{LinkedHashMap, Queue}
-    val versions = LinkedHashMap.empty[(Identifier, Set[Int]), Identifier]
-    val pending = Queue.empty[FunDef]
+    var versions: Map[(Identifier, Set[Int]), Identifier] = OrderedMap.empty
+    val pending = scala.collection.mutable.Queue.empty[FunDef]
 
-    def version(id: Identifier, functional: Set[Int]): Identifier = versions.getOrElseUpdate((id, functional), {
+    def version(id: Identifier, functional: Set[Int]): Identifier = versions.getOrElse((id, functional), {
       val fd = syms.getFunction(id)
       val tparams = fd.tparams.zipWithIndex.map { case (tpd, i) =>
         val tp = tpd.tp.freshen
@@ -100,6 +99,7 @@ trait PropositionInference extends SymbolTransformer {
         typeOps.replaceFromSymbols(params._2, tfd.returnType),
         exprOps.freshenLocals(exprOps.replaceFromSymbols(params._2, tfd.fullBody)),
         tfd.flags).copiedFrom(fd)
+      versions = versions.updated((id, functional), newFd.id)
       pending += newFd
       newFd.id
     })

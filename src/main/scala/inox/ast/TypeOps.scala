@@ -231,7 +231,7 @@ trait TypeOps {
 
     // what each generic function compares itself, and the calls it makes at its type parameters
     val generic = functions.values.filter(_.tparams.nonEmpty).toSeq
-    val calls = scala.collection.mutable.LinkedHashMap.empty[Identifier, Seq[(Identifier, Seq[Set[Int]])]]
+    var calls: Map[Identifier, Seq[(Identifier, Seq[Set[Int]])]] = OrderedMap.empty
     var compared: Map[Identifier, Set[Int]] = OrderedMap.empty
     for (fd <- generic) {
       var own: Set[Int] = OrderedSet.empty
@@ -248,7 +248,7 @@ trait TypeOps {
       }
       collector.traverse(fd)
       compared = compared.updated(fd.id, own)
-      calls(fd.id) = called.distinct.toSeq
+      calls = calls.updated(fd.id, called.distinct.toSeq)
     }
 
     var changed = true
