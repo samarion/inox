@@ -860,6 +860,10 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
     (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
     (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
       (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts)
+  /-- The invariants of sorts are functions of the signature that the encoding may call. -/
+  inv : ∀ s g tps, S.invs s = some g →
+    (K.gen s = false → InvCall S Te true false g tps (.adt s)) ∧
+    (K.gen s = true → InvCall S Te true false g tps (.app s (kindsOf K (erase_all (subst_types sub tps)))))
   sel : ∀ s tps sel T, selector_type cs ss s tps sel = some T →
     (K.gen s = false → ∀ c fs, S.ctors c = some (s, fs) → ∀ k', fieldKind fs sel = some k' →
       k' = kindOf K T) ∧

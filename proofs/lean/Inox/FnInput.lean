@@ -177,7 +177,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (ha : ∀ t k, C.FnsAt O t k → Admits O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig t k) :
     OneWay O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig := by
   rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT
-  have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2).1 _ hm
+  have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).1 _ hm
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨htot, he1⟩, he2⟩, hrf⟩, hty⟩ := h
   cases tyEq_eq he2
@@ -206,7 +206,7 @@ theorem litKind_sound {u : Ty} {k : Kind} (h : litKind u k = true) {b : Expr} {w
 theorem Coverage.fnKinds_sound {C : Coverage} (hC : C.Ok) {t : Ty} {k : Kind}
     (h : (t, k) ∈ C.fnKinds) : noBag C.names t = true ∧ (∀ k', (t, k') ∈ C.fnKinds → k = k') ∧
       ∀ ts u ks k0, t = .FunctionType ts u → k = .fn ks k0 → litKind u k0 = true := by
-  have h' := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2).2 _ h
+  have h' := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).2 _ h
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h'
   obtain ⟨⟨h1, h2⟩, h3⟩ := h'
   refine ⟨h1, fun k' hk' => ?_, ?_⟩

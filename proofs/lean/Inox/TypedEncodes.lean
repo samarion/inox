@@ -1237,9 +1237,11 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
             · obtain ⟨fs', hc', hfs'⟩ := hc.2 hg'
               simp only [hg', ite_true]
               exact .adtApp tps _ hc' (by rw [hfs']; exact eh) rfl hnb
+                fun g h => (hF.inv s g tps h).2 hg'
             · obtain ⟨fs', hc', hfs'⟩ := hc.1 (by simpa using hg')
               simp only [hg', ite_false, Bool.false_eq_true]
-              exact .adt tps _ hc' rfl hnb (by rw [hfs']; exact eh)
+              exact .adt tps _ hc' rfl hnb (fun g h => (hF.inv s g tps h).1 (by simpa using hg'))
+                (by rw [hfs']; exact eh)
           · cases hT
   | FunctionInvocation g tps args =>
     simp only [type_of] at hT

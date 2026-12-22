@@ -182,8 +182,8 @@ open Inox.Local in
 /-- The encodings of the types of elements of `ElemOf` are types of elements. -/
 theorem elemOf_elemTy {Ps : Program} {R : Nat → Value → Value → Prop}
     {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts Ps oks)
-    (hoP : PlainSorts P oks) {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
+    (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
+    (hoP : PlainSorts O P oks) {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
     (hF : SortsOf Ps P S N oks F T0 κ) {i : Nat} (h : ElemOf S N oks F T0 κ (T0 i) (κ i)) :
     ElemTy O P (encTy N (T0 i)) :=
   Fixed.elemTy hB.sound (fun n => (elemOf_fixed hB hSo hC hoS hoP hF n h (hB.erased i) (hB.noBag i)).2)
@@ -194,8 +194,8 @@ open Inox.Local in
 elements of the bags in them are of `ElemOf`. -/
 theorem elems_owned_of {Ps : Program} {κ : Nat → Kind} {inv bi eq b1 b2 : Id}
     (hB : BaseCore O Ps P N (elems O Ps P N T0 Ko S κ) E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts Ps oks)
-    (hoP : PlainSorts P oks) {F : Id → List Ty → Kind → Prop}
+    (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
+    (hoP : PlainSorts O P oks) {F : Id → List Ty → Kind → Prop}
     (hF : SortsOf Ps P S N oks F T0 κ) {i : Nat}
     (hx : Exact S T0 κ (fun j => ElemOf S N oks F T0 κ (T0 j) (κ j)) (T0 i) (κ i))
     (hi : ElemOf S N oks F T0 κ (T0 i) (κ i)) : Owned O P N (elems O Ps P N T0 Ko S κ) T0 i :=

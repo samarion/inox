@@ -1172,14 +1172,13 @@ theorem appGraph_eq_noGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputR
     List.find?_nil, List.lookup_nil, List.any_nil, Bool.false_eq_true, ↓reduceIte, noGraph]
 
 /-- When `G = noGraph`, `linkProgram R r L` has `NoExt`, yielding `Inox.FEquivalent.FRespects` via
-`Inox.Rules.fRespects_noGraph` whenever the oracle preserves `WF` across `QEquiv.SQ`. -/
+`Inox.Rules.fRespects_noGraph`. -/
 theorem fRespects_linkProgram_noGraph {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {r : TermSteps} {L : Link} (hTQ : O.TypingWF (linkProgram R r L))
-    (hSQ : ∀ q q', QEquiv.SQ q q' → O.WF q → O.WF q') :
+    {R : InputRead} {r : TermSteps} {L : Link} (hTQ : O.TypingWF (linkProgram R r L)) :
     Inox.FEquivalent.FRespects noGraph O (linkProgram R r L) :=
   Inox.Rules.fRespects_noGraph hO hRsp
     (Inox.Rules.extRespects_of_noExt hO hRsp rfl)
-    (Inox.Rules.typesRespect_of_sq hTQ hSQ)
+    (Inox.Rules.typesRespect_of_answered hTQ.toAnswered)
 
 /-- The non-`AppInj` lambda rules (`lamFailsB`, `lamEqExtCapB`, `lamEqIntCapB`, `lamNeIntB`)
 over capture sites `cs`, requiring no `FRespects`. -/

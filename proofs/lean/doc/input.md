@@ -299,9 +299,16 @@ an application has that bound too.
   merge.
 - Types of elements without functions. Those that quantifiers range over, as the
   type of the parameter or as what a call instantiates a type parameter with, may
-  hold bags, sets, maps and tuples of these, and values of sorts without an invariant
-  whose fields are of any of these types, also of the sort itself (`ElemOf`, `SortsOf`,
-  `Base.typed`).
+  hold bags, sets, maps and tuples of these, and values of sorts whose fields are of
+  any of these types, also of the sort itself (`ElemOf`, `SortsOf`, `Base.typed`).
+- Where such a sort has an invariant, or the types of its fields are refined by
+  predicates: whether a value is of the sort depends on their truth, which has to be
+  the same in both programs ([`SortTyping.lean`](../Inox/SortTyping.lean)). It is where
+  they are Booleans made of total operations and calls of functions of these, without
+  quantifiers over the types of elements (`Sig.bare`, `inv_alike`, `ref_alike`). Where
+  the sort has type parameters, they also build no lambdas and quantifiers, so that they
+  depend on type parameters only by the types that these stand for
+  ([`TypeFree.lean`](../Inox/TypeFree.lean)).
 
 These hypotheses don't contradict each other: [`BagBase.lean`](../Inox/BagBase.lean)
 gives the relations of the elements and their equality that `Base` is about,
@@ -314,8 +321,9 @@ equivalence on them ([`ValueEq.lean`](../Inox/ValueEq.lean)).
 **What it doesn't cover yet.** Bags of values that hold functions, whose equality
 the semantics doesn't define, predicates of refined types of bags that call
 uninterpreted functions, quantifiers over values of sorts whose fields hold bags
-where the sort has an invariant or its fields have refined types, and quantifiers
-over other values.
+where the invariant of the sort or a predicate of the type of a field is not as above,
+or where the refined type is inside the type of the field, as in a list of refined values,
+or its predicate reads other fields, and quantifiers over other values.
 
 ### An encoding of every typed expression ([`TypedEncoder.lean`](../Inox/TypedEncoder.lean), [`TypedEncodes.lean`](../Inox/TypedEncodes.lean))
 
@@ -334,7 +342,7 @@ element and its multiplicity to variables and setting the multiplicity of the el
 **What it assumes.**
 
 - A signature that describes the program (`Fit`): the kinds of the fields of constructors, of the
-  selectors and of the parameters and results of the instances of functions that the expression
+  selectors, the invariants of sorts, and the parameters and results of the instances of functions that the expression
   calls, either at types of elements (`Sig.funs`) or at their own type arguments
   (`Sig.funsAt`); the types of elements of bags and their kinds, also of sorts with type
   arguments; functions whose bodies have values where their encodings do (`Sig.total`,
