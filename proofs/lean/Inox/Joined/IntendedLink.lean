@@ -3121,9 +3121,7 @@ private theorem apps_trV_ext {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
       exact (hTss T hT).imp id .inr
     · obtain ⟨Ts', U', hEq', _, hA, -⟩ := waCheck_spec hwa
       cases hEq'
-      rcases hA with hA | ⟨hA, -⟩
-      · intro T hT; exact .inl (hA T hT)
-      · exact hA
+      exact hA
   have hPks : PlainDispKs ks := by
     rw [happs.2]
     exact plainDispKs_map hArgs (by rw [← happs.2]; exact hFKs)
