@@ -190,7 +190,8 @@ theorem closure_admissible (z : Int) :
   simp [instances_ok, prog, lookup_fun, zip_params, ids_fit_exactly, erase_all, erase, subst_types,
     subst_type, is_type, type_of, closure, body, value_checks, value_type, env_subst, param_types,
     captured_ctx, captured_check, param_ids, append_params, ctx_type, erase_type, selector_type,
-    find_instance, type_of_list, lookup_sort, selector_types, field_type, all_same_type]
+    find_instance, type_of_list, lookup_sort, selector_types, field_type, all_same_type, comparing,
+    comparable_type]
 
 theorem det_closure (hA : ∀ t v, O.admits prog t v = true) {env : Env} (z : Int) :
     O.DetC QEquiv.SQ (.has_type prog env (closure z) (.FunctionType [Q] .IntegerType)) true := by

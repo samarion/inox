@@ -36,6 +36,8 @@ theorem trg_fo : ∀ {T : Ty} {a b : Value}, TRg O P R d T a b → FoTy P T → 
   | _, _, _, .tuple h, hT => .tuple (trlg_fo h (by simpa only [FoTy, foTy] using hT))
   | _, _, _, .adt hF h heq hta, hT => .adt hF (trlg_fo h (ctorTys_foTys hF hT)) heq hta
   | _, _, _, .set h hok, hT => .set (treg_fo h (by simpa only [FoTy, foTy] using hT)) hok
+  | _, _, _, .setS hC hx hy h hm hok, hT =>
+    .setS hC hx hy (treg_fo h (by simpa only [FoTy, foTy] using hT)) hm hok
   | _, _, _, .map h hd hok, hT => by
     simp only [FoTy, foTy, Bool.and_eq_true] at hT
     exact .map (trmg_fo h hT.1 hT.2) (trg_fo hd hT.2) hok
@@ -43,7 +45,7 @@ theorem trg_fo : ∀ {T : Ty} {a b : Value}, TRg O P R d T a b → FoTy P T → 
   | _, _, _, .perm hF ha hb h, _ => .perm hF ha hb h
   | _, _, _, .mapS hK h hd hok, hT => by
     simp only [FoTy, foTy, Bool.and_eq_true] at hT
-    exact .mapS hK (fun κ => trmg_fo (h κ) hT.1 hT.2) (trg_fo hd hT.2) hok
+    exact .mapS hK (fun κ => trcg_fo (h κ) hT.1 hT.2) (trg_fo hd hT.2) hok
   | _, _, _, .bag _, hT | _, _, _, .fo .., hT | _, _, _, .clo .., hT | _, _, _, .prop .., hT => by
     simp [FoTy, foTy] at hT
 theorem trlg_fo : ∀ {Ts : List Ty} {xs ys : List Value}, TRLg O P R d Ts xs ys →
@@ -60,6 +62,11 @@ theorem trmg_fo : ∀ {K V : Ty} {xs ys : List MapEntry}, TRMg O P R d K V xs ys
     TRM O P K V xs ys
   | _, _, _, _, .nil, _, _ => .nil
   | _, _, _, _, .cons h hv t, hK, hV => .cons (trg_fo h hK) (trg_fo hv hV) (trmg_fo t hK hV)
+theorem trcg_fo : ∀ {K V : Ty} {a b : Value} {xs ys : List MapEntry}, TRCg O P R d K V a b xs ys →
+    FoTy P K → FoTy P V → TRC O P K V a b xs ys
+  | _, _, _, _, _, _, .same h, hK, hV => .same (trmg_fo h hK hV)
+  | _, _, _, _, _, _, .left hC hk h, _, hV => .left hC hk (trg_fo h hV)
+  | _, _, _, _, _, _, .right hC hk h, _, hV => .right hC hk (trg_fo h hV)
 end
 
 end Level
@@ -183,7 +190,7 @@ theorem extV_of_same (hO : O.Sound) {T : Ty} (hT : ExtT O P T) {f g : Value}
   cases hT with
   | res hT =>
     obtain ⟨ps, b, e, rfl⟩ := hfc
-    exact absurd (fo_no_closure hT.1 (tr_valTy (extV_tr hf))) (by simp [has_closure])
+    exact absurd (fo_no_closure hT.1 (tr_valTy (extV_tr hf))) (by simp [contains_function])
   | @fn Ts U hTs _ =>
   have hFo : ∀ T ∈ Ts, FoTy P T := fun T h => (hTs T h).1
   unfold ExtV at hf ⊢

@@ -331,7 +331,7 @@ theorem distinct_eq (hR : O.Respects) {P : Program} {n : Int} :
     change equiv_values _ _ = true at h
     simp only [values_cons, Bool.and_eq_true] at h
     simp only [distinct_values]
-    rw [has_closure_eqv h.1, set_contains_eq hR h.2 h.1, distinct_eq hR h.2]
+    rw [contains_function_eqv h.1, set_contains_eq hR (without_functions_ev h.2) h.1, distinct_eq hR h.2]
 
 theorem distinct_eq' (hR : O.Respects) (P : Program) {xs ys : List Value} (h : EVs xs ys) :
     ∀ n, distinct_values O P n xs = distinct_values O P n ys := fun _ => distinct_eq hR h

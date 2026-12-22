@@ -244,27 +244,38 @@ def lowerTuple (rec : Expr → Option (Expr × LK)) : List Expr → Option (List
     let (es', ks) ← lowerTuple rec es
     pure (e' :: es', k :: ks)
 
-/-- The element kind of a type for sets and maps. -/
-def ekOfTy (S : LSig) : Ty → Option EK
-  | .IntegerType => some (.prim .int)
-  | .BooleanType => some (.prim .bool)
-  | .RealType => some (.prim .real)
-  | .BVType s w => some (.prim (.bv s w))
-  | .StringType => some (.prim .str)
-  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap (a, c)
-  | .ADTType s _ => if S.eqSorts s then some (.data s) else none
-  | .SetType A => (ekOfTy S A).map .set
-  | .RefinementType _ U _ => ekOfTy S U
-  | _ => none
-
-/-- The lowered element type of a finite set literal. -/
+mutual
+/-- The type of the lowering of the values of the type `T`, where the elements of the lowering of a
+finite set are of it. -/
 def lowSetTy (S : LSig) : Ty → Ty
   | .TypeParameter a => match S.wraps a with
     | some (_, s) => .ADTType s []
     | none => .TypeParameter a
+  | .CharType => .BVType false 16
+  | .UnitType => .TupleType []
+  | .FPType e s => .BVType false (e + s)
+  | .RoundingModeType => .BVType false 3
+  | .TupleType ts => .TupleType (lowSetTys S ts)
   | .SetType A => .SetType (lowSetTy S A)
+  | .MapType A B => .MapType (lowSetTy S A) (lowSetTy S B)
   | .RefinementType _ U _ => lowSetTy S U
   | T => T
+/-- `lowSetTy` of each type. -/
+def lowSetTys (S : LSig) : List Ty → List Ty
+  | [] => []
+  | t :: ts => lowSetTy S t :: lowSetTys S ts
+end
+
+/-- The stored type of the kinds of sets and maps of elements of the type `T`. -/
+def LSig.storedTy (S : LSig) (T : Ty) : Option Ty :=
+  let A := closedErase (instTy S.tenv T)
+  if storedAtB S.tenv A T then A else none
+
+theorem storedTy_ok (S : LSig) (T : Ty) : storedAtB S.tenv (S.storedTy T) T = true := by
+  simp only [LSig.storedTy]
+  split
+  · next h => exact h
+  · rfl
 
 /-- Whether any variable occurs in `e`, used to distinguish ground singleton sets (`set.singleton`)
 from non-ground single-element insertions (`set.insert`). -/
@@ -297,29 +308,24 @@ def hasVar : Expr → Bool
   | .Lambda _ b | .Forall _ b => hasVar b
   | _ => false
 
-/-- The kinds of the keys and values of a map of the kind `k`. -/
-def mapKindsOf : LK → Option (EK × EK)
-  | .map kk w | .mmap kk w => some (kk, w)
-  | _ => none
-
-/-- The set kind `(e, direct?)` of a lowered set expression. -/
-def setKindOf : LK → Option (EK × Bool)
-  | .set e => some (e, true)
-  | .mset e => some (e, false)
-  | _ => none
-
-/-- Lowers a binary operation on sets (`SetUnion`, `SetIntersection`, `SetDifference`), preserving
-`.set e` when both operands have `.set e` and widening to `.mset e` when either has `.mset e`. -/
+/-- Lowers a binary operation on sets (`SetUnion`, `SetIntersection`, `SetDifference`): the first
+operand at its kind and the second as a set of the same elements, of any stored type. -/
 def setBinOp (S : LSig) (ra rb : Option (Expr × LK)) (mk : Expr → Expr → Expr) :
-    Option (Expr × LK) := do
-  let (a', ka) ← ra
-  let (b', kb) ← rb
-  let (ea, da) ← setKindOf ka
-  let (eb, db) ← setKindOf kb
-  if ea == eb && ea.ok S.eqSorts then
-    if da && db then pure (mk a' b', .set ea)
-    else bin2 ra rb (.mset ea) (.mset ea) mk (.mset ea)
-  else none
+    Option (Expr × LK) :=
+  match ra, rb with
+  | some (_, .mset A ea), some (_, .mset _ eb) =>
+    let e := if LK.eqB ea eb then ea else ea.weak
+    if clK S.eqSorts S.clSorts e then bin2 ra rb (.mset A e) (.mset none e) mk (.mset A e) else none
+  | _, _ => none
+
+/-- Lowers the equality of the operands `ra` and `rb`, at the kind of either of them, where the
+lowering keeps the equality of its values, or as primitive values. -/
+def lowerEq (S : LSig) (ra rb : Option (Expr × LK)) : Option (Expr × LK) :=
+  let at_ (k : LK) := if eqLK S.eqSorts S.clSorts k then bin2 ra rb k k .Equals .prim else none
+  match ra, rb with
+  | some (_, ka), some (_, kb) =>
+    ((at_ ka.weak).orElse fun _ => at_ kb.weak).orElse fun _ => at_ .prim
+  | _, _ => none
 
 /-- Looks up the lowered function for the floating-point operation `o`, verifying `S.fps`. -/
 def fpLookup (S : LSig) (o : FpFn) : Option Id :=
@@ -426,12 +432,12 @@ def lowerUnint (S : LSig) (rec : Expr → Option (Expr × LK)) (f : Id) :
 
 /-- Lowers each key-value pair of a finite map left-to-right, wrapping a base lowered map
 expression in `.MapUpdated` calls so later entries take precedence (matching `eval_map_entries`). -/
-def lowerMapPairs (S : LSig) (rec : Expr → Option (Expr × LK)) (kk w : EK) :
+def lowerMapPairs (S : LSig) (rec : Expr → Option (Expr × LK)) (kk w : LK) :
     Expr → List ExprPair → Option Expr
   | acc, [] => pure acc
   | acc, .ExprPair x y :: ps => do
-    let x' ← atK (rec x) kk.lk
-    let y' ← atK (rec y) w.lk
+    let x' ← atK (rec x) kk
+    let y' ← atK (rec y) w
     lowerMapPairs S rec kk w (.MapUpdated acc x' y') ps
 
 /-- The parameters `ps` of a quantifier of the input, under the names `xs`, at the instance `Θ`
@@ -618,30 +624,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let rb := lower S lc n Γ b
       match signedPrim ra, signedPrim rb with
       | some a0, some b0 => some (.Equals a0 b0, .prim)
-      | _, _ => match ra, rb with
-        | some (a', .char), some (b', .char) => some (.Equals a' b', .prim)
-        | some (a', .unit), some (b', .unit) => some (.Equals a' b', .prim)
-        | some (a', .fp e s), some (b', .fp e' s') =>
-          if e == e' && s == s' then some (.Equals a' b', .prim) else none
-        | some (a', .rm), some (b', .rm) => some (.Equals a' b', .prim)
-        | some (a', .wrap c), some (b', .wrap c') =>
-          if c == c' then some (.Equals a' b', .prim) else none
-        | some (a', .data s), some (b', .data s') =>
-          if s == s' && S.eqSorts s then some (.Equals a' b', .prim) else none
-        | some (a', .tuple ka), some (b', .tuple kb) =>
-          if LK.eqBs ka kb && eqLKs S.eqSorts ka then some (.Equals a' b', .prim) else none
-        | some (_, ka), some (_, kb) =>
-          match setKindOf ka, setKindOf kb with
-          | some (ea, _), some (eb, _) =>
-            if ea == eb && ea.ok S.eqSorts then bin2 ra rb (.mset ea) (.mset ea) .Equals .prim
-            else none
-          | _, _ => match mapKindsOf ka, mapKindsOf kb with
-            | some (ka1, wa), some (kb1, wb) =>
-              if ka1 == kb1 && wa == wb && ka1.ok S.eqSorts && wa.ok S.eqSorts then
-                bin2 ra rb (.mmap ka1 wa) (.mmap ka1 wa) .Equals .prim
-              else none
-            | _, _ => bin2 ra rb .prim .prim .Equals .prim
-        | _, _ => none
+      | _, _ => lowerEq S ra rb
     | .Not a => lowerNot (lower S lc n Γ) a
     | .And es => do
       let es' ← anyAll (lower S lc n Γ) es
@@ -676,8 +659,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           fun es' => (Expr.ADT c' [] es', LK.any)
         match S.kinds c with
         | some (s, tps0, ks) =>
-          if closedTys (tps.map (tyAt S.tenv)) && tysEqB (erase_all (tps.map (tyAt S.tenv))) tps0 &&
-              ks.all LK.plain then
+          if closedTys (tps.map (tyAt S.tenv)) && tysEqB (erase_all (tps.map (tyAt S.tenv))) tps0 then
             match argsAt (lower S lc n Γ) es ks with
             | some es' => some (.ADT c' [] es', .data s)
             | none => asAny
@@ -689,14 +671,12 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | none => none
     | .ADTSelector a f => match S.fields f with
       | some f' =>
-        let fallback := un1 (lower S lc n Γ a) .any (fun a' => .ADTSelector a' f') .any
+        let fallback := if (S.fieldKinds f).all (Sub ·.2 .any) then
+          un1 (lower S lc n Γ a) .any (fun a' => .ADTSelector a' f') .any else none
         match S.fieldKinds f with
-        | some (s, kf) =>
-          if kf.plain then
-            match atK (lower S lc n Γ a) (.data s) with
-            | some a' => some (.ADTSelector a' f', kf)
-            | none => fallback
-          else fallback
+        | some (s, kf) => match atK (lower S lc n Γ a) (.data s) with
+          | some a' => some (.ADTSelector a' f', kf)
+          | none => fallback
         | none => fallback
       | none => none
     | .Tuple es => do
@@ -713,117 +693,99 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         | none => none
       | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
     | .FiniteSet es T =>
-      let mkSet (ek : EK) : Option (Expr × LK) :=
-        if ek.ok S.eqSorts && ek.storedOkB T then do
-          let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek.lk)
-          pure (.FiniteSet es' (lowSetTy S T), .set ek)
+      let mkSet (ek : LK) : Option (Expr × LK) :=
+        if clK S.eqSorts S.clSorts ek then do
+          let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek)
+          pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
         else none
-      match ekOfTy S T with
+      match S.kindAt T with
       | some ek => mkSet ek
       | none => match es with
         | a :: _ => match lower S lc n Γ a with
-          | some (_, ka) => match ekOfLK S ka with
-            | some ek => mkSet ek
-            | none => none
+          | some (_, ka) => mkSet ka
           | none => none
         | [] => none
     | .SetAdd t a => do
       let (t', kt) ← lower S lc n Γ t
-      let (ek, direct) ← setKindOf kt
-      if ek.ok S.eqSorts then do
-        let a' ← atK (lower S lc n Γ a) ek.lk
-        if direct then
+      match kt with
+      | .mset A ek =>
+        if clK S.eqSorts S.clSorts ek then do
+          let a' ← atK (lower S lc n Γ a) ek
           match t with
           | .FiniteSet [] T =>
-            if !hasVar a && ek.storedOkB T then pure (.FiniteSet [a'] (lowSetTy S T), .set ek)
-            else pure (.SetAdd t' a', .set ek)
-          | _ => pure (.SetAdd t' a', .set ek)
-        else pure (.SetAdd t' a', .mset ek)
-      else none
+            if !hasVar a && storedAtB S.tenv A T then
+              pure (.FiniteSet [a'] (lowSetTy S T), .mset A ek)
+            else pure (.SetAdd t' a', .mset A ek)
+          | _ => pure (.SetAdd t' a', .mset A ek)
+        else none
+      | _ => none
     | .ElementOfSet a t => do
       let (t', kt) ← lower S lc n Γ t
-      let (ek, _) ← setKindOf kt
-      if ek.ok S.eqSorts then do
-        let a' ← atK (lower S lc n Γ a) ek.lk
-        pure (.ElementOfSet a' t', .prim)
-      else none
+      match kt with
+      | .mset _ ek =>
+        if clK S.eqSorts S.clSorts ek then do
+          let a' ← atK (lower S lc n Γ a) ek
+          pure (.ElementOfSet a' t', .prim)
+        else none
+      | _ => none
     | .SubsetOf a b => do
       let ra := lower S lc n Γ a
       let rb := lower S lc n Γ b
       let (_, ka) ← ra
-      let (ek, _) ← setKindOf ka
-      if ek.ok S.eqSorts then bin2 ra rb (.mset ek) (.mset ek) .SubsetOf .prim
-      else none
+      match ka.weak with
+      | .mset _ ek =>
+        if clK S.eqSorts S.clSorts ek then bin2 ra rb (.mset none ek) (.mset none ek) .SubsetOf .prim
+        else none
+      | _ => none
     | .SetUnion a b => setBinOp S (lower S lc n Γ a) (lower S lc n Γ b) .SetUnion
     | .SetIntersection a b => setBinOp S (lower S lc n Γ a) (lower S lc n Γ b) .SetIntersection
     | .SetDifference a b => setBinOp S (lower S lc n Γ a) (lower S lc n Γ b) .SetDifference
     | .FiniteMap ps d K V =>
-      match ekOfTy S K, ekOfTy S V, S.constOf K V with
+      match S.kindAt K, S.kindAt V, S.constOf K V with
       | some kk, some w, some g =>
         if S.consts g then do
-          let d' ← atK (lower S lc n Γ d) w.lk
+          let d' ← atK (lower S lc n Γ d) w
           let base := Expr.FunctionInvocation g [] [d']
+          let km := LK.mmap (S.storedTy K) (S.storedTy V) kk w
           match ps with
-          | [] => pure (base, .map kk w)
+          | [] => pure (base, km)
           | _ :: _ =>
-            if kk.ok S.eqSorts then do
+            if elK S.eqSorts kk then do
               let m' ← lowerMapPairs S (lower S lc n Γ) kk w base ps
-              pure (m', .map kk w)
+              pure (m', km)
             else none
         else none
       | _, _, _ => none
     | .MapApply m x => do
       let (m', km) ← lower S lc n Γ m
       match km with
-      | .map kk w =>
-        if kk.ok S.eqSorts then do
-          let x' ← atK (lower S lc n Γ x) kk.lk
-          pure (.MapApply m' x', w.lk)
-        else none
-      | .mmap kk w =>
-        if kk.ok S.eqSorts then do
-          let x' ← atK (lower S lc n Γ x) kk.lk
-          pure (.MapApply m' x', w.lk)
+      | .mmap _ _ kk w =>
+        if elK S.eqSorts kk then do
+          let x' ← atK (lower S lc n Γ x) kk
+          pure (.MapApply m' x', w)
         else none
       | _ => none
     | .MapUpdated m x y => do
       let (m', km) ← lower S lc n Γ m
       match km with
-      | .map kk w =>
-        if kk.ok S.eqSorts then do
-          let x' ← atK (lower S lc n Γ x) kk.lk
-          let y' ← atK (lower S lc n Γ y) w.lk
-          pure (.MapUpdated m' x' y', .map kk w)
-        else none
-      | .mmap kk w =>
-        if kk.ok S.eqSorts then do
-          let x' ← atK (lower S lc n Γ x) kk.lk
-          let y' ← atK (lower S lc n Γ y) w.lk
-          pure (.MapUpdated m' x' y', .mmap kk w)
+      | .mmap A B kk w =>
+        if elK S.eqSorts kk then do
+          let x' ← atK (lower S lc n Γ x) kk
+          let y' ← atK (lower S lc n Γ y) w
+          pure (.MapUpdated m' x' y', .mmap A B kk w)
         else none
       | _ => none
     | .MapMerge t a b => do
-      let (a', ka) ← lower S lc n Γ a
-      match ka with
-      | .map kk w =>
+      let (b', kb) ← lower S lc n Γ b
+      match kb with
+      | .mmap A B kk w =>
         if kk.key && w.key then
           match S.mergeOf kk w with
           | some g =>
             if S.merges g kk then do
-              let t' ← atK (lower S lc n Γ t) (.set kk)
-              let b' ← atK (lower S lc n Γ b) (.map kk w)
-              pure (.FunctionInvocation g [] [t', a', b'], .map kk w)
-            else none
-          | none => none
-        else none
-      | .mmap kk w =>
-        if kk.key && w.key then
-          match S.mergeOf kk w with
-          | some g =>
-            if S.merges g kk then do
-              let t' ← atK (lower S lc n Γ t) (.set kk)
-              let b' ← atK (lower S lc n Γ b) (.mmap kk w)
-              pure (.FunctionInvocation g [] [t', a', b'], .mmap kk w)
+              let t' ← atK (lower S lc n Γ t) (.mset none kk)
+              let a' ← atK (lower S lc n Γ a) (.mmap none none kk w)
+              pure (.FunctionInvocation g [] [t', a', b'], .mmap A B kk w)
             else none
           | none => none
         else none
@@ -989,9 +951,9 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       lowerApp S (lower S lc n Γ) f' k es
     | .UninterpretedCall f tps es => lowerUnint S (lower S lc n Γ) f tps es
     | .Lambda ps b => match lc ps b with
-      | some c => match S.lams c with
-        | some (ps', b', k) =>
-          if paramsEq 1000 ps ps' && exprEq 1000 b b' && freeOk (.Lambda ps b) (S.lamArgs c) then
+      | some c => match S.lamOf c ps b with
+        | some k =>
+          if freeOk (.Lambda ps b) (S.lamArgs c) then
             (capArgs S c Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, k)
           else none
         | none => none

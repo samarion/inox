@@ -85,7 +85,7 @@ theorem tcvTy_tsubst {σ : Id → Option Ty} (hσ : ∀ x u, σ x = some u → t
     simp only [Inox.Local.tsubst, tcvTy, Bool.and_eq_true, Inox.Local.tsubsts_length]
     exact ⟨h.1, tcvTys_tsubsts hσ tps h.2⟩
   | .RefinementType _ _ _, h => by simpa only [Inox.Local.tsubst] using h
-  | .FunctionType _ _, h | .PiType _ _, h => by simpa only [Inox.Local.tsubst, tcvTy] using h
+  | .FunctionType _ _, _ | .PiType _ _, _ => by simp only [Inox.Local.tsubst, tcvTy]
   | .BVType _ _, h | .FPType _ _, h => by simpa only [Inox.Local.tsubst] using h
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .RoundingModeType, _ => rfl
@@ -110,7 +110,7 @@ theorem tcvTy_erase : ∀ {T : Ty}, tcvTy ss E T = true → tcvTy ss E (erase T)
   | .ADTType s tps, h => by
     simp only [tcvTy, erase, Bool.and_eq_true, erase_all_len] at h ⊢; exact ⟨h.1, tcvTys_erase h.2⟩
   | .RefinementType _ T _, h => by simp only [tcvTy, erase] at h ⊢; exact tcvTy_erase h
-  | .FunctionType _ _, h | .PiType _ _, h => by simpa only [erase, tcvTy] using h
+  | .FunctionType _ _, _ | .PiType _ _, _ => by simp only [erase, tcvTy]
   | .PropType, h | .SigmaType _ _, h | .SetType _, h | .BagType _, h | .MapType _ _, h => by
     simp [tcvTy] at h
 theorem tcvTys_erase : ∀ {Ts : List Ty}, tcvTys ss E Ts = true →
