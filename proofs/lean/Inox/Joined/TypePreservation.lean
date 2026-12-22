@@ -184,16 +184,9 @@ theorem resAll_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P
 
 /-! ## Captured function values -/
 
-/-- A function value of the input is a value of `TCV` at its erased type: the semantics admits
-it there. -/
-theorem tcv_of_funPlain (hO : O.SoundRest) {R : InputRead} {T : Ty} {w : Value}
-    (h : FunPlain O R T w) :
-    TCV O R.program (erase T) w :=
-  (tcv_of_admissible hO h.1).choose_spec.2
-
 /-- A closure of parameters of integers and Booleans whose values with the answers `qa` at such
 arguments are integers or Booleans of `U` is related to itself at its type by `TR` of the oracle of
-these answers (see `ibf_of_funPlain`). -/
+these answers. -/
 theorem tr_withAnswers_ib (hO : O.Sound) (qa : Question → Bool) {Ts : List Ty} {U : Ty}
     {w : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true)
     (hw : ∃ ps b e, w = .ClosureV ps b e)
