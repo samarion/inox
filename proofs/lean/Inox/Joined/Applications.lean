@@ -6473,6 +6473,27 @@ theorem fp_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
     List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl, hf]
   rfl
 
+/-- The context of the captured variables `as` has the types of the variables that a lambda of
+`lamClosedIn` captures, where the environment has their values. -/
+theorem ctxBound_captured {ps : List Param} {b : Expr} {as : List (Id × Id)} {f : Id × Id → Ty}
+    {vs : List Binding} (hsc : lamClosedIn (as.map Prod.fst) ps b = true)
+    (h : ∀ p ∈ as, ∃ a, lookup_var vs p.1 = .Ok a) :
+    CtxBound (as.map fun p => (p.1, f p)) vs (.Lambda ps b) := by
+  intro x hx
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_closedIn hsc hx)
+  refine ⟨fun _ => h p hp, fun _ => ?_⟩
+  clear h hsc hx
+  induction as with
+  | nil => cases hp
+  | cons q as ih =>
+    simp only [List.map_cons, ibVarTy]
+    split
+    · rfl
+    · next hne =>
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact absurd rfl hne
+      · exact ih hp
+
 /-- The closures of a lambda that type checks (`lamTyped`) are function values of its type, where
 the variables that it captures have values of their types, whatever these and those of its
 parameters and body are. -/
@@ -13982,6 +14003,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           simp only [Option.getD_none, List.map_nil] at hib
           obtain ⟨gt, hgt, htyp⟩ := lamBodyB_spec hib
           · have hfp := lamTyped_clo (O := O) hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt (vs := vs)
+              (ctxBound_captured (as := []) (f := fun _ => .IntegerType) hsc (by simp))
               (fun x T a hx => by simp [ibVarTy] at hx) tys
             refine ⟨.fn (codeTy_lam hT hfp (.inl ⟨_, hmem, rfl⟩)),
               cd (L.dTy R h0) (.ClosureV ps0 b0 (.Env [] [])), _, Inox.Lowered.fnParams ps0.length,
@@ -14014,7 +14036,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               obtain ⟨w, ⟨hw1, -⟩, hw2⟩ := lookup_zipB hws hnd p hp
               simp only [env_vars] at hw1
               rw [hw1, hw2]
-            have hfp := lamTyped_clo hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt hIB tys
+            have hfp := lamTyped_clo hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt
+              (ctxBound_captured hsc fun p hp => (forall₂_mem hws p hp).imp fun _ h => h.1) hIB tys
             refine ⟨.fn (codeTy_lam hT hfp (.inl ⟨_, hmem, rfl⟩)),
               cd (L.dTy R h0) (.ClosureV ps0 b0 (.Env [] (capEnv ps0 b0 (as.map Prod.fst) ws))), _,
               Inox.Lowered.fnParams ps0.length,
@@ -14055,6 +14078,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         subst hws0
         simp only [hla, Option.getD_none, List.map_nil, Link.laCtx] at hsc htyp
         have hfp := lamTyped_clo (O := O) hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt (vs := vs)
+              (ctxBound_captured (as := []) (f := fun _ => .IntegerType) hsc (by simp))
               (fun x T a hx => by simp [ibVarTy] at hx) tys
         refine ⟨.code (codeTy_lam hT hfp (.inr (lamsC_mem hl2))),
           cd (L.dTy R h0) (.ClosureV ps0 b0 (.Env [] [])), _, ((codesAt_ct (linkCT_ct rfl _) _).trans (codesT_eq cd (L.dTy R h0) _)), ⟨L.dTy R h0, ?_⟩, _, hgr,
@@ -14128,6 +14152,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               · rfl
               · exact (chainCodeT_eq hcl).symm
         have hfp := lamTyped_clo (O := O) hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt (vs := vs)
+          (ctxBound_captured hsc fun p hp => (forall₂_mem hus p hp).imp fun _ h => h)
           (fun x T a hx ha => by
             rcases hrel x T hx with ⟨a1, _, h1, -, h, -⟩ | ⟨h1, -⟩ <;> rw [ha] at h1 <;> cases h1
             exact h) tys
@@ -15423,6 +15448,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               have hfp : FunPlain O R (.FunctionType Ts U)
                   (.ClosureV ps b (capture (.Env [] bs) (.Lambda ps b))) :=
                 (lamTyped_clo hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt
+                (ctxBound_captured (as := []) (f := fun _ => .IntegerType) hsc (by simp))
                 (fun x T a hx => by simp [ibVarTy] at hx) [])
               have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map
                   Prod.fst := List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
@@ -15450,6 +15476,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           have hfp : FunPlain O R (.FunctionType Ts U)
               (.ClosureV ps b (capture (.Env [] bs) (.Lambda ps b))) :=
             (lamTyped_clo hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt
+                (ctxBound_captured (as := []) (f := fun _ => .IntegerType) hsc (by simp))
                 (fun x T a hx => by simp [ibVarTy] at hx) [])
           have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map
               Prod.fst := List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
@@ -15709,6 +15736,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
                 obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_closedIn hsc hz)
                 obtain ⟨w, ⟨hw1, -⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
                 rw [hw1, hw2]
+              have hbd : ∀ p ∈ as, ∃ a, lookup_var (capEnv ps b (as.map Prod.fst)
+                  (as.map fun p => awVal cd R L (AW ++ AWg) p.2)) p.1 = .Ok a := fun p hp => by
+                obtain ⟨w', -, hw2⟩ := lookup_zipB hF2 hnd p hp
+                exact ⟨w', by rw [capEnv, Inox.Canon.lookup_sort_trim (hfree p hp)]; exact hw2⟩
               have hIB := tcv_ints (O := O) (P := R.program) (as := as)
                   (vs := capEnv ps b (as.map Prod.fst) (as.map fun p => awVal cd R L (AW ++ AWg) p.2)) fun p hp => by
                 obtain ⟨w', ⟨-, i, rfl⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
@@ -15717,7 +15748,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               have hkT : kindTys R L (.fn h ps.length) = Ts := by simp [kindTys, hT]
               have hfp : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env []
                   (capEnv ps b (as.map Prod.fst) (as.map fun p => awVal cd R L (AW ++ AWg) p.2)))) :=
-                (lamTyped_clo hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt hIB [])
+                (lamTyped_clo hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt (ctxBound_captured hsc hbd) hIB [])
               have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
                 List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
               rw [hcap]
@@ -15774,6 +15805,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_closedIn hsc hz)
             obtain ⟨w, ⟨hw1, -⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
             rw [hw1, hw2]
+          have hbd : ∀ p ∈ as, ∃ a, lookup_var (capEnv ps b (as.map Prod.fst)
+              (as.map fun p => laVal cd R L bs (AW ++ AWg) p)) p.1 = .Ok a := fun p hp => by
+            obtain ⟨w', -, hw2⟩ := lookup_zipB hF2 hnd p hp
+            exact ⟨w', by rw [capEnv, Inox.Canon.lookup_sort_trim (hfree p hp)]; exact hw2⟩
           have hIB := tcv_ints (O := O) (P := R.program) (as := as)
               (vs := capEnv ps b (as.map Prod.fst) (as.map fun p => laVal cd R L bs (AW ++ AWg) p)) fun p hp => by
             obtain ⟨w', ⟨-, i, rfl⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
@@ -15782,7 +15817,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           have hkT : kindTys R L (.code h) = Ts := by simp [kindTys, hT]
           have hfp : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env []
               (capEnv ps b (as.map Prod.fst) (as.map fun p => laVal cd R L bs (AW ++ AWg) p)))) :=
-            (lamTyped_clo hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt hIB [])
+            (lamTyped_clo hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt (ctxBound_captured hsc hbd) hIB [])
           have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
             List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
           rw [hcap]
