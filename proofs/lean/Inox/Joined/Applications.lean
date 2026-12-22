@@ -13738,7 +13738,23 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           exact extN_kind hO hTW hEC hE (extX_link hO hTW hEC hE hC)
             (fkR_kind hf.2) (fkR_kind hf'.2) hc hv hw h ha hb)
         (fun _ e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
-        (fun _ _ hE => by subst hE; exact hHF) hO (fun _ _ _ hv => relO_code_closure hv)
+        (fun _ _ hE => by
+          subst hE
+          intro e e' hq hh
+          simp only [Bool.or_eq_true] at hq
+          rcases hq with hq | hq
+          · -- a Boolean expression that doesn't hold, lowered as the other constraints
+            obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hh
+            obtain ⟨hh', v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp hUn
+              hUnT hGF hLam hLamC hInl hRef hMerge hBase (fun _ _ => rfl) rfl (max f0 0).toNat
+              ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hq) _ _ _ hEnv (max f0 0)
+              (Int.self_le_toNat _) _ hev
+            obtain rfl := vt_prim_bool hh' hvt
+            rw [Inox.Lowered.vr_bool rv] at hm
+            exact ⟨max (max (max f0 0) B') 1, fun m hm' => nf_of_false
+              (hσ _ _ _ (le_trans (le_max_right _ _) hm')
+                (hm m (le_trans (le_max_left _ _) hm')))⟩
+          · exact hHF e e' hq hh) hO (fun _ _ _ hv => relO_code_closure hv)
         (fun _ _ _ _ _ _ _ _ hfk hv hw => by
           have hfx := hfk.elim id id
           simp only [fkX, Bool.and_eq_true] at hfx
