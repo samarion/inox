@@ -104,7 +104,7 @@ theorem unint_total (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by
     rw [InputRead.program, htot]; rfl⟩ hparts ht hpt
   have hdec : Decides O R.program := by
-    rw [InputRead.program, htot]; exact decides_total hO hRsp hTW
+    exact decides hO hRsp hTW _
   obtain ⟨m, q, hq⟩ : ∃ m q, fapply noGraph O R.program m _ vs = .Ok q :=
     ⟨n, a, fapply_of_apply hO hdec ha⟩
   have hqT := has_type_result hO hTW hparts ht hpt (Inox.Truth.fapply_sound_guarded hO hTW hq)

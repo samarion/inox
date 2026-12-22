@@ -403,7 +403,6 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
     (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
-    (hle : ∀ T, CodesLe (CF T) C)
     (hle : ∀ T, CodesLe (CF T) C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :
     GHold c.data O P c.names C CT M (symRefs c cs) := by
   intro Gs t ht

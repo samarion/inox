@@ -967,10 +967,8 @@ theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
     replace hg := (sig_apps_inv hg).2
     simp only [hT, Option.bind_some, funKinds, Option.map_some] at hg
-    split at hg
-    · cases hg
-    · simp only [Option.some.injEq, Prod.mk.injEq] at hg
-      exact hg.1.symm
+    simp only [Option.some.injEq, Prod.mk.injEq] at hg
+    exact hg.1.symm
   subst hks
   refine ⟨_, by simp only [appGraph, hT]; rfl, fun w hw w' hww vs vs' hH hV r hr => ?_⟩
   obtain ⟨ps, b, e, rfl⟩ := clo_of_code hw
