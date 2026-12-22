@@ -218,7 +218,7 @@ theorem rel_value_eq_back_size (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) 
     | prim _ _ hw =>
       refine same ?_
       rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := P)]
-      cases a <;> cases c <;> simp_all [Inox.Prim.PrimC.has]
+      cases a' <;> cases c <;> simp_all [Inox.Prim.PrimC.has]
   | @set k t t' xs xs' hl hx _ =>
     obtain ⟨u, u', ys, ys', rfl, rfl, hy, _⟩ := rel_set_inv hb
     simp only [Value.SetV.sizeOf_spec] at ha hbn
@@ -271,8 +271,8 @@ theorem rel_value_eq_back_size (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) 
     refine same ?_
     rw [← he]
     simp only [hB.sound.value_eq]
-  | bag => intro hk; simp [nbKind] at hk
-  | app => intro hk; simp [nbKind] at hk
+  | bag => simp [nbKind] at hk
+  | app => simp [nbKind] at hk
   | tupleNil =>
     cases hb
     refine same ?_
@@ -1636,7 +1636,7 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
     | Env tys' vars' =>
     cases henc with
     | @forall_ _ _ _ _ _ _ ks kb hk hkb hb =>
-      have alike := params_alike hB hSo hF.2.2.2 (tys := tys) (tys' := tys') hT.1 hT.2.1 hk
+      have alike := params_alike hB hSo hF.2.2.2 (tys := tys) (tys' := tys') hT hk
       have inst : ∀ vs vs', Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
           ∀ (c : Bool) (m : Int),
             ftinstanceA (asmD noGraph O P (g (capture (.Env tys' vars') (.Forall ps' body'))
@@ -1665,10 +1665,8 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
             · obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ x kx hx
               obtain ⟨g1, g2⟩ := hn x hz
               exact ⟨u1, u1', by rw [g1]; exact h1, by rw [g2]; exact h2, h3⟩
-          have hT' : O.resolve_all (env_types (.Env tys (append_env bs vars))) [Te] = [T0] ∧
-              O.resolve_all (env_types (.Env tys' (append_env bs' vars'))) [Te] = [T0] ∧
-              TysRel N (env_types (.Env tys (append_env bs vars)))
-                (env_types (.Env tys' (append_env bs' vars'))) := by
+          have hT' : TysAt O N Te T0 (env_types (.Env tys (append_env bs vars)))
+              (env_types (.Env tys' (append_env bs' vars'))) := by
             simpa [env_types] using hT
           rw [hbs]
           exact operand_back hB hSo hF hA (Inox.FMono.asmD_le_asmC hO _) hb rfl hkb hT' hΓ'
@@ -1697,21 +1695,13 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
         exact ⟨m, inst vs vs' hr _ _ hm⟩
     | primOp hp _ _ => cases hp
     | @forallUnused _ _ _ _ _ kb hps hkb hb =>
-      obtain ⟨vn, hvn⟩ := hB.inhab hne
-      have r1 : O.resolve tys Te = T0 := by
-        have := hT.1
-        simp only [hO.resolve_all, env_types, List.cons.injEq] at this
-        exact this.1
-      have r2 : O.resolve tys' Te = T0 := by
-        have := hT.2.1
-        simp only [hO.resolve_all, env_types, List.cons.injEq] at this
-        exact this.1
-      obtain ⟨vsS, hvsS⟩ := params_inhab hO Ps hB.elemTyS ⟨vn, (hB.elemsS vn).trans hvn⟩
-        tys r1 ps hps
+      have hS := hB.elemsS (tys := tys) (tys' := tys') hT
+      have hP := hB.elemsP (tys := tys) (tys' := tys') hT
+      obtain ⟨vsS, hvsS⟩ := params_inhab hO hS ps hps
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))
-      obtain ⟨vsP, hvsP⟩ := params_inhab hO P hB.elemTy ⟨vn, hvn⟩ tys' r2 ps hps
+      obtain ⟨vsP, hvsP⟩ := params_inhab hO hP ps hps
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars'))
-      have hwS := fun vs => params_inhab_wf hO Ps hB.elemTyS tys r1 ps hps hnf
+      have hwS := fun vs => params_inhab_wf hO hS ps hps
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)) vs
       have inst : ∀ vs vs', O.params_have_types Ps (.Env tys (sort_bindings (trim_vars
           (.Forall ps (.BooleanLiteral true)) [] vars))) vs ps = true →
@@ -1741,10 +1731,8 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
               obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ x kx hx
               exact ⟨u1, u1', by rw [lookup_other hbs vars x hxn]; exact h1,
                 by rw [lookup_other hbs' vars' x hxn]; exact h2, h3⟩
-          have hT' : O.resolve_all (env_types (.Env tys (append_env bs vars))) [Te] = [T0] ∧
-              O.resolve_all (env_types (.Env tys' (append_env bs' vars'))) [Te] = [T0] ∧
-              TysRel N (env_types (.Env tys (append_env bs' vars)))
-                (env_types (.Env tys' (append_env bs' vars'))) := by
+          have hT' : TysAt O N Te T0 (env_types (.Env tys (append_env bs vars)))
+              (env_types (.Env tys' (append_env bs' vars'))) := by
             simpa [env_types] using hT
           exact operand_back hB hSo hF hA (Inox.FMono.asmD_le_asmC hO _) hb rfl hkb hT' hΓ'
             (back.1 _ _ hT' hΓ' m (Int.self_le_toNat m))
