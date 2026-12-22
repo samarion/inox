@@ -117,6 +117,7 @@ theorem has_type_result_open {tenv : List TypeBinding} {bs : List Binding} {T : 
     | ClosureV qs b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
       obtain ⟨⟨-, hf⟩, -⟩ := hf
+      simp only [Bool.false_eq_true, ite_false]
       refine fn_result hTW hqa hf ha ?_
       simpa only [openAns, decide_eq_true_eq] using
         have_types_unrefuted hTW (forall₂_of_open hTW hn (fun _ _ => rfl) hvs)
@@ -137,7 +138,7 @@ theorem has_type_result_open {tenv : List TypeBinding} {bs : List Binding} {T : 
       have hp := params_unrefuted hTW hvs
       obtain ⟨bs1, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) vs (by
         rw [Inox.Simplified.param_ids_length]
-        exact hTW.length_of_open fun ⟨β, hβ⟩ => by
+        exact hTW.length_of_open (P := P) (env := .Env tenv bs) fun ⟨β, hβ⟩ => by
           cases β with
           | false => exact absurd hβ hp
           | true => exact hTW.detC (.params_have_types P (.Env tenv bs) vs qs) true hβ)
