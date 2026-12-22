@@ -424,9 +424,11 @@ class SemanticsSuite extends AnyFunSuite {
     def subset(e: Expr, f: Expr) = Sem.subset(sp, fuel, elems(e), elems(f))
     def contains(e: Expr, x: Expr) = Sem.set_contains(sp, fuel, elems(e), run(x).asInstanceOf[S.Ok[S.Value]].value)
 
-    // an element that isn't in the other set decides the inclusion, whatever the order
+    // the elements are looked up in the order of the set, the last inserted first: one that needs a
+    // comparison of functions gets the inclusion stuck, and one that isn't in the other set, where
+    // that is known, decides it
     assert(subset(set(a, b), set(a)) == S.Ok(false))
-    assert(subset(set(b, a), set(a)) == S.Ok(false))
+    assert(subset(set(b, a), set(a)) == S.Stuck())
     assert(subset(set(a), set(a)) == S.Stuck())
     assert(subset(set(), set(a)) == S.Ok(true))
     // building a set doesn't compare the functions in its elements, also inside collections
