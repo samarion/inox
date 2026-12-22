@@ -118,10 +118,10 @@ def piTypCheck (S : LSig) (Γx : Id → Option (Expr × LK)) (x : Id) (T : Ty) (
   | some (a?, A, r, _, p) =>
     inScope (r :: a?.toList) p && heldE S.held p && a? != some x &&
     match A, τ with
-    | .IntegerType, τ => lowersCheck S 1000 [] Γx (piExpr x a? r p n) τ .prim
+    | .IntegerType, τ => lowersCheck S 1000 Γx (piExpr x a? r p n) τ .prim
     | .RefinementType a' .IntegerType q, .Implies τq τp =>
-      litCmp a' n q && lowersCheck S 1000 [] Γx (.Let a' (.IntegerLiteral n) q) τq .prim &&
-        lowersCheck S 1000 [] Γx (piExpr x a? r p n) τp .prim
+      litCmp a' n q && lowersCheck S 1000 Γx (.Let a' (.IntegerLiteral n) q) τq .prim &&
+        lowersCheck S 1000 Γx (piExpr x a? r p n) τp .prim
     | _, _ => false
   | none => false
 
@@ -132,7 +132,7 @@ def piPairCheck (S : LSig) (Γx : Id → Option (Expr × LK)) (x : Id) (T : Ty) 
     Bool :=
   match b with
   | .Implies τ b'' =>
-    (appArgs x c).any (piTypCheck S Γx x T · τ) && lowersCheck S 1000 [] Γx c b'' .prim
+    (appArgs x c).any (piTypCheck S Γx x T · τ) && lowersCheck S 1000 Γx c b'' .prim
   | _ => false
 
 theorem implies_of_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
@@ -269,7 +269,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
 
 /-- What `piTypCheck` lowers the typing of an application of `x` that has a value to holds. -/
 theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
-    (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 [] Γx e t .prim = true →
+    (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
       feval noGraph O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' t = .Ok (.BoolV β))
@@ -309,7 +309,7 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.
 /-- A conjunct of the body of a quantifier has, at the witness `v` of its parameter `x`, the
 value of what `piPairCheck` lowers it to. -/
 theorem piPair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
-    (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 [] Γx e t .prim = true →
+    (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
       feval noGraph O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' t = .Ok (.BoolV β))
