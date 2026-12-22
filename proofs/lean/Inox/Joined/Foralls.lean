@@ -5217,12 +5217,13 @@ def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   ((Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq ||
     !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
   (R.query.any fun q => Inox.PropRead.isPropE q &&
-    plowP S Γ (fun e e' =>
+    plowP S PCtx.plain (fun _ e e' =>
         holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
-      (fun e e' => R.extEq && (Link.exs R).any (exprEq 1000 e) &&
+      (fun _ e e' => R.extEq && (Link.exs R).any (exprEq 1000 e) &&
         falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' &&
         (L.gkeys R).all fun (y, _) => !occurs_free y e')
-      (boolExpr R.funs) (guardOk R r L) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q')
+      (boolExpr R.funs) (guardOk R r L) (fun _ => fkX R L D (sigsR r) Γt)
+      (fun _ => fkX R L D (sigsR r) Γt) 1000 Γ q q')
 
 /-- An expression, or the one that a conditional on `true` takes. -/
 def iteTrue : Expr → Expr
