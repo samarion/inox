@@ -384,8 +384,8 @@ a type of `PureTy`, whose refinements have predicates that call only the functio
 type of bags whose elements are of these types, or tuples of these. The type of the elements of a bag
 may refine that of the elements `i`. -/
 inductive ParamKind (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Ty → Kind → Prop where
-  | elem {i : Nat} {a : Id} (h : Te i (.TypeParameter a)) (hq : S.quant i = true) :
-      ParamKind S N Te (.TypeParameter a) (.TypeParameter a) (.elem i)
+  | elem {i : Nat} {a : Id} {k : Kind} (h : Te i (.TypeParameter a)) (hq : S.quant i = true)
+      (hk : BagKind S i k) : ParamKind S N Te (.TypeParameter a) (.TypeParameter a) k
   | pure {t : Ty} (h : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t) :
       ParamKind S N Te t t (pureKind S.paramKind t)
   | bag {i : Nat} {T A A' : Ty} {k : Kind} (h : ParamKind S N Te A A' k) (hk : BagKind S i k)
@@ -935,9 +935,9 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
   /-- These types have values, unless their kind says that they may have none. -/
   inhab : ∀ i, S.quant i = true → inhKind (S.elemKind i) = true →
     ∃ v, O.has_type Ps (.Env [] []) v (T0 i) = true
-  /-- Values that relate at the kind of the elements are elements. The elements may have more: their
-  kind doesn't tell the type arguments of values of sorts, nor whether invariants hold. -/
+  /-- Values are elements where they relate at the kind of the elements. -/
   kindR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v'
+  relK : ∀ i v v', R i v v' → Rel O P N R E T0 Ko S (S.elemKind i) v v'
   noFunEq : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft
   sortsS : SortsIn S.sorts S.invs Ps
   sortsP : SortsIn S.sorts S.invs P
@@ -1647,8 +1647,8 @@ theorem poly_tys (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {Te : Nat → 
     obtain ⟨ih1, ih2, ih3⟩ := ih
     simp only [encTys]
     simp only [hB.sound.resolve_all _ (_ :: _), erase_all, List.map_cons, hT.1 i T h, hT.2.1 i T h,
-      ih1, ih3, erase_enc, hB.erased, true_and, and_true]
-    exact congrArg _ (ih1 ▸ ih2)
+      ih3, erase_enc, hB.erased, true_and, and_true]
+    exact ⟨congrArg _ ih1, congrArg _ ih2⟩
 
 theorem rel_bagKind (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat} {k : Kind}
     (hk : BagKind S i k) {v v' : Value} (h : Rel O P N R E T0 Ko S k v v') : R i v v' := by
@@ -2374,7 +2374,11 @@ theorem param_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         rw [← e vars vars' v] at hv
         exact ⟨v, hv, r vars v hv⟩⟩
   induction h with
-  | @elem i a h hq =>
+  | @elem i a k h hq hk =>
+    have rel : ∀ v v', R i v v' → Rel O P N R E T0 Ko S k v v' := fun v v' h => by
+      rcases hk with rfl | rfl
+      · exact .elem i v v' h
+      · exact hB.relK i v v' h
     have hA := hB.typed i hq
     have eS : O.resolve tys (.TypeParameter a) = T0 i := hT.1 i _ h
     have eP : O.resolve tys' (.TypeParameter a) = encTy N (T0 i) := by
@@ -2383,10 +2387,10 @@ theorem param_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
       fun vars vars' v hv => ?_, fun vars vars' v hv => ?_⟩
     · rw [hA.tyS.same tys vars _ v eS] at hv
       obtain ⟨v', h1, h2⟩ := hA.fwd v hv
-      exact ⟨v', by rw [hA.tyP.same tys' vars' _ v' eP]; exact h1, .elem i v v' h2⟩
+      exact ⟨v', by rw [hA.tyP.same tys' vars' _ v' eP]; exact h1, rel v v' h2⟩
     · rw [hA.tyP.same tys' vars' _ v eP] at hv
       obtain ⟨v', h1, h2⟩ := hA.back v hv
-      exact ⟨v', by rw [hA.tyS.same tys vars _ v' eS]; exact h1, .elem i v' v h2⟩
+      exact ⟨v', by rw [hA.tyS.same tys vars _ v' eS]; exact h1, rel v' v h2⟩
   | pure h =>
     exact self
       (fun vars v => pure_wf hO hB.sortsS hSo.1 pS (n := 0) (tenv' := tys) vars h (by simp [Cond]) v)

@@ -244,13 +244,7 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
       · rw [hb]; exact elemTy_of_plain hO hoP he hp (wf sP hC.2)
       · rw [hb]; rw [same] at hv; exact ⟨v, hv, rel v hv⟩
       · rw [hb] at hv; exact ⟨v, (same v).trans hv, rel v hv⟩
-  exact {
-    sound := hO, typing := hT, names := hN, bags := hP, sort := hS, wrap := hW
-    onlyTrees := hot, onlyWrap := how, equals := hQ, h12 := h12, other := other
-    ctorS := cS, ctor := cP, pctorS := pS, merge := hm, pctor := pP
-    erased := erased, noBag := noBag, typed := typed
-    noFunEq := hE, sortsS := sS, sortsP := sP
-    keyS := fun i => {
+  have keyS : ∀ i, KeyEq O Ps (Dom (elems O Ps P N T0 Ko S κ i)) (veq O Ps) := fun i => {
       eq := fun fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
         let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i).eq fuel a b ⟨_, h1⟩ ⟨_, h2⟩
       refl := fun a ⟨_, n, h⟩ => ((ok n).1.keyS i).refl a ⟨_, h⟩
@@ -260,8 +254,15 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
         let ⟨n, h1, h2⟩ := two ha hb
         ((ok (max n m)).1.keyS i).trans a b c ⟨_, up _ _ _ _ _ (Nat.le_max_left ..) h1⟩
           ⟨_, up _ _ _ _ _ (Nat.le_max_left ..) h2⟩ ⟨_, up _ _ _ _ _ (Nat.le_max_right ..) hc⟩ }
-    key := fun i => ⟨fun a a' b b' ha hb =>
+  have key : ∀ i, KeyRel O P (elems O Ps P N T0 Ko S κ i) (veq O Ps) := fun i => ⟨fun a a' b b' ha hb =>
       let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.key i).eq a a' b b' h1 h2⟩
+  exact {
+    sound := hO, typing := hT, names := hN, bags := hP, sort := hS, wrap := hW
+    onlyTrees := hot, onlyWrap := how, equals := hQ, h12 := h12, other := other
+    ctorS := cS, ctor := cP, pctorS := pS, merge := hm, pctor := pP
+    erased := erased, noBag := noBag, typed := typed
+    noFunEq := hE, sortsS := sS, sortsP := sP
+    keyS := keyS, key := key
     flat := fun i hi a a' b b' ha hb =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.flat i hi a a' b b' h1 h2
     noClosure := fun i v v' ⟨n, h⟩ => noClosure n i v v' h
@@ -274,6 +275,14 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
         obtain ⟨n, h⟩ := rel_lower hO hN hP up (fun n => (ok n).1.keyS) (fun n => (ok n).1.key) hA h
           (hfo i)
         exact ⟨n + 1, h⟩
+    relK := fun i v v' h => by
+      rcases hκ i with e | e
+      · exact e ▸ .elem i v v' h
+      · obtain ⟨n, h⟩ := h
+        cases n with
+        | zero => exact h.elim
+        | succ n =>
+          exact e ▸ rel_lift hO hN hP (fun i v v' h => ⟨n, h⟩) keyS key h
     inhab := fun i hi hk => by
       obtain ⟨hT0, h0⟩ := hq i hi
       have hk' : inhKind (κ i) = true := by

@@ -33,45 +33,6 @@ def tysEq (as bs : List Ty) : Bool := tysBeq as bs
 theorem tyEq_eq {a b : Ty} (h : tyEq a b = true) : a = b := tyBeq_eq a b h
 theorem tysEq_eq {a b : List Ty} (h : tysEq a b = true) : a = b := tysBeq_eq a b h
 
-/-- Whether two types are the same `ClosedTy` of `Te`. -/
-def closedSame (Te t t' : Ty) : Bool :=
-  (tyEq t Te && tyEq t' Te) ||
-    (match t, t' with
-      | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
-      | _, _ => false)
-
-theorem closedSame_sound {Te : Ty} {t t' : Ty} (h : closedSame Te t t' = true) :
-    t' = t ∧ ClosedTy Te t := by
-  simp only [closedSame, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with ⟨h1, h2⟩ | h
-  · cases tyEq_eq h1
-    cases tyEq_eq h2
-    exact ⟨rfl, .inl rfl⟩
-  · split at h
-    · exact ⟨rfl, .inr (.inl rfl)⟩
-    · exact ⟨rfl, .inr (.inr rfl)⟩
-    · cases h
-
-/-- The type arguments `tps` are those of a call of an uninterpreted function with a type
-parameter at the elements `Te` (`p`), or none (otherwise). -/
-def tpsCheck (Te : Ty) : Bool → List Ty → Bool
-  | true, [t] => tyEq t Te
-  | false, [] => true
-  | _, _ => false
-
-theorem tpsCheck_eq {Te : Ty} {p : Bool} {tps : List Ty} (h : tpsCheck Te p tps = true) :
-    tps = if p then [Te] else [] := by
-  match p, tps, h with
-  | true, [t], h => simp [tyEq_eq (show tyEq t Te = true from h)]
-  | false, [], _ => rfl
-
-/-- The kind `k` is that of the elements of bags (`BagKind`). -/
-def bagKindCheck (κ k : Kind) : Bool := kindEq k .elem || kindEq k κ
-
-theorem bagKindCheck_sound {κ k : Kind} (h : bagKindCheck κ k = true) : BagKind κ k := by
-  simp only [bagKindCheck, Bool.or_eq_true] at h
-  exact h.imp kindEq_eq kindEq_eq
-
 theorem lookup_cons (x y : Id) (kx : Kind) (Γ : List (Id × Kind)) :
     ((x, kx) :: Γ).lookup y = if y = x then some kx else Γ.lookup y := by
   by_cases h : y = x
@@ -94,15 +55,21 @@ theorem mem_of_lookup {β : Type} : ∀ {l : List (Id × β)} {c : Id} {v : β},
 /-- A signature as the checks compute with it. -/
 structure CSig where
   ctors : List (Id × Id × List (Id × Kind))
-  funs : List (Id × List Id × Ty × List Kind × Kind)
-  unint : List (Id × Bool × List Kind × Kind)
-  flat : List Id
+  /-- The functions, with the elements of bags that their type parameters stand for and the kinds
+  of their parameters and of their result. -/
+  funs : List (Id × List Nat × List Kind × Kind)
+  unint : List (Id × List Nat × List Kind × Kind)
+  flat : List (Id × List Nat)
   sorts : List (Id × List Id × List (Id × List Param))
-  elemKind : Kind
+  /-- Of the elements of bags of each type, the kind of the values, whether they have no bags in
+  them, and whether quantifiers may range over them. -/
+  elems : List (Kind × Bool × Bool)
+  /-- The kind of the type parameters of the sorts of `sorts`. -/
+  paramKind : Kind
   extEq : Bool
-  /-- The functions with a type parameter called at other types: the function, the type
-  arguments, the type of the elements in its body and the kinds of its parameters and body. -/
-  funsAt : List (Id × List Ty × Ty × List Kind × Kind) := []
+  /-- The functions with type parameters called at types that aren't those of elements: the
+  function, the type arguments and the kinds of its parameters and result. -/
+  funsAt : List (Id × List Ty × List Kind × Kind) := []
   /-- The constructors of the sorts with type parameters, whose fields refer to them by their
   position. -/
   pctors : List (Id × Id × List (Id × Kind)) := []
@@ -118,24 +85,93 @@ def exprEq (a b : Expr) : Bool := exprBeq a b
 
 theorem exprEq_eq {a b : Expr} (h : exprEq a b = true) : a = b := exprBeq_eq a b h
 
-/-- The entry of `funsAt` of `f` at the type arguments `tps`. -/
-def CSig.inst (S : CSig) (f : Id) (tps : List Ty) : Option (Ty × List Kind × Kind) :=
-  (S.funsAt.find? fun e => e.1 == f && tysEq e.2.1 tps).map (·.2.2)
+/-- The entry of `f` at the elements `is`. -/
+def entryAt {β : Type} (l : List (Id × List Nat × β)) (f : Id) (is : List Nat) : Option β :=
+  (l.find? fun e => e.1 == f && e.2.1 == is).map (·.2.2)
+
+theorem entryAt_mem {β : Type} {l : List (Id × List Nat × β)} {f : Id} {is : List Nat} {x : β}
+    (h : entryAt l f is = some x) : (f, is, x) ∈ l := by
+  unfold entryAt at h
+  obtain ⟨⟨f', is', x'⟩, he, rfl⟩ := Option.map_eq_some_iff.1 h
+  have hp := List.find?_some he
+  simp only [Bool.and_eq_true, beq_iff_eq] at hp
+  obtain ⟨rfl, rfl⟩ := hp
+  exact List.mem_of_find?_eq_some he
+
+/-- The entry of `f` at the type arguments `tps`. -/
+def entryOf {β : Type} (l : List (Id × List Ty × β)) (f : Id) (tps : List Ty) : Option β :=
+  (l.find? fun e => e.1 == f && tysEq e.2.1 tps).map (·.2.2)
+
+theorem entryOf_mem {β : Type} {l : List (Id × List Ty × β)} {f : Id} {tps : List Ty} {x : β}
+    (h : entryOf l f tps = some x) : (f, tps, x) ∈ l := by
+  unfold entryOf at h
+  obtain ⟨⟨f', tps', x'⟩, he, rfl⟩ := Option.map_eq_some_iff.1 h
+  have hp := List.find?_some he
+  simp only [Bool.and_eq_true, beq_iff_eq] at hp
+  obtain ⟨rfl, h2⟩ := hp
+  cases tysEq_eq h2
+  exact List.mem_of_find?_eq_some he
 
 def CSig.sig (S : CSig) : Sig where
   ctors c := S.ctors.lookup c
-  funs f := S.funs.lookup f
-  unint f := S.unint.lookup f
-  flat f := S.flat.contains f
+  funs f is := entryAt S.funs f is
+  unint f is := entryAt S.unint f is
+  flat f is := S.flat.contains (f, is)
   sorts s := S.sorts.lookup s
-  elemKind := S.elemKind
+  elemKind i := match S.elems[i]? with | some e => e.1 | none => .elem i
+  paramKind := S.paramKind
+  flatElem i := match S.elems[i]? with | some e => e.2.1 | none => false
+  quant i := match S.elems[i]? with | some e => e.2.2 | none => false
   extEq := S.extEq
-  funsAt f tps := S.inst f tps
+  funsAt f tps := entryOf S.funsAt f tps
   pctors c := S.pctors.lookup c
   merge := S.merge
   calls f := S.calls.lookup f
   invs s := S.invs.lookup s
 
+/-- The types of the elements of bags in a context: each with the elements that it is the type of.
+Several types may be of the same elements, such as a type parameter of a function and the type that
+it stands for. -/
+abbrev Types := List (Nat × Ty)
+
+/-- `T` is a type of the elements `i`. -/
+def TeOf (Te : Types) (i : Nat) (T : Ty) : Prop := (i, T) ∈ Te
+
+/-- The types `tps` are of the elements `is`. -/
+def typesAt (Te : Types) : List Nat → List Ty → Bool
+  | [], [] => true
+  | i :: is, t :: ts => Te.any (fun p => p.1 == i && tyEq p.2 t) && typesAt Te is ts
+  | _, _ => false
+
+theorem typesAt_sound {Te : Types} : ∀ {is : List Nat} {ts : List Ty},
+    typesAt Te is ts = true → ElemTys (TeOf Te) is ts
+  | [], [], _ => .nil
+  | i :: is, t :: ts, h => by
+    simp only [typesAt, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨j, u⟩, hm, rfl, hu⟩, hr⟩ := h
+    cases tyEq_eq hu
+    exact .cons hm (typesAt_sound hr)
+  | [], _ :: _, h | _ :: _, [], h => by simp [typesAt] at h
+
+/-- The kinds of the parameters and of the result of `f` in `l` at the type arguments `tps`, where
+these are types of elements; without operations of bags, where `u`. -/
+def CSig.entry (S : CSig) (l : List (Id × List Nat × List Kind × Kind)) (Te : Types) (f : Id)
+    (tps : List Ty) (u : Bool) : Option (List Kind × Kind) :=
+  l.findSome? fun e =>
+    if e.1 == f && typesAt Te e.2.1 tps && (!u || S.flat.contains (f, e.2.1)) then
+      entryAt l f e.2.1
+    else none
+
+theorem CSig.entry_sound {S : CSig} {l : List (Id × List Nat × List Kind × Kind)} {Te : Types}
+    {f : Id} {tps : List Ty} {u : Bool} {x : List Kind × Kind} (h : S.entry l Te f tps u = some x) :
+    ∃ is, entryAt l f is = some x ∧ ElemTys (TeOf Te) is tps ∧
+      (u = true → S.sig.flat f is = true) := by
+  obtain ⟨e, _, he⟩ := List.exists_of_findSome?_eq_some h
+  split at he
+  · next hc =>
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
+    exact ⟨_, he, typesAt_sound hc.1.2, fun hu => hc.2.resolve_left (by simp [hu])⟩
+  · cases he
 
 /-- Whether an expression is a predicate on `x` of `PureExpr`. -/
 def pureExprCheck (x : Id) : Expr → Bool
@@ -277,7 +313,7 @@ termination_by ts => sizeOf ts
 decreasing_by all_goals (simp_wf; omega)
 def pureChecks (S : CSig) (B : List Id) : List Ty → Bool
   | [] => true
-  | t :: ts => pureCheck S B t && kindEq (pureKind S.elemKind t) S.elemKind && pureChecks S B ts
+  | t :: ts => pureCheck S B t && kindEq (pureKind S.paramKind t) S.paramKind && pureChecks S B ts
 termination_by ts => sizeOf ts
 decreasing_by all_goals (simp_wf; omega)
 end
@@ -400,60 +436,31 @@ def sortOk (S : CSig) : Id × List Id × List (Id × List Param) → Bool
     ps.all (fun p => pureCheck S tps (paramTy p)) &&
       match S.ctors.lookup c with
       | some (s', fs) => s' == s &&
-          fieldsEq fs (ps.map fun p => (paramId p, pureKind S.elemKind (paramTy p)))
+          fieldsEq fs (ps.map fun p => (paramId p, pureKind S.paramKind (paramTy p)))
       | none => false
 
-/-- Whether the values of a kind relate only to themselves (`FlatKind`). -/
-def flatKCheck (S : CSig) : Nat → Kind → Bool
-  | _, .int | _, .bool | _, .prim _ => true
-  | n + 1, .tuple ks => ks.all fun k => flatKCheck S n k
-  | n + 1, .adt s => S.ctors.all fun (_, s', fs) => s' != s || fs.all fun p => flatKCheck S n p.2
-  | _, _ => false
-
-theorem flatKCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, flatKCheck S n k = true →
-    Inox.Encoded.FlatKind S.sig k
-  | _, .int, _ => .int
-  | _, .bool, _ => .bool
-  | _, .prim c, _ => .prim c
-  | n + 1, .tuple ks, h => by
-    simp only [flatKCheck, List.all_eq_true] at h
-    exact .tuple fun k hk => flatKCheck_sound n (h k hk)
-  | n + 1, .adt s, h => by
-    simp only [flatKCheck, List.all_eq_true] at h
-    refine .adt fun c fs hc p hp => ?_
-    have hm := mem_of_lookup (by simpa [CSig.sig] using hc)
-    have h1 := h _ hm
-    simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at h1
-    exact flatKCheck_sound n (h1 p hp)
-  | 0, .tuple _, h | 0, .adt _, h => by simp [flatKCheck] at h
-  | _, .elem, h | _, .bag, h | _, .fn _ _, h | _, .set _, h | _, .app _ _, h | _, .param _, h
-  | _, .map _ _, h | _, .prop, h | _, .other _, h => by simp [flatKCheck] at h
-
 def sigOk (S : CSig) : Bool :=
-  S.sorts.all (sortOk S) && S.invs.all (fun (_, f) => (S.calls.lookup f).isSome) &&
-    (kindEq S.elemKind .elem || flatKCheck S 100 S.elemKind)
+  S.sorts.all (sortOk S) && S.invs.all (fun (_, f) => (S.calls.lookup f).isSome)
 
 theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
   have get : ∀ s tps ctors, S.sig.sorts s = some (tps, ctors) → ∀ c ps, (c, ps) ∈ ctors →
       (ps.all (fun p => pureCheck S tps (paramTy p)) &&
         match S.ctors.lookup c with
         | some (s', fs) => s' == s &&
-            fieldsEq fs (ps.map fun p => (paramId p, pureKind S.elemKind (paramTy p)))
+            fieldsEq fs (ps.map fun p => (paramId p, pureKind S.paramKind (paramTy p)))
         | none => false) = true := by
     intro s tps ctors hs c ps hc
-    have h1 := List.all_eq_true.1 (by simp only [sigOk, Bool.and_eq_true] at h; exact h.1.1) _
+    have h1 := List.all_eq_true.1 (by simp only [sigOk, Bool.and_eq_true] at h; exact h.1) _
       (mem_of_lookup (by simpa [CSig.sig] using hs))
     exact List.all_eq_true.1 h1 _ hc
   refine ⟨fun s tps ctors hs c ps hc p hp => ?_, fun s tps ctors hs c ps hc => ?_,
-    fun s f hf => ?_, ?_⟩
+    fun s f hf => ?_⟩
   rotate_left 2
   · simp only [sigOk, Bool.and_eq_true, List.all_eq_true] at h
-    have := h.1.2 _ (mem_of_lookup (by simpa [CSig.sig] using hf))
+    have := h.2 _ (mem_of_lookup (by simpa [CSig.sig] using hf))
     simp only [Option.isSome_iff_exists] at this
     obtain ⟨⟨ps, body⟩, hb⟩ := this
     exact ⟨ps, body, by simpa [CSig.sig] using hb⟩
-  · simp only [sigOk, Bool.and_eq_true] at h
-    exact (Bool.or_eq_true_iff.1 h.2).imp kindEq_eq (flatKCheck_sound 100)
   · have h2 := get s tps ctors hs c ps hc
     simp only [Bool.and_eq_true, List.all_eq_true] at h2
     exact pureCheck_sound (h2.1 p hp)
@@ -480,24 +487,21 @@ theorem paramsEq_eq : ∀ {a b : List Param}, paramsEq a b = true → a = b
     rw [h.1.1, tyEq_eq h.1.2, paramsEq_eq h.2]
 
 /-- Whether a type is of `Inhab`. -/
-def inhabCheck (Te : Ty) : Ty → Bool
+def inhabCheck (S : CSig) (Te : Types) : Ty → Bool
   | .IntegerType | .BooleanType => true
-  | .TypeParameter a => match Te with
-    | .TypeParameter b => a == b
-    | _ => false
+  | .TypeParameter a => Te.any fun p => tyEq p.2 (.TypeParameter a) && S.sig.quant p.1 &&
+      inhKind (S.sig.elemKind p.1)
   | _ => false
 
-theorem inhabCheck_sound {Te : Ty} : ∀ {t : Ty}, inhabCheck Te t = true → Inhab Te t
+theorem inhabCheck_sound {S : CSig} {Te : Types} : ∀ {t : Ty}, inhabCheck S Te t = true →
+    Inhab S.sig (TeOf Te) t
   | .IntegerType, _ => .int
   | .BooleanType, _ => .bool
   | .TypeParameter a, h => by
-    simp only [inhabCheck] at h
-    split at h
-    · next b =>
-      simp only [beq_iff_eq] at h
-      subst h
-      exact .elem rfl
-    · cases h
+    simp only [inhabCheck, List.any_eq_true, Bool.and_eq_true] at h
+    obtain ⟨⟨i, T⟩, hm, ⟨hT, hq⟩, hi⟩ := h
+    cases tyEq_eq hT
+    exact .elem hm hq hi
   | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h | .FPType _ _, h
   | .RoundingModeType, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
   | .FunctionType _ _, h | .ADTType _ _, h | .RefinementType _ _ _, h | .PropType, h
@@ -615,6 +619,18 @@ def refinesCheck (T : Ty) : Ty → Bool
   | .TupleType us => match T with
     | .TupleType ts => refinesChecks ts us
     | _ => false
+  | .BagType u => match T with
+    | .BagType t => refinesCheck t u
+    | _ => false
+  | .SetType u => match T with
+    | .SetType t => refinesCheck t u
+    | _ => false
+  | .MapType k u => match T with
+    | .MapType l t => refinesCheck l k && refinesCheck t u
+    | _ => false
+  | .ADTType s us => match T with
+    | .ADTType s' ts => s' == s && refinesChecks ts us
+    | _ => false
   | A => tyEq T A
 /-- Whether types are of `Refines`, each of that at its position. -/
 def refinesChecks (ts : List Ty) : List Ty → Bool
@@ -636,10 +652,32 @@ theorem refinesCheck_sound : ∀ {T A : Ty}, refinesCheck T A = true → Inox.En
     split at h
     · exact refinesChecks_sound h
     · cases h
+  | T, .BagType u, h => by
+    simp only [refinesCheck] at h
+    split at h
+    · exact .bag (refinesCheck_sound h)
+    · cases h
+  | T, .SetType u, h => by
+    simp only [refinesCheck] at h
+    split at h
+    · exact .set (refinesCheck_sound h)
+    · cases h
+  | T, .MapType k u, h => by
+    simp only [refinesCheck] at h
+    split at h
+    · simp only [Bool.and_eq_true] at h
+      exact .map (refinesCheck_sound h.1) (refinesCheck_sound h.2)
+    · cases h
+  | T, .ADTType s us, h => by
+    simp only [refinesCheck] at h
+    split at h
+    · simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      exact .adt (refinesChecks_sound h)
+    · cases h
   | _, .IntegerType, h | _, .BooleanType, h | _, .UnitType, h | _, .CharType, h | _, .RealType, h
   | _, .StringType, h | _, .BVType _ _, h | _, .FPType _ _, h | _, .RoundingModeType, h
-  | _, .TypeParameter _, h | _, .SetType _, h | _, .BagType _, h | _, .MapType _ _, h
-  | _, .FunctionType _ _, h | _, .ADTType _ _, h | _, .PropType, h | _, .PiType _ _, h
+  | _, .TypeParameter _, h | _, .FunctionType _ _, h | _, .PropType, h | _, .PiType _ _, h
   | _, .SigmaType _ _, h => by
     simp only [refinesCheck] at h
     cases tyEq_eq h
@@ -655,31 +693,34 @@ theorem refinesChecks_sound : ∀ {ts us : List Ty}, refinesChecks ts us = true 
     exact .tupleCons (refinesCheck_sound h.1) (refinesChecks_sound h.2)
 end
 
-/-- Whether a type is of `BagElem`. -/
-def elemCheck (S : CSig) (Te : Ty) : Ty → Bool
-  | .TypeParameter a => tyEq Te (.TypeParameter a)
-  | A => pureCheck S [] A && refinesCheck Te A
+/-- The kind `k` is that of the elements `i` of bags (`BagKind`). -/
+def bagKindCheck (S : CSig) (i : Nat) (k : Kind) : Bool :=
+  kindEq k (.elem i) || kindEq k (S.sig.elemKind i)
 
-theorem elemCheck_sound {S : CSig} {Te A : Ty} (h : elemCheck S Te A = true) :
-    BagElem S.sig Te A := by
-  unfold elemCheck at h
-  split at h
-  · exact .elem (tyEq_eq h)
-  · simp only [Bool.and_eq_true] at h
-    exact .pure (pureCheck_sound h.1) (refinesCheck_sound h.2)
+theorem bagKindCheck_sound {S : CSig} {i : Nat} {k : Kind} (h : bagKindCheck S i k = true) :
+    BagKind S.sig i k := by
+  simp only [bagKindCheck, Bool.or_eq_true] at h
+  exact h.imp kindEq_eq kindEq_eq
 
 mutual
 /-- The kind of a parameter of a quantifier, of the type `t` in the input and `t'` in its encoding
 (`ParamKind`). -/
-def paramKindCheck (N : Inox.Bags.Names) (S : CSig) (Te : Ty) : Ty → Ty → Option Kind
+def paramKindCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) : Ty → Ty → Option Kind
   | .TypeParameter a, .TypeParameter b =>
-    if a == b && tyEq Te (.TypeParameter a) then some .elem else none
+    if a == b then
+      (Te.find? fun p => tyEq p.2 (.TypeParameter a) && S.sig.quant p.1).map
+        fun p => S.sig.elemKind p.1
+    else none
   | .BagType A, .ADTType s [A'] =>
-    if s == N.wbag && paramTyEq S A A' && elemCheck S Te A then some .bag else none
+    if s == N.wbag then
+      (paramKindCheck N S Te A A').bind fun k =>
+        (Te.find? fun p => refinesCheck p.2 A && refinesCheck (encTy N p.2) A' &&
+          bagKindCheck S p.1 k).map fun p => .bag p.1
+    else none
   | .TupleType ts, .TupleType ts' => (paramKindsCheck N S Te ts ts').map .tuple
-  | t, t' => if paramTyEq S t t' && pureCheck S [] t then some (pureKind S.elemKind t) else none
+  | t, t' => if paramTyEq S t t' && pureCheck S [] t then some (pureKind S.paramKind t) else none
 /-- The kinds of the components of a tuple. -/
-def paramKindsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Ty) :
+def paramKindsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) :
     List Ty → List Ty → Option (List Kind)
   | [], [] => some []
   | t :: ts, t' :: ts' =>
@@ -688,25 +729,30 @@ def paramKindsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Ty) :
 end
 
 mutual
-theorem paramKindCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Ty} : ∀ {t t' : Ty} {k : Kind},
-    paramKindCheck N S Te t t' = some k → ParamKind S.sig N Te t t' k := by
+theorem paramKindCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} : ∀ {t t' : Ty} {k : Kind},
+    paramKindCheck N S Te t t' = some k → ParamKind S.sig N (TeOf Te) t t' k := by
   intro t t' k h
   unfold paramKindCheck at h
   split at h
   · split at h
     · next hc =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at hc
-      obtain ⟨rfl, hT⟩ := hc
-      cases h
-      exact .elem (tyEq_eq hT)
+      obtain rfl := beq_iff_eq.1 hc
+      obtain ⟨⟨i, T⟩, hf, rfl⟩ := Option.map_eq_some_iff.1 h
+      have hp := List.find?_some hf
+      simp only [Bool.and_eq_true] at hp
+      have hm := List.mem_of_find?_eq_some hf
+      rw [tyEq_eq hp.1] at hm
+      exact .elem hm hp.2 (.inr rfl)
     · cases h
   · split at h
     · next hc =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at hc
-      obtain ⟨⟨rfl, hA⟩, he⟩ := hc
-      cases paramTyEq_eq hA
-      cases h
-      exact .bag (elemCheck_sound he)
+      obtain rfl := beq_iff_eq.1 hc
+      obtain ⟨k, hk, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨⟨i, T⟩, hf, rfl⟩ := Option.map_eq_some_iff.1 h
+      have hp := List.find?_some hf
+      simp only [Bool.and_eq_true] at hp
+      exact .bag (paramKindCheck_sound hk) (bagKindCheck_sound hp.2) (List.mem_of_find?_eq_some hf)
+        (refinesCheck_sound hp.1.1) (refinesCheck_sound hp.1.2)
     · cases h
   · obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.1 h
     exact paramKindsCheck_sound hk
@@ -717,9 +763,9 @@ theorem paramKindCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Ty} : ∀ {t
       cases h
       exact .pure (pureCheck_sound hc.2)
     · cases h
-theorem paramKindsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Ty} :
+theorem paramKindsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} :
     ∀ {ts ts' : List Ty} {ks : List Kind}, paramKindsCheck N S Te ts ts' = some ks →
-      ParamKind S.sig N Te (.TupleType ts) (.TupleType ts') (.tuple ks)
+      ParamKind S.sig N (TeOf Te) (.TupleType ts) (.TupleType ts') (.tuple ks)
   | [], [], ks, h => by
     simp only [paramKindsCheck, Option.some.injEq] at h
     subst h
@@ -733,7 +779,7 @@ theorem paramKindsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Ty} :
 end
 
 /-- The kinds of the parameters of a quantifier (`ParamsOk`). -/
-def paramsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Ty) :
+def paramsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) :
     List Param → List Param → Option (List Kind)
   | [], [] => some []
   | .Param x t :: ps, .Param x' t' :: ps' =>
@@ -742,9 +788,9 @@ def paramsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Ty) :
     else none
   | _, _ => none
 
-theorem paramsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Ty} :
+theorem paramsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} :
     ∀ {ps ps' : List Param} {ks : List Kind}, paramsCheck N S Te ps ps' = some ks →
-      ParamsOk S.sig N Te ps ps' ks
+      ParamsOk S.sig N (TeOf Te) ps ps' ks
   | [], [], ks, h => by
     simp only [paramsCheck, Option.some.injEq] at h
     subst h
@@ -798,53 +844,79 @@ theorem sizeOf_string_pos (c : String) : 0 < sizeOf c := by
 theorem sizeOf_expr_pos (e : Expr) : 0 < sizeOf e := by
   cases e <;> simp +arith
 
+/-- The constructors of the sorts, with and without type parameters. -/
+def CSig.allCtors (S : CSig) : List (Id × Id × List (Id × Kind)) := S.ctors ++ S.pctors
+
 /-- Whether no constructor of the sorts `A` has a function in its fields. -/
 def foSig (S : CSig) (A : List Id) : Bool :=
-  S.ctors.all fun (_, s, fs) => !A.contains s || foKinds A.contains (fs.map Prod.snd)
+  S.allCtors.all fun (_, s, fs) => !A.contains s || foKinds A.contains (fs.map Prod.snd)
 
 theorem foSig_sound {S : CSig} {A : List Id} (h : foSig S A = true) :
     S.sig.fo A.contains := by
-  intro c s fs hc hs
-  have hmem : (c, s, fs) ∈ S.ctors := mem_of_lookup hc
-  have h := List.all_eq_true.1 h _ hmem
-  simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
-  rw [hs] at h
-  simpa using h
+  have key : ∀ c s fs, (c, s, fs) ∈ S.allCtors → A.contains s = true →
+      foKinds A.contains (fs.map Prod.snd) = true := by
+    intro c s fs hmem hs
+    have h := List.all_eq_true.1 h _ hmem
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
+    rw [hs] at h
+    simpa using h
+  exact ⟨fun c s fs hc => key c s fs (List.mem_append_left _ (mem_of_lookup hc)),
+    fun c s fs hc => key c s fs (List.mem_append_right _ (mem_of_lookup hc))⟩
 
 /-- The sorts that have no functions in them, removing those that do until none is left. -/
 def foSorts (S : CSig) : List Id :=
-  go (S.ctors.length + 1) (S.ctors.map (·.2.1))
+  go (S.allCtors.length + 1) (S.allCtors.map (·.2.1))
 where
   go : Nat → List Id → List Id
     | 0, A => A
     | n + 1, A =>
       let A' := A.filter fun s =>
-        S.ctors.all fun (_, s', fs) => s' != s || foKinds A.contains (fs.map Prod.snd)
+        S.allCtors.all fun (_, s', fs) => s' != s || foKinds A.contains (fs.map Prod.snd)
       if A'.length == A.length then A else go n A'
 
 /-- Whether no constructor of the sorts `B` has a bag in its fields. -/
 def nbSig (S : CSig) (B : List Id) : Bool :=
-  S.ctors.all fun (_, s, fs) => !B.contains s || nbKinds B.contains (fs.map Prod.snd)
+  S.allCtors.all fun (_, s, fs) =>
+    !B.contains s || nbKinds S.sig.flatElem B.contains (fs.map Prod.snd)
 
 theorem nbSig_sound {S : CSig} {B : List Id} (h : nbSig S B = true) :
     S.sig.nb B.contains := by
-  intro c s fs hc hs
-  have hmem : (c, s, fs) ∈ S.ctors := mem_of_lookup hc
-  have h := List.all_eq_true.1 h _ hmem
-  simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
-  rw [hs] at h
-  simpa using h
+  have key : ∀ c s fs, (c, s, fs) ∈ S.allCtors → B.contains s = true →
+      nbKinds S.sig.flatElem B.contains (fs.map Prod.snd) = true := by
+    intro c s fs hmem hs
+    have h := List.all_eq_true.1 h _ hmem
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
+    rw [hs] at h
+    simpa using h
+  exact ⟨fun c s fs hc => key c s fs (List.mem_append_left _ (mem_of_lookup hc)),
+    fun c s fs hc => key c s fs (List.mem_append_right _ (mem_of_lookup hc))⟩
 
 /-- The sorts that have no bags in them, removing those that do until none is left. -/
 def nbSorts (S : CSig) : List Id :=
-  go (S.ctors.length + 1) (S.ctors.map (·.2.1))
+  go (S.allCtors.length + 1) (S.allCtors.map (·.2.1))
 where
   go : Nat → List Id → List Id
     | 0, B => B
     | n + 1, B =>
-      let B' := B.filter fun s =>
-        S.ctors.all fun (_, s', fs) => s' != s || nbKinds B.contains (fs.map Prod.snd)
+      let B' := B.filter fun s => S.allCtors.all fun (_, s', fs) =>
+        s' != s || nbKinds S.sig.flatElem B.contains (fs.map Prod.snd)
       if B'.length == B.length then B else go n B'
+
+/-- Whether values of the kind `k` can be compared, and, where `u`, their encodings with no more
+fuel. -/
+def cmpCheck (S : CSig) (k : Kind) (u : Bool) : Bool :=
+  (!S.extEq || foKind (foSorts S).contains k && foSig S (foSorts S)) &&
+    (!u || nbKind S.sig.flatElem (nbSorts S).contains k && nbSig S (nbSorts S))
+
+theorem cmpCheck_sound {S : CSig} {k : Kind} {u : Bool} (h : cmpCheck S k u = true) :
+    Cmp S.sig k ∧ (u = true → Nb S.sig k) := by
+  simp only [cmpCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+  refine ⟨?_, fun hu => ?_⟩
+  · rcases h.1 with hx | ⟨hk, hs⟩
+    · exact ⟨fun _ => true, fun h' => by simp [CSig.sig, hx] at h', .inl hx⟩
+    · exact ⟨_, fun _ => foSig_sound hs, .inr hk⟩
+  · obtain ⟨hk, hs⟩ := h.2.resolve_left (by simp [hu])
+    exact ⟨_, nbSig_sound hs, hk⟩
 
 /-- The kind that an operand of a proposition is encoded at: that of propositions for one, which
 its truth reads, and that of the Booleans for another expression, whose value is its truth. -/
@@ -855,17 +927,6 @@ theorem propKind_ok (e : Expr) : propKind e = .bool ∨ Inox.FMono.propForm e = 
   split
   · next h => exact .inr h
   · exact .inl rfl
-
-/-- Whether no parameter is of a type of functions. -/
-def noFnCheck (ps : List Param) : Bool :=
-  ps.all fun p => match paramTy p with | .FunctionType _ _ => false | _ => true
-
-theorem noFnCheck_sound {ps : List Param} (h : noFnCheck ps = true) :
-    ¬ Inox.Encoded.HasFn ps := by
-  rintro ⟨p, hp, ts, u, e⟩
-  have := List.all_eq_true.1 h p hp
-  rw [e] at this
-  cases this
 
 /-- The variables that a function keeps: those that have the kind that they are listed with. -/
 def keep (Γ : List (Id × Kind)) : List (Id × Kind) :=
@@ -931,12 +992,34 @@ theorem unop_operand {N : Names} {Te : Ty} (t : Expr) : IsOperand N (unop N Te t
 
 /-- `b'`, which `encodesCheck` accepts as the encoding of the bag `b` in one of the two
 ways that `t` may be its operand, has `t` as its operand. -/
-theorem operand_sound {P : Expr → Prop} {t : Expr} {c1 c2 : Bool}
+theorem operand_sound {N : Names} {Te : Ty} {P : Expr → Prop} {t : Expr} {c1 c2 : Bool}
     (h1 : c1 = true → P (unop N Te t)) (h2 : c2 = true → P (.ADT N.wrap [Te] [t]))
     (h : (c1 || c2) = true) : ∃ b', P b' ∧ IsOperand N b' t := by
   rcases Bool.or_eq_true_iff.1 h with h | h
   · exact ⟨_, h1 h, unop_operand t⟩
   · exact ⟨_, h2 h, .wrapped _ _⟩
+
+/-- Whether `A` is a type of the elements `i` in the encoded program. -/
+def encAt (N : Names) (Te : Types) (i : Nat) (A : Ty) : Bool :=
+  Te.any fun p => p.1 == i && tyEq A (encTy N p.2)
+
+theorem encAt_sound {N : Names} {Te : Types} {i : Nat} {A : Ty} (h : encAt N Te i A = true) :
+    ∃ T, TeOf Te i T ∧ A = encTy N T := by
+  simp only [encAt, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨j, T⟩, hm, rfl, ht⟩ := h
+  exact ⟨T, hm, tyEq_eq ht⟩
+
+/-- Whether `base` and `A` refine a type of the elements `i` in the input and in the encoded
+program. -/
+def litAt (N : Names) (Te : Types) (i : Nat) (base A : Ty) : Bool :=
+  Te.any fun p => p.1 == i && refinesCheck p.2 base && refinesCheck (encTy N p.2) A
+
+theorem litAt_sound {N : Names} {Te : Types} {i : Nat} {base A : Ty}
+    (h : litAt N Te i base A = true) :
+    ∃ T, TeOf Te i T ∧ Refines T base ∧ Refines (encTy N T) A := by
+  simp only [litAt, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨j, T⟩, hm, ⟨rfl, h1⟩, h2⟩ := h
+  exact ⟨T, hm, refinesCheck_sound h1, refinesCheck_sound h2⟩
 
 /-- The class of the primitive values of a kind. -/
 def primClass : Kind → Inox.Prim.PrimC
@@ -947,7 +1030,7 @@ set_option maxHeartbeats 1000000 in
 /-- Whether `e'` is what the encoder of bags makes of `e`, an expression of the kind `k`.
 `g` gives the kinds of subexpressions where the check needs one: the check holds for any `g`,
 and accepts more with one that gives the right kinds. -/
-def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Expr → Kind) :
+def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → Expr → Kind) :
     List (Id × Kind) → Expr → Expr → Kind → Bool → Bool
   | Γ, .Variable x, .Variable y, k, _ =>
     x == y && (match Γ.lookup x with | some k' => kindEq k' k | none => false)
@@ -979,8 +1062,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
     encodesCheck N S Te g Γ a a' .int u && encodesCheck N S Te g Γ b b' .int u ||
       encodesCheck N S Te g Γ a a' (.prim (primClass (g Γ a))) u && encodesCheck N S Te g Γ b b' (.prim (primClass (g Γ a))) u
   | Γ, .Equals a b, .Equals a' b', .bool, u =>
-    (!S.extEq || foKind (foSorts S).contains (g Γ a) && foSig S (foSorts S)) &&
-      nbSig S (nbSorts S) && (!u || nbKind (nbSorts S).contains (g Γ a)) &&
+    cmpCheck S (g Γ a) u &&
       encodesCheck N S Te g Γ a a' (g Γ a) u && encodesCheck N S Te g Γ b b' (g Γ a) u
   | Γ, .Not a, .Not a', .bool, u => encodesCheck N S Te g Γ a a' .bool u
   | _, .And [], .And [], .bool, _ => true
@@ -999,58 +1081,60 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       encodesCheck N S Te g ((x, g Γ a) :: Γ) b b' k u
   | Γ, .Assume p b, .Assume p' b', k, u =>
     encodesCheck N S Te g Γ p p' .bool u && encodesCheck N S Te g Γ b b' k u
-  | _, .FiniteBag [] base, .ADT w [tw] [.ADT c [t] []], .bag, false =>
-    refinesCheck Te base && (w == N.wrap && refinesCheck Te tw && c == N.leaf && tyEq t tw)
+  | _, .FiniteBag [] base, .ADT w [tw] [.ADT c [t] []], .bag i, false =>
+    litAt N Te i base tw && (w == N.wrap && c == N.leaf && tyEq t tw)
   | Γ, .FiniteBag [.ExprPair e m] base,
       .ADT w [tw] [.IfExpr (.BooleanLiteral b) (.ADT c0 [t0] [])
-        (.ADT c [t] [.IntegerLiteral op, .ADT c1 [t1] [], x])], .bag, false =>
-    refinesCheck Te base && (w == N.wrap && refinesCheck Te tw &&
-    !b && c0 == N.leaf && tyEq t0 tw && c == N.node && tyEq t tw && op == 0 &&
+        (.ADT c [t] [.IntegerLiteral op, .ADT c1 [t1] [], x])], .bag i, false =>
+    litAt N Te i base tw && (w == N.wrap && !b && c0 == N.leaf && tyEq t0 tw && c == N.node && tyEq t tw && op == 0 &&
       c1 == N.leaf && tyEq t1 tw &&
       (match x with
         | .ADT c2 [t2] [e', .IntegerLiteral n'] =>
           c2 == N.elem && tyEq t2 tw &&
             (match m with | .IntegerLiteral n => n' == n && decide (0 < n) | _ => false) &&
-            bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
+            bagKindCheck S i (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
         | .ADT c2 [t2] [] => c2 == N.leaf && tyEq t2 tw &&
             (match m with | .IntegerLiteral n => decide (n ≤ 0) | _ => false)
         | .IfExpr (.GreaterThan m' (.IntegerLiteral z)) (.ADT c2 [t2] [e', m''])
             (.ADT c3 [t3] []) =>
           z == 0 && c2 == N.elem && tyEq t2 tw && c3 == N.leaf && tyEq t3 tw &&
-            bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false &&
+            bagKindCheck S i (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false &&
             encodesCheck N S Te g Γ m m' .int false && encodesCheck N S Te g Γ m m'' .int false
         | _ => false))
   | Γ, .BagAdd b e,
       .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, b', .ADT c2 [t2] [e', .IntegerLiteral one]]],
-      .bag, false =>
-    w == N.wrap && tyEq tw Te &&
-    c == N.node && tyEq t Te && op == 0 && c2 == N.elem && tyEq t2 Te && one == 1 &&
-      (encodesCheck N S Te g Γ b (unop N Te b') .bag false ||
-        encodesCheck N S Te g Γ b (.ADT N.wrap [Te] [b']) .bag false) &&
-      bagKindCheck S.elemKind (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
-  | Γ, .BagUnion a b, .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, a', b']], .bag, false =>
-    w == N.wrap && tyEq tw Te && c == N.node && tyEq t Te && op == 0 &&
-      (encodesCheck N S Te g Γ a (unop N Te a') .bag false ||
-        encodesCheck N S Te g Γ a (.ADT N.wrap [Te] [a']) .bag false) &&
-      (encodesCheck N S Te g Γ b (unop N Te b') .bag false ||
-        encodesCheck N S Te g Γ b (.ADT N.wrap [Te] [b']) .bag false)
-  | Γ, .BagDifference a b, .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, a', b']], .bag, false =>
-    w == N.wrap && tyEq tw Te && c == N.node && tyEq t Te && op == 1 &&
-      (encodesCheck N S Te g Γ a (unop N Te a') .bag false ||
-        encodesCheck N S Te g Γ a (.ADT N.wrap [Te] [a']) .bag false) &&
-      (encodesCheck N S Te g Γ b (unop N Te b') .bag false ||
-        encodesCheck N S Te g Γ b (.ADT N.wrap [Te] [b']) .bag false)
-  | Γ, .BagIntersection a b, .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, a', b']], .bag, false =>
-    w == N.wrap && tyEq tw Te && c == N.node && tyEq t Te && op == 2 &&
-      (encodesCheck N S Te g Γ a (unop N Te a') .bag false ||
-        encodesCheck N S Te g Γ a (.ADT N.wrap [Te] [a']) .bag false) &&
-      (encodesCheck N S Te g Γ b (unop N Te b') .bag false ||
-        encodesCheck N S Te g Γ b (.ADT N.wrap [Te] [b']) .bag false)
+      .bag i, false =>
+    w == N.wrap && encAt N Te i tw &&
+    c == N.node && tyEq t tw && op == 0 && c2 == N.elem && tyEq t2 tw && one == 1 &&
+      (encodesCheck N S Te g Γ b (unop N tw b') (.bag i) false ||
+        encodesCheck N S Te g Γ b (.ADT N.wrap [tw] [b']) (.bag i) false) &&
+      bagKindCheck S i (g Γ e) && encodesCheck N S Te g Γ e e' (g Γ e) false
+  | Γ, .BagUnion a b, .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, a', b']], .bag i, false =>
+    w == N.wrap && encAt N Te i tw && c == N.node && tyEq t tw && op == 0 &&
+      (encodesCheck N S Te g Γ a (unop N tw a') (.bag i) false ||
+        encodesCheck N S Te g Γ a (.ADT N.wrap [tw] [a']) (.bag i) false) &&
+      (encodesCheck N S Te g Γ b (unop N tw b') (.bag i) false ||
+        encodesCheck N S Te g Γ b (.ADT N.wrap [tw] [b']) (.bag i) false)
+  | Γ, .BagDifference a b, .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, a', b']], .bag i, false =>
+    w == N.wrap && encAt N Te i tw && c == N.node && tyEq t tw && op == 1 &&
+      (encodesCheck N S Te g Γ a (unop N tw a') (.bag i) false ||
+        encodesCheck N S Te g Γ a (.ADT N.wrap [tw] [a']) (.bag i) false) &&
+      (encodesCheck N S Te g Γ b (unop N tw b') (.bag i) false ||
+        encodesCheck N S Te g Γ b (.ADT N.wrap [tw] [b']) (.bag i) false)
+  | Γ, .BagIntersection a b, .ADT w [tw] [.ADT c [t] [.IntegerLiteral op, a', b']], .bag i, false =>
+    w == N.wrap && encAt N Te i tw && c == N.node && tyEq t tw && op == 2 &&
+      (encodesCheck N S Te g Γ a (unop N tw a') (.bag i) false ||
+        encodesCheck N S Te g Γ a (.ADT N.wrap [tw] [a']) (.bag i) false) &&
+      (encodesCheck N S Te g Γ b (unop N tw b') (.bag i) false ||
+        encodesCheck N S Te g Γ b (.ADT N.wrap [tw] [b']) (.bag i) false)
   | Γ, .MultiplicityInBag e b, .FunctionInvocation f [t] [b', e'], .int, false =>
-    f == N.get && tyEq t Te && bagKindCheck S.elemKind (g Γ e) &&
-      encodesCheck N S Te g Γ e e' (g Γ e) false &&
-      (encodesCheck N S Te g Γ b (unop N Te b') .bag false ||
-        encodesCheck N S Te g Γ b (.ADT N.wrap [Te] [b']) .bag false)
+    match g Γ b with
+    | .bag i =>
+      f == N.get && encAt N Te i t && bagKindCheck S i (g Γ e) &&
+        encodesCheck N S Te g Γ e e' (g Γ e) false &&
+        (encodesCheck N S Te g Γ b (unop N t b') (.bag i) false ||
+          encodesCheck N S Te g Γ b (.ADT N.wrap [t] [b']) (.bag i) false)
+    | _ => false
   | _, .Tuple [], .Tuple [], .tuple [], _ => true
   | Γ, .Tuple (e :: es), .Tuple (e' :: es'), .tuple (k :: ks), u =>
     encodesCheck N S Te g Γ e e' k u &&
@@ -1062,7 +1146,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
           encodesCheck N S Te g Γ t t' (.tuple ks) u
       | _ => false)
   | Γ, .ADT c tps es, .ADT c' tps' es', .adt s, u =>
-    c == c' && tysEq tps tps' && tps.all (fun t => tyEq t Te) && (match S.ctors.lookup c with
+    c == c' && tysEq tps' (encTys N tps) && noBags N tps && (match S.ctors.lookup c with
       | some (s2, fs) =>
         s == s2 && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u
       | none => false)
@@ -1083,18 +1167,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       | .app s ks => encodesCheck N S Te g Γ e e' (.app s ks) u
       | _ => false)
   | Γ, .FunctionInvocation f tps es, .FunctionInvocation f' tps' es', k, u =>
-    ((!u || S.flat.contains f) && f == f' && (match S.funs.lookup f, tps, tps' with
-      | some ([A], .TypeParameter B, ks, k2), [t0], [t] =>
-        A == B && tyEq t0 Te && tyEq t Te && kindEq k2 k &&
-          encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
-      | some ([], _, ks, k2), [], [] =>
+    f == f' && tysEq tps' (encTys N tps) && noBags N tps && (match S.entry S.funs Te f tps u with
+      | some (ks, k2) =>
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
-      | _, _, _ => false)) ||
-    (!u && f == f' && tysEq tps tps' && tysEq (encTys N tps) tps && noBags N tps &&
-      (match S.inst f tps with
-      | some (_, ks, k2) =>
-        kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
-      | none => false))
+      | none => !u && (match entryOf S.funsAt f tps with
+        | some (ks, k2) =>
+          kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) false
+        | none => false))
   | Γ, .Lambda ps body, .Lambda ps' body', .fn ks k, _u =>
     decide (param_ids ps' = param_ids (encParams N ps)) &&
       tysEq (param_types ps') (param_types (encParams N ps)) && noBagPs N ps &&
@@ -1108,18 +1187,16 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
           encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | _ => false)
   | Γ, .UninterpretedCall f tps es, .UninterpretedCall f' tps' es', k, u =>
-    (!u || S.flat.contains f) && f == f' && (match S.unint.lookup f with
-      | some (p, ks, k2) =>
-        tpsCheck Te p tps && tpsCheck Te p tps' && kindEq k2 k &&
-          encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
+    f == f' && tysEq tps' (encTys N tps) && noBags N tps && (match S.entry S.unint Te f tps u with
+      | some (ks, k2) =>
+        kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false)
   | _, .Error, .Error, _, _ => true
   | Γ, .Forall ps body, .Forall ps' body', .prop, _ =>
     (match paramsCheck N S Te ps ps' with
       | some ks =>
         encodesCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' (propKind body) true
-      | none => paramsEq ps ps' && ps.all (fun p => inhabCheck Te (paramTy p)) &&
-          Inox.Encoded.inhKind S.elemKind && noFnCheck ps &&
+      | none => paramsEq ps ps' && ps.all (fun p => inhabCheck S Te (paramTy p)) &&
           encodesCheck N S Te g (dropIds (param_ids ps) Γ) body body' (propKind body) true)
   | _, .FractionLiteral n d, .FractionLiteral n' d', .prim .real, _ => n == n' && d == d'
   | _, .BVLiteral sg w x, .BVLiteral sg' w' x', .prim .bv, _ => sg == sg' && w == w' && x == x'
@@ -1196,33 +1273,33 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
   | Γ, .FPIsPositive a, .FPIsPositive a', .bool, u => encodesCheck N S Te g Γ a a' (.prim .fp) u
   | Γ, .FPIsNormal a, .FPIsNormal a', .bool, u => encodesCheck N S Te g Γ a a' (.prim .fp) u
   | Γ, .FPIsSubnormal a, .FPIsSubnormal a', .bool, u => encodesCheck N S Te g Γ a a' (.prim .fp) u
-  | _, .FiniteSet [] t, .FiniteSet [] t', .set k, _ => tyEq t Te && tyEq t' Te && setKind k
+  | _, .FiniteSet [] t, .FiniteSet [] t', .set k, _ => tyEq t' (encTy N t) && noBag N t
   | Γ, .SetAdd a e, .SetAdd a' e', .set k, u =>
-    encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ e e' k u
+    cmpCheck S k u && encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ e e' k u
   | Γ, .ElementOfSet e a, .ElementOfSet e' a', .bool, u =>
-    encodesCheck N S Te g Γ e e' (g Γ e) u && encodesCheck N S Te g Γ a a' (.set (g Γ e)) u
+    cmpCheck S (g Γ e) u && encodesCheck N S Te g Γ e e' (g Γ e) u && encodesCheck N S Te g Γ a a' (.set (g Γ e)) u
   | Γ, .SubsetOf a b, .SubsetOf a' b', .bool, u =>
     match g Γ a with
-    | .set k => encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ b b' (.set k) u
+    | .set k => cmpCheck S k u &&
+      encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ b b' (.set k) u
     | _ => false
   | Γ, .SetUnion a b, .SetUnion a' b', .set k, u =>
-    encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ b b' (.set k) u
+    cmpCheck S k u && encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ b b' (.set k) u
   | Γ, .SetIntersection a b, .SetIntersection a' b', .set k, u =>
-    encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ b b' (.set k) u
+    cmpCheck S k u && encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ b b' (.set k) u
   | Γ, .SetDifference a b, .SetDifference a' b', .set k, u =>
-    encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ b b' (.set k) u
+    cmpCheck S k u && encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ b b' (.set k) u
   | Γ, .MapMerge m a b, .FunctionInvocation f _ [m', a', b'], .map kk kv, u =>
-    !u && (match S.merge with | some (f0, _) => f == f0 | none => false) && setKind kk &&
-      setKind kv && encodesCheck N S Te g Γ m m' (.set kk) false &&
+    !u && (match S.merge with | some (f0, _) => f == f0 | none => false) && cmpCheck S kk false && encodesCheck N S Te g Γ m m' (.set kk) false &&
       encodesCheck N S Te g Γ a a' (.map kk kv) false &&
       encodesCheck N S Te g Γ b b' (.map kk kv) false
   | Γ, .FiniteMap [] d kt vt, .FiniteMap [] d' kt' vt', .map kk kv, u =>
-    closedSame Te kt kt' && closedSame Te vt vt' && setKind kk && setKind kv &&
+    tyEq kt' (encTy N kt) && noBag N kt && tyEq vt' (encTy N vt) && noBag N vt &&
       encodesCheck N S Te g Γ d d' kv u
   | Γ, .MapApply m k, .MapApply m' k', kv, u =>
-    encodesCheck N S Te g Γ m m' (.map (g Γ k) kv) u && encodesCheck N S Te g Γ k k' (g Γ k) u
+    cmpCheck S (g Γ k) u && encodesCheck N S Te g Γ m m' (.map (g Γ k) kv) u && encodesCheck N S Te g Γ k k' (g Γ k) u
   | Γ, .MapUpdated m k w, .MapUpdated m' k' w', .map kk kv, u =>
-    encodesCheck N S Te g Γ m m' (.map kk kv) u && encodesCheck N S Te g Γ k k' kk u &&
+    cmpCheck S kk u && encodesCheck N S Te g Γ m m' (.map kk kv) u && encodesCheck N S Te g Γ k k' kk u &&
       encodesCheck N S Te g Γ w w' kv u
   | Γ, .PropNot a, .PropNot a', .prop, u => encodesCheck N S Te g Γ a a' (propKind a) u
   | Γ, .PropImplies a b, .PropImplies a' b', .prop, u =>
@@ -1252,7 +1329,7 @@ decreasing_by
     | (have := sizeOf_string_pos f; omega)
     | (have := sizeOf_expr_pos callee; omega)
 
-theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
+theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     {g : List (Id × Kind) → Expr → Kind} {Γ : List (Id × Kind)} {e e' : Expr} {k : Kind}
     {u : Bool} : encodesCheck N S Te g Γ e e' k u = true →
       Encodes N S.sig Te (fun x => Γ.lookup x) e e' k u := by
