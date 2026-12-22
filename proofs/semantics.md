@@ -5107,10 +5107,15 @@ of every function.
 The solver assumes more of a program with quotients, which neither the
 semantics nor Inox's checks give: that the equivalence of each quotient gives
 a boolean on all representations and is reflexive, symmetric and transitive,
-and that the functions, invariants, refinements and constraints of the program
-give equal results on equal values, though they may read their
-representations. Where that fails, the clauses of the unrolling may have no
-model while the program has a solution. The encoders' own quotients (bags,
+and that each read of a representation, in the functions, invariants,
+refinements and constraints of the program, may give any member of the class of
+the value that it reads, whatever the other reads give, without changing a
+result, up to the equality of quotients. That functions give equal results on
+equal arguments is not enough: a function may build two equal values, store
+them in a map, and tell them apart by reading them there. It is enough that
+each read is only passed to functions and operations that give equal results on
+equivalent representations. Where that fails, the clauses of the unrolling may
+have no model while the program has a solution. The encoders' own quotients (bags,
 sets and reals) are such programs by construction, and front-ends prove it of
 the others, as Stainless does with the laws of its quotient classes. The link
 of the Lean checker doesn't read quotients yet, so it rejects the certificates
