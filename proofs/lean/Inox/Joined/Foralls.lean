@@ -70,6 +70,11 @@ def witTupOk (D : List Data) : Ty → Ty → Bool
       (findTuple D (trTs D Ts)).isSome
   | _, _ => false
 
+/-- The type `T'` of a witness of sets or maps of primitive values (`collWit`) is the type `T` of the
+variable of the query. -/
+def witCollOk (T' T : Ty) : Bool :=
+  (match T' with | .SetType _ | .MapType _ _ => true | _ => false) && Inox.Lowered.tyEq 100 T' T
+
 theorem witTupOk_spec {D : List Data} {T' T : Ty} (h : witTupOk D T' T = true) :
     T' = T ∧ ∃ Ts, T = .TupleType Ts ∧
       (∀ U ∈ Ts, U = .IntegerType ∨ U = .BooleanType) ∧ (findTuple D (trTs D Ts)).isSome := by
@@ -3463,15 +3468,6 @@ theorem primMapSort_spec {A : Ty} (h : primMapSort A = true) :
     exact ⟨_, _, rfl, h1, h2⟩
   · cases h
 
-/-- The kind of the values of a primitive type of elements of a set or a map of the query, other
-than the reals. -/
-def collPrim : Ty → Option PK
-  | .IntegerType => some .int
-  | .BooleanType => some .bool
-  | .StringType => some .str
-  | .BVType false w => if 0 < w then some (.bv false w) else none
-  | _ => none
-
 mutual
 /-- The kind of the values of a sort of tuples of the query, of primitive values and of such tuples,
 which are lowered to themselves. -/
@@ -4907,12 +4903,6 @@ def tyGuard (tys : List (Id × LK × Ty)) (T : Ty) (g : Id) : Bool :=
   | some (_, k, T') => k.noFn && k.plain && Inox.Lowered.tyEq 100 T' T
   | _ => false
 
-/-- `collPrim` of a type of keys of a map of the query, which has infinitely many values. -/
-def collKey : Ty → Option PK
-  | .IntegerType => some .int
-  | .StringType => some .str
-  | _ => none
-
 /-- The sort of Logos of a parameter of a type `T` of sets or maps whose values a typing symbol
 guards, and the kind of these values: sets of primitive values, of a type without its refinements,
 and maps of such values, whose keys are of a type without refinements, so that an entry of the
@@ -5399,6 +5389,23 @@ def pathsFrom (R : InputRead) : Nat → Expr → List Expr
   | 0, p => [p]
   | n + 1, p => p :: (pathSels R p).flatMap (pathsFrom R n)
 
+/-- The refinements of the types of the paths of the input (`pathsFrom`, within three selections)
+hold of their values, where these types mention no variable and the predicates are of the functions
+that the evaluators agree on (`heldE`): `(let y p q)` for the predicate `q`, a Boolean, of the
+variable `y`, of a refinement of the type of the path `p`. -/
+def pathTypings (R : InputRead) : List Expr :=
+  R.vars.flatMap fun (x, _) => (pathsFrom R 3 (.Variable x)).flatMap fun p =>
+    match pathTy R 1000 p with
+    | some T =>
+      if (refsOf 100 T).all fun r => heldE (heldSet R.funs) r.2.2 && boolExpr R.funs r.2.2 then
+        (refsOf 100 T).map fun r => .Let r.1 p r.2.2
+      else []
+    | none => []
+
+/-- The expressions that hold where the constraints of the input do: the typings of its variables
+(`typings`) and of their components (`pathTypings`), and the constraints. -/
+def InputRead.heldFacts (R : InputRead) : List Expr := typings R ++ pathTypings R ++ R.final
+
 /-- The path `p` is lowered, where `Γ` gives the variables, to the expression `e` of the query, of a
 kind that `ok` accepts. -/
 def pathLowers (L : Link) (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × LK)) (ok : LK → Bool)
@@ -5500,8 +5507,8 @@ input, so it is true where the input holds. -/
 def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   typedAsm R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g' ||
-  (typings R ++ R.final).any fun e =>
-    holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final)
+  R.heldFacts.any fun e =>
+    holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts
       (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L g')
 
 /-- `guardOk` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
@@ -5524,7 +5531,7 @@ def plowR (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   let Fk := fun (c : LetCtx) a a' k => R.extEq && fkR S R L false D (sigsR r) Γt c.Γ c.Δ a a' k
   plowP S (letCtx S) (fun c e e' => if c.top then
-        holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final) (L.wg R)
+        holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts (L.wg R)
           L.ω (Link.exs R) 1000 e (lamSub L e')
       else lowersCheck S 1000 c.Γ e (lamSub L e') .prim)
     (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim ||
@@ -5597,7 +5604,7 @@ def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr →
 def holdOf (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   R.final.any fun q => holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R)
-    (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q')
+    R.heldFacts (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q')
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
@@ -5614,12 +5621,12 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   lowerOk R L (lowM R r L) q' || litOk L W Γt Qt q' ||
     (R.final.any fun q =>
-      holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
+      holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
       S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
     plowOk R r L q' ||
     witDefOk L W Γt Qt (holdOf R r L) q' ||
     let ok := fun b => lowerOkW R r L (lowM R r L) b || (R.final.any fun q =>
-      holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q
+      holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wg R) L.ω (Link.exs R) 1000 q
         (lamSub L b)) || plowOk R r L b
     (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q')
 
@@ -5669,7 +5676,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
           | _ => false)
       | none => match W.lookup y with
         | some T' => witTyEq T' T || (fieldTyOk L.μ T' T && adtWitOk R L y) || witTupOk D T' T ||
-            witFnTyOk (L.wg R) T' T
+            witFnTyOk (L.wg R) T' T || (witCollOk T' T && adtWitOk R L y)
         | none => if (L.lm.lookup y).isSome then L.lamVar R r y T else (match Γt.lookup y with
           | some .IntegerType => (T matches .IntegerType)
           | some (.SetType .IntegerType) => L.sd.any (·.2.2 == y) && (T matches .SetType .IntegerType)

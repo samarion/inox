@@ -26,17 +26,6 @@ set_option linter.unusedSectionVars false
 
 variable [FunTyping] [FunCodes]
 
-theorem collPrim_spec {E : Ty} {p : PK} (h : collPrim E = some p) :
-    QPrimTy E ∧ p.ty = E ∧ plainQField [] E = true := by
-  unfold collPrim at h
-  split at h
-  · cases h; exact ⟨.inl rfl, rfl, rfl⟩
-  · cases h; exact ⟨.inr (.inl rfl), rfl, rfl⟩
-  · cases h; exact ⟨.inr (.inr (.inr rfl)), rfl, rfl⟩
-  · split at h <;> cases h
-    next hw => exact ⟨.inr (.inr (.inl ⟨_, _, rfl⟩)), rfl, by simpa [plainQField] using hw⟩
-  · cases h
-
 theorem collKey_spec {D : List Data} {E : Ty} {p : PK} (h : collKey E = some p) :
     collPrim E = some p ∧ stripRefs E = E ∧ KeyInf D E := by
   unfold collKey at h
@@ -44,77 +33,6 @@ theorem collKey_spec {D : List Data} {E : Ty} {p : PK} (h : collKey E = some p) 
   · cases h; exact ⟨rfl, rfl, fun _ => by simp [trT, Smtm.__smtx_is_finite_type, Smtm.__smtx_type_bounded]⟩
   · cases h; exact ⟨rfl, rfl, fun _ => by simp [trT, Smtm.__smtx_is_finite_type, Smtm.__smtx_type_bounded]⟩
   · cases h
-
-/-- The types of `collPrim` are types of the bridge. -/
-theorem collPrim_frag {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p) :
-    FragTy D E ∧ EqTy D E ∧ fieldTyN [] E = true := by
-  unfold collPrim at h
-  split at h
-  · exact ⟨trivial, ⟨trivial, .inl trivial⟩, rfl⟩
-  · exact ⟨trivial, ⟨trivial, .inl trivial⟩, rfl⟩
-  · exact ⟨trivial, ⟨trivial, .inl trivial⟩, rfl⟩
-  · split at h <;> cases h
-    next hw => exact ⟨by simpa [FragTy] using hw, ⟨trivial, .inl trivial⟩, by simp [fieldTyN, hw]⟩
-  · cases h
-
-/-- The values of a type of `collPrim` are of its kind. -/
-theorem collPrim_has {D : List Data} {T : Id → Option (Id × List Ty × List LK)}
-    {Cd : Id → Value → Prop} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
-    (hv : HasV D v E) : Has T Cd (EK.prim p).lk v ∧ p.ofV v := by
-  unfold collPrim at h
-  split at h
-  · cases h; cases v <;> simp only [HasV] at hv
-    exact ⟨.int _, _, rfl⟩
-  · cases h; cases v <;> simp only [HasV] at hv
-    exact ⟨.bool _, _, rfl⟩
-  · cases h; cases v <;> simp only [HasV] at hv
-    exact ⟨.str hv, _, rfl⟩
-  · split at h <;> cases h
-    cases v <;> simp only [HasV] at hv
-    obtain ⟨rfl, rfl, h1⟩ := hv
-    exact ⟨.bv h1, _, rfl⟩
-  · cases h
-
-/-- Values of a type of `collPrim` are those of the bridge, in any program. -/
-theorem collPrim_hasV {O : Oracle} (hO : O.Sound) {D : List Data} {P : Program}
-    {E : Ty} {p : PK} (h : collPrim E = some p) {env : Env} {v : Value}
-    (hv : O.has_type P env v E = true) : HasV D v E := by
-  unfold collPrim at h
-  split at h
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at hv; cases v <;> simp_all [HasV]
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at hv; cases v <;> simp_all [HasV]
-  · exact (str_has_type_iff hO).mp hv
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at hv
-    split at h <;> cases h
-    next hw =>
-      cases v <;> simp_all [HasV]
-      rw [← pow2_eq hw.le, ← hv.1.2]; exact hv.2.2
-  · cases h
-
-theorem veq_of_pw {K : Id → Option Id} {C : Codes} {p : PK} : ∀ {xs xs' : List Value},
-    VEs K C (.prim p) xs xs' → xs' = xs
-  | [], [], _ => rfl
-  | [], _ :: _, h | _ :: _, [], h => h.elim
-  | _ :: _, _ :: _, ⟨h, hs⟩ => by rw [h.2, veq_of_pw hs]
-
-theorem veq_of_pwE {K : Id → Option Id} {C : Codes} {p q : PK} : ∀ {xs xs' : List MapEntry},
-    VEntries K C (.prim p) (.prim q) xs xs' → xs' = xs
-  | [], [], _ => rfl
-  | [], _ :: _, h => by simp [PwE] at h
-  | .MapEntry _ _ :: _, [], h => by simp [PwE] at h
-  | .MapEntry _ _ :: _, .MapEntry _ _ :: _, ⟨h1, h2, hs⟩ => by rw [h1.2, h2.2, veq_of_pwE hs]
-
-theorem pw_self {K : Id → Option Id} {C : Codes} {p : PK} : ∀ {xs : List Value},
-    (∀ x ∈ xs, p.ofV x) → VEs K C (.prim p) xs xs
-  | [], _ => trivial
-  | _ :: _, h => ⟨⟨h _ (.head _), rfl⟩, pw_self fun x hx => h x (.tail _ hx)⟩
-
-theorem pwE_self {K : Id → Option Id} {C : Codes} {p q : PK} : ∀ {xs : List MapEntry},
-    (∀ a b, MapEntry.MapEntry a b ∈ xs → p.ofV a ∧ q.ofV b) →
-      VEntries K C (.prim p) (.prim q) xs xs
-  | [], _ => trivial
-  | .MapEntry _ _ :: _, h => ⟨⟨(h _ _ (.head _)).1, rfl⟩, ⟨(h _ _ (.head _)).2, rfl⟩,
-      pwE_self fun a b hx => h a b (.tail _ hx)⟩
 
 /-- Values of a type of `collPrim` that are the same SMT values are the same. -/
 theorem trV_inj_prim {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p) {v v' : Value}

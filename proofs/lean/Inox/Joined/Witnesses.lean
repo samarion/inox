@@ -3,6 +3,7 @@ import Inox.FLocal
 import Inox.Joined.PiTypings
 import Inox.LocalTyping
 import Inox.Joined.Up
+import Inox.Joined.CollWit
 
 namespace Inox.Joined
 
@@ -48,17 +49,22 @@ def witKinds : List Ty → Option (List LK)
 
 /-- The kind of the values of a parameter of a quantifier that a variable of the query may
 witness, where the quantifier is false: those of `witKind`, and tuples of these, which the
-dependent pairs of a first component and of a second one that may depend on it are. -/
+dependent pairs of a first component and of a second one that may depend on it are, and sets and
+maps of primitive values (`collWit`). -/
 def witKindT : Ty → Option LK
   | .TupleType Ts => (witKinds Ts).map .tuple
   | .SigmaType [.Param _ A] U => (witKinds [A, U]).map .tuple
+  | .SetType A => (collWit (.SetType A)).map (·.2)
+  | .MapType A B => (collWit (.MapType A B)).map (·.2)
   | T => ewitKind T
 
 /-- The type of the variable of the query that witnesses a parameter of the type `T`, where
-`witKindT` gives it a kind: its components without their refinements. -/
+`witKindT` gives it a kind: its components, or its elements, without their refinements. -/
 def witTy : Ty → Ty
   | .TupleType Ts => .TupleType (Ts.map baseTy)
   | .SigmaType [.Param _ A] U => .TupleType [baseTy A, baseTy U]
+  | .SetType A => .SetType (baseTy A)
+  | .MapType A B => .MapType (baseTy A) (baseTy B)
   | T => T
 
 theorem witKindT_of {U : Ty} {k : LK} (h : witKind U = some k) : witKindT U = some k := by
@@ -116,14 +122,12 @@ theorem lookAll_head (x : Id) : ∀ ω : List (Id × Id), (lookAll x ω).head? =
 witness, each in a conjunct of its body: those of `witKindT` whose values are lowered to
 themselves, the integers, the Booleans and tuples of these. -/
 def moreKind : Ty → Option LK
-  | .ADTType _ _ => none
+  | .ADTType _ _ | .SetType _ | .MapType _ _ => none
   | T => witKindT T
 
 theorem moreKind_of {T : Ty} {k : LK} (h : moreKind T = some k) : witKindT T = some k := by
   unfold moreKind at h
-  split at h
-  · cases h
-  · exact h
+  split at h <;> first | exact h | cases h
 
 /-- The variables of the query after the first that `ω` matches with the one parameter of a
 quantifier, with its value `v`: where the body of the quantifier is a conjunction that the
@@ -695,12 +699,12 @@ where
 def FnShape (T : Ty) : Prop := (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W
 
 /-- The values of the witnesses: of the integers or the Booleans, of a sort of closed type
-arguments, in some environment, or of a type of function values, in an environment without
-variables of types; where `ty0` holds, that of the sort has no variables of types either. -/
+arguments, in some environment, of a type of function values, in an environment without
+variables of types, or of sets or maps of primitive values; where `ty0` holds, that of the sort has no variables of types either. -/
 def AWitV (O : Oracle) (Q : Program) (v : Value) (T : Ty) (ty0 : Prop := False) : Prop :=
   WitV v T ∨ (∃ s tps E, T = .ADTType s tps ∧ closedTys tps = true ∧ O.has_type Q E v T = true ∧
       (ty0 → env_types E = [])) ∨
-    FnShape T ∧ ∃ vars, O.has_type Q (.Env [] vars) v T = true
+    (FnShape T ∧ ∃ vars, O.has_type Q (.Env [] vars) v T = true) ∨ ∃ k, CollV v T k
 
 theorem AWitV.toFalse {O : Oracle} {Q : Program} {v : Value} {T : Ty} {ty0 : Prop}
     (h : AWitV O Q v T ty0) : AWitV O Q v T :=
@@ -860,6 +864,24 @@ theorem witT_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
     | [], ht => simp at ht
     | [_], ht => simp (disch := twf) [(hTW.so hO).sigma_has_type] at ht
     | _ :: _ :: _ :: _, ht => simp (disch := twf) [(hTW.so hO).sigma_has_type] at ht
+  · next A =>
+    obtain ⟨⟨U', k'⟩, hU, rfl⟩ := Option.map_eq_some_iff.mp hk
+    have hv := collWit_v hO hTW hU ht
+    have hU' : U' = witTy (.SetType A) := by
+      simp only [collWit] at hU
+      obtain ⟨p, -, he⟩ := Option.map_eq_some_iff.mp hU
+      cases he; rfl
+    subst hU'
+    exact ⟨.inr (.inr (.inr ⟨_, hv⟩)), collV_has hv, fun hr => collV_vk hv hr⟩
+  · next A B =>
+    obtain ⟨⟨U', k'⟩, hU, rfl⟩ := Option.map_eq_some_iff.mp hk
+    have hv := collWit_v hO hTW hU ht
+    have hU' : U' = witTy (.MapType A B) := by
+      simp only [collWit] at hU
+      split at hU <;> cases hU
+      rfl
+    subst hU'
+    exact ⟨.inr (.inr (.inr ⟨_, hv⟩)), collV_has hv, fun hr => collV_vk hv hr⟩
   · have hw : witTy U = U := by unfold witTy; split <;> simp_all
     obtain ⟨h1, h2⟩ := ewitKind_has (Kt := T) (Cd := Cd) hO hk ht
     exact ⟨by rw [hw]; exact ewitKind_awit hO hk ht h0, h1,
@@ -867,10 +889,11 @@ theorem witT_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
 
 theorem awit_witV {O : Oracle} {Q : Program} {v : Value} {T : Ty} (h : AWitV O Q v T)
     (hT : T = .IntegerType ∨ T = .BooleanType) : WitV v T := by
-  rcases h with h | ⟨s, tps, E, rfl, _⟩ | ⟨hs, -⟩
+  rcases h with h | ⟨s, tps, E, rfl, _⟩ | ⟨hs, -⟩ | ⟨k, hk⟩
   · exact h
   · rcases hT with h | h <;> cases h
   · rcases hT with rfl | rfl <;> rcases hs with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> cases h
+  · rcases hT with rfl | rfl <;> simp [CollV] at hk
 
 /-- The variable `p.1` of the query is of a value that the value `p.2` of the input is lowered
 to. Where the codes are checked, they are those of the dispatcher of the function type of the
@@ -941,8 +964,16 @@ theorem moreKind_witV {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingW
   have hA := (witT_spec (T := fun _ => none) (Cd := fun _ _ => True) (K := fun _ => none)
     (C := fun _ => none) (CT := DCodes.all) hO hTW (moreKind_of hk) (has_type_base hO hTW _ ht)
     (ty0 := False) False.elim).1
-  rcases hA with hA | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩
+  rcases hA with hA | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩ | ⟨_, h⟩
   · exact hA
+  rotate_right
+  · exfalso
+    rcases collV_cases h with ⟨_, _, _, _, -, h, -⟩ | ⟨_, _, _, _, _, _, _, _, -, h, -⟩ <;>
+    · revert hk h
+      generalize baseTy T = U
+      intro hk h
+      unfold witTy at h
+      split at h <;> cases h <;> simp [moreKind] at hk
   all_goals
     exfalso
     revert hk h
@@ -988,7 +1019,7 @@ theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
           simp only [hf, Option.map_some, Option.toList_some, List.mem_singleton] at hp
           subst hp
           obtain ⟨hs, hw, -⟩ := witFnKind_shape hf
-          refine ⟨baseTy T, by simp [keysOf, witVar, *], .inr (.inr ⟨hs, ?_⟩)⟩
+          refine ⟨baseTy T, by simp [keysOf, witVar, *], .inr (.inr (.inl ⟨hs, ?_⟩))⟩
           rcases hE with hE | hE
           · subst hE; simp at hf
           cases E with
@@ -1008,6 +1039,13 @@ theorem witKindT_nc {T : Ty} {k : LK} (hk : witKindT T = some k) : ∀ g, k ≠ 
   split at hk
   · obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp hk; cases h
   · obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp hk; cases h
+  · obtain ⟨⟨_, _⟩, h, h'⟩ := Option.map_eq_some_iff.mp hk
+    simp only [collWit, Option.map_eq_some_iff] at h
+    obtain ⟨_, -, he⟩ := h; cases he; cases h'
+  · obtain ⟨⟨_, _⟩, h, h'⟩ := Option.map_eq_some_iff.mp hk
+    simp only [collWit] at h
+    split at h <;> cases h
+    cases h'
   · exact (ewitKind_nc hk).1 g rfl
 
 theorem witVar_nil_code {ω : List (Id × Id)} {x : Id} {U : Ty} {y g : Id} :
