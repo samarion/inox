@@ -2301,6 +2301,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
   case pullIte e c' a' b' k h ih => exact ih
   case sbvOf a a' w ha iha => exact iha
   case ofSbv a a' w ha iha => exact iha
+  case bvTyped e e' s w h ht ih => exact ih
   case resign e e' h hso ih =>
     intro Bf env env' hΓ hTy fuel hfn hs
     obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn hs

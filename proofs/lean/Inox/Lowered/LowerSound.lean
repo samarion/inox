@@ -716,7 +716,12 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         cases h
         exact .toSigned w (.weaken (ih ha) (by unfold sK; split <;> simp [Sub]))
       · split at h
-        · cases h
+        · next hp =>
+          split at h
+          · next w hw =>
+            obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
+            exact .toSigned w (by unfold sK; rw [ite_eq_left hp]; exact .bvTyped (ihk ha) hw)
+          · cases h
         · next hp =>
           obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
           exact .toSigned 0 (by unfold sK; simp only [Bool.not_eq_true] at hp; simp only [hp]; exact ihk ha)

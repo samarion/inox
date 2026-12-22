@@ -618,12 +618,21 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h
         exact .weaken (.toUnsigned (ih _ _ _ _ ha)) hs
-      · simp only [Bool.and_eq_true] at h
-        obtain ⟨hs, ha⟩ := h
-        split at ha
-        · exact .weaken (.toSigned _ (ih _ _ _ _ ha)) hs
-        · simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
-          exact .weaken (.toSigned 0 (by unfold sK; simp only [ha.1]; exact ih _ _ _ _ ha.2)) hs
+      · simp only [Bool.or_eq_true] at h
+        rcases h with h | h
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨hs, ha⟩ := h
+          split at ha
+          · exact .weaken (.toSigned _ (ih _ _ _ _ ha)) hs
+          · simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha
+            exact .weaken (.toSigned 0 (by unfold sK; simp only [ha.1]; exact ih _ _ _ _ ha.2)) hs
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hp, hs⟩, ha⟩ := h
+          split at ha
+          · next w hw =>
+            exact .weaken (.toSigned w (by
+              unfold sK; rw [ite_eq_left hp]; exact .bvTyped (ih _ _ _ _ ha) hw)) hs
+          · cases ha
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, ha⟩ := h
         exact .weaken (.bv2int (ih _ _ _ _ ha)) hs

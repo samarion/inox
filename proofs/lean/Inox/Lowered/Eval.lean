@@ -814,6 +814,218 @@ theorem eval_bin_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a b : Ex
   · cases h
   · cases h
 
+/-- A value is a bit-vector of the signedness and the width `t`. -/
+def BvIs (t : Bool × Int) (v : Value) : Prop :=
+  ∃ x, v = .BVV t.1 t.2 x ∧ 0 < t.2 ∧ 0 ≤ x ∧ x < 2 ^ t.2.toNat
+
+theorem bvIs_bv (s : Bool) {w : Int} (hw : 0 < w) (z : Int) : BvIs (s, w) (bv s w z) := by
+  obtain ⟨r, h, h'⟩ := bv_bits s hw z
+  exact ⟨r, h, hw, h'⟩
+
+theorem bvIs_div {t : Bool × Int} {a b v : Value} (ha : BvIs t a)
+    (h : arith_div a b = .Ok v ∨ arith_rem a b = .Ok v ∨ arith_mod a b = .Ok v) : BvIs t v := by
+  have ha0 := ha
+  obtain ⟨x, rfl, hw, hx⟩ := ha
+  rcases h with h | h | h
+  · simp only [arith_div] at h
+    repeat' split at h
+    all_goals first | cases h; done | (cases h; exact bvIs_bv _ hw _)
+  · simp only [arith_rem] at h
+    repeat' split at h
+    all_goals first | cases h; done | (cases h; first | exact bvIs_bv _ hw _ | exact ha0)
+  · simp only [arith_mod] at h
+    repeat' split at h
+    all_goals first | cases h; done | (cases h; first | exact bvIs_bv _ hw _ | exact ha0)
+
+section
+variable {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+  {Γ : Id → Option (Expr × LK)}
+
+/-- `bvTy` tells what the values of `e` are. -/
+def BvSound (Am : Asm) (G : Graph) (O : Oracle) (Q : Program) (fuel : Int) (env : Env)
+    (Γ : Id → Option (Expr × LK)) (e : Expr) : Prop :=
+  ∀ t, bvTy Γ e = some t → ∀ v, fevalA Am G O Q fuel env e = .Ok v → BvIs t v
+
+theorem bvSound_bin (o : BvBin) {a b : Expr} (iha : BvSound Am G O Q fuel env Γ a)
+    (ihb : BvSound Am G O Q fuel env Γ b)
+    (h : bvTy Γ (o.e a b) = if bvTy Γ a = bvTy Γ b then bvTy Γ a else none) :
+    BvSound Am G O Q fuel env Γ (o.e a b) := by
+  intro t ht v hv
+  rw [h] at ht
+  split at ht
+  · next he =>
+    obtain ⟨va, vb, ha, hb, hv⟩ := eval_bin_inv (feval_bin o) hv
+    obtain ⟨x, rfl, hx⟩ := iha t ht va ha
+    obtain ⟨y, rfl, hy⟩ := ihb t (he ▸ ht) vb hb
+    obtain ⟨r, rfl, hr⟩ := bin_bits hx hy.2 hv
+    exact ⟨r, rfl, hr⟩
+  · cases ht
+
+theorem bvSound_un (o : BvUn) {a : Expr} (iha : BvSound Am G O Q fuel env Γ a)
+    (h : bvTy Γ (o.e a) = (bvTy Γ a).bind fun (s, u) => (o.width u).map fun w => (s, w)) :
+    BvSound Am G O Q fuel env Γ (o.e a) := by
+  intro t ht v hv
+  rw [h] at ht
+  cases hu : bvTy Γ a with
+  | none => rw [hu] at ht; cases ht
+  | some u =>
+    rw [hu] at ht
+    simp only [Option.bind_some, Option.map_eq_some_iff] at ht
+    obtain ⟨w, hw, rfl⟩ := ht
+    rw [feval_un] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨x, rfl, hx⟩ := iha u hu va ha
+      obtain ⟨r, rfl, hr⟩ := un_bits hw hx hv
+      exact ⟨r, rfl, hr⟩
+    · cases hv
+    · cases hv
+
+/-- What `bvTy` tells of an expression is so of its values. -/
+theorem bvTy_sound {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    (hΓ : ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v)
+    (e : Expr) : BvSound Am G O Q fuel env Γ e := by
+  cases e with
+  | Variable x =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next y s w hx =>
+      cases ht
+      obtain ⟨v', h1, hk⟩ := hΓ _ _ _ hx
+      simp only [fevalA, h1] at hv
+      cases hv
+      cases hk with
+      | bv h => exact ⟨_, rfl, h⟩
+    · next y w hx =>
+      cases ht
+      obtain ⟨v', h1, hk⟩ := hΓ _ _ _ hx
+      simp only [fevalA, h1] at hv
+      cases hv
+      cases hk with
+      | sbv h => exact ⟨_, rfl, h⟩
+    · cases ht
+  | BVLiteral s w x =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next h =>
+      cases ht
+      simp only [fevalA] at hv
+      cases hv
+      exact ⟨x, rfl, bitsOk_spec h⟩
+    · cases ht
+  | IntToBV w s a =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next h =>
+      cases ht
+      simp only [fevalA] at hv
+      split at hv
+      · cases hv; exact bvIs_bv _ h _
+      · cases hv
+      · cases hv
+    · cases ht
+  | BVNarrowingCast a w => exact bvSound_un (.narrow w) (bvTy_sound hΓ a) (by
+      simp only [BvUn.e, bvTy, BvUn.width]; cases bvTy Γ a <;> split <;> rfl)
+  | BVWideningCast a w => exact bvSound_un (.wide w) (bvTy_sound hΓ a) (by
+      simp only [BvUn.e, bvTy, BvUn.width]; cases bvTy Γ a <;> split <;> rfl)
+  | BVNot a => exact bvSound_un .not (bvTy_sound hΓ a) (by
+      simp only [BvUn.e, bvTy, BvUn.width]; cases bvTy Γ a <;> rfl)
+  | UMinus a => exact bvSound_un .neg (bvTy_sound hΓ a) (by
+      simp only [BvUn.e, bvTy, BvUn.width]; cases bvTy Γ a <;> rfl)
+  | BVAnd a b => exact bvSound_bin .and (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | BVOr a b => exact bvSound_bin .or (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | BVXor a b => exact bvSound_bin .xor (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | BVShiftLeft a b =>
+    exact bvSound_bin .shl (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | BVAShiftRight a b =>
+    exact bvSound_bin .ashr (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | BVLShiftRight a b =>
+    exact bvSound_bin .lshr (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | Plus a b => exact bvSound_bin .plus (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | Minus a b =>
+    exact bvSound_bin .minus (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | Times a b =>
+    exact bvSound_bin .times (bvTy_sound hΓ a) (bvTy_sound hΓ b) (by simp only [BvBin.e, bvTy])
+  | Division a b =>
+    intro t ht v hv
+    obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Division) (g := arith_div) (fun a b => by
+      simp only [fevalA]
+      generalize fevalA Am G O Q fuel env a = ra
+      generalize fevalA Am G O Q fuel env b = rb
+      cases ra <;> cases rb <;> rfl) hv
+    exact bvIs_div (bvTy_sound hΓ a t (by simpa only [bvTy] using ht) va ha) (.inl hv)
+  | Remainder a b =>
+    intro t ht v hv
+    obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Remainder) (g := arith_rem) (fun a b => by
+      simp only [fevalA]
+      generalize fevalA Am G O Q fuel env a = ra
+      generalize fevalA Am G O Q fuel env b = rb
+      cases ra <;> cases rb <;> rfl) hv
+    exact bvIs_div (bvTy_sound hΓ a t (by simpa only [bvTy] using ht) va ha) (.inr (.inl hv))
+  | Modulo a b =>
+    intro t ht v hv
+    obtain ⟨va, vb, ha, _, hv⟩ := eval_bin_inv (F := .Modulo) (g := arith_mod) (fun a b => by
+      simp only [fevalA]
+      generalize fevalA Am G O Q fuel env a = ra
+      generalize fevalA Am G O Q fuel env b = rb
+      cases ra <;> cases rb <;> rfl) hv
+    exact bvIs_div (bvTy_sound hΓ a t (by simpa only [bvTy] using ht) va ha) (.inr (.inr hv))
+  | BVSignedToUnsigned a =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next w hw =>
+      cases ht
+      simp only [fevalA] at hv
+      split at hv
+      · next va ha =>
+        obtain ⟨x, rfl, hx⟩ := bvTy_sound hΓ a _ hw va ha
+        cases hv
+        exact ⟨x, rfl, hx⟩
+      · cases hv
+      · cases hv
+    · cases ht
+  | BVUnsignedToSigned a =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next w hw =>
+      cases ht
+      simp only [fevalA] at hv
+      split at hv
+      · next va ha =>
+        obtain ⟨x, rfl, hx⟩ := bvTy_sound hΓ a _ hw va ha
+        cases hv
+        exact ⟨x, rfl, hx⟩
+      · cases hv
+      · cases hv
+    · cases ht
+  | IfExpr c a b =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    split at ht
+    · next he =>
+      simp only [fevalA] at hv
+      repeat' split at hv
+      all_goals first
+        | cases hv
+        | exact bvTy_sound hΓ a t ht v hv
+        | exact bvTy_sound hΓ b t (he ▸ ht) v hv
+    · cases ht
+  | Assume c a =>
+    intro t ht v hv
+    simp only [bvTy] at ht
+    simp only [fevalA] at hv
+    repeat' split at hv
+    all_goals first
+      | cases hv
+      | exact bvTy_sound hΓ a t ht v hv
+  | _ => intro t ht; cases ht
+end
+
 local macro "signed_res" h:ident : tactic => `(tactic| (
   repeat' (first | split at $h:ident | (dsimp only at $h:ident))
   all_goals first

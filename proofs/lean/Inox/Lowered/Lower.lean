@@ -489,7 +489,10 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | _ => none
     | .BVUnsignedToSigned a => match lower S lc n Γ a with
       | some (a', .bv false _w) => some (.BVUnsignedToSigned a', .prim)
-      | r => if S.isPartial then none else un1 r .any .BVUnsignedToSigned .prim
+      | r => if S.isPartial then match bvTy Γ a with
+          | some (false, _w) => un1 r .prim .BVUnsignedToSigned .prim
+          | _ => none
+        else un1 r .any .BVUnsignedToSigned .prim
     | .BVToInt a => un1 (lower S lc n Γ a) .any .BVToInt .int
     | .IntToBV w s a =>
       if s then un1 (lower S lc n Γ a) .int (fun a' => .BVUnsignedToSigned (.IntToBV w false a')) .prim

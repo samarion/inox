@@ -1183,6 +1183,36 @@ theorem sub_opK_of_prim (S : LSig) {k : LK} (h : Sub k .prim = true) : Sub k (op
   · exact h
   · cases k <;> simp_all [Sub]
 
+/-- Whether `x` are the bits of a bit-vector of the width `w`. -/
+def bitsOk (w x : Int) : Bool := 0 < w && 0 ≤ x && x < 2 ^ w.toNat
+
+theorem bitsOk_spec {w x : Int} (h : bitsOk w x = true) : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat := by
+  simpa [bitsOk, Bool.and_eq_true, decide_eq_true_eq, and_assoc] using h
+
+/-- The signedness and the width of the bit-vectors that an expression evaluates to where it has a
+value, where the kinds of its variables and its form tell them. -/
+def bvTy (Γ : Id → Option (Expr × LK)) : Expr → Option (Bool × Int)
+  | .Variable x => match Γ x with
+    | some (_, .bv s w) => some (s, w)
+    | some (_, .sbv w) => some (true, w)
+    | _ => none
+  | .BVLiteral s w x => if bitsOk w x then some (s, w) else none
+  | .IntToBV w s _ => if 0 < w then some (s, w) else none
+  | .BVNarrowingCast a v | .BVWideningCast a v =>
+    if 0 < v then (bvTy Γ a).map fun (s, _) => (s, v) else none
+  | .BVSignedToUnsigned a => match bvTy Γ a with
+    | some (true, w) => some (false, w)
+    | _ => none
+  | .BVUnsignedToSigned a => match bvTy Γ a with
+    | some (false, w) => some (true, w)
+    | _ => none
+  | .BVNot a | .UMinus a | .Division a _ | .Remainder a _ | .Modulo a _ => bvTy Γ a
+  | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
+  | .BVLShiftRight a b | .Plus a b | .Minus a b | .Times a b | .IfExpr _ a b =>
+    if bvTy Γ a = bvTy Γ b then bvTy Γ a else none
+  | .Assume _ a => bvTy Γ a
+  | _ => none
+
 /-- The kind of the operand of a signed view of a bit-vector of the width `w`: any value, or,
 under partial functions, an unsigned bit-vector, whose view can't get stuck, as rules that strip
 the view (`toUnsigned`, `eqSigned`) drop its check. -/

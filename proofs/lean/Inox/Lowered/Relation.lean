@@ -235,12 +235,6 @@ def bvKindOf (Γ : Id → Option (Expr × LK)) : Expr → Option (Bool × Int)
   | .IfExpr _ a _ => bvKindOf Γ a
   | _ => none
 
-/-- Whether `x` are the bits of a bit-vector of the width `w`. -/
-def bitsOk (w x : Int) : Bool := 0 < w && 0 ≤ x && x < 2 ^ w.toNat
-
-theorem bitsOk_spec {w x : Int} (h : bitsOk w x = true) : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat := by
-  simpa [bitsOk, Bool.and_eq_true, decide_eq_true_eq, and_assoc] using h
-
 /-- The rules of the bit-vectors of a width (`LK.bv`), where `rec` is the check of the operands:
 literals, the operations on operands of the width, the trailing neutral element of the
 operations that Logos reads with one, and the narrowing of an operand of a known width. -/
@@ -751,9 +745,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       s && !s' && w == w' && x == x' && Sub .prim k ||
         bvWArm (lowersCheck S n) Γ (.BVLiteral s w x) (.BVUnsignedToSigned (.BVLiteral s' w' x')) k
     | .BVSignedToUnsigned a, e' => Sub .prim k && lowersCheck S n Γ a (.BVUnsignedToSigned e') .prim
-    | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => Sub .prim k && match widthE a' with
+    | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => (Sub .prim k && match widthE a' with
       | some w => lowersCheck S n Γ a a' (sK S w)
-      | none => !S.isPartial && lowersCheck S n Γ a a' .any
+      | none => !S.isPartial && lowersCheck S n Γ a a' .any) ||
+      S.isPartial && Sub .prim k && match bvTy Γ a with
+      | some (false, _) => lowersCheck S n Γ a a' .prim
+      | _ => false
     | .BVToInt a, .BVToInt a' => Sub .int k && lowersCheck S n Γ a a' .any
     | .IntToBV w s a, .IntToBV w' s' a' =>
       w == w' && s == s' && Sub .prim k && lowersCheck S n Γ a a' .int
@@ -1278,6 +1275,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- What is lowered to unsigned bits, as the signed bit-vector of a width. -/
   | ofSbv {Γ : Id → Option (Expr × LK)} {a a' : Expr} {w : Int} (ha : Lowers S Γ a a' (.sbv w)) :
       Lowers S Γ a (.BVUnsignedToSigned a') (.bv true w)
+  /-- A bit-vector whose signedness and width the form of the expression tells. -/
+  | bvTyped {Γ : Id → Option (Expr × LK)} {e e' : Expr} {s : Bool} {w : Int}
+      (h : Lowers S Γ e e' .prim) (ht : bvTy Γ e = some (s, w)) : Lowers S Γ e e' (.bv s w)
   /-- Signed bit-vectors are equal where their unsigned views are. -/
   | eqSigned {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
       (ha : Lowers S Γ a (.BVUnsignedToSigned a') .prim)
