@@ -2854,11 +2854,11 @@ object Semantics {
       ((xs) match {
         case Nil() => Ok(true)
         case Cons(x, rest) => set_contains(v_P, fuel, ys, x) match {
-            case Ok(in) => (if (in) {
-              subset(v_P, fuel, rest, ys)
-            } else {
-              Ok(false)
-            })
+            case Ok(in) => subset(v_P, fuel, rest, ys) match {
+              case Ok(others) => Ok((in && others))
+              case Stuck() => Stuck()
+              case OutOfFuel() => OutOfFuel()
+            }
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }

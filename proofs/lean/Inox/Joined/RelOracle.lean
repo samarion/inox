@@ -131,16 +131,14 @@ theorem rr_subset {ys ys' : List Value} (hsy : ∀ y ∈ ys, sizeOf y < s) (hy :
     · rename_i inn heq
       refine absorbV (rr_set_contains hO HV (hsx x (.head _)) hx hsy hy inn heq) ?_
       intro b hb; subst hb
-      by_cases hs : inn = true
-      · subst hs
-        rw [dite_eq_left rfl] at hr
-        refine absorbV (rr_subset hsy hy (fun z hz => hsx z (.tail _ hz)) tx r hr) ?_
+      split at hr
+      · rename_i others ho
+        refine absorbV (rr_subset hsy hy (fun z hz => hsx z (.tail _ hz)) tx others ho) ?_
         intro c hc; subst hc
-        exact closeV 0 r (fun m _ h2 h1 => by dsimp only; rw [hO.subset]; simp only [h1, dite_true]; exact h2)
+        exact closeV 0 r (fun m _ h2 h1 => by dsimp only; rw [hO.subset]; simp only [h1, h2]; exact hr)
           rfl
-      · rw [dite_eq_right hs] at hr
-        exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.subset]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr)
-          rfl
+      · cases hr
+      · cases hr
     · cases hr
     · cases hr
 

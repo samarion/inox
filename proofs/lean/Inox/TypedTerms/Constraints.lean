@@ -108,7 +108,13 @@ theorem subset_self {ys : List Value} (hv : ∀ v ∈ ys, SelfEq O P v) : ∀ {x
     · next s hc =>
       have := set_contains_self hO (hv x hx) hx n s hc
       subst this
-      exact subset_self hv (fun u hu => hs u (List.mem_cons_of_mem _ hu)) n r h
+      split at h
+      · next o ho =>
+        cases h
+        rw [subset_self hv (fun u hu => hs u (List.mem_cons_of_mem _ hu)) n o ho]
+        rfl
+      · cases h
+      · cases h
     · cases h
     · cases h
 

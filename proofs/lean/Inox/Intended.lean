@@ -359,10 +359,11 @@ def subsetOf (xs : List Value) (ys : List Value) : Result Bool :=
     | (List.cons x rest) =>
       (match (contains eq ys x) with
       | Result.Ok in_ =>
-        (if _h : in_ = true then
-          (subsetOf rest ys)
-        else
-          (Result.Ok false))
+        (match (subsetOf rest ys) with
+        | Result.Ok others =>
+          (Result.Ok (in_ && others))
+        | Result.Stuck => Result.Stuck
+        | Result.OutOfFuel => Result.OutOfFuel)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
 

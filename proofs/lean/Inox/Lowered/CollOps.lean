@@ -326,12 +326,7 @@ theorem subset_ok {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value}
   | [], _ => by rw [hO.subset]; simp
   | x :: xs, h => by
     rw [hO.subset]
-    simp only [h x (.head _)]
-    cases hfx : f x
-    · simp [hfx]
-    · simp only [dite_true]
-      rw [subset_ok hO (fun y hy => h y (.tail _ hy))]
-      simp [hfx]
+    simp only [h x (.head _), subset_ok hO (fun y hy => h y (.tail _ hy)), List.all_cons]
 
 open Classical in
 /-- Whether the elements of a set are all in another, and whether what they are lowered to are

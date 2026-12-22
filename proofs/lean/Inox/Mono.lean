@@ -215,9 +215,8 @@ theorem le_subset (hO : O.Sound) {ys : List Value} : ∀ {xs : List Value},
     rw [hO.subset P n, hO.subset P m]
     dsimp only
     le_step (le_set_contains hO fun y hy => h x List.mem_cons_self y hy)
-    split
-    · exact le_subset hO fun a ha => h a (List.mem_cons_of_mem _ ha)
-    · exact Le.refl _
+    le_step (le_subset hO fun a ha => h a (List.mem_cons_of_mem _ ha))
+    exact Le.refl _
 
 theorem le_bag_get (hO : O.Sound) {v : Value} : ∀ {xs : List BagEntry},
     (∀ x k, BagEntry.BagEntry x k ∈ xs → VeLe O P n m x v) →

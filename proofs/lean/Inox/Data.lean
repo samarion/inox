@@ -2028,20 +2028,13 @@ theorem subset_ok {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value)
     dsimp only at hb
     split at hb <;> try contradiction
     rename_i c hc
-    have hc' := set_contains_ok hO P x ys c (fun y hy => h x (.head _) y hy) hc
-    subst hc'
-    by_cases hin : trV D x ∈ ys.map (trV D)
-    · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true hin])] at hb
-      rw [subset_ok hO P ys xs b (fun a ha => h a (.tail _ ha)) hb]
-      apply decide_eq_decide.mpr
-      simp only [List.map_cons, List.mem_cons, forall_eq_or_imp]
-      exact ⟨fun h' => ⟨hin, h'⟩, fun h' => h'.2⟩
-    · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false hin]; simp)] at hb
-      cases hb
-      symm
-      apply decide_eq_false
-      simp only [List.map_cons, List.mem_cons, forall_eq_or_imp]
-      exact fun h' => hin h'.1
+    split at hb <;> try contradiction
+    rename_i o ho
+    cases hb
+    rw [set_contains_ok hO P x ys c (fun y hy => h x (.head _) y hy) hc,
+      subset_ok hO P ys xs o (fun a ha => h a (.tail _ ha)) ho, ← Bool.decide_and]
+    apply decide_eq_decide.mpr
+    simp only [List.map_cons, List.mem_cons, forall_eq_or_imp]
 
 open Classical in
 theorem subset_of {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value) :
@@ -2054,19 +2047,12 @@ theorem subset_of {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value)
     dsimp only
     rw [set_contains_of hO P x ys fun y hy => h x (.head _) y hy]
     dsimp only
-    have ih := subset_of hO P ys xs fun a ha => h a (.tail _ ha)
-    by_cases hin : trV D x ∈ ys.map (trV D)
-    · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true hin]), ih]
-      congr 1
-      apply decide_eq_decide.mpr
-      simp only [List.map_cons, List.forall_mem_cons]
-      exact ⟨fun h => ⟨hin, h⟩, fun h => h.2⟩
-    · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false hin]; simp)]
-      congr 1
-      symm
-      apply decide_eq_false
-      simp only [List.map_cons, List.forall_mem_cons]
-      exact fun h => hin h.1
+    rw [subset_of hO P ys xs fun a ha => h a (.tail _ ha)]
+    dsimp only
+    rw [← Bool.decide_and]
+    congr 1
+    apply decide_eq_decide.mpr
+    simp only [List.map_cons, List.forall_mem_cons]
 
 open Classical in
 /-- The value of the key `k` in the entries `xs`, with the default `d`, where keys are compared by

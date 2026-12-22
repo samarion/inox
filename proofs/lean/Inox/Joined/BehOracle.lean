@@ -65,10 +65,7 @@ theorem er2_subset {ys ys' : List Value} (hy : HL O P ys ys') (qy : ∀ y ∈ ys
   | x :: xr, _ :: _, .cons hx tx, qx => by
     simp (config := {singlePass := true}) only [subset_sbnd hS]
     refine er2_eq_bnd (er2_set_contains hS H hx (qx x (by simp)) hy qy) fun s => ?_
-    by_cases hs : s = true
-    · simp only [hs, dite_true]
-      exact er2_subset hy qy tx (fun a ha => qx a (by simp [ha]))
-    · simp only [hs]; exact er2_rfl _
+    exact er2_eq_bnd (er2_subset hy qy tx (fun a ha => qx a (by simp [ha]))) fun o => er2_rfl _
 
 theorem er2_bag_get {v v' : Value} (hv : HV O P v v') (qv : Q v) :
     ∀ {xs xs' : List BagEntry}, HB O P xs xs' → (∀ x k, BagEntry.BagEntry x k ∈ xs → Q x) →

@@ -8583,10 +8583,11 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     | (List.cons x rest) =>
       (match (O.set_contains P fuel ys x) with
       | Result.Ok in_ =>
-        (if _h : in_ = true then
-          (O.subset P fuel rest ys)
-        else
-          (Result.Ok false))
+        (match (O.subset P fuel rest ys) with
+        | Result.Ok others =>
+          (Result.Ok (in_ && others))
+        | Result.Stuck => Result.Stuck
+        | Result.OutOfFuel => Result.OutOfFuel)
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
     )
