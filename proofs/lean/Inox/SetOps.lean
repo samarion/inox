@@ -351,6 +351,45 @@ theorem map_put_up (he : EqUp O Ps P b fuel R) {k k' w w' : Value} (hk : R k k')
   · cases hr
   · cases hr
 
+/-- The entries put in turn into the map `acc`, the keys `ks` with the values `ws`, as the entries
+of a literal of a map put them. -/
+def putAll (O : Oracle) (P : Program) (fuel : Int) :
+    List MapEntry → List Value → List Value → Result (List MapEntry)
+  | acc, k :: ks, w :: ws =>
+    match map_put O P fuel acc k w with
+    | .Ok acc2 => putAll O P fuel acc2 ks ws
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel
+  | acc, _, _ => .Ok acc
+
+omit hO in
+theorem putAll_up (he : EqUp O Ps P b fuel R) {ks ks' : List Value} (hk : Each R ks ks') :
+    ∀ {ws ws' : List Value}, Each R' ws ws' → ∀ {xs xs' : List MapEntry},
+      Each (EntryRel R R') xs xs' → ∀ {ys : List MapEntry}, putAll O Ps fuel xs ks ws = .Ok ys →
+      ∃ ys', Each (EntryRel R R') ys ys' ∧ Up b fuel fun f => putAll O P f xs' ks' ws' = .Ok ys' := by
+  induction hk with
+  | nil =>
+    intro ws ws' _ xs xs' h ys hr
+    simp only [putAll] at hr ⊢
+    cases hr
+    exact ⟨_, h, .pure fun _ => rfl⟩
+  | cons hx _ ih =>
+    intro ws ws' hw xs xs' h ys hr
+    cases hw with
+    | nil =>
+      simp only [putAll] at hr ⊢
+      cases hr
+      exact ⟨_, h, .pure fun _ => rfl⟩
+    | cons hw1 hw2 =>
+      simp only [putAll] at hr ⊢
+      split at hr
+      · next zs hz =>
+        obtain ⟨zs', h1, e1⟩ := map_put_up he hx hw1 h hz
+        obtain ⟨ys', h2, e2⟩ := ih hw2 h1 hr
+        exact ⟨ys', h2, (e1.and e2).mono fun f e => by simp only [e.1, e.2]⟩
+      · cases hr
+      · cases hr
+
 theorem map_without_up (he : EqUp O Ps P b fuel R) {ks ks' : List Value} (hk : Each R ks ks')
     {xs xs' : List MapEntry} (h : Each (EntryRel R R') xs xs') : ∀ {ys : List MapEntry},
       map_without O Ps fuel xs ks = .Ok ys →
