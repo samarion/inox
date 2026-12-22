@@ -1057,7 +1057,8 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
       Sub .prim k && boolHead a && lowersCheck S n ρ Γ (.Not c) nc .any &&
         lowersCheck S n (c :: ρ) Γ a a' .any
     | .IfExpr c (.BooleanLiteral true) b, .Or [c', b'] =>
-      Sub .prim k && boolHead b && lowersCheck S n Γ c c' .any && lowersCheck S n Γ b b' .any
+      Sub .prim k && boolHead b && lowersCheck S n ρ Γ c c' .any &&
+        lowersCheck S n (.Not c :: ρ) Γ b b' .any
     | .Not (.Implies a b), .And [a', nb] =>
       Sub .prim k && lowersCheck S n ρ Γ a a' .any && lowersCheck S n (a :: ρ) Γ (.Not b) nb .any
     | .ElementOfSet a t, .ElementOfSet a' t' =>
@@ -1170,7 +1171,7 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
     | .Lambda ps b, .FunctionInvocation c tps args =>
       match S.lamOf c ps b with
       | some k0 => Sub k0 k && tps.isEmpty && S.lamOk ρ ps b &&
-          capsEq S c Γ args (S.lamArgs c) &&
+          capsEq S c Γ args (S.lamArgs c) && S.lamOk ρ ps b &&
           (S.lamArgs c).all fun p => occurs_free p.1 (.Lambda ps b)
       | none => false
     | e, e' => Sub .prim k && bvArm (lowersCheck S n ρ) Γ e e' (opK S) || bvWArm (lowersCheck S n ρ) Γ e e' k ||
@@ -1481,9 +1482,9 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
       Lowers S ρ Γ (.IfExpr c a (.BooleanLiteral true)) (.Or [nc, a']) .prim
   /-- A conditional whose then branch is `true` and whose else branch is a Boolean, as the
   disjunction of its condition and its else branch. -/
-  | iteOrElse {Γ : Id → Option (Expr × LK)} {c b c' b' : Expr} (hh : boolHead b = true)
-      (hc : Lowers S Γ c c' .any) (hb : Lowers S Γ b b' .any) :
-      Lowers S Γ (.IfExpr c (.BooleanLiteral true) b) (.Or [c', b']) .prim
+  | iteOrElse {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {c b c' b' : Expr} (hh : boolHead b = true)
+      (hc : Lowers S ρ Γ c c' .any) (hb : Lowers S (.Not c :: ρ) Γ b b' .any) :
+      Lowers S ρ Γ (.IfExpr c (.BooleanLiteral true) b) (.Or [c', b']) .prim
   /-- The negation of an implication, as the conjunction of its premise and the negation of its
   conclusion. -/
   | notImpl {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {a b a' nb : Expr} (ha : Lowers S ρ Γ a a' .any)

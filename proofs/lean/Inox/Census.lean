@@ -512,9 +512,9 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
           | _ => ""
         | .Lambda ps b => match a' with
           | .FunctionInvocation c _ _ => match S.lams c with
-            | some (ps', b', _, _, caps) =>
-              s!" [lams {c}: params {paramsEq 1000 ps ps'} body {exprEq 1000 b b'} lamOk {S.lamOk [] ps b} caps {capsOk Γ caps} free {freeOk (.Lambda ps b) (caps ++ S.lamArgs c)} paths {R.lamPaths.length}]"
-            | none => s!" [lams {c} none, lamsC {(S.lamsC c).isSome}]"
+            | some (ps', b', _) =>
+              s!" [lams {c}: params {paramsEq 1000 ps ps'} body {exprEq 1000 b b'} lamOk {S.lamOk [] ps b} free {freeOk (.Lambda ps b) (S.lamArgs c)} paths {R.lamPaths.length}]"
+            | none => s!" [lams {c} none]"
           | _ => ""
         | _ => ""
       s!"stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'}{ctx}\n    in {ppE 12 q}\n    ~> {ppE 12 q'}"

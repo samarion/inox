@@ -90,7 +90,6 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       Has (L.sig R).kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O R.program fuel f tps tenv vs = .Ok v →
       Has (L.sig R).kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-      (LamPath O R.program (L.sig R)))
     (hLamC : ValuesOk CT (L.sig R) C Cd G (LamPath O R.program (L.sig R)))
     (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
       ∀ ts, (L.sig R).inlT f = some ts → ts = tparams)

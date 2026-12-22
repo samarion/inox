@@ -6292,7 +6292,7 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
   have hff : f' = f := by simpa using List.find?_some hfd
   subst hff
   have hgc := unint_graphAt (cd := cd) (O := O) hυ hwa hm
-  obtain ⟨Ts, U, hxT, hgT, hS, hArgs, -⟩ := appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
+  obtain ⟨Ts, U, hxT, hgT, -, -, -, hL⟩ := appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
   generalize hθ : (L.θs.lookup f').getD [] = θ at hgc htot ⊢
   have hlen : tps.length = θ.length ∧ L.xTy R f' = some (plainTy (tyAt (tps.zip θ) T)) := by
     rcases hθs : L.θs.lookup f' with _ | θ'
@@ -6344,14 +6344,19 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     refine .inl ⟨interpAt R f' θ, _, ?_,
       (codesAt_ct (linkCT_ct hdT _) _).trans (codesT_eq cd (interpTy R f' θ) (interpAt R f' θ)),
       ⟨interpTy R f' θ, rfl⟩, hht, fun ht ks k hk vs hHas n r ha => ?_⟩
-    · refine codeTy_of_typed hO hTW happ (funTyped_plain hO hft) fun E => ?_
+    · refine codeTy_of_typed happ (funTyped_plain hO hft) fun E => ?_
       rw [erase_plainTy]
       exact has_type_erase_isFn hO hTW hfn htot hht E
-    · simp only [Link.sig, hgT, Option.bind_some, funKinds, Option.map_some,
+    · simp only [Link.sig] at hk
+      split at hk
+      · cases hk
+      next hna =>
+      obtain ⟨hS, hArgs, -⟩ := hL (by simpa using hna)
+      simp only [hgT, Option.bind_some, funKinds, Option.map_some,
         Option.some.injEq, Prod.mk.injEq] at hk
       obtain ⟨rfl, -⟩ := hk
-      exact hrr ht vs (argOfs_plainTy hfn hpT (args_of_argT (args_of_has_fn hS hgt
-        (hArgs.elim (fun h T hT => .inl (h T hT)) (·.1)) hHas).2)) n r ha
+      exact hrr ht vs (argOfs_plainTy hfn hpT (args_of_argT (args_of_has_fn hS
+        (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs hHas).2)) n r ha
 
 theorem isFunArrow_of_curried {T : Ty} (h : isCurried T = true) : isFunArrow T = true := by
   cases T with
@@ -13505,7 +13510,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         have hht := (hit.2 f' tps T hfm θ ps b hmi hlen.1).2.1
         have hcd : CodeTy O R L g (interpAt R f' θ) := by
           rw [hw]
-          refine codeTy_of_typed hO hTW happ (funTyped_plain hO hft) fun E => ?_
+          refine codeTy_of_typed happ (funTyped_plain hO hft) fun E => ?_
           have hfn : isFnTy (tyAt (tps.zip θ) T) = true := by
             rw [← isFnTy_plainTy, Option.some.inj hxT]; rfl
           rw [erase_plainTy]
@@ -15464,12 +15469,12 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             obtain ⟨Na, hNa⟩ := hAsm g' hg
             exact ⟨Na, fun m hm => feval_boolA_true (hNa m hm)⟩
           obtain ⟨m0, hm0⟩ := hNt e he
-          exact hLS g' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLamC hInl
-              hRef hMerge hBase (fun _ _ => rfl) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
+          exact hLS g' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLamC.path hInl
+              hRef hMerge hBase (fun _ _ => rfl) hPS rfl (Pc := R.sorted) ⟨rfl, rfl⟩
               (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hGFs hTI hUp rfl hCgW hEnv (fun e he p hp => (hW e he p hp).toFalse) (keysIn_link hwkN)
               (qdOf_wf hO (dataOk_of_check (by
                 simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _)
-              1000 e (lamSub L g') (max m0 0) (le_max_right _ _) hNt hH
+              1000 [] e (lamSub L g') (max m0 0) (le_max_right _ _) hNt pathOk_nil hH
               ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m0 0) e _).ok hm0))) 4)
         (fun c E x v c' w ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ hc hw => by
           subst hE1

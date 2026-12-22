@@ -5365,7 +5365,7 @@ def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
   typedAsm R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g' ||
   (typings R ++ R.final).any fun e =>
     holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final)
-      (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L g')
+      (L.wg R) L.ω (Link.exs R) 1000 [] e (lamSub L g')
 
 /-- `guardOk` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
 conjunction, within `n` of them. -/

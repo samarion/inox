@@ -1048,7 +1048,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         exact .weaken (.iteOr hh (ih _ _ _ _ _ hc) (ih _ _ _ _ _ ha)) hs
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨⟨hs, hh⟩, hc⟩, hb⟩ := h
-        exact .weaken (.iteOrElse hh (ih _ _ _ _ hc) (ih _ _ _ _ hb)) hs
+        exact .weaken (.iteOrElse hh (ih _ _ _ _ _ hc) (ih _ _ _ _ _ hb)) hs
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨hs, ha⟩, hb⟩ := h
         exact .weaken (.notImpl (ih _ _ _ _ _ ha) (ih _ _ _ _ _ hb)) hs

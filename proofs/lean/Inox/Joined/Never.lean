@@ -9,48 +9,41 @@ import Inox.Joined.Truth
 A proposition of `neverIs` at `b` never evaluates to `b` (`neverIs_sound`), whatever the variables
 are: it is the other literal, or a connective, a binding, an assumption or a quantifier whose parts
 don't evaluate to what `b` needs. A universal quantifier over types that have values
-(`inhabited`) doesn't hold where its body never does. Where the functions are partial (`pf`) the
-instances that get stuck don't count, so that its body has to be a ground term that is false
-(`gfalse`).
+(`inhabited`) doesn't hold where its body never does, and, where functions are partial, the body
+can't get stuck (`neverStuck`), as the instances that do don't count there.
 -/
 
 namespace Inox.Joined
 
 open Inox.Semantics
 
-/-- Whether `e` is a ground term that evaluates to `false`. -/
-def gfalse (e : Expr) : Bool :=
-  match Inox.Simplified.geval 1000 e with
-  | some (.BoolV false) => true
-  | _ => false
-
-theorem gfalse_spec {e : Expr} (h : gfalse e = true) :
-    Inox.Simplified.geval 1000 e = some (.BoolV false) := by
-  unfold gfalse at h
-  split at h
-  · assumption
-  · cases h
+/-- Whether the body `e` of a quantifier over the parameters `ps` never gets stuck: a term of
+`noStuck` where the parameters have values, or a ground term that has a value. -/
+def neverStuck (cs : List Constructor) (ss : List ADTSort) (ps : List Param) (e : Expr) : Bool :=
+  Inox.Closures.noStuck (Inox.Closures.noInvCtor cs ss) (param_ids ps) 100 e ||
+    (Inox.Simplified.geval 1000 e).isSome
 
 /-- Whether the proposition or Boolean expression never evaluates to `b`, as found within `n` of
-its connectives, where no type argument binds type parameters. -/
-def neverIs (pf : Bool) (cs : List Constructor) (ss : List ADTSort) : Nat → Bool → Expr → Bool
+its connectives, where no type argument binds type parameters, and `tot` says that the functions
+are total. -/
+def neverIs (tot : Bool) (cs : List Constructor) (ss : List ADTSort) : Nat → Bool → Expr → Bool
   | 0, _, _ => false
   | n + 1, b, e => match e with
     | .BooleanLiteral c => c != b
-    | .Not a | .PropNot a => neverIs pf cs ss n (!b) a
-    | .Assume _ a | .PropAssume _ a | .Let _ _ a => neverIs pf cs ss n b a
-    | .IfExpr _ t f | .PropIf _ t f => neverIs pf cs ss n b t && neverIs pf cs ss n b f
+    | .Not a | .PropNot a => neverIs tot cs ss n (!b) a
+    | .Assume _ a | .PropAssume _ a | .Let _ _ a => neverIs tot cs ss n b a
+    | .IfExpr _ t f | .PropIf _ t f => neverIs tot cs ss n b t && neverIs tot cs ss n b f
     | .And es | .PropAnd es =>
-      if b then es.any (neverIs pf cs ss n true) else es.all (neverIs pf cs ss n false)
+      if b then es.any (neverIs tot cs ss n true) else es.all (neverIs tot cs ss n false)
     | .Or es | .PropOr es =>
-      if b then es.all (neverIs pf cs ss n true) else es.any (neverIs pf cs ss n false)
+      if b then es.all (neverIs tot cs ss n true) else es.any (neverIs tot cs ss n false)
     | .Implies l r | .PropImplies l r =>
-      if b then neverIs pf cs ss n false l && neverIs pf cs ss n true r
-      else neverIs pf cs ss n true l || neverIs pf cs ss n false r
+      if b then neverIs tot cs ss n false l && neverIs tot cs ss n true r
+      else neverIs tot cs ss n true l || neverIs tot cs ss n false r
     | .Forall ps body =>
       if b then (ps.all fun | .Param _ T => inhabited cs ss 100 T) &&
-        if pf then gfalse body else neverIs pf cs ss n true body
-      else neverIs pf cs ss n false body
+        (tot || neverStuck cs ss ps body) && neverIs tot cs ss n true body
+      else neverIs tot cs ss n false body
     | _ => false
 
 section
@@ -216,25 +209,43 @@ theorem ftruth_propImplies {l r : Expr} {b : Bool}
 
 end
 
+/-- An instance of the quantifier over `ps` of a body of `neverStuck` doesn't get stuck. -/
+theorem neverStuck_sound {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param} {e : Expr}
+    (h : neverStuck (pCs P) (pSs P) ps e = true) {vs : List Value} {bs : List Binding}
+    (hbs : bind_all (param_ids ps) vs = .Ok bs) (fuel : Int) (env : Env) :
+    finstance noGraph O P fuel env ps vs e ≠ .Stuck := by
+  obtain ⟨tys, vars⟩ := env
+  simp only [finstanceA, hbs]
+  unfold neverStuck at h
+  rcases Bool.or_eq_true _ _ ▸ h with h | h
+  · obtain ⟨fns, cs, ss, is, eqm, ft⟩ := P
+    exact Inox.Closures.noStuck_never
+      (fun c hc tps => Inox.Closures.construct_noinv' hO rfl hc) 100 _ e fuel _ h
+      (Inox.Closures.boundIn_params hbs _ _)
+  · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
+    rw [Inox.Simplified.geval_eval hO 1000 e hv]
+    exact fun h => by cases h
+
 /-- A proposition of `neverIs` at `b` never evaluates to `b`. -/
-theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
-    ∀ (n : Nat) (b : Bool) (e : Expr), neverIs (partialFns P) (pCs P) (pSs P) n b e = true →
+theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {tot : Bool}
+    (hT : tot = true → partialFns P = false) :
+    ∀ (n : Nat) (b : Bool) (e : Expr), neverIs tot (partialFns P) (pCs P) (pSs P) n b e = true →
       ∀ fuel vars, ftruth noGraph O P fuel (.Env [] vars) e ≠ .Ok b
   | 0, _, _, h => by simp [neverIs] at h
   | n + 1, b, e, h => by
     intro fuel vars hv
-    have ih := neverIs_sound hO hTW n
+    have ih := neverIs_sound hO hTW hT n
     have hA := Inox.FLocal.asmC_local (G := noGraph) (O := O) (P := P)
-    have all : ∀ {c : Bool} {es : List Expr}, es.all (neverIs (pCs P) (pSs P) n c) = true →
+    have all : ∀ {c : Bool} {es : List Expr}, es.all (neverIs tot (pCs P) (pSs P) n c) = true →
         ¬ ∃ e ∈ es, ftruth noGraph O P fuel (.Env [] vars) e = .Ok c := fun hn ⟨x, hx, hv⟩ =>
       ih _ x (List.all_eq_true.mp hn x hx) fuel vars hv
-    have any : ∀ {c : Bool} {es : List Expr}, es.any (neverIs (pCs P) (pSs P) n c) = true →
+    have any : ∀ {c : Bool} {es : List Expr}, es.any (neverIs tot (pCs P) (pSs P) n c) = true →
         ¬ ∀ e ∈ es, ftruth noGraph O P fuel (.Env [] vars) e = .Ok c := fun hn hv =>
       let ⟨x, hx, hn⟩ := List.any_eq_true.mp hn
       ih _ x hn fuel vars (hv x hx)
-    have imp : ∀ {l r : Expr}, (if b = true then neverIs (pCs P) (pSs P) n false l &&
-          neverIs (pCs P) (pSs P) n true r
-        else neverIs (pCs P) (pSs P) n true l || neverIs (pCs P) (pSs P) n false r) = true →
+    have imp : ∀ {l r : Expr}, (if b = true then neverIs tot (pCs P) (pSs P) n false l &&
+          neverIs tot (pCs P) (pSs P) n true r
+        else neverIs tot (pCs P) (pSs P) n true l || neverIs tot (pCs P) (pSs P) n false r) = true →
         ¬ ((b = true ∧ ftruth noGraph O P fuel (.Env [] vars) l = .Ok false) ∨
           (ftruth noGraph O P fuel (.Env [] vars) l = .Ok true ∧
             ftruth noGraph O P fuel (.Env [] vars) r = .Ok b)) := by
@@ -314,9 +325,13 @@ theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
         · cases hm
         · cases hm
       · simp only [↓reduceIte, Bool.and_eq_true] at h
-        obtain ⟨vs, hvs⟩ := inhabited_params hO hTW ps h.1
-        have hw := (Inox.FLocal.asmC_true_iff hO).1 hv vs fun _ => by
-          simpa only [capture] using hvs _
+        obtain ⟨vs, hvs⟩ := inhabited_params hO hTW ps h.1.1
+        have hw := (Inox.FLocal.asmC_true_iff hO).1 hv vs (fun _ => by
+          simpa only [capture] using hvs _)
+          fun hp ⟨bs, hbs⟩ ⟨k, hk⟩ => by
+            rcases Bool.or_eq_true _ _ ▸ h.1.2 with ht | hs
+            · rw [hT ht] at hp; cases hp
+            · exact neverStuck_sound hO hs hbs k _ hk
         have h2 := h.2
         split at h2
         · have hge : ∀ k env', feval noGraph O P k env' body = .Ok (.BoolV false) :=

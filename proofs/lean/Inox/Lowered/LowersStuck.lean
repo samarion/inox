@@ -1983,6 +1983,27 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       exact ⟨m, fun f hf => by
         simp only [peelK, peel, fevalA, feval_orA, bool_of_stuck (hm f hf)]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
+  case iteOrElse c b c' b' hh hc hb ihc ihb =>
+    intro Bf env env' hΓ hTy hρ fuel hfn hs
+    simp only [fevalA] at hs
+    have hbs := fun {r : Result Bool} (h : feval_boolA A noGraph O Ps fuel env c = r)
+      (hr : r ≠ .OutOfFuel) => bool_same (okAny hc Bf env env' hΓ hTy hρ fuel hfn)
+        (fun h => st_of (ihc Bf env env' hΓ hTy hρ fuel hfn h)) h hr
+    cases hb0 : feval_boolA A noGraph O Ps fuel env c with
+    | Ok cc =>
+      obtain ⟨m0, hm0⟩ := hbs hb0 (by simp)
+      simp only [hb0] at hs
+      cases cc
+      · simp only [Bool.false_eq_true, dite_false] at hs
+        obtain ⟨m1, hm1⟩ := st_of (ihb Bf env env' hΓ hTy (pathOk_ofNot hO hAle (eval_bool_ok hb0) hρ) fuel hfn hs)
+        exact ⟨max m0 m1, fun f hf => by
+          simp only [peelK, peel, fevalA, feval_orA, hm0 f (by omega),
+            Bool.false_eq_true, dite_false, bool_of_stuck (hm1 f (by omega))]⟩
+      · simp at hs
+    | Stuck =>
+      obtain ⟨m0, hm0⟩ := hbs hb0 (by simp)
+      exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, feval_orA, hm0 f hf]⟩
+    | OutOfFuel => simp only [hb0] at hs; cases hs
   case notImpl a b a' nb ha hb iha ihb =>
     intro Bf env env' hΓ hTy hρ fuel hfn hs
     have hs' := not_stuck_of hs (fun v hv => impl_bool hv)
@@ -2961,7 +2982,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy hρ fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
-  case lam ps b c k hl hvar hfreeA =>
+  case lam ps b c k hl args hvar hfreeA hok =>
     intro Bf env env' hΓ hTy hρ fuel hfn hs
     simp only [fevalA] at hs
     cases hs

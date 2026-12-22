@@ -3698,11 +3698,11 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihc := ihc.1
     replace ihb := ihb.1
-    intro Bf env env' hΓ hTy fuel hfn v hv
+    intro Bf env env' hΓ hTy hρ fuel hfn v hv
     simp only [fevalA] at hv
     split at hv
     · next c hc =>
-      obtain ⟨_, _, r1, Ne1, Ue1, e1⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hc)
+      obtain ⟨_, _, r1, Ne1, Ue1, e1⟩ := ihc Bf env env' hΓ hTy hρ fuel hfn _ (eval_bool_ok hc)
       rw [vr_bool r1] at e1
       cases c with
       | true =>
@@ -3716,7 +3716,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
       | false =>
         simp only [Bool.false_eq_true, dite_false] at hv
         obtain ⟨d, rfl⟩ := boolHead_bool hh hv
-        obtain ⟨_, _, r2, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hv
+        obtain ⟨_, _, r2, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy (pathOk_ofNot hO hAle (eval_bool_ok hc) hρ) fuel hfn _ hv
         rw [vr_bool r2] at e2
         refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
             fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩

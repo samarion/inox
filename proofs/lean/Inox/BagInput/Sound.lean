@@ -364,18 +364,6 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       simp [CSig.sig, hs] at h
     partialP := by simp only [InputRead.program, partialFns, htot]; cases Re.total <;> rfl }
 
-/-- The check leaves no lambda to the encoded input in total mode, so they terminate. -/
-theorem lamsTerminate_of_check {O : Oracle} {certificate : Logos.Sexp} {R0 Re : InputRead}
-    (h : check certificate R0 Re = true) : Re.LamsTerminate O := by
-  unfold check at h
-  split at h
-  · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_iff] at h
-    intro htot ρ ps b hm
-    rcases h.2 with h | h
-    · rw [h] at htot; cases htot
-    · rw [h] at hm; cases hm
-  · cases h
-
 /-- A solution of the input with bags gives one of the encoded input, where the check holds. -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
     (hTW0 : O.TypingWF R0.program) (hTW : O.TypingWF Re.program)
@@ -385,7 +373,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
   split at h
   · next L _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hnames⟩, hb⟩, hsig⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩, -⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hnames⟩, hb⟩, hsig⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
     have hB := base_of (O := O) hO hTW htot hnames hb hsig hext
     obtain ⟨hN, hP, hS, -, -, -, -, hW⟩ := bagsCheck_sound hb
     have hsig' := hsig
@@ -437,7 +425,7 @@ theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
   unfold check at h
   split at h
   · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-    exact h.1.1.1.2
+    exact h.1.1.2
   · cases h
 
 end

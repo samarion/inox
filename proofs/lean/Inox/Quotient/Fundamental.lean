@@ -30,6 +30,8 @@ abbrev typedA (env : Env) (ps : List Param) (xs : List Value) : Bool :=
 
 /-- What the rules of the check must satisfy. -/
 structure Rules.Ok : Prop where
+  /-- No function gets stuck: the instances of quantifiers that do wouldn't count. -/
+  total : partialFns P = false
   /-- The equivalence of a quotient holds of representations that can't be told apart. -/
   rept : ∀ {g θ T x y}, D.RepT g θ T → R D O P Rep Te T x y → RepR O P Rep g θ x y
   /-- Related type environments give type arguments the same types. -/
@@ -695,11 +697,11 @@ theorem truths_depth (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
       rcases asmD_node_inv hr with ⟨rfl, xs, hw, hx, m, hm⟩ | ⟨rfl, h⟩
       · obtain ⟨b1, b2, b3⟩ := hD.bnd (xs := xs) hB ht he
         exact (asmC_false_iff hO).2 ⟨xs, b1.1 hw, b2.symm.trans hx, inst (b3 fun _ => hx) hm⟩
-      · refine (asmC_true_iff hO).2 fun xs hx => ?_
+      · refine (asmC_true_iff hO).2 fun xs hx _ => ?_
         obtain ⟨b1, b2, b3⟩ := hD.bnd (xs := xs) hB ht he
         have hx' : O.WFC (typedQ P (.Env tys vs) ps xs) → typedA O P (.Env tys vs) ps xs = true :=
           fun hw => b2.trans (hx (b1.1 hw))
-        obtain ⟨m, hm⟩ := h xs hx'
+        obtain ⟨m, hm⟩ := h xs hx' fun hp => by simp [hD.total] at hp
         exact inst (b3 hx') hm
     · intro tys Γ p T tys' vs vs' r hj hT ht he hr
       obtain ⟨m, hm⟩ := asmD_node_as_inv hr
