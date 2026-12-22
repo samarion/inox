@@ -39,6 +39,11 @@ structure Rules.Ok : Prop where
   body : ∀ {f tys Ts U g tparams params ptypes r body}, D.Body f tys Ts U →
     lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) →
       Ts.length = params.length ∧ J D O P tys (params.zip Ts) body U
+  /-- The interpretations of the uninterpreted functions are checked: those that read the
+  representation of a quotient only pass it to functions with a law. -/
+  interp : ∀ {f θ Ts U g ts params body}, D.Int f θ Ts U →
+    lookup_interpretation (interps P) f θ = .Ok (.Interpretation g ts params body) →
+      Ts.length = params.length ∧ J D O P [] (params.zip Ts) body U ∧ Te [] []
   /-- A quantifier is over the same values in related environments, and these are of the types
   that the check gives to its parameters. -/
   bnd : ∀ {tys Γ ps Ts tys' vs vs' xs}, D.Bnd tys Γ ps Ts → Te tys tys' →
@@ -154,6 +159,45 @@ theorem call_ok {tys tys' : List TypeBinding} {f : Id} {tps : List Ty} {Ts : Lis
     ∃ w, Ev (fun m => fcall G' O P m f tps tys' vs') w ∧ R D O P Rep Te U v w :=
   let ⟨_, _, _, _, _, _, hf, hB⟩ := hs
   call_def hO hD hC hA ih hf hB (hD.bind ht) hv h
+
+include hD ih in
+/-- The uninterpreted functions have related results on related arguments. -/
+theorem interp_ok {tys tys' : List TypeBinding} {vars vars' : List Binding} {f : Id}
+    {tps : List Ty} {es : List Expr} {Ts : List ST} {U : ST} (hI : D.Int f (tag O tys tps) Ts U)
+    (ht : Te tys tys') (hl : es.length = Ts.length)
+    (he : ∀ p ∈ es.zip Ts, Val D O P Rep Te A G G' n (.Env tys vars) (.Env tys' vars') p.1 p.2) :
+    Val D O P Rep Te A G G' n (.Env tys vars) (.Env tys' vars') (.UninterpretedCall f tps es) U := by
+  intro v hv
+  have hg : erase_all (O.resolve_all tys tps) = erase_all (O.resolve_all tys' tps) := hD.tag ht
+  have hok := @Rules.Ok.interp _ _ _ _ _ hD f (tag O tys tps) Ts U
+  rw [fevalA] at hv
+  split at hv <;> try cases hv
+  next xs hxs =>
+  obtain ⟨ys, h1, r⟩ := valsL hl he hxs
+  split at hv
+  · cases hv
+  next hn =>
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  simp only [env_types] at hv
+  split at hv <;> try cases hv
+  next i hi =>
+  obtain ⟨g, ts, params, body⟩ := i
+  dsimp only at hv
+  split at hv <;> try cases hv
+  next bs hbs =>
+  obtain ⟨-, hj, ht0⟩ := hok hI hi
+  obtain ⟨bs', hbs', hE⟩ := (EnvR.nil (D := D) (O := O)
+    (P := .Program fs cs ss is eqm ft) (Rep := Rep) (Te := Te)).bind r hbs
+  rw [append_env_nil, append_env_nil, List.append_nil] at hE
+  obtain ⟨w, ⟨N, hN⟩, hw⟩ := (ih (by omega) hj ht0 hE).1 v hv
+  obtain ⟨M, hM⟩ := h1
+  refine ⟨w, ⟨max M (max 1 (N + 1)), fun m hm => ?_⟩, hw⟩
+  have e1 := hM m (by omega)
+  dsimp only at e1 ⊢
+  rw [fevalA, e1]
+  simp only [show ¬ m ≤ 0 by omega, dite_false, env_types, ← hg, hi, hbs']
+  exact hN (m - 1) (by omega)
 
 include ih in
 theorem apply_ok {f f' : Value} {Ts : List ST} {U : ST} {vs vs' : List Value} {v : Value}
@@ -541,6 +585,7 @@ theorem fund_step (hL : Laws O P Rep) (hT : Truths D O P Rep Te A G') :
     obtain ⟨ys, h2, r2⟩ := valsL hl (fun p m => (ihe p m he).1) hxs
     obtain ⟨w, h3, r⟩ := call_ok hO hD hC hA ih hs ht r2 hv
     exact ⟨w, h2.step2 h3 fun m e1 e2 => by rw [fevalA, e1]; exact e2, r⟩
+  | uninterp hI hl _ ihe => exact lf rfl (interp_ok hD ih hI ht hl fun p m => (ihe p m he).1)
   | setLit _ ihe => exact lf rfl (val_setLit hO hL fun e m => (ihe e m he).1)
   | setAdd _ _ iha ihb => exact lf rfl (val_setAdd hO hL (iha he).1 (ihb he).1)
   | setMem _ _ iha ihb => exact lf rfl (val_setMem hO hL (iha he).1 (ihb he).1)

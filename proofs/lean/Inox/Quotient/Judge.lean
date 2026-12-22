@@ -43,7 +43,8 @@ def ST.Truthy (T : ST) : Prop := T = .bool ∨ T = .prop
 (`F`) and as types (`FT`), the types of the representations of an equivalence (`RepT`), the types
 of the functions whose bodies are checked (`Body`) and of those that satisfy a law (`Law`), in the
 type environments of their bodies, the constructors that satisfy the law of an equivalence on their
-fields (`CLaw`), the types of the parameters of quantifiers (`Bnd`), the types whose extensional
+fields (`CLaw`), the types of the uninterpreted functions at resolved type arguments (`Int`), those
+of the parameters of quantifiers (`Bnd`), the types whose extensional
 equality can be asked (`Ext`), and those of the variables that closures and propositions capture
 (`Cap`). -/
 structure Rules where
@@ -53,9 +54,14 @@ structure Rules where
   Body : Id → List TypeBinding → List ST → ST → Prop
   Law : Id → List TypeBinding → List ST → ST → Prop
   CLaw : Id → List Ty → Id → List ST → Prop
+  Int : Id → List Ty → List ST → ST → Prop
   Bnd : List TypeBinding → List (Id × ST) → List Param → List ST → Prop
   Ext : ST → Prop
   Cap : ST → Prop
+
+/-- The interpretations of the uninterpreted functions of a program. -/
+def interps : Program → List Interpretation
+  | .Program _ _ _ is _ _ => is
 
 /-- The type of `x` in a context. -/
 def look : List (Id × ST) → Id → Option ST
@@ -171,6 +177,8 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
       (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ (.Application f es) U
   | call {Γ f tps es Ts U} : SigAt D P tys f tps Ts U → es.length = Ts.length →
       (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ (.FunctionInvocation f tps es) U
+  | uninterp {Γ f tps es Ts U} : D.Int f (tag O tys tps) Ts U → es.length = Ts.length →
+      (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ (.UninterpretedCall f tps es) U
   -- sets, bags and maps
   | setLit {Γ es t S} : (∀ e ∈ es, J tys Γ e (.sh S)) → J tys Γ (.FiniteSet es t) (.sh (.set S))
   | setAdd {Γ a b S} : J tys Γ a (.sh (.set S)) → J tys Γ b (.sh S) →

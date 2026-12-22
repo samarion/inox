@@ -16,9 +16,12 @@ functions of `A` respect the relation, and then the evaluation of the program wi
 the reads are of the chosen members and the calls of `A` are answered by their results, in the two
 directions (`calls_chosen`, `calls_actual`).
 
-`law` asks that a function has a result on related arguments when it has one on the others. A law
-that is only known where the precondition of the function holds of both isn't enough, as the
-chosen member may then violate a precondition that the actual one satisfies.
+What is asked of a function with a law is in two parts. `lawRel` is the law that Stainless proves:
+the results on related arguments are related where there is one on both. `lawDef` asks that the
+function has a result on the whole class or on no member of it, which Stainless doesn't check: a
+precondition may hold of one member and not of another. The derivation needs it, as the chosen
+member may violate a precondition that the actual one satisfies. `ctorRel` and `ctorDef` are the
+same for the constructors, of their invariants.
 -/
 
 namespace Inox.Quotient
@@ -214,20 +217,54 @@ def InvHolds (O : Oracle) (P : Program) (c : Id) (θ : List Ty) (xs : List Value
       ∃ tps tys m r, tag O tys tps = θ ∧ fcall noGraph O P m inv tps tys [.ADTV c θ xs] = .Ok r ∧
         (r = .BoolV true ∨ ∃ t e, r = .PropV t e)
 
+section
+variable (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
+  (Te : List TypeBinding → List TypeBinding → Prop)
+
+/-- The functions with a law have related results on related arguments, where they have a result on
+both. -/
+def LawRel : Prop :=
+  ∀ {f n m tps tys tps' tys' Ts U vs vs' v w g tparams params ptypes r body},
+    lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) →
+    D.Law f (bind_types tparams tps tys) Ts U →
+    Te (bind_types tparams tps tys) (bind_types tparams tps' tys') → RL D O P Rep Te Ts vs vs' →
+    fcall noGraph O P n f tps tys vs = .Ok v → fcall noGraph O P m f tps' tys' vs' = .Ok w →
+      R D O P Rep Te U v w
+
+/-- The functions with a law have a result on arguments when they have one on related arguments. -/
+def LawDef : Prop :=
+  ∀ {f n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body},
+    lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) →
+    D.Law f (bind_types tparams tps tys) Ts U →
+    Te (bind_types tparams tps tys) (bind_types tparams tps' tys') → RL D O P Rep Te Ts vs vs' →
+    fcall noGraph O P n f tps tys vs = .Ok v → ∃ m w, fcall noGraph O P m f tps' tys' vs' = .Ok w
+
+/-- The constructors with a law give representations of the same class, from related fields that
+both satisfy the invariant. -/
+def CtorRel : Prop :=
+  ∀ {c θ g Ts xs ys}, D.CLaw c θ g Ts → RL D O P Rep Te Ts xs ys → InvHolds O P c θ xs →
+    InvHolds O P c θ ys → RepR O P Rep g θ (.ADTV c θ xs) (.ADTV c θ ys)
+
+/-- The invariants of the constructors with a law hold of fields when they hold of related ones. -/
+def CtorDef : Prop :=
+  ∀ {c θ g Ts xs ys}, D.CLaw c θ g Ts → RL D O P Rep Te Ts xs ys → InvHolds O P c θ xs →
+    InvHolds O P c θ ys
+
+end
+
 /-- What is asked of a program whose functions `A` are answered by their results. -/
 structure Checked (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
     (Te : List TypeBinding → List TypeBinding → Prop) (A : Id → Option (List Ty)) : Prop where
   ok : D.Ok O P Rep Te
   refl : ∀ tys, Te tys tys
   eucl : ∀ {a b c}, Te a b → Te a c → Te b c
-  /-- The functions with a law have related results on related arguments, and have one when they
-  have one on the others. -/
-  law : ∀ f, Dir D O P Rep Te D.Law noGraph noGraph f
-  /-- The constructors with a law give representations of the same class, from related fields that
-  satisfy the invariant. -/
-  ctor : ∀ {c θ g Ts xs ys}, D.CLaw c θ g Ts → RL D O P Rep Te Ts xs ys → InvHolds O P c θ xs →
-    RepR O P Rep g θ (.ADTV c θ xs) (.ADTV c θ ys)
-  /-- Their invariants are answered. -/
+  /-- The laws that are proved of the functions and the constructors. -/
+  lawRel : LawRel D O P Rep Te
+  ctorRel : CtorRel D O P Rep Te
+  /-- The preconditions and the invariants hold of a whole class or of no member of it. -/
+  lawDef : LawDef D O P Rep Te
+  ctorDef : CtorDef D O P Rep Te
+  /-- The invariants of the constructors with a law are answered. -/
   inv : ∀ {c θ g Ts k s fs n tparams i eq}, D.CLaw c θ g Ts →
     lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
       lookup_sort (sorts P) s = .Ok (.Sort n tparams (some i) eq) →
@@ -268,9 +305,22 @@ section
 variable (hO : O.Sound) (hL : Laws O P Rep) (h : Checked D O P Rep Te A)
 include hO h
 
+/-- The functions with a law have related results on related arguments, and have one when they have
+one on the others. -/
+theorem Checked.law (f : Id) : Dir D O P Rep Te D.Law noGraph noGraph f := by
+  intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
+  obtain ⟨m, w, hw⟩ := h.lawDef hf hE ht hr hv
+  exact ⟨w, ⟨m, fun m' hm => (fcall_mono_all hO hm _ _ _ _).ok hw⟩, h.lawRel hf hE ht hr hv hw⟩
+
+omit hO in
+theorem Checked.ctor {c : Id} {θ : List Ty} {g : Id} {Ts : List ST} {xs ys : List Value}
+    (hc : D.CLaw c θ g Ts) (hr : RL D O P Rep Te Ts xs ys) (hi : InvHolds O P c θ xs) :
+    RepR O P Rep g θ (.ADTV c θ xs) (.ADTV c θ ys) :=
+  h.ctorRel hc hr hi (h.ctorDef hc hr hi)
+
 /-- The program relates with itself. -/
 theorem calls_self : Calls D O P Rep Te noGraph noGraph where
-  law := h.law
+  law := h.law hO
   body _ := .inr ⟨rfl, rfl⟩
   ctor := by
     intro c tps tys vars g Ts xs ys n v hc hr hv
