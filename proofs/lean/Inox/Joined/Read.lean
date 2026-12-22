@@ -251,6 +251,28 @@ def intOrBool : Ty → Bool
   | .IntegerType | .BooleanType => true
   | _ => false
 
+/-- The primitive types whose values Inox types as `OfTy` does: the integers, the Booleans, the
+reals, the bit-vectors of a positive width, the characters, the unit type, the floating-point
+numbers of a format of at least one exponent bit and two significand bits, the rounding modes and
+the strings. -/
+def basicTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .CharType | .UnitType | .RoundingModeType
+  | .StringType => true
+  | .BVType _ w => decide (0 < w)
+  | .FPType e s => decide (1 ≤ e ∧ 2 ≤ s)
+  | _ => false
+
+/-- The primitive types whose values are lowered to themselves: the integers, the Booleans, the
+reals, the strings and the unsigned bit-vectors of a positive width. -/
+def keptTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType => true
+  | .BVType false w => decide (0 < w)
+  | _ => false
+
+theorem basicTy_of_keptTy {T : Ty} (h : keptTy T = true) : basicTy T = true := by
+  cases T <;> simp_all [keptTy, basicTy]
+  case BVType s w => cases s <;> simp_all
+
 /-- A type of function values of integers and Booleans to function values of integers and
 Booleans to integers or Booleans. -/
 def isCurried : Ty → Bool
@@ -924,14 +946,33 @@ theorem plainSort_erase {cs : List Constructor} {ss : List ADTSort} {S : List Id
   simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at this
   exact Inox.Lowered.tyEq_eq _ _ _ (this.2 _ hf)
 
+/-- The names of `S` that remain where those that `ok` doesn't accept, given the ones that remain,
+are left out, at most `n` times. -/
+def filterFix (ok : List Id → Id → Bool) : Nat → List Id → List Id
+  | 0, S => S
+  | n + 1, S =>
+    let S' := S.filter (ok S)
+    if S'.length == S.length then S else filterFix ok n S'
+
+/-- `ok` accepts the names that `filterFix` leaves, after as many rounds as there are names. -/
+theorem filterFix_all {ok : List Id → Id → Bool} : ∀ {n : Nat} {S : List Id}, S.length < n →
+    (filterFix ok n S).all (ok (filterFix ok n S)) = true
+  | 0, _, h => by omega
+  | n + 1, S, h => by
+    unfold filterFix
+    dsimp only
+    split
+    · next he =>
+      exact List.all_eq_true.mpr (List.length_filter_eq_length_iff.mp (by simpa using he))
+    · next he =>
+      have := List.length_filter_le (ok S) S
+      exact filterFix_all (by simp only [beq_iff_eq] at he; omega)
+
 /-- The sorts of `S` that remain where those that `plainSort` doesn't hold of are left out, at
 most `n` times. -/
 def plainOf (cs : List Constructor) (ss : List ADTSort) (A : Id → List Ty) :
-    Nat → List Id → List Id
-  | 0, S => S
-  | n + 1, S =>
-    let S' := S.filter (plainSort cs ss S A)
-    if S'.length == S.length then S else plainOf cs ss A n S'
+    Nat → List Id → List Id :=
+  filterFix fun S => plainSort cs ss S A
 
 mutual
 /-- A type of a field of a datatype of `S` of Logos: the integers, the Booleans, a datatype of
@@ -2962,6 +3003,19 @@ theorem params_have_types_arg {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} (_h
     O.params_have_types (.Program fns cs ss is eqs ft) (.Env [] vars) xs ps = true :=
   hO.det (det_params_have_types_arg hO h hT)
 
+/-- `basicTy` is of `argTyOk`. -/
+theorem argTyOk_basicTy {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : basicTy T = true) : argTyOk cs ss T = true := by
+  cases T <;> simp_all [basicTy, argTyOk, argTyOk0]
+
+theorem baseTy_basicTy {T : Ty} (h : basicTy T = true) : baseTy T = T := by
+  cases T <;> simp_all [basicTy, baseTy]
+
+/-- The values of a primitive type are primitive. -/
+theorem isPrim_basicTy {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
+    (hT : basicTy T = true) (h : OfTy cs ss T v) : Inox.Encoded.IsPrim v = true := by
+  cases h <;> first | rfl | simp [basicTy] at hT
+
 theorem ofTy_tparam {O : Oracle} (hO : O.Sound) {P : Program} {vars : List Binding}
     {cs : List Constructor} {ss : List ADTSort} {r : Value} {a : Id}
     (h : O.has_type P (.Env [] vars) r (.TypeParameter a) = true) :
@@ -3423,13 +3477,29 @@ def fnFieldTy : Ty → Ty
 theorem erase_fnFieldTy (T : Ty) : erase (fnFieldTy T) = erase T := by
   cases T <;> simp only [fnFieldTy, erase_plainTy]
 
-/-- The types of function values, possibly refined, whose parameters have no refinements (of
-integers or Booleans, where they are dependent): under total functions, their typing gives the
-termination of their values at their erasure. -/
+mutual
+/-- The types whose values are of them as their shape says, whatever the program: those of
+primitive values, type parameters, and tuples, sets, bags and maps of such types. -/
+def detTy : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ => true
+  | .TupleType Ts => detTys Ts
+  | .SetType T | .BagType T => detTy T
+  | .MapType K V => detTy K && detTy V
+  | _ => false
+/-- `detTy` of each type. -/
+def detTys : List Ty → Bool
+  | [] => true
+  | T :: Ts => detTy T && detTys Ts
+end
+
+/-- The types of function values, possibly refined, whose parameters have no refinements (and are
+of `detTy`, where they are dependent): under total functions, their typing gives the termination
+of their values at their erasure. -/
 def totalFnTy : Ty → Bool
   | .RefinementType _ B _ => totalFnTy B
   | .FunctionType As _ => As.all fun A => tyEq 100 (erase A) A
-  | .PiType qs _ => (param_types qs).all intOrBool
+  | .PiType qs _ => detTys (param_types qs)
   | _ => false
 
 /-- The typing of Inox gives the function values of a field of the type `T` of a datatype, where
@@ -3767,11 +3837,11 @@ theorem erase_all_of_all : ∀ {As : List Ty}, (As.all fun A => tyEq 100 (erase 
 
 theorem totalFnTy_spec : ∀ {T : Ty}, totalFnTy T = true →
     (∃ As W, baseTy T = .FunctionType As W ∧ erase_all As = As) ∨
-      ∃ qs W, baseTy T = .PiType qs W ∧ ∀ A ∈ param_types qs, intOrBool A = true
+      ∃ qs W, baseTy T = .PiType qs W ∧ detTys (param_types qs) = true
   | .RefinementType _ B _, h => by
     simp only [totalFnTy] at h; simp only [baseTy]; exact totalFnTy_spec h
   | .FunctionType As W, h => .inl ⟨As, W, rfl, erase_all_of_all h⟩
-  | .PiType qs W, h => .inr ⟨qs, W, rfl, List.all_eq_true.mp h⟩
+  | .PiType qs W, h => .inr ⟨qs, W, rfl, h⟩
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h

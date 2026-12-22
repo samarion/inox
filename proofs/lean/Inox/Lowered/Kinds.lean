@@ -898,10 +898,10 @@ def LK.plain : LK → Bool
   | .fn _ _ | .fp _ _ | .rm | .tupd _ _ => false
   | _ => true
 
-/-- The kinds of the integers and of the Booleans, that `VK` takes as `VR`, whose primitive
-values are lowered to themselves. -/
+/-- The kinds of primitive values, that `VK` takes as `VR`, whose values are lowered to
+themselves: the integers, the Booleans, the reals, the bit-vectors and the strings. -/
 def LK.primLike : LK → Bool
-  | .int | .prim | .bool => true
+  | .int | .prim | .bool | .real | .bv _ _ | .str => true
   | _ => false
 
 mutual

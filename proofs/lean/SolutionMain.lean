@@ -124,7 +124,10 @@ def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.L
 /-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
 def diagnoseLinked (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
     (R : Inox.Joined.InputRead) : Option Report :=
-  let L := Inox.Joined.Link.choose certificate checked R r
+  let L0 := Inox.Joined.Link.choose certificate checked R r
+  let ds := Inox.Joined.diffDefsOf R r L0
+  let R := R.addDiffs ds
+  let L := L0.addDiffs ds
   (match firstFailing [
       ("the types of its function variables are not read", fun _ => R.funTysOk),
       ("the query has predicates", fun _ => plainCheck r),
