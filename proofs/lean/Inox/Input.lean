@@ -489,7 +489,7 @@ def fnOf : Ty → Ty → Ty
   | t, _ => t
 
 /-- What the environments that make the types of elements `Te` those of `T0` make of the type `t` of
-`FnTy` (`atTy_eq`). -/
+`FnsTy` (`atTy_eq`). -/
 def atTy (T0 : Nat → Ty) (Te : Types) : Ty → Ty
   | .RefinementType x t p =>
     (elemAt T0 Te (.RefinementType x t p)).getD (.RefinementType x (atTy T0 Te t) p)
@@ -504,7 +504,7 @@ def atTy (T0 : Nat → Ty) (Te : Types) : Ty → Ty
 termination_by t => sizeOf t
 
 /-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
-functions, of the types and the kinds `G` (`FnTy`). -/
+functions, of the types and the kinds `G` (`FnsTy`). -/
 def fnTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
     (G : List (Ty × Kind)) : Ty → Kind → Bool
   | t, k =>
@@ -527,7 +527,7 @@ def litKind : Ty → Kind → Bool
   | _, _ => true
 
 /-- Whether the types of quantified parameters that may hold functions, whose typing need not be
-determined in the input, are without refinements, of `FnTy`, and encoded, where the values of the
+determined in the input, are without refinements, of `FnsTy`, and encoded, where the values of the
 elements `own` of bags are of their types, and the types of functions `G` that they hold are of one
 kind each, whose results are of the kinds of literals where they are of their types (`litKind`). Functions then have values in the input where their encodings do. -/
 def fnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (Ty × Kind)) : Bool :=

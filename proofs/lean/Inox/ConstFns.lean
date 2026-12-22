@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FnApply
+import Inox.SortTyping
 import Inox.Joined.Admissible
 import Inox.Lowered.TypingOf
 
@@ -41,10 +42,6 @@ theorem param_ids_types : ∀ ps : List Param, (param_ids ps).length = (param_ty
 theorem erase_all_length : ∀ ts : List Ty, (erase_all ts).length = ts.length
   | [] => rfl
   | _ :: ts => by simp [erase_all, erase_all_length ts]
-
-theorem encTys_length : ∀ ts : List Ty, (encTys N ts).length = ts.length
-  | [] => rfl
-  | _ :: ts => by simp [encTys, encTys_length ts]
 
 theorem resolve_all_length (hO : O.Sound) (tys : List TypeBinding) :
     ∀ ts : List Ty, (O.resolve_all tys ts).length = ts.length

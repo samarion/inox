@@ -131,16 +131,16 @@ theorem has_type_ev (hT : O.Answered) {v w : Value} (h : equiv_value v w = true)
 /-- The type `t` of a parameter of a quantifier that may range over functions, and the kind of its
 values: a type of `ArgTy`, functions of such types and with such results, which may take and give
 functions themselves, or tuples of these. The types of functions in it are of `G`. -/
-inductive FnTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop) :
+inductive FnsTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop) :
     Ty → Kind → Prop where
-  | base {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (ho : BagsOf ok t) : FnTy S N Te ok G t k
+  | base {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (ho : BagsOf ok t) : FnsTy S N Te ok G t k
   | fn {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hg : G (.FunctionType ts u) (.fn ks k))
       (hc : S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks))
-      (hts : FnTy S N Te ok G (.TupleType ts) (.tuple ks)) (hu : FnTy S N Te ok G u k) :
-      FnTy S N Te ok G (.FunctionType ts u) (.fn ks k)
-  | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : FnTy S N Te ok G t k)
-      (hr : FnTy S N Te ok G (.TupleType ts) (.tuple ks)) :
-      FnTy S N Te ok G (.TupleType (t :: ts)) (.tuple (k :: ks))
+      (hts : FnsTy S N Te ok G (.TupleType ts) (.tuple ks)) (hu : FnsTy S N Te ok G u k) :
+      FnsTy S N Te ok G (.FunctionType ts u) (.fn ks k)
+  | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : FnsTy S N Te ok G t k)
+      (hr : FnsTy S N Te ok G (.TupleType ts) (.tuple ks)) :
+      FnsTy S N Te ok G (.TupleType (t :: ts)) (.tuple (k :: ks))
 
 /-- The values of the type `t` without refinements and those of what the encoder makes of it
 correspond, in any environments without type bindings, up to equivalence, where those of the encoded
@@ -291,10 +291,10 @@ theorem argTy_resolve (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {Te :
     rw [hO.resolve_all]
     simp only [erase_all, ih ht.1, h2]
 
-/-- What an environment makes of a type of `FnTy` without refinements has none. -/
+/-- What an environment makes of a type of `FnsTy` without refinements has none. -/
 theorem fnTy_erase (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
     {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {ok : Ty → Prop}
-    {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnTy S N Te ok G t k) (ht : erase t = t) :
+    {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnsTy S N Te ok G t k) (ht : erase t = t) :
     erase (O.resolve tys t) = O.resolve tys t := by
   have hO := hB.sound
   have e : ∀ ts, O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := fun ts => by
@@ -437,7 +437,7 @@ theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
       Inox.Equivalent.ev_tuple
         (show equiv_values (v2 :: vs2) (v' :: vs') = true by simp [e1, e2])⟩, hc⟩
 
-/-- The values of a type of `FnTy` without refinements and those of what the encoder makes of it
+/-- The values of a type of `FnsTy` without refinements and those of what the encoder makes of it
 correspond, where the encoded program admits the encodings of the functions of the types that it
 holds, and no others. -/
 theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Respects)
@@ -450,10 +450,10 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
         (Rel O P N R E T0 Ko S k) f f') {G : Ty → Kind → Prop} {t : Ty} {k : Kind}
-    (h : FnTy S N Te (fun A => ∀ i, Te i A → Owned O P N R T0 i) G t k)
-    (hp : ∀ t k, FnTy S N Te (fun A => ∀ i, Te i A → Owned O P N R T0 i) G t k → erase t = t →
+    (h : FnsTy S N Te (fun A => ∀ i, Te i A → Owned O P N R T0 i) G t k)
+    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → Owned O P N R T0 i) G t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
-    (hadm : ∀ ts u ks k, FnTy S N Te (fun A => ∀ i, Te i A → Owned O P N R T0 i) G
+    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → Owned O P N R T0 i) G
         (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
