@@ -15701,7 +15701,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           | none => rw [h] at harr; cases harr
           | some T0 => exact ⟨g0, T0, h⟩
         · cases harr
-      obtain ⟨_, _, -, hSpl, -⟩ := appTy_args hψ hψr hgt hwa hT0
+      obtain ⟨_, _, -, hSpl, -⟩ := appTy_args hψ hψr hgtc hwac hT0
       exact fkE_rel hO hTW hEC hSpl (hCanX bsX hlX) (hσX all bsX hga hlX)
         (fun v hv hlc => by
           obtain ⟨-, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF hLam
