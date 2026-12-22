@@ -181,21 +181,21 @@ mutual
 /-- The types whose open typings are open typings of the erased type: where functions are total, a
 function value that terminates on the arguments of refined types needn't on the other ones, so
 the parameters of function types are without refinements there. -/
-def argOk (total : Bool) : Ty → Prop
-  | .RefinementType _ B _ => argOk total B
-  | .TupleType Ts => argOks total Ts
+def domOk (total : Bool) : Ty → Prop
+  | .RefinementType _ B _ => domOk total B
+  | .TupleType Ts => domOks total Ts
   | .FunctionType As _ => total = true → erase_all As = As
   | .PiType _ _ => total = false
-  | .SigmaType ps U => argOkP total ps ∧ argOk total U
+  | .SigmaType ps U => domOkP total ps ∧ domOk total U
   | T => erase T = T
-/-- `argOk` of each type. -/
-def argOks (total : Bool) : List Ty → Prop
+/-- `domOk` of each type. -/
+def domOks (total : Bool) : List Ty → Prop
   | [] => True
-  | T :: Ts => argOk total T ∧ argOks total Ts
-/-- `argOk` of the type of each parameter. -/
-def argOkP (total : Bool) : List Param → Prop
+  | T :: Ts => domOk total T ∧ domOks total Ts
+/-- `domOk` of the type of each parameter. -/
+def domOkP (total : Bool) : List Param → Prop
   | [] => True
-  | .Param _ T :: ps => argOk total T ∧ argOkP total ps
+  | .Param _ T :: ps => domOk total T ∧ domOkP total ps
 end
 
 /-- Typings at an erased type don't read the variables of the environment. -/
@@ -255,24 +255,24 @@ theorem open_erased_env {T : Ty} (h : erase T = T) (E1 E2 : List Binding) {v : V
 
 mutual
 /-- An open typing at a type is an open typing at the erased type. -/
-theorem open_erase : ∀ (T : Ty), argOk (totalFns P) T → ∀ {E E' : List Binding} {v : Value},
+theorem open_erase : ∀ (T : Ty), domOk (totalFns P) T → ∀ {E E' : List Binding} {v : Value},
     openAns O (.has_type P (.Env [] E) v T) = true →
       openAns O (.has_type P (.Env [] E') v (erase T)) = true
   | .RefinementType x B p, hT, E, E', v, h => by
-    simp only [argOk] at hT
+    simp only [domOk] at hT
     have h := open_type hTW h
     simp only [Oracle.rhsWith, Bool.and_eq_true] at h
     simp only [erase]
     exact open_erase B hT h.1
   | .TupleType Ts, hT, E, E', v, h => by
-    simp only [argOk] at hT
+    simp only [domOk] at hT
     have h := open_type hTW h
     simp only [Oracle.rhsWith] at h
     cases v <;> simp only [Bool.false_eq_true] at h
     simp only [erase]
     exact open_of_rhs hTW (by simp only [Oracle.rhsWith]; exact open_erases Ts hT h)
   | .FunctionType As U, hT, E, E', v, h => by
-    simp only [argOk] at hT
+    simp only [domOk] at hT
     obtain ⟨qs, b, cenv, rfl, hq, hf, ht, ha⟩ := (rhs_fn hO _).1 (open_type hTW h)
     refine open_erased_env hO hTW (erase_erase _) E E' (open_of_rhs hTW ?_)
     simp only [erase]
@@ -297,7 +297,7 @@ theorem open_erase : ∀ (T : Ty), argOk (totalFns P) T → ∀ {E E' : List Bin
         erase (.FunctionType As U) by simp only [erase, erase_all_erase_all, erase_erase])]
       exact ha
   | .PiType ps U, hT, E, E', v, h => by
-    simp only [argOk] at hT
+    simp only [domOk] at hT
     obtain ⟨qs, b, cenv, rfl, hq, hf, ht, ha⟩ := (rhs_pi hO _).1 (open_type hTW h)
     refine open_erased_env hO hTW (erase_erase _) E E' (open_of_rhs hTW ?_)
     simp only [erase]
@@ -325,7 +325,7 @@ theorem open_erase : ∀ (T : Ty), argOk (totalFns P) T → ∀ {E E' : List Bin
         erase (.PiType ps U) by simp only [erase, erase_all_erase_params, erase_erase])]
       exact ha
   | .SigmaType ps U, hT, E, E', v, h => by
-    simp only [argOk] at hT
+    simp only [domOk] at hT
     have h := open_type hTW h
     simp only [Oracle.rhsWith] at h
     cases v <;> simp only [Bool.false_eq_true] at h
@@ -340,11 +340,11 @@ theorem open_erase : ∀ (T : Ty), argOk (totalFns P) T → ∀ {E E' : List Bin
   | .SetType _, hT, E, E', v, h | .BagType _, hT, E, E', v, h
   | .MapType _ _, hT, E, E', v, h | .ADTType _ _, hT, E, E', v, h
   | .PropType, hT, E, E', v, h => by
-    simp only [argOk] at hT
+    simp only [domOk] at hT
     rw [hT]
     exact open_erased_env hO hTW hT E E' h
 /-- `open_erase` position by position. -/
-theorem open_erases : ∀ (Ts : List Ty), argOks (totalFns P) Ts → ∀ {E E' : List Binding}
+theorem open_erases : ∀ (Ts : List Ty), domOks (totalFns P) Ts → ∀ {E E' : List Binding}
     {vs : List Value}, openAns O (.have_types P (.Env [] E) vs Ts) = true →
       openAns O (.have_types P (.Env [] E') vs (erase_all Ts)) = true
   | [], _, E, E', vs, h => by
@@ -352,7 +352,7 @@ theorem open_erases : ∀ (Ts : List Ty), argOks (totalFns P) Ts → ∀ {E E' :
     refine open_of_rhs hTW ?_
     cases vs <;> simp only [erase_all, Oracle.rhsWith] at h ⊢; exact h
   | T :: Ts, hT, E, E', vs, h => by
-    simp only [argOks] at hT
+    simp only [domOks] at hT
     have h := open_types hTW h
     refine open_of_rhs hTW ?_
     cases vs with
@@ -361,7 +361,7 @@ theorem open_erases : ∀ (Ts : List Ty), argOks (totalFns P) Ts → ∀ {E E' :
       simp only [erase_all, Oracle.rhsWith, Bool.and_eq_true] at h ⊢
       exact ⟨open_erase T hT.1 h.1, open_erases Ts hT.2 h.2⟩
 /-- `open_erase` of the components of a dependent tuple. -/
-theorem open_eraseS : ∀ (ps : List Param) (U : Ty), argOkP (totalFns P) ps →
+theorem open_eraseS : ∀ (ps : List Param) (U : Ty), domOkP (totalFns P) ps →
     (∀ E E' v, openAns O (.has_type P (.Env [] E) v U) = true →
       openAns O (.has_type P (.Env [] E') v (erase U)) = true) →
     ∀ {E E' : List Binding} {vs : List Value},
@@ -375,7 +375,7 @@ theorem open_eraseS : ∀ (ps : List Param) (U : Ty), argOkP (totalFns P) ps →
         Bool.and_eq_true] at h ⊢
     exact ⟨hU _ _ _ h, open_of_rhs hTW (by simp only [Oracle.rhsWith])⟩
   | .Param x T :: ps, U, hT, hU, E, E', vs, h => by
-    simp only [argOkP] at hT
+    simp only [domOkP] at hT
     have h := open_sigma hTW h
     refine open_of_rhs hTW ?_
     cases vs with
@@ -386,7 +386,7 @@ theorem open_eraseS : ∀ (ps : List Param) (U : Ty), argOkP (totalFns P) ps →
 end
 
 /-- `open_erase` of the arguments of a dependent function. -/
-theorem open_eraseP : ∀ (ps : List Param), argOkP (totalFns P) ps →
+theorem open_eraseP : ∀ (ps : List Param), domOkP (totalFns P) ps →
     ∀ {E E' : List Binding} {vs : List Value},
     openAns O (.params_have_types P (.Env [] E) vs ps) = true →
       openAns O (.have_types P (.Env [] E') vs (erase_params ps)) = true
@@ -395,7 +395,7 @@ theorem open_eraseP : ∀ (ps : List Param), argOkP (totalFns P) ps →
     refine open_of_rhs hTW ?_
     cases vs <;> simp only [erase_params, Oracle.rhsWith] at h ⊢; exact h
   | .Param x T :: ps, hT, E, E', vs, h => by
-    simp only [argOkP] at hT
+    simp only [domOkP] at hT
     have h := open_params hTW h
     refine open_of_rhs hTW ?_
     cases vs with
