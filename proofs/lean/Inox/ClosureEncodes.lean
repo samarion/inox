@@ -31,6 +31,31 @@ theorem caps_tuple {O : Oracle} {P : Program} {N : Names} {R : Nat → Value →
     obtain ⟨vs, vs', hrs, hvs, hvs'⟩ := caps_tuple Γ0 fun q hq => h q (List.mem_cons_of_mem _ hq)
     exact ⟨v :: vs, v' :: vs', .tupleCons hr hrs, by simp [hv, hvs], by simp [hv', hvs']⟩
 
+/-- A closure of a lambda that encodes to `.Lambda ps' body'` (an `Encodes` derivation at any `Te`,
+`Γ`, `cl` and `u`) relates to the closure of the encoding, given related type bindings, the typing
+of the arguments that `Rel.closure` asks, and values of the captured variables that relate at the
+kinds that `Γ` gives them. -/
+theorem lambda_closure_rel {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+    {Te : Nat → Ty → Prop} {cl u : Bool} {Γ : Id → Option Kind} {ps ps' : List Param}
+    {body body' : Expr} {ks : List Kind} {k : Kind}
+    (he : Encodes N S Te cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u)
+    {tys tys' : List TypeBinding} {vars vars' : List Binding} (hTy : TysAt O N Te T0 tys tys')
+    (hArg : S.cmpArgs ks = true →
+      ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks))
+    (hcap : ∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps body) = true →
+      ∃ v v', lookup_var vars x = .Ok v ∧ lookup_var vars' x = .Ok v' ∧
+        Rel O P N R E T0 Ko S kx v v') :
+    Rel O P N R E T0 Ko S (.fn ks k) (.ClosureV ps body (.Env tys vars))
+      (.ClosureV ps' body' (.Env tys' vars')) := by
+  cases he with
+  | primOp hp => cases hp
+  | lambda hub hcb Γ0 hΓ hfree _ hp hbody hps hnb _ =>
+    obtain ⟨vs, vs', hr, hv, hv'⟩ := caps_tuple (vars := vars) (vars' := vars') Γ0 fun p hp' =>
+      hcap p.1 p.2 (hΓ p hp') (hfree p hp')
+    exact .closure (fun h => hub (.inl h)) (fun h => hcb (.inl h)) Γ0 hp hTy hbody hr hv hv'
+      hps hnb hArg
+
 section Main
 variable {N : Names} {S : Sig} {Te : Nat → Ty → Prop} {K : EncCfg} {fs : List FunDef}
   {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality}
