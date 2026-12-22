@@ -146,6 +146,49 @@ theorem foSorts_fields (cs : List Constructor) (ss : List ADTSort) :
   · next h => exact List.all_eq_true.mp h s (by simpa [h] using hs)
   · next h => simp [h] at hs
 
+mutual
+/-- Types without refinements whose values hold no functions, given the sorts `E` whose fields are
+of such types, so that their values can be compared: related values of other types may list the
+functions of a set in another order, on which the results of comparisons depend. -/
+def compTy (E : List Id) : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .TypeParameter _ => true
+  | .TupleType Ts => compTys E Ts
+  | .SetType T | .BagType T => compTy E T
+  | .MapType K W => compTy E K && compTy E W
+  | .ADTType s tps => decide (s ∈ E) && compTys E tps
+  | _ => false
+
+def compTys (E : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => compTy E T && compTys E Ts
+end
+
+/-- The fields of every constructor of the sort `s` are of `compTy` types, given the sorts `E`. -/
+def sortFieldsComp (cs : List Constructor) (E : List Id) (s : Id) : Bool :=
+  cs.all fun
+    | .Constructor _ s' fs => s' != s || compTys E (erase_all (param_types fs))
+
+/-- Removes, `k` times, the sorts of `E` whose fields are not of `compTy` types given `E`. -/
+def compSortsIter (cs : List Constructor) : Nat → List Id → List Id
+  | 0, E => E
+  | k + 1, E => compSortsIter cs k (E.filter (sortFieldsComp cs E))
+
+/-- Sorts whose fields are of `compTy` types given these sorts: the greatest such set, computed
+from all sorts, and checked. -/
+def compSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
+    let E := compSortsIter cs (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
+    if E.all (sortFieldsComp cs E) then E else []
+
+theorem compSorts_fields (cs : List Constructor) (ss : List ADTSort) :
+    ∀ s ∈ compSorts cs ss, sortFieldsComp cs (compSorts cs ss) s = true := by
+  intro s hs
+  unfold compSorts at hs ⊢
+  dsimp only at hs ⊢
+  split
+  · next h => exact List.all_eq_true.mp h s (by simpa [h] using hs)
+  · next h => simp [h] at hs
+
 /-- The elements of a set of the type of elements `T`, as the semantics keeps them: of a stored
 type of the erasure of `T`, and of distinct elements that equality compares as values. -/
 noncomputable def storedOk (T t : Ty) (xs : List Value) : Bool :=
@@ -498,7 +541,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     if isTy .BooleanType (tcE cs ss GT σ Γ a) && isTy .BooleanType (tcE cs ss GT σ Γ b) then
       some .BooleanType else none
   | .Equals a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some T, some U => if ebeq U T then some .BooleanType else none
+    | some T, some U => if ebeq U T && compTy (compSorts cs ss) T then some .BooleanType else none
     | _, _ => none
   | .Not a => match tcE cs ss GT σ Γ a with
     | some .BooleanType => some .BooleanType
@@ -539,53 +582,56 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | some (.SetType T), some U => if ebeq U T then some (.SetType T) else none
     | _, _ => none
   | .ElementOfSet a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some U, some (.SetType T) => if ebeq U T then some .BooleanType else none
+    | some U, some (.SetType T) => if ebeq U T && compTy (compSorts cs ss) T then some .BooleanType else none
     | _, _ => none
   | .SubsetOf a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.SetType T), some (.SetType U) =>
-      if ebeq U T then some .BooleanType else none
+      if ebeq U T && compTy (compSorts cs ss) T then some .BooleanType else none
     | _, _ => none
-  | .SetIntersection a b | .SetUnion a b | .SetDifference a b =>
+  | .SetIntersection a b | .SetDifference a b =>
+    match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
+    | some (.SetType T), some (.SetType U) =>
+      if ebeq U T && compTy (compSorts cs ss) T then some (.SetType T) else none
+    | _, _ => none
+  | .SetUnion a b =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.SetType T), some (.SetType U) =>
       if ebeq U T then some (.SetType T) else none
     | _, _ => none
   | .FiniteBag es base =>
     let T := erase (esubst (fun x => σ.lookup x) base)
-    if tcP cs ss GT σ Γ T .IntegerType es then some (.BagType T) else none
+    if tcP cs ss GT σ Γ T .IntegerType es && compTy (compSorts cs ss) T then some (.BagType T) else none
   | .BagAdd a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some (.BagType T), some U => if ebeq U T then some (.BagType T) else none
+    | some (.BagType T), some U => if ebeq U T && compTy (compSorts cs ss) T then some (.BagType T) else none
     | _, _ => none
   | .MultiplicityInBag a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some U, some (.BagType T) => if ebeq U T then some .IntegerType else none
+    | some U, some (.BagType T) => if ebeq U T && compTy (compSorts cs ss) T then some .IntegerType else none
     | _, _ => none
   | .BagIntersection a b | .BagUnion a b | .BagDifference a b =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.BagType T), some (.BagType U) =>
-      if ebeq U T then some (.BagType T) else none
+      if ebeq U T && compTy (compSorts cs ss) T then some (.BagType T) else none
     | _, _ => none
   | .FiniteMap es d kt vt =>
     let K := erase (esubst (fun x => σ.lookup x) kt)
     let V := erase (esubst (fun x => σ.lookup x) vt)
     match tcE cs ss GT σ Γ d with
-    | some V' => if tcP cs ss GT σ Γ K V es && ebeq V' V then
+    | some V' => if tcP cs ss GT σ Γ K V es && ebeq V' V && compTy (compSorts cs ss) K then
         some (.MapType K V) else none
     | none => none
   | .MapApply a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some (.MapType K V), some K' => if ebeq K' K then some V else none
+    | some (.MapType K V), some K' => if ebeq K' K && compTy (compSorts cs ss) K then some V else none
     | _, _ => none
   | .MapUpdated a b c =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b, tcE cs ss GT σ Γ c with
     | some (.MapType K V), some K', some V' =>
-      if ebeq K' K && ebeq V' V then some (.MapType K V)
+      if ebeq K' K && ebeq V' V && compTy (compSorts cs ss) K then some (.MapType K V)
       else none
     | _, _, _ => none
   | .MapMerge a b c =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b, tcE cs ss GT σ Γ c with
     | some (.SetType K0), some (.MapType K V), some (.MapType K2 V2) =>
-      -- the entries of the result follow the order of the elements of the set, which related maps
-      -- may only change at first-order keys
-      if ebeq K0 K && ebeq K2 K && ebeq V2 V && foTy ss (foSorts cs ss) K
+      if ebeq K0 K && ebeq K2 K && ebeq V2 V && compTy (compSorts cs ss) K
       then some (.MapType K V) else none
     | _, _, _ => none
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
@@ -813,7 +859,7 @@ def CmpTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
 
 /-- Values without closures that the equality finds the same. -/
 def CE (x y : Value) : Prop :=
-  canonD x = canonD y ∧ has_closure x = false ∧ has_closure y = false
+  canonD x = canonD y ∧ contains_function x = false ∧ contains_function y = false
 
 /-- The elements `xs` and `ys` of two sets are matched, each with one of the other: at the same
 position of `as` and `bs`, or as values without closures that the equality finds the same. -/

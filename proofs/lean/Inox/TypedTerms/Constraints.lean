@@ -104,10 +104,13 @@ theorem subset_self {ys : List Value} (hv : ∀ v ∈ ys, SelfEq O P v) : ∀ {x
     rw [hO.subset] at h
     dsimp only at h
     have hx := hs x List.mem_cons_self
-    rcases both_eq_ok.mp h with ⟨rfl, -⟩ | ⟨-, hc | ho⟩
-    · rfl
-    · cases set_contains_self hO (hv x hx) hx n false hc
-    · cases subset_self hv (fun u hu => hs u (List.mem_cons_of_mem _ hu)) n false ho
+    split at h
+    · next s hc =>
+      have := set_contains_self hO (hv x hx) hx n s hc
+      subst this
+      exact subset_self hv (fun u hu => hs u (List.mem_cons_of_mem _ hu)) n r h
+    · cases h
+    · cases h
 
 theorem map_get_of {k d a : Value} {n : Int} : ∀ {es : List MapEntry},
     O.map_get P n es k d = .Ok a → a = d ∨ ∃ k', .MapEntry k' a ∈ es

@@ -607,10 +607,10 @@ theorem set_contains_ints {O : Oracle} (hO : O.Sound) {Q : Program} {m : Int} :
       simp [hij', hne, set_contains_ints hO is i]
 
 /-- Integers have no closures. -/
-theorem without_closures_ints (is : List Int) :
-    without_closures (is.map Value.IntV) = is.map Value.IntV :=
-  without_closures_eq fun x hx => by
-    obtain ⟨i, -, rfl⟩ := List.mem_map.mp hx; simp [has_closure]
+theorem without_functions_ints (is : List Int) :
+    without_functions (is.map Value.IntV) = is.map Value.IntV :=
+  without_functions_eq fun x hx => by
+    obtain ⟨i, -, rfl⟩ := List.mem_map.mp hx; simp [contains_function]
 
 /-- Inserting an integer into a list of integers produces a list with the union of elements. -/
 theorem set_insert_ints {O : Oracle} (hO : O.Sound) (is : List Int) (i : Int) :
@@ -618,11 +618,11 @@ theorem set_insert_ints {O : Oracle} (hO : O.Sound) (is : List Int) (i : Int) :
       ∀ Q m, set_insert O Q m (is.map Value.IntV) (.IntV i) = .Ok (ks.map Value.IntV) := by
   by_cases hi : i ∈ is
   · refine ⟨is, fun k => ⟨.inr, fun hk => hk.elim (fun h => h ▸ hi) id⟩, fun Q m => ?_⟩
-    simp only [set_insert, has_closure, reduceCtorEq, dite_false, without_closures_ints,
+    simp only [set_insert, contains_function, reduceCtorEq, dite_false, without_functions_ints,
       set_contains_ints hO is i, hi,
       decide_true, dite_true]
   · refine ⟨i :: is, fun _ => List.mem_cons, fun Q m => ?_⟩
-    simp only [set_insert, has_closure, dite_false, without_closures_ints,
+    simp only [set_insert, contains_function, dite_false, without_functions_ints,
       set_contains_ints hO is i, hi,
       decide_false, Bool.false_eq_true, dite_false, List.map_cons]
 

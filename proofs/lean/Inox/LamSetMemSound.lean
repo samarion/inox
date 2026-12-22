@@ -44,7 +44,7 @@ theorem lamSet_spec_some {A G O P n bs} {ls : List (Id × Expr)} :
       obtain ⟨base, hb⟩ := ih hs
       refine ⟨base, ?_⟩
       rw [fevalA, feval_setA, hb]
-      simp [fevalA, set_insert, has_closure, set_elems, set_with, intClo]
+      simp [fevalA, set_insert, contains_function, set_elems, set_with, intClo]
     · cases h
 
 theorem ext_member_of_mem {O : Oracle} {P : Program} {xs : List Value} {a x : Value}

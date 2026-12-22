@@ -46,11 +46,11 @@ include hR
 theorem er2_set_insert {xs ys : List Value} {v w : Value} (hl : HL O P xs ys)
     (hv : HV O P v w) :
     ER2 (HL O P) (set_insert O P n xs v) (fun m => set_insert O P m ys w) := by
-  simp only [set_insert_bnd, hv_has_closure v hv]
-  by_cases hc : has_closure v = true
+  simp only [set_insert_bnd, hv_contains_function v hv]
+  by_cases hc : contains_function v = true
   · simp only [hc, dite_true]; exact er2_const (HL.cons hv hl)
   · simp only [hc]
-    refine er2_eq_bnd (hR.set_contains _ _ v w (hl_without_closures hl) hv) fun b => ?_
+    refine er2_eq_bnd (hR.set_contains _ _ v w (hl_without_functions hl) hv) fun b => ?_
     by_cases hb : b = true
     · simp only [hb, dite_true]; exact er2_const hl
     · simp only [hb]; exact er2_const (HL.cons hv hl)

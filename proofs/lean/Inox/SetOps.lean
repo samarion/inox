@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Both
+import Inox.Semantics
 
 /-!
 # Membership and inclusion in terms of the comparisons of the elements
@@ -48,16 +48,35 @@ theorem contains_false_of {v : Value} : ∀ {xs : List Value},
     simp only [Bool.false_eq_true, dite_false]
     exact contains_false_of fun y hy => h y (.tail _ hy)
 
-/-- Inclusion holds where each element is in the other set, and doesn't where one isn't. -/
-theorem subset_iff {ys : List Value} : ∀ {xs : List Value} {r : Bool}, O.subset P n xs ys = .Ok r ↔
+/-- What inclusion says of the elements: all are in the other set, or one isn't. -/
+theorem subset_cases {ys : List Value} : ∀ {xs : List Value} {r : Bool}, O.subset P n xs ys = .Ok r →
     r = true ∧ (∀ x ∈ xs, O.set_contains P n ys x = .Ok true) ∨
       r = false ∧ ∃ x ∈ xs, O.set_contains P n ys x = .Ok false
-  | [], r => by rw [hO.subset]; cases r <;> simp
-  | x :: xs, r => by
+  | [], r, h => by rw [hO.subset] at h; cases h; simp
+  | x :: xs, r, h => by
+    rw [hO.subset] at h; dsimp only at h
+    split at h
+    · rename_i b hb
+      by_cases hbt : b = true
+      · subst hbt
+        rw [dite_eq_left rfl] at h
+        rcases subset_cases h with ⟨hr, h⟩ | ⟨hr, y, hy, h⟩
+        · exact .inl ⟨hr, List.forall_mem_cons.mpr ⟨hb, h⟩⟩
+        · exact .inr ⟨hr, y, .tail _ hy, h⟩
+      · rw [dite_eq_right hbt] at h; cases h
+        exact .inr ⟨rfl, x, .head _, by rw [hb, Bool.eq_false_iff.mpr hbt]⟩
+    · cases h
+    · cases h
+
+/-- Inclusion has a result where the membership of every element has one. -/
+theorem subset_of_ok {ys : List Value} : ∀ {xs : List Value},
+    (∀ x ∈ xs, ∃ b, O.set_contains P n ys x = .Ok b) →
+      O.subset P n xs ys = .Ok (decide (∀ x ∈ xs, O.set_contains P n ys x = .Ok true))
+  | [], _ => by rw [hO.subset]; simp
+  | x :: xs, h => by
+    obtain ⟨⟨b, hb⟩, h⟩ := List.forall_mem_cons.mp h
     rw [hO.subset]; dsimp only
-    rw [both_eq_ok, subset_iff, subset_iff]
-    rw [List.forall_mem_cons]
-    cases r <;> simp
+    cases b <;> simp [hb, subset_of_ok h]
 
 omit hO in
 /-- Keeping the elements of a set that are, or are not, in another. -/

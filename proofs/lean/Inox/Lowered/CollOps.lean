@@ -53,7 +53,7 @@ end EqOn
 
 /-- `R` relates values without closures, which sets keep without comparing them. -/
 def NoClo (R : Value → Value → Prop) : Prop :=
-  ∀ {a a' : Value}, R a a' → has_closure a = false ∧ has_closure a' = false
+  ∀ {a a' : Value}, R a a' → contains_function a = false ∧ contains_function a' = false
 
 open Classical in
 /-- Whether a value is in a list whose elements the equality compares with it. -/
@@ -142,9 +142,9 @@ theorem set_insert_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (n : Int) : ∃ ys', set_insert O P n xs' v' = .Ok ys' ∧ Pm R ys ys' := by
   unfold set_insert at h ⊢
   rw [dite_eq_right (by simp [(hn hv).1]),
-    without_closures_eq fun x hx' => let ⟨_, _, r⟩ := hx.1 x hx'; (hn r).1] at h
+    without_functions_eq fun x hx' => let ⟨_, _, r⟩ := hx.1 x hx'; (hn r).1] at h
   rw [dite_eq_right (by simp [(hn hv).2]),
-    without_closures_eq fun x hx' => let ⟨_, _, r⟩ := hx.2 x hx'; (hn r).2]
+    without_functions_eq fun x hx' => let ⟨_, _, r⟩ := hx.2 x hx'; (hn r).2]
   split at h
   · next b hb =>
     rw [set_contains_pm hO hq hv hx hb n]
@@ -187,7 +187,7 @@ theorem insert_all_setOf {O : Oracle} (hO : O.Sound) {P : Program} :
           · simp only [dite_eq_left hbt, Result.Ok.injEq] at hys
             subst hys hbt
             obtain ⟨y, hy, he⟩ := contains_true hO hb
-            exact ⟨fun _ h => h, fun _ h => .inr h, .inr ⟨y, (mem_without_closures.mp hy).1, he⟩⟩
+            exact ⟨fun _ h => h, fun _ h => .inr h, .inr ⟨y, (mem_without_functions.mp hy).1, he⟩⟩
           · simp only [dite_eq_right hbt, Result.Ok.injEq] at hys
             subst hys
             exact ⟨fun _ h => .tail _ h, fun _ h => List.mem_cons.mp h, .inl (.head _)⟩
@@ -217,18 +217,18 @@ theorem insert_all_ok {O : Oracle} (hO : O.Sound) {P : Program} {L : List Value}
       ∃ zs, set_insert_all O P fuel xs vs = .Ok zs
   | [], xs, _, _ => ⟨xs, by unfold set_insert_all; rfl⟩
   | v :: vs, xs, hv, hx => by
-    have hc := contains_ok hO (v := v) (xs := without_closures xs) (P := P)
-      (fun x hm => hL x (hx x (mem_without_closures.mp hm).1) v (hv v (.head _)))
+    have hc := contains_ok hO (v := v) (xs := without_functions xs) (P := P)
+      (fun x hm => hL x (hx x (mem_without_functions.mp hm).1) v (hv v (.head _)))
     have hy : ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, y ∈ L := by
       unfold set_insert
-      by_cases hcl : has_closure v = true
+      by_cases hcl : contains_function v = true
       · rw [dite_eq_left hcl]
         refine ⟨v :: xs, rfl, fun y hy => ?_⟩
         rcases List.mem_cons.mp hy with rfl | hy
         · exact hv _ (.head _)
         · exact hx y hy
       rw [dite_eq_right hcl, hc]
-      by_cases hin : ∃ x ∈ without_closures xs, O.value_eq P fuel x v = .Ok true
+      by_cases hin : ∃ x ∈ without_functions xs, O.value_eq P fuel x v = .Ok true
       · simp only [hin, decide_true, dite_true]
         exact ⟨xs, rfl, hx⟩
       · simp only [hin, decide_false, Bool.false_eq_true, dite_false]
@@ -384,17 +384,38 @@ theorem subset_ok {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value}
   | [], _ => by rw [hO.subset]; simp
   | x :: xs, h => by
     rw [hO.subset]
-    simp only [h x (.head _), subset_ok hO (fun y hy => h y (.tail _ hy)), both_ok,
-      List.all_cons]
+    simp only [h x (.head _)]
+    cases hfx : f x
+    · simp [hfx]
+    · simp only [dite_true]
+      rw [subset_ok hO (fun y hy => h y (.tail _ hy))]
+      simp [hfx]
 
 /-- What a set whose elements are, or are not, all in another says of these elements. -/
-theorem subset_inv {O : Oracle} (hO : O.Sound) {P : Program} {ys xs : List Value} {r : Bool}
-    (h : O.subset P fuel xs ys = .Ok r) :
-    if r then ∀ x ∈ xs, O.set_contains P fuel ys x = .Ok true
-    else ∃ x ∈ xs, O.set_contains P fuel ys x = .Ok false := by
-  rcases (subset_iff hO.toSoundRest).mp h with ⟨rfl, hc⟩ | ⟨rfl, hc⟩
-  · exact hc
-  · simpa using hc
+theorem subset_inv {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value} :
+    ∀ {xs : List Value} {r : Bool}, O.subset P fuel xs ys = .Ok r →
+      if r then ∀ x ∈ xs, O.set_contains P fuel ys x = .Ok true
+      else ∃ x ∈ xs, O.set_contains P fuel ys x = .Ok false
+  | [], r, h => by rw [hO.subset] at h; cases h; simp
+  | x :: xs, r, h => by
+    rw [hO.subset] at h
+    simp only [] at h
+    split at h
+    · next b hb =>
+      cases b
+      · simp only [Bool.false_eq_true, dite_false] at h
+        cases h
+        exact ⟨x, .head _, hb⟩
+      · simp only [dite_true] at h
+        have ih := subset_inv hO h
+        cases r
+        · obtain ⟨y, hy, e⟩ := ih
+          exact ⟨y, .tail _ hy, e⟩
+        · intro y hy
+          rcases List.mem_cons.mp hy with rfl | hy
+          · exact hb
+          · exact ih y hy
+    all_goals cases h
 
 open Classical in
 /-- Whether the elements of a set are all in another is, where the input has a result, whether what
@@ -724,12 +745,12 @@ variable {K : CMap} {C : Codes} {CT : DCodes} {E : Id → Bool} {O : Oracle} {Ps
   {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
 
 /-- First-order values have no closures. -/
-theorem foV_noClo {v : Value} (h : FoV v) : has_closure v = false := by
+theorem foV_noClo {v : Value} (h : FoV v) : contains_function v = false := by
   induction h with
   | @prim v h => cases v <;> first | rfl | simp [IsPrim] at h
-  | tuple _ ih | adt _ ih | set _ ih => simp only [has_closure]; exact any_no_closure_iff.mpr ih
+  | tuple _ ih | adt _ ih | set _ ih => simp only [contains_function]; exact any_no_closure_iff.mpr ih
   | map _ _ _ ihd ihk ihw =>
-    simp only [has_closure, Bool.or_eq_false_iff]
+    simp only [contains_function, Bool.or_eq_false_iff]
     exact ⟨any_no_closure_map_iff.mpr fun k v hm => ⟨ihk k v hm, ihw k v hm⟩, ihd⟩
 
 /-- The semantics compares values of a kind of elements, and what they are lowered to, alike. -/

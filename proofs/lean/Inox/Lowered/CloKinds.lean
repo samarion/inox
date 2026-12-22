@@ -236,7 +236,7 @@ theorem set_eqD (hO : O.Sound) {T : Id → Option (Id × List Ty × List LK)} {k
     (tx : ∀ x ∈ xs, Has T Cd k x) (ty : ∀ y ∈ ys, Has T Cd k y) (hx : Pm R xs xs') (hy : Pm R ys ys')
     {r : Bool} (h : O.subset Ps n xs ys = .Ok r) :
     r = decide (∀ x' ∈ xs', ∃ y' ∈ ys', canonD y' = canonD x') := by
-  rcases (subset_iff hO.toSoundRest).mp h with ⟨rfl, hc⟩ | ⟨rfl, x, hxm, hc⟩
+  rcases subset_cases hO.toSoundRest h with ⟨rfl, hc⟩ | ⟨rfl, x, hxm, hc⟩
   · rw [eq_comm, decide_eq_true_eq]
     intro x' hx'
     obtain ⟨x, hxm, rx⟩ := hx.2 x' hx'
@@ -454,7 +454,7 @@ structure ElRel (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) : P
     r = decide (canonD x' = canonD y')
   low : ∀ {x x' y y'}, R x x' → R y y' → EqC O P x' y'
   right : ∀ {x x' y y'}, R x x' → R y y' → canonD x' = canonD y' → R x y'
-  clo : ∀ {x x'}, R x x' → has_closure x' = false
+  clo : ∀ {x x'}, R x x' → contains_function x' = false
 
 /-- Values of a kind of `clK` and what they are lowered to. -/
 theorem cl_elRel (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
@@ -491,13 +491,17 @@ theorem ElRel.contains (hO : O.Sound) (hR : ElRel O Ps P R) {v v' : Value} (hv :
 theorem ElRel.subset (hO : O.Sound) (hR : ElRel O Ps P R) {xs xs' ys ys' : List Value}
     (hx : Pm R xs xs') (hy : Pm R ys ys') {b : Bool} (h : O.subset Ps fuel xs ys = .Ok b) :
     O.subset P fuel xs' ys' = .Ok b := by
-  refine (subset_iff hO.toSoundRest).mpr ?_
-  rcases (subset_iff hO.toSoundRest).mp h with ⟨rfl, hc⟩ | ⟨rfl, x, hm, hc⟩
-  · refine .inl ⟨rfl, fun x' hm' => ?_⟩
+  rw [subset_of_ok hO.toSoundRest fun x' hx' => ⟨_, set_contains_c hO.toSoundRest fun y' hy' =>
+    let ⟨_, _, r⟩ := hy.2 y' hy'; let ⟨_, _, r'⟩ := hx.2 x' hx'; hR.low r r' fuel⟩]
+  congr 1
+  rcases subset_cases hO.toSoundRest h with ⟨rfl, hc⟩ | ⟨rfl, x, hm, hc⟩
+  · refine decide_eq_true fun x' hm' => ?_
     obtain ⟨x, hm, r⟩ := hx.2 x' hm'
     exact hR.contains hO r hy (hc x hm)
   · obtain ⟨x', hm', r⟩ := hx.1 x hm
-    exact .inr ⟨rfl, x', hm', hR.contains hO r hy hc⟩
+    refine decide_eq_false fun h' => ?_
+    have := (h' x' hm').symm.trans (hR.contains hO r hy hc)
+    simp at this
 
 /-- Sets of values related member by member, whatever the order in which they are built. -/
 theorem ElRel.setOf (hR : ElRel O Ps P R) {L L' zs zs' : List Value} {n m : Int} (hL : Pm R L L')

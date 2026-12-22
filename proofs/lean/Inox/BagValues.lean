@@ -302,7 +302,7 @@ theorem keys_of_bag_has_type (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') 
 positive multiplicities. -/
 theorem canon_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hE : KeyEq O P K E)
     {fuel : Int} {env : Env} {T : Ty} (hK : ∀ v, O.has_type P env v T = true → K v)
-    (hnc : ∀ v, K v → has_closure v = false) :
+    (hnc : ∀ v, K v → contains_function v = false) :
     ∀ {xs : List BagEntry}, O.bag_has_type P env xs T = true →
       distinct_values O P fuel (bag_elems xs) = .Ok true → Canon E K xs
   | [], _, _ => trivial
@@ -312,7 +312,7 @@ theorem canon_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hE : 
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     have hx := hK _ h.1.2
     simp only [bag_elems] at hd
-    rw [distinct_values, dite_eq_right (by simp [hnc _ hx]), without_closures_eq fun y hy => by
+    rw [distinct_values, dite_eq_right (by simp [hnc _ hx]), without_functions_eq fun y hy => by
       obtain ⟨m, hm⟩ := mem_bag_elems hy; exact hnc _ (hks y m hm)] at hd
     split at hd
     · next c hc =>

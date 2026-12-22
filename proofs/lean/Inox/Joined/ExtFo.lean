@@ -306,7 +306,7 @@ theorem distinct_key (hO : O.Sound) {n : Int} {T : Ty} (hT : keyTy T = true) (hF
     have ih := distinct_key hO (n := n) hT hF fun y hy => h y (.tail _ hy)
     classical
     have hx := h x (.head _)
-    have hc : has_closure x = false := fo_no_closure hF hx
+    have hc : contains_function x = false := fo_no_closure hF hx
     have hs : O.set_contains P n xs x = .Ok (decide (x ∈ xs)) := by
       rw [set_contains_c hO.toSoundRest fun y hy =>
         value_eq_canonD hO.toSoundRest hF (h y (.tail _ hy)) hx]
@@ -317,7 +317,7 @@ theorem distinct_key (hO : O.Sound) {n : Int} {T : Ty} (hT : keyTy T = true) (hF
         rw [(keyTy_val hT (h y (.tail _ hy))).1, (keyTy_val hT hx).1] at he
         exact he ▸ hy
       · exact fun hm => ⟨x, hm, rfl⟩
-    simp only [distinct_values, without_closures_eq fun y hy => fo_no_closure hF (h y (.tail _ hy)),
+    simp only [distinct_values, without_functions_eq fun y hy => fo_no_closure hF (h y (.tail _ hy)),
       hc, hs, Bool.false_eq_true, dite_false, List.nodup_cons]
     by_cases hm : x ∈ xs
     · simp [hm]

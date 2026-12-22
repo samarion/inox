@@ -101,10 +101,12 @@ theorem subset_ext {R : Value → Value → Prop} {m : Int} {xs ys xs' ys' : Lis
     O.subset Q m xs' ys' = .Ok (ext_subset O P xs ys) := by
   have hc : ∀ x ∈ xs, ∀ x', R x x' → O.set_contains Q m ys' x' = .Ok (ext_member O P ys x) :=
     fun x hxm x' hxx => contains_ext hO hy fun y hym y' hyy => H x hxm y hym x' y' hxx hyy
-  rw [subset_iff hO.toSoundRest]
+  rw [subset_of_ok hO.toSoundRest fun x' hx' =>
+    let ⟨x, hxm, hxx⟩ := hx.2 x' hx'; ⟨_, hc x hxm x' hxx⟩]
+  congr 1
   cases hs : ext_subset O P xs ys with
   | true =>
-    refine .inl ⟨rfl, fun x' hxm' => ?_⟩
+    refine decide_eq_true fun x' hxm' => ?_
     obtain ⟨x, hxm, hxx⟩ := hx.2 x' hxm'
     rw [hc x hxm x' hxx, ext_subset_iff.mp hs x hxm]
   | false =>
@@ -113,7 +115,9 @@ theorem subset_ext {R : Value → Value → Prop} {m : Int} {xs ys xs' ys' : Lis
     simp only [not_forall] at hne
     obtain ⟨x, hxm, hf⟩ := hne
     obtain ⟨x', hxm', hxx⟩ := hx.1 x hxm
-    exact .inr ⟨rfl, x', hxm', by rw [hc x hxm x' hxx]; simpa using hf⟩
+    refine decide_eq_false fun h => hf ?_
+    have := h x' hxm'
+    rwa [hc x hxm x' hxx, Result.Ok.injEq] at this
 
 include hEq in
 /-- `xk_ext_both` for values of first-order types. -/

@@ -190,7 +190,7 @@ theorem extV_of_same (hO : O.Sound) {T : Ty} (hT : ExtT O P T) {f g : Value}
   cases hT with
   | res hT =>
     obtain ⟨ps, b, e, rfl⟩ := hfc
-    exact absurd (fo_no_closure hT.1 (tr_valTy (extV_tr hf))) (by simp [has_closure])
+    exact absurd (fo_no_closure hT.1 (tr_valTy (extV_tr hf))) (by simp [contains_function])
   | @fn Ts U hTs _ =>
   have hFo : ∀ T ∈ Ts, FoTy P T := fun T h => (hTs T h).1
   unfold ExtV at hf ⊢

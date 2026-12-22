@@ -358,21 +358,21 @@ end
 mutual
 /-- Values without function values are lowered alike with every codes. -/
 theorem lowerV_noClo (cd cd' : Value → Int) (K : Id → Option Id) :
-    ∀ v : Value, has_closure v = false → lowerV cd K v = lowerV cd' K v
-  | .ClosureV .., h => by simp [has_closure] at h
+    ∀ v : Value, contains_function v = false → lowerV cd K v = lowerV cd' K v
+  | .ClosureV .., h => by simp [contains_function] at h
   | .TupleV vs, h => by
-    simp only [has_closure] at h; simp only [lowerV, lowerVs_noClo cd cd' K vs h]
+    simp only [contains_function] at h; simp only [lowerV, lowerVs_noClo cd cd' K vs h]
   | .ADTV c t vs, h => by
-    simp only [has_closure] at h; simp only [lowerV, lowerVs_noClo cd cd' K vs h]
+    simp only [contains_function] at h; simp only [lowerV, lowerVs_noClo cd cd' K vs h]
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
   | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ | .SetV _ _, _ | .BagV _ _, _
   | .MapV _ _ _ _, _ | .PropV _ _, _ => by simp [lowerV]
 
 theorem lowerVs_noClo (cd cd' : Value → Int) (K : Id → Option Id) :
-    ∀ vs : List Value, any_has_closure vs = false → lowerVs cd K vs = lowerVs cd' K vs
+    ∀ vs : List Value, any_contains_function vs = false → lowerVs cd K vs = lowerVs cd' K vs
   | [], _ => rfl
   | v :: vs, h => by
-    simp only [any_has_closure, Bool.or_eq_false_iff] at h
+    simp only [any_contains_function, Bool.or_eq_false_iff] at h
     simp only [lowerVs, lowerV_noClo cd cd' K v h.1, lowerVs_noClo cd cd' K vs h.2]
 end
 
@@ -430,18 +430,18 @@ end
 mutual
 /-- A value without function values has one lowering: that of `lowerV`, with any codes. -/
 theorem lowOf_noClo {cd : Ty → Value → Int} {K : Id → Option Id} (cd' : Value → Int) :
-    ∀ {v w : Value}, LowOf cd K v w → has_closure v = false → w = lowerV cd' K v
-  | _, _, .clo _, h => by simp [has_closure] at h
+    ∀ {v w : Value}, LowOf cd K v w → contains_function v = false → w = lowerV cd' K v
+  | _, _, .clo _, h => by simp [contains_function] at h
   | _, _, .tuple hs, h => by
-    simp only [has_closure] at h; simp only [lowerV, lowOfs_noClo cd' hs h]
+    simp only [contains_function] at h; simp only [lowerV, lowOfs_noClo cd' hs h]
   | _, _, .adt hs, h => by
-    simp only [has_closure] at h; simp only [lowerV, lowOfs_noClo cd' hs h]
+    simp only [contains_function] at h; simp only [lowerV, lowOfs_noClo cd' hs h]
   | _, _, .other hc ht ha, _ => lowerV_other hc ht ha
 theorem lowOfs_noClo {cd : Ty → Value → Int} {K : Id → Option Id} (cd' : Value → Int) :
-    ∀ {vs ws : List Value}, LowOfs cd K vs ws → any_has_closure vs = false → ws = lowerVs cd' K vs
+    ∀ {vs ws : List Value}, LowOfs cd K vs ws → any_contains_function vs = false → ws = lowerVs cd' K vs
   | _, _, .nil, _ => rfl
   | _, _, .cons hw hws, h => by
-    simp only [any_has_closure, Bool.or_eq_false_iff] at h
+    simp only [any_contains_function, Bool.or_eq_false_iff] at h
     simp only [lowerVs, lowOf_noClo cd' hw h.1, lowOfs_noClo cd' hws h.2]
 end
 
@@ -477,7 +477,7 @@ end
 
 /-- Along any type, a value without function values is lowered as `lowerV` lowers it. -/
 theorem lowerT_noClo {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} (cd' : Value → Int) {T : Ty} {v : Value} (h : has_closure v = false) :
+    {K : Id → Option Id} (cd' : Value → Int) {T : Ty} {v : Value} (h : contains_function v = false) :
     lowerT cs ss cd K T v = lowerV cd' K v :=
   lowOf_noClo cd' (lowerT_low cs ss cd K T v) h
 
@@ -3041,10 +3041,10 @@ theorem nodup_of_distinct_values {O : Oracle} (hO : O.Sound) {P : Program} {fuel
   | [], _, _ => List.nodup_nil
   | x :: xs, h, hx => by
     unfold distinct_values at h
-    have hc : ∀ y : Value, eqPrim y = true → has_closure y = false := fun y hy => by
-      cases y <;> simp_all [eqPrim, has_closure]
+    have hc : ∀ y : Value, eqPrim y = true → contains_function y = false := fun y hy => by
+      cases y <;> simp_all [eqPrim, contains_function]
     rw [dite_eq_right (by simp [hc x (hx x List.mem_cons_self)]),
-      without_closures_eq fun y hy => hc y (hx y (List.mem_cons_of_mem _ hy))] at h
+      without_functions_eq fun y hy => hc y (hx y (List.mem_cons_of_mem _ hy))] at h
     split at h
     · next b hb =>
       split at h

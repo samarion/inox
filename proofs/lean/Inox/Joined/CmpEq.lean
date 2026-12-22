@@ -1,5 +1,5 @@
 import Inox.Joined.FoEq
-import Inox.HasClosure
+import Inox.ContainsFunction
 
 /-!
 # Comparing values that may contain functions
@@ -20,27 +20,27 @@ open Classical
 /-! ## Values without closures in their normal form -/
 
 /-- The normal form of the value has no closures. -/
-def cfV (v : Value) : Prop := has_closure (canonD v) = false
+def cfV (v : Value) : Prop := contains_function (canonD v) = false
 
 theorem cfV_of_canonD {a b : Value} (h : canonD a = canonD b) : cfV a ↔ cfV b := by
   simp only [cfV, h]
 
-theorem cfV_list {xs : List Value} : any_has_closure (canonDs xs) = false ↔ ∀ x ∈ xs, cfV x := by
+theorem cfV_list {xs : List Value} : any_contains_function (canonDs xs) = false ↔ ∀ x ∈ xs, cfV x := by
   rw [any_no_closure_iff, canonDs_eq_map]; simp [cfV]
 
 theorem cfV_tuple {xs : List Value} : cfV (.TupleV xs) ↔ ∀ x ∈ xs, cfV x := by
-  simp only [cfV, canonD, has_closure]; exact cfV_list
+  simp only [cfV, canonD, contains_function]; exact cfV_list
 
 theorem cfV_adt {c : Id} {t : List Ty} {xs : List Value} : cfV (.ADTV c t xs) ↔ ∀ x ∈ xs, cfV x := by
-  simp only [cfV, canonD, has_closure]; exact cfV_list
+  simp only [cfV, canonD, contains_function]; exact cfV_list
 
 theorem cfV_set {t : Ty} {xs : List Value} : cfV (.SetV t xs) ↔ ∀ x ∈ xs, cfV x := by
-  simp only [cfV, canonD, has_closure]
+  simp only [cfV, canonD, contains_function]
   rw [any_no_closure_iff, canonDs_eq_map]
   simp [mem_sortV]
 
 theorem not_cfV_closure {ps : List Param} {b : Expr} {env : Env} : ¬ cfV (.ClosureV ps b env) := by
-  simp [cfV, canonD, has_closure]
+  simp [cfV, canonD, contains_function]
 
 theorem mem_of_firstKeys {e : MapEntry} : ∀ {es : List MapEntry}, e ∈ firstKeys es → e ∈ es
   | [], h => by simp [firstKeys] at h
@@ -55,41 +55,41 @@ theorem mem_sortE' {es : List MapEntry} {e : MapEntry} : e ∈ sortE es ↔ e �
 
 mutual
 /-- Values without closures have none in their normal form. -/
-theorem cfV_of_noClo : ∀ {v : Value}, has_closure v = false → cfV v
+theorem cfV_of_noClo : ∀ {v : Value}, contains_function v = false → cfV v
   | .TupleV xs, h => by
-    simp only [has_closure] at h; simp only [cfV, canonD, has_closure]; exact cfVs_of_noClo h
+    simp only [contains_function] at h; simp only [cfV, canonD, contains_function]; exact cfVs_of_noClo h
   | .ADTV c t xs, h => by
-    simp only [has_closure] at h; simp only [cfV, canonD, has_closure]; exact cfVs_of_noClo h
+    simp only [contains_function] at h; simp only [cfV, canonD, contains_function]; exact cfVs_of_noClo h
   | .SetV t xs, h => by
-    simp only [has_closure] at h
+    simp only [contains_function] at h
     exact cfV_set.mpr (cfV_list.mp (cfVs_of_noClo h))
   | .MapV k t es d, h => by
-    simp only [has_closure, Bool.or_eq_false_iff] at h
+    simp only [contains_function, Bool.or_eq_false_iff] at h
     have h1 := cfVm_of_noClo h.1
     have h2 := cfV_of_noClo h.2
-    simp only [cfV, canonD, has_closure, Bool.or_eq_false_iff]
+    simp only [cfV, canonD, contains_function, Bool.or_eq_false_iff]
     refine ⟨any_no_closure_map_iff.mpr fun k v hm => ?_, h2⟩
     exact any_no_closure_map_iff.mp h1 k v
       (mem_of_firstKeys (List.mem_filter.mp (mem_sortE'.mp hm)).1)
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
   | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ => by
-    simp [cfV, canonD, has_closure]
+    simp [cfV, canonD, contains_function]
   | .ClosureV _ _ _, h | .BagV _ _, h | .PropV _ _, h => by simpa only [cfV, canonD] using h
 
-theorem cfVs_of_noClo : ∀ {xs : List Value}, any_has_closure xs = false →
-    any_has_closure (canonDs xs) = false
+theorem cfVs_of_noClo : ∀ {xs : List Value}, any_contains_function xs = false →
+    any_contains_function (canonDs xs) = false
   | [], _ => rfl
   | x :: xs, h => by
-    simp only [any_has_closure, Bool.or_eq_false_iff] at h
-    simp only [canonDs, any_has_closure, Bool.or_eq_false_iff]
+    simp only [any_contains_function, Bool.or_eq_false_iff] at h
+    simp only [canonDs, any_contains_function, Bool.or_eq_false_iff]
     exact ⟨cfV_of_noClo h.1, cfVs_of_noClo h.2⟩
 
-theorem cfVm_of_noClo : ∀ {es : List MapEntry}, any_has_closure_map es = false →
-    any_has_closure_map (canonDE es) = false
+theorem cfVm_of_noClo : ∀ {es : List MapEntry}, any_contains_function_map es = false →
+    any_contains_function_map (canonDE es) = false
   | [], _ => rfl
   | .MapEntry k v :: es, h => by
-    simp only [any_has_closure_map, Bool.or_eq_false_iff] at h
-    simp only [canonDE, any_has_closure_map, Bool.or_eq_false_iff]
+    simp only [any_contains_function_map, Bool.or_eq_false_iff] at h
+    simp only [canonDE, any_contains_function_map, Bool.or_eq_false_iff]
     exact ⟨⟨cfV_of_noClo h.1.1, cfV_of_noClo h.1.2⟩, cfVm_of_noClo h.2⟩
 end
 
@@ -100,7 +100,7 @@ theorem cfV_map {k t : Ty} {es : List MapEntry} {d : Value} (hk : ∀ e ∈ es, 
       mapNF (canonDE es) (canonD d) := rfl
   have key : ∀ e ∈ es, lookupC (canonDE es) (canonD (entryKey e)) (canonD d) =
       canonD (lookupK (eqKey (entryKey e)) es d) := fun e _ => lookupC_canonDE _ _ _
-  simp only [cfV, canonD, has_closure, Bool.or_eq_false_iff, hn, any_no_closure_map_iff,
+  simp only [cfV, canonD, contains_function, Bool.or_eq_false_iff, hn, any_no_closure_map_iff,
     mem_sortE', mem_mapNF]
   constructor
   · rintro ⟨h, hd⟩

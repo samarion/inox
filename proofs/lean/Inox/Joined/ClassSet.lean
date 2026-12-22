@@ -282,10 +282,10 @@ theorem trm_zipWith {ks : List Value} (hk : ∀ k ∈ ks, TR O P K k k) : ∀ {a
     cases h with
     | cons h t => exact .cons (hk k (.head _)) h (ih (fun k hk' => hk k (.tail _ hk')) t)
 
-theorem trl_length : ∀ {Ts : List Ty} {as bs : List Value}, TRL O P Ts as bs →
+theorem trl_lengths : ∀ {Ts : List Ty} {as bs : List Value}, TRL O P Ts as bs →
     as.length = Ts.length ∧ bs.length = Ts.length
   | _, _, _, .nil => ⟨rfl, rfl⟩
-  | _, _, _, .cons _ t => by simpa using trl_length t
+  | _, _, _, .cons _ t => by simpa using trl_lengths t
 
 theorem ev_zipWith : ∀ (ks : List Value) {as bs : List Value}, EVs as bs →
     Inox.Equivalent.EM (List.zipWith .MapEntry ks as) (List.zipWith .MapEntry ks bs)
@@ -376,7 +376,7 @@ theorem csame_map (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : C
   rintro as bs ⟨h1, h2, h3⟩
   have ht : ∀ {as bs}, TRL O P (V :: ks.map fun _ => V) as bs →
       TR O P (.MapType K V) (mapOfKeys K V ks as) (mapOfKeys K V ks bs) := fun h => by
-    obtain ⟨l1, l2⟩ := trl_length h
+    obtain ⟨l1, l2⟩ := trl_lengths h
     cases h with
     | cons h t =>
       refine .map (trm_zipWith (fun k hk => .perm hK (hkv k hk) (hkv k hk) rfl) t) h

@@ -380,7 +380,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     O.has_type Ps (.Env [] vars) v U = true → Cd g v)
   -- the values of the sorts of `dsorts` are those of their datatypes
   (hDK : ∀ s tps E v, S.dsorts s = true → erase_all tps = S.dtargs s → closedTys tps = true →
-    O.has_type Ps E v (.ADTType s tps) = true → Has S.kinds Cd (.data s) v ∧ has_closure v = false)
+    O.has_type Ps E v (.ADTType s tps) = true → Has S.kinds Cd (.data s) v ∧ contains_function v = false)
   -- the typings of the parameters of quantifiers
   (hTk : TypGuardsOk G O Pq Ps S C Cd CT B env' τok)
   -- the lowering of Boolean expressions is sound

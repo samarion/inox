@@ -35,10 +35,10 @@ theorem erel_cf {T : Ty} {x y : Value} (hT : CmpP P T) (h : ERel O P T x y) (hc 
   · exact tr_cf h hT hc
   · exact h.1
 
-theorem erel_has_closure {T : Ty} {x y : Value} (h : ERel O P T x y) :
-    has_closure x = has_closure y := by
+theorem erel_contains_function {T : Ty} {x y : Value} (h : ERel O P T x y) :
+    contains_function x = contains_function y := by
   rcases h.2.2 with h | h
-  · exact tr_has_closure h
+  · exact tr_contains_function h
   · rw [h.2.1, h.2.2]
 
 theorem setRel_typed {T : Ty} {xs ys : List Value} (h : SetRel O P T xs ys) :
@@ -265,25 +265,25 @@ omit hO in
 an element without closures that the equality finds the same. -/
 def InsOf (xs vs r : List Value) : Prop :=
   (∀ x ∈ xs, x ∈ r) ∧ (∀ x ∈ r, x ∈ xs ∨ x ∈ vs) ∧
-    ∀ v ∈ vs, v ∈ r ∨ has_closure v = false ∧ ∃ x ∈ r, has_closure x = false ∧ canonD x = canonD v
+    ∀ v ∈ vs, v ∈ r ∨ contains_function v = false ∧ ∃ x ∈ r, contains_function x = false ∧ canonD x = canonD v
 
 theorem set_insert_cmp {T : Ty} (hT : CmpP P T) {xs : List Value} {v : Value}
     (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) (hv : valTy (pCs P) (pSs P) T v = true) :
     ∃ r, (∀ m, set_insert O P m xs v = .Ok r) ∧ InsOf xs [v] r := by
-  by_cases hc : has_closure v = true
+  by_cases hc : contains_function v = true
   · refine ⟨v :: xs, fun m => by rw [set_insert, dite_eq_left hc], ?_⟩
     simp only [InsOf, List.mem_cons, List.not_mem_nil, or_false, forall_eq]
     exact ⟨fun x h => .inr h, fun x h => h.symm, .inl (.inl trivial)⟩
-  · have hc' : has_closure v = false := by simpa using hc
-    have hcon : ∀ m, O.set_contains P m (without_closures xs) v =
-        .Ok (decide (∃ x ∈ without_closures xs, canonD x = canonD v)) := fun m =>
-      set_contains_c hO fun x hxm => value_eq_cmp hO hT (hx x (mem_without_closures.mp hxm).1) hv
+  · have hc' : contains_function v = false := by simpa using hc
+    have hcon : ∀ m, O.set_contains P m (without_functions xs) v =
+        .Ok (decide (∃ x ∈ without_functions xs, canonD x = canonD v)) := fun m =>
+      set_contains_c hO fun x hxm => value_eq_cmp hO hT (hx x (mem_without_functions.mp hxm).1) hv
         (.inr (cfV_of_noClo hc'))
-    by_cases he : ∃ x ∈ without_closures xs, canonD x = canonD v
+    by_cases he : ∃ x ∈ without_functions xs, canonD x = canonD v
     · refine ⟨xs, fun m => by
         rw [set_insert, dite_eq_right hc, hcon]; dsimp only; rw [dite_eq_left (decide_eq_true he)], ?_⟩
       obtain ⟨x, hxm, he⟩ := he
-      obtain ⟨h1, h2⟩ := mem_without_closures.mp hxm
+      obtain ⟨h1, h2⟩ := mem_without_functions.mp hxm
       simp only [InsOf, List.mem_cons, List.not_mem_nil, or_false, forall_eq]
       exact ⟨fun x h => h, fun x h => .inl h, .inr ⟨hc', x, h1, h2, he⟩⟩
     · refine ⟨v :: xs, fun m => by
@@ -336,7 +336,7 @@ theorem insOf_setRel {T : Ty} (hT : CmpP P T) {xs xs' vs vs' r r' : List Value}
     · obtain ⟨y, hy, hzy⟩ := hv.1 z hm
       rcases h'.2.2 y hy with hy' | ⟨hc, x, hxm, hxc, hxy⟩
       · exact ⟨y, hy', hzy⟩
-      · refine ⟨x, hxm, hr z hz, hr' x hxm, .inr ⟨?_, (erel_has_closure hzy).trans hc, hxc⟩⟩
+      · refine ⟨x, hxm, hr z hz, hr' x hxm, .inr ⟨?_, (erel_contains_function hzy).trans hc, hxc⟩⟩
         rw [hxy]; exact erel_cf hT hzy (.inr (cfV_of_noClo hc))
   · intro z hz
     rcases h'.2.1 z hz with hm | hm
@@ -344,7 +344,7 @@ theorem insOf_setRel {T : Ty} (hT : CmpP P T) {xs xs' vs vs' r r' : List Value}
     · obtain ⟨y, hy, hzy⟩ := hv.2 z hm
       rcases h.2.2 y hy with hy' | ⟨hc, x, hxm, hxc, hxy⟩
       · exact ⟨y, hy', hzy⟩
-      · refine ⟨x, hxm, hr x hxm, hr' z hz, .inr ⟨?_, hxc, (erel_has_closure hzy).symm.trans hc⟩⟩
+      · refine ⟨x, hxm, hr x hxm, hr' z hz, .inr ⟨?_, hxc, (erel_contains_function hzy).symm.trans hc⟩⟩
         rw [hxy]; exact erel_cf hT hzy (.inl (cfV_of_noClo hc))
 
 /-! ## Intersection and difference -/

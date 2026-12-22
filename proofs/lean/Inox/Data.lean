@@ -2026,13 +2026,22 @@ theorem subset_ok {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value)
   | x :: xs, b, h, hb => by
     rw [hO.subset] at hb
     dsimp only at hb
-    have h1 := fun c hc => set_contains_ok hO P x ys c (fun y hy => h x (.head _) y hy) hc
-    have h2 := fun o ho => subset_ok hO P ys xs o (fun a ha => h a (.tail _ ha)) ho
-    simp only [List.map_cons, List.forall_mem_cons]
-    rcases both_eq_ok.mp hb with ⟨rfl, hc, ho⟩ | ⟨rfl, hc | ho⟩
-    · exact (decide_eq_true ⟨of_decide_eq_true (h1 _ hc).symm, of_decide_eq_true (h2 _ ho).symm⟩).symm
-    · exact (decide_eq_false fun h => of_decide_eq_false (h1 _ hc).symm h.1).symm
-    · exact (decide_eq_false fun h => of_decide_eq_false (h2 _ ho).symm h.2).symm
+    split at hb <;> try contradiction
+    rename_i c hc
+    have hc' := set_contains_ok hO P x ys c (fun y hy => h x (.head _) y hy) hc
+    subst hc'
+    by_cases hin : trV D x ∈ ys.map (trV D)
+    · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true hin])] at hb
+      rw [subset_ok hO P ys xs b (fun a ha => h a (.tail _ ha)) hb]
+      apply decide_eq_decide.mpr
+      simp only [List.map_cons, List.mem_cons, forall_eq_or_imp]
+      exact ⟨fun h' => ⟨hin, h'⟩, fun h' => h'.2⟩
+    · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false hin]; simp)] at hb
+      cases hb
+      symm
+      apply decide_eq_false
+      simp only [List.map_cons, List.mem_cons, forall_eq_or_imp]
+      exact fun h' => hin h'.1
 
 open Classical in
 theorem subset_of {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value) :
@@ -2043,11 +2052,21 @@ theorem subset_of {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value)
   | x :: xs, h => by
     rw [hO.subset]
     dsimp only
-    rw [set_contains_of hO P x ys fun y hy => h x (.head _) y hy,
-      subset_of hO P ys xs fun a ha => h a (.tail _ ha), both_ok, ← Bool.decide_and]
-    congr 1
-    apply decide_eq_decide.mpr
-    simp only [List.map_cons, List.forall_mem_cons]
+    rw [set_contains_of hO P x ys fun y hy => h x (.head _) y hy]
+    dsimp only
+    have ih := subset_of hO P ys xs fun a ha => h a (.tail _ ha)
+    by_cases hin : trV D x ∈ ys.map (trV D)
+    · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true hin]), ih]
+      congr 1
+      apply decide_eq_decide.mpr
+      simp only [List.map_cons, List.forall_mem_cons]
+      exact ⟨fun h => ⟨hin, h⟩, fun h => h.2⟩
+    · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false hin]; simp)]
+      congr 1
+      symm
+      apply decide_eq_false
+      simp only [List.map_cons, List.forall_mem_cons]
+      exact fun h => hin h.1
 
 open Classical in
 /-- The value of the key `k` in the entries `xs`, with the default `d`, where keys are compared by
@@ -2455,30 +2474,30 @@ theorem value_eq_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Progra
   value_eq_k hD hO P hPD (sizeOf a + sizeOf b + 1) a b T (by omega) (by omega) hE ha hb
 
 theorem hasVs_no_closure {D : List Data} : ∀ {xs : List Value} {Ts : List Ty},
-    List.Forall₂ (HasV D) xs Ts → (∀ x ∈ xs, ∀ U ∈ Ts, HasV D x U → has_closure x = false) →
-      any_has_closure xs = false
-  | [], [], _, _ => by simp [any_has_closure]
+    List.Forall₂ (HasV D) xs Ts → (∀ x ∈ xs, ∀ U ∈ Ts, HasV D x U → contains_function x = false) →
+      any_contains_function xs = false
+  | [], [], _, _ => by simp [any_contains_function]
   | x :: xs, T :: Ts, .cons h1 h2, hc => by
-    simp only [any_has_closure, Bool.or_eq_false_iff]
+    simp only [any_contains_function, Bool.or_eq_false_iff]
     exact ⟨hc x (.head _) T (.head _) h1,
       hasVs_no_closure h2 fun y hy U hU => hc y (.tail _ hy) U (.tail _ hU)⟩
 
 theorem no_closure_k {D : List Data} :
     ∀ (k : Nat) (a : Value) (T : Ty), sizeOf a < k → EqTy D T → HasV D a T →
-      has_closure a = false
+      contains_function a = false
   | 0, _, _, h, _, _ => by omega
   | k + 1, a, T, hka, hE, ha => by
     rcases fragTy_cases (hasV_fragTy ha) with
       rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
         ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
-    · obtain ⟨i, rfl⟩ := hasV_int ha; simp [has_closure]
-    · obtain ⟨i, rfl⟩ := hasV_bool ha; simp [has_closure]
-    · obtain ⟨p, rfl⟩ := hasV_real ha; simp [has_closure]
-    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; simp [has_closure]
+    · obtain ⟨i, rfl⟩ := hasV_int ha; simp [contains_function]
+    · obtain ⟨i, rfl⟩ := hasV_bool ha; simp [contains_function]
+    · obtain ⟨p, rfl⟩ := hasV_real ha; simp [contains_function]
+    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; simp [contains_function]
     · cases a <;> try no_hasV ha
-      simp [has_closure]
+      simp [contains_function]
     · obtain ⟨c, xs, d1, i, fs, rfl, hc, hs, hxs⟩ := hasV_data ha
-      simp only [has_closure]
+      simp only [contains_function]
       exact hasVs_no_closure hxs fun x hx U hU hxU => no_closure_k k x U (by
         have h1 := List.sizeOf_lt_of_mem hx
         simp only [Value.ADTV.sizeOf_spec] at hka
@@ -2494,7 +2513,7 @@ theorem no_closure_k {D : List Data} :
         have hfo := hFD.1 _ hdm hn (c, fs) (List.mem_of_getElem? hcm) f hf
         exact ⟨hfo.1, .inr ⟨hFD.1, hfo.2⟩⟩) hxU
     · obtain ⟨Ba, xs, rfl, -, -, hxs⟩ := hasV_set ha
-      simp only [has_closure]
+      simp only [contains_function]
       exact any_no_closure_iff.mpr fun x hx => no_closure_k k x A (by
         have h1 := List.sizeOf_lt_of_mem hx
         simp only [Value.SetV.sizeOf_spec] at hka
@@ -2503,7 +2522,7 @@ theorem no_closure_k {D : List Data} :
       simp only [FragTy] at hf
       obtain ⟨A1, B1, xs, d, rfl, -, -, -, -, -, hd, hxs⟩ := hasV_map ha
       simp only [Value.MapV.sizeOf_spec] at hka
-      simp only [has_closure, Bool.or_eq_false_iff]
+      simp only [contains_function, Bool.or_eq_false_iff]
       refine ⟨any_no_closure_map_iff.mpr fun k' v hm => ?_, no_closure_k k d B (by omega) hf.2.2.2.2 hd⟩
       have h1 := sizeOf_entries hm
       have h2 := hxs _ hm
@@ -2512,7 +2531,7 @@ theorem no_closure_k {D : List Data} :
         no_closure_k k v B (by omega) hf.2.2.2.2 h2.2⟩
     · exact absurd hE.1 id
     · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
-      simp only [has_closure]
+      simp only [contains_function]
       exact hasVs_no_closure hxs fun x hx U hU hxU => no_closure_k k x U (by
         have h1 := List.sizeOf_lt_of_mem hx
         simp only [Value.TupleV.sizeOf_spec] at hka
@@ -2520,7 +2539,7 @@ theorem no_closure_k {D : List Data} :
 
 /-- The values of a type that the semantics compares have no closures. -/
 theorem no_closure_hasV {D : List Data} {a : Value} {T : Ty} (hE : EqTy D T) (ha : HasV D a T) :
-    has_closure a = false :=
+    contains_function a = false :=
   no_closure_k _ a T (Nat.lt_succ_self _) hE ha
 
 open Classical in

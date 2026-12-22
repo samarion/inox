@@ -1796,18 +1796,17 @@ empty string when `start` is out of bounds or `end` isn't after it.
 
 ### Sets, bags and maps
 
-Elements and keys are compared with `value-eq`, so a bag or a map of closures
+Elements and keys are compared with `value-eq`, so a bag or a map of functions
 gets stuck as soon as two of them are compared. A set doesn't compare an
-element that contains a closure, itself or in one of its parts, with the
-others when it is built: it keeps it, even if an equal one is already in, so the elements of a set must be
-distinct only among those without closures (`distinct-values`). Checking
-whether such an element is in a set is the proposition `ExtElementOfSet`, and whether a set of such
-elements is a subset of another the proposition `ExtSubsetOf` (see below). The
-other set operations still compare such elements with `value-eq`, and get
-stuck on them. A set isn't a subset of another as soon as one of its elements
-isn't in the other, also where looking for the elements before it gets stuck,
-so the order in which the sets list their elements doesn't decide whether
-`subset` does. The arguments of an operation are
+element that contains a function, itself or in one of its parts, with the
+others when it is built: it keeps it, even if an equal one is already in, so
+the elements of a set must be distinct only among those without functions
+(`distinct-values`). Checking whether such an element is in a set is the
+proposition `ExtElementOfSet`, and whether a set of such elements is a subset of
+another the proposition `ExtSubsetOf` (see below). The other operations still
+compare such elements and keys with `value-eq`, and get stuck on them, or not,
+depending on the order in which a set in them lists its elements: `type-of`
+gives them no type (`comparable-type`). The arguments of an operation are
 evaluated from left to right, so `ElementOfSet` and `MultiplicityInBag`
 evaluate the element before the collection. A collection carries the types
 that its literal gives, with the type parameters in scope replaced by what
@@ -1822,43 +1821,43 @@ operand. Equality doesn't look at them.
       (let! ((same (value-eq P fuel x v)))
         (if same (Ok true) (set-contains P fuel rest v))))))
 
-(define (has-closure (v Value)) Bool
+(define (contains-function (v Value)) Bool
   (match v
     ((ClosureV _ _ _) true)
-    ((TupleV xs) (any-has-closure xs))
-    ((ADTV _ _ xs) (any-has-closure xs))
-    ((SetV _ xs) (any-has-closure xs))
-    ((BagV _ xs) (any-has-closure-bag xs))
-    ((MapV _ _ xs d) (or (any-has-closure-map xs) (has-closure d)))
+    ((TupleV xs) (any-contains-function xs))
+    ((ADTV _ _ xs) (any-contains-function xs))
+    ((SetV _ xs) (any-contains-function xs))
+    ((BagV _ xs) (any-contains-function-bag xs))
+    ((MapV _ _ xs d) (or (any-contains-function-map xs) (contains-function d)))
     (_ false)))
 
-(define (any-has-closure (xs (List Value))) Bool
+(define (any-contains-function (xs (List Value))) Bool
   (match xs
     ((Nil) false)
-    ((Cons x rest) (or (has-closure x) (any-has-closure rest)))))
+    ((Cons x rest) (or (contains-function x) (any-contains-function rest)))))
 
-(define (any-has-closure-bag (xs (List BagEntry))) Bool
+(define (any-contains-function-bag (xs (List BagEntry))) Bool
   (match xs
     ((Nil) false)
-    ((Cons (BagEntry x _) rest) (or (has-closure x) (any-has-closure-bag rest)))))
+    ((Cons (BagEntry x _) rest) (or (contains-function x) (any-contains-function-bag rest)))))
 
-(define (any-has-closure-map (xs (List MapEntry))) Bool
+(define (any-contains-function-map (xs (List MapEntry))) Bool
   (match xs
     ((Nil) false)
     ((Cons (MapEntry k v) rest)
-      (or (or (has-closure k) (has-closure v)) (any-has-closure-map rest)))))
+      (or (or (contains-function k) (contains-function v)) (any-contains-function-map rest)))))
 
-;; the values of `xs` that contain no closure
-(define (without-closures (xs (List Value))) (List Value)
+;; the values of `xs` that contain no function
+(define (without-functions (xs (List Value))) (List Value)
   (match xs
     ((Nil) (Nil))
     ((Cons x rest)
-      (if (has-closure x) (without-closures rest) (Cons x (without-closures rest))))))
+      (if (contains-function x) (without-functions rest) (Cons x (without-functions rest))))))
 
 (define (set-insert (P Program) (fuel Int) (xs (List Value)) (v Value)) (Result (List Value))
-  (if (has-closure v)
+  (if (contains-function v)
     (Ok (Cons v xs))
-    (let! ((in (set-contains P fuel (without-closures xs) v)))
+    (let! ((in (set-contains P fuel (without-functions xs) v)))
       (if in (Ok xs) (Ok (Cons v xs))))))
 
 (define (set-insert-all (P Program) (fuel Int) (xs (List Value)) (vs (List Value))) (Result (List Value))
@@ -1868,26 +1867,12 @@ operand. Equality doesn't look at them.
       (let! ((ys (set-insert P fuel xs v)))
         (set-insert-all P fuel ys rest)))))
 
-;; whether both answers are `true`: `false` as soon as one of them is `false`, whatever the other is
-(define (both (a (Result Bool)) (b (Result Bool))) (Result Bool)
-  (match a
-    ((Ok x) (if x b (Ok false)))
-    ((Stuck)
-      (match b
-        ((Ok y) (if y (Stuck) (Ok false)))
-        ((Stuck) (Stuck))
-        ((OutOfFuel) (OutOfFuel))))
-    ((OutOfFuel)
-      (match b
-        ((Ok y) (if y (OutOfFuel) (Ok false)))
-        ((Stuck) (OutOfFuel))
-        ((OutOfFuel) (OutOfFuel))))))
-
 (define (subset (P Program) (fuel Int) (xs (List Value)) (ys (List Value))) (Result Bool)
   (match xs
     ((Nil) (Ok true))
     ((Cons x rest)
-      (both (set-contains P fuel ys x) (subset P fuel rest ys)))))
+      (let! ((in (set-contains P fuel ys x)))
+        (if in (subset P fuel rest ys) (Ok false))))))
 
 (define (set-filter (P Program) (fuel Int) (xs (List Value)) (ys (List Value)) (keep Bool)) (Result (List Value))
   (match xs
@@ -2634,9 +2619,9 @@ well-founded.
   (match xs
     ((Nil) (Ok true))
     ((Cons x rest)
-      (if (has-closure x)
+      (if (contains-function x)
         (distinct-values P fuel rest)
-        (let! ((in (set-contains P fuel (without-closures rest) x)))
+        (let! ((in (set-contains P fuel (without-functions rest) x)))
           (if in (Ok false) (distinct-values P fuel rest)))))))
 
 (define (bag-elems (xs (List BagEntry))) (List Value)
@@ -2695,15 +2680,18 @@ type it is bound to (`subst-type`, which also erases the type, as the check neve
 looks inside refinements and dependent types: a type parameter in the base of a
 refinement stands for its type as well).
 
-Two forms are checked more strictly than their values need, as the proofs
+Some forms are checked more strictly than their values need, as the proofs
 relate the values of a type by their parts. A constructor of a sort with an
 equality of its own has fields of types whose related values are the same
 (`eq-type`), as is a proposition's assumption: the custom equality and the
 assumption can then tell apart only values that are the same anyway. Sets and
 maps are not of such types, as related sets and maps may list their elements in
-another order. A merge of maps has keys that hold no functions (`fo-type`): two
-related sets of functions may list one function a different number of times, and
-a merge compares the keys that it adds. A
+another order. An operation that compares values has values to compare of a type
+whose values hold no functions (`comparable-type`): equality, the operations of
+bags and maps, and those of sets but for literals, insertions and unions. Two
+related sets of functions may list them in another order, or one of them a
+different number of times, and comparing such sets gets stuck, or not,
+depending on that. A
 proposition is checked only for its free variables being in the context.
 
 `value-checks` says that a value is of a type as far as the check goes: a
@@ -2983,9 +2971,9 @@ they capture and read checked at the types that `value-type` gives them.
   (let ((es (eq-sorts-iter cs ss (+ (sort-count ss) 1) (sort-ids ss))))
     (if (all-fields-eq cs ss es es) es (Nil))))
 
-;; types whose values hold no functions, propositions, bags or data of a sort with an equality of
-;; its own, given the sorts `es` whose fields are of such types
-(define (fo-type (ss (List Sort)) (es (List Id)) (t Type)) Bool
+;; erased types whose values hold no functions, so that they can be compared, given the sorts `es`
+;; whose fields are of such types
+(define (comparable-type (es (List Id)) (t Type)) Bool
   (match t
     ((IntegerType) true)
     ((BooleanType) true)
@@ -2996,49 +2984,53 @@ they capture and read checked at the types that `value-type` gives them.
     ((BVType _ _) true)
     ((FPType _ _) true)
     ((RoundingModeType) true)
+    ((PropType) true)
     ((TypeParameter _) true)
-    ((TupleType ts) (fo-types ss es ts))
-    ((SetType u) (fo-type ss es u))
-    ((MapType k v) (and (fo-type ss es k) (fo-type ss es v)))
-    ((ADTType s tps)
-      (and (and (not (sort-has-equality ss s)) (mem-id s es)) (fo-types ss es tps)))
-    ((RefinementType _ u _) (fo-type ss es u))
+    ((TupleType ts) (comparable-types es ts))
+    ((SetType u) (comparable-type es u))
+    ((BagType u) (comparable-type es u))
+    ((MapType k v) (and (comparable-type es k) (comparable-type es v)))
+    ((ADTType s tps) (and (mem-id s es) (comparable-types es tps)))
     (_ false)))
 
-(define (fo-types (ss (List Sort)) (es (List Id)) (ts (List Type))) Bool
+(define (comparable-types (es (List Id)) (ts (List Type))) Bool
   (match ts
     ((Nil) true)
-    ((Cons t rest) (and (fo-type ss es t) (fo-types ss es rest)))))
+    ((Cons t rest) (and (comparable-type es t) (comparable-types es rest)))))
 
-;; the fields of every constructor of the sort `s` are of `fo-type` types, given the sorts `es`
-(define (sort-fields-fo (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (s Id)) Bool
+;; the fields of every constructor of the sort `s` are of `comparable-type` types, given the sorts `es`
+(define (sort-fields-comparable (cs (List Constructor)) (es (List Id)) (s Id)) Bool
   (match cs
     ((Nil) true)
     ((Cons (Constructor _ s2 fs) rest)
-      (and (or (not (= s2 s)) (fo-types ss es (param-types fs))) (sort-fields-fo rest ss es s)))))
+      (and (or (not (= s2 s)) (comparable-types es (erase-all (param-types fs)))) (sort-fields-comparable rest es s)))))
 
-(define (filter-fields-fo (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (xs (List Id))) (List Id)
+(define (filter-fields-comparable (cs (List Constructor)) (es (List Id)) (xs (List Id))) (List Id)
   (match xs
     ((Nil) (Nil))
     ((Cons x rest)
-      (if (sort-fields-fo cs ss es x)
-        (Cons x (filter-fields-fo cs ss es rest))
-        (filter-fields-fo cs ss es rest)))))
+      (if (sort-fields-comparable cs es x)
+        (Cons x (filter-fields-comparable cs es rest))
+        (filter-fields-comparable cs es rest)))))
 
-(define (all-fields-fo (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (xs (List Id))) Bool
+(define (all-fields-comparable (cs (List Constructor)) (es (List Id)) (xs (List Id))) Bool
   (match xs
     ((Nil) true)
-    ((Cons x rest) (and (sort-fields-fo cs ss es x) (all-fields-fo cs ss es rest)))))
+    ((Cons x rest) (and (sort-fields-comparable cs es x) (all-fields-comparable cs es rest)))))
 
-;; removes, `k` times, the sorts of `es` whose fields are not of `fo-type` types given `es`
-(define (fo-sorts-iter (cs (List Constructor)) (ss (List Sort)) (k Int) (es (List Id))) (List Id)
-  (if (<= k 0) es (fo-sorts-iter cs ss (- k 1) (filter-fields-fo cs ss es es))))
+;; removes, `k` times, the sorts of `es` whose fields are not of `comparable-type` types given `es`
+(define (comparable-sorts-iter (cs (List Constructor)) (k Int) (es (List Id))) (List Id)
+  (if (<= k 0) es (comparable-sorts-iter cs (- k 1) (filter-fields-comparable cs es es))))
 
-;; the sorts whose fields are of `fo-type` types given these sorts: the greatest such set,
+;; the sorts whose fields are of `comparable-type` types given these sorts: the greatest such set,
 ;; computed from all sorts, and checked
-(define (fo-sorts (cs (List Constructor)) (ss (List Sort))) (List Id)
-  (let ((es (fo-sorts-iter cs ss (+ (sort-count ss) 1) (sort-ids ss))))
-    (if (all-fields-fo cs ss es es) es (Nil))))
+(define (comparable-sorts (cs (List Constructor)) (ss (List Sort))) (List Id)
+  (let ((es (comparable-sorts-iter cs (+ (sort-count ss) 1) (sort-ids ss))))
+    (if (all-fields-comparable cs es es) es (Nil))))
+
+;; the type `t` of an operation that compares values of the type `k`
+(define (comparing (cs (List Constructor)) (ss (List Sort)) (k Type) (t Type)) (Option Type)
+  (if (comparable-type (comparable-sorts cs ss) k) (Some t) (None)))
 
 (datatype Instance
   (Instance (id Id) (tps (List Type)) (params (List Type)) (result Type)))
@@ -3250,7 +3242,7 @@ they capture and read checked at the types that `value-type` gives them.
           (match (type-of P gt sub ctx a)
             ((Some t)
               (match (type-of P gt sub ctx b)
-                ((Some u) (if (= u t) (Some (BooleanType)) (None)))
+                ((Some u) (if (= u t) (comparing cs ss t (BooleanType)) (None)))
                 ((None) (None))))
             ((None) (None))))
         ((Not a)
@@ -3315,49 +3307,49 @@ they capture and read checked at the types that `value-type` gives them.
           (match (type-of P gt sub ctx a)
             ((Some u)
               (match (type-of P gt sub ctx b)
-                ((Some (SetType t)) (if (= u t) (Some (BooleanType)) (None)))
+                ((Some (SetType t)) (if (= u t) (comparing cs ss t (BooleanType)) (None)))
                 (_ (None))))
             ((None) (None))))
         ((SubsetOf a b)
           (match (type-of P gt sub ctx a)
             ((Some (SetType t))
               (match (type-of P gt sub ctx b)
-                ((Some (SetType u)) (if (= u t) (Some (BooleanType)) (None)))
+                ((Some (SetType u)) (if (= u t) (comparing cs ss t (BooleanType)) (None)))
                 (_ (None))))
             (_ (None))))
-        ((SetIntersection a b) (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((SetIntersection a b) (comparing-set cs ss (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b))))
         ((SetUnion a b) (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
-        ((SetDifference a b) (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((SetDifference a b) (comparing-set cs ss (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b))))
         ((FiniteBag es base)
           (let ((t (erase (subst-type sub base))))
-            (if (type-of-pairs P gt sub ctx t (IntegerType) es) (Some (BagType t)) (None))))
+            (if (type-of-pairs P gt sub ctx t (IntegerType) es) (comparing cs ss t (BagType t)) (None))))
         ((BagAdd a b)
           (match (type-of P gt sub ctx a)
             ((Some (BagType t))
               (match (type-of P gt sub ctx b)
-                ((Some u) (if (= u t) (Some (BagType t)) (None)))
+                ((Some u) (if (= u t) (comparing cs ss t (BagType t)) (None)))
                 ((None) (None))))
             (_ (None))))
         ((MultiplicityInBag a b)
           (match (type-of P gt sub ctx a)
             ((Some u)
               (match (type-of P gt sub ctx b)
-                ((Some (BagType t)) (if (= u t) (Some (IntegerType)) (None)))
+                ((Some (BagType t)) (if (= u t) (comparing cs ss t (IntegerType)) (None)))
                 (_ (None))))
             ((None) (None))))
-        ((BagIntersection a b) (bag-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
-        ((BagUnion a b) (bag-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
-        ((BagDifference a b) (bag-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((BagIntersection a b) (bag-op-type cs ss (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((BagUnion a b) (bag-op-type cs ss (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((BagDifference a b) (bag-op-type cs ss (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
         ((FiniteMap es d kt vt)
           (let ((k (erase (subst-type sub kt))) (v (erase (subst-type sub vt))))
             (match (type-of P gt sub ctx d)
-              ((Some v2) (if (and (type-of-pairs P gt sub ctx k v es) (= v2 v)) (Some (MapType k v)) (None)))
+              ((Some v2) (if (and (type-of-pairs P gt sub ctx k v es) (= v2 v)) (comparing cs ss k (MapType k v)) (None)))
               ((None) (None)))))
         ((MapApply a b)
           (match (type-of P gt sub ctx a)
             ((Some (MapType k v))
               (match (type-of P gt sub ctx b)
-                ((Some k2) (if (= k2 k) (Some v) (None)))
+                ((Some k2) (if (= k2 k) (comparing cs ss k v) (None)))
                 ((None) (None))))
             (_ (None))))
         ((MapUpdated a b c)
@@ -3366,7 +3358,7 @@ they capture and read checked at the types that `value-type` gives them.
               (match (type-of P gt sub ctx b)
                 ((Some k2)
                   (match (type-of P gt sub ctx c)
-                    ((Some v2) (if (and (= k2 k) (= v2 v)) (Some (MapType k v)) (None)))
+                    ((Some v2) (if (and (= k2 k) (= v2 v)) (comparing cs ss k (MapType k v)) (None)))
                     ((None) (None))))
                 ((None) (None))))
             (_ (None))))
@@ -3377,8 +3369,8 @@ they capture and read checked at the types that `value-type` gives them.
                 ((Some (MapType k v))
                   (match (type-of P gt sub ctx c)
                     ((Some (MapType k2 v2))
-                      (if (and (and (and (= k0 k) (= k2 k)) (= v2 v)) (fo-type ss (fo-sorts cs ss) k))
-                        (Some (MapType k v))
+                      (if (and (and (= k0 k) (= k2 k)) (= v2 v))
+                        (comparing cs ss k (MapType k v))
                         (None)))
                     (_ (None))))
                 (_ (None))))
@@ -3404,11 +3396,17 @@ they capture and read checked at the types that `value-type` gives them.
         (_ (None))))
     (_ (None))))
 
-(define (bag-op-type (a (Option Type)) (b (Option Type))) (Option Type)
+;; the type `a` of an operation that compares the elements of a set of the type `a`
+(define (comparing-set (cs (List Constructor)) (ss (List Sort)) (a (Option Type))) (Option Type)
+  (match a
+    ((Some (SetType t)) (comparing cs ss t (SetType t)))
+    (_ (None))))
+
+(define (bag-op-type (cs (List Constructor)) (ss (List Sort)) (a (Option Type)) (b (Option Type))) (Option Type)
   (match a
     ((Some (BagType t))
       (match b
-        ((Some (BagType u)) (if (= u t) (Some (BagType t)) (None)))
+        ((Some (BagType u)) (if (= u t) (comparing cs ss t (BagType t)) (None)))
         (_ (None))))
     (_ (None))))
 

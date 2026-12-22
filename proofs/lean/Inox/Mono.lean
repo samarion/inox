@@ -1,6 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Both
-import Inox.HasClosure
+import Inox.ContainsFunction
 import Inox.Semantics
 
 /-!
@@ -210,28 +209,16 @@ theorem le_set_contains (hO : O.SoundRest) {v : Value} : ∀ {xs : List Value},
     · exact Le.refl _
     · exact le_set_contains hO fun a ha => h a (List.mem_cons_of_mem _ ha)
 
-/-- Whether two answers are `true` keeps the results it has where they have more. -/
-theorem le_both {a a' b b' : Result Bool} (ha : Le a a') (hb : Le b b') :
-    Le (both a b) (both a' b') := by
-  rcases ha with rfl | rfl
-  · rcases b with (_ | _) | _ | _
-    · obtain rfl := hb.ok rfl
-      exact .inr (by simp)
-    all_goals exact .inl rfl
-  · rcases hb with rfl | rfl
-    · rcases a' with (_ | _) | _ | _
-      · exact .refl _
-      all_goals exact .inl rfl
-    · exact .refl _
-
 theorem le_subset (hO : O.SoundRest) {ys : List Value} : ∀ {xs : List Value},
     (∀ x ∈ xs, ∀ y ∈ ys, VeLe O P n m y x) → Le (O.subset P n xs ys) (O.subset P m xs ys)
   | [], _ => by rw [hO.subset P n, hO.subset P m]; exact Le.refl _
   | x :: rest, h => by
     rw [hO.subset P n, hO.subset P m]
     dsimp only
-    exact le_both (le_set_contains hO fun y hy => h x List.mem_cons_self y hy)
-      (le_subset hO fun a ha => h a (List.mem_cons_of_mem _ ha))
+    le_step (le_set_contains hO fun y hy => h x List.mem_cons_self y hy)
+    split
+    · exact le_subset hO fun a ha => h a (List.mem_cons_of_mem _ ha)
+    · exact Le.refl _
 
 theorem le_bag_get (hO : O.SoundRest) {v : Value} : ∀ {xs : List BagEntry},
     (∀ x k, BagEntry.BagEntry x k ∈ xs → VeLe O P n m x v) →
@@ -441,7 +428,7 @@ theorem le_set_insert {xs : List Value} {v : Value} :
   rw [set_insert, set_insert]
   split
   · exact Le.refl _
-  le_step (le_set_contains (xs := without_closures xs) hO.toSoundRest fun x _ => hve x v)
+  le_step (le_set_contains (xs := without_functions xs) hO.toSoundRest fun x _ => hve x v)
   exact Le.refl _
 
 theorem le_set_insert_all : ∀ {xs vs : List Value},
@@ -556,10 +543,10 @@ theorem le_distinct_values : ∀ {xs : List Value},
   | [] => by rw [distinct_values, distinct_values]; exact Le.refl _
   | x :: rest => by
     rw [distinct_values, distinct_values]
-    by_cases hc : has_closure x = true
+    by_cases hc : contains_function x = true
     · rw [dite_eq_left hc, dite_eq_left hc]; exact le_distinct_values
     · rw [dite_eq_right hc, dite_eq_right hc]
-      le_step (le_set_contains' hO hve (xs := without_closures rest) (v := x))
+      le_step (le_set_contains' hO hve (xs := without_functions rest) (v := x))
       split
       · exact Le.refl _
       · exact le_distinct_values

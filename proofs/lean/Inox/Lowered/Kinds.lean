@@ -1791,25 +1791,25 @@ inductive NoCloK (S : Id → Prop) : LK → Prop where
 /-- A value of a kind of `NoCloK` has no function values in it. -/
 theorem has_noClo {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {S : Id → Prop} (hT : ∀ c s tps ks, T c = some (s, tps, ks) → S s → ∀ k ∈ ks, NoCloK S k)
-    {k : LK} {v : Value} (h : Has T Cd k v) (hg : NoCloK S k) : has_closure v = false := by
+    {k : LK} {v : Value} (h : Has T Cd k v) (hg : NoCloK S k) : contains_function v = false := by
   induction h with
-  | int => simp [has_closure]
-  | @prim w hp => cases w <;> simp_all [IsPrim, has_closure]
-  | tupleNil => simp [has_closure, any_has_closure]
+  | int => simp [contains_function]
+  | @prim w hp => cases w <;> simp_all [IsPrim, contains_function]
+  | tupleNil => simp [contains_function, any_contains_function]
   | tupleCons _ _ ih ihr =>
     cases hg with
     | tuple hks =>
       have h1 := ih (hks _ (by simp))
       have h2 := ihr (.tuple fun k hk => hks k (by simp [hk]))
-      simp only [has_closure, any_has_closure] at h2 ⊢
+      simp only [contains_function, any_contains_function] at h2 ⊢
       simp [h1, h2]
   | data hc _ ih =>
     cases hg with
     | data hs =>
       have := ih (.tuple (hT _ _ _ _ hc hs))
-      simpa only [has_closure] using this
-  | bool => simp [has_closure]
-  | real => simp [has_closure]
+      simpa only [contains_function] using this
+  | bool => simp [contains_function]
+  | real => simp [contains_function]
   | _ => cases hg
 
 mutual

@@ -39,9 +39,13 @@ theorem subset_c {ys : List Value} : ∀ {xs : List Value},
   | [], _ => by rw [hO.subset]; simp
   | x :: xs, h => by
     rw [hO.subset]; dsimp only
-    rw [set_contains_c hO (h x List.mem_cons_self),
-      subset_c fun z hz => h z (List.mem_cons_of_mem _ hz), both_ok]
-    simp
+    rw [set_contains_c hO (h x List.mem_cons_self)]
+    by_cases hx : ∃ y ∈ ys, canonD y = canonD x
+    · simp only [hx, decide_true, dite_true]
+      rw [subset_c fun z hz => h z (List.mem_cons_of_mem _ hz)]
+      simp [hx]
+    · simp only [hx, decide_false, Bool.false_eq_true, dite_false]
+      simp [hx]
 
 end Ops
 

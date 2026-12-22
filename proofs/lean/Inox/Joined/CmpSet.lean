@@ -61,7 +61,7 @@ theorem value_eq_cf_step {s : Nat}
   | .BVType _ _, a, b, _, _, ha, hb, hr | .FPType _ _, a, b, _, _, ha, hb, hr
   | .RoundingModeType, a, b, _, _, ha, hb, hr | .TypeParameter _, a, b, _, _, ha, hb, hr => by
     cases a <;> simp [valTy, baseV] at ha; cases b <;> simp [valTy, baseV] at hb;
-      rw [hO.value_eq] at hr; simp_all [canonD, cfV, has_closure]
+      rw [hO.value_eq] at hr; simp_all [canonD, cfV, contains_function]
   | .FunctionType _ _, a, b, _, _, ha, hb, hr => by
     cases a <;> simp [valTy, baseV] at ha; cases b <;> simp [valTy, baseV] at hb
     rw [hO.value_eq] at hr; cases hr
@@ -128,7 +128,7 @@ theorem value_eq_cf_step {s : Nat}
             (∀ x ∈ ys, valTy (pCs P) (pSs P) U x = true) → O.subset P n xs ys = .Ok true →
             ∀ x ∈ xs, ∃ y ∈ ys, cfV y ∧ canonD y = canonD x := by
           intro xs ys h1 h2 hx hy h x hm
-          have h := (subset_iff hO).mp h
+          have h := subset_cases hO h
           simp only [true_and, Bool.true_eq_false, false_and, or_false] at h
           obtain ⟨y, hy', hyx⟩ := (contains_inv hO (h x hm)).1 rfl
           have := List.sizeOf_lt_of_mem hm; have := List.sizeOf_lt_of_mem hy'
@@ -351,20 +351,20 @@ theorem trc_cf : ∀ {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRC O P 
 end
 
 mutual
-theorem tr_has_closure : ∀ {T : Ty} {a b : Value}, TR O P T a b → has_closure a = has_closure b
+theorem tr_contains_function : ∀ {T : Ty} {a b : Value}, TR O P T a b → contains_function a = contains_function b
   | _, _, _, .base _ => rfl
-  | _, _, _, .tuple h => by simp only [has_closure]; exact trl_has_closure h
-  | _, _, _, .adt _ h _ _ => by simp only [has_closure]; exact trl_has_closure h
+  | _, _, _, .tuple h => by simp only [contains_function]; exact trl_contains_function h
+  | _, _, _, .adt _ h _ _ => by simp only [contains_function]; exact trl_contains_function h
   | _, _, _, .fo _ _ _ _ _ hf hg => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
   | _, _, _, .clo .. => rfl
   | _, _, _, .prop .. => rfl
-  | _, _, _, .set h _ => by simp only [has_closure]; exact tre_has_closure h
+  | _, _, _, .set h _ => by simp only [contains_function]; exact tre_contains_function h
   | _, _, _, .setS (as := as) (bs := bs) (xs := xs) (ys := ys) _ _ _ h hm _ => by
     -- related elements both have closures or both none, and the others match without closures
-    have hp : ∀ p ∈ as.zip bs, has_closure p.1 = has_closure p.2 := tre_has_closure_zip h
-    simp only [has_closure]
-    rw [Bool.eq_iff_iff, any_has_closure_iff, any_has_closure_iff]
+    have hp : ∀ p ∈ as.zip bs, contains_function p.1 = contains_function p.2 := tre_contains_function_zip h
+    simp only [contains_function]
+    rw [Bool.eq_iff_iff, any_contains_function_iff, any_contains_function_iff]
     constructor
     · rintro ⟨x, hx, hc⟩
       obtain ⟨y, hy, h | h⟩ := hm.1 x hx
@@ -374,79 +374,79 @@ theorem tr_has_closure : ∀ {T : Ty} {a b : Value}, TR O P T a b → has_closur
       obtain ⟨x, hx, h | h⟩ := hm.2 y hy
       · exact ⟨x, hx, (hp _ h).trans hc⟩
       · rw [h.2.2] at hc; cases hc
-  | _, _, _, .bag h => by simp only [has_closure]; exact trb_has_closure h
+  | _, _, _, .bag h => by simp only [contains_function]; exact trb_contains_function h
   | _, _, _, .map h hd _ => by
-    simp only [has_closure]; rw [trm_has_closure h, tr_has_closure hd]
+    simp only [contains_function]; rw [trm_contains_function h, tr_contains_function hd]
   | _, _, _, .mapS (xs := xs) (ys := ys) hK h hd _ => by
-    simp only [has_closure]
-    have hd := tr_has_closure hd
+    simp only [contains_function]
+    have hd := tr_contains_function hd
     -- the entries of each class of keys are related, given the defaults
-    have hc := fun κ => trc_has_closure (h κ) hK hd
+    have hc := fun κ => trc_contains_function (h κ) hK hd
     have key : ∀ {xs ys : List MapEntry} {d d' : Value},
-        (∀ κ, (any_has_closure_map (clsE κ xs) || has_closure d) =
-          (any_has_closure_map (clsE κ ys) || has_closure d')) → has_closure d = has_closure d' →
-        (any_has_closure_map xs || has_closure d) = true →
-          (any_has_closure_map ys || has_closure d') = true := by
+        (∀ κ, (any_contains_function_map (clsE κ xs) || contains_function d) =
+          (any_contains_function_map (clsE κ ys) || contains_function d')) → contains_function d = contains_function d' →
+        (any_contains_function_map xs || contains_function d) = true →
+          (any_contains_function_map ys || contains_function d') = true := by
       intro xs ys d d' hc hd h
       rw [Bool.or_eq_true] at h ⊢
       rcases h with h | h
-      · obtain ⟨k, v, hm, hkv⟩ := any_has_closure_map_iff.mp h
+      · obtain ⟨k, v, hm, hkv⟩ := any_contains_function_map_iff.mp h
         have hm : MapEntry.MapEntry k v ∈ clsE (eqKey k) xs := by
           simp only [clsE]; exact List.mem_filter.mpr ⟨hm, by simp [entryKey]⟩
         have h1 := hc (eqKey k)
-        rw [any_has_closure_map_iff.mpr ⟨k, v, hm, hkv⟩, Bool.true_or, eq_comm, Bool.or_eq_true] at h1
+        rw [any_contains_function_map_iff.mpr ⟨k, v, hm, hkv⟩, Bool.true_or, eq_comm, Bool.or_eq_true] at h1
         refine h1.imp (fun h1 => ?_) id
-        obtain ⟨k', v', hm', h'⟩ := any_has_closure_map_iff.mp h1
-        exact any_has_closure_map_iff.mpr ⟨k', v', (List.mem_filter.mp hm').1, h'⟩
+        obtain ⟨k', v', hm', h'⟩ := any_contains_function_map_iff.mp h1
+        exact any_contains_function_map_iff.mpr ⟨k', v', (List.mem_filter.mp hm').1, h'⟩
       · exact .inr (hd ▸ h)
     rw [Bool.eq_iff_iff]
     exact ⟨key hc hd, key (fun κ => (hc κ).symm) hd.symm⟩
-  | _, _, _, .refine h => tr_has_closure h
+  | _, _, _, .refine h => tr_contains_function h
   | _, _, _, .perm hT ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
 
-theorem trl_has_closure : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
-    any_has_closure xs = any_has_closure ys
+theorem trl_contains_function : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+    any_contains_function xs = any_contains_function ys
   | _, _, _, .nil => rfl
   | _, _, _, .cons h t => by
-    simp only [any_has_closure]; rw [tr_has_closure h, trl_has_closure t]
+    simp only [any_contains_function]; rw [tr_contains_function h, trl_contains_function t]
 
-theorem tre_has_closure : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
-    any_has_closure xs = any_has_closure ys
+theorem tre_contains_function : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+    any_contains_function xs = any_contains_function ys
   | _, _, _, .nil => rfl
   | _, _, _, .cons h t => by
-    simp only [any_has_closure]; rw [tr_has_closure h, tre_has_closure t]
+    simp only [any_contains_function]; rw [tr_contains_function h, tre_contains_function t]
 
-theorem tre_has_closure_zip : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
-    ∀ p ∈ xs.zip ys, has_closure p.1 = has_closure p.2
+theorem tre_contains_function_zip : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+    ∀ p ∈ xs.zip ys, contains_function p.1 = contains_function p.2
   | _, _, _, .nil, _, hp => by simp at hp
   | _, _, _, .cons h t, p, hp => by
     rw [List.zip_cons_cons] at hp
     rcases List.mem_cons.mp hp with rfl | hp
-    · exact tr_has_closure h
-    · exact tre_has_closure_zip t p hp
+    · exact tr_contains_function h
+    · exact tre_contains_function_zip t p hp
 
-theorem trb_has_closure : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys →
-    any_has_closure_bag xs = any_has_closure_bag ys
+theorem trb_contains_function : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys →
+    any_contains_function_bag xs = any_contains_function_bag ys
   | _, _, _, .nil => rfl
   | _, _, _, .cons h t => by
-    simp only [any_has_closure_bag]; rw [tr_has_closure h, trb_has_closure t]
+    simp only [any_contains_function_bag]; rw [tr_contains_function h, trb_contains_function t]
 
-theorem trm_has_closure : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
-    any_has_closure_map xs = any_has_closure_map ys
+theorem trm_contains_function : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
+    any_contains_function_map xs = any_contains_function_map ys
   | _, _, _, _, .nil => rfl
   | _, _, _, _, .cons h hv t => by
-    simp only [any_has_closure_map]
-    rw [tr_has_closure h, tr_has_closure hv, trm_has_closure t]
+    simp only [any_contains_function_map]
+    rw [tr_contains_function h, tr_contains_function hv, trm_contains_function t]
 
-theorem trc_has_closure : ∀ {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
+theorem trc_contains_function : ∀ {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
     TRC O P K V d d' xs ys → foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true →
-    has_closure d = has_closure d' →
-    (any_has_closure_map xs || has_closure d) = (any_has_closure_map ys || has_closure d')
-  | _, _, _, _, _, _, .same h, _, hd => by rw [trm_has_closure h, hd]
+    contains_function d = contains_function d' →
+    (any_contains_function_map xs || contains_function d) = (any_contains_function_map ys || contains_function d')
+  | _, _, _, _, _, _, .same h, _, hd => by rw [trm_contains_function h, hd]
   | _, _, _, _, _, _, .left _ hk h, hK, hd => by
-    simp [any_has_closure_map, fo_no_closure hK hk, tr_has_closure h, hd]
+    simp [any_contains_function_map, fo_no_closure hK hk, tr_contains_function h, hd]
   | _, _, _, _, _, _, .right _ hk h, hK, hd => by
-    simp [any_has_closure_map, fo_no_closure hK hk, ← tr_has_closure h, hd]
+    simp [any_contains_function_map, fo_no_closure hK hk, ← tr_contains_function h, hd]
 end
 
 end Rel

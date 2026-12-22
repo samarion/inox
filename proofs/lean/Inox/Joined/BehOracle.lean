@@ -57,29 +57,6 @@ theorem er2_set_contains {v v' : Value} (hv : HV O P v v') (qv : Q v) :
     · simp only [hs]
       exact er2_set_contains hv qv tx (fun a ha => qx a (by simp [ha]))
 
-theorem er2_both {a b : Result Bool} {A B : Int → Result Bool} (ha : ER2 Eq a A) (hb : ER2 Eq b B) :
-    ER2 Eq (both a b) (fun m => both (A m) (B m)) := by
-  have hr : ∀ {r r' : Result Bool}, RR Eq r r' → r = r' := by
-    intro r r' h; cases h <;> simp_all
-  intro h
-  rcases both_ne_fuel h with rfl | rfl | ⟨h1, h2⟩
-  · obtain ⟨N, r, hr', hN⟩ := ha (by simp)
-    obtain rfl := hr hr'
-    exact ⟨N, .Ok false, .ok rfl, fun m hm => by simp only [hN m hm, both_false]⟩
-  · obtain ⟨N, r, hr', hN⟩ := hb (by simp)
-    obtain rfl := hr hr'
-    exact ⟨N, .Ok false, by rw [both_false_right]; exact .ok rfl,
-      fun m hm => by simp only [hN m hm, both_false_right]⟩
-  · obtain ⟨N1, r1, hr1, hN1⟩ := ha h1
-    obtain ⟨N2, r2, hr2, hN2⟩ := hb h2
-    obtain rfl := hr hr1
-    obtain rfl := hr hr2
-    refine ⟨max N1 N2, both a b, ?_, fun m hm => by simp only [hN1 m (by omega), hN2 m (by omega)]⟩
-    cases h3 : both a b with
-    | Ok x => exact .ok rfl
-    | Stuck => exact .stuck
-    | OutOfFuel => exact absurd h3 h
-
 theorem er2_subset {ys ys' : List Value} (hy : HL O P ys ys') (qy : ∀ y ∈ ys, Q y) :
     ∀ {xs xs' : List Value}, HL O P xs xs' → (∀ x ∈ xs, Q x) →
     ER2 Eq (O.subset P n xs ys) (fun m => O.subset P m xs' ys')
@@ -87,8 +64,11 @@ theorem er2_subset {ys ys' : List Value} (hy : HL O P ys ys') (qy : ∀ y ∈ ys
     simp (config := {singlePass := true}) only [subset_sbnd hS]; exact er2_rfl _
   | x :: xr, _ :: _, .cons hx tx, qx => by
     simp (config := {singlePass := true}) only [subset_sbnd hS]
-    exact er2_both (er2_set_contains hS H hx (qx x (by simp)) hy qy)
-      (er2_subset hy qy tx (fun a ha => qx a (by simp [ha])))
+    refine er2_eq_bnd (er2_set_contains hS H hx (qx x (by simp)) hy qy) fun s => ?_
+    by_cases hs : s = true
+    · simp only [hs, dite_true]
+      exact er2_subset hy qy tx (fun a ha => qx a (by simp [ha]))
+    · simp only [hs]; exact er2_rfl _
 
 theorem er2_bag_get {v v' : Value} (hv : HV O P v v') (qv : Q v) :
     ∀ {xs xs' : List BagEntry}, HB O P xs xs' → (∀ x k, BagEntry.BagEntry x k ∈ xs → Q x) →

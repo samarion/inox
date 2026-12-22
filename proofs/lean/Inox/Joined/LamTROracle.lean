@@ -741,8 +741,8 @@ theorem tr_hv (hM : CallMono O P) (T : Ty) : ∀ s, HVr O P (TR O P T) n s := fu
     exact ⟨n, fun m hm => (le_value_eq' hO (hM false _ _ hm) _ _).ok hv⟩) s T
 
 omit hO in
-theorem tr_hc (T : Ty) : ∀ a b, TR O P T a b → has_closure a = has_closure b :=
-  fun _ _ h => tr_has_closure h
+theorem tr_hc (T : Ty) : ∀ a b, TR O P T a b → contains_function a = contains_function b :=
+  fun _ _ h => tr_contains_function h
 
 end
 

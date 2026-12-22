@@ -249,22 +249,22 @@ variable {cs : List Constructor} {ss : List ADTSort}
 
 theorem any_no_closure {s : Nat}
     (IH : ∀ T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
-      has_closure v = false) :
+      contains_function v = false) :
     ∀ {Ts : List Ty} {xs : List Value}, (∀ x ∈ xs, sizeOf x < s) →
-      foTys ss (foSorts cs ss) Ts = true → valTys cs ss Ts xs = true → any_has_closure xs = false
+      foTys ss (foSorts cs ss) Ts = true → valTys cs ss Ts xs = true → any_contains_function xs = false
   | [], [], _, _, _ => rfl
   | U :: Us, x :: xs, hsz, hT, hv => by
     simp only [foTys, valTys, Bool.and_eq_true] at hT hv
-    simp only [any_has_closure, Bool.or_eq_false_iff]
+    simp only [any_contains_function, Bool.or_eq_false_iff]
     exact ⟨IH U x (hsz x List.mem_cons_self) hT.1 hv.1,
       any_no_closure IH (fun z hz => hsz z (List.mem_cons_of_mem _ hz)) hT.2 hv.2⟩
   | [], _ :: _, _, _, hv | _ :: _, [], _, _, hv => by simp [valTys] at hv
 
 theorem no_closure_step {s : Nat}
     (IH : ∀ T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
-      has_closure v = false) :
+      contains_function v = false) :
     ∀ T v, sizeOf v < s + 1 → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
-      has_closure v = false
+      contains_function v = false
   | .RefinementType _ U _, v, hs, hT, hv => by
     simp only [foTy] at hT; rw [valTy_refine] at hv
     exact no_closure_step IH U v hs hT hv
@@ -273,7 +273,7 @@ theorem no_closure_step {s : Nat}
     rename_i xs
     simp only [foTy] at hT
     simp only [Value.TupleV.sizeOf_spec] at hs
-    simp only [has_closure]
+    simp only [contains_function]
     exact any_no_closure IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT hv
   | .ADTType sn tps, v, hs, hT, hv => by
     cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
@@ -281,7 +281,7 @@ theorem no_closure_step {s : Nat}
     split at hv
     · rename_i Fs hF
       simp only [Value.ADTV.sizeOf_spec] at hs
-      simp only [has_closure]
+      simp only [contains_function]
       simp only [Bool.and_eq_true] at hv
       exact any_no_closure IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
         (ctorTys_foTys hF hT) hv.2
@@ -291,7 +291,7 @@ theorem no_closure_step {s : Nat}
     rename_i t xs
     simp only [foTy] at hT
     simp only [Value.SetV.sizeOf_spec] at hs
-    simp only [has_closure]
+    simp only [contains_function]
     exact any_no_closure_iff.mpr fun x hx => IH U x
       (by have := List.sizeOf_lt_of_mem hx; omega) hT (valAll_iff.mp hv.1 x hx)
   | .MapType K W, v, hs, hT, hv => by
@@ -299,7 +299,7 @@ theorem no_closure_step {s : Nat}
     rename_i k t xs d
     simp only [foTy, Bool.and_eq_true] at hT
     simp only [Value.MapV.sizeOf_spec] at hs
-    simp only [has_closure, Bool.or_eq_false_iff]
+    simp only [contains_function, Bool.or_eq_false_iff]
     obtain ⟨⟨⟨h1, h3⟩, -⟩, -⟩ := hv
     refine ⟨any_no_closure_map_iff.mpr fun a b hm => ?_, IH W d (by omega) hT.2 h3⟩
     have hz := List.sizeOf_lt_of_mem hm
@@ -311,15 +311,15 @@ theorem no_closure_step {s : Nat}
   | .CharType, v, _, _, hv | .RealType, v, _, _, hv | .StringType, v, _, _, hv
   | .BVType _ _, v, _, _, hv | .FPType _ _, v, _, _, hv | .RoundingModeType, v, _, _, hv
   | .TypeParameter _, v, _, _, hv => by
-    cases v <;> simp_all [valTy, baseV, has_closure]
+    cases v <;> simp_all [valTy, baseV, contains_function]
   | .BagType _, _, _, hT, _ | .FunctionType _ _, _, _, hT, _ | .PropType, _, _, hT, _
   | .PiType _ _, _, _, hT, _ | .SigmaType _ _, _, _, hT, _ => by simp [foTy] at hT
 
 /-- Values of first-order types hold no closures. -/
 theorem fo_no_closure {T : Ty} {v : Value} (hT : foTy ss (foSorts cs ss) T = true)
-    (hv : valTy cs ss T v = true) : has_closure v = false := by
+    (hv : valTy cs ss T v = true) : contains_function v = false := by
   suffices h : ∀ s T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true →
-      valTy cs ss T v = true → has_closure v = false from h _ T v (Nat.lt_succ_self _) hT hv
+      valTy cs ss T v = true → contains_function v = false from h _ T v (Nat.lt_succ_self _) hT hv
   intro s
   induction s with
   | zero => intro T v h; omega
@@ -405,7 +405,7 @@ theorem set_insert_fo {xs : List Value} {v : Value}
     set_insert O P n xs v = .Ok (if ∃ x ∈ xs, canonD x = canonD v then xs else v :: xs) := by
   unfold set_insert
   rw [dite_eq_right (by rw [fo_no_closure hT hv]; simp),
-    without_closures_eq fun x hx' => fo_no_closure hT (hx x hx'), set_contains_fo hO hT hx hv]
+    without_functions_eq fun x hx' => fo_no_closure hT (hx x hx'), set_contains_fo hO hT hx hv]
   dsimp only
   by_cases h : ∃ x ∈ xs, canonD x = canonD v
   · rw [dite_eq_left (decide_eq_true h), ite_eq_left h]

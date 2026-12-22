@@ -4,7 +4,7 @@ import Inox.Joined.TypeBase
 # The oracle's operations on collections keep any relation that its equality respects
 
 Given a relation `R` of values that the oracle's equality respects (`HVr`, eventually the same
-results on related values) and that keeps `has_closure`, the comparisons of lists, sets, bags and
+results on related values) and that keeps `contains_function`, the comparisons of lists, sets, bags and
 maps (`values_eq`, `set_contains`, `subset`, `bag_get`, `sub_bag`, `map_get`, `same_entries`)
 give related collections (lists related element by element, `RL`, `RB`, `RM`) eventually the same
 results, and the operations that build them (`set_insert(_all)`, `set_filter`,
@@ -127,22 +127,22 @@ theorem rr_subset {ys ys' : List Value} (hsy : ∀ y ∈ ys, sizeOf y < s) (hy :
     intro r hr
     rw [hO.subset] at hr
     dsimp only at hr
-    have h1 := rr_set_contains hO HV (hsx x (.head _)) hx hsy hy
-    have h2 := rr_subset hsy hy (fun z hz => hsx z (.tail _ hz)) tx
-    rcases both_eq_ok.mp hr with ⟨rfl, hc, ho⟩ | ⟨rfl, hc | ho⟩
-    · refine absorbV (h1 _ hc) fun b hb => ?_
-      subst hb
-      refine absorbV (h2 _ ho) fun c hc => ?_
-      subst hc
-      exact closeV 0 true (fun m _ h2 h1 => by dsimp only; rw [hO.subset]; simp only [h1, h2, both_ok]; rfl)
-        rfl
-    · refine absorbV (h1 _ hc) fun b hb => ?_
-      subst hb
-      exact closeV 0 false (fun m _ h1 => by dsimp only; rw [hO.subset]; simp only [h1, both_false]) rfl
-    · refine absorbV (h2 _ ho) fun b hb => ?_
-      subst hb
-      exact closeV 0 false (fun m _ h2 => by
-        dsimp only; rw [hO.subset]; simp only [h2, both_false_right]) rfl
+    split at hr
+    · rename_i inn heq
+      refine absorbV (rr_set_contains hO HV (hsx x (.head _)) hx hsy hy inn heq) ?_
+      intro b hb; subst hb
+      by_cases hs : inn = true
+      · subst hs
+        rw [dite_eq_left rfl] at hr
+        refine absorbV (rr_subset hsy hy (fun z hz => hsx z (.tail _ hz)) tx r hr) ?_
+        intro c hc; subst hc
+        exact closeV 0 r (fun m _ h2 h1 => by dsimp only; rw [hO.subset]; simp only [h1, dite_true]; exact h2)
+          rfl
+      · rw [dite_eq_right hs] at hr
+        exact closeV 0 r (fun m _ h1 => by dsimp only; rw [hO.subset]; simp only [h1, hs, Bool.false_eq_true, dite_false]; exact hr)
+          rfl
+    · cases hr
+    · cases hr
 
 theorem rr_bag_get {v v' : Value} (hv : sizeOf v < s) (hvv : R v v') :
     ∀ {xs xs' : List BagEntry}, (∀ x k, BagEntry.BagEntry x k ∈ xs → sizeOf x < s) →
@@ -303,7 +303,7 @@ end
 
 section
 variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.SoundRest) {n : Int}
-  (HV : ∀ s, HVr O P R n s) (hRc : ∀ a b, R a b → has_closure a = has_closure b)
+  (HV : ∀ s, HVr O P R n s) (hRc : ∀ a b, R a b → contains_function a = contains_function b)
 include hO HV hRc
 
 omit hRc in
@@ -340,29 +340,29 @@ theorem rr_value_eq' {a b a' b' : Value} (ha : R a a') (hb : R b b') :
   HV (max (sizeOf a) (sizeOf b) + 1) a b a' b' (by omega) (by omega) ha hb
 
 omit hO HV in
-theorem rr_without_closures : ∀ {xs xs' : List Value}, RL R xs xs' →
-    RL R (without_closures xs) (without_closures xs')
+theorem rr_without_functions : ∀ {xs xs' : List Value}, RL R xs xs' →
+    RL R (without_functions xs) (without_functions xs')
   | _, _, .nil => .nil
   | _, _, .cons h t => by
-    simp only [without_closures, hRc _ _ h]
+    simp only [without_functions, hRc _ _ h]
     split
-    · exact rr_without_closures t
-    · exact .cons h (rr_without_closures t)
+    · exact rr_without_functions t
+    · exact .cons h (rr_without_functions t)
 
 theorem rr_set_insert {xs xs' : List Value} {v v' : Value} (hx : RL R xs xs')
     (hv : R v v') : ER (RL R) (set_insert O P n xs v) (fun m => set_insert O P m xs' v') := by
   intro r hr
   rw [set_insert] at hr
   have hc := hRc _ _ hv
-  by_cases hcl : has_closure v = true
+  by_cases hcl : contains_function v = true
   · rw [dite_eq_left hcl] at hr
     cases hr
     exact closeV 0 _ (fun m _ => by dsimp only; rw [set_insert, dite_eq_left (hc ▸ hcl)]) (.cons hv hx)
   · rw [dite_eq_right hcl] at hr
-    have hcl' : ¬ has_closure v' = true := hc ▸ hcl
+    have hcl' : ¬ contains_function v' = true := hc ▸ hcl
     split at hr
     · rename_i inn heq
-      refine absorbV (rr_set_contains' hO HV (rr_without_closures hRc hx) hv inn heq) ?_
+      refine absorbV (rr_set_contains' hO HV (rr_without_functions hRc hx) hv inn heq) ?_
       intro b hb; subst hb
       by_cases hi : inn = true
       · rw [dite_eq_left hi] at hr; cases hr
