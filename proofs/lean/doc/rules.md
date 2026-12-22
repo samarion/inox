@@ -264,6 +264,7 @@ query with its parameters, its body and the variables that it captures:
 | Rule | What it needs of the code | Theorem |
 |---|---|---|
 | Unfold of an application, and the conditions of the `assume`s of the body | the applications of the code run the body (`LamCode.Runs`) | `lamCode_runs` |
+| Any fact under a guard where the body goes through an assumption that is false, such as a divisor that is zero there | the same, so that evaluation doesn't get there (`lamUnreachRule`) | `lamCode_runs` |
 | DispatchFailure | they fail exactly where the body does (`LamCode.FailsAs`) | `lamCode_failsAs` |
 | LambdaEquality, equal captured variables give equal lambdas | the two codes are then one (`LamsSame`) | `lamCodes_same` |
 | LambdaEquality, the lambdas are compared by their closures | equal codes have equal captured variables (`LamsApart`) | false in general, see below |
@@ -323,6 +324,17 @@ A lambda that the body of another lambda creates is the function symbol of its o
 which are the parameters of the outer one. The certificate names no such lambda, so the checker finds
 it by the definition of the function (`Inox.liftNested`, `Inox.nestedDefs`), and the link by the
 equation of the outer lambda (`nestedLams`).
+
+**The bodies that Inox simplified.** Inox simplifies the functions and the constraints of the input
+before it unfolds them, so a lambda of the script may have another body than that of the input:
+`m + a + a` is `(+ m a a)`, and a local function is replaced by its lambda. The certificate gives the
+steps, and `simpBodies` (`Inox/Joined/LamSteps.lean`) takes those that are in the body of the lambda,
+or in the lets around it, each where its check accepts it. The unfolding needs one direction: wherever
+the application of the lambda of the input has a value, that of the lambda with the simplified body
+has the same value (`runTo_of_simpBodies`). Where the result is of a primitive type or a tuple, the
+steps may also change the bodies of the function values that the body makes on the way
+(`ext_stepResTy`). The rule of failures needs the other direction, which the steps have that keep the
+results both ways (`runTo_of_simpBodiesRev`).
 
 **Which applications the facts may speak of.** An unfolding holds where evaluation goes through the
 application. `callsLam` (`Inox/Rules/LamReach.lean`) follows the evaluation through the bodies of

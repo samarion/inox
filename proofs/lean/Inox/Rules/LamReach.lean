@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Rules.FactRules
+import Inox.Rules.LamExtract
 import Inox.Rules.LamMeaning
 
 /-!
@@ -105,11 +106,14 @@ def _root_.Inox.Bridge.Paths.reachedLam (p : Paths) (D : List Data) (S : List Si
         reachesW (substSmt (a.1.subst D a.2)) K c' true (a.1.bodyT D S)
 
 /-- What `g` makes known, in cases of which one holds: what it does by itself, and that with each
-of the blockers of an activation literal that it makes true. -/
+of the blockers of an activation literal that it makes true, or with each of the disjuncts of a
+disjunction that it does, as the guard of a call that Inox makes of those of several branches. -/
 def _root_.Inox.Bridge.Paths.casesOf (p : Paths) (g : SmtTerm) : List (List (List (SmtTerm × Bool))) :=
   let K := p.under g
   [K] :: (p.enab.filter fun x => decide (2 ≤ x.2.length) && decide (known K x.1 = some true)).map
-    fun x => x.2.map fun b => K ++ p.under b
+      (fun x => x.2.map fun b => K ++ p.under b) ++
+    (K.filter fun k => k.2 && decide (2 ≤ (disjuncts k.1).length)).map
+      fun k => (disjuncts k.1).map fun b => K ++ p.under b
 
 /-- `J`, with the calls `cs` that evaluation goes through where `g` holds. -/
 def lamStep (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode) (hs : List SmtTerm)
@@ -411,11 +415,18 @@ theorem kSound_casesOf {g : SmtTerm} (hg : __smtx_model_eval M g = SmtValue.Bool
   have hK := kSound_under_prem C.hty hctx hg
   rcases List.mem_cons.mp h with rfl | h
   · exact ⟨_, List.mem_singleton_self _, hK⟩
+  rcases List.mem_append.mp h with h | h
   · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp h
     obtain ⟨hx, hc⟩ := List.mem_filter.mp hx
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
     obtain ⟨b, hb, hbv⟩ := hctx.enab x hx (by intro h0; simp [h0] at hc) (hK _ (known_mem hc.2))
     exact ⟨_, List.mem_map_of_mem hb, kSound_append hK (kSound_under_prem C.hty hctx hbv)⟩
+  · obtain ⟨⟨t, b⟩, hk, rfl⟩ := List.mem_map.mp h
+    obtain ⟨hk, hc⟩ := List.mem_filter.mp hk
+    simp only [Bool.and_eq_true] at hc
+    obtain ⟨rfl, -⟩ := hc
+    obtain ⟨d, hd, hdv⟩ := eval_of_disjuncts (hK _ hk)
+    exact ⟨_, List.mem_map_of_mem hd, kSound_append hK (kSound_under_prem C.hty hctx hdv)⟩
 
 theorem inv_lamStep (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) (hs : List SmtTerm) (g : SmtTerm)

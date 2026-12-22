@@ -1200,14 +1200,27 @@ theorem subst_eval {x : Id} {w : Expr} {fuel : Int} {env : Env} {vw : Value}
     feval noGraph O P fuel (env_bind env x vw) e = feval noGraph O P fuel env e' :=
   subst_evalA hw n e e' h
 
+/-- `subst_eval` where also lambdas are substituted in. -/
+theorem substL_eval {x : Id} {w : Expr} {fuel : Int} {env : Env} {vw : Value}
+    (hw : feval noGraph O P fuel env w = .Ok vw) (n : Nat) (e e' : Expr)
+    (h : substL x w n e = some e') :
+    feval noGraph O P fuel (env_bind env x vw) e = feval noGraph O P fuel env e' :=
+  substL_evalA Inox.FLocal.asmC_local hw n e e' h
+
 end
 
 /-! ## Rewriting at a position -/
 
+/-- Whether `e` doesn't depend on the variable `x`, whose value is that of `v`. -/
+def noDep (x : Id) (v e : Expr) : Bool := (substL x v 1000 e).any (exprEq 1000 · e)
+
 /-- The facts in the body of `(let ((x v)) b)`: that `x` has the value of `v`, where `v` doesn't
-mention `x`. The facts around the let may mention `x`, which it rebinds, and are not kept. -/
-def letFacts (x : Id) (v : Expr) : List Fact :=
-  if (subst x v 1000 v).any (exprEq 1000 · v) then [.binds x v] else []
+mention `x`. The facts `Fs` around the let may mention `x`, which it rebinds: only those that a
+variable is a lambda are kept, where they don't. -/
+def letFacts (x : Id) (v : Expr) (Fs : List Fact) : List Fact :=
+  (Fs.filter fun
+    | .binds y (.Lambda ps b) => y != x && noDep x v (.Lambda ps b)
+    | _ => false) ++ if noDep x v v then [.binds x v] else []
 
 /-- The facts of the parameters of a quantifier, where their names are distinct: those of
 integers and booleans have primitive values. -/
@@ -1265,7 +1278,7 @@ def rewriteAt (r : List Fact → Expr → Option Expr) (qr : List Fact → Expr 
     | 3, .IfExpr c a b => (rewriteAt r qr (Fs ++ [.holds (.Not c)]) p b).map (.IfExpr c a ·)
     | 1, .Assume q a => (rewriteAt r qr Fs p q).map (.Assume · a)
     | 2, .Assume q a => (rewriteAt r qr (Fs ++ [.holds q]) p a).map (.Assume q ·)
-    | 2, .Let x v b => (rewriteAt r qr (letFacts x v) p b).map (.Let x v ·)
+    | 2, .Let x v b => (rewriteAt r qr (letFacts x v Fs) p b).map (.Let x v ·)
     | 1, .Let x v b =>
       match p with
       | 0 :: 1 :: p' => (rewriteAt r qr Fs p' v).map (.Let x · b)
@@ -1906,27 +1919,43 @@ theorem refines_Assume_2 {Fs : List Fact} {q a a' : Expr}
   · cases hv
   · cases hv
 
+theorem noDep_eval {fuel : Int} {env : Env} {x : Id} {v e : Expr} {vv : Value}
+    (hvv : feval noGraph O P fuel env v = .Ok vv) (h : noDep x v e = true) :
+    feval noGraph O P fuel (env_bind env x vv) e = feval noGraph O P fuel env e := by
+  unfold noDep at h
+  cases hs : substL x v 1000 e with
+  | none => simp [hs] at h
+  | some e' =>
+    simp only [hs, Option.any_some] at h
+    rw [substL_eval hvv 1000 e e' hs, exprEq_eq _ _ _ h]
+
+theorem letFacts_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value} {Fs : List Fact}
+    (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hvv : feval noGraph O P fuel env v = .Ok vv) :
+    ∀ f ∈ letFacts x v Fs, f.Holds O P fuel (env_bind env x vv) := by
+  intro f hf
+  rcases List.mem_append.mp hf with hf | hf
+  · obtain ⟨hm, hk⟩ := List.mem_filter.mp hf
+    split at hk
+    · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hk
+      obtain ⟨w, hw, he⟩ := hF _ hm
+      refine ⟨w, ?_, (noDep_eval hvv hk.2).trans he⟩
+      cases env
+      simpa [env_bind, env_vars, lookup_var, hk.1, Ne.symm hk.1] using hw
+    · cases hk
+  · split at hf
+    · next hs =>
+      cases List.mem_singleton.mp hf
+      refine ⟨vv, ?_, (noDep_eval hvv hs).trans hvv⟩
+      cases env
+      simp [env_bind, env_vars, lookup_var]
+    · cases hf
+
 theorem refines_Let_2 {Fs : List Fact} {x : Id} {v b b' : Expr}
-    (h : Refines O P (letFacts x v) b b') : Refines O P Fs (.Let x v b) (.Let x v b') := by
+    (h : Refines O P (letFacts x v Fs) b b') : Refines O P Fs (.Let x v b) (.Let x v b') := by
   intro fuel env w hF hv
   simp only [fevalA] at hv ⊢
   split at hv
-  · next vv hvv =>
-    refine h fuel _ w ?_ hv
-    unfold letFacts
-    split
-    · next hs =>
-      intro f hf
-      simp only [List.mem_singleton] at hf
-      subst hf
-      obtain ⟨v', hv', he⟩ : ∃ v', subst x v 1000 v = some v' ∧ exprEq 1000 v' v = true := by
-        cases hs' : subst x v 1000 v with
-        | none => simp [hs'] at hs
-        | some v' => simp only [hs', Option.any_some] at hs; exact ⟨v', rfl, hs⟩
-      refine ⟨vv, ?_, ?_⟩
-      · cases env; simp [env_bind, env_vars, lookup_var]
-      · rw [subst_eval hvv 1000 v v' hv', exprEq_eq _ _ _ he, hvv]
-    · simp
+  · next vv hvv => exact h fuel _ w (letFacts_hold hF hvv) hv
   · cases hv
   · cases hv
 
@@ -2082,24 +2111,6 @@ theorem param_ids_mem {x : Id} {T : Ty} : ∀ {ps : List Param}, Param.Param x T
     rcases List.mem_cons.mp h with h | h
     · cases h; simp [param_ids]
     · simp [param_ids, param_ids_mem h]
-
-theorem letFacts_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
-    (hvv : feval noGraph O P fuel env v = .Ok vv) :
-    ∀ f ∈ letFacts x v, f.Holds O P fuel (env_bind env x vv) := by
-  unfold letFacts
-  split
-  · next hs =>
-    intro f hf
-    simp only [List.mem_singleton] at hf
-    subst hf
-    obtain ⟨v', hv', he⟩ : ∃ v', subst x v 1000 v = some v' ∧ exprEq 1000 v' v = true := by
-      cases hs' : subst x v 1000 v with
-      | none => simp [hs'] at hs
-      | some v' => simp only [hs', Option.any_some] at hs; exact ⟨v', rfl, hs⟩
-    refine ⟨vv, ?_, ?_⟩
-    · cases env; simp [env_bind, env_vars, lookup_var]
-    · rw [subst_eval hvv 1000 v v' hv', exprEq_eq _ _ _ he, hvv]
-  · simp
 
 theorem refines_of_equiv {Fs : List Fact} {t t' : Expr} (h : Equiv O P Fs t t') :
     Refines O P Fs t t' := fun fuel env _ hF hv => (h fuel env hF) ▸ hv
@@ -2348,7 +2359,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       intro fuel env hF
       simp only [fevalA]
       cases hvv : feval noGraph O P fuel env v with
-      | Ok vv => exact ih fuel _ (letFacts_hold hvv)
+      | Ok vv => exact ih fuel _ (letFacts_hold hF hvv)
       | _ => rfl
     · next x v b =>
       split at h

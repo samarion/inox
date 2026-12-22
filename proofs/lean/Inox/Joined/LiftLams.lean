@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Names
+import Inox.Joined.LamSteps
 
 /-!
 # The lambdas that the steps of a certificate define as calls
@@ -102,8 +103,9 @@ its body, and the variables that it captures, with their types. -/
 abbrev Lifted := Id × List (Id × Expr) × List Param × Expr × List (Id × Ty)
 
 /-- The functions of `ls`, followed by those that lift the lambdas of the bodies of their lambdas,
-`n` deep: the calls of the equations of the lambdas that the certificate defines (`liftLams`). -/
-def nestedLams (r : TermSteps) (S : List Sig) (L : Link) : Nat → List Lifted → List Lifted
+`n` deep: the calls of the equations of the lambdas that the certificate defines (`liftLams`), whose
+bodies are those of the input or what the steps of the simplification make of these (`simpBodies`). -/
+def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat → List Lifted → List Lifted
   | 0, ls => ls
   | n + 1, ls =>
     let more := (liftLams r S { L with la := ls.map fun (c, _, _, _, xs) =>
@@ -113,13 +115,15 @@ def nestedLams (r : TermSteps) (S : List Sig) (L : Link) : Nat → List Lifted �
         let vars := (l.caps.filterMap fun p => (xs.lookup p.src).map fun T => (p.id, p.src, T)) ++
           ((sigOf l.eq).params.tail.map Prod.fst).zip
             ((param_ids ps).zip (erase_all (param_types ps)))
-        (pairs 1000 (letsE ds b) (Inox.Bridge.bodyOf l.eq)).lfs.foldl (init := acc)
+        let b0 := letsE ds b
+        (b0 :: simpBodies R (lamBodyStep R false) (ds.map Prod.fst) ps b0).flatMap (fun b0 =>
+            (pairs 1000 b0 (Inox.Bridge.bodyOf l.eq)).lfs) |>.foldl (init := acc)
           fun acc (c, ds', ps', b', ys) =>
             if (ls ++ acc).any (·.1 == c) then acc
             else match ys.mapM fun y => vars.lookup y with
               | some xs' => acc ++ [(c, ds', ps', b', xs')]
               | none => acc
       | none => acc
-    if more.isEmpty then ls else nestedLams r S L n (ls ++ more)
+    if more.isEmpty then ls else nestedLams R r S L n (ls ++ more)
 
 end Inox.Joined

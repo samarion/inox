@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Steps.Arith
+import Inox.Steps.Assoc
 import Inox.Steps.Beta
 import Inox.Steps.Drop
 import Inox.Steps.DropPart
@@ -42,7 +43,8 @@ def table : List (String × List StepCheck) :=
      ⟨Logic.letSubst, fun _ h => Logic.letSubst_refines h⟩,
      ⟨Logic.boolId, fun _ h => Logic.boolId_refines h⟩,
      ⟨Logic.andOrCheck, fun _ h => Logic.andOrCheck_refines h⟩,
-     ⟨Logic.boolLogic, fun hO h => Logic.boolLogic_refines hO h⟩]),
+     ⟨Logic.boolLogic, fun hO h => Logic.boolLogic_refines hO h⟩,
+     ⟨Assoc.sameSums, fun _ h => Assoc.sameSums_refines h⟩]),
    ("arith", [⟨Arith.primRefl, fun hO h => Arith.primRefl_refines hO h⟩,
      ⟨Arith.intFold, fun hO h => Arith.intFold_refines hO h⟩,
      ⟨Arith.intArith, fun hO h => Arith.intArith_refines hO h⟩]),

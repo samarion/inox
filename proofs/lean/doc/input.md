@@ -339,7 +339,7 @@ rules:
 
 | Rule | What a step may do |
 | --- | --- |
-| `logic` | Three-valued propositional reasoning over the atoms of the subterm that the step rewrites, under the facts of the path to it, once the variables of its lets are their values, and where a quantifier of a double negation is one of what it negates. |
+| `logic` | Three-valued propositional reasoning over the atoms of the subterm that the step rewrites, under the facts of the path to it, once the variables of its lets are their values, and where a quantifier of a double negation is one of what it negates. Also sums and products that are grouped in another way, as in `(+ m a a)` for `(m + a) + a`, of integers, reals and bit-vectors (`Steps/Assoc.lean`). |
 | `select` | The selection of a field of a construction is the argument of the field, and that of a component of a tuple that is constructed is the component. |
 | `bind` | A let of a subterm that the term always evaluates, to a variable that it doesn't mention. |
 | `expand` | A variable is the value of its let. |
@@ -391,7 +391,9 @@ applications, memberships, insertions, conditionals, lets, implications,
 assumptions, conjunctions, disjunctions, the bodies of quantifiers and the
 fields of constructions of sorts without invariants. Where functions aren't
 compared, they are also taken in the values of lets and the bodies of lambdas,
-where a variable bound to a lambda of a ground body is that lambda.
+where a variable bound to a lambda of a ground body is that lambda. In the body of
+a let, a variable bound to a lambda, also one that captures variables, is that
+lambda, as long as no let in between binds a variable of it (`letFacts`).
 Where they are compared by their values, `select` and `logic` are also taken
 in the bodies of the lambdas of extensional equalities, under the connectives of
 propositions, where the step keeps the results both ways (`revCheck`) and both
