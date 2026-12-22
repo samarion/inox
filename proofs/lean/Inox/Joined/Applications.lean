@@ -7365,7 +7365,7 @@ theorem appTy_args {R : InputRead} {r : TermSteps} {L : Link}
     rw [hx] at hxT
     cases hxT
     exact ⟨Ts, U, rfl, hS, fun T h => hTs.elim (fun hTs => .inl (hTs T h)) fun hTs => hTs.1 T h⟩
-  · obtain ⟨Ts0, Ts1, U1, hxT, hgT0, hc0, hc1, hc2, hS, -⟩ :=
+  · obtain ⟨Ts0, Ts1, U1, hxT, hgT0, hc1, hS, -⟩ :=
       rappCheck_spec (hψr _ (List.mem_of_find?_eq_some hf))
     rw [hgT0] at hT
     cases hT
@@ -7373,7 +7373,7 @@ theorem appTy_args {R : InputRead} {r : TermSteps} {L : Link}
   · obtain ⟨Ts, U, hpT, hS, hTs, -⟩ := gtCheck_spec (hgt _ (Inox.Lowered.mem_of_lookup hgl))
     exact ⟨Ts, U, hpT, hS, fun T h => .inl (hTs T h)⟩
   · obtain ⟨Ts, U, hpT, hS, hTs, -⟩ := waCheck_spec (hwa _ (Inox.Lowered.mem_of_lookup hwl))
-    exact ⟨Ts, U, hpT, hS, fun T h => hTs.elim (fun hTs => .inl (hTs T h)) fun hTs => hTs.1 T h⟩
+    exact ⟨Ts, U, hpT, hS, hTs⟩
 
 /-- Where the function that the applications of the function values of a code call has a value of
 the code and of the lowerings of arguments, the application has one: it is of one class with that
@@ -7420,7 +7420,7 @@ theorem app_link_ex {O : Oracle} (hO : O.Sound) {R : InputRead}
     (he ▸ hwS)).symm
   rw [he] at hf
   simp only [erase] at hf
-  obtain ⟨m, b, hb, -⟩ := csame_apply hO hf hargs ha0
+  obtain ⟨m, b, hb, -⟩ := csame_apply hO hTW hf hargs ha0
   exact ⟨m, b, hb⟩
 /-- What the graph `G` answers of the applications of function values that the functions of `S.apps`
 are called for: where it has a value of the code of a function value and of the lowerings of
