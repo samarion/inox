@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Rules.Ctx
-import Inox.Rules.LamMeaning
+import Inox.Rules.LamReach
 import Inox.Reached.Total
 
 /-!
@@ -42,21 +42,6 @@ that holds. -/
 def reachedIn (p : Paths) (J : List (SmtTerm × SmtTerm)) (prem call : SmtTerm) : Bool :=
   callReached p J prem call ||
     J.any fun j => decide (j.2 = call) && termTrueIn (p.under prem) prem j.1
-
-/-- The sort of `t` is known, and isn't that of regular expressions. -/
-def valueSortB (t : SmtTerm) : Bool :=
-  !decide (__smtx_typeof t = SmtType.None) && !decide (__smtx_typeof t = SmtType.RegLan)
-
-/-- The dispatcher of the lambda of `q`. -/
-def LamCode.head (q : LamCode) (D : List Data) : SmtTerm :=
-  .UConst (nm (sigOf q.eq).name) ((sigOf q.eq).toDef D).ty
-
-/-- The parameters of the lambda of `q`. -/
-def LamCode.lamPars (q : LamCode) : List (Id × Ty) := (sigOf q.eq).params.tail
-
-/-- The body of the lambda of `q`, as a term. -/
-def LamCode.bodyT (q : LamCode) (D : List Data) (S : List Sig) : SmtTerm :=
-  tr D S (q.lamPars ++ q.ctx) (bodyOf q.eq)
 
 /-- The terms that are known under `prem`, with the definitions of constants. -/
 def _root_.Inox.Bridge.Paths.underDefs (p : Paths) (prem : SmtTerm) : List (SmtTerm × Bool) :=
@@ -248,14 +233,6 @@ variable [FunTyping] [FunCodes]
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
   {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
 
-theorem ne_regLan_of_valueSortB (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {t : SmtTerm}
-    (h : valueSortB t = true) (r : SmtRegLan) : __smtx_model_eval M t ≠ .RegLan r := by
-  simp only [valueSortB, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
-  intro he
-  have ht := (hty.1 M t hw h.1).1
-  rw [he] at ht
-  exact h.2 (by simpa [__smtx_typeof_value] using ht.symm)
-
 theorem called_of_reachedIn (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
     {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
     (hJ : Inv G O P D S M J) {prem call : SmtTerm}
@@ -266,21 +243,6 @@ theorem called_of_reachedIn (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
   rcases h with h | ⟨j, hj, rfl, h⟩
   · exact called_of_callReached C.hO hTW C.hty C.hS C.hP C.hEnv hctx hJ hq h
   · exact hJ j hj (eval_of_termTrueIn (kSound_under_prem C.hty hctx hq) hq h)
-
-/-- A call stays one with an argument of the same value. -/
-theorem Called.congr_head {M : SmtModel} {a : native_String} {A : SmtType} {u u' : SmtTerm}
-    {us : List SmtTerm} (h : Called G O P D S M (spine (.UConst a A) (u :: us)))
-    (he : __smtx_model_eval M u = __smtx_model_eval M u') :
-    Called G O P D S M (spine (.UConst a A) (u' :: us)) := by
-  obtain ⟨s, hs, us', vs, hc, hus, hvs, hres⟩ := h
-  have hh := congrArg smtHead hc
-  have ha := congrArg smtArgs hc
-  rw [smtHead_uconst_spine, smtHead_uconst_spine] at hh
-  rw [smtArgs_uconst_spine, smtArgs_uconst_spine] at ha
-  subst ha
-  refine ⟨s, hs, u' :: us, vs, by rw [hh], ?_, hvs, hres⟩
-  rw [← hus]
-  simp only [List.map_cons, he]
 
 theorem kSound_underDefs {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
     {prem : SmtTerm} (hK : KSound M (p.under prem)) : KSound M (p.underDefs prem) := by
@@ -631,6 +593,19 @@ theorem lamInv (C : RulesCtx G O P D S Γ env r Rf) {M : SmtModel}
   let ⟨_, hTW⟩ := C.hTW
   inv_callsI C.hO hTW C.hty C.hS C.hP C.hEnv C.hDr C.hSr C.hEB hI hctx
 
+/-- The calls of `callsI`, with those of the bodies of the lambdas `qs` (`lamCalls`). -/
+def callsLam (r : TermSteps) (D : List Data) (S : List Sig) (qs : List LamCode) :
+    List (SmtTerm × SmtTerm) :=
+  lamCalls r (pathsI r) D S qs (callsI r)
+
+/-- The guards of `callsLam` imply that their calls give values, in the models of the rules where
+the applications of the codes run the bodies of their lambdas. -/
+theorem inv_callsLam (C : RulesCtx G O P D S Γ env r Rf) {M : SmtModel}
+    (hI : Intended G O P D S Γ env r M) (hctx : Ctx G O P D S Γ env (pathsI r) M)
+    {qs : List LamCode} (hqs : ∀ q ∈ qs, q.Runs G O P D S M) :
+    Inv G O P D S M (callsLam r D S qs) :=
+  inv_lamCalls C hctx (lamInv C hI hctx) hqs
+
 /-- **The unfolding of the lambdas `qs`**: in the models where the applications of their codes run
 their bodies, the facts of `Unfold` about them and the assumptions of the bodies hold. -/
 def lamUnfoldRule (qs : List LamCode) (Good : SmtModel → Prop)
@@ -640,13 +615,13 @@ def lamUnfoldRule (qs : List LamCode) (Good : SmtModel → Prop)
       ∀ q ∈ qs, q.Runs G O P D S M) : FactRule G O P D S Γ env r Rf where
   Good := Good
   keeps := keeps
-  covers := fun t => dataCheck D && lamUnfoldB' (pathsI r) (callsI r) D S qs t
+  covers := fun t => dataCheck D && lamUnfoldB' (pathsI r) (callsLam r D S qs) D S qs t
   sound := by
     intro C t h assums hsub M ⟨hI, hG⟩ hsat
     simp only [Bool.and_eq_true] at h
     have hctx := lamCtx C hsub hI hsat
-    have hJ := lamInv C hI hctx
     have hR := runs C M hI hG hctx.wf
+    have hJ := inv_callsLam C hI hctx hR
     refine impB_sound C.hty hctx.wf h.2 fun prem conc hp hb hat => ?_
     simp only [Bool.or_eq_true, List.any_eq_true] at hat
     rcases hat with hat | ⟨q, hq, hat⟩
@@ -660,26 +635,27 @@ def lamUnfoldRule (qs : List LamCode) (Good : SmtModel → Prop)
       · cases hat
     · exact lamAssumesAt_sound C h.1 hctx hJ (hR q hq) hp hat
 
-/-- **The failures of the applications of the lambdas `qs`**, in the models where these fail
-exactly where the bodies do. -/
-def lamFailRule (qs : List LamCode) (Good : SmtModel → Prop)
+/-- **The failures of the applications of the lambdas `qf`**, in the models where these fail
+exactly where the bodies do, and where the applications of the lambdas `qs` run their bodies. -/
+def lamFailRule (qs qf : List LamCode) (Good : SmtModel → Prop)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (fails : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
       model_wf M →
-      ∀ q ∈ qs, q.FailsAs G O P D S M) : FactRule G O P D S Γ env r Rf where
+      (∀ q ∈ qs, q.Runs G O P D S M) ∧ ∀ q ∈ qf, q.FailsAs G O P D S M) : FactRule G O P D S Γ env r Rf where
   Good := Good
   keeps := keeps
-  covers := fun t => dataCheck D && lamFailB r (pathsI r) (callsI r) D S qs t
+  covers := fun t => dataCheck D && lamFailB r (pathsI r) (callsLam r D S qs) D S qf t
   sound := by
     intro C t h assums hsub M ⟨hI, hG⟩ hsat
     simp only [Bool.and_eq_true] at h
     have hctx := lamCtx C hsub hI hsat
+    obtain ⟨hR, hF⟩ := fails C M hI hG hctx.wf
     refine impB_sound C.hty hctx.wf h.2 fun prem conc hp hb hat => ?_
     split at hat
     · next lhs rhs he =>
       obtain ⟨q, hq, hat⟩ := List.any_eq_true.mp hat
       rw [asEq_eq he]
-      exact lamFailAt_sound C h.1 hctx (lamInv C hI hctx) (fails C M hI hG hctx.wf q hq) hp hat
+      exact lamFailAt_sound C h.1 hctx (inv_callsLam C hI hctx hR) (hF q hq) hp hat
     · cases hat
 
 /-- **The equality of the lambdas `qs` that `E` pairs, with equal captured variables**, in the models
@@ -792,7 +768,8 @@ def lamRule (qs qf : List LamCode) (E : LamCode → LamCode → Bool) (Good : Sm
       model_wf M →
       LamsMean G O P D S qs qf E M) : FactRule G O P D S Γ env r Rf :=
   (lamUnfoldRule qs Good keeps fun C M hI hG hw => (meaning C M hI hG hw).runs).or
-    ((lamFailRule qf Good keeps fun C M hI hG hw => (meaning C M hI hG hw).fails).or
+    ((lamFailRule qs qf Good keeps fun C M hI hG hw =>
+        ⟨(meaning C M hI hG hw).runs, (meaning C M hI hG hw).fails⟩).or
       (lamSameRule qs E Good keeps fun C M hI hG hw =>
         ⟨fun q hq => ((meaning C M hI hG hw).runs q hq).valued, (meaning C M hI hG hw).same⟩))
 
@@ -808,8 +785,8 @@ abbrev LamTab.Means (T : LamTab) (G : Graph) (O : Oracle) (P : Program) (D : Lis
     (S : List Sig) (M : SmtModel) : Prop :=
   LamsMean G O P D S T.run T.fail T.same M
 
-/-- The facts of `lamRule` about the lambdas of `T`, from the paths `p` and the calls `J` of the
-certificate `r`. -/
+/-- The facts of `lamRule` about the lambdas of `T`, from the paths `p` of the certificate `r` and the
+calls `J` that evaluation goes through (`callsLam`). -/
 def lamFactsB (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data)
     (S : List Sig) (T : LamTab) (t : Term) : Bool :=
   !T.run.isEmpty && ((dataCheck D && lamUnfoldB' p J D S T.run t) ||
@@ -818,7 +795,7 @@ def lamFactsB (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : L
 /-- **The facts about lambdas hold in the intended models** where their codes have their meaning. -/
 theorem holds_lamFactsB (C : RulesCtx G O P D S Γ env r Rf) {T : LamTab}
     (hT : ∀ M, Intended G O P D S Γ env r M → model_wf M → T.Means G O P D S M) {t : Term}
-    (h : lamFactsB r (pathsI r) (callsI r) D S T t = true) {assums : List Term}
+    (h : lamFactsB r (pathsI r) (callsLam r D S T.run) D S T t = true) {assums : List Term}
     (hsub : ∀ a ∈ extend r.base r.fresh ++ r.facts.takeWhile (fun x => !decide (x = t)),
       a ∈ assums) : Holds (Intended G O P D S Γ env r) assums t := by
   simp only [lamFactsB, Bool.and_eq_true] at h

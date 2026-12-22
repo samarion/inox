@@ -338,9 +338,9 @@ def realFreeT (D : List Data) : Bool :=
   D.all fun d => d.ctors.all fun c => c.2.all fun f => noRealT f.2
 
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols, each from
-the conditions of `build`. A condition on literals that never holds is left out: the clause for `1` and
-the integers above zero is its typing, without `(not (> 1 0))`. -/
-def buildClauses (c : BuildSig) (n : Nat) (ks : List SmtTerm) : List SmtTerm :=
+the conditions that `alts` gives. A condition on literals that never holds is left out: the clause for
+`1` and the integers above zero is its typing, without `(not (> 1 0))`. -/
+def altsClauses (c : BuildSig) (alts : Alts) (ks : List SmtTerm) : List SmtTerm :=
   (c.tys.map (·.1)).eraseDups.flatMap fun g =>
     match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
     | some (_, k, T), some s => match s.params.map Prod.snd with
@@ -348,13 +348,17 @@ def buildClauses (c : BuildSig) (n : Nat) (ks : List SmtTerm) : List SmtTerm :=
         if !s.prop && realFreeT c.data && noRealT B && anyTo k B && c.allC T then
           ks.flatMap fun z =>
             if decide (__smtx_typeof z = trT c.data B) && decide (__smtx_typeof z ≠ .None) then
-              (buildStep c (build c n) (!kindLe .any k) [] [] z T B).filterMap fun L =>
+              (alts (!kindLe .any k) [] [] z T B).filterMap fun L =>
                 let t := orAll (L.filter (!refuted ·)) (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
                 if __smtx_typeof t = .Bool then some t else none
             else []
         else []
       | _ => []
     | _, _ => []
+
+/-- The clauses of `altsClauses` whose conditions are those of `build`. -/
+def buildClauses (c : BuildSig) (n : Nat) (ks : List SmtTerm) : List SmtTerm :=
+  altsClauses c (buildStep c (build c n)) ks
 
 /-! ## They are sound -/
 
@@ -483,6 +487,79 @@ decreasing_by
   subst_vars
   simp_wf
   omega
+
+open Classical in
+/-- The clauses of conditions that are sound hold in the models where the typing symbols of the query
+are those of its types. -/
+theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
+    (hS : SigOk c.data c.sigs) {alts : Alts} (halts : RecOk c.data O P c.names C CT M alts)
+    {Pq : Program} {G : Graph} {CF : Ty → Codes}
+    (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
+      G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
+    (hallC : ∀ T, c.allC T = true → CF T = C)
+    (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (ks : List SmtTerm) :
+    ∀ t ∈ altsClauses c alts ks, __smtx_model_eval M t = .Boolean true := by
+  intro t ht
+  obtain ⟨g, -, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next g1 k T s hf hs =>
+  split at ht
+  swap
+  · cases ht
+  next B hB =>
+  split at ht
+  swap
+  · cases ht
+  next hok =>
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
+  obtain ⟨⟨⟨⟨hprop, hR⟩, hflat⟩, hk⟩, hall⟩ := hok
+  obtain ⟨z, -, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next hzt =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hzt
+  obtain ⟨L, hL, ht⟩ := List.mem_filterMap.mp ht
+  simp only at ht
+  split at ht
+  swap
+  · cases ht
+  next hb =>
+  cases ht
+  have hsS := List.mem_of_find?_eq_some hs
+  have hname : s.name = g := by simpa using List.find?_some hs
+  have hBf : FragTy c.data B := by
+    have : B ∈ s.params.map Prod.snd := by rw [hB]; exact List.mem_cons_self
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp this
+    exact hS.params s hsS p hp
+  have hT := hty.1 M z hwf hzt.2
+  rw [hzt.1] at hT
+  obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFreeT_of hR) hBf (noRealT_sound hflat) hT.1 hT.2
+  refine orAll_true hty hwf hb (Or.imp_left holds_not_refuted ?_)
+  refine (halts _ [] [] [] z T B L trivial ⟨w, hw, he⟩ hL).imp_right
+    fun ⟨v, w', he', hf', hT', hr⟩ => ?_
+  have hGg := hG _ _ _ _ hf
+  rw [← hname, hallC T hall] at hGg
+  have hVK : VK c.names C k v w' := by
+    by_cases hk1 : kindLe .any k = true
+    · exact kindLe_sound (k := .any) hk1 hr
+    · exact vk_of_anyTo k B v w' (hf' (by simpa using hk1)) hk hr
+  have hcall : fcall G O Pq 1 s.name [] [] [w] = .Ok (.BoolV true) := by
+    rw [fcall_graph hGg (by decide)]
+    unfold typingGS
+    exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_true
+      (show ∃ v', trV c.data v' = trV c.data w ∧ TypingAt O _ c.names C (.Env [] []) k T v'
+        from ⟨w', he'.symm.trans he, typingAt_of ⟨v, hT', hVK⟩⟩))
+  have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
+  rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
+      = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,
+    eval_spine M _ _ rfl]
+  simp only [List.map_cons, List.map_nil, he]
+  simp only [List.map_cons, List.map_nil] at happ
+  rw [happ]
+  rfl
 
 section
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -947,7 +1024,6 @@ theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     · exact buildStep_ok hO hTW hty hwf hD hfk hpr (build_ok hty hwf hD hfk hpr hG hle hcalls n) _ _ _ _ _ _ _ _ hc hz hL
 
 
-open Classical in
 /-- The clauses that conclude typings hold in the models where the typing symbols of the query are
 those of its types: for every type and every term of the sort of the parameter of its symbol. -/
 theorem buildClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs)
@@ -960,64 +1036,9 @@ theorem buildClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.
     (hle : ∀ T, CodesLe (CF T) C)
     (hallC : ∀ T, c.allC T = true → CF T = C)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (n : Nat) (ks : List SmtTerm) :
-    ∀ t ∈ buildClauses c n ks, __smtx_model_eval M t = .Boolean true := by
-  intro t ht
-  obtain ⟨g, -, ht⟩ := List.mem_flatMap.mp ht
-  split at ht
-  · next g1 k T s hf hs =>
-    split at ht
-    · next B hB =>
-      split at ht
-      · next hok =>
-        simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-        obtain ⟨⟨⟨⟨hprop, hR⟩, hflat⟩, hk⟩, hall⟩ := hok
-        obtain ⟨z, -, ht⟩ := List.mem_flatMap.mp ht
-        split at ht
-        · next hzt =>
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hzt
-          obtain ⟨L, hL, ht⟩ := List.mem_filterMap.mp ht
-          simp only at ht
-          split at ht
-          · next hb =>
-            cases ht
-            have hsS := List.mem_of_find?_eq_some hs
-            have hname : s.name = g := by simpa using List.find?_some hs
-            have hBf : FragTy c.data B := by
-              have : B ∈ s.params.map Prod.snd := by rw [hB]; exact List.mem_cons_self
-              obtain ⟨p, hp, rfl⟩ := List.mem_map.mp this
-              exact hS.params s hsS p hp
-            have hT := hty.1 M z hwf hzt.2
-            rw [hzt.1] at hT
-            obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFreeT_of hR) hBf (noRealT_sound hflat)
-              hT.1 hT.2
-            refine orAll_true hty hwf hb (Or.imp_left holds_not_refuted ?_)
-            refine (buildStep_ok hO hTW hty hwf hS.data hfk hpr (build_ok hO hTW hty hwf hS.data hfk hpr hG hle hcalls n)
-              _ [] [] [] z T B L trivial ⟨w, hw, he⟩ hL).imp_right fun ⟨v, w', he', hf', hT', hr⟩ => ?_
-            have hGg := hG _ _ _ _ hf
-            rw [← hname, hallC T hall] at hGg
-            have hVK : VK c.names C k v w' := by
-              by_cases hk1 : kindLe .any k = true
-              · exact kindLe_sound (k := .any) hk1 hr
-              · exact vk_of_anyTo k B v w' (hf' (by simpa using hk1)) hk hr
-            have hcall : fcall G O Pq 1 s.name [] [] [w] = .Ok (.BoolV true) := by
-              rw [fcall_graph hGg (by decide)]
-              unfold typingGS
-              exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_true
-                (show ∃ v', trV c.data v' = trV c.data w ∧ TypingAt O _ c.names C (.Env [] []) k T v'
-                  from ⟨w', he'.symm.trans he, typingAt_of ⟨v, hT', hVK⟩⟩))
-            have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
-            rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
-                = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,
-              eval_spine M _ _ rfl]
-            simp only [List.map_cons, List.map_nil, he]
-            simp only [List.map_cons, List.map_nil] at happ
-            rw [happ]
-            rfl
-          · cases ht
-        · cases ht
-      · cases ht
-    · cases ht
-  · cases ht
+    ∀ t ∈ buildClauses c n ks, __smtx_model_eval M t = .Boolean true :=
+  altsClauses_sound hty hwf hS (buildStep_ok hO hTW hty hwf hS.data hfk hpr
+    (build_ok hO hTW hty hwf hS.data hfk hpr hG hle hcalls n)) hG hallC hcalls ks
 
 end
 end Sound

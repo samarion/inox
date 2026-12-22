@@ -31,7 +31,7 @@ structure LinkSim (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Code
     ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
       ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r'
   eqk : ∀ k, eqLK S.eqSorts k = true → EqK O Ps P S.kinds Cd S.ctors C CT k
-  vals : ValuesOk CT S C Cd G
+  vals : ValuesOk CT S C Cd G O Ps
 
 /-- Values of the kinds whose equality the lowering keeps compare as their lowerings do, where
 `Ctors` holds. -/

@@ -39,8 +39,8 @@ is complete for `P` (`Inox.Complete.good_of_detC`). -/
 def Decides (O : Oracle) (P : Program) : Prop :=
   ∀ q, ¬ q.IsExt → Inox.Complete.OnP P q → O.answer q = true → Inox.Complete.Good O q
 
-theorem decides_total {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects)
-    (hT : O.TypingWF PW) {c d f g h} : Decides O (.Program c d f g h .TotalFunctions) :=
+theorem decides {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects)
+    (hT : O.TypingWF PW) (P : Program) : Decides O P :=
   fun q hq hon ha => Inox.Complete.good_of_detC hO hR hT (hT.true_detC q hq ha) hon
 
 /-- An application of a function value with a value in the semantics has it in the evaluator of the
@@ -55,6 +55,28 @@ theorem fapply_of_apply {O : Oracle} {P : Program} (hO : O.Sound) (hD : Decides 
   exact (le_apply_of (Int.le_refl n) (fun _ e env =>
     Inox.AnswerMono.eval_mono hO (Inox.Complete.ansLe_good hD) (Int.le_refl _) e env) f vs).ok
     (by rw [apply_with_answer']; exact h)
+
+/-- An expression with a value in the semantics has it in the evaluator of the proofs. -/
+theorem feval_of_eval {O : Oracle} {P : Program} (hO : O.Sound) (hD : Decides O P) {n : Int}
+    {env : Env} {e : Expr} {v : Value} (h : eval O P true n env e = .Ok v) :
+    feval noGraph O P n env e = .Ok v := by
+  rw [feval_eq_asmC]
+  exact (Inox.AnswerMono.eval_mono hO (Inox.Complete.ansLe_good hD) (Int.le_refl _) e env).ok
+    (by rw [eval_with_answer]; exact h)
+
+/-- The applications of the function value of a lambda with lets around it are those of the lambda
+whose body has the lets. -/
+theorem letsFn_apply {O : Oracle} {P : Program} (hO : O.Sound) (hD : Decides O P)
+    {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {vs : List Binding}
+    (hds : letsIn ps ds = true) {n : Int} {as : List Value} {r : Value}
+    (h : fapply noGraph O P n (letsFn O P ds ps b vs) as = .Ok r) :
+    ∃ m, fapply noGraph O P m (.ClosureV ps (letsE ds b) (.Env [] vs)) as = .Ok r := by
+  by_cases hx : ∃ v n, eval O P true n (.Env [] vs) (letsE ds (.Lambda ps b)) = .Ok v
+  · obtain ⟨v, m, hv⟩ := hx
+    rw [letsFn_eq hO hv] at h
+    exact lets_apply hO hds (feval_of_eval hO hD hv) h
+  · rw [letsFn_none hx, Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at h
+    exact ⟨n, h⟩
 
 variable {cd : Ty → Value → Int}
 
@@ -75,12 +97,12 @@ theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decid
     {K : Id → List Ty → Option Id} (hC : ClassCodes O R.program cd)
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {ds : Insts} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     {H : Ty → Bool} {CT : DCodes} {W : List Value → List Value → Prop} {j : Int} {v : Value}
-    (hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) v j) {ws : List Value} {a : Value}
+    (hv : TypedCodeOf O R.program cd (.FunctionType Ts U) v j) {ws : List Value} {a : Value}
     (h : appFun cd O R K (codesT O R.program cd) CT τ τs μ ds fg cg H W Ts U (.IntV j :: ws) = .Ok a) :
     ∃ xs n r, W xs ws ∧
       fapply noGraph O R.program n v xs = .Ok r ∧ TR O R.program (erase U) r r := by
   obtain ⟨w, r0, xs, hbw, -, -, ⟨n, hn⟩, -, rfl, hS, hW⟩ := appFun_okA h
-  have hwv := hbw.csame hC hjT
+  have hwv := hbw.csame hC hv
   simp only [erase] at hwv
   have hargs : RelTs (CSame O R.program) (erase_all Ts) xs xs := relTs_self hS
   obtain ⟨m, r, hr, hrr⟩ := csame_apply hO hTW hwv hargs hn
@@ -144,7 +166,11 @@ def detK (E : Id → Bool) : LK → Bool
 
 /-- **A result is lowered to one value of Logos.** Two values of the type `T` that the value `r` of
 the kind `k` and of the first-order type `U` is lowered to, or that a function value of the kind
-of a dispatcher is, are the same value of Logos. -/
+of a dispatcher is, are the same value of Logos. For the function values, each integer that the
+dispatcher takes for one has to be its code (`hct`). This fails where the query quantifies over
+function values of the type: with `g` an integer that codes nothing, which stands for the default
+function value, the lambda `x => g` evaluates to `g`, while the graph answers the code of the default
+one. -/
 theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {S : LSig}
     {Cd : Id → Value → Prop} {CT : DCodes} (hpl : CT.plain = false)
     (hsim : LinkSim G O P R.program S (codesT O R.program cd) Cd CT) {D : List Data} (hD : DataOk D)
@@ -690,7 +716,8 @@ theorem fcall_none {G : Graph} {O : Oracle} {P : Program} {n : Int} {f : Id} {tp
       split at h <;> first | cases h | exact absurd (by assumption) (hno _)
 
 /-- **An application of the code of a lambda evaluates its body.** Where `j` is the code of a
-closure of the lambda of `ps` and `b` in the environment `vs`, the answers `a` of the graph of the
+function value `w` whose applications are those of the closure of the lambda of `ps` and `b` in the
+environment `vs`, the answers `a` of the graph of the
 link to `h` at `j` and the arguments `ws` are the values of the lowered body. -/
 theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
@@ -699,9 +726,11 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
-    (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) {vs : List Binding} {i : Int}
+    (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) {vs : List Binding} {w : Value} {i : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) i = some B)
-    (hB : B (.ClosureV ps b (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b (.Env [] vs)))
+    (hB : B w) (hcd : CodeTy O R L h w)
+    (hwr : ∀ {n as r}, fapply noGraph O R.program n w as = .Ok r →
+      ∃ m, fapply noGraph O R.program m (.ClosureV ps b (.Env [] vs)) as = .Ok r)
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).ctors (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L))
@@ -724,18 +753,16 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   obtain ⟨T, hT, hw, hwE⟩ := hcd
   have hTe := Option.some.inj (hT.symm.trans hl.ty)
   subst hTe
-  have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) i :=
+  have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) w i :=
     ⟨by simpa [Link.dTy, hl.ty] using codeOf_codesAt hj hB, hw.2⟩
   obtain ⟨u, hu⟩ := wrapF_ok (hgf ▸ hans)
   obtain ⟨as, m, r, ⟨hH, ws2, hse, hvk⟩, hr, hrr⟩ :=
     fapply_of_appFun hO hD hTW hC hjT hu
   have hks : ks = Ts.map (paramKind L.τ (L.ds R) L.fg (L.cg R)) := by
-    have := hl.kinds
-    simp only [Link.sig, hl.ty, Option.bind_some, funKinds, Option.map_some] at this
-    split at this
-    · cases this
-    · simp only [Option.some.injEq, Prod.mk.injEq] at this
-      exact this.1.symm
+    have := (sig_apps_inv hl.kinds).2
+    simp only [hl.ty, Option.bind_some, funKinds, Option.map_some] at this
+    simp only [Option.some.injEq, Prod.mk.injEq] at this
+    exact this.1.symm
   -- at arguments that are the same values of Logos, which the values of the input are lowered to
   obtain ⟨ws', hvk', hse', hwsT, hwsV⟩ := args_lowered hS.data hl.plain
     (hks ▸ hl.args) hH hvk hse (List.forall₂_map_right_iff.mpr hws)
@@ -743,7 +770,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   replace hwsT : List.Forall₂ (fun u p => HasV D u p.2) ws' xs0 :=
     List.forall₂_map_right_iff.mp hwsT
   -- the value of the body
-  have hrb := hr
+  obtain ⟨m', hrb⟩ := hwr hr
   rw [fapplyA] at hrb
   split at hrb
   · cases hrb
@@ -796,9 +823,11 @@ theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
     (hl : LamLow R L D q h ps b Γ xs Ts U ks k)
     (hpar : (sigOf q.eq).params = (c, .IntegerType) :: xs) (hname : (sigOf q.eq).name = h)
-    {vs : List Binding} {j : Int} {B : Value → Prop}
+    {vs : List Binding} {w : Value} {j : Int} {B : Value → Prop}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
-    (hB : B (.ClosureV ps b (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b (.Env [] vs)))
+    (hB : B w) (hcd : CodeTy O R L h w)
+    (hwr : ∀ {n as r}, fapply noGraph O R.program n w as = .Ok r →
+      ∃ m, fapply noGraph O R.program m (.ClosureV ps b (.Env [] vs)) as = .Ok r)
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).ctors (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
@@ -832,7 +861,7 @@ theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       rw [fapplyA] at hres
       · cases hres
       · intros; simp_all
-  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hE hEt hh.body hws hgg hans haT
+  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hwr hE hEt hh.body hws hgg hans haT
 
 end Runs
 
@@ -895,7 +924,7 @@ theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (
       rw [Inox.Lowered.fapply_mkClo hgg hnd i (hlen.trans (by
         rw [← hAs, List.length_map, hws.length_eq])) (Inox.Lowered.fapply_mkClo_fuel hres)] at hres
       exact hres
-  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hE hEt hh.body hws hgg hans haT
+  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd (fun h => ⟨_, h⟩) hE hEt hh.body hws hgg hans haT
 
 end Closures
 

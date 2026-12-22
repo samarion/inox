@@ -707,19 +707,32 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (y, k0) => exprEq 1000 y e' && Sub k0 k
       | none => false
     | .Let x a b, e' =>
-      (match a with
-        | .Lambda _ _ => match Inox.Simplified.subst x a 1000 b with
-          | some b' => lowersCheck S n Γ b' e' k
+      -- a lambda under the let, or an inlined value of the let
+      (if isLetsLam b then
+        match e' with
+        | .FunctionInvocation c tps args => match S.lams c with
+          | some (ps0, b0, k0) =>
+            exprEq 10000 (letsE (S.lamDefs c) (.Lambda ps0 b0)) (.Let x a b) && Sub k0 k &&
+              tps.isEmpty && capsEq S c Γ args (S.lamArgs c) &&
+              (!S.isPartial || letsTotalB Γ (S.lamDefs c)) &&
+              (S.lamArgs c).all fun p => occurs_free p.1 (.Let x a b)
           | none => false
-        | _ => false) ||
-      (!S.isPartial || totalB 1000 Γ a .any) && match findVar x 1000 b e' with
+        | _ => false
+      else a matches .Lambda _ _ && match Inox.Simplified.substL x a 1000 b with
+        | some b' => lowersCheck S n Γ b' e' k
+        | none => false) ||
+      (!S.isPartial || totalB 1000 Γ a .any) && ((match findVar x 1000 b e' with
       | some a' =>
         (lowersCheck S n Γ a a' .int && lowersCheck S n (bindCtx Γ x (some (a', .int))) b e' k) ||
         (lowersCheck S n Γ a a' .real && lowersCheck S n (bindCtx Γ x (some (a', .real))) b e' k) ||
         (lowersCheck S n Γ a a' .prim &&
           lowersCheck S n (bindCtx Γ x (some (a', .prim))) b e' k) ||
         (lowersCheck S n Γ a a' .any && lowersCheck S n (bindCtx Γ x (some (a', .any))) b e' k)
-      | none => lowersCheck S n (bindCtx Γ x none) b e' k
+      | none => lowersCheck S n (bindCtx Γ x none) b e' k) ||
+      (!(a matches .Lambda _ _) && !isLetsLam b && hasLam 1000 b &&
+        match Inox.Simplified.substL x a 1000 b with
+        | some b' => lowersCheck S n Γ b' e' k
+        | none => false))
     | .IntegerLiteral a, .IntegerLiteral b => a == b && Sub .int k
     | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .bool k
     | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .real k
@@ -1157,7 +1170,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         (.SetAdd t' a')
     | .Lambda ps b, .FunctionInvocation c tps args =>
       match S.lamOf c ps b with
-      | some k0 => Sub k0 k && tps.isEmpty &&
+      | some k0 => (S.lamDefs c).isEmpty && Sub k0 k && tps.isEmpty &&
           capsEq S c Γ args (S.lamArgs c) &&
           (S.lamArgs c).all fun p => occurs_free p.1 (.Lambda ps b)
       | none => false
@@ -1217,11 +1230,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | letDrop {Γ : Id → Option (Expr × LK)} {x : Id} {a b e' : Expr} {k : LK}
       (hb : Lowers S (bindCtx Γ x none) b e' k) (ht : S.isPartial = true → TotalK Γ a .any) :
       Lowers S Γ (.Let x a b) e' k
-  /-- A let of a lambda, which the lowering inlines in the body of the let, of no binders
-  (`subst`): applications of the lambda are then those of `beta`. -/
-  | letLam {Γ : Id → Option (Expr × LK)} {x : Id} {ps : List Param} {lb b b' e' : Expr} {k : LK}
-      {m : Nat} (hs : Inox.Simplified.subst x (.Lambda ps lb) m b = some b')
-      (hb : Lowers S Γ b' e' k) : Lowers S Γ (.Let x (.Lambda ps lb) b) e' k
+  /-- A let which the lowering inlines in the body of the let, whose lambdas that capture the
+  variable then have the let around them (`substL`): applications of the lambda of a let are then
+  those of `beta`. -/
+  | letSubst {Γ : Id → Option (Expr × LK)} {x : Id} {a b b' e' : Expr} {k : LK}
+      {m : Nat} (hs : Inox.Simplified.substL x a m b = some b')
+      (hb : Lowers S Γ b' e' k) (ht : S.isPartial = true → TotalK Γ a .any) :
+      Lowers S Γ (.Let x a b) e' k
   | int {Γ : Id → Option (Expr × LK)} (n : Int) :
       Lowers S Γ (.IntegerLiteral n) (.IntegerLiteral n) .int
   | bool {Γ : Id → Option (Expr × LK)} (b : Bool) :
@@ -2081,12 +2096,22 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
 in `Γ` of the variables `S.lamArgs c` that the lambda captures (`CapArg`), variables of the query in
 the query and expressions of the parameters of a function in its body, gives the function value of
 the closure, of the kind `k`: the closure that calls the function that applies its code, or its
-code. -/
+code. The lambda has no lets around it (`S.lamDefs`). -/
   | lam {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c : Id} {k : LK}
-      (hl : S.NamesLam c ps b k)
+      (hl : S.NamesLam c ps b k) (hd : S.lamDefs c = [])
       {args : List Expr} (hvar : List.Forall₂ (CapArg S c Γ) (S.lamArgs c) args)
       (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true) :
       Lowers S Γ (.Lambda ps b) (.FunctionInvocation c [] args) k
+  /-- `lam` where the constant names the closures of a lambda with lets around it, which bind
+  variables that it captures: the arguments of the call are the lowerings of the variables that
+  are free in these lets. -/
+  | lamLet {Γ : Id → Option (Expr × LK)} {ps : List Param} {a b0 b : Expr} {x c : Id} {k : LK}
+      (hl : S.lams c = some (ps, b, k))
+      (hd : letsE (S.lamDefs c) (.Lambda ps b) = .Let x a b0)
+      {args : List Expr} (hvar : List.Forall₂ (CapArg S c Γ) (S.lamArgs c) args)
+      (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Let x a b0) = true)
+      (ht : S.isPartial = true → LetsTotal Γ (S.lamDefs c)) :
+      Lowers S Γ (.Let x a b0) (.FunctionInvocation c [] args) k
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/

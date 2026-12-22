@@ -194,6 +194,10 @@ structure Checked where
   /-- the declarations of the functions of the captures of lambdas that `defined` calls
   (`Inox.liftDefined`), after those of the script -/
   lambdaDecls : List Sexp := []
+  /-- for the lambdas of `lambdaSources` that are such calls, the equation of the call at the
+  captures with the lambda, and that of the application of the lambda with its body, which reads the
+  captures (`Inox.liftDefined`) -/
+  liftSources : List Sexp := []
   /-- the source `t` of each instance of a template whose source is an expression `(expression t)`,
   that an `Instance` rule of kind `expression` names, with the instance's values for its symbols -/
   expressions : List Sexp := []
@@ -513,12 +517,16 @@ binder of `l`, so that a call of a function of what `l` captures stands for it
 (`Inox.liftDefined`). -/
 def lambdaIn : String := "inox.lambda"
 
+/-- The meaning of the lambda that an application of a lambda gives, `(inox.nested call body)`: the
+body of that lambda, as the source of its template has it, at the arguments of the call, where the
+symbol that this is the meaning of is in the place of the lambda. -/
+def nestedIn : String := "inox.nested"
+
 /-- Checks that the asserts that the rule `line` names are its clauses. -/
 def checkRule (clauses : Array Sexp) (templates : Array Template)
     (templateTags : Array (List ClauseTag)) (sources : Array (Option Sexp))
     (givens : Array (List (String × Sexp) × Option Sexp)) (lambdas : Array (List (String × Sexp)))
-    (fresh : Array (Option (Sexp × Bool × Bool)))
-    (defValues : Array (Option Sexp)) (facts : Facts)
+    (fresh : Array (Option (Sexp × Bool × Bool))) (defValues : Array (Option Sexp)) (facts : Facts)
     (state : Rules) (line : Sexp) :
     Check Rules := do
   match line with
@@ -622,12 +630,19 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
         (m == .atom "true" || (typingSymbol m).isSome) && !locals.contains v && !(params.map text).contains v &&
           !ms.any (·.1 == v))
       -- the lambdas that the body of the source creates, which the template names
-      let named := ((lambdas[ti]?.getD []).filter fun (v, _) => !ms.any (·.1 == v)).map fun (v, l) =>
+      let named := ((lambdas[ti]?.getD []).filter fun (v, _) =>
+          v != nestedIn && !ms.any (·.1 == v)).map fun (v, l) =>
         (testers (substitute values terms (.atom v)),
           Sexp.expr [.atom lambdaIn, testers l, .expr ((pairs.take params.length).map fun (x, a) =>
             .expr [x, testers a])])
+      -- those that the body of a lambda creates, which the template doesn't name
+      let nested := match (givens[ti]?.getD ([], none)).2, (lambdas[ti]?.getD []).lookup nestedIn with
+        | some call, some b => (locals.filter fun v => (symbols b).contains v && !ms.any (·.1 == v)).map fun v =>
+          (testers (substitute values terms (.atom v)), Sexp.expr [.atom nestedIn,
+            testers (substitute values terms call), testers (substitute values terms b)])
+        | _, _ => []
       let defs := (ms ++ globals).map (fun (v, m) =>
-        (testers (substitute values terms (.atom v)), testers (typingSymbolCalls (substitute values terms m)))) ++ named
+        (testers (substitute values terms (.atom v)), testers (typingSymbolCalls (substitute values terms m)))) ++ named ++ nested
       -- the source expression of the instance, which the query asserts
       let expressions := match sources[ti]?.join with
         | some t => if kind == "Instance" && arguments.has "expression" then
@@ -863,7 +878,11 @@ def check (certificate : Sexp) : Check Checked := do
           | _ => []
         match tables.lowerSource source with
         | .ok source =>
-          lambdas := lambdas.push named
+          -- the body of a lambda, whose lambdas it doesn't name (`nestedIn`)
+          let nested := match source with
+            | .function _ body _ => if applies then [(nestedIn, tables.strip body)] else []
+            | _ => []
+          lambdas := lambdas.push (named ++ nested)
           lowered := lowered.push source
           -- the meanings that the source gives of the template's symbols (`Inox/Meanings.lean`)
           -- but that of the application of an equality symbol, the body of the equality function,
@@ -942,7 +961,8 @@ def check (certificate : Sexp) : Check Checked := do
     let facts ← Facts.make clauses defining tables.session ruleLines
     let mut state : Rules := { named := Array.replicate clauses.size false }
     for line in ruleLines do
-      state ← checkRule clauses templates templateTags expressions given lambdas fresh defValues facts state line
+      state ← checkRule clauses templates templateTags expressions given lambdas fresh defValues
+        facts state line
 
     let queryIndices ← query.mapM (index · clauses.size "the script")
     let completeIndices ← complete.mapM (index · clauses.size "the script")
