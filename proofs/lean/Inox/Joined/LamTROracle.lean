@@ -529,9 +529,7 @@ theorem map_cls_hv {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = t
       exact ⟨b0, hT κ b0 h, fun b1 h1 => by rw [h] at h1; cases h1; rfl⟩
     · have hn : clsE κ xs = [] := by
         by_contra hne
-        obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hne
-        obtain ⟨hx, hκ⟩ := List.mem_filter.mp hx
-        obtain rfl : eqKey (entryKey x) = κ := by simpa only [decide_eq_true_eq] using hκ
+        obtain ⟨x, hx, rfl⟩ := exists_of_clsE hne
         exact h (hxok x hx)
       have hr := lookupK_rel (hX κ) hd
       rw [lookupK_nil hn] at hr
@@ -583,14 +581,10 @@ theorem map_cls_hv {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = t
       by_cases hx : clsE κ xs = []
       · by_cases hy : clsE κ ys = []
         · rw [lookupK_nil hx, lookupK_nil hy]; exact heq
-        · obtain ⟨y, hy⟩ := List.exists_mem_of_ne_nil _ hy
-          obtain ⟨hy, hκ⟩ := List.mem_filter.mp hy
-          obtain rfl : eqKey (entryKey y) = κ := by simpa only [decide_eq_true_eq] using hκ
-          exact key hvy hr y hy
-      · obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hx
-        obtain ⟨hx, hκ⟩ := List.mem_filter.mp hx
-        obtain rfl : eqKey (entryKey x) = κ := by simpa only [decide_eq_true_eq] using hκ
-        exact key hvx hl x hx
+        · obtain ⟨y, hm, rfl⟩ := exists_of_clsE hy
+          exact key hvy hr y hm
+      · obtain ⟨x, hm, rfl⟩ := exists_of_clsE hx
+        exact key hvx hl x hm
     · cases hr
     · cases hr
   have hr0 : r = false → ∃ κ, O.value_eq P n (lookupK κ xs d) (lookupK κ ys e) = .Ok false := by
@@ -636,8 +630,7 @@ theorem map_cls_hv {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = t
       have h4 := h4 _ (le_max_left N3 N2)
       rw [lookupK_nil (hnil fun k hk => List.mem_append_left _ hk),
         lookupK_nil (hnil fun k hk => List.mem_append_right _ hk)] at h4
-      have h3 := h3 _ (le_max_right N3 N2)
-      rw [h4] at h3; cases h3
+      cases h4.symm.trans (h3 _ (le_max_right N3 N2))
     obtain ⟨k, hk, rfl⟩ := hex
     have hf : ∀ {l : List MapEntry}, k ∈ l → (l.all fun k => B (eqKey (entryKey k))) = false :=
       fun hl => List.all_eq_false.mpr ⟨k, hl, by simp [hBκ]⟩
