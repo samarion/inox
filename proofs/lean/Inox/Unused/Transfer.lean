@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Founded
 import Inox.Unused.Rhs
 import Inox.Unused.Symm
 
@@ -7,13 +8,13 @@ import Inox.Unused.Symm
 
 Where the definitions determine the answer to a question that only reaches shared definitions, they
 determine the same answer in the other program (`det_transfer`), whichever equivalence of questions
-the answers respect, such as equality or `QEquiv.SQ` (`detC_eq_transfer`, `wfc_transfer`).
+the answers respect: equality (`det_same`) or `QEquiv.SQ` (`detC_same`).
 -/
 
 namespace Inox.Unused
 open Inox.Semantics Inox.QEquiv Inox.Equivalent
 
-variable {C : Reach} {O : Oracle} {S : Question → Question → Prop} {P Q : Program}
+variable {C : Reach} {O : Oracle} {S : Question → Question → Prop} {P Q : Program} {g : Bool}
 
 /-! ## Questions about equivalent values -/
 
@@ -106,9 +107,10 @@ theorem transfers_eq : Transfers C O Eq where
   reached _ _ _ h hr := h ▸ hr
   onProg _ _ _ h := h ▸ rfl
 
-theorem transfers_sq (hO : O.SoundRest) (hR : O.Respects) : Transfers C O SQ where
+theorem transfers_sq (h : ∀ q q' qa, SQ q q' → Respecting SQ qa → O.rhsWith qa q = O.rhsWith qa q') :
+    Transfers C O SQ where
   equiv := sq_equivalence
-  rhs := rhs_sq hO hR
+  rhs := h
   reached P q q' h hr := by
     rcases h with rfl | h
     · exact hr
@@ -169,5 +171,69 @@ theorem det_transfer (hO : O.SoundRest) (hA : C.Agree P Q) (hS : Transfers C O S
   · have := Oracle.DetC.classFun hS.equiv hS.rhs hq (hS.equiv.refl q) (reached_untyped hO hA hr hv)
     subst this
     exact reached_untyped hO hA.symm (reached_onProg hr) fun h => hv (valuesR_onProg.1 h)
+
+theorem onProg_iff {R : Question → Bool → Prop} {q : Question} {β : Bool} (h : Reached C P q)
+    (h1 : R q β → R (onProg Q q) β) (h2 : R (onProg Q q) β → R (onProg P (onProg Q q)) β) :
+    R q β ↔ R (onProg Q q) β :=
+  ⟨h1, fun h' => onProg_onProg (Q := Q) h ▸ h2 h'⟩
+
+/-- The definitions determine the same answer in both programs, with answers that respect the
+equivalence of questions. -/
+theorem detC_same (hO : O.SoundRest) (hA : C.Agree P Q) (hS : Transfers C O S) {q : Question}
+    {β : Bool} (h : Reached C P q) : O.DetC S q β ↔ O.DetC S (onProg Q q) β :=
+  onProg_iff h (fun hd => det_transfer hO hA hS hd h)
+    fun hd => det_transfer hO hA.symm hS hd (reached_onProg h)
+
+theorem detC_eq_iff {q : Question} {β : Bool} : O.DetC Eq q β ↔ O.Det q β := by
+  constructor
+  · exact Oracle.DetC.induct (S := Eq) O.Det fun q β ⟨E, hE, hf, hs⟩ =>
+      .closed ⟨E, hE, fun r γ γ' e e' => hf r r γ γ' rfl e e',
+        fun qa he => hs qa (fun _ _ h => h ▸ rfl) he⟩
+  · exact Oracle.Det.induct (O.DetC Eq) fun q β ⟨E, hE, hf, hs⟩ =>
+      .closed ⟨E, hE, fun r r' γ γ' h e e' => hf r γ γ' e (h ▸ e'), fun qa _ he => hs qa he⟩
+
+/-- **The definitions determine the same answer in both programs.** -/
+theorem det_same (hO : O.SoundRest) (hA : C.Agree P Q) {q : Question} {β : Bool}
+    (h : Reached C P q) : O.Det q β ↔ O.Det (onProg Q q) β := by
+  rw [← detC_eq_iff, ← detC_eq_iff]; exact detC_same hO hA transfers_eq h
+
+/-- A well-founded question has the same answer in both programs. -/
+theorem wf_answer_same (hO : O.Sound) (hA : C.Agree P Q) {q : Question} (h : Reached C P q)
+    (hw : O.WF q) : O.answer q = O.answer (onProg Q q) := by
+  obtain ⟨β, hd⟩ := hw
+  rw [hO.det hd, hO.det ((det_same hO.toSoundRest hA h).1 hd)]
+
+/-- Oracles whose true answers are determined (`Oracle.TypingWF`) answer the questions other than
+extensional equalities alike in both programs. -/
+theorem typingWF_answer_same (hO : O.SoundRest) (hA : C.Agree P Q) {P' : Program}
+    (hT : O.TypingWF P') {q : Question} (h : Reached C P q) (hq : ¬q.IsExt) :
+    O.answer q = O.answer (onProg Q q) := by
+  have key : O.answer q = true ↔ O.answer (onProg Q q) = true := by
+    have hs := detC_same (β := true) hO hA (transfers_sq hT.rhs_sq) h
+    refine ⟨fun e => hT.detC _ _ (hs.1 (hT.true_detC q hq e)), fun e => ?_⟩
+    exact hT.detC _ _ (hs.2 (hT.true_detC _ (by cases q <;> simp_all [Question.IsExt, onProg]) e))
+  exact Bool.eq_iff_iff.2 key
+
+/-! ## Guarded evaluation -/
+
+/-- **Evaluation is the same in both programs**, for every expression that only reaches what they
+share, where the oracle answers the assumptions of such propositions alike. -/
+theorem eval_same (hO : O.SoundRest) (hA : C.Agree P Q)
+    (hg : g = true → SameAssumptions C P Q O.answer O.answer) {e : Expr} {env : Env}
+    (h : EnvR C e env) (n : Int) : Same (RV C) (eval O P g n env e) (eval O Q g n env e) := by
+  simpa using eval_with_same hO hA hg n e env h
+
+/-- The oracles whose true answers are determined answer assumptions alike. -/
+theorem typingWF_assumptions (hO : O.SoundRest) (hA : C.Agree P Q) {P' : Program}
+    (hT : O.TypingWF P') : SameAssumptions C P Q O.answer O.answer := fun env p h =>
+  ⟨typingWF_answer_same hO hA hT (q := .assumption_holds P env p) ⟨rfl, h⟩ id,
+    typingWF_answer_same hO hA hT (q := .assumption_fails P env p) ⟨rfl, h⟩ id⟩
+
+/-- **Guarded evaluation is the same in both programs**, for the oracles whose true answers are
+determined. -/
+theorem eval_guarded_same (hO : O.SoundRest) (hA : C.Agree P Q) {P' : Program}
+    (hT : O.TypingWF P') {e : Expr} {env : Env} (h : EnvR C e env) (n : Int) :
+    Same (RV C) (eval O P g n env e) (eval O Q g n env e) :=
+  eval_same hO hA (fun _ => typingWF_assumptions hO hA hT) h n
 
 end Inox.Unused
