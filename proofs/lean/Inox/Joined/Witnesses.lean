@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Lowered.Evaluated
 import Inox.FLocal
 import Inox.Joined.PiTypings
 import Inox.LocalTyping
@@ -15,6 +16,7 @@ open Inox.Simplified (Fact Step stepsApply stepsApply_refines Refines primValue 
   substParams substTy substTys lookup_ctor_mem)
 open Inox.Input (sectionOf Table Ctx funsOf readExpr)
 open Inox.Encoded (FunIn IsPrim)
+open Inox.Lowered.Evaluated (noFail noFail_false FailsOf bool_ok)
 
 variable {fe : FunctionEquality} {cd : Value → Int}
 
@@ -540,24 +542,13 @@ def heldAssumes (S : LSig) (Γ : Id → Option (Expr × LK)) (e : Expr) :
       | none => []
     | _ => []
 
-/-- Whether `m`, which says where the assumptions of an expression fail, is false where they all
-hold: `low` says that the expression that `m` negates holds then. -/
-def noFail (low : Expr → Bool) : Nat → Expr → Bool
-  | 0, _ => false
-  | n + 1, m => match m with
-    | .BooleanLiteral b => !b
-    | .Not q => low q
-    | .And [.BooleanLiteral true, m] => noFail low n m
-    | .Or [a, b] => noFail low n a && noFail low n b
-    | _ => false
-
 /-- Whether `e`, where it is false, is lowered to `b'`, which is then false, where the
 parameters of its quantifiers are the variables of the query that witness them. An implication
 from `true` is false where its conclusion is, and one from the typing of a variable of the query
 that witnesses a parameter of a sort, of the program `Pi` of the input, where its conclusion is
 (`typIn`), or from the typings of the parameters (`typedGuardsOk`). A disjunction of what `e` is
-lowered to and of where its assumptions fail is false too, as they hold where `e` has a value
-(`noFail`). -/
+lowered to and of where its assumptions or its applications fail is false too, as they hold where `e`
+has a value and these have values where what it is lowered to has one (`noFail`). -/
 def falseCheck (S : LSig) (Pi : Program) (τok : TypGuards) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
     Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
   | 0, _, _, _ => false
@@ -585,8 +576,9 @@ def falseCheck (S : LSig) (Pi : Program) (τok : TypGuards) (cg : List (Ty × Id
     | _, _ => false) ||
     (match b' with
     | .Implies (.BooleanLiteral true) b'' => falseCheck S Pi τok cg ω n Γ e b''
-    | .Or [b'', m] => falseCheck S Pi τok cg ω n Γ e b'' &&
-        noFail (fun q => (heldAssumes S Γ e).any fun (Γ', p) => lowersCheck S 1000 Γ' p q .prim) 1000 m
+    | .Or (b'' :: ms) => falseCheck S Pi τok cg ω n Γ e b'' &&
+        noFail (fun q => (heldAssumes S Γ e).any fun (Γ', p) => lowersCheck S 1000 Γ' p q .prim)
+          S.nf b'' 1000 [] (.Or ms)
     | _ => false) ||
     (match e, b' with
     | .Forall [.Param x (.ADTType s tps)] body, .Implies τ b'' =>
@@ -2449,16 +2441,17 @@ theorem vt_prim_bool {O : Oracle} {P : Program} {T : Id → Option (Id × List T
 
 /-- What the graph answers of the calls of functions of the input that `gfuns` gives a free
 function, and of the applications of function values by the functions of `apps`, is their value in
-the semantics, where they have one. -/
+the semantics, where they have one, and the functions of `nf` hold nowhere where these have one. -/
 def SemCalls (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
   (∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → call O Ps true fuel f tps tenv vs = .Ok v →
     Has S.kinds Cd k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v) ∧
-  ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
+  (∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
       ∀ fuel r, apply O Ps true fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-        ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r'
+        ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r') ∧
+  ∀ f g, S.nf f = some g → FailsOf G f g
 
 theorem topAssumes_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ {e : Expr} {v : Value}, fevalA A G O P fuel env e = .Ok v → ∀ p ∈ topAssumes e,
@@ -2475,32 +2468,6 @@ theorem topAssumes_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : I
         · exact Lowered.eval_bool_ok hc
         · exact topAssumes_ok h p hp
     · cases h
-    · cases h
-
-theorem noFail_false {G : Graph} {O : Oracle} {P : Program} {env : Env} {low : Expr → Bool}
-    (hl : ∀ q, low q = true → ∃ B : Int, ∀ f, B ≤ f → feval G O P f env q = .Ok (.BoolV true)) :
-    ∀ (n : Nat) (m : Expr), noFail low n m = true →
-      ∃ B : Int, ∀ f, B ≤ f → feval G O P f env m = .Ok (.BoolV false)
-  | 0, _, h => by cases h
-  | n + 1, m, h => by
-    unfold noFail at h
-    split at h
-    · next b =>
-      cases b
-      · exact ⟨0, fun f _ => by simp [fevalA]⟩
-      · cases h
-    · next q =>
-      obtain ⟨B, hB⟩ := hl q h
-      exact ⟨B, fun f hf => by simp [fevalA, feval_boolA, hB f hf]⟩
-    · next m =>
-      obtain ⟨B, hB⟩ := noFail_false hl n m h
-      exact ⟨B, fun f hf => by simp [fevalA, feval_boolA, feval_andA, hB f hf]⟩
-    · next a b =>
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨B, hB⟩ := noFail_false hl n a h.1
-      obtain ⟨B', hB'⟩ := noFail_false hl n b h.2
-      exact ⟨max B B', fun f hf => by
-        simp [fevalA, feval_boolA, feval_orA, hB f (by omega), hB' f (by omega)]⟩
     · cases h
 
 /-- The parameters `ps` of the body of a function, bound to the values of the arguments `es` of a
@@ -2623,7 +2590,7 @@ theorem gfPred_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
           obtain ⟨j, _, rfl, hc, hb⟩ := vk_code_clo hr
           obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
           obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
-            hGFs.2 g ks kr hg _ hcd j _ hc hb ws vs' hh hvrs f0 w0 hf0
+            hGFs.2.1 g ks kr hg _ hcd j _ hc hb ws vs' hh hvrs f0 w0 hf0
           have hpv := has_primLike hkp hkr
           obtain rfl := vk_primLike_eq hkp hpv rr
           obtain rfl := holds_true (fun a b h => by subst h; simp [IsPrim] at hpv) hw0
@@ -2906,22 +2873,25 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hPc hDK hBI hIH hRH hGFs hCg hTk n Γ env
           e b'' fuel h0 hty hE h he hw (by simpa [witKeys] using hK)
         exact ⟨B1, fun f hf => implies_false_of (by simp [fevalA]) (h1 f hf)⟩
-      · next b'' m =>
+      · next b'' ms =>
         simp only [Bool.and_eq_true] at h
         obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hPc hDK hBI hIH hRH hGFs hCg hTk n Γ env
           e b'' fuel h0 hty hE h.1 he hw hK
         obtain ⟨v, hev, -⟩ := Inox.Closures.ftruth_vt he
         have hA := heldAssumes_ok hInl hE hev
-        obtain ⟨B2, h2⟩ := noFail_false (G := G) (O := O) (P := P) (env := env') (fun q hq => by
+        obtain ⟨B2, h2⟩ := noFail_false (P := P) (env := env') hO (fun q hq => by
           obtain ⟨⟨Γ', p⟩, hp, hlow⟩ := List.any_eq_true.mp hq
           obtain ⟨env0, f0, hE0, hf0⟩ := hA _ hp
           obtain ⟨-, v', rv, B', -, hm⟩ :=
             lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 f0.toNat
               ((lowers_sound _ 1000).1 _ _ _ _ hlow) B env0 env' hE0 f0 (Int.self_le_toNat f0) _ hf0
           rw [vr_bool rv] at hm
-          exact ⟨_, hm⟩) 1000 m h.2
-        exact ⟨max B1 B2, fun f hf => by
-          simp [fevalA, feval_boolA, feval_orA, h1 f (by omega), h2 f (by omega)]⟩
+          exact ⟨_, hm⟩) hGFs.2.2 ⟨B1, h1⟩ (fun _ h => absurd h List.not_mem_nil) h.2
+        refine ⟨max B1 B2, fun f hf => ?_⟩
+        have hm := h2 f (by omega)
+        simp only [fevalA] at hm ⊢
+        rw [feval_orA, bool_ok.mpr (h1 f (by omega))]
+        simpa using hm
       · cases h
     · split at h
       · next x s tps body τ b'' =>

@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LamTyped
-import Inox.Joined.Applications
+import Inox.Certify.Lambdas
 import Inox.TypedTerms.Symbols
 
 /-!
@@ -9,12 +9,12 @@ import Inox.TypedTerms.Symbols
 The variables of the query that name lambdas have the codes of closures of these (`LamVars`). Those
 of lambdas of integers and Booleans, whose bodies are of the expressions that `tk` reads and which
 capture integers and Booleans, are function values of the types of the lambdas as Inox types them,
-under partial and under total functions (`lamRefs`, `lamRefs_hold`).
+under total functions too (`valLamRefs`, `valLamRefs_hold`).
 -/
 
-namespace Inox.Joined
+namespace Inox.Certify
 
-open Inox.Semantics Inox.Bridge Inox.Lowered Logos
+open Inox.Joined Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 
@@ -29,21 +29,13 @@ def LamVars (O : Oracle) (R : InputRead) (L : Link) (bs : List Binding) : Prop :
       (L.lcCode O (linkCd O R.program) R ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
       ((L.la.lookup c).getD [])
 
-theorem capData_congr {L L' : Link} {R R' : InputRead}
-    (hd : ∀ s, L.dataKind R s = L'.dataKind R' s) (ht : ∀ s, L.instTargs R s = L'.instTargs R' s)
-    (T : Ty) : L.capData R T = L'.capData R' T := by
-  induction T using Link.capData.induct with
-  | case1 s Us => simp only [Link.capData, hd, ht]
-  | case2 _ T _ ih => simp only [Link.capData, ih]
-  | case3 T h1 h2 => cases T <;> first | rfl | exact absurd rfl (h1 _ _) | exact absurd rfl (h2 _ _ _)
-
 theorem capOk_congr {L L' : Link} {R R' : InputRead} (hψ : L.ψ = L'.ψ)
     (hk : ∀ x, eqKind (L.sig R).eqSorts (valK L.τ (L.elemData R) (L.ltTy x)) =
       eqKind (L'.sig R').eqSorts (valK L'.τ (L'.elemData R') (L'.ltTy x)))
     (hl : ∀ x, L.ltTy x = L'.ltTy x) (hd : ∀ s, L.dataKind R s = L'.dataKind R' s)
     (ht : ∀ s, L.instTargs R s = L'.instTargs R' s) (x : Id) : L.capOk R x = L'.capOk R' x := by
   unfold Link.capOk
-  rw [hψ, hk, hl, capData_congr hd ht]
+  rw [hψ, hk, hl, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd ht]
 
 /-- What the link gives of the lambdas of the query. -/
 theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
@@ -69,7 +61,7 @@ def capKinds (kd : Id → LK) (as : List (Id × Id)) : List (Id × SK) :=
 
 /-- The variables of the query that name lambdas of integers and Booleans whose applications have
 values, at the types of these lambdas. -/
-def lamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
+def valLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
   let fk := fkOf false R.program
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   L.lc.filterMap fun (c, _) =>
@@ -90,9 +82,9 @@ def lamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
       | _ => none
     | _, _ => none
 
-theorem lamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    lamRefs { R with interps := is } r L = lamRefs R r L := by
-  unfold lamRefs
+theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    valLamRefs { R with interps := is } r L = valLamRefs R r L := by
+  unfold valLamRefs
   have h1 : fkOf false { R with interps := is }.program = fkOf false R.program := rfl
   have h2 : ∀ g, L.appTy { R with interps := is } g = L.appTy R g := fun _ => rfl
   have h3 : ∀ x, L.capOk { R with interps := is } x = L.capOk R x := fun x => by
@@ -122,14 +114,14 @@ theorem envK_capKinds {T : Id → Option (Id × List Ty × List LK)} {Cd : Id �
   · next hk => cases he; rw [hk] at hhas; cases hhas; exact ⟨_, hw, _, rfl⟩
   · cases he
 
-/-- The typings of `lamRefs` hold. -/
-theorem lamRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
+/-- The typings of `valLamRefs` hold. -/
+theorem valLamRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
     {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) {env : Env}
     (hLm : LamVars O R L (env_vars env)) {M : SmtModel}
     (hM : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       env M) :
     RefsHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (lamRefs R r L) := by
+      (linkCT O (linkCd O R.program) R L) M (valLamRefs R r L) := by
   intro t ht
   obtain ⟨⟨c, x⟩, -, ht⟩ := List.mem_filterMap.mp ht
   simp only at ht
@@ -174,4 +166,4 @@ where
       let ⟨y, hy, h⟩ := forall₂_mem hs x hm
       ⟨y, .tail _ hy, h⟩
 
-end Inox.Joined
+end Inox.Certify
