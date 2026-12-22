@@ -1311,7 +1311,7 @@ arguments, if it has one, and otherwise a function value whose applications get 
 noncomputable def interpOf (R : InputRead) (f : Id) : Value :=
   match lookup_interpretation R.interps f [] with
   | .Ok (.Interpretation _ _ ps b) => interpClosure (R.unintTy f) ps b
-  | _ => stuckV (erase (R.unintTy f))
+  | _ => stuckV (compSorts R.ctors R.sorts) (erase (R.unintTy f))
 
 /-- The type parameters of the uninterpreted function `f` that definitions call. -/
 def InputRead.unintTparams (R : InputRead) (f : Id) : List Id :=
@@ -1323,7 +1323,7 @@ noncomputable def interpAt (R : InputRead) (f : Id) (θ : List Ty) : Value :=
   match lookup_interpretation R.interps f θ with
   | .Ok (.Interpretation _ _ ps b) =>
     interpClosure (tyAt ((R.unintTparams f).zip θ) (R.unintTy f)) ps b
-  | _ => stuckV (erase (tyAt ((R.unintTparams f).zip θ) (R.unintTy f)))
+  | _ => stuckV (compSorts R.ctors R.sorts) (erase (tyAt ((R.unintTparams f).zip θ) (R.unintTy f)))
 
 /-- The type of the interpretation of the uninterpreted function `f` at the type arguments `θ`,
 at which its code is taken. -/
@@ -6688,7 +6688,7 @@ theorem appGraph_stuckV {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
     (hC : ClassCodes O R.program cd) {L : Link} {C : Codes} {D : List Data} {g : Id} {Ts : List Ty}
     {U T : Ty} (hT : L.appTy R g = some (.FunctionType Ts U)) (he : erase T = erase (L.dTy R g))
     (xs : List Value) : ∃ gg, appGraph cd O R L C D g = some gg ∧
-      gg (.IntV (cd T (stuckV (erase T))) :: xs) = .Stuck := by
+      gg (.IntV (cd T (stuckV (compSorts R.ctors R.sorts) (erase T))) :: xs) = .Stuck := by
   refine ⟨_, by simp only [appGraph, hT]; rfl, wrapF_stuck (appFun_stuck fun q hq => ?_)⟩
   obtain ⟨w, r, xs0, hw, -, -, ⟨n, ha⟩, -, -, hS, -⟩ := appFun_okA hq
   exact typedCodeOf_stuckV hO hTW hC (by rw [he, Link.dTy, hT, Option.getD_some])
@@ -6804,7 +6804,7 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     rw [Link.dTy, happ, Option.getD_some, erase_plainTy, hiT]
   have hfn : isFnTy (tyAt (tps.zip θ) T) = true := by rw [← isFnTy_plainTy, hpT]; rfl
   refine ⟨_, _, hgc, rfl, ?_⟩
-  have hun (hw : interpAt R f' θ = stuckV (erase (interpTy R f' θ))) (xs : List Value) :
+  have hun (hw : interpAt R f' θ = stuckV (compSorts R.ctors R.sorts) (erase (interpTy R f' θ))) (xs : List Value) :
       ∃ gg, appGraph cd O R L (codesT O R.program cd) (dataOf r) g = some gg ∧
         gg (.IntV (cd (interpTy R f' θ) (interpAt R f' θ)) :: xs) = .Stuck := by
     rw [hw]
@@ -14340,12 +14340,12 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨B, hj, hb⟩ := codesAt_cd (O := O) (cd := cd) hdT (interpAt R f' θ)
         exact hAppS g ks k hk _ hcd _ B hj hb vs vs' hHas hvks fuel hfa
       | Stuck =>
-        have hw : interpAt R f' θ = stuckV (erase (interpTy R f' θ)) := by
+        have hw : interpAt R f' θ = stuckV (compSorts R.ctors R.sorts) (erase (interpTy R f' θ)) := by
           simp only [interpAt, hl, interpTy]
         rw [hw]
         exact appGraph_stuckV hO hTW hCC.1 hgT hdT vs'
       | OutOfFuel =>
-        have hw : interpAt R f' θ = stuckV (erase (interpTy R f' θ)) := by
+        have hw : interpAt R f' θ = stuckV (compSorts R.ctors R.sorts) (erase (interpTy R f' θ)) := by
           simp only [interpAt, hl, interpTy]
         rw [hw]
         exact appGraph_stuckV hO hTW hCC.1 hgT hdT vs'

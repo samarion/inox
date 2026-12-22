@@ -262,17 +262,14 @@ theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
     exact resTy_vk hM hC hD hE hK T T' h hv
   | .ADTType s Us, T', r, h, hr => by
     simp only [resTyOk] at h
-    have hv : VK K C .any r (lowC cs ss cd K τ τs M (.ADTType s Us) (canonD r)) := by
-      simp only [lowC]
-      rw [lowerIn_canonD _ (noColl_fieldTy hM hr h), lowerIn_none (by simp [wrapTy])]
-      exact vk_any_of_vr (lower_tyL hM hC hr h (lowerT_low _ _ _ _ _ _)).1
-    simp only [resKind]
+    simp only [resKind, lowC]
+    rw [lowerIn_canonD _ (noColl_fieldTy hM hr h), lowerIn_none (by simp [wrapTy])]
     split
     · next hs =>
       simp only [Bool.and_eq_true, List.isEmpty_iff] at hs
       obtain ⟨rfl, hs⟩ := hs
-      exact vk_of_vr_df rfl hv (.inr (.noClo (hNC s hs r hr)))
-    · simpa only [VK] using hv
+      exact (hD s hs).2 r ⟨r, hr, .inl rfl⟩
+    · exact vk_any_of_vr (lower_tyL hM hC hr h (lowerT_low _ _ _ _ _ _)).1
   | .TypeParameter a, T', r, h, hr => by
     simp only [resTyOk] at h
     split at h
@@ -355,7 +352,7 @@ theorem resTy_has (hD : DataHas cd Cd K C CT cs ss ds) :
     · next hs =>
       simp only [Bool.and_eq_true, List.isEmpty_iff] at hs
       obtain ⟨rfl, hs⟩ := hs
-      exact hD s hs r hr
+      exact (hD s hs).1 r hr
     · exact .any _
   | .TypeParameter a, T', r, h, hr => by
     simp only [resTyOk] at h

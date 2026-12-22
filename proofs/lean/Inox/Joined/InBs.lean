@@ -182,7 +182,7 @@ theorem graphTy_inBs : (L.withInBs bs).graphTy R r = L.graphTy R r := by
 theorem waCheck_inBs : waCheck R r (L.withInBs bs) = waCheck R r L := by
   funext p
   unfold waCheck
-  simp only [graphTy_inBs]
+  simp only [argC_inBs]
   rfl
 
 /-- No check reads the solution of the input that the link carries. -/
