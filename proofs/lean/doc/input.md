@@ -261,7 +261,7 @@ How the input is read:
   read is refused, where reading the sort without it would state the theorem of another
   input.
 - **Uninterpreted sorts.** The sorts that no definition declares are read as
-  type parameters, whose values are the integers.
+  type parameters, whose values are their own, one for each integer.
 - **Floating-point numbers** are read as Inox prints them. A literal
   `(fp #bS #bE #bM)` is the `FPLiteral` of its bits. `(_ to_fp e s)` with a
   rounding mode is an `FPCast`, as is `(_ to_fp_unsigned e s)`, whose operand
@@ -1375,18 +1375,22 @@ two readings of the query: where it applies their codes, and where a dispatcher 
 checker uses the clauses with these typings (`typedAppsX`), as the calls that give values are known
 in the intended models of its steps.
 
+The values that `admissible` admits at a type are exactly the values of type-checked closures at
+the type without refinements (`admissible_iff_tcv`,
+[`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and whatever the
+closures capture. The values of an unbound type parameter carry the parameter (`GenericV`), so a
+closure may capture them, as `(y: T) => x == y` does.
+
 A typing of a function value at its type without refinements holds of the closures of the lambdas of
-the query too (`Link.clTyped`). Inox gives a closure such a type (`has_type_of_funPlain`,
-[`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)) where it is admissible and evaluation
-takes the arguments that Inox types to values of the type of the result. The closures of a lambda
-whose body type checks are admissible (`admissible_lam_caps`), whatever function values, reals and
-datatypes they capture: the instances of functions that the semantics checks each captured value
-with are merged with those of the body. The parameters may be of function types; sets, bags and maps
-are left out, and total functions, where a closure has a type only if its applications terminate.
-The function values that other function values return have such a type where the ones that return
-them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the graphs whose
-function values are typed are the largest set of graphs that this holds of (`Link.typedGs`), so that
-function values may return and take each other's.
+the query too (`Link.clTyped`). Where functions are partial, Inox gives every value of type-checked
+closures its type without refinements (`typed_of_tcv`,
+[`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)), if the type is of `typedTy`: function
+values may take function values at any depth, and return function values and tuples of them. Sets,
+bags and maps are left out. Where functions are total, a closure has a type only if its applications
+terminate. The function values that other function values return have their type there where the ones
+that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
+graphs whose function values are typed are the largest set of graphs that this holds of
+(`Link.typedGs`), so that function values may return and take each other's.
 
 The converse, that a term is of a type, comes from the same types
 (`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the

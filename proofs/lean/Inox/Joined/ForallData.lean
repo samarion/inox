@@ -118,7 +118,7 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     (hk : (T = .IntegerType ∧ T' = .IntegerType ∧ k = .int) ∨
       (T = .BooleanType ∧ T' = .BooleanType ∧ k = .prim) ∨
       (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
-      ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap c ∧ S.wraps a = some (c, s'))
+      ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧ S.wraps a = some (c, s'))
     {E : Env} (E' : Env) (hE : env_types E = []) (w : Value) :
     O.WF (.has_type P E' w T') ∧
       (O.has_type P E' w T' = true → ∃ u, O.has_type Ps E u T = true ∧
@@ -150,7 +150,7 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
   · refine ⟨hWW a c s' hwr E' w, fun h => ?_⟩
     obtain ⟨i, rfl⟩ := hU.wrap w a c s' E' hwr h
     have hl : lookup_type (env_types E) a = none := by rw [hE]; rfl
-    exact ⟨.IntV i, (has_type_tparam_free hO hTW hl).mpr ⟨i, rfl⟩, .wrap i,
+    exact ⟨.GenericV a i, (has_type_tparam_free hO hTW hl).mpr ⟨i, rfl⟩, .wrap i,
       ⟨i, [], rfl, rfl⟩⟩
 
 /-- The values of the parameters of a quantifier of the query over integers, Booleans, the sorts

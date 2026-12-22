@@ -82,10 +82,10 @@ def isDataTy : Ty → Bool
   | .ADTType _ _ | .TypeParameter _ => true
   | _ => false
 
-/-- The constructor of the datatype of Logos that wraps the integers of the type parameter `T`,
-where `τ` matches it with one. -/
-def wrapTy (τ : List (Id × Id)) : Ty → Option Id
-  | .TypeParameter a => τ.lookup a
+/-- The type parameter `T`, with the constructor of the datatype of Logos that wraps the integers
+of its values, where `τ` matches it with one. -/
+def wrapTy (τ : List (Id × Id)) : Ty → Option (Id × Id)
+  | .TypeParameter a => (τ.lookup a).map (a, ·)
   | _ => none
 
 /-- The kind of the elements of a set, or of the keys or the values of a map, of the type `A`:
@@ -98,7 +98,7 @@ def ekOf (τ : List (Id × Id)) (ds : Id → Bool) : Ty → Option EK
   | .RealType => some (.prim .real)
   | .StringType => some (.prim .str)
   | .BVType false w => if 0 < w then some (.prim (.bv false w)) else none
-  | .TypeParameter a => (τ.lookup a).map .wrap
+  | .TypeParameter a => (τ.lookup a).map fun c => .wrap (a, c)
   | .ADTType s [] => if ds s then some (.data s) else none
   | .SetType A => (ekOf τ ds A).map .set
   | _ => none
@@ -113,7 +113,7 @@ def smKind (τ : List (Id × Id)) (ds : Id → Bool) : Ty → Option LK
 
 /-- An element of the kind `e`, as Logos reads it: a value of a type parameter is wrapped. -/
 def wrapE : EK → Value → Value
-  | .wrap c, .IntV i => .ADTV c [] [.IntV i]
+  | .wrap w, .GenericV _ i => .ADTV w.2 [] [.IntV i]
   | _, v => v
 
 /-- An entry of a map of keys of the kind `k` and values of the kind `w`, as Logos reads it. -/
@@ -343,7 +343,7 @@ theorem lowerV_noClo (cd cd' : Value → Int) (K : Id → Option Id) :
   | .ADTV c t vs, h => by
     simp only [has_closure] at h; simp only [lowerV, lowerVs_noClo cd cd' K vs h]
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
-  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .SetV _ _, _ | .BagV _ _, _
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ | .SetV _ _, _ | .BagV _ _, _
   | .MapV _ _ _ _, _ | .PropV _ _, _ => by simp [lowerV]
 
 theorem lowerVs_noClo (cd cd' : Value → Int) (K : Id → Option Id) :
@@ -396,7 +396,7 @@ theorem lowerV_low (cd : Ty → Value → Int) (K : Id → Option Id) (T : Ty) :
   | .TupleV vs => by simp only [lowerV]; exact .tuple (lowerVs_low cd K T vs)
   | .ADTV c t vs => by simp only [lowerV]; exact .adt (lowerVs_low cd K T vs)
   | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ | .PropV _ _ => by
+  | .RoundingModeV _ | .GenericV _ _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ | .PropV _ _ => by
     rw [lowerV_other (cd' := cd .UnitType) (by simp) (by simp) (by simp)]
     exact .other (by simp) (by simp) (by simp)
 theorem lowerVs_low (cd : Ty → Value → Int) (K : Id → Option Id) (T : Ty) :
@@ -485,7 +485,7 @@ of a type parameter that `τ` matches, or as `lowerV` lowers it. -/
 noncomputable def lowerIn (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
     (K : Id → Option Id) (τ : List (Id × Id)) (T : Ty) (v : Value) : Value :=
   match wrapTy τ T, v with
-  | some c, .IntV i => .ADTV c [] [.IntV i]
+  | some w, .GenericV _ i => .ADTV w.2 [] [.IntV i]
   | _, _ => lowerT cs ss cd K T v
 
 theorem wrapOk_hasV {D : List Data} {c s : Id} (h : wrapOk D c s = true) (i : Int) :
@@ -803,7 +803,7 @@ def valK (τ : List (Id × Id)) (ds : Id → Bool) : Ty → LK
   | .FPType e s => .fp e s
   | .RoundingModeType => .rm
   | .TypeParameter a => match τ.lookup a with
-    | some c => .wrap c
+    | some c => .wrap (a, c)
     | none => .any
   | .ADTType s _ => .data s
   | .RefinementType _ T _ => valK τ ds T
@@ -1586,7 +1586,7 @@ theorem tcv_params {O : Oracle} (hO : O.SoundRest) {P : Program} {Ts : List Ty} 
     erase_all (O.resolve_all (env_types e) (param_types ps)) = Ts := by
   cases h with
   | base h => simp [baseV] at h
-  | clo _ _ _ _ _ _ hag =>
+  | clo _ _ _ _ _ _ _ hag =>
     simp only [env_types]
     rw [Intended.soundRest_resolve_all_eq hO, tyAgree_map hag]
 
@@ -3052,7 +3052,7 @@ theorem ofTy_tparam {O : Oracle} (hO : O.Sound) {P : Program} {vars : List Bindi
     OfTy cs ss (.TypeParameter a) r := by
   (rw [hO.has_type] at h <;> try twf)
   cases r <;> simp [env_types, lookup_type] at h
-  exact .tparam _ _
+  exact h ▸ .tparam _ _
 
 theorem eqPrim_of_ofV {p : PK} {x : Value} (h : p.ofV x) : eqPrim x = true := by
   cases p with
@@ -4036,17 +4036,16 @@ def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   | some (_, ss) => Inox.LamBodies.stepsPartialXL R.ctors R.sorts R.funs R.extEq [] ss q
   | none => q
 
-/-- The types of integers, booleans, and the type parameters, which no type argument binds at the
-top level of a constraint, such as the uninterpreted sorts of the input, whose values are the
-integers. -/
+/-- The types that have literals of `literalOf`: integers and booleans. -/
 def baseInhabited : Ty → Bool
-  | .IntegerType | .BooleanType | .TypeParameter _ => true
+  | .IntegerType | .BooleanType => true
   | _ => false
 
 mutual
 /-- The types whose values `inhabitant` gives, at the top level of a constraint: those of
-`baseInhabited`, the types of function values of integer or boolean results (a constant lambda,
-whose body the type check of closures accepts), and the tuples of such types. -/
+`baseInhabited`, the type parameters, which no type argument binds there, such as the
+uninterpreted sorts of the input, the types of function values of integer or boolean results (a
+constant lambda, whose body the type check of closures accepts), and the tuples of such types. -/
 def inhabited : Ty → Bool
   | .FunctionType _ .IntegerType | .FunctionType _ .BooleanType => true
   | .TupleType Ts => inhabitedAll Ts
@@ -4074,6 +4073,7 @@ def inhabitant : Ty → Value
   | .BooleanType => .BoolV false
   | .FunctionType Ts U => .ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])
   | .TupleType Ts => .TupleV (inhabitants Ts)
+  | .TypeParameter a => .GenericV a 0
   | _ => .IntV 0
 /-- The values that `inhabitant` gives of the types. -/
 def inhabitants : List Ty → List Value

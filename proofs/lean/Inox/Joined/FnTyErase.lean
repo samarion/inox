@@ -179,7 +179,7 @@ theorem detC_detTy : ∀ {T : Ty}, detTy T = true → ∀ v,
   | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _ | .RealType, _, _
   | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _ | .RoundingModeType, _, _ =>
     ⟨_, hTW.step fun _ _ => rfl⟩
-  | .TypeParameter a, _, v => ⟨match v with | .IntV _ => true | _ => false,
+  | .TypeParameter a, _, v => ⟨match v with | .GenericV b _ => decide (a = b) | _ => false,
       hTW.step fun qa _ => by cases v <;> simp [Oracle.rhsWith, env_types, lookup_type]⟩
   | .TupleType Ts, h, v => by
     simp only [detTy] at h

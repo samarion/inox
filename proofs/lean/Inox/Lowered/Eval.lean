@@ -2832,7 +2832,7 @@ theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
     obtain ⟨-, j, tpb, rfl, rfl⟩ := hb
     refine ⟨decide (i = j), by rw [hO.value_eq]; simp, ?_⟩
     rw [hO.value_eq]
-    simp only [hne c, dite_true]
+    simp only [hne c.2, dite_true]
     rw [hO.values_eq]
     simp only []
     rw [hO.value_eq]
@@ -2947,8 +2947,8 @@ theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option I
     | wrap j =>
     have : j = i := by
       rcases he with he | he
-      · exact Value.IntV.inj (veq_prim hO rfl he)
-      · exact (Value.IntV.inj (veq_prim hO rfl he)).symm
+      · exact (Value.GenericV.inj (veq_prim hO rfl he)).2
+      · exact (Value.GenericV.inj (veq_prim hO rfl he)).2.symm
     subst this
     exact ⟨j, tps, rfl, rfl⟩
   | data s =>

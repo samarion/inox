@@ -224,13 +224,13 @@ def ppE : Nat → Inox.Semantics.Expr → String
       | none => headName e
 
 def ekStr : Inox.Lowered.EK → String
-  | .prim _ => "prim" | .wrap c => s!"wrap {c}" | .data s => s!"data {s}"
+  | .prim _ => "prim" | .wrap w => s!"wrap {w.2}" | .data s => s!"data {s}"
   | .set e => s!"set ({ekStr e})"
 
 def lkStr : Inox.Lowered.LK → String
   | .int => "int" | .prim => "prim" | .any => "any" | .bool => "bool"
   | .tuple _ => "tuple" | .data s => s!"data {s}" | .code g => s!"code {g}"
-  | .wrap c => s!"wrap {c}" | .set _ => "set" | .map _ _ => "map" | .mset _ => "mset" | .mmap _ _ => "mmap"
+  | .wrap w => s!"wrap {w.2}" | .set _ => "set" | .map _ _ => "map" | .mset _ => "mset" | .mmap _ _ => "mmap"
   | .bv s w => s!"bv {s} {w}" | .char => "char" | .unit => "unit" | .sbv w => s!"sbv {w}"
   | .fn h n => s!"fn {h} {n}" | .real => "real" | .fp e s => s!"fp {e} {s}" | .rm => "rm" | .str => "str"
   | .tupd c _ => s!"tupd {c}"
@@ -272,7 +272,7 @@ def varTyOk (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty → Bool :=
               (isFunArrow T' && (T matches .IntegerType &&
                 (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
               (match wrapTy L.τ T', T with
-                | some c, .ADTType s [] => wrapOk D c s
+                | some w, .ADTType s [] => wrapOk D w.2 s
                 | _, _ => false) ||
               smTyOk D L.τ L.τs (L.elemData R) L.μ T' T || tupTyOk D L.μ T' T ||
               convEq D L.μ T' T

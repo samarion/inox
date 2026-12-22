@@ -251,7 +251,7 @@ def ekOfTy (S : LSig) : Ty → Option EK
   | .RealType => some (.prim .real)
   | .BVType s w => some (.prim (.bv s w))
   | .StringType => some (.prim .str)
-  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap c
+  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap (a, c)
   | .ADTType s _ => if S.eqSorts s then some (.data s) else none
   | .SetType A => (ekOfTy S A).map .set
   | .RefinementType _ U _ => ekOfTy S U
