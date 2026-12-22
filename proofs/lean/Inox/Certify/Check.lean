@@ -57,10 +57,18 @@ def loweredVars (certificate : Logos.Sexp) (checked : Checked) : List String :=
     (allDeclarations checked).flatMap fun c => (declaredNames c).getD []
   (names.filter fun x => isVar.contains x && declared.contains x).eraseDups
 
+/-- The constants of the script that give the codes of the uninterpreted functions of the program
+that the input is read as, by the lowering witness: a hint too (`FnHints.codes`). -/
+def loweredCodes (certificate : Logos.Sexp) (checked : Checked) : List String :=
+  match Inox.Joined.readLowering certificate checked with
+  | some N => (N.unints.map (·.2)).eraseDups
+  | none => []
+
 /-- The hints of the plain reading of the script, which reads function values as their codes: only
-the symbols of the variables of the input (`loweredVars`). -/
+the symbols of the variables of the input (`loweredVars`) and of the codes of its uninterpreted
+functions (`loweredCodes`). -/
 def plainHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
-  { named := loweredVars certificate checked }
+  { named := loweredVars certificate checked, codes := loweredCodes certificate checked }
 
 /-- The hints of the readings of the script: none, and, where the certificate's tables name
 datatypes of tuples or function values, these, with the names that Logos reads the symbols of
@@ -81,7 +89,8 @@ def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
   let tups' := tups.map fun s => s.toList.map Char.toNat
   ([], plain) :: (tups',
     { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-      ords := named fns.ords, fields := fns.fields, named := plain.named }) ::
+      ords := named fns.ords, fields := fns.fields, named := plain.named,
+      codes := plain.codes }) ::
     (if tups.isEmpty || noFns then [] else [(tups', plain)])
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
@@ -140,7 +149,7 @@ def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
-the arguments where the function values that it says differ do (`diffDefsOf`, `witDiffs`): each fact
+the arguments where function values differ if they do (`witDiffs`): each fact
 holds in the intended model of the steps, for one of the choices of the meanings of their targets
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
@@ -148,14 +157,11 @@ input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L0 := Link.choose certificate checked R r
-  -- the input extended by the arguments where the function values that it says differ do
-  let ds := diffDefsOf R r L0
-  let R := R.addDiffs ds
-  let L1 := L0.addDiffs ds
-  -- and by those where they differ as partial functions, which the witnesses with failures read
-  let ws := witDiffs R r L1
+  -- the input extended by the arguments where function values differ if they do, which the
+  -- witnesses read
+  let ws := witDiffs R r L0
   let R := R.addVarsL ws
-  let L := L1.addWits ws
+  let L := L0.addWits ws
   -- the link of the steps as they are read, first, to give up early
   if !(R.funTysOk && linkedCheck R r L) then none else
   arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
@@ -168,8 +174,9 @@ def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   let encoded := encodedInput certificate
   match readInput encoded false false true with
   | .ok Re =>
-    if Inox.BagInput.check certificate R0 Re then
-      (linkedWhy encoded checked r Re).map fun _ =>
+    -- the contracts that are assumed are those of the functions of `R0`
+    if Inox.BagInput.check certificate R0 { Re with contracts := [] } then
+      (linkedWhy encoded checked r { Re with contracts := [] }).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
   | .error _ => none

@@ -1108,6 +1108,10 @@ structure FnHints where
   /-- the symbols of the script that stand for the variables of the input, which are variables of
   the query even where its clauses don't mention them (`namedVars`) -/
   named : List String := []
+  /-- the constants of the script that give the codes of the interpretations of the uninterpreted
+  functions of the input: functions of no parameters where the query mentions them, as they are
+  where the bodies do -/
+  codes : List String := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
@@ -1501,10 +1505,11 @@ structure TermSteps where
   that the link answers by the typings of their types -/
   guards : List String := []
 
-/-- The constant `d` of a clause of a `Witness` rule with failures, `(=> s (or (not (= e1 e2))
-(or (and (not e1) (and (not e2) (and d true))) false)))`: whether the applications differ where
-neither fails. -/
+/-- The constant `d` of a clause of a `Witness` rule, `(=> s d)`, or with failures `(=> s (or (not
+(= e1 e2)) (or (and (not e1) (and (not e2) (and d true))) false)))`: whether the applications
+differ where neither fails. -/
 def witFailDiffer : Term → Option Nat
+  | .Apply (.Apply (.UOp .imp) _) d@(.UConst _ _) => constNumber d
   | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .or)
       (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) e1) e2)))
       (.Apply (.Apply (.UOp .or) (.Apply (.Apply (.UOp .and) (.Apply (.UOp .not) e1'))
@@ -1518,7 +1523,7 @@ def appArgs : Term → List Term
   | .Apply f a => appArgs f ++ [a]
   | _ => []
 
-/-- The constants `d` of the `Witness` rules with failures among the rules `applied` of the
+/-- The constants `d` of the `Witness` rules among the rules `applied` of the
 clauses `terms` (`witFailDiffer`). -/
 def witFailDiffers (applied : List (String × Nat)) (terms : List Term) : Std.HashSet Nat := Id.run do
   let mut out : Std.HashSet Nat := {}
@@ -1560,7 +1565,7 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
         if let .Apply (.Apply (.UOp .imp) _) c := t then
           if let some i := constNumber c then defined := defined.insert i
     rest := rest.drop n
-  -- the constants of whether the applications of a witness with failures differ, which the
+  -- the constants of whether the applications of a witness differ, which the
   -- instance of its expression defines: the definition is a step rather than a fact of the source
   -- expression, which fails where an application fails
   let differs := witFailDiffers applied terms

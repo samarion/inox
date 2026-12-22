@@ -92,12 +92,12 @@ include hGT hb htag
 
 /-- Closures of environments whose variables of `Γ` have values related both ways, each related to
 itself, are of one step of a class at their type. -/
-theorem clo_cstep {vs1 vs2 : List Binding} (h : EnvRel (fun T a b => TR O P T a b ∧ TR O P T b a ∧
-      TR O P T a a ∧ TR O P T b b) Γ vs1 vs2) :
+theorem clo_cstep {vs1 vs2 : List Binding} (h : EnvRel (fun T a b => ∀ W, World O P W → TR W P T a b ∧
+      TR W P T b a ∧ TR W P T a a ∧ TR W P T b b) Γ vs1 vs2) :
     CStep O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) := by
-  have tr : ∀ {l1 l2 : List Binding}, TEnv O P Γ l1 l2 →
-      TR O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
+  have tr : ∀ {W : Oracle} {l1 l2 : List Binding}, TEnv W P Γ l1 l2 →
+      TR W P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U)) (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) :=
     fun h => TR.clo GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
   have sw : ∀ {S : Ty → Value → Value → Prop} {l1 l2 : List Binding},
@@ -106,13 +106,13 @@ theorem clo_cstep {vs1 vs2 : List Binding} (h : EnvRel (fun T a b => TR O P T a 
   have dl : ∀ {S : Ty → Value → Prop} {l1 l2 : List Binding}, EnvRel (fun T a _ => S T a) Γ l1 l2 →
       EnvRel (fun T a b => a = b ∧ S T a) Γ l1 l1 := fun h x T hx =>
     (h x T hx).imp (fun ⟨a, _, h1, _, h3⟩ => ⟨a, a, h1, h1, rfl, h3⟩) fun h => ⟨h.1, h.1⟩
-  have self : ∀ {l1 l2 : List Binding}, EnvRel (fun T a _ => TR O P T a a) Γ l1 l2 →
-      EnvRel (TR O P) Γ l1 l1 := fun h => (dl h).mono fun _ _ _ h => h.1 ▸ h.2
-  exact ⟨tr (tenv_of_vals (self (h.mono fun _ _ _ h => h.2.2.1))),
-    tr (tenv_of_vals (self (l2 := vs1) (sw (S := fun T a _ => TR O P T a a)
-      (h.mono fun _ _ _ h => h.2.2.2)))),
-    .inl ⟨tr (tenv_of_vals (h.mono fun _ _ _ h => h.1)),
-      tr (tenv_of_vals (sw (h.mono fun _ _ _ h => h.2.1)))⟩⟩
+  have self : ∀ {W : Oracle} {l1 l2 : List Binding}, EnvRel (fun T a _ => TR W P T a a) Γ l1 l2 →
+      EnvRel (TR W P) Γ l1 l1 := fun h => (dl h).mono fun _ _ _ h => h.1 ▸ h.2
+  exact ⟨fun W hW => tr (tenv_of_vals (self (h.mono fun _ _ _ h => (h W hW).2.2.1))),
+    fun W hW => tr (tenv_of_vals (self (l2 := vs1) (sw (S := fun T a _ => TR W P T a a)
+      (h.mono fun _ _ _ h => (h W hW).2.2.2)))),
+    .inl fun W hW => ⟨tr (tenv_of_vals (h.mono fun _ _ _ h => (h W hW).1)),
+      tr (tenv_of_vals (sw (h.mono fun _ _ _ h => (h W hW).2.1)))⟩⟩
 
 /-- Closures of one lambda whose variables of `Γ` have values of one class in their
 environments, variable by variable, are of one class at their type. -/
@@ -120,8 +120,9 @@ theorem clo_csame {vs1 vs2 : List Binding} (h : EnvSame O P Γ vs1 vs2) :
     CSame O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) := by
   -- an environment on either side is related to itself
-  have self : ∀ {T a}, TR O P T a a → TR O P T a a ∧ TR O P T a a ∧ TR O P T a a ∧ TR O P T a a :=
-    fun h => ⟨h, h, h, h⟩
+  have self : ∀ {T a}, SelfT O P T a → ∀ W, World O P W →
+      TR W P T a a ∧ TR W P T a a ∧ TR W P T a a ∧ TR W P T a a :=
+    fun h W hW => ⟨h W hW, h W hW, h W hW, h W hW⟩
   -- the environment changed at the variables of `zs`
   suffices key : ∀ (zs : List Id) (l : List Binding), EnvSame O P Γ l vs2 →
       (∀ x T, ibVarTy Γ x = some T → x ∉ zs → lookup_var l x = lookup_var vs2 x) →
@@ -161,8 +162,9 @@ theorem clo_csame {vs1 vs2 : List Binding} (h : EnvSame O P Γ vs1 vs2) :
             (esubst fun x => σ.lookup x))) (erase U))
             (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) := by
         intro c c' l1 l2 hc h1 h2 e1 e2
-        have key : ∀ {c c' : Value} {l1 l2 : List Binding}, TR O P (erase Tz) c c' ∧
-            TR O P (erase Tz) c' c ∧ TR O P (erase Tz) c c ∧ TR O P (erase Tz) c' c' →
+        have key : ∀ {c c' : Value} {l1 l2 : List Binding}, (∀ W, World O P W →
+            TR W P (erase Tz) c c' ∧ TR W P (erase Tz) c' c ∧ TR W P (erase Tz) c c ∧
+              TR W P (erase Tz) c' c') →
             lookup_var l1 z = .Ok c → lookup_var l2 z = .Ok c' →
             (∀ x, x ≠ z → lookup_var l1 x = lookup_var l x) →
             (∀ x, x ≠ z → lookup_var l2 x = lookup_var l x) →
@@ -178,8 +180,8 @@ theorem clo_csame {vs1 vs2 : List Binding} (h : EnvSame O P Γ vs1 vs2) :
           · rw [e1 x hxz, e2 x hxz]
             exact (hl x T hx).imp (fun ⟨e, _, he, _, h3⟩ => ⟨e, e, he, he, self (csame_self h3).1⟩)
               fun h => ⟨h.1, h.1⟩
-        obtain ⟨h11, h22, ⟨h12, h21⟩ | hev⟩ := hc
-        · exact .step (key ⟨h12, h21, h11, h22⟩ h1 h2 e1 e2)
+        obtain ⟨h11, h22, h12 | hev⟩ := hc
+        · exact .step (key (fun W hW => ⟨(h12 W hW).1, (h12 W hW).2, h11 W hW, h22 W hW⟩) h1 h2 e1 e2)
         · refine .step ⟨(key (self h11) h1 h1 e1 e1).1, (key (self h22) h2 h2 e2 e2).1,
             .inr (clo_ev fun x _ => ?_)⟩
           by_cases hxz : x = z
@@ -221,8 +223,12 @@ theorem clo_code {vs1 vs2 : List Binding} (h : EnvSame O P Γ vs1 vs2) {T : Ty}
 
 end
 
+/-- Values of type-checked closures are related to themselves with every oracle. -/
+theorem selfT_of_tcv {O' : Oracle} {T : Ty} {v : Value} (h : TCV O' P T v) : SelfT O P T v :=
+  fun _ _ => tcv_tr (tcv_oracle h)
+
 /-- Values of one code at a type, the first related to itself there, are of one class. -/
-theorem csame_of_code {T : Ty} {v w : Value} (hv : TR O P T v v)
+theorem csame_of_code {T : Ty} {v w : Value} (hv : SelfT O P T v)
     (h : chainCodeT O P T v = chainCodeT O P T w) : CSame O P T v w := by
   rcases (chainCodeT_inv h).2 with rfl | h
   · exact .step (cstep_self hv)
@@ -237,7 +243,7 @@ environments give lambdas closures of one class. -/
 theorem envSame_of_codes {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
     (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
     EnvSame O P Γ vs1 vs2 :=
-  h.mono fun _ _ _ h => csame_of_code (tcv_tr h.1) h.2
+  h.mono fun _ _ _ h => csame_of_code (selfT_of_tcv h.1) h.2
 
 /-- The closures of a lambda whose body type checks, capturing values of `TCV` from one
 environment and any values of the same codes from another, have one code: the query passes a
@@ -265,13 +271,13 @@ theorem lam_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2)
     (hT : T = .FunctionType (erase_all ((param_types ps).map (esubst fun x => List.lookup x [])))
       (erase U)) {ps0 : List Param} {b0 : Expr}
-    (hs : TR O P T (.ClosureV ps0 b0 (.Env tys vs1)) (.ClosureV ps0 b0 (.Env tys vs1)))
+    (hs : SelfT O P T (.ClosureV ps0 b0 (.Env tys vs1)))
     (he : Inox.Equivalent.EV (.ClosureV ps0 b0 (.Env tys vs1)) (.ClosureV ps b (.Env [] vs1))) :
     chainCodeT O P T (.ClosureV ps0 b0 (.Env tys vs1)) =
       chainCodeT O P T (.ClosureV ps b (.Env [] vs2)) := by
-  have h1 : TR O P T (.ClosureV ps b (.Env [] vs1)) (.ClosureV ps b (.Env [] vs1)) := by
+  have h1 : SelfT O P T (.ClosureV ps b (.Env [] vs1)) := fun W _ => by
     subst hT
-    have hE := tenv_of_tcv (O' := O) (P := P) (Γ := Γ) (vs := vs1) fun x T a hx ha => by
+    have hE := tenv_of_tcv (O' := W) (P := P) (Γ := Γ) (vs := vs1) fun x T a hx ha => by
       rcases h x T hx with ⟨a', _, h1, _, h2, _⟩ | ⟨h1, _⟩
       · rw [h1] at ha; cases ha; exact h2
       · rw [h1] at ha; cases ha

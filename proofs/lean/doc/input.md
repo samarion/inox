@@ -598,21 +598,31 @@ equation is given under the condition that this value is the lambda
 (`guardedAt`).
 
 **Two function values that differ.** A fact that two function values differ has
-variables of the query for the arguments where they do, and for whether their
-values there differ. It says that where the two differ, their applications at
-these arguments fail differently, or neither fails and the values differ.
+variables of the query for the arguments where they do, and a constant that a
+step defines as whether their values there differ. It says that where the two
+differ, their applications at these arguments fail differently, or neither
+fails and the values differ.
 
-- It holds where the values of these variables are such a witness (`WitV`): one
+- It holds where the values of these variables are such a witness (`WitVF`): one
   function value has a value at the arguments and the other has none, or both
-  have one and the variable of whether they differ is true. The theorem asks
-  this of the solution, and the check then takes
-  the clause of the fact (`witClausesV`, `witClausesV_sound`).
+  have values that differ. Where functions are total, only the latter is a
+  witness (`WitVT`). The theorem asks this of the solution, and the check then
+  takes the clause of the fact (`witClausesV`, `witClausesV_sound`).
+- The input is extended by such arguments, which are variables of its own
+  (`addVarsL` of [`DiffInput.lean`](../Inox/Joined/DiffInput.lean)): they exist
+  where the two differ, and are any values of their types elsewhere. So the
+  input doesn't have to say that the two differ: it may say so in a disjunction
+  or under an assumption.
+- The two function values are those of variables or lambdas of the input
+  (`side_value` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)), which
+  the link lowers to the variables of the fact (`witFOk`). Where functions are
+  total, a lambda has a value at every argument where its body assumes nothing,
+  divides only integers by literals, selects only fields that every
+  constructor has, and calls only functions whose bodies do so and aren't
+  recursive (`valued` of [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)).
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).
-- Where no application fails, the fact is only that the variable of whether the
-  values differ is true where the two function values differ, and its clause
-  holds where that is so of the values (`wit0Of`, `WitV0`).
 
 **The values of a lambda.** The application of the dispatcher to a lambda that
 is the closure of its body is the body at the arguments, or the body fails
@@ -824,6 +834,12 @@ refinements of the types may mention.
   where the interpretations are function values of the types of the functions,
   at their type arguments, as the variables of function values are
   (`InterpsTyped`).
+- It assumes that the contracts of the functions of the input hold
+  (`ContractsHold`), which the front-end checks on its own: for the functions
+  whose result type is refined, at arguments of the types of the parameters, a
+  value of the body is of the type of the result, refinements included. Such a
+  function may diverge or get stuck, but under `--assume-checked`, where
+  functions are total: there its body has a value at these arguments.
 
 **What it covers, in short.** Inputs, with type parameters, over integers,
 booleans, reals and datatypes, whose constructors, testers and selectors have
@@ -1323,10 +1339,15 @@ order. The theorems are stated for all the readings, and `certify` tries them al
 A parameter or a result of a function of the input of a refinement has the
 kind of its base sort (`peelRefs` in `readInput`), as a parameter or a result
 of a type alias of it does: the functions of the program of the semantics have
-no types, so that the refinement of a result is not part of the function that
-is read, only a fact about its calls, which the encoders state as the typing
-of a call and the link doesn't derive. A certificate that rests on it then
-trusts that fact, or its lowering.
+no types. The body of a function checks the refinements of its result
+(`postBody`), but not those of the parts of the result, such as the elements of
+a set. That a result is of its type, with these, is what the contract of the
+function says (`ContractsHold`), which the theorem assumes. Under
+`--assume-checked`, a call of the query of a function of the input at arguments
+of the types of the parameters so holds a value of the type of the result
+(`contractResults`, [`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)).
+Without it, the checker doesn't use the contracts yet: the call of the query may
+have a value where that of the input has none.
 
 The width of a bit-vector that a parameter of a function is comes from the
 sort of the parameter (`widthOf` reads the sorts of the parameters, with

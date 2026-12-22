@@ -107,13 +107,8 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   intro is hit
   unfold linkedWhy at h
   simp only at h
-  obtain ⟨hds, hE⟩ := diffDefsOf_ok R r (Link.choose input checked R r)
-  refine no_solution_withDiffs hO hRsp hEC hds hE ?_ is hit (hTW _)
-  obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addDiffs (diffDefsOf R r (Link.choose input checked R r))) r
-    ((Link.choose input checked R r).addDiffs (diffDefsOf R r (Link.choose input checked R r)))
-  refine no_solution_withWits hO hEC
-    (L := (Link.choose input checked R r).addDiffs (diffDefsOf R r (Link.choose input checked R r)))
-    hws hEw ?_
+  obtain ⟨hws, hEw⟩ := witDiffs_ok R r (Link.choose input checked R r)
+  refine no_solution_withWits hO hEC (L := Link.choose input checked R r) hws hEw ?_ is hit (hTW _)
   intro is hit _
   split at h
   · simp at h
@@ -141,6 +136,8 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
   simp only at h
   split at h
   · next Re _ =>
+    have hc : ({ Re with contracts := [] } : InputRead).contracts = [] := rfl
+    generalize ({ Re with contracts := [] } : InputRead) = Re at h hc
     split at h
     · next hbags =>
       have hu := Inox.BagInput.unintTys_of_check hbags
@@ -148,7 +145,8 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
         (hTW _) (hTW _) hbags hs
       exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust
         (by simpa using h) Re.interps
-        ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩ vs' hs'
+        ⟨fun c h => by simp [hc] at h, fun f T h => by simp [hu] at h,
+          fun f tparams T h => by simp [hu] at h⟩ vs' hs'
     · simp at h
   · simp at h
 
