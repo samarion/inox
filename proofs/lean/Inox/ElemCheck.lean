@@ -301,7 +301,7 @@ theorem sortDefCheck_sound {Ps P : Program} {I : Option Id} {s : Id} {tps : List
     · obtain ⟨b, hb, he⟩ := mapM_mem hc _ (ctorsAt_of_lookup h)
       split at he
       · next h3 =>
-        simp only [Option.ite_none_right_eq_some, beq_iff_eq, Option.some.injEq] at he
+        simp only [Option.ite_none_right_eq_some, Option.some.injEq] at he
         obtain ⟨rfl, rfl⟩ := he
         exact ⟨_, ⟨_, h3⟩, hb⟩
       · cases he

@@ -151,6 +151,7 @@ theorem construct_tys (hO : O.Sound) {qa : Question → Bool} {F C : Id → Bool
   · rfl
 
 section
+set_option linter.unusedSectionVars false
 variable (hO : O.Sound) {qa : Question → Bool} {F C : Id → Bool} {n : Int} (hF : CallsAlike O qa Q F n)
   (hC : InvsOf F C Q) {e1 e2 : List TypeBinding} (h : TyAlike O e1 e2)
 include hO hF hC h
@@ -232,7 +233,7 @@ theorem eval_tys : ∀ (e : Expr) (w : List Binding), tyFree F C e = true →
   | .MultiplicityInBag a b, w, hf | .BagIntersection a b, w, hf | .BagUnion a b, w, hf
   | .BagDifference a b, w, hf | .MapApply a b, w, hf => by
     simp only [tyFree, Bool.and_eq_true] at hf
-    simp only [eval_with, eval_bool_with, eval_int_with, eval_string_with, eval_rm_with, eval_set_with,
+    simp only [eval_with, eval_bool_with, eval_string_with, eval_rm_with, eval_set_with,
       eval_bag_with, eval_tys a w hf.1, eval_tys b w hf.2]
   | .IfExpr a b c, w, hf | .SubString a b c, w, hf | .FPAdd a b c, w, hf | .FPSub a b c, w, hf
   | .FPMul a b c, w, hf | .FPDiv a b c, w, hf | .MapUpdated a b c, w, hf | .MapMerge a b c, w, hf => by

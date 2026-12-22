@@ -1531,7 +1531,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
         kindEq k2 k && encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false)
   | _, _, .Error, .Error, _, _ => true
-  | cl, Γ, .Forall ps body, .Forall ps' body', .prop, u =>
+  | _, Γ, .Forall ps body, .Forall ps' body', .prop, u =>
     (match paramsCheck N S Te ps ps' with
       | some ks =>
         encodesCheck N S Te g false ((param_ids ps).zip ks ++ Γ) body body'
