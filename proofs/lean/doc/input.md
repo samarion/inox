@@ -541,6 +541,11 @@ that is true exactly where the expression has no value, whatever the fuel
 
 - a false assumption or a division by zero fails, and so does an expression one
   of whose evaluated parts does;
+- an equality or an operation on sets has a term at the types whose values the
+  semantics compares (`EqTy`), where it always has a value on values of the type
+  ([`Total.lean`](../Inox/Bridge/Total.lean)); the selection of a field fails
+  where the value isn't of the constructor of the field;
+- a local value fails where its value does, or its body at that value;
 - an application of a function value fails where the function of failures of
   its type says so;
 - a call of a function with a body fails where its body does at the arguments
@@ -1407,8 +1412,9 @@ Where the functions are partial, a quantifier skips the instances that get stuck
 a quantifier of the query, at any terms that hold values of the types of its variables, holds or its
 body fails there (`eval_allsInst_or_fails`,
 [`Reached/CondAlls.lean`](../Inox/Reached/CondAlls.lean)). The term of the failure of the body
-(`failT`) has the functions above for the applications of codes, and the failures of the bodies of
-the functions that the body calls (`codeFailCall`). The instances may apply function values that the
+(`failT`) has the functions above for the applications of codes, the failures of the bodies of the
+functions that the body calls, and none for the functions that have a value everywhere (`totalFns`),
+such as the typings that guard a bounded quantifier (`codeFailCall`). The instances may apply function values that the
 query itself doesn't (`codeHeads`).
 
 The values that `admissible` admits at a type are exactly the values of type-checked closures at

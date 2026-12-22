@@ -1547,7 +1547,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       hpw := ⟨_, _, _, rfl⟩, hqs }
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types
-  have hCl := codeFailCall_spec hO hty hS_sig hP hTr hEB
+  have hCl := codeFailCall_spec hO hty hS_sig hP hTr hTysG hEB
   have hX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       WitsOk O R r L (witsOf R r L) M → Satisfies M (extend r.base r.fresh) →

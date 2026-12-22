@@ -247,6 +247,18 @@ def codeCall (D : List Data) (ps : List (Sig × Sig)) (call : Id → List SmtTer
   | some p => some (callT D p.1 ts)
   | none => call g ts
 
+/-- The functions of the query that have a value everywhere: those of the failures of the
+applications of codes, and the typing symbols, which take one argument. -/
+def totalFns (S : List Sig) (L : Link) : List Id :=
+  L.nf.map Prod.fst ++ (L.tys.map (·.1)).filter fun g =>
+    S.all fun s => s.name != g || s.params.length == 1
+
+/-- The term of whether the call of the function `g` at the terms `ts` has no value: it always has one
+for the functions `fs`, and `call` says it for the others. -/
+def totalCall (fs : List Id) (call : Id → List SmtTerm → Option SmtTerm) (g : Id)
+    (ts : List SmtTerm) : Option SmtTerm :=
+  if g ∈ fs then some (.Boolean false) else call g ts
+
 /-- The conditions under which the lambda of `q` isn't the one of the code `u`. -/
 def notLam (q : LamCode) (u : SmtTerm) : List SmtTerm :=
   (if q.guard = .Boolean true then [] else [.not q.guard]) ++
@@ -358,6 +370,48 @@ theorem codeCall_spec (hS : SigOk D S) {ps : List (Sig × Sig)} (hps : ∀ p ∈
     · rw [hpm.appH] at hA; cases hA
   · rintro ⟨n, v, h⟩
     exact ⟨n, v, .inl ⟨hpm.propH, (hfc n v []).mpr ((hfc n v tenv).mp h)⟩⟩
+
+/-- The graph gives a value to the calls of the function `g` of `S`. -/
+def Answers (G : Graph) (S : List Sig) (g : Id) : Prop :=
+  ∀ s ∈ S, s.name = g → ∃ gg, G g = some gg ∧
+    ∀ vs : List Value, vs.length = s.params.length → ∃ v, gg vs = .Ok v
+
+/-- `totalCall` gives the terms of the failures of the calls. -/
+theorem totalCall_spec {fs : List Id} (hfs : ∀ g ∈ fs, Answers G S g)
+    {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call) :
+    CallSpec G O P D S (totalCall fs call) := by
+  intro s hs M hw hC vs ts hvs hts tenv t ht
+  unfold totalCall at ht
+  split at ht
+  swap
+  · exact hcall s hs hw hC vs ts hvs hts tenv ht
+  next hg =>
+  cases ht
+  obtain ⟨gg, hgg, hok⟩ := hfs _ hg s hs rfl
+  obtain ⟨v, hv⟩ := hok vs (by simpa using hvs.length_eq)
+  exact ⟨false, rfl, fun _ => ⟨1, v, by rw [Inox.Bridge.fcall_graph hgg (by decide)]; exact hv⟩,
+    fun _ => rfl⟩
+
+/-- The functions of `totalFns` have a value everywhere in the graph of the link. -/
+theorem totalFns_answer {L : Link} (hnf : ∀ p ∈ L.nf, NoAnswer G p.1 p.2) {Ps : Program}
+    {K : Id → Option Id} {C : Ty → Inox.Lowered.Codes} (hG : Inox.Rules.TysGraph G D O Ps K C L.tys) :
+    ∀ g ∈ totalFns S L, Answers G S g := by
+  intro g hg s hs hsg
+  rcases List.mem_append.mp hg with hg | hg
+  · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hg
+    obtain ⟨gg, ff, -, hff, h⟩ := hnf p hp
+    exact ⟨ff, hff, fun vs _ => let ⟨b, hb, _⟩ := h vs; ⟨_, hb⟩⟩
+  · obtain ⟨hg, hl⟩ := List.mem_filter.mp hg
+    have h1 : s.params.length = 1 := by
+      have := List.all_eq_true.mp hl s hs
+      simpa [hsg] using this
+    obtain ⟨⟨g', k, T⟩, hf⟩ : ∃ e, L.tys.find? (·.1 == g) = some e := by
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hg
+      exact Option.isSome_iff_exists.mp (List.find?_isSome.mpr ⟨e, he, by simp⟩)
+    refine ⟨_, hG g g' k T hf, fun vs hvs => ?_⟩
+    rw [h1] at hvs
+    obtain ⟨w, rfl⟩ := List.length_eq_one_iff.mp hvs
+    exact ⟨_, rfl⟩
 
 end Sound
 
@@ -708,13 +762,13 @@ def scriptTerms (r : TermSteps) : List SmtTerm :=
   ((extend r.base r.fresh ++ r.facts).flatMap fun t => subterms (__eo_to_smt t)).eraseDups
 
 /-- The term of whether the call of a function of the query has no value: that of the functions of the
-failures for the applications of codes (`failPairsOf`), and the failure of the body at the arguments
-for the functions that have one. -/
+failures for the applications of codes (`failPairsOf`), none for the functions that always have one
+(`totalFns`), and the failure of the body at the arguments for the functions that have a body. -/
 @[inline] def codeFailCall (r : TermSteps) (L : Link) : Id → List SmtTerm → Option SmtTerm :=
   let D := dataOf r
   let S := sigsR r
-  failKW D S (codeCall D (failPairsOf S L.nf) fun _ _ => none) (failBodies r)
-    ((funEqs r).length + 1)
+  failKW D S (codeCall D (failPairsOf S L.nf) (totalCall (totalFns S L) fun _ _ => none))
+    (failBodies r) ((funEqs r).length + 1)
 
 /-- The applications of codes that the script `r` says the failures of, where `J` are calls that have
 values where their guards hold (`failTerms`). -/
@@ -765,11 +819,14 @@ theorem codeFailTerms_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck 
 
 theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
+    {Ps : Program} {K : Id → Option Id} {C : Ty → Inox.Lowered.Codes}
+    (hG : Inox.Rules.TysGraph G (dataOf r) O Ps K C L.tys)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e) :
     CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L) :=
   failKW_spec hO hty hS hP
     (codeCall_spec hS (failPairsOf_ok fun p hp => (hL.fails p hp).2)
-      fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht)
+      (totalCall_spec (totalFns_answer (fun p hp => (hL.fails p hp).2) hG)
+        fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht))
     (B := failBodies r) (fun p hp => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
       obtain ⟨he, hr⟩ := List.mem_filter.mp he
