@@ -388,11 +388,11 @@ Connects `Lowered/IntendedBridge.lean`, `Lowered/Conjuncts.lean`, `Rules/FRespec
 - **Intended graph, `FRespects`, and `AppInj`.** Builds `linkIntendedGraph O R L` by extending
   `intendedBaseG R L` with `Inox.Lowered.intendedGraph` over `R.program`, `.Env [] []`,
   `intendedTg R L`, and `L.sig R`, and discharges `GraphRespects` (`graphRespects_intendedGraph` via
-  `graphRespects_disp_lam`), `ExtRespects` (automatically via `.NoFunctionEquality` on
-  `linkProgram R r L0`), `FRespects` (`fRespects_intendedGraph`, `fRespects_intendedGraph_link`,
-  `fRespects_intendedGraph_sq`), and `AppInj` (`appInj_intendedGraph*` via `appInj_classes`).
+  `graphRespects_disp_lam`), `ExtRespects` and
+  `TypesRespect` (from the oracle's laws), `FRespects` (`fRespects_intendedGraph`,
+  `fRespects_intendedGraph_link`), and `AppInj` (`appInj_intendedGraph*` via `appInj_classes`).
 - **Link models & top-level closure.** Proves `intended_link_model_base` (plus
-  `intended_link_model_base_dom`, `_sq`, `_empty`) producing `IntendedLinkModelBase` / query
+  `intended_link_model_base_dom`, `_empty`) producing `IntendedLinkModelBase` / query
   `SolutionQ` under `G := linkIntendedGraph O R L` with `FRespects` and `AppInj` discharged,
   `intended_link_model` / `intended_link_model_dom`, and the top-level
   `no_input_solution_intended_link` (plus `_dom`, `_empty`, and closed `Oracle.intended.extVariant`

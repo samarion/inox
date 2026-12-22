@@ -521,7 +521,7 @@ theorem rel_ofKind {k : Kind} {v v' : Value} (h : Rel O P N R E T0 Ko S k v v') 
   cases h <;> simp [OfKind]
 
 /-- A term of `Total` has a value, whatever the fuel. -/
-theorem total_eval {Q : Program} (hC : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Q)
+theorem total_eval {Q : Program} (hC : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Q)
     {A : Asm} {fuel : Int} {Γ : Id → Option Kind} {e : Expr} {k : Kind} (h : Total S Γ e k) :
     ∀ {env : Env}, (∀ x k, Γ x = some k → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ OfKind k v) →
       ∃ v, fevalA A noGraph O Q fuel env e = .Ok v ∧ OfKind k v := by
@@ -579,11 +579,45 @@ theorem total_eval {Q : Program} (hC : ∀ c s fs, S.ctors c = some (s, fs) → 
     obtain ⟨b, hb, _⟩ := ihr hΓ
     obtain ⟨ws, hws, rfl⟩ := list_of_tuple hb
     exact ⟨_, by simp only [fevalA, feval_listA, ha, hws]; rfl, _, rfl⟩
-  | adt tps hc _ iha =>
+  | adt tps hc hi _ iha =>
     intro env hΓ
     obtain ⟨b, hb, _⟩ := iha hΓ
     obtain ⟨ws, hws, rfl⟩ := list_of_tuple hb
-    exact ⟨_, by simp only [fevalA, hws, construct_ctor (hC _ _ _ hc)]; rfl, trivial⟩
+    exact ⟨_, by simp only [fevalA, hws, construct_ctor (hC _ _ _ hc) hi]; rfl, trivial⟩
+
+/-- Where the encoded program constructs a value, the program of the input constructs one, given that this
+holds of the evaluation of terms at less fuel (`hlt`). -/
+theorem construct_back {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (hA : AsmFwd w A A2 O Ps P N R E T0 Ko S) (hle : A'.Le A2) {n : Nat}
+    (hlt : ∀ m < n, ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
+      {u : Bool}, Encodes N S Te cl Γ e e' k u → Conv w u cl → ∀ (env env' : Env),
+        TysAt O N Te T0 (env_types env) (env_types env') →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
+        ∀ fuel : Int, fuel ≤ m → ∀ v', fevalA A' noGraph O P fuel env' e' = .Ok v' →
+          ∃ v, fevalA A noGraph O Ps fuel env e = .Ok v)
+    {Te : Nat → Ty → Prop} {cl u : Bool} (hu : Conv w u cl) {c s : Id} {fs : List (Id × Kind)}
+    (hc : CtorIn S.invs c s fs Ps) (hc' : CtorIn S.invs c s fs P) {tps : List Ty} {k : Kind}
+    (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps k) (hnb : noBags N tps = true) {env env' : Env}
+    (hT : TysAt O N Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
+    (hR : Rel O P N R E T0 Ko S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
+      (.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs')) {fuel : Int} (hfn : fuel ≤ n)
+    {v' : Value} (hv : fconstructA A' noGraph O P fuel env' c (encTys N tps) vs' = .Ok v') :
+    ∃ v, fconstructA A noGraph O Ps fuel env c tps vs = .Ok v := by
+  refine ⟨_, (construct_iff hc).2 ⟨rfl, fun g hI => ?_⟩⟩
+  obtain ⟨r', hr, hrt⟩ := ((construct_iff hc').1 hv).2 g hI
+  obtain ⟨Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hub, hcl, hTb⟩ :=
+    inv_body hB hF (hi g hI) hnb hT
+  obtain ⟨hpos, bs', hbs', hbody⟩ := call_inv hFP hr
+  obtain ⟨bs, hbs, hl⟩ := rel_bind_back (.tupleCons hR .tupleNil) hbs'
+  have hu' : Conv w ub clb := ⟨hu.1.imp hub hcl, fun h => hcl (hu.2 h)⟩
+  obtain ⟨r, er⟩ := hlt (fuel - 1).toNat (by omega) hEnc hu' (Env.Env _ bs) (Env.Env _ bs') hTb hl (fuel - 1)
+    (Int.self_le_toNat _) r' hbody
+  have hRr := fwd_rel hB hSo hF hA hle hEnc hu' (env := Env.Env _ bs) (env' := Env.Env _ bs') hTb hl er hbody
+  refine ⟨r, by rw [call_fun hFS hpos _ _ hbs]; exact er, ?_⟩
+  rcases hrt with rfl | ⟨_, _, rfl⟩ <;> rcases hkb with rfl | rfl <;> cases hRr
+  · exact .inl rfl
+  · exact .inr ⟨_, _, rfl⟩
 
 /-- The converse of `encodes_both`, for the encodings without operations of bags: where the
 encoded term evaluates, or has a truth, at some fuel, the term of the input does at that fuel,
@@ -1235,7 +1269,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       · cases hv'
     · cases hv'
     · cases hv'
-  | adt tps tps' hc htps hnb ha iha =>
+  | adt tps tps' hc htps hnb hi ha iha =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1244,10 +1278,14 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · next vs' hvs' =>
       obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
       obtain ⟨ts, hts, rfl⟩ := list_of_tuple et
-      exact ⟨_, by simp only [fevalA, hts, construct_ctor (hB.ctorS _ _ _ hc)]; rfl⟩
+      subst htps
+      have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
+      obtain ⟨v, ev⟩ := construct_back hB hSo hF hA hle (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
+        (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hi hnb hT (Rel.adt hc hR (.inr (tps_enc hB.sound N hT.2.2 hnb))) hfn hv'
+      exact ⟨v, by simp only [fevalA, hts]; exact ev⟩
     · cases hv'
     · cases hv'
-  | adtApp tps tps' hc ha _ _ iha =>
+  | adtApp tps tps' hc ha htps hnb hi iha =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1256,7 +1294,11 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · next vs' hvs' =>
       obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
       obtain ⟨ts, hts, rfl⟩ := list_of_tuple et
-      exact ⟨_, by simp only [fevalA, hts, construct_ctor (hB.pctorS _ _ _ hc)]; rfl⟩
+      subst htps
+      have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
+      obtain ⟨v, ev⟩ := construct_back hB hSo hF hA hle (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
+        (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hi hnb hT (Rel.app hc hR (tps_enc hB.sound N hT.2.2 hnb).1 (tps_enc hB.sound N hT.2.2 hnb).2) hfn hv'
+      exact ⟨v, by simp only [fevalA, hts]; exact ev⟩
     · cases hv'
     · cases hv'
   | sel sel he hk ihe =>

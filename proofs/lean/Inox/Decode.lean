@@ -192,14 +192,14 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) :
     subst hE
     obtain ⟨es2, hT, hre⟩ := prim_inv ‹Inox.Prim.PrimOp _ _ _ _ _ _› h2 hu2
     exact hre (Expr.Tuple.inj (ih hu _ _ _ _ hT rfl hu2))
-  case adt tps tps' es es' hc htps hnb _ ih =>
+  case adt tps tps' es es' hc htps hnb _ _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨_, k2, h2⟩ hE hu2
     subst hE
     cases h2 <;> (try (cases hu2; done)) <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›)) <;>
       (have ha2 := ‹Encodes _ _ _ _ _ _ (.Tuple es') _ _›
        rw [encTys_inj hnb ‹noBags N _ = true› (htps.symm.trans ‹_ = encTys N _›),
          Expr.Tuple.inj (ih hu _ _ _ _ ⟨_, _, ha2⟩ rfl hu2)])
-  case adtApp tps tps' es es' hc _ htps hnb ih =>
+  case adtApp tps tps' es es' hc _ htps hnb _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨_, k2, h2⟩ hE hu2
     subst hE
     cases h2 <;> (try (cases hu2; done)) <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›)) <;>

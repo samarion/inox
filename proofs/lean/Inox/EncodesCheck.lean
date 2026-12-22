@@ -161,6 +161,50 @@ theorem CSig.entry_sound {S : CSig} {l : List (Id × List Nat × List Kind × Ki
       fun hc' => hc.2.resolve_left (by simp [hc'])⟩
   · cases he
 
+/-- Whether a kind is one of those of the results of invariants. -/
+def truthOf : Kind → Bool
+  | .bool | .prop => true
+  | _ => false
+
+/-- Whether the sort `s` has no invariant, or one that `InvCall` describes. -/
+def invCheck (S : CSig) (Te : Types) (cl u : Bool) (s : Id) (tps : List Ty) (k : Kind) : Bool :=
+  match S.invs.lookup s with
+  | none => true
+  | some g =>
+    match S.entry S.funs Te g tps cl u with
+    | some ([k'], kb) => kindEq k' k && truthOf kb
+    | some _ => false
+    | none => !u && (match entryOf S.funsAt g tps with
+      | some ([k'], kb) => kindEq k' k && truthOf kb && (!cl || S.sig.totalAt g tps)
+      | _ => false)
+
+theorem truthOf_sound : ∀ {k : Kind}, truthOf k = true → k = .bool ∨ k = .prop
+  | .bool, _ => .inl rfl
+  | .prop, _ => .inr rfl
+
+theorem invCheck_sound {S : CSig} {Te : Types} {cl u : Bool} {s : Id} {tps : List Ty} {k : Kind}
+    (h : invCheck S Te cl u s tps k = true) :
+    ∀ g, S.sig.invs s = some g → InvCall S.sig (TeOf Te) cl u g tps k := by
+  intro g hg
+  unfold invCheck at h
+  rw [show S.invs.lookup s = some g from hg] at h
+  dsimp only at h
+  split at h
+  · next k' kb he =>
+    simp only [Bool.and_eq_true] at h
+    cases kindEq_eq h.1
+    obtain ⟨is, he, hts, hu, hcl⟩ := S.entry_sound he
+    exact ⟨kb, truthOf_sound h.2, .inl ⟨is, he, hts, hu, hcl⟩⟩
+  · cases h
+  · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+    obtain ⟨hu, h⟩ := h
+    split at h
+    · next k' kb he =>
+      simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+      cases kindEq_eq h.1.1
+      exact ⟨kb, truthOf_sound h.1.2, .inr ⟨he, hu, fun hc => h.2.resolve_left (by simp [hc])⟩⟩
+    · cases h
+
 /-- Whether a type is of `FlatTy`. -/
 def flatCheck : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
@@ -378,7 +422,7 @@ def sortOk (S : CSig) : Id × List Id × List (Id × List Param) → Bool
       | none => false
 
 def sigOk (S : CSig) : Bool :=
-  S.sorts.all (sortOk S) && S.invs.all (fun (_, f) => (S.calls.lookup f).isSome)
+  S.sorts.all (sortOk S) && S.invs.all (fun (s, f) => (S.sorts.lookup s).isNone || (S.calls.lookup f).isSome)
 
 theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
   have get : ∀ s tps ctors, S.sig.sorts s = some (tps, ctors) → ∀ c ps, (c, ps) ∈ ctors →
@@ -392,11 +436,12 @@ theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
       (mem_of_lookup (by simpa [CSig.sig] using hs))
     exact List.all_eq_true.1 h1 _ hc
   refine ⟨fun s tps ctors hs c ps hc p hp => ?_, fun s tps ctors hs c ps hc => ?_,
-    fun s f hf => ?_⟩
+    fun s d f hd hf => ?_⟩
   rotate_left 2
   · simp only [sigOk, Bool.and_eq_true, List.all_eq_true] at h
     have := h.2 _ (mem_of_lookup (by simpa [CSig.sig] using hf))
-    simp only [Option.isSome_iff_exists] at this
+    rw [show S.sorts.lookup s = some d by simpa [CSig.sig] using hd] at this
+    simp only [Option.isNone_some, Bool.false_or, Option.isSome_iff_exists] at this
     obtain ⟨⟨ps, body⟩, hb⟩ := this
     exact ⟨ps, body, by simpa [CSig.sig] using hb⟩
   · have h2 := get s tps ctors hs c ps hc
@@ -975,7 +1020,8 @@ def totalKind (S : CSig) : List (Id × Kind) → Expr → Option Kind
     | _, _ => none
   | Γ, .ADT c _ es =>
     match S.ctors.lookup c, totalKind S Γ (.Tuple es) with
-    | some (s, fs), some k => if kindEq k (.tuple (fs.map Prod.snd)) then some (.adt s) else none
+    | some (s, fs), some k =>
+      if kindEq k (.tuple (fs.map Prod.snd)) && (S.invs.lookup s).isNone then some (.adt s) else none
     | _, _ => none
   | _, _ => none
 termination_by _ e => sizeOf e
@@ -1046,8 +1092,9 @@ theorem totalKind_sound {S : CSig} {Γ : List (Id × Kind)} {e : Expr} : ∀ {k 
       split at h
       · next he =>
         cases h
-        cases kindEq_eq he
-        exact .adt _ hc (ih _ (by have := sizeOf_string_pos c; simp +arith; omega) rfl ha)
+        simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at he
+        cases kindEq_eq he.1
+        exact .adt _ hc he.2 (ih _ (by have := sizeOf_string_pos c; simp +arith; omega) rfl ha)
       · cases h
     · cases h
   · cases h
@@ -1463,12 +1510,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | cl, Γ, .ADT c tps es, .ADT c' tps' es', .adt s, u =>
     c == c' && tysEq tps' (encTys N tps) && noBags N tps && (match S.ctors.lookup c with
       | some (s2, fs) =>
-        s == s2 && encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u
+        s == s2 && invCheck S Te cl u s tps (.adt s) &&
+          encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u
       | none => false)
   | cl, Γ, .ADT c tps es, .ADT c' tps' es', .app s ks, u =>
     c == c' && tysEq tps' (encTys N tps) && noBags N tps && (match S.pctors.lookup c with
       | some (s2, fs) =>
-        s == s2 && encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es')
+        s == s2 && invCheck S Te cl u s tps (.app s ks) && encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es')
           (.tuple ((substFields ks fs).map Prod.snd)) u
       | none => false)
   | cl, Γ, .ADTSelector e sel, .ADTSelector e' sel', k, u =>
@@ -1834,8 +1882,8 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     split at h
     · next s2 fs hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨rfl, ha⟩ := h
-      exact .adt _ _ hl (tysEq_eq ht) hnb (ih fs ha)
+      obtain ⟨⟨rfl, hi⟩, ha⟩ := h
+      exact .adt _ _ hl (tysEq_eq ht) hnb (invCheck_sound hi) (ih fs ha)
     · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -1843,8 +1891,8 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     split at h
     · next s2 fs hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨rfl, ha⟩ := h
-      exact .adtApp _ _ hl (ih fs ha) (tysEq_eq ht) hnb
+      obtain ⟨⟨rfl, hi⟩, ha⟩ := h
+      exact .adtApp _ _ hl (ih fs ha) (tysEq_eq ht) hnb (invCheck_sound hi)
     · cases h
   · next ih ih2 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h

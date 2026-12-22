@@ -287,10 +287,10 @@ variable {κ : Nat → Kind}
 theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWrap N eq P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hKo : KeyEq O Ps Ko (veq O Ps))
     (other : ∀ a b, Ko a → Ko b → ∀ fuel fuel', O.value_eq Ps fuel a b = O.value_eq P fuel' a b)
-    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Ps)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs P)
-    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs Ps)
-    (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs P)
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
+    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
     {A : Id → Bool} (hA : S.fo A) (hκ : ∀ i, foKind A (κ i) = true)
     (hf : ∀ i, S.flatElem i = true → Nb S (κ i)) : ∀ n,
       EqBase O Ps P N (stage O Ps P N T0 Ko S κ n) (fun _ => veq O Ps) Ko S eq b1 b2 ∧

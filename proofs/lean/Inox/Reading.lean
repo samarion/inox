@@ -790,6 +790,8 @@ def sortsOf (c : Ctx) (definitions : List Sexp) :
           (tps.filterMap fun | .atom a => some a | _ => none, ctors)
         | .expr ctors => ([], ctors)
         | _ => ([], [])
+      let c := { c with params := tps ++ c.params }
+      let c := { c with pred := fun p => (readExpr c 1000 p).toOption }
       let ctors := ctors.mapM fun (ctor : Sexp) => match ctor with
         | .expr (.atom k :: fields) => do
           let ps ← fields.mapM fun (field : Sexp) => match field with
@@ -838,6 +840,23 @@ def funsOf (c : Ctx) (definitions : List Sexp) : List Fun :=
     | .expr [.atom def_, .atom f, .expr params, ret, body] =>
       if def_ == "define-fun" || def_ == "define-fun-rec" then read [] f params ret body
       else none
+    | _ => none
+
+/-- The invariants that the definitions give, by the symbols of their sorts, as functions with the names
+of the sorts. -/
+def invsOf (c : Ctx) (definitions : List Sexp) : List (String × Fun) :=
+  definitions.filterMap fun d =>
+    let read (tparams : List Sexp) (x sort body : Sexp) : Option (String × Fun) := do
+      let s ← match sort with
+        | .atom s | .expr (.atom s :: _) => some s
+        | _ => none
+      let head : Sexp := .expr [.atom s, .expr [.expr [x, sort]], .atom "Bool", body]
+      let f ← (funsOf c [.expr [.atom "define-fun", .expr [.atom "par", .expr tparams, head]]]).head?
+      pure (s, f)
+    match d with
+    | .expr [.atom "datatype-invariant", .expr [.atom "par", .expr tps, x, sort, body]] =>
+      read tps x sort body
+    | .expr [.atom "datatype-invariant", x, sort, body] => read [] x sort body
     | _ => none
 
 /-- The body of each function after the encoders, as the `function` lines of the input give

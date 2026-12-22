@@ -9,7 +9,7 @@ import Inox.AnswersAt
 
 The encoded program has functions that encode no function of the input, such as one that tells two
 encodings of a bag apart. `encOracle` is the oracle that admits the encodings of the functions of the
-input at the types `G`, and no others, in the encoded program. It answers the questions about the
+input, and no others, at what the encoder makes of the types `G` in the encoded program. It answers the questions about the
 input as the oracle that it is made from (`encOracle_sameAt`), so that a solution of the input is one
 for both, and the functions of a type of `G` correspond to those of what the encoder makes of it
 (`encOracle_admits`), where each function of the type has an encoding that type checks.
@@ -29,10 +29,10 @@ def EncodesFn (t : Ty) (f' : Value) : Prop :=
     RelE O P N R E T0 Ko S k f f'
 
 open Classical in
-/-- The closures that `encOracle` admits: those of `EncodesFn` in the encoded program, and those of
-the oracle `O` in others. -/
+/-- The closures that `encOracle` admits: those of `EncodesFn` in the encoded program at what the encoder
+makes of a type of `G`, and those of the oracle `O` elsewhere. -/
 noncomputable def encAdmits (Q : Program) (t : Ty) (f' : Value) : Bool :=
-  if Q = P then decide (EncodesFn O Ps P N R E T0 Ko S G t f') else O.admits Q t f'
+  if Q = P ∧ ∃ T k, (T, k) ∈ G ∧ t = encTy N T then decide (EncodesFn O Ps P N R E T0 Ko S G t f') else O.admits Q t f'
 
 /-- The oracle of the encoded program, which answers the questions about the input as `O`. -/
 noncomputable def encOracle : Oracle := O.splice (admitting (encAdmits O Ps P N R E T0 Ko S G)) Ps
@@ -108,6 +108,7 @@ theorem relE_closure {ks : List Kind} {k : Kind} {f f' : Value} (hO : O.Sound)
   obtain ⟨qs, c, tys2, vars2, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
   exact ⟨_, _, _, rfl⟩
 
+open Classical in
 /-- The functions of a type of `G` correspond to those of what the encoder makes of it for the
 oracle of the encoded program, where the types of `G` have one kind each and don't mention the
 datatype of the encoder, and each function of the type has an encoding that type checks. -/
@@ -133,6 +134,11 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
   have hrel := rel_oracle hs (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko) (S := S)
   have hadm : (encOracle O Ps P N R E T0 Ko S G).admits = encAdmits O Ps P N R E T0 Ko S G := rfl
   generalize encOracle O Ps P N R E T0 Ko S G = O1 at *
+  have adm : ∀ f', encAdmits O Ps P N R E T0 Ko S G P (erase (encTy N (.FunctionType ts u))) f' = true ↔
+      EncodesFn O Ps P N R E T0 Ko S G (erase (encTy N (.FunctionType ts u))) f' := fun f' => by
+    unfold encAdmits
+    rw [ite_eq_left ⟨rfl, _, _, hm, by rw [erase_enc, he]⟩]
+    exact decide_eq_true_iff
   constructor
   · intro f' hc
     constructor
@@ -140,7 +146,7 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
       unfold admitted at h
       split at h
       · next ps b e =>
-        simp only [hc, Bool.true_and, Bool.or_eq_true, hadm, encAdmits, ite_true, decide_eq_true_eq] at h
+        simp only [hc, Bool.true_and, Bool.or_eq_true, hadm, adm] at h
         rcases h with h | ⟨T, k', f, hm', ht, hf, hr⟩
         · obtain ⟨f, h1, h2⟩ := const_back hO1 hT1 he hty hk h hc
           exact ⟨f, h1, h2.toE⟩
@@ -152,7 +158,7 @@ theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne
     · rintro ⟨f, hf, hr⟩
       obtain ⟨ps, b, e, rfl⟩ := relE_closure hO1 hr
       unfold admitted
-      simp only [hc, Bool.true_and, Bool.or_eq_true, hadm, encAdmits, ite_true, decide_eq_true_eq]
+      simp only [hc, Bool.true_and, Bool.or_eq_true, hadm, adm]
       refine .inr ⟨_, _, f, hm, by rw [erase_enc, he], by rw [← hty1]; exact hf, ?_⟩
       unfold RelE at hr ⊢
       rw [hrel]; exact hr
