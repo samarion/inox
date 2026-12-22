@@ -34,19 +34,6 @@ theorem int_checks {O : Oracle} {P : Program} (i : Int) :
   ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h, by
     simp [erase, value_checks, base_value, value_in_range]⟩
 
-/-- Consistent instances are of functions of the program. -/
-theorem funsOk_of_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
-    FunsOk P gt := by
-  intro g tps ts u hi
-  have hc := instances_ok_mem h _ hi
-  cases P with
-  | Program fs cs ss is eqs x =>
-  simp only [instances_ok, Bool.and_true] at hc
-  simp only [instFuns]
-  split at hc
-  · exact ⟨_, ‹lookup_fun fs g = _›⟩
-  · cases hc
-
 /-- An admissible value checks under consistent instances of functions of the program. -/
 theorem checks_of_admissible {O : Oracle} {P : Program} {T : Ty} {v : Value}
     (h : admissible O P T v = true) :

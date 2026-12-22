@@ -355,6 +355,7 @@ theorem hc_refl : ∀ v : Value, HC O P v v
   | .BVV _ _ _ => .scalar rfl
   | .FPV _ _ _ => .scalar rfl
   | .RoundingModeV _ => .scalar rfl
+  | .GenericV _ _ => .scalar rfl
   | .TupleV xs => .tuple (hl_refl xs)
   | .ClosureV _ _ (.Env _ vs) => .clo (he_refl vs)
   | .SetV _ xs => .set (hl_refl xs)

@@ -296,7 +296,7 @@ theorem has_type_tparam_bound {P : Program} {env : Env} {v : Value} {x y : Id} {
 
 theorem has_type_tparam_free {P : Program} {env : Env} {v : Value} {x : Id}
     (hl : lookup_type (env_types env) x = none) :
-    O.has_type P env v (.TypeParameter x) = true ↔ ∃ i, v = .IntV i := by
+    O.has_type P env v (.TypeParameter x) = true ↔ ∃ i, v = .GenericV x i := by
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
