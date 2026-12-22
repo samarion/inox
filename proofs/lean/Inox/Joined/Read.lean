@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FLocal
 import Inox.Reached
-import Inox.Input
+import Inox.Reading
 import Inox.Lowered
 import Inox.MergeFn
 import Inox.Joined.BoolInv
@@ -4714,7 +4714,7 @@ and the subterms of its steps where the encoding differs from the constraint are
 constraint: the steps rewrite the constraint as they rewrite its encoding, which they check. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
-  let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), .atom "Int", true, []⟩
+  let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), [], some .IntegerType⟩
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
@@ -5150,12 +5150,12 @@ def readInputKinds (certificate : Sexp) :
     | _ => none
   -- the sorts that no definition declares are uninterpreted sorts, which are type parameters
   let t0 := unintTable us symbols
-  let dts := (Inox.Input.sortsOf t0 true (.atom "Int") definitions).map (·.1)
+  let dts := (Inox.Input.sortsOf ⟨t0, [], none⟩ definitions).map (·.1)
   let t : Table := { t0 with rows := t0.rows.map fun (a, k, d) =>
     if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d) }
-  let c : Ctx := ⟨t, .atom "Int", true, []⟩
-  let fs := funsOf t true (.atom "Int") definitions
-  let sorts := Inox.Input.sortsOf t true (.atom "Int") definitions
+  let c : Ctx := ⟨t, [], some .IntegerType⟩
+  let fs := funsOf c definitions
+  let sorts := Inox.Input.sortsOf c definitions
   -- the invariants of the datatypes: the datatype, the parameter and the body
   let invs := definitions.filterMap fun
     | .expr [.atom "datatype-invariant", .atom p, .atom sort, body] =>
@@ -5215,9 +5215,7 @@ def readInputKinds (certificate : Sexp) :
       if t.kind a == "sort" then some (if genData then .data (t.id a) else .any) else none
     | none, _ => none
   let read ← fs.mapM fun f => do
-    -- the type parameter of a function is one, not the integers that the encoders take as its
-    -- elements
-    let body ← (readExpr { f.ctx with ints := f.tparams.isEmpty } 1000 f.body).mapError
+    let body ← (readExpr f.ctx 1000 f.body).mapError
       (s!"the body of {f.name} has `{·}`")
     -- the declared types of the parameters and the result; a sort that isn't read declares the
     -- unit type, at which the body of the function doesn't type check
@@ -5446,7 +5444,7 @@ def readInputKinds (certificate : Sexp) :
       -- are named as the source symbols name them
       sortTy := fun s => ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
         Inox.Input.readSortTy
-          ⟨unintTable us (sectionOf certificate "source-symbols"), .atom "Int", true, []⟩ [] 100 s).orElse
+          ⟨unintTable us (sectionOf certificate "source-symbols"), [], some .IntegerType⟩ [] 100 s).orElse
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
         -- the input are read
         fun _ => uninterpTy t s },

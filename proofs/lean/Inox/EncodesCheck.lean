@@ -15,32 +15,12 @@ namespace Inox.Input
 
 open Inox.Semantics Inox.Bags Inox.Encoded Inox.Typing
 
-/-- The equality of types of `PureTy` (`tyBeq`). -/
-def tyEq (a b : Ty) : Bool := tyBeq a b
-/-- The equality of lists of types (`tysBeq`). -/
-def tysEq (as bs : List Ty) : Bool := tysBeq as bs
-
-theorem tyEq_eq {a b : Ty} (h : tyEq a b = true) : a = b := tyBeq_eq a b h
-theorem tysEq_eq {a b : List Ty} (h : tysEq a b = true) : a = b := tysBeq_eq a b h
-
 theorem lookup_cons (x y : Id) (kx : Kind) (Γ : List (Id × Kind)) :
     ((x, kx) :: Γ).lookup y = if y = x then some kx else Γ.lookup y := by
   by_cases h : y = x
   · simp [List.lookup, h]
   · have hb : (y == x) = false := by simpa using h
     simp [List.lookup, h, hb]
-
-theorem mem_of_lookup {β : Type} : ∀ {l : List (Id × β)} {c : Id} {v : β},
-    l.lookup c = some v → (c, v) ∈ l
-  | [], _, _, h => by simp at h
-  | (d, w) :: l, c, v, h => by
-    by_cases hcd : c = d
-    · subst hcd
-      simp [List.lookup] at h
-      simp [h]
-    · have hb : (c == d) = false := by simpa using hcd
-      simp only [List.lookup, hb] at h
-      exact List.mem_cons_of_mem _ (mem_of_lookup h)
 
 /-- A signature as the checks compute with it. -/
 structure CSig where
@@ -69,11 +49,6 @@ structure CSig where
   calls : List (Id × List Id × Expr) := []
   /-- The invariants of the sorts: the sort and the function of `calls`. -/
   invs : List (Id × Id) := []
-
-/-- The equality of the predicates of `PureExpr` (`exprBeq`). -/
-def exprEq (a b : Expr) : Bool := exprBeq a b
-
-theorem exprEq_eq {a b : Expr} (h : exprEq a b = true) : a = b := exprBeq_eq a b h
 
 /-- The entry of `f` at the elements `is`. -/
 def entryAt {β : Type} (l : List (Id × List Nat × β)) (f : Id) (is : List Nat) : Option β :=
@@ -162,56 +137,6 @@ theorem CSig.entry_sound {S : CSig} {l : List (Id × List Nat × List Kind × Ki
     simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
     exact ⟨_, he, typesAt_sound hc.1.2, fun hu => hc.2.resolve_left (by simp [hu])⟩
   · cases he
-
-/-- Whether an expression is a predicate on `x` of `PureExpr`. -/
-def pureExprCheck (x : Id) : Expr → Bool
-  | .Variable y => y == x
-  | .IntegerLiteral _ | .BooleanLiteral _ => true
-  | .Plus a b | .Minus a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-  | .GreaterEquals a b => pureExprCheck x a && pureExprCheck x b
-  | .Not a => pureExprCheck x a
-  | .Times a b | .Implies a b | .Assume a b => pureExprCheck x a && pureExprCheck x b
-  | .Equals a b => pureExprCheck x a && pureExprCheck x b &&
-      (Inox.Typing.scalarOut a || Inox.Typing.scalarOut b)
-  | _ => false
-
-theorem pureExprCheck_sound {x : Id} : ∀ {e : Expr}, pureExprCheck x e = true → PureExpr x e
-  | .Variable y, h => by simp only [pureExprCheck, beq_iff_eq] at h; subst h; exact .var
-  | .IntegerLiteral _, _ => .int _
-  | .BooleanLiteral _, _ => .bool _
-  | .Plus a b, h => by
-    simp only [pureExprCheck, Bool.and_eq_true] at h
-    exact .plus (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
-  | .Minus a b, h => by
-    simp only [pureExprCheck, Bool.and_eq_true] at h
-    exact .minus (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
-  | .LessThan a b, h => by
-    simp only [pureExprCheck, Bool.and_eq_true] at h
-    exact .lt (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
-  | .GreaterThan a b, h => by
-    simp only [pureExprCheck, Bool.and_eq_true] at h
-    exact .gt (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
-  | .LessEquals a b, h => by
-    simp only [pureExprCheck, Bool.and_eq_true] at h
-    exact .le (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
-  | .GreaterEquals a b, h => by
-    simp only [pureExprCheck, Bool.and_eq_true] at h
-    exact .ge (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
-  | .Not a, h => by
-    simp only [pureExprCheck] at h
-    exact .not (pureExprCheck_sound h)
-  | .Times a b, h => by
-    simp only [pureExprCheck, Bool.and_eq_true] at h
-    exact .times (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
-  | .Implies a b, h => by
-    simp only [pureExprCheck, Bool.and_eq_true] at h
-    exact .implies (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
-  | .Assume a b, h => by
-    simp only [pureExprCheck, Bool.and_eq_true] at h
-    exact .assume (pureExprCheck_sound h.1) (pureExprCheck_sound h.2)
-  | .Equals a b, h => by
-    simp only [pureExprCheck, Bool.and_eq_true, Bool.or_eq_true] at h
-    exact .eq (pureExprCheck_sound h.1.1) (pureExprCheck_sound h.1.2) h.2
 
 /-- Whether a type is of `FlatTy`. -/
 def flatCheck : Ty → Bool

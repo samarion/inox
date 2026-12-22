@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Encoded
+import Inox.InProgram
+import Inox.FSound
+import Inox.FLocal
+import Inox.CallPred
+import Inox.PrimOp
+import Inox.SetOps
 import Inox.FMono
 import Inox.Lowered.Mk
 import Inox.ExprEq

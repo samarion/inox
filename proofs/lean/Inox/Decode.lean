@@ -126,7 +126,7 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) :
   induction h1
   case uninterp hf _ hnb _ _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2
-    cases h2 <;> (try (cases hE; done)) <;> (try (cases hu2; done))
+    cases h2 <;> (try (cases hE; done))
     case uninterp =>
       simp only [Expr.UninterpretedCall.injEq] at hE
       obtain ⟨rfl, ht, rfl⟩ := hE
@@ -209,16 +209,14 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) :
     case forallUnused => rw [ih (hub hu) _ _ _ _ ⟨_, ‹_›⟩ rfl hub2]
   all_goals intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2
   all_goals (try (cases hu; done))
-  all_goals (subst hE; cases h2 <;> (try (cases hu2; done)) <;>
+  all_goals (subst hE; cases h2 <;>
     (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›)) <;>
     (try rfl) <;>
     (congr 1 <;> (try congr 1) <;>
       first
-        | rfl
         | exact use_ih ‹_› hu hu2 ⟨_, ‹_›⟩
         | exact use_ih ‹_› hu hu2 (tuple_hd' ‹_›)
         | exact use_ih ‹_› hu hu2 (tuple_hd (tuple_tl' ‹_›))
-        | exact use_ih ‹_› hu hu2 (tuple_hd (tuple_tl (tuple_tl' ‹_›)))
         | exact Expr.Tuple.inj (use_ih ‹_› hu hu2 ⟨_, ‹_›⟩)
         | exact Expr.And.inj (use_ih ‹_› hu hu2 ⟨_, ‹_›⟩)
         | exact Expr.Or.inj (use_ih ‹_› hu hu2 ⟨_, ‹_›⟩)

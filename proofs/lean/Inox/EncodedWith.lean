@@ -1475,8 +1475,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv
     · cases hv
   | @setEmpty Γ u k t ht =>
-    intro hu
-    intro env env' hT hΓ fuel hfn v hv
+    intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with, eval_list_with, set_insert_all] at hv
     cases hv
     exact ⟨_, 0, fun hu => by bnd hu, rel_set .nil (ty_enc hO hT.2.2 ht), fun f hf => by
@@ -2298,8 +2297,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     cases (rel_primKinds hR).1
     exact ⟨v', primOp_congW (primOp_symm hp) hws' (eval_tuple_invW et) hv'⟩
   | mapEmpty hkt hvt hd ihd =>
-    intro hu
-    intro env env' hT hΓ fuel hfn v' hv'
+    intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with, eval_map_entries_with] at hv'
     split at hv'
     · next dv' hd' =>
@@ -2308,8 +2306,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv'
     · cases hv'
   | mapApply hc hn hm hk ihm ihk =>
-    intro hu
-    intro env env' hT hΓ fuel hfn v' hv'
+    intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with] at hv'
     split at hv'
     · next mv' hm' =>
@@ -2330,8 +2327,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv'
     · cases hv'
   | mapUpdated hc hn hm hk hw ihm ihk ihw =>
-    intro hu
-    intro env env' hT hΓ fuel hfn v' hv'
+    intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with] at hv'
     split at hv'
     · next mv' hm' =>
@@ -2363,12 +2359,10 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv'
     · cases hv'
   | setEmpty ht =>
-    intro _
-    intro env env' hT hΓ fuel hfn v' hv'
+    intro _ env env' hT hΓ fuel hfn v' hv'
     exact ⟨_, by simp only [eval_with, eval_list_with, set_insert_all]; rfl⟩
   | setAdd hc hn ha he iha ihe =>
-    intro hu
-    intro env env' hT hΓ fuel hfn v' hv'
+    intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with] at hv'
     split at hv'
     · next sa' ha' =>
@@ -2393,8 +2387,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv'
     · cases hv'
   | member hc hn he ha ihe iha =>
-    intro hu
-    intro env env' hT hΓ fuel hfn v' hv'
+    intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with] at hv'
     split at hv'
     · next ve' he' =>
@@ -2419,8 +2412,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv'
     · cases hv'
   | subset hc hn ha hb iha ihb =>
-    intro hu
-    intro env env' hT hΓ fuel hfn v' hv'
+    intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with] at hv'
     split at hv'
     · next va' ha' =>
@@ -2447,8 +2439,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv'
     · cases hv'
   | setUnion hc hn ha hb iha ihb =>
-    intro hu
-    intro env env' hT hΓ fuel hfn v' hv'
+    intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with] at hv'
     split at hv'
     · next va' ha' =>
@@ -2475,8 +2466,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv'
     · cases hv'
   | setInter hc hn ha hb iha ihb =>
-    intro hu
-    intro env env' hT hΓ fuel hfn v' hv'
+    intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with] at hv'
     split at hv'
     · next va' ha' =>
@@ -2503,8 +2493,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv'
     · cases hv'
   | setDiff hc hn ha hb iha ihb =>
-    intro hu
-    intro env env' hT hΓ fuel hfn v' hv'
+    intro hu env env' hT hΓ fuel hfn v' hv'
     simp only [eval_with] at hv'
     split at hv'
     · next va' ha' =>

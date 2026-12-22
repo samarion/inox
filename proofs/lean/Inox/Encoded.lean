@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.InProgram
 import Inox.EncTypes
 import Inox.Typing
 import Inox.BagTyping
@@ -103,13 +104,6 @@ theorem kindsEq_eq : ∀ {a b : List Kind}, kindsEq a b = true → a = b
     rw [kindEq_eq h.1, kindsEq_eq h.2]
   | [], _ :: _, h | _ :: _, [], h => by simp [kindsEq] at h
 end
-
-/-- The primitive values other than integers and booleans, whose equality is that of values
-in any program. -/
-def IsPrim : Value → Bool
-  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ => true
-  | _ => false
 
 mutual
 /-- The kind `k` where the type arguments of a sort have the kinds `ks`. -/
@@ -884,10 +878,6 @@ def CtorIn (c s : Id) (fs : List (Id × Kind)) : Program → Prop
   | .Program _ cs ss _ _ _ => ∃ params tps, lookup_ctor cs c = .Ok (.Constructor c s params) ∧
       paramNames params = fs.map Prod.fst ∧ lookup_sort ss s = .Ok (.Sort s tps none none)
 
-/-- The program has the function `f`. -/
-def FunIn (f : Id) (tparams params : List Id) (body : Expr) : Program → Prop
-  | .Program fs _ _ _ _ _ => ∃ pts r, lookup_fun fs f = .Ok (.FunDef f tparams params pts r body)
-
 /-- The program interprets the uninterpreted function `f` at the type arguments `tps`. -/
 def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program → Prop
   | .Program _ _ _ is _ _ =>
@@ -1649,12 +1639,12 @@ theorem poly_tys (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {Te : Nat → 
     O.resolve_all tys tps = is.map T0 ∧ erase_all (O.resolve_all tys tps) = is.map T0 ∧
       erase_all (O.resolve_all tys' (encTys N tps)) = is.map fun i => encTy N (T0 i) := by
   induction h with
-  | nil => simp [hB.sound.resolve_all, erase_all, encTys]
+  | nil => simp [hB.sound.resolve_all, encTys]
   | @cons i T is tps h _ ih =>
     obtain ⟨ih1, ih2, ih3⟩ := ih
     simp only [encTys]
     simp only [hB.sound.resolve_all _ (_ :: _), erase_all, List.map_cons, hT.1 i T h, hT.2.1 i T h,
-      ih3, erase_enc, hB.erased, true_and, and_true]
+      ih3, erase_enc, hB.erased, and_true]
     exact ⟨congrArg _ ih1, congrArg _ ih2⟩
 
 theorem rel_bagKind (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat} {k : Kind}
@@ -2538,10 +2528,6 @@ theorem params_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       obtain ⟨u', g1', r1⟩ := h1.back vars vars' u g1
       obtain ⟨us', g2', r2⟩ := ih.back (.Binding x u' :: vars) _ us g2
       exact ⟨u' :: us', (parts _ _ _ _ _ (wS vars) _).2 ⟨_, _, rfl, g1', g2'⟩, .tupleCons r1 r2⟩
-
-theorem param_ids_length : ∀ (ps : List Param), (param_ids ps).length = ps.length
-  | [] => by simp [param_ids]
-  | .Param _ _ :: ps => by simp [param_ids, param_ids_length ps]
 
 theorem bind_len : ∀ (ids : List Id) (vs : List Value), ids.length = vs.length →
     ∃ bs, bind_all ids vs = .Ok bs

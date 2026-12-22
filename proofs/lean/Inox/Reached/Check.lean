@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reach
-import Inox.Input
+import Inox.Reading
 import Inox.ExprEq
 import Inox.Quant
 import Inox.Source
