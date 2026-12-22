@@ -514,8 +514,8 @@ def boolShaped : Nat → Expr → Bool
 section
 variable {O : Oracle} {P : Program}
 
-theorem eval_and_bool (fuel : Int) (env : Env) :
-    ∀ (es : List Expr) {v : Value}, feval_and noGraph O P fuel env es = .Ok v → ∃ b, v = .BoolV b
+theorem eval_and_bool {Gs : Graph} (fuel : Int) (env : Env) :
+    ∀ (es : List Expr) {v : Value}, feval_and Gs O P fuel env es = .Ok v → ∃ b, v = .BoolV b
   | [], v, h => by simp [feval_andA] at h; exact ⟨true, h.symm⟩
   | a :: es, v, h => by
     rw [feval_andA] at h
@@ -526,8 +526,8 @@ theorem eval_and_bool (fuel : Int) (env : Env) :
     · cases h
     · cases h
 
-theorem eval_or_bool (fuel : Int) (env : Env) :
-    ∀ (es : List Expr) {v : Value}, feval_or noGraph O P fuel env es = .Ok v → ∃ b, v = .BoolV b
+theorem eval_or_bool {Gs : Graph} (fuel : Int) (env : Env) :
+    ∀ (es : List Expr) {v : Value}, feval_or Gs O P fuel env es = .Ok v → ∃ b, v = .BoolV b
   | [], v, h => by simp [feval_orA] at h; exact ⟨false, h.symm⟩
   | a :: es, v, h => by
     rw [feval_orA] at h
@@ -539,11 +539,11 @@ theorem eval_or_bool (fuel : Int) (env : Env) :
     · cases h
 
 /-- The values of an expression of Boolean shape are Booleans. -/
-theorem boolShaped_bool (fuel : Int) (env : Env) :
-    ∀ n e {v : Value}, boolShaped n e = true → feval noGraph O P fuel env e = .Ok v → ∃ b, v = .BoolV b
+theorem boolShaped_bool {Gs : Graph} (fuel : Int) (env : Env) :
+    ∀ n e {v : Value}, boolShaped n e = true → feval Gs O P fuel env e = .Ok v → ∃ b, v = .BoolV b
   | 0, _, _, h, _ => by simp [boolShaped] at h
   | n + 1, e, v, h, hv => by
-    have ih := boolShaped_bool fuel env n
+    have ih := boolShaped_bool (Gs := Gs) fuel env n
     unfold boolShaped at h
     split at h
     · simp only [fevalA] at hv; cases hv; exact ⟨_, rfl⟩
@@ -1154,12 +1154,12 @@ theorem env_types_bind (env : Env) (x : Id) (v : Value) :
 section
 variable {O : Oracle} {P : Program}
 
-theorem subst_list {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
-    (ih : ∀ e e', subst x w n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e') :
+theorem subst_list {Gs : Graph} {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
+    (ih : ∀ e e', subst x w n e = some e' → feval Gs O P fuel env' e = feval Gs O P fuel env e') :
     ∀ (es es' : List Expr), es.mapM (subst x w n) = some es' →
-      feval_list noGraph O P fuel env' es = feval_list noGraph O P fuel env es' ∧
-      feval_and noGraph O P fuel env' es = feval_and noGraph O P fuel env es' ∧
-      feval_or noGraph O P fuel env' es = feval_or noGraph O P fuel env es'
+      feval_list Gs O P fuel env' es = feval_list Gs O P fuel env es' ∧
+      feval_and Gs O P fuel env' es = feval_and Gs O P fuel env es' ∧
+      feval_or Gs O P fuel env' es = feval_or Gs O P fuel env es'
   | [], es', h => by
     simp at h; subst h
     refine ⟨?_, ?_, ?_⟩
@@ -1177,18 +1177,18 @@ theorem subst_list {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
     · rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2]
     · rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3]
 
-theorem construct_types (fuel : Int) {env env' : Env} (h : env_types env' = env_types env)
+theorem construct_types {Gs : Graph} (fuel : Int) {env env' : Env} (h : env_types env' = env_types env)
     (c : Id) (tps : List Ty) (vs : List Value) :
-    fconstruct noGraph O P fuel env' c tps vs = fconstruct noGraph O P fuel env c tps vs := by
+    fconstruct Gs O P fuel env' c tps vs = fconstruct Gs O P fuel env c tps vs := by
   rw [fconstructA, fconstructA, h]
 
 /-- Where the variables of `env'` are those of `env`, other than `x`, which is the value of `w`
 in `env`, an expression has in `env'` the value of the expression where `x` is `w` in `env`. -/
-theorem subst_eval_gen {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
+theorem subst_eval_gen {Gs : Graph} {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
     (htys : env_types env' = env_types env)
-    (hvar : ∀ y, feval noGraph O P fuel env' (.Variable y) =
-      feval noGraph O P fuel env (if y = x then w else .Variable y)) :
-    ∀ n e e', subst x w n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e'
+    (hvar : ∀ y, feval Gs O P fuel env' (.Variable y) =
+      feval Gs O P fuel env (if y = x then w else .Variable y)) :
+    ∀ n e e', subst x w n e = some e' → feval Gs O P fuel env' e = feval Gs O P fuel env e'
   | 0, _, _, h => by simp [subst] at h
   | n + 1, e, e', h => by
     have ih := subst_eval_gen (x := x) htys hvar n

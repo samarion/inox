@@ -2105,10 +2105,10 @@ def paramsCtx (params params' : List Id) (ks : List LK) : Id → Option (Expr ×
   fun x => ((params.zip (params'.zip ks)).lookup x).map fun p => paramEntry p.1 p.2
 
 /-- The functions of `S` are those of `Ps`, whose type parameters the relation ignores, and
-their bodies are lowered to those of their functions in `P`, without type parameters, whose
+where the graph `Gs` of `Ps` doesn't answer them, their bodies are lowered to those of their functions in `P`, without type parameters, whose
 parameters are distinct. -/
-def Funs (Ps P : Program) (S : LSig) : Prop :=
-  ∀ f g ks k, S.funs f = some (g, ks, k) → ∃ tparams params params' body body',
+def Funs (Gs : Graph) (Ps P : Program) (S : LSig) : Prop :=
+  ∀ f g ks k, S.funs f = some (g, ks, k) → Gs f = none → ∃ tparams params params' body body',
     FunIn f tparams params body Ps ∧ FunIn g [] params' body' P ∧ params'.Nodup ∧
       params.length = ks.length ∧ params'.length = ks.length ∧
       Lowers (S.scope f tparams) (paramsCtx params params' ks) body body' k
