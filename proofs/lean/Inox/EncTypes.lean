@@ -211,6 +211,59 @@ theorem erase_params_enc (N : Names) : ∀ ps : List Param,
   | .Param x t :: ps => by simp [encParams, erase_params, encTys, erase_enc N t, erase_params_enc N ps]
 end
 
+theorem append_types_snoc_inj : ∀ {ts us : List Ty} {t u : Ty},
+    append_types ts [t] = append_types us [u] → ts = us ∧ t = u
+  | [], [], _, _, h => by simpa [append_types] using h
+  | [], _ :: us, _, _, h => by cases us <;> simp [append_types] at h
+  | _ :: ts, [], _, _, h => by cases ts <;> simp [append_types] at h
+  | t :: ts, u :: us, _, _, h => by
+    simp only [append_types, List.cons.injEq] at h
+    obtain ⟨h1, h2⟩ := append_types_snoc_inj h.2
+    exact ⟨by rw [h.1, h1], h2⟩
+
+mutual
+/-- The encoder keeps a type if it keeps it without its refinements. -/
+theorem enc_of_erase (N : Names) : ∀ t : Ty, encTy N (erase t) = erase t → encTy N t = t
+  | .BagType t, h => by simp [encTy, erase] at h
+  | .TupleType ts, h => by
+    simp only [encTy, erase, Ty.TupleType.injEq] at h ⊢; exact encs_of_erase N ts h
+  | .SetType t, h => by
+    simp only [encTy, erase, Ty.SetType.injEq] at h ⊢; exact enc_of_erase N t h
+  | .MapType k v, h => by
+    simp only [encTy, erase, Ty.MapType.injEq] at h ⊢
+    exact ⟨enc_of_erase N k h.1, enc_of_erase N v h.2⟩
+  | .FunctionType ts t, h => by
+    simp only [encTy, erase, Ty.FunctionType.injEq] at h ⊢
+    exact ⟨encs_of_erase N ts h.1, enc_of_erase N t h.2⟩
+  | .ADTType s ts, h => by
+    simp only [encTy, erase, Ty.ADTType.injEq, true_and] at h ⊢; exact encs_of_erase N ts h
+  | .RefinementType y t p, h => by
+    simp only [erase] at h
+    simp only [encTy, enc_of_erase N t h]
+  | .PiType ps t, h => by
+    simp only [encTy, erase, Ty.FunctionType.injEq] at h
+    simp only [encTy, encPs_of_erase N ps h.1, enc_of_erase N t h.2]
+  | .SigmaType ps t, h => by
+    simp only [encTy, erase, Ty.TupleType.injEq, encTys_append, encTys] at h
+    obtain ⟨h1, h2⟩ := append_types_snoc_inj h
+    simp only [encTy, encPs_of_erase N ps h1, enc_of_erase N t h2]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ | .PropType, _ => by simp only [encTy]
+theorem encs_of_erase (N : Names) : ∀ ts : List Ty,
+    encTys N (erase_all ts) = erase_all ts → encTys N ts = ts
+  | [], _ => by simp only [encTys]
+  | t :: ts, h => by
+    simp only [encTys, erase_all, List.cons.injEq] at h
+    simp only [encTys, enc_of_erase N t h.1, encs_of_erase N ts h.2]
+theorem encPs_of_erase (N : Names) : ∀ ps : List Param,
+    encTys N (erase_params ps) = erase_params ps → encParams N ps = ps
+  | [], _ => by simp only [encParams]
+  | .Param x t :: ps, h => by
+    simp only [encTys, erase_params, List.cons.injEq] at h
+    simp only [encParams, enc_of_erase N t h.1, encPs_of_erase N ps h.2]
+end
+
 section
 variable {O : Oracle} (hO : O.Sound)
 include hO
