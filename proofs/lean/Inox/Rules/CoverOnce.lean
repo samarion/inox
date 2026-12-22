@@ -71,7 +71,7 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed
   let tg := semTargets r
   let enables := fun t => cyclicFactP r ep sc tg t
   let qs := queryEv r
-  let Qs := r.query.flatMap Inox.Instantiate.foralls
+  let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
     p.orFailQuery D S Γ Rf.isEmpty typed qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t

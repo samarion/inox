@@ -36,7 +36,7 @@ theorem at_bounds (hty : LogosTyping) (hS : SigOk D S) {M : SmtModel} (hw : mode
     fun n => callsOk_bounds hB (hC n) _, varsOk_bounds hn hV hvs hbs, envTy_bounds hE hvs hbs,
     envBd_bounds hBd hvs hbs, rfl⟩
   rw [eval_subst hσ M _ (noBinder_tr h), bindingValues_bindParams, ← hv, boundModels,
-    triples_eq_bindValues, eval_pushAll_noVar _ (noVarB_tr h)]
+    triples_eq_bindValues, eval_pushAll_noVar _ _ _ _ (noVarB_tr h)]
 
 /-- The conditions under which the instance at `us` of a quantifier over `ps` of the body `b` may have
 no value, given that the calls of `J` have some where their guards hold: none where the body never

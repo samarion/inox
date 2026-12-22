@@ -4028,6 +4028,71 @@ theorem orFailInstA_sound (hO : O.Sound) (hty : LogosTyping)
     rw [hbφ]
     cases bφ <;> rfl
 
+/-- An instance "body or failure" of a quantifier whose body is of any types (`orFailInstS`), of an
+expression of the query. -/
+theorem orFailInstS_sound (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) (hpl : ProgPlain D P) {n : Int}
+    {B : List (Sig × Expr)}
+    (hBs : ∀ q ∈ B, q.1 ∈ S ∧ HasBody G P q.1 q.2 ∧ HasTy D S q.1.params q.2 q.1.ret)
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) {M : SmtModel}
+    (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {C : List SmtTerm} (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {q q' : Expr} (hq : QTy D S Γ q q') {Q ψ : Term}
+    (h : orFailInstS D S Γ B C K q Q ψ = true)
+    (hQ : QHolds G O P D S (qForalls q) n Γ env M (__eo_to_smt Q)) :
+    __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
+  unfold orFailInstS at h
+  split at h
+  swap
+  · cases h
+  next φ l =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨hφt, hl⟩, hR⟩, hm⟩ := h
+  split at hm
+  swap
+  · cases hm
+  next us _ =>
+  simp only [Bool.and_eq_true] at hm
+  obtain ⟨hne, hall⟩ := hm
+  have hat : ∀ p ∈ qForalls q, tr D S Γ p = __eo_to_smt Q →
+      stuckInst D S B Γ C ((__eo_to_smt l, false) :: K) us (__eo_to_smt φ) p = true :=
+    fun p hp ht => List.all_eq_true.mp hall p (List.mem_filter.mpr ⟨hp, decide_eq_true ht⟩)
+  show __smtx_model_eval_or (__smtx_model_eval M (__eo_to_smt φ))
+    (__smtx_model_eval M (__eo_to_smt l)) = _
+  obtain ⟨bl, hbl⟩ := eval_bool hty hw hl
+  obtain ⟨bφ, hbφ⟩ := eval_bool hty hw hφt
+  cases bl
+  swap
+  · rw [hbφ, hbl]
+    cases bφ <;> rfl
+  have hK' : KSound M ((__eo_to_smt l, false) :: K) := by
+    intro p hp
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact hbl
+    · exact hK p hp
+  have run := fun p (hp : p ∈ qForalls q) (ht : tr D S Γ p = __eo_to_smt Q)
+      (hv : __smtx_model_eval M (tr D S Γ p) = .Boolean true ∨ PHolds G O P n env p) =>
+    stuckInst_sound hO hty hS hP hpl hBs hE hBd hw hc hV hC hK' (formula_of_qForalls hq p hp)
+      (ht ▸ hR) (hat p hp ht) hv
+  have hφ1 : __smtx_model_eval M (__eo_to_smt φ) = SmtValue.Boolean true := by
+    have hQt : __smtx_model_eval M (__eo_to_smt Q) = SmtValue.Boolean true →
+        __smtx_model_eval M (__eo_to_smt φ) = SmtValue.Boolean true := fun hQ => by
+      cases hf : (qForalls q).filter fun p => decide (tr D S Γ p = __eo_to_smt Q) with
+      | nil => rw [hf] at hne; cases hne
+      | cons p ps =>
+        have hp : p ∈ (qForalls q).filter fun p => decide (tr D S Γ p = __eo_to_smt Q) := by
+          rw [hf]
+          exact .head _
+        obtain ⟨hp, ht⟩ := List.mem_filter.mp hp
+        exact run p hp (of_decide_eq_true ht) (.inl (of_decide_eq_true ht ▸ hQ))
+    rcases hQ with hQ | ⟨p, hp, htr, hpv, _, hfs | hmem⟩
+    · exact hQt hQ
+    · exact hQt (htr ▸ ev_formula hO hty hS hP.data hpl (fun m => call_ty' hO hty hS hP m) hp
+        (htr ▸ hR) hE hBd hpv hfs hw hc hV)
+    · exact run p hmem htr (.inr hpv)
+  rw [hφ1, hbl]
+  rfl
+
 /-- `orFailInst` under an optional guard (`orFailInstW`). -/
 theorem orFailInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
@@ -4041,7 +4106,8 @@ theorem orFailInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
     (hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
     {C : List SmtTerm} (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
-    {K : List (SmtTerm × Bool)} (hK : KSound M K) {q : Expr} {Q ψ : Term}
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {q q' : Expr} (hq : QTy D S Γ q q')
+    {Q ψ : Term}
     (h : orFailInstW D S Γ R.isEmpty typed B C K q Q ψ = true)
     (hQ : QHolds G O P D S (qForalls q) n Γ env M (__eo_to_smt Q)) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
@@ -4050,15 +4116,17 @@ theorem orFailInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
     simp only [orFailInstT, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with ⟨ht, h⟩ | ⟨hR, h⟩
     · exact orFailInst_sound hO hTW hty hS hP hpw hBs hE hBd hw hc hV (hTy ht) hC hK h hQ
-    · exact orFailInstA_sound hO hty hS hP
-        (progPlain_programWithR_nil hpw (List.isEmpty_iff.mp hR)) hBs hE hBd hw hc hV hC hK h hQ
+    · have hpl := progPlain_programWithR_nil hpw (List.isEmpty_iff.mp hR)
+      rcases h with h | h
+      · exact orFailInstA_sound hO hty hS hP hpl hBs hE hBd hw hc hV hC hK h hQ
+      · exact orFailInstS_sound hO hty hS hP hpl hBs hE hBd hw hc hV hC hK hq h hQ
   unfold orFailInstW at h
   rcases Bool.or_eq_true_iff.mp h with h | h
   · exact hT h
   · cases hi : impOf ψ with
     | none => rw [hi] at h; cases h
-    | some q' =>
-      obtain ⟨τ, φ⟩ := q'
+    | some τφ =>
+      obtain ⟨τ, φ⟩ := τφ
       rw [hi] at h
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       rw [impOf_eq hi]
@@ -4103,7 +4171,7 @@ theorem orFailQuery_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
       have hQ := q_assumes (QF := qForalls q) hO hty hS hP.data hct hqt (fun _ h => h) env v hEnv hn
         M hM.wf (hM.calls n) hM.vars _ hK _ ha
       rw [orFailInstW_sound hO hTW hty hS hP hpw hBs hEnv hM.alls.1 hM.wf hM.calls hM.vars hTy hC hK
-        hi hQ]
+        hqt hi hQ]
       exact eval_imp_true hty hM.wf hg
   · simp at h
 

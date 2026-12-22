@@ -293,17 +293,6 @@ theorem triples_eq_bindValues : ∀ (ks : List (native_String × SmtType)) (ws :
   | _ :: _, [] => rfl
   | (_, _) :: ks, _ :: ws => by simp [triples, bindValues, triples_eq_bindValues ks ws]
 
-omit [FunTyping] [FunCodes] in
-/-- The values of terms without variables don't depend on those of the variables. -/
-theorem eval_pushAll_noVar (σ : List (native_String × SmtType × SmtValue)) {u : SmtTerm}
-    (h : noVarB u = true) : ∀ {M : SmtModel} (ks : List (native_String × SmtType))
-      (ws : List SmtValue), __smtx_model_eval (setConsts (pushAll M ks ws) σ) u =
-        __smtx_model_eval (setConsts M σ) u
-  | _, [], _ => rfl
-  | _, _ :: _, [] => rfl
-  | M, (s, T) :: ks, w :: ws => by
-    rw [pushAll, eval_pushAll_noVar σ h ks ws, ← push_setConsts, eval_push_noVar _ _ _ _ _ h]
-
 /-- The instance of a universal quantifier that holds, at terms `us` of the sorts of its parameters
 whose values are those of values `vs` that the program gives the types of the parameters, is
 true. -/
@@ -350,5 +339,6 @@ theorem eval_allsInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
     (callsOk_bounds hB (hc m) _) (varsOk_bounds hn hV hus hbs)
   refine Eq.trans ?_ hev
   rw [eval_subst hσ M _ (noBinder_tr hb), bindingValues_bindParams, ← hv, boundModels,
-    triples_eq_bindValues, eval_pushAll_noVar _ (noVarB_tr hb)]
+    triples_eq_bindValues, eval_pushAll_noVar _ _ _ _ (noVarB_tr hb)]
+
 end Inox.Bridge

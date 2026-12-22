@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.PredCheck
 import Inox.Reached.BodyInst2
-import Inox.Reached.FailInst
+import Inox.Reached.StuckInst
 
 namespace Inox.Bridge
 
@@ -855,12 +855,26 @@ def orFailInstA (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (B : List 
     | none => false
   | _ => false
 
+/-- `orFailInstA` for bodies of any types, whose operations don't get stuck where the literal `l` is
+false (`stuckInst`). -/
+def orFailInstS (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (B : List (Sig × Expr))
+    (C : List SmtTerm) (K : List (SmtTerm × Bool)) (q : Expr) (Q ψ : Term) : Bool :=
+  match ψ with
+  | .Apply (.Apply (.UOp .or) φ) l =>
+    decide (__smtx_typeof (__eo_to_smt φ) = .Bool) && decide (__smtx_typeof (__eo_to_smt l) = .Bool) &&
+    qNoReal (__eo_to_smt Q) && match instTermsOf Q φ with
+    | some us =>
+      let ps := (qForalls q).filter fun p => decide (tr D S Γ p = __eo_to_smt Q)
+      !ps.isEmpty && ps.all (stuckInst D S B Γ C ((__eo_to_smt l, false) :: K) us (__eo_to_smt φ))
+    | none => false
+  | _ => false
+
 /-- `orFailInst` where the variables of the query are of their types in the program (`typed`), or
-`orFailInstA` where the program has no refinements (`plain`). -/
+`orFailInstA` or `orFailInstS` where the program has no refinements (`plain`). -/
 def orFailInstT (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (plain typed : Bool)
     (B : List (Sig × Expr)) (C : List SmtTerm) (K : List (SmtTerm × Bool)) (q : Expr)
     (Q ψ : Term) : Bool :=
-  typed && orFailInst D S Γ B C K q Q ψ || plain && orFailInstA D S Γ B C K q Q ψ
+  typed && orFailInst D S Γ B C K q Q ψ || plain && (orFailInstA D S Γ B C K q Q ψ || orFailInstS D S Γ B C K q Q ψ)
 
 /-- `orFailInstT`, maybe implied by a Boolean `τ`, `(=> τ ψ)`. -/
 def orFailInstW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (plain typed : Bool)
@@ -924,7 +938,7 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     R.isEmpty && p.bodyInst2 D S J φ
   let sub := (substituted r).filter fun q => ok q.2
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
-  let Qs := r.query.flatMap Inox.Instantiate.foralls
+  let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
     p.orFailQuery D S Γ R.isEmpty typed qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t

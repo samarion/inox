@@ -53,7 +53,7 @@ variable [FunTyping] {c : BuildSig} {O : Oracle} {P : Program} {C : Codes} {CT :
 
 /-- The predicates that `kd` accepts have a Boolean value, where the variables of the context have
 values of their types. -/
-def BoolsOk (D : List Data) (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def BoolKindsOk (D : List Data) (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
     (M : SmtModel) (kd : List TypeBinding → List CVar → Expr → Bool) : Prop :=
   ∀ tenv ctx bs p, kd tenv ctx p = true → CtxOk D O P K C CT M tenv ctx bs →
     ∃ b, Evs O P (.Env tenv bs) p (.BoolV b)
@@ -61,7 +61,7 @@ def BoolsOk (D : List Data) (O : Oracle) (P : Program) (K : Id → Option Id) (C
 /-- The conditions of `predAlts` are sound where those under them are. -/
 theorem predAlts_ok (hO : O.Sound) (hTW : O.TypingWF P)
     (hpr : PredEvalOk c.data O P c.names C CT M c.pr) {kd : List TypeBinding → List CVar → Expr → Bool}
-    (hkd : BoolsOk c.data O P c.names C CT M kd) {rec : Alts} (hrec : RecOk c.data O P c.names C CT M rec) :
+    (hkd : BoolKindsOk c.data O P c.names C CT M kd) {rec : Alts} (hrec : RecOk c.data O P c.names C CT M rec) :
     RecOk c.data O P c.names C CT M (predAlts c kd rec) := by
   intro full tenv ctx bs z T A L hc hz hL
   unfold predAlts at hL
@@ -103,7 +103,7 @@ theorem buildU_ok (hO : O.Sound)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {kd : List TypeBinding → List CVar → Expr → Bool}
-    (hkd : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M kd) {Pq : Program} {G : Graph}
+    (hkd : BoolKindsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M kd) {Pq : Program} {G : Graph}
     {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
@@ -166,7 +166,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2
-  have hkd : BoolsOk (dataOf r) O R.program (linkBuild R r L).names
+  have hkd : BoolKindsOk (dataOf r) O R.program (linkBuild R r L).names
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M (boolT R) :=
     fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
   exact altsClauses_sound (c := linkBuild R r L) hty hw hS
