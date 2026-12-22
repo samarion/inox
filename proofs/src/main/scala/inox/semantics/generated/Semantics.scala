@@ -2816,6 +2816,9 @@ object Semantics {
         case ClosureV(_, _, _) => true
         case TupleV(xs) => any_has_closure(xs)
         case ADTV(_, _, xs) => any_has_closure(xs)
+        case SetV(_, xs) => any_has_closure(xs)
+        case BagV(_, xs) => any_has_closure_bag(xs)
+        case MapV(_, _, xs, d) => (any_has_closure_map(xs) || has_closure(d))
         case _ => false
       })
 
@@ -2825,11 +2828,33 @@ object Semantics {
         case Cons(x, rest) => (has_closure(x) || any_has_closure(rest))
       })
 
+    def any_has_closure_bag(xs: List[BagEntry]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(BagEntry(x, _), rest) => (has_closure(x) || any_has_closure_bag(rest))
+      })
+
+    def any_has_closure_map(xs: List[MapEntry]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(MapEntry(k, v), rest) => ((has_closure(k) || has_closure(v)) || any_has_closure_map(rest))
+      })
+
+    def without_closures(xs: List[Value]): List[Value] =
+      ((xs) match {
+        case Nil() => Nil()
+        case Cons(x, rest) => (if (has_closure(x)) {
+            without_closures(rest)
+          } else {
+            Cons(x, without_closures(rest))
+          })
+      })
+
     def set_insert(v_P: Program, fuel: BigInt, xs: List[Value], v: Value): Result[List[Value]] =
       (if (has_closure(v)) {
         Ok(Cons(v, xs))
       } else {
-        set_contains(v_P, fuel, xs, v) match {
+        set_contains(v_P, fuel, without_closures(xs), v) match {
           case Ok(in) => (if (in) {
             Ok(xs)
           } else {
@@ -3435,7 +3460,7 @@ object Semantics {
         case Cons(x, rest) => (if (has_closure(x)) {
             distinct_values(v_P, fuel, rest)
           } else {
-            set_contains(v_P, fuel, rest, x) match {
+            set_contains(v_P, fuel, without_closures(rest), x) match {
               case Ok(in) => (if (in) {
                 Ok(false)
               } else {

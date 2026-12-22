@@ -253,7 +253,8 @@ theorem distinct_of_eq {O : Oracle} (hO : O.Sound) {P : Program} :
         · simp only [hy, decide_false, Bool.false_eq_true, dite_false]
           rw [ih (fun z hz => hys z (.tail _ hz))]
           simp [hy]
-    simp only [distinct_values, hnc x (.head _), Bool.false_eq_true, dite_false, hc xs (fun _ h => h),
+    simp only [distinct_values, hnc x (.head _), Bool.false_eq_true, dite_false,
+      without_closures_eq (fun a ha => hnc a (.tail _ ha)), hc xs (fun _ h => h),
       distinct_of_eq hO (fun a ha => hnc a (.tail _ ha))
         (fun a ha b hb => h a (.tail _ ha) b (.tail _ hb)), List.map_cons,
       List.nodup_cons, List.mem_map]

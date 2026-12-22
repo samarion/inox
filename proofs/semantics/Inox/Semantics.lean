@@ -1893,6 +1893,12 @@ def has_closure (v : Value) : Bool :=
     (any_has_closure xs)
   | (Value.ADTV _ _ xs) =>
     (any_has_closure xs)
+  | (Value.SetV _ xs) =>
+    (any_has_closure xs)
+  | (Value.BagV _ xs) =>
+    (any_has_closure_bag xs)
+  | (Value.MapV _ _ xs d) =>
+    ((any_has_closure_map xs) || (has_closure d))
   | _ =>
     false)
 
@@ -1902,13 +1908,37 @@ def any_has_closure (xs : List Value) : Bool :=
     false
   | (List.cons x rest) =>
     ((has_closure x) || (any_has_closure rest)))
+
+def any_has_closure_bag (xs : List BagEntry) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons (BagEntry.BagEntry x _) rest) =>
+    ((has_closure x) || (any_has_closure_bag rest)))
+
+def any_has_closure_map (xs : List MapEntry) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons (MapEntry.MapEntry k v) rest) =>
+    (((has_closure k) || (has_closure v)) || (any_has_closure_map rest)))
 end
+
+def without_closures (xs : List Value) : List Value :=
+  (match xs with
+  | List.nil =>
+    List.nil
+  | (List.cons x rest) =>
+    (if _h : (has_closure x) = true then
+      (without_closures rest)
+    else
+      (List.cons x (without_closures rest))))
 
 def set_insert (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (v : Value) : Result (List Value) :=
   (if _h : (has_closure v) = true then
     (Result.Ok (List.cons v xs))
   else
-    (match (O.set_contains P fuel xs v) with
+    (match (O.set_contains P fuel (without_closures xs) v) with
     | Result.Ok in_ =>
       (if _h : in_ = true then
         (Result.Ok xs)
@@ -3495,7 +3525,7 @@ def distinct_values (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) : 
     (if _h : (has_closure x) = true then
       (distinct_values O P fuel rest)
     else
-      (match (O.set_contains P fuel rest x) with
+      (match (O.set_contains P fuel (without_closures rest) x) with
       | Result.Ok in_ =>
         (if _h : in_ = true then
           (Result.Ok false)

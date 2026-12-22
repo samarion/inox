@@ -305,7 +305,7 @@ mutual
 theorem ext_has_closure : ∀ {v v' : Value}, Ext O P v v' → has_closure v = has_closure v'
   | _, _, .refl _ => rfl
   | _, _, .adt h => by simp only [has_closure]; exact exts_has_closure h
-  | _, _, .set _ => by simp [has_closure]
+  | _, _, .set h => by simp only [has_closure]; exact exts_has_closure h
   | _, _, .clo _ _ _ _ _ => by simp [has_closure]
   | _, _, .prop _ _ => by simp [has_closure]
 theorem exts_has_closure : ∀ {vs vs' : List Value}, Exts O P vs vs' →
@@ -314,6 +314,15 @@ theorem exts_has_closure : ∀ {vs vs' : List Value}, Exts O P vs vs' →
   | _, _, .cons h hs => by
     simp only [any_has_closure, ext_has_closure h, exts_has_closure hs]
 end
+
+theorem without_closures_ext : ∀ {xs xs' : List Value}, Exts O P xs xs' →
+    Exts O P (without_closures xs) (without_closures xs')
+  | _, _, .nil => by rw [without_closures]; exact .nil
+  | _, _, .cons h hs => by
+    rw [without_closures, without_closures, ext_has_closure h]
+    split
+    · exact without_closures_ext hs
+    · exact .cons h (without_closures_ext hs)
 
 theorem insert_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {xs xs' ys : List Value}
     {v v' : Value} (hs : Exts O P xs xs') (he : Ext O P v v') (h : set_insert O P fuel xs v = .Ok ys) :
@@ -325,8 +334,9 @@ theorem insert_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {xs xs
     cases h
     exact ⟨_, rfl, .cons he hs⟩
   rw [dite_eq_right hcl] at h ⊢
-  rw [contains_list hO (exts_sames hO hEq hs) v, contains_elem hO (ext_same hO hEq he) xs'] at h
-  cases hc : O.set_contains P fuel xs' v' with
+  rw [contains_list hO (exts_sames hO hEq (without_closures_ext hs)) v,
+    contains_elem hO (ext_same hO hEq he) (without_closures xs')] at h
+  cases hc : O.set_contains P fuel (without_closures xs') v' with
   | Ok b =>
     rw [hc] at h
     simp only at h ⊢
@@ -1026,7 +1036,7 @@ theorem insert_mem {xs ys : List Value} {v y : Value} (h : set_insert O P fuel x
     · exact .inr h
     · exact .inl h
   rw [dite_eq_right hcl] at h
-  cases hc : O.set_contains P fuel xs v with
+  cases hc : O.set_contains P fuel (without_closures xs) v with
   | Ok b =>
     rw [hc] at h
     simp only at h

@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.HasClosure
 import Inox.Canon
 import Inox.Mathlib.CasesM
 
@@ -1221,21 +1222,26 @@ theorem eqv_iff (v w : Value) : equiv_value v w = true ↔ Inv v w := by
 /-- Equivalent values contain closures alike. -/
 theorem has_closure_eqv_k : ∀ s : Nat,
     (∀ v w, sizeOf v < s → equiv_value v w = true → has_closure v = has_closure w) ∧
-    (∀ vs ws, sizeOf vs < s → equiv_values vs ws = true → any_has_closure vs = any_has_closure ws)
-  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
+    (∀ vs ws, sizeOf vs < s → equiv_values vs ws = true → any_has_closure vs = any_has_closure ws) ∧
+    (∀ vs ws, sizeOf vs < s → equiv_bag vs ws = true →
+      any_has_closure_bag vs = any_has_closure_bag ws) ∧
+    (∀ vs ws, sizeOf vs < s → equiv_map vs ws = true →
+      any_has_closure_map vs = any_has_closure_map ws)
+  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
+      fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
   | s + 1 => by
     have ih := has_closure_eqv_k s
-    refine ⟨fun v w hs h => ?_, fun vs ws hs h => ?_⟩
+    refine ⟨fun v w hs h => ?_, fun vs ws hs h => ?_, fun vs ws hs h => ?_, fun vs ws hs h => ?_⟩
     · have hi := (eqv_iff v w).1 h
       cases v <;> simp only [Inv] at hi
       case TupleV vs =>
         obtain ⟨ws, rfl, hw⟩ := hi
         simp only [has_closure]
-        exact ih.2 vs ws (by simp at hs; omega) hw
+        exact ih.2.1 vs ws (by simp at hs; omega) hw
       case ADTV c tps vs =>
         obtain ⟨ws, rfl, hw⟩ := hi
         simp only [has_closure]
-        exact ih.2 vs ws (by simp at hs; omega) hw
+        exact ih.2.1 vs ws (by simp at hs; omega) hw
       case ClosureV ps b env =>
         cases env; simp only at hi
         obtain ⟨_, _, _, _, _, rfl, -⟩ := hi
@@ -1244,9 +1250,19 @@ theorem has_closure_eqv_k : ∀ s : Nat,
         cases env; simp only at hi
         obtain ⟨_, _, _, _, rfl, -⟩ := hi
         rfl
-      case SetV => obtain ⟨_, _, rfl, -⟩ := hi; rfl
-      case BagV => obtain ⟨_, _, rfl, -⟩ := hi; rfl
-      case MapV => obtain ⟨_, _, _, _, rfl, -⟩ := hi; rfl
+      case SetV =>
+        obtain ⟨_, _, rfl, hw⟩ := hi
+        simp only [has_closure]
+        exact ih.2.1 _ _ (by simp at hs; omega) (by grind)
+      case BagV =>
+        obtain ⟨_, _, rfl, hw⟩ := hi
+        simp only [has_closure]
+        exact ih.2.2.1 _ _ (by simp at hs; omega) (by grind)
+      case MapV =>
+        obtain ⟨_, _, _, _, rfl, hw⟩ := hi
+        simp only [has_closure]
+        rw [ih.2.2.2 _ _ (by simp at hs; omega) (by grind),
+          ih.1 _ _ (by simp at hs; omega) (by grind)]
       all_goals subst hi; rfl
     · cases vs <;> cases ws
       · rfl
@@ -1255,7 +1271,26 @@ theorem has_closure_eqv_k : ∀ s : Nat,
       · rename_i v vs w ws
         simp only [values_cons, Bool.and_eq_true] at h
         simp only [any_has_closure]
-        rw [ih.1 v w (by simp at hs; omega) h.1, ih.2 vs ws (by simp at hs; omega) h.2]
+        rw [ih.1 v w (by simp at hs; omega) h.1, ih.2.1 vs ws (by simp at hs; omega) h.2]
+    · cases vs <;> cases ws
+      · rfl
+      · simp at h
+      · rename_i v _; cases v; simp at h
+      · rename_i v vs w ws
+        cases v; cases w
+        simp only [bag_cons, Bool.and_eq_true] at h
+        simp only [any_has_closure_bag]
+        rw [ih.1 _ _ (by simp at hs; omega) h.1.2, ih.2.2.1 vs ws (by simp at hs; omega) h.2]
+    · cases vs <;> cases ws
+      · rfl
+      · simp at h
+      · rename_i v _; cases v; simp at h
+      · rename_i v vs w ws
+        cases v; cases w
+        simp only [map_cons, Bool.and_eq_true] at h
+        simp only [any_has_closure_map]
+        rw [ih.1 _ _ (by simp at hs; omega) h.1.1, ih.1 _ _ (by simp at hs; omega) h.1.2,
+          ih.2.2.2 vs ws (by simp at hs; omega) h.2]
 
 theorem has_closure_eqv {v w : Value} (h : equiv_value v w = true) :
     has_closure v = has_closure w :=
@@ -1803,10 +1838,22 @@ theorem map_get_rr {xs ys : List MapEntry} {k l d e : Value} (hx : EM xs ys) (hk
   simpa [respects_map_get, show equiv_map xs ys = true from hx,
     show equiv_value k l = true from hk, show equiv_value d e = true from hd] using this
 
+theorem without_closures_ev : ∀ {xs ys : List Value}, EVs xs ys →
+    EVs (without_closures xs) (without_closures ys)
+  | [], [], _ => by simp [without_closures, EVs]
+  | [], _ :: _, h | _ :: _, [], h => by simp [EVs] at h
+  | x :: xs, y :: ys, h => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at h
+    have ih := without_closures_ev (xs := xs) (ys := ys) h.2
+    rw [without_closures, without_closures, has_closure_eqv h.1]
+    split
+    · exact ih
+    · simp only [EVs, values_cons, Bool.and_eq_true]; exact ⟨h.1, ih⟩
+
 theorem set_insert_rr {xs ys : List Value} {v w : Value} (hx : EVs xs ys) (hv : EV v w) :
     RR EVs (set_insert O P fuel xs v) (set_insert O P fuel ys w) := by
   unfold set_insert
-  rw [set_contains_eq hR hx hv, has_closure_eqv hv]
+  rw [set_contains_eq hR (without_closures_ev hx) hv, has_closure_eqv hv]
   split
   · simp [RR, EVs, show equiv_values xs ys = true from hx, show equiv_value v w = true from hv]
   split

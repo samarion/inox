@@ -1785,8 +1785,8 @@ empty string when `start` is out of bounds or `end` isn't after it.
 
 Elements and keys are compared with `value-eq`, so a bag or a map of closures
 gets stuck as soon as two of them are compared. A set doesn't compare an
-element that contains a closure with the others when it is built: it keeps
-it, even if an equal one is already in, so the elements of a set must be
+element that contains a closure, itself or in one of its parts, with the
+others when it is built: it keeps it, even if an equal one is already in, so the elements of a set must be
 distinct only among those without closures (`distinct-values`). Checking
 whether such an element is in a set is the proposition `ExtElementOfSet`, and whether a set of such
 elements is a subset of another the proposition `ExtSubsetOf` (see below). The
@@ -1813,6 +1813,9 @@ operand. Equality doesn't look at them.
     ((ClosureV _ _ _) true)
     ((TupleV xs) (any-has-closure xs))
     ((ADTV _ _ xs) (any-has-closure xs))
+    ((SetV _ xs) (any-has-closure xs))
+    ((BagV _ xs) (any-has-closure-bag xs))
+    ((MapV _ _ xs d) (or (any-has-closure-map xs) (has-closure d)))
     (_ false)))
 
 (define (any-has-closure (xs (List Value))) Bool
@@ -1820,10 +1823,28 @@ operand. Equality doesn't look at them.
     ((Nil) false)
     ((Cons x rest) (or (has-closure x) (any-has-closure rest)))))
 
+(define (any-has-closure-bag (xs (List BagEntry))) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons (BagEntry x _) rest) (or (has-closure x) (any-has-closure-bag rest)))))
+
+(define (any-has-closure-map (xs (List MapEntry))) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons (MapEntry k v) rest)
+      (or (has-closure k) (has-closure v) (any-has-closure-map rest)))))
+
+;; the values of `xs` that contain no closure
+(define (without-closures (xs (List Value))) (List Value)
+  (match xs
+    ((Nil) (Nil))
+    ((Cons x rest)
+      (if (has-closure x) (without-closures rest) (Cons x (without-closures rest))))))
+
 (define (set-insert (P Program) (fuel Int) (xs (List Value)) (v Value)) (Result (List Value))
   (if (has-closure v)
     (Ok (Cons v xs))
-    (let! ((in (set-contains P fuel xs v)))
+    (let! ((in (set-contains P fuel (without-closures xs) v)))
       (if in (Ok xs) (Ok (Cons v xs))))))
 
 (define (set-insert-all (P Program) (fuel Int) (xs (List Value)) (vs (List Value))) (Result (List Value))
@@ -2602,7 +2623,7 @@ well-founded.
     ((Cons x rest)
       (if (has-closure x)
         (distinct-values P fuel rest)
-        (let! ((in (set-contains P fuel rest x)))
+        (let! ((in (set-contains P fuel (without-closures rest) x)))
           (if in (Ok false) (distinct-values P fuel rest)))))))
 
 (define (bag-elems (xs (List BagEntry))) (List Value)

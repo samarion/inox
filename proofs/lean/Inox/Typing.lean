@@ -604,7 +604,8 @@ theorem distinct_ints (hO : O.Sound) {Q Q' : Program} {f f' : Int} :
     obtain ⟨n, rfl⟩ := h k List.mem_cons_self
     have hks : ∀ k ∈ ks, ∃ n, k = .IntV n := fun k hk => h k (List.mem_cons_of_mem _ hk)
     simp only [distinct_values]
-    rw [hc ks hks n, distinct_ints hO hks]
+    rw [hc (without_closures ks) (fun k hk => hks k (mem_without_closures.mp hk).1) n,
+      distinct_ints hO hks]
 
 /-- Lists of integers have distinct values or not, at any fuel. -/
 theorem distinct_ints_ok (hO : O.Sound) {Q : Program} {f : Int} :
@@ -624,7 +625,7 @@ theorem distinct_ints_ok (hO : O.Sound) {Q : Program} {f : Int} :
         split <;> simp
     obtain ⟨n, rfl⟩ := h k List.mem_cons_self
     have hks : ∀ k ∈ ks, ∃ n, k = .IntV n := fun k hk => h k (List.mem_cons_of_mem _ hk)
-    obtain ⟨b, hb⟩ := hc ks hks n
+    obtain ⟨b, hb⟩ := hc (without_closures ks) (fun k hk => hks k (mem_without_closures.mp hk).1) n
     obtain ⟨b', hb'⟩ := distinct_ints_ok hO (Q := Q) (f := f) hks
     simp only [distinct_values, has_closure, Bool.false_eq_true, dite_false, hb, hb']
     cases b <;> simp
@@ -647,7 +648,7 @@ theorem distinct_scalars (hO : O.Sound) {Q Q' : Program} {f : Int} :
     have hks : ∀ k ∈ ks, ScalarV k := fun k hk => h k (List.mem_cons_of_mem _ hk)
     have hnc : has_closure k = false := by cases k <;> simp_all [ScalarV, has_closure]
     simp only [distinct_values, hnc, Bool.false_eq_true, dite_false]
-    rw [hc ks, distinct_scalars hO hks]
+    rw [hc (without_closures ks), distinct_scalars hO hks]
 
 theorem map_keys_int (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} :
     ∀ {xs : List MapEntry}, O.WF (.map_has_type Q env xs .IntegerType t) →

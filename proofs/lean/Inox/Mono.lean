@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.HasClosure
 import Inox.Semantics
 
 /-!
@@ -422,7 +423,7 @@ theorem le_set_insert {xs : List Value} {v : Value} :
   rw [set_insert, set_insert]
   split
   · exact Le.refl _
-  le_step (le_set_contains hO fun x _ => hve x v)
+  le_step (le_set_contains (xs := without_closures xs) hO fun x _ => hve x v)
   exact Le.refl _
 
 theorem le_set_insert_all : ∀ {xs vs : List Value},
@@ -540,7 +541,7 @@ theorem le_distinct_values : ∀ {xs : List Value},
     by_cases hc : has_closure x = true
     · rw [dite_eq_left hc, dite_eq_left hc]; exact le_distinct_values
     · rw [dite_eq_right hc, dite_eq_right hc]
-      le_step (le_set_contains' hO hve (xs := rest) (v := x))
+      le_step (le_set_contains' hO hve (xs := without_closures rest) (v := x))
       split
       · exact Le.refl _
       · exact le_distinct_values
