@@ -118,10 +118,10 @@ theorem substParams_length (σ : List (Id × Ty)) :
   | [] => rfl
   | .Param _ _ :: fs => by simp [substParams, substParams_length σ fs]
 
-/-- An integer, a Boolean, a real or a bit-vector: a value that the equality of the semantics
-compares as a value. -/
+/-- An integer, a Boolean, a real, a bit-vector, a string or a value of a type parameter: a value
+that the equality of the semantics compares as a value. -/
 def eqPrim : Value → Bool
-  | .IntV _ | .BoolV _ | .RealV _ _ | .BVV _ _ _ | .StringV _ => true
+  | .IntV _ | .BoolV _ | .RealV _ _ | .BVV _ _ _ | .StringV _ | .GenericV _ _ => true
   | _ => false
 
 mutual
