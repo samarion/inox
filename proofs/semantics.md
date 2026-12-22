@@ -2617,11 +2617,16 @@ another order. A
 proposition is checked only for its free variables being in the context.
 
 `value-checks` says that a value is of a type as far as the check goes: a
-scalar of the type, data of the type arguments of the type, as evaluation
-records them in the value, tuples and collections whose parts check at the
-types of their parts, propositions whose captured values check, and closures
-whose bodies type check, at the type that `type-of` gives them, with the values
-they capture and read checked at the types that `value-type` gives them.
+valid scalar of the type (`prim-has-type`), data of the type arguments of the
+type, as evaluation records them in the value, tuples and collections whose
+parts check at the types of their parts, propositions whose captured values
+check, and closures whose bodies type check at the type, in some context of
+types of their captured values at which these check. The context is not
+inferred from the values: a value doesn't tell the type it is used at (an
+integer may stand for a type parameter, and an empty set for a set of any
+type). Collections are well formed as `has-type` asks: annotated with the
+erasure of their type, of distinct elements or keys, and of positive
+multiplicities.
 
 ```inox-sem
 (define (scalar-type (t Type)) Bool
@@ -2984,11 +2989,13 @@ they capture and read checked at the types that `value-type` gives them.
           (match (type-of P gt sub ctx a)
             ((Some (ADTType s tps)) (selector-type cs ss s tps sel))
             (_ (None))))
-        ((CharLiteral _) (Some (CharType)))
-        ((BVLiteral sg w _) (Some (BVType sg w)))
+        ;; literals of valid values, as evaluation gives them
+        ((CharLiteral c) (if (prim-has-type (CharV c) (CharType)) (Some (CharType)) (None)))
+        ((BVLiteral sg w x) (if (prim-has-type (BVV sg w x) (BVType sg w)) (Some (BVType sg w)) (None)))
         ((FractionLiteral _ _) (Some (RealType)))
-        ((FPLiteral ex m _) (Some (FPType ex m)))
-        ((StringLiteral _) (Some (StringType)))
+        ((FPLiteral ex m x)
+          (if (prim-has-type (FPV ex m (fp-canonical ex m x)) (FPType ex m)) (Some (FPType ex m)) (None)))
+        ((StringLiteral cs) (if (valid-chars cs) (Some (StringType)) (None)))
         ((RoundNearestTiesToEven) (Some (RoundingModeType)))
         ((RoundNearestTiesToAway) (Some (RoundingModeType)))
         ((RoundTowardPositive) (Some (RoundingModeType)))
@@ -3311,84 +3318,6 @@ they capture and read checked at the types that `value-type` gives them.
     ((Nil) (Nil))
     ((Cons (TypeBinding x u uenv) rest) (Cons (Param x (resolve uenv u)) (env-subst rest)))))
 
-;; the type of a value as far as the check goes, without refinements: of a closure, its parameter
-;; types and the type of its body, in the context of the types of the captured values that it reads
-(define (value-type (P Program) (gt (List Instance)) (v Value)) (Option Type)
-  :cases v)
-
-(case value-type (IntV _) (Some (IntegerType)))
-
-(case value-type (BoolV _) (Some (BooleanType)))
-
-(case value-type (UnitV) (Some (UnitType)))
-
-(case value-type (CharV _) (Some (CharType)))
-
-(case value-type (RealV _ _) (Some (RealType)))
-
-(case value-type (StringV _) (Some (StringType)))
-
-(case value-type (BVV sg w _) (Some (BVType sg w)))
-
-(case value-type (FPV ex m _) (Some (FPType ex m)))
-
-(case value-type (RoundingModeV _) (Some (RoundingModeType)))
-
-(case value-type (TupleV xs) (map-tuple-type (value-types P gt xs)))
-
-(case value-type (ClosureV ps b env)
-  (match env
-    ((Env tys vars)
-      (let ((sub (env-subst tys)))
-        (let ((ts (subst-types sub (param-types ps))))
-          (match (captured-ctx P gt (Lambda ps b) (Nil) vars)
-            ((Some ctx)
-              (match (type-of P gt sub (append-params (zip-params (param-ids ps) (erase-all ts)) ctx) b)
-                ((Some u) (Some (FunctionType (erase-all ts) u)))
-                ((None) (None))))
-            ((None) (None))))))))
-
-(case value-type (SetV t _) (Some (SetType (erase t))))
-
-(case value-type (BagV t _) (Some (BagType (erase t))))
-
-(case value-type (MapV k t _ _) (Some (MapType (erase k) (erase t))))
-
-(case value-type (ADTV c tps _)
-  (match P
-    ((Program _ cs _ _ _ _)
-      (match (ctor-sort cs c)
-        ((Some s) (Some (ADTType s tps)))
-        ((None) (None))))))
-
-(case value-type (PropV _ _) (Some (PropType)))
-
-(define (value-types (P Program) (gt (List Instance)) (vs (List Value))) (Option (List Type))
-  (match vs
-    ((Nil) (Some (Nil)))
-    ((Cons v rest)
-      (match (value-type P gt v)
-        ((Some t)
-          (match (value-types P gt rest)
-            ((Some ts) (Some (Cons t ts)))
-            ((None) (None))))
-        ((None) (None))))))
-
-;; the context of the types of the captured values that `e` reads, when each has one: those that
-;; `trim-vars e seen` keeps
-(define (captured-ctx (P Program) (gt (List Instance)) (e Expr) (seen (List Id)) (bs (List Binding))) (Option (List Param))
-  (match bs
-    ((Nil) (Some (Nil)))
-    ((Cons (Binding x v) rest)
-      (if (and (occurs-free x e) (not (mem-id x seen)))
-        (match (value-type P gt v)
-          ((Some t)
-            (match (captured-ctx P gt e (Cons x seen) rest)
-              ((Some ctx) (Some (Cons (Param x t) ctx)))
-              ((None) (None))))
-          ((None) (None)))
-        (captured-ctx P gt e (Cons x seen) rest)))))
-
 ;; the values of the scalar types, and integers at type parameters
 (define (base-value (t Type) (v Value)) Bool
   (match t
@@ -3419,22 +3348,42 @@ they capture and read checked at the types that `value-type` gives them.
     ((PropType)
       (match v
         ((PropV e (Env _ vars))
-          (match (captured-ctx P gt e (Nil) vars)
-            ((Some ctx) (and (ctx-vars ctx e) (captured-check P gt e (Nil) vars)))
-            ((None) false)))
+          (exists ((ctx (List Param)))
+            (and (ctx-vars ctx e) (captured-typed P gt ctx (Nil) vars))))
         (_ false)))
-    ((SetType u) (match v ((SetV _ xs) (all-check P gt u xs)) (_ false)))
-    ((BagType u) (match v ((BagV _ xs) (bag-check P gt u xs)) (_ false)))
-    ((MapType k w) (match v ((MapV _ _ xs d) (and (map-check P gt k w xs) (value-checks P gt w d))) (_ false)))
+    ((SetType u)
+      (match v
+        ((SetV a xs)
+          (and (and (= (erase a) (erase u)) (all-check P gt u xs))
+            (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true)))))
+        (_ false)))
+    ((BagType u)
+      (match v
+        ((BagV a xs)
+          (and (and (= (erase a) (erase u)) (bag-check P gt u xs))
+            (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true)))))
+        (_ false)))
+    ((MapType k w)
+      (match v
+        ((MapV ka wa xs d)
+          (and (and (and (= (erase ka) (erase k)) (= (erase wa) (erase w)))
+              (and (map-check P gt k w xs) (value-checks P gt w d)))
+            (exists ((fuel Int)) (= (distinct-values P fuel (map-keys xs)) (Ok true)))))
+        (_ false)))
     ((RefinementType _ u _) (value-checks P gt u v))
     ((FunctionType ts u)
       (match v
         ((ClosureV ps b (Env tys vars))
-          (match (value-type P gt v)
-            ((Some ft) (and (= (erase ft) (erase t)) (captured-check P gt (Lambda ps b) (Nil) vars)))
-            ((None) false)))
+          (let ((sub (env-subst tys)))
+            (let ((pts (erase-all (subst-types sub (param-types ps)))))
+              (and (= pts (erase-all ts))
+                (exists ((ctx (List Param)))
+                  (and (captured-typed P gt ctx (Nil) vars)
+                    (is-type (erase u)
+                      (type-of P gt sub (append-params (zip-params (param-ids ps) pts) ctx) b))))))))
         (_ false)))
-    (_ (base-value t v))))
+    ((TypeParameter _) (base-value t v))
+    (_ (prim-has-type v t))))
 
 (define (values-check (P Program) (gt (List Instance)) (ts (List Type)) (vs (List Value))) Bool
   (match ts
@@ -3452,7 +3401,7 @@ they capture and read checked at the types that `value-type` gives them.
 (define (bag-check (P Program) (gt (List Instance)) (t Type) (xs (List BagEntry))) Bool
   (match xs
     ((Nil) true)
-    ((Cons (BagEntry v _) rest) (and (value-checks P gt t v) (bag-check P gt t rest)))))
+    ((Cons (BagEntry v n) rest) (and (and (< 0 n) (value-checks P gt t v)) (bag-check P gt t rest)))))
 
 (define (map-check (P Program) (gt (List Instance)) (k Type) (w Type) (xs (List MapEntry))) Bool
   (match xs
@@ -3460,18 +3409,19 @@ they capture and read checked at the types that `value-type` gives them.
     ((Cons (MapEntry a b) rest)
       (and (and (value-checks P gt k a) (value-checks P gt w b)) (map-check P gt k w rest)))))
 
-;; each captured value that `e` reads checks at the erasure of its type
-(define (captured-check (P Program) (gt (List Instance)) (e Expr) (seen (List Id)) (bs (List Binding))) Bool
+;; each captured value that `ctx` gives a type checks at the erasure of that type: the values
+;; that `lookup-var` finds, those of the variables not in `seen`
+(define (captured-typed (P Program) (gt (List Instance)) (ctx (List Param)) (seen (List Id)) (bs (List Binding))) Bool
   (match bs
     ((Nil) true)
     ((Cons (Binding x v) rest)
-      (if (and (occurs-free x e) (not (mem-id x seen)))
+      (if (mem-id x seen)
+        (captured-typed P gt ctx seen rest)
         (and
-          (match (value-type P gt v)
+          (match (ctx-type ctx x)
             ((Some t) (value-checks P gt (erase t) v))
-            ((None) false))
-          (captured-check P gt e (Cons x seen) rest))
-        (captured-check P gt e (Cons x seen) rest)))))
+            ((None) true))
+          (captured-typed P gt ctx (Cons x seen) rest))))))
 
 ;; `v` checks at the erasure of `t`, under instances whose bodies type check
 (define (admissible (P Program) (t Type) (v Value)) Bool
@@ -5095,7 +5045,7 @@ path relative to it, and may then use two more forms:
 
 - `(extend-datatype Name (Ctor (field Type) ...) ...)` adds constructors to a
   datatype of an imported file; a function defined by `:cases` on it then
-  needs a case for each of them too. `eval` on expressions, `value-eq` and `value-type` on
+  needs a case for each of them too. `eval` on expressions, `value-eq` on
   values and `has-type`, `resolve`, `erase`, `subst-type` and `pair-type` on types
   are defined by `:cases`, so that an extension can add expressions, values and types.
 - Extending `Result` adds outcomes of evaluation, which `let!` propagates as it
