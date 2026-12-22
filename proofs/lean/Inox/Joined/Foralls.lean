@@ -4022,6 +4022,9 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
     if ψ.any (·.1 == x) then none else
     match R.vars.lookup x, Γt.lookup y with
     | some T, some .IntegerType => if isFunTy T then some (x, "app$" ++ x) else none
+    -- those that the query has as function values are applied through the graphs of their
+    -- variables, also where it only passes or compares them
+    | some T, some (.FunctionType _ _) => if isFunTy T then some (x, fnGraph y) else none
     | _, _ => none
   -- a parameter of a quantifier that a variable of the query witnesses is no function variable of
   -- the input, even where the matching pairs its applications with those of the function that
@@ -5452,14 +5455,20 @@ def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSte
   let kindAt (T : Ty) : LK := match wrapTy L.τ T with
     | some c => .wrap c
     | none => (smKind L.τ (L.elemData R) (smBase T)).getD (kindOfTy T)
+  -- the function values of a path are of the kind that the path is lowered at
+  let kindOf (p : Expr) (T : Ty) : LK := if !isFnTy T then kindAt T else
+    match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p with
+    | some (_, k) => k
+    | none => kindAt T
   let found : List (Id × LK × Ty × List (Id × Expr)) :=
     ((typingSymbolNames checked).filter fun (g, _) =>
       !L.tys.any fun t => t.1 == g && closedIn 100 [] t.2.2).filterMap fun (g, _) =>
     (Qt.flatMap (callArgs g 1000)).findSome? fun e =>
-      (((pathsTo R L (L.sig R) (L.ctx R) 1000 e).findSome? (depTy R 1000)) <|>
+      (((pathsTo R L (L.sig R) (L.ctx R) 1000 e).findSome? fun p =>
+          (depTy R 1000 p).map fun t => (kindOf p t.1, t.1, t.2)) <|>
         ((L.wkeys R).filter fun (y, T) => adtWitOk R L y && closedIn 100 [] T).findSome? fun (y, T) =>
           (pathsTo (R.only y T) L (L.sig R) (L.witCtx R y T) 1000 e).findSome? fun p =>
-            (pathTy (R.only y T) 1000 p).map (·, [])).map fun (T, δ) => (g, kindAt T, T, δ)
+            (pathTy (R.only y T) 1000 p).map fun T => (kindAt T, T, ([] : List (Id × Expr)))).map (g, ·)
   let found := found.filter fun t => tysCheck R r L (t.1, t.2.1, t.2.2.1)
   let (tys, tysD) := found.partition fun t => closedIn 100 [] t.2.2.1
   { L with
