@@ -95,13 +95,6 @@ theorem inv_det (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi P)
     exact decide_eq_true ⟨1, .BoolV true, by
       simp [inv_call (O := O) _ hN hP hS tps tenv hv, value_holds_with]⟩
 
-theorem inv_holds (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi P)
-    (tps : List Ty) (tenv : List TypeBinding) {v : Value}
-    (hv : (∃ tv args, v = .ADTV N.node tv args) ∨ (∃ tv, v = .ADTV N.leaf tv []) ∨
-      ∃ tv k n, v = .ADTV N.elem tv [k, .IntV n] ∧ 0 ≤ n) :
-    O.invariant_holds P inv tps tenv v = true :=
-  hO.det (inv_det hN hP hS tps tenv hv)
-
 /-- The types that the type parameter of the encoder's datatype stands for, in the environments
 of types where the fields of the encodings are typed: `T0` at the top, and the type parameter
 bound to the one before it below. -/

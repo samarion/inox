@@ -177,16 +177,6 @@ theorem Flat.tp_left (tys1 tys2 : List TypeBinding) (rho : List IdPair) (x : Id)
   · obtain ⟨y, rfl⟩ := hu; rw [pair_shape_tp]; exact Flat.pairs_if _
   · rw [pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩)]; exact Or.inl rfl
 
-theorem Flat.tp_right (tys1 tys2 : List TypeBinding) (rho : List IdPair) (t : Ty) (y : Id) :
-    Flat (pair_type tys1 tys2 rho t (.TypeParameter y)) := by
-  by_cases ht : ∃ x, t = .TypeParameter x
-  · obtain ⟨x, rfl⟩ := ht; exact Flat.tp_left _ _ _ _ _
-  rw [pair_type_unfold, not_bound (fun x h => ht ⟨x, h⟩)]
-  simp only [Bool.false_eq_true, ite_false]
-  split
-  · exact Flat.unfold_right _ _ _ _
-  · rw [pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)]; exact Or.inl rfl
-
 /-- The match of a type parameter doesn't depend on the binders. -/
 theorem pair_type_tp_left (tys1 tys2 : List TypeBinding) (rho rho' : List IdPair) (x : Id)
     (u : Ty) : pair_type tys1 tys2 rho (.TypeParameter x) u =
@@ -200,18 +190,6 @@ theorem pair_type_tp_left (tys1 tys2 : List TypeBinding) (rho rho' : List IdPair
   · obtain ⟨y, rfl⟩ := hu; rw [pair_shape_tp, pair_shape_tp]
   · rw [pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩),
       pair_shape_tp_left _ _ _ _ _ (fun y h => hu ⟨y, h⟩)]
-
-theorem pair_type_tp_right (tys1 tys2 : List TypeBinding) (rho rho' : List IdPair) (t : Ty)
-    (y : Id) : pair_type tys1 tys2 rho t (.TypeParameter y) =
-      pair_type tys1 tys2 rho' t (.TypeParameter y) := by
-  by_cases ht : ∃ x, t = .TypeParameter x
-  · obtain ⟨x, rfl⟩ := ht; exact pair_type_tp_left _ _ _ _ _ _
-  rw [pair_type_unfold, pair_type_unfold, not_bound (fun x h => ht ⟨x, h⟩)]
-  simp only [Bool.false_eq_true, ite_false]
-  split
-  · rfl
-  rw [pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩),
-    pair_shape_tp_right _ _ _ _ _ (fun x h => ht ⟨x, h⟩)]
 
 /-- The match of a type that isn't a type parameter with one that no environment binds is that
 of their shapes. -/
@@ -546,9 +524,6 @@ theorem refl_type (hT : TEq tys1 tys2) {rho : List IdPair} (hd : Diag rho) (t : 
     Refl (pair_type tys1 tys2 rho t t) :=
   (refl_all hT _).2 t (Nat.lt_succ_self _) rho hd
 
-theorem forget_forget (p : Option (List IdPair)) : forget_pairs (forget_pairs p) = forget_pairs p := by
-  cases p <;> rfl
-
 theorem forget_some {p : Option (List IdPair)} {ps : List IdPair} (h : p = some ps) :
     forget_pairs p = some [] := by
   subst h; rfl
@@ -677,15 +652,6 @@ theorem pair_types_cons {rho : List IdPair} {t u : Ty} {ts us : List Ty} {ps : L
   obtain ⟨xs, ys, h1, h2, -⟩ := join_some h
   exact ⟨⟨xs, h1⟩, ⟨ys, h2⟩⟩
 
-theorem pair_types_length {rho : List IdPair} : ∀ {ts us : List Ty} {ps : List IdPair},
-    pair_types tys1 tys2 rho ts us = some ps → ts.length = us.length
-  | [], [], _, _ => rfl
-  | [], _ :: _, _, h => by simp [pair_types] at h
-  | _ :: _, [], _, h => by simp [pair_types] at h
-  | _ :: _, _ :: _, _, h => by
-    obtain ⟨-, ⟨_, h2⟩⟩ := pair_types_cons h
-    simp [pair_types_length h2]
-
 /-- The type parameters that matching type arguments are bound to. -/
 theorem lookup_bind2 (x : Id) : ∀ (ids : List Id) (ts us : List Ty) {ps : List IdPair},
     pair_types tys1 tys2 [] ts us = some ps →
@@ -713,7 +679,6 @@ theorem TEq.bind {rho : List IdPair} (ids : List Id) {ts us : List Ty} {ps : Lis
   rcases lookup_bind2 x ids ts us h' with ⟨h1, h2⟩ | ⟨a, t, u, p, h1, h2, hp⟩
   · rw [pair_type_unbound _ h1 h2]; simp
   · rw [pair_type_bound _ h1 h2]; exact forget_some hp
-
 
 /-! ## The pairs of a match are of free variables
 
@@ -989,25 +954,6 @@ theorem fr_expr {e f : Expr} {ps : List IdPair} (h : pair_expr tys1 tys2 [] e f 
     (hm : IdPair.IdPair x y ∈ ps) : occurs_free x e = true ∧ occurs_free y f = true := by
   obtain ⟨-, -, h1, h2⟩ := (fr_all _).1 e (Nat.lt_succ_self _) [] f ps h x y hm
   exact ⟨h1, h2⟩
-
-/-- The environment of a closure gives its free variables the values that the whole one does. -/
-theorem lookup_trim {x : Id} {e : Expr} (h : occurs_free x e = true) :
-    ∀ (seen : List Id), mem_id x seen = false → ∀ vars : List Binding,
-      lookup_var (trim_vars e seen vars) x = lookup_var vars x
-  | _, _, [] => by simp [trim_vars, lookup_var]
-  | seen, hs, .Binding y v :: vars => by
-    have ih : x ≠ y → lookup_var (trim_vars e (y :: seen) vars) x = lookup_var vars x :=
-      fun hxy => lookup_trim h (y :: seen) (by simp [mem_id, hxy, hs]) vars
-    simp only [trim_vars]
-    split
-    · simp only [lookup_var]; split
-      · rfl
-      · next hxy => exact ih hxy
-    · next hy =>
-      simp only [lookup_var]
-      split
-      · next hxy => subst hxy; exact absurd ⟨h, by simp [hs]⟩ hy
-      · next hxy => exact ih hxy
 
 /-! ## The values of paired variables -/
 
@@ -1369,9 +1315,6 @@ theorem eqv_refl_k : ∀ (s : Nat) (v : Value), sizeOf v < s → equiv_value v v
 
 /-- A value is equivalent to itself. -/
 theorem eqv_refl (v : Value) : equiv_value v v = true := eqv_refl_k _ v (Nat.lt_succ_self _)
-
-theorem eqr_refl (r : Result Value) : equiv_result r r = true := by
-  cases r <;> simp [equiv_result, eqv_refl]
 
 theorem values_refl' (vs : List Value) : equiv_values vs vs = true :=
   values_refl vs fun v _ => eqv_refl v
