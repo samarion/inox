@@ -868,7 +868,7 @@ theorem admissible_int_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List 
     exact this.resolve_left hxp
   obtain ⟨i, hi⟩ := hb x hx hxp hxb
   refine ⟨.IntV i, .IntegerType, hi, by simp [value_type], ctx_type_ints x xs hx, ?_⟩
-  simp [Inox.QEquiv.capOk, value_type, value_checks, erase, base_value]
+  simp [Inox.QEquiv.capOk, value_type, value_checks, erase, base_value, value_in_range]
 
 theorem admissible_int_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Param}
     {b : Expr} {Ts : List Ty} {U : Ty} {vs : List Binding} {xs : List Id} {gt : List Instance}
@@ -888,7 +888,7 @@ theorem admissible_int_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {ps : Li
     exact this.resolve_left hxp
   obtain ⟨i, hi⟩ := hb x hx hxp hxb
   refine ⟨.IntV i, .IntegerType, hi, by simp [value_type], ctx_type_ints x xs hx, ?_⟩
-  simp [Inox.QEquiv.capOk, value_type, value_checks, erase, base_value]
+  simp [Inox.QEquiv.capOk, value_type, value_checks, erase, base_value, value_in_range]
 
 
 end Inox.Joined

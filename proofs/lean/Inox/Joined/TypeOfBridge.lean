@@ -410,13 +410,20 @@ theorem subst_types_map (s : List Param) (ts : List Ty) :
     subst_types s ts = ts.map (esubst fun x => (ctxL s).lookup x) := by
   rw [subst_types_eq, tsubsts_erase_all]
 
+theorem same_arity_iff : ∀ (xs : List Id) (ts : List Ty),
+    same_arity xs ts = true ↔ xs.length = ts.length
+  | [], [] => by simp [same_arity]
+  | [], _ :: _ => by simp [same_arity]
+  | _ :: _, [] => by simp [same_arity]
+  | _ :: xs, _ :: ts => by simp [same_arity, same_arity_iff xs ts]
+
 theorem field_types_eq (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty)
     (c : Id) : field_types cs ss s tps c = ctorTys cs ss s tps c := by
   unfold field_types ctorTys
   generalize lookup_ctor cs c = rc
   generalize lookup_sort ss s = rs
   rcases rc with ⟨⟨_, s2, fields⟩⟩ | _ | _ <;> rcases rs with ⟨⟨_, tparams, _, _⟩⟩ | _ | _ <;>
-    simp [subst_types_map, ctxL_zip]
+    simp [subst_types_map, ctxL_zip, same_arity_iff]
 
 theorem field_type_eq (sel : Id) : ∀ fs : List Param, field_type sel fs = pTyOf sel fs
   | [] => rfl

@@ -2566,6 +2566,26 @@ well-founded.
     ((Nil) true)
     ((Cons c rest) (and (and (<= 0 c) (<= c 196607)) (valid-chars rest)))))
 
+;; the formats of floating-point numbers that the operations are defined on, as in SMT-LIB
+(define (fp-format (e Int) (s Int)) Bool
+  (and (<= 1 e) (<= 2 s)))
+
+;; the bits of a floating-point number of a format of the operations
+(define (fp-bits-ok (e Int) (s Int) (x Int)) Bool
+  (and (fp-format e s) (and (<= 0 x) (< x (pow2 (+ e s))))))
+
+;; the scalars within the ranges of their types: characters, strings of valid characters,
+;; normalized fractions, the bits of bit-vectors of positive widths, and the bits of
+;; floating-point numbers of their formats, with the one NaN that the operations give
+(define (value-in-range (v Value)) Bool
+  (match v
+    ((CharV c) (and (<= 0 c) (< c 65536)))
+    ((RealV n d) (and (< 0 d) (= (gcd (abs n) d) 1)))
+    ((StringV cs) (valid-chars cs))
+    ((BVV _ w x) (and (< 0 w) (and (<= 0 x) (< x (pow2 w)))))
+    ((FPV e s x) (and (fp-bits-ok e s x) (= (fp-canonical e s x) x)))
+    (_ true)))
+
 (define (distinct-values (P Program) (fuel Int) (xs (List Value))) (Result Bool)
   (match xs
     ((Nil) (Ok true))
@@ -2584,6 +2604,27 @@ well-founded.
   (match xs
     ((Nil) (Nil))
     ((Cons (MapEntry k _) rest) (Cons k (map-keys rest)))))
+
+;; the values that equality compares as values: integers, Booleans, reals, bit-vectors and strings
+(define (eq-prim (v Value)) Bool
+  (match v
+    ((IntV _) true)
+    ((BoolV _) true)
+    ((RealV _ _) true)
+    ((BVV _ _ _) true)
+    ((StringV _) true)
+    (_ false)))
+
+(define (mem-value (v Value) (xs (List Value))) Bool
+  (match xs
+    ((Nil) false)
+    ((Cons y rest) (or (= v y) (mem-value v rest)))))
+
+;; the values of `eq-prim` among `xs` are distinct, as the set and map operations keep them
+(define (prims-distinct (xs (List Value))) Bool
+  (match xs
+    ((Nil) true)
+    ((Cons x rest) (and (or (not (eq-prim x)) (not (mem-value x rest))) (prims-distinct rest)))))
 ```
 
 A value has the shape of a type when it has the type with none of its
@@ -2875,13 +2916,20 @@ they capture and read checked at the types that `value-type` gives them.
     ((Ok (Constructor _ s _)) (Some s))
     (_ (None))))
 
-;; the types of the fields of the constructor `c` of the sort `s` at the type arguments `tps`
+;; the type parameters `xs` and the type arguments `ts` are as many
+(define (same-arity (xs (List Id)) (ts (List Type))) Bool
+  (match xs
+    ((Nil) (match ts ((Nil) true) (_ false)))
+    ((Cons _ rest) (match ts ((Nil) false) ((Cons _ more) (same-arity rest more))))))
+
+;; the types of the fields of the constructor `c` of the sort `s` at the type arguments `tps`,
+;; as many as the type parameters of the sort
 (define (field-types (cs (List Constructor)) (ss (List Sort)) (s Id) (tps (List Type)) (c Id)) (Option (List Type))
   (match (lookup-ctor cs c)
     ((Ok (Constructor _ s2 fields))
       (match (lookup-sort ss s)
         ((Ok (Sort _ tparams _ _))
-          (if (= s2 s) (Some (subst-types (zip-params tparams tps) (param-types fields))) (None)))
+          (if (and (= s2 s) (same-arity tparams tps)) (Some (subst-types (zip-params tparams tps) (param-types fields))) (None)))
         (_ (None))))
     (_ (None))))
 
@@ -3111,11 +3159,11 @@ they capture and read checked at the types that `value-type` gives them.
           (match (type-of P gt sub ctx a)
             ((Some (ADTType s tps)) (selector-type cs ss s tps sel))
             (_ (None))))
-        ((CharLiteral _) (Some (CharType)))
-        ((BVLiteral sg w _) (Some (BVType sg w)))
+        ((CharLiteral c) (if (value-in-range (CharV c)) (Some (CharType)) (None)))
+        ((BVLiteral sg w x) (if (value-in-range (BVV sg w x)) (Some (BVType sg w)) (None)))
         ((FractionLiteral _ _) (Some (RealType)))
-        ((FPLiteral ex m _) (Some (FPType ex m)))
-        ((StringLiteral _) (Some (StringType)))
+        ((FPLiteral ex m x) (if (fp-bits-ok ex m x) (Some (FPType ex m)) (None)))
+        ((StringLiteral cs) (if (value-in-range (StringV cs)) (Some (StringType)) (None)))
         ((RoundNearestTiesToEven) (Some (RoundingModeType)))
         ((RoundNearestTiesToAway) (Some (RoundingModeType)))
         ((RoundTowardPositive) (Some (RoundingModeType)))
@@ -3157,11 +3205,11 @@ they capture and read checked at the types that `value-type` gives them.
         ((FPIsSubnormal a) (boolean-of (scalar-1 (type-of P gt sub ctx a))))
         ((BVNarrowingCast a w)
           (match (type-of P gt sub ctx a)
-            ((Some (BVType sg _)) (Some (BVType sg w)))
+            ((Some (BVType sg _)) (if (< 0 w) (Some (BVType sg w)) (None)))
             (_ (None))))
         ((BVWideningCast a w)
           (match (type-of P gt sub ctx a)
-            ((Some (BVType sg _)) (Some (BVType sg w)))
+            ((Some (BVType sg _)) (if (< 0 w) (Some (BVType sg w)) (None)))
             (_ (None))))
         ((BVUnsignedToSigned a)
           (match (type-of P gt sub ctx a)
@@ -3176,7 +3224,7 @@ they capture and read checked at the types that `value-type` gives them.
             ((Some (BVType _ _)) (Some (IntegerType)))
             (_ (None))))
         ((IntToBV w sg a)
-          (if (is-type (IntegerType) (type-of P gt sub ctx a)) (Some (BVType sg w)) (None)))
+          (if (and (< 0 w) (is-type (IntegerType) (type-of P gt sub ctx a))) (Some (BVType sg w)) (None)))
         ((StringConcat a b)
           (if (and (is-type (StringType) (type-of P gt sub ctx a)) (is-type (StringType) (type-of P gt sub ctx b)))
             (Some (StringType)) (None)))
@@ -3207,12 +3255,12 @@ they capture and read checked at the types that `value-type` gives them.
         ((Sqrt r a)
           (if (is-type (RoundingModeType) (type-of P gt sub ctx r)) (scalar-1 (type-of P gt sub ctx a)) (None)))
         ((FPCast ex m r a)
-          (if (and (is-type (RoundingModeType) (type-of P gt sub ctx r)) (is-some-type (scalar-1 (type-of P gt sub ctx a))))
+          (if (and (fp-format ex m) (and (is-type (RoundingModeType) (type-of P gt sub ctx r)) (is-some-type (scalar-1 (type-of P gt sub ctx a)))))
             (Some (FPType ex m)) (None)))
         ((FPFromBinary ex m a)
-          (if (is-some-type (scalar-1 (type-of P gt sub ctx a))) (Some (FPType ex m)) (None)))
+          (if (and (fp-format ex m) (is-some-type (scalar-1 (type-of P gt sub ctx a)))) (Some (FPType ex m)) (None)))
         ((FPToBV w sg r a)
-          (if (and (is-type (RoundingModeType) (type-of P gt sub ctx r)) (is-some-type (scalar-1 (type-of P gt sub ctx a))))
+          (if (and (< 0 w) (and (is-type (RoundingModeType) (type-of P gt sub ctx r)) (is-some-type (scalar-1 (type-of P gt sub ctx a)))))
             (Some (BVType sg w)) (None)))
         ((FPToReal a)
           (if (is-some-type (scalar-1 (type-of P gt sub ctx a))) (Some (RealType)) (None)))
@@ -3550,9 +3598,17 @@ they capture and read checked at the types that `value-type` gives them.
             ((Some ctx) (and (ctx-vars ctx e) (captured-check P gt e (Nil) vars)))
             ((None) false)))
         (_ false)))
-    ((SetType u) (match v ((SetV _ xs) (all-check P gt u xs)) (_ false)))
+    ((SetType u)
+      (match v
+        ((SetV st xs) (and (and (= (erase st) (erase u)) (prims-distinct xs)) (all-check P gt u xs)))
+        (_ false)))
     ((BagType u) (match v ((BagV _ xs) (bag-check P gt u xs)) (_ false)))
-    ((MapType k w) (match v ((MapV _ _ xs d) (and (map-check P gt k w xs) (value-checks P gt w d))) (_ false)))
+    ((MapType k w)
+      (match v
+        ((MapV kt wt xs d)
+          (and (and (and (= (erase kt) (erase k)) (= (erase wt) (erase w))) (prims-distinct (map-keys xs)))
+            (and (map-check P gt k w xs) (value-checks P gt w d))))
+        (_ false)))
     ((RefinementType _ u _) (value-checks P gt u v))
     ((FunctionType ts u)
       (match v
@@ -3561,7 +3617,7 @@ they capture and read checked at the types that `value-type` gives them.
             ((Some ft) (and (= (erase ft) (erase t)) (captured-check P gt (Lambda ps b) (Nil) vars)))
             ((None) false)))
         (_ false)))
-    (_ (base-value t v))))
+    (_ (and (base-value t v) (value-in-range v)))))
 
 (define (values-check (P Program) (gt (List Instance)) (ts (List Type)) (vs (List Value))) Bool
   (match ts

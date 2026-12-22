@@ -50,9 +50,9 @@ theorem tcv_oracle : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O' P T v
   | _, _, .tuple h => .tuple (tcvl_oracle h)
   | _, _, .adt hF h hta => .adt hF (tcvl_oracle h) hta
   | _, _, .prop Γ hfv hval => .prop Γ hfv fun x T a hx ha => tcv_oracle (hval x T a hx ha)
-  | _, _, .set h => .set (tcve_oracle h)
+  | _, _, .set h hok => .set (tcve_oracle h) hok
   | _, _, .bag h => .bag (tcvb_oracle h)
-  | _, _, .map h hd => .map (tcvm_oracle h) (tcv_oracle hd)
+  | _, _, .map h hd hok => .map (tcvm_oracle h) (tcv_oracle hd) hok
   | _, _, .refine h => .refine (tcv_oracle h)
   | _, _, .clo GT hGT σ Γ hb hval hag => .clo GT hGT σ Γ hb (fun x T a hx ha => tcv_oracle (hval x T a hx ha)) hag
 theorem tcvl_oracle : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TCVL O' P Ts xs
@@ -351,7 +351,7 @@ theorem ofTy_of_valTy {cs : List Constructor} {ss : List ADTSort} (hM : MonoSort
         · rename_i hss
           simp only [Option.some.injEq] at heq
           subst heq
-          have hss : s' = s := by simpa using hss
+          have hss : s' = s := by simp only [Bool.and_eq_true, beq_iff_eq] at hss; exact hss.1
           subst hss
           obtain ⟨-, k0, fs0, hk⟩ := Inox.Simplified.lookup_ctor_mem hc
           cases hk

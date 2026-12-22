@@ -106,31 +106,40 @@ theorem prim_of_kind {K : Id → Option (Id × List Ty × List LK)} {T : Ty} (hT
   cases T <;> simp [isPrimTy] at hT <;> simp only [kindOfTy] at h <;> cases h <;>
     first | rfl | assumption
 
+/-- A type, possibly refined, of values other than bags and propositions, which have no kind. -/
+def bagPropFree : Ty → Bool
+  | .BagType _ | .PropType => false
+  | .RefinementType _ T _ => bagPropFree T
+  | _ => true
+
 /-- A value of a type has the kind of the type. -/
 theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
     {ss : List ADTSort} : ∀ {T : Ty} {v : Value}, OfTy cs ss T v → isFnTy T = false →
-      Has K Cd (kindOfTy T) v
-  | _, _, .int _, _ => .int _
-  | _, _, .bool _, _ => .prim rfl
-  | _, _, .real h, _ => by obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
-  | _, _, .adt _ _ _ _, _ => .any _
-  | _, _, .bv _, _ => .prim rfl
-  | _, _, .char _, _ => .prim rfl
-  | _, _, .unit, _ => .prim rfl
-  | _, _, .fp _ _, _ => .prim rfl
-  | _, _, .rm _, _ => .prim rfl
-  | _, _, .str _, _ => .prim rfl
-  | _, _, .tparam _ _, _ => .prim rfl
-  | _, _, .fn, hf | _, _, .pi, hf => by simp [isFnTy] at hf
-  | _, _, .set _ _ _, _ => .any _
-  | _, _, .map _ _ _ _ _ _, _ => .any _
-  | _, _, .tuple _, _ => .any _
-  | _, _, .refine h, hf => by rw [kindOfTy]; exact has_of_typed h (by simpa [isFnTy] using hf)
+      bagPropFree T = true → Has K Cd (kindOfTy T) v
+  | _, _, .bag _, _, hb | _, _, .prop, _, hb => by simp [bagPropFree] at hb
+  | _, _, .int _, _, _ => .int _
+  | _, _, .bool _, _, _ => .prim rfl
+  | _, _, .real h, _, _ => by obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
+  | _, _, .adt _ _ _ _, _, _ => .any _
+  | _, _, .bv _, _, _ => .prim rfl
+  | _, _, .char _, _, _ => .prim rfl
+  | _, _, .unit, _, _ => .prim rfl
+  | _, _, .fp _ _ _, _, _ => .prim rfl
+  | _, _, .rm _, _, _ => .prim rfl
+  | _, _, .str _, _, _ => .prim rfl
+  | _, _, .tparam _ _, _, _ => .prim rfl
+  | _, _, .fn, hf, _ | _, _, .pi, hf, _ => by simp [isFnTy] at hf
+  | _, _, .set _ _ _, _, _ => .any _
+  | _, _, .map _ _ _ _ _ _, _, _ => .any _
+  | _, _, .tuple _, _, _ => .any _
+  | _, _, .refine h, hf, hb => by
+    rw [kindOfTy]
+    exact has_of_typed h (by simpa [isFnTy] using hf) (by simpa [bagPropFree] using hb)
 
 /-- A value of a type has the kind of the variables of the type. -/
 theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
-    {ss : List ADTSort} {T : Ty} {v : Value} (hv : OfTy cs ss T v) (hf : isFnTy T = false) :
-    Has K Cd (varKindOfTy T) v := by
+    {ss : List ADTSort} {T : Ty} {v : Value} (hv : OfTy cs ss T v) (hf : isFnTy T = false)
+    (hb : bagPropFree T = true) : Has K Cd (varKindOfTy T) v := by
   cases T with
   | BVType s w => cases hv with | bv h => exact .bv h
   | CharType => cases hv with | char h => exact .char h
@@ -138,7 +147,7 @@ theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : Li
   | FPType e s => cases hv with | fp h hc => exact .fp h hc
   | RoundingModeType => cases hv with | rm m => exact .rm m
   | RealType => cases hv with | real h => obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
-  | _ => exact has_of_typed hv hf
+  | _ => exact has_of_typed hv hf hb
 
 theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :
     L.instFields R s fs = instFieldsA R.sorts (L.instTargs R) s fs := by
@@ -590,7 +599,7 @@ theorem conv_hasV {C : Codes} (hM : dataMapOk cs ss K D M = true)
     exact ⟨trivial, trivial, by decide, hc.1, by simpa using hc.2⟩
   · have := (lower_tup (K := K) hM hC (.tuple (Ts := []) .nil) h).2
     simpa [lowerV, lowerVs] using this
-  · next e s x hx _ =>
+  · next e s x hx _ _ =>
     cases T' <;> simp at h
     obtain ⟨⟨rfl, rfl⟩, hw⟩ := h
     simp only [lowerV, HasV]

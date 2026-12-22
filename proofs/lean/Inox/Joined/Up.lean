@@ -646,10 +646,15 @@ theorem lookup_zip_erase : ∀ (tps : List Id) (Ts : List Ty) (a : Id),
 theorem fieldKindOfTy_subst_erase (tps : List Id) (Ts : List Ty) (T : Ty) :
     fieldKindOfTy (Inox.Simplified.substTy (tps.zip (erase_all Ts)) T) =
       fieldKindOfTy (Inox.Simplified.substTy (tps.zip Ts) T) := by
-  cases T <;> simp only [Inox.Simplified.substTy, fieldKindOfTy]
-  next a =>
+  cases T with
+  | TypeParameter a =>
+    simp only [Inox.Simplified.substTy]
     rw [lookup_zip_erase]
     cases (tps.zip Ts).lookup a <;> simp [fieldKindOfTy_erase]
+  | RefinementType _ T _ =>
+    simp only [Inox.Simplified.substTy, fieldKindOfTy]
+    exact fieldKindOfTy_subst_erase tps Ts T
+  | _ => simp only [Inox.Simplified.substTy, fieldKindOfTy]
 
 /-- The kinds of the fields `fs`, of types of `instTy`, in the environment that binds the type
 parameters `tps` to `args`, are those of the fields at the type arguments that `args` resolve to,

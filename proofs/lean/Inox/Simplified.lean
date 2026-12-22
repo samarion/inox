@@ -58,10 +58,17 @@ open Inox.Semantics
 open Inox.Lowered (exprEq exprEq_eq pick pick_eval pick_eq fpick_eq construct_ok fconstruct_ok)
 
 mutual
-/-- The type `T` where the type parameters of `σ` are their types. -/
+/-- The type `T` where the type parameters of `σ` are their types, through the types it is made
+of (not through the types of `Pi` and `Sigma`, which bind values and of which no value is). -/
 def substTy (σ : List (Id × Ty)) : Ty → Ty
   | .TypeParameter a => (σ.lookup a).getD (.TypeParameter a)
   | .ADTType s args => .ADTType s (substTys σ args)
+  | .TupleType Ts => .TupleType (substTys σ Ts)
+  | .SetType T => .SetType (substTy σ T)
+  | .BagType T => .BagType (substTy σ T)
+  | .MapType K V => .MapType (substTy σ K) (substTy σ V)
+  | .FunctionType Ts U => .FunctionType (substTys σ Ts) (substTy σ U)
+  | .RefinementType x T p => .RefinementType x (substTy σ T) p
   | T => T
 /-- The types `Ts` where the type parameters of `σ` are their types. -/
 def substTys (σ : List (Id × Ty)) : List Ty → List Ty
@@ -78,9 +85,14 @@ mutual
 theorem substTy_nil : ∀ T : Ty, substTy [] T = T
   | .TypeParameter a => by simp [substTy]
   | .ADTType s args => by simp only [substTy, substTys_nil args]
+  | .TupleType Ts => by simp only [substTy, substTys_nil Ts]
+  | .SetType T => by simp only [substTy, substTy_nil T]
+  | .BagType T => by simp only [substTy, substTy_nil T]
+  | .MapType K V => by simp only [substTy, substTy_nil K, substTy_nil V]
+  | .FunctionType Ts U => by simp only [substTy, substTys_nil Ts, substTy_nil U]
+  | .RefinementType _ T _ => by simp only [substTy, substTy_nil T]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _
-  | .MapType _ _ | .FunctionType _ _ | .RefinementType _ _ _ | .PropType | .PiType _ _
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .PiType _ _
   | .SigmaType _ _ => rfl
 theorem substTys_nil : ∀ Ts : List Ty, substTys [] Ts = Ts
   | [] => rfl
@@ -125,8 +137,10 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   /-- The value of the unit type. -/
   | unit : OfTy cs ss .UnitType .UnitV
   /-- A floating-point number: of bits below `2 ^ (e + s)`, canonical (no NaN other than the
-  NaN of the semantics), as Inox types it. -/
-  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) (hc : fp_canonical e s x = x) :
+  NaN of the semantics), as Inox types it, of a format of at least one exponent bit and two
+  significand bits. -/
+  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) (hc : fp_canonical e s x = x)
+      (hf : 1 ≤ e ∧ 2 ≤ s) :
       OfTy cs ss (.FPType e s) (.FPV e s x)
   /-- A rounding mode. -/
   | rm (m : RoundingMode) : OfTy cs ss .RoundingModeType (.RoundingModeV m)
@@ -164,6 +178,11 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   /-- A tuple: of components of the types of its components, as fields without names. -/
   | tuple {Ts : List Ty} {vs : List Value} (h : OfTys cs ss (Ts.map (Param.Param "")) vs) :
       OfTy cs ss (.TupleType Ts) (.TupleV vs)
+  /-- A bag: of elements of the type of its elements. -/
+  | bag {A A' : Ty} {xs : List BagEntry} (h : ∀ x k, BagEntry.BagEntry x k ∈ xs → OfTy cs ss A x) :
+      OfTy cs ss (.BagType A) (.BagV A' xs)
+  /-- A proposition. What it states is what `has_type` checks. -/
+  | prop {e : Expr} {env : Env} : OfTy cs ss .PropType (.PropV e env)
 /-- The values `vs` are of the types of the fields `fs`, position by position. -/
 inductive OfTys (cs : List Constructor) (ss : List ADTSort) :
     List Param → List Value → Prop where
@@ -4392,11 +4411,18 @@ theorem noFn_substTy {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U
   | .ADTType s args, h => by
     simp only [substTy, noFnTy] at h ⊢
     exact noFn_substTys hσ args h
+  | .TupleType Ts, h => by
+    simp only [substTy, noFnTy] at h ⊢
+    exact noFn_substTys hσ Ts h
+  | .RefinementType _ T _, h => by
+    simp only [substTy, noFnTy] at h ⊢
+    exact noFn_substTy hσ T h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
-  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simpa only [substTy] using h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h => by
+    simp [noFnTy] at h
 theorem noFn_substTys {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy U = true) :
     ∀ Ts : List Ty, noFnTys Ts = true → noFnTys (substTys σ Ts) = true
   | [], _ => rfl
@@ -4486,7 +4512,7 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
   | _, _, .bv _, _ => by rw [hO.value_eq]; simp
   | _, _, .char _, _ => by rw [hO.value_eq]; simp
   | _, _, .unit, _ => by rw [hO.value_eq]; simp
-  | _, _, .fp _ _, hT | _, _, .rm _, hT => by simp [noFnTy] at hT
+  | _, _, .fp _ _ _, hT | _, _, .rm _, hT => by simp [noFnTy] at hT
   | _, _, .str _, _ => by rw [hO.value_eq]; simp
   | _, _, .tparam _ _, _ => by rw [hO.value_eq]; simp
   | _, _, .fn, hT | _, _, .pi, hT => by simp [noFnTy] at hT
@@ -4533,8 +4559,9 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
       ∃ T0, OfTy cs ss T0 v ∧ (T0 matches .RefinementType _ _ _) = false
   | _, _, .refine h => ofTy_base h
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
-  | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _) | _, _, h@(.fp _ _) | _, _, h@(.rm _)
-  | _, _, h@(.tparam _ _) | _, _, h@.fn | _, _, h@.pi => ⟨_, h, rfl⟩
+  | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _) | _, _, h@(.fp _ _ _) | _, _, h@(.rm _)
+  | _, _, h@(.tparam _ _) | _, _, h@.fn | _, _, h@.pi | _, _, h@.prop => ⟨_, h, rfl⟩
+  | _, _, .bag h => ⟨_, .bag h, rfl⟩
   | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
   | _, _, .set h he hn => ⟨_, .set h he hn, rfl⟩
   | _, _, .map hk hw hd hek hew hn => ⟨_, .map hk hw hd hek hew hn, rfl⟩
@@ -4734,6 +4761,8 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | set _ _ _ => simp at hw0
           | map _ _ _ _ _ _ => simp at hw0
           | tuple _ => simp at hw0
+          | bag _ => simp at hw0
+          | prop => simp at hw0
           | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 vtps0 he0 =>
             simp only [ctorsOf] at hc0
             simp only [hc0] at hw0

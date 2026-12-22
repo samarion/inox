@@ -160,7 +160,7 @@ theorem tr_plain : ∀ {T : Ty} {a b : Value}, TR O P T a b → Plain a ∨ Plai
   | _, _, _, .clo .., hp | _, _, _, .prop .., hp | _, _, _, .bag _, hp => by simp [Plain] at hp
   | _, _, _, .tuple h, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
   | _, _, _, .adt _ h _ _, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
-  | _, _, _, .set _, hp | _, _, _, .map _ _, hp => by simp [Plain] at hp
+  | _, _, _, .set _ _, hp | _, _, _, .map _ _ _, hp => by simp [Plain] at hp
 theorem trl_plain : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     Plains xs ∨ Plains ys → xs = ys
   | _, _, _, .nil, _ => rfl
@@ -252,7 +252,7 @@ theorem noColl_tr : ∀ {T : Ty} {a b : Value}, TR O P T a b → (NoColl a ↔ N
   | _, _, _, .adt _ h _ _ => by simp only [NoColl]; exact noColls_trl h
   | _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, .prop .. => by simp [NoColl]
-  | _, _, _, .set _ | _, _, _, .bag _ | _, _, _, .map _ _ | _, _, _, .mapS .. => by simp [NoColl]
+  | _, _, _, .set _ _ | _, _, _, .bag _ | _, _, _, .map _ _ _ | _, _, _, .mapS .. => by simp [NoColl]
   | _, _, _, .refine h => noColl_tr h
   | _, a, b, .perm _ _ _ h => by rw [← noColl_canonP a, h, noColl_canonP b]
   | _, _, _, .clo .. => by simp [NoColl]
@@ -376,8 +376,8 @@ theorem lowerT_cstepN
   | _, _, _, _, .base _, _, _, _, _ => rfl
   | _, _, _, hT, .refine _, _, _, _, _ => absurd hT (erase_ne_refine _ _ _ _)
   | _, _, _, _, .prop .., _, _, _, hN => by simp [NoColl] at hN
-  | _, _, _, _, .set _, _, _, _, hN | _, _, _, _, .bag _, _, _, _, hN
-  | _, _, _, _, .mapS .., _, _, _, hN | _, _, _, _, .map _ _, _, _, _, hN => by simp [NoColl] at hN
+  | _, _, _, _, .set _ _, _, _, _, hN | _, _, _, _, .bag _, _, _, _, hN
+  | _, _, _, _, .mapS .., _, _, _, hN | _, _, _, _, .map _ _ _, _, _, _, hN => by simp [NoColl] at hN
   | _, a, b, _, .perm _ _ _ h, _, _, _, hN => by
     have hb : NoColl b := (noColl_canonP b).mp (h ▸ (noColl_canonP a).mpr hN)
     have e : a = b := by rw [← canonP_noColl a hN, h, canonP_noColl b hb]
