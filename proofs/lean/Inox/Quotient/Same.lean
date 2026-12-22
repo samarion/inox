@@ -398,11 +398,36 @@ def NoInvariants (P : Program) : Prop :=
   ∀ s n xs inv eq, lookup_sort (sorts P) s = .Ok (.Sort n xs inv eq) → inv = none
 
 theorem invDet_of_none (h : NoInvariants P) {O : Oracle} {W : Id → List Ty → Bool} :
-    InvDet O P W := fun _ _ _ hl _ _ => nomatch h _ _ _ _ _ hl
+    InvDet O P W := fun _ _ _ hl _ _ _ _ => nomatch h _ _ _ _ _ hl
 
 theorem invAlike_of_none (h : NoInvariants P) {D : Rules} {O : Oracle}
     {Rep : Id → List Ty → Value → Prop} {Te : List TypeBinding → List TypeBinding → Prop} :
     InvAlike D O P Rep Te := fun _ hl _ => nomatch h _ _ _ _ _ hl
+
+/-- Where the representations don't hang on the closures that the oracle admits, some oracle admits
+exactly the closures that obey its discipline, if for one oracle the laws of the equivalences hold,
+and the invariants of the sorts have the same results whatever is assumed of propositions, on the
+values that programs compute or compare (`InvAlike`). -/
+theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true) {Rep : Id → List Ty → Value → Prop}
+    (hs : RespRep P Rep) {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀)
+    (hL : Laws (admitting a₀) P Rep)
+    (hI : InvAlike (dc.rules P (admitting a₀)) (admitting a₀) P Rep (SameTys (admitting a₀))) :
+    ∃ a, Admission P a ∧ Laws (admitting a) P Rep ∧ ∀ T v, (admitting a).admits P T v = true ↔
+      Disciplined E (dc.rules P (admitting a)) (admitting a) P Rep (SameTys (admitting a)) T v := by
+  have same : ∀ {a}, Admission P a →
+      R (dc.rules P (admitting a₀)) (admitting a₀) P Rep (SameTys (admitting a₀)) =
+        R (dc.rules P (admitting a)) (admitting a) P Rep (SameTys (admitting a)) := fun {a} h => by
+    have hs' := admitting_same a₀ a
+    rw [← rules_same hs'.toSameRest, ← sameTys_same hs'.toSameRest]
+    exact related_same h₀.typingWF h₀.sound h₀.respects h.typingWF h.sound hs' hL hs
+      (Decls.stable h₀.sound.toSoundRest hf) hI
+  obtain ⟨a, ha, h⟩ := exists_admits_iff (E := E) hf (Rep := fun _ => Rep)
+    (fun a _ => laws_same (admitting_same a₀ a) hL) (fun _ _ => hs)
+    (fun a a' ha ha' T v hd => by
+      unfold DisciplinedWith Disciplined at hd ⊢
+      dsimp only at hd ⊢
+      rwa [← same ha, same ha'] at hd)
+  exact ⟨a, ha, laws_same (admitting_same a₀ a) hL, h⟩
 
 /-- Where the quotients are of data, some oracle admits exactly the closures that obey its
 discipline, if for one oracle the laws of the equivalences hold, and the invariants of the sorts have
@@ -429,23 +454,10 @@ theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
       exact propext ⟨typedRep_same h₀.typingWF h₀.sound h.typingWF hs hP hC hD,
         typedRep_same h.typingWF h.sound h₀.typingWF (admitting_same a a₀).toSameRest hP'
           hC hD'⟩
-  have laws : ∀ a, Admission P a → Laws (admitting a) P (TypedRep (CmpArgs E) (admitting a) P) :=
-    fun a h => rep h ▸ laws_same (admitting_same a₀ a) hL
-  have same : ∀ {a}, Admission P a →
-      R (dc.rules P (admitting a₀)) (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P)
-          (SameTys (admitting a₀)) =
-        R (dc.rules P (admitting a)) (admitting a) P (TypedRep (CmpArgs E) (admitting a) P)
-          (SameTys (admitting a)) := fun {a} h => by
-    have hs := admitting_same a₀ a
-    rw [← rep h, ← rules_same hs.toSameRest, ← sameTys_same hs.toSameRest]
-    exact related_same h₀.typingWF h₀.sound h₀.respects h.typingWF h.sound hs hL
-      (respRep_typed h₀.typingWF) (Decls.stable h₀.sound.toSoundRest hf) hI
-  obtain ⟨a, ha, h⟩ := exists_admits_iff (E := E) hf (C := fun _ => CmpArgs E) laws
-    (fun a a' ha ha' T v hd => by
-      unfold DisciplinedWith Disciplined at hd ⊢
-      dsimp only at hd ⊢
-      rwa [← same ha, same ha'] at hd)
-  exact ⟨_, ha.sound, ⟨_, ha.typingWF⟩, ha.respects, laws a ha, h⟩
+  obtain ⟨a, ha, hL, h⟩ := exists_exact_rep (E := E) hf (respRep_typed h₀.typingWF) h₀ hL hI
+  rw [rep ha] at hL
+  simp only [rep ha] at h
+  exact ⟨_, ha.sound, ⟨_, ha.typingWF⟩, ha.respects, hL, h⟩
 
 end
 

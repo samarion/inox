@@ -90,18 +90,18 @@ end
 whatever closures the oracle admits and the discipline doesn't hang on these, some oracle admits
 exactly the closures that obey its discipline. -/
 theorem exists_admits_iff {E : Bool → Id → Bool} {P : Program} {dc : Decls} (hf : dc.flat = true)
-    {C : Oracle → List Ty → Prop}
-    (hL : ∀ a, Admission P a →
-      Laws (admitting a) P (TypedRep (C (admitting a)) (admitting a) P))
+    {Rep : Oracle → Id → List Ty → Value → Prop}
+    (hL : ∀ a, Admission P a → Laws (admitting a) P (Rep (admitting a)))
+    (hs : ∀ a, Admission P a → RespRep P (Rep (admitting a)))
     (hi : ∀ a a', Admission P a → Admission P a' → ∀ T v,
-      DisciplinedWith E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys a T v →
-        DisciplinedWith E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys a' T v) :
+      DisciplinedWith E (dc.rules P) P Rep SameTys a T v →
+        DisciplinedWith E (dc.rules P) P Rep SameTys a' T v) :
     ∃ a, Admission P a ∧ ∀ T v, (admitting a).admits P T v = true ↔
-      DisciplinedWith E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys a T v := by
-  refine ⟨_, disciplinedAnswers_ok E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys, fun T v =>
+      DisciplinedWith E (dc.rules P) P Rep SameTys a T v := by
+  refine ⟨_, disciplinedAnswers_ok E (dc.rules P) P Rep SameTys, fun T v =>
     disciplinedAnswers_iff E (dc.rules P) P _ SameTys (fun a a' h h' v => hi a a' h h' T v)
       (fun a ha v w hw h => ?_) v⟩
-  exact disciplined_ev ha.sound ha.respects (hL a ha) (respRep_typed ha.typingWF)
+  exact disciplined_ev ha.sound ha.respects (hL a ha) (hs a ha)
     (fun _ _ => rfl) (Decls.stable ha.sound.toSoundRest hf) h hw
 
 end Inox.Quotient

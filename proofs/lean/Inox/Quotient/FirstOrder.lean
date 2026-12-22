@@ -410,7 +410,7 @@ theorem FirstOrder.calls (hB : Bools P B) {f : Id} (h1 : S f = true) (h2 : B f =
 theorem FirstOrder.invDet (hB : Bools P B) (hI : ∀ s n xs f eq,
     lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) → S f = true ∧ B f = true)
     {W : Id → List Ty → Bool} : InvDet O P W := by
-  intro s θ c k fs n ys f eq xs _ _ _ hl _ _
+  intro s θ c k fs n ys f eq xs args tys _ _ _ hl _ _ _ _
   have h := hI _ _ _ _ _ hl
   intro _ _ _ _ _ _ _ _
   exact hP.calls hO hB h.1 h.2 θ _
