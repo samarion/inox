@@ -2,6 +2,7 @@
 import Inox.Joined.Applications
 import Inox.Joined.WitDefs
 import Inox.Joined.DiffCheck
+import Inox.Joined.HasTypeTcv
 
 /-!
 # The input has no solution
