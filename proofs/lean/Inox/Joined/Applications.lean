@@ -14530,12 +14530,16 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hI0 : invLowFn R r L0 = invLowFn R r L := by
         rcases hLL with rfl | rfl <;> rfl
       have := invLow_sound (C := codesT O R.program cd) (Cd := CodeTy O R L) (cd := allCd O R.program cd) hO hTW hBI hIH hF hC
-        hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (fun _ _ _ => rfl) hPS rfl (sigOk_of_check hDo hFo hS') hEq hdm
-        (ownReps_plain codesT_plain) (hLrefs ▸ hRCw) (codesT_all (O := O) (P := R.program) cd)
-        (fun _ _ _ _ hd ht _ => .inr (.noClo (dsorts_noCloT (tps := []) hO hTW hd rfl ht)))
+        hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (fun _ _ _ => rfl) hPS rfl (sigOk_of_check hDo hFo hS') hEq
+        (fun {T B E v u w'} hv hB hu hw => by
+          cases repV_det hu (repV_own v)
+          exact lower_vhL (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hdm (hLrefs ▸ hRCw)
+            (codesT_all (O := O) (P := R.program) cd) (ownReps_plain codesT_plain) _ v
+            (Nat.lt_succ_self _) _ T B E (Nat.lt_succ_self _) hv hB w' hw)
+        (fun _ _ _ _ _ hd ht _ _ => .inr (.noClo (dsorts_noCloT (tps := []) hO hTW hd rfl ht)))
         (fun _ _ _ hd ht => dsorts_has (tps := []) hO hTW (fun _ _ _ _ _ _ _ => trivial) hd rfl ht)
       rw [hI0, ← hLrefs]
-      exact this
+      exact invLow_of_own this
     have hvsT' := noInput_typed (AW := AW) (sk := sk) hO hTW hTQ htyped hlinkL hLc hLrefs hLμ hLτ hLτs hLed hLfg hLfnT hLp0
       hFb0 hg2 hDH hC hKp hRCw (invLow_of_all hIL) hnd' hAWty hAWadt
     have hbodies := noInput_bodies hsrc hlinkL hLp0 hFb0 hGsome (fun p hp => by

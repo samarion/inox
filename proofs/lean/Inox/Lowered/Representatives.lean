@@ -48,6 +48,19 @@ theorem isLeaf_prim {v : Value} (h : IsPrim v = true) : isLeaf v = true := by
   cases v <;> simp_all [IsPrim, isLeaf]
 
 mutual
+/-- Where each construction represents itself, each value does. -/
+theorem repV_own : ∀ v : Value, RepV (fun _ _ vs => vs) v v
+  | .ADTV _ _ vs => .adt (repVs_own vs)
+  | .TupleV vs => .tuple (repVs_own vs)
+  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
+  | .RoundingModeV _ | .GenericV _ _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ | .PropV _ _
+  | .ClosureV _ _ _ => .leaf rfl
+theorem repVs_own : ∀ vs : List Value, RepVs (fun _ _ vs => vs) vs vs
+  | [] => .nil
+  | v :: vs => .cons (repV_own v) (repVs_own vs)
+end
+
+mutual
 theorem repV_det : ∀ {v w w' : Value}, RepV rep v w → RepV rep v w' → w = w'
   | _, _, _, .leaf h, h2 => by cases h2 <;> simp_all [isLeaf]
   | _, _, _, .adt h, h2 => by

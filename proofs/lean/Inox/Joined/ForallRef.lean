@@ -355,7 +355,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs Ps P
           intro h0
           subst h0
           cases rs with
-          | nil => exact hne rfl
+          | nil => simp at hne
           | cons r rs =>
             obtain ⟨y, p⟩ := r
             simp only [chainPreds, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,

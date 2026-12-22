@@ -73,16 +73,45 @@ theorem has_tuple_length : ∀ {vs : List Value} {ks : List LK},
   | _, _, .tupleCons _ h => by simp [has_tuple_length h]
 
 variable (O Ps F Rep) in
+open Classical in
 /-- The fields that the lowering reads of a construction: of a value of a quotient, those of the least
-member of its class. -/
+member of its class. A construction that isn't of the shape of the quotient has no class, and is read
+as it is. -/
 noncomputable def chosenRep (c : Id) (tps : List Ty) (vs : List Value) : List Value :=
-  if sort_equality Ps c = none then vs else
+  if sort_equality Ps c ≠ none ∧ ∃ s args, HasS O Ps F Rep (.adt s args) (.ADTV c tps vs) then
     match least O Ps F Rep (.ADTV c tps vs) with
     | .ADTV _ _ ws => ws
     | _ => vs
+  else vs
 
 theorem chosenRep_own {c : Id} (h : sort_equality Ps c = none) (tps : List Ty) (vs : List Value) :
-    chosenRep O Ps F Rep c tps vs = vs := by rw [chosenRep, ite_eq_left h]
+    chosenRep O Ps F Rep c tps vs = vs := by
+  rw [chosenRep, ite_eq_right fun h' => h'.1 h]
+
+/-- A value of a quotient is read as it is, or as a construction of a representation of the
+quotient that isn't larger. -/
+theorem chosenRep_spec (hO : O.Sound) (hL : Laws O Ps Rep)
+    (hinj : ∀ {c d f : Id}, sort_equality Ps c = some f → sort_equality Ps d = some f → c = d)
+    (c : Id) (tps : List Ty) (vs : List Value) : chosenRep O Ps F Rep c tps vs = vs ∨
+      ∃ f y, sort_equality Ps c = some f ∧ Rep f tps y ∧ chosenRep O Ps F Rep c tps vs = [y] ∧
+        sizeOf (Value.ADTV c tps [y]) ≤ sizeOf (Value.ADTV c tps vs) := by
+  by_cases h : sort_equality Ps c ≠ none ∧ ∃ s args, HasS O Ps F Rep (.adt s args) (.ADTV c tps vs)
+  swap
+  · exact .inl (by rw [chosenRep, ite_eq_right h])
+  rw [chosenRep, ite_eq_left h]
+  obtain ⟨hc, s, args, h0⟩ := h
+  obtain ⟨s', tps', h1, h2, -, h4⟩ := least_spec hO hL h0
+  obtain ⟨rfl, rfl⟩ := hasS_adt_unique h0 h1
+  have hle := h4 _ h0 (Inox.Quotient.veq_refl hO hL h0)
+  obtain ⟨hs, rfl⟩ : Inox.Quotient.ctorSort Ps c = some s ∧ args = tps := by
+    cases h0 <;> exact ⟨by assumption, rfl⟩
+  generalize least O Ps F Rep (.ADTV c args vs) = l at h2 hle ⊢
+  cases h2 with
+  | adt k1 k2 => exact absurd ((Inox.Quotient.sort_equality_same k1 hs).symm.trans k2) hc
+  | quot k1 k2 k3 =>
+    have hf := (Inox.Quotient.sort_equality_same k1 hs).symm.trans k2
+    cases hinj k2 hf
+    exact .inr ⟨_, _, hf, k3, rfl, hle⟩
 
 /-- The chosen member of the class of a value of a quotient is a construction of a representation of
 the kind of the quotient, which isn't larger. -/
@@ -102,7 +131,7 @@ theorem chosen_spec (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : RepKinds O
   have hdef : chosenRep O Ps F Rep c tps vs =
       match least O Ps F Rep (.ADTV c tps vs) with
       | .ADTV _ _ ws => ws
-      | _ => vs := by rw [chosenRep, ite_eq_right (by simp [hf])]
+      | _ => vs := by rw [chosenRep, ite_eq_left ⟨by simp [hf], _, _, h0⟩]
   generalize least O Ps F Rep (.ADTV c tps vs) = l at h2 hle hdef ⊢
   have hD := (hQ.eqOk _ _ _ _ hc hs).2
   have heq := hQ.sort hc

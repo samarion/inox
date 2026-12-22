@@ -60,7 +60,7 @@ theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O
 
 /-- The functions of `invLowFn` hold of the lowerings of the values of their sorts. -/
 theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
-    {Rf : List Refinement} {I : Id → Option Id} {extra : List FunDef} {C : Codes}
+    {Rf : List Refinement} {extra : List FunDef} {C : Codes}
     {Cd : Vals} (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hBI : InvsBool O R.program) (hIH : InvsOn Gs O R.program)
     (hF : Funs Gs R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
@@ -110,18 +110,17 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
     (hS : SigOk (dataOf r) (sigsR r))
     (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) e)
-    (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
-    (hrep : OwnReps R.ctors L.μ C)
-    (hRC : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) Rf I L.μ)
-    (hCd : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
-    (hLD : ∀ s E v w', (L.sig R).dsorts s [] = true →
-      O.has_type R.program E v (.ADTType s []) = true → LowOf cd (L.sig R).ctors v w' →
+    (hVR : ∀ {T B : Ty} {E : Env} {v u w' : Value}, O.has_type R.program E v T = true →
+      fieldTyOk L.μ (O.resolve (env_types E) T) B = true → RepV C.rep v u →
+      LowOf cd (L.sig R).ctors u w' → VR (L.sig R).ctors C v w' ∧ HasV (dataOf r) w' B)
+    (hLD : ∀ s E v u w', (L.sig R).dsorts s [] = true →
+      O.has_type R.program E v (.ADTType s []) = true → RepV C.rep v u → LowOf cd (L.sig R).ctors u w' →
       CT.plain = true ∨ DF CT (.data ((L.sig R).instOf s [])) v w')
     (hDK : ∀ s E v, (L.sig R).dsorts s [] = true →
       O.has_type R.program E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data ((L.sig R).instOf s [])) v) :
-    InvLow cd O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors
+    InvLowR C.rep cd O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors
       (invLowFn R r L) := by
-  intro s g hg T E w hw hres w' hw' E1 y
+  intro s g hg T E w hw hres u hu w' hw' E1 y
   unfold invLowFn at hg
   split at hg
   · next s0 i eq hs =>
@@ -151,9 +150,7 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
           obtain ⟨N, hN⟩ := inv_true (fns := R.funs) (cs := R.ctors) (ss := R.sorts)
             (is := R.interps) hO hTW hBI hIH hwe hw2 hs
           -- the value is related to its lowering
-          obtain ⟨hvr, hvB⟩ := lower_vhL (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hM hRC
-            hCd hrep (sizeOf w + 1) w (Nat.lt_succ_self _) (sizeOf (env_types E) + sizeOf T + 1) T B E
-            (Nat.lt_succ_self _) hw (by rw [hres]; exact hsig) w' hw'
+          obtain ⟨hvr, hvB⟩ := hVR (B := B) hw (by rw [hres]; exact hsig) hu hw'
           have hEnv : EnvOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors C
               (L.sig R).kinds Cd 0 (invGamma (invKind R L s)) (.Env [] [.Binding invVar w])
               (.Env [] [.Binding invVar (w')]) CT := by
@@ -168,7 +165,7 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
                 unfold invKind
                 split
                 · next hd =>
-                  exact vk_of_vr_df rfl hvr (hLD s E2 w w' hd hw2 hw')
+                  exact vk_of_vr_df rfl hvr (hLD s E2 w u w' hd hw2 hu hw')
                 · exact hvr
               · unfold invKind
                 split

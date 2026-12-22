@@ -296,7 +296,7 @@ def TruthOn (Gs : Graph) (O : Oracle) (P : Program) (ok : Expr → Bool) : Prop 
 
 theorem truthOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {ok : Expr → Bool} :
     TruthOn noGraph O Ps ok :=
-  fun _ h => Inox.Truth.ftruth_holds hO hTW (ftruth_of_bool h)
+  fun _ h => Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool h)
 
 /-- The predicates whose value on the graph of the input is their truth in the semantics: all of
 them where the input has no quotients, and those that are held where it has. -/
