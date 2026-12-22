@@ -32,7 +32,8 @@ and the final theorem trusts none of them:
   lowering relates the merge of the input to that call, which evaluates to the
   merge (`MergeFn.merge_ok`), so the theorem is about the input with its merges.
 - `bags` is the one whose encoding the theorem goes through: where the input
-  has bags of integers and no functions or datatypes of its own, a solution of
+  has bags of primitive values, type parameters, tuples, sets, maps and bags of
+  these, nested to any depth, and no functions or datatypes of its own, a solution of
   the input gives one of the encoded input (`BagInput.solution_encoded`), so
   that the input has no solution where the encoded one has none. Other
   inputs with bags are not lowered (the bag operations are `none` in the
@@ -80,11 +81,7 @@ checks all of these definitions in a program (`bagsCheck`), each with its own
 names, such as the type parameter of each function and the variable of the
 quantifier of `equals`, which it reads from the definition of `get`
 (`namesOfGet`, of the `get` among the definitions that the `encoders` witness
-gives for the encoder of bags) rather than from the names Inox gives them, and `BagValues.lean`
-gives the encoding of the bags of a solution (`encodeEntries`): a bag of its
-type is canonical (`canon_of_typed`), and its encoding is of the encoder's
-datatype (`has_type_entries`, `ofTy_entries`) and relates to it
-(`rel_entries`).
+gives for the encoder of bags) rather than from the names Inox gives them.
 
 An encoding determines its bag only up to the order of the entries and which of
 two equal elements the bag holds (`rel_bag_same`, in
@@ -115,10 +112,10 @@ is of the encoder's datatype (`has_type_bag`).
 **The relation.** The values of the input relate to those of the encoded
 program by their kinds (`Rel`):
 
-- elements, integers, booleans, sets and the other primitive values are the
-  same;
-- a bag of the elements relates to its encoding;
-- values of the sorts of the program and tuples relate field by field;
+- integers, booleans and the other primitive values are the same;
+- a bag relates to its encoding, whose keys relate to its elements;
+- values of the sorts of the program and tuples relate field by field, and sets
+  and maps element by element;
 - two functions relate when the body of one is what the encoder makes of the
   body of the other and the variables that they keep have values that relate.
 
@@ -126,6 +123,18 @@ program by their kinds (`Rel`):
 expression evaluates to a value in the program of the input, what the encoder
 makes of it evaluates, with enough fuel, to a value that relates to it in the
 encoded program.
+
+**The elements of bags.** An input may have bags of several types of elements,
+such as `Bag[BigInt]` and `Bag[Bag[BigInt]]`. The types of elements are numbered,
+and each has its own relation (`R i`), equality (`E i`), type (`T0 i`) and kind
+(`elemKind i`). The kind `bag i` is that of the bags of the elements `i`, which may
+themselves be of a kind with bags, such as `bag j`, `set (bag j)`, or a sort whose
+fields are of these. Elements that hold bags aren't the same in both programs: they
+relate, and the encoded program compares them by calling the encoder's `equals`,
+with more fuel than the input needs (`KeyRel`). In a function with type
+parameters, a type parameter is of the elements that the call instantiates it with
+(`Encodes` takes the types of elements of the context, `Te`, and the signature
+gives each function at the elements it is called at).
 
 **What it covers.**
 
@@ -142,22 +151,19 @@ encoded program.
   elements is printed as the unions of the bags of its elements that no later
   element overrides (`bagUnions`), and the encoder encodes it as that print,
   so that the operations above cover it.
-- Bags of booleans, of the other primitive values (units, characters, reals,
-  strings, bit-vectors, floating-point numbers and rounding modes), of tuples,
-  and of the values of a sort of the program, whose fields are of these kinds
-  or integers (`FlatKind`): `elemKind` is then the kind of the elements, and
-  values of that kind are the elements of bags as integers are where the
-  elements are integers (`BagKind`). The kind of a primitive value tells which
-  type it is of (`PrimC`), as the comparison of values of two of them is stuck.
-  Values of such kinds relate only to themselves (`rel_flat`), since
-  constructions keep their type arguments, which are those of the elements
-  (`Encodes.adt`). The reader tries the sorts that the bags of the input and
-  their encodings are of as the elements (`covers`, `bestAt`).
-- The operations of sets of elements, integers, booleans, other primitive
-  values or sets of these, nested to any depth, the inclusion of such sets in
-  others, and the operations of maps from these to these, which the encoders
-  keep. Sets of sets are equal alike in both programs, as their elements are
-  (`elem_value_eq`).
+- Bags of any values without functions: of integers, booleans, the other
+  primitive values (units, characters, reals, strings, bit-vectors,
+  floating-point numbers and rounding modes), of type parameters, of tuples, sets, maps and
+  bags of such values, and of the values of the sorts of the program whose fields
+  are of these kinds, with and without type arguments. Values of the kind of the
+  elements `i` are elements `i`, and the other way round (`BagKind`, `kindR`,
+  `relK`). The kind of a primitive value tells which type it is of (`PrimC`), as
+  the comparison of values of two of them is stuck.
+- The operations of sets and maps, whose elements, keys and values may hold bags,
+  and the inclusion of sets in others, which the encoders keep. Their results
+  relate where their operands do, as the operations only compare elements and
+  keys, which are equal in the encoded program when they are in the input
+  ([`SetOps.lean`](../Inox/SetOps.lean)).
 - The merges of maps, which the encoder of merges makes calls of its function.
 - The operators on primitive values, which the encoders keep: the literals of
   characters, of the unit, of floating-point numbers and of rounding modes,
@@ -171,11 +177,11 @@ encoded program.
   signed and unsigned have rules of their own.
 - Tuples, and the constructors, selectors and testers of the sorts of the
   program, at any type arguments for sorts with type parameters, whose fields
-  have the kinds of these.
+  have the kinds of these, and may hold bags.
 - Calls of the functions of the program, whose bodies in the encoded program
-  are what the encoder makes of their bodies in the input (`Funs`), and of its
-  functions with a type parameter at other types than the elements, where the
-  body is checked at the kinds of these.
+  are what the encoder makes of their bodies in the input (`Funs`), at each of the
+  types of elements that they are called at, and at other types, where the body is
+  checked at the kinds of these.
 - Lambdas and applications.
 - Quantifiers over integers, booleans, elements and sorts whose fields are of
   these or refinements of these by predicates on integers, which both programs
@@ -213,10 +219,9 @@ encoded program.
   in any program.
 - Quantifiers over tuples of these types, as parameters, in the arguments of
   sorts and as fields of sorts.
-- Quantifiers over bags of the elements, or of refinements of the type of the
-  elements by the predicates above, whole or of the components of a tuple
-  (`BagElem`), and over tuples of these and of the
-  other types. The parameter of the encoded quantifier is of the encoder's
+- Quantifiers over bags of any of these types, or of refinements of them by the
+  predicates above, over sets and maps that hold bags (`set_alike`,
+  `map_alike`), and over tuples of these and of the other types. The parameter of the encoded quantifier is of the encoder's
   datatype (`ParamKind`). Each bag of the type relates to a value of the datatype of the
   same type of elements, and each value of the datatype to a bag
   (`bag_alike`), so that both quantifiers have the same truth (`params_alike`).
@@ -268,26 +273,30 @@ an application has that bound too.
 - The function of the encoder of merges of maps in the encoded program, whose
   body calls an uninterpreted function that the program interprets as the
   merge.
-- One type of elements, which the type parameters of functions and of sorts
-  with one type parameter are instantiated with, and that is a type parameter
-  or a type whose values are of a flat kind (`ElemTy`), in the input as in the
-  encoded program.
+- Types of elements without functions, and, for those that are type parameters
+  that quantifiers range over, without bags (`Base.typed`).
 
 These hypotheses don't contradict each other: [`BagBase.lean`](../Inox/BagBase.lean)
-gives the predicate of the elements and their equality that `Base` is about,
-for each of these types of elements (`ElemOf`, `base_exists`).
+gives the relations of the elements and their equality that `Base` is about,
+for any numbered types of elements without functions (`base_exists`), also where bags
+hold elements that hold bags in turn. The relation of the elements `i` refers to
+that of others, so it is built in stages, by the depth of the values
+([`BagStages.lean`](../Inox/BagStages.lean)), and the equality of the input is an
+equivalence on them ([`ValueEq.lean`](../Inox/ValueEq.lean)).
 
-**What it doesn't cover yet.** Bags of bags, sets, maps or functions, or of
-values that hold some, bags of values of sorts with type arguments, refinements
-of bags by a predicate, several types of elements in one input,
-quantifiers over other values, and the other theories.
+**What it doesn't cover yet.** Bags of values that hold functions, whose equality
+the semantics doesn't define, refinements of bags by a predicate, quantifiers
+over values of sorts whose fields hold bags, quantifiers over a type parameter that
+a call instantiates with a type that holds bags, and quantifiers over other
+values.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
 `Input.lean` reads the definitions and the constraints of a certificate's input
-and what the encoders make of them as expressions of the semantics, and decides
-whether each encoded expression is what the encoder makes of its expression
-(`encodesCheck`, proven sound).
+and what the encoders make of them as expressions of the semantics (with
+[`Reading.lean`](../Inox/Reading.lean)), and decides whether each encoded expression is
+what the encoder makes of its expression (`encodesCheck`, proven sound in
+[`EncodesCheck.lean`](../Inox/EncodesCheck.lean)).
 
 `covers_encoded` states the theorem for a certificate: where the constraints
 that are covered all evaluate to `true` in a program that has the functions of
@@ -327,13 +336,29 @@ How the input is read:
   `:unsigned` where it isn't.
 - **Bags.** A variable of a bag is read at its sort (`Bag A`), and
   `(bag.singleton e n)` is the bag literal of the one element `e` with the
-  multiplicity `n`, of the elements of the input: the links don't relate bags
+  multiplicity `n`, whose type of elements is read off its encoding: the links don't relate bags
   to the encoder's trees in the query yet, so that the lowering of a constraint
   with bags is trusted.
 
 The constraints of the corpus that it doesn't cover compare functions
 extensionally, or have quantifiers over functions. The encoders change nothing
 in them.
+
+The types of the elements of bags are those of the types of the variables, of the
+bodies of the functions at each of their instances, and of the types that these
+hold (`elemsOf`, `instsOf`). A function with type parameters is checked once at each
+type of elements that the input calls it at.
+
+### Solutions of an input with bags ([`BagInput.lean`](../Inox/BagInput.lean))
+
+`check` decides that a solution of the input gives one of the encoded input
+(`solution_encoded`), for an input without functions and datatypes of its own. The
+types of its variables are those that quantifiers may range over (`ParamKind`), so
+that each value of a variable relates to a value of the encoded type
+(`param_alike`), with the relation of elements that `base_exists` gives. The values
+of the types of the encoded input, which has the encoder's datatypes, are also of these types as the
+bridge types them (`OfTy`), which [`Typed.lean`](../Inox/BagInput/Typed.lean) proves for any
+sorts whose fields have no functions (`ofTy_of_typed`).
 
 ### Inputs that the encoders keep ([`Unchanged.lean`](../Inox/Unchanged.lean))
 
