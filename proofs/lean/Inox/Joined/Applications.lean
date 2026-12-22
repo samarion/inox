@@ -8929,9 +8929,12 @@ theorem comp_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Id → Value �
   | _, _, _, .int _, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.int _, h⟩
   | _, _, _, .bool _, _, hk, h => by
-    simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.prim rfl, h⟩
-  | _, _, _, .real _, _, hk, h => by
-    simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.prim rfl, h⟩
+    simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.bool _, h⟩
+  | _, _, _, .real hr, _, hk, h => by
+    simp only [compKind, Option.some.injEq] at hk
+    subst hk
+    obtain ⟨q, rfl, rfl⟩ := hr
+    exact ⟨.real (rat_canon q), h⟩
   | _, _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs vtps he, _, hk, h => by
     simp only [compKind] at hk
     split at hk

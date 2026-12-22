@@ -115,6 +115,8 @@ theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : Li
     {ss : List ADTSort} {T : Ty} {v : Value} (hv : OfTy cs ss T v) (hf : isFnTy T = false)
     (hb : bagPropFree T = true) : Has K Cd (varKindOfTy T) v := by
   cases T with
+  | BooleanType => cases hv; exact .bool _
+  | StringType => cases hv with | str h => exact .str h
   | BVType s w => cases hv with | bv h => exact .bv h
   | CharType => cases hv with | char h => exact .char h
   | UnitType => cases hv; exact .unit
