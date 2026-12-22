@@ -104,6 +104,7 @@ def D (O : Oracle) : Rules where
   Body f tys Ts U := Body f Ts U ∧ SameTys O tys (tyEnv f)
   Law f tys Ts U := Law f Ts U ∧ SameTys O tys (tyEnv f)
   CLaw c θ g Ts := c = "pair" ∧ θ = [] ∧ g = "eqv" ∧ Ts = [.int, .int]
+  Con _ _ := False
   Int _ _ _ _ := False
   Bnd _ _ _ _ := False
   Ext _ := False
@@ -414,7 +415,7 @@ omit hO in
 theorem j_field {tys : List TypeBinding} {Γ : List (Id × ST)} {x sel : Id}
     (hx : look Γ x = some shR) (hs : sel = "a" ∨ sel = "b") :
     J (D O) O prog tys Γ (.ADTSelector (.Variable x) sel) .int := by
-  refine .field (.adtU (.var hx) cmpR) fun c k fs Ts U hc hk hF hU => ?_
+  refine .field (.adtW (.adtU (.var hx) cmpR)) fun c k fs Ts U hc hk hF hU => ?_
   rcases of_sort hc with ⟨-, e⟩ | ⟨rfl, -⟩
   · simp at e
   simp [ctors, prog, lookup_ctor] at hk
@@ -518,7 +519,7 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
     · cases hs
     · split at hs <;> cases hs
   inv := by
-    rintro c θ g Ts k s fs n tparams i eq _ _ hs
+    rintro c θ k s fs n tparams i eq _ _ hs
     simp only [sorts, prog, lookup_sort] at hs
     split at hs
     · cases hs

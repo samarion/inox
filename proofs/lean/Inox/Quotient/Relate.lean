@@ -339,16 +339,35 @@ theorem r_tup_inv {Ts : List ST} {a b : Value} (h : Rl (.tup Ts) a b) :
 theorem r_tup {Ts : List ST} {xs ys : List Value} (h : RLl Ts xs ys) :
     Rl (.tup Ts) (.TupleV xs) (.TupleV ys) := .tup h.length.1 h.length.2 h.at
 
-theorem r_adt_inv {s : Id} {θ : List Ty} {a b : Value} (h : Rl (.adt s θ) a b) :
+theorem r_raw_inv {s : Id} {θ : List Ty} {a b : Value} (h : Rl (.raw s θ) a b) :
     ∃ c Ts xs ys, a = .ADTV c θ xs ∧ b = .ADTV c θ ys ∧ ctorSort P c = some s ∧
       sort_equality P c = none ∧ D.FT c θ = some Ts ∧ RLl Ts xs ys := by
   cases h with
-  | adt h0 h1 h2 h3 h4 h5 => exact ⟨_, _, _, _, rfl, rfl, h0, h1, h2, .of h3 h4 h5⟩
+  | raw h0 h1 h2 h3 h4 h5 => exact ⟨_, _, _, _, rfl, rfl, h0, h1, h2, .of h3 h4 h5⟩
+
+theorem r_raw {s c : Id} {θ : List Ty} {Ts : List ST} {xs ys : List Value}
+    (h0 : ctorSort P c = some s) (h1 : sort_equality P c = none) (h2 : D.FT c θ = some Ts)
+    (h : RLl Ts xs ys) : Rl (.raw s θ) (.ADTV c θ xs) (.ADTV c θ ys) :=
+  .raw h0 h1 h2 h.length.1 h.length.2 h.at
+
+theorem r_adt_inv {s : Id} {θ : List Ty} {a b : Value} (h : Rl (.adt s θ) a b) :
+    ∃ c Ts xs ys, a = .ADTV c θ xs ∧ b = .ADTV c θ ys ∧ ctorSort P c = some s ∧
+      sort_equality P c = none ∧ D.FT c θ = some Ts ∧ RLl Ts xs ys ∧ Valid O P c θ xs ∧
+        Valid O P c θ ys := by
+  cases h with
+  | adt h0 h1 h2 h3 h4 h5 h6 h7 =>
+    exact ⟨_, _, _, _, rfl, rfl, h0, h1, h2, .of h3 h4 h5, h6, h7⟩
 
 theorem r_adt {s c : Id} {θ : List Ty} {Ts : List ST} {xs ys : List Value}
     (h0 : ctorSort P c = some s) (h1 : sort_equality P c = none) (h2 : D.FT c θ = some Ts)
-    (h : RLl Ts xs ys) : Rl (.adt s θ) (.ADTV c θ xs) (.ADTV c θ ys) :=
-  .adt h0 h1 h2 h.length.1 h.length.2 h.at
+    (h : RLl Ts xs ys) (h3 : Valid O P c θ xs) (h4 : Valid O P c θ ys) :
+    Rl (.adt s θ) (.ADTV c θ xs) (.ADTV c θ ys) :=
+  .adt h0 h1 h2 h.length.1 h.length.2 h.at h3 h4
+
+theorem r_adt_raw {s : Id} {θ : List Ty} {a b : Value} (h : Rl (.adt s θ) a b) :
+    Rl (.raw s θ) a b :=
+  let ⟨_, _, _, _, e1, e2, h0, h1, h2, h3, _⟩ := r_adt_inv h
+  e1 ▸ e2 ▸ r_raw h0 h1 h2 h3
 
 section
 variable (hO : O.Sound) (hL : Laws O P Rep)
@@ -365,7 +384,7 @@ equal. -/
 theorem rl_sh (hL : Laws O P Rep) {Ss : List Shape} {xs ys : List Value} :
     RLl (Ss.map .sh) xs ys ↔ xs.length = Ss.length ∧ ys.length = Ss.length ∧
       (∀ p ∈ xs.zip Ss, HasS O P D.F Rep p.2 p.1) ∧ (∀ p ∈ ys.zip Ss, HasS O P D.F Rep p.2 p.1) ∧
-      (∀ x ∈ xs, Pos P x) ∧ (∀ y ∈ ys, Pos P y) ∧ Ev (fun n => O.values_eq P n xs ys) true := by
+      (∀ x ∈ xs, Pos O P x) ∧ (∀ y ∈ ys, Pos O P y) ∧ Ev (fun n => O.values_eq P n xs ys) true := by
   have key : ∀ {xs ys : List Value}, xs.length = Ss.length → ys.length = Ss.length →
       (∀ p ∈ xs.zip Ss, HasS O P D.F Rep p.2 p.1) → (∀ p ∈ ys.zip Ss, HasS O P D.F Rep p.2 p.1) →
       Ev (fun n => O.values_eq P n xs ys) ((xs.zip ys).all fun p => eqB O P p.1 p.2) := by
@@ -453,11 +472,11 @@ theorem r_adt_sh {s : Id} {θ : List Ty} (hc : CmpSort D P s θ) {a b : Value} :
     Rl (.adt s θ) a b ↔ Rl (.sh (.adt s θ)) a b := by
   constructor
   · intro h
-    obtain ⟨c, Ts, xs, ys, rfl, rfl, h1, h2, h3, h'⟩ := r_adt_inv h
+    obtain ⟨c, Ts, xs, ys, rfl, rfl, h1, h2, h3, h', v1, v2⟩ := r_adt_inv h
     obtain ⟨-, Ss, e1, e2⟩ := hc c h1
     rw [e2] at h3; cases h3
     obtain ⟨l1, l2, sx, sy, px, py, hv⟩ := (rl_sh hO hL).1 h'
-    refine .sh ⟨⟨.adt h1 h2 e1 l1 sx, .adt px⟩, ⟨.adt h1 h2 e1 l2 sy, .adt py⟩,
+    refine .sh ⟨⟨.adt h1 h2 e1 l1 sx, .adt v1 px⟩, ⟨.adt h1 h2 e1 l2 sy, .adt v2 py⟩,
       hv.of_eq ⟨0, fun m _ e => ?_⟩⟩
     rw [ve_adt_none hO.toSoundRest h2, ite_eq_left rfl]; exact e
   · intro h
@@ -477,14 +496,15 @@ theorem r_adt_sh {s : Id} {θ : List Ty} (hc : CmpSort D P s θ) {a b : Value} :
       cases pa with
       | base hk => cases hk
       | quot hk => rw [h2] at hk; cases hk
-      | adt px =>
+      | adt v1 px =>
       cases pb with
       | base hk => cases hk
       | quot hk => rw [h2] at hk; cases hk
-      | adt py =>
+      | adt v2 py =>
       obtain ⟨-, Ss1, e1, e2⟩ := hc c h1
       rw [h3] at e1; cases e1
       refine r_adt h1 h2 e2 ((rl_sh hO hL).2 ⟨l1, l2, sx, sy, px, py, hv.of_eq ⟨0, fun m _ e => ?_⟩⟩)
+        v1 v2
       rw [ve_adt_none hO.toSoundRest h2, ite_eq_left rfl] at e; exact e
     · cases hn
 

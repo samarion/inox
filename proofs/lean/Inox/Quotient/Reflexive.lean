@@ -113,7 +113,7 @@ theorem stT_cmp {T : Ty} (h : cmpT E false T = true) : stT E T = .sh (shapeT T) 
 
 /-- The bags in a typed value have positive multiplicities. -/
 theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) :
-    cmpT E false T = true → Pos P v := by
+    cmpT E false T = true → Pos O P v := by
   induction h with
   | @prim T v h =>
     intro _
@@ -137,14 +137,15 @@ theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) 
     intro hc
     simp only [cmpT, Bool.and_eq_true] at hc
     exact .map (fun x v m => ih1 x v m hc.1) (fun x v m => ih2 x v m hc.2) (ih3 hc.2)
-  | @adt s c tps ts vs hs hf hl _ _ ih =>
+  | @adt s c tps ts vs hs hf hl _ ht ih =>
     intro hc
     simp only [cmpT, Bool.and_eq_true] at hc
     cases he : sort_equality P c with
     | some f => exact .quot he
     | none =>
       have hts := hC.fields false _ _ _ _ hs hc.1 hc.2 (.inr he) hf
-      refine .adt fun v hv => ?_
+      obtain ⟨env, args, ht⟩ := ht
+      refine .adt (.inr ⟨env, s, args, ht⟩) fun v hv => ?_
       obtain ⟨t, ht, hm⟩ := mem_zip_left hl v hv
       exact ih _ hm (cmpA_mem hts t ht)
   | clo | prop => intro hc; simp [cmpT] at hc
@@ -236,8 +237,9 @@ theorem r_refl {T : Ty} {v : Value} (h : HasE O P T v) :
     · obtain ⟨he, hts⟩ := hW c s tps ts hs (hk.resolve_left hc) hf
       simp only [cmpT] at hc
       simp only [stT, hc, Bool.false_eq_true, ite_false]
+      have v : Valid O P c tps vs := .inr (let ⟨env, args, ht⟩ := ht; ⟨env, s, args, ht⟩)
       exact r_adt hs he (hFT c tps ts hf)
-        (lists hl fun p hp => ih p hp (hts _ (List.of_mem_zip (a := p.1) hp).2))
+        (lists hl fun p hp => ih p hp (hts _ (List.of_mem_zip (a := p.1) hp).2)) v v
   | clo e h => intro _; rw [stT]; exact hR hQ _ _ _ _ e h
   | prop => intro hk; simp [okT, cmpT] at hk
 

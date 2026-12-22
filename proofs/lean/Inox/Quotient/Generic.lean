@@ -113,6 +113,7 @@ def D (O : Oracle) : Rules where
   Law f tys Ts U := Law f Ts U ∧ SameTys O tys (tyEnv f)
   CLaw c θ g Ts := ∃ t, arg [t] = t ∧ c = "pair" ∧ θ = [t] ∧ g = "eqv" ∧
     Ts = [.sh (shapeT t), .sh (shapeT t)]
+  Con _ _ := False
   Int _ _ _ _ := False
   Bnd _ _ _ _ := False
   Ext _ := False
@@ -508,7 +509,7 @@ omit hO in
 theorem j_field {t : Ty} (ht : arg [t] = t) (hc : cmpT E true t = true) {tys : List TypeBinding}
     {Γ : List (Id × ST)} {x sel : Id} (hx : look Γ x = some (shR t)) (hs : sel = "a" ∨ sel = "b") :
     J (D O) O prog tys Γ (.ADTSelector (.Variable x) sel) (.sh (shapeT t)) := by
-  refine .field (.adtU (.var hx) (cmpR ht hc)) fun c k fs Ts U h hk hF hU => ?_
+  refine .field (.adtW (.adtU (.var hx) (cmpR ht hc))) fun c k fs Ts U h hk hF hU => ?_
   rcases of_sort h with ⟨-, e⟩ | ⟨rfl, -⟩
   · simp at e
   simp [ctors, prog, lookup_ctor] at hk
@@ -617,7 +618,7 @@ theorem checked : Checked (D O) O prog (Rep O) (SameTys O) A where
     rw [eqB_of_veq e1, eqB_of_veq e2]; simp
   ctorDef _ _ _ := noHolds
   inv := by
-    rintro c θ g Ts k s fs n tparams i eq _ _ hs
+    rintro c θ k s fs n tparams i eq _ _ hs
     simp only [sorts, prog, lookup_sort] at hs
     split at hs
     · cases hs

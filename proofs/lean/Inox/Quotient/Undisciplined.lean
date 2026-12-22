@@ -61,6 +61,7 @@ def D : Rules where
   Body _ _ _ _ := False
   Law _ _ _ _ := False
   CLaw _ _ _ _ := False
+  Con _ _ := False
   Int _ _ _ _ := False
   Bnd _ _ _ _ := False
   Ext _ := False
@@ -119,7 +120,7 @@ theorem checked {Rep : Id → List Ty → Value → Prop} :
   ctorRel h := h.elim
   lawDef _ h := h.elim
   ctorDef h := h.elim
-  inv h := h.elim
+  inv h := h.elim (fun ⟨_, _, h⟩ => h.elim) False.elim
   noRead _ := ⟨rfl, fun _ _ _ => ⟨id, id⟩⟩
   answered h := h.elim
   inst h := by cases h
