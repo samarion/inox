@@ -169,6 +169,19 @@ def KeepsEq (O : Oracle) (Ps P : Program) (F : Id → List Ty → Option (List S
   ∀ s tps a a' b b', HasS O Ps F Rep (.adt s tps) a → HasS O Ps F Rep (.adt s tps) b →
     Q a a' → Q b b' → Agree O Ps P a a' b b'
 
+/-- `KeepsEq` of the values lowered to values of sizes below `N`. -/
+def KeepsEqBelow (O : Oracle) (Ps P : Program) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) (Q : Value → Value → Prop) (N : Nat) : Prop :=
+  ∀ s tps a a' b b', sizeOf a' < N → sizeOf b' < N → HasS O Ps F Rep (.adt s tps) a →
+    HasS O Ps F Rep (.adt s tps) b → Q a a' → Q b b' → Agree O Ps P a a' b b'
+
+theorem KeepsEq.below (h : KeepsEq O Ps P F Rep Q) (N : Nat) : KeepsEqBelow O Ps P F Rep Q N :=
+  fun s tps _ _ _ _ _ _ => h s tps _ _ _ _
+
+theorem KeepsEqBelow.le {N M : Nat} (h : KeepsEqBelow O Ps P F Rep Q M) (hN : N ≤ M) :
+    KeepsEqBelow O Ps P F Rep Q N := fun s tps _ _ _ _ ha hb =>
+  h s tps _ _ _ _ (Nat.lt_of_lt_of_le ha hN) (Nat.lt_of_lt_of_le hb hN)
+
 theorem Agree.left {a a' b b' : Value} (h : Agree O Ps P a a' b b') :
     Veq O Ps a b (eqB O Ps a b) := veq_eqB ⟨_, h.choose_spec.1⟩
 
@@ -179,6 +192,9 @@ theorem Agree.eq {a a' b b' : Value} (h : Agree O Ps P a a' b b') : eqB O Ps a b
   obtain ⟨r, h1, h2⟩ := h; rw [eqB_of_veq h1, eqB_of_veq h2]
 
 theorem mem_fst {α β : Type} {ps : List (α × β)} {p : α × β} (h : p ∈ ps) : p.1 ∈ ps.map (·.1) :=
+  List.mem_map_of_mem h
+
+theorem mem_snd {α β : Type} {ps : List (α × β)} {p : α × β} (h : p ∈ ps) : p.2 ∈ ps.map (·.2) :=
   List.mem_map_of_mem h
 
 theorem agree_values (hO : O.SoundRest) {ps qs : List (Value × Value)}
@@ -206,15 +222,16 @@ theorem zip_shape {R : Shape → Value → Prop} {ps qs : List (Value × Value)}
     rw [List.zip_map]; exact List.mem_map.2 ⟨r, hr, rfl⟩)
 
 /-- The lowering of the values of a shape keeps their comparison, where that of the values of
-quotients does. -/
-theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hQ : KeepsEq O Ps P F Rep Q) :
-    ∀ (N : Nat) (T : Shape) (a a' b b' : Value), sizeOf a < N → sizeOf b < N →
+quotients that they hold does. The induction is on the size of the lowered values, as the member of
+a class that a value of a quotient is lowered as may be larger than the value. -/
+theorem lows_veq_below (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
+    ∀ (N : Nat) (_ : KeepsEqBelow O Ps P F Rep Q N) (T : Shape) (a a' b b' : Value), sizeOf a' < N → sizeOf b' < N →
       HasS O Ps F Rep T a → HasS O Ps F Rep T b → Lows Ps K Q a a' → Lows Ps K Q b b' →
       Agree O Ps P a a' b b'
-  | 0, _, _, _, _, _, h, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
-  | N + 1, T, a, a', b, b', sa, sb, ha, hb, la, lb => by
-    have ih := lows_veq hO hne hK hQ N
+  | 0, _, _, _, _, _, _, h, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | N + 1, hQ, T, a, a', b, b', sa, sb, ha, hb, la, lb => by
+    have ih := lows_veq_below hO hne hK N (hQ.le (Nat.le_succ N))
     cases ha with
     | base hk =>
       cases hb with | base hk' =>
@@ -233,8 +250,8 @@ theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
         fun r hr => by
           obtain ⟨S, s1, s2⟩ := zip_shape hx hy hxs hys r hr
           have m := List.of_mem_zip (a := r.1) (b := r.2) hr
-          exact ih S _ _ _ _ (Nat.lt_of_lt_of_le (size_tuple (mem_fst m.1)) (Nat.le_of_lt_succ sa))
-            (Nat.lt_of_lt_of_le (size_tuple (mem_fst m.2)) (Nat.le_of_lt_succ sb)) s1 s2
+          exact ih S _ _ _ _ (Nat.lt_of_lt_of_le (size_tuple (mem_snd m.1)) (Nat.le_of_lt_succ sa))
+            (Nat.lt_of_lt_of_le (size_tuple (mem_snd m.2)) (Nat.le_of_lt_succ sb)) s1 s2
             (lp _ m.1) (lq _ m.2)
       exact ⟨r, by simpa only [Veq, ve_tuple hO] using h1, by simpa only [Veq, ve_tuple hO] using h2⟩
     | @set S _ _ hxs =>
@@ -246,13 +263,13 @@ theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
       | base h => simp [baseKind] at h
       | @set _ _ qs lq =>
       have ag : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1 p.2 q.1 q.2 := by
-        have good : ∀ p ∈ ps ++ qs, HasS O Ps F Rep S p.1 ∧ sizeOf p.1 < N ∧ Lows Ps K Q p.1 p.2 := by
+        have good : ∀ p ∈ ps ++ qs, HasS O Ps F Rep S p.1 ∧ sizeOf p.2 < N ∧ Lows Ps K Q p.1 p.2 := by
           intro p hp
           rcases List.mem_append.1 hp with h | h
           · exact ⟨hxs _ (mem_fst h),
-              Nat.lt_of_lt_of_le (size_set (mem_fst h)) (Nat.le_of_lt_succ sa), lp p h⟩
+              Nat.lt_of_lt_of_le (size_set (mem_snd h)) (Nat.le_of_lt_succ sa), lp p h⟩
           · exact ⟨hys _ (mem_fst h),
-              Nat.lt_of_lt_of_le (size_set (mem_fst h)) (Nat.le_of_lt_succ sb), lq p h⟩
+              Nat.lt_of_lt_of_le (size_set (mem_snd h)) (Nat.le_of_lt_succ sb), lq p h⟩
         intro p hp q hq
         obtain ⟨p1, p2, p3⟩ := good p hp
         obtain ⟨q1, q2, q3⟩ := good q hq
@@ -281,13 +298,15 @@ theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
       | @bag _ _ qs lq =>
       have ag : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1.1 p.1.2 q.1.1 q.1.2 := by
         have good : ∀ p ∈ ps ++ qs,
-            HasS O Ps F Rep S p.1.1 ∧ sizeOf p.1.1 < N ∧ Lows Ps K Q p.1.1 p.1.2 := by
+            HasS O Ps F Rep S p.1.1 ∧ sizeOf p.1.2 < N ∧ Lows Ps K Q p.1.1 p.1.2 := by
           intro p hp
           rcases List.mem_append.1 hp with h | h
           · have m : BagEntry.BagEntry p.1.1 p.2 ∈ bagL ps := List.mem_map.2 ⟨p, h, rfl⟩
-            exact ⟨hxs _ _ m, Nat.lt_of_lt_of_le (size_bag m) (Nat.le_of_lt_succ sa), lp p h⟩
+            have m' : BagEntry.BagEntry p.1.2 p.2 ∈ bagR ps := List.mem_map.2 ⟨p, h, rfl⟩
+            exact ⟨hxs _ _ m, Nat.lt_of_lt_of_le (size_bag m') (Nat.le_of_lt_succ sa), lp p h⟩
           · have m : BagEntry.BagEntry p.1.1 p.2 ∈ bagL qs := List.mem_map.2 ⟨p, h, rfl⟩
-            exact ⟨hys _ _ m, Nat.lt_of_lt_of_le (size_bag m) (Nat.le_of_lt_succ sb), lq p h⟩
+            have m' : BagEntry.BagEntry p.1.2 p.2 ∈ bagR qs := List.mem_map.2 ⟨p, h, rfl⟩
+            exact ⟨hys _ _ m, Nat.lt_of_lt_of_le (size_bag m') (Nat.le_of_lt_succ sb), lq p h⟩
         intro p hp q hq
         obtain ⟨p1, p2, p3⟩ := good p hp
         obtain ⟨q1, q2, q3⟩ := good q hq
@@ -330,13 +349,15 @@ theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
       | @map _ _ _ _ qs _ f' mk mv mf =>
       have agk : ∀ p ∈ ps ++ qs, ∀ q ∈ ps ++ qs, Agree O Ps P p.1.1 p.1.2 q.1.1 q.1.2 := by
         have good : ∀ p ∈ ps ++ qs,
-            HasS O Ps F Rep A p.1.1 ∧ sizeOf p.1.1 < N ∧ Lows Ps K Q p.1.1 p.1.2 := by
+            HasS O Ps F Rep A p.1.1 ∧ sizeOf p.1.2 < N ∧ Lows Ps K Q p.1.1 p.1.2 := by
           intro p hp
           rcases List.mem_append.1 hp with h | h
           · have m : MapEntry.MapEntry p.1.1 p.2.1 ∈ mapL ps := List.mem_map.2 ⟨p, h, rfl⟩
-            exact ⟨kx _ _ m, Nat.lt_of_lt_of_le (size_map_key m) (Nat.le_of_lt_succ sa), lk p h⟩
+            have m' : MapEntry.MapEntry p.1.2 p.2.2 ∈ mapR ps := List.mem_map.2 ⟨p, h, rfl⟩
+            exact ⟨kx _ _ m, Nat.lt_of_lt_of_le (size_map_key m') (Nat.le_of_lt_succ sa), lk p h⟩
           · have m : MapEntry.MapEntry p.1.1 p.2.1 ∈ mapL qs := List.mem_map.2 ⟨p, h, rfl⟩
-            exact ⟨ky _ _ m, Nat.lt_of_lt_of_le (size_map_key m) (Nat.le_of_lt_succ sb), mk p h⟩
+            have m' : MapEntry.MapEntry p.1.2 p.2.2 ∈ mapR qs := List.mem_map.2 ⟨p, h, rfl⟩
+            exact ⟨ky _ _ m, Nat.lt_of_lt_of_le (size_map_key m') (Nat.le_of_lt_succ sb), mk p h⟩
         intro p hp q hq
         obtain ⟨p1, p2, p3⟩ := good p hp
         obtain ⟨q1, q2, q3⟩ := good q hq
@@ -345,15 +366,17 @@ theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
       let W : Value × Value → Prop := fun w =>
         w = (d, d') ∨ w = (f, f') ∨ ∃ p ∈ ps ++ qs, w = p.2
       have agv : ∀ v w, W v → W w → Agree O Ps P v.1 v.2 w.1 w.2 := by
-        have good : ∀ w, W w → HasS O Ps F Rep B w.1 ∧ sizeOf w.1 < N ∧ Lows Ps K Q w.1 w.2 := by
+        have good : ∀ w, W w → HasS O Ps F Rep B w.1 ∧ sizeOf w.2 < N ∧ Lows Ps K Q w.1 w.2 := by
           rintro w (rfl | rfl | ⟨p, hp, rfl⟩)
           · exact ⟨h1, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sa), ld⟩
           · exact ⟨h2, Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sb), mf⟩
           rcases List.mem_append.1 hp with h | h
           · have m : MapEntry.MapEntry p.1.1 p.2.1 ∈ mapL ps := List.mem_map.2 ⟨p, h, rfl⟩
-            exact ⟨wx _ _ m, Nat.lt_of_lt_of_le (size_map_val m) (Nat.le_of_lt_succ sa), lv p h⟩
+            have m' : MapEntry.MapEntry p.1.2 p.2.2 ∈ mapR ps := List.mem_map.2 ⟨p, h, rfl⟩
+            exact ⟨wx _ _ m, Nat.lt_of_lt_of_le (size_map_val m') (Nat.le_of_lt_succ sa), lv p h⟩
           · have m : MapEntry.MapEntry p.1.1 p.2.1 ∈ mapL qs := List.mem_map.2 ⟨p, h, rfl⟩
-            exact ⟨wy _ _ m, Nat.lt_of_lt_of_le (size_map_val m) (Nat.le_of_lt_succ sb), mv p h⟩
+            have m' : MapEntry.MapEntry p.1.2 p.2.2 ∈ mapR qs := List.mem_map.2 ⟨p, h, rfl⟩
+            exact ⟨wy _ _ m, Nat.lt_of_lt_of_le (size_map_val m') (Nat.le_of_lt_succ sb), mv p h⟩
         intro v w hv hw
         obtain ⟨p1, p2, p3⟩ := good v hv
         obtain ⟨q1, q2, q3⟩ := good w hw
@@ -433,8 +456,8 @@ theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
           fun r hr => by
             obtain ⟨S, s1, s2⟩ := zip_shape hx hy hxs hys r hr
             have m := List.of_mem_zip (a := r.1) (b := r.2) hr
-            exact ih S _ _ _ _ (Nat.lt_of_lt_of_le (size_adt (mem_fst m.1)) (Nat.le_of_lt_succ sa))
-              (Nat.lt_of_lt_of_le (size_adt (mem_fst m.2)) (Nat.le_of_lt_succ sb)) s1 s2
+            exact ih S _ _ _ _ (Nat.lt_of_lt_of_le (size_adt (mem_snd m.1)) (Nat.le_of_lt_succ sa))
+              (Nat.lt_of_lt_of_le (size_adt (mem_snd m.2)) (Nat.le_of_lt_succ sb)) s1 s2
               (lp _ m.1) (lq _ m.2)
         exact ⟨r, by simpa only [Veq, ve_adt_none hO he1, ite_true] using h1,
           by simpa only [Veq, ve_adt_none hO (hne _), ite_true] using h2⟩
@@ -449,7 +472,16 @@ theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
       | adt hs2 he2 _ _ _ =>
         have := (sort_equality_same hs1 hs2).trans he2; rw [he1] at this; cases this
       | @quot _ d g _ y hs2 he2 hy =>
-      exact hQ s tps _ _ _ _ hA hB qa (lb.quot_inv rfl he2)
+      exact hQ s tps _ _ _ _ sa sb hA hB qa (lb.quot_inv rfl he2)
+
+/-- The lowering of the values of a shape keeps their comparison, where that of the values of
+quotients does. -/
+theorem lows_veq (hO : O.SoundRest) (hne : ∀ c, sort_equality P c = none)
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hQ : KeepsEq O Ps P F Rep Q)
+    {T : Shape} {a a' b b' : Value} (ha : HasS O Ps F Rep T a) (hb : HasS O Ps F Rep T b)
+    (la : Lows Ps K Q a a') (lb : Lows Ps K Q b b') : Agree O Ps P a a' b b' :=
+  lows_veq_below hO hne hK (sizeOf a' + sizeOf b' + 1) (hQ.below _) T a a' b b' (by omega) (by omega)
+    ha hb la lb
 
 /-- What a comparison of the source gives at some fuel, that of the lowered values gives with
 enough fuel. -/
@@ -458,8 +490,7 @@ theorem lows_value_eq (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
     {T : Shape} {a a' b b' : Value} (ha : HasS O Ps F Rep T a) (hb : HasS O Ps F Rep T b)
     (la : Lows Ps K Q a a') (lb : Lows Ps K Q b b') {n : Int} {r : Bool}
     (h : O.value_eq Ps n a b = .Ok r) : ∀ m, O.value_eq P m a' b' = .Ok r := by
-  obtain ⟨r', h1, h2⟩ := lows_veq hO.toSoundRest hne hK hQ (sizeOf a + sizeOf b + 1) T a a' b b'
-    (by omega) (by omega) ha hb la lb
+  obtain ⟨r', h1, h2⟩ := lows_veq hO.toSoundRest hne hK hQ ha hb la lb
   cases veq_unique ((veq_iff hO).2 ⟨n, h⟩) h1
   obtain ⟨k, hk⟩ := h2.at
   intro m
