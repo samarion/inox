@@ -4021,7 +4021,8 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the input, even where the matching pairs its applications with those of the function that
   -- applies its witness: that function applies the code of the witness (`wa`)
   let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
-  let L := { L with ψ }
+  let ψr := L.ψr.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
+  let L := { L with ψ, ψr }
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared
   -- with them through the graphs of their variables of the query

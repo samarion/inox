@@ -2,7 +2,7 @@
 import Inox.LamBodies
 import Inox.Joined.LamBeta
 import Inox.Joined.LamTR
-import Inox.Joined.Read
+import Inox.Joined.Names
 
 /-!
 # The bodies of lambdas that Inox simplified

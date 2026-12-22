@@ -1972,8 +1972,15 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let defined := defined.map (·.filterMap fun (v, m) => match m with
       | .expr [.atom h, _, _] => if h == nestedIn then (known.lookup v).map (v, ·) else some (v, m)
       | _ => some (v, m))
+  -- the lambdas capture parameters of the lambdas around them, which nothing else may declare
+  let names : Std.HashSet String := Std.HashSet.ofList
+    ((declarations checked ++ checked.templateScript).flatMap fun c => (declaredNames c).getD [])
+  let params := (lams.flatMap (·.2)).foldl (init := []) fun acc (x, s) =>
+    if names.contains x || acc.any (·.1 == x) then acc else acc ++ [(x, s)]
   some { checked with
     lambdaDecls := decls
+    templateScript := checked.templateScript ++
+      params.map fun (x, s) => Sexp.expr [.atom "declare-fun", .atom x, .expr [], s]
     liftSources := checked.lambdaSources.flatMap fun
       | .expr [.atom "=", c, _] => liftEquations lams known' c
       | _ => []

@@ -58,7 +58,9 @@ def lamIsB (p : Paths) (D : List Data) (S : List Sig) (prem u : SmtTerm) (q : La
     (termEqIn (p.under prem) u q.code || p.defs.contains (u, q.code))
 
 /-- The unfolding `(= lhs rhs)` under `prem` of an application `lhs` of the lambda of `q`: `rhs`
-is the body with the terms of its constants in place, or a constant that a definition makes it. -/
+is the body with the terms of its constants in place, or a constant that a definition makes it, or the
+same as the body once the definitions of constants, such as those of the lets around the lambda, are in
+place in both. -/
 def lamUnfoldAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (prem lhs rhs : SmtTerm) (q : LamCode) : Bool :=
   match smtArgs lhs with
@@ -66,7 +68,8 @@ def lamUnfoldAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S 
     decide (lhs = spine (q.head D) (u :: us)) && lamIsB p D S prem u q &&
       paramsB q.eq.params (q.code :: us) && noBinder (q.bodyT D S) &&
       (decide (rhs = substSmt (q.subst D us) (q.bodyT D S)) ||
-        p.defs.contains (rhs, substSmt (q.subst D us) (q.bodyT D S))) &&
+        p.defs.contains (rhs, substSmt (q.subst D us) (q.bodyT D S)) ||
+        decide (p.norm rhs = p.norm (substSmt (q.subst D us) (q.bodyT D S)))) &&
       (reachedIn p J prem (q.call D (q.code :: us)) || reachedIn p J prem lhs)
   | [] => false
 
@@ -391,8 +394,12 @@ theorem lamUnfoldAt_sound (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D
   have hl : __smtx_model_eval M lhs = trV D a := by
     rw [← h1, hlhs, LamCode.call, LamCode.head, eval_spine _ _ _ rfl, eval_spine _ _ _ rfl]
     simp only [List.map_cons, hu]
-  rcases hrhs with rfl | hdef
+  rcases hrhs with (rfl | hdef) | hn
   · exact eval_eq_of_eq (hl.trans h2.symm)
+  rotate_left
+  · have := congrArg (__smtx_model_eval M) hn
+    rw [eval_norm hctx C.hty, eval_norm hctx C.hty] at this
+    exact eval_eq_of_eq (hl.trans (this.trans h2).symm)
   · have hd := hctx.defs _ (List.contains_iff_mem.mp hdef)
     have := eval_eq_true_eq hd (by rw [LamCode.bodyT, h2]; exact trV_ne_regLanV D a)
     exact eval_eq_of_eq (hl.trans (this.trans h2).symm)
