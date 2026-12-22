@@ -83,7 +83,7 @@ theorem has_of_parts {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
 /-- The variables `ids` of the kinds `ks` are lowered to themselves. -/
 theorem lowers_vars {S : LSig} {Γ : Id → Option (Expr × LK)} : ∀ {ids : List Id} {ks : List LK},
     List.Forall₂ (fun x k => Γ x = some (.Variable x, k)) ids ks →
-      Lowers S [] Γ (.Tuple (ids.map .Variable)) (.Tuple (ids.map .Variable)) (.tuple ks)
+      Lowers S Γ (.Tuple (ids.map .Variable)) (.Tuple (ids.map .Variable)) (.tuple ks)
   | [], [], .nil => .tupleNil
   | _ :: _, _ :: _, .cons h hs => .tupleCons (.var h) (lowers_vars hs)
 
@@ -188,7 +188,7 @@ theorem call_of_app (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
       exact ⟨rfl, (hdol z (List.of_mem_zip (Inox.Lowered.mem_of_lookup hk1)).1).2⟩
   have hap : ((L.accepted R r).sig R).apps g = some (ks, k) := by
     rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hk
-  have hlow : Lowers (((L.accepted R r).sig R).at []) [] Γ e e' (propK e) := by
+  have hlow : Lowers (((L.accepted R r).sig R).at []) Γ e e' (propK e) := by
     refine .letLet (ka := k) (fun z y kz hz => ?_) (.app (.var (by simp [Γ])) hap
       (lowers_vars (forall2_imp_mem (lookup_zip_kinds hnd hidl) fun x k' hx h => ?_)))
       (.weaken (.bool true) (by simp [e, propK, Inox.FMono.propForm]; rfl))
