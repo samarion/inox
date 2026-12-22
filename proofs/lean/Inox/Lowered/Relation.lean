@@ -1667,7 +1667,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hf : S.fields f = some f') (hk : S.fieldKinds f = some (s, k)) (hp : k.plain = true)
       (he : Lowers S Γ e e' (.data s)) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') k
   /-- Values of an uninterpreted sort are equal where their wrappers are. -/
-  | eqWrap {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {c : Id}
+  | eqWrap {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {c : Id × Id}
       (ha : Lowers S Γ a a' (.wrap c)) (hb : Lowers S Γ b b' (.wrap c)) :
       Lowers S Γ (.Equals a b) (.Equals a' b') .prim
   /-- Values of a datatype whose equality is kept are equal where what they are lowered to

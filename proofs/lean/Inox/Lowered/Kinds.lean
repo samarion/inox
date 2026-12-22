@@ -254,15 +254,15 @@ def PK.ofV : PK → Value → Prop
   | .str, v => ∃ xs, v = .StringV xs
 
 /-- The kinds of the elements of sets and of the keys and the values of maps: primitive values,
-values of an uninterpreted sort of the input, which are integers lowered to the
-construction of the constructor `c` of a datatype that wraps them, or values of the datatype
+values of an uninterpreted sort of the input, which are those of the type parameter `w.1`,
+lowered to the construction of the constructor `w.2` of a datatype that wraps their integers, or values of the datatype
 `s`, lowered as values of datatypes are. The equality of the semantics compares those of a kind
 as it compares what they are lowered to (`vh_eq`), where the equality of the datatype is kept
 (`EK.ok`). -/
 inductive EK where
   /-- primitive values of the kind `p`, which are lowered to themselves -/
   | prim (p : PK)
-  | wrap (c : Id)
+  | wrap (w : Id × Id)
   | data (s : Id)
   /-- sets of elements of the kind `e` -/
   | set (e : EK)
@@ -616,8 +616,8 @@ def FpFn.graph : FpFn → List Value → Result Value
 primitive values, whose equality is that of the values whatever the program, any value,
 tuples, of the arguments of calls, values of the datatype `s`, whose fields are of their
 kinds, codes of the function values whose applications call `g`, values of an
-uninterpreted sort of the input, which are integers lowered to the construction of the
-constructor `c` of a datatype that wraps them, and sets and maps of elements of the kinds of
+uninterpreted sort of the input, which are those of the type parameter `w.1`, lowered to the
+construction of the constructor `w.2` of a datatype that wraps their integers, and sets and maps of elements of the kinds of
 `EK`. -/
 inductive LK where
   | int
@@ -626,7 +626,7 @@ inductive LK where
   | tuple (ks : List LK)
   | data (s : Id)
   | code (g : Id)
-  | wrap (c : Id)
+  | wrap (w : Id × Id)
   /-- the Booleans -/
   | bool
   /-- sets of elements of the kind `e` -/
@@ -896,7 +896,7 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | data {s c : Id} {tps : List Ty} {ks : List LK} {vs : List Value} (hc : T c = some (s, tps, ks))
       (h : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.data s) (.ADTV c tps vs)
   | code {g : Id} {v : Value} (h : Cd g v) : Has T Cd (.code g) v
-  | wrap {c : Id} (i : Int) : Has T Cd (.wrap c) (.IntV i)
+  | wrap {w : Id × Id} (i : Int) : Has T Cd (.wrap w) (.GenericV w.1 i)
   | bool (b : Bool) : Has T Cd .bool (.BoolV b)
   /-- a set of elements of the kind `e`, of a stored type of their type and of distinct elements
   where they are primitive (`EK.StoredOk`, `EK.Distinct`) -/
@@ -1304,7 +1304,7 @@ abbrev HE (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → 
 /-- The value `v` of the input of the kind `e` is lowered to `v'`. -/
 def VE (K : Id → Option Id) (C : Codes) : EK → Value → Value → Prop
   | .prim p, v, v' => p.ofV v ∧ v' = v
-  | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
+  | .wrap w, v, v' => ∃ i tps, v = .GenericV w.1 i ∧ v' = .ADTV w.2 tps [.IntV i]
   | .data _, v, v' => VR K C v v'
   | .set e, .SetV _ xs, .SetV _ xs' => Pm (VE K C e) xs xs'
   | .set _, _, _ => False
@@ -1426,7 +1426,7 @@ def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
   | .any, v, v' => VR K C v v'
   | .data s, v, v' => bif CT.plain then VR K C v v' else VR K C v v' ∧ DF CT (.data s) v v'
   | .code h, v, v' => bif CT.plain then VR K C v v' else VR K C v v' ∧ DF CT (.code h) v v'
-  | .wrap c, v, v' => ∃ i tps, v = .IntV i ∧ v' = .ADTV c tps [.IntV i]
+  | .wrap w, v, v' => ∃ i tps, v = .GenericV w.1 i ∧ v' = .ADTV w.2 tps [.IntV i]
   | .bool, v, v' => VR K C v v'
   | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs' CT
   | .tuple _, _, _ => False
@@ -2429,7 +2429,7 @@ def tyElemOf (S : LSig) : Ty → Option EK
   | .RealType => some (.prim .real)
   | .BVType s w => some (.prim (.bv s w))
   | .StringType => some (.prim .str)
-  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap c
+  | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap (a, c)
   | .ADTType s _ => if S.eqSorts s then some (.data s) else none
   | .SetType A => (tyElemOf S A).map .set
   | .RefinementType _ U _ => tyElemOf S U
@@ -2470,7 +2470,7 @@ def foldArm (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : EK → Expr → 
 /-- The wrapper of the values of an uninterpreted sort that `e` has, where it is a variable of
 that sort, an application of a function value of a result of that sort, or the value of a key
 in a map of values of that sort. -/
-def wrapOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
+def wrapOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option (Id × Id)
   | .Variable x => match Γ x with
     | some (_, .wrap c) => some c
     | _ => none

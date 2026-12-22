@@ -38,6 +38,7 @@ object Semantics {
   final case class BVV(signed: Boolean, width: BigInt, bits: BigInt) extends Value
   final case class FPV(exponent: BigInt, significand: BigInt, bits: BigInt) extends Value
   final case class RoundingModeV(mode: RoundingMode) extends Value
+  final case class GenericV(tp: Id, id: BigInt) extends Value
   final case class TupleV(elems: List[Value]) extends Value
   final case class ClosureV(params: List[Param], body: Expr, env: Env) extends Value
   final case class SetV(base: Type, elems: List[Value]) extends Value
@@ -1551,6 +1552,11 @@ object Semantics {
       case RoundingModeV(_) =>
         ((b) match {
           case RoundingModeV(_) => Ok((a == b))
+          case _ => Stuck()
+        })
+      case GenericV(_, _) =>
+        ((b) match {
+          case GenericV(_, _) => Ok((a == b))
           case _ => Stuck()
         })
       case TupleV(xs) =>
@@ -3460,6 +3466,7 @@ object Semantics {
         case RealV(_, _) => true
         case BVV(_, _, _) => true
         case StringV(_) => true
+        case GenericV(_, _) => true
         case _ => false
       })
 
@@ -4480,6 +4487,8 @@ object Semantics {
         Some(FPType(ex, m))
       case RoundingModeV(_) =>
         Some(RoundingModeType())
+      case GenericV(x, _) =>
+        Some(TypeParameter(x))
       case TupleV(xs) =>
         map_tuple_type(value_types(v_P, gt, xs))
       case ClosureV(ps, b, env) =>
@@ -4573,8 +4582,8 @@ object Semantics {
             case RoundingModeV(_) => true
             case _ => false
           })
-        case TypeParameter(_) => ((v) match {
-            case IntV(_) => true
+        case TypeParameter(x) => ((v) match {
+            case GenericV(y, _) => (x == y)
             case _ => false
           })
         case BVType(sg, w) => ((v) match {
@@ -4615,7 +4624,7 @@ object Semantics {
             case _ => false
           })
         case BagType(u) => ((v) match {
-            case BagV(_, xs) => bag_check(v_P, gt, u, xs)
+            case BagV(bt, xs) => ((erase(bt) == erase(u)) && bag_check(v_P, gt, u, xs))
             case _ => false
           })
         case MapType(k, w) => ((v) match {
@@ -5976,6 +5985,8 @@ object Semantics {
       case FPV(_, _, _) =>
         (v == w)
       case RoundingModeV(_) =>
+        (v == w)
+      case GenericV(_, _) =>
         (v == w)
       case TupleV(vs) =>
         ((w) match {

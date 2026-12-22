@@ -261,7 +261,7 @@ How the input is read:
   read is refused, where reading the sort without it would state the theorem of another
   input.
 - **Uninterpreted sorts.** The sorts that no definition declares are read as
-  type parameters, whose values are the integers.
+  type parameters, whose values are their own, one for each integer.
 - **Floating-point numbers** are read as Inox prints them. A literal
   `(fp #bS #bE #bM)` is the `FPLiteral` of its bits. `(_ to_fp e s)` with a
   rounding mode is an `FPCast`, as is `(_ to_fp_unsigned e s)`, whose operand
@@ -1387,6 +1387,12 @@ The function values that other function values return have such a type where the
 them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the graphs whose
 function values are typed are the largest set of graphs that this holds of (`Link.typedGs`), so that
 function values may return and take each other's.
+
+In general, the values that `admissible` admits at a type are exactly the values of type-checked
+closures at the type without refinements (`admissible_iff_tcv`,
+[`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and in programs of
+total functions too. The values of an unbound type parameter carry the parameter (`GenericV`), so a
+closure may capture them, as `(y: T) => x == y` does.
 
 The converse, that a term is of a type, comes from the same types
 (`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the

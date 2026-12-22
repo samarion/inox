@@ -56,7 +56,7 @@ def dataParam (W : Id → Option (Id × Id)) (M : List (Id × List Ty × Id)) (x
   | .ADTType s Ts =>
     (M.find? fun (a, ts, _) => tyEq 100 (.ADTType a ts) (.ADTType s Ts)).map
       fun (_, _, s') => (.Param x (.ADTType s' []), .data s)
-  | .TypeParameter a => (W a).map fun (c, s') => (.Param x (.ADTType s' []), .wrap c)
+  | .TypeParameter a => (W a).map fun (c, s') => (.Param x (.ADTType s' []), .wrap (a, c))
   | _ => none
 
 /-- `dataParam` of each parameter. -/

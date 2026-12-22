@@ -146,7 +146,7 @@ private theorem noExt_ext_wf_aux (O : Oracle) {P : Program} (hNE : NoExt P) :
           exact ih (sizeOf x + sizeOf y) (by omega) x y (Nat.le_refl _)
         | _ => wf_leaf
     | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-    | FPV _ _ _ | RoundingModeV _ | BagV _ _ | MapV _ _ _ _ | PropV _ _ =>
+    | FPV _ _ _ | RoundingModeV _ | GenericV _ _ | BagV _ _ | MapV _ _ _ _ | PropV _ _ =>
       wf_leaf
 
 /-- Under `NoExt P`, every extensional equality question `.ext_equal P a b` is well-founded. -/
@@ -316,7 +316,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
           simp [Oracle.rhsWith]
         · cases b with
           | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-          | FPV _ _ _ | RoundingModeV _ =>
+          | FPV _ _ _ | RoundingModeV _ | GenericV _ _ =>
             obtain rfl := ev_scalar_eq' rfl hb
             simp only [Oracle.rhsWith]
           | TupleV _ =>
@@ -350,7 +350,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
           hxs' hys'
       · cases b with
         | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-        | FPV _ _ _ | RoundingModeV _ =>
+        | FPV _ _ _ | RoundingModeV _ | GenericV _ _ =>
           obtain rfl := ev_scalar_eq' rfl hb
           simp only [Oracle.rhsWith]
         | TupleV ys => exact absurd ⟨ys, rfl⟩ htb
@@ -390,7 +390,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
             hxs' hys'
         · cases b with
           | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-          | FPV _ _ _ | RoundingModeV _ =>
+          | FPV _ _ _ | RoundingModeV _ | GenericV _ _ =>
             obtain rfl := ev_scalar_eq' rfl hb
             simp only [Oracle.rhsWith, hse]
           | TupleV _ =>
@@ -414,7 +414,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
             cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _⟩ := hb
             simp only [Oracle.rhsWith, hse]
     | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-    | FPV _ _ _ | RoundingModeV _ =>
+    | FPV _ _ _ | RoundingModeV _ | GenericV _ _ =>
       obtain rfl := ev_scalar_eq' rfl ha
       simp only [Oracle.rhsWith, decide_eq_decide, decide_eq_true_eq, hvalEq]
     | SetV t xs =>

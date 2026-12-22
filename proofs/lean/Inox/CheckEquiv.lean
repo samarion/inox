@@ -1134,8 +1134,10 @@ theorem ev_ve_k : ∀ n v w, sizeOf v < n → EV v w → CVE O P gt v w
       simp only [Value.BagV.sizeOf_spec] at hs
       have hr := bag_rel IH xs ys (by omega) hvs
       refine ⟨by simp only [value_type, he], vc_lift fun t hnr => ?_⟩
-      cases t <;> simp only [value_checks] <;> (try simp only [hr]) <;> (try simp [base_value])
-      exact absurd rfl (hnr _ _ _)
+      cases t with
+      | BagType _ => simp only [value_checks, hr]; rw [he]
+      | RefinementType _ _ _ => exact absurd rfl (hnr _ _ _)
+      | _ => simp [value_checks, base_value]
     · intro k t k2 t2 xs ys d e hk ht hvs hd hs
       simp only [Value.MapV.sizeOf_spec] at hs
       have hr := map_rel IH xs ys (by omega) hvs

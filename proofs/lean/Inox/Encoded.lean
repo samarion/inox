@@ -102,7 +102,7 @@ end
 in any program. -/
 def IsPrim : Value → Bool
   | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ => true
+  | .RoundingModeV _ | .GenericV _ _ => true
   | _ => false
 
 mutual
@@ -2290,26 +2290,15 @@ theorem ht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ts : 
     (h : O.have_types Q env vs ts = true) : vs.length = ts.length :=
   Inox.Typing.have_types_length hO vs ts h
 
-/-- A value of a simple type, and a literal of it. -/
+/-- A value of a simple type. -/
 def valOf : Ty → Value
   | .BooleanType => .BoolV true
+  | .TypeParameter x => .GenericV x 0
   | _ => .IntV 0
-
-def litOf : Ty → Expr
-  | .BooleanType => .BooleanLiteral true
-  | _ => .IntegerLiteral 0
 
 theorem valOf_typed (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : SimpleTy T0) :
     O.has_type Q (.Env [] []) (valOf T0) T0 = true := by
   cases T0 <;> simp [SimpleTy] at hs <;> (rw [hO.has_type] <;> try ewf) <;> simp [valOf, env_types, lookup_type]
-
-theorem litOf_eval (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
-    eval O Q true fuel env (litOf T) = .Ok (valOf T) := by
-  cases T <;> simp [litOf, valOf, eval]
-
-theorem litOf_eval_with (qa : Question → Bool) (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
-    eval_with O qa Q true fuel env (litOf T) = .Ok (valOf T) := by
-  cases T <;> simp [litOf, valOf, eval_with]
 
 theorem param_types_map : ∀ (ts : List Ty), param_types (ts.map (Param.Param "_")) = ts
   | [] => by simp [param_types]

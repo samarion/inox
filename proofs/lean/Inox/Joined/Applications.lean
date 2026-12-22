@@ -4468,6 +4468,27 @@ theorem fp_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
     List.find?_eq_none.mpr fun q hq he => hcs q hq (by simpa using he), hl, hf]
   rfl
 
+/-- The context of the captured variables `as` has the types of the variables that a lambda of
+`lamClosedIn` captures, where the environment has their values. -/
+theorem ctxBound_captured {ps : List Param} {b : Expr} {as : List (Id × Id)} {f : Id × Id → Ty}
+    {vs : List Binding} (hsc : lamClosedIn (as.map Prod.fst) ps b = true)
+    (h : ∀ p ∈ as, ∃ a, lookup_var vs p.1 = .Ok a) :
+    CtxBound (as.map fun p => (p.1, f p)) vs (.Lambda ps b) := by
+  intro x hx
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_closedIn hsc hx)
+  refine ⟨fun _ => h p hp, fun _ => ?_⟩
+  clear h hsc hx
+  induction as with
+  | nil => cases hp
+  | cons q as ih =>
+    simp only [List.map_cons, ibVarTy]
+    split
+    · rfl
+    · next hne =>
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact absurd rfl hne
+      · exact ih hp
+
 /-- The closures of a lambda that type checks (`lamTyped`) are function values of its type, where
 the variables that it captures have values of their types, whatever these and those of its
 parameters and body are. -/
@@ -4476,13 +4497,13 @@ theorem lamTyped_clo {O : Oracle} {R : InputRead}
     {gt : List Instance} (hsc : lamClosedIn X ps b = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (htyp : lamTyped R Γ ps b U gt = true) (hgt : instances_ok R.program gt gt = true)
-    {vs : List Binding}
+    {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
     (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O R.program (erase T) a)
     (tys : List TypeBinding) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) := by
   refine ⟨rfl, ?_⟩
   have := tcv_lam (P := R.program) (gtOk_of_instances_ok hgt) hsc (lamTyped_eq htyp) (vs := vs)
-    (fun x T a hx ha => by
+    (fun x hx => by rw [ibVarTy_erase, Option.isSome_map]; exact hbd x hx) (fun x T a hx ha => by
       rw [ibVarTy_erase, Option.map_eq_some_iff] at hx
       obtain ⟨T0, hx, rfl⟩ := hx
       rw [erase_erase]
@@ -5490,6 +5511,29 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
     | (simp [kindVTy, kindVTyOf] at hT; done)
     | cases hT; exact .base (by simp_all [erase, baseV, value_in_range])
 
+/-- The variables of `opCtx` have values. -/
+theorem opCtx_bound {O : Oracle} {R : InputRead} {L : Link}
+    {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
+    {vars : List Binding} {env' : Env} {CT : DCodes}
+    (hE : EnvOk G O P (L.sig R).ctors C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)
+    {Δ : Id → Option Ty} (hΔ : DeclV O R.program Δ vars) {e : Expr}
+    (h : ∀ x ∈ fvE e, (ibVarTy (opCtx R L Γ Δ e) x).isSome = true) :
+    CtxBound (opCtx R L Γ Δ e) vars e := by
+  refine fun x hx => ⟨fun hs => ?_, fun _ => h x (fvE_sound _ hx)⟩
+  obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hs
+  obtain ⟨p, hp, rfl⟩ := ibVarTy_mem hT
+  simp only [opCtx, List.mem_filterMap, Option.map_eq_some_iff] at hp
+  obtain ⟨y, -, U, hU, rfl⟩ := hp
+  cases hk : (Γ y).bind fun p => kindVTy R L p.2 with
+  | none =>
+    rw [hk] at hU
+    obtain ⟨T, hT, -⟩ := Option.map_eq_some_iff.mp (show (Δ y).map erase = some U from hU)
+    exact (hΔ y T hT).imp fun _ h => h.1
+  | some V =>
+    obtain ⟨⟨z, k⟩, hΓ, -⟩ := Option.bind_eq_some_iff.mp hk
+    obtain ⟨u, hu, -⟩ := hE _ _ _ hΓ
+    exact ⟨u, by simpa only [env_vars] using hu⟩
+
 /-- The variables of an operand have values of `TCV` at the types of `opCtx`. -/
 theorem opCtx_val {O : Oracle} {R : InputRead} {L : Link}
     {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
@@ -5517,7 +5561,10 @@ theorem opCtx_val {O : Oracle} {R : InputRead} {L : Link}
     rw [hk] at hU
     obtain ⟨T, hT, rfl⟩ := Option.map_eq_some_iff.mp (show (Δ y).map erase = some U from hU)
     rw [erase_erase]
-    exact hΔ y T a hT ha
+    obtain ⟨u, hu, ht⟩ := hΔ y T hT
+    rw [ha] at hu
+    cases hu
+    exact ht
   | some V =>
     rw [hk] at hU
     obtain rfl : V = U := Option.some.inj hU
@@ -5640,14 +5687,15 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     {Δ : Id → Option Ty} (hΔ : DeclV O R.program Δ vars)
     {a : Expr} {U : Ty} (h : opTyped R L Γ Δ a U = true) {f : Int} {v : Value}
     (hv : feval noGraph O R.program f (.Env [] vars) a = .Ok v) : TCV O R.program (erase U) v := by
-  unfold opTyped at h
+  simp only [opTyped, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hfv, h⟩ := h
   split at h
   · next T hT =>
     have := (ebeq_iff_r (erase_erase _)).mp h
     have hv' := Inox.Truth.feval_sound_guarded hO hTW hv
     rw [← Inox.Semantics.eval_with_answer] at hv'
     have := eval_with_tcv hO O.answer (gtOk_of_instances_ok (lamGt_ok R a)) hT
-      (opCtx_val hE hΔ a) (tys := []) tyAgree_nil hv'
+      (opCtx_val hE hΔ a) (opCtx_bound hE hΔ hfv) (tys := []) tyAgree_nil hv'
     simp_all [erase_erase]
   · cases h
 
@@ -9717,10 +9765,11 @@ private theorem noInput_env {O : Oracle} (hO : O.Sound) {R : InputRead}
       rw [lowerQ_none hsk] at hgv
       have hl := hl' y0 (List.mem_map.mpr ⟨y1, hy1, hy⟩)
       cases T <;> simp [wrapTy] at hw
+      obtain ⟨c, hw, rfl⟩ := hw
       rw [tdWrap_of_ne (fun _ h => by cases h)] at hgv
       cases hv2 with
       | tparam _ i =>
-        simp only [lowerIn, wrapTy, hw] at hgv
+        simp only [lowerIn, wrapTy, hw, Option.map_some] at hgv
         refine ⟨_, hv1, .wrap i, _, ⟨i, [], rfl, rfl⟩, fun _ _ => ?_⟩
         simp only [fevalA, env_vars, hl, hgv]
      · next hw =>
@@ -9967,12 +10016,13 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
         · next c s hw hT2 =>
           cases T' <;> simp [wrapTy] at hw
           next a =>
+          obtain ⟨c, hw, rfl⟩ := hw
           have hpT : (isPrimTy (.TypeParameter a) || isDataTy (.TypeParameter a)) = true := rfl
           simp only [not_fun_of_prim hpT, Bool.false_eq_true, ↓reduceIte]
           cases typed_of_not_fun hv hpT with
           | tparam _ i =>
             rw [lowerQ_none rfl]
-            simp only [lowerIn, wrapTy, hw]
+            simp only [lowerIn, wrapTy, hw, Option.map_some]
             rw [hT2]
             exact wrapOk_hasV hT i
         · cases hT
@@ -10197,12 +10247,13 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
         · next c s hw hT2 =>
           cases T' <;> simp [wrapTy] at hw
           next a =>
+          obtain ⟨c, hw, rfl⟩ := hw
           have hpT : (isPrimTy (.TypeParameter a) || isDataTy (.TypeParameter a)) = true := rfl
           simp only [not_fun_of_prim hpT, Bool.false_eq_true, ↓reduceIte]
           cases typed_of_not_fun (hv.imp_left (And.imp_right And.right)) hpT with
           | tparam _ i =>
             rw [lowerQ_none rfl]
-            simp only [lowerIn, wrapTy, hw]
+            simp only [lowerIn, wrapTy, hw, Option.map_some]
             rw [hT2]
             show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
               (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
@@ -11144,7 +11195,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         ((T = .IntegerType ∧ T' = .IntegerType ∧ k0 = .int) ∨
           (T = .BooleanType ∧ T' = .BooleanType ∧ k0 = .prim) ∨
           (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k0 = .data s ∧ (s, Ts, s') ∈ M) ∨
-          ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k0 = .wrap c ∧
+          ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k0 = .wrap (a, c) ∧
             (L.sig R).wraps a = some (c, s')) := by
       rcases dataParam_spec hd with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩ | ⟨s, Ts, s', h1, h2, h3, h4⟩ |
         ⟨a, c, s', h1, h2, h3, h4⟩
@@ -12254,6 +12305,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           simp only [Option.getD_none, List.map_nil] at hib
           obtain ⟨gt, hgt, htyp⟩ := lamBodyB_spec hib
           · have hfp := lamTyped_clo (O := O) hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt (vs := vs)
+              (ctxBound_captured (as := []) (f := fun _ => .IntegerType) hsc (by simp))
               (fun x T a hx => by simp [ibVarTy] at hx) tys
             refine ⟨.fn (codeTy_lam hO hTW (c := c) hT (by simpa [hla] using hsc)
                 (Inox.Lowered.tysEqB_eq hpe) htyp hgt hfp
@@ -12289,7 +12341,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               obtain ⟨w, ⟨hw1, -⟩, hw2⟩ := lookup_zipB hws hnd p hp
               simp only [env_vars] at hw1
               rw [hw1, hw2]
-            have hfp := lamTyped_clo hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt hIB tys
+            have hfp := lamTyped_clo hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt
+              (ctxBound_captured hsc fun p hp => (forall₂_mem hws p hp).imp fun _ h => h.1) hIB tys
             refine ⟨.fn (codeTy_lam hO hTW (c := c) hT (by simpa [hla] using hsc)
                 (Inox.Lowered.tysEqB_eq hpe) htyp hgt hfp
                 (List.mem_append_left _ hmem) fun p hp => by
@@ -12336,6 +12389,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         subst hws0
         simp only [hla, Option.getD_none, List.map_nil, Link.laCtx] at hsc htyp
         have hfp := lamTyped_clo (O := O) hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt (vs := vs)
+              (ctxBound_captured (as := []) (f := fun _ => .IntegerType) hsc (by simp))
               (fun x T a hx => by simp [ibVarTy] at hx) tys
         refine ⟨.code (codeTy_lam hO hTW (c := c) hT (by simpa [hla] using hsc)
             (Inox.Lowered.tysEqB_eq hpe) htyp hgt hfp
@@ -12401,6 +12455,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               · rfl
               · exact (chainCodeT_eq hcl).symm
         have hfp := lamTyped_clo (O := O) hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt (vs := vs)
+          (ctxBound_captured hsc fun p hp => (forall₂_mem hus p hp).imp fun _ h => h)
           (fun x T a hx ha => by
             rcases hrel x T hx with ⟨a1, _, h1, -, h, -⟩ | ⟨h1, -⟩ <;> rw [ha] at h1 <;> cases h1
             exact h) tys

@@ -312,7 +312,7 @@ theorem ofTy_of_valTy {cs : List Constructor} {ss : List ADTSort} (hM : MonoSort
   | .ADTType _ [], .IntV _, _, h | .ADTType _ [], .BoolV _, _, h | .ADTType _ [], .UnitV, _, h
   | .ADTType _ [], .CharV _, _, h | .ADTType _ [], .RealV _ _, _, h
   | .ADTType _ [], .StringV _, _, h | .ADTType _ [], .BVV _ _ _, _, h
-  | .ADTType _ [], .FPV _ _ _, _, h | .ADTType _ [], .RoundingModeV _, _, h
+  | .ADTType _ [], .FPV _ _ _, _, h | .ADTType _ [], .RoundingModeV _, _, h | .ADTType _ [], .GenericV _ _, _, h
   | .ADTType _ [], .TupleV _, _, h | .ADTType _ [], .ClosureV _ _ _, _, h
   | .ADTType _ [], .SetV _ _, _, h | .ADTType _ [], .BagV _ _, _, h
   | .ADTType _ [], .MapV _ _ _ _, _, h | .ADTType _ [], .PropV _ _, _, h => by
