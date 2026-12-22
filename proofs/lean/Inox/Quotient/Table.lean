@@ -242,7 +242,7 @@ def Decls.rules (O : Oracle) : Rules where
   Con c θ := (c, θ) ∈ dc.cons
   Int f θ Ts U := (f, θ, Ts, U) ∈ dc.ints
   Bnd tys _ ps Ts := simpleA (O.resolve_all tys (param_types ps)) = true ∧
-    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data dc.det t = true) ∧
+    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data (inList dc.det) t = true) ∧
       Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
   Cap := ST.Plain
@@ -325,7 +325,7 @@ def Decls.table (σ : List Param) : Table where
     | _ => true
   bnd _ ps :=
     let ts := subst_types σ (param_types ps)
-    if simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data dc.det) then
+    if simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data (inList dc.det)) then
       some (stA dc.E ts) else none
   ext _ := false
   cap := ST.plain

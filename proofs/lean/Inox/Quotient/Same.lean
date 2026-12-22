@@ -1,260 +1,246 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Chosen
+import Inox.Quotient.Ground
+import Inox.Quotient.Stable
 
 /-!
-# Values that can't be told apart are equal where they are compared
+# The discipline doesn't hang on the closures that the oracle admits
 
-`SameV` relates values that hold equal ones at the same places, functions included. On values of
-a shape, which hold no function that is compared, it is the equality of the semantics
-(`sameV_veq`): a program respects the equality of its quotients when it respects `SameV`, and
-two such values are lowered to the same one, up to the equality of the lowered program.
+The rules of a program and the relation of values that the discipline is defined by consult an
+oracle for how types resolve, for the comparison of values, for the results of the equivalences,
+and for which values are representations. Two oracles that agree on these relate the same values
+(`related_same`). In a program whose quotients are of data and whose sorts have no invariant, the
+representations are the same for all the oracles (`typedRep_same`), so some oracle admits exactly
+the closures that obey its own discipline (`exists_exact`), with the laws of the equivalences asked
+of one oracle only.
 -/
 
 namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge
 
+/-- Two oracles that resolve types, compare values and call functions alike, where no assumption is
+consulted. They may answer questions differently. -/
+structure SameData (O O' : Oracle) : Prop extends SameRest O O' where
+  value_eq : O.value_eq = O'.value_eq
+  call : ∀ P, call O P false = call O' P false
+
+theorem SameData.symm {O O' : Oracle} (h : SameData O O') : SameData O' O :=
+  { resolve := h.resolve.symm, resolve_all := h.resolve_all.symm, distinct := h.distinct.symm,
+    value_eq := h.value_eq.symm, call := fun P => (h.call P).symm }
+
+theorem call_admitting (a : Program → Ty → Value → Bool) (P : Program) :
+    call (admitting a) P false = call Oracle.base P false := by
+  rw [admitting, ← QEquiv.call_with_eq, ← call_baseAdmitting a, ← call_with_answer_eq]
+  funext n f tps tenv vs
+  exact call_with_congr' (fun h => Bool.noConfusion h) n f tps tenv vs
+
+theorem distinct_same {O O' : Oracle} (h : O.set_contains = O'.set_contains)
+    (P : Program) (n : Int) :
+    ∀ xs, distinct_values O P n xs = distinct_values O' P n xs
+  | [] => by simp only [distinct_values]
+  | x :: xs => by simp only [distinct_values, h, distinct_same h P n xs]
+
+theorem admitting_same (a a' : Program → Ty → Value → Bool) :
+    SameData (admitting a) (admitting a') :=
+  { resolve := rfl, resolve_all := rfl, value_eq := rfl
+    distinct := by
+      funext P n xs
+      exact distinct_same (O := admitting a) (O' := admitting a') rfl P n xs
+    call := fun P => by rw [call_admitting, call_admitting] }
+
 section
-variable {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+variable {D : Rules} {O O' : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
   {Rep : Id → List Ty → Value → Prop}
 
-theorem listEqB_pairs {e : Value → Value → Bool} : ∀ {ps : List (Value × Value)},
-    (∀ p ∈ ps, e p.1 p.2 = true) → listEqB e (ps.map (·.1)) (ps.map (·.2)) = true
-  | [], _ => rfl
-  | p :: ps, h => by
-    have ih := listEqB_pairs fun q hq => h q (List.mem_cons_of_mem _ hq)
-    simp only [listEqB, List.map_cons, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at ih ⊢
-    exact ⟨h p List.mem_cons_self, ih⟩
+theorem veq_same (h : SameData O O') : Veq O = Veq O' := by
+  funext P a b r; simp only [Veq, h.value_eq]
 
-theorem zip_pairs {ps : List (Value × Value)} {p : Value × Value}
-    (h : p ∈ (ps.map (·.1)).zip (ps.map (·.2))) : p ∈ ps := by
-  induction ps with
-  | nil => cases h
-  | cons q ps ih =>
-    rcases List.mem_cons.1 h with rfl | h
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih h)
+theorem eqB_same (h : SameData O O') : eqB O = eqB O' := by
+  funext P a b; unfold eqB; rw [veq_same h]
 
-/-- The comparison of lists of values, position by position, where each is equal to the other. -/
-theorem values_pairs (hO : O.SoundRest) {ps : List (Value × Value)}
-    (h : ∀ p ∈ ps, Veq O P p.1 p.2 true) :
-    Ev (fun n => O.values_eq P n (ps.map (·.1)) (ps.map (·.2))) true := by
-  have := ev_values_eq hO (P := P) (eqB O P) (xs := ps.map (·.1)) (ys := ps.map (·.2)) (by simp)
-    fun p hp => veq_eqB ⟨_, h p (zip_pairs hp)⟩
-  have e := listEqB_pairs (e := eqB O P) fun p hp => eqB_of_veq (h p hp)
-  simp only [listEqB] at e
-  rwa [e] at this
+theorem hasS_mono (h : SameData O O') {S : Shape} {v : Value} (hs : HasS O P F Rep S v) :
+    HasS O' P F Rep S v := by
+  induction hs with
+  | base h1 => exact .base h1
+  | tuple h1 _ ih => exact .tuple h1 ih
+  | set _ ih => exact .set ih
+  | bag _ h2 ih => exact .bag ih (by rw [← h.value_eq]; exact h2)
+  | map _ _ _ i1 i2 i3 => exact .map i1 i2 i3
+  | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
+  | quot h1 h2 h3 => exact .quot h1 h2 h3
 
-/-- Values of a shape that can't be told apart are equal. -/
-theorem sameV_veq (hO : O.Sound) (hL : Laws O P Rep)
-    (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x → Rep f tps y → SameV O P x y →
-      ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true)) :
-    ∀ {v w : Value}, SameV O P v w → ∀ {T : Shape}, HasS O P F Rep T v → HasS O P F Rep T w →
-      Veq O P v w true := by
-  intro v w h
-  have hR := hO.toSoundRest
-  -- what equal values of a shape compare to
-  have rg : ∀ {S : Shape} {x y z : Value}, HasS O P F Rep S x → HasS O P F Rep S y →
-      HasS O P F Rep S z → Veq O P y z true → eqB O P x y = eqB O P x z := by
-    intro S x y z hx hy hz hyz
-    obtain ⟨r, hr⟩ := veq_total hO hL hx hy
-    rw [eqB_of_veq hr, eqB_of_veq (veq_congr_right hO hL hy hz hx hyz hr)]
-  have tot : ∀ {S : Shape} {x y : Value}, HasS O P F Rep S x → HasS O P F Rep S y →
-      Veq O P x y (eqB O P x y) := fun hx hy => veq_eqB (veq_total hO hL hx hy)
-  have eqOn : ∀ S, EquivOn (HasS O P F Rep S) (eqB O P) := fun S =>
-    equivOn_of fun a b c ha hb hc => tri_of_shape hO hL ha hb hc
+theorem hasS_same (h : SameData O O') : HasS O P F Rep = HasS O' P F Rep := by
+  funext S v; exact propext ⟨hasS_mono h, hasS_mono h.symm⟩
+
+theorem repR_same (h : SameData O O') : RepR O P Rep = RepR O' P Rep := by
+  funext f θ x y; simp only [RepR, h.call]
+
+theorem laws_same (h : SameData O O') (hL : Laws O P Rep) : Laws O' P Rep := by
+  obtain ⟨h1, h2, h3, h4⟩ := hL
+  simp only [h.call] at h1 h2 h3 h4
+  exact ⟨h1, h2, h3, h4⟩
+
+theorem sameTys_same (h : SameRest O O') : SameTys O = SameTys O' := by
+  funext t t'; simp only [SameTys, h.resolve]
+
+theorem rules_same (h : SameRest O O') (dc : Decls) : dc.rules P O = dc.rules P O' := by
+  have e : dc.Has P O = dc.Has P O' := by
+    funext l f t Ts U; simp only [Decls.Has, sameTys_same h]
+  simp only [Decls.rules, e, h.resolve_all]
+
+theorem pos_mono (hV : ∀ c θ xs, Valid O P c θ xs → Valid O' P c θ xs) {v : Value}
+    (h : Pos O P v) : Pos O' P v := by
   induction h with
-  | refl v => intro T hv _; exact veq_refl hO hL hv
-  | eq h => intro T _ _; exact h
-  | @tuple ps hp ih =>
-    intro T hv hw
-    cases hv with
-    | base h => simp [baseKind] at h
-    | tuple l1 h1 =>
-    cases hw with | tuple l2 h2 =>
-    have := values_pairs (P := P) hR fun p hm => by
-      obtain ⟨S, s1, s2⟩ := zip_common l1 l2 h1 h2 p
-        (by rw [List.zip_map']; exact List.mem_map.2 ⟨p, hm, rfl⟩)
-      exact ih p hm s1 s2
-    simpa only [Veq, ve_tuple hR] using this
-  | @adt c tps ps hp ih =>
-    intro T hv hw
-    generalize hx : ps.map (·.1) = xs at hv
-    generalize hy : ps.map (·.2) = ys at hw
-    cases hv with
-    | base h => simp [baseKind] at h
-    | adt s1 e1 f1 l1 h1 =>
-      cases hw with
-      | quot _ e2 _ => rw [e1] at e2; cases e2
-      | adt s2 e2 f2 l2 h2 =>
-        rw [f1] at f2; cases f2
-        subst hx hy
-        have := values_pairs (P := P) hR fun p hm => by
-          obtain ⟨S, s1, s2⟩ := zip_common l1 l2 h1 h2 p
-            (by rw [List.zip_map']; exact List.mem_map.2 ⟨p, hm, rfl⟩)
-          exact ih p hm s1 s2
-        simpa only [Veq, ve_adt_none hR e1, ite_true] using this
-    | quot s1 e1 r1 =>
-      cases hw with
-      | adt _ e2 _ _ _ => rw [e1] at e2; cases e2
-      | quot s2 e2 r2 =>
-        rw [e1] at e2; cases e2
-        cases ps with
-        | nil => cases hx
-        | cons p ps =>
-          simp only [List.map_cons, List.cons.injEq] at hx hy
-          obtain ⟨rfl, -⟩ := hx
-          obtain ⟨rfl, -⟩ := hy
-          exact (veq_quot_true hO e1).2 (hE _ _ _ _ _ e1 r1 r2 (hp p List.mem_cons_self))
-  | @set b ps hp ih =>
-    intro T hv hw
-    cases hv with
-    | base h => simp [baseKind] at h
-    | @set S _ _ h1 =>
-    cases hw with | set h2 =>
-    have c1 := fun p (hm : p ∈ ps) => h1 _ (mem_fst hm)
-    have c2 := fun p (hm : p ∈ ps) => h2 _ (mem_snd hm)
-    have e : setEqB (eqB O P) (ps.map (·.1)) (ps.map (·.1)) =
-        setEqB (eqB O P) (ps.map (·.1)) (ps.map (·.2)) := by
-      have := setEqB_map (e := eqB O P) (e' := eqB O P) (ps := ps.map fun p => (p.1, p.1)) (qs := ps)
-        (fun p hm q hq => by
-          obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hm
-          exact rg (c1 p hp) (c1 q hq) (c2 q hq) (ih q hq (c1 q hq) (c2 q hq)))
-        (fun q hq p hm => by
-          obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hm
-          exact (eqOn S).eucl _ _ _ (c1 q hq) (c2 q hq) (c1 p hp)
-            (eqB_of_veq (ih q hq (c1 q hq) (c2 q hq))))
-      simpa only [List.map_map, Function.comp_def] using this
-    rw [setEqB_refl (eqOn S) h1] at e
-    rw [e]
-    exact veq_set hR (eqB O P) fun x hx y hy =>
-      tot ((List.mem_append.1 hx).elim (h1 x) (h2 x)) ((List.mem_append.1 hy).elim (h1 y) (h2 y))
-  | @bag b ps hp ih =>
-    intro T hv hw
-    cases hv with
-    | base h => simp [baseKind] at h
-    | @bag S _ _ h1 d1 =>
-    cases hw with | bag h2 d2 =>
-    have c1 := fun p (hm : p ∈ ps) => h1 p.1.1 p.2 (List.mem_map.2 ⟨p, hm, rfl⟩)
-    have c2 := fun p (hm : p ∈ ps) => h2 p.1.2 p.2 (List.mem_map.2 ⟨p, hm, rfl⟩)
-    have e : bagEqB (eqB O P) (bagL ps) (bagL ps) = bagEqB (eqB O P) (bagL ps) (bagR ps) := by
-      have g1 : subBagB (eqB O P) (bagL ps) (bagL ps) = subBagB (eqB O P) (bagR ps) (bagL ps) := by
-        have := subBagB_map (e := eqB O P) (e' := eqB O P) (qs := ps)
-          (ps := ps.map fun p => ((p.1.1, p.1.1), p.2)) (fun p hm q hq => by
-            obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hm
-            exact (eqOn S).eucl _ _ _ (c1 q hq) (c2 q hq) (c1 p hp)
-              (eqB_of_veq (ih q hq (c1 q hq) (c2 q hq))))
-        simpa only [bagL, bagR, List.map_map, Function.comp_def] using this
-      have g2 : subBagB (eqB O P) (bagL ps) (bagL ps) = subBagB (eqB O P) (bagL ps) (bagR ps) := by
-        have := subBagB_map (e := eqB O P) (e' := eqB O P)
-          (qs := ps.map fun p => ((p.1.1, p.1.1), p.2)) (ps := ps) (fun p hm q hq => by
-            obtain ⟨q, hp, rfl⟩ := List.mem_map.1 hq
-            exact rg (c1 q hp) (c1 p hm) (c2 p hm) (ih p hm (c1 p hm) (c2 p hm)))
-        simpa only [bagL, bagR, List.map_map, Function.comp_def] using this
-      unfold bagEqB; rw [← g1, ← g2]
-    rw [bagEqB_refl (eqOn S) h1 (bagDistinct_of hO d1)] at e
-    rw [e]
-    refine veq_bag hR (eqB O P) fun x hx y hy => tot (S := S) ?_ ?_
-    · exact (List.mem_append.1 hx).elim (fun h => let ⟨n, hn⟩ := mem_bag_elems' h; h1 x n hn)
-        fun h => let ⟨n, hn⟩ := mem_bag_elems' h; h2 x n hn
-    · exact (List.mem_append.1 hy).elim (fun h => let ⟨n, hn⟩ := mem_bag_elems' h; h1 y n hn)
-        fun h => let ⟨n, hn⟩ := mem_bag_elems' h; h2 y n hn
-  | @map k v ps d d' _ _ _ ihk ihv ihd =>
-    intro T hv hw
-    cases hv with
-    | base h => simp [baseKind] at h
-    | @map A B _ _ _ _ k1 v1 h1 =>
-    cases hw with | map k2 v2 h2 =>
-    have ck1 := fun p (hm : p ∈ ps) => k1 p.1.1 p.2.1 (List.mem_map.2 ⟨p, hm, rfl⟩)
-    have ck2 := fun p (hm : p ∈ ps) => k2 p.1.2 p.2.2 (List.mem_map.2 ⟨p, hm, rfl⟩)
-    have cv1 := fun p (hm : p ∈ ps) => v1 p.1.1 p.2.1 (List.mem_map.2 ⟨p, hm, rfl⟩)
-    have cv2 := fun p (hm : p ∈ ps) => v2 p.1.2 p.2.2 (List.mem_map.2 ⟨p, hm, rfl⟩)
-    have ek := fun p (hm : p ∈ ps) => ihk p hm (ck1 p hm) (ck2 p hm)
-    have ev := fun p (hm : p ∈ ps) => ihv p hm (cv1 p hm) (cv2 p hm)
-    have ed := ihd h1 h2
-    let D : (Value × Value) × (Value × Value) → (Value × Value) × (Value × Value) :=
-      fun p => ((p.1.1, p.1.1), (p.2.1, p.2.1))
-    have mL : mapL (ps.map D) = mapL ps := by simp [mapL, D, Function.comp_def]
-    have mR : mapR (ps.map D) = mapL ps := by simp [mapL, mapR, D, Function.comp_def]
-    have hv : ∀ v w, (v = (d, d) ∨ ∃ p ∈ ps.map D, v = p.2) → (w = (d, d') ∨ ∃ q ∈ ps, w = q.2) →
-        eqB O P v.1 w.1 = eqB O P v.2 w.2 := by
-      have side : ∀ v, (v = (d, d) ∨ ∃ p ∈ ps.map D, v = p.2) → v.2 = v.1 ∧ HasS O P F Rep B v.1 := by
-        rintro v (rfl | ⟨p, hp, rfl⟩)
-        · exact ⟨rfl, h1⟩
-        · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp; exact ⟨rfl, cv1 q hq⟩
-      intro v w h h'
-      obtain ⟨e1, s1⟩ := side v h
-      rw [e1]
-      rcases h' with rfl | ⟨q, hq, rfl⟩
-      · exact rg s1 h1 h2 ed
-      · exact rg s1 (cv1 q hq) (cv2 q hq) (ev q hq)
-    have lk := fun q (hq : q ∈ ps) k (hk : HasS O P F Rep A k) =>
-      (eqOn A).eucl _ _ k (ck1 q hq) (ck2 q hq) hk (eqB_of_veq (ek q hq))
-    have g1 := sameEntriesB_map (e := eqB O P) (e' := eqB O P) (ps := ps.map D) (qs := ps) hv
-      (ks := ps.map D) fun k hk => by
-        obtain ⟨k, hk', rfl⟩ := List.mem_map.1 hk
-        refine ⟨fun p hp => ?_, fun q hq => lk q hq _ (ck1 k hk')⟩
-        obtain ⟨p, -, rfl⟩ := List.mem_map.1 hp; rfl
-    have g2 := sameEntriesB_map (e := eqB O P) (e' := eqB O P) (ps := ps.map D) (qs := ps) hv
-      (ks := ps) fun k hk => by
-        refine ⟨fun p hp => ?_, fun q hq => ?_⟩
-        · obtain ⟨p, hp', rfl⟩ := List.mem_map.1 hp
-          exact rg (ck1 p hp') (ck1 k hk) (ck2 k hk) (ek k hk)
-        · rw [lk q hq _ (ck1 k hk)]
-          exact rg (ck2 q hq) (ck1 k hk) (ck2 k hk) (ek k hk)
-    rw [mL, mR] at g1 g2
-    have e : mapEqB (eqB O P) (mapL ps) d (mapL ps) d = mapEqB (eqB O P) (mapL ps) d (mapR ps) d' := by
-      unfold mapEqB; rw [← g1, ← g2, rg h1 h1 h2 ed]
-    have m1 : MapIn (HasS O P F Rep A) (HasS O P F Rep B) (mapL ps) := fun x v h => ⟨k1 x v h, v1 x v h⟩
-    rw [mapEqB_refl (eqOn A) (eqOn B) m1 h1] at e
-    rw [e]
-    have cv : ∀ a, MapVal (mapL ps ++ mapR ps) d a ∨ MapVal (mapL ps ++ mapR ps) d' a →
-        HasS O P F Rep B a := by
-      rintro a ((rfl | ⟨x, hx⟩) | (rfl | ⟨x, hx⟩))
-      · exact h1
-      · exact (List.mem_append.1 hx).elim (v1 _ _) (v2 _ _)
-      · exact h2
-      · exact (List.mem_append.1 hx).elim (v1 _ _) (v2 _ _)
-    refine veq_map hR (eqB O P) (fun x _ hx y _ hy => tot (S := A) ?_ ?_)
-      fun a b ha hb => tot (S := B) (cv a ha) (cv b hb)
-    · exact (List.mem_append.1 hx).elim (k1 _ _) (k2 _ _)
-    · exact (List.mem_append.1 hy).elim (k1 _ _) (k2 _ _)
-  | @lookups k v k' v' xs ys d d' C _ hx hy _ _ ihd ihg =>
-    intro T hv hw
-    cases hv with
-    | base h => simp [baseKind] at h
-    | @map A B _ _ _ _ k1 v1 h1 =>
-    cases hw with | map k2 v2 h2 =>
-    have m1 : MapIn (HasS O P F Rep A) (HasS O P F Rep B) xs := fun x v h => ⟨k1 x v h, v1 x v h⟩
-    have m2 : MapIn (HasS O P F Rep A) (HasS O P F Rep B) ys := fun x v h => ⟨k2 x v h, v2 x v h⟩
-    have same : ∀ ks : List MapEntry, (∀ x a, MapEntry.MapEntry x a ∈ ks → C x) →
-        sameEntriesB (eqB O P) xs d ys d' ks = true := by
-      intro ks
-      induction ks with
-      | nil => intro _; rfl
-      | cons e ks ih =>
-        obtain ⟨x, a⟩ := e
-        intro h
-        rw [sameEntriesB, ih fun x a m => h x a (List.mem_cons_of_mem _ m), Bool.and_true]
-        exact eqB_of_veq (ihg x (h x a List.mem_cons_self) (mapGetB_in h1 m1) (mapGetB_in h2 m2))
-    have e : mapEqB (eqB O P) xs d ys d' = true := by
-      rw [mapEqB, eqB_of_veq (ihd h1 h2), same xs hx, same ys hy]; rfl
-    rw [← e]
-    have cv : ∀ a, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a → HasS O P F Rep B a := by
-      rintro a ((rfl | ⟨x, hx⟩) | (rfl | ⟨x, hx⟩))
-      · exact h1
-      · exact (List.mem_append.1 hx).elim (v1 _ _) (v2 _ _)
-      · exact h2
-      · exact (List.mem_append.1 hx).elim (v1 _ _) (v2 _ _)
-    refine veq_map hR (eqB O P) (fun x _ hx y _ hy => tot (S := A) ?_ ?_)
-      fun a b ha hb => tot (S := B) (cv a ha) (cv b hb)
-    · exact (List.mem_append.1 hx).elim (k1 _ _) (k2 _ _)
-    · exact (List.mem_append.1 hy).elim (k1 _ _) (k2 _ _)
-  | closure =>
-    intro T hv _
-    cases hv with | base h => simp [baseKind] at h
-  | prop =>
-    intro T hv _
-    cases hv with | base h => simp [baseKind] at h
+  | base h1 => exact .base h1
+  | tuple _ ih => exact .tuple ih
+  | set _ ih => exact .set ih
+  | bag _ h2 ih => exact .bag ih h2
+  | map _ _ _ i1 i2 i3 => exact .map i1 i2 i3
+  | adt h1 _ ih => exact .adt (hV _ _ _ h1) ih
+  | quot h1 => exact .quot h1
+
+/-- The check reads no more of an oracle than how it resolves types. -/
+theorem j_mono (h : O.resolve_all = O'.resolve_all) {tys : List TypeBinding}
+    {Γ : List (Id × ST)} {e : Expr} {T : ST} (hj : J D O P tys Γ e T) : J D O' P tys Γ e T := by
+  have ht : tag O = tag O' := by funext a b; simp only [tag, h]
+  induction hj with
+  | var h1 h2 => exact .var h1 h2
+  | lit h1 => exact .lit h1
+  | err  => exact .err 
+  | let_ _ _ i1 i2 => exact .let_ i1 i2
+  | ite _ _ _ i1 i2 i3 => exact .ite i1 i2 i3
+  | assume _ _ i1 i2 => exact .assume i1 i2
+  | and _ i1 => exact .and i1
+  | or _ i1 => exact .or i1
+  | implies _ _ i1 i2 => exact .implies i1 i2
+  | op1 h1 _ i1 => exact .op1 h1 i1
+  | op2 h1 _ _ i1 i2 => exact .op2 h1 i1 i2
+  | op3 h1 _ _ _ i1 i2 i3 => exact .op3 h1 i1 i2 i3
+  | fma _ _ _ _ i1 i2 i3 i4 => exact .fma i1 i2 i3 i4
+  | eq _ _ i1 i2 => exact .eq i1 i2
+  | tuple h1 _ i1 => exact .tuple h1 i1
+  | proj _ h2 h3 i1 => exact .proj i1 h2 h3
+  | tupS _ i1 => exact .tupS i1
+  | tupU _ i1 => exact .tupU i1
+  | ctor h1 h2 h3 h4 _ h6 h7 i1 =>
+    rw [ht] at *; exact .ctor h1 h2 h3 h4 i1 h6 h7
+  | adtW _ i1 => exact .adtW i1
+  | isCtor _ i1 => exact .isCtor i1
+  | field _ h2 i1 => exact .field i1 h2
+  | adtS _ h2 i1 => exact .adtS i1 h2
+  | adtU _ h2 i1 => exact .adtU i1 h2
+  | abs h1 h2 _ h4 i1 =>
+    rw [ht] at *; exact .abs h1 h2 i1 h4
+  | ctorR h1 h2 _ h4 i1 =>
+    rw [ht] at *; exact .ctorR h1 h2 i1 h4
+  | same _ h2 i1 => exact .same i1 h2
+  | sel _ h2 i1 => exact .sel i1 h2
+  | read h1 _ h3 i1 => exact .read h1 i1 h3
+  | lam h1 h2 _ i1 => exact .lam h1 h2 i1
+  | app _ h2 _ i1 i2 => exact .app i1 h2 i2
+  | call h1 h2 _ i1 => exact .call h1 h2 i1
+  | uninterp h1 h2 _ i1 =>
+    rw [ht] at *; exact .uninterp h1 h2 i1
+  | setLit _ i1 => exact .setLit i1
+  | setAdd _ _ i1 i2 => exact .setAdd i1 i2
+  | setMem _ _ i1 i2 => exact .setMem i1 i2
+  | setSub _ _ i1 i2 => exact .setSub i1 i2
+  | setInter _ _ i1 i2 => exact .setInter i1 i2
+  | setUnion _ _ i1 i2 => exact .setUnion i1 i2
+  | setDiff _ _ i1 i2 => exact .setDiff i1 i2
+  | bagLit _ _ i1 i2 => exact .bagLit i1 i2
+  | bagAdd _ _ i1 i2 => exact .bagAdd i1 i2
+  | bagMul _ _ i1 i2 => exact .bagMul i1 i2
+  | bagInter _ _ i1 i2 => exact .bagInter i1 i2
+  | bagUnion _ _ i1 i2 => exact .bagUnion i1 i2
+  | bagDiff _ _ i1 i2 => exact .bagDiff i1 i2
+  | mapLit _ _ _ i1 i2 i3 => exact .mapLit i1 i2 i3
+  | mapGet _ _ i1 i2 => exact .mapGet i1 i2
+  | mapPut _ _ _ i1 i2 i3 => exact .mapPut i1 i2 i3
+  | mapMerge _ _ _ i1 i2 i3 => exact .mapMerge i1 i2 i3
+  | mapS _ i1 => exact .mapS i1
+  | mapU _ i1 => exact .mapU i1
+  | all T h1 h2 _ i1 => exact .all T h1 h2 i1
+  | any T h1 h2 _ i1 => exact .any T h1 h2 i1
+  | pimp h1 h2 h3 _ _ i1 i2 => exact .pimp h1 h2 h3 i1 i2
+  | pnot h1 h2 _ i1 => exact .pnot h1 h2 i1
+  | peq h1 h2 h3 _ _ i1 i2 => exact .peq h1 h2 h3 i1 i2
+  | pif h1 h2 h3 h4 _ _ _ i1 i2 i3 => exact .pif h1 h2 h3 h4 i1 i2 i3
+  | ext h1 h2 _ _ i1 i2 => exact .ext h1 h2 i1 i2
+  | forall_ h1 h2 h3 h4 _ i1 => exact .forall_ h1 h2 h3 h4 i1
+  | passume h1 _ _ i1 i2 => exact .passume h1 i1 i2
+
+theorem j_same (h : O.resolve_all = O'.resolve_all) : J D O P = J D O' P := by
+  funext tys Γ e T; exact propext ⟨j_mono h, j_mono h.symm⟩
+
+theorem r_mono {Te : List TypeBinding → List TypeBinding → Prop} (h : SameData O O')
+    (hV : Valid O P = Valid O' P) {T : ST} {a b : Value} (hr : R D O P Rep Te T a b) :
+    R D O' P Rep Te T a b := by
+  have hp : Pos O P = Pos O' P := by
+    funext v
+    exact propext ⟨pos_mono fun c θ xs h => hV ▸ h, pos_mono fun c θ xs h => hV ▸ h⟩
+  have hg : ∀ F, Good O P F Rep = Good O' P F Rep := fun F => by
+    funext S v; simp only [Good, hasS_same h, hp]
+  have ha : ∀ F, Alike O P F Rep = Alike O' P F Rep := fun F => by
+    funext S v w; simp only [Alike, hg, veq_same h]
+  induction hr with
+  | sh h1 => exact .sh (ha _ ▸ h1)
+  | tup h1 h2 _ ih => exact .tup h1 h2 ih
+  | adt h1 h2 h3 h4 h5 _ h6 h7 ih => exact .adt h1 h2 h3 h4 h5 ih (hV ▸ h6) (hV ▸ h7)
+  | raw h1 h2 h3 h4 h5 _ ih => exact .raw h1 h2 h3 h4 h5 ih
+  | map l r h1 h2 _ _ _ _ i1 i2 i3 i4 =>
+    exact .map l r (hg _ ▸ h1) (hg _ ▸ h2) i1 i2 i3
+      (by rw [← hasS_same h, ← eqB_same h]; exact i4)
+  | clo Γ τ h1 h2 h3 h4 h5 _ _ i1 i2 =>
+    exact .clo Γ τ h1 (j_mono h.resolve_all h2) h3 h4 h5 i1 i2
+  | prop Γ τ h2 h3 h4 h5 _ _ i1 i2 =>
+    exact .prop Γ τ (j_mono h.resolve_all h2) h3 h4 h5 i1 i2
+  | rep h1 => exact .rep (repR_same h ▸ h1)
+  | both _ _ i1 i2 => exact .both i1 i2
+
+/-- Two oracles that agree on the values and on which satisfy their invariants relate the same
+values. -/
+theorem related_same {Te : List TypeBinding → List TypeBinding → Prop} (h : SameData O O')
+    (hV : Valid O P = Valid O' P) : R D O P Rep Te = R D O' P Rep Te := by
+  funext T a b; exact propext ⟨r_mono h hV, r_mono h.symm hV.symm⟩
+
+end
+
+section
+variable {E : Bool → Id → Bool} {P : Program}
+
+/-- Where no sort has an invariant, the invariants hold. -/
+theorem DataProgram.valid (h : DataProgram E P) (O : Oracle) (c : Id) (θ : List Ty)
+    (xs : List Value) : Valid O P c θ xs :=
+  .inv fun _ _ _ _ _ _ _ _ hs => nomatch h.noInv _ _ _ _ _ hs
+
+/-- Where the quotients are of data and no sort has an invariant, some oracle admits exactly the
+closures that obey its discipline, if the laws hold for one oracle. -/
+theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hP : DataProgram E P)
+    (hC : SortsCmp E P) {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀)
+    (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P)) :
+    ∃ O : Oracle, O.Sound ∧ (∃ P', O.TypingWF P') ∧ O.Respects ∧
+      Laws O P (TypedRep (CmpArgs E) O P) ∧ ∀ T v, O.admits P T v = true ↔
+        Disciplined E (dc.rules P O) O P (TypedRep (CmpArgs E) O P) (SameTys O) T v := by
+  have rep : ∀ {a a'}, Admission P a → Admission P a' →
+      TypedRep (CmpArgs E) (admitting a) P = TypedRep (CmpArgs E) (admitting a') P :=
+    fun {a a'} h h' => by
+      funext f θ x
+      exact propext ⟨typedRep_same h.typingWF h.sound h'.typingWF
+          (admitting_same a a').toSameRest hP hC,
+        typedRep_same h'.typingWF h'.sound h.typingWF
+          (admitting_same a' a).toSameRest hP hC⟩
+  have laws : ∀ a, Admission P a → Laws (admitting a) P (TypedRep (CmpArgs E) (admitting a) P) :=
+    fun a h => rep h₀ h ▸ laws_same (admitting_same a₀ a) hL
+  obtain ⟨a, ha, h⟩ := exists_admits_iff (E := E) hf (C := fun _ => CmpArgs E) laws
+    (fun a a' ha ha' T v hd => by
+      have hs := admitting_same a a'
+      have hV : Valid (admitting a) P = Valid (admitting a') P := by
+        funext c θ xs; exact propext ⟨fun _ => hP.valid _ c θ xs, fun _ => hP.valid _ c θ xs⟩
+      unfold DisciplinedWith Disciplined at hd ⊢
+      dsimp only at hd ⊢
+      rwa [rep ha ha', rules_same hs.toSameRest, sameTys_same hs.toSameRest,
+        related_same hs hV] at hd)
+  exact ⟨_, ha.sound, ⟨_, ha.typingWF⟩, ha.respects, laws a ha, h⟩
 
 end
 

@@ -84,7 +84,7 @@ def Decls.detOk (p : Id × List Ty) : Bool :=
         | .Ok (.Sort _ _ inv _) => inv.isNone
         | _ => true) && simpleA (param_types fs) &&
         match fieldTysB P c p.2 with
-          | some ts => detBs dc.det ts
+          | some ts => detBs (inList dc.det) ts
           | none => true
     | _ => true
 
@@ -208,7 +208,7 @@ theorem inst_ok (h : ∀ s ∈ dc.sigs, dc.sigOk P s = true) {law : Bool} {f : I
 /-- The program meets what is asked of its functions and constructors. -/
 theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List Ty → Value → Prop}
     (hB : ∀ {tys bs ps xs}, simpleA (resolveA tys (param_types ps)) = true →
-      (∀ t ∈ resolveA tys (param_types ps), bndB dc.E dc.data dc.det t = true) →
+      (∀ t ∈ resolveA tys (param_types ps), bndB dc.E dc.data (inList dc.det) t = true) →
       (O.WFC (.params_have_types P (.Env tys bs) xs ps) →
         O.params_have_types P (.Env tys bs) xs ps = true) →
       RL (dc.rules P O) O P Rep (SameTys O) (stA dc.E (resolveA tys (param_types ps))) xs xs)
@@ -297,11 +297,11 @@ theorem sortsOk_ok (h : ∀ p ∈ dc.data, dc.dataOk P p = true) :
   simp only [fieldTysB_eq, hf, Bool.and_eq_true, Option.isNone_iff_eq_none] at this
   exact ⟨this.1, fun t ht => okB_ok (List.all_eq_true.1 this.2 t ht)⟩
 
-theorem detSorts_ok (h : ∀ p ∈ dc.det, dc.detOk P p = true) : DetSorts P dc.det := by
+theorem detSorts_ok (h : ∀ p ∈ dc.det, dc.detOk P p = true) : DetSorts P (inList dc.det) := by
   intro s θ c k fs hm hk
   have hc : ctorSort P c = some s := by
     cases P; simp only [ctors] at hk; simp only [ctorSort, hk]
-  have := allCtors_ok (h _ hm) hc
+  have := allCtors_ok (h _ (inList_mem hm)) hc
   simp only [hk, Bool.and_eq_true] at this
   obtain ⟨⟨h1, h2⟩, h3⟩ := this
   refine ⟨fun n xs inv eq hl => ?_, h2, fun ts hf => ?_⟩

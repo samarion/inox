@@ -96,10 +96,9 @@ theorem exists_admits_iff {E : Bool → Id → Bool} {P : Program} {dc : Decls} 
     (hi : ∀ a a', Admission P a → Admission P a' → ∀ T v,
       DisciplinedWith E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys a T v →
         DisciplinedWith E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys a' T v) :
-    ∃ O : Oracle, O.Sound ∧ (∃ P', O.TypingWF P') ∧ O.Respects ∧ ∀ T v, O.admits P T v = true ↔
-      Disciplined E (dc.rules P O) O P (TypedRep (C O) O P) (SameTys O) T v := by
-  refine ⟨_, disciplinedOracle_sound E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys,
-    ⟨_, disciplinedOracle_typingWF ..⟩, disciplinedOracle_respects .., fun T v =>
+    ∃ a, Admission P a ∧ ∀ T v, (admitting a).admits P T v = true ↔
+      DisciplinedWith E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys a T v := by
+  refine ⟨_, disciplinedAnswers_ok E (dc.rules P) P (fun O => TypedRep (C O) O P) SameTys, fun T v =>
     disciplinedAnswers_iff E (dc.rules P) P _ SameTys (fun a a' h h' v => hi a a' h h' T v)
       (fun a ha v w hw h => ?_) v⟩
   exact disciplined_ev ha.sound ha.respects (hL a ha) (respRep_typed ha.typingWF)

@@ -258,7 +258,7 @@ theorem rl_refl_types {env : Env} {ts : List Ty} {vs : List Value}
     (hk : ∀ t ∈ erase_all (resolveA (env_types env) ts), okT E W t)
     (h : O.have_types P env vs ts = true) :
     RL D O P Rep Te (stA E (erase_all (resolveA (env_types env) ts))) vs vs := by
-  obtain ⟨h1, h2⟩ := erased_types hT hO rfl (fun w _ env T he h => he ▸
+  obtain ⟨h1, h2⟩ := erased_types (H := HasE O P) hT hO rfl (fun w _ env T he h => he ▸
     hasE_of_type hT hO _ w (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) h
   refine .of (by rw [stA_length, h1]) (by rw [stA_length, h1]) fun i T a b e1 e2 e3 => ?_
   rw [e2] at e3; cases e3

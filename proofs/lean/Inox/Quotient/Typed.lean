@@ -126,15 +126,16 @@ section Erased
 variable {O : Oracle} {P P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound)
 include hT hO
 
-/-- The elements of `vs` have the erasures of the types that they have. -/
-def ErasesAll (O : Oracle) (P : Program) (tys : List TypeBinding) (vs : List Value) : Prop :=
+/-- What `H` says of an erased type and a value holds of the elements of `vs` and of the erasures of
+the types that they have. -/
+def ErasesAll (H : Ty → Value → Prop) (O : Oracle) (P : Program) (tys : List TypeBinding) (vs : List Value) : Prop :=
   ∀ v ∈ vs, ∀ (env : Env) (T : Ty), env_types env = tys → O.has_type P env v T = true →
-    HasE O P (erase (resolveT tys T)) v
+    H (erase (resolveT tys T)) v
 
-theorem erased_types {tys : List TypeBinding} : ∀ {vs : List Value} {ts : List Ty} {env : Env},
-    env_types env = tys → ErasesAll O P tys vs → O.have_types P env vs ts = true →
+theorem erased_types {H : Ty → Value → Prop} {tys : List TypeBinding} : ∀ {vs : List Value} {ts : List Ty} {env : Env},
+    env_types env = tys → ErasesAll H O P tys vs → O.have_types P env vs ts = true →
     vs.length = (erase_all (resolveA tys ts)).length ∧
-      ∀ p ∈ vs.zip (erase_all (resolveA tys ts)), HasE O P p.2 p.1
+      ∀ p ∈ vs.zip (erase_all (resolveA tys ts)), H p.2 p.1
   | [], ts, env, _, _, h => by
     rw [(hT.sound hO.toSoundRest).have_types _ _ _ _ (hT.wf (q := .have_types P env [] ts) h)] at h
     cases ts with
@@ -154,10 +155,10 @@ theorem erased_types {tys : List TypeBinding} : ∀ {vs : List Value} {ts : List
       · exact hv v List.mem_cons_self env t he h.1
       · exact h2 p hp
 
-theorem erased_params {tys : List TypeBinding} : ∀ {vs : List Value} {ps : List Param} {env : Env},
-    env_types env = tys → ErasesAll O P tys vs → O.params_have_types P env vs ps = true →
+theorem erased_params {H : Ty → Value → Prop} {tys : List TypeBinding} : ∀ {vs : List Value} {ps : List Param} {env : Env},
+    env_types env = tys → ErasesAll H O P tys vs → O.params_have_types P env vs ps = true →
     vs.length = (erase_params (resolveP tys ps)).length ∧
-      ∀ p ∈ vs.zip (erase_params (resolveP tys ps)), HasE O P p.2 p.1
+      ∀ p ∈ vs.zip (erase_params (resolveP tys ps)), H p.2 p.1
   | [], ps, env, _, _, h => by
     rw [(hT.sound hO.toSoundRest).params_have_types _ _ _ _
       (hT.wf (q := .params_have_types P env [] ps) h)] at h
@@ -180,12 +181,12 @@ theorem erased_params {tys : List TypeBinding} : ∀ {vs : List Value} {ps : Lis
       · exact hv v List.mem_cons_self env t he h.1
       · exact h2 p hp
 
-theorem erased_sigma {tys : List TypeBinding} {u : Ty} :
+theorem erased_sigma {H : Ty → Value → Prop} {tys : List TypeBinding} {u : Ty} :
     ∀ {ps : List Param} {vs : List Value} {env : Env},
-    env_types env = tys → ErasesAll O P tys vs → O.sigma_has_type P env vs ps u = true →
+    env_types env = tys → ErasesAll H O P tys vs → O.sigma_has_type P env vs ps u = true →
     vs.length = (append_types (erase_params (resolveP tys ps)) [erase (resolveT tys u)]).length ∧
       ∀ p ∈ vs.zip (append_types (erase_params (resolveP tys ps)) [erase (resolveT tys u)]),
-        HasE O P p.2 p.1
+        H p.2 p.1
   | [], vs, env, he, hv, h => by
     rw [(hT.sound hO.toSoundRest).sigma_has_type _ _ _ _ _
       (hT.wf (q := .sigma_has_type P env vs [] u) h)] at h
@@ -262,7 +263,7 @@ theorem hasE_of_type : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat)
       O.has_type P env w T = true → HasE O P (erase (resolveT (env_types env) T)) w :=
     fun w hw env T h => ihn w (by omega) _ env T (Nat.lt_succ_self _) h
   have all : ∀ {vs : List Value} (tys : List TypeBinding), (∀ w ∈ vs, sizeOf w < sizeOf v) →
-      ErasesAll O P tys vs := fun tys hs w hw env T he h => he ▸ sub w (hs w hw) env T h
+      ErasesAll (HasE O P) O P tys vs := fun tys hs w hw env T he h => he ▸ sub w (hs w hw) env T h
   have h0 := h
   rw [(hT.sound hO.toSoundRest).has_type _ _ _ _ (hT.has_type h)] at h
   cases T with
