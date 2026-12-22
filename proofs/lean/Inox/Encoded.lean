@@ -8,6 +8,7 @@ import Inox.SetOps
 import Inox.SetTyping
 import Inox.FSound
 import Inox.FLocal
+import Inox.FEquivalent
 import Inox.CallPred
 import Inox.PrimOp
 
@@ -539,6 +540,106 @@ theorem TysAt.of {O : Oracle} (hO : O.Sound) {N : Names} {Te : Nat → Ty → Pr
     TysAt O N Te T0 tys tys' :=
   ⟨h, fun i T hT => by rw [hr.1, resolve_enc hO, h i T hT], hr⟩
 
+section
+variable {O : Oracle}
+
+mutual
+theorem resolve_closed (hO : O.Sound) (tys : List TypeBinding) :
+    ∀ t : Ty, closedTy t = true → O.resolve tys t = t
+  | .TupleType ts, h => by rw [hO.resolve]; simp only [resolve_all_closed hO tys ts h]
+  | .ADTType _ ts, h => by rw [hO.resolve]; simp only [resolve_all_closed hO tys ts h]
+  | .SetType t, h => by rw [hO.resolve]; simp only [resolve_closed hO tys t h]
+  | .BagType t, h => by rw [hO.resolve]; simp only [resolve_closed hO tys t h]
+  | .RefinementType _ t _, h => by rw [hO.resolve]; simp only [resolve_closed hO tys t h]
+  | .MapType k v, h => by
+    simp only [closedTy, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp only [resolve_closed hO tys k h.1, resolve_closed hO tys v h.2]
+  | .SigmaType ps t, h => by
+    simp only [closedTy, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp only [resolve_params_closed hO tys ps h.1, resolve_closed hO tys t h.2]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by rw [hO.resolve]
+  | .TypeParameter _, h | .FunctionType _ _, h | .PiType _ _, h | .PropType, h => by
+    simp [closedTy] at h
+theorem resolve_all_closed (hO : O.Sound) (tys : List TypeBinding) :
+    ∀ ts : List Ty, closedTys ts = true → O.resolve_all tys ts = ts
+  | [], _ => by rw [hO.resolve_all]
+  | t :: ts, h => by
+    simp only [closedTys, Bool.and_eq_true] at h
+    rw [hO.resolve_all]; simp only [resolve_closed hO tys t h.1, resolve_all_closed hO tys ts h.2]
+theorem resolve_params_closed (hO : O.Sound) (tys : List TypeBinding) :
+    ∀ ps : List Param, closedPs ps = true → O.resolve_params tys ps = ps
+  | [], _ => by rw [hO.resolve_params]
+  | .Param _ t :: ps, h => by
+    simp only [closedPs, Bool.and_eq_true] at h
+    rw [hO.resolve_params]
+    simp only [resolve_closed hO tys t h.1, resolve_params_closed hO tys ps h.2]
+end
+
+mutual
+theorem closedTy_erase : ∀ t : Ty, closedTy t = true → closedTy (erase t) = true
+  | .TupleType ts, h | .ADTType _ ts, h => by
+    simp only [erase, closedTy] at h ⊢; exact closedTys_erase ts h
+  | .SetType t, h | .BagType t, h | .RefinementType _ t _, h => by
+    simp only [erase, closedTy] at h ⊢; exact closedTy_erase t h
+  | .MapType k v, h => by
+    simp only [erase, closedTy, Bool.and_eq_true] at h ⊢
+    exact ⟨closedTy_erase k h.1, closedTy_erase v h.2⟩
+  | .SigmaType ps t, h => by
+    simp only [erase, closedTy, Bool.and_eq_true] at h ⊢
+    exact closedSigma_erase ps t h.1 h.2
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => rfl
+  | .TypeParameter _, h | .FunctionType _ _, h | .PiType _ _, h | .PropType, h => by
+    simp [closedTy] at h
+termination_by t => sizeOf t
+theorem closedTys_erase : ∀ ts : List Ty, closedTys ts = true → closedTys (erase_all ts) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [erase_all, closedTys, Bool.and_eq_true] at h ⊢
+    exact ⟨closedTy_erase t h.1, closedTys_erase ts h.2⟩
+termination_by ts => sizeOf ts
+theorem closedSigma_erase : ∀ (ps : List Param) (t : Ty), closedPs ps = true → closedTy t = true →
+    closedTys (append_types (erase_params ps) [erase t]) = true
+  | [], t, _, ht => by
+    simp only [erase_params, append_types, closedTys, Bool.and_true]; exact closedTy_erase t ht
+  | .Param _ u :: ps, t, h, ht => by
+    simp only [erase_params, append_types, closedPs, closedTys, Bool.and_eq_true] at h ⊢
+    exact ⟨closedTy_erase u h.1, closedSigma_erase ps t h.2 ht⟩
+termination_by ps t => sizeOf ps + sizeOf t
+end
+
+/-- What an environment makes of a type of `ArgTy`, without its refinements, is of `ArgTy` in an
+environment without type bindings. -/
+theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {T0 : Nat → Ty}
+    (he : ∀ i, erase (T0 i) = T0 i) {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
+    {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
+    ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys t)) k := by
+  have nb : ∀ {t : Ty}, noBag N t = true → noBag N (erase (O.resolve tys t)) = true := fun h =>
+    noBag_erase N _ (noBag_resolve hO N tys _ hT.2.2.2 h)
+  induction h with
+  | elem h hq hk => exact .elem (by rw [hT.1 _ _ h, he]) hq hk
+  | refine _ ih => rw [hO.resolve]; simpa only [erase] using ih
+  | @pure t h hc hn =>
+    rw [resolve_closed hO _ _ hc]
+    have := ArgTy.pure (S := S) (N := N) (Te := fun i T => T = T0 i) (t := erase t)
+      (by rwa [erase_erase]) (closedTy_erase t hc) (by rw [← erase_enc, hn])
+    rwa [erase_erase] at this
+  | bag _ hk hi ih =>
+    rw [hO.resolve]; simp only [erase]
+    exact .bag ih hk (by rw [hT.1 _ _ hi, he])
+  | set _ hk hn ih => rw [hO.resolve]; simp only [erase]; exact .set ih hk (nb hn)
+  | map _ _ hk hn hm ih ih' =>
+    rw [hO.resolve]; simp only [erase]; exact .map ih ih' hk (nb hn) (nb hm)
+  | tupleNil => simp only [hO.resolve, hO.resolve_all, erase, erase_all]; exact .tupleNil
+  | tupleCons _ _ ih ihr =>
+    rw [hO.resolve] at ihr ⊢
+    simp only [erase] at ihr ⊢
+    rw [hO.resolve_all]
+    exact .tupleCons ih ihr
+
+end
+
 /-- `T0` is a type of the elements of bags: it has no refinements, and in the program `Q`, the typing
 of values at a type that the environment makes `T0` is determined, and is that at `T0`. -/
 structure ElemTy (O : Oracle) (Q : Program) (T0 : Ty) : Prop where
@@ -1007,7 +1108,8 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
       (hv : (Γ0.map Prod.fst).map (lookup_var vars) = vs.map Result.Ok)
       (hv' : (Γ0.map Prod.fst).map (lookup_var vars') = vs'.map Result.Ok)
       (hps : ps' = encParams N ps) (hnb : noBagPs N ps = true)
-      (hty : S.cmpArgs ks = true → ArgTy S N Te (.TupleType (param_types ps)) (.tuple ks)) :
+      (hty : S.cmpArgs ks = true → ArgTy S N (fun i T => T = T0 i)
+        (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks)) :
       Rel O P N R E T0 Ko S (.fn ks k) (.ClosureV ps body (.Env tys vars))
         (.ClosureV ps' body' (.Env tys' vars'))
   | prim (c : Inox.Prim.PrimC) (v : Value) (h : c.has v = true) :
@@ -2993,6 +3095,14 @@ theorem param_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
   | tupleCons _ _ iht ihr => exact cons_alike hB.sound iht ihr
   | refine _ hp ih => exact refine_alike hB.sound ih (hB.refined _ _ _ _ _ hp _ _ hT)
 
+/-- The value `v` relates to one that is equivalent to `v'`, up to the names of the variables of
+closures, which the proofs of the encoded program don't tell from `v'` (`FRespects`). -/
+def RelUp (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (k : Kind)
+    (v v' : Value) : Prop :=
+  ∃ w', Rel O P N R E T0 Ko S k v w' ∧ equiv_value w' v' = true ∧
+    (w' = v' ∨ Inox.FEquivalent.FRespects noGraph O P)
+
 /-- The values of a type of the input and of its encoding, where the typing of the encoded program is
 determined: the values of the ones relate to values of the others. The typing of the input need not
 be determined, as that of functions isn't where the bodies of closures have no values. -/
@@ -3003,12 +3113,14 @@ structure TypedFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   fwd : ∀ vars vars' v, O.has_type Ps (.Env tys vars) v t = true →
     ∃ v', O.has_type P (.Env tys' vars') v' t' = true ∧ Rel O P N R E T0 Ko S k v v'
   back : ∀ vars vars' v', O.has_type P (.Env tys' vars') v' t' = true →
-    ∃ v, O.has_type Ps (.Env tys vars) v t = true ∧ Rel O P N R E T0 Ko S k v v'
+    ∃ v, O.has_type Ps (.Env tys vars) v t = true ∧ RelUp O P N R E T0 Ko S k v v'
 
 theorem TypedAlike.fwds {tys tys' : List TypeBinding} {t t' : Ty} {k : Kind}
     (h : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k) (hT : O.Answered) :
     TypedFwd O Ps P N R E T0 Ko S tys tys' t t' k :=
-  ⟨fun vars v => hT.wfc (h.wfP vars v), h.fwd, h.back⟩
+  ⟨fun vars v => hT.wfc (h.wfP vars v), h.fwd, fun vars vars' v' hv =>
+    let ⟨v, h1, h2⟩ := h.back vars vars' v' hv
+    ⟨v, h1, v', h2, Inox.Equivalent.eqv_refl _, .inl rfl⟩⟩
 
 /-- What the theorems assume of the types of `S.oneWay`: their values relate to those of what the
 encoder makes of them. -/
@@ -3027,8 +3139,9 @@ structure ParamsFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value
     ∃ vs', O.params_have_types P (.Env tys' vars') vs' ps' = true ∧
       Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')
   back : ∀ vars vars' vs', O.params_have_types P (.Env tys' vars') vs' ps' = true →
-    ∃ vs, O.params_have_types Ps (.Env tys vars) vs ps = true ∧
-      Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')
+    ∃ vs ws', O.params_have_types Ps (.Env tys vars) vs ps = true ∧
+      Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV ws') ∧ equiv_values ws' vs' = true ∧
+      (ws' = vs' ∨ Inox.FEquivalent.FRespects noGraph O P)
   ids : param_ids ps' = param_ids ps
 
 /-- The parameters of a quantifier have the values that the types of each have. -/
@@ -3072,9 +3185,13 @@ theorem params_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       obtain ⟨us', g2', r2⟩ := ih.fwd _ (.Binding x u' :: vars') us g2
       exact ⟨u' :: us', (params_parts hO hTP _ _ _ _ _ _).2 ⟨_, _, rfl, g1', g2'⟩, .tupleCons r1 r2⟩
     · obtain ⟨u, us, rfl, g1, g2⟩ := (params_parts hO hTP _ _ _ _ _ vs).1 hv
-      obtain ⟨u', g1', r1⟩ := h1.back vars vars' u g1
-      obtain ⟨us', g2', r2⟩ := ih.back (.Binding x u' :: vars) _ us g2
-      exact ⟨u' :: us', (params_parts hO hTP _ _ _ _ _ _).2 ⟨_, _, rfl, g1', g2'⟩, .tupleCons r1 r2⟩
+      obtain ⟨u', g1', w, r1, e1, h1⟩ := h1.back vars vars' u g1
+      obtain ⟨us', ws, g2', r2, e2, h2⟩ := ih.back (.Binding x u' :: vars) _ us g2
+      refine ⟨u' :: us', w :: ws, (params_parts hO hTP _ _ _ _ _ _).2 ⟨_, _, rfl, g1', g2'⟩,
+        .tupleCons r1 r2, by simp [e1, e2], ?_⟩
+      rcases h1 with rfl | h1
+      · exact h2.imp_left fun h => by rw [h]
+      · exact .inr h1
   induction h with
   | nil =>
     have e : ∀ (Q : Program) env vs, O.params_have_types Q env vs [] = true ↔ vs = [] := by
@@ -3082,9 +3199,11 @@ theorem params_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       have w : O.WF (.params_have_types Q env vs []) := by cases vs <;> wf_leaf
       rw [hO.params_have_types _ _ _ _ w]
       cases vs <;> simp
-    refine ⟨fun _ vs => by cases vs <;> wfc_leaf, fun _ _ v hv => ?_, fun _ _ v hv => ?_, rfl⟩ <;>
-      · obtain rfl := (e _ _ _).1 hv
-        exact ⟨[], (e _ _ _).2 rfl, .tupleNil⟩
+    refine ⟨fun _ vs => by cases vs <;> wfc_leaf, fun _ _ v hv => ?_, fun _ _ v hv => ?_, rfl⟩
+    · obtain rfl := (e _ _ _).1 hv
+      exact ⟨[], (e _ _ _).2 rfl, .tupleNil⟩
+    · obtain rfl := (e _ _ _).1 hv
+      exact ⟨[], [], (e _ _ _).2 rfl, .tupleNil, by simp, .inl rfl⟩
   | cons hk _ ih => exact cons ((param_alike hB hSo hC hT hk).fwds hTP) ih
   | oneWay _ hk _ ih => exact cons (hW _ _ _ _ hk _ _ hT) ih
 
@@ -3104,6 +3223,36 @@ theorem params_wfS (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     | cons v rest =>
       exact hB.typing.wfc_params_cons (hB.typing.wfc ((param_alike hB hSo hC hT hk).wfS vars v))
         (ih _ rest)
+  | oneWay hb' => simp [hb'] at hb
+
+/-- The values of the parameters of the encoding relate to those of the parameters of a quantifier none
+of which is of `S.oneWay`. -/
+theorem params_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
+    (hT : TysAt O N Te T0 tys tys') {b : Bool} (hb : b = true) {ps ps' : List Param}
+    {ks : List Kind} (h : ParamsOk S N Te b ps ps' ks) :
+    ∀ vars vars' vs', O.params_have_types P (.Env tys' vars') vs' ps' = true →
+      ∃ vs, O.params_have_types Ps (.Env tys vars) vs ps = true ∧
+        Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') := by
+  have hO := hB.sound
+  have hTP := hB.typing
+  induction h with
+  | nil =>
+    intro vars vars' vs' hv
+    cases vs' with
+    | nil =>
+      have w : O.WF (.params_have_types Ps (.Env tys vars) [] []) := by wf_leaf
+      exact ⟨[], by rw [hO.params_have_types _ _ _ _ w], .tupleNil⟩
+    | cons v vs =>
+      have w : O.WF (.params_have_types P (.Env tys' vars') (v :: vs) []) := by wf_leaf
+      rw [hO.params_have_types _ _ _ _ w] at hv
+      cases hv
+  | @cons x _ _ _ _ _ _ hk _ ih =>
+    intro vars vars' vs' hv
+    obtain ⟨u, us, rfl, g1, g2⟩ := (params_parts hO hTP _ _ _ _ _ vs').1 hv
+    obtain ⟨u', g1', r1⟩ := (param_alike hB hSo hC hT hk).back vars vars' u g1
+    obtain ⟨us', g2', r2⟩ := ih (.Binding x u' :: vars) _ us g2
+    exact ⟨u' :: us', (params_parts hO hTP _ _ _ _ _ _).2 ⟨_, _, rfl, g1', g2'⟩, .tupleCons r1 r2⟩
   | oneWay hb' => simp [hb'] at hb
 
 theorem bind_len : ∀ (ids : List Id) (vs : List Value), ids.length = vs.length →
@@ -4657,7 +4806,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         · rw [Inox.Canon.lookup_sort_trim (hfree p hp)]; exact e1
         · rw [Inox.Canon.lookup_sort_trim (hfree' p hp)]; exact e2)
     exact ⟨_, 0, fun hu => by bnd hu,
-        .closure (fun h => hub (.inl h)) (fun h => hcb (.inl h)) Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb hty,
+        .closure (fun h => hub (.inl h)) (fun h => hcb (.inl h)) Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb
+          fun h => argTy_resolved hO hB.erased (by simpa [env_types] using hT) (hty h),
       fun _ _ => by rw [fevalA]; rfl⟩
   | app hff hcl _ _ ihf iha =>
     intro hw
@@ -5618,11 +5768,14 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
         refine fun vs' hvs => ?_
-        obtain ⟨vs, hvs', hr⟩ := alike.back (sort_bindings (trim_vars
+        obtain ⟨vs, ws', hvs', hr, hE, hw⟩ := alike.back (sort_bindings (trim_vars
           (.Forall ps (.BooleanLiteral true)) [] vars)) _ vs' (hvs (alike.wfP _ vs'))
         obtain ⟨m, hm⟩ := hall vs (fun _ => by simpa only [capture] using hvs')
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-        exact inst vs vs' hr _ _ hm
+        obtain ⟨m', hm'⟩ := inst vs ws' hr _ _ hm
+        rcases hw with rfl | hw
+        · exact ⟨m', hm'⟩
+        · exact ⟨m', Inox.FEquivalent.ftinstance_evs hw hE hm'⟩
     | primOp hp _ _ => cases hp
     | @forallUnused _ _ _ _ _ _ _ _ _ kb hps hkb hb =>
       have hS := hB.elemsS (tys := tys) (tys' := tys') hT

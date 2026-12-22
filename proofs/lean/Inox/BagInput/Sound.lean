@@ -297,7 +297,7 @@ theorem calls_same {S : CSig} (h : S.calls = []) (Ps P : Program) :
 
 /-- What `Coverage.encoded` assumes of the programs, where the check holds. -/
 theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
-    (hTW : O.TypingWF Re.program) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
+    (hTW : O.Answered) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hsig : sigEmpty C.sig = true) (hel : elemsOk C = true)
     (hF : rangesCheck L.N C.sig (elemTy C) C.ranges R0.program Re.program = true)
@@ -307,7 +307,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
   rw [hnames]
   obtain ⟨hN, hP, hS, hQ, h1, h2, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
   simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
-  obtain ⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, hcs⟩ := hsig
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, hcs⟩, _⟩ := hsig
   have hc : ∀ c, C.sig.sig.ctors c = none := fun c => by simp [CSig.sig, hc]
   have hpc : ∀ c, C.sig.sig.pctors c = none := fun c => by simp [CSig.sig, hpc]
   have hs : ∀ s, C.sig.sig.sorts s = none := fun s => by simp [CSig.sig, hs]
@@ -351,7 +351,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 /-- A solution of the input with bags gives one of the encoded input, where the check holds. -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
-    (_hTW0 : O.TypingWF R0.program) (hTW : O.TypingWF Re.program)
+    (hTW : O.Answered)
     (h : check certificate R0 Re = true) {vs : List Value} (hs : InputSolution O R0 vs) :
     ∃ vs', InputSolution O Re vs' := by
   unfold check at h
@@ -364,7 +364,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     have hSo := sigOk_sound hok.1
     obtain ⟨R, E, hB⟩ := base_of (O := O) (C := C.plain) hO hTW hSo hnames hb hsig hel hF hcmp rfl
     simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
-    obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hcalls⟩ := hsig
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hcalls⟩, hfns⟩ := hsig
     have hFs : C.FunsIn O R0.program Re.program (elemTy C) :=
       ⟨fun f is _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hf, entryAt] at hl,
         fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl,
@@ -380,6 +380,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     obtain ⟨vs', bs', hbind', hrel, htys⟩ := vars_enc hB hSo (calls_same hcalls _ _) hT hcs _ _ _ vs
       bs hvars hbind (hty.imp fun _ _ h => h.elim (·.2.1) (·.1))
     have henc := Coverage.encoded hok hB hFs
+      (fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h)
       (env := .Env [] bs) (env' := .Env [] bs') hT hrel
       (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
     refine ⟨vs', ?_, (htys []).2, bs', hbind', ?_⟩

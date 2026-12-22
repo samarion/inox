@@ -3225,7 +3225,7 @@ theorem rat_of_canon {n d : Int} (h0 : 0 < d) (hg : Inox.Semantics.gcd (Inox.Sem
   exact ⟨⟨n, d.toNat, by omega, hc⟩, rfl, hd⟩
 
 /-- Inox types the values of scalar types as `OfTy` does. -/
-theorem ofTy_readTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
+theorem ofTy_readTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered) {env : Env}
     {cs : List Constructor} {ss : List ADTSort} {r : Value} {T : Ty} (hT : readTy T = true)
     (h : O.has_type P env r T = true) : OfTy cs ss T r := by
   cases T <;> (simp only [readTy, decide_eq_true_eq, Bool.false_eq_true] at hT) <;>

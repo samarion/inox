@@ -118,7 +118,8 @@ def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
 /-- The signature of the coverage is empty but for the elements of bags. -/
 def sigEmpty (S : CSig) : Bool :=
   S.ctors.isEmpty && S.funs.isEmpty && S.unint.isEmpty && S.sorts.isEmpty && S.funsAt.isEmpty &&
-    S.pctors.isEmpty && S.merge.isNone && S.calls.isEmpty
+    S.pctors.isEmpty && S.merge.isNone && S.calls.isEmpty &&
+    S.fns.isEmpty
 
 /-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded
 input `Re` (`Inox.BagInput.solution_encoded`). -/

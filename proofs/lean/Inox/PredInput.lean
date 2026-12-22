@@ -84,7 +84,7 @@ theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
     (hB : Base O Ps P C.names R E T0 Ko C.sig.noPreds.sig inv bi eq b1 b2)
     (hF : C.FunsIn O Ps P T0) : Base O Ps P C.names R E T0 Ko C.sig.sig inv bi eq b1 b2 := by
-  have hp := hC.2.2.2
+  have hp := hC.2.2.2.1
   simp only [predsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
   rcases hp with hp | ⟨⟨hel, hb⟩, hp⟩
   · have e : C.sig.noPreds = C.sig := by

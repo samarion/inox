@@ -2056,6 +2056,7 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
     | @forall_ _ _ _ _ ub hub _ _ _ _ ks kb _ h2 hk hkb hb =>
       obtain rfl := hub hu
       have alike := params_fwd hB hSo hF.2.2.2 hW (tys := tys) (tys' := tys') hT hk
+      have back := params_back hB hSo hF.2.2.2 (tys := tys) (tys' := tys') hT (h2 (.inl hu)) hk
       have wfS := params_wfS hB hSo hF.2.2.2 (tys := tys) (tys' := tys') hT (h2 (.inl hu)) hk
       have inst : ∀ vs vs', Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
           ∀ (c : Bool) (m : Int),
@@ -2097,7 +2098,7 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
       rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
       · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         simp only [capture] at hvs
-        obtain ⟨vs', hvsS, hr⟩ := alike.back (sort_bindings (trim_vars
+        obtain ⟨vs', hvsS, hr⟩ := back (sort_bindings (trim_vars
           (.Forall ps (.BooleanLiteral true)) [] vars)) _ vs hvs
         have hi := inst vs' vs hr _ _ hm
         refine ⟨false, (Inox.FMono.asmC_false_iff hO).2 ?_⟩
