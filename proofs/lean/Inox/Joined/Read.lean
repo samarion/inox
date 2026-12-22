@@ -5445,12 +5445,26 @@ def encodedInput (certificate : Sexp) : Sexp :=
       | .expr [.atom "function", .expr (.expr [.atom "as", .atom f, _] :: _), .expr [.atom "encoded", e]]
       | .expr [.atom "function", .expr (.atom f :: _), .expr [.atom "encoded", e]] => some (f, e)
       | _ => none
+    -- the encoders' own functions (those that the definitions of the input don't define) don't
+    -- check the refinements of their results: `Inox.BagInput.check` relates their bodies, as they
+    -- are, to the operations of the input
+    let inputDefs : List Sexp := sections.foldr (init := []) fun
+      | .expr (.atom "input" :: items), acc => items.foldr (init := acc) fun
+        | .expr (.atom "definitions" :: ds), acc => ds ++ acc
+        | _, acc => acc
+      | _, acc => acc
+    let ofInput (f : String) : Bool := inputDefs.any fun
+      | .expr [_, .expr [.atom "par", _, .expr (.atom g :: _)]] => g == f
+      | .expr (_ :: .atom g :: _) => g == f
+      | _ => false
+    let ret (f : String) (r : Sexp) : Sexp := if ofInput f then r else (peelRefs 100 r).1
     let withBody : Sexp → Sexp := fun
       | .expr [.atom d, .expr [.atom "par", tps, .expr [.atom f, ps, r, b]]] =>
-        .expr [.atom d, .expr [.atom "par", tps, .expr [.atom f, ps, r, (bodies.lookup f).getD b]]]
+        .expr [.atom d, .expr [.atom "par", tps,
+          .expr [.atom f, ps, ret f r, (bodies.lookup f).getD b]]]
       | .expr [.atom d, .atom f, ps, r, b] =>
         if d == "define-fun" || d == "define-fun-rec" then
-          .expr [.atom d, .atom f, ps, r, (bodies.lookup f).getD b]
+          .expr [.atom d, .atom f, ps, ret f r, (bodies.lookup f).getD b]
         else .expr [.atom d, .atom f, ps, r, b]
       | d => d
     let sdefs := sdefs.map withBody
