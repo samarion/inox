@@ -233,7 +233,9 @@ theorem fkL_ctx {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {D : List Dat
   obtain ⟨x', y', Ts, U, hx, hy, -, hxT, -, hib, hU, hkk⟩ := fkL_spec hk
   have hft := isFunTy_intOrBool hib hU
   cases hx; cases hy
-  rw [show (1000 : Nat) = 999 + 1 from rfl, Inox.Lowered.lowersCheck] at hlc
+  rw [show (1000 : Nat) = 999 + 1 from rfl] at hlc
+  unfold Inox.Lowered.lowersCheck at hlc
+  simp only [Bool.false_or] at hlc
   split at hlc
   · next y0 k0 hΓ =>
     simp only [Bool.and_eq_true] at hlc

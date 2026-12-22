@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.SetRefs
+import Inox.Joined.Applications
 
 /-!
 # The program and the variables that the types of the input are about

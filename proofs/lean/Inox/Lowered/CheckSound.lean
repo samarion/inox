@@ -368,12 +368,24 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       Lowers S Γ (.And es) (.And es') .prim ∧ Lowers S Γ (.Or es) (.Or es') .prim) ∧
     (∀ Γ es es' ks, lowersArgs S n Γ es es' ks = true →
       Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
-  | 0 => ⟨fun _ _ _ _ h => by simp [lowersCheck] at h, fun _ _ _ h => by simp [lowersAll] at h,
-      fun _ _ _ _ h => by simp [lowersArgs] at h⟩
+  | 0 => ⟨fun _ _ _ _ h => by (unfold lowersCheck at h; cases h),
+      fun _ _ _ h => by (unfold lowersAll at h; cases h),
+      fun _ _ _ _ h => by (unfold lowersArgs at h; cases h)⟩
   | n + 1 => by
     obtain ⟨ih, iha, ihs⟩ := lowers_sound S n
     refine ⟨fun Γ e e' k h => ?_, fun Γ es es' h => ?_, fun Γ es es' ks h => ?_⟩
     · unfold lowersCheck at h
+      rw [Bool.or_eq_true] at h
+      rcases h with h | h
+      · split at h
+        · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.or_eq_true] at h
+          obtain ⟨⟨hp, kk, hk, hx⟩, he⟩ := h
+          rcases hx with hx | hx
+          · exact .valTyp hp hk (ih _ _ _ _ hx) (ih _ _ _ _ he)
+          · split at hx
+            · exact .appTyp hk (ih _ _ _ _ hx) (ih _ _ _ _ he)
+            · cases hx
+        · cases h
       split at h
       · exact .error _ _
       · split at h
@@ -676,7 +688,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
             exact .weaken (.unintT hu (tysAt_of ht) hg (ihs _ _ _ _ ha)) hs
           · cases h
-      · rcases Bool.or_eq_true_iff.mp h with h | h
+      · rw [Bool.or_eq_true, Bool.or_eq_true] at h
+        rcases h with (h | h) | h
         · split at h
           · split at h
             · next c g' ks k0 xs r pred hu hg hr =>
@@ -705,6 +718,14 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             obtain ⟨⟨⟨rfl, rfl⟩, hn⟩, he⟩ := h
             obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
             exact .unintTyp ‹_› ‹_› (ih _ _ _ _ he)
+          · cases h
+        · split at h
+          · split at h
+            · simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+              obtain ⟨⟨⟨⟨⟨rfl, ht⟩, rfl⟩, hn⟩, ha⟩, he⟩ := h
+              obtain ⟨tpc, rfl⟩ := nullaryOf_spec hn
+              exact .unintRes ‹_› ‹_› ht (ihs _ _ _ _ ha) (ih _ _ _ _ he)
+            · cases h
           · cases h
       · rcases Bool.or_eq_true_iff.mp h with h | h
         · split at h

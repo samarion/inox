@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Read
+import Inox.Lowered.KindLike
 
 namespace Inox.Joined
 
@@ -42,13 +43,15 @@ def Names.app (a b : Names) : Names :=
   ⟨a.vars ++ b.vars, a.funs ++ b.funs, a.ctors ++ b.ctors, a.fields ++ b.fields,
     a.apps ++ b.apps, a.unints ++ b.unints, a.rapps ++ b.rapps, a.lams ++ b.lams, a.lfs ++ b.lfs⟩
 
-/-- The expressions that hold where `q` does: the conjuncts of a conjunction, and the premise
-and the negation of the conclusion of the negation of an implication, `n` deep. -/
+/-- The expressions that hold where `q` does: the conjuncts of a conjunction, the premise and the
+negation of the conclusion of the negation of an implication, and what an assumption assumes and
+what it gives, `n` deep. -/
 def conjs : Nat → Expr → List Expr
   | 0, q => [q]
   | n + 1, .And qs => qs.flatMap (conjs n)
   | n + 1, .PropAnd qs => qs.flatMap (conjs n)
   | n + 1, .Not (.Implies a b) => conjs n a ++ conjs n (.Not b)
+  | n + 1, .Assume p a | n + 1, .PropAssume p a => conjs n p ++ conjs n a
   | _ + 1, q => [q]
 
 /-- Whether there are no names. -/
@@ -1217,6 +1220,71 @@ def unintSigTys : Ty → Option (List Ty × Ty)
   | .PiType ps U => some (param_types ps, U)
   | _ => none
 
+/-- The kinds relate values alike (`VK`): they are the same, or each is `.any` or `.data`. -/
+def vkSame (a b : LK) : Bool :=
+  Inox.Lowered.lkEqB a b || (a matches .any | .data _) && (b matches .any | .data _)
+
+/-- The kind `k` of a typing symbol relates the values that the kind `k'` relates: they are the
+same (`vkSame`), or both are of primitive values, or `k'` is that of the codes of function values,
+and `k` that of any of them, or they are the same up to the graphs that apply the function values
+(`LK.like`). -/
+def symKind (k k' : LK) : Bool :=
+  vkSame k k' || k.primLike && k'.primLike || (k matches .prim) && (k' matches .code _) || k.like k'
+
+/-- Inox types the values of the type `T`, a parameter of a function, that the lowering passes as
+they are: `T` is a type of `argTyOk`, or a type of function values without refinements. -/
+def argAsIs (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  argTyOk cs ss T || (T matches .FunctionType _ _) && tyEq 100 (erase T) T
+
+/-- The typing symbol `t` of the query holds of the results of the uninterpreted function `f`, of
+no type parameters: its type is the type of the results of `f`, a closed type, or the one that
+this type refines, its kind is the kind of the results of the applications of `f` (`symKind`),
+and the arguments of the applications are of the types of the parameters of `f` (`argAsIs`). The
+lowering of the calls of `f` assumes it of their results (`LSig.restyp`), as Inox does. -/
+def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
+  match R.unintTys.find? (·.1 == f), L.ψ.lookup f, L.tys.find? (·.1 == t) with
+  | some (_, [], T), some g, some (_, k', U') =>
+    match unintSigTys T, (L.appTy R g).bind (funKinds L.τ (L.elemData R) L.fg (L.cg R)) with
+    | some (Ts, U), some (_, k) =>
+      closedIn 100 [] U && Ts.all (argAsIs R.ctors R.sorts) &&
+        symKind k' (((L.resCode g).map LK.code).getD k) &&
+        (tyEq 100 U' U || tyEq 100 U' (baseTy U))
+    | _, _ => false
+  | _, _, _ => false
+
+/-- A type of an argument of a function variable whose applications the link relates to those of
+the query: of a field of the plain sorts `S`, a type parameter that `τ` wraps, or of `primArg`. -/
+def argW (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Bool :=
+  plainField S A T || (wrapTy τ T).isSome || primArg T
+
+/-- `argW`, a tuple of types of `argW`, or a set of `setArg`. -/
+def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Bool :=
+  argW S A τ T || (match T with
+    | .TupleType Us => Us.all (argW S A τ)
+    | _ => false) || setArg T
+
+/-- The graphs of the link that apply function values. -/
+def Link.fnGraphs (L : Link) (R : InputRead) : List Id :=
+  (L.ψ.map (·.2) ++ L.ψr.map (·.2) ++ L.fg.map (·.2) ++ (L.cg R).map (·.2)).eraseDups
+
+/-- The kinds whose values the typing symbol `t` of the query holds of (`LSig.valKinds`): for a
+type of values without function values whose typing asks nothing of them beyond their sort, the kind
+of the parameters of that type, and for a type of function values, those of the graphs of that type,
+as a code and as a closure. -/
+def Link.valKindsOf (L : Link) (R : InputRead) (t : Id) : List LK :=
+  match L.tys.find? (·.1 == t) with
+  | some (_, k', U) =>
+    (if argTyOk R.ctors R.sorts U && argL (L.plainSorts R) (L.instTargs R) L.τ U &&
+        (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) &&
+        symKind k' (paramKind L.τ L.fg (L.cg R) U) then [paramKind L.τ L.fg (L.cg R) U] else []) ++
+    match U with
+    | .FunctionType As _ => (L.fnGraphs R).flatMap fun g => match L.appTy R g with
+      | some T => if tyEq 100 U (erase T) then
+          [LK.code g, LK.fn g As.length].filter (symKind k' ·) else []
+      | none => []
+    | _ => []
+  | none => []
+
 /-- The arguments `es` are the variables `xs`. -/
 def argsAreVars : List Id → List Expr → Bool
   | [], [] => true
@@ -1301,6 +1369,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | _, _, _ => none
   utyp f := L.utypOf R f
   rtyp f := L.rtypOf R f
+  restyp f t := L.restypOf R f t
+  valKinds t := L.valKindsOf R t
   gfuns f := match L.gf.lookup f, gfInfo R f with
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
     | _, _ => none
@@ -1640,17 +1710,6 @@ theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id
 
 /-- The variable of the input that is matched with the variable `y` of the query. -/
 def Link.pre (L : Link) (y : Id) : Option Id := (L.ρ.find? (·.2 == y)).map (·.1)
-
-/-- A type of an argument of a function variable whose applications the link relates to those of
-the query: of a field of the plain sorts `S`, a type parameter that `τ` wraps, or of `primArg`. -/
-def argW (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Bool :=
-  plainField S A T || (wrapTy τ T).isSome || primArg T
-
-/-- `argW`, a tuple of types of `argW`, or a set of `setArg`. -/
-def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Bool :=
-  argW S A τ T || (match T with
-    | .TupleType Us => Us.all (argW S A τ)
-    | _ => false) || setArg T
 
 /-- What `argW` checks. -/
 def ArgW (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (T : Ty) : Prop :=

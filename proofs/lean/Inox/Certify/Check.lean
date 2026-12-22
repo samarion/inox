@@ -95,7 +95,7 @@ as guards of the instances of quantifiers, and in an order where each target com
 means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
 constants. -/
 def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
-  let rg : TermSteps := { r with guards := L.tys.map (·.1) }
+  let rg : TermSteps := { r with guards := L.guardSyms }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 

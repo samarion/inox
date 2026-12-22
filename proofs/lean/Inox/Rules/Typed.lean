@@ -2,7 +2,6 @@
 import Inox.Rules.Theorem
 import Inox.Reached.Theorem
 import Inox.Reached.BodyInst2Sound
-import Inox.SetTypings.Nested
 import Inox.AdtTypings.Sound
 
 /-!
@@ -561,41 +560,6 @@ theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW
     ⟨sound, hO, ⟨PW, hTW⟩, hty, hS, hP, hEnv, ⟨certificate, checked, hAccept, hassums⟩, hcheck,
       htrust, hapart, hin, hDr, hSr, hbase, hE, hEB, halls, hcx, hΓr, ⟨eqs, extra, fe, hpw⟩, hqs⟩
     (ruleIT hRr hNA htys hbound hAdt hRa K hK X hX) hfacts
-
-omit [FunTyping] [FunCodes] in
-private theorem trV_nestV {fc1 fc2 : FunCodes} {D : List Data} {ρ : List (Id × Value)}
-    {y : Id} {e : Expr} : ∀ k v, Inox.SetTypings.NestV k ρ y e v →
-    @trV fc1 D v = @trV fc2 D v
-  | 0, _, ⟨_, ws, rfl, hws⟩ => by
-    have hwl : @trVl fc1 D ws = @trVl fc2 D ws := by
-      rw [@trVl_eq fc1, @trVl_eq fc2]
-      exact List.map_congr_left fun u hu => by
-        obtain ⟨⟨_, rfl⟩, -⟩ := hws u hu
-        rfl
-    simp only [trV, hwl]
-  | k + 1, _, ⟨_, ws, rfl, hws⟩ => by
-    have hwl : @trVl fc1 D ws = @trVl fc2 D ws := by
-      rw [@trVl_eq fc1, @trVl_eq fc2]
-      exact List.map_congr_left fun u hu => trV_nestV k u (hws u hu)
-    simp only [trV, hwl]
-
-/-- In an agreeing model whose nested sets `qs`, of their types in `Γ`, satisfy `SetOkN`, the
-constants of `nestZsOf qs` hold their depths (`NHold`). -/
-theorem nHold_of_qs_env {D : List Data} {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
-    {qs : List (Id × Nat × Id × Expr)} (hV : VarsOk D Γ env M)
-    (hΓ : ∀ q k y e, (q, k, y, e) ∈ qs → Γ.lookup q = some (Inox.SetTypings.setTyN k))
-    (hset : Inox.SetTypings.SetOkN env qs) :
-    Inox.SetTypings.NHold M (Inox.SetTypings.nestZsOf qs) := by
-  intro r hr
-  obtain ⟨⟨q, k, y, e⟩, hm, rfl⟩ := List.mem_map.mp hr
-  obtain ⟨v, hl, hv⟩ := hset q k y e hm
-  have hev := hV q _ (hΓ q k y e hm) _ hl
-  rw [Inox.SetTypings.trT_setTyN] at hev
-  refine ⟨[], .nil, ?_⟩
-  show Inox.SetTypings.NestOk (k + 1) [] y e
-    (__smtx_model_eval M (.UConst (nm q) (Inox.SetTypings.smtSetN k)))
-  rw [hev, @trV_nestV _ FunCodes.classes D [] y e k v hv]
-  exact (Inox.SetTypings.nestOk_of_nestV D M.usortDom k v hv).2
 
 end Sound
 
