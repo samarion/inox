@@ -9729,28 +9729,29 @@ theorem pht_prims {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     refine ⟨?_, pht_prims hO hTW ps xs _ hr⟩
     rcases h with ⟨rfl, i, rfl⟩ | ⟨rfl, b, rfl⟩ <;> (up_typing; rfl)
 
-/-- In a program of total functions, an expression of any type that holds in the semantics holds
-in the truth evaluator of the proofs, with some fuel (`Complete.ftruth_of_detC_holds`). -/
-theorem ftruth_of_holds_total {O : Oracle} (hO : O.Sound) (hR : O.Respects) {PW : Program}
-    (hTW : O.TypingWF PW) {R : InputRead} (htot : R.total = true) {E : Env} {p : Expr}
-    (hh : O.holds R.program E p = true) :
-    ∃ n, ftruth noGraph O R.program n E p = .Ok true := by
-  have hd : O.DetC Inox.QEquiv.SQ (.holds R.program E p) true :=
-    hTW.true_detC _ (by simp [Question.IsExt]) hh
-  have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
-      (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
-    simp [InputRead.program, htot]
-  rw [hP] at hd ⊢
-  exact Inox.Complete.ftruth_of_detC_holds hO hR hTW hd
+/-- An expression of any type that holds in the semantics holds in the truth evaluator of the
+proofs, with some fuel, in programs of total and of partial functions
+(`Complete.ftruth_of_detC_holds`). -/
+theorem ftruth_of_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {PW : Program}
+    (hTW : O.TypingWF PW) {P : Program} {E : Env} {p : Expr} (hh : O.holds P E p = true) :
+    ∃ n, ftruth noGraph O P n E p = .Ok true :=
+  Inox.Complete.ftruth_of_detC_holds hO hR hTW (hTW.true_detC _ (by simp [Question.IsExt]) hh)
 
-/-- In a program of total functions, an expression that holds in the semantics, of value `true`,
-has that value in the evaluator of the proofs, with some fuel (`Complete.ftruth_of_detC_holds`). -/
-theorem feval_of_holds_total {O : Oracle} (hO : O.Sound) (hR : O.Respects) {PW : Program}
-    (hTW : O.TypingWF PW) {R : InputRead} (htot : R.total = true) {E : Env} {p : Expr}
+/-- `ftruth_of_holds` for the program of the input of total functions. -/
+theorem ftruth_of_holds_total {O : Oracle} (hO : O.Sound) (hR : O.Respects) {PW : Program}
+    (hTW : O.TypingWF PW) {R : InputRead} (_htot : R.total = true) {E : Env} {p : Expr}
+    (hh : O.holds R.program E p = true) :
+    ∃ n, ftruth noGraph O R.program n E p = .Ok true :=
+  ftruth_of_holds hO hR hTW hh
+
+/-- An expression that holds in the semantics, of value `true`, has that value in the evaluator of
+the proofs, with some fuel (`ftruth_of_holds`). -/
+theorem feval_of_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead}
+    (hTW : O.TypingWF R.program) {E : Env} {p : Expr}
     {fuel : Int} (hh : O.holds R.program E p = true)
     (he : eval O R.program true fuel E p = .Ok (.BoolV true)) :
     ∃ n, feval noGraph O R.program n E p = .Ok (.BoolV true) := by
-  obtain ⟨m, hm⟩ := ftruth_of_holds_total hO hR hTW htot hh
+  obtain ⟨m, hm⟩ := ftruth_of_holds hO hR hTW hh
   have hv : ∃ v, feval noGraph O R.program m E p = .Ok v := by
     by_cases hpf : Inox.FMono.propForm p = false
     · rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hpf] at hm
@@ -9805,7 +9806,7 @@ theorem unint_typed_of_args {O : Oracle} (hO : O.Sound) {R : InputRead}
 results of their interpretations, with some fuel, where their arguments are of the kinds of the
 parameters of the functions that applications of their codes call. -/
 theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L : Link}
-    {Cd : Id → Value → Prop} (hRH : RefsHeld O R.program (heldSet R.funs)) (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
+    {Cd : Id → Value → Prop} (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true) :
     ∀ f xs y pred, (L.refsOf R).lookup f = some (xs, y, pred) → ∀ c g ks k,
       (L.sig R).unints f = some (c, g) → (L.sig R).apps g = some (ks, k) → ∀ fuel vs v,
@@ -9816,7 +9817,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
         ∀ f' ps U, R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps U) →
           OfTy R.ctors R.sorts (baseTy U) v := by
   intro f xs y pred hr c g ks k hu hg fuel vs v hHas hv
-  obtain ⟨f', ps, B, hfd, rfl, hpt, hbe, hhe⟩ := refsOf_spec hr
+  obtain ⟨f', ps, B, hfd, rfl, hpt, hbe⟩ := refsOf_spec hr
   simp only [Link.sig] at hu
   split at hu
   · next c0 g0 hc hgψ _ =>
@@ -9845,12 +9846,7 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
     obtain rfl := holds_bool (by
       simp only [InputRead.program] at he
       exact boolExpr_eval hO hbe he) hw0
-    obtain ⟨fuel1, hp1⟩ := (show ∀ {E : Env}, eval O R.program true fuel0 E pred =
-        .Ok (.BoolV true) → O.holds R.program E pred = true →
-        ∃ n, feval noGraph O R.program n E pred = .Ok (.BoolV true) from fun he hh => by
-      rcases hhe with hhe | htot
-      · exact ⟨_, hRH _ _ hhe _ _ he⟩
-      · exact feval_of_holds_total hO hR hTW htot hh he) he hh0
+    obtain ⟨fuel1, hp1⟩ := feval_of_holds hO hR hTW hh0 he
     refine ⟨fuel1, bs, hbs, by simpa [env_bind, append_env_nil] using hp1,
       fun f'' ps'' U'' hfd'' => by
         rw [hfd] at hfd''
@@ -13415,7 +13411,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       · rw [h0] at hr
         intro c g ks k hu hg fuel vs v hHas hv
         have hr' := hr
-        obtain ⟨fuel0, bs, hbs, hp, hof⟩ := ref_holds hO _hRsp hTW hRH hit.interps hυ hψ f xs y pred hr c g ks k
+        obtain ⟨fuel0, bs, hbs, hp, hof⟩ := ref_holds hO _hRsp hTW hit.interps hυ hψ f xs y pred hr c g ks k
           hu hg fuel vs v hHas hv
         refine ⟨fuel0, bs, hbs, hp, fun t ht => ?_⟩
         obtain ⟨f', ps, B, hfd, -⟩ := refsOf_spec hr'

@@ -1360,7 +1360,7 @@ def Link.refsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) 
     | some (_, [], .PiType ps (.RefinementType r _ pred)) =>
       if (L.θs.lookup f).isNone &&
           (param_types ps).all (fun T => T matches .IntegerType | .BooleanType) &&
-          boolExpr R.funs pred && (heldE (heldSet R.funs) pred || R.total) then
+          boolExpr R.funs pred then
         some (f, param_ids ps, r, pred)
       else none
     | _ => none
@@ -1370,7 +1370,7 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
     ∃ f' ps B, R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps (.RefinementType y B pred)) ∧
       xs = param_ids ps ∧
       (param_types ps).all (fun T => T matches .IntegerType | .BooleanType) = true ∧
-      boolExpr R.funs pred = true ∧ (heldE (heldSet R.funs) pred = true ∨ R.total = true) := by
+      boolExpr R.funs pred = true := by
   have hm := Inox.Lowered.mem_of_lookup h
   simp only [Link.refsOf, List.mem_filterMap] at hm
   obtain ⟨⟨f0, c0⟩, -, he⟩ := hm
@@ -1381,7 +1381,7 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
       simp only [Option.some.injEq, Prod.mk.injEq] at he
       obtain ⟨rfl, rfl, rfl, rfl⟩ := he
       simp only [Bool.and_eq_true] at hc
-      exact ⟨f1, ps, B, hfd, rfl, hc.1.1.2, hc.1.2, by simpa only [Bool.or_eq_true] using hc.2⟩
+      exact ⟨f1, ps, B, hfd, rfl, hc.1.2, hc.2⟩
     · cases he
   · cases he
 
