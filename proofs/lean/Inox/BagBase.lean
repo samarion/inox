@@ -263,6 +263,7 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     erased := erased, noBag := noBag, typed := typed
     noFunEq := hE, sortsS := sS, sortsP := sP
     keyS := keyS, key := key
+    keyK := fun k ⟨_, hA', hk⟩ => ⟨_, rel_keyEq hO keyS hKo cS pS hA' hk⟩
     flat := fun i hi a a' b b' ha hb =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.flat i hi a a' b b' h1 h2
     noClosure := fun i v v' ⟨n, h⟩ => noClosure n i v v' h

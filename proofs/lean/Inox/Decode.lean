@@ -62,6 +62,16 @@ theorem paramKind_inj (hw : S.sorts N.wbag = none) {t t' : Ty} {k : Kind}
     induction h with
     | elem _ _ | pure _ | tupleNil => intro _; rfl
     | bag _ _ _ _ _ _ => intro hp; exact absurd hp hb
+    | set _ _ _ _ _ ih =>
+      intro hp
+      cases hp with
+      | prim h => cases h
+      | set ht _ => rw [ih ht]
+    | map _ _ _ _ _ _ _ _ _ ih1 ih2 =>
+      intro hp
+      cases hp with
+      | prim h => cases h
+      | map hk _ ht _ => rw [ih1 hk, ih2 ht]
     | tupleCons _ _ ih1 ih2 =>
       intro hp
       cases hp with
@@ -76,6 +86,16 @@ theorem paramKind_inj (hw : S.sorts N.wbag = none) {t t' : Ty} {k : Kind}
     cases h2 with
     | pure h => exact absurd h hb
     | bag h2 _ _ _ _ => rw [ih h2]
+  | set h hk h1 h2 h3 ih =>
+    intro t2 k2 h4
+    cases h4 with
+    | pure hp => exact ht (.set h hk h1 h2 h3) hp
+    | set h4 _ _ _ _ => rw [ih h4]
+  | map h h' hk h1 h2 h3 h4 h5 h6 ih1 ih2 =>
+    intro t2 k2 h7
+    cases h7 with
+    | pure hp => exact ht (.map h h' hk h1 h2 h3 h4 h5 h6) hp
+    | map h7 h8 _ _ _ _ _ _ _ => rw [ih1 h7, ih2 h8]
   | tupleNil => intro t2 k2 h2; cases h2 <;> rfl
   | tupleCons h hr ih1 ih2 =>
     intro t2 k2 h2

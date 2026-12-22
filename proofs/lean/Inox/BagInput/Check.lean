@@ -1,7 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Input
 import Inox.BagNames
-import Inox.Joined
+import Inox.BagInput.Typed
+import Inox.EncTypes
 
 /-!
 # The input with bags and its encoding: the check
@@ -18,8 +19,10 @@ has `R0`:
   certificate gives for the encoder of bags (`encoderSymbols`, `linkOf`);
 * the constraints of `R0` and of `Re` are those that `covers_encoded` covers, with these names,
   and nothing else is in its signature: the input has no functions or datatypes of its own;
-* the variables of `R0` and `Re` are the same, of the integers, the Booleans, or the bags of
-  integers in `R0` and the encoder's bags of integers in `Re` (`varsOk`).
+* the types of the elements of bags are types of elements (`elemsOk`), such as sets, tuples and
+  bags;
+* the variables of `R0` and `Re` are the same, of types that quantifiers of the encoding theorem
+  may range over (`paramKindCheck`), which are of `closedOk` in `Re` (`varsOk`).
 -/
 
 namespace Inox.BagInput
@@ -63,20 +66,50 @@ def linkOf (syms : List Id) (Re : InputRead) : Option BagLink :=
     | _, _ => none
   | none => none
 
+/-- The types of the elements of bags of the coverage, by their number. -/
+def elemTy (C : Coverage) (i : Nat) : Ty := (C.elems.lookup i).getD .IntegerType
+
+/-- The kind of the values of the elements `i`: that of the signature, or that of the integers, which
+the values of type parameters are, where the signature knows them only as these elements. -/
+def elemKindAt (S : CSig) (i : Nat) : Kind :=
+  match S.sig.elemKind i with
+  | .elem _ => .int
+  | k => k
+
+/-- What the encoding theorem assumes of the elements `i` of bags (`Inox.Encoded.base_exists`):
+their type has no refinements and doesn't mention the datatype of the encoder, their values have no
+functions, nor bags where the signature says so, and they are of the kind of their type where
+quantifiers range over them. -/
+def elemOk (N : Inox.Bags.Names) (S : CSig) (T : Ty) (i : Nat) : Bool :=
+  let k := elemKindAt S i
+  (match S.sig.elemKind i with | .elem j => j == i | _ => true) &&
+    tyEq (erase T) T && noBag N T && foKind (fun _ => true) k &&
+    (!S.sig.flatElem i || nbKind S.sig.flatElem (fun _ => true) k) &&
+    (!S.sig.quant i || (match T with
+      | .TypeParameter _ => kindEq k .int
+      | _ => pureCheck S [] T && tyEq (encTy N T) T &&
+        Inox.Local.plainTy (fun _ => false) (fun _ => true) T &&
+        kindEq k (pureKind S.paramKind T) &&
+        ((match S.sig.elemKind i with | .elem _ => false | _ => true) || inhKind k)))
+
+/-- Each element of the bags of the coverage is of one type, of `elemOk`. -/
+def elemsOk (C : Coverage) : Bool :=
+  C.elems.all (fun (i, T) => decide (i < C.sig.elems.length) && tyEq (elemTy C i) T) &&
+    (List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C i) i
+
 /-- A variable of the type `T` in the input with bags and `U` in the encoded input is of the
-kind `k`: the integers, the Booleans, or the bags of integers and the encoder's bags of
-integers. -/
-def varOk (N : Inox.Bags.Names) : Ty → Ty → Kind → Bool
-  | .IntegerType, .IntegerType, .int => true
-  | .BooleanType, .BooleanType, .bool => true
-  | .BagType .IntegerType, .ADTType b [.IntegerType], .bag => b == N.wbag
-  | _, _, _ => false
+kind `k`, and the types of its values in the encoded input are those of `OfTy`. -/
+def varOk (C : Coverage) (ss : List ADTSort) (T U : Ty) (k : Kind) : Bool :=
+  closedOk ss true U && match paramKindCheck C.names C.sig C.elems T U with
+    | some k' => kindEq k' k
+    | none => false
 
 /-- The variables of the two inputs and of the coverage are the same, one by one (`varOk`). -/
-def varsOk (N : Inox.Bags.Names) : List (Id × Ty) → List (Id × Ty) → List (Id × Kind) → Bool
+def varsOk (C : Coverage) (ss : List ADTSort) :
+    List (Id × Ty) → List (Id × Ty) → List (Id × Kind) → Bool
   | [], [], [] => true
   | (x, T) :: r0, (y, U) :: re, (z, k) :: rc =>
-    x == y && x == z && varOk N T U k && varsOk N r0 re rc
+    x == y && x == z && varOk C ss T U k && varsOk C ss r0 re rc
   | _, _, _ => false
 
 /-- The constraints of the two inputs are those of the coverage, one by one. -/
@@ -86,22 +119,21 @@ def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
     Inox.Lowered.exprEq 1000 p.1 q && Inox.Lowered.exprEq 1000 p.2 q' && queriesOk r0 re rc
   | _, _, _ => false
 
-/-- The signature of the coverage is empty, and its elements are the integers. -/
-def sigEmpty (C : Coverage) : Bool :=
-  C.sig.ctors.isEmpty && C.sig.funs.isEmpty && C.sig.unint.isEmpty && C.sig.sorts.isEmpty &&
-    C.sig.funsAt.isEmpty && C.sig.pctors.isEmpty && C.sig.merge.isNone &&
-    (match C.elem with | .IntegerType => true | _ => false) &&
-    (kindEq C.sig.elemKind .elem || kindEq C.sig.elemKind .int)
+/-- The signature of the coverage is empty but for the elements of bags. -/
+def sigEmpty (S : CSig) : Bool :=
+  S.ctors.isEmpty && S.funs.isEmpty && S.unint.isEmpty && S.sorts.isEmpty && S.funsAt.isEmpty &&
+    S.pctors.isEmpty && S.merge.isNone && S.calls.isEmpty
 
 /-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded
 input `Re` (`Inox.BagInput.solution_encoded`). -/
 def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
-    let C := coversAt certificate (.atom "Int") (some L.N)
-    decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program && sigEmpty C &&
+    let C := coversRead (Inox.Input.readInput certificate (some L.N))
+    decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program &&
+      sigEmpty C.sig && elemsOk C && ctorsTyOk Re.ctors Re.sorts &&
       (C.sig.extEq || !R0.extEq) && R0.funTys.isEmpty && Re.funTys.isEmpty &&
-      Re.unintTys.isEmpty && varsOk L.N R0.vars Re.vars C.vars &&
+      Re.unintTys.isEmpty && varsOk C Re.sorts R0.vars Re.vars C.vars &&
       queriesOk R0.query Re.query C.covered
   | none => false
 

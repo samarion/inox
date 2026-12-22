@@ -617,6 +617,54 @@ theorem bagKindCheck_sound {S : CSig} {i : Nat} {k : Kind} (h : bagKindCheck S i
   simp only [bagKindCheck, Bool.or_eq_true] at h
   exact h.imp kindEq_eq kindEq_eq
 
+/-- The constructors of the sorts, with and without type parameters. -/
+def CSig.allCtors (S : CSig) : List (Id × Id × List (Id × Kind)) := S.ctors ++ S.pctors
+
+/-- Whether no constructor of the sorts `A` has a function in its fields. -/
+def foSig (S : CSig) (A : List Id) : Bool :=
+  S.allCtors.all fun (_, s, fs) => !A.contains s || foKinds A.contains (fs.map Prod.snd)
+
+theorem foSig_sound {S : CSig} {A : List Id} (h : foSig S A = true) :
+    S.sig.fo A.contains := by
+  have key : ∀ c s fs, (c, s, fs) ∈ S.allCtors → A.contains s = true →
+      foKinds A.contains (fs.map Prod.snd) = true := by
+    intro c s fs hmem hs
+    have h := List.all_eq_true.1 h _ hmem
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
+    rw [hs] at h
+    simpa using h
+  exact ⟨fun c s fs hc => key c s fs (List.mem_append_left _ (mem_of_lookup hc)),
+    fun c s fs hc => key c s fs (List.mem_append_right _ (mem_of_lookup hc))⟩
+
+/-- The sorts that have no functions in them, removing those that do until none is left. -/
+def foSorts (S : CSig) : List Id :=
+  go (S.allCtors.length + 1) (S.allCtors.map (·.2.1))
+where
+  go : Nat → List Id → List Id
+    | 0, A => A
+    | n + 1, A =>
+      let A' := A.filter fun s =>
+        S.allCtors.all fun (_, s', fs) => s' != s || foKinds A.contains (fs.map Prod.snd)
+      if A'.length == A.length then A else go n A'
+
+/-- Whether the values of the kind `k` have no functions in them. -/
+def foCheck (S : CSig) (k : Kind) : Bool :=
+  foKind (foSorts S).contains k && foSig S (foSorts S)
+
+theorem foCheck_sound {S : CSig} {k : Kind} (h : foCheck S k = true) : Fo S.sig k := by
+  simp only [foCheck, Bool.and_eq_true] at h
+  exact ⟨_, foSig_sound h.2, h.1⟩
+
+/-- Whether `A` and `A'` are refinements of a type without the datatype of the encoder and of what the
+encoder makes of it. -/
+def encOk (N : Inox.Bags.Names) (A A' : Ty) : Bool :=
+  refinesCheck (erase A) A && refinesCheck (encTy N (erase A)) A' && noBag N (erase A)
+
+theorem encOk_sound {N : Inox.Bags.Names} {A A' : Ty} (h : encOk N A A' = true) :
+    Refines (erase A) A ∧ Refines (encTy N (erase A)) A' ∧ noBag N (erase A) = true := by
+  simp only [encOk, Bool.and_eq_true] at h
+  exact ⟨refinesCheck_sound h.1.1, refinesCheck_sound h.1.2, h.2⟩
+
 mutual
 /-- The kind of a parameter of a quantifier, of the type `t` in the input and `t'` in its encoding
 (`ParamKind`). -/
@@ -633,6 +681,15 @@ def paramKindCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) : Ty → Ty →
           bagKindCheck S p.1 k).map fun p => .bag p.1
     else none
   | .TupleType ts, .TupleType ts' => (paramKindsCheck N S Te ts ts').map .tuple
+  | .SetType A, .SetType A' =>
+    if tyEq A A' && pureCheck S [] (.SetType A) then some (pureKind S.paramKind (.SetType A)) else
+      (paramKindCheck N S Te A A').bind fun k =>
+        if foCheck S k && encOk N A A' then some (.set k) else none
+  | .MapType A B, .MapType A' B' =>
+    if tyEq A A' && tyEq B B' && pureCheck S [] (.MapType A B) then
+      some (pureKind S.paramKind (.MapType A B)) else
+      (paramKindCheck N S Te A A').bind fun k => (paramKindCheck N S Te B B').bind fun k' =>
+        if foCheck S k && encOk N A A' && encOk N B B' then some (.map k k') else none
   | t, t' => if paramTyEq S t t' && pureCheck S [] t then some (pureKind S.paramKind t) else none
 /-- The kinds of the components of a tuple. -/
 def paramKindsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) :
@@ -671,6 +728,38 @@ theorem paramKindCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} : ∀
     · cases h
   · obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.1 h
     exact paramKindsCheck_sound hk
+  · split at h
+    · next hc =>
+      simp only [Bool.and_eq_true] at hc
+      cases tyEq_eq hc.1
+      cases h
+      exact .pure (pureCheck_sound hc.2)
+    · obtain ⟨k, hk, h⟩ := Option.bind_eq_some_iff.1 h
+      split at h
+      · next hc =>
+        simp only [Bool.and_eq_true] at hc
+        cases h
+        obtain ⟨h1, h2, h3⟩ := encOk_sound hc.2
+        exact .set (paramKindCheck_sound hk) (foCheck_sound hc.1) h1 h2 h3
+      · cases h
+  · split at h
+    · next hc =>
+      simp only [Bool.and_eq_true] at hc
+      cases tyEq_eq hc.1.1
+      cases tyEq_eq hc.1.2
+      cases h
+      exact .pure (pureCheck_sound hc.2)
+    · obtain ⟨k, hk, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨k', hk', h⟩ := Option.bind_eq_some_iff.1 h
+      split at h
+      · next hc =>
+        simp only [Bool.and_eq_true] at hc
+        cases h
+        obtain ⟨h1, h2, h3⟩ := encOk_sound hc.1.2
+        obtain ⟨g1, g2, g3⟩ := encOk_sound hc.2
+        exact .map (paramKindCheck_sound hk) (paramKindCheck_sound hk') (foCheck_sound hc.1.1)
+          h1 h2 h3 g1 g2 g3
+      · cases h
   · split at h
     · next hc =>
       simp only [Bool.and_eq_true] at hc
@@ -758,36 +847,6 @@ theorem sizeOf_string_pos (c : String) : 0 < sizeOf c := by
 
 theorem sizeOf_expr_pos (e : Expr) : 0 < sizeOf e := by
   cases e <;> simp +arith
-
-/-- The constructors of the sorts, with and without type parameters. -/
-def CSig.allCtors (S : CSig) : List (Id × Id × List (Id × Kind)) := S.ctors ++ S.pctors
-
-/-- Whether no constructor of the sorts `A` has a function in its fields. -/
-def foSig (S : CSig) (A : List Id) : Bool :=
-  S.allCtors.all fun (_, s, fs) => !A.contains s || foKinds A.contains (fs.map Prod.snd)
-
-theorem foSig_sound {S : CSig} {A : List Id} (h : foSig S A = true) :
-    S.sig.fo A.contains := by
-  have key : ∀ c s fs, (c, s, fs) ∈ S.allCtors → A.contains s = true →
-      foKinds A.contains (fs.map Prod.snd) = true := by
-    intro c s fs hmem hs
-    have h := List.all_eq_true.1 h _ hmem
-    simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
-    rw [hs] at h
-    simpa using h
-  exact ⟨fun c s fs hc => key c s fs (List.mem_append_left _ (mem_of_lookup hc)),
-    fun c s fs hc => key c s fs (List.mem_append_right _ (mem_of_lookup hc))⟩
-
-/-- The sorts that have no functions in them, removing those that do until none is left. -/
-def foSorts (S : CSig) : List Id :=
-  go (S.allCtors.length + 1) (S.allCtors.map (·.2.1))
-where
-  go : Nat → List Id → List Id
-    | 0, A => A
-    | n + 1, A =>
-      let A' := A.filter fun s =>
-        S.allCtors.all fun (_, s', fs) => s' != s || foKinds A.contains (fs.map Prod.snd)
-      if A'.length == A.length then A else go n A'
 
 /-- Whether no constructor of the sorts `B` has a bag in its fields. -/
 def nbSig (S : CSig) (B : List Id) : Bool :=

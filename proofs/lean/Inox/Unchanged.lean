@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reading
+import Inox.FEval
 
 /-!
 # Inputs that the encoders keep
