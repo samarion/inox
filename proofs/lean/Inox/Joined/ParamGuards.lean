@@ -24,8 +24,11 @@ argument itself is of the type where its lowering determines its typing (`LowDec
 - `lowDecides_csame`: it determines the typing where it determines the class at the erased type
   (`CSame`) and the predicates of the refinements type check (`refsTc`), as they say the same of
   the values of one class (`refsHold_csame`). With the codes of the link it does for function
-  values, as codes and as the closures that apply them (`lowDecides_code`). `csame_tuple` and
-  `csame_adt` carry classes through tuples and datatypes.
+  values, as codes and as the closures that apply them (`lowDecides_code`), and for the types of any
+  nesting of tuples, datatypes and function types (`lowDecides_lower`), by `csame_lower`: a value
+  lowered to the lowering of another along its type is of the class of the other.
+  These read the refinements at the top of the parameter type: that the argument is of the type
+  that they refine (`baseTy`) is a premise, also where that type has refinements inside it.
 - `params_of_guards`: arguments that the typing symbols accept, each in the environment of those
   before it, are of the types of the parameters (`params_have_types`), the premise of
   `unint_typed_of_args`.
@@ -304,6 +307,226 @@ theorem csame_adt {O : Oracle} {P : Program} {s c : Id} {tps Fs : List Ty} {xs y
   | step h => exact .step ⟨hadt h.1, hadt h.2.1, hadt h.2.2.1, hadt h.2.2.2⟩
   | symm _ ih => exact .symm ih
   | trans _ _ ih1 ih2 => exact .trans ih1 ih2
+
+/-- Types of collections and propositions, whose values the lowering determines up to order only. -/
+def collTy : Ty → Bool
+  | .SetType _ | .MapType _ _ | .BagType _ | .PropType => true
+  | _ => false
+
+/-- Datatypes with an equality of their own, whose values are of one class only where they are the
+same (`TR.adt`). -/
+def ownEq (P : Program) : Ty → Bool
+  | .ADTType s _ => sortEq (pSs P) s
+  | _ => false
+
+/-- A value that the typed relation relates to itself at a type of functions is a function value. -/
+theorem tr_fn_closure {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {a : Value}
+    (h : TR O P (.FunctionType Ts U) a a) : ∃ ps b env, a = .ClosureV ps b env := by
+  cases h with
+  | base h => simp [baseV] at h
+  | fo _ _ _ _ _ hf _ => exact hf
+  | clo => exact ⟨_, _, _, rfl⟩
+  | perm hT => simp [foTy] at hT
+
+/-- A data value that the typed relation relates to itself records the type arguments of its type. -/
+theorem tr_adt_tag {O : Oracle} {P : Program} {s c : Id} {tps t : List Ty} {xs : List Value}
+    (h : TR O P (.ADTType s tps) (.ADTV c t xs) (.ADTV c t xs)) : t = tps := by
+  cases h with
+  | base h => simp [baseV] at h
+  | adt _ _ _ hta => exact hta
+  | perm _ ha => simp only [valTy, Bool.and_eq_true, decide_eq_true_eq] at ha; exact ha.1
+
+/-- A data value is lowered to a construction of its constructor's, of its fields' lowerings. -/
+theorem vr_adt_inv {K : Id → Option Id} {C : Codes} {c c' : Id} {t t' : List Ty}
+    {xs ys : List Value} (h : VR K C (.ADTV c t xs) (.ADTV c' t' ys)) :
+    K c = some c' ∧ VRs K C xs ys := by
+  generalize ha : Value.ADTV c t xs = a at h
+  generalize hb : Value.ADTV c' t' ys = b at h
+  cases h with
+  | prim hp => subst ha; simp [Inox.Encoded.IsPrim] at hp
+  | adt h hs => cases ha; cases hb; exact ⟨h, hs⟩
+  | _ => cases ha
+
+/-- A value related to itself is of its own class. -/
+theorem csame_refl {O : Oracle} {P : Program} {T : Ty} {a : Value} (h : TR O P T a a) :
+    CSame O P T a a := .step ⟨h, h, h, h⟩
+
+section Lower
+variable {O : Oracle} {P : Program} {cd : Ty → Value → Int} (hC : ClassCodes O P cd)
+  {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+  (hKt : ∀ s tps c Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs → (K c).isSome = true)
+  (hL : ∀ T u v, collTy T = true ∨ ownEq P T = true → TR O P (erase T) u u →
+    TR O P (erase T) v v → VR K (codesT cd) u (lowerT (pCs P) (pSs P) cd K T v) →
+      CSame O P (erase T) u v)
+
+/-- A value of a scalar type or a type parameter that is lowered to the lowering of another one is
+that value. -/
+theorem csame_lower_scalar {T : Ty} (hT : scalarTy T = true ∨ ∃ a, T = .TypeParameter a)
+    {u v : Value} (hu : TR O P (erase T) u u) (hv : TR O P (erase T) v v)
+    (h : VR K (codesT cd) u (lowerT (pCs P) (pSs P) cd K T v)) : CSame O P (erase T) u v := by
+  have hself : ∀ a, TR O P (erase T) a a → baseV T a = true := by
+    intro a ha
+    rcases hT with hT | ⟨x, rfl⟩
+    · cases T <;> simp [scalarTy] at hT <;> cases ha <;> simp_all [erase]
+      all_goals (cases a <;> simp_all [valTy])
+    · cases ha <;> simp_all
+      cases a <;> simp_all [valTy]
+  have e : u = v := by
+    have bu := hself u hu
+    have bv := hself v hv
+    clear hu hv hself
+    rcases hT with hT | ⟨x, rfl⟩
+    · cases T <;> simp [scalarTy] at hT <;> cases u <;> simp [baseV] at bu <;>
+        cases v <;> simp [baseV] at bv <;> simp only [lowerT, lowerV] at h <;>
+        cases h <;> simp_all
+    · cases u <;> simp [baseV] at bu
+      cases v <;> simp [baseV] at bv
+      simp only [lowerT, lowerV] at h
+      cases h; rfl
+  subst e
+  exact csame_refl hu
+
+include hC hK hKt hL in
+mutual
+/-- A value lowered, with the codes of the link, to the lowering of `v` along its type is of the
+class of `v` at the erased type: function values in the components of tuples and the fields of
+datatypes, at every nesting, have the codes made at the types of their positions. The values of
+collections (`collTy`) and of datatypes with their own equality (`ownEq`) are the premise `hL`. -/
+theorem csame_lower : ∀ (T : Ty) (u v : Value), TR O P (erase T) u u → TR O P (erase T) v v →
+    VR K (codesT cd) u (lowerT (pCs P) (pSs P) cd K T v) → CSame O P (erase T) u v
+  | .RefinementType x T p, u, v, hu, hv, h => by
+    simp only [erase] at hu hv ⊢
+    simp only [lowerT] at h
+    exact csame_lower T u v hu hv h
+  | .FunctionType Ts U, u, v, hu, hv, h => by
+    simp only [erase] at hu hv ⊢
+    obtain ⟨ps, b, env, rfl⟩ := tr_fn_closure hu
+    obtain ⟨ps', b', env', rfl⟩ := tr_fn_closure hv
+    simp only [lowerT] at h
+    rcases code_csame hC (T := .FunctionType Ts U) rfl h with e | h
+    · rw [e]; exact csame_refl hv
+    · simpa only [erase] using h
+  | .PiType ps0 U, u, v, hu, hv, h => by
+    simp only [erase] at hu hv ⊢
+    obtain ⟨ps, b, env, rfl⟩ := tr_fn_closure hu
+    obtain ⟨ps', b', env', rfl⟩ := tr_fn_closure hv
+    simp only [lowerT, lowerV] at h
+    rcases code_csame hC (T := .PiType ps0 U) rfl h with e | h
+    · rw [e]; exact csame_refl hv
+    · simpa only [erase] using h
+  | .TupleType Ts, u, v, hu, hv, h => by
+    simp only [erase] at hu hv ⊢
+    obtain ⟨xs, _, rfl, e, hu⟩ := tr_tuple_cases hu
+    cases e
+    obtain ⟨ys, _, rfl, e, hv⟩ := tr_tuple_cases hv
+    cases e
+    simp only [lowerT] at h
+    cases h with
+    | prim hp => simp [Inox.Encoded.IsPrim] at hp
+    | tuple hs => exact csame_tuple (csame_lowers Ts xs ys hu hv hs)
+  | .SigmaType ps U, u, v, hu, hv, h => by
+    simp only [erase] at hu hv ⊢
+    obtain ⟨xs, _, rfl, e, hu⟩ := tr_tuple_cases hu
+    cases e
+    obtain ⟨ys, _, rfl, e, hv⟩ := tr_tuple_cases hv
+    cases e
+    simp only [lowerT] at h
+    have he : erase_all (append_types (erase_params ps) [erase U]) =
+        append_types (erase_params ps) [erase U] := by
+      rw [erase_all_append, erase_all_erase_params]
+      simp only [erase_all, erase_erase]
+    cases h with
+    | prim hp => simp [Inox.Encoded.IsPrim] at hp
+    | tuple hs =>
+      have := csame_lowers (append_types (erase_params ps) [erase U]) xs ys
+        (by rw [he]; exact hu) (by rw [he]; exact hv) hs
+      rw [he] at this
+      exact csame_tuple this
+  | .ADTType s tps, u, v, hu, hv, h => by
+    by_cases hs : sortEq (pSs P) s = true
+    · exact hL _ u v (.inr hs) hu hv h
+    simp only [erase] at hu hv ⊢
+    have hu0 := hu
+    have hv0 := hv
+    obtain ⟨c, t, xs, _, Fs, rfl, e, hF, hux, -⟩ := tr_adt_cases hu
+    cases e
+    obtain ⟨c', t', ys, _, Fs', rfl, e, hF', hvy, -⟩ := tr_adt_cases hv
+    cases e
+    obtain rfl := tr_adt_tag hu0
+    obtain rfl := tr_adt_tag hv0
+    simp only [lowerT] at h
+    cases hF0 : ctorTys (pCs P) (pSs P) s tps c' with
+    | none => rw [ctorTys_erase_none hF0] at hF'; cases hF'
+    | some Fs0 =>
+      obtain ⟨Fs1, hF1, he⟩ := ctorTys_erase hF0
+      rw [hF'] at hF1
+      cases hF1
+      obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp (hKt _ _ _ _ hF0)
+      simp only [hF0, hd, Option.getD_some] at h
+      obtain ⟨hc, hs1⟩ := vr_adt_inv h
+      obtain rfl := hK _ _ _ hc hd
+      rw [hF'] at hF
+      cases hF
+      rw [he] at hux hvy
+      have := csame_lowers Fs0 xs ys hux hvy hs1
+      rw [← he] at this
+      exact csame_adt hF' (by simpa using hs) this
+  | .SetType _, u, v, hu, hv, h | .MapType _ _, u, v, hu, hv, h | .BagType _, u, v, hu, hv, h
+  | .PropType, u, v, hu, hv, h => hL _ u v (.inl rfl) hu hv h
+  | .IntegerType, u, v, hu, hv, h | .BooleanType, u, v, hu, hv, h | .UnitType, u, v, hu, hv, h
+  | .CharType, u, v, hu, hv, h | .RealType, u, v, hu, hv, h | .StringType, u, v, hu, hv, h
+  | .BVType _ _, u, v, hu, hv, h | .FPType _ _, u, v, hu, hv, h
+  | .RoundingModeType, u, v, hu, hv, h => csame_lower_scalar (.inl rfl) hu hv h
+  | .TypeParameter a, u, v, hu, hv, h => csame_lower_scalar (.inr ⟨a, rfl⟩) hu hv h
+termination_by T _ v => (sizeOf v, sizeOf T)
+
+/-- `csame_lower` position by position. -/
+theorem csame_lowers : ∀ (Ts : List Ty) (us vs : List Value), TRL O P (erase_all Ts) us us →
+    TRL O P (erase_all Ts) vs vs →
+    VRs K (codesT cd) us (lowerTs (pCs P) (pSs P) cd K Ts vs) →
+      RelTs (CSame O P) (erase_all Ts) us vs
+  | [], us, vs, hu, hv, h => by
+    simp only [erase_all] at hu hv ⊢
+    cases hu; cases hv; trivial
+  | T :: Ts, us, vs, hu, hv, h => by
+    simp only [erase_all] at hu hv ⊢
+    cases hu with
+    | cons hu hus => cases hv with
+      | cons hv hvs =>
+        simp only [lowerTs] at h
+        cases h with
+        | cons h hs => exact ⟨csame_lower T _ _ hu hv h, csame_lowers Ts _ _ hus hvs hs⟩
+termination_by Ts _ vs => (sizeOf vs, sizeOf Ts)
+end
+
+end Lower
+
+/-- The lowering of a value along its type `T`, with the codes of the link, determines its typing at
+`T`, for the types of any nesting of tuples, datatypes and function types, where the predicates of
+the refinements type check. Its premises are those of `csame_lower`, that the values of `T` are
+related to themselves by the typed relation, and that the lowerings of values of `T` of the same SMT
+value are the same (`trV_inj_plain`). -/
+theorem lowDecides_lower {D : List Data} {O : Oracle} (hO : O.Sound) {PW : Program}
+    (hTW : O.TypingWF PW) {P : Program} {cd : Ty → Value → Int} (hC : ClassCodes O P cd)
+    {K : Id → Option Id} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    (hKt : ∀ s tps c Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs → (K c).isSome = true)
+    (hL : ∀ T u v, collTy T = true ∨ ownEq P T = true → TR O P (erase T) u u →
+      TR O P (erase T) v v → VR K (codesT cd) u (lowerT (pCs P) (pSs P) cd K T v) →
+        CSame O P (erase T) u v)
+    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
+    {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
+    (hE : TEnv O P Γ vars vars) {k : LK} (hk : k.plain = true) {T : Ty}
+    (hT : refsTc (pCs P) (pSs P) GT σ Γ T)
+    (hself : ∀ u, O.has_type P (.Env tys vars) u T = true → TR O P (erase T) u u)
+    {v : Value} (hv : TR O P (erase T) v v)
+    (hinj : ∀ u u', LTyped O P K (codesT cd) (.Env tys vars) k T u u' →
+      trV D u' = trV D (lowerT (pCs P) (pSs P) cd K T v) →
+        u' = lowerT (pCs P) (pSs P) cd K T v)
+    (hb : O.has_type P (.Env tys vars) v (baseTy T) = true) :
+    LowDecides D O P K (codesT cd) (.Env tys vars) k T v (lowerT (pCs P) (pSs P) cd K T v) :=
+  lowDecides_csame hO hTW hGT hσ hE hT hb fun u u' hu he =>
+    .inr (csame_lower hC hK hKt hL T u v (hself u hu.1) hv
+      (hinj u u' hu he ▸ vr_of_vk hk hu.2))
 
 /-- The kinds of primitive values that are lowered to values of other types determine them: at
 these kinds, the lowering determines the typing of every value, of any type. -/
