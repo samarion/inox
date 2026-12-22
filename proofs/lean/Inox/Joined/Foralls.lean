@@ -4066,7 +4066,20 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- with them through the graphs of their variables of the query
   let lamsC := F.lams.filter fun (y, _, _) => Γt.lookup y matches some .IntegerType
   let lamsF := F.lams.filter fun (y, _, _) => !(Γt.lookup y matches some .IntegerType)
-  let ψc := if lamsC.isEmpty && F.lfs.isEmpty then [] else R.vars.filterMap fun (x, T) =>
+  -- the lambdas of the bodies of functions that the certificate lifts to functions of Logos of the
+  -- parameters that they capture, with these parameters and their types
+  let paramOf (y : Id) : Option (Id × Ty) := L.φ.findSome? fun (f, g) =>
+    match lookup_fun R.funs f, r.equations.find? fun e => (sigOf e).name == g with
+    | .Ok (.FunDef _ [] ps pts _ _), some e =>
+      (((sigOf e).params.map Prod.fst).zip (ps.zip (erase_all pts))).lookup y
+    | _, _ => none
+  let lamsL : List (Id × List Param × Expr × List (Id × Ty)) := F.lfs.foldl (fun acc (c, ps, b, ys) =>
+    if acc.any (·.1 == c) || !(freeSigs r).any (fun s => s.name == c && !s.app && !s.fail &&
+        (s.ret matches .IntegerType)) then acc
+    else match ys.mapM paramOf with
+      | some xs => acc ++ [(c, ps, b, xs)]
+      | none => acc) []
+  let ψc := if lamsC.isEmpty && lamsL.isEmpty then [] else R.vars.filterMap fun (x, T) =>
     if isFunTy T && (L.ψ.lookup x).isNone then
       (L.ρ.lookup x).bind fun y =>
         if Γt.lookup y matches some .IntegerType then some (x, fnGraph y) else none
@@ -4131,13 +4144,23 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- graphs of their own, one for each type without refinements, which only they apply
   -- the lambdas without captures of the bodies of functions without type parameters are
   -- compared in the same way, under names of their own
+  let same (ps : List Param) (b : Expr) (ps' : List Param) (b' : Expr) : Bool :=
+    Inox.Lowered.paramsEq 1000 ps' ps && exprEq 1000 b' b
+  -- the lifted lambdas are compared as those that the query names by integers
+  let lfL := lamsL.filterMap fun (c, ps, b, _) =>
+    if L.lf.any (·.1 == c) then none else
+    (((L.ψ.find? fun (x, g) => (fnT.lookup g).isNone &&
+        (L.xTy R x).any fun U => tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))).map
+          (·.2)).or ((wa.find? fun (_, U) =>
+        tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))).map (·.1))).map (c, ps, b, ·)
   let lamsB : List (Id × List Param × Expr × List (Id × Ty)) :=
-    (if bodyL then bodyLams L R else []).filter fun (_, ps, b, _) => (L.lm ++ lm ++ L.lc ++ lc).all fun m =>
-    !(Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2.1 b)
+    lamsL ++ (if bodyL then bodyLams L R else []).filter fun (_, ps, b, _) =>
+      (L.lm ++ lm ++ L.lc ++ lc).all (fun m => !same ps b m.2.1 m.2.2.1) &&
+        lamsL.all fun m => !same ps b m.2.1 m.2.2.1
   let (lc', wc) := lamCodeGraphs R r { L with ω, ωg, fnT, gt }
     (lamsC.map (fun (y, ps, b) => (y, ps, b, none)) ++
       lamsB.map fun (y, ps, b, xs) => (y, ps, b, some xs))
-    (L.lc.map (·.1) ++ lc.map (·.1) ++ L.lf.map (·.1))
+    (L.lc.map (·.1) ++ lc.map (·.1) ++ (L.lf ++ lfL).map (·.1))
   -- the lambdas of the bodies of functions are named by functions of Logos of their own, of the
   -- variables of the bodies that they capture, which the query doesn't have
   let lfB := lc'.filter fun (y, _) => lamsB.any (·.1 == y)
@@ -4149,14 +4172,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the fields of function values of the sorts, at their instances, are codes that the graph of
   -- their type applies
   let L := { L with ψ := L.ψ ++ fieldCodeGraphs R r { L with ω, ωg, fnT, gt, wa } }
-  -- the lambdas lifted to functions of Logos, applied to the values that they capture, are
-  -- compared in the same way
-  let lf := F.lfs.foldl (fun acc (c, ps, b) =>
-    if L.lf.any (·.1 == c) || acc.any (·.1 == c) then acc
-    else match L.ψ.find? (fun (x, g) => (fnT.lookup g).isNone &&
-        (L.xTy R x).any fun U => tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
-      | some (_, g) => acc ++ [(c, ps, b, g)]
-      | none => acc) [] ++ lfB
+  let lf := lfL ++ lfB
   let la : List (Id × List (Id × Id)) := (L.lm ++ lm ++ L.lc ++ lc ++ L.lf ++ lf).filterMap fun (y, ps, b, _) =>
     let xs := match lamsB.lookup y with
       | some (_, _, xs) => xs.map fun (x, _) => (x, x)
@@ -4169,7 +4185,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       match (keys.lookup y).or (if L.pre y == some x then R.vars.lookup x else none) with
       | some .IntegerType | none => acc
       | some T => acc ++ [(x, T)]) acc) <|
-    (lfB.flatMap fun q => ((lamsB.lookup q.1).map (·.2.2)).getD []).foldl
+    (lf.flatMap fun q => ((lamsB.lookup q.1).map (·.2.2)).getD []).foldl
       (fun acc p => if p.2 matches .IntegerType || acc.any (·.1 == p.1) then acc
         else acc ++ [p]) []
   let L := { L with mg := mergesOf r, cs, μ := L.μ ++ μw, ω, fnT, lm := L.lm ++ lm, lc := L.lc ++ lc, lf := L.lf ++ lf, la, lt, gt, fps, wa, ωg }
