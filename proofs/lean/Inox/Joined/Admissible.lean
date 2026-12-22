@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.TypeOfBridge
-import Inox.Joined.ChainLower
+import Inox.Joined.TypedClosures
 
 /-!
 # Admissible values are type-checked values
@@ -15,8 +15,9 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-theorem base_value_eq (t : Ty) (v : Value) : base_value t v = baseV t v := by
-  cases t <;> cases v <;> simp [base_value, baseV] <;> rfl
+theorem base_value_eq (t : Ty) (v : Value) :
+    (base_value t v && value_in_range v) = baseV t v := by
+  cases t <;> cases v <;> simp [base_value, baseV, value_in_range] <;> rfl
 
 theorem ids_fit_exactly_iff : ∀ (xs : List Id) (ts : List Ty),
     ids_fit_exactly xs ts = true → xs.length = ts.length
@@ -259,9 +260,11 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         split at h
         rotate_left; · cases h
         rename_i t' xs
+        simp only [Bool.and_eq_true] at h
         simp only [erase]
         exact .set (tcve_of_checks (fun a ha t h => IHv a
-          (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h)
+          (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h.2)
+          (storedOk_iff.mpr ⟨by simpa [erase_erase] using h.1.1, h.1.2⟩)
       | BagType u =>
         dsimp only at h
         split at h
@@ -279,8 +282,10 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         simp only [erase]
         exact .map (tcvm_of_checks (fun a c ha t => ⟨fun h => IHv a
           (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h, fun h => IHv c
-          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.1)
-          (IHv d (by simp) w h.2)
+          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.2.1)
+          (IHv d (by simp) w h.2.2)
+          ⟨storedOk_iff.mpr ⟨by simpa [erase_erase] using h.1.1.1, h.1.2⟩,
+            by simpa [erase_erase] using h.1.1.2⟩
       | RefinementType y u p =>
         dsimp only at h
         simp only [erase]
@@ -317,7 +322,9 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         · cases h
       | _ =>
         dsimp only at h
-        exact .base (by simp_all [base_value_eq, baseV, erase])
+        exact .base (by
+          rw [← base_value_eq]
+          cases v <;> simp_all [erase, base_value])
 
 open Classical in
 /-- A value that the semantics admits at `t` is a value of `TCV` at the erased `t`, with instances

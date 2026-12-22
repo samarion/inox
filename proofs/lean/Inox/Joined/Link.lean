@@ -41,33 +41,6 @@ theorem primValue_of_typed {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     {v : Value} (h : OfTy cs ss T v) : primValue v = true := by
   cases h <;> simp [isPrimTy] at hT <;> rfl
 
-/-- The values of the variables, of their types, by their names. -/
-theorem bind_lookup_typed {Q : Value → Ty → Prop} :
-    ∀ (ps : List (Id × Ty)) (vs : List Value)
-    (bs : List Binding), bind_all (ps.map Prod.fst) vs = .Ok bs →
-    List.Forall₂ Q vs (ps.map Prod.snd) →
-    ∀ x T, ps.lookup x = some T → ∃ v, lookup_var bs x = .Ok v ∧ Q v T
-  | [], _, _, _, _, x, T, hx => by simp at hx
-  | (y, U) :: ps, v :: vs, bs, h, .cons hv hvs, x, T, hx => by
-    simp only [List.map_cons] at h
-    rw [bind_all] at h
-    split at h
-    · next bs' hbs' =>
-      cases h
-      by_cases hxy : x = y
-      · subst hxy
-        simp only [List.lookup_cons_self, Option.some.injEq] at hx
-        subst hx
-        exact ⟨v, by rw [lookup_var, dite_eq_left_of_eq_true (eq_true rfl)], hv⟩
-      · have hx' : ps.lookup x = some T := by
-          have hb : (x == y) = false := beq_false_of_ne hxy
-          simp only [List.lookup, hb] at hx
-          exact hx
-        obtain ⟨w, hw, hwT⟩ := bind_lookup_typed ps vs bs' hbs' hvs x T hx'
-        exact ⟨w, by rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw, hwT⟩
-    · cases h
-    · cases h
-
 theorem primValue_of_hasV {T : Ty} (hT : isPrimTy T = true) {v : Value} (h : HasV [] v T) :
     primValue v = true := by
   cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp [HasV] at h <;> rfl
@@ -106,31 +79,41 @@ theorem prim_of_kind {K : Id → Option (Id × List Ty × List LK)} {T : Ty} (hT
   cases T <;> simp [isPrimTy] at hT <;> simp only [kindOfTy] at h <;> cases h <;>
     first | rfl | assumption
 
+/-- A type, possibly refined, of values other than bags and propositions, which have no kind. -/
+def bagPropFree : Ty → Bool
+  | .BagType _ | .PropType => false
+  | .RefinementType _ T _ => bagPropFree T
+  | _ => true
+
 /-- A value of a type has the kind of the type. -/
 theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
     {ss : List ADTSort} : ∀ {T : Ty} {v : Value}, OfTy cs ss T v → isFnTy T = false →
-      Has K Cd (kindOfTy T) v
-  | _, _, .int _, _ => .int _
-  | _, _, .bool _, _ => .prim rfl
-  | _, _, .real h, _ => by obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
-  | _, _, .adt _ _ _ _, _ => .any _
-  | _, _, .bv _, _ => .prim rfl
-  | _, _, .char _, _ => .prim rfl
-  | _, _, .unit, _ => .prim rfl
-  | _, _, .fp _ _, _ => .prim rfl
-  | _, _, .rm _, _ => .prim rfl
-  | _, _, .str _, _ => .prim rfl
-  | _, _, .tparam _ _, _ => .prim rfl
-  | _, _, .fn, hf => by simp [isFnTy] at hf
-  | _, _, .set _ _ _, _ => .any _
-  | _, _, .map _ _ _ _ _ _, _ => .any _
-  | _, _, .tuple _, _ => .any _
-  | _, _, .refine h, hf => by rw [kindOfTy]; exact has_of_typed h (by simpa [isFnTy] using hf)
+      bagPropFree T = true → Has K Cd (kindOfTy T) v
+  | _, _, .bag _, _, hb | _, _, .prop, _, hb => by simp [bagPropFree] at hb
+  | _, _, .int _, _, _ => .int _
+  | _, _, .bool _, _, _ => .prim rfl
+  | _, _, .real h, _, _ => by obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
+  | _, _, .adt _ _ _ _, _, _ => .any _
+  | _, _, .bv _, _, _ => .prim rfl
+  | _, _, .char _, _, _ => .prim rfl
+  | _, _, .unit, _, _ => .prim rfl
+  | _, _, .fp _ _ _, _, _ => .prim rfl
+  | _, _, .rm _, _, _ => .prim rfl
+  | _, _, .str _, _, _ => .prim rfl
+  | _, _, .tparam _ _, _, _ => .prim rfl
+  | _, _, .fn, hf, _ | _, _, .pi, hf, _ => by simp [isFnTy] at hf
+  | _, _, .set _ _ _, _, _ => .any _
+  | _, _, .map _ _ _ _ _ _, _, _ => .any _
+  | _, _, .tuple _, _, _ => .any _
+  | _, _, .sigma _, _, _ => .any _
+  | _, _, .refine h, hf, hb => by
+    rw [kindOfTy]
+    exact has_of_typed h (by simpa [isFnTy] using hf) (by simpa [bagPropFree] using hb)
 
 /-- A value of a type has the kind of the variables of the type. -/
 theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
-    {ss : List ADTSort} {T : Ty} {v : Value} (hv : OfTy cs ss T v) (hf : isFnTy T = false) :
-    Has K Cd (varKindOfTy T) v := by
+    {ss : List ADTSort} {T : Ty} {v : Value} (hv : OfTy cs ss T v) (hf : isFnTy T = false)
+    (hb : bagPropFree T = true) : Has K Cd (varKindOfTy T) v := by
   cases T with
   | BVType s w => cases hv with | bv h => exact .bv h
   | CharType => cases hv with | char h => exact .char h
@@ -138,7 +121,7 @@ theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : Li
   | FPType e s => cases hv with | fp h hc => exact .fp h hc
   | RoundingModeType => cases hv with | rm m => exact .rm m
   | RealType => cases hv with | real h => obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
-  | _ => exact has_of_typed hv hf
+  | _ => exact has_of_typed hv hf hb
 
 theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :
     L.instFields R s fs = instFieldsA R.sorts (L.instTargs R) s fs := by
@@ -219,10 +202,28 @@ theorem erase_subst (tps : List Id) (Us : List Ty) : ∀ T : Ty,
   | .ADTType s Ts => by
     simp only [Inox.Simplified.substTy, erase_adt]
     rw [erase_substs tps Us Ts]
+  | .TupleType Ts => by
+    simp only [Inox.Simplified.substTy, erase, erase_substs tps Us Ts]
+  | .SetType T => by simp only [Inox.Simplified.substTy, erase, erase_subst tps Us T]
+  | .BagType T => by simp only [Inox.Simplified.substTy, erase, erase_subst tps Us T]
+  | .MapType A B => by
+    simp only [Inox.Simplified.substTy, erase, erase_subst tps Us A, erase_subst tps Us B]
+  | .FunctionType Ts U => by
+    simp only [Inox.Simplified.substTy, erase, erase_substs tps Us Ts, erase_subst tps Us U]
+  | .RefinementType _ T _ => by
+    simp only [Inox.Simplified.substTy, erase, erase_subst tps Us T]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _
-  | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _
-  | .RefinementType _ _ _ => rfl
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => rfl
+  | .PiType ps U => by
+    simp only [Inox.Simplified.substTy, erase, erase_substPs tps Us ps, erase_subst tps Us U]
+  | .SigmaType ps U => by
+    simp only [Inox.Simplified.substTy, erase, erase_substPs tps Us ps, erase_subst tps Us U]
+theorem erase_substPs (tps : List Id) (Us : List Ty) : ∀ ps : List Param,
+    erase_params (Inox.Simplified.substPs (tps.zip Us) ps) =
+      erase_params (Inox.Simplified.substPs (tps.zip (erase_all Us)) ps)
+  | [] => rfl
+  | .Param _ T :: ps => by
+    simp only [Inox.Simplified.substPs, erase_params, erase_subst tps Us T, erase_substPs tps Us ps]
 theorem erase_substs (tps : List Id) (Us : List Ty) : ∀ Ts : List Ty,
     erase_all (Inox.Simplified.substTys (tps.zip Us) Ts) =
       erase_all (Inox.Simplified.substTys (tps.zip (erase_all Us)) Ts)
@@ -230,43 +231,6 @@ theorem erase_substs (tps : List Id) (Us : List Ty) : ∀ Ts : List Ty,
   | T :: Ts => by
     simp only [Inox.Simplified.substTys, erase_all_cons, erase_subst tps Us T,
       erase_substs tps Us Ts]
-end
-
-mutual
-/-- `erase_subst` for the instantiation of `ctorTys` and `arrowAt`, inside every component. -/
-theorem erase_tsubst_zip (tps : List Id) (Us : List Ty) : ∀ T : Ty,
-    erase (Inox.Local.tsubst (fun x => (tps.zip Us).lookup x) T) =
-      erase (Inox.Local.tsubst (fun x => (tps.zip (erase_all Us)).lookup x) T)
-  | .TypeParameter a => by
-    simp only [Inox.Local.tsubst]
-    rw [lookup_zip_erase]
-    cases (tps.zip Us).lookup a <;> simp [erase_erase]
-  | .TupleType ts => by
-    simp only [Inox.Local.tsubst]
-    simp only [erase, erase_tsubsts_zip tps Us ts]
-  | .SetType u => by
-    simp only [Inox.Local.tsubst]; simp only [erase, erase_tsubst_zip tps Us u]
-  | .BagType u => by
-    simp only [Inox.Local.tsubst]; simp only [erase, erase_tsubst_zip tps Us u]
-  | .MapType u w => by
-    simp only [Inox.Local.tsubst]
-    simp only [erase, erase_tsubst_zip tps Us u, erase_tsubst_zip tps Us w]
-  | .FunctionType ts u => by
-    simp only [Inox.Local.tsubst]
-    simp only [erase, erase_tsubsts_zip tps Us ts, erase_tsubst_zip tps Us u]
-  | .ADTType s ts => by
-    simp only [Inox.Local.tsubst]
-    simp only [erase, erase_tsubsts_zip tps Us ts]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .PiType _ _ | .SigmaType _ _
-  | .RefinementType _ _ _ => rfl
-theorem erase_tsubsts_zip (tps : List Id) (Us : List Ty) : ∀ Ts : List Ty,
-    erase_all (Inox.Local.tsubsts (fun x => (tps.zip Us).lookup x) Ts) =
-      erase_all (Inox.Local.tsubsts (fun x => (tps.zip (erase_all Us)).lookup x) Ts)
-  | [] => rfl
-  | T :: Ts => by
-    simp only [Inox.Local.tsubsts, erase_all_cons, erase_tsubst_zip tps Us T,
-      erase_tsubsts_zip tps Us Ts]
 end
 
 theorem plainFieldE_subst {S : List Id} {A : Id → List Ty} (tps : List Id) (Us : List Ty) :
@@ -281,10 +245,10 @@ theorem plainFieldE_subst {S : List Id} {A : Id → List Ty} (tps : List Id) (Us
   | .ADTType s Ts => by
     simp only [Inox.Simplified.substTy, PlainFieldE]
     rw [erase_substs tps Us Ts]
+  | .RefinementType _ T _ => plainFieldE_subst tps Us T
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _
-  | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _
-  | .RefinementType _ _ _ => Iff.rfl
+  | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ => Iff.rfl
 
 theorem mem_substParams {σ : List (Id × Ty)} : ∀ {fs : List Param} {f : Id} {T : Ty},
     Param.Param f T ∈ Inox.Simplified.substParams σ fs →
@@ -393,6 +357,14 @@ section
 variable {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {D : List Data}
   {M : List (Ty × Id)}
 
+/-- A value of a type of function values is a closure. -/
+theorem ofTy_arrow_clo {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
+    (h : OfTy cs ss T v) (hT : isArrow T = true) : ∃ ps b e, v = .ClosureV ps b e := by
+  cases h <;> simp [isArrow] at hT <;> exact ⟨_, _, _, rfl⟩
+
+theorem intTy_of {T : Ty} (h : (T matches .IntegerType) = true) : T = .IntegerType := by
+  cases T <;> simp at h; rfl
+
 mutual
 /-- A value of a type of the input that is lowered to a type of Logos is related to each of its
 lowerings (`LowOf`), which are of that type. -/
@@ -451,19 +423,14 @@ theorem lower_tysL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = tru
     rcases h.1 with h1 | h1
     · obtain ⟨h1, h2⟩ := lower_tyL hM hC hv h1 hw
       exact ⟨.cons h1 h3, by simp only [List.map_cons, HasVs]; exact ⟨h2, h4⟩⟩
-    · obtain ⟨h1a, h1b⟩ := h1
-      cases T <;> simp [isArrow] at h1a
-      all_goals
-        cases T' <;> simp at h1b
-        first
-        | (cases hv; done)
-        | (cases hv
-           cases hw with
-           | clo U =>
-             refine ⟨.cons (.code (hC U _).choose_spec.1 (hC U _).choose_spec.2) h3, ?_⟩
-             simp only [List.map_cons, HasVs]
-             exact ⟨trivial, h4⟩
-           | other hc => exact absurd rfl (hc _ _ _))
+    · obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hv h1.1
+      obtain rfl := intTy_of h1.2
+      cases hw with
+      | clo U =>
+        obtain ⟨B, hB, hb⟩ := hC U (.ClosureV ps b e)
+        exact ⟨.cons (.code hB hb) h3, by
+          simp only [List.map_cons, HasVs, HasV]; exact ⟨trivial, h4⟩⟩
+      | other h => exact absurd rfl (h ps b e)
 end
 
 theorem lower_ty (hM : dataMapOk cs ss K D M = true)
@@ -503,7 +470,7 @@ theorem lower_tupL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = tru
     | other _ ht => exact absurd rfl (ht _)
   | _, _, _, _, .int .., hT, _ | _, _, _, _, .bool .., hT, _ | _, _, _, _, .real .., hT, _
   | _, _, _, _, .bv .., hT, _ | _, _, _, _, .tparam .., hT, _ | _, _, _, _, .refine .., hT, _
-  | _, _, _, _, .fn .., hT, _ | _, _, _, _, .set .., hT, _ | _, _, _, _, .map .., hT, _
+  | _, _, _, _, .fn .., hT, _ | _, _, _, _, .pi .., hT, _ | _, _, _, _, .sigma .., hT, _ | _, _, _, _, .set .., hT, _ | _, _, _, _, .map .., hT, _
   | _, _, _, _, .adt .., hT, _ | _, _, _, _, .char .., hT, _ | _, _, _, _, .unit, hT, _ => by
     simp [tupTyOk] at hT
 /-- `lower_tupL` of each component. -/
@@ -518,11 +485,18 @@ theorem lower_tupsL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = tr
   | _, _, _ :: _, _, .cons hv hr, h, .cons hw hws => by
     simp only [List.map_cons, paramTy, tupTysOk, Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨h3, h4⟩ := lower_tupsL hM hC hr h.2 hws
-    rcases h.1 with h1 | h1
+    rcases h.1 with (h1 | h1) | ⟨h1a, h1b⟩
     · obtain ⟨h1, h2⟩ := lower_tyL hM hC hv h1 hw
       exact ⟨.cons h1 h3, by simp only [HasVs]; exact ⟨h2, h4⟩⟩
     · obtain ⟨h1, h2⟩ := lower_tupL hM hC hv h1 hw
       exact ⟨.cons h1 h3, by simp only [HasVs]; exact ⟨h2, h4⟩⟩
+    · obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hv h1a
+      obtain rfl := intTy_of h1b
+      cases hw with
+      | clo U =>
+        obtain ⟨B, hB, hb⟩ := hC U (.ClosureV ps b e)
+        exact ⟨.cons (.code hB hb) h3, by simp only [HasVs, HasV]; exact ⟨trivial, h4⟩⟩
+      | other h => exact absurd rfl (h ps b e)
 end
 
 theorem lower_tup (hM : dataMapOk cs ss K D M = true)
@@ -537,6 +511,36 @@ theorem lower_tups (hM : dataMapOk cs ss K D M = true)
     VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) Ts' :=
   lower_tupsL (cd := fun _ => cd) hM (fun _ v => hC v) hv h (lowerVs_low _ K .UnitType vs)
 
+/-- An input tuple lowered to the construction `c` of a datatype (`tdTyOk`): its components are
+lowered as those of a tuple, and the construction of them is of the type of the datatype. -/
+theorem lower_tdL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) {c : Id} {fs : List Id} {T : Ty} {v : Value}
+    {T' : Ty} {w : Value} (hv : OfTy cs ss T v) (hT : tdTyOk D M c T T' = true)
+    (hw : LowOf cd K v w) :
+    ∃ Ts vs ws, T = .TupleType Ts ∧ v = .TupleV vs ∧ w = .TupleV ws ∧ VR K C v w ∧
+      HasV D (tdWrap (some (c, fs)) T w) T' := by
+  obtain ⟨Ts, s, d, i, fs', rfl, rfl, hfc, hdn, hts⟩ := tdTyOk_spec hT
+  cases hv with
+  | tuple h =>
+    rw [← map_paramTy Ts] at hts
+    cases hw with
+    | tuple hws =>
+      obtain ⟨hr, hv⟩ := lower_tupsL hM hC h hts hws
+      refine ⟨_, _, _, rfl, rfl, rfl, .tuple hr, ?_⟩
+      simp only [tdWrap, HasV]
+      exact ⟨by trivial, d, i, fs', hfc, hdn, hv⟩
+    | other _ ht => exact absurd rfl (ht _)
+
+/-- `lower_tdL` with the codes of one type. -/
+theorem lower_td (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) {c : Id} {fs : List Id} {T : Ty} {v : Value}
+    {T' : Ty} (hv : OfTy cs ss T v) (hT : tdTyOk D M c T T' = true) :
+    ∃ Ts vs, T = .TupleType Ts ∧ v = .TupleV vs ∧ VR K C v (lowerV cd K v) ∧
+      HasV D (tdWrap (some (c, fs)) T (lowerV cd K v)) T' := by
+  obtain ⟨Ts, vs, -, h1, h2, -, h3, h4⟩ :=
+    lower_tdL (cd := fun _ => cd) (fs := fs) hM (fun _ v => hC v) hv hT (lowerV_low _ K .UnitType v)
+  exact ⟨Ts, vs, h1, h2, h3, h4⟩
+
 /-- A character, the value of the unit type, a floating-point number or a rounding mode of the
 input, of a type that `convEq` lowers, is lowered to a value of that type. -/
 theorem conv_hasV {C : Codes} (hM : dataMapOk cs ss K D M = true)
@@ -550,7 +554,7 @@ theorem conv_hasV {C : Codes} (hM : dataMapOk cs ss K D M = true)
     exact ⟨trivial, trivial, by decide, hc.1, by simpa using hc.2⟩
   · have := (lower_tup (K := K) hM hC (.tuple (Ts := []) .nil) h).2
     simpa [lowerV, lowerVs] using this
-  · next e s x hx _ =>
+  · next e s x hx _ _ =>
     cases T' <;> simp at h
     obtain ⟨⟨rfl, rfl⟩, hw⟩ := h
     simp only [lowerV, HasV]

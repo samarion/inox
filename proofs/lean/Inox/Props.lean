@@ -195,11 +195,55 @@ theorem ftruth_call (n : Int) (env : Env) (f : Id) (args : List Expr) :
   rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA]
   cases h : feval_list G O P n env args <;> rfl
 
+mutual
+/-- `ok` holds of the parameters of the quantifiers of the proposition `e`. -/
+def quantsB (ok : List Param → Bool) : Expr → Bool
+  | .Forall ps _ => ok ps
+  | .PropAnd es | .PropOr es => quantsAllB ok es
+  | .PropNot a => quantsB ok a
+  | .PropImplies a b | .PropEquals a b => quantsB ok a && quantsB ok b
+  | .PropIf c a b => quantsB ok c && quantsB ok a && quantsB ok b
+  | _ => true
+/-- `quantsB` of each of the propositions `es`. -/
+def quantsAllB (ok : List Param → Bool) : List Expr → Bool
+  | [] => true
+  | e :: es => quantsB ok e && quantsAllB ok es
+end
+
+theorem quantsAllB_mem {ok : List Param → Bool} :
+    ∀ {es : List Expr}, quantsAllB ok es = true → ∀ e ∈ es, quantsB ok e = true
+  | [], _, _, h => by cases h
+  | e :: es, h, e', he' => by
+    simp only [quantsAllB, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp he' with rfl | he'
+    · exact h.1
+    · exact quantsAllB_mem h.2 e' he'
+
+mutual
+theorem quantsB_true : ∀ e : Expr, quantsB (fun _ => true) e = true
+  | .PropAnd es | .PropOr es => by simpa only [quantsB] using quantsAllB_true es
+  | .PropNot a => by simpa only [quantsB] using quantsB_true a
+  | .PropImplies a b | .PropEquals a b => by simp [quantsB, quantsB_true a, quantsB_true b]
+  | .PropIf c a b => by simp [quantsB, quantsB_true c, quantsB_true a, quantsB_true b]
+  | e => by cases e <;> first | rfl | (simp [quantsB, quantsB_true, quantsAllB_true])
+theorem quantsAllB_true : ∀ es : List Expr, quantsAllB (fun _ => true) es = true
+  | [] => rfl
+  | e :: es => by simp [quantsAllB, quantsB_true e, quantsAllB_true es]
+end
+
 /-- Where a proposition of the fragment holds or fails with `n` fuel, its term is true or false
-in the models where the calls of the functions and of the predicates and the variables agree. -/
-theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
-    (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {e : Expr}
-    {pc : Bool} (h : PTy D S pc Γ e) : ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →
+in the models where the calls of the functions and of the predicates and the variables agree, where
+its quantifiers, whose parameters `ok` accepts, agree. -/
+theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+    (hct : ∀ m, CallTy G O P D S m) {ok : List Param → Bool}
+    (hq : ∀ (Γ ps : List (Id × Ty)) (q : Expr), ok (ps.map fun p => .Param p.1 p.2) = true →
+      ps ≠ [] → (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, smtNoReal (trT D p.2) = true) →
+      (ps.map Prod.fst).Nodup → HasTy D S (ps ++ Γ) q .BooleanType →
+      (∀ m, Ev G O P D S m (ps ++ Γ) q .BooleanType) →
+      (partialFns P = true → ∀ m, NS G O P D m (ps ++ Γ) q) →
+      QAll G O P D S Γ (ps.map fun p => .Param p.1 p.2) q)
+    {Γ : List (Id × Ty)} {e : Expr} {pc : Bool} (h : PTy D S pc Γ e)
+    (hk : quantsB ok e = true) : ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →
       ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
         VarsOk D Γ env M → __smtx_model_eval M (tr D S Γ e) = .Boolean b := by
   induction h with
@@ -208,16 +252,18 @@ theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData 
     have hev := ev hO hty hS hPD (hct n) he
     have hb := ftruth_bool ht (bool_of_ev hev hE)
     exact (hev env _ hE hb).2 M hw (hc n) hV
-  | @all ps q hne hB hR hn hq hsq =>
+  | @all ps q hne hB hR hn hq' hsq =>
     intro n env b hE hBd ht M hw hc _ hV
     rw [ftruthA] at ht
     split at ht
     · rename_i r hr
       cases ht
-      exact ev_foralls hO hS hPD hpl hne hB hR hn hq (fun m => ev hO hty hS hPD (hct m) hq)
-        (fun _ m => noStuck hO hty hS hPD (hct m) hq hsq) env _ hE hBd hr M hw hc hV
+      exact hq _ ps q hk hne hB hR hn hq' (fun m => ev hO hty hS hPD (hct m) hq')
+        (fun _ m => noStuck hO hty hS hPD (hct m) hq' hsq) env _ hE hBd hr M hw hc hV
     · cases ht
   | @and es hes ih =>
+    replace ih := fun e he => ih e he (quantsAllB_mem (by simpa only [quantsB] using hk) e he)
+    clear hk
     intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     simp only [tr, trs_eq]
@@ -241,6 +287,8 @@ theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData 
       · cases ht
       · cases ht
   | @or es hes ih =>
+    replace ih := fun e he => ih e he (quantsAllB_mem (by simpa only [quantsB] using hk) e he)
+    clear hk
     intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     simp only [tr, trs_eq]
@@ -264,6 +312,7 @@ theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData 
       · cases ht
       · cases ht
   | not _ ih =>
+    replace ih := ih (by simpa only [quantsB] using hk)
     intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     split at ht
@@ -273,6 +322,9 @@ theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData 
     · cases ht
     · cases ht
   | implies ha hb iha ihb =>
+    simp only [quantsB, Bool.and_eq_true] at hk
+    replace iha := iha hk.1
+    replace ihb := ihb hk.2
     intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     split at ht
@@ -288,6 +340,9 @@ theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData 
     · cases ht
     · cases ht
   | equals _ _ iha ihb =>
+    simp only [quantsB, Bool.and_eq_true] at hk
+    replace iha := iha hk.1
+    replace ihb := ihb hk.2
     intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     split at ht
@@ -303,6 +358,10 @@ theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData 
     · cases ht
     · cases ht
   | ite _ _ _ ihc iha ihb =>
+    simp only [quantsB, Bool.and_eq_true] at hk
+    replace ihc := ihc hk.1.1
+    replace iha := iha hk.1.2
+    replace ihb := ihb hk.2
     intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     split at ht
@@ -328,6 +387,18 @@ theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData 
       exact hpc hpc' n s hmem hp _ vs b hvsT ht
     · cases ht
     · cases ht
+
+/-- Where a proposition of the fragment holds or fails with `n` fuel, its term is true or false
+in the models where the calls of the functions and of the predicates and the variables agree, in a
+program whose fields are not refined. -/
+theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+    (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {e : Expr}
+    {pc : Bool} (h : PTy D S pc Γ e) : ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →
+      ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
+        VarsOk D Γ env M → __smtx_model_eval M (tr D S Γ e) = .Boolean b :=
+  pev_of hO hty hS hPD hct (ok := fun _ => true)
+    (fun _ _ _ _ hne hB hR hn hq hev hns => ev_foralls hO hS hPD hpl hne hB hR hn hq hev hns) h
+    (quantsB_true e)
 
 /-- The bodies of the predicates are propositions of the fragment over their parameters that
 call no predicate. -/

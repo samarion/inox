@@ -1,4 +1,5 @@
 import Inox.Joined.LamTROracle
+import Inox.Joined.ValueRange
 
 /-!
 # Evaluation keeps the typed relation
@@ -36,7 +37,7 @@ theorem tr_scalar {T : Ty} {a b : Value} (h : TR O P T a b)
     refine ⟨?_, ?_⟩ <;> rcases hT with rfl | rfl | rfl <;>
       (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha) <;>
       (cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb) <;>
-      simp_all [canonP, baseV]
+      simp_all [canonD, baseV]
 
 theorem er_eq_of_tr {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType)
     {r : Result Value} {g : Int → Result Value} (h : ER (TR O P T) r g) : ER Eq r g := by
@@ -117,6 +118,20 @@ theorem isTy_inv {U : Ty} {r : Option Ty} (h : isTy U r = true) : r = some U := 
   unfold isTy at h; split at h
   · rw [ebeq_sound h]
   · cases h
+
+/-- The characters of a string result are valid codes. -/
+theorem str_vc {n : Int} {e1 : Env} {a : Expr} {g : Int → Result Value} {cs : List Int}
+    (h : ER (TR O P (erase .StringType)) (eval O P true n e1 a) g)
+    (hv : eval_string O P true n e1 a = .Ok cs) : valid_chars cs = true := by
+  rw [eval_string] at hv
+  split at hv
+  · rename_i w hw
+    split at hv
+    · cases hv
+      obtain ⟨_, _, hb⟩ := ev_sc h rfl hw
+      simpa [baseV, value_in_range] using hb
+    · cases hv
+  all_goals cases hv
 
 theorem er_string {n : Int} {e1 e2 : Env} {a : Expr}
     (h : ER Eq (eval O P true n e1 a) (fun m => eval O P true m e2 a)) :
@@ -263,7 +278,10 @@ theorem ctorTys_erase {cs : List Constructor} {ss : List ADTSort} {s c : Id} {tp
   split at h
   · split at h
     · cases h
-      refine ⟨_, by simp only [*, ite_true]; rfl, ?_⟩
+      refine ⟨_, by
+        have h := ‹(_ && _) = true›
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        simp only [h.1, erase_all_len, h.2, beq_self_eq_true, Bool.and_self, ite_true]; rfl, ?_⟩
       rw [erase_all_map, erase_all_map]
       exact List.map_congr_left fun T _ => (erase_esubst_zip _ _ T).symm
     · cases h
@@ -277,6 +295,12 @@ theorem tr_adt_erase {s c : Id} {tps Fs t : List Ty} {xs ys : List Value}
     TR O P (.ADTType s (erase_all tps)) (.ADTV c t xs) (.ADTV c t ys) := by
   obtain ⟨Fs', hF', he⟩ := ctorTys_erase hF
   exact .adt hF' (he ▸ h) heq hta
+
+/-- A resolved type erases as the erasure of its substitution. -/
+theorem resolve_tag (hO : O.SoundRest) {tys : List TypeBinding} {σ : List (Id × Ty)}
+    (hag : TyAgree σ tys) (t : Ty) :
+    erase (O.resolve tys t) = erase (erase (erase (esubst (fun x => σ.lookup x) t))) := by
+  rw [Intended.soundRest_resolve_eq hO, tyAgree_erase hag, erase_erase, erase_erase]
 
 /-- A construction records the type arguments of its type. -/
 theorem construct_tags (hO : O.SoundRest) {tys : List TypeBinding} {σ : List (Id × Ty)}
@@ -530,6 +554,9 @@ set_option hygiene false in
 /-- The result of a scalar operator is a value of its type, given its operands' (`hbx`, `hby`,
 `hbz`) and its evaluation (`hv`): cases on the operands and the operator's definition. -/
 macro "sc_fin" : tactic => `(tactic| (
+  have hRx := vr_of_baseV hbx
+  (try have hRy := vr_of_baseV hby)
+  (try have hRz := vr_of_baseV hbz)
   have hTx := baseV_ty hbx (by first | assumption | rfl)
   (try have hTy := baseV_ty hby (by first | assumption | rfl))
   (try have hTz := baseV_ty hbz (by first | assumption | rfl))
@@ -539,13 +566,21 @@ macro "sc_fin" : tactic => `(tactic| (
     (try simp only [tyOfV, Ty.BVType.injEq, Ty.FPType.injEq] at hTy) <;>
     (try simp only [tyOfV, Ty.BVType.injEq, Ty.FPType.injEq] at hTz) <;>
     (try simp only [arith_plus, arith_minus, arith_times, arith_div, arith_rem, arith_mod,
-      arith_neg, bv_binary, bit_op, fp_binary, fp_rel, fp_class, bv_cast, fp_cast, real] at hv) <;>
+      arith_neg, bv_binary, bit_op, fp_binary, fp_rel, fp_class, bv_cast, fp_cast] at hv) <;>
     (repeat' split at hv) <;> (try (cases hv; done)) <;>
+    (try (obtain ⟨_, rfl⟩ := real_ok hv)) <;>
     (try simp only [Result.Ok.injEq] at hv) <;>
     (try rcases hTx with ⟨rfl, rfl⟩) <;> (try rcases hTy with ⟨rfl, rfl⟩) <;>
     (try rcases hTz with ⟨rfl, rfl⟩) <;> subst_vars <;>
     (try cases ‹Value.BVV _ _ _ = Value.BVV _ _ _›) <;>
-    (try cases ‹Value.FPV _ _ _ = Value.FPV _ _ _›) <;> simp [baseV, bv, erase]))
+    (try cases ‹Value.FPV _ _ _ = Value.FPV _ _ _›) <;>
+    (try simp only [value_in_range, fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hRx) <;>
+    (try simp only [value_in_range, fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hRy) <;>
+    (try simp only [value_in_range, fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hRz) <;>
+    (try simp only [erase]) <;> (try (exact baseV_bv (by omega) _)) <;>
+    simp_all [baseV, erase, baseV_bv, vr_rat, vr_real_neg, vr_fp_op, vr_fp_neg, vr_fp_abs,
+      vr_fp_max, vr_fp_fma, vr_fp_round_integral, vr_fp_sqrt, vr_fp_canonical, vr_real_neg2,
+      vr_bvv, vr_bit_and, vr_bit_or, vr_bit_xor, vr_bv_not, vr_bv_div_pow2]))
 
 set_option hygiene false in
 /-- The result of a form whose operands go through `eval_int`, `eval_string`, `eval_bool`. -/
@@ -765,7 +800,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                     simp only [hsrt] at hF
                     split at hF
                     · rename_i hss
-                      simp only [beq_iff_eq] at hss
+                      simp only [Bool.and_eq_true, beq_iff_eq] at hss
+                      replace hss := hss.1
                       cases hF
                       have hk' := hk
                       rw [hss] at hk'
@@ -1243,6 +1279,9 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
     case BVNarrowingCast a w =>
       split at hok
       · rename_i sg w0 hTa
+        split at hok
+        swap; · cases hok
+        rename_i hw
         cases hok
         rw [eval] at hv
         split at hv
@@ -1255,6 +1294,9 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
     case BVWideningCast a w =>
       split at hok
       · rename_i sg w0 hTa
+        split at hok
+        swap; · cases hok
+        rename_i hw
         cases hok
         rw [eval] at hv
         split at hv
@@ -1303,6 +1345,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
     case FPFromBinary e m a =>
       split at hok
       · rename_i hsome
+        simp only [Bool.and_eq_true] at hsome
+        obtain ⟨hfmt, hsome⟩ := hsome
         cases hok
         obtain ⟨T0, h0⟩ := Option.isSome_iff_exists.mp hsome
         obtain ⟨hTa, hsc⟩ := sc1_inv h0
@@ -1311,6 +1355,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         · rename_i x hx
           sc_op hx hTa hsc N1 hx2 hbx
           refine ⟨N1, v, .base ?_, fun m hm => by dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
+          simp only [fp_format, Bool.and_eq_true, decide_eq_true_eq] at hfmt
           sc_fin
         all_goals cases hv
       · cases hok
@@ -1329,17 +1374,29 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         all_goals cases hv
       · cases hok
     case CharLiteral c =>
-      cases hok; rw [eval] at hv; cases hv
-      exact ⟨0, _, .base (by simp [baseV, erase]), fun m _ => by dsimp only; rw [eval]⟩
+      split at hok
+      · cases hok; rw [eval] at hv; cases hv
+        exact ⟨0, _, .base (by simp_all [baseV, erase, value_in_range]), fun m _ => by dsimp only; rw [eval]⟩
+      · cases hok
     case BVLiteral sg w i =>
-      cases hok; rw [eval] at hv; cases hv
-      exact ⟨0, _, .base (by simp [baseV, erase]), fun m _ => by dsimp only; rw [eval]⟩
+      split at hok
+      · cases hok; rw [eval] at hv; cases hv
+        exact ⟨0, _, .base (by simp_all [baseV, erase, value_in_range]), fun m _ => by dsimp only; rw [eval]⟩
+      · cases hok
     case FPLiteral e m i =>
-      cases hok; rw [eval] at hv; cases hv
-      exact ⟨0, _, .base (by simp [baseV, erase]), fun m _ => by dsimp only; rw [eval]⟩
+      split at hok
+      · rename_i hvr
+        simp only [fp_bits_ok, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hvr
+        cases hok; rw [eval] at hv; cases hv
+        exact ⟨0, _, .base (by
+          simp only [erase, baseV, beq_self_eq_true, Bool.true_and]
+          exact vr_fp_canonical hvr.1.1 hvr.1.2 hvr.2.1 hvr.2.2), fun m _ => by dsimp only; rw [eval]⟩
+      · cases hok
     case StringLiteral cs =>
-      cases hok; rw [eval] at hv; cases hv
-      exact ⟨0, _, .base (by simp [baseV, erase]), fun m _ => by dsimp only; rw [eval]⟩
+      split at hok
+      · cases hok; rw [eval] at hv; cases hv
+        exact ⟨0, _, .base (by simp_all [baseV, erase, value_in_range]), fun m _ => by dsimp only; rw [eval]⟩
+      · cases hok
     case RoundNearestTiesToEven  =>
       cases hok; rw [eval] at hv; cases hv
       exact ⟨0, _, .base (by simp [baseV, erase]), fun m _ => by dsimp only; rw [eval]⟩
@@ -1358,9 +1415,10 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
     case FractionLiteral i j =>
       cases hok; rw [eval] at hv
       refine ⟨0, v, .base ?_, fun m _ => by dsimp only; rw [eval]; exact hv⟩
+      have hr := vr_real hv
       simp only [real] at hv; split at hv
       · cases hv
-      · cases hv; rfl
+      · cases hv; simpa [baseV, erase] using hr
     case Implies a b =>
       split at hok
       · rename_i hab
@@ -1397,13 +1455,15 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         rw [eval] at hv
         split at hv
         · rename_i x hx
+          have hcx := str_vc (IH _ _ (by omega) hTa) hx
           sc_opw er_string hx hTa N1 hx2
           split at hv
           · rename_i y hy
+            have hcy := str_vc (IH _ _ (by omega) hTb) hy
             sc_opw er_string hy hTb N2 hy2
             refine ⟨max N1 N2, v, .base ?_, fun m hm => by
               dsimp only; rw [eval]; simp only [hx2 m (by omega), hy2 m (by omega)]; exact hv⟩
-            sc_ok
+            cases hv; simp [erase, baseV, value_in_range, valid_chars_append hcx hcy]
           all_goals cases hv
         all_goals cases hv
       · cases hok
@@ -1418,6 +1478,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
         rw [eval] at hv
         split at hv
         · rename_i x hx
+          have hcx := str_vc (IH _ _ (by omega) hTa) hx
           sc_opw er_string hx hTa N1 hx2
           split at hv
           · rename_i y hy
@@ -1428,7 +1489,9 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               refine ⟨max N1 (max N2 N3), v, .base ?_, fun m hm => by
                 dsimp only; rw [eval]
                 simp only [hx2 m (by omega), hy2 m (by omega), hz2 m (by omega)]; exact hv⟩
-              sc_ok
+              split at hv <;> cases hv
+              · simp [erase, baseV, value_in_range, valid_chars]
+              · simp [erase, baseV, value_in_range, valid_chars_take _ (valid_chars_drop _ hcx)]
             all_goals cases hv
           all_goals cases hv
         all_goals cases hv
@@ -1451,14 +1514,15 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
       split at hok
       · rename_i ha
         cases hok
-        have hTa := isTy_inv ha
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at ha
+        have hTa := isTy_inv ha.2
         rw [eval] at hv
         split at hv
         · rename_i x hx
           sc_opw er_int hx hTa N1 hx2
           refine ⟨N1, v, .base ?_, fun m hm => by
             dsimp only; rw [eval]; simp only [hx2 m (by omega)]; exact hv⟩
-          sc_ok
+          cases hv; simp only [erase]; exact baseV_bv ha.1 _
         all_goals cases hv
       · cases hok
     case FPAdd r a b =>
@@ -1632,6 +1696,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
       split at hok
       · rename_i hr0
         simp only [Bool.and_eq_true] at hr0
+        obtain ⟨hfmt, hr0⟩ := hr0
         cases hok
         have hTr := isTy_inv hr0.1
         obtain ⟨T', h'⟩ := Option.isSome_iff_exists.mp hr0.2
@@ -1645,14 +1710,25 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             sc_op hx hTa hsc N1 hx2 hbx
             refine ⟨max N0 N1, v, .base ?_, fun m hm => by
               dsimp only; rw [eval]; simp only [hk2 m (by omega), hx2 m (by omega)]; exact hv⟩
-            sc_fin
+            simp only [fp_format, Bool.and_eq_true, decide_eq_true_eq] at hfmt
+            split at hv
+            · rename_i r hr
+              cases hv
+              have hR := vr_of_baseV hbx
+              simp only [erase, baseV, beq_self_eq_true, Bool.true_and]
+              have hd : ∀ n d, x = .RealV n d → 0 ≤ d :=
+                fun n d h => by subst h; simp [value_in_range] at hR; omega
+              exact vr_fpv hfmt.1 hfmt.2 (Inox.Lowered.FpRange.fp_cast_range hfmt.1 hfmt.2 hd hr)
+                (Inox.Lowered.FpCanon.fp_cast_canon hfmt.1 hfmt.2 hd hr)
+            all_goals cases hv
           all_goals cases hv
         all_goals cases hv
       · cases hok
     case FPToBV w sg r a =>
       split at hok
       · rename_i hr0
-        simp only [Bool.and_eq_true] at hr0
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hr0
+        obtain ⟨hfmt, hr0⟩ := hr0
         cases hok
         have hTr := isTy_inv hr0.1
         obtain ⟨T', h'⟩ := Option.isSome_iff_exists.mp hr0.2
@@ -1907,12 +1983,14 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
             split at hv
             · rename_i zs hzs
               cases hv
-              refine absorbV (rr_set_insert_all hO (tr_hv hO hM _) (tr_hc _) .nil
-                (trl_all hys hall) zs hzs) ?_
+              refine absorbV (er_both (rr_set_insert_all hO (tr_hv hO hM _) (tr_hc _) .nil
+                (trl_all hys hall)) (fun _ h => set_insert_all_pd hO rfl h)
+                (fun _ _ h => set_insert_all_pd hO rfl h) zs hzs) ?_
               intro zs' hzz
               exact closeV 0 _ (fun m _ h2 h1 => by
                 dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; simp only [env_types])
-                (.set (rl_tre hzz))
+                (.set (rl_tre hzz.1) ⟨storedOk_iff.mpr ⟨resolve_tag hO hag _, hzz.2.1⟩,
+                  storedOk_iff.mpr ⟨resolve_tag hO hag _, hzz.2.2⟩⟩)
             all_goals cases hv
           all_goals cases hv
         · cases hok
@@ -2287,7 +2365,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           rw [eval] at hv
           split at hv
           · rename_i zs hzs
-            refine absorbV (er_tmap_entries hO hM .nil hP IHP zs hzs) ?_
+            refine absorbV (er_both (er_tmap_entries hO hM .nil hP IHP) (fun _ h => eval_map_entries_pd hO rfl h)
+              (fun _ _ h => eval_map_entries_pd hO rfl h) zs hzs) ?_
             intro zs' hzz
             split at hv
             · rename_i w hw
@@ -2296,7 +2375,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
               intro w' hww
               exact closeV 0 _ (fun m _ h2 h1 => by
                 dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; simp only [env_types])
-                (.map (rm_trm hzz) hww)
+                (.map (rm_trm hzz.1) hww ⟨storedOk_iff.mpr ⟨resolve_tag hO hag _, hzz.2.1⟩,
+                  storedOk_iff.mpr ⟨resolve_tag hO hag _, hzz.2.2⟩, resolve_tag hO hag _⟩)
             all_goals cases hv
           all_goals cases hv
         · cases hok
@@ -2427,17 +2507,20 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                     cases h0
                     split at hv
                     · rename_i rest hrest
-                      refine absorbV (rr_map_without hO (tr_hv hO hM _) (tr_set_elems hfs huu) hys rest hrest) ?_
+                      have hpy := tr_map_pd hmm2
+                      refine absorbV (er_both (rr_map_without hO (tr_hv hO hM _) (tr_set_elems hfs huu) hys)
+                        (fun _ h => map_without_pd hpy.1 h) (fun _ _ h => map_without_pd hpy.2 h) rest hrest) ?_
                       intro rest' hrr
                       split at hv
                       · rename_i zs hzs
                         cases hv
-                        refine absorbV (rr_map_take hO (tr_hv hO hM _) hxs hd1 hrr (tr_set_elems hfs huu)
-                          zs hzs) ?_
+                        refine absorbV (er_both (rr_map_take hO (tr_hv hO hM _) hxs hd1 hrr.1 (tr_set_elems hfs huu))
+                          (fun _ h => map_take_pd hO hrr.2.1 h) (fun _ _ h => map_take_pd hO hrr.2.2 h) zs hzs) ?_
                         intro zs' hzz
                         exact closeV 0 _ (fun m _ h5 h4 h3 h2 h1 => by
                           dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
-                          dsimp only; rw [h4]; dsimp only; rw [h5]) (.map (rm_trm hzz) hd2)
+                          dsimp only; rw [h4]; dsimp only; rw [h5])
+                          (.map (rm_trm hzz.1) hd2 (mapOk_of hmm2 hzz.2.1 hzz.2.2))
                       all_goals cases hv
                     all_goals cases hv
                   cases hv

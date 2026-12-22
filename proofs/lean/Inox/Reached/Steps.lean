@@ -915,8 +915,9 @@ theorem callClause_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · cases h
   next hc =>
   cases h
-  obtain ⟨hlen, hargs, hcT, haT⟩ := hc
+  obtain ⟨hlen, hargs, hcT, haT, hr⟩ := hc
   obtain ⟨hsS, hB, -, -, -⟩ := hEq e (List.mem_of_find?_eq_some he)
+  replace hB := hasBody_of_refs hB (refsOf_eq_nil hr)
   rw [hbody] at hB
   obtain ⟨vs, hvs, hvT⟩ := args_vals (D := D) hty hw hlen hargs
   have hρ : ∀ x T, (sigOf e).params.lookup x = some T → simpleT T = true →
@@ -1013,11 +1014,12 @@ theorem failClause_sound (hO : O.Sound) (_hS : SigOk D S) {Γ : List (Id × Ty)}
   next hc =>
   cases h
   simp only [List.isEmpty_iff] at hc
-  obtain ⟨rfl, hlvI, hhead, hpsT, hwT, hqlen, hargsT, hcT, haT⟩ := hc
+  obtain ⟨rfl, hlvI, hhead, hpsT, hwT, hqlen, hargsT, hcT, haT, hrf⟩ := hc
   have hlvI := simpleEq_eq hlvI
   have hpsT := simpleEqs_eq hpsT
   have hwT := simpleEqs_eq hwT
   obtain ⟨hsf, hBf, -, -, -⟩ := hEq ef (List.mem_of_find?_eq_some hef)
+  replace hBf := hasBody_of_refs hBf (refsOf_eq_nil hrf)
   rw [hfb] at hBf
   have hfname : (sigOf ef).name = f := by simpa using List.find?_some hef
   obtain ⟨c0, hc0, hfo⟩ := hF _ hFl w.1 hs.sig rfl e he lv.1 (by rw [hlv, hlvI]) hhead
@@ -1798,10 +1800,12 @@ theorem closFailClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
   obtain ⟨φ, hφ, hc⟩ := List.mem_flatMap.mp hc
   obtain ⟨q, hq, hφ⟩ := List.mem_filterMap.mp hφ
   obtain ⟨enve, hqe⟩ := mem_lamEnvs_of_ctx (env := env) hq
-  have hcallK := failK_spec hO hty hS hP (B := (funEqs r).map fun e => (sigOf e, bodyOf e))
+  have hcallK := failK_spec hO hty hS hP (B := failBodies r)
     (fun p hp => by
       obtain ⟨e', he', rfl⟩ := List.mem_map.mp hp
-      exact ⟨(hEq e' he').1, (hEq e' he').2.1, (hEq e' he').2.2.1⟩) ((funEqs r).length + 1)
+      obtain ⟨he', hr'⟩ := List.mem_filter.mp he'
+      exact ⟨(hEq e' he').1, hasBody_of_refs (hEq e' he').2.1
+        (refsOf_eq_nil (by simpa using hr')), (hEq e' he').2.2.1⟩) ((funEqs r).length + 1)
   refine guardedAt_sound hty hw ?_ c hc
   exact closFailClause_sound hO hty hS hP hE hA hw hcallK (hL _ hqe)
     (lamApps_of hO hty hS hP hcallK hw hA.1 hA.2.1 hk hLc hqe) hφ
@@ -2214,10 +2218,12 @@ theorem closValClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   obtain ⟨φ, hφ, hc⟩ := List.mem_flatMap.mp hc
   obtain ⟨q, hq, hφ⟩ := List.mem_filterMap.mp hφ
   obtain ⟨enve, hqe⟩ := mem_lamEnvs_of_ctx (env := env) hq
-  have hcallK := failK_spec hO hty hS hP (B := (funEqs r).map fun e => (sigOf e, bodyOf e))
+  have hcallK := failK_spec hO hty hS hP (B := failBodies r)
     (fun p hp => by
       obtain ⟨e', he', rfl⟩ := List.mem_map.mp hp
-      exact ⟨(hEq e' he').1, (hEq e' he').2.1, (hEq e' he').2.2.1⟩) ((funEqs r).length + 1)
+      obtain ⟨he', hr'⟩ := List.mem_filter.mp he'
+      exact ⟨(hEq e' he').1, hasBody_of_refs (hEq e' he').2.1
+        (refsOf_eq_nil (by simpa using hr')), (hEq e' he').2.2.1⟩) ((funEqs r).length + 1)
   refine guardedAt_sound hty hw ?_ c hc
   exact closValClause_sound hO hty hS hP hE hA hw hcallK (hL _ hqe)
     (lamApps_of hO hty hS hP hcallK hw hA.1 hA.2.1 hk hLc hqe) hφ
@@ -2730,8 +2736,9 @@ theorem condAt_val {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyping
   obtain ⟨-, hA, hc⟩ := hcb
   subst hA hc
   simp only [Bool.and_eq_true] at hcnd
-  obtain ⟨⟨⟨hqc, hbt⟩, hret⟩, hnr⟩ := hcnd
+  obtain ⟨⟨⟨⟨hqc, hbt⟩, hret⟩, hnr⟩, hre⟩ := hcnd
   obtain ⟨hes, hbd, hbty, hpe, -, hprop⟩ := heb
+  replace hbd := hasBody_of_refs hbd (refsOf_eq_nil (by simpa using hre))
   -- the argument is the term of a value of the type of the parameter
   have hfA : FragTy (dataOf r) A0 := hS.params _ hes (x0, A0) (by rw [hps]; exact .head _)
   have hT := hty.1 M u hM.wf hne
@@ -2833,7 +2840,8 @@ theorem inv_condCalls {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyp
     · cases hth
     rename_i x A x2 A2 g y hps hps2 hbody
     simp only [Bool.and_eq_true, beq_iff_eq] at hth
-    obtain ⟨⟨rfl, rfl⟩, hA⟩ := hth
+    obtain ⟨⟨⟨rfl, rfl⟩, hA⟩, hre⟩ := hth
+    replace hbd := hasBody_of_refs hbd (refsOf_eq_nil (by simpa using hre))
     have hA' : A = A2 := by
       revert hA; cases A <;> cases A2 <;> simp
     rw [hps'] at hps2
@@ -2872,7 +2880,9 @@ theorem called_fwd {r : TermSteps} (hO : O.Sound)
   rename_i hyx
   simp only [Option.some.injEq] at hfw
   subst hfw
-  have hyx : y = x := by simpa using hyx
+  simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hyx
+  replace hbd := hasBody_of_refs hbd (refsOf_eq_nil hyx.2)
+  have hyx : y = x := hyx.1
   subst hyx
   rw [hbody] at hbty
   generalize (sigOf e).ret = R at hbty
@@ -3203,9 +3213,9 @@ theorem closHoldClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
         decide (smtHead t = .UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)).eraseDups).flatMap
       fun t => (lamCtxs Γ Lc).filterMap fun q =>
         closHoldClause D S
-          (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1))
+          (failK D S (failBodies r) ((funEqs r).length + 1))
           (lamAppOf D S
-            (failK D S ((funEqs r).map fun e => (sigOf e, bodyOf e)) ((funEqs r).length + 1)) Γ Lc)
+            (failK D S (failBodies r) ((funEqs r).length + 1)) Γ Lc)
           q.2
           (reachedBy (pathsOf r).eqs (pathsOf r).base (pathsOf r).alls (guardedCalls r) ((pathsOf r).under g))
           ((pathsOf r).under g) g q.1 t),
@@ -3214,10 +3224,12 @@ theorem closHoldClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     obtain ⟨t, _, hc⟩ := List.mem_flatMap.mp hc
     obtain ⟨q, hq, hφ⟩ := List.mem_filterMap.mp hc
     obtain ⟨enve, hqe⟩ := mem_lamEnvs_of_ctx (env := env) hq
-    have hcallK := failK_spec hO hty hS hP (B := (funEqs r).map fun e => (sigOf e, bodyOf e))
+    have hcallK := failK_spec hO hty hS hP (B := failBodies r)
       (fun p hp => by
         obtain ⟨e', he', rfl⟩ := List.mem_map.mp hp
-        exact ⟨(hEq e' he').1, (hEq e' he').2.1, (hEq e' he').2.2.1⟩) ((funEqs r).length + 1)
+        obtain ⟨he', hr'⟩ := List.mem_filter.mp he'
+        exact ⟨(hEq e' he').1, hasBody_of_refs (hEq e' he').2.1
+          (refsOf_eq_nil (by simpa using hr')), (hEq e' he').2.2.1⟩) ((funEqs r).length + 1)
     exact closHoldClause_sound hO hTW hty hS hP hE hM hJ hcallK (hL _ hqe)
       (lamApps_of hO hty hS hP hcallK hM.wf hM.calls hV hk hLc hqe) hφ
   rcases List.mem_append.mp hc with hc | hc
@@ -3323,7 +3335,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
   have hLcM : ∀ q ∈ lamEnvs Γ env Lc, LamClos (dataOf r) S Γ env M q.2.1 q.2.2 q.1 :=
     fun q hq => lamClos_of hq (hLc q hq) hA.2.1 hcodes
   have hM := ctx_of hty hA honly hsub hsat hbase
-    (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
+    (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, refsOf e, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
     (by subst hSr hΓr; exact ⟨hBd, allBodies_ok hO hS.data hP.data hgs hqs⟩)
   have hJ := inv_callsL hO hTW hty hS hP hEnv rfl hSr hE hM hLcM
   have hok : ∀ φ, (guardedEq (funEqs r) (guardedCallsL r (dataOf r) Lc) φ ||
@@ -3401,7 +3413,9 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
       refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hM hqs (hTy h.1) ?_ ?_ h.2
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
-        exact ⟨(hE e he).1, (hE e he).2.1, (hE e he).2.2.1⟩
+        obtain ⟨he, hr⟩ := List.mem_filter.mp he
+        exact ⟨(hE e he).1, hasBody_of_refs (hE e he).2.1
+          (refsOf_eq_nil (List.isEmpty_iff.mp hr)), (hE e he).2.2.1⟩
       · intro c hc
         obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
         exact hsat.2 t' (hsub ht')
@@ -3420,7 +3434,9 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
       refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hM hqs (hTy hi.1) ?_ ?_ hi.2
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
-        exact ⟨(hE e he).1, (hE e he).2.1, (hE e he).2.2.1⟩
+        obtain ⟨he, hr⟩ := List.mem_filter.mp he
+        exact ⟨(hE e he).1, hasBody_of_refs (hE e he).2.1
+          (refsOf_eq_nil (List.isEmpty_iff.mp hr)), (hE e he).2.2.1⟩
       · intro c hc
         obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
         exact hsat.2 t' (hsub ht')
@@ -3766,7 +3782,8 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hWv : wit = true → WitsV G O P D S Γ env r)
     (hXv : lamEqClauses D Γ Lc wit (r.facts.map __eo_to_smt) ≠ [] → AppExts G O P D S)
     {X : List SmtTerm}
-    (hXc : ∀ M, Agrees G O P D S Γ env M → ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
+    (hXc : ∀ M, Agrees G O P D S Γ env M → Satisfies M (extend r.base r.fresh) →
+      ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
     (h : reachedCoveredT r R Rr typed Ra Ls Lc wit X t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (fun M => Agrees G O P D S Γ env M ∧ OnlyNC r M ∧ LamCodes D Γ env Lc M) assums t := by
@@ -3813,7 +3830,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
             subst hSr
             exact fieldClauses_sound hO hTW hty hS hpw hsat.1 hEnv hG.1.2.1 hTy hE hG.1.1 hc
           · rcases List.mem_append.mp hc with hc | hc
-            · exact hXc M hG.1 c hc
+            · exact hXc M hG.1 ⟨hsat.1, fun a ha => hsat.2 a (hsub ha)⟩ c hc
             · subst hDr hSr hΓr
               exact reflClauses_sound hO hty hS hP hE hG.1 hsat.1 hLcM hc
         · unfold refClauses at hc
@@ -3821,7 +3838,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
           · cases hc
           · subst hDr hSr hΓr
             have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
-              (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
+              (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, refsOf e, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
               ⟨hBd, allBodies_ok hO hS.data hP.data hgs hqs⟩
             have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
             exact refinedA_sound hO hTW hty hS hP hEnv hM hJ hRa (List.mem_filter.mp hc).2
@@ -3868,7 +3885,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       swap
       · subst hDr hSr hΓr
         have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
-          (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
+          (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, refsOf e, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
           ⟨hBd, allBodies_ok hO hS.data hP.data hgs hqs⟩
         have hJ := inv_guardedCalls hO hTW hty hS hP hEnv rfl rfl hE hM
         exact closHoldClauses_sound hO hTW hty hS hP hEnv hM hJ hE hLcM hLc hG.1.2.1 hG.2.2 c hc
@@ -3954,7 +3971,7 @@ theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · exact guardedSubst_sound hty hsub hsat hC hK h
     · subst hDr hSr hΓr
       have hM := ctx_of hty hG.1 hG.2.1 hsub hsat hbase
-        (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
+        (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, refsOf e, bodyOf e, (hE e he).2.1, (hE e he).2.2.1, (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
         ⟨hBd, allBodies_ok hO hS.data hP.data hgs hqs⟩
       exact typedFn_sound hty hsat.1
         (fun st hst t ht => hsat.2 _ (hsub (clause_mem_extend hst ht)))

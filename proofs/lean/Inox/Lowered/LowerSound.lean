@@ -136,6 +136,19 @@ theorem anyAll_lowers {Γ : Id → Option (Expr × LK)} {rec : List Expr → Exp
     · exact .andCons ha (hr.1 rfl)
     · exact .orCons ha (hr.2 rfl)
 
+theorem propAll_lowers {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
+    (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S ρ Γ e e' k) :
+    ∀ {es : List Expr} {es' : List Expr}, propAll rec es = some es' →
+      Lowers S ρ Γ (.PropAnd es) (.PropAnd es') .any ∧ Lowers S ρ Γ (.PropOr es) (.PropOr es') .any
+  | [], es', h => by cases h; exact ⟨.propAndNil, .propOrNil⟩
+  | e :: es, es', h => by
+    simp only [propAll, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at h
+    obtain ⟨e', he, es'', hes, rfl⟩ := h
+    have ha := atK_lowers (hrec e) he
+    have hr := propAll_lowers hrec hes
+    exact ⟨.propAndCons ha hr.1, .propOrCons ha hr.2⟩
+
 theorem negAll_lowers {Γ : Id → Option (Expr × LK)} {rec : List Expr → Expr → Option (Expr × LK)}
     (hrec : ∀ ρ e e' k, rec ρ e = some (e', k) → Lowers S ρ Γ e e' k) :
     ∀ {ρ : List Expr} {es : List Expr} {es' : List Expr}, negAll rec ρ es = some es' →
@@ -543,8 +556,7 @@ theorem capArgs_spec {Γ : Id → Option (Expr × LK)} : ∀ {args : List (Id ×
 
 theorem capArgsC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
     ∀ {args : List (Id × Id)} {as : List Expr}, capArgsC S c Γ args = some as →
-    List.Forall₂ (fun p a => S.lamFn c p.1 = none ∧ Γ p.1 = some (a, .int) ∨
-      ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (a, .code g)) args as
+    List.Forall₂ (CapArg S c Γ) args as
   | [], as, h => by simp [capArgsC] at h; subst h; exact .nil
   | p :: args, as, h => by
     simp only [capArgsC, List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
@@ -552,10 +564,10 @@ theorem capArgsC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
     obtain ⟨a, ha, as', has, rfl⟩ := h
     refine .cons ?_ (capArgsC_spec has)
     split at ha
-    · rename_i a' hΓ hf; cases ha; exact .inl ⟨hf, hΓ⟩
-    · rename_i a' g g' hΓ hf
+    · rename_i a' k hΓ
       split at ha
-      · rename_i hg; simp only [beq_iff_eq] at hg; subst hg; cases ha; exact .inr ⟨g, hf, hΓ⟩
+      · rename_i hk; simp only [Bool.and_eq_true] at hk; cases ha
+        rw [LK.eqB_eq _ _ hk.1] at hΓ hk; exact ⟨hk.2, hΓ⟩
       · cases ha
     · cases ha
 
@@ -1700,5 +1712,18 @@ theorem lower_lowers : ∀ (n : Nat) {ρ : List Expr} {Γ : Id → Option (Expr 
       · cases h
     case PropAssume =>
       obtain ⟨_, hp, _, _, ha, rfl, rfl⟩ := h; exact .propAssume (ihk hp) (ih ha)
+    case PropNot => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .propNot (ihk ha)
+    case PropImplies =>
+      obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .propImplies (ihk ha) (ihk hb)
+    case PropEquals =>
+      obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .propEquals (ihk ha) (ihk hb)
+    case PropIf =>
+      obtain ⟨_, hc, _, ha, _, hb, rfl, rfl⟩ := h; exact .propIf (ihk hc) (ihk ha) (ihk hb)
+    case PropAnd =>
+      obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
+      cases he; exact (propAll_lowers ihr hes).1
+    case PropOr =>
+      obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
+      cases he; exact (propAll_lowers ihr hes).2
 
 end Inox.Lowered

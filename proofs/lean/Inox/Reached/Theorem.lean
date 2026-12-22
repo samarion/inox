@@ -625,6 +625,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         ∀ M, Agrees G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
+        Satisfies M (extend r.base r.fresh) →
         ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true) →
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
         FactsHoldExcept (Inox.Rules.RulesGood G O (programWithR (dataOf r) Rf r.equations extra fe)
@@ -741,7 +742,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
       have hq := peqCheck_of_P (List.all_eq_true.mp hE' e he) hp
       simp only [peqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq
       exact ⟨List.mem_append_left _ (List.mem_map_of_mem he),
-        hasBody_of_eq Rf hD hF hS' he (hG e he), hq.1.1.1, hq.1.1.2⟩
+        hasBody_of_eqP Rf hD hF hS' he (hG e he) (List.all_eq_true.mp hE' e he) hp, hq.1.1.1, hq.1.1.2⟩
   have hpq : ∀ q ∈ propQuery r, PTy (dataOf r) (sigsR r) true
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q ∧
       ∃ n, ftruth G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) q =
@@ -792,7 +793,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {G : Graph} {O : Oracle} (sound : Logos
         .Ok v := fun q hq => ⟨(hsolP q hq).1, (hsolP q hq).2.imp fun _ hn => ⟨_, hn⟩⟩
   refine Inox.Rules.no_agreeing_model_of_accept_rules sound hO hTW hty hS hP hEnv hAccept hr hcheck
     htrust hapart (keeps_codes (env := Env.Env [] bs) hLk) hbase
-    (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
+    (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, refsOf e, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
       (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
     ⟨hBd, allBodies_ok hO hS.data hP.data (hgs _) hqs⟩
     (fun _ h _ hsub => holds_reachedCovered hO hTW hty hS hP hNA rfl hEnv hBd hbase rfl rfl hE rfl
@@ -880,7 +881,7 @@ theorem no_solutionQ_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosS
         (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryOf r.tuples (appIds r) r.query) vs :=
   fun vs htv hRa hLs hFs hWs hLcs hWvs htrustF =>
     no_solutionQ_of_reachedTrAtL_nfX (X := []) sound hO hTW hty hAccept hr hcheck htrust hsrc hapart hRf hG hU
-      hRr hNA hX hLk hgs vs htv hRa hLs hFs hWs hLcs hWvs (fun _ _ _ _ _ hc => by cases hc) htrustF
+      hRr hNA hX hLk hgs vs htv hRa hLs hFs hWs hLcs hWvs (fun _ _ _ _ _ _ hc => by cases hc) htrustF
 
 /-- `no_solutionQ_of_reachedTrAtL_nf`, of the solutions where each expression of the query evaluates. -/
 theorem no_solution_of_reachedTrAtL_nf {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)

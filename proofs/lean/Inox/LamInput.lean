@@ -150,7 +150,7 @@ assumption. -/
 def eqFun (eqs : List Equation) (f : Id) : Option Fn :=
   match eqs.find? (fun e => (sigOf e).name == f) with
   | some e => match (sigOf e).params, bodyOf e with
-    | [(q, .IntegerType)], .Assume c a => some (q, c, a)
+    | [(q, .IntegerType)], .Assume c a => if e.refs.isEmpty then some (q, c, a) else none
     | _, _ => none
   | none => none
 
@@ -389,14 +389,18 @@ theorem inFun_spec {fs : List FunDef} {f q : Id} {c a : Expr}
 theorem eqFun_spec {eqs : List Equation} {f q : Id} {c a : Expr}
     (h : eqFun eqs f = some (q, c, a)) :
     ∃ e ∈ eqs, (sigOf e).name = f ∧ (sigOf e).params = [(q, .IntegerType)] ∧
-      bodyOf e = .Assume c a := by
+      bodyOf e = .Assume c a ∧ e.refs = [] := by
   unfold eqFun at h
   split at h
   · next e he =>
     split at h
     · next q' c' a' hps hb =>
-      cases h
-      exact ⟨e, List.mem_of_find?_eq_some he, by simpa using List.find?_some he, hps, hb⟩
+      split at h
+      · next hr =>
+        cases h
+        exact ⟨e, List.mem_of_find?_eq_some he, by simpa using List.find?_some he, hps, hb,
+          by simpa using hr⟩
+      · cases h
     · cases h
   · cases h
 
@@ -543,7 +547,7 @@ termination_by e => sizeOf e
 decreasing_by all_goals omega
 
 theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
-    (hB : ∀ e ∈ eqs, HasBody G P (sigOf e) (bodyOf e)) :
+    (hB : ∀ e ∈ eqs, HasBodyW G P (sigOf e) (refsOf e) (bodyOf e)) :
     ∀ (e : Expr) {env : List (Id × (Int × Int))} {ev : Env} {p : LP} {V : PV},
       (∀ y L, env.lookup y = some L → lookup_var (env_vars ev) y = .Ok (.IntV (at_ L i))) →
       outOf (eqFun eqs) env e = some (p, V) →
@@ -565,8 +569,8 @@ theorem feval_out (hO : O.Sound) {G : Graph} {P : Program} {eqs : List Equation}
     refine ⟨fun hp fuel hf => ?_, fun fuel w hw => ?_⟩
     · rw [fevalA, feval_linE hρ v L hv]; exact h1 hp fuel hf
     · rw [fevalA, feval_linE hρ v L hv] at hw; exact h2 fuel w hw
-  · obtain ⟨ef, hef, hname, hps, hbody⟩ := eqFun_spec hf
-    have hBe := hB ef hef
+  · obtain ⟨ef, hef, hname, hps, hbody, hre⟩ := eqFun_spec hf
+    have hBe := hasBody_of_refs (hB ef hef) (refsOf_eq_nil hre)
     rw [hbody] at hBe
     have hcall : ∀ fuel, feval G O P fuel ev (.FunctionInvocation f [] [arg]) =
         if fuel ≤ 0 then .OutOfFuel else
@@ -712,7 +716,7 @@ theorem input_differ {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingW
     (hsol : InputSolution O R vs) :
     ∃ i, evalLP i D1.1 ≠ evalLP i D2.1 ∨
       (evalLP i D1.1 = true ∧ evalLP i D2.1 = true ∧ evalPV i D1.2 ≠ evalPV i D2.2) := by
-  obtain ⟨_, _, bs, _, hs⟩ := hsol
+  obtain ⟨_, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs _ (by rw [hq]; exact List.mem_singleton_self _)
   replace hn := Inox.Truth.feval_sound_guarded hO hTW (Inox.FMono.ftruth_bool hn
     (fun _ hv => by first | exact feval_not_bool hv))
@@ -1041,7 +1045,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       rw [List.any_eq_true.mpr ⟨_, hm, beq_self_eq_true _⟩] at h2
       cases h2
     · rfl
-  have hB : ∀ e ∈ r.equations, HasBody G P (sigOf e) (bodyOf e) := fun e he =>
+  have hB : ∀ e ∈ r.equations, HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) := fun e he =>
     hasBody_of_eq [] (U := freeSigs r) (extra := []) (fe := R.funEq) hD hF hS' he (hGe e he)
   have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := R.funEq) sound hO hTW hty hAccept hr hcheck htrust
     hsrc hreached hGe
@@ -1367,7 +1371,7 @@ theorem no_input_solution_lamApp {O : Oracle} (hO : O.Sound) {R : InputRead} (hT
   simp only [decide_eq_true_eq] at h
   have hq := appInput_spec hin
   have hT := isIntFn_spec hT
-  obtain ⟨hty, _, bs, hbs, hs⟩ := hsol
+  obtain ⟨hty, bs, hbs, hs⟩ := hsol
   rw [hvars] at hty hbs
   obtain ⟨vf, rfl, hvf⟩ : ∃ vf, vs = [vf] ∧
       FunTyped O R (.FunctionType [.IntegerType] .IntegerType) vf := by

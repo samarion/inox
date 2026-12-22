@@ -395,7 +395,7 @@ def cover0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let sub := (substituted r).filter fun q => ok q.2
   let Qs := r.query.flatMap Inox.Instantiate.foralls
   let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
-    typed && p.orFailQuery D S Γ qs Qs ((funEqs r).map fun e => (sigOf e, bodyOf e))
+    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t
   { r0 := { r with equations := [] }
     inst0 := Std.HashSet.ofList ({ r with equations := [] } : TermSteps).instanceFacts

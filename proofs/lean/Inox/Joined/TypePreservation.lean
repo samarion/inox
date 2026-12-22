@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LamTREval
 import Inox.Joined.LamTCongr
-import Inox.Joined.Admissible
+import Inox.Joined.TypedEval
 import Inox.QEquiv
 import Inox.MonoWith
 
@@ -38,60 +38,10 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-/-! ## Values of type-checked closures, whatever the oracle -/
-
-section
-variable {O O' : Oracle} {P : Program}
-
-mutual
-/-- `TCV` doesn't read the oracle. -/
-theorem tcv_oracle : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O' P T v
-  | _, _, .base h => .base h
-  | _, _, .tuple h => .tuple (tcvl_oracle h)
-  | _, _, .adt hF h hta => .adt hF (tcvl_oracle h) hta
-  | _, _, .prop Γ hfv hval => .prop Γ hfv fun x T a hx ha => tcv_oracle (hval x T a hx ha)
-  | _, _, .set h => .set (tcve_oracle h)
-  | _, _, .bag h => .bag (tcvb_oracle h)
-  | _, _, .map h hd => .map (tcvm_oracle h) (tcv_oracle hd)
-  | _, _, .refine h => .refine (tcv_oracle h)
-  | _, _, .clo GT hGT σ Γ hb hval hag => .clo GT hGT σ Γ hb (fun x T a hx ha => tcv_oracle (hval x T a hx ha)) hag
-theorem tcvl_oracle : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TCVL O' P Ts xs
-  | _, _, .nil => .nil
-  | _, _, .cons h t => .cons (tcv_oracle h) (tcvl_oracle t)
-theorem tcve_oracle : ∀ {T : Ty} {xs : List Value}, TCVE O P T xs → TCVE O' P T xs
-  | _, _, .nil => .nil
-  | _, _, .cons h t => .cons (tcv_oracle h) (tcve_oracle t)
-theorem tcvb_oracle : ∀ {T : Ty} {xs : List BagEntry}, TCVB O P T xs → TCVB O' P T xs
-  | _, _, .nil => .nil
-  | _, _, .cons h t => .cons (tcv_oracle h) (tcvb_oracle t)
-theorem tcvm_oracle : ∀ {K V : Ty} {xs : List MapEntry}, TCVM O P K V xs → TCVM O' P K V xs
-  | _, _, _, .nil => .nil
-  | _, _, _, .cons h hv t => .cons (tcv_oracle h) (tcv_oracle hv) (tcvm_oracle t)
-end
-
-/-- Variables of `Γ` with values of `TCV` at their erased types relate their environment to
-itself. -/
-theorem tenv_of_tcv {Γ : List (Id × Ty)} {vs : List Binding}
-    (h : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a) :
-    TEnv O' P Γ vs vs :=
-  ⟨fun _ _ _ _ ha => by simp [ha],
-    fun x T a a' hx ha ha' => by
-      rw [ha] at ha'; cases ha'; exact tcv_tr (tcv_oracle (h x T a hx ha)),
-    fun _ _ _ h => h⟩
-
-end
-
 /-! ## Evaluation with any answers -/
 
 section
 variable {O : Oracle} {P : Program}
-
-/-- The calls of the oracle of any answers are monotone in the fuel, where those of the oracle are:
-they are its calls with these answers. -/
-theorem callMono_withAnswers (hO : O.Sound) (qa : Question → Bool) :
-    CallMono (O.withAnswers qa) P := fun g _ _ hnm f tps tenv vs => by
-  rw [← Inox.QEquiv.call_with_eq]
-  exact Inox.BridgeWith.call_mono_all hO hnm f tps tenv vs
 
 /-- A body that type checks, in an environment whose variables have values of their types (related
 to themselves), has with any answers, where it has a value, a value of its type: related to itself
@@ -234,16 +184,9 @@ theorem resAll_type_of (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P
 
 /-! ## Captured function values -/
 
-/-- A function value of the input is a value of `TCV` at its erased type: the semantics admits
-it there. -/
-theorem tcv_of_funPlain (hO : O.SoundRest) {R : InputRead} {T : Ty} {w : Value}
-    (h : FunPlain O R T w) :
-    TCV O R.program (erase T) w :=
-  (tcv_of_admissible hO h.1).choose_spec.2
-
 /-- A closure of parameters of integers and Booleans whose values with the answers `qa` at such
 arguments are integers or Booleans of `U` is related to itself at its type by `TR` of the oracle of
-these answers (see `ibf_of_funPlain`). -/
+these answers. -/
 theorem tr_withAnswers_ib (hO : O.Sound) (qa : Question → Bool) {Ts : List Ty} {U : Ty}
     {w : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true)
     (hw : ∃ ps b e, w = .ClosureV ps b e)
@@ -351,7 +294,7 @@ theorem ofTy_of_valTy {cs : List Constructor} {ss : List ADTSort} (hM : MonoSort
         · rename_i hss
           simp only [Option.some.injEq] at heq
           subst heq
-          have hss : s' = s := by simpa using hss
+          have hss : s' = s := by simp only [Bool.and_eq_true, beq_iff_eq] at hss; exact hss.1
           subst hss
           obtain ⟨-, k0, fs0, hk⟩ := Inox.Simplified.lookup_ctor_mem hc
           cases hk

@@ -23,60 +23,17 @@ theorem erase_all_length : ∀ Ts : List Ty, (erase_all Ts).length = Ts.length
   | [] => rfl
   | _ :: Ts => by simp only [erase_all, List.length_cons, erase_all_length Ts]
 
-/-- A value that Inox gives, without variables of types, a type of function values `T` is a
-function value of a type of function values with the same erasure, of parameters of `argShapeOk`
-and of a result of `resTyOk`, as `FunPlain` types it, where `FunInner` holds of the results. -/
-theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
-    (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {Ts : List Ty} {U : Ty}
-    {v : Value} (hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W)
-    (he : erase (.FunctionType Ts U) = erase T)
-    (hTs : ∀ A ∈ Ts, argShapeOk R.ctors R.sorts A = true) (hU : resTyOkS U = true)
-    (hI : ∀ r, FunInner O R U r)
-    (h : O.has_type R.program (.Env [] vars) v T = true) :
-    FunPlain O R (.FunctionType Ts U) v := by
-  have hE := he
-  rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩
-  · simp only [erase, Ty.FunctionType.injEq] at he
-    obtain ⟨hA, hW⟩ := he
-    (rw [(hTW.so hO).has_type] at h <;> try twf)
-    cases v with
-    | ClosureV ps b e =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
-      rw [show env_types (.Env [] vars) = [] from rfl, resolve_all_empty hO] at hps
-      rw [show env_types (.Env [] vars) = [] from rfl, resolve_empty hO, hTW.admitted] at hadm
-      refine ⟨(admissible_of_erase hE).trans hadm, ⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
-      have hvs := have_shapes_argOf hO hTW (vars := vars) hxs hTs
-      rw [hA] at hvs
-      have hr := (fht_with hO hTW hf hqa ha).1 (by
-        simpa only [env_types, env_vars, resolve_all_empty hO] using hvs)
-      simp only [env_types, env_vars, resolve_empty hO] at hr
-      rw [← hW] at hr
-      exact ofTy_resS hO hTW hU hr
-    | _ => simp at h
-  · simp only [erase, Ty.FunctionType.injEq] at he
-    obtain ⟨hA, hW⟩ := he
-    (rw [(hTW.so hO).has_type] at h <;> try twf)
-    cases v with
-    | ClosureV ps b e =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
-      rw [show env_types (.Env [] vars) = [] from rfl, resolve_params_empty hO] at hps
-      rw [show env_types (.Env [] vars) = [] from rfl, resolve_empty hO, hTW.admitted] at hadm
-      refine ⟨(admissible_of_erase hE).trans hadm, ⟨ps, b, e, rfl, by rw [hps, hA]⟩, fun xs hxs qa hqa n r ha => ⟨?_, fun _ => hI r⟩⟩
-      have hvs := have_shapes_argOf hO hTW (vars := vars) hxs hTs
-      rw [hA] at hvs
-      have hlen : xs.length = (param_ids qs).length := by
-        have := congrArg List.length hA
-        rw [erase_params_types] at this
-        simp only [erase_all_length] at this
-        rw [Inox.Simplified.param_ids_length, ← param_types_len, ← this]; exact hxs.length_eq
-      obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs hlen
-      have hr := pht_shape_with hO hTW hf hqa hbs ha (by
-        simpa only [env_types, env_vars, resolve_params_empty hO] using hvs)
-      simp only [env_types, env_vars, resolve_empty hO] at hr
-      rw [← hW] at hr
-      exact ofTy_resS hO hTW hU hr
-    | _ => simp at h
+/-- A type whose base is of integers or Booleans erases to its base. -/
+theorem erase_baseTy_ib (U : Ty) (h : intOrBool (baseTy U) = true) : erase U = baseTy U := by
+  rw [erase_baseTy U]
+  generalize baseTy U = B at h
+  cases B <;> simp_all [intOrBool, erase]
+
+theorem erase_all_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
+  | [], _ => rfl
+  | T :: Ts, h => by
+    have h1 := h T List.mem_cons_self
+    simp only [erase_all, erase_all_ib fun U hU => h U (List.mem_cons_of_mem _ hU)]
+    cases T <;> simp_all [intOrBool, erase]
 
 end Inox.Joined

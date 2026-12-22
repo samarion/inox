@@ -76,8 +76,12 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       unintEval O R.program fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ t, (L.sig R).utyp f = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
+        (∀ t, (L.sig R).utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, (L.sig R).restyp f t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
+          Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK (L.sig R).ctors C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, (L.sig R).unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O R.program fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O R.program fuel w vs = .Ok r ∧
@@ -86,23 +90,9 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       Has (L.sig R).kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O R.program fuel f tps tenv vs = .Ok v →
       Has (L.sig R).kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLam : ∀ c ps b h n caps, (L.sig R).lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O R.program (L.sig R) ps b env → (∀ p ∈ caps, ∃ w fuel,
-        fcall G O (programWithR (dataOf r) Rf r.equations extra fe) fuel p.2 [] [] [] = .Ok w ∧
-        lookup_var (env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
-        ((L.sig R).lamArgs c) vs →
-      Has (L.sig R).kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', codesAt CT h C j = some B ∧
-        B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-        ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
-    (hLamC : ∀ c ps b h, (L.sig R).lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env → LamPath O R.program (L.sig R) ps b env →
-      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
-        LamArgV (L.sig R) C Cd c p.1 w v) ((L.sig R).lamArgs c) vs →
-        List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w →
-          LamCT CT (L.sig R) c p.1 w v) ((L.sig R).lamArgs c) vs →
-      Has (L.sig R).kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, codesAt CT h C j = some B ∧
-        B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j))
+    (hLam : LamOk CT (L.sig R) C Cd G O (programWithR (dataOf r) Rf r.equations extra fe)
+      (LamPath O R.program (L.sig R)))
+    (hLamC : ValuesOk CT (L.sig R) C Cd G (LamPath O R.program (L.sig R)))
     (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
       ∀ ts, (L.sig R).inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, (L.sig R).urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -115,8 +105,9 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hMerge : MapsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hBase : (L.sig R).urefs ≠ [] →
       BaseSound G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R) CT)
-    (hNT : NoTP (L.sig R) R.program)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = ((L.sig R).kinds c).map (fun x => x.2.2)) (hPS : PartialOk G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT) (hS0 : (L.sig R).tenv = [])
+    (hDk : CT.plain = false → ∀ c, CT.fk c = ((L.sig R).kinds c).map (fun x => x.2.2))
+    (hPS : PartialOk G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
+    (hS0 : (L.sig R).tenv = [])
     (hS : SigOk (dataOf r) (sigsR r))
     (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) e)
@@ -190,8 +181,8 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
             · cases hz
           -- the call of the function the invariant is lowered to gives `true`
           obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
-            hMerge hBase hNT hDk hPS hS0 N.toNat hlow 0 _ _ hEnv
-            (.inl rfl) N (Int.self_le_toNat N) _ (hN N (le_refl _))
+            hMerge hBase hDk hPS hS0 N.toNat hlow 0 _ _ hEnv
+            N (Int.self_le_toNat N) _ (hN N (le_refl _))
           rw [vr_bool rv] at hm
           have hf := hm (max N B') (le_refl _)
           have hfc : fcall G O (programWithR (dataOf r) Rf r.equations extra fe) (max N B') g [] []

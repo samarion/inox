@@ -759,7 +759,7 @@ theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c c' : SmtTerm}
     (hpar : Called G O P D S M c') (h : reachesBody eqs K c c' = true) : Called G O P D S M c := by
   obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
-  obtain ⟨s, hs, -, body, hbody, hbty, hpe, hterm⟩ := hE e he
+  obtain ⟨s, hs, -, _, body, hbody, hbty, hpe, hterm⟩ := hE e he
   obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hcall⟩ := hpar
   rw [hterm] at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, smtHead_spine, smtArgs_spine, smtHead,
@@ -994,6 +994,165 @@ theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       obtain ⟨v, hv, hvT, hhas⟩ := hG.typed u' n huT hfe
       exact hinst v hvT (by rw [hv]; exact hu') hhas
 
+/-- The instance at any term `u` of the sort of its parameter of the body of a universal
+quantifier that holds, where the program gives the type of the parameter to its values
+(`QTyped`), or where the body is guarded by a guard that says so where it holds (`QGuarded`), is
+true: the value of `u` is that of a value of the type. -/
+theorem eval_allInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {x : Id} {T : Ty} {b : Expr}
+    (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hRT : smtNoReal (trT D T) = true)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (hsb : safeB D S ((x, T) :: Γ) b = true)
+    (hBd : EnvBd Γ env) (ha : asmC G O P env [.Param x T] b = some true)
+    {u : SmtTerm} (hp : paramsB [(nm x, trT D T)] [u] = true) :
+    __smtx_model_eval M (substSmt (bindParams [(nm x, trT D T)] [u]) (tr D S ((x, T) :: Γ) b)) =
+      SmtValue.Boolean true := by
+  cases env with
+  | Env tys vars =>
+  obtain ⟨hσ, hty1⟩ := params_of_paramsB hty hw hp
+  obtain ⟨⟨hTy, hcan⟩, -⟩ := List.forall₂_cons.mp hty1
+  obtain ⟨u', hu', huT, hnd⟩ := value_of_typeof hS.data hB hRT hTy hcan
+  rcases Inox.FLocal.asmC_inv hO ha with ⟨e, -⟩ | ⟨-, h3⟩
+  · cases e
+  have hct := call_ty' hO hty hS hP
+  -- the terms of the body at `u` evaluate as the body does at a value of the value of `u`
+  have hThr : ∀ w, trV D w = __smtx_model_eval M u →
+      Through D S ((x, T) :: Γ) (substSmt (bindParams [(nm x, trT D T)] [u])) M
+        (boundModel D M x T (trV D w)) := by
+    intro w hwu e T' h'
+    rw [eval_subst hσ M _ (noBinder_tr h'), boundModel, ← push_setConsts,
+      eval_push_noVar _ _ _ _ _ (noVarB_tr h'), bindingValues_bindParams]
+    simp [bindValues, hwu]
+  have hval : ∀ e, HasTy D S ((x, T) :: Γ) e .BooleanType → ∀ w, HasV D w T →
+      trV D w = __smtx_model_eval M u → ∀ n bb,
+      feval G O P n (.Env tys (.Binding x w :: vars)) e = .Ok (.BoolV bb) →
+      __smtx_model_eval M (substSmt (bindParams [(nm x, trT D T)] [u]) (tr D S ((x, T) :: Γ) e)) =
+        SmtValue.Boolean bb := by
+    intro e he w hwT hwu n bb hfe
+    have hty2 := typed_trV hS.data M (nm x) hwT
+    have hev := ((ev hO hty hS hP.data (hct n) he) _ _ (envTy_bound hE hwT) hfe).2
+      _ (wf_bound hw x T hty2.1 hty2.2) (callsOk_bound hB (hc n) _) (varsOk_bound hV x T w)
+    rw [hThr w hwu e _ he, hev]
+    rfl
+  have hinst : ∀ v, HasV D v T → trV D v = __smtx_model_eval M u →
+      (∀ env', O.has_type P env' v T = true) →
+      __smtx_model_eval M (substSmt (bindParams [(nm x, trT D T)] [u]) (tr D S ((x, T) :: Γ) b)) =
+        SmtValue.Boolean true := by
+    intro v hvT hv hhas
+    have hpu : O.WFC (.params_have_types P
+        (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [v] [.Param x T]) →
+        O.params_have_types P
+        (capture (.Env tys vars) (.Forall [.Param x T] (.BooleanLiteral true))) [v] [.Param x T]
+        = true := fun hwp => by
+      rw [(hTW.so hO).params_have_types _ _ _ _ hwp]
+      simp only [hhas, Bool.true_and]
+      rw [hO.params_have_types _ _ _ _ (by wf_leaf)]
+    obtain ⟨m, hi⟩ := h3 [v] hpu
+      (ns_one (fun m => noStuck hO hty hS hP.data (hct m) hb hsb) hE hBd hvT)
+    replace hi := Inox.FMono.ftinstance_bool hi
+      (by rw [instance_one]; exact bool_of_ev (ev hO hty hS hP.data (hct m) hb) (envTy_bound hE hvT))
+    rw [instance_one] at hi
+    exact hval b hb v hvT hv m true hi
+  rcases hT with hQ | ⟨g, b', rfl, hG⟩
+  · exact hinst u' huT hu' fun env' => hQ env' u' huT hnd
+  · cases hb with
+    | implies hg hb' =>
+    obtain ⟨n, bb, hfe⟩ := hG.total u' huT
+    have hgv := hval g hg u' huT hu' n bb hfe
+    cases bb
+    · have hty2 := typed_trV hS.data M (nm x) huT
+      obtain ⟨c, hcv⟩ := eval_bool hty (wf_bound hw x T hty2.1 hty2.2) (tr_typeof hS hb')
+      have hb'v := (hThr u' hu' b' _ hb').trans hcv
+      simp only [tr, substSmt] at hgv hb'v ⊢
+      show __smtx_model_eval_imp _ _ = _
+      rw [hgv, hb'v]
+      cases c <;> rfl
+    · obtain ⟨v, hv, hvT, hhas⟩ := hG.typed u' n huT hfe
+      exact hinst v hvT (by rw [hv]; exact hu') hhas
+
+/-- A universal quantifier that holds, where the program gives the type of the parameter to its
+values (`QTyped`), or where the body is guarded by a guard that says so where it holds
+(`QGuarded`), has a true term, whether or not the fields of the datatypes are refined. -/
+theorem eval_allForall (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {x : Id} {T : Ty} {b : Expr}
+    (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hRT : smtNoReal (trT D T) = true)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (hsb : safeB D S ((x, T) :: Γ) b = true)
+    (hBd : EnvBd Γ env) (ha : asmC G O P env [.Param x T] b = some true) :
+    __smtx_model_eval M (tr D S Γ (.Forall [.Param x T] b)) = SmtValue.Boolean true := by
+  have hct := call_ty' hO hty hS hP
+  have hev := fun m => ev hO hty hS hP.data (hct m) hb
+  rw [tr_forall, eval_not_def, eval_exists_false]
+  · rfl
+  intro w hwT hwc hwv
+  obtain ⟨u', rfl, huT, hnd⟩ := value_of_typeof hS.data hB hRT hwT hwc
+  have hat : ∀ v, trV D v = trV D u' → (∀ env', O.has_type P env' v T = true) →
+      __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u'))
+        (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
+          SmtValue.Boolean true := fun v hv hhas => by
+    rw [← hv]
+    exact forall_at hO hTW hS hP.data hB hb hev
+      (fun _ m => noStuck hO hty hS hP.data (hct m) hb hsb) hE hBd ha (hhas _) hw hc hV
+  have htrue : __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u'))
+      (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) = SmtValue.Boolean true := by
+    rcases hT with hQ | ⟨g, b', rfl, hG⟩
+    · exact hat u' rfl fun env' => hQ env' u' huT hnd
+    · cases hb with
+      | implies hg hb' =>
+      cases env with
+      | Env tys vars =>
+      obtain ⟨n, bb, hfe⟩ := hG.total u' huT
+      cases bb
+      · have hty2 := typed_trV hS.data M (nm x) huT
+        have hgv := ((ev hO hty hS hP.data (hct n) hg) _ _ (envTy_bound hE huT) hfe).2
+          _ (wf_bound hw x T hty2.1 hty2.2) (callsOk_bound hB (hc n) _) (varsOk_bound hV x T u')
+        obtain ⟨cb, hcb⟩ := eval_bool hty (wf_bound hw x T hty2.1 hty2.2) (tr_typeof hS hb')
+        have hg' := (eval_bound hB M (trV D u') hg).trans hgv
+        have hb'' := (eval_bound hB M (trV D u') hb').trans hcb
+        simp only [tr, substSmt] at hg' hb'' ⊢
+        show __smtx_model_eval_imp _ _ = _
+        rw [hg', hb'']
+        cases cb <;> rfl
+      · obtain ⟨v, hv, -, hhas⟩ := hG.typed u' n huT hfe
+        exact hat v hv hhas
+  rw [eval_not_def, htrue] at hwv
+  simp [__smtx_model_eval_not, native_not] at hwv
+
+theorem varsOk_push {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hV : VarsOk D Γ env M)
+    (s : native_String) (T : SmtType) (w : SmtValue) :
+    VarsOk D Γ env (native_model_push M s T w) := by
+  intro y U hy v hv
+  rw [← hV y U hy v hv]
+  simp only [__smtx_model_eval]
+  rw [lookup_push]
+
+/-- `eval_allForall`, of the quantifier with any name `s` of its bound variable, which the body
+of `Paths.alls` has as the constant of the parameter (`eval_allInst` at the variable). -/
+theorem eval_allForallAs (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {x : Id} {T : Ty} {b : Expr}
+    (hT : QTyped O P D T ∨ QGuarded G O P D env x T b) (hB : QBinder D S x T)
+    (hRT : smtNoReal (trT D T) = true)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType) (hsb : safeB D S ((x, T) :: Γ) b = true)
+    (hBd : EnvBd Γ env) (ha : asmC G O P env [.Param x T] b = some true)
+    {s : native_String}
+    (hp : paramsB [(nm x, trT D T)] [.Var s (trT D T)] = true) :
+    __smtx_model_eval M (.not (.exists s (trT D T) (.not (substSmt
+      (bindParams [(nm x, trT D T)] [.Var s (trT D T)]) (tr D S ((x, T) :: Γ) b))))) =
+      SmtValue.Boolean true := by
+  rw [eval_not_def, eval_exists_false]
+  · rfl
+  intro w hwT hwc hwv
+  have h := eval_allInst hO hTW hty hS hP hE (wf_push hw s hwT hwc)
+    (fun m => callsOk_push (hc m) _ _ _) (varsOk_push hV _ _ _) hT hB hRT hb hsb hBd ha hp
+  rw [eval_not_def, h] at hwv
+  simp [__smtx_model_eval_not, native_not] at hwv
+
 theorem eval_eq_true_eq {M : SmtModel} {x y : SmtTerm}
     (h : __smtx_model_eval M (.eq x y) = SmtValue.Boolean true)
     (hy : ∀ r, __smtx_model_eval M y ≠ .RegLan r) :
@@ -1198,7 +1357,7 @@ theorem guardedEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP
     · exact eval_imp_true hty hM.wf hg
     · intro s hs hfor
       obtain ⟨s', hs', us, vs, hl, hus, hvs, n, v, hcall⟩ := hJ _ hmem hbg
-      obtain ⟨-, body, hbody, _, _, hterm⟩ := hfor
+      obtain ⟨-, _, body, hbody, _, _, hterm⟩ := hfor
       replace hl : lhs = _ := hl
       rw [hl] at hhead ⊢
       simp only [lhsOf, hterm, smtHead_spine, smtHead, smtArgs_spine, smtArgs,
@@ -1237,7 +1396,7 @@ theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
 /-- The equation `e` is that of the function read from it, with the body read from it, which is
 not a predicate. -/
 def EqBody (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : Equation) : Prop :=
-  sigOf e ∈ S ∧ HasBody G P (sigOf e) (bodyOf e) ∧
+  sigOf e ∈ S ∧ HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) ∧
     HasTy D S (sigOf e).params (bodyOf e) (sigOf e).ret ∧ e.params = ptys D (sigOf e).params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
@@ -2688,30 +2847,186 @@ theorem refForm_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
       rfl
     · cases h
 
+/-- The selector of a component of a tuple gives the component. -/
+theorem eval_sel_tuple {D : List Data} (hD : DataOk D) {M : SmtModel} {t : SmtTerm}
+    {ws : List Value} {Ts : List Ty} (hT : HasV D (.TupleV ws) (.TupleType Ts))
+    (ht : __smtx_model_eval M t = trV D (.TupleV ws)) {j : Nat} {w : Value} (hj : ws[j]? = some w)
+    {d : Data} (hf : findTuple D (trTs D Ts) = some d) (hs : tupSorts d = some (trTs D Ts)) :
+    __smtx_model_eval M (.Apply (.DtSel (nm d.name) d.decl 0 j) t) = trV D w := by
+  obtain ⟨vs, hv, hvs⟩ := hasV_tuple hT
+  simp only [Value.TupleV.injEq] at hv
+  subst hv
+  have hlen : ws.length = Ts.length := hvs.length_eq
+  simp only [__smtx_model_eval, ht, __smtx_model_eval_dt_sel,
+    trV_tuple hD hf hvs, head_applyVs, __smtx_apply_head_value, native_veq, native_ite,
+    decide_true, ↓reduceIte]
+  rw [dt_num_sels d.decl, (tupSorts_spec hs).2]
+  simp only [Option.map_some, trTs_eq, List.length_map, Option.getD_some, ← hlen]
+  have := arg_nth_applyVs (.DtCons (nm d.name) d.decl 0) (ws.map (trV D)) j
+    (trV D w) (by simp [hj])
+  simpa using this
+
+/-- The value of a selector of a constructor that a tester accepts. -/
+theorem eval_sel_of_tester {D : List Data} (hD : DataOk D) {M : SmtModel} {d : Data} (hd : d ∈ D)
+    {i j : Nat} {c' : Id} {vs : List Value} {d' : Data} {i' : Nat} {fs' : List (Id × Ty)}
+    (hc' : findCtor D c' = some (d', i', fs'))
+    (hvs : List.Forall₂ (HasV D) vs (fs'.map Prod.snd))
+    (ht : __smtx_model_eval_dt_tester (nm d.name) d.decl i (trV D (.ADTV c' [] vs)) =
+      .Boolean true) :
+    d' = d ∧ i' = i ∧ ∀ f T, fs'[j]? = some (f, T) → ∃ v, vs[j]? = some v ∧
+      __smtx_model_eval_dt_sel M (nm d.name) d.decl i j (trV D (.ADTV c' [] vs)) = trV D v := by
+  obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+  simp only [__smtx_model_eval_dt_tester, trV, hc', trVs_eq, head_applyVs,
+    __smtx_apply_head_value, native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at ht
+  injection ht with hn hdd hii
+  have hdd' : d' = d := data_eq_of_name hD.nodup hd' hd (nm_inj hn)
+  subst hdd' hii
+  refine ⟨rfl, rfl, fun f T hj => ?_⟩
+  have hlen : vs.length = fs'.length := by simpa using hvs.length_eq
+  obtain ⟨v, hv⟩ : ∃ v, vs[j]? = some v := by
+    have : j < fs'.length := (List.getElem?_eq_some_iff.mp hj).1
+    exact ⟨vs[j], List.getElem?_eq_getElem (by omega)⟩
+  refine ⟨v, hv, ?_⟩
+  simp only [__smtx_model_eval_dt_sel, trV, hc', trVs_eq, head_applyVs, __smtx_apply_head_value,
+    native_veq, native_ite, decide_true, ↓reduceIte]
+  rw [dt_num_sels d'.decl, ctorFields_data hD hd', hi']
+  simp only [Option.map_some, List.length_map, Option.getD_some, ← hlen]
+  have := arg_nth_applyVs (.DtCons (nm d'.name) d'.decl i') (vs.map (trV D)) j (trV D v)
+    (by simp [hv])
+  simpa using this
+
+/-- The tester of the constructor of a value of a datatype accepts it. -/
+theorem eval_tester_ctor {D : List Data} {c : Id} {vs : List Value} {d : Data} {i : Nat}
+    {fs : List (Id × Ty)} (hc : findCtor D c = some (d, i, fs)) :
+    __smtx_model_eval_dt_tester (nm d.name) d.decl i (trV D (.ADTV c [] vs)) = .Boolean true := by
+  simp only [__smtx_model_eval_dt_tester, trV, hc, trVs_eq, head_applyVs,
+    __smtx_apply_head_value, native_veq, decide_true]
+
+/-- The term down a path of selections (`pathT`) from a term of a value of its type has the value
+down the path from that value, of the type of the path. -/
+theorem pathT_sound {D : List Data} (hD : DataOk D) {M : SmtModel} {K : List (SmtTerm × Bool)}
+    (hK : KSound M K) :
+    ∀ (ps : List SelStep) (A : Ty) (t t' : SmtTerm) (B : Ty) (w : Value),
+      pathT D K A ps t = some (t', B) → HasV D w A → __smtx_model_eval M t = trV D w →
+      ∃ w', SelPathV D ps w w' ∧ HasV D w' B ∧ __smtx_model_eval M t' = trV D w'
+  | [], A, t, t', B, w, h, hw, ht => by
+    simp only [pathT, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨w, rfl, hw, ht⟩
+  | .tup j :: ps, A, t, t', B, w, h, hw, ht => by
+    cases A <;> simp only [pathT, reduceCtorEq] at h
+    case TupleType Ts =>
+      cases hf : findTuple D (trTs D Ts) with
+      | none => rw [hf] at h; simp at h
+      | some d =>
+        rw [hf] at h
+        cases hj : Ts[j]? with
+        | none => rw [hj] at h; simp at h
+        | some C =>
+          rw [hj] at h
+          obtain ⟨ws, rfl, hws⟩ := hasV_tuple hw
+          have hlen : ws.length = Ts.length := hws.length_eq
+          obtain ⟨w1, hw1⟩ : ∃ w1, ws[j]? = some w1 := by
+            have : j < Ts.length := (List.getElem?_eq_some_iff.mp hj).1
+            exact ⟨ws[j], List.getElem?_eq_getElem (by omega)⟩
+          have hw1C : HasV D w1 C := forall₂_getElem? hws hw1 hj
+          have hsel := eval_sel_tuple hD hw ht hw1 hf (findTuple_spec hf).2
+          obtain ⟨w', hp, hw', ht'⟩ := pathT_sound hD hK ps C _ t' B w1 h hw1C hsel
+          exact ⟨w', ⟨ws, w1, rfl, hw1, hp⟩, hw', ht'⟩
+  | .adt s i j :: ps, A, t, t', B, w, h, hw, ht => by
+    cases A
+    case ADTType a tps =>
+      cases tps with
+      | cons _ _ => simp [pathT] at h
+      | nil =>
+      simp only [pathT] at h
+      by_cases hsa : s = a
+      · subst hsa
+        simp only [ite_true] at h
+        cases hfd : findData D s with
+        | none => rw [hfd] at h; simp at h
+        | some d =>
+          rw [hfd] at h; dsimp only at h
+          cases hci : d.ctors[i]? with
+          | none => rw [hci] at h; simp at h
+          | some cfs =>
+            obtain ⟨c0, fs⟩ := cfs
+            rw [hci] at h; dsimp only at h
+            cases hfj : fs[j]? with
+            | none => rw [hfj] at h; simp at h
+            | some fC =>
+              obtain ⟨f, C⟩ := fC
+              rw [hfj] at h; dsimp only at h
+              split at h
+              · next hcond =>
+                obtain ⟨hd, hdn⟩ := findData_spec hfd
+                obtain ⟨c', vs, d', i', fs', rfl, hc', hname, hvs⟩ := hasV_data hw
+                have hdd : d' = d := data_eq_of_name hD.nodup (findCtor_spec hc').1 hd
+                  (hname.trans hdn.symm)
+                subst hdd
+                have htst : __smtx_model_eval_dt_tester (nm d'.name) d'.decl i
+                    (trV D (.ADTV c' [] vs)) = .Boolean true := by
+                  rcases hcond with h1 | hk
+                  · have hi : i < 1 := h1 ▸ (List.getElem?_eq_some_iff.mp hci).1
+                    have hi' : i' < 1 := h1 ▸ (List.getElem?_eq_some_iff.mp
+                      (findCtor_spec hc').2).1
+                    have : i = i' := by omega
+                    subst this
+                    exact eval_tester_ctor hc'
+                  · have he := hK _ (known_mem hk)
+                    simp only [__smtx_model_eval, ht, ← hdn] at he
+                    exact he
+                obtain ⟨-, rfl, hsel⟩ := eval_sel_of_tester (M := M) (j := j) hD
+                  (findCtor_spec hc').1 hc' hvs htst
+                have hcf := (findCtor_spec hc').2
+                rw [hci] at hcf
+                simp only [Option.some.injEq, Prod.mk.injEq] at hcf
+                obtain ⟨rfl, rfl⟩ := hcf
+                obtain ⟨w1, hw1, hselv⟩ := hsel f C hfj
+                have hw1C : HasV D w1 C := forall₂_getElem? hvs hw1 (by simp [hfj])
+                have hev : __smtx_model_eval M (.Apply (.DtSel (nm s) d'.decl i' j) t) =
+                    trV D w1 := by
+                  simp only [__smtx_model_eval, ht]
+                  rw [← hdn]
+                  exact hselv
+                obtain ⟨w', hp, hw', ht'⟩ := pathT_sound hD hK ps C _ t' B w1 h hw1C hev
+                exact ⟨w', ⟨_, vs, d', _, w1, rfl, hc', hdn, hw1, hp⟩, hw', ht'⟩
+              · cases h
+      · simp [hsa] at h
+    all_goals simp [pathT] at h
+
 /-- A term that `chainB` accepts has a value of its chain. -/
 theorem chain_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {z : Id} {w0 : Value}
-    (hw0 : lookup_var (env_vars env) z = .Ok w0) :
-    ∀ (hs : List Id) (u : SmtTerm), chainB (reachedBy p.eqs p.base p.alls J K) K D Γ z hs u = true →
-      ∃ w, __smtx_model_eval M u = trV D w ∧ ChainV G O P D S env z hs w
+    (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {z : Id}
+    {zp : List SelStep} {w0 : Value} (hw0 : lookup_var (env_vars env) z = .Ok w0) :
+    ∀ (hs : List Id) (u : SmtTerm), chainB (reachedBy p.eqs p.base p.alls J K) K D Γ z zp hs u = true →
+      ∃ w, __smtx_model_eval M u = trV D w ∧ ChainV G O P D S env z zp hs w
   | [], u, h => by
     unfold chainB at h
     cases hA : Γ.lookup z with
     | none => rw [hA] at h; simp at h
     | some A =>
       rw [hA] at h
+      dsimp only at h
       have hz := hM.vars z A hA w0 hw0
-      simp only [Bool.or_eq_true, decide_eq_true_eq] at h
-      rcases h with hu | hu
-      · exact ⟨w0, hu ▸ hz, w0, hw0, rfl⟩
-      · have he := hK _ (known_mem hu)
-        change __smtx_model_eval_eq (__smtx_model_eval M (.UConst (nm z) (trT D A)))
-          (__smtx_model_eval M u) = _ at he
-        rw [hz, eval_eq_veq (trV_ne_regLan hS.data (hEnv z A hA w0 hw0))] at he
-        simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at he
-        exact ⟨w0, he.symm, w0, hw0, rfl⟩
+      cases hpt : pathT D K A zp (.UConst (nm z) (trT D A)) with
+      | none => rw [hpt] at h; simp at h
+      | some tB =>
+        obtain ⟨t, B⟩ := tB
+        rw [hpt] at h
+        obtain ⟨w1, hp1, hw1, ht1⟩ := pathT_sound hS.data hK zp A _ t B w0 hpt
+          (hEnv z A hA w0 hw0) hz
+        simp only [Bool.or_eq_true, decide_eq_true_eq] at h
+        rcases h with hu | hu
+        · exact ⟨w1, hu ▸ ht1, w0, hw0, w1, hp1, rfl⟩
+        · have he := hK _ (known_mem hu)
+          change __smtx_model_eval_eq (__smtx_model_eval M t)
+            (__smtx_model_eval M u) = _ at he
+          rw [ht1, eval_eq_veq (trV_ne_regLan hS.data hw1)] at he
+          simp only [native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at he
+          exact ⟨w1, he.symm, w0, hw0, w1, hp1, rfl⟩
   | h' :: hs, u, h => by
     unfold chainB at h
     simp only [Bool.and_eq_true] at h
@@ -2749,25 +3064,6 @@ theorem lookup_zip_val_mem {α : Type} : ∀ {xs : List Id} {vs : List α} {x : 
     split at h
     · cases h; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (lookup_zip_val_mem h)
-
-/-- The selector of a component of a tuple gives the component. -/
-theorem eval_sel_tuple {D : List Data} (hD : DataOk D) {M : SmtModel} {t : SmtTerm}
-    {ws : List Value} {Ts : List Ty} (hT : HasV D (.TupleV ws) (.TupleType Ts))
-    (ht : __smtx_model_eval M t = trV D (.TupleV ws)) {j : Nat} {w : Value} (hj : ws[j]? = some w)
-    {d : Data} (hf : findTuple D (trTs D Ts) = some d) (hs : tupSorts d = some (trTs D Ts)) :
-    __smtx_model_eval M (.Apply (.DtSel (nm d.name) d.decl 0 j) t) = trV D w := by
-  obtain ⟨vs, hv, hvs⟩ := hasV_tuple hT
-  simp only [Value.TupleV.injEq] at hv
-  subst hv
-  have hlen : ws.length = Ts.length := hvs.length_eq
-  simp only [__smtx_model_eval, ht, __smtx_model_eval_dt_sel,
-    trV_tuple hD hf hvs, head_applyVs, __smtx_apply_head_value, native_veq, native_ite,
-    decide_true, ↓reduceIte]
-  rw [dt_num_sels d.decl, (tupSorts_spec hs).2]
-  simp only [Option.map_some, trTs_eq, List.length_map, Option.getD_some, ← hlen]
-  have := arg_nth_applyVs (.DtCons (nm d.name) d.decl 0) (ws.map (trV D)) j
-    (trV D w) (by simp [hj])
-  simpa using this
 
 theorem lookup_mem' {β : Type} : ∀ {l : List (Id × β)} {c : Id} {v : β},
     l.lookup c = some v → (c, v) ∈ l
@@ -3754,35 +4050,6 @@ theorem isData_eq {A : Ty} (h : isData A = true) : ∃ s, A = .ADTType s [] := b
   split at h
   · exact ⟨_, rfl⟩
   · cases h
-
-/-- The value of a selector of a constructor that a tester accepts. -/
-theorem eval_sel_of_tester {D : List Data} (hD : DataOk D) {M : SmtModel} {d : Data} (hd : d ∈ D)
-    {i j : Nat} {c' : Id} {vs : List Value} {d' : Data} {i' : Nat} {fs' : List (Id × Ty)}
-    (hc' : findCtor D c' = some (d', i', fs'))
-    (hvs : List.Forall₂ (HasV D) vs (fs'.map Prod.snd))
-    (ht : __smtx_model_eval_dt_tester (nm d.name) d.decl i (trV D (.ADTV c' [] vs)) =
-      .Boolean true) :
-    d' = d ∧ i' = i ∧ ∀ f T, fs'[j]? = some (f, T) → ∃ v, vs[j]? = some v ∧
-      __smtx_model_eval_dt_sel M (nm d.name) d.decl i j (trV D (.ADTV c' [] vs)) = trV D v := by
-  obtain ⟨hd', hi'⟩ := findCtor_spec hc'
-  simp only [__smtx_model_eval_dt_tester, trV, hc', trVs_eq, head_applyVs,
-    __smtx_apply_head_value, native_veq, SmtValue.Boolean.injEq, decide_eq_true_eq] at ht
-  injection ht with hn hdd hii
-  have hdd' : d' = d := data_eq_of_name hD.nodup hd' hd (nm_inj hn)
-  subst hdd' hii
-  refine ⟨rfl, rfl, fun f T hj => ?_⟩
-  have hlen : vs.length = fs'.length := by simpa using hvs.length_eq
-  obtain ⟨v, hv⟩ : ∃ v, vs[j]? = some v := by
-    have : j < fs'.length := (List.getElem?_eq_some_iff.mp hj).1
-    exact ⟨vs[j], List.getElem?_eq_getElem (by omega)⟩
-  refine ⟨v, hv, ?_⟩
-  simp only [__smtx_model_eval_dt_sel, trV, hc', trVs_eq, head_applyVs, __smtx_apply_head_value,
-    native_veq, native_ite, decide_true, ↓reduceIte]
-  rw [dt_num_sels d'.decl, ctorFields_data hD hd', hi']
-  simp only [Option.map_some, List.length_map, Option.getD_some, ← hlen]
-  have := arg_nth_applyVs (.DtCons (nm d'.name) d'.decl i') (vs.map (trV D)) j (trV D v)
-    (by simp [hv])
-  simpa using this
 
 /-- The fields of a value of a datatype in the program with the refinements `R` are of the types
 of their parameters. -/

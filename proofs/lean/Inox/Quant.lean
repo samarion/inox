@@ -733,9 +733,7 @@ theorem typedAll_trV (hD : DataOk D) (M : SmtModel) : ∀ {us : List Value} {ps 
   | [], [], _ => trivial
   | _ :: _, (x, _) :: _, .cons h hs => ⟨typed_trV hD M (nm x) h, typedAll_trV hD M hs⟩
 
-theorem values_of_typedAll (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
-    (hpl : ProgPlain D P)
-    (M : SmtModel) : ∀ {ps : List (Id × Ty)} {ws : List SmtValue},
+theorem values_of_typedAll (hD : DataOk D) (M : SmtModel) : ∀ {ps : List (Id × Ty)} {ws : List SmtValue},
     (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, smtNoReal (trT D p.2) = true) →
     TypedAll M (ptys D ps) ws →
     ∃ us, us.map (trV D) = ws ∧ List.Forall₂ (fun u p => HasV D u p.2 ∧ NodupV D u) us ps
@@ -743,7 +741,7 @@ theorem values_of_typedAll (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : P
   | (x, T) :: ps, w :: ws, hB, hR, h => by
     obtain ⟨u, hu, huT⟩ := value_of_typeof hD (hB _ List.mem_cons_self) (hR _ List.mem_cons_self)
       h.1.1 h.1.2
-    obtain ⟨us, hus, hR'⟩ := values_of_typedAll hO hD hPD hpl M
+    obtain ⟨us, hus, hR'⟩ := values_of_typedAll hD M
       (fun p hp => hB p (List.mem_cons_of_mem _ hp)) (fun p hp => hR p (List.mem_cons_of_mem _ hp)) h.2
     exact ⟨u :: us, by simp [hu, hus], .cons huT hR'⟩
   | [], _ :: _, _, _, h => by cases h
@@ -754,12 +752,16 @@ theorem forall₂_length {α β : Type} {R : α → β → Prop} :
   | [], [], _ => rfl
   | _ :: _, _ :: _, .cons _ h => by simp [forall₂_length h]
 
-/-- The agreement of a universal quantifier of several parameters. -/
-theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
-    (hpl : ProgPlain D P)
+/-- The agreement of a universal quantifier of several parameters, in a program that types the
+values of its parameters as the bridge does. -/
+theorem ev_foralls_of (hO : O.Sound) (hS : SigOk D S)
     {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
     (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hR : ∀ p ∈ ps, smtNoReal (trT D p.2) = true)
     (hn : (ps.map Prod.fst).Nodup)
+    (hp : ∀ env vs, O.params_have_types P env vs (ps.map fun p => .Param p.1 p.2) = true →
+      List.Forall₂ (fun u p => HasV D u p.2) vs ps)
+    (hp' : ∀ env vs, List.Forall₂ (fun u p => HasV D u p.2 ∧ NodupV D u) vs ps →
+      O.params_have_types P env vs (ps.map fun p => .Param p.1 p.2) = true)
     (hb : HasTy D S (ps ++ Γ) b .BooleanType)
     (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType)
     (hns : partialFns P = true → ∀ m, NS G O P D m (ps ++ Γ) b) :
@@ -770,8 +772,8 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   have htr : tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) =
       .not (exs (ptys D ps) (.not (substSmt (boundSubst (ptys D ps)) (tr D S (ps ++ Γ) b)))) := by
     simp [tr, paramPairs_map]
-  rcases Inox.FLocal.asmC_inv hO he with ⟨rfl, vs, -, hp, m, hi⟩ | ⟨rfl, h3⟩
-  · have hus := ((pht_bounds hO hS.data hPD hpl hB vs _).1 hp).imp fun _ _ h => h.1
+  rcases Inox.FLocal.asmC_inv hO he with ⟨rfl, vs, -, hvs, m, hi⟩ | ⟨rfl, h3⟩
+  · have hus := hp _ vs hvs
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
       (by simp [forall₂_length hus])
     replace hi := Inox.FMono.ftinstance_bool hi
@@ -792,9 +794,9 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     · rfl
     intro ws hws hwv
     rw [← hks] at hws hwv
-    obtain ⟨us, rfl, hus'⟩ := values_of_typedAll hO hS.data hPD hpl M hB hR hws
-    have hpu := (pht_bounds hO hS.data hPD hpl hB us
-      (capture (.Env tys vars) (.Forall (ps.map fun p => .Param p.1 p.2) (.BooleanLiteral true)))).2 hus'
+    obtain ⟨us, rfl, hus'⟩ := values_of_typedAll hS.data M hB hR hws
+    have hpu := hp'
+      (capture (.Env tys vars) (.Forall (ps.map fun p => .Param p.1 p.2) (.BooleanLiteral true))) us hus'
     have hus := hus'.imp fun _ _ h => h.1
     obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := us)
       (by simp [forall₂_length hus])
@@ -808,6 +810,21 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
       hM _ (wf_bounds hw hws) (callsOk_bounds hB (hc m) _) (varsOk_bounds hn hV hus hbs)] at hwv
     simp [trV, __smtx_model_eval_not, native_not] at hwv
+
+/-- The agreement of a universal quantifier of several parameters, in a program whose fields are not
+refined. -/
+theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
+    (hpl : ProgPlain D P)
+    {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
+    (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hR : ∀ p ∈ ps, smtNoReal (trT D p.2) = true)
+    (hn : (ps.map Prod.fst).Nodup)
+    (hb : HasTy D S (ps ++ Γ) b .BooleanType)
+    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType)
+    (hns : partialFns P = true → ∀ m, NS G O P D m (ps ++ Γ) b) :
+    QAll G O P D S Γ (ps.map fun p => .Param p.1 p.2) b :=
+  ev_foralls_of hO hS hne hB hR hn
+    (fun env vs h => ((pht_bounds hO hS.data hPD hpl hB vs env).1 h).imp fun _ _ h => h.1)
+    (fun env vs h => (pht_bounds hO hS.data hPD hpl hB vs env).2 h) hb ih hns
 
 end Agree
 

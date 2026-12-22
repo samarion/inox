@@ -931,8 +931,7 @@ theorem intArith_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fa
     | Ok va =>
       rw [hav] at hv
       obtain ⟨ia, rfl⟩ := intShaped_int hFs h.1.1 hav
-      have hlt : ¬ ia < ia := by omega
-      simp [arith_lt, hlt] at hv; subst hv; simp [fevalA]
+      simp [arith_lt] at hv; subst hv; simp [fevalA]
   · next a b =>
     simp only [Bool.and_eq_true] at h
     have hab := exprEq_eq _ _ _ h.1.2; subst hab
@@ -944,8 +943,7 @@ theorem intArith_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fa
     | Ok va =>
       rw [hav] at hv
       obtain ⟨ia, rfl⟩ := intShaped_int hFs h.1.1 hav
-      have hlt : ¬ ia < ia := by omega
-      simp [arith_lt, hlt] at hv; subst hv; simp [fevalA]
+      simp [arith_lt] at hv; subst hv; simp [fevalA]
   · next a b =>
     simp only [Bool.and_eq_true] at h
     have hab := exprEq_eq _ _ _ h.1.2; subst hab
@@ -957,8 +955,7 @@ theorem intArith_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fa
     | Ok va =>
       rw [hav] at hv
       obtain ⟨ia, rfl⟩ := intShaped_int hFs h.1.1 hav
-      have hlt : ¬ ia < ia := by omega
-      simp [arith_le, arith_lt, hlt] at hv; subst hv; simp [fevalA]
+      simp [arith_le, arith_lt] at hv; subst hv; simp [fevalA]
   · next a b =>
     simp only [Bool.and_eq_true] at h
     have hab := exprEq_eq _ _ _ h.1.2; subst hab
@@ -970,8 +967,7 @@ theorem intArith_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fa
     | Ok va =>
       rw [hav] at hv
       obtain ⟨ia, rfl⟩ := intShaped_int hFs h.1.1 hav
-      have hlt : ¬ ia < ia := by omega
-      simp [arith_le, arith_lt, hlt] at hv; subst hv; simp [fevalA]
+      simp [arith_le, arith_lt] at hv; subst hv; simp [fevalA]
   · next a b =>
     classical
     simp only [Bool.and_eq_true] at h

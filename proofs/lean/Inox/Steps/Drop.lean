@@ -231,7 +231,7 @@ def inhabTy : Ty → Bool
   | .BagType _ => true
   | .MapType _ w => inhabTy w
   | .TupleType ts => inhabTys ts
-  | .SigmaType ps to => inhab ps && inhabTy to
+  | .SigmaType ps tb => inhab ps && inhabTy tb
   | T => (witness T).isSome
 
 def inhabTys : List Ty → Bool
@@ -325,9 +325,9 @@ theorem inhabTy_det (hO : O.Sound) : ∀ (T : Ty), inhabTy T = true →
     simp only [inhabTy] at h
     obtain ⟨vs, hvs⟩ := inhabTys_det hO ts h env
     exact ⟨.TupleV vs, Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hvs]⟩
-  | .SigmaType ps to, h, env => by
+  | .SigmaType ps tb, h, env => by
     simp only [inhabTy, Bool.and_eq_true] at h
-    obtain ⟨vs, hvs⟩ := inhabSigma_det hO ps to h.1 h.2 env
+    obtain ⟨vs, hvs⟩ := inhabSigma_det hO ps tb h.1 h.2 env
     exact ⟨.TupleV vs, Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hvs]⟩
   | .IntegerType, h, env | .BooleanType, h, env | .TypeParameter _, h, env
   | .FunctionType _ _, h, env | .ADTType _ _, h, env | .RefinementType _ _ _, h, env
@@ -353,19 +353,19 @@ theorem inhabTys_det (hO : O.Sound) : ∀ (ts : List Ty), inhabTys ts = true →
 termination_by ts _ _ => sizeOf ts
 decreasing_by all_goals (simp_wf; omega)
 
-theorem inhabSigma_det (hO : O.Sound) : ∀ (ps : List Param) (to : Ty),
-    inhab ps = true → inhabTy to = true → ∀ env,
-    ∃ vs, O.Det (.sigma_has_type P env vs ps to) true
-  | [], to, _, hto, env => by
-    obtain ⟨v, hv⟩ := inhabTy_det hO to hto env
+theorem inhabSigma_det (hO : O.Sound) : ∀ (ps : List Param) (tb : Ty),
+    inhab ps = true → inhabTy tb = true → ∀ env,
+    ∃ vs, O.Det (.sigma_has_type P env vs ps tb) true
+  | [], tb, _, hto, env => by
+    obtain ⟨v, hv⟩ := inhabTy_det hO tb hto env
     exact ⟨[v], Oracle.Det.step fun qa hqa => by simp only [Oracle.rhsWith, hqa _ _ hv]⟩
-  | .Param x T :: ps, to, hps, hto, env => by
+  | .Param x T :: ps, tb, hps, hto, env => by
     simp only [inhab, Bool.and_eq_true] at hps
     obtain ⟨v, hv⟩ := inhabTy_det hO T hps.1 env
-    obtain ⟨vs, hvs⟩ := inhabSigma_det hO ps to hps.2 hto (env_bind env x v)
+    obtain ⟨vs, hvs⟩ := inhabSigma_det hO ps tb hps.2 hto (env_bind env x v)
     exact ⟨v :: vs, Oracle.Det.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]⟩
-termination_by ps to _ _ _ => sizeOf ps + sizeOf to
+termination_by ps tb _ _ _ => sizeOf ps + sizeOf tb
 decreasing_by
   all_goals simp_wf
   all_goals omega

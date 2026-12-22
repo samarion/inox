@@ -118,6 +118,8 @@ structure Definition where
   params : List String
   arguments : List String
   body : Sexp
+  /-- the sort of the result, with its refinements -/
+  range : Sexp := .atom "Bool"
 
 /-- What the source of a template is of: `(function <call> <body>)`, `(definition <call> [(names
 (<name> <subterm>) ..)])` or `(expression <term>)`, each with an optional `(where (l r) ..)` at its
@@ -191,18 +193,19 @@ def definitionsOf (d : Sexp) : Lower (List (String × Definition)) := do
     | .expr [.atom f, .expr xs, range] => do pure (f, [], ← parameters xs, range)
     | other => refuse s!"{text other} is not the signature of a function"
   match d with
-  | .expr [.atom k, .atom f, .expr xs, _, body] =>
-    if k == "define-fun" || k == "define-fun-rec" then pure [(f, ⟨[], (← parameters xs).map (·.1), body⟩)]
-    else pure []
-  | .expr [.atom k, .expr [.atom "par", .expr ps, .expr [.atom f, .expr xs, _, body]]] =>
+  | .expr [.atom k, .atom f, .expr xs, range, body] =>
     if k == "define-fun" || k == "define-fun-rec" then
-      pure [(f, ⟨← ps.mapM (atomOf "a sort parameter"), (← parameters xs).map (·.1), body⟩)]
+      pure [(f, ⟨[], (← parameters xs).map (·.1), body, range⟩)]
+    else pure []
+  | .expr [.atom k, .expr [.atom "par", .expr ps, .expr [.atom f, .expr xs, range, body]]] =>
+    if k == "define-fun" || k == "define-fun-rec" then
+      pure [(f, ⟨← ps.mapM (atomOf "a sort parameter"), (← parameters xs).map (·.1), body, range⟩)]
     else pure []
   | .expr [.atom "define-funs-rec", .expr decs, .expr bodies] =>
     if decs.length != bodies.length then refuse s!"{text d} is not a definition"
     (decs.zip bodies).mapM fun (dec, body) => do
-      let (f, ps, xs, _) ← signature dec
-      pure (f, ⟨ps, xs.map (·.1), body⟩)
+      let (f, ps, xs, range) ← signature dec
+      pure (f, ⟨ps, xs.map (·.1), body, range⟩)
   | .expr (.atom k :: _) =>
     if k == "define-fun" || k == "define-fun-rec" || k == "define-funs-rec" then refuse s!"{text d} is not a definition"
     else pure []
@@ -537,6 +540,38 @@ def defined (call : Sexp) (names : List (Sexp × Sexp)) : Lower Sexp := do
     if !used.contains original then refuse s!"the body of {f} has no subterm {text original}"
   pure source
 
+/-- The refinements of a sort `(! (! B :var y :restrict p) :var x :restrict q)`: the sort
+without them, and their variables and predicates, innermost first. -/
+def resultRefs : Nat → Sexp → Sexp × List (String × Sexp)
+  | 0, s => (s, [])
+  | n + 1, s => match s with
+    | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] =>
+      let (b, rs) := resultRefs n base
+      (b, rs ++ [(y, p)])
+    | s => (s, [])
+
+/-- The checks of the result of the call `call` of a defined function: the lowered sort of its
+result, and for each refinement of that sort, innermost first, a variable for the result, named
+`name k` for the `k`-th, and the predicate of the refinement at the sorts and the arguments of the
+call and at that variable, lowered. -/
+def resultChecks (call : Sexp) (name : Nat → String) :
+    Lower (Sexp × List (String × Sexp)) := do
+  let (f, sorts, args) ← match keyed call, call with
+    | some (.atom f, .expr sorts, args), _ => pure (f, sorts, args)
+    | _, .expr (.atom f :: args) => pure (f, [], args)
+    | _, .atom f => pure (f, [], [])
+    | _, other => refuse s!"{text other} is not the call of a function"
+  let some d := t.definitions.get? f | refuse s!"the function {f} has no definition"
+  if d.params.length != sorts.length || d.arguments.length != args.length then
+    refuse s!"{text call} is not a call of {f}"
+  let subst := Std.HashMap.ofList (d.params.zip sorts ++ d.arguments.zip args)
+  let (base, rs) := resultRefs 100 d.range
+  let sort ← t.lowerSort (instantiate subst base)
+  let checks ← rs.zipIdx.mapM fun ((y, p), k) => do
+    let p ← t.instanceOf (erase (instantiate (subst.insert y (.atom (name k))) p))
+    pure (name k, ← t.lower (Std.HashSet.ofList [name k]) p)
+  pure (sort, checks)
+
 /-- The mark of the meaning of the application of the equality symbol of a sort, in a lowered
 source: `(inlined-equality! body)`. -/
 def inlinedEquality : String := "inlined-equality!"
@@ -637,9 +672,17 @@ partial def unusedLets : Sexp → Sexp
   | .expr (.atom "and" :: cs) => .expr (.atom "and" :: cs.map unusedLets)
   | e => e
 
+/-- `e` binds a variable: a quantifier, a lambda or a `let`. -/
+partial def binds : Sexp → Bool
+  | .expr (.atom h :: rest) =>
+    h == "forall" || h == "exists" || h == "lambda" || h == "let" || rest.any binds
+  | .expr items => items.any binds
+  | .atom _ => false
+
 /-- What the checker in Lean states of the expression of a lowered source of kind `expression`,
 which an instance of `expression` kind asserts: the expression, with the meanings that the source
-gives to its markers in place of the markers, the typings of the elements of domains of
+gives to its markers in place of the markers, and those of its local symbols that have no marker
+left and bind no variable in place of these symbols, the typings of the elements of domains of
 refinements of the integers and the Booleans as their predicates (`domainTypings`), its unused
 bindings evaluated (`unusedLets`),
 without the conjuncts that have markers left and without the assumptions that `strip` drops; nothing if a marker is left outside of them. The
@@ -650,7 +693,15 @@ template. -/
 def statement : Source → Option Sexp
   | .expression e meanings =>
     let terms := meanings.filter fun (l, _) => match l with | .expr _ => true | _ => false
-    let stated := t.strip (unusedLets (t.domainTypings (unmark terms [] e)))
+    -- the local symbols whose meanings have no marker left and bind no variable, such as the
+    -- components of a value that the meaning of its typing names, stand for their meanings: the
+    -- statement is about the parameters of the source only
+    let locals := meanings.filterMap fun (l, r) => match l with
+      | .atom _ =>
+        let r := unmark meanings [l] r
+        if t.hasMarker r || binds r then none else some (l, r)
+      | _ => none
+    let stated := t.strip (unusedLets (t.domainTypings (unmark (terms ++ locals) [] e)))
     if t.hasMarker stated then none else some stated
   | _ => none
 

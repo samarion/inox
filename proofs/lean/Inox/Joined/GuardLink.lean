@@ -37,7 +37,7 @@ def typingGuardsOk (S : LSig) (fk : GFK) (x : Id) : List (Id × Ty × Expr) → 
   | [], [] => true
   | (y, _, p) :: rs, τ :: τs =>
     lowersCheck S 1000 [] (bindCtx (fun _ => none) y (some (.Variable x, .int))) p τ .prim &&
-      (match tk fk [(y, .int)] p with | some (.bool, _) => true | _ => false) &&
+      (match tk true fk [(y, .int)] p with | some (.bool, _) => true | _ => false) &&
       typingGuardsOk S fk x rs τs
   | _, _ => false
 
@@ -98,7 +98,8 @@ theorem typingGS_intRef {D : List Data} {Ps : Program} {K : Id → Option Id} {C
   congr 2
   cases hb : O.has_type Ps (.Env [] []) (.IntV i) T
   · apply decide_eq_false
-    rintro ⟨v', hv', v, hty, hvk⟩
+    rintro ⟨v', hv', hat⟩
+    obtain ⟨v, hty, hvk⟩ := (typingAt_iff rfl).mp hat
     obtain ⟨⟨j, rfl⟩, -⟩ := (has_type_intRef hO hTW n T hT).mp hty
     cases hvk with
     | prim _ =>
@@ -106,7 +107,7 @@ theorem typingGS_intRef {D : List Data} {Ps : Program} {K : Id → Option Id} {C
       subst hv'
       rw [hb] at hty; cases hty
   · apply decide_eq_true
-    exact ⟨.IntV i, rfl, .IntV i, hb, .prim rfl⟩
+    exact ⟨.IntV i, rfl, typingAt_of ⟨.IntV i, hb, .prim rfl⟩⟩
 
 end
 
@@ -144,7 +145,7 @@ variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
 def LowEval (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
   ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S [] Γ e e' k →
-    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env →
+    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
     ∀ fuel v, feval noGraph O Ps fuel env e = .Ok v →
       ∃ v', VK S.ctors C k v v' CT ∧ ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
 
@@ -152,18 +153,18 @@ def LowEval (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
 def LowStuck (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
   ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S [] Γ e e' k →
-    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env →
+    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
     ∀ fuel, feval noGraph O Ps fuel env e = .Stuck → ∃ m, feval G O P m env' e' = .Stuck
 
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
-  {fk : GFK} (hfk : fkOk Ps fk = true)
+  {fk : GFK} (hfk : fkOk true Ps fk = true)
 
 include hO hTW hLE hLS hfk in
 /-- A predicate of the fragment holds as its lowering, at an integer, evaluates. -/
 theorem pred_agree {x y : Id} {p τ : Expr} {n0 : Nat}
     (hl : lowersCheck S 1000 [] (bindCtx (fun _ => none) y (some (.Variable x, .int))) p τ .prim = true)
-    (hk : tk fk [(y, .int)] p = some (.bool, n0)) {i : Int} {env' : Env}
+    (hk : tk true fk [(y, .int)] p = some (.bool, n0)) {i : Int} {env' : Env}
     (hx : lookup_var (env_vars env') x = .Ok (.IntV i)) {m : Int} {c : Bool}
     (hm : feval G O P m env' τ = .Ok (.BoolV c)) :
     O.holds Ps (.Env [] [.Binding y (.IntV i)]) p = c := by
@@ -183,10 +184,10 @@ theorem pred_agree {x y : Id} {p τ : Expr} {n0 : Nat}
       simp [List.lookup_cons, this] at hz
   have hp := lowered_agree (G := G) (P := P) hO hfk hk hEK
     (fun fuel r hv => by
-      obtain ⟨v', hvk, B', hB'⟩ := hLE hL 0 _ env' hE (.inl rfl) fuel _ hv
+      obtain ⟨v', hvk, B', hB'⟩ := hLE hL 0 _ env' hE fuel _ hv
       rw [vr_bool hvk] at hB'
       exact ⟨B', hB'⟩)
-    (fun fuel hs => hLS hL 0 _ env' hE (.inl rfl) fuel hs) hm
+    (fun fuel hs => hLS hL 0 _ env' hE fuel hs) hm
   exact holds_of_feval hO hTW hp
 
 include hO hTW hLE hLS hfk in
@@ -204,8 +205,8 @@ theorem guards_agree {x : Id} {i : Int} {env' : Env}
   | (y, U, p) :: rs, τ :: τs, hg, b, h => by
     simp only [typingGuardsOk, Bool.and_eq_true] at hg
     obtain ⟨⟨hl, hk⟩, hg⟩ := hg
-    obtain ⟨n0, hk⟩ : ∃ n0, tk fk [(y, .int)] p = some (.bool, n0) := by
-      revert hk; cases tk fk [(y, .int)] p with
+    obtain ⟨n0, hk⟩ : ∃ n0, tk true fk [(y, .int)] p = some (.bool, n0) := by
+      revert hk; cases tk true fk [(y, .int)] p with
       | none => intro h; cases h
       | some q => obtain ⟨k, n0⟩ := q; cases k <;> intro h <;> first | exact ⟨n0, rfl⟩ | cases h
     rcases and_ok h with ⟨h', -⟩ | ⟨e, es, he, c, hc, hr⟩
@@ -276,44 +277,6 @@ end
 
 /-! ## The guards of the typing symbols -/
 
-/-- The kind of the fragment of a type. -/
-def skOf : Ty → Option SK
-  | .IntegerType => some .int
-  | .BooleanType => some .bool
-  | _ => none
-
-/-- One pass over the functions `fs`: those of the fragment whose calls the bodies of `fk` may
-make, added with the bound of their fuel. -/
-def fkStep (fs : List FunDef) (fk : GFK) : GFK :=
-  fs.foldl (fun acc fd => match fd with
-    | .FunDef f _ params ptys _ body =>
-      if (acc.lookup f).isSome then acc else
-      match ptys.mapM skOf with
-      | some ks =>
-        if params.length = ks.length then
-          match tk acc (params.zip ks) body with
-          | some (k, n) => acc ++ [(f, ks, k, n + 1)]
-          | none => acc
-        else acc
-      | none => acc) fk
-
-/-- The functions of the program of the fragment, as many passes as there are functions, so that
-each one that only calls those of the fragment is found; checked by `fkOk`. -/
-def fkOf (P : Program) : GFK :=
-  match P with
-  | .Program fs _ _ _ _ _ =>
-    let fk := Nat.repeat (fkStep fs) fs.length []
-    if fkOk P fk then fk else []
-
-theorem fkOf_ok (P : Program) : fkOk P (fkOf P) = true := by
-  unfold fkOf
-  split
-  next fs _ _ _ _ _ =>
-    simp only
-    split
-    · assumption
-    · rfl
-
 /-- The guards of the typing symbols of `tys` of refined types of integers, each at the parameter
 of its function `s` of `Ss`, which takes one integer and gives a Boolean: those whose guard is of
 the fragment and of the type of Booleans. -/
@@ -348,7 +311,7 @@ theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hTG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS D' O Ps K C' (.Env [] []) k T))
     (lc : List Param → Expr → Option Id) (Ss : List Sig) :
-    Inox.Rules.TypingGuards G O P D Ss (guardsOf S lc (fkOf Ps) D Ss tys) := by
+    Inox.Rules.TypingGuards G O P D Ss (guardsOf S lc (fkOf true Ps) D Ss tys) := by
   intro q hq
   obtain ⟨g, -, hq⟩ := List.mem_filterMap.mp hq
   repeat' (split at hq <;> try (cases hq; done))
@@ -362,7 +325,7 @@ theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     infer_sound hD hF Ss _ gd .bool hinf, ?_⟩
   intro n tenv
   refine ⟨fun tys' vars m b hm =>
-    guard_agree hO hTW hLE hLS (fkOf_ok Ps) hck (hTG g g0 .int T hf) tenv hm, ?_⟩
+    guard_agree hO hTW hLE hLS (fkOf_ok true Ps) hck (hTG g g0 .int T hf) tenv hm, ?_⟩
   simp only [typingGuardOk, Bool.and_eq_true] at hck
   exact typing_total hO hTW hck.1 (hTG g g0 .int T hf) n tenv
 

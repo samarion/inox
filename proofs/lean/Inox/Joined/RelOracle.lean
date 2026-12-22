@@ -1,4 +1,4 @@
-import Inox.Joined.LamFCongr
+import Inox.Joined.TypeBase
 
 /-!
 # The oracle's operations on collections keep any relation that its equality respects

@@ -560,6 +560,38 @@ def capsEq (Γ : Id → Option (Expr × LK)) : List Expr → List (Id × Id) →
       | _ => false) && capsEq Γ es ps
   | _, _ => false
 
+/-- The lowering `a` in `Γ` of the variable of `p` that the lambda of the constant `c` of `lamsC`
+captures, of its kind `lamKind`, one of `lamK`. -/
+def CapArg (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (p : Id × Id) (a : Expr) : Prop :=
+  lamK S.eqSorts (S.lamKind c p.1) = true ∧ Γ p.1 = some (a, S.lamKind c p.1)
+
+/-- Whether `es` are the lowerings in `Γ` of the captures `ps` of the lambda named by `c`
+(`CapArg`). -/
+def capsEqC (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) :
+    List Expr → List (Id × Id) → Bool
+  | [], [] => true
+  | e :: es, p :: ps => (match Γ p.1 with
+      | some (a, k) => k.eqB (S.lamKind c p.1) && lamK S.eqSorts k && exprEq 10000 e a
+      | none => false) && capsEqC S c Γ es ps
+  | _, _ => false
+
+theorem capsEqC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
+    ∀ {es : List Expr} {ps : List (Id × Id)}, capsEqC S c Γ es ps = true →
+      List.Forall₂ (CapArg S c Γ) ps es
+  | [], [], _ => .nil
+  | e :: es, p :: ps, h => by
+    simp only [capsEqC, Bool.and_eq_true] at h
+    refine .cons ?_ (capsEqC_spec h.2)
+    have h1 := h.1
+    split at h1
+    · next a k hΓ =>
+      simp only [Bool.and_eq_true] at h1
+      obtain ⟨⟨hk, hl⟩, h1⟩ := h1
+      rw [exprEq_eq _ _ _ h1]; rw [LK.eqB_eq _ _ hk] at hΓ hl; exact ⟨hl, hΓ⟩
+    · cases h1
+  | [], _ :: _, h => by simp [capsEqC] at h
+  | _ :: _, [], h => by simp [capsEqC] at h
+
 theorem capsEq_spec {Γ : Id → Option (Expr × LK)} : ∀ {es : List Expr} {ps : List (Id × Id)},
     capsEq Γ es ps = true → List.Forall₂ (fun p a => Γ p.1 = some (a, .int)) ps es
   | [], [], _ => .nil
@@ -683,6 +715,14 @@ check. -/
 def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
   | 0, _, _, _, _, _ => false
   | n + 1, ρ, Γ, e, e', k =>
+    -- under the assumption that the value of the expression, or the function value that it applies,
+    -- has its typing, which holds of every value of the kind
+    (match e' with
+    | .Assume (.FunctionInvocation t _ [x']) e0 => !Inox.FMono.propForm e &&
+      (S.valKinds t).any (fun kk => lowersCheck S n ρ Γ e x' kk || match e with
+        | .Application f _ => lowersCheck S n ρ Γ f x' kk
+        | _ => false) && lowersCheck S n ρ Γ e e0 k
+    | _ => false) ||
     match e, e' with
     | .Error, e' => !S.isPartial || match e' with
       | .Assume (.BooleanLiteral false) _ => true
@@ -905,7 +945,14 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
       | .FunctionInvocation t _ [c'], some (c, _), some t' =>
         tps.isEmpty && t' == t && nullaryOf c' == some c &&
           lowersCheck S n ρ Γ (.UninterpretedCall f [] es) e0 k
-      | _, _, _ => false)
+      | _, _, _ => false) ||
+      (match p', S.unints f with
+      | .FunctionInvocation t _ [.FunctionInvocation g _ (c' :: es2)], some (c, g') =>
+        match S.apps g with
+        | some (ks, _) => tps.isEmpty && S.restyp f t && g' == g && nullaryOf c' == some c &&
+          lowersArgs S n ρ Γ es es2 ks && lowersCheck S n ρ Γ (.UninterpretedCall f [] es) e0 k
+        | none => false
+      | _, _ => false)
     | .FunctionInvocation f tps es, e' =>
       (match S.inl f with
       | some (ps, b) => S.tenv.isEmpty && ps.length == es.length &&
@@ -996,6 +1043,16 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
           | some k0 => Sub k0 k && lowersCheck S n ρ Γ a a' (.tuple ks)
           | none => false
         | none => false)
+    | .TupleSelect a i, .ADTSelector a' f' =>
+      match tupdKindOf S Γ a with
+      | some (c, ks) => match S.tctors c, nthK ks i with
+        | some fs, some k0 => nthI fs i == some f' && Sub k0 k && lowersCheck S n ρ Γ a a' (.tupd c ks)
+        | _, _ => false
+      | none => false
+    | .Tuple es, .ADT c' _ es' =>
+      match k with
+      | .tupd c ks => c' == c && (S.tctors c).isSome && lowersArgs S n ρ Γ es es' ks
+      | _ => false
     | .Tuple es, .Tuple es' =>
       (Sub .any k && lowersArgs S n ρ Γ es es' (es.map fun _ => .any)) ||
         match k with
@@ -1129,7 +1186,7 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
     | .FiniteSet es T, .SetAdd t' a' =>
       foldArm S Γ (fun el x x' => lowersCheck S n ρ Γ x x' el.lk) k (.FiniteSet es T)
         (.SetAdd t' a')
-    | .Lambda ps b, .FunctionInvocation c _ args =>
+    | .Lambda ps b, .FunctionInvocation c tps args =>
       match S.lams c with
       | some (ps0, b0, h, m, caps) =>
         exprEq 10000 (.Lambda ps0 b0) (.Lambda ps b) && Sub (.fn h m) k && S.lamOk ρ ps b && (caps.all fun p =>
@@ -1138,7 +1195,12 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
           | some (.FunctionInvocation y [] [], .bool) => y == p.2
           | _ => false) &&
         capsEq Γ args (S.lamArgs c) && (S.lamArgs c).all fun p => occurs_free p.1 (.Lambda ps b)
-      | none => false
+      | none => match S.lamsC c with
+        | some (ps0, b0, h) =>
+          exprEq 10000 (.Lambda ps0 b0) (.Lambda ps b) && Sub (.code h) k && tps.isEmpty &&
+            capsEqC S c Γ args (S.lamArgs c) && S.lamOk ρ ps b &&
+            (S.lamArgs c).all fun p => occurs_free p.1 (.Lambda ps b)
+        | none => false
     | e, e' => Sub .prim k && bvArm (lowersCheck S n ρ) Γ e e' (opK S) || bvWArm (lowersCheck S n ρ) Γ e e' k ||
       fpArm S (lowersCheck S n ρ) Γ e e' k ||
       (match e with
@@ -1185,6 +1247,13 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
       (ha : Lowers S ρ Γ a a' ka) (hb : Lowers S (dropVars [x] ρ) (bindCtx Γ x (some (a', ka))) b e' k)
       (ht : S.isPartial = true → TotalK Γ a .any) :
       Lowers S ρ Γ (.Let x a b) e' k
+  /-- A let lowered to a let, whose variable stands for the input's, in a context whose variables
+  stand for other variables, such as the check of the result of a function at the top of its
+  body. -/
+  | letLet {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {x x' : Id} {a a' b b' : Expr} {ka k : LK}
+      (hfr : ∀ z e kz, Γ z = some (e, kz) → ∃ w, e = .Variable w ∧ w ≠ x')
+      (ha : Lowers S ρ Γ a a' ka) (hb : Lowers S (dropVars [x] ρ) (bindCtx Γ x (some (.Variable x', ka))) b b' k) :
+      Lowers S ρ Γ (.Let x a b) (.Let x' a' b') k
   /-- A let whose variable the lowering drops. -/
   | letDrop {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {x : Id} {a b e' : Expr} {k : LK}
       (hb : Lowers S (dropVars [x] ρ) (bindCtx Γ x none) b e' k) (ht : S.isPartial = true → TotalK Γ a .any) :
@@ -1477,6 +1546,14 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
   | assume {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK}
       (hp : Lowers S ρ Γ p p' .any) (ha : Lowers S (p :: ρ) Γ a a' k) :
       Lowers S ρ Γ (.Assume p a) (.Assume p' a') k
+  /-- An assumption that the lowering leaves out, such as the check of the refinement of a
+  function's result: where the assumption holds, the expression has the value of its body. -/
+  | dropAssume {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {p a a' : Expr} {k : LK}
+      (hnp : S.isPartial = false) (ha : Lowers S (p :: ρ) Γ a a' k) : Lowers S ρ Γ (.Assume p a) a' k
+  /-- An assumption of a proposition that the lowering leaves out, such as the check of a
+  quantified refinement of a function's result. -/
+  | dropPropAssume {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {p a a' : Expr} {k : LK}
+      (hnp : S.isPartial = false) (ha : Lowers S ρ Γ a a' k) : Lowers S ρ Γ (.PropAssume p a) a' k
   /-- A universal quantifier over the integers and the Booleans: a proposition, whose body is
   one or has a primitive value. -/
   | forallQ {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
@@ -1636,6 +1713,29 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
       Lowers S ρ Γ (.UninterpretedCall f [] es)
         (lets ys es' (.Let r' (.FunctionInvocation g tps'
           (.FunctionInvocation c tpc [] :: ys.map .Variable)) (.Assume p' (.Variable r')))) k
+  /-- A call of an uninterpreted function without type arguments under the assumption that its
+  result, the call of `unint` (whose arguments are lowered again), has its typing: the call
+  lowered as without it. -/
+  | unintRes {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {f c g t : Id} {ks : List LK} {k k' : LK}
+      {tpt tps' tpc : List Ty} {es es2 : List Expr} {e' : Expr}
+      (hu : S.unints f = some (c, g)) (hg : S.apps g = some (ks, k')) (ht : S.restyp f t = true)
+      (ha : Lowers S ρ Γ (.Tuple es) (.Tuple es2) (.tuple ks))
+      (h : Lowers S ρ Γ (.UninterpretedCall f [] es) e' k) :
+      Lowers S ρ Γ (.UninterpretedCall f [] es)
+        (.Assume (.FunctionInvocation t tpt
+          [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)]) e') k
+  /-- An expression under the assumption that its value, what `x'` gives, has the typing `t`, which
+  holds of every value of the kind (`ValTypOk`): the expression lowered as without it. -/
+  | valTyp {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {t : Id} {kk k : LK} {tpt : List Ty} {e x' e' : Expr}
+      (hp : Inox.FMono.propForm e = false) (ht : kk ∈ S.valKinds t) (hx : Lowers S ρ Γ e x' kk)
+      (h : Lowers S ρ Γ e e' k) :
+      Lowers S ρ Γ e (.Assume (.FunctionInvocation t tpt [x']) e') k
+  /-- An application under the assumption that the function value, what `x'` gives, has the typing
+  `t`: the application lowered as without it. -/
+  | appTyp {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {t : Id} {kk k : LK} {tpt : List Ty} {f x' e' : Expr}
+      {es : List Expr} (ht : kk ∈ S.valKinds t) (hx : Lowers S ρ Γ f x' kk)
+      (h : Lowers S ρ Γ (.Application f es) e' k) :
+      Lowers S ρ Γ (.Application f es) (.Assume (.FunctionInvocation t tpt [x']) e') k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
   its arguments. -/
   | inline {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}
@@ -1666,6 +1766,19 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
   | tupSelK {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {i : Int} {ks : List LK} {k : LK}
       (he : Lowers S ρ Γ e e' (.tuple ks)) (hk : nthK ks i = some k) :
       Lowers S ρ Γ (.TupleSelect e i) (.TupleSelect e' i) k
+  /-- The selection of a component of a tuple that is lowered to a construction of the
+  constructor `c` (`tupd`): the selection of the field of `c` at the position of the
+  component. -/
+  | tdSel {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {i : Int} {c f' : Id} {fs : List Id}
+      {ks : List LK} {k : LK} (he : Lowers S ρ Γ e e' (.tupd c ks)) (hc : S.tctors c = some fs)
+      (hf : nthI fs i = some f') (hk : nthK ks i = some k) :
+      Lowers S ρ Γ (.TupleSelect e i) (.ADTSelector e' f') k
+  /-- A tuple of components of their kinds, lowered to the construction of a constructor of
+  `tctors` from the lowerings of the components. -/
+  | tdMk {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {fs : List Id} {ks : List LK}
+      {es es' : List Expr} {tps' : List Ty} (ha : Lowers S ρ Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hc : S.tctors c = some fs) :
+      Lowers S ρ Γ (.Tuple es) (.ADT c tps' es') (.tupd c ks)
   /-- A tuple of values of kinds that relate them as any values. -/
   | tupAny {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ks : List LK} {es es' : List Expr}
       (ha : Lowers S ρ Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : ks.all LK.plain = true) :
@@ -2014,13 +2127,10 @@ an expression of the parameters of a function in its body. -/
       (hok : S.lamOk ρ ps b = true) :
       Lowers S ρ Γ (.Lambda ps b) (.FunctionInvocation c tps args) (.fn h n)
   /-- A lambda whose closures' codes the query names by the constant `c`: the call of `c` on the
-lowerings in `Γ` of the variables of integers (and of codes, where `S.lamFn c` says so) that the
-lambda captures (`S.lamArgs c`) is the code of the closure, which the dispatcher `h` applies. -/
+lowerings in `Γ` of the variables that the lambda captures (`CapArg`) (`S.lamArgs c`) is the code of the closure, which the dispatcher `h` applies. -/
   | lamC {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id}
       (hl : S.lamsC c = some (ps, b, h))
-      {args : List Expr} (hvar : List.Forall₂ (fun p a => S.lamFn c p.1 = none ∧
-        Γ p.1 = some (a, .int) ∨ ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (a, .code g))
-        (S.lamArgs c) args)
+      {args : List Expr} (hvar : List.Forall₂ (CapArg S c Γ) (S.lamArgs c) args)
       (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true)
       (hok : S.lamOk ρ ps b = true) :
       Lowers S ρ Γ (.Lambda ps b) (.FunctionInvocation c [] args) (.code h)
@@ -2104,5 +2214,9 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   without invariants in the input too, so that constructing them never gets stuck -/
   noInv : S.isPartial = true → ∀ c c', S.ctors c = some c' → S.invs c = none →
     ∃ fs, CtorOf c fs Ps := by intros; simp_all
+  /-- the constructors that tuples are lowered to are those of `P`, with fields of distinct
+  names -/
+  tctor : ∀ c fs, S.tctors c = some fs → ∃ ps, CtorOf c ps P ∧ fieldNames ps = fs ∧ fs.Nodup :=
+    by intros; simp_all
 
 end Inox.Lowered

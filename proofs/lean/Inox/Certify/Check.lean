@@ -42,20 +42,23 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox Inox.Bridge Inox.Semantics Inox
 
 /-- The hints of the readings of the script: none, and, where the certificate's tables name
 datatypes of tuples or function values, these, with the names that Logos reads the symbols of
-the function values with. -/
+the function values with, and, where they name both, the tuples alone, whose components of
+types of function values are then the integers of their codes. -/
 def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
     List (List SmtEval.native_String × FnHints) :=
   let tups := tupleNames certificate
   let fns := fnHints certificate
-  if tups.isEmpty && fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty &&
-      fns.fields.isEmpty then [([], {})] else
+  let noFns := fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty && fns.fields.isEmpty
+  if tups.isEmpty && noFns then [([], {})] else
   let names := logosNames checked
     ((fns.vars ++ fns.apps ++ fns.fails ++ fns.ords).map fun p => String.ofList (p.1.map Char.ofNat))
   let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
     (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
-  [([], {}), (tups.map fun s => s.toList.map Char.toNat,
+  let tups' := tups.map fun s => s.toList.map Char.toNat
+  ([], {}) :: (tups',
     { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-      ords := named fns.ords, fields := fns.fields })]
+      ords := named fns.ords, fields := fns.fields }) ::
+    (if tups.isEmpty || noFns then [] else [(tups', {})])
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
 sets and maps for the parameters and the results of its functions, of sets related member by
@@ -92,18 +95,23 @@ as guards of the instances of quantifiers, and in an order where each target com
 means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
 constants. -/
 def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
-  let rg : TermSteps := { r with guards := L.tys.map (·.1) }
+  let rg : TermSteps := { r with guards := L.guardSyms }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
-/-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`): each fact
+/-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
+the arguments where the function values that it says differ do (`diffDefsOf`): each fact
 holds in the intended model of the steps, for one of the choices of the meanings of their targets
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
 input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
-  let L := Link.choose certificate checked R r
+  let L0 := Link.choose certificate checked R r
+  -- the input extended by the arguments where the function values that it says differ do
+  let ds := diffDefsOf R r L0
+  let R := R.addDiffs ds
+  let L := L0.addDiffs ds
   -- the link of the steps as they are read, first, to give up early
   if !(R.funTysOk && linkedCheck R r L) then none else
   arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
