@@ -41,13 +41,17 @@ def shapeK (σ : Id → Id) (D : Id → List Ty) : LK → Shape
   | .data s => .adt (σ s) (D s)
   | _ => .base .none
 
-/-- The values of the datatypes whose equality is kept are those of the shapes of their sorts, for
-the fields `F` of the constructors and the representations `Rep` of the quotients: the chosen members
+/-- The values of the datatypes whose equality is kept have the shapes of their sorts, for the
+fields `F` of the constructors and the representations `Rep` of the quotients (`shape`), and the
+constructions of these representations are of the kinds of the quotients (`mem`): the chosen members
 of the classes are chosen among these, and the lowering reads values of the kinds. -/
-def KindsOk (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
+structure KindsOk (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
     (E : Id → Bool) (D : Id → List Ty) (σ : Id → Id) (F : Id → List Ty → Option (List Shape))
-    (Rep : Id → List Ty → Value → Prop) : Prop :=
-  ∀ s v, E s = true → (Has T Cd (.data s) v ↔ HasS O Ps F Rep (.adt (σ s) (D s)) v)
+    (Rep : Id → List Ty → Value → Prop) : Prop where
+  shape : ∀ {s : Id} {v : Value}, E s = true → Has T Cd (.data s) v →
+    HasS O Ps F Rep (.adt (σ s) (D s)) v
+  mem : ∀ {c f s : Id} {tps : List Ty} {ks : List LK} {x : Value}, sort_equality Ps c = some f →
+    T c tps = some (s, ks) → E s = true → Rep f tps x → Has T Cd (.data s) (.ADTV c tps [x])
 
 section
 variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
@@ -59,7 +63,7 @@ variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × Lis
 theorem KindsOk.hasS (hS : KindsOk O Ps T Cd E D σ F Rep) {k : LK} {v : Value}
     (hk : eqKind E k = true) (h : Has T Cd k v) : HasS O Ps F Rep (shapeK σ D k) v := by
   cases h with
-  | data hc h hd => exact (hS _ _ hk).1 (.data hc h hd)
+  | data hc h hd => exact hS.shape hk (.data hc h hd)
   | int | bool | real | str | bv => exact .base rfl
   | _ => simp [eqKind] at hk
 
@@ -89,18 +93,17 @@ theorem chosen_spec (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : KindsOk O 
     ∃ y, least O Ps F Rep (.ADTV c tps vs) = .ADTV c tps [y] ∧
       chosenRep O Ps F Rep c tps vs = [y] ∧ Has T Cd (.data s) (.ADTV c tps [y]) ∧
         sizeOf (Value.ADTV c tps [y]) ≤ sizeOf (Value.ADTV c tps vs) := by
-  have h0 : HasS O Ps F Rep (.adt (σ s) (D s)) (.ADTV c tps vs) := (hS _ _ hs).1 h
+  have h0 : HasS O Ps F Rep (.adt (σ s) (D s)) (.ADTV c tps vs) := hS.shape hs h
   have hc : ∃ ks, T c tps = some (s, ks) := by cases h with | data hc _ _ => exact ⟨_, hc⟩
   obtain ⟨ks, hc⟩ := hc
   obtain ⟨s', tps', h1, h2, h3, h4⟩ := least_spec hO hL h0
   obtain ⟨rfl, rfl⟩ := hasS_adt_unique h0 h1
   have hle := h4 _ h0 (Inox.Quotient.veq_refl hO hL h0)
-  have hl := (hS _ _ hs).2 h2
   have hdef : chosenRep O Ps F Rep c tps vs =
       match least O Ps F Rep (.ADTV c tps vs) with
       | .ADTV _ _ ws => ws
       | _ => vs := by rw [chosenRep, ite_eq_right (by simp [hf])]
-  generalize least O Ps F Rep (.ADTV c tps vs) = l at h2 hle hl hdef ⊢
+  generalize least O Ps F Rep (.ADTV c tps vs) = l at h2 hle hdef ⊢
   have hD := (hQ.eqOk _ _ _ _ hc hs).2
   have heq := hQ.sort hc
   cases h2 with
@@ -113,8 +116,8 @@ theorem chosen_spec (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : KindsOk O 
       rw [k2] at this; cases this; rfl
     subst hg
     cases hQ.inj k2 hf
-    rw [hD] at hl hle ⊢
-    exact ⟨y, rfl, hdef, hl, hle⟩
+    rw [hD] at k3 hle ⊢
+    exact ⟨y, rfl, hdef, hS.mem hf hc hs k3, hle⟩
 
 /-- The representatives of the values of a kind whose equality is kept end: those of the values of
 quotients in a chosen member have smaller chosen members. -/
@@ -187,9 +190,9 @@ theorem repShape_some (hQ : QuotKinds Ps T E D σ) (hS : KindsOk O Ps T Cd E D �
     ∃ S, repShape O Ps F Rep f tps = some S := by
   have h0 : ∃ S, ∀ x, Rep f tps x → HasS O Ps F Rep S x := by
     obtain ⟨k, rfl⟩ := List.length_eq_one_iff.mp (hQ.one hf hc)
-    obtain ⟨hk, hD⟩ := hQ.eqOk _ _ _ _ hc hs
+    have hk := (hQ.eqOk _ _ _ _ hc hs).1
     refine ⟨shapeK σ D k, fun y hy => ?_⟩
-    have h := (hS s (.ADTV c tps [y]) hs).2 (by rw [hD]; exact .quot (hQ.sort hc) hf hy)
+    have h := hS.mem hf hc hs hy
     cases h with
     | data hc' h _ =>
     rw [hc] at hc'; cases hc'
