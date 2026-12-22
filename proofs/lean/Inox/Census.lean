@@ -318,7 +318,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
       R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowR R r L q q')),
    ("the functions of the input are lowered to those of Logos", L.φ.all (fun (f, _) =>
       match S.funs f with
-      | some (g, ks, k) => funCheck S R.funs
+      | some (g, ks, k) => funCheck S R
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
       | none => true)),
    ("the constructors of the input are those of Logos", L.κ.all (fun (c, _) =>
@@ -527,7 +527,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
   let P := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)
   let funStops := L.φ.filterMap fun (f, _) => match S.funs f with
     | some (g, ks, k) =>
-      if funCheck S R.funs P f g ks k then none
+      if funCheck S R P f g ks k then none
       else match lookup_fun R.funs f, lookup_fun P g with
         | .Ok (.FunDef _ tp ps _ _ b), .Ok (.FunDef _ _ ps' _ _ b') =>
           some (match blame (S.scope f tp) (paramsCtx ps ps' ks) 1000 b b' with

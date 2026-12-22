@@ -4174,6 +4174,19 @@ def shiftStep (us : List String) (original : Sexp) : Sexp → Sexp
     | none => .expr [rule, pos, sub]
   | s => s
 
+/-- What the body of the function `f` is read with, among the definitions `defs`: as `c`, or, where
+`f` has a type parameter, with it as the type of the elements, as `Inox.Input.funsOf` reads the
+body in the definition. -/
+def funCtx (defs : List Sexp) (c : Ctx) (f : String) : Ctx :=
+  match defs.findSome? fun
+    | .expr [.atom _, .expr [.atom "par", .expr [.atom a], .expr (.atom g :: .expr ps :: _)]] =>
+      if g == f then some (a, ps) else none
+    | _ => none with
+  | some (a, ps) =>
+    let sorts := ps.filterMap fun | .expr [.atom p, sort] => some (p, sort) | _ => none
+    ⟨{ c.table with sorts := sorts ++ c.table.sorts }, a, false, []⟩
+  | none => c
+
 /-- `s` with `sub` at the position `p`. -/
 def putAt (sub : Sexp) : List Nat → Sexp → Sexp
   | i :: p, .expr xs => .expr (xs.modify i (putAt sub p))
@@ -4216,7 +4229,9 @@ Where a source expression is the encoding of a constraint of the input (`encs`, 
 encoded constraint and the constraint), as where an encoder rewrites a construct into a call of
 a function of its own, it is also the constraint, read with the symbols of the input (`cIn`),
 and the subterms of its steps where the encoding differs from the constraint are those of the
-constraint: the steps rewrite the constraint as they rewrite its encoding, which they check. -/
+constraint: the steps rewrite the constraint as they rewrite its encoding, which they check.
+
+The bodies of the functions, with the steps of their simplifications, are among them. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
   let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩
@@ -4238,6 +4253,15 @@ def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
           | _, _ => []
         | none => []
       read ++ transported
+    -- the body of a function, whose parameters have no typings around it
+    | .expr (.atom "function" :: .atom f :: original :: rest) => rest.flatMap fun
+      | .expr (.atom "steps" :: ss) =>
+        let c := funCtx (sectionOf certificate "source-definitions") c f
+        let ss := (widenSteps original ss).map fun st => unintApps us 1000 (shiftStep us original st)
+        match (readExpr c 1000 (unintApps us 1000 original)).toOption, readSteps c 0 ss with
+        | some e, some steps => [(e, steps)]
+        | _, _ => []
+      | _ => []
     | _ => []
 
 /-- The type of a variable of the input of an uninterpreted sort, a symbol without a declaration,
