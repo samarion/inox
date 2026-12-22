@@ -1483,14 +1483,14 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
         kindEq k2 k && encodesCheck N S Te g cl Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false)
   | _, _, .Error, .Error, _, _ => true
-  | _, Γ, .Forall ps body, .Forall ps' body', .prop, u =>
+  | cl, Γ, .Forall ps body, .Forall ps' body', .prop, u =>
     (match paramsCheck N S Te ps ps' with
       | some ks =>
-        encodesCheck N S Te g false ((param_ids ps).zip ks ++ Γ) body body'
-          (truthKind (g ((param_ids ps).zip ks ++ Γ) body) body u false) u
+        encodesCheck N S Te g cl ((param_ids ps).zip ks ++ Γ) body body'
+          (truthKind (g ((param_ids ps).zip ks ++ Γ) body) body u cl) u
       | none => paramsEq ps ps' && ps.all (fun p => inhabCheck S Te (paramTy p)) &&
-          encodesCheck N S Te g false (dropIds (param_ids ps) Γ) body body'
-            (truthKind (g (dropIds (param_ids ps) Γ) body) body u false) u)
+          encodesCheck N S Te g cl (dropIds (param_ids ps) Γ) body body'
+            (truthKind (g (dropIds (param_ids ps) Γ) body) body u cl) u)
   | _, _, .FractionLiteral n d, .FractionLiteral n' d', .prim .real, _ => n == n' && d == d'
   | _, _, .BVLiteral sg w x, .BVLiteral sg' w' x', .prim .bv, _ => sg == sg' && w == w' && x == x'
   | cl, Γ, .Division a b, .Division a' b', .prim c, u =>
@@ -1887,14 +1887,14 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     have hok := paramsCheck_sound ‹paramsCheck N S Te _ _ = some _›
     have hb := ih h
     simp only [List.lookup_append] at hb
-    exact .forall_ id hok (truthKind_ok _ _ _ _) hb
+    exact .forall_ id id hok (truthKind_ok _ _ _ _) hb
   · next ih =>
     simp only [Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨hp, hi⟩, hb⟩ := h
     cases paramsEq_eq hp
     have hb := ih hb
     simp only [lookup_drop] at hb
-    exact .forallUnused id (fun p hp => inhabCheck_sound (hi p hp)) (truthKind_ok _ _ _ _) hb
+    exact .forallUnused id id (fun p hp => inhabCheck_sound (hi p hp)) (truthKind_ok _ _ _ _) hb
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact .frac _ _

@@ -228,7 +228,7 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) :
       have hb2 := ‹Encodes _ _ _ _ _ _ body' _ _›
       rw [encParams_inj hnb ‹noBagPs N _ = true› (hps.symm.trans ‹_ = encParams N _›),
         ih (hub (.inr hu)) _ _ _ _ ⟨_, _, hb2⟩ rfl (hub2 (.inr hu2))]
-  case forall_ hub _ _ _ _ _ _ hk _ _ ih =>
+  case forall_ hub _ _ _ _ _ _ _ hk _ _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨_, k2, h2⟩ hE hu2
     subst hE
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))
@@ -239,7 +239,7 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) :
     case forallUnused =>
       rw [paramsOk_inhab hk ‹∀ p ∈ _, Inhab _ _ (paramTy p)›,
         ih (hub hu) _ _ _ _ ⟨_, _, ‹_›⟩ rfl hub2]
-  case forallUnused hub _ _ _ _ hps _ _ ih =>
+  case forallUnused hub _ _ _ _ _ hps _ _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨_, k2, h2⟩ hE hu2
     subst hE
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))
