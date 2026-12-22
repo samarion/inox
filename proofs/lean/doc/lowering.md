@@ -215,6 +215,30 @@ lowering needs only that a lambda lowers to the code of its closure. So `mkClo` 
 question whether `trV` of a `mkClo` equals `trV` of the body closure, go away rather than being
 generalized.
 
+### What the link relates of function values
+
+The query reads function values in one of two ways: as codes that dispatchers apply (kind
+`.code g`), or, with hints, as function values of Logos (kind `.fn h n`), closures that apply their
+code through the graph `h` of their type (`mkClo`). Both cover every type of function values:
+
+- **Graphs.** The types of the function values that the link names each have a graph: those of the
+  variables of the input, of the lambdas, of the parameters of functions and of function values,
+  and of the fields of datatypes. `fnTyGraph` finds the graph of a type, without its refinements.
+- **Lambdas.** `LSig.lams` gives the lambda that a name of the query stands for, with its kind, and
+  `lamArgs` the variables that it captures, of any types. There is one rule (`Lowers.lam`) and one
+  condition on the graph of the query (`LamOk`), for closed and capturing lambdas and for both kinds.
+- **Types that the query leaves out.** `Link.na` lists the graphs whose applications the link
+  doesn't lower, as their arguments or results are of types without a sort in the query. The function
+  values of these types are still related, and can be captured, compared and passed on.
+  `Link.fitsAt` is why their typings hold: no dispatcher of the query returns their results.
+- **Variables that the query leaves out.** The query may simplify away every clause on a variable
+  that a lambda captures. `FnHints.named` are the symbols of the variables of the input, and
+  `namedVars` gives the query `k = k` for each that no clause mentions, so that it has a value.
+- **Datatypes with fields of function values.** `Link.cloSort` accepts the sorts whose fields are
+  plain or function values with a graph, recursive sorts included. Values of these sorts are
+  arguments of function values like any other: fields with equal codes are of one class, so
+  constructions of them are too (`cloVal_csame`).
+
 ### Typings that the query assumes of values
 
 Inox asserts the typings of the function values that an expression applies, and of what the
