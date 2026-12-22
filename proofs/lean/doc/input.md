@@ -1476,14 +1476,19 @@ its parts (`buildClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
-positive integers is `(typing.T 1)`. A set of elements of any type is of a type of sets
+positive integers is `(typing.T 1)`. A value without parts is of its type where it is of the range of
+the type (`leafAlts_ok`, [`TypedTerms/Leaves.lean`](../Inox/TypedTerms/Leaves.lean)): the bits of a
+floating-point number are not those of a NaN other than that of the semantics, and those of a rounding
+mode are at most `4`. Maps have such clauses only from the typing symbols that hold of them.
+A set of elements of any type is of a type of sets
 where it is empty, or where the element that Logos chooses of it
 is of the type of the elements and the others are a typed set, and a set of one element and a union
 are where their parts are (`setAlts`, `setElems_typed`,
 [`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). The semantics asks that the
 elements without functions are distinct, which it finds by their normal forms (`eqC2_typed`,
 [`TypedTerms/Compared.lean`](../Inox/TypedTerms/Compared.lean)): elements whose type reaches a bag,
-or a datatype with an equality of its own, have no such clauses. Where the elements are not
+or a datatype with an equality of its own, have no such clauses, and maps, bags and function values
+are elements only where typing symbols hold of them. Where the elements are not
 primitive, a typing symbol says that a set is typed only as a premise of typings that need no
 value of the type of the query (`setSymKind`).
 

@@ -4,6 +4,7 @@ import Inox.TypedTerms.Literals
 import Inox.TypedTerms.Negation
 import Inox.TypedTerms.PredKinds
 import Inox.TypedTerms.Query
+import Inox.TypedTerms.Leaves
 import Inox.TypedTerms.SetParts
 import Inox.Reached.Total
 import Inox.Joined.TypingGraphTy
@@ -318,7 +319,7 @@ def buildStep (c : BuildSig) (rec : Alts) : Alts := fun full tenv ctx z k T A =>
     | none => []
   | .TypeParameter x, A => match lookup_type tenv x with
     | some (.TypeBinding _ U uenv) => rec full uenv [] z k U A
-    | none => []
+    | none => leafAlts c.data z k T A
   | .TupleType Ts, .TupleType As => match trT c.data (.TupleType As), tupKinds k As.length with
     | .Datatype s dd, some ks =>
       if Ts.all fun T => !(fvT T).contains "" then
@@ -331,7 +332,7 @@ def buildStep (c : BuildSig) (rec : Alts) : Alts := fun full tenv ctx z k T A =>
     | _, _ => []
   | .ADTType sI args, .ADTType n [] => adtAlts c rec full tenv z k sI args n
   | .SetType U, .SetType A => setAlts c rec full tenv ctx z k U A
-  | _, _ => []
+  | _, _ => leafAlts c.data z k T A
 
 /-- The conditions under which `z`, a value of the type `A` of the query, may not hold a value of
 the type `T` of the input that it is the lowering of at the kind `k`, where the variables of `ctx` have the values of their terms, to the
@@ -1084,6 +1085,13 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
   have hGr := hG
   clear hG
   intro full tenv ctx bs z k T A G hc hz hG
+  have leaf : (∀ x, T = .TypeParameter x → lookup_type tenv x = none) →
+      G ∈ leafAlts c.data z k T A → (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+        Got c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M full (.Env tenv bs) z k
+          T A := fun hx hG => by
+    obtain ⟨w, hw, he⟩ := hz
+    exact (leafAlts_ok hD hO hTW hx hw he hG).imp_right fun ⟨v, hT, hV⟩ =>
+      ⟨v, w, he, fun _ => ⟨hw, hV _⟩, hT, hV _⟩
   unfold buildStep at hG
   split at hG
   · -- an integer
@@ -1143,7 +1151,7 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
       rcases hrec _ uenv [] [] _ _ _ _ _ trivial hz hG with h | ⟨v, w, he, hf, hT, hr⟩
       · exact .inl h
       · exact .inr ⟨v, w, he, hf, (has_type_tparam_bound hO hTW (env := .Env _ _) hl).mpr hT, hr⟩
-    · cases hG
+    · next hl => exact leaf (fun x' hx => by cases hx; exact hl) hG
   · -- a tuple
     next Ts As =>
     split at hG
@@ -1183,7 +1191,8 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     exact adtAlts_ok hO hTW hD hrec hz hG
   · -- a set
     exact setAlts_ok hO hTW hty hwf hD hcmp hGr hle hcalls hrec hc hz hG
-  · cases hG
+  · -- a value without parts
+    exact leaf (fun x hx => by simp_all) hG
 
 /-- What `build` gives is sound at every depth. -/
 theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
