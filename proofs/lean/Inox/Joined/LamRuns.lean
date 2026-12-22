@@ -663,7 +663,7 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
   plain : (plainDatas D).all (plainData D (plainDatas D)) = true
   nodup : (xs.map Prod.fst).Nodup
   ctx : ∀ z e k, z ∉ param_ids ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ xs.map Prod.fst
-  low : ∃ k0, Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
+  low : ∃ k0, Lowers (L.sig R) [] (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
     (Inox.Bridge.bodyOf q.eq) k0 ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
   det : detK (L.sig R).eqSorts k = true
   noq : ∀ h', k = .code h' → L.qfTy (erase (L.dTy R h')) = false
@@ -755,7 +755,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (by simpa using hwsT.length_eq.symm)
   obtain ⟨k0, hlow, hk0⟩ := hl.low
   obtain ⟨hHr, r1, hr1, N, hN⟩ := hsim.low hlow (envOk_lamBody hE hl.ctx hl.nodup hH hvk'
-    hbs1 hbs2) rfl _ _ hrb
+    hbs1 hbs2) rfl pathOk_nil _ _ hrb
   obtain ⟨hHr, hr1⟩ : Has (L.sig R).kinds (CodeTy O R L) k r ∧
       VK (L.sig R).ctors (codesT O R.program cd) k r r1 (linkCT O cd R L) := by
     rcases hk0 with rfl | ⟨rfl, hU⟩

@@ -5388,9 +5388,9 @@ def plowR (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
   let Fk := fun (c : LetCtx) a a' k => R.extEq && fkR S R L false D (sigsR r) Γt c.Γ c.Δ a a' k
   plowP S (letCtx S) (fun c e e' => if c.top then
         holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final) (L.wg R)
-          L.ω (Link.exs R) 1000 e (lamSub L e')
-      else lowersCheck S 1000 c.Γ e (lamSub L e') .prim)
-    (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim ||
+          L.ω (Link.exs R) 1000 [] e (lamSub L e')
+      else lowersCheck S 1000 [] c.Γ e (lamSub L e') .prim)
+    (fun c e e' => lowersCheck S 1000 [] c.Γ e (lamSub L e') .prim ||
       c.top && R.extEq && (Link.exs R).any (exprEq 1000 e) &&
       falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
       (L.gkeys R).all fun (y, _) => !occurs_free y e')

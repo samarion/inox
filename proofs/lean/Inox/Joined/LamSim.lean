@@ -17,13 +17,13 @@ namespace Inox.Lowered
 open Inox.Semantics Inox.Bridge
 
 /-- The expressions of the program `Ps` have the values of those of `P` that they are lowered to
-(`Lowers`), where the graph `G` answers the free functions of `P`, and `G` answers the codes of
+(`Lowers`) under conditions that hold, where the graph `G` answers the free functions of `P`, and `G` answers the codes of
 the function values of `Ps`. -/
 structure LinkSim (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) : Prop where
-  low : ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
+  low : ∀ {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S ρ Γ e e' k →
     ∀ {B : Int} {env env' : Env}, EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
-    env_types env = [] → ∀ fuel v, feval noGraph O Ps fuel env e = .Ok v →
+    env_types env = [] → PathOk O Ps ρ env → ∀ fuel v, feval noGraph O Ps fuel env e = .Ok v →
     Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' CT ∧
       ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
   app : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B →

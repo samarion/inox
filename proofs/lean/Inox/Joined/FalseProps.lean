@@ -48,7 +48,7 @@ its place, and has no declared type. -/
 def LetCtx.bind (S : LSig) (c : LetCtx) (x : Id) (v : Expr) : Option LetCtx :=
   match lower S (fun _ _ => none) 1000 c.Γ v with
   | some (v', k) =>
-    if lowersCheck S 1000 c.Γ v v' k then
+    if lowersCheck S 1000 [] c.Γ v v' k then
       some ⟨fun y => if y = x then some (v', k) else c.Γ y, fun y => if y = x then none else c.Δ y, false⟩
     else none
   | none => none

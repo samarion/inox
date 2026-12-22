@@ -376,7 +376,7 @@ theorem ctx_target {L : Link} {R : InputRead} {x : Id} {e : Expr} {k : LK}
 theorem envOk_bind {G : Graph} {O : Oracle} {P Pq : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {CT : DCodes} {B : Int} {vars : List Binding} {env' : Env}
     {c c' : LetCtx} {x : Id} {v : Expr} {w : Value}
-    (hVal : ∀ e' k, lowersCheck S 1000 c.Γ v e' k = true → Has S.kinds Cd k w ∧
+    (hVal : ∀ e' k, lowersCheck S 1000 [] c.Γ v e' k = true → Has S.kinds Cd k w ∧
       ∃ v', VK S.ctors C k w v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
     (hE : EnvOk G O Pq S.ctors C S.kinds Cd B c.Γ (.Env [] vars) env' CT)
     (hΔ : DeclV O P c.Δ vars) (hc : c.bind S x v = some c') :
@@ -431,7 +431,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   -- and so is that of the values of bindings
   (hVal : ∀ B Γ vars e e' k fuel w,
     EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
-    lowersCheck S 1000 Γ e e' k = true → feval noGraph O Ps fuel (.Env [] vars) e = .Ok w →
+    lowersCheck S 1000 [] Γ e e' k = true → feval noGraph O Ps fuel (.Env [] vars) e = .Ok w →
     Has S.kinds Cd k w ∧ ∃ v', VK S.ctors C k w v' CT ∧
       ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
   -- the constants of lambdas read as calls have the values of the constants

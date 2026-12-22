@@ -444,18 +444,18 @@ variable (hO : O.Sound) (hsim : LinkSim G O P Ps S C Cd CT)
 include hO hsim in
 /-- An expression and its lowering, where both have values, have values that relate. -/
 theorem low_rel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
-    (hl : lowersCheck S 1000 Γ e e' k = true) {B : Int} {env env' : Env}
+    (hl : lowersCheck S 1000 [] Γ e e' k = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (ht : env_types env = [])
     {n m : Int} {v v' : Value} (h : feval noGraph O Ps n env e = .Ok v)
     (h' : feval G O P m env' e' = .Ok v') : Has S.kinds Cd k v ∧ VK S.ctors C k v v' CT := by
-  obtain ⟨hk, w, hw, B', hB'⟩ := hsim.low ((lowers_sound _ _).1 _ _ _ _ hl) hE ht n v h
+  obtain ⟨hk, w, hw, B', hB'⟩ := hsim.low ((lowers_sound _ _).1 _ _ _ _ _ hl) hE ht pathOk_nil n v h
   cases val_uniq hO (hB' B' le_rfl) h'
   exact ⟨hk, hw⟩
 
 include hO hsim in
 /-- `low_rel` at the kind of primitive values: they are the same. -/
 theorem low_prim {Γ : Id → Option (Expr × LK)} {e e' : Expr}
-    (hl : lowersCheck S 1000 Γ e e' .prim = true) {B : Int} {env env' : Env}
+    (hl : lowersCheck S 1000 [] Γ e e' .prim = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (ht : env_types env = [])
     {n m : Int} {v v' : Value} (h : feval noGraph O Ps n env e = .Ok v)
     (h' : feval G O P m env' e' = .Ok v') : v' = v ∧ IsPrim v = true := by
@@ -466,7 +466,7 @@ theorem low_prim {Γ : Id → Option (Expr × LK)} {e e' : Expr}
 include hO hsim in
 /-- An expression of integers has one. -/
 theorem low_int {Γ : Id → Option (Expr × LK)} {e e' : Expr}
-    (hl : lowersCheck S 1000 Γ e e' .int = true) {B : Int} {env env' : Env}
+    (hl : lowersCheck S 1000 [] Γ e e' .int = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (ht : env_types env = [])
     {n m : Int} {v v' : Value} (h : feval noGraph O Ps n env e = .Ok v)
     (h' : feval G O P m env' e' = .Ok v') : ∃ i, v = .IntV i := by
@@ -530,8 +530,8 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
     ⟨0, v, hv⟩
   -- two integer operands
   have ints : ∀ {a b a' b' : Expr}, reflB S K F F' n Γ a a' = true →
-      lowersCheck S 1000 Γ a a' .int = true → reflB S K F F' n Γ b b' = true →
-      lowersCheck S 1000 Γ b b' .int = true → HasVal G O P env' a' → HasVal G O P env' b' →
+      lowersCheck S 1000 [] Γ a a' .int = true → reflB S K F F' n Γ b b' = true →
+      lowersCheck S 1000 [] Γ b b' .int = true → HasVal G O P env' a' → HasVal G O P env' b' →
       ∃ m x y, feval noGraph O Ps m env a = .Ok (.IntV x) ∧
         feval noGraph O Ps m env b = .Ok (.IntV y) := by
     intro a b a' b' h1 h2 h3 h4 ⟨_, _, ha'⟩ ⟨_, _, hb'⟩
@@ -541,7 +541,7 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
     exact ⟨m, x, y, hva, hvb⟩
   -- a primitive operand
   have prims : ∀ {a a' : Expr} {m : Int} {v : Value}, reflB S K F F' n Γ a a' = true →
-      lowersCheck S 1000 Γ a a' .prim = true → feval G O P m env' a' = .Ok v →
+      lowersCheck S 1000 [] Γ a a' .prim = true → feval G O P m env' a' = .Ok v →
       ∃ m, feval noGraph O Ps m env a = .Ok v ∧ IsPrim v = true := by
     intro a a' m v h1 h2 ha'
     obtain ⟨m', w, hw⟩ := ih h1 hE ht ⟨_, _, ha'⟩
@@ -555,7 +555,7 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
   -- the arguments of a call
   have argsV : ∀ {es es' : List Expr} {ks : List LK} {m : Int} {vs' : List Value},
       (decide (es.length = es'.length) && (es.zip es').all (fun p => reflB S K F F' n Γ p.1 p.2) &&
-        lowersCheck S 1000 Γ (.Tuple es) (.Tuple es') (.tuple ks)) = true →
+        lowersCheck S 1000 [] Γ (.Tuple es) (.Tuple es') (.tuple ks)) = true →
       feval_list G O P m env' es' = .Ok vs' → ∃ m vs, feval_list noGraph O Ps m env es = .Ok vs ∧
         vs.length = es.length ∧ Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧ VKs S.ctors C ks vs vs' CT := by
     intro es es' ks m vs' h hvs'
@@ -585,8 +585,8 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
     obtain ⟨va, vb, hva, hvb, hop⟩ := binOp_vals hb' hv
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
     have fin : ∀ {b1 : Expr}, i < 7 → HasVal G O P env' b1 →
-        (((reflB S K F F' n Γ a a' = true ∧ lowersCheck S 1000 Γ a a' .int = true) ∧
-          reflB S K F F' n Γ b b1 = true) ∧ lowersCheck S 1000 Γ b b1 .int = true) →
+        (((reflB S K F F' n Γ a a' = true ∧ lowersCheck S 1000 [] Γ a a' .int = true) ∧
+          reflB S K F F' n Γ b b1 = true) ∧ lowersCheck S 1000 [] Γ b b1 .int = true) →
         HasVal noGraph O Ps env e := by
       intro b1 hi hv1 ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
       obtain ⟨k, x, y, hx, hy⟩ := ints h1 h2 h3 h4 ⟨_, _, hva⟩ hv1
@@ -628,7 +628,7 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
           · exact tot h1
           · exact ih h4 hE ht (readsB_sound h1 hv)
         obtain ⟨hk, va', hvk, B', hB'⟩ :=
-          hsim.low ((lowers_sound _ _).1 _ _ _ _ h2) hE ht m va hva
+          hsim.low ((lowers_sound _ _).1 _ _ _ _ _ h2) hE ht pathOk_nil m va hva
         exact fin hva (ih h3 (envOk_letIn (envOk_mono hE (Int.le_max_left B B')) hk hvk
           fun f hf => hB' f (by omega)) (htb va) hv)
       · obtain ⟨m, va, hva⟩ := tot h1

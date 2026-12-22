@@ -5345,7 +5345,7 @@ theorem encodes_stuck_from (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo
     intro env env' hT hΓ fuel hfn hv
     simp only [fevalA, feval_bag_entriesA] at hv
     cases hv
-  | single base n hn hek he ihe =>
+  | single base hbase n hn hek he ihe =>
     intro env env' hT hΓ fuel hfn hv
     simp only [fevalA] at hv
     split at hv
@@ -6054,7 +6054,7 @@ theorem encodes_stuck_from (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo
       obtain ⟨m1, s1⟩ := iha env env' hT hΓ fuel hfn hs
       exact ⟨m1, fun f hf => by simp only [fevalA, s1 f hf]⟩
     · cases hv
-  | singleZero base n hn hek he ihe =>
+  | singleZero base hbase n hn hek he ihe =>
     intro env env' hT hΓ fuel hfn hv
     simp only [fevalA] at hv
     split at hv
@@ -6074,7 +6074,7 @@ theorem encodes_stuck_from (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo
             construct_leaf hB.names hB.sort (show 0 < f by omega), s1 f (by omega)]⟩
       · cases hxs
     · cases hv
-  | @singleIf Γ e0 e0' m0 m0' m0'' k0 base hek he hm hm2 ihe ihm ihm2 =>
+  | @singleIf Γ e0 e0' m0 m0' m0'' k0 base hbase hek he hm hm2 ihe ihm ihm2 =>
     intro env env' hT hΓ fuel hfn hv
     simp only [fevalA] at hv
     split at hv

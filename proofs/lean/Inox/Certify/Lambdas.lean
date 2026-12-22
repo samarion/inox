@@ -251,7 +251,7 @@ def capTermB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : Lis
           decide ((smtArgs u).length = s.params.length) &&
           (classOf (srcFun R) 1000 ((s.params.map Prod.fst).zip (ks.map ValClass.ofKind))
             (.FunctionInvocation f [] ((s.params.map Prod.fst).map .Variable))).isSome &&
-          lowersCheck (L.sig R) 1000 (varsCtx ((s.params.map Prod.fst).zip ks))
+          lowersCheck (L.sig R) 1000 [] (varsCtx ((s.params.map Prod.fst).zip ks))
             (.FunctionInvocation f [] ((s.params.map Prod.fst).map .Variable))
             (.FunctionInvocation s.name [] ((s.params.map Prod.fst).map .Variable)) k &&
           (((smtArgs u).zip (ks.zip s.params)).all fun a => capTermB R L D S Γ Δ n a.2.1 a.2.2.2 a.1)
@@ -721,8 +721,8 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
         exact ⟨_, h2, ValClass.is_ofKind (hwh a ha)⟩
       obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp hval
       obtain ⟨m, wr, hwr, -⟩ := classOf_val hO (defines_srcFun R) hc hEc
-      obtain ⟨hHas, v', hVK, B', hB'⟩ := hL.sim.low ((lowers_sound _ _).1 _ _ _ _ hlow) hE rfl
-        m wr hwr
+      obtain ⟨hHas, v', hVK, B', hB'⟩ := hL.sim.low ((lowers_sound _ _).1 _ _ _ _ _ hlow) hE rfl
+        Inox.Lowered.pathOk_nil m wr hwr
       have hcall := hB' B' le_rfl
       have hvars : List.Forall₂ (fun x v => lookup_var (env_vars
           (.Env [] (Inox.Classes.zipBind (l.map (·.2.2.1)) (l.map q)))) x = .Ok v)
