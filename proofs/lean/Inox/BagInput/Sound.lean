@@ -345,7 +345,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (fun i => Inox.Bridge.resolve_empty hO _)
     (fun i => tyEq_eq (ok i).1.1.1.1.2) (fun i => hnames ▸ (ok i).1.1.1.2)
     (plainSorts_none _) (plainSorts_none _) (rangesCheck_sound hF)
-    (rangesCheck_moves hF) (fun hB => hI hB)
+    (rangesCheck_moves hF hO) (fun hB => hI hB)
     (fun i hi => by
       have h := (ok i).2
       simp only [hi, Bool.not_true, Bool.false_or] at h

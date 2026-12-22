@@ -778,16 +778,21 @@ structure Entry extends Inst where
 
 /-- The functions of the input at the type arguments at which the constraints and the functions
 without type parameters call them, and those at which these functions do in turn, with the types of
-elements of bags there. The type arguments are types of elements too where `ok` holds of them. -/
+elements of bags there, and the invariants of the datatypes in these types. The type arguments are types of
+elements too where `ok` holds of them. -/
 def instsOf (R : Read) (ok : Ty → Bool) : List Inst × List Ty × List (Id × List Ty) :=
   let start := (R.funs.filter (·.tparams.isEmpty)).map fun f => (f, ([] : List Ty))
   let closed := R.datas.foldl (fun l d => d.ctors.foldl (fun l (_, fs) => fs.foldl (fun l (_, T) =>
     addTys l ((elemsOf R.inner [T]).filter (!mentions d.tparams ·))) l) l) R.elems
-  go 400 (start ++ R.calls.flatMap at_) [] (closed.filter ok) (R.calls.filter uninterpreted)
+  go 400 (start ++ (R.calls ++ invsAt closed).flatMap at_) [] (closed.filter ok) (R.calls.filter uninterpreted)
 where
   uninterpreted (c : Id × List Ty) : Bool := R.unints.any (·.1 == c.1)
   at_ (c : Id × List Ty) : List (ReadFun × List Ty) :=
     if c.2.isEmpty then [] else (R.funs.filter (·.name == c.1)).map fun f => (f, c.2)
+  /-- The calls of the invariants of the datatypes in the types. -/
+  invsAt (Ts : List Ty) : List (Id × List Ty) := (Ts.flatMap partsTy).filterMap fun
+    | .ADTType s args => (R.invs.lookup s).map (·, args)
+    | _ => none
   go : Nat → List (ReadFun × List Ty) → List Inst → List Ty → List (Id × List Ty) →
       List Inst × List Ty × List (Id × List Ty)
     | 0, _, done, elems, us => (done, elems, us)
@@ -801,7 +806,7 @@ where
         let calls := f.calls.map fun (g, us) => (g, us.map (substTy σ))
         let own := (f.elems.map fun T => erase (substTy σ T)).filter ok
         -- the parts of the types of elements that are bags have elements too
-        go n (rest ++ calls.flatMap at_) (done ++ [⟨f, tps, atElems⟩])
+        go n (rest ++ (calls ++ invsAt own).flatMap at_) (done ++ [⟨f, tps, atElems⟩])
           (addTys (addTys elems (if atElems then tps else [])) (addTys own (elemsOf R.inner own)))
           (us ++ calls.filter fun c => uninterpreted c && !us.any fun d => d.1 == c.1 && tysEq d.2 c.2)
 
@@ -821,6 +826,16 @@ partial def predsIn (N : Names) (S : CSig) (Te : Types) (t t' : Ty) :
   | .MapType A B, .MapType A' B' => predsIn N S Te A A' ++ predsIn N S Te B B'
   | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => predsIn N S Te t t'
   | _, _ => []
+
+/-- The functions of the input among `F` whose bodies depend on their type parameters only by what these
+resolve to (`Inox.TypeFree.tyFree`), removing the others until none is removed. The functions of the
+encoder that they call do. -/
+def Read.freeFuns (R : Read) : Nat → List Id → List Id
+  | 0, _ => []
+  | n + 1, F =>
+    let free := Inox.TypeFree.tyFree (fun f => F.contains f || !R.funs.any (·.name == f)) fun _ => true
+    let kept := F.filter fun f => R.funs.all fun g => g.name != f || (free g.body && free g.body')
+    if kept.length == F.length then F else R.freeFuns n kept
 
 /-- The coverage of an input, where the type parameters of the sorts of quantifiers are of the kind of
 the type `top`. Where `cmp`, the input may compare functions, whose bodies then have values where
@@ -892,7 +907,9 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   -- the sorts whose fields may hold bags that quantifiers may range over, those of the elements and
   -- of their fields, removing the others until none is removed
   let sorts := R.sorts.filter fun (s, tps, _) =>
-    !skip.contains s && (tps.isEmpty || !R.invs.any (·.1 == s))
+    !skip.contains s && (tps.isEmpty || match R.invs.lookup s with
+      | some g => (R.freeFuns (R.funs.length + 1) (R.funs.map (·.name))).contains g
+      | none => true)
   let T0 (i : Nat) : Ty := elems[i]?.getD .IntegerType
   let rec ranges : Nat → List Ty → List Ty → List Ty
     | 0, _, done => done

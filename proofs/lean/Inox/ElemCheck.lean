@@ -2,6 +2,7 @@
 import Inox.EncodesCheck
 import Inox.ArgTyping
 import Inox.BagBase
+import Inox.TypeFree
 
 /-!
 # The types of elements that quantifiers may range over: the check
@@ -281,13 +282,26 @@ theorem fieldsOk_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty}
   | [], _ :: _, h => by simp [fieldsOk] at h
   | _ :: _, [], h => by simp [fieldsOk] at h
 
+/-- Whether the truth of the invariant `g` depends only on what its type arguments resolve to. -/
+def movesCheck (Q : Program) (g : Id) : Bool :=
+  match Q with
+  | .Program fs _ _ _ _ _ => (Inox.TypeFree.freeFuns Q (fs.length + 2) (g :: fs.map fun
+      | .FunDef f _ _ _ _ _ => f)).contains g
+
+theorem movesCheck_sound {O : Oracle} (hO : O.Sound) {Q : Program} {g : Id} (h : movesCheck Q g = true) :
+    Inox.Local.InvMoves O Q g := by
+  cases Q
+  exact Inox.TypeFree.freeFuns_sound hO _ _ h
+
 /-- The sorts `F` whose fields may hold bags are sorts that quantifiers may range over
 (`Inox.Encoded.SortsOf`), where the programs define them (`sortDefCheck`) and their fields are of the
-types of elements that quantifiers may range over (`sortCheck`). Those with type arguments have no
-invariants. -/
+types of elements that quantifiers may range over (`sortCheck`). The invariants of those with type
+arguments depend only on what these resolve to (`Inox.TypeFree.freeFuns`). -/
 def rangesCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (F : List (Id × List Ty × Kind))
     (Ps P : Program) : Bool :=
-  F.all fun (s, args, k) => (args.isEmpty || (S.invs.lookup s).isNone) && match sortDefCheck N Ps P (S.invs.lookup s) s with
+  F.all fun (s, args, k) => (args.isEmpty || match S.invs.lookup s with
+      | some g => movesCheck Ps g && movesCheck P g
+      | none => true) && match sortDefCheck N Ps P (S.invs.lookup s) s with
     | some d => sortCheck N S T0 F [(s, d)] (s, args, k)
     | none => false
 
@@ -327,13 +341,14 @@ theorem rangesCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty}
 
 /-- The invariants of the sorts `F` with type arguments depend only on what these resolve to. -/
 theorem rangesCheck_moves {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty}
-    {F : List (Id × List Ty × Kind)} {Ps P : Program} (h : rangesCheck N S T0 F Ps P = true) {O : Oracle}
+    {F : List (Id × List Ty × Kind)} {Ps P : Program} (h : rangesCheck N S T0 F Ps P = true) {O : Oracle} (hO : O.Sound)
     (s : Id) (args : List Ty) (k : Kind) (g : Id) (hF : (s, args, k) ∈ F) (ha : args ≠ [])
     (hg : S.sig.invs s = some g) :
     Inox.Local.InvMoves O Ps g ∧ Inox.Local.InvMoves O P g := by
   have h := List.all_eq_true.1 h _ hF
   simp only [Bool.and_eq_true] at h
   replace hg : S.invs.lookup s = some g := hg
-  simp [ha, hg] at h
+  simp only [List.isEmpty_iff, ha, hg, Bool.or_eq_true, Bool.and_eq_true, false_or] at h
+  exact ⟨movesCheck_sound hO h.1.1, movesCheck_sound hO h.1.2⟩
 
 end Inox.Input
