@@ -631,14 +631,14 @@ theorem resTy_vk {CT : DCodes} (hM : dataMapOk cs ss K D M = true)
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨e, he, -, -⟩ := smTyOk_set h.1
     have := (el_low (τ := τ) (τs := τs) hM hC hDs hNC (E := .SetType E) (e := .set e) (by simp [ekOf, he]) hr).1
-    simp only [resKind, valK, he]
+    simp only [resKind, valK, ekOfB_of_ekOf he]
     cases hr
     simp only [canonD, lowC] at this ⊢
     simpa only [VK, MS, VE] using this
   | .MapType A B, T', r, h, hr => by
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨k, w, hk, hw, -, -, -, -⟩ := smTyOk_map h.1
-    simp only [resKind, valK, hk, hw]
+    simp only [resKind, valK, ekOfB_of_ekOf hk, ekOfB_of_ekOf hw]
     cases hr with
     | map hk' hw' hd _ _ _ =>
     simp only [canonD, lowC]
@@ -724,11 +724,11 @@ theorem resTy_has (hDk : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []
     obtain ⟨e, he, -, -⟩ := smTyOk_set h.1
     have := el_has (T := T) (Cd := Cd) hDk (E := .SetType E) (e := .set e) (τ := τ)
       (by simp [ekOf, he]) hr
-    simpa only [resKind, valK, he, EK.lk] using this
+    simpa only [resKind, valK, ekOfB_of_ekOf he, EK.lk] using this
   | .MapType A B, T', r, h, hr => by
     simp only [resTyOk, Bool.and_eq_true] at h
     obtain ⟨k, w, hk, hw, -, -, -, -⟩ := smTyOk_map h.1
-    simp only [resKind, valK, hk, hw]
+    simp only [resKind, valK, ekOfB_of_ekOf hk, ekOfB_of_ekOf hw]
     cases hr with
     | map hk' hw' hd hek' hew' hn' =>
     have fa := fun a b hm => el_has (T := T) (Cd := Cd) hDk hk (hk' a b hm)

@@ -45,7 +45,8 @@ private def beqFnHints (h1 h2 : FnHints) : Bool :=
   (h1.fields.zip h2.fields).all (fun p => decide (p.1.1 = p.2.1) && beqFnTy p.1.2 p.2.2) &&
   h1.fold == h2.fold &&
   h1.negs == h2.negs &&
-  decide (h1.named = h2.named)
+  decide (h1.named = h2.named) &&
+  decide (h1.codes = h2.codes)
 
 private def beqEquation (e1 e2 : Equation) : Bool :=
   decide (e1.term = e2.term) &&

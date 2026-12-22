@@ -1210,73 +1210,31 @@ theorem subst_eval_gen {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
       cases h
       exact hvar y
     all_goals try (cases h; simp only [fevalA])
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next c' a' b' hc ha hb =>
-        cases h; simp only [fevalA, feval_boolA, ih _ _ hc, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA]
-      exact (subst_list ih _ _ hes).2.1
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA]
-      exact (subst_list ih _ _ hes).2.2
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, (subst_list ih _ _ hes).1, htys]
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, (subst_list ih _ _ hes).1, construct_types fuel htys]
-    · split at h
-      · next f' es' hf hes =>
-        cases h; simp only [fevalA, ih _ _ hf, (subst_list ih _ _ hes).1]
-      · cases h
-    · cases h
-
+    all_goals first
+      | cases h
+      | (obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+         first
+           | (simp only [fevalA, feval_boolA, feval_stringA, feval_intA, ih _ _ ha])
+           | (obtain ⟨l1, l2, l3⟩ := subst_list ih _ _ ha
+              first
+                | (simp only [fevalA, l1, htys]; done)
+                | (simp only [fevalA, l1, construct_types fuel htys]; done)
+                | (simp only [fevalA]; exact l2)
+                | (simp only [fevalA]; exact l3)))
+      | (split at h
+         · next a' b' ha hb =>
+           cases h
+           first
+             | (simp only [fevalA, feval_boolA, feval_stringA, feval_intA, feval_setA, ih _ _ ha,
+                  ih _ _ hb]; done)
+             | (simp only [fevalA, ih _ _ ha, (subst_list ih _ _ hb).1])
+         · cases h)
+      | (split at h
+         · next c' a' b' hc ha hb =>
+           cases h
+           simp only [fevalA, feval_boolA, feval_stringA, feval_intA, ih _ _ hc, ih _ _ ha,
+             ih _ _ hb]
+         · cases h)
 
 /-- Where `w` has the value `vw`, an expression where the variable `x` is `vw` has the value of
 the expression where `x` is `w`. -/

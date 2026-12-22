@@ -121,6 +121,7 @@ theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : Li
   | FPType e s => cases hv with | fp h hc => exact .fp h hc
   | RoundingModeType => cases hv with | rm m => exact .rm m
   | RealType => cases hv with | real h => obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
+  | StringType => cases hv with | str h => exact .str h
   | _ => exact has_of_typed hv hf hb
 
 theorem instFields_eq (L : Link) (R : InputRead) (s : Id) (fs : List Param) :

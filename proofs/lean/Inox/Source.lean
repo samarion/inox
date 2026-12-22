@@ -2688,15 +2688,23 @@ def fnArgs (r : TermSteps) : List (native_String × Ty) :=
       | .FunctionType _ _ => true
       | _ => false
 
+/-- The constants that the query mentions of those that give the codes of uninterpreted functions
+(`FnHints.codes`). -/
+def codeHeads (r : TermSteps) : List (native_String × SmtType) :=
+  if r.fns.codes.isEmpty then [] else
+  ((r.query.map __eo_to_smt).flatMap consts).filter fun p => r.fns.codes.contains (idOf p.1)
+
 /-- The signatures of the functions that the query and the equations of `r` call and that no
 equation defines, those that only the assumptions of a body call (in the equation's source),
-the typing symbols of the unrollings of typings (`typingHeads`), and those of no parameters that the bodies mention as constants included (`globalsOf`).
+the typing symbols of the unrollings of typings (`typingHeads`), and those of no parameters that
+the bodies mention as constants (`globalsOf`) and that give the codes of uninterpreted functions
+in the query (`codeHeads`) included.
 Nothing is known of them: the theorems hold whatever their bodies or their graphs are, among
 those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
   let hs := ((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
-      r.equations.flatMap globalsOf ++ failHeads r ++ typingHeads r).eraseDups
+      r.equations.flatMap globalsOf ++ codeHeads r ++ failHeads r ++ typingHeads r).eraseDups
   ((hs ++ (failHints r ++ appHints r ++ ordHints r).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
     (sigsOf r.equations).all fun s => s.name != idOf h.1).map
       (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns) (fnOrds r.tuples r.fns)
