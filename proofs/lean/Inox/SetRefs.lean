@@ -571,7 +571,7 @@ theorem no_input_solution_sets {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
   refine Joined.no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
     htyped hft hfnT rfl hTQ hgL is hit hTW (inputTrusted_of_setsCx hty hcx fun _ _ => trustedFacts_of_all ?_)
-  rw [e1, Joined.witFlag_interps]
+  rw [e1, Joined.witFlag_interps, Joined.appRefsOf_interps]
   exact hall
 
 /-- `no_input_solution_sets`, without the facts that follow where the counterexamples are ones,
@@ -601,7 +601,7 @@ theorem no_input_solution_setsNoCx {O : Oracle} (sound : LogosSound) (hO : O.Sou
   have e1 : L.refinements { R with interps := is } = L.refinements R := Joined.refs_interps R is L
   refine Joined.no_input_solution_tr sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hapart hplain hR hlink
     htyped hft hfnT rfl hTQ hgL is hit hTW (inputTrusted_of_sets hty fun _ _ => trustedFacts_of_all ?_)
-  rw [e1, Joined.witFlag_interps]
+  rw [e1, Joined.witFlag_interps, Joined.appRefsOf_interps]
   exact hall
 
 end Inox.SetRefs

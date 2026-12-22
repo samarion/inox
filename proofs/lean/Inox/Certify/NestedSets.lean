@@ -1072,7 +1072,7 @@ theorem no_input_solution_setsN {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
         (resultRefsOf { R with interps := is } r L) L.fnT.isEmpty (appRefsOf { R with interps := is } r L)
         [] [] (witFlag { R with interps := is } r L) (typedVarsX { R with interps := is } r L))))) = true := by
-    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps]
+    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps, appRefsOf_interps]
     exact hfacts
   have hcx' : cxCheck { R with interps := is } r L = true := hcx
   have hft' : { R with interps := is }.funTysOk = true := hft
@@ -1138,7 +1138,7 @@ theorem no_input_solution_setsNNoCx {O : Oracle} (sound : LogosSound) (hO : O.So
       (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
         (resultRefsOf { R with interps := is } r L) L.fnT.isEmpty (appRefsOf { R with interps := is } r L)
         [] [] (witFlag { R with interps := is } r L) (typedVarsX { R with interps := is } r L)))) = true := by
-    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps]
+    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps, appRefsOf_interps]
     exact hfacts
   have hft' : { R with interps := is }.funTysOk = true := hft
   refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])
@@ -1200,7 +1200,7 @@ theorem no_input_solution_setsN_linked {O : Oracle} (sound : LogosSound) (hO : O
       (justCovered r (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
         (resultRefsOf { R with interps := is } r L) L.fnT.isEmpty (appRefsOf { R with interps := is } r L)
         [] [] (witFlag { R with interps := is } r L) (typedVarsX { R with interps := is } r L))))) = true := by
-    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps]
+    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps, appRefsOf_interps]
     exact hfacts
   have hcx' : cxCheck { R with interps := is } r L = true := hcx
   have hft' : { R with interps := is }.funTysOk = true := hft
@@ -1264,7 +1264,7 @@ theorem no_input_solution_setsNNoCx_linked {O : Oracle} (sound : LogosSound) (hO
       (Inox.Rules.coveredMix r (reachedCoveredT r (L.refinements { R with interps := is })
         (resultRefsOf { R with interps := is } r L) L.fnT.isEmpty (appRefsOf { R with interps := is } r L)
         [] [] (witFlag { R with interps := is } r L) (typedVarsX { R with interps := is } r L)))) = true := by
-    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps]
+    rw [setNestQs_interps, refs_interps, witFlag_interps, typedVarsX_interps, appRefsOf_interps]
     exact hfacts
   have hft' : { R with interps := is }.funTysOk = true := hft
   refine no_solutionQ_of_reachedTrAtL_nfX (Ls := []) (Lc := [])

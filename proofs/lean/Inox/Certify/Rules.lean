@@ -686,13 +686,18 @@ def rulesITSetCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 theorem rulesITCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) :
     rulesITCheck { R with interps := is } r L = rulesITCheck R r L := by
-  simp only [rulesITCheck, refs_interps, witFlag_interps]
+  simp only [rulesITCheck, refs_interps, witFlag_interps, appRefsOf_interps]
   rfl
 
 theorem rulesITSetCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) :
     rulesITSetCheck { R with interps := is } r L = rulesITSetCheck R r L := by
-  simp only [rulesITSetCheck, witFlag_interps]
+  have e : coveredITExtSet { R with interps := is } r L = coveredITExtSet R r L := by
+    funext t
+    unfold coveredITExtSet
+    rw [appRefsOf_interps]
+    rfl
+  simp only [rulesITSetCheck, witFlag_interps, e]
   rfl
 
 section
@@ -1453,16 +1458,16 @@ set_option linter.concreteInstances false
 def noAppGraphCheck (L : Link) : Bool :=
   L.ψ.isEmpty && L.ψr.isEmpty && L.gt.isEmpty && L.wa.isEmpty &&
   L.υ.isEmpty && L.mg.isEmpty && L.cs.isEmpty && L.lm.isEmpty && L.fps.isEmpty && L.lc.isEmpty &&
-  L.tys.isEmpty && L.gf.isEmpty && L.lf.isEmpty
+  L.tys.isEmpty && L.gf.isEmpty && L.lf.isEmpty && L.tysD.isEmpty
 
 theorem appGraph_eq_noGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link)
     (C : Inox.Lowered.Codes) (D : List Data) (h : noAppGraphCheck L = true) :
     appGraph cd O R L C D = noGraph := by
   simp only [noAppGraphCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψ, hψr⟩, hgt⟩, hwa⟩, hυ⟩, hmg⟩, hcs⟩, hlm⟩, hfps⟩, hlc⟩, htys⟩, hgf⟩, hlf⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψ, hψr⟩, hgt⟩, hwa⟩, hυ⟩, hmg⟩, hcs⟩, hlm⟩, hfps⟩, hlc⟩, htys⟩, hgf⟩, hlf⟩, htysD⟩ := h
   funext g
   simp only [appGraph, Link.appTy, mergeGraph, typingGraph, gfGraph, hψ, hψr, hgt, hwa, hυ, hmg,
-    hcs, hlm, hfps, hlc, htys, hgf, hlf, Option.map_none, Option.or_none, Option.bind_none,
+    hcs, hlm, hfps, hlc, htys, htysD, hgf, hlf, Option.map_none, Option.or_none, Option.bind_none,
     List.find?_nil, List.lookup_nil, HOrElse.hOrElse, OrElse.orElse, Option.orElse, List.any_nil,
     Bool.false_eq_true, ↓reduceIte, noGraph]
 
