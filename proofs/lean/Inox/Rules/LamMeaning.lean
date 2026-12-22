@@ -235,11 +235,11 @@ gives none, in an environment of the lambda. -/
 def LamCode.FailsAs (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (q : LamCode) (M : SmtModel) : Prop :=
   __smtx_model_eval M q.guard = SmtValue.Boolean true →
-    ∃ tys vars, q.EnvOk D M tys vars ∧ ∀ c C xs s, LamHead D S q c C xs s →
+    ∃ vars, q.EnvOk D M [] vars ∧ ∀ c C xs s, LamHead D S q c C xs s →
       ∃ f, HasV D f C ∧ trV D f = __smtx_model_eval M q.code ∧ ∀ ws,
         List.Forall₂ (fun u p => HasV D u p.2) ws xs → ∃ ws' bs, ArgsAs D xs ws ws' bs ∧
         (Fails G O P f ws ↔
-          ∀ k v, feval G O P k (.Env tys (append_env bs vars)) (bodyOf q.eq) ≠ .Ok v)
+          ∀ k v, feval G O P k (.Env [] (append_env bs vars)) (bodyOf q.eq) ≠ .Ok v)
 
 /-- The values of the variables of `caps`, in an environment of the lambda. -/
 theorem LamCode.EnvOk.caps {q : LamCode} {M : SmtModel} {tys : List TypeBinding}
@@ -536,14 +536,14 @@ theorem lamCode_fails (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hnb : noBinder ft = true) :
     ∃ b, __smtx_model_eval M (spine (.UConst (nm sF.name) (sF.toDef D).ty) (q.code :: us)) =
         .Boolean b ∧ __smtx_model_eval M (substSmt (q.subst D us) ft) = .Boolean b := by
-  obtain ⟨tys, vars, hE, hf0⟩ := hq hg
+  obtain ⟨vars, hE, hf0⟩ := hq hg
   obtain ⟨f, hf, hfc, hiff⟩ := hf0 c C xs s hh
   obtain ⟨ws', bs, hw', hiff⟩ := hiff ws hxs
   obtain ⟨M', hwf', hC', hV', hsub⟩ :=
     lam_model (G := G) (O := O) (P := P) hty hS hh hw hE hf hfc hw'.ty (hus.trans hw'.same.symm) hpar
   have hEb := envTy_bounds hE.ty hw'.ty hw'.bind
   have htot : ∀ x T, (xs ++ q.ctx).lookup x = some T →
-      ∃ v, lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v := by
+      ∃ v, lookup_var (env_vars (.Env [] (append_env bs vars))) x = .Ok v := by
     intro x T hx
     simp only [env_vars]
     rcases bound_cases hw'.ty x with ⟨T', u', h1, _, h3⟩ | ⟨h1, h2⟩
@@ -563,7 +563,7 @@ theorem lamCode_fails (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   rw [← hfc, hus]
   simp only [List.map_cons] at h
   rw [h, SmtValue.Boolean.injEq]
-  have hv : Val G O P (.Env tys (append_env bs vars)) (bodyOf q.eq) ↔ ¬ Fails G O P f ws := by
+  have hv : Val G O P (.Env [] (append_env bs vars)) (bodyOf q.eq) ↔ ¬ Fails G O P f ws := by
     rw [hiff]
     simp only [ne_eq, not_forall, Classical.not_not]
     rfl

@@ -54,7 +54,7 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     {vs : List Binding} {i : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) i = some B)
     (hB : B (.ClosureV ps b (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b (.Env [] vs)))
-    {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
+    {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L))
     {xs ws : List Value} (hH : Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV xs))
@@ -73,7 +73,7 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (by rw [Inox.Encoded.param_ids_length, hlen, hxl])
   have hE' := envOk_lamBody hE hl.ctx hl.nodup hH hV hbs1 hbs
   refine ⟨gg, hgg, ⟨fun ⟨a, ha⟩ => ?_, fun hv => ?_⟩⟩
-  · obtain ⟨n, v, hv⟩ := hback _ hcd _ (vk_code_of hj hB) xs ws hH hV a ha
+  · obtain ⟨n, v, hv⟩ := hback _ hcd _ (fun _ _ _ _ => ⟨_, _, rfl, hj, hB⟩) xs ws hH hV a ha
     rw [fapplyA] at hv
     split at hv
     · cases hv
@@ -116,15 +116,15 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     {vs : List Binding} {j : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B (.ClosureV ps b (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b (.Env [] vs)))
-    {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
+    {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
-      (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
-    (hEt : q.EnvOk D M tys vars)
+      (.Env [] vs) (.Env [] vars) (linkCT O cd R L)) {M : SmtModel}
+    (hEt : q.EnvOk D M [] vars)
     (hval : ∃ f, HasV D f (.FunctionType As B') ∧ trV D f = __smtx_model_eval M q.code)
     {ps0 : List Param} (hcode : __smtx_model_eval M q.code = trV D (mkClo h ps0 j)) :
     q.FailsAs G O P D S M := by
   intro _
-  refine ⟨tys, vars, hEt, fun c0 C0 xs s hh => ?_⟩
+  refine ⟨vars, hEt, fun c0 C0 xs s hh => ?_⟩
   have hpe := hh.params.symm.trans hpar
   simp only [List.cons.injEq, Prod.mk.injEq] at hpe
   obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hpe
