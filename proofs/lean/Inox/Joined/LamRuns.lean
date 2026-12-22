@@ -731,9 +731,11 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     fapply_of_appFun hO hD hTW hC hjT hu
   have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
     have := hl.kinds
-    simp only [Link.sig, hl.ty, Option.bind_some, funKinds, Option.map_some, Option.some.injEq,
-      Prod.mk.injEq] at this
-    exact this.1.symm
+    simp only [Link.sig, hl.ty, Option.bind_some, funKinds, Option.map_some] at this
+    split at this
+    · cases this
+    · simp only [Option.some.injEq, Prod.mk.injEq] at this
+      exact this.1.symm
   -- at arguments that are the same values of Logos, which the values of the input are lowered to
   obtain ⟨ws', hvk', hse', hwsT, hwsV⟩ := args_lowered hS.data hl.plain
     (hks ▸ hl.args) hH hvk hse (List.forall₂_map_right_iff.mpr hws)
