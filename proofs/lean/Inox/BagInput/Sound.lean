@@ -306,8 +306,10 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       L.inv L.bi L.eq L.b1 L.b2 → ∀ s args k, (s, args, k) ∈ C.ranges →
         InvAlike O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig s args k)
     (hR : ∀ {R E}, BaseCore O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig
-      L.inv L.bi L.eq L.b1 L.b2 → PredsAlike O R0.program Re.program C.names R E (elemTy C) (fun _ => False)
-        C.sig.sig (fun k x p p' => (k, x, p, p') ∈ C.refs) [] []) :
+      L.inv L.bi L.eq L.b1 L.b2 → ∀ s args tps, args.length = tps.length →
+        PredsAlike O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig
+          (fun k x p p' => (k, x, p, p') ∈ refsFor C.refs s args tps) (bind_types tps args [])
+            (bind_types tps (encTys C.names args) [])) :
     ∃ R E, Base O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
   rw [hnames] at hI hR ⊢
@@ -348,7 +350,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (fun i => Inox.Bridge.resolve_empty hO _)
     (fun i => tyEq_eq (ok i).1.1.1.1.2) (fun i => hnames ▸ (ok i).1.1.1.2)
     (plainSorts_none _) (plainSorts_none _) (rangesCheck_sound hF)
-    (rangesCheck_moves hF hO) (fun hB => hI hB) (fun hB => hR hB)
+    (rangesCheck_moves hF hO) (fun hB => hI hB) (fun hB s args _ tps _ hl => hR hB s args tps hl)
     (fun i hi => by
       have h := (ok i).2
       simp only [hi, Bool.not_true, Bool.false_or] at h
@@ -379,7 +381,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     have hT := elems_at (C := C.plain) hO hel
     obtain ⟨R, E, hB⟩ := base_of (O := O) (C := C.plain) hO hTW hSo hnames hb hsig hel hF hcmp rfl
       (fun hB s args k hr => C.invs hok hB hFs (fun i T h => hT.1 i T h) hr)
-      fun hB => C.fields hok hB hFs fun i T h => hT.1 i T h
+      fun hB s args tps hl => C.fields hok hB hFs (fun i T h => hT.1 i T h) hl
     have hB := Coverage.base hok hB hFs
     obtain ⟨hty, _, bs, hbind, hq⟩ := hs
     have htyOf0 : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by

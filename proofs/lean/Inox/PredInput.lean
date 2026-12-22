@@ -189,16 +189,23 @@ theorem Coverage.fields {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
     {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
     (hB : BaseCore O Ps P C.names R E T0 Ko C.sig.noPreds.sig inv bi eq b1 b2)
-    (hF : C.FunsIn O Ps P T0) (hT : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = T0 i) :
-    PredsAlike O Ps P C.names R E T0 Ko C.sig.noPreds.sig (fun k x p p' => (k, x, p, p') ∈ C.refs)
-      [] [] := by
+    (hF : C.FunsIn O Ps P T0) (hT : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = T0 i) {s : Id}
+    {args : List Ty} {tps : List Id} (hl : args.length = tps.length) :
+    PredsAlike O Ps P C.names R E T0 Ko C.sig.noPreds.sig
+      (fun k x p p' => (k, x, p, p') ∈ refsFor C.refs s args tps)
+      (bind_types tps args []) (bind_types tps (encTys C.names args) []) := by
   intro k x p p' hr vars vars' v v' hv
+  obtain ⟨L, rs, hm, hr⟩ := refsFor_mem hr
   have hi := hC.2.2.2.2
   simp only [invsCheck, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at hi
   rcases hi with ⟨-, hi⟩ | ⟨⟨⟨hel, hb⟩, -⟩, hi⟩
-  · simp [hi] at hr
-  have h := hi _ hr
-  simp only [refOk, Bool.and_eq_true] at h
+  · have := hi _ hm
+    dsimp only at this
+    simp [this] at hr
+  have h := hi _ hm
+  simp only [refOk, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨hn, hL⟩, h⟩ := h
+  have h := h _ hr
   have hSo : C.sig.noPreds.sig.Ok := sigOk_sound (S := C.sig) hC.1
   have hfuns := C.funsFor hC (S := C.sig.bare C.bare C.bareAt) rfl rfl rfl rfl hb hF
   have hk := foCheck_sound h.1
@@ -208,6 +215,13 @@ theorem Coverage.fields {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     funext y
     rw [lookup_cons]
     rfl
-  exact ref_alike hB (elems_fo hel) hSo hfuns hT ⟨hk, _, e ▸ he⟩ vars vars' hv
+  refine ref_alike hB (elems_fo hel) hSo hfuns (.of hB.sound (fun i V hV => ?_) ((TysRel.nil C.names).bind tps hn))
+    ⟨hk, _, e ▸ he⟩ vars vars' hv
+  have h := hL _ hV
+  obtain ⟨h1, h2⟩ := h
+  obtain ⟨⟨j, T⟩, hj, h2⟩ := List.any_eq_true.1 h2
+  simp only [Bool.and_eq_true, beq_iff_eq] at h2
+  obtain ⟨rfl, h3⟩ := h2
+  rw [resolve_field hB.sound hl (tyEq_eq h1), tyEq_eq h3, ← hT _ _ hj, Inox.Bridge.resolve_empty hB.sound]
 
 end Inox.Input

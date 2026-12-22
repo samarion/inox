@@ -376,7 +376,7 @@ structure Coverage where
   low : List (Id × List Nat) := []
   lowAt : List (Id × List Ty) := []
   /-- The predicates that refine the types of the fields of the sorts of `ranges`. -/
-  refs : List FieldRef := []
+  refs : List SortRefs := []
   /-- The functions that these predicates and the invariants of the sorts of `ranges` may call, at elements
   and at type arguments. -/
   bare : List (Id × List Nat) := []
@@ -436,18 +436,22 @@ def invOk (N : Names) (S : CSig) (Te : Types) (E : Kinds) (r : Id × List Ty × 
   | some g => foCheck S r.2.2 && encodesCheck N S Te (kindOf E S ⟨Te, []⟩) true [("x", r.2.2)]
       (Inox.Encoded.invCall g r.2.1 "x") (Inox.Encoded.invCall g (encTys N r.2.1) "x") .bool false
 
-/-- Whether a predicate of the type of a field is encoded for the signature `S`, like the invariants in
-`invOk`. -/
-def refOk (N : Names) (S : CSig) (Te : Types) (E : Kinds) (r : FieldRef) : Bool :=
-  foCheck S r.1 && encodesCheck N S Te (kindOf E S ⟨Te, []⟩) true [(r.2.1, r.1)] r.2.2.1 r.2.2.2 .bool false
+/-- Whether the predicates of the types of the fields of a sort at type arguments are encoded for the
+signature `S`, like the invariants in `invOk`. The types of the elements of bags in terms of the type
+parameters are, at the type arguments, those of `Te`. -/
+def refOk (N : Names) (S : CSig) (Te : Types) (E : Kinds) : SortRefs → Bool
+  | (_, args, tps, L, rs) => noBags N args &&
+    L.all (fun (i, V) => tyEq (erase V) V && Te.any fun (j, T) => j == i && tyEq (fieldAt tps args V) T) &&
+    rs.all fun (k, x, p, p') => foCheck S k &&
+      encodesCheck N S L (kindOf E S ⟨L, []⟩) true [(x, k)] p p' .bool false
 
 /-- Whether the invariants of the sorts of `ranges` and the predicates `refs` of the types of their fields are
 encoded for the signature `bare` of the functions that they may call, which are encoded too. -/
 def invsCheck (N : Names) (S bare : CSig) (Te : Types) (E : Kinds)
     (defs : List (Id × List Id × List Id × Expr × Expr)) (scopes : List (Id × List Nat × Scope))
-    (scopesAt : List (Id × List Ty × Scope)) (ranges : List (Id × List Ty × Kind)) (refs : List FieldRef) :
+    (scopesAt : List (Id × List Ty × Scope)) (ranges : List (Id × List Ty × Kind)) (refs : List SortRefs) :
     Bool :=
-  (ranges.all (fun r => (S.invs.lookup r.1).isNone) && refs.isEmpty) || (S.elems.all (foCheck S ·.1) &&
+  (ranges.all (fun r => (S.invs.lookup r.1).isNone) && refs.all (·.2.2.2.2.isEmpty)) || (S.elems.all (foCheck S ·.1) &&
     bodiesCheck N bare E defs scopes scopesAt && ranges.all (invOk N bare Te E) &&
     refs.all (refOk N bare Te E))
 
@@ -517,6 +521,9 @@ structure Read where
   sorts : List (Id × List Id × List (Id × List Param))
   /-- The same, where each constructor also has its fields after the encoders. -/
   sortsEnc : List (Id × List Id × List (Id × List Param × List Param))
+  /-- For the predicates of the types of the fields of the datatypes with type parameters, these, the types of
+  elements of bags and the calls. -/
+  fieldUses : List (Id × List Id × List Ty × List (Id × List Ty))
   /-- The functions, and those of the invariants of the datatypes. -/
   funs : List ReadFun
   /-- The uninterpreted functions: their type parameters and the types of their parameters and of
@@ -551,10 +558,9 @@ def quantsIn (cin cout : Ctx) (i e : Sexp) : List (Ty × Ty) :=
     | (some T, some T') => some (T, T')
     | _ => none
 
-/-- The predicates of the refined types of the fields of a datatype without type parameters. -/
+/-- The predicates of the refined types of the fields of a datatype. -/
 partial def fieldPreds : Sexp → List Sexp
   | .expr [.atom "!", base, .atom ":var", _, .atom ":restrict", p] => p :: fieldPreds base
-  | .expr (.atom "par" :: _) => []
   | .expr xs => xs.flatMap fieldPreds
   | .atom _ => []
 
@@ -779,7 +785,16 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     let outs := ((sortsOut.lookup s).map (·.2)).getD []
     (s, tps, ctors.map fun (c, ps) => (c, ps, ps.zipIdx.map fun (p, i) => match p with
       | .Param x T => .Param x (encField N T (((outs.lookup c).bind (·[i]?)).map paramTy))))
-  let (elems, calls) := (datasIn.flatMap fieldPreds ++ pairs.map (·.1)).foldl
+  let predsIn (par : Bool) := datasIn.filterMap fun d => match d with
+    | .expr [.atom "declare-datatypes", .expr [.expr [.atom sort, _]], .expr [decl]] => match decl with
+      | .expr (.atom "par" :: .expr tps :: _) => if par then
+          some (tin.id sort, tps.filterMap fun | .atom a => some a | _ => none, fieldPreds d) else none
+      | _ => if par then none else some (tin.id sort, ([] : List String), fieldPreds d)
+    | _ => none
+  let fieldUses := (predsIn true).filterMap fun (s, tps, ps) => if ps.isEmpty then none else
+    some (s, tps, ps.foldl (fun acc p => usesIn { cin with params := tps ++ cin.params } I withBags p acc)
+      ([], []))
+  let (elems, calls) := ((predsIn false).flatMap (·.2.2) ++ pairs.map (·.1)).foldl
     (fun acc i => usesIn cin I withBags i acc)
     (addTys (addTys (used.map .TypeParameter) (elemsOf I (vars.map (·.2))))
       (vars.flatMap fun x => rangesOf withBags x.2), [])
@@ -795,7 +810,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let funs := funs.map fun f => { f with
     body := prop id (f.params.zip f.sorts) f.body
     body' := prop (encTy N) (f.params.zip f.sorts) f.body' }
-  { names := N, datas := datas, inner := I, sorts := sortsIn, sortsEnc := sortsEnc, funs := funs
+  { names := N, datas := datas, inner := I, sorts := sortsIn, sortsEnc := sortsEnc, fieldUses := fieldUses, funs := funs
     unints := unints, invs := invs.map fun (s, f, _) => (s, f.name)
     merge := merge, extEq := extEq, vars := vars
     constraints := pairs.map fun (i, e) =>
@@ -827,15 +842,25 @@ def instsOf (R : Read) (ok : Ty → Bool) : List Inst × List Ty × List (Id × 
   let start := (R.funs.filter (·.tparams.isEmpty)).map fun f => (f, ([] : List Ty))
   let closed := R.datas.foldl (fun l d => d.ctors.foldl (fun l (_, fs) => fs.foldl (fun l (_, T) =>
     addTys l ((elemsOf R.inner [T]).filter (!mentions d.tparams ·))) l) l) R.elems
-  go 400 (start ++ (R.calls ++ invsAt closed).flatMap at_) [] (closed.filter ok) (R.calls.filter uninterpreted)
+  let closed := addTys closed (usesAt closed).1
+  go 400 (start ++ (R.calls ++ (usesAt closed).2).flatMap at_) [] (closed.filter ok) (R.calls.filter uninterpreted)
 where
   uninterpreted (c : Id × List Ty) : Bool := R.unints.any (·.1 == c.1)
   at_ (c : Id × List Ty) : List (ReadFun × List Ty) :=
     if c.2.isEmpty then [] else (R.funs.filter (·.name == c.1)).map fun f => (f, c.2)
-  /-- The calls of the invariants of the datatypes in the types. -/
-  invsAt (Ts : List Ty) : List (Id × List Ty) := (Ts.flatMap partsTy).filterMap fun
-    | .ADTType s args => (R.invs.lookup s).map (·, args)
-    | _ => none
+  /-- The types of elements of bags and the calls in the predicates of the types of the fields of the
+  datatypes in the types, with the calls of their invariants. -/
+  usesAt (Ts : List Ty) : List Ty × List (Id × List Ty) :=
+    let uses : List (List Ty × List (Id × List Ty)) := (Ts.flatMap partsTy).map fun
+      | .ADTType s args =>
+        let inv := ((R.invs.lookup s).map (·, args)).toList
+        match R.fieldUses.lookup s with
+        | some (tps, es, cs) =>
+          let σ := substTy (tps.zip args)
+          (es.map (erase <| σ ·), inv ++ cs.map fun ((g, us) : Id × List Ty) => (g, us.map σ))
+        | none => ([], inv)
+      | _ => ([], [])
+    (uses.flatMap (·.1), uses.flatMap (·.2))
   go : Nat → List (ReadFun × List Ty) → List Inst → List Ty → List (Id × List Ty) →
       List Inst × List Ty × List (Id × List Ty)
     | 0, _, done, elems, us => (done, elems, us)
@@ -848,8 +873,9 @@ where
         let atElems := tps.all fun t => tyEq (erase t) t && ok t
         let calls := f.calls.map fun (g, us) => (g, us.map (substTy σ))
         let own := (f.elems.map fun T => erase (substTy σ T)).filter ok
+        let own := own ++ (usesAt own).1.filter ok
         -- the parts of the types of elements that are bags have elements too
-        go n (rest ++ (calls ++ invsAt own).flatMap at_) (done ++ [⟨f, tps, atElems⟩])
+        go n (rest ++ (calls ++ (usesAt own).2).flatMap at_) (done ++ [⟨f, tps, atElems⟩])
           (addTys (addTys elems (if atElems then tps else [])) (addTys own (elemsOf R.inner own)))
           (us ++ calls.filter fun c => uninterpreted c && !us.any fun d => d.1 == c.1 && tysEq d.2 c.2)
 
@@ -966,23 +992,29 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
             | none => []
           ranges n (rest ++ fields) (done ++ [T])
       | _ => ranges n rest done
-  -- the predicates of the types of the fields of a sort without type parameters
-  let refsAt (s : Id) : List FieldRef := match sorts.lookup s with
-    | some ([], ctors) => ctors.flatMap fun (c, ps, ps') =>
-      ((ps.zip ps').zip ((ctorKinds S c s [] (.adt s)).getD [])).flatMap fun ((p, p'), k) =>
-        fieldRefs k (paramTy p) (paramTy p')
-    | _ => []
-  let refs := sorts.flatMap fun (s, _, _) => refsAt s
+  -- the predicates of the types of the fields of a sort at type arguments
+  let refsAt : Id × List Ty × Kind → Option SortRefs := fun (s, args, k) => match sorts.lookup s with
+    | some (tps, ctors) =>
+      let rs := ctors.flatMap fun (c, ps, ps') =>
+        ((ps.zip ps').zip ((ctorKinds S c s args k).getD [])).flatMap fun ((p, p'), k) =>
+          fieldRefs k (paramTy p) (paramTy p')
+      if rs.isEmpty then none else
+      let own := addTys (addTys (tps.map .TypeParameter) ((R.fieldUses.lookup s).map (·.2.1)).toList.flatten)
+        (elemsOf R.inner (ctors.flatMap fun (_, ps, _) => ps.map fun p => erase (paramTy p)))
+      let L := (addTys own (elems.filter (!mentions tps ·))).filterMap fun V =>
+        (elems.findIdx? (tyEq (fieldAt tps args V))).map (·, V)
+      some (s, args, tps, L, rs)
+    | _ => none
   let rec okRanges : Nat → List (Id × List Ty × Kind) → List (Id × List Ty × Kind)
     | 0, F => F
     | n + 1, F =>
-      let kept := F.filter (sortCheck N S refs T0 F sorts)
+      let kept := F.filter (sortCheck N S (F.filterMap refsAt) T0 F sorts)
       if kept.length == F.length then F else okRanges n kept
   let F := (ranges 400 (elems.flatMap partsTy) []).filterMap fun
     | .ADTType s args => (E.of closed (.ADTType s args)).map (s, args, ·)
     | _ => none
   let F := okRanges (F.length + 1) F
-  let refs := F.flatMap fun (s, _, _) => refsAt s
+  let refs := F.filterMap refsAt
   let S := { S with elems := (elems.zip E.elems).map fun (T, k) => (k, flatElem T k, match T with
     | .TypeParameter _ => true
     | _ => (pureCheck S [] T && noBag N T) || elemOfCheck N S T0 F 1000 T k) }
@@ -1083,7 +1115,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let checked := S.preds.filter (predOk N (S.low low lowAt) E)
   let S := { S with preds := if S.elems.all (foCheck S ·.1) then checked else [] }
   let bad := F.filter fun r => !invOk N (S.bare bare bareAt) Te E r ||
-    !(refsAt r.1).all (refOk N (S.bare bare bareAt) Te E)
+    !(refsAt r).all (refOk N (S.bare bare bareAt) Te E)
   (gate
     { names := N, sig := S, kinds := E, ranges := F, refs := refs, low := low, lowAt := lowAt
       bare := bare, bareAt := bareAt

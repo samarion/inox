@@ -23,14 +23,8 @@ variable {O : Oracle} {Q : Program}
 
 /-! ## Type parameters that resolve alike -/
 
-/-- Each type parameter is bound in both lists or in none, to types that resolve alike. -/
-def TyAlike (O : Oracle) (e1 e2 : List TypeBinding) : Prop :=
-  ∀ x, (lookup_type e1 x = none ∧ lookup_type e2 x = none) ∨
-    ∃ y t u y' t' u', lookup_type e1 x = some (.TypeBinding y t u) ∧
-      lookup_type e2 x = some (.TypeBinding y' t' u') ∧ O.resolve u t = O.resolve u' t'
-
 mutual
-theorem TyAlike.resolve (hO : O.Sound) {e1 e2 : List TypeBinding} (h : TyAlike O e1 e2) :
+theorem _root_.Inox.Local.TyAlike.resolve (hO : O.Sound) {e1 e2 : List TypeBinding} (h : TyAlike O e1 e2) :
     ∀ T : Ty, O.resolve e1 T = O.resolve e2 T
   | .TypeParameter x => by
     rw [hO.resolve e1, hO.resolve e2]
@@ -51,12 +45,12 @@ theorem TyAlike.resolve (hO : O.Sound) {e1 e2 : List TypeBinding} (h : TyAlike O
     rw [hO.resolve e1, hO.resolve e2]; simp only [h.resolve_params hO ps, h.resolve hO t]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
   | .FPType _ _ | .RoundingModeType | .PropType => by rw [hO.resolve e1, hO.resolve e2]
-theorem TyAlike.resolve_all (hO : O.Sound) {e1 e2 : List TypeBinding} (h : TyAlike O e1 e2) :
+theorem _root_.Inox.Local.TyAlike.resolve_all (hO : O.Sound) {e1 e2 : List TypeBinding} (h : TyAlike O e1 e2) :
     ∀ ts : List Ty, O.resolve_all e1 ts = O.resolve_all e2 ts
   | [] => by rw [hO.resolve_all e1, hO.resolve_all e2]
   | t :: ts => by
     rw [hO.resolve_all e1, hO.resolve_all e2]; simp only [h.resolve hO t, h.resolve_all hO ts]
-theorem TyAlike.resolve_params (hO : O.Sound) {e1 e2 : List TypeBinding} (h : TyAlike O e1 e2) :
+theorem _root_.Inox.Local.TyAlike.resolve_params (hO : O.Sound) {e1 e2 : List TypeBinding} (h : TyAlike O e1 e2) :
     ∀ ps : List Param, O.resolve_params e1 ps = O.resolve_params e2 ps
   | [] => by rw [hO.resolve_params e1, hO.resolve_params e2]
   | .Param x t :: ps => by
@@ -65,7 +59,7 @@ theorem TyAlike.resolve_params (hO : O.Sound) {e1 e2 : List TypeBinding} (h : Ty
 end
 
 /-- Type arguments that resolve alike bind type parameters alike. -/
-theorem TyAlike.bind (hO : O.Sound) {e1 e2 : List TypeBinding} : ∀ (ps : List Id) (ts1 ts2 : List Ty),
+theorem tyAlike_bind (hO : O.Sound) {e1 e2 : List TypeBinding} : ∀ (ps : List Id) (ts1 ts2 : List Ty),
     O.resolve_all e1 ts1 = O.resolve_all e2 ts2 →
       TyAlike O (bind_types ps ts1 e1) (bind_types ps ts2 e2)
   | [], _, _, _ => fun x => .inl (by simp [bind_types, lookup_type])
@@ -79,7 +73,7 @@ theorem TyAlike.bind (hO : O.Sound) {e1 e2 : List TypeBinding} : ∀ (ps : List 
     simp only [bind_types, lookup_type]
     split
     · exact .inr ⟨_, _, _, _, _, _, rfl, rfl, h.1⟩
-    · exact TyAlike.bind hO ps ts1 ts2 h.2 x
+    · exact tyAlike_bind hO ps ts1 ts2 h.2 x
 
 /-! ## Expressions without lambdas and quantifiers -/
 
@@ -310,7 +304,7 @@ theorem calls_alike (hO : O.Sound) {qa : Question → Bool} {F C : Id → Bool} 
       split
       · next hl =>
         split
-        · exact eval_tys hO ih hC (.bind hO _ ts1 ts2 h) _ _ (hB f hf _ _ _ _ _ _ hl)
+        · exact eval_tys hO ih hC (tyAlike_bind hO _ ts1 ts2 h) _ _ (hB f hf _ _ _ _ _ _ hl)
         · rfl
         · rfl
       · rfl
@@ -323,6 +317,14 @@ theorem invMoves (hO : O.Sound) {F C : Id → Bool} (hC : InvsOf F C Q) (hB : Bo
   simp only [Oracle.rhsWith, decide_eq_decide]
   exact exists_congr fun n => by
     rw [calls_alike (qa := qa) hO hC hB n.toNat n (by omega) g hg ts1 ts2 t1 t2 h [v]]
+
+/-- The truth of an expression of `tyFree` depends only on what the type parameters resolve to. -/
+theorem holdsMove (hO : O.Sound) {F C : Id → Bool} (hC : InvsOf F C Q) (hB : BodiesFree F C Q) {p : Expr}
+    (hp : tyFree F C p = true) : HoldsMove O Q p := by
+  intro e1 e2 h w qa
+  simp only [Oracle.rhsWith, decide_eq_decide]
+  exact exists_congr fun n => by
+    rw [eval_tys hO (calls_alike (qa := qa) hO hC hB n.toNat n (by omega)) hC h p w hp]
 
 /-- The names among `F` of the functions of the program whose bodies are of `tyFree`, removing the others
 until none is removed. The constructors are those of sorts without an invariant or with one of these. -/
@@ -346,23 +348,48 @@ where
       | _ => true
     | _ => true
 
-theorem freeFuns_sound (hO : O.Sound) {g : Id} : ∀ (n : Nat) (F : List Id),
-    (freeFuns Q n F).contains g = true → InvMoves O Q g
-  | 0, _, h => by simp [freeFuns] at h
-  | n + 1, F, h => by
-    simp only [freeFuns] at h
-    split at h
-    · next hl =>
-      have hall : ∀ f ∈ F, freeFuns.free Q F f = true :=
-        List.length_filter_eq_length_iff.1 (beq_iff_eq.1 hl)
-      cases Q with
-      | Program fs cs ss is eq ft =>
-      refine invMoves hO (F := F.contains) (C := freeFuns.ctorFree F cs ss) ?_ ?_ h
-      · intro c hc c' s fs' s' tps g' eq' h1 h2
-        simpa only [freeFuns.ctorFree, h1, h2] using hc
-      · intro f hf f' tps ps pts r body h1
-        have := hall f (List.contains_iff_mem.1 hf)
-        simpa only [freeFuns.free, h1] using this
-    · exact freeFuns_sound hO n _ h
+/-- Whether an expression is of `tyFree`, with the functions of `freeFuns`. -/
+def freeCheck (Q : Program) (p : Expr) : Bool :=
+  match Q with
+  | .Program fs cs ss _ _ _ =>
+    let F := freeFuns Q (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
+    tyFree F.contains (freeFuns.ctorFree F cs ss) p
+
+theorem freeFuns_ok : ∀ (n : Nat) (F : List Id), freeFuns Q n F = [] ∨
+    ∀ f ∈ freeFuns Q n F, freeFuns.free Q (freeFuns Q n F) f = true
+  | 0, _ => .inl rfl
+  | n + 1, F => by
+    rw [freeFuns]
+    split
+    · next hl => exact .inr (List.length_filter_eq_length_iff.1 (beq_iff_eq.1 hl))
+    · exact freeFuns_ok n _
+
+theorem freeFuns_free (n : Nat) (F : List Id) : match Q with
+    | .Program _ cs ss _ _ _ => InvsOf (freeFuns Q n F).contains (freeFuns.ctorFree (freeFuns Q n F) cs ss) Q ∧
+      BodiesFree (freeFuns Q n F).contains (freeFuns.ctorFree (freeFuns Q n F) cs ss) Q := by
+  have hall : ∀ f ∈ freeFuns Q n F, freeFuns.free Q (freeFuns Q n F) f = true :=
+    (freeFuns_ok n F).elim (fun h => by simp [h]) id
+  generalize freeFuns Q n F = F at hall ⊢
+  cases Q with
+  | Program fs cs ss is eq ft =>
+  refine ⟨?_, ?_⟩
+  · intro c hc c' s fs' s' tps g' eq' h1 h2
+    simpa only [freeFuns.ctorFree, h1, h2] using hc
+  · intro f hf f' tps ps pts r body h1
+    have := hall f (List.contains_iff_mem.1 hf)
+    simpa only [freeFuns.free, h1] using this
+
+theorem freeFuns_sound (hO : O.Sound) {g : Id} (n : Nat) (F : List Id)
+    (h : (freeFuns Q n F).contains g = true) : InvMoves O Q g := by
+  have hF := freeFuns_free (Q := Q) n F
+  cases Q
+  exact invMoves hO hF.1 hF.2 h
+
+theorem freeCheck_sound (hO : O.Sound) {p : Expr} (h : freeCheck Q p = true) : HoldsMove O Q p := by
+  cases Q with
+  | Program fs cs ss is eq ft =>
+  have hF := freeFuns_free (Q := .Program fs cs ss is eq ft) (fs.length + 1)
+    (fs.map fun | .FunDef f _ _ _ _ _ => f)
+  exact holdsMove hO hF.1 hF.2 h
 
 end Inox.TypeFree

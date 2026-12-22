@@ -387,24 +387,6 @@ theorem FieldsEnc.mono {N : Names} {pred pred' : Kind → Id → Expr → Expr �
   | nil => exact .nil
   | cons h hf _ ih => exact .cons (h.mono (hp _)) hf ih
 
-/-- The fields that no predicate refines are of `field`, and those of the encoding are their encodings. -/
-theorem FieldsEnc.field {N : Names} {pred : Kind → Id → Expr → Expr → Prop} {field : Ty → Kind → Prop}
-    {tps : List Id} {args : List Ty} {ps ps' : List Param} {ks : List Kind}
-    (h : FieldsEnc N pred field tps args ps ps' ks) (hp : ∀ k x p p', ¬ pred k x p p') :
-    (∀ p ∈ ps, ∃ k, field (fieldAt tps args (paramTy p)) k) ∧
-      ∀ p' ∈ ps', ∃ T k, paramTy p' = encTy N T ∧ field (fieldAt tps args T) k := by
-  induction h with
-  | nil => simp
-  | cons h hf _ ih =>
-    cases h with
-    | base _ =>
-      refine ⟨fun p hm => ?_, fun p hm => ?_⟩ <;> rcases List.mem_cons.1 hm with rfl | hm
-      · exact ⟨_, hf⟩
-      · exact ih.1 p hm
-      · exact ⟨_, _, rfl, hf⟩
-      · exact ih.2 p hm
-    | refine _ hx => exact (hp _ _ _ _ hx).elim
-
 /-- The sort `s` at the type arguments `args`, whose values are of the kind `k`, is defined by the
 program `P` as the encoding of the one of the program `Ps`, with the same invariant (`Sig.invs`), if any,
 and the types and kinds of its fields are of `field`, or refine such types by predicates of `pred`. -/

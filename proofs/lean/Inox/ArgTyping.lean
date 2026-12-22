@@ -65,15 +65,46 @@ def InvMoves (O : Oracle) (P : Program) (f : Id) : Prop :=
   ∀ t1 t2 ts1 ts2, O.resolve_all t1 ts1 = O.resolve_all t2 ts2 → ∀ v qa,
     O.rhsWith qa (.invariant_holds P f ts1 t1 v) = O.rhsWith qa (.invariant_holds P f ts2 t2 v)
 
+/-- Each type parameter is bound in both lists or in none, to types that resolve alike. -/
+def TyAlike (O : Oracle) (e1 e2 : List TypeBinding) : Prop :=
+  ∀ x, (lookup_type e1 x = none ∧ lookup_type e2 x = none) ∨
+    ∃ y t u y' t' u', lookup_type e1 x = some (.TypeBinding y t u) ∧
+      lookup_type e2 x = some (.TypeBinding y' t' u') ∧ O.resolve u t = O.resolve u' t'
+
+/-- The truth of the predicate `p` depends only on what the type parameters resolve to. -/
+def HoldsMove (O : Oracle) (P : Program) (p : Expr) : Prop :=
+  ∀ e1 e2, TyAlike O e1 e2 → ∀ w qa,
+    O.rhsWith qa (.holds P (.Env e1 w) p) = O.rhsWith qa (.holds P (.Env e2 w) p)
+
+/-- The type is plain, or refines a plain type by predicates whose truth depends only on what the type
+parameters resolve to. -/
+inductive FieldPlain (O : Oracle) (P : Program) (ok : Id → Bool) : Ty → Prop where
+  | plain {T : Ty} (h : plainTy ok (fun _ => true) T = true) : FieldPlain O P ok T
+  | refine {x : Id} {T : Ty} {p : Expr} (h : FieldPlain O P ok T) (hp : HoldsMove O P p) :
+      FieldPlain O P ok (.RefinementType x T p)
+
+/-- `FieldPlain` of the type of each parameter. -/
+def FieldsPlain (O : Oracle) (P : Program) (ok : Id → Bool) : List Param → Prop
+  | [] => True
+  | .Param _ T :: ps => FieldPlain O P ok T ∧ FieldsPlain O P ok ps
+
+theorem fieldsPlain_of_plainPs {O : Oracle} {P : Program} {ok : Id → Bool} : ∀ {ps : List Param},
+    plainPs ok ps = true → FieldsPlain O P ok ps
+  | [], _ => trivial
+  | .Param _ _ :: _, h => by
+    simp only [plainPs, Bool.and_eq_true] at h
+    exact ⟨.plain h.1, fieldsPlain_of_plainPs h.2⟩
+
 /-- The sorts of `ok` have no invariant, or one whose truth depends only on what the type arguments resolve
-to, and the fields of their constructors are of plain types of sorts of `ok`. -/
+to, and the fields of their constructors are of plain types of sorts of `ok`, which may be refined
+(`FieldPlain`). -/
 def PlainSorts (O : Oracle) (P : Program) (ok : Id → Bool) : Prop :=
   match P with
   | .Program _ cs ss _ _ _ =>
     (∀ s s0 tparams inv eq, ok s = true → lookup_sort ss s = .Ok (.Sort s0 tparams inv eq) →
       ∀ f, inv = some f → InvMoves O P f) ∧
     ∀ c c' s fields, ok s = true → lookup_ctor cs c = .Ok (.Constructor c' s fields) →
-      plainPs ok fields = true
+      FieldsPlain O P ok fields
 
 /-! ## Related types -/
 
@@ -213,6 +244,11 @@ theorem tss_resolve {ok : Id → Bool} : ∀ {e1 e2 : List TypeBinding} {w1 w2 :
     rw [hO.resolve_all e1, hO.resolve_all e2]; simp only [ts_resolve h, tss_resolve hs]
 end
 
+/-- Environments that bind related types bind types that resolve alike. -/
+theorem ES.alike {ok : Id → Bool} {e1 e2 : List TypeBinding} (h : ES ok e1 e2) : TyAlike O e1 e2 :=
+  fun x => (h x).imp id fun ⟨y, t, u, y', t', u', h1, h2, h3⟩ =>
+    ⟨y, t, u, y', t', u', h1, h2, ts_resolve hO h3⟩
+
 end
 
 /-! ## Questions at related types -/
@@ -235,11 +271,17 @@ inductive SRel (O : Oracle) (ok : Id → Bool) (P : Program) : Question → Ques
       {K1 K2 V1 V2 : Ty} (hk : TS ok e1 w1 K1 e2 w2 K2) (hv : TS ok e1 w1 V1 e2 w2 V2) :
       SRel O ok P (.map_has_type P (.Env e1 w1) xs K1 V1) (.map_has_type P (.Env e2 w2) xs K2 V2)
   | params {e1 e2 : List TypeBinding} {w : List Binding} {vs : List Value} {ps : List Param}
-      (hE : ES ok e1 e2) (hp : plainPs ok ps = true) :
+      (hE : ES ok e1 e2) (hp : FieldsPlain O P ok ps) :
       SRel O ok P (.params_have_types P (.Env e1 w) vs ps) (.params_have_types P (.Env e2 w) vs ps)
   | inv {f : Id} {t1 t2 : List TypeBinding} {ts1 ts2 : List Ty} {v : Value}
       (h : ∀ qa, O.rhsWith qa (.invariant_holds P f ts1 t1 v) = O.rhsWith qa (.invariant_holds P f ts2 t2 v)) :
       SRel O ok P (.invariant_holds P f ts1 t1 v) (.invariant_holds P f ts2 t2 v)
+  | field {e1 e2 : List TypeBinding} {w : List Binding} {v : Value} {T : Ty} (hE : ES ok e1 e2)
+      (hT : FieldPlain O P ok T) :
+      SRel O ok P (.has_type P (.Env e1 w) v T) (.has_type P (.Env e2 w) v T)
+  | holds {env1 env2 : Env} {p : Expr}
+      (h : ∀ qa, O.rhsWith qa (.holds P env1 p) = O.rhsWith qa (.holds P env2 p)) :
+      SRel O ok P (.holds P env1 p) (.holds P env2 p)
 
 /-- The same question, or questions at related types. -/
 def ARel (O : Oracle) (ok : Id → Bool) (P : Program) (q q' : Question) : Prop := q' = q ∨ SRel O ok P q q'
@@ -497,14 +539,22 @@ theorem rel_comm_args {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Progra
       | nil => exact .inl fun qa => ⟨id, arel_id, by simp [Oracle.rhsWith]⟩
       | cons p ps =>
         obtain ⟨x, F⟩ := p
-        simp only [plainPs, Bool.and_eq_true] at hp
         refine .inl fun qa => ⟨upd (.has_type P (.Env e1 w) v F) (.has_type P (.Env e2 w) v F)
           (upd (.params_have_types P (.Env e1 (.Binding x v :: w)) vs ps)
             (.params_have_types P (.Env e2 (.Binding x v :: w)) vs ps) id),
-          upd_rel (.inr (.has_type (ts_plain hE w w hp.1)))
+          upd_rel (.inr (.field hE hp.1))
             (upd_rel (.inr (.params hE hp.2)) arel_id), ?_⟩
         simp [Oracle.rhsWith, upd, env_bind]
   | inv h => exact .inl fun qa => ⟨id, arel_id, (h qa).symm⟩
+  | holds h => exact .inl fun qa => ⟨id, arel_id, (h qa).symm⟩
+  | @field e1 e2 w v T hE hT =>
+    cases hT with
+    | plain h => exact .inl (has_type_comm hO hP v (ts_plain hE w w h))
+    | @refine x T p hT hp =>
+      refine .inl fun qa => ⟨upd (.has_type P (.Env e1 w) v T) (.has_type P (.Env e2 w) v T)
+        (upd (.holds P (.Env e1 (.Binding x v :: w)) p) (.holds P (.Env e2 (.Binding x v :: w)) p) id),
+        upd_rel (.inr (.field hE hT)) (upd_rel (.inr (.holds (hp e1 e2 (hE.alike hO) _))) arel_id), ?_⟩
+      simp [Oracle.rhsWith, upd, env_bind]
 
 /-- A typing at a type is determined as the typing at a related type. -/
 theorem det_has_type_ts {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Program}
@@ -521,9 +571,11 @@ theorem arel_not_ext {O : Oracle} {ok : Id → Bool} {P : Program} {r r' : Quest
   · exact hx
   · cases h <;> simp [Question.IsExt]
 
-/-- The definitions of the questions of `SRel` but invariants consult the answers positively. -/
+/-- The definitions of the questions of `SRel` but invariants and predicates consult the answers
+positively. -/
 theorem srel_mono {ok : Id → Bool} {P : Program} {O : Oracle} {q q' : Question}
     (h : SRel O ok P q q') (hq : ∀ f ts t1 v, q ≠ .invariant_holds P f ts t1 v)
+    (hp : ∀ env p, q ≠ .holds P env p)
     {qa qa' : Question → Bool} (hm : ∀ r, ¬r.IsExt → qa r = true → qa' r = true)
     (h1 : O.rhsWith qa q = true) : O.rhsWith qa' q = true := by
   cases h with
@@ -536,6 +588,8 @@ theorem srel_mono {ok : Id → Bool} {P : Program} {O : Oracle} {q q' : Question
   | map_has_type =>
     exact Oracle.rhs_list_mono hm (.inr (.inr (.inr (.inr ⟨_, _, _, _, _, rfl⟩)))) h1
   | inv => exact absurd rfl (hq _ _ _ _)
+  | field => exact Oracle.rhs_has_type_mono hm h1
+  | holds => exact absurd rfl (hp _ _)
 
 /-- `det_has_type_ts` for an oracle that answers equivalent questions alike: a question related
 to one equivalent to a question determined `true` is determined `true`, by answers that respect
@@ -583,11 +637,16 @@ theorem detC_arel {O : Oracle} (hO : O.Sound) {P' : Program} (hT : O.TypingWF P'
     | inv h => exact hd1.of_rhs fun qa => (h qa).symm
   have hinv' : ∀ f ts t1 v, q1 ≠ .invariant_holds P f ts t1 v :=
     fun f ts t1 v he => hinv ⟨f, ts, t1, v, he⟩
+  by_cases hpred : ∃ env p, q1 = .holds P env p
+  · obtain ⟨env, p, rfl⟩ := hpred
+    cases hs1 with
+    | holds h => exact hd1.of_rhs fun qa => (h qa).symm
+  have hpred' : ∀ env p, q1 ≠ .holds P env p := fun env p he => hpred ⟨env, p, he⟩
   rcases rel_comm_args hO hP q1 q' (.inr hs1) with hc | ⟨r, hr, hrq⟩
   · refine hT.det_of_rhs hO fun qa hqa => ?_
     obtain ⟨g, hg, e⟩ := hc qa
     rw [e]
-    exact srel_mono hs1 hinv' (fun r hx hr =>
+    exact srel_mono hs1 hinv' hpred' (fun r hx hr =>
       hqa (g r) (hT.detC _ _ (ih r (g r) hr (hg r))) (arel_not_ext (hg r) hx)) h1
   · rw [hr] at h1
     exact ih r q' h1 hrq
@@ -634,7 +693,7 @@ theorem plainSorts_of_check {O : Oracle} {P : Program} {S : List Id} (h : plainS
     exact nofun
   · have := h.2 _ (ctor_of_lookup hl)
     simp only [hs, Bool.not_true, Bool.false_or] at this
-    exact this
+    exact fieldsPlain_of_plainPs this
 
 /-! ## Fields at type arguments -/
 
