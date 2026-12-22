@@ -11,7 +11,6 @@ import Inox.Joined.ForallData
 import Inox.Joined.ForallRef
 import Inox.Lowered.ConjunctsSound
 import Inox.Lowered.SplitSound
-import Inox.Lowered.IntendedClasses
 import Inox.Joined.InvLow
 import Inox.Joined.Held
 import Inox.Joined.Mk
