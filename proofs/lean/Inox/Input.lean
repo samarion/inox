@@ -682,19 +682,26 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     let (elems, calls) := usesIn f.ctx I withBags body (elemsOf I (ret :: sorts), [])
     pure ⟨f.name, f.tparams, f.params, sorts, ret, e, e', elems, calls, lamsIn f.ctx body,
       quantsIn f.ctx cout body body'⟩
-  -- the invariants of the datatypes, by the names of their functions after the encoders
+  -- the invariants of the datatypes, whose functions are those that the certificate names, by the sort,
+  -- or that the encoded program defines with the same body, or else named after the sort
   let invNames : List (String × String) := (sectionOf certificate "lowering").flatMap fun
     | .expr (.atom "invariants" :: rows) => rows.filterMap fun
       | .expr [.atom sort, .atom g] => some (sort, g)
       | _ => none
     | _ => []
-  -- their functions, of one parameter of the sort, read on both sides
-  let invFuns := definitions.filterMap fun
-    | .expr [.atom "datatype-invariant", .atom p, .atom sort, body] => do
-      let g ← invNames.lookup sort
-      let c : Ctx := { cin with table := { tin with sorts := (p, .atom sort) :: tin.sorts } }
-      readFun ⟨tout.id g, [], [p], body, c, [.atom sort], .atom "Bool"⟩ (← bodies.lookup g)
-    | _ => none
+  let encoded := sectionOf certificate "source-definitions"
+  let invsOut : List (String × Fun) := invsOf cout encoded
+  let funsOut : List Fun := funsOf cout encoded
+  let invs : List (Id × Fun × Option Fun) := (invsOf cin definitions).map fun ((sort, f) : String × Fun) =>
+    let out : Option Fun := (invsOut.find? fun (a, _) => tout.id a == tin.id sort).map (·.2)
+    let g := match invNames.lookup sort with
+      | some g => tout.id g
+      | none => match out.bind fun f' => funsOut.find? fun h =>
+          h.body == f'.body && h.params == f'.params && h.sorts == f'.sorts with
+        | some h => h.name
+        | none => tin.id sort ++ "$inv"
+    (tin.id sort, { f with name := g }, out)
+  let invFuns := invs.filterMap fun (_, f, out) => out.bind fun f' => readFun f f'.body
   let funs := invFuns ++ (funsOf cin definitions).filterMap fun f => do
     let (a, _, _) ← tin.rows.find? fun (_, k, ds) => k == "function" && ds.head? == some f.name
     readFun f (← bodies.lookup a)
@@ -716,7 +723,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     body := prop id (f.params.zip f.sorts) f.body
     body' := prop (encTy N) (f.params.zip f.sorts) f.body' }
   { names := N, datas := datas, inner := I, sorts := sortsOf cin definitions, funs := funs
-    unints := unints, invs := invNames.map fun (s, g) => (tin.id s, tout.id g)
+    unints := unints, invs := invs.map fun (s, f, _) => (s, f.name)
     merge := merge, extEq := extEq, vars := vars
     constraints := pairs.map fun (i, e) =>
       match readExpr cin 1000 i, readExpr cout 1000 e with
@@ -885,7 +892,9 @@ def coversAt (R : Read) (cmp : Bool) (top : Ty) : Coverage :=
     let f := i.fn
     let σ := f.tparams.zip i.tps
     let is ← if i.atElems then i.tps.mapM index else some []
-    let types := addTys (if i.atElems then f.tparams.map .TypeParameter else []) f.elems
+    -- the types of elements in its body, which may read some from the fields of a value
+    let types := addTys (addTys (if i.atElems then f.tparams.map .TypeParameter else []) f.elems)
+      (elems.filter (!mentions f.tparams ·))
     let scope : Scope := ⟨types.filterMap fun T => (index (substTy σ T)).map (·, T),
       if i.atElems then [] else
         (f.tparams.zip i.tps).filterMap fun (a, T) => (E.of closed T).map (.TypeParameter a, ·)⟩
