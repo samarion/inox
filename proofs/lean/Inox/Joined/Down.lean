@@ -947,7 +947,7 @@ theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
         obtain ⟨v, hx, hv⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 _ hT
         rcases hv with hv | hv
         · exact var_typing_holds hO hTW hBI hIH hx (hasNA_has (by simp) (by simp [isArrow]) hv.2.1) hs
-        · simp [FunPlain] at hv
+        · simp [FunPlain, isArrow] at hv
       · simp at he
     · simp at he
   split at he
@@ -964,7 +964,7 @@ theorem typings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
           rcases hv with hv | hv
           · exact typing_holds hO hTW hBI hIH hx (hasNA_has (by simp) (by simp [isArrow]) hv.2.1) hs hc
               hU hs'
-          · simp [FunPlain] at hv
+          · simp [FunPlain, isArrow] at hv
         · cases he
       · cases he
     · simp at he
@@ -2436,7 +2436,7 @@ theorem typed_of_sm {O : Oracle} {R : InputRead} {T : Ty} {v : Value} {τ : List
     (hT : (smKind τ ds T).isSome = true) : OfTy R.ctors R.sorts T v := by
   rcases h with h | h
   · exact h.1
-  · cases T <;> simp_all [smKind, FunPlain]
+  · cases T <;> simp_all [smKind, FunPlain, isArrow]
 
 theorem typed_of_not_fun {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
@@ -2444,7 +2444,7 @@ theorem typed_of_not_fun {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     OfTy R.ctors R.sorts T v := by
   rcases h with h | h
   · exact h.1
-  · cases T <;> simp_all [isPrimTy, isDataTy, FunPlain]
+  · cases T <;> simp_all [isPrimTy, isDataTy, FunPlain, isArrow]
 
 theorem funTyped_of {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
@@ -2464,7 +2464,7 @@ theorem typed_of_not_fun' {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     OfTy R.ctors R.sorts T v := by
   rcases h with h | h
   · exact h.1
-  · cases T <;> simp_all [isPrimTy, isDataTy, isTupTy, isConvTy, FunPlain]
+  · cases T <;> simp_all [isPrimTy, isDataTy, isTupTy, isConvTy, FunPlain, isArrow]
 
 theorem bpf_of_prim' {T : Ty} (h : (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true) :
     bagPropFree T = true := by

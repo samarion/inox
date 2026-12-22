@@ -902,11 +902,9 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
       | some n => rw [hl] at hn; cases hn rfl
     · cases hq
 
-/-- The types of parameters and of the result of a type of function values that `wg` applies:
-parameters of `argFnOk` and a result of `resTyOk` that is no function value. -/
-def wgOk (R : InputRead) (Ts : List Ty) (U : Ty) : Bool :=
-  Ts.all (argFnOk R.ctors R.sorts) && resTyOk R.ctors R.sorts U && !R.total &&
-    match U with
+/-- The results of the function values that `wg` applies: no function values. -/
+def wgOk (R : InputRead) (U : Ty) : Bool :=
+  !R.total && match U with
     | .FunctionType _ _ => false
     | _ => true
 
@@ -916,18 +914,17 @@ closure that they apply (`.code`). -/
 def Link.wg (L : Link) (R : InputRead) : List (Ty × Id) :=
   L.wa.filterMap fun (g, _) => match L.appTy R g with
     | some (.FunctionType Ts U) =>
-      if wgOk R Ts U then
+      if wgOk R U then
         some (erase (.FunctionType Ts U), g)
       else none
     | _ => none
 
 /-- The function that `wg` gives the function values of a type is a function of `wa` that
-applies function values of a type with the same erasure, of parameters of `argFnOk` and of a
-result of `resTyOk` that is no function value. -/
+applies function values of a type with the same erasure, of a result that is no function
+value. -/
 theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     (hf : fnTyGraph (L.wg R) T = some h) :
     ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
-      (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) ∧ resTyOk R.ctors R.sorts U = true ∧
       (∀ As W, U ≠ .FunctionType As W) ∧ R.total = false ∧ ∃ T0, (h, T0) ∈ L.wa := by
   unfold fnTyGraph at hf
   obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
@@ -937,12 +934,12 @@ theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
   simp only at hq ⊢
   split at hq
   · next Ts U hT =>
-    by_cases hc : wgOk R Ts U = true
+    by_cases hc : wgOk R U = true
     · simp only [hc, ite_true, Option.some.injEq, Prod.mk.injEq] at hq
       obtain ⟨rfl, rfl⟩ := hq
-      simp only [wgOk, Bool.and_eq_true, List.all_eq_true] at hc
-      obtain ⟨⟨⟨hTs, hU⟩, hP⟩, hF⟩ := hc
-      refine ⟨Ts, U, hT, he, hTs, hU, ?_, by simpa using hP, T1, hg⟩
+      simp only [wgOk, Bool.and_eq_true] at hc
+      obtain ⟨hP, hF⟩ := hc
+      refine ⟨Ts, U, hT, he, ?_, by simpa using hP, T1, hg⟩
       rintro As W rfl; simp at hF
     · simp [hc] at hq
   · cases hq
@@ -1469,12 +1466,10 @@ end
 
 /-- Whether the function `g` applies, as codes, the function values of a type with the erasure of
 `T`: no graph of a typed function variable (`fnT`), applying function values (`appTy`) of a type
-of function values with the erasure of `T`, whose parameters are of `argFnOk` and whose result is
-of `resTyOk`, where `T` is of `totalFnTy` under total functions. -/
+of function values with the erasure of `T`, where `T` is of `totalFnTy` under total functions. -/
 def Link.codeFor (L : Link) (R : InputRead) (T : Ty) (g : Id) : Bool :=
   (L.fnT.lookup g).isNone && (!R.total || totalFnTy T) && match L.appTy R g with
-    | some (.FunctionType Ts U) => tyEq 100 (erase (.FunctionType Ts U)) (erase T) &&
-      Ts.all (argFnOk R.ctors R.sorts) && resTyOk R.ctors R.sorts U
+    | some (.FunctionType Ts U) => tyEq 100 (erase (.FunctionType Ts U)) (erase T)
     | _ => false
 
 /-- The function that applies the codes of the function values of the type `T` of a component of
@@ -1485,16 +1480,13 @@ def Link.compFn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
 
 theorem compFn_spec {L : Link} {R : InputRead} {T : Ty} {g : Id} (h : L.compFn R T = some g) :
     ∃ Ts U, L.appTy R g = some (.FunctionType Ts U) ∧
-      erase (.FunctionType Ts U) = erase T ∧ (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) ∧
-      resTyOk R.ctors R.sorts U = true ∧ (R.total = true → totalFnTy T = true) := by
+      erase (.FunctionType Ts U) = erase T ∧ (R.total = true → totalFnTy T = true) := by
   have hc := List.find?_some h
   simp only [Link.codeFor, Bool.and_eq_true] at hc
   obtain ⟨⟨-, ht⟩, hc⟩ := hc
   split at hc
   · next Ts U ha =>
-    simp only [Bool.and_eq_true, List.all_eq_true] at hc
-    exact ⟨Ts, U, ha, Inox.Lowered.tyEq_eq _ _ _ hc.1.1, hc.1.2, hc.2,
-      fun h => by simpa [h] using ht⟩
+    exact ⟨Ts, U, ha, Inox.Lowered.tyEq_eq _ _ _ hc, fun h => by simpa [h] using ht⟩
   · cases hc
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
@@ -1844,14 +1836,13 @@ the function `g` of Logos: the results are of the type of function values of `g`
 a function that no equation defines and that the lowering doesn't call otherwise, whose
 parameters are the code of the function value, an integer, and its arguments, and whose result
 is of the type of the result of the function value, as `appCheck` checks. The parameters of the
-curried function value are of `argFnOk`, and its results are function values of `recOk` whose
+curried function value are of `argFnOk`, and its results are function values whose
 arguments are as `appCheck` asks. -/
 def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
   | some (.FunctionType Ts0 (.FunctionType Ts U)), some T' =>
     Ts0.all (argFnOk R.ctors R.sorts) &&
     Ts.all (fun T => argL (L.plainSorts R) (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
-    recOk R.ctors R.sorts (.FunctionType Ts U) &&
     tyEq 100 (.FunctionType Ts U) T' &&
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && L.ψ.all (·.2 != g) &&
     let S := L.plainSorts R

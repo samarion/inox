@@ -168,7 +168,8 @@ theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Ty
     {Ts : List Ty} {U : Ty}
     {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
     (h : FunPlain O R (.FunctionType Ts U) v) : ABase O R.program Ts v := by
-  obtain ⟨-, ⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
+  have hr := fun vs hvs => funPlain_res hO h (xs := vs) hvs
+  obtain ⟨ps, b, e, rfl, hpe⟩ := funPlain_params hO.toSoundRest h
   have hB := intOrBool_base hTs
   refine ⟨hTs, ?_, fun vs hvs a ⟨n, ha⟩ => ?_⟩
   · simp only [ptypes, hpe, erase_all_base hB]
@@ -176,9 +177,8 @@ theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Ty
       have := hTs T hT; cases T <;> simp_all [baseTy, intOrBool]
     have hof := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hib
       (by rw [erase_all_base hB]; exact hvs)
-    have hA := args_of_ofTy (O := O) (R := R) hof (fun T hT => by
-      have := hTs T hT; cases T <;> simp_all [intOrBool, isFnTy])
-    have := (hr vs hA _ hTW.consistentC n a (by rw [apply_with_answer']; exact ha)).1
+    have := (hr vs (args_of_ib hof hib) _ hTW.consistentC n a
+      (by rw [apply_with_answer']; exact ha)).1
     cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;> simp only [baseTy] at this <;>
       cases this <;> trivial
 
@@ -190,16 +190,13 @@ theorem rt_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Typin
     {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
     (h : FunPlain O R (.FunctionType Ts U) v) :
     ∀ vs, O.have_types R.program noEnv vs Ts = true → ∀ a, Has O R.program v vs a → RT U a := by
-  obtain ⟨-, ⟨ps, b, e, rfl, hpe⟩, hr⟩ := h
-  have hB := intOrBool_base hTs
   intro vs hvs a ⟨n, ha⟩
   have hib : ∀ T ∈ Ts, intOrBool (baseTy T) = true := fun T hT => by
     have := hTs T hT; cases T <;> simp_all [baseTy, intOrBool]
   have hof := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hib
-    (by rw [erase_all_base hB]; exact hvs)
-  have hA := args_of_ofTy (O := O) (R := R) hof (fun T hT => by
-    have := hTs T hT; cases T <;> simp_all [intOrBool, isFnTy])
-  have := (hr vs hA _ hTW.consistentC n a (by rw [apply_with_answer']; exact ha)).1
+    (by rw [erase_all_base (intOrBool_base hTs)]; exact hvs)
+  have := (funPlain_res hO h (args_of_ib hof hib) _ hTW.consistentC n a
+    (by rw [apply_with_answer']; exact ha)).1
   cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;> simp only [baseTy] at this <;>
     cases this
   · exact .inl ⟨rfl, _, rfl⟩

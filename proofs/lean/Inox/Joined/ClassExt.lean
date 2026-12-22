@@ -2,7 +2,8 @@
 import Inox.Joined.ClassClo
 import Inox.Joined.ClassLower
 import Inox.Joined.LamTCongr
-import Inox.Joined.LamExtCodes
+import Inox.Joined.IbValues
+import Inox.Joined.PropCodes
 
 /-!
 # Classes of functions of integers and Booleans

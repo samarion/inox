@@ -82,7 +82,9 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     {x : Value} (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
     (hP : R.total = false) (h : FunPlain O R (.FunctionType Ts U) x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
-  obtain ⟨hadm, ⟨ps, b, e, rfl, hpe⟩, happ⟩ := h
+  have hadm := admissible_of_tcv h.2
+  have happ := fun vs hvs => funPlain_res hO h (xs := vs) hvs
+  obtain ⟨ps, b, e, rfl, hpe⟩ := funPlain_params hO.toSoundRest h
   have hadm' : admissible O R.program (O.resolve [] (erase (.FunctionType Ts U)))
       (.ClosureV ps b e) = true := by
     rw [Inox.Bridge.resolve_empty hO, admissible_of_erase (erase_erase _)]; exact hadm
@@ -94,11 +96,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     intro qa hqa vs fuel r ha hv'
     have hxs := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hTs hv'
     have hargs : List.Forall₂ (ArgOf O R) vs Ts :=
-      args_of_ofTy hxs fun T hT => by
-        have := hTs T hT
-        rw [← isFnTy_baseTy]
-        revert this
-        cases baseTy T <;> simp [intOrBool, isFnTy]
+      args_of_ib hxs hTs
     exact has_type_erase_of_ofTy hO hTW hU (happ vs hargs qa hqa fuel r ha).1
   have hib : ∀ T ∈ erase_all Ts, intOrBool T = true := by
     intro T hT

@@ -4979,7 +4979,7 @@ private theorem intended_hasV {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
           · obtain ⟨-, -, -, -, -, hh⟩ := lower_td (fs := fs) hdm hcsh hvo hc1.1
             rw [lowerT_classCodeT]
             exact hh
-          · simp [FunPlain] at hf
+          · simp [FunPlain, isArrow] at hf
           | none =>
           rw [htd] at hc1
           simp only [tdWrap_none]
@@ -5215,7 +5215,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
             simp only [Bool.and_eq_true] at hm
             exact td_typed (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQm hdm hRC hIL
               ho ht hc1.1 hm.2 (lowerT_low _ _ _ _ _ _) _
-          · simp [FunPlain] at hf
+          · simp [FunPlain, isArrow] at hf
           | none =>
           rw [htd] at hc1
           simp only [tdWrap_none]
@@ -5245,7 +5245,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
                   (by cases T' <;> simp [fieldTyOk, isArrow] at hT ⊢) ht)
                 (by rw [show Inox.Semantics.env_types (.Env [] []) = [] from rfl,
                   resolve_nil hO]; exact hT) _ (by first | exact lowerV_low _ _ .UnitType _)
-            · cases T' <;> simp [FunPlain] at hf <;> simp [fieldTyOk] at hT
+            · cases T' <;> simp [FunPlain, isArrow] at hf <;> simp [fieldTyOk] at hT
           · simp only [hft, ite_true]
             rcases hT with ⟨hT, hfc⟩ | hTy
             · rw [fnVal_code hfc]
@@ -5304,7 +5304,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
                 (.ADTType s []) _ (.Env [] []) (.Env [] []) (by omega) htx
                 (by rw [show Inox.Semantics.env_types (.Env [] []) = [] from rfl,
                   resolve_nil hO]; exact (elemData_spec hs).2.2) _ (by first | exact lowerV_low _ _ .UnitType _)
-            · revert hsk hf; cases T' <;> simp [smKind, FunPlain]
+            · revert hsk hf; cases T' <;> simp [smKind, FunPlain, isArrow]
           · simp only [not_fun_of_tup hT, Bool.false_eq_true, ite_false]
             rw [lowerQ_none (smKind_tup hT), lowerIn_none (wrapTy_tup hT), lowerT_classCodeT]
             rcases hv with ⟨ho, ht, -⟩ | hf
@@ -5313,7 +5313,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
                   .NoFunctionEquality) _ _ _ = true
               rw [hLrefs]
               exact lower_tup_typed hO hTW hTQm hdm hRC hIL ho ht hT (by first | exact lowerV_low _ _ .UnitType _)
-            · obtain ⟨_, _, rfl, -⟩ := tupTyOk_tup hT; simp [FunPlain] at hf
+            · obtain ⟨_, _, rfl, -⟩ := tupTyOk_tup hT; simp [FunPlain, isArrow] at hf
           · have hcT := convEq_conv hT
             have hnf : isFunTy T' = false := by
               revert hcT; cases T' <;> simp [isConvTy, isFunTy]
@@ -5326,7 +5326,7 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
                   .NoFunctionEquality) _ _ _ = true
               rw [hLrefs]
               exact conv_typed hO hTQm hdm hRC ho hT
-            · revert hcT hf; cases T' <;> simp [isConvTy, FunPlain]
+            · revert hcT hf; cases T' <;> simp [isConvTy, FunPlain, isArrow]
       | none =>
         rw [hpre] at hc
         cases hA : AW.lookup y with
@@ -5974,7 +5974,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     obtain ⟨hs, -, g', hg', hf⟩ := witFnKind_shape hk
     cases hg'
     obtain ⟨Ts, W, happ, he, hTs, hW, -, hP, -⟩ := fnTyGraph_wg hf
-    exact hCode g0 v ⟨_, happ, funPlain_of_has_type hO hTW hs he hTs hW ht,
+    exact hCode g0 v ⟨_, happ, funPlain_at hO hTW (isArrow_of hs) ht rfl he,
       fun E => by rw [he]; exact has_type_erase_fn hO hTW hs (fun h => by rw [hP] at h; cases h) ht E⟩
   have hW : ∀ e ∈ Link.exs R, ∀ p ∈ witsC O R.program (L.wg R) L.ω (.Env [] bs) e,
       WitL (L.sig R).ctors Inox.Lowered.classCodes (.Env [] bs') p (L.wg R) L.ω

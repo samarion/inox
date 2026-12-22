@@ -315,7 +315,7 @@ theorem erased_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 omit [Bridge.FunTyping] in
 theorem isFnTy_of_funPlain {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : FunPlain O R T v) : isFnTy T = true := by
-  cases T <;> simp_all [FunPlain, isFnTy]
+  cases T <;> simp_all [FunPlain, isArrow, isFnTy]
 
 omit [Bridge.FunTyping] in
 /-- `typed_vars`, with the function values of the erasure of their types in every environment
@@ -455,8 +455,7 @@ theorem fieldFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
   · generalize fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0) = F at hok he ⊢
     cases F with
     | FunctionType Ts U =>
-      simp only [Bool.and_eq_true, List.all_eq_true] at hok
-      exact funPlain_of_has_type hO hTW hs he hok.1 hok.2 h
+      exact funPlain_at hO hTW (isArrow_of hs) h rfl he
     | _ => simp at hok
   · rw [he]
     refine has_type_erase_fn hO hTW hs (fun ht => ?_) h E
@@ -495,7 +494,7 @@ theorem fnPlainAt_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {B : List Binding} {T : Ty} {v : Value}
     (hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W)
     (h : O.has_type R.program (.Env [] B) v T = true) : FnPlainAt O R T v := by
-  refine fun Ts U he hA hU htot => ⟨funPlain_of_has_type hO hTW hT he hA hU h,
+  refine fun Ts U he htot => ⟨funPlain_at hO hTW (isArrow_of hT) h rfl he,
     has_type_erase_isFn hO hTW ?_ htot h⟩
   rcases hT with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
 
@@ -542,9 +541,9 @@ theorem fnPlainAt_plainTy {O : Oracle} (hO : O.Sound) {R : InputRead}
     cases T <;> simp [isFnTy] at hA href <;> simp
   have hp := fnPlainAt_of_has_type hO hTW hT h
   have hc : FnPlainAt O R (plainTy T) v := by
-    refine fun Ts U he hA' hU _ => ?_
+    refine fun Ts U he _ => ?_
     rw [erase_plainTy] at he ⊢
-    exact hp Ts U he hA' hU htot
+    exact hp Ts U he htot
   rcases hT with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;>
     (simp only [plainTy] at hc ⊢; simpa only [CompFn] using hc)
 

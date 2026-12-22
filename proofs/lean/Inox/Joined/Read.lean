@@ -1796,11 +1796,29 @@ theorem tcv_closure {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {v : Valu
   | base h => simp [baseV] at h
   | clo => exact ⟨_, _, _, rfl⟩
 
+/-- The parameters of a closure of `TCV` are of the types of the parameters of its type. -/
+theorem tcv_params {O : Oracle} (hO : O.SoundRest) {P : Program} {Ts : List Ty} {U : Ty}
+    {ps : List Param} {b : Expr} {e : Env} (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) :
+    erase_all (O.resolve_all (env_types e) (param_types ps)) = Ts := by
+  cases h with
+  | base h => simp [baseV] at h
+  | clo _ _ _ _ _ _ hag =>
+    simp only [env_types]
+    rw [Intended.soundRest_resolve_all_eq hO, tyAgree_map hag]
+
 /-- A function value is a closure. -/
 theorem funPlain_closure {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : FunPlain O R T v) : ∃ ps b e, v = .ClosureV ps b e := by
   obtain ⟨hT, h⟩ := h
   cases T <;> simp [isArrow] at hT <;> simp only [erase] at h <;> exact tcv_closure h
+
+/-- A function value is a closure of parameters of the types of those of its type, up to their
+refinements. -/
+theorem funPlain_params {O : Oracle} (hO : O.SoundRest) {R : InputRead} {Ts : List Ty} {U : Ty}
+    {v : Value} (h : FunPlain O R (.FunctionType Ts U) v) : ∃ ps b e, v = .ClosureV ps b e ∧
+      erase_all (O.resolve_all (env_types e) (param_types ps)) = erase_all Ts := by
+  obtain ⟨ps, b, e, rfl⟩ := funPlain_closure h
+  exact ⟨ps, b, e, rfl, tcv_params hO (by simpa only [erase] using h.2)⟩
 
 /-- The values of a function value on arguments of the types of its parameters are of the type of
 its result. -/
@@ -2041,17 +2059,6 @@ theorem admissible_of_erase {O : Oracle} {P : Program} {t u : Ty} {v : Value}
     (h : erase t = erase u) : admissible O P t v = admissible O P u v := by
   unfold admissible; rw [h]
 
-theorem erase_resolve_ib {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) :
-    ∀ U : Ty, intOrBool (baseTy U) = true → erase (O.resolve tys U) = erase U
-  | .RefinementType x B p, h => by
-    rw [hO.resolve]; simp only [erase]; exact erase_resolve_ib hO tys B h
-  | .IntegerType, _ => by rw [hO.resolve]
-  | .BooleanType, _ => by rw [hO.resolve]
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .ADTType _ _, h
-  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [baseTy, intOrBool] at h
-
 theorem funTyped_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} {T : Ty} {v : Value}
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R T v := by
   refine funPlain_of_admissible hO.toSoundRest ?_ h.1
@@ -2077,6 +2084,18 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
         hTW.admitted] at ha
       exact ha
     | _ => simp at h
+
+theorem isArrow_of {T : Ty} (h : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W) :
+    isArrow T = true := by
+  rcases h with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
+
+/-- A function value that Inox gives a type of function values is one of each type of function
+values of the same erasure. -/
+theorem funPlain_at {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {vars : List Binding} {T T' : Ty} {v : Value} (hT : isArrow T = true)
+    (h : O.has_type R.program (.Env [] vars) v T = true) (hT' : isArrow T' = true)
+    (he : erase T' = erase T) : FunPlain O R T' v :=
+  funPlain_erase (funPlain_of_has_type hO hTW hT h) hT' he
 
 /-- The refinements of a type that Inox gives a value hold of it. -/
 theorem refHolds_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {env : Env}
@@ -3667,13 +3686,6 @@ Inox types them: those of `argTyOkR`, and the types of function values. -/
 def argFnOk (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   argTyOkR cs ss T || isFnTy T
 
-/-- The types of function values whose values `FunRec` reads from their erased typing: of
-parameters of `argFnOk`, and of results of `resTyOk`, of such types in turn. -/
-def recOk (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => Ts.all (argFnOk cs ss) && resTyOk cs ss U && recOk cs ss U
-  | .RefinementType _ B _ => recOk cs ss B
-  | _ => true
-
 theorem have_types_argOf {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vars : List Binding} :
     ∀ {xs : List Value} {Ts : List Ty}, List.Forall₂ (ArgOf O R) xs Ts →
       (∀ T ∈ Ts, argFnOk R.ctors R.sorts T = true) →
@@ -3750,6 +3762,23 @@ theorem ofTy_baseTy {cs : List Constructor} {ss : List ADTSort} :
   | .RoundingModeType, _, h | .TypeParameter _, _, h | .TupleType _, _, h | .SetType _, _, h
   | .BagType _, _, h | .MapType _ _, _, h | .FunctionType _ _, _, h | .ADTType _ _, _, h
   | .PropType, _, h | .PiType _ _, _, h | .SigmaType _ _, _, h => h
+
+/-- Arguments of integers and Booleans, possibly refined. -/
+theorem args_of_ib {O : Oracle} {R : InputRead} {xs : List Value} {Ts : List Ty}
+    (h : List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts)
+    (hT : ∀ T ∈ Ts, intOrBool (baseTy T) = true) : List.Forall₂ (ArgOf O R) xs Ts := by
+  induction h with
+  | nil => exact .nil
+  | @cons x T xs Ts h _ ih =>
+    have hb := hT T List.mem_cons_self
+    refine .cons (argOf_of_ofTy h ?_ ?_) (ih fun U hU => hT U (List.mem_cons_of_mem _ hU))
+    · have h1 := ofTy_baseTy h
+      rw [erase_baseTy]
+      refine .base ?_
+      revert hb h1
+      cases baseTy T <;> simp only [intOrBool, Bool.false_eq_true, false_implies, true_implies] <;>
+        intro h1 <;> cases h1 <;> rfl
+    · rw [← isFnTy_baseTy]; exact intOrBool_isFnTy hb
 
 theorem fieldShape_base {ss : List ADTSort} : ∀ {T : Ty}, fieldShape ss T = true →
     baseTy T = .IntegerType ∨ baseTy T = .BooleanType ∨
@@ -4083,22 +4112,20 @@ def totalFnTy : Ty → Bool
   | _ => false
 
 /-- The typing of Inox gives the function values of a field of the type `T` of a datatype, where
-the type parameters of the sort are the types of `σ`, the type that `FieldFns` gives them: its
-parameters are of `argFnOk` and its result of `resTyOk`, and under total functions its values
-terminate at its erasure (`totalFnTy`). -/
+the type parameters of the sort are the types of `σ`, the type that `FieldFns` gives them: a type
+of function values, of values that under total functions terminate at its erasure
+(`totalFnTy`). -/
 def fnFieldOk (R : InputRead) (σ : List (Id × Ty)) (T : Ty) : Bool :=
   (match fnFieldTy (arrowAt σ T) with
-    | .FunctionType Ts U => Ts.all (argFnOk R.ctors R.sorts) && resTyOk R.ctors R.sorts U
+    | .FunctionType _ _ => true
     | _ => false) &&
   (!R.total || totalFnTy (Inox.TypeSubst.dsubst (fun x => σ.lookup x) T))
 
 /-- A function value `w` of the type `T` of function values is of each type of function values of
-the erasure of `T` whose parameters are of `argFnOk` and whose result is of `resTyOk`, as
-`FunPlain` types them, and Inox types it at that erasure, where `T` is of `totalFnTy` under total
+the erasure of `T`, as `FunPlain` types them, and Inox types it at that erasure, where `T` is of `totalFnTy` under total
 functions. -/
 def FnPlainAt (O : Oracle) (R : InputRead) (T : Ty) (w : Value) : Prop :=
-  ∀ Ts U, erase (.FunctionType Ts U) = erase T → (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) →
-    resTyOk R.ctors R.sorts U = true → (R.total = true → totalFnTy T = true) →
+  ∀ Ts U, erase (.FunctionType Ts U) = erase T → (R.total = true → totalFnTy T = true) →
     FunPlain O R (.FunctionType Ts U) w ∧
       ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true
 

@@ -12,7 +12,7 @@ import Inox.Lowered.Conjuncts
 import Inox.ArgTyping
 import Inox.Lowered.Split
 import Inox.Rules.LamCheck
-import Inox.Joined.LamTy
+import Inox.Joined.LamTR
 
 namespace Inox.Joined
 
@@ -3737,8 +3737,8 @@ apply, with the entries of `lc` that compare these lambdas through them. -/
   let lcTy (ps : List Param) (b : Expr) : Option Ty :=
     let Ts := param_types ps
     let xs := (L.ω ++ L.ωg).filter fun (x, _) => occurs_free x (.Lambda ps b)
-    (ibTy (ibCtx (param_ids ps) Ts ++ xs.map fun (x, _) => (x, capTy x)) b).map
-      (.FunctionType Ts ·)
+    ((tcE R.ctors R.sorts [] [] ((param_ids ps).zip (erase_all Ts) ++
+      xs.map fun (x, _) => (x, capTy x)) b).filter intOrBool).map (.FunctionType Ts ·)
   lams.foldl (fun (acc, wc) (y, ps, b) =>
     if known.contains y || acc.any (·.1 == y) then (acc, wc)
     else match lcTy ps b with

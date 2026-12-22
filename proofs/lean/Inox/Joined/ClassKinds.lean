@@ -99,8 +99,7 @@ theorem ibFun_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Ty
     IbFun O R.program Ts U v := by
   have hA := abase_of_funPlain hO hTW hTs hU h
   refine ⟨?_, hA.2.1, fun xs hxs a ha => ?_⟩
-  · obtain ⟨-, ⟨ps, b, e, rfl, -⟩, -⟩ := h
-    exact ⟨_, _, _, rfl⟩
+  · exact funPlain_closure h
   · rcases rt_of_funPlain hO hTW hTs hU h xs (have_types_of_ibv hO noEnv hxs) a ha with
       ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩ <;> trivial
 
