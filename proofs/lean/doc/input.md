@@ -535,8 +535,9 @@ functions (of function values, or of tuples, datatypes, sets, bags or maps
 with components, fields or elements that do) as the extensional equality of
 the semantics, the proposition `ExtEquals`, and the connectives, conditionals
 and assumptions over such a proposition as propositional ones, as it does
-those over quantifiers ([`PropRead.lean`](../Inox/PropRead.lean)). A
-constraint then holds where its truth (`ftruth`) is true, as any other. The
+those over quantifiers ([`PropRead.lean`](../Inox/PropRead.lean)). A variable
+that a `let` binds to a proposition is one too in the body of the `let`, as in the
+embedding of Inox in the semantics. A constraint then holds where its truth (`ftruth`) is true, as any other. The
 steps of its simplification are read the same way, the variables that their
 quantifiers and lambdas bind of the types of their parameters, so that they
 rewrite the constraint as it is read.
@@ -1618,8 +1619,13 @@ conclusion is.
   variable of the query that no variable of the input is matched with, as Inox
   lowers a quantifier to its instance at a skolem; a call of a function without
   type arguments is lowered as its body is.
-- **Lets of propositions.** The `let`s of propositions of a constraint are
-  lowered this way where they hold, as conjuncts, or as equal to a conjunct
+- **Lets of propositions.** The value of a variable that a `let` binds to a
+  proposition is the proposition itself, whose truth the connectives of the body
+  ask for. The link takes a constraint with the proposition in the place of the
+  variable where the variable only stands for operands of connectives, which keeps
+  whether the constraint holds or fails (`InputRead.inlineLets`,
+  `inlineProps_sound`, [`PropLets.lean`](../Inox/PropLets.lean)). The other `let`s
+  are lowered where they hold, as conjuncts, or as equal to a conjunct
   (`letsCheck`, `lets_sound`).
 - **Free skolems.** The link holds whatever integers it gives such skolems, so
   that the base clauses hold at any value of one of them (`SkolemsFree`). The
@@ -1640,13 +1646,20 @@ certificate gives (`Checked.truths`, `statements`,
 - **The variable.** The link matches `y` with a quantifier `e` of the
   constraints, or a call of a function whose body is one (`Link.tv`,
   `Link.truth`), such that all that the query says of `y` follows from the truth
-  of `e` (`truthDef`). The value of `y` is whether `e` doesn't fail (`truthVal`).
-- **What determines it.** A quantifier may neither hold nor fail, where one of
-  its instances has no value. The semantics gives a constraint that holds a
-  truth only where it does its operands that it evaluates: both sides of an
-  equivalence, all operands of a conjunction, the first of a disjunction
-  (`dets`, `dets_spec`, [`TruthVars.lean`](../Inox/Joined/TruthVars.lean)). The
-  check takes the quantifiers of these (`truthDefOk`).
+  of `e` (`truthDef`).
+- **Its value.** A quantifier may neither hold nor fail, where one of its
+  instances has no value. Where the query says what follows from `y`, its value is
+  whether `e` holds, and otherwise whether `e` doesn't fail (`truthVal`,
+  `truthPos`), so that nothing follows from `y` where `e` is undetermined. This is
+  the case of the second operand of a disjunction whose first one holds, which the
+  semantics doesn't evaluate.
+- **What determines it.** Where the query says what follows both from `y` and
+  from its negation, the constraints must determine `e`. The semantics gives a
+  constraint that holds a truth only where it does its operands that it
+  evaluates: both sides of an equivalence, all operands of a conjunction, the
+  first of a disjunction (`dets`, `dets_spec`,
+  [`TruthVars.lean`](../Inox/Joined/TruthVars.lean)). The check takes the
+  quantifiers of these (`truthDefOk`).
 - **Its occurrences.** The lowering of a constraint has `y` in the place of `e`,
   which is true where `e` holds and false where it fails (`truthVarOf`), also as
   a side of an equality.

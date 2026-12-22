@@ -16177,7 +16177,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨e0, he0, hee⟩ := (Option.any_eq_true _ _).mp h
         obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hee
         cases c
-        · exact hTv y e _ he0 (truthVal_false he0 he) m
+        · exact hTv y e _ he0 (truthVal_false hO he0 he) m
         · exact hTv y e _ he0 (truthVal_true hO he0 he) m
       · cases h
     -- a constraint, or the negation of a quantifier, that holds entails an expression of the query
@@ -16209,33 +16209,43 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       swap
       · cases h
       next y _ _ e he =>
-      simp only [Bool.and_eq_true, List.any_eq_true] at h
-      obtain ⟨⟨e0, he0, hee⟩, h⟩ := h
-      obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hee
-      obtain ⟨q, hq, hd⟩ := List.mem_flatMap.mp he0
-      obtain ⟨f0, hf0⟩ := hsol q hq
-      obtain ⟨c, hc⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true
-        (fun c hc => by cases hc; rfl) hf0 e hd
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨hdet, h⟩ := h
+      -- the value of the variable: the truth of the quantifier, or one of which `q'` says nothing
+      obtain ⟨c, hWc, hor⟩ : ∃ c, truthVal O R r L (Env.Env [] bs) y = some c ∧
+          ((∃ n, ftruth noGraph O R.program n (Env.Env [] bs) e = .Ok c) ∨ c = !condPos q') := by
+        rcases Bool.or_eq_true_iff.mp hdet with hdet | hdet
+        · obtain ⟨e0, he0, hee⟩ := List.any_eq_true.mp hdet
+          obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hee
+          obtain ⟨q, hq, hd⟩ := List.mem_flatMap.mp he0
+          obtain ⟨f0, hf0⟩ := queryProps_holds hO hsol q hq
+          obtain ⟨c, hc⟩ := dets_spec hO Inox.FLocal.asmC_local 1000 (some true) q true
+            (fun c hc => by cases hc; rfl) hf0 e hd
+          refine ⟨c, ?_, .inl ⟨f0, hc⟩⟩
+          cases c
+          · exact truthVal_false hO he ⟨f0, hc⟩
+          · exact truthVal_true hO he ⟨f0, hc⟩
+        · rw [← beq_iff_eq.mp hdet]
+          exact truthVal_cases O _ he
       have hy : ∀ m, feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
-          (linkProgram R r L0) m (Env.Env [] bs') (.Variable y) = .Ok (.BoolV c) := by
-        cases c
-        · exact hTv y e _ he (truthVal_false he ⟨f0, hc⟩)
-        · exact hTv y e _ he (truthVal_true hO he ⟨f0, hc⟩)
+          (linkProgram R r L0) m (Env.Env [] bs') (.Variable y) = .Ok (.BoolV c) := hTv y e _ he hWc
       unfold truthDef at h
       split at h
-      · next z q1 =>
+      · next z q1 _ =>
         simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨rfl, h⟩ := h
         cases c
         · exact ⟨0, fun m _ => feval_implies_false (hy m)⟩
-        · obtain ⟨N, hN⟩ := hLowE e q1 h ⟨f0, hc⟩
+        · obtain ⟨f0, hc⟩ := hor.resolve_right (by simp [condPos])
+          obtain ⟨N, hN⟩ := hLowE e q1 h ⟨f0, hc⟩
           exact ⟨N, fun m hm => feval_implies_ok (hy m) (hN m hm)⟩
-      · next z q1 =>
+      · next z q1 _ =>
         simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨rfl, h⟩ := h
         rw [← hLp0] at h
         cases c
-        · obtain ⟨N, hN⟩ := hHB f0 (.PropNot e) q1 h (by
+        · obtain ⟨f0, hc⟩ := hor.resolve_right (by simp [condPos])
+          obtain ⟨N, hN⟩ := hHB f0 (.PropNot e) q1 h (by
             rw [ftruthA, (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f0 0) e _).ok hc]
             rfl)
           exact ⟨N, fun m hm => feval_implies_ok (feval_not_ok (hy m)) (hN m hm)⟩
@@ -16250,7 +16260,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       rw [← hLp0] at hplow
       simp only [Bool.and_eq_true, List.any_eq_true] at hplow
       obtain ⟨hshape, q, hqR, hpq, hlow⟩ := hplow
-      obtain ⟨f0, hf0⟩ := hsol q hqR
+      obtain ⟨f0, hf0⟩ := queryProps_holds hO hsol q hqR
       have hf := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left f0 0) q _).ok hf0
       -- the Boolean expressions are lowered soundly
       have hVal : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) env e e' k fuel v,
@@ -17080,6 +17090,7 @@ theorem plowOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
   funext q'
   unfold plowOk
   simp only [plowR_interps]
+  rfl
 
 theorem truthDefOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     truthDefOk { R with interps := is } r L = truthDefOk R r L := by

@@ -2508,6 +2508,16 @@ def andSplits (ps : List Param) : List Expr → List Expr
   | [] => []
   | b :: bs => (if boolHead b then [.Forall ps b] else []) ++ andFrom ps [b] bs
 
+/-- Whether the call of the function `f` without type parameters at `es`, one of `X`, where it is
+false, is lowered to `b'`, which is then false, as the body of the function is (`falseCheck`). -/
+def falseCallCheck (S : LSig) (Pi : Program) (τok : TypGuards) (Γ : Id → Option (Expr × LK))
+    (cg : List (Ty × Id)) (ω : List (Id × Id)) (X : List Expr) (f : Id) (es : List Expr)
+    (b' : Expr) : Bool :=
+  X.any (Inox.Lowered.exprEq 1000 (.FunctionInvocation f [] es)) && match S.inl f with
+    | some (ps, body) =>
+      ps.length == es.length && falseCheck S Pi τok cg ω 1000 (inlineCtx Γ ps es) body b'
+    | none => false
+
 /-- Whether the constraint `q` of the input is lowered to the expression `q'` of the query where
 it holds: as an expression (`lowersCheck`), as the assumption that it holds, `(assume q' true)`,
 conjunct by conjunct, or, the negation of an implication, as the conjunction of its premise and
@@ -2549,11 +2559,8 @@ def holdsCheck (S : LSig) (Pi : Program) (qd : Id → Bool) (τok : TypGuards)
     | .PropNot (.Forall ps body), .Not b' =>
       X.any (Inox.Lowered.exprEq 1000 (.Forall ps body)) &&
         falseCheck S Pi τok cg ω 1000 Γ (.Forall ps body) b'
-    | .Not (.FunctionInvocation f [] es), .Not b' =>
-      X.any (Inox.Lowered.exprEq 1000 (.FunctionInvocation f [] es)) && match S.inl f with
-        | some (ps, body) =>
-          ps.length == es.length && falseCheck S Pi τok cg ω 1000 (inlineCtx Γ ps es) body b'
-        | none => false
+    | .Not (.FunctionInvocation f [] es), .Not b' | .PropNot (.FunctionInvocation f [] es), .Not b' =>
+      falseCallCheck S Pi τok Γ cg ω X f es b'
     | .Let x a b, .And [.Equals a1 a2, b'] =>
       (Inox.Simplified.subst x a 1000 b).any (Inox.Lowered.exprEq 1000 · b) &&
         Inox.Lowered.exprEq 1000 a1 a2 &&
@@ -5520,27 +5527,42 @@ def condVar : Expr → Option Id
 
 /-- The quantifiers of the input that hold or fail where its constraints hold (`dets`). -/
 def InputRead.dets (R : InputRead) : List Expr :=
-  R.query.flatMap (Inox.Joined.dets 1000 (some true))
+  R.queryProps.flatMap (Inox.Joined.dets 1000 (some true))
+
+/-- The expression `q'` of the query says what follows where a variable is true, not where it is
+false (`condVar`). -/
+def condPos : Expr → Bool
+  | .Implies (.Variable _) _ => true
+  | _ => false
+
+/-- The variable `y` of the query for the truth of a quantifier is true only where the quantifier
+holds: the query says what follows there. Otherwise it is false only where the quantifier fails. -/
+def truthPos (r : TermSteps) (y : Id) : Bool :=
+  (queryOf r.tuples (appIds r) r.query).any fun q => condPos q && condVar q == some y
 
 /-- The expression `q'` of the query says what follows from the truth of a quantifier that a
-variable of the query stands for (`truthDef`), and that holds or fails where the constraints of the
-input hold. -/
+variable of the query stands for (`truthDef`). Either the quantifier holds or fails where the
+constraints of the input hold, or the variable has the value for which `q'` says something only
+where the quantifier holds, or only where it fails (`truthPos`). -/
 def truthDefOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   match condVar q' with
   | some y => match L.truth R r y with
-    | some e => R.dets.any (exprEq 1000 e) && truthDef R r L y e q'
+    | some e => (R.dets.any (exprEq 1000 e) || truthPos r y == condPos q') && truthDef R r L y e q'
     | none => false
   | none => false
 
 /-- The link with the variables of the query that stand for the truth of quantifiers of the input:
-each with a quantifier that all that the query says of its variable follows from (`truthDef`). -/
+each with a quantifier that all that the query says of its variable follows from (`truthDefOk`). -/
 def Link.withTruths (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let Qt := queryOf r.tuples (appIds r) r.query
   let ys := (Qt.filterMap condVar).eraseDups.filter fun y => (L.pre y).isNone
   if ys.isEmpty then L else
   let D := R.dets
+  let Q := D ++ R.queryProps.flatMap (propQs 1000)
   { L with tv := ys.filterMap fun y =>
-      (D.find? fun e => (Qt.filter (condVar · == some y)).all (truthDef R r L y e)).map (y, ·) }
+      (Q.find? fun e => let det := D.any (exprEq 1000 e)
+        (Qt.filter (condVar · == some y)).all fun q =>
+          (det || truthPos r y == condPos q) && truthDef R r L y e q).map (y, ·) }
 
 /-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
 (`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its quantifiers
@@ -5572,7 +5594,7 @@ def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let D := dataOf r
   ((Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq ||
     !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
-  (R.query.any fun q => Inox.PropRead.isPropE q && plowR R r L q q')
+  (R.queryProps.any fun q => Inox.PropRead.isPropE q && plowR R r L q q')
 
 /-- An expression, or the one that a conditional on `true` takes. -/
 def iteTrue : Expr → Expr

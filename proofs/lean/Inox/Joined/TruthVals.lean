@@ -5,7 +5,8 @@ import Inox.Joined.Foralls
 # The values of the variables for the truth of quantifiers
 
 The query gives a Boolean variable that stands for the truth of a quantifier of the input
-(`Link.truth`) whether the quantifier doesn't fail (`truthVal`).
+(`Link.truth`) whether the quantifier holds, or whether it doesn't fail (`truthVal`). The two differ
+where the semantics doesn't determine the truth of the quantifier.
 -/
 
 namespace Inox.Joined
@@ -48,10 +49,13 @@ theorem truth_lit {R : InputRead} {r : TermSteps} {L : Link} {y : Id}
 
 open Classical in
 /-- The value that the query gives a variable `y` for the truth of a quantifier of the input, in
-the environment `env` of a solution: whether the quantifier doesn't fail. -/
+the environment `env` of a solution: whether the quantifier holds, where the query says what
+follows from this (`truthPos`), and whether it doesn't fail otherwise. -/
 noncomputable def truthVal (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (env : Env)
     (y : Id) : Option Bool :=
-  (L.truth R r y).map fun e => decide (¬ ∃ n, ftruth noGraph O R.program n env e = .Ok false)
+  (L.truth R r y).map fun e =>
+    if truthPos r y then decide (∃ n, ftruth noGraph O R.program n env e = .Ok true)
+    else decide (¬ ∃ n, ftruth noGraph O R.program n env e = .Ok false)
 
 /-- An implication whose premise is false is true. -/
 theorem feval_implies_false {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
@@ -66,17 +70,40 @@ theorem truthVal_true {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
     {env : Env} {y : Id} {e : Expr} (h : L.truth R r y = some e)
     (he : ∃ n, ftruth noGraph O R.program n env e = .Ok true) :
     truthVal O R r L env y = some true := by
+  simp only [truthVal, h, Option.map_some, Option.some.injEq]
+  split
+  · simpa only [decide_eq_true_eq] using he
   obtain ⟨n, hn⟩ := he
-  simp only [truthVal, h, Option.map_some, Option.some.injEq, decide_eq_true_eq]
+  simp only [decide_eq_true_eq]
   rintro ⟨m, hm⟩
   cases Inox.FMono.ftruth_detA hO hn hm
 
 /-- The variable for the truth of a quantifier that fails is false. -/
-theorem truthVal_false {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+theorem truthVal_false {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
     {env : Env} {y : Id} {e : Expr} (h : L.truth R r y = some e)
     (he : ∃ n, ftruth noGraph O R.program n env e = .Ok false) :
     truthVal O R r L env y = some false := by
-  simp only [truthVal, h, Option.map_some, Option.some.injEq, decide_eq_false_iff_not, not_not]
-  exact he
+  simp only [truthVal, h, Option.map_some, Option.some.injEq]
+  split
+  · simp only [decide_eq_false_iff_not]
+    rintro ⟨m, hm⟩
+    obtain ⟨n, hn⟩ := he
+    cases Inox.FMono.ftruth_detA hO hn hm
+  · simpa only [decide_eq_false_iff_not, not_not] using he
+
+/-- The value of a variable for the truth of a quantifier is the truth of the quantifier, or the
+one from which the query says that nothing follows (`truthPos`). -/
+theorem truthVal_cases (O : Oracle) {R : InputRead} {r : TermSteps} {L : Link}
+    (env : Env) {y : Id} {e : Expr} (h : L.truth R r y = some e) :
+    ∃ c, truthVal O R r L env y = some c ∧
+      ((∃ n, ftruth noGraph O R.program n env e = .Ok c) ∨ c = !truthPos r y) := by
+  simp only [truthVal, h, Option.map_some, Option.some.injEq, exists_eq_left']
+  cases truthPos r y
+  · by_cases hf : ∃ n, ftruth noGraph O R.program n env e = .Ok false
+    · exact .inl (by simp [hf])
+    · exact .inr (by simp [hf])
+  · by_cases hf : ∃ n, ftruth noGraph O R.program n env e = .Ok true
+    · exact .inl (by simp [hf])
+    · exact .inr (by simp [hf])
 
 end Inox.Joined
