@@ -210,8 +210,8 @@ def sortsOf : Program → List ADTSort
 
 /-- A fact that holds where evaluation reaches a position: an expression is `true`, the
 variable `x` has the value of the expression `v`, that of its let, the variable `x` has a
-value of a primitive type, or the variable `x` has a value of the type `T`, as a free variable
-of the input does. -/
+value of a primitive type, the variable `x` has a value of the type `T`, as a free variable
+of the input does, or `t'` has the value of `t` wherever `t` has one. -/
 inductive Fact where
   | holds (e : Expr)
   | binds (x : Id) (v : Expr)
@@ -225,6 +225,7 @@ inductive Fact where
   | kinded (K : Id → Option (Id × List Ty × List Lowered.LK)) (x : Id) (k : Lowered.LK)
   /-- the calls of the function `f` that have values have Boolean ones -/
   | boolFn (f : Id)
+  | refines (t t' : Expr)
 
 /-- The expression of a fact that an expression is `true`. -/
 def Fact.expr? : Fact → Option Expr
@@ -252,6 +253,9 @@ def Fact.Holds (fuel : Int) (env : Env) (f : Fact) (A : Asm := asmC noGraph O P)
         ∃ s' fs, lookup_ctor (ctorsOf P) c = .Ok (.Constructor c s' fs)
   | .boolFn f => ∀ n tps tenv vs v, fcallA A noGraph O P n f tps tenv vs = .Ok v →
       ∃ b, v = .BoolV b
+  | .refines t t' => (∀ m env' e v, fuel ≤ m → fevalA A noGraph O P fuel env' e = .Ok v →
+        fevalA A noGraph O P m env' e = .Ok v) ∧
+      ∀ m v, fuel ≤ m → fevalA A noGraph O P m env t = .Ok v → fevalA A noGraph O P m env t' = .Ok v
 
 /-- `t'` refines `t` under the facts `Fs`: in every environment where the facts hold, wherever
 `t` has a value, `t'` has the same value with the same fuel. -/
@@ -672,6 +676,7 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
     | outer _ => cases he
     | kinded _ _ _ => cases he
     | boolFn _ => cases he
+    | refines _ _ => cases he
   unfold logicCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨hshape, hall⟩, hvals⟩ := h
@@ -1126,6 +1131,7 @@ theorem equivCheck_equiv {Gs : List Fact} {t t' : Expr}
     | outer _ => cases he
     | kinded _ _ _ => cases he
     | boolFn _ => cases he
+    | refines _ _ => cases he
   unfold equivCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨⟨hshape, hshape'⟩, hall⟩, hvals⟩ := h
@@ -1222,12 +1228,19 @@ theorem subst_eval {x : Id} {w : Expr} {fuel : Int} {env : Env} {vw : Value}
     fevalA As noGraph O P fuel (env_bind env x vw) e = fevalA As noGraph O P fuel env e' :=
   subst_evalA hw n e e' h
 
+/-- `subst_eval` where also lambdas are substituted in. -/
+theorem substL_eval (hA : Inox.FLocal.ALocal As) {x : Id} {w : Expr} {fuel : Int} {env : Env}
+    {vw : Value} (hw : fevalA As noGraph O P fuel env w = .Ok vw) (n : Nat) (e e' : Expr)
+    (h : substL x w n e = some e') :
+    fevalA As noGraph O P fuel (env_bind env x vw) e = fevalA As noGraph O P fuel env e' :=
+  substL_evalA hA hw n e e' h
+
 end
 
 /-! ## Rewriting at a position -/
 
 /-- Whether `e` doesn't mention `x`, by the substitution of `v` for it. -/
-def letAvoids (x : Id) (v e : Expr) : Bool := (subst x v 1000 e).any (exprEq 1000 · e)
+def letAvoids (x : Id) (v e : Expr) : Bool := (substL x v 1000 e).any (exprEq 1000 · e)
 
 /-- The fact in the body of `(let ((x v)) b)`, where it doesn't mention the variable `x`, which
 the let rebinds. -/
@@ -1238,6 +1251,7 @@ def Fact.keep (x : Id) (v : Expr) : Fact → Option Fact
   | .typed y T => if y != x then some (.typed y T) else none
   | .kinded K y k => if y != x then some (.kinded K y k) else none
   | .boolFn f => some (.boolFn f)
+  | .refines t t' => if letAvoids x v t && letAvoids x v t' then some (.refines t t') else none
 
 /-- The facts in the body of `(let ((x v)) b)`, where `Fs` hold around it: that `x` has the value
 of `v`, where `v` doesn't mention `x`, and those of `Fs` that don't mention `x`. -/
@@ -1941,17 +1955,17 @@ theorem refines_Assume_2 {Fs : List Fact} {q a a' : Expr}
   · cases hv
   · cases hv
 
-theorem letAvoids_eval {fuel : Int} {env : Env} {x : Id} {v e : Expr} {vv : Value}
+theorem letAvoids_eval (hA : Inox.FLocal.ALocal As) {fuel : Int} {env : Env} {x : Id} {v e : Expr} {vv : Value}
     (hvv : fevalA As noGraph O P fuel env v = .Ok vv) (h : letAvoids x v e = true) :
     fevalA As noGraph O P fuel (env_bind env x vv) e = fevalA As noGraph O P fuel env e := by
   unfold letAvoids at h
-  cases hs : subst x v 1000 e with
+  cases hs : substL x v 1000 e with
   | none => simp [hs] at h
   | some e' =>
     simp only [hs, Option.any_some] at h
-    rw [subst_eval hvv 1000 e e' hs, exprEq_eq _ _ _ h]
+    rw [substL_eval hA hvv 1000 e e' hs, exprEq_eq _ _ _ h]
 
-theorem keep_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
+theorem keep_hold (hA : Inox.FLocal.ALocal As) {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
     (hvv : fevalA As noGraph O P fuel env v = .Ok vv) {f f' : Fact} (h : f.keep x v = some f')
     (hf : f.Holds (A := As) O P fuel env) : f'.Holds (A := As) O P fuel (env_bind env x vv) := by
   have hl : ∀ {y : Id} {w : Value}, y ≠ x → lookup_var (env_vars env) y = .Ok w →
@@ -1959,18 +1973,25 @@ theorem keep_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
     intro y w hy hw; cases env; simpa [env_bind, env_vars, lookup_var, hy] using hw
   cases f <;> simp only [Fact.keep, Option.ite_none_right_eq_some, Option.some.injEq,
     Bool.and_eq_true, bne_iff_ne] at h
-  case holds e => obtain ⟨h, rfl⟩ := h; exact (letAvoids_eval hvv h).trans hf
-  case outer e => obtain ⟨h, rfl⟩ := h; exact (letAvoids_eval hvv h).trans hf
+  case holds e => obtain ⟨h, rfl⟩ := h; exact (letAvoids_eval hA hvv h).trans hf
+  case outer e => obtain ⟨h, rfl⟩ := h; exact (letAvoids_eval hA hvv h).trans hf
   case binds y w =>
     obtain ⟨⟨hy, h⟩, rfl⟩ := h
     obtain ⟨u, h1, h2⟩ := hf
-    exact ⟨u, hl hy h1, (letAvoids_eval hvv h).trans h2⟩
+    exact ⟨u, hl hy h1, (letAvoids_eval hA hvv h).trans h2⟩
+  case refines t t' =>
+    obtain ⟨⟨h1, h2⟩, rfl⟩ := h
+    refine ⟨hf.1, fun m w hle hw => ?_⟩
+    have hvv' := hf.1 m env v vv hle hvv
+    rw [letAvoids_eval hA hvv' h1] at hw
+    rw [letAvoids_eval hA hvv' h2]
+    exact hf.2 m w hle hw
   case prim y => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case typed y T => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case kinded K y k => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case boolFn f => subst h; exact hf
 
-theorem letFacts_hold {Fs : List Fact} {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
+theorem letFacts_hold (hA : Inox.FLocal.ALocal As) {Fs : List Fact} {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
     (hvv : fevalA As noGraph O P fuel env v = .Ok vv)
     (hF : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) :
     ∀ f ∈ letFacts Fs x v, f.Holds (A := As) O P fuel (env_bind env x vv) := by
@@ -1979,19 +2000,19 @@ theorem letFacts_hold {Fs : List Fact} {fuel : Int} {env : Env} {x : Id} {v : Ex
   · split at hf
     · next hs =>
       cases List.mem_singleton.mp hf
-      refine ⟨vv, ?_, (letAvoids_eval hvv hs).trans hvv⟩
+      refine ⟨vv, ?_, (letAvoids_eval hA hvv hs).trans hvv⟩
       cases env; simp [env_bind, env_vars, lookup_var]
     · cases hf
   · obtain ⟨g, hg, hk⟩ := List.mem_filterMap.mp hf
-    exact keep_hold hvv hk (hF g hg)
+    exact keep_hold hA hvv hk (hF g hg)
 
-theorem refines_Let_2 {Fs : List Fact} {x : Id} {v b b' : Expr}
+theorem refines_Let_2 (hA : Inox.FLocal.ALocal As) {Fs : List Fact} {x : Id} {v b b' : Expr}
     (h : Refines (A := As) O P (letFacts Fs x v) b b') :
     Refines (A := As) O P Fs (.Let x v b) (.Let x v b') := by
   intro fuel env w hF hv
   simp only [fevalA] at hv ⊢
   split at hv
-  · next vv hvv => exact h fuel _ w (letFacts_hold hvv hF) hv
+  · next vv hvv => exact h fuel _ w (letFacts_hold hA hvv hF) hv
   · cases hv
   · cases hv
 
@@ -2238,7 +2259,7 @@ theorem filter_some {o : Option Expr} {f : Expr → Bool} {t' : Expr} (h : o.fil
 
 set_option maxHeartbeats 2000000 in
 /-- Rewriting the subterm at a position into one with the same results keeps the results. -/
-theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
+theorem rewriteAt_equiv (hO : O.Sound) (hA : Inox.FLocal.ALocal As) {r : List Fact → Expr → Option Expr}
     {q : List Fact → Expr → Expr → Bool} (hr : ∀ Fs t t', r Fs t = some t' → Equiv (A := As) O P Fs t t') :
     ∀ (Fs : List Fact) (p : List Nat) (e e' : Expr), rewriteAt r q Fs p e = some e' →
       Equiv (A := As) O P Fs e e'
@@ -2247,97 +2268,97 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
     unfold rewriteAt at h
     split at h
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, feval_boolA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · next ps b c =>
       split at h
       · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact equiv_EqLam hO (rewriteAt_equiv hO (fun Fs t t' h => hr Fs t t' (filter_some h).1)
+        exact equiv_EqLam hO (rewriteAt_equiv hO hA (fun Fs t t' h => hr Fs t t' (filter_some h).1)
           _ _ _ _ hb)
       · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-        have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+        have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
         exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, feval_boolA, ih fuel env hF]
     · next a b =>
       obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       intro fuel env hF
       simp only [fevalA]
       cases hc : feval_boolA As noGraph O P fuel env a with
@@ -2348,11 +2369,11 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
             (facts_append hF (by simpa [Fact.Holds] using eval_bool_ok.mp hc))]
       | _ => simp
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, feval_boolA, ih fuel env hF]
     · next c a b =>
       obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       intro fuel env hF
       simp only [fevalA]
       cases hc : feval_boolA As noGraph O P fuel env c with
@@ -2364,7 +2385,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       | _ => simp
     · next c a b =>
       obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       intro fuel env hF
       simp only [fevalA]
       cases hc : feval_boolA As noGraph O P fuel env c with
@@ -2375,11 +2396,11 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
         · simp
       | _ => simp
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, feval_boolA, ih fuel env hF]
     · next q a =>
       obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       intro fuel env hF
       simp only [fevalA]
       cases hc : feval_boolA As noGraph O P fuel env q with
@@ -2391,16 +2412,16 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       | _ => simp
     · next x v b =>
       obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       intro fuel env hF
       simp only [fevalA]
       cases hvv : fevalA As noGraph O P fuel env v with
-      | Ok vv => exact ih fuel _ (letFacts_hold hvv hF)
+      | Ok vv => exact ih fuel _ (letFacts_hold hA hvv hF)
       | _ => rfl
     · next x v b =>
       split at h
       · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-        have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+        have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
         exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
       · cases h
     · next j es =>
@@ -2408,7 +2429,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       · next t post hd =>
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have := equiv_And (post := post) (es.take j) Fs (rewriteAt_equiv hO hr _ _ _ _ ht)
+        have := equiv_And (post := post) (es.take j) Fs (rewriteAt_equiv hO hA hr _ _ _ _ ht)
         rwa [← hes] at this
       · cases h
     · next j es =>
@@ -2416,7 +2437,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       · next t post hd =>
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have := equiv_Or (post := post) (es.take j) Fs (rewriteAt_equiv hO hr _ _ _ _ ht)
+        have := equiv_Or (post := post) (es.take j) Fs (rewriteAt_equiv hO hA hr _ _ _ _ ht)
         rwa [← hes] at this
       · cases h
     · next j f tps es =>
@@ -2424,20 +2445,20 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       · next t post hd =>
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+        have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
         intro fuel env hF
         conv => lhs; rw [hes]
         simp only [fevalA, equiv_list ih hF]
       · cases h
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · next j g es =>
       split at h
       · next t post hd =>
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+        have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
         intro fuel env hF
         conv => lhs; rw [hes]
         simp only [fevalA, equiv_list ih hF]
@@ -2447,133 +2468,133 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       · next t post hd =>
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+        have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
         intro fuel env hF
         conv => lhs; rw [hes]
         simp only [fevalA, equiv_list ih hF]
       · cases h
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      have ih := rewriteAt_equiv hO hr _ _ _ _ ht
+      have ih := rewriteAt_equiv hO hA hr _ _ _ _ ht
       exact fun fuel env hF => by simp only [fevalA, ih fuel env hF]
     · cases h
 
 set_option maxHeartbeats 2000000 in
 /-- Rewriting the subterm at a position into one that refines it refines the expression. -/
-theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr}
+theorem rewriteAt_refines (hO : O.Sound) (hA : Inox.FLocal.ALocal As) {r : List Fact → Expr → Option Expr}
     {q : List Fact → Expr → Expr → Bool} (hr : ∀ Fs t t', r Fs t = some t' → Refines (A := As) O P Fs t t')
     (hq : ∀ Fs t t', r Fs t = some t' → q Fs t t' = true → Equiv (A := As) O P Fs t t') :
     ∀ (Fs : List Fact) (p : List Nat) (e e' : Expr), rewriteAt r q Fs p e = some e' →
@@ -2583,91 +2604,91 @@ theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr
     unfold rewriteAt at h
     split at h
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Not (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Not (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Plus_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Plus_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Plus_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Plus_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Minus_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Minus_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Minus_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Minus_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Times_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Times_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Times_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Times_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Division_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Division_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Division_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Division_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Remainder_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Remainder_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Remainder_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Remainder_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Modulo_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Modulo_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Modulo_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Modulo_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_LessThan_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_LessThan_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_LessThan_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_LessThan_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_GreaterThan_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_GreaterThan_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_GreaterThan_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_GreaterThan_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_LessEquals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_LessEquals_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_LessEquals_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_LessEquals_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_GreaterEquals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_GreaterEquals_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_GreaterEquals_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_GreaterEquals_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · next ps b c =>
       split at h
       · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refines_of_equiv (equiv_EqLam hO (rewriteAt_equiv hO
+        exact refines_of_equiv (equiv_EqLam hO (rewriteAt_equiv hO hA
           (fun Fs t t' h => hq Fs t t' (filter_some h).1 (filter_some h).2) _ _ _ _ hb))
       · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refines_Equals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+        exact refines_Equals_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Equals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Equals_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Equals_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Equals_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_UMinus (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_UMinus (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_IsConstructor (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_IsConstructor (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_ADTSelector (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_ADTSelector (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Implies_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Implies_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Implies_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Implies_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_IfExpr_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_IfExpr_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_IfExpr_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_IfExpr_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_IfExpr_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_IfExpr_3 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Assume_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Assume_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Assume_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Assume_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Let_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Let_2 hA (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · next x v b =>
       split at h
       · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refines_Let_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+        exact refines_Let_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
       · cases h
     · next j es =>
       split at h
       · next t post hd =>
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have := refines_And (post := post) (es.take j) Fs (rewriteAt_refines hO hr hq _ _ _ _ ht)
+        have := refines_And (post := post) (es.take j) Fs (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
         rwa [← hes] at this
       · cases h
     · next j es =>
@@ -2675,7 +2696,7 @@ theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr
       · next t post hd =>
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
-        have := refines_Or (post := post) (es.take j) Fs (rewriteAt_refines hO hr hq _ _ _ _ ht)
+        have := refines_Or (post := post) (es.take j) Fs (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
         rwa [← hes] at this
       · cases h
     · next j f tps es =>
@@ -2684,18 +2705,18 @@ theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
         have := refines_call (f := f) (tps := tps) (pre := es.take j) (post := post)
-          (rewriteAt_refines hO hr hq _ _ _ _ ht)
+          (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
         rwa [← hes] at this
       · cases h
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_callee (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_callee (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · next j g es =>
       split at h
       · next t post hd =>
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
         have := refines_app (g := g) (pre := es.take j) (post := post)
-          (rewriteAt_refines hO hr hq _ _ _ _ ht)
+          (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
         rwa [← hes] at this
       · cases h
     · next j c tps es =>
@@ -2704,87 +2725,87 @@ theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr
         obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
         have hes : es = es.take j ++ t :: post := by rw [← hd, List.take_append_drop]
         have := refines_adt (c := c) (tps := tps) (pre := es.take j) (post := post)
-          (rewriteAt_refines hO hr hq _ _ _ _ ht)
+          (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
         rwa [← hes] at this
       · cases h
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPEquals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPEquals_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPEquals_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPEquals_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPLessThan_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPLessThan_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPLessThan_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPLessThan_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPGreaterThan_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPGreaterThan_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPGreaterThan_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPGreaterThan_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPLessEquals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPLessEquals_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPLessEquals_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPLessEquals_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPGreaterEquals_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPGreaterEquals_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPGreaterEquals_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPGreaterEquals_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPMax_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPMax_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPMax_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPMax_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPMin_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPMin_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPMin_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPMin_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPUMinus_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPUMinus_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPAbs_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPAbs_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPToReal_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPToReal_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPIsZero_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPIsZero_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPIsInfinite_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPIsInfinite_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPIsNaN_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPIsNaN_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPIsNegative_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPIsNegative_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPIsPositive_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPIsPositive_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPIsNormal_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPIsNormal_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPIsSubnormal_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPIsSubnormal_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPAdd_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPAdd_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPAdd_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPAdd_3 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPSub_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPSub_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPSub_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPSub_3 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPMul_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPMul_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPMul_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPMul_3 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPDiv_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPDiv_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPDiv_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPDiv_3 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPFMA_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPFMA_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPFMA_3 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPFMA_3 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPFMA_4 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPFMA_4 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPRound_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPRound_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Sqrt_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Sqrt_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPCast_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPCast_2 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_FPFromBinary_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_FPFromBinary_1 (rewriteAt_refines hO hA hr hq _ _ _ _ ht)
     · cases h
 
 theorem refines_trans {Fs : List Fact} {a b c : Expr} (h1 : Refines (A := As) O P Fs a b)
@@ -3219,6 +3240,7 @@ theorem expandCheck_refines {Fs : List Fact} {t t' : Expr} (h : expandCheck Fs t
     | outer _ => simp at hm
     | kinded _ _ _ => simp at hm
     | boolFn _ => simp at hm
+    | refines _ _ => simp at hm
     | binds y w =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hm
       obtain ⟨rfl, he⟩ := hm
@@ -5026,7 +5048,8 @@ def stepsApply (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) :
 
 /-- The steps that hold refine the expression that they start from. -/
 theorem stepsApply_refines {As : Asm} {O : Oracle} {P : Program} {cs : List Constructor}
-    {ss : List ADTSort} (hO : O.Sound) (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft)
+    {ss : List ADTSort} (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
+    (hP : ∃ fs is eqm ft, P = .Program fs cs ss is eqm ft)
     (Fs : List Fact) :
     ∀ (steps : List Step) (e e' : Expr), stepsApply cs ss Fs steps e = some e' →
       Refines (A := As) O P Fs e e'
@@ -5034,8 +5057,8 @@ theorem stepsApply_refines {As : Asm} {O : Oracle} {P : Program} {cs : List Cons
   | s :: steps, e, e', h => by
     simp only [stepsApply, Option.bind_eq_some_iff] at h
     obtain ⟨e1, h1, h2⟩ := h
-    refine refines_trans (rewriteAt_refines hO ?_ ?_ Fs s.pos e e1 h1)
-      (stepsApply_refines hO hP Fs steps e1 e' h2)
+    refine refines_trans (rewriteAt_refines hO hA ?_ ?_ Fs s.pos e e1 h1)
+      (stepsApply_refines hO hA hP Fs steps e1 e' h2)
     · intro Fs t t' ht
       split at ht
       · next hc => cases ht; exact ruleCheck_refines hO hP hc

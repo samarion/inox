@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Eval
+import Inox.Lowered.ShapeSound
 import Inox.Lowered.EqKinds
 import Inox.Lowered.FpRange
 import Inox.Lowered.FpToInt
@@ -751,10 +752,18 @@ theorem lam_eval {CT : DCodes} {Θ : List (Id × Ty)} (hLamC : ValuesOk CT S C C
     | nil => exact ⟨[], .nil, fun f _ => by simp [feval_listA]⟩
     | cons hk _ ih =>
       obtain ⟨vs, h1, h2⟩ := ih
-      obtain ⟨hK, hk⟩ := hk
+      obtain ⟨a0, k0, hk, ha⟩ := hk
       obtain ⟨w, hw, hH, w', hr, he⟩ := hΓ _ _ _ hk
-      exact ⟨w' :: vs, .cons ⟨w, hw, hK, hH, hr⟩ h1, fun f hfB => by
-        simp only [feval_listA, he f hfB, h2 f hfB]⟩
+      rcases capAt_spec ha with ⟨rfl, rfl⟩ | ⟨n, hK, rfl, rfl⟩
+      · exact ⟨w' :: vs, .cons ⟨w, hw, hH, hr⟩ h1, fun f hfB => by
+          simp only [feval_listA, he f hfB, h2 f hfB]⟩
+      · cases hH with
+        | @bv _ _ x hb =>
+          rw [vk_prim_eq hr rfl] at he
+          refine ⟨.BVV false n x :: vs, .cons ⟨_, hw, ?_⟩ h1, fun f hfB => by
+            simp only [feval_listA, unsigned_of he f hfB, h2 f hfB]⟩
+          rw [LamArgV, show S.lamKind c _ = _ from hK]
+          exact ⟨.sbv hb, _, rfl, rfl⟩
   obtain ⟨hHas, v', hvk, gc, hgc, hgcv⟩ := hLamC.lam c ps b k hl env vs hvs fuel v (hd ▸ hv)
   refine ⟨hHas, v', hvk, max B 1, fun _ => by omega, fun f' hf' => ?_⟩
   simp only [fevalA, hvsE f' (by omega)]
@@ -954,6 +963,18 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
     | bv hb =>
       rw [vk_prim_eq r1 rfl] at e1
       exact ⟨.sbv hb, _, ⟨_, rfl, rfl⟩, Ne1, Ue1, unsigned_of e1⟩
+  | shape _ hs iha =>
+    refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
+    rotate_left
+    · obtain ⟨hk, -⟩ := h1 B env env' hΓ hTy fuel hfn _ (Inox.FMono.feval_propForm hp)
+      rcases shapeK_cases hs with rfl | rfl | ⟨_, rfl⟩ <;> cases hk
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨-, v', r1, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn v hv
+    have hb := shapeK_has (T := S.kinds) (Cd := Cd) (fun x a k hx => by
+      obtain ⟨w, h1, h2, -⟩ := hΓ x a k hx; exact ⟨w, h1, h2⟩) hs hv
+    rw [vk_primLike_eq rfl r1] at e1
+    exact ⟨hb, v, vk_primLike (by rcases shapeK_cases hs with rfl | rfl | ⟨_, rfl⟩ <;> rfl) hb, Ne1, Ue1, e1⟩
   | ofSbv _ iha =>
     refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
     rotate_left

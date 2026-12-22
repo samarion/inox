@@ -398,7 +398,7 @@ theorem bodyRw_spec (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
   obtain ⟨h1, hc⟩ := filter_some h
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
   obtain ⟨⟨⟨⟨⟨hf, hf'⟩, hs⟩, hs'⟩, ho⟩, ho'⟩ := hc
-  have heq := rewriteAt_equiv (O := O) (P := P) hO (fun Fs t t' ht => by
+  have heq := rewriteAt_equiv (O := O) (P := P) hO Inox.FLocal.asmC_local (fun Fs t t' ht => by
     obtain ⟨ht, hq⟩ := filter_some ht
     split at ht
     · next hc =>
