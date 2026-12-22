@@ -1918,25 +1918,8 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           · next vs hvs =>
             obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS he
             have hE' : EnvOk G O P S.cmap C S.kinds Cd B (inlineCtx Γ ps es)
-                (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT := by
-              intro p y k' hp
-              unfold inlineCtx at hp
-              split at hp
-              · next x hx =>
-                obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hx
-                obtain ⟨u, h1, h2, u', h3, h4⟩ := hE x y k' hp
-                simp only [fevalA, h1, Result.Ok.injEq] at hw2
-                subst hw2
-                exact ⟨_, by simpa [env_vars] using hw1, h2, u', h3, h4⟩
-              · next i hx =>
-                simp only [Option.some.injEq, Prod.mk.injEq] at hp
-                obtain ⟨rfl, rfl⟩ := hp
-                obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hx
-                simp only [fevalA, Result.Ok.injEq] at hw2
-                subst hw2
-                exact ⟨_, by simpa [env_vars] using hw1, .int i, _, ⟨⟨_, rfl⟩, rfl⟩,
-                  fun _ _ => by simp only [fevalA]⟩
-              · cases hp
+                (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT :=
+              envOk_inline hE hvs hbs
             have hty' : env_types (Env.Env (bind_types tparams [] (env_types env)) bs) = [] := by
               cases tparams <;> rfl
             obtain ⟨m, hm⟩ := Inox.Closures.vt_ftruth hO hbody hvt
