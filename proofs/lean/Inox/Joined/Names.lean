@@ -1307,7 +1307,7 @@ def Link.resIn (L : Link) (R : InputRead) (S : List Id) (g : Id) : Bool :=
 /-- The semantics types the values that the lambdas of the link capture: the function values are
 admissible (`Link.resIn`), and the other values are of types of `capTyped`. -/
 def Link.capIn (L : Link) (R : InputRead) (S : List Id) : Bool :=
-  (L.lc ++ L.lf).all fun p => ((L.la.lookup p.1).getD []).all fun q =>
+  (L.lm ++ (L.lc ++ L.lf)).all fun p => ((L.la.lookup p.1).getD []).all fun q =>
     match L.capG R q.1 with
     | some g => L.resIn R S g
     | none => (L.lt.lookup q.1).all (capTyped R.ctors R.sorts)
@@ -1557,12 +1557,13 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | _, _, _ => none
   held := heldSet R.funs
   typFns := L.typFns
-  lams c := (L.lm.lookup c).map fun (ps, b, h) => (ps, b, h, ps.length, [])
+  lams c := ((L.lm.lookup c).map fun (ps, b, h) => (ps, b, .fn h ps.length)) <|>
+    (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)
   lamArgs c := (L.la.lookup c).getD []
-  lcode c := (L.lc.lookup c).map fun (_, _, h) => h
-  lamsC c := L.lc.lookup c <|> L.lf.lookup c
   lamKind _ x := match L.capG R x with
-    | some g => .code g
+    | some g => match L.fnT.lookup g with
+      | some n => .fn g n
+      | none => .code g
     | none => match L.lt.lookup x with
       | some T => valK L.τ (L.elemData R) T
       | none => .int
