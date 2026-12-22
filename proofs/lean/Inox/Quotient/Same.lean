@@ -398,7 +398,7 @@ def NoInvariants (P : Program) : Prop :=
   ∀ s n xs inv eq, lookup_sort (sorts P) s = .Ok (.Sort n xs inv eq) → inv = none
 
 theorem invDet_of_none (h : NoInvariants P) {O : Oracle} {W : Id → List Ty → Bool} :
-    InvDet O P W := fun _ _ _ hl _ _ => nomatch h _ _ _ _ _ hl
+    InvDet O P W := fun _ _ _ hl _ _ _ _ => nomatch h _ _ _ _ _ hl
 
 theorem invAlike_of_none (h : NoInvariants P) {D : Rules} {O : Oracle}
     {Rep : Id → List Ty → Value → Prop} {Te : List TypeBinding → List TypeBinding → Prop} :

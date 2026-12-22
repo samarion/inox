@@ -151,6 +151,51 @@ end
 
 /-! ## Invariants and refinements -/
 
+mutual
+/-- The type of a field: its refinements are predicates of `hoE`. -/
+def fieldB (S B : Id → Bool) : Ty → Bool
+  | .RefinementType _ u p => hoE true S p && boolE B p && fieldB S B u
+  | .TupleType ts | .ADTType _ ts => fieldsB S B ts
+  | .SetType t | .BagType t => fieldB S B t
+  | .MapType t u => fieldB S B t && fieldB S B u
+  | .SigmaType _ _ => false
+  | _ => true
+def fieldsB (S B : Id → Bool) : List Ty → Bool
+  | [] => true
+  | t :: ts => fieldB S B t && fieldsB S B ts
+end
+
+section
+variable {O : Oracle} {P : Program} {S B : Id → Bool}
+
+mutual
+theorem fieldOk_of (hp : ∀ p, hoE true S p = true → boolE B p = true → ExprAlike O P p) :
+    ∀ {t : Ty}, fieldB S B t = true → FieldOk O P t
+  | .RefinementType x u p, h => by
+    simp only [fieldB, Bool.and_eq_true] at h
+    simp only [FieldOk]
+    exact ⟨fieldOk_of hp h.2, hp _ h.1.1 h.1.2⟩
+  | .TupleType _, h | .ADTType _ _, h => by
+    simp only [fieldB] at h; simp only [FieldOk]; exact fieldsOk_of hp h
+  | .SetType _, h | .BagType _, h => by
+    simp only [fieldB] at h; simp only [FieldOk]; exact fieldOk_of hp h
+  | .MapType _ _, h => by
+    simp only [fieldB, Bool.and_eq_true] at h
+    simp only [FieldOk]; exact ⟨fieldOk_of hp h.1, fieldOk_of hp h.2⟩
+  | .SigmaType _ _, h => by simp [fieldB] at h
+  | .FunctionType _ _, _ | .PiType _ _, _ | .IntegerType, _ | .BooleanType, _
+  | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _ | .BVType _ _, _ | .FPType _ _, _
+  | .RoundingModeType, _ | .PropType, _ | .TypeParameter _, _ => by simp only [FieldOk]
+theorem fieldsOk_of (hp : ∀ p, hoE true S p = true → boolE B p = true → ExprAlike O P p) :
+    ∀ {ts : List Ty}, fieldsB S B ts = true → FieldsOk O P ts
+  | [], _ => by simp only [FieldsOk]
+  | t :: ts, h => by
+    simp only [fieldsB, Bool.and_eq_true] at h
+    simp only [FieldsOk]; exact ⟨fieldOk_of hp h.1, fieldsOk_of hp h.2⟩
+end
+
+end
+
 section
 variable {O : Oracle} (hO : O.SoundRest) {P : Program} {S Q B : Id → Bool} (hS : Clean P true S)
   (hQ : Clean P false Q) (hE : EqsIn P Q) (hSQ : ∀ f, S f = true → Q f = true) (hB : Bools P B)
@@ -188,19 +233,8 @@ theorem clean_expr {p : Expr} (h1 : hoE true S p = true) (h2 : boolE B p = true)
   rw [e]
   cases hw; rfl
 
-/-- The type of a field: one without refinements, refined by predicates of `hoE`. -/
-def fieldB (S B : Id → Bool) : Ty → Bool
-  | .RefinementType _ u p => hoE true S p && boolE B p && fieldB S B u
-  | t => simpleT t
-
-theorem clean_field : ∀ {t : Ty}, fieldB S B t = true → FieldOk O P t
-  | .RefinementType x u p, h => by
-    simp only [fieldB, Bool.and_eq_true] at h
-    exact .ref (clean_field h.2) (clean_expr hO hS hQ hE hSQ hB h.1.1 h.1.2)
-  | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
-  | .FunctionType _ _, h | .PiType _ _, h | .SigmaType _ _, h | .IntegerType, h | .BooleanType, h
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h | .FPType _ _, h
-  | .RoundingModeType, h | .PropType, h | .TypeParameter _, h => .simple h
+theorem clean_field {t : Ty} (h : fieldB S B t = true) : FieldOk O P t :=
+  fieldOk_of (fun _ => clean_expr hO hS hQ hE hSQ hB) h
 
 end
 
@@ -353,13 +387,15 @@ theorem checkInvs_calls {f : Id} (h1 : I.ho.contains f = true) (h2 : I.bools.con
 
 theorem checkInvs_det {W : Id → List Ty → Bool} (hT : O.TypingWF P0) (hW : DetFields O P W) :
     InvDet O P W := by
-  intro s θ c k fs n ys f eq xs hw _ hc hl _ hd
+  intro s θ c k fs n ys f eq xs args tys hw _ hc hl _ _ hθ hd
   obtain ⟨h1, h2, -⟩ := checkInvs_sort h hl
-  have ht : O.params_have_types P (.Env (bind_types ys θ []) []) xs fs = true := hT.detC _ _ hd
+  have ht : O.params_have_types P (.Env (bind_types ys args tys) []) xs fs = true := hT.detC _ _ hd
   have hv : NoFn (.ADTV c θ xs) := .adt (noFn_params hT hO hW ht fun t m => ?_)
   · intro _ _ _ _ _ _ _ _
     exact checkInvs_calls h hO h1 h2 θ hv
-  have := (hW s θ c k fs hw hc).2 (erase_all (resolveA (bind_types ys θ []) (param_types fs))) (by
+  have := (hW s θ c k fs hw hc).2 (erase_all (resolveA (bind_types ys args tys) (param_types fs))) (by
+    rw [Intended.soundRest_resolve_all_eq hO] at hθ
+    rw [erase_bindA, hθ]
     cases P; simp only [ctors, sorts] at hc hl
     simp only [fieldTys, hc, hl])
   exact detBs_mem this _ (erase_all_mem (resolveA_mem m))
