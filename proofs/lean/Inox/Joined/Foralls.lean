@@ -4718,18 +4718,13 @@ def lowerRc (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
     (Link.operand (R.final.headD (.BooleanLiteral true)) q')
     (fun e q => Inox.Lowered.exprEq 1000 e (lamSub L q))
 
-/-- The fields of the constructors of the sort `s` are of function values or of `instTy`. -/
-def fnInstOk (R : InputRead) (s : Id) : Bool :=
-  R.ctors.all fun
-    | .Constructor _ s0 fs => s0 != s || fs.all fun | .Param _ T => isArrow T || instTy T
-
 /-- The sorts, at their type arguments, whose witnesses of quantifiers are of the kind of the sort
-(`wctxK`): those of `dsorts`, and those of `fnSort` whose fields are of function values or of
-`instTy`, at closed type arguments, which under total functions are without refinements. -/
+(`wctxK`): those of `dsorts`, and those of `fnSort`, at closed type arguments, which under total
+functions are without refinements. -/
 def Link.witDK (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
   (L.sig R).dsorts s && tysEqB (erase_all tps) ((L.sig R).dtargs s) ||
-  L.fnSort R s && tysEqB (erase_all tps) (L.instTargs R s) && L.instCtorsOk R &&
-    fnInstOk R s && tps.all (closedIn 100 []) && (!R.total || tysEqB (erase_all tps) tps)
+  L.fnSort R s && tysEqB (erase_all tps) (L.instTargs R s) &&
+    tps.all (closedIn 100 []) && (!R.total || tysEqB (erase_all tps) tps)
 
 /-- The expression `q'` of the query is the conjunct that the constraints of the input are
 lowered to, under the typings of its variables (`lowerC`), where the operands of the first
@@ -4858,7 +4853,7 @@ def leafTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
     | _ => false) ||
   (match T with
   | .RefinementType z B p =>
-    intOrBool B && Inox.Input.pureExprCheck z p &&
+    npTy true B && Inox.Input.pureExprCheck z p &&
       (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ
         (substVar z es p)) .any).any (Inox.Lowered.exprEq 1000 · c)
   | _ => false) ||
