@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LamRefs
+import Inox.Joined.Applications
 import Inox.TypedTerms.Results
 import Inox.TypedTerms.Symbols
 
@@ -579,8 +579,8 @@ def appCall (R : InputRead) (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
     decide ((smtArgs c).length = s.params.length) && (s.app || ((L.sig R).apps s.name).isSome)
 
 /-- The typings of the terms of the query that those of the variables of the input, of the terms of
-the typing symbols (`symRefs`), of the uninterpreted functions and their results (`codeRefs`,
-`codeResults`) and of the lambdas (`lamRefs`) give, through the parts of values and through the applications of function values among
+the typing symbols (`symRefs`) and of the uninterpreted functions and their results (`codeRefs`,
+`codeResults`) give, through the parts of values and through the applications of function values among
 the calls of `J` (`appStep`). -/
 def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
     List (List SmtTerm × TRef) :=
@@ -588,12 +588,10 @@ def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Sm
   let A := appTermsOf D (sigsR r) J
   let sc := typedScan r
   let rs := typedRefs R r L
-  let ls := lamRefs R r L
   let cs := codeRefs R r L A ++ symRefs (linkBuild R r L) (symCalls r)
-  let front := rs.map (fun t => ([], t)) ++ (cs ++ codeResults R r L rs A) ++
-    ls.map (fun t => ([], t))
+  let front := rs.map (fun t => ([], t)) ++ (cs ++ codeResults R r L rs A)
   close (fun t => steps D R.ctors R.sorts (L.sig R).ctors sc t ++ appStep R r L rs A t)
-    (typedDepth sc (rs ++ ls ++ cs.map Prod.snd) + A.length) front front
+    (typedDepth sc (rs ++ cs.map Prod.snd) + A.length) front front
 
 /-- The term `t` of function values at the erasure of their type, where the typing gives it: always
 under partial functions, and where the parameters have no refinements under total ones
@@ -623,7 +621,7 @@ theorem typedAll_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     (J : List (SmtTerm × SmtTerm)) :
     typedAll { R with interps := is } r L J = typedAll R r L J := by
   unfold typedAll codeResults appStep appStepAt linkBuild
-  rw [linkPredEval_interps, lamRefs_interps]
+  rw [linkPredEval_interps]
   rfl
 
 theorem typedAppsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
@@ -682,7 +680,6 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
       (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
-    (hLm : LamVars O R L (env_vars env))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
@@ -704,14 +701,8 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
       (linkCT O (linkCd O R.program) R L) M ((typedRefs R r L).map (fun t => ([], t)) ++
         ((codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J) ++
             symRefs (linkBuild R r L) (symCalls r)) ++
-          codeResults R r L (typedRefs R r L) (appTermsOf (dataOf r) (sigsR r) J)) ++
-        (lamRefs R r L).map (fun t => ([], t))) := by
+          codeResults R r L (typedRefs R r L) (appTermsOf (dataOf r) (sigsR r) J))) := by
     intro G r' hm
-    rcases List.mem_append.mp hm with hm | hm
-    swap
-    · obtain ⟨r'', hr', heq⟩ := List.mem_map.mp hm
-      cases heq
-      exact .inr (lamRefs_hold hO hTW hLm hM.2.1 _ hr')
     rcases List.mem_append.mp hm with hm | hm
     · obtain ⟨r'', hr', heq⟩ := List.mem_map.mp hm
       cases heq
@@ -768,7 +759,6 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
       (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
-    (hLm : LamVars O R L (env_vars env))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
@@ -786,7 +776,7 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
   · exact leafClauses_sound hty hsat.1 hl
-      (typedAll_ok hO hRsp hTW hty hsrc' hP hG hL hV hLm hM hsat hJ) c hc
+      (typedAll_ok hO hRsp hTW hty hsrc' hP hG hL hV hM hsat hJ) c hc
   · exact chosenClauses_sound hty hsat.1 _ c hc
 
 end Sound
