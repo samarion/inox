@@ -1946,36 +1946,6 @@ def set_insert_all (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (vs
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
-def both (a : Result Bool) (b : Result Bool) : Result Bool :=
-  (match a with
-  | (Result.Ok x) =>
-    (if _h : x = true then
-      b
-    else
-      (Result.Ok false))
-  | Result.Stuck =>
-    (match b with
-    | (Result.Ok y) =>
-      (if _h : y = true then
-        Result.Stuck
-      else
-        (Result.Ok false))
-    | Result.Stuck =>
-      Result.Stuck
-    | Result.OutOfFuel =>
-      Result.OutOfFuel)
-  | Result.OutOfFuel =>
-    (match b with
-    | (Result.Ok y) =>
-      (if _h : y = true then
-        Result.OutOfFuel
-      else
-        (Result.Ok false))
-    | Result.Stuck =>
-      Result.OutOfFuel
-    | Result.OutOfFuel =>
-      Result.OutOfFuel))
-
 def set_elems (v : Value) : List Value :=
   (match v with
   | (Value.SetV _ xs) =>
@@ -3440,6 +3410,36 @@ def sort_equality (P : Program) (c : Id) : Option Id :=
         Option.none)
     | _ =>
       Option.none))
+
+def both (a : Result Bool) (b : Result Bool) : Result Bool :=
+  (match a with
+  | (Result.Ok x) =>
+    (if _h : x = true then
+      b
+    else
+      (Result.Ok false))
+  | Result.Stuck =>
+    (match b with
+    | (Result.Ok y) =>
+      (if _h : y = true then
+        Result.Stuck
+      else
+        (Result.Ok false))
+    | Result.Stuck =>
+      Result.Stuck
+    | Result.OutOfFuel =>
+      Result.OutOfFuel)
+  | Result.OutOfFuel =>
+    (match b with
+    | (Result.Ok y) =>
+      (if _h : y = true then
+        Result.OutOfFuel
+      else
+        (Result.Ok false))
+    | Result.Stuck =>
+      Result.OutOfFuel
+    | Result.OutOfFuel =>
+      Result.OutOfFuel))
 
 def valid_chars (cs : List Int) : Bool :=
   (match cs with

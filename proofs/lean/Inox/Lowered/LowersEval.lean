@@ -2067,7 +2067,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       cases hwe
       exact ⟨w', hw, r⟩
     obtain ⟨A', zs, hzs, hev⟩ := flat_low hO hC.noEq (G := G) (env := env') t' hf'
-      ((hR hok).eqOk hpw.2)
+      ((hR hok).eqOk (fuel := fuel) hpw.2)
     have hr := (hR hok).setOf hpw hxs hzs
     obtain ⟨A2, xs2, h2, hA2, hn2⟩ := flat_eval_ok hO t hf hB hv
     cases h2

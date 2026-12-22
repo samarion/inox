@@ -1846,7 +1846,7 @@ operand. Equality doesn't look at them.
   (match xs
     ((Nil) false)
     ((Cons (MapEntry k v) rest)
-      (or (has-closure k) (has-closure v) (any-has-closure-map rest)))))
+      (or (or (has-closure k) (has-closure v)) (any-has-closure-map rest)))))
 
 ;; the values of `xs` that contain no closure
 (define (without-closures (xs (List Value))) (List Value)

@@ -401,6 +401,65 @@ class SemanticsSuite extends AnyFunSuite {
       (run(FiniteSet(Seq(lit(1), lit(2)), IntegerType())) == run(FiniteSet(Seq(lit(2), lit(1)), IntegerType()))))
   }
 
+  test("Sets whose elements contain functions") {
+    given Symbols = NoSymbols
+    val sp = program(Map())
+    val I = IntegerType()
+    val base = TupleType(Seq(I, FunctionType(Seq(I), I)))
+    def run(e: Expr) = Sem.eval(sp, false, fuel, S.Env(S.Nil(), S.Nil()), expr(e).get)
+    def lit(i: Int) = IntegerLiteral(i)
+    def elem(i: Int, by: Int) = {
+      val x = ValDef.fresh("x", I)
+      Tuple(Seq(lit(i), Lambda(Seq(x), Plus(x.toVariable, lit(by)))))
+    }
+    def set(es: Expr*) = FiniteSet(es, base)
+    val (a, b) = (elem(1, 1), elem(2, 1))
+
+    // the inclusion of sets of a type parameter, where it is instantiated with a type with functions
+    // (where the type has functions, `SubsetOf` is the proposition `ExtSubsetOf`)
+    def elems(e: Expr) = run(e) match {
+      case S.Ok(S.SetV(_, xs)) => xs
+      case r => fail(s"${e.asString} evaluates to $r")
+    }
+    def subset(e: Expr, f: Expr) = Sem.subset(sp, fuel, elems(e), elems(f))
+    def contains(e: Expr, x: Expr) = Sem.set_contains(sp, fuel, elems(e), run(x).asInstanceOf[S.Ok[S.Value]].value)
+
+    // an element that isn't in the other set decides the inclusion, whatever the order
+    assert(subset(set(a, b), set(a)) == S.Ok(false))
+    assert(subset(set(b, a), set(a)) == S.Ok(false))
+    assert(subset(set(a), set(a)) == S.Stuck())
+    assert(subset(set(), set(a)) == S.Ok(true))
+    // building a set doesn't compare the functions in its elements, also inside collections
+    val nested = SetType(base)
+    assert(run(FiniteSet(Seq(set(a), set(a)), nested)).isInstanceOf[S.Ok[?]])
+    assert(run(FiniteSet(Seq(set(a), set(), set(a), set()), nested)) match {
+      case S.Ok(S.SetV(_, S.Cons(_, S.Cons(_, S.Cons(_, S.Nil()))))) => true
+      case _ => false
+    })
+
+    // where the evaluator and the semantics both give a result, it is the same one
+    val ctx = TestContext(Options(Seq(evaluators.optMaxCalls(maxCalls),
+      solvers.unrolling.optFunctionEquality(solvers.unrolling.FunctionEquality.Extensional))))
+    val ev = evaluators.RecursiveEvaluator(InoxProgram(NoSymbols), ctx)
+    val rnd = scala.util.Random(42)
+    def some() = Seq.fill(rnd.nextInt(4))(elem(rnd.nextInt(4), rnd.nextInt(2)))
+    var decided = 0
+    for (_ <- 0 until 500) {
+      val (x, xs, ys) = (elem(rnd.nextInt(4), rnd.nextInt(2)), some(), some())
+      val (union, add) = (SetUnion(set(xs*), set(ys*)), SetAdd(set(ys*), x))
+      for ((e, r) <- Seq(SubsetOf(set(xs*), set(ys*)) -> subset(set(xs*), set(ys*)),
+                         SubsetOf(union, add) -> subset(union, add),
+                         ElementOfSet(x, set(xs*)) -> contains(set(xs*), x)))
+        (ev.eval(e).result, r) match {
+          case (scala.Some(BooleanLiteral(v)), S.Ok(o)) =>
+            assert(v == o, e.asString)
+            decided += 1
+          case _ =>
+        }
+    }
+    assert(decided > 100)
+  }
+
   test("Dependent types, propositions, and refinements of variables") {
     given Symbols = NoSymbols
     val sp = program(Map())
