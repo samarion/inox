@@ -841,9 +841,10 @@ def paramKind (τ : List (Id × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)
 
 mutual
 /-- The kind of the result of the type `U` of a function value: that of its values (`valK`),
-where values of datatypes, also in tuples, are of any kind. -/
+where values of datatypes, also in tuples, are of the kind of their sort for the sorts of `ds`, at
+no type arguments, and of any kind otherwise. -/
 def resKind (τ : List (Id × Id)) (ds : Id → Bool) : Ty → LK
-  | .ADTType _ _ => .any
+  | .ADTType s Us => if Us.isEmpty && ds s then .data s else .any
   | .TupleType Ts => .tuple (resKinds τ ds Ts)
   | .RefinementType _ T _ => resKind τ ds T
   | T => valK τ ds T

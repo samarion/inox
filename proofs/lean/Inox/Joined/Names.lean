@@ -531,6 +531,22 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       (cs.findSome? fun | .Constructor c0 s' _ => if c0 == c' then some s' else none).map
         fun s' => (.ADTType s tps, s')
     | _, _ => none
+  -- and the types of datatypes of the parameters and the results of the function values that the
+  -- input applies, with those of what applies them in the query, of the sorts that nothing above
+  -- gives an instance of: arguments where two function values differ are of these types, and may be
+  -- of no type of a variable of the input
+  let μ0 := μ0 ++ ((N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
+      | some (.FunctionType Ts U) =>
+        let tys' := match (freeSigs r).find? (·.name == g) with
+          | some s => s.ret :: (s.params.map Prod.snd).drop 1
+          | none => match (ρ.lookup x).bind (Γt.lookup ·) with
+            | some (.FunctionType Ts' U') => U' :: Ts'
+            | _ => []
+        ((U :: Ts).zip tys').flatMap fun (T, T') => match T, T' with
+          | .SetType A, .SetType A' => dataOfEl A A'
+          | .MapType A B, .MapType A' B' => dataOfEl A A' ++ dataOfEl B B'
+          | T, T' => tupPairs 100 T T'
+      | _ => []).filter fun (T, _) => !(sortOfTy T).any fun s => μ0.any fun p => sortIs s p.1)
   let μ1 := tyClosure R.ctors R.sorts (fun c => κ1.lookup c) D (R.ctors.length + 1) μ0
   -- the constructors of the sorts of the types of `μ1`, and of their fields
   let κ := ctorClosure R.ctors D (R.ctors.length + 1) (κ1 ++ μ1.flatMap fun
@@ -1712,8 +1728,11 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
   · cases he
 
 /-- The kind of a variable of the input of the type `T`: that of the values of `T`, and for a
-bit-vector its signedness and its width. -/
+bit-vector its signedness and its width. The Booleans and the strings are of their own kinds, which
+the parameters of functions and of function values are of (`valK`). -/
 def varKindOfTy : Ty → LK
+  | .BooleanType => .bool
+  | .StringType => .str
   | .BVType s w => .bv s w
   | .CharType => .char
   | .UnitType => .unit
@@ -1791,7 +1810,8 @@ the reals, the values of a sort that `dk` holds of at its type arguments, the co
 values of a type that `cf` gives a function of, and tuples of these. -/
 def compKind (dk : Id → List Ty → Bool) (cf : Ty → Option Id) : Ty → Option LK
   | .IntegerType => some .int
-  | .BooleanType | .RealType => some .prim
+  | .BooleanType => some .bool
+  | .RealType => some .real
   | .ADTType s Us => if dk s Us then some (.data s) else none
   | .TupleType Ts => (compKinds dk cf Ts).map .tuple
   | .FunctionType As W => (cf (.FunctionType As W)).map .code
