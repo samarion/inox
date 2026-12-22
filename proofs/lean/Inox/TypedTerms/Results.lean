@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Build
+import Inox.TypedTerms.AppNegs
 import Inox.TypedTerms.PredKinds
 import Inox.Joined.Read
 
@@ -26,40 +26,48 @@ the second. -/
 abbrev KindTo := List TypeBinding → Ty → LK → LK → Bool
 
 /-- The conditions under which the term `u` may not hold a value of the type `T` whose lowering is of
+the type `A` of the query, in several ways, each with the kind at which it is known: none where a term
+of `known` is `u` and of the type `T`, and for a refinement, those of its base and the negations of its
+predicate, which may apply the value where it is a function value and functions are total (`tot`). -/
+def knownWays (c : BuildSig) (tot : Bool) (known : List TRef) (tenv : List TypeBinding)
+    (ctx : List CVar) (u : SmtTerm) (A : Ty) : Ty → List (List SmtTerm × LK)
+  | .RefinementType y U p =>
+    knownAt (.RefinementType y U p) ++
+      (knownWays c tot known tenv ctx u A U).flatMap fun (G, k0) =>
+        let ctx' := ⟨y, k0, U, A, u⟩ :: ctx
+        match (negsApp tot c.funs c.fk tenv y U (ctxK tenv ctx') p).bind
+            (allSome fun q => ((c.pr tenv ctx' q).head?.map ([·]))) with
+        | some ts => [(G ++ ts, k0)]
+        | none => []
+  | T => knownAt T
+where
+  /-- No condition where a term of `known` is `u` and of the type `T`. -/
+  knownAt (T : Ty) : List (List SmtTerm × LK) :=
+    (known.filterMap fun r =>
+      if r.z = u ∧ (r.tenv.isEmpty && tyBeq r.A A && sameClosed tenv T r.T) = true then some ([], r.k)
+      else none).take 1
+
+/-- The conditions under which the term `u` may not hold a value of the type `T` whose lowering is of
 the type `A` of the query, in several ways, each with the kind at which it is known: those of `build`,
-and none where a term of `known` is `u` and of the type `T`. -/
-def argWays (c : BuildSig) (known : List TRef) (tenv : List TypeBinding) (ctx : List CVar)
-    (u : SmtTerm) (T A : Ty) : List (List SmtTerm × LK) :=
-  (known.filterMap fun r =>
-    if r.z = u ∧ (r.tenv.isEmpty && tyBeq r.A A && sameClosed tenv T r.T) = true then some ([], r.k)
-    else none).take 1 ++
-  (build c 12 true tenv ctx u T A).map (·, .any)
+and those of `knownWays`. -/
+def argWays (c : BuildSig) (tot : Bool) (known : List TRef) (tenv : List TypeBinding)
+    (ctx : List CVar) (u : SmtTerm) (T A : Ty) : List (List SmtTerm × LK) :=
+  knownWays c tot known tenv ctx u A T ++ (build c 12 true tenv ctx u T A).map (·, .any)
 
 /-- The conditions under which the terms `us` may not hold values of the types of the parameters
 `ps`, each where those before it are bound, whose lowerings are of the types `As` of the query and of
 the kinds `ks`, in several ways, each with the context where the parameters are bound to the terms,
 the last one first. -/
-def argAlts (c : BuildSig) (kindTo : KindTo) (known : List TRef) (tenv : List TypeBinding) :
+def argAlts (c : BuildSig) (tot : Bool) (kindTo : KindTo) (known : List TRef) (tenv : List TypeBinding) :
     List CVar → List Param → List Ty → List LK → List SmtTerm → List (List SmtTerm × List CVar)
   | ctx, [], [], [], [] => [([], ctx)]
   | ctx, .Param x T :: ps, A :: As, k :: ks, u :: us =>
-    ((argWays c known tenv ctx u T A).flatMap fun (G, k0) =>
+    ((argWays c tot known tenv ctx u T A).flatMap fun (G, k0) =>
       if kindTo tenv T k0 k then
-        (argAlts c kindTo known tenv (⟨x, k0, T, A, u⟩ :: ctx) ps As ks us).map fun (G', ctx') =>
+        (argAlts c tot kindTo known tenv (⟨x, k0, T, A, u⟩ :: ctx) ps As ks us).map fun (G', ctx') =>
           (G ++ G', ctx')
       else []).take altCap
   | _, _, _, _, _ => []
-
-/-- The values `vs` bound to the names of the parameters `ps` one after the other, over `bs`. -/
-def bindArgs : List Param → List Value → List Binding → List Binding
-  | .Param x _ :: ps, v :: vs, bs => bindArgs ps vs (.Binding x v :: bs)
-  | _, _, bs => bs
-
-section Sound
-variable [FunTyping] [FunCodes]
-variable {c : BuildSig} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-  {Ps : Program} {C : Codes} {CT : DCodes} {M : SmtModel}
-  {N : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
 
 /-- What `kindTo` says of the values of a type. -/
 def KindToOk (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
@@ -67,51 +75,129 @@ def KindToOk (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT 
   ∀ tenv T k0 k, kindTo tenv T k0 k = true → ∀ bs v w, O.has_type Ps (.Env tenv bs) v T = true →
     VK K C k0 v w CT → Has N Cd k v ∧ VK K C k v w CT
 
+section Sound
+variable [FunTyping] [FunCodes]
+variable {c : BuildSig} {O : Oracle} (hO : O.Sound) {is : List Interpretation}
+  {fe : FunctionEquality} {ft : FunctionTypes}
+  (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) {C : Codes} {CT : DCodes} {M : SmtModel}
+  {N : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+
 include hTW in
-theorem argWays_ok
-    (hb : ∀ n, RecOk c.data O Ps c.names C CT M (build c n)) {known : List TRef}
-    (hk : ∀ r ∈ known, RefHold c.data O Ps c.names C CT M r) {tenv : List TypeBinding}
-    {ctx : List CVar} {bs : List Binding} (hc : CtxOk c.data O Ps c.names C CT M tenv ctx bs)
-    {u : SmtTerm} {T A : Ty} (hu : AtTy c.data M u A) {G : List SmtTerm} {k0 : LK}
-    (hG : (G, k0) ∈ argWays c known tenv ctx u T A) :
+theorem knownAt_ok {known : List TRef}
+    (hk : ∀ r ∈ known, RefHold c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M r)
+    {tenv : List TypeBinding} {bs : List Binding} {u : SmtTerm} {T A : Ty}
+    {G : List SmtTerm} {k0 : LK} (hG : (G, k0) ∈ knownWays.knownAt known tenv u A T) :
+    G = [] ∧ ∃ v w, HoldsAt c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
+      (.Env tenv bs) u k0 T A v w := by
+  obtain ⟨r, hr, h⟩ := List.mem_filterMap.mp (List.mem_of_mem_take hG)
+  split at h
+  · next hc =>
+    cases h
+    obtain ⟨hz, hc⟩ := hc
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
+    obtain ⟨⟨hte, hA⟩, hT⟩ := hc
+    obtain ⟨E, -, v, w, he, hA', ⟨ht, hr1⟩, hr2⟩ := hk r hr
+    rw [hte] at ht
+    refine ⟨rfl, v, w, hz ▸ he, tyBeq_eq _ _ hA ▸ hA', ⟨?_, hr1⟩, hr2⟩
+    exact (has_type_sameClosed hTW hT bs E v).trans ht
+  · cases h
+
+include hO hTW
+
+/-- One of the conditions of `knownWays` holds, or the term holds a value of the type. -/
+theorem knownWays_ok
+    (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
+    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr) {tot : Bool}
+    (htot : tot = true → ft = .TotalFunctions ∧
+      HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
+    {known : List TRef}
+    (hk : ∀ r ∈ known, RefHold c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M r)
+    {tenv : List TypeBinding} {ctx : List CVar} {bs : List Binding}
+    (hc : CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx bs)
+    {u : SmtTerm} {A : Ty} : ∀ {T : Ty} {G : List SmtTerm} {k0 : LK},
+    (G, k0) ∈ knownWays c tot known tenv ctx u A T →
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
-      ∃ v w, HoldsAt c.data O Ps c.names C CT M (.Env tenv bs) u k0 T A v w := by
+      ∃ v w, HoldsAt c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
+        (.Env tenv bs) u k0 T A v w := by
+  intro T
+  induction T using knownWays.induct with
+  | case1 y U p ih =>
+    intro G k0 hG
+    rw [knownWays] at hG
+    rcases List.mem_append.mp hG with hG | hG
+    · exact .inr (knownAt_ok hTW hk hG).2
+    obtain ⟨⟨G1, k1⟩, hG1, hG⟩ := List.mem_flatMap.mp hG
+    simp only at hG
+    split at hG
+    swap
+    · cases hG
+    next ts hts =>
+    simp only [List.mem_singleton, Prod.mk.injEq] at hG
+    obtain ⟨rfl, rfl⟩ := hG
+    rcases ih hG1 with ⟨g, hg, h⟩ | ⟨v, w, hv⟩
+    · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
+    have hc' : CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv
+        (⟨y, k0, U, A, u⟩ :: ctx) (.Binding y v :: bs) := ⟨rfl, ⟨w, hv⟩, hc⟩
+    obtain ⟨qs, hqs, hts⟩ := Option.bind_eq_some_iff.mp hts
+    have hT := hv.2.2.1.1
+    rcases negsApp_ok hO hTW htot hfk (ctxK_ok hO hTW hc') (f := v) (by rw [lookup_var]; simp)
+      hT hqs with ⟨m, hm⟩ | ⟨q, hq, m, hm⟩
+    · exact .inr ⟨v, w, hv.1, hv.2.1,
+        ⟨(has_type_ref hO hTW).mpr ⟨hT, holds_of_feval hO hTW hm⟩, hv.2.2.1.2⟩, hv.2.2.2⟩
+    · obtain ⟨l, hl, hsub⟩ := allSome_spec hts q hq
+      obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp hl
+      exact .inl ⟨t, List.mem_append_right _ (hsub (List.mem_singleton_self _)),
+        hpr tenv _ _ _ hc' ⟨m, Inox.FMono.ftruth_of_bool hm⟩ t (List.mem_of_mem_head? ht)⟩
+  | case2 T hT =>
+    intro G k0 hG
+    rw [knownWays] at hG
+    · exact .inr (knownAt_ok hTW hk hG).2
+    · exact hT
+
+theorem argWays_ok
+    (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
+    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr) {tot : Bool}
+    (htot : tot = true → ft = .TotalFunctions ∧
+      HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
+    (hb : ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (build c n))
+    {known : List TRef}
+    (hk : ∀ r ∈ known, RefHold c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M r)
+    {tenv : List TypeBinding} {ctx : List CVar} {bs : List Binding}
+    (hc : CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx bs)
+    {u : SmtTerm} {T A : Ty} (hu : AtTy c.data M u A) {G : List SmtTerm} {k0 : LK}
+    (hG : (G, k0) ∈ argWays c tot known tenv ctx u T A) :
+    (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+      ∃ v w, HoldsAt c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
+        (.Env tenv bs) u k0 T A v w := by
   rcases List.mem_append.mp hG with hG | hG
-  · obtain ⟨r, hr, h⟩ := List.mem_filterMap.mp (List.mem_of_mem_take hG)
-    split at h
-    · next hc =>
-      cases h
-      obtain ⟨hz, hc⟩ := hc
-      simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
-      obtain ⟨⟨hte, hA⟩, hT⟩ := hc
-      obtain ⟨E, -, v, w, he, hA', ⟨ht, hr1⟩, hr2⟩ := hk r hr
-      rw [hte] at ht
-      refine .inr ⟨v, w, hz ▸ he, tyBeq_eq _ _ hA ▸ hA', ⟨?_, hr1⟩, hr2⟩
-      exact (has_type_sameClosed hTW hT bs E v).trans ht
-    · cases h
+  · exact knownWays_ok hO hTW hfk hpr htot hk hc hG
   · obtain ⟨G', hG', h⟩ := List.mem_map.mp hG
     cases h
     rcases hb 12 _ _ _ _ _ _ _ _ hc hu hG' with h | ⟨v, w, he, hA, ht, hv⟩
     · exact .inl h
     · exact .inr ⟨v, w, he, hA rfl, ⟨ht, hv⟩, hv⟩
 
-include hTW in
 /-- One of the conditions of `argAlts` holds, or the terms hold values of the types of the
 parameters, to which the context binds these. -/
 theorem argAlts_ok
-    (hb : ∀ n, RecOk c.data O Ps c.names C CT M (build c n)) {kindTo : KindTo}
-    (hkt : KindToOk O Ps c.names C CT N Cd kindTo) {known : List TRef}
-    (hk : ∀ r ∈ known, RefHold c.data O Ps c.names C CT M r) {tenv : List TypeBinding} :
+    (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
+    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr) {tot : Bool}
+    (htot : tot = true → ft = .TotalFunctions ∧
+      HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
+    (hb : ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (build c n))
+    {kindTo : KindTo}
+    (hkt : KindToOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT N Cd kindTo) {known : List TRef}
+    (hk : ∀ r ∈ known, RefHold c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M r) {tenv : List TypeBinding} :
     ∀ {ps : List Param} {As : List Ty} {ks : List LK} {us : List SmtTerm} {ctx : List CVar}
       {bs : List Binding} {ws0 : List Value} {G : List SmtTerm} {ctx' : List CVar},
-      CtxOk c.data O Ps c.names C CT M tenv ctx bs → List.Forall₂ (HasV c.data) ws0 As →
+      CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx bs → List.Forall₂ (HasV c.data) ws0 As →
       us.map (__smtx_model_eval M) = ws0.map (trV c.data) →
-      (G, ctx') ∈ argAlts c kindTo known tenv ctx ps As ks us →
+      (G, ctx') ∈ argAlts c tot kindTo known tenv ctx ps As ks us →
       (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
-        ∃ vs ws, ParamsTyped O Ps (.Env tenv bs) vs ps ∧ List.Forall₂ (HasV c.data) ws As ∧
+        ∃ vs ws, ParamsTyped O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv bs) vs ps ∧ List.Forall₂ (HasV c.data) ws As ∧
           us.map (__smtx_model_eval M) = ws.map (trV c.data) ∧
           Has N Cd (.tuple ks) (.TupleV vs) ∧ VKs c.names C ks vs ws CT ∧
-          CtxOk c.data O Ps c.names C CT M tenv ctx' (bindArgs ps vs bs)
+          CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx' (bindArgs ps vs bs)
   | [], [], [], [], ctx, bs, _, G, ctx', hc, hw, _, hG => by
     simp only [argAlts, List.mem_singleton, Prod.mk.injEq] at hG
     obtain ⟨rfl, rfl⟩ := hG
@@ -128,9 +214,9 @@ theorem argAlts_ok
     simp only [Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     simp only [List.map_cons, List.cons.injEq] at he
-    rcases argWays_ok hTW hb hk hc ⟨w0, hw, he.1⟩ hG1 with ⟨g, hg, h⟩ | ⟨v, w, hv⟩
+    rcases argWays_ok hO hTW hfk hpr htot hb hk hc ⟨w0, hw, he.1⟩ hG1 with ⟨g, hg, h⟩ | ⟨v, w, hv⟩
     · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
-    rcases argAlts_ok hb hkt hk (ctx := ⟨x, k0, T, A, u⟩ :: ctx) (bs := .Binding x v :: bs)
+    rcases argAlts_ok hfk hpr htot hb hkt hk (ctx := ⟨x, k0, T, A, u⟩ :: ctx) (bs := .Binding x v :: bs)
       ⟨rfl, ⟨w, hv⟩, hc⟩ hws he.2 hG2 with ⟨g, hg, h⟩ | ⟨vs, ws, h1, h2, h3, h4, h5, h6⟩
     · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
     obtain ⟨hh, hvk⟩ := hkt _ _ _ _ hkk bs v w hv.2.2.1.1 hv.2.2.2
@@ -139,127 +225,5 @@ theorem argAlts_ok
     simp only [List.map_cons, hv.1, h3]
 
 end Sound
-
-/-! ## The typing of the result -/
-
-theorem params_have_types_of {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {P : Program} :
-    ∀ {env : Env} {vs : List Value} {ps : List Param}, ParamsTyped O P env vs ps →
-      O.params_have_types P env vs ps = true
-  | env, [], [], _ => hTW.answer_of_step (q := .params_have_types P env [] []) fun _ _ => by
-      simp [Oracle.rhsWith]
-  | env, v :: vs, .Param x T :: ps, h => by
-    have h1 : O.DetC QEquiv.SQ (.has_type P env v T) true :=
-      hTW.true_detC (.has_type P env v T) (by simp [Question.IsExt]) h.1
-    have h2 : O.DetC QEquiv.SQ (.params_have_types P (env_bind env x v) vs ps) true :=
-      hTW.true_detC (.params_have_types P (env_bind env x v) vs ps) (by simp [Question.IsExt])
-        (params_have_types_of hTW h.2)
-    exact hTW.answer_of_step (q := .params_have_types P env (v :: vs) (.Param x T :: ps))
-      fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2, Bool.and_self]
-  | _, [], .Param _ _ :: _, h | _, _ :: _, [], h => by simp [ParamsTyped] at h
-
-theorem lookup_bindArgs_not {z : Id} : ∀ {ps : List Param} {vs : List Value} {E : List Binding},
-    z ∉ param_ids ps → lookup_var (bindArgs ps vs E) z = lookup_var E z
-  | [], _, _, _ => by simp [bindArgs]
-  | .Param _ _ :: _, [], _, _ => by simp [bindArgs]
-  | .Param x T :: ps, v :: vs, E, h => by
-    simp only [param_ids, List.mem_cons, not_or] at h
-    rw [bindArgs, lookup_bindArgs_not h.2, lookup_var]
-    simp [h.1]
-
-theorem lookup_append_ok {z : Id} {w : Value} {E : List Binding} : ∀ {bs : List Binding},
-    lookup_var bs z = .Ok w → lookup_var (append_env bs E) z = .Ok w
-  | [], h => by simp [lookup_var] at h
-  | .Binding _ _ :: _, h => by
-    rw [append_env]
-    rw [lookup_var] at h ⊢
-    split <;> simp_all [lookup_append_ok]
-
-/-- Parameters of different names are bound to the same values one after the other and at once. -/
-theorem lookup_bindArgs : ∀ {ps : List Param} {vs : List Value} {bs E : List Binding} {z : Id},
-    (param_ids ps).Nodup → bind_all (param_ids ps) vs = .Ok bs →
-      lookup_var (append_env bs E) z = lookup_var (bindArgs ps vs E) z
-  | [], [], _, _, _, _, h => by simp [bind_all, param_ids] at h; subst h; simp [append_env, bindArgs]
-  | [], _ :: _, _, _, _, _, h => by simp [bind_all, param_ids] at h
-  | .Param _ _ :: _, [], _, _, _, _, h => by simp [bind_all, param_ids] at h
-  | .Param x T :: ps, v :: vs, bs, E, z, hn, h => by
-    simp only [param_ids, List.nodup_cons] at hn
-    simp only [param_ids, bind_all] at h
-    split at h
-    · next bs0 hb0 =>
-      cases h
-      rw [append_env, bindArgs, lookup_var]
-      split
-      · next hz =>
-        subst hz
-        rw [lookup_bindArgs_not hn.1, lookup_var]
-        simp
-      · next hz =>
-        rw [lookup_bindArgs (E := E) hn.2 hb0]
-        by_cases hm : z ∈ param_ids ps
-        · rw [← lookup_bindArgs (E := E) hn.2 hb0, ← lookup_bindArgs (E := .Binding x v :: E) hn.2 hb0]
-          obtain ⟨w, hw⟩ := bind_all_mem hb0 hm
-          rw [lookup_append_ok hw, lookup_append_ok hw]
-        · rw [lookup_bindArgs_not hm, lookup_bindArgs_not hm, lookup_var]
-          simp [hz]
-    · cases h
-    · cases h
-
-/-- The parameters of a type of function values, without names where the type of its result doesn't
-depend on them, its result, and whether it does. -/
-def fnParts : Ty → Option (List Param × Ty × Bool)
-  | .FunctionType Ts U =>
-    if Ts.all fun T => !(fvT T).contains "" then some (Ts.map (.Param ""), U, false) else none
-  | .PiType ps U => if decide (param_ids ps).Nodup then some (ps, U, true) else none
-  | _ => none
-
-/-- The value of an application of a function value of a type of function values to arguments of the
-types of its parameters is of the type of its result, where the parameters of a dependent type are
-bound to the arguments. -/
-theorem has_type_result {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {tenv : List TypeBinding} {bs : List Binding} {T : Ty} {ps : List Param} {U : Ty} {dep : Bool}
-    (hT : fnParts T = some (ps, U, dep)) {f : Value}
-    (hf : O.has_type P (.Env tenv bs) f T = true) {vs : List Value}
-    (hvs : ParamsTyped O P (.Env tenv bs) vs ps) {n : Int} {r : Value}
-    (ha : apply O P true n f vs = .Ok r) :
-    O.has_type P (.Env tenv (if dep then bindArgs ps vs bs else bs)) r U = true := by
-  have hqa : O.ConsistentC O.answer := hTW.consistentC
-  rw [← apply_with_answer'] at ha
-  cases T <;> simp only [fnParts, reduceCtorEq] at hT
-  · next Ts W =>
-    split at hT
-    swap
-    · cases hT
-    next hn =>
-    simp only [Option.some.injEq, Prod.mk.injEq] at hT
-    obtain ⟨rfl, rfl, rfl⟩ := hT
-    simp only [List.all_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
-      at hn
-    (rw [(hTW.so hO).has_type] at hf <;> try twf)
-    cases f with
-    | ClosureV qs b e =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
-      obtain ⟨⟨-, hf⟩, -⟩ := hf
-      exact (fht_with hO hTW hf hqa ha).2
-        ((have_types_iff hO hTW).mpr (forall₂_of_params hO hTW hn (fun _ _ => rfl) hvs))
-    | _ => simp at hf
-  · next qs W =>
-    split at hT
-    swap
-    · cases hT
-    next hn =>
-    simp only [Option.some.injEq, Prod.mk.injEq] at hT
-    obtain ⟨rfl, rfl, rfl⟩ := hT
-    simp only [decide_eq_true_eq] at hn
-    (rw [(hTW.so hO).has_type] at hf <;> try twf)
-    cases f with
-    | ClosureV ps' b e =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
-      obtain ⟨⟨-, hf⟩, -⟩ := hf
-      have hp := params_have_types_of hTW hvs
-      obtain ⟨bs1, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) vs (by
-        rw [Inox.Simplified.param_ids_length]; exact Inox.Typing.params_have_types_length hO _ _ hp)
-      have hr := (pht_with hO hTW hf hqa hbs ha).2 hp
-      exact (has_type_agree hTW fun z _ => (lookup_bindArgs hn hbs).symm).trans hr
-    | _ => simp at hf
 
 end Inox.TypedTerms
