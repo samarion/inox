@@ -481,6 +481,7 @@ include hT in
 /-- The program satisfies what is asked of its functions and constructors. -/
 theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O) A where
   ok := {
+    total := False.elim
     rept := False.elim
     tag := fun h => h.tag hO _
     bind := fun h => h.bind hO _ _

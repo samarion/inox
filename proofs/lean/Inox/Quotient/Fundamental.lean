@@ -30,8 +30,9 @@ abbrev typedA (env : Env) (ps : List Param) (xs : List Value) : Bool :=
 
 /-- What the rules of the check must satisfy. -/
 structure Rules.Ok : Prop where
-  /-- No function gets stuck: the instances of quantifiers that do wouldn't count. -/
-  total : partialFns P = false
+  /-- Where there are quantifiers, no function gets stuck, as the instances that do wouldn't
+  count. -/
+  total : ∀ {tys Γ ps Ts}, D.Bnd tys Γ ps Ts → partialFns P = false
   /-- The equivalence of a quotient holds of representations that can't be told apart. -/
   rept : ∀ {g θ T x y}, D.RepT g θ T → R D O P Rep Te T x y → RepR O P Rep g θ x y
   /-- Related type environments give type arguments the same types. -/
@@ -701,7 +702,7 @@ theorem truths_depth (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
         obtain ⟨b1, b2, b3⟩ := hD.bnd (xs := xs) hB ht he
         have hx' : O.WFC (typedQ P (.Env tys vs) ps xs) → typedA O P (.Env tys vs) ps xs = true :=
           fun hw => b2.trans (hx (b1.1 hw))
-        obtain ⟨m, hm⟩ := h xs hx' fun hp => by simp [hD.total] at hp
+        obtain ⟨m, hm⟩ := h xs hx' fun hp => by simp [hD.total hB] at hp
         exact inst (b3 hx') hm
     · intro tys Γ p T tys' vs vs' r hj hT ht he hr
       obtain ⟨m, hm⟩ := asmD_node_as_inv hr
