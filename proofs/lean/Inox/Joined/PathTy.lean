@@ -385,7 +385,7 @@ theorem pathTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 /-- What `pathLowers` says. -/
 theorem pathLowers_spec {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)} {ok : LK → Bool}
     {p e : Expr} (h : pathLowers L S Γ ok p e = true) :
-    ∃ k, Inox.Lowered.lower S L.lamCode 1000 [] Γ p = some (e, k) ∧ ok k = true := by
+    ∃ k, Inox.Lowered.lower S L.lamCode 1000 Γ p = some (e, k) ∧ ok k = true := by
   unfold pathLowers at h
   split at h
   · next e' k hl =>
@@ -419,7 +419,7 @@ symbol `g`. -/
 theorem pathTypedIn_spec {R : InputRead} {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)}
     {g : Id} {e : Expr} (h : pathTypedIn R L S Γ g e = true) :
     ∃ g0 k T p k', L.tys.find? (·.1 == g) = some (g0, k, T) ∧ pathTy R 1000 p = some T ∧
-      Inox.Lowered.lower S L.lamCode 1000 [] Γ p = some (e, k') ∧ symKind k k' = true := by
+      Inox.Lowered.lower S L.lamCode 1000 Γ p = some (e, k') ∧ symKind k k' = true := by
   unfold pathTypedIn at h
   split at h
   · next g0 k T hf =>
@@ -444,7 +444,7 @@ theorem depTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
     (h : depTypedAsm R L g e = true) :
     L.tys.find? (·.1 == g) = none ∧ ∃ g0 k T δ p k',
       L.tysD.find? (·.1 == g) = some (g0, k, T, δ) ∧ depTy R 1000 p = some (T, δ) ∧
-      Inox.Lowered.lower (L.sig R) L.lamCode 1000 [] (L.ctx R) p = some (e, k') ∧
+      Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p = some (e, k') ∧
       symKind k k' = true := by
   unfold depTypedAsm at h
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h

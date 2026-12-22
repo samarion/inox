@@ -22,10 +22,10 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 /-- What the base check of `falseQ` lowers: a Boolean expression, or the negation of one, to
 the expression of the query with the constants of lambdas read as calls. -/
 def falseB (S : LSig) (L : Link) (Γ : Id → Option (Expr × LK)) (e b' : Expr) : Bool :=
-  lowersCheck S 1000 [] Γ e (lamSubW L true b') .prim ||
+  lowersCheck S 1000 Γ e (lamSubW L true b') .prim ||
   match e with
   | .PropNot p =>
-    Inox.Simplified.boolShaped 1000 p && lowersCheck S 1000 [] Γ (.Not p) (lamSubW L true b') .prim
+    Inox.Simplified.boolShaped 1000 p && lowersCheck S 1000 Γ (.Not p) (lamSubW L true b') .prim
   | _ => false
 
 /-- The conclusions of the implications of `e`, in turn: the propositions inside it whose
@@ -57,7 +57,7 @@ def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
       typedGuardsOk τok Γ' ps τ && falseQ S R L D Sq Γt τok cg ω n Γ'
         (declTy R.program (declParams ps) Δ) body b''
     | _, _ => false) ||
-    plowN S PCtx.plain (fun _ e e' => lowersCheck S 1000 [] Γ e (lamSubW L true e') .prim)
+    plowN S PCtx.plain (fun _ e e' => lowersCheck S 1000 Γ e (lamSubW L true e') .prim)
       (fun _ e' b'' => falseB S L Γ e' b'' ||
         (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
       (fun _ => false) (fun _ => false) (fun _ => fkR S R L true D Sq Γt Γ Δ)

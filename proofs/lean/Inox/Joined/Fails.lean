@@ -47,7 +47,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -68,8 +68,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       O.has_type Ps (.Env [] vars) v (.ADTType s tps) = true → Has S.kinds Cd (.data s) v)
     {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param} {b b' : Expr} {fuel : Int}
     (hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
-    {ρ : List Expr} (hlow : Lowers S (dropVars (param_ids qs) ρ) (wctxK dk Γ cg ω qs) b b' .prim)
-    (hρ : PathOk O Ps ρ env)
+    (hlow : Lowers S (wctxK dk Γ cg ω qs) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
     (hw : ∀ p ∈ wits O Ps cg ω env (.Forall qs b), WitL S.ctors C env' p cg ω CT dk)
     (hK : FnKeys CT cg ω qs dk) :
@@ -83,7 +82,6 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
   obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hb
   obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 Nw.toNat hlow
     B _ env' hE' Nw (Int.self_le_toNat Nw) _ hev
-    (pathOk_bindAll hρ hbs)
   obtain rfl := vt_prim_bool hh hvt
   rw [vr_bool rv] at hm
   exact ⟨max Nw B', fun f hf => hm f hf⟩
@@ -184,7 +182,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -203,7 +201,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param}
     {ks : List LK} {b b' : Expr} {fuel : Int} (hT : PrimPs [] qs qs ks)
     (hTy : TyOk O Θ env) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
-    (hlow : Lowers (S.at Θ) [] (wctx Γ cg ω qs) b b' .prim)
+    (hlow : Lowers (S.at Θ) (wctx Γ cg ω qs) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
     (hw : ∀ p ∈ named cg ω qs (witness O Ps env qs b), WitL S.ctors C env' p cg ω CT) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
@@ -216,7 +214,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
   rw [hx] at hb
   obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hb
   obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS Nw.toNat hlow
-    B _ env' hE' (tyOk_types hTy rfl) pathOk_nil Nw (Int.self_le_toNat Nw) _ hev
+    B _ env' hE' (tyOk_types hTy rfl) Nw (Int.self_le_toNat Nw) _ hev
   obtain rfl := vt_prim_bool hh hvt
   rw [vr_bool rv] at hm
   exact ⟨max Nw B', fun f hf => hm f hf⟩
@@ -250,7 +248,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -271,7 +269,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
     (hf : S.inl f = some (ps, .Forall qs b)) (ht : S.inlT f = some tparams)
     (hθ : TysAt [] tps tps) (hT : PrimPs (tparams.zip tps) qs (instParams (tparams.zip tps) qs) ks)
     (_hty : env_types env = []) (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
-    (hlow : Lowers (S.at (tparams.zip tps)) []
+    (hlow : Lowers (S.at (tparams.zip tps))
       (wctx (inlineCtx Γ ps es) cg ω (instParams (tparams.zip tps) qs)) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok false)
     (hW : ∀ p ∈ witsC O Ps cg ω env (.FunctionInvocation f tps es), WitL S.ctors C env' p cg ω CT) :
@@ -359,7 +357,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -383,7 +381,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.ctors C env' p cg ω CT (forallDK dk e))
     (hKW : ∀ e ∈ X, KeysIn CT (witKeysP Ps cg ω e)) :
     FalseSound S Γ (fun qs Γ => wctxK dk Γ cg ω qs) O Ps env G P env' X :=
-  ⟨fun _ _ _ _ hx hlow hρ _ he => fails_lowered hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hCg hDK hty hE hlow hρ he
+  ⟨fun _ _ _ hx hlow _ he => fails_lowered hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hCg hDK hty hE hlow he
       (fun p hp => hW _ hx p (by simpa [witsC] using hp))
       (fnKeys_of ((witKeysP_forall ▸ hKW _ hx).mono fun k hk => by
         simp only [witKeys, List.mem_append]; exact .inl hk)),

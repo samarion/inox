@@ -383,7 +383,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   -- the lowering of Boolean expressions is sound
   (hLow : ∀ Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
     EnvOk G O Pq S.ctors C S.kinds Cd B Γ env env' CT →
-    lowersCheck S 1000 [] Γ e e' .prim = true → ftruth noGraph O Ps fuel env e = .Ok r →
+    lowersCheck S 1000 Γ e e' .prim = true → ftruth noGraph O Ps fuel env e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
   -- the constants of lambdas read as calls have the values of the constants
   (hσ : ∀ e' m v, 1 ≤ m → feval G O Pq m env' (lamSubW L true e') = .Ok v →
@@ -415,7 +415,7 @@ theorem falseQ_sound :
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
       intro a a' ha hh
       simp only [falseB, Bool.or_eq_true] at ha
-      have hlow : ∃ a0, lowersCheck S 1000 [] Γ a0 (lamSubW L true a') .prim = true ∧
+      have hlow : ∃ a0, lowersCheck S 1000 Γ a0 (lamSubW L true a') .prim = true ∧
           ftruth noGraph O Ps fuel (.Env [] vars) a0 = .Ok false := by
         rcases ha with ha | ha
         · exact ⟨a, ha, hh⟩
@@ -501,7 +501,7 @@ theorem falseQ_sound :
           ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m →
             feval G O Pq m env' a' = .Ok v' := fun a a' k hk v hv =>
         fkR_relK hO (fun a v h hv => hOp Γ Δ vars a a' k fuel v h0 hEo hΔ h hv) (hk.elim id id) hv
-      have hB : ∀ a a', lowersCheck S 1000 [] Γ a (lamSubW L true a') .prim = true →
+      have hB : ∀ a a', lowersCheck S 1000 Γ a (lamSubW L true a') .prim = true →
           ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok true →
           ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok (.BoolV true) := by
         intro a a' ha hh

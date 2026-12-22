@@ -3465,6 +3465,29 @@ object Semantics {
         case Cons(MapEntry(k, _), rest) => Cons(k, map_keys(rest))
       })
 
+    def eq_prim(v: Value): Boolean =
+      ((v) match {
+        case IntV(_) => true
+        case BoolV(_) => true
+        case RealV(_, _) => true
+        case BVV(_, _, _) => true
+        case StringV(_) => true
+        case GenericV(_, _) => true
+        case _ => false
+      })
+
+    def mem_value(v: Value, xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(y, rest) => ((v == y) || mem_value(v, rest))
+      })
+
+    def prims_distinct(xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => ((!(eq_prim(x)) || !(mem_value(x, rest))) && prims_distinct(rest))
+      })
+
     def scalar_type(t: Type): Boolean =
       ((t) match {
         case IntegerType() => true

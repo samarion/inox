@@ -1,6 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Encoded
-import Inox.ExprIds
 import Inox.FMono
 import Inox.Lowered.Mk
 import Inox.ExprEq
@@ -1129,81 +1128,12 @@ structure LSig where
   /-- the names of the fields of each constructor of the lowered program that tuples may be
   lowered to (kind `tupd`) -/
   tctors : Id → Option (List Id) := fun _ => none
-  /-- whether the lambda of the parameters and the body, created where the conditions of the
-path hold, is one that the input says terminates there: the lowering of a lambda under the path
-checks it (`Lowers.lam`, `Lowers.lamC`) -/
-  lamOk : List Expr → List Param → Expr → Bool := fun _ _ _ => true
   /-- whether the functions of the input are partial (`PartialFunctions`), where the instances
 of its quantifiers that get stuck don't count: the lowering then keeps, of each operand that it
 drops or inlines, only those that can't get stuck (`Total`), and lowers the operands of the
 operations on numbers as primitive values (`opK`), so that the lowered expression gets stuck
 where the input does (`lowers_stuck`) -/
   isPartial : Bool := false
-
-/-- The conditions of the path `ρ` that don't read the variables `xs`: those that still hold
-where these are bound to other values. -/
-def dropVars (xs : List Id) (ρ : List Expr) : List Expr :=
-  ρ.filter fun c => xs.all fun x => !occurs_free x c
-
-/-- The conditions of the path `ρ` that hold in the body of the lambda of the parameters `ps` and
-the body `b` created under `ρ`: those whose variables are all variables that the lambda captures,
-which have the same values there. -/
-def lamBodyPath (ρ : List Expr) (ps : List Param) (b : Expr) : List Expr :=
-  ρ.filter fun c => (Inox.Rules.exprIds c).all fun x =>
-    !(param_ids ps).contains x && occurs_free x (.Lambda ps b)
-
-/-- The operands of an expression, other than those of the forms whose operands are under more
-conditions or other variables (`lamPathsOf`): lambdas, quantifiers, conditionals, assumptions,
-implications and lets. -/
-def subExprs : Expr → List Expr
-  | .Application f es => f :: es
-  | .UninterpretedCall _ _ es | .FunctionInvocation _ _ es | .ADT _ _ es => es
-  | .IsConstructor a _ | .ADTSelector a _ | .Not a | .StringLength a | .UMinus a | .BVNot a
-  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
-  | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a
-  | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a
-  | .FPIsSubnormal a | .TupleSelect a _ | .PropNot a => [a]
-  | .Equals a b | .StringConcat a b | .Plus a b | .Minus a b | .Times a b | .Division a b
-  | .Remainder a b | .Modulo a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-  | .GreaterEquals a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b
-  | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b | .FPMax a b | .FPMin a b
-  | .FPRound a b | .Sqrt a b | .FPCast _ _ a b | .FPToBV _ _ a b | .FPLessThan a b
-  | .FPGreaterThan a b | .FPLessEquals a b | .FPGreaterEquals a b | .SetAdd a b
-  | .ElementOfSet a b | .SubsetOf a b | .SetIntersection a b | .SetUnion a b | .SetDifference a b
-  | .BagAdd a b | .MultiplicityInBag a b | .BagIntersection a b | .BagUnion a b
-  | .BagDifference a b | .MapApply a b | .PropImplies a b | .PropEquals a b | .PropAssume a b
-  | .ExtEquals a b | .ExtElementOfSet a b | .ExtSubsetOf a b => [a, b]
-  | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c | .FPDiv a b c
-  | .MapUpdated a b c | .MapMerge a b c | .PropIf a b c => [a, b, c]
-  | .FPFMA a b c d => [a, b, c, d]
-  | .And es | .Or es | .Tuple es | .FiniteSet es _ | .PropAnd es | .PropOr es => es
-  | .FiniteBag ps _ => ps.flatMap fun | .ExprPair a b => [a, b]
-  | .FiniteMap ps d _ _ => (ps.flatMap fun | .ExprPair a b => [a, b]) ++ [d]
-  | _ => []
-
-/-- The lambdas of `e`, each with its parameters, its body and the path of conditions under which
-`e` creates it, where `e` is evaluated under the conditions `ρ`: the condition of a conditional for
-its then branch and its negation for its else branch, the assumption of an assumption, and the
-premise of an implication for its conclusion, and the operands of a conjunction before each
-operand (their negations for a disjunction), as their evaluation stops early. A let keeps the conditions that do not read its
-variable, and so does a quantifier for its
-parameters; the body of a lambda keeps those on the variables that it captures (`lamBodyPath`). `n` bounds the
-depth. -/
-def lamPathsOf : Nat → List Expr → Expr → List (List Expr × List Param × Expr)
-  | 0, _, _ => []
-  | n + 1, ρ, e =>
-    match e with
-    | .Lambda ps b => (ρ, ps, b) :: lamPathsOf n (lamBodyPath ρ ps b) b
-    | .Forall ps b => lamPathsOf n (dropVars (param_ids ps) ρ) b
-    | .IfExpr c a b => lamPathsOf n ρ c ++ lamPathsOf n (c :: ρ) a ++ lamPathsOf n (.Not c :: ρ) b
-    | .Assume p a => lamPathsOf n ρ p ++ lamPathsOf n (p :: ρ) a
-    | .Implies a b => lamPathsOf n ρ a ++ lamPathsOf n (a :: ρ) b
-    | .Let x a b => lamPathsOf n ρ a ++ lamPathsOf n (dropVars [x] ρ) b
-    | .And es => (es.foldl (fun (r : List (List Expr × List Param × Expr) × List Expr) a =>
-        (r.1 ++ lamPathsOf n r.2 a, a :: r.2)) ([], ρ)).1
-    | .Or es => (es.foldl (fun (r : List (List Expr × List Param × Expr) × List Expr) a =>
-        (r.1 ++ lamPathsOf n r.2 a, .Not a :: r.2)) ([], ρ)).1
-    | e => (subExprs e).flatMap (lamPathsOf n ρ)
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
