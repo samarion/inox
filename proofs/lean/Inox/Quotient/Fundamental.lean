@@ -53,19 +53,20 @@ structure Rules.Ok : Prop where
       (O.Det (.ext_equal P a' b') (O.ext_equal P a' b') ∨ O.WFC (.ext_equal P a' b')) ∧
         O.ext_equal P a b = O.ext_equal P a' b'
 
-/-- The calls of `f` at related type arguments, on related arguments, have related results. -/
-def Dir (G G' : Graph) (f : Id) : Prop :=
+/-- The calls of `f`, of a type that `E` gives it, have related results at related type arguments
+and on related arguments. -/
+def Dir (E : Id → List TypeBinding → List ST → ST → Prop) (G G' : Graph) (f : Id) : Prop :=
   ∀ {n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body},
     lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) →
-    (D.Body f (bind_types tparams tps tys) Ts U ∨ D.Law f (bind_types tparams tps tys) Ts U) →
-    Te (bind_types tparams tps tys) (bind_types tparams tps' tys') → RL D O P Rep Te Ts vs vs' →
+    E f (bind_types tparams tps tys) Ts U → Te (bind_types tparams tps tys) (bind_types tparams tps' tys') → RL D O P Rep Te Ts vs vs' →
     fcall G O P n f tps tys vs = .Ok v →
       ∃ w, Ev (fun m => fcall G' O P m f tps' tys' vs') w ∧ R D O P Rep Te U v w
 
-/-- The functions that a graph answers or that satisfy a law have related results on related
-arguments, and the read functions read representations of the same class. -/
+/-- The functions that satisfy a law, and those that a graph answers, have related results on
+related arguments, and the read functions read representations of the same class. -/
 structure Calls (G G' : Graph) : Prop where
-  dir : ∀ f, Dir D O P Rep Te G G' f ∨ (G f = none ∧ G' f = none ∧ ∀ tys Ts U, ¬ D.Law f tys Ts U)
+  law : ∀ f, Dir D O P Rep Te D.Law G G' f
+  body : ∀ f, Dir D O P Rep Te D.Body G G' f ∨ (G f = none ∧ G' f = none)
   read : ∀ {f sel s g θ a b n tps tys tps' tys' x}, readFn P f = some sel → RepSel P s sel g →
     R D O P Rep Te (.sh (.adt s θ)) a b → fcall G O P n f tps tys [a] = .Ok x →
       ∃ y, Ev (fun m => fcall G' O P m f tps' tys' [b]) y ∧ RepR O P Rep g θ x y
@@ -114,9 +115,12 @@ theorem call_def {tps tps' : List Ty} {tys tys' : List TypeBinding}
     (ht : Te (bind_types tparams tps tys) (bind_types tparams tps' tys'))
     (hv : RL D O P Rep Te Ts vs vs') (h : fcallA A G O P n f tps tys vs = .Ok v) :
     ∃ w, Ev (fun m => fcall G' O P m f tps' tys' vs') w ∧ R D O P Rep Te U v w := by
-  rcases hC.dir f with hd | ⟨g1, g2, hl⟩
-  · exact hd hf hB ht hv ((fcall_mono_allA hO hA (Int.le_refl n) f tps tys vs).ok h)
-  · obtain ⟨hl', hj⟩ := hD.body (hB.resolve_right (hl _ _ _)) hf
+  have h' := (fcall_mono_allA hO hA (Int.le_refl n) f tps tys vs).ok h
+  rcases hB with hB | hB
+  case inr => exact hC.law f hf hB ht hv h'
+  rcases hC.body f with hd | ⟨g1, g2⟩
+  · exact hd hf hB ht hv h'
+  · obtain ⟨-, hj⟩ := hD.body hB hf
     cases P with
     | Program fs cs ss is eqm ft =>
     dsimp only [funs] at hf
@@ -635,8 +639,10 @@ theorem fundamental (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
 /-- The calls of the functions whose bodies are checked or that satisfy a law, on related
 arguments, have related results. -/
 theorem calls_ok (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
-    (hC : Calls D O P Rep Te G G') (f : Id) : Dir D O P Rep Te G G' f :=
-  fun hf hB ht hv h => call_def hO hD hC (Asm.Le.refl _) (fun _ => fundamental hO hL hD hC _) hf hB ht hv h
+    (hC : Calls D O P Rep Te G G') (f : Id) :
+    Dir D O P Rep Te (fun f tys Ts U => D.Body f tys Ts U ∨ D.Law f tys Ts U) G G' f :=
+  fun hf hB ht hv h => call_def hO hD hC (Asm.Le.refl _) (fun _ => fundamental hO hL hD hC _)
+    hf hB ht hv h
 
 end
 

@@ -58,9 +58,16 @@ type arguments `tps`, and has the type of its sort in some environment. -/
 def TypedRep (O : Oracle) (P : Program) (f : Id) (tps : List Ty) (x : Value) : Prop :=
   ∃ c env s args, sort_equality P c = some f ∧ O.has_type P env (.ADTV c tps [x]) (.ADTType s args)
 
+/-- Two type environments that give each type the same meaning. -/
+def SameTys (O : Oracle) (tys tys' : List TypeBinding) : Prop :=
+  ∀ t, O.resolve tys t = O.resolve tys' t
+
 /-- Two values that programs can't tell apart, if they respect the equivalences of the quotients:
-the same value, two equal ones, or two that hold such values at the same places. Closures and
-propositions, which are not compared, are the same code where the variables have such values. -/
+the same value, two equal ones, or two that hold such values at the same places. Maps also are
+when they give such values to each key, of a set `C` of keys that the program compares and that
+holds those of both: they may list different members of a class of keys, and in another order.
+Closures and propositions, which are not compared, are the same code where the variables have such
+values, in type environments that give types the same meaning. -/
 inductive SameV (O : Oracle) (P : Program) : Value → Value → Prop where
   | refl (v : Value) : SameV O P v v
   | eq {v w : Value} : Veq O P v w true → SameV O P v w
@@ -77,14 +84,20 @@ inductive SameV (O : Oracle) (P : Program) : Value → Value → Prop where
       (∀ p ∈ ps, SameV O P p.1.1 p.1.2) → (∀ p ∈ ps, SameV O P p.2.1 p.2.2) → SameV O P d d' →
       SameV O P (.MapV k v (ps.map fun p => .MapEntry p.1.1 p.2.1) d)
         (.MapV k v (ps.map fun p => .MapEntry p.1.2 p.2.2) d')
-  | closure {ps : List Param} {b : Expr} {tys : List TypeBinding}
-      {vars : List (Id × (Value × Value))} : (∀ p ∈ vars, SameV O P p.2.1 p.2.2) →
-      SameV O P (.ClosureV ps b (.Env tys (vars.map fun p => .Binding p.1 p.2.1)))
-        (.ClosureV ps b (.Env tys (vars.map fun p => .Binding p.1 p.2.2)))
-  | prop {b : Expr} {tys : List TypeBinding} {vars : List (Id × (Value × Value))} :
+  | lookups {k v k' v' : Ty} {xs ys : List MapEntry} {d d' : Value} (C : Value → Prop) :
+      EquivOn C (eqB O P) → (∀ x a, MapEntry.MapEntry x a ∈ xs → C x) →
+      (∀ x a, MapEntry.MapEntry x a ∈ ys → C x) → SameV O P d d' →
+      (∀ x, C x → SameV O P (mapGetB (eqB O P) x d xs) (mapGetB (eqB O P) x d' ys)) →
+      SameV O P (.MapV k v xs d) (.MapV k' v' ys d')
+  | closure {ps : List Param} {b : Expr} {tys tys' : List TypeBinding}
+      {vars : List (Id × (Value × Value))} : SameTys O tys tys' →
       (∀ p ∈ vars, SameV O P p.2.1 p.2.2) →
+      SameV O P (.ClosureV ps b (.Env tys (vars.map fun p => .Binding p.1 p.2.1)))
+        (.ClosureV ps b (.Env tys' (vars.map fun p => .Binding p.1 p.2.2)))
+  | prop {b : Expr} {tys tys' : List TypeBinding} {vars : List (Id × (Value × Value))} :
+      SameTys O tys tys' → (∀ p ∈ vars, SameV O P p.2.1 p.2.2) →
       SameV O P (.PropV b (.Env tys (vars.map fun p => .Binding p.1 p.2.1)))
-        (.PropV b (.Env tys (vars.map fun p => .Binding p.1 p.2.2)))
+        (.PropV b (.Env tys' (vars.map fun p => .Binding p.1 p.2.2)))
 
 /-- The arguments `vs` have the types of the parameters of the function `f` of `P`, at the type
 arguments `tps`, which may mention the parameters. -/

@@ -218,6 +218,37 @@ theorem sameV_veq (hO : O.Sound) (hL : Laws O P Rep)
       fun a b ha hb => tot (S := B) (cv a ha) (cv b hb)
     · exact (List.mem_append.1 hx).elim (k1 _ _) (k2 _ _)
     · exact (List.mem_append.1 hy).elim (k1 _ _) (k2 _ _)
+  | @lookups k v k' v' xs ys d d' C _ hx hy _ _ ihd ihg =>
+    intro T hv hw
+    cases hv with
+    | base h => simp [baseKind] at h
+    | @map A B _ _ _ _ k1 v1 h1 =>
+    cases hw with | map k2 v2 h2 =>
+    have m1 : MapIn (HasS O P F Rep A) (HasS O P F Rep B) xs := fun x v h => ⟨k1 x v h, v1 x v h⟩
+    have m2 : MapIn (HasS O P F Rep A) (HasS O P F Rep B) ys := fun x v h => ⟨k2 x v h, v2 x v h⟩
+    have same : ∀ ks : List MapEntry, (∀ x a, MapEntry.MapEntry x a ∈ ks → C x) →
+        sameEntriesB (eqB O P) xs d ys d' ks = true := by
+      intro ks
+      induction ks with
+      | nil => intro _; rfl
+      | cons e ks ih =>
+        obtain ⟨x, a⟩ := e
+        intro h
+        rw [sameEntriesB, ih fun x a m => h x a (List.mem_cons_of_mem _ m), Bool.and_true]
+        exact eqB_of_veq (ihg x (h x a List.mem_cons_self) (mapGetB_in h1 m1) (mapGetB_in h2 m2))
+    have e : mapEqB (eqB O P) xs d ys d' = true := by
+      rw [mapEqB, eqB_of_veq (ihd h1 h2), same xs hx, same ys hy]; rfl
+    rw [← e]
+    have cv : ∀ a, MapVal (xs ++ ys) d a ∨ MapVal (xs ++ ys) d' a → HasS O P F Rep B a := by
+      rintro a ((rfl | ⟨x, hx⟩) | (rfl | ⟨x, hx⟩))
+      · exact h1
+      · exact (List.mem_append.1 hx).elim (v1 _ _) (v2 _ _)
+      · exact h2
+      · exact (List.mem_append.1 hx).elim (v1 _ _) (v2 _ _)
+    refine veq_map hR (eqB O P) (fun x _ hx y _ hy => tot (S := A) ?_ ?_)
+      fun a b ha hb => tot (S := B) (cv a ha) (cv b hb)
+    · exact (List.mem_append.1 hx).elim (k1 _ _) (k2 _ _)
+    · exact (List.mem_append.1 hy).elim (k1 _ _) (k2 _ _)
   | closure =>
     intro T hv _
     cases hv with | base h => simp [baseKind] at h
