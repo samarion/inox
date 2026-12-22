@@ -1141,6 +1141,42 @@ theorem plainSorts_ok (L : Link) (R : InputRead) :
     (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true :=
   filterFix_all (by simp)
 
+/-- A sort of the input whose values function values may take where fields of its values are
+function values, given the sorts `S` of such values: its fields, at the type arguments of the
+instance that is matched, are of the types of `plainField` of `S`, or function values of the code
+kinds of functions of Logos. It has no equality of its own, which may tell apart fields of one
+class. -/
+def Link.cloSort (L : Link) (R : InputRead) (S : List Id) (s : Id) : Bool :=
+  match lookup_sort R.sorts s with
+  | .Ok (.Sort s' tps _ none) =>
+    let σ := tps.zip (L.instTargs R s)
+    s' == s && tps.length == (L.instTargs R s).length &&
+    Inox.Lowered.tysEqB (erase_all (L.instTargs R s)) (L.instTargs R s) &&
+    R.ctors.all fun
+      | .Constructor _ s0 fs => s0 != s || fs.all fun
+        | .Param f T => plainField S (L.instTargs R) (Inox.Simplified.substTy σ T) &&
+            Inox.Lowered.tyEq 100 (erase (Inox.Simplified.substTy σ T)) (erase (esubst (fun x => σ.lookup x) T)) ||
+          isArrow T && (L.fieldKind R (.Param f T) matches .code _) &&
+            match L.fieldFnTy R f with
+            | some U => Inox.Lowered.tyEq 100 U (fnFieldTy (L.instArrow R s T))
+            | none => false
+  | _ => false
+
+/-- The sorts of the input that `cloSort` holds of, given them. -/
+def Link.cloSorts (L : Link) (R : InputRead) : List Id :=
+  filterFix (L.cloSort R) (R.sorts.length + 1) (R.sorts.map fun | .Sort s _ _ _ => s)
+
+/-- `cloSort` holds of the sorts of `cloSorts`. -/
+theorem cloSorts_ok (L : Link) (R : InputRead) :
+    (L.cloSorts R).all (L.cloSort R (L.cloSorts R)) = true :=
+  filterFix_all (by simp)
+
+/-- A type of values of datatypes with fields of function values that an argument of a function
+value may be: a sort of `cloSorts` at the type arguments of its instance. -/
+def Link.cloArg (L : Link) (R : InputRead) : Ty → Bool
+  | .ADTType s Us => (L.cloSorts R).contains s && Inox.Lowered.tysEqB Us (L.instTargs R s)
+  | _ => false
+
 /-- The plain sorts of the input whose constructors `κ` all matches, and whose fields are of
 such sorts. -/
 def Link.dataSorts (L : Link) (R : InputRead) : List Id :=
@@ -1369,6 +1405,11 @@ def argLs (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) : List Ty �
   | [] => true
   | T :: Ts => argL S A τ T && argLs S A τ Ts
 end
+
+/-- A type of an argument of a function value that is no function value: a type of `argL` of the
+plain sorts, or of `cloArg`. -/
+def Link.argC (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  argL (L.plainSorts R) (L.instTargs R) L.τ T || L.cloArg R T
 
 theorem argLs_iff {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} :
     ∀ {Ts : List Ty}, argLs S A τ Ts = true ↔ ∀ T ∈ Ts, argL S A τ T = true
@@ -1925,7 +1966,7 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let S := L.plainSorts R
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-      Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T || fnArg (L.cg R) T) &&
+      Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
       SD.all (plainData (dataOf r) SD) &&
       (((freeSigs r).any fun s => s.name == g &&
         (match L.resCode g with
@@ -2122,7 +2163,7 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let S := L.plainSorts R
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-      Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T || fnArg (L.cg R) T) &&
+      Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
       SD.all (plainData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&
       L.fnT.lookup g == some Ts.length &&
@@ -2154,7 +2195,7 @@ def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
   | some (.FunctionType _ (.FunctionType Ts U)), some T' =>
     !L.na.contains g && (fnRes L.fg (.FunctionType Ts U)).isNone &&
-    Ts.all (fun T => argL (L.plainSorts R) (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
+    Ts.all (fun T => L.argC R T || fnArg (L.cg R) T) &&
     tyEq 100 (.FunctionType Ts U) T' &&
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && L.ψ.all (·.2 != g) &&
     let S := L.plainSorts R
