@@ -185,6 +185,7 @@ theorem diffDefsOf_ok (R : InputRead) (r : Inox.TermSteps) (L : Link) :
     diffsCheck R (diffDefsOf R r L) = true ∧
       (diffDefsOf R r L = [] ∨ R.extEq = true ∧ R.total = true) := by
   unfold diffDefsOf
+  dsimp only
   split
   · next h =>
     simp only [Bool.and_eq_true] at h
@@ -205,6 +206,11 @@ theorem addDiffs_interps (is : List Interpretation) : ∀ (ds : List DiffDef) (R
     ({ R with interps := is }).addDiffs ds = { R.addDiffs ds with interps := is }
   | [], _ => rfl
   | d :: ds, R => addDiffs_interps is ds (R.addDiff d.f d.g d.ws d.Ts)
+
+theorem addDiffs_program : ∀ (ds : List DiffDef) (R : InputRead),
+    (R.addDiffs ds).program = R.program
+  | [], _ => rfl
+  | d :: ds, R => addDiffs_program ds (R.addDiff d.f d.g d.ws d.Ts)
 
 theorem interpsTyped_addDiffs {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
     InputRead.InterpsTyped O R → InputRead.InterpsTyped O (R.addDiffs ds)
@@ -235,7 +241,8 @@ theorem no_solution_withDiffs {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hEC
   intro is hit hTW
   rcases hE with rfl | ⟨hx, ht⟩
   · exact h is hit hTW
-  have h' := h is (by rw [← addDiffs_interps]; exact interpsTyped_addDiffs ds hit) hTW
+  have h' := h is (by rw [← addDiffs_interps]; exact interpsTyped_addDiffs ds hit)
+    (by rw [← addDiffs_interps, addDiffs_program]; exact hTW)
   rw [← addDiffs_interps] at h'
   exact no_solution_of_diffsCheck hO hR hEC hTW (by simp [IsExt, InputRead.program, hx]) ht
     (by rw [diffsCheck_interps]; exact hok) h'
