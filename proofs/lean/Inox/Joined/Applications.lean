@@ -55,7 +55,7 @@ import Inox.Joined.ExtKinds
 import Inox.Joined.WitLink
 import Inox.Joined.KindClasses
 import Inox.Joined.LamSim
-import Inox.Joined.DefCodes
+import Inox.Joined.LinkCodes
 
 namespace Inox.Joined
 
@@ -83,188 +83,6 @@ open Classical in
 /-- A value of the code `j`, where there is one. -/
 noncomputable def decode (cd : Value → Int) (j : Int) : Value :=
   if h : ∃ v, cd v = j then Classical.choose h else .IntV j
-
-/-- The type at which the codes of the function values that the dispatcher `g` applies are
-taken: the type of its function values. -/
-def Link.dTy (L : Link) (R : InputRead) (g : Id) : Ty := (L.appTy R g).getD .UnitType
-
-open Classical in
-/-- The codes of the link: a dispatcher `h` takes the codes of function values made at a type
-with the erasure of its type (`dTy`), and, where the query quantifies over function values of this
-type (`Link.qf`), the integers that stand for the default one (`DfltAt`). -/
-noncomputable def linkCT (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) :
-    DCodes where
-  ct h j v := decide ((∃ T, erase T = erase (L.dTy R h) ∧ cd T v = j) ∨
-    L.qfTy (erase (L.dTy R h)) = true ∧ DfltAt O R.program cd (L.dTy R h) v j)
-  wk := L.wkeys R
-
-theorem linkCT_ct {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id} {T : Ty}
-    (hT : erase T = erase (L.dTy R h)) (v : Value) : (linkCT O cd R L).ct h (cd T v) v = true := by
-  simp only [linkCT, decide_eq_true_eq]
-  exact .inl ⟨T, hT, rfl⟩
-
-/-- A code that a dispatcher takes for a function value stands for it at its type. -/
-theorem linkCT_ct_inv {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
-    {j : Int} {v : Value} (hj : (linkCT O cd R L).ct h j v = true) :
-    CodeOf O R.program cd (L.dTy R h) v j := by
-  simp only [linkCT, decide_eq_true_eq] at hj
-  exact hj.imp id And.right
-
-/-- The integer `j` stands for the function value `v` at the type `T` in the link: it is its code, or,
-where the query quantifies over the function values of `T` (`Link.qf`), one that stands for the
-default one. -/
-def Link.StandsFor (L : Link) (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (T : Ty)
-    (v : Value) (j : Int) : Prop :=
-  (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ L.qfTy (erase T) = true ∧ DfltAt O R.program cd T v j
-
-theorem standsFor_erase {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {T T' : Ty}
-    (h : erase T = erase T') {v : Value} {j : Int} (hv : L.StandsFor O cd R T v j) :
-    L.StandsFor O cd R T' v j := by
-  simpa only [Link.StandsFor, DfltAt, h] using hv
-
-open Classical in
-/-- The codes at which the typing symbol of the type `T` reads function values: those that stand for
-a function value at `T`, where a dispatcher applies the codes of the function values of `T`, and all
-those of `C` where there is none. An integer may be the code of a function value of `T` at another
-type, such as that of one with no value at any argument, that the dispatcher of `T` doesn't apply as
-this function value. -/
-noncomputable def Link.fnCodes (L : Link) (O : Oracle) (cd : Ty → Value → Int) (R : InputRead)
-    (C : Codes) (T : Ty) : Codes :=
-  if (fnTyGraph (L.cg R) T).isSome then fun j => some fun v => L.StandsFor O cd R T v j else C
-
-theorem fnCodes_none {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
-    {T : Ty} (h : (fnTyGraph (L.cg R) T).isNone = true) : L.fnCodes O cd R C T = C := by
-  unfold Link.fnCodes
-  rw [ite_eq_right (by simpa using h)]
-
-theorem fnCodes_le {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} (T : Ty) :
-    CodesLe (L.fnCodes O cd R (codesT O R.program cd) T) (codesT O R.program cd) := by
-  unfold Link.fnCodes
-  split
-  · intro j B v h hb
-    cases h
-    exact ⟨_, rfl, T, hb.imp id And.right⟩
-  · exact codesLe_refl _
-
-/-- The codes of the function values of a type are those of its erasure. -/
-theorem fnCodes_erase {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
-    (T : Ty) : L.fnCodes O cd R C (erase T) = L.fnCodes O cd R C T := by
-  have hg : fnTyGraph (L.cg R) (erase T) = fnTyGraph (L.cg R) T := by
-    simp only [fnTyGraph, erase_erase]
-  have hS : L.StandsFor O cd R (erase T) = L.StandsFor O cd R T := by
-    funext v j
-    simp only [Link.StandsFor, DfltAt, erase_erase]
-  unfold Link.fnCodes
-  rw [hg, hS]
-
-theorem fnCodes_code {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
-    {T T' : Ty} (h : erase T' = erase T) (v : Value) :
-    ∃ B, L.fnCodes O cd R (codesT O R.program cd) T (cd T' v) = some B ∧ B v := by
-  unfold Link.fnCodes
-  split
-  · exact ⟨_, rfl, .inl ⟨T', h, rfl⟩⟩
-  · exact codesT_code cd T' v
-
-/-- The values of a type of function values, possibly refined, are closures of its type without
-refinements. -/
-theorem has_type_fn_clo {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {vars : List Binding} {T : Ty} {v : Value} (hT : isFnTy T = true)
-    (h : O.has_type R.program (.Env [] vars) v T = true) :
-    FunPlain O R (baseTy T) v ∧ ∃ ps b e, v = .ClosureV ps b e := by
-  have ha : isArrow (baseTy T) = true := by
-    have hb := isFnTy_baseTy T
-    rw [hT] at hb
-    have hs := fnShape_baseTy hT
-    revert hb hs
-    cases baseTy T <;> simp [isFnTy, isArrow]
-  have hp := funPlain_of_has_type hO hTW ha (has_type_base hO hTW T h)
-  exact ⟨hp, funPlain_closure hp⟩
-
-/-- A function value that a typing symbol holds of, typed at the type of the symbol or with a typing
-that isn't determined to fail, is a closure of a type of the same erasure. -/
-theorem open_fn_clo {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {vars : List Binding} {T : Ty} {v : Value} (hT : isFnTy T = true)
-    (h : O.has_type R.program (.Env [] vars) v T = true ∨ OpenFn O R.program (.Env [] vars) T v) :
-    (∃ T', erase T' = erase T ∧ FunPlain O R T' v) ∧ ∃ ps b e, v = .ClosureV ps b e := by
-  rcases h with h | ⟨-, h, -⟩
-  · obtain ⟨h1, h2⟩ := has_type_fn_clo hO hTW hT h
-    exact ⟨⟨_, (erase_baseTy T).symm, h1⟩, h2⟩
-  · obtain ⟨h1, h2⟩ := has_type_fn_clo hO hTW (isFnTy_erase hT) h
-    exact ⟨⟨_, (erase_baseTy _).symm.trans (erase_erase T), h1⟩, h2⟩
-
-/-- A type with a dispatcher of its function values is one of function values. -/
-theorem isFnTy_of_graph {R : InputRead} {L : Link} {T : Ty} {g : Id}
-    (h : fnTyGraph (L.cg R) T = some g) : isFnTy T = true := by
-  obtain ⟨Ts, U, -, he, -⟩ := fnTyGraph_cg h
-  cases hf : isFnTy T with
-  | true => rfl
-  | false =>
-    have := isArrow_erase hf
-    rw [← he] at this
-    simp [erase, isArrow] at this
-
-/-- The typing symbols of the link read the codes of the values of a type `T` at the kinds that
-`Link.fnKindOk` accepts for it, which the dispatchers of function values of `T` apply. -/
-theorem codesAtTy_link {O : Oracle} (hO : O.Sound) {cd : Ty → Value → Int} {R : InputRead}
-    (hTW : O.TypingWF R.program) {L : Link} {K : CMap} :
-    CodesAtTy O R.program K (codesT O R.program cd) (linkCT O cd R L)
-      (L.fnCodes O cd R (codesT O R.program cd)) (L.fnKindOk R) where
-  le := fnCodes_le
-  vk := by
-    intro T k vars v v' hok ht hv
-    cases hg : fnTyGraph (L.cg R) T with
-    | none =>
-      rw [fnCodes_none (by rw [hg]; rfl)]
-      exact vk_all hv
-    | some g0 =>
-      obtain ⟨-, ps, b, e, rfl⟩ := has_type_fn_clo hO hTW (isFnTy_of_graph hg) ht
-      have hC : L.fnCodes O cd R (codesT O R.program cd) T =
-          fun j => some fun v => L.StandsFor O cd R T v j := by
-        unfold Link.fnCodes
-        rw [ite_eq_left (by rw [hg]; rfl)]
-      -- a code that a dispatcher of the function values of `T` takes stands for the value at `T`
-      have hct : ∀ {g : Id} {j : Int} {B : Value → Prop} {u : Value},
-          ((L.appTy R g).any fun T' => tyEq 100 (erase T') (erase T)) = true →
-          codesAt (linkCT O cd R L) g (codesT O R.program cd) j = some B → B u →
-          L.StandsFor O cd R T u j := by
-        intro g j B u ha hj hb
-        rw [Option.any_eq_true] at ha
-        obtain ⟨T', hT', he⟩ := ha
-        have hc : L.StandsFor O cd R (L.dTy R g) u j := by
-          simpa only [linkCT, decide_eq_true_eq, Link.StandsFor] using (codesAt_inv hj hb).2
-        rw [Link.dTy, hT', Option.getD_some] at hc
-        exact standsFor_erase (Inox.Lowered.tyEq_eq _ _ _ he) hc
-      rw [hC]
-      simp only [Link.fnKindOk, hg, Option.isNone_some, Bool.false_or] at hok
-      split at hok
-      · next g =>
-        obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hv
-        cases h
-        exact vk_code_of (by rw [codesAt_all]) (hct hok hj hb)
-      · next g n =>
-        obtain ⟨j, qs, hr, rfl, hn, hl⟩ := hv
-        refine ⟨j, qs, ?_, rfl, hn, hl⟩
-        rw [codesAt_all]
-        cases hr with
-        | mk hj hb => exact .mk rfl (hct hok hj hb)
-      · cases hok
-
-/-- A code that a dispatcher takes for a function value is its code, where the query quantifies over
-no function values of the type. -/
-theorem linkCT_ct_cd {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
-    {j : Int} {v : Value} (hj : (linkCT O cd R L).ct h j v = true)
-    (hq : L.qfTy (erase (L.dTy R h)) = false) :
-    ∃ T, erase T = erase (L.dTy R h) ∧ cd T v = j := by
-  simp only [linkCT, decide_eq_true_eq, hq, Bool.false_eq_true, false_and, or_false] at hj
-  exact hj
-
-/-- A function value of the codes of the link at a dispatcher has a code that stands for it at the
-type of the dispatcher. -/
-theorem codeOf_codesAt {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
-    {j : Int} {B : Value → Prop} {v : Value}
-    (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B) (hb : B v) :
-    CodeOf O R.program cd (L.dTy R h) v j :=
-  linkCT_ct_inv ((codesAt_inv hj hb).2)
 
 /-- The code of a function value at a type of the erasure of that of a dispatcher is one of its
 codes. -/
@@ -860,21 +678,6 @@ theorem argsT_of_ib {O : Oracle} {R : InputRead} {H : Ty → Bool} {xs : List Va
     · rw [intOrBool_isFnTy (hT _ List.mem_cons_self)] at hf; cases hf
     · cases ‹List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) (_ :: _) _› with | cons _ h => exact h
 
-/-- What `cloSort` checks of a field: it is of a type of `plainField`, or the dispatcher of its
-kind applies function values of its type. -/
-def Link.CloField (L : Link) (R : InputRead) (S : List Id) (σ : List (Id × Ty)) (f : Id) (T : Ty) : Prop :=
-  (plainField S (L.instTargs R) (Inox.Simplified.substTy σ T) = true ∧
-    erase (Inox.Simplified.substTy σ T) = erase (esubst (fun x => σ.lookup x) T)) ∨
-  isArrow T = true ∧ ∃ g U, L.fieldKind R (.Param f T) = .code g ∧ L.appTy R g = some U ∧
-    erase U = erase (esubst (fun x => σ.lookup x) T)
-
-/-- The sorts `S` are of `cloSort`, given `S`. -/
-def Link.CloSorts (L : Link) (R : InputRead) (S : List Id) : Prop :=
-  ∀ s ∈ S, ∃ tparams inv, lookup_sort R.sorts s = .Ok (.Sort s tparams inv none) ∧
-    tparams.length = (L.instTargs R s).length ∧ erase_all (L.instTargs R s) = L.instTargs R s ∧
-    ∀ c fs, Constructor.Constructor c s fs ∈ R.ctors → ∀ f T, Param.Param f T ∈ fs →
-      L.CloField R S (tparams.zip (L.instTargs R s)) f T
-
 section
 variable {O : Oracle} {R : InputRead} {L : Link} {S : List Id}
 
@@ -975,15 +778,6 @@ theorem clo_of_has (hS : L.CloSorts R S) {k : LK} {v : Value}
   | _ => exact ⟨by simp, by simp, by simp, by simp⟩
 
 end
-
-/-- What `Link.cloArg` checks. -/
-theorem cloArg_spec {L : Link} {R : InputRead} (hcl : L.CloSorts R (L.cloSorts R)) {T : Ty}
-    (h : L.cloArg R T = true) : ∃ s Us, T = .ADTType s Us ∧ s ∈ L.cloSorts R ∧
-      erase_all (L.instTargs R s) = L.instTargs R s ∧ Us = L.instTargs R s := by
-  cases T <;> simp only [Link.cloArg, Bool.false_eq_true] at h
-  simp only [Bool.and_eq_true, List.contains_iff_mem] at h
-  obtain ⟨_, _, _, _, he, _⟩ := hcl _ h.1
-  exact ⟨_, _, rfl, h.1, he, Inox.Lowered.tysEqB_eq h.2⟩
 
 section
 variable {O : Oracle} {R : InputRead} {L : Link}
@@ -2888,22 +2682,6 @@ theorem mkClo_inj {h : Id} {ps ps' : List Param} {j j' : Int} (he : mkClo h ps j
   simp only [mkClo, Value.ClosureV.injEq, Expr.FunctionInvocation.injEq, List.cons.injEq,
     Expr.IntegerLiteral.injEq] at he
   exact he.2.1.2.2.1
-
-/-- A function value at a kind of a dispatcher `h` is lowered to a code that stands for it at the type
-of `h`. -/
-theorem vk_codeOf {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
-    {L : Link} {k : LK} {h : Id} (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr}
-    {e : Env} {u' : Value}
-    (hu : VK K (codesT O R.program cd) k (.ClosureV ps b e) u' (linkCT O cd R L)) :
-    ∃ j, CodeOf O R.program cd (L.dTy R h) (.ClosureV ps b e) j ∧
-      (u' = .IntV j ∧ k = .code h ∨ ∃ qs, u' = mkClo h qs j) := by
-  rcases hk with rfl | ⟨n, rfl⟩
-  · obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hu
-    cases h
-    exact ⟨j, codeOf_codesAt hj hb, .inl ⟨rfl, rfl⟩⟩
-  · obtain ⟨j, ps', hv, rfl, -⟩ := hu
-    cases hv with
-    | mk hj hb => exact ⟨j, codeOf_codesAt hj hb, .inr ⟨ps', rfl⟩⟩
 
 /-- A closure at the kind of a dispatcher is lowered to an integer or a closure, which its normal
 form is. -/
