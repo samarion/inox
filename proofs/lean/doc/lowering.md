@@ -160,7 +160,7 @@ Every special case of the link today is this lemma at one type:
 | `L.refinements`, `appRefs`, `resultRefsOf` | a refined variable, a refined codomain |
 | `L.ur`, `unintRef` | the refined result of an uninterpreted function: the type of its interpretation |
 | `fnRefM`, `piRefM` (PRs 559, 560) | a function type whose codomain is refined, or a pi type |
-| `SetRefs` (stated as a condition) | a set of a refined element type |
+| the typing clauses (`typingClauses`, [`TypedTerms`](../Inox/TypedTerms)) | a variable of the query, at the type that the input or its constraints give it, and every part of its value |
 
 So refinements enter uniformly by the type of the value they are about, and the guards of a query
 are proved from the input's typing of its solution, which `InputSolution` already gives.
@@ -323,8 +323,7 @@ witness names, at its instance.
 - In `linkCheckAt`: the `any` over input constraints, `holdsCheck`, `letsCheck`, `plowP`, `litOk`,
   `witDefOk` and the retries with `withRefs`. They are replaced by one equality.
 - In `Link`: every field but the names read from the witness, once the cases above are covered.
-- The final theorems that exist for one input shape (`lamNe`, `lamApp`, `SetRefs`, the `LamInput`
-  family) become instances of the one theorem, or stay as theorems about inputs that need no
+- The final theorems that exist for one input shape (`lamNe`, `lamApp`, the `LamInput` family) become instances of the one theorem, or stay as theorems about inputs that need no
   certificate.
 - The `Lowers` constructors that are simplifier rewrites, once the steps are recorded.
 

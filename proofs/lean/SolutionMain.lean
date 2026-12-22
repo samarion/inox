@@ -87,19 +87,19 @@ def Report.best : List Report → Option Report
 def firstFailing (checks : List (String × (Unit → Bool))) : Option String :=
   (checks.find? fun (_, b) => !b ()).map (·.1)
 
-/-- The facts of `r` that `cov` doesn't cover and that don't follow from the facts before them
-(`follows`), with their kinds, the tags of their clauses and these clauses. The facts after them may follow from them,
-so that these are the ones to cover. -/
-def factsLeft (r : TermSteps) (zs : List Inox.SetTypings.NRef) (cov : Eo.Term → Bool) :
+/-- The facts of `r` that `cov` doesn't cover and that don't follow from the clauses `X` and the facts
+before them (`follows`), with their kinds, the tags of their clauses and these clauses. The facts
+after them may follow from them, so that these are the ones to cover. -/
+def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov : Eo.Term → Bool) :
     List (String × Logos.Sexp) :=
   let tags := r.tags ++ List.replicate (r.facts.length - r.tags.length) none
-  let (_, _, left) := (r.facts.zip (r.kinds.zip tags)).foldl (fun (c, P, left) (t, (k, clause), tag) =>
-      let ok := cov t || follows r true zs (Thunk.mk fun _ => c) P t
+  let (_, left) := (r.facts.zip (r.kinds.zip tags)).foldl (fun (c, left) (t, (k, clause), tag) =>
+      let ok := cov t || follows r true (Thunk.mk fun _ => c) t
       let kind := match tag with
         | some (x, role) => s!"{k} ({x} {role})"
         | none => k
-      (Inox.Justified.addFact c t, P ++ [t], if ok then left else (kind, clause) :: left))
-    (Inox.Justified.baseCache r, [], [])
+      (Inox.Justified.addFact c t, if ok then left else (kind, clause) :: left))
+    (clauseCache r X, [])
   left.reverse
 
 /-- What fails of `rulesCheck R r L`, where the input `R` is linked with the query of `r`. -/
@@ -113,7 +113,7 @@ def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.L
       ("the intended model of the steps is not shown to exist", fun _ => Inox.Rules.intendedCheck r)] with
   | some why => { stage := 4, why }
   | none =>
-    let left := withCovered R r L (factsLeft r (setRefsOf R r L))
+    let left := withCovered R r L (factsLeft r)
     let kinds := left.map (·.1)
     let counts := kinds.eraseDups.map fun k => s!"{k} {kinds.count k}"
     { stage := 5, left := left.length

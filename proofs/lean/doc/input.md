@@ -1297,18 +1297,45 @@ the input is then one of more values, of which a theorem that it has no
 solution is the stronger one, and the links don't relate their refinements to
 the query, whose lowering is then trusted.
 
-**Sets whose members a constraint refines** ([`SetRefs.lean`](../Inox/SetRefs.lean)).
-A set of integers of the input whose members a constraint refines,
-`(forall ((y Int)) (=> (member y x) e))`, holds the members of the set that the
-variable of the query is matched with, in a solution of the input
-(`setPredsOf`, `setQs`, `SetBsOk`, `setForall_members`). So the facts that
-follow from clauses of the members of that set are not trusted either: that the
-set is empty or `e` holds of its `set.choose`, and of a member that it is read
-at, along the chain of the sets that remove their `set.choose` (`setClauses`,
-`setClauses_sound`), and that removing it changes a set that is not empty. With
-the typing of a set of refined integers that the checker reads as `true` at its
-rest, those are the facts of the typing of such a set (`setCoveredByN`,
-which `coverAll` takes, for sets of sets at any depth too).
+**The typings of the terms of the query** ([`TypedTerms`](../Inox/TypedTerms)).
+A variable of the query that a variable of the input is lowered to holds, in a
+solution of the input, the lowering of a value of the type of that variable
+(`queryTyped_of_env`). So the facts that follow from what this typing says are
+not trusted either. One generator, `typingClauses`, gives the clauses of any list
+of such typed terms (`TRef`), by recursion on their types:
+
+- **The parts of a value** (`partSteps`). The members of a set are of its element
+  type, under the membership, or where the set is not empty for the element that
+  Logos chooses of it; the values of a map at the keys that the script selects;
+  the components of a tuple; those of a dependent tuple with the ones before them
+  bound, also of a tuple lowered to a datatype (`tupSels`); and the fields of a
+  datatype, under the tester of its constructor. Each
+  part comes with the conditions under which it may not be one, so types nest at
+  any depth.
+- **The type of each part** (`predLeaf`, `invLeaf`, `typingLeaf`). The predicate
+  of a refinement holds of it, the invariant of a datatype does, which is a
+  predicate too (`holds_call_of_invariant`), and the call of the typing symbol of
+  the type is `true`, functions included. The type of a typing symbol may mention
+  variables of the input and parameters of a dependent tuple (`Link.tysD`): a part
+  knows the expression of the input whose value it holds (`TRef.src`), and the call
+  is `true` where the variables that the match of the two types pairs have the values
+  of the same expressions (`sameDep`, `has_type_sameDep`).
+- **The predicates** (`predTr`). Each conjunct is lowered as the constraints of
+  the input are, with its quantifiers, its lambdas and its calls of the functions
+  of the input, and translated, with the terms in place of its variables
+  (`predTr_ok`). A quantifier is kept where the query ranges over the values that
+  the input does: its parameters are of types that reach no refined field
+  (`plainNames`). The functions of the input are total here: the evaluator of the
+  proofs isn't yet shown to give every predicate that holds in a program of
+  partial functions (`holdsEval_program`).
+
+A constraint of the input may refine a type as well: where the input has
+`(forall ((y Int)) (=> (member y x) p))`, the variable `x` is of a set of integers
+of `p`, at any depth of sets and for any type of members whose equality is that
+of values (`refOf`, `refOf_sound`). `typingClauses_sound` is the one theorem: every
+clause holds in each model of the definitions of the script where the terms hold
+values of their types. The theorems on the terms take these clauses as extra ones
+(`typedVarsX`).
 
 ### Quantifiers that are false
 
