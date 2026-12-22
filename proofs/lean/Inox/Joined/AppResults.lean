@@ -591,13 +591,27 @@ def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Sm
   close (fun t => steps D R.ctors R.sorts (L.sig R).ctors sc t ++ appStep R r L rs A t)
     (typedDepth sc (rs ++ cs.map Prod.snd) + A.length) front front
 
+/-- The term `t` of function values at the erasure of their type, where the typing gives it: always
+under partial functions, and where the parameters have no refinements under total ones
+(`has_type_erase_isFn`). -/
+def eraseRef (R : InputRead) (t : TRef) : Option TRef :=
+  if t.tenv.isEmpty && isFnTy t.T && (!R.total || totalFnTy t.T) then
+    some { t with T := erase t.T } else none
+
+/-- The calls of the typing symbols of `tys` that hold of the term `t` of function values, at the
+erasure of its type: Inox types a function value whose results are refined at the types without the
+refinements too. -/
+def erasedLeaf (R : InputRead) (r : TermSteps) (tys : List (Id × LK × Ty)) : Leaf := fun t =>
+  ((eraseRef R t).map (typingLeaf (dataOf r) (sigsR r) tys)).getD []
+
 /-- The clauses that the typings of the terms of the query give (`typedAll`): the calls of the
 typing symbols, the predicates of the refinements and the invariants of the datatypes. -/
 def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
     List SmtTerm :=
   leafClauses
     (fun t => typingLeaf (dataOf r) (sigsR r) L.tys t ++
-      (predLeaf (linkPredEval R r L) t ++ invLeaf R.sorts (linkPredEval R r L) t))
+      (erasedLeaf R r L.tys t ++
+        (predLeaf (linkPredEval R r L) t ++ invLeaf R.sorts (linkPredEval R r L) t)))
     (typedAll R r L J) ++ chosenClauses (typedScan r)
 
 theorem typedAll_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
@@ -612,6 +626,7 @@ theorem typedAppsX_interps (R : InputRead) (is : List Interpretation) (r : TermS
     typedAppsX { R with interps := is } r L J = typedAppsX R r L J := by
   unfold typedAppsX
   rw [linkPredEval_interps, typedAll_interps]
+  rfl
 
 theorem appCall_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     appCall { R with interps := is } r L = appCall R r L := rfl
@@ -706,6 +721,26 @@ theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
   · exact appStep_ok hO hTW hty hsrc' hP hG hL hM hsat.1 hrs
       hA ht G' t' hm
 
+/-- What `erasedLeaf` gives of a term holds where it holds a function value of its type. -/
+theorem erasedLeaf_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data}
+    {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel} {tys : List (Id × LK × Ty)}
+    (h : LeafOk D O R.program K C CT M (typingLeaf (dataOf r) (sigsR r) tys)) :
+    LeafOk D O R.program K C CT M (erasedLeaf R r tys) := by
+  intro t ht c hc
+  unfold erasedLeaf eraseRef at hc
+  split at hc
+  swap
+  · cases hc
+  next hcond =>
+  simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.or_eq_true, Bool.not_eq_true'] at hcond
+  obtain ⟨⟨hte, hT⟩, htot⟩ := hcond
+  refine h { t with T := erase t.T } ?_ c hc
+  obtain ⟨bs, hctx, v, w, hz, hw, ⟨hvT, hall⟩, hvk⟩ := ht
+  rw [hte] at hvT
+  refine ⟨bs, hctx, v, w, hz, hw, ⟨?_, hall⟩, hvk⟩
+  simp only [hte]
+  exact has_type_erase_isFn hO hTW hT (fun h => htot.resolve_left (by simp [h])) hvT bs
+
 /-- The clauses of `typedAppsX` hold in the models of the base clauses and definitions of the script
 that agree with the evaluation, where the graph interprets the typing symbols by `typingGS`, the
 query holds where the input does (`LinkTruth`), the variables are lowerings of values of their
@@ -730,9 +765,10 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
   have hpr := linkPredEval_holds hO hRsp hTW hty hsrc' hP hL hM hsat.1
-  have hl := LeafOk.append (typingLeaf_ok (S := sigsR r) hTW (fun g g0 k T h => ⟨_, hG g g0 k T h,
-      fun _ hv => typingGS_of hv⟩) (hM.1 1))
-    (.append (predLeaf_ok hO hTW hpr) (invLeaf_ok hO hTW hpr))
+  have ht := typingLeaf_ok (S := sigsR r) (CT := linkCT (linkCd O R.program) R L) hTW
+    (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGS_of hv⟩) (hM.1 1)
+  have hl := LeafOk.append ht (.append (erasedLeaf_ok hO hTW ht)
+    (.append (predLeaf_ok hO hTW hpr) (invLeaf_ok hO hTW hpr)))
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
   · exact leafClauses_sound hty hsat.1 hl

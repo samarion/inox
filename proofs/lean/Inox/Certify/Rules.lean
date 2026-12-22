@@ -531,8 +531,9 @@ def instTuples (ks cs : List SmtTerm) (D : List Data) : List (Id × Ty) → List
     (us.flatMap fun u => (instTuples ks cs D ps).map (u :: ·)).take 256
 
 /-- The instances at the terms `ks` of the universal quantifiers that the query assumes under
-conditions (`condAlls`), or over several parameters, or over types that the program doesn't give to
-every value of their sorts, such as datatypes with refined fields: each under its conditions, one
+conditions (`condAlls`), or that the paths don't read (`Paths.alls`), as those under an assumption, or
+over several parameters, or over types that the program doesn't give to every value of their sorts,
+such as datatypes with refined fields: each under its conditions, one
 of which holds where the query doesn't assume the quantifier, and under those of `te.alts`, one of
 which holds where the program doesn't give the type to the term. -/
 def altInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List SmtTerm :=
@@ -542,7 +543,8 @@ def altInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List SmtT
   let cs := (r.fresh.map fun st => __eo_to_smt st.const).eraseDups
   (((queryEv r).flatMap condAlls).filter fun a => safeB D S (a.ps ++ Γ) a.body &&
       !(a.conds.isEmpty && match a.ps with
-      | [p] => dataFree p.2 && ks.any fun u => paramsB (ptys D [p]) [u]
+      | [p] => dataFree p.2 && (ks.any fun u => paramsB (ptys D [p]) [u]) &&
+          (Inox.Rules.pathsI r).alls.any fun q => decide (q.2.2 = tr D S (a.ps ++ Γ) a.body)
       | _ => false)).flatMap fun a =>
     if (a.ps.all fun p => smtNoReal (trT D p.2)) = true then
       let G := a.guards D S Γ
