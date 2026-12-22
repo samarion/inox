@@ -321,16 +321,15 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       simp only [fevalA, ih _ _ h1]
 
 /-- The value `w` of the variable `x` that the lambda of the constant `c` of `lamsC` captures, and
-the argument `v` of the call of `c` that stands for it: an integer, passed as itself, or, where
-`lamFn` says so, a function value of a code, passed as its code. -/
+the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, one
+of `lamK`, and its lowering, which is the code of a function value. -/
 def LamArgV (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v : Value) : Prop :=
-  S.lamFn c x = none ∧ (∃ i, w = .IntV i) ∧ v = w ∨
-    ∃ g, S.lamFn c x = some g ∧ Cd g w ∧ VR S.ctors C w v
+  lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧ VR S.ctors C w v
 
 /-- The code `v` of the function value `w` that the lambda of the constant `c` captures at the
 variable `x` is one that `CT` accepts for the dispatcher of `x`. -/
 def LamCT (CT : DCodes) (S : LSig) (c x : Id) (w v : Value) : Prop :=
-  ∀ g, S.lamFn c x = some g → CT.plain = true ∨ DF CT (.code g) w v
+  ∀ g, S.lamKind c x = .code g → CT.plain = true ∨ DF CT (.code g) w v
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
@@ -414,6 +413,36 @@ theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → Option 
   · simp only [bindCtx, hzx, ite_false] at hz
     obtain ⟨v, h1, h2, h3⟩ := h z y k hz
     exact ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, h3⟩
+
+/-- A let of the input lowered to a let of the program: the variable of the input stands for that
+of the program, where the context's other variables stand for other variables of the program. -/
+theorem envOk_letLet {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
+    {T : Id → Option (Id × List Ty × List LK)}
+    {Γ : Id → Option (Expr × LK)} {env env' : Env} {x x' : Id} {ka : LK} {va va' : Value}
+    {B : Int} {CT : DCodes} (h : EnvOk G O P K C T Cd B Γ env env' CT)
+    (hfr : ∀ z e kz, Γ z = some (e, kz) → ∃ w, e = .Variable w ∧ w ≠ x')
+    (hk : Has T Cd ka va) (hr : VK K C ka va va' CT) :
+    EnvOk G O P K C T Cd B (bindCtx Γ x (some (.Variable x', ka))) (env_bind env x va)
+      (env_bind env' x' va') CT := by
+  intro z y k hz
+  cases env with
+  | Env tys bs =>
+  cases env' with
+  | Env tys' bs' =>
+  by_cases hzx : z = x
+  · subst hzx
+    simp only [bindCtx, ite_true, Option.some.injEq, Prod.mk.injEq] at hz
+    obtain ⟨rfl, rfl⟩ := hz
+    exact ⟨va, by simp [env_bind, env_vars, lookup_var], hk, va', hr,
+      fun _ _ => by simp [fevalA, env_bind, env_vars, lookup_var]⟩
+  · simp only [bindCtx, hzx, ite_false] at hz
+    obtain ⟨w, rfl, hw⟩ := hfr z y k hz
+    obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ k hz
+    refine ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, v', h3,
+      fun f hf => ?_⟩
+    have := h4 f hf
+    simp only [fevalA, env_vars] at this
+    simpa [fevalA, env_bind, env_vars, lookup_var, hw] using this
 
 theorem toSigned_inv {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a : Expr} {v : Value}
     (h : fevalA Am G O Q fuel env (.BVUnsignedToSigned a) = .Ok v) :

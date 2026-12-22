@@ -1842,9 +1842,15 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
       else if c.table.kind f == "uninterpreted" then do
         pure (.UninterpretedCall (c.table.id f) [] (← args.mapM (readPure c n)))
       else if c.table.kind f == "selector" then
-        match args with
-        | [e] => do pure (.ADTSelector (← readPure c n e) (c.table.field f))
-        | _ => none
+        match c.table.rows.lookup f, args with
+        -- a selector of the lowering of tuples, described by the tuple type and its index, as
+        -- the meanings of the symbols of a template that a type mentions are lowered
+        | some (_, [d, i]), [e] =>
+          if d.startsWith "(" && !i.isEmpty && i.all Char.isDigit then do
+            pure (.TupleSelect (← readPure c n e) (i.toNat! + 1))
+          else do pure (.ADTSelector (← readPure c n e) (c.table.field f))
+        | _, [e] => do pure (.ADTSelector (← readPure c n e) (c.table.field f))
+        | _, _ => none
       else none
     | .expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom k], _], e] => do
       pure (.IsConstructor (← readPure c n e) (c.table.id k))

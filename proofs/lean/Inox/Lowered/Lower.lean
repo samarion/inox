@@ -74,6 +74,14 @@ def anyAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Exp
     let es' ← anyAll rec es
     pure (e' :: es')
 
+/-- The propositions `es`, each lowered by `rec` at its kind (`propK`). -/
+def propAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Expr)
+  | [] => some []
+  | e :: es => do
+    let e' ← atK (rec e) (propK e)
+    let es' ← propAll rec es
+    pure (e' :: es')
+
 /-- The negations of `es`, lowered by `rec` at any kind. -/
 def negAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Expr)
   | [] => some []
@@ -378,13 +386,12 @@ def capArgs (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) : Option 
     | _ => none
 
 /-- The lowerings in `Γ` of the variables `args` captured by the lambda of the constant `c` of
-`lamsC`: of integers, or, where `lamFn` says so, of codes of function values. -/
+`lamsC`, of their kinds `lamKind`, of `lamK`. -/
 def capArgsC (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (args : List (Id × Id)) :
     Option (List Expr) :=
-  args.mapM fun p => match Γ p.1, S.lamFn c p.1 with
-    | some (a, .int), none => some a
-    | some (a, .code g), some g' => if g == g' then some a else none
-    | _, _ => none
+  args.mapM fun p => match Γ p.1 with
+    | some (a, k) => if k.eqB (S.lamKind c p.1) && lamK S.eqSorts k then some a else none
+    | none => none
 
 /-- An application of a function value lowered to `f'` of the kind `k`, to arguments that `rec`
 lowers: under a code, the call of the function that applies the function values of that code
@@ -1021,6 +1028,18 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let p' ← atK (lower S lc n Γ p) (propK p)
       let (a', k) ← lower S lc n Γ a
       pure (.PropAssume p' a', k)
+    | .PropNot a => un1 (lower S lc n Γ a) (propK a) .PropNot .any
+    | .PropImplies a b =>
+      bin2 (lower S lc n Γ a) (lower S lc n Γ b) (propK a) (propK b) .PropImplies .any
+    | .PropEquals a b =>
+      bin2 (lower S lc n Γ a) (lower S lc n Γ b) (propK a) (propK b) .PropEquals .any
+    | .PropIf c a b => do
+      let c' ← atK (lower S lc n Γ c) (propK c)
+      let a' ← atK (lower S lc n Γ a) (propK a)
+      let b' ← atK (lower S lc n Γ b) (propK b)
+      pure (.PropIf c' a' b', .any)
+    | .PropAnd es => (propAll (lower S lc n Γ) es).map fun es' => (.PropAnd es', .any)
+    | .PropOr es => (propAll (lower S lc n Γ) es).map fun es' => (.PropOr es', .any)
     | _ => none
 
 end Inox.Lowered

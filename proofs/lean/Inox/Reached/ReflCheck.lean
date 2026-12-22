@@ -123,7 +123,7 @@ def totT (D : List Data) (S : List Sig) (done : List Id) (self x : Id) (ys : Lis
 
 /-- The equation `e` defines a function whose body `totT` accepts, given the functions `done`. -/
 def totEqN (D : List Data) (S : List Sig) (done : List Id) (e : Equation) : Bool :=
-  match (sigOf e).params with
+  e.refs.isEmpty && match (sigOf e).params with
   | (x, _) :: ys =>
     !(sigOf e).prop && ((sigOf e).params.map Prod.fst).Nodup &&
       (totT D S done (sigOf e).name x (ys.map Prod.fst) (sigOf e).params none (bodyOf e)).isSome
@@ -218,7 +218,7 @@ def reflE (D : List Data) (S : List Sig) (done : List Id) (refl : List (Id × Na
 positions `i` and `j`. -/
 def reflEqN (D : List Data) (S : List Sig) (done : List Id) (refl : List (Id × Nat × Nat))
     (e : Equation) (i j : Nat) : Bool :=
-  match (sigOf e).params with
+  e.refs.isEmpty && match (sigOf e).params with
   | (x, _) :: ys =>
     match (sigOf e).params[i]?, (sigOf e).params[j]? with
     | some (y1, _), some (y2, _) =>

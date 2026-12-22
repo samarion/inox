@@ -211,6 +211,9 @@ def ppE : Nat → Inox.Semantics.Expr → String
     | .Forall ps b => s!"(forall ({" ".intercalate (ps.map fun | .Param x T => s!"{x}:{ppT 4 T}")}) {ppE n b})"
     | .Assume p b => s!"(assume {ppE n p} {ppE n b})"
     | .PropAssume p b => s!"(passume {ppE n p} {ppE n b})"
+    | .PropEquals a b => s!"(p= {ppE n a} {ppE n b})"
+    | .PropImplies a b => s!"(p=> {ppE n a} {ppE n b})"
+    | .PropNot a => s!"(pnot {ppE n a})"
     | .ElementOfSet a t => s!"(in {ppE n a} {ppE n t})"
     | .SetAdd t a => s!"(setadd {ppE n t} {ppE n a})"
     | .FiniteSet es T => s!"(set:{ppT 3 T}{String.join (es.map fun a => " " ++ ppE n a)})"
@@ -297,7 +300,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
       (S.apps s.name).isSome ||
       L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.h == s.name || m.c == s.name) ||
         L.cs.any (·.1 == s.name) || L.fps.any (·.1 == s.name) ||
-        (kind D s.ret).isSome && infer D (sigsR r) s.params b == kind D s.ret)),
+        (kind D s.ret).isSome && infer D (sigsR r) s.params (splitRefs b).2 == kind D s.ret)),
    ("the variables of the input are primitive, of datatypes, of functions or of tuples",
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunTy p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2)),

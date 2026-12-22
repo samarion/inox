@@ -541,9 +541,12 @@ theorem total_call (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {eqs : L
         (fun s' hs' hfn' k vs hvk w hw B' hB' hwB' =>
           total_call hO hS hPD hE hfs N w (by have := sizeOf_field hvk hw; omega) s' hs' hfn' B'
             hB' hwB' _)
-        hty (by rw [hps]) none htot.2 (fun _ h => by cases h)
+        hty (by rw [hps]) none htot.2.1 (fun _ h => by cases h)
       refine ⟨max n0 0 + 1, r, fun G' hG' => ?_, hrT⟩
-      have hb' : HasBody G' P (sigOf e) (bodyOf e) := ⟨hG' _ hfn, hbody.2⟩
+      have hb' : HasBody G' P (sigOf e) (bodyOf e) := by
+        have hr0 : refsOf e = [] := by
+          simp only [List.isEmpty_iff] at htot; simp [refsOf, htot.2.2]
+        exact ⟨hG' _ hfn, by rw [← hr0]; exact hbody.2⟩
       rw [fcall_body hb' (by omega), hps]
       simp only [List.map_cons, List.map_nil, bind_all]
       exact ev_mono hO (by omega) (hr G' hG')
@@ -835,8 +838,11 @@ theorem flat_call (hO : O.Sound) (hS : SigOk D S) {eqs : List Equation}
   have hE' : ∀ x T, (sigOf e).params.lookup x = some T →
       ∃ v, lookup_var (env_vars (Env.Env (bind_types [] [] []) bs)) x = .Ok v ∧ HasV D v T :=
     fun x T hx => bind_lookup _ vs bs hbs hvs x T hx
-  obtain ⟨n0, r, hr, -⟩ := flat_eval (O := O) (P := P) hO hE' hty rfl hfl.2
+  obtain ⟨n0, r, hr, -⟩ := flat_eval (O := O) (P := P) hO hE' hty rfl hfl.2.1
   refine ⟨max n0 0 + 1, r, ?_⟩
+  have hr0 : refsOf e = [] := by
+    simp only [List.isEmpty_iff] at hfl; simp [refsOf, hfl.2.2]
+  rw [hr0] at hbody
   rw [fcall_body hbody (by omega), hbs]
   exact ev_mono hO (by omega) (hr G)
 

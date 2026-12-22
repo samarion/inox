@@ -815,6 +815,25 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => e2 f (by omega)⟩
     · cases hv
     · cases hv
+  | letLet hfr _ _ iha ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+      obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb Bf _ _
+        (envOk_letLet hΓ hfr hka ra)
+        (tyL_types hTy (by cases env; rfl))
+        fuel hfn v hv
+      refine ⟨hk, v', rv, (max Bf (max Ne1 Ne2)),
+          fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+      simp only [fevalA, e1 f (by omega)]
+      exact e2 f (by omega)
+    · cases hv
+    · cases hv
   | letDrop _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
@@ -3549,8 +3568,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     simp only [fevalA] at hv
     cases hv
     have hargs : ∀ (l : List (Id × Id)) (as : List Expr),
-        List.Forall₂ (fun p a => S.lamFn c p.1 = none ∧ Γ p.1 = some (a, .int) ∨
-          ∃ g, S.lamFn c p.1 = some g ∧ Γ p.1 = some (a, .code g)) l as →
+        List.Forall₂ (CapArg S c Γ) l as →
         (∀ p ∈ l, occurs_free p.1 (.Lambda ps b) = true) →
         ∃ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars (capture env (.Lambda ps b))) p.1 =
           .Ok w ∧ LamArgV S C Cd c p.1 w v) l vs ∧ ∀ f : Int, Bf ≤ f → feval_list G O P f env'
@@ -3572,21 +3590,14 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           cases env
           simp only [capture, env_vars] at hw ⊢
           rw [Inox.Canon.lookup_sort_trim hf0]; exact hw
-        rcases hk with ⟨hfn0, hk⟩ | ⟨g, hfn1, hk⟩
-        · obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
-          have hi : ∃ i, w = .IntV i := by cases hH; exact ⟨_, rfl⟩
-          have hw' : w' = w := by cases hH; exact vr_prim hr rfl
-          refine ⟨w' :: vs, .cons ⟨w, hw, .inl ⟨hfn0, hi, hw'⟩⟩ h1, fun f hfB => ⟨?_,
-            .cons (fun _ _ g hg => by rw [hfn0] at hg; cases hg) (h2 f hfB).2⟩⟩
-          simp only [feval_listA, he' f hfB, (h2 f hfB).1]
-        · obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
-          have hCd : Cd g w := by cases hH with | code h => exact h
-          refine ⟨w' :: vs, .cons ⟨w, hw, .inr ⟨g, hfn1, hCd, (vk_code.mp hr).1⟩⟩ h1, fun f hfB => ⟨?_,
-            .cons (fun w0 hw0 g0 hg0 => by
-              rw [hw] at hw0; cases hw0
-              rw [hfn1] at hg0; cases hg0
-              exact (vk_code.mp hr).2) (h2 f hfB).2⟩⟩
-          simp only [feval_listA, he' f hfB, (h2 f hfB).1]
+        obtain ⟨hK, hk⟩ := hk
+        obtain ⟨w, hw, hH, w', hr, he'⟩ := hlk hk
+        refine ⟨w' :: vs, .cons ⟨w, hw, hK, hH, vr_of_vk (lamK_plain hK) hr⟩ h1, fun f hfB => ⟨?_,
+          .cons (fun w0 hw0 g0 hg0 => by
+            rw [hw] at hw0; cases hw0
+            rw [hg0] at hr
+            exact (vk_code.mp hr).2) (h2 f hfB).2⟩⟩
+        simp only [feval_listA, he' f hfB, (h2 f hfB).1]
     obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) _ hvar hfreeA
     have hvsC := (hvsE Bf (Int.le_refl _)).2
     obtain ⟨hHas, j, B, hC, hB, gc, hgc, hgcv⟩ :=
@@ -4102,6 +4113,26 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp at hv
     · cases hv
     · cases hv
+  | dropAssume _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next c hc =>
+      cases c with
+      | true =>
+        simp only [dite_true] at hv
+        exact iha Bf env env' hΓ hTy fuel hfn v hv
+      | false =>
+        simp at hv
+    · cases hv
+    · cases hv
+  | dropPropAssume _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    exact iha Bf env env' hΓ hTy fuel hfn v (Inox.FMono.feval_propAssume_body hv)
   | @forallQ Γ ps ps' ks b b' hT hnr hb ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv

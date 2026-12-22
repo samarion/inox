@@ -670,12 +670,69 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | mapUpdated _ _ _ ih _ _ => exact ih
   | _ => trivial
 
-/-- The body of `s` in `P` is `body`, and the graph `G` doesn't answer its calls. -/
-def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop :=
+/-- The check that `p` holds, of the value of `b`: an assumption, of a proposition where `p` is
+one (`Inox.FMono.propForm`), which evaluation doesn't read as a Boolean. -/
+def refCheck (p b : Expr) : Expr :=
+  if Inox.FMono.propForm p then .PropAssume p b else .Assume p b
+
+/-- The body `b` of a function with the checks of the refinements `ws` of its result, innermost
+first: each binds the result to its variable and assumes its predicate,
+`let y = b in assume(p, y)`. A call whose result breaks a refinement is stuck. -/
+def wrapRefs : List (Id × Expr) → Expr → Expr
+  | [], b => b
+  | (y, p) :: ws, b => wrapRefs ws (.Let y b (refCheck p (.Variable y)))
+
+/-- The checks of the refinements of its result that a body makes (`wrapRefs`), innermost
+first, and the body under them. -/
+def splitRefs : Expr → List (Id × Expr) × Expr
+  | .Let y a (.Assume p (.Variable y')) =>
+    if y = y' ∧ Inox.FMono.propForm p = false then
+      ((splitRefs a).1 ++ [(y, p)], (splitRefs a).2)
+    else ([], .Let y a (.Assume p (.Variable y')))
+  | .Let y a (.PropAssume p (.Variable y')) =>
+    if y = y' ∧ Inox.FMono.propForm p = true then
+      ((splitRefs a).1 ++ [(y, p)], (splitRefs a).2)
+    else ([], .Let y a (.PropAssume p (.Variable y')))
+  | e => ([], e)
+
+theorem wrapRefs_append : ∀ (ws vs : List (Id × Expr)) (b : Expr),
+    wrapRefs (ws ++ vs) b = wrapRefs vs (wrapRefs ws b)
+  | [], _, _ => rfl
+  | _ :: ws, vs, _ => wrapRefs_append ws vs _
+
+/-- The split is exact: the checks wrap the body back to the whole. -/
+theorem wrapRefs_splitRefs : ∀ e, wrapRefs (splitRefs e).1 (splitRefs e).2 = e := by
+  intro e
+  induction e using splitRefs.induct with
+  | case1 y a p y' h ih =>
+    obtain ⟨rfl, hp⟩ := h
+    rw [splitRefs, ite_eq_left ⟨rfl, hp⟩]
+    simp only [wrapRefs_append, wrapRefs, ih, refCheck, hp]
+    rfl
+  | case2 y a p y' h =>
+    rw [splitRefs, ite_eq_right h]; rfl
+  | case3 y a p y' h ih =>
+    obtain ⟨rfl, hp⟩ := h
+    rw [splitRefs, ite_eq_left ⟨rfl, hp⟩]
+    simp only [wrapRefs_append, wrapRefs, ih, refCheck, hp]
+    rfl
+  | case4 y a p y' h =>
+    rw [splitRefs, ite_eq_right h]; rfl
+  | case5 e h1 h2 =>
+    rw [splitRefs]
+    · rfl
+    all_goals assumption
+
+/-- The body of `s` in `P` is `body` with the checks `ws` of its result (`wrapRefs`), and the
+graph `G` doesn't answer its calls. -/
+def HasBodyW (G : Graph) (P : Program) (s : Sig) (ws : List (Id × Expr)) (body : Expr) : Prop :=
   G s.name = none ∧ match P with
   | .Program fs _ _ _ _ _ =>
     lookup_fun fs s.name =
-      .Ok (.FunDef s.name [] (s.params.map Prod.fst) (s.params.map Prod.snd) s.ret body)
+      .Ok (.FunDef s.name [] (s.params.map Prod.fst) (s.params.map Prod.snd) s.ret (wrapRefs ws body))
+
+/-- The body of `s` in `P` is `body`, and the graph `G` doesn't answer its calls. -/
+def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop := HasBodyW G P s [] body
 
 /-- The graph `G` answers the calls of `s` to values of the types of its parameters by values of
 its type, the same SMT value for arguments with the same SMT values. -/
@@ -814,7 +871,7 @@ of a type call (`AppSig`), or it says where the applications of function values 
 (`OrdOk`). -/
 def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) : Prop :=
   (∀ s ∈ S, (s.prop = false → (s.app = false ∧
-      ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+      ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
         FailSig G O P D s)) ∨
     AppSig G O P D s) ∧ (s.prop = true → PredSig G P s)) ∧ ProgData D P ∧
     (∀ s ∈ S, s.fail = true → FailSig G O P D s) ∧ OrdOk G S
@@ -823,7 +880,7 @@ def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program)
 theorem ProgTy.np {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
     (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) (hp : s.prop = false) :
     (s.app = false ∧
-      ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+      ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
         FailSig G O P D s)) ∨ AppSig G O P D s :=
   (h.1 s hs).1 hp
 
@@ -831,7 +888,7 @@ theorem ProgTy.np {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : P
 theorem ProgTy.cases {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
     (h : ProgTy G O D S P) {s : Sig} (hs : s ∈ S) :
     (s.prop = false ∧ ((s.app = false ∧
-      ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+      ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
         FailSig G O P D s)) ∨ AppSig G O P D s)) ∨ PredSig G P s := by
   cases hp : s.prop
   · exact .inl ⟨rfl, h.np hs hp⟩
@@ -916,6 +973,19 @@ theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b
         simp only [feval_listA, fevalA, lookup_var, env_vars, dite_true] at ha
         rw [fcall_zero (by omega)] at ha
         cases ha
+
+theorem fcall_bodyW {s : Sig} {ws : List (Id × Expr)} {body : Expr} (h : HasBodyW G P s ws body)
+    (hn : ¬n ≤ 0) (tps tenv vs) : fcall G O P n s.name tps tenv vs =
+      match bind_all (s.params.map Prod.fst) vs with
+      | .Ok bs => feval G O P (n - 1) (Env.Env (bind_types [] tps tenv) bs) (wrapRefs ws body)
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  obtain ⟨hG, hl⟩ := h
+  cases P with
+  | Program fs _ _ _ _ _ =>
+  dsimp only at hl
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), hG]
+  simp only [hl]; rfl
 
 theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n ≤ 0)
     (tps tenv vs) : fcall G O P n s.name tps tenv vs =
