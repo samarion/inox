@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ClassClo
+import Inox.Joined.ClassLower
 import Inox.Joined.LamTCongr
 import Inox.Joined.LamExtCodes
 
@@ -36,27 +37,22 @@ theorem trk_ib {j : Nat} {T : Ty} (hT : intOrBool T = true) {a b : Value}
     exact ⟨rfl, ibv_of_baseV hT ha'⟩
   | _ => first | simp_all [intOrBool]
 
-/-- Closures related at a type of parameters of integers and Booleans and of results of
-integers or Booleans: the second has eventually the value of the first on each such argument. -/
-theorem tr_ib_has (hO : O.Sound) {As : List Ty} {U : Ty} (hU : intOrBool U = true) {f g : Value}
-    (h : TR O P (.FunctionType As U) f g) {xs : List Value} (hxs : List.Forall₂ IBV As xs)
-    {n : Int} {r : Value} (ha : apply O P true n f xs = .Ok r) :
-    ∃ m, apply O P true m g xs = .Ok r := by
-  obtain ⟨N, r', hr, hN⟩ := tr_apply (n := n) (fun _ => tr_congr hO.toSoundRest (callMono_of_sound hO) (n - 1)) h (trl_of_ibv hxs) r ha
-  obtain ⟨rfl, -⟩ := tr_scalar hr (by cases U <;> simp_all [intOrBool])
-  exact ⟨N, hN N le_rfl⟩
-
 /-- Closures of one class at a type of parameters of integers and Booleans and of results of
 integers or Booleans have the same values on such arguments. -/
-theorem csame_ib_has (hO : O.Sound) {As : List Ty} {U : Ty} (hU : intOrBool U = true)
-    {f g : Value} (h : CSame O P (.FunctionType As U) f g) {xs : List Value}
-    (hxs : List.Forall₂ IBV As xs) (r : Value) :
+theorem csame_ib_has (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {As : List Ty} {U : Ty}
+    (hU : intOrBool U = true) {f g : Value} (h : CSame O P (.FunctionType As U) f g)
+    {xs : List Value} (hxs : List.Forall₂ IBV As xs) (r : Value) :
     (∃ n, apply O P true n f xs = .Ok r) ↔ (∃ m, apply O P true m g xs = .Ok r) := by
-  induction h with
-  | step h => exact ⟨fun ⟨n, ha⟩ => tr_ib_has hO hU h.1 hxs ha,
-      fun ⟨n, ha⟩ => tr_ib_has hO hU h.2.1 hxs ha⟩
-  | symm _ ih => exact ih.symm
-  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+  have hp : ∀ {a b : Value}, CSame O P U a b → a = b := fun {a b} hab => csame_plain hab (.inl (by
+    have hv := tr_valTy (csame_self hab).1
+    cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;>
+      cases a <;> simp [valTy, baseV] at hv <;> simp [Plain]))
+  obtain ⟨h1, h2⟩ := csame_apply_fun hO hTW (trl_of_ibv hxs) h
+  refine ⟨fun ⟨n, ha⟩ => ?_, fun ⟨n, ha⟩ => ?_⟩
+  · obtain ⟨m, b, hb, hab⟩ := h1 n r ha
+    exact ⟨m, by rwa [← hp hab] at hb⟩
+  · obtain ⟨m, b, hb, hab⟩ := h2 n r ha
+    exact ⟨m, by rwa [hp hab] at hb⟩
 
 /-- A closure of parameters of the integer and Boolean types `As`, whose values at such arguments
 are of the integer or Boolean type `U`. -/
@@ -67,18 +63,9 @@ def IbFun (O : Oracle) (P : Program) (As : List Ty) (U : Ty) (v : Value) : Prop 
 theorem baseV_of_ibv {U : Ty} {a : Value} (h : IBV U a) : BaseV a := by
   cases U <;> cases a <;> simp_all [IBV, BaseV]
 
-/-- A value related at a type of function values is a closure. -/
-theorem clo_of_tr_fn {As : List Ty} {U : Ty} {a b : Value} (h : TR O P (.FunctionType As U) a b) :
-    ∃ ps bd e, a = .ClosureV ps bd e := by
-  cases h with
-  | base h => cases a <;> simp [baseV] at h
-  | fo _ _ _ _ _ hf _ => exact hf
-  | clo => exact ⟨_, _, _, rfl⟩
-  | perm hT => simp [foTy] at hT
-
 /-- A closure and a value of its class at a type of functions of integers and Booleans to integers
 or Booleans have eventually the same values at such arguments (`IbAgree`). -/
-theorem ibAgree_of_csame (hO : O.Sound) {Ts : List Ty} {U : Ty} (hU : intOrBool U = true)
+theorem ibAgree_of_csame (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {Ts : List Ty} {U : Ty} (hU : intOrBool U = true)
     {u d : Value} (hu : ∃ ps b e, u = .ClosureV ps b e)
     (h : d = u ∨ CSame O P (.FunctionType Ts U) d u) : IbAgree O P Ts u d := by
   have ev : ∀ {f : Value} {xs : List Value} {r : Value}, Inox.Bridge.Has O P f xs r →
@@ -87,8 +74,8 @@ theorem ibAgree_of_csame (hO : O.Sound) {Ts : List Ty} {U : Ty} (hU : intOrBool 
   rcases h with rfl | h
   · exact ⟨hu, fun n xs r _ hr => ev ⟨n, hr⟩, fun n xs r _ hr => ev ⟨n, hr⟩⟩
   · refine ⟨clo_of_tr_fn (csame_self h).1, fun n xs r hxs hr => ev ?_, fun n xs r hxs hr => ev ?_⟩
-    · exact (csame_ib_has hO hU h hxs r).2 ⟨n, hr⟩
-    · exact (csame_ib_has hO hU h hxs r).1 ⟨n, hr⟩
+    · exact (csame_ib_has hO hTW hU h hxs r).2 ⟨n, hr⟩
+    · exact (csame_ib_has hO hTW hU h hxs r).1 ⟨n, hr⟩
 
 section
 variable (hO : O.Sound)
@@ -106,24 +93,33 @@ theorem tr_ibfun {As : List Ty} {U : Ty} (hAs : ∀ T ∈ As, intOrBool T = true
       obtain ⟨m, hm⟩ := hfg xs hxs r ⟨n, hr⟩
       exact ⟨m, fun m' hm' => (apply_mono_all hO hm' _ xs).ok hm⟩) hf.1 hg.1
 
+/-- Closures of `IbFun` with the same values on arguments of their types are of one class at their
+type. -/
+theorem csame_of_has {As : List Ty} {U : Ty} (hAs : ∀ T ∈ As, intOrBool T = true) {v w : Value}
+    (hv : IbFun O P As U v) (hw : IbFun O P As U w)
+    (h : ∀ xs, List.Forall₂ IBV As xs → ∀ a,
+      Inox.Bridge.Has O P v xs a ↔ Inox.Bridge.Has O P w xs a) :
+    CSame O P (.FunctionType As U) v w :=
+  .step ⟨tr_ibfun hO hAs hv hv fun _ _ _ => id, tr_ibfun hO hAs hw hw fun _ _ _ => id,
+    .inl ⟨tr_ibfun hO hAs hv hw fun xs hxs a => (h xs hxs a).1,
+      tr_ibfun hO hAs hw hv fun xs hxs a => (h xs hxs a).2⟩⟩
+
 /-- Closures of `IbFun` are of one class at their type exactly when they have the same values on
 arguments of their types. -/
-theorem csame_ib_iff {As : List Ty} {U : Ty} (hAs : ∀ T ∈ As, intOrBool T = true)
-    (hU : intOrBool U = true) {v w : Value} (hv : IbFun O P As U v) (hw : IbFun O P As U w) :
+theorem csame_ib_iff {P' : Program} (hTW : O.TypingWF P') {As : List Ty} {U : Ty}
+    (hAs : ∀ T ∈ As, intOrBool T = true) (hU : intOrBool U = true) {v w : Value}
+    (hv : IbFun O P As U v) (hw : IbFun O P As U w) :
     CSame O P (.FunctionType As U) v w ↔ ∀ xs, List.Forall₂ IBV As xs → ∀ a,
       Inox.Bridge.Has O P v xs a ↔ Inox.Bridge.Has O P w xs a :=
-  ⟨fun h _xs hxs a => csame_ib_has hO hU h hxs a, fun h => .step
-    ⟨tr_ibfun hO hAs hv hw fun xs hxs a => (h xs hxs a).1,
-      tr_ibfun hO hAs hw hv fun xs hxs a => (h xs hxs a).2,
-      tr_ibfun hO hAs hv hv fun _ _ _ => id, tr_ibfun hO hAs hw hw fun _ _ _ => id⟩⟩
+  ⟨fun h _xs hxs a => csame_ib_has hO hTW hU h hxs a, csame_of_has hO hAs hv hw⟩
 
 /-- Where the program compares functions by their values, closures of `IbFun` are equal exactly
 when they are of one class at their type. -/
-theorem ext_iff_csame (hEC : O.ExtCoherent) (hE : IsExt P) {As : List Ty} {U : Ty}
+theorem ext_iff_csame {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P) {As : List Ty} {U : Ty}
     (hAs : ∀ T ∈ As, intOrBool T = true) (hU : intOrBool U = true) {v w : Value}
     (hv : IbFun O P As U v) (hw : IbFun O P As U w) :
     O.ext_equal P v w = true ↔ CSame O P (.FunctionType As U) v w := by
-  rw [csame_ib_iff hO hAs hU hv hw]
+  rw [csame_ib_iff hO hTW hAs hU hv hw]
   obtain ⟨ps, b, e, rfl⟩ := hv.1
   obtain ⟨ps', b', e', rfl⟩ := hw.1
   have hpv := hv.2.1

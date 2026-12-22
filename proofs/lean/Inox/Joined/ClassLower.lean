@@ -182,10 +182,62 @@ theorem trm_plain : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys �
       trm_plain t (hp.imp (·.2.2) (·.2.2))]
 end
 
+mutual
+/-- Equivalent values, one of them plain, are the same value. -/
+theorem ev_plain : ∀ {a b : Value}, Inox.Equivalent.EV a b → Plain a → a = b
+  | .TupleV xs, _, h, hp => by
+    obtain ⟨ys, rfl, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    simp only [Plain] at hp
+    rw [evs_plain he hp]
+  | .ADTV c t xs, _, h, hp => by
+    obtain ⟨ys, rfl, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    simp only [Plain] at hp
+    rw [evs_plain he hp]
+  | .ClosureV .., _, _, hp | .PropV .., _, _, hp | .BagV .., _, _, hp | .SetV .., _, _, hp
+  | .MapV .., _, _, hp => by simp [Plain] at hp
+  | .IntV _, _, h, _ | .BoolV _, _, h, _ | .UnitV, _, h, _ | .CharV _, _, h, _
+  | .RealV .., _, h, _ | .StringV _, _, h, _ | .BVV .., _, h, _ | .FPV .., _, h, _
+  | .RoundingModeV _, _, h, _ => ((Inox.Equivalent.eqv_iff _ _).1 h).symm
+/-- `ev_plain` position by position. -/
+theorem evs_plain : ∀ {xs ys : List Value}, Inox.Equivalent.EVs xs ys → Plains xs → xs = ys
+  | [], [], _, _ => rfl
+  | x :: xs, y :: ys, h, hp => by
+    replace h : equiv_values _ _ = true := h
+    unfold equiv_values at h
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
+    simp only [Plains] at hp
+    rw [ev_plain h1 hp.1, evs_plain h2 hp.2]
+  | [], _ :: _, h, _ | _ :: _, [], h, _ => by
+    replace h : equiv_values _ _ = true := h
+    simp at h
+end
+
+/-- Equivalent entries of maps, of plain keys and values, are the same. -/
+theorem em_plain : ∀ {xs ys : List MapEntry}, Inox.Equivalent.EM xs ys → PlainEs xs → xs = ys
+  | [], [], _, _ => rfl
+  | .MapEntry a b :: xs, .MapEntry a' b' :: ys, h, hp => by
+    replace h : equiv_map _ _ = true := h
+    unfold equiv_map at h
+    simp only [Bool.and_eq_true] at h
+    simp only [PlainEs] at hp
+    rw [ev_plain h.1.1 hp.1, ev_plain h.1.2 hp.2.1, em_plain h.2 hp.2.2]
+  | [], _ :: _, h, _ | _ :: _, [], h, _ => by
+    replace h : equiv_map _ _ = true := h
+    simp at h
+
+/-- Values of one step, one of them plain, are the same value. -/
+theorem cstep_plain {T : Ty} {a b : Value} (h : CStep O P T a b) (hp : Plain a ∨ Plain b) :
+    a = b := by
+  obtain ⟨-, -, h | h⟩ := h
+  · exact tr_plain h.1 hp
+  · rcases hp with hp | hp
+    · exact ev_plain h hp
+    · exact (ev_plain (Inox.Equivalent.eqv_symm h) hp).symm
+
 /-- Values of one class, one of them plain, are the same value. -/
 theorem csame_plain {T : Ty} {a b : Value} (h : CSame O P T a b) : Plain a ∨ Plain b → a = b := by
   induction h with
-  | step h => exact tr_plain h.1
+  | step h => exact cstep_plain h
   | symm _ ih => exact fun hp => (ih hp.symm).symm
   | trans _ _ ih1 ih2 =>
     rintro (hp | hp)
@@ -211,10 +263,76 @@ theorem noColls_trl : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys 
   | _, _, _, .cons h t => by simp only [NoColls]; rw [noColl_tr h, noColls_trl t]
 end
 
+mutual
+/-- Equivalent values hold collections outside closures alike. -/
+theorem noColl_ev : ∀ {a b : Value}, Inox.Equivalent.EV a b → (NoColl a ↔ NoColl b)
+  | .TupleV xs, _, h => by
+    obtain ⟨ys, rfl, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    simp only [NoColl]; exact noColls_evs he
+  | .ADTV c t xs, _, h => by
+    obtain ⟨ys, rfl, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    simp only [NoColl]; exact noColls_evs he
+  | .ClosureV _ _ (.Env _ _), _, h => by
+    obtain ⟨_, _, _, _, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    simp [NoColl]
+  | .PropV _ (.Env _ _), _, h => by
+    obtain ⟨_, _, _, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    simp [NoColl]
+  | .SetV .., _, h | .BagV .., _, h => by
+    obtain ⟨_, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    simp [NoColl]
+  | .MapV .., _, h => by
+    obtain ⟨_, _, _, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    simp [NoColl]
+  | .IntV _, _, h | .BoolV _, _, h | .UnitV, _, h | .CharV _, _, h
+  | .RealV .., _, h | .StringV _, _, h | .BVV .., _, h | .FPV .., _, h
+  | .RoundingModeV _, _, h => by rw [(Inox.Equivalent.eqv_iff _ _).1 h]
+/-- `noColl_ev` position by position. -/
+theorem noColls_evs : ∀ {xs ys : List Value}, Inox.Equivalent.EVs xs ys → (NoColls xs ↔ NoColls ys)
+  | [], [], _ => Iff.rfl
+  | x :: xs, y :: ys, h => by
+    replace h : equiv_values _ _ = true := h
+    unfold equiv_values at h
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
+    simp only [NoColls]; rw [noColl_ev h1, noColls_evs h2]
+  | [], _ :: _, h | _ :: _, [], h => by
+    replace h : equiv_values _ _ = true := h
+    simp at h
+end
+
+/-- Values without collections outside closures at a type neither of tuples, nor of data, nor of
+function values, are scalars: a value equivalent to one is the same. -/
+theorem ev_noColl {T : Ty} {a b : Value} (ha : TR O P T a a) (hN : NoColl a)
+    (h : Inox.Equivalent.EV a b) (h1 : ∀ Ts, T ≠ .TupleType Ts)
+    (h2 : ∀ s tps, T ≠ .ADTType s tps) (h3 : ∀ Ts U, T ≠ .FunctionType Ts U)
+    (h4 : ∀ x U p, T ≠ .RefinementType x U p) :
+    a = b := by
+  have hv := tr_valTy ha
+  cases a <;> try exact ((Inox.Equivalent.eqv_iff _ _).1 h).symm
+  all_goals try (simp [NoColl] at hN; done)
+  all_goals cases T <;> simp_all [valTy, baseV]
+
+theorem noColls_mem : ∀ {xs : List Value}, NoColls xs → ∀ {x}, x ∈ xs → NoColl x
+  | _ :: _, h, _, hx => by
+    simp only [NoColls] at h
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact h.1
+    · exact noColls_mem h.2 hx
+
+theorem erase_mem_self : ∀ {Ts : List Ty}, erase_all Ts = Ts → ∀ {T}, T ∈ Ts → erase T = T
+  | _ :: _, h, _, hT => by
+    simp only [erase_all_cons, List.cons.injEq] at h
+    rcases List.mem_cons.mp hT with rfl | hT
+    · exact h.1
+    · exact erase_mem_self h.2 hT
+
 /-- Values of one class hold collections outside closures alike. -/
 theorem noColl_csame {T : Ty} {a b : Value} (h : CSame O P T a b) : NoColl a ↔ NoColl b := by
   induction h with
-  | step h => exact noColl_tr h.1
+  | step h =>
+    obtain ⟨-, -, h | h⟩ := h
+    · exact noColl_tr h.1
+    · exact noColl_ev h
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
@@ -251,10 +369,10 @@ theorem lowerT_cstepN
   | _, _, _, hT, .fo hlev res bnd hrel hev ⟨ps, b, e, hf⟩ ⟨ps', b', e', hg⟩, h2, h3, h4, _ => by
     subst hf hg
     simp only [lowerT]
-    rw [hT, hF _ _ _ _ hT ⟨.fo hlev res bnd hrel hev ⟨ps, b, e, rfl⟩ ⟨ps', b', e', rfl⟩, h2, h3, h4⟩]
+    rw [hT, hF _ _ _ _ hT ⟨h3, h4, .inl ⟨.fo hlev res bnd hrel hev ⟨ps, b, e, rfl⟩ ⟨ps', b', e', rfl⟩, h2⟩⟩]
   | _, _, _, hT, h1@(.clo ..), h2, h3, h4, _ => by
     simp only [lowerT]
-    rw [hT, hF _ _ _ _ hT ⟨h1, h2, h3, h4⟩]
+    rw [hT, hF _ _ _ _ hT ⟨h3, h4, .inl ⟨h1, h2⟩⟩]
   | _, _, _, _, .base _, _, _, _, _ => rfl
   | _, _, _, hT, .refine _, _, _, _, _ => absurd hT (erase_ne_refine _ _ _ _)
   | _, _, _, _, .prop .., _, _, _, hN => by simp [NoColl] at hN
@@ -289,7 +407,21 @@ theorem lowerT_csameN {T : Ty} (hT : erase T = T) {a b : Value} (h : CSame O P T
     lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a =
       lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b := by
   induction h with
-  | step h => exact lowerT_cstepN hF hT h.1 h.2.1 h.2.2.1 h.2.2.2 hN
+  | step h =>
+    obtain ⟨h3, h4, h | h⟩ := h
+    · exact lowerT_cstepN hF hT h.1 h.2 h3 h4 hN
+    · refine lowerT_ev (A := fun T => erase T = T) (Q := NoColl) (fun Ts h T hm => ?_)
+        (fun _ _ _ Fs _ _ T hm => ?_) (fun T h => ?_)
+        (fun xs h x hx => noColls_mem (by simpa only [NoColl] using h) hx)
+        (fun _ _ xs h x hx => noColls_mem (by simpa only [NoColl] using h) hx)
+        (fun Ts U a b hA h => ?_) (fun T a b hN ha _ h n1 n2 n3 n4 => ?_) _ _ _ _ (Nat.lt_succ_self _) hT hN
+        h3 h4 h
+      · simp only [erase, Ty.TupleType.injEq] at h
+        exact erase_mem_self h hm
+      · exact erase_mem_self (erase_all_erase_all Fs) hm
+      · cases T <;> first | exact h | exact absurd h (erase_ne_refine _ _ _ _)
+      · rw [hA]; exact hF Ts U a b hA h
+      · rw [ev_noColl ha hN h n1 n2 n3 n4]
   | symm h ih => exact (ih ((noColl_csame h).mpr hN)).symm
   | trans h _ ih1 ih2 => exact (ih1 hN).trans (ih2 ((noColl_csame h).mp hN))
 
@@ -302,11 +434,14 @@ theorem tparam_perm {x : Id} {a b : Value} (ha : valTy (pCs P) (pSs P) (.TypePar
 /-- Values of one class at a type parameter are the same value. -/
 theorem csame_tparam {x : Id} {a b : Value} (h : CSame O P (.TypeParameter x) a b) : a = b := by
   induction h with
-  | step h =>
-    obtain ⟨h1, -⟩ := h
-    cases h1 with
-    | base _ => rfl
-    | perm _ ha hb hc => exact tparam_perm ha hb hc
+  | @step a b h =>
+    obtain ⟨h0, -, ⟨h1, -⟩ | h⟩ := h
+    · cases h1 with
+      | base _ => rfl
+      | perm _ ha hb hc => exact tparam_perm ha hb hc
+    · have hv := tr_valTy h0
+      cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
+      exact ((Inox.Equivalent.eqv_iff _ _).1 h).symm
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
@@ -681,6 +816,43 @@ theorem tr_map_plain {A B : Ty} {a b : Value} (h : TR O P (.MapType A B) a b) :
       obtain ⟨hx, hc⟩ := mapClassEq_plainD hdx hm hy
       exact ⟨hx, hdx, hy, hdx, rfl, hc⟩
 
+/-- `tr_set_plain`, of values of one step of a class. -/
+theorem cstep_set_plain {E : Ty} {a b : Value} (h : CStep O P (.SetType E) a b) :
+    ∃ t xs t' ys, a = .SetV t xs ∧ b = .SetV t' ys ∧
+      ((∀ x ∈ xs, Plain x) ∨ (∀ y ∈ ys, Plain y) →
+        (∀ x ∈ xs, Plain x) ∧ (∀ y ∈ ys, Plain y) ∧ ∀ z, z ∈ xs ↔ z ∈ ys) := by
+  obtain ⟨h0, -, h | h⟩ := h
+  · exact tr_set_plain h.1
+  · obtain ⟨t, xs, _, _, rfl, -, -⟩ := tr_set_plain h0
+    obtain ⟨t', ys, rfl, -, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    refine ⟨_, _, _, _, rfl, rfl, fun hp => ?_⟩
+    have e : xs = ys := hp.elim (fun hp => evs_plain he (plains_iff.mpr hp)) fun hp =>
+      (evs_plain (Inox.Equivalent.values_symm' he) (plains_iff.mpr hp)).symm
+    subst e
+    have hq := hp.elim id id
+    exact ⟨hq, hq, fun _ => Iff.rfl⟩
+
+/-- `tr_map_plain`, of values of one step of a class. -/
+theorem cstep_map_plain {A B : Ty} {a b : Value} (h : CStep O P (.MapType A B) a b) :
+    ∃ t u xs d t' u' ys d', a = .MapV t u xs d ∧ b = .MapV t' u' ys d' ∧
+      ((PlainE xs ∧ Plain d) ∨ (PlainE ys ∧ Plain d') →
+        PlainE xs ∧ Plain d ∧ PlainE ys ∧ Plain d' ∧ d = d' ∧
+          ∀ κ, clsE κ (Lowered.dropX d xs) = clsE κ (Lowered.dropX d ys)) := by
+  obtain ⟨h0, -, h | h⟩ := h
+  · exact tr_map_plain h.1
+  · obtain ⟨t, u, xs, d, _, _, _, _, rfl, -, -⟩ := tr_map_plain h0
+    obtain ⟨t', u', ys, d', rfl, -, -, he, hd⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun hp => ?_⟩
+    have e : xs = ys ∧ d = d' := hp.elim
+      (fun hp => ⟨em_plain he (plainEs_iff.mpr hp.1), ev_plain hd hp.2⟩) fun hp => by
+        obtain ⟨t2, u2, ys2, d2, e2, -, -, he', hd'⟩ :=
+          (Inox.Equivalent.eqv_iff _ _).1 (Inox.Equivalent.eqv_symm h)
+        cases e2
+        exact ⟨(em_plain he' (plainEs_iff.mpr hp.1)).symm, (ev_plain hd' hp.2).symm⟩
+    obtain ⟨rfl, rfl⟩ := e
+    have hq := hp.elim id id
+    exact ⟨hq.1, hq.2, hq.1, hq.2, rfl, fun _ => rfl⟩
+
 section
 variable {c : Ty → Value → Int} {K : Id → Option Id} {τ : List (Id × Id)}
   (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
@@ -705,7 +877,7 @@ theorem lowerR_csame {τs : List (Id × Id)} {M : List (Ty × Id)} {U : Ty} {a b
     intro a b h
     induction h with
     | step h =>
-      obtain ⟨t, xs, t', ys, rfl, rfl, hp⟩ := tr_set_plain h.1
+      obtain ⟨t, xs, t', ys, rfl, rfl, hp⟩ := cstep_set_plain h
       simp only [NoCollR, lowerR]
       refine ⟨⟨fun hx => (hp (.inl hx)).2.1, fun hy => (hp (.inr hy)).1⟩, fun hy => ?_⟩
       have hm := (hp (.inr hy)).2.2
@@ -727,7 +899,7 @@ theorem lowerR_csame {τs : List (Id × Id)} {M : List (Ty × Id)} {U : Ty} {a b
     intro a b h
     induction h with
     | step h =>
-      obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, hp⟩ := tr_map_plain h.1
+      obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, hp⟩ := cstep_map_plain h
       simp only [NoCollR, lowerR]
       refine ⟨⟨fun hx => ⟨(hp (.inl hx)).2.2.1, (hp (.inl hx)).2.2.2.1⟩,
         fun hy => ⟨(hp (.inr hy)).1, (hp (.inr hy)).2.1⟩⟩, fun hy => ?_⟩

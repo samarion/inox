@@ -61,6 +61,27 @@ theorem tenv_of_vals {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
     · rw [h1] at hs; cases hs
     · exact h2
 
+/-- Closures of one lambda in environments that bind the types alike and whose values of its free
+variables are equivalent, or both missing, are equivalent. -/
+theorem clo_ev {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
+    (h : ∀ z, occurs_free z (.Lambda ps b) = true →
+      Inox.Equivalent.RR Inox.Equivalent.EV (lookup_var vs1 z) (lookup_var vs2 z)) :
+    Inox.Equivalent.EV (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) := by
+  obtain ⟨xs, hx, hd⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self tys)
+    Inox.Equivalent.Diag.nil (Expr.Lambda ps b)
+  refine Inox.Equivalent.ev_closure (pairs := xs) (by have h := hx; unfold pair_expr at h; exact h) ?_
+  rw [Inox.Equivalent.captures_iff]
+  intro x y hm
+  obtain rfl := hd x y hm
+  obtain ⟨h1, -⟩ := Inox.Equivalent.fr_expr hx hm
+  rw [Inox.Equivalent.lookup_eq]
+  have := h x h1
+  cases h1 : lookup_var vs1 x <;> cases h2 : lookup_var vs2 x <;> rw [h1, h2] at this
+  case Ok.Ok => simpa [Inox.Equivalent.lk, Inox.Equivalent.RR] using this
+  case Stuck.Stuck => simp [Inox.Equivalent.lk]
+  case OutOfFuel.OutOfFuel => exact absurd h1 (Inox.Equivalent.lookup_not_oof _ _)
+  all_goals exact this.elim
+
 section
 variable (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
   (Γ : List (Id × Ty)) {U : Ty} {ps : List Param} {b : Expr} (tys : List TypeBinding)
@@ -69,9 +90,10 @@ variable (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : Li
 
 include hGT hb htag
 
-/-- Closures of environments whose variables of `Γ` have values of one step of a class are of
-one step of a class at their type. -/
-theorem clo_cstep {vs1 vs2 : List Binding} (h : EnvRel (CStep O P) Γ vs1 vs2) :
+/-- Closures of environments whose variables of `Γ` have values related both ways, each related to
+itself, are of one step of a class at their type. -/
+theorem clo_cstep {vs1 vs2 : List Binding} (h : EnvRel (fun T a b => TR O P T a b ∧ TR O P T b a ∧
+      TR O P T a a ∧ TR O P T b b) Γ vs1 vs2) :
     CStep O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) := by
   have tr : ∀ {l1 l2 : List Binding}, TEnv O P Γ l1 l2 →
@@ -86,11 +108,11 @@ theorem clo_cstep {vs1 vs2 : List Binding} (h : EnvRel (CStep O P) Γ vs1 vs2) :
     (h x T hx).imp (fun ⟨a, _, h1, _, h3⟩ => ⟨a, a, h1, h1, rfl, h3⟩) fun h => ⟨h.1, h.1⟩
   have self : ∀ {l1 l2 : List Binding}, EnvRel (fun T a _ => TR O P T a a) Γ l1 l2 →
       EnvRel (TR O P) Γ l1 l1 := fun h => (dl h).mono fun _ _ _ h => h.1 ▸ h.2
-  exact ⟨tr (tenv_of_vals (h.mono fun _ _ _ h => h.1)),
-    tr (tenv_of_vals (sw (h.mono fun _ _ _ h => h.2.1))),
-    tr (tenv_of_vals (self (h.mono fun _ _ _ h => h.2.2.1))),
+  exact ⟨tr (tenv_of_vals (self (h.mono fun _ _ _ h => h.2.2.1))),
     tr (tenv_of_vals (self (l2 := vs1) (sw (S := fun T a _ => TR O P T a a)
-      (h.mono fun _ _ _ h => h.2.2.2))))⟩
+      (h.mono fun _ _ _ h => h.2.2.2)))),
+    .inl ⟨tr (tenv_of_vals (h.mono fun _ _ _ h => h.1)),
+      tr (tenv_of_vals (sw (h.mono fun _ _ _ h => h.2.1)))⟩⟩
 
 /-- Closures of one lambda whose variables of `Γ` have values of one class in their
 environments, variable by variable, are of one class at their type. -/
@@ -98,7 +120,8 @@ theorem clo_csame {vs1 vs2 : List Binding} (h : EnvSame O P Γ vs1 vs2) :
     CSame O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) := by
   -- an environment on either side is related to itself
-  have self : ∀ {T a}, TR O P T a a → CStep O P T a a := fun h => ⟨h, h, h, h⟩
+  have self : ∀ {T a}, TR O P T a a → TR O P T a a ∧ TR O P T a a ∧ TR O P T a a ∧ TR O P T a a :=
+    fun h => ⟨h, h, h, h⟩
   -- the environment changed at the variables of `zs`
   suffices key : ∀ (zs : List Id) (l : List Binding), EnvSame O P Γ l vs2 →
       (∀ x T, ibVarTy Γ x = some T → x ∉ zs → lookup_var l x = lookup_var vs2 x) →
@@ -138,14 +161,30 @@ theorem clo_csame {vs1 vs2 : List Binding} (h : EnvSame O P Γ vs1 vs2) :
             (esubst fun x => σ.lookup x))) (erase U))
             (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) := by
         intro c c' l1 l2 hc h1 h2 e1 e2
-        refine .step (clo_cstep GT hGT σ Γ tys hb htag fun x T hx => ?_)
-        by_cases hxz : x = z
-        · subst hxz
-          rw [hz] at hx; cases hx
-          exact .inl ⟨c, c', h1, h2, hc⟩
-        · rw [e1 x hxz, e2 x hxz]
-          exact (hl x T hx).imp (fun ⟨e, _, he, _, h3⟩ => ⟨e, e, he, he, self (csame_self h3).1⟩)
-            fun h => ⟨h.1, h.1⟩
+        have key : ∀ {c c' : Value} {l1 l2 : List Binding}, TR O P (erase Tz) c c' ∧
+            TR O P (erase Tz) c' c ∧ TR O P (erase Tz) c c ∧ TR O P (erase Tz) c' c' →
+            lookup_var l1 z = .Ok c → lookup_var l2 z = .Ok c' →
+            (∀ x, x ≠ z → lookup_var l1 x = lookup_var l x) →
+            (∀ x, x ≠ z → lookup_var l2 x = lookup_var l x) →
+            CStep O P (.FunctionType (erase_all ((param_types ps).map
+              (esubst fun x => σ.lookup x))) (erase U))
+              (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) := by
+          intro c c' l1 l2 hc h1 h2 e1 e2
+          refine clo_cstep GT hGT σ Γ tys hb htag fun x T hx => ?_
+          by_cases hxz : x = z
+          · subst hxz
+            rw [hz] at hx; cases hx
+            exact .inl ⟨c, c', h1, h2, hc⟩
+          · rw [e1 x hxz, e2 x hxz]
+            exact (hl x T hx).imp (fun ⟨e, _, he, _, h3⟩ => ⟨e, e, he, he, self (csame_self h3).1⟩)
+              fun h => ⟨h.1, h.1⟩
+        obtain ⟨h11, h22, ⟨h12, h21⟩ | hev⟩ := hc
+        · exact .step (key ⟨h12, h21, h11, h22⟩ h1 h2 e1 e2)
+        · refine .step ⟨(key (self h11) h1 h1 e1 e1).1, (key (self h22) h2 h2 e2 e2).1,
+            .inr (clo_ev fun x _ => ?_)⟩
+          by_cases hxz : x = z
+          · subst hxz; rw [h1, h2]; exact hev
+          · rw [e1 x hxz, e2 x hxz]; exact Inox.Equivalent.RR.refl_ev _
       have hb1 : ∀ c, lookup_var (.Binding z c :: l) z = .Ok c := fun c => by simp [lookup_var]
       have hb2 : ∀ c x, x ≠ z → lookup_var (.Binding z c :: l) x = lookup_var l x := fun c x hx => by
         simp [lookup_var, hx]
@@ -160,12 +199,12 @@ theorem clo_csame {vs1 vs2 : List Binding} (h : EnvSame O P Γ vs1 vs2) :
         | step hs => exact bind hs (hb1 _) (hb1 _) (hb2 _) (hb2 _)
         | symm _ ih => exact .symm ih
         | trans _ _ ih1 ih2 => exact .trans ih1 ih2
-      refine .trans (bind (self (csame_self haa).1) ha (hb1 a) (fun _ _ => rfl) (hb2 a))
+      refine .trans (bind (cstep_self (csame_self haa).1) ha (hb1 a) (fun _ _ => rfl) (hb2 a))
         (.trans (h1 _ _ haa) (ih _ (fun x T hx => ?_) fun x T hx hn => ?_))
       · by_cases hxz : x = z
         · subst hxz
           rw [hz] at hx; cases hx
-          exact .inl ⟨a', a', hb1 a', ha', .step (self (csame_self haa).2)⟩
+          exact .inl ⟨a', a', hb1 a', ha', .step (cstep_self (csame_self haa).2)⟩
         · rw [hb2 a' x hxz]; exact hl x T hx
       · by_cases hxz : x = z
         · subst hxz; rw [hb1, ha']
@@ -186,7 +225,7 @@ end
 theorem csame_of_code {T : Ty} {v w : Value} (hv : TR O P T v v)
     (h : chainCodeT O P T v = chainCodeT O P T w) : CSame O P T v w := by
   rcases (chainCodeT_inv h).2 with rfl | h
-  · exact .step ⟨hv, hv, hv, hv⟩
+  · exact .step (cstep_self hv)
   · exact h
 
 end Inox.Joined

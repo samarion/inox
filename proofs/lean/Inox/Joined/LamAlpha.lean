@@ -62,6 +62,6 @@ theorem relK_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
     ⟨⟨_, _, _, rfl⟩, by rw [← hb.2.1]; simp only [ptypes, capture, env_types, hpt],
       fun xs hxs a ha => hb.2.2 xs hxs a ((hR xs a).1 ha)⟩
   refine ⟨?_, As, U, hT, hAs, hU, hA⟩
-  rw [hT, chainCodeT_eq ((csame_ib_iff hO hAs hU hA hb).2 fun xs _ a => hR xs a)]
+  rw [hT, chainCodeT_eq (csame_of_has hO hAs hA hb fun xs _ a => hR xs a)]
 
 end Inox.Joined
