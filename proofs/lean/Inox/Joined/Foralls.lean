@@ -3869,8 +3869,9 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the graphs of the applications of typed function variables, which are no functions of Logos,
   -- of variables that the query has as function values (a variable that the query has as a code
   -- is applied through its dispatcher, even where the query doesn't apply it)
+  -- (the fields of function values, which no typed function variable is, are left out)
   let fnT := L.ψ.eraseDups.filterMap fun (x, h) =>
-    if (sigsR r).any (·.name == h) ||
+    if (sigsR r).any (·.name == h) || !R.vars.any (·.1 == x) ||
       (L.ρ.lookup x).any (fun y => (Γt.lookup y).any (!· matches .FunctionType _ _)) then none
     else match L.xTy R x with
       | some (.FunctionType Ts _) => some (h, Ts.length)
@@ -4139,7 +4140,9 @@ def waCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
   | .FunctionType Ts U =>
     let S := L.plainSorts R
     S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-    Ts.all (argL S (L.instTargs R) L.τ) &&
+    (Ts.all (argL S (L.instTargs R) L.τ) ||
+      Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T || fnArg (L.cg R) T) &&
+        !R.extEq && intOrBool (baseTy U)) &&
     [Ty.IntegerType, .BooleanType].any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U) &&
     (freeSigs r).all (waFree R r L Ts U p.1) &&
     L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
@@ -4236,7 +4239,9 @@ theorem gtCheck_names {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
 theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (h : waCheck R r L p = true) : ∃ Ts U, p.2 = .FunctionType Ts U ∧
     (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
-    (∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T) ∧
+    ((∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T) ∨
+      ((∀ T ∈ Ts, ArgL (L.plainSorts R) (L.instTargs R) L.τ T ∨ fnArg L.fg T = true ∨
+        fnArg (L.cg R) T = true) ∧ R.extEq = false ∧ intOrBool (baseTy U) = true)) ∧
     (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U s = true) ∧ (∀ s ∈ freeSigs r, waFree R r L Ts U p.1 s = true) ∧
     (∀ q ∈ L.ψ, q.2 ≠ p.1) ∧ (∀ q ∈ L.ψr, q.2 ≠ p.1) ∧ (∀ q ∈ L.υ, q.2 ≠ p.1) ∧
     (∀ m ∈ L.mg, m.h ≠ p.1 ∧ m.c ≠ p.1) ∧ (∀ q ∈ L.cs, q.1 ≠ p.1) ∧
@@ -4249,8 +4254,16 @@ theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hS, hTs⟩, hres⟩, hf⟩, hψ⟩, hψr⟩, hυ⟩, hmg⟩, hcs⟩, hφ⟩, he⟩,
       hlm⟩, hgt⟩, hfn⟩ := h
     obtain ⟨s, -, hs⟩ := List.any_eq_true.mp hres
-    exact ⟨Ts, U, hp, List.all_eq_true.mpr hS, fun T hT => argL_spec (hTs T hT), ⟨s, hs⟩, hf,
+    refine ⟨Ts, U, hp, List.all_eq_true.mpr hS, ?_, ⟨s, hs⟩, hf,
       hψ, hψr, hυ, hmg, hcs, hφ, he, hlm, hgt, hfn⟩
+    simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hTs
+    rcases hTs with hTs | ⟨⟨hTs, hext⟩, hUb⟩
+    · exact .inl fun T hT => argL_spec (hTs T hT)
+    · refine .inr ⟨fun T hT => ?_, hext, hUb⟩
+      rcases hTs T hT with (h1 | h1) | h1
+      · exact .inl (argL_spec h1)
+      · exact .inr (.inl h1)
+      · exact .inr (.inr h1)
   · cases h
 
 theorem waCheck_names {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
@@ -4477,6 +4490,19 @@ def lowerRc (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
     (Link.operand (R.final.headD (.BooleanLiteral true)) q')
     (fun e q => Inox.Lowered.exprEq 1000 e (lamSub L q))
 
+/-- The fields of the constructors of the sort `s` are of function values or of `instTy`. -/
+def fnInstOk (R : InputRead) (s : Id) : Bool :=
+  R.ctors.all fun
+    | .Constructor _ s0 fs => s0 != s || fs.all fun | .Param _ T => isArrow T || instTy T
+
+/-- The sorts, at their type arguments, whose witnesses of quantifiers are of the kind of the sort
+(`wctxK`): those of `dsorts`, and those of `fnSort` whose fields are of function values or of
+`instTy`, at closed type arguments, which under total functions are without refinements. -/
+def Link.witDK (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
+  (L.sig R).dsorts s && tysEqB (erase_all tps) ((L.sig R).dtargs s) ||
+  L.fnSort R s && tysEqB (erase_all tps) (L.instTargs R s) && L.instCtorsOk R &&
+    fnInstOk R s && tps.all (closedIn 100 []) && (!R.total || tysEqB (erase_all tps) tps)
+
 /-- The expression `q'` of the query is the conjunct that the constraints of the input are
 lowered to, under the typings of its variables (`lowerC`), where the operands of the first
 constraint are Booleans or calls of functions whose bodies are quantifiers, and the other
@@ -4484,7 +4510,7 @@ constraints that are Booleans are assumptions (`lowerInputs`). -/
 def lowerOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
   match Inox.Lowered.lowerC (L.sig R) L.lamCode M (lowerRf R L M q') (lowerRc R L M q')
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
-      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
+      (fun qs Γ => wctxK (L.witDK R) Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
     | some c' => Inox.Lowered.exprEq 1000 c' (lamSub L q')
     | none => false
 

@@ -204,7 +204,7 @@ nested `PropAnd`, `Assume`, and `PropAssume` around negated quantifiers. -/
 def lowerExOk (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Expr) : Bool :=
   match lowerCEx (L.sig R) L.lamCode M (lowerRf R L M q') (lowerRc R L M q')
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
-      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
+      (fun qs Γ => wctxK (L.witDK R) Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
     | some c' => exprEq 1000 c' (lamSub L q')
     | none => false
 
@@ -3178,7 +3178,9 @@ private theorem apps_trV_ext {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
       exact (hTss T hT).imp id .inr
     · obtain ⟨Ts', U', hEq', _, hA, -⟩ := waCheck_spec hwa
       cases hEq'
-      intro T hT; exact .inl (hA T hT)
+      rcases hA with hA | ⟨hA, -⟩
+      · intro T hT; exact .inl (hA T hT)
+      · exact hA
   have hPks : PlainDispKs ks := by
     rw [happs.2]
     exact plainDispKs_map hArgs (by rw [← happs.2]; exact hFKs)
