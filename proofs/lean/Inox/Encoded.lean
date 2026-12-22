@@ -949,7 +949,8 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
   | bag (i : Nat) (t : Ty) (xs : List BagEntry) (c : Id) (args : List Value)
       (hxs : Canon (E i) (Dom (R i)) xs)
       (henc : Enc O P N (R i) (E i) xs (.ADTV c [encTy N (T0 i)] args))
-      (hc : c = N.node ∨ c = N.elem ∨ c = N.leaf) (ht : erase t = erase (T0 i)) :
+      (hc : c = N.node ∨ c = N.elem ∨ c = N.leaf) (ht : erase t = erase (T0 i))
+      (hto : TreeOf N (encTy N (T0 i)) (.ADTV c [encTy N (T0 i)] args)) :
       Rel O P N R E T0 Ko S (.bag i) (.BagV t xs)
         (.ADTV N.wrap [encTy N (T0 i)] [.ADTV c [encTy N (T0 i)] args])
   | tupleNil : Rel O P N R E T0 Ko S (.tuple []) (.TupleV []) (.TupleV [])
@@ -2360,13 +2361,14 @@ theorem TypedBelow.mono {tys tys' : List TypeBinding} {t t' : Ty} {k : Kind} {n 
 /-- A bag of the semantics relates to its encoding. -/
 theorem rel_entries {i : Nat} (hE : KeyEq O Ps (Dom (R i)) (E i)) (hR : KeyRel O P (R i) (E i))
     (t : Ty) (ht : erase t = erase (T0 i)) {xs xs' : List BagEntry} (h : EntriesRel (R i) xs xs')
-    (hxs : Canon (E i) (Dom (R i)) xs) :
+    (hxs : Canon (E i) (Dom (R i)) xs) (hpos : ∀ y n, BagEntry.BagEntry y n ∈ xs' → 0 ≤ n) :
     Rel O P N R E T0 Ko S (.bag i) (.BagV t xs) (encodeBag N (encTy N (T0 i)) xs') := by
+  have hto := treeOf_entries N (encTy N (T0 i)) hpos
   obtain ⟨c, args, he, hc⟩ := encodeEntries_ctor (N := N) (encTy N (T0 i)) xs'
   have henc := enc_entries (N := N) hE hR (encTy N (T0 i)) h hxs
   rw [encodeBag, he]
-  rw [he] at henc
-  exact .bag i t xs c args hxs henc hc ht
+  rw [he] at henc hto
+  exact .bag i t xs c args hxs henc hc ht hto
 
 /-- The entries of a canonical bag are distinct. -/
 theorem canon_distinct (hO : O.Sound) {Q : Program} {K : Value → Prop} {E : Value → Value → Bool}
@@ -2484,10 +2486,12 @@ theorem bag_below (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat}
     exact ⟨encodeBag N (encTy N (T0 i)) xs', (has_type_bag hO hB.names hB.bags hB.sort
         hB.wrap eP (fun y n hy => (hk' y n hy).1) (fun y n hy => (hk' y n hy).2) vars'),
       rel_entries (hB.keyS i) (hB.key i) b
-        (by rw [hb]; change erase (O.resolve tys A) = _; rw [eS', e0]) hr hcan⟩
-  · obtain ⟨c, args, rfl, hc, ht⟩ := wrap_of_typed hO hB.typing hB.names hB.bags hB.sort hB.onlyTrees
+        (by rw [hb]; change erase (O.resolve tys A) = _; rw [eS', e0]) hr hcan
+        (fun y n hy => Int.le_of_lt (hk' y n hy).1)⟩
+  · obtain ⟨c, args, rfl, hc, ht, hto⟩ := wrap_of_typed hO hB.typing hB.names hB.bags hB.sort hB.onlyTrees
       hB.wrap hB.onlyWrap hv
-    rw [eP] at ht hs ⊢
+    have hto := hto _ eP
+    rw [eP] at ht hs hto ⊢
     have ht := tree_size ht
     obtain ⟨xs, hxs, hk, henc⟩ := tree_enc_keys hO hB.names hB.bags (hB.keyS i) (hB.key i)
       (J := fun v => O.Det (.has_type Ps (.Env tys vars) v A) true)
@@ -2510,7 +2514,7 @@ theorem bag_below (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat}
         · exact ih hc.2.2.2 x m h
     exact ⟨.BagV (T0 i) xs, bag_det hO (by simp only [env_types, eS', e0])
       (fun x m h => ⟨pos hxs x m h, hk x m h⟩) ⟨1, canon_distinct hO (hB.keyS i)
-        (fun v ⟨v', h⟩ => (hB.noClosure i v v' h).1) 1 hxs⟩, .bag i (T0 i) xs c args hxs henc hc rfl⟩
+        (fun v ⟨v', h⟩ => (hB.noClosure i v v' h).1) 1 hxs⟩, .bag i (T0 i) xs c args hxs henc hc rfl hto⟩
 
 /-- `bag_below` for values of any size. -/
 theorem bag_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat} {A A' : Ty} {k : Kind}
@@ -3743,7 +3747,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     cases hv
     refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.leaf [encTy N (T0 i)] []], 1, fun hu => by bnd hu,
       .bag i _ [] N.leaf [] trivial (enc_empty _)
-      (Or.inr (Or.inr rfl)) (lit_erase hB.toBaseCore hT hi hbase), fun f hf => ?_⟩
+      (Or.inr (Or.inr rfl)) (lit_erase hB.toBaseCore hT hi hbase) .leaf, fun f hf => ?_⟩
     simp only [fevalA, feval_listA, construct_leaf hB.names hB.sort (show 0 < f by omega),
       construct_wrap hB.wrap, lit_types hB.toBaseCore hT hi hA]
   | single i hi hbase hA n hn hek _ ihe =>
@@ -3768,7 +3772,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
             [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.elem [encTy N (T0 i)] [ve', .IntV n]]],
           max n2 1, fun hu => by bnd hu,
           .bag i _ _ N.node _ ⟨hk, hn, rfl, trivial⟩ (enc_single (hB.key i) hr n _ _ _)
-            (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase),
+            (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
+            (.node 0 .leaf (.elem _ _ (Int.le_of_lt hn))),
           fun f hf => ?_⟩
         simp only [fevalA, feval_boolA, feval_listA, e2 f (by omega),
           construct_leaf hB.names hB.sort (show 0 < f by omega),
@@ -3798,7 +3803,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
             [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.leaf [encTy N (T0 i)] []]],
           1, fun hu => by bnd hu,
           .bag i _ _ N.node _ trivial (enc_union (hB.keyS i) (xs := []) (ys := []) trivial trivial (enc_empty _) (enc_empty _) _)
-            (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase), fun f hf => ?_⟩
+            (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
+            (.node 0 .leaf .leaf), fun f hf => ?_⟩
         simp only [fevalA, feval_boolA, feval_listA,
           construct_leaf hB.names hB.sort (show 0 < f by omega),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
@@ -3842,7 +3848,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.elem [encTy N (T0 i)] [ve', .IntV n]]],
               max (max (max n2 n3) n4) 1, fun hu => by bnd hu,
               .bag i _ _ N.node _ ⟨hk, hpos, rfl, trivial⟩ (enc_single (hB.key i) hr n _ _ _)
-                (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase),
+                (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
+                (.node 0 .leaf (.elem _ _ (Int.le_of_lt hpos))),
               fun f hf => ?_⟩
             simp only [fevalA, feval_boolA, feval_listA, e2 f (by omega), e3 f (by omega),
               e4 f (by omega), arith_lt, hpos, decide_true,
@@ -3857,7 +3864,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
             [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.leaf [encTy N (T0 i)] []]],
               max n3 1, fun hu => by bnd hu,
               .bag i _ _ N.node _ trivial (enc_union (hB.keyS i) (xs := []) (ys := []) trivial trivial (enc_empty _) (enc_empty _) _)
-                (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase), fun f hf => ?_⟩
+                (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
+                (.node 0 .leaf .leaf), fun f hf => ?_⟩
             simp only [fevalA, feval_boolA, feval_listA, e3 f (by omega),
               arith_lt, hpos, decide_false,
               construct_leaf hB.names hB.sort (show 0 < f by omega),
@@ -3885,7 +3893,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         obtain ⟨vb', n1, bd1, hR1, e1⟩ := ihb env env' hT hΓ fuel hfn vb hb
         obtain ⟨ve', n2, bd2, hR2, e2⟩ := ihe env env' hT hΓ fuel hfn ve he
         cases hR1 with
-        | bag _ t xs c args hxs henc hc =>
+        | bag _ t xs c args hxs henc hc _ hto =>
         have hr := rel_bagKind hB.toBaseCore hek hR2
         have hk : Dom (R i) ve := ⟨_, hr⟩
         simp only [bag_entries, bag_get_eq hO (hB.keyS i) hxs hk, bag_set_eq (hB.keyS i) hxs hk,
@@ -3894,7 +3902,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         refine ⟨.ADTV N.wrap [encTy N (T0 i)]
             [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV c [encTy N (T0 i)] args, .ADTV N.elem [encTy N (T0 i)] [ve', .IntV 1]]],
           max (max n1 n2) 1, fun hu => by bnd hu, .bag i _ _ N.node _ (canon_set (hB.keyS i) hxs hk _)
-            (enc_add (hB.keyS i) (hB.key i) hxs henc hr _ _) (Or.inl rfl) ‹erase _ = erase (T0 i)›, fun f hf => ?_⟩
+            (enc_add (hB.keyS i) (hB.key i) hxs henc hr _ _) (Or.inl rfl) ‹erase _ = erase (T0 i)›
+            (.node 0 hto (.elem _ _ (by decide))), fun f hf => ?_⟩
         simp only [fevalA, feval_listA, operand_eval hB.wrap ob (e1 f (by omega)), e2 f (by omega),
           construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve'
             (show (0 : Int) ≤ 1 by omega),
@@ -3920,14 +3929,15 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         obtain ⟨va', n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
         obtain ⟨vb', n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn vb hb
         cases hR1 with
-        | bag _ t xs c args hxs hea hc =>
+        | bag _ t xs c args hxs hea hc _ hto =>
         cases hR2 with
-        | bag _ u ys c2 args2 hys heb hc2 =>
+        | bag _ u ys c2 args2 hys heb hc2 _ hto2 =>
         simp only [bag_entries, bag_add_all_eq hO (hB.keyS i) hxs hys, bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV c [encTy N (T0 i)] args, .ADTV c2 [encTy N (T0 i)] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu, .bag i _ _ N.node _ (canon_addAll (hB.keyS i) hxs hys)
-            (enc_union (hB.keyS i) hxs hys hea heb _) (Or.inl rfl) ‹erase _ = erase (T0 i)›, fun f hf => ?_⟩
+            (enc_union (hB.keyS i) hxs hys hea heb _) (Or.inl rfl) ‹erase _ = erase (T0 i)›
+            (.node 0 hto hto2), fun f hf => ?_⟩
         simp only [fevalA, feval_listA, operand_eval hB.wrap oa (e1 f (by omega)),
           operand_eval hB.wrap ob (e2 f (by omega)),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
@@ -3952,16 +3962,17 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         obtain ⟨va', n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
         obtain ⟨vb', n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn vb hb
         cases hR1 with
-        | bag _ t xs c args hxs hea hc =>
+        | bag _ t xs c args hxs hea hc _ hto =>
         cases hR2 with
-        | bag _ u ys c2 args2 hys heb hc2 =>
+        | bag _ u ys c2 args2 hys heb hc2 _ hto2 =>
         simp only [bag_entries,
           bag_merge_eq hO (hB.keyS i) .DifferenceOp hys (acc := []) trivial hxs, bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 1, .ADTV c [encTy N (T0 i)] args, .ADTV c2 [encTy N (T0 i)] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu,
               .bag i _ _ N.node _ (canon_merge (hB.keyS i) _ ys (acc := []) trivial hxs)
-            (enc_difference (hB.keyS i) hxs hys hea heb _) (Or.inl rfl) ‹erase _ = erase (T0 i)›,
+            (enc_difference (hB.keyS i) hxs hys hea heb _) (Or.inl rfl) ‹erase _ = erase (T0 i)›
+            (.node 1 hto hto2),
             fun f hf => ?_⟩
         simp only [fevalA, feval_listA, operand_eval hB.wrap oa (e1 f (by omega)),
           operand_eval hB.wrap ob (e2 f (by omega)),
@@ -3987,16 +3998,17 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         obtain ⟨va', n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
         obtain ⟨vb', n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn vb hb
         cases hR1 with
-        | bag _ t xs c args hxs hea hc =>
+        | bag _ t xs c args hxs hea hc _ hto =>
         cases hR2 with
-        | bag _ u ys c2 args2 hys heb hc2 =>
+        | bag _ u ys c2 args2 hys heb hc2 _ hto2 =>
         simp only [bag_entries,
           bag_merge_eq hO (hB.keyS i) .IntersectionOp hys (acc := []) trivial hxs, bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 2, .ADTV c [encTy N (T0 i)] args, .ADTV c2 [encTy N (T0 i)] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu,
               .bag i _ _ N.node _ (canon_merge (hB.keyS i) _ ys (acc := []) trivial hxs)
-            (enc_intersection (hB.keyS i) hxs hys hea heb _) (Or.inl rfl) ‹erase _ = erase (T0 i)›,
+            (enc_intersection (hB.keyS i) hxs hys hea heb _) (Or.inl rfl) ‹erase _ = erase (T0 i)›
+            (.node 2 hto hto2),
             fun f hf => ?_⟩
         simp only [fevalA, feval_listA, operand_eval hB.wrap oa (e1 f (by omega)),
           operand_eval hB.wrap ob (e2 f (by omega)),

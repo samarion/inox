@@ -451,8 +451,8 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2)
       cases c <;> cases a <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;>
         exact fun _ _ => rfl
     exact leaf_sameExt hB (l _) (l _) (.prim c a h) hb
-  | bag i t xs c args hxs henc hc ht =>
-    refine leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => ?_) (.bag i t xs c args hxs henc hc ht)
+  | bag i t xs c args hxs henc hc ht hto =>
+    refine leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => ?_) (.bag i t xs c args hxs henc hc ht hto)
       hb
     simp only [Oracle.rhsWith, sort_equality_bag hB.wrap]
   | map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5 =>

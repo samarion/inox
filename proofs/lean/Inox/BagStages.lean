@@ -121,10 +121,10 @@ theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
   | elem i v v' h => exact .elem i v v' (hs i _ _ h)
   | int n => exact .int n
   | bool b => exact .bool b
-  | bag i t xs c args hxs henc hc ht =>
+  | bag i t xs c args hxs henc hc ht hto =>
     exact .bag i t xs c args (canon_of hxs fun x n hm =>
         let ⟨x', h⟩ := canon_key hxs hm; ⟨x', hs i _ _ h⟩)
-      (enc_lift hO hN hP (hs i) (hE i) (hR i) hxs henc) hc ht
+      (enc_lift hO hN hP (hs i) (hE i) (hR i) hxs henc) hc ht hto
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | adt h _ htps ih => exact .adt h ih htps
@@ -165,7 +165,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
   | elem i v v' h => exact fun _ => let ⟨n, h⟩ := h; ⟨n, .elem i v v' h⟩
   | int n => exact fun _ => ⟨0, .int n⟩
   | bool b => exact fun _ => ⟨0, .bool b⟩
-  | bag i t xs c args hxs henc hc ht =>
+  | bag i t xs c args hxs henc hc ht hto =>
     intro _
     obtain ⟨⟨d, ks, sh⟩, hm⟩ := henc
     obtain ⟨n1, h1⟩ := exists_stage (p := fun n k' => Cod (St n i) k')
@@ -177,7 +177,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
       fun e he => match e, he with
         | .BagEntry x n, he => let ⟨x', n, h⟩ := canon_key hxs he; ⟨n, x', h⟩
     refine ⟨max n1 n2, .bag i t xs c args (canon_of hxs fun x n hx => ?_)
-      ⟨⟨d, ks, shape_of sh fun k' hk => ?_⟩, fun w w' hw => hm w w' ⟨_, hw⟩⟩ hc ht⟩
+      ⟨⟨d, ks, shape_of sh fun k' hk => ?_⟩, fun w w' hw => hm w w' ⟨_, hw⟩⟩ hc ht hto⟩
     · obtain ⟨x', hx⟩ := h2 _ hx
       exact ⟨x', hs _ _ i _ _ (Nat.le_max_right ..) hx⟩
     · obtain ⟨k, hk⟩ := h1 k' hk
@@ -237,7 +237,7 @@ theorem rel_noClosure {A : Id → Bool} (hA : S.fo A)
   induction h with
   | elem i v v' h => exact fun _ => hR i v v' h
   | other a v h => exact fun _ => ⟨hKo v h, hKo v h⟩
-  | bag i t xs c args hxs henc hc ht =>
+  | bag i t xs c args hxs henc hc ht hto =>
     obtain ⟨⟨_, _, h⟩, _⟩ := henc
     have := shape_closure (fun v' ⟨v, h⟩ => (hR i v v' h).2) h
     simp only [has_closure, any_has_closure, Bool.or_false] at this ⊢

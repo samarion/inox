@@ -25,6 +25,14 @@ inductive Tree (N : Names) (K : Value → Prop) : Value → Prop where
   | node (tps : List Ty) (op : Int) (a b : Value) (ha : Tree N K a) (hb : Tree N K b) :
       Tree N K (.ADTV N.node tps [.IntV op, a, b])
 
+/-- The type arguments of the constructors of a tree are `T0`, and its multiplicities are zero or
+more. With the elements of a type, this is what the typing of the datatype asks for. -/
+inductive TreeOf (N : Names) (T0 : Ty) : Value → Prop where
+  | leaf : TreeOf N T0 (.ADTV N.leaf [T0] [])
+  | elem (v : Value) (n : Int) (hn : 0 ≤ n) : TreeOf N T0 (.ADTV N.elem [T0] [v, .IntV n])
+  | node (op : Int) {a b : Value} (ha : TreeOf N T0 a) (hb : TreeOf N T0 b) :
+      TreeOf N T0 (.ADTV N.node [T0] [.IntV op, a, b])
+
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {K : Value → Prop}
   {R : Value → Value → Prop} {E : Value → Value → Bool}
@@ -382,6 +390,21 @@ theorem tree_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N
       (tree_of_typed hO hT hN hP hS hC b (.step hu) h2)
 termination_by sizeOf t
 
+/-- The type arguments and the multiplicities of such a value are those of a tree of the type. -/
+theorem treeOf_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
+    {inv bi : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P)
+    {tys : List TypeBinding} {A T0 : Ty} (hR : erase_all (O.resolve_all tys [A]) = [T0])
+    (t : Value) {tys' : List TypeBinding} {B : Ty} {bs : List Binding} (hu : Under N tys A tys' B)
+    (h : O.has_type P (.Env tys' bs) t (.ADTType N.bag [B]) = true) : TreeOf N T0 t := by
+  have hs := typed_step hO hT hN hP hS hC hu h
+  rw [under_resolve_all hO hu, hR] at hs
+  rcases hs with rfl | ⟨v, n, rfl, hv, hn⟩ | ⟨op, a, b, _, _, rfl, h1, h2⟩
+  · exact .leaf
+  · exact .elem v n hn
+  · exact .node op (treeOf_of_typed hO hT hN hP hS hC hR a (.step hu) h1)
+      (treeOf_of_typed hO hT hN hP hS hC hR b (.step hu) h2)
+termination_by sizeOf t
+
 end
 
 /-! ## The encodings of canonical bags -/
@@ -399,6 +422,13 @@ def encodeBag (N : Names) (T0 : Ty) (xs : List BagEntry) : Value :=
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Value → Value → Prop}
   {E : Value → Value → Bool}
+
+/-- The encoding of entries is a tree of the type. -/
+theorem treeOf_entries (N : Names) (T0 : Ty) : ∀ {xs : List BagEntry},
+    (∀ y n, BagEntry.BagEntry y n ∈ xs → 0 ≤ n) → TreeOf N T0 (encodeEntries N T0 xs)
+  | [], _ => .leaf
+  | .BagEntry x n :: _, h => .node 0 (.elem x n (h x n List.mem_cons_self))
+      (treeOf_entries N T0 fun y m hy => h y m (List.mem_cons_of_mem _ hy))
 
 /-- Entries of the same multiplicities, whose elements `R` relates. -/
 inductive EntriesRel (R : Value → Value → Prop) : List BagEntry → List BagEntry → Prop where
@@ -614,7 +644,9 @@ theorem wrap_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N
         [.ADTV c (erase_all (O.resolve_all tys [A])) args] ∧
       (c = N.node ∨ c = N.elem ∨ c = N.leaf) ∧
       Tree N (fun v => O.has_type P (.Env tys []) v A = true)
-        (.ADTV c (erase_all (O.resolve_all tys [A])) args) := by
+        (.ADTV c (erase_all (O.resolve_all tys [A])) args) ∧
+      ∀ T0, erase_all (O.resolve_all tys [A]) = [T0] →
+        TreeOf N T0 (.ADTV c (erase_all (O.resolve_all tys [A])) args) := by
   obtain ⟨c, tps, vs, rfl⟩ := adt_of_typed hO hT h
   have hSo := hT.so hO
   rw [hSo.has_type _ _ _ _ (hT.wf (q := .has_type _ _ _ _) h)] at h
@@ -648,10 +680,11 @@ theorem wrap_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N
     have tr := tree_of_typed hO hT hN hP0 hS0 hC0 t hu ht
     have hs := typed_step hO hT hN hP0 hS0 hC0 hu ht
     rw [under_resolve_all hO hu] at hs
+    have to := fun T0 h0 => treeOf_of_typed (T0 := T0) hO hT hN hP0 hS0 hC0 h0 t hu ht
     rcases hs with rfl | ⟨v, n, rfl, -, -⟩ | ⟨op, a, b, _, _, rfl, -, -⟩
-    · exact ⟨_, _, rfl, .inr (.inr rfl), tr⟩
-    · exact ⟨_, _, rfl, .inr (.inl rfl), tr⟩
-    · exact ⟨_, _, rfl, .inl rfl, tr⟩
+    · exact ⟨_, _, rfl, .inr (.inr rfl), tr, to⟩
+    · exact ⟨_, _, rfl, .inr (.inl rfl), tr, to⟩
+    · exact ⟨_, _, rfl, .inl rfl, tr, to⟩
   · simp at h
 
 /-! ## The encodings of canonical bags are of the datatype -/
@@ -702,6 +735,71 @@ theorem has_type_entries (hO : O.Sound) (hN : N.Distinct) {inv bi : Id} (hP : Ha
       (Oracle.Det.params_cons Oracle.Det.int (Oracle.Det.params_cons hel
         (Oracle.Det.params_cons hr Oracle.Det.params_nil)))
       (fun f hf => by cases hf; exact hinvd)
+
+/-- A tree of the type `T0`, of elements of the type `A`, of the values of `T0`, is of the datatype
+of trees. -/
+theorem has_type_tree (hO : O.Sound) (hN : N.Distinct) {inv bi : Id} (hP : HasBags N P)
+    (hS : HasSort N inv bi P) {tys : List TypeBinding} {A T0 : Ty}
+    (hR : erase_all (O.resolve_all tys [A]) = [T0]) {t : Value} (ht : TreeOf N T0 t) :
+    ∀ {d : Nat} {ks : List Value},
+      Shape N (fun v => O.Det (.has_type P (.Env tys []) v A) true) t d ks →
+      ∀ {tys' : List TypeBinding} {B : Ty}, Under N tys A tys' B → ∀ bs : List Binding,
+      O.Det (.has_type P (.Env tys' bs) t (.ADTType N.bag [B])) true := by
+  have he : ∀ {tys' B}, Under N tys A tys' B → erase_all (O.resolve_all tys' [B]) = [T0] :=
+    fun hu => by rw [under_resolve_all hO hu, hR]
+  have hP0 := hP
+  have hS0 := hS
+  cases P with
+  | Program fs cs ss is eqs ft =>
+  obtain ⟨-, hnode, helem⟩ := hP
+  obtain ⟨-, hsort, hleaf⟩ := hS
+  induction ht with
+  | leaf =>
+    intro d ks _ tys' B hu bs
+    exact Oracle.Det.adt hleaf hsort (he hu) Oracle.Det.params_nil
+      (fun f hf => by cases hf; exact inv_det hN hP0 hS0 _ _ (.inr (.inl ⟨_, rfl⟩)))
+  | elem v n hn =>
+    intro d ks sh tys' B hu bs
+    have hv : O.Det (.has_type (.Program fs cs ss is eqs ft) (.Env tys []) v A) true := by
+      generalize e : Value.ADTV N.elem [T0] [v, .IntV n] = w at sh
+      cases sh with
+      | leaf => exact absurd (Value.ADTV.inj e).1 hN.elem_leaf
+      | elem _ _ _ hk => cases e; exact hk
+      | node => exact absurd (Value.ADTV.inj e).1.symm hN.node_elem
+    exact Oracle.Det.adt helem hsort (he hu)
+      (Oracle.Det.params_cons (under_det hu.step hv)
+        (Oracle.Det.params_cons Oracle.Det.int Oracle.Det.params_nil))
+      (fun f hf => by
+        cases hf; exact inv_det hN hP0 hS0 _ _ (.inr (.inr ⟨_, _, _, rfl, hn⟩)))
+  | @node op a b _ _ iha ihb =>
+    intro d ks sh tys' B hu bs
+    have hab : ∃ d1 ks1 d2 ks2, Shape N (fun v => O.Det (.has_type (.Program fs cs ss is eqs ft)
+        (.Env tys []) v A) true) a d1 ks1 ∧ Shape N (fun v => O.Det (.has_type
+        (.Program fs cs ss is eqs ft) (.Env tys []) v A) true) b d2 ks2 := by
+      generalize e : Value.ADTV N.node [T0] [.IntV op, a, b] = w at sh
+      cases sh with
+      | leaf => exact absurd (Value.ADTV.inj e).1 hN.node_leaf
+      | elem => exact absurd (Value.ADTV.inj e).1 hN.node_elem
+      | node _ _ _ _ _ _ _ _ h1 h2 => cases e; exact ⟨_, _, _, _, h1, h2⟩
+    obtain ⟨_, _, _, _, h1, h2⟩ := hab
+    exact Oracle.Det.adt hnode hsort (he hu)
+      (Oracle.Det.params_cons Oracle.Det.int (Oracle.Det.params_cons (iha h1 hu.step _)
+        (Oracle.Det.params_cons (ihb h2 hu.step _) Oracle.Det.params_nil)))
+      (fun f hf => by cases hf; exact inv_det hN hP0 hS0 _ _ (.inl ⟨_, _, rfl⟩))
+
+/-- The bag of such a tree is of the encoder's bags. -/
+theorem has_type_wrap (hO : O.Sound) (hN : N.Distinct) {inv bi eq : Id} (hP : HasBags N P)
+    (hS : HasSort N inv bi P) (hW : HasWrap N eq P) {tys : List TypeBinding} {A T0 : Ty}
+    (hR : erase_all (O.resolve_all tys [A]) = [T0]) {t : Value} (ht : TreeOf N T0 t) {d : Nat}
+    {ks : List Value} (hk : Shape N (fun v => O.Det (.has_type P (.Env tys []) v A) true) t d ks)
+    (bs : List Binding) :
+    O.Det (.has_type P (.Env tys bs) (.ADTV N.wrap [T0] [t]) (.ADTType N.wbag [A])) true := by
+  have ht := has_type_tree hO hN hP hS hR ht hk (Under.step .base) []
+  cases P with
+  | Program fs cs ss is eqs ft =>
+  obtain ⟨hwrap, hwbag⟩ := hW
+  exact Oracle.Det.adt hwrap hwbag hR (Oracle.Det.params_cons ht Oracle.Det.params_nil)
+    (fun f hf => by cases hf)
 
 /-- The encodings of the bags are of the encoder's bags. -/
 theorem has_type_bag (hO : O.Sound) (hN : N.Distinct) {inv bi eq : Id} (hP : HasBags N P)
