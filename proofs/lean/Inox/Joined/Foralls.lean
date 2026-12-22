@@ -3459,6 +3459,22 @@ theorem primSetSort_spec {A : Ty} (h : primSetSort A = true) :
   · exact ⟨_, rfl, .inr (.inr (.inr rfl))⟩
   · cases h
 
+/-- A sort of maps of primitive keys and values (`map_guard`). -/
+def primMapSort : Ty → Bool
+  | .MapType A B => primSetSort (.SetType A) && primSetSort (.SetType B)
+  | _ => false
+
+theorem primMapSort_spec {A : Ty} (h : primMapSort A = true) :
+    ∃ K V, A = .MapType K V ∧ Inox.Bridge.QPrimTy K ∧ Inox.Bridge.QPrimTy V := by
+  unfold primMapSort at h
+  split at h
+  · simp only [Bool.and_eq_true] at h
+    obtain ⟨K, hK, h1⟩ := primSetSort_spec h.1
+    obtain ⟨V, hV, h2⟩ := primSetSort_spec h.2
+    cases hK; cases hV
+    exact ⟨_, _, rfl, h1, h2⟩
+  · cases h
+
 /-- `k` is the kind of the set or map type `T` (`smKind`). -/
 def smKindIs (τ : List (Id × Id)) (ds : Id → Bool) (T : Ty) (k : LK) : Bool :=
   match smKind τ ds T, k with
@@ -3497,7 +3513,7 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
       (match s.params.map Prod.snd with
         | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
-          smKindIs L.τ (L.elemData R) (smBase T) k && primSetSort A ||
+          smKindIs L.τ (L.elemData R) (smBase T) k && (primSetSort A || primMapSort A) ||
           wrapSymOk R r L k A || !k.noFn
         | _ => false)) &&
   (freeSigs r).any (·.name == g) &&
@@ -4762,10 +4778,45 @@ def tyGuard (tys : List (Id × LK × Ty)) (T : Ty) (g : Id) : Bool :=
   | some (_, k, T') => k.noFn && k.plain && Inox.Lowered.tyEq 100 T' T
   | _ => false
 
+/-- The kind of the values of a primitive type of elements of a set or a map of the query, other
+than the reals. -/
+def collPrim : Ty → Option PK
+  | .IntegerType => some .int
+  | .BooleanType => some .bool
+  | .StringType => some .str
+  | .BVType false w => if 0 < w then some (.bv false w) else none
+  | _ => none
+
+/-- `collPrim` of a type of keys of a map of the query, which has infinitely many values. -/
+def collKey : Ty → Option PK
+  | .IntegerType => some .int
+  | .StringType => some .str
+  | _ => none
+
+/-- The sort of Logos of a parameter of a type `T` of sets or maps whose values a typing symbol
+guards, and the kind of these values: sets of primitive values, of a type without its refinements,
+and maps of such values, whose keys are of a type without refinements, so that an entry of the
+default value of the map is of its type. -/
+def guardedColl : Ty → Option (Ty × LK)
+  | .SetType A => (collPrim (stripRefs A)).map fun p => (.SetType (stripRefs A), .set (.prim p))
+  | .MapType A B => match collKey A, collPrim (stripRefs B) with
+    | some p, some q => some (.MapType A (stripRefs B), .map (.prim p) (.prim q))
+    | _, _ => none
+  | _ => none
+
+/-- The typing symbol `g` of `tys` is one of the type `T` of sets or maps of primitive values, at a
+kind of these. -/
+def collGuard (tys : List (Id × LK × Ty)) (T : Ty) (g : Id) : Bool :=
+  match tys.find? (·.1 == g) with
+  | some (_, k, T') => (match k with
+    | .set (.prim _) | .map (.prim _) (.prim _) => true
+    | _ => false) && Inox.Lowered.tyEq 100 T' T
+  | _ => false
+
 /-- The parameter of the type `T` of a quantifier of the input, under the name `x`, as the query
 has it, with its kind and the typing symbol that guards it: at the sort that `T` is lowered to
-(`guardedSort`), guarded, where `γ` has a typing symbol of `T` for `x`, or as `dataParam` has it,
-without a guard. -/
+(`guardedSort`, `guardedColl`), guarded, where `γ` has a typing symbol of `T` for `x`, or as
+`dataParam` has it, without a guard. -/
 def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
     (μ : List (Ty × Id)) (qd : Id → Bool) (γ : List (Id × Id)) (x : Id) (T : Ty) :
     Option (Param × LK × Option Id) :=
@@ -4773,7 +4824,11 @@ def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × 
   | some (_, g) =>
     if closedIn 100 [] T then (guardedSort S μ qd T).map fun (T', k) => (.Param x T', k, some g)
     else none
-  | none => (dataParam S.wraps M x T).map fun (p, k) => (p, k, none)
+  | none => match γ.find? fun e => e.1 == x && collGuard tys T e.2 with
+    | some (_, g) =>
+      if closedIn 100 [] T then (guardedColl T).map fun (T', k) => (.Param x T', k, some g)
+      else none
+    | none => (dataParam S.wraps M x T).map fun (p, k) => (p, k, none)
 
 /-- `guardedParam` of each parameter. -/
 def guardedParams (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))

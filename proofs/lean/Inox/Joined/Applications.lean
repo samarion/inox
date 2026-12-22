@@ -32,6 +32,7 @@ import Inox.Joined.TypingGraphTy
 import Inox.Joined.QueryGuards
 import Inox.Joined.ForallTyped
 import Inox.Joined.SetGuard
+import Inox.Joined.CollGuard
 import Inox.Reached.Sound
 import Inox.Rules.TypingFacts
 import Inox.TypedTerms.Linked
@@ -3113,8 +3114,8 @@ of primitive values, where the kind has no closures. -/
 theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
     (hc : tysCheck R r L (g, k, T) = true) (hk : k.noFn = true) {s} (hs : s ∈ freeSigs r) (hn : s.name = g) :
     ∃ A, s.params.map Prod.snd = [A] ∧
-      (k.plain = true ∧ (fieldTyOk L.μ T A = true ∨ A = .IntegerType) ∨ primSetSort A = true ∨
-        wrapSymOk R r L k A = true) := by
+      (k.plain = true ∧ (fieldTyOk L.μ T A = true ∨ A = .IntegerType) ∨
+        (primSetSort A = true ∨ primMapSort A = true) ∨ wrapSymOk R r L k A = true) := by
   unfold tysCheck at hc
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
   have h := hc.1.1.1.1.1.1.1.1.1.1.1.2 s hs
@@ -10961,12 +10962,15 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0
   refine guardOk_typing hG hkn ?_ env x
   intro v v' hv w hw hwT
-  rcases hf with ⟨hkp, hf⟩ | hf | hf
+  rcases hf with ⟨hkp, hf⟩ | (hf | hf) | hf
   rotate_left
   · -- a sort of sets of primitive values: the set of the distinct values of `w`
     obtain ⟨E, rfl, hE⟩ := primSetSort_spec hf
     obtain ⟨u, hu1, hu2, hu3⟩ := set_guard hO hTQ hDo (progData_programWithR _ _ _ _ _) hE hwT
     exact ⟨u, hu1, hu2, hu3⟩
+  · -- a sort of maps of primitive values: the map of the entries of `w` of distinct keys
+    obtain ⟨A, B, rfl, hA, hB⟩ := primMapSort_spec hf
+    exact map_guard hO hTQ hDo (progData_programWithR _ _ _ _ _) hA hB hwT
   · -- the wrapper of a type parameter: the wrapper of the integer that `v` is
     unfold wrapSymOk at hf
     split at hf
@@ -11099,6 +11103,19 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   simp only [guardedParam] at h
   split at h
   case h_2 =>
+    split at h
+    case h_1 y g0 hγ =>
+      -- a parameter of a type of sets or maps
+      have hq := List.find?_some hγ
+      simp only [Bool.and_eq_true] at hq
+      split at h
+      case isFalse => cases h
+      case isTrue hcl =>
+      obtain ⟨⟨T', k0⟩, hs, he⟩ := Option.map_eq_some_iff.mp h
+      simp only [Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl, rfl⟩ := he
+      exact ⟨T', rfl, guardUp_coll hO hTW hD (progData_programWithR _ _ _ _ _) (resolve_nil hO)
+        (fun g1 k1 T1 hf => hTys _ _ _ _ hf) hq.2 hcl hs⟩
     -- a parameter without a guard
     obtain ⟨⟨p0, k0⟩, hd, he⟩ := Option.map_eq_some_iff.mp h
     simp only [Prod.mk.injEq] at he
