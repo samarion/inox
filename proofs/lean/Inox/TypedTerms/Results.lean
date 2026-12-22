@@ -1,6 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.AppNegs
-import Inox.TypedTerms.FnForalls
+import Inox.TypedTerms.AppNamed
 import Inox.TypedTerms.PredKinds
 import Inox.Joined.Read
 
@@ -32,7 +31,8 @@ def orWays (a b : List (List SmtTerm × LK)) : List (List SmtTerm × LK) := if a
 /-- The conditions under which the term `u` may not hold a value of the type `T` whose lowering is of
 the type `A` of the query, in several ways, each with the kind at which it is known: none where a term
 of `known` is `u` and of the type `T`, and for a refinement, those of its base and the negations of its
-predicate, which may apply the value where it is a function value and functions are total (`tot`). For
+predicate, which may apply the value where it is a function value and functions are total (`tot`) or
+the query has the applications (`negsNamed`). For
 a type of function values of integers and Booleans with refined parameters or results, those are the
 negations that the results are as refined at all arguments, under total functions (`refinedNegs`). -/
 def knownWays (c : BuildSig) (tot : Bool) (known : List TRef) (tenv : List TypeBinding)
@@ -44,7 +44,7 @@ def knownWays (c : BuildSig) (tot : Bool) (known : List TRef) (tenv : List TypeB
         match (negsApp tot c.funs c.fk tenv y U (ctxK tenv ctx') p).bind
             (allSome fun q => ((c.pr tenv ctx' q).head?.map ([·]))) with
         | some ts => [(G ++ ts, k0)]
-        | none => []
+        | none => (negsNamed c tenv ctx' y U p).map fun ts => (G ++ ts, k0)
   | T => orWays (knownAt T) (refinedAt T)
 where
   /-- The propositions of `refinedNegs`, for a term of `known` that is `u` and of the type without the
@@ -128,7 +128,8 @@ include hO hTW
 /-- One of the conditions of `knownWays` holds, or the term holds a value of the type. -/
 theorem knownWays_ok
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr) {tot : Bool}
+    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧
       HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
     {known : List TRef}
@@ -151,7 +152,16 @@ theorem knownWays_ok
     simp only at hG
     split at hG
     swap
-    · cases hG
+    · obtain ⟨ts, hts, h⟩ := List.mem_map.mp hG
+      simp only [Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      rcases ih hG1 with ⟨g, hg, h⟩ | ⟨v, w, hv⟩
+      · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
+      rcases negsNamed_ok hO hTW hfk hpr hap (ctx := ⟨y, k1, U, A, u⟩ :: ctx) (bs := .Binding y v :: bs)
+        ⟨rfl, ⟨w, hv⟩, hc⟩ hts with ⟨g, hg, h⟩ | ⟨m, hm⟩
+      · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
+      · exact .inr ⟨v, w, hv.1, hv.2.1,
+          ⟨(has_type_ref hO hTW).mpr ⟨hv.2.2.1.1, holds_of_feval hO hTW hm⟩, hv.2.2.1.2⟩, hv.2.2.2⟩
     next ts hts =>
     simp only [List.mem_singleton, Prod.mk.injEq] at hG
     obtain ⟨rfl, rfl⟩ := hG
@@ -213,7 +223,8 @@ theorem knownWays_ok
 
 theorem argWays_ok
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr) {tot : Bool}
+    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧
       HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
     (hb : ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (build c n))
@@ -227,7 +238,7 @@ theorem argWays_ok
       ∃ v w, HoldsAt c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
         (.Env tenv bs) u k0 T A v w := by
   rcases List.mem_append.mp hG with hG | hG
-  · exact knownWays_ok hO hTW hfk hpr htot hk hc hG
+  · exact knownWays_ok hO hTW hfk hpr hap htot hk hc hG
   · obtain ⟨G', hG', h⟩ := List.mem_map.mp hG
     cases h
     rcases hb 12 _ _ _ _ _ _ _ _ hc hu hG' with h | ⟨v, w, he, hA, ht, hv⟩
@@ -238,7 +249,8 @@ theorem argWays_ok
 parameters, to which the context binds these. -/
 theorem argAlts_ok
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr) {tot : Bool}
+    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧
       HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
     (hb : ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (build c n))
@@ -271,9 +283,9 @@ theorem argAlts_ok
     simp only [Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     simp only [List.map_cons, List.cons.injEq] at he
-    rcases argWays_ok hO hTW hfk hpr htot hb hk hc ⟨w0, hw, he.1⟩ hG1 with ⟨g, hg, h⟩ | ⟨v, w, hv⟩
+    rcases argWays_ok hO hTW hfk hpr hap htot hb hk hc ⟨w0, hw, he.1⟩ hG1 with ⟨g, hg, h⟩ | ⟨v, w, hv⟩
     · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
-    rcases argAlts_ok hfk hpr htot hb hkt hk (ctx := ⟨x, k0, T, A, u⟩ :: ctx) (bs := .Binding x v :: bs)
+    rcases argAlts_ok hfk hpr hap htot hb hkt hk (ctx := ⟨x, k0, T, A, u⟩ :: ctx) (bs := .Binding x v :: bs)
       ⟨rfl, ⟨w, hv⟩, hc⟩ hws he.2 hG2 with ⟨g, hg, h⟩ | ⟨vs, ws, h1, h2, h3, h4, h5, h6⟩
     · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
     obtain ⟨hh, hvk⟩ := hkt _ _ _ _ hkk bs v w hv.2.2.1.1 hv.2.2.2

@@ -174,6 +174,64 @@ theorem paramsTyped_prims {tenv : List TypeBinding} : ∀ {ps : List Param} {ks 
   | [], [], _ :: _, _, _, h | _ :: _, _ :: _, [], _, _, h => by simp [SK.hasL] at h
   | [], _ :: _, _, _, h, _ | _ :: _, [], _, _, h, _ => by simp at h
 
+include hO in
+omit hTW in
+theorem eval_args {env : Env} {as : List Expr} {vs : List Value} {n N : Int} (hN : n ≤ N)
+    (h : eval_list O P true n env as = .Ok vs) : eval_list O P true N env as = .Ok vs := by
+  have h : eval O P true n env (.Tuple as) = .Ok (.TupleV vs) := by rw [eval, h]
+  have h := (Inox.Bridge.eval_mono_all (O := O) (P := P) hO hN _ _).ok h
+  rw [eval] at h
+  split at h <;> simp_all
+
+/-- An application of a variable that has a value in the semantics has it in the evaluator of the
+proofs, where the value is an integer or a Boolean. -/
+theorem evs_of_apply (hHE : HoldsEval O P) {tenv : List TypeBinding} {vars : List Binding} {y : Id}
+    {f : Value} (hy : lookup_var vars y = .Ok f) {as : List Expr} {vs : List Value} {n m : Int}
+    (hvs : eval_list O P true n (.Env tenv vars) as = .Ok vs) {a : Value}
+    (ha : apply O P true m f vs = .Ok a) {k : SK} (hka : k.has a) :
+    Evs O P (.Env tenv vars) (.Application (.Variable y) as) a := by
+  have hN : ∀ N : Int, max n m ≤ N →
+      eval O P true N (.Env tenv vars) (.Application (.Variable y) as) = .Ok a := by
+    intro N hN
+    have h1 := eval_args hO (by omega : n ≤ N) hvs
+    have h2 := (Inox.Bridge.apply_mono_all (O := O) (P := P) hO (by omega : m ≤ N) f vs).ok ha
+    rw [eval, eval]
+    simp only [env_vars, hy, h1, h2]
+  obtain ⟨l, hl⟩ : ∃ l : Expr, ∀ N env, eval O P true N env l = .Ok a ∧
+      feval noGraph O P N env l = .Ok a := by
+    cases k with
+    | int =>
+      obtain ⟨i, rfl⟩ := hka
+      refine ⟨.IntegerLiteral i, fun N env => ⟨by rw [eval], ?_⟩⟩
+      show fevalA _ _ _ _ _ _ _ = _
+      rw [fevalA]
+    | bool =>
+      obtain ⟨b, rfl⟩ := hka
+      refine ⟨.BooleanLiteral b, fun N env => ⟨by rw [eval], ?_⟩⟩
+      show fevalA _ _ _ _ _ _ _ = _
+      rw [fevalA]
+  have heq : ∀ N, O.value_eq P N a a = .Ok true := by
+    intro N
+    rw [hO.value_eq]
+    cases k with
+    | int => obtain ⟨i, rfl⟩ := hka; simp
+    | bool => obtain ⟨b, rfl⟩ := hka; simp
+  have hev : eval O P true (max n m) (.Env tenv vars)
+      (.Equals (.Application (.Variable y) as) l) = .Ok (.BoolV true) := by
+    rw [eval, hN _ le_rfl, (hl _ _).1]
+    simp only [heq]
+  obtain ⟨N, ht⟩ := hHE _ _ (hTW.holds_of_eval_true hO hev)
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by rfl), fevalA] at ht
+  split at ht
+  · next q hq =>
+    have hq' := Inox.Truth.feval_sound_guarded hO hTW (n := N) hq
+    have h1 := (Inox.Bridge.eval_mono_all (O := O) (P := P) hO
+      (Int.le_max_left N (max n m)) _ _).ok hq'
+    rw [hN _ (Int.le_max_right _ _)] at h1
+    cases h1
+    exact ⟨N, hq⟩
+  · simp [Inox.FMono.leafT] at ht
+  · simp [Inox.FMono.leafT] at ht
 /-- An application of a function value of a type of function values to arguments of the kinds of its
 parameters has a value of its kind, under total functions. -/
 theorem app_evs (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions)
@@ -211,53 +269,7 @@ theorem app_evs (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFu
     have h := Inox.Truth.feval_sound_guarded hO hTW h
     rw [eval] at h
     split at h <;> simp_all
-  have hN : ∀ N : Int, max (n : Int) m ≤ N →
-      eval O P true N (.Env tenv vars) (.Application (.Variable y) as) = .Ok a := by
-    intro N hN
-    have h1 : eval_list O P true N (.Env tenv vars) as = .Ok vs := by
-      have h : eval O P true n (.Env tenv vars) (.Tuple as) = .Ok (.TupleV vs) := by
-        rw [eval, hvs2]
-      have h := (Inox.Bridge.eval_mono_all (O := O) (P := P) hO (by omega : (n : Int) ≤ N) _ _).ok h
-      rw [eval] at h
-      split at h <;> simp_all
-    have h2 := (Inox.Bridge.apply_mono_all (O := O) (P := P) hO (by omega : m ≤ N) f vs).ok ha
-    rw [eval, eval]
-    simp only [env_vars, hy, h1, h2]
-  obtain ⟨l, hl⟩ : ∃ l : Expr, ∀ N env, eval O P true N env l = .Ok a ∧
-      feval noGraph O P N env l = .Ok a := by
-    cases k with
-    | int =>
-      obtain ⟨i, rfl⟩ := hka
-      refine ⟨.IntegerLiteral i, fun N env => ⟨by rw [eval], ?_⟩⟩
-      show fevalA _ _ _ _ _ _ _ = _
-      rw [fevalA]
-    | bool =>
-      obtain ⟨b, rfl⟩ := hka
-      refine ⟨.BooleanLiteral b, fun N env => ⟨by rw [eval], ?_⟩⟩
-      show fevalA _ _ _ _ _ _ _ = _
-      rw [fevalA]
-  have heq : ∀ N, O.value_eq P N a a = .Ok true := by
-    intro N
-    rw [hO.value_eq]
-    cases k with
-    | int => obtain ⟨i, rfl⟩ := hka; simp
-    | bool => obtain ⟨b, rfl⟩ := hka; simp
-  have hev : eval O P true (max (n : Int) m) (.Env tenv vars)
-      (.Equals (.Application (.Variable y) as) l) = .Ok (.BoolV true) := by
-    rw [eval, hN _ le_rfl, (hl _ _).1]
-    simp only [heq]
-  obtain ⟨N, ht⟩ := hHE _ _ (hTW.holds_of_eval_true hO hev)
-  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by rfl), fevalA] at ht
-  split at ht
-  · next q hq =>
-    have hq' := Inox.Truth.feval_sound_guarded hO hTW (n := N) hq
-    have h1 := (Inox.Bridge.eval_mono_all (O := O) (P := P) hO
-      (Int.le_max_left N (max (n : Int) m)) _ _).ok hq'
-    rw [hN _ (Int.le_max_right _ _)] at h1
-    cases h1
-    exact ⟨a, ⟨N, hq⟩, hka⟩
-  · simp [Inox.FMono.leafT] at ht
-  · simp [Inox.FMono.leafT] at ht
+  exact ⟨a, evs_of_apply hO hTW hHE hy hvs2 ha hka, hka⟩
 
 /-- Where the applications `ds` have names, their names have the values of the applications: an
 expression has there the value of the expression where the applications are in the place of their
