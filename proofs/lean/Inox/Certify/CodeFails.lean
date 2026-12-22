@@ -230,11 +230,16 @@ def calledClauses (D : List Data) (ps : List (Sig × Sig)) (J : List (SmtTerm ×
 def failArgsIn (D : List Data) (ts : List SmtTerm) (sf : Sig) : List (List SmtTerm) :=
   (ts.filterMap fun t => if t = callT D sf (smtArgs t) then some (smtArgs t) else none).eraseDups
 
-/-- The applications of codes that the terms `ts` say the failures of, which have values unless they
-fail. -/
+/-- The arguments `as`, and each where one of the terms `zs` is the function value: a script may say
+what the application of a lambda is only where another term is known to be the lambda. -/
+def withCodes (zs : List SmtTerm) (as : List (List SmtTerm)) : List (List SmtTerm) :=
+  (as ++ as.flatMap fun us => zs.map fun z => z :: us.tail).eraseDups
+
+/-- The applications of codes that the terms `ts` say the failures of, and those of the codes `zs` to
+the same arguments, which have values unless they fail. -/
 def failTerms (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ps : List (Sig × Sig))
-    (J : List (SmtTerm × SmtTerm)) (ts : List SmtTerm) : List AppTerm :=
-  ps.flatMap fun p => (failArgsIn D ts p.1).filterMap fun us =>
+    (J : List (SmtTerm × SmtTerm)) (zs ts : List SmtTerm) : List AppTerm :=
+  ps.flatMap fun p => (withCodes zs (failArgsIn D ts p.1)).filterMap fun us =>
     match us, argConds D S Γ J (p.2.params.map Prod.snd) us with
     | z :: us, some A => some ⟨callT D p.2 (z :: us), p.2, z, us, callT D p.1 (z :: us) :: A⟩
     | _, _ => none
@@ -273,19 +278,13 @@ def lamAtB (D : List Data) (S : List Sig) (s : Sig) (q : LamCode) (u : SmtTerm) 
     decide (q.guard = .Boolean true ∨ __smtx_typeof q.guard = .Bool) &&
     paramsB q.eq.params (q.code :: us)
 
-/-- The arguments `as`, and each where the code of one of the lambdas `qs` is that of the function
-value: a script may say what the application of a lambda is only where another term is known to be the
-lambda. -/
-def withCodes (qs : List LamCode) (as : List (List SmtTerm)) : List (List SmtTerm) :=
-  (as ++ as.flatMap fun us => qs.map fun q => q.code :: us.tail).eraseDups
-
 /-- What the applications of the codes of the lambdas `run` and `fail` are, at the arguments that the
 terms `ts` have the functions `ps` of (`withCodes`): those of `run` have the value of the body unless they fail,
 and those of `fail` fail exactly where the body does. -/
 def lamClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ps : List (Sig × Sig))
     (J : List (SmtTerm × SmtTerm)) (call : Id → List SmtTerm → Option SmtTerm)
     (run fail : List LamCode) (ts : List SmtTerm) : List SmtTerm :=
-  ps.flatMap fun p => (withCodes (run ++ fail) (failArgsIn D ts p.1)).flatMap fun us =>
+  ps.flatMap fun p => (withCodes ((run ++ fail).map (·.code)) (failArgsIn D ts p.1)).flatMap fun us =>
     match us, argConds D S Γ J (p.2.params.map Prod.snd) us with
     | u :: us, some A =>
       ((run.filter fun q => lamAtB D S p.2 q u us && noBinder (q.bodyT D S)).flatMap fun q =>
@@ -331,8 +330,8 @@ theorem failTerms_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true
     (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hB : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
     {ps : List (Sig × Sig)} (hps : ∀ p ∈ ps, FailPair G S p)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {ts : List SmtTerm} :
-    AppTermsOk G O P D S M (failTerms D S Γ ps J ts) := by
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {zs ts : List SmtTerm} :
+    AppTermsOk G O P D S M (failTerms D S Γ ps J zs ts) := by
   intro a ha
   obtain ⟨p, hp, ha⟩ := List.mem_flatMap.mp ha
   obtain ⟨us, -, ha⟩ := List.mem_filterMap.mp ha
@@ -778,10 +777,11 @@ failures for the applications of codes (`failPairsOf`), none for the functions t
 
 /-- The applications of codes that the script `r` says the failures of, where `J` are calls that have
 values where their guards hold (`failTerms`). -/
-def codeFailTerms (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) : List AppTerm :=
+def codeFailTerms (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) (zs : List SmtTerm) :
+    List AppTerm :=
   let ps := failPairsOf (sigsR r) L.nf
   if ps.isEmpty then [] else
-    failTerms (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ps J
+    failTerms (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ps J zs
       (scriptTerms r)
 
 /-- The clauses of the failures of the applications of codes that the script `r` says, where `J` are
@@ -812,8 +812,8 @@ theorem codeFailTerms_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck 
     (hB : ∀ x T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T →
       ∃ v, lookup_var (env_vars env) x = .Ok v)
     {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) :
-    AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M (codeFailTerms r L J) := by
+    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) {zs : List SmtTerm} :
+    AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M (codeFailTerms r L J zs) := by
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
   unfold codeFailTerms
