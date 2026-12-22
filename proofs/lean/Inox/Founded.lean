@@ -329,6 +329,7 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     | exact hO.prop_fails _ _ _ hq
     | exact hO.fails _ _ _ hq
     | exact hO.ext_equal _ _ _ hq
+    | exact hO.congruent _ _ hq
 
 /-- An oracle that is sound on the functions that aren't questions, and answers each
 well-founded question as its definition does, is sound. -/
@@ -368,7 +369,8 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e }
+    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    congruent := fun x0 x1 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-- A sound oracle gives each well-founded question the answer that determination gives it. -/
 theorem Oracle.Sound.det (hO : O.Sound) {q : Question} {β : Bool} (h : O.Det q β) :
@@ -881,8 +883,10 @@ theorem Oracle.Sound.wf_function_has_type {P : Program} {env : Env} {ps : List P
     (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
     O.WF (.function_has_type P env (.ClosureV ps body cenv) As B) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1, h'.2.2, h])
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by
+    simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1.1, h'.2.1.2, h'.2.2, h])
 
 theorem Oracle.Sound.wf_function_terminates {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
@@ -890,8 +894,21 @@ theorem Oracle.Sound.wf_function_terminates {P : Program} {env : Env} {ps : List
     (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
     O.WF (.function_terminates P env (.ClosureV ps body cenv) As) := by
   have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1, h'.2.2, h])
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by
+    simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1.1, h'.2.1.2, h'.2.2, h])
+
+theorem Oracle.Sound.wf_congruent {P : Program} {env : Env} {ps : List Param}
+    {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
+    (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
+    (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
+    O.WF (.congruent P (.ClosureV ps body cenv)) := by
+  have h' := h
+  rw [hO.has_type _ _ _ _ hw] at h'
+  simp only [Bool.and_eq_true] at h'
+  exact hO.wf_sub' hw _ (by
+    simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1.1, h'.2.1.2, h'.2.2, h])
 
 open Classical in
 /-- The typing of the result of a function value applied to arguments of its types is
@@ -1067,7 +1084,8 @@ theorem Oracle.SoundOn.of_answer {W : Question → Prop} (hO : O.SoundRest)
     fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e }
+    ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
+    congruent := fun x0 x1 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-! ## Oracles whose true answers are determined
 

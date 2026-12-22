@@ -292,6 +292,7 @@ inductive Question : Type where
   | pi_has_type (P : Program) (env : Env) (f : Value) (ps : List Param) (to : Ty) : Question
   | function_terminates (P : Program) (env : Env) (f : Value) (from_ : List Ty) : Question
   | pi_terminates (P : Program) (env : Env) (f : Value) (ps : List Param) : Question
+  | congruent (P : Program) (f : Value) : Question
   | sigma_has_type (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty) : Question
   | have_types (P : Program) (env : Env) (vs : List Value) (ts : List Ty) : Question
   | params_have_types (P : Program) (env : Env) (vs : List Value) (ps : List Param) : Question
@@ -328,6 +329,7 @@ structure Oracle : Type where
   pi_has_type : Program → Env → Value → (List Param) → Ty → Bool
   function_terminates : Program → Env → Value → (List Ty) → Bool
   pi_terminates : Program → Env → Value → (List Param) → Bool
+  congruent : Program → Value → Bool
   sigma_has_type : Program → Env → (List Value) → (List Param) → Ty → Bool
   have_types : Program → Env → (List Value) → (List Ty) → Bool
   params_have_types : Program → Env → (List Value) → (List Param) → Bool
@@ -3446,6 +3448,35 @@ def prim_has_type (v : Value) (t : Ty) : Bool :=
   | _ =>
     false)
 
+def value_holds (O : Oracle) (P : Program) (v : Value) : Bool :=
+  (match v with
+  | (Value.BoolV b) =>
+    b
+  | (Value.PropV t env) =>
+    (O.prop_holds P env t)
+  | _ =>
+    false)
+
+def value_fails (O : Oracle) (P : Program) (v : Value) : Bool :=
+  (match v with
+  | (Value.BoolV b) =>
+    (!b)
+  | (Value.PropV t env) =>
+    (O.prop_fails P env t)
+  | _ =>
+    false)
+
+def equal_results (O : Oracle) (P : Program) (x : Value) (y : Value) : Bool :=
+  (match x with
+  | (Value.PropV _ _) =>
+    (match y with
+    | (Value.PropV _ _) =>
+      ((decide ((value_holds O P x) = (value_holds O P y))) && (decide ((value_fails O P x) = (value_fails O P y))))
+    | _ =>
+      false)
+  | _ =>
+    (O.ext_equal P x y))
+
 def param_types (ps : List Param) : List Ty :=
   (match ps with
   | List.nil =>
@@ -6044,24 +6075,6 @@ def equiv_chain (v : Value) (vs : List Value) (w : Value) : Bool :=
   | (List.cons u rest) =>
     (((equiv_value v u) || (equiv_value u v)) && (equiv_chain u rest w)))
 
-def value_holds (O : Oracle) (P : Program) (v : Value) : Bool :=
-  (match v with
-  | (Value.BoolV b) =>
-    b
-  | (Value.PropV t env) =>
-    (O.prop_holds P env t)
-  | _ =>
-    false)
-
-def value_fails (O : Oracle) (P : Program) (v : Value) : Bool :=
-  (match v with
-  | (Value.BoolV b) =>
-    (!b)
-  | (Value.PropV t env) =>
-    (O.prop_fails P env t)
-  | _ =>
-    false)
-
 def all_hold (O : Oracle) (P : Program) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
@@ -7488,6 +7501,17 @@ def value_fails_with (O : Oracle) (qa : Question → Bool) (P : Program) (v : Va
   | _ =>
     false)
 
+def equal_results_with (O : Oracle) (qa : Question → Bool) (P : Program) (x : Value) (y : Value) : Bool :=
+  (match x with
+  | (Value.PropV _ _) =>
+    (match y with
+    | (Value.PropV _ _) =>
+      ((decide ((value_holds_with O qa P x) = (value_holds_with O qa P y))) && (decide ((value_fails_with O qa P x) = (value_fails_with O qa P y))))
+    | _ =>
+      false)
+  | _ =>
+    (qa (Question.ext_equal P x y)))
+
 def all_hold_with (O : Oracle) (qa : Question → Bool) (P : Program) (env : Env) (es : List Expr) : Bool :=
   (match es with
   | List.nil =>
@@ -7557,6 +7581,7 @@ def Oracle.answer (O : Oracle) : Question → Bool
   | Question.pi_has_type P env f ps to => O.pi_has_type P env f ps to
   | Question.function_terminates P env f from_ => O.function_terminates P env f from_
   | Question.pi_terminates P env f ps => O.pi_terminates P env f ps
+  | Question.congruent P f => O.congruent P f
   | Question.sigma_has_type P env vs ps to => O.sigma_has_type P env vs ps to
   | Question.have_types P env vs ts => O.have_types P env vs ts
   | Question.params_have_types P env vs ps => O.params_have_types P env vs ps
@@ -7648,7 +7673,7 @@ def Oracle.rhs_has_type (O : Oracle) (qa : Question → Bool) (P : Program) (env
   | (Ty.FunctionType from_ to) =>
     (match v with
     | (Value.ClosureV params _ cenv) =>
-      (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && ((qa (Question.function_terminates P env v from_)) && (admitted O P (O.resolve (env_types env) t) v)))
+      (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && (((qa (Question.function_terminates P env v from_)) && (qa (Question.congruent P v))) && (admitted O P (O.resolve (env_types env) t) v)))
     | _ =>
       false)
   | (Ty.ADTType s args) =>
@@ -7684,7 +7709,7 @@ def Oracle.rhs_has_type (O : Oracle) (qa : Question → Bool) (P : Program) (env
   | (Ty.PiType ps to) =>
     (match v with
     | (Value.ClosureV params _ cenv) =>
-      (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && ((qa (Question.pi_terminates P env v ps)) && (admitted O P (O.resolve (env_types env) t) v)))
+      (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && (((qa (Question.pi_terminates P env v ps)) && (qa (Question.congruent P v))) && (admitted O P (O.resolve (env_types env) t) v)))
     | _ =>
       false)
   | (Ty.SigmaType ps to) =>
@@ -7761,7 +7786,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && ((qa (Question.function_terminates P env v from_)) && (admitted O P (O.resolve (env_types env) t) v)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (qa (Question.function_has_type P env v from_ to))) && (((qa (Question.function_terminates P env v from_)) && (qa (Question.congruent P v))) && (admitted O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -7797,7 +7822,7 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && ((qa (Question.pi_terminates P env v ps)) && (admitted O P (O.resolve (env_types env) t) v)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (qa (Question.pi_has_type P env v ps to))) && (((qa (Question.pi_terminates P env v ps)) && (qa (Question.congruent P v))) && (admitted O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -7826,6 +7851,12 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
       true
     | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
       (decide (∀ (vs : List Value), ((!(qa (Question.params_have_types P env vs ps))) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply_with O qa P true fuel f vs) = (Result.Ok r))) = true))) = true)))
+  | Question.congruent P f =>
+    (match f with
+    | (Value.ClosureV params _ cenv) =>
+      (decide (∀ (vs : List Value) (ws : List Value), ((!(((qa (Question.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params))))) && (qa (Question.have_types P (Env.Env List.nil List.nil) ws (erase_all (O.resolve_all (env_types cenv) (param_types params)))))) && (all_ext_equal_with O qa P vs ws))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply_with O qa P true fuel f vs) = (Result.Ok x)))) && (!(decide ((apply_with O qa P true fuel f ws) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply_with O qa P true fuel f vs) = (Result.Ok x))) && (decide ((apply_with O qa P true fuel f ws) = (Result.Ok y)))) && (equal_results_with O qa P x y)) = true)))) = true))
+    | _ =>
+      false)
   | Question.sigma_has_type P env vs ps to =>
     (match ps with
     | List.nil =>
@@ -8028,6 +8059,7 @@ def Oracle.withAnswers (O : Oracle) (qa : Question → Bool) : Oracle :=
     pi_has_type := fun P env f ps to => qa (Question.pi_has_type P env f ps to),
     function_terminates := fun P env f from_ => qa (Question.function_terminates P env f from_),
     pi_terminates := fun P env f ps => qa (Question.pi_terminates P env f ps),
+    congruent := fun P f => qa (Question.congruent P f),
     sigma_has_type := fun P env vs ps to => qa (Question.sigma_has_type P env vs ps to),
     have_types := fun P env vs ts => qa (Question.have_types P env vs ts),
     params_have_types := fun P env vs ps => qa (Question.params_have_types P env vs ps),
@@ -8422,7 +8454,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.FunctionType from_ to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && ((O.function_terminates P env v from_) && (admitted O P (O.resolve (env_types env) t) v)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_all (O.resolve_all (env_types env) from_)))) && (O.function_has_type P env v from_ to)) && (((O.function_terminates P env v from_) && (O.congruent P v)) && (admitted O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.ADTType s args) =>
@@ -8458,7 +8490,7 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
     | (Ty.PiType ps to) =>
       (match v with
       | (Value.ClosureV params _ cenv) =>
-        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && ((O.pi_terminates P env v ps) && (admitted O P (O.resolve (env_types env) t) v)))
+        (((decide ((erase_all (O.resolve_all (env_types cenv) (param_types params))) = (erase_params (O.resolve_params (env_types env) ps)))) && (O.pi_has_type P env v ps to)) && (((O.pi_terminates P env v ps) && (O.congruent P v)) && (admitted O P (O.resolve (env_types env) t) v)))
       | _ =>
         false)
     | (Ty.SigmaType ps to) =>
@@ -8493,6 +8525,13 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
       true
     | (Program.Program _ _ _ _ _ FunctionTypes.TotalFunctions) =>
       (decide (∀ (vs : List Value), ((!(O.params_have_types P env vs ps)) || (decide (∃ (fuel : Int) (r : Value), (decide ((apply O P true fuel f vs) = (Result.Ok r))) = true))) = true)))
+    )
+  congruent : ∀ (P : Program) (f : Value), W (Question.congruent P f) → O.congruent P f = (
+    (match f with
+    | (Value.ClosureV params _ cenv) =>
+      (decide (∀ (vs : List Value) (ws : List Value), ((!(((O.have_types P (Env.Env List.nil List.nil) vs (erase_all (O.resolve_all (env_types cenv) (param_types params)))) && (O.have_types P (Env.Env List.nil List.nil) ws (erase_all (O.resolve_all (env_types cenv) (param_types params))))) && (all_ext_equal O P vs ws))) || ((decide (∀ (fuel : Int) (x : Value), ((!(decide ((apply O P true fuel f vs) = (Result.Ok x)))) && (!(decide ((apply O P true fuel f ws) = (Result.Ok x))))) = true)) || (decide (∃ (fuel : Int) (x : Value) (y : Value), (((decide ((apply O P true fuel f vs) = (Result.Ok x))) && (decide ((apply O P true fuel f ws) = (Result.Ok y)))) && (equal_results O P x y)) = true)))) = true))
+    | _ =>
+      false)
     )
   sigma_has_type : ∀ (P : Program) (env : Env) (vs : List Value) (ps : List Param) (to : Ty), W (Question.sigma_has_type P env vs ps to) → O.sigma_has_type P env vs ps to = (
     (match ps with

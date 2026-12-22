@@ -729,6 +729,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
       rw [closure_params (ta := env_types (.Env cta vars)) (tb := env_types (.Env ctb vars2)) hO hj, e1,
         qe_eq hqa (.function_has_type hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, hG0⟩),
         qe_eq hqa (.function_terminates hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
+        qe_eq hqa (.congruent (P := P) hv'),
         admitted_erase eT, admitted_equiv hO hR hj hv']
   case PiType.PiType ps1 a ps2 b =>
     obtain ⟨h1, -⟩ := G.join_iff.1 hG
@@ -745,6 +746,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
       rw [closure_params (ta := env_types (.Env cta vars)) (tb := env_types (.Env ctb vars2)) hO hj, e1,
         qe_eq hqa (.pi_has_type hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, hG0⟩),
         qe_eq hqa (.pi_terminates hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
+        qe_eq hqa (.congruent (P := P) hv'),
         admitted_erase eT, admitted_equiv hO hR hj hv']
   case SigmaType.SigmaType ps1 a ps2 b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
@@ -1091,6 +1093,48 @@ theorem rhs_pi_terminates {P : Program} {e1 e2 : Env} {f g : Value} {ps qs : Lis
     refine forall_congr' fun vs => ?_
     rw [qe_eq hqa (.params_have_types (values_refl' vs) h)]
     exact or_congr Iff.rfl (ok_some_iff fun n => apply_rr' hR hqa hf (values_refl' vs) n)
+
+omit hR in
+/-- Results are equal alike to equivalent results. -/
+theorem equal_results_ev {P : Program} {x x' y y' : Value} (hx : EV x x') (hy : EV y y') :
+    equal_results_with O qa P x y = equal_results_with O qa P x' y' := by
+  cases x with
+  | PropV t e =>
+    obtain ⟨u, e', rfl⟩ := ev_prop_right hx
+    cases y with
+    | PropV t2 e2 =>
+      obtain ⟨u2, e2', rfl⟩ := ev_prop_right hy
+      simp only [equal_results_with]
+      rw [value_holds_ev hqa hx, value_holds_ev hqa hy, value_fails_ev hqa hx,
+        value_fails_ev hqa hy]
+    | _ =>
+      cases y' with
+      | PropV u2 e2 => obtain ⟨t2, e2', he⟩ := ev_prop_left hy; cases he
+      | _ => rfl
+  | _ =>
+    cases x' with
+    | PropV u e => obtain ⟨t, e', he⟩ := ev_prop_left hx; cases he
+    | _ => simp only [equal_results_with]; exact qe_eq hqa (.ext_equal hx hy)
+
+theorem rhs_congruent (hO : O.SoundRest) {P : Program} {f g : Value} (hf : EV f g) :
+    O.rhsWith qa (.congruent P f) = O.rhsWith qa (.congruent P g) := by
+  apply eqv_elim _ _ hf <;> intros <;> (try rfl)
+  case closure ps1 b1 cta vars ps2 b2 ctb vars2 pairs hj hc =>
+    have hfa := ev_closure hj hc
+    have ec : erase_all (O.resolve_all (env_types (.Env cta vars)) (param_types ps1)) =
+        erase_all (O.resolve_all (env_types (.Env ctb vars2)) (param_types ps2)) :=
+      closure_params hO hj
+    simp only [Oracle.rhsWith, decide_eq_decide]
+    refine forall_congr' fun vs => forall_congr' fun ws => ?_
+    rw [ec]
+    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, Bool.and_eq_true,
+      decide_eq_false_iff_not]
+    refine or_congr Iff.rfl (or_congr ?_ ?_)
+    · exact none2_iff (fun n => apply_rr' hR hqa hfa (values_refl' vs) n)
+        (fun n => apply_rr' hR hqa hfa (values_refl' ws) n)
+    · exact ok2_exists_iff (fun n => apply_rr' hR hqa hfa (values_refl' vs) n)
+        (fun n => apply_rr' hR hqa hfa (values_refl' ws) n) fun x x' y y' hx hy => by
+          rw [equal_results_ev hqa hx hy]
 
 /-! ## Propositions -/
 
@@ -1511,6 +1555,7 @@ theorem rhs_qe (hO : O.SoundRest) (hR : O.Respects) {q q' : Question} {qa : Ques
   | pi_has_type hf he => exact rhs_pi_has_type hR hqa hO hf he
   | function_terminates hf he => exact rhs_function_terminates hR hqa hf he
   | pi_terminates hf he => exact rhs_pi_terminates hR hqa hf he
+  | congruent hf => exact rhs_congruent hR hqa hO hf
   | sigma_has_type hv he => exact rhs_sigma_has_type hqa hv he
   | have_types hv he => exact rhs_have_types hqa hv he
   | params_have_types hv he => exact rhs_params_have_types hqa hv he
