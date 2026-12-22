@@ -334,6 +334,23 @@ too.
 merges of maps and assumptions of propositions, which have no encoding with `cl = true`, and types
 that mention the datatype of the encoder.
 
+### An encoding of every value that checks ([`ClosureEncodes.lean`](../Inox/ClosureEncodes.lean), [`ValueEncodes.lean`](../Inox/ValueEncodes.lean))
+
+A closure that `has_type` admits at a type of functions is admissible, so it checks
+(`value_checks`): its body type checks in the context of the types of the values that it captures
+(`value_type`, `captured_ctx`), and each of these values checks in turn. `closure_rel` and
+`closure_value_rel` relate such a closure by `Rel`, at the kind of its type, to the closure with the
+encoded parameters, what `enc` makes of its body and encodings of its captured values.
+`value_rel` gives every value that checks an encoding, by induction on the value: closures as
+above, bags the encodings of their entries, and the other values component by component.
+`admitted_rel` is the same for a value admitted at a type.
+
+**What it assumes** (`Ann`), beyond `value_checks`: the types that sets, maps and datatypes carry
+don't mix bags with the datatypes of the encoder; the type that a bag carries is that of its
+elements in `T0`, and its entries are canonical; the bodies of closures have no gaps, in a
+signature that fits the program (`Fit`) and type bindings that relate (`TysAt`); and propositions,
+the values of quantifiers, relate. Values of type parameters relate to themselves at their kinds.
+
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
 `Input.lean` reads the definitions and the constraints of a certificate's input
