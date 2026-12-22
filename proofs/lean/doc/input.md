@@ -1476,12 +1476,16 @@ its parts (`buildClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
-positive integers is `(typing.T 1)`. A set of integers, Booleans, bit-vectors or
-strings is of a type of sets where it is empty, or where the element that Logos chooses of it
+positive integers is `(typing.T 1)`. A set of elements of any type is of a type of sets
+where it is empty, or where the element that Logos chooses of it
 is of the type of the elements and the others are a typed set, and a set of one element and a union
 are where their parts are (`setAlts`, `setElems_typed`,
-[`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). Sets of values of datatypes, of
-sets and of reals have no such clauses.
+[`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). The semantics asks that the
+elements without functions are distinct, which it finds by their normal forms (`eqC2_typed`,
+[`TypedTerms/Compared.lean`](../Inox/TypedTerms/Compared.lean)): elements whose type reaches a bag,
+or a datatype with an equality of its own, have no such clauses. Where the elements are not
+primitive, a typing symbol says that a set is typed only as a premise of typings that need no
+value of the type of the query (`setSymKind`).
 
 ### Quantifiers that are false
 
