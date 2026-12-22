@@ -10,6 +10,16 @@ invariant is first-order (`FirstOrder`), and the values of the sort may hold any
 build and apply functions (`Clean`), and the check only accepts the sort where its values hold no
 function, as `Decls.inv` asks. A function that these values hold may assume propositions, so that
 the results of an invariant that applies it may hang on them.
+
+Limits:
+
+- where a representation holds a function, all the invariants of the program have to be first-order
+  (`exists_exact_reps`), and the laws of the equivalences on `AnyRep` are a hypothesis: they are not
+  derived from those that Stainless proves;
+- so are they where an invariant or a refinement of the sorts of data has a proposition as its
+  result, as those of quantifiers (`anyRep_iff` asks for Boolean results);
+- an invariant that builds or applies functions is only accepted on values that hold none;
+- `anyRep_iff` refuses fields of dependent tuple types.
 -/
 
 namespace Inox.Quotient
