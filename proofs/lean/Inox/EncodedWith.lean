@@ -631,7 +631,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         split at hv
         · next same hsame =>
           cases hv
-          obtain ⟨n3, bd3, e3⟩ := rel_value_eq hB hc _ _ _ _ _ hR1 hR2 hsame
+          obtain ⟨n3, bd3, e3⟩ := rel_value_eq hB.toBaseCore hc _ _ _ _ _ hR1 hR2 hsame
           exact ⟨_, max (max n1 n2) n3, fun hu => by have := bd3 (hn hu); bnd hu, .bool _,
             fun f hf => by
               simp only [eval_with, e1 f (by omega), e2 f (by omega), e3 f (by omega)]⟩
@@ -999,7 +999,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     replace iha := (iha hu)
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    have hr1 := (poly_tys hB hT hts).1
+    have hr1 := (poly_tys hB.toBaseCore hT hts).1
     simp only [eval_with] at hv
     split at hv
     · next vs hvs =>
@@ -1105,7 +1105,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     replace iha := (iha hu)
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
-    obtain ⟨_, hrS, hrP⟩ := poly_tys hB hT hts
+    obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hT hts
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_invW hIS hrS hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
       iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval_with, hvs])
@@ -1148,7 +1148,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         split at hv
         · next zs hzs =>
           cases hv
-          obtain ⟨zs', hz, n3, bd3, e3⟩ := insert_all_up hO (rel_value_eq hB hc) (rel_closure hB _) hys hxs hzs
+          obtain ⟨zs', hz, n3, bd3, e3⟩ := insert_all_up hO (rel_value_eq hB.toBaseCore hc) (rel_closure hB.toBaseCore _) hys hxs hzs
           exact ⟨_, max (max n1 n2) n3, fun hu => by have := bd3 (hn hu); bnd hu,
             rel_set hz ht, fun f hf => by
               simp only [eval_with, eval_set_with, e1 f (by omega), e2 f (by omega), set_elems, e3 f (by omega),
@@ -1181,7 +1181,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         split at hv
         · next zs hzs =>
           cases hv
-          obtain ⟨zs', hz, n3, bd3, e3⟩ := filter_up hO (rel_value_eq hB hc) hys true hxs hzs
+          obtain ⟨zs', hz, n3, bd3, e3⟩ := filter_up hO (rel_value_eq hB.toBaseCore hc) hys true hxs hzs
           exact ⟨_, max (max n1 n2) n3, fun hu => by have := bd3 (hn hu); bnd hu,
             rel_set hz ht, fun f hf => by
               simp only [eval_with, eval_set_with, e1 f (by omega), e2 f (by omega), set_elems, e3 f (by omega),
@@ -1214,7 +1214,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         split at hv
         · next b hsb =>
           cases hv
-          obtain ⟨n3, bd3, e3⟩ := subset_up hO (rel_value_eq hB hc) hys hxs hsb
+          obtain ⟨n3, bd3, e3⟩ := subset_up hO (rel_value_eq hB.toBaseCore hc) hys hxs hsb
           exact ⟨_, max (max n1 n2) n3, fun hu => by have := bd3 (hn hu); bnd hu, .bool b, fun f hf => by
             simp only [eval_with, eval_set_with, e1 f (by omega), e2 f (by omega), set_elems, e3 f (by omega)]⟩
         · cases hv
@@ -1245,7 +1245,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         split at hv
         · next zs hzs =>
           cases hv
-          obtain ⟨zs', hz, n3, bd3, e3⟩ := filter_up hO (rel_value_eq hB hc) hys false hxs hzs
+          obtain ⟨zs', hz, n3, bd3, e3⟩ := filter_up hO (rel_value_eq hB.toBaseCore hc) hys false hxs hzs
           exact ⟨_, max (max n1 n2) n3, fun hu => by have := bd3 (hn hu); bnd hu,
             rel_set hz ht, fun f hf => by
               simp only [eval_with, eval_set_with, e1 f (by omega), e2 f (by omega), set_elems, e3 f (by omega),
@@ -1431,7 +1431,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         obtain ⟨kt, kt', vt, vt', xs, xs', d, d', hs1, rfl, hxs, hd, hkt, hvt⟩ := rel_map_inv hR1
         cases hs1
         simp only [] at hv
-        obtain ⟨w', hw, n3, bd3, e3⟩ := map_get_up hO (rel_value_eq hB hc) hR2 hd hxs hv
+        obtain ⟨w', hw, n3, bd3, e3⟩ := map_get_up hO (rel_value_eq hB.toBaseCore hc) hR2 hd hxs hv
         exact ⟨w', max (max n1 n2) n3, fun hu => by have := bd3 (hn hu); bnd hu, hw, fun f hf => by
           simp only [eval_with, e1 f (by omega), e2 f (by omega), e3 f (by omega)]⟩
       · cases hv
@@ -1461,7 +1461,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
           · next ys hys =>
             cases hv
             obtain ⟨ys', hy, n4, bd4, e4⟩ :=
-              map_put_up (rel_value_eq (fuel := fuel) hB hc) hR2 hR3 hxs hys
+              map_put_up (rel_value_eq (fuel := fuel) hB.toBaseCore hc) hR2 hR3 hxs hys
             exact ⟨_, max (max (max n1 n2) n3) n4, fun hu => by have := bd4 (hn hu); bnd hu,
               rel_map hy hd hkt hvt, fun f hf => by
                 simp only [eval_with, e1 f (by omega), e2 f (by omega), e3 f (by omega),
@@ -1499,7 +1499,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         split at hv
         · next zs hzs =>
           cases hv
-          obtain ⟨zs', hz, n3, bd3, e3⟩ := insert_up hO (rel_value_eq hB hc) (rel_closure hB _) hR2 hxs hzs
+          obtain ⟨zs', hz, n3, bd3, e3⟩ := insert_up hO (rel_value_eq hB.toBaseCore hc) (rel_closure hB.toBaseCore _) hR2 hxs hzs
           exact ⟨_, max (max n1 n2) n3, fun hu => by have := bd3 (hn hu); bnd hu,
             rel_set hz ht, fun f hf => by
               simp only [eval_with, eval_set_with, e1 f (by omega), e2 f (by omega), set_elems, e3 f (by omega),
@@ -1529,7 +1529,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         split at hv
         · next b hb =>
           cases hv
-          obtain ⟨n3, bd3, e3⟩ := contains_up hO (rel_value_eq hB hc) hR2 hxs hb
+          obtain ⟨n3, bd3, e3⟩ := contains_up hO (rel_value_eq hB.toBaseCore hc) hR2 hxs hb
           exact ⟨_, max (max n1 n2) n3, fun hu => by have := bd3 (hn hu); bnd hu, .bool b, fun f hf => by
             simp only [eval_with, eval_set_with, e1 f (by omega), e2 f (by omega), set_elems, e3 f (by omega)]⟩
         · cases hv
@@ -2087,7 +2087,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
   | @callPoly Γ u f is tps ks k es es' hf hts hnb hu0 ha iha =>
     intro hu env env' hT hΓ fuel hfn v' hv'
     obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    have hr1 := (poly_tys hB hT hts).1
+    have hr1 := (poly_tys hB.toBaseCore hT hts).1
     simp only [eval_with] at hv'
     split at hv'
     · next vs' hvs' =>
@@ -2171,7 +2171,7 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
   | @uninterp Γ u is f tps ks k es es' hf hts _ hu0 ha iha =>
     intro hu env env' hT hΓ fuel hfn v' hv'
     obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
-    obtain ⟨_, hrS, hrP⟩ := poly_tys hB hT hts
+    obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hT hts
     obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_invW hIP hrP hv'
     obtain ⟨t, et⟩ := (iha hu) env env' hT hΓ fuel hfn _ (tuple_of_listW hvs')
     have hR := fwd_relW hB hF hQ ha hu hT hΓ et (tuple_of_listW hvs')

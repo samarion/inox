@@ -375,7 +375,7 @@ theorem rel_value_eq_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {k : 
 
 theorem rel_closure_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (k : Kind) :
     SameClosure fun v' v => Rel O P N R E T0 Ko S k v v' :=
-  fun v' v h => (rel_closure hB k v v' h).symm
+  fun v' v h => (rel_closure hB.toBaseCore k v v' h).symm
 
 /-- What the encoder makes of a term is a proposition where the term is. -/
 theorem encodes_propForm {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
@@ -980,7 +980,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
     obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    have hr1 := (poly_tys hB hT hts).1
+    have hr1 := (poly_tys hB.toBaseCore hT hts).1
     simp only [fevalA] at hv'
     split at hv'
     · next vs' hvs' =>
@@ -1069,7 +1069,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
     obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
-    obtain ⟨_, hrS, hrP⟩ := poly_tys hB hT hts
+    obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hT hts
     obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_inv hIP hrP hv'
     obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
     have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
