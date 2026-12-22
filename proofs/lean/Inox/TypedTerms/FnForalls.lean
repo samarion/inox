@@ -46,7 +46,7 @@ def paramsK (fk : GFK) : List (Id × SK) → List Param → Bool
 input has. -/
 def argParams (i : Nat) : List Ty → List Param
   | [] => []
-  | T :: Ts => .Param ("$arg" ++ toString i) T :: argParams (i + 1) Ts
+  | T :: Ts => .Param ("$par" ++ toString i) T :: argParams (i + 1) Ts
 
 /-- The kinds of the parameters `ps` and of the result `U` of a type of function values of integers
 and Booleans, refined or not. -/
@@ -55,20 +55,61 @@ def refinedKinds (ps : List Param) (U : Ty) : Option (List SK × SK) :=
   | some ks, some k => some (ks, k)
   | _, _ => none
 
+/-- The name of the argument `i` in the propositions of `refinedNegs`, one that no expression of the
+input has. -/
+def argName (i : Nat) : Id := "$arg" ++ toString i
+
+/-- The names of `n` arguments from `i`. -/
+def argNames : Nat → Nat → List Id
+  | _, 0 => []
+  | i, n + 1 => argName i :: argNames (i + 1) n
+
+/-- The expression with the names `ρ`, the last bound one first, in place. -/
+def substVars : List (Id × Id) → Expr → Option Expr
+  | [], e => some e
+  | (x, x') :: ρ, e => (Inox.Simplified.subst x (.Variable x') 1000 e).bind (substVars ρ)
+
+/-- The predicates of the refinements of the type `T` of the value of the variable `x'`, of the kind
+`k`, over the names `ρ`. -/
+def predsAt (fk : GFK) (avoid : List Id) (ρ : List (Id × Id)) (Γ : List (Id × SK)) (x' : Id) (k : SK)
+    (T : Ty) : Option (List Expr) :=
+  (resPreds T).mapM fun (z, p) =>
+    if avoid.all (fun a => !(fvE p).contains a) && tkBool fk ((z, k) :: Γ) p then
+      substVars ((z, x') :: ρ) p
+    else none
+
+/-- The predicates of the refinements of the types of the parameters, of the arguments from `i`, with
+the names of the arguments for the parameters and with the kinds of these. -/
+def domPreds (fk : GFK) (avoid : List Id) : List (Id × Id) → List (Id × SK) → Nat → List Param →
+    Option (List Expr × List (Id × Id) × List (Id × SK))
+  | ρ, Γ, _, [] => some ([], ρ, Γ)
+  | ρ, Γ, i, .Param x T :: ps =>
+    match skB T with
+    | none => none
+    | some k => match predsAt fk avoid ρ Γ (argName i) k T with
+      | none => none
+      | some ds => if avoid.contains x then none else
+        (domPreds fk avoid ((x, argName i) :: ρ) ((x, k) :: Γ) (i + 1) ps).map fun r => (ds ++ r.1, r.2)
+
 /-- Propositions of which one holds, unless the function value of `y` is of the type of those of the
-parameters `ps` and of the result `U`, of the kinds `ks` and `k`. -/
+parameters `ps` and of the result `U`, of the kinds `ks` and `k`: the negation, for each predicate of
+the result, that it holds of the application of `y` to all arguments of which the predicates of the
+parameters hold. -/
 def refinedNegs (fk : GFK) (tenv : List TypeBinding) (Γ : List (Id × SK)) (y : Id) (ps : List Param)
     (U : Ty) (ks : List SK) (k : SK) : Option (List Expr) :=
-  let xs := param_ids ps
+  let xs := argNames 0 ks.length
   let as := xs.map Expr.Variable
-  if decide xs.Nodup && !xs.contains y && !(fvT (.PiType ps .IntegerType)).contains y &&
-      paramsK fk Γ ps && (tkL false fk (xs.zip ks) as).any (fun r => decide (r.1 = ks)) &&
+  let avoid := "$res" :: y :: xs
+  if decide avoid.Nodup && decide (param_ids ps).Nodup &&
+      !(fvT (.PiType ps .IntegerType)).contains y && paramsK fk Γ ps &&
+      (tkL false fk (xs.zip ks) as).any (fun r => decide (r.1 = ks)) &&
       decide (appK tenv (.FunctionType (ks.map skTy) (skTy k)) ks = some k) then
-    (resPreds U).mapM fun (x, p) =>
-      if !(fvE p).contains y && tkBool fk ((x, k) :: (xs.zip ks ++ Γ)) p then
-        (Inox.Simplified.subst x (.Application (.Variable y) as) 1000 p).map fun b =>
-          .PropNot (.Forall ps b)
-      else none
+    match domPreds fk avoid [] (("$res", k) :: (xs.zip ks ++ Γ)) 0 ps with
+    | none => none
+    | some (ds, ρ, Γ') => (predsAt fk avoid ρ Γ' "$res" k U).bind fun qs => qs.mapM fun q =>
+      (Inox.Simplified.subst "$res" (.Application (.Variable y) as) 1000
+        (ds.foldr Expr.Implies q)).map fun b =>
+          .PropNot (.Forall ((xs.zip ks).map fun (x, k) => .Param x (skTy k)) b)
   else none
 
 section Sound
@@ -258,6 +299,181 @@ theorem params_agree {tenv : List TypeBinding} {v1 v2 : List Binding} {vs : List
       simp only [occurs_free_type, hz, Bool.true_or])))
   simpa only [Oracle.answer] using this
 
+theorem mapM_mem' {α β : Type} {g : α → Option β} : ∀ {l : List α} {l' : List β},
+    l.mapM g = some l' → ∀ b ∈ l', ∃ a ∈ l, g a = some b
+  | [], _, h, b, hb => by
+    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h; subst h; cases hb
+  | x :: l, _, h, b, hb => by
+    simp only [List.mapM_cons, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.some.injEq] at h
+    obtain ⟨c, hc, l', hl, rfl⟩ := h
+    rcases List.mem_cons.mp hb with rfl | hb
+    · exact ⟨x, .head _, hc⟩
+    · obtain ⟨a, ha, h⟩ := mapM_mem' hl b hb
+      exact ⟨a, .tail _ ha, h⟩
+
+/-- An expression has in `Es` the value of the expression with the names `ρ` in place in `B`. -/
+def SubEv (O : Oracle) (P : Program) (tenv : List TypeBinding) (B : List Binding)
+    (ρ : List (Id × Id)) (Es : List Binding) : Prop :=
+  ∀ e e' v, substVars ρ e = some e' → Evs O P (.Env tenv Es) e v → Evs O P (.Env tenv B) e' v
+
+theorem SubEv.cons {O : Oracle} {P : Program} {tenv : List TypeBinding} {B : List Binding}
+    {ρ : List (Id × Id)} {Es : List Binding} (h : SubEv O P tenv B ρ Es) {z x' : Id} {v : Value}
+    (hx : lookup_var Es x' = .Ok v) : SubEv O P tenv B ((z, x') :: ρ) (.Binding z v :: Es) := by
+  intro e e' w he ⟨n, hw⟩
+  obtain ⟨e1, h1, h2⟩ := Option.bind_eq_some_iff.mp he
+  refine h e1 e' w h2 ⟨n, ?_⟩
+  rw [← Inox.Simplified.subst_eval (env := .Env tenv Es) (vw := v)
+    (by rw [fevalA]; simp only [env_vars, hx]) 1000 e e1 h1]
+  exact hw
+
+/-- The predicates of `predsAt` have the values that the predicates of the type have. -/
+theorem predsAt_ok {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {fk : GFK}
+    (hfk : fkOk false P fk = true) {tenv : List TypeBinding} {avoid : List Id}
+    {ρ : List (Id × Id)} {Γ : List (Id × SK)} {Eb Es B : List Binding} {x' : Id} {k : SK} {T : Ty}
+    {v : Value} (hag : ∀ z, z ∉ avoid → lookup_var Eb z = lookup_var Es z)
+    (hE : EnvK Γ (.Env tenv Es)) (hs : SubEv O P tenv B ρ Es) (hx : lookup_var Es x' = .Ok v)
+    (hv : k.has v) {ds : List Expr} (h : predsAt fk avoid ρ Γ x' k T = some ds) :
+    (∀ q ∈ resPreds T, ∃ d ∈ ds, ∃ b, Evs O P (.Env tenv B) d (.BoolV b) ∧
+      O.holds P (.Env tenv (.Binding q.1 v :: Eb)) q.2 = b) ∧
+    ∀ d ∈ ds, ∃ q ∈ resPreds T, ∃ b, Evs O P (.Env tenv B) d (.BoolV b) ∧
+      O.holds P (.Env tenv (.Binding q.1 v :: Eb)) q.2 = b := by
+  have key : ∀ q ∈ resPreds T, ∀ d, (if avoid.all (fun a => !(fvE q.2).contains a) &&
+      tkBool fk ((q.1, k) :: Γ) q.2 then substVars ((q.1, x') :: ρ) q.2 else none) = some d →
+      ∃ b, Evs O P (.Env tenv B) d (.BoolV b) ∧
+        O.holds P (.Env tenv (.Binding q.1 v :: Eb)) q.2 = b := by
+    intro ⟨z, p⟩ _ d hd
+    split at hd
+    swap
+    · cases hd
+    next hc =>
+    simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true', List.contains_eq_mem,
+      decide_eq_false_iff_not] at hc
+    obtain ⟨b, n, hb⟩ := tkBool_ev hO hfk (envK_bind (x := z) hE hv) hc.2
+    refine ⟨b, hs.cons hx p d _ hd ⟨n, hb⟩, holds_of_feval hO hTW (fuel := n) (Eq.trans ?_ hb)⟩
+    refine Inox.FLocal.feval_local (fun w hw => ?_) n
+    rw [lookup_var, lookup_var]
+    split
+    · rfl
+    · exact hag w fun hm => hc.1 w hm (fvE_sound p hw)
+  refine ⟨fun q hq => ?_, fun d hd => ?_⟩
+  · obtain ⟨d, hd, he⟩ := mapM_mem h q hq
+    exact ⟨d, hd, key q hq d he⟩
+  · obtain ⟨q, hq, he⟩ := mapM_mem' h d hd
+    exact ⟨q, hq, key q hq d he⟩
+
+/-- The predicates of the parameters hold of arguments of their types, where the parameters have the
+values of the arguments. -/
+theorem domPreds_ok {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {fk : GFK}
+    (hfk : fkOk false P fk = true) {tenv : List TypeBinding} {avoid : List Id} {B : List Binding} :
+    ∀ {ps : List Param} {vs : List Value} {i : Nat} {ρ : List (Id × Id)} {Γ : List (Id × SK)}
+      {Eb Es : List Binding}, (∀ z, z ∉ avoid → lookup_var Eb z = lookup_var Es z) →
+      (∀ z ∈ avoid, lookup_var Es z = lookup_var B z) →
+      EnvK Γ (.Env tenv Es) → SubEv O P tenv B ρ Es →
+      List.Forall₂ (fun x v => x ∈ avoid ∧ lookup_var B x = .Ok v) (argNames i ps.length) vs →
+      ParamsTyped O P (.Env tenv Eb) vs ps →
+      ∀ {ds ρ' Γ'}, domPreds fk avoid ρ Γ i ps = some (ds, ρ', Γ') →
+        (∀ d ∈ ds, Evs O P (.Env tenv B) d (.BoolV true)) ∧
+        (∀ z, z ∉ avoid → lookup_var (bindArgs ps vs Eb) z = lookup_var (bindArgs ps vs Es) z) ∧
+        (∀ z ∈ avoid, lookup_var (bindArgs ps vs Es) z = lookup_var B z) ∧
+        EnvK Γ' (.Env tenv (bindArgs ps vs Es)) ∧ SubEv O P tenv B ρ' (bindArgs ps vs Es)
+  | [], [], _, _, _, _, _, hag, hav, hE, hs, _, _, _, _, _, h => by
+    simp only [domPreds, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    exact ⟨fun _ h => absurd h List.not_mem_nil, hag, hav, hE, hs⟩
+  | .Param x T :: ps, v :: vs, i, ρ, Γ, Eb, Es, hag, hav, hE, hs, .cons hx hxs, hv, ds, ρ', Γ', h => by
+    simp only [domPreds] at h
+    split at h
+    · cases h
+    next k hk =>
+    split at h
+    · cases h
+    next ds1 hds =>
+    split at h
+    · cases h
+    next hxa =>
+    simp only [List.contains_eq_mem, decide_eq_true_eq] at hxa
+    obtain ⟨⟨ds2, ρ2, Γ2⟩, h2, he⟩ := Option.map_eq_some_iff.mp h
+    simp only [Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl, rfl⟩ := he
+    have hkv := has_of_skTy hO hTW (has_type_skB hO hTW hk hv.1 (.Env tenv Eb))
+    have hx1 : lookup_var Es (argName i) = .Ok v := (hav _ hx.1).trans hx.2
+    have hT := ((has_type_resPreds hO hTW hk).mp hv.1).2
+    obtain ⟨-, hd1⟩ := predsAt_ok hO hTW hfk hag hE hs hx1 hkv hds
+    have ih := domPreds_ok hO hTW hfk (ps := ps) (vs := vs) (Eb := .Binding x v :: Eb)
+      (Es := .Binding x v :: Es)
+      (fun z hz => by
+        rw [lookup_var, lookup_var]
+        split
+        · rfl
+        · exact hag z hz)
+      (fun z hz => by
+        have : z ≠ x := fun he => hxa (he ▸ hz)
+        rw [lookup_var, dite_eq_right this]
+        exact hav z hz)
+      (envK_bind (env := .Env tenv Es) hE hkv) (hs.cons hx1) hxs hv.2 h2
+    refine ⟨fun d hd => ?_, ih.2⟩
+    rcases List.mem_append.mp hd with hd | hd
+    · obtain ⟨q, hq, b, hev, hb⟩ := hd1 d hd
+      have := hT q hq
+      simp only [env_bind] at this
+      rw [this] at hb
+      subst hb
+      exact hev
+    · exact ih.1 d hd
+
+theorem implies_false {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} {q : Expr}
+    (hq : Evs O P env q (.BoolV false)) : ∀ {ds : List Expr},
+      (∀ d ∈ ds, Evs O P env d (.BoolV true)) →
+        Evs O P env (ds.foldr Expr.Implies q) (.BoolV false)
+  | [], _ => hq
+  | d :: ds, h => by
+    obtain ⟨n, hn⟩ := h d (.head _)
+    obtain ⟨m, hm⟩ := implies_false hO hq (ds := ds) fun d hd => h d (.tail _ hd)
+    refine ⟨max n m, ?_⟩
+    rw [List.foldr_cons, fevalA, feval_boolA, evs_mono hO (Int.le_max_left n m) hn]
+    simp only [dite_true, feval_boolA, evs_mono hO (Int.le_max_right n m) hm]
+
+theorem hasL_of_skTys {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env} :
+    ∀ {ks : List SK} {vs : List Value},
+      List.Forall₂ (fun v T => O.has_type P env v T = true) vs (ks.map skTy) → SK.hasL ks vs
+  | [], _, h => by cases h; trivial
+  | _ :: _, _, h => by
+    cases h with
+    | cons h hs => exact ⟨has_of_skTy hO hTW h, hasL_of_skTys hO hTW hs⟩
+
+theorem argNames_len : ∀ i n, (argNames i n).length = n
+  | _, 0 => rfl
+  | i, n + 1 => by rw [argNames, List.length_cons, argNames_len]
+
+theorem forall₂_mem_and {S : Id → Prop} {R : Id → Value → Prop} : ∀ {xs : List Id} {vs : List Value},
+    (∀ x ∈ xs, S x) → List.Forall₂ R xs vs → List.Forall₂ (fun x v => S x ∧ R x v) xs vs
+  | _, _, _, .nil => .nil
+  | _, _, hS, .cons h hs =>
+    .cons ⟨hS _ (.head _), h⟩ (forall₂_mem_and (fun x hx => hS x (.tail _ hx)) hs)
+
+/-- Integers and Booleans are of parameters of these types. -/
+theorem skParams_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+    ∀ {xs : List Id} {ks : List SK} {vs : List Value} {env : Env}, xs.length = ks.length →
+      SK.hasL ks vs →
+        ParamsTyped O P env vs ((xs.zip ks).map fun (x, k) => .Param x (skTy k))
+  | [], [], [], _, _, _ => trivial
+  | x :: xs, k :: ks, v :: vs, env, hl, ⟨hv, hvs⟩ => by
+    refine ⟨?_, skParams_typed hO hTW (by simpa using hl) hvs⟩
+    cases k <;> obtain ⟨_, rfl⟩ := hv
+    · exact (has_type_prim hO hTW (.inl rfl)).mpr rfl
+    · exact (has_type_prim hO hTW (.inr (.inl rfl))).mpr rfl
+  | [], _ :: _, _, _, hl, _ | _ :: _, [], _, _, hl, _ => by simp at hl
+  | [], [], _ :: _, _, _, h => h.elim
+  | _ :: _, _ :: _, [], _, _, h => h.elim
+
+theorem skParams_ids : ∀ {xs : List Id} {ks : List SK}, xs.length = ks.length →
+    param_ids ((xs.zip ks).map fun (x, k) => .Param x (skTy k)) = xs
+  | [], [], _ => rfl
+  | x :: xs, k :: ks, hl => by
+    simp only [List.zip_cons_cons, List.map_cons, param_ids, skParams_ids (xs := xs) (ks := ks) (by simpa using hl)]
+  | [], _ :: _, hl | _ :: _, [], hl => by simp at hl
+
 /-- One of the propositions of `refinedNegs` holds, or the results of the function value at arguments
 of the types of the parameters are of the type of the result. -/
 theorem refinedNegs_ok (hO : O.Sound) (hTW : O.TypingWF P)
@@ -279,11 +495,19 @@ theorem refinedNegs_ok (hO : O.Sound) (hTW : O.TypingWF P)
   swap
   · cases h
   next hc =>
+  split at h
+  · cases h
+  next ds ρ Γ' hds =>
+  obtain ⟨qs, hqs, h⟩ := Option.bind_eq_some_iff.mp h
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.contains_eq_mem,
     decide_eq_false_iff_not, Option.any_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨hn, hy⟩, hyT⟩, hpk⟩, ⟨ks', n⟩, has, hr⟩, hk⟩ := hc
+  obtain ⟨⟨⟨⟨⟨hna, hnp⟩, hyT⟩, hpk⟩, ⟨ks1, n⟩, has, hr⟩, hk⟩ := hc
   simp only at hr
   subst hr
+  generalize hxs : argNames 0 ks1.length = xs at *
+  have hna' := hna
+  simp only [List.nodup_cons, List.mem_cons, not_or] at hna'
+  obtain ⟨⟨hry, hrx⟩, hy, hn⟩ := hna'
   have hag : ∀ z ∈ fvT (.PiType ps .IntegerType),
       lookup_var (.Binding y f :: bs) z = lookup_var bs z := fun z hz => by
     have : z ≠ y := fun he => hyT (he ▸ hz)
@@ -299,72 +523,74 @@ theorem refinedNegs_ok (hO : O.Sound) (hTW : O.TypingWF P)
         hag z (fvT_sound (.PiType ps .IntegerType) (by
           simp only [occurs_free_type, hz, Bool.true_or])))⟩
   refine hcon hw fun vs hvs => ?_
-  have hvs1 := (params_agree hTW (vs := vs) hag).trans hvs
   -- the arguments are integers and Booleans
-  have hkvs : SK.hasL ks' vs := by
-    have := (have_types_iff hO hTW).mp (prims_of_params hO hTW (env' := .Env tenv bs) hks hvs)
-    clear hks has hk hf h hvs hvs1
-    induction ks' generalizing vs with
-    | nil => cases this; trivial
-    | cons k ks ih => cases this with | cons h hs => exact ⟨has_of_skTy hO hTW h, ih _ hs⟩
-  have hlen : (param_ids ps).length = ks'.length := by
+  have hkvs : SK.hasL ks1 vs := hasL_of_skTys hO hTW
+    ((have_types_iff hO hTW).mp (prims_of_params hO hTW (env' := .Env tenv bs) hks hvs))
+  have hlen : xs.length = ks1.length := by rw [← hxs, argNames_len]
+  have hlp : ps.length = ks1.length := by
     have := congrArg List.length hks
-    simpa only [List.length_map, param_types_len, ← Inox.Simplified.param_ids_length] using this
-  obtain ⟨bs', hb, hEk⟩ := envK_bind_all (params := param_ids ps) hkvs hlen
+    simpa only [List.length_map, param_types_len] using this
+  obtain ⟨bs', hb, hEk⟩ := envK_bind_all (params := xs) hkvs hlen
   have hyn : lookup_var (append_env bs' (.Binding y f :: bs)) y = .Ok f := by
     rw [envK_append.lookup_append_not hb hy, lookup_var]; simp
-  have hF1 : EnvK ((param_ids ps).zip ks') (.Env tenv (append_env bs' (.Binding y f :: bs))) := by
+  have hF1 : EnvK (xs.zip ks1) (.Env tenv (append_env bs' (.Binding y f :: bs))) := by
     have h0 : EnvK [] (.Env tenv (.Binding y f :: bs)) := fun _ _ h => by simp at h
     simpa only [List.append_nil] using envK_append hb hlen (hEk tenv) h0
-  obtain ⟨a, hka, hap, hev⟩ := app_params hO hTW htot hHE hfk hf hn hb
-    hF1 hyn has hk
+  obtain ⟨a, hka, hap, m', hev⟩ := app_params hO hTW htot hHE hfk hf hn hb hF1 hyn has hk
   refine ⟨a, hap, fun bs1 hb1 => ?_⟩
-  rw [hb] at hb1
-  cases hb1
-  have hprim : O.has_type P (.Env tenv (append_env bs' bs)) a (skTy k) = true := by
+  -- the environment where the arguments and the result have their names
+  generalize hB : Binding.Binding "$res" a :: append_env bs' (.Binding y f :: bs) = B at *
+  have hBv : ∀ z v, z ≠ "$res" → lookup_var (append_env bs' (.Binding y f :: bs)) z = .Ok v →
+      lookup_var B z = .Ok v := fun z v hz h => by
+    rw [← hB, lookup_var, dite_eq_right hz]; exact h
+  have hagB : ∀ z, z ∉ "$res" :: y :: xs → lookup_var bs z = lookup_var B z := fun z hz => by
+    simp only [List.mem_cons, not_or] at hz
+    rw [← hB, lookup_var, dite_eq_right hz.1, envK_append.lookup_append_not hb hz.2.2, lookup_var,
+      dite_eq_right hz.2.1]
+  have hargs : List.Forall₂ (fun x v => x ∈ "$res" :: y :: xs ∧ lookup_var B x = .Ok v)
+      (argNames 0 ps.length) vs := by
+    rw [hlp, hxs]
+    exact (forall₂_mem_and (S := fun x => x ∈ xs) (fun _ h => h) (lookup_binds _ hn hb)).imp
+      fun x v ⟨h1, h2⟩ => ⟨.tail _ (.tail _ h1), hBv x v (fun he => hrx (he ▸ h1)) h2⟩
+  obtain ⟨hdt, hag2, hav2, hE2, hs2⟩ := domPreds_ok hO hTW hfk (Eb := bs) (Es := B) hagB
+    (fun _ _ => rfl) (by
+      rw [← hB]
+      exact envK_bind (env := .Env tenv _) (envK_append hb hlen (hEk tenv) hE) hka)
+    (fun e e' v he hv => by cases he; exact hv) hargs
+    ((params_have_types_iff hO hTW).mp hvs) hds
+  have hres : lookup_var (bindArgs ps vs B) "$res" = .Ok a := by
+    rw [hav2 _ (.head _), ← hB, lookup_var]; simp
+  obtain ⟨hall, -⟩ := predsAt_ok hO hTW hfk hag2 hE2 hs2 hres hka hqs
+  refine (has_type_agree hTW fun z _ => lookup_bindArgs hnp hb1).trans ?_
+  have hprim : O.has_type P (.Env tenv (bindArgs ps vs bs)) a (skTy k) = true := by
     cases k <;> obtain ⟨_, rfl⟩ := hka
     · exact (has_type_prim hO hTW (.inl rfl)).mpr rfl
     · exact (has_type_prim hO hTW (.inr (.inl rfl))).mpr rfl
-  refine (has_type_resPreds hO hTW hU).mpr ⟨hprim, fun ⟨x, p⟩ hq => ?_⟩
-  obtain ⟨q, hql, hqe⟩ := mapM_mem h _ hq
-  simp only at hqe
-  split at hqe
-  swap
-  · cases hqe
-  next hpc =>
-  simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
-    at hpc
-  obtain ⟨b, hsb, rfl⟩ := Option.map_eq_some_iff.mp hqe
-  -- the predicate at the result has the value of the body of the proposition at the arguments
-  obtain ⟨β, m, hm⟩ := tkBool_ev hO hfk (envK_bind (x := x)
-    (envK_append hb hlen (hEk tenv) hE) hka) hpc.2
-  obtain ⟨m', hm'⟩ := hev
-  have hbody : feval noGraph O P (max m m') (.Env tenv (append_env bs' (.Binding y f :: bs))) b =
-      .Ok (.BoolV β) := by
-    rw [← Inox.Simplified.subst_eval (evs_mono hO (Int.le_max_right m m') hm') 1000 p b hsb]
-    exact evs_mono hO (Int.le_max_left m m') hm
-  have hold : O.holds P (env_bind (.Env tenv (append_env bs' bs)) x a) p = β := by
-    refine holds_of_feval hO hTW (fuel := m) (Eq.trans ?_ hm)
-    refine Inox.FLocal.feval_local (fun z hz => ?_) m
-    have hzy : z ≠ y := fun he => hpc.1 (he ▸ fvE_sound p hz)
-    rw [lookup_var, lookup_var]
-    split
-    · rfl
-    · rw [Inox.FLocal.append_env_eq, Inox.FLocal.append_env_eq]
-      exact Inox.Local.lookup_append_of _ fun _ => by simp [lookup_var, hzy]
-  simp only [hold]
+  refine (has_type_resPreds hO hTW hU).mpr ⟨hprim, fun q hq => ?_⟩
+  obtain ⟨d, hd, β, hdv, hold⟩ := hall q hq
+  simp only [env_bind, hold]
   cases β with
   | true => rfl
   | false =>
+    exfalso
+    obtain ⟨q', hql, hqe⟩ := mapM_mem h d hd
+    obtain ⟨b, hsb, rfl⟩ := Option.map_eq_some_iff.mp hqe
+    obtain ⟨m, hm⟩ := implies_false hO hdv hdt
+    have hbody : feval noGraph O P (max m m') (.Env tenv (append_env bs' (.Binding y f :: bs))) b =
+        .Ok (.BoolV false) := by
+      rw [← Inox.Simplified.subst_eval (evs_mono hO (Int.le_max_right m m') hev) 1000 _ b hsb,
+        env_bind, hB]
+      exact evs_mono hO (Int.le_max_left m m') hm
     refine absurd ?_ (hno _ hql (max m m'))
     have hcp : O.params_have_types P (capture (.Env tenv (.Binding y f :: bs))
-        (.Forall ps (.BooleanLiteral true))) vs ps = true :=
-      (Inox.Local.pht_capture_iff hO hTW).mpr hvs1
-    have hF : ftruth noGraph O P (max m m') (.Env tenv (.Binding y f :: bs)) (.Forall ps b) =
-        .Ok false :=
+        (.Forall ((xs.zip ks1).map fun (x, k) => .Param x (skTy k)) (.BooleanLiteral true))) vs
+        ((xs.zip ks1).map fun (x, k) => .Param x (skTy k)) = true :=
+      params_have_types_of hTW (skParams_typed hO hTW hlen hkvs)
+    have hF : ftruth noGraph O P (max m m') (.Env tenv (.Binding y f :: bs))
+        (.Forall ((xs.zip ks1).map fun (x, k) => .Param x (skTy k)) b) = .Ok false :=
       (Inox.FMono.ftruth_forall _ _ _ _ _ _ _ _).mpr ((Inox.FLocal.asmC_false_iff hO).mpr
-        ⟨vs, hTW.wf (q := .params_have_types P _ vs ps) hcp, hcp, max m m', by
-          simp only [ftinstanceA, hb]
+        ⟨vs, hTW.wf (q := .params_have_types P _ vs _) hcp, hcp, max m m', by
+          simp only [ftinstanceA, skParams_ids hlen, hb]
           exact Inox.FMono.ftruth_of_bool hbody⟩)
     rw [ftruthA, hF]
     rfl
@@ -391,9 +617,9 @@ theorem argParams_env {T : Ty} {Ts : List Ty} {i : Nat} {E bs : List Binding} {v
     (hE : ∀ T' ∈ T :: Ts, ∀ z ∈ fvT T', lookup_var E z = lookup_var bs z)
     (hx : ∀ x ∈ param_ids (argParams i (T :: Ts)), ∀ T' ∈ T :: Ts, x ∉ fvT T') :
     ∀ T' ∈ Ts, ∀ z ∈ fvT T',
-      lookup_var (.Binding ("$arg" ++ toString i) v :: E) z = lookup_var bs z := by
+      lookup_var (.Binding ("$par" ++ toString i) v :: E) z = lookup_var bs z := by
   intro T' hT' z hz
-  have : z ≠ "$arg" ++ toString i := fun he =>
+  have : z ≠ "$par" ++ toString i := fun he =>
     hx _ (by rw [argParams, param_ids]; exact .head _) T' (.tail _ hT') (he ▸ hz)
   rw [lookup_var, dite_eq_right this]
   exact hE T' (.tail _ hT') z hz
@@ -423,7 +649,7 @@ theorem argParams_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
     | cons v vs =>
       have h1 : O.has_type P (.Env tenv E) v T = O.has_type P (.Env tenv bs) v T :=
         has_type_agree hTW (hE T (.head _))
-      have h2 := ih (i := i + 1) (E := .Binding ("$arg" ++ toString i) v :: E) (vs := vs)
+      have h2 := ih (i := i + 1) (E := .Binding ("$par" ++ toString i) v :: E) (vs := vs)
         (argParams_env hE hx)
         fun x hx' T' hT' => hx x (by simp [argParams, param_ids, hx']) T' (.tail _ hT')
       rw [Bool.eq_iff_iff, params_have_types_iff hO hTW] at h2 ⊢
