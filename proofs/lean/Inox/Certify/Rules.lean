@@ -16,6 +16,7 @@ import Inox.Reached.BodyInstN
 import Inox.Reached.CondAlls
 import Inox.AdtTypings.Sound
 import Inox.Joined
+import Inox.Joined.AppResults
 import Inox.Justified
 import Inox.Certify.Cover
 import Inox.Rules.FailOk
@@ -713,15 +714,15 @@ def coveredITExt (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (t
   tagI r te t
 
 /-- The clauses that hold in the intended models of the query, whatever the facts: the typings of its
-variables (`typedVarsX`), and what makes the values of its variables witnesses where the check of
+variables and of the applications of function values that have values (`typedAppsX`), and what makes the values of its variables witnesses where the check of
 its witnesses accepts them (`witFlag`). -/
 def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
-  typedVarsX R r L ++ witClausesV r (dataOf r) (sigsR r)
+  typedAppsX R r L (Inox.Rules.callsI r) ++ witClausesV r (dataOf r) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L)
 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     intendedX { R with interps := is } r L = intendedX R r L := by
-  simp only [intendedX, typedVarsX_interps, witFlag_interps]
+  simp only [intendedX, typedAppsX_interps, witFlag_interps]
 
 /-- The quantifiers of the counterexamples are ones that the query assumes (`Paths.alls`): they
 hold in the models that agree with a solution (`eval_allForall`), whatever their instances. -/
@@ -1473,7 +1474,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       ∀ c ∈ intendedX R r L, __smtx_model_eval M c = SmtValue.Boolean true := by
     intro M hM hsat c hc
     rcases List.mem_append.mp hc with hc | hc
-    · exact typedVarsX_hold hO hRsp hTW hty hsrc hP hTysG hTr hTV hM.1 hsat c hc
+    · have hC := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
+      exact typedAppsX_hold hO hRsp hTW hty hsrc hP hTysG hTr hTV hM.1 hsat
+        (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hC) c hc
     · exact witClausesV_sound hS_sig hP hty hEnv hM.1 hsat.1 hWv c hc
   -- and so do the clauses and the conditions that conclude the typings of terms
   have hBt : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
