@@ -150,14 +150,14 @@ def ctxK (tenv : List TypeBinding) : List CVar → List (Id × SK)
 
 /-- What `build` reads: the datatypes of the query, the functions, the constructors and
 the sorts of the input, the names of
-the constructors that these are lowered to, the functions of the query and its typing symbols, the
+the constructors that these are lowered to at their type arguments, the functions of the query and its typing symbols, the
 functions of the input whose calls have values, and the translation of its predicates. -/
 structure BuildSig where
   data : List Data
   funs : List FunDef
   ctors : List Constructor
   sorts : List ADTSort
-  names : Id → Option Id
+  names : Id → List Ty → Option Id
   sigs : List Sig
   tys : List (Id × LK × Ty)
   fk : GFK
@@ -208,10 +208,12 @@ def adtAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) 
   | some d, .Ok (.Sort _ tparams none _) => if 2 < selDepth z then [] else (List.range d.ctors.length).flatMap fun i =>
     match d.ctors[i]?, ctorCond z (nm d.name) d.decl i with
     | some (c', fs'), some cond =>
-      match c.ctors.find? fun | .Constructor cn s _ => c.names cn == some c' && s == sI with
+      match c.ctors.find? fun
+        | .Constructor cn s _ =>
+          c.names cn (erase_all (Intended.resolveA tenv args)) == some c' && s == sI with
       | some (.Constructor cn _ _) => match lookup_ctor c.ctors cn with
         | .Ok (.Constructor _ s1 fields) =>
-          if s1 = sI ∧ c.names cn = some c' then
+          if s1 = sI ∧ c.names cn (erase_all (Intended.resolveA tenv args)) = some c' then
             (fieldAlts rec full (fieldT (nm d.name) d.decl i z) (bind_types tparams args tenv) [] 0
               fields (fs'.map Prod.snd)).map (cond ++ ·)
           else []
@@ -606,7 +608,8 @@ theorem adtAlts_ok (hD : DataOk c.data) {rec : Alts}
                 (fun _ _ _ _ _ => rfl) hvs hsel hG1 with
                 ⟨g, hg, hgt⟩ | ⟨vs, ws', hp, hrs, hes, hfs⟩
               · exact .inl ⟨g, List.mem_append_right _ hg, hgt⟩
-              · refine .inr ⟨.ADTV cn (erase_all (O.resolve_all tenv args)) vs, .ADTV c' [] ws',
+              · rw [← Intended.soundRest_resolve_all_eq hO.toSoundRest] at hK
+                refine .inr ⟨.ADTV cn (erase_all (O.resolve_all tenv args)) vs, .ADTV c' [] ws',
                   ?_, fun h => ?_, ?_, .adt hK hrs⟩
                 · rw [he]; simp only [trV, hc2, trVs_eq, hes]
                 · rw [← hn2]; exact hasV_adt hc2 (hfs h)

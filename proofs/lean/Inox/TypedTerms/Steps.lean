@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.TypingOf
 import Inox.Reached.Sound
+import Inox.Intended
 
 /-!
 # The terms of a script that the typing of a term types
@@ -433,7 +434,8 @@ def ctorRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id
     List TRef :=
   match dataOfSort D s dd, lookup_sort ss sI with
   | some d, .Ok (.Sort _ tparams _ _) => match d.ctors[i]? with
-    | some (c', fs') => match cs.filter fun | .Constructor c s _ =>
+    | some (c', fs') => match cs.filter fun
+        | .Constructor c s _ =>
           K c (erase_all (Intended.resolveA r.tenv args)) == some c' && s == sI with
       | [.Constructor _ _ fields] =>
         paramRefs (fun j => .Apply (.DtSel s dd i j) r.z) (fs'.map Prod.snd)
