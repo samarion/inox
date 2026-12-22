@@ -128,20 +128,56 @@ theorem boolApps_eq (e : Expr) : Inox.Bridge.boolApps e = appsE e := by
     | (simp only [mapM_lits_eq]; done)
     | (simp only [mapM_lits_eq]; split <;> split <;> simp_all)
 
+mutual
 /-- The applications at Boolean literals of a constraint of the query that holds, in the reading
 `QH` or in that of the evaluator, have values. -/
-theorem qh_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} {env : Env} {e : Expr}
-    (h : QH G O P D S n Γ env e) : ∀ p ∈ appsE e, ∃ f r,
-      lookup_var (env_vars env) p.1 = .Ok f ∧ fapply G O P n f (p.2.map .BoolV) = .Ok r := by
-  intro p hp
-  cases h with
-  | fnEq _ ha hb _ =>
+theorem qh_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} {env : Env} :
+    ∀ {e : Expr}, QH G O P D S n Γ env e → ∀ p ∈ appsE e, ∃ f r,
+      lookup_var (env_vars env) p.1 = .Ok f ∧ fapply G O P n f (p.2.map .BoolV) = .Ok r
+  | _, .fnEq _ ha hb _, p, hp => by
     simp only [appsE, List.mem_append] at hp
     rcases hp with hp | hp
     · exact appsE_ok _ _ ha p hp
     · exact appsE_ok _ _ hb p hp
-  | bool h => exact appsE_ok _ _ h p hp
-  | _ => simp [appsE] at hp
+  | _, .eqT _ ha hb, p, hp => by
+    simp only [appsE, List.mem_append] at hp
+    rcases hp with hp | hp
+    · exact qh_apps ha p hp
+    · exact qh_apps hb p hp
+  | _, .eqF _ ha hb, p, hp => by
+    simp only [appsE, List.mem_append] at hp
+    rcases hp with hp | hp
+    · exact qf_apps ha p hp
+    · exact qf_apps hb p hp
+  | _, .bool h, p, hp => appsE_ok _ _ h p hp
+  | _, .not _, p, hp | _, .and _, p, hp | _, .or _ _, p, hp | _, .impL _, p, hp
+  | _, .impR _, p, hp | _, .assume _ _, p, hp | _, .iteT _ _, p, hp | _, .iteF _ _, p, hp => by
+    simp [appsE] at hp
+/-- The applications at Boolean literals of a constraint of the query that doesn't hold, in the
+reading `QF`, have values. -/
+theorem qf_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} {env : Env} :
+    ∀ {e : Expr}, QF G O P D S n Γ env e → ∀ p ∈ appsE e, ∃ f r,
+      lookup_var (env_vars env) p.1 = .Ok f ∧ fapply G O P n f (p.2.map .BoolV) = .Ok r
+  | _, .fnEq _ ha hb _, p, hp => by
+    simp only [appsE, List.mem_append] at hp
+    rcases hp with hp | hp
+    · exact appsE_ok _ _ ha p hp
+    · exact appsE_ok _ _ hb p hp
+  | _, .neTF _ ha hb, p, hp => by
+    simp only [appsE, List.mem_append] at hp
+    rcases hp with hp | hp
+    · exact qh_apps ha p hp
+    · exact qf_apps hb p hp
+  | _, .neFT _ ha hb, p, hp => by
+    simp only [appsE, List.mem_append] at hp
+    rcases hp with hp | hp
+    · exact qf_apps ha p hp
+    · exact qh_apps hb p hp
+  | _, .bool h, p, hp => appsE_ok _ _ h p hp
+  | _, .not _, p, hp | _, .and _ _, p, hp | _, .or _, p, hp | _, .imp _ _, p, hp
+  | _, .assume _ _, p, hp | _, .iteT _ _, p, hp | _, .iteF _ _, p, hp => by
+    simp [appsE] at hp
+end
 
 theorem query_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} {env : Env}
     {q : Expr} (h : feval G O P n env q = .Ok (.BoolV true) ∨ QH G O P D S n Γ env q) :
