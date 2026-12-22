@@ -24,7 +24,7 @@ open Inox.Encoded (FunIn IsPrim)
 where the variables of the query that witness them have the values of the witnesses. -/
 theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -59,7 +59,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
@@ -159,7 +159,7 @@ theorem forall_inst_false {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program} 
 the Booleans. -/
 theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -194,7 +194,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
     (_hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
@@ -225,7 +225,7 @@ call, at that instance, and at the witnesses of the parameters of the quantifier
 the variables of the query that witness them have the values of the witnesses. -/
 theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -260,7 +260,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
@@ -334,7 +334,7 @@ whose witnesses are the values of the variables of the query that witness them, 
 `wctxK`. -/
 theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -369,7 +369,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
     (hS0 : S.tenv = []) {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)

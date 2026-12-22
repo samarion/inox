@@ -1283,8 +1283,8 @@ in the lowered program: the constructors of the lowered values are those of the 
 the injective renaming `K`, and no sort has an equality of its own. -/
 theorem vr_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → List Ty → Option Id} {C : Codes}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ c, sort_equality Ps c = none) (hne : ∀ c, sort_equality P c = none) :
     ∀ (n : Nat) {k : LK} {a b a' b' : Value}, sizeOf a < n → eqKind E k = true →
       Has T Cd k a → Has T Cd k b → VR K C a a' → VR K C b b' →
@@ -1307,18 +1307,19 @@ theorem vr_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → List Ty �
       simp only [hs, hne]
       by_cases hcd : c = d
       · subst hcd
+        obtain rfl := (hE _ _ _ _ hc hk).2.symm.trans (hE _ _ _ _ hd hk).2
         rw [hd] at hc
         cases hc
         rw [hKc] at hKd
         cases hKd
         obtain ⟨q, e1, e2⟩ := vrs_eq hO hK hE hs hne n
-          (by simp only [Value.ADTV.sizeOf_spec] at hn; omega) (hE _ _ _ _ hd hk) h1 h2 r1 r2
+          (by simp only [Value.ADTV.sizeOf_spec] at hn; omega) (hE _ _ _ _ hd hk).1 h1 h2 r1 r2
         exact ⟨q, by simpa using e1, by simpa using e2⟩
       · refine ⟨false, by simp [hcd], ?_⟩
         rw [dite_eq_right]
         intro h
         subst h
-        exact hcd (hK _ _ _ hKc hKd)
+        exact hcd (hK _ _ _ _ _ hKc hKd)
     all_goals
       have hpa := has_pk ha rfl
       have hpb := has_pk hb rfl
@@ -1328,8 +1329,8 @@ theorem vr_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → List Ty �
 /-- `vr_eq` of the fields of a constructor. -/
 theorem vrs_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → List Ty → Option Id} {C : Codes}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ c, sort_equality Ps c = none) (hne : ∀ c, sort_equality P c = none) :
     ∀ (n : Nat) {ks : List LK} {vs ws vs' ws' : List Value}, sizeOf vs < n →
       ks.all (eqKind E) = true → Has T Cd (.tuple ks) (.TupleV vs) →
@@ -1361,7 +1362,7 @@ mutual
 are, but for the type arguments of their datatype values, which it doesn't compare. -/
 theorem veq_canonD {O : Oracle} (hO : O.Sound) {Ps : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ c, sort_equality Ps c = none) :
     ∀ (n : Nat) {k : LK} {a b : Value}, sizeOf a < n → eqKind E k = true →
       Has T Cd k a → Has T Cd k b → O.value_eq Ps fuel a b = .Ok (decide (canonD a = canonD b))
@@ -1377,10 +1378,11 @@ theorem veq_canonD {O : Oracle} (hO : O.Sound) {Ps : Program}
       simp only [hs]
       by_cases hcd : c = d
       · subst hcd
+        obtain rfl := (hE _ _ _ _ hc hk).2.symm.trans (hE _ _ _ _ hd hk).2
         rw [hd] at hc
         cases hc
         have e := veqs_canonD (fuel := fuel) hO hE hs n
-          (by simp only [Value.ADTV.sizeOf_spec] at hn; omega) (hE _ _ _ _ hd hk) h1 h2
+          (by simp only [Value.ADTV.sizeOf_spec] at hn; omega) (hE _ _ _ _ hd hk).1 h1 h2
         simp [e, canonD]
       · simp [hcd, canonD]
     all_goals
@@ -1390,7 +1392,7 @@ theorem veq_canonD {O : Oracle} (hO : O.Sound) {Ps : Program}
 /-- `veq_canonD` of the fields of a constructor. -/
 theorem veqs_canonD {O : Oracle} (hO : O.Sound) {Ps : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ c, sort_equality Ps c = none) :
     ∀ (n : Nat) {ks : List LK} {vs ws : List Value}, sizeOf vs < n →
       ks.all (eqKind E) = true → Has T Cd (.tuple ks) (.TupleV vs) →
@@ -1452,7 +1454,7 @@ theorem subset_canonD {O : Oracle} (hO : O.Sound) {Ps : Program} {ys : List Valu
 keeps as their `canonD`. -/
 theorem ek_veq_canonD {O : Oracle} (hO : O.Sound) {Ps : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {e : EK} (hok : e.ok E = true)
     {a b : Value} (ha : Has T Cd e.lk a) (hb : Has T Cd e.lk b) :
     O.value_eq Ps fuel a b = .Ok (decide (canonD a = canonD b)) := by
@@ -1517,7 +1519,7 @@ def eqK (E : Id → Bool) : LK → Bool
 /-- A value of a kind whose equality the lowering keeps has no closure. -/
 theorem has_no_closure {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {E : Id → Bool}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     {k : LK} {v : Value} (h : Has T Cd k v) : eqK E k = true → has_closure v = false := by
   induction h with
   | @prim v hp =>
@@ -1532,7 +1534,7 @@ theorem has_no_closure {T : Id → List Ty → Option (Id × List LK)} {Cd : Id 
     simp_all [has_closure, any_has_closure]
   | data hc _ ih =>
     intro hk
-    have h1 := hE _ _ _ _ hc (by simpa [eqK, eqKind] using hk)
+    have h1 := (hE _ _ _ _ hc (by simpa [eqK, eqKind] using hk)).1
     have h2 := ih (by simpa [eqK] using h1)
     simp_all [has_closure]
   | _ => intro hk; simp_all [eqK, eqKind, has_closure]
@@ -1558,7 +1560,7 @@ end
 closures. -/
 theorem vh_no_closure {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {K : Id → List Ty → Option Id} {C : Codes} {E : Id → Bool}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     {e : EK} (hok : e.ok E = true) : NoClo (VH T Cd K C e) := by
   intro a a' ⟨hk, hv⟩
   cases e with
@@ -2369,7 +2371,7 @@ lowered is lowered to the same value: the lowering does not look at type argumen
 has an equality of its own. -/
 theorem vr_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → List Ty → Option Id} {C : Codes}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ c, sort_equality Ps c = none) :
     ∀ (n : Nat) {k : LK} {x y y' : Value}, sizeOf x < n → eqKind E k = true →
       Has T Cd k x → Has T Cd k y →
@@ -2391,10 +2393,11 @@ theorem vr_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → List Ty 
            · next h => exact ⟨by first | exact h | exact h.symm, by first | exact .inl he | exact .inr he⟩
            · cases he)
       obtain ⟨rfl, hv⟩ := hcd
+      obtain rfl := (hE _ _ _ _ hc hk).2.symm.trans (hE _ _ _ _ hd hk).2
       rw [hd] at hc
       cases hc
       exact .adt hKd (vrs_close hO hE hs n (by simp only [Value.ADTV.sizeOf_spec] at hn; omega)
-        (hE _ _ _ _ hd hk) h1 h2 hv r2)
+        (hE _ _ _ _ hd hk).1 h1 h2 hv r2)
     all_goals
       have hpx := has_eq_prim (by simp) hx
       have hpy := has_eq_prim (by simp) hy
@@ -2407,7 +2410,7 @@ theorem vr_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → List Ty 
 /-- `vr_close` of the fields of a constructor. -/
 theorem vrs_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → List Ty → Option Id} {C : Codes}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ c, sort_equality Ps c = none) :
     ∀ (n : Nat) {ks : List LK} {vs ws ws' : List Value}, sizeOf vs < n →
       ks.all (eqKind E) = true → Has T Cd (.tuple ks) (.TupleV vs) →
@@ -2815,8 +2818,8 @@ open Classical
 are lowered to are equal in the lowered program. -/
 theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → List Ty → Option Id} {C : Codes}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
     (hne : ∀ c, sort_equality P c = none) {e : EK} (hok : e.ok E = true) :
     EqOn O Ps P (VH T Cd K C e) := by
@@ -2922,7 +2925,7 @@ theorem set_veq_subset {O : Oracle} (hO : O.Sound) {P : Program} {A B : Ty} {xs 
 equal to a value that is lowered, is lowered to the same value. -/
 theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → List Ty → Option Id} {C : Codes}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {e : EK} (hok : e.ok E = true)
     {x y y' : Value} (hx : Has T Cd e.lk x)
     (he : O.value_eq Ps fuel x y = .Ok true ∨ O.value_eq Ps fuel y x = .Ok true)

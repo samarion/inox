@@ -1936,6 +1936,11 @@ def FieldKinds (F : Id → Option LK) : List Param → List LK → Prop
   | .Param f _ :: fs, k :: ks => F f = some k ∧ FieldKinds F fs ks
   | _, _ => False
 
+/-- The datatypes of `E`, whose equality is kept: the constructors of the instance `s` in `T` have
+fields of the kinds of `eqKind`, and are of the type arguments `D s`. -/
+def EqOk (T : Id → List Ty → Option (Id × List LK)) (E : Id → Bool) (D : Id → List Ty) : Prop :=
+  ∀ c s tps ks, T c tps = some (s, ks) → E s = true → ks.all (eqKind E) = true ∧ D s = tps
+
 /-- The constructors of `S` are those of `Ps`, at any type arguments, and their constructors in `P`
 are of sorts without invariants, with the fields of the instance in `S` at the same positions. The
 constructors and the fields of `S` are distinct, as their names in `P` are. The constructors of
@@ -1972,5 +1977,9 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   names -/
   tctor : ∀ c fs, S.tctors c = some fs → ∃ ps, CtorOf c ps P ∧ fieldNames ps = fs ∧ fs.Nodup :=
     by intros; simp_all
+
+theorem Ctors.eqOk {Ps P : Program} {S : LSig} (h : Ctors Ps P S) :
+    EqOk S.kinds S.eqSorts S.dtargs :=
+  fun c s tps ks hk he => ⟨h.eqKinds c s tps ks hk he, h.targs c s tps ks hk⟩
 
 end Inox.Lowered

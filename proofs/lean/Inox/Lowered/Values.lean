@@ -190,6 +190,20 @@ theorem select_lowered {S : LSig} {F : Id → Option Id}
   | [], .Param _ _ :: _, _, _, hf, _, _, _, _, _, _ => by simp [fieldNames, FieldsOk] at hf
   | .Param _ _ :: _, [], _, _, hf, _, _, _, _, _, _ => by simp [fieldNames, FieldsOk] at hf
 
+/-- A field that has none in `F` isn't one of the fields of `FieldsOk`. -/
+theorem select_none {F : Id → Option Id} : ∀ {fs fs' : List Param} {vs : List Value} {sel : Id}
+    {v : Value}, FieldsOk F (fieldNames fs) (fieldNames fs') → F sel = none →
+      select_field fs vs sel ≠ .Ok v
+  | [], _, _, _, _, _, _, h => by simp [select_field] at h
+  | .Param _ _ :: _, [], _, _, _, hf, _, _ => by simp [fieldNames, FieldsOk] at hf
+  | .Param _ _ :: _, .Param _ _ :: _, [], _, _, _, _, h => by simp [select_field] at h
+  | .Param f _ :: fs, .Param f' _ :: fs', _ :: vs, sel, v, hf, hn, h => by
+    simp only [fieldNames, FieldsOk] at hf
+    by_cases hfs : f = sel
+    · subst hfs; rw [hn] at hf; cases hf.1
+    · simp only [select_field, hfs, dite_false] at h
+      exact select_none hf.2 hn h
+
 /-- The field `sel` of the values `vs`, lowered to the field `sel'` of `vs'`, has codes that `CT`
 accepts at its kind where the fields do at theirs. -/
 theorem select_df {F : Id → Option Id} {Fk : Id → Option LK} {CT : DCodes}

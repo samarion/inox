@@ -515,7 +515,7 @@ theorem vk_tuple {K : Id → List Ty → Option Id} {C : Codes} {k : LK} {vs : L
 lowerings of its fields. -/
 theorem vk_adt {K : Id → List Ty → Option Id} {C : Codes} {k : LK} {c : Id} {tps : List Ty}
     {vs : List Value} {v' : Value} (h : VK K C k (.ADTV c tps vs) v') :
-    ∃ c' tps' vs', v' = .ADTV c' tps' vs' ∧ K c = some c' ∧
+    ∃ c' tps' vs', v' = .ADTV c' tps' vs' ∧ K c tps = some c' ∧
       VKs K C (List.replicate vs.length .any) vs vs' := by
   cases k with
   | tuple _ | tupd _ _ => cases v' <;> simp [VK] at h
@@ -699,7 +699,7 @@ def Unfold (O : Oracle) (P : Program) (K : Id → List Ty → Option Id) (C : Co
     match P with
     | .Program _ cs ss _ _ _ =>
       ∃ c tps vs c' tps' vs' c0 fields s0 tparams inv eq, v = .ADTV c tps vs ∧
-        v' = .ADTV c' tps' vs' ∧ K c = some c' ∧
+        v' = .ADTV c' tps' vs' ∧ K c tps = some c' ∧
         lookup_ctor cs c = .Ok (.Constructor c0 s fields) ∧
         lookup_sort ss s = .Ok (.Sort s0 tparams inv eq) ∧
         tps = erase_all (O.resolve_all (env_types env) args) ∧

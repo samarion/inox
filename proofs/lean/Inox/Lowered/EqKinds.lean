@@ -35,7 +35,7 @@ theorem value_eq_prims (hO : O.Sound) {Ps P : Program} {fuel : Int} {a b : Value
 section
 variable (hO : O.Sound) {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)}
   {Cd : Id → Value → Prop} {E : Id → Bool} {K : Id → List Ty → Option Id} {C : Codes}
-  (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+  {D : Id → List Ty} (hE : EqOk T E D)
   (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
   (hQ : ∀ {e : EK}, e.ok E = true → EqOn O Ps P (VH T Cd K C e))
 
@@ -74,7 +74,7 @@ include hO in
 mutual
 /-- Values of the kinds whose equality the lowering keeps compare as their lowerings do. -/
 theorem eqK_of
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
     (hQ : ∀ {e : EK}, e.ok E = true → EqOn O Ps P (VH T Cd K C e)) :
     ∀ (k : LK), eqLK E k = true → EqK O Ps P T Cd K C CT k
@@ -166,7 +166,7 @@ theorem eqK_of
   | .any, h | .code _, h | .fn _ _, h => by simp [eqLK] at h
 
 theorem eqKs_of
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
     (hQ : ∀ {e : EK}, e.ok E = true → EqOn O Ps P (VH T Cd K C e)) :
     ∀ (ks : List LK), eqLKs E ks = true → EqKs O Ps P T Cd K C CT ks

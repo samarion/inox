@@ -685,6 +685,25 @@ theorem flat_eval_ok {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
       all_goals cases hv
     all_goals cases hv
 
+/-- The body of a function is evaluated in the type environment of the instance that is lowered. -/
+theorem tyOk_scope {O : Oracle} (hO : O.Sound) {S : LSig} {tparams : List Id}
+    {env : Env} {bs : List Binding} {tps : List Ty} {o : Option (List Ty)}
+    (hTy : TyOk O S.tenv env) (hi : ∀ θ, o = some θ → TysAt S.tenv tps θ) :
+    TyOk O (S.scope o tparams).tenv (.Env (bind_types tparams tps (env_types env)) bs) := by
+  rcases o with _ | θ
+  · exact tyOk_nil _ _
+  · exact tyOk_bind hO (tysAt_resolve hO hTy (hi θ rfl))
+
+/-- The constructor of a construction is that of its values, at the type arguments that they
+carry. -/
+theorem ctorAt_val {O : Oracle} (hO : O.Sound) {Ps P : Program} {S : LSig} (hC : Ctors Ps P S)
+    {Θ : List (Id × Ty)} {env : Env} (hTy : TyOk O Θ env) {c c' : Id} {tps : List Ty}
+    (h : (S.at Θ).CtorAt c tps c') :
+    S.ctors c (erase_all (O.resolve_all (env_types env) tps)) = some c' := by
+  rcases h with h | ⟨hcl, h⟩
+  · exact hC.ctor1 c c' h _
+  · rw [resolve_all_tyAt hO hTy hcl]; exact h
+
 set_option maxHeartbeats 3200000 in
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
 is lowered to evaluates to a value that relates to it with that fuel or more, when the variables
@@ -693,7 +712,7 @@ lowered proposition holds where the proposition does, and fails where it does. T
 of the input are read with any assignment `A` below their truth that says no more of them than
 the truth of quantifiers says of the lowered ones (`hA`). -/
 theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -728,7 +747,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
     (hAle : A.Le (asmC noGraph O Ps))
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
@@ -757,9 +776,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
             ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
               ∀ fuel' : Int, max fuel B' ≤ fuel' → ftruth G O P fuel' env' e' = .Ok r) := by
   have hQ : ∀ {e : EK}, e.ok S.eqSorts = true → EqOn O Ps P (VH S.kinds Cd S.ctors C e) :=
-    fun h => vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h
+    fun h => vh_eq hO hC.ctorInj hC.eqOk hC.eqSrc hC.noEq h
   have hNC : ∀ {e : EK}, e.ok S.eqSorts = true → NoClo (VH S.kinds Cd S.ctors C e) :=
-    fun h => vh_no_closure hC.eqKinds h
+    fun h => vh_no_closure hC.eqOk h
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
@@ -2413,7 +2432,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp only [VK] at ra rb
         obtain ⟨rd, zs, hzs, hzst, rz, -⟩ := ra
         obtain ⟨re, ws, hws, hwst, rw', -⟩ := rb
-        obtain ⟨q, q1, q2⟩ := mapeq_mmap hO (P := P) (fuel := fuel) hC.eqKinds hC.eqSrc hok hokw
+        obtain ⟨q, q1, q2⟩ := mapeq_mmap hO (P := P) (fuel := fuel) hC.eqOk hC.eqSrc hok hokw
           (hQ hok) (hQ hokw) (A' := A') (B' := B') (A2' := A2') (B2' := B2')
           (fun a b hm => ⟨hxk a b hm, hxw a b hm⟩) (fun a b hm => ⟨hyk a b hm, hyw a b hm⟩)
           hxd hyd hzs hzst hws hwst rz rw' rd re
@@ -2442,7 +2461,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         split at hv
         · next r hr =>
           cases hv
-          have hr' := eqK_of hO hC.eqKinds hC.eqSrc (fun h => hQ h) k hk hka hkb ra rb hr
+          have hr' := eqK_of hO hC.eqOk hC.eqSrc (fun h => hQ h) k hk hka hkb ra rb hr
           refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hr',
@@ -2479,7 +2498,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       exact ⟨w', hw, r⟩
     obtain ⟨A', zs, hzs, hev⟩ := flat_low hO hC.noEq (G := G) (env := env') t' hf'
       (eq_of_pm (hQ hok) hpw.2)
-    have hr := pm_setOf (hQ hok) (fun hx he hy => vh_close (fuel := fuel) hO hC.eqKinds hC.eqSrc hok hx he hy)
+    have hr := pm_setOf (hQ hok) (fun hx he hy => vh_close (fuel := fuel) hO hC.eqOk hC.eqSrc hok hx he hy)
       hvs hpw hxs hzs
     obtain ⟨A2, xs2, h2, hA2, hn2⟩ := flat_eval_ok hO t hf hB hv hl hvs
     cases h2
@@ -2535,7 +2554,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hcl := fun {x y y' : Value} (hx : Has S.kinds Cd e.lk x) he
-      (hy : VH S.kinds Cd S.ctors C e y y') => vh_close (fuel := fuel) hO hC.eqKinds hC.eqSrc hok hx he hy
+      (hy : VH S.kinds Cd S.ctors C e y y') => vh_close (fuel := fuel) hO hC.eqOk hC.eqSrc hok hx he hy
     simp only [fevalA] at hv
     split at hv
     · next sa hsa =>
@@ -2590,7 +2609,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hcl := fun {x y y' : Value} (hx : Has S.kinds Cd e.lk x) he
-      (hy : VH S.kinds Cd S.ctors C e y y') => vh_close (fuel := fuel) hO hC.eqKinds hC.eqSrc hok hx he hy
+      (hy : VH S.kinds Cd S.ctors C e y y') => vh_close (fuel := fuel) hO hC.eqOk hC.eqSrc hok hx he hy
     simp only [fevalA] at hv
     split at hv
     · next sa hsa =>
@@ -2643,7 +2662,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     have hcl := fun {x y y' : Value} (hx : Has S.kinds Cd e.lk x) he
-      (hy : VH S.kinds Cd S.ctors C e y y') => vh_close (fuel := fuel) hO hC.eqKinds hC.eqSrc hok hx he hy
+      (hy : VH S.kinds Cd S.ctors C e y y') => vh_close (fuel := fuel) hO hC.eqOk hC.eqSrc hok hx he hy
     simp only [fevalA] at hv
     split at hv
     · next sa hsa =>
@@ -2820,7 +2839,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           | mmap hmk hmw hmd =>
           have hkey : open Classical in ∀ k b, MapEntry.MapEntry k b ∈ xs →
               O.value_eq Ps fuel k xv = .Ok (decide (canonD k = canonD xv)) := fun k b hm =>
-            ek_veq_canonD hO hC.eqKinds hC.eqSrc hok (hmk k b hm) hkx
+            ek_veq_canonD hO hC.eqOk hC.eqSrc hok (hmk k b hm) hkx
           obtain ⟨u, hu, hup⟩ := map_get_keyStableD hO hsub hst hkey hv
           have hvw := map_get_or hO hv
           obtain ⟨r', hg, hr⟩ := map_get_pw hO (hQ hok) (lk_vh hkx rx)
@@ -2868,7 +2887,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               have hdist := distinct_map_put hO hmk hmn hkx hys
               have hkey : open Classical in ∀ k b, MapEntry.MapEntry k b ∈ xs →
                   O.value_eq Ps fuel k xv = .Ok (decide (canonD k = canonD xv)) := fun k b hm =>
-                ek_veq_canonD hO hC.eqKinds hC.eqSrc hok (hmk k b hm) hkx
+                ek_veq_canonD hO hC.eqOk hC.eqSrc hok (hmk k b hm) hkx
               have hput : open Classical in ∀ l : List MapEntry, (∀ k b, MapEntry.MapEntry k b ∈ l →
                   O.value_eq Ps fuel k xv = .Ok (decide (canonD k = canonD xv))) →
                   map_put O Ps fuel l xv yv = .Ok (.MapEntry xv yv :: l.eraseP (keyIs xv)) := by
@@ -2956,7 +2975,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       have hdist := distinct_map_merge hO h2k h2n hks0 hrest hzs
                       have hq : ∀ a b, Has S.kinds Cd kk.lk a → Has S.kinds Cd kk.lk b →
                           O.value_eq Ps fuel a b = .Ok (open Classical in decide (canonD a = canonD b)) :=
-                        fun a b ha hb => ek_veq_canonD hO hC.eqKinds hC.eqSrc (EK.ok_of_key hkk) ha hb
+                        fun a b ha hb => ek_veq_canonD hO hC.eqOk hC.eqSrc (EK.ok_of_key hkk) ha hb
                       rw [map_without_filter hO fun k b hm x hx => hq _ _ (hks0 x hx) (h2k k b hm)]
                         at hrest
                       cases hrest
@@ -4285,12 +4304,12 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hvs
     · cases hv
     · cases hv
-  | @call _ f g ks k tps tps' es es' hf hi _ iha =>
+  | @call _ f g ks k tps tps' es es' o hf hi _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     obtain ⟨tparams, params, params', body, body', hFS, hFP, hnd, hl1, hl2, hlow⟩ :=
-      hF f g ks k hf
+      hF f o g ks k hf
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
@@ -4302,12 +4321,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       cases n with
       | zero => omega
       | succ m =>
-      have hTyf : TyOk O (match S.finst f with
-          | some θ => tparams.zip θ
-          | none => []) (Env.Env (bind_types tparams tps (env_types env)) bs) := by
-        rcases hfi : S.finst f with _ | θ
-        · exact tyOk_nil _ _
-        · exact tyOk_bind hO (tysAt_resolve hO hTy (hi θ hfi))
+      have hTyf : TyOk O ((S.at Θ).scope o tparams).tenv
+          (Env.Env (bind_types tparams tps (env_types env)) bs) := tyOk_scope hO hTy hi
       obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := (ihn m (Nat.lt_succ_self m) hlow).1 0
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
@@ -4316,7 +4331,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       refine ⟨hk, v', rv, (max Bf (max Ne1 (Ne2 + 1))),
         fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩
       simp only [fevalA, eval_tuple_inv (e1 f' (by omega))]
-      rw [fcall_fun (hG f g ks k hf) hFP (by omega) _ _ hbs']
+      rw [fcall_fun (hG f o g ks k hf) hFP (by omega) _ _ hbs']
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
@@ -4989,7 +5004,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨fs, fs', hS, hP, _⟩ := hC.ctor c c' hc
+    replace hc := ctorAt_val hO hC hTy hc
+    obtain ⟨_, fs, fs', hS, hP, _⟩ := hC.ctor c _ c' hc
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
@@ -5009,7 +5025,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     replace ihi := ihi.1
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨fs, fs', _, hP, _⟩ := hC.ctor c c' hc
+    replace hc := ctorAt_val hO hC hTy hc
+    obtain ⟨_, fs, fs', _, hP, _⟩ := hC.ctor c _ c' hc
     obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
       hC.inv c p fields B hv0
     simp only [fevalA] at hv
@@ -5043,14 +5060,15 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           have hvrs := vks_vrs hp hvks
           have hk : Has S.kinds Cd k0 (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
               := by
-            rcases hk0 with rfl | ⟨s1, tps0, rfl, hs1, hcl, rfl⟩
+            rcases hk0 with rfl | ⟨s1, rfl, hs1, hcl⟩
             · exact .any _
             · rw [resolve_all_tyAt hO hTy hcl]; exact .data hs1 hks
           refine ⟨hk, .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs',
             (by
-              rcases hk0 with rfl | ⟨s1, tps0, rfl, hs1, -, -⟩
+              rcases hk0 with rfl | ⟨s1, rfl, hs1, hcl⟩
               · exact .adt hc hvrs
-              · exact vk_adt_df hc hp (fun hpl => by rw [hDk hpl]; change Option.map _ ((S.at Θ).kinds c) = _; rw [hs1]; rfl) hvks), (max Bf
+              · exact vk_adt_df hc hp (fun hpl => by
+                  rw [hDk hpl, resolve_all_tyAt hO hTy hcl]; exact congrArg (Option.map _) hs1) hvks), (max Bf
                 (max Ne1 Ne2)), fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, feval_boolA, e1 f (by omega), dite_true,
             eval_tuple_inv (e2 f (by omega))]
@@ -5094,8 +5112,40 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         cases hv
         have hiff : (c = d) ↔ (c' = d') := by
           constructor
-          · intro h; subst h; rw [show S.ctors _ = _ from hc] at hd; cases hd; rfl
-          · intro h; subst h; exact hC.ctorInj _ _ _ hc hd
+          · intro h; subst h; exact Option.some.inj ((hC.ctor1 c c' hc _).symm.trans hd)
+          · intro h; subst h; exact hC.ctorInj _ [] _ _ _ (hC.ctor1 c c' hc _) hd
+        refine ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f
+            hf => ?_⟩
+        simp only [fevalA, e1 f (by omega)]
+        simp [hiff]
+    · cases hv
+    · cases hv
+  | @isCtorData _ e e' c c' s0 hc _ ihe =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := ihe.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := ihe Bf env env' hΓ hTy fuel hfn va ha
+      obtain ⟨ra, -⟩ := vk_data.mp ra
+      cases ra with
+      | prim hp => cases va <;> simp [IsPrim] at hp <;> simp at hv
+      | tuple _ => simp at hv
+      | code _ _ => simp at hv
+      | prop _ _ _ _ => simp at hv
+      | set _ _ => simp at hv
+      | map _ _ _ _ => simp at hv
+      | @adt d d' tps tps' ws ws' hd _ =>
+        cases hka with
+        | @data _ _ _ ks _ hck _ =>
+        have hc : S.ctors c tps = some c' := hC.targs _ _ _ _ hck ▸ hc
+        simp only at hv
+        cases hv
+        have hiff : (c = d) ↔ (c' = d') := by
+          constructor
+          · intro h; subst h; exact Option.some.inj (hc.symm.trans hd)
+          · intro h; subst h; exact hC.ctorInj _ _ _ _ _ hc hd
         refine ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f
             hf => ?_⟩
         simp only [fevalA, e1 f (by omega)]
@@ -5118,7 +5168,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       | set _ _ => simp at hv
       | map _ _ _ _ => simp at hv
       | @adt c c' tps tps' ws ws' hc hws =>
-        obtain ⟨fs, fs', hS, hP, hfs⟩ := hC.ctor c c' hc
+        obtain ⟨s1, fs, fs', hS, hP, hfs, _⟩ := hC.ctor c _ c' hc
         cases Ps with
         | Program fns cs ss is eqs _ =>
         cases P with
@@ -5126,16 +5176,19 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         obtain ⟨s, hcs⟩ := hS
         obtain ⟨s', tp0', eq0', hcs', _⟩ := hP
         simp only [hcs] at hv
-        obtain ⟨v', hv', rv⟩ := select_lowered hC.fieldInj hfs hws hf hv
+        have hf : S.fields s1 f0 = some f0' := (hC.field1 _ _ hf s1).1.resolve_right
+          fun hn => select_none hfs hn hv
+        obtain ⟨v', hv', rv⟩ := select_lowered (hC.fieldInj s1) hfs hws hf hv
         refine ⟨.any _, v', rv, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf' => ?_⟩
         simp only [fevalA, e1 f (by omega), hcs', hv']
     · cases hv
     · cases hv
-  | @adtData _ c c' s ks tps tps' es es' tps0 hc hk htp _ hp iha =>
+  | @adtData _ c c' s ks tps tps' es es' hc hk hcl _ hp iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨fs, fs', hS, hP, _⟩ := hC.ctor c c' hc
+    replace hc := ctorAt_val hO hC hTy hc
+    obtain ⟨_, fs, fs', hS, hP, _⟩ := hC.ctor c _ c' hc
     simp only [fevalA] at hv
     split at hv
     · next vs hvs =>
@@ -5144,10 +5197,10 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
       have hvrs := vks_vrs hp hvks
-      obtain ⟨hcl, rfl⟩ := htp
       refine ⟨by rw [resolve_all_tyAt hO hTy hcl]; exact .data hk hks,
         .ADTV c' (erase_all (O.resolve_all (env_types env') tps')) vs',
-        vk_adt_df hc hp (fun hpl => by rw [hDk hpl]; change Option.map _ ((S.at Θ).kinds c) = _; rw [hk]; rfl) hvks, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
+        vk_adt_df hc hp (fun hpl => by
+          rw [hDk hpl, resolve_all_tyAt hO hTy hcl]; exact congrArg (Option.map _) hk) hvks, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
       simp only [fevalA, eval_tuple_inv (e1 f (by omega))]
       rw [construct_of hP]
     · cases hv
@@ -5171,19 +5224,20 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       | @adt c c' tps tps' ws ws' hc hws =>
         cases hka with
         | @data _ _ _ ks _ hck hks =>
-        obtain ⟨fs, fs', hS, hP, hfs⟩ := hC.ctor c c' hc
+        obtain ⟨s1, fs, fs', hS, hP, hfs, hs1⟩ := hC.ctor c _ c' hc
+        obtain rfl := hs1 _ _ hck
         obtain ⟨fs0, hS0, hfk⟩ := hC.kinds c s0 _ ks hck
         cases Ps with
         | Program fns cs ss is eqs _ =>
         cases P with
         | Program fns' cs' ss' is' eqs' _ =>
         obtain ⟨s, hcs⟩ := hS
-        obtain ⟨s1, hcs0⟩ := hS0
+        obtain ⟨_, hcs0⟩ := hS0
         obtain ⟨s', tp0', eq0', hcs', _⟩ := hP
         rw [hcs] at hcs0
         cases hcs0
         simp only [hcs] at hv
-        obtain ⟨v', hv', rv⟩ := select_lowered hC.fieldInj hfs hws hf hv
+        obtain ⟨v', hv', rv⟩ := select_lowered (hC.fieldInj _) hfs hws hf hv
         have hdf : CT.plain = true ∨ DF CT k0 v v' := by
           cases hpl : CT.plain
           · right
@@ -5193,7 +5247,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
             | data hfc hds =>
               simp only [hDk hpl c, hck, Option.map_some, Option.some.injEq] at hfc
               subst hfc
-              exact select_df hC.fieldInj hfs hfk hds hf hk hv hv'
+              exact select_df (hC.fieldInj _) hfs hfk hds hf hk hv hv'
             | dataNo hno => exact (hno _ _ _ _ _ _ rfl rfl).elim
             | noClo hn =>
               simp only [has_closure] at hn
@@ -5257,7 +5311,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · next vb hb =>
         obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
         obtain ⟨hkb, vb', rb, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn vb hb
-        obtain ⟨q, q1, q2⟩ := vr_eq hO hC.ctorInj hC.eqKinds (hC.eqSrc s hs) hC.noEq
+        obtain ⟨q, q1, q2⟩ := vr_eq hO hC.ctorInj hC.eqOk (hC.eqSrc s hs) hC.noEq
           (sizeOf va + 1) (Nat.lt_succ_self _) (k := .data s) hs hka hkb (vk_data.mp ra).1 (vk_data.mp rb).1
         rw [q1] at hv
         cases hv
@@ -5273,7 +5327,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
 hypothesis of `lowers_both`, by induction on the depth, with `lowers_both` for the instances,
 which are read at the depths below. -/
 theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -5308,7 +5362,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) :
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2)) :
     ∀ (d : Depth), (∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
       S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
@@ -5383,7 +5437,7 @@ is lowered to evaluates to a value that relates to it with that fuel or more, wh
 have their values with the fuel `B` or more, and the value is of the kind of the relation. The
 fuel that the lowered expression needs does not depend on the values of the variables. -/
 theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -5418,7 +5472,7 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) :
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2)) :
     ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) Γ e e' k →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
@@ -5434,7 +5488,7 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
 /-- A lowered proposition, or expression of a primitive value, holds where the one of the input
 does, and fails where it does. -/
 theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -5469,7 +5523,7 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr}
     (h : Lowers (S.at Θ) Γ e e' (propK e)) {B : Int} {env env' : Env}
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (hTy : TyOk O Θ env)
@@ -5487,7 +5541,7 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
 in the environment of its arguments, holds in the query: the call evaluates to the body as a
 proposition, whose truth is that of the body in the environment of the call. -/
 theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -5522,7 +5576,7 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
 {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
     {ps tparams : List Id} {body p' : Expr} (hf : S.inl f = some (ps, body))
     (ht : S.inlT f = some tparams) (hθ : TysAt Θ tps θ) (hp : Inox.FMono.propForm body = true)
@@ -5560,7 +5614,7 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
 holds in the query: the call evaluates to the body as a proposition, whose truth is that of the
 body in the environment of the call, where `body'` then holds. -/
 theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -5595,7 +5649,7 @@ theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
 {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
     {ps tparams : List Id} {body body' p' : Expr} (hf : S.inl f = some (ps, body))
     (ht : S.inlT f = some tparams) (hθ : TysAt Θ tps θ) (hp : Inox.FMono.propForm body = true)

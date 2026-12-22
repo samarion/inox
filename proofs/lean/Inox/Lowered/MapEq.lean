@@ -89,7 +89,7 @@ the lowering keeps. -/
 theorem canonD_eq_of_vh {Ps P : Program} (hO : O.Sound)
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     {K : Id → List Ty → Option Id} {C : Codes}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {w : EK} (hw : w.ok E = true)
     (hqw : EqOn O Ps P (VH T Cd K C w)) {a b r : Value} (ha : VH T Cd K C w a r)
     (hb : VH T Cd K C w b r) : canonD a = canonD b := by
@@ -140,7 +140,7 @@ compare as their lowerings do. -/
 theorem mapeq_mmap (hO : O.Sound) {CT : DCodes} {Ps P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     {K : Id → List Ty → Option Id} {C : Codes}
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    {D : Id → List Ty} (hE : EqOk T E D)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {kk w : EK}
     (hk : kk.ok E = true) (hw : w.ok E = true)
     (hqk : EqOn O Ps P (VH T Cd K C kk)) (hqw : EqOn O Ps P (VH T Cd K C w))

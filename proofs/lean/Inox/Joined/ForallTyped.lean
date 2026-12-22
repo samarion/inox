@@ -205,7 +205,7 @@ theorem guardsE_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} 
 over the sorts that the types of its parameters are lowered to, guarded by the calls of the typing
 symbols of these types, holds. -/
 theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -240,7 +240,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c tps, CT.fk c tps = (S.kinds c tps).map (·.2))
     {lc : List Param → Expr → Option Id} {n : Nat} {M : List (Id × List Ty × Id)}
     {tys : List (Id × LK × Ty)} {μ : List (Ty × Id)} {qd : Id → Bool} {γ : List (Id × Id)}
     (hUp : ∀ x T p k g, guardedParam S M tys μ qd γ x T = some (p, k, g) →
