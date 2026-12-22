@@ -16335,7 +16335,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     | none => simp
     | some T => cases T <;> simp
   let sk1 : Id → Int := Function.update (fun _ => 0) y i
-  obtain ⟨bs1, hbs1, -, hl1, hvs1, -, -, hsol1, -⟩ := key sk1
+  obtain ⟨bs1, hbs1, -, hl1, hvs1, -, hsol1, -⟩ := key sk1
   have hsrc2 := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc2
   have hΓv := varsFresh_of_check (foData_of_source hsrc) hsrc2.1.2
