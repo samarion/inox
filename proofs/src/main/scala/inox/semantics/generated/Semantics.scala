@@ -4373,6 +4373,15 @@ object Semantics {
         case Cons(TypeBinding(x, u, uenv), rest) => Cons(Param(x, resolve(uenv, u)), env_subst(rest))
       })
 
+    def ctx_bound(ctx: List[Param], bs: List[Binding]): Boolean =
+      ((ctx) match {
+        case Nil() => true
+        case Cons(Param(x, _), rest) => (((lookup_var(bs, x)) match {
+            case Ok(_) => true
+            case _ => false
+          }) && ctx_bound(rest, bs))
+      })
+
     def base_value(t: Type, v: Value): Boolean =
       ((t) match {
         case IntegerType() => ((v) match {

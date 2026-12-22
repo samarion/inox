@@ -2617,16 +2617,24 @@ another order. A
 proposition is checked only for its free variables being in the context.
 
 `value-checks` says that a value is of a type as far as the check goes: a
-valid scalar of the type (`prim-has-type`), data of the type arguments of the
-type, as evaluation records them in the value, tuples and collections whose
-parts check at the types of their parts, propositions whose captured values
-check, and closures whose bodies type check at the type, in some context of
-types of their captured values at which these check. The context is not
+valid scalar of the type (`prim-has-type`), an integer at a type parameter
+(which the substitution of the check leaves only where the environment doesn't
+bind it), data of the type arguments of the type, as evaluation records them in
+the value, tuples and collections whose parts check at the types of their
+parts, propositions whose captured values check, and closures whose bodies type
+check at the type, in some context of types of the variables that their
+environment binds, at which their captured values check. The context is not
 inferred from the values: a value doesn't tell the type it is used at (an
-integer may stand for a type parameter, and an empty set for a set of any
-type). Collections are well formed as `has-type` asks: annotated with the
-erasure of their type, of distinct elements or keys, and of positive
-multiplicities.
+integer may stand for a type parameter). Collections are well formed as
+`has-type` asks: annotated with the erasure of their type, of distinct elements
+or keys, and of positive multiplicities.
+
+A value is admissible at a type where an equivalent value (`equiv-value`)
+checks at it, under instances whose bodies type check. Two closures that read
+one captured value through two variables, such as `() => (x1, x2)` with both
+`3`, may type it at an integer and a type parameter, which one variable can't:
+so that equivalent values are admissible alike, the closure that reads it
+through one variable is admissible where the other is.
 
 ```inox-sem
 (define (scalar-type (t Type)) Bool
@@ -3318,6 +3326,13 @@ multiplicities.
     ((Nil) (Nil))
     ((Cons (TypeBinding x u uenv) rest) (Cons (Param x (resolve uenv u)) (env-subst rest)))))
 
+;; each variable of the context has a value in the environment
+(define (ctx-bound (ctx (List Param)) (bs (List Binding))) Bool
+  (match ctx
+    ((Nil) true)
+    ((Cons (Param x _) rest)
+      (and (match (lookup-var bs x) ((Ok _) true) (_ false)) (ctx-bound rest bs)))))
+
 ;; the values of the scalar types, and integers at type parameters
 (define (base-value (t Type) (v Value)) Bool
   (match t
@@ -3349,7 +3364,7 @@ multiplicities.
       (match v
         ((PropV e (Env _ vars))
           (exists ((ctx (List Param)))
-            (and (ctx-vars ctx e) (captured-typed P gt ctx (Nil) vars))))
+            (and (and (ctx-vars ctx e) (ctx-bound ctx vars)) (captured-typed P gt ctx (Nil) vars))))
         (_ false)))
     ((SetType u)
       (match v
@@ -3378,7 +3393,7 @@ multiplicities.
             (let ((pts (erase-all (subst-types sub (param-types ps)))))
               (and (= pts (erase-all ts))
                 (exists ((ctx (List Param)))
-                  (and (captured-typed P gt ctx (Nil) vars)
+                  (and (and (ctx-bound ctx vars) (captured-typed P gt ctx (Nil) vars))
                     (is-type (erase u)
                       (type-of P gt sub (append-params (zip-params (param-ids ps) pts) ctx) b))))))))
         (_ false)))
@@ -3423,10 +3438,10 @@ multiplicities.
             ((None) true))
           (captured-typed P gt ctx (Cons x seen) rest))))))
 
-;; `v` checks at the erasure of `t`, under instances whose bodies type check
+;; a value equivalent to `v` checks at the erasure of `t`, under instances whose bodies type check
 (define (admissible (P Program) (t Type) (v Value)) Bool
-  (exists ((gt (List Instance)))
-    (and (instances-ok P gt gt) (value-checks P gt (erase t) v))))
+  (exists ((w Value) (gt (List Instance)))
+    (and (equiv-value v w) (and (instances-ok P gt gt) (value-checks P gt (erase t) w)))))
 ```
 
 ### Propositions

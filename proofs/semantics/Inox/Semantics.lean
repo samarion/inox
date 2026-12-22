@@ -4579,6 +4579,17 @@ def env_subst (O : Oracle) (tys : List TypeBinding) : List Param :=
   | (List.cons (TypeBinding.TypeBinding x u uenv) rest) =>
     (List.cons (Param.Param x (O.resolve uenv u)) (env_subst O rest)))
 
+def ctx_bound (ctx : List Param) (bs : List Binding) : Bool :=
+  (match ctx with
+  | List.nil =>
+    true
+  | (List.cons (Param.Param x _) rest) =>
+    ((match (lookup_var bs x) with
+    | (Result.Ok _) =>
+      true
+    | _ =>
+      false) && (ctx_bound rest bs)))
+
 def base_value (t : Ty) (v : Value) : Bool :=
   (match t with
   | Ty.IntegerType =>
@@ -4668,7 +4679,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
   | Ty.PropType =>
     (match v with
     | (Value.PropV e (Env.Env _ vars)) =>
-      (decide (∃ (ctx : List Param), ((ctx_vars ctx e) && (captured_typed O P gt ctx List.nil vars)) = true))
+      (decide (∃ (ctx : List Param), (((ctx_vars ctx e) && (ctx_bound ctx vars)) && (captured_typed O P gt ctx List.nil vars)) = true))
     | _ =>
       false)
   | (Ty.SetType u) =>
@@ -4696,7 +4707,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
     | (Value.ClosureV ps b (Env.Env tys vars)) =>
       (let sub := (env_subst O tys)
       (let pts := (erase_all (subst_types sub (param_types ps)))
-      ((decide (pts = (erase_all ts))) && (decide (∃ (ctx : List Param), ((captured_typed O P gt ctx List.nil vars) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true)))))
+      ((decide (pts = (erase_all ts))) && (decide (∃ (ctx : List Param), (((ctx_bound ctx vars) && (captured_typed O P gt ctx List.nil vars)) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true)))))
     | _ =>
       false)
   | (Ty.TypeParameter _) =>
@@ -4760,9 +4771,6 @@ def captured_typed (O : Oracle) (P : Program) (gt : List Instance) (ctx : List P
         true) && (captured_typed O P gt ctx (List.cons x seen) rest))))
 termination_by (sizeOf bs, 0)
 end
-
-def admissible (O : Oracle) (P : Program) (t : Ty) (v : Value) : Bool :=
-  (decide (∃ (gt : List Instance), ((instances_ok P gt gt) && (value_checks O P gt (erase t) v)) = true))
 
 def append_pairs (xs : List IdPair) (ys : List IdPair) : List IdPair :=
   (match xs with
@@ -5956,6 +5964,9 @@ def equiv_found (v : Value) (y : Id) (vars2 : List Binding) : Bool :=
       (equiv_found v y rest)))
 termination_by (sizeOf v + sizeOf vars2, 0, 0)
 end
+
+def admissible (O : Oracle) (P : Program) (t : Ty) (v : Value) : Bool :=
+  (decide (∃ (w : Value) (gt : List Instance), ((equiv_value v w) && ((instances_ok P gt gt) && (value_checks O P gt (erase t) w))) = true))
 
 def equiv_chain (v : Value) (vs : List Value) (w : Value) : Bool :=
   (match vs with
