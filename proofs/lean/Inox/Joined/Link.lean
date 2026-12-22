@@ -73,11 +73,14 @@ theorem has_of_hasV {D : List Data} {K : Id → Option (Id × List Ty × List LK
     | exact .int _
     | (obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q))
     | exact .prim rfl
+    | (obtain ⟨rfl, rfl, h⟩ := h; rw [kindOfTy]; split
+       · next hs => subst hs; exact .sbv h
+       · exact .prim rfl)
 
 theorem prim_of_kind {K : Id → Option (Id × List Ty × List LK)} {T : Ty} (hT : isPrimTy T = true)
     {v : Value} (h : Has K Cd (kindOfTy T) v) : IsPrim v = true := by
-  cases T <;> simp [isPrimTy] at hT <;> simp only [kindOfTy] at h <;> cases h <;>
-    first | rfl | assumption
+  cases T <;> simp [isPrimTy] at hT <;> simp only [kindOfTy] at h <;>
+    first | (cases h; first | rfl | assumption) | (split at h <;> cases h <;> first | rfl | assumption)
 
 /-- A type, possibly refined, of values other than bags and propositions, which have no kind. -/
 def bagPropFree : Ty → Bool
@@ -94,13 +97,17 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .bool _, _, _ => .prim rfl
   | _, _, .real h, _, _ => by obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
   | _, _, .adt _ _ _ _, _, _ => .any _
-  | _, _, .bv _, _, _ => .prim rfl
-  | _, _, .char _, _, _ => .prim rfl
-  | _, _, .unit, _, _ => .prim rfl
-  | _, _, .fp _ _ _, _, _ => .prim rfl
-  | _, _, .rm _, _, _ => .prim rfl
+  | _, _, .bv h, _, _ => by
+    rw [kindOfTy]
+    split
+    · next hs => subst hs; exact .sbv h
+    · exact .prim rfl
+  | _, _, .char h, _, _ => .char h
+  | _, _, .unit, _, _ => .unit
+  | _, _, .fp h hc _, _, _ => .fp h hc
+  | _, _, .rm m, _, _ => .rm m
   | _, _, .str _, _, _ => .prim rfl
-  | _, _, .tparam _ _, _, _ => .prim rfl
+  | _, _, .tparam _ _, _, _ => .any _
   | _, _, .fn, hf, _ | _, _, .pi, hf, _ => by simp [isFnTy] at hf
   | _, _, .set _ _ _, _, _ => .any _
   | _, _, .map _ _ _ _ _ _, _, _ => .any _
@@ -115,6 +122,8 @@ theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : Li
     {ss : List ADTSort} {T : Ty} {v : Value} (hv : OfTy cs ss T v) (hf : isFnTy T = false)
     (hb : bagPropFree T = true) : Has K Cd (varKindOfTy T) v := by
   cases T with
+  | BooleanType => cases hv; exact .bool _
+  | StringType => cases hv with | str h => exact .str h
   | BVType s w => cases hv with | bv h => exact .bv h
   | CharType => cases hv with | char h => exact .char h
   | UnitType => cases hv; exact .unit
@@ -333,9 +342,23 @@ theorem has_data_of_ofTys {K : Id → Option (Id × List Ty × List LK)} {cs : L
 end
 
 /-- A value of a primitive type is lowered to its unsigned view. -/
-theorem lowerV_prim {K : Id → Option Id} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+theorem lowerV_prim {K : CMap} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (hT : isPrimTy T = true) {v : Value} (h : OfTy cs ss T v) : lowerV cd K v = unsignedOf v := by
   cases h <;> simp [isPrimTy] at hT <;> rfl
+
+theorem fieldTyOk_bv {M : List (Ty × Id)} {s : Bool} {w : Int} {T' : Ty}
+    (h : fieldTyOk M (.BVType s w) T' = true) : s = false ∧ T' = .BVType false w ∧ 0 < w := by
+  cases s with
+  | true => cases T' <;> cases h
+  | false =>
+    cases T' with
+    | BVType s' w' =>
+      cases s' with
+      | true => cases h
+      | false =>
+        simp only [fieldTyOk, Bool.and_eq_true, decide_eq_true_eq] at h
+        exact ⟨rfl, by rw [h.1], h.2⟩
+    | _ => cases h
 
 theorem fieldTyOk_adt {M : List (Ty × Id)} {s : Id} {tps : List Ty} {T' : Ty}
     (h : fieldTyOk M (.ADTType s tps) T' = true) :
@@ -354,7 +377,7 @@ theorem fieldTyOk_adt {M : List (Ty × Id)} {s : Id} {tps : List Ty} {T' : Ty}
   | _ => simp [fieldTyOk] at h
 
 section
-variable {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {D : List Data}
+variable {cs : List Constructor} {ss : List ADTSort} {K : CMap} {D : List Data}
   {M : List (Ty × Id)}
 
 /-- A value of a type of function values is a closure. -/
@@ -384,7 +407,14 @@ theorem lower_tyL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true
     cases T' <;> simp [fieldTyOk] at h
     cases hw with
     | other => exact ⟨.prim rfl, hr⟩
-  | _, _, T', _, .bv _, h, _ => by cases T' <;> simp [fieldTyOk] at h
+  | .BVType s w0, _, T', _, .bv hb, h, hw => by
+    obtain ⟨rfl, rfl, h0⟩ := fieldTyOk_bv h
+    cases hw with
+    | other => exact ⟨.prim rfl, rfl, rfl, h0, hb.2⟩
+  | _, _, T', _, .str hs, h, hw => by
+    cases T' <;> simp [fieldTyOk] at h
+    cases hw with
+    | other => exact ⟨.prim rfl, hs⟩
   | _, _, T', _, .char _, h, _ => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', _, .unit, h, _ => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', _, .refine hv, h, hw => lower_tyL hM hC hv (by rw [fieldTyOk] at h; exact h) hw

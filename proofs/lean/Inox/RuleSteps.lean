@@ -413,11 +413,6 @@ theorem stepsOk_derived (hty : LogosTyping) (Good : SmtModel → Prop) {defs : L
       stepsOk_derived hty Good (fun t ht => List.mem_append_left _ (hsub t ht))
         fun d' h => hds d' (List.mem_cons_of_mem _ h)⟩
 
-/-- No model satisfies a list that contains every formula of a list that has no model. -/
-theorem no_model_of_mem {assums all : List Term} (hno : ∀ M, ¬ Satisfies M assums)
-    (hmem : ∀ a ∈ assums, a ∈ all) : ∀ M, ¬ Satisfies M all :=
-  fun M ⟨hwf, h⟩ => hno M ⟨hwf, fun a ha => h a (hmem a ha)⟩
-
 /-- A fact that holds in the models that `Good` selects holds in those among them that `Good'`
 selects. -/
 theorem factsHold_mono {Good Good' : SmtModel → Prop} (h : ∀ M, Good' M → Good M) :

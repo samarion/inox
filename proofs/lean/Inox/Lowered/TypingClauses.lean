@@ -25,7 +25,7 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 
-variable {A : Asm} {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {K : Id → Option Id}
+variable {A : Asm} {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {K : CMap}
   {Tys : Id → Option (Env × LK × Ty)}
 
 open Classical in

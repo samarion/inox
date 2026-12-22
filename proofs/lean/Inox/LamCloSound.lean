@@ -376,7 +376,7 @@ theorem cloSet_val {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List B
             · rename_i ve hve
               have := cloOf_val hc hve
               subst this
-              simp only [set_insert, set_elems, Clo.val, has_closure] at hw
+              simp only [set_insert, set_elems, Clo.val, contains_function] at hw
               cases hw
               exact ⟨_, rfl⟩
             · cases hw

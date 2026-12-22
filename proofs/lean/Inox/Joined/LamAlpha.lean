@@ -20,7 +20,7 @@ variable {O : Oracle} {P : Program}
 
 /-- The closure of a lambda in an environment is related as the closure of its renaming in the
 same environment is, where the program compares functions by their values. -/
-theorem relK_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
+theorem relK_lamRen (hO : O.Sound) (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
     (h : lamRen ps b ps' b' = true) {tys : List TypeBinding} {vars : List Binding}
     {Tk : Inox.Lowered.LK → Ty} {k : Inox.Lowered.LK} {v' : Value}
     (hr : RelK O P Tk k (.ClosureV ps' b' (capture (.Env tys vars) (.Lambda ps' b'))) v') :
@@ -40,7 +40,7 @@ theorem relK_lamRen (hO : O.Sound) {ps ps' : List Param} {b b' : Expr}
   have hp : ptypes O (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) =
       ptypes O (.ClosureV ps' b' (capture (.Env tys vars) (.Lambda ps' b'))) := by
     simp only [ptypes, capture, env_types, hpt]
-  obtain ⟨hA, hcs⟩ := extV_of_same hO hT hb hc ⟨_, _, _, rfl⟩ hp hR
+  obtain ⟨hA, hcs⟩ := extV_of_same hO hE hT hb hc ⟨_, _, _, rfl⟩ hp hR
   exact ⟨by rw [chainCodeT_eq hcs], ⟨_, _, _, rfl⟩, hT, hA⟩
 
 end Inox.Joined

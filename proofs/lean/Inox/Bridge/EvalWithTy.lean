@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge.Agreement
+import Inox.Bridge.Calls
 
 namespace Inox.Bridge
 

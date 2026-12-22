@@ -27,7 +27,7 @@ variable [FunTyping] [FunCodes]
 
 /-- The graph interprets each typing symbol `g` of `tys` by `typingGS` of the type `T` at the kind
 `k` of its first entry `(g, k, T)`, with the codes `C T` of function values. -/
-def TysGraph (G : Graph) (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id)
+def TysGraph (G : Graph) (D : List Data) (O : Oracle) (Ps : Program) (K : CMap)
     (C : Ty → Codes) (tys : List (Id × LK × Ty)) : Prop :=
   ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
     G g = some (typingGS D O Ps K (C T) (.Env [] []) k T)

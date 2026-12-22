@@ -326,12 +326,13 @@ theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
         · cases hm
       · simp only [↓reduceIte, Bool.and_eq_true] at h
         obtain ⟨vs, hvs⟩ := inhabited_params hO hTW ps h.1.1
-        obtain ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff hO).1 hv vs (fun _ => by
+        have hw := (Inox.FLocal.asmC_true_iff hO).1 hv vs (fun _ => by
           simpa only [capture] using hvs _)
           fun hp ⟨bs, hbs⟩ ⟨k, hk⟩ => by
             rcases Bool.or_eq_true _ _ ▸ h.1.2 with ht | hs
             · rw [hT ht] at hp; cases hp
             · exact neverStuck_sound hO hs hbs k _ hk
+        obtain ⟨m, hm⟩ := hw
         simp only [ftinstanceA] at hm
         split at hm
         · exact ih _ _ h.2 _ _ hm

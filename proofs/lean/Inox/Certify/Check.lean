@@ -57,44 +57,59 @@ def loweredVars (certificate : Logos.Sexp) (checked : Checked) : List String :=
     (allDeclarations checked).flatMap fun c => (declaredNames c).getD []
   (names.filter fun x => isVar.contains x && declared.contains x).eraseDups
 
-/-- The hints of the plain reading of the script, which reads function values as their codes: only
-the symbols of the variables of the input (`loweredVars`). -/
-def plainHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
-  { named := loweredVars certificate checked }
+/-- The functions that the hints `fns` name as those of the failures of the applications of the
+function values of a type, each with the one that they name as the function that applies these. -/
+def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_String) :=
+  fns.fails.filterMap fun f => (fns.apps.find? fun a => beqFnTy a.2 f.2).map fun a => (f.1, a.1)
 
-/-- The hints of the readings of the script: none, and, where the certificate's tables name
-datatypes of tuples or function values, these, with the names that Logos reads the symbols of
-the function values with, and, where they name both, the tuples alone, whose components of
-types of function values are then the integers of their codes; each with the symbols of the
-variables of the input (`plainHints`). -/
+/-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
+function values with, and with the symbols of the variables of the input (`loweredVars`). -/
+def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
+  let fns := fnHints certificate
+  let syms := fns.vars ++ fns.apps ++ fns.fails ++ fns.ords
+  let names := if syms.isEmpty then {} else
+    logosNames checked (syms.map fun p => String.ofList (p.1.map Char.ofNat))
+  let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
+    (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
+  { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
+    ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked }
+
+/-- The hints `fns` without the tables of the function values, whose codes are then integers: the
+symbols of the variables of the input, and which functions say where the applications of codes fail
+(`failPairs`). -/
+def codeHints (fns : FnHints) : FnHints :=
+  { named := fns.named, codeFails := failPairs fns }
+
+/-- The hints of the plain reading of the script, where function values are integers. -/
+def plainHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
+  codeHints (namedHints certificate checked)
+
+/-- The hints of the readings of the script: the plain ones (`plainHints`), and, where the
+certificate's tables name datatypes of tuples or function values, these (`namedHints`), and, where
+they name both, the tuples alone, whose components of types of function values are then the integers
+of their codes. -/
 def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
     List (List SmtEval.native_String × FnHints) :=
   let tups := tupleNames certificate
   let fns := fnHints certificate
   let noFns := fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty && fns.fields.isEmpty
-  let plain := plainHints certificate checked
-  if tups.isEmpty && noFns then [([], plain)] else
-  let names := logosNames checked
-    ((fns.vars ++ fns.apps ++ fns.fails ++ fns.ords).map fun p => String.ofList (p.1.map Char.ofNat))
-  let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
-    (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
-  let tups' := tups.map fun s => s.toList.map Char.toNat
-  ([], plain) :: (tups',
-    { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-      ords := named fns.ords, fields := fns.fields, named := plain.named }) ::
-    (if tups.isEmpty || noFns then [] else [(tups', plain)])
+  let fns' := namedHints certificate checked
+  let plain := codeHints fns'
+  ([], plain) :: if tups.isEmpty && noFns then [] else
+    let tups' := tups.map fun s => s.toList.map Char.toNat
+    (tups', fns') :: (if tups.isEmpty || noFns then [] else [(tups', plain)])
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
-sets and maps for the parameters and the results of its functions, of sets related member by
-member, and of the datatypes of the instances of datatypes with type parameters. -/
-def kindReadings : List (Bool × Bool × Bool) := [(true, false, false), (true, true, false), (true, false, true)]
+sets and maps for the parameters and the results of its functions, and also those of the datatypes
+of the instances of datatypes with type parameters. -/
+def kindReadings : List (Bool × Bool) := [(true, false), (true, true)]
 
 /-- The readings of the input: the default one, `R0`, it with the steps of its simplifications
 as they are written, `plain`, and it with the kinds of the others where they are read. -/
 def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List Simplified.Step)) :
     List InputRead :=
-  R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, ms, gd) => match sigsAt sk ms gd with
-    | .ok sigs => some { R0 with sigs, reading := (sk, ms, gd) }
+  R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, gd) => match sigsAt sk gd with
+    | .ok sigs => some { R0 with sigs, reading := (sk, gd) }
     | .error _ => none
 
 /-! ## The arms -/
@@ -113,18 +128,34 @@ def startChoices (r : TermSteps) : List (List (Term × Term)) :=
 def linkedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   sourceCheck r && plainCheck r && linkCheck R r L && typedCheck R r L && fnTCheck R r L
 
+/-- The equations `eqs`, with those marked whose functions never get stuck, given that the calls of
+those marked before don't (`safeCheck`): from the marks on all of them, those that don't pass lose
+theirs until none does, in at most `n` rounds. The checks of `sourceCheck` read the marks, so that
+nothing is to be shown of them here. -/
+def markRound (r : TermSteps) : Nat → List Equation → List Equation
+  | 0, _ => r.equations
+  | n + 1, eqs =>
+    let S := sigsR { r with equations := eqs }
+    let eqs' := eqs.map fun e => { e with safe := e.safe && safeCheck (dataOf r) S e }
+    if eqs'.map (·.safe) == eqs.map (·.safe) then eqs else markRound r n eqs'
+
+/-- `r` with its functions that never get stuck marked. -/
+def markSafe (r : TermSteps) : TermSteps :=
+  let all := r.equations.map fun e => { e with safe := true }
+  { r with equations := markRound r (all.length + 1) all }
+
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
-each choice of the meanings of their targets (`startChoices`): with the typing symbols of the link
-as guards of the instances of quantifiers, and in an order where each target comes with what it
-means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
+each choice of the meanings of their targets (`startChoices`): with the functions that never get
+stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
+and in an order where each target comes with what it means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
 constants. -/
 def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
-  let rg : TermSteps := { r with guards := L.guardSyms }
+  let rg : TermSteps := { markSafe r with guards := L.guardSyms }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
-the arguments where the function values that it says differ do (`diffDefsOf`): each fact
+the arguments where function values differ if they do (`witDiffs`): each fact
 holds in the intended model of the steps, for one of the choices of the meanings of their targets
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
@@ -132,10 +163,11 @@ input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L0 := Link.choose certificate checked R r
-  -- the input extended by the arguments where the function values that it says differ do
-  let ds := diffDefsOf R r L0
-  let R := R.addDiffs ds
-  let L := L0.addDiffs ds
+  -- the input extended by the arguments where function values differ if they do, which the
+  -- witnesses read
+  let ws := witDiffs R r L0
+  let R := R.addVarsL ws
+  let L := L0.addWits ws
   -- the link of the steps as they are read, first, to give up early
   if !(R.funTysOk && linkedCheck R r L) then none else
   arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
@@ -186,26 +218,15 @@ def hintedWhy (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEva
     | .ok r => if r.negs == 0 then none else foldsWhy certificate checked tups { h with negs := false }
     | .error _ => none
 
-/-- The arm of `Inox.LamInput.no_input_solution_lamNe`: the only constraint of the input is that
-two lambdas differ, and the query says they don't. -/
-def lamNeWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
-  match termSteps checked [] (plainHints certificate checked), readInput certificate with
-  | .ok r, .ok R =>
-    arm (r.trusted.isEmpty && r.check && sourceCheck r && Inox.LamInput.lamNeCheck R r)
-      "the input has no solution: its two lambdas don't differ"
-  | _, _ => none
-
 /-- The arms of the input alone, which need no certificate: a constraint simplifies to `false`
 (`no_input_solution_of_false`), or the bodies of its lambdas or the outcomes of its functions
-decide its constraint against it (`Inox.LamInput.no_input_solution_lamApp`,
-`Inox.LamInput.no_input_solution_lamExt`, `Inox.LamInput.no_input_solution_lamSetMem`,
+decide its constraint against it (`Inox.LamInput.no_input_solution_lamExt`,
+ `Inox.LamInput.no_input_solution_lamSetMem`,
 `Inox.LamInput.no_input_solution_lamClo`). -/
 def inputWhy (certificate : Logos.Sexp) : Option String :=
   match readInput certificate with
   | .ok R =>
     arm R.isFalse "the input has no solution: a constraint simplifies to false" <|>
-    arm (Inox.LamInput.lamAppCheck R)
-      "the input has no solution: its lambda doesn't give the value of its application" <|>
     arm (Inox.LamInput.lamExtCheck R)
       "the input has no solution: the bodies of its lambdas decide their extensional equality against it" <|>
     arm (Inox.LamInput.lamSetMemCheck R)
@@ -221,7 +242,6 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
   match accept certificate with
   | .ok checked =>
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
-      lamNeWhy certificate checked <|>
       inputWhy certificate
   | .error _ => inputWhy certificate
 

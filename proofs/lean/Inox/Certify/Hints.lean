@@ -57,12 +57,20 @@ partial def captureOrders : Logos.Sexp → List String
   | .expr items => items.flatMap captureOrders
   | .atom _ => []
 
-/-- The type that the table of the solver's symbols writes as `t`, where it is of integers, of
-Booleans, a datatype of `sorts`, or of functions, sets, maps or tuples of such types. -/
+/-- The type that the table of the solver's symbols writes as `t`, where it is a primitive type, a
+datatype of `sorts`, or of functions, sets, maps or tuples of such types. -/
 partial def hintTy (sorts : List (Logos.Sexp × Smtm.SmtType)) : Logos.Sexp → Option FnTy
   | .atom "Int" => some (.base .Int)
   | .atom "Bool" => some (.base .Bool)
   | .atom "Real" => some (.base .Real)
+  | .atom "String" => some (.base (.Seq .Char))
+  -- the characters, the floating-point numbers and the rounding modes are read as bit vectors
+  | .atom "Char" => some (.base (.BitVec 16))
+  | .atom "RoundingMode" => some (.base (.BitVec 3))
+  | .expr [.atom "_", .atom "FloatingPoint", .atom e, .atom s] =>
+    match e.toNat?, s.toNat? with
+    | some e, some s => some (.base (.BitVec (e + s)))
+    | _, _ => none
   -- a sort of bit vectors is no datatype, whatever the sort of the input that it lowers
   | .expr [.atom "_", .atom "BitVec", .atom n] => n.toNat?.map fun w => .base (.BitVec w)
   | .expr (.atom "->" :: ts) =>

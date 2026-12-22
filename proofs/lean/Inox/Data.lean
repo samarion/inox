@@ -719,7 +719,6 @@ def entKey : MapEntry → Value
 def entVal : MapEntry → Value
   | .MapEntry _ v => v
 
-
 mutual
 /-- The values of the bridge, as SMT values: a value of a datatype is its constructor applied to
 the values of its fields, one at a time, and a set is the set of Logos of the list of its
@@ -2164,16 +2163,6 @@ theorem lookupE_of_not_mem (d x : SmtValue) : ∀ ps : List (SmtValue × SmtValu
     simp only [lookupE, h p (.head _), ↓reduceIte]
     exact lookupE_of_not_mem d x ps fun q hq => h q (.tail _ hq)
 
-theorem lookupE_mem (d x : SmtValue) : ∀ ps : List (SmtValue × SmtValue),
-    lookupE d x ps ≠ d → ∃ p ∈ ps, p.1 = x
-  | [], h => absurd rfl h
-  | p :: ps, h => by
-    simp only [lookupE] at h
-    split at h
-    · exact ⟨p, .head _, by assumption⟩
-    · obtain ⟨q, hq, hqx⟩ := lookupE_mem d x ps h
-      exact ⟨q, .tail _ hq, hqx⟩
-
 theorem getE_props {D : List Data} {A B : Ty} {d k : Value} {xs : List MapEntry}
     (hd : HasV D d B) (hxs : ∀ x ∈ xs, HasV D (entKey x) A ∧ HasV D (entVal x) B) (A' B' : Ty) :
     HasV D (getE D d k xs) B ∧ sizeOf (getE D d k xs) < sizeOf (Value.MapV A' B' xs d) := by
@@ -2474,30 +2463,30 @@ theorem value_eq_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Progra
   value_eq_k hD hO P hPD (sizeOf a + sizeOf b + 1) a b T (by omega) (by omega) hE ha hb
 
 theorem hasVs_no_closure {D : List Data} : ∀ {xs : List Value} {Ts : List Ty},
-    List.Forall₂ (HasV D) xs Ts → (∀ x ∈ xs, ∀ U ∈ Ts, HasV D x U → has_closure x = false) →
-      any_has_closure xs = false
-  | [], [], _, _ => by simp [any_has_closure]
+    List.Forall₂ (HasV D) xs Ts → (∀ x ∈ xs, ∀ U ∈ Ts, HasV D x U → contains_function x = false) →
+      any_contains_function xs = false
+  | [], [], _, _ => by simp [any_contains_function]
   | x :: xs, T :: Ts, .cons h1 h2, hc => by
-    simp only [any_has_closure, Bool.or_eq_false_iff]
+    simp only [any_contains_function, Bool.or_eq_false_iff]
     exact ⟨hc x (.head _) T (.head _) h1,
       hasVs_no_closure h2 fun y hy U hU => hc y (.tail _ hy) U (.tail _ hU)⟩
 
 theorem no_closure_k {D : List Data} :
     ∀ (k : Nat) (a : Value) (T : Ty), sizeOf a < k → EqTy D T → HasV D a T →
-      has_closure a = false
+      contains_function a = false
   | 0, _, _, h, _, _ => by omega
   | k + 1, a, T, hka, hE, ha => by
     rcases fragTy_cases (hasV_fragTy ha) with
       rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
         ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
-    · obtain ⟨i, rfl⟩ := hasV_int ha; simp [has_closure]
-    · obtain ⟨i, rfl⟩ := hasV_bool ha; simp [has_closure]
-    · obtain ⟨p, rfl⟩ := hasV_real ha; simp [has_closure]
-    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; simp [has_closure]
+    · obtain ⟨i, rfl⟩ := hasV_int ha; simp [contains_function]
+    · obtain ⟨i, rfl⟩ := hasV_bool ha; simp [contains_function]
+    · obtain ⟨p, rfl⟩ := hasV_real ha; simp [contains_function]
+    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; simp [contains_function]
     · cases a <;> try no_hasV ha
-      simp [has_closure]
+      simp [contains_function]
     · obtain ⟨c, xs, d1, i, fs, rfl, hc, hs, hxs⟩ := hasV_data ha
-      simp only [has_closure]
+      simp only [contains_function]
       exact hasVs_no_closure hxs fun x hx U hU hxU => no_closure_k k x U (by
         have h1 := List.sizeOf_lt_of_mem hx
         simp only [Value.ADTV.sizeOf_spec] at hka
@@ -2512,11 +2501,26 @@ theorem no_closure_k {D : List Data} :
           rw [hs]; exact this
         have hfo := hFD.1 _ hdm hn (c, fs) (List.mem_of_getElem? hcm) f hf
         exact ⟨hfo.1, .inr ⟨hFD.1, hfo.2⟩⟩) hxU
-    · obtain ⟨Ba, xs, rfl, -⟩ := hasV_set ha; simp [has_closure]
-    · obtain ⟨A1, B1, xs, d, rfl, -⟩ := hasV_map ha; simp [has_closure]
+    · obtain ⟨Ba, xs, rfl, -, -, hxs⟩ := hasV_set ha
+      simp only [contains_function]
+      exact any_no_closure_iff.mpr fun x hx => no_closure_k k x A (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hka
+        omega) hE (hxs x hx)
+    · have hf := hasV_fragTy ha
+      simp only [FragTy] at hf
+      obtain ⟨A1, B1, xs, d, rfl, -, -, -, -, -, hd, hxs⟩ := hasV_map ha
+      simp only [Value.MapV.sizeOf_spec] at hka
+      simp only [contains_function, Bool.or_eq_false_iff]
+      refine ⟨any_no_closure_map_iff.mpr fun k' v hm => ?_, no_closure_k k d B (by omega) hf.2.2.2.2 hd⟩
+      have h1 := sizeOf_entries hm
+      have h2 := hxs _ hm
+      simp only [entKey, entVal] at h1 h2
+      exact ⟨no_closure_k k k' A (by omega) hf.2.2.2.1 h2.1,
+        no_closure_k k v B (by omega) hf.2.2.2.2 h2.2⟩
     · exact absurd hE.1 id
     · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
-      simp only [has_closure]
+      simp only [contains_function]
       exact hasVs_no_closure hxs fun x hx U hU hxU => no_closure_k k x U (by
         have h1 := List.sizeOf_lt_of_mem hx
         simp only [Value.TupleV.sizeOf_spec] at hka
@@ -2524,7 +2528,7 @@ theorem no_closure_k {D : List Data} :
 
 /-- The values of a type that the semantics compares have no closures. -/
 theorem no_closure_hasV {D : List Data} {a : Value} {T : Ty} (hE : EqTy D T) (ha : HasV D a T) :
-    has_closure a = false :=
+    contains_function a = false :=
   no_closure_k _ a T (Nat.lt_succ_self _) hE ha
 
 open Classical in
@@ -2635,23 +2639,6 @@ theorem trV_store {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEn
   congr 1
   exact mapOf_ext default _ _ (default_canonical hD default hkA hd) hkv
     (entries_canonical hD default hys) fun x => (hl _ x).symm
-
-open Classical in
-/-- A value is found in a list of values of its type when its SMT value is among theirs. -/
-theorem set_contains_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P)
-    {xs : List Value} {v : Value} {A : Ty} (hE : EqTy D A) (hxs : ∀ x ∈ xs, HasV D x A)
-    (hv : HasV D v A) :
-    O.set_contains P fuel xs v = .Ok (decide (trV D v ∈ xs.map (trV D))) :=
-  set_contains_of hO P v xs fun x hx => value_eq_hasV hD hO P hPD hE (hxs x hx) hv
-
-open Classical in
-theorem subset_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P)
-    {xs ys : List Value} {A : Ty} (hE : EqTy D A) (hxs : ∀ x ∈ xs, HasV D x A)
-    (hys : ∀ y ∈ ys, HasV D y A) :
-    O.subset P fuel xs ys = .Ok (decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D))) :=
-  subset_of hO P ys xs fun x hx y hy => value_eq_hasV hD hO P hPD hE (hys y hy) (hxs x hx)
 
 end Equality
 
@@ -2844,8 +2831,6 @@ theorem ret_typeof_sel_rec : ∀ (d : SmtDatatype) (i j : Nat),
     exact this
   | .sum c d, i + 1, j => by
     simp [__smtx_ret_typeof_sel_rec, ctorFields, ret_typeof_sel_rec d i j]
-
-/-! ## The datatypes of a program -/
 
 /-! ## Reals -/
 

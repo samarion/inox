@@ -86,6 +86,28 @@ type is canonical (`canon_of_typed`), and its encoding is of the encoder's
 datatype (`has_type_entries`, `ofTy_entries`) and relates to it
 (`rel_entries`).
 
+An encoding determines its bag only up to the order of the entries and which of
+two equal elements the bag holds (`rel_bag_same`, in
+[`BagOrder.lean`](../Inox/BagOrder.lean)). `BagOrder.lean` also defines when
+values, and the questions that the semantics asks the oracle, are equal up to
+this (`BagEq`, `QBag`), and the statement that an oracle doesn't tell them apart
+(`Oracle.RespectsBags`). Soundness doesn't imply that statement, and no theorem
+assumes it yet.
+
+The solver compares the encoder's bags with their own equality, and relies on it
+being an equivalence that the encoder's functions respect.
+[`BagLaws.lean`](../Inox/BagLaws.lean) proves this: every tree whose multiplicities are zero
+or more encodes a bag (`tree_enc`), the encoder's `equals` is an equivalence on
+these trees (`equals_equivalence`), `get` and the nodes of the operations respect
+it (`get_congr`, `node_congr`).
+
+[`BagTyping.lean`](../Inox/BagTyping.lean) relates the types of both sides, for any type of the
+elements, such as a refinement. A value of the type of the trees is a tree of
+values of the type of the elements, where the datatype has no constructors but
+those of the encoder (`tree_of_typed`, `OnlyTrees`), and encodes a bag of elements that the tree
+has (`tree_enc_keys`). The other way round, the encoding of a bag of the type
+is of the encoder's datatype (`has_type_bag`).
+
 ### Encoded programs ([`Encoded.lean`](../Inox/Encoded.lean))
 
 `Encoded.lean` puts these together for programs.
@@ -95,7 +117,7 @@ program by their kinds (`Rel`):
 
 - elements, integers, booleans, sets and the other primitive values are the
   same;
-- a bag relates to its encoding;
+- a bag of the elements relates to its encoding;
 - values of the sorts of the program and tuples relate field by field;
 - two functions relate when the body of one is what the encoder makes of the
   body of the other and the variables that they keep have values that relate.
@@ -113,15 +135,18 @@ encoded program.
 - The bag operations above and multiplicities, where integers may be the
   elements of bags when the elements are integers. A bag of one element has
   any multiplicity: a positive literal, a literal that isn't positive (the
-  empty bag), or an expression that the encoder tests. A bag of several
+  empty bag), or an expression that the encoder tests. The type of the elements
+  of a bag literal is that of the elements of the encoding. A bag of several
   elements is printed as the unions of the bags of its elements that no later
   element overrides (`bagUnions`), and the encoder encodes it as that print,
   so that the operations above cover it.
 - Bags of the values of a sort of the program, whose fields are integers,
-  booleans, primitive values, tuples or values of such sorts (`FlatKind`): the
+  booleans, tuples or values of such sorts (`FlatKind`): the
   elements are then the values of that sort (`elemKind` is `.adt s`), and a
   value of the sort is an element of a bag as integers are where the elements
-  are integers (`BagKind`). Values of such kinds relate only to themselves
+  are integers (`BagKind`). A field of another primitive type isn't covered, as
+  the kind `prim` doesn't tell values of different primitive types apart, whose
+  comparison is stuck. Values of such kinds relate only to themselves
   (`rel_flat`), since constructions keep their type arguments, which are those
   of the elements (`Encodes.adt`). The reader tries the sorts of the elements
   of the bags of the variables as the elements (`covers`, `bestAt`).
@@ -185,6 +210,12 @@ encoded program.
   in any program.
 - Quantifiers over tuples of these types, as parameters, in the arguments of
   sorts and as fields of sorts.
+- Quantifiers over bags of the elements, or of refinements of the type of the
+  elements by the predicates above (`BagElem`), and over tuples of these and of the
+  other types. The parameter of the encoded quantifier is of the encoder's
+  datatype (`ParamKind`). Each bag of the type relates to a value of the datatype of the
+  same type of elements, and each value of the datatype to a bag
+  (`bag_alike`), so that both quantifiers have the same truth (`params_alike`).
 - Quantifiers over dependent tuples of these types (`SigmaType`), such as
   `(a: BigInt, b: { b: BigInt | pre(a) && b > 0 })`, whose components may
   have refinements whose predicates mention the earlier components, of the
@@ -219,7 +250,8 @@ functions whose bodies are of these.
 
 **What it assumes.**
 
-- The invariant of the datatype as the encoder defines it.
+- The definitions of the encoder, with the invariant of the datatype of the
+  trees, and no other constructors of its datatypes.
 - Sorts of the program without equalities, and without invariants other than
   those the certificate gives.
 - An input without equality on functions when the certificate says so.
@@ -231,10 +263,15 @@ functions whose bodies are of these.
 - One type of elements, which the type parameters of functions and of sorts
   with one type parameter are instantiated with, and that is of integers,
   booleans or a type parameter (integers where the input has no type
-  parameter), in the input as in the encoded program.
+  parameter), or the values of a sort, in the input as in the encoded program.
+
+These hypotheses don't contradict each other: [`BagBase.lean`](../Inox/BagBase.lean)
+gives the predicate of the elements and their equality that `Base` is about,
+for each of these types of elements (`base_exists`).
 
 **What it doesn't cover yet.** Bags of bags, bags of tuples or of values of
-sorts with other fields, several types of elements in one input,
+sorts with other fields, bags of the other primitive types, refinements of bags
+by a predicate, several types of elements in one input,
 quantifiers over other values, and the other theories.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
@@ -302,7 +339,7 @@ rules:
 
 | Rule | What a step may do |
 | --- | --- |
-| `logic` | Three-valued propositional reasoning over the atoms of the subterm that the step rewrites, under the facts of the path to it, once the variables of its lets are their values, and where a quantifier of a double negation is one of what it negates. |
+| `logic` | Three-valued propositional reasoning over the atoms of the subterm that the step rewrites, under the facts of the path to it, once the variables of its lets are their values, and where a quantifier of a double negation is one of what it negates. Also sums and products that are grouped in another way, as in `(+ m a a)` for `(m + a) + a`, of integers, reals and bit-vectors (`Steps/Assoc.lean`). |
 | `select` | The selection of a field of a construction is the argument of the field, and that of a component of a tuple that is constructed is the component. |
 | `bind` | A let of a subterm that the term always evaluates, to a variable that it doesn't mention. |
 | `expand` | A variable is the value of its let. |
@@ -354,7 +391,9 @@ applications, memberships, insertions, conditionals, lets, implications,
 assumptions, conjunctions, disjunctions, the bodies of quantifiers and the
 fields of constructions of sorts without invariants. Where functions aren't
 compared, they are also taken in the values of lets and the bodies of lambdas,
-where a variable bound to a lambda of a ground body is that lambda.
+where a variable bound to a lambda of a ground body is that lambda. In the body of
+a let, a variable bound to a lambda, also one that captures variables, is that
+lambda, as long as no let in between binds a variable of it (`letFacts`).
 Where they are compared by their values, `select` and `logic` are also taken
 in the bodies of the lambdas of extensional equalities, under the connectives of
 propositions, where the step keeps the results both ways (`revCheck`) and both
@@ -398,6 +437,54 @@ It proves that
   where they are related (`fl_ext`);
 - so what the steps rewrite a constraint into refines it up to closures
   (`stepsApplyX_refines`).
+
+### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
+
+Inox simplifies the body of a function before it lowers it, and the certificate
+records the steps as those of a constraint. The program of the input keeps the
+definition as it is, and the theorems are about that program. The steps are
+used where a definition is compared with the equation of the query that it is
+lowered to (`funCheck`): the equation may be that of the body, or of the body
+after its steps (`bodySimp`).
+
+The simplified body stands for the definition (`BodyTo`, `bodySimp_to`): at
+every call, whatever the types of the parameters and of the result, it has the
+value of the definition where that has one, with the same fuel and whatever the
+truth of the quantifiers that are decided. The induction on the fuel that
+relates the calls of the input to those of the query (`lowers_both`) then goes
+through the simplified body. Under `PartialFunctions` a definition that gets
+stuck must stay stuck, so there a step is taken only where it keeps the result
+both ways (`revCheck`, `exactCheck`).
+
+The kinds of the parameters say what [`Steps/Exact.lean`](../Inox/Steps/Exact.lean)
+needs for that. A field of a value of a datatype has a value where the testers
+around the selection, or the constructors of the datatype, leave one
+constructor (`kindOf`), so that a let of the selection is its body with the
+selection for the variable (`letInline`), and a tester that they decide is
+their answer (`tester`). The connectives also have the same results over calls
+of functions whose bodies only give Booleans (`boolFns`, `boolEquiv`), and
+nested assumptions are one of the conjunction (`assumeAnd`). The facts around
+a let that don't mention its variable hold in its body (`letFacts`).
+
+A definition that checks a refinement of its result is simplified without the
+check: the steps are those of the value that it binds (`findSteps`). The steps
+of a definition with a type parameter are read with it as the type of the
+elements, as the definition is (`funCtx`).
+
+The steps are those that keep the values: the rules of `Simplified.lean` and
+those of the first table of `Steps/Table.lean`, whose lemmas hold for any truth
+of the quantifiers that reads only the variables that they capture. The steps
+are taken in order, and these are left out:
+
+- a step in the body of a quantifier or of a lambda, whose value is the term
+  itself, which the step changes;
+- a call that is unfolded, or evaluated up to closures;
+- a step that relies on the refinement of a parameter: a call in the semantics
+  doesn't check its arguments.
+
+Replacing the bodies in the program itself would not do in general: whether a
+value is of a refinement type is what the quantifiers of its predicate say, and
+a step in the body of one may change whether they are decided.
 
 ## Function values
 
@@ -541,6 +628,11 @@ that is true exactly where the expression has no value, whatever the fuel
 
 - a false assumption or a division by zero fails, and so does an expression one
   of whose evaluated parts does;
+- an equality or an operation on sets has a term at the types whose values the
+  semantics compares (`EqTy`), where it always has a value on values of the type
+  ([`Total.lean`](../Inox/Bridge/Total.lean)); the selection of a field fails
+  where the value isn't of the constructor of the field;
+- a local value fails where its value does, or its body at that value;
 - an application of a function value fails where the function of failures of
   its type says so;
 - a call of a function with a body fails where its body does at the arguments
@@ -561,21 +653,31 @@ equation is given under the condition that this value is the lambda
 (`guardedAt`).
 
 **Two function values that differ.** A fact that two function values differ has
-variables of the query for the arguments where they do, and for whether their
-values there differ. It says that where the two differ, their applications at
-these arguments fail differently, or neither fails and the values differ.
+variables of the query for the arguments where they do, and a constant that a
+step defines as whether their values there differ. It says that where the two
+differ, their applications at these arguments fail differently, or neither
+fails and the values differ.
 
-- It holds where the values of these variables are such a witness (`WitV`): one
+- It holds where the values of these variables are such a witness (`WitVF`): one
   function value has a value at the arguments and the other has none, or both
-  have one and the variable of whether they differ is true. The theorem asks
-  this of the solution, and the check then takes
-  the clause of the fact (`witClausesV`, `witClausesV_sound`).
+  have values that differ. Where functions are total, only the latter is a
+  witness (`WitVT`). The theorem asks this of the solution, and the check then
+  takes the clause of the fact (`witClausesV`, `witClausesV_sound`).
+- The input is extended by such arguments, which are variables of its own
+  (`addVarsL` of [`DiffInput.lean`](../Inox/Joined/DiffInput.lean)): they exist
+  where the two differ, and are any values of their types elsewhere. So the
+  input doesn't have to say that the two differ: it may say so in a disjunction
+  or under an assumption.
+- The two function values are those of variables or lambdas of the input
+  (`side_value` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)), which
+  the link lowers to the variables of the fact (`witFOk`). Where functions are
+  total, a lambda has a value at every argument where its body assumes nothing,
+  divides only integers by literals, selects only fields that every
+  constructor has, and calls only functions whose bodies do so and aren't
+  recursive (`valued` of [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)).
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).
-- Where no application fails, the fact is only that the variable of whether the
-  values differ is true where the two function values differ, and its clause
-  holds where that is so of the values (`wit0Of`, `WitV0`).
 
 **The values of a lambda.** The application of the dispatcher to a lambda that
 is the closure of its body is the body at the arguments, or the body fails
@@ -734,7 +836,7 @@ that fail, and its sums and products of two integers end in `+ 0` and `* 1`.
 `lowers_eval` proves that where the expression evaluates to a value, so does
 what it is lowered to, with as much fuel or more.
 
-**The theorem.** `no_input_solution` says that where the check of the query (`reachedCheckU`)
+**The theorem.** `no_input_solution_rules` says that where the check of the query (`rulesCheck`)
 holds and the constraints after their steps and the functions of the input are
 lowered to the query and the program that Logos reads (`linkCheck`), no values
 of the variables of the input, of their types, make all its constraints
@@ -752,7 +854,7 @@ holds where its instances at the values of the types of its parameters do,
 which at a lower depth are determined to. So the solutions of the input are
 the solutions of the semantics whose constraints `ftruth` decides
 (`inputSolution_iff`, [`Joined/Semantic.lean`](../Inox/Joined/Semantic.lean)),
-and `no_input_solution_sem` reads `no_input_solution` in the semantics: of
+and `no_decided_solution` reads that the input has no solution in the semantics: of
 values of their types whose constraints `ftruth` decides, one constraint
 doesn't hold. `ftruth` decides a constraint where its evaluation goes only
 through assumptions of propositions that hold, and decides an equality of
@@ -783,7 +885,7 @@ refinements of the types may mention.
   results (`fnTyOk`, which `funTysOk` checks). Of these the typing of Inox gives
   the one that the proof uses (`FunTyped`, `funTyped_of_has_type`).
 - The theorem holds whatever the interpretations of the uninterpreted functions
-  in the program, which the proof doesn't depend on (`no_input_solution_at`),
+  in the program, which the proof doesn't depend on (`no_input_solution_rules_at`),
   where the interpretations are function values of the types of the functions,
   at their type arguments, as the variables of function values are
   (`InterpsTyped`).
@@ -1114,38 +1216,21 @@ those of the graphs down the chain of results (`Link.resFits`). The parameters
 of these types may be function values too, of types whose own parameters are,
 to any depth (`fnParts1`, `gtCheck`).
 
-**Refinements that the query may assume of applications.**
+**Typings that the query may assume of applications.** Where the value of a term of function values
+is of its type, the value of each of its applications to arguments of the types of its parameters is
+of the type of its results, at any depth and for parameters and results of every type
+([`Inox/Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)). `typedAll` follows these
+applications, among the calls of the query that have values, from the terms whose types are known: the
+variables of the query, the constants that name lambdas (`lamRefs`), the fields of values, the calls
+of typing symbols and those of uninterpreted functions. Each term comes with the conditions under
+which it has its type: the refinements of the arguments and the equality of the function value with
+the one that the query applies. The clauses are the typing symbols, the refinements and the
+invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
 
-- Where the results of a variable of function values of integers are refined
-  integers, the query may assume the refinement of the results of the calls of
-  the function of the variable at the variable of the query (`Link.appRefs1`).
-- Where its results of results are, it may assume that of the results of the
-  calls of the function of `ψr` at the codes of the results of the calls of the
-  function of the variable (`Link.appRefs2`), down a chain of applications
-  (`ChainV`).
-- Both hold where the value of the variable is of its type (`raOk_link`), as a
-  call that has a value is an application that has one, of the type of its
-  result.
-- One of the parameters of the variable may be a refined integer, whose
-  predicate compares it with literals (`refNames`, `pBoolIn`): the refinement
-  of the results is then that of the applications to arguments of which the
-  predicate holds, as Inox types the results of the others without their
-  refinements only.
-- A variable is only read at such a type where each refinement mentions its own
-  variable only (`closedRefs`). A sort whose refinements mention the variable
-  of a parameter is a dependent type: the variable is then read at the
-  dependent type of function values of its parameters, the refined one named by
-  its variable (`readPiSort`), whose refinement of the results may mention the
-  parameters (`Link.appRefsPi`, `piNames`, `raOk_linkPi`). A parameter may
-  also be only named, an integer that the refinement of the results mentions,
-  and the refinement of a parameter may mention the parameters before it, as
-  Inox reads the sort where a parameter is only named (`PiType`).
-- The predicates of such a type may also mention integer variables of the
-  input: a function value is then of its type in the environment of the values
-  of the variables of the input (`tyEnv`, `FunTypedE`), and the refinements
-  that the query may assume are of the variables of the query that the link
-  gives those variables (`Link.outerInts`, `AppRef.os`, `OuterV`), which have
-  their values (`outerInts_spec`).
+- A sort whose refinements mention the variable of a parameter is a dependent type (`readPiSort`),
+  whose results are of their type at the arguments.
+- The predicates of a type may also mention variables of the input: a function value is then of its
+  type in the environment of the values of the variables of the input (`tyEnv`, `FunTypedE`).
 
 ### Uninterpreted functions
 
@@ -1179,11 +1264,6 @@ to any depth (`fnParts1`, `gtCheck`).
   interpretation at that instance (`Lowers.unintT`), whose interpretations are
   of their types at their type arguments (`tyAt`). Boolean arguments of these
   applications are of the kind of the Booleans (`LK.bool`).
-- **Refined results that the query assumes.** Where that type is a dependent
-  type of integers to integers whose result is refined by comparisons, the
-  refinement of the results of the calls of the function of Logos of its
-  applications, with its code, is assumed (`Link.resultRefs`), which holds
-  since the interpretation is of that type (`rrOk_link`).
 - **Calls lowered under their refinement.** A call of an uninterpreted function
   without type parameters whose result is refined, of a dependent type whose
   parameters are of primitive types (`basicTy`), may also be lowered under the
@@ -1338,7 +1418,8 @@ of such typed terms (`TRef`), by recursion on their types:
 
 - **The parts of a value** (`partSteps`). The members of a set are of its element
   type, under the membership, or where the set is not empty for the element that
-  Logos chooses of it; the values of a map at the keys that the script selects;
+  Logos chooses of it, and a subset of a typed set is typed: a difference, an
+  intersection, or the first set of an inclusion that holds (`subsOf`); the values of a map at the keys that the script selects;
   the components of a tuple; those of a dependent tuple with the ones before them
   bound; and the fields of a datatype, under the tester of its constructor. Each
   part comes with the conditions under which it may not be one, so types nest at
@@ -1375,6 +1456,72 @@ two readings of the query: where it applies their codes, and where a dispatcher 
 checker uses the clauses with these typings (`typedAppsX`), as the calls that give values are known
 in the intended models of its steps.
 
+Where a function value isn't of a type, Inox names the arguments at which the type fails, with a
+constant that says that it fails (`ArgWit`, [`TypedTerms/Witness.lean`](../Inox/TypedTerms/Witness.lean)).
+Nothing else of the query mentions these constants, so its model can take them: a function value of
+the erasure of a type that Inox determines isn't of the type has arguments of the types of the
+parameters at which the application has no value of the type of the result (`type_witness`), for a
+type of any parameters and result, dependent or not (`choose_witnesses`). In this model,
+
+- a function value is of the type, or the constant says that it isn't (`witTyping_hold`);
+- the arguments hold values of the types of the parameters where it isn't (`witRefs_hold`);
+- an application of the function value to the arguments then has no value of the type of the result:
+  one of the conditions of a value of the type is false of it (`appFails_hold`).
+
+`witsOf` ([`Certify/Witnesses.lean`](../Inox/Certify/Witnesses.lean)) finds the arguments that the
+steps of a certificate name, of the function values of the variables of the input and of its lambdas
+(`lamRefs`).
+
+Where the query applies codes, Inox says with a Boolean function `f` where the applications by a
+function `h` fail (`fails!1 g x` for `dynLambda!1 g x`). The link reads `f` as a function whose value the
+graph gives: it is false exactly where the graph gives a value for `h` (`Link.nf`, `NoAnswer`), for
+any parameters and result. So the intended models know what `f` is of the applications
+([`Certify/CodeFails.lean`](../Inox/Certify/CodeFails.lean)):
+
+- a call of `h` that has a value where a condition holds doesn't fail there (`failPair_called`), and an
+  application that doesn't fail has a value, of the type of the result (`called_of_failPair`);
+- an application of the code of a lambda has the value of the body where it doesn't fail, and fails
+  exactly where the body of the lambda does (`lamClauses_ok`), on the condition of `reflB`
+  ([rules](rules.md#the-rules-about-lambdas-inoxruleslamrulelean-inoxcertifylambdaslean)).
+
+Where the functions are partial, a quantifier skips the instances that get stuck. So an instance of
+a quantifier of the query, at any terms that hold values of the types of its variables, holds or its
+body fails there (`eval_allsInst_or_fails`,
+[`Reached/CondAlls.lean`](../Inox/Reached/CondAlls.lean)). The term of the failure of the body
+(`failT`) has the functions above for the applications of codes, the failures of the bodies of the
+functions that the body calls, and none for the functions that have a value everywhere (`totalFns`),
+such as the typings that guard a bounded quantifier (`codeFailCall`). The instances may apply function values that the
+query itself doesn't (`codeHeads`).
+
+Under `--assume-checked` (`R.total`), a function value has a result at any arguments of the types
+of its parameters, and an uninterpreted function is one that applies a function value. So a call
+of the query that applies a typed function value to typed arguments gives a value, though no step
+of the certificate says so (`totalApps`, `inv_totalApps`,
+[`Joined/TotalCalls.lean`](../Inox/Joined/TotalCalls.lean)).
+
+With or without `--assume-checked`, the checker doesn't need a step for
+a call of a definition either: it gives a value where the applications and calls of its body do, where the
+assumptions of the body hold, and where the refinement of its result does (`defConds`,
+[`Joined/BodyVal.lean`](../Inox/Joined/BodyVal.lean)). The conditions follow the paths of the body,
+so that a branch only counts where it is taken. A predicate `assume(a != 0); true` so has its value
+at each `a` other than 0, whether a step reaches the call or not. Both are repeated, as the arguments of a call may be
+typed by the result of another, and the checker takes the equations of the definitions at the calls
+found as clauses (`totalK`, `defClauses`,
+[`Joined/TotalRules.lean`](../Inox/Joined/TotalRules.lean)), also for the names that the steps give to
+these bodies (`viaClauses`). It starts from the calls that the intended model answers at any
+arguments: those of the typing symbols, and the codes of the uninterpreted functions (`modelCalls`).
+A body with an expression that `valC`
+has no case for, such as a division or a selection of a field, gets no such calls.
+
+A predicate that calls uninterpreted functions, itself or through definitions, has a value then, too
+(`kindU`, `kindU_ok`, [`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)), so a term is of a
+refinement by it where the predicate is true of the term. The checker takes the clauses that say so
+(`typsX`, `typsX_hold`): with them it knows the terms that are in the domain of a quantifier over such a
+refinement, and has the instances at them. `kindU` has the fragment of integers and Booleans, and
+the uninterpreted functions whose parameters are of these types without refinements. It has no case
+for assumptions, so a predicate that both assumes and calls an uninterpreted function gets no such
+clause.
+
 The values that `admissible` admits at a type are exactly the values of type-checked closures at
 the type without refinements (`admissible_iff_tcv`,
 [`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and whatever the
@@ -1399,7 +1546,16 @@ its parts (`buildClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
-positive integers is `(typing.T 1)`.
+positive integers is `(typing.T 1)`. A set of elements of any type is of a type of sets
+where it is empty, or where the element that Logos chooses of it
+is of the type of the elements and the others are a typed set, and a set of one element and a union
+are where their parts are (`setAlts`, `setElems_typed`,
+[`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). The semantics asks that the
+elements without functions are distinct, which it finds by their normal forms (`eqC2_typed`,
+[`TypedTerms/Compared.lean`](../Inox/TypedTerms/Compared.lean)): elements whose type reaches a bag,
+or a datatype with an equality of its own, have no such clauses. Where the elements are not
+primitive, a typing symbol says that a set is typed only as a premise of typings that need no
+value of the type of the query (`setSymKind`).
 
 ### Quantifiers that are false
 
@@ -1436,6 +1592,15 @@ conclusion is.
   variables are of the value of the one witness of the quantifier (`more`), at
   which each conjunct has the value of what it is lowered to, so that the
   conjunction is false as the body is.
+- **Failures.** In programs of partial functions, Inox lowers the instance of
+  the body to a disjunction of what the body is lowered to and of where it
+  fails: where its assumptions don't hold, or where an application of a function
+  value has no value, under the conditions of its path. The body has a value at
+  the witness, so its assumptions hold there (`heldAssumes`), and what it is
+  lowered to has a value, and so has every application that this evaluates
+  (`evaluates_ok`,
+  [`Lowered/Evaluated.lean`](../Inox/Lowered/Evaluated.lean)). The other
+  disjuncts are then false (`noFail`, `noFail_false`).
 - **Nested refinements.** The typing of a witness of nested refinements is
   lowered to the conjunction of what their predicates are lowered to, the
   innermost first (`typCheck`).
@@ -1506,6 +1671,13 @@ datatypes. The query declares it and gives it no definition: the intended model
 interprets it as the typing of the input (`Inox.Lowered.typingG`), for every
 type.
 
+The typing of a function value may have no answer: the semantics determines it from the values of the
+applications, which may ask for the same typing. The typing symbol of a type of function values
+holds of these function values too, as long as they are of the erasure of the type
+(`Inox.Joined.OpenAt`): Inox assumes that a function value is of the type unless it finds arguments
+where the type fails, and it finds none where the semantics doesn't determine that the type fails.
+What a typing symbol gives of a value is used only where the typing is determined.
+
 A typing of an element of a domain under a binder, such as the guard
 `((as typing!k T) "contract-domain" w)` of a quantifier, is part of the
 formula: it is the call of its typing symbol too, for every `T`. The lowering
@@ -1532,13 +1704,17 @@ The link doesn't relate the bags of the input to the encoder's bags in the
 query. Instead, `encodedInput` reads the input as the encoder makes it: the
 definitions of the encoder, which the certificate names in its `encoders`
 witness, and the encoded terms of the constraints, which the link lowers to the
-query as it does other datatypes. The input with bags has no solution where the encoded
+query as it does other datatypes. The script leaves out the definitions that it
+doesn't use, such as the datatype of the bags where the input has no variables
+of bags, and `encodedInput` adds these (`missingBagDefinitions`). The input with bags has no solution where the encoded
 input has none: where `check` holds (in
 `Check.lean`), a solution of the input with bags gives one of the encoded input
 (`solution_encoded`), through `covers_encoded` with the names that
 `bagsCheck` checks, so that nothing of the encoder is trusted. The check takes
 inputs of variables of the integers, the Booleans and the bags of integers,
-with no functions or datatypes of their own.
+with no functions or datatypes of their own. The link doesn't relate the
+members that the solver chooses of the classes of a quotient sort yet (the
+`abs` of its variables), so inputs with variables of bags are not linked.
 
 A bag literal of one element with a positive multiplicity, `(bag.singleton e
 n)`, is encoded as the bag of the `Node` of a `Leaf` and of the `Elem` of `e` and
@@ -1549,30 +1725,3 @@ tree that a bag is built of, or the field `tree` of another bag (`IsOperand`).
 
 The constraints of `expressions/bags` with one bag operation, and those with
 bag literals of one element, have no solution so.
-
-## Inputs that compare or apply lambdas ([`LamInput.lean`](../Inox/LamInput.lean))
-
-- `no_input_solution_lamNe` says that an input whose only constraint is that
-  two lambdas of an integer differ has no solution where their bodies have
-  outcomes (`outOf`): a comparison of linear functions of the parameter where
-  the body has a value, and a piecewise linear function that is that value,
-  through `let`s, conditionals and calls of functions whose bodies are
-  assumptions. Its query is lowered to the inequality of integer constants of
-  the lambdas and to whether the applications of their dispatch function differ
-  at a point, and the equations of the dispatch function have the same outcomes
-  (`lamNeCheck`). A solution of the input gives a point where one lambda has a
-  value and the other doesn't, or both have different ones, so a solution of
-  the query in the graph that answers the dispatch function with the values of
-  the bodies, and the functions of failures with whether they fail, which
-  `no_solution_of_reachedA` excludes.
-- `no_input_solution_lamApp` says that an input whose only constraint is that
-  its variable is a lambda whose application to an integer has a value has no
-  solution where the outcome of the body at that integer is a failure or
-  another value (`lamAppCheck`): the variable equals the lambda on the
-  integers, as its parameters are integers.
-  Where functions are compared by their values, the constraint is read as
-  the proposition that the variable is extensionally the lambda, and
-  `no_input_solution_lamAppX` says the same (`lamAppXCheck`): the variable
-  has the value at the integer, so the oracle's extensional equality, which
-  holds, gives the lambda an equal value there
-  ([`LamExt.lean`](../Inox/LamExt.lean)).
