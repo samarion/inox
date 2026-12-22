@@ -26,17 +26,8 @@ inductive Tree (N : Names) (K : Value → Prop) : Value → Prop where
       Tree N K (.ADTV N.node tps [.IntV op, a, b])
 
 section
-variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool}
-
-/-- The multiplicity that a tree gives an element is unique. -/
-theorem mult_func (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {t x : Value}
-    {d1 d2 : Nat} {m1 m2 : Int} (h1 : Mult O P N t x d1 m1) (h2 : Mult O P N t x d2 m2) :
-    m1 = m2 := by
-  have e1 := get_eval hO hN hP h1 ((max d1 d2 : Nat) + 1) [] [] (by omega)
-  have e2 := get_eval hO hN hP h2 ((max d1 d2 : Nat) + 1) [] [] (by omega)
-  rw [e1] at e2
-  cases e2
-  rfl
+variable {O : Oracle} {Ps P : Program} {N : Names} {K : Value → Prop}
+  {R : Value → Value → Prop} {E : Value → Value → Bool}
 
 /-- The elements of the entries are of `J`. -/
 def KeysOf (J : Value → Prop) (xs : List BagEntry) : Prop :=
@@ -87,25 +78,24 @@ theorem keys_merge {J : Value → Prop} (op : BagOp) (ys : List BagEntry) :
     keys_merge op ys (xs := rest) (acc := set E acc x (bag_combine op n (mult E ys x)))
       (keys_set hacc (h x n List.mem_cons_self) _) fun y m hy => h y m (List.mem_cons_of_mem _ hy)
 
-/-- Every tree encodes a bag, whose elements are among those of the tree: they are of `J` where
-those of the tree are. -/
-theorem tree_enc_keys (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hE : KeyEq O P K E)
-    {J : Value → Prop} (hJ : ∀ v, J v → K v) {t : Value} (h : Tree N J t) :
-    ∃ xs, Canon E K xs ∧ KeysOf J xs ∧ Enc O P N K E xs t := by
+/-- Every tree encodes a bag, whose elements are of `J` where those of the tree encode some of
+`J`. -/
+theorem tree_enc_keys (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
+    (hE : KeyEq O Ps (Dom R) E) (hR : KeyRel O P R E) {J J' : Value → Prop}
+    (hJ : ∀ v', J' v' → ∃ v, J v ∧ R v v') {t : Value} (h : Tree N J' t) :
+    ∃ xs, Canon E (Dom R) xs ∧ KeysOf J xs ∧ Enc O P N R E xs t := by
   have nil : KeysOf J [] := fun _ _ h => by cases h
   induction h with
   | leaf tps => exact ⟨[], trivial, nil, enc_empty tps⟩
-  | elem tps v n hj hn =>
-    have hv := hJ v hj
-    have hm : ∀ w, K w → Mult O P N (.ADTV N.elem tps [v, .IntV n]) w 0
-        (if E v w then n else 0) := fun w hw =>
-      Mult.elem (N := N) tps v w n (E v w) (fun f => hE.eq f v w hv hw)
+  | elem tps v' n hj hn =>
+    obtain ⟨v, hj, hv⟩ := hJ v' hj
+    have hm := fun w w' hw => mult_elem (N := N) (w := w) (w' := w') hR hv hw n tps
     by_cases h0 : 0 < n
-    · exact ⟨[.BagEntry v n], ⟨hv, h0, rfl, trivial⟩,
-        fun y m hy => by cases List.mem_singleton.1 hy; exact hj, ⟨_, _, .elem tps v n hv⟩, 0, hm⟩
+    · exact ⟨[.BagEntry v n], ⟨⟨v', hv⟩, h0, rfl, trivial⟩,
+        fun y m hy => by cases List.mem_singleton.1 hy; exact hj, ⟨_, _, .elem tps v' n ⟨v, hv⟩⟩, hm⟩
     · obtain rfl : n = 0 := by omega
-      exact ⟨[], trivial, nil, ⟨_, _, .elem tps v 0 hv⟩, 0,
-        fun w hw => by simpa [mult] using hm w hw⟩
+      exact ⟨[], trivial, nil, ⟨_, _, .elem tps v' 0 ⟨v, hv⟩⟩,
+        fun w w' hw => by simpa [mult] using hm w w' hw⟩
   | node tps op a b _ _ iha ihb =>
     obtain ⟨xs, hxs, jx, ha⟩ := iha
     obtain ⟨ys, hys, jy, hb⟩ := ihb
@@ -117,18 +107,23 @@ theorem tree_enc_keys (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hE : 
       exact ⟨_, canon_merge hE .DifferenceOp ys (acc := []) trivial hxs, keys_merge _ _ nil jx,
         enc_difference hE hxs hys ha hb tps⟩
     -- the function `get` takes any other operation for the intersection
-    obtain ⟨_, _, h2⟩ := enc_intersection hE hxs hys ha hb tps
-    obtain ⟨⟨_, _, s1⟩, d1, k1⟩ := ha
-    obtain ⟨⟨_, _, s2⟩, d2, k2⟩ := hb
+    obtain ⟨_, h2⟩ := enc_intersection hE hxs hys ha hb tps
+    obtain ⟨⟨_, _, s1⟩, k1⟩ := ha
+    obtain ⟨⟨_, _, s2⟩, k2⟩ := hb
     refine ⟨_, canon_merge hE .IntersectionOp ys (acc := []) trivial hxs, keys_merge _ _ nil jx,
-      ⟨_, _, .node tps _ _ _ _ _ _ _ s1 s2⟩, max d1 d2 + 1, fun w hw => ?_⟩
-    rw [mult_func hO hN hP (h2 w hw) (.node tps 2 a b w d1 d2 _ _ (k1 w hw) (k2 w hw))]
-    simpa [combine, h0, h1] using Mult.node tps op a b w d1 d2 _ _ (k1 w hw) (k2 w hw)
+      ⟨_, _, .node tps _ _ _ _ _ _ _ s1 s2⟩, fun w w' hw => ?_⟩
+    obtain ⟨_, h2⟩ := h2 w w' hw
+    obtain ⟨d1, k1⟩ := k1 w w' hw
+    obtain ⟨d2, k2⟩ := k2 w w' hw
+    rw [mult_func hO hN hP h2 (.node tps 2 a b w' d1 d2 _ _ k1 k2)]
+    exact ⟨_, by simpa [combine, h0, h1] using Mult.node tps op a b w' d1 d2 _ _ k1 k2⟩
 
 /-- Every tree encodes a bag. -/
-theorem tree_enc (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hE : KeyEq O P K E)
-    {t : Value} (h : Tree N K t) : ∃ xs, Canon E K xs ∧ Enc O P N K E xs t :=
-  let ⟨xs, h1, _, h2⟩ := tree_enc_keys hO hN hP hE (fun _ h => h) h
+theorem tree_enc (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
+    (hE : KeyEq O Ps (Dom R) E) (hR : KeyRel O P R E)
+    {t : Value} (h : Tree N (Cod R) t) : ∃ xs, Canon E (Dom R) xs ∧ Enc O P N R E xs t :=
+  let ⟨xs, h1, _, h2⟩ := tree_enc_keys (J := Dom R) hO hN hP hE hR
+    (fun v' ⟨v, h⟩ => ⟨v, ⟨v', h⟩, h⟩) h
   ⟨xs, h1, h2⟩
 
 /-! ## The trees of the encoder's datatype -/
@@ -402,19 +397,32 @@ def encodeBag (N : Names) (T0 : Ty) (xs : List BagEntry) : Value :=
   .ADTV N.wrap [T0] [encodeEntries N T0 xs]
 
 section
-variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool}
+variable {O : Oracle} {Ps P : Program} {N : Names} {R : Value → Value → Prop}
+  {E : Value → Value → Bool}
 
-theorem enc_entries (hE : KeyEq O P K E) (T0 : Ty) :
-    ∀ {xs : List BagEntry}, Canon E K xs → Enc O P N K E xs (encodeEntries N T0 xs)
-  | [], _ => enc_empty [T0]
-  | .BagEntry x n :: rest, ⟨hx, _, h0, hrest⟩ => by
-    obtain ⟨⟨_, _, sh⟩, d, hd⟩ := enc_entries hE T0 hrest
-    refine ⟨⟨_, _, .node [T0] 0 _ _ _ _ _ _ (.elem [T0] x n hx) sh⟩, max 0 d + 1, fun w hw => ?_⟩
-    have h1 := Mult.elem (O := O) (P := P) (N := N) [T0] x w n (E x w) (fun fuel => hE.eq fuel x w hx hw)
-    have hm := Mult.node [T0] 0 _ _ w 0 d _ _ h1 (hd w hw)
+/-- Entries of the same multiplicities, whose elements `R` relates. -/
+inductive EntriesRel (R : Value → Value → Prop) : List BagEntry → List BagEntry → Prop where
+  | nil : EntriesRel R [] []
+  | cons {x x' : Value} (n : Int) {xs xs' : List BagEntry} (h : R x x')
+      (hr : EntriesRel R xs xs') : EntriesRel R (.BagEntry x n :: xs) (.BagEntry x' n :: xs')
+
+/-- Each canonical bag has an encoding. -/
+theorem enc_entries (hE : KeyEq O Ps (Dom R) E) (hR : KeyRel O P R E) (T0 : Ty)
+    {xs xs' : List BagEntry} (h : EntriesRel R xs xs') (hxs : Canon E (Dom R) xs) :
+    Enc O P N R E xs (encodeEntries N T0 xs') := by
+  induction h with
+  | nil => exact enc_empty [T0]
+  | @cons x x' n rest rest' hx _ ih =>
+    obtain ⟨hK, _, h0, hrest⟩ := hxs
+    obtain ⟨⟨_, _, sh⟩, hd⟩ := ih hrest
+    refine ⟨⟨_, _, .node [T0] 0 _ _ _ _ _ _ (.elem [T0] x' n ⟨x, hx⟩) sh⟩, fun w w' hw => ?_⟩
+    obtain ⟨d1, h1⟩ := mult_elem (N := N) hR hx hw n [T0]
+    obtain ⟨d2, h2⟩ := hd w w' hw
+    have hm := Mult.node [T0] 0 _ _ w' d1 d2 _ _ h1 h2
+    refine ⟨max d1 d2 + 1, ?_⟩
     simp only [encodeEntries, mult]
     by_cases hxw : E x w = true
-    · have hr : mult E rest w = 0 := by rw [← mult_congr hE hrest hx hw hxw]; exact h0
+    · have hr : mult E rest w = 0 := by rw [← mult_congr hE hrest hK ⟨w', hw⟩ hxw]; exact h0
       simpa [combine, hxw, hr] using hm
     · simpa [combine, hxw] using hm
 
@@ -643,7 +651,7 @@ theorem wrap_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N
 theorem has_type_entries (hO : O.Sound) (hN : N.Distinct) {inv bi : Id} (hP : HasBags N P)
     (hS : HasSort N inv bi P) {tys : List TypeBinding} {A T0 : Ty}
     (hR : erase_all (O.resolve_all tys [A]) = [T0]) :
-    ∀ {xs : List BagEntry}, Canon E K xs →
+    ∀ {xs : List BagEntry}, (∀ y n, BagEntry.BagEntry y n ∈ xs → 0 < n) →
       KeysOf (fun v => O.Det (.has_type P (.Env tys []) v A) true) xs →
       ∀ {tys' : List TypeBinding} {B : Ty}, Under N tys A tys' B → ∀ bs : List Binding,
       O.Det (.has_type P (.Env tys' bs) (encodeEntries N T0 xs) (.ADTType N.bag [B])) true
@@ -656,7 +664,8 @@ theorem has_type_entries (hO : O.Sound) (hN : N.Distinct) {inv bi : Id} (hP : Ha
     obtain ⟨-, hsort, hleaf⟩ := hS
     rw [encodeEntries]
     exact Oracle.Det.adt hleaf hsort he Oracle.Det.params_nil (fun f hf => by cases hf; exact hinvd)
-  | .BagEntry x n :: rest, ⟨_, hn, _, hrest⟩, hk, tys', B, hu, bs => by
+  | .BagEntry x n :: rest, hpos, hk, tys', B, hu, bs => by
+    have hn := hpos x n List.mem_cons_self
     have he : erase_all (O.resolve_all tys' [B]) = [T0] := by rw [under_resolve_all hO hu, hR]
     have he' : erase_all (O.resolve_all (bind_types [N.T] [B] tys') [.TypeParameter N.T]) = [T0] := by
       rw [under_resolve_all hO hu.step, hR]
@@ -665,7 +674,8 @@ theorem has_type_entries (hO : O.Sound) (hN : N.Distinct) {inv bi : Id} (hP : Ha
     have hinve := inv_det (O := O) hN hP hS [.TypeParameter N.T] (bind_types [N.T] [B] tys')
       (v := .ADTV N.elem [T0] [x, .IntV n]) (.inr (.inr ⟨_, _, _, rfl, Int.le_of_lt hn⟩))
     have hx := under_det hu.step.step (hk x n List.mem_cons_self)
-    have hr := has_type_entries hO hN hP hS hR hrest
+    have hr := has_type_entries hO hN hP hS hR
+      (fun y m hy => hpos y m (List.mem_cons_of_mem _ hy))
       (fun y m hy => hk y m (List.mem_cons_of_mem _ hy)) hu.step
       [.Binding N.left (.ADTV N.elem [T0] [x, .IntV n]), .Binding N.op (.IntV 0)]
     cases P with
@@ -687,7 +697,8 @@ theorem has_type_entries (hO : O.Sound) (hN : N.Distinct) {inv bi : Id} (hP : Ha
 /-- The encodings of the bags are of the encoder's bags. -/
 theorem has_type_bag (hO : O.Sound) (hN : N.Distinct) {inv bi eq : Id} (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) {tys : List TypeBinding} {A T0 : Ty}
-    (hR : erase_all (O.resolve_all tys [A]) = [T0]) {xs : List BagEntry} (hxs : Canon E K xs)
+    (hR : erase_all (O.resolve_all tys [A]) = [T0]) {xs : List BagEntry}
+    (hxs : ∀ y n, BagEntry.BagEntry y n ∈ xs → 0 < n)
     (hk : KeysOf (fun v => O.Det (.has_type P (.Env tys []) v A) true) xs) (bs : List Binding) :
     O.Det (.has_type P (.Env tys bs) (encodeBag N T0 xs) (.ADTType N.wbag [A])) true := by
   have ht := has_type_entries hO hN hP hS hR hxs hk (Under.step .base) []
