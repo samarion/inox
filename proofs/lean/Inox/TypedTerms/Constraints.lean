@@ -304,26 +304,26 @@ end Typed
 gives them, where it is a constraint on each member of `y` (as a Boolean implication or as one of
 propositions); the type that a constraint on another name of `y` gives; the type that each
 conjunct gives after those before it; or the refinement of `B` by `q`. -/
-def refOf (cs : List Constructor) (ss : List ADTSort) : Id → Ty → Expr → Ty
+def refOf (tot : Bool) (cs : List Constructor) (ss : List ADTSort) : Id → Ty → Expr → Ty
   | y, .SetType B, .Forall [.Param s B'] (.Implies (.ElementOfSet (.Variable s') (.Variable y')) q) =>
-    let U := refOf cs ss s B q
-    if s' == s && y' == y && s != y && tyBeq B' B && foTy ss (foSorts cs ss) B &&
+    let U := refOf tot cs ss s B q
+    if tot && s' == s && y' == y && s != y && tyBeq B' B && foTy ss (foSorts cs ss) B &&
         !occurs_free_type y B && !occurs_free_type y U then .SetType U
     else .RefinementType y (.SetType B)
       (.Forall [.Param s B'] (.Implies (.ElementOfSet (.Variable s') (.Variable y')) q))
   | y, .SetType B, .Forall [.Param s B']
       (.PropImplies (.ElementOfSet (.Variable s') (.Variable y')) q) =>
-    let U := refOf cs ss s B q
-    if s' == s && y' == y && s != y && tyBeq B' B && foTy ss (foSorts cs ss) B &&
+    let U := refOf tot cs ss s B q
+    if tot && s' == s && y' == y && s != y && tyBeq B' B && foTy ss (foSorts cs ss) B &&
         !occurs_free_type y B && !occurs_free_type y U then .SetType U
     else .RefinementType y (.SetType B)
       (.Forall [.Param s B'] (.PropImplies (.ElementOfSet (.Variable s') (.Variable y')) q))
   | y, B, .Let z (.Variable y') q =>
-    let U := refOf cs ss z B q
+    let U := refOf tot cs ss z B q
     if y' == y && !occurs_free_type y B && !occurs_free_type y U then U
     else .RefinementType y B (.Let z (.Variable y') q)
-  | y, B, .And qs => qs.attach.foldl (fun T ⟨q, _⟩ => refOf cs ss y T q) B
-  | y, B, .PropAnd qs => qs.attach.foldl (fun T ⟨q, _⟩ => refOf cs ss y T q) B
+  | y, B, .And qs => qs.attach.foldl (fun T ⟨q, _⟩ => refOf tot cs ss y T q) B
+  | y, B, .PropAnd qs => qs.attach.foldl (fun T ⟨q, _⟩ => refOf tot cs ss y T q) B
   | y, B, q => .RefinementType y B q
 termination_by _ _ q => sizeOf q
 
@@ -343,11 +343,11 @@ variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : P
 include hO in
 /-- The type that a constraint gives is a refinement of the type, at any depth: they are erased to
 the same type. -/
-theorem erase_resolve_refOf (cs : List Constructor) (ss : List ADTSort) (tys : List TypeBinding) :
+theorem erase_resolve_refOf (tot : Bool) (cs : List Constructor) (ss : List ADTSort) (tys : List TypeBinding) :
     ∀ (y : Id) (B : Ty) (q : Expr),
-      erase (O.resolve tys (refOf cs ss y B q)) = erase (O.resolve tys B) := by
+      erase (O.resolve tys (refOf tot cs ss y B q)) = erase (O.resolve tys B) := by
   intro y B q
-  fun_induction refOf cs ss y B q with
+  fun_induction refOf tot cs ss y B q with
   | case1 y B s B' s' y' q U h ih | case3 y B s B' s' y' q U h ih =>
     rw [hO.resolve, hO.resolve tys (.SetType B)]
     simp only [erase]
@@ -364,6 +364,7 @@ include hO hTW in
 /-- Where a quantifier holds, its body holds of each value of the type of its variable. -/
 theorem forall_one {d : Depth} {n : Int} {tys : List TypeBinding} {vars : List Binding} {s : Id}
     {B : Ty} {b : Expr} {w : Value}
+    (hpf : partialFns P = false)
     (h : ftruthA (asmD noGraph O P d) noGraph O P n (.Env tys vars) (.Forall [.Param s B] b) =
       .Ok true) (hw : O.has_type P (.Env tys vars) w B = true) :
     ∃ d' m, ftruthA (asmD noGraph O P d') noGraph O P m (.Env tys (.Binding s w :: vars)) b =
@@ -382,7 +383,7 @@ theorem forall_one {d : Depth} {n : Int} {tys : List TypeBinding} {vars : List B
             [.Param s B] = true :=
           (Inox.Local.pht_capture_iff hO hTW).mpr
             ((params_have_types_iff hO hTW).mpr ⟨hw, trivial⟩)
-        obtain ⟨m, hm⟩ := hall [w] fun _ => hp
+        obtain ⟨m, hm⟩ := hall [w] (fun _ => hp) (fun h => absurd h (by rw [hpf]; simp))
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         simp only [ftinstanceA, param_ids, bind_all, append_env] at hm
         exact ⟨_, m, hm⟩
@@ -526,22 +527,22 @@ theorem members_ref {tys : List TypeBinding} {vars : List Binding} {y : Id} {B U
 
 include hO hTW in
 /-- A value of the type `B` where the constraint `q` holds is of the type that it gives. -/
-theorem refOf_sound {tys : List TypeBinding}
+theorem refOf_sound {tot : Bool} (htot : tot = true → partialFns P = false) {tys : List TypeBinding}
     (htys : foEnv (pSs P) (foSorts (pCs P) (pSs P)) tys = true) :
     ∀ (y : Id) (B : Ty) (q : Expr) {d : Depth} {n : Int} {vars : List Binding} {v : Value},
       O.has_type P (.Env tys vars) v B = true →
       ftruthA (asmD noGraph O P d) noGraph O P n (.Env tys (.Binding y v :: vars)) q = .Ok true →
-      O.has_type P (.Env tys vars) v (refOf (pCs P) (pSs P) y B q) = true := by
+      O.has_type P (.Env tys vars) v (refOf tot (pCs P) (pSs P) y B q) = true := by
   intro y B q
-  fun_induction refOf (pCs P) (pSs P) y B q with
+  fun_induction refOf tot (pCs P) (pSs P) y B q with
   | case1 y B s B' s' y' q U hc ih =>
     intro d n vars v hv h
     simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, Bool.not_eq_true'] at hc
-    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, hne⟩, hB⟩, hfo⟩, hyB⟩, hyU⟩ := hc
+    obtain ⟨⟨⟨⟨⟨⟨⟨htt, rfl⟩, rfl⟩, hne⟩, hB⟩, hfo⟩, hyB⟩, hyU⟩ := hc
     cases tyBeq_eq _ _ hB
-    refine members_ref hO hTW htys hfo hyB hyU (erase_resolve_refOf hO _ _ _ _ _ _) hv
+    refine members_ref hO hTW htys hfo hyB hyU (erase_resolve_refOf hO _ _ _ _ _ _ _) hv
       fun w b xs hvs hw hself hwB => ?_
-    obtain ⟨d', m, hm⟩ := forall_one hO hTW h hwB
+    obtain ⟨d', m, hm⟩ := forall_one hO hTW (htot htt) h hwB
     refine ih hwB (d := d') (n := m) ?_
     rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA] at hm
     have hl : ∀ r, feval_boolA (asmD noGraph O P d') noGraph O P m
@@ -579,11 +580,11 @@ theorem refOf_sound {tys : List TypeBinding}
   | case3 y B s B' s' y' q U hc ih =>
     intro d n vars v hv h
     simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, Bool.not_eq_true'] at hc
-    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, hne⟩, hB⟩, hfo⟩, hyB⟩, hyU⟩ := hc
+    obtain ⟨⟨⟨⟨⟨⟨⟨htt, rfl⟩, rfl⟩, hne⟩, hB⟩, hfo⟩, hyB⟩, hyU⟩ := hc
     cases tyBeq_eq _ _ hB
-    refine members_ref hO hTW htys hfo hyB hyU (erase_resolve_refOf hO _ _ _ _ _ _) hv
+    refine members_ref hO hTW htys hfo hyB hyU (erase_resolve_refOf hO _ _ _ _ _ _ _) hv
       fun w b xs hvs hw hself hwB => ?_
-    obtain ⟨d', m, hm⟩ := forall_one hO hTW h hwB
+    obtain ⟨d', m, hm⟩ := forall_one hO hTW (htot htt) h hwB
     refine ih hwB (d := d') (n := m) ?_
     rw [ftruthA] at hm
     split at hm

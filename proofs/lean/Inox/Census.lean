@@ -253,6 +253,14 @@ def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → 
         | none => "unbound"
       | _ => "?"
     s!" [fieldKinds {f} = {fk}, fields {S.fields f}, var kind {ak}]"
+  | .Application (.Variable x) es =>
+    match Γ x with
+    | some (_, k) =>
+      let h := match k with
+        | .fn h _ | .code h => some h
+        | _ => none
+      s!" [{x} : {lkStr k}, {es.length} args, apps {h.map fun h => (S.apps h).map fun (ks, k0) => (ks.map lkStr, lkStr k0)}]"
+    | none => s!" [{x} unbound]"
   | _ => ""
 
 /-- The check of `linkCheckAt` that the variable `y` of the query, of type `T`, is typed as the
@@ -501,6 +509,12 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
           | .ElementOfSet x' t' => match Inox.Lowered.elemKindOf S Γ 100 t with
             | some e => s!" [elem {ekStr e} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset e)}]"
             | none => s!" [elem none: {shape t}]"
+          | _ => ""
+        | .Lambda ps b => match a' with
+          | .FunctionInvocation c _ _ => match S.lams c with
+            | some (ps', b', _) =>
+              s!" [lams {c}: params {paramsEq 1000 ps ps'} body {exprEq 1000 b b'} free {freeOk (.Lambda ps b) (S.lamArgs c)}]"
+            | none => s!" [lams {c} none]"
           | _ => ""
         | _ => ""
       s!"stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'}{ctx}\n    in {ppE 12 q}\n    ~> {ppE 12 q'}"

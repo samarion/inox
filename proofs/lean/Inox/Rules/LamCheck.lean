@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.ExprIds
 import Inox.Rules.EqualityCheck
 import Inox.Rules.Model
 import Inox.Extensional

@@ -89,7 +89,7 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) (hPS : PartialOk G O Ps P S C Cd CT)
     (hS0 : S.tenv = []) (hNR : S.urefs = []) {lc : List Param → Expr → Option Id} {n : Nat}
     {B : Int} {Γ : Id → Option (Expr × LK)} {env' : Env} {kd : Id → Option Bool} :
     ∀ (env : Env) (as : List Expr) (p g : Expr),
@@ -105,9 +105,9 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
       Option.some.injEq] at h
     obtain ⟨c', hc', b', hb', rfl⟩ := h
     exact assume_guard hO (lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
-      hMerge hBase hDk hS0 hNR env as c c' hy hE hty has hc')
+      hMerge hBase hDk hPS hS0 hNR env as c c' hy hE hty has hc')
       (fun has' => lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
-        hMerge hBase hDk hS0 hNR env (c :: as) b b' hy hE hty has' hb') has
+        hMerge hBase hDk hPS hS0 hNR env (c :: as) b b' hy hE hty has' hb') has
   | env, as, p, g, hy, hE, hty, has, h => by
     have hgen : (evalsB S 8 kd as p == some true) = true → atK (lower S lc n Γ p) .prim = some g →
         ∃ c N, (∀ f, N ≤ f → feval G O P f env' g = .Ok (.BoolV c)) ∧
@@ -118,7 +118,7 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
       obtain ⟨c, rfl⟩ := hwb rfl
       have hev := hw (max fu 0) (le_max_left _ _)
       obtain ⟨-, v', rv, hm⟩ :=
-        lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hS0 hNR
+        lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hNR
           (max fu 0).toNat (atK_lowers (fun _ _ h => lower_lowers n h) hlow) B _ env' hE
           (max fu 0) (Int.self_le_toNat _) _ hev
       rw [vr_bool rv] at hm
@@ -129,9 +129,9 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
         Option.some.injEq] at h
       obtain ⟨c', hc', b', hb', rfl⟩ := h
       exact assume_guard hO (lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
-        hMerge hBase hDk hS0 hNR env as c c' hy hE hty has hc')
+        hMerge hBase hDk hPS hS0 hNR env as c c' hy hE hty has hc')
         (fun has' => lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
-          hMerge hBase hDk hS0 hNR env (c :: as) b b' hy hE hty has' hb') has
+          hMerge hBase hDk hPS hS0 hNR env (c :: as) b b' hy hE hty has' hb') has
     all_goals
       simp only [lowerPred] at h
       split at h
@@ -176,7 +176,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) (hPS : PartialOk G O Ps P S C Cd CT)
     (hS0 : S.tenv = []) (hNR : S.urefs = []) {lc : List Param → Expr → Option Id} {n : Nat}
     {B : Int} {Γ : Id → Option (Expr × LK)} {x' : Id} {vars0 : List Binding} {tys' : List TypeBinding}
     {vars' : List Binding} {i : Int}
@@ -215,7 +215,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
         (.Env [] (.Binding y (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
       envOk_forall hE (.int i) rfl rfl
     obtain ⟨c1, N1, e1, hq1⟩ := lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
-      hBase hDk hS0 hNR _ _ p g (fun z κ hz => by
+      hBase hDk hPS hS0 hNR _ _ p g (fun z κ hz => by
         split at hz
         · next hzy =>
           cases hz
@@ -230,7 +230,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
     | true =>
       obtain ⟨fu, hfu⟩ := hq1 rfl
       obtain ⟨c2, N2, e2, hq2⟩ := chainPreds_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
-        hBase hDk hS0 hNR hE (pre ++ [(y, p)]) rest gs' hgs (fun a ha => by
+        hBase hDk hPS hS0 hNR hE (pre ++ [(y, p)]) rest gs' hgs (fun a ha => by
           rcases List.mem_append.mp ha with ha | ha
           · exact hpre a ha
           · simp at ha; subst ha; exact ⟨fu, hfu⟩)
@@ -305,7 +305,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) (hPS : PartialOk G O Ps P S C Cd CT)
     {lc : List Param → Expr → Option Id} {n : Nat}
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) :
@@ -339,7 +339,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
         have hq' := pht_prims (Q := P) hO hT
           (capture (.Env tys' vars') (.Forall [.Param x' .IntegerType] (.BooleanLiteral true)))
           (tyOk_nil _ _)
-        refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs => ?_
+        refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs hns => ?_
         have hpv := ((hq' vs).2).mp (hvs (hTW.wfc (hq' vs).1))
         obtain ⟨w, rfl, hw⟩ : ∃ w, vs = [w] ∧ primOf .IntegerType w = true := by
           match vs, hpv with
@@ -348,7 +348,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
           | _ :: _ :: _, h => exact h.2.elim
         obtain ⟨i, rfl⟩ : ∃ i, w = .IntV i := by cases w <;> simp [primOf] at hw; exact ⟨_, rfl⟩
         obtain ⟨c, N1, hand, hq0⟩ := chainPreds_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
-          hMerge hBase hDk hS0 hNR (x' := x') (i := i) hΓ [] rs gs hgs (by simp)
+          hMerge hBase hDk hPS hS0 hNR (x' := x') (i := i) hΓ [] rs gs hgs (by simp)
         have hgne : gs ≠ [] := by
           intro h0
           subst h0
@@ -379,14 +379,31 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
             hTW.answer_of_step (q := .params_have_types _ _ _ _) fun qa hqa => by
               simp only [Oracle.rhsWith, hqa.2 _ _ hrt,
                 hqa.2 _ _ (hTW.detC_of_det Oracle.Det.params_nil), Bool.and_self]
-          obtain ⟨m, hm2⟩ := forall_true hO ht _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
+          -- an instance that gets stuck is lowered to one that gets stuck where the guard holds,
+          -- which the lowered quantifier skips too
+          have hns0 : partialFns Ps = true →
+              (∃ bs, bind_all (param_ids [.Param x T]) [.IntV i] = .Ok bs) →
+              ¬ ∃ m, finstance noGraph O Ps m (Env.Env [] vars0) [.Param x T] [.IntV i] b =
+                .Stuck := by
+            rintro hpf - ⟨ms, hms⟩
+            simp only [finstanceA, param_ids, bind_all, append_env] at hms
+            have hEx : EnvOk G O P S.ctors C S.kinds Cd B (forallCtx Γ x x' .int)
+                (.Env [] (.Binding x (.IntV i) :: vars0))
+                (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
+              envOk_forall hΓ (.int i) rfl rfl
+            obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
+              hMerge hBase hDk hPS hpf hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx hms
+            refine hns (hC.partialP hpf) ⟨_, rfl⟩ ⟨max N1 m', ?_⟩
+            simp [finstanceA, param_ids, bind_all, append_env, fevalA, hg1 _ (le_max_left _ _),
+              feval_boolA, (Inox.FMono.feval_mono_all hO (le_max_right _ _) _ _).stuck hm']
+          obtain ⟨m, hm2⟩ := forall_true hO ht _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr) hns0
           simp only [ftinstanceA, param_ids, bind_all, append_env] at hm2
           obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm2
           have hEx : EnvOk G O P S.ctors C S.kinds Cd B (forallCtx Γ x x' .int)
               (.Env [] (.Binding x (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
             envOk_forall hΓ (.int i) rfl rfl
           obtain ⟨hh, v', rv, hm⟩ :=
-            lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hS0 hNR m.toNat
+            lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hNR m.toNat
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m
               (Int.self_le_toNat m) _ hev
           obtain rfl := vt_prim_bool hh hvt

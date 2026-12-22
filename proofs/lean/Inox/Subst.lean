@@ -292,116 +292,74 @@ theorem subOk_leaf {cs : List (Id × List Id)} {e : Expr} (h : subOk cs e = true
     | exact ⟨rfl, rfl⟩
     | (refine ⟨rfl, ?_⟩; simp only [substC]; split <;> rfl)
 
-/-- A quantifier holds where one of the same parameters does whose instances hold where its own
-do. -/
-theorem forall_sim (hO : O.Sound) {env : Env} {ps : List Param} {b b' : Expr}
-    (h : ∀ us m, ftinstance G O P m env ps us b = .Ok true →
-      ∃ m', ftinstance G O P m' env ps us b' = .Ok true) {m : Int}
-    (hm : ftruth G O P m env (.Forall ps b) = .Ok true) :
-    ftruth G O P m env (.Forall ps b') = .Ok true := by
-  rw [Inox.FMono.ftruth_forall] at hm ⊢
-  exact (Inox.FLocal.asmC_true_iff hO).2 fun us hus =>
-    let ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff hO).1 hm us hus
-    h us m hm
+/-- Quantifiers of the same parameters are true, and false, alike where their instances are, and
+where these get stuck alike. -/
+theorem asmC_congr (hO : O.Sound) {env : Env} {ps : List Param} {b b' : Expr}
+    (h : ∀ us r, (∃ m, ftinstance G O P m env ps us b = .Ok r) ↔
+      ∃ m, ftinstance G O P m env ps us b' = .Ok r)
+    (hs : ∀ us, (∃ m, finstance G O P m env ps us b = .Stuck) ↔
+      ∃ m, finstance G O P m env ps us b' = .Stuck) :
+    asmC G O P env ps b = asmC G O P env ps b' := by
+  refine Option.ext fun r => ?_
+  cases r with
+  | true => simp only [Inox.FLocal.asmC_true_iff hO, h, hs]
+  | false => simp only [Inox.FLocal.asmC_false_iff hO, h]
 
-theorem ftruth_leaf_sim {env : Env} {e e' : Expr} (he : Inox.FMono.propForm e = false)
-    (he' : Inox.FMono.propForm e' = false)
-    (h : Sim (feval G O P n env e) (feval G O P n env e')) :
-    Sim (ftruth G O P n env e) (ftruth G O P n env e') := by
-  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he, Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he']
-  intro r hr
-  cases hv : feval G O P n env e with
-  | Ok v => rw [h v hv]; rwa [hv] at hr
-  | Stuck => rw [hv] at hr; cases hr
-  | OutOfFuel => rw [hv] at hr; cases hr
+/-- The assumptions of propositions that are true, and false, alike are the same. -/
+theorem asmC_as_congr (hO : O.Sound) {env : Env} {p p' : Expr}
+    (h : ∀ r, (∃ m, ftruth G O P m env p = .Ok r) ↔ ∃ m, ftruth G O P m env p' = .Ok r) :
+    (asmC G O P).as env p = (asmC G O P).as env p' :=
+  Option.ext fun r => by simp only [Inox.FMono.asmC_as_iff hO, h]
+
+theorem ftruth_leaf_eq {env : Env} {e e' : Expr} (he : Inox.FMono.propForm e = false)
+    (he' : Inox.FMono.propForm e' = false) (h : feval G O P n env e = feval G O P n env e') :
+    ftruth G O P n env e = ftruth G O P n env e' := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he, Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he', h]
 
 theorem substCL_map {cs : List (Id × List Id)} : ∀ es : List Expr, substCL cs es = es.map (substC cs)
   | [] => rfl
   | e :: es => by simp only [substCL, List.map_cons, substCL_map es]
 
-theorem fsim_bool2 {env env' : Env} {e e' : Expr}
-    (h : Sim (feval G O P n env e) (feval G O P n env' e')) :
-    Sim (feval_bool G O P n env e) (feval_bool G O P n env' e') := by
-  rw [feval_boolA, feval_boolA]; sim_step h; exact Sim.refl _
+theorem feq_bool {env env' : Env} {e e' : Expr} (h : feval G O P n env e = feval G O P n env' e') :
+    feval_bool G O P n env e = feval_bool G O P n env' e' := by
+  rw [feval_boolA, feval_boolA, h]
 
-theorem fsim_int2 {env env' : Env} {e e' : Expr}
-    (h : Sim (feval G O P n env e) (feval G O P n env' e')) :
-    Sim (feval_int G O P n env e) (feval_int G O P n env' e') := by
-  rw [feval_intA, feval_intA]; sim_step h; exact Sim.refl _
+theorem feq_int {env env' : Env} {e e' : Expr} (h : feval G O P n env e = feval G O P n env' e') :
+    feval_int G O P n env e = feval_int G O P n env' e' := by
+  rw [feval_intA, feval_intA, h]
 
-theorem fsim_rm2 {env env' : Env} {e e' : Expr}
-    (h : Sim (feval G O P n env e) (feval G O P n env' e')) :
-    Sim (feval_rm G O P n env e) (feval_rm G O P n env' e') := by
-  rw [feval_rmA, feval_rmA]; sim_step h; exact Sim.refl _
+theorem feq_rm {env env' : Env} {e e' : Expr} (h : feval G O P n env e = feval G O P n env' e') :
+    feval_rm G O P n env e = feval_rm G O P n env' e' := by
+  rw [feval_rmA, feval_rmA, h]
 
-theorem fsim_string2 {env env' : Env} {e e' : Expr}
-    (h : Sim (feval G O P n env e) (feval G O P n env' e')) :
-    Sim (feval_string G O P n env e) (feval_string G O P n env' e') := by
-  rw [feval_stringA, feval_stringA]; sim_step h; exact Sim.refl _
+theorem feq_string {env env' : Env} {e e' : Expr}
+    (h : feval G O P n env e = feval G O P n env' e') :
+    feval_string G O P n env e = feval_string G O P n env' e' := by
+  rw [feval_stringA, feval_stringA, h]
 
-theorem fsim_list_map {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env a) (feval G O P n env' (substC cs a))) →
-      Sim (feval_list G O P n env es) (feval_list G O P n env' (substCL cs es))
-  | [], _ => by rw [substCL, feval_listA, feval_listA]; exact Sim.refl _
+theorem feq_list {env env' : Env} {cs : List (Id × List Id)} :
+    ∀ {es : List Expr}, (∀ a ∈ es, feval G O P n env a = feval G O P n env' (substC cs a)) →
+      feval_list G O P n env es = feval_list G O P n env' (substCL cs es)
+  | [], _ => by rw [substCL, feval_listA, feval_listA]
   | e :: rest, h => by
-    rw [substCL, feval_listA, feval_listA]
-    sim_step (h e List.mem_cons_self)
-    sim_step (fsim_list_map fun a ha => h a (List.mem_cons_of_mem _ ha))
-    exact Sim.refl _
+    rw [substCL, feval_listA, feval_listA, h e List.mem_cons_self,
+      feq_list fun a ha => h a (List.mem_cons_of_mem _ ha)]
 
-theorem fsim_list_map' {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env (substC cs a)) (feval G O P n env' a)) →
-      Sim (feval_list G O P n env (substCL cs es)) (feval_list G O P n env' es)
-  | [], _ => by rw [substCL, feval_listA, feval_listA]; exact Sim.refl _
+theorem feq_and {env env' : Env} {cs : List (Id × List Id)} :
+    ∀ {es : List Expr}, (∀ a ∈ es, feval G O P n env a = feval G O P n env' (substC cs a)) →
+      feval_and G O P n env es = feval_and G O P n env' (substCL cs es)
+  | [], _ => by rw [substCL, feval_andA, feval_andA]
   | e :: rest, h => by
-    rw [substCL, feval_listA, feval_listA]
-    sim_step (h e List.mem_cons_self)
-    sim_step (fsim_list_map' fun a ha => h a (List.mem_cons_of_mem _ ha))
-    exact Sim.refl _
+    rw [substCL, feval_andA, feval_andA, feq_bool (h e List.mem_cons_self),
+      feq_and fun a ha => h a (List.mem_cons_of_mem _ ha)]
 
-theorem fsim_and_map {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env a) (feval G O P n env' (substC cs a))) →
-      Sim (feval_and G O P n env es) (feval_and G O P n env' (substCL cs es))
-  | [], _ => by rw [substCL, feval_andA, feval_andA]; exact Sim.refl _
+theorem feq_or {env env' : Env} {cs : List (Id × List Id)} :
+    ∀ {es : List Expr}, (∀ a ∈ es, feval G O P n env a = feval G O P n env' (substC cs a)) →
+      feval_or G O P n env es = feval_or G O P n env' (substCL cs es)
+  | [], _ => by rw [substCL, feval_orA, feval_orA]
   | e :: rest, h => by
-    rw [substCL, feval_andA, feval_andA]
-    sim_step (fsim_bool2 (h e List.mem_cons_self))
-    split
-    · exact fsim_and_map fun a ha => h a (List.mem_cons_of_mem _ ha)
-    · exact Sim.refl _
-
-theorem fsim_and_map' {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env (substC cs a)) (feval G O P n env' a)) →
-      Sim (feval_and G O P n env (substCL cs es)) (feval_and G O P n env' es)
-  | [], _ => by rw [substCL, feval_andA, feval_andA]; exact Sim.refl _
-  | e :: rest, h => by
-    rw [substCL, feval_andA, feval_andA]
-    sim_step (fsim_bool2 (h e List.mem_cons_self))
-    split
-    · exact fsim_and_map' fun a ha => h a (List.mem_cons_of_mem _ ha)
-    · exact Sim.refl _
-
-theorem fsim_or_map {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env a) (feval G O P n env' (substC cs a))) →
-      Sim (feval_or G O P n env es) (feval_or G O P n env' (substCL cs es))
-  | [], _ => by rw [substCL, feval_orA, feval_orA]; exact Sim.refl _
-  | e :: rest, h => by
-    rw [substCL, feval_orA, feval_orA]
-    sim_step (fsim_bool2 (h e List.mem_cons_self))
-    split
-    · exact Sim.refl _
-    · exact fsim_or_map fun a ha => h a (List.mem_cons_of_mem _ ha)
-
-theorem fsim_or_map' {env env' : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, Sim (feval G O P n env (substC cs a)) (feval G O P n env' a)) →
-      Sim (feval_or G O P n env (substCL cs es)) (feval_or G O P n env' es)
-  | [], _ => by rw [substCL, feval_orA, feval_orA]; exact Sim.refl _
-  | e :: rest, h => by
-    rw [substCL, feval_orA, feval_orA]
-    sim_step (fsim_bool2 (h e List.mem_cons_self))
-    split
-    · exact Sim.refl _
-    · exact fsim_or_map' fun a ha => h a (List.mem_cons_of_mem _ ha)
+    rw [substCL, feval_orA, feval_orA, feq_bool (h e List.mem_cons_self),
+      feq_or fun a ha => h a (List.mem_cons_of_mem _ ha)]
 
 theorem feval_vars {tys : List TypeBinding} {vs : List Binding} :
     ∀ {as : List Id} {ws : List Value}, List.Forall₂ (fun a u => lookup_var vs a = .Ok u) as ws →
@@ -423,32 +381,18 @@ theorem fcall_const {cs : List (Id × List Id)} {vs : List Binding} (h : ConstsO
 set_option hygiene false in
 /-- One step of the proofs of `feval_substC_s`. -/
 macro "subst_auto" : tactic => `(tactic| repeat' (first
-  | exact Sim.refl _
-  | (intro _ hc; cases hc; done)
-  | sim_step (ih _ (by omega) (by assumption) _ _ (by first | exact hv | exact constsOk_cons hv (by assumption) _))
-  | sim_step (ih' _ (by omega) (by assumption) _ _ (by first | exact hv | exact constsOk_cons hv (by assumption) _))
-  | sim_step (fsim_bool2 (ih _ (by omega) (by assumption) _ _ hv))
-  | sim_step (fsim_bool2 (ih' _ (by omega) (by assumption) _ _ hv))
-  | sim_step (fsim_int2 (ih _ (by omega) (by assumption) _ _ hv))
-  | sim_step (fsim_int2 (ih' _ (by omega) (by assumption) _ _ hv))
-  | sim_step (fsim_rm2 (ih _ (by omega) (by assumption) _ _ hv))
-  | sim_step (fsim_rm2 (ih' _ (by omega) (by assumption) _ _ hv))
-  | sim_step (fsim_string2 (ih _ (by omega) (by assumption) _ _ hv))
-  | sim_step (fsim_string2 (ih' _ (by omega) (by assumption) _ _ hv))
-  | sim_step (fsim_list_map fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
-      (subOkL_mem (by assumption) ha) _ _ hv)
-  | sim_step (fsim_list_map' fun a ha => ih' a (by have := List.sizeOf_lt_of_mem ha; omega)
-      (subOkL_mem (by assumption) ha) _ _ hv)
-  | exact ih _ (by omega) (by assumption) _ _ (by first | exact hv | exact constsOk_cons hv (by assumption) _)
-  | exact ih' _ (by omega) (by assumption) _ _ (by first | exact hv | exact constsOk_cons hv (by assumption) _)
-  | exact fsim_and_map fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
-      (subOkL_mem (by assumption) ha) _ _ hv
-  | exact fsim_and_map' fun a ha => ih' a (by have := List.sizeOf_lt_of_mem ha; omega)
-      (subOkL_mem (by assumption) ha) _ _ hv
-  | exact fsim_or_map fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
-      (subOkL_mem (by assumption) ha) _ _ hv
-  | exact fsim_or_map' fun a ha => ih' a (by have := List.sizeOf_lt_of_mem ha; omega)
-      (subOkL_mem (by assumption) ha) _ _ hv
+  | rfl
+  | rw [ih _ (by omega) (by assumption) _ _ (by first | exact hv | exact constsOk_cons hv (by assumption) _)]
+  | rw [feq_bool (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_int (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_rm (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_string (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
+      (subOkL_mem (by assumption) ha) _ _ hv]
+  | rw [feq_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
+      (subOkL_mem (by assumption) ha) _ _ hv]
+  | rw [feq_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
+      (subOkL_mem (by assumption) ha) _ _ hv]
   | split
   | contradiction
   | (exfalso; omega)))
@@ -456,11 +400,9 @@ macro "subst_auto" : tactic => `(tactic| repeat' (first
 set_option maxHeartbeats 4000000 in
 theorem feval_substC_s (hO : O.Sound) {cs : List (Id × List Id)} : ∀ s, ∀ e : Expr, sizeOf e < s →
     (subOk cs e = true → ∀ n : Int, 0 < n → ∀ tys vs, ConstsOk G cs vs →
-      Sim (feval G O P n (.Env tys vs) e) (feval G O P n (.Env tys vs) (substC cs e)) ∧
-      Sim (feval G O P n (.Env tys vs) (substC cs e)) (feval G O P n (.Env tys vs) e)) ∧
+      feval G O P n (.Env tys vs) e = feval G O P n (.Env tys vs) (substC cs e)) ∧
     (subOkP cs e = true → ∀ m tys vs, ConstsOk G cs vs →
-      (ftruth G O P m (.Env tys vs) e = .Ok true ↔
-        ftruth G O P m (.Env tys vs) (substC cs e) = .Ok true)) := by
+      ftruth G O P m (.Env tys vs) e = ftruth G O P m (.Env tys vs) (substC cs e)) := by
   intro s
   induction s with
   | zero => intro e hs; omega
@@ -473,9 +415,8 @@ theorem feval_substC_s (hO : O.Sound) {cs : List (Id × List Id)} : ∀ s, ∀ e
       simp only [Bool.and_eq_true, Bool.or_eq_true] at hsc
       simp only [Expr.Forall.sizeOf_spec] at hs
       simp only [substC]
-      have hi : ∀ us, (∃ m, ftinstance G O P m (.Env tys vs) ps us b = .Ok true) ↔
-          ∃ m, ftinstance G O P m (.Env tys vs) ps us (substC cs b) = .Ok true := by
-        intro us
+      rw [ftruthA, ftruthA, asmC_congr hO (b' := substC cs b)]
+      · intro us r
         simp only [ftinstanceA]
         cases hbs : bind_all (param_ids ps) us with
         | Stuck => simp
@@ -484,17 +425,32 @@ theorem feval_substC_s (hO : O.Sound) {cs : List (Id × List Id)} : ∀ s, ∀ e
           have hv' := constsOk_append hv hsc.1 hbs
           rcases hsc.2 with hb | hb
           · obtain ⟨h1, h2⟩ := subOk_leaf hb
-            have hup : ∀ {a : Expr} {m : Int}, ftruth G O P m (.Env tys (append_env bs vs)) a = .Ok true →
-                ftruth G O P (max m 1) (.Env tys (append_env bs vs)) a = .Ok true := fun h =>
+            have hs' := fun m => ftruth_leaf_eq h1 h2
+              ((ih0 b (by omega)).1 hb (max m 1) (by omega) tys _ hv')
+            have hup : ∀ (a : Expr) (m : Int),
+                ftruth G O P m (.Env tys (append_env bs vs)) a = .Ok r →
+                ftruth G O P (max m 1) (.Env tys (append_env bs vs)) a = .Ok r := fun a m h =>
               (Inox.FMono.ftruth_mono_allA hO (Inox.Semantics.Asm.Le.refl _) (Int.le_max_left _ _) _ _).ok h
-            have hs' := fun m => (ih0 b (by omega)).1 hb (max m 1) (by omega) tys _ hv'
-            exact ⟨fun ⟨m, hm⟩ => ⟨_, ftruth_leaf_sim h1 h2 (hs' m).1 _ (hup hm)⟩,
-              fun ⟨m, hm⟩ => ⟨_, ftruth_leaf_sim h2 h1 (hs' m).2 _ (hup hm)⟩⟩
-          · exact exists_congr fun m => (ih0 b (by omega)).2 hb m tys _ hv'
-      exact ⟨forall_sim hO fun us m hm => (hi us).1 ⟨m, hm⟩,
-        forall_sim hO fun us m hm => (hi us).2 ⟨m, hm⟩⟩
-    have ih := fun e hs hsc tys vs hv => ((ih0 e hs).1 hsc n hn tys vs hv).1
-    have ih' := fun e hs hsc tys vs hv => ((ih0 e hs).1 hsc n hn tys vs hv).2
+            exact ⟨fun ⟨m, hm⟩ => ⟨_, hs' m ▸ hup _ _ hm⟩, fun ⟨m, hm⟩ => ⟨_, hs' m ▸ hup _ _ hm⟩⟩
+          · simp only [(ih0 b (by omega)).2 hb _ tys _ hv']
+      · intro us
+        simp only [finstanceA]
+        cases hbs : bind_all (param_ids ps) us with
+        | Stuck => simp
+        | OutOfFuel => simp
+        | Ok bs =>
+          have hv' := constsOk_append hv hsc.1 hbs
+          rcases hsc.2 with hb | hb
+          · have hs' := fun m => (ih0 b (by omega)).1 hb (max m 1) (by omega) tys _ hv'
+            have hup : ∀ (a : Expr) (m : Int),
+                feval G O P m (.Env tys (append_env bs vs)) a = .Stuck →
+                feval G O P (max m 1) (.Env tys (append_env bs vs)) a = .Stuck := fun a m h =>
+              (Inox.FMono.feval_mono_all hO (Int.le_max_left _ _) _ _).stuck h
+            exact ⟨fun ⟨m, hm⟩ => ⟨_, hs' m ▸ hup _ _ hm⟩, fun ⟨m, hm⟩ => ⟨_, hs' m ▸ hup _ _ hm⟩⟩
+          · -- a nested quantifier is a proposition
+            cases b <;> simp only [subOkP, Bool.false_eq_true] at hb
+            simp only [substC, fevalA, reduceCtorEq]
+    have ih := fun e hs hsc tys vs hv => (ih0 e hs).1 hsc n hn tys vs hv
     cases e
     case Variable x =>
       simp only [substC]
@@ -503,67 +459,46 @@ theorem feval_substC_s (hO : O.Sound) {cs : List (Id × List Id)} : ∀ s, ∀ e
         rw [fcall_const hv (by
           obtain ⟨l1, l2, he, -⟩ := List.lookup_eq_some_iff.mp hx
           rw [he]; simp) hn]
-        exact ⟨Sim.refl _, Sim.refl _⟩
-      · exact ⟨Sim.refl _, Sim.refl _⟩
+      · rfl
     case Assume a b =>
       simp only [subOk, Bool.and_eq_true] at hsc
       simp only [Expr.Assume.sizeOf_spec] at hs
       simp only [substC]
-      constructor
-      · rw [fevalA, fevalA]
-        sim_step (fsim_bool2 (ih a (by omega) hsc.1 _ _ hv))
-        split
-        · exact ih b (by omega) hsc.2 _ _ hv
-        · exact Sim.refl _
-      · rw [fevalA, fevalA]
-        sim_step (fsim_bool2 (ih' a (by omega) hsc.1 _ _ hv))
-        split
-        · exact ih' b (by omega) hsc.2 _ _ hv
-        · exact Sim.refl _
+      rw [fevalA, fevalA, feq_bool (ih a (by omega) hsc.1 _ _ hv), ih b (by omega) hsc.2 _ _ hv]
     case Application f args =>
       simp only [subOk, Bool.and_eq_true] at hsc
       simp only [Expr.Application.sizeOf_spec] at hs
       simp only [substC]
-      have hl : ∀ a ∈ args, sizeOf a < s := fun a ha => by
-        have := List.sizeOf_lt_of_mem ha; omega
-      constructor
-      · rw [fevalA, fevalA]
-        sim_step (ih f (by omega) hsc.1 _ _ hv)
-        sim_step (fsim_list_map fun a ha => ih a (hl a ha) (subOkL_mem hsc.2 ha) _ _ hv)
-        exact Sim.refl _
-      · rw [fevalA, fevalA]
-        sim_step (ih' f (by omega) hsc.1 _ _ hv)
-        sim_step (fsim_list_map' fun a ha => ih' a (hl a ha) (subOkL_mem hsc.2 ha) _ _ hv)
-        exact Sim.refl _
+      rw [fevalA, fevalA, ih f (by omega) hsc.1 _ _ hv, feq_list fun a ha => ih a (by
+        have := List.sizeOf_lt_of_mem ha; omega) (subOkL_mem hsc.2 ha) _ _ hv]
     case PropAssume p b =>
       simp only [subOk, Bool.and_eq_true] at hsc
       simp only [Expr.PropAssume.sizeOf_spec] at hs
       simp only [substC]
-      have hp := fun m => (ih0 p (by omega)).2 hsc.1 m tys vs hv
-      constructor
-      · intro v h
-        obtain ⟨⟨m, hm⟩, hb⟩ := Inox.FMono.feval_propAssume_inv hO h
-        rw [fevalA, (Inox.FMono.asmC_as_iff hO).2 ⟨m, (hp m).1 hm⟩]
-        exact ih b (by omega) hsc.2 _ _ hv _ hb
-      · intro v h
-        obtain ⟨⟨m, hm⟩, hb⟩ := Inox.FMono.feval_propAssume_inv hO h
-        rw [fevalA, (Inox.FMono.asmC_as_iff hO).2 ⟨m, (hp m).2 hm⟩]
-        exact ih' b (by omega) hsc.2 _ _ hv _ hb
+      rw [fevalA, fevalA, ih b (by omega) hsc.2 _ _ hv,
+        asmC_as_congr hO (p' := substC cs p) fun r => by
+          simp only [(ih0 p (by omega)).2 hsc.1 _ tys vs hv]]
     all_goals (simp at hs)
     all_goals (simp only [subOk, Bool.and_eq_true, Bool.false_eq_true, Bool.not_eq_true',
       ] at hsc)
     all_goals (try (casesm* _ ∧ _))
-    all_goals (simp only [substC]; constructor)
-    all_goals (first | exact Sim.refl _ | (rw [fevalA, fevalA]; (try simp only [env_types, env_bind])))
+    all_goals (simp only [substC])
+    all_goals (rw [fevalA, fevalA]; (try simp only [env_types, env_bind]))
     all_goals subst_auto
 
-/-- An expression of `subOk cs` has the values of its substitute `substC cs`, at positive fuel,
+/-- An expression of `subOk cs` evaluates as its substitute `substC cs` does, at positive fuel,
 where the graph answers the calls of the names of `cs` with the values of their variables. -/
+theorem feval_substC_eq (hO : O.Sound) {cs : List (Id × List Id)} (hn : 0 < n) {e : Expr}
+    (hsc : subOk cs e = true) {tys : List TypeBinding} {vs : List Binding}
+    (hv : ConstsOk G cs vs) :
+    feval G O P n (.Env tys vs) e = feval G O P n (.Env tys vs) (substC cs e) :=
+  (feval_substC_s (P := P) hO _ e (Nat.lt_succ_self _)).1 hsc n hn tys vs hv
+
+/-- `feval_substC_eq` of the values. -/
 theorem feval_substC (hO : O.Sound) {cs : List (Id × List Id)} (hn : 0 < n) {e : Expr} (hsc : subOk cs e = true)
     {tys : List TypeBinding} {vs : List Binding} (hv : ConstsOk G cs vs) (v : Value) :
-    feval G O P n (.Env tys vs) e = .Ok v ↔ feval G O P n (.Env tys vs) (substC cs e) = .Ok v :=
-  let h := (feval_substC_s (P := P) hO _ e (Nat.lt_succ_self _)).1 hsc n hn tys vs hv
-  ⟨h.1 v, h.2 v⟩
+    feval G O P n (.Env tys vs) e = .Ok v ↔ feval G O P n (.Env tys vs) (substC cs e) = .Ok v := by
+  rw [feval_substC_eq hO hn hsc hv]
 
 end
 

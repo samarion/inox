@@ -150,6 +150,31 @@ theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre pos
       simp only [append_env] at hi
       rw [ftruth_off_mid hz] at hi
       exact hi
+  have hinstF : ∀ us1 w us2 m, us1.length = pre.length → us2.length = post.length →
+      finstance noGraph O P m (.Env tys vars) (pre ++ .Param z U :: post) (us1 ++ w :: us2) b =
+        finstance noGraph O P m (.Env tys vars) (pre ++ post) (us1 ++ us2) b ∧
+      ∃ bs, bind_all (param_ids (pre ++ post)) (us1 ++ us2) = .Ok bs := by
+    intro us1 w us2 m hl1 hl2
+    obtain ⟨B1, hB1⟩ := bind_of_length (param_ids pre) us1 (by rw [param_ids_length]; exact hl1)
+    obtain ⟨B2, hB2⟩ := bind_of_length (param_ids post) us2 (by rw [param_ids_length]; exact hl2)
+    have hz : bind_all (param_ids (.Param z U :: post)) (w :: us2) = .Ok (.Binding z w :: B2) := by
+      simp [param_ids, bind_all, hB2]
+    have hs1 := bind_all_append hB1 hz
+    have hs2 := bind_all_append hB1 hB2
+    rw [← param_ids_append] at hs1 hs2
+    refine ⟨?_, _, hs2⟩
+    simp only [finstanceA, hs1, hs2]
+    rw [append_env_append, append_env_append]
+    have hag : ∀ y, y ∉ [z] → lookup_var (append_env B1 (append_env (.Binding z w :: B2) vars)) y =
+        lookup_var (append_env B1 (append_env B2 vars)) y := by
+      intro y hy
+      have hyz : y ≠ z := by simpa using hy
+      exact lookup_append_skip y z w _ hyz B1
+    rcases Bool.or_eq_true_iff.mp hav with hav | hav
+    · exact feval_avoids hag _ hav
+    · have hz : occurs_free z b = false := by simpa [offX] using hav
+      simp only [append_env]
+      exact feval_off_mid hz _ _ _ _
   have hw1 : ∃ w, O.has_type P (.Env tys vars) w U = true := by
     obtain ⟨ws, hws⟩ := inhab_vals hO [.Param z U] hin (.Env tys vars)
     have hl := params_length hO hws
@@ -181,18 +206,19 @@ theorem drop1_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre pos
         hinst _ _ _ m false hl1 hl2 hm⟩
       rw [params_have_types_ext hO _ hpp _ (.Env tys vars), htyr _ _ hl1, hus.1, hus.2.2,
         Bool.and_self]
-  · refine (Inox.FLocal.asmC_true_iff hO).2 fun us hus => ?_
+  · refine (Inox.FLocal.asmC_true_iff hO).2 fun us hus hns => ?_
     have hus := (params_have_types_ext (P := P) (P' := P) hO _ hpp (.Env tys vars) _ us).trans
       (hus (hTW.wfc (hwm _ _)))
     have hl := params_length hO hus
     simp only [List.length_append] at hl
-    rw [← List.take_append_drop pre.length us] at hus ⊢
+    rw [← List.take_append_drop pre.length us] at hus hns ⊢
     have hl1 : (us.take pre.length).length = pre.length := by rw [List.length_take]; omega
     have hl2 : (us.drop pre.length).length = post.length := by rw [List.length_drop]; omega
     rw [htyr _ _ hl1, Bool.and_eq_true] at hus
     obtain ⟨w, hw⟩ := hw1
     obtain ⟨m, hm⟩ := hall (us.take pre.length ++ w :: us.drop pre.length)
       (fun _ => by rw [params_have_types_ext hO _ hs _ (.Env tys vars), htys _ _ _ hl1, hus.1, hw, hus.2]; rfl)
+      fun hp _ ⟨k, hk⟩ => hns hp (hinstF _ w _ k hl1 hl2).2 ⟨k, (hinstF _ w _ k hl1 hl2).1 ▸ hk⟩
     exact ⟨m, hinst _ _ _ m true hl1 hl2 hm⟩
 
 theorem dropNames_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {b : Expr} : ∀ (zs : List Id) (ps qs : List Param),

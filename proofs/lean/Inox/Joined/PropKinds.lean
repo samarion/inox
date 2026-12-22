@@ -24,4 +24,5 @@ def kindTy (R : InputRead) (L : Link) : LK → Ty
   | .fn h _ | .code h => (L.appTy R h).getD .UnitType
   | _ => .UnitType
 
+
 end Inox.Joined

@@ -172,12 +172,16 @@ theorem un1_spec {ra : Option (Expr × LK)} {ka k0 k : LK} {mk : Expr → Expr} 
   obtain ⟨a', ha, rfl, rfl⟩ := h
   exact ⟨a', ha, rfl, rfl⟩
 
+theorem errorAt_spec {k : LK} {e' : Expr} (h : errorAt k = some e') :
+    ∃ x, e' = .Assume (.BooleanLiteral false) x := by
+  unfold errorAt at h; split at h <;> cases h <;> exact ⟨_, rfl⟩
+
 theorem lowerBvBin_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)}
     {a b e' : Expr} {k : LK} (o : BvBin) {flatten : Bool} {unit? : Option (Int → Int)}
     (hu : ∀ w, match unit? with | some u => o.unit w = some (u w) | none => True)
     (hra : ∀ e'' k', ra = some (e'', k') → Lowers S Γ a e'' k')
     (hrb : ∀ e'' k', rb = some (e'', k') → Lowers S Γ b e'' k')
-    (h : lowerBvBin ra rb o.e flatten unit? = some (e', k)) :
+    (h : lowerBvBin ra rb o.e flatten unit? (opK S) = some (e', k)) :
     Lowers S Γ (o.e a b) e' k := by
   have hrest : ∀ (u? : Option (Int → Int)),
       (∀ w, match u? with | some u => o.unit w = some (u w) | none => True) →
@@ -191,7 +195,7 @@ theorem lowerBvBin_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Exp
         else none
       | _, _ => match signedPrim ra, signedPrim rb with
         | some a0, some b0 => some (.BVUnsignedToSigned (o.e a0 b0), .prim)
-        | _, _ => bin2 ra rb .any .any o.e .prim) = some (e', k) →
+        | _, _ => bin2 ra rb (opK S) (opK S) o.e .prim) = some (e', k) →
       Lowers S Γ (o.e a b) e' k := by
     intro u? hu' hr
     split at hr
@@ -254,7 +258,7 @@ theorem lowerBvBin_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Exp
 
 theorem lowerNot_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
     (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {a e' : Expr} {k : LK}
-    (h : lowerNot rec a = some (e', k)) : Lowers S Γ (.Not a) e' k := by
+    (h : lowerNot rec (opK S) a = some (e', k)) : Lowers S Γ (.Not a) e' k := by
   have hk : ∀ {e e' k}, atK (rec e) k = some e' → Lowers S Γ e e' k :=
     fun h => atK_lowers (hrec _) h
   unfold lowerNot at h
@@ -270,20 +274,21 @@ theorem lowerNot_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option
   · obtain ⟨_, _, hx, hy, rfl, rfl⟩ := bin2_spec h; exact .notImpl (hk hx) (hk hy)
   · obtain ⟨_, hx, rfl, rfl⟩ := un1_spec h; exact .not (hk hx)
 
-theorem lowerIte_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
-    (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {c c' a b e' : Expr} {k : LK}
+theorem lowerIte_lowers {Γ : Id → Option (Expr × LK)} {c : Expr}
+    {rec : Expr → Option (Expr × LK)}
+    (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {c' a b e' : Expr} {k : LK}
     (hc : Lowers S Γ c c' .any) (h : lowerIte rec c' a b = some (e', k)) :
     Lowers S Γ (.IfExpr c a b) e' k := by
   unfold lowerIte at h
   split at h
   · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
       Prod.mk.injEq, Prod.exists] at h
-    obtain ⟨b', kb, hb, a', _, rfl, rfl⟩ := h
-    exact .ite hc (.error _ _) (hrec _ _ _ hb)
+    obtain ⟨b', kb, hb, a', he, rfl, rfl⟩ := h
+    exact .ite hc (.error _ _ fun _ => errorAt_spec he) (hrec _ _ _ hb)
   · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
       Prod.mk.injEq, Prod.exists] at h
-    obtain ⟨a', ka, ha, b', _, rfl, rfl⟩ := h
-    exact .ite hc (hrec _ _ _ ha) (.error _ _)
+    obtain ⟨a', ka, ha, b', he, rfl, rfl⟩ := h
+    exact .ite hc (hrec _ _ _ ha) (.error _ _ fun _ => errorAt_spec he)
   · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
     obtain ⟨⟨a', ka⟩, ha, h⟩ := h
     obtain ⟨⟨b', kb⟩, hb, h⟩ := h
@@ -446,6 +451,7 @@ theorem fpToBvDirect_lowers {Γ : Id → Option (Expr × LK)} {w e s : Int} {sg 
 theorem lowerFpToBvEnc_lowers {Γ : Id → Option (Expr × LK)} {w e s : Int} {sg : Bool}
     {r r' a a' e' : Expr} {k : LK}
     (hr : Lowers S Γ r r' .rm) (ha : Lowers S Γ a a' (.fp e s))
+    (hrl : S.isPartial = true → ∃ m, r = rmExpr m)
     (h : lowerFpToBvEnc S w sg e s r' a' = some (e', k)) :
     Lowers S Γ (.FPToBV w sg r a) e' k := by
   unfold lowerFpToBvEnc at h
@@ -457,7 +463,7 @@ theorem lowerFpToBvEnc_lowers {Γ : Id → Option (Expr × LK)} {w e s : Int} {s
     simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨gNan, hNan, gRti, hRti, gGe, hGe, gLt, hLt, gOfBv, hOfBv, ⟨conv, k0⟩, hConv, rfl, rfl⟩ := h
-    refine .fpToBvEnc ⟨he1, hs2, hsb, hw1⟩ ha ?_
+    refine .fpToBvEnc ⟨he1, hs2, hsb, hw1⟩ ha ?_ hrl
     unfold fpToBvEnc
     have hNanL : Lowers S Γ (.FPIsNaN a) (.FunctionInvocation gNan [] [a']) .any :=
       .weaken (.fpCls (c := .NaNClass) (fpLookup_spec hNan) ha) (by simp [Sub])
@@ -604,7 +610,7 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
 theorem lowerMapPairs_lowers {Γ : Id → Option (Expr × LK)} {n : Nat}
     {d : Expr} {K V : Ty} {kk w : EK}
     (ihk : ∀ {e e' : Expr} {k : LK}, atK (lower S lc n Γ e) k = some e' → Lowers S Γ e e' k)
-    (hok : kk.ok S.eqSorts = true) :
+    (hok : kk.ok S.eqSorts = true) (hd : S.isPartial = true → DefTotal S Γ d) :
     ∀ {ps1 ps2 : List ExprPair} {acc m' : Expr},
       Lowers S Γ (.FiniteMap ps1 d K V) acc (.map kk w) →
       lowerMapPairs S (lower S lc n Γ) kk w acc ps2 = some m' →
@@ -618,8 +624,8 @@ theorem lowerMapPairs_lowers {Γ : Id → Option (Expr × LK)} {n : Nat}
     obtain ⟨x', hx, y', hy, hr⟩ := h
     have hstep : Lowers S Γ (.FiniteMap (ps1 ++ [.ExprPair x y]) d K V)
         (.MapUpdated acc x' y') (.map kk w) :=
-      .finiteMapCons hok hm (ihk hx) (ihk hy)
-    simpa [List.append_assoc] using lowerMapPairs_lowers ihk hok hstep hr
+      .finiteMapCons hok hm (ihk hx) (ihk hy) hd
+    simpa [List.append_assoc] using lowerMapPairs_lowers ihk hok hd hstep hr
 
 /-- What `lower` gives an expression is what it is lowered to, at the kind it gives. -/
 theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
@@ -639,25 +645,21 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       Option.some.injEq, Prod.mk.injEq, Prod.exists, reduceCtorEq] at h
     case Variable => exact .var h
     case Let x a b =>
-      cases hl : lower S lc n Γ a with
-      | some p =>
-        obtain ⟨a', ka⟩ := p
-        simp only [hl, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.bind_some] at h
-        split at h
-        · next hb => cases h; exact .letIn (ih hl) (ih hb)
-        · split at h
-          · split at h
-            · cases h
-            obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
-            exact .letSubst hs (ih hb)
-          · cases h
-      | none =>
-        simp only [hl, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.bind_none] at h
-        split at h
+      simp only [HOrElse.hOrElse, OrElse.orElse, Option.orElse] at h
+      split at h
+      · next r hr =>
+        cases h
+        split at hr
+        · cases hr
+        · next hT =>
+          simp only [Option.bind_eq_some_iff, Prod.exists] at hr
+          obtain ⟨a', ka, ha, hb⟩ := hr
+          exact .letIn (ih ha) (ih hb) fun hp => totalB_sound (n := 1000) (by simpa [hp] using hT)
+      · split at h
         · split at h
           · cases h
           obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
-          exact .letSubst hs (ih hb)
+          exact .letSubst hs (ih hb) fun _ => .lambda _ _
         · cases h
     case IntegerLiteral => obtain ⟨rfl, rfl⟩ := h; exact .int _
     case BooleanLiteral => obtain ⟨rfl, rfl⟩ := h; exact .bool _
@@ -704,8 +706,15 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         exact .toUnsigned (ihk ha)
       · cases h
     case BVUnsignedToSigned =>
-      obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
-      exact .toSigned (ihk ha)
+      split at h
+      · next a' w ha =>
+        cases h
+        exact .toSigned w (.weaken (ih ha) (by unfold sK; split <;> simp [Sub]))
+      · split at h
+        · cases h
+        · next hp =>
+          obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
+          exact .toSigned 0 (by unfold sK; simp only [Bool.not_eq_true] at hp; simp only [hp]; exact ihk ha)
     case BVToInt =>
       obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
       exact .bv2int (ihk ha)
@@ -718,7 +727,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     case BVNot a =>
       have hrest : (match signedPrim (lower S lc n Γ a) with
           | some a0 => some (.BVUnsignedToSigned (.BVNot a0), .prim)
-          | none => un1 (lower S lc n Γ a) .any .BVNot .prim) = some (e', k) →
+          | none => un1 (lower S lc n Γ a) (opK S) .BVNot .prim) = some (e', k) →
           Lowers S Γ (.BVNot a) e' k := by
         intro hr
         split at hr
@@ -749,14 +758,14 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       have hrest : (match signedPrim (lower S lc n Γ a) with
           | some a0 => some (.BVUnsignedToSigned (.BVSignedToUnsigned
               (.BVWideningCast (.BVUnsignedToSigned a0) v)), .prim)
-          | none => un1 (lower S lc n Γ a) .any (fun a' => .BVWideningCast a' v) .prim) =
+          | none => un1 (lower S lc n Γ a) (opK S) (fun a' => .BVWideningCast a' v) .prim) =
           some (e', k) → Lowers S Γ (.BVWideningCast a v) e' k := by
         intro hr
         split at hr
         · next a0 ha =>
           simp only [Option.some.injEq, Prod.mk.injEq] at hr
           obtain ⟨rfl, rfl⟩ := hr
-          exact .resign (.un (.wide v) (.weaken (ihp ha) (by simp [Sub]))) rfl
+          exact .resign (.un (.wide v) (.weaken (ihp ha) (prim_sub_opK S))) rfl
         · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec hr
           exact .un (.wide v) (ihk ha)
       split at h
@@ -772,7 +781,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           | some a0 => match bvWidthE a0 with
             | some u => if v ≤ u then some (.BVUnsignedToSigned (.BVNarrowingCast a0 v), .prim) else none
             | none => none
-          | none => un1 (lower S lc n Γ a) .any (fun a' => .BVNarrowingCast a' v) .prim) =
+          | none => un1 (lower S lc n Γ a) (opK S) (fun a' => .BVNarrowingCast a' v) .prim) =
           some (e', k) → Lowers S Γ (.BVNarrowingCast a v) e' k := by
         intro hr
         split at hr
@@ -825,7 +834,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           have ha' := ihk ha
           have hb' := ihk hb
           unfold plusRealE; split
-          · exact .ratBin (.plus (.weaken ha' (by simp [Sub])) (.weaken hb' (by simp [Sub]))) rfl ha' hb'
+          · exact .ratBin (.plus (.weaken ha' (sub_opK_of_prim S (by simp [Sub]))) (.weaken hb' (sub_opK_of_prim S (by simp [Sub])))) rfl ha' hb'
           · exact .plusZeroReal (by omega) ha' hb'
         · split at h
           · exact lowerBvBin_lowers .plus (fun _ => rfl) (fun _ _ => ih) (fun _ _ => ih) h
@@ -845,7 +854,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           have ha' := ihk ha
           have hb' := ihk hb
           unfold timesRealE; split
-          · exact .ratBin (.times (.weaken ha' (by simp [Sub])) (.weaken hb' (by simp [Sub]))) rfl ha' hb'
+          · exact .ratBin (.times (.weaken ha' (sub_opK_of_prim S (by simp [Sub]))) (.weaken hb' (sub_opK_of_prim S (by simp [Sub])))) rfl ha' hb'
           · exact .timesOneReal (by omega) ha' hb'
         · split at h
           · exact lowerBvBin_lowers .times (fun _ => rfl) (fun _ _ => ih) (fun _ _ => ih) h
@@ -862,7 +871,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h2
           have ha' := ihk ha
           have hb' := ihk hb
-          exact .ratBin (.minus (.weaken ha' (by simp [Sub])) (.weaken hb' (by simp [Sub]))) rfl ha' hb'
+          exact .ratBin (.minus (.weaken ha' (sub_opK_of_prim S (by simp [Sub]))) (.weaken hb' (sub_opK_of_prim S (by simp [Sub])))) rfl ha' hb'
         · split at h
           · exact lowerBvBin_lowers .minus (fun _ => trivial) (fun _ _ => ih) (fun _ _ => ih) h
           · cases h
@@ -878,14 +887,14 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h2
           have ha' := ihk ha
           have hb' := ihk hb
-          exact .ratBin (.div (.weaken ha' (by simp [Sub])) (.weaken hb' (by simp [Sub]))) rfl ha' hb'
+          exact .ratBin (.div (.weaken ha' (sub_opK_of_prim S (by simp [Sub]))) (.weaken hb' (sub_opK_of_prim S (by simp [Sub])))) rfl ha' hb'
         · split at h
           · split at h
             · next a0 ha =>
               obtain ⟨b', hb, h⟩ := Option.map_eq_some_iff.mp h
               simp only [Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
-              exact .resign (.div (.weaken (ihp ha) (by simp [Sub])) (ihk hb)) rfl
+              exact .resign (.div (.weaken (ihp ha) (prim_sub_opK S)) (ihk hb)) rfl
             · obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h
               exact .div (ihk ha) (ihk hb)
           · cases h
@@ -901,7 +910,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             obtain ⟨b', hb, h⟩ := Option.map_eq_some_iff.mp h
             simp only [Prod.mk.injEq] at h
             obtain ⟨rfl, rfl⟩ := h
-            exact .resign (.mod (.weaken (ihp ha) (by simp [Sub])) (ihk hb)) rfl
+            exact .resign (.mod (.weaken (ihp ha) (prim_sub_opK S)) (ihk hb)) rfl
           · obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h
             exact .mod (ihk ha) (ihk hb)
         · cases h
@@ -917,14 +926,14 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             obtain ⟨b', hb, h⟩ := Option.map_eq_some_iff.mp h
             simp only [Prod.mk.injEq] at h
             obtain ⟨rfl, rfl⟩ := h
-            exact .resign (.rem (.weaken (ihp ha) (by simp [Sub])) (ihk hb)) rfl
+            exact .resign (.rem (.weaken (ihp ha) (prim_sub_opK S)) (ihk hb)) rfl
           · obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h
             exact .rem (ihk ha) (ihk hb)
         · cases h
     case UMinus a =>
       have hrest : (match signedPrim (lower S lc n Γ a) with
           | some a0 => some (.BVUnsignedToSigned (.UMinus a0), .prim)
-          | none => un1 (lower S lc n Γ a) .any .UMinus .prim) = some (e', k) →
+          | none => un1 (lower S lc n Γ a) (opK S) .UMinus .prim) = some (e', k) →
           Lowers S Γ (.UMinus a) e' k := by
         intro hr
         split at hr
@@ -1006,11 +1015,11 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             · obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
               exact .eq (ihk ha') (ihk hb')
         · cases h
-    case Not => exact lowerNot_lowers ihr h
-    case And => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers ihr hes).1
-    case Or => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers ihr hes).2
-    case Implies => obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .implies (ihk ha) (ihk hb)
-    case IfExpr => obtain ⟨_, hc, h⟩ := h; exact lowerIte_lowers ihr (ihk hc) h
+    case Not => exact lowerNot_lowers (fun _ _ _ h => ih h) h
+    case And => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers (fun _ _ _ h => ih h) hes).1
+    case Or => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers (fun _ _ _ h => ih h) hes).2
+    case Implies => obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .implies (ihk ha) (atK_lowers (fun _ _ hr => ih hr) hb)
+    case IfExpr => obtain ⟨_, hc, h⟩ := h; exact lowerIte_lowers (fun _ _ _ h => ih h) (ihk hc) h
     case Assume => obtain ⟨_, hp, _, _, ha, rfl, rfl⟩ := h; exact .assume (ihk hp) (ih ha)
     case FunctionInvocation f tps es =>
       split at h
@@ -1030,12 +1039,19 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             simp only [Option.bind_eq_some_iff,
               Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨_, hes, rfl, rfl⟩ := h
-            exact .callG hf hk.1 hk.2 (argsAt_lowers ihr hes)
+            exact .callG hf hk.1.1 hk.1.2 (argsAt_lowers ihr hes) (by simpa using hk.2)
           · cases h
         · cases h
     case ADT c tps es =>
       split at h
       · rename_i c' hc
+        split at h
+        · cases h
+        rename_i hpi
+        have hni : S.isPartial = true → S.invs c = none := fun hp => by
+          cases hi : S.invs c
+          · rfl
+          · simp [hp, hi] at hpi
         have hany : (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map
             (fun es' => (Expr.ADT c' [] es', LK.any)) = some (e', k) →
             Lowers S Γ (.ADT c tps es) e' k := by
@@ -1043,7 +1059,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
           simp only [Prod.mk.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
-          exact .adt hc (argsAt_lowers ihr hes) (by simp [LK.plain])
+          exact .adt hc (argsAt_lowers ihr hes) (by simp [LK.plain]) hni
         split at h
         · next s tps0 ks hk =>
           split at h
@@ -1054,7 +1070,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             · next es' hes =>
               simp only [Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
-              exact .adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (argsAt_lowers ihr hes) hp
+              exact .adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (argsAt_lowers ihr hes) hp hni
             · exact hany h
           · exact hany h
         · exact hany h
@@ -1089,7 +1105,15 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       | Tuple es =>
         simp only at h
         split at h
-        · next ei hi => exact .tupleSel hi (ih h)
+        · next ei hi =>
+          split at h
+          · cases h
+          · next hT =>
+            refine .tupleSel hi (ih h) fun hp a ha => ?_
+            simp [hp] at hT
+            cases h1 : exprEq 1000 a ei
+            · exact .inr (totalB_sound (hT a ha h1))
+            · exact .inl (exprEq_eq _ _ _ h1)
         · cases h
       | _ =>
         simp only at h
@@ -1193,10 +1217,11 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             simp only [Option.bind_eq_some_iff] at h
             obtain ⟨d', hd, hrest⟩ := h
             split at hrest
-            · next hok =>
+            · next hc =>
+              simp only [Bool.and_eq_true] at hc
               simp only [Option.bind_eq_some_iff,                 Option.some.injEq, Prod.mk.injEq] at hrest
               obtain ⟨m', hm, rfl, rfl⟩ := hrest
-              exact lowerMapPairs_lowers ihk hok
+              exact lowerMapPairs_lowers ihk hc.1 (chk_def hc.2)
                 (.constMap hg (ekOfTy_storedOk hK) (ekOfTy_storedOk hV) (ihk hd)) hm
             · cases hrest
         · cases h
@@ -1606,7 +1631,11 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       split at h
       · next es ss =>
         split at h
-        · exact lowerFpToBvEnc_lowers (ihk hr) (ih ha) (by rw [← h]; assumption)
+        · next res hres =>
+          split at hres
+          · next hc =>
+            exact lowerFpToBvEnc_lowers (ihk hr) (ih ha) (chk_rm hc) (by rw [← h]; exact hres)
+          · cases hres
         · exact fpToBvDirect_lowers (ihk hr) (ih ha) h
       · cases h
     case Application f es =>
