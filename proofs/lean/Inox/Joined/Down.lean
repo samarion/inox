@@ -896,7 +896,7 @@ theorem more_sub (ω : List (Id × Id)) (ps : List Param) (vs : List Value) :
   split
   · next x T v =>
     simp only [moreKeys]
-    cases witKind (baseTy T) <;> simp [List.map_map, Function.comp_def]
+    cases moreKind (baseTy T) <;> simp [List.map_map, Function.comp_def]
   · simp
 
 theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (ω : List (Id × Id))
@@ -908,15 +908,13 @@ theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (
   · next x T v =>
     obtain ⟨v', hv', ht⟩ := one_param hO hTW h
     cases hv'
-    cases hk : witKind (baseTy T) with
+    cases hk : moreKind (baseTy T) with
     | none => simp [hk] at hp
     | some kd =>
       simp only [hk, List.mem_map] at hp
       obtain ⟨y, hy, rfl⟩ := hp
-      refine ⟨baseTy T, by simp only [moreKeys, hk]; exact List.mem_map.mpr ⟨y, hy, rfl⟩, ?_⟩
-      have ht' := has_type_base hO hTW _ ht
-      cases hT : baseTy T <;> rw [hT] at hk ht' <;> (rw [(hTW.so hO).has_type] at ht' <;> try twf) <;>
-        simp [witKind] at hk <;> cases v <;> simp_all [WitV]
+      exact ⟨witTy (baseTy T), by simp only [moreKeys, hk]; exact List.mem_map.mpr ⟨y, hy, rfl⟩,
+        moreKind_witV hO hTW hk ht⟩
   · cases hp
 
 theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env) (e : Expr) :
@@ -1104,13 +1102,13 @@ theorem more_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {p : Id × Va
   unfold more at h
   split at h
   · next x T v =>
-    cases hk : witKind (baseTy T) with
+    cases hk : moreKind (baseTy T) with
     | none => rw [hk] at h; simp at h
     | some k =>
       rw [hk] at h
       simp only [lookAll_app, List.mem_map] at h
       obtain ⟨y, hy, rfl⟩ := h
-      have hkT := witKindT_of hk
+      have hkT := moreKind_of hk
       cases hA : lookAll x ω with
       | nil =>
         rw [hA, List.nil_append] at hy
@@ -1186,7 +1184,11 @@ theorem moreKeys_nfn {ω : List (Id × Id)} {ps : List Param} {k : Id × Ty} (h 
     · next kk hk =>
       simp only [List.mem_map] at h
       obtain ⟨y, -, rfl⟩ := h
-      rintro ((⟨As, W, hA⟩ | ⟨qs, W, hA⟩) | ⟨_, _, hA⟩) <;> dsimp only at hA <;> rw [hA] at hk <;> simp [witKind] at hk
+      revert hk
+      generalize baseTy T = U
+      intro hk
+      rintro ((⟨As, W, hA⟩ | ⟨qs, W, hA⟩) | ⟨_, _, hA⟩) <;> dsimp only at hA <;> unfold witTy at hA <;>
+        split at hA <;> cases hA <;> simp [moreKind, witKindT, ewitKind, witKind] at hk
     · simp at h
   · simp at h
 
