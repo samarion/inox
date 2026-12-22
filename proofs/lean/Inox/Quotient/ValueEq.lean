@@ -809,6 +809,39 @@ def veqSetoid : Setoid {v : Value // HasS O P F Rep T v} where
   iseqv := ⟨fun x => veq_refl hO hL x.2, fun {x y} h => veq_symm hO hL x.2 y.2 h,
     fun {x y z} h h' => veq_trans hO hL x.2 y.2 z.2 h h'⟩
 
+instance : Nonempty Value := ⟨.UnitV⟩
+
+omit hO hL in
+/-- A chosen value of the class of `a` among the values of the shape `T`: the same for all the
+values of a class. -/
+noncomputable def canon (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) (T : Shape) (a : Value) : Value :=
+  Classical.epsilon fun x => HasS O P F Rep T x ∧ Veq O P a x true
+
+/-- The chosen value of the class of a value has its shape and is equal to it. -/
+theorem canon_spec (ha : HasS O P F Rep T a) :
+    HasS O P F Rep T (canon O P F Rep T a) ∧ Veq O P a (canon O P F Rep T a) true :=
+  Classical.epsilon_spec (p := fun x => HasS O P F Rep T x ∧ Veq O P a x true)
+    ⟨a, ha, veq_refl hO hL ha⟩
+
+/-- Two values of a shape are equal exactly when their classes have the same chosen value. -/
+theorem canon_eq_iff (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) :
+    canon O P F Rep T a = canon O P F Rep T b ↔ Veq O P a b true := by
+  constructor
+  · intro h
+    obtain ⟨hca, hac⟩ := canon_spec hO hL ha
+    obtain ⟨-, hbc⟩ := canon_spec hO hL hb
+    rw [← h] at hbc
+    exact veq_congr_right hO hL hca hb ha (veq_symm hO hL hb hca hbc) hac
+  · intro h
+    unfold canon
+    congr 1
+    funext x
+    apply propext
+    constructor
+    · rintro ⟨hx, hax⟩; exact ⟨hx, veq_eucl hO hL ha hb hx h hax⟩
+    · rintro ⟨hx, hbx⟩; exact ⟨hx, veq_eucl hO hL hb ha hx (veq_symm hO hL ha hb h) hbx⟩
+
 end Results
 
 end Inox.Quotient
