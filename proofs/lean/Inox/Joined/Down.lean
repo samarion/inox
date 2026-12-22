@@ -1634,7 +1634,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
-    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.ctors C env' p cg ω CT)
+    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.cmap C env' p cg ω CT (dataWit S))
     (hKW : ∀ e ∈ X, KeysIn CT (witKeysP Ps cg ω e))
     {qd : Id → Bool} (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s [])))
     {τok : TypGuards} (hTk : TypGuardsOk G O P Ps S C Cd CT B env' τok) :
@@ -1732,12 +1732,12 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         · obtain ⟨_, v', rv, B1, -, hm⟩ :=
             lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hS0 fuel.toNat
               ((lowers_sound _ 1000).1 _ _ _ _ ha) B env env' hE fuel (Int.self_le_toNat fuel) _ hqa
-          rw [vk_primLike_eq rfl rv] at hm
+          rw [any_prim rv rfl] at hm
           exact ⟨max fuel B1, fun f hf => or_cons_of_true (hm f hf)⟩
         · obtain ⟨_, v', rv, B1, -, hm⟩ :=
             lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hS0 fuel.toNat
               ((lowers_sound _ 1000).1 _ _ _ _ ha) B env env' hE fuel (Int.self_le_toNat fuel) _ hqa
-          rw [vk_primLike_eq rfl rv] at hm
+          rw [any_prim rv rfl] at hm
           obtain ⟨B2, h2⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hS0 hPc hDK hBI hIH hRH hGFs hTI hU hty hCg hE
               hW hKW hQW hTk n _ _ fuel h0 hT hr (Inox.FMono.ftruth_of_bool hqr)
           exact ⟨max (max fuel B1) B2, fun f hf =>
@@ -1766,7 +1766,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                 1000).1 _
                 _ _ _ hc)
             B env env' hE fuel (Int.self_le_toNat fuel) _ (Lowered.eval_bool_ok hbc)
-          rw [vk_primLike_eq rfl rv] at hm
+          rw [any_prim rv rfl] at hm
           cases bc
           · simp only [Bool.false_eq_true, dite_false] at hq
             obtain ⟨m, hm'⟩ := Inox.Closures.vt_ftruth hO hq hvt
@@ -1870,12 +1870,12 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                 obtain ⟨w, hw1, hw2⟩ := Lowered.zip_lookup_eval ps es hvs hbs p _ hx
                 simp only [fevalA, Result.Ok.injEq] at hw2
                 subst hw2
-                exact ⟨_, by simpa [env_vars] using hw1, .int i, _, .prim rfl,
+                exact ⟨_, by simpa [env_vars] using hw1, .int i, _, ⟨⟨_, rfl⟩, rfl⟩,
                   fun _ _ => by simp only [fevalA]⟩
               · cases hp
             have hav : argVals O Ps env es = vs := argVals_eq hO h0 (by simp only [fevalA, hvs])
             have hw : ∀ p ∈ wits O Ps cg ω (Env.Env (bind_types tparams [] (env_types env)) bs) body,
-                WitL S.ctors C env' p cg ω CT := by
+                WitL S.cmap C env' p cg ω CT (dataWit S) := by
               intro p hp
               apply hW _ he p
               revert hFS hav
@@ -1929,7 +1929,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                     1000).1 _ _ _ _ hk)
                 B env env' hE fuel (Int.self_le_toNat fuel) _ hva
               cases hh
-              exact ⟨max fuel B1, v', fun f hf => ⟨hm f hf, by rw [vr_prim rv rfl]; rfl⟩⟩
+              exact ⟨max fuel B1, v', fun f hf => ⟨hm f hf, by rw [vk_primLike_eq rfl rv]; rfl⟩⟩
             · obtain ⟨hh, v', rv, B1, -, hm⟩ :=
                 lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hS0 fuel.toNat
                     ((lowers_sound _
@@ -1937,7 +1937,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
                 B env env' hE fuel (Int.self_le_toNat fuel) _ hva
               cases hh with
               | prim hp =>
-                exact ⟨max fuel B1, v', fun f hf => ⟨hm f hf, by rw [vr_prim rv hp]; exact hp⟩⟩
+                exact ⟨max fuel B1, v', fun f hf => ⟨hm f hf, by rw [vk_primLike_eq rfl rv]; exact hp⟩⟩
           obtain ⟨B1, v', hv⟩ := hv
           refine ⟨max B1 B2, fun f hf => ?_⟩
           obtain ⟨hv1, hv2⟩ := hv f (by omega)

@@ -411,6 +411,13 @@ theorem valK_of_ek {A : Ty} {e : LK} (h : ekOf τ ds A = some e) : valK τ ds A 
 
 variable {S : List Id} {fo : Ty → Bool}
 
+/-- Distinct values that the semantics compares as values are pairwise different. -/
+theorem nodup_of_distinct {xs : List Value} (h : prims_distinct xs = true)
+    (hp : ∀ x ∈ xs, Inox.Simplified.eqPrim x = true) : xs.Nodup := by
+  refine ((prims_distinct_iff xs).mp h).imp_of_mem fun {a b} ha _ hn => hn ?_
+  have := hp a ha
+  cases a <;> simp_all [Inox.Simplified.eqPrim, eq_prim]
+
 mutual
 /-- A value of the kind of a type of `argL` is of the type. -/
 theorem argL_ofTy {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
@@ -457,7 +464,8 @@ theorem argL_ofTy {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
     simp only [valK, ekOf, he, Option.map_some, Option.getD_some] at h
     cases h with
     | mset hx hA hn =>
-      exact .set (fun x hm => argL_ofTy hS ha (by rw [valK_of_ek he]; exact hx x hm)) (hA _ rfl) hn
+      exact .set (fun x hm => argL_ofTy hS ha (by rw [valK_of_ek he]; exact hx x hm)) (hA _ rfl)
+        (nodup_of_distinct hn)
   | .MapType A B, ha, x, h => by
     simp only [argL, Bool.and_eq_true, Option.isSome_iff_exists] at ha
     obtain ⟨⟨⟨⟨⟨k, hk'⟩, w, hw'⟩, -⟩, h1⟩, h2⟩ := ha
@@ -466,7 +474,8 @@ theorem argL_ofTy {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
     | mmap hk hw hd hA hB hn =>
       exact .map (fun a b hm => argL_ofTy hS h1 (by rw [valK_of_ek hk']; exact hk a b hm))
         (fun a b hm => argL_ofTy hS h2 (by rw [valK_of_ek hw']; exact hw a b hm))
-        (argL_ofTy hS h2 (by rw [valK_of_ek hw']; exact hd)) (hA _ rfl) (hB _ rfl) hn
+        (argL_ofTy hS h2 (by rw [valK_of_ek hw']; exact hd)) (hA _ rfl) (hB _ rfl)
+        (nodup_of_distinct (by simpa only [entryKeys, map_keys_eq] using hn))
   | .BagType _, ha, _, _ | .FunctionType _ _, ha, _, _ | .PropType, ha, _, _ | .PiType _ _, ha, _, _
   | .SigmaType _ _, ha, _, _ => by simp [argL] at ha
 /-- `argL_ofTy` position by position. -/
@@ -565,7 +574,7 @@ theorem argL_val {A : Id → List Ty} {cs : List Constructor} {ss : List ADTSort
     refine ⟨?_, .map hpd.2 (fun a b hm => (hpk a b hm).2) fun a b hm => (hpw a b hm).2⟩
     simp only [erase, valTy, Bool.and_eq_true, decide_eq_true_eq]
     refine ⟨⟨⟨valMap_iff.mpr fun e he => ?_, hpd.1⟩,
-      storedOk_iff.mpr ⟨hA.trans (erase_erase U).symm, prims_distinct_ofTy (fun k hm => ?_) hn⟩⟩,
+      storedOk_iff.mpr ⟨hA.trans (erase_erase U).symm, prims_distinct_ofTy (cs := cs) (ss := ss) (T := U) (fun k hm => ?_) hn⟩⟩,
       by simpa only [erase_erase] using hB⟩
     · obtain ⟨a, b⟩ := e; exact ⟨(hpk a b he).1, (hpw a b he).1⟩
     · obtain ⟨w, hm⟩ := mem_keys.mp hm; exact hk k w hm
@@ -759,7 +768,7 @@ theorem foCtors_plain {L : Link} {R : InputRead}
     | cons p ps ih =>
       intro h
       simp only [List.map_cons, foKs, Bool.and_eq_true]
-      exact ⟨plainField_foK _ (h p (by simp)), ih fun q hq => h q (List.mem_cons_of_mem _ hq)⟩
+      exact ⟨by obtain ⟨f, T⟩ := p; exact plainField_foK _ (h (.Param f T) (by simp)), ih fun q hq => h q (List.mem_cons_of_mem _ hq)⟩
   exact key _ fun ⟨f, T⟩ hm => hfs (.Param f T) hm
 
 end Args

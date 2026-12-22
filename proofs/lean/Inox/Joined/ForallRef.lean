@@ -211,7 +211,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
         · cases hq
     have hEy : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ y x' .int)
         (.Env [] (.Binding y (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
-      envOk_forall hE (.int i) rfl rfl
+      envOk_forall hE (.int i) rfl
     obtain ⟨c1, N1, e1, hq1⟩ := lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
       hBase hS0 hNR _ _ p g (fun z κ hz => by
         split at hz
@@ -381,7 +381,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
           obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm2
           have hEx : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ x x' .int)
               (.Env [] (.Binding x (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
-            envOk_forall hΓ (.int i) rfl rfl
+            envOk_forall hΓ (.int i) rfl
           obtain ⟨hh, v', rv, hm⟩ :=
             lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hS0 hNR m.toNat
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m

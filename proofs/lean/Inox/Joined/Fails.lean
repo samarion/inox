@@ -112,7 +112,7 @@ theorem named_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} :
 
 theorem fnKeys_prim {CT : DCodes} {cg : List (Ty × Id)} {ω : List (Id × Id)} {ps : List Param}
     {ks : List LK} (h : PrimPs [] ps ps ks) : FnKeys CT cg ω ps := by
-  refine .inr fun x U y k hx hw hk => ?_
+  intro x U y k hx hw hk
   rcases hk with ⟨g, rfl⟩ | ⟨_, _, -, hk⟩
   swap
   · cases hk

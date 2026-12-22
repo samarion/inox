@@ -133,7 +133,7 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     refine ⟨up w, ?_⟩
     rw [hU.prim w hp]
     obtain ⟨-, het'⟩ := has_type_param hO (Q := Ps) (tyOk_nil O E) (.inl rfl) (.inl rfl) w
-    exact ⟨by rw [het']; exact h, hk', ⟨by cases w <;> simp_all [Has], rfl⟩⟩
+    exact ⟨by rw [het']; exact h, hk', ⟨by cases hk'; exact ⟨_, rfl⟩, rfl⟩⟩
   · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
       (.inr rfl) w
     refine ⟨hwt, fun h => ?_⟩
@@ -142,7 +142,7 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     refine ⟨up w, ?_⟩
     rw [hU.prim w hp]
     obtain ⟨-, het'⟩ := has_type_param hO (Q := Ps) (tyOk_nil O E) (.inl rfl) (.inr rfl) w
-    exact ⟨by rw [het']; exact h, hk', ⟨by cases w <;> simp_all [Has], rfl⟩⟩
+    exact ⟨by rw [het']; exact h, hk', ⟨hp, rfl⟩⟩
   · refine ⟨hWF s Ts s' hm E' w, fun h => ?_⟩
     obtain ⟨h1, h3, h4⟩ := hU.data w s Ts s' E E' hm hE h
     exact ⟨up w, h1, by simpa [fieldKindOfTy] using h3,

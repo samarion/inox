@@ -107,7 +107,9 @@ theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   rel k h v w hv hw := by
     change linkAtomR R L k = true at h
     cases k with
-    | data s => exact relAny_sound (relSorts_ok _ _ _ _) (fun _ _ => link_kinds_mem) hv h hw
+    | data s =>
+      exact relAny_sound (S := linkSorts R L) (K := (L.sig R).cmap) (relSorts_ok _ _ _ _)
+        (fun _ _ => link_kinds_mem) hv h hw
     | _ => cases h
 
 /-- What `predTr` gives of a predicate of a linked input that holds (as the evaluator of the proofs has it) is true, in

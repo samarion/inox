@@ -9,7 +9,7 @@ universe u v
 variable [Inox.Bridge.FunTyping]
 
 open Inox.Semantics Inox.Bridge
-open Inox.Lowered (mkClo VK VKs VR Codes)
+open Inox.Lowered (mkClo VK VKs VR Codes CMap LK vk_any vk_data vk_code_clo)
 
 /-!
 # Function values as arguments of the functions that apply function values
@@ -70,16 +70,19 @@ theorem vk_mkClo {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : I
   | tupd _ _ => cases x <;> simp [VK, mkClo] at hk
   | any =>
     cases vk_any.mp hk with
-    | prim hp => simp [Inox.Encoded.IsPrim] at hp
+    | prim hp => exact absurd (show false = true from hp) (by decide)
     | @kind k _ _ hc h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       · cases vk_data.mp h
-      · cases x <;> simp [VKF, mkClo] at h
-      · cases x <;> simp [VKF, mkClo] at h
+      · cases x <;> simp [VK, mkClo] at h
+      · cases x <;> simp [VK, mkClo] at h
   | data s => cases vk_data.mp hk
   | code g => obtain ⟨_, _, _, _, _, -, h, -⟩ := vk_code_clo hk; simp [mkClo] at h
-  | prim => obtain ⟨hp, rfl⟩ := hk; simp [mkClo, Inox.Encoded.IsPrim] at hp
-  | _ => simp [VK, mkClo] at hk
+  | prim => obtain ⟨hp, rfl⟩ := hk; exact absurd (show false = true from hp) (by decide)
+  | int | bool | real | bv _ _ | str =>
+    obtain ⟨h1, h2⟩ := hk
+    subst h2
+    simp [mkClo] at h1
 
 theorem vk_sameArg {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x v v' : Value}
     (hk : VK K C k x v) (hs : SameArg v v') : VK K C k x v' := by

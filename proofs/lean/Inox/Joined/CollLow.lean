@@ -338,7 +338,7 @@ theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
     cases sg <;> cases hr <;>
       simp only [resKind, valK, lowC, canonD, lowerIn, wrapTy, lowerT, lowerV, VK, ↓reduceIte,
         Bool.false_eq_true]
-    · exact ⟨⟨_, rfl⟩, rfl⟩
+    · exact ⟨⟨_, rfl⟩, trivial⟩
     · exact ⟨_, rfl, rfl⟩
   | .CharType, T', r, h, hr | .UnitType, T', r, h, hr | .FPType _ _, T', r, h, hr
   | .RoundingModeType, T', r, h, hr => by

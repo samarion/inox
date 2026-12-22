@@ -1944,7 +1944,7 @@ theorem not_resOk_fn {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id ×
   all_goals first
     | exact absurd (Inox.Lowered.tyEq_eq _ _ _ h) (by simp)
     | exact absurd (Inox.Lowered.tyEq_eq _ _ _ h.2) (by simp)
-    | exact absurd (Inox.Lowered.tyEq_eq _ _ _ h.1.1.2) (by simp [smTy])
+    | exact absurd (Inox.Lowered.tyEq_eq _ _ _ h.1.1.2) (by simp [lowTy])
     | (split at h <;> cases h)
 
 theorem resFits_spec {L : Link} {R : InputRead} {r : TermSteps} {B U : Ty}

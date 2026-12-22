@@ -314,7 +314,7 @@ theorem noColl_csame {T : Ty} {a b : Value} (h : CSame O P T a b) : NoColl a ↔
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 section
-variable {c : Ty → Value → Int} {K : CMap}
+variable {c : Ty → Value → Int} {K : Id → Option Id}
   (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
     CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b)
 
@@ -419,7 +419,7 @@ theorem csame_tparam {x : Id} {a b : Value} (h : CSame O P (.TypeParameter x) a 
 /-- Values of one class at the erasure of `U`, the second without collections, are lowered
 alike at `U`, as the results of applications are, by codes at erased types that give the function
 values of one class one code. -/
-theorem lowerIn_csame {c : Ty → Value → Int} {K : CMap} {τ : List (Id × Id)}
+theorem lowerIn_csame {c : Ty → Value → Int} {K : Id → Option Id} {τ : List (Id × Id)}
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b)
     {U : Ty} {a b : Value} (h : CSame O P (erase U) a b) (hN : NoColl b) :
@@ -454,7 +454,7 @@ theorem classCd_chain : ClassCd O P (fun T => chainCodeT O P (erase T)) :=
   ⟨classCodes_chain, _, rfl, fun _ _ _ _ hT h => chainCodeT_cstep hT h⟩
 
 /-- `lowerIn_csame` for `ClassCd`. -/
-theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : CMap}
+theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : Id → Option Id}
     {τ : List (Id × Id)} {U : Ty} {a b : Value} (h : CSame O P (erase U) a b) (hN : NoColl b) :
     lowerIn (pCs P) (pSs P) cd K τ U a = lowerIn (pCs P) (pSs P) cd K τ U b := by
   obtain ⟨-, c, rfl, hF⟩ := hC
