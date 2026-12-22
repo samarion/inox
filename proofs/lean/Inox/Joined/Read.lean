@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FLocal
-import Inox.Joined.Admissible
+import Inox.Joined.TypedEval
 import Inox.Reached
 import Inox.Input
 import Inox.Lowered
@@ -1740,16 +1740,6 @@ theorem args_of_intOrBool {O : Oracle} {R : InputRead} {xs : List Value} {Ts : L
     (h : List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts)
     (hT : ∀ T ∈ Ts, intOrBool T = true) : List.Forall₂ (ArgOf O R) xs Ts :=
   args_of_ofTy h fun T hm => intOrBool_isFnTy (hT T hm)
-
-/-- `C` holds of the values of `f` at `xs`, with all answers that agree with determination. -/
-def ResAll (O : Oracle) (P : Program) (f : Value) (xs : List Value) (C : Value → Prop) : Prop :=
-  ∀ qa, O.ConsistentC qa → ∀ n r, apply_with O qa P true n f xs = .Ok r → C r
-
-/-- `ResAll`, with the oracle's answers. -/
-theorem ResAll.answer {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program} {f : Value}
-    {xs : List Value} {C : Value → Prop} (h : ResAll O P f xs C) :
-    ∀ n r, apply O P true n f xs = .Ok r → C r :=
-  fun n r ha => h _ hT.consistentC n r (by rwa [apply_with_answer'])
 
 /-- The value `v` is a function value of the type `T` of function values: a closure whose
 parameters have the types of those of `T`, up to their refinements and to what their type

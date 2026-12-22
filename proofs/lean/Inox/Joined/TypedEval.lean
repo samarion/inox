@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypePreservation
-import Inox.Joined.ClassClo
+import Inox.Joined.Admissible
+import Inox.QEquiv
+import Inox.MonoWith
 
 /-!
 # Evaluation gives values of type-checked closures
@@ -366,10 +367,10 @@ theorem tcv_adt {s : Id} {tps : List Ty} {v : Value} (h : TCV O P (.ADTType s tp
   | adt hF h hta => subst hta; exact ⟨_, _, _, rfl, hF, h⟩
 
 theorem tcv_set {T : Ty} {v : Value} (h : TCV O P (.SetType T) v) :
-    ∃ t xs, v = .SetV t xs ∧ ∀ x ∈ xs, TCV O P T x := by
+    ∃ t xs, v = .SetV t xs ∧ (∀ x ∈ xs, TCV O P T x) ∧ storedOk T t xs = true := by
   cases h with
   | base h => simp [baseV] at h
-  | set h => exact ⟨_, _, rfl, tcve_iff.1 h⟩
+  | set h hok => exact ⟨_, _, rfl, tcve_iff.1 h, hok⟩
 
 theorem tcv_bag {T : Ty} {v : Value} (h : TCV O P (.BagType T) v) :
     ∃ t xs, v = .BagV t xs ∧ ∀ x k, BagEntry.BagEntry x k ∈ xs → TCV O P T x := by
@@ -379,10 +380,11 @@ theorem tcv_bag {T : Ty} {v : Value} (h : TCV O P (.BagType T) v) :
 
 theorem tcv_map {K V : Ty} {v : Value} (h : TCV O P (.MapType K V) v) :
     ∃ k t xs d, v = .MapV k t xs d ∧
-      (∀ k w, MapEntry.MapEntry k w ∈ xs → TCV O P K k ∧ TCV O P V w) ∧ TCV O P V d := by
+      (∀ k w, MapEntry.MapEntry k w ∈ xs → TCV O P K k ∧ TCV O P V w) ∧ TCV O P V d ∧
+      storedOk K k (map_keys xs) = true ∧ erase t = erase V := by
   cases h with
   | base h => simp [baseV] at h
-  | map h hd => exact ⟨_, _, _, _, rfl, tcvm_iff.1 h, hd⟩
+  | map h hd hok => exact ⟨_, _, _, _, rfl, tcvm_iff.1 h, hd, hok⟩
 
 theorem eval_set_ok {n : Int} {env : Env} {e : Expr} {v : Value}
     (h : eval_set O P true n env e = .Ok v) : eval O P true n env e = .Ok v := by
@@ -672,7 +674,8 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
                   simp only [hsrt] at hF
                   split at hF
                   · rename_i hss
-                    simp only [beq_iff_eq] at hss
+                    simp only [Bool.and_eq_true, beq_iff_eq] at hss
+                    replace hss := hss.1
                     cases hF
                     have hk' := hk
                     rw [hss] at hk'
@@ -800,6 +803,7 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
               cases hv
               exact .set (tcve_iff.2 (all_set_insert_all hzs (fun _ h => by cases h)
                 (tcvl_all (tcv_list hAs (IHL es (by omega)) hxs) hall)))
+                (storedOk_iff.2 ⟨resolve_tag hO hag _, set_insert_all_pd hO rfl hzs⟩)
             all_goals cases hv
           all_goals cases hv
         · cases hok
@@ -814,13 +818,14 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
           rw [eval] at hv
           split at hv
           · rename_i u hu
-            obtain ⟨t, xs, rfl, hx⟩ := tcv_set (IH a _ (by omega) ha u (eval_set_ok hu))
+            obtain ⟨t, xs, rfl, hx, hok⟩ := tcv_set (IH a _ (by omega) ha u (eval_set_ok hu))
             split at hv
             · rename_i w hw
               split at hv
               · rename_i zs hzs
                 cases hv
                 exact .set (tcve_iff.2 (all_set_insert hzs hx (IH b _ (by omega) hb w hw)))
+                  (storedOk_of hok (set_insert_pd hO (storedOk_iff.1 hok).2 hzs))
               all_goals cases hv
             all_goals cases hv
           all_goals cases hv
@@ -836,14 +841,15 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
           rw [eval] at hv
           split at hv
           · rename_i u hu
-            obtain ⟨t, xs, rfl, hx⟩ := tcv_set (IH a _ (by omega) ha u (eval_set_ok hu))
+            obtain ⟨t, xs, rfl, hx, hok⟩ := tcv_set (IH a _ (by omega) ha u (eval_set_ok hu))
             split at hv
             · rename_i w hw
-              obtain ⟨t', ys, rfl, hy⟩ := tcv_set (IH b _ (by omega) hb w (eval_set_ok hw))
+              obtain ⟨t', ys, rfl, hy, -⟩ := tcv_set (IH b _ (by omega) hb w (eval_set_ok hw))
               split at hv
               · rename_i zs hzs
                 cases hv
                 exact .set (tcve_iff.2 (all_set_insert_all hzs hx hy))
+                  (storedOk_of hok (set_insert_all_pd hO (storedOk_iff.1 hok).2 hzs))
               all_goals cases hv
             all_goals cases hv
           all_goals cases hv
@@ -857,12 +863,13 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
           rw [eval] at hv
           split at hv
           · rename_i u hu
-            obtain ⟨t, xs, rfl, hx⟩ := tcv_set (IH a _ (by omega) ha u (eval_set_ok hu))
+            obtain ⟨t, xs, rfl, hx, hok⟩ := tcv_set (IH a _ (by omega) ha u (eval_set_ok hu))
             split at hv
             · split at hv
               · rename_i zs hzs
                 cases hv
                 exact .set (tcve_iff.2 (all_set_filter hzs hx))
+                  (storedOk_of hok (set_filter_pd (storedOk_iff.1 hok).2 hzs))
               all_goals cases hv
             all_goals cases hv
           all_goals cases hv
@@ -962,6 +969,8 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
               cases hv
               exact .map (tcvm_iff.2 (tcv_map_entries hzs (fun _ _ h => by cases h) hP.1
                 (IHP es (by omega)))) (IH d _ (by omega) hd w hw)
+                ⟨storedOk_iff.2 ⟨resolve_tag hO hag _, eval_map_entries_pd hO rfl hzs⟩,
+                  resolve_tag hO hag _⟩
             all_goals cases hv
           all_goals cases hv
         · cases hok
@@ -974,7 +983,7 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
           rw [eval] at hv
           split at hv
           · rename_i u hu
-            obtain ⟨k, t, xs, d, rfl, hx, hd⟩ := tcv_map (IH a _ (by omega) ha u hu)
+            obtain ⟨k, t, xs, d, rfl, hx, hd, hok⟩ := tcv_map (IH a _ (by omega) ha u hu)
             split at hv
             · exact all_map_get hO hd hv fun k w hm => (hx k w hm).2
             all_goals cases hv
@@ -993,7 +1002,7 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
           rw [eval] at hv
           split at hv
           · rename_i u hu
-            obtain ⟨k, t, xs, d, rfl, hx, hd⟩ := tcv_map (IH a _ (by omega) ha u hu)
+            obtain ⟨k, t, xs, d, rfl, hx, hd, hok⟩ := tcv_map (IH a _ (by omega) ha u hu)
             split at hv
             · rename_i k' hk'
               split at hv
@@ -1004,6 +1013,7 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
                   cases hv
                   exact .map (tcvm_iff.2 (all_map_put_kv (p := fun k w => TCV O P _ k ∧ TCV O P _ w)
                     hzs hx ⟨IH b _ (by omega) hb k' hk', IH c _ (by omega) hc w hw⟩)) hd
+                    ⟨storedOk_of hok.1 (map_put_pd hO (storedOk_iff.1 hok.1).2 hzs), hok.2⟩
                 all_goals cases hv
               all_goals cases hv
             all_goals cases hv
@@ -1024,13 +1034,13 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
           rw [eval] at hv
           split at hv
           · rename_i u hu
-            obtain ⟨t, ks, rfl, hks⟩ := tcv_set (IH a _ (by omega) ha u (eval_set_ok hu))
+            obtain ⟨t, ks, rfl, hks, -⟩ := tcv_set (IH a _ (by omega) ha u (eval_set_ok hu))
             split at hv
             · rename_i m1 hm1
-              obtain ⟨_, _, xs, d1, rfl, hx, hd1⟩ := tcv_map (IH b _ (by omega) hb m1 hm1)
+              obtain ⟨_, _, xs, d1, rfl, hx, hd1, -⟩ := tcv_map (IH b _ (by omega) hb m1 hm1)
               split at hv
               · rename_i m2 hm2
-                obtain ⟨_, _, ys, d2, rfl, hy, hd2⟩ := tcv_map (IH c _ (by omega) hc m2 hm2)
+                obtain ⟨_, _, ys, d2, rfl, hy, hd2, hok⟩ := tcv_map (IH c _ (by omega) hc m2 hm2)
                 dsimp only at hv
                 split at hv
                 · rename_i rest hrest
@@ -1039,6 +1049,8 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
                     cases hv
                     exact .map (tcvm_iff.2 (all_map_take hO hd1 (fun k w hm => (hx k w hm).2) hzs hks
                       (all_map_without_kv (p := fun k w => TCV O P _ k ∧ TCV O P _ w) hrest hy))) hd2
+                      ⟨storedOk_of hok.1 (map_take_pd hO (map_without_pd (storedOk_iff.1 hok.1).2 hrest) hzs),
+                        hok.2⟩
                   all_goals cases hv
                 all_goals cases hv
               all_goals cases hv
@@ -1084,6 +1096,28 @@ theorem tcv_eval (hO : O.SoundRest) (hM : CallMono O P) (n : Int) : TcvH O P n :
 
 /-! ## With any answers -/
 
+/-- The calls of the oracle of any answers are monotone in the fuel, where those of the oracle are:
+they are its calls with these answers. -/
+theorem callMono_withAnswers (hO : O.Sound) (qa : Question → Bool) :
+    CallMono (O.withAnswers qa) P := fun g _ _ hnm f tps tenv vs => by
+  rw [← Inox.QEquiv.call_with_eq]
+  exact Inox.BridgeWith.call_mono_all hO hnm f tps tenv vs
+
+/-- `C` holds of the values of `f` at `xs`, with all answers that agree with determination. -/
+def ResAll (O : Oracle) (P : Program) (f : Value) (xs : List Value) (C : Value → Prop) : Prop :=
+  ∀ qa, O.ConsistentC qa → ∀ n r, apply_with O qa P true n f xs = .Ok r → C r
+
+/-- `ResAll`, with the oracle's answers. -/
+theorem ResAll.answer {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program} {f : Value}
+    {xs : List Value} {C : Value → Prop} (h : ResAll O P f xs C) :
+    ∀ n r, apply O P true n f xs = .Ok r → C r :=
+  fun n r ha => h _ hT.consistentC n r (by rwa [apply_with_answer'])
+
+/-- `ResAll` of a weaker condition. -/
+theorem ResAll.mono {O : Oracle} {P : Program} {f : Value} {xs : List Value}
+    {C D : Value → Prop} (h : ResAll O P f xs C) (hCD : ∀ r, C r → D r) : ResAll O P f xs D :=
+  fun qa hqa n r hr => hCD r (h qa hqa n r hr)
+
 /-- `tcv_eval`, with any answers. -/
 theorem eval_with_tcv (hO : O.Sound) (qa : Question → Bool)
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
@@ -1114,54 +1148,6 @@ theorem apply_tcv (hO : O.Sound) {Ts : List Ty} {U : Ty} {f : Value}
 theorem resAll_tcv (hO : O.Sound) {Ts : List Ty} {U : Ty} {f : Value}
     (hf : TCV O P (.FunctionType Ts U) f) {xs : List Value} (hx : TCVL O P Ts xs) :
     ResAll O P f xs (TCV O P U) := fun qa _ _ _ hr => apply_with_tcv hO qa hf hx hr
-
-/-! ## Captured values and their codes -/
-
-/-- Values of the variables of `Γ` with the codes, at their types, of values of `TCV` there: the
-environments give lambdas closures of one class. -/
-theorem envSame_of_codes {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
-    (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
-    EnvSame O P Γ vs1 vs2 :=
-  h.mono fun _ _ _ h => csame_of_code (tcv_tr h.1) h.2
-
-/-- The closures of a lambda whose body type checks, capturing values of `TCV` from one
-environment and any values of the same codes from another, have one code: the query passes a
-function that it lifts the lambda to the codes of the captured values only. -/
-theorem capture_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
-    {σ Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
-    (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
-    (htag : TyAgree σ tys) {vs1 vs2 : List Binding}
-    (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2)
-    (hT : T = .FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
-      (erase U)) :
-    chainCodeT O P T (.ClosureV ps b (capture (.Env tys vs1) (.Lambda ps b))) =
-      chainCodeT O P T (.ClosureV ps b (capture (.Env tys vs2) (.Lambda ps b))) :=
-  clo_code GT hGT σ Γ tys hb htag ((envSame_of_codes h).trim _) hT
-
-/-- The closure of a lambda in an environment that binds types, equivalent to that in the same
-environment without types, has the code of the closure over any values of the codes of its captured
-values: the lambda reads its types only through its instance (`EV`), whose body type checks. -/
-theorem lam_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
-    {Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr}
-    (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip
-      (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ Γ) b = some U)
-    {tys : List TypeBinding} {vs1 vs2 : List Binding}
-    (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2)
-    (hT : T = .FunctionType (erase_all ((param_types ps).map (esubst fun x => List.lookup x [])))
-      (erase U)) {ps0 : List Param} {b0 : Expr}
-    (hs : TR O P T (.ClosureV ps0 b0 (.Env tys vs1)) (.ClosureV ps0 b0 (.Env tys vs1)))
-    (he : Inox.Equivalent.EV (.ClosureV ps0 b0 (.Env tys vs1)) (.ClosureV ps b (.Env [] vs1))) :
-    chainCodeT O P T (.ClosureV ps0 b0 (.Env tys vs1)) =
-      chainCodeT O P T (.ClosureV ps b (.Env [] vs2)) := by
-  have h1 : TCV O P T (.ClosureV ps b (.Env [] vs1)) := by
-    subst hT
-    refine .clo GT hGT [] Γ hb (fun x T a hx ha => ?_) tyAgree_nil
-    rcases h x T hx with ⟨a', _, h1, _, h2, _⟩ | ⟨h1, _⟩
-    · rw [h1] at ha; cases ha; exact h2
-    · rw [h1] at ha; cases ha
-  exact (chainCodeT_eq (.step ⟨hs, tcv_tr h1, .inr he⟩)).trans
-    (clo_code GT hGT [] Γ [] hb tyAgree_nil (envSame_of_codes h) hT)
 
 end
 end Inox.Joined

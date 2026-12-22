@@ -228,4 +228,55 @@ theorem csame_of_code {T : Ty} {v w : Value} (hv : TR O P T v v)
   · exact .step (cstep_self hv)
   · exact h
 
+section
+
+/-! ## Captured values and their codes -/
+
+/-- Values of the variables of `Γ` with the codes, at their types, of values of `TCV` there: the
+environments give lambdas closures of one class. -/
+theorem envSame_of_codes {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
+    (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
+    EnvSame O P Γ vs1 vs2 :=
+  h.mono fun _ _ _ h => csame_of_code (tcv_tr h.1) h.2
+
+/-- The closures of a lambda whose body type checks, capturing values of `TCV` from one
+environment and any values of the same codes from another, have one code: the query passes a
+function that it lifts the lambda to the codes of the captured values only. -/
+theorem capture_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {σ Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
+    (htag : TyAgree σ tys) {vs1 vs2 : List Binding}
+    (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2)
+    (hT : T = .FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
+      (erase U)) :
+    chainCodeT O P T (.ClosureV ps b (capture (.Env tys vs1) (.Lambda ps b))) =
+      chainCodeT O P T (.ClosureV ps b (capture (.Env tys vs2) (.Lambda ps b))) :=
+  clo_code GT hGT σ Γ tys hb htag ((envSame_of_codes h).trim _) hT
+
+/-- The closure of a lambda in an environment that binds types, equivalent to that in the same
+environment without types, has the code of the closure over any values of the codes of its captured
+values: the lambda reads its types only through its instance (`EV`), whose body type checks. -/
+theorem lam_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr}
+    (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ Γ) b = some U)
+    {tys : List TypeBinding} {vs1 vs2 : List Binding}
+    (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2)
+    (hT : T = .FunctionType (erase_all ((param_types ps).map (esubst fun x => List.lookup x [])))
+      (erase U)) {ps0 : List Param} {b0 : Expr}
+    (hs : TR O P T (.ClosureV ps0 b0 (.Env tys vs1)) (.ClosureV ps0 b0 (.Env tys vs1)))
+    (he : Inox.Equivalent.EV (.ClosureV ps0 b0 (.Env tys vs1)) (.ClosureV ps b (.Env [] vs1))) :
+    chainCodeT O P T (.ClosureV ps0 b0 (.Env tys vs1)) =
+      chainCodeT O P T (.ClosureV ps b (.Env [] vs2)) := by
+  have h1 : TCV O P T (.ClosureV ps b (.Env [] vs1)) := by
+    subst hT
+    refine .clo GT hGT [] Γ hb (fun x T a hx ha => ?_) tyAgree_nil
+    rcases h x T hx with ⟨a', _, h1, _, h2, _⟩ | ⟨h1, _⟩
+    · rw [h1] at ha; cases ha; exact h2
+    · rw [h1] at ha; cases ha
+  exact (chainCodeT_eq (.step ⟨hs, tcv_tr h1, .inr he⟩)).trans
+    (clo_code GT hGT [] Γ [] hb tyAgree_nil (envSame_of_codes h) hT)
+
+end
 end Inox.Joined

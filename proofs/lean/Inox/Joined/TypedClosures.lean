@@ -101,4 +101,47 @@ theorem tcvm_tr : ∀ {K V : Ty} {xs : List MapEntry}, TCVM O P K V xs → TRM O
   | _, _, _, .cons h hv t => .cons (tcv_tr h) (tcv_tr hv) (tcvm_tr t)
 end
 
+/-! ## Values of type-checked closures, whatever the oracle -/
+
+section
+variable {O O' : Oracle} {P : Program}
+
+mutual
+/-- `TCV` doesn't read the oracle. -/
+theorem tcv_oracle : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O' P T v
+  | _, _, .base h => .base h
+  | _, _, .tuple h => .tuple (tcvl_oracle h)
+  | _, _, .adt hF h hta => .adt hF (tcvl_oracle h) hta
+  | _, _, .prop Γ hfv hval => .prop Γ hfv fun x T a hx ha => tcv_oracle (hval x T a hx ha)
+  | _, _, .set h hok => .set (tcve_oracle h) hok
+  | _, _, .bag h => .bag (tcvb_oracle h)
+  | _, _, .map h hd hok => .map (tcvm_oracle h) (tcv_oracle hd) hok
+  | _, _, .refine h => .refine (tcv_oracle h)
+  | _, _, .clo GT hGT σ Γ hb hval hag => .clo GT hGT σ Γ hb (fun x T a hx ha => tcv_oracle (hval x T a hx ha)) hag
+theorem tcvl_oracle : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TCVL O' P Ts xs
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (tcv_oracle h) (tcvl_oracle t)
+theorem tcve_oracle : ∀ {T : Ty} {xs : List Value}, TCVE O P T xs → TCVE O' P T xs
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (tcv_oracle h) (tcve_oracle t)
+theorem tcvb_oracle : ∀ {T : Ty} {xs : List BagEntry}, TCVB O P T xs → TCVB O' P T xs
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (tcv_oracle h) (tcvb_oracle t)
+theorem tcvm_oracle : ∀ {K V : Ty} {xs : List MapEntry}, TCVM O P K V xs → TCVM O' P K V xs
+  | _, _, _, .nil => .nil
+  | _, _, _, .cons h hv t => .cons (tcv_oracle h) (tcv_oracle hv) (tcvm_oracle t)
+end
+
+/-- Variables of `Γ` with values of `TCV` at their erased types relate their environment to
+itself. -/
+theorem tenv_of_tcv {Γ : List (Id × Ty)} {vs : List Binding}
+    (h : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a) :
+    TEnv O' P Γ vs vs :=
+  ⟨fun _ _ _ _ ha => by simp [ha],
+    fun x T a a' hx ha ha' => by
+      rw [ha] at ha'; cases ha'; exact tcv_tr (tcv_oracle (h x T a hx ha)),
+    fun _ _ _ h => h⟩
+
+end
+
 end Inox.Joined

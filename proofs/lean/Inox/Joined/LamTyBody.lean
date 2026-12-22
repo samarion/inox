@@ -103,10 +103,6 @@ theorem tcvl_of_ibv {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs : List V
     revert h
     cases baseTy T <;> cases x <;> simp [IBV] <;> exact .base (by simp [baseV])
 
-theorem ResAll.mono {O : Oracle} {P : Program} {f : Value} {xs : List Value}
-    {C D : Value → Prop} (h : ResAll O P f xs C) (hCD : ∀ r, C r → D r) : ResAll O P f xs D :=
-  fun qa hqa n r hr => hCD r (h qa hqa n r hr)
-
 theorem ibv_of_ofTyL {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty}
     {xs : List Value}, (∀ T ∈ erase_all Ts, intOrBool T = true) →
     List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts →

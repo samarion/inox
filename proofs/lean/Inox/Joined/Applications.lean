@@ -20,7 +20,6 @@ import Inox.Joined.LamTyBody
 import Inox.Joined.LamTys
 import Inox.Joined.LamSame
 import Inox.Joined.LamSafe
-import Inox.Joined.TypedValues
 import Inox.Joined.Admissible
 import Inox.Joined.LamTCongr
 import Inox.Joined.FnArgs
