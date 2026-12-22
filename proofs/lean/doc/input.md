@@ -99,8 +99,14 @@ being an equivalence that the encoder's functions respect.
 [`BagLaws.lean`](../Inox/BagLaws.lean) proves this: every tree whose multiplicities are zero
 or more encodes a bag (`tree_enc`), the encoder's `equals` is an equivalence on
 these trees (`equals_equivalence`), `get` and the nodes of the operations respect
-it (`get_congr`, `node_congr`), and a value of the type of the trees is such a
-tree where the datatype has no other constructors (`tree_of_typed`).
+it (`get_congr`, `node_congr`).
+
+[`BagTyping.lean`](../Inox/BagTyping.lean) relates the types of both sides, for any type of the
+elements, such as a refinement. A value of the type of the trees is a tree of
+values of the type of the elements, where the datatype has no constructors but
+those of the encoder (`tree_of_typed`, `OnlyTrees`), and encodes a bag of elements that the tree
+has (`tree_enc_keys`). The other way round, the encoding of a bag of the type
+is of the encoder's datatype (`has_type_bag`).
 
 ### Encoded programs ([`Encoded.lean`](../Inox/Encoded.lean))
 
@@ -135,10 +141,12 @@ encoded program.
   element overrides (`bagUnions`), and the encoder encodes it as that print,
   so that the operations above cover it.
 - Bags of the values of a sort of the program, whose fields are integers,
-  booleans, primitive values, tuples or values of such sorts (`FlatKind`): the
+  booleans, tuples or values of such sorts (`FlatKind`): the
   elements are then the values of that sort (`elemKind` is `.adt s`), and a
   value of the sort is an element of a bag as integers are where the elements
-  are integers (`BagKind`). Values of such kinds relate only to themselves
+  are integers (`BagKind`). A field of another primitive type isn't covered, as
+  the kind `prim` doesn't tell values of different primitive types apart, whose
+  comparison is stuck. Values of such kinds relate only to themselves
   (`rel_flat`), since constructions keep their type arguments, which are those
   of the elements (`Encodes.adt`). The reader tries the sorts of the elements
   of the bags of the variables as the elements (`covers`, `bestAt`).
@@ -202,6 +210,12 @@ encoded program.
   in any program.
 - Quantifiers over tuples of these types, as parameters, in the arguments of
   sorts and as fields of sorts.
+- Quantifiers over bags of the elements, or of refinements of the type of the
+  elements by the predicates above (`BagElem`), and over tuples of these and of the
+  other types. The parameter of the encoded quantifier is of the encoder's
+  datatype (`ParamKind`). Each bag of the type relates to a value of the datatype of the
+  same type of elements, and each value of the datatype to a bag
+  (`bag_alike`), so that both quantifiers have the same truth (`params_alike`).
 - Quantifiers over dependent tuples of these types (`SigmaType`), such as
   `(a: BigInt, b: { b: BigInt | pre(a) && b > 0 })`, whose components may
   have refinements whose predicates mention the earlier components, of the
@@ -236,7 +250,8 @@ functions whose bodies are of these.
 
 **What it assumes.**
 
-- The invariant of the datatype as the encoder defines it.
+- The definitions of the encoder, with the invariant of the datatype of the
+  trees, and no other constructors of its datatypes.
 - Sorts of the program without equalities, and without invariants other than
   those the certificate gives.
 - An input without equality on functions when the certificate says so.
@@ -248,10 +263,15 @@ functions whose bodies are of these.
 - One type of elements, which the type parameters of functions and of sorts
   with one type parameter are instantiated with, and that is of integers,
   booleans or a type parameter (integers where the input has no type
-  parameter), in the input as in the encoded program.
+  parameter), or the values of a sort, in the input as in the encoded program.
+
+These hypotheses don't contradict each other: [`BagBase.lean`](../Inox/BagBase.lean)
+gives the predicate of the elements and their equality that `Base` is about,
+for each of these types of elements (`base_exists`).
 
 **What it doesn't cover yet.** Bags of bags, bags of tuples or of values of
-sorts with other fields, several types of elements in one input,
+sorts with other fields, bags of the other primitive types, refinements of bags
+by a predicate, several types of elements in one input,
 quantifiers over other values, and the other theories.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))

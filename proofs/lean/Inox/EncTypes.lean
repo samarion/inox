@@ -18,7 +18,7 @@ mutual
 /-- What the encoder makes of a type: a bag is a value of the datatype of the encoder. The
 predicates of refinements are kept. -/
 def encTy (N : Names) : Ty → Ty
-  | .BagType t => .ADTType N.bag [encTy N t]
+  | .BagType t => .ADTType N.wbag [encTy N t]
   | .TupleType ts => .TupleType (encTys N ts)
   | .SetType t => .SetType (encTy N t)
   | .MapType k v => .MapType (encTy N k) (encTy N v)
@@ -44,7 +44,7 @@ def noBag (N : Names) : Ty → Bool
   | .SetType t => noBag N t
   | .MapType k v => noBag N k && noBag N v
   | .FunctionType ts t => noBags N ts && noBag N t
-  | .ADTType s ts => s != N.bag && noBags N ts
+  | .ADTType s ts => s != N.wbag && noBags N ts
   | .RefinementType _ t _ => noBag N t
   | .PiType ps t => noBagPs N ps && noBag N t
   | .SigmaType ps t => noBagPs N ps && noBag N t
@@ -60,7 +60,7 @@ end
 mutual
 /-- Undoes `encTy` on the types that don't use the datatype of the encoder. -/
 def decTy (N : Names) : Ty → Ty
-  | .ADTType s [t] => if s = N.bag then .BagType (decTy N t) else .ADTType s [decTy N t]
+  | .ADTType s [t] => if s = N.wbag then .BagType (decTy N t) else .ADTType s [decTy N t]
   | .ADTType s ts => .ADTType s (decTys N ts)
   | .TupleType ts => .TupleType (decTys N ts)
   | .SetType t => .SetType (decTy N t)
