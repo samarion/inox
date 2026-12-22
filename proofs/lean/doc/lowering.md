@@ -160,10 +160,31 @@ Every special case of the link today is this lemma at one type:
 | `L.refinements`, `appRefs`, `resultRefsOf` | a refined variable, a refined codomain |
 | `L.ur`, `unintRef` | the refined result of an uninterpreted function: the type of its interpretation |
 | `fnRefM`, `piRefM` (PRs 559, 560) | a function type whose codomain is refined, or a pi type |
-| `SetRefs` (stated as a condition) | a set of a refined element type |
+| the typing clauses (`typingClauses`, [`TypedTerms`](../Inox/TypedTerms)) | a variable of the query, at the type that the input or its constraints give it, and every part of its value |
 
 So refinements enter uniformly by the type of the value they are about, and the guards of a query
 are proved from the input's typing of its solution, which `InputSolution` already gives.
+
+### The guards of quantifiers
+
+The sort of a parameter of a quantifier has more values than the type of the parameter where the
+type is refined, or is a datatype with an invariant or with fields of such types. The query then
+guards the body by the typings of the parameters, and what a guard has to give depends on the
+side the quantifier is on.
+
+- **A quantifier that holds** has every instance at values of the types of its parameters. The
+  query's instance is at a value `w` of the sort, so the guard has to give a value of the type
+  whose lowering is `w` (`GuardUp`). `lowerForallG` lowers a quantifier over any number of
+  parameters, each guarded by the typing symbol of its type (`guardedParam`) or by nothing.
+  `guardUp_link` proves `GuardUp` for all of them at once: the symbol holds of `w` where `w` has
+  the SMT value of a lowering of a value of the type (`typingGS`), and a value of a plain sort
+  (`plainQField`) is given by its SMT value (`trV_inj_plain`), so `w` is that lowering.
+- **A quantifier that fails** has a witness, a value of the types of its parameters, so the guard
+  only has to hold of a value of the type. `typedGuardsOk` takes any conjunction of assumptions
+  that `unfTypingOk` accepts of one of the parameters, for quantifiers of Boolean bodies
+  (`falseCheck`) and over propositions (`falseQ`): the typing symbol of the type, or the typing
+  unfolded to any depth. It is the check of the assumptions that the query makes of the
+  variables of the input, in the context of the witnesses.
 
 ## Function values and dispatchers
 
@@ -193,6 +214,23 @@ for the rule-kinds thread to prove in the intended model, not something the lowe
 lowering needs only that a lambda lowers to the code of its closure. So `mkClo` closures, and the
 question whether `trV` of a `mkClo` equals `trV` of the body closure, go away rather than being
 generalized.
+
+### Typings that the query assumes of values
+
+Inox asserts the typings of the function values that an expression applies, and of what the
+applications give, where the expression does: `(forall ((z Int)) (> (g z) (g x)))` of `g` in
+`Int => Pos` is `(assume (typing g) (assume (typing (g z)) …))` in the query. An expression
+is lowered to such an assumption where the typing holds of a value that the expression evaluates,
+as an assumption that fails would have no value:
+
+- `S.valKinds t` are the kinds of which the typing symbol `t` holds of every value
+  (`ValTypOk`). `Link.valKindsOf` gives them from the type of the symbol: the kind of a parameter
+  of the type, and the kinds of the codes of each dispatcher whose type is that one without
+  refinements. `valKinds_graph` proves them of the graph of the query.
+- `Lowers.valTyp` is the typing of the value of the expression itself, and `Lowers.appTyp` the
+  typing of the function value that an application applies. Both have a value only where the
+  expression does, so an expression that fails or doesn't terminate is still lowered to one that
+  may.
 
 ## What the query is, read from the certificates
 
@@ -323,8 +361,7 @@ witness names, at its instance.
 - In `linkCheckAt`: the `any` over input constraints, `holdsCheck`, `letsCheck`, `plowP`, `litOk`,
   `witDefOk` and the retries with `withRefs`. They are replaced by one equality.
 - In `Link`: every field but the names read from the witness, once the cases above are covered.
-- The final theorems that exist for one input shape (`lamNe`, `lamApp`, `SetRefs`, the `LamInput`
-  family) become instances of the one theorem, or stay as theorems about inputs that need no
+- The final theorems that exist for one input shape (`lamNe`, `lamApp`, the `LamInput` family) become instances of the one theorem, or stay as theorems about inputs that need no
   certificate.
 - The `Lowers` constructors that are simplifier rewrites, once the steps are recorded.
 

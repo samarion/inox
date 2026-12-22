@@ -6,10 +6,9 @@ import Inox.Countable
 
 
 /-!
-# Codes by chains of the typed relation (option 1, groundwork)
+# Codes by chains of the typed relation
 
-Upstream codes integer and Boolean closures by the equivalence closure of "alike either way"
-(`ASame`, `Gen`). Lifted to any types: one step relates values related by `TR` at their type both
+One step relates values related by `TR` at their type both
 ways, each related to itself (`CStep`); a class is a chain of steps (`CSame`). The property codes
 need: function values of one class, applied to arguments of one class position by position, have
 results of one class (`csame_apply`). Along the chain of the functions the arguments stay fixed

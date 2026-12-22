@@ -1158,8 +1158,14 @@ structure IntendedFunHyps (O : Inox.Semantics.Oracle) (R : InputRead) (L : Link)
           Inox.Semantics.fapplyA (Inox.Semantics.asmC Inox.Semantics.noGraph O R.program)
             Inox.Semantics.noGraph O R.program fuel w vs = .Ok r ∧
           ∃ gc, linkIntendedGraph O R L c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-          ∀ t, (L.sig R).utyp f = some t →
-            ∃ gt, linkIntendedGraph O R L t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)
+          (∀ t, (L.sig R).utyp f = some t →
+            ∃ gt, linkIntendedGraph O R L t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+          ∀ t, (L.sig R).restyp f t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
+            Inox.Lowered.Has (L.sig R).kinds (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (.tuple ks) (.TupleV vs) →
+            ∀ v', Inox.Lowered.VK (L.sig R).ctors Inox.Lowered.classCodes k r v' →
+            ∃ gt, linkIntendedGraph O R L t = some gt ∧ gt [v'] = .Ok (.BoolV true)
+  valKinds_typ : Inox.Lowered.ValTypOk Inox.Lowered.DCodes.all (L.sig R) Inox.Lowered.classCodes
+    (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (linkIntendedGraph O R L)
   unintsT_eval : ∀ (f : Inox.Semantics.Id) (θ : List Inox.Semantics.Ty) (c g : Inox.Semantics.Id),
       (L.sig R).unintsT f = some (θ, c, g) →
       ∀ (fuel : ℤ) (vs : List Inox.Semantics.Value) (r : Inox.Semantics.Value),
@@ -1191,9 +1197,9 @@ structure IntendedFunHyps (O : Inox.Semantics.Oracle) (R : InputRead) (L : Link)
       (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (linkIntendedGraph O R L) O P
 
 theorem IntendedFunHyps.empty {O : Inox.Semantics.Oracle} {R : InputRead} {L : Link}
-    (hlc : L.lc = []) (hυ : L.υ = []) (hlm : L.lm = []) (hgf : L.gf = []) (hlf : L.lf = []) :
-    IntendedFunHyps O R L := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    (hlc : L.lc = []) (hυ : L.υ = []) (hlm : L.lm = []) (hgf : L.gf = []) (hlf : L.lf = [])
+    (hvk : ∀ t, (L.sig R).valKinds t = []) : IntendedFunHyps O R L := by
+  refine ⟨?_, ?_, fun t k hk => absurd (hvk t ▸ hk) List.not_mem_nil, ?_, ?_, ?_, ?_⟩
   · intro c ps b h env hlc'
     simp [Link.sig, hlc, hlf] at hlc'
   · intro f c g hu
@@ -2099,6 +2105,7 @@ theorem intendedFunHyps_of_withUr {O : Inox.Semantics.Oracle} {R : InputRead} {L
     (h : IntendedFunHyps O R L0) : IntendedFunHyps O R { L0 with ur := u } where
   lamsC_typed := h.lamsC_typed
   unints_eval := h.unints_eval
+  valKinds_typ := h.valKinds_typ
   unintsT_eval := h.unintsT_eval
   unints_rtyp := h.unints_rtyp
   gfuns_eval := h.gfuns_eval
@@ -2109,6 +2116,7 @@ theorem intendedFunHyps_of_withRefs {O : Inox.Semantics.Oracle} {R : InputRead}
     IntendedFunHyps O R (L0.withRefs R r) where
   lamsC_typed := h.lamsC_typed
   unints_eval := h.unints_eval
+  valKinds_typ := h.valKinds_typ
   unintsT_eval := h.unintsT_eval
   unints_rtyp := h.unints_rtyp
   gfuns_eval := h.gfuns_eval
@@ -2528,7 +2536,7 @@ private theorem baseSound_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
     (fun c ps b h n caps hl => by
       have := hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
       exact this)
-    (hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj) hInl
+    ⟨hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj, hFun.valKinds_typ⟩ hInl
       (fun h => nomatch h)
 
 private theorem upOk_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
@@ -4570,7 +4578,8 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (linkIntendedGraph O R L) O
       (linkProgram R r L0) :=
     fun c ps b h n caps hl => hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
-  have hLamC := hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj
+  have hLamC := Inox.Lowered.ValuesOk.mk
+    (hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj) hFun.valKinds_typ
   have hRef := urefs_intended hO hTW hIT hLink.held hLink.unints hLink.ψ hUr hFun
   have hMerge := mapsOk_intended hO hTW hlink hfnT hfn hlf hLink hLp0
   have hBase : (L.sig R).urefs ≠ [] → Inox.Lowered.BaseSound (linkIntendedGraph O R L) O R.program
@@ -5942,7 +5951,8 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
       (Inox.Lowered.TypedCd O R.program (.Env [] []) (intendedTg R L)) (linkIntendedGraph O R L) O
       (linkProgram R r L0) :=
     fun c ps b h n caps hl => hFun.lams_eval (linkProgram R r L0) c ps b h n caps hl
-  have hLamC := hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj
+  have hLamC := Inox.Lowered.ValuesOk.mk
+    (hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj) hFun.valKinds_typ
   have hRef := urefs_intended hO hTW hit hL.held hL.unints hL.ψ hUr hFun
   have hMerge := mapsOk_intended hO hTW hlink hfnTL hfn hlf hL hLp0
   have hBase : (L.sig R).urefs ≠ [] → Inox.Lowered.BaseSound (linkIntendedGraph O R L) O R.program
@@ -6555,7 +6565,8 @@ theorem intended_link_model_base_sq {O : Oracle} (hO : O.Sound)
 
 /-- First-order / empty higher-order specialization of `intended_link_model_base`:
 discharges `IntendedFunHyps` and `IntendedCodeHyps` automatically when `L0.lc`, `L0.υ`, `L0.lm`,
-`L0.ψ`, `L0.ψr`, `L0.wa` are empty (`gt` is forced empty by `gt_nil_of_fnT_empty`). -/
+`L0.ψ`, `L0.ψr`, `L0.wa` are empty and the lowering assumes no typings of values (`gt` is
+forced empty by `gt_nil_of_fnT_empty`). -/
 theorem intended_link_model_base_empty {O : Oracle} (hO : O.Sound)
     (hRsp : O.Respects) (hty : Inox.Extend.LogosTyping) {r : Inox.TermSteps}
     (hsrc : sourceCheck r = true) {R : InputRead} {L0 : Link}
@@ -6565,6 +6576,7 @@ theorem intended_link_model_base_empty {O : Oracle} (hO : O.Sound)
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program) (hTQ : O.TypingWF (linkProgram R r L0))
     (hlc : L0.lc = []) (hυ : L0.υ = []) (hlm : L0.lm = []) (hgf : L0.gf = [])
     (hψ : L0.ψ = []) (hψr : L0.ψr = []) (hwa : L0.wa = [])
+    (hvk : ∀ t, (L0.sig R).valKinds t = [])
     (hTyWF : ∀ penv1 penv2 ps qs vs,
       Inox.Equivalent.EV
         (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
@@ -6583,7 +6595,7 @@ theorem intended_link_model_base_empty {O : Oracle} (hO : O.Sound)
     · exact (linkChecks_of (intendedLinkCheckWith_parts hAt).1).gt
     · exact (linkChecks_of (intendedLinkCheckWith_parts hAt).1).gt
   exact intended_link_model_base hO hRsp hty hsrc hplain hlink htyped hft hfnT hit hTW hTQ
-    (IntendedFunHyps.empty hlc hυ hlm hgf hlf)
+    (IntendedFunHyps.empty hlc hυ hlm hgf hlf hvk)
     (IntendedCodeHyps.of_fnT_empty hLfn
       (by rw [fnTCheck_interps]; exact hfnT) hgt hψ hψr hwa) hTyWF
 
@@ -6880,7 +6892,7 @@ theorem no_input_solution_intended_link_dom {O : Oracle} (sound : LogosSound) (h
 
 /-- First-order / empty higher-order top-level theorem over `intendedLinkCheck`:
 automatically discharges `IntendedFunHyps` and `IntendedCodeHyps` when `L.lc`, `L.υ`, `L.lm`,
-`L.ψ`, `L.ψr`, `L.wa` are empty. -/
+`L.ψ`, `L.ψr`, `L.wa` are empty and the lowering assumes no typings of values. -/
 theorem no_input_solution_intended_link_empty {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hRsp : O.Respects) (hty : Inox.Extend.LogosTyping)
     {certificate : Logos.Sexp} {checked : Inox.Checked} {r : Inox.TermSteps}
@@ -6895,7 +6907,8 @@ theorem no_input_solution_intended_link_empty {O : Oracle} (sound : LogosSound) 
     (hft : R.funTysOk = true) (hfnT : fnTCheck R r L = true)
     (hTQ : O.TypingWF (linkProgram R r L))
     (hlc : L.lc = []) (hυ : L.υ = []) (hlm : L.lm = []) (hgf : L.gf = [])
-    (hψ : L.ψ = []) (hψr : L.ψr = []) (hwa : L.wa = []) :
+    (hψ : L.ψ = []) (hψr : L.ψr = []) (hwa : L.wa = [])
+    (hvk : ∀ t, (L.sig R).valKinds t = []) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
@@ -6911,7 +6924,7 @@ theorem no_input_solution_intended_link_empty {O : Oracle} (sound : LogosSound) 
     · exact (linkChecks_of (intendedLinkCheckWith_parts hAt).1).gt
   exact no_input_solution_intended_link sound hO hRsp hty hAccept hr hcheck htrust hsrc L
     hreached hplain _hR hlink htyped hft hfnT hTQ
-    (fun _ _ _ => IntendedFunHyps.empty hlc hυ hlm hgf hlf)
+    (fun _ _ _ => IntendedFunHyps.empty hlc hυ hlm hgf hlf (by rw [sig_interps]; exact hvk))
     (fun is _ _ => IntendedCodeHyps.of_fnT_empty (R := { R with interps := is }) hLfn
       ((fnTCheck_interps R is r L).trans hfnT) hgt hψ hψr hwa)
 

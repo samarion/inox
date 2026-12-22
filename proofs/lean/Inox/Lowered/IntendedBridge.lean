@@ -1290,14 +1290,20 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
       (∀ p ∈ S.lamArgs c, ∃ w v, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV S classCodes (TypedCd O Ps env0 Tg) c p.1 w v) →
       TypedCd O Ps env0 Tg h (.ClosureV ps b env))
+    (hVal : ValTypOk DCodes.all S classCodes (TypedCd O Ps env0 Tg)
+      (intendedGraph O Ps S Tg env0 baseG))
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) →
       S.apps g = none ∧ S.lamsC g = none ∧ baseG g = none)
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, TypedCd O Ps env0 Tg g w ∧ classCodes j = some B ∧ B w ∧
         fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, intendedGraph O Ps S Tg env0 baseG c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ t, S.utyp f = some t →
-          ∃ gt, intendedGraph O Ps S Tg env0 baseG t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
+        (∀ t, S.utyp f = some t →
+          ∃ gt, intendedGraph O Ps S Tg env0 baseG t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.ctors classCodes k r v' →
+          ∃ gt, intendedGraph O Ps S Tg env0 baseG t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, TypedCd O Ps env0 Tg g w ∧ classCodes j = some B ∧ B w ∧
@@ -1347,7 +1353,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
   have hFunTys := dispCheck_funTys hTg hDisp
   have hLC := intended_hLamC (baseG := baseG) hO hFunTys hC.capInj hCsL hLamsC hLamTy
   have hNone := intendedGraph_none (O := O) (Ps := Ps) (S := S) (Tg := Tg) (env := env0) hG
-  exact lowers_eval (CT := DCodes.all) (C := classCodes) hO hTW hF hC hNone hApp hUn hUnT hGF hLam hLC hInl hRef hMerge hBase (fun h => nomatch h) m hLow
+  exact lowers_eval (CT := DCodes.all) (C := classCodes) hO hTW hF hC hNone hApp hUn hUnT hGF hLam ⟨hLC, hVal⟩ hInl hRef hMerge hBase (fun h => nomatch h) m hLow
     B env env' hE (tyOk_nil _ _) fuel hf v hv
 
 /-- Top-level soundness theorem composing `lower_lowers`, `lowers_eval`, and `hApp_classes` under
@@ -1370,14 +1376,20 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
       (∀ p ∈ S.lamArgs c, ∃ w v, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV S classCodes (TypedCd O Ps env0 Tg) c p.1 w v) →
       TypedCd O Ps env0 Tg h (.ClosureV ps b env))
+    (hVal : ValTypOk DCodes.all S classCodes (TypedCd O Ps env0 Tg)
+      (intendedGraph O Ps S Tg env0 baseG))
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) →
       S.apps g = none ∧ S.lamsC g = none ∧ baseG g = none)
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, TypedCd O Ps env0 Tg g w ∧ classCodes j = some B ∧ B w ∧
         fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, intendedGraph O Ps S Tg env0 baseG c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ t, S.utyp f = some t →
-          ∃ gt, intendedGraph O Ps S Tg env0 baseG t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
+        (∀ t, S.utyp f = some t →
+          ∃ gt, intendedGraph O Ps S Tg env0 baseG t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.ctors classCodes k r v' →
+          ∃ gt, intendedGraph O Ps S Tg env0 baseG t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, TypedCd O Ps env0 Tg g w ∧ classCodes j = some B ∧ B w ∧
@@ -1414,7 +1426,7 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
           feval (intendedGraph O Ps S Tg env0 baseG) O P fuel' env' e' = .Ok v' := by
   simp only [dispPlainCheck, Bool.and_eq_true] at hDisp
   refine lower_eval_intended_dom hO hR hTW hF hC hDs hCsK hCsC hTg hGs hCsL hDisp.1.1 hLamsC
-    (fun g ks k hg vs hvs => ?_) hLamTy hG hUn hUnT hGF hLam hInl hRef hMerge hBase hS0 n hl B env env'
+    (fun g ks k hg vs hvs => ?_) hLamTy hVal hG hUn hUnT hGF hLam hInl hRef hMerge hBase hS0 n hl B env env'
     hE fuel hf v hv
   obtain ⟨As, U, hT, hktas⟩ := appsPlainCheck_sound hGs hDisp.2 g ks k hg
   exact ⟨As, U, hT, hO.det (have_typed hO (dataArgsCheck_sound hCsK hDisp.1.2) hktas hvs)⟩

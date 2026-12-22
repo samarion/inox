@@ -610,6 +610,14 @@ check. -/
 def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
   | 0, _, _, _, _ => false
   | n + 1, Γ, e, e', k =>
+    -- under the assumption that the value of the expression, or the function value that it applies,
+    -- has its typing, which holds of every value of the kind
+    (match e' with
+    | .Assume (.FunctionInvocation t _ [x']) e0 => !Inox.FMono.propForm e &&
+      (S.valKinds t).any (fun kk => lowersCheck S n Γ e x' kk || match e with
+        | .Application f _ => lowersCheck S n Γ f x' kk
+        | _ => false) && lowersCheck S n Γ e e0 k
+    | _ => false) ||
     match e, e' with
     | .Error, _ => true
     | .Variable x, e' =>
@@ -825,7 +833,14 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | .FunctionInvocation t _ [c'], some (c, _), some t' =>
         tps.isEmpty && t' == t && nullaryOf c' == some c &&
           lowersCheck S n Γ (.UninterpretedCall f [] es) e0 k
-      | _, _, _ => false)
+      | _, _, _ => false) ||
+      (match p', S.unints f with
+      | .FunctionInvocation t _ [.FunctionInvocation g _ (c' :: es2)], some (c, g') =>
+        match S.apps g with
+        | some (ks, _) => tps.isEmpty && S.restyp f t && g' == g && nullaryOf c' == some c &&
+          lowersArgs S n Γ es es2 ks && lowersCheck S n Γ (.UninterpretedCall f [] es) e0 k
+        | none => false
+      | _, _ => false)
     | .FunctionInvocation f tps es, e' =>
       (match S.inl f with
       | some (ps, b) => S.tenv.isEmpty && ps.length == es.length &&
@@ -1542,6 +1557,29 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (h : Lowers S Γ (.UninterpretedCall f [] es) e' k) :
       Lowers S Γ (.UninterpretedCall f [] es)
         (.Assume (.FunctionInvocation t tpt [.FunctionInvocation c tpc []]) e') k
+  /-- A call of an uninterpreted function without type arguments under the assumption that its
+  result, the call of `unint` (whose arguments are lowered again), has its typing: the call
+  lowered as without it. -/
+  | unintRes {Γ : Id → Option (Expr × LK)} {f c g t : Id} {ks : List LK} {k k' : LK}
+      {tpt tps' tpc : List Ty} {es es2 : List Expr} {e' : Expr}
+      (hu : S.unints f = some (c, g)) (hg : S.apps g = some (ks, k')) (ht : S.restyp f t = true)
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es2) (.tuple ks))
+      (h : Lowers S Γ (.UninterpretedCall f [] es) e' k) :
+      Lowers S Γ (.UninterpretedCall f [] es)
+        (.Assume (.FunctionInvocation t tpt
+          [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)]) e') k
+  /-- An expression under the assumption that its value, what `x'` gives, has the typing `t`, which
+  holds of every value of the kind (`ValTypOk`): the expression lowered as without it. -/
+  | valTyp {Γ : Id → Option (Expr × LK)} {t : Id} {kk k : LK} {tpt : List Ty} {e x' e' : Expr}
+      (hp : Inox.FMono.propForm e = false) (ht : kk ∈ S.valKinds t) (hx : Lowers S Γ e x' kk)
+      (h : Lowers S Γ e e' k) :
+      Lowers S Γ e (.Assume (.FunctionInvocation t tpt [x']) e') k
+  /-- An application under the assumption that the function value, what `x'` gives, has the typing
+  `t`: the application lowered as without it. -/
+  | appTyp {Γ : Id → Option (Expr × LK)} {t : Id} {kk k : LK} {tpt : List Ty} {f x' e' : Expr}
+      {es : List Expr} (ht : kk ∈ S.valKinds t) (hx : Lowers S Γ f x' kk)
+      (h : Lowers S Γ (.Application f es) e' k) :
+      Lowers S Γ (.Application f es) (.Assume (.FunctionInvocation t tpt [x']) e') k
   /-- A call of a function of the input that is inlined: its body, where its parameters are
   its arguments. -/
   | inline {Γ : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr} {e' : Expr}
