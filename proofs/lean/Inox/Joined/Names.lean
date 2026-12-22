@@ -891,6 +891,14 @@ def Link.cg (L : Link) (R : InputRead) : List (Ty × Id) :=
     | some (.FunctionType Ts U) => some (erase (.FunctionType Ts U), g)
     | _ => none
 
+/-- The values of the type `T` that the lowering gives the kind `k` are applied by a dispatcher of
+the codes of the function values of `T`, where the link has one (`cg`): the typing symbol of `T`
+holds of the codes of the function values of `T` at that type only (`Link.fnCodes`). -/
+def Link.fnKindOk (L : Link) (R : InputRead) (T : Ty) (k : LK) : Bool :=
+  (fnTyGraph (L.cg R) T).isNone || match k with
+    | .code g | .fn g _ => (L.appTy R g).any fun T' => tyEq 100 (erase T') (erase T)
+    | _ => false
+
 /-- The dispatcher of the codes of the function values of a variable `x` that a lambda captures:
 the one that `ψ` gives a function variable of the input, or, for a variable of a function type that
 `Link.lt` gives, such as a parameter of the function whose body has the lambda, the graph of the
@@ -1412,6 +1420,7 @@ def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
     | some (Ts, U), some (_, k) =>
       closedIn 100 [] U && Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) &&
         symKind k' (((L.resCode g).map LK.code).getD k) &&
+        L.fnKindOk R U' (((L.resCode g).map LK.code).getD k) &&
         (tyEq 100 U' U || tyEq 100 U' (baseTy U))
     | _, _ => false
   | _, _, _ => false
@@ -1484,11 +1493,13 @@ def Link.valKindsOf (L : Link) (R : InputRead) (t : Id) : List LK :=
   | some (_, k', U) =>
     (if argTyOk R.ctors R.sorts U && argL (L.plainSorts R) (L.instTargs R) L.τ U &&
         (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) &&
-        symKind k' (paramKind L.τ (L.elemData R) L.fg (L.cg R) U) then [paramKind L.τ (L.elemData R) L.fg (L.cg R) U] else []) ++
+        symKind k' (paramKind L.τ (L.elemData R) L.fg (L.cg R) U) &&
+        L.fnKindOk R U (paramKind L.τ (L.elemData R) L.fg (L.cg R) U) then
+      [paramKind L.τ (L.elemData R) L.fg (L.cg R) U] else []) ++
     match U with
     | .FunctionType As _ => (L.fnGraphs R).flatMap fun g => match L.appTy R g with
       | some T => if tyEq 100 U (erase T) && L.clTyped R g then
-          [LK.code g, LK.fn g As.length].filter (symKind k' ·) else []
+          [LK.code g, LK.fn g As.length].filter fun k => symKind k' k && L.fnKindOk R U k else []
       | none => []
     | _ => []
   | none => []
@@ -1610,6 +1621,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)
   lamRens c := (L.lr.filter (·.1 == c)).map Prod.snd
   qfn T := L.qfn R T
+  gfn T := if R.total && !totalFnTy T then none else fnTyGraph (L.cg R) T
   lamArgs c := (L.la.lookup c).getD []
   lamKind _ x := match L.capG R x with
     | some g => match L.fnT.lookup g with

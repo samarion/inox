@@ -1119,6 +1119,9 @@ structure LSig where
   the lowering quantifies by the integers: every integer stands for a function value of the type
   (`Inox.Joined.CodeOf`) -/
   qfn : Ty → Option Id := fun _ => none
+  /-- The function that applies the codes of the function values of a type, for the parameters that a
+  typing symbol guards. -/
+  gfn : Ty → Option Id := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
