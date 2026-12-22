@@ -850,7 +850,7 @@ theorem set_insert_same (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {k : Ki
     (hk : setKind k = true) {v : Value} (hv : Rel O P N K E T0 Ko S k v v) {xs : List Value}
     (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x) :
     set_insert O Ps fuel xs v = set_insert O P fuel xs v := by
-  simp only [set_insert, set_contains_same hB hk hv h]
+  simp only [set_insert, set_contains_same hB hk hv fun x hx => h x (mem_without_functions.mp hx).1]
 
 theorem set_insert_rel {Q : Program} {k : Kind} {v : Value} (hv : Rel O P N K E T0 Ko S k v v)
     {xs ys : List Value} (h : ∀ x ∈ xs, Rel O P N K E T0 Ko S k x x)

@@ -2474,30 +2474,30 @@ theorem value_eq_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Progra
   value_eq_k hD hO P hPD (sizeOf a + sizeOf b + 1) a b T (by omega) (by omega) hE ha hb
 
 theorem hasVs_no_closure {D : List Data} : ∀ {xs : List Value} {Ts : List Ty},
-    List.Forall₂ (HasV D) xs Ts → (∀ x ∈ xs, ∀ U ∈ Ts, HasV D x U → has_closure x = false) →
-      any_has_closure xs = false
-  | [], [], _, _ => by simp [any_has_closure]
+    List.Forall₂ (HasV D) xs Ts → (∀ x ∈ xs, ∀ U ∈ Ts, HasV D x U → contains_function x = false) →
+      any_contains_function xs = false
+  | [], [], _, _ => by simp [any_contains_function]
   | x :: xs, T :: Ts, .cons h1 h2, hc => by
-    simp only [any_has_closure, Bool.or_eq_false_iff]
+    simp only [any_contains_function, Bool.or_eq_false_iff]
     exact ⟨hc x (.head _) T (.head _) h1,
       hasVs_no_closure h2 fun y hy U hU => hc y (.tail _ hy) U (.tail _ hU)⟩
 
 theorem no_closure_k {D : List Data} :
     ∀ (k : Nat) (a : Value) (T : Ty), sizeOf a < k → EqTy D T → HasV D a T →
-      has_closure a = false
+      contains_function a = false
   | 0, _, _, h, _, _ => by omega
   | k + 1, a, T, hka, hE, ha => by
     rcases fragTy_cases (hasV_fragTy ha) with
       rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
         ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
-    · obtain ⟨i, rfl⟩ := hasV_int ha; simp [has_closure]
-    · obtain ⟨i, rfl⟩ := hasV_bool ha; simp [has_closure]
-    · obtain ⟨p, rfl⟩ := hasV_real ha; simp [has_closure]
-    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; simp [has_closure]
+    · obtain ⟨i, rfl⟩ := hasV_int ha; simp [contains_function]
+    · obtain ⟨i, rfl⟩ := hasV_bool ha; simp [contains_function]
+    · obtain ⟨p, rfl⟩ := hasV_real ha; simp [contains_function]
+    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; simp [contains_function]
     · cases a <;> try no_hasV ha
-      simp [has_closure]
+      simp [contains_function]
     · obtain ⟨c, xs, d1, i, fs, rfl, hc, hs, hxs⟩ := hasV_data ha
-      simp only [has_closure]
+      simp only [contains_function]
       exact hasVs_no_closure hxs fun x hx U hU hxU => no_closure_k k x U (by
         have h1 := List.sizeOf_lt_of_mem hx
         simp only [Value.ADTV.sizeOf_spec] at hka
@@ -2512,11 +2512,26 @@ theorem no_closure_k {D : List Data} :
           rw [hs]; exact this
         have hfo := hFD.1 _ hdm hn (c, fs) (List.mem_of_getElem? hcm) f hf
         exact ⟨hfo.1, .inr ⟨hFD.1, hfo.2⟩⟩) hxU
-    · obtain ⟨Ba, xs, rfl, -⟩ := hasV_set ha; simp [has_closure]
-    · obtain ⟨A1, B1, xs, d, rfl, -⟩ := hasV_map ha; simp [has_closure]
+    · obtain ⟨Ba, xs, rfl, -, -, hxs⟩ := hasV_set ha
+      simp only [contains_function]
+      exact any_no_closure_iff.mpr fun x hx => no_closure_k k x A (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hka
+        omega) hE (hxs x hx)
+    · have hf := hasV_fragTy ha
+      simp only [FragTy] at hf
+      obtain ⟨A1, B1, xs, d, rfl, -, -, -, -, -, hd, hxs⟩ := hasV_map ha
+      simp only [Value.MapV.sizeOf_spec] at hka
+      simp only [contains_function, Bool.or_eq_false_iff]
+      refine ⟨any_no_closure_map_iff.mpr fun k' v hm => ?_, no_closure_k k d B (by omega) hf.2.2.2.2 hd⟩
+      have h1 := sizeOf_entries hm
+      have h2 := hxs _ hm
+      simp only [entKey, entVal] at h1 h2
+      exact ⟨no_closure_k k k' A (by omega) hf.2.2.2.1 h2.1,
+        no_closure_k k v B (by omega) hf.2.2.2.2 h2.2⟩
     · exact absurd hE.1 id
     · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
-      simp only [has_closure]
+      simp only [contains_function]
       exact hasVs_no_closure hxs fun x hx U hU hxU => no_closure_k k x U (by
         have h1 := List.sizeOf_lt_of_mem hx
         simp only [Value.TupleV.sizeOf_spec] at hka
@@ -2524,7 +2539,7 @@ theorem no_closure_k {D : List Data} :
 
 /-- The values of a type that the semantics compares have no closures. -/
 theorem no_closure_hasV {D : List Data} {a : Value} {T : Ty} (hE : EqTy D T) (ha : HasV D a T) :
-    has_closure a = false :=
+    contains_function a = false :=
   no_closure_k _ a T (Nat.lt_succ_self _) hE ha
 
 open Classical in

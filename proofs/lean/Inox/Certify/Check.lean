@@ -37,40 +37,64 @@ one input, as `readInput` reads it.
 namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox Inox.Bridge Inox.Semantics Inox.Joined
+open Inox.Input (sectionOf)
 
 /-! ## The readings -/
+
+/-- The symbols of the script that stand for the variables of the input, by the lowering witness of
+the certificate (the section `lowering`): a hint that nothing relies on (`FnHints.named`). -/
+def loweredVars (certificate : Logos.Sexp) (checked : Checked) : List String :=
+  let names := (sectionOf certificate "lowering").flatMap fun
+    | .expr (.atom "names" :: ps) => ps.filterMap fun
+      | .expr [.atom _, .atom b] => some b
+      | _ => none
+    | _ => []
+  let isVar : Std.HashSet String := Std.HashSet.ofList <|
+    (sectionOf certificate "solver-symbols").filterMap fun
+      | .expr (.atom x :: .atom "variable" :: _) => some x
+      | _ => none
+  let declared : Std.HashSet String := Std.HashSet.ofList <|
+    (allDeclarations checked).flatMap fun c => (declaredNames c).getD []
+  (names.filter fun x => isVar.contains x && declared.contains x).eraseDups
+
+/-- The hints of the plain reading of the script, which reads function values as their codes: only
+the symbols of the variables of the input (`loweredVars`). -/
+def plainHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
+  { named := loweredVars certificate checked }
 
 /-- The hints of the readings of the script: none, and, where the certificate's tables name
 datatypes of tuples or function values, these, with the names that Logos reads the symbols of
 the function values with, and, where they name both, the tuples alone, whose components of
-types of function values are then the integers of their codes. -/
+types of function values are then the integers of their codes; each with the symbols of the
+variables of the input (`plainHints`). -/
 def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
     List (List SmtEval.native_String × FnHints) :=
   let tups := tupleNames certificate
   let fns := fnHints certificate
   let noFns := fns.vars.isEmpty && fns.apps.isEmpty && fns.ords.isEmpty && fns.fields.isEmpty
-  if tups.isEmpty && noFns then [([], {})] else
+  let plain := plainHints certificate checked
+  if tups.isEmpty && noFns then [([], plain)] else
   let names := logosNames checked
     ((fns.vars ++ fns.apps ++ fns.fails ++ fns.ords).map fun p => String.ofList (p.1.map Char.ofNat))
   let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
     (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
   let tups' := tups.map fun s => s.toList.map Char.toNat
-  ([], {}) :: (tups',
+  ([], plain) :: (tups',
     { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-      ords := named fns.ords, fields := fns.fields }) ::
-    (if tups.isEmpty || noFns then [] else [(tups', {})])
+      ords := named fns.ords, fields := fns.fields, named := plain.named }) ::
+    (if tups.isEmpty || noFns then [] else [(tups', plain)])
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
-sets and maps for the parameters and the results of its functions, of sets related member by
-member, and of the datatypes of the instances of datatypes with type parameters. -/
-def kindReadings : List (Bool × Bool × Bool) := [(true, false, false), (true, true, false), (true, false, true)]
+sets and maps for the parameters and the results of its functions, and also those of the datatypes
+of the instances of datatypes with type parameters. -/
+def kindReadings : List (Bool × Bool) := [(true, false), (true, true)]
 
 /-- The readings of the input: the default one, `R0`, it with the steps of its simplifications
 as they are written, `plain`, and it with the kinds of the others where they are read. -/
 def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List Simplified.Step)) :
     List InputRead :=
-  R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, ms, gd) => match sigsAt sk ms gd with
-    | .ok sigs => some { R0 with sigs, reading := (sk, ms, gd) }
+  R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, gd) => match sigsAt sk gd with
+    | .ok sigs => some { R0 with sigs, reading := (sk, gd) }
     | .error _ => none
 
 /-! ## The arms -/
@@ -165,7 +189,7 @@ def hintedWhy (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEva
 /-- The arm of `Inox.LamInput.no_input_solution_lamNe`: the only constraint of the input is that
 two lambdas differ, and the query says they don't. -/
 def lamNeWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
-  match termSteps checked [], readInput certificate with
+  match termSteps checked [] (plainHints certificate checked), readInput certificate with
   | .ok r, .ok R =>
     arm (r.trusted.isEmpty && r.check && sourceCheck r && Inox.LamInput.lamNeCheck R r)
       "the input has no solution: its two lambdas don't differ"

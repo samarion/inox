@@ -223,14 +223,11 @@ def ppE : Nat → Inox.Semantics.Expr → String
       | some (_, es) => s!"({headName e}{String.join (es.map fun a => " " ++ ppE n a)})"
       | none => headName e
 
-def ekStr : Inox.Lowered.EK → String
-  | .prim _ => "prim" | .wrap w => s!"wrap {w.2}" | .data s => s!"data {s}"
-  | .set e => s!"set ({ekStr e})"
-
 def lkStr : Inox.Lowered.LK → String
   | .int => "int" | .prim => "prim" | .any => "any" | .bool => "bool"
   | .tuple _ => "tuple" | .data s => s!"data {s}" | .code g => s!"code {g}"
-  | .wrap w => s!"wrap {w.2}" | .set _ => "set" | .map _ _ => "map" | .mset _ => "mset" | .mmap _ _ => "mmap"
+  | .wrap w => s!"wrap {w.2}" | .mset _ e => s!"mset ({lkStr e})"
+  | .mmap _ _ k w => s!"mmap ({lkStr k}) ({lkStr w})"
   | .bv s w => s!"bv {s} {w}" | .char => "char" | .unit => "unit" | .sbv w => s!"sbv {w}"
   | .fn h n => s!"fn {h} {n}" | .real => "real" | .fp e s => s!"fp {e} {s}" | .rm => "rm" | .str => "str"
   | .tupd c _ => s!"tupd {c}"
@@ -350,6 +347,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the graphs of the types of function values are checked", L.gt.all (gtCheck R r L)),
    ("the lambdas named by function values are checked", L.lm.all (lamCheck R L)),
    ("the lambdas named by codes are checked", L.lc.all (lcCheck R r L)),
+   ("the renamed lambdas are checked", L.lr.all (lrCheck R L)),
    ("the typed function variables are checked", fnTCheck R r L),
    ("the held refinements", heldOk R.funs R.sorts),
    ("the typing functions are those of the types of parameters",
@@ -491,9 +489,9 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
           | .FunctionInvocation g _ _ => s!" [apps {g}: {(S.apps g).isSome}]"
           | _ => "")
         | .ElementOfSet x t => match a' with
-          | .ElementOfSet x' t' => match Inox.Lowered.elemKindOf S Γ 100 t with
-            | some e => s!" [elem {ekStr e} ok {e.ok S.eqSorts} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e.lk} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.set e)} mset {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset e)}]"
-            | none => s!" [elem none: {shape t}]"
+          | .ElementOfSet x' t' => match Inox.Lowered.lower S L.lamCode 100 Γ t with
+            | some (_, .mset A e) => s!" [elem {lkStr e} a {Inox.Lowered.lowersCheck S 1000 Γ x x' e} set {Inox.Lowered.lowersCheck S 1000 Γ t t' (.mset A e)}]"
+            | _ => s!" [elem none: {shape t}]"
           | _ => ""
         | _ => ""
       s!"stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'}{ctx}\n    in {ppE 12 q}\n    ~> {ppE 12 q'}"

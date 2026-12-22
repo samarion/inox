@@ -998,6 +998,78 @@ theorem tyBeq_eq (a b : Ty) (h : tyBeq a b = true) : a = b := by
   · next heq => exact ((fullEqFuel_spec (tyDepth a + 1)).1 a b true heq).mp rfl
   · cases h
 
+theorem optAnd_true {o1 o2 : Option Bool} (h1 : o1 = some true) (h2 : o2 = some true) :
+    optAnd o1 o2 = some true := by rw [h1, h2]; rfl
+
+theorem intsBeq_refl : ∀ xs : List Int, intsBeq xs xs = true
+  | [] => rfl
+  | x :: xs => by simp [intsBeq, intsBeq_refl xs]
+
+theorem listEqM_refl {α : Type} {eq : α → α → Option Bool} :
+    ∀ {xs : List α}, (∀ x ∈ xs, eq x x = some true) → listEqM eq xs xs = some true
+  | [], _ => rfl
+  | x :: _, h => optAnd_true (h x (.head _)) (listEqM_refl fun y hy => h y (.tail _ hy))
+
+theorem tysDepth_mem : ∀ {ts : List Ty} {t : Ty}, t ∈ ts → tyDepth t ≤ tysDepth ts
+  | _ :: _, _, .head _ => by simp only [tysDepth]; omega
+  | _ :: _, _, .tail _ h => by have := tysDepth_mem h; simp only [tysDepth]; omega
+
+theorem paramsDepth_mem : ∀ {ps : List Param} {p : Param}, p ∈ ps → paramDepth p ≤ paramsDepth ps
+  | _ :: _, _, .head _ => by simp only [paramsDepth]; omega
+  | _ :: _, _, .tail _ h => by have := paramsDepth_mem h; simp only [paramsDepth]; omega
+
+theorem exprsDepth_mem : ∀ {es : List Expr} {e : Expr}, e ∈ es → exprDepth e ≤ exprsDepth es
+  | _ :: _, _, .head _ => by simp only [exprsDepth]; omega
+  | _ :: _, _, .tail _ h => by have := exprsDepth_mem h; simp only [exprsDepth]; omega
+
+theorem exprPairsDepth_mem : ∀ {ps : List ExprPair} {p : ExprPair}, p ∈ ps →
+    exprPairDepth p ≤ exprPairsDepth ps
+  | _ :: _, _, .head _ => by simp only [exprPairsDepth]; omega
+  | _ :: _, _, .tail _ h => by have := exprPairsDepth_mem h; simp only [exprPairsDepth]; omega
+
+set_option maxHeartbeats 2000000 in
+/-- With as much fuel as the depth of a type or an expression, the equality finds it equal to
+itself. -/
+theorem fullEqFuel_refl : ∀ n : Nat, (∀ a, tyDepth a < n → tyFullEqFuel n a a = some true) ∧
+    (∀ e, exprDepth e < n → exprEqFuel n e e = some true)
+  | 0 => ⟨fun _ h => by omega, fun _ h => by omega⟩
+  | n + 1 => by
+    obtain ⟨ht, he⟩ := fullEqFuel_refl n
+    have hts : ∀ ts, tysDepth ts < n → listEqM (tyFullEqFuel n) ts ts = some true := fun ts h =>
+      listEqM_refl fun t hm => ht t (by have := tysDepth_mem hm; omega)
+    have hes : ∀ es, exprsDepth es < n → listEqM (exprEqFuel n) es es = some true := fun es h =>
+      listEqM_refl fun e hm => he e (by have := exprsDepth_mem hm; omega)
+    have hps : ∀ ps, paramsDepth ps < n →
+        listEqM (paramEqMWith (tyFullEqFuel n)) ps ps = some true := fun ps h =>
+      listEqM_refl fun p hm => by
+        have := paramsDepth_mem hm
+        cases p with
+        | Param x t => exact optAnd_true (by simp) (ht t (by simp only [paramDepth] at this; omega))
+    have hqs : ∀ ps, exprPairsDepth ps < n →
+        listEqM (exprPairEqMWith (exprEqFuel n)) ps ps = some true := fun ps h =>
+      listEqM_refl fun p hm => by
+        have := exprPairsDepth_mem hm
+        cases p with
+        | ExprPair x y =>
+          simp only [exprPairDepth] at this
+          exact optAnd_true (he x (by omega)) (he y (by omega))
+    constructor
+    · intro a h
+      cases a <;> simp only [tyDepth] at h <;> simp only [tyFullEqFuel, tyFullEqStep] <;>
+        repeat' first
+          | rfl | apply optAnd_true
+          | (simp; done)
+          | (first | apply ht | apply he | apply hts | apply hps); omega
+    · intro e h
+      cases e <;> simp only [exprDepth] at h <;> simp only [exprEqFuel, exprEqStep] <;>
+        repeat' first
+          | rfl | apply optAnd_true
+          | (simp [intsBeq_refl]; done)
+          | (first | apply ht | apply he | apply hts | apply hps | apply hes | apply hqs); omega
+
+theorem tyBeq_refl (a : Ty) : tyBeq a a = true := by
+  simp only [tyBeq, (fullEqFuel_refl (tyDepth a + 1)).1 a (by omega)]
+
 /-- Computable structural equality on lists of types. -/
 def tysBeq : List Ty → List Ty → Bool
   | [], [] => true

@@ -13,7 +13,7 @@ their kinds with any fuel, wherever the variables of the context have values of 
 can't get stuck, so the input doesn't get stuck on them where the lowered expression, which
 doesn't evaluate them, wouldn't. -/
 
-theorem total_ok {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program} {K : Id → Option Id}
+theorem total_ok {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program} {K : CMap}
     {C : Codes} {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {B : Int}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} (hΓ : EnvOk G' O' P' K C T Cd B Γ env env')
     {a : Expr} {k : LK} (h : TotalK Γ a k) (fuel : Int) :
@@ -76,7 +76,7 @@ theorem total_ok {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program} {K : 
 
 /-- An operand that can't get stuck doesn't. -/
 theorem total_not_stuck {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program}
-    {K : Id → Option Id} {C : Codes} {T : Id → Option (Id × List Ty × List LK)}
+    {K : CMap} {C : Codes} {T : Id → Option (Id × List Ty × List LK)}
     {Cd : Id → Value → Prop} {B : Int} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hΓ : EnvOk G' O' P' K C T Cd B Γ env env') {a : Expr} {k : LK} (h : TotalK Γ a k)
     (fuel : Int) : fevalA A G O P fuel env a ≠ .Stuck := by
