@@ -978,7 +978,8 @@ theorem relTs_trans : ∀ {Ts : List Ty} {xs ys zs : List Value}, RelTs (CSame O
 
 /-- A map that keeps the steps of a relation keeps its chains. -/
 theorem gen_map {α β : Type} {R : α → α → Prop} {S : β → β → Prop} (f : α → β)
-    (h : ∀ a b, R a b → S (f a) (f b)) {a b : α} (hg : Gen R a b) : Gen S (f a) (f b) := by
+    (h : ∀ a b, R a b → S (f a) (f b)) {a b : α} (hg : Inox.Classes.Gen R a b) :
+    Inox.Classes.Gen S (f a) (f b) := by
   induction hg with
   | step h1 => exact .step (h _ _ h1)
   | symm _ ih => exact .symm ih

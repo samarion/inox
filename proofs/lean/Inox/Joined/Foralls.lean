@@ -4166,12 +4166,12 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       (L.ρ.lookup x).bind fun y =>
         if Γt.lookup y matches some .IntegerType then some (x, fnGraph y) else none
     else none
-  let L := { L with ψ := L.ψ ++ ψc }
+  let L : Link := { L with ψ := L.ψ ++ ψc }
   -- the graphs of the applications of typed function variables, which are no functions of Logos,
   -- of variables that the query has as function values (a variable that the query has as a code
   -- is applied through its dispatcher, even where the query doesn't apply it)
   -- (the fields of function values, which no typed function variable is, are left out)
-  let fnT := L.ψ.eraseDups.filterMap fun (x, h) =>
+  let fnT : List (Id × Nat) := L.ψ.eraseDups.filterMap fun (x, h) =>
     if (sigsR r).any (·.name == h) || !R.vars.any (·.1 == x) ||
       (L.ρ.lookup x).any (fun y => (Γt.lookup y).any (!· matches .FunctionType _ _)) then none
     else match L.xTy R x with
@@ -4184,7 +4184,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the variables read as codes pass their function values as codes
   -- the type of a lambda, which is that of the variable that names it, where it type checks with
   -- its captures as they are known here
-  let lamTys := lamsF.filterMap fun (y, ps, b) =>
+  let lamTys : List (Id × Ty) := lamsF.filterMap fun (y, ps, b) =>
     ((L.lamTy R r ps b).or ((Γt.lookup y).map (unTyμ L.μ))).map (y, ·)
   let gTys : List Ty := (L.ψ.flatMap fun (x, g) =>
       if (fnT.lookup g).isNone then [] else ((L.xTy R x).map (fnParts1 20)).getD []) ++
@@ -4194,13 +4194,13 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       (graphTy1 (L.argC R) 20)).flatMap fun T => T :: fnParts1 20 T
   let gTys := gTys.foldl (fun acc T =>
     if acc.any (fun U => tyEq 100 (erase U) (erase T)) then acc else acc ++ [T]) []
-  let gt := gTys.zipIdx.map fun (T, i) => ("fnT$" ++ toString i, T)
+  let gt : List (Id × Ty) := gTys.zipIdx.map fun (T, i) => ("fnT$" ++ toString i, T)
   let fg := gt.map fun (h, T) => (erase T, h)
   -- the typed function variables of one type are applied through one graph, that of the type where
   -- there is one, so that they may be passed where the function values of the type are taken, and
   -- those that are equal have equal function values
   let fnT0 := fnT
-  let L := { L with
+  let L : Link := { L with
     ψ := L.ψ.map fun (x, h) => (x, if (fnT0.lookup h).isNone then h else match L.xTy R x with
       | none => h
       | some T => match gt.find? (tyEq 100 ·.2 T) with
@@ -4229,8 +4229,9 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
     (freeSigs r).all (fun s => s.name != g || !s.app && !s.fail)
   -- the fields of function values of types that nothing applies are applied through graphs of
   -- their own, which no function of the query is, so that their values are codes
-  let L := { L with ψ := L.ψ ++ (fieldOwnGraphs R r { L with ω, ωg, fnT, gt, wa }).filter
-    fun (x, g) => appCheck R r { L with ω, ωg, fnT, gt, wa, ψ := L.ψ ++ [(x, g)] } x g }
+  let own := (fieldOwnGraphs R r { L with ω, ωg, fnT, gt, wa }).filter fun (x, g) =>
+    appCheck R r { L with ω, ωg, fnT, gt, wa, ψ := L.ψ ++ [(x, g)] } x g
+  let L : Link := { L with ψ := L.ψ ++ own }
   -- the lambdas that capture parameters of false quantifiers, which the call of their variable
   -- takes the witnesses of
   -- the lambdas named by integers are compared through the graph of a function variable of
@@ -4306,10 +4307,11 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let L : Link := { L with lf := L.lf.filter fun q => lfOk q.1 }
   -- the lambdas that the query names by one constant, up to the names of the variables that they
   -- bind
-  let L : Link := { L with lr := L.lr ++ (F.lams ++ F.lfs).filter fun (y, ps, b) =>
+  let lr := (F.lams ++ F.lfs).filter fun (y, ps, b) =>
     (L.lm ++ (L.lc ++ L.lf)).all (fun m => m.1 != y ||
       !(Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2.1 b)) &&
-    lrNamed L (y, ps, b) }
+    lrNamed L (y, ps, b)
+  let L : Link := { L with lr := L.lr ++ lr }
   -- the graphs that the query doesn't call, of types that the link doesn't lower
   let L : Link := { L with na :=
     ((L.ψ.filter fun (x, g) => !appCheckL R r L x g).map (·.2) ++

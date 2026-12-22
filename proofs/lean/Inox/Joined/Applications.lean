@@ -893,7 +893,7 @@ theorem args_self {O : Oracle} {R : InputRead} : ∀ {xs : List Value} {Ts : Lis
   | _, _, .cons h hs => .cons (tcv_tr h.2) (args_self hs)
 
 /-- Arguments of `ArgOf` are of their erased types. -/
-theorem args_tcv {O : Oracle} {R : InputRead} {xs : List Value} {Ts : List Ty}
+theorem args_tcvs {O : Oracle} {R : InputRead} {xs : List Value} {Ts : List Ty}
     (h : List.Forall₂ (ArgOf O R) xs Ts) :
     List.Forall₂ (fun v T => TCV O R.program (erase T) v) xs Ts :=
   h.imp fun _ _ h => h.2
@@ -5485,7 +5485,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
       appGraph_app hT hnf, appFun_app_classN hO hTW hCC hj hbj hjw
         (tr_self_of_funPlain hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hcl hxa.1 hxs0
-          (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcv (args_of_argT hxa.2)) hvrL hvr0)
+          (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcvs (args_of_argT hxa.2)) hvrL hvr0)
         hvr hxa.2 (args_self (args_of_argT hxa.2)) hv hr
         fun _ hc => resOk_csame hCC hdm (fun _ h => h) hU hr hc⟩
   -- the applications whose results are function values that a graph applies
@@ -5534,7 +5534,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     rw [appFun_app_classN hO hTW hCC hj hbj hjw (tr_self_of_funPlain hw)
       (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hcl hxa.1 hxs0
         (fun T0 hT0 => argCase hgt (hTs T0 hT0))
-        (args_tcv (args_of_argT hxa.2)) hvrL hvr0) hvr
+        (args_tcvs (args_of_argT hxa.2)) hvrL hvr0) hvr
       hxa.2
       (args_self (args_of_argT hxa.2)) hv .fn fun _ hc => lowerR_clo hCC rfl hc]
     simp [lowerR, canonD, lowC, lowerIn, wrapTy, lowerT]
@@ -5616,7 +5616,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
       rw [appFun_app_classN hO hTW hCC hj hbj hjw (tr_self_of_funPlain hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hcl hxs1 hxs0
           (fun T0 hT0 => argCase hgt (hTs T0 hT0))
-          (args_tcv (args_of_argT hxa)) hvrL hvr0) hvr
+          (args_tcvs (args_of_argT hxa)) hvrL hvr0) hvr
         hxa
         (args_self (args_of_argT hxa)) hv .fn fun _ hc => lowerR_clo hCC rfl hc]
       simp [lowerR, canonD, lowC, lowerIn, wrapTy, lowerT]
@@ -6036,7 +6036,7 @@ theorem app_link_ex {O : Oracle} (hO : O.Sound) {R : InputRead}
   have hcl := cloSorts_spec hψ (cloSorts_ok L R)
   have hxa := args_of_has_fn hS hcl hgt hTs hxs
   have hargs := csames_of_vks hK hC hS hcl hxa.1 (args_ofTy (args_of_argT hxs0))
-    (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcv (args_of_argT hxa.2))
+    (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcvs (args_of_argT hxa.2))
     hvr hvr0
   -- the two function values are of one class
   have hjC' := codesAt_le _ _ _ _ _ hjC
@@ -12827,7 +12827,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             simpa using hl
           have hmem := Inox.Lowered.mem_of_lookup hlk
           obtain ⟨-, -, -, hTn, hυc, hmc, hcsc', -, -, -, hwit, hnd⟩ := lamFree_spec (hlmc _ hmem)
-          exact ⟨h, _, by rw [hlk]; rfl, List.mem_append_left _ hmem, lamTOk_of_lm hwit hnd (hlc _ hmem),
+          exact ⟨h, _, rfl, List.mem_append_left _ hmem, lamTOk_of_lm hwit hnd (hlc _ hmem),
             lam_graph hlk hTn hυc hmc hcsc', fun _ h => .fn h, fun _ _ e j B hj hb =>
             ⟨j, _, .code hj hb, rfl, Inox.Lowered.fnParams_nodup _,
               Inox.Lowered.fnParams_length _⟩⟩
@@ -12843,7 +12843,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             have hmem := Inox.Lowered.mem_of_lookup hlk2
             obtain ⟨-, -, -, hTn, hυc, hmc, hcsc', -, -, -, hlmn, hfpc, -⟩ :=
               lcCheck_spec (hlcc _ hmem)
-            exact ⟨h, _, by rw [hlk]; exact hl', List.mem_append_right _ (List.mem_append_left _ hmem),
+            exact ⟨h, _, rfl, List.mem_append_right _ (List.mem_append_left _ hmem),
               lamTOk_of_lc (hlcc _ hmem), lc_graph hl' hTn hυc hmc hcsc' hlmn hfpc,
               fun _ h => .code h, fun _ _ e j B hj hb => Inox.Lowered.vk_code_of hj hb⟩
           | none =>
@@ -12851,7 +12851,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             have hmem := Inox.Lowered.mem_of_lookup hlf
             obtain ⟨-, hTn, hυc, hmc, hcsc', -, -, hlmn, -, hfpc, -⟩ :=
               lfCheck_spec (hlfc _ hmem)
-            exact ⟨h, _, by rw [hlk]; exact hl', List.mem_append_right _ (List.mem_append_right _ hmem),
+            exact ⟨h, _, hlf, List.mem_append_right _ (List.mem_append_right _ hmem),
               lamTOk_of_lf (hlfc _ hmem), lc_graph hl' hTn hυc hmc hcsc' hlmn hfpc,
               fun _ h => .code h, fun _ _ e j B hj hb => Inox.Lowered.vk_code_of hj hb⟩
       obtain ⟨tys, vs⟩ := env
@@ -12874,7 +12874,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           obtain ⟨c', q⟩ := q
           obtain rfl : c' = c := by simpa using hqc
           obtain rfl : q = (ps1, b1) := he
-          obtain ⟨h1, ha, hf⟩ := lrCheck_spec (hlrc _ hq) hlk0 hok
+          obtain ⟨h1, ha, hf⟩ := lrCheck_spec (hlrc _ (List.mem_filter.mp hq).1) hlk0 hok
           exact ⟨h1, Inox.Alpha.lamAlpha_ev ha fun x _ hx =>
               (Inox.Canon.lookup_sort_trim hx vs).symm,
             fun p hp => Inox.Canon.lookup_sort_trim (hf p hp) vs⟩
