@@ -225,6 +225,12 @@ gives each function at the elements it is called at).
   datatype (`ParamKind`). Each bag of the type relates to a value of the datatype of the
   same type of elements, and each value of the datatype to a bag
   (`bag_alike`), so that both quantifiers have the same truth (`params_alike`).
+- Quantifiers over sorts whose fields hold bags, at any type arguments. The encoders
+  change the types of the fields, so that the sort isn't the same in both programs. Its
+  values are related by induction on their size, as those of a field may be of the sort
+  itself (`sort_below` in [`SortTyping.lean`](../Inox/SortTyping.lean)). The reader makes
+  these sorts elements of bags (`rangesOf`), which `elemOfCheck` checks
+  ([`ElemCheck.lean`](../Inox/ElemCheck.lean)).
 - Quantifiers over dependent tuples of these types (`SigmaType`), such as
   `(a: BigInt, b: { b: BigInt | pre(a) && b > 0 })`, whose components may
   have refinements whose predicates mention the earlier components, of the
@@ -275,8 +281,9 @@ an application has that bound too.
   merge.
 - Types of elements without functions. Those that quantifiers range over, as the
   type of the parameter or as what a call instantiates a type parameter with, may
-  hold bags, sets, maps and tuples of these, but not values of sorts whose fields hold
-  bags (`ElemOf`, `Base.typed`).
+  hold bags, sets, maps and tuples of these, and values of sorts without an invariant
+  whose fields are of any of these types, also of the sort itself (`ElemOf`, `SortsOf`,
+  `Base.typed`).
 
 These hypotheses don't contradict each other: [`BagBase.lean`](../Inox/BagBase.lean)
 gives the relations of the elements and their equality that `Base` is about,
@@ -288,7 +295,8 @@ equivalence on them ([`ValueEq.lean`](../Inox/ValueEq.lean)).
 
 **What it doesn't cover yet.** Bags of values that hold functions, whose equality
 the semantics doesn't define, refinements of bags by a predicate, quantifiers
-over values of sorts whose fields hold bags, and quantifiers over other values.
+over values of sorts whose fields hold bags where the sort has an invariant or its
+fields have refined types, and quantifiers over other values.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
