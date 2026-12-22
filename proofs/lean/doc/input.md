@@ -1382,8 +1382,11 @@ takes the arguments that Inox types to values of the type of the result. The clo
 whose body type checks are admissible (`admissible_lam_caps`), whatever function values, reals and
 datatypes they capture: the instances of functions that the semantics checks each captured value
 with are merged with those of the body. The parameters may be of function types; sets, bags and maps
-are left out, as are the results of other function values, and total functions, where a closure has
-a type only if its applications terminate.
+are left out, and total functions, where a closure has a type only if its applications terminate.
+The function values that other function values return have such a type where the ones that return
+them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the graphs whose
+function values are typed are the largest set of graphs that this holds of (`Link.typedGs`), so that
+function values may return and take each other's.
 
 The converse, that a term is of a type, comes from the same types
 (`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
