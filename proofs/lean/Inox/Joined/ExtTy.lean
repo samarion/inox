@@ -87,11 +87,10 @@ theorem trl_refl_r : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoT
 def ArgT0 (O : Oracle) (P : Program) (T : Ty) : Prop :=
   FoTy P T ∧ ∀ v, O.has_type P noEnv v T = true ↔ valTy (pCs P) (pSs P) T v = true
 
-/-- Values of the first-order type `T` are extensionally equal exactly when their normal forms up
-to order are the same. -/
+/-- Values of the first-order type `T` are extensionally equal exactly when their normal forms are the same. -/
 def ResT0 (O : Oracle) (P : Program) (T : Ty) : Prop :=
   FoTy P T ∧ ∀ a b, valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
-    (O.ext_equal P a b = true ↔ canonP a = canonP b)
+    (O.ext_equal P a b = true ↔ canonD a = canonD b)
 
 /-- Types of `ResT0`, and types of functions from types of `ArgT0` to such types. -/
 inductive ExtT (O : Oracle) (P : Program) : Ty → Prop where
@@ -201,10 +200,10 @@ theorem extV_of_same (hO : O.Sound) {T : Ty} (hT : ExtT O P T) {f g : Value}
 
 /-! ## Classes at first-order types -/
 
-/-- Equivalent values of a first-order type have the same normal form up to order. -/
+/-- Equivalent values of a first-order type have the same normal form. -/
 theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T →
     valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true →
-    Inox.Equivalent.EV a b → canonP a = canonP b := by
+    Inox.Equivalent.EV a b → canonD a = canonD b := by
   intro s
   induction s with
   | zero => intro T a b h; omega
@@ -212,7 +211,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
     have hl : ∀ (Ts : List Ty) (xs ys : List Value), (∀ x ∈ xs, sizeOf x < s) →
         foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true →
         valTys (pCs P) (pSs P) Ts xs = true → valTys (pCs P) (pSs P) Ts ys = true →
-        Inox.Equivalent.EVs xs ys → canonPs xs = canonPs ys := by
+        Inox.Equivalent.EVs xs ys → canonDs xs = canonDs ys := by
       intro Ts
       induction Ts with
       | nil => intro xs ys _ _ h1 h2 _; cases xs <;> cases ys <;> simp_all [valTys]
@@ -224,12 +223,12 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
         unfold equiv_values at he
         obtain ⟨e1, e2⟩ := Bool.and_eq_true_iff.mp he
         simp only [foTys, Bool.and_eq_true] at hF
-        simp only [canonPs]
+        simp only [canonDs]
         rw [ih U x y (hs x List.mem_cons_self) hF.1 h1.1 h2.1 e1,
           ihs xs ys (fun z hz => hs z (List.mem_cons_of_mem _ hz)) hF.2 h1.2 h2.2 e2]
     have ha : ∀ (U : Ty) (xs ys : List Value), (∀ x ∈ xs, sizeOf x < s) → FoTy P U →
         valAll (pCs P) (pSs P) U xs = true → valAll (pCs P) (pSs P) U ys = true →
-        Inox.Equivalent.EVs xs ys → canonPs xs = canonPs ys := by
+        Inox.Equivalent.EVs xs ys → canonDs xs = canonDs ys := by
       intro U xs
       induction xs with
       | nil =>
@@ -246,12 +245,12 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
           replace he : equiv_values _ _ = true := he
           unfold equiv_values at he
           obtain ⟨e1, e2⟩ := Bool.and_eq_true_iff.mp he
-          simp only [canonPs]
+          simp only [canonDs]
           rw [ih U x y (hs x List.mem_cons_self) hF h1.1 h2.1 e1,
             ihs ys (fun z hz => hs z (List.mem_cons_of_mem _ hz)) hF h1.2 h2.2 e2]
     have hm : ∀ (K V : Ty) (xs ys : List MapEntry), sizeOf xs < s → FoTy P K → FoTy P V →
         valMap (pCs P) (pSs P) K V xs = true → valMap (pCs P) (pSs P) K V ys = true →
-        Inox.Equivalent.EM xs ys → canonPE xs = canonPE ys := by
+        Inox.Equivalent.EM xs ys → canonDE xs = canonDE ys := by
       intro K V xs
       induction xs with
       | nil =>
@@ -271,7 +270,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
           unfold equiv_map at he
           simp only [Bool.and_eq_true] at he
           simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at hs
-          simp only [canonPE]
+          simp only [canonDE]
           rw [ih K k k' (by omega) hK h1.1.1 h2.1.1 he.1.1,
             ih V v v' (by omega) hV h1.1.2 h2.1.2 he.1.2, ihs ys (by omega) hK hV h1.2 h2.2 he.2]
     intro T0 a b hs hT0 h10 h20 he
@@ -290,7 +289,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
       simp only [valTy] at h2
       simp only [FoTy, foTy] at hT
       simp only [Value.TupleV.sizeOf_spec] at hs
-      simp only [canonP]
+      simp only [canonD]
       rw [hl Ts _ ys (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h1 h2 hq]
     case ADTType sn tps =>
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1
@@ -300,7 +299,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
       · rename_i Fs hFs
         simp only [hFs, Bool.and_eq_true] at h1 h2
         simp only [Value.ADTV.sizeOf_spec] at hs
-        simp only [canonP]
+        simp only [canonD]
         rw [hl _ _ ys (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
           (ctorTys_foTys hFs hT) h1.2 h2.2 hq]
       · simp at h1
@@ -310,7 +309,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
       simp only [valTy, storedOk, Bool.and_eq_true, decide_eq_true_eq] at h1 h2
       simp only [FoTy, foTy] at hT
       simp only [Value.SetV.sizeOf_spec] at hs
-      simp only [canonP]
+      simp only [canonD]
       rw [ha U _ ys (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT h1.1 h2.1 hq.2,
         h1.2.1, h2.2.1]
     case MapType K V =>
@@ -319,7 +318,7 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
       simp only [valTy, storedOk, Bool.and_eq_true, decide_eq_true_eq] at h1 h2
       simp only [FoTy, foTy, Bool.and_eq_true] at hT
       simp only [Value.MapV.sizeOf_spec] at hs
-      simp only [canonP]
+      simp only [canonD]
       rw [hm K V _ ys (by omega) hT.1 hT.2 h1.1.1.1 h2.1.1.1 hq.2.2.1,
         ih V _ d' (by omega) hT.2 h1.1.1.2 h2.1.1.2 hq.2.2.2, h1.1.2.1, h2.1.2.1, h1.2, h2.2]
     all_goals first
@@ -327,9 +326,9 @@ theorem ev_fo : ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → FoTy P T 
       | (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at h1
          rw [(Inox.Equivalent.eqv_iff _ _).1 he])
 
-/-- Values of one class at a first-order type have the same normal form up to order. -/
+/-- Values of one class at a first-order type have the same normal form. -/
 theorem csame_fo {T : Ty} (hT : FoTy P T) {a b : Value} (h : CSame O P T a b) :
-    canonP a = canonP b := by
+    canonD a = canonD b := by
   induction h with
   | step h =>
     obtain ⟨h1, h2, h | h⟩ := h

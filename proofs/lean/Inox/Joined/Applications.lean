@@ -38,7 +38,7 @@ import Inox.Joined.FalseSound
 import Inox.Joined.WitVals
 import Inox.Joined.PiDepSound
 import Inox.Joined.WitFns
-import Inox.Joined.SetArgs
+import Inox.Joined.SameTrV
 import Inox.Joined.TupleSel
 import Inox.Joined.TypeOfBridge
 
@@ -929,22 +929,6 @@ theorem vrs_unique {K : Id → Option Id} {C : Codes} {cs : List Constructor}
         rw [vr_unique hK h h' (hf _ List.mem_cons_self) a b,
           vrs_unique hK hr hr' (fun x hx => hf x (List.mem_cons_of_mem _ hx)) as bs]
 end
-
-open Smtm in
-/-- Strings of characters of nonnegative codes that are the same SMT values are the same. -/
-theorem pack_string_inj : ∀ {xs ys : List Int}, (∀ c ∈ xs, 0 ≤ c) → (∀ c ∈ ys, 0 ≤ c) →
-    native_pack_string (xs.map Int.toNat) = native_pack_string (ys.map Int.toNat) → xs = ys
-  | [], [], _, _, _ => rfl
-  | [], _ :: _, _, _, h | _ :: _, [], _, _, h => by
-    simp [native_pack_string, native_pack_seq] at h
-  | x :: xs, y :: ys, hx, hy, h => by
-    simp only [native_pack_string, List.map_cons, native_pack_seq, SmtSeq.cons.injEq,
-      SmtValue.Char.injEq] at h
-    have h1 := hx x (.head _)
-    have h2 := hy y (.head _)
-    have e : x.toNat = y.toNat := by simpa using h.1
-    rw [show x = y by omega, pack_string_inj (fun c hc => hx c (.tail _ hc))
-      (fun c hc => hy c (.tail _ hc)) h.2]
 
 mutual
 /-- Values of a type of `plainQField S` that are the same SMT values are the same. -/

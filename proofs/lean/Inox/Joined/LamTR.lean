@@ -1,4 +1,5 @@
 import Inox.Joined.RelOracle
+import Inox.NormalForm
 import Inox.BoundTyping
 import Inox.Joined.FreeVars
 import Inox.Intended
@@ -144,63 +145,6 @@ theorem foSorts_fields (cs : List Constructor) (ss : List ADTSort) :
   split
   · next h => exact List.all_eq_true.mp h s (by simpa [h] using hs)
   · next h => simp [h] at hs
-
-section Canon
-open Classical
-
-/-- Values in the order of their codes. -/
-noncomputable def sortV (xs : List Value) : List Value :=
-  xs.mergeSort fun a b => decide (Inox.Countable.valueCode a ≤ Inox.Countable.valueCode b)
-
-/-- The key of a map entry. -/
-def entryKey : MapEntry → Value
-  | .MapEntry k _ => k
-
-/-- The value of a map entry. -/
-def entryVal : MapEntry → Value
-  | .MapEntry _ v => v
-
-/-- Map entries in the order of the codes of their keys. -/
-noncomputable def sortE (es : List MapEntry) : List MapEntry :=
-  es.mergeSort fun a b =>
-    decide (Inox.Countable.valueCode (entryKey a) ≤ Inox.Countable.valueCode (entryKey b))
-
-/-- The entries whose key no earlier entry has: those that a lookup finds. -/
-noncomputable def firstKeys : List MapEntry → List MapEntry
-  | [] => []
-  | e :: es => e :: (firstKeys es).filter fun f => entryKey f ≠ entryKey e
-
-mutual
-/-- The normal form of a first-order value for the equality of the semantics: sets as their sorted
-elements without repeats, maps as their default and the sorted entries that a lookup finds and
-that differ from the default, without the types that the equality doesn't look at. -/
-noncomputable def canonD : Value → Value
-  | .TupleV xs => .TupleV (canonDs xs)
-  | .ADTV c _ xs => .ADTV c [] (canonDs xs)
-  | .SetV _ xs => .SetV .UnitType (sortV (canonDs xs).dedup)
-  | .MapV _ _ es d =>
-    .MapV .UnitType .UnitType
-      (sortE ((firstKeys (canonDE es)).filter fun e => entryVal e ≠ canonD d)) (canonD d)
-  | v => v
-
-noncomputable def canonDs : List Value → List Value
-  | [] => []
-  | x :: xs => canonD x :: canonDs xs
-
-noncomputable def canonDE : List MapEntry → List MapEntry
-  | [] => []
-  | .MapEntry k v :: es => .MapEntry (canonD k) (canonD v) :: canonDE es
-end
-
-/-- The code of the normal form of a value for the equality: values that the equality finds the
-same have the same key. -/
-noncomputable def eqKey (v : Value) : Int := Inox.Countable.valueCode (canonD v)
-
-/-- The entries whose key is of the class `κ` of the equality. -/
-noncomputable def clsE (κ : Int) (es : List MapEntry) : List MapEntry :=
-  es.filter fun e => decide (eqKey (entryKey e) = κ)
-
-end Canon
 
 /-- The elements of a set of the type of elements `T`, as the semantics keeps them: of a stored
 type of the erasure of `T`, and of distinct elements that equality compares as values. -/

@@ -685,7 +685,7 @@ theorem flat_eval_ok {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
       all_goals cases hv
     all_goals cases hv
 
-set_option maxHeartbeats 1600000 in
+set_option maxHeartbeats 3200000 in
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
 is lowered to evaluates to a value that relates to it with that fuel or more, when the variables
 have their values with the fuel `B` or more, and the value is of the kind of the relation. A
@@ -2743,9 +2743,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
             (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
             ⟨⟨hmd, rm2⟩, rmd.elim .inl fun h => .inr h.2⟩
             (pwe_and_or (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm1)
-              (rmd.elim .inl fun h => .inr h.1)) hu
-          have hr2 := hup.map ⟨hr.1.2, hr.2⟩
-          refine ⟨hvw.elim (fun h => h ▸ hmd) fun ⟨k, h⟩ => hmw k _ h, r', ve_vk hr2.1 hr2.2, (max Bf (max Ne1 Ne2)),
+              (rmd.elim .inl fun h => .inr h.1)) hv
+          refine ⟨hr.1.1, r', ve_vk hr.1.2 hr.2, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hg, Inox.Bridge.map_get_fuel hO hC.noEq f fuel]
         · cases hv
@@ -2821,8 +2820,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           cases hkm with
           | mmap hmk hmw hmd =>
           have hkey : open Classical in ∀ k b, MapEntry.MapEntry k b ∈ xs →
-              O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv)) := fun k b hm =>
-            ek_veq_keyNF hO hC.eqKinds hC.eqSrc hok (hmk k b hm) hkx
+              O.value_eq Ps fuel k xv = .Ok (decide (canonD k = canonD xv)) := fun k b hm =>
+            ek_veq_canonD hO hC.eqKinds hC.eqSrc hok (hmk k b hm) hkx
           obtain ⟨u, hu, hup⟩ := map_get_keyStableD hO hsub hst hkey hv
           have hvw := map_get_or hO hv
           obtain ⟨r', hg, hr⟩ := map_get_pw hO (hQ hok) (lk_vh hkx rx)
@@ -2869,10 +2868,10 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
               | mmap hmk hmw hmd hmA hmB hmn =>
               have hdist := distinct_map_put hO hmk hmn hkx hys
               have hkey : open Classical in ∀ k b, MapEntry.MapEntry k b ∈ xs →
-                  O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv)) := fun k b hm =>
-                ek_veq_keyNF hO hC.eqKinds hC.eqSrc hok (hmk k b hm) hkx
+                  O.value_eq Ps fuel k xv = .Ok (decide (canonD k = canonD xv)) := fun k b hm =>
+                ek_veq_canonD hO hC.eqKinds hC.eqSrc hok (hmk k b hm) hkx
               have hput : open Classical in ∀ l : List MapEntry, (∀ k b, MapEntry.MapEntry k b ∈ l →
-                  O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv))) →
+                  O.value_eq Ps fuel k xv = .Ok (decide (canonD k = canonD xv))) →
                   map_put O Ps fuel l xv yv = .Ok (.MapEntry xv yv :: l.eraseP (keyIs xv)) := by
                 intro l hl
                 simp only [map_put, map_remove_eraseP hl]
@@ -2957,8 +2956,8 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       have hks0 := (has_set_inv hu0).1
                       have hdist := distinct_map_merge hO h2k h2n hks0 hrest hzs
                       have hq : ∀ a b, Has S.kinds Cd kk.lk a → Has S.kinds Cd kk.lk b →
-                          O.value_eq Ps fuel a b = .Ok (open Classical in decide (keyNF a = keyNF b)) :=
-                        fun a b ha hb => ek_veq_keyNF hO hC.eqKinds hC.eqSrc (EK.ok_of_key hkk) ha hb
+                          O.value_eq Ps fuel a b = .Ok (open Classical in decide (canonD a = canonD b)) :=
+                        fun a b ha hb => ek_veq_canonD hO hC.eqKinds hC.eqSrc (EK.ok_of_key hkk) ha hb
                       rw [map_without_filter hO fun k b hm x hx => hq _ _ (hks0 x hx) (h2k k b hm)]
                         at hrest
                       cases hrest

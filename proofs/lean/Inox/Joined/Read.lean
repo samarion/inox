@@ -727,7 +727,7 @@ theorem canonL_eq {xs ys : List Value} (h : ∀ z, z ∈ xs ↔ z ∈ ys) : cano
 order they come in. -/
 noncomputable def sortKeys (es : List MapEntry) : List MapEntry :=
   es.mergeSort fun a b =>
-    decide (vcode (keyNF (mapEntryKey a)) ≤ vcode (keyNF (mapEntryKey b)))
+    decide (vcode (canonD (entryKey a)) ≤ vcode (canonD (entryKey b)))
 
 theorem sortKeys_perm (es : List MapEntry) : (sortKeys es).Perm es := List.mergeSort_perm _ _
 
@@ -751,28 +751,21 @@ theorem filter_mergeSort_on {α : Type} (f : α → Int) (l : List α) (κ : Int
   exact ((List.mergeSort_perm l _).filter _).length_eq.symm
 
 open Classical in
-/-- The entries in the order of the codes of their keys keep the order of the entries of keys
-equal up to type arguments. -/
-theorem sortKeys_stable (es : List MapEntry) : KeyStable (sortKeys es) es := by
-  intro v
-  have hf : ∀ l : List MapEntry, l.filter (fun e => decide (keyNF (mapEntryKey e) = v)) =
-      l.filter (fun e => decide (vcode (keyNF (mapEntryKey e)) = vcode v)) := fun l =>
+/-- The entries of a map, without the lone entries of its default, in the order of the codes of
+their keys, have the lookups of the map. -/
+theorem sortKeys_stableD {U : Value → Value → Prop} (hU : ∀ a, U a a) (d : Value)
+    (es : List MapEntry) : KeyStableD U d (sortKeys (dropX d es)) es := by
+  refine keyStableD_of_dropC hU fun v => ?_
+  have hf : ∀ l : List MapEntry, keyCls v l =
+      l.filter (fun e => decide (vcode (canonD (entryKey e)) = vcode v)) := fun l =>
     List.filter_congr fun e _ => by
-      by_cases h : keyNF (mapEntryKey e) = v
+      by_cases h : canonD (entryKey e) = v
       · simp [h]
       · simp only [h, decide_false]
         exact (decide_eq_false fun h' => h (vcode_inj h')).symm
-  rw [hf, hf]
-  exact filter_mergeSort_on (fun e => vcode (keyNF (mapEntryKey e))) es (vcode v)
-
-/-- The entries of a map, without the lone entries of its default, in the order of the codes of
-their keys, have the entries of each class of keys of the map but for lone entries of its
-default. -/
-theorem sortKeys_stableD (d : Value) (es : List MapEntry) :
-    KeyStableD d (sortKeys (dropX d es)) es := by
-  intro v
-  have h := sortKeys_stable (dropX d es) v
-  have e : keyCls v (sortKeys (dropX d es)) = keyCls v (dropX d es) := h
+  have e : keyCls v (sortKeys (dropX d es)) = keyCls v (dropX d es) := by
+    rw [hf, hf]
+    exact filter_mergeSort_on (fun e => vcode (canonD (entryKey e))) (dropX d es) (vcode v)
   rw [e, keyCls_dropX, dropC_idem]
 
 theorem sortKeys_dropX_subset (d : Value) (es : List MapEntry) : sortKeys (dropX d es) ⊆ es :=
