@@ -159,7 +159,7 @@ theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Prog
     · obtain ⟨h, rfl⟩ : ∃ h, k = .code h := by
         cases k <;> simp_all [detK]
       obtain ⟨ps, e, env, rfl⟩ := hclo h rfl
-      simp [has_closure] at hnc
+      simp [contains_function] at hnc
 
 /-! ## The arguments -/
 

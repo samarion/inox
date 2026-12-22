@@ -659,7 +659,7 @@ def UpIHG (O : Oracle) (R : InputRead) (L : Link) (A : List (Ty × Id × Id)) (A
       O.has_type R.program E (upV L (L.targs R) v) (.ADTType s args) = true ∧
       VK (L.sig R).cmap C (fieldKindOfTy (.ADTType s args)) (upV L (L.targs R) v) v CT ∧
       Has (L.sig R).kinds Cd (fieldKindOfTy (.ADTType s args)) (upV L (L.targs R) v) ∧
-      has_closure (upV L (L.targs R) v) = false
+      contains_function (upV L (L.targs R) v) = false
 
 theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF Q) (hA : typFnOk R L Q M A = true) {n : Nat}
@@ -671,7 +671,7 @@ theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
           VK (L.sig R).cmap C (fieldKindOfTy (O.resolve (env_types E) T)) (upV L (L.targs R) v) v
             CT ∧
           Has (L.sig R).kinds Cd (fieldKindOfTy (O.resolve (env_types E) T)) (upV L (L.targs R) v) ∧
-          has_closure (upV L (L.targs R) v) = false
+          contains_function (upV L (L.targs R) v) = false
   | 0, _, _, _, _, _, hm, _, _, _ => absurd hm (Nat.not_lt_zero _)
   | m + 1, T, T', v, E, E', hm, hsz, hp, h => by
     rcases hp with hp | ⟨y, B, q, hU, hq, hfp, fuel, hev⟩ | ⟨g, s', hg, rfl, hf⟩
@@ -753,9 +753,9 @@ theorem upG_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
         VKs (L.sig R).cmap C (fs.map (fieldKindIn O (env_types E))) (upVs L (L.targs R) vs) vs CT ∧
         Has (L.sig R).kinds Cd (.tuple (fs.map (fieldKindIn O (env_types E))))
           (.TupleV (upVs L (L.targs R) vs)) ∧
-        any_has_closure (upVs L (L.targs R) vs) = false
+        any_contains_function (upVs L (L.targs R) vs) = false
   | [], [], [], _, _, _, _, _, _, _ => by
-    refine ⟨?_, trivial, .tupleNil, by simp [upVs, any_has_closure]⟩
+    refine ⟨?_, trivial, .tupleNil, by simp [upVs, any_contains_function]⟩
     simp only [upVs]
     exact hO.params_of_det Oracle.Det.params_nil
   | [], [], _ :: _, _, _, _, _, _, _, h => by
@@ -772,7 +772,7 @@ theorem upG_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
       (by simpa using hl)
       (fun g U hm => by rw [Inox.Simplified.env_types_bind]; exact hr g U (by simp [hm])) hg.2 h.2
     rw [Inox.Simplified.env_types_bind] at c' d'
-    refine ⟨?_, ⟨c, c'⟩, .tupleCons d d', by simp [upVs, any_has_closure, e, e']⟩
+    refine ⟨?_, ⟨c, c'⟩, .tupleCons d d', by simp [upVs, any_contains_function, e, e']⟩
     simp only [upVs]
     exact hTW.params_cons_up hO a a'
   | .Param _ _ :: _, .Param _ _ :: _, [], _, _, _, _, _, _, h => by
@@ -865,7 +865,7 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
                     rw [resolve_inst hO tps4 args (env_types E) T, hres])
                   hFG hpv'
                 simp only [upV, hpre, Option.getD_some]
-                refine ⟨?_, ?_, ?_, by simp only [has_closure]; exact e⟩
+                refine ⟨?_, ?_, ?_, by simp only [contains_function]; exact e⟩
                 · simp only [InputRead.program] at a ⊢
                   refine hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => ?_)
                   have ha := hqa.2 _ _ (hTW.det_params hO a)

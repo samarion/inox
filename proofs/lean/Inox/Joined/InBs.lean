@@ -137,13 +137,62 @@ theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
   simp only [holdOf_inBs, wkeys_inBs]
   rfl
 
+mutual
+theorem argN_inBs : ∀ T : Ty, (L.withInBs bs).argN R T = L.argN R T
+  | .RefinementType _ T _ => by simp only [Link.argN, argN_inBs T]
+  | .TupleType Ts => by simp only [Link.argN, argNs_inBs Ts]
+  | .SetType E => by simp only [Link.argN, argN_inBs E]; rfl
+  | .MapType A B => by simp only [Link.argN, argN_inBs B]; rfl
+  | .FunctionType _ _ | .ADTType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType
+  | .RealType | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
+  | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => by simp only [Link.argN]; rfl
+
+theorem argNs_inBs : ∀ Ts : List Ty, (L.withInBs bs).argNs R Ts = L.argNs R Ts
+  | [] => by simp only [Link.argNs]
+  | T :: Ts => by simp only [Link.argNs, argN_inBs T, argNs_inBs Ts]
+end
+
+theorem argC_inBs : (L.withInBs bs).argC R = L.argC R := by
+  funext T; simp only [Link.argC, argN_inBs]
+
+theorem appCheckL_inBs : appCheckL R r (L.withInBs bs) = appCheckL R r L := by
+  funext x g
+  unfold appCheckL appCheckT appCheck
+  simp only [argC_inBs]
+  rfl
+
+theorem rappCheck_inBs : rappCheck R r (L.withInBs bs) = rappCheck R r L := by
+  funext x g
+  unfold rappCheck
+  simp only [argC_inBs]
+  rfl
+
+theorem gtCheck_inBs : gtCheck R r (L.withInBs bs) = gtCheck R r L := by
+  funext p
+  unfold gtCheck
+  simp only [argC_inBs]
+  rfl
+
+theorem graphTy_inBs : (L.withInBs bs).graphTy R r = L.graphTy R r := by
+  funext T
+  unfold Link.graphTy
+  simp only [argC_inBs]
+  rfl
+
+theorem waCheck_inBs : waCheck R r (L.withInBs bs) = waCheck R r L := by
+  funext p
+  unfold waCheck
+  simp only [graphTy_inBs]
+  rfl
+
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,
-    holdOf_inBs]
-  rfl
+    holdOf_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs]
+  repeat' refine congrArg₂ Bool.and ?_ ?_
+  all_goals rfl
 
 end
 

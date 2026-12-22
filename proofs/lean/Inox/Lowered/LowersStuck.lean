@@ -1075,7 +1075,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         split at hs
         · cases hs
         · next hr =>
-          have h' := eq_kept_stuck (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq hk ⟨hka, ra⟩
+          have h' := eq_kept_stuck (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq (LSig.eqOk_t hk hSP) ⟨hka, ra⟩
             ⟨hkb, rb⟩ hr
           exact ⟨max fuel (max Ne1 Ne2), fun f hf => by
             simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega),
@@ -3438,7 +3438,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         split at hs
         · cases hs
         · next hc =>
-          obtain ⟨b, hb⟩ := so_contains hO (fuel := fuel) (hDom hok) (has_set_inv hks).1 hka
+          obtain ⟨b, hb⟩ := so_contains hO (fuel := fuel) (hDom (LSig.clOk_el hok hSP)) (has_set_inv hks).1 hka
           simp only [set_elems, hb] at hc
           cases hc
         · cases hs
@@ -3469,7 +3469,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_insert_all hO (fuel := fuel) (hDom hok) (has_set_inv hka).1 (has_set_inv hkb).1
+          obtain ⟨zs, hz⟩ := so_insert_all hO (fuel := fuel) (hDom (LSig.clOk_el hok hSP)) (has_set_inv hka).1 (has_set_inv hkb).1
           simp only [set_elems, hz] at hop
           cases hop
         · cases hs
@@ -3501,7 +3501,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_filter hO (fuel := fuel) (hDom hok) (keep := true) (has_set_inv hkb).1 (has_set_inv hka).1
+          obtain ⟨zs, hz⟩ := so_filter hO (fuel := fuel) (hDom (LSig.clOk_el hok hSP)) (keep := true) (has_set_inv hkb).1 (has_set_inv hka).1
           simp only [set_elems, hz] at hop
           cases hop
         · cases hs
@@ -3533,7 +3533,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_filter hO (fuel := fuel) (hDom hok) (keep := false) (has_set_inv hkb).1 (has_set_inv hka).1
+          obtain ⟨zs, hz⟩ := so_filter hO (fuel := fuel) (hDom (LSig.clOk_el hok hSP)) (keep := false) (has_set_inv hkb).1 (has_set_inv hka).1
           simp only [set_elems, hz] at hop
           cases hop
         · cases hs
@@ -3565,7 +3565,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_subset hO (fuel := fuel) (hDom hok) (has_set_inv hkb).1 (has_set_inv hka).1
+          obtain ⟨zs, hz⟩ := so_subset hO (fuel := fuel) (hDom (LSig.clOk_el hok hSP)) (has_set_inv hkb).1 (has_set_inv hka).1
           simp only [set_elems, hz] at hop
           cases hop
         · cases hs
@@ -3599,7 +3599,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       obtain ⟨w, hw, -⟩ := hΓ x y _ hx
       exact ⟨w, by rw [fevalA]; exact hw⟩
     obtain ⟨vs, hvs⟩ := list_all_ok hok2
-    have := set_stuck_list (fun xs0 v hx0 hv => so_insert hO (hDom hok) hx0 hv) hs2 hD hst
+    have := set_stuck_list (fun xs0 v hx0 hv => so_insert hO (hDom (LSig.clOk_el hok hSP)) hx0 hv) hs2 hD hst
     rw [hvs] at this
     cases this
   case setLet t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr ha hb ihe iha ihb =>
@@ -3637,7 +3637,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       split at hs
       · next va hva =>
         obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-        obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := fuel) (hDom hok) (has_set_inv hkt).1
+        obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := fuel) (hDom (LSig.clOk_el hok hSP)) (has_set_inv hkt).1
           hka
         simp [set_elems, hy] at hs
       · next hsa =>

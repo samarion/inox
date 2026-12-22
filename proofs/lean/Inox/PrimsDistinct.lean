@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.ContainsFunction
 import Inox.NormalForm
 
 /-!
@@ -111,13 +112,14 @@ theorem set_insert_pd {xs : List Value} {v : Value} {r : List Value}
   · cases h
     refine prims_distinct_cons (fun hp => ?_) hx
     exfalso
-    cases v <;> simp_all [eq_prim, has_closure]
+    cases v <;> simp_all [eq_prim, contains_function]
   · split at h
     · rename_i b hb
       split at h
       · cases h; exact hx
       · cases h
-        refine prims_distinct_cons (fun hp => set_contains_false hO (P := P) (n := n) hp ?_) hx
+        refine prims_distinct_cons (fun hp hm => set_contains_false hO (P := P) (n := n)
+          (xs := without_functions xs) hp ?_ (mem_without_functions.mpr ⟨hm, by simp_all⟩)) hx
         cases b <;> simp_all
     all_goals cases h
 
@@ -255,13 +257,14 @@ theorem prims_distinct_of_values : ∀ {xs : List Value},
     unfold distinct_values at h
     split at h
     · next hc =>
-      exact prims_distinct_cons (fun hp => by cases x <;> simp_all [eq_prim, has_closure])
+      exact prims_distinct_cons (fun hp => by cases x <;> simp_all [eq_prim, contains_function])
         (prims_distinct_of_values h)
     · split at h
       · next b hb =>
         cases b
         · simp only [Bool.false_eq_true, ↓reduceDIte] at h
-          exact prims_distinct_cons (fun hp => set_contains_false hO hp hb)
+          exact prims_distinct_cons (fun hp hm => set_contains_false hO hp hb
+            (mem_without_functions.mpr ⟨hm, by simp_all⟩))
             (prims_distinct_of_values h)
         · simp at h
       all_goals cases h

@@ -234,7 +234,7 @@ theorem keysV_take {xs : List MapEntry} {d : Value} :
 /-- A list of values that the equality of the semantics compares by `κ` is of distinct values
 when their values of `κ` are. -/
 theorem distinct_of_eq {O : Oracle} (hO : O.Sound) {P : Program} :
-    ∀ {xs : List Value}, (∀ a ∈ xs, has_closure a = false) →
+    ∀ {xs : List Value}, (∀ a ∈ xs, contains_function a = false) →
       (∀ a ∈ xs, ∀ b ∈ xs, O.value_eq P fuel a b = .Ok (decide (κ a = κ b))) →
       distinct_values O P fuel xs = .Ok (decide ((xs.map κ).Nodup))
   | [], _, _ => by simp [distinct_values]
@@ -253,7 +253,8 @@ theorem distinct_of_eq {O : Oracle} (hO : O.Sound) {P : Program} :
         · simp only [hy, decide_false, Bool.false_eq_true, dite_false]
           rw [ih (fun z hz => hys z (.tail _ hz))]
           simp [hy]
-    simp only [distinct_values, hnc x (.head _), Bool.false_eq_true, dite_false, hc xs (fun _ h => h),
+    simp only [distinct_values, hnc x (.head _), Bool.false_eq_true, dite_false,
+      without_functions_eq (fun a ha => hnc a (.tail _ ha)), hc xs (fun _ h => h),
       distinct_of_eq hO (fun a ha => hnc a (.tail _ ha))
         (fun a ha b hb => h a (.tail _ ha) b (.tail _ hb)), List.map_cons,
       List.nodup_cons, List.mem_map]

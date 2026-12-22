@@ -36,12 +36,12 @@ theorem forall_of_ofTys {cs : List Constructor} {ss : List ADTSort} :
     cases h with
     | cons h hs => exact .cons h (forall_of_ofTys hs)
 
-theorem any_has_closure_false : ∀ {vs : List Value}, (∀ x ∈ vs, has_closure x = false) →
-    any_has_closure vs = false
-  | [], _ => by simp [any_has_closure]
+theorem any_contains_function_false : ∀ {vs : List Value}, (∀ x ∈ vs, contains_function x = false) →
+    any_contains_function vs = false
+  | [], _ => by simp [any_contains_function]
   | x :: xs, h => by
-    simp only [any_has_closure, Bool.or_eq_false_iff]
-    exact ⟨h x (by simp), any_has_closure_false fun y hy => h y (by simp [hy])⟩
+    simp only [any_contains_function, Bool.or_eq_false_iff]
+    exact ⟨h x (by simp), any_contains_function_false fun y hy => h y (by simp [hy])⟩
 
 mutual
 /-- Values of the types that data maps lower hold no collections outside closures. -/
@@ -196,7 +196,7 @@ theorem dataHas_of (hM : dataMapOk cs ss K D M = true)
     (hCd : ∀ g v, Cd g v → ∃ ps b e, v = .ClosureV ps b e)
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
     (hDk : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → Has K.kinds Cd (.data s) x)
-    (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false) :
+    (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → contains_function x = false) :
     DataHas cd Cd K C CT cs ss ds := fun s hs => by
   refine ⟨hDk s hs, fun y ⟨x, hx, hy⟩ => ?_⟩
   have h : VK K C (.data s) x (lowerT cs ss cd K (.ADTType s []) x) CT :=

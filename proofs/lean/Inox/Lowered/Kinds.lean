@@ -1127,6 +1127,9 @@ structure LSig where
   /-- the datatypes of the input whose values the lowering keeps the equality of: those without
   an equality of their own, of fields of the kinds of `eqKind` -/
   eqSorts : Id → Bool := fun _ => false
+  /-- the datatypes of the elements of sets, whose values may hold function values: those without an
+  equality of their own, of fields of the kinds of `clK`, among them those of `eqSorts` -/
+  clSorts : Id → Bool := fun _ => false
   /-- the functions of the input whose bodies are held (`Inox.Joined.heldSet`): the predicates
   of the refinements that the checks read are held with them, so that they have the same values
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
@@ -1868,25 +1871,25 @@ inductive NoCloK (S : Id → Prop) : LK → Prop where
 /-- A value of a kind of `NoCloK` has no function values in it. -/
 theorem has_noClo {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
     {S : Id → Prop} (hT : ∀ c s tps ks, T c = some (s, tps, ks) → S s → ∀ k ∈ ks, NoCloK S k)
-    {k : LK} {v : Value} (h : Has T Cd k v) (hg : NoCloK S k) : has_closure v = false := by
+    {k : LK} {v : Value} (h : Has T Cd k v) (hg : NoCloK S k) : contains_function v = false := by
   induction h with
-  | int => simp [has_closure]
-  | @prim w hp => cases w <;> simp_all [IsPrim, has_closure]
-  | tupleNil => simp [has_closure, any_has_closure]
+  | int => simp [contains_function]
+  | @prim w hp => cases w <;> simp_all [IsPrim, contains_function]
+  | tupleNil => simp [contains_function, any_contains_function]
   | tupleCons _ _ ih ihr =>
     cases hg with
     | tuple hks =>
       have h1 := ih (hks _ (by simp))
       have h2 := ihr (.tuple fun k hk => hks k (by simp [hk]))
-      simp only [has_closure, any_has_closure] at h2 ⊢
+      simp only [contains_function, any_contains_function] at h2 ⊢
       simp [h1, h2]
   | data hc _ ih =>
     cases hg with
     | data hs =>
       have := ih (.tuple (hT _ _ _ _ hc hs))
-      simpa only [has_closure] using this
-  | bool => simp [has_closure]
-  | real => simp [has_closure]
+      simpa only [contains_function] using this
+  | bool => simp [contains_function]
+  | real => simp [contains_function]
   | _ => cases hg
 
 mutual
@@ -2761,22 +2764,98 @@ def elKs (E : Id → Bool) : List LK → Bool
 end
 
 mutual
-/-- The kinds whose equality the lowering keeps: primitive values, characters, unit, strings,
-values of uninterpreted sorts, of datatypes whose equality is kept, sets and maps of element
-kinds whose equality is kept, and tuples of such kinds. -/
-def eqLK (E : Id → Bool) : LK → Bool
+/-- The kinds of the elements of sets: those of `elK`, function values, and the sets, maps, tuples
+and datatypes of `F` that hold them, where the keys of maps are of `elK`. -/
+def clK (E F : Id → Bool) : LK → Bool
+  | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
+  | .code _ => true
+  | .data s => F s
+  | .mset _ e => clK E F e
+  | .mmap _ _ k w => elK E k && clK E F w
+  | .tuple ks => clKs E F ks
+  | _ => false
+/-- `clK` of each kind. -/
+def clKs (E F : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => clK E F k && clKs E F ks
+end
+
+/-- The datatypes of `E` are of `F`, and the constructors of those of `F` have fields of kinds of
+`clK`. -/
+def ClCtors (E F : Id → Bool) (T : Id → Option (Id × List Ty × List LK)) : Prop :=
+  (∀ s, E s = true → F s = true) ∧
+    ∀ c s tps ks, T c = some (s, tps, ks) → F s = true → clKs E F ks = true
+
+mutual
+/-- The kinds of the values whose equality is lowered to the equality of what they are lowered to:
+primitive values and function values, those of the kinds of `clK`, and tuples of such kinds. Where
+the semantics compares two of them, the lowered program gives the same answer. -/
+def eqLK (E F : Id → Bool) : LK → Bool
   | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _
-  | .sbv _ | .fp _ _ | .rm => true
+  | .sbv _ | .fp _ _ | .rm | .code _ => true
+  | .data s => F s
+  | .mset _ e => clK E F e
+  | .mmap _ _ k w => elK E k && clK E F w
+  | .tuple ks => eqLKs E F ks
+  | _ => false
+/-- `eqLK` of each kind. -/
+def eqLKs (E F : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => eqLK E F k && eqLKs E F ks
+end
+
+mutual
+theorem clK_eqLK {E F : Id → Bool} : ∀ {k : LK}, clK E F k = true → eqLK E F k = true
+  | .tuple ks, h => clKs_eqLKs (ks := ks) h
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
+  | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ => rfl
+  | .data _, h | .mset _ _, h | .mmap _ _ _ _, h => h
+  | .prim, h | .any, h | .fn _ _, h | .tupd _ _, h => by simp [clK] at h
+theorem clKs_eqLKs {E F : Id → Bool} : ∀ {ks : List LK}, clKs E F ks = true → eqLKs E F ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [clKs, eqLKs, Bool.and_eq_true] at h ⊢; exact ⟨clK_eqLK h.1, clKs_eqLKs h.2⟩
+end
+
+mutual
+/-- The kinds of `eqLK` whose values the semantics always compares: those without function values. -/
+def eqLKt (E : Id → Bool) : LK → Bool
+  | .prim => true
+  | .tuple ks => eqLKts E ks
+  | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
   | .data s => E s
   | .mset _ e => elK E e
   | .mmap _ _ k w => elK E k && elK E w
-  | .tuple ks => eqLKs E ks
   | _ => false
-/-- `eqLK` of each kind. -/
-def eqLKs (E : Id → Bool) : List LK → Bool
+/-- `eqLKt` of each kind. -/
+def eqLKts (E : Id → Bool) : List LK → Bool
   | [] => true
-  | k :: ks => eqLK E k && eqLKs E ks
+  | k :: ks => eqLKt E k && eqLKts E ks
 end
+
+/-- The kinds of the elements of sets that `S` compares as their lowerings: those of `clK`. Under
+partial functions, those that the semantics always compares, since comparing function values gets the
+input stuck and not the lowered program, which compares their codes. -/
+def LSig.clOk (S : LSig) (k : LK) : Bool :=
+  clK S.eqSorts S.clSorts k && (!S.isPartial || elK S.eqSorts k)
+
+/-- The kinds of `eqLK`, and under partial functions those of `eqLKt` among them. -/
+def LSig.eqOk (S : LSig) (k : LK) : Bool :=
+  eqLK S.eqSorts S.clSorts k && (!S.isPartial || eqLKt S.eqSorts k)
+
+theorem LSig.clOk_cl {S : LSig} {k : LK} (h : S.clOk k = true) :
+    clK S.eqSorts S.clSorts k = true := (Bool.and_eq_true_iff.mp h).1
+
+theorem LSig.clOk_el {S : LSig} {k : LK} (h : S.clOk k = true) (hp : S.isPartial = true) :
+    elK S.eqSorts k = true := by
+  simpa [hp] using (Bool.and_eq_true_iff.mp h).2
+
+theorem LSig.eqOk_eq {S : LSig} {k : LK} (h : S.eqOk k = true) :
+    eqLK S.eqSorts S.clSorts k = true := (Bool.and_eq_true_iff.mp h).1
+
+theorem LSig.eqOk_t {S : LSig} {k : LK} (h : S.eqOk k = true) (hp : S.isPartial = true) :
+    eqLKt S.eqSorts k = true := by
+  simpa [hp] using (Bool.and_eq_true_iff.mp h).2
 
 /-- Whether `a` is a variable of the kind `k` in `Γ`. -/
 def varAt (Γ : Id → Option (Expr × LK)) (k : LK) : Expr → Bool
@@ -2804,7 +2883,7 @@ def foldArm (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : LK → Expr → 
     (k : LK) (e e' : Expr) : Bool :=
   match k, flat e, flat e' with
   | .mset A el, some es, some es' =>
-    (!S.isPartial || es.all (varAt Γ el)) && elK S.eqSorts el &&
+    (!S.isPartial || es.all (varAt Γ el)) && S.clOk el &&
       foldOk (chk el) es es' && (flatTy e).all (storedAtB S.tenv A)
   | _, _, _ => false
 

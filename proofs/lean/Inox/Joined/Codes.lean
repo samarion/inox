@@ -26,7 +26,7 @@ inductive DF (K : CMap) (CT : DCodes) : LK → Value → Value → Prop where
       DF K CT (.data s) (.ADTV c tps vs) (.ADTV c' tps' vs')
   | other {k : LK} {v v' : Value} (hc : ∀ h, k ≠ .code h) (hd : ∀ s, k ≠ .data s) : DF K CT k v v'
   /-- a value without closures, which has no codes -/
-  | noClo {k : LK} {v v' : Value} (h : has_closure v = false) : DF K CT k v v'
+  | noClo {k : LK} {v v' : Value} (h : contains_function v = false) : DF K CT k v v'
 inductive DFs (K : CMap) (CT : DCodes) : List LK → List Value → List Value → Prop where
   | nil : DFs K CT [] [] []
   | cons {k : LK} {ks : List LK} {v v' : Value} {vs vs' : List Value} (h : DF K CT k v v')
@@ -61,7 +61,7 @@ theorem vk_of_vr_df (hT : ∀ c s tps ks, K.kinds c = some (s, tps, ks) → ks.a
       cases hd with
       | data h1 h2 => rw [hc'] at h1; cases h1; exact .inr h2
       | other _ h => exact absurd rfl (h _)
-      | noClo h => exact .inl (by simpa [has_closure] using h)
+      | noClo h => exact .inl (by simpa [contains_function] using h)
     | code h => obtain ⟨_, _, _, h⟩ := hCd _ _ h; cases h
     | any => exact vk_any_of_vr (.adt hc hs)
     | prim hp => simp [IsPrim] at hp
@@ -80,7 +80,7 @@ theorem vk_of_vr_df (hT : ∀ c s tps ks, K.kinds c = some (s, tps, ks) → ks.a
         obtain ⟨B', hj', hb'⟩ := codesAt_mk hj hb (h' _ _ _ _ rfl rfl)
         exact vk_code_of hj' hb'
       | other h => exact absurd rfl (h _)
-      | noClo h => simp [has_closure] at h
+      | noClo h => simp [contains_function] at h
     | any => exact vk_any_of_vr (.code hj hb)
     | prim hp => simp [IsPrim] at hp
     | _ => simp [LK.plain] at hk
@@ -94,14 +94,14 @@ theorem vk_of_vr_df (hT : ∀ c s tps ks, K.kinds c = some (s, tps, ks) → ks.a
 theorem vks_of_vrs_dfs (hT : ∀ c s tps ks, K.kinds c = some (s, tps, ks) → ks.all LK.plain = true)
     (hCd : ∀ g v, Cd g v → ∃ ps b e, v = .ClosureV ps b e) :
     ∀ {vs vs' : List Value} {ks : List LK}, ks.all LK.plain = true → VRs K C vs vs' →
-      Has K.kinds Cd (.tuple ks) (.TupleV vs) → any_has_closure vs = false ∨ DFs K CT ks vs vs' →
+      Has K.kinds Cd (.tuple ks) (.TupleV vs) → any_contains_function vs = false ∨ DFs K CT ks vs vs' →
       VKs K C ks vs vs' CT
   | _, _, _, _, .nil, hh, _ => by cases hh; trivial
   | _, _, _, hk, .cons h hs, hh, hd => by
     cases hh with
     | tupleCons h1 h2 =>
       simp only [List.all_cons, Bool.and_eq_true] at hk
-      simp only [any_has_closure, Bool.or_eq_false_iff] at hd
+      simp only [any_contains_function, Bool.or_eq_false_iff] at hd
       refine ⟨vk_of_vr_df hT hCd hk.1 h h1 ?_, vks_of_vrs_dfs hT hCd hk.2 hs h2 ?_⟩
       · rcases hd with hd | hd
         · exact .noClo hd.1

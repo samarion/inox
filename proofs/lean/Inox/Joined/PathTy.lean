@@ -221,9 +221,9 @@ theorem sigma_comp {O : Oracle} {P : Program} {a : Expr} {f : Expr → Value} :
 
 /-- A value of a type of tuples, dependent or not, is a tuple. -/
 theorem tuple_of_compTys {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    {P : Program} {E : Env} {v : Value} {T : Ty} {ts : List Ty} (hT : compTys T = some ts)
+    {P : Program} {E : Env} {v : Value} {T : Ty} {ts : List Ty} (hT : partTys T = some ts)
     (h : O.has_type P E v T = true) : ∃ vs, v = .TupleV vs := by
-  cases T <;> simp only [compTys, reduceCtorEq] at hT
+  cases T <;> simp only [partTys, reduceCtorEq] at hT
   · obtain ⟨vs, rfl, -⟩ := (has_type_tuple hO hTW).1 h
     exact ⟨vs, rfl⟩
   · obtain ⟨vs, rfl, -⟩ := (has_type_sigma hO hTW).1 h
@@ -238,16 +238,16 @@ theorem erase_params_append : ∀ (ps : List Param) (Us : List Ty),
 
 /-- A type of tuples, dependent or not, has the erasure of the type of the tuples of its
 components. -/
-theorem erase_compTys {T : Ty} {ts : List Ty} (hT : compTys T = some ts) :
+theorem erase_partTys {T : Ty} {ts : List Ty} (hT : partTys T = some ts) :
     erase T = erase (.TupleType ts) := by
-  cases T <;> simp only [compTys, reduceCtorEq, Option.some.injEq] at hT
+  cases T <;> simp only [partTys, reduceCtorEq, Option.some.injEq] at hT
   · rw [hT]
   · rw [← hT]; simp only [erase, erase_params_append, erase_all]
 
 /-- What `depTy` says of a selection of a component of a tuple. -/
 theorem depTy_tuple {R : InputRead} {n : Nat} {a : Expr} {i : Int} {T : Ty}
     {δ : List (Id × Expr)} (h : depTy R (n + 1) (.TupleSelect a i) = some (T, δ)) :
-    1 ≤ i ∧ ∃ Ta δa ts, depTy R n a = some (Ta, δa) ∧ compTys (stripRefs Ta) = some ts ∧
+    1 ≤ i ∧ ∃ Ta δa ts, depTy R n a = some (Ta, δa) ∧ partTys (stripRefs Ta) = some ts ∧
       ts[(i - 1).toNat]? = some T ∧ δ = compDeps a i (stripRefs Ta) ++ δa := by
   simp only [depTy] at h
   split at h
@@ -314,7 +314,7 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
       obtain ⟨va, hva, hvaT⟩ := depTy_eval hO hTW hV n a _ _ ha
       replace hvaT := has_type_stripRefs hO hTW hvaT
       cases hTa : stripRefs Ta <;> rw [hTa] at hts hvaT <;>
-        simp only [compTys, reduceCtorEq, Option.some.injEq] at hts
+        simp only [partTys, reduceCtorEq, Option.some.injEq] at hts
       · subst hts
         obtain ⟨vs, rfl, hvs⟩ := (has_type_tuple hO hTW).mp hvaT
         obtain ⟨w, hw, hwT⟩ := nth_typed vs _ hvs i T hi hT
@@ -960,7 +960,7 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
         refine ⟨bv, T0, hbv, hx0, fun u hu w1 hw1 => ?_⟩
         obtain ⟨m, hm1, hm2⟩ := selPathV_append ps0 _ _ _ hw1
         have hm := hlow _ hva m hm1
-        rw [lowerT_congr ((erase_stripRefs Ta).symm.trans (erase_compTys hts))] at hm
+        rw [lowerT_congr ((erase_stripRefs Ta).symm.trans (erase_partTys hts))] at hm
         subst hm
         obtain ⟨ws, w2, hws, hj, hr⟩ := hm2
         simp only [lowerT, Value.TupleV.injEq] at hws

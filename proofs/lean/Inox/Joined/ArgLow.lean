@@ -900,9 +900,44 @@ theorem canonDs_sameArgs : ∀ {us vs ws : List Value}, canonDs us = canonDs vs 
         simp only [canonDs, h2]⟩
   | [], _ :: _, _, h, _ | _ :: _, [], _, h, _ => by simp [canonDs] at h
 
+mutual
+/-- The kind of the values of a type of `argL`, which hold no function values, is that of `valK`. -/
+theorem argL_argK {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
+    {fo : Ty → Bool} {cg : List (Ty × Id)} : ∀ {T : Ty}, argL S A τ ds fo T = true →
+      argK τ ds cg T = valK τ ds T
+  | .RefinementType _ T _, h => by simp only [argL] at h; simp only [argK, valK, argL_argK h]
+  | .TupleType Ts, h => by simp only [argL] at h; simp only [argK, valK, argLs_argKs h]
+  | .SetType E, h => by
+    simp only [argL, Bool.and_eq_true, Option.isSome_iff_exists] at h
+    obtain ⟨⟨⟨e, he⟩, -⟩, -⟩ := h
+    simp only [argK, valK, ekOf, he, Option.map_some, Option.getD_some]
+  | .MapType A B, h => by
+    simp only [argL, Bool.and_eq_true, Option.isSome_iff_exists] at h
+    obtain ⟨⟨⟨⟨⟨k, hk⟩, w, hw⟩, -⟩, -⟩, -⟩ := h
+    simp only [argK, valK, ekOf, hk, hw, Option.getD_some]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _
+  | .ADTType _ _, _ | .BagType _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by
+    simp only [argK]
+  | .FunctionType _ _, h => by simp [argL] at h
+/-- `argL_argK` of each type. -/
+theorem argLs_argKs {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
+    {fo : Ty → Bool} {cg : List (Ty × Id)} : ∀ {Ts : List Ty}, argLs S A τ ds fo Ts = true →
+      argKs τ ds cg Ts = valKs τ ds Ts
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [argLs, Bool.and_eq_true] at h
+    simp only [argKs, valKs, argL_argK h.1, argLs_argKs h.2]
+end
+
+/-- The kind of a parameter that is no function value is that of its values. -/
+theorem paramKind_argK {τ : List (Id × Id)} {ds : Id → Bool} {fg cg : List (Ty × Id)} {T : Ty}
+    (h : isFnTy T = false) : paramKind τ ds fg cg T = argK τ ds cg T := by
+  cases T <;> first | rfl | simp [isFnTy] at h
+
 theorem argL_paramKind {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
     {fo : Ty → Bool} {fg cg : List (Ty × Id)} {T : Ty} (h : argL S A τ ds fo T = true) :
     paramKind τ ds fg cg T = valK τ ds T := by
-  cases T <;> first | rfl | simp [argL] at h
+  rw [paramKind_argK (argL_isFnTy h), argL_argK h]
 
 end Inox.Joined

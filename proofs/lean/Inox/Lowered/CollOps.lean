@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.CanonK
+import Inox.SetOps
 import Inox.MonoAll
 import Inox.PrimsDistinct
 
@@ -52,7 +53,7 @@ end EqOn
 
 /-- `R` relates values without closures, which sets keep without comparing them. -/
 def NoClo (R : Value → Value → Prop) : Prop :=
-  ∀ {a a' : Value}, R a a' → has_closure a = false ∧ has_closure a' = false
+  ∀ {a a' : Value}, R a a' → contains_function a = false ∧ contains_function a' = false
 
 open Classical in
 /-- Whether a value is in a list whose elements the equality compares with it. -/
@@ -140,8 +141,10 @@ theorem set_insert_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {xs xs' ys : List Value} (hx : Pm R xs xs') (h : set_insert O Ps fuel xs v = .Ok ys)
     (n : Int) : ∃ ys', set_insert O P n xs' v' = .Ok ys' ∧ Pm R ys ys' := by
   unfold set_insert at h ⊢
-  rw [dite_eq_right (by simp [(hn hv).1])] at h
-  rw [dite_eq_right (by simp [(hn hv).2])]
+  rw [dite_eq_right (by simp [(hn hv).1]),
+    without_functions_eq fun x hx' => let ⟨_, _, r⟩ := hx.1 x hx'; (hn r).1] at h
+  rw [dite_eq_right (by simp [(hn hv).2]),
+    without_functions_eq fun x hx' => let ⟨_, _, r⟩ := hx.2 x hx'; (hn r).2]
   split at h
   · next b hb =>
     rw [set_contains_pm hO hq hv hx hb n]
@@ -183,7 +186,8 @@ theorem insert_all_setOf {O : Oracle} (hO : O.Sound) {P : Program} :
           by_cases hbt : b = true
           · simp only [dite_eq_left hbt, Result.Ok.injEq] at hys
             subst hys hbt
-            exact ⟨fun _ h => h, fun _ h => .inr h, .inr (contains_true hO hb)⟩
+            obtain ⟨y, hy, he⟩ := contains_true hO hb
+            exact ⟨fun _ h => h, fun _ h => .inr h, .inr ⟨y, (mem_without_functions.mp hy).1, he⟩⟩
           · simp only [dite_eq_right hbt, Result.Ok.injEq] at hys
             subst hys
             exact ⟨fun _ h => .tail _ h, fun _ h => List.mem_cons.mp h, .inl (.head _)⟩
@@ -213,18 +217,18 @@ theorem insert_all_ok {O : Oracle} (hO : O.Sound) {P : Program} {L : List Value}
       ∃ zs, set_insert_all O P fuel xs vs = .Ok zs
   | [], xs, _, _ => ⟨xs, by unfold set_insert_all; rfl⟩
   | v :: vs, xs, hv, hx => by
-    have hc := contains_ok hO (v := v) (xs := xs) (P := P)
-      (fun x hm => hL x (hx x hm) v (hv v (.head _)))
+    have hc := contains_ok hO (v := v) (xs := without_functions xs) (P := P)
+      (fun x hm => hL x (hx x (mem_without_functions.mp hm).1) v (hv v (.head _)))
     have hy : ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, y ∈ L := by
       unfold set_insert
-      by_cases hcl : has_closure v = true
+      by_cases hcl : contains_function v = true
       · rw [dite_eq_left hcl]
         refine ⟨v :: xs, rfl, fun y hy => ?_⟩
         rcases List.mem_cons.mp hy with rfl | hy
         · exact hv _ (.head _)
         · exact hx y hy
       rw [dite_eq_right hcl, hc]
-      by_cases hin : ∃ x ∈ xs, O.value_eq P fuel x v = .Ok true
+      by_cases hin : ∃ x ∈ without_functions xs, O.value_eq P fuel x v = .Ok true
       · simp only [hin, decide_true, dite_true]
         exact ⟨xs, rfl, hx⟩
       · simp only [hin, decide_false, Bool.false_eq_true, dite_false]
@@ -740,52 +744,14 @@ section Elements
 variable {K : CMap} {C : Codes} {CT : DCodes} {E : Id → Bool} {O : Oracle} {Ps P : Program}
   {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
 
-mutual
 /-- First-order values have no closures. -/
-theorem foV_noClo : ∀ {v : Value}, FoV v → has_closure v = false
-  | .TupleV vs, h => by simp only [has_closure]; exact foVs_noClo (foV_tuple h)
-  | .ADTV _ _ vs, h => by simp only [has_closure]; exact foVs_noClo (foV_adt h)
-  | .ClosureV _ _ _, h => by cases h with | prim h => simp [IsPrim] at h
-  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _ | .BVV _ _ _, _
-  | .FPV _ _ _, _ | .RoundingModeV _, _ | .SetV _ _, _ | .MapV _ _ _ _, _ | .BagV _ _, _
-  | .PropV _ _, _ | .GenericV _ _, _ => rfl
-theorem foVs_noClo : ∀ {vs : List Value}, (∀ v ∈ vs, FoV v) → any_has_closure vs = false
-  | [], _ => rfl
-  | v :: vs, h => by
-    simp only [any_has_closure, Bool.or_eq_false_iff]
-    exact ⟨foV_noClo (h v (.head _)), foVs_noClo fun w hw => h w (.tail _ hw)⟩
-end
-
-mutual
-/-- A value that the semantics finds equal to itself, without equalities of sorts of their own, has
-no closures. -/
-theorem noClo_of_eq (hO : O.Sound) (hne : ∀ c, sort_equality P c = none) {n : Int} :
-    ∀ {v : Value}, O.value_eq P n v v = .Ok true → has_closure v = false
-  | .TupleV vs, h => by
-    rw [hO.value_eq] at h; simp only [has_closure]; exact noClos_of_eq hO hne h
-  | .ADTV c _ vs, h => by
-    rw [hO.value_eq] at h
-    simp only [hne c, dite_true] at h
-    simp only [has_closure]; exact noClos_of_eq hO hne h
-  | .ClosureV _ _ _, h => by rw [hO.value_eq] at h; cases h
-  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _ | .BVV _ _ _, _
-  | .FPV _ _ _, _ | .RoundingModeV _, _ | .SetV _ _, _ | .MapV _ _ _ _, _ | .BagV _ _, _
-  | .PropV _ _, _ | .GenericV _ _, _ => rfl
-theorem noClos_of_eq (hO : O.Sound) (hne : ∀ c, sort_equality P c = none) {n : Int} :
-    ∀ {vs : List Value}, O.values_eq P n vs vs = .Ok true → any_has_closure vs = false
-  | [], _ => rfl
-  | v :: vs, h => by
-    rw [hO.values_eq] at h
-    dsimp only at h
-    split at h
-    · next b hb =>
-      cases b
-      · simp at h
-      · simp only [dite_true] at h
-        simp only [any_has_closure, Bool.or_eq_false_iff]
-        exact ⟨noClo_of_eq hO hne hb, noClos_of_eq hO hne h⟩
-    all_goals cases h
-end
+theorem foV_noClo {v : Value} (h : FoV v) : contains_function v = false := by
+  induction h with
+  | @prim v h => cases v <;> first | rfl | simp [IsPrim] at h
+  | tuple _ ih | adt _ ih | set _ ih => simp only [contains_function]; exact any_no_closure_iff.mpr ih
+  | map _ _ _ ihd ihk ihw =>
+    simp only [contains_function, Bool.or_eq_false_iff]
+    exact ⟨any_no_closure_map_iff.mpr fun k v hm => ⟨ihk k v hm, ihw k v hm⟩, ihd⟩
 
 /-- The semantics compares values of a kind of elements, and what they are lowered to, alike. -/
 theorem vh_eqOn (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
@@ -795,12 +761,9 @@ theorem vh_eqOn (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c'
     fun n => (eq_low hO hK hE hs hne he ha hb n).2⟩
 
 /-- Values of a kind of elements, and what they are lowered to, have no closures. -/
-theorem vh_noClo (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hE : ElCtors E K.kinds) (hne : ∀ c, sort_equality P c = none)
-    {e : LK} (he : elK E e = true) : NoClo fun a b => VH K.kinds Cd K C e a b CT :=
-  fun {_ b} h => ⟨foV_noClo (has_foV hE.fo h.1 (elK_foK he)),
-    noClo_of_eq (n := 0) hO hne (by
-      rw [(eqC2_low hO hK hE hne he h.2 h.2).1 0]; simp)⟩
+theorem vh_noClo (hE : ElCtors E K.kinds) {e : LK} (he : elK E e = true) :
+    NoClo fun a b => VH K.kinds Cd K C e a b CT :=
+  fun h => ⟨foV_noClo (has_foV hE.fo h.1 (elK_foK he)), foV_noClo (vk_foV hE he h.2)⟩
 
 /-- A value of a kind of elements that the semantics finds equal to a value that is lowered is
 lowered to the same. -/

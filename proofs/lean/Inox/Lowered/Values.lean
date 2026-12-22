@@ -255,11 +255,11 @@ theorem select_data {S : LSig} {CT : DCodes} (hinj : ∀ f g f', S.fields f = so
 
 /-- A field of values without closures has none. -/
 theorem select_no_closure : ∀ {fs : List Param} {vs : List Value} {sel : Id} {v : Value},
-    any_has_closure vs = false → select_field fs vs sel = .Ok v → has_closure v = false
+    any_contains_function vs = false → select_field fs vs sel = .Ok v → contains_function v = false
   | [], _, _, _, _, h => by simp [select_field] at h
   | .Param _ _ :: _, [], _, _, _, h => by simp [select_field] at h
   | .Param f _ :: fs, v0 :: vs, sel, v, hn, h => by
-    simp only [any_has_closure, Bool.or_eq_false_iff] at hn
+    simp only [any_contains_function, Bool.or_eq_false_iff] at hn
     by_cases hfs : f = sel
     · subst hfs
       simp [select_field] at h

@@ -363,7 +363,7 @@ theorem lowerTuple_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
 
 theorem setBinOp_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)}
     {a b e' : Expr} {k : LK} {mk : Expr → Expr → Expr}
-    (hmk : ∀ {A B : Option Ty} {e : LK} {a' b' : Expr}, elK S.eqSorts e = true →
+    (hmk : ∀ {A B : Option Ty} {e : LK} {a' b' : Expr}, S.clOk e = true →
       Lowers S Γ a a' (.mset A e) → Lowers S Γ b b' (.mset B e) →
         Lowers S Γ (mk a b) (mk a' b') (.mset A e))
     (hra : ∀ e'' k', ra = some (e'', k') → Lowers S Γ a e'' k')
@@ -391,7 +391,7 @@ theorem lowerEq_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr �
     {k : LK} (hra : ∀ e'' k', ra = some (e'', k') → Lowers S Γ a e'' k')
     (hrb : ∀ e'' k', rb = some (e'', k') → Lowers S Γ b e'' k')
     (h : lowerEq S ra rb = some (e', k)) : Lowers S Γ (.Equals a b) e' k := by
-  have hat : ∀ {k0 : LK}, (if eqLK S.eqSorts k0 then bin2 ra rb k0 k0 .Equals .prim else none) =
+  have hat : ∀ {k0 : LK}, (if S.eqOk k0 then bin2 ra rb k0 k0 .Equals .prim else none) =
       some (e', k) → Lowers S Γ (.Equals a b) e' k := by
     intro k0 h
     split at h
@@ -1059,7 +1059,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .tupSel (ihk ha)
     case FiniteSet es T =>
       have hmk : ∀ {ek : LK},
-          (if elK S.eqSorts ek then do
+          (if S.clOk ek then do
             let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek)
             pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
           else none) = some (e', k) →

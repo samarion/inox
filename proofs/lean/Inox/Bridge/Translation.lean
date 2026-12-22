@@ -2708,11 +2708,14 @@ theorem set_insert_hasV {D : List Data} (hO : O.Sound) (P : Program)
     · exact hxs y hy'
   ok_split h
   rename_i b hb
-  have hb' := set_contains_cmp hO P hC hxs hv hb
+  have hb' := set_contains_cmp hO P hC (fun x hx => hxs x (mem_without_functions.mp hx).1) hv hb
   subst hb'
-  by_cases hin : trV D v ∈ xs.map (trV D)
+  by_cases hin : trV D v ∈ (without_functions xs).map (trV D)
   · rw [dite_eq_left_of_eq_true (by simp only [decide_eq_true hin])] at h
     cases h
+    replace hin : trV D v ∈ xs.map (trV D) := by
+      obtain ⟨x, hx, he⟩ := List.mem_map.mp hin
+      exact List.mem_map.mpr ⟨x, (mem_without_functions.mp hx).1, he⟩
     exact ⟨hxs, fun w => ⟨.inr, fun h => h.elim (fun e => e ▸ hin) id⟩⟩
   · rw [dite_eq_right_of_eq_false (by simp only [decide_eq_false hin]; simp)] at h
     cases h
@@ -2774,7 +2777,7 @@ theorem set_filter_hasV {D : List Data} (hO : O.Sound) (P : Program)
 theorem set_insert_all_one (hO : O.Sound) (P : Program) (x : Value) :
     set_insert_all O P fuel [] [x] = .Ok [x] := by
   rw [set_insert_all, set_insert]
-  by_cases hc : has_closure x = true
+  by_cases hc : contains_function x = true
   · rw [dite_eq_left hc]
     rfl
   · rw [dite_eq_right hc, hO.set_contains]

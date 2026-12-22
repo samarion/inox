@@ -315,13 +315,13 @@ def setBinOp (S : LSig) (ra rb : Option (Expr × LK)) (mk : Expr → Expr → Ex
   match ra, rb with
   | some (_, .mset A ea), some (_, .mset _ eb) =>
     let e := if LK.eqB ea eb then ea else ea.weak
-    if elK S.eqSorts e then bin2 ra rb (.mset A e) (.mset none e) mk (.mset A e) else none
+    if S.clOk e then bin2 ra rb (.mset A e) (.mset none e) mk (.mset A e) else none
   | _, _ => none
 
 /-- Lowers the equality of the operands `ra` and `rb`, at the kind of either of them, where the
 lowering keeps the equality of its values, or as primitive values. -/
 def lowerEq (S : LSig) (ra rb : Option (Expr × LK)) : Option (Expr × LK) :=
-  let at_ (k : LK) := if eqLK S.eqSorts k then bin2 ra rb k k .Equals .prim else none
+  let at_ (k : LK) := if S.eqOk k then bin2 ra rb k k .Equals .prim else none
   match ra, rb with
   | some (_, ka), some (_, kb) =>
     ((at_ ka.weak).orElse fun _ => at_ kb.weak).orElse fun _ => at_ .prim
@@ -700,7 +700,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
     | .FiniteSet es T =>
       let mkSet (ek : LK) : Option (Expr × LK) :=
-        if elK S.eqSorts ek then do
+        if S.clOk ek then do
           let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek)
           pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
         else none
@@ -715,7 +715,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let (t', kt) ← lower S lc n Γ t
       match kt with
       | .mset A ek =>
-        if elK S.eqSorts ek then do
+        if S.clOk ek then do
           let a' ← atK (lower S lc n Γ a) ek
           match t with
           | .FiniteSet [] T =>
@@ -729,7 +729,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let (t', kt) ← lower S lc n Γ t
       match kt with
       | .mset _ ek =>
-        if elK S.eqSorts ek then do
+        if S.clOk ek then do
           let a' ← atK (lower S lc n Γ a) ek
           pure (.ElementOfSet a' t', .prim)
         else none
@@ -740,7 +740,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let (_, ka) ← ra
       match ka.weak with
       | .mset _ ek =>
-        if elK S.eqSorts ek then bin2 ra rb (.mset none ek) (.mset none ek) .SubsetOf .prim
+        if S.clOk ek then bin2 ra rb (.mset none ek) (.mset none ek) .SubsetOf .prim
         else none
       | _ => none
     | .SetUnion a b => setBinOp S (lower S lc n Γ a) (lower S lc n Γ b) .SetUnion

@@ -773,12 +773,9 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
         TyOk O Θ env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r) :
     ∀ n : Nat, n ≤ N → BothAt G O Ps P S A C Cd CT n := by
-  have hQ : ∀ {e : LK}, elK S.eqSorts e = true →
-      EqOn O Ps P fun a b => VH S.kinds Cd S.cmap C e a b CT :=
-    fun h => vh_eqOn (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h
-  have hNC : ∀ {e : LK}, elK S.eqSorts e = true →
-      NoClo fun a b => VH S.kinds Cd S.cmap C e a b CT :=
-    fun h => vh_noClo (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.noEq h
+  have hR : ∀ {e : LK}, S.clOk e = true →
+      ElRel O Ps P fun a b => VH S.kinds Cd S.cmap C e a b CT :=
+    fun h => cl_elRel (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.clSrc hC.noEq (LSig.clOk_cl h)
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn' =>
@@ -2011,10 +2008,10 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
               cases w' <;> simp only [VK] at rs
               next A' xs' =>
               simp only [set_elems] at hr
-              have hc := set_contains_pm hO (hQ hok) ⟨hka, ra⟩ (set_vh hsw rs) hr
+              have hc := (hR hok).contains hO ⟨hka, ra⟩ (set_vh hsw rs) hr
               refine ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
                   fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-              simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hc]
+              simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hc, Inox.Bridge.set_contains_fuel hO hC.noEq f fuel]
             · cases hsv
           · cases hsv
           · cases hsv
@@ -2055,10 +2052,11 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
                   cases wb' <;> simp only [VK] at rb
                   next B' ys' =>
                   simp only [set_elems] at hr
-                  have hr := subset_pm hO (hQ hok) (set_vh hsa' ra) (set_vh hsb' rb) hr
+                  replace hr := (hR hok).subset hO (set_vh hsa' ra) (set_vh hsb' rb) hr
                   refine ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
-                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hr]
+                  simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, Inox.Bridge.subset_fuel hO hC.noEq f fuel]
+                  rw [hr]
                 · cases hsb
               all_goals cases hsb
             · cases hsa
@@ -2081,7 +2079,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
         split at hv
         · next r hr =>
           cases hv
-          have hr' := eq_kept (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq hk ⟨hka, ra⟩ ⟨hkb, rb⟩ hr
+          have hr' := eq_kept (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.clSrc hC.noEq (LSig.eqOk_eq hk) ⟨hka, ra⟩ ⟨hkb, rb⟩ hr
           refine ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hr',
@@ -2116,9 +2114,8 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
       cases hwe
       exact ⟨w', hw, r⟩
     obtain ⟨A', zs, hzs, hev⟩ := flat_low hO hC.noEq (G := G) (env := env') t' hf'
-      (eq_of_pm (n := fuel) (hQ hok) hpw.2)
-    have hr := pm_setOf (hQ hok) (vh_close (K := S.cmap) hO hC.eqKinds hC.eqSrc hok)
-      hvs hpw hxs hzs
+      ((hR hok).eqOk (fuel := fuel) hpw.2)
+    have hr := (hR hok).setOf hpw hxs hzs
     obtain ⟨A2, xs2, h2, hA2, hn2⟩ := flat_eval_ok hO t hf hB hv
     cases h2
     refine ⟨.mset (fun x hx => hvs x (hxs.1 x hx)) (hA2 ▸ storedAt_resolve hO hTy hBo) hn2,
@@ -2152,8 +2149,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
               obtain ⟨hxs, hA, hn⟩ := has_set_inv hsw
               simp only [set_elems] at hys
               obtain ⟨ys', hys', hy⟩ :=
-                set_insert_pm (Ps := Ps) (P := P) hO (hQ hok) (hNC hok) ⟨hka, ra⟩
-                  (set_vh hsw rs) hys fuel
+                (hR hok).insert hO (set_vh hsw rs) ⟨hka, ra⟩ hys
               simp only [set_with]
               refine ⟨.mset (pm_has hy) hA (set_insert_pd hO.toSoundRest hn hys), .SetV A' ys', by
                   simp only [VK]; exact pm_vk hy,
@@ -2199,10 +2195,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
                   obtain ⟨hxa, hA, hn⟩ := has_set_inv hsa'
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
-                    set_insert_all_pm (Ps := Ps) (P := P) hO (hQ hok)
-                      (vh_close (K := S.cmap) hO hC.eqKinds hC.eqSrc hok)
-                      (fun x hx => (List.mem_append.mp hx).elim (hxa x) ((has_set_inv hsb').1 x)) (set_vh hsa' ra)
-                      (set_vh hsb' rb) hzs fuel
+                    (hR hok).insert_all hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
                   simp only [set_with]
                   refine ⟨.mset (pm_has hz) hA (set_insert_all_pd hO.toSoundRest hn hzs), .SetV A' zs', by
                       simp only [VK]; exact pm_vk hz,
@@ -2250,7 +2243,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
                   obtain ⟨hxa, hA, hn⟩ := has_set_inv hsa'
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
-                    set_filter_pm (Ps := Ps) (P := P) hO (hQ hok) (set_vh hsa' ra) (set_vh hsb' rb) hzs fuel
+                    (hR hok).filter hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
                   simp only [set_with]
                   refine ⟨.mset (pm_has hz) hA (set_filter_pd hn hzs), .SetV A' zs', by
                       simp only [VK]; exact pm_vk hz,
@@ -2298,7 +2291,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
                   obtain ⟨hxa, hA, hn⟩ := has_set_inv hsa'
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
-                    set_filter_pm (Ps := Ps) (P := P) hO (hQ hok) (set_vh hsa' ra) (set_vh hsb' rb) hzs fuel
+                    (hR hok).filter hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
                   simp only [set_with]
                   refine ⟨.mset (pm_has hz) hA (set_filter_pd hn hzs), .SetV A' zs', by
                       simp only [VK]; exact pm_vk hz,

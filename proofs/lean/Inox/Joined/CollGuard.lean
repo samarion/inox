@@ -151,7 +151,7 @@ theorem value_eq_pk (hO : O.Sound) {p : PK} {a b : Value} (ha : p.ofV a) (hb : p
   | real => obtain ⟨_, _, rfl⟩ := ha; obtain ⟨_, _, rfl⟩ := hb; rfl
   | _ => obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rfl
 
-theorem pk_noClo {p : PK} {v : Value} (h : p.ofV v) : has_closure v = false := by
+theorem pk_noClo {p : PK} {v : Value} (h : p.ofV v) : contains_function v = false := by
   cases p with
   | real => obtain ⟨_, _, rfl⟩ := h; rfl
   | _ => obtain ⟨_, rfl⟩ := h; rfl

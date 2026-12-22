@@ -1641,7 +1641,7 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
         ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
+    (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hPS : PartialOk G O Ps P S C Cd CT)
     (hS0 : S.tenv = [])
@@ -2194,7 +2194,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
         ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
+    (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hPS : PartialOk G O Ps P S C Cd CT)
     (hS0 : S.tenv = [])
@@ -5574,7 +5574,7 @@ def pathSelTy (R : InputRead) (s : Id) (tps : List Ty) (sel : Id) : Option Ty :=
   | none => none
 
 /-- The types of the components of a type of tuples, dependent or not. -/
-def compTys : Ty → Option (List Ty)
+def partTys : Ty → Option (List Ty)
   | .TupleType ts => some ts
   | .SigmaType ps U => some (param_types ps ++ [U])
   | _ => none
@@ -5601,7 +5601,7 @@ def depTy (R : InputRead) : Nat → Expr → Option (Ty × List (Id × Expr))
   | n + 1, p => match p with
     | .Variable x => (R.vars.lookup x).map fun T0 => (R.tyOf x T0, [])
     | .TupleSelect a i => match depTy R n a with
-      | some (T, δ) => match compTys (stripRefs T) with
+      | some (T, δ) => match partTys (stripRefs T) with
         | some ts =>
           if 1 ≤ i then (ts[(i - 1).toNat]?).map fun U => (U, compDeps a i (stripRefs T) ++ δ)
           else none
@@ -5621,7 +5621,7 @@ def pathSels (R : InputRead) (p : Expr) : List Expr :=
   match (depTy R 1000 p).map fun t => stripRefs t.1 with
   | some (.ADTType s _) => R.ctors.flatMap fun
     | .Constructor _ s' fs => if s' == s then fs.map fun | .Param f _ => .ADTSelector p f else []
-  | some T => match compTys T with
+  | some T => match partTys T with
     | some ts => (List.range ts.length).map fun i => .TupleSelect p (i + 1)
     | none => []
   | none => []
