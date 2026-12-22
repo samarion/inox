@@ -932,8 +932,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
 /-- The type `t` that a value of the input has in it, and what the value has in the encoded program:
 its encoding, up to refinements, or itself. -/
 def TyEnc (N : Names) (t t' : Ty) : Prop :=
-  t' = t ∧ encTy N (erase t) = erase t ∨
-    erase t' = encTy N (erase t) ∧ noBag N (erase t) = true
+  erase t' = encTy N (erase t) ∧ (t' = t ∨ noBag N (erase t) = true) ∧
+    (encTy N (erase t) = erase t → t' = t)
 
 /-- The value `v` of the input and the value `v'` of the encoded program are of the kind `k`
 and the same, up to the bags in them, which `v'` has the encodings of. The elements `i` of bags relate
@@ -1221,8 +1221,26 @@ theorem rel_map_inv {kk kv : Kind} {v v' : Value} (h : Rel O P N R E T0 Ko S (.m
 
 /-- The type of an empty set or map. -/
 theorem ty_enc (hO : O.Sound) {tys tys' : List TypeBinding} (hT : TysRel N tys tys') {t : Ty}
-    (ht : noBag N t = true) : TyEnc N (O.resolve tys t) (O.resolve tys' (encTy N t)) :=
-  .inr ⟨by rw [hT.1, resolve_enc hO, erase_enc], noBag_erase N _ (noBag_resolve hO N tys t hT.2 ht)⟩
+    (ht : noBag N t = true) : TyEnc N (O.resolve tys t) (O.resolve tys' (encTy N t)) := by
+  rw [hT.1, resolve_enc hO]
+  exact ⟨erase_enc N _, .inr (noBag_erase N _ (noBag_resolve hO N tys t hT.2 ht)), enc_of_erase N _⟩
+
+/-- A type that the encoder makes of `t` up to refinements. -/
+theorem tyEnc_right (t : Ty) (h : noBag N (erase t) = true) :
+    ∃ t', erase t' = encTy N (erase t) ∧ TyEnc N t t' := by
+  by_cases h' : encTy N (erase t) = erase t
+  · exact ⟨t, h'.symm, h'.symm, .inl rfl, fun _ => rfl⟩
+  · have e : erase (encTy N (erase t)) = encTy N (erase t) := by rw [erase_enc, erase_erase]
+    exact ⟨_, e, e, .inr h, fun h => absurd h h'⟩
+
+/-- A type of which the encoder makes `t'` up to refinements. -/
+theorem tyEnc_left (t t' : Ty) (h : erase t' = encTy N (erase t)) (hn : noBag N (erase t) = true) :
+    ∃ u, erase u = erase t ∧ TyEnc N u t' := by
+  by_cases h' : encTy N (erase t) = erase t
+  · have e : erase t' = erase t := h.trans h'
+    exact ⟨t', e, by rw [e, h'], .inl rfl, fun _ => rfl⟩
+  · exact ⟨erase t, erase_erase t, by rw [erase_erase, h], .inr (by rw [erase_erase, hn]),
+      fun g => absurd (by rwa [erase_erase] at g) h'⟩
 
 theorem shape_closure {K : Value → Prop} (hK : ∀ v, K v → has_closure v = false) {t : Value} {d : Nat}
     {ks : List Value} (h : Shape N K t d ks) : has_closure t = false := by
@@ -2153,8 +2171,8 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
               (hent k w hm).1, ihs (sizeOf w) (hsz.2 k w hm).2 w (Nat.le_refl _) n vars ht hC
               (hent k w hm).2⟩)
         (ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC hdt)
-        (.inl ⟨rfl, by rw [hkt]; exact encTy_resolve_pure hO N hk0 hC⟩)
-        (.inl ⟨rfl, by rw [hvt]; exact encTy_resolve_pure hO N ht hC⟩)
+        ⟨by rw [hkt, encTy_resolve_pure hO N hk0 hC], .inl rfl, fun _ => rfl⟩
+        ⟨by rw [hvt, encTy_resolve_pure hO N ht hC], .inl rfl, fun _ => rfl⟩
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
   | refine ht hp _ ih =>
     intro hC hty
@@ -2254,7 +2272,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
         omega
       simp only [pureKind]
       refine rel_set (.of_mem fun x hx => ?_)
-        (.inl ⟨rfl, by rw [hbt]; exact encTy_resolve_pure hO N ht hC⟩)
+        ⟨by rw [hbt, encTy_resolve_pure hO N ht hC], .inl rfl, fun _ => rfl⟩
       have hx' : O.has_type Q (.Env tenv vars) x t = true := by
         clear ihn ih hv _h1 _h3
         induction xs with
@@ -2631,16 +2649,15 @@ theorem set_below (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' : T
     obtain ⟨xs', hr, hx'⟩ := Each.exists fun x h =>
       hA.fwd vars vars' x (by have := set_size b h; omega) (hx x h)
     simp only [env_types] at hb
-    have he : erase (encTy N (erase b)) = encTy N (erase b) := by rw [erase_enc, erase_erase]
-    exact ⟨.SetV (encTy N (erase b)) xs', set_det hO (by rw [he, hb]; exact hT.1.symm) hx'
-      ((distinct_alike hB hk hr).1 hd), rel_set hr (.inr ⟨he, by rw [hb]; exact hT.2⟩)⟩
+    obtain ⟨b', he, ht⟩ := tyEnc_right (N := N) b (by rw [hb]; exact hT.2)
+    exact ⟨.SetV b' xs', set_det hO (by rw [he, hb]; exact hT.1.symm) hx'
+      ((distinct_alike hB hk hr).1 hd), rel_set hr ht⟩
   · obtain ⟨b, xs', rfl, hb, hx, hd⟩ := (set_iff hO (wP vars' hs)).1 hv
     obtain ⟨xs, hr, hx'⟩ := Each.exists fun x h =>
       hA.back vars vars' x (by have := set_size b h; omega) (hx x h)
     simp only [env_types] at hb
-    exact ⟨.SetV (erase (O.resolve tys A)) xs, set_det hO (erase_erase _) hx'
-      ((distinct_alike hB hk hr.symm).2 hd),
-      rel_set hr.symm (.inr ⟨by rw [erase_erase, hb]; exact hT.1, by rw [erase_erase]; exact hT.2⟩)⟩
+    obtain ⟨b0, he, ht⟩ := tyEnc_left (N := N) _ b (hb.trans hT.1) hT.2
+    exact ⟨.SetV b0 xs, set_det hO he hx' ((distinct_alike hB hk hr.symm).2 hd), rel_set hr.symm ht⟩
 
 /-- `set_below` for values of any size. -/
 theorem set_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' : Ty} {k : Kind}
@@ -2661,8 +2678,6 @@ theorem map_below (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' B B
       noBag N (erase (O.resolve tys B)) = true) :
     TypedBelow O Ps P N R E T0 Ko S tys tys' (.MapType A B) (.MapType A' B') (.map kk kv) (n + 1) := by
   have hO := hB.sound
-  have he : ∀ b : Ty, erase (encTy N (erase b)) = encTy N (erase b) := fun b => by
-    rw [erase_enc, erase_erase]
   have below : ∀ {Q : Program} {env : Env} {T : Ty},
       (∀ v, sizeOf v < n → O.WF (.has_type Q env v T)) → ∀ {v : Value}, sizeOf v < n + 1 →
       ∀ x, sizeOf x < sizeOf v → O.WF (.has_type Q env x T) := fun h v hv x hx => h x (by omega)
@@ -2684,10 +2699,12 @@ theorem map_below (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' B B
             let ⟨w', h3, h4⟩ := hV.fwd vars vars' w (sz h).2 (hx k w h).2
             ⟨.MapEntry k' w', ⟨h1, h3⟩, ⟨h2, h4⟩⟩
     simp only [env_types] at hb hc
-    exact ⟨.MapV (encTy N (erase b)) (encTy N (erase c)) xs' d',
-      map_det hO (by rw [he, hb]; exact hT.1.symm) (by rw [he, hc]; exact hU.1.symm) hd'
+    obtain ⟨b', he, ht⟩ := tyEnc_right (N := N) b (by rw [hb]; exact hT.2)
+    obtain ⟨c', he', ht'⟩ := tyEnc_right (N := N) c (by rw [hc]; exact hU.2)
+    exact ⟨.MapV b' c' xs' d',
+      map_det hO (by rw [he, hb]; exact hT.1.symm) (by rw [he', hc]; exact hU.1.symm) hd'
         (fun k w h => hx' _ h) ((distinct_alike hB hk hr.keys).1 hn),
-      rel_map hr hrd (.inr ⟨he b, by rw [hb]; exact hT.2⟩) (.inr ⟨he c, by rw [hc]; exact hU.2⟩)⟩
+      rel_map hr hrd ht ht'⟩
   · obtain ⟨b, c, xs', d', rfl, hb, hc, hd, hx, hn⟩ :=
       (map_iff hO (below (hA.wfP vars') hs) (below (hV.wfP vars') hs)).1 hv
     have sz : ∀ {k w}, MapEntry.MapEntry k w ∈ xs' → sizeOf k < n ∧ sizeOf w < n := fun h => by
@@ -2703,11 +2720,12 @@ theorem map_below (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' B B
             let ⟨w, h3, h4⟩ := hV.back vars vars' w' (sz h).2 (hx k' w' h).2
             ⟨.MapEntry k w, ⟨h1, h3⟩, ⟨h2, h4⟩⟩
     simp only [env_types] at hb hc
-    exact ⟨.MapV (erase (O.resolve tys A)) (erase (O.resolve tys B)) xs d,
-      map_det hO (erase_erase _) (erase_erase _) hd' (fun k w h => hx' _ h)
+    obtain ⟨b0, he, ht⟩ := tyEnc_left (N := N) _ b (hb.trans hT.1) hT.2
+    obtain ⟨c0, he', ht'⟩ := tyEnc_left (N := N) _ c (hc.trans hU.1) hU.2
+    exact ⟨.MapV b0 c0 xs d,
+      map_det hO he he' hd' (fun k w h => hx' _ h)
         ((distinct_alike hB hk hr.symm.keys).2 hn),
-      rel_map hr.symm hrd (.inr ⟨by rw [erase_erase, hb]; exact hT.1, by rw [erase_erase]; exact hT.2⟩)
-        (.inr ⟨by rw [erase_erase, hc]; exact hU.1, by rw [erase_erase]; exact hU.2⟩)⟩
+      rel_map hr.symm hrd ht ht'⟩
 
 /-- `map_below` for values of any size. -/
 theorem map_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' B B' : Ty} {kk kv : Kind}
