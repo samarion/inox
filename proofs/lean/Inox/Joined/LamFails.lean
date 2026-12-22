@@ -67,7 +67,7 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   obtain ⟨gg, hgg, hback⟩ := hrefl h ks k hl.kinds hA
   have hxl : xs.length = xs0.length := by
     have := bind_all_length hbs
-    rw [← (vks_length hV).1] at this
+    rw [← (vks_length hV)] at this
     simpa using this
   obtain ⟨bs1, hbs1⟩ := bind_all_ok' (ids := param_ids ps) (vs := xs)
     (by rw [Inox.Encoded.param_ids_length, hlen, hxl])

@@ -276,7 +276,7 @@ theorem called_of_app (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     obtain ⟨B, hj, hb⟩ : ∃ B, codesAt (linkCT O (linkCd O R.program) R L) g
         (codesT O R.program (linkCd O R.program)) j = some B ∧ B (.ClosureV ps' b e) := by
       cases hvr with
-      | code hj hb => exact ⟨_, hj, hb⟩
+      | mk hj hb => exact ⟨_, hj, hb⟩
     obtain ⟨m, q, hq⟩ := call_of_app hO hRsp hTW hL hk hcv
       (vk_code_of (K := (L.sig R).cmap) hj hb) hvs hvks ha
     obtain ⟨gg, hgg, -, -⟩ := hL.apps _ _ _ hk _ hcv _ _ hj hb _ _ hvs hvks
