@@ -58,10 +58,17 @@ open Inox.Semantics
 open Inox.Lowered (exprEq exprEq_eq pick pick_eval pick_eq fpick_eq construct_ok fconstruct_ok)
 
 mutual
-/-- The type `T` where the type parameters of `σ` are their types. -/
+/-- The type `T` where the type parameters of `σ` are their types, through the types it is made
+of (not through the types of `Pi` and `Sigma`, which bind values and of which no value is). -/
 def substTy (σ : List (Id × Ty)) : Ty → Ty
   | .TypeParameter a => (σ.lookup a).getD (.TypeParameter a)
   | .ADTType s args => .ADTType s (substTys σ args)
+  | .TupleType Ts => .TupleType (substTys σ Ts)
+  | .SetType T => .SetType (substTy σ T)
+  | .BagType T => .BagType (substTy σ T)
+  | .MapType K V => .MapType (substTy σ K) (substTy σ V)
+  | .FunctionType Ts U => .FunctionType (substTys σ Ts) (substTy σ U)
+  | .RefinementType x T p => .RefinementType x (substTy σ T) p
   | T => T
 /-- The types `Ts` where the type parameters of `σ` are their types. -/
 def substTys (σ : List (Id × Ty)) : List Ty → List Ty
@@ -78,9 +85,14 @@ mutual
 theorem substTy_nil : ∀ T : Ty, substTy [] T = T
   | .TypeParameter a => by simp [substTy]
   | .ADTType s args => by simp only [substTy, substTys_nil args]
+  | .TupleType Ts => by simp only [substTy, substTys_nil Ts]
+  | .SetType T => by simp only [substTy, substTy_nil T]
+  | .BagType T => by simp only [substTy, substTy_nil T]
+  | .MapType K V => by simp only [substTy, substTy_nil K, substTy_nil V]
+  | .FunctionType Ts U => by simp only [substTy, substTys_nil Ts, substTy_nil U]
+  | .RefinementType _ T _ => by simp only [substTy, substTy_nil T]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _
-  | .MapType _ _ | .FunctionType _ _ | .RefinementType _ _ _ | .PropType | .PiType _ _
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .PiType _ _
   | .SigmaType _ _ => rfl
 theorem substTys_nil : ∀ Ts : List Ty, substTys [] Ts = Ts
   | [] => rfl
@@ -4395,11 +4407,18 @@ theorem noFn_substTy {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U
   | .ADTType s args, h => by
     simp only [substTy, noFnTy] at h ⊢
     exact noFn_substTys hσ args h
+  | .TupleType Ts, h => by
+    simp only [substTy, noFnTy] at h ⊢
+    exact noFn_substTys hσ Ts h
+  | .RefinementType _ T _, h => by
+    simp only [substTy, noFnTy] at h ⊢
+    exact noFn_substTy hσ T h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
-  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simpa only [substTy] using h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h => by
+    simp [noFnTy] at h
 theorem noFn_substTys {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy U = true) :
     ∀ Ts : List Ty, noFnTys Ts = true → noFnTys (substTys σ Ts) = true
   | [], _ => rfl
