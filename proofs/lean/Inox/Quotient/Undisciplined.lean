@@ -246,14 +246,14 @@ include hT
 
 /-- The assumption on reads fails, whatever the members that are chosen. -/
 theorem not_readsChosen {ch : Value → Value}
-    (hch : Choice O prog (fieldShapes prog) (TypedRep O prog) ch) :
+    (hch : Choice O prog (fieldShapes prog) (TypedRep (CmpArgs E) O prog) ch) :
     ¬ ReadsChosen O prog ch (fun _ => none) vars [constraint] := by
   have typed : ∀ {env : Env} z, O.has_type prog env (member z) Q = true := fun z =>
     hT.detC _ _ (det_member hO z)
-  have shape : ∀ z, HasS O prog (fieldShapes prog) (TypedRep O prog) (.adt "Q" []) (member z) :=
+  have shape : ∀ z, HasS O prog (fieldShapes prog) (TypedRep (CmpArgs E) O prog) (.adt "Q" []) (member z) :=
     fun z => .quot (f := "eqv") (by simp [ctorSort, prog, lookup_ctor])
       (by simp [sort_equality, prog, lookup_ctor, lookup_sort])
-      ⟨"abs", .Env [] [], "Q", [], by simp [sort_equality, prog, lookup_ctor, lookup_sort], typed z⟩
+      ⟨rfl, "abs", .Env [] [], "Q", [], by simp [sort_equality, prog, lookup_ctor, lookup_sort], typed z⟩
   -- the chosen member is that of an integer
   obtain ⟨z, hz⟩ : ∃ z, ch (member 0) = member z := by
     have h := (hch.mem _ _ _ (shape 0)).1
@@ -267,7 +267,7 @@ theorem not_readsChosen {ch : Value → Value}
       cases hs h1; simp [sort_equality, prog, lookup_ctor, lookup_sort] at h2
     | @quot _ c f _ x h1 _ h3 =>
       cases hs h1
-      obtain ⟨c, env, s, args, h4, h5⟩ := h3
+      obtain ⟨-, c, env, s, args, h4, h5⟩ := h3
       cases (eq_abs h4).1
       have h6 := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) h5
       rw [resolveT, erase] at h6
@@ -304,11 +304,11 @@ theorem not_readsChosen {ch : Value → Value}
 /-- The program and the constraint satisfy all that `quotientAssumption_of` asks but the discipline
 of the function values, and the solver's assumption doesn't hold. -/
 theorem undisciplined :
-    HasQuotients prog ∧ Laws O prog (TypedRep O prog) ∧
-      Checked D O prog (TypedRep O prog) (· = ·) (fun _ => none) ∧ SortsCmp E prog ∧
+    HasQuotients prog ∧ Laws O prog (TypedRep (CmpArgs E) O prog) ∧
+      Checked D O prog (TypedRep (CmpArgs E) O prog) (· = ·) (fun _ => none) ∧ SortsCmp E prog ∧
       (J D O prog [] ((vars.map Prod.fst).zip
         ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) constraint .bool) ∧
-      ¬ QuotientAssumption O prog (fieldShapes prog) (fun _ => none) vars [constraint] :=
+      ¬ QuotientAssumption (CmpArgs E) O prog (fieldShapes prog) (fun _ => none) vars [constraint] :=
   ⟨⟨"abs", "eqv", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩, laws, checked, sortsCmp,
     checks, fun h => not_readsChosen hO hT (choice_least hO laws) h.reads⟩
 
@@ -339,7 +339,7 @@ end
 
 /-- The solver's assumption doesn't follow from the laws and the check of the program, for the
 oracle of the semantics. -/
-theorem intended_undisciplined : ¬ QuotientAssumption Oracle.intended prog (fieldShapes prog)
+theorem intended_undisciplined : ¬ QuotientAssumption (CmpArgs E) Oracle.intended prog (fieldShapes prog)
     (fun _ => none) vars [constraint] :=
   (undisciplined Oracle.intended_sound (Oracle.intended_typingWF _)).2.2.2.2.2
 

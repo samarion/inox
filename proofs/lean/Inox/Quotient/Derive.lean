@@ -16,12 +16,13 @@ functions of `A` respect the relation, and then the evaluation of the program wi
 the reads are of the chosen members and the calls of `A` are answered by their results, in the two
 directions (`calls_chosen`, `calls_actual`).
 
-What is asked of a function with a law is in two parts. `lawRel` is the law that Stainless proves:
-the results on related arguments are related where there is one on both. `lawDef` asks that the
-function has a result on the whole class or on no member of it, which Stainless doesn't check: a
-precondition may hold of one member and not of another. The derivation needs it, as the chosen
-member may violate a precondition that the actual one satisfies. `ctorRel` and `ctorDef` are the
-same for the constructors, of their invariants.
+What is asked of a function with a law is in two parts. `lawRel`: the results on related arguments
+are related where there is one on both. `lawDef`: the function has a result on arguments when it
+has one on related arguments, so that its precondition holds of a whole class or of no member of
+it. The derivation needs both, as the chosen member may otherwise violate a precondition that the
+actual one satisfies. Stainless proves both by assuming the precondition of the first call alone in
+the law of a function. `ctorRel` and `ctorDef` are the same for the constructors, of their
+invariants.
 -/
 
 namespace Inox.Quotient
