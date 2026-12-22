@@ -381,7 +381,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.Variable c) = .Ok v')
   -- and those whose closures' codes are named
   (hLcC : ∀ c ps b h as, L.lc.lookup c = some (ps, b, h) → L.la.lookup c = some as →
-    (∀ p ∈ as, L.ψ.lookup p.1 = none) → param_types ps = kindTys R L (.code h) → ∀ vars,
+    (∀ p ∈ as, L.ψ.lookup p.1 = none ∧ L.lt.lookup p.1 = none) → param_types ps = kindTys R L (.code h) → ∀ vars,
     (∀ p ∈ as, occurs_free p.1 (.Lambda ps b) = true) →
     (∀ p ∈ as, ∃ i, lookup_var vars p.1 = .Ok (.IntV i) ∧
       lookup_var (env_vars env') p.2 = .Ok (.IntV i)) →

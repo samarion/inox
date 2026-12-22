@@ -255,6 +255,9 @@ structure Link where
   of the lambda takes: the graph answers the call with the closure in the environment of these
   values -/
   la : List (Id × List (Id × Id)) := []
+  /-- the types of the variables of the input that the lambdas of `lc` and `lf` capture (`la`)
+  that are neither integers nor function values -/
+  lt : List (Id × Ty) := []
   /-- the functions of `fnT` that apply the function values of parameters of function values
   and the closures of the lambdas of `lm`, one for each type without refinements, with the types
   of these function values: arguments of these types are lowered to the closures that apply their
@@ -550,7 +553,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -1342,7 +1345,15 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   lamsC c := L.lc.lookup c <|> L.lf.lookup c
   lamKind _ x := match L.ψ.lookup x with
     | some g => .code g
-    | none => .int
+    | none => match L.lt.lookup x with
+      | some T => paramKind0 [] T
+      | none => .int
+
+/-- The values of the type `T` that a lambda captures are of the kind of a parameter of their type
+(`paramKind0`): the integers, the primitive types, and the plain sorts at their instances. -/
+def Link.capTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) &&
+    (plainField (L.plainSorts R) (L.instTargs R) T || primArg T)
 
 theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.elemData R s = true) :
     (L.dataKind R s = true ∧ L.instTargs R s = []) ∧ (L.sig R).eqSorts s = true ∧
