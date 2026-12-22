@@ -216,6 +216,28 @@ macro "ihl" a:term:max h:term:max : term => `(IHL $a (by simp at hs; omega) _ $h
 /-- The kind of a scalar type. -/
 macro "sck" h:term:max : term => `(scalar_kind _ $h)
 
+theorem type_of_list_length {P : Program} {gt : List Instance} {sub ctx : List Param} :
+    ∀ {es : List Expr} {ts : List Ty}, type_of_list P gt sub ctx es = some ts → ts.length = es.length
+  | [], ts, h => by simp [type_of_list] at h; subst h; rfl
+  | e :: es, ts, h => by
+    simp only [type_of_list] at h
+    cases he : type_of P gt sub ctx e with
+    | none => simp [he] at h
+    | some t =>
+      cases hr : type_of_list P gt sub ctx es with
+      | none => simp [he, hr] at h
+      | some us =>
+        simp only [he, hr, Option.some.injEq] at h; subst h
+        simp [type_of_list_length hr]
+
+theorem kindsOf_same {K : EncCfg} {t : Ty} : ∀ {ts : List Ty}, all_same_type t ts = true →
+    kindsOf K ts = List.replicate ts.length (kindOf K t)
+  | [], _ => rfl
+  | u :: us, h => by
+    simp only [all_same_type, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨rfl, h⟩ := h
+    simp [kindsOf, kindsOf_same h, List.replicate_succ]
+
 theorem pairs_mem {P : Program} {gt : List Instance} {sub ctx : List Param} {k v : Ty} {a b : Expr} :
     ∀ {es : List ExprPair}, type_of_pairs P gt sub ctx k v es = true → ExprPair.ExprPair a b ∈ es →
       is_type k (type_of P gt sub ctx a) = true ∧ is_type v (type_of P gt sub ctx b) = true
@@ -246,6 +268,65 @@ theorem sizeOf_pair_mem {a b : Expr} : ∀ {es : List ExprPair}, ExprPair.ExprPa
     rcases hm with ⟨rfl, rfl⟩ | hm
     · simp; omega
     · have := sizeOf_pair_mem hm; simp; omega
+
+/-- The keys and the values of a list of pairs. -/
+def pkeys : List ExprPair → List Expr
+  | [] => []
+  | .ExprPair a _ :: es => a :: pkeys es
+def pvals : List ExprPair → List Expr
+  | [] => []
+  | .ExprPair _ b :: es => b :: pvals es
+
+theorem zip_keys_vals : ∀ es : List ExprPair, List.zipWith ExprPair.ExprPair (pkeys es) (pvals es) = es
+  | [] => rfl
+  | .ExprPair a b :: es => by simp [pkeys, pvals, zip_keys_vals es]
+
+theorem pvals_length : ∀ es : List ExprPair, (pvals es).length = (pkeys es).length
+  | [] => rfl
+  | .ExprPair _ _ :: es => by simp [pkeys, pvals, pvals_length es]
+
+theorem mem_pkeys {e : Expr} : ∀ {es : List ExprPair}, e ∈ pkeys es → ∃ b, ExprPair.ExprPair e b ∈ es
+  | [], h => by simp [pkeys] at h
+  | .ExprPair a b :: es, h => by
+    simp only [pkeys, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨b, List.mem_cons_self⟩
+    · obtain ⟨c, hc⟩ := mem_pkeys h; exact ⟨c, List.mem_cons_of_mem _ hc⟩
+
+theorem mem_pvals {e : Expr} : ∀ {es : List ExprPair}, e ∈ pvals es → ∃ a, ExprPair.ExprPair a e ∈ es
+  | [], h => by simp [pvals] at h
+  | .ExprPair a b :: es, h => by
+    simp only [pvals, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨a, List.mem_cons_self⟩
+    · obtain ⟨c, hc⟩ := mem_pvals h; exact ⟨c, List.mem_cons_of_mem _ hc⟩
+
+theorem encPairs_split (ctx : List Param) : ∀ es : List ExprPair,
+    encPairs N K (.Program fs cs ss is' eqv ft) gt sub ctx es = List.zipWith ExprPair.ExprPair
+      (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx (pkeys es)) (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx (pvals es))
+  | [] => by simp [encPairs, encL, pkeys, pvals]
+  | .ExprPair a b :: es => by simp [encPairs, encL, pkeys, pvals, encPairs_split ctx es]
+
+theorem occurs_encPairs (ctx : List Param) {z : Id} {a b : Expr} : ∀ {es : List ExprPair},
+    ExprPair.ExprPair a b ∈ es →
+    (occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx a) = true ∨ occurs_free z (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx b) = true) →
+    occurs_free_entries z (encPairs N K (.Program fs cs ss is' eqv ft) gt sub ctx es) = true
+  | [], h, _ => by simp at h
+  | .ExprPair c d :: es, h, hz => by
+    simp only [List.mem_cons, ExprPair.ExprPair.injEq] at h
+    simp only [encPairs, occurs_free_entries, Bool.or_eq_true]
+    rcases h with ⟨rfl, rfl⟩ | h
+    · exact .inl hz
+    · exact .inr (occurs_encPairs ctx h hz)
+
+/-- A tuple of encodings at one kind. -/
+theorem tuple_rep {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {k : Kind} (ctx : List Param) :
+    ∀ l : List Expr, (∀ e ∈ l, Encodes N S Te cl Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) k u) →
+    Encodes N S Te cl Γ (.Tuple l) (.Tuple (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx l)) (.tuple (List.replicate l.length k)) u
+  | [], _ => by simpa [encL] using .tupleNil
+  | e :: l, h => by
+    simp only [encL, List.length_cons, List.replicate_succ]
+    exact .tupleCons (h e List.mem_cons_self) (tuple_rep ctx l fun x hx => h x (List.mem_cons_of_mem _ hx))
 
 theorem fv_snocs_mono {N : Names} {K : EncCfg} {A : Ty} {z : Id} :
     ∀ (l : List ExprPair) (acc : Expr), occurs_free z acc = true → occurs_free z (snocs N K A acc l) = true
@@ -967,30 +1048,60 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       · simp only [hg', ite_false, Bool.false_eq_true] at ea
         exact .sel sel ea (hsel.1 (by simpa using hg'))
   | FiniteSet es base =>
-    cases es with
-    | cons _ _ => simp [anyE, gapE] at hg
-    | nil =>
-      simp [type_of, type_of_list, all_same_type] at hT; subst hT
-      simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or, nbq, Bool.not_eq_false'] at hg
-      simp only [enc, encL, kindOf]
-      exact .setEmpty _ hg.2
-  | FiniteMap es d kt vt =>
-    cases es with
-    | cons _ _ => simp [anyE, gapE] at hg
-    | nil =>
-      simp only [type_of, type_of_pairs, true_and] at hT
-      cases hd : type_of (.Program fs cs ss is' eqv ft) gt sub ctx d with
-      | none => simp [hd] at hT
-      | some v =>
-        simp only [hd] at hT
-        split at hT
-        · cases hT; rename_i h
-          obtain ⟨-, rfl⟩ := h
-          have ed := ihc d hd
+    simp only [type_of] at hT
+    cases hts : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es with
+    | none => simp [hts] at hT
+    | some ats =>
+      simp only [hts] at hT
+      split at hT
+      · rename_i hsame
+        cases hT
+        have hl := ihl es hts
+        rw [kindsOf_same hsame, type_of_list_length hts] at hl
+        have hnb : noBag N base = true := by
           simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or, nbq, Bool.not_eq_false'] at hg
-          simp only [enc, encPairs, kindOf]
-          exact .mapEmpty hg.1.2 hg.2 ed
-        · cases hT
+          exact hg.2
+        simp only [enc, kindOf]
+        exact .setLit (fun h => by cases h) hnb hl
+      · cases hT
+  | FiniteMap es d kt vt =>
+    simp only [type_of] at hT
+    cases hd : type_of (.Program fs cs ss is' eqv ft) gt sub ctx d with
+    | none => simp [hd] at hT
+    | some v =>
+      simp only [hd] at hT
+      split at hT
+      · cases hT; rename_i h
+        obtain ⟨hps, rfl⟩ := h
+        have ed := ihc d hd
+        have hg' := hg
+        simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or, nbq, Bool.not_eq_false'] at hg'
+        have hsn : sizeOf es < n := by simp at hs; omega
+        have elk : ∀ e ∈ pkeys es, Encodes N S Te true Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
+            (kindOf K (erase (subst_type sub kt))) false := by
+          intro e he
+          obtain ⟨b, hb⟩ := mem_pkeys he
+          have := sizeOf_pair_mem hb
+          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).1) (anyPairs_mem hg'.1.1.1 hb).1
+            (hA.of fun z hz => by
+              simp [enc, occurs_free, occurs_encPairs ctx hb (.inl hz)])
+        have elv : ∀ e ∈ pvals es, Encodes N S Te true Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
+            (kindOf K (erase (subst_type sub vt))) false := by
+          intro e he
+          obtain ⟨a, hb⟩ := mem_pvals he
+          have := sizeOf_pair_mem hb
+          exact IH e (by omega) _ _ _ (is_type_inv (pairs_mem hps hb).2) (anyPairs_mem hg'.1.1.1 hb).2
+            (hA.of fun z hz => by
+              simp [enc, occurs_free, occurs_encPairs ctx hb (.inr hz)])
+        have hks := tuple_rep ctx (pkeys es) elk
+        have hvs := tuple_rep ctx (pvals es) elv
+        rw [pvals_length] at hvs
+        have := Encodes.mapLit (fun h => by cases h) hg'.1.2 hg'.2 hks hvs ed
+        rw [zip_keys_vals] at this
+        simp only [enc, kindOf]
+        rw [encPairs_split]
+        exact this
+      · cases hT
   | SetAdd a b =>
     simp only [type_of] at hT
     cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with

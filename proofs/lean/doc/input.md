@@ -341,8 +341,7 @@ element and its multiplicity to variables and setting the multiplicity of the el
   `Sig.totalFns`).
 
 **What it doesn't cover** (`gapFree`): quantifiers and the other propositions, whose subterms
-`type_of` doesn't type, set and map literals with elements,
-merges of maps and assumptions of propositions, which have no encoding with `cl = true`, and types
+`type_of` doesn't type, merges of maps and assumptions of propositions, which have no encoding with `cl = true`, and types
 that mention the datatype of the encoder.
 
 ### An encoding of every value that checks ([`ClosureEncodes.lean`](../Inox/ClosureEncodes.lean), [`ValueEncodes.lean`](../Inox/ValueEncodes.lean))

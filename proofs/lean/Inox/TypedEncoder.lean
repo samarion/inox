@@ -201,7 +201,7 @@ end
 def gapE : Expr → Bool
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _
-  | .MapMerge _ _ _ | .FiniteSet (_ :: _) _ | .FiniteMap (_ :: _) _ _ _ => true
+  | .MapMerge _ _ _ => true
   | _ => false
 
 /-- The expression has none of the constructs that `enc_encodes` doesn't cover, and its types
