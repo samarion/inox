@@ -12503,7 +12503,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     Inox.FMono.capture_idem (.Env [] (zipB (as.map Prod.fst) (as.map wf))) (.Lambda ps b)
   have hla : (L.sig R).lamArgs c = as := has
   obtain ⟨hhas, v', hvk, gc, hgc, hgv⟩ := hLamC.lam c ps b k ⟨ps, b, hlk, .inl rfl⟩
-    (.Env [] (capEnv ps b (as.map Prod.fst) (as.map wf))) hcap trivial
+    (.Env [] (capEnv ps b (as.map Prod.fst) (as.map wf))) hcap
     (as.map (laVal cd R r L bs (AW ++ AWg)))
     (by rw [hla]; exact forall₂_of_map _ as fun p hp => ⟨wf p, hlu p hp, (hwf p hp).2⟩)
   rw [hgr] at hgc
