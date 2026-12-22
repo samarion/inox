@@ -94,6 +94,14 @@ this (`BagEq`, `QBag`), and the statement that an oracle doesn't tell them apart
 (`Oracle.RespectsBags`). Soundness doesn't imply that statement, and no theorem
 assumes it yet.
 
+The solver compares the encoder's bags with their own equality, and relies on it
+being an equivalence that the encoder's functions respect.
+[`BagLaws.lean`](../Inox/BagLaws.lean) proves this: every tree whose multiplicities are zero
+or more encodes a bag (`tree_enc`), the encoder's `equals` is an equivalence on
+these trees (`equals_equivalence`), `get` and the nodes of the operations respect
+it (`get_congr`, `node_congr`), and a value of the type of the trees is such a
+tree where the datatype has no other constructors (`tree_of_typed`).
+
 ### Encoded programs ([`Encoded.lean`](../Inox/Encoded.lean))
 
 `Encoded.lean` puts these together for programs.
@@ -1437,13 +1445,17 @@ The link doesn't relate the bags of the input to the encoder's bags in the
 query. Instead, `encodedInput` reads the input as the encoder makes it: the
 definitions of the encoder, which the certificate names in its `encoders`
 witness, and the encoded terms of the constraints, which the link lowers to the
-query as it does other datatypes. The input with bags has no solution where the encoded
+query as it does other datatypes. The script leaves out the definitions that it
+doesn't use, such as the datatype of the bags where the input has no variables
+of bags, and `encodedInput` adds these (`missingBagDefinitions`). The input with bags has no solution where the encoded
 input has none: where `check` holds (in
 `Check.lean`), a solution of the input with bags gives one of the encoded input
 (`solution_encoded`), through `covers_encoded` with the names that
 `bagsCheck` checks, so that nothing of the encoder is trusted. The check takes
 inputs of variables of the integers, the Booleans and the bags of integers,
-with no functions or datatypes of their own.
+with no functions or datatypes of their own. The link doesn't relate the
+members that the solver chooses of the classes of a quotient sort yet (the
+`abs` of its variables), so inputs with variables of bags are not linked.
 
 A bag literal of one element with a positive multiplicity, `(bag.singleton e
 n)`, is encoded as the bag of the `Node` of a `Leaf` and of the `Elem` of `e` and
