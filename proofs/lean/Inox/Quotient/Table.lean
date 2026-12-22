@@ -1,7 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.CheckEquiv
 import Inox.Quotient.Check
-import Inox.Quotient.Reflexive
+import Inox.Quotient.Bound
 
 /-!
 # The rules and the tables of a program
@@ -10,86 +9,13 @@ import Inox.Quotient.Reflexive
 arguments, and the functions and constructors that satisfy laws. It gives the rules of `J`
 (`Decls.rules`) and, in the body of each function, the table that `infer` reads
 (`Decls.table`), whose entries are computed from the program and hold of the rules
-(`table_sound`). Quantifiers and extensional equality have no types in these rules yet, so that
-`infer` rejects the bodies that have some.
+(`table_sound`). Quantifiers range over data without invariants and over functions (`bndB`). Extensional
+equality has no types in these rules yet, so that `infer` rejects the bodies that have some.
 -/
 
 namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge
 open Inox.Semantics.Intended (resolveT resolveA resolveP)
-
-/-! ## Closed type arguments -/
-
-mutual
-/-- The type has no refinement and no dependent type. -/
-def simpleT : Ty → Bool
-  | .TupleType ts | .ADTType _ ts => simpleA ts
-  | .SetType t | .BagType t => simpleT t
-  | .MapType t u => simpleT t && simpleT u
-  | .FunctionType ts u => simpleA ts && simpleT u
-  | .RefinementType _ _ _ | .PiType _ _ | .SigmaType _ _ => false
-  | _ => true
-def simpleA : List Ty → Bool
-  | [] => true
-  | t :: ts => simpleT t && simpleA ts
-end
-
-section
-variable {O : Oracle} (hO : O.SoundRest) (tys : List TypeBinding)
-include hO
-
-mutual
-theorem subst_simple : ∀ t : Ty, simpleT t = true →
-    subst_type (env_subst O tys) t = O.resolve tys t
-  | .TypeParameter x, _ => by
-    simp only [subst_type, QEquiv.ctx_type_env_subst']
-    rw [Intended.soundRest_resolve_eq hO]
-    cases hl : lookup_type tys x with
-    | none => rw [Intended.resolveT_tp_none hl]; rfl
-    | some b =>
-      obtain ⟨_, u, uenv⟩ := b
-      rw [Intended.resolveT_tp_some hl]; rfl
-  | .TupleType ts, h => by
-    rw [hO.resolve]; simp only [subst_type, substA_simple ts (by simpa only [simpleT] using h)]
-  | .SetType u, h | .BagType u, h => by
-    rw [hO.resolve]; simp only [subst_type, subst_simple u (by simpa only [simpleT] using h)]
-  | .MapType u w, h => by
-    simp only [simpleT, Bool.and_eq_true] at h
-    rw [hO.resolve]; simp only [subst_type, subst_simple u h.1, subst_simple w h.2]
-  | .FunctionType ts u, h => by
-    simp only [simpleT, Bool.and_eq_true] at h
-    rw [hO.resolve]; simp only [subst_type, substA_simple ts h.1, subst_simple u h.2]
-  | .ADTType _ ts, h => by
-    rw [hO.resolve]; simp only [subst_type, substA_simple ts (by simpa only [simpleT] using h)]
-  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by simp [simpleT] at h
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by
-    rw [hO.resolve]; rfl
-theorem substA_simple : ∀ ts : List Ty, simpleA ts = true →
-    subst_types (env_subst O tys) ts = O.resolve_all tys ts
-  | [], _ => by rw [hO.resolve_all]; rfl
-  | t :: ts, h => by
-    simp only [simpleA, Bool.and_eq_true] at h
-    rw [hO.resolve_all]; simp only [subst_types, subst_simple t h.1, substA_simple ts h.2]
-end
-
-omit hO in
-theorem resolve_nil (hO : O.SoundRest) (t : Ty) : O.resolve [] t = t := by
-  rw [Intended.soundRest_resolve_eq hO, QEquiv.resolveT_nil]
-omit hO in
-theorem resolveAll_nil (hO : O.SoundRest) (ts : List Ty) : O.resolve_all [] ts = ts := by
-  rw [Intended.soundRest_resolve_all_eq hO, QEquiv.resolveA_nil]
-
-omit hO in
-/-- The substitution of the type environment of a body. -/
-theorem env_subst_closed (hO : O.SoundRest) : ∀ (xs : List Id) (θ : List Ty),
-    env_subst O (bind_types xs θ []) = zip_params xs θ
-  | [], _ => rfl
-  | _ :: _, [] => rfl
-  | x :: xs, t :: θ => by
-    simp only [bind_types, env_subst, zip_params, resolve_nil hO, env_subst_closed hO xs θ]
-
-end
 
 /-! ## Constructors -/
 
@@ -271,7 +197,8 @@ hold no function in representations either (`cmpS`), the types of functions (`si
 constructors that satisfy the law of an equivalence (`claws`) and those that build other values
 (`cons`), the types of uninterpreted functions (`ints`), the plain types whose values are
 representations of an equivalence (`reps`), the sorts at type arguments whose values aren't compared
-(`data`) and the functions that are answered by their results, at type arguments (`ans`). -/
+(`data`), the functions that are answered by their results, at type arguments (`ans`), and the sorts
+without invariants, at type arguments, that quantifiers range over (`det`). -/
 structure Decls where
   cmp : List Id
   cmpS : List Id
@@ -282,6 +209,7 @@ structure Decls where
   reps : List (Id × List Ty × ST)
   data : List (Id × List Ty)
   ans : List (Id × List Ty)
+  det : List (Id × List Ty) := []
 
 /-- The type parameters of a function. -/
 def tparamsOf (P : Program) (f : Id) : List Id :=
@@ -313,7 +241,9 @@ def Decls.rules (O : Oracle) : Rules where
   CLaw c θ g Ts := (c, θ, g, Ts) ∈ dc.claws
   Con c θ := (c, θ) ∈ dc.cons
   Int f θ Ts U := (f, θ, Ts, U) ∈ dc.ints
-  Bnd _ _ _ _ := False
+  Bnd tys _ ps Ts := simpleA (O.resolve_all tys (param_types ps)) = true ∧
+    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data dc.det t = true) ∧
+      Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
   Cap := ST.Plain
 
@@ -393,7 +323,10 @@ def Decls.table (σ : List Param) : Table where
         (dc.sigsAt P σ i tps).any fun s => ST.sameL s.1 [T] && isTruthy (some s.2)
       | _ => true
     | _ => true
-  bnd _ _ := none
+  bnd _ ps :=
+    let ts := subst_types σ (param_types ps)
+    if simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data dc.det) then
+      some (stA dc.E ts) else none
   ext _ := false
   cap := ST.plain
 
@@ -529,7 +462,13 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     cases hV
     cases ST.sameL_eq h.1
     exact ⟨U, sigsAt_ok hO hs hm, hT⟩
-  bnd h := by cases h
+  bnd {Γ ps Ts} h := by
+    simp only [Decls.table] at h
+    split at h <;> cases h
+    next h =>
+    simp only [Bool.and_eq_true, List.all_eq_true] at h
+    simp only [Decls.rules, substA_at hO hs _ h.1.1]
+    exact ⟨h.1.2, h.2, trivial⟩
   ext h := by cases h
   cap h := ST.plain_ok h
 

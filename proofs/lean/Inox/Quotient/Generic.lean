@@ -8,8 +8,8 @@ import Inox.Quotient.Decide
 The program has the unordered pairs of values of a type `T`, a quotient of ordered pairs by an
 equivalence that compares their components with `==`. It has two members, whether a pair holds a
 value and whether it holds the same value twice, and a function outside the quotient that calls the
-first. The constraints are on a pair of integers, a set of these pairs and a pair of these pairs, so
-that the equivalence at one type calls itself, through `==`, at another. The equivalence has no
+first. The constraints are on a pair of integers, a set of these pairs, a pair of these pairs and all
+pairs of integers, under a quantifier, so that the equivalence at one type calls itself, through `==`, at another. The equivalence has no
 result on pairs of functions, whose comparison is stuck, so that the laws can only be asked at types
 whose values are compared.
 
@@ -59,14 +59,19 @@ def prog : Program := .Program
 /-- The variables of the constraints: a pair of integers, a set of such pairs and a pair of them. -/
 def vars : List (Id × Ty) := [("p", QI), ("s", .SetType QI), ("u", Q QI)]
 
-/-- The constraints `contains(p, 1)`, `same(u)`, `p ∈ s` and `u == {p, {1, 2}}`. -/
+/-- The constraints `contains(p, 1)`, `same(u)`, `p ∈ s` `u == {p, {1, 2}}` and
+`∀ x: Int, r: {Int}. contains(p, x) && p == r ==> contains(r, x)`. -/
 def constraints : List Expr := [
   .FunctionInvocation "contains" [.IntegerType] [.Variable "p", .IntegerLiteral 1],
   .FunctionInvocation "same" [QI] [.FunctionInvocation "rep" [QI] [.Variable "u"]],
   .ElementOfSet (.Variable "p") (.Variable "s"),
   .Equals (.Variable "u") (.ADT "abs" [QI] [.ADT "pair" [QI] [.Variable "p",
     .ADT "abs" [.IntegerType] [.ADT "pair" [.IntegerType]
-      [.IntegerLiteral 1, .IntegerLiteral 2]]]])]
+      [.IntegerLiteral 1, .IntegerLiteral 2]]]]),
+  .Forall [.Param "x" .IntegerType, .Param "r" QI] (.Implies
+    (.And [.FunctionInvocation "contains" [.IntegerType] [.Variable "p", .Variable "x"],
+      .Equals (.Variable "p") (.Variable "r")])
+    (.FunctionInvocation "contains" [.IntegerType] [.Variable "r", .Variable "x"]))]
 
 /-- The sorts whose values are compared, at type arguments whose values are. -/
 def E (_ : Bool) (s : Id) : Bool := s == "Q" || s == "R"
@@ -93,6 +98,7 @@ def decls : Decls where
   reps := []
   data := []
   ans := [("has", [.IntegerType]), ("same", [QI]), ("contains", [.IntegerType])]
+  det := [("Q", [.IntegerType]), ("R", [.IntegerType])]
 
 set_option maxRecDepth 10000 in
 /-- The program and the constraints pass the check. -/
@@ -111,6 +117,17 @@ def hasX (p : Expr) : Expr := .FunctionInvocation "has" [T] [p, .Variable "x"]
 bound to a variable and is then passed to one, pass the check. -/
 theorem accepts : has (.Lambda [.Param "x" T] (hasX repQ)) (.fn [.int] .bool) = true ∧
     has (.Let "p" repQ (.Let "x" (.IntegerLiteral 1) (hasX (.Variable "p")))) .bool = true := by
+  decide +kernel
+
+/-- Quantifiers over the elements of a quotient and over functions, whose bodies pass
+representations to members, pass the check, but not those over functions that compare them. -/
+theorem quantified : has (.Forall [.Param "r" (Q T), .Param "x" T]
+      (.Implies (.Equals (.Variable "q") (.Variable "r"))
+        (hasX (.FunctionInvocation "rep" [T] [.Variable "r"])))) .prop = true ∧
+    has (.Forall [.Param "f" (.FunctionType [Q T] .BooleanType)]
+      (.Application (.Variable "f") [.Variable "q"])) .prop = true ∧
+    has (.Forall [.Param "f" (.FunctionType [Q T] .BooleanType)]
+      (.Equals (.Variable "f") (.Variable "f"))) .prop = false := by
   decide +kernel
 
 /-- The first component of the representation, which depends on the one that is held, doesn't pass

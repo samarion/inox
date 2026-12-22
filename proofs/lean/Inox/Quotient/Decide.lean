@@ -18,47 +18,6 @@ namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge
 open Inox.Semantics.Intended (resolveT resolveA resolveP)
 
-mutual
-/-- Decides `okT`, for the sorts at type arguments of a list. -/
-def okB (E : Bool → Id → Bool) (W : List (Id × List Ty)) : Ty → Bool
-  | .TupleType ts => okBs E W ts
-  | .MapType u w => cmpT E false u && okB E W w
-  | .ADTType s ts =>
-    cmpT E false (.ADTType s ts) || W.any fun p => s == p.1 && tysBeq ts p.2
-  | .FunctionType _ _ => true
-  | T => cmpT E false T
-def okBs (E : Bool → Id → Bool) (W : List (Id × List Ty)) : List Ty → Bool
-  | [] => true
-  | t :: ts => okB E W t && okBs E W ts
-end
-
-section
-variable {E : Bool → Id → Bool} {W : List (Id × List Ty)}
-
-mutual
-theorem okB_ok : ∀ {t : Ty}, okB E W t = true → okT E (fun s ts => (s, ts) ∈ W) t
-  | .TupleType ts, h => okBs_ok (by simpa only [okB] using h)
-  | .MapType u w, h => by
-    simp only [okB, Bool.and_eq_true] at h
-    exact ⟨h.1, okB_ok h.2⟩
-  | .ADTType s ts, h => by
-    simp only [okB, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    refine h.imp id fun ⟨p, hp, h1, h2⟩ => ?_
-    rw [h1, tysBeq_eq _ _ h2]; exact hp
-  | .FunctionType _ _, _ => trivial
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .PropType, h
-  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simpa only [okB, okT] using h
-theorem okBs_ok : ∀ {ts : List Ty}, okBs E W ts = true → okT.okA E (fun s ts => (s, ts) ∈ W) ts
-  | [], _ => trivial
-  | t :: ts, h => by
-    simp only [okBs, Bool.and_eq_true] at h
-    exact ⟨okB_ok h.1, okBs_ok h.2⟩
-end
-end
-
 /-- The type is one of representations. -/
 def ST.isRep : ST → Bool
   | .rep _ _ => true
@@ -117,6 +76,18 @@ def Decls.dataOk (p : Id × List Ty) : Bool :=
     | some ts => (sort_equality P c).isNone && ts.all (okB dc.E dc.data)
     | none => true
 
+/-- The sorts that quantifiers range over have no invariant and fields of data. -/
+def Decls.detOk (p : Id × List Ty) : Bool :=
+  allCtors P p.1 fun c => match lookup_ctor (ctors P) c with
+    | .Ok (.Constructor _ s fs) =>
+      (match lookup_sort (sorts P) s with
+        | .Ok (.Sort _ _ inv _) => inv.isNone
+        | _ => true) && simpleA (param_types fs) &&
+        match fieldTysB P c p.2 with
+          | some ts => detBs dc.det ts
+          | none => true
+    | _ => true
+
 /-- A function that is answered has a body of a declared type, on values of its parameters. -/
 def Decls.ansOk (p : Id × List Ty) : Bool :=
   (readB P p.1).isNone && match lookup_fun (funs P) p.1 with
@@ -131,7 +102,7 @@ def Decls.ansOk (p : Id × List Ty) : Bool :=
 def Decls.check (vars : List (Id × Ty)) (qs : List Expr) : Bool :=
   (dc.ans.isEmpty || (ctors P).any fun k => (sort_equality P (ctorId k)).isSome) &&
   dc.cmpS.all (dc.cmp.contains ·) && (ctors P).all (fun k => dc.ctorOk P (ctorId k)) &&
-  dc.data.all (dc.dataOk P) && dc.sigs.all (dc.sigOk P) && dc.ints.all (dc.intOk P) &&
+  dc.data.all (dc.dataOk P) && dc.det.all (dc.detOk P) && dc.sigs.all (dc.sigOk P) && dc.ints.all (dc.intOk P) &&
   dc.claws.all (fun p => dc.invOk P p.1 p.2.1) && dc.cons.all (fun p => dc.invOk P p.1 p.2) &&
   dc.ans.all (dc.ansOk P) && vars.all (fun p => okB dc.E dc.data (erase p.2)) &&
   qs.all fun q => isTruthy (infer (dc.table P [])
@@ -235,7 +206,13 @@ theorem inst_ok (h : ∀ s ∈ dc.sigs, dc.sigOk P s = true) {law : Bool} {f : I
   exact ⟨hs, s, hm, rfl, h1, h2, hl, e.symm ▸ .refl _⟩
 
 /-- The program meets what is asked of its functions and constructors. -/
-theorem checked_of_check {Rep : Id → List Ty → Value → Prop} (hL : dc.Laws P O Rep)
+theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List Ty → Value → Prop}
+    (hB : ∀ {tys bs ps xs}, simpleA (resolveA tys (param_types ps)) = true →
+      (∀ t ∈ resolveA tys (param_types ps), bndB dc.E dc.data dc.det t = true) →
+      (O.WFC (.params_have_types P (.Env tys bs) xs ps) →
+        O.params_have_types P (.Env tys bs) xs ps = true) →
+      RL (dc.rules P O) O P Rep (SameTys O) (stA dc.E (resolveA tys (param_types ps))) xs xs)
+    (hL : dc.Laws P O Rep)
     (h1 : ∀ s ∈ dc.sigs, dc.sigOk P s = true) (h2 : ∀ p ∈ dc.ints, dc.intOk P p = true)
     (h3 : ∀ p ∈ dc.claws, dc.invOk P p.1 p.2.1 = true)
     (h4 : ∀ p ∈ dc.cons, dc.invOk P p.1 p.2 = true) (h5 : ∀ p ∈ dc.ans, dc.ansOk P p = true) :
@@ -246,7 +223,15 @@ theorem checked_of_check {Rep : Id → List Ty → Value → Prop} (hL : dc.Laws
     bind := fun h => h.bind hO _ _
     body := fun h hf => body_ok hO h1 h hf
     interp := fun h hf => ⟨(int_ok hO h2 h hf).1, (int_ok hO h2 h hf).2, .refl _⟩
-    bnd := False.elim
+    bnd := fun {tys Γ ps Ts tys' vs vs' xs} h ht _ => by
+      have e := ht.all hO (param_types ps)
+      simp only [Decls.rules, Intended.soundRest_resolve_all_eq hO.toSoundRest] at h e
+      obtain ⟨h1, h2, rfl⟩ := h
+      have q := sq_bound (P := P) (vs := sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vs))
+        (vs' := sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vs')) (xs := xs) h1 e
+      exact ⟨⟨fun ⟨β, d⟩ => ⟨β, d.inv hT.rhs_sq q⟩,
+        fun ⟨β, d⟩ => ⟨β, d.inv hT.rhs_sq (QEquiv.sq_equivalence.symm q)⟩⟩,
+        hT.respecting _ _ q, hB h1 h2⟩
     ext := False.elim }
   refl := .refl
   eucl := .eucl
@@ -312,6 +297,17 @@ theorem sortsOk_ok (h : ∀ p ∈ dc.data, dc.dataOk P p = true) :
   simp only [fieldTysB_eq, hf, Bool.and_eq_true, Option.isNone_iff_eq_none] at this
   exact ⟨this.1, fun t ht => okB_ok (List.all_eq_true.1 this.2 t ht)⟩
 
+theorem detSorts_ok (h : ∀ p ∈ dc.det, dc.detOk P p = true) : DetSorts P dc.det := by
+  intro s θ c k fs hm hk
+  have hc : ctorSort P c = some s := by
+    cases P; simp only [ctors] at hk; simp only [ctorSort, hk]
+  have := allCtors_ok (h _ hm) hc
+  simp only [hk, Bool.and_eq_true] at this
+  obtain ⟨⟨h1, h2⟩, h3⟩ := this
+  refine ⟨fun n xs inv eq hl => ?_, h2, fun ts hf => ?_⟩
+  · simpa [hl] using h1
+  · simpa [fieldTysB_eq, hf] using h3
+
 /-- The assumption of the solver on a program with quotients that the check accepts, from the laws
 that are declared and the discipline of its function values. -/
 theorem assumption_of_check {P0 : Program} {Rep : Id → List Ty → Value → Prop}
@@ -323,10 +319,12 @@ theorem assumption_of_check {P0 : Program} {Rep : Id → List Ty → Value → P
     (hD : dc.Laws P O Rep) (hR : ReadDiscipline dc.E (dc.rules P O) O P Rep (SameTys O)) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs := by
   simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩, c7⟩, c8⟩, c9⟩, c10⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c3'⟩, c4⟩, c5⟩, c6⟩, c7⟩, c8⟩, c9⟩, c10⟩ := hc
   refine quotientAssumption_of (D := dc.rules P O) (E := dc.E) (Te := SameTys O)
     (W := fun s ts => (s, ts) ∈ dc.data) hO hT hL hS hE hR (fun hn => ?_)
-    (fun _ => checked_of_check hO hD c4 c5 c6 c7 c8) (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
+    (fun hQ => checked_of_check hO hT (fun h1 h2 h3 => rl_bound hO hT hL hS (sortsCmp_ok c1 c2)
+      (sortsOk_ok c3) (detSorts_ok c3') rfl
+      (fun c θ ts h => by simp [Decls.rules, Decls.ft, fieldTysB_eq, h]) hQ hR h2 h1 h3) hD c4 c5 c6 c7 c8) (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
     (fun c θ ts h => by simp [Decls.rules, Decls.ft, fieldTysB_eq, h]) (fun _ _ h => h) ?_ (fun _ h => h) ?_ ?_ ?_
   · rcases Bool.or_eq_true _ _ ▸ c0 with h | h
     · funext f; simp [Decls.A, List.isEmpty_iff.1 h]
