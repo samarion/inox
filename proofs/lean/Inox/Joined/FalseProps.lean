@@ -36,6 +36,26 @@ def wpath : Expr → List Expr
   | .PropAnd ps => ps.attach.flatMap fun ⟨p, _⟩ => p :: wpath p
   | _ => []
 
+/-- The contexts in which propositions are lowered: the lowering of the variables in scope, their
+declared types, and whether no binding is passed (`top`). -/
+structure LetCtx where
+  Γ : Id → Option (Expr × LK)
+  Δ : Id → Option Ty
+  top : Bool
+
+/-- The context under a binding of `x` to `v`: `x` is lowered to what `v` is, which the query has in
+its place, and has no declared type. -/
+def LetCtx.bind (S : LSig) (c : LetCtx) (x : Id) (v : Expr) : Option LetCtx :=
+  match lower S (fun _ _ => none) 1000 c.Γ v with
+  | some (v', k) =>
+    if lowersCheck S 1000 c.Γ v v' k then
+      some ⟨fun y => if y = x then some (v', k) else c.Γ y, fun y => if y = x then none else c.Δ y, false⟩
+    else none
+  | none => none
+
+/-- The contexts of `plowP` that bindings extend. -/
+def letCtx (S : LSig) : PCtx LetCtx := ⟨LetCtx.Γ, LetCtx.bind S⟩
+
 /-- Whether `e`, where it is false, is lowered to `b'`, which then doesn't hold in the reading
 `QF`, where the parameters of its quantifiers are the variables of the query that witness them
 (`ω`). The guard of a quantifier may be the typings of its parameters, which `τok` checks
@@ -57,10 +77,10 @@ def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
       typedGuardsOk τok Γ' ps τ && falseQ S R L D Sq Γt τok cg ω n Γ'
         (declTy R.program (declParams ps) Δ) body b''
     | _, _ => false) ||
-    plowN S PCtx.plain (fun _ e e' => lowersCheck S 1000 Γ e (lamSubW L true e') .prim)
-      (fun _ e' b'' => falseB S L Γ e' b'' ||
-        (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
-      (fun _ => false) (fun _ => false) (fun _ => fkR S R L true D Sq Γt Γ Δ)
-      (fun _ => fkR S R L true D Sq Γt Γ Δ) 1000 Γ e b'
+    plowN S (letCtx S) (fun c e e' => lowersCheck S 1000 c.Γ e (lamSubW L true e') .prim)
+      (fun c e' b'' => falseB S L c.Γ e' b'' ||
+        c.top && (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
+      (fun _ => false) (fun _ => false) (fun c => fkR S R L true D Sq Γt c.Γ c.Δ)
+      (fun c => fkR S R L true D Sq Γt c.Γ c.Δ) 1000 ⟨Γ, Δ, true⟩ e b'
 
 end Inox.Joined

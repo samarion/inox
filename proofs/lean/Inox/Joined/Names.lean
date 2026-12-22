@@ -3,6 +3,7 @@ import Inox.Alpha
 import Inox.Joined.Read
 import Inox.Joined.LamTR
 import Inox.Joined.TcvOfTyped
+import Inox.Joined.DfltFns
 import Inox.Lowered.KindLike
 
 namespace Inox.Joined
@@ -334,6 +335,13 @@ captures, with the code of the closure in the environment of these values, as fo
   constant up to the names of the variables that they bind (`Inox.Alpha.lamAlpha`), so that they
   have one function value over the same values of the variables that they capture -/
   lr : List (Id × List Param × Expr) := []
+  /-- the types, without refinements, of the function values that quantifiers of the query quantify
+  over by integers: those that are the code of no function value of such a type stand for its default
+  one (`DefCodes`) -/
+  qf : List Ty := []
+
+/-- A quantifier of the query quantifies over the function values of the erased type `T`. -/
+def Link.qfTy (L : Link) (T : Ty) : Bool := L.qf.any (tyEq 100 · T)
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -374,11 +382,12 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let Qt := queryOf r.tuples (appIds r) r.query
   -- the expressions of the query that are those of the constraints, position by position
   let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
-  -- under an assumption that is not `true`, the names of `typings`, which it may assume
-  let under (q q' : Expr) : Names := match q' with
+  -- under assumptions that are not `true`, the names of `typings`, which they may assume
+  let rec under (q : Expr) : Expr → Names
     | .Assume _ (.BooleanLiteral true) => {}
     | .Assume p b' =>
-      (typings R).foldl (fun acc e => acc.app (pairs 1000 e p)) (pairs 1000 q b')
+      ((typings R).foldl (fun acc e => acc.app (pairs 1000 e p)) (pairs 1000 q b')).app
+        (under q b')
     | _ => {}
   -- the functions of the input, which a constraint may call where the query has their bodies
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
@@ -569,7 +578,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -1512,6 +1521,15 @@ def gfInfo (R : InputRead) (f : Id) : Option (Id × List Ty × Ty) :=
     else none
   | _ => none
 
+/-- The function that applies the codes of the function values of the type `T`, where every integer
+stands for a function value of `T`, as Inox types it: a type without refinements over which a
+quantifier of the query quantifies (`qfTy`), with a default function value, where the functions are
+partial. -/
+def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
+  if !R.total && (T matches .FunctionType _ _) && tyEq 100 (erase T) T && L.qfTy (erase T) &&
+    typedTy R.ctors R.sorts (erase T) && (dfltV (erase T)).isSome then fnTyGraph (L.cg R) T
+  else none
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1587,6 +1605,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   lams c := ((L.lm.lookup c).map fun (ps, b, h) => (ps, b, .fn h ps.length)) <|>
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)
   lamRens c := (L.lr.filter (·.1 == c)).map Prod.snd
+  qfn T := L.qfn R T
   lamArgs c := (L.la.lookup c).getD []
   lamKind _ x := match L.capG R x with
     | some g => match L.fnT.lookup g with

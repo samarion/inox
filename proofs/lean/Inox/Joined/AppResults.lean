@@ -167,17 +167,17 @@ theorem app_value (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sig
     (hk : (L.sig R).apps g = some (ks, k)) {v w : Value}
     (hz : __smtx_model_eval M z = trV (dataOf r) w) (hw : HasV (dataOf r) w A0)
     (hv : Has (L.sig R).kinds (CodeTy O R L) k0 v)
-    (hvk : VK (L.sig R).cmap (codesT (linkCd O R.program)) k0 v w
-      (linkCT (linkCd O R.program) R L)) {vs ws : List Value}
+    (hvk : VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k0 v w
+      (linkCT O (linkCd O R.program) R L)) {vs ws : List Value}
     (hus : us.map (__smtx_model_eval M) = ws.map (trV (dataOf r)))
     (hws : List.Forall₂ (HasV (dataOf r)) ws As)
     (hvs : Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs))
-    (hvks : VKs (L.sig R).cmap (codesT (linkCd O R.program)) ks vs ws
-      (linkCT (linkCd O R.program) R L)) :
+    (hvks : VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs ws
+      (linkCT O (linkCd O R.program) R L)) :
     ∃ n v' w', apply O R.program true n v vs = .Ok v' ∧
       __smtx_model_eval M (spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (z :: us)) =
         trV (dataOf r) w' ∧ HasV (dataOf r) w' s.ret ∧
-      VK (L.sig R).cmap (codesT (linkCd O R.program)) k v' w' (linkCT (linkCd O R.program) R L) := by
+      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k v' w' (linkCT O (linkCd O R.program) R L) := by
   obtain ⟨s', hs', us', vs', hl, hus', hvs', n, q, hres⟩ := hcall
   have hhead := congrArg smtHead hl
   have hargs := congrArg smtArgs hl
@@ -236,8 +236,8 @@ theorem app_value (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sig
     obtain ⟨m, q', hq', htq⟩ := hAS.2.2.2.2.1 n _ _ q _ ws hvs' hws'
       (by simp only [List.map_cons, htf, hta]) hf
     obtain ⟨ps', b, e, rfl⟩ := codeTy_clo hcv
-    obtain ⟨B, hj, hb⟩ : ∃ B, codesAt (linkCT (linkCd O R.program) R L) g
-        (codesT (linkCd O R.program)) j = some B ∧ B (.ClosureV ps' b e) := by
+    obtain ⟨B, hj, hb⟩ : ∃ B, codesAt (linkCT O (linkCd O R.program) R L) g
+        (codesT O R.program (linkCd O R.program)) j = some B ∧ B (.ClosureV ps' b e) := by
       cases hvr with
       | mk hj hb => exact ⟨_, hj, hb⟩
     obtain ⟨gg, hgg, -, hex⟩ := hL.apps _ _ _ hk _ hcv _ _ hj hb _ _ hvs hvks
@@ -255,18 +255,18 @@ theorem appStep_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTypin
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
-      (codesT (linkCd O R.program)) L.tys)
+      (codesT O R.program (linkCd O R.program)) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
     {known : List TRef} (hk : RefsHold (dataOf r) O R.program (L.sig R).cmap
-      (codesT (linkCd O R.program)) (linkCT (linkCd O R.program) R L) M known)
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M known)
     {A : List AppTerm}
     (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A) {t : TRef}
-    (ht : RefHold (dataOf r) O R.program (L.sig R).cmap (codesT (linkCd O R.program))
-      (linkCT (linkCd O R.program) R L) M t) :
-    GHold (dataOf r) O R.program (L.sig R).cmap (codesT (linkCd O R.program))
-      (linkCT (linkCd O R.program) R L) M (appStep R r L known A t) := by
+    (ht : RefHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M t) :
+    GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (appStep R r L known A t) := by
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
@@ -315,8 +315,8 @@ theorem appStep_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTypin
     obtain ⟨f0, vs1, -, hvs1, rfl⟩ := List.forall₂_cons_right_iff.mp hvs'
     simp only [List.map_cons, List.cons.injEq] at hus'
     exact ⟨vs1, hvs1, hus'.2⟩
-  have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT (linkCd O R.program))
-      (linkCT (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
+  have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
     build_ok (c := linkBuild R r L) hO hTW hD (fkOf_ok false _) hpr hG (hM.1 1)
   rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
@@ -397,10 +397,10 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
-      (codesT (linkCd O R.program)) L.tys)
+      (codesT O R.program (linkCd O R.program)) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
-      (codesT (linkCd O R.program)) (linkCT (linkCd O R.program) R L)
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
       (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -422,8 +422,8 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     (.append (predLeaf_ok hO hTW hpr) (invLeaf_ok hO hTW hpr))
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
-  · have h0 : GHold (dataOf r) O R.program (L.sig R).cmap (codesT (linkCd O R.program))
-        (linkCT (linkCd O R.program) R L) M ((typedRefs R r L).map fun t => ([], t)) := by
+  · have h0 : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+        (linkCT O (linkCd O R.program) R L) M ((typedRefs R r L).map fun t => ([], t)) := by
       intro G r hm
       obtain ⟨r', hr', heq⟩ := List.mem_map.mp hm
       cases heq

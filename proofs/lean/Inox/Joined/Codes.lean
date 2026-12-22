@@ -19,7 +19,7 @@ mutual
 dispatcher, are codes that `CT` accepts for it, through the fields of data. -/
 inductive DF (K : CMap) (CT : DCodes) : LK → Value → Value → Prop where
   | code {h : Id} {v v' : Value}
-      (hj : ∀ ps b env j, v = .ClosureV ps b env → v' = .IntV j → CT.ct h j = true) :
+      (hj : ∀ ps b env j, v = .ClosureV ps b env → v' = .IntV j → CT.ct h j v = true) :
       DF K CT (.code h) v v'
   | data {s s0 c c' : Id} {tps tps' tps0 : List Ty} {ks : List LK} {vs vs' : List Value}
       (hc : K.kinds c = some (s0, tps0, ks)) (h : DFs K CT ks vs vs') :
@@ -76,7 +76,9 @@ theorem vk_of_vr_df (hT : ∀ c s tps ks, K.kinds c = some (s, tps, ks) → ks.a
     cases hh with
     | code h =>
       cases hd with
-      | code h' => exact vk_code_of (by simp [codesAt, h' _ _ _ _ rfl rfl, hj]) hb
+      | code h' =>
+        obtain ⟨B', hj', hb'⟩ := codesAt_mk hj hb (h' _ _ _ _ rfl rfl)
+        exact vk_code_of hj' hb'
       | other h => exact absurd rfl (h _)
       | noClo h => simp [has_closure] at h
     | any => exact vk_any_of_vr (.code hj hb)

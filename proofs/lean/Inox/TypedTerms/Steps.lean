@@ -535,7 +535,7 @@ theorem vk_comps {k : LK} {vs vs' : List Value} (h : VK K C k (.TupleV vs) (.Tup
   | any =>
     cases vk_any.mp h with
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
-    | tuple hs => exact anyRs_vks (anyRs_mono (fun _ _ h => h) (fun _ _ _ => vk_iff_vkw.mp) hs)
+    | tuple hs => exact anyRs_vks (anyRs_mono (codesLe_refl _) (fun _ _ _ => vk_iff_vkw.mp) hs)
     | @kind k _ _ hc h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       case data s => cases vk_data.mp h
@@ -562,7 +562,7 @@ theorem vk_fieldKinds {k : LK} {c c' : Id} {tps tps' : List Ty} {vs vs' : List V
       cases hks
       cases vk_any.mp h with
       | prim hp => simp [Inox.Encoded.IsPrim] at hp
-      | adt _ hs => exact anyRs_vks (anyRs_mono (fun _ _ h => h) (fun _ _ _ => vk_iff_vkw.mp) hs)
+      | adt _ hs => exact anyRs_vks (anyRs_mono (codesLe_refl _) (fun _ _ _ => vk_iff_vkw.mp) hs)
       | @kind k _ _ hc h =>
         cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
         case data s =>

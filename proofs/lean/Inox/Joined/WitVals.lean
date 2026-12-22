@@ -151,7 +151,8 @@ theorem qh_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} 
     · exact qf_apps hb p hp
   | _, .bool h, p, hp => appsE_ok _ _ h p hp
   | _, .not _, p, hp | _, .and _, p, hp | _, .or _ _, p, hp | _, .impL _, p, hp
-  | _, .impR _, p, hp | _, .assume _ _, p, hp | _, .iteT _ _, p, hp | _, .iteF _ _, p, hp => by
+  | _, .impR _, p, hp | _, .assume _ _, p, hp | _, .assumeP _ _, p, hp
+  | _, .iteT _ _, p, hp | _, .iteF _ _, p, hp => by
     simp [appsE] at hp
 /-- The applications at Boolean literals of a constraint of the query that doesn't hold, in the
 reading `QF`, have values. -/
@@ -175,7 +176,8 @@ theorem qf_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} 
     · exact qh_apps hb p hp
   | _, .bool h, p, hp => appsE_ok _ _ h p hp
   | _, .not _, p, hp | _, .and _ _, p, hp | _, .or _, p, hp | _, .imp _ _, p, hp
-  | _, .assume _ _, p, hp | _, .iteT _ _, p, hp | _, .iteF _ _, p, hp => by
+  | _, .assume _ _, p, hp | _, .assumeP _ _, p, hp
+  | _, .iteT _ _, p, hp | _, .iteF _ _, p, hp => by
     simp [appsE] at hp
 end
 

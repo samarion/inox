@@ -253,6 +253,9 @@ theorem qh_local : ∀ {e : Expr}, QH G O P D S n Γ (.Env tys v1) e → Inox.Lo
   | _, .assume hp h, hag => .assume
       (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp [occurs_free, hz])]; exact hp)
       (qh_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .assumeP hp h, hag => .assumeP
+      (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp_all [occurs_free])]; exact hp)
+      (qh_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
   | _, .iteT hc h, hag => .iteT (qh_local hc (hag.sub fun z hz => by simp [occurs_free, hz])) (qh_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
   | _, .iteF hc h, hag => .iteF (qf_local hc (hag.sub fun z hz => by simp [occurs_free, hz])) (qh_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
   | _, .eqT hT ha hb, hag => .eqT hT (qh_local ha (hag.sub fun z hz => by simp [occurs_free, hz])) (qh_local hb (hag.sub fun z hz => by simp [occurs_free, hz]))
@@ -273,6 +276,9 @@ theorem qf_local : ∀ {e : Expr}, QF G O P D S n Γ (.Env tys v1) e → Inox.Lo
       (qf_local hb (hag.sub fun z hz => by simp [occurs_free, hz]))
   | _, .assume hp h, hag => .assume
       (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp [occurs_free, hz])]; exact hp)
+      (qf_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .assumeP hp h, hag => .assumeP
+      (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp_all [occurs_free])]; exact hp)
       (qf_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
   | _, .iteT hc h, hag => .iteT (qh_local hc (hag.sub fun z hz => by simp [occurs_free, hz])) (qf_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
   | _, .iteF hc h, hag => .iteF (qf_local hc (hag.sub fun z hz => by simp [occurs_free, hz])) (qf_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
@@ -365,6 +371,43 @@ theorem ctx_target {L : Link} {R : InputRead} {x : Id} {e : Expr} {k : LK}
           exact this
   · cases h
 
+/-- The value `w` of `v` where a binding binds `x` to it: the context of the binding
+(`LetCtx.bind`) lowers the variables of its environment, where `v` is lowered soundly (`hVal`). -/
+theorem envOk_bind {G : Graph} {O : Oracle} {P Pq : Program} {S : LSig} {C : Codes}
+    {Cd : Id → Value → Prop} {CT : DCodes} {B : Int} {vars : List Binding} {env' : Env}
+    {c c' : LetCtx} {x : Id} {v : Expr} {w : Value}
+    (hVal : ∀ e' k, lowersCheck S 1000 c.Γ v e' k = true → Has S.kinds Cd k w ∧
+      ∃ v', VK S.ctors C k w v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
+    (hE : EnvOk G O Pq S.ctors C S.kinds Cd B c.Γ (.Env [] vars) env' CT)
+    (hΔ : DeclV O P c.Δ vars) (hc : c.bind S x v = some c') :
+    c'.top = false ∧ (∃ B', EnvOk G O Pq S.ctors C S.kinds Cd B' c'.Γ
+      (env_bind (.Env [] vars) x w) env' CT) ∧ DeclV O P c'.Δ (.Binding x w :: vars) := by
+  unfold LetCtx.bind at hc
+  split at hc
+  · next v' k _ =>
+    split at hc
+    · next hl =>
+      cases hc
+      obtain ⟨hh, u, hu, B', hB'⟩ := hVal v' k hl
+      refine ⟨rfl, ⟨max B B', fun y e k' hy => ?_⟩, fun y T hy => ?_⟩
+      · by_cases hyx : y = x
+        · subst hyx
+          simp only [ite_true, Option.some.injEq, Prod.mk.injEq] at hy
+          obtain ⟨rfl, rfl⟩ := hy
+          exact ⟨w, by simp [env_bind, env_vars, lookup_var], hh, u, hu,
+            fun m hm => hB' m (le_trans (le_max_right _ _) hm)⟩
+        · simp only [hyx, ite_false] at hy
+          obtain ⟨a, h1, h2, u', h3, h4⟩ := hE y e k' hy
+          exact ⟨a, by simpa [env_bind, env_vars, lookup_var, hyx] using h1, h2, u', h3,
+            fun m hm => h4 m (le_trans (le_max_left _ _) hm)⟩
+      · by_cases hyx : y = x
+        · simp [hyx] at hy
+        · simp only [hyx, ite_false] at hy
+          obtain ⟨a, h1, h2⟩ := hΔ y T hy
+          exact ⟨a, by simpa [lookup_var, hyx] using h1, h2⟩
+    · cases hc
+  · cases hc
+
 section Sound
 
 variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
@@ -381,22 +424,28 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   -- the typings of the parameters of quantifiers
   (hTk : TypGuardsOk G O Pq Ps S C Cd CT B env' τok)
   -- the lowering of Boolean expressions is sound
-  (hLow : ∀ Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
+  (hLow : ∀ B Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
     EnvOk G O Pq S.cmap C S.kinds Cd B Γ env env' CT →
     lowersCheck S 1000 Γ e e' .prim = true → ftruth noGraph O Ps fuel env e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
+  -- and so is that of the values of bindings
+  (hVal : ∀ B Γ vars e e' k fuel w,
+    EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
+    lowersCheck S 1000 Γ e e' k = true → feval noGraph O Ps fuel (.Env [] vars) e = .Ok w →
+    Has S.kinds Cd k w ∧ ∃ v', VK S.ctors C k w v' CT ∧
+      ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
   -- the constants of lambdas read as calls have the values of the constants
   (hσ : ∀ e' m v, 1 ≤ m → feval G O Pq m env' (lamSubW L true e') = .Ok v →
     feval G O Pq m env' e' = .Ok v)
   -- the operands of extensional equalities
-  (hOp : ∀ Γ Δ vars a a' k f v, 0 ≤ f →
+  (hOp : ∀ B Γ Δ vars a a' k f v, 0 ≤ f →
     EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
     fkE S R L true D Sq Γq Γ Δ a a' k = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
     ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v')
   (hX : ExtX O Ps Pq X)
   -- the declared types are those of the input
   (hP : R.program = Ps)
-include hP hO hEC hTW hE hCg hDK hTk hLow hσ hOp hX
+include hP hO hEC hTW hE hCg hDK hTk hLow hVal hσ hOp hX
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
@@ -410,10 +459,11 @@ theorem falseQ_sound :
   | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by cases h
   | n + 1, Γ, Δ, vars, e, b', fuel, h0, hEo, hΔ, h, he, hw, hK => by
     -- what the base check lowers
-    have hFB : ∀ a a', falseB S L Γ a a' = true →
+    have hFB : ∀ B Γ vars, EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
+        ∀ a a', falseB S L Γ a a' = true →
         ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
-      intro a a' ha hh
+      intro B Γ vars hEo a a' ha hh
       simp only [falseB, Bool.or_eq_true] at ha
       have hlow : ∃ a0, lowersCheck S 1000 Γ a0 (lamSubW L true a') .prim = true ∧
           ftruth noGraph O Ps fuel (.Env [] vars) a0 = .Ok false := by
@@ -425,14 +475,14 @@ theorem falseQ_sound :
             exact ⟨.Not p, ha.2, ftruth_not_of_propNot ha.1 hh⟩
           · cases ha
       obtain ⟨a0, ha0, hh0⟩ := hlow
-      obtain ⟨B', hB'⟩ := hLow Γ _ a0 (lamSubW L true a') fuel false h0 rfl hEo ha0 hh0
+      obtain ⟨B', hB'⟩ := hLow _ Γ _ a0 (lamSubW L true a') fuel false h0 rfl hEo ha0 hh0
       exact ⟨max B' 1, fun m hm =>
         nf_of_false (hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm)))⟩
     unfold falseQ at h
     simp only [Bool.or_eq_true] at h
     rcases h with (((h | h) | h) | h) | h
     · -- a Boolean expression
-      exact hFB e b' h he
+      exact hFB _ _ _ hEo e b' h he
     · -- a quantifier, at the witnesses of its parameters
       split at h
       · next ps body =>
@@ -495,42 +545,53 @@ theorem falseQ_sound :
         exact feval_implies_true (hb'.2 (by simpa [hasFnEq] using hf) hs')
       · cases h
     · -- a proposition
-      have hL : ∀ a a' k, (fkR S R L true D Sq Γq Γ Δ a a' k = true ∨
-            fkR S R L true D Sq Γq Γ Δ a a' k = true) →
-          ∀ v, fevalA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok v →
-          ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m →
-            feval G O Pq m env' a' = .Ok v' := fun a a' k hk v hv =>
-        fkR_relK hO (fun a v h hv => hOp Γ Δ vars a a' k fuel v h0 hEo hΔ h hv) (hk.elim id id) hv
-      have hB : ∀ a a', lowersCheck S 1000 Γ a (lamSubW L true a') .prim = true →
-          ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok true →
+      -- a context and its environment: the lowering of its variables, their declared types, and
+      -- outside bindings those of the proposition
+      let Inv : LetCtx → Env → Prop := fun c E => ∃ vs, E = .Env [] vs ∧
+        (∃ B', EnvOk G O Pq S.ctors C S.kinds Cd B' c.Γ (.Env [] vs) env' CT) ∧
+        DeclV O Ps c.Δ vs ∧ (c.top = true → vs = vars)
+      have hB : ∀ c E, Inv c E → ∀ fuel, 0 ≤ fuel → ∀ a a',
+          lowersCheck S 1000 c.Γ a (lamSubW L true a') .prim = true →
+          ftruthA (asmC noGraph O Ps) noGraph O Ps fuel E a = .Ok true →
           ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok (.BoolV true) := by
-        intro a a' ha hh
-        obtain ⟨B', hB'⟩ := hLow Γ _ a (lamSubW L true a') fuel true h0 rfl hEo ha hh
+        rintro c _ ⟨vs, rfl, ⟨B1, hE1⟩, -⟩ fuel h0 a a' ha hh
+        obtain ⟨B', hB'⟩ := hLow _ _ _ a (lamSubW L true a') fuel true h0 rfl hE1 ha hh
         exact ⟨max B' 1, fun m hm => hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
-      have hHF : ∀ a a', (falseB S L Γ a a' ||
-            (wpath e).any (exprEq 1000 a) && falseQ S R L D Sq Γq τok cg ω n Γ Δ a a') = true →
-          ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok false →
-          ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
-        intro a a' ha hh
-        simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true] at ha
-        rcases ha with ha | ⟨⟨a0, ha0, hae⟩, ha⟩
-        · exact hFB a a' ha hh
-        · obtain rfl := exprEq_eq _ _ _ hae
-          exact falseQ_sound n Γ Δ vars _ a' fuel h0 hEo hΔ ha hh
-            (fun p hp => hw p (wits_wpath _ _ ha0 p hp))
-            (hK.mono (witKeys_wpath _ _ ha0))
       exact (plow_sound (Rel := RelO O Ps (kindTy R L) X) (D := D) (Sq := Sq) (Γq := Γq)
-        (X := PCtx.plain) (Inv := fun _ E => E = Env.Env [] vars)
-        (fun _ _ hE => by subst hE; exact hL) (fun _ _ hE => by subst hE; exact hB)
+        (X := letCtx S) (Inv := Inv)
+        (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ a a' k hk v hv => by
+          subst hE1
+          exact fkR_relK hO (fun a v h hv => hOp B1 c.Γ c.Δ vs a a' k fuel v h0 hE2 hD h hv)
+            (hk.elim id id) hv)
+        (fun c E hI => hB c E hI fuel h0)
+        (fun c E hI a a' ha hh => by
+          obtain ⟨m, hm⟩ := (Inox.FMono.asmC_as_iff hO).mp hh
+          exact hB c E hI (max m 0) (le_max_right _ _) a a' ha
+            ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m 0) a _).ok hm))
         (fun _ k v w v' w' a b a' b' m hf _ hv hw h ha hb =>
           extP_kind (L := L) hO hTW hEC hE hX (fkR_kind hf) hv hw h ha hb)
         (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
           extN_kind hO hTW hEC hE hX (fkR_kind hf) (fkR_kind hf') hc hv hw h ha hb)
-        (fun _ _ h => by cases h) (fun _ _ hE => by subst hE; exact hHF) hO
+        (fun _ _ h => by cases h)
+        (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, _, ht⟩ a a' ha hh => by
+          subst hE1
+          simp only [Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true] at ha
+          rcases ha with ha | ⟨⟨hct, a0, ha0, hae⟩, ha⟩
+          · exact hFB _ _ _ hE2 a a' ha hh
+          · obtain rfl := exprEq_eq _ _ _ hae
+            obtain rfl := ht hct
+            exact falseQ_sound n Γ Δ _ _ a' fuel h0 hEo hΔ ha hh
+              (fun p hp => hw p (wits_wpath _ _ ha0 p hp))
+              (hK.mono (witKeys_wpath _ _ ha0))) hO
         (fun _ _ _ hv => relO_code_closure hv)
         (fun _ _ _ _ _ _ _ _ _ hv hw => relK_code_eq hO hTW hEC hE (relO_fn hv rfl) (relO_fn hw rfl))
         Inox.FLocal.asmC_local (fun _ h => by cases h)
-        (fun _ _ _ _ _ _ _ h _ => by simp [PCtx.plain] at h) 1000 _ _ rfl).2.1 e b' h he
+        (fun c E x v c' w ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ hc hw => by
+          subst hE1
+          obtain ⟨h1, h2, h3⟩ := envOk_bind
+            (fun e' k hl => hVal B1 c.Γ vs v e' k fuel w hE2 hl hw) hE2 hD hc
+          exact ⟨_, rfl, h2, h3, fun h => by rw [h1] at h; cases h⟩)
+        1000 ⟨Γ, Δ, true⟩ _ ⟨vars, rfl, ⟨B, hEo⟩, hΔ, fun _ => rfl⟩).2.1 e b' h he
 
 end Sound
 

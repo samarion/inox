@@ -1121,6 +1121,10 @@ structure LSig where
   /-- the names of the fields of each constructor of the lowered program that tuples may be
   lowered to (kind `tupd`) -/
   tctors : Id → Option (List Id) := fun _ => none
+  /-- the function that applies the codes of the function values of a type of the input over which
+  the lowering quantifies by the integers: every integer stands for a function value of the type
+  (`Inox.Joined.CodeOf`) -/
+  qfn : Ty → Option Id := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
@@ -1300,19 +1304,27 @@ theorem vr_prim {K : CMap} {C : Codes} {v v' : Value} (h : VR K C v v') (hp : Is
     v' = v := by
   cases h <;> first | rfl | simp [IsPrim] at hp
 
-/-- The codes that the function values passed to each dispatcher may have (`ct`). `wk` gives the
+/-- The codes that the function values passed to each dispatcher may have, each code for the function
+value that it stands for there (`ct`). `wk` gives the
 types that the variables of the query that witness function values are coded at. -/
 structure DCodes where
-  ct : Id → Int → Bool
+  ct : Id → Int → Value → Bool
   wk : List (Id × Ty)
 
 /-- No check of the codes. -/
-def DCodes.all : DCodes := ⟨fun _ _ => true, []⟩
+def DCodes.all : DCodes := ⟨fun _ _ _ => true, []⟩
 
-/-- The codes `C` of the dispatcher `h` that `CT` accepts: the codes that the function values
-passed where `h` applies them may have. -/
+/-- The codes `C` of the dispatcher `h`, for the function values that `CT` accepts them for: those
+that the function values passed where `h` applies them may have. -/
 def codesAt (CT : DCodes) (h : Id) (C : Codes) : Codes :=
-  fun j => if CT.ct h j = true then C j else none
+  fun j => (C j).map fun B v => B v ∧ CT.ct h j v = true
+
+/-- The codes `C1` are among the codes `C2`: a code of `C1` stands for the function values that it
+does in `C2`, or for fewer. -/
+def CodesLe (C1 C2 : Codes) : Prop :=
+  ∀ j B v, C1 j = some B → B v → ∃ B', C2 j = some B' ∧ B' v
+
+theorem codesLe_refl (C : Codes) : CodesLe C C := fun _ B _ h hb => ⟨B, h, hb⟩
 
 /-- A first-order value: no closure, and no bag nor proposition, whose comparison the lowering
 doesn't keep. -/
@@ -1489,15 +1501,15 @@ section Fix
 variable {K : CMap} {C C' : Codes} {CT CT' : DCodes} {R R' : LK → Value → Value → Prop}
 
 mutual
-theorem anyR_mono (hC : ∀ j B, C j = some B → C' j = some B) (h : ∀ k v v', R k v v' → R' k v v') :
+theorem anyR_mono (hC : CodesLe C C') (h : ∀ k v v', R k v v' → R' k v v') :
     ∀ {v v' : Value}, AnyR K C R v v' → AnyR K C' R' v v'
   | _, _, .prim h' => .prim h'
   | _, _, .adt h' hs => .adt h' (anyRs_mono hC h hs)
   | _, _, .tuple hs => .tuple (anyRs_mono hC h hs)
-  | _, _, .code h' hb => .code (hC _ _ h') hb
+  | _, _, .code h' hb => let ⟨_, h', hb⟩ := hC _ _ _ h' hb; .code h' hb
   | _, _, .prop p p' e e' => .prop p p' e e'
   | _, _, .kind hk h' => .kind hk (h _ _ _ h')
-theorem anyRs_mono (hC : ∀ j B, C j = some B → C' j = some B)
+theorem anyRs_mono (hC : CodesLe C C')
     (h : ∀ k v v', R k v v' → R' k v v') :
     ∀ {vs vs' : List Value}, AnyRs K C R vs vs' → AnyRs K C' R' vs vs'
   | _, _, .nil => .nil
@@ -1514,13 +1526,13 @@ theorem dataR_mono (h : ∀ k v v', R k v v' → R' k v v') {s : Id} {v v' : Val
     DataR K R s v v' → DataR K R' s v v'
   | .mk hc hk hs => .mk hc hk (rels_mono h hs)
 
-theorem codeR_mono (h : ∀ j B, C j = some B → C' j = some B) {v v' : Value} :
+theorem codeR_mono (h : CodesLe C C') {v v' : Value} :
     CodeR C v v' → CodeR C' v v'
-  | .mk hj hb => .mk (h _ _ hj) hb
+  | .mk hj hb => let ⟨_, hj, hb⟩ := h _ _ _ hj hb; .mk hj hb
 
 /-- The step keeps inclusions, also of the codes. -/
-theorem vkF_mono (hC : ∀ j B, C j = some B → C' j = some B)
-    (hA : ∀ h j B, codesAt CT h C j = some B → codesAt CT' h C' j = some B)
+theorem vkF_mono (hC : CodesLe C C')
+    (hA : ∀ h, CodesLe (codesAt CT h C) (codesAt CT' h C'))
     (h : ∀ k v v', R k v v' → R' k v v') {k : LK} {v v' : Value}
     (hv : VKF K C CT R k v v') : VKF K C' CT' R' k v v' := by
   cases k
@@ -1536,8 +1548,8 @@ theorem vkF_mono (hC : ∀ j B, C j = some B → C' j = some B)
     exact ⟨j, ps, codeR_mono (hA g) h1, h2⟩
   all_goals exact hv
 
-theorem vkn_mono (hC : ∀ j B, C j = some B → C' j = some B)
-    (hA : ∀ h j B, codesAt CT h C j = some B → codesAt CT' h C' j = some B) :
+theorem vkn_mono (hC : CodesLe C C')
+    (hA : ∀ h, CodesLe (codesAt CT h C) (codesAt CT' h C')) :
     ∀ (n : Nat) {k : LK} {v v' : Value}, VKn K C CT n k v v' → VKn K C' CT' n k v v'
   | 0, _, _, _, h => h
   | n + 1, _, _, _, h => vkF_mono hC hA (fun _ _ _ => vkn_mono hC hA n) h
@@ -1545,7 +1557,7 @@ theorem vkn_mono (hC : ∀ j B, C j = some B → C' j = some B)
 theorem vkn_succ : ∀ {n : Nat} {k : LK} {v v' : Value}, VKn K C CT n k v v' →
     VKn K C CT (n + 1) k v v'
   | 0, _, _, _, h => h.elim
-  | _ + 1, _, _, _, h => vkF_mono (fun _ _ h => h) (fun _ _ _ h => h) (fun _ _ _ => vkn_succ) h
+  | _ + 1, _, _, _, h => vkF_mono (codesLe_refl _) (fun _ => codesLe_refl _) (fun _ _ _ => vkn_succ) h
 
 theorem vkn_le {n m : Nat} (h : n ≤ m) {k : LK} {v v' : Value} (hv : VKn K C CT n k v v') :
     VKn K C CT m k v v' := by
@@ -1581,8 +1593,8 @@ theorem anyRs_cont : ∀ {vs vs' : List Value}, AnyRs K C (VKw K C CT) vs vs' �
     let ⟨n, hn⟩ := anyR_cont h
     let ⟨m, hm⟩ := anyRs_cont hs
     ⟨max n m, .cons
-      (anyR_mono (fun _ _ h => h) (fun _ _ _ => vkn_le (Nat.le_max_left n m)) hn)
-      (anyRs_mono (fun _ _ h => h) (fun _ _ _ => vkn_le (Nat.le_max_right n m)) hm)⟩
+      (anyR_mono (codesLe_refl _) (fun _ _ _ => vkn_le (Nat.le_max_left n m)) hn)
+      (anyRs_mono (codesLe_refl _) (fun _ _ _ => vkn_le (Nat.le_max_right n m)) hm)⟩
 end
 
 theorem rels_cont : ∀ {ks : List LK} {vs vs' : List Value}, Rels (VKw K C CT) ks vs vs' →
@@ -1650,7 +1662,7 @@ theorem vkw_iff {k : LK} {v v' : Value} : VKw K C CT k v v' ↔ VKF K C CT (VKw 
   · rintro ⟨n, h⟩
     cases n with
     | zero => exact h.elim
-    | succ n => exact vkF_mono (fun _ _ h => h) (fun _ _ _ h => h) (fun _ _ _ h => ⟨n, h⟩) h
+    | succ n => exact vkF_mono (codesLe_refl _) (fun _ => codesLe_refl _) (fun _ _ _ h => ⟨n, h⟩) h
   · intro h
     suffices ∃ n, VKF K C CT (VKn K C CT n) k v v' by
       obtain ⟨n, hn⟩ := this; exact ⟨n + 1, hn⟩
@@ -1699,8 +1711,8 @@ end
 theorem vk_iff {k : LK} {v v' : Value} :
     VK K C k v v' CT ↔ VKF K C CT (fun k v v' => VK K C k v v' CT) k v v' := by
   rw [vk_iff_vkw, vkw_iff]
-  exact ⟨vkF_mono (fun _ _ h => h) (fun _ _ _ h => h) fun _ _ _ => vk_iff_vkw.mpr,
-    vkF_mono (fun _ _ h => h) (fun _ _ _ h => h) fun _ _ _ => vk_iff_vkw.mp⟩
+  exact ⟨vkF_mono (codesLe_refl _) (fun _ => codesLe_refl _) fun _ _ _ => vk_iff_vkw.mpr,
+    vkF_mono (codesLe_refl _) (fun _ => codesLe_refl _) fun _ _ _ => vk_iff_vkw.mp⟩
 
 /-- A construction is lowered to one of fields that are lowered at their kinds. -/
 theorem vk_data {s : Id} {v v' : Value} :
@@ -1734,46 +1746,41 @@ theorem vk_ind {M : LK → Value → Value → Prop}
   induction n generalizing k v v' with
   | zero => exact h'.elim
   | succ n ih =>
-    exact step _ _ _ (vkF_mono (fun _ _ h => h) (fun _ _ _ h => h)
+    exact step _ _ _ (vkF_mono (codesLe_refl _) (fun _ => codesLe_refl _)
       (fun _ _ _ h => ⟨vk_iff_vkw.mpr ⟨n, h⟩, ih h⟩) h')
 
-theorem vk_mono (hC : ∀ j B, C j = some B → C' j = some B)
-    (hA : ∀ h j B, codesAt CT h C j = some B → codesAt CT' h C' j = some B) {k : LK} {v v' : Value}
+theorem vk_mono (hC : CodesLe C C')
+    (hA : ∀ h, CodesLe (codesAt CT h C) (codesAt CT' h C')) {k : LK} {v v' : Value}
     (h : VK K C k v v' CT) : VK K C' k v v' CT' := by
   obtain ⟨n, h⟩ := vk_iff_vkw.mp h
   exact vk_iff_vkw.mpr ⟨n, vkn_mono hC hA n h⟩
 
-theorem vks_mono (hC : ∀ j B, C j = some B → C' j = some B)
-    (hA : ∀ h j B, codesAt CT h C j = some B → codesAt CT' h C' j = some B) {ks : List LK}
+theorem vks_mono (hC : CodesLe C C')
+    (hA : ∀ h, CodesLe (codesAt CT h C) (codesAt CT' h C')) {ks : List LK}
     {vs vs' : List Value} (h : VKs K C ks vs vs' CT) : VKs K C' ks vs vs' CT' :=
   vks_rels.mpr (rels_mono (fun _ _ _ => vk_mono hC hA) (vks_rels.mp h))
 
 end Fix
 
-/-- The codes `C1` are among the codes `C2`. -/
-def CodesLe (C1 C2 : Codes) : Prop := ∀ j B, C1 j = some B → C2 j = some B
+/-- A code that `codesAt` keeps for a function value and a dispatcher is one of `C`, that `CT`
+accepts for them. -/
+theorem codesAt_inv {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop} {v : Value}
+    (hj : codesAt CT h C j = some B) (hb : B v) :
+    (∃ B', C j = some B' ∧ B' v) ∧ CT.ct h j v = true := by
+  obtain ⟨B', hB, rfl⟩ := Option.map_eq_some_iff.mp hj
+  exact ⟨⟨B', hB, hb.1⟩, hb.2⟩
 
-theorem codesAt_le (CT : DCodes) (h : Id) (C : Codes) : CodesLe (codesAt CT h C) C := by
-  intro j B hj
-  unfold codesAt at hj
-  split at hj
-  · exact hj
-  · cases hj
+/-- `codesAt` keeps the codes that `CT` accepts. -/
+theorem codesAt_mk {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop} {v : Value}
+    (hj : C j = some B) (hb : B v) (hc : CT.ct h j v = true) :
+    ∃ B', codesAt CT h C j = some B' ∧ B' v :=
+  ⟨fun v => B v ∧ CT.ct h j v = true, by simp only [codesAt, hj, Option.map_some], hb, hc⟩
+
+theorem codesAt_le (CT : DCodes) (h : Id) (C : Codes) : CodesLe (codesAt CT h C) C :=
+  fun _ _ _ hj hb => (codesAt_inv hj hb).1
 
 theorem codesAt_all (h : Id) (C : Codes) : codesAt DCodes.all h C = C := by
   funext j; simp [codesAt, DCodes.all]
-
-theorem codesAt_ct {CT : DCodes} {h : Id} {j : Int} (hj : CT.ct h j = true) (C : Codes) :
-    codesAt CT h C j = C j := by
-  simp [codesAt, hj]
-
-/-- A code that `codesAt` keeps for a dispatcher is one that `CT` accepts. -/
-theorem codesAt_ct_of {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop}
-    (hj : codesAt CT h C j = some B) : CT.ct h j = true := by
-  unfold codesAt at hj
-  split at hj
-  · next hc => exact hc
-  · cases hj
 
 /-- Kinds of values without function values, where the datatypes of `S` have fields of such
 kinds. -/
@@ -1815,7 +1822,9 @@ theorem vr_mono {K : CMap} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
   | _, _, .prim h => .prim h
   | _, _, .adt h hs => .adt h (vrs_mono hle hs)
   | _, _, .tuple hs => .tuple (vrs_mono hle hs)
-  | _, _, .code h hb => .code (hle _ _ h) hb
+  | _, _, .code h hb =>
+    let ⟨_, h', hb'⟩ := hle _ _ _ h hb
+    .code h' hb'
   | _, _, .prop p p' env env' => .prop p p' env env'
 theorem vrs_mono {K : CMap} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
     ∀ {vs vs' : List Value}, VRs K C1 vs vs' → VRs K C2 vs vs'
@@ -1902,12 +1911,12 @@ theorem vks_length : ∀ {ks : List LK} {vs vs' : List Value},
 
 /-- `VK` at some codes of the dispatchers is `VK` without checking the codes. -/
 theorem vk_all {k : LK} {v v' : Value} (h : VK K C k v v' CT) : VK K C k v v' :=
-  vk_mono (fun _ _ h => h) (fun g j B hj => by rw [codesAt_all]; exact codesAt_le _ _ _ _ _ hj) h
+  vk_mono (codesLe_refl _) (fun g => by rw [codesAt_all]; exact codesAt_le _ _ _) h
 
 /-- `vk_all` of each value. -/
 theorem vks_all {ks : List LK} {vs vs' : List Value} (h : VKs K C ks vs vs' CT) :
     VKs K C ks vs vs' :=
-  vks_mono (fun _ _ h => h) (fun g j B hj => by rw [codesAt_all]; exact codesAt_le _ _ _ _ _ hj) h
+  vks_mono (codesLe_refl _) (fun g => by rw [codesAt_all]; exact codesAt_le _ _ _) h
 
 theorem vks_anyRs : ∀ {ks : List LK} {vs vs' : List Value},
     (∀ k ∈ ks, ∀ {v v' : Value}, VK K C k v v' CT → VK K C .any v v' CT) → VKs K C ks vs vs' CT →
@@ -1951,7 +1960,9 @@ theorem vk_sub : ∀ {k k' : LK}, Sub k k' = true →
   | .code g, k', hs, v, v', h => by
     cases k' <;> simp [Sub] at hs
     · cases (h : CodeR _ _ _) with
-      | mk hj hb => exact .code (codesAt_le _ _ _ _ _ hj) hb
+      | mk hj hb =>
+        obtain ⟨_, hj, hb⟩ := codesAt_le _ _ _ _ _ _ hj hb
+        exact .code hj hb
     · subst hs; exact h
   | .int, k', hs, v, v', h | .prim, k', hs, v, v', h | .bool, k', hs, v, v', h
   | .bv _ _, k', hs, v, v', h | .real, k', hs, v, v', h | .str, k', hs, v, v', h => by
