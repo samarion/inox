@@ -419,11 +419,11 @@ of the program, where the context's other variables stand for other variables of
 theorem envOk_letLet {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
     {T : Id → Option (Id × List Ty × List LK)}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {x x' : Id} {ka : LK} {va va' : Value}
-    {B : Int} (h : EnvOk G O P K C T Cd B Γ env env')
+    {B : Int} {CT : DCodes} (h : EnvOk G O P K C T Cd B Γ env env' CT)
     (hfr : ∀ z e kz, Γ z = some (e, kz) → ∃ w, e = .Variable w ∧ w ≠ x')
-    (hk : Has T Cd ka va) (hr : VK K C ka va va') :
+    (hk : Has T Cd ka va) (hr : VK K C ka va va' CT) :
     EnvOk G O P K C T Cd B (bindCtx Γ x (some (.Variable x', ka))) (env_bind env x va)
-      (env_bind env' x' va') := by
+      (env_bind env' x' va') CT := by
   intro z y k hz
   cases env with
   | Env tys bs =>
@@ -431,11 +431,11 @@ theorem envOk_letLet {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
   | Env tys' bs' =>
   by_cases hzx : z = x
   · subst hzx
-    simp only [bindCtx, if_true, Option.some.injEq, Prod.mk.injEq] at hz
+    simp only [bindCtx, ite_true, Option.some.injEq, Prod.mk.injEq] at hz
     obtain ⟨rfl, rfl⟩ := hz
     exact ⟨va, by simp [env_bind, env_vars, lookup_var], hk, va', hr,
       fun _ _ => by simp [fevalA, env_bind, env_vars, lookup_var]⟩
-  · simp only [bindCtx, hzx, if_false] at hz
+  · simp only [bindCtx, hzx, ite_false] at hz
     obtain ⟨w, rfl, hw⟩ := hfr z y k hz
     obtain ⟨v, h1, h2, v', h3, h4⟩ := h z _ k hz
     refine ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, v', h3,

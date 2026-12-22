@@ -1078,6 +1078,7 @@ theorem call_with_body {G : Graph} {s : Sig} {body : Expr} (h : HasBody G P s bo
   rw [call_with, dite_eq_right_of_eq_false (eq_false hn)]
   simp only [hl]; rfl
 
+omit [FunCodes] in
 theorem call_with_bodyW {G : Graph} {s : Sig} {ws : List (Id × Expr)} {body : Expr}
     (h : HasBodyW G P s ws body)
     (hn : ¬n ≤ 0) (tps tenv vs) : call_with O qa P g n s.name tps tenv vs =
@@ -1113,7 +1114,7 @@ theorem eval_with_wrapRefs_ok :
             | true => simpa only [dite_true] using h1
             | false => simp at h1
           all_goals cases h1
-      rw [eval_with, lookup_env_bind, if_pos rfl] at h2
+      rw [eval_with, lookup_env_bind, ite_eq_left rfl] at h2
       cases h2
       exact hu
     all_goals cases h1

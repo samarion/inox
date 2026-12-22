@@ -772,6 +772,10 @@ theorem strata_call (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) (hF : F
     have hse : sigOf e = s := sig_eq_of_name hS.nodup hes hs (hname.trans hfn.symm)
     subst hse
     unfold totEqN at htot
+    rw [Bool.and_eq_true] at htot
+    obtain ⟨hrefs, htot⟩ := htot
+    have hr0 : refsOf e = [] := by simp [refsOf, List.isEmpty_iff.mp hrefs]
+    rw [hr0] at hbody
     split at htot
     swap
     · cases htot
@@ -1313,6 +1317,10 @@ theorem refl_call (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) (hF : FoD
     have hse : sigOf e = s := sig_eq_of_name hS.nodup hes hs (hname.trans hsg.symm)
     subst hse
     unfold reflEqN at hre
+    rw [Bool.and_eq_true] at hre
+    obtain ⟨hrefs, hre⟩ := hre
+    have hr0 : refsOf e = [] := by simp [refsOf, List.isEmpty_iff.mp hrefs]
+    rw [hr0] at hbody
     split at hre
     swap
     · cases hre

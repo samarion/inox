@@ -706,18 +706,18 @@ theorem wrapRefs_splitRefs : ∀ e, wrapRefs (splitRefs e).1 (splitRefs e).2 = e
   induction e using splitRefs.induct with
   | case1 y a p y' h ih =>
     obtain ⟨rfl, hp⟩ := h
-    rw [splitRefs, if_pos ⟨rfl, hp⟩]
+    rw [splitRefs, ite_eq_left ⟨rfl, hp⟩]
     simp only [wrapRefs_append, wrapRefs, ih, refCheck, hp]
     rfl
   | case2 y a p y' h =>
-    rw [splitRefs, if_neg h]; rfl
+    rw [splitRefs, ite_eq_right h]; rfl
   | case3 y a p y' h ih =>
     obtain ⟨rfl, hp⟩ := h
-    rw [splitRefs, if_pos ⟨rfl, hp⟩]
+    rw [splitRefs, ite_eq_left ⟨rfl, hp⟩]
     simp only [wrapRefs_append, wrapRefs, ih, refCheck, hp]
     rfl
   | case4 y a p y' h =>
-    rw [splitRefs, if_neg h]; rfl
+    rw [splitRefs, ite_eq_right h]; rfl
   | case5 e h1 h2 =>
     rw [splitRefs]
     · rfl

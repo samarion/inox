@@ -31,6 +31,7 @@ variable [FunCodes]
 
 
 
+omit [FunCodes] in
 theorem forall₂_append_one {α β : Type} {R : α → β → Prop} :
     ∀ {l : List α} {m : List β} {a : α} {b : β}, List.Forall₂ R l m → R a b →
       List.Forall₂ R (l ++ [a]) (m ++ [b])
@@ -118,6 +119,7 @@ theorem eval_ref_of_called {G : Graph} {O : Oracle} {P : Program} {D : List Data
   rw [eval_subst hσ M _ hnb, bindingValues_bindParams, hvals]
   exact hev
 
+omit [FunCodes] in
 theorem mem_bindParams_term : ∀ {ps : List (native_String × SmtType)} {us : List SmtTerm}
     {e : native_String × SmtType × SmtTerm}, e ∈ bindParams ps us → e.2.2 ∈ us
   | [], _, _, h => by simp [bindParams] at h
@@ -128,6 +130,7 @@ theorem mem_bindParams_term : ∀ {ps : List (native_String × SmtType)} {us : L
     · exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_bindParams_term (ps := ps) (by simpa [bindParams] using h))
 
+omit [FunCodes] in
 theorem noVarB_spine' : ∀ (us : List SmtTerm) (f : SmtTerm), noVarB f = true →
     (∀ u ∈ us, noVarB u = true) → noVarB (spine f us) = true
   | [], _, hf, _ => hf
@@ -221,7 +224,7 @@ theorem eval_formula_of_called {G : Graph} {O : Oracle} {P : Program} {D : List 
   exact hev
 
 /-- Where the body with the checks of its result has a value, the checks hold of it. -/
-theorem feval_wrapRefs_checks {G : Graph} {O : Oracle} {P : Program} {n : Int} :
+theorem feval_wrapRefs_checks {G : Graph} {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} :
     ∀ (ws : List (Id × Expr)) {b : Expr} {env : Env} {v : Value},
       feval G O P n env (wrapRefs ws b) = .Ok v →
         ∀ q ∈ ws, CheckHolds G O P n (env_bind env q.1 v) q.2
@@ -232,13 +235,13 @@ theorem feval_wrapRefs_checks {G : Graph} {O : Oracle} {P : Program} {n : Int} :
     · rw [fevalA] at h1
       split at h1
       · next u hu =>
-        obtain ⟨h2, hc⟩ := feval_refCheck h1
-        rw [fevalA, lookup_env_bind, if_pos rfl] at h2
+        obtain ⟨h2, hc⟩ := feval_refCheck hO h1
+        rw [fevalA, lookup_env_bind, ite_eq_left rfl] at h2
         cases h2
         exact hc
       · cases h1
       · cases h1
-    · exact feval_wrapRefs_checks ws h q hq
+    · exact feval_wrapRefs_checks hO ws h q hq
 
 /-- The result `y` of `s` followed by its parameters: the variables of the checks of its result,
 in the order in which its body binds them (`env_bind` of the result over the parameters). -/
@@ -298,13 +301,14 @@ theorem eval_check_of_called [FunTyping] {G : Graph} {O : Oracle} {P : Program} 
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := s.params.map Prod.fst) (vs := vs)
     (by simpa using hvs.length_eq.symm)
   rw [fcall_bodyW hbody hn0, hbs] at hres
-  have hck := feval_wrapRefs_checks ws hres (y, p) hmem
+  have hck := feval_wrapRefs_checks hO ws hres (y, p) hmem
   -- the check, as the truth of a proposition
-  have ht : ftruth G O P (n - 1) (env_bind (Env.Env (bind_types [] [] []) bs) y v) p = .Ok true := by
+  have ht : ∃ m, ftruth G O P m (env_bind (Env.Env (bind_types [] [] []) bs) y v) p = .Ok true := by
     unfold CheckHolds at hck
     split at hck
     · exact hck
-    · rename_i hpf
+    · refine ⟨n - 1, ?_⟩
+      rename_i hpf
       have hf : Inox.FMono.propForm p = false := by simpa using hpf
       rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf]
       unfold feval_boolA at hck
@@ -329,7 +333,8 @@ theorem eval_check_of_called [FunTyping] {G : Graph} {O : Oracle} {P : Program} 
     obtain ⟨u, hu, huT⟩ := bind_lookup s₁.params (v :: vs) _ hbs₁ hvs₁ x T hx
     rw [lookup_var_det hw hu]
     exact huT
-  have hev := pev hO hty hS hP.data hpl (call_ty' hO hty hS hP) hp (n - 1) _ true hE ht _ hwf'
+  obtain ⟨m, ht⟩ := ht
+  have hev := pev hO hty hS hP.data hpl (call_ty' hO hty hS hP) hp m _ true hE ht _ hwf'
     (fun k => hcallsT k (hC k)) (by simp) (hVgen _ hbs₁)
   obtain ⟨hσ, -⟩ := params_of_paramsB hty hwf hpar
   have hσ' : ∀ e ∈ bindParams (ptys D (resultFirst s y))

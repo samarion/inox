@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Bridge.Binders
+import Inox.FLocal
 
 namespace Inox.Bridge
 
@@ -1162,29 +1163,23 @@ theorem lookup_env_bind (env : Env) (x : Id) (w : Value) (y : Id) :
 
 /-- The check `p` holds where `p` is one: true as a proposition, or as a Boolean. -/
 def CheckHolds (G : Graph) (O : Oracle) (P : Program) (n : Int) (env : Env) (p : Expr) : Prop :=
-  if Inox.FMono.propForm p then ftruth G O P n env p = .Ok true
+  if Inox.FMono.propForm p then ∃ m, ftruth G O P m env p = .Ok true
   else feval_bool G O P n env p = .Ok true
 
 /-- Where the check of `p` of a variable has a value, it is that of the variable, and the check
 holds. -/
-theorem feval_refCheck {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env} {p : Expr}
-    {y : Id} {v : Value} (h : feval G O P n env (refCheck p (.Variable y)) = .Ok v) :
+theorem feval_refCheck {G : Graph} {O : Oracle} {P : Program} (hO : O.Sound) {n : Int} {env : Env}
+    {p : Expr} {y : Id} {v : Value} (h : feval G O P n env (refCheck p (.Variable y)) = .Ok v) :
     feval G O P n env (.Variable y) = .Ok v ∧ CheckHolds G O P n env p := by
   unfold refCheck at h
   unfold CheckHolds
   split at h
   · next hp =>
-    rw [if_pos hp]
-    rw [fevalA] at h
-    split at h
-    · next c hc =>
-      cases c with
-      | true => simp only [dite_true] at h; exact ⟨h, hc⟩
-      | false => simp at h
-    · cases h
-    · cases h
+    rw [ite_eq_left hp]
+    obtain ⟨hc, h⟩ := Inox.FMono.feval_propAssume_inv hO h
+    exact ⟨h, hc⟩
   · next hp =>
-    rw [if_neg hp]
+    rw [ite_eq_right hp]
     rw [fevalA] at h
     split at h
     · next c hc =>
@@ -1204,8 +1199,19 @@ theorem feval_wrapRefs_ok {G : Graph} {O : Oracle} {P : Program} {n : Int} :
     rw [fevalA] at h1
     split at h1
     · next u hu =>
-      have h2 := (feval_refCheck h1).1
-      rw [fevalA, lookup_env_bind, if_pos rfl] at h2
+      have h2 : feval G O P n (env_bind env y u) (.Variable y) = .Ok v := by
+        unfold refCheck at h1
+        split at h1
+        · exact Inox.FMono.feval_propAssume_body h1
+        · rw [fevalA] at h1
+          split at h1
+          · next c _ =>
+            cases c with
+            | true => simpa only [dite_true] using h1
+            | false => simp at h1
+          · cases h1
+          · cases h1
+      rw [fevalA, lookup_env_bind, ite_eq_left rfl] at h2
       cases h2
       exact hu
     · cases h1

@@ -3197,13 +3197,13 @@ theorem eqCheck_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP
 
 theorem peqCheck_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP D S e = true)
     (hp : (sigOf e).prop = true) : peqCheck D S e = true := by
-  simp only [eqCheckP, hp, if_true, Bool.and_eq_true] at h
+  simp only [eqCheckP, hp, ite_true, Bool.and_eq_true] at h
   exact h.1
 
 /-- A predicate checks no result: its equation has no checks of its result. -/
 theorem refsOf_nil_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP D S e = true)
     (hp : (sigOf e).prop = true) : refsOf e = [] := by
-  simp only [eqCheckP, hp, if_true, Bool.and_eq_true, List.isEmpty_iff] at h
+  simp only [eqCheckP, hp, ite_true, Bool.and_eq_true, List.isEmpty_iff] at h
   simp [refsOf, h.2]
 
 theorem hasBody_of_eq (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation}

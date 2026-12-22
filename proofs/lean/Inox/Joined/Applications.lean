@@ -12050,7 +12050,7 @@ def Link.answers (L : Link) (g : Id) : Bool :=
   L.ψ.any (·.2 == g) || L.ψr.any (·.2 == g) || L.υ.any (·.2 == g) ||
     L.mg.any (fun m => m.h == g || m.c == g) || L.cs.any (·.1 == g) || L.fps.any (·.1 == g) ||
     (L.gt ++ L.wa).any (·.1 == g) || (L.lm ++ L.lc ++ L.lf).any (·.1 == g) ||
-    L.tys.any (·.1 == g)
+    L.tys.any (·.1 == g) || L.gf.any (·.2 == g)
 
 theorem Link.answers_of {L : Link} {g : Id}
     (h : (∃ x, (x, g) ∈ L.ψ) ∨ (∃ x, (x, g) ∈ L.ψr) ∨ (∃ f, (f, g) ∈ L.υ) ∨
@@ -12061,15 +12061,20 @@ theorem Link.answers_of {L : Link} {g : Id}
   simp only [Link.answers, Bool.or_eq_true, List.any_eq_true, beq_iff_eq]
   rcases h with ⟨x, hx⟩ | ⟨x, hx⟩ | ⟨f, hf⟩ | ⟨m, hm, he⟩ | ⟨c, hc, he⟩ | ⟨q, hq, he⟩ |
       ⟨p, hp, he⟩ | ⟨p, hp, he⟩ | ⟨t, ht, he⟩
-  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl ⟨_, hx, rfl⟩)))))))
-  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inr ⟨_, hx, rfl⟩)))))))
-  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inr ⟨_, hf, rfl⟩))))))
-  · exact .inl (.inl (.inl (.inl (.inl (.inr ⟨m, hm, by simpa using he⟩)))))
-  · exact .inl (.inl (.inl (.inl (.inr ⟨c, hc, he⟩))))
-  · exact .inl (.inl (.inl (.inr ⟨q, hq, he⟩)))
+  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl ⟨_, hx, rfl⟩))))))))
+  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inl (.inr ⟨_, hx, rfl⟩))))))))
+  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inl (.inr ⟨_, hf, rfl⟩)))))))
+  · exact .inl (.inl (.inl (.inl (.inl (.inl (.inr ⟨m, hm, by simpa using he⟩))))))
+  · exact .inl (.inl (.inl (.inl (.inl (.inr ⟨c, hc, he⟩)))))
+  · exact .inl (.inl (.inl (.inl (.inr ⟨q, hq, he⟩))))
+  · exact .inl (.inl (.inl (.inr ⟨p, hp, he⟩)))
   · exact .inl (.inl (.inr ⟨p, hp, he⟩))
-  · exact .inl (.inr ⟨p, hp, he⟩)
-  · exact .inr ⟨t, ht, he⟩
+  · exact .inl (.inr ⟨t, ht, he⟩)
+
+theorem Link.answers_of_gf {L : Link} {g : Id} {p : Id × Id} (hp : p ∈ L.gf) (he : p.2 = g) :
+    L.answers g = true := by
+  simp only [Link.answers, Bool.or_eq_true, List.any_eq_true, beq_iff_eq]
+  exact .inr ⟨p, hp, he⟩
 
 /-- The base of `LinkModel`, without trusting the facts that the check doesn't cover: the
 graph `G` is that of a link `L` that `linkCheckAt` accepts, and at the values `bs` of the
@@ -15363,13 +15368,17 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       · simp [FunPlain] at hfp
     | _ => simp [isIntSetTy] at hT
   -- the graph answers only the functions that the tables of the link name
-  have hAnsN : ∀ g, L0.answers g = false → appGraph cd O R L (codes cd) (dataOf r) g = none := by
+  have hAnsN : ∀ g, L0.answers g = false → appGraph cd O R L (codesT cd) (dataOf r) g = none := by
     intro g hg
-    rcases hgn : appGraph cd O R L (codes cd) (dataOf r) g with _ | _
+    rcases hgn : appGraph cd O R L (codesT cd) (dataOf r) g with _ | _
     · rfl
     exfalso
     have hT : L0.answers g = true := by
-      rcases hLL with rfl | rfl <;> exact Link.answers_of (hGsome g (by rw [hgn]; simp))
+      by_cases hgf : ∃ p ∈ L.gf, p.2 = g
+      · obtain ⟨p, hp, he⟩ := hgf
+        rcases hLL with rfl | rfl <;> exact Link.answers_of_gf hp he
+      · have hgf' : ∀ p ∈ L.gf, p.2 ≠ g := fun p hp he => hgf ⟨p, hp, he⟩
+        rcases hLL with rfl | rfl <;> exact Link.answers_of (hGsome g (by rw [hgn]; simp) hgf')
     rw [hg] at hT
     cases hT
   refine ⟨_, _, hGe, hFree, hRr, hGd, fun hne => ?_, List.Forall₂.imp (fun _ _ k hc =>
