@@ -1615,6 +1615,30 @@ conclusion is.
   its quantifier does (`cxCheck`, `cxOk_of_free`), and so do the facts that
   follow where it does (`cxCoversI`).
 
+### Quantifiers whose truth isn't known
+
+A constraint such as `(∀ x. p(x)) ⇔ b` relates the truth of a quantifier to other
+propositions, but doesn't say whether it holds. The query then has a Boolean variable
+`y` for this truth, as the certificate has the literal of the quantifier: with
+`(=> y (assume (∀ x. p(x)) true))`, from which the instances follow where `y` is
+true, and with `(=> (not y) (not p(c)))` for the counterexample `c` that the
+certificate gives (`Checked.truths`, `statements`,
+[`Terms.lean`](../Inox/Terms.lean)).
+
+- **The variable.** The link matches `y` with a quantifier `e` of the
+  constraints, or a call of a function whose body is one (`Link.tv`,
+  `Link.truth`), such that all that the query says of `y` follows from the truth
+  of `e` (`truthDef`). The value of `y` is whether `e` doesn't fail (`truthVal`).
+- **What determines it.** A quantifier may neither hold nor fail, where one of
+  its instances has no value. The semantics gives a constraint that holds a
+  truth only where it does its operands that it evaluates: both sides of an
+  equivalence, all operands of a conjunction, the first of a disjunction
+  (`dets`, `dets_spec`, [`TruthVars.lean`](../Inox/Joined/TruthVars.lean)). The
+  check takes the quantifiers of these (`truthDefOk`).
+- **Its occurrences.** The lowering of a constraint has `y` in the place of `e`,
+  which is true where `e` holds and false where it fails (`truthVarOf`), also as
+  a side of an equality.
+
 ### Inputs with no solution without the certificate
 
 `no_input_solution_of_false` says that the input has no solution, without the

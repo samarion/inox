@@ -53,8 +53,10 @@ def LetCtx.bind (S : LSig) (c : LetCtx) (x : Id) (v : Expr) : Option LetCtx :=
     else none
   | none => none
 
-/-- The contexts of `plowP` that bindings extend. -/
-def letCtx (S : LSig) : PCtx LetCtx := ⟨LetCtx.Γ, LetCtx.bind S⟩
+/-- The contexts of `plowP` that bindings extend, for a query of the datatypes `D`, the signatures
+`Sq` and the variables `Γt`. -/
+def letCtx (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) : PCtx LetCtx :=
+  ⟨LetCtx.Γ, LetCtx.bind S, fun e => Inox.Bridge.boolTyE (tyE D Sq Γt e)⟩
 
 /-- Whether `e`, where it is false, is lowered to `b'`, which then doesn't hold in the reading
 `QF`, where the parameters of its quantifiers are the variables of the query that witness them
@@ -77,7 +79,7 @@ def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
       typedGuardsOk τok Γ' ps τ && falseQ S R L D Sq Γt τok cg ω n Γ'
         (declTy R.program (declParams ps) Δ) body b''
     | _, _ => false) ||
-    plowN S (letCtx S) (fun c e e' => lowersCheck S 1000 c.Γ e (lamSubW L true e') .prim)
+    plowN S (letCtx S D Sq Γt) (fun c e e' => lowersCheck S 1000 c.Γ e (lamSubW L true e') .prim)
       (fun c e' b'' => falseB S L c.Γ e' b'' ||
         c.top && (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
       (fun _ => false) (fun _ => false) (fun c => fkR S R L true D Sq Γt c.Γ c.Δ)

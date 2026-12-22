@@ -558,7 +558,7 @@ theorem falseQ_sound :
         obtain ⟨B', hB'⟩ := hLow _ _ _ a (lamSubW L true a') fuel true h0 rfl hE1 ha hh
         exact ⟨max B' 1, fun m hm => hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
       exact (plow_sound (Rel := RelO O Ps (kindTy R L) X) (D := D) (Sq := Sq) (Γq := Γq)
-        (X := letCtx S) (Inv := Inv)
+        (X := letCtx S D Sq Γq) (Inv := Inv)
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ a a' k hk v hv => by
           subst hE1
           exact fkR_relK hO (fun a v h hv => hOp B1 c.Γ c.Δ vs a a' k fuel v h0 hE2 hD h hv)
@@ -591,7 +591,7 @@ theorem falseQ_sound :
           obtain ⟨h1, h2, h3⟩ := envOk_bind
             (fun e' k hl => hVal B1 c.Γ vs v e' k fuel w hE2 hl hw) hE2 hD hc
           exact ⟨_, rfl, h2, h3, fun h => by rw [h1] at h; cases h⟩)
-        1000 ⟨Γ, Δ, true⟩ _ ⟨vars, rfl, ⟨B, hEo⟩, hΔ, fun _ => rfl⟩).2.1 e b' h he
+        (fun _ h => Inox.Bridge.boolTyE_iff.mp h) 1000 ⟨Γ, Δ, true⟩ _ ⟨vars, rfl, ⟨B, hEo⟩, hΔ, fun _ => rfl⟩).2.1 e b' h he
 
 end Sound
 

@@ -102,10 +102,26 @@ theorem guardOkN_inBs : ∀ n, guardOkN R r (L.withInBs bs) n = guardOkN R r L n
   | 0 => by funext g; simp only [guardOkN, guardOk_inBs]
   | n + 1 => by funext g; simp only [guardOkN, guardOk_inBs, guardOkN_inBs n]
 
+theorem truth_inBs (y : Id) : (L.withInBs bs).truth R r y = L.truth R r y := by
+  unfold Link.truth
+  simp only [wkeys_inBs]
+  rfl
+
+theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := by
+  funext e e'
+  unfold truthVarOf
+  simp only [truth_inBs]
+
+theorem truthDefOk_inBs : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
+  funext q
+  unfold truthDefOk truthDef
+  simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs]
+  rfl
+
 theorem plowR_inBs : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
-  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs]
+  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs]
   rfl
 
 theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by
@@ -142,7 +158,7 @@ theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L :
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,
-    holdOf_inBs]
+    holdOf_inBs, truthDefOk_inBs]
   rfl
 
 end

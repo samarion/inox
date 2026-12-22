@@ -48,9 +48,9 @@ def boolQ : Expr → Bool
 
 /-- Whether `e` has an equality of function values where `QH` reads it: under negations,
 connectives, assumptions, conditionals (in their conditions too) and equalities of expressions
-that are Booleans by their form (`boolQ`). -/
+of the type of the Booleans. -/
 def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Equals a b => arrowTyB (tyE D S Γ a) || boolQ a && (hasFnEq D S Γ a || hasFnEq D S Γ b)
+  | .Equals a b => arrowTyB (tyE D S Γ a) || boolTyE (tyE D S Γ a) && (hasFnEq D S Γ a || hasFnEq D S Γ b)
   | .Not a => hasFnEq D S Γ a
   | .Implies a b => hasFnEq D S Γ a || hasFnEq D S Γ b
   | .Assume _ b | .PropAssume _ b => hasFnEq D S Γ b

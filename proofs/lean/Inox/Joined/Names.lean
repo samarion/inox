@@ -342,6 +342,9 @@ them with, a function of `ψ` that is no function of `fnT`: the graph answers th
 variable with the code of the closure in the environment of the values of the variables of `la`
 -/
   lc : List (Id × List Param × Expr × Id) := []
+  /-- the Boolean variables of the query that stand for the truth of quantifiers of the input that
+  its constraints don't say the truth of (`Inox.Joined.Link.truth`) -/
+  tv : List (Id × Expr) := []
   /-- the functions of the query that the certificate lifts lambdas to, with the parameters and
 the body of the lambda and the dispatcher of codes that the lowering compares them with: the
 graph answers the call of the function, at the values of the variables of `la` that the lambda
@@ -912,8 +915,40 @@ def topEx : Nat → Expr → List Expr
   | _ + 1, .PropNot (.FunctionInvocation f tps es) => [.FunctionInvocation f tps es]
   | _ + 1, _ => []
 
-/-- The quantifiers of the constraints of the input whose negations may hold. -/
-def Link.exs (R : InputRead) : List Expr := R.final.flatMap (topEx 1000)
+/-- The quantifiers of the proposition, and the calls of functions, `n` deep, through its
+connectives. -/
+def propQs : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Forall _ _ | .FunctionInvocation _ _ _ => [e]
+    | .PropAnd es | .PropOr es => es.flatMap (propQs n)
+    | .PropNot a | .Not a | .PropAssume _ a => propQs n a
+    | .PropImplies a b | .PropEquals a b => propQs n a ++ propQs n b
+    | .PropIf c a b => propQs n c ++ propQs n a ++ propQs n b
+    | _ => []
+
+/-- The quantifiers `e` and `f` have a parameter in common, or are calls of one function, so that
+the variables of the query that witness the parameters of one witness those of the other. -/
+def sharesWits : Expr → Expr → Bool
+  | .Forall ps _, .Forall qs _ => (param_ids ps).any (param_ids qs).contains
+  | .FunctionInvocation f _ _, .FunctionInvocation g _ _ => f == g
+  | _, _ => false
+
+/-- The quantifiers of `X`, and those of `es` whose witnesses are of no quantifier before them. -/
+def addQuants (X es : List Expr) : List Expr :=
+  X ++ es.foldl (fun acc e => if (X ++ acc).any (sharesWits e) then acc else acc ++ [e]) []
+
+/-- The quantifiers of the constraints of the input that may fail: those whose negations
+`holdsCheck` may find, and the others of its propositions, which the query may have a variable for
+the truth of. -/
+def Link.exs (R : InputRead) : List Expr :=
+  addQuants (R.final.flatMap (topEx 1000))
+    ((R.final.filter Inox.PropRead.isPropE).flatMap (propQs 1000))
+
+/-- The quantifiers that `topEx` finds in a constraint are among those of the constraints. -/
+theorem mem_exs {R : InputRead} {q e : Expr} (hq : q ∈ R.final) (he : e ∈ topEx 1000 q) :
+    e ∈ Link.exs R :=
+  List.mem_append_left _ (List.mem_flatMap.mpr ⟨q, hq, he⟩)
 
 /-- The type, without its refinements, of the parameter `x` of a function type of a quantifier of
 one parameter whose negation may hold: its witness is a function value that the input applies. -/

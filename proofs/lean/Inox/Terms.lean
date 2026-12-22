@@ -1566,9 +1566,10 @@ def witFailDiffers (applied : List (String × Nat)) (terms : List Term) : Std.Ha
 
 /-- The steps of the clauses `terms` of the rules `applied`, the terms of the completeness
 assumptions following them, and the `Enables` clauses that follow from a definition: those whose
-blocker has a plain `Define` of which the target is a conjunct. -/
+blocker has a plain `Define` of which the target is a conjunct. The clauses that define the
+constants `free`, which the source expressions mention, are facts. -/
 def ruleSteps (applied : List (String × Nat)) (terms : List Term)
-    (made : List (Std.HashSet Nat)) :
+    (made : List (Std.HashSet Nat)) (free : List Nat := []) :
     Except String (List Step × List Term × List Derived × List Term) := do
   -- the plain definitions, by the number of their constant, and the constants that the `Define`,
   -- `Root` and `Enables` rules define
@@ -1643,7 +1644,8 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
             -- nor is one of a constant that a rule or an earlier clause defines: the equation of
             -- a path that is its blocker, `(= start b)`, or the second case of a definition by
             -- cases; nor one of a constant that the instance doesn't make
-            if defined.contains i || fresh.any (·.const == st.const) || !makes st.const then
+            if defined.contains i || free.contains i || fresh.any (·.const == st.const) ||
+                !makes st.const then
               facts := facts.push t
             else fresh := fresh.push st
           | none => facts := facts.push t
@@ -2398,7 +2400,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
   let ruleTerms := rest.take nrules
   let completeTerms := (rest.drop nrules).take nc
   let defs := (rest.drop (nrules + nc)).take ndefs.sum
-  let cxs := cxDefs counts ruleTerms
+  -- the literals of quantifiers that the source expressions state the truth of (`Checked.truths`)
+  -- are constants of the query, and so are the counterexamples of these quantifiers
+  let truthLits := (expressionTerms checked terms).zipIdx.filterMap fun (e, i) => match e with
+    | .Apply (.Apply (.UOp .imp) c) _ => if checked.truths.contains i then some c else none
+    | _ => none
+  let cxsAll := cxDefs counts ruleTerms
+  let cxs := cxsAll.filter fun e => !truthLits.contains e.1
   -- the constants that the instances make, by their number, which is their place among the
   -- declarations
   let numbers : Std.HashMap String Nat := Std.HashMap.ofList
@@ -2407,7 +2415,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => none).zipIdx.map fun (n, i) => (n, i + 1))
   let made := checked.made.map fun ms =>
     Std.HashSet.ofList (ms.filterMap fun m => numbers.get? (text m))
-  match ruleSteps counts ruleTerms made with
+  match ruleSteps counts ruleTerms made (truthLits.filterMap constNumber) with
   | .error e => .error e
   | .ok (fresh0, facts, derived, cyclic) =>
     -- the failures that the facts say are false are false where their guards are
@@ -2425,10 +2433,10 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- the instance is read with the definitions of the local symbols of its body in place
     -- (`closeAll`, `closeDefs`), such as those of a short-circuit encoding of its body, whose
     -- symbols are only defined on their paths
-    let closed := closeAll cxs
+    let closed := closeAll cxsAll
     -- the counterexample of a rule is defined by its first clause, of the instance: the others
     -- define the local symbols of the paths of its body, which aren't counterexamples
-    let cxAt := cxDefsAt counts ruleTerms
+    let cxAt := (cxDefsAt counts ruleTerms).filter fun e => !truthLits.contains e.2.1
     let cxFirst := cxAt.filter fun e => (cxAt.find? (·.1 == e.1)).map (·.2.1) == some e.2.1
     let sks := cxFirst.filterMap fun (i, c, u, _) =>
       let tryAt (u : Term) := match statedSkolems[i]? with
@@ -2443,7 +2451,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- under the guard `g` of the instance defines: the source expressions have `m`, with `g` true,
     -- in its place, as they have the instance in the place of the local symbol; the symbols that
     -- `m` mentions, such as that of a failure that several paths share, have their definitions
-    let failLits : List (Term × Term) := cxs.filterMap fun (_, u, g) => match u with
+    let failLits : List (Term × Term) := cxsAll.filterMap fun (_, u, g) => match u with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .or) _)
           (.Apply (.Apply (.UOp .or) f) (.Boolean false))) => some (f, g)
       | _ => none
@@ -2456,7 +2464,8 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           some (f, closeDefs symDefs 8 (replaceAll [(g, .Boolean true)] m))
         else none
       | _ => none
-    let cx := (closeAll cxs).map fun (c, u) => (c, replaceAll failDefs u)
+    let cxOpen := closed.filter fun e => !truthLits.contains e.1
+    let cx := cxOpen.map fun (c, u) => (c, replaceAll failDefs u)
     -- a source expression that the definitions of the counterexamples leave with a local symbol
     -- of another guard, such as the typing of the counterexample, has the definitions of the
     -- symbols that name values in place too (`closeDefs`)
@@ -2476,15 +2485,26 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           (.Apply (.Apply (.UOp .or) f) (.Boolean false))) =>
         if failLits.any (·.1 == f) then .Apply (.Apply (.UOp .imp) tp) b else u
       | _ => u
-    let cxN := if failLits.isEmpty then [] else (closeAll cxs).map fun (c, u) => (c, noFail u)
+    let cxN := if failLits.isEmpty then [] else cxOpen.map fun (c, u) => (c, noFail u)
     let cxND := cxN.map fun (c, u) => (c, closeDefs defs 8 u)
     let cxNT := if !fns.fold then [] else cxND.map fun (c, u) => (c, TypingFold.closeTyping
       (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
         given0) 16 u)
     let readings := (if fns.fold then [cx, cxD, cxT] else [cx, cxD]) ++
       (if cxN.isEmpty then [] else if fns.fold then [cxN, cxND, cxNT] else [cxN, cxND])
-    let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
+    let read (e : Term) : Term :=
       (firstOrLast (mentionsNone fresh) (readings.map fun s _ => replaceAll s e)).getD e
+    -- where the literal of a quantifier is false, so is the instance at its counterexample: a
+    -- source expression, with the instance read as those in the place of the other literals
+    let falseLits := truthLits.filterMap fun c => (closed.lookup c).map fun u =>
+      let v := replaceAll failDefs u
+      let us := [v, closeDefs defs 8 v] ++
+        (if fns.fold then [TypingFold.closeTyping (TypingFold.typingSubst defs (ruleTerms ++ facts)
+          (TypingFold.enablesClauses counts ruleTerms) given0) 16 (closeDefs defs 8 v)] else []) ++
+        [noFail u, closeDefs defs 8 (noFail u)]
+      Extend.mkImp (.Apply (.UOp .not) c)
+        (.Apply (.UOp .not) ((firstOrLast (mentionsNone fresh) (us.map fun u _ => read u)).getD u))
+    let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map read ++ falseLits
     -- a source expression that is the negation of an instance at a counterexample whose guard
     -- stays a local symbol, such as the typing of the function value that the counterexample
     -- codes, has its conclusion false where it holds: a source expression too
