@@ -1177,8 +1177,6 @@ def selT1 (σx : List (Id × SmtTerm)) : Id × Id × Nat → Option (Id × SmtTe
 def selValsA (sels : List (Id × Id × Nat)) (ρx : List (Id × Value)) : List (Id × Value) :=
   sels.filterMap (selV1 ρx)
 
-@[simp] theorem selValsA_nil (ρx : List (Id × Value)) : selValsA [] ρx = [] := rfl
-
 /-- The terms of the components `sels` of the terms `σx` of the arguments: their selectors, of
 the datatypes of the tuples of the arguments. -/
 def selTermsA (sels : List (Id × Id × Nat)) (σx : List (Id × SmtTerm)) : List (Id × SmtTerm) :=
@@ -1215,13 +1213,6 @@ def ChainV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
       SRes G O P m sh (w0' :: ws) w1 ∧ trV D w = trV D w1 ∧
       ChainV G O P D S env z zp hs w0'
 
-theorem chainV_congr {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    {env : Env} {z : Id} {zp : List SelStep} : ∀ {hs : List Id} {a b : Value},
-      ChainV G O P D S env z zp hs a → trV D a = trV D b → ChainV G O P D S env z zp hs b
-  | [], _, _, ⟨w0, h0, w1, hp, h1⟩, hab => ⟨w0, h0, w1, hp, hab.symm.trans h1⟩
-  | _ :: _, _, _, ⟨sh, hsh, hn, m, w0', ws, w1, hvs, hw, h1, hc⟩, hab =>
-    ⟨sh, hsh, hn, m, w0', ws, w1, hvs, hw, hab.symm.trans h1, hc⟩
-
 /-- The refinements `Ra` hold of the calls of the functions of `S` in the environment `env` of
 the variables of the query: the variable `z` of each has a value, and of the calls of `g` where
 the argument of `x` is a value of its chain from that variable (`ChainV`), `p` holds. -/
@@ -1238,18 +1229,6 @@ def RaOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (
           pevalE ((selValsA e.sels (e.xs.zip vs) ++ e.xs.zip vs) ++ ρo) q = some (.BoolV true)) →
         pevalE ((selValsA e.sels (e.xs.zip vs) ++ e.xs.zip vs) ++ (e.y, v) :: ρo) e.p =
           some (.BoolV true))
-
-theorem raOk_nil (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
-    (env : Env) : RaOk G O P D S env [] := fun _ he => by cases he
-
-theorem raOk_append {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    {env : Env} {Ra Ra' : List AppRef} (h : RaOk G O P D S env Ra) (h' : RaOk G O P D S env Ra') :
-    RaOk G O P D S env (Ra ++ Ra') := fun e he =>
-  (List.mem_append.mp he).elim (h e) (h' e)
-
-theorem raOk_filter {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    {env : Env} {Ra : List AppRef} {f : AppRef → Bool} (h : RaOk G O P D S env Ra) :
-    RaOk G O P D S env (Ra.filter f) := fun e he => h e (List.mem_filter.mp he).1
 
 /-- `ψ` is the refinement `t2` of the result of a call, or `t1` of the constant `c` that names
 it, or the equality with one of them of a constant that the literals `K` make true, as the

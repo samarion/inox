@@ -120,7 +120,7 @@ theorem valLamRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hLm : LamVars O R L (env_vars env)) {M : SmtModel}
     (hM : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       env M) :
-    RefsHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
+    RefsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (valLamRefs R r L) := by
   intro t ht
   obtain ⟨⟨c, x⟩, -, ht⟩ := List.mem_filterMap.mp ht
@@ -155,7 +155,7 @@ theorem valLamRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
     (kd := (L.sig R).lamKind c) (vs := vs) (as := (L.la.lookup c).getD []) fun p hp => by
       obtain ⟨v, -, w, hw, -, hhas, -⟩ := forall₂_mem hcaps p hp
       exact ⟨w, hw, hhas⟩
-  have hvk := vk_code_of (K := (L.sig R).ctors) hj hB
+  have hvk := vk_code_of (K := (L.sig R).cmap) hj hB
   exact ⟨[], trivial, _, _, hM c _ hΓ _ hcv, by simp [HasV],
     ⟨typed_lam hO hTW htcv (mapM_skOf hks) hk (fkOf_ok false _) hE hl hb [], vk_all hvk⟩, hvk⟩
 where

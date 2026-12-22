@@ -25,8 +25,9 @@ def betaLet (_ : List Fact) (t t' : Expr) : Bool :=
   | .Application (.Lambda [.Param x _] b) [a] => exprEq 1000 (.Let x a b) t'
   | _ => false
 
-theorem betaLet_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
-    (h : betaLet Fs t t' = true) : Refines O P Fs t t' := by
+theorem betaLet_refines {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound)
+    (hA : Inox.FLocal.ALocal As) {Fs : List Fact} {t t' : Expr} (h : betaLet Fs t t' = true) :
+    Refines (A := As) O P Fs t t' := by
   intro fuel env v _ hv
   unfold betaLet at h
   split at h
@@ -34,7 +35,7 @@ theorem betaLet_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
     rw [← exprEq_eq _ _ _ h]
     cases env with
     | Env tys vars =>
-    cases ha : fevalA (asmC noGraph O P) noGraph O P fuel (Env.Env tys vars) a with
+    cases ha : fevalA As noGraph O P fuel (Env.Env tys vars) a with
     | Ok va =>
       simp only [fevalA, feval_listA, ha, capture, fapplyA] at hv
       by_cases hf : fuel ≤ 0
@@ -44,9 +45,10 @@ theorem betaLet_refines {O : Oracle} {P : Program} (hO : O.Sound) {Fs : List Fac
         have hcap : Inox.Local.Agree (.Lambda [.Param x T] b)
             (sort_bindings (trim_vars (.Lambda [.Param x T] b) [] vars)) vars :=
           Inox.Local.agree_capture _ tys vars
-        rw [Inox.FLocal.feval_local (hcap.bind x va fun z hz hne => by
-          simp [occurs_free, occurs_free_params, param_ids, mem_id, hz, hne])] at hv
-        have hm := (Inox.FMono.feval_mono_all (A := asmC noGraph O P) (G := noGraph) hO
+        rw [(Inox.FLocal.flocal_all hA _).1 b (Nat.lt_succ_self _) (fuel - 1) tys _ _
+          (hcap.bind x va fun z hz hne => by
+            simp [occurs_free, occurs_free_params, param_ids, mem_id, hz, hne])] at hv
+        have hm := (Inox.FMono.feval_mono_all (A := As) (G := noGraph) hO
           (show fuel - 1 ≤ fuel by omega) b
           (Env.Env tys (append_env [Binding.Binding x va] vars))).ok (by simpa [append_env] using hv)
         simpa [fevalA, ha, env_bind, append_env] using hm

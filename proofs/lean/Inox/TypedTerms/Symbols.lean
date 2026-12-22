@@ -13,8 +13,8 @@ to the term may give results of the types of their results.
 
 The symbol says that a value of the same SMT value as that of the term is the lowering of a value of
 the type (`typingGS_true`). For the datatypes of integers, Booleans and such datatypes, it is then the
-value that the query gives the term (`vr_of_trV`). For the scalars and for the sets, maps and tuples of
-them, that lowering is itself a value of the type of the query (`hasV_of_vr`).
+value that the query gives the term (`vk_of_trV`). For the scalars and for the sets, maps and tuples of
+them, that lowering is itself a value of the type of the query (`hasV_of_vk`).
 -/
 
 namespace Inox.TypedTerms
@@ -45,24 +45,41 @@ def symDataOf (D : List Data) : Nat → List Id → List Id
 /-- The datatypes of integers, Booleans and such datatypes. -/
 def symDatas (D : List Data) : List Id := symDataOf D (D.length + 1) (D.map (·.name))
 
-mutual
-/-- The type `T` of the input is `B` without its refinements, and one of scalars, or of sets, maps or
-tuples of such types: a lowering of a value of `T` is a value of `B` (`hasV_of_vr`). -/
-def collTy : Ty → Ty → Bool
-  | .RefinementType _ T _, B => collTy T B
+/-- The type `T` of the input is the scalar type `B` without its refinements. -/
+def scalTy : Ty → Ty → Bool
+  | .RefinementType _ T _, B => scalTy T B
   | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .StringType, .StringType
   | .RealType, .RealType => true
   | .BVType s w, .BVType s' w' => s == s' && w == w'
-  | .SetType T, .SetType B => tyBeq (erase T) B && collTy T B
-  | .MapType T U, .MapType A B =>
-    tyBeq (erase T) A && tyBeq (erase U) B && collTy T A && collTy U B
-  | .TupleType Ts, .TupleType Bs => collTys Ts Bs
   | _, _ => false
+
+/-- Primitive values of the kind are lowered to themselves. -/
+def scalK (k : LK) : Bool := k.primLike || match k with
+  | .any => true
+  | _ => false
+
+/-- The keys of maps of the type `A` of the query, at the kind `k`: integers or Booleans, whose SMT
+values tell them apart. -/
+def symKey : LK → Ty → Bool
+  | .int, .IntegerType | .bool, .BooleanType => true
+  | _, _ => false
+
+mutual
+/-- The type `T` of the input is `B` without its refinements, and one of scalars, of sets or maps of
+scalars, or of tuples of such types, at the kind `k`: a value of `T` of a lowering `w'` at the kind
+`k` also has a lowering that is a value of `B` of the SMT value of `w'` (`hasV_of_vk`). -/
+def collTy : LK → Ty → Ty → Bool
+  | k, .RefinementType _ T _, B => collTy k T B
+  | .mset _ e, .SetType T, .SetType B => scalK e && scalTy T B
+  | .mmap _ _ a b, .MapType T U, .MapType A B => symKey a A && scalK b && scalTy T A && scalTy U B
+  | .any, .TupleType Ts, .TupleType Bs => collTys (List.replicate Ts.length .any) Ts Bs
+  | .tuple ks, .TupleType Ts, .TupleType Bs => collTys ks Ts Bs
+  | k, T, B => scalK k && scalTy T B
 /-- `collTy`, position by position. -/
-def collTys : List Ty → List Ty → Bool
-  | [], [] => true
-  | T :: Ts, B :: Bs => collTy T B && collTys Ts Bs
-  | _, _ => false
+def collTys : List LK → List Ty → List Ty → Bool
+  | [], [], [] => true
+  | k :: ks, T :: Ts, B :: Bs => collTy k T B && collTys ks Ts Bs
+  | _, _, _ => false
 end
 
 mutual
@@ -79,11 +96,14 @@ def noRealTys : List Ty → Bool
   | T :: Ts => noRealTy T && noRealTys Ts
 end
 
-/-- The values of the type `B` of the query are determined by their SMT values among the lowerings of
-values of the type `T` of the input, or these lowerings are of the type `B`. The type `T` isn't one of
-function values. -/
-def symTy (N : List Id) (T B : Ty) : Bool :=
-  !isFnTy T && (symField N B || collTy T B)
+/-- The kind at which the lowerings of values of the type `T` of the input, at the kind `k`, have the
+values of the type `B` of the query of their SMT values: that of any value, where the values of `B` are
+determined by their SMT values among these lowerings, or `k`. The type `T` isn't one of function
+values. -/
+def symKind (N : List Id) (k : LK) (T B : Ty) : Option LK :=
+  if isFnTy T then none
+  else if symField N B && kindLe k .any then some .any
+  else if collTy k T B && k.noFn then some k else none
 
 /-- The typings of the terms of the calls `cs` of typing symbols, each unless the call is false. -/
 def symRefs (c : BuildSig) (cs : List SmtTerm) : List (List SmtTerm × TRef) :=
@@ -94,10 +114,9 @@ def symRefs (c : BuildSig) (cs : List SmtTerm) : List (List SmtTerm × TRef) :=
         match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
         | some (_, k, T), some s => match s.params.map Prod.snd with
           | [B] =>
-            if (decide (h = .UConst (nm s.name) (s.toDef c.data).ty) && !s.prop &&
-                kindLe k .any && noRealTy B && symTy N T B) &&
+            if (decide (h = .UConst (nm s.name) (s.toDef c.data).ty) && !s.prop && noRealTy B) &&
                 (decide (__smtx_typeof z = trT c.data B) && decide (__smtx_typeof z ≠ .None)) then
-              some ([.not (.Apply h z)], ⟨[], [], z, .any, T, B⟩)
+              (symKind N k T B).map fun k' => ([.not (.Apply h z)], ⟨[], [], z, k', T, B⟩)
             else none
           | _ => none
         | _, _ => none
@@ -124,25 +143,18 @@ theorem applyVs_ctor_inj {s s' : native_String} {dd dd' : SmtDatatypeDecl} {i i'
       rw [ih bs' h1, h2, List.concat_eq_append]
 
 section Sound
-variable [FunTyping] {D : List Data} {K : Id → Option Id} {C : Codes}
+variable [FunTyping] {D : List Data} {K : CMap} {C : Codes} {CT CT' : DCodes}
 
-/-- The SMT values of the constructors of a datatype that isn't one of tuples are those of values of
-constructors. -/
+/-- The values of the SMT values of the constructors of a datatype that isn't one of tuples are its
+constructions. -/
 theorem trV_eq_ctor {D : List Data} (hD : DataOk D) {d : Data} (hdm : d ∈ D) (htup : d.tuple = false)
     {c : Id} {i : Nat} {fs : List (Id × Ty)} (hc : findCtor D c = some (d, i, fs)) {vs : List Value}
-    {v w' : Value} (hr : VR K C v w')
-    (h : trV D w' = applyVs (.DtCons (nm d.name) d.decl i) (vs.map (trV D))) :
-    ∃ c0 tps tps' us vs', v = .ADTV c0 tps us ∧ w' = .ADTV c tps' vs' ∧ K c0 = some c ∧
-      VRs K C us vs' ∧ vs'.map (trV D) = vs.map (trV D) := by
+    {w' : Value} (h : trV D w' = applyVs (.DtCons (nm d.name) d.decl i) (vs.map (trV D))) :
+    ∃ tps' vs', w' = .ADTV c tps' vs' ∧ vs'.map (trV D) = vs.map (trV D) := by
   have hh := congrArg __smtx_apply_head_value h
   rw [head_applyVs] at hh
-  cases hr with
-  | prim hp =>
-    exfalso
-    cases v <;> first
-      | (simp [IsPrim] at hp; done)
-      | simp [trV, __smtx_apply_head_value] at hh
-  | @adt c0 c' tps tps' us vs' hK hs =>
+  cases w' with
+  | ADTV c' tps' vs' =>
     cases hf : findCtor D c' with
     | none => simp [trV, hf, __smtx_apply_head_value] at hh
     | some q =>
@@ -157,8 +169,8 @@ theorem trV_eq_ctor {D : List Data} (hD : DataOk D) {d : Data} (hdm : d ∈ D) (
       have e := (findCtor_spec hf).2.symm.trans (findCtor_spec hc).2
       simp only [Option.some.injEq, Prod.mk.injEq] at e
       obtain ⟨rfl, -⟩ := e
-      exact ⟨c0, tps, tps', us, vs', rfl, rfl, hK, hs, applyVs_ctor_inj _ _ h'⟩
-  | @tuple us vs' hs =>
+      exact ⟨tps', vs', rfl, applyVs_ctor_inj _ _ h'⟩
+  | TupleV vs' =>
     exfalso
     cases hf : findTuple D ((trVl D vs').map __smtx_typeof_value) with
     | none => simp [trV, hf, __smtx_apply_head_value] at hh
@@ -170,55 +182,113 @@ theorem trV_eq_ctor {D : List Data} (hD : DataOk D) {d : Data} (hdm : d ∈ D) (
       have hd := data_eq_of_name hD.nodup hs.1 hdm (nm_inj hh.1)
       subst hd
       simp [tupSorts, htup] at hs
-  | code _ _ => simp [trV, __smtx_apply_head_value] at hh
-  | prop _ _ _ _ => simp [trV, __smtx_apply_head_value] at hh
-  | set _ _ => simp [trV, __smtx_apply_head_value] at hh
-  | map _ _ _ _ => simp [trV, __smtx_apply_head_value] at hh
+  | _ => simp [trV, __smtx_apply_head_value] at hh
+
+/-- What a value of any kind is lowered to that has the SMT value of a primitive value. -/
+theorem any_of_trV {v w' w : Value} (hw : (∃ i, w = .IntV i) ∨ ∃ b, w = .BoolV b)
+    (hr : VK K C .any v w' CT) (h : trV D w' = trV D w) : w' = w := by
+  have hh := congrArg __smtx_apply_head_value h
+  have hclo : ∀ ps b e, w' ≠ .ClosureV ps b e := by
+    rintro ps b e rfl
+    cases vk_any.mp hr with
+    | prim hp => simp [IsPrim] at hp
+    | @kind k _ _ hk hr =>
+      cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
+      · cases vk_data.mp hr
+      all_goals cases v <;> exact hr.elim
+  rcases hw with ⟨i, rfl⟩ | ⟨b, rfl⟩ <;> cases w' <;> first
+    | exact absurd rfl (hclo _ _ _)
+    | (simp [trV] at h; done)
+    | (simp only [trV, SmtValue.Numeral.injEq, SmtValue.Boolean.injEq] at h; subst h; rfl)
+    | (simp only [trV] at hh
+       split at hh <;> simp [trVs_eq, head_applyVs, __smtx_apply_head_value] at hh)
+
+omit [FunTyping] in
+mutual
+/-- A kind like one of any values is one of any values. -/
+theorem like_any : ∀ {k k' : LK}, k.like k' = true → Lowered.Sub k .any = true → Lowered.Sub k' .any = true
+  | .tuple ks, k', h, hs => by
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true] at h
+    simp only [Lowered.Sub] at hs ⊢
+    exact likes_any h hs
+  | .mset _ _, k', h, _ | .mmap _ _ _ _, k', h, _ => by
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true] at h
+    rfl
+  | .fn _ _, _, _, hs | .tupd _ _, _, _, hs => by simp [Lowered.Sub] at hs
+  | .int, k', h, hs | .prim, k', h, hs | .any, k', h, hs | .data _, k', h, hs | .code _, k', h, hs
+  | .wrap _, k', h, hs | .bool, k', h, hs | .bv _ _, k', h, hs | .char, k', h, hs | .real, k', h, hs
+  | .unit, k', h, hs | .sbv _, k', h, hs | .fp _ _, k', h, hs | .rm, k', h, hs | .str, k', h, hs => by
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true] at h
+    exact hs
+/-- `like_any` of lists. -/
+theorem likes_any : ∀ {ks ks' : List LK}, LK.likes ks ks' = true → SubAny ks = true →
+    SubAny ks' = true
+  | [], [], _, _ => rfl
+  | _ :: _, _ :: _, h, hs => by
+    simp only [LK.likes, Bool.and_eq_true] at h
+    simp only [SubAny, Bool.and_eq_true] at hs ⊢
+    exact ⟨like_any h.1 hs.1, likes_any h.2 hs.2⟩
+  | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp [LK.likes] at h
+end
+
+omit [FunTyping] in
+/-- The kind of any value reads no codes of a dispatcher where a value is lowered to a primitive one. -/
+theorem any_prim_codes {v w : Value} (hw : IsPrim w = true) (hr : VK K C .any v w CT) :
+    VK K C .any v w CT' := by
+  cases vk_any.mp hr with
+  | prim hp => exact vk_any.mpr (.prim hp)
+  | code h hb => exact vk_any.mpr (.code h hb)
+  | adt _ _ | tuple _ | prop _ _ _ _ => simp [IsPrim] at hw
+  | @kind k _ _ hk hr =>
+    cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
+    · cases vk_data.mp hr; simp [IsPrim] at hw
+    all_goals cases v <;> cases w <;> first | exact hr.elim | simp [IsPrim] at hw
+
+omit [FunTyping] in
+/-- What the dispatchers accept codes of is lowered so where all codes are accepted. -/
+theorem vk_allCodes {k : LK} {v w : Value} (h : VK K C k v w CT) : VK K C k v w :=
+  vk_mono (codesLe_refl C) (fun g j B x hj hB => by
+    simp only [codesAt, Option.map_eq_some_iff] at hj
+    obtain ⟨B0, hj, rfl⟩ := hj
+    exact ⟨B0, by rw [codesAt_all]; exact hj, hB.1⟩) h
+
+/-- The fields of the constructors are of kinds of any values. -/
+def AnyFields (K : CMap) : Prop := ∀ c s tps ks, K.kinds c = some (s, tps, ks) → SubAny ks = true
+
+omit [FunTyping] in
+theorem vks_any' : ∀ {ks : List LK} {vs vs' : List Value}, SubAny ks = true → VKs K C ks vs vs' CT →
+    AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs'
+  | [], [], [], _, _ => .nil
+  | _ :: _, _ :: _, _ :: _, hs, h => by
+    simp only [SubAny, Bool.and_eq_true] at hs
+    exact .cons (vk_any.mp (vk_sub hs.1 h.1)) (vks_any' hs.2 h.2)
+  | [], [], _ :: _, _, h | [], _ :: _, _, _, h | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h => by
+    simp [VKs] at h
+
+omit [FunTyping] in
+theorem any_adt_fields (hKs : AnyFields K) {v : Value} {c' : Id} {tps' : List Ty} {vs' : List Value}
+    (hr : VK K C .any v (.ADTV c' tps' vs') CT) :
+    ∃ c tps vs, v = .ADTV c tps vs ∧ K c = some c' ∧
+      AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' := by
+  cases vk_any.mp hr with
+  | prim hp => simp [IsPrim] at hp
+  | adt hc hs => exact ⟨_, _, _, rfl, hc, hs⟩
+  | @kind k _ _ hk hr =>
+    cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
+    · cases vk_data.mp hr with
+      | mk hc hk hs =>
+        exact ⟨_, _, _, rfl, hc, vks_any' (hKs _ _ _ _ hk) (vks_rels.mpr hs)⟩
+    all_goals cases v <;> exact hr.elim
 
 mutual
 /-- A value of the input that has a lowering of the same SMT value as a value `w` of a type of
-`symField` has the lowering `w`. -/
-theorem vr_of_trV (hD : DataOk D) {N : List Id} (hN : N.all (symData D N) = true) :
-    ∀ (w v w' : Value) (B : Ty), symField N B = true → HasV D w B → VR K C v w' →
-      trV D w' = trV D w → VR K C v w
-  | .IntV i, v, w', B, hB, hw, hr, h => by
-    cases hr with
-    | prim hp =>
-      cases v <;> first
-        | (simp [IsPrim] at hp; done)
-        | (simp [trV] at h; done)
-        | (simp only [trV, SmtValue.Numeral.injEq] at h; subst h; exact .prim rfl)
-    | adt _ _ =>
-      have hh := congrArg __smtx_apply_head_value h
-      simp only [trV] at hh
-      split at hh <;> simp [trVs_eq, head_applyVs, __smtx_apply_head_value] at hh
-    | tuple _ =>
-      have hh := congrArg __smtx_apply_head_value h
-      simp only [trV] at hh
-      split at hh <;> simp [trVs_eq, head_applyVs, __smtx_apply_head_value] at hh
-    | code hc hb => simp only [trV, SmtValue.Numeral.injEq] at h; subst h; exact .code hc hb
-    | prop _ _ _ _ => simp [trV] at h
-    | set _ _ => simp [trV] at h
-    | map _ _ _ _ => simp [trV] at h
-  | .BoolV b, v, w', B, hB, hw, hr, h => by
-    cases hr with
-    | prim hp =>
-      cases v <;> first
-        | (simp [IsPrim] at hp; done)
-        | (simp [trV] at h; done)
-        | (simp only [trV, SmtValue.Boolean.injEq] at h; subst h; exact .prim rfl)
-    | adt _ _ =>
-      have hh := congrArg __smtx_apply_head_value h
-      simp only [trV] at hh
-      split at hh <;> simp [trVs_eq, head_applyVs, __smtx_apply_head_value] at hh
-    | tuple _ =>
-      have hh := congrArg __smtx_apply_head_value h
-      simp only [trV] at hh
-      split at hh <;> simp [trVs_eq, head_applyVs, __smtx_apply_head_value] at hh
-    | code _ _ => simp [trV] at h
-    | prop _ _ _ _ => simp [trV] at h
-    | set _ _ => simp [trV] at h
-    | map _ _ _ _ => simp [trV] at h
+`symField` has the lowering `w`, whichever codes the dispatchers accept. -/
+theorem vk_of_trV (hD : DataOk D) (hKs : AnyFields K) {N : List Id}
+    (hN : N.all (symData D N) = true) :
+    ∀ (w v w' : Value) (B : Ty), symField N B = true → HasV D w B → VK K C .any v w' CT →
+      trV D w' = trV D w → VK K C .any v w CT'
+  | .IntV i, v, w', B, hB, hw, hr, h => any_prim_codes rfl (any_of_trV (.inl ⟨i, rfl⟩) hr h ▸ hr)
+  | .BoolV b, v, w', B, hB, hw, hr, h => any_prim_codes rfl (any_of_trV (.inr ⟨b, rfl⟩) hr h ▸ hr)
   | .ADTV c tps vs, v, w', B, hB, hw, hr, h => by
     cases B <;> try simp [HasV] at hw
     next s args =>
@@ -242,21 +312,25 @@ theorem vr_of_trV (hD : DataOk D) {N : List Id} (hN : N.all (symData D N) = true
     have hfs := List.all_eq_true.mp (List.all_eq_true.mp hp.2 _ (List.mem_of_getElem? (findCtor_spec hc).2))
     have h' := h
     conv at h' => rhs; simp only [trV, hc, trVs_eq]
-    obtain ⟨c0, tps0, tps', us, vs', rfl, rfl, hK, hs, hm⟩ := trV_eq_ctor hD hdm hp.1 hc hr h'
-    refine .adt hK (vrs_of_trV hD hN vs us vs' (fs.map Prod.snd) (fun T hT => ?_) hvs hs hm)
+    obtain ⟨tps', vs', rfl, hm⟩ := trV_eq_ctor hD hdm hp.1 hc h'
+    obtain ⟨c0, tps0, us, rfl, hK, hs⟩ := any_adt_fields hKs hr
+    refine vk_any.mpr (.adt hK (vks_of_trV hD hKs hN vs us vs' (fs.map Prod.snd) (fun T hT => ?_) hvs hs hm))
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hT
     exact hfs f hf
   | .UnitV, _, _, B, hB, hw, _, _ | .CharV _, _, _, B, hB, hw, _, _ | .RealV _ _, _, _, B, hB, hw, _, _
   | .StringV _, _, _, B, hB, hw, _, _ | .BVV _ _ _, _, _, B, hB, hw, _, _
   | .FPV _ _ _, _, _, B, hB, hw, _, _ | .RoundingModeV _, _, _, B, hB, hw, _, _
+  | .GenericV _ _, _, _, B, hB, hw, _, _
   | .TupleV _, _, _, B, hB, hw, _, _ | .SetV _ _, _, _, B, hB, hw, _, _
   | .BagV _ _, _, _, B, hB, hw, _, _ | .MapV _ _ _ _, _, _, B, hB, hw, _, _
   | .ClosureV _ _ _, _, _, B, hB, hw, _, _ | .PropV _ _, _, _, B, hB, hw, _, _ => by
     cases B <;> first | (simp [symField] at hB; done) | simp [HasV] at hw
-/-- `vr_of_trV` of lists. -/
-theorem vrs_of_trV (hD : DataOk D) {N : List Id} (hN : N.all (symData D N) = true) :
+/-- `vk_of_trV` of lists. -/
+theorem vks_of_trV (hD : DataOk D) (hKs : AnyFields K) {N : List Id}
+    (hN : N.all (symData D N) = true) :
     ∀ (ws vs ws' : List Value) (Bs : List Ty), (∀ B ∈ Bs, symField N B = true) → HasVs D ws Bs →
-      VRs K C vs ws' → ws'.map (trV D) = ws.map (trV D) → VRs K C vs ws
+      AnyRs K C (fun k v v' => VK K C k v v' CT) vs ws' → ws'.map (trV D) = ws.map (trV D) →
+      AnyRs K C (fun k v v' => VK K C k v v' CT') vs ws
   | [], _, _, _, _, _, hr, h => by
     cases hr with
     | nil => exact .nil
@@ -267,8 +341,8 @@ theorem vrs_of_trV (hD : DataOk D) {N : List Id} (hN : N.all (symData D N) = tru
     | cons h1 h2 =>
       simp only [HasVs] at hw
       simp only [List.map_cons, List.cons.injEq] at h
-      exact .cons (vr_of_trV hD hN w _ _ B (hB _ (by simp)) hw.1 h1 h.1)
-        (vrs_of_trV hD hN ws _ _ Bs (fun T hT => hB T (by simp [hT])) hw.2 h2 h.2)
+      exact .cons (vk_any.mp (vk_of_trV hD hKs hN w _ _ B (hB _ (by simp)) hw.1 (vk_any.mpr h1) h.1))
+        (vks_of_trV hD hKs hN ws _ _ Bs (fun T hT => hB T (by simp [hT])) hw.2 h2 h.2)
   | _ :: _, _, _, [], _, hw, _, _ => by simp [HasVs] at hw
 end
 
@@ -296,113 +370,382 @@ theorem noRealTys_sound : ∀ {Ts : List Ty}, noRealTys Ts = true → NoReals Ts
 end
 
 omit [FunTyping] in
-/-- A primitive value is lowered to itself. -/
-theorem vr_prim {v w : Value} (hp : IsPrim v = true) (h : VR K C v w) : w = v := by
-  cases h <;> first | rfl | simp [IsPrim] at hp
+theorem scalK_eq {k : LK} (hk : scalK k = true) {v w : Value} (hp : IsPrim v = true)
+    (h : VK K C k v w CT) : w = v := by
+  unfold scalK at hk
+  rcases Bool.or_eq_true_iff.mp hk with hk | hk
+  · exact vk_primLike_eq hk h
+  · split at hk
+    · exact any_prim h hp
+    · cases hk
 
-mutual
-/-- The lowering of a value of the type `T` of the input is a value of the type `B` that `collTy`
-relates to it. -/
-theorem hasV_of_vr {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
-    ∀ {T B : Ty} {v w : Value}, collTy T B = true → FragTy D B →
-      O.has_type P (.Env [] []) v T = true → VR K C v w → HasV D w B
-  | .RefinementType _ T _, B, v, w, hc, hB, h, hr => by
+omit [FunTyping] in
+theorem scalK_refl {k : LK} (hk : scalK k = true) {v w : Value} (hp : IsPrim v = true)
+    (h : VK K C k v w CT) : VK K C k v v CT' := by
+  cases scalK_eq hk hp h
+  cases k <;> first
+    | exact h
+    | exact any_prim_codes hp h
+    | simp [scalK, LK.primLike] at hk
+
+/-- A kind of primitive values that has one of the values of a type has each of them. -/
+theorem scalK_type {k : LK} (hk : scalK k = true) {B : Ty} {x y : Value} (hx : IsPrim x = true)
+    (hy : IsPrim y = true) (hxB : HasV D x B) (hyB : HasV D y B) (h : VK K C k x x CT) :
+    VK K C k y y CT := by
+  cases k <;> simp only [scalK, LK.primLike, Bool.or_false, Bool.false_or, Bool.false_eq_true] at hk
+  case any => exact vk_any.mpr (.prim hy)
+  case prim => exact ⟨hy, rfl⟩
+  all_goals
+    simp only [VK] at h
+    first
+      | obtain ⟨⟨_, rfl⟩, -⟩ := h
+      | obtain ⟨⟨_, _, rfl⟩, -⟩ := h
+    cases B <;> simp only [HasV] at hxB
+    cases y <;> simp_all [HasV, VK]
+
+/-- A value of a scalar type of the input is one of that of the query. -/
+theorem hasV_of_scal {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+    ∀ {T B : Ty} {v : Value}, scalTy T B = true → FragTy D B →
+      O.has_type P (.Env [] []) v T = true → HasV D v B ∧ IsPrim v = true
+  | .RefinementType _ T _, B, v, hc, hB, h => by
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
-    simp only [collTy] at hc
-    exact hasV_of_vr hO hTW hc hB h.1 hr
-  | .IntegerType, B, v, w, hc, hB, h, hr => by
-    cases B <;> simp only [collTy, Bool.false_eq_true] at hc
+    simp only [scalTy] at hc
+    exact hasV_of_scal hO hTW hc hB h.1
+  | .IntegerType, B, v, hc, hB, h => by
+    cases B <;> simp only [scalTy, Bool.false_eq_true] at hc
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v <;> simp at h
-    rw [vr_prim rfl hr]; simp [HasV]
-  | .BooleanType, B, v, w, hc, hB, h, hr => by
-    cases B <;> simp only [collTy, Bool.false_eq_true] at hc
+    simp [HasV, IsPrim]
+  | .BooleanType, B, v, hc, hB, h => by
+    cases B <;> simp only [scalTy, Bool.false_eq_true] at hc
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v <;> simp at h
-    rw [vr_prim rfl hr]; simp [HasV]
-  | .StringType, B, v, w, hc, hB, h, hr => by
-    cases B <;> simp only [collTy, Bool.false_eq_true] at hc
+    simp [HasV, IsPrim]
+  | .StringType, B, v, hc, hB, h => by
+    cases B <;> simp only [scalTy, Bool.false_eq_true] at hc
     have hv := (str_has_type_iff (D := D) hO).mp h
-    have hp : IsPrim v = true := by cases v <;> first | rfl | simp [HasV] at hv
-    rw [vr_prim hp hr]; exact hv
-  | .RealType, B, v, w, hc, hB, h, hr => by
-    cases B <;> simp only [collTy, Bool.false_eq_true] at hc
+    exact ⟨hv, by cases v <;> first | rfl | simp [HasV] at hv⟩
+  | .RealType, B, v, hc, hB, h => by
+    cases B <;> simp only [scalTy, Bool.false_eq_true] at hc
     have hv := (real_has_type_iff (D := D) hO).mp h
-    have hp : IsPrim v = true := by cases v <;> first | rfl | simp [HasV] at hv
-    rw [vr_prim hp hr]; exact hv
-  | .BVType s n, B, v, w, hc, hB, h, hr => by
-    cases B <;> simp only [collTy, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at hc
+    exact ⟨hv, by cases v <;> first | rfl | simp [HasV] at hv⟩
+  | .BVType s n, B, v, hc, hB, h => by
+    cases B <;> simp only [scalTy, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at hc
     obtain ⟨rfl, rfl⟩ := hc
     have hv := hasV_bv_of_has_type hO hB h
-    have hp : IsPrim v = true := by obtain ⟨x, rfl, -⟩ := hasV_bv hv; rfl
-    rw [vr_prim hp hr]; exact hv
-  | .SetType T, B, v, w, hc, hB, h, hr => by
-    cases B <;> simp only [collTy, Bool.false_eq_true, Bool.and_eq_true] at hc
-    obtain ⟨he, hc⟩ := hc
+    exact ⟨hv, by obtain ⟨x, rfl, -⟩ := hasV_bv hv; rfl⟩
+  | .SetType _, _, _, hc, _, _ | .MapType _ _, _, _, hc, _, _ | .TupleType _, _, _, hc, _, _
+  | .UnitType, _, _, hc, _, _ | .CharType, _, _, hc, _, _ | .FPType _ _, _, _, hc, _, _
+  | .RoundingModeType, _, _, hc, _, _ | .TypeParameter _, _, _, hc, _, _
+  | .BagType _, _, _, hc, _, _ | .ADTType _ _, _, _, hc, _, _
+  | .FunctionType _ _, _, _, hc, _, _ | .PropType, _, _, hc, _, _
+  | .PiType _ _, _, _, hc, _, _ | .SigmaType _ _, _, _, hc, _, _ => by
+    simp [scalTy] at hc
+
+/-- Integers and Booleans of the same SMT value are the same, and so are their keys. -/
+theorem symKey_inj {a : LK} {A : Ty} (h : symKey a A = true) {x y : Value} (hx : HasV D x A)
+    (hy : ∃ x0, VK K C a x0 y CT) (e : trV D x = trV D y) : x = y := by
+  obtain ⟨x0, hy⟩ := hy
+  unfold symKey at h
+  split at h
+  · obtain ⟨⟨i, rfl⟩, rfl⟩ := hy
+    cases x <;> simp_all [HasV, trV]
+  · obtain ⟨⟨i, rfl⟩, rfl⟩ := hy
+    cases x <;> simp_all [HasV, trV]
+  · cases h
+
+omit [FunTyping] in
+/-- The lookups by SMT values of a key find what those by values find, where the SMT values tell the
+keys of the entries from it. -/
+theorem getE_mget {d k : Value} : ∀ {es : List MapEntry},
+    (∀ a ∈ entryKeys es, trV D k = trV D a → k = a) → (∀ a ∈ entryKeys es, IsPrim a = true) →
+      getE D d k es = mget es d k
+  | [], _, _ => rfl
+  | .MapEntry a b :: es, h, hp => by
+    by_cases hk : trV D a = trV D k
+    · cases h a (by simp [map_keys]) hk.symm
+      simp [getE, entKey, entVal, mget, keyCls, entryKey, clsVal, entryVal]
+    · have hne : canonD a ≠ canonD k := fun hc => hk (by
+        rw [canonD_prim_eq (hp a (by simp [map_keys])) hc])
+      simp only [getE, entKey, hk, ite_false]
+      rw [getE_mget (fun a h' => h a (by simp [map_keys, h'])) fun a h' => hp a (by simp [map_keys, h'])]
+      simp [mget, keyCls, entryKey, hne]
+
+omit [FunTyping] in
+theorem mget_off {es : List MapEntry} {d k : Value} (hk : IsPrim k = true) (h : k ∉ entryKeys es) :
+    mget es d k = d := by
+  rcases mget_mem es d k with h' | ⟨b, hm, hc⟩
+  · exact h'
+  · cases canonD_prim_eq hk hc.symm
+    exact absurd (by rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, hm, rfl⟩) h
+
+omit [FunTyping] in
+/-- Maps of scalars that are related by their lookups find the same value at each scalar. -/
+theorem lookRel_mget {a b : LK} (ha : scalK a = true) (hb : scalK b = true) {xs es : List MapEntry}
+    {d d' : Value} (hpx : ∀ x, IsPrim (mget xs d x) = true) (hpd : IsPrim d = true)
+    (h : LookRel (fun x x' => VK K C a x x' CT) (fun x x' => VK K C b x x' CT) xs d es d')
+    (hka : ∀ x ∈ entryKeys es, ∀ x0, VK K C a x0 x CT → x0 = x) {k : Value} (hk : IsPrim k = true) :
+    mget es d' k = mget xs d k := by
+  obtain ⟨h1, h2, h3, -⟩ := h
+  cases scalK_eq hb hpd h1
+  by_cases hm : k ∈ entryKeys es
+  · obtain ⟨a0, -, hr, hw⟩ := h3 k hm
+    cases hka k hm a0 hr
+    exact scalK_eq hb (hpx _) hw
+  · rw [mget_off hk hm]
+    by_cases hx : k ∈ entryKeys xs
+    · by_cases hc : canonD (mget xs d k) = canonD d
+      · exact canonD_prim_eq (hpx _) hc
+      · obtain ⟨a', hr, hw⟩ := h2 k hx hc
+        cases scalK_eq ha hk hr
+        rw [mget_off hk hm] at hw
+        exact scalK_eq hb (hpx _) hw
+    · rw [mget_off hk hx]
+
+omit [FunTyping] in
+/-- The type of the elements of a set is told by its SMT value. -/
+theorem trT_of_set {A B : Ty} {xs ys : List Value} (h : trV D (.SetV A xs) = trV D (.SetV B ys)) :
+    trT D (erase A) = trT D (erase B) := by
+  simp only [trV, Smtm.SmtValue.Set.injEq] at h
+  have hl := congrArg Smtm.smt_map_default_leaf h
+  rw [setOf_leaf, setOf_leaf, Smtm.SmtMap.default.injEq] at hl
+  exact hl.1
+
+/-- The components of tuples of the same SMT value are of the same SMT values. -/
+theorem trVl_of_tuple {vs ws : List Value} {v : SmtValue} (hv : v ≠ .NotValue)
+    (h1 : trV D (.TupleV vs) = v) (h2 : trV D (.TupleV ws) = v) :
+    vs.map (trV D) = ws.map (trV D) := by
+  subst h1
+  cases hf : findTuple D ((trVl D vs).map __smtx_typeof_value) with
+  | none => simp [trV, hf] at hv
+  | some d =>
+    cases hf' : findTuple D ((trVl D ws).map __smtx_typeof_value) with
+    | none =>
+      have := h2.symm
+      simp only [trV, hf'] at this
+      simp [trV, hf] at hv
+      simp only [hf] at this
+      exact absurd this hv
+    | some d' =>
+      simp only [trV, hf, hf', trVs_eq] at h2
+      exact (applyVs_ctor_inj _ _ h2).symm
+
+omit [FunTyping] in
+theorem vks_replicate_any {vs ws : List Value} (h : AnyRs K C (fun k v v' => VK K C k v v' CT) vs ws) :
+    VKs K C (List.replicate vs.length .any) vs ws CT := by
+  induction h using AnyRs.rec (motive_1 := fun _ _ _ => True) with
+  | nil => trivial
+  | cons h hs _ ih => exact ⟨vk_any.mpr h, ih⟩
+  | _ => trivial
+
+omit [FunTyping] in
+theorem anyRs_of_vks : ∀ {vs ws : List Value} {n : Nat},
+    VKs K C (List.replicate n .any) vs ws CT → AnyRs K C (fun k v v' => VK K C k v v' CT) vs ws
+  | [], [], 0, _ => .nil
+  | _ :: _, _ :: _, _ + 1, h => .cons (vk_any.mp h.1) (anyRs_of_vks h.2)
+  | [], _, _ + 1, h | _ :: _, [], _ + 1, h | _ :: _, _, 0, h | [], _ :: _, 0, h => by simp [VKs, List.replicate] at h
+
+mutual
+/-- A value of the type `T` of the input of a lowering `w'` has a lowering of the SMT value of `w'`
+that is a value of the type `B` that `collTy` relates to `T`, where a value of `B` has that SMT
+value. -/
+theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (hD : DataOk D) :
+    ∀ {T B : Ty} {k : LK} {v w' w : Value}, collTy k T B = true → HasV D w B → FragTy D B →
+      O.has_type P (.Env [] []) v T = true → VK K C k v w' CT → trV D w' = trV D w →
+      ∃ w'', VK K C k v w'' CT' ∧ HasV D w'' B ∧ trV D w'' = trV D w
+  | .RefinementType _ T _, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    simp only [Bool.and_eq_true] at h
+    exact hasV_of_vk hO hTW hD (by simpa only [collTy] using hc) hw hB h.1 hr he
+  | .SetType T, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+    unfold collTy at hc
+    split at hc <;> try first
+      | contradiction
+      | (simp [scalTy] at hc; done)
+    next heq =>
+    cases heq
+    rename_i A0 e B
+    rw [Bool.and_eq_true] at hc
+    obtain ⟨hk, hT⟩ := hc
     simp only [FragTy] at hB
-    obtain ⟨b, xs, rfl, hb, hxs, -⟩ := (Inox.Lowered.has_type_set hO hTW).mp h
-    rw [show env_types (.Env [] []) = [] from rfl, Inox.Joined.resolve_nil hO, tyBeq_eq _ _ he] at hb
-    cases hr with
-    | prim hp => simp [IsPrim] at hp
-    | set hA hp =>
-      exact hasV_set_of' (hA.symm.trans hb) hB.1 hB.2 fun x hx =>
-        hasV_of_vr hO hTW hc hB.1 (hxs x hx) (.prim (hp x hx))
-  | .MapType T U, B, v, w, hc, hB, h, hr => by
-    cases B <;> simp only [collTy, Bool.false_eq_true, Bool.and_eq_true] at hc
-    obtain ⟨⟨⟨he, he'⟩, hc⟩, hc'⟩ := hc
+    obtain ⟨b, xs, rfl, -, hxs, -⟩ := (Inox.Lowered.has_type_set hO hTW).mp h
+    cases w' <;> simp only [VK] at hr
+    rename_i b' ys
+    have hx := fun x hx => hasV_of_scal (D := D) hO hTW hT hB.1 (hxs x hx)
+    have hm : ∀ x, x ∈ ys ↔ x ∈ xs := fun x => by
+      constructor
+      · intro hy
+        obtain ⟨x0, h0, hr'⟩ := hr.2 x hy
+        cases scalK_eq hk (hx _ h0).2 hr'; exact h0
+      · intro hx'
+        obtain ⟨x0, h0, hr'⟩ := hr.1 x hx'
+        cases scalK_eq hk (hx _ hx').2 hr'; exact h0
+    refine ⟨.SetV B xs, ⟨fun x hx' => ⟨x, hx', ?_⟩, fun x hx' => ⟨x, hx', ?_⟩⟩,
+      hasV_set_of hB.1 hB.2 fun x h => (hx x h).1, ?_⟩
+    · obtain ⟨x0, -, hr'⟩ := hr.1 x hx'
+      exact scalK_refl hk (hx _ hx').2 hr'
+    · obtain ⟨x0, -, hr'⟩ := hr.1 x hx'
+      exact scalK_refl hk (hx _ hx').2 hr'
+    · obtain ⟨b1, zs, rfl, hb1, -, -⟩ := hasV_set hw
+      have ht : trT D (erase b') = trT D (erase B) := by
+        rw [trT_of_set he, hb1, erase_frag hB.1]
+      rw [← he]
+      refine ((trV_set_eq hD hB.1 (fun x h => (hx x h).1)
+        fun x h => (hx x ((hm x).mp h)).1).mpr fun u => ?_).trans ?_
+      · simp only [List.mem_map, hm]
+      · simp only [trV, ht]
+  | .MapType T U, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+    unfold collTy at hc
+    split at hc <;> try first
+      | contradiction
+      | (simp [scalTy] at hc; done)
+    next heq =>
+    cases heq
+    rename_i A0 B0 a b A B
+    simp only [Bool.and_eq_true] at hc
+    obtain ⟨⟨⟨ha, hb⟩, hT⟩, hU⟩ := hc
     simp only [FragTy] at hB
-    obtain ⟨kt, vt, es, d, rfl, hk, hv, hd, hes, -⟩ := (Inox.Lowered.has_type_map hO hTW).mp h
-    rw [show env_types (.Env [] []) = [] from rfl, Inox.Joined.resolve_nil hO] at hk hv
-    rw [tyBeq_eq _ _ he] at hk
-    rw [tyBeq_eq _ _ he'] at hv
-    cases hr with
-    | prim hp => simp [IsPrim] at hp
-    | map hA hA' hp hpd =>
-      refine hasV_map_of' (hA.symm.trans hk) (hA'.symm.trans hv) hB.1 hB.2.1 hB.2.2.1 hB.2.2.2.1
-        hB.2.2.2.2 (hasV_of_vr hO hTW hc' hB.2.1 hd (.prim hpd)) fun e hm => ?_
-      cases e with
-      | MapEntry a b =>
-        exact ⟨hasV_of_vr hO hTW hc hB.1 (hes a b hm).1 (.prim (hp a b hm).1),
-          hasV_of_vr hO hTW hc' hB.2.1 (hes a b hm).2 (.prim (hp a b hm).2)⟩
-  | .TupleType Ts, B, v, w, hc, hB, h, hr => by
-    cases B <;> simp only [collTy, Bool.false_eq_true] at hc
-    have hB' := hB
-    simp only [FragTy] at hB'
+    obtain ⟨kt, vt, xs, d, rfl, -, -, hd, hxs, -⟩ := (Inox.Lowered.has_type_map hO hTW).mp h
+    obtain ⟨A1, B1, es, dw, rfl, hA1, hB1, -, -, -, hdw, hes⟩ := hasV_map hw
+    cases w' <;> simp only [VK] at hr
+    rename_i a2 b2 ys d'
+    have hsa : scalK a = true := by
+      unfold symKey at ha; split at ha <;> first | rfl | cases ha
+    have hdv := hasV_of_scal (D := D) hO hTW hU hB.2.1 hd
+    have hkv : ∀ x y, MapEntry.MapEntry x y ∈ xs → (HasV D x A ∧ IsPrim x = true) ∧
+        (HasV D y B ∧ IsPrim y = true) := fun x y hm =>
+      ⟨hasV_of_scal (D := D) hO hTW hT hB.1 (hxs x y hm).1,
+        hasV_of_scal (D := D) hO hTW hU hB.2.1 (hxs x y hm).2⟩
+    have hpx : ∀ x, IsPrim (mget xs d x) = true := fun x => by
+      rcases mget_mem xs d x with h | ⟨y, hm, -⟩
+      · rw [h]; exact hdv.2
+      · exact (hkv _ _ hm).2.2
+    -- keys of the kind of the map are what they are lowered to
+    have hself : ∀ x x', VK K C a x x' CT → x = x' ∧ IsPrim x' = true ∧ VK K C a x' x' CT :=
+      fun x x' hr => by
+        unfold symKey at ha
+        split at ha
+        · obtain ⟨⟨i, rfl⟩, rfl⟩ := hr; exact ⟨rfl, rfl, ⟨_, rfl⟩, rfl⟩
+        · obtain ⟨⟨i, rfl⟩, rfl⟩ := hr; exact ⟨rfl, rfl, ⟨_, rfl⟩, rfl⟩
+        · cases ha
+    have hkA : ∀ x, HasV D x A → IsPrim x = true ∧ ∀ CT, VK K C a x x CT := fun x hx => by
+      unfold symKey at ha
+      split at ha
+      · cases x <;> simp [HasV] at hx; exact ⟨rfl, fun _ => ⟨⟨_, rfl⟩, rfl⟩⟩
+      · cases x <;> simp [HasV] at hx; exact ⟨rfl, fun _ => ⟨⟨_, rfl⟩, rfl⟩⟩
+      · cases ha
+    have hbb : ∀ y, IsPrim y = true → HasV D y B → VK K C b y y CT' := fun y hp hy => by
+      exact scalK_type hb hdv.2 hp hdv.1 hy (scalK_refl hb hdv.2 hr.1)
+    have hys : ∀ x ∈ entryKeys ys, ∃ x0, VK K C a x0 x CT := fun x hx => by
+      obtain ⟨x0, -, h, -⟩ := hr.2.2.1 x hx; exact ⟨x0, h⟩
+    have hlk : ∀ x, HasV D x A → getE D d' x ys = getE D d x xs := fun x hx => by
+      rw [getE_mget (fun y hy e => symKey_inj (K := K) (C := C) (CT := CT) ha hx (hys y hy) e)
+          fun y hy => let ⟨_, h⟩ := hys y hy; (hself _ _ h).2.1,
+        getE_mget (fun y hy e => by
+          obtain ⟨z, hz⟩ := entryKeys_mem hy
+          exact symKey_inj (K := K) (C := C) (CT := CT) ha hx ⟨y, (hkA y (hkv _ _ hz).1.1).2 _⟩ e)
+          fun y hy => by obtain ⟨z, hz⟩ := entryKeys_mem hy; exact (hkv _ _ hz).1.2]
+      exact lookRel_mget hsa hb hpx hdv.2 hr (fun y _ y0 h => (hself _ _ h).1) (hkA x hx).1
+    have hE : ∀ e ∈ xs, HasV D (entKey e) A ∧ HasV D (entVal e) B := fun e hm => by
+      obtain ⟨x, y⟩ := e; exact ⟨(hkv x y hm).1.1, (hkv x y hm).2.1⟩
+    have hdd := scalK_eq hb hdv.2 hr.1
+    refine ⟨.MapV A B xs d, ⟨hbb d hdv.2 hdv.1, fun x hx _ => ?_, fun x hx => ?_, fun x y hm => ?_⟩,
+      hasV_map_of hB.1 hB.2.1 hB.2.2.1 hB.2.2.2.1 hB.2.2.2.2 hdv.1 hE, ?_⟩
+    · obtain ⟨z, hz⟩ := entryKeys_mem hx
+      refine ⟨x, (hkA x (hkv _ _ hz).1.1).2 _, ?_⟩
+      rcases mget_mem xs d x with h | ⟨y, hm, -⟩
+      · rw [h]; exact hbb d hdv.2 hdv.1
+      · exact hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1
+    · obtain ⟨z, hz⟩ := entryKeys_mem hx
+      refine ⟨x, .prim (hkv _ _ hz).1.2, (hkA x (hkv _ _ hz).1.1).2 _, ?_⟩
+      rcases mget_mem xs d x with h | ⟨y, hm, -⟩
+      · rw [h]; exact hbb d hdv.2 hdv.1
+      · exact hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1
+    · exact ⟨y, hbb _ (hkv _ _ hm).2.2 (hkv _ _ hm).2.1⟩
+    · rw [trV_map_retag (A := A) (B := B) es dw hA1 hB.1]
+      have he' := he
+      simp only [trV, Smtm.SmtValue.Map.injEq] at he'
+      have hl := congrArg Smtm.smt_map_default_leaf he'
+      rw [mapOf_leaf, mapOf_leaf, Smtm.SmtMap.default.injEq] at hl
+      have hget : ∀ a, trV D (getE D d' a ys) = trV D (getE D dw a es) := fun a => by
+        rw [trV_getE, trV_getE, ← mapOf_lookup_any, ← mapOf_lookup_any, he']
+      refine (trV_map_eq hD hB.1 hB.2.2.1 hdv.1 hdw hE hes).mpr
+        ⟨by rw [← hdd]; exact hl.2, fun e hm => ?_⟩
+      have hk : HasV D (entKey e) A := by
+        rcases List.mem_append.mp hm with h | h
+        · exact (hE e h).1
+        · exact (hes e h).1
+      rw [← hlk _ hk]; exact hget _
+  | .TupleType Ts, B, k, v, w', w, hc, hw, hB, h, hr, he => by
     obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_tuple hO hTW).mp h
-    cases hr with
-    | prim hp => simp [IsPrim] at hp
-    | tuple hs =>
-      simp only [HasV]
-      exact ⟨hB, hasVs_of_vrs hO hTW hc hB'.1 hvs hs⟩
-  | .UnitType, B, _, _, hc, _, _, _ | .CharType, B, _, _, hc, _, _, _ | .FPType _ _, B, _, _, hc, _, _, _
-  | .RoundingModeType, B, _, _, hc, _, _, _ | .TypeParameter _, B, _, _, hc, _, _, _
-  | .BagType _, B, _, _, hc, _, _, _ | .ADTType _ _, B, _, _, hc, _, _, _
-  | .FunctionType _ _, B, _, _, hc, _, _, _ | .PropType, B, _, _, hc, _, _, _
-  | .PiType _ _, B, _, _, hc, _, _, _ | .SigmaType _ _, B, _, _, hc, _, _, _ => by
-    cases B <;> simp [collTy] at hc
-/-- `hasV_of_vr` of lists. -/
-theorem hasVs_of_vrs {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
-    ∀ {Ts Bs : List Ty} {vs ws : List Value}, collTys Ts Bs = true → FragTys D Bs →
-      List.Forall₂ (fun v T => O.has_type P (.Env [] []) v T = true) vs Ts → VRs K C vs ws →
-      HasVs D ws Bs
-  | [], [], _, _, _, _, .nil, hr => by cases hr; simp [HasVs]
-  | T :: Ts, B :: Bs, _ :: _, _, hc, hB, .cons h hs, hr => by
-    cases hr with
-    | cons h1 h2 =>
-      simp only [collTys, Bool.and_eq_true] at hc
-      simp only [FragTys] at hB
-      simp only [HasVs]
-      exact ⟨hasV_of_vr hO hTW hc.1 hB.1 h h1, hasVs_of_vrs hO hTW hc.2 hB.2 hs h2⟩
-  | [], _ :: _, _, _, hc, _, _, _ | _ :: _, [], _, _, hc, _, _, _ => by simp [collTys] at hc
+    unfold collTy at hc
+    split at hc <;> try first
+      | contradiction
+      | (simp [scalTy] at hc)
+    · next heq =>
+      cases heq
+      rename_i Bs
+      obtain ⟨ws', rfl, hrs⟩ := any_tuple_inv hr
+      obtain ⟨ws, rfl, hws⟩ := hasV_tuple hw
+      have hl : vs.length = Ts.length := hvs.length_eq
+      rw [← hl] at hc
+      obtain ⟨us, h1, h2, h3⟩ := hasVs_of_vks hO hTW hD hc hws (by simp only [FragTy] at hB; exact hB.1)
+        hvs (vks_replicate_any hrs) (trVl_of_tuple (trV_ne hD hw) he rfl)
+      exact ⟨.TupleV us, vk_any.mpr (.tuple (anyRs_of_vks h1)), hasV_tuple_of hB h2, trV_tuple_congr h3⟩
+    · next heq =>
+      cases heq
+      rename_i Bs
+      obtain ⟨ws', rfl, hrs⟩ := vk_tuple_inv hr
+      obtain ⟨ws, rfl, hws⟩ := hasV_tuple hw
+      obtain ⟨us, h1, h2, h3⟩ := hasVs_of_vks hO hTW hD hc hws (by simp only [FragTy] at hB; exact hB.1)
+        hvs hrs (trVl_of_tuple (trV_ne hD hw) he rfl)
+      exact ⟨.TupleV us, h1, hasV_tuple_of hB h2, trV_tuple_congr h3⟩
+  | .IntegerType, B, k, v, w', w, hc, hw, hB, h, hr, he | .BooleanType, B, k, v, w', w, hc, hw, hB, h, hr, he
+  | .StringType, B, k, v, w', w, hc, hw, hB, h, hr, he | .RealType, B, k, v, w', w, hc, hw, hB, h, hr, he
+  | .BVType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
+  | .UnitType, B, k, v, w', w, hc, hw, hB, h, hr, he | .CharType, B, k, v, w', w, hc, hw, hB, h, hr, he
+  | .FPType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
+  | .RoundingModeType, B, k, v, w', w, hc, hw, hB, h, hr, he
+  | .TypeParameter _, B, k, v, w', w, hc, hw, hB, h, hr, he
+  | .BagType _, B, k, v, w', w, hc, hw, hB, h, hr, he | .ADTType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
+  | .FunctionType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
+  | .PropType, B, k, v, w', w, hc, hw, hB, h, hr, he | .PiType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he
+  | .SigmaType _ _, B, k, v, w', w, hc, hw, hB, h, hr, he => by
+    simp only [collTy, Bool.and_eq_true] at hc
+    obtain ⟨hv, hp⟩ := hasV_of_scal hO hTW hc.2 hB h
+    cases scalK_eq hc.1 hp hr
+    exact ⟨_, scalK_refl hc.1 hp hr, hv, he⟩
+/-- `hasV_of_vk` of lists. -/
+theorem hasVs_of_vks {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    (hD : DataOk D) : ∀ {Ts Bs : List Ty} {ks : List LK} {vs ws' ws : List Value},
+      collTys ks Ts Bs = true → List.Forall₂ (HasV D) ws Bs → FragTys D Bs →
+      List.Forall₂ (fun v T => O.has_type P (.Env [] []) v T = true) vs Ts → VKs K C ks vs ws' CT →
+      ws'.map (trV D) = ws.map (trV D) →
+      ∃ us, VKs K C ks vs us CT' ∧ List.Forall₂ (HasV D) us Bs ∧ us.map (trV D) = ws.map (trV D)
+  | [], [], [], _, _, _, _, .nil, _, .nil, _, _ => ⟨[], trivial, .nil, rfl⟩
+  | T :: Ts, B :: Bs, k :: ks, _ :: _, _ :: _, _, hc, .cons hw hws, hB, .cons h hs, hr, he => by
+    simp only [collTys, Bool.and_eq_true] at hc
+    simp only [FragTys] at hB
+    simp only [VKs] at hr
+    simp only [List.map_cons, List.cons.injEq] at he
+    obtain ⟨u, h1, h2, h3⟩ := hasV_of_vk hO hTW hD hc.1 hw hB.1 h hr.1 he.1
+    obtain ⟨us, g1, g2, g3⟩ := hasVs_of_vks hO hTW hD hc.2 hws hB.2 hs hr.2 he.2
+    exact ⟨u :: us, ⟨h1, g1⟩, .cons h2 g2, by simp [h3, g3]⟩
+  | _ :: _, _ :: _, _ :: _, _ :: _, [], _, _, _, _, _, hr, _ => by simp [VKs] at hr
+  | [], _ :: _, _, _, _, _, hc, _, _, _, _, _ | _ :: _, [], _, _, _, _, hc, _, _, _, _, _
+  | [], [], _ :: _, _, _, _, hc, _, _, _, _, _ | _ :: _, _ :: _, [], _, _, _, hc, _, _, _, _, _ => by
+    simp [collTys] at hc
 end
 
-variable {c : BuildSig} {O : Oracle} {CT : DCodes} {M : SmtModel}
+
+variable {c : BuildSig} {O : Oracle} {M : SmtModel}
 
 /-- The typings of `symRefs` hold, where the graph interprets the typing symbols by `typingGS`, that
 of each type `T` at the codes `CF T`. -/
 theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
     (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
+    (hKs : AnyFields c.names)
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :
@@ -434,9 +777,10 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
   swap
   · cases ht
   next hok =>
+  obtain ⟨k1, hsym, ht⟩ := Option.map_eq_some_iff.mp ht
   cases ht
   simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hok
-  obtain ⟨⟨⟨⟨⟨rfl, hprop⟩, hk⟩, hflat⟩, hsym⟩, hzt⟩ := hok
+  obtain ⟨⟨⟨rfl, hprop⟩, hflat⟩, hzt⟩ := hok
   have hsS := List.mem_of_find?_eq_some hs
   have hname : s.name = g := by simpa using List.find?_some hs
   have hBf : FragTy c.data B := by
@@ -468,19 +812,29 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
     show __smtx_model_eval_not _ = _
     rw [hev]; rfl
   | true =>
-    simp only [symTy, Bool.and_eq_true, Bool.not_eq_true'] at hsym
-    obtain ⟨hfn, hsym⟩ := hsym
-    obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGS_true hfn hb
-    have hk' : k' = k := by
-      refine like_eq ?_ hkk
-      revert hk; cases k <;> simp [kindLe, LK.eqB, LK.noFn]
-    subst hk'
-    have hr : VR c.names C v w' := vr_mono (hle T) (kindLe_sound (k' := .any) hk hT.2)
-    rcases Bool.or_eq_true_iff.mp hsym with hB' | hB'
-    · have hvw := vr_of_trV hS.data hN w v w' B hB' hw hr hv'
-      exact .inr ⟨[], trivial, v, w, he, hw, ⟨hT.1, hvw⟩, hvw⟩
-    · exact .inr ⟨[], trivial, v, w', he.trans hv'.symm, hasV_of_vr hO hTW hB' hBf hT.1 hr,
-        ⟨hT.1, hr⟩, hr⟩
+    unfold symKind at hsym
+    split at hsym
+    · cases hsym
+    next hfn =>
+    obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGS_true (Bool.not_eq_true _ ▸ hfn) hb
+    split at hsym
+    · next hk =>
+      rw [Bool.and_eq_true] at hk
+      cases hsym
+      have hr : VK c.names C .any v w' := kindLe_sound (k' := .any) (like_any hkk hk.2)
+        (vk_mono (hle T) (fun _ => by simpa only [codesAt_all] using hle T) hT.2)
+      exact .inr ⟨[], trivial, v, w, he, hw, ⟨hT.1, vk_of_trV hS.data hKs hN w v w' B hk.1 hw hr hv'⟩,
+        vk_of_trV hS.data hKs hN w v w' B hk.1 hw hr hv'⟩
+    · split at hsym
+      · next hk =>
+        rw [Bool.and_eq_true] at hk
+        cases hsym
+        cases like_eq hk.2 hkk
+        obtain ⟨w1, h1, h2, h3⟩ := hasV_of_vk (CT' := CT) hO hTW hS.data hk.1 hw hBf hT.1
+          (vk_mono (CT' := DCodes.all) (hle T)
+            (fun _ => by simpa only [codesAt_all] using hle T) hT.2) hv'
+        exact .inr ⟨[], trivial, v, w1, he.trans h3.symm, h2, ⟨hT.1, vk_allCodes h1⟩, h1⟩
+      · cases hsym
 
 end Sound
 

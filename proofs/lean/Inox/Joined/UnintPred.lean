@@ -25,27 +25,27 @@ open Inox.TypedTerms
 /-- The conditions of a value of a refinement whose predicate has a Boolean value by `kd`: that its
 negation holds. -/
 def predAlts (c : BuildSig) (kd : List TypeBinding → List CVar → Expr → Bool) (rec : Alts) : Alts :=
-  fun _ tenv ctx z T A => match T with
+  fun _ tenv ctx z k T A => match T with
   | .RefinementType y U p =>
-    let ctx' := ⟨y, .any, U, A, z⟩ :: ctx
+    let ctx' := ⟨y, k, U, A, z⟩ :: ctx
     if kd tenv ctx' p then match (c.pr tenv ctx' (.Not p)).head? with
-      | some t => (rec true tenv ctx z U A).map (· ++ [t])
+      | some t => (rec true tenv ctx z k U A).map (· ++ [t])
       | none => []
     else []
   | _ => []
 
 /-- `buildStep`, with `predAlts` where it has nothing. -/
 def buildStepU (c : BuildSig) (kd : List TypeBinding → List CVar → Expr → Bool) (rec : Alts) : Alts :=
-  fun full tenv ctx z T A => match buildStep c rec full tenv ctx z T A with
-  | [] => predAlts c kd rec full tenv ctx z T A
+  fun full tenv ctx z k T A => match buildStep c rec full tenv ctx z k T A with
+  | [] => predAlts c kd rec full tenv ctx z k T A
   | l => l
 
 /-- `build`, with the steps of `buildStepU`. -/
 def buildU (c : BuildSig) (kd : List TypeBinding → List CVar → Expr → Bool) : Nat → Alts
-  | 0 => fun _ _ _ _ _ _ => []
-  | n + 1 => fun full tenv ctx z T A =>
-    (if full then [] else symAlts c tenv z T A) ++
-      buildStepU c kd (buildU c kd n) full tenv ctx z T A
+  | 0 => fun _ _ _ _ _ _ _ => []
+  | n + 1 => fun full tenv ctx z k T A =>
+    (if full then [] else symAlts c tenv z k T A) ++
+      buildStepU c kd (buildU c kd n) full tenv ctx z k T A
 
 section Build
 variable [FunTyping] {c : BuildSig} {O : Oracle} {P : Program} {C : Codes} {CT : DCodes}
@@ -53,7 +53,7 @@ variable [FunTyping] {c : BuildSig} {O : Oracle} {P : Program} {C : Codes} {CT :
 
 /-- The predicates that `kd` accepts have a Boolean value, where the variables of the context have
 values of their types. -/
-def BoolsOk (D : List Data) (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def BoolsOk (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (M : SmtModel) (kd : List TypeBinding → List CVar → Expr → Bool) : Prop :=
   ∀ tenv ctx bs p, kd tenv ctx p = true → CtxOk D O P K C CT M tenv ctx bs →
     ∃ b, Evs O P (.Env tenv bs) p (.BoolV b)
@@ -63,7 +63,7 @@ theorem predAlts_ok (hO : O.Sound) (hTW : O.TypingWF P)
     (hpr : PredEvalOk c.data O P c.names C CT M c.pr) {kd : List TypeBinding → List CVar → Expr → Bool}
     (hkd : BoolsOk c.data O P c.names C CT M kd) {rec : Alts} (hrec : RecOk c.data O P c.names C CT M rec) :
     RecOk c.data O P c.names C CT M (predAlts c kd rec) := by
-  intro full tenv ctx bs z T A L hc hz hL
+  intro full tenv ctx bs z k T A L hc hz hL
   unfold predAlts at hL
   split at hL
   swap
@@ -73,18 +73,18 @@ theorem predAlts_ok (hO : O.Sound) (hTW : O.TypingWF P)
   split at hL
   swap
   · cases hL
-  next hk =>
+  next hkb =>
   split at hL
   swap
   · cases hL
   next t ht =>
   obtain ⟨L1, hL1, rfl⟩ := List.mem_map.mp hL
-  rcases hrec _ _ _ _ _ _ _ _ hc hz hL1 with ⟨g, hg, hgt⟩ | ⟨v, w, he, hf, hT, hr⟩
+  rcases hrec _ _ _ _ _ _ _ _ _ hc hz hL1 with ⟨g, hg, hgt⟩ | ⟨v, w, he, hf, hT, hr⟩
   · exact .inl ⟨g, List.mem_append_left _ hg, hgt⟩
   have hc' : CtxOk c.data O P c.names C CT M tenv
-      (⟨y, .any, U, A, z⟩ :: ctx) (.Binding y v :: bs) :=
-    ⟨rfl, ⟨w, he, hf rfl, ⟨hT, hr⟩, hr⟩, hc⟩
-  obtain ⟨b, m, hm⟩ := hkd _ _ _ _ hk hc'
+      (⟨y, k, U, A, z⟩ :: ctx) (.Binding y v :: bs) :=
+    ⟨rfl, ⟨w, he, (hf rfl).1, ⟨hT, hr⟩, (hf rfl).2⟩, hc⟩
+  obtain ⟨b, m, hm⟩ := hkd _ _ _ _ hkb hc'
   cases b with
   | true =>
     exact .inr ⟨v, w, he, fun _ => hf rfl,
@@ -103,7 +103,8 @@ theorem buildU_ok (hO : O.Sound)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {kd : List TypeBinding → List CVar → Expr → Bool}
-    (hkd : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M kd) {Pq : Program} {G : Graph}
+    (hkd : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M kd)
+    (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp) {Pq : Program} {G : Graph}
     {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
@@ -115,21 +116,22 @@ theorem buildU_ok (hO : O.Sound)
   have hstep : ∀ {rec}, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec →
       RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
         (buildStepU c kd rec) := by
-    intro rec hrec full tenv ctx bs z T A L hc hz hL
+    intro rec hrec full tenv ctx bs z k T A L hc hz hL
     unfold buildStepU at hL
     split at hL
-    · exact predAlts_ok hO hTW hpr hkd hrec _ _ _ _ _ _ _ _ hc hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hG hcalls hrec _ _ _ _ _ _ _ _ hc hz hL
+    · exact predAlts_ok hO hTW hpr hkd hrec _ _ _ _ _ _ _ _ _ hc hz hL
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hG hle hcalls hrec
+        _ _ _ _ _ _ _ _ _ hc hz hL
   intro n
   induction n with
   | zero =>
     have h0 : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
-        (buildU c kd 0) := fun _ _ _ _ _ _ _ _ _ _ h => by cases h
+        (buildU c kd 0) := fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h
     exact ⟨h0, hstep h0⟩
   | succ n ih =>
     have h1 : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
         (buildU c kd (n + 1)) := by
-      intro full tenv ctx bs z T A L hc hz hL0
+      intro full tenv ctx bs z k T A L hc hz hL0
       rcases List.mem_append.mp hL0 with hL | hL
       · split at hL
         · cases hL
@@ -137,7 +139,7 @@ theorem buildU_ok (hO : O.Sound)
           rw [Bool.not_eq_true] at hf
           subst hf
           exact symAlts_ok hO hTW hG hle hcalls hz hL
-      · exact ih.2 _ _ _ _ _ _ _ _ hc hz hL
+      · exact ih.2 _ _ _ _ _ _ _ _ _ hc hz hL
     exact ⟨h1, hstep h1⟩
 
 end Build
@@ -154,7 +156,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     {R : InputRead} {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
+    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -170,7 +172,8 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M (boolT R) :=
     fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
   exact altsClauses_sound (c := linkBuild R r L) hty hw hS
-    (buildU_ok (c := linkBuild R r L) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd hG fnCodes_le
+    (buildU_ok (c := linkBuild R r L) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
+      hG fnCodes_le
       (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h) (hM.1 1) ks
 
 theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

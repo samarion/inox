@@ -212,7 +212,7 @@ section
 variable {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {tys : List TypeBinding}
   {Γ : List (Id × Ty)} {vs : List Binding}
 
-theorem vals_list (hO : O.Sound) : ∀ {es : List Expr} {As : List Ty}, (∀ e ∈ es, Val O P GT σ tys Γ vs e) →
+theorem valued_list (hO : O.Sound) : ∀ {es : List Expr} {As : List Ty}, (∀ e ∈ es, Val O P GT σ tys Γ vs e) →
     tcL (pCs P) (pSs P) GT σ Γ es = some As →
     ∃ xs, (∃ m, eval_list O P true m (.Env tys vs) es = .Ok xs) ∧ TCVL O P As xs
   | [], As, _, h => by
@@ -224,7 +224,7 @@ theorem vals_list (hO : O.Sound) : ∀ {es : List Expr} {As : List Ty}, (∀ e �
     · next T Ts hT hTs =>
       cases h
       obtain ⟨v, ⟨m, hm⟩, hv⟩ := hV e (.head _)
-      obtain ⟨xs, ⟨k, hk⟩, hx⟩ := vals_list hO (fun a ha => hV a (.tail _ ha)) hTs
+      obtain ⟨xs, ⟨k, hk⟩, hx⟩ := valued_list hO (fun a ha => hV a (.tail _ ha)) hTs
       refine ⟨v :: xs, ⟨max m k, ?_⟩, .cons (hv T hT) hx⟩
       rw [eval_list, eval_up hO (le_max_left m k) hm]
       simp only [(up_list hO (le_max_right m k) es) hk]
@@ -1152,7 +1152,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       · cases hR
       next hA =>
       cases hR
-      obtain ⟨xs, ⟨m, hm⟩, hx⟩ := vals_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
+      obtain ⟨xs, ⟨m, hm⟩, hx⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
       obtain ⟨ys, hy⟩ := insert_all_val hO.toSoundRest (cmp_fo (P := P) hO hc m) (xs := [])
         (fun _ h => by cases h) (tcvl_same hx fun A hm => ebeq_sound (List.all_eq_true.mp hA A hm))
       exact ⟨_, m, by rw [eval]; simp only [hm, hy]; rfl⟩
@@ -1242,7 +1242,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
     case Tuple es =>
       simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
       obtain ⟨h1, As, hAs⟩ := h
-      obtain ⟨xs, ⟨m, hm⟩, -⟩ := vals_list hO (IHL h1 fun x hx => by simpa [occurs_free] using hx) hAs
+      obtain ⟨xs, ⟨m, hm⟩, -⟩ := valued_list hO (IHL h1 fun x hx => by simpa [occurs_free] using hx) hAs
       exact ⟨_, m, by rw [eval]; simp only [hm]; rfl⟩
     case TupleSelect a i =>
       simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
@@ -1264,7 +1264,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
     case ADT c tps es =>
       simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
       obtain ⟨⟨hc, h1⟩, As, hAs⟩ := h
-      obtain ⟨xs, ⟨m, hm⟩, -⟩ := vals_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
+      obtain ⟨xs, ⟨m, hm⟩, -⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
       refine ⟨.ADTV c (erase_all (O.resolve_all (env_types (.Env tys vs)) tps)) xs, m, ?_⟩
       rw [eval]
       simp only [hm]
@@ -1328,7 +1328,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       rotate_left
       · cases h
       next As hAs =>
-      obtain ⟨xs, ⟨m, hm⟩, hx⟩ := vals_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
+      obtain ⟨xs, ⟨m, hm⟩, hx⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
       -- the function value has a value at them
       suffices hf : ∃ w k r, eval O P true k (.Env tys vs) f = .Ok w ∧ Has O P w xs r by
         obtain ⟨w, k, r, hw, l, hl⟩ := hf
@@ -1377,7 +1377,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       rotate_left
       · cases h
       next As hAs =>
-      obtain ⟨xs, ⟨m, hm⟩, hx⟩ := vals_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
+      obtain ⟨xs, ⟨m, hm⟩, hx⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
       split at h
       rotate_left
       · cases h

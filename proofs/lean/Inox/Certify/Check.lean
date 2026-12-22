@@ -57,17 +57,17 @@ def loweredVars (certificate : Logos.Sexp) (checked : Checked) : List String :=
     (allDeclarations checked).flatMap fun c => (declaredNames c).getD []
   (names.filter fun x => isVar.contains x && declared.contains x).eraseDups
 
-/-- The functions that the hints `fns` name as those of the failures of the applications of the
-function values of a type, each with the one that they name as the function that applies these. -/
-def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_String) :=
-  fns.fails.filterMap fun f => (fns.apps.find? fun a => beqFnTy a.2 f.2).map fun a => (f.1, a.1)
-
 /-- The constants of the script that give the codes of the uninterpreted functions of the program
 that the input is read as, by the lowering witness: a hint too (`FnHints.codes`). -/
 def loweredCodes (certificate : Logos.Sexp) (checked : Checked) : List String :=
   match Inox.Joined.readLowering certificate checked with
   | some N => (N.unints.map (·.2)).eraseDups
   | none => []
+
+/-- The functions that the hints `fns` name as those of the failures of the applications of the
+function values of a type, each with the one that they name as the function that applies these. -/
+def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_String) :=
+  fns.fails.filterMap fun f => (fns.apps.find? fun a => beqFnTy a.2 f.2).map fun a => (f.1, a.1)
 
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
 function values with, and with the symbols of the variables of the input (`loweredVars`) and of the
@@ -109,16 +109,16 @@ def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
     (tups', fns') :: (if tups.isEmpty || noFns then [] else [(tups', plain)])
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
-sets and maps for the parameters and the results of its functions, of sets related member by
-member, and of the datatypes of the instances of datatypes with type parameters. -/
-def kindReadings : List (Bool × Bool × Bool) := [(true, false, false), (true, true, false), (true, false, true)]
+sets and maps for the parameters and the results of its functions, and also those of the datatypes
+of the instances of datatypes with type parameters. -/
+def kindReadings : List (Bool × Bool) := [(true, false), (true, true)]
 
 /-- The readings of the input: the default one, `R0`, it with the steps of its simplifications
 as they are written, `plain`, and it with the kinds of the others where they are read. -/
 def inputReadings (R0 : InputRead) (sigsAt : SigsAt) (plain : List (Expr × List Simplified.Step)) :
     List InputRead :=
-  R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, ms, gd) => match sigsAt sk ms gd with
-    | .ok sigs => some { R0 with sigs, reading := (sk, ms, gd) }
+  R0 :: { R0 with simps := plain } :: kindReadings.filterMap fun (sk, gd) => match sigsAt sk gd with
+    | .ok sigs => some { R0 with sigs, reading := (sk, gd) }
     | .error _ => none
 
 /-! ## The arms -/
@@ -228,26 +228,15 @@ def hintedWhy (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEva
     | .ok r => if r.negs == 0 then none else foldsWhy certificate checked tups { h with negs := false }
     | .error _ => none
 
-/-- The arm of `Inox.LamInput.no_input_solution_lamNe`: the only constraint of the input is that
-two lambdas differ, and the query says they don't. -/
-def lamNeWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
-  match termSteps checked [] (plainHints certificate checked), readInput certificate with
-  | .ok r, .ok R =>
-    arm (r.trusted.isEmpty && r.check && sourceCheck r && Inox.LamInput.lamNeCheck R r)
-      "the input has no solution: its two lambdas don't differ"
-  | _, _ => none
-
 /-- The arms of the input alone, which need no certificate: a constraint simplifies to `false`
 (`no_input_solution_of_false`), or the bodies of its lambdas or the outcomes of its functions
-decide its constraint against it (`Inox.LamInput.no_input_solution_lamApp`,
-`Inox.LamInput.no_input_solution_lamExt`, `Inox.LamInput.no_input_solution_lamSetMem`,
+decide its constraint against it (`Inox.LamInput.no_input_solution_lamExt`,
+ `Inox.LamInput.no_input_solution_lamSetMem`,
 `Inox.LamInput.no_input_solution_lamClo`). -/
 def inputWhy (certificate : Logos.Sexp) : Option String :=
   match readInput certificate with
   | .ok R =>
     arm R.isFalse "the input has no solution: a constraint simplifies to false" <|>
-    arm (Inox.LamInput.lamAppCheck R)
-      "the input has no solution: its lambda doesn't give the value of its application" <|>
     arm (Inox.LamInput.lamExtCheck R)
       "the input has no solution: the bodies of its lambdas decide their extensional equality against it" <|>
     arm (Inox.LamInput.lamSetMemCheck R)
@@ -263,7 +252,6 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
   match accept certificate with
   | .ok checked =>
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
-      lamNeWhy certificate checked <|>
       inputWhy certificate
   | .error _ => inputWhy certificate
 
