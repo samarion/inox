@@ -5261,16 +5261,36 @@ quantifier over a type of functions in an assumed proposition read as a call
 of every function.
 
 The solver assumes more of a program with quotients, which neither the
-semantics nor Inox's checks give: that the equivalence of each quotient gives
-a boolean on all representations and is reflexive, symmetric and transitive,
-and that the functions, invariants, refinements and constraints of the program
-give equal results on equal values, though they may read their
-representations. Where that fails, the clauses of the unrolling may have no
-model while the program has a solution. The encoders' own quotients (bags,
-sets and reals) are such programs by construction, and front-ends prove it of
-the others, as Stainless does with the laws of its quotient classes. The link
-of the Lean checker doesn't read quotients yet, so it rejects the certificates
-that need them, and no theorem rests on this assumption.
+semantics nor Inox's checks give:
+
+- the equivalence of each quotient gives a boolean on all representations and
+  is reflexive, symmetric and transitive, and holds of equal representations;
+- a representation that is read of a value is only passed to functions, and to
+  the fields of constructors, that have a law: on equivalent representations
+  and equal other arguments, they give equal results, or equivalent ones for a
+  representation;
+- the precondition of such a function, and the invariant of such a
+  constructor, hold of every member of a class or of none;
+- the same goes for the bodies of the function values that `admits` accepts,
+  and for those of the interpretations of uninterpreted functions, and the
+  values that these function values capture satisfy the invariants of their
+  sorts, which their types don't check.
+
+Then each read of a representation may give any member of the class of its
+value without changing the truth of a constraint. That functions give equal
+results on equal arguments is not enough: a function may build two equal
+values, store them in a map, and tell them apart by reading them there. Where
+the conditions fail, the clauses of the unrolling may have no model while the
+program has a solution. A program without quotients satisfies them.
+
+The encoders' own quotients (bags, sets and reals) are meant to satisfy them by
+construction, and front-ends prove them of the others, as Stainless does with
+the laws of its quotient classes: a law assumes the precondition of one of the
+two calls that it compares, and that of the other must follow.
+The link of the Lean checker doesn't read quotients yet, so it rejects the
+certificates that need them, and no theorem about certificates rests on these
+conditions. `Inox/Quotient/Reflexive.lean` proves that they are enough for the
+truth of the constraints not to depend on the representations that are read.
 
 ```inox-sem
 ;; whether the closure `v` may be a value of the type of functions `t` in `P`:

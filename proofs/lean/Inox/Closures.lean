@@ -3491,7 +3491,7 @@ theorem stuckG_body {G : List (Id × Expr)} {ps : List Param} {b b' : Expr}
   · exact h (by simp [hb])
   · exact stuckG_propForm hb
 
-set_option maxHeartbeats 6400000 in
+set_option maxHeartbeats 800000 in
 theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fe : Bool}
     (hfe : fe = false → funEq P = false)
     {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
@@ -3582,7 +3582,12 @@ theorem rewriteX_refines (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) 
       | simp_all
 
 termination_by _ _ _ _ p => p.length
-decreasing_by all_goals (simp_wf; first | (simp_all; done) | (simp_all; omega))
+decreasing_by
+  all_goals
+    simp_wf
+    have hl := congrArg List.length ‹(_ :: _ : List Nat) = _ :: _›
+    simp only [List.length_cons] at hl
+    omega
 end
 
 /-- The subterm at the position `p`, through the operands of `rewriteX`. -/

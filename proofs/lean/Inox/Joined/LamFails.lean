@@ -26,6 +26,15 @@ set_option linter.unusedSectionVars false
 section
 variable [FunTyping]
 
+theorem vks_length {K : CMap} {C : Codes} {CT : DCodes} :
+    ∀ {ks : List LK} {vs vs' : List Value}, VKs K C ks vs vs' CT → vs.length = vs'.length
+  | [], [], [], _ => rfl
+  | _ :: _, _ :: _, _ :: _, h => by
+    simp only [VKs] at h
+    simp [vks_length h.2]
+  | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by
+    simp [VKs] at h
+
 variable {cd : Ty → Value → Int}
 
 /-- **An application of the code of a lambda has a value exactly where its lowered body does**, at

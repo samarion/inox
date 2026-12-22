@@ -409,7 +409,6 @@ theorem enables_extends {bs : List Term}
       rw [eval_setConst hs M _ _ (hbs b hb)]
       simpa using hte
 
-
 /-- `Outside`: `(=> g (not (set.member c S)))` for each set `S` of `sets`, for a fresh constant
 `c` of an `OutsideSort` that `g` and the sets do not mention. The sets of Logos are finite (their default is
 `false`), so the model makes `c` a value that none of them contains. -/
@@ -611,13 +610,6 @@ theorem extends_reinterprets (hty : LogosTyping) {st : Step} {assums : List Term
     simpa using outside_extends hty hsat hc hs hfresh hwst (hparts g List.mem_cons_self)
       (fun S hS => hparts S (List.mem_cons_of_mem _ hS))
       (fun S hS => hbool _ (List.mem_map_of_mem hS))
-
-/-- A model of `assums` extends to a model of `assums` and the clauses of a step that can follow
-them. -/
-theorem extends_ (hty : LogosTyping) {st : Step} {assums : List Term} (hst : st.Fresh assums)
-    {M : SmtModel} (hsat : Satisfies M assums) : ∃ M', Satisfies M' (assums ++ st.clauses) :=
-  let ⟨M', h, _⟩ := extends_reinterprets hty hst hsat
-  ⟨M', h⟩
 
 end Step
 

@@ -71,7 +71,32 @@ theorem dfltEs_tc {cs : List Constructor} {ss : List ADTSort}
     · cases h
 end
 
+/-- A function value of a type of functions that has a default one, whose applications get stuck. -/
+def stuckV : Ty → Value
+  | .FunctionType Ts U => match dfltE U with
+    | some b => .ClosureV (Ts.map (.Param "$x")) (.Assume (.BooleanLiteral false) b) (.Env [] [])
+    | none => .UnitV
+  | _ => .UnitV
+
 variable {O : Oracle} {P : Program} {cd : Ty → Value → Int}
+
+/-- No application of `stuckV` has a value. -/
+theorem stuckV_apply (T : Ty) (n : Int) (xs : List Value) (r : Value) :
+    apply O P true n (stuckV T) xs ≠ .Ok r := by
+  intro h
+  unfold stuckV at h
+  split at h
+  · split at h
+    · rw [apply] at h
+      split at h
+      · cases h
+      · split at h
+        · simp [eval, eval_bool] at h
+        · cases h
+        · cases h
+    · simp [apply] at h
+  · simp [apply] at h
+
 
 /-- The default function value of a type is of the erased type. -/
 theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV T = some v) : TCV O P (erase T) v := by
@@ -83,58 +108,16 @@ theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV T = some v) : TCV O P (erase T
     (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
   simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
 
-/-- A value of a function type `T` whose applications have no value: where the type has a default
-function value, one that assumes false first. -/
-def noAppV (T : Ty) : Value :=
-  match erase T with
-  | .FunctionType Ts U => match dfltE U with
-    | some b => .ClosureV (Ts.map (.Param "$x")) (.Assume (.BooleanLiteral false) b) (.Env [] [])
-    | none => .UnitV
-  | _ => .UnitV
-
-/-- `noAppV` is of the erased type, where this has a default function value. -/
-theorem noAppV_tcv {T : Ty} {v : Value} (h : dfltV (erase T) = some v) :
-    TCV O P (erase T) (noAppV T) := by
-  have he : erase (erase T) = erase T := erase_erase T
-  unfold noAppV
-  split
-  · next Ts U hT =>
-    rw [hT] at h he
-    obtain ⟨b, hb, -⟩ := Option.map_eq_some_iff.mp h
-    have htc : tcE (pCs P) (pSs P) [] [] ((param_ids (Ts.map (.Param "$x"))).zip
-        (erase_all ((param_types (Ts.map (.Param "$x"))).map (esubst fun x => List.lookup x []))))
-        (.Assume (.BooleanLiteral false) b) = some (erase U) := by
-      simp only [tcE, isTy]
-      exact dfltE_tc hb
-    have := TCV.clo (O := O) (P := P) (ps := Ts.map (.Param "$x"))
-      (b := .Assume (.BooleanLiteral false) b) (tys := []) (vs := [])
-      [] gtOk_nil [] [] (by simpa using htc) (fun x _ => by simp [ibVarTy, lookup_var])
-      (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
-    simp only [hb, hT]
-    rw [← he]
-    simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
-  · next hT =>
-    revert h
-    cases hE : erase T <;> simp only [dfltV, reduceCtorEq, false_imp_iff]
-    exact absurd hE (hT _ _)
-
-/-- The applications of `noAppV` have no value. -/
-theorem noAppV_apply (T : Ty) (n : Int) (xs : List Value) (r : Value) :
-    apply O P true n (noAppV T) xs ≠ .Ok r := by
-  intro h
-  unfold noAppV at h
-  split at h
-  · split at h
-    · rw [apply] at h
-      simp only [eval.eq_def _ _ _ _ _ (.Assume _ _)] at h
-      split at h
-      · cases h
-      split at h
-      · simp [eval_bool, eval] at h
-      · cases h
-      · cases h
-    · simp [apply] at h
-  · simp [apply] at h
+theorem stuckV_tcv {T : Ty} {v : Value} (h : dfltV T = some v) : TCV O P (erase T) (stuckV T) := by
+  cases T <;> simp only [dfltV, reduceCtorEq] at h
+  case FunctionType Ts U =>
+  obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
+  simp only [stuckV, hb]
+  have := TCV.clo (O := O) (P := P) (ps := Ts.map (.Param "$x"))
+    (b := .Assume (.BooleanLiteral false) b) (U := erase U) (tys := []) (vs := [])
+    [] gtOk_nil [] [] (by simp [tcE, isTy, dfltE_tc hb, ebeq]) (fun x _ => by simp [ibVarTy, lookup_var])
+    (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
+  simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
 
 /-- The integer `j` is the code of no function value of the erasure of `T`, which has a default
 function value, `v`. -/
@@ -204,6 +187,29 @@ theorem typedCodeOf_cd {T T' : Ty} (h : erase T' = erase T) {v : Value}
 theorem TypedCodeOf.csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
     (hu : TypedCodeOf O P cd T u j) (hw : TypedCodeOf O P cd T w j) : CSame O P (erase T) u w :=
   codeOf_csame hC hu.1 hw.1 hu.2 hw.2
+
+theorem trl_of_forall : ∀ {xs : List Value} {Ts : List Ty},
+    List.Forall₂ (fun x T => TR O P (erase T) x x) xs Ts → TRL O P (erase_all Ts) xs xs
+  | _, _, .nil => .nil
+  | _, _, .cons h hs => .cons h (trl_of_forall hs)
+
+/-- No function value that the code of `stuckV` stands for has a value when applied: the default one
+isn't among them. -/
+theorem typedCodeOf_stuckV (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+    (hC : ClassCodes O P cd) {T T0 : Ty} (h0 : erase T0 = erase T) {Ts : List Ty} {U : Ty}
+    (hT : erase T = .FunctionType Ts U) {w : Value}
+    (hw : TypedCodeOf O P cd T w (cd T0 (stuckV (erase T0)))) {xs : List Value}
+    (hxs : TRL O P Ts xs xs) (n : Int) (r : Value) : apply O P true n w xs ≠ .Ok r := by
+  intro ha
+  obtain ⟨⟨T1, h1, h⟩ | ⟨hd, hn⟩, -⟩ := hw
+  · obtain ⟨-, rfl | hc⟩ := hC h
+    · exact stuckV_apply _ _ _ _ ha
+    · rw [h1, hT] at hc
+      obtain ⟨m, b, hb, -⟩ := (csame_apply_fun hO hTW hxs hc).1 n r ha
+      exact stuckV_apply _ _ _ _ hb
+  · refine hn T0 _ h0 ?_ rfl
+    rw [h0]
+    simpa only [erase_erase] using stuckV_tcv (O := O) (P := P) hd
 
 open Classical in
 /-- A function value of the type `T` that `j` stands for, where there is one. -/

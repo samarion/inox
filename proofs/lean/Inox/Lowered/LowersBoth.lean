@@ -35,10 +35,10 @@ theorem ftinstance_one {A : Asm} {Q : Program} {fuel : Int} {tys : List TypeBind
 /-- The typing of the values of the parameter of a quantifier over the integers or the Booleans
 has an answer. -/
 theorem pht_one_wf (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k : LK}
-    (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim)) (vs : List Value) :
+    (hT : keptTy T = true ∧ k = primK T) (vs : List Value) :
     O.WF (.params_have_types Q env vs [.Param x T]) := by
   have hw : ∀ w, O.WF (.has_type Q env w T) := by
-    intro w; rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> wf_leaf
+    intro w; exact kept_wf hT.1
   match vs with
   | [] => wf_leaf
   | w :: rest => exact wf_params_cons (hO.det_answer (hw w)) fun _ => by cases rest <;> wf_leaf

@@ -21,13 +21,6 @@ def intsBeq : List Int → List Int → Bool
   | x :: xs, y :: ys => x == y && intsBeq xs ys
   | _, _ => false
 
-theorem intsBeq_eq : ∀ xs ys : List Int, intsBeq xs ys = true → xs = ys
-  | [], [], _ => rfl
-  | x :: xs, y :: ys, h => by
-    simp only [intsBeq, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1, intsBeq_eq xs ys h.2]
-  | [], _ :: _, h | _ :: _, [], h => by simp [intsBeq] at h
-
 mutual
 /-- Structural AST depth of a `Ty`, for bounding fuel in computable checks. -/
 def tyDepth : Ty → Nat

@@ -4,13 +4,13 @@ import Inox.Joined.ForallData
 /-!
 # Quantifiers over refinements
 
-A quantifier of the input over a chain of refinements of the integers is lowered to one of the
-query over the integers whose body is guarded by the predicates of the refinements, as the
-certificates have it: `forall (w: Int) (=> (and g1 … gn) b')`, where each `gi` is the predicate
+A quantifier of the input over a chain of refinements of a type `B` of `keptTy` is lowered to one
+of the query over `B` whose body is guarded by the predicates of the refinements, as the
+certificates have it: `forall (w: B) (=> (and g1 … gn) b')`, where each `gi` is the predicate
 of the `i`-th refinement at `w`, with an assumption `assume c b` as `(ite c' b' false)`
-(`lowerPred`). A predicate is lowered only where it has a Boolean value at every integer where
+(`lowerPred`). A predicate is lowered only where it has a Boolean value at every value of `B` where
 the predicates before it hold (`evalsB`, a decision on the input), so that the guard has a value
-at every integer, which is `true` only where the integer is of the refinements.
+at every value of `B`, which is `true` only where the value is of the refinements.
 -/
 
 namespace Inox.Joined
@@ -91,10 +91,9 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hPS : PartialOk G O Ps P S C Cd CT)
     (hS0 : S.tenv = []) (hNR : S.urefs = []) {lc : List Param → Expr → Option Id} {n : Nat}
-    {B : Int} {Γ : Id → Option (Expr × LK)} {env' : Env} {kd : Id → Option Bool} :
+    {B : Int} {Γ : Id → Option (Expr × LK)} {env' : Env} {kd : Id → Option ValK} :
     ∀ (env : Env) (as : List Expr) (p g : Expr),
-      (∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧
-        (κ = true → ∃ c, w = .BoolV c) ∧ (κ = false → ∃ j, w = .IntV j)) →
+      (∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧ κ.has w) →
       EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT → env_types env = [] →
       (∀ a ∈ as, ∃ fa, feval noGraph O Ps fa env a = .Ok (.BoolV true)) →
       lowerPred S lc n kd Γ as p = some g →
@@ -109,13 +108,12 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
       (fun has' => lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
         hMerge hBase hPS hS0 hNR env (c :: as) b b' hy hE hty has' hb') has
   | env, as, p, g, hy, hE, hty, has, h => by
-    have hgen : (evalsB S 8 kd as p == some true) = true → atK (lower S lc n Γ p) .prim = some g →
+    have hgen : (evalsB S 8 kd as p == some .bool) = true → atK (lower S lc n Γ p) .prim = some g →
         ∃ c N, (∀ f, N ≤ f → feval G O P f env' g = .Ok (.BoolV c)) ∧
           (c = true → ∃ fuel, feval noGraph O Ps fuel env p = .Ok (.BoolV true)) := by
       intro hκ hlow
       simp only [beq_iff_eq] at hκ
-      obtain ⟨fu, w, hw, hwb, -⟩ := evalsB_eval hO hInl 8 kd as env p true hκ hy has
-      obtain ⟨c, rfl⟩ := hwb rfl
+      obtain ⟨fu, _, hw, c, rfl⟩ := evalsB_eval hO hInl 8 kd as env p .bool hκ hy has
       have hev := hw (max fu 0) (le_max_left _ _)
       obtain ⟨-, v', rv, hm⟩ :=
         lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hNR
@@ -138,8 +136,8 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
       · next hκ => exact hgen hκ h
       · cases h
 
-/-- The guards of a chain of refinements have a conjunction, with enough fuel, at the value `i`
-of the variable of the query, which is `true` only where each predicate holds at `i`. -/
+/-- The guards of a chain of refinements have a conjunction, with enough fuel, at the value `v`
+of the variable of the query, which is `true` only where each predicate holds at `v`. -/
 theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -179,15 +177,15 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
     (hPS : PartialOk G O Ps P S C Cd CT)
     (hS0 : S.tenv = []) (hNR : S.urefs = []) {lc : List Param → Expr → Option Id} {n : Nat}
     {B : Int} {Γ : Id → Option (Expr × LK)} {x' : Id} {vars0 : List Binding} {tys' : List TypeBinding}
-    {vars' : List Binding} {i : Int}
+    {vars' : List Binding} {b : Ty} {v : Value} (hv : WitV.WitV0 v b)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ (.Env [] vars0) (.Env tys' vars') CT) :
-    ∀ (pre rs : List (Id × Expr)) (gs : List Expr), chainPreds S lc n Γ x' pre rs = some gs →
+    ∀ (pre rs : List (Id × Expr)) (gs : List Expr), chainPreds S lc n Γ x' b pre rs = some gs →
       (∀ a ∈ pre, ∃ fu, feval noGraph O Ps fu
-        (Env.Env [] (Binding.Binding a.1 (.IntV i) :: vars0)) a.2 = .Ok (.BoolV true)) →
+        (Env.Env [] (Binding.Binding a.1 v :: vars0)) a.2 = .Ok (.BoolV true)) →
       ∃ c N, (∀ f, N ≤ f → feval_andA (asmC G O P) G O P f
-          (.Env tys' (.Binding x' (.IntV i) :: vars')) gs = .Ok (.BoolV c)) ∧
+          (.Env tys' (.Binding x' v :: vars')) gs = .Ok (.BoolV c)) ∧
         (c = true → ∀ a ∈ rs, ∃ fu, feval noGraph O Ps fu
-          (Env.Env [] (Binding.Binding a.1 (.IntV i) :: vars0)) a.2 = .Ok (.BoolV true))
+          (Env.Env [] (Binding.Binding a.1 v :: vars0)) a.2 = .Ok (.BoolV true))
   | _, [], gs, h, _ => by
     simp only [chainPreds, Option.some.injEq] at h
     subst h
@@ -197,12 +195,12 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
       Option.some.injEq] at h
     obtain ⟨g, hg, gs', hgs, rfl⟩ := h
     have has : ∀ a ∈ pre.filterMap (renTo y), ∃ fa, feval noGraph O Ps fa
-        (Env.Env [] (Binding.Binding y (.IntV i) :: vars0)) a = .Ok (.BoolV true) := by
+        (Env.Env [] (Binding.Binding y v :: vars0)) a = .Ok (.BoolV true) := by
       intro a ha
-      obtain ⟨b, hb, hr⟩ := List.mem_filterMap.mp ha
-      obtain ⟨fa, hfa⟩ := hpre b hb
+      obtain ⟨r, hr0, hr⟩ := List.mem_filterMap.mp ha
+      obtain ⟨fa, hfa⟩ := hpre r hr0
       refine ⟨fa, ?_⟩
-      rw [renV_eval (envR := Env.Env [] (Binding.Binding b.1 (.IntV i) :: vars0)) ?_ _ _ hr]
+      rw [renV_eval (envR := Env.Env [] (Binding.Binding r.1 v :: vars0)) ?_ _ _ hr]
       · exact hfa
       · intro x q hq
         split at hq
@@ -211,17 +209,11 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
           subst hx
           simp [env_vars, lookup_var]
         · cases hq
-    have hEy : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ y x' .int)
-        (.Env [] (.Binding y (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
-      envOk_forall hE (.int i) rfl
+    have hEy : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ y x' (primK b))
+        (.Env [] (.Binding y v :: vars0)) (.Env tys' (.Binding x' v :: vars')) CT :=
+      envOk_forall hE (kept_has hv) (witV0_prim hv) (primK_sub b)
     obtain ⟨c1, N1, e1, hq1⟩ := lowerPred_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
-      hBase hPS hS0 hNR _ _ p g (fun z κ hz => by
-        split at hz
-        · next hzy =>
-          cases hz
-          subst hzy
-          exact ⟨.IntV i, by simp [env_vars, lookup_var], by simp, fun _ => ⟨i, rfl⟩⟩
-        · cases hz) hEy rfl has hg
+      hBase hPS hS0 hNR _ _ p g (varK_has hv) hEy rfl has hg
     cases c1 with
     | false =>
       exact ⟨false, N1, fun f hf => by
@@ -230,7 +222,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
     | true =>
       obtain ⟨fu, hfu⟩ := hq1 rfl
       obtain ⟨c2, N2, e2, hq2⟩ := chainPreds_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
-        hBase hPS hS0 hNR hE (pre ++ [(y, p)]) rest gs' hgs (fun a ha => by
+        hBase hPS hS0 hNR hv hE (pre ++ [(y, p)]) rest gs' hgs (fun a ha => by
           rcases List.mem_append.mp ha with ha | ha
           · exact hpre a ha
           · simp at ha; subst ha; exact ⟨fu, hfu⟩)
@@ -267,7 +259,7 @@ theorem andOfE_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {
     simp only [andOfE, feval_boolA, fevalA, h]
 
 /-- `RefTruthSound` of `lowerForallR`: where the quantifier of the input over a chain of
-refinements holds, the quantifier of the query over the integers, guarded by the predicates,
+refinements holds, the quantifier of the query over their type, guarded by the predicates,
 holds. -/
 theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
@@ -319,7 +311,8 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
     simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
     obtain ⟨hNR, hS0⟩ := hc
     split at hq
-    · next rs hrs =>
+    · next b0 rs hrs =>
+      have hbk := refChainB_kept hrs
       split at hq
       · cases hq
       · next hne =>
@@ -332,23 +325,23 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
         | Env tys' vars' =>
         simp only [env_types] at hE
         subst hE
-        have hT : PrimPs [] [.Param x' .IntegerType] [.Param x' .IntegerType] [.int] :=
-          ⟨.inl rfl, .inl ⟨rfl, rfl⟩, trivial⟩
+        have hT : PrimPs [] [.Param x' b0] [.Param x' b0] [primK b0] :=
+          ⟨.inl rfl, ⟨hbk, rfl⟩, trivial⟩
         refine ⟨0, fun f _ => ?_⟩
         rw [Inox.FMono.ftruth_forall]
         have hq' := pht_prims (Q := P) hO hT
-          (capture (.Env tys' vars') (.Forall [.Param x' .IntegerType] (.BooleanLiteral true)))
+          (capture (.Env tys' vars') (.Forall [.Param x' b0] (.BooleanLiteral true)))
           (tyOk_nil _ _)
         refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs hns => ?_
         have hpv := ((hq' vs).2).mp (hvs (hTW.wfc (hq' vs).1))
-        obtain ⟨w, rfl, hw⟩ : ∃ w, vs = [w] ∧ primOf .IntegerType w = true := by
+        obtain ⟨w, rfl, hw⟩ : ∃ w, vs = [w] ∧ primOf b0 w = true := by
           match vs, hpv with
           | [w], h => exact ⟨w, rfl, h.1⟩
           | [], h => exact h.elim
           | _ :: _ :: _, h => exact h.2.elim
-        obtain ⟨i, rfl⟩ : ∃ i, w = .IntV i := by cases w <;> simp [primOf] at hw; exact ⟨_, rfl⟩
+        have hw0 : WitV.WitV0 w b0 := primOf_iff.mp hw
         obtain ⟨c, N1, hand, hq0⟩ := chainPreds_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
-          hMerge hBase hPS hS0 hNR (x' := x') (i := i) hΓ [] rs gs hgs (by simp)
+          hMerge hBase hPS hS0 hNR (x' := x') hw0 hΓ [] rs gs hgs (by simp)
         have hgne : gs ≠ [] := by
           intro h0
           subst h0
@@ -369,28 +362,27 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
           simp [fevalA, append_env, hg1 N1 (Int.le_refl _)]
         | true =>
           have hqd : ∀ a ∈ rs,
-              O.DetC QEquiv.SQ (.holds Ps (env_bind (Env.Env [] vars0) a.1 (.IntV i)) a.2) true := by
+              O.DetC QEquiv.SQ (.holds Ps (env_bind (Env.Env [] vars0) a.1 w) a.2) true := by
             intro a ha
             obtain ⟨fu, hev⟩ := hq0 rfl a ha
             obtain ⟨-, hhv⟩ := Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool hev)
             exact hTW.det hO hhv
-          have hrt := refChain_has_type hTW (env := Env.Env [] vars0) T rs hrs hqd
-          have hpr : O.params_have_types Ps (Env.Env [] vars0) [.IntV i] [.Param x T] = true :=
+          have hrt := refChainB_has_type hTW (env := Env.Env [] vars0) T b0 rs hrs hw0 hqd
+          have hpr : O.params_have_types Ps (Env.Env [] vars0) [w] [.Param x T] = true :=
             hTW.answer_of_step (q := .params_have_types _ _ _ _) fun qa hqa => by
               simp only [Oracle.rhsWith, hqa.2 _ _ hrt,
                 hqa.2 _ _ (hTW.detC_of_det Oracle.Det.params_nil), Bool.and_self]
           -- an instance that gets stuck is lowered to one that gets stuck where the guard holds,
           -- which the lowered quantifier skips too
           have hns0 : partialFns Ps = true →
-              (∃ bs, bind_all (param_ids [.Param x T]) [.IntV i] = .Ok bs) →
-              ¬ ∃ m, finstance noGraph O Ps m (Env.Env [] vars0) [.Param x T] [.IntV i] b =
-                .Stuck := by
+              (∃ bs, bind_all (param_ids [.Param x T]) [w] = .Ok bs) →
+              ¬ ∃ m, finstance noGraph O Ps m (Env.Env [] vars0) [.Param x T] [w] b = .Stuck := by
             rintro hpf - ⟨ms, hms⟩
             simp only [finstanceA, param_ids, bind_all, append_env] at hms
-            have hEx : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ x x' .int)
-                (.Env [] (.Binding x (.IntV i) :: vars0))
-                (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
-              envOk_forall hΓ (.int i) rfl rfl
+            have hEx : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ x x' (primK b0))
+                (.Env [] (.Binding x w :: vars0))
+                (.Env tys' (.Binding x' w :: vars')) CT :=
+              envOk_forall hΓ (kept_has hw0) (witV0_prim hw0) (primK_sub b0)
             obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
               hMerge hBase hPS hpf hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx hms
             refine hns (hC.partialP hpf) ⟨_, rfl⟩ ⟨max N1 m', ?_⟩
@@ -399,9 +391,9 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
           obtain ⟨m, hm2⟩ := forall_true hO ht _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr) hns0
           simp only [ftinstanceA, param_ids, bind_all, append_env] at hm2
           obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm2
-          have hEx : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ x x' .int)
-              (.Env [] (.Binding x (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
-            envOk_forall hΓ (.int i) rfl
+          have hEx : EnvOk G O P S.cmap C S.kinds Cd B (forallCtx Γ x x' (primK b0))
+              (.Env [] (.Binding x w :: vars0)) (.Env tys' (.Binding x' w :: vars')) CT :=
+            envOk_forall hΓ (kept_has hw0) (witV0_prim hw0) (primK_sub b0)
           obtain ⟨hh, v', rv, hm⟩ :=
             lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hNR m.toNat
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m

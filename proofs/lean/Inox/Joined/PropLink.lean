@@ -186,7 +186,20 @@ def plowP {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Boo
     -- the negation of an expression whose values are Booleans (`Bl`), as its Boolean negation
     Bl p && H γ (.Not p) (.Not p')
   | n + 1, γ, .PropAnd ps, .And ps' => plowPs S X H HF Bl Gd FkP FkN n γ ps ps'
-  | n + 1, γ, .PropImplies l r, .Implies l' r' => plowN S X H HF Bl Gd FkP FkN n γ l l' && plowP S X H HF Bl Gd FkP FkN n γ r r'
+  | n + 1, γ, .PropImplies l r, .Implies l' r' =>
+    plowN S X H HF Bl Gd FkP FkN n γ l l' && plowP S X H HF Bl Gd FkP FkN n γ r r' ||
+      match l', r' with
+      | .BooleanLiteral true, .Or ps' =>
+        plowPs S X H HF Bl Gd FkP FkN n γ [.PropNot l, r] ps' &&
+          plowNs S X H HF Bl Gd FkP FkN n γ [.PropNot l] ps'.dropLast &&
+          ps'.all (fun e => evalShape true e && evalShape false e)
+      | _, _ => false
+  -- an implication that holds, as the disjunction of the negation of its premise and of its
+  -- conclusion
+  | n + 1, γ, .PropImplies l r, .Or ps' =>
+    plowPs S X H HF Bl Gd FkP FkN n γ [.PropNot l, r] ps' &&
+      plowNs S X H HF Bl Gd FkP FkN n γ [.PropNot l] ps'.dropLast &&
+      ps'.all (fun e => evalShape true e && evalShape false e) || H γ (.PropImplies l r) (.Or ps')
   -- the negation of an implication, as the conjunction of its premise and of the negation of its
   -- conclusion, a proposition or an equality
   | n + 1, γ, .PropNot (.PropImplies l r), .And [l', r'] =>
@@ -203,7 +216,12 @@ def plowP {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Boo
   | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkP γ) a s a' s'
   | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkP γ) s1 s2 s1' s2'
   | n + 1, γ, e, e' => H γ e e' ||
-    wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ true e e'
+    wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ true e e' ||
+    -- the negation of an expression whose values are Booleans (`Bl`), as what its Boolean
+    -- negation is lowered to
+    match e with
+    | .PropNot p => Bl p && H γ (.Not p) e'
+    | _ => false
 /-- `plowP` of each proposition. -/
 def plowPs {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bool) (Bl Gd : Expr → Bool)
     (FkP FkN : C → Expr → Expr → LK → Bool) : Nat → C → List Expr → List Expr → Bool
@@ -233,7 +251,10 @@ def plowN {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Boo
   | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkN γ) a s a' s'
   | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkN γ) s1 s2 s1' s2'
   | n + 1, γ, e, e' => HF γ e e' ||
-    wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ false e e'
+    wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ false e e' ||
+    match e with
+    | .PropNot p => Bl p && HF γ (.Not p) e'
+    | _ => false
 /-- `plowN` of each proposition. -/
 def plowNs {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Bool) (Bl Gd : Expr → Bool)
     (FkP FkN : C → Expr → Expr → LK → Bool) : Nat → C → List Expr → List Expr → Bool
@@ -257,8 +278,8 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
       plowP S X H HF Bl Gd FkP FkN n γ l l' = true ∧
       (plowP S X H HF Bl Gd FkP FkN n γ (.PropNot r) r' = true ∨
         (∃ a b, r = .Equals a b) ∧ H γ (.Not r) r' = true)) ∨
-    (∃ a a', p = .PropNot a ∧ p' = .Not a' ∧ Bl a = true ∧ H γ (.Not a) (.Not a') = true) ∨
-    (∃ ps ps', p = .PropOr ps ∧ (p' = .Or ps' ∨ p' = .Implies (.BooleanLiteral true) (.Or ps')) ∧
+    (∃ a, p = .PropNot a ∧ Bl a = true ∧ H γ (.Not a) p' = true) ∨
+    (∃ ps ps', (p = .PropOr ps ∨ ∃ l r, p = .PropImplies l r ∧ ps = [.PropNot l, r]) ∧ (p' = .Or ps' ∨ p' = .Implies (.BooleanLiteral true) (.Or ps')) ∧
       plowPs S X H HF Bl Gd FkP FkN n γ ps ps' = true ∧
       plowNs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true ∧
       ∀ e ∈ ps', evalShape true e = true ∧ evalShape false e = true) ∨
@@ -277,10 +298,22 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     rcases h with (h | h) | ⟨hb, h⟩
     · exact .inr (.inl ⟨_, _, rfl, rfl, h⟩)
     · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, rfl, rfl, hb, h⟩)))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, hb, h⟩)))))
   · exact .inr (.inr (.inl ⟨_, _, rfl, rfl, h⟩))
-  · simp only [Bool.and_eq_true] at h
-    exact .inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h.1, h.2⟩)))
+  · rcases Bool.or_eq_true_iff.mp h with h | h
+    · simp only [Bool.and_eq_true] at h
+      exact .inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h.1, h.2⟩)))
+    · split at h
+      · simp only [Bool.and_eq_true, List.all_eq_true] at h
+        obtain ⟨⟨h1, h2⟩, h3⟩ := h
+        exact .inr (.inr (.inr (.inr (.inr (.inr (.inl
+          ⟨_, _, .inr ⟨_, _, rfl, rfl⟩, .inr rfl, h1, h2, h3⟩))))))
+      · cases h
+  · simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
+    rcases h with ⟨⟨h1, h2⟩, h3⟩ | h
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl
+        ⟨_, _, .inr ⟨_, _, rfl, rfl⟩, .inl rfl, h1, h2, h3⟩))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
   · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨hl, hr⟩ := h
     refine .inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, hl, ?_⟩))))
@@ -290,16 +323,22 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
       split at hm <;> simp_all
   · simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
     rcases h with ⟨⟨h1, h2⟩, h3⟩ | h
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, rfl, .inl rfl, h1, h2, h3⟩))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, .inl rfl, .inl rfl, h1, h2, h3⟩))))))
     · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
   · simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
     rcases h with ⟨⟨h1, h2⟩, h3⟩ | h
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, rfl, .inr rfl, h1, h2, h3⟩))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, .inl rfl, .inr rfl, h1, h2, h3⟩))))))
     · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
   · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h⟩)))))))
   · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h⟩))))))))
   · simp only [Bool.or_eq_true] at h
-    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr h))))))))
+    rcases h with (h | h) | h
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr h)))))))))
+    · split at h
+      · simp only [Bool.and_eq_true] at h
+        exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, h.1, h.2⟩)))))
+      · cases h
 
 /-- The cases of `plowN` at positive fuel. -/
 theorem plowN_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Expr → Expr → Bool} {Bl Gd : Expr → Bool}
@@ -320,10 +359,22 @@ theorem plowN_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
     (∃ a s a' s', p = .ExtElementOfSet a s ∧ p' = .ElementOfSet a' s' ∧ extMemLow S (X.Γ γ) (FkN γ) a s a' s' = true) ∨
     (∃ s1 s2 s1' s2', p = .ExtSubsetOf s1 s2 ∧ p' = .SubsetOf s1' s2' ∧ extSubLow S (X.Γ γ) (FkN γ) s1 s2 s1' s2' = true) ∨
     HF γ p p' = true ∨
+    (∃ a, p = .PropNot a ∧ Bl a = true ∧ HF γ (.Not a) p' = true) ∨
     wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
       false p p' = true := by
   unfold plowN at h
-  split at h <;> simp_all
+  split at h
+  case h_11 =>
+    obtain rfl : _ = _ := Nat.succ.inj ‹n + 1 = Nat.succ _›
+    simp only [Bool.or_eq_true] at h
+    rcases h with (h | h) | h
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr h)))))))))
+    · split at h
+      · simp only [Bool.and_eq_true] at h
+        exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, h⟩)))))))))
+      · cases h
+  all_goals simp_all
   exact .inl fun ha => h.2.resolve_left (by simp [ha])
 
 section Plow
@@ -453,6 +504,22 @@ theorem ftruth_implies_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f
     · simp at h
     · simp only [dite_true] at h
       exact ⟨by rw [ftruthA, hb]; rfl, h⟩
+  · cases h
+  · cases h
+
+/-- An implication that holds: the negation of its premise holds, or its conclusion after it. -/
+theorem ftruth_implies_any {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int}
+    {env : Env} {l r : Expr} (h : ftruthA A G O P f env (.PropImplies l r) = .Ok true) :
+    ftruth_anyA A G O P f env [.PropNot l, r] = .Ok true := by
+  rw [ftruthA] at h
+  split at h
+  · next b hb =>
+    rw [ftruth_anyA, ftruthA, hb]
+    cases b
+    · simp
+    · simp only [dite_true] at h
+      rw [ftruth_anyA, h]
+      simp
   · cases h
   · cases h
 
@@ -1247,8 +1314,8 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
       intro p p' h hh
       rcases plowP_succ h with ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
-        ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | ⟨a, a', rfl, rfl, hbl, hq⟩ |
-        ⟨ps, ps', rfl, hp', hP0, hN0, hsh⟩ | ⟨a, s, a', s', rfl, rfl, hq⟩ |
+        ⟨l, r, l', r', rfl, rfl, hl, hr⟩ | ⟨a, rfl, hbl, hq⟩ |
+        ⟨ps, ps', hp, hp', hP0, hN0, hsh⟩ | ⟨a, s, a', s', rfl, rfl, hq⟩ |
         ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | hq | hq
       · -- an extensional equality that holds
         unfold extLow at hq
@@ -1348,8 +1415,11 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           · cases hh
         · cases hh
         · cases hh
-      · -- a disjunction that holds
-        rw [ftruthA] at hh
+      · -- a disjunction that holds, or an implication, as one
+        have hh : ftruth_anyA A noGraph O P f env ps = .Ok true := by
+          rcases hp with rfl | ⟨l, r, rfl, rfl⟩
+          · rwa [ftruthA] at hh
+          · exact ftruth_implies_any hh
         obtain ⟨N, hN⟩ := hOr ps ps' hP0 hN0 hh
         have hor : ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m (.Or ps') := fun m hm => by
           obtain ⟨e, he, h3⟩ := (hN m hm).1
@@ -1381,7 +1451,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
       rcases plowN_succ h with ⟨a, b, a', b', rfl, rfl, hq⟩ | ⟨a, a', rfl, rfl, hq⟩ |
         ⟨ps, ps', rfl, rfl, hq⟩ | ⟨l, r, l', r', rfl, rfl, hl, hr⟩ |
         ⟨l, r, l', r', rfl, rfl, hsl, hsr, hl, hr⟩ | ⟨ps, ps', rfl, hp', hq⟩ |
-        ⟨a, s, a', s', rfl, rfl, hq⟩ | ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | hq | hq
+        ⟨a, s, a', s', rfl, rfl, hq⟩ | ⟨s1, s2, s1', s2', rfl, rfl, hq⟩ | hq | ⟨a, rfl, hbl, hq⟩ | hq
       rotate_left 3
       · -- an implication that doesn't hold, lowered from `true` to a disjunction
         obtain ⟨hl0, hr0⟩ := ftruth_implies_false hh
@@ -1452,6 +1522,17 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- what the base check lowers
         exact hHF _ _ hq hh
+      · -- the negation of an expression whose values are Booleans, which is true
+        rw [ftruthA] at hh
+        split at hh
+        · next b hb =>
+          cases b
+          · cases hh
+          · have ha := Inox.FMono.ftruth_bool hb (hBl a hbl)
+            exact hHF _ _ hq (Inox.FMono.ftruth_of_bool (by
+              rw [fevalA]; simp only [feval_boolA, ha]; rfl))
+        · cases hh
+        · cases hh
       · -- under an assumption, a binding or a conditional, or an equivalence
         simpa using wrapLow_sound hO hAL hB' (hBA γ env hInv) hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' false hq hh
       · -- an extensional equality that doesn't hold

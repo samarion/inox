@@ -154,15 +154,6 @@ theorem lookup_cases (l : List Binding) (x : Id) :
     · exact .inl ⟨w, rfl⟩
     · exact ih
 
-/-- Lists of distinct names with the same bindings give the same lookups. -/
-theorem lookup_same {l1 l2 : List Binding} (h1 : Distinct l1) (h2 : Distinct l2)
-    (h : ∀ c, c ∈ l1 ↔ c ∈ l2) (x : Id) : lookup_var l1 x = lookup_var l2 x := by
-  rcases lookup_cases l1 x with ⟨v, hv⟩ | hs
-  · rw [hv, lookup_of_mem h2 ((h _).1 (lookup_ok_mem hv))]
-  · rcases lookup_cases l2 x with ⟨v, hv⟩ | hs2
-    · rw [lookup_of_mem h1 ((h _).2 (lookup_ok_mem hv)), hv]
-    · rw [hs, hs2]
-
 /-! ## The bindings that `trim_vars` keeps -/
 
 theorem mem_id_iff {x : Id} : ∀ {s : List Id}, mem_id x s = true ↔ x ∈ s

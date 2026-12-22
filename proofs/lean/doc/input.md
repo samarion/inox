@@ -86,6 +86,28 @@ type is canonical (`canon_of_typed`), and its encoding is of the encoder's
 datatype (`has_type_entries`, `ofTy_entries`) and relates to it
 (`rel_entries`).
 
+An encoding determines its bag only up to the order of the entries and which of
+two equal elements the bag holds (`rel_bag_same`, in
+[`BagOrder.lean`](../Inox/BagOrder.lean)). `BagOrder.lean` also defines when
+values, and the questions that the semantics asks the oracle, are equal up to
+this (`BagEq`, `QBag`), and the statement that an oracle doesn't tell them apart
+(`Oracle.RespectsBags`). Soundness doesn't imply that statement, and no theorem
+assumes it yet.
+
+The solver compares the encoder's bags with their own equality, and relies on it
+being an equivalence that the encoder's functions respect.
+[`BagLaws.lean`](../Inox/BagLaws.lean) proves this: every tree whose multiplicities are zero
+or more encodes a bag (`tree_enc`), the encoder's `equals` is an equivalence on
+these trees (`equals_equivalence`), `get` and the nodes of the operations respect
+it (`get_congr`, `node_congr`).
+
+[`BagTyping.lean`](../Inox/BagTyping.lean) relates the types of both sides, for any type of the
+elements, such as a refinement. A value of the type of the trees is a tree of
+values of the type of the elements, where the datatype has no constructors but
+those of the encoder (`tree_of_typed`, `OnlyTrees`), and encodes a bag of elements that the tree
+has (`tree_enc_keys`). The other way round, the encoding of a bag of the type
+is of the encoder's datatype (`has_type_bag`).
+
 ### Encoded programs ([`Encoded.lean`](../Inox/Encoded.lean))
 
 `Encoded.lean` puts these together for programs.
@@ -95,7 +117,7 @@ program by their kinds (`Rel`):
 
 - elements, integers, booleans, sets and the other primitive values are the
   same;
-- a bag relates to its encoding;
+- a bag of the elements relates to its encoding;
 - values of the sorts of the program and tuples relate field by field;
 - two functions relate when the body of one is what the encoder makes of the
   body of the other and the variables that they keep have values that relate.
@@ -113,15 +135,18 @@ encoded program.
 - The bag operations above and multiplicities, where integers may be the
   elements of bags when the elements are integers. A bag of one element has
   any multiplicity: a positive literal, a literal that isn't positive (the
-  empty bag), or an expression that the encoder tests. A bag of several
+  empty bag), or an expression that the encoder tests. The type of the elements
+  of a bag literal is that of the elements of the encoding. A bag of several
   elements is printed as the unions of the bags of its elements that no later
   element overrides (`bagUnions`), and the encoder encodes it as that print,
   so that the operations above cover it.
 - Bags of the values of a sort of the program, whose fields are integers,
-  booleans, primitive values, tuples or values of such sorts (`FlatKind`): the
+  booleans, tuples or values of such sorts (`FlatKind`): the
   elements are then the values of that sort (`elemKind` is `.adt s`), and a
   value of the sort is an element of a bag as integers are where the elements
-  are integers (`BagKind`). Values of such kinds relate only to themselves
+  are integers (`BagKind`). A field of another primitive type isn't covered, as
+  the kind `prim` doesn't tell values of different primitive types apart, whose
+  comparison is stuck. Values of such kinds relate only to themselves
   (`rel_flat`), since constructions keep their type arguments, which are those
   of the elements (`Encodes.adt`). The reader tries the sorts of the elements
   of the bags of the variables as the elements (`covers`, `bestAt`).
@@ -185,6 +210,12 @@ encoded program.
   in any program.
 - Quantifiers over tuples of these types, as parameters, in the arguments of
   sorts and as fields of sorts.
+- Quantifiers over bags of the elements, or of refinements of the type of the
+  elements by the predicates above (`BagElem`), and over tuples of these and of the
+  other types. The parameter of the encoded quantifier is of the encoder's
+  datatype (`ParamKind`). Each bag of the type relates to a value of the datatype of the
+  same type of elements, and each value of the datatype to a bag
+  (`bag_alike`), so that both quantifiers have the same truth (`params_alike`).
 - Quantifiers over dependent tuples of these types (`SigmaType`), such as
   `(a: BigInt, b: { b: BigInt | pre(a) && b > 0 })`, whose components may
   have refinements whose predicates mention the earlier components, of the
@@ -219,7 +250,8 @@ functions whose bodies are of these.
 
 **What it assumes.**
 
-- The invariant of the datatype as the encoder defines it.
+- The definitions of the encoder, with the invariant of the datatype of the
+  trees, and no other constructors of its datatypes.
 - Sorts of the program without equalities, and without invariants other than
   those the certificate gives.
 - An input without equality on functions when the certificate says so.
@@ -231,10 +263,15 @@ functions whose bodies are of these.
 - One type of elements, which the type parameters of functions and of sorts
   with one type parameter are instantiated with, and that is of integers,
   booleans or a type parameter (integers where the input has no type
-  parameter), in the input as in the encoded program.
+  parameter), or the values of a sort, in the input as in the encoded program.
+
+These hypotheses don't contradict each other: [`BagBase.lean`](../Inox/BagBase.lean)
+gives the predicate of the elements and their equality that `Base` is about,
+for each of these types of elements (`base_exists`).
 
 **What it doesn't cover yet.** Bags of bags, bags of tuples or of values of
-sorts with other fields, several types of elements in one input,
+sorts with other fields, bags of the other primitive types, refinements of bags
+by a predicate, several types of elements in one input,
 quantifiers over other values, and the other theories.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
@@ -1375,6 +1412,32 @@ two readings of the query: where it applies their codes, and where a dispatcher 
 checker uses the clauses with these typings (`typedAppsX`), as the calls that give values are known
 in the intended models of its steps.
 
+Under `--assume-checked` (`R.total`), a function value has a result at any arguments of the types
+of its parameters, and an uninterpreted function is one that applies a function value. So a call
+of the query that applies a typed function value to typed arguments gives a value, though no step
+of the certificate says so (`totalApps`, `inv_totalApps`,
+[`Joined/TotalCalls.lean`](../Inox/Joined/TotalCalls.lean)). Neither does the checker need a step for
+a call of a definition: it gives a value where the applications and calls of its body do, where the
+assumptions of the body hold, and where the refinement of its result does (`defConds`,
+[`Joined/BodyVal.lean`](../Inox/Joined/BodyVal.lean)). The conditions follow the paths of the body,
+so that a branch only counts where it is taken. Both are repeated, as the arguments of a call may be
+typed by the result of another, and the checker takes the equations of the definitions at the calls
+found as clauses (`totalK`, `defClauses`,
+[`Joined/TotalRules.lean`](../Inox/Joined/TotalRules.lean)), also for the names that the steps give to
+these bodies (`viaClauses`). It starts from the calls that the intended model answers at any
+arguments: those of the typing symbols, and the codes of the uninterpreted functions (`modelCalls`).
+A body with an expression that `valC`
+has no case for, such as a division or a selection of a field, gets no such calls.
+
+A predicate that calls uninterpreted functions, itself or through definitions, has a value then, too
+(`kindU`, `kindU_ok`, [`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)), so a term is of a
+refinement by it where the predicate is true of the term. The checker takes the clauses that say so
+(`typsX`, `typsX_hold`): with them it knows the terms that are in the domain of a quantifier over such a
+refinement, and has the instances at them. `kindU` has the fragment of integers and Booleans, and
+the uninterpreted functions whose parameters are of these types without refinements. It has no case
+for assumptions, so a predicate that both assumes and calls an uninterpreted function gets no such
+clause.
+
 The values that `admissible` admits at a type are exactly the values of type-checked closures at
 the type without refinements (`admissible_iff_tcv`,
 [`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and whatever the
@@ -1532,13 +1595,17 @@ The link doesn't relate the bags of the input to the encoder's bags in the
 query. Instead, `encodedInput` reads the input as the encoder makes it: the
 definitions of the encoder, which the certificate names in its `encoders`
 witness, and the encoded terms of the constraints, which the link lowers to the
-query as it does other datatypes. The input with bags has no solution where the encoded
+query as it does other datatypes. The script leaves out the definitions that it
+doesn't use, such as the datatype of the bags where the input has no variables
+of bags, and `encodedInput` adds these (`missingBagDefinitions`). The input with bags has no solution where the encoded
 input has none: where `check` holds (in
 `Check.lean`), a solution of the input with bags gives one of the encoded input
 (`solution_encoded`), through `covers_encoded` with the names that
 `bagsCheck` checks, so that nothing of the encoder is trusted. The check takes
 inputs of variables of the integers, the Booleans and the bags of integers,
-with no functions or datatypes of their own.
+with no functions or datatypes of their own. The link doesn't relate the
+members that the solver chooses of the classes of a quotient sort yet (the
+`abs` of its variables), so inputs with variables of bags are not linked.
 
 A bag literal of one element with a positive multiplicity, `(bag.singleton e
 n)`, is encoded as the bag of the `Node` of a `Leaf` and of the `Elem` of `e` and

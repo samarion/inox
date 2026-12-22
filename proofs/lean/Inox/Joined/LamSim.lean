@@ -24,7 +24,7 @@ def KeepsEq (O : Oracle) (Ps P : Program) (S : LSig) (Cd : Id → Value → Prop
     O.value_eq P fuel a' b' = .Ok r
 
 /-- The expressions of the program `Ps` have the values of those of `P` that they are lowered to
-(`Lowers`), where the graph `G` answers the free functions of `P`, and `G` answers the codes of
+(`Lowers`) under conditions that hold, where the graph `G` answers the free functions of `P`, and `G` answers the codes of
 the function values of `Ps`. -/
 structure LinkSim (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) : Prop where

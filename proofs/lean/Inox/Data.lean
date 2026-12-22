@@ -719,7 +719,6 @@ def entKey : MapEntry → Value
 def entVal : MapEntry → Value
   | .MapEntry _ v => v
 
-
 mutual
 /-- The values of the bridge, as SMT values: a value of a datatype is its constructor applied to
 the values of its fields, one at a time, and a set is the set of Logos of the list of its
@@ -2164,16 +2163,6 @@ theorem lookupE_of_not_mem (d x : SmtValue) : ∀ ps : List (SmtValue × SmtValu
     simp only [lookupE, h p (.head _), ↓reduceIte]
     exact lookupE_of_not_mem d x ps fun q hq => h q (.tail _ hq)
 
-theorem lookupE_mem (d x : SmtValue) : ∀ ps : List (SmtValue × SmtValue),
-    lookupE d x ps ≠ d → ∃ p ∈ ps, p.1 = x
-  | [], h => absurd rfl h
-  | p :: ps, h => by
-    simp only [lookupE] at h
-    split at h
-    · exact ⟨p, .head _, by assumption⟩
-    · obtain ⟨q, hq, hqx⟩ := lookupE_mem d x ps h
-      exact ⟨q, .tail _ hq, hqx⟩
-
 theorem getE_props {D : List Data} {A B : Ty} {d k : Value} {xs : List MapEntry}
     (hd : HasV D d B) (hxs : ∀ x ∈ xs, HasV D (entKey x) A ∧ HasV D (entVal x) B) (A' B' : Ty) :
     HasV D (getE D d k xs) B ∧ sizeOf (getE D d k xs) < sizeOf (Value.MapV A' B' xs d) := by
@@ -2651,23 +2640,6 @@ theorem trV_store {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEn
   exact mapOf_ext default _ _ (default_canonical hD default hkA hd) hkv
     (entries_canonical hD default hys) fun x => (hl _ x).symm
 
-open Classical in
-/-- A value is found in a list of values of its type when its SMT value is among theirs. -/
-theorem set_contains_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P)
-    {xs : List Value} {v : Value} {A : Ty} (hE : EqTy D A) (hxs : ∀ x ∈ xs, HasV D x A)
-    (hv : HasV D v A) :
-    O.set_contains P fuel xs v = .Ok (decide (trV D v ∈ xs.map (trV D))) :=
-  set_contains_of hO P v xs fun x hx => value_eq_hasV hD hO P hPD hE (hxs x hx) hv
-
-open Classical in
-theorem subset_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Program)
-    (hPD : ProgData D P)
-    {xs ys : List Value} {A : Ty} (hE : EqTy D A) (hxs : ∀ x ∈ xs, HasV D x A)
-    (hys : ∀ y ∈ ys, HasV D y A) :
-    O.subset P fuel xs ys = .Ok (decide (∀ w ∈ xs.map (trV D), w ∈ ys.map (trV D))) :=
-  subset_of hO P ys xs fun x hx y hy => value_eq_hasV hD hO P hPD hE (hys y hy) (hxs x hx)
-
 end Equality
 
 /-! ## Fields -/
@@ -2859,8 +2831,6 @@ theorem ret_typeof_sel_rec : ∀ (d : SmtDatatype) (i j : Nat),
     exact this
   | .sum c d, i + 1, j => by
     simp [__smtx_ret_typeof_sel_rec, ctorFields, ret_typeof_sel_rec d i j]
-
-/-! ## The datatypes of a program -/
 
 /-! ## Reals -/
 

@@ -157,14 +157,6 @@ variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Ps : 
   {Cd : Id → Value → Prop} {CT : DCodes} {atomH : List TypeBinding → Ty → LK → Bool}
   {atomR : LK → Bool}
 
-theorem valid_chars_mem : ∀ {cs : List Int}, valid_chars cs = true →
-    ∀ c ∈ cs, 0 ≤ c ∧ c < 196608
-  | c :: cs, h, d, hd => by
-    simp only [valid_chars, Bool.and_eq_true, decide_eq_true_eq] at h
-    rcases List.mem_cons.mp hd with rfl | hd
-    · omega
-    · exact valid_chars_mem h.2 d hd
-
 theorem pow2_toNat : ∀ (k : Nat) (w : Int), w.toNat = k → pow2 w = 2 ^ k
   | 0, w, hk => by rw [pow2, dite_eq_left (by omega)]; rfl
   | k + 1, w, hk => by

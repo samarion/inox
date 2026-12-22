@@ -43,7 +43,7 @@ def TruthSound (S : LSig) (Γ : Id → Option (Expr × LK)) (O : Oracle) (Ps : P
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok true)
 
 /-- The parameters `ps` of a quantifier of the input and those, `ps'`, of the quantifier of the
-query, of the kinds `ks`: integers and Booleans as themselves, an instance `ADTType s Ts` of a
+query, of the kinds `ks`: the types of `leafTy` as it has them, an instance `ADTType s Ts` of a
 datatype as the sort `s'` of Logos that `M` pairs with it, a type parameter `a` as the datatype
 `s'` that `W` wraps its integers in with the constructor `c`, and a type of functions that `F`
 gives the dispatcher `g` as the integers, which stand for its function values. -/
@@ -51,8 +51,7 @@ def DataPs (W : Id → Option (Id × Id)) (F : Ty → Option Id) (M : List (Id �
     List Param → List Param → List LK → Prop
   | [], [], [] => True
   | .Param _ T :: ps, .Param _ T' :: ps', k :: ks =>
-    ((T = .IntegerType ∧ T' = .IntegerType ∧ k = .int) ∨
-      (T = .BooleanType ∧ T' = .BooleanType ∧ k = .prim) ∨
+    (leafTy T = some (T', k) ∨
       (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
       (∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧
         W a = some (c, s')) ∨
@@ -64,8 +63,7 @@ theorem dataParam_spec {W : Id → Option (Id × Id)} {F : Ty → Option Id}
     {M : List (Id × List Ty × Id)} {x : Id}
     {T : Ty} {p : Param} {k : LK}
     (h : dataParam W F M x T = some (p, k)) :
-    (T = .IntegerType ∧ p = .Param x .IntegerType ∧ k = .int) ∨
-      (T = .BooleanType ∧ p = .Param x .BooleanType ∧ k = .prim) ∨
+    (∃ T', leafTy T = some (T', k) ∧ p = .Param x T') ∨
       (∃ s Ts s', T = .ADTType s Ts ∧ p = .Param x (.ADTType s' []) ∧ k = .data s ∧
         (s, Ts, s') ∈ M) ∨
       (∃ a c s', T = .TypeParameter a ∧ p = .Param x (.ADTType s' []) ∧ k = .wrap (a, c) ∧
@@ -73,12 +71,6 @@ theorem dataParam_spec {W : Id → Option (Id × Id)} {F : Ty → Option Id}
       ∃ g, p = .Param x .IntegerType ∧ k = .code g ∧ F T = some g := by
   unfold dataParam at h
   split at h
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact .inl ⟨rfl, rfl, rfl⟩
-  · simp only [Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact .inr (.inl ⟨rfl, rfl, rfl⟩)
   · next s Ts =>
     obtain ⟨⟨a, ts, s'⟩, hf, he⟩ := Option.map_eq_some_iff.mp h
     simp only [Prod.mk.injEq] at he
@@ -87,16 +79,21 @@ theorem dataParam_spec {W : Id → Option (Id × Id)} {F : Ty → Option Id}
     have hq := tyEq_eq _ _ _ (by simpa using List.find?_some hf)
     simp only [Ty.ADTType.injEq] at hq
     obtain ⟨rfl, rfl⟩ := hq
-    exact .inr (.inr (.inl ⟨a, ts, s', rfl, rfl, rfl, hm⟩))
+    exact .inr (.inl ⟨a, ts, s', rfl, rfl, rfl, hm⟩)
   · next a =>
     obtain ⟨⟨c, s'⟩, hw, he⟩ := Option.map_eq_some_iff.mp h
     simp only [Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
-    exact .inr (.inr (.inr (.inl ⟨a, c, s', rfl, rfl, rfl, hw⟩)))
-  · obtain ⟨g, hg, he⟩ := Option.map_eq_some_iff.mp h
-    simp only [Prod.mk.injEq] at he
-    obtain ⟨rfl, rfl⟩ := he
-    exact .inr (.inr (.inr (.inr ⟨g, rfl, rfl, hg⟩)))
+    exact .inr (.inr (.inl ⟨a, c, s', rfl, rfl, rfl, hw⟩))
+  · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+    · obtain ⟨⟨T', k'⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
+      simp only [Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      exact .inl ⟨T', hl, rfl⟩
+    · obtain ⟨g, hg, he⟩ := Option.map_eq_some_iff.mp h
+      simp only [Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      exact .inr (.inr (.inr ⟨g, rfl, rfl, hg⟩))
 
 theorem dataParams_spec {W : Id → Option (Id × Id)} {F : Ty → Option Id}
     {M : List (Id × List Ty × Id)} :
@@ -115,15 +112,12 @@ theorem dataParams_spec {W : Id → Option (Id × Id)} {F : Ty → Option Id}
       simp only [Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       obtain ⟨hD, hids⟩ := dataParams_spec hr
-      rcases dataParam_spec hp with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ |
-        ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ | ⟨a, c, s', rfl, rfl, rfl, hw⟩ |
-        ⟨g, rfl, rfl, hg⟩
-      · exact ⟨⟨.inl ⟨rfl, rfl, rfl⟩, hD⟩, by simp [param_ids, hids]⟩
-      · exact ⟨⟨.inr (.inl ⟨rfl, rfl, rfl⟩), hD⟩, by simp [param_ids, hids]⟩
-      · exact ⟨⟨.inr (.inr (.inl ⟨s, Ts, s', rfl, rfl, rfl, hm⟩)), hD⟩, by simp [param_ids, hids]⟩
-      · exact ⟨⟨.inr (.inr (.inr (.inl ⟨a, c, s', rfl, rfl, rfl, hw⟩))), hD⟩,
-          by simp [param_ids, hids]⟩
-      · exact ⟨⟨.inr (.inr (.inr (.inr ⟨g, rfl, rfl, hg⟩))), hD⟩, by simp [param_ids, hids]⟩
+      rcases dataParam_spec hp with ⟨T', hk, rfl⟩ | ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ |
+        ⟨a, c, s', rfl, rfl, rfl, hw⟩ | ⟨g, rfl, rfl, hg⟩
+      · exact ⟨⟨.inl hk, hD⟩, by simp [param_ids, hids]⟩
+      · exact ⟨⟨.inr (.inl ⟨s, Ts, s', rfl, rfl, rfl, hm⟩), hD⟩, by simp [param_ids, hids]⟩
+      · exact ⟨⟨.inr (.inr (.inl ⟨a, c, s', rfl, rfl, rfl, hw⟩)), hD⟩, by simp [param_ids, hids]⟩
+      · exact ⟨⟨.inr (.inr (.inr ⟨g, rfl, rfl, hg⟩)), hD⟩, by simp [param_ids, hids]⟩
     · cases h
 
 /-- What the truth of a quantifier over datatypes takes of the lowering: where a quantifier of
