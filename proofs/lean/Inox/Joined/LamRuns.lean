@@ -82,7 +82,7 @@ variable {cd : Ty → Value → Int}
 
 /-- Values related to themselves are each of its own class. -/
 theorem relTs_self {O : Oracle} {P : Program} : ∀ {xs : List Value} {Ts : List Ty},
-    List.Forall₂ (fun x T => TR O P (erase T) x x) xs Ts →
+    List.Forall₂ (fun x T => SelfT O P (erase T) x) xs Ts →
       RelTs (CSame O P) (erase_all Ts) xs xs
   | _, _, .nil => trivial
   | _, _, .cons h hs => by

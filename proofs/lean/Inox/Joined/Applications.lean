@@ -1056,9 +1056,9 @@ theorem argCase {L : Link} {R : InputRead} {r : TermSteps}
 /-- Arguments of `ArgOf` are related to themselves at their erased types. -/
 theorem args_self {O : Oracle} {R : InputRead} : ∀ {xs : List Value} {Ts : List Ty},
     List.Forall₂ (ArgOf O R) xs Ts →
-      List.Forall₂ (fun v T => TR O R.program (erase T) v v) xs Ts
+      List.Forall₂ (fun v T => SelfT O R.program (erase T) v) xs Ts
   | _, _, .nil => .nil
-  | _, _, .cons h hs => .cons (tcv_tr h.2) (args_self hs)
+  | _, _, .cons h hs => .cons (fun _ _ => tcv_tr (tcv_oracle h.2)) (args_self hs)
 
 /-- Arguments of `ArgOf` are of their erased types. -/
 theorem args_tcvs {O : Oracle} {R : InputRead} {xs : List Value} {Ts : List Ty}
@@ -1083,7 +1083,7 @@ noncomputable def appFun (cd : Ty → Value → Int) (O : Oracle) (R : InputRead
     if h : ∃ r, ∃ xs, (∃ xs'', canonDs xs'' = canonDs xs' ∧
           VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs'' CT) ∧
         List.Forall₂ (ArgT O R H) xs Ts ∧
-        List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts ∧
+        List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts ∧
         (∃ w n, TypedCodeOf O R.program cd (.FunctionType Ts U) w j ∧
           apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r ∧
         W xs xs' then
@@ -2615,7 +2615,7 @@ theorem appFun_ok_fn {O : Oracle} {R : InputRead} {K : Id → Option Id}
     ∃ w r xs, TypedCodeOf O R.program cd (.FunctionType Ts (.FunctionType Ts1 U1)) w j ∧ (∃ xs'', canonDs xs'' = canonDs xs' ∧ VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs'' CT) ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
       (∃ n, apply O R.program true n w xs = .Ok r) ∧
-      List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts ∧ W xs xs' := by
+      List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts ∧ W xs xs' := by
   simp only [appFun] at h
   split at h
   · next hh =>
@@ -2633,7 +2633,7 @@ theorem appFun_ok {O : Oracle} {R : InputRead} {K : Id → Option Id}
     ∃ w r xs, TypedCodeOf O R.program cd (.FunctionType Ts U) w j ∧ (∃ xs'', canonDs xs'' = canonDs xs' ∧ VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs'' CT) ∧
       List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧
       (∃ n, apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r ∧
-      List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts ∧ W xs xs' := by
+      List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts ∧ W xs xs' := by
   simp only [appFun] at h
   split at h
   · next hh =>
@@ -2652,7 +2652,7 @@ theorem appFun_okA {O : Oracle} {R : InputRead} {K : Id → Option Id}
       List.Forall₂ (ArgT O R H) xs Ts ∧
       (∃ n, apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r ∧
       v = lowerR R.ctors R.sorts cd K τ τs μ U r ∧
-      List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts ∧ W xs xs' := by
+      List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts ∧ W xs xs' := by
   simp only [appFun] at h
   split at h
   · next hh =>
@@ -2674,13 +2674,13 @@ theorem appFun_appL {O : Oracle} {R : InputRead} {K : Id → Option Id}
         lowerR R.ctors R.sorts cd K τ τs μ U r0 = lowerR R.ctors R.sorts cd K τ τs μ U r)
     (hvr : VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs' CT)
     (hxs : List.Forall₂ (ArgT O R H) xs Ts)
-    (hxsS : List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts)
+    (hxsS : List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts)
     {W : List Value → List Value → Prop} (hW : W xs xs')
     (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
     appFun cd O R K C CT τ τs μ ds fg cg H W Ts U (.IntV j :: xs') = .Ok (lowerR R.ctors R.sorts cd K τ τs μ U r) := by
   have h : ∃ r, ∃ xs, (∃ xs'', canonDs xs'' = canonDs xs' ∧ VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs'' CT) ∧
       List.Forall₂ (ArgT O R H) xs Ts ∧
-      List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts ∧
+      List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts ∧
       (∃ w n, TypedCodeOf O R.program cd (.FunctionType Ts U) w j ∧ apply O R.program true n w xs = .Ok r) ∧ OfTy R.ctors R.sorts U r ∧ W xs xs' :=
     ⟨r, xs, ⟨xs', rfl, hvr⟩, hxs, hxsS, ⟨w, n, hw, ha⟩, hr, hW⟩
   simp only [appFun]
@@ -2700,7 +2700,7 @@ theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
       apply O R.program true n0 w0 xs0 = .Ok r0 → r0 = r)
     (hvr : VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs' CT)
     (hxs : List.Forall₂ (ArgT O R H) xs Ts)
-    (hxsS : List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts)
+    (hxsS : List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts)
     {W : List Value → List Value → Prop} (hW : W xs xs')
     (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
     appFun cd O R K C CT τ τs μ ds fg cg H W Ts U (.IntV j :: xs') = .Ok (lowerR R.ctors R.sorts cd K τ τs μ U r) :=
@@ -2714,7 +2714,7 @@ theorem appFun_app {O : Oracle} {R : InputRead} {K : Id → Option Id}
     (hdet : ∀ w0 n0 r0, TypedCodeOf O R.program cd (.FunctionType Ts U) w0 j → apply O R.program true n0 w0 xs = .Ok r0 → r0 = r)
     (hvr : VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs' CT)
     (hxs : List.Forall₂ (ArgT O R H) xs Ts)
-    (hxsS : List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts)
+    (hxsS : List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts)
     {W : List Value → List Value → Prop} (hW : W xs xs')
     (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
     appFun cd O R K C CT τ τs μ ds fg cg H W Ts U (.IntV j :: xs') = .Ok (lowerR R.ctors R.sorts cd K τ τs μ U r) :=
@@ -2794,7 +2794,7 @@ theorem cloVal_csame (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R)
     cases hx; cases hy; cases ha; cases hb
     simp only [canonD, Value.IntV.injEq, Value.BoolV.injEq] at hc
     subst hc
-    exact .step (cstep_self (tcv_tr ht))
+    exact .step (cstep_self fun _ _ => tcv_tr (tcv_oracle ht))
   | .ADTV c0 tps0 xs, .ADTType s Us, y, a, b, hp, hx, hy, ht, ht', ha, hb, hd, hd', hc => by
     simp only [plainField, List.contains_iff_mem, Bool.and_eq_true] at hp
     obtain ⟨hs, hU⟩ := hp
@@ -2946,8 +2946,8 @@ theorem tr_self_of_admissible {O : Oracle} (hO : O.SoundRest) {P : Program} {t :
 
 /-- A function value of the input is related to itself at its erased type. -/
 theorem tr_self_of_funPlain {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
-    (h : FunPlain O R T v) : TR O R.program (erase T) v v :=
-  tcv_tr h.2
+    (h : FunPlain O R T v) : SelfT O R.program (erase T) v :=
+  fun _ _ => tcv_tr (tcv_oracle h.2)
 
 /-- The variables of an empty context have related values. -/
 theorem envRel_nil {S : Ty → Value → Value → Prop} {vs1 vs2 : List Binding} :
@@ -3082,7 +3082,7 @@ theorem appFun_app_classN {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.Ty
       List.Forall₂ (ArgT O R H) xs0 Ts → RelTs (CSame O R.program) (erase_all Ts) xs0 xs)
     (hvr : VKs K (codesT O R.program cd) (Ts.map (paramKind τ ds fg cg)) xs xs' CT)
     (hxs : List.Forall₂ (ArgT O R H) xs Ts)
-    (hxsS : List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts)
+    (hxsS : List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts)
     {W : List Value → List Value → Prop} (hW : W xs xs')
     (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r)
     (hres : ∀ r0, CSame O R.program (erase U) r0 r →
@@ -3117,7 +3117,7 @@ theorem app_of_codeC {O : Oracle} (hO : O.Sound) {P P' : Program} (hTW : O.Typin
     (hC : ClassCodes O P cd) {T : Ty} {v w : Value} {j : Int} (hw : TypedCodeOf O P cd T w j)
     (hv : TypedCodeOf O P cd T v j) {As : List Ty} {U : Ty}
     (hT : erase T = .FunctionType As U) (hU : intOrBool U = true) {xs : List Value}
-    (hxs : TRL O P As xs xs) {n : Int} {r : Value}
+    (hxs : SelfTs O P As xs) {n : Int} {r : Value}
     (ha : apply O P true n w xs = .Ok r) : ∃ n', apply O P true n' v xs = .Ok r := by
   have hc := hw.csame hC hv
   rw [hT] at hc
@@ -3131,7 +3131,7 @@ theorem app_of_codeCS {O : Oracle} (hO : O.Sound) {P P' : Program} (hTW : O.Typi
     (hC : ClassCodes O P cd) {T : Ty} {v w : Value} {j : Int} (hw : TypedCodeOf O P cd T w j)
     (hv : TypedCodeOf O P cd T v j) {As : List Ty} {U : Ty}
     (hT : erase T = .FunctionType As U) {xs : List Value}
-    (hxs : TRL O P As xs xs) {n : Int} {r : Value}
+    (hxs : SelfTs O P As xs) {n : Int} {r : Value}
     (ha : apply O P true n w xs = .Ok r) : ∃ n' r', apply O P true n' v xs = .Ok r' := by
   have hc := hw.csame hC hv
   rw [hT] at hc
@@ -3143,7 +3143,7 @@ of integers or Booleans have the same results on arguments related to themselves
 theorem det_codesC {O : Oracle} (hO : O.Sound) {P P' : Program} (hTW : O.TypingWF P')
     (hC : ClassCodes O P cd) {j : Int} {w : Value} {T : Ty} (hw : TypedCodeOf O P cd T w j)
     {As : List Ty} {U : Ty} (hT : erase T = .FunctionType As U) (hU : intOrBool U = true)
-    {xs : List Value} (hxs : TRL O P As xs xs) {n : Int} {r : Value}
+    {xs : List Value} (hxs : SelfTs O P As xs) {n : Int} {r : Value}
     (ha : apply O P true n w xs = .Ok r) :
     ∀ w0 n0 r0, TypedCodeOf O P cd T w0 j → apply O P true n0 w0 xs = .Ok r0 → r0 = r := by
   intro w0 n0 r0 hb0 h0
@@ -3152,25 +3152,23 @@ theorem det_codesC {O : Oracle} (hO : O.Sound) {P P' : Program} (hTW : O.TypingW
 
 /-- Lists related to themselves are of one class position by position. -/
 theorem relTs_of_trl {O : Oracle} {P : Program} :
-    ∀ {Ts : List Ty} {xs : List Value}, TRL O P Ts xs xs → RelTs (CSame O P) Ts xs xs
-  | _, _, .nil => trivial
-  | _, _, .cons h t => ⟨.step (cstep_self h), relTs_of_trl t⟩
+    ∀ {Ts : List Ty} {xs : List Value}, SelfTs O P Ts xs → RelTs (CSame O P) Ts xs xs :=
+  fun h => relTs_of_stepLW world_self ⟨h, h, .inl fun W hW => ⟨h W hW, h W hW⟩⟩
 
 /-- Values related to themselves at the erasures of their types, as a list. -/
 theorem trl_of_forall2 {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs : List Value},
-    List.Forall₂ (fun x T => TR O P (erase T) x x) xs Ts → TRL O P (erase_all Ts) xs xs
-  | _, _, .nil => by simp only [erase_all]; exact .nil
-  | _, _, .cons h t => by simp only [erase_all]; exact .cons h (trl_of_forall2 t)
+    List.Forall₂ (fun x T => SelfT O P (erase T) x) xs Ts → SelfTs O P (erase_all Ts) xs :=
+  trl_of_forall
 
 /-- Integers and Booleans are related to themselves at their types. -/
 theorem trs_self_ib {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs : List Value},
     (∀ T ∈ Ts, intOrBool T = true) → List.Forall₂ IBV Ts xs →
-      List.Forall₂ (fun x T => TR O P (erase T) x x) xs Ts
+      List.Forall₂ (fun x T => SelfT O P (erase T) x) xs Ts
   | _, _, _, .nil => .nil
   | T :: _, _, hT, .cons h t => by
     have hT0 := hT T List.mem_cons_self
     have hTe : erase T = T := by revert hT0; cases T <;> simp [intOrBool, erase]
-    exact .cons (by rw [hTe]; exact .base (ibv_baseV h))
+    exact .cons (by rw [hTe]; exact fun _ _ => .base (ibv_baseV h))
       (trs_self_ib (fun U hU => hT U (List.mem_cons_of_mem _ hU)) t)
 
 theorem eq_of_nodup_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup →
@@ -5586,7 +5584,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
           (T' := .FunctionType (param_types ps) B) rfl
           (hTe'.trans ?_)).2
         simp only [erase, Inox.QEquiv.erase_params_eq_all, erase_all_ibs hpiI, hBe]
-      obtain ⟨n', ha⟩ := app_of_codeC hO hTW hC hbw2 hcv hTe' hB (trl_of_ibv hibA) ha
+      obtain ⟨n', ha⟩ := app_of_codeC hO hTW hC hbw2 hcv hTe' hB (fun _ _ => trl_of_ibv hibA) ha
       rw [hw] at ha
       obtain ⟨hr0, hth⟩ := (hft.2.2 args (args_of_intOrBool hxs hpiI)).answer hTW n' r0 ha
       obtain ⟨bs, hbs, hht⟩ := hth (params_have_types_ints hO hTW ps args _
@@ -5596,7 +5594,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
       simp only [baseTy, hBb] at hr0
       rw [← hw] at ha
       rw [appFun_app hcv hpiI
-        (det_codesC hO hTW hC hcv hTe' hB (trl_of_ibv hibA) ha) hvk
+        (det_codesC hO hTW hC hcv hTe' hB (fun _ _ => trl_of_ibv hibA) ha) hvk
         (argsT_of_ib hxs hpiI)
         (trs_self_ib hpiI hibA) hW2 ha hr0] at hv
       have hrv : r0 = v ∧ SortV (isBoolTy B) v := by
@@ -6731,7 +6729,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   have hibW : List.Forall₂ IBV Ts ws := by
     have := ibv_erase_of_ofTy (by rw [hTsE]; exact hib Ts hTsI) hxs
     rwa [hTsE] at this
-  obtain ⟨n1, r0, ha⟩ := app_of_codeCS hO hTW hC hbw1 hcv hEe (trl_of_ibv hibW) ha
+  obtain ⟨n1, r0, ha⟩ := app_of_codeCS hO hTW hC hbw1 hcv hEe (fun _ _ => trl_of_ibv hibW) ha
   obtain ⟨hr0, hth⟩ := (hvt.2.2 ws (args_of_intOrBool hxs (hib Ts hTsI))).answer hTW n1 r0 ha
   have hr0f : OfTy R.ctors R.sorts (.FunctionType Ts' (.RefinementType y B p)) r0 :=
     hr0
@@ -6740,7 +6738,7 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   rw [appFun_app_classN hO hTW hCC hcv
     (fun xs0 hvr0 hxs0 => by
       rw [args_ib_eq (hib Ts hTsI) hxs (args_ofTy (args_of_argT hxs0)) hvk hvr0]
-      exact relTs_of_trl (by rw [hTsE]; exact trl_of_ibv hibW))
+      exact relTs_of_trl (by rw [hTsE]; exact fun _ _ => trl_of_ibv hibW))
     hvk (argsT_of_ib hxs (hib Ts hTsI)) (trs_self_ib (hib Ts hTsI) hibW) hW1 ha .fn
     fun _ hc => lowerR_clo hCC rfl hc] at hw
   simp only [lowerR, canonD, lowC, lowerIn, wrapTy, lowerT, Result.Ok.injEq] at hw
@@ -6779,10 +6777,10 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   have hibA : List.Forall₂ IBV Ts' as := by
     have := ibv_erase_of_ofTy (by rw [hTsE']; exact hib Ts' hTsI') hys
     rwa [hTsE'] at this
-  obtain ⟨fuel1, ha1⟩ := app_of_codeC hO hTW hC hbw2 hcr hE2 hB (trl_of_ibv hibA) ha1
+  obtain ⟨fuel1, ha1⟩ := app_of_codeC hO hTW hC hbw2 hcr hE2 hB (fun _ _ => trl_of_ibv hibA) ha1
   have ht1 := fht_typed hO hTW hf (have_types_intOrBool hO hTW hys (hib Ts' hTsI')) ha1
   rw [appFun_app hcr (hib Ts' hTsI')
-    (det_codesC hO hTW hC hcr hE2 hB (trl_of_ibv hibA) ha1) hvk' (argsT_of_ib hys (hib Ts' hTsI')) (trs_self_ib (hib Ts' hTsI') hibA) hW2 ha1 hr1] at hv'
+    (det_codesC hO hTW hC hcr hE2 hB (fun _ _ => trl_of_ibv hibA) ha1) hvk' (argsT_of_ib hys (hib Ts' hTsI')) (trs_self_ib (hib Ts' hTsI') hibA) hW2 ha1 hr1] at hv'
   obtain ⟨hIB, hvr⟩ := lower_intOrBool hB hr1 (Result.Ok.inj hv').symm
   subst hvr
   -- the refinement of the result
@@ -15757,7 +15755,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           subst hE1
           have hk' := hk.elim id id
           simp only [Bool.and_eq_true] at hk'
-          exact fkR_relK hO (fun a v h hv => hOpX false bs' (fun h => by cases h) hl' B1 c.Γ c.Δ
+          have hE : IsExt R.program := by simp [IsExt, InputRead.program, hk'.1]
+          exact fkR_relK hO hE (fun a v h hv => hOpX false bs' (fun h => by cases h) hl' B1 c.Γ c.Δ
             vs a e' k (max f0 0) v (le_max_right _ _) hE2 hD h hv) hk'.2 hv)
         (fun c E hI => hBI' c E hI f0)
         (fun c E hI a a' ha hh => by
