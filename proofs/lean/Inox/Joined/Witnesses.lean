@@ -298,24 +298,27 @@ def sortSub (ss : List ADTSort) (s : Id) (tps : List Ty) : List (Id × Ty) :=
   | .Ok (.Sort _ tparams _ _) => tparams.zip tps
   | _ => []
 
-/-- The variable and the predicate of the refinement of the integers that the type `T` of a field
-is, or the type argument of `σ` of its type parameter. -/
-def fieldRef (σ : List (Id × Ty)) : Option Ty → Option (Id × Expr)
-  | some (.RefinementType y .IntegerType q) => some (y, q)
+/-- The kinds of the variables of a predicate on `y`, of the type `b`. -/
+def varK (y : Id) (b : Ty) : Id → Option ValK := fun z => if z = y then some (valKOf b) else none
+
+/-- The variable, the base and the predicate of the refinement, of a chain over a type of `keptTy`,
+that the type `T` of a field is, or the type argument of `σ` of its type parameter. -/
+def fieldRef (σ : List (Id × Ty)) : Option Ty → Option (Id × Ty × Expr)
+  | some (.RefinementType y U q) => (refChainB U).map fun r => (y, r.1, q)
   | some (.TypeParameter a) => match σ.lookup a with
-    | some (.RefinementType y .IntegerType q) => some (y, q)
+    | some (.RefinementType y U q) => (refChainB U).map fun r => (y, r.1, q)
     | _ => none
   | _ => none
 
 /-- What the conjunct `a` of the typing of a variable of the query, of the field `f` of the
 fields `fs` where the type parameters are those of `σ`, is lowered from: `true`, or the
-refinement of the field, of the integers by a predicate of `pIntKind`, where its variable is the
+refinement of the field by a predicate with a value of `pkind`, where its variable is the
 selection of the field of `x`. -/
 def refIn (x : Id) (σ : List (Id × Ty)) (fs : List Param) (f : Id) : Expr → Option Expr
   | .BooleanLiteral true => some (.BooleanLiteral true)
   | _ => match fieldRef σ (fieldTy fs f) with
-    | some (y, q) =>
-      if pIntKind y q = some false then some (.Let y (.ADTSelector (.Variable x) f) q) else none
+    | some (y, b, q) =>
+      if pkind (varK y b) q = some .bool then some (.Let y (.ADTSelector (.Variable x) f) q) else none
     | none => none
 
 /-- The invariant of the sort without type parameters of the field `g` of the fields `fs`, at
@@ -339,8 +342,8 @@ def fieldIn (Fd : Id → Option Id) (ss : List ADTSort) (x : Id) (σ : List (Id 
     | some p => fieldInv ss fs (paramName p) (.ADTSelector (.Variable x) (paramName p))
     | none => none
   | _ => match fieldRef σ (fieldTy fs f) with
-    | some (y, q) =>
-      if pIntKind y q = some false then some (.Let y (.ADTSelector (.Variable x) f) q) else none
+    | some (y, b, q) =>
+      if pkind (varK y b) q = some .bool then some (.Let y (.ADTSelector (.Variable x) f) q) else none
     | none => none
 
 /-- What the typing `a` of the fields `fs` of a constructor, of a variable of the query, is
@@ -1473,32 +1476,92 @@ theorem select_field_ty {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
       exact ⟨u, E', by simp [select_field, hg, h1], by
         rw [h2, Inox.Simplified.env_types_bind], h3⟩
 
-/-- An integer of a refinement by a predicate of `pIntKind` makes the predicate true wherever
-the variable of the refinement is that integer. -/
+/-- The values of the types of `keptTy` are of their kinds. -/
+theorem kept_valK {v : Value} {T : Ty} (h : WitV.WitV0 v T) : (valKOf T).has v := by
+  obtain ⟨hk, h⟩ := h
+  cases T <;> simp [keptTy] at hk <;> cases v <;> simp [prim_has_type] at h
+  case RealType => exact ⟨_, _, rfl, by omega⟩
+  all_goals simp_all [valKOf, ValK.has]
+
+/-- The variable of a predicate on `y`, of the type `b`, is of its kind. -/
+theorem varK_has {b : Ty} {v : Value} (h : WitV.WitV0 v b) {tys : List TypeBinding}
+    {vars : List Binding} {y : Id} : ∀ z κ, varK y b z = some κ →
+      ∃ w, lookup_var (env_vars (.Env tys (.Binding y v :: vars))) z = .Ok w ∧ κ.has w := by
+  intro z κ hz
+  unfold varK at hz
+  split at hz
+  · next hzy =>
+    cases hz
+    subst hzy
+    exact ⟨v, by simp [env_vars, lookup_var], kept_valK h⟩
+  · cases hz
+
+/-- A value of a chain of refinements is of its base, and of each refinement of the chain. -/
+theorem refChain_types {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
+    {env : Env} {v : Value} :
+    ∀ (T b : Ty) (rs : List (Id × Expr)), refChainB T = some (b, rs) →
+      O.has_type Ps env v T = true → O.has_type Ps env v b = true ∧
+        ∀ a ∈ rs, ∃ U, O.has_type Ps env v (.RefinementType a.1 U a.2) = true
+  | T, b, rs, h, ht => by
+    cases T with
+    | RefinementType y t p =>
+      simp only [refChainB, Option.map_eq_some_iff] at h
+      obtain ⟨⟨b', rs'⟩, h', he⟩ := h
+      cases he
+      have ht0 := ht
+      (rw [(hTW.so hO).has_type] at ht <;> try twf)
+      simp only [Bool.and_eq_true] at ht
+      obtain ⟨i1, i2⟩ := refChain_types hO hTW t b' rs' h' ht.1
+      refine ⟨i1, fun a ha => ?_⟩
+      rcases List.mem_append.mp ha with ha | ha
+      · exact i2 a ha
+      · simp at ha; subst ha; exact ⟨t, ht0⟩
+    | _ =>
+      simp only [refChainB] at h
+      split at h
+      · cases h; exact ⟨ht, by simp⟩
+      · cases h
+
+/-- A value of a refinement by a predicate with a value (`pkind`) makes the predicate true
+wherever the variable of the refinement is that value. -/
 theorem ref_field_true {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E env : Env} {u : Value}
-    {y : Id} {q : Expr} (hq : pIntKind y q = some false)
-    (hu : O.has_type P E u (.RefinementType y .IntegerType q) = true)
+    {y : Id} {U b : Ty} {rs : List (Id × Expr)} {q : Expr} (hb : refChainB U = some (b, rs))
+    (hq : pkind (varK y b) q = some .bool)
+    (hu : O.has_type P E u (.RefinementType y U q) = true)
     (hy : lookup_var (env_vars env) y = .Ok u) (fuel : Int) :
     feval noGraph O P fuel env q = .Ok (.BoolV true) := by
   (rw [(hTW.so hO).has_type] at hu <;> try twf)
   simp only [Bool.and_eq_true] at hu
   obtain ⟨hi, hh⟩ := hu
   rw [(hTW.so hO).holds _ _ _ (hTW.wf hh)] at hh
-  (rw [(hTW.so hO).has_type] at hi <;> try twf)
-  cases u <;> simp at hi
-  rename_i i
-  obtain ⟨w, hw, -, hb⟩ := peval_of_kind y i q false hq
-  obtain ⟨b, rfl⟩ := hb rfl
+  have hv := witV0_of_has hO (refChainB_kept hb) (refChain_types hO hTW U b rs hb hi).1
   simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
   obtain ⟨f0, w0, hf0, hw0⟩ := hh
-  have hyE : lookup_var (env_vars (env_bind E y (.IntV i))) y = .Ok (.IntV i) := by
+  have hE : lookup_var (env_vars (env_bind E y u)) y = .Ok u := by
     cases E; simp [env_bind, env_vars, lookup_var]
-  have h1 := peval_sound (O := O) hO (P := P) (fuel := f0) hyE q hw
-  rw [h1] at hf0
-  cases hf0
+  have hk : ∀ {e : Env}, lookup_var (env_vars e) y = .Ok u → ∀ z κ, varK y b z = some κ →
+      ∃ w, lookup_var (env_vars e) z = .Ok w ∧ κ.has w := by
+    intro e he z κ hz
+    unfold varK at hz
+    split at hz
+    · next hzy => cases hz; subst hzy; exact ⟨u, he, kept_valK hv⟩
+    · cases hz
+  obtain ⟨_, hw, c, rfl⟩ := pkind_eval (A := asmC noGraph O P) (G := noGraph) (P := P)
+    (fuel := fuel) hO q env _ _ (hk hy) hq
+  -- the predicate has the same value where `y` is bound to `u`
+  have he := pkind_eq (A := asmC noGraph O P) (G := noGraph) (O := O) (P := P) (fuel := fuel) q
+    (varK y b) env (env_bind E y u) (fun z hz => by
+      unfold varK at hz
+      split at hz
+      · next hzy => subst hzy; rw [hy, hE]
+      · cases hz) (by simp [hq])
+  have h1 := (Inox.FMono.feval_mono_all hO (le_max_left fuel f0) _ _).ok (he ▸ hw)
+  have h2 := (Inox.FMono.feval_mono_all hO (le_max_right fuel f0) _ _).ok hf0
+  rw [h1] at h2
+  cases h2
   simp only [value_holds] at hw0
   subst hw0
-  exact Inox.Bridge.fpeval_sound hO hy q hw
+  exact hw
 
 theorem lookup_type_bind (tenv : List TypeBinding) : ∀ (tps : List Id) (args : List Ty) {a : Id}
     {T : Ty}, (tps.zip args).lookup a = some T →
@@ -1522,22 +1585,26 @@ theorem lookup_type_bind (tenv : List TypeBinding) : ∀ (tps : List Id) (args :
 those of `σ`, is of that refinement. -/
 theorem fieldRef_ty {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {u : Value}
     {tparams : List Id} {tps : List Ty} {tenv : List TypeBinding}
-    (henv : env_types E = bind_types tparams tps tenv) {T : Ty} {y : Id} {q : Expr}
-    (hr : fieldRef (tparams.zip tps) (some T) = some (y, q)) (hu : O.has_type P E u T = true) :
-    ∃ E', O.has_type P E' u (.RefinementType y .IntegerType q) = true := by
+    (henv : env_types E = bind_types tparams tps tenv) {T : Ty} {y : Id} {b : Ty}
+    {q : Expr} (hr : fieldRef (tparams.zip tps) (some T) = some (y, b, q)) (hu : O.has_type P E u T = true) :
+    ∃ E' U rs, refChainB U = some (b, rs) ∧
+      O.has_type P E' u (.RefinementType y U q) = true := by
   cases T with
   | RefinementType y' U q' =>
-    cases U <;> simp [fieldRef] at hr
-    obtain ⟨rfl, rfl⟩ := hr
-    exact ⟨E, hu⟩
+    simp only [fieldRef, Option.map_eq_some_iff] at hr
+    obtain ⟨⟨b', rs⟩, hb, he⟩ := hr
+    cases he
+    exact ⟨E, U, rs, hb, hu⟩
   | TypeParameter a =>
     simp only [fieldRef] at hr
     split at hr
-    · next y' q' hl =>
-      cases hr
+    · next y' U q' hl =>
+      simp only [Option.map_eq_some_iff] at hr
+      obtain ⟨⟨b', rs⟩, hb, he⟩ := hr
+      cases he
       (rw [(hTW.so hO).has_type] at hu <;> try twf)
       simp only [henv, lookup_type_bind tenv tparams tps hl] at hu
-      exact ⟨_, hu⟩
+      exact ⟨_, U, rs, hb, hu⟩
     · cases hr
   | _ => simp [fieldRef] at hr
 
@@ -1556,7 +1623,7 @@ theorem refIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} (hTW : O.Typin
   split at h
   · cases h; simp [fevalA]
   · split at h
-    · next y q hr =>
+    · next y b q hr =>
       split at h
       · next hq =>
         cases h
@@ -1565,7 +1632,7 @@ theorem refIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} (hTW : O.Typin
         | some T =>
         rw [hft] at hr
         obtain ⟨u, E'', hsel, he, hu⟩ := select_field_ty hO hTW hp hft
-        obtain ⟨E3, hu3⟩ := fieldRef_ty hO hTW (he.trans henv) hr hu
+        obtain ⟨E3, U, rs, hb, hu3⟩ := fieldRef_ty hO hTW (he.trans henv) hr hu
         have hs : feval noGraph O (.Program fns cs ss is eqs ft) fuel env
             (.ADTSelector (.Variable x) f) = .Ok u := by
           simp only [fevalA, hx, hc]; exact hsel
@@ -1573,7 +1640,7 @@ theorem refIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} (hTW : O.Typin
           cases env; simp [env_bind, env_vars, lookup_var]
         rw [fevalA]
         simp only [hs]
-        exact ref_field_true hO hTW hq hu3 hyu fuel
+        exact ref_field_true hO hTW hb hq hu3 hyu fuel
       · cases h
     · cases h
 
@@ -2148,32 +2215,6 @@ theorem chainAll_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : En
     rcases hg with rfl | hg
     · exact hgi
     · exact ih g hg
-
-/-- A value of a chain of refinements is of its base, and of each refinement of the chain. -/
-theorem refChain_types {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
-    {env : Env} {v : Value} :
-    ∀ (T b : Ty) (rs : List (Id × Expr)), refChainB T = some (b, rs) →
-      O.has_type Ps env v T = true → O.has_type Ps env v b = true ∧
-        ∀ a ∈ rs, ∃ U, O.has_type Ps env v (.RefinementType a.1 U a.2) = true
-  | T, b, rs, h, ht => by
-    cases T with
-    | RefinementType y t p =>
-      simp only [refChainB, Option.map_eq_some_iff] at h
-      obtain ⟨⟨b', rs'⟩, h', he⟩ := h
-      cases he
-      have ht0 := ht
-      (rw [(hTW.so hO).has_type] at ht <;> try twf)
-      simp only [Bool.and_eq_true] at ht
-      obtain ⟨i1, i2⟩ := refChain_types hO hTW t b' rs' h' ht.1
-      refine ⟨i1, fun a ha => ?_⟩
-      rcases List.mem_append.mp ha with ha | ha
-      · exact i2 a ha
-      · simp at ha; subst ha; exact ⟨t, ht0⟩
-    | _ =>
-      simp only [refChainB] at h
-      split at h
-      · cases h; exact ⟨ht, by simp⟩
-      · cases h
 
 /-- A value of a kind of primitive values that holds or fails is the Boolean that says so. -/
 theorem vt_prim_bool {O : Oracle} {P : Program} {T : Id → Option (Id × List Ty × List LK)}

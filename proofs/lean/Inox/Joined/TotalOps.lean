@@ -649,4 +649,90 @@ theorem renVL_eval (hτ : ∀ x p, τ x = some p →
 end
 end
 
+/-- The operands of an operation of `binK` have kinds. -/
+theorem binK_isSome {f : ValK → Option ValK} {a b : Option ValK} {κ : ValK}
+    (h : binK f a b = some κ) : a.isSome = true ∧ b.isSome = true := by
+  obtain ⟨k, rfl, rfl, -⟩ := binK_spec h
+  simp
+
+section
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
+
+mutual
+/-- The value of an expression of `pkind` depends on the values of the variables of `kd` only. -/
+theorem pkind_eq : ∀ (e : Expr) (kd : Id → Option ValK) (env env' : Env),
+    (∀ z, (kd z).isSome = true → lookup_var (env_vars env) z = lookup_var (env_vars env') z) →
+    (pkind kd e).isSome = true → fevalA A G O P fuel env e = fevalA A G O P fuel env' e
+  | e, kd, env, env', hy, h => by
+    obtain ⟨κ, h⟩ := Option.isSome_iff_exists.mp h
+    cases e with
+    | Variable z => simp only [fevalA]; rw [hy z (by simpa [pkind] using Option.isSome_iff_exists.mpr ⟨κ, h⟩)]
+    | IntegerLiteral _ | BooleanLiteral _ | CharLiteral _ | StringLiteral _ | BVLiteral _ _ _
+    | FractionLiteral _ _ => simp only [fevalA]
+    | Let z v b =>
+      simp only [pkind] at h
+      split at h
+      · next k hk =>
+        simp only [fevalA, pkind_eq v kd env env' hy (by simp [hk])]
+        split
+        · next w _ =>
+          refine pkind_eq b (fun y => if y = z then some k else kd y) _ _ (fun y hy' => ?_) (by simp [h])
+          cases env; cases env'
+          simp only [env_bind, env_vars, lookup_var]
+          split
+          · rfl
+          · next hne =>
+            split at hy'
+            · next he => exact absurd he fun he => hne (by simp [he])
+            · exact hy y hy'
+        all_goals rfl
+      · cases h
+    | Plus a b | Minus a b | Times a b | Division a b | Remainder a b | Modulo a b | LessThan a b
+    | GreaterThan a b | LessEquals a b | GreaterEquals a b | Equals a b | Implies a b | StringConcat a b
+    | BVAnd a b | BVOr a b | BVXor a b | BVShiftLeft a b | BVAShiftRight a b | BVLShiftRight a b =>
+      simp only [pkind] at h
+      obtain ⟨ha, hb⟩ := binK_isSome h
+      simp only [fevalA, feval_boolA, feval_stringA, pkind_eq a kd env env' hy ha,
+        pkind_eq b kd env env' hy hb]
+    | Not a | UMinus a | BVNot a =>
+      simp only [pkind, Option.bind_eq_some_iff] at h
+      obtain ⟨k, hk, -⟩ := h
+      simp only [fevalA, feval_boolA, pkind_eq a kd env env' hy (by simp [hk])]
+    | StringLength a | BVUnsignedToSigned a | BVSignedToUnsigned a | BVToInt a
+    | BVNarrowingCast a _ | BVWideningCast a _ | IntToBV _ _ a =>
+      have ha : (pkind kd a).isSome = true := by
+        cases hk : pkind kd a <;> simp [pkind, hk] at h ⊢
+      simp only [fevalA, feval_stringA, feval_intA, pkind_eq a kd env env' hy ha]
+    | IfExpr c a b | SubString c a b =>
+      have hc : (pkind kd c).isSome = true ∧ (pkind kd a).isSome = true ∧
+          (pkind kd b).isSome = true := by
+        cases hk : pkind kd c <;> cases hk1 : pkind kd a <;> cases hk2 : pkind kd b <;>
+          simp [pkind, hk, hk1, hk2, binK] at h ⊢ <;> split at h <;> simp at h
+      simp only [fevalA, feval_boolA, feval_stringA, feval_intA, pkind_eq c kd env env' hy hc.1,
+        pkind_eq a kd env env' hy hc.2.1, pkind_eq b kd env env' hy hc.2.2]
+    | And es | Or es =>
+      simp only [pkind] at h
+      split at h
+      · next hs =>
+        have := pkindL_eq es kd env env' hy hs
+        simp only [fevalA, this.1, this.2]
+      · cases h
+    | _ => simp [pkind] at h
+/-- `pkind_eq` of each conjunct or disjunct. -/
+theorem pkindL_eq : ∀ (es : List Expr) (kd : Id → Option ValK) (env env' : Env),
+    (∀ z, (kd z).isSome = true → lookup_var (env_vars env) z = lookup_var (env_vars env') z) →
+    es.all (fun e => pkind kd e = some .bool) = true →
+    feval_andA A G O P fuel env es = feval_andA A G O P fuel env' es ∧
+      feval_orA A G O P fuel env es = feval_orA A G O P fuel env' es
+  | [], _, _, _, _, _ => by simp [feval_andA, feval_orA]
+  | e :: es, kd, env, env', hy, h => by
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h
+    have h1 := pkind_eq e kd env env' hy (by simp [h.1])
+    have h2 := pkindL_eq es kd env env' hy h.2
+    constructor
+    · rw [feval_andA, feval_andA]; simp only [feval_boolA, h1, h2.1]
+    · rw [feval_orA, feval_orA]; simp only [feval_boolA, h1, h2.2]
+end
+end
+
 end Inox.Joined
