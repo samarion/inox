@@ -313,6 +313,70 @@ theorem eq_sorts_eq (cs : List Constructor) (ss : List ADTSort) : eq_sorts cs ss
     eq_sorts_iter_eq, sort_ids_eq]
   simp only [all_fields_eq_eq, dite_eq_ite]
 
+mutual
+theorem fo_type_eq (ss : List ADTSort) (es : List Id) : ∀ t : Ty, fo_type ss es t = foTy ss es t
+  | .TupleType ts => by simp only [fo_type, foTy, fo_types_eq ss es ts]
+  | .SetType u => by simp only [fo_type, foTy, fo_type_eq ss es u]
+  | .MapType u w => by simp only [fo_type, foTy, fo_type_eq ss es u, fo_type_eq ss es w]
+  | .RefinementType _ u _ => by simp only [fo_type, foTy, fo_type_eq ss es u]
+  | .ADTType s tps => by
+    have hm : mem_id s es = decide (s ∈ es) :=
+      Bool.eq_iff_iff.mpr ⟨fun h => decide_eq_true (Inox.Canon.mem_id_iff.1 h),
+        fun h => Inox.Canon.mem_id_iff.2 (of_decide_eq_true h)⟩
+    simp only [fo_type, foTy, fo_types_eq ss es tps, sort_has_equality_eq, hm]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .BagType _ | .PropType
+  | .PiType _ _ | .SigmaType _ _ | .FunctionType _ _ => by simp only [fo_type, foTy]
+
+theorem fo_types_eq (ss : List ADTSort) (es : List Id) :
+    ∀ ts : List Ty, fo_types ss es ts = foTys ss es ts
+  | [] => rfl
+  | t :: ts => by simp only [fo_types, foTys, fo_type_eq ss es t, fo_types_eq ss es ts]
+end
+
+theorem foTys_list (ss : List ADTSort) (es : List Id) :
+    ∀ ts : List Ty, foTys ss es ts = ts.all (foTy ss es)
+  | [] => rfl
+  | t :: ts => by simp only [foTys, List.all_cons, foTys_list ss es ts]
+
+theorem sort_fields_fo_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) :
+    sort_fields_fo cs ss es s = sortFieldsFo cs ss es s := by
+  unfold sortFieldsFo
+  induction cs with
+  | nil => rfl
+  | cons k cs ih =>
+    cases k
+    simp only [sort_fields_fo, fo_types_eq, foTys_list, List.all_cons, ih, bne]
+    congr 2
+
+theorem filter_fields_fo_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) :
+    ∀ xs : List Id, filter_fields_fo cs ss es xs = xs.filter (sortFieldsFo cs ss es)
+  | [] => rfl
+  | x :: xs => by
+    simp only [filter_fields_fo, List.filter_cons, sort_fields_fo_eq, filter_fields_fo_eq cs ss es xs]
+    split <;> simp_all
+
+theorem all_fields_fo_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) :
+    ∀ xs : List Id, all_fields_fo cs ss es xs = xs.all (sortFieldsFo cs ss es)
+  | [] => rfl
+  | x :: xs => by
+    simp only [all_fields_fo, List.all_cons, sort_fields_fo_eq, all_fields_fo_eq cs ss es xs]
+
+theorem fo_sorts_iter_eq (cs : List Constructor) (ss : List ADTSort) :
+    ∀ (n : Nat) (es : List Id), fo_sorts_iter cs ss n es = foSortsIter cs ss n es
+  | 0, es => by rw [fo_sorts_iter]; simp [foSortsIter]
+  | n + 1, es => by
+    rw [fo_sorts_iter]
+    simp only [show ¬((n + 1 : Nat) : Int) ≤ 0 by omega, dite_false, foSortsIter]
+    rw [show ((n + 1 : Nat) : Int) - 1 = (n : Int) by omega, fo_sorts_iter_eq cs ss n,
+      filter_fields_fo_eq]
+
+theorem fo_sorts_eq (cs : List Constructor) (ss : List ADTSort) : fo_sorts cs ss = foSorts cs ss := by
+  unfold fo_sorts foSorts
+  rw [sort_count_eq, show (ss.length : Int) + 1 = ((ss.length + 1 : Nat) : Int) by omega,
+    fo_sorts_iter_eq, sort_ids_eq]
+  simp only [all_fields_fo_eq, dite_eq_ite]
+
 open Classical in
 theorem ctx_vars_eq (ctx : List Param) (e : Expr) : ctx_vars ctx e = ctxVars (ctxL ctx) e := by
   unfold ctx_vars ctxVars
@@ -632,7 +696,7 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
       ctxL_cons, ctxL_append, ctxL_zip, ctx_type_eq, erase_type_eq, scalar_1_eq, scalar_2_eq,
       boolean_of_eq, map_tuple_type_eq, is_error_eq, is_some_type_eq, all_boolean_eq,
       selector_type_eq, ctor_sort_eq, field_types_eq, invariant_ok_eq, sort_has_equality_eq,
-      eq_types_eq, eq_sorts_eq, subst_types_map, subst_type_eq, ctx_vars_eq, eq_vars_eq,
+      eq_types_eq, eq_sorts_eq, fo_type_eq, fo_sorts_eq, subst_types_map, subst_type_eq, ctx_vars_eq, eq_vars_eq,
       ← find_instance_eq, set_op_type, bag_op_type, dite_eq_ite, is_type_eq (u := Ty.BooleanType) rfl, is_type_eq (u := Ty.IntegerType) rfl,
       is_type_eq (u := Ty.StringType) rfl, is_type_eq (u := Ty.RoundingModeType) rfl]
     all_goals clear ih IHL

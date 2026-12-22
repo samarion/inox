@@ -180,7 +180,7 @@ theorem lookupK_eq_mget {xs : List MapEntry} {d a : Value} : lookupK (eqKey a) x
   simp only [lookupK, mget, clsVal, this]
   cases (keyCls (canonD a) xs).head? <;> rfl
 
-theorem map_keys_eq (xs : List MapEntry) : map_keys xs = entryKeys xs := by
+theorem mkeys_eq (xs : List MapEntry) : map_keys xs = entryKeys xs := by
   induction xs with
   | nil => simp [map_keys, entryKeys]
   | cons x xs ih => obtain ⟨k, v⟩ := x; simp [map_keys, entryKeys, ih]

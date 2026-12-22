@@ -3851,6 +3851,71 @@ object Semantics {
         })
       }
 
+    def fo_type(ss: List[Sort], es: List[Id], t: Type): Boolean =
+      ((t) match {
+        case IntegerType() => true
+        case BooleanType() => true
+        case UnitType() => true
+        case CharType() => true
+        case RealType() => true
+        case StringType() => true
+        case BVType(_, _) => true
+        case FPType(_, _) => true
+        case RoundingModeType() => true
+        case TypeParameter(_) => true
+        case TupleType(ts) => fo_types(ss, es, ts)
+        case SetType(u) => fo_type(ss, es, u)
+        case MapType(k, v) => (fo_type(ss, es, k) && fo_type(ss, es, v))
+        case ADTType(s, tps) => ((!(sort_has_equality(ss, s)) && mem_id(s, es)) && fo_types(ss, es, tps))
+        case RefinementType(_, u, _) => fo_type(ss, es, u)
+        case _ => false
+      })
+
+    def fo_types(ss: List[Sort], es: List[Id], ts: List[Type]): Boolean =
+      ((ts) match {
+        case Nil() => true
+        case Cons(t, rest) => (fo_type(ss, es, t) && fo_types(ss, es, rest))
+      })
+
+    def sort_fields_fo(cs: List[Constructor], ss: List[Sort], es: List[Id], s: Id): Boolean =
+      ((cs) match {
+        case Nil() => true
+        case Cons(Constructor(_, s2, fs), rest) => ((!((s2 == s)) || fo_types(ss, es, param_types(fs))) && sort_fields_fo(rest, ss, es, s))
+      })
+
+    def filter_fields_fo(cs: List[Constructor], ss: List[Sort], es: List[Id], xs: List[Id]): List[Id] =
+      ((xs) match {
+        case Nil() => Nil()
+        case Cons(x, rest) => (if (sort_fields_fo(cs, ss, es, x)) {
+            Cons(x, filter_fields_fo(cs, ss, es, rest))
+          } else {
+            filter_fields_fo(cs, ss, es, rest)
+          })
+      })
+
+    def all_fields_fo(cs: List[Constructor], ss: List[Sort], es: List[Id], xs: List[Id]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => (sort_fields_fo(cs, ss, es, x) && all_fields_fo(cs, ss, es, rest))
+      })
+
+    def fo_sorts_iter(cs: List[Constructor], ss: List[Sort], k: BigInt, es: List[Id]): List[Id] =
+      (if ((k <= BigInt(0))) {
+        es
+      } else {
+        fo_sorts_iter(cs, ss, (k - BigInt(1)), filter_fields_fo(cs, ss, es, es))
+      })
+
+    def fo_sorts(cs: List[Constructor], ss: List[Sort]): List[Id] =
+      {
+        val es = fo_sorts_iter(cs, ss, (sort_count(ss) + BigInt(1)), sort_ids(ss))
+        (if (all_fields_fo(cs, ss, es, es)) {
+          es
+        } else {
+          Nil()
+        })
+      }
+
     def find_instance(gt: List[Instance], g: Id, tps: List[Type]): Option[Instance] =
       ((gt) match {
         case Nil() => None()
@@ -4336,7 +4401,7 @@ object Semantics {
             case MapMerge(a, b, c) => ((type_of(v_P, gt, sub, ctx, a)) match {
                 case Some(SetType(k0)) => ((type_of(v_P, gt, sub, ctx, b)) match {
                     case Some(MapType(k, v)) => ((type_of(v_P, gt, sub, ctx, c)) match {
-                        case Some(MapType(k2, v2)) => (if ((((k0 == k) && (k2 == k)) && (v2 == v))) {
+                        case Some(MapType(k2, v2)) => (if (((((k0 == k) && (k2 == k)) && (v2 == v)) && fo_type(ss, fo_sorts(cs, ss), k))) {
                             Some(MapType(k, v))
                           } else {
                             None()

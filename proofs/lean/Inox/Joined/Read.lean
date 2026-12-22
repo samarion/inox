@@ -3305,7 +3305,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       have F := fht_with hO hTW hf hqa ha
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
         Inox.Bridge.resolve_empty hO] at F
-      exact ⟨(funPlain_res hO hP hxs qa hqa n r ha).1, fun hht => F.2.2 hht⟩
+      exact ⟨(funPlain_res hO hP hxs qa hqa n r ha).1, fun hht => F.2 hht⟩
     | _ => simp at h
   · next qs U =>
     (rw [(hTW.so hO).has_type] at h <;> try twf)
