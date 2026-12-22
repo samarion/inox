@@ -1250,21 +1250,24 @@ def symKind (k k' : LK) : Bool :=
   vkSame k k' || k.primLike && k'.primLike || (k matches .prim) && (k' matches .code _) || k.like k'
 
 /-- No function value whose applications call `g` is a result of another function value. -/
-def Link.noRes (L : Link) (g : Id) : Bool := L.ψr.all (·.2 != g)
+def Link.noRes (L : Link) (R : InputRead) (g : Id) : Bool :=
+  L.ψr.all (·.2 != g) && (L.ψ.map (·.2) ++ L.gt.map (·.1)).all fun g' => match L.appTy R g' with
+    | some (.FunctionType _ U) => (fnRes L.fg U).all (·.1 != g)
+    | _ => true
 
 /-- No function value that a lambda of the link captures is a result of another function value. -/
-def Link.capAdm (L : Link) : Bool :=
+def Link.capAdm (L : Link) (R : InputRead) : Bool :=
   (L.lc ++ L.lf).all fun p => ((L.la.lookup p.1).getD []).all fun q =>
-    (L.ψ.lookup q.1).all L.noRes
+    (L.ψ.lookup q.1).all (L.noRes R)
 
 /-- Inox types the function values whose applications call `g` at the erasure of the type of `g`, in
 every environment: none is a result of another function value, and they are values of the variables
 of the input, or closures of lambdas of the link of a type of `fnTypedTy` (`Link.capAdm`). Inox types
 a closure so only if its applications have values, where functions are total. -/
 def Link.clTyped (L : Link) (R : InputRead) (g : Id) : Bool :=
-  L.noRes g &&
+  L.noRes R g &&
     ((L.lm ++ (L.lc ++ L.lf)).all (·.2.2.2 != g) ||
-      !R.total && L.capAdm && (match L.appTy R g with
+      !R.total && L.capAdm R && (match L.appTy R g with
         | some (.FunctionType Ts U) => fnTypedTy R.ctors R.sorts Ts U
         | _ => false))
 
@@ -1743,6 +1746,12 @@ def resOk (D : List Data) (M : List (Ty × Id)) (τ τs : List (Id × Id)) (ds :
     (match U with | .SetType E => smElTy E | .MapType A B => smMapTy A B | _ => false) &&
       smTyOk D τ τs ds M U T'
 
+/-- The results of `resOk` are no function values. -/
+theorem fnRes_resOk {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × Id)}
+    {ds : Id → Bool} {U T' : Ty} {fg : List (Ty × Id)}
+    (h : resOk D M τ τs ds U T' = true) : fnRes fg U = none := by
+  cases U <;> first | rfl | simp [resOk, wrapTy, tupTyOk, convEq, sbvEq, collRes] at h
+
 theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × Id)}
     {ds : Id → Bool} {U T' : Ty}
     (h : resOk D M τ τs ds U T' = true) : baseTy U = U := by
@@ -1843,16 +1852,80 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     | _ => false
   | _, _ => false
 
+/-- The results of the type `U` of the graphs of the types `ap` are values of the type `B`, as `ok`
+says or, where `B` is a type of function values, as the closures of a graph of `fg` (`fnRes`) whose
+results are, in turn, of the result type of `B`. -/
+def fitsTy (ok : Ty → Ty → Bool) (fg : List (Ty × Id)) (ap : Id → Option Ty) : Ty → Ty → Bool
+  | .FunctionType As B, U =>
+    match fnRes fg U with
+    | some (h, n) => n == As.length &&
+      match ap h with
+      | some (.FunctionType _ U') => fitsTy ok fg ap B U'
+      | _ => false
+    | none => false
+  | B, U => ok U B
+
+/-- The query has the results of the type `U` of the graphs of the link as values of the type `B`:
+as `resOk` says, or as the closures of a graph (`fitsTy`). -/
+def Link.resFits (L : Link) (R : InputRead) (r : TermSteps) (B U : Ty) : Bool :=
+  fitsTy (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R)) L.fg (L.appTy R) B U
+
+theorem not_resOk_fn {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × Id)}
+    {ds : Id → Bool} {U B : Ty} {As : List Ty} :
+    ¬ resOk D M τ τs ds U (.FunctionType As B) = true := by
+  intro h
+  unfold resOk at h
+  split at h
+  · cases h
+  · by_cases hU : tyEq 100 (.FunctionType As B) U = true
+    · cases Inox.Lowered.tyEq_eq _ _ _ hU
+      simp [tupTyOk, convEq, sbvEq, collRes] at h
+    · simp only [hU, Bool.false_and, Bool.false_or] at h
+      cases U <;> simp_all [fieldTyOk, tupTyOk, convEq, sbvEq, smTyOk] <;>
+        exact absurd (Inox.Lowered.tyEq_eq _ _ _ h.2.1.2) (by simp [smTy])
+
+theorem resFits_spec {L : Link} {R : InputRead} {r : TermSteps} {B U : Ty}
+    (h : L.resFits R r B U = true) :
+    resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B = true ∨
+      ∃ As B' h' Ts U', B = .FunctionType As B' ∧ fnRes L.fg U = some (h', As.length) ∧
+        L.appTy R h' = some (.FunctionType Ts U') ∧ L.resFits R r B' U' = true := by
+  unfold Link.resFits fitsTy at h
+  split at h
+  · next As B' =>
+    split at h
+    · next h' n hf =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      split at h
+      · next Ts U' hT => exact .inr ⟨As, B', h', Ts, U', rfl, hf, hT, h⟩
+      · cases h
+    · cases h
+  · exact .inl h
+
+theorem resFits_of_resOk {L : Link} {R : InputRead} {r : TermSteps} {B U : Ty}
+    (h : resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B = true) : L.resFits R r B U = true := by
+  unfold Link.resFits fitsTy
+  split
+  · exact absurd h not_resOk_fn
+  · exact h
+
+theorem resFits_congr {L L' : Link} {R : InputRead} {r : TermSteps} (hμ : L'.μ = L.μ)
+    (hτ : L'.τ = L.τ) (hτs : L'.τs = L.τs) (hed : L'.elemData R = L.elemData R)
+    (hfg : L'.fg = L.fg) (hap : L'.appTy R = L.appTy R) :
+    ∀ {B U : Ty}, L'.resFits R r B U = L.resFits R r B U := by
+  intro B U
+  simp only [Link.resFits, hμ, hτ, hτs, hed, hfg, hap]
+
 /-- The variable `x` of the input, of a type of function values, is lowered to a typed function
 variable of the query of type `T` (the reading with the hints for function values): `ψ` maps it
 to a graph `h` of `fnT` of as many arguments as `T`, the closure that calls `h`, and the results
-of `h` are of the result type of `T` (`resOk`). -/
+of `h` are of the result type of `T` (`Link.resFits`). -/
 def Link.typedVar (L : Link) (R : InputRead) (r : TermSteps) (x : Id) (T : Ty) : Bool :=
   (kind (dataOf r) T).isSome &&
   match T, L.ψ.lookup x with
   | .FunctionType As B, some h => L.fnT.lookup h == some As.length &&
       match L.appTy R h with
-      | some (.FunctionType _ U) => resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B
+      | some (.FunctionType _ U) => L.resFits R r B U
       | _ => false
   | _, _ => false
 
@@ -1864,7 +1937,7 @@ def Link.lamVar (L : Link) (R : InputRead) (r : TermSteps) (y : Id) (T : Ty) : B
   match T, L.lm.lookup y with
   | .FunctionType As B, some (_, _, h) => L.fnT.lookup h == some As.length &&
       match L.appTy R h with
-      | some (.FunctionType _ U) => resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B
+      | some (.FunctionType _ U) => L.resFits R r B U
       | _ => false
   | _, _ => false
 
@@ -1872,7 +1945,7 @@ theorem lamVar_spec {L : Link} {R : InputRead} {r : TermSteps} {y : Id} {T : Ty}
     (hv : L.lamVar R r y T = true) : (kind (dataOf r) T).isSome = true ∧
     ∃ As B ps b h Ts U, T = .FunctionType As B ∧ L.lm.lookup y = some (ps, b, h) ∧
       L.fnT.lookup h = some As.length ∧ L.appTy R h = some (.FunctionType Ts U) ∧
-      resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B = true := by
+      L.resFits R r B U = true := by
   unfold Link.lamVar at hv
   simp only [Bool.and_eq_true] at hv
   obtain ⟨hk, hv⟩ := hv
@@ -1890,7 +1963,7 @@ theorem typedVar_spec {L : Link} {R : InputRead} {r : TermSteps} {x : Id} {T : T
     (hv : L.typedVar R r x T = true) : (kind (dataOf r) T).isSome = true ∧
     ∃ As B h Ts U, T = .FunctionType As B ∧ L.ψ.lookup x = some h ∧
       L.fnT.lookup h = some As.length ∧ L.appTy R h = some (.FunctionType Ts U) ∧
-      resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U B = true := by
+      L.resFits R r B U = true := by
   unfold Link.typedVar at hv
   simp only [Bool.and_eq_true] at hv
   obtain ⟨hk, hv⟩ := hv
@@ -1923,7 +1996,7 @@ variable of the query (the reading with the hints for function values), which th
 a closure that applies its value through the function `g` of the graph (`fnT`): `x` is of the type
 of function values of `g`, `g` is no function of the query, of the equations or of `φ`, its
 arguments are as `appCheck` asks, and the query has a type for its results (`resOk`), whether it
-applies function values of the type or not. -/
+applies function values of the type or not, or a graph applies them (`fnRes`). -/
 def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
   | some T, some T' => isFunTy T && tyEq 100 T T' &&
@@ -1939,8 +2012,8 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       SD.all (plainData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&
       L.fnT.lookup g == some Ts.length &&
-      (resTys (dataOf r) L.μ L.τs U ++ (freeSigs r).map (·.ret)).any
-        (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U)
+      ((fnRes L.fg U).isSome || (resTys (dataOf r) L.μ L.τs U ++ (freeSigs r).map (·.ret)).any
+        (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U))
     | _ => false
   | _, _ => false
 
@@ -1957,6 +2030,7 @@ curried function value are function values whose arguments are as `appCheck` ask
 def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
   | some (.FunctionType _ (.FunctionType Ts U)), some T' =>
+    (fnRes L.fg (.FunctionType Ts U)).isNone &&
     Ts.all (fun T => argL (L.plainSorts R) (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
     tyEq 100 (.FunctionType Ts U) T' &&
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && L.ψ.all (·.2 != g) &&

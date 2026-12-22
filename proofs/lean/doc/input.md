@@ -1100,6 +1100,17 @@ the variable, whose results are function values whose applications, where they
 have values, have values of the type of their results (`FunInner`), as Inox
 types them.
 
+In the reading with the hints for function values, a typed function variable is
+lowered to the closure that applies its code through the graph of its type
+(`Link.fnT`), and so are the results of its applications that are function
+values, and the results of those, to any depth: the graph of a type answers
+with the closures that apply the codes of the results through the graph of the
+type of the results (`fnRes`, `wrapF`). The dispatchers of the query then apply
+the results as they apply any function value, where the types of the query are
+those of the graphs down the chain of results (`Link.resFits`). The parameters
+of these types may be function values too, of types whose own parameters are,
+to any depth (`fnParts1`, `gtCheck`).
+
 **Refinements that the query may assume of applications.**
 
 - Where the results of a variable of function values of integers are refined

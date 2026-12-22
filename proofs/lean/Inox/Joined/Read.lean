@@ -1115,10 +1115,40 @@ theorem resKind_none {τ : List (Id × Id)} {ds : Id → Bool} {U : Ty} (hw : wr
     · exact .inl rfl
   split <;> simp
 
+/-- The graph of `fg` that applies the function values that function values of the result type `U`
+give, with the number of their parameters. -/
+def fnRes (fg : List (Ty × Id)) : Ty → Option (Id × Nat)
+  | .FunctionType As B => (fnTyGraph fg (.FunctionType As B)).map (·, As.length)
+  | _ => none
+
+theorem fnRes_spec {fg : List (Ty × Id)} {U : Ty} {h : Id} {n : Nat}
+    (hf : fnRes fg U = some (h, n)) : ∃ As B, U = .FunctionType As B ∧ n = As.length ∧
+      fnTyGraph fg (.FunctionType As B) = some h := by
+  unfold fnRes at hf
+  split at hf
+  · next As B =>
+    obtain ⟨h', hg, he⟩ := Option.map_eq_some_iff.mp hf
+    cases he
+    exact ⟨As, B, rfl, rfl, hg⟩
+  · cases hf
+
+theorem fnRes_nil (U : Ty) : fnRes [] U = none := by
+  cases U <;> simp [fnRes, fnTyGraph]
+
+/-- `resKind`, or, where a graph of `fg` applies the results, the closures that it applies. -/
+def resKindF (τ : List (Id × Id)) (ds : Id → Bool) (fg : List (Ty × Id)) (U : Ty) : LK :=
+  match fnRes fg U with
+  | some (h, n) => .fn h n
+  | none => resKind τ ds U
+
+theorem resKindF_none {τ : List (Id × Id)} {ds : Id → Bool} {fg : List (Ty × Id)} {U : Ty}
+    (h : fnRes fg U = none) : resKindF τ ds fg U = resKind τ ds U := by
+  simp only [resKindF, h]
+
 /-- The kinds of the parameters and of the result of a type of function values. -/
 def funKinds (τ : List (Id × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)) :
     Ty → Option (List LK × LK)
-  | .FunctionType Ts U => some (Ts.map (paramKind τ fg cg), resKind τ ds U)
+  | .FunctionType Ts U => some (Ts.map (paramKind τ fg cg), resKindF τ ds fg U)
   | _ => none
 
 /-- A type of a field of a sort of `S`: the integers, a sort `s` of `S` at the type arguments
