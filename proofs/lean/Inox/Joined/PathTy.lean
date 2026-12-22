@@ -203,9 +203,9 @@ theorem pathTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     · cases h
 
 /-- What `pathLowers` says. -/
-theorem pathLowers_spec {R : InputRead} {L : Link} {ok : LK → Bool} {p e : Expr}
-    (h : pathLowers R L ok p e = true) :
-    ∃ k, Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p = some (e, k) ∧ ok k = true := by
+theorem pathLowers_spec {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)} {ok : LK → Bool}
+    {p e : Expr} (h : pathLowers L S Γ ok p e = true) :
+    ∃ k, Inox.Lowered.lower S L.lamCode 1000 Γ p = some (e, k) ∧ ok k = true := by
   unfold pathLowers at h
   split at h
   · next e' k hl =>
@@ -223,14 +223,13 @@ theorem vk_of_symKind {K : Id → Option Id} {C : Codes} {a b : LK} (h : symKind
   · cases a <;> cases b <;> simp at h
     exact (vk_code.mp hv).1
 
-/-- What `pathTypedAsm` says: `e` is the lowering of a path of the input, of the type of the typing
+/-- What `pathTypedIn` says: `e` is the lowering of a path of the variables, of the type of the typing
 symbol `g`. -/
-theorem pathTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
-    (h : pathTypedAsm R L g e = true) :
+theorem pathTypedIn_spec {R : InputRead} {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)}
+    {g : Id} {e : Expr} (h : pathTypedIn R L S Γ g e = true) :
     ∃ g0 k T p k', L.tys.find? (·.1 == g) = some (g0, k, T) ∧ pathTy R 1000 p = some T ∧
-      Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p = some (e, k') ∧
-      symKind k k' = true := by
-  unfold pathTypedAsm at h
+      Inox.Lowered.lower S L.lamCode 1000 Γ p = some (e, k') ∧ symKind k k' = true := by
+  unfold pathTypedIn at h
   split at h
   · next g0 k T hf =>
     obtain ⟨p, -, hp⟩ := List.any_eq_true.mp h
@@ -240,6 +239,315 @@ theorem pathTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
     obtain ⟨k', hl, hk⟩ := pathLowers_spec hl
     exact ⟨g0, k, _, p, k', hf, hT', hl, hk⟩
   · cases h
+
+/-- What `witTypedAsm` says. -/
+theorem witTypedAsm_spec {R : InputRead} {L : Link} {g : Id} {e : Expr}
+    (h : witTypedAsm R L g e = true) :
+    ∃ y T, (y, T) ∈ L.wkeys R ∧ adtWitOk R L y = true ∧ closedIn 100 [] T = true ∧
+      pathTypedIn (R.only y T) L (L.sig R) (L.witCtx R y T) g e = true := by
+  obtain ⟨⟨y, T⟩, hm, h⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true] at h
+  exact ⟨y, T, hm, h.1.1, h.1.2, h.2⟩
+
+theorem self_mem_condsOf {a : Expr} (h : ∀ es, a = .And es → False) : a ∈ condsOf a := by
+  cases a <;> simp_all [condsOf]
+
+/-- The conjuncts that `hd` accepts of the conditions of the assumptions of `q` that `guardStrip`
+removes, at most `n` deep, and those of the conditions of negated implications. -/
+def stripGuards (hd : Expr → Bool) : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .Assume a b => (condsOf a).filter hd ++ stripGuards hd n b
+    | .Not (.Implies a b) => (condsOf a).filter hd ++ stripGuards hd n b
+    | _ => []
+
+/-- Where each of finitely many expressions eventually holds, they all eventually do. -/
+theorem ev_all {Q : Int → Expr → Prop} :
+    ∀ l : List Expr, (∀ e ∈ l, ∃ N : Int, ∀ m, N ≤ m → Q m e) →
+      ∃ N : Int, ∀ m, N ≤ m → ∀ e ∈ l, Q m e
+  | [], _ => ⟨0, fun _ _ _ h => by cases h⟩
+  | e :: l, h => by
+    obtain ⟨N1, h1⟩ := h e (List.mem_cons_self ..)
+    obtain ⟨N2, h2⟩ := ev_all l fun e' he' => h e' (List.mem_cons_of_mem _ he')
+    refine ⟨max N1 N2, fun m hm e' he' => ?_⟩
+    rcases List.mem_cons.mp he' with rfl | he'
+    · exact h1 m (le_trans (le_max_left _ _) hm)
+    · exact h2 m (le_trans (le_max_right _ _) hm) e' he'
+
+/-- An assumption whose condition is `true` evaluates as its body. -/
+theorem fevalA_assume_of_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
+    {env : Env} {q b : Expr} (hq : feval_boolA A G O P n env q = .Ok true) :
+    fevalA A G O P n env (.Assume q b) = fevalA A G O P n env b := by
+  simp [fevalA, hq]
+
+/-- An assumption that evaluates to `v` has a condition that is `true` and a body that evaluates
+to `v`. -/
+theorem fevalA_assume_inv {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
+    {env : Env} {a b : Expr} {v : Value} (h : fevalA A G O P n env (.Assume a b) = .Ok v) :
+    fevalA A G O P n env a = .Ok (.BoolV true) ∧ fevalA A G O P n env b = .Ok v := by
+  simp only [fevalA] at h
+  unfold feval_boolA at h
+  cases ha : fevalA A G O P n env a with
+  | Ok va =>
+    rw [ha] at h
+    cases va with
+    | BoolV ba =>
+      cases ba with
+      | true => simp only [↓reduceDIte] at h; exact ⟨rfl, h⟩
+      | false => simp at h
+    | _ => simp at h
+  | Stuck => rw [ha] at h; cases h
+  | OutOfFuel => rw [ha] at h; cases h
+
+/-- The expressions of a conjunction whose conjunction `restOf` is `true` are `true`. -/
+theorem restOf_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env} :
+    ∀ {l : List Expr} {a : Expr}, restOf l = some a → fevalA A G O P n env a = .Ok (.BoolV true) →
+      ∀ e ∈ l, fevalA A G O P n env e = .Ok (.BoolV true)
+  | [], _, h, _ => by simp [restOf] at h
+  | [x], _, h, ha => by
+    simp only [restOf, Option.some.injEq] at h
+    subst h
+    intro e he
+    simp only [List.mem_singleton] at he
+    subst he
+    exact ha
+  | x :: y :: l, _, h, ha => by
+    simp only [restOf, Option.some.injEq] at h
+    subst h
+    simp only [fevalA] at ha
+    exact feval_and_all_true ha
+
+/-- An implication is `true` where its condition is `false`, and is its conclusion where its
+condition is `true`. -/
+theorem feval_boolA_implies {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    (a b : Expr) :
+    feval_boolA A G O P n env (.Implies a b) =
+      match feval_boolA A G O P n env a with
+      | .Ok true => feval_boolA A G O P n env b
+      | .Ok false => .Ok true
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  conv_lhs => unfold feval_boolA
+  simp only [fevalA]
+  cases feval_boolA A G O P n env a with
+  | Ok c =>
+    cases c <;> simp
+    cases feval_boolA A G O P n env b <;> rfl
+  | Stuck => rfl
+  | OutOfFuel => rfl
+
+/-- A negation that evaluates has an operand that evaluates to a Boolean. -/
+theorem fevalA_not_inv' {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {x : Expr} {v : Value} (h : fevalA A G O P n env (.Not x) = .Ok v) :
+    ∃ c, feval_boolA A G O P n env x = .Ok c ∧ v = .BoolV (!c) := by
+  simp only [fevalA] at h
+  cases hx : feval_boolA A G O P n env x with
+  | Ok c => rw [hx] at h; cases h; exact ⟨c, rfl, rfl⟩
+  | Stuck => rw [hx] at h; cases h
+  | OutOfFuel => rw [hx] at h; cases h
+
+/-- A negation evaluates to the negation of its Boolean operand. -/
+theorem fevalA_not_of_bool {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {x : Expr} {c : Bool} (h : feval_boolA A G O P n env x = .Ok c) :
+    fevalA A G O P n env (.Not x) = .Ok (.BoolV (!c)) := by
+  simp only [fevalA, h]
+
+/-- An expression that evaluates as another wherever that one evaluates is a Boolean as it is. -/
+theorem feval_boolA_of_refines {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {x x' : Expr}
+    (h : ∀ v, fevalA A G O P n env x' = .Ok v → fevalA A G O P n env x = .Ok v) :
+    ∀ c, feval_boolA A G O P n env x' = .Ok c → feval_boolA A G O P n env x = .Ok c := by
+  intro c hc
+  unfold feval_boolA at hc ⊢
+  cases hx : fevalA A G O P n env x' with
+  | Ok v => rw [hx] at hc; rw [h v hx]; exact hc
+  | Stuck => rw [hx] at hc; cases hc
+  | OutOfFuel => rw [hx] at hc; cases hc
+
+/-- A negated implication evaluates as one whose conclusion evaluates as it wherever that one
+evaluates. -/
+theorem not_implies_refines {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {a b b' : Expr}
+    (h : ∀ v, fevalA A G O P n env b' = .Ok v → fevalA A G O P n env b = .Ok v) :
+    ∀ v, fevalA A G O P n env (.Not (.Implies a b')) = .Ok v →
+      fevalA A G O P n env (.Not (.Implies a b)) = .Ok v := by
+  intro v hv
+  obtain ⟨c, hc, rfl⟩ := fevalA_not_inv' hv
+  refine fevalA_not_of_bool ?_
+  rw [feval_boolA_implies] at hc ⊢
+  split at hc
+  · exact feval_boolA_of_refines h c hc
+  · exact hc
+  · cases hc
+  · cases hc
+
+/-- A negated implication whose condition is `true` evaluates as the negation of an expression
+that evaluates as its conclusion wherever that one evaluates. -/
+theorem not_implies_true_refines {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {a b b' : Expr}
+    (ha : feval_boolA A G O P n env a = .Ok true)
+    (h : ∀ v, fevalA A G O P n env b' = .Ok v → fevalA A G O P n env b = .Ok v) :
+    ∀ v, fevalA A G O P n env (.Not b') = .Ok v →
+      fevalA A G O P n env (.Not (.Implies a b)) = .Ok v := by
+  intro v hv
+  obtain ⟨c, hc, rfl⟩ := fevalA_not_inv' hv
+  refine fevalA_not_of_bool ?_
+  rw [feval_boolA_implies, ha]
+  exact feval_boolA_of_refines h c hc
+
+/-- Where the conjuncts of `a` that `hd` accepts are `true`, the condition `a` of an assumption is
+`true` where what `guardRest` leaves of it is. -/
+theorem guardRest_true' {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {hd : Expr → Bool} {a : Expr}
+    (H : ∀ e ∈ (condsOf a).filter hd, fevalA A G O P n env e = .Ok (.BoolV true))
+    {o : Option Expr} (h : guardRest hd a = o)
+    (ho : ∀ a', o = some a' → fevalA A G O P n env a' = .Ok (.BoolV true)) :
+    fevalA A G O P n env a = .Ok (.BoolV true) := by
+  unfold guardRest at h
+  split at h
+  · rename_i es
+    simp only [fevalA]
+    apply Inox.Lowered.feval_and_true
+    intro e he
+    by_cases hh : hd e = true
+    · exact H e (List.mem_filter.mpr ⟨by simpa [condsOf] using he, hh⟩)
+    · have hm : e ∈ es.filter (fun e => !hd e) := List.mem_filter.mpr ⟨he, by simpa using hh⟩
+      cases hr : restOf (es.filter fun e => !hd e) with
+      | none =>
+        have : es.filter (fun e => !hd e) = [] := by
+          revert hr; cases es.filter (fun e => !hd e) with
+          | nil => intro; rfl
+          | cons x l => cases l <;> simp [restOf]
+        rw [this] at hm; cases hm
+      | some a' => exact restOf_true hr (ho a' (h ▸ hr)) e hm
+  · next hna =>
+    split at h
+    · next hh => exact H _ (List.mem_filter.mpr ⟨self_mem_condsOf hna, hh⟩)
+    · exact ho _ h.symm
+
+/-- The conjuncts that `stripGuards` collects are accepted by `hd`. -/
+theorem stripGuards_hd {hd : Expr → Bool} : ∀ k q e, e ∈ stripGuards hd k q → hd e = true
+  | 0, _, _, h => by simp [stripGuards] at h
+  | k + 1, q, e, h => by
+    unfold stripGuards at h
+    split at h
+    · rcases List.mem_append.mp h with h | h
+      · exact (List.mem_filter.mp h).2
+      · exact stripGuards_hd k _ e h
+    · rcases List.mem_append.mp h with h | h
+      · exact (List.mem_filter.mp h).2
+      · exact stripGuards_hd k _ e h
+    · cases h
+
+/-- Where the conjuncts that `guardStrip` removes are `true`, an expression evaluates as what
+`guardStrip` leaves of it. -/
+theorem guardStrip_eval' {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {hd : Expr → Bool} :
+    ∀ k q v, (∀ e ∈ stripGuards hd k q, fevalA A G O P n env e = .Ok (.BoolV true)) →
+      fevalA A G O P n env (guardStrip hd k q) = .Ok v → fevalA A G O P n env q = .Ok v
+  | 0, q, v, _, h => by simpa [guardStrip] using h
+  | k + 1, q, v, H, h => by
+    unfold guardStrip at h
+    split at h
+    · rename_i a b
+      have H1 : ∀ e ∈ (condsOf a).filter hd, fevalA A G O P n env e = .Ok (.BoolV true) :=
+        fun e he => H e (by simp only [stripGuards]; exact List.mem_append_left _ he)
+      have H2 : ∀ e ∈ stripGuards hd k b, fevalA A G O P n env e = .Ok (.BoolV true) :=
+        fun e he => H e (by simp only [stripGuards]; exact List.mem_append_right _ he)
+      split at h
+      · next hr =>
+        rw [fevalA_assume_of_true (by
+          simp [feval_boolA, guardRest_true' H1 hr (fun _ h => by cases h)])]
+        exact guardStrip_eval' k b v H2 h
+      · next a' hr =>
+        obtain ⟨ha', hb⟩ := fevalA_assume_inv h
+        rw [fevalA_assume_of_true (by
+          simp [feval_boolA, guardRest_true' H1 hr (fun _ h => by cases h; exact ha')])]
+        exact guardStrip_eval' k b v H2 hb
+    · rename_i a b
+      have H1 : ∀ e ∈ (condsOf a).filter hd, fevalA A G O P n env e = .Ok (.BoolV true) :=
+        fun e he => H e (by simp only [stripGuards]; exact List.mem_append_left _ he)
+      have H2 : ∀ e ∈ stripGuards hd k b, fevalA A G O P n env e = .Ok (.BoolV true) :=
+        fun e he => H e (by simp only [stripGuards]; exact List.mem_append_right _ he)
+      split at h
+      · next hr =>
+        exact not_implies_true_refines (by
+          simp [feval_boolA, guardRest_true' H1 hr (fun _ h => by cases h)])
+          (fun w hw => guardStrip_eval' k b w H2 hw) v h
+      · exact not_implies_refines (fun w hw => guardStrip_eval' k b w H2 hw) v h
+    · exact h
+
+/-- The conjuncts that `stripGuards` collects are accepted by `hd`. -/
+theorem stripGuards_hd {hd : Expr → Bool} : ∀ k q e, e ∈ stripGuards hd k q → hd e = true
+  | 0, _, _, h => by simp [stripGuards] at h
+  | k + 1, q, e, h => by
+    unfold stripGuards at h
+    split at h
+    · rcases List.mem_append.mp h with h | h
+      · exact (List.mem_filter.mp h).2
+      · exact stripGuards_hd k _ e h
+    · rcases List.mem_append.mp h with h | h
+      · exact (List.mem_filter.mp h).2
+      · exact stripGuards_hd k _ e h
+    · cases h
+
+/-- The types of the witnesses refine no other. -/
+theorem baseTy_witTy (T : Ty) : baseTy (witTy (baseTy T)) = witTy (baseTy T) := by
+  have h := baseTy_baseTy T
+  revert h
+  generalize baseTy T = U
+  intro h
+  unfold witTy
+  split <;> first | rfl | exact h
+
+/-- An expression holds where the one that `iteTrue` takes of it does. -/
+theorem iteTrue_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {e : Expr} (h : feval_boolA A G O P n env (iteTrue e) = .Ok true) :
+    feval_boolA A G O P n env e = .Ok true := by
+  unfold iteTrue at h
+  split at h
+  · unfold feval_boolA at h ⊢
+    rw [show fevalA A G O P n env (.IfExpr (.BooleanLiteral true) _ _) = fevalA A G O P n env _ by
+      simp [fevalA, feval_boolA]]
+    exact h
+  · exact h
+
+/-- An expression that is `true` as a Boolean evaluates to `true`. -/
+theorem fevalA_of_boolA {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+    {e : Expr} (h : feval_boolA A G O P n env e = .Ok true) :
+    fevalA A G O P n env e = .Ok (.BoolV true) := by
+  unfold feval_boolA at h
+  split at h <;> simp_all
+
+theorem params_have_types_single {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} {env : Env} {v : Value} {x : Id} {T : Ty}
+    (hv : O.has_type P env v T = true) :
+    O.params_have_types P env [v] [.Param x T] = true := by
+  have hd : O.DetC QEquiv.SQ (.has_type P env v T) true :=
+    hTW.true_detC (.has_type P env v T) (by simp [Question.IsExt]) hv
+  have ht : O.DetC QEquiv.SQ (.params_have_types P (env_bind env x v) [] []) true :=
+    hTW.step (q := .params_have_types P (env_bind env x v) [] []) fun _ _ => by simp [Oracle.rhsWith]
+  exact hTW.answer_of_step (q := .params_have_types P env [v] [.Param x T]) fun qa hqa => by
+    simp only [Oracle.rhsWith, hqa.2 _ _ hd, hqa.2 _ _ ht, Bool.and_self]
+
+theorem named_single {cg : List (Ty × Id)} {y : Id} {T : Ty} {v : Value} {p : Id × Value}
+    (hp : p ∈ named cg [(y, y)] [.Param y T] [v]) : p = (y, v) := by
+  simp only [named, List.append_nil] at hp
+  cases hw : witVar cg [(y, y)] y T with
+  | none => simp [hw] at hp
+  | some w =>
+    simp only [hw, Option.map_some, Option.toList_some, List.mem_singleton] at hp
+    subst hp
+    obtain ⟨y1, k⟩ := w
+    unfold witVar at hw
+    simp only [List.lookup, beq_self_eq_true] at hw
+    cases hk : witKindT (baseTy T) <;> simp [hk] at hw
+    · obtain ⟨_, -, rfl, -⟩ := hw; rfl
+    · obtain ⟨rfl, -⟩ := hw; rfl
+
+theorem lookup_single_append (y : Id) (v : Value) (bs : List Binding) :
+    lookup_var (append_env [.Binding y v] bs) y = .Ok v := by
+  simp [append_env, lookup_var]
 
 /-- The variable of the input of a path of the input (`pathTy`), and the path of the selections of
 the query of its lowering (`SelStep`): a component of a tuple is the component of the lowered

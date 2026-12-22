@@ -4548,7 +4548,7 @@ def lowerOkWBy (rf : (Id → Option (Expr × LK)) → List Param → Expr → Li
       (callRc L.lamCode M (fun S => lowerForallR S L.lamCode 1000) (boolExpr R.funs) 1000
         (Link.operand (R.final.headD (.BooleanLiteral true)) q') (fun e q => weakOk L 4 e (lamSub L q)))
       (Link.binders (R.final.headD (.BooleanLiteral true)) q') (boolExpr R.funs)
-      (fun qs Γ => wctx Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
+      (fun qs Γ => wctxK (L.witDK R) Γ (L.wg R) L.ω qs) 1000 (L.ctx R) (typings R) (lowerInputs R) with
   | some c' => weakOk L 4 c' (lamSub L q')
   | none => false
 
@@ -4757,48 +4757,70 @@ def pathsFrom (R : InputRead) : Nat → Expr → List Expr
   | 0, p => [p]
   | n + 1, p => p :: (pathSels R p).flatMap (pathsFrom R n)
 
-/-- The path `p` of the input is lowered to the expression `e` of the query, of a kind that `ok`
-accepts. -/
-def pathLowers (R : InputRead) (L : Link) (ok : LK → Bool) (p e : Expr) : Bool :=
-  match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p with
+/-- The path `p` is lowered, where `Γ` gives the variables, to the expression `e` of the query, of a
+kind that `ok` accepts. -/
+def pathLowers (L : Link) (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × LK)) (ok : LK → Bool)
+    (p e : Expr) : Bool :=
+  match Inox.Lowered.lower S L.lamCode 1000 Γ p with
   | some (e', k) => Inox.Lowered.exprEq 1000 e' e && ok k
   | none => false
 
-/-- The paths of the input that are lowered to the expression `e` of the query: the variables, and,
-where `e` is a selection, those of the components of the paths that what it selects from is the
-lowering of, within `n` selections. -/
-def pathsTo (R : InputRead) (L : Link) : Nat → Expr → List Expr
+/-- The paths of the input that are lowered, where `Γ` gives its variables, to the expression `e` of
+the query: the variables, and, where `e` is a selection, those of the components of the paths that
+what it selects from is the lowering of, within `n` selections. -/
+def pathsTo (R : InputRead) (L : Link) (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × LK)) :
+    Nat → Expr → List Expr
   | 0, _ => []
   | n + 1, e => ((R.vars.map fun (x, _) => Expr.Variable x) ++ (match e with
-    | .ADTSelector a _ | .TupleSelect a _ => (pathsTo R L n a).flatMap (pathSels R)
-    | _ => [])).filter fun p => pathLowers R L (fun _ => true) p e
+    | .ADTSelector a _ | .TupleSelect a _ => (pathsTo R L S Γ n a).flatMap (pathSels R)
+    | _ => [])).filter fun p => pathLowers L S Γ (fun _ => true) p e
 
 /-- The kind `k` of a typing symbol relates the values that the kind `k'` relates: they are the
 same (`vkSame`), or `k'` is that of the codes of function values, and `k` that of any of them. -/
 def symKind (k k' : LK) : Bool :=
   vkSame k k' || (k matches .prim) && (k' matches .code _)
 
-/-- The typing symbol `g` of the link holds of the expression `e` of the query: `e` is the
-lowering of a path of the input (`pathTy`) of the type of `g`, which mentions no variable, at a
-kind that the kind of `g` relates values of (`symKind`). -/
-def pathTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+/-- The expression `e` of the query is the lowering, where `Γ` gives the variables of `R`, of a path
+of them of the type of the typing symbol `g`, whose call at `e` then holds. -/
+def pathTypedIn (R : InputRead) (L : Link) (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × LK))
+    (g : Id) (e : Expr) : Bool :=
   match L.tys.find? (·.1 == g) with
-  | some (_, k, T) => (pathsTo R L 1000 e).any fun p =>
-    (pathTy R 1000 p).any (Inox.Lowered.tyEq 1000 · T) && pathLowers R L (symKind k) p e
+  | some (_, k, T) => (pathsTo R L S Γ 1000 e).any fun p =>
+    (pathTy R 1000 p).any (Inox.Lowered.tyEq 1000 · T) && pathLowers L S Γ (symKind k) p e
   | none => false
+
+/-- `pathTypedIn` of the paths of the input. -/
+def pathTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+  pathTypedIn R L (L.sig R) (L.ctx R) g e
+
+/-- The input whose only variable is `y`, of the type `T`. -/
+def InputRead.only (R : InputRead) (y : Id) (T : Ty) : InputRead :=
+  { R with vars := [(y, T)], funTys := [] }
+
+/-- What gives the variables of the input, and `y`, a variable of the query that witnesses a
+parameter of a quantifier of the type `T`, as itself. -/
+def Link.witCtx (L : Link) (R : InputRead) (y : Id) (T : Ty) : Id → Option (Expr × LK) :=
+  wctxK (L.witDK R) (L.ctx R) (L.wg R) [(y, y)] [.Param y T]
+
+/-- `pathTypedIn` of the paths of a variable `y` of the query that witnesses a parameter, of closed
+type, of a negated quantifier that is a conjunct of a constraint of the input (`adtWitOk`): the
+witness is then a value of that type. -/
+def witTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+  (L.wkeys R).any fun (y, T) => adtWitOk R L y && closedIn 100 [] T &&
+    pathTypedIn (R.only y T) L (L.sig R) (L.witCtx R y T) g e
 
 /-- An assumption of the query that holds where its variables are the lowerings of those of a
 solution of the input: the call of a typing symbol on a variable that it types
-(`Link.typedVars`, `fnTypedAsm`) or on the lowering of a path of the input of its type
-(`pathTypedAsm`), or the typing of a variable `x` of the input of a datatype
+(`Link.typedVars`, `fnTypedAsm`) or on the lowering of a path of the input, or of a witness, of its
+type (`pathTypedAsm`, `witTypedAsm`), or the typing of a variable `x` of the input of a datatype
 unfolded at a constructor `c'` of Logos, `(ite ((_ is c') x') (and cs) true)`, or
 `(ite ((_ is c') x') c true)` with a single conjunct (`conjsOf`), where each conjunct is one of
 the typing of the fields of each constructor of the input that `c'` lowers, at the type
 arguments of the type of `x` (`fieldTypingOk`). -/
 def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → Bool
   | .FunctionInvocation g [] [.Variable q] => (L.typedVars R).contains (q, g) || fnTypedAsm R L g q ||
-      pathTypedAsm R L g (.Variable q)
-  | .FunctionInvocation g [] [e] => pathTypedAsm R L g e
+      pathTypedAsm R L g (.Variable q) || witTypedAsm R L g (.Variable q)
+  | .FunctionInvocation g [] [e] => pathTypedAsm R L g e || witTypedAsm R L g e
   | .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) =>
     let cs := conjsOf b
     R.vars.any fun (x, _) =>
@@ -4826,12 +4848,54 @@ def typedAsmsOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr �
       | _ => false)
   | _ + 1, _ => false
 
+/-- An expression, or the one that a conditional on `true` takes. -/
+def iteTrue : Expr → Expr
+  | .IfExpr (.BooleanLiteral true) t _ => t
+  | e => e
+
+/-- The conjuncts of a condition. -/
+def condsOf : Expr → List Expr
+  | .And es => es
+  | a => [a]
+
+/-- The conjunction of the expressions `es`: `none` where there are none, the expression where
+there is one. -/
+def restOf : List Expr → Option Expr
+  | [] => none
+  | [x] => some x
+  | x :: y :: l => some (.And (x :: y :: l))
+
+/-- The condition `a` without its conjuncts that `hd` accepts: `none` where none is left. -/
+def guardRest (hd : Expr → Bool) : Expr → Option Expr
+  | .And es => restOf (es.filter fun e => !hd e)
+  | a => if hd a then none else some a
+
+/-- The expression `q` of the query without the conjuncts that `hd` accepts of the conditions of
+its assumptions, at most `n` deep. The condition of a negated implication is dropped where all of
+its conjuncts are accepted. -/
+def guardStrip (hd : Expr → Bool) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e => match e with
+    | .Assume a b => match guardRest hd a with
+      | none => guardStrip hd n b
+      | some a' => .Assume a' (guardStrip hd n b)
+    | .Not (.Implies a b) => match guardRest hd a with
+      | none => .Not (guardStrip hd n b)
+      | some _ => .Not (.Implies a (guardStrip hd n b))
+    | e => e
+
+/-- The expression `q'` of the query is accepted by `ok` without the conditions of its assumptions
+and of its negated implications that hold (`typedAsm`), down to some depth (`guardStrip`). -/
+def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool) (q' : Expr) :
+    Bool :=
+  (List.range 101).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
+
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
 a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowP`) or the
 definition of a witness (`witDefOk`), or the conjunct that the constraints are lowered to under
-assumptions of the typings of the variables (`typedAsmsOk`), or a conjunct that a constraint
-entails under such assumptions. -/
+assumptions of the typings of the variables (`typedAsmsOk`, `strippedOk`), or a conjunct that a
+constraint entails under such assumptions. -/
 def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
@@ -4854,9 +4918,10 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
           (L.gkeys R).all fun (y, _) => !occurs_free y e')
         (boolExpr R.funs) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q') ||
     R.extEq && witDefOk R L W Γt Qt q' ||
-    typedAsmsOk R L Γt (fun b => lowerOkW R L (lowM R r L) b || R.final.any fun q =>
+    let ok := fun b => lowerOkW R L (lowM R r L) b || R.final.any fun q =>
       holdsCheck S R.sorted (qdOf R r L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q
-        (lamSub L b)) 4 q'
+        (lamSub L b)
+    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q')
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is

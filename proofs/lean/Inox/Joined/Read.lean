@@ -879,15 +879,18 @@ theorem map_paramTy (Ts : List Ty) : (Ts.map (Param.Param "")).map paramTy = Ts 
 
 mutual
 /-- A variable of the input of the type of tuples `T` is lowered to a variable of Logos of the
-type of tuples `T'`: their components are of types that `fieldTyOk` lowers, or tuples of such
-types, position by position, and `D` has a datatype for the tuples of `T'`. -/
+type of tuples `T'`: their components are of types that `fieldTyOk` lowers, tuples of such
+types, or types of function values lowered to the integers of their codes, position by position,
+and `D` has a datatype for the tuples of `T'`. -/
 def tupTyOk (D : List Data) (M : List (Ty × Id)) : Ty → Ty → Bool
   | .TupleType Ts, .TupleType Ts' => tupTysOk D M Ts Ts' && (findTuple D (trTs D Ts')).isSome
   | _, _ => false
 /-- `tupTyOk` of the components, position by position. -/
 def tupTysOk (D : List Data) (M : List (Ty × Id)) : List Ty → List Ty → Bool
   | [], [] => true
-  | T :: Ts, T' :: Ts' => (fieldTyOk M T T' || tupTyOk D M T T') && tupTysOk D M Ts Ts'
+  | T :: Ts, T' :: Ts' =>
+    (fieldTyOk M T T' || tupTyOk D M T T' || isArrow T && (T' matches .IntegerType)) &&
+      tupTysOk D M Ts Ts'
   | _, _ => false
 end
 
@@ -4140,11 +4143,36 @@ def fnFieldOk (R : InputRead) (σ : List (Id × Ty)) (T : Ty) : Bool :=
     | _ => false) &&
   (!R.total || totalFnTy (Inox.TypeSubst.dsubst (fun x => σ.lookup x) T))
 
+/-- A function value `w` of the type `T` of function values is of each type of function values of
+the erasure of `T` whose parameters are of `argFnOk` and whose result is of `resTyOk`, as
+`FunPlain` types them, and Inox types it at that erasure, where `T` is of `totalFnTy` under total
+functions. -/
+def FnPlainAt (O : Oracle) (R : InputRead) (T : Ty) (w : Value) : Prop :=
+  ∀ Ts U, erase (.FunctionType Ts U) = erase T → (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) →
+    resTyOk R.ctors R.sorts U = true → (R.total = true → totalFnTy T = true) →
+    FunPlain O R (.FunctionType Ts U) w ∧
+      ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true
+
+mutual
+/-- The function values of the components of a value of a type of tuples, at any nesting, are of
+the types of `FnPlainAt` of the types of their components. -/
+def CompFn (O : Oracle) (R : InputRead) : Ty → Value → Prop
+  | .TupleType Ts, .TupleV vs => CompFns O R Ts vs
+  | .FunctionType As W, w => FnPlainAt O R (.FunctionType As W) w
+  | .PiType qs W, w => FnPlainAt O R (.PiType qs W) w
+  | _, _ => True
+/-- `CompFn` of each component. -/
+def CompFns (O : Oracle) (R : InputRead) : List Ty → List Value → Prop
+  | T :: Ts, v :: vs => CompFn O R T v ∧ CompFns O R Ts vs
+  | _, _ => True
+end
+
 /-- The function values of the fields of the value `v` of a datatype of the type `T` are of the
 types of their fields, where the type parameters of the sort are the type arguments of `T`
 without their refinements, as `FunPlain` types them, and Inox types them at the erasure of these
 types, where the types are of `fnFieldOk` and, under total functions, the type arguments have no
-refinements. The typing of the input gives this of its variables (`fieldFns_vars`). -/
+refinements; and those of the components of a value of a type of tuples are of `CompFns`. The
+typing of the input gives this of its variables (`fieldFns_vars`). -/
 def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T, v with
   | .ADTType s Us, .ADTV c _ vs =>
@@ -4157,6 +4185,7 @@ def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
           FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w ∧
             ∀ E, O.has_type R.program (.Env [] E) w
               (erase (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0))) = true) fs vs
+  | .TupleType Ts, .TupleV vs => CompFns O R Ts vs
   | _, _ => True
 
 /-- The variables in which a value of the type `T` of function values is typed: none where its
