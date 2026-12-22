@@ -49,6 +49,7 @@ hold in all such models. Here each gets one value, its meaning:
 | `SameLambda` representative | the lambda's value | the rule (already a step) |
 | an invariant symbol `inv$T` declared without a body | the program's invariant of `T` (the `invariants` of the lowering witness) | `(lowering (invariants ..))` |
 | a typing symbol (`tp!k`, typing functions) | `has_type` of its value at its type, not `true` | the template's `where` meanings |
+| a Boolean function that neither the query nor the program has (`fails!3` in `(= fails!2 (fails!3 f x))`) | `false` everywhere (`Silent`) | the clauses of the steps and the facts, `Inox/Rules/Silent.lean` |
 | unconstrained symbols (`rest`, `diverges`, open typings) | the meaning their junction states (`rest` of a dispatch: true) | `(unconstrained ...)` and `OpenJunctions` |
 
 The start of an instance is the one symbol whose meaning is semantic rather than a term: it is
@@ -239,6 +240,20 @@ one more theorem with the shared hypotheses.
   `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
   extra clauses `X` that hold in the intended models, and proves
   `no_agreeing_model_of_rulesITK_nf` through the rule `ruleIT`.
+- The extra clauses `X` have what is known of the calls of uninterpreted functions
+  (`typedAppsX` of `Inox/Joined/AppResults.lean`): their results are of the types of their results,
+  refinements included, unless the typing of an argument fails.
+  - The calls are those of the starts and of the facts, and those that the clauses only name, where
+    evaluation goes through them (`stepCalls` of `Inox/Rules/StepCalls.lean`).
+  - The typings of the arguments follow from the typing symbols that the clauses call
+    (`symRefs` of `Inox/TypedTerms/Symbols.lean`): those of the types of scalars, of sets, maps and
+    tuples of them (`collTy`), and of datatypes of integers, Booleans and such datatypes. A type with a
+    real has none: a real of the models needs not be a fraction, and the graph says nothing of the others.
+- `Inox/Rules/Silent.lean`: the models are those that also read as `false` the Boolean functions that
+  the query doesn't constrain, such as the ones that say where the applications of an uninterpreted
+  function fail. So a definition that calls such a function doesn't fail where its call has a value.
+  `exists_silent` changes a model of the query to one of these, and `silentClauses` are what they
+  add to the entailment of the facts (`silentX` in `rulesCheck`).
 
 ### Next: Unfold of lambda applications
 
