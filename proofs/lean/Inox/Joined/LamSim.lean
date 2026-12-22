@@ -6,7 +6,8 @@ import Inox.Lowered.Check
 
 What the link theorem establishes of the graph `G` that it chooses: expressions of the input have
 the values of the expressions that they are lowered to (`LinkSim.low`), the graph answers the codes
-of function values as their applications do (`LinkSim.app`), and the variables of the query that
+of function values as their applications do (`LinkSim.app`) and the calls of the functions that
+lift lambdas with their codes (`LinkSim.vals`), and the variables of the query that
 name lambdas have the codes of closures of these lambdas, of the values of the variables that they
 capture (`LamVar`).
 -/
@@ -30,6 +31,7 @@ structure LinkSim (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Code
     ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
       ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r'
   eqk : ∀ k, eqLK S.eqSorts k = true → EqK O Ps P S.kinds Cd S.ctors C CT k
+  vals : ValuesOk CT S C Cd G
 
 /-- Values of the kinds whose equality the lowering keeps compare as their lowerings do, where
 `Ctors` holds. -/

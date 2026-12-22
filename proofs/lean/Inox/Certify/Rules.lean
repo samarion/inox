@@ -870,6 +870,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r) (freeChecks R r L) →
     (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
+      model_wf M →
       (lamTab R r L).Means G O (linkProgram R r L) (dataOf r) (sigsR r) M) →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
@@ -1014,7 +1015,8 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     hRr (fun h => hNA (.inl h)) (fun x A hx => Inox.Bridge.bind_lookup_val _ _ _ hbs x A hx)
     (fun hfn => Inox.AdtTypings.adtOk_of_forall₂ (hT hfn) hbs) (hRa bs hbs) hTysG hTr (hTVs bs hbs)
     (checksOk_freeChecks hsrc hAns)
-    (fun M hM => lamTab_means hO hRsp hTW hGL hLams hinst hty hS_sig hP hEB hbs hEnv hM.1.2.1)
+    (fun M hM hw => lamTab_means hO hRsp hTW hGL hLams hinst hty hS_sig hP hEB hbs hEnv hw hM.1.1
+      hM.1.2.1)
     M ⟨hcalls, hvars, hpcalls⟩
     ⟨hw, base_true_of_solutionQR hO hty hsrc hplain hG hU hvs hbs hsolQR hw ⟨hcalls, hvars⟩⟩
 
@@ -1080,6 +1082,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     Inox.Rules.ChecksOk G (linkProgram R r L) (sigsR r) (freeChecks R r L) →
     (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
+      model_wf M →
       (lamTab R r L).Means G O (linkProgram R r L) (dataOf r) (sigsR r) M) →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
@@ -1390,6 +1393,7 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
       (L.refinements R)) {T : Inox.Rules.LamTab}
     (hT : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
+      model_wf M →
       T.Means G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     {X : List SmtTerm}
     (hX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)

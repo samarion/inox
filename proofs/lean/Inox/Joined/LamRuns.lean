@@ -637,6 +637,41 @@ theorem envOk_lamBody {G : Graph} {O : Oracle} {P : Program} {K : Id → Option 
 section Runs
 open Inox.Rules Smtm Inox.Model Inox.Extend
 
+/-- The kind of the values of a type whose values are lowered to themselves: a primitive value of the
+type is of it (`has_primRes`). -/
+def primRes : Ty → Option LK
+  | .IntegerType => some .int
+  | .BooleanType => some .bool
+  | .RealType => some .real
+  | .StringType => some .str
+  | .BVType false w => some (.bv false w)
+  | _ => none
+
+/-- A primitive value of the type `U` that is lowered to `v'` is so at the kind of `U`. -/
+theorem has_primRes {P : Program} {O : Oracle} {T : Id → Option (Id × List Ty × List LK)}
+    {Cd : Id → Value → Prop} {K : Id → Option Id} {C : Inox.Lowered.Codes} {CT : DCodes} {U : Ty} {k : LK}
+    (hU : primRes U = some k) {v v' : Value} (hv : TR O P U v v)
+    (h : VK K C .prim v v' CT) : Has T Cd k v ∧ VK K C k v v' CT := by
+  have hb := tr_valTy_r hv
+  cases U <;> simp only [primRes, reduceCtorEq, Option.some.injEq] at hU
+  case BVType s w =>
+    cases s <;> simp only [reduceCtorEq, Option.some.injEq] at hU
+    subst hU
+    cases v <;> simp only [valTy, baseV, value_in_range, Bool.and_eq_true, beq_iff_eq,
+      decide_eq_true_eq, Bool.false_eq_true] at hb
+    obtain ⟨⟨rfl, rfl⟩, hw, h0, h1⟩ := hb
+    rw [pow2_eq (Int.le_of_lt hw)] at h1
+    exact ⟨.bv ⟨hw, h0, h1⟩, h⟩
+  all_goals
+    subst hU
+    cases v <;> simp only [valTy, baseV, value_in_range, Bool.and_eq_true, decide_eq_true_eq,
+      Bool.false_eq_true] at hb
+    refine ⟨?_, h⟩
+  · exact .int _
+  · exact .bool _
+  · exact .real hb
+  · exact .str (bound_of_valid_chars hb)
+
 /-- What a computed check says of a lambda of the query: the body `b` of the lambda of the
 parameters `ps`, whose applications `h` calls, is lowered to the body of the equation of `q`, whose
 parameters after the code are `xs`. -/
@@ -650,7 +685,8 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
   plain : (plainDatas D).all (plainData D (plainDatas D)) = true
   nodup : (xs.map Prod.fst).Nodup
   ctx : ∀ z e k, z ∉ param_ids ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ xs.map Prod.fst
-  low : Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf q.eq) k
+  low : ∃ k0, Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
+    (Inox.Bridge.bodyOf q.eq) k0 ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
   det : detK (L.sig R).eqSorts k = true
   res : (∃ h', k = .code h') ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
     (erase U) = true ∧ EqTy D (sigOf q.eq).ret)
@@ -699,8 +735,8 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       feval G O P m (.Env tys (append_env bs vars)) (Inox.Bridge.bodyOf q.eq) = .Ok a' ∧
       trV D a' = trV D a := by
   -- the graph answers it
-  have hgf : gg = appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ (L.elemData R) L.fg (L.cg R)
-      (L.argTyped R) (L.argsW cd O R (codesT cd) Ts) Ts U := by
+  have hgf : gg = wrapF (fnRes L.fg U) (appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ
+      (L.elemData R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R (codesT cd) Ts) Ts U) := by
     rw [hG] at hgg
     simp only [appGraph, hl.ty, Option.some.injEq] at hgg
     exact hgg.symm
@@ -714,8 +750,9 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     obtain ⟨T1, v1, hT1, hj1⟩ := linkCT_ct_inv (codesAt_ct_of rfl hj)
     obtain ⟨T2, hT2⟩ := codes_some (codesAt_le _ _ _ _ _ hj) hB
     exact ⟨T2, (hC (hT2.trans hj1.symm)).1.trans (by simpa [Link.dTy, hl.ty] using hT1), hT2⟩
+  obtain ⟨u, hu⟩ := wrapF_ok (hgf ▸ hans)
   obtain ⟨as, m, r, ⟨hH, ws2, hse, hvk⟩, hr, hrr⟩ :=
-    fapply_of_appFun hO hD hTW hC hjT (tr_self_of_funPlain hw) (hgf ▸ hans)
+    fapply_of_appFun hO hD hTW hC hjT (tr_self_of_funPlain hw) hu
   have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
     have := hl.kinds
     simp only [Link.sig, hl.ty, Option.bind_some, funKinds, Option.map_some, Option.some.injEq,
@@ -740,16 +777,23 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   next bs1 hbs1 =>
   obtain ⟨bs2, hbs2⟩ := bind_all_ok (ids := xs0.map Prod.fst) (vs := ws')
     (by simpa using hwsT.length_eq.symm)
-  obtain ⟨hHr, r1, hr1, N, hN⟩ := hsim.low hl.low (envOk_lamBody hE hl.ctx hl.nodup hH hvk'
+  obtain ⟨k0, hlow, hk0⟩ := hl.low
+  obtain ⟨hHr, r1, hr1, N, hN⟩ := hsim.low hlow (envOk_lamBody hE hl.ctx hl.nodup hH hvk'
     hbs1 hbs2) rfl _ _ hrb
+  obtain ⟨hHr, hr1⟩ : Has (L.sig R).kinds (CodeTy O R L) k r ∧
+      VK (L.sig R).ctors (codesT cd) k r r1 (linkCT cd R L) := by
+    rcases hk0 with rfl | ⟨rfl, hU⟩
+    · exact ⟨hHr, hr1⟩
+    · exact has_primRes hU hrr hr1
   refine ⟨ws', bs2, N, r1, ⟨hwsT, hwsV, hbs2⟩, hN N le_rfl, ?_⟩
   -- the answer of the graph is another value that the value of the application is lowered to
   obtain ⟨-, r2, hr2, gg', hgg', hans'⟩ := hsim.app h ks k hl.kinds _
     ⟨_, hT, hw, hwE⟩ i B hj hB as ws' hH hvk' m r hr
   rw [hgg] at hgg'
   cases hgg'
-  rw [hgf, appFun_congr_canonD argsRel_argsW (show canonDs (.IntV i :: ws') = canonDs (.IntV i :: ws) by
-    simp only [canonDs, hse']), ← hgf, hans] at hans'
+  rw [hgf, wrapF_congr (appFun_congr_canonD argsRel_argsW
+    (show canonDs (.IntV i :: ws') = canonDs (.IntV i :: ws) by simp only [canonDs, hse'])),
+    ← hgf, hans] at hans'
   cases hans'
   have hbT := (ev hO hty hS hP.data (call_ty' hO hty hS hP N) hbody _ r1
     (envTy_bounds hEt hwsT hbs2) (hN N le_rfl)).1

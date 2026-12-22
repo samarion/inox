@@ -315,20 +315,28 @@ theorem call_body {F : Id → Option (List Id × Expr)} (hF : Defines G P F) {f 
   · cases h
   · cases h
 
+theorem call_of_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : Defines G P F)
+    {f : Id} {ps : List Id} {b : Expr} (hf : F f = some (ps, b)) {vs : List Value}
+    {bs : List Binding} (hbs : bind_all ps vs = .Ok bs) {k : Int} {v : Value}
+    (hv : feval G O P k (.Env [] bs) b = .Ok v) (n : Int) (tps : List Ty)
+    (tenv : List TypeBinding) : ∃ m, n ≤ m ∧ fcall G O P m f tps tenv vs = .Ok v := by
+  obtain ⟨hG, hl⟩ := hF f ps b hf
+  cases P with
+  | Program fs _ _ _ _ _ =>
+  obtain ⟨f0, Ts, U, hl⟩ := hl
+  refine ⟨max (max k n) 0 + 1, by omega, ?_⟩
+  rw [fcallA, dite_eq_right (by omega)]
+  simp only [hG, hl, hbs, bind_types]
+  exact (feval_mono_all hO (by omega) b _).ok hv
+
 theorem call_of_body (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : Defines G P F)
     {f : Id} {ps : List Id} {b : Expr} (hf : F f = some (ps, b)) {vs : List Value}
     {bs : List Binding} (hbs : bind_all ps vs = .Ok bs) (h : HasVal G O P (.Env [] bs) b)
     (n : Int) (tps : List Ty) (tenv : List TypeBinding) :
     ∃ m v, n ≤ m ∧ fcall G O P m f tps tenv vs = .Ok v := by
-  obtain ⟨hG, hl⟩ := hF f ps b hf
   obtain ⟨k, v, hv⟩ := h
-  cases P with
-  | Program fs _ _ _ _ _ =>
-  obtain ⟨f0, Ts, U, hl⟩ := hl
-  refine ⟨max (max k n) 0 + 1, v, by omega, ?_⟩
-  rw [fcallA, dite_eq_right (by omega)]
-  simp only [hG, hl, hbs, bind_types]
-  exact (feval_mono_all hO (by omega) b _).ok hv
+  obtain ⟨m, hm, h⟩ := call_of_val hO hF hf hbs hv n tps tenv
+  exact ⟨m, v, hm, h⟩
 
 end Val
 
@@ -970,6 +978,7 @@ theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     obtain ⟨T2, hT2⟩ := codes_some (codesAt_le _ _ _ _ _ hj) hB
     exact ⟨T2, (hC (hT2.trans hj1.symm)).1.trans (by simpa [Link.dTy, hT] using hT1), hT2⟩
   have hvS := tr_self_of_funPlain hp
+  obtain ⟨_, hr⟩ := wrapF_ok hr
   obtain ⟨B', w0, r0, xs, hj', hbw, -, -, ⟨n, hn⟩, -, -, hS, hHx, us, hse, hVx⟩ := appFun_okA hr
   have hwv := csame_of_codesT hC hj' hjT hvS hbw
   simp only [erase] at hwv

@@ -92,7 +92,9 @@ is a list of elements, without repetitions, each with its multiplicity, which
 is positive. A map is a list of keys, without repetitions, each with its
 value, and the default value of the other keys. Since their order is
 arbitrary, they are compared by their contents rather than structurally (see
-Equality below).
+Equality below). The values of a type parameter that is bound to nothing are
+its own, one for each integer, as Inox's `GenericValue`s are: they hold the
+type parameter, so that each value says which type it is of.
 
 ```inox-sem
 (datatype Value
@@ -105,6 +107,7 @@ Equality below).
   (BVV (signed Bool) (width Int) (bits Int))
   (FPV (exponent Int) (significand Int) (bits Int))
   (RoundingModeV (mode RoundingMode))
+  (GenericV (tp Id) (id Int))
   (TupleV (elems (List Value)))
   (ClosureV (params (List Param)) (body Expr) (env Env))
   (SetV (base Type) (elems (List Value)))
@@ -622,6 +625,10 @@ environment of type parameters where it was built.
 (case value-eq (RoundingModeV _)
   (match b
     ((RoundingModeV _) (Ok (= a b)))
+    (_ (Stuck))))
+(case value-eq (GenericV _ _)
+  (match b
+    ((GenericV _ _) (Ok (= a b)))
     (_ (Stuck))))
 
 (case value-eq (PropV _ _) (Stuck))
@@ -2239,8 +2246,8 @@ character code below 2^16, and string characters at most `0x2FFFF`, as in
 SMT-LIB. A value of an ADT type holds the type arguments of the type without
 their refinements, has fields of the field types at the type arguments,
 refinements included, also satisfies its sort's invariant, and a value of a refinement type its predicate,
-for some fuel. A type parameter stands for the type it is bound to, and for the
-integers if it isn't bound. `PropType`, the type of propositions, has the
+for some fuel. A type parameter stands for the type it is bound to, and for a
+type of its own values, as many as the integers, if it isn't bound. `PropType`, the type of propositions, has the
 Booleans and the propositions as values.
 
 A value of a function type is a closure whose parameters have the parameter
@@ -2253,7 +2260,7 @@ refinements (`erase`), where it has one, is of the result type without its
 refinements. These types are erased once their type parameters are replaced by
 what they stand for, so that a type parameter bound to a refinement loses it as
 the refinement written out would, and are read without type bindings, where the
-type parameters that are bound to nothing stand for the integers they stand for
+type parameters that are bound to nothing stand for the values of their own that they stand for
 everywhere: the erased types read neither variables nor bound type parameters,
 and mean the same wherever they are read: a lambda of `{x: Int | x > 0} => {y: Int | y > 0}` applied to `0`
 may return `0`, but not a Boolean, as the body of a lambda is of the type of
@@ -2398,7 +2405,7 @@ well-founded.
 (case has-type (TypeParameter x)
   (match (lookup-type (env-types env) x)
     ((Some (TypeBinding _ u uenv)) (transparent (has-type P (Env uenv (Nil)) v u)))
-    ((None) (match v ((IntV _) true) (_ false)))))
+    ((None) (match v ((GenericV y _) (= x y)) (_ false)))))
 
 (case has-type (TupleType ts)
   (match v ((TupleV vs) (have-types P env vs ts)) (_ false)))
@@ -2605,7 +2612,8 @@ well-founded.
     ((Nil) (Nil))
     ((Cons (MapEntry k _) rest) (Cons k (map-keys rest)))))
 
-;; the values that equality compares as values: integers, Booleans, reals, bit-vectors and strings
+;; the values that equality compares as values: integers, Booleans, reals, bit-vectors, strings
+;; and the values of type parameters
 (define (eq-prim (v Value)) Bool
   (match v
     ((IntV _) true)
@@ -2613,6 +2621,7 @@ well-founded.
     ((RealV _ _) true)
     ((BVV _ _ _) true)
     ((StringV _) true)
+    ((GenericV _ _) true)
     (_ false)))
 
 (define (mem-value (v Value) (xs (List Value))) Bool
@@ -2660,7 +2669,7 @@ of itself, negatively.
 (case has-shape (TypeParameter x)
   (match (lookup-type (env-types env) x)
     ((Some (TypeBinding _ u uenv)) (transparent (has-shape P (Env uenv (Nil)) v u)))
-    ((None) (match v ((IntV _) true) (_ false)))))
+    ((None) (match v ((GenericV y _) (= x y)) (_ false)))))
 
 (case has-shape (TupleType ts)
   (match v ((TupleV vs) (have-shapes P env vs ts)) (_ false)))
@@ -3509,6 +3518,8 @@ they capture and read checked at the types that `value-type` gives them.
 
 (case value-type (RoundingModeV _) (Some (RoundingModeType)))
 
+(case value-type (GenericV x _) (Some (TypeParameter x)))
+
 (case value-type (TupleV xs) (map-tuple-type (value-types P gt xs)))
 
 (case value-type (ClosureV ps b env)
@@ -3564,7 +3575,7 @@ they capture and read checked at the types that `value-type` gives them.
           ((None) (None)))
         (captured-ctx P gt e (Cons x seen) rest)))))
 
-;; the values of the scalar types, and integers at type parameters
+;; the values of the scalar types and of the type parameters
 (define (base-value (t Type) (v Value)) Bool
   (match t
     ((IntegerType) (match v ((IntV _) true) (_ false)))
@@ -3574,7 +3585,7 @@ they capture and read checked at the types that `value-type` gives them.
     ((RealType) (match v ((RealV _ _) true) (_ false)))
     ((StringType) (match v ((StringV _) true) (_ false)))
     ((RoundingModeType) (match v ((RoundingModeV _) true) (_ false)))
-    ((TypeParameter _) (match v ((IntV _) true) (_ false)))
+    ((TypeParameter x) (match v ((GenericV y _) (= x y)) (_ false)))
     ((BVType sg w) (match v ((BVV sg2 w2 _) (and (= sg sg2) (= w w2))) (_ false)))
     ((FPType ex m) (match v ((FPV ex2 m2 _) (and (= ex ex2) (= m m2))) (_ false)))
     (_ false)))
@@ -3602,7 +3613,10 @@ they capture and read checked at the types that `value-type` gives them.
       (match v
         ((SetV st xs) (and (and (= (erase st) (erase u)) (prims-distinct xs)) (all-check P gt u xs)))
         (_ false)))
-    ((BagType u) (match v ((BagV _ xs) (bag-check P gt u xs)) (_ false)))
+    ((BagType u)
+      (match v
+        ((BagV bt xs) (and (= (erase bt) (erase u)) (bag-check P gt u xs)))
+        (_ false)))
     ((MapType k w)
       (match v
         ((MapV kt wt xs d)
@@ -5022,6 +5036,7 @@ read.
 (case equiv-value (BVV _ _ _) (= v w))
 (case equiv-value (FPV _ _ _) (= v w))
 (case equiv-value (RoundingModeV _) (= v w))
+(case equiv-value (GenericV _ _) (= v w))
 
 (case equiv-value (TupleV vs) (match w ((TupleV ws) (equiv-values vs ws)) (_ false)))
 

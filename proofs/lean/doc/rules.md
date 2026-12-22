@@ -274,12 +274,26 @@ What is false, and what the checks ask instead:
   its own with `LamsApart` as its premise.
 
 The table starts from every lambda equation of the certificate (`lamEqs`), whether the query reads
-the code of the lambda as an integer or as a function value. What the rules leave: the lambdas that
-the bodies of functions create, whose captured variables are the arguments of an instance, and the
-programs whose calls may give no value, since the theorems on the applications ask that every
-question of the evaluation is decided (`Decides`, `decides_total`), which `lamTab` takes from
-`R.total`. The link relates a lambda to the input only in programs with partial functions
-(`lamTyped`), so the table is empty for every certificate until one of the two conditions goes away.
+the code of the lambda as an integer or as a function value.
+
+**The lambdas that the bodies of functions create.** The value of such a lambda is that of a function
+symbol at the values that it captures, which are the arguments of an instance of the function
+(`liftCodesOf`). They have the same properties, by the same theorems, at any captured terms that
+stand for values of the input (`capTermB`). For a captured function value this is a condition: the
+term is an integer of the script, an integer that no function value has as its code is possible, and
+the applications of a lambda that captures it are then not those of its body. The check takes
+
+- the variables of function values of the input, and of the lambdas that the link knows
+  (`capCodeB`);
+- calls of functions of the input that always give a value (`classOf`, `Inox/Joined/Valued.lean`),
+  such as a composition of functions, at arguments that it takes. A call that may give no value is
+  excluded, since the script says nothing of such a call;
+- constants that a step of the certificate defines as such a term, such as another lambda that the
+  same body creates. The rules ask for these definitions as a guard of the lambda.
+
+What the rules leave are the programs whose calls may give no value, since the theorems on the
+applications ask that every question of the evaluation is decided (`Decides`, `decides_total`), which
+`lamTab` takes from `R.total`.
 
 #### Steps that depend on each other (`Inox/Rules/Blocks.lean`, `Inox/Rules/Arrange.lean`)
 

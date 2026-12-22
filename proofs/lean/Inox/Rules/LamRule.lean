@@ -58,10 +58,15 @@ def LamCode.lamPars (q : LamCode) : List (Id × Ty) := (sigOf q.eq).params.tail
 def LamCode.bodyT (q : LamCode) (D : List Data) (S : List Sig) : SmtTerm :=
   tr D S (q.lamPars ++ q.ctx) (bodyOf q.eq)
 
-/-- Under `prem`, the lambda of `q` is known and `u` is its code. -/
+/-- The terms that are known under `prem`, with the definitions of constants. -/
+def _root_.Inox.Bridge.Paths.underDefs (p : Paths) (prem : SmtTerm) : List (SmtTerm × Bool) :=
+  p.under prem ++ p.defs.map fun d => (.eq d.1 d.2, true)
+
+/-- Under `prem`, the lambda of `q` is known and `u` is its code, or a constant that a definition
+makes it. -/
 def lamIsB (p : Paths) (D : List Data) (S : List Sig) (prem u : SmtTerm) (q : LamCode) : Bool :=
-  conjunctsTrueIn (p.under prem) prem q.guard && lamCodeB D S q && valueSortB q.code &&
-    termEqIn (p.under prem) u q.code
+  conjunctsTrueIn (p.underDefs prem) prem q.guard && lamCodeB D S q && valueSortB q.code &&
+    (termEqIn (p.under prem) u q.code || p.defs.contains (u, q.code))
 
 /-- The unfolding `(= lhs rhs)` under `prem` of an application `lhs` of the lambda of `q`: `rhs`
 is the body with the terms of its constants in place, or a constant that a definition makes it. -/
@@ -277,6 +282,14 @@ theorem Called.congr_head {M : SmtModel} {a : native_String} {A : SmtType} {u u'
   rw [← hus]
   simp only [List.map_cons, he]
 
+theorem kSound_underDefs {p : Paths} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
+    {prem : SmtTerm} (hK : KSound M (p.under prem)) : KSound M (p.underDefs prem) := by
+  intro d hd
+  rcases List.mem_append.mp hd with hd | hd
+  · exact hK d hd
+  · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hd
+    exact hctx.defs e he
+
 /-- What `lamIsB` says in a model of the paths. -/
 theorem lamIs_spec (hty : LogosTyping) (hD : dataCheck D = true) {p : Paths} {M : SmtModel}
     (hctx : Ctx G O P D S Γ env p M) {prem u : SmtTerm}
@@ -291,9 +304,10 @@ theorem lamIs_spec (hty : LogosTyping) (hD : dataCheck D = true) {p : Paths} {M 
   have hK := kSound_under_prem hty hctx hq
   have hne := ne_regLan_of_valueSortB hty hctx.wf hv
   obtain ⟨c, C, xs, s, hh⟩ := lamHead_of_lamCodeB (dataOk_of_check hD) (foData_of_check hD) hc
-  exact ⟨eval_of_conjunctsTrueIn hty hctx.wf hK hq hg,
+  exact ⟨eval_of_conjunctsTrueIn hty hctx.wf (kSound_underDefs hctx hK) hq hg,
     ⟨c, C, xs, s, hh, by rw [LamCode.lamPars, hh.params]; rfl⟩, hne,
-    eval_eq_of_termEqIn_left hK hu hne⟩
+    (Bool.or_eq_true_iff.mp hu).elim (eval_eq_of_termEqIn_left hK · hne) fun hd =>
+      eval_eq_true_eq (hctx.defs _ (List.contains_iff_mem.mp hd)) hne⟩
 
 /-- A fact that `impB` accepts holds where its conclusion does under its premise. -/
 theorem impB_sound (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)
@@ -622,6 +636,7 @@ their bodies, the facts of `Unfold` about them and the assumptions of the bodies
 def lamUnfoldRule (qs : List LamCode) (Good : SmtModel → Prop)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (runs : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
+      model_wf M →
       ∀ q ∈ qs, q.Runs G O P D S M) : FactRule G O P D S Γ env r Rf where
   Good := Good
   keeps := keeps
@@ -631,7 +646,7 @@ def lamUnfoldRule (qs : List LamCode) (Good : SmtModel → Prop)
     simp only [Bool.and_eq_true] at h
     have hctx := lamCtx C hsub hI hsat
     have hJ := lamInv C hI hctx
-    have hR := runs C M hI hG
+    have hR := runs C M hI hG hctx.wf
     refine impB_sound C.hty hctx.wf h.2 fun prem conc hp hb hat => ?_
     simp only [Bool.or_eq_true, List.any_eq_true] at hat
     rcases hat with hat | ⟨q, hq, hat⟩
@@ -650,6 +665,7 @@ exactly where the bodies do. -/
 def lamFailRule (qs : List LamCode) (Good : SmtModel → Prop)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (fails : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
+      model_wf M →
       ∀ q ∈ qs, q.FailsAs G O P D S M) : FactRule G O P D S Γ env r Rf where
   Good := Good
   keeps := keeps
@@ -663,7 +679,7 @@ def lamFailRule (qs : List LamCode) (Good : SmtModel → Prop)
     · next lhs rhs he =>
       obtain ⟨q, hq, hat⟩ := List.any_eq_true.mp hat
       rw [asEq_eq he]
-      exact lamFailAt_sound C h.1 hctx (lamInv C hI hctx) (fails C M hI hG q hq) hp hat
+      exact lamFailAt_sound C h.1 hctx (lamInv C hI hctx) (fails C M hI hG hctx.wf q hq) hp hat
     · cases hat
 
 /-- **The equality of the lambdas `qs` that `E` pairs, with equal captured variables**, in the models
@@ -671,6 +687,7 @@ where these have one code. -/
 def lamSameRule (qs : List LamCode) (E : LamCode → LamCode → Bool) (Good : SmtModel → Prop)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (same : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
+      model_wf M →
       (∀ q ∈ qs, q.Valued D M) ∧ LamsSame D S qs E M) : FactRule G O P D S Γ env r Rf where
   Good := Good
   keeps := keeps
@@ -679,7 +696,7 @@ def lamSameRule (qs : List LamCode) (E : LamCode → LamCode → Bool) (Good : S
     intro C t h assums hsub M ⟨hI, hG⟩ hsat
     simp only [Bool.and_eq_true] at h
     have hctx := lamCtx C hsub hI hsat
-    obtain ⟨hV, hs⟩ := same C M hI hG
+    obtain ⟨hV, hs⟩ := same C M hI hG hctx.wf
     refine impB_sound C.hty hctx.wf h.2 fun prem conc hp hb hat => ?_
     split at hat
     · next lhs rhs he =>
@@ -695,6 +712,7 @@ these lambdas is injective. -/
 def lamApartRule (qs : List LamCode) (E : LamCode → LamCode → Bool) (Good : SmtModel → Prop)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (apart : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
+      model_wf M →
       (∀ q ∈ qs, q.Valued D M) ∧ LamsSame D S qs E M ∧ LamsApart D S qs M) :
     FactRule G O P D S Γ env r Rf where
   Good := Good
@@ -704,7 +722,7 @@ def lamApartRule (qs : List LamCode) (E : LamCode → LamCode → Bool) (Good : 
     intro C t h assums hsub M ⟨hI, hG⟩ hsat
     simp only [Bool.and_eq_true] at h
     have hctx := lamCtx C hsub hI hsat
-    obtain ⟨hV, hs, ha⟩ := apart C M hI hG
+    obtain ⟨hV, hs, ha⟩ := apart C M hI hG hctx.wf
     refine impB_sound C.hty hctx.wf h.2 fun prem conc hp hb hat => ?_
     simp only [Bool.or_eq_true] at hat
     rcases hat with hat | hat
@@ -771,11 +789,12 @@ results and the captured variables have any type. -/
 def lamRule (qs qf : List LamCode) (E : LamCode → LamCode → Bool) (Good : SmtModel → Prop)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (meaning : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
+      model_wf M →
       LamsMean G O P D S qs qf E M) : FactRule G O P D S Γ env r Rf :=
-  (lamUnfoldRule qs Good keeps fun C M hI hG => (meaning C M hI hG).runs).or
-    ((lamFailRule qf Good keeps fun C M hI hG => (meaning C M hI hG).fails).or
-      (lamSameRule qs E Good keeps fun C M hI hG =>
-        ⟨fun q hq => ((meaning C M hI hG).runs q hq).valued, (meaning C M hI hG).same⟩))
+  (lamUnfoldRule qs Good keeps fun C M hI hG hw => (meaning C M hI hG hw).runs).or
+    ((lamFailRule qf Good keeps fun C M hI hG hw => (meaning C M hI hG hw).fails).or
+      (lamSameRule qs E Good keeps fun C M hI hG hw =>
+        ⟨fun q hq => ((meaning C M hI hG hw).runs q hq).valued, (meaning C M hI hG hw).same⟩))
 
 /-- The lambdas that the rules know of a query: those whose applications run their bodies, those
 whose applications also fail where their bodies do, and which pairs come from one lambda. -/
@@ -798,13 +817,13 @@ def lamFactsB (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : L
 
 /-- **The facts about lambdas hold in the intended models** where their codes have their meaning. -/
 theorem holds_lamFactsB (C : RulesCtx G O P D S Γ env r Rf) {T : LamTab}
-    (hT : ∀ M, Intended G O P D S Γ env r M → T.Means G O P D S M) {t : Term}
+    (hT : ∀ M, Intended G O P D S Γ env r M → model_wf M → T.Means G O P D S M) {t : Term}
     (h : lamFactsB r (pathsI r) (callsI r) D S T t = true) {assums : List Term}
     (hsub : ∀ a ∈ extend r.base r.fresh ++ r.facts.takeWhile (fun x => !decide (x = t)),
       a ∈ assums) : Holds (Intended G O P D S Γ env r) assums t := by
   simp only [lamFactsB, Bool.and_eq_true] at h
   exact fun M hM hsat => (lamRule T.run T.fail T.same (fun _ => True)
-    (fun _ _ _ _ _ _ _ _ => trivial) fun _ M hM _ => hT M hM).sound C t h.2 assums hsub M
+    (fun _ _ _ _ _ _ _ _ => trivial) fun _ M hM _ hw => hT M hM hw).sound C t h.2 assums hsub M
       ⟨hM, trivial, trivial, trivial⟩ hsat
 
 end Sound

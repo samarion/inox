@@ -693,10 +693,9 @@ ones, or from the predicates of the members of the sets of the input. The rules 
 - `bodyInstNI` and `enablesEqB`, where the signatures are first-order (`noFunSigsCheck`),
 - `openJunctionB` for the completeness of open junctions, `equalityI` under the laws that
   `eqLawsCheck` shows, and `factRulesWithB` for the other kinds, and
-- `Inox.Rules.lamFactsB` for the applications and the equalities of the lambdas of the query, where
-  the program is total ([`Inox/Certify/Lambdas.lean`](../Inox/Certify/Lambdas.lean)). The link
-  relates lambdas only in programs with partial functions so far (`lamTyped`), so no certificate
-  uses these rules yet ([what is missing](not-proved.md)).
+- `Inox.Rules.lamFactsB` for the applications and the equalities of the lambdas of the query and of
+  the bodies of functions, where the program is total
+  ([`Inox/Certify/Lambdas.lean`](../Inox/Certify/Lambdas.lean), [what is missing](not-proved.md)).
 
 The steps are hints: `arranged` ([`Inox/Rules/Arrange.lean`](../Inox/Rules/Arrange.lean)) puts those
 that depend on each other together, and `startChoices` chooses what their targets mean. An input with

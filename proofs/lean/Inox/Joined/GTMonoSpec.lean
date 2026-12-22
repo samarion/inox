@@ -240,9 +240,9 @@ theorem value_checks_mono (hA : InstAgree (instL gt) (instL gt')) :
       | BagType u =>
         cases v with
         | BagV t' xs =>
-          simp only [value_checks] at h ⊢
-          exact bag_check_mono_of (fun a k ha h => IHv a
-            (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) u h) h
+          simp only [value_checks, Bool.and_eq_true] at h ⊢
+          exact ⟨h.1, bag_check_mono_of (fun a k ha h => IHv a
+            (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) u h) h.2⟩
         | _ => simp [value_checks] at h
       | MapType k w =>
         cases v with

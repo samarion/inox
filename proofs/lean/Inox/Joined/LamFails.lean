@@ -87,7 +87,8 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     split at hv
     · cases hv
     rw [hbs1] at hv
-    obtain ⟨-, r1, -, N, hN⟩ := hsim.low hl.low hE' rfl _ _ hv
+    obtain ⟨k0, hlow, -⟩ := hl.low
+    obtain ⟨-, r1, -, N, hN⟩ := hsim.low hlow hE' rfl _ _ hv
     exact ⟨N, r1, hN N le_rfl⟩
   · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim hF hF' hrefl 1000 hr hE' rfl hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b (.Env [] vs)) xs = .Ok v := by

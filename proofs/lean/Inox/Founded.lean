@@ -258,11 +258,11 @@ theorem Oracle.rhsWith_hs_tparam (qa : Question → Bool) {P : Program} {env : E
         next h => rw [hl] at h; cases h
     _ = _ := Oracle.rhs_has_shape_eq ..
 
-/-- An unbound type parameter is that of integers. -/
+/-- An unbound type parameter is a type of its own values. -/
 theorem Oracle.rhsWith_tparam_none (qa : Question → Bool) {P : Program} {env : Env} {v : Value}
     {x : Id} (hl : lookup_type (env_types env) x = none) :
     O.rhsWith qa (.has_type P env v (.TypeParameter x)) =
-      (match v with | .IntV _ => true | _ => false) := by
+      (match v with | .GenericV y _ => decide (x = y) | _ => false) := by
   simp only [Oracle.rhsWith]
   split
   next _ _ _ h => rw [hl] at h; cases h
@@ -271,7 +271,7 @@ theorem Oracle.rhsWith_tparam_none (qa : Question → Bool) {P : Program} {env :
 theorem Oracle.rhsWith_hs_tparam_none (qa : Question → Bool) {P : Program} {env : Env}
     {v : Value} {x : Id} (hl : lookup_type (env_types env) x = none) :
     O.rhsWith qa (.has_shape P env v (.TypeParameter x)) =
-      (match v with | .IntV _ => true | _ => false) := by
+      (match v with | .GenericV y _ => decide (x = y) | _ => false) := by
   simp only [Oracle.rhsWith]
   split
   next _ _ _ h => rw [hl] at h; cases h

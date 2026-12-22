@@ -886,7 +886,7 @@ def allClauses (checked : Checked) (f : Sexp → Sexp := dropAssumes) : List Sex
 def clauseText (checked : Checked) (f : Sexp → Sexp := dropAssumes) : String :=
   let assumes := (allClauses checked f).zipIdx.map fun (c, i) =>
     Sexp.expr [.atom "assume", .atom s!"inox.clause.{i}", c]
-  "\n".intercalate ((declarations checked ++ assumes).map text) ++ "\n"
+  "\n".intercalate ((declarations checked ++ checked.lambdaDecls ++ assumes).map text) ++ "\n"
 
 /-- The starts of the `Unfold` instances of templates whose source is a call, with these calls
 (`Checked.starts`), as Logos reads them: `(=> start (= call call))` each, after the declarations,
@@ -1258,8 +1258,10 @@ def paramSorts (decls : List Sexp) (f : String) : Option (List Sexp) :=
 
 /-- The defining equations `srcs` with their lambdas lifted (`liftLambdas`), and the declarations
 of the functions that they are calls of, each of the sorts of its captures to `Int`, the sort of
-the function values: the equations whose lambdas don't lift stay as they are. -/
-def liftSources (decls srcs : List Sexp) : List Sexp × List Sexp :=
+the function values, with the lambdas and their captures: the equations whose lambdas don't lift
+stay as they are. -/
+def liftSourcesL (decls srcs : List Sexp) :
+    List Sexp × List Sexp × List (Sexp × List (String × Sexp)) :=
   let (out, lams) := srcs.foldl (init := ([], [])) fun (out, lams) c =>
     match c with
     | .expr [.atom "=", .expr (.atom f :: xs), b] =>
@@ -1273,7 +1275,14 @@ def liftSources (decls srcs : List Sexp) : List Sexp × List Sexp :=
       | none => (out ++ [c], lams)
     | _ => (out ++ [c], lams)
   (out, lams.zipIdx.map fun ((_, caps), i) =>
-    Sexp.expr [.atom "declare-fun", .atom s!"inox.lam.{i}", .expr (caps.map (·.2)), .atom "Int"])
+    Sexp.expr [.atom "declare-fun", .atom s!"inox.lam.{i}", .expr (caps.map (·.2)), .atom "Int"],
+    lams)
+
+/-- The equations with their lambdas lifted, and the declarations of the functions that they are
+calls of (`liftSourcesL`). -/
+def liftSources (decls srcs : List Sexp) : List Sexp × List Sexp :=
+  let (out, ds, _) := liftSourcesL decls srcs
+  (out, ds)
 
 /-- The defining equations of the functions of a certificate, as Logos reads them, if it can,
 without their assumptions, which Logos doesn't read in a term: each `(assume c b)` is `b`. Where
@@ -1630,6 +1639,35 @@ def addDefinitions (eqs : List Equation) (base : List Term) (fresh : List Step) 
   orderSteps (fresh ++ defSteps.filter fun st => keeps st && unnamed st && once st &&
     !fresh.any (·.const == st.const))
 
+/-- The definitions of the values of the lambdas that the instances of the bodies of functions make
+(`Inox.lambdaIn`), each the call of the function that lifts the lambda in the defining equations
+(`liftSourcesL`), at the values of what it captures, with the declarations of these functions. A
+lambda that the equations don't lift has no definition. -/
+def liftDefined (checked : Checked) : Checked :=
+  let isLambda : Sexp × Sexp → Bool := fun (_, m) => match m with
+    | .expr (.atom h :: _) => h == lambdaIn
+    | _ => false
+  if !checked.defined.any (·.any isLambda) then checked else
+  let (out, decls, lams) := liftSourcesL (declarations checked) checked.sources
+  -- the equations are read with these functions only where all of them are (`equations`)
+  let read := match parseProof (equationText { checked with sources := out.map dropAssumes } decls) with
+    | .ok _ => true
+    | .error _ => false
+  let call (l : Sexp) (args : List Sexp) : Option Sexp := do
+    let i ← lams.findIdx? (·.1 == l)
+    let (_, caps) ← lams[i]?
+    let as ← caps.mapM fun (x, _) => args.findSome? fun
+      | .expr [.atom y, a] => if y == x then some a else none
+      | _ => none
+    let f := Sexp.atom s!"inox.lam.{i}"
+    pure (if as.isEmpty then f else .expr (f :: as))
+  { checked with
+    lambdaDecls := if read then decls else []
+    defined := checked.defined.map (·.filterMap fun (v, m) => match m with
+      | .expr [.atom h, l, .expr args] =>
+        if h == lambdaIn then (if read then (call l args).map (v, ·) else none) else some (v, m)
+      | _ => some (v, m)) }
+
 /-- The source expressions and the definitions of the local symbols of the instances, as Logos
 reads them, without the definitions of the symbols that nothing declares, which no clause
 mentions, if it can read them with the other clauses; failing that, the definitions alone, or the
@@ -1637,6 +1675,7 @@ source expressions alone; and failing that, neither. -/
 def usableDefinitions (checked : Checked) : Checked :=
   let names : Std.HashSet String := Std.HashSet.ofList
     ((declarations checked).flatMap fun c => (declaredNames c).getD [])
+  let checked := liftDefined checked
   let checked := { checked with defined := checked.defined.map (·.filter fun (v, _) =>
     match v with
     | .atom n => names.contains n

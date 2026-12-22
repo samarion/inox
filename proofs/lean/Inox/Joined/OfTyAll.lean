@@ -169,7 +169,7 @@ theorem ofTy_of_valTy_erase : ∀ (T : Ty) (v : Value), valTy cs ss (erase T) v 
   | .RoundingModeType, v, h => by
     cases v <;> simp [erase, valTy, baseV] at h; exact .rm _
   | .TypeParameter a, v, h => by
-    cases v <;> simp [erase, valTy, baseV] at h; exact .tparam _ _
+    cases v <;> simp [erase, valTy, baseV] at h; exact h ▸ .tparam _ _
   | .CharType, v, h => by
     cases v <;> simp [erase, valTy, baseV, value_in_range] at h; exact .char h
   | .RealType, v, h => by
@@ -246,35 +246,41 @@ theorem ofTy_of_valTy_erase : ∀ (T : Ty) (v : Value), valTy cs ss (erase T) v 
   | .TupleType _, .IntV _, h | .TupleType _, .BoolV _, h | .TupleType _, .UnitV, h
   | .TupleType _, .CharV _, h | .TupleType _, .RealV _ _, h | .TupleType _, .StringV _, h
   | .TupleType _, .BVV _ _ _, h | .TupleType _, .FPV _ _ _, h | .TupleType _, .RoundingModeV _, h
+  | .TupleType _, .GenericV _ _, h
   | .TupleType _, .ClosureV _ _ _, h | .TupleType _, .SetV _ _, h | .TupleType _, .BagV _ _, h
   | .TupleType _, .MapV _ _ _ _, h | .TupleType _, .ADTV _ _ _, h | .TupleType _, .PropV _ _, h
   | .SigmaType _ _, .IntV _, h | .SigmaType _ _, .BoolV _, h | .SigmaType _ _, .UnitV, h
   | .SigmaType _ _, .CharV _, h | .SigmaType _ _, .RealV _ _, h | .SigmaType _ _, .StringV _, h
   | .SigmaType _ _, .BVV _ _ _, h | .SigmaType _ _, .FPV _ _ _, h
-  | .SigmaType _ _, .RoundingModeV _, h | .SigmaType _ _, .ClosureV _ _ _, h
+  | .SigmaType _ _, .RoundingModeV _, h | .SigmaType _ _, .GenericV _ _, h
+  | .SigmaType _ _, .ClosureV _ _ _, h
   | .SigmaType _ _, .SetV _ _, h | .SigmaType _ _, .BagV _ _, h
   | .SigmaType _ _, .MapV _ _ _ _, h | .SigmaType _ _, .ADTV _ _ _, h
   | .SigmaType _ _, .PropV _ _, h
   | .SetType _, .IntV _, h | .SetType _, .BoolV _, h | .SetType _, .UnitV, h
   | .SetType _, .CharV _, h | .SetType _, .RealV _ _, h | .SetType _, .StringV _, h
   | .SetType _, .BVV _ _ _, h | .SetType _, .FPV _ _ _, h | .SetType _, .RoundingModeV _, h
+  | .SetType _, .GenericV _ _, h
   | .SetType _, .ClosureV _ _ _, h | .SetType _, .TupleV _, h | .SetType _, .BagV _ _, h
   | .SetType _, .MapV _ _ _ _, h | .SetType _, .ADTV _ _ _, h | .SetType _, .PropV _ _, h
   | .BagType _, .IntV _, h | .BagType _, .BoolV _, h | .BagType _, .UnitV, h
   | .BagType _, .CharV _, h | .BagType _, .RealV _ _, h | .BagType _, .StringV _, h
   | .BagType _, .BVV _ _ _, h | .BagType _, .FPV _ _ _, h | .BagType _, .RoundingModeV _, h
+  | .BagType _, .GenericV _ _, h
   | .BagType _, .ClosureV _ _ _, h | .BagType _, .TupleV _, h | .BagType _, .SetV _ _, h
   | .BagType _, .MapV _ _ _ _, h | .BagType _, .ADTV _ _ _, h | .BagType _, .PropV _ _, h
   | .MapType _ _, .IntV _, h | .MapType _ _, .BoolV _, h | .MapType _ _, .UnitV, h
   | .MapType _ _, .CharV _, h | .MapType _ _, .RealV _ _, h | .MapType _ _, .StringV _, h
   | .MapType _ _, .BVV _ _ _, h | .MapType _ _, .FPV _ _ _, h
-  | .MapType _ _, .RoundingModeV _, h | .MapType _ _, .ClosureV _ _ _, h
+  | .MapType _ _, .RoundingModeV _, h | .MapType _ _, .GenericV _ _, h
+  | .MapType _ _, .ClosureV _ _ _, h
   | .MapType _ _, .TupleV _, h | .MapType _ _, .SetV _ _, h | .MapType _ _, .BagV _ _, h
   | .MapType _ _, .ADTV _ _ _, h | .MapType _ _, .PropV _ _, h
   | .ADTType _ _, .IntV _, h | .ADTType _ _, .BoolV _, h | .ADTType _ _, .UnitV, h
   | .ADTType _ _, .CharV _, h | .ADTType _ _, .RealV _ _, h | .ADTType _ _, .StringV _, h
   | .ADTType _ _, .BVV _ _ _, h | .ADTType _ _, .FPV _ _ _, h
-  | .ADTType _ _, .RoundingModeV _, h | .ADTType _ _, .ClosureV _ _ _, h
+  | .ADTType _ _, .RoundingModeV _, h | .ADTType _ _, .GenericV _ _, h
+  | .ADTType _ _, .ClosureV _ _ _, h
   | .ADTType _ _, .TupleV _, h | .ADTType _ _, .SetV _ _, h | .ADTType _ _, .BagV _ _, h
   | .ADTType _ _, .MapV _ _ _ _, h | .ADTType _ _, .PropV _ _, h => by
     simp [erase, valTy, baseV] at h

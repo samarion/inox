@@ -21,8 +21,8 @@ the `Lean checker on the regression suite` workflow does.
   of their clauses: the typings of function values, of
   sets and of values of datatypes with invariants (`typing holds`,
   `typing result`, `root holds`, `type-adttype guarded`,
-  `type-set-type assumption`); the unfoldings of bodies of lambdas that functions
-  create or that the link does not relate to the input, and of
+  `type-set-type assumption`); the unfoldings of bodies of lambdas
+  that the link does not relate to the input or of programs that may fail, and of
   bodies of functions under quantifiers or assumptions (`lambda body`,
   `function body`, `assume holds`, `uninterpreted-call refinement`); instances
   of quantifiers (`forall body`); and rules about function values
