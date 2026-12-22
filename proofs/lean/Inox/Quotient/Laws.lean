@@ -14,9 +14,9 @@ values, though they may read their representations. `QuotientLaws O P` states it
 - `laws`: the laws of `Inox/Quotient/ValueEq.lean` on the representations of the values of the
   quotients (`TypedRep`): the representations `x` of the values `abs(x)` that have the type of
   the quotient, at the type arguments `tps` that they hold, in some environment;
-- `congr`: a function of the program has results that can't be told apart on arguments that
-  can't (`SameV`): equal values, or values, closures included, that hold equal ones at the same
-  places. The arguments have the types of the parameters, since an equivalence is only one on the
+- `congr`: a function of the program, other than one that only reads a representation
+  (`readFn`), has results that can't be told apart on arguments that can't (`SameV`): equal
+  values, or values, closures included, that hold equal ones at the same places. The arguments have the types of the parameters, since an equivalence is only one on the
   values of its type. Invariants are functions of the program, so they are congruent too.
 
 `semantics.md` also assumes this of the refinements in the types of the program and of the
@@ -34,6 +34,24 @@ open Inox.Semantics Inox.Bridge
 
 /-- The program has a quotient: a constructor of a sort with an equivalence. -/
 def HasQuotients (P : Program) : Prop := ∃ c f, sort_equality P c = some f
+
+/-- The field `sel` is the representation of a quotient of `P`. -/
+def IsRep (P : Program) (sel : Id) : Prop :=
+  match P with
+  | .Program fs cs ss is eqm ft => ∃ c k s T,
+      (sort_equality (.Program fs cs ss is eqm ft) c).isSome ∧
+        lookup_ctor cs c = .Ok (.Constructor k s [.Param sel T])
+
+open Classical in
+/-- The representation that the function `f` of `P` reads, if it is a read function of a quotient:
+its body is the read of its one parameter. -/
+noncomputable def readFn (P : Program) (f : Id) : Option Id :=
+  match P with
+  | .Program fs cs ss is eqm ft =>
+    match lookup_fun fs f with
+    | .Ok (.FunDef _ _ [x] _ _ (.ADTSelector (.Variable y) sel)) =>
+      if x = y ∧ IsRep (.Program fs cs ss is eqm ft) sel then some sel else none
+    | _ => none
 
 /-- `x` is the representation of a value `abs(x)` of a quotient of equivalence `f`, which holds the
 type arguments `tps`, and has the type of its sort in some environment. -/
@@ -77,15 +95,30 @@ def TypedArgs (O : Oracle) (P : Program) (f : Id) (tps : List Ty) (tenv : List T
       lookup_fun fs f = .Ok (.FunDef g tparams params ptypes r body) ∧ bind_all params vs = .Ok bs ∧
         O.have_types P (.Env (bind_types tparams tps tenv) bs) vs ptypes
 
-/-- The functions of the program respect the equivalences of the quotients: on arguments of the
-types of its parameters that can't be told apart, a function has results that can't be told
-apart, or gets stuck on both. -/
+/-- The functions of the program respect the equivalences of the quotients, except the read
+functions, which tell the members of a class apart: on arguments of the types of its parameters
+that can't be told apart, a function has results that can't be told apart, or gets stuck on
+both. -/
 def Congruent (O : Oracle) (P : Program) : Prop :=
   ∀ (f : Id) (tps : List Ty) (tenv : List TypeBinding) (vs ws : List Value),
-    TypedArgs O P f tps tenv vs → TypedArgs O P f tps tenv ws → List.Forall₂ (SameV O P) vs ws →
+    readFn P f = none → TypedArgs O P f tps tenv vs → TypedArgs O P f tps tenv ws →
+      List.Forall₂ (SameV O P) vs ws →
       (∀ n v, call O P false n f tps tenv vs = .Ok v →
         ∃ m w, call O P false m f tps tenv ws = .Ok w ∧ SameV O P v w) ∧
       (∀ n, call O P false n f tps tenv vs = .Stuck → ∃ m, call O P false m f tps tenv ws = .Stuck)
+
+/-- A function that is called on two arguments isn't a read function. -/
+theorem readFn_two {O : Oracle} {P : Program} {f : Id} {tps : List Ty} {tenv : List TypeBinding}
+    {x y : Value} (h : TypedArgs O P f tps tenv [x, y]) : readFn P f = none := by
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  obtain ⟨g, tparams, params, ptypes, r, body, bs, h1, h2, -⟩ := h
+  simp only [readFn]
+  split
+  · rename_i e
+    rw [h1] at e; cases e
+    simp [bind_all] at h2
+  · rfl
 
 /-- What the solver assumes of a program with quotients: their equivalences are equivalences on
 the representations of the values of their types, and the functions of the program respect

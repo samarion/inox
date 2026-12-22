@@ -361,7 +361,7 @@ theorem equiv_of_sameV (hO : O.Sound) (hQ : QuotientLaws O Ps)
     (hy : TypedRep O Ps f tps y) (h : SameV O Ps x y) :
     ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true) := by
   obtain ⟨n, hn⟩ := hQ.laws.refl _ _ _ _ hc hx
-  obtain ⟨m, w, hm, hw⟩ := (hQ.congr f tps [] [x, x] [x, y] (hT _ _ _ _ _ hc hx hx)
+  obtain ⟨m, w, hm, hw⟩ := (hQ.congr f tps [] [x, x] [x, y] (readFn_two (hT _ _ _ _ _ hc hx hx)) (hT _ _ _ _ _ hc hx hx)
     (hT _ _ _ _ _ hc hx hy) (.cons (.refl _) (.cons h .nil))).1 n _ hn
   cases sameV_bool hO hw
   exact ⟨m, hm⟩

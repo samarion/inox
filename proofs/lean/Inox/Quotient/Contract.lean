@@ -7,10 +7,10 @@ import Inox.Quotient.Chosen
 
 The solver reads a value of a quotient that isn't constructed in place as the chosen member of its
 class, whatever member the program built. Here a program reads a representation through a read
-function, whose body is the read `q.rep` of its parameter (`readFn`), and an evaluation where
-these reads are of the chosen members is one with a graph (`readGraph`): the calls of the read
-functions have the representations of the chosen members as their results, and any other read,
-such as that of a value constructed in place, reads the value itself.
+function, whose body is the read `q.rep` of its parameter (`readFn` of `Laws.lean`), and an
+evaluation where these reads are of the chosen members is one with a graph (`readGraph`): the
+calls of the read functions have the representations of the chosen members as their results, and
+any other read, such as that of a value constructed in place, reads the value itself.
 
 `ReadsChosen` assumes that the constraints of a query have the same truth in both evaluations,
 where the variables have values of their types. It is about truth, so it says nothing of the
@@ -38,24 +38,6 @@ def readRep (P : Program) (sel : Id) (v : Value) : Result Value :=
     | some _, .Ok (.Constructor _ _ fields) => select_field fields vs sel
     | _, _ => .Stuck
   | _, _ => .Stuck
-
-/-- The field `sel` is the representation of a quotient of `P`. -/
-def IsRep (P : Program) (sel : Id) : Prop :=
-  match P with
-  | .Program fs cs ss is eqm ft => ∃ c k s T,
-      (sort_equality (.Program fs cs ss is eqm ft) c).isSome ∧
-        lookup_ctor cs c = .Ok (.Constructor k s [.Param sel T])
-
-open Classical in
-/-- The representation that the function `f` of `P` reads, if it is a read function: its body is
-the read of its one parameter. -/
-noncomputable def readFn (P : Program) (f : Id) : Option Id :=
-  match P with
-  | .Program fs cs ss is eqm ft =>
-    match lookup_fun fs f with
-    | .Ok (.FunDef _ _ [x] _ _ (.ADTSelector (.Variable y) sel)) =>
-      if x = y ∧ IsRep (.Program fs cs ss is eqm ft) sel then some sel else none
-    | _ => none
 
 /-- The read `sel` of the member `ch v` of the class of `v`, where `v` can be read. -/
 def readChosen (P : Program) (ch : Value → Value) (sel : Id) : List Value → Result Value
