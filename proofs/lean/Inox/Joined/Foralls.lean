@@ -59,9 +59,16 @@ theorem real_hasV {D : List Data} {n d : Int} (h0 : 0 < d)
 /-- The values of the types of `keptTy` are of these types in the bridge. -/
 theorem kept_hasV {D : List Data} {v : Value} {T : Ty} (h : WitV.WitV0 v T) : HasV D v T := by
   obtain ⟨hk, h⟩ := h
-  cases T <;> simp [keptTy] at hk <;> cases v <;> simp [prim_has_type] at h <;> try trivial
+  cases T <;> simp only [keptTy, Bool.false_eq_true] at hk <;> cases v <;>
+    simp [prim_has_type] at h <;> try trivial
   · exact real_hasV h.1 h.2
-  all_goals simp_all [HasV]
+  · exact valid_chars_mem h
+  · obtain ⟨⟨rfl, rfl⟩, h0, h1⟩ := h
+    rw [pow2_eq_pow] at h1
+    rename_i s w b
+    cases s
+    · exact ⟨rfl, rfl, by simpa using hk, h0, h1⟩
+    · simp at hk
 
 theorem tup_hasV {D : List Data} {Ts : List Ty} (hT : ∀ U ∈ Ts, keptTy U = true)
     (hf : (findTuple D (trTs D Ts)).isSome) {vs : List Value}
@@ -851,7 +858,9 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
             have hp := witV0_prim hw0
             have hk := (witKind_spec hk1).2
             refine ⟨v, ?_, witV_has hO hTW hwv', fun y' k' h => ?_⟩
-            · rcases hk with rfl | rfl <;> simp [pick, hv, hl, hU.prim v hp]
+            · subst hk
+              simp only [pick, hv, hl]
+              cases T' <;> simp [primK, hU.prim v hp]
             simp only [Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨rfl, rfl⟩ := h
             obtain ⟨h1, h2, -⟩ := witV0_kind (T := S.kinds) (Cd := Cd) (K := S.ctors) (C := C)
@@ -1000,7 +1009,7 @@ theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
   | ADTType s args =>
     cases args with
     | nil => exact .inr ⟨s, rfl, E, h⟩
-    | cons _ _ => simp [uwitKind, witKind] at hk
+    | cons _ _ => simp [uwitKind, witKind, keptTy] at hk
   | TupleType Ts =>
     simp only [uwitKind, Option.isSome_map] at hk
     refine .inl ?_
@@ -2080,7 +2089,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           -- the variable of the query has its value
           obtain ⟨-, v', rv, hl⟩ := hn1.1 k (primK b0) hux
           have hv' : v' = v := vk_primLike_eq (primK_primLike b0) (witV0_prim hv0) rv
-          subst hv'
+          rw [hv'] at hl
           obtain ⟨gt, hgt, hgtv⟩ := hTI t T' b0 rs htI hrs
           obtain ⟨c, hc, hcT⟩ := hgtv v hv0
           have hcall : ∀ f, 1 ≤ f →
@@ -2134,7 +2143,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           subst hT'
           obtain ⟨v', hl, hwv⟩ := htps k _ hlk (by simp [uwitKind])
           rcases hwv with hwv | ⟨s'', he', E', ht⟩
-          · cases v' <;> simp [WitV] at hwv
+          · exact absurd hwv (by simp [WitV, WitV.WitV0, keptTy])
           cases he'
           obtain ⟨b, f0, hb0⟩ := hU.total v' T g s' E' (env_types env') hmem ht
           cases b with

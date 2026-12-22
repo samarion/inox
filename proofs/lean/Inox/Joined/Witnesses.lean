@@ -1533,10 +1533,7 @@ theorem ref_field_true {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
   (rw [(hTW.so hO).has_type] at hu <;> try twf)
   simp only [Bool.and_eq_true] at hu
   obtain ⟨hi, hh⟩ := hu
-  rw [(hTW.so hO).holds _ _ _ (hTW.wf hh)] at hh
   have hv := witV0_of_has hO (refChainB_kept hb) (refChain_types hO hTW U b rs hb hi).1
-  simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
-  obtain ⟨f0, w0, hf0, hw0⟩ := hh
   have hE : lookup_var (env_vars (env_bind E y u)) y = .Ok u := by
     cases E; simp [env_bind, env_vars, lookup_var]
   have hk : ∀ {e : Env}, lookup_var (env_vars e) y = .Ok u → ∀ z κ, varK y b z = some κ →
@@ -1555,12 +1552,9 @@ theorem ref_field_true {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
       split at hz
       · next hzy => subst hzy; rw [hy, hE]
       · cases hz) (by simp [hq])
-  have h1 := (Inox.FMono.feval_mono_all hO (le_max_left fuel f0) _ _).ok (he ▸ hw)
-  have h2 := (Inox.FMono.feval_mono_all hO (le_max_right fuel f0) _ _).ok hf0
-  rw [h1] at h2
-  cases h2
-  simp only [value_holds] at hw0
-  subst hw0
+  have h1 := (Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool (he ▸ hw))).2
+  rw [hh] at h1
+  rw [h1]
   exact hw
 
 theorem lookup_type_bind (tenv : List TypeBinding) : ∀ (tps : List Id) (args : List Ty) {a : Id}
@@ -2602,9 +2596,9 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨hvI, hparts⟩ := refChain_types hO hTW T b0 rs hrs hvt
           -- each guard eventually holds
           have hpart : ∀ (a : Id × Expr) (g' : Expr), a ∈ rs →
-              (heldE S.held a.2 && lowersCheck S 1000 (wctx Γ [] [(a.1, k)] [.Param a.1 b])
+              (heldE S.held a.2 && lowersCheck S 1000 (wctx Γ [] [(a.1, k)] [.Param a.1 b0])
                 (stripAssumes a.2) g' .prim ||
-                gfPredCheck S (wctx Γ [] [(a.1, k)] [.Param a.1 b]) a.2 g') = true →
+                gfPredCheck S (wctx Γ [] [(a.1, k)] [.Param a.1 b0]) a.2 g') = true →
               ∃ N, ∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' g' = .Ok true := by
             rintro ⟨y, p⟩ g' ha hc
             obtain ⟨U, hU⟩ := hparts _ ha

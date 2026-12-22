@@ -337,6 +337,20 @@ theorem lowerV_prim {K : Id → Option Id} {cs : List Constructor} {ss : List AD
     (hT : isPrimTy T = true) {v : Value} (h : OfTy cs ss T v) : lowerV cd K v = unsignedOf v := by
   cases h <;> simp [isPrimTy] at hT <;> rfl
 
+theorem fieldTyOk_bv {M : List (Ty × Id)} {s : Bool} {w : Int} {T' : Ty}
+    (h : fieldTyOk M (.BVType s w) T' = true) : s = false ∧ T' = .BVType false w ∧ 0 < w := by
+  cases s with
+  | true => cases T' <;> cases h
+  | false =>
+    cases T' with
+    | BVType s' w' =>
+      cases s' with
+      | true => cases h
+      | false =>
+        simp only [fieldTyOk, Bool.and_eq_true, decide_eq_true_eq] at h
+        exact ⟨rfl, by rw [h.1], h.2⟩
+    | _ => cases h
+
 theorem fieldTyOk_adt {M : List (Ty × Id)} {s : Id} {tps : List Ty} {T' : Ty}
     (h : fieldTyOk M (.ADTType s tps) T' = true) :
     ∃ s', T' = .ADTType s' [] ∧ (Ty.ADTType s tps, s') ∈ M := by
@@ -385,12 +399,13 @@ theorem lower_tyL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true
     cases hw with
     | other => exact ⟨.prim rfl, hr⟩
   | .BVType s w0, _, T', _, .bv hb, h, hw => by
-    cases s <;> cases T' <;> simp [fieldTyOk] at h
-    rename_i s' _
-    cases s' <;> simp [fieldTyOk] at h
-    obtain ⟨rfl, h0⟩ := h
+    obtain ⟨rfl, rfl, h0⟩ := fieldTyOk_bv h
     cases hw with
-    | other => exact ⟨.prim rfl, by simp only [HasV, lowerV]; exact ⟨rfl, rfl, h0, hb⟩⟩
+    | other => exact ⟨.prim rfl, rfl, rfl, h0, hb.2⟩
+  | _, _, T', _, .str hs, h, hw => by
+    cases T' <;> simp [fieldTyOk] at h
+    cases hw with
+    | other => exact ⟨.prim rfl, hs⟩
   | _, _, T', _, .char _, h, _ => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', _, .unit, h, _ => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', _, .refine hv, h, hw => lower_tyL hM hC hv (by rw [fieldTyOk] at h; exact h) hw

@@ -1528,7 +1528,7 @@ theorem tysKept_spec {q : Option (Id × LK × Ty)} {T b : Ty} {rs : List (Id × 
       cases h
       rw [hb] at hr
       cases hr
-      exact ⟨g, by rw [lkEqB_eq _ _ hk]⟩
+      exact ⟨g, by rw [lkEqB_eq hk]⟩
     · cases h
 
 /-- The signature of the names of the input that are matched. -/

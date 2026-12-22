@@ -280,7 +280,7 @@ theorem fieldTyOk_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
       exact fieldTyOk_self hO hTW m u E v
         (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1 hr
     | BVType s w =>
-      cases s <;> cases T' <;> simp [fieldTyOk] at hr
+      obtain ⟨rfl, rfl, -⟩ := fieldTyOk_bv hr
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       cases v <;> simp [prim_has_type] at h
       obtain ⟨⟨rfl, -⟩, -⟩ := h
@@ -289,7 +289,10 @@ theorem fieldTyOk_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
       first
       | (cases T' <;> simp [fieldTyOk] at hr; done)
       | ((rw [(hTW.so hO).has_type] at h <;> try twf)
-         cases v <;> simp [prim_has_type] at h <;> trivial)
+         cases v <;> first
+           | trivial
+           | (simp [prim_has_type] at h; done)
+           | (simp [prim_has_type] at h; trivial))
 
 section Down
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -507,12 +510,10 @@ theorem lower_typed {cd : Ty → Value → Int} (hO : O.Sound) (hTW : O.TypingWF
       (rw [(hTW.so hO).has_type] at h ⊢ <;> try twf)
       cases v <;> cases hw <;> simp_all [lowerV, prim_has_type]
     | BVType s n =>
-      cases s <;> cases T' <;> simp [fieldTyOk] at hT
-      rename_i s' _
-      cases s' <;> simp [fieldTyOk] at hT
-      obtain ⟨rfl, -⟩ := hT
+      obtain ⟨rfl, rfl, -⟩ := fieldTyOk_bv hT
       (rw [(hTW.so hO).has_type] at h ⊢ <;> try twf)
       cases v <;> cases hw <;> simp_all [lowerV, prim_has_type]
+      rw [← h.1.2]; exact h.2.2
     | TypeParameter a =>
       simp only at hT
       split at hT
@@ -707,16 +708,13 @@ theorem lower_vhL {cd : Ty → Value → Int} (hO : O.Sound)
       cases hw with
       | other => exact ⟨.prim rfl, hv⟩
     | BVType s n =>
-      cases s <;> cases T' <;> simp [fieldTyOk] at hT
-      rename_i s' _
-      cases s' <;> simp [fieldTyOk] at hT
-      obtain ⟨rfl, h0⟩ := hT
+      obtain ⟨rfl, rfl, h0⟩ := fieldTyOk_bv hT
       rw [has_type_kept hO (by simpa [keptTy] using h0)] at h
       have hv := kept_hasV (D := D) (primOf_iff.mp h)
       cases v <;> simp only [HasV] at hv
       obtain ⟨rfl, hv⟩ := hv
       cases hw with
-      | other => exact ⟨.prim rfl, by simp only [lowerV, HasV]; exact ⟨rfl, hv⟩⟩
+      | other => exact ⟨.prim rfl, rfl, hv⟩
     | TypeParameter a =>
       simp only at hT
       split at hT
