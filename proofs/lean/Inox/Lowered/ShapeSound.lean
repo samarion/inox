@@ -2,7 +2,6 @@
 import Inox.Lowered.Eval
 import Inox.Lowered.FpRange
 import Inox.Lowered.Shape
-import Mathlib.Tactic.Positivity
 
 /-!
 # The values of expressions are of the kinds of their operations
@@ -72,10 +71,10 @@ theorem bit_and_range : ∀ (k : Nat) (a b : Int), 0 ≤ a → 0 ≤ b → a < 2
     rw [bit_and]; simp at ha' hb'; split <;> omega
   | k + 1, a, b, ha, hb, ha', hb' => by
     rw [bit_and]; split
-    · exact ⟨le_refl _, by positivity⟩
+    · exact ⟨le_refl _, Int.pow_pos (by omega)⟩
     · have ih := bit_and_range k (a / 2) (b / 2) (by omega) (by omega)
-        (by rw [pow_succ] at ha'; omega) (by rw [pow_succ] at hb'; omega)
-      rw [pow_succ]
+        (by rw [Int.pow_succ] at ha'; omega) (by rw [Int.pow_succ] at hb'; omega)
+      rw [Int.pow_succ]
       rcases bit_cases a with h | h <;> rcases bit_cases b with h' | h' <;> rw [h, h'] <;> omega
 
 theorem bit_or_range : ∀ (k : Nat) (a b : Int), 0 ≤ a → 0 ≤ b → a < 2 ^ k → b < 2 ^ k →
@@ -88,8 +87,8 @@ theorem bit_or_range : ∀ (k : Nat) (a b : Int), 0 ≤ a → 0 ≤ b → a < 2 
     · split
       · exact ⟨ha, ha'⟩
       · have ih := bit_or_range k (a / 2) (b / 2) (by omega) (by omega)
-          (by rw [pow_succ] at ha'; omega) (by rw [pow_succ] at hb'; omega)
-        rw [pow_succ]
+          (by rw [Int.pow_succ] at ha'; omega) (by rw [Int.pow_succ] at hb'; omega)
+        rw [Int.pow_succ]
         rcases bit_cases a with h | h <;> rcases bit_cases b with h' | h' <;> rw [h, h'] <;> omega
 
 theorem bit_xor_range : ∀ (k : Nat) (a b : Int), 0 ≤ a → 0 ≤ b → a < 2 ^ k → b < 2 ^ k →
@@ -102,8 +101,8 @@ theorem bit_xor_range : ∀ (k : Nat) (a b : Int), 0 ≤ a → 0 ≤ b → a < 2
     · split
       · exact ⟨ha, ha'⟩
       · have ih := bit_xor_range k (a / 2) (b / 2) (by omega) (by omega)
-          (by rw [pow_succ] at ha'; omega) (by rw [pow_succ] at hb'; omega)
-        rw [pow_succ]
+          (by rw [Int.pow_succ] at ha'; omega) (by rw [Int.pow_succ] at hb'; omega)
+        rw [Int.pow_succ]
         rcases bit_cases a with h | h <;> rcases bit_cases b with h' | h' <;> rw [h, h'] <;>
           simp <;> omega
 

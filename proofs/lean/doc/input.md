@@ -438,6 +438,54 @@ It proves that
 - so what the steps rewrite a constraint into refines it up to closures
   (`stepsApplyX_refines`).
 
+### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
+
+Inox simplifies the body of a function before it lowers it, and the certificate
+records the steps as those of a constraint. The program of the input keeps the
+definition as it is, and the theorems are about that program. The steps are
+used where a definition is compared with the equation of the query that it is
+lowered to (`funCheck`): the equation may be that of the body, or of the body
+after its steps (`bodySimp`).
+
+The simplified body stands for the definition (`BodyTo`, `bodySimp_to`): at
+every call, whatever the types of the parameters and of the result, it has the
+value of the definition where that has one, with the same fuel and whatever the
+truth of the quantifiers that are decided. The induction on the fuel that
+relates the calls of the input to those of the query (`lowers_both`) then goes
+through the simplified body. Under `PartialFunctions` a definition that gets
+stuck must stay stuck, so there a step is taken only where it keeps the result
+both ways (`revCheck`, `exactCheck`).
+
+The kinds of the parameters say what [`Steps/Exact.lean`](../Inox/Steps/Exact.lean)
+needs for that. A field of a value of a datatype has a value where the testers
+around the selection, or the constructors of the datatype, leave one
+constructor (`kindOf`), so that a let of the selection is its body with the
+selection for the variable (`letInline`), and a tester that they decide is
+their answer (`tester`). The connectives also have the same results over calls
+of functions whose bodies only give Booleans (`boolFns`, `boolEquiv`), and
+nested assumptions are one of the conjunction (`assumeAnd`). The facts around
+a let that don't mention its variable hold in its body (`letFacts`).
+
+A definition that checks a refinement of its result is simplified without the
+check: the steps are those of the value that it binds (`findSteps`). The steps
+of a definition with a type parameter are read with it as the type of the
+elements, as the definition is (`funCtx`).
+
+The steps are those that keep the values: the rules of `Simplified.lean` and
+those of the first table of `Steps/Table.lean`, whose lemmas hold for any truth
+of the quantifiers that reads only the variables that they capture. The steps
+are taken in order, and these are left out:
+
+- a step in the body of a quantifier or of a lambda, whose value is the term
+  itself, which the step changes;
+- a call that is unfolded, or evaluated up to closures;
+- a step that relies on the refinement of a parameter: a call in the semantics
+  doesn't check its arguments.
+
+Replacing the bodies in the program itself would not do in general: whether a
+value is of a refinement type is what the quantifiers of its predicate say, and
+a step in the body of one may change whether they are decided.
+
 ## Function values
 
 In the bridge a function value is an integer, its code. This section says
@@ -1360,7 +1408,8 @@ of such typed terms (`TRef`), by recursion on their types:
 
 - **The parts of a value** (`partSteps`). The members of a set are of its element
   type, under the membership, or where the set is not empty for the element that
-  Logos chooses of it; the values of a map at the keys that the script selects;
+  Logos chooses of it, and a subset of a typed set is typed: a difference, an
+  intersection, or the first set of an inclusion that holds (`subsOf`); the values of a map at the keys that the script selects;
   the components of a tuple; those of a dependent tuple with the ones before them
   bound; and the fields of a datatype, under the tester of its constructor. Each
   part comes with the conditions under which it may not be one, so types nest at
@@ -1487,7 +1536,12 @@ its parts (`buildClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
-positive integers is `(typing.T 1)`.
+positive integers is `(typing.T 1)`. A set of integers, Booleans, bit-vectors or
+strings is of a type of sets where it is empty, or where the element that Logos chooses of it
+is of the type of the elements and the others are a typed set, and a set of one element and a union
+are where their parts are (`setAlts`, `setElems_typed`,
+[`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). Sets of values of datatypes, of
+sets and of reals have no such clauses.
 
 ### Quantifiers that are false
 

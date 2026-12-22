@@ -30,43 +30,44 @@ namespace Inox.Steps
 
 open Inox.Semantics Inox.Simplified
 
-/-- A check of the steps of a rule, with its lemma. -/
+/-- A check of the steps of a rule, with its lemma, for any truth of the quantifiers that reads
+only the variables that they capture. -/
 structure StepCheck where
   check : List Fact → Expr → Expr → Bool
-  sound : ∀ {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}, O.Sound →
-    check Fs t t' = true → Refines O P Fs t t'
+  sound : ∀ {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}, O.Sound →
+    Inox.FLocal.ALocal As → check Fs t t' = true → Refines (A := As) O P Fs t t'
 
 /-- The checks of the steps, by the name of their rule. -/
 def table : List (String × List StepCheck) :=
-  [("logic", [⟨Logic.litIte, fun _ h => Logic.litIte_refines h⟩,
-     ⟨Logic.trueAssume, fun _ h => Logic.trueAssume_refines h⟩,
-     ⟨Logic.letSubst, fun _ h => Logic.letSubst_refines h⟩,
-     ⟨Logic.boolId, fun _ h => Logic.boolId_refines h⟩,
-     ⟨Logic.andOrCheck, fun _ h => Logic.andOrCheck_refines h⟩,
-     ⟨Logic.boolLogic, fun hO h => Logic.boolLogic_refines hO h⟩,
-     ⟨Assoc.sameSums, fun _ h => Assoc.sameSums_refines h⟩]),
-   ("arith", [⟨Arith.primRefl, fun hO h => Arith.primRefl_refines hO h⟩,
-     ⟨Arith.intFold, fun hO h => Arith.intFold_refines hO h⟩,
-     ⟨Arith.intArith, fun hO h => Arith.intArith_refines hO h⟩]),
-   ("beta", [⟨Beta.betaLet, fun hO h => Beta.betaLet_refines hO h⟩]),
-   ("lift", [⟨Lift.lift, fun _ h => Lift.lift_refines h⟩]),
-   ("fold", [⟨Fold.foldEq, fun hO h => Fold.foldEq_refines hO h⟩,
-     ⟨Fold.foldConst, fun hO h => Fold.foldConst_refines hO h⟩,
-     ⟨FoldId.foldId, fun _ h => FoldId.foldId_refines h⟩]),
-   ("matchers", [⟨Matchers.matchSet, fun _ h => Matchers.matchSet_refines h⟩,
-     ⟨Matchers.matchSame, fun _ h => Matchers.matchSame_refines h⟩])]
+  [("logic", [⟨Logic.litIte, fun _ _ h => Logic.litIte_refines h⟩,
+     ⟨Logic.trueAssume, fun _ _ h => Logic.trueAssume_refines h⟩,
+     ⟨Logic.letSubst, fun _ _ h => Logic.letSubst_refines h⟩,
+     ⟨Logic.boolId, fun _ _ h => Logic.boolId_refines h⟩,
+     ⟨Logic.andOrCheck, fun _ _ h => Logic.andOrCheck_refines h⟩,
+     ⟨Logic.boolLogic, fun hO _ h => Logic.boolLogic_refines hO h⟩,
+     ⟨Assoc.sameSums, fun _ _ h => Assoc.sameSums_refines h⟩]),
+   ("arith", [⟨Arith.primRefl, fun hO _ h => Arith.primRefl_refines hO h⟩,
+     ⟨Arith.intFold, fun hO _ h => Arith.intFold_refines hO h⟩,
+     ⟨Arith.intArith, fun hO _ h => Arith.intArith_refines hO h⟩]),
+   ("beta", [⟨Beta.betaLet, fun hO hA h => Beta.betaLet_refines hO hA h⟩]),
+   ("lift", [⟨Lift.lift, fun _ _ h => Lift.lift_refines h⟩]),
+   ("fold", [⟨Fold.foldEq, fun hO _ h => Fold.foldEq_refines hO h⟩,
+     ⟨Fold.foldConst, fun hO _ h => Fold.foldConst_refines hO h⟩,
+     ⟨FoldId.foldId, fun _ _ h => FoldId.foldId_refines h⟩]),
+   ("matchers", [⟨Matchers.matchSet, fun _ _ h => Matchers.matchSet_refines h⟩,
+     ⟨Matchers.matchSame, fun _ _ h => Matchers.matchSame_refines h⟩])]
 
 /-- Whether a check of the rule `rule` accepts the step that rewrites `t` into `t'` under the
 facts `Fs`. -/
 def stepCheck (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
   ((table.lookup rule).getD []).any fun c => c.check Fs t t'
 
-theorem stepCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) {rule : String}
-    {Fs : List Fact} {t t' : Expr} (h : stepCheck rule Fs t t' = true) :
-    Refines O P Fs t t' := by
+theorem stepCheck_refines {As : Asm} {O : Oracle} {P : Program} (hO : O.Sound)
+    (hA : Inox.FLocal.ALocal As) {rule : String} {Fs : List Fact} {t t' : Expr}
+    (h : stepCheck rule Fs t t' = true) : Refines (A := As) O P Fs t t' := by
   unfold stepCheck at h
   obtain ⟨c, _, hc⟩ := List.any_eq_true.mp h
-  exact c.sound hO hc
+  exact c.sound hO hA hc
 
 /-! ## Steps that keep the truth of propositions
 

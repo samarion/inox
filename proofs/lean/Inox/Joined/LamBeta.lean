@@ -412,7 +412,7 @@ theorem exchange_up (hO : O.Sound) {t t' : Expr}
     have key : ∀ N, n ≤ N → (∀ k w, N ≤ k → feval noGraph O P k env t = .Ok w →
         feval noGraph O P k env t' = .Ok w) → feval noGraph O P N env b' = .Ok v := by
       intro N hN hf
-      refine rewriteAt_refines (O := O) (P := P) hO ?_ (by intro _ _ _ _ h; cases h) _ p b b' hb N env v ?_
+      refine rewriteAt_refines (O := O) (P := P) hO Inox.FLocal.asmC_local ?_ (by intro _ _ _ _ h; cases h) _ p b b' hb N env v ?_
         ((feval_mono_all hO hN _ _).ok hv)
       · intro Fs a a' ha fuel env v hF hv
         obtain ⟨f, hf, hfa⟩ := List.exists_of_findSome?_eq_some ha
@@ -422,12 +422,12 @@ theorem exchange_up (hO : O.Sound) {t t' : Expr}
           · next he =>
             cases hfa
             cases exprEq_eq _ _ _ he
-            exact hF _ hf fuel v (Int.le_refl fuel) hv
+            exact (hF _ hf).2 fuel v (Int.le_refl fuel) hv
           · cases hfa
         · cases hfa
       · intro f hm
         cases List.mem_singleton.mp hm
-        exact hf
+        exact ⟨fun m e w hle => (feval_mono_all hO hle e env).ok, hf⟩
     by_cases ht : ∃ k w, feval noGraph O P k env t = .Ok w
     · obtain ⟨k, w, hw⟩ := ht
       obtain ⟨m, hm⟩ := h k env w hw

@@ -219,7 +219,7 @@ theorem lamBodyStepRev_runTo (hO : O.Sound) {R : InputRead} (e : Expr) (s : Step
   | some e1 =>
     intro fuel env v hv
     refine ⟨fuel, v, ?_, .inl rfl⟩
-    refine (rewriteAt_equiv (P := R.program) hO ?_ [] s.pos e e1 h fuel env (by simp)).trans hv
+    refine (rewriteAt_equiv (P := R.program) hO Inox.FLocal.asmC_local ?_ [] s.pos e e1 h fuel env (by simp)).trans hv
     intro Fs t t' ht
     split at ht
     · next hc =>

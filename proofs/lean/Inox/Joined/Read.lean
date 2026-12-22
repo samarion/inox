@@ -4174,6 +4174,19 @@ def shiftStep (us : List String) (original : Sexp) : Sexp → Sexp
     | none => .expr [rule, pos, sub]
   | s => s
 
+/-- What the body of the function `f` is read with, among the definitions `defs`: as `c`, or, where
+`f` has a type parameter, with it as the type of the elements, as `Inox.Input.funsOf` reads the
+body in the definition. -/
+def funCtx (defs : List Sexp) (c : Ctx) (f : String) : Ctx :=
+  match defs.findSome? fun
+    | .expr [.atom _, .expr [.atom "par", .expr [.atom a], .expr (.atom g :: .expr ps :: _)]] =>
+      if g == f then some (a, ps) else none
+    | _ => none with
+  | some (a, ps) =>
+    let sorts := ps.filterMap fun | .expr [.atom p, sort] => some (p, sort) | _ => none
+    ⟨{ c.table with sorts := sorts ++ c.table.sorts }, a, false, []⟩
+  | none => c
+
 /-- `s` with `sub` at the position `p`. -/
 def putAt (sub : Sexp) : List Nat → Sexp → Sexp
   | i :: p, .expr xs => .expr (xs.modify i (putAt sub p))
@@ -4241,9 +4254,10 @@ def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
         | none => []
       read ++ transported
     -- the body of a function, whose parameters have no typings around it
-    | .expr (.atom "function" :: _ :: original :: rest) => rest.flatMap fun
+    | .expr (.atom "function" :: .atom f :: original :: rest) => rest.flatMap fun
       | .expr (.atom "steps" :: ss) =>
-        let ss := ss.map fun st => unintApps us 1000 (shiftStep us original st)
+        let c := funCtx (sectionOf certificate "source-definitions") c f
+        let ss := (widenSteps original ss).map fun st => unintApps us 1000 (shiftStep us original st)
         match (readExpr c 1000 (unintApps us 1000 original)).toOption, readSteps c 0 ss with
         | some e, some steps => [(e, steps)]
         | _, _ => []

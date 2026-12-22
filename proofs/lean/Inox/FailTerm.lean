@@ -782,16 +782,16 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
   | setAdd ha hb _ iha ihb =>
     eqop ha iha ihb
     obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
-    obtain ⟨ys, hys⟩ := set_insert_total (fuel := n) hS.data hO P hP.data hEq
-      (val_ty hO hty hS hP hE hwf hC hVars hb h2).1 hxs
+    obtain ⟨ys, hys, -⟩ := insert_total (n := n) hO (cmpOk_of_eqTy hS.data hO hP.data hEq) hxs
+      (val_ty hO hty hS hP hE hwf hC hVars hb h2).1
     rw [fevalA]
     simp only [feval_setA, h1, h2, set_elems, hys]
     exact ⟨_, rfl⟩
   | elementOf ha hb _ iha ihb =>
     eqop ha iha ihb
     obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars hb h2).1
-    obtain ⟨ys, hys⟩ := set_contains_total (fuel := n) hS.data hO P hP.data hEq
-      (val_ty hO hty hS hP hE hwf hC hVars ha h1).1 xs hxs
+    obtain ⟨ys, hys⟩ := contains_ok (n := n) hO (cmpOk_of_eqTy hS.data hO hP.data hEq) hxs
+      (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
     rw [fevalA]
     simp only [feval_setA, h1, h2, set_elems, hys]
     exact ⟨_, rfl⟩
@@ -799,7 +799,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     eqop ha iha ihb
     obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
     obtain ⟨B', ys, rfl, -, -, hys⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars hb h2).1
-    obtain ⟨zs, hzs⟩ := subset_total (fuel := n) hS.data hO P hP.data hEq hys xs hxs
+    obtain ⟨zs, hzs⟩ := subset_total (n := n) hO (cmpOk_of_eqTy hS.data hO hP.data hEq) hxs hys
     rw [fevalA]
     simp only [feval_setA, h1, h2, set_elems, hzs]
     exact ⟨_, rfl⟩
@@ -807,7 +807,8 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     eqop ha iha ihb
     obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
     obtain ⟨B', ys, rfl, -, -, hys⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars hb h2).1
-    obtain ⟨zs, hzs⟩ := set_insert_all_total (fuel := n) hS.data hO P hP.data hEq ys xs hys hxs
+    obtain ⟨zs, hzs⟩ := insert_all_total (n := n) hO (cmpOk_of_eqTy hS.data hO hP.data hEq)
+      hxs hys
     rw [fevalA]
     simp only [feval_setA, h1, h2, set_elems, hzs]
     exact ⟨_, rfl⟩
@@ -815,7 +816,8 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     eqop ha iha ihb
     obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
     obtain ⟨B', ys, rfl, -, -, hys⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars hb h2).1
-    obtain ⟨zs, hzs⟩ := set_filter_total (fuel := n) hS.data hO P hP.data hEq hys true xs hxs
+    obtain ⟨zs, hzs⟩ := filter_total (n := n) (keep := true) hO (cmpOk_of_eqTy hS.data hO hP.data hEq)
+      hys hxs
     rw [fevalA]
     simp only [feval_setA, h1, h2, set_elems, hzs]
     exact ⟨_, rfl⟩
@@ -823,7 +825,8 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     eqop ha iha ihb
     obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
     obtain ⟨B', ys, rfl, -, -, hys⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars hb h2).1
-    obtain ⟨zs, hzs⟩ := set_filter_total (fuel := n) hS.data hO P hP.data hEq hys false xs hxs
+    obtain ⟨zs, hzs⟩ := filter_total (n := n) (keep := false) hO (cmpOk_of_eqTy hS.data hO hP.data hEq)
+      hys hxs
     rw [fevalA]
     simp only [feval_setA, h1, h2, set_elems, hzs]
     exact ⟨_, rfl⟩
