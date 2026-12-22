@@ -260,7 +260,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
       G g = some (typingGS D O Ps S.ctors C' (.Env [] []) k1 T1))
-    (hg : tyGuard tys T g = true) (hcl : closedIn 100 [] T = true)
+    (hg : tyGuard tys T g = true) (hcl : closedDep 100 [] T = true)
     (hA : tupSym D T T' = true) (hT : guardedTup T = some (T', k))
     (hinj : ∀ v v', plainQField [] T' = true → HasV D v T' → HasV D v' T' → trV D v = trV D v' →
       v = v') :
@@ -297,7 +297,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
   | Env tys vars =>
   simp only [env_types] at hE0
   subst hE0
-  have := hTW.respecting _ _ (sq_has_type_closed (P := Ps) (v := w) (tys := [])
+  have := hTW.respecting _ _ (sq_has_type_closedDep (P := Ps) (v := w) (tys := [])
     (E := []) (E' := vars) hcl)
   simp only [Oracle.answer] at this
   rw [← this]; exact ht

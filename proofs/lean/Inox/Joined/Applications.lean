@@ -11260,7 +11260,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     | Env tys vars =>
     simp only [env_types] at hE
     subst hE
-    have := hTW.respecting _ _ (sq_has_type_closed (P := R.program) (v := v) (tys := [])
+    have := hTW.respecting _ _ (sq_has_type_closedDep (P := R.program) (v := v) (tys := [])
       (E := []) (E' := vars) hcl)
     simp only [Oracle.answer] at this
     rw [← this]; exact ht

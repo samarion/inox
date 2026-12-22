@@ -4863,7 +4863,7 @@ def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × 
     Option (Param × LK × Option Id) :=
   match γ.find? fun e => e.1 == x && tyGuard tys T e.2 with
   | some (_, g) =>
-    if closedIn 100 [] T then
+    if closedDep 100 [] T then
       ((guardedSort S μ qd T).or (guardedTup T)).map fun (T', k) => (.Param x T', k, some g)
     else none
   | none => match γ.find? fun e => e.1 == x && collGuard tys T e.2 with
