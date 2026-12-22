@@ -106,31 +106,29 @@ theorem esubst_eval {x : Id} {w : Expr} {env : Env}
       exact hvar y
     all_goals try (cases h; rfl)
     all_goals first
+      | cases h
       | (obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
          first
-           | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, ih _ _ ha])
-           | (rw [eval_with, eval_with, ih _ _ ha])
+           | (simp only [eval_with, eval_bool_with, eval_string_with, eval_int_with, ih _ _ ha])
            | (obtain ⟨l1, l2, l3⟩ := esubst_list ih _ _ ha
               first
-                | (rw [eval_with, eval_with, l1])
-                | (rw [eval_with, eval_with, l2])
-                | (rw [eval_with, eval_with, l3])))
+                | (simp only [eval_with, l1]; done)
+                | (simp only [eval_with]; exact l2)
+                | (simp only [eval_with]; exact l3)))
       | (split at h
          · next a' b' ha hb =>
            cases h
            first
-             | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, eval_bool_with, eval_bool_with, ih _ _ ha, ih _ _ hb])
-             | (rw [eval_with, eval_with, eval_bool_with, eval_bool_with, ih _ _ ha, ih _ _ hb]; done)
-             | (rw [eval_with, eval_with, ih _ _ ha, ih _ _ hb]; done)
-             | (obtain ⟨l1, -, -⟩ := esubst_list ih _ _ hb
-                rw [eval_with, eval_with, ih _ _ ha, l1])
+             | (simp only [eval_with, eval_bool_with, eval_string_with, eval_int_with, eval_set_with,
+                  ih _ _ ha, ih _ _ hb]; done)
+             | (simp only [eval_with, ih _ _ ha, (esubst_list ih _ _ hb).1])
          · cases h)
       | (split at h
          · next c' a' b' hc ha hb =>
            cases h
-           rw [eval_with, eval_with, eval_bool_with, eval_bool_with, ih _ _ hc, ih _ _ ha, ih _ _ hb]
+           simp only [eval_with, eval_bool_with, eval_string_with, eval_int_with, ih _ _ hc,
+             ih _ _ ha, ih _ _ hb]
          · cases h)
-      | cases h
 
 /-- Where the variables of each pair have the same value in `env`, an expression has the value
 of its renaming. -/
