@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.LamUnfold
+import Inox.Reached.Steps
+import Inox.Rules.Equality
 import Inox.ClassCodes
 import Inox.FEquivalent
 
@@ -9,8 +10,7 @@ import Inox.FEquivalent
 With the coding of function values by the classes of equivalent values (`FunCodes.classes`), two
 function values of a type with the same code are closures of one class, and `fapply` gives
 results of one class to them, at the same fuel (`Inox.FEquivalent.fapply_same`), which are the
-same value of Logos. That is the hypothesis `AppInj` of the rule `Unfold` of lambda
-applications, where the graph answers equivalent arguments with equivalent results and the oracle
+same value of Logos (`AppInj`), where the graph answers equivalent arguments with equivalent results and the oracle
 decides equivalent questions alike (`FRespects`).
 -/
 
@@ -21,8 +21,25 @@ namespace Inox.Rules
 open Inox.Semantics
 open Inox.Bridge
 open Inox.FEquivalent
+open Inox.Model
 
 variable [FunTyping]
+
+section
+variable [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+
+variable (G O P D) in
+/-- Function values of the type of the first parameter of the dispatcher `s` that have the same
+code have the same results: where one gives a value at a list of arguments with some fuel, the
+other gives, with some fuel, a value that is the same value of Logos. The coding tells apart the
+function values that applying them tells apart. For the coding by classes of equivalent closures
+the two values are equivalent, not equal, which is why only their codes are the same. -/
+def AppInj (s : Sig) : Prop :=
+  ∀ T f g, s.params.head?.map Prod.snd = some T → HasV D f T → HasV D g T →
+    trV D f = trV D g → ∀ vs a, (∃ n, fapply G O P n f vs = .Ok a) →
+      ∃ n a', fapply G O P n g vs = .Ok a' ∧ trV D a' = trV D a
+
+end
 
 /-- **AppInj, for the coding by classes.** Function values with the same code have results that
 are the same values of Logos. -/

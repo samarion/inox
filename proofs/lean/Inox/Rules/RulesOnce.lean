@@ -138,16 +138,6 @@ theorem extraRulesB_eq_P (r : TermSteps) (X : List SmtTerm) (t : Term) :
   simp only [extraRulesB, extraRulesBP, dispatchedB_eq_P r X, sameLambdaB_eq_P r X,
     witnessB_eq_P]
 
-/-- `extraRulesSitesB`, from what it reads of the certificate. -/
-def extraRulesSitesBP (c : RuleCtx) (r : TermSteps) (D : List Data) (sites : List LamSite)
-    (t : Term) : Bool :=
-  dispatchedBP c r t || sameLambdaSitesB r D sites t || witnessBP c r t
-
-theorem extraRulesSitesB_eq_P (r : TermSteps) (X : List SmtTerm) (D : List Data)
-    (sites : List LamSite) (t : Term) :
-    extraRulesSitesB r X D sites t = extraRulesSitesBP (ruleCtx r X) r D sites t := by
-  simp only [extraRulesSitesB, extraRulesSitesBP, dispatchedB_eq_P r X, witnessB_eq_P]
-
 /-- `equalityI`, from what it reads of the certificate. -/
 def equalityIP (c : RuleCtx) (eqs : List Id) (t : Term) : Bool :=
   symmetryBP c.p c.J eqs t || transitivityBP c.p c.J eqs t || reflexivityBP c.p c.J eqs t
