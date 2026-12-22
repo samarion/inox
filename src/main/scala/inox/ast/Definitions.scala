@@ -514,8 +514,8 @@ trait Definitions { self: Trees =>
     * without arguments of the sort may build two equal values, store them in a map and tell them
     * apart by reading them there, while the solvers read both as the same representative. It is
     * enough that each read is only passed to functions and operations that give equal results on
-    * equivalent representations. Nothing checks this: the solvers read the representation that a
-    * value is built from where they know it, or else a representative of its class, and assume
+    * equivalent representations, and whose preconditions hold of both or of neither. Nothing
+    * checks this: the solvers read the representation that a value is built from where they know it, or else a representative of its class, and assume
     * this of the program like a contract. Front-ends prove it, as Stainless does with the laws of
     * its quotient classes.
     *
