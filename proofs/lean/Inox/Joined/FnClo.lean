@@ -47,9 +47,8 @@ theorem not_vr_closure {K : Id → Option Id} {C : Codes} {v : Value} {ps : List
 
 /-- A value of the input that the lowering relates to a closure `mkClo h ps j`, of some kind, it
 relates to every closure of the same function and code with distinct parameters as many. -/
-theorem vk_mkClo {K : Id → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes}
-    {k : Inox.Lowered.LK} {x : Value} {h : Id}
-    {ps qs : List Param} {j : Int} (hk : VK K C k x (mkClo h ps j) CT)
+theorem vk_mkClo {K : Id → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : Id}
+    {ps qs : List Param} {j : Int} {CT : Inox.Lowered.DCodes} (hk : VK K C k x (mkClo h ps j) CT)
     (hnd : (param_ids qs).Nodup) (hl : (param_ids ps).length = (param_ids qs).length) :
     VK K C k x (mkClo h qs j) CT := by
   cases k with
@@ -71,10 +70,13 @@ theorem vk_mkClo {K : Id → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes}
   | fp e s => simp [VK, mkClo] at hk
   | rm => simp [VK, mkClo] at hk
   | tupd _ _ => cases x <;> simp [VK, mkClo] at hk
-  | _ => exact absurd (Inox.Lowered.vk_all hk) not_vr_closure
+  | code _ => exact absurd (Inox.Lowered.vk_code.mp hk).1 not_vr_closure
+  | data _ => exact absurd (Inox.Lowered.vk_data.mp hk).1 not_vr_closure
+  | _ => exact absurd hk not_vr_closure
 
-theorem vk_sameArg {K : Id → Option Id} {C : Codes} {CT : Inox.Lowered.DCodes}
-    {k : Inox.Lowered.LK} {x v v' : Value} (hk : VK K C k x v CT) (hs : SameArg v v') : VK K C k x v' CT := by
+theorem vk_sameArg {K : Id → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x v v' : Value}
+    {CT : Inox.Lowered.DCodes}
+    (hk : VK K C k x v CT) (hs : SameArg v v') : VK K C k x v' CT := by
   rcases hs with rfl | ⟨h, ps, qs, j, rfl, rfl, -, hnd, hl⟩
   · exact hk
   · exact vk_mkClo hk hnd hl

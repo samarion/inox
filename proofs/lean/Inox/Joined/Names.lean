@@ -1,7 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Alpha
 import Inox.Joined.Read
 import Inox.Joined.LamTR
 import Inox.Joined.TcvOfTyped
+import Inox.Joined.DfltFns
 import Inox.Lowered.KindLike
 
 namespace Inox.Joined
@@ -371,6 +373,21 @@ captures, with the code of the closure in the environment of these values, as fo
   /-- The graphs that apply function values that the query never applies, of parameters or results
   that the link doesn't lower: no application is lowered to a call of them. -/
   na : List Id := []
+  /-- further lambdas whose closures the constants of `lm`, `lc` and `lf` name: each is that of its
+  constant up to the names of the variables that they bind (`Inox.Alpha.lamAlpha`), so that they
+  have one function value over the same values of the variables that they capture -/
+  lr : List (Id × List Param × Expr) := []
+  /-- the types, without refinements, of the function values that quantifiers of the query quantify
+  over by integers: those that are the code of no function value of such a type stand for its default
+  one (`DefCodes`) -/
+  qf : List Ty := []
+  /-- the functions that apply the function values that the applications of the functions of `ψr` and
+  `wa` give, where these are function values: the results are the codes that these functions
+  (`Link.resCode`) apply -/
+  wr : List (Id × Id) := []
+
+/-- A quantifier of the query quantifies over the function values of the erased type `T`. -/
+def Link.qfTy (L : Link) (T : Ty) : Bool := L.qf.any (tyEq 100 · T)
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -411,11 +428,12 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let Qt := queryOf r.tuples (appIds r) r.query
   -- the expressions of the query that are those of the constraints, position by position
   let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
-  -- under an assumption that is not `true`, the names of `typings`, which it may assume
-  let under (q q' : Expr) : Names := match q' with
+  -- under assumptions that are not `true`, the names of `typings`, which they may assume
+  let rec under (q : Expr) : Expr → Names
     | .Assume _ (.BooleanLiteral true) => {}
     | .Assume p b' =>
-      (typings R).foldl (fun acc e => acc.app (pairs 1000 e p)) (pairs 1000 q b')
+      ((typings R).foldl (fun acc e => acc.app (pairs 1000 e p)) (pairs 1000 q b')).app
+        (under q b')
     | _ => {}
   -- the functions of the input, which a constraint may call where the query has their bodies
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
@@ -606,7 +624,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -1029,9 +1047,12 @@ theorem sameApp_appTy {L : Link} {R : InputRead} {g x : Id} {T : Ty}
   · cases h
 
 /-- The function that the applications of the results of the applications that call `g`
-call: that which `ψr` matches with the first function value that `ψ` matches with `g`. -/
+call: that which `ψr` matches with the first function value that `ψ` matches with `g`, or, where `ψ`
+has none, that which `wr` gives. -/
 def Link.resCode (L : Link) (g : Id) : Option Id :=
-  (L.ψ.find? (·.2 == g)).bind fun (x, _) => L.ψr.lookup x
+  match L.ψ.find? (·.2 == g) with
+  | some (x, _) => L.ψr.lookup x
+  | none => if (L.gt.lookup g).isSome then none else L.wr.lookup g
 
 theorem appTy_cases {L : Link} {R : InputRead} {g : Id} {T : Ty} (h : L.appTy R g = some T) :
     (∃ x, L.ψ.find? (·.2 == g) = some (x, g) ∧ L.xTy R x = some T) ∨
@@ -1354,7 +1375,7 @@ def Link.resSrc (L : Link) (R : InputRead) (g g' : Id) : Bool :=
     | _ => false
 
 /-- The functions whose results may be function values. -/
-def Link.resGs (L : Link) : List Id := L.ψ.map (·.2) ++ L.gt.map (·.1)
+def Link.resGs (L : Link) : List Id := L.ψ.map (·.2) ++ L.gt.map (·.1) ++ L.wr.map (·.1)
 
 /-- The function values that a function value takes at a parameter of the type `T` are of a function
 of `S`. -/
@@ -1554,6 +1575,15 @@ def gfInfo (R : InputRead) (f : Id) : Option (Id × List Ty × Ty) :=
     else none
   | _ => none
 
+/-- The function that applies the codes of the function values of the type `T`, where every integer
+stands for a function value of `T`, as Inox types it: a type without refinements over which a
+quantifier of the query quantifies (`qfTy`), with a default function value, where the functions are
+partial. -/
+def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
+  if !R.total && (T matches .FunctionType _ _) && tyEq 100 (erase T) T && L.qfTy (erase T) &&
+    typedTy R.ctors R.sorts (erase T) && (dfltV (erase T)).isSome then fnTyGraph (L.cg R) T
+  else none
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1628,6 +1658,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   typFns := L.typFns
   lams c := ((L.lm.lookup c).map fun (ps, b, h) => (ps, b, .fn h ps.length)) <|>
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)
+  lamRens c := (L.lr.filter (·.1 == c)).map Prod.snd
+  qfn T := L.qfn R T
   lamArgs c := (L.la.lookup c).getD []
   lamDefs c := (L.ld.lookup c).getD []
   lamKind _ x := match L.capG R x with
@@ -1637,6 +1669,14 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | none => match L.lt.lookup x with
       | some T => valK L.τ (L.elemData R) T
       | none => .int
+
+/-- A lambda of `Link.lr` is that of its constant up to the names of the variables that they bind,
+and captures the variables of `Link.la`, as that of the constant does. -/
+def lrNamed (L : Link) : Id × List Param × Expr → Bool
+  | (c, ps, b) => match L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c) with
+    | some (ps0, b0, _) => Inox.Alpha.lamAlpha ps b ps0 b0 &&
+      ((L.la.lookup c).getD []).all fun p => occurs_free p.1 (.Lambda ps0 b0)
+    | none => false
 
 /-- The applications that `Link.sig` lowers to calls of a graph `g` that is none of `Link.na`. -/
 theorem sig_apps {L : Link} {R : InputRead} {g : Id} (h : L.na.contains g = false) :
@@ -2002,6 +2042,36 @@ theorem baseTy_of_resOk {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id
     (h : resOk D M τ τs ds fo U T' = true) : baseTy U = U := by
   cases U <;> simp_all [resOk, baseTy]
 
+/-- The results of the type `U` of the function values that the function `g` applies are values of the
+type `T'` of Logos: they are lowered as `resOk` says, or, where `Link.resCode` gives a function that
+applies them, they are function values whose codes that function applies. -/
+def Link.resTo (L : Link) (R : InputRead) (r : TermSteps) (g : Id) (U T' : Ty) : Bool :=
+  match L.resCode g with
+  | none => resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U T'
+  | some g0 => (T' matches .IntegerType) && (U matches .FunctionType _ _) &&
+    (fnRes L.fg U).isNone && (L.appTy R g0).any (tyEq 100 U)
+
+theorem resTo_spec {L : Link} {R : InputRead} {r : TermSteps} {g : Id} {U T' : Ty}
+    (h : L.resTo R r g U T' = true) :
+    L.resCode g = none ∧ resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U T' = true ∨
+      ∃ g0 Ts1 U1, L.resCode g = some g0 ∧ U = .FunctionType Ts1 U1 ∧ T' = .IntegerType ∧
+        fnRes L.fg U = none ∧ L.appTy R g0 = some U := by
+  unfold Link.resTo at h
+  split at h
+  · next hr => exact .inl ⟨hr, h⟩
+  · next g0 hr =>
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Option.any_eq_true] at h
+    obtain ⟨⟨⟨h1, h2⟩, h3⟩, T, hT, h4⟩ := h
+    obtain rfl := Inox.Lowered.tyEq_eq _ _ _ h4
+    refine .inr ⟨g0, ?_⟩
+    cases U <;> cases T' <;> simp at h1 h2; exact ⟨_, _, hr, rfl, rfl, h3, hT⟩
+
+theorem resTo_ty {L : Link} {R : InputRead} {r : TermSteps} {g : Id} {U T' : Ty}
+    (h : L.resTo R r g U T' = true) :
+    resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U T' = true ∨
+      (∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧ T' = .IntegerType ∧ fnRes L.fg U = none :=
+  (resTo_spec h).imp (·.2) fun ⟨_, Ts1, U1, _, hU, hT, hf, _⟩ => ⟨⟨Ts1, U1, hU⟩, hT, hf⟩
+
 /-- The variable of the input that is matched with the variable `y` of the query. -/
 def Link.pre (L : Link) (y : Id) : Option Id := (L.ρ.find? (·.2 == y)).map (·.1)
 
@@ -2272,7 +2342,7 @@ def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     let SD := plainDatas (dataOf r)
     S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
     SD.all (plainData (dataOf r) SD) &&
-    (freeSigs r).any fun s => s.name == g && resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret &&
+    (freeSigs r).any fun s => s.name == g && L.resTo R r g U s.ret &&
       match s.params.map Prod.snd with
       | .IntegerType :: Ts' => Ts'.all (qArg SD)
       | _ => false

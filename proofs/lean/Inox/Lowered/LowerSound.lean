@@ -1616,15 +1616,15 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     case Lambda ps b =>
       split at h
       · split at h
-        · rename_i ps' b' k hl
+        · rename_i k hl
           split at h
           · rename_i hc
             simp only [Bool.and_eq_true] at hc
-            obtain ⟨⟨⟨hd, hp⟩, hb⟩, hfr⟩ := hc
+            obtain ⟨hd, hfr⟩ := hc
             obtain ⟨as, has, h⟩ := Option.map_eq_some_iff.mp h
             cases h
-            cases paramsEq_eq hp; cases exprEq_eq _ _ _ hb
-            exact .lam hl (List.isEmpty_iff.mp hd) (capArgs_spec has) (List.all_eq_true.mp hfr)
+            exact .lam (LSig.lamOf_spec hl) (List.isEmpty_iff.mp hd) (capArgs_spec has)
+              (List.all_eq_true.mp hfr)
           · cases h
         · cases h
       · cases h

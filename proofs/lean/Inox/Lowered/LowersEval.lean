@@ -685,13 +685,13 @@ theorem flat_eval_ok {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
       all_goals cases hv
     all_goals cases hv
 
-/-- The call of the constant of a lambda of `S.lams` gives the lowering of the value of the lambda
+/-- The call of the constant that names a lambda gives the lowering of the value of the lambda
 with the lets around it. -/
 theorem lam_eval {CT : DCodes} {Θ : List (Id × Ty)} (hLamC : ValuesOk CT S C Cd G O Ps)
     {Γ : Id → Option (Expr × LK)} {c : Id} {ps : List Param} {b e : Expr} {k : LK}
     {args : List Expr} (hvar : List.Forall₂ (CapArg (S.at Θ) c Γ) ((S.at Θ).lamArgs c) args)
     {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
-    (hl : S.lams c = some (ps, b, k)) (hd : letsE (S.lamDefs c) (.Lambda ps b) = e)
+    (hl : S.NamesLam c ps b k) (hd : letsE (S.lamDefs c) (.Lambda ps b) = e)
     {fuel : Int} {v : Value} (hv : feval noGraph O Ps fuel env e = .Ok v) :
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧
       ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
@@ -3517,7 +3517,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
   | @lamLet Γ ps a b0 b x c k hl hd args hvar _ =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
-    exact lam_eval hLamC hvar hΓ hl hd (Inox.FMono.fevalA_le hO hAle hv)
+    exact lam_eval hLamC hvar hΓ ⟨_, _, hl, .inl rfl⟩ hd (Inox.FMono.fevalA_le hO hAle hv)
   | not _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1

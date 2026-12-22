@@ -328,13 +328,13 @@ def LamArgV (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c
   lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧
     VK S.ctors C (S.lamKind c x) w v CT
 
-/-- The lambdas that `S` names by constants (`LSig.lams`): in any environment, of any type
+/-- The lambdas that `S` names by constants (`LSig.NamesLam`): in any environment, of any type
 environment, the closure that a lambda gives with the lets around it (`LSig.lamDefs`) in the program
 `Ps` is of its kind, and the graph `G` of its constant gives the lowering of the closure at this
 kind from the arguments that stand for the values of the captured variables. -/
 def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) (O : Oracle)
     (Ps : Program) : Prop :=
-  ∀ c ps b k, S.lams c = some (ps, b, k) → ∀ env,
+  ∀ c ps b k, S.NamesLam c ps b k → ∀ env,
     ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) vs →
     ∀ fuel v, feval noGraph O Ps fuel env (letsE (S.lamDefs c) (.Lambda ps b)) = .Ok v →

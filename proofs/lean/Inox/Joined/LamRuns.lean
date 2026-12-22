@@ -89,34 +89,20 @@ theorem relTs_self {O : Oracle} {P : Program} : ∀ {xs : List Value} {Ts : List
     simp only [erase_all, RelTs]
     exact ⟨.step (cstep_self h), relTs_self hs⟩
 
-/-- With codes of classes, a value of the code of a function value `w` made at a type of the
-erasure of `T`, where `w` is related to itself, is of the class of `w` there. -/
-theorem csame_of_codesT {O : Oracle} {P : Program} (hC : ClassCodes O P cd) {j : Int}
-    {B : Value → Prop} {w w0 : Value} (hw : codesT cd j = some B) {T : Ty}
-    (hjT : ∃ T0, erase T0 = erase T ∧ cd T0 w = j) (hwS : TR O P (erase T) w w) (hb0 : B w0) :
-    CSame O P (erase T) w0 w := by
-  obtain ⟨T1, h1⟩ := codes_some hw hb0
-  obtain ⟨T0, hT0, h0⟩ := hjT
-  obtain ⟨he, hc⟩ := hC (h1.trans h0.symm)
-  rcases hc with rfl | h
-  · exact .step (cstep_self hwS)
-  · rwa [he, hT0] at h
-
-/-- **What `appFun` answers a code is the value of the function value.** Where `v` is a function
-value of the type `Ts → U` whose code `j` is made at a type of its erasure, and `appFun` answers
-`j` and the arguments `ws`, then `v` has a value at arguments related to values of the normal forms
-of `ws`, of the class of its result type. -/
+/-- **What `appFun` answers a code is the value of the function value.** Where the integer `j` stands
+for the function value `v` of the type `Ts → U`, and `appFun` answers `j` and the arguments `ws`, then
+`v` has a value at arguments related to values of the normal forms of `ws`, of the class of its result
+type. -/
 theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
-    {K : Id → Option Id} (hC : ClassCodes O R.program cd)
+    {K : Id → Option Id} (hC : ClassCodes O R.program cd) {CT : DCodes}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {ds : Id → Bool} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     {H : Ty → Bool} {W : List Value → List Value → Prop} {j : Int} {v : Value}
-    (hjT : ∃ T0, erase T0 = erase (.FunctionType Ts U) ∧ cd T0 v = j)
-    (hvS : TR O R.program (erase (.FunctionType Ts U)) v v) {ws : List Value} {a : Value}
-    (h : appFun cd O R K (codesT cd) τ τs μ ds fg cg H W Ts U (.IntV j :: ws) = .Ok a) :
+    (hv : TypedCodeOf O R.program cd (.FunctionType Ts U) v j) {ws : List Value} {a : Value}
+    (h : appFun cd O R K (codesT O R.program cd) CT τ τs μ ds fg cg H W Ts U (.IntV j :: ws) = .Ok a) :
     ∃ xs n r, W xs ws ∧
       fapply noGraph O R.program n v xs = .Ok r ∧ TR O R.program (erase U) r r := by
-  obtain ⟨B, w, r0, xs, hj, hbw, -, -, ⟨n, hn⟩, -, rfl, hS, hW⟩ := appFun_okA h
-  have hwv := csame_of_codesT hC hj hjT hvS hbw
+  obtain ⟨w, r0, xs, hbw, -, -, ⟨n, hn⟩, -, rfl, hS, hW⟩ := appFun_okA h
+  have hwv := hbw.csame hC hv
   simp only [erase] at hwv
   have hargs : RelTs (CSame O R.program) (erase_all Ts) xs xs := relTs_self hS
   obtain ⟨m, r, hr, hrr⟩ := csame_apply hO hTW hwv hargs hn
@@ -180,33 +166,34 @@ def detK (E : Id → Bool) : LK → Bool
 
 /-- **A result is lowered to one value of Logos.** Two values of the type `T` that the value `r` of
 the kind `k` and of the first-order type `U` is lowered to, or that a function value of the kind
-of a dispatcher is, are the same value of Logos. -/
+of a dispatcher is, are the same value of Logos. For the function values, each integer that the
+dispatcher takes for one has to be its code (`hct`). This fails where the query quantifies over
+function values of the type: with `g` an integer that codes nothing, which stands for the default
+function value, the lambda `x => g` evaluates to `g`, while the graph answers the code of the default
+one. -/
 theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {S : LSig}
     {c : Ty → Value → Int} (hcd : cd = fun T => c (erase T)) {Cd : Id → Value → Prop} {CT : DCodes} {dT : Id → Ty}
-    (hct : CT.plain = false ∧ ∀ h j, CT.ct h j = true → ∃ T v, erase T = erase (dT h) ∧ cd T v = j)
-    (hC : ClassCodes O R.program cd)
-    (hsim : LinkSim G O P R.program S (codesT cd) Cd CT) {D : List Data} (hD : DataOk D)
+    (hsim : LinkSim G O P R.program S (codesT O R.program cd) Cd CT) {D : List Data} (hD : DataOk D)
     (hPD : ProgData D P) {T U : Ty} {k : LK} (hk : detK S.eqSorts k = true)
+    (hct : ∀ h, k = .code h → CT.plain = false ∧
+      ∀ j v, CT.ct h j v = true → ∃ T, erase T = erase (dT h) ∧ cd T v = j)
     (hU : (∃ h, k = .code h) ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
       (erase U) = true ∧ EqTy D T)) {r a b : Value} (hr : TR O R.program (erase U) r r)
     (hclo : ∀ h, k = .code h → ∃ ps e env, r = .ClosureV ps e env)
-    (hH : Has S.kinds Cd k r) (ha : VK S.ctors (codesT cd) k r a CT)
-    (hb : VK S.ctors (codesT cd) k r b CT) (haT : HasV D a T) (hbT : HasV D b T) :
+    (hH : Has S.kinds Cd k r) (ha : VK S.ctors (codesT O R.program cd) k r a CT)
+    (hb : VK S.ctors (codesT O R.program cd) k r b CT) (haT : HasV D a T) (hbT : HasV D b T) :
     trV D a = trV D b := by
   rcases hU with ⟨h, rfl⟩ | ⟨hfo, hE⟩
   · obtain ⟨ps, e, env, rfl⟩ := hclo h rfl
     obtain ⟨j1, B1, rfl, hj1, hb1⟩ := vk_code_clo ha
     obtain ⟨j2, B2, rfl, hj2, hb2⟩ := vk_code_clo hb
-    obtain ⟨T1, v1, hT1, hc1⟩ := hct.2 _ _ (codesAt_ct_of hct.1 hj1)
-    obtain ⟨T2, v2, hT2, hc2⟩ := hct.2 _ _ (codesAt_ct_of hct.1 hj2)
-    obtain ⟨T1', h1⟩ := codes_some (codesAt_le _ _ _ _ _ hj1) hb1
-    obtain ⟨T2', h2⟩ := codes_some (codesAt_le _ _ _ _ _ hj2) hb2
-    have e1 := (hC (h1.trans hc1.symm)).1
-    have e2 := (hC (h2.trans hc2.symm)).1
+    obtain ⟨hp, hct⟩ := hct h rfl
+    obtain ⟨T1, hT1, h1⟩ := hct _ _ ((codesAt_inv hj1 hb1).2.resolve_left (by simp [hp]))
+    obtain ⟨T2, hT2, h2⟩ := hct _ _ ((codesAt_inv hj2 hb2).2.resolve_left (by simp [hp]))
     have : j1 = j2 := by
       rw [← h1, ← h2, hcd]
-      show c (erase T1') _ = c (erase T2') _
-      rw [e1, e2, hT1, hT2]
+      show c (erase T1) _ = c (erase T2) _
+      rw [hT1, hT2]
     rw [this]
   · have hv := tr_valTy_r hr
     have hnc := fo_no_closure hfo hv
@@ -710,6 +697,7 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
   low : ∃ k0, Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
     (Inox.Bridge.bodyOf q.eq) k0 ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
   det : detK (L.sig R).eqSorts k = true
+  noQf : ∀ h', k = .code h' → L.qfTy (erase (L.dTy R h')) = false
   res : (∃ h', k = .code h') ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
     (erase U) = true ∧ EqTy D (sigOf q.eq).ret)
 
@@ -738,19 +726,19 @@ environment `vs`, the answers `a` of the graph of the
 link to `h` at `j` and the arguments `ws` are the values of the lowered body. -/
 theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT cd) (CodeTy O R L) (linkCT cd R L))
+    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
     (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) {vs : List Binding} {w : Value} {i : Int}
-    {B : Value → Prop} (hj : codesAt (linkCT cd R L) h (codesT cd) i = some B)
+    {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) i = some B)
     (hB : B w) (hcd : CodeTy O R L h w)
     (hwr : ∀ {n as r}, fapply noGraph O R.program n w as = .Ok r →
       ∃ m, fapply noGraph O R.program m (.ClosureV ps b (.Env [] vs)) as = .Ok r)
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
-    (hE : EnvOk G O P (L.sig R).ctors (codesT cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
-      (.Env [] vs) (.Env tys vars) (linkCT cd R L))
+    (hE : EnvOk G O P (L.sig R).ctors (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
+      (.Env [] vs) (.Env tys vars) (linkCT O cd R L))
     (hEt : EnvTy D q.ctx (.Env tys vars))
     (hbody : HasTy D S (xs0 ++ q.ctx) (Inox.Bridge.bodyOf q.eq) (sigOf q.eq).ret)
     {ws : List Value} (hws : List.Forall₂ (fun u p => HasV D u p.2) ws xs0) {a : Value}
@@ -760,8 +748,8 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       feval G O P m (.Env tys (append_env bs vars)) (Inox.Bridge.bodyOf q.eq) = .Ok a' ∧
       trV D a' = trV D a := by
   -- the graph answers it
-  have hgf : gg = wrapF (fnRes L.fg U) (appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ
-      (L.elemData R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R (codesT cd) Ts) Ts U) := by
+  have hgf : gg = wrapF (fnRes L.fg U) (appFun cd O R (L.sig R).ctors (codesT O R.program cd) (linkCT O cd R L) L.τ L.τs L.μ
+      (L.elemData R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R (codesT O R.program cd) Ts) Ts U) := by
     rw [hG] at hgg
     simp only [appGraph, hl.ty, Option.some.injEq] at hgg
     exact hgg.symm
@@ -770,14 +758,11 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   obtain ⟨T, hT, hw, hwE⟩ := hcd
   have hTe := Option.some.inj (hT.symm.trans hl.ty)
   subst hTe
-  have hjT : ∃ T0, erase T0 = erase (.FunctionType Ts U) ∧
-      cd T0 w = i := by
-    obtain ⟨T1, v1, hT1, hj1⟩ := linkCT_ct_inv (codesAt_ct_of rfl hj)
-    obtain ⟨T2, hT2⟩ := codes_some (codesAt_le _ _ _ _ _ hj) hB
-    exact ⟨T2, (hC (hT2.trans hj1.symm)).1.trans (by simpa [Link.dTy, hl.ty] using hT1), hT2⟩
+  have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) w i :=
+    ⟨by simpa only [Link.dTy, hl.ty, Option.getD_some] using codeOf_codesAt hj hB, hw.2⟩
   obtain ⟨u, hu⟩ := wrapF_ok (hgf ▸ hans)
   obtain ⟨as, m, r, ⟨hH, ws2, hse, hvk⟩, hr, hrr⟩ :=
-    fapply_of_appFun hO hD hTW hC hjT (tr_self_of_funPlain hw) hu
+    fapply_of_appFun hO hD hTW hC hjT hu
   have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
     have := (sig_apps_inv hl.kinds).2
     simp only [hl.ty, Option.bind_some, funKinds, Option.map_some, Option.some.injEq,
@@ -806,7 +791,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   obtain ⟨hHr, r1, hr1, N, hN⟩ := hsim.low hlow (envOk_lamBody hE hl.ctx hl.nodup hH hvk'
     hbs1 hbs2) rfl _ _ hrb
   obtain ⟨hHr, hr1⟩ : Has (L.sig R).kinds (CodeTy O R L) k r ∧
-      VK (L.sig R).ctors (codesT cd) k r r1 (linkCT cd R L) := by
+      VK (L.sig R).ctors (codesT O R.program cd) k r r1 (linkCT O cd R L) := by
     rcases hk0 with rfl | ⟨rfl, hU⟩
     · exact ⟨hHr, hr1⟩
     · exact has_primRes hU hrr hr1
@@ -822,8 +807,8 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   cases hans'
   have hbT := (ev hO hty hS hP.data (call_ty' hO hty hS hP N) hbody _ r1
     (envTy_bounds hEt hwsT hbs2) (hN N le_rfl)).1
-  exact vk_det (dT := L.dTy R) hO hc1 ⟨rfl, fun h j hct => linkCT_ct_inv hct⟩ hC hsim hS.data
-    hP.data hl.det hl.res hrr
+  exact vk_det (dT := L.dTy R) hO hc1 hsim hS.data hP.data hl.det
+    (fun h' hk' => ⟨rfl, fun _ _ hct => linkCT_ct_cd hct (hl.noQf h' hk')⟩) hl.res hrr
     (fun h' hk' => by subst hk'; cases hHr with | code hc => exact clo_of_code hc)
     hHr hr1 hr2 hbT haT
 
@@ -831,21 +816,21 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
 graph apply the codes, and the code of `q` is `j`. -/
 theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT cd) (CodeTy O R L) (linkCT cd R L))
+    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
     (hl : LamLow R L D q h ps b Γ xs Ts U ks k)
     (hpar : (sigOf q.eq).params = (c, .IntegerType) :: xs) (hname : (sigOf q.eq).name = h)
     {vs : List Binding} {w : Value} {j : Int} {B : Value → Prop}
-    (hj : codesAt (linkCT cd R L) h (codesT cd) j = some B)
+    (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B w) (hcd : CodeTy O R L h w)
     (hwr : ∀ {n as r}, fapply noGraph O R.program n w as = .Ok r →
       ∃ m, fapply noGraph O R.program m (.ClosureV ps b (.Env [] vs)) as = .Ok r)
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
-    (hE : EnvOk G O P (L.sig R).ctors (codesT cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
-      (.Env [] vs) (.Env tys vars) (linkCT cd R L)) {M : SmtModel}
+    (hE : EnvOk G O P (L.sig R).ctors (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
+      (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
     (hEt : EnvTy D q.ctx (.Env tys vars))
     (hcode : __smtx_model_eval M q.code = .Numeral j) : q.RunsIn G O P D S M tys vars := by
   intro c0 C0 xs0 s hh f ws n a hf hfc hws hres
@@ -894,8 +879,8 @@ that of `mkClo h` at `j`. -/
 theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT cd) D')
-    (hsim : LinkSim G O P R.program (L.sig R) (codesT cd) (CodeTy O R L) (linkCT cd R L))
+    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
@@ -903,11 +888,11 @@ theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (
     (hpar : (sigOf q.eq).params = (c, .FunctionType As B') :: xs) (hAs : xs.map Prod.snd = As)
     (happ : ∀ s ∈ S, s.name = (sigOf q.eq).name → s.app = true)
     {vs : List Binding} {j : Int} {B : Value → Prop}
-    (hj : codesAt (linkCT cd R L) h (codesT cd) j = some B)
+    (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B (.ClosureV ps b (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b (.Env [] vs)))
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
-    (hE : EnvOk G O P (L.sig R).ctors (codesT cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
-      (.Env [] vs) (.Env tys vars) (linkCT cd R L)) {M : SmtModel}
+    (hE : EnvOk G O P (L.sig R).ctors (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
+      (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
     (hEt : EnvTy D q.ctx (.Env tys vars)) {ps0 : List Param}
     (hcode : __smtx_model_eval M q.code = trV D (mkClo h ps0 j)) :
     q.RunsIn G O P D S M tys vars := by

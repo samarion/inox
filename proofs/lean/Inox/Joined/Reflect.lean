@@ -877,9 +877,9 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       | _ => false) = true →
     Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)))) (.TupleV xs) →
     Has (L.sig R).kinds (CodeTy O R L) (.tuple (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)))) (.TupleV vs) →
-    VKs (L.sig R).ctors (codesT cd) (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) xs us (linkCT cd R L) →
+    VKs (L.sig R).ctors (codesT O R.program cd) (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) xs us (linkCT O cd R L) →
     canonDs us = canonDs vs' →
-    VKs (L.sig R).ctors (codesT cd) (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) vs vs' (linkCT cd R L) →
+    VKs (L.sig R).ctors (codesT O R.program cd) (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) vs vs' (linkCT O cd R L) →
     List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts →
     RelTs (CSame O R.program) (erase_all Ts) xs vs
   | [], xs, vs, _, _, _, hx, hv, _, _, _, _ => by
@@ -939,8 +939,8 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
         · exact (eq_int_of_canonD hs).symm
         · exact (eq_clo_of_canonD hs).symm
       subst huv
-      have := csame_of_vk hC hk h1.1 (vk_all h2.1) (clo_of_code hcx) (clo_of_code hcv)
-        (by rw [tyBeq_eq _ _ he]; exact hr)
+      have := csame_of_vk hC hk h1.1 h2.1 (clo_of_code hcx) (clo_of_code hcv)
+        (codeTy_tcv hcx) (codeTy_tcv hcv)
       rwa [tyBeq_eq _ _ he] at this
     have hT := hT.1
     split at hT
@@ -955,8 +955,8 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
 values.** -/
 theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd) {D : List Data} :
-    AppRefl (appReflB R L) (appGraph cd O R L (codesT cd) D) O R.program (L.sig R) (codesT cd)
-      (CodeTy O R L) (linkCT cd R L) := by
+    AppRefl (appReflB R L) (appGraph cd O R L (codesT O R.program cd) D) O R.program (L.sig R) (codesT O R.program cd)
+      (CodeTy O R L) (linkCT O cd R L) := by
   intro g ks k hg hK
   unfold appReflB at hK
   split at hK
@@ -974,14 +974,11 @@ theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   obtain ⟨j, B, rfl, hj, hB⟩ := vk_code_clo hww
   obtain ⟨T, hT', hp, -⟩ := hw
   cases hT.symm.trans hT'
-  have hjT : ∃ T0, erase T0 = erase (.FunctionType Ts U) ∧ cd T0 (.ClosureV ps b e) = j := by
-    obtain ⟨T1, v1, hT1, hj1⟩ := linkCT_ct_inv (codesAt_ct_of rfl hj)
-    obtain ⟨T2, hT2⟩ := codes_some (codesAt_le _ _ _ _ _ hj) hB
-    exact ⟨T2, (hC (hT2.trans hj1.symm)).1.trans (by simpa [Link.dTy, hT] using hT1), hT2⟩
-  have hvS := tr_self_of_funPlain hp
+  have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) (.ClosureV ps b e) j :=
+    ⟨by simpa only [Link.dTy, hT, Option.getD_some] using codeOf_codesAt hj hB, hp.2⟩
   obtain ⟨_, hr⟩ := wrapF_ok hr
-  obtain ⟨B', w0, r0, xs, hj', hbw, -, -, ⟨n, hn⟩, -, -, hS, hHx, us, hse, hVx⟩ := appFun_okA hr
-  have hwv := csame_of_codesT hC hj' hjT hvS hbw
+  obtain ⟨w0, r0, xs, hbw, -, -, ⟨n, hn⟩, -, -, hS, hHx, us, hse, hVx⟩ := appFun_okA hr
+  have hwv := hbw.csame hC hjT
   simp only [erase] at hwv
   obtain ⟨m, a, ha, -⟩ := csame_apply hO hTW hwv
     (relTs_of_reflB hO hC hK hHx hH hVx hse hV hS) hn

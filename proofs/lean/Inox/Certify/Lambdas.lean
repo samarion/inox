@@ -71,6 +71,7 @@ def lamLowB (R : InputRead) (L : Link) (D : List Data) (e : Equation) (kd : Id �
             (Inox.Bridge.bodyOf e) .prim
         | none => false)) &&
     detK (L.sig R).eqSorts k &&
+    (match k with | .code h' => !L.qfTy (erase (L.dTy R h')) | _ => true) &&
     ((k matches .code _) || foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) &&
       eqTyCheck D (sigOf e).ret)
   | _, _ => false
@@ -300,8 +301,9 @@ theorem lamLow_of_B {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {
   · cases hb
   next Ts U ks k hT hA =>
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
-  obtain ⟨⟨⟨⟨⟨⟨h1, hp⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := hb
-  refine ⟨Ts, U, ks, k, by rw [hpar]; rfl, hT, hA, h1, List.all_eq_true.mpr hp, h2, ?_, ?_, h5, ?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, hp⟩, h2⟩, h3⟩, h4⟩, h5⟩, h5'⟩, h6⟩ := hb
+  refine ⟨Ts, U, ks, k, by rw [hpar]; rfl, hT, hA, h1, List.all_eq_true.mpr hp, h2, ?_, ?_, h5,
+    fun h' hk => by subst hk; simpa using h5', ?_⟩
   · intro z e k' _ hz
     simp only [lamCapCtx, Option.map_eq_some_iff, Prod.mk.injEq] at hz
     obtain ⟨y, hy, rfl, -⟩ := hz
@@ -355,10 +357,10 @@ theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
     (hi : lamInfo L c = some (clo, ps, b, h))
     (hf : (lamCaps L c).all (fun p => occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) &&
         L.capOk R p.1) = true) :
-    LamVar (L.sig R) (codesT (linkCd O R.program)) (CodeTy O R L) (linkCT (linkCd O R.program) R L)
+    LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
       ((L.sig R).lamKind c)
       (if clo then mkClo h (Inox.Lowered.fnParams ps.length) else .IntV)
-      (L.lcCode (linkCd O R.program) R ps b h ((lamCaps L c).map Prod.fst)) bs c ps b h
+      (L.lcCode O (linkCd O R.program) R ps b h ((lamCaps L c).map Prod.fst)) bs c ps b h
       (lamCaps L c) := by
   have hf' := List.all_eq_true.mp hf
   simp only [Bool.and_eq_true, Bool.not_eq_true', and_assoc] at hf'
@@ -374,7 +376,7 @@ theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
 /-- **The applications of the lambdas of the query run their bodies**, in the graph of the link. -/
 theorem lamCode_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
     {G : Graph} {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
-    (hG : G = appGraph (linkCd O R.program) O R L (codesT (linkCd O R.program)) (dataOf r))
+    (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -494,8 +496,8 @@ theorem capCode_spec {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} 
       true) :
     ∃ v w, HasV (dataOf r) v .IntegerType ∧ __smtx_model_eval M u = trV (dataOf r) v ∧
       Has (L.sig R).kinds (CodeTy O R L) (.code g) w ∧
-      VK (L.sig R).ctors (codesT (linkCd O R.program)) (.code g) w v
-        (linkCT (linkCd O R.program) R L) := by
+      VK (L.sig R).ctors (codesT O R.program (linkCd O R.program)) (.code g) w v
+        (linkCT O (linkCd O R.program) R L) := by
   simp only [capCodeB, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true] at h
   obtain ⟨z, -, ⟨rfl, hz⟩, h⟩ := h
   have hz : (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup z.1 =
@@ -505,8 +507,8 @@ theorem capCode_spec {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} 
     · cases hz
   suffices h : ∃ v w, lookup_var bs z.1 = .Ok v ∧
       Has (L.sig R).kinds (CodeTy O R L) (.code g) w ∧
-      VK (L.sig R).ctors (codesT (linkCd O R.program)) (.code g) w v
-        (linkCT (linkCd O R.program) R L) by
+      VK (L.sig R).ctors (codesT O R.program (linkCd O R.program)) (.code g) w v
+        (linkCT O (linkCd O R.program) R L) by
     obtain ⟨v, w, h1, h2, h3⟩ := h
     refine ⟨v, w, ?_, hV _ _ hz v h1, h2, h3⟩
     obtain ⟨ps, b, e, rfl⟩ : ∃ ps b e, w = .ClosureV ps b e := by
@@ -574,15 +576,15 @@ theorem liftCall_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
     (hf : ∀ a ∈ as, HasV (dataOf r) (f a) (ty a))
     (hfe : ∀ a ∈ as, __smtx_model_eval M (tm a) = trV (dataOf r) (f a))
     (hwf : ∀ a ∈ as, Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind s.name (src a)) (wf a))
-    (hwfk : ∀ a ∈ as, VK (L.sig R).ctors (codesT (linkCd O R.program))
-      ((L.sig R).lamKind s.name (src a)) (wf a) (f a) (linkCT (linkCd O R.program) R L)) :
+    (hwfk : ∀ a ∈ as, VK (L.sig R).ctors (codesT O R.program (linkCd O R.program))
+      ((L.sig R).lamKind s.name (src a)) (wf a) (f a) (linkCT O (linkCd O R.program) R L)) :
     letsIn ps ((L.sig R).lamDefs s.name) = true ∧
     (∀ a ∈ as, lookup_var (Inox.Classes.zipBind (as.map src) (as.map wf)) (src a) = .Ok (wf a)) ∧
     Has (L.sig R).kinds (CodeTy O R L) k (letsFn O R.program ((L.sig R).lamDefs s.name) ps b
       (Inox.Classes.zipBind (as.map src) (as.map wf))) ∧
-    ∃ v', VK (L.sig R).ctors (codesT (linkCd O R.program)) k
+    ∃ v', VK (L.sig R).ctors (codesT O R.program (linkCd O R.program)) k
         (letsFn O R.program ((L.sig R).lamDefs s.name) ps b
-          (Inox.Classes.zipBind (as.map src) (as.map wf))) v' (linkCT (linkCd O R.program) R L) ∧
+          (Inox.Classes.zipBind (as.map src) (as.map wf))) v' (linkCT O (linkCd O R.program) R L) ∧
       HasV (dataOf r) v' s.ret ∧
       __smtx_model_eval M (spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (as.map tm)) =
         trV (dataOf r) v' := by
@@ -595,7 +597,7 @@ theorem liftCall_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
   obtain ⟨hds, hLf⟩ := hL.lifts _ ps b _ hlk
   have hargs : List.Forall₂ (fun x v => ∃ w,
       lookup_var (Inox.Classes.zipBind (as.map src) (as.map wf)) x = .Ok w ∧
-      LamArgV (linkCT (linkCd O R.program) R L) (L.sig R) (codesT (linkCd O R.program))
+      LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) (codesT O R.program (linkCd O R.program))
         (CodeTy O R L) s.name x w v) (as.map src) (as.map f) :=
     List.forall₂_map_left_iff.mpr (Inox.Joined.forall₂_of_map f as fun a ha =>
       ⟨wf a, hb a ha, hK a ha, hwf a ha, hwfk a ha⟩)
@@ -633,7 +635,7 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) Δ n k T u = true →
     ∃ v w, HasV (dataOf r) v T ∧ __smtx_model_eval M u = trV (dataOf r) v ∧
       Has (L.sig R).kinds (CodeTy O R L) k w ∧
-      VK (L.sig R).ctors (codesT (linkCd O R.program)) k w v (linkCT (linkCd O R.program) R L)
+      VK (L.sig R).ctors (codesT O R.program (linkCd O R.program)) k w v (linkCT O (linkCd O R.program) R L)
   | 0, _, _, _, h => by simp [capTermB] at h
   | n + 1, k, T, u, h0 => by
     unfold capTermB at h0
@@ -652,7 +654,7 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
         obtain ⟨v, hv, he⟩ := capVal_spec hty hD hw hEnv hV (fun x T hx =>
           bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hx))) h.1
         obtain ⟨ws, hws, hwv⟩ := lamArgs_back (Cd := CodeTy O R L)
-          (C := codesT (linkCd O R.program)) (CT := linkCT (linkCd O R.program) R L) h.2
+          (C := codesT O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L) h.2
           (.cons hv .nil)
         cases hws with
         | tupleCons hw1 hw2 =>
@@ -687,8 +689,8 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
       have hv : ∀ a ∈ l, ∃ v w, HasV (dataOf r) v a.2.2.2 ∧
           __smtx_model_eval M a.1 = trV (dataOf r) v ∧
           Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind s.name a.2.1.1) w ∧
-          VK (L.sig R).ctors (codesT (linkCd O R.program)) ((L.sig R).lamKind s.name a.2.1.1) w v
-            (linkCT (linkCd O R.program) R L) := fun a ha =>
+          VK (L.sig R).ctors (codesT O R.program (linkCd O R.program)) ((L.sig R).lamKind s.name a.2.1.1) w v
+            (linkCT O (linkCd O R.program) R L) := fun a ha =>
         capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV hΔ (hargs a ha).2
       choose! q w hq hqe hwh hwk using hv
       obtain ⟨-, -, hh, v', hvk, hvT, hve⟩ := liftCall_spec hO hL hty hS hP hcalls hs hsp hlk
@@ -726,19 +728,19 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
       have hv : ∀ a ∈ l, ∃ v w, HasV (dataOf r) v a.2.2.2 ∧
           __smtx_model_eval M a.1 = trV (dataOf r) v ∧
           Has (L.sig R).kinds (CodeTy O R L) a.2.1 w ∧
-          VK (L.sig R).ctors (codesT (linkCd O R.program)) a.2.1 w v
-            (linkCT (linkCd O R.program) R L) := fun a ha =>
+          VK (L.sig R).ctors (codesT O R.program (linkCd O R.program)) a.2.1 w v
+            (linkCT O (linkCd O R.program) R L) := fun a ha =>
         capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV hΔ (hargs a ha)
       choose! q w hq hqe hwh hwk using hv
       have hbQ := lookups_zipBind (fun a : SmtTerm × LK × Id × Ty => a.2.2.1) hnd
         (Inox.Joined.forall₂_of_map (P := fun a v => v = q a ∧ a ∈ l) q l fun a ha => ⟨rfl, ha⟩)
       have hbI := lookups_zipBind (fun a : SmtTerm × LK × Id × Ty => a.2.2.1) hnd
         (Inox.Joined.forall₂_of_map (P := fun a v => v = w a ∧ a ∈ l) w l fun a ha => ⟨rfl, ha⟩)
-      have hE : EnvOk G O (linkProgram R r L0) (L.sig R).ctors (codesT (linkCd O R.program))
+      have hE : EnvOk G O (linkProgram R r L0) (L.sig R).ctors (codesT O R.program (linkCd O R.program))
           (L.sig R).kinds (CodeTy O R L) 1 (varsCtx ((s.params.map Prod.fst).zip ks))
           (.Env [] (Inox.Classes.zipBind (l.map (·.2.2.1)) (l.map w)))
           (.Env [] (Inox.Classes.zipBind (l.map (·.2.2.1)) (l.map q)))
-          (linkCT (linkCd O R.program) R L) := by
+          (linkCT O (linkCd O R.program) R L) := by
         intro z e k' hz
         simp only [varsCtx, Option.map_eq_some_iff, Prod.mk.injEq] at hz
         obtain ⟨k1, hz, rfl, rfl⟩ := hz
@@ -783,7 +785,7 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
 the link. -/
 theorem liftLam_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
     {G : Graph} {vs0 : List Value} (hDc : Decides O R.program) (hTW : O.TypingWF R.program)
-    (hG : G = appGraph (linkCd O R.program) O R L (codesT (linkCd O R.program)) (dataOf r))
+    (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -813,8 +815,8 @@ theorem liftLam_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
   have hval : ∀ p ∈ l.caps, ∃ v w, HasV (dataOf r) v p.ty ∧
       __smtx_model_eval M p.tm = trV (dataOf r) v ∧
       Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind l.sig.name p.src) w ∧
-      VK (L.sig R).ctors (codesT (linkCd O R.program)) ((L.sig R).lamKind l.sig.name p.src) w v
-        (linkCT (linkCd O R.program) R L) := fun p hp =>
+      VK (L.sig R).ctors (codesT O R.program (linkCd O R.program)) ((L.sig R).lamKind l.sig.name p.src) w v
+        (linkCT O (linkCd O R.program) R L) := fun p hp =>
     capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV (guard_defs hg) (hcaps p hp).2
   choose! f wf hf hfe hwf hwfk using hval
   have hvs : List.Forall₂ (fun p v => v = f p ∧ p ∈ l.caps) l.caps (l.caps.map f) :=
@@ -920,7 +922,7 @@ theorem defines_qryFun {G : Graph} {P : Program} {D : List Data} {S : List Sig} 
 graph of the link, where `lamFailOkB` accepts them. -/
 theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
     {G : Graph} {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
-    (hG : G = appGraph (linkCd O R.program) O R L (codesT (linkCd O R.program)) (dataOf r))
+    (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hS : SigOk (dataOf r) (sigsR r))
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
@@ -999,7 +1001,7 @@ theorem lamCodes_same {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
         (lamCaps L (LamCode.codeVar q)) ws ∧
       __smtx_model_eval M q.code = trV (dataOf r)
         ((if clo then mkClo h (Inox.Lowered.fnParams ps.length) else .IntV)
-          (L.lcCode (linkCd O R.program) R ps b h
+          (L.lcCode O (linkCd O R.program) R ps b h
             ((lamCaps L (LamCode.codeVar q)).map Prod.fst) ws)) := by
     intro q hq
     obtain ⟨e, he, hqe⟩ := hqs q hq
@@ -1140,7 +1142,7 @@ graph of the link. -/
 theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR : O.Respects)
     {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
     {G : Graph} {vs : List Value}
-    (hG : G = appGraph (linkCd O R.program) O R L (codesT (linkCd O R.program)) (dataOf r))
+    (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
