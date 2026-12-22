@@ -8586,7 +8586,7 @@ theorem witV0_low {cd : Value → Int} {K : Id → Option Id} {v : Value} {T : T
   obtain ⟨hk, h⟩ := h
   cases T with
   | BVType s w => cases s <;> cases v <;> simp_all [keptTy, lowerV]
-  | _ => simp [keptTy] at hk <;> cases v <;> simp_all [lowerV]
+  | _ => simp [keptTy] at hk; cases v <;> simp_all [lowerV]
 
 theorem witV0s_low {cd : Value → Int} {K : Id → Option Id} {vs : List Value} {Ts : List Ty}
     (h : List.Forall₂ WitV.WitV0 vs Ts) : lowerVs cd K vs = vs := by
@@ -14700,7 +14700,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       cases hTT
       rcases hwv with hwv | ⟨s, tps, E, hs, -⟩ | ⟨⟨_, _, hfs⟩ | ⟨_, _, hfs⟩, -⟩
       · obtain ⟨-, hw0⟩ := (witV_kept rfl).mp hwv
-        cases v <;> first | exact ⟨_, rfl⟩ | simp [prim_has_type] at hw0
+        cases v <;> first | exact ⟨_, rfl⟩ | simp at hw0
       · cases hs
       · cases hfs
       · cases hfs
@@ -15576,7 +15576,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             have hv : awVal cd R L (AW ++ AWg) p.1 = p.2 := by
               rcases hwv with hwv | ⟨s, tps, E, hs, -⟩ | hwv
               · obtain ⟨y, w⟩ := p
-                cases w <;> simp [WitV, WitV.WitV0, keptTy, prim_has_type] at hwv
+                cases w <;> simp [WitV, WitV.WitV0, keptTy] at hwv
                 simp only [awVal, List.lookup_append, hAWnone _ hwn, Option.none_or,
                   lookup_nodup hAWgnd hpA, lowerT_int]
               · cases hs
@@ -15585,7 +15585,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             · simp only [env_vars]; rw [hlgo _ hk, hv]
             · rcases hwv with hwv | ⟨s, tps, E, hs, -⟩ | hwv
               · obtain ⟨y, w⟩ := p
-                cases w <;> simp [WitV, WitV.WitV0, keptTy, prim_has_type] at hwv
+                cases w <;> simp [WitV, WitV.WitV0, keptTy] at hwv
                 rfl
               · cases hs
               · obtain ⟨⟨_, _, hfs⟩ | ⟨_, _, hfs⟩, -⟩ := hwv <;> cases hfs
@@ -15859,9 +15859,15 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         refine ⟨g y, by simpa only [env_vars] using hl' y (List.mem_map.mpr ⟨_, hm, rfl⟩), .inl ?_⟩
         (rw [(hTW.so hO).has_type] at ht <;> try twf)
         revert ht
+<<<<<<< ours
         cases g y <;> simp [WitV, WitV.WitV0, keptTy, prim_has_type]
       obtain ⟨B', hB'⟩ := lets_sound hO hTW hF hC hGf hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (fun _ _ => rfl) hPS rfl hNR hTI hUp
         hSk 1000 _ [] [] _ q (lamSub L q') (max n' 0) (le_max_right _ _) rfl hEnv
+=======
+        cases g y <;> simp [WitV, WitV.WitV0, keptTy]
+      obtain ⟨B', hB'⟩ := lets_sound hO hTW hF hC hGf hApp hUn hUnT hGF hLamC.path hInl hRef hMerge hBase (fun _ _ => rfl) hPS rfl hNR hTI hUp
+        hSk 1000 [] _ [] [] _ q (lamSub L q') (max n' 0) (le_max_right _ _) rfl hEnv pathOk_nil
+>>>>>>> theirs
         (by simp) (by simp) hqq hqN
       exact ⟨_, hB'⟩
   obtain ⟨bs0, hbs0, hEnvI, hl0, hvs0, hvsT0, hRa0, hsol0, hFree, hRr, hGd, hTV0, hTr0, hTy0,
