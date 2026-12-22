@@ -2689,19 +2689,23 @@ def fnArgs (r : TermSteps) : List (native_String × Ty) :=
       | .FunctionType _ _ => true
       | _ => false
 
+/-- The signature `s`, marked as that of a function whose calls never get stuck where it is named
+in `ns`. -/
+def markSig (ns : List String) (s : Sig) : Sig := { s with safe := ns.contains s.name }
+
 /-- The signatures of the functions that the query and the equations of `r` call and that no
 equation defines, those that only the assumptions of a body call (in the equation's source),
 the typing symbols of the unrollings of typings (`typingHeads`), and those of no parameters that the bodies mention as constants included (`globalsOf`).
-Nothing is known of them: the theorems hold whatever their bodies or their graphs are, among
-those of their types. -/
+Nothing is known of them but which never get stuck (`TermSteps.safe`): the theorems hold whatever
+their bodies or their graphs are, among those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
   let hs := ((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
       r.equations.flatMap globalsOf ++ failHeads r ++ typingHeads r).eraseDups
   ((hs ++ (failHints r ++ appHints r ++ ordHints r).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
-    (sigsOf r.equations).all fun s => s.name != idOf h.1).map
-      (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns) (fnOrds r.tuples r.fns)
-        (fnArgs r))
+    (sigsOf r.equations).all fun s => s.name != idOf h.1).map fun h =>
+      markSig r.safe (freeSigH r.tuples (fnApps r.tuples r.fns) h (fnFails r.tuples r.fns)
+        (fnOrds r.tuples r.fns) (fnArgs r))
 
 /-- No function of an equation is a dispatcher. -/
 theorem sigOf_app (e : Equation) : (sigOf e).app = false := by
@@ -2723,7 +2727,7 @@ theorem freeSigs_ord {r : TermSteps} (hr : r.fns.ords = []) :
     ∀ s ∈ freeSigs r, s.ord = false := by
   intro s hs
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [freeSigH, fnOrds, hr, List.map_nil, List.lookup_nil]
+  simp only [markSig, freeSigH, fnOrds, hr, List.map_nil, List.lookup_nil]
   repeat' split
   all_goals first | rfl
 
@@ -2731,17 +2735,15 @@ theorem freeSigs_ord {r : TermSteps} (hr : r.fns.ords = []) :
 theorem freeSigs_prop (r : TermSteps) : ∀ s ∈ freeSigs r, s.prop = false := by
   intro s hs
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [freeSigH]
+  simp only [markSig, freeSigH]
   repeat' split
   all_goals first | rfl
 
-/-- No function that no equation defines is known not to get stuck. -/
-theorem freeSigs_safe (r : TermSteps) : ∀ s ∈ freeSigs r, s.safe = false := by
+/-- No function that no equation defines is known not to get stuck where `r` names none. -/
+theorem freeSigs_safe {r : TermSteps} (hr : r.safe = []) : ∀ s ∈ freeSigs r, s.safe = false := by
   intro s hs
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [freeSigH]
-  repeat' split
-  all_goals first | rfl
+  simp [markSig, hr]
 
 /-- The functions of the equations that are predicates are those whose bodies read as
 propositions. -/
@@ -2758,7 +2760,7 @@ theorem freeSigs_app {r : TermSteps} (hr : r.fns.apps = []) :
     ∀ s ∈ freeSigs r, s.app = false := by
   intro s hs
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [freeSigH, fnApps, hr, List.map_nil, List.lookup_nil]
+  simp only [markSig, freeSigH, fnApps, hr, List.map_nil, List.lookup_nil]
   repeat' split
   all_goals first | rfl
 
@@ -2771,7 +2773,7 @@ theorem freeSigs_fail {r : TermSteps} (hr : r.fns.fails = []) :
     ∀ s ∈ freeSigs r, s.fail = false := by
   intro s hs
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [freeSigH, fnFails, hr, List.map_nil, List.lookup_nil]
+  simp only [markSig, freeSigH, fnFails, hr, List.map_nil, List.lookup_nil]
   repeat' split
   all_goals first | rfl
 
@@ -3229,12 +3231,15 @@ theorem eqCheck_spec (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : 
 `G` answers their calls with values of their types, or they apply function values as the
 semantics does (`AppSig`), or they say where these applications fail, which the model, and not
 the graph, interprets (`FailSig`), as those marked so do, and those that order function values
-are answered by a rank that decreases along captures (`OrdOk`). -/
+are answered by a rank that decreases along captures (`OrdOk`), and those that are marked so
+have bodies that can't get stuck (`safeB`). -/
 def FreeOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S U : List Sig) : Prop :=
   (∀ s ∈ U, (s.app = false ∧
     ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
       FailSig G O P D s)) ∨
-      AppSig G O P D s) ∧ (∀ s ∈ U, s.fail = true → FailSig G O P D s) ∧ OrdOk G U
+      AppSig G O P D s) ∧ (∀ s ∈ U, s.fail = true → FailSig G O P D s) ∧ OrdOk G U ∧
+    ∀ s ∈ U, s.safe = true → ∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret ∧
+      safeB D S s.params body = true
 
 /-- No function orders function values: any rank does. -/
 theorem ordOk_of_none {G : Graph} {U : List Sig} (h : ∀ s ∈ U, s.ord = false) : OrdOk G U :=
@@ -3307,9 +3312,9 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
     (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
     {fe : FunctionEquality}
     (hU : FreeOk G O (programWithR D R eqs extra fe) D (sigsOf eqs ++ U) U)
-    (hUp : ∀ s ∈ U, s.prop = false) (hUs : ∀ s ∈ U, s.safe = false) :
+    (hUp : ∀ s ∈ U, s.prop = false) :
     ProgTy G O D (sigsOf eqs ++ U) (programWithR D R eqs extra fe) := by
-  refine ⟨fun s hs => ?_, progData_programWithR D R eqs _ fe, fun s hs hf => ?_, ordOk_append hU.2.2,
+  refine ⟨fun s hs => ?_, progData_programWithR D R eqs _ fe, fun s hs hf => ?_, ordOk_append hU.2.2.1,
     fun s hs hsf => ?_⟩
   rotate_left 2
   · rcases List.mem_append.mp hs with hs | hs
@@ -3324,7 +3329,7 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
       refine ⟨bodyOf e, hb, ?_, hsb⟩
       rw [kind_spec hk]
       exact infer_sound hD hF _ _ _ k (hq.2.trans hk)
-    · rw [hUs s hs] at hsf; cases hsf
+    · exact hU.2.2.2 s hs hsf
   swap
   · rcases List.mem_append.mp hs with hs | hs
     · obtain ⟨e, -, rfl⟩ := List.mem_map.mp hs
@@ -3348,19 +3353,21 @@ theorem progTy_of_check (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U
     (h : eqs.all (eqCheckP D (sigsOf eqs ++ U)) = true)
     (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
     (hU : FreeOk G O (programWith D eqs extra) D (sigsOf eqs ++ U) U)
-    (hUp : ∀ s ∈ U, s.prop = false) (hUs : ∀ s ∈ U, s.safe = false) :
+    (hUp : ∀ s ∈ U, s.prop = false) :
     ProgTy G O D (sigsOf eqs ++ U) (programWith D eqs extra) := by
   simpa only [programWithR_nil] using
-    progTy_of_checkR [] (fe := .NoFunctionEquality) hD hF hS h hG (by simpa only [programWithR_nil] using hU) hUp hUs
+    progTy_of_checkR [] (fe := .NoFunctionEquality) hD hF hS h hG (by simpa only [programWithR_nil] using hU) hUp
 
 /-- Bodies of their types for the functions that no equation defines, as functions of the
 program, or a graph that answers their calls. -/
 theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation}
     {U : List Sig} {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false)
-    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false) {fe : FunctionEquality} :
+    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false)
+    (hSf : ∀ s ∈ U, s.safe = false) {fe : FunctionEquality} :
     FreeOk G O (programWithR D R eqs (freeDefs U bodies) fe) D (sigsOf eqs ++ U) U := by
-  refine ⟨?_, (fun s hs hf => by rw [hFl s hs] at hf; cases hf), ordOk_of_none hOr⟩
+  refine ⟨?_, (fun s hs hf => by rw [hFl s hs] at hf; cases hf), ordOk_of_none hOr,
+    fun s hs hsf => by rw [hSf s hs] at hsf; cases hsf⟩
   intro s hs
   refine .inl ⟨hA s hs, ?_⟩
   have hnd := (sigOk_of_check hD hF hS).nodup
@@ -3408,9 +3415,35 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
       AppSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
     (hFail : ∀ s ∈ U, s.fail = true →
       FailSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
-    (hOr : ∀ s ∈ U, s.ord = false) :
+    (hOr : ∀ s ∈ U, s.ord = false)
+    (hSf : ∀ p ∈ U.zip bodies, p.1.safe = true → p.1.app = false ∧ p.1.fail = false ∧
+      G p.1.name = none ∧ (splitRefs p.2).1 = [] ∧
+      HasTy D (sigsOf eqs ++ U) p.1.params (splitRefs p.2).2 p.1.ret ∧
+      safeB D (sigsOf eqs ++ U) p.1.params (splitRefs p.2).2 = true) :
     FreeOk G O (programWithR D R eqs (freeDefs U bodies) fe) D (sigsOf eqs ++ U) U := by
-  refine ⟨?_, hFail, ordOk_of_none hOr⟩
+  have hnd := (sigOk_of_check hD hF hS).nodup
+  rw [List.map_append] at hnd
+  obtain ⟨hnd1, hnd2, hdis⟩ := List.nodup_append.mp hnd
+  -- the bodies of the functions that don't apply function values are those of the program
+  have hBody : ∀ {s : Sig} {b : Expr}, s ∈ U → (s, b) ∈ U.zip bodies → s.app = false →
+      s.fail = false → G s.name = none →
+      HasBodyW G (programWithR D R eqs (freeDefs U bodies) fe) s (splitRefs b).1 (splitRefs b).2 := by
+    intro s b hs hp hA hFl hG
+    refine ⟨hG, ?_⟩
+    rw [wrapRefs_splitRefs]
+    show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
+    rw [lookup_fun_append_right _ (fun fd hfd heq => by
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
+      exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
+        (List.mem_map_of_mem hs) heq)]
+    exact lookup_freeDefs hnd2 (s, b) hp (by simp [hA, hFl])
+  refine ⟨?_, hFail, ordOk_of_none hOr, fun s hs hsf => ?_⟩
+  swap
+  · obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
+    obtain ⟨hA, hFl, hG, hr, hty, hsb⟩ := hSf _ hp hsf
+    have hb := hBody hs hp hA hFl hG
+    rw [hr] at hb
+    exact ⟨_, hb, hty, hsb⟩
   intro s hs
   by_cases hA' : s.app = true
   · exact .inr (hApp s hs hA')
@@ -3419,28 +3452,19 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
   by_cases hFl' : s.fail = true
   · exact .inr (.inr (hFail s hs hFl'))
   have hFl : s.fail = false := by simpa using hFl'
-  have hnd := (sigOk_of_check hD hF hS).nodup
-  rw [List.map_append] at hnd
-  obtain ⟨hnd1, hnd2, hdis⟩ := List.nodup_append.mp hnd
   obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
   rcases hB.2 _ hp hA hFl with ⟨hG, hty⟩ | hgr
   swap
   · exact .inr (.inl hgr)
-  refine .inl ⟨(splitRefs b).1, (splitRefs b).2, ⟨hG, ?_⟩, hty⟩
-  rw [wrapRefs_splitRefs]
-  show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
-  rw [lookup_fun_append_right _ (fun fd hfd heq => by
-    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
-    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
-      (List.mem_map_of_mem hs) heq)]
-  exact lookup_freeDefs hnd2 (s, b) hp (by simp [hA, hFl])
+  exact .inl ⟨(splitRefs b).1, (splitRefs b).2, hBody hs hp hA hFl hG, hty⟩
 
 theorem freeOk_of_bodies (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation} {U : List Sig}
     {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false)
-    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false) :
+    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false)
+    (hSf : ∀ s ∈ U, s.safe = false) :
     FreeOk G O (programWith D eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
-  simpa only [programWithR_nil] using freeOk_of_bodiesR (O := O) [] hD hF hS hB hA hFl hOr (fe := .NoFunctionEquality)
+  simpa only [programWithR_nil] using freeOk_of_bodiesR (O := O) [] hD hF hS hB hA hFl hOr hSf (fe := .NoFunctionEquality)
 
 theorem varsFresh_of_check (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
     (h : varsCheck D S Γ = true) :
@@ -3693,7 +3717,7 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound) (hty : LogosTyp
   simp only [plainCheck, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hplain
   obtain ⟨⟨hnp, hqp⟩, hbp⟩ := hplain
   exact no_solution sound hO hty (sigOk_of_check hD hF hS)
-    (progTy_of_check hD hF hS hE hG hU (freeSigs_prop r) (freeSigs_safe r)) htot hAccept hr hcheck htrust hkeeps
+    (progTy_of_check hD hF hS hE hG hU (freeSigs_prop r)) htot hAccept hr hcheck htrust hkeeps
     (fun e he => ⟨sigOf e, List.mem_append_left _ (List.mem_map_of_mem he),
       eqCheck_spec (U := freeSigs r) hD hF hS he
         (eqCheck_of_P (List.all_eq_true.mp hE e he) (hnp e he)) (hG e he)⟩)

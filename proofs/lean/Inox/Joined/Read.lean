@@ -3920,6 +3920,70 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Typi
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) R.facts ss q e h
   · exact Inox.Closures.refinesT_refl
 
+/-- The first step that `e` takes, outside the bodies of binders, to have no lets and no selections
+of constructions, in at most `n` nested expressions: the let of a value for its variable, or the
+argument that the selection gives. -/
+def relaxStep (cs : List Constructor) : Nat → Expr → Option Inox.Simplified.Step
+  | 0, _ => none
+  | n + 1, e =>
+    let kids := (List.range 12).firstM fun i => ((Inox.Closures.subAt [i] e).bind (relaxStep cs n)).map
+      fun s => { s with pos := i :: s.pos }
+    match e with
+    | .Lambda _ _ | .Forall _ _ => none
+    | .Let x v b => (Inox.Simplified.subst x v 1000 b).map fun _ =>
+        ⟨"logic", [], Inox.Simplified.unlet 100 e⟩
+    | .TupleSelect (.Tuple args) i => (Inox.Lowered.nthE args i).map fun a => ⟨"select", [], a⟩
+    | .ADTSelector (.ADT c _ args) f => (match lookup_ctor cs c with
+        | .Ok (.Constructor _ _ fields) =>
+          (Inox.Lowered.pick fields args f).map fun a => ⟨"select", [], a⟩
+        | _ => none) <|> kids
+    | _ => kids
+
+/-- `e` after at most `n` of the steps of `relaxStep`: it has the values that `e` has, but it may have
+some where `e` gets stuck on a value that it doesn't read. -/
+def relax (cs : List Constructor) (ss : List ADTSort) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e => match relaxStep cs 1000 e with
+    | some s => match Inox.Simplified.stepsApply cs ss [] [s] e with
+      | some e' => relax cs ss n e'
+      | none => e
+    | none => e
+
+theorem relax_refines {O : Oracle} (hO : O.Sound) (R : InputRead) :
+    ∀ (n : Nat) (e : Expr), Inox.Closures.RefinesT O R.program [] e (relax R.ctors R.sorts n e)
+  | 0, _ => Inox.Closures.refinesT_refl
+  | n + 1, e => by
+    unfold relax
+    split
+    · split
+      · next e' h =>
+        exact Inox.Closures.refinesT_trans hO
+          (Inox.Closures.refinesT_of (S := false) hO (Inox.Closures.refinesX_of
+            (Inox.Simplified.stepsApply_refines (P := R.program) hO ⟨_, _, _, _, rfl⟩ [] _ e e' h))) (relax_refines hO R n e')
+      · exact Inox.Closures.refinesT_refl
+    · exact Inox.Closures.refinesT_refl
+
+/-- The constraints after their simplifications (`final`), and, under partial functions, each of
+them without its lets and its selections of constructions (`relax`) too, where the lowering of a
+constraint keeps the values that may get stuck though only its truth matters. -/
+def InputRead.finals (R : InputRead) : List Expr :=
+  R.final ++ if R.total then [] else R.final.filterMap fun q =>
+    (relaxStep R.ctors 1000 q).map fun _ => relax R.ctors R.sorts 100 q
+
+/-- The constraints of `finals` hold where those of `final` do. -/
+theorem finals_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env}
+    (h : ∀ e ∈ R.final, ∃ m, ftruth noGraph O R.program m env e = .Ok true) :
+    ∀ e ∈ R.finals, ∃ m, ftruth noGraph O R.program m env e = .Ok true := by
+  intro e he
+  rcases List.mem_append.mp he with he | he
+  · exact h e he
+  split at he
+  · cases he
+  obtain ⟨q, hq, he⟩ := List.mem_filterMap.mp he
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp he
+  obtain ⟨m, hm⟩ := h q hq
+  exact relax_refines hO R 100 q m env true (by simp) hm
+
 /-- What the constraint `q` is after the steps of its simplification that hold, each where those
 before it that hold have been taken, without the facts of the variables. -/
 def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=

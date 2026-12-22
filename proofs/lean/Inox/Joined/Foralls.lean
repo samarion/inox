@@ -5483,7 +5483,7 @@ def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr →
 /-- A constraint of the input entails the expression `q'` of the query (`holdsCheck`). -/
 def holdOf (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
-  R.final.any fun q => holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R)
+  R.finals.any fun q => holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R)
     (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q')
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
@@ -5500,15 +5500,31 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let W := L.wkeys R
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   lowerOk R L (lowM R r L) q' || litOk L W Γt Qt q' ||
-    (R.final.any fun q =>
+    (R.finals.any fun q =>
       holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
       S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
     plowOk R r L q' ||
     witDefOk L W Γt Qt (holdOf R r L) q' ||
-    let ok := fun b => lowerOkW R r L (lowM R r L) b || (R.final.any fun q =>
+    let ok := fun b => lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
       holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q
         (lamSub L b)) || plowOk R r L b
     (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q')
+
+/-- Whether a table of the link `L` names the function `g`: the graph of the link model
+(`appGraph`) answers the calls of no other function. -/
+def Link.answers (L : Link) (g : Id) : Bool :=
+  L.ψ.any (·.2 == g) || L.ψr.any (·.2 == g) || L.υ.any (·.2 == g) ||
+    L.mg.any (fun m => m.h == g || m.c == g) || L.cs.any (·.1 == g) || L.fps.any (·.1 == g) ||
+    (L.gt ++ L.wa).any (·.1 == g) || (L.lm ++ L.lc ++ L.lf).any (·.1 == g) ||
+    L.tysAll.any (·.1 == g) || L.gf.any (·.2 == g)
+
+/-- The body `b` of the function `s` of the query that no equation defines can't get stuck, as `s`
+is marked: it is a function that the link lowers from the input, whose result has no checks. -/
+def safeFree (r : TermSteps) (L : Link) (s : Sig) (b : Expr) : Bool :=
+  !s.app && !s.fail && !L.answers s.name && (splitRefs b).1.isEmpty &&
+    (kind (dataOf r) s.ret).isSome &&
+    infer (dataOf r) (sigsR r) s.params (splitRefs b).2 == kind (dataOf r) s.ret &&
+    safeB (dataOf r) (sigsR r) s.params (splitRefs b).2
 
 /-- The input is lowered to the program and the query that Logos reads from the certificate:
 the equations define every function that the query calls, each expression of the query is
@@ -5524,7 +5540,8 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
   let W := L.wkeys R
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   dataLinkCheck R L (linkProgram R r L) M &&
-  ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => if s.fail then failSigOk r L s else
+  ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (!s.safe || safeFree r L s b) &&
+    if s.fail then failSigOk r L s else
     if s.app then appSigOk r L s else
     (S.apps s.name).isSome ||
     L.υ.any (·.2 == s.name) || L.mg.any (fun m => m.h == s.name || m.c == s.name) ||

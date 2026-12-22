@@ -10459,7 +10459,7 @@ theorem progTy_of_source {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   exact progTy_of_checkR (O := O) (L.refinements R) (dataOk_of_check hsrc.1.1.1.1) hFo
-    hsrc.1.1.1.2 hsrc.1.1.2 hG hU (freeSigs_prop r) (freeSigs_safe r)
+    hsrc.1.1.1.2 hsrc.1.1.2 hG hU (freeSigs_prop r)
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of
@@ -11485,7 +11485,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
       exact hmg (List.any_eq_true.mpr ⟨m, hm, by rcases he with he | he <;> simp [he]⟩)
     · exact hcs (List.any_eq_true.mpr ⟨c, hc, by simp [he]⟩)
     · exact hfps (List.any_eq_true.mpr ⟨q', hq', by simp [hqe']⟩)
-  · have h := hfree p hp
+  · have h := (Bool.and_eq_true_iff.mp (hfree p hp)).2
     simp only [hpA, hpF, Bool.false_eq_true, ↓reduceIte, ha, hu, hmg, hcs, hfps, hlf, Bool.false_or,
       Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1
@@ -12310,14 +12310,6 @@ def LinkModelWith (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (X : 
       (Inox.Extend.extend r.base r.fresh) r.facts) ∧
   SolutionQ G O (linkProgram R r L0) (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
     (queryOf r.tuples (appIds r) r.query) vs
-
-/-- Whether a table of the link `L` names the function `g`: the graph of the link model
-(`appGraph`) answers the calls of no other function. -/
-def Link.answers (L : Link) (g : Id) : Bool :=
-  L.ψ.any (·.2 == g) || L.ψr.any (·.2 == g) || L.υ.any (·.2 == g) ||
-    L.mg.any (fun m => m.h == g || m.c == g) || L.cs.any (·.1 == g) || L.fps.any (·.1 == g) ||
-    (L.gt ++ L.wa).any (·.1 == g) || (L.lm ++ L.lc ++ L.lf).any (·.1 == g) ||
-    L.tysAll.any (·.1 == g) || L.gf.any (·.2 == g)
 
 theorem Link.answers_of {L : Link} {g : Id}
     (h : (∃ x, (x, g) ∈ L.ψ) ∨ (∃ x, (x, g) ∈ L.ψr) ∨ (∃ f, (f, g) ∈ L.υ) ∨
@@ -13357,6 +13349,23 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
                 exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨(g', p),
                   List.mem_append_left _ (List.mem_append_left _
                     (Inox.Lowered.mem_of_lookup hl)), rfl⟩)))))))
+  -- the graph answers only the functions that the tables of the link name
+  have hAnsL : ∀ g, L.answers g = false →
+      appGraph cd O R L (codesT O R.program cd) (dataOf r) g = none := by
+    intro g hg
+    rcases hgn : appGraph cd O R L (codesT O R.program cd) (dataOf r) g with _ | _
+    · rfl
+    exfalso
+    have hT : L.answers g = true := by
+      by_cases hgf : ∃ p ∈ L.gf, p.2 = g
+      · obtain ⟨p, hp, he⟩ := hgf
+        exact Link.answers_of_gf hp he
+      · exact Link.answers_of (hGsome g (by rw [hgn]; simp) fun p hp he => hgf ⟨p, hp, he⟩)
+    rw [hg] at hT
+    cases hT
+  have hAnsN : ∀ g, L0.answers g = false →
+      appGraph cd O R L (codesT O R.program cd) (dataOf r) g = none := by
+    rcases hLL with rfl | rfl <;> exact hAnsL
   -- the typing symbols of the link
   have htysA : ∀ t ∈ L.tysAll, tysCheck R r L t = true := by
     have h := htyp
@@ -14411,6 +14420,25 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       unfold resultRefsOf
       rw [hLrr]
       exact rrOk_link hCC.1 hO hTW hit hυ hwac hψ hC.ctorInj
+    -- the functions that are marked so have bodies that can't get stuck
+    have hSafe : ∀ p ∈ (freeSigs r).zip (freeBodies R r L0), p.1.safe = true →
+        p.1.app = false ∧ p.1.fail = false ∧
+          appGraph cd O R L (codesT O R.program cd) (dataOf r) p.1.name = none ∧
+          (splitRefs p.2).1 = [] ∧
+          HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret ∧
+          safeB (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 = true := by
+      intro p hp hs
+      have h := (Bool.and_eq_true_iff.mp (hfree p hp)).1
+      simp only [hs, Bool.not_true, Bool.false_or, safeFree, Bool.and_eq_true, Bool.not_eq_true',
+        List.isEmpty_iff, beq_iff_eq] at h
+      obtain ⟨⟨⟨⟨⟨⟨hA, hFl⟩, hAn⟩, hr⟩, hk⟩, hi⟩, hsb⟩ := h
+      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
+      have hsrc' := hsrc
+      simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+      refine ⟨hA, hFl, hAnsL _ hAn, hr, ?_, hsb⟩
+      rw [kind_spec hk]
+      exact infer_sound (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1) _ _ _ k
+        (hi.trans hk)
     have hsrc' := hsrc
     simp only [sourceCheck, Bool.and_eq_true] at hsrc'
     have hfo := hfnT
@@ -14423,7 +14451,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hF := foData_of_check hsrc'.1.1.1.1
       obtain ⟨b, hp⟩ := exists_zip_left hbodies.1.symm hs
       have h : appSigOk r L s = true := by
-        have h0 := hfree _ hp
+        have h0 := (Bool.and_eq_true_iff.mp (hfree _ hp)).2
         cases hsF : s.fail
         · simpa [hsF, hsA] using h0
         · simp [hsF, failSigOk, hsA] at h0
@@ -14743,7 +14771,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hD := dataOk_of_check hsrc'.1.1.1.1
       have hF := foData_of_check hsrc'.1.1.1.1
       obtain ⟨b, hp⟩ := exists_zip_left hbodies.1.symm hs
-      have h : failSigOk r L s = true := by simpa [hsF] using hfree _ hp
+      have h : failSigOk r L s = true := by
+        simpa [hsF] using (Bool.and_eq_true_iff.mp (hfree _ hp)).2
       simp only [failSigOk, Bool.and_eq_true, Bool.not_eq_true',
         List.any_eq_false, beq_iff_eq] at h
       obtain ⟨⟨⟨⟨⟨⟨⟨⟨hret, hsA⟩, hnψ⟩, hnψr⟩, hnυ⟩, hnmg⟩, hncs⟩, hnfp⟩, hSD, hps⟩ := h
@@ -14901,7 +14930,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         simp only [queryVal, hpre, hAWnone c hnw, hnw, hΓ, hlk, Link.lcCode, List.map_map]; rfl
     refine ⟨bs', hbs', hEnv, hl', hvs', hvsT', hRa, ?_,
       freeOk_of_bodiesApp _ (dataOk_of_check hsrc'.1.1.1.1) (foData_of_check hsrc'.1.1.1.1)
-        hsrc'.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.1.2.1), hRr, (fun env => by
+        hsrc'.1.1.1.2 hbodies hDisp hFailS (freeSigs_ord hfo.1.2.1) hSafe, hRr, (fun env => by
         have hty0 : L0.guardSyms = L.guardSyms := by rcases hLL with rfl | rfl <;> rfl
         rw [hty0]
         exact guardsOk_link hO hTW hTQ (dataOk_of_check hsrc'.1.1.1.1) hlinkL hLrefs hLp0 hFb0 hRCw hIL env),
@@ -15547,17 +15576,15 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _ hE f (Int.self_le_toNat f) _ hv
           exact ⟨h1, v', h2, max f B', h3⟩) hE hΔ hk hv
     have hDecl : DeclV O R.program R.declTys bs := declV_input hO hTW hSolIn hbs
-    have hHoldF : ∀ q', (R.final.any fun q => holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L)
+    have hFins := finals_hold hO hFin
+    have hHoldF : ∀ q', (R.finals.any fun q => holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L)
         (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs then L.sortPairs else []) (L.ctx R)
         (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q')) = true →
         ∃ N : Int, ∀ m, N ≤ m → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
           (linkProgram R r L0) m (Env.Env [] bs') q' = .Ok (.BoolV true) := by
       intro q' hq'
       obtain ⟨q, hqf, hqq⟩ := List.any_eq_true.mp hq'
-      obtain ⟨q0, hq0, hfq⟩ := List.mem_map.mp hqf
-      obtain ⟨n, hn0⟩ := hsol q0 hq0
-      obtain ⟨n', hn⟩ := finalOf_refines hO hTW R q0 _ _ _ (hfacts' n) hn0
-      rw [hfq] at hn
+      obtain ⟨n', hn⟩ := hFins q hqf
       have hqN := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left n' 0) q _).ok hn
       obtain ⟨B', hB'⟩ := holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLamC hInl
         hRef hMerge hBase (fun _ _ => rfl) hPS rfl (Pc := R.sorted) ⟨rfl, rfl⟩
@@ -15835,7 +15862,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · exact ⟨N, .inl ((hN N (le_refl _)).2 hfe)⟩
       · exact ⟨N, .inr ⟨rfl, (hN N (le_refl _)).1⟩⟩
     -- the assumptions of the typings hold, whatever is under them
-    have hOk : ∀ b, (lowerOkW R r L (lowM R r L) b || (R.final.any fun q => holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L)
+    have hOk : ∀ b, (lowerOkW R r L (lowM R r L) b || (R.finals.any fun q => holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L)
           (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs then L.sortPairs else []) (L.ctx R)
           (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L b)) || plowOk R r L b) = true →
         ∃ N : Int, ∀ m, N ≤ m → PHe (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
@@ -15946,10 +15973,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             Bool.not_false]⟩
       · exact absurd rfl (hnr _ _)
       · cases hlit
-    obtain ⟨q0, hq0, hfq⟩ := List.mem_map.mp hqf
-    obtain ⟨n, hn0⟩ := hsol q0 hq0
-    obtain ⟨n', hn⟩ := finalOf_refines hO hTW R q0 _ _ _ (hfacts' n) hn0
-    rw [hfq] at hn
+    obtain ⟨n', hn⟩ := hFins q hqf
     have hqN := (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left n' 0) q _).ok hn
     suffices hsub : ∃ B' : Int, ∀ f, B' ≤ f → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
         (linkProgram R r L0) f (Env.Env [] bs') (lamSub L q') = .Ok (.BoolV true) by
@@ -15988,20 +16012,6 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       exact ⟨_, hB'⟩
   obtain ⟨bs0, hbs0, hEnvI, hl0, hvs0, hvsT0, hRa0, hsol0, hFree, hRr, hGd, hTV0, hTr0, hTy0,
     hSim0, hLift0, hEnv0, hLV0, hLVF0⟩ := key fun _ => 0
-  -- the graph answers only the functions that the tables of the link name
-  have hAnsN : ∀ g, L0.answers g = false → appGraph cd O R L (codesT O R.program cd) (dataOf r) g = none := by
-    intro g hg
-    rcases hgn : appGraph cd O R L (codesT O R.program cd) (dataOf r) g with _ | _
-    · rfl
-    exfalso
-    have hT : L0.answers g = true := by
-      by_cases hgf : ∃ p ∈ L.gf, p.2 = g
-      · obtain ⟨p, hp, he⟩ := hgf
-        rcases hLL with rfl | rfl <;> exact Link.answers_of_gf hp he
-      · have hgf' : ∀ p ∈ L.gf, p.2 ≠ g := fun p hp he => hgf ⟨p, hp, he⟩
-        rcases hLL with rfl | rfl <;> exact Link.answers_of (hGsome g (by rw [hgn]; simp) hgf')
-    rw [hg] at hT
-    cases hT
   refine ⟨_, _, hGe, hFree, hRr, hGd, fun hne => ?_, List.Forall₂.imp (fun _ _ k hc =>
       hTQ.det hO (q := .has_type _ _ _ _) (k hc)) hvsT0,
     fun bs hb => by rw [hbs0] at hb; cases hb; exact hRa0,
@@ -16326,6 +16336,7 @@ theorem lp_interps (r : TermSteps) (L : Link) :
     linkProgram { R with interps := is } r L = linkProgram R r L := by
   unfold linkProgram; rw [refs_interps, fb_interps]
 theorem final_interps : InputRead.final { R with interps := is } = R.final := rfl
+theorem finals_interps : InputRead.finals { R with interps := is } = R.finals := rfl
 theorem typings_interps : typings { R with interps := is } = typings R := rfl
 theorem exs_interps : Link.exs { R with interps := is } = Link.exs R := rfl
 theorem falseQ_interps (S : LSig) (L : Link) (D : List Data) (Sq : List Sig)
@@ -16469,7 +16480,7 @@ theorem guardOk_interps (R : InputRead) (is : List Interpretation) (r : TermStep
     guardOk { R with interps := is } r L = guardOk R r L := by
   funext q'
   unfold guardOk
-  simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps,
+  simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps, finals_interps,
     typings_interps, exs_interps, typGuards_interps, typedAsm_interps]
   rfl
 
@@ -16482,7 +16493,7 @@ theorem plowR_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     plowR { R with interps := is } r L = plowR R r L := by
   funext q q'
   unfold plowR
-  simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps,
+  simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps, finals_interps,
     typings_interps, exs_interps, falseQ_interps, typGuards_interps, guardOkN_interps]
   rfl
 
@@ -16496,7 +16507,7 @@ theorem holdOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
     holdOf { R with interps := is } r L = holdOf R r L := by
   funext q
   unfold holdOf
-  simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps, typings_interps,
+  simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps, finals_interps, typings_interps,
     exs_interps, typGuards_interps]
   rfl
 
@@ -16504,7 +16515,7 @@ theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : Term
     (L : Link) : linkCheckAt { R with interps := is } r L = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
-    fb_interps, final_interps, typings_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
+    fb_interps, final_interps, finals_interps, typings_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps, typedAsmsOk_interps, strippedOk_interps,
     lowerOk_interps, lowerOkW_interps, plowOk_interps, lowM_interps, holdOf_interps]
   rfl
