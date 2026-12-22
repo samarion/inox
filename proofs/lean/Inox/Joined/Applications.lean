@@ -5527,17 +5527,15 @@ def XRel (O : Oracle) (R : InputRead) (L : Link) (k : LK) (v v' : Value) : Prop 
     Has (L.sig R).kinds (CodeTy O R L) k v ∧
     VK (L.sig R).cmap (codesT (linkCd O R.program)) k v v' (linkCT (linkCd O R.program) R L)
 
-/-- Values related by `XRel` are extensionally equal exactly when their values in the query are
-equal. -/
-theorem extX_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hEC : O.ExtCoherent) (hE : IsExt R.program) {L : Link} {Pq : Program}
-    (hC : Ctors R.program Pq (L.sig R)) : ExtX O R.program Pq (XRel O R L) := by
-  rintro k v w v' w' m ⟨U, hU, hx, tv, hv, rv⟩ ⟨U', hU', -, tw, hw, rw'⟩
-  rw [hU] at hU'
-  cases hU'
-  refine xk_ext hO hEC (E := (L.sig R).eqSorts) (fun s tps h => xDt_ok h) hC.ctorInj hC.noEq
-    (fun k hk => eq_kept (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.eqKinds.cl hC.eqSrc hC.noEq hk)
-    (fun g U v w v' w' hg tv tw rv rw' => ?_) _ k _ v w v' w' m (Nat.lt_succ_self _) hx tv tw hv hw rv rw'
+/-- Function values of a type of `xFn` are extensionally equal exactly when their codes are equal. -/
+theorem xFn_ext {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hEC : O.ExtCoherent) (hE : IsExt R.program) {L : Link} {g : Id} {U : Ty} {v w v' w' : Value}
+    (hg : xFn R L g U = true) (tv : TCV O R.program U v) (tw : TCV O R.program U w)
+    (rv : VK (L.sig R).cmap (codesT (linkCd O R.program)) (.code g) v v'
+      (linkCT (linkCd O R.program) R L))
+    (rw' : VK (L.sig R).cmap (codesT (linkCd O R.program)) (.code g) w w'
+      (linkCT (linkCd O R.program) R L)) :
+    ∃ i j : Int, v' = .IntV i ∧ w' = .IntV j ∧ (O.ext_equal R.program v w = true ↔ i = j) := by
   simp only [xFn, Bool.and_eq_true] at hg
   obtain ⟨⟨harr, hext⟩, hT⟩ := hg
   obtain rfl := Inox.Lowered.tyEq_eq _ _ _ hT
@@ -5546,6 +5544,93 @@ theorem extX_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
   obtain ⟨-, i, rfl⟩ := relK_code_closure h1
   obtain ⟨-, j, rfl⟩ := relK_code_closure h2
   exact ⟨i, j, rfl, rfl, relK_code_eq hO hTW hEC hE h1 h2⟩
+
+/-- Values related by `XRel` are extensionally equal exactly when their values in the query are
+equal. -/
+theorem extX_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hEC : O.ExtCoherent) (hE : IsExt R.program) {L : Link} {Pq : Program}
+    (hC : Ctors R.program Pq (L.sig R)) : ExtX O R.program Pq (XRel O R L) := by
+  rintro k v w v' w' m ⟨U, hU, hx, tv, hv, rv⟩ ⟨U', hU', -, tw, hw, rw'⟩
+  rw [hU] at hU'
+  cases hU'
+  exact xk_ext hO hEC (E := (L.sig R).eqSorts) (fun s tps h => xDt_ok h) hC.ctorInj hC.noEq
+    (fun k hk => eq_kept (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.eqKinds.cl hC.eqSrc hC.noEq hk)
+    (fun _ _ _ _ _ _ => xFn_ext hO hTW hEC hE) _ k _ v w v' w' m (Nat.lt_succ_self _) hx tv tw hv hw rv rw'
+
+/-- The query finds what values are lowered to in what sets of them are lowered to where they are
+extensionally equal to an element, and the inclusions of these sets alike. -/
+theorem extS_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hEC : O.ExtCoherent) (hE : IsExt R.program) {L : Link} {Pq : Program}
+    (hC : Ctors R.program Pq (L.sig R)) :
+    ExtS O R.program Pq (RelO O R.program (kindTy R L) (XRel O R L)) := by
+  have hEq : ∀ k, eqLK (L.sig R).eqSorts (L.sig R).eqSorts k = true → ∀ {m : Int}
+      {a a' b b' : Value} {r : Bool}, VH (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
+        (codesT (linkCd O R.program)) k a a' (linkCT (linkCd O R.program) R L) →
+      VH (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap (codesT (linkCd O R.program)) k b b'
+        (linkCT (linkCd O R.program) R L) → O.value_eq R.program m a b = .Ok r →
+      O.value_eq Pq m a' b' = .Ok r := fun k hk =>
+    eq_kept (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.eqKinds.cl hC.eqSrc hC.noEq hk
+  -- a set of an operand, its elements, and what they are lowered to
+  have hset : ∀ {k : LK} {A : Ty} {xs : List Value} {s' : Value},
+      RelO O R.program (kindTy R L) (XRel O R L) (.mset none k) (.SetV A xs) s' →
+      ∃ U A' xs', xTy R L k = some U ∧ s' = .SetV A' xs' ∧
+        xOk R L (.mset none k) (.SetType (erase U)) = true ∧
+        (∀ x ∈ xs, TCV O R.program (erase U) x ∧ Has (L.sig R).kinds (CodeTy O R L) k x) ∧
+        Pm (fun x x' => VK (L.sig R).cmap (codesT (linkCd O R.program)) k x x'
+          (linkCT (linkCd O R.program) R L)) xs xs' := by
+    intro k A xs s' h
+    obtain ⟨U0, hU, hx, tv, hv, rv⟩ := relO_x h rfl
+    simp only [xTy, xTyOf, Option.map_eq_some_iff] at hU
+    obtain ⟨U, hU, rfl⟩ := hU
+    simp only [erase] at hx tv
+    obtain ⟨_, _, he, tx, -⟩ := tcv_set tv
+    cases he
+    cases s' <;> simp only [VK] at rv
+    cases hv with
+    | mset hv _ _ => exact ⟨U, _, _, hU, rfl, hx, fun x hm => ⟨tx x hm, hv x hm⟩, rv⟩
+  have hel : ∀ {k : LK} {U : Ty} {v w v' w' : Value} {m : Int},
+      xOk R L (.mset none k) (.SetType (erase U)) = true →
+      TCV O R.program (erase U) v → TCV O R.program (erase U) w →
+      Has (L.sig R).kinds (CodeTy O R L) k v → Has (L.sig R).kinds (CodeTy O R L) k w →
+      VK (L.sig R).cmap (codesT (linkCd O R.program)) k v v' (linkCT (linkCd O R.program) R L) →
+      VK (L.sig R).cmap (codesT (linkCd O R.program)) k w w' (linkCT (linkCd O R.program) R L) →
+      O.value_eq Pq m w' v' = .Ok (O.ext_equal R.program v w) := fun hx tv tw hv hw rv rw' =>
+    (xk_ext_elem hO hEC (fun s tps h => xDt_ok h) hC.ctorInj hC.noEq hEq
+      (fun g U v w v' w' => xFn_ext hO hTW hEC hE) hx tv tw hv hw rv rw').2.1
+  constructor
+  · intro k v v' A ys s' m hv hs
+    obtain ⟨U, A', ys', hU, rfl, hx, hys, hy⟩ := hset hs
+    refine ⟨A', ys', rfl, contains_ext hO hy fun y hym y' ry => ?_⟩
+    obtain ⟨ty, hy'⟩ := hys y hym
+    rcases hv with ⟨hk, hv⟩ | ⟨hk, U', hU', -, tv, hv, rv⟩
+    · -- a function value, by the codes of its type
+      cases k <;> simp only [fnKind, Bool.false_eq_true] at hk
+      case fn => simp [xOk, xk, eqLK, clK] at hx
+      case code g =>
+        have hcl : has_closure y = true := by
+          obtain ⟨_, _, _, _, _, rfl, -⟩ := vk_code_clo ry; rfl
+        have hg : xFn R L g (erase U) = true := by
+          simp only [xOk, xk, Bool.or_eq_true, Bool.and_eq_true] at hx
+          refine hx.resolve_right fun h => ?_
+          have := fo_no_closure (cs := R.ctors) (ss := R.sorts) h.2 (tr_valTy (tcv_tr ty))
+          rw [this] at hcl; cases hcl
+        simp only [xFn, Bool.and_eq_true] at hg
+        obtain ⟨⟨harr, hext⟩, hT⟩ := hg
+        have hT := Inox.Lowered.tyEq_eq _ _ _ hT
+        have h2 := relK_of_vk hO hTW hEC hext ⟨harr, hT ▸ ty⟩ ry
+        obtain ⟨-, i, rfl⟩ := relK_code_closure hv
+        obtain ⟨-, j, rfl⟩ := relK_code_closure h2
+        have := relK_code_eq hO hTW hEC hE hv h2
+        rw [hO.value_eq]
+        cases he : O.ext_equal R.program v y <;> simp_all [eq_comm]
+    · rw [hU] at hU'; cases hU'
+      exact hel hx tv ty hv hy' rv ry
+  · intro k A xs s' B ys t' m h1 h2
+    obtain ⟨U, A', xs', hU, rfl, hx, hxs, hx'⟩ := hset h1
+    obtain ⟨U', B', ys', hU', rfl, -, hys, hy'⟩ := hset h2
+    rw [hU] at hU'; cases hU'
+    exact ⟨A', xs', B', ys', rfl, rfl, subset_ext hO hx' hy' fun x hxm y hym x' y' rx ry =>
+      hel hx (hxs x hxm).1 (hys y hym).1 (hxs x hxm).2 (hys y hym).2 rx ry⟩
 
 /-- The value of an expression of `opTyped` is of the type, and its closures are type checked. -/
 theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -14192,7 +14277,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩)
           (hTk _) hLowG (hσX true (bs' ++ gb) hga hlG) (fun Γ Δ vars a a' k f v h0 hE hΔ h hv =>
             hOpX true (bs' ++ gb) hga hlG Γ Δ vars a a' k f v h0 hE hΔ h hv)
-          (extX_link hO hTW hEC hE hC) rfl 1000 _ _ bs _ e' (max f0 0)
+          (extX_link hO hTW hEC hE hC) (extS_link hO hTW hEC hE hC) rfl 1000 _ _ bs _ e' (max f0 0)
           (le_max_right _ _) hEnvG hDecl hq hh (fun p hp => hWG _ he0 p (by
             cases e <;> first | simpa [witsC] using hp | simp [wits] at hp)) (by
             have := keysIn_linkG (cd := cd) hwkN hgkF _ he0
@@ -14233,12 +14318,15 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             exact ⟨max (max (max f0 0) B') 1, fun m hm' => nf_of_false
               (hσ _ _ _ (le_trans (le_max_right _ _) hm')
                 (hm m (le_trans (le_max_left _ _) hm')))⟩
-          · exact hHF e e' hq hh) hO (fun _ _ _ hv => relO_code_closure hv)
-        (fun _ _ _ _ _ _ _ _ hfk hv hw => by
+          · exact hHF e e' hq hh) hO
+        (fun _ k a a' v v' A xs s' m hfk hv hs => by
           have hfx := hfk.elim id id
           simp only [fkX, Bool.and_eq_true] at hfx
-          exact relK_code_eq hO hTW hEC (by simp [IsExt, hfx.1]) (relO_fn hv rfl)
-            (relO_fn hw rfl))
+          exact (extS_link hO hTW hEC (by simp [IsExt, hfx.1]) hC).mem _ _ _ _ _ _ _ hv hs)
+        (fun _ k a a' A xs s' B ys t' m hfk h1 h2 => by
+          have hfx := hfk.elim id id
+          simp only [fkX, Bool.and_eq_true] at hfx
+          exact (extS_link hO hTW hEC (by simp [IsExt, hfx.1]) hC).sub _ _ _ _ _ _ _ _ h1 h2)
         Inox.FLocal.asmC_local
         (fun g' hg => by
           -- a guard that a typing or a final constraint entails

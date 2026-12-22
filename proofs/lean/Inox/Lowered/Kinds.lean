@@ -2667,6 +2667,19 @@ def eqLKs (E F : Id → Bool) : List LK → Bool
   | k :: ks => eqLK E F k && eqLKs E F ks
 end
 
+mutual
+theorem clK_eqLK {E F : Id → Bool} : ∀ {k : LK}, clK E F k = true → eqLK E F k = true
+  | .tuple ks, h => clKs_eqLKs (ks := ks) h
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
+  | .sbv _, _ | .fp _ _, _ | .rm, _ | .code _, _ => rfl
+  | .data _, h | .mset _ _, h | .mmap _ _ _ _, h => h
+  | .prim, h | .any, h | .fn _ _, h | .tupd _ _, h => by simp [clK] at h
+theorem clKs_eqLKs {E F : Id → Bool} : ∀ {ks : List LK}, clKs E F ks = true → eqLKs E F ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [clKs, eqLKs, Bool.and_eq_true] at h ⊢; exact ⟨clK_eqLK h.1, clKs_eqLKs h.2⟩
+end
+
 /-- The set `e` is built of elements that `chk` relates to those that `e'` is built of, and
 each of those of `e'` is one of these: for elements of a kind whose equality is kept, at the kind
 `k` of sets, whose stored type is that of `e`. -/

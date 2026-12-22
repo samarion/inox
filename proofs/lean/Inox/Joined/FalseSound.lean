@@ -43,6 +43,15 @@ def ExtX (O : Oracle) (P Pq : Program) (X : LK → Value → Value → Prop) : P
   ∀ k v w v' w' (m : Int), X k v v' → X k w w' →
     O.value_eq Pq m v' w' = .Ok (O.ext_equal P v w)
 
+/-- The query finds what values are lowered to in what sets of them are lowered to where they are
+extensionally equal to an element, and the inclusions of these sets alike. -/
+structure ExtS (O : Oracle) (P Pq : Program) (Rel : LK → Value → Value → Prop) : Prop where
+  mem : ∀ k v v' A xs s' m, Rel k v v' → Rel (.mset none k) (.SetV A xs) s' →
+    ∃ A' xs', s' = .SetV A' xs' ∧ O.set_contains Pq m xs' v' = .Ok (ext_member O P xs v)
+  sub : ∀ k A xs s' B ys t' m, Rel (.mset none k) (.SetV A xs) s' →
+    Rel (.mset none k) (.SetV B ys) t' → ∃ A' xs' B' ys', s' = .SetV A' xs' ∧ t' = .SetV B' ys' ∧
+      O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys)
+
 /-- `hEqP` of `plow_sound` for the operands of `fkR`. -/
 theorem extP_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     (hEC : O.ExtCoherent) (hE : IsExt P) {X : LK → Value → Value → Prop} (hX : ExtX O P Pq X)
@@ -116,12 +125,6 @@ theorem extN_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
       cases h
     simp only [hne, decide_false] at this
     exact ⟨.bool this, fun _ _ => this⟩
-
-/-- `hCode` of `plow_sound`. -/
-theorem relO_code_closure {Tk : LK → Ty} {X : LK → Value → Value → Prop} {g : Id} {v v' : Value}
-    (hv : RelO O P Tk X (.code g) v v') :
-    (∃ ps b e, v = .ClosureV ps b e) ∧ ∃ j : Int, v' = .IntV j :=
-  relK_code_closure (relO_fn hv rfl)
 
 end Kinds
 
@@ -393,10 +396,10 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
     fkE S R L true D Sq Γq Γ Δ a a' k = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
     ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v')
-  (hX : ExtX O Ps Pq X)
+  (hX : ExtX O Ps Pq X) (hXS : ExtS O Ps Pq (RelO O Ps (kindTy R L) X))
   -- the declared types are those of the input
   (hP : R.program = Ps)
-include hP hO hEC hTW hE hCg hDK hTk hLow hσ hOp hX
+include hP hO hEC hTW hE hCg hDK hTk hLow hσ hOp hX hXS
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
@@ -527,8 +530,8 @@ theorem falseQ_sound :
         (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
           extN_kind hO hTW hEC hE hX (fkR_kind hf) (fkR_kind hf') hc hv hw h ha hb)
         (fun _ _ h => by cases h) (fun _ _ hE => by subst hE; exact hHF) hO
-        (fun _ _ _ hv => relO_code_closure hv)
-        (fun _ _ _ _ _ _ _ _ _ hv hw => relK_code_eq hO hTW hEC hE (relO_fn hv rfl) (relO_fn hw rfl))
+        (fun _ _ _ _ _ _ _ _ _ _ _ hv hs => hXS.mem _ _ _ _ _ _ _ hv hs)
+        (fun _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 => hXS.sub _ _ _ _ _ _ _ _ h1 h2)
         Inox.FLocal.asmC_local (fun _ h => by cases h)
         (fun _ _ _ _ _ _ _ h _ => by simp [PCtx.plain] at h) 1000 _ _ rfl).2.1 e b' h he
 

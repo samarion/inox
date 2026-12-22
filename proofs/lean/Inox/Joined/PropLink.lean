@@ -67,67 +67,35 @@ def extLowN (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr →
     Fk a a' k && Fk b b' k' && extCompat k k'
   | _, _ => false
 
-/-- The dispatcher of the code kind of elements of a set expression lowered from `s` to `s'`. -/
-def extSetCodeOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Option Id
-  | .FiniteSet (e :: _) _, .FiniteSet (e' :: _) _ => match fnKindOf S Γ e e' with
-    | some (.code g) => some g
+/-- The kind of the elements of a set expression that is lowered from `s` to `s'`: that of its first
+element of a kind that `fnKindOf` tells, or that of the elements of the kind of a set that is no
+construction, such as a variable. -/
+def extElKind (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Option LK
+  | .FiniteSet (e :: _) _, .FiniteSet (e' :: _) _ => fnKindOf S Γ e e'
+  | .SetAdd (.FiniteSet [] _) e, .FiniteSet [e'] _ => fnKindOf S Γ e e'
+  | .FiniteSet [e] _, .SetAdd (.FiniteSet [] _) e' => fnKindOf S Γ e e'
+  | .SetAdd s e, .SetAdd s' e' => fnKindOf S Γ e e' <|> extElKind S Γ s s'
+  | .SetUnion s1 s2, .SetUnion s1' s2' | .SetIntersection s1 s2, .SetIntersection s1' s2'
+  | .SetDifference s1 s2, .SetDifference s1' s2' | .IfExpr _ s1 s2, .IfExpr _ s1' s2' =>
+    extElKind S Γ s1 s1' <|> extElKind S Γ s2 s2'
+  | s, s' => match fnKindOf S Γ s s' with
+    | some (.mset _ e) => some e
     | _ => none
-  | .SetAdd (.FiniteSet [] _) e, .FiniteSet [e'] _ => match fnKindOf S Γ e e' with
-    | some (.code g) => some g
-    | _ => none
-  | .FiniteSet [e] _, .SetAdd (.FiniteSet [] _) e' => match fnKindOf S Γ e e' with
-    | some (.code g) => some g
-    | _ => none
-  | .SetAdd s e, .SetAdd s' e' => match fnKindOf S Γ e e' with
-    | some (.code g) => some g
-    | _ => extSetCodeOf S Γ s s'
-  | .SetUnion s1 s2, .SetUnion s1' s2' => extSetCodeOf S Γ s1 s1' <|> extSetCodeOf S Γ s2 s2'
-  | .SetIntersection s1 s2, .SetIntersection s1' s2' =>
-    extSetCodeOf S Γ s1 s1' <|> extSetCodeOf S Γ s2 s2'
-  | .SetDifference s1 s2, .SetDifference s1' s2' =>
-    extSetCodeOf S Γ s1 s1' <|> extSetCodeOf S Γ s2 s2'
-  | .IfExpr _ s1 s2, .IfExpr _ s1' s2' =>
-    extSetCodeOf S Γ s1 s1' <|> extSetCodeOf S Γ s2 s2'
-  | _, _ => none
 
-/-- Whether every expression in `es` is lowered to the corresponding expression in `es'` at the
-code kind `.code g`. -/
-def extSetListLow (Fk : Expr → Expr → LK → Bool) (g : Id) : List Expr → List Expr → Bool
-  | [], [] => true
-  | e :: es, e' :: es' => Fk e e' (.code g) && extSetListLow Fk g es es'
-  | _, _ => false
+/-- Whether the extensional membership of `a` in `s` is lowered to that of `a'` in `s'`: at the kind
+`k` of `a`, or of the elements of `s`, `a` is lowered to `a'`, and `s` to `s'` as a set of elements of
+this kind. -/
+def extMemLow (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool)
+    (a s a' s' : Expr) : Bool :=
+  let at_ (k : LK) := Fk a a' k && Fk s s' (.mset none k)
+  (fnKindOf S Γ a a').any at_ || (extElKind S Γ s s').any at_
 
-/-- Whether the set expression `s` of function values of the code kind `.code g` is lowered to
-the set expression `s'` of their integer codes. -/
-def extSetLow (H : Expr → Expr → Bool) (Fk : Expr → Expr → LK → Bool) (g : Id) :
-    Expr → Expr → Bool
-  | .FiniteSet es _, .FiniteSet es' _ => extSetListLow Fk g es es'
-  | .SetAdd (.FiniteSet [] _) e, .FiniteSet [e'] _ => Fk e e' (.code g)
-  | .FiniteSet [e] _, .SetAdd (.FiniteSet [] _) e' => Fk e e' (.code g)
-  | .SetAdd s e, .SetAdd s' e' => extSetLow H Fk g s s' && Fk e e' (.code g)
-  | .SetUnion s1 s2, .SetUnion s1' s2' => extSetLow H Fk g s1 s1' && extSetLow H Fk g s2 s2'
-  | .SetIntersection s1 s2, .SetIntersection s1' s2' =>
-    extSetLow H Fk g s1 s1' && extSetLow H Fk g s2 s2'
-  | .SetDifference s1 s2, .SetDifference s1' s2' =>
-    extSetLow H Fk g s1 s1' && extSetLow H Fk g s2 s2'
-  | .IfExpr c s1 s2, .IfExpr c' s1' s2' =>
-    H c c' && H (.Not c) (.Not c') && extSetLow H Fk g s1 s1' && extSetLow H Fk g s2 s2'
-  | _, _ => false
-
-/-- Whether the extensional membership `a ∈ s` is lowered to the membership `a' ∈ s'` of their
-integer codes at a common code kind. -/
-def extMemLow (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool)
-    (Fk : Expr → Expr → LK → Bool) (a s a' s' : Expr) : Bool :=
-  match fnKindOf S Γ a a' with
-  | some (.code g) => Fk a a' (.code g) && extSetLow H Fk g s s'
-  | _ => false
-
-/-- Whether the extensional inclusion `s1 ⊆ s2` is lowered to the inclusion `s1' ⊆ s2'` of sets
-of their integer codes at a common code kind. -/
-def extSubLow (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr → Bool)
-    (Fk : Expr → Expr → LK → Bool) (s1 s2 s1' s2' : Expr) : Bool :=
-  let g := (extSetCodeOf S Γ s1 s1' <|> extSetCodeOf S Γ s2 s2').getD ""
-  extSetLow H Fk g s1 s1' && extSetLow H Fk g s2 s2'
+/-- Whether the extensional inclusion of `s1` in `s2` is lowered to that of `s1'` in `s2'`: both are
+lowered as sets of elements of the kind of those of `s1`, or of `s2`. -/
+def extSubLow (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool)
+    (s1 s2 s1' s2' : Expr) : Bool :=
+  let at_ (k : LK) := Fk s1 s1' (.mset none k) && Fk s2 s2' (.mset none k)
+  (extElKind S Γ s1 s1').any at_ || (extElKind S Γ s2 s2').any at_
 
 /-- The expressions of the query that a proposition is lowered to whose values follow from the
 reading `QH` where they have no equality of function values: negations, conjunctions where they
@@ -224,8 +192,8 @@ def plowP {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Boo
     plowPs S X H HF Bl Gd FkP FkN n γ ps ps' && plowNs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast &&
       ps'.all (fun e => evalShape true e && evalShape false e) ||
       H γ (.PropOr ps) (.Implies (.BooleanLiteral true) (.Or ps'))
-  | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (H γ) (FkP γ) a s a' s'
-  | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (H γ) (FkP γ) s1 s2 s1' s2'
+  | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkP γ) a s a' s'
+  | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkP γ) s1 s2 s1' s2'
   | n + 1, γ, e, e' => H γ e e' ||
     wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ true e e'
 /-- `plowP` of each proposition. -/
@@ -254,8 +222,8 @@ def plowN {C : Type} (S : LSig) (X : PCtx C) (H HF : C → Expr → Expr → Boo
   -- a disjunction that doesn't hold, none of whose operands holds
   | n + 1, γ, .PropOr ps, .Or ps' => plowNs S X H HF Bl Gd FkP FkN n γ ps ps'
   | n + 1, γ, .PropOr ps, .Implies (.BooleanLiteral true) (.Or ps') => plowNs S X H HF Bl Gd FkP FkN n γ ps ps'
-  | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (H γ) (FkN γ) a s a' s'
-  | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (H γ) (FkN γ) s1 s2 s1' s2'
+  | _ + 1, γ, .ExtElementOfSet a s, .ElementOfSet a' s' => extMemLow S (X.Γ γ) (FkN γ) a s a' s'
+  | _ + 1, γ, .ExtSubsetOf s1 s2, .SubsetOf s1' s2' => extSubLow S (X.Γ γ) (FkN γ) s1 s2 s1' s2'
   | n + 1, γ, e, e' => HF γ e e' ||
     wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ false e e'
 /-- `plowN` of each proposition. -/
@@ -286,8 +254,8 @@ theorem plowP_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
       plowPs S X H HF Bl Gd FkP FkN n γ ps ps' = true ∧
       plowNs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true ∧
       ∀ e ∈ ps', evalShape true e = true ∧ evalShape false e = true) ∨
-    (∃ a s a' s', p = .ExtElementOfSet a s ∧ p' = .ElementOfSet a' s' ∧ extMemLow S (X.Γ γ) (H γ) (FkP γ) a s a' s' = true) ∨
-    (∃ s1 s2 s1' s2', p = .ExtSubsetOf s1 s2 ∧ p' = .SubsetOf s1' s2' ∧ extSubLow S (X.Γ γ) (H γ) (FkP γ) s1 s2 s1' s2' = true) ∨
+    (∃ a s a' s', p = .ExtElementOfSet a s ∧ p' = .ElementOfSet a' s' ∧ extMemLow S (X.Γ γ) (FkP γ) a s a' s' = true) ∨
+    (∃ s1 s2 s1' s2', p = .ExtSubsetOf s1 s2 ∧ p' = .SubsetOf s1' s2' ∧ extSubLow S (X.Γ γ) (FkP γ) s1 s2 s1' s2' = true) ∨
     H γ p p' = true ∨
     wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
       true p p' = true := by
@@ -341,8 +309,8 @@ theorem plowN_succ {S : LSig} {C : Type} {X : PCtx C} {γ : C} {H HF : C → Exp
       plowN S X H HF Bl Gd FkP FkN n γ (.PropNot l) l' = true ∧ plowN S X H HF Bl Gd FkP FkN n γ r r' = true) ∨
     (∃ ps ps', p = .PropOr ps ∧ (p' = .Or ps' ∨ p' = .Implies (.BooleanLiteral true) (.Or ps')) ∧
       plowNs S X H HF Bl Gd FkP FkN n γ ps ps' = true) ∨
-    (∃ a s a' s', p = .ExtElementOfSet a s ∧ p' = .ElementOfSet a' s' ∧ extMemLow S (X.Γ γ) (H γ) (FkN γ) a s a' s' = true) ∨
-    (∃ s1 s2 s1' s2', p = .ExtSubsetOf s1 s2 ∧ p' = .SubsetOf s1' s2' ∧ extSubLow S (X.Γ γ) (H γ) (FkN γ) s1 s2 s1' s2' = true) ∨
+    (∃ a s a' s', p = .ExtElementOfSet a s ∧ p' = .ElementOfSet a' s' ∧ extMemLow S (X.Γ γ) (FkN γ) a s a' s' = true) ∨
+    (∃ s1 s2 s1' s2', p = .ExtSubsetOf s1 s2 ∧ p' = .SubsetOf s1' s2' ∧ extSubLow S (X.Γ γ) (FkN γ) s1 s2 s1' s2' = true) ∨
     HF γ p p' = true ∨
     wrapLow (H γ) Gd (plowP S X H HF Bl Gd FkP FkN n) (plowN S X H HF Bl Gd FkP FkN n) (X.ext γ) γ
       false p p' = true := by
@@ -621,18 +589,6 @@ theorem ftruth_implies_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f
   · cases h
   · cases h
 
-/-- Inserting closures into a set list prepends them in reverse order without deduplicating. -/
-theorem set_insert_all_closures {O : Oracle} {P : Program} {f : Int} :
-    ∀ {xs vs : List Value}, (∀ v ∈ vs, has_closure v = true) →
-      set_insert_all O P f xs vs = .Ok (vs.reverse ++ xs)
-  | xs, [], _ => by simp [set_insert_all]
-  | xs, v :: vs, hvs => by
-    have hv : has_closure v = true := hvs v List.mem_cons_self
-    have ih : set_insert_all O P f (v :: xs) vs = .Ok (vs.reverse ++ v :: xs) :=
-      set_insert_all_closures fun w hw => hvs w (List.mem_cons_of_mem _ hw)
-    simp only [set_insert_all, set_insert, hv, dite_true, ih, List.reverse_cons, List.append_assoc,
-      List.cons_append, List.nil_append]
-
 /-- Whether an integer value is contained in a list of integer values. -/
 theorem set_contains_ints {O : Oracle} (hO : O.Sound) {Q : Program} {m : Int} :
     ∀ (is : List Int) (i : Int),
@@ -815,570 +771,50 @@ theorem feval_setA_empty {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel 
   unfold set_insert_all
   rfl
 
-/-- Bidirectional element-wise relation between source closure elements and lowered integer codes. -/
-def SetRel (Rel : LK → Value → Value → Prop) (g : Id) (xs : List Value) (is : List Int) : Prop :=
-  (∀ v ∈ xs, ∃ i ∈ is, Rel (.code g) v (.IntV i)) ∧
-  (∀ i ∈ is, ∃ v ∈ xs, Rel (.code g) v (.IntV i))
-
-theorem extSetListLow_sound {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool} {g : Id}
-    (hL : ∀ e e', Fk e e' (.code g) = true → ∀ v, fevalA A noGraph O P f env e = .Ok v →
-      ∃ v', Rel (.code g) v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
-    (hCode : ∀ v v', Rel (.code g) v v' → has_closure v = true ∧ ∃ i : Int, v' = .IntV i) :
-    ∀ {es es' : List Expr} {vs : List Value},
-      extSetListLow Fk g es es' = true → feval_listA A noGraph O P f env es = .Ok vs →
-      ∃ is : List Int, SetRel Rel g vs is ∧ (∀ v ∈ vs, has_closure v = true) ∧
-        (vs ≠ [] → ∃ a a', Fk a a' (.code g) = true) ∧
-        ∃ N, ∀ m, N ≤ m → feval_list G O Pq m env' es' = .Ok (is.map Value.IntV)
-  | [], es', vs, h, hv => by
-    cases es' with
-    | nil =>
-      unfold feval_listA at hv
-      cases hv
-      exact ⟨[], ⟨fun _ h => False.elim (List.not_mem_nil h),
-        fun _ h => False.elim (List.not_mem_nil h)⟩,
-        fun _ h => False.elim (List.not_mem_nil h),
-        fun h => absurd rfl h, 0, fun _ _ => by unfold feval_listA; rfl⟩
-    | cons _ _ => simp [extSetListLow] at h
-  | e :: es, es', vs, h, hv => by
-    cases es' with
-    | nil => simp [extSetListLow] at h
-    | cons e' es' =>
-      simp only [extSetListLow, Bool.and_eq_true] at h
-      obtain ⟨hfk, hrest⟩ := h
-      unfold feval_listA at hv
-      split at hv
-      · next v hve =>
-        split at hv
-        · next vs' hvs =>
-          cases hv
-          obtain ⟨v', hr, N1, h1⟩ := hL e e' hfk v hve
-          obtain ⟨hc, i, rfl⟩ := hCode v v' hr
-          obtain ⟨is, hsr, hcs, _, N2, h2⟩ := extSetListLow_sound hL hCode hrest hvs
-          refine ⟨i :: is, ⟨fun w hw => ?_, fun j hj => ?_⟩, fun w hw => ?_, fun _ => ⟨e, e', hfk⟩,
-            max N1 N2, fun m hm => ?_⟩
-          · rcases List.mem_cons.mp hw with rfl | hw
-            · exact ⟨i, List.mem_cons_self, hr⟩
-            · obtain ⟨j, hj, hr'⟩ := hsr.1 w hw
-              exact ⟨j, List.mem_cons_of_mem _ hj, hr'⟩
-          · rcases List.mem_cons.mp hj with rfl | hj
-            · exact ⟨v, List.mem_cons_self, hr⟩
-            · obtain ⟨w, hw, hr'⟩ := hsr.2 j hj
-              exact ⟨w, List.mem_cons_of_mem _ hw, hr'⟩
-          · rcases List.mem_cons.mp hw with rfl | hw
-            · exact hc
-            · exact hcs w hw
-          · unfold feval_listA
-            rw [h1 m (le_trans (le_max_left _ _) hm), h2 m (le_trans (le_max_right _ _) hm)]
-            rfl
-        · cases hv
-        · cases hv
-      · cases hv
-      · cases hv
-
-theorem feval_boolA_eq {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {e : Expr} {b : Bool} (h : feval_boolA A G O P fuel env e = .Ok b) :
-    fevalA A G O P fuel env e = .Ok (.BoolV b) := by
-  rw [feval_boolA] at h
-  split at h
-  · next v hv =>
-    split at h
-    · cases h; exact hv
-    · cases h
-  · cases h
-  · cases h
-
-theorem feval_not_true_inv {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : Env} {a : Expr}
-    (h : feval G O P m env (.Not a) = .Ok (.BoolV true)) :
-    feval G O P m env a = .Ok (.BoolV false) := by
-  rw [fevalA] at h
-  split at h
-  · next b hb =>
-    cases b
-    · exact feval_boolA_eq hb
-    · simp at h
-  · cases h
-  · cases h
-
-/-- Filtering a list against the empty set keeps nothing when `keep = true` and keeps every
-element when `keep = false`. -/
-theorem set_filter_nil_right {O : Oracle} (hO : O.Sound) {P : Program} {f : Int} {keep : Bool} :
-    ∀ (xs : List Value), set_filter O P f xs [] keep = .Ok (if keep then [] else xs)
-  | [] => by cases keep <;> simp [set_filter]
-  | x :: xs => by
-    rw [set_filter, hO.set_contains, set_filter_nil_right hO xs]
-    cases keep <;> simp
-
-/-- Filtering against a non-empty list of closures gets stuck because `value_eq` is stuck on
-closures; hence a successful `set_filter` implies either the left or the right set is empty. -/
-theorem set_filter_closures_empty {O : Oracle} (hO : O.Sound) {P : Program} {f : Int}
-    {xs ys zs : List Value} {keep : Bool}
-    (hy : ∀ y ∈ ys, ∃ ps b e, y = .ClosureV ps b e)
-    (h : set_filter O P f xs ys keep = .Ok zs) :
-    (xs = [] ∧ zs = []) ∨ (ys = [] ∧ zs = if keep then [] else xs) := by
-  cases xs with
-  | nil =>
-    simp only [set_filter, Result.Ok.injEq] at h
-    exact .inl ⟨rfl, h.symm⟩
-  | cons x rest =>
-    cases ys with
-    | nil =>
-      rw [set_filter_nil_right hO (x :: rest)] at h
-      exact .inr ⟨rfl, (Result.Ok.inj h).symm⟩
-    | cons y yr =>
-      obtain ⟨ps, b, e, rfl⟩ := hy y List.mem_cons_self
-      rw [set_filter, hO.set_contains] at h
-      dsimp only at h
-      rw [hO.value_eq] at h
-      cases h
-
-theorem extSetLow_cases {H : Expr → Expr → Bool} {Fk : Expr → Expr → LK → Bool} {g : Id}
-    {s s' : Expr} (h : extSetLow H Fk g s s' = true) :
-    (∃ es b es' b', s = .FiniteSet es b ∧ s' = .FiniteSet es' b' ∧ extSetListLow Fk g es es' = true) ∨
-    (∃ b0 e e' b', s = .SetAdd (.FiniteSet [] b0) e ∧ s' = .FiniteSet [e'] b' ∧ Fk e e' (.code g) = true) ∨
-    (∃ e b0 b1 e', s = .FiniteSet [e] b0 ∧ s' = .SetAdd (.FiniteSet [] b1) e' ∧ Fk e e' (.code g) = true) ∨
-    (∃ s0 e s0' e', s = .SetAdd s0 e ∧ s' = .SetAdd s0' e' ∧ extSetLow H Fk g s0 s0' = true ∧ Fk e e' (.code g) = true) ∨
-    (∃ s1 s2 s1' s2', s = .SetUnion s1 s2 ∧ s' = .SetUnion s1' s2' ∧ extSetLow H Fk g s1 s1' = true ∧ extSetLow H Fk g s2 s2' = true) ∨
-    (∃ s1 s2 s1' s2', s = .SetIntersection s1 s2 ∧ s' = .SetIntersection s1' s2' ∧ extSetLow H Fk g s1 s1' = true ∧ extSetLow H Fk g s2 s2' = true) ∨
-    (∃ s1 s2 s1' s2', s = .SetDifference s1 s2 ∧ s' = .SetDifference s1' s2' ∧ extSetLow H Fk g s1 s1' = true ∧ extSetLow H Fk g s2 s2' = true) ∨
-    (∃ c s1 s2 c' s1' s2', s = .IfExpr c s1 s2 ∧ s' = .IfExpr c' s1' s2' ∧
-      H c c' = true ∧ H (.Not c) (.Not c') = true ∧
-      extSetLow H Fk g s1 s1' = true ∧ extSetLow H Fk g s2 s2' = true) := by
-  unfold extSetLow at h
-  split at h
-  · exact .inl ⟨_, _, _, _, rfl, rfl, h⟩
-  · exact .inr (.inl ⟨_, _, _, _, rfl, rfl, h⟩)
-  · exact .inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h⟩))
-  · simp only [Bool.and_eq_true] at h
-    exact .inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h.1, h.2⟩)))
-  · simp only [Bool.and_eq_true] at h
-    exact .inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h.1, h.2⟩))))
-  · simp only [Bool.and_eq_true] at h
-    exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h.1, h.2⟩)))))
-  · simp only [Bool.and_eq_true] at h
-    exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, _, rfl, rfl, h.1, h.2⟩))))))
-  · simp only [Bool.and_eq_true] at h
-    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_, _, _, _, _, _, rfl, rfl, h.1.1.1, h.1.1.2, h.1.2, h.2⟩))))))
-  · cases h
-
-theorem extSetLow_sound (hO : O.Sound) {A : Asm} {f : Int}
-    {H : Expr → Expr → Bool} {Fk : Expr → Expr → LK → Bool} {g : Id}
-    (hB : ∀ e e', H e e' = true →
-      ftruthA A noGraph O P f env e = .Ok true →
-        ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
-    (hL : ∀ e e', Fk e e' (.code g) = true → ∀ v, fevalA A noGraph O P f env e = .Ok v →
-      ∃ v', Rel (.code g) v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
-    (hCode : ∀ v v', Rel (.code g) v v' → (∃ ps b e, v = .ClosureV ps b e) ∧ ∃ i : Int, v' = .IntV i)
-    (s s' : Expr) {base : Ty} {xs : List Value}
-    (h : extSetLow H Fk g s s' = true) (hs : fevalA A noGraph O P f env s = .Ok (.SetV base xs)) :
-    ∃ is : List Int, SetRel Rel g xs is ∧ (xs ≠ [] → ∃ a a', Fk a a' (.code g) = true) ∧
-      ∃ N, ∀ m, N ≤ m → ∃ base', feval G O Pq m env' s' = .Ok (.SetV base' (is.map Value.IntV)) := by
-  have hCodeClo : ∀ v v', Rel (.code g) v v' → has_closure v = true ∧ ∃ i : Int, v' = .IntV i :=
-    fun v v' hr =>
-      let ⟨⟨_, _, _, hv⟩, hi⟩ := hCode v v' hr
-      ⟨hv ▸ rfl, hi⟩
-  rcases extSetLow_cases h with ⟨es, b, es', b', rfl, rfl, h⟩ |
-    ⟨b0, e, e', b', rfl, rfl, h⟩ | ⟨e, b0, b1, e', rfl, rfl, h⟩ |
-    ⟨s0, e, s0', e', heqs, rfl, hsLow, hfk⟩ | ⟨s1, s2, s1', s2', heqs, rfl, hsLow1, hsLow2⟩ |
-    ⟨s1, s2, s1', s2', heqs, rfl, hsLow1, hsLow2⟩ | ⟨s1, s2, s1', s2', heqs, rfl, hsLow1, hsLow2⟩ |
-    ⟨c, s1, s2, c', s1', s2', heqs, rfl, hcPos, hcNeg, hsLow1, hsLow2⟩
-  · rw [fevalA] at hs
-    cases hvl : feval_listA A noGraph O P f env es with
-    | Stuck => simp [hvl] at hs
-    | OutOfFuel => simp [hvl] at hs
-    | Ok vs =>
-      obtain ⟨is, hsr, hcs, hne, N, hN⟩ := extSetListLow_sound hL hCodeClo h hvl
-      rw [hvl] at hs; dsimp only at hs
-      rw [set_insert_all_closures (xs := []) hcs] at hs
-      simp only [Result.Ok.injEq, Value.SetV.injEq] at hs
-      obtain ⟨_, rfl⟩ := hs
-      obtain ⟨ks, hks, hksi⟩ := set_insert_all_ints hO [] is
-      refine ⟨ks, ⟨fun v hv => ?_, fun k hk => ?_⟩, fun hxne => ?_, N, fun m hm => ?_⟩
-      · have hv' : v ∈ vs := by simpa using hv
-        obtain ⟨i, hi, hri⟩ := hsr.1 v hv'
-        exact ⟨i, (hks i).2 (.inr hi), hri⟩
-      · have hk' : k ∈ is := by simpa using (hks k).1 hk
-        obtain ⟨v, hv, hrv⟩ := hsr.2 k hk'
-        exact ⟨v, by simpa using hv, hrv⟩
-      · refine hne fun hv => hxne ?_
-        simp [hv]
-      · refine ⟨O.resolve (env_types env') b', ?_⟩
-        rw [fevalA, hN m hm]; dsimp only
-        rw [show ([] : List Value) = ([] : List Int).map Value.IntV from rfl, hksi]
-  · rw [fevalA, feval_setA_empty] at hs
-    dsimp only [set_elems] at hs
-    cases hve : fevalA A noGraph O P f env e with
-    | Stuck => simp [hve] at hs
-    | OutOfFuel => simp [hve] at hs
-    | Ok v =>
-      obtain ⟨v', hr, N, hN⟩ := hL e e' h v hve
-      obtain ⟨hcv, i, rfl⟩ := hCodeClo v v' hr
-      have hsi : set_insert O P f [] v = .Ok [v] := by simp [set_insert, hcv]
-      rw [hve] at hs; dsimp only at hs
-      rw [hsi] at hs
-      simp only [set_with, Result.Ok.injEq, Value.SetV.injEq] at hs
-      obtain ⟨_, rfl⟩ := hs
-      obtain ⟨ks, hks, hksi⟩ := set_insert_all_ints hO [] [i]
-      refine ⟨ks, ⟨fun w hw => ?_, fun k hk => ?_⟩, fun _ => ⟨e, e', h⟩, N, fun m hm => ?_⟩
-      · simp only [List.mem_singleton] at hw; subst hw
-        exact ⟨i, (hks i).2 (.inr (by simp)), hr⟩
-      · have hki : k = i := by simpa using (hks k).1 hk
-        subst hki
-        exact ⟨v, by simp, hr⟩
-      · refine ⟨O.resolve (env_types env') b', ?_⟩
-        have hvl : feval_list G O Pq m env' [e'] = .Ok ([i].map Value.IntV) := by
-          unfold feval_listA
-          rw [hN m hm]
-          unfold feval_listA
-          rfl
-        rw [fevalA, hvl]; dsimp only
-        rw [show ([] : List Value) = ([] : List Int).map Value.IntV from rfl, hksi]
-  · rw [fevalA] at hs
-    cases hve : fevalA A noGraph O P f env e with
-    | Stuck =>
-      have hvl : feval_listA A noGraph O P f env [e] = .Stuck := by unfold feval_listA; rw [hve]
-      simp [hvl] at hs
-    | OutOfFuel =>
-      have hvl : feval_listA A noGraph O P f env [e] = .OutOfFuel := by unfold feval_listA; rw [hve]
-      simp [hvl] at hs
-    | Ok v =>
-      obtain ⟨v', hr, N, hN⟩ := hL e e' h v hve
-      obtain ⟨hcv, i, rfl⟩ := hCodeClo v v' hr
-      have hvl : feval_listA A noGraph O P f env [e] = .Ok [v] := by
-        unfold feval_listA; rw [hve]; unfold feval_listA; rfl
-      have hsi : set_insert_all O P f [] [v] = .Ok [v] := by
-        simp [set_insert_all, set_insert, hcv]
-      rw [hvl] at hs; dsimp only at hs
-      rw [hsi] at hs
-      simp only [Result.Ok.injEq, Value.SetV.injEq] at hs
-      obtain ⟨_, rfl⟩ := hs
-      obtain ⟨ks, hks, hki⟩ := set_insert_ints hO [] i
-      refine ⟨ks, ⟨fun w hw => ?_, fun k hk => ?_⟩, fun _ => ⟨e, e', h⟩, N, fun m hm => ?_⟩
-      · simp only [List.mem_singleton] at hw; subst hw
-        exact ⟨i, (hks i).2 (.inl rfl), hr⟩
-      · have hki' : k = i := by simpa using (hks k).1 hk
-        subst hki'
-        exact ⟨v, by simp, hr⟩
-      · refine ⟨O.resolve (env_types env') b1, ?_⟩
-        rw [fevalA, feval_setA_empty]; dsimp only [set_elems, set_with]
-        rw [hN m hm]; dsimp only
-        rw [show ([] : List Value) = ([] : List Int).map Value.IntV from rfl, hki]
-  · have hwf : sizeOf s0 < sizeOf s := by rw [heqs]; simp +arith
-    rw [heqs] at hs
-    rw [fevalA] at hs
-    cases hs0 : feval_setA A noGraph O P f env s0 with
-    | Stuck => simp [hs0] at hs
-    | OutOfFuel => simp [hs0] at hs
-    | Ok sv =>
-      obtain ⟨b0, xs0, rfl, hsv⟩ := feval_setA_eq hs0
-      rw [hs0] at hs; dsimp only [set_elems] at hs
-      cases hve : fevalA A noGraph O P f env e with
-      | Stuck => simp [hve] at hs
-      | OutOfFuel => simp [hve] at hs
-      | Ok v =>
-        obtain ⟨is, hsr, _, N1, h1⟩ := extSetLow_sound hO hB hL hCode s0 s0' hsLow hsv
-        obtain ⟨v', hr, N2, h2⟩ := hL e e' hfk v hve
-        obtain ⟨hcv, i, rfl⟩ := hCodeClo v v' hr
-        have hsi : set_insert O P f xs0 v = .Ok (v :: xs0) := by simp [set_insert, hcv]
-        rw [hve] at hs; dsimp only at hs
-        rw [hsi] at hs
-        simp only [set_with, Result.Ok.injEq, Value.SetV.injEq] at hs
-        obtain ⟨_, rfl⟩ := hs
-        obtain ⟨ks, hks, hki⟩ := set_insert_ints hO is i
-        refine ⟨ks, ⟨fun w hw => ?_, fun k hk => ?_⟩, fun _ => ⟨e, e', hfk⟩,
-          max N1 N2, fun m hm => ?_⟩
-        · rcases List.mem_cons.mp hw with rfl | hw
-          · exact ⟨i, (hks i).2 (.inl rfl), hr⟩
-          · obtain ⟨j, hj, hrj⟩ := hsr.1 w hw
-            exact ⟨j, (hks j).2 (.inr hj), hrj⟩
-        · rcases (hks k).1 hk with rfl | hk
-          · exact ⟨v, List.mem_cons_self, hr⟩
-          · obtain ⟨w, hw, hrw⟩ := hsr.2 k hk
-            exact ⟨w, List.mem_cons_of_mem _ hw, hrw⟩
-        · obtain ⟨b', hb'⟩ := h1 m (le_trans (le_max_left _ _) hm)
-          refine ⟨b', ?_⟩
-          rw [fevalA, feval_setA_of_ok hb']; dsimp only [set_elems, set_with]
-          rw [h2 m (le_trans (le_max_right _ _) hm)]; dsimp only
-          rw [hki]
-  · have hwf1 : sizeOf s1 < sizeOf s := by rw [heqs]; simp +arith
-    have hwf2 : sizeOf s2 < sizeOf s := by rw [heqs]; simp +arith
-    rw [heqs] at hs
-    rw [fevalA] at hs
-    cases hs1 : feval_setA A noGraph O P f env s1 with
-    | Stuck => simp [hs1] at hs
-    | OutOfFuel => simp [hs1] at hs
-    | Ok sv1 =>
-      cases hs2 : feval_setA A noGraph O P f env s2 with
-      | Stuck => simp [hs1, hs2] at hs
-      | OutOfFuel => simp [hs1, hs2] at hs
-      | Ok sv2 =>
-        obtain ⟨b1, xs1, rfl, hsv1⟩ := feval_setA_eq hs1
-        obtain ⟨b2, xs2, rfl, hsv2⟩ := feval_setA_eq hs2
-        obtain ⟨is1, hr1, hne1, N1, h1⟩ := extSetLow_sound hO hB hL hCode s1 s1' hsLow1 hsv1
-        obtain ⟨is2, hr2, hne2, N2, h2⟩ := extSetLow_sound hO hB hL hCode s2 s2' hsLow2 hsv2
-        have hclo2 : ∀ v ∈ xs2, has_closure v = true := by
-          intro v hv
-          obtain ⟨j, _, hj⟩ := hr2.1 v hv
-          exact (hCodeClo v (.IntV j) hj).1
-        rw [hs1, hs2] at hs; dsimp only [set_elems] at hs
-        rw [set_insert_all_closures (xs := xs1) hclo2] at hs
-        simp only [set_with, Result.Ok.injEq, Value.SetV.injEq] at hs
-        obtain ⟨_, rfl⟩ := hs
-        obtain ⟨ks, hks, hksi⟩ := set_insert_all_ints hO is1 is2
-        refine ⟨ks, ⟨fun w hw => ?_, fun k hk => ?_⟩, fun hxne => ?_,
-          max N1 N2, fun m hm => ?_⟩
-        · rcases List.mem_append.mp hw with hw | hw
-          · obtain ⟨j, hj, hrj⟩ := hr2.1 w (List.mem_reverse.mp hw)
-            exact ⟨j, (hks j).2 (.inr hj), hrj⟩
-          · obtain ⟨j, hj, hrj⟩ := hr1.1 w hw
-            exact ⟨j, (hks j).2 (.inl hj), hrj⟩
-        · rcases (hks k).1 hk with hk | hk
-          · obtain ⟨w, hw, hrw⟩ := hr1.2 k hk
-            exact ⟨w, List.mem_append_right _ hw, hrw⟩
-          · obtain ⟨w, hw, hrw⟩ := hr2.2 k hk
-            exact ⟨w, List.mem_append_left _ (List.mem_reverse.mpr hw), hrw⟩
-        · by_cases hx2 : xs2 = []
-          · simp only [hx2, List.reverse_nil, List.nil_append] at hxne
-            exact hne1 hxne
-          · exact hne2 hx2
-        · obtain ⟨b1', hb1'⟩ := h1 m (le_trans (le_max_left _ _) hm)
-          obtain ⟨b2', hb2'⟩ := h2 m (le_trans (le_max_right _ _) hm)
-          refine ⟨b1', ?_⟩
-          rw [fevalA, feval_setA_of_ok hb1', feval_setA_of_ok hb2']; dsimp only [set_elems, set_with]
-          rw [hksi]
-  · have hwf1 : sizeOf s1 < sizeOf s := by rw [heqs]; simp +arith
-    have hwf2 : sizeOf s2 < sizeOf s := by rw [heqs]; simp +arith
-    rw [heqs] at hs
-    rw [fevalA] at hs
-    cases hs1 : feval_setA A noGraph O P f env s1 with
-    | Stuck => simp [hs1] at hs
-    | OutOfFuel => simp [hs1] at hs
-    | Ok sv1 =>
-      cases hs2 : feval_setA A noGraph O P f env s2 with
-      | Stuck => simp [hs1, hs2] at hs
-      | OutOfFuel => simp [hs1, hs2] at hs
-      | Ok sv2 =>
-        obtain ⟨b1, xs1, rfl, hsv1⟩ := feval_setA_eq hs1
-        obtain ⟨b2, xs2, rfl, hsv2⟩ := feval_setA_eq hs2
-        obtain ⟨is1, hr1, _, N1, h1⟩ := extSetLow_sound hO hB hL hCode s1 s1' hsLow1 hsv1
-        obtain ⟨is2, hr2, _, N2, h2⟩ := extSetLow_sound hO hB hL hCode s2 s2' hsLow2 hsv2
-        have hclo2 : ∀ v ∈ xs2, ∃ ps b e, v = .ClosureV ps b e := by
-          intro v hv
-          obtain ⟨j, _, hj⟩ := hr2.1 v hv
-          exact (hCode v (.IntV j) hj).1
-        rw [hs1, hs2] at hs; dsimp only [set_elems] at hs
-        cases hsf : set_filter O P f xs1 xs2 true with
-        | Stuck => simp [hsf] at hs
-        | OutOfFuel => simp [hsf] at hs
-        | Ok zs =>
-          rw [hsf] at hs
-          simp only [set_with, Result.Ok.injEq, Value.SetV.injEq] at hs
-          obtain ⟨_, rfl⟩ := hs
-          rcases set_filter_closures_empty hO hclo2 hsf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-          · have his1 : is1 = [] := by
-              cases is1 with
-              | nil => rfl
-              | cons i _ => obtain ⟨_, hv, _⟩ := hr1.2 i List.mem_cons_self; cases hv
-            refine ⟨[], ⟨fun _ h => False.elim (List.not_mem_nil h),
-              fun _ h => False.elim (List.not_mem_nil h)⟩,
-              fun h => absurd rfl h, max N1 N2, fun m hm => ?_⟩
-            obtain ⟨b1', hb1'⟩ := h1 m (le_trans (le_max_left _ _) hm)
-            obtain ⟨b2', hb2'⟩ := h2 m (le_trans (le_max_right _ _) hm)
-            refine ⟨b1', ?_⟩
-            rw [fevalA, feval_setA_of_ok hb1', feval_setA_of_ok hb2']
-            simp [his1, set_elems, set_with, set_filter]
-          · have his2 : is2 = [] := by
-              cases is2 with
-              | nil => rfl
-              | cons i _ => obtain ⟨_, hv, _⟩ := hr2.2 i List.mem_cons_self; cases hv
-            refine ⟨[], ⟨fun _ h => False.elim (List.not_mem_nil h),
-              fun _ h => False.elim (List.not_mem_nil h)⟩,
-              fun h => absurd rfl h, max N1 N2, fun m hm => ?_⟩
-            obtain ⟨b1', hb1'⟩ := h1 m (le_trans (le_max_left _ _) hm)
-            obtain ⟨b2', hb2'⟩ := h2 m (le_trans (le_max_right _ _) hm)
-            refine ⟨b1', ?_⟩
-            rw [fevalA, feval_setA_of_ok hb1', feval_setA_of_ok hb2']
-            simp [his2, set_elems, set_with, set_filter_nil_right hO]
-  · have hwf1 : sizeOf s1 < sizeOf s := by rw [heqs]; simp +arith
-    have hwf2 : sizeOf s2 < sizeOf s := by rw [heqs]; simp +arith
-    rw [heqs] at hs
-    rw [fevalA] at hs
-    cases hs1 : feval_setA A noGraph O P f env s1 with
-    | Stuck => simp [hs1] at hs
-    | OutOfFuel => simp [hs1] at hs
-    | Ok sv1 =>
-      cases hs2 : feval_setA A noGraph O P f env s2 with
-      | Stuck => simp [hs1, hs2] at hs
-      | OutOfFuel => simp [hs1, hs2] at hs
-      | Ok sv2 =>
-        obtain ⟨b1, xs1, rfl, hsv1⟩ := feval_setA_eq hs1
-        obtain ⟨b2, xs2, rfl, hsv2⟩ := feval_setA_eq hs2
-        obtain ⟨is1, hr1, hne1, N1, h1⟩ := extSetLow_sound hO hB hL hCode s1 s1' hsLow1 hsv1
-        obtain ⟨is2, hr2, _, N2, h2⟩ := extSetLow_sound hO hB hL hCode s2 s2' hsLow2 hsv2
-        have hclo2 : ∀ v ∈ xs2, ∃ ps b e, v = .ClosureV ps b e := by
-          intro v hv
-          obtain ⟨j, _, hj⟩ := hr2.1 v hv
-          exact (hCode v (.IntV j) hj).1
-        rw [hs1, hs2] at hs; dsimp only [set_elems] at hs
-        cases hsf : set_filter O P f xs1 xs2 false with
-        | Stuck => simp [hsf] at hs
-        | OutOfFuel => simp [hsf] at hs
-        | Ok zs =>
-          rw [hsf] at hs
-          simp only [set_with, Result.Ok.injEq, Value.SetV.injEq] at hs
-          obtain ⟨_, rfl⟩ := hs
-          rcases set_filter_closures_empty hO hclo2 hsf with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-          · have his1 : is1 = [] := by
-              cases is1 with
-              | nil => rfl
-              | cons i _ => obtain ⟨_, hv, _⟩ := hr1.2 i List.mem_cons_self; cases hv
-            refine ⟨[], ⟨fun _ h => False.elim (List.not_mem_nil h),
-              fun _ h => False.elim (List.not_mem_nil h)⟩,
-              fun h => absurd rfl h, max N1 N2, fun m hm => ?_⟩
-            obtain ⟨b1', hb1'⟩ := h1 m (le_trans (le_max_left _ _) hm)
-            obtain ⟨b2', hb2'⟩ := h2 m (le_trans (le_max_right _ _) hm)
-            refine ⟨b1', ?_⟩
-            rw [fevalA, feval_setA_of_ok hb1', feval_setA_of_ok hb2']
-            simp [his1, set_elems, set_with, set_filter]
-          · have his2 : is2 = [] := by
-              cases is2 with
-              | nil => rfl
-              | cons i _ => obtain ⟨_, hv, _⟩ := hr2.2 i List.mem_cons_self; cases hv
-            refine ⟨is1, hr1, hne1, max N1 N2, fun m hm => ?_⟩
-            obtain ⟨b1', hb1'⟩ := h1 m (le_trans (le_max_left _ _) hm)
-            obtain ⟨b2', hb2'⟩ := h2 m (le_trans (le_max_right _ _) hm)
-            refine ⟨b1', ?_⟩
-            rw [fevalA, feval_setA_of_ok hb1', feval_setA_of_ok hb2']
-            simp [his2, set_elems, set_with, set_filter_nil_right hO]
-  · have hwf1 : sizeOf s1 < sizeOf s := by rw [heqs]; simp +arith
-    have hwf2 : sizeOf s2 < sizeOf s := by rw [heqs]; simp +arith
-    rw [heqs] at hs
-    rw [fevalA] at hs
-    cases hcb : feval_boolA A noGraph O P f env c with
-    | Stuck => simp [hcb] at hs
-    | OutOfFuel => simp [hcb] at hs
-    | Ok b =>
-      cases b with
-      | true =>
-        simp only [hcb, dite_true] at hs
-        have hvc : fevalA A noGraph O P f env c = .Ok (.BoolV true) := feval_boolA_eq hcb
-        obtain ⟨Nc, hNc⟩ := hB c c' hcPos (Inox.FMono.ftruth_of_bool hvc)
-        obtain ⟨is, hsr, hne, N1, h1⟩ := extSetLow_sound hO hB hL hCode s1 s1' hsLow1 hs
-        refine ⟨is, hsr, hne, max Nc N1, fun m hm => ?_⟩
-        obtain ⟨b', hb'⟩ := h1 m (le_trans (le_max_right _ _) hm)
-        refine ⟨b', ?_⟩
-        have hc' : feval_bool G O Pq m env' c' = .Ok true := by
-          simp [feval_boolA, hNc m (le_trans (le_max_left _ _) hm)]
-        rw [fevalA, hc']
-        simpa using hb'
-      | false =>
-        simp only [hcb, Bool.false_eq_true, dite_false] at hs
-        have hvc : fevalA A noGraph O P f env c = .Ok (.BoolV false) := feval_boolA_eq hcb
-        have hnc : fevalA A noGraph O P f env (.Not c) = .Ok (.BoolV true) := by
-          rw [fevalA]; simp [feval_boolA, hvc]
-        obtain ⟨Nc, hNc⟩ := hB (.Not c) (.Not c') hcNeg (Inox.FMono.ftruth_of_bool hnc)
-        obtain ⟨is, hsr, hne, N2, h2⟩ := extSetLow_sound hO hB hL hCode s2 s2' hsLow2 hs
-        refine ⟨is, hsr, hne, max Nc N2, fun m hm => ?_⟩
-        obtain ⟨b', hb'⟩ := h2 m (le_trans (le_max_right _ _) hm)
-        refine ⟨b', ?_⟩
-        have hcf := feval_not_true_inv (hNc m (le_trans (le_max_left _ _) hm))
-        have hc' : feval_bool G O Pq m env' c' = .Ok false := by
-          simp [feval_boolA, hcf]
-        rw [fevalA, hc']
-        simpa using hb'
-termination_by sizeOf s
-decreasing_by all_goals assumption
-
-theorem extMemLow_eval (hO : O.Sound) {A : Asm} {f : Int}
-    {H : Expr → Expr → Bool} {Fk : Expr → Expr → LK → Bool}
-    (hB : ∀ e e', H e e' = true →
-      ftruthA A noGraph O P f env e = .Ok true →
-        ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
-    (hLF : ∀ e e' g, Fk e e' (.code g) = true → ∀ v, fevalA A noGraph O P f env e = .Ok v →
-      ∃ v', Rel (.code g) v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
-    (hCode : ∀ g v v', Rel (.code g) v v' → (∃ ps b e, v = .ClosureV ps b e) ∧ ∃ i : Int, v' = .IntV i)
-    (hCodeEq : ∀ g a a' v w i j, Fk a a' (.code g) = true →
-      Rel (.code g) v (.IntV i) → Rel (.code g) w (.IntV j) → (O.ext_equal P v w = true ↔ i = j))
-    {a s a' s' : Expr} {r : Bool} (hq : extMemLow S Γ H Fk a s a' s' = true)
+theorem extMemLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
+    (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A noGraph O P f env e = .Ok v →
+      ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
+    (hMem : ∀ k a a' v v' A xs s' m, Fk a a' k = true → Rel k v v' →
+      Rel (.mset none k) (.SetV A xs) s' → ∃ A' xs', s' = .SetV A' xs' ∧
+        O.set_contains Pq m xs' v' = .Ok (ext_member O P xs v))
+    {a s a' s' : Expr} {r : Bool} (hq : extMemLow S Γ Fk a s a' s' = true)
     (hh : ftruthA A noGraph O P f env (.ExtElementOfSet a s) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.ElementOfSet a' s') = .Ok (.BoolV r) := by
-  unfold extMemLow at hq
-  cases hk : fnKindOf S Γ a a' with
-  | none => simp [hk] at hq
-  | some k =>
-    cases k with
-    | code g =>
-      simp only [hk, Bool.and_eq_true] at hq
-      obtain ⟨hfk, hset⟩ := hq
-      obtain ⟨v, base, xs, hva, hvs, hex⟩ := ftruth_extElementOfSet hh
-      obtain ⟨v', hrel, N1, h1⟩ := hLF a a' g hfk v hva
-      obtain ⟨_, i, rfl⟩ := hCode g v v' hrel
-      obtain ⟨is, hsr, _, N2, h2⟩ := extSetLow_sound hO hB (fun e e' he => hLF e e' g he)
-        (fun w w' hw => hCode g w w' hw) s s' hset hvs
-      have hiff : ext_member O P xs v = true ↔ decide (i ∈ is) = true := by
-        rw [ext_member_eq_true, decide_eq_true_iff]
-        constructor
-        · rintro ⟨w, hw, hvw⟩
-          obtain ⟨j, hj, hwj⟩ := hsr.1 w hw
-          have hij := (hCodeEq g a a' v w i j hfk hrel hwj).1 hvw
-          exact hij ▸ hj
-        · intro hi
-          obtain ⟨w, hw, hwi⟩ := hsr.2 i hi
-          exact ⟨w, hw, (hCodeEq g a a' v w i i hfk hrel hwi).2 rfl⟩
-      have hdec : decide (i ∈ is) = r := by
-        cases hr : r <;> cases hd : decide (i ∈ is) <;> simp_all
-      refine ⟨max N1 N2, fun m hm => ?_⟩
-      obtain ⟨base', hb'⟩ := h2 m (le_trans (le_max_right _ _) hm)
-      rw [fevalA, h1 m (le_trans (le_max_left _ _) hm), feval_setA_of_ok hb']
-      dsimp only [set_elems]
-      rw [set_contains_ints hO is i, hdec]
-    | _ => simp [hk] at hq
+  obtain ⟨k, hk, hs⟩ : ∃ k, Fk a a' k = true ∧ Fk s s' (.mset none k) = true := by
+    simp only [extMemLow, Bool.or_eq_true, Option.any_eq_true, Bool.and_eq_true] at hq
+    rcases hq with ⟨k, -, h⟩ | ⟨k, -, h⟩ <;> exact ⟨k, h⟩
+  obtain ⟨v, base, xs, hva, hvs, hex⟩ := ftruth_extElementOfSet hh
+  obtain ⟨v', rv, N1, h1⟩ := hL _ _ _ hk _ hva
+  obtain ⟨w', rs, N2, h2⟩ := hL _ _ _ hs _ hvs
+  refine ⟨max N1 N2, fun m hm => ?_⟩
+  obtain ⟨A', xs', rfl, hc⟩ := hMem _ _ _ _ _ _ _ _ m hk rv rs
+  rw [fevalA, h1 m (le_trans (le_max_left _ _) hm),
+    feval_setA_of_ok (h2 m (le_trans (le_max_right _ _) hm))]
+  dsimp only [set_elems]
+  rw [hc, hex]
 
-theorem extSubLow_eval (hO : O.Sound) {A : Asm} {f : Int}
-    {H : Expr → Expr → Bool} {Fk : Expr → Expr → LK → Bool}
-    (hB : ∀ e e', H e e' = true →
-      ftruthA A noGraph O P f env e = .Ok true →
-        ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
-    (hLF : ∀ e e' g, Fk e e' (.code g) = true → ∀ v, fevalA A noGraph O P f env e = .Ok v →
-      ∃ v', Rel (.code g) v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
-    (hCode : ∀ g v v', Rel (.code g) v v' → (∃ ps b e, v = .ClosureV ps b e) ∧ ∃ i : Int, v' = .IntV i)
-    (hCodeEq : ∀ g a a' v w i j, Fk a a' (.code g) = true →
-      Rel (.code g) v (.IntV i) → Rel (.code g) w (.IntV j) → (O.ext_equal P v w = true ↔ i = j))
-    {s1 s2 s1' s2' : Expr} {r : Bool} (hq : extSubLow S Γ H Fk s1 s2 s1' s2' = true)
+theorem extSubLow_eval {A : Asm} {f : Int} {Fk : Expr → Expr → LK → Bool}
+    (hL : ∀ e e' k, Fk e e' k = true → ∀ v, fevalA A noGraph O P f env e = .Ok v →
+      ∃ v', Rel k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok v')
+    (hSub : ∀ k a a' A xs s' B ys t' m, Fk a a' (.mset none k) = true →
+      Rel (.mset none k) (.SetV A xs) s' → Rel (.mset none k) (.SetV B ys) t' →
+      ∃ A' xs' B' ys', s' = .SetV A' xs' ∧ t' = .SetV B' ys' ∧
+        O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys))
+    {s1 s2 s1' s2' : Expr} {r : Bool} (hq : extSubLow S Γ Fk s1 s2 s1' s2' = true)
     (hh : ftruthA A noGraph O P f env (.ExtSubsetOf s1 s2) = .Ok r) :
     ∃ N, ∀ m, N ≤ m → feval G O Pq m env' (.SubsetOf s1' s2') = .Ok (.BoolV r) := by
-  unfold extSubLow at hq
-  simp only [Bool.and_eq_true] at hq
-  obtain ⟨h1, h2⟩ := hq
+  obtain ⟨k, hk1, hk2⟩ : ∃ k, Fk s1 s1' (.mset none k) = true ∧ Fk s2 s2' (.mset none k) = true := by
+    simp only [extSubLow, Bool.or_eq_true, Option.any_eq_true, Bool.and_eq_true] at hq
+    rcases hq with ⟨k, -, h⟩ | ⟨k, -, h⟩ <;> exact ⟨k, h⟩
   obtain ⟨b1, xs, b2, ys, hs1, hs2, hsub⟩ := ftruth_extSubsetOf hh
-  set g := (extSetCodeOf S Γ s1 s1' <|> extSetCodeOf S Γ s2 s2').getD ""
-  obtain ⟨is, hr1, hne1, N1, hN1⟩ := extSetLow_sound hO hB (fun e e' he => hLF e e' g he)
-    (fun w w' hw => hCode g w w' hw) s1 s1' h1 hs1
-  obtain ⟨js, hr2, _, N2, hN2⟩ := extSetLow_sound hO hB (fun e e' he => hLF e e' g he)
-    (fun w w' hw => hCode g w w' hw) s2 s2' h2 hs2
-  have hiff : ext_subset O P xs ys = true ↔ (is.all fun i => decide (i ∈ js)) = true := by
-    rw [ext_subset_eq_true, List.all_eq_true]
-    constructor
-    · intro hs i hi
-      obtain ⟨v, hv, hvi⟩ := hr1.2 i hi
-      obtain ⟨wa, wa', hwa⟩ := hne1 (List.ne_nil_of_mem hv)
-      obtain ⟨w, hw, hvw⟩ := ext_member_eq_true.mp (hs v hv)
-      obtain ⟨j, hj, hwj⟩ := hr2.1 w hw
-      have hij := (hCodeEq g wa wa' v w i j hwa hvi hwj).1 hvw
-      exact decide_eq_true (hij ▸ hj)
-    · intro hall v hv
-      obtain ⟨wa, wa', hwa⟩ := hne1 (List.ne_nil_of_mem hv)
-      obtain ⟨i, hi, hvi⟩ := hr1.1 v hv
-      have hij : i ∈ js := decide_eq_true_iff.mp (hall i hi)
-      obtain ⟨w, hw, hwi⟩ := hr2.2 i hij
-      exact ext_member_eq_true.mpr ⟨w, hw, (hCodeEq g wa wa' v w i i hwa hvi hwi).2 rfl⟩
-  have hall : (is.all fun i => decide (i ∈ js)) = r := by
-    cases hr : r <;> cases hd : (is.all fun i => decide (i ∈ js)) <;> simp_all
+  obtain ⟨v', r1, N1, h1⟩ := hL _ _ _ hk1 _ hs1
+  obtain ⟨w', r2, N2, h2⟩ := hL _ _ _ hk2 _ hs2
   refine ⟨max N1 N2, fun m hm => ?_⟩
-  obtain ⟨b1', hb1'⟩ := hN1 m (le_trans (le_max_left _ _) hm)
-  obtain ⟨b2', hb2'⟩ := hN2 m (le_trans (le_max_right _ _) hm)
-  rw [fevalA, feval_setA_of_ok hb1', feval_setA_of_ok hb2']
+  obtain ⟨A', xs', B', ys', rfl, rfl, hc⟩ := hSub _ _ _ _ _ _ _ _ _ m hk1 r1 r2
+  rw [fevalA, feval_setA_of_ok (h1 m (le_trans (le_max_left _ _) hm)),
+    feval_setA_of_ok (h2 m (le_trans (le_max_right _ _) hm))]
   dsimp only [set_elems]
-  rw [subset_ints hO is js, hall]
+  rw [hc, hsub]
 
 /-! ### The forms of `wrapLow` -/
 
@@ -1680,9 +1116,15 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   (hHF : ∀ γ env, Inv γ env → ∀ e e', HF γ e e' = true → ftruthA A noGraph O P f env e = .Ok false →
     ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m e')
   (hO : O.Sound)
-  (hCode : ∀ g v v', Rel (.code g) v v' → (∃ ps b e, v = .ClosureV ps b e) ∧ ∃ i : Int, v' = .IntV i)
-  (hCodeEq : ∀ γ g a a' v w i j, (FkP γ a a' (.code g) = true ∨ FkN γ a a' (.code g) = true) →
-    Rel (.code g) v (.IntV i) → Rel (.code g) w (.IntV j) → (O.ext_equal P v w = true ↔ i = j))
+  -- extensional memberships and inclusions of what is lowered are those of the query
+  (hMem : ∀ γ k a a' v v' A xs s' m, (FkP γ a a' k = true ∨ FkN γ a a' k = true) → Rel k v v' →
+    Rel (.mset none k) (.SetV A xs) s' → ∃ A' xs', s' = .SetV A' xs' ∧
+      O.set_contains Pq m xs' v' = .Ok (ext_member O P xs v))
+  (hSub : ∀ γ k a a' A xs s' B ys t' m,
+    (FkP γ a a' (.mset none k) = true ∨ FkN γ a a' (.mset none k) = true) →
+    Rel (.mset none k) (.SetV A xs) s' → Rel (.mset none k) (.SetV B ys) t' →
+    ∃ A' xs' B' ys', s' = .SetV A' xs' ∧ t' = .SetV B' ys' ∧
+      O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys))
   -- propositions under assumptions and bindings are read in what they capture
   (hAL : Inox.FLocal.ALocal A)
   -- the conditions of assumptions of the query that `Gd` accepts are true
@@ -1690,7 +1132,7 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   -- the context of a binding is that of the environment that binds the variable to its value
   (hExt : ∀ γ env x v γ' w, Inv γ env → X.ext γ x v = some γ' →
     fevalA A noGraph O P f env v = .Ok w → Inv γ' (env_bind env x w))
-include hL hB hEqP hEqN hBl hHF hO hCode hCodeEq hAL hGd hExt
+include hL hB hEqP hEqN hBl hHF hO hMem hSub hAL hGd hExt
 
 /-- The lowering of propositions is sound: where `ftruth` says that a proposition holds, the
 expression of the query that `plowP` lowers it to holds in the reading `QH`, and where it says
@@ -1732,7 +1174,6 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
     have hHF := hHF γ env hInv
     have hEqP := hEqP γ
     have hEqN := hEqN γ
-    have hCodeEq := hCodeEq γ
     -- a disjunction that holds has an operand that holds, after operands that don't
     have hOr : ∀ ps ps', plowPs S X H HF Bl Gd FkP FkN n γ ps ps' = true →
         plowNs S X H HF Bl Gd FkP FkN n γ ps.dropLast ps'.dropLast = true →
@@ -2001,12 +1442,12 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         · refine ⟨N, fun m hm => ⟨.impR (hor m hm).1, fun hf _ => ?_⟩⟩
           exact feval_implies_true ((hor m hm).2 (by simpa [hasFnEq] using hf) (by simp [evalShape]))
       · -- an extensional membership that holds
-        obtain ⟨N, hN⟩ := extMemLow_eval hO hB' (fun e e' g h => hL e e' (.code g) (.inl h)) hCode
-          (fun g a a' v w i j h => hCodeEq g a a' v w i j (.inl h)) hq hh
+        obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL e e' k (.inl h))
+          (fun k a a' v v' A xs s' m h => hMem γ k a a' v v' A xs s' m (.inl h)) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- an extensional inclusion that holds
-        obtain ⟨N, hN⟩ := extSubLow_eval hO hB' (fun e e' g h => hL e e' (.code g) (.inl h)) hCode
-          (fun g a a' v w i j h => hCodeEq g a a' v w i j (.inl h)) hq hh
+        obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL e e' k (.inl h))
+          (fun k a a' A xs s' B ys t' m h => hSub γ k a a' A xs s' B ys t' m (.inl h)) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- a Boolean expression
         obtain ⟨N, hN⟩ := hB' _ _ hq hh
@@ -2082,12 +1523,12 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           exact feval_implies_true ((hor m hm).2 (by simpa [hasFnEq] using hf)
             (evalShape_implies hs).2)
       · -- an extensional membership that doesn't hold
-        obtain ⟨N, hN⟩ := extMemLow_eval hO hB' (fun e e' g h => hL e e' (.code g) (.inr h)) hCode
-          (fun g a a' v w i j h => hCodeEq g a a' v w i j (.inr h)) hq hh
+        obtain ⟨N, hN⟩ := extMemLow_eval (fun e e' k h => hL e e' k (.inr h))
+          (fun k a a' v v' A xs s' m h => hMem γ k a a' v v' A xs s' m (.inr h)) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- an extensional inclusion that doesn't hold
-        obtain ⟨N, hN⟩ := extSubLow_eval hO hB' (fun e e' g h => hL e e' (.code g) (.inr h)) hCode
-          (fun g a a' v w i j h => hCodeEq g a a' v w i j (.inr h)) hq hh
+        obtain ⟨N, hN⟩ := extSubLow_eval (fun e e' k h => hL e e' k (.inr h))
+          (fun k a a' A xs s' B ys t' m h => hSub γ k a a' A xs s' B ys t' m (.inr h)) hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- what the base check lowers
         exact hHF _ _ hq hh

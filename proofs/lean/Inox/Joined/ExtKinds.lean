@@ -67,6 +67,31 @@ theorem contains_total {v : Value} {m : Int} : ∀ {xs : List Value},
     split <;> exact ⟨_, rfl⟩
 
 omit hEC in
+/-- The query finds a lowered value in a lowered set where one of the elements of the set is
+extensionally equal to the value, if it compares the lowered elements with it as this. -/
+theorem contains_ext {R : Value → Value → Prop} {m : Int} {ys ys' : List Value} {x x' : Value}
+    (hy : Pm R ys ys')
+    (H : ∀ y ∈ ys, ∀ y', R y y' → O.value_eq Q m y' x' = .Ok (O.ext_equal P x y)) :
+    O.set_contains Q m ys' x' = .Ok (ext_member O P ys x) := by
+  obtain ⟨b, hb⟩ := contains_total hO (Q := Q) (m := m) (v := x') (xs := ys') fun y' hy' => by
+    obtain ⟨y, hym, hyy⟩ := hy.2 y' hy'
+    exact ⟨_, H y hym y' hyy⟩
+  obtain ⟨h1, h2⟩ := contains_inv hO.toSoundRest hb
+  rw [hb]; congr 1
+  rw [Bool.eq_iff_iff, ext_member_iff]
+  constructor
+  · intro hbt
+    obtain ⟨y', hym', he⟩ := h1 hbt
+    obtain ⟨y, hym, hyy⟩ := hy.2 y' hym'
+    rw [H y hym y' hyy] at he
+    exact ⟨y, hym, Result.Ok.inj he⟩
+  · rintro ⟨y, hym, he⟩
+    obtain ⟨y', hym', hyy⟩ := hy.1 y hym
+    by_contra hbf
+    have h3 := h2 (by simpa using hbf) y' hym'
+    rw [H y hym y' hyy, he] at h3; cases h3
+
+omit hEC in
 /-- The query finds that lowered sets are included where the extensional equality of their elements
 says so, if it compares the lowered elements as it. -/
 theorem subset_ext {R : Value → Value → Prop} {m : Int} {xs ys xs' ys' : List Value}
@@ -74,26 +99,9 @@ theorem subset_ext {R : Value → Value → Prop} {m : Int} {xs ys xs' ys' : Lis
     (H : ∀ x ∈ xs, ∀ y ∈ ys, ∀ x' y', R x x' → R y y' →
       O.value_eq Q m y' x' = .Ok (O.ext_equal P x y)) :
     O.subset Q m xs' ys' = .Ok (ext_subset O P xs ys) := by
-  have hc : ∀ x ∈ xs, ∀ x', R x x' → O.set_contains Q m ys' x' = .Ok (ext_member O P ys x) := by
-    intro x hxm x' hxx
-    obtain ⟨b, hb⟩ := contains_total hO (Q := Q) (m := m) (v := x') (xs := ys') fun y' hy' => by
-      obtain ⟨y, hym, hyy⟩ := hy.2 y' hy'
-      exact ⟨_, H x hxm y hym x' y' hxx hyy⟩
-    obtain ⟨h1, h2⟩ := contains_ok hO.toSoundRest hb
-    rw [hb]; congr 1
-    rw [Bool.eq_iff_iff, ext_member_iff]
-    constructor
-    · intro hbt
-      obtain ⟨y', hym', he⟩ := h1 hbt
-      obtain ⟨y, hym, hyy⟩ := hy.2 y' hym'
-      rw [H x hxm y hym x' y' hxx hyy] at he
-      exact ⟨y, hym, Result.Ok.inj he⟩
-    · rintro ⟨y, hym, he⟩
-      obtain ⟨y', hym', hyy⟩ := hy.1 y hym
-      by_contra hbf
-      have h3 := h2 (by simpa using hbf) y' hym'
-      rw [H x hxm y hym x' y' hxx hyy, he] at h3; cases h3
-  rw [subset_ok hO.toSoundRest]
+  have hc : ∀ x ∈ xs, ∀ x', R x x' → O.set_contains Q m ys' x' = .Ok (ext_member O P ys x) :=
+    fun x hxm x' hxx => contains_ext hO hy fun y hym y' hyy => H x hxm y hym x' y' hxx hyy
+  rw [subset_iff hO.toSoundRest]
   cases hs : ext_subset O P xs ys with
   | true =>
     refine .inl ⟨rfl, fun x' hxm' => ?_⟩
@@ -106,6 +114,22 @@ theorem subset_ext {R : Value → Value → Prop} {m : Int} {xs ys xs' ys' : Lis
     obtain ⟨x, hxm, hf⟩ := hne
     obtain ⟨x', hxm', hxx⟩ := hx.1 x hxm
     exact .inr ⟨rfl, x', hxm', by rw [hc x hxm x' hxx]; simpa using hf⟩
+
+include hEq in
+/-- `xk_ext_both` for values of first-order types. -/
+theorem fo_ext_both {k : LK} {U : Ty} {v w v' w' : Value} {m : Int} (hk : eqLK E E k = true)
+    (hT : FoTy P U) (tv : TCV O P U v) (tw : TCV O P U w) (hv : Has K.kinds Cd k v)
+    (hw : Has K.kinds Cd k w) (rv : VK K C k v v' CT) (rw' : VK K C k w w' CT) :
+    O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) ∧
+      O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧ O.ext_equal P w v = O.ext_equal P v w := by
+  have h1 := ext_value_eq hO hEC (m := m) hT tv tw
+  have h2 := ext_value_eq hO hEC (m := m) hT tw tv
+  have hs : O.ext_equal P w v = O.ext_equal P v w := by
+    rw [value_eq_canonD hO.toSoundRest hT (tr_valTy (tcv_tr tv)) (tr_valTy (tcv_tr tw))] at h1
+    rw [value_eq_canonD hO.toSoundRest hT (tr_valTy (tcv_tr tw)) (tr_valTy (tcv_tr tv))] at h2
+    rw [← Result.Ok.inj h1, ← Result.Ok.inj h2]
+    exact decide_eq_decide.mpr eq_comm
+  exact ⟨hEq k hk ⟨hv, rv⟩ ⟨hw, rw'⟩ h1, hEq k hk ⟨hw, rw'⟩ ⟨hv, rv⟩ (hs ▸ h2), hs⟩
 
 include hD hInj hQe hEq hFn
 
@@ -154,22 +178,13 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
         simp only [e1, e2, e3, f1, f2, f3, all_ext_equal]
         cases O.ext_equal P _ _ <;> simp
     intro k U v w v' w' m hs hx tv tw hv hw rv rw'
-    -- values of first-order types
     have hfo : ∀ {k U}, (eqLK E E k && foTy (pSs P) (foSorts (pCs P) (pSs P)) U) = true →
         TCV O P U v → TCV O P U w → Has K.kinds Cd k v → Has K.kinds Cd k w → VK K C k v v' CT →
         VK K C k w w' CT → O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) ∧
-          O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧
-            O.ext_equal P w v = O.ext_equal P v w := by
-      intro k U hx tv tw hv hw rv rw'
-      simp only [Bool.and_eq_true] at hx
-      have h1 := ext_value_eq hO hEC (m := m) hx.2 tv tw
-      have h2 := ext_value_eq hO hEC (m := m) hx.2 tw tv
-      have hs : O.ext_equal P w v = O.ext_equal P v w := by
-        rw [value_eq_canonD hO.toSoundRest hx.2 (tr_valTy (tcv_tr tv)) (tr_valTy (tcv_tr tw))] at h1
-        rw [value_eq_canonD hO.toSoundRest hx.2 (tr_valTy (tcv_tr tw)) (tr_valTy (tcv_tr tv))] at h2
-        rw [← Result.Ok.inj h1, ← Result.Ok.inj h2]
-        exact decide_eq_decide.mpr eq_comm
-      exact ⟨hEq k hx.1 ⟨hv, rv⟩ ⟨hw, rw'⟩ h1, hEq k hx.1 ⟨hw, rw'⟩ ⟨hv, rv⟩ (hs ▸ h2), hs⟩
+          O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧ O.ext_equal P w v = O.ext_equal P v w :=
+      fun hx => by
+        simp only [Bool.and_eq_true] at hx
+        exact fo_ext_both hO hEC hEq hx.1 hx.2
     unfold xk at hx
     split at hx
     · obtain ⟨i, j, rfl, rfl, h⟩ := hFn _ _ _ _ _ _ hx tv tw rv rw'
@@ -275,6 +290,19 @@ theorem xk_ext (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int) (hs : s
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (rv : VK K C k v v' CT)
     (rw' : VK K C k w w' CT) : O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) :=
   (xk_ext_both hO hEC hD hInj hQe hEq hFn n k U v w v' w' m hs hx tv tw hv hw rv rw').1
+
+/-- `xk_ext_both` for the elements of sets of a kind and a type of `xk`. -/
+theorem xk_ext_elem {A : Option Ty} {k : LK} {T : Ty} {v w v' w' : Value} {m : Int}
+    (hx : xk (pCs P) (pSs P) E Fn D (.mset A k) (.SetType T) = true) (tv : TCV O P T v)
+    (tw : TCV O P T w) (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (rv : VK K C k v v' CT)
+    (rw' : VK K C k w w' CT) : O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) ∧
+      O.value_eq Q m w' v' = .Ok (O.ext_equal P v w) ∧ O.ext_equal P w v = O.ext_equal P v w := by
+  unfold xk at hx
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at hx
+  rcases hx with hx | ⟨hk, hT⟩
+  · exact xk_ext_both hO hEC hD hInj hQe hEq hFn _ k T v w v' w' m (Nat.lt_succ_self _) hx tv tw hv
+      hw rv rw'
+  · exact fo_ext_both hO hEC hEq (clK_eqLK hk) hT tv tw hv hw rv rw'
 
 end
 
