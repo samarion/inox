@@ -28,7 +28,7 @@ open Inox Inox.Bridge Inox.Joined Inox.Semantics Inox.Complete Logos
 constraint of the input hold in the semantics: the question whether it holds is well-founded, and
 the oracle answers `true`. -/
 def SemanticSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
-  List.Forall₂ (fun v T => (Inox.Simplified.OfTy R.ctors R.sorts T v ∧
+  List.Forall₂ (fun v T => (Inox.Simplified.OfTy R.ctors R.sorts (sigPlain T) v ∧
       O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧

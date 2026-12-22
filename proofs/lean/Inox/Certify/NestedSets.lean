@@ -400,8 +400,8 @@ theorem tyOf_setTyN {R : InputRead} (hft : R.funTysOk = true) {x : Id} {k : Nat}
   | none => rfl
   | some T' =>
     rw [hlu] at hf
-    have heq : plainTy T' = setTyN k := Inox.Lowered.tyEq_eq 100 (plainTy T') (setTyN k) hf
-    cases T' <;> simp only [plainTy] at heq <;> (first | exact heq | (cases k <;> cases heq))
+    have heq : varTy T' = setTyN k := Inox.Lowered.tyEq_eq 100 (varTy T') (setTyN k) hf
+    cases T' <;> simp only [varTy, sigComp, plainTy] at heq <;> (first | exact heq | (cases k <;> cases heq))
 
 /-! ## Nested set membership soundness (`setForallN_members`) -/
 
@@ -826,7 +826,7 @@ theorem inputSolution_nestV {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
   obtain ⟨q, hq, hpred, hlu⟩ := setNestPredsOf_spec hx
   have htyOf : R.tyOf x (setTyN k) = setTyN k := tyOf_setTyN hft hlu
   have hvars_ty : List.Forall₂
-      (fun v T => (OfTy R.ctors R.sorts T v ∧ O.has_type R.program (.Env [] (R.bindsOf vs0)) v T = true ∧
+      (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧ O.has_type R.program (.Env [] (R.bindsOf vs0)) v T = true ∧
         isFnTy T = false) ∨
         (O.has_type R.program (.Env [] (R.bindsOf vs0)) v T = true ∧ isFnTy T = true))
       vs0 (R.vars.map fun p => R.tyOf p.1 p.2) := hsol.1
@@ -836,12 +836,12 @@ theorem inputSolution_nestV {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
         (O.has_type R.program (.Env [] (R.bindsOf vs0)) v (setTyN k) = true ∧ isFnTy (setTyN k) = true)) := by
     have hfor : ∀ (ps : List (Id × Ty)) (vs : List Value) (bs : List Binding),
         bind_all (ps.map Prod.fst) vs = .Ok bs →
-        List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧ O.has_type R.program (.Env [] (R.bindsOf vs0)) v T = true ∧
+        List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧ O.has_type R.program (.Env [] (R.bindsOf vs0)) v T = true ∧
             isFnTy T = false) ∨
             (O.has_type R.program (.Env [] (R.bindsOf vs0)) v T = true ∧ isFnTy T = true))
           vs (ps.map fun p => R.tyOf p.1 p.2) →
         ∀ z U, ps.lookup z = some U → ∃ v, lookup_var bs z = .Ok v ∧
-          ((OfTy R.ctors R.sorts (R.tyOf z U) v ∧
+          ((OfTy R.ctors R.sorts (sigPlain (R.tyOf z U)) v ∧
               O.has_type R.program (.Env [] (R.bindsOf vs0)) v (R.tyOf z U) = true ∧ isFnTy (R.tyOf z U) = false) ∨
            (O.has_type R.program (.Env [] (R.bindsOf vs0)) v (R.tyOf z U) = true ∧ isFnTy (R.tyOf z U) = true)) := by
       intro ps
@@ -876,7 +876,7 @@ theorem inputSolution_nestV {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
                 simp only [lookup_var, hzz, ↓reduceDIte]
                 exact hlw
     obtain ⟨v, hlv, hv⟩ := hfor R.vars vs0 bs0 hbs0 hvars_ty x (setTyN k) hlu
-    rw [htyOf] at hv
+    rw [htyOf, show sigPlain (setTyN k) = setTyN k by cases k <;> rfl] at hv
     exact ⟨v, hlv, hv⟩
   obtain ⟨v, hlv, ⟨hofty, htype, _⟩ | ⟨_, hfn⟩⟩ := hbs_lookup
   · have htype0 : O.has_type R.program (.Env [] []) v (setTyN k) = true :=
@@ -957,7 +957,8 @@ theorem linkCheck_interps_aux (R : InputRead) (is : List Interpretation) (r : Te
     { ρ := L.ρ, φ := L.φ, κ := L.κ, σ := L.σ, μ := L.μ, ψ := L.ψ, ω := L.ω,
       τ := L.τ, τs := L.τs, υ := L.υ, θs := L.θs, rf := L.rf, ψr := L.ψr, mg := L.mg,
       cs := L.cs, gf := L.gf, fnT := L.fnT, lm := L.lm, la := L.la, gt := L.gt, fps := L.fps,
-      wa := L.wa, typFns := L.typFns, iv := L.iv, lc := L.lc, lf := L.lf, ωg := L.ωg, tys := L.tys, sd := L.sd }
+      wa := L.wa, typFns := L.typFns, iv := L.iv, lc := L.lc, lf := L.lf, ωg := L.ωg, tys := L.tys, sd := L.sd,
+      tysD := L.tysD, inBs := L.inBs }
   have h2 := @refsOf_interps FunTyping.any R is L
   have h3 := @withRefs_interps FunTyping.any R is r L
   have h4 := @linkCheckAt_interps FunTyping.any R is r (L.withRefs R r)

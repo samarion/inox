@@ -3282,7 +3282,8 @@ def fnTypedAsm (R : InputRead) (L : Link) (g q : Id) : Bool :=
 /-- The variables of the query that typing symbols of the link type: `(q, g)` where the input
 variable `x`, whose type `R.tyOf x T` is no function type, is the variable `q` of the query at the kind
 `k` (`Link.ctx`), and the first entry of `g` in `tys` is `(g, k', R.tyOf x T)`, the type of `x` with
-its refinements, at a kind `k'` that relates values as `k` does (`vkSame`); or, where it is a
+its refinements, which mentions no variable, at a kind `k'` that relates values as `k` does
+(`vkSame`); or, where it is a
 closed type of function values, `g` is the first typing symbol of the link of that type that holds
 of the code `q` of `x` (`fnTypedAsm`). -/
 def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
@@ -3295,7 +3296,8 @@ def Link.typedVars (L : Link) (R : InputRead) : List (Id × Id) :=
       | some (g, _, _) =>
         match L.tys.find? (·.1 == g) with
         | some (_, k', T') =>
-          if vkSame k' k && Inox.Lowered.tyEq 100 T' (R.tyOf x T) then some (q, g) else none
+          if vkSame k' k && Inox.Lowered.tyEq 100 T' (R.tyOf x T) &&
+              closedIn 100 [] (R.tyOf x T) then some (q, g) else none
         | none => none
       | none => none
     | _, _ => none
@@ -3350,6 +3352,9 @@ def wrapSymOk (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (A : Ty) : Boo
   | .wrap c, .ADTType s [] => wrapOk (dataOf r) c s && (L.refinements R).all (·.1 != c)
   | _, _ => false
 
+/-- The typing symbols of the link, with their kinds and types. -/
+def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
+
 /-- The typing symbol `g` of the link is a free function of the query of one parameter to the
 Booleans, of the sort that lowers its type (`fieldTyOk`, or a sort of sets of primitive values for a set
 at its kind) or, for a type of functions, of the integers of their codes, which no other table of the
@@ -3386,7 +3391,7 @@ def gfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id → Bool
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
   L.mg.all (fun m => m.h != g && m.c != g) && L.cs.all (·.1 != g) && L.fps.all (·.1 != g) &&
   (L.lm.lookup g).isNone && (L.lc.lookup g).isNone && (L.lf.lookup g).isNone &&
-  L.tys.all (·.1 != g) &&
+  L.tysAll.all (·.1 != g) &&
   L.φ.all (·.2 != g) && r.equations.all (fun e => (sigOf e).name != g)
 
 /-- The comparison of floating-point numbers of an operation of SMT-LIB, by its name. -/
@@ -4346,7 +4351,7 @@ def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
   typFnOk R L (linkProgram R r L) M L.typFns &&
     (L.typFns.all (fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g) &&
-      (L.tys.all (tysCheck R r L) &&
+      (L.tysAll.all (tysCheck R r L) &&
         (decide (L.gf.map Prod.snd).Nodup && L.gf.all (gfCheck R r L))))
 
 /-- The code of the lambda `ps ↦ b` that the link names. -/
@@ -4728,28 +4733,58 @@ def pathSelTy (R : InputRead) (s : Id) (tps : List Ty) (sel : Id) : Option Ty :=
       some T else none
   | none => none
 
+/-- The types of the components of a type of tuples, dependent or not. -/
+def compTys : Ty → Option (List Ty)
+  | .TupleType ts => some ts
+  | .SigmaType ps U => some (param_types ps ++ [U])
+  | _ => none
+
+/-- The first `j` of the parameters `ps` of a dependent tuple, whose first is its component `k`,
+with the selections of their values from the tuple `a`: the last parameter is the first. -/
+def sigDeps (a : Expr) : Nat → Int → List Param → List (Id × Expr)
+  | j + 1, k, .Param x _ :: ps => sigDeps a j (k + 1) ps ++ [(x, .TupleSelect a k)]
+  | _, _, _ => []
+
+/-- The parameters that the type of the component `i` of the tuple `a` of the type `T` may mention,
+with the selections of their values: those of the components before it in a dependent tuple. -/
+def compDeps (a : Expr) (i : Int) : Ty → List (Id × Expr)
+  | .SigmaType ps _ => sigDeps a (i - 1).toNat 1 ps
+  | _ => []
+
 /-- The type of a path of the input, an expression `p` that selects components of a variable of
-the input, of tuples and of values of datatypes, refined or not, within `n` steps: that of the
-variable (`InputRead.tyOf`) or of the component, where it mentions no variable. -/
-def pathTy (R : InputRead) : Nat → Expr → Option Ty
+the input, of tuples, dependent or not, and of values of datatypes, refined or not, within `n`
+steps: that of the variable (`InputRead.tyOf`) or of the component. The type may mention the
+variables of the input, and the parameters of the dependent tuples that `p` selects from, given
+with the paths of their values. The type of a datatype whose fields `p` selects mentions none. -/
+def depTy (R : InputRead) : Nat → Expr → Option (Ty × List (Id × Expr))
   | 0, _ => none
   | n + 1, p => match p with
-    | .Variable x => (R.vars.lookup x).bind fun T0 => pathClosedTy (R.tyOf x T0)
-    | .TupleSelect a i => match (pathTy R n a).map stripRefs with
-      | some (.TupleType ts) => if 1 ≤ i then (ts[(i - 1).toNat]?).bind pathClosedTy else none
-      | _ => none
-    | .ADTSelector a sel => match (pathTy R n a).map stripRefs with
-      | some (.ADTType s tps) => (pathSelTy R s tps sel).bind pathClosedTy
+    | .Variable x => (R.vars.lookup x).map fun T0 => (R.tyOf x T0, [])
+    | .TupleSelect a i => match depTy R n a with
+      | some (T, δ) => match compTys (stripRefs T) with
+        | some ts =>
+          if 1 ≤ i then (ts[(i - 1).toNat]?).map fun U => (U, compDeps a i (stripRefs T) ++ δ)
+          else none
+        | none => none
+      | none => none
+    | .ADTSelector a sel => match (depTy R n a).bind fun t => pathClosedTy (stripRefs t.1) with
+      | some (.ADTType s tps) => ((pathSelTy R s tps sel).bind pathClosedTy).map fun T => (T, [])
       | _ => none
     | _ => none
 
+/-- The type of a path of the input (`depTy`), where it mentions no variable. -/
+def pathTy (R : InputRead) (n : Nat) (p : Expr) : Option Ty :=
+  (depTy R n p).bind fun t => pathClosedTy t.1
+
 /-- The selections of the components of the path `p` of the input. -/
 def pathSels (R : InputRead) (p : Expr) : List Expr :=
-  match (pathTy R 1000 p).map stripRefs with
-  | some (.TupleType ts) => (List.range ts.length).map fun i => .TupleSelect p (i + 1)
+  match (depTy R 1000 p).map fun t => stripRefs t.1 with
   | some (.ADTType s _) => R.ctors.flatMap fun
     | .Constructor _ s' fs => if s' == s then fs.map fun | .Param f _ => .ADTSelector p f else []
-  | _ => []
+  | some T => match compTys T with
+    | some ts => (List.range ts.length).map fun i => .TupleSelect p (i + 1)
+    | none => []
+  | none => []
 
 /-- The paths of the input from the path `p`: `p` and those that select components of it, within `n`
 selections. -/
@@ -4809,18 +4844,35 @@ def witTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
   (L.wkeys R).any fun (y, T) => adtWitOk R L y && closedIn 100 [] T &&
     pathTypedIn (R.only y T) L (L.sig R) (L.witCtx R y T) g e
 
+/-- The variables and the paths of their values of `a` and of `b` are the same. -/
+def depsEq : List (Id × Expr) → List (Id × Expr) → Bool
+  | [], [] => true
+  | (x, e) :: a, (y, f) :: b => x == y && Inox.Lowered.exprEq 1000 e f && depsEq a b
+  | _, _ => false
+
+/-- The expression `e` of the query is the lowering of a path of the input whose type mentions
+variables, that of the typing symbol `g` (`Link.tysD`), whose call at `e` then holds. -/
+def depTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+  (L.tys.find? (·.1 == g)).isNone && match L.tysD.find? (·.1 == g) with
+  | some (_, k, T, δ) => (pathsTo R L (L.sig R) (L.ctx R) 1000 e).any fun p =>
+    (depTy R 1000 p).any (fun t => Inox.Lowered.tyEq 1000 t.1 T && depsEq t.2 δ) &&
+      pathLowers L (L.sig R) (L.ctx R) (symKind k) p e
+  | none => false
+
 /-- An assumption of the query that holds where its variables are the lowerings of those of a
 solution of the input: the call of a typing symbol on a variable that it types
 (`Link.typedVars`, `fnTypedAsm`) or on the lowering of a path of the input, or of a witness, of its
-type (`pathTypedAsm`, `witTypedAsm`), or the typing of a variable `x` of the input of a datatype
+type (`pathTypedAsm`, `depTypedAsm`, `witTypedAsm`), or the typing of a variable `x` of the input of a datatype
 unfolded at a constructor `c'` of Logos, `(ite ((_ is c') x') (and cs) true)`, or
 `(ite ((_ is c') x') c true)` with a single conjunct (`conjsOf`), where each conjunct is one of
 the typing of the fields of each constructor of the input that `c'` lowers, at the type
 arguments of the type of `x` (`fieldTypingOk`). -/
 def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → Bool
   | .FunctionInvocation g [] [.Variable q] => (L.typedVars R).contains (q, g) || fnTypedAsm R L g q ||
-      pathTypedAsm R L g (.Variable q) || witTypedAsm R L g (.Variable q)
-  | .FunctionInvocation g [] [e] => pathTypedAsm R L g e || witTypedAsm R L g e
+      pathTypedAsm R L g (.Variable q) || witTypedAsm R L g (.Variable q) ||
+      depTypedAsm R L g (.Variable q)
+  | .FunctionInvocation g [] [e] =>
+      pathTypedAsm R L g e || witTypedAsm R L g e || depTypedAsm R L g e
   | .IfExpr (.IsConstructor y' c') b (.BooleanLiteral true) =>
     let cs := conjsOf b
     R.vars.any fun (x, _) =>
@@ -5072,12 +5124,47 @@ of calls (`Link.withRefs`), which universal quantifiers can't be lowered with. -
 def linkCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   linkCheckAt R r { L with ur := [] } || (!(L.refsOf R).isEmpty && linkCheckAt R r (L.withRefs R r))
 
+/-- The arguments of the calls of the function `g` of one parameter in the conditions of the
+expression `e` of the query, `n` deep. -/
+def callArgs (g : Id) : Nat → Expr → List Expr
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .FunctionInvocation g' [] [s] => if g' == g then [s] else callArgs g n s
+    | .Assume a b | .Implies a b => callArgs g n a ++ callArgs g n b
+    | .And es | .Or es => es.flatMap (callArgs g n)
+    | .Not a => callArgs g n a
+    | .IfExpr c a b => callArgs g n c ++ callArgs g n a ++ callArgs g n b
+    | _ => []
+
+/-- The link with types for the typing symbols of the query whose names give no type, or one that
+mentions variables: that of a path of the input, or of a witness, whose lowering the query calls
+the symbol at (`pathTypedAsm`, `witTypedAsm`, `depTypedAsm`). -/
+def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
+  let Qt := queryOf r.tuples (appIds r) r.query
+  let kindAt (T : Ty) : LK := match wrapTy L.τ T with
+    | some c => .wrap c
+    | none => (smKind L.τ (L.elemData R) (smBase T)).getD (kindOfTy T)
+  let found : List (Id × LK × Ty × List (Id × Expr)) :=
+    ((typingSymbolNames checked).filter fun (g, _) =>
+      !L.tys.any fun t => t.1 == g && closedIn 100 [] t.2.2).filterMap fun (g, _) =>
+    (Qt.flatMap (callArgs g 1000)).findSome? fun e =>
+      (((pathsTo R L (L.sig R) (L.ctx R) 1000 e).findSome? (depTy R 1000)) <|>
+        ((L.wkeys R).filter fun (y, T) => adtWitOk R L y && closedIn 100 [] T).findSome? fun (y, T) =>
+          (pathsTo (R.only y T) L (L.sig R) (L.witCtx R y T) 1000 e).findSome? fun p =>
+            (pathTy (R.only y T) 1000 p).map (·, [])).map fun (T, δ) => (g, kindAt T, T, δ)
+  let found := found.filter fun t => tysCheck R r L (t.1, t.2.1, t.2.2.1)
+  let (tys, tysD) := found.partition fun t => closedIn 100 [] t.2.2.1
+  { L with
+    tys := L.tys.filter (fun t => !found.any (·.1 == t.1)) ++ tys.map fun t => (t.1, t.2.1, t.2.2.1)
+    tysD }
+
 /-- The link that the checks are of (`Link.chooseWith`): with names of their own for the lambdas of
-the bodies of functions where the link with them links, and otherwise without them. -/
+the bodies of functions where the link with them links, and otherwise without them; and with types
+for the typing symbols whose names give none (`Link.withPathTys`). -/
 def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
-  let L := Link.chooseWith certificate checked R r true
+  let L := (Link.chooseWith certificate checked R r true).withPathTys checked R r
   if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
-    Link.chooseWith certificate checked R r false
+    (Link.chooseWith certificate checked R r false).withPathTys checked R r
   else L
 
 /-- An expression of the query that `lowerCheck` accepts: the conjunct that the constraints of

@@ -495,19 +495,19 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
     (s!"the types of the variables are those of their refined types: " ++
       s!"{(R.vars.filter fun (x, T) => match R.funTys.lookup x with
-        | some T' => !tyEq 100 (plainTy T') T
+        | some T' => !tyEq 100 (varTy T') T
         | none => false).map fun (x, T) => s!"{x} : {ppT 4 T} for {(R.funTys.lookup x).map (ppT 4)}"}",
       R.vars.all fun (x, T) => match R.funTys.lookup x with
-        | some T' => tyEq 100 (plainTy T') T
+        | some T' => tyEq 100 (varTy T') T
         | none => true),
     (s!"the function types are read (fnTyOk): {(R.vars.filter fun (x, T) =>
         isFnTy (R.tyOf x T) && !fnTyOk R.ctors R.sorts (R.tyOf x T)).map fun (x, T) =>
           s!"{x} : {ppT 4 (R.tyOf x T)}"}",
       R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)),
     (s!"the other types are closed: {(R.vars.filter fun (x, T) =>
-        !isFnTy (R.tyOf x T) && !closedIn 100 [] (R.tyOf x T)).map fun (x, T) =>
-          s!"{x} : {ppT 4 (R.tyOf x T)}"}",
-      R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] (R.tyOf x T)),
+        !isFnTy (R.tyOf x T) && !closedIn 100 [] T).map fun (x, T) =>
+          s!"{x} : {ppT 4 T}"}",
+      R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] T),
     (s!"no refinements of results where functions apply function values " ++
       s!"({(L.appRefs R r).length} of applications, {(L.resultRefs R r).length} of calls; " ++
       s!"{((freeSigs r).filter (·.fail)).length} failure functions, " ++

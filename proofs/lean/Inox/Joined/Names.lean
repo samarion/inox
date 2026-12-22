@@ -301,6 +301,15 @@ captures, with the code of the closure in the environment of these values, as fo
   names: the variable of the input, and those of the query for an element of it and for the rest
   of it, which the model gives the first element of the set and the others -/
   sd : List (Id × Id × Id) := []
+  /-- the typing symbols of the query whose type is that of a path of the input that mentions
+  variables: those of the input, and the parameters of the dependent tuples that the path selects
+  from, with the paths of their values (`Inox.Joined.depTy`). The graph answers them as those of
+  `tys`, with the typing of the type where its variables have their values
+  (`Inox.Joined.depEnv`). -/
+  tysD : List (Id × LK × Ty × List (Id × Expr)) := []
+  /-- the values of the variables of the input that the graph reads the types of `tysD` at: those
+  of the solution of the input that the model is of. No check reads them. -/
+  inBs : List Binding := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -529,7 +538,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)

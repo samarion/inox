@@ -31,7 +31,7 @@ open Inox.Simplified (OfTy)
 constraint of the input hold in the semantics, as the oracle answers `holds` (where the question
 is well-founded), and whose constraints the evaluator of the proofs decides. -/
 def DecidedSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
-  List.Forall₂ (fun v T => (OfTy R.ctors R.sorts T v ∧
+  List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
       O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
