@@ -370,6 +370,35 @@ theorem bool_match (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
     H.hO (show fuel ≤ max m fuel by omega) c' env')).ok hl
   rw [h1] at h2; exact h2
 
+/-- Total arguments have values, the same with any fuel. -/
+theorem total_list_stable (hO : O.Sound) {T : Id → Option (Id × List Ty × List LK)}
+    {Cd : Id → Value → Prop} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
+    {es : List Expr} (ht : ∀ a ∈ es, TotalK Γ a .any) :
+    ∃ vs, ∀ f, 0 ≤ f → feval_list noGraph O Ps f env es = .Ok vs := by
+  have h0 : ∀ (es : List Expr), (∀ a ∈ es, TotalK Γ a .any) →
+      ∃ vs, feval_list noGraph O Ps 0 env es = .Ok vs := by
+    intro es ht
+    induction es with
+    | nil => exact ⟨[], by simp [feval_listA]⟩
+    | cons a es ih =>
+      obtain ⟨v, hv, -⟩ := total_ok (A := asmC noGraph O Ps) (G := noGraph) (O := O) (P := Ps)
+        hΓ (ht a (by simp)) 0
+      obtain ⟨vs, hvs⟩ := ih (fun b hb => ht b (by simp [hb]))
+      exact ⟨v :: vs, by simp [feval_listA, hv, hvs]⟩
+  obtain ⟨vs, hvs⟩ := h0 es ht
+  refine ⟨vs, fun f hf => ?_⟩
+  have hT : feval noGraph O Ps 0 env (.Tuple es) = .Ok (.TupleV vs) := by
+    simp only [fevalA, hvs]
+  rcases Inox.FMono.feval_mono_all (A := asmC noGraph O Ps) (G := noGraph) (P := Ps) hO hf
+    (.Tuple es) env with h | h
+  · rw [hT] at h; cases h
+  · rw [hT] at h
+    simp only [fevalA] at h
+    split at h
+    · next vs2 hvs2 => cases h; exact hvs2
+    · cases h
+    · cases h
+
 /-- The arguments of the input, where they halt and the lowered ones have values: they get stuck,
 or have values of their kinds that relate to the lowered ones. -/
 theorem args_back (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
@@ -1597,11 +1626,64 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
     · cases hv
     · cases hv
   case inline f tps es e' k0 ps body hf h0 hl hb ht ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨tparams, hFS, -⟩ := H.hInl f ps body hf
+    obtain ⟨vs, hvs⟩ := total_list_stable (Ps := Ps) hO hΓ.has (ht (by simpa [LSig.at] using hSP))
+    have hvs0 := hvs 0 (Int.le_refl _)
+    obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs0])
+    have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs0 hbs
+    have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
+      have h0' : Θ = [] := h0
+      subst h0'; exact tyOk_nil _ _
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO (ihb Bf _ env' hE hTy0 fuel hfn v' hv)
+    refine ⟨max N1 0 + 1, ?_⟩
+    have hv1 := hvs (max N1 0 + 1) (by omega)
+    simp only [fevalA]
+    rw [hv1]
+    dsimp only
+    rw [fcall_fun (G := noGraph) rfl hFS (show (0 : Int) < max N1 0 + 1 by omega) _ _ hbs,
+      hN1 _ (by omega)]
+    exact hr1
   case beta ps b es e' k0 hb ht hl ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    cases env with
+    | Env tys vars =>
+    obtain ⟨vs, hvs⟩ := total_list_stable (Ps := Ps) hO hΓ.has (ht (by simpa [LSig.at] using hSP))
+    have hvs0 := hvs 0 (Int.le_refl _)
+    obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := param_ids ps) (vs := vs)
+      (by rw [list_length hvs0, ← hl (by simpa [LSig.at] using hSP), pids_length])
+    have hE := envOk_beta (b := b) hΓ hvs0 hbs
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO (ihb Bf _ env' hE hTy fuel hfn v' hv)
+    refine ⟨max N1 0 + 1, ?_⟩
+    simp only [fevalA, hvs (max N1 0 + 1) (by omega), capture, fapplyA]
+    rw [dif_neg (by omega), hbs]
+    dsimp only
+    rw [hN1 _ (by omega)]
+    exact hr1
   case betaInl f tps ps b es e' k0 hf h0 hb ht hl ihb =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨tparams, hFS, -⟩ := H.hInl f [] (.Lambda ps b) hf
+    obtain ⟨vs, hvs⟩ := total_list_stable (Ps := Ps) hO hΓ.has (ht (by simpa [LSig.at] using hSP))
+    have hvs0 := hvs 0 (Int.le_refl _)
+    obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := param_ids ps) (vs := vs)
+      (by rw [list_length hvs0, ← hl (by simpa [LSig.at] using hSP), pids_length])
+    have hE := envOk_betaInl (tys := bind_types tparams tps (env_types env)) hΓ hvs0 hbs
+    have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env))
+        (append_env bs [])) := by
+      have h0' : Θ = [] := h0
+      subst h0'; exact tyOk_nil _ _
+    obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO (ihb Bf _ env' hE hTy0 fuel hfn v' hv)
+    refine ⟨max N1 0 + 2, ?_⟩
+    have hv1 := hvs (max N1 0 + 2) (by omega)
+    simp only [fevalA, feval_listA]
+    rw [fcall_fun (G := noGraph) rfl hFS (show (0 : Int) < max N1 0 + 2 by omega) _ _
+      (show bind_all [] [] = .Ok [] by simp [bind_all])]
+    simp only [fevalA, hv1, capture, fapplyA]
+    rw [dif_neg (by omega), hbs]
+    dsimp only
+    simp only [trim_vars, sort_bindings]
+    rw [hN1 _ (by omega)]
+    exact hr1
   case unintRef f c g r xs ks k0 tps' tpc es es' pred p' m hu hg hr ha hp hnp iha =>
     exact absurd hnp (by simp [LSig.at, hSP])
   case app f f' g ks k0 tps' es es' hf hg ha ihf iha =>
