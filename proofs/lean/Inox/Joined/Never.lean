@@ -9,32 +9,48 @@ import Inox.Joined.Truth
 A proposition of `neverIs` at `b` never evaluates to `b` (`neverIs_sound`), whatever the variables
 are: it is the other literal, or a connective, a binding, an assumption or a quantifier whose parts
 don't evaluate to what `b` needs. A universal quantifier over types that have values
-(`inhabited`) doesn't hold where its body never does.
+(`inhabited`) doesn't hold where its body never does. Where the functions are partial (`pf`) the
+instances that get stuck don't count, so that its body has to be a ground term that is false
+(`gfalse`).
 -/
 
 namespace Inox.Joined
 
 open Inox.Semantics
 
+/-- Whether `e` is a ground term that evaluates to `false`. -/
+def gfalse (e : Expr) : Bool :=
+  match Inox.Simplified.geval 1000 e with
+  | some (.BoolV false) => true
+  | _ => false
+
+theorem gfalse_spec {e : Expr} (h : gfalse e = true) :
+    Inox.Simplified.geval 1000 e = some (.BoolV false) := by
+  unfold gfalse at h
+  split at h
+  · assumption
+  · cases h
+
 /-- Whether the proposition or Boolean expression never evaluates to `b`, as found within `n` of
 its connectives, where no type argument binds type parameters. -/
-def neverIs (cs : List Constructor) (ss : List ADTSort) : Nat → Bool → Expr → Bool
+def neverIs (pf : Bool) (cs : List Constructor) (ss : List ADTSort) : Nat → Bool → Expr → Bool
   | 0, _, _ => false
   | n + 1, b, e => match e with
     | .BooleanLiteral c => c != b
-    | .Not a | .PropNot a => neverIs cs ss n (!b) a
-    | .Assume _ a | .PropAssume _ a | .Let _ _ a => neverIs cs ss n b a
-    | .IfExpr _ t f | .PropIf _ t f => neverIs cs ss n b t && neverIs cs ss n b f
+    | .Not a | .PropNot a => neverIs pf cs ss n (!b) a
+    | .Assume _ a | .PropAssume _ a | .Let _ _ a => neverIs pf cs ss n b a
+    | .IfExpr _ t f | .PropIf _ t f => neverIs pf cs ss n b t && neverIs pf cs ss n b f
     | .And es | .PropAnd es =>
-      if b then es.any (neverIs cs ss n true) else es.all (neverIs cs ss n false)
+      if b then es.any (neverIs pf cs ss n true) else es.all (neverIs pf cs ss n false)
     | .Or es | .PropOr es =>
-      if b then es.all (neverIs cs ss n true) else es.any (neverIs cs ss n false)
+      if b then es.all (neverIs pf cs ss n true) else es.any (neverIs pf cs ss n false)
     | .Implies l r | .PropImplies l r =>
-      if b then neverIs cs ss n false l && neverIs cs ss n true r
-      else neverIs cs ss n true l || neverIs cs ss n false r
+      if b then neverIs pf cs ss n false l && neverIs pf cs ss n true r
+      else neverIs pf cs ss n true l || neverIs pf cs ss n false r
     | .Forall ps body =>
-      if b then (ps.all fun | .Param _ T => inhabited cs ss 100 T) && neverIs cs ss n true body
-      else neverIs cs ss n false body
+      if b then (ps.all fun | .Param _ T => inhabited cs ss 100 T) &&
+        if pf then gfalse body else neverIs pf cs ss n true body
+      else neverIs pf cs ss n false body
     | _ => false
 
 section
@@ -202,7 +218,7 @@ end
 
 /-- A proposition of `neverIs` at `b` never evaluates to `b`. -/
 theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
-    ∀ (n : Nat) (b : Bool) (e : Expr), neverIs (pCs P) (pSs P) n b e = true →
+    ∀ (n : Nat) (b : Bool) (e : Expr), neverIs (partialFns P) (pCs P) (pSs P) n b e = true →
       ∀ fuel vars, ftruth noGraph O P fuel (.Env [] vars) e ≠ .Ok b
   | 0, _, _, h => by simp [neverIs] at h
   | n + 1, b, e, h => by
@@ -299,13 +315,28 @@ theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
         · cases hm
       · simp only [↓reduceIte, Bool.and_eq_true] at h
         obtain ⟨vs, hvs⟩ := inhabited_params hO hTW ps h.1
-        obtain ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff hO).1 hv vs fun _ => by
+        have hw := (Inox.FLocal.asmC_true_iff hO).1 hv vs fun _ => by
           simpa only [capture] using hvs _
-        simp only [ftinstanceA] at hm
-        split at hm
-        · exact ih _ _ h.2 _ _ hm
-        · cases hm
-        · cases hm
+        have h2 := h.2
+        split at h2
+        · have hge : ∀ k env', feval noGraph O P k env' body = .Ok (.BoolV false) :=
+            fun _ _ => Inox.Simplified.geval_eval hO 1000 body (gfalse_spec h2)
+          obtain ⟨m, hm⟩ := hw fun _ ⟨bs, hbs⟩ ⟨k, hk⟩ => by
+            simp only [finstanceA, hbs, hge] at hk
+            cases hk
+          simp only [ftinstanceA] at hm
+          split at hm
+          · rw [Inox.FMono.ftruth_of_bool (hge _ _)] at hm
+            cases hm
+          · cases hm
+          · cases hm
+        · next hpf =>
+          obtain ⟨m, hm⟩ := hw fun h' => absurd h' hpf
+          simp only [ftinstanceA] at hm
+          split at hm
+          · exact ih _ _ h2 _ _ hm
+          · cases hm
+          · cases hm
     · cases h
 
 end Inox.Joined
