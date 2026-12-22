@@ -66,11 +66,11 @@ def sameSums (_ : List Fact) (t t' : Expr) : Bool :=
   exprEq 1000 (sumNorm 1000 (unlet 100 t)) (sumNorm 1000 t')
 
 section
-variable {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+variable {As : Asm} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
 
 /-- `e` and `e'` have the same values. -/
-def SameOk (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e e' : Expr) : Prop :=
-  ∀ v, feval noGraph O P fuel env e = .Ok v ↔ feval noGraph O P fuel env e' = .Ok v
+def SameOk (As : Asm) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e e' : Expr) : Prop :=
+  ∀ v, fevalA As noGraph O P fuel env e = .Ok v ↔ fevalA As noGraph O P fuel env e' = .Ok v
 
 theorem ratOf_eq (n d : Int) : Inox.Bridge.ratOf n d = Rat.divInt n d := by
   rw [Inox.Bridge.ratOf, Rat.divInt_eq_div]
@@ -231,21 +231,21 @@ theorem times_assoc (x y z v : Value) :
       · simp [arith_times, same_bv, h1, h2]
 
 theorem plus_ok {a b : Expr} {v : Value} :
-    feval noGraph O P fuel env (.Plus a b) = .Ok v ↔
-      ∃ x y, feval noGraph O P fuel env a = .Ok x ∧ feval noGraph O P fuel env b = .Ok y ∧
+    fevalA As noGraph O P fuel env (.Plus a b) = .Ok v ↔
+      ∃ x y, fevalA As noGraph O P fuel env a = .Ok x ∧ fevalA As noGraph O P fuel env b = .Ok y ∧
         arith_plus x y = .Ok v := by
   simp only [fevalA]
-  cases feval noGraph O P fuel env a <;> cases feval noGraph O P fuel env b <;> simp
+  cases fevalA As noGraph O P fuel env a <;> cases fevalA As noGraph O P fuel env b <;> simp
 
 theorem times_ok {a b : Expr} {v : Value} :
-    feval noGraph O P fuel env (.Times a b) = .Ok v ↔
-      ∃ x y, feval noGraph O P fuel env a = .Ok x ∧ feval noGraph O P fuel env b = .Ok y ∧
+    fevalA As noGraph O P fuel env (.Times a b) = .Ok v ↔
+      ∃ x y, fevalA As noGraph O P fuel env a = .Ok x ∧ fevalA As noGraph O P fuel env b = .Ok y ∧
         arith_times x y = .Ok v := by
   simp only [fevalA]
-  cases feval noGraph O P fuel env a <;> cases feval noGraph O P fuel env b <;> simp
+  cases fevalA As noGraph O P fuel env a <;> cases fevalA As noGraph O P fuel env b <;> simp
 
 /-- `addR` keeps the values. -/
-theorem addR_same (a : Expr) : ∀ (c : Expr), SameOk O P fuel env (addR a c) (.Plus a c) := by
+theorem addR_same (a : Expr) : ∀ (c : Expr), SameOk As O P fuel env (addR a c) (.Plus a c) := by
   intro c v
   unfold addR
   split
@@ -264,7 +264,7 @@ theorem addR_same (a : Expr) : ∀ (c : Expr), SameOk O P fuel env (addR a c) (.
 termination_by sizeOf a
 
 /-- `mulR` keeps the values. -/
-theorem mulR_same (a : Expr) : ∀ (c : Expr), SameOk O P fuel env (mulR a c) (.Times a c) := by
+theorem mulR_same (a : Expr) : ∀ (c : Expr), SameOk As O P fuel env (mulR a c) (.Times a c) := by
   intro c v
   unfold mulR
   split
@@ -282,29 +282,29 @@ theorem mulR_same (a : Expr) : ∀ (c : Expr), SameOk O P fuel env (mulR a c) (.
   · rfl
 termination_by sizeOf a
 
-theorem sameOk_cases {e e' : Expr} (h : SameOk O P fuel env e e') :
-    (∃ v, feval noGraph O P fuel env e = .Ok v ∧ feval noGraph O P fuel env e' = .Ok v) ∨
-    ((feval noGraph O P fuel env e = .Stuck ∨ feval noGraph O P fuel env e = .OutOfFuel) ∧
-      (feval noGraph O P fuel env e' = .Stuck ∨ feval noGraph O P fuel env e' = .OutOfFuel)) := by
-  cases he : feval noGraph O P fuel env e with
+theorem sameOk_cases {e e' : Expr} (h : SameOk As O P fuel env e e') :
+    (∃ v, fevalA As noGraph O P fuel env e = .Ok v ∧ fevalA As noGraph O P fuel env e' = .Ok v) ∨
+    ((fevalA As noGraph O P fuel env e = .Stuck ∨ fevalA As noGraph O P fuel env e = .OutOfFuel) ∧
+      (fevalA As noGraph O P fuel env e' = .Stuck ∨ fevalA As noGraph O P fuel env e' = .OutOfFuel)) := by
+  cases he : fevalA As noGraph O P fuel env e with
   | Ok v => exact .inl ⟨v, rfl, (h v).mp he⟩
   | _ =>
     right
-    cases he' : feval noGraph O P fuel env e' with
+    cases he' : fevalA As noGraph O P fuel env e' with
     | Ok v => rw [(h v).mpr he'] at he; cases he
     | _ => simp
 
 /-- `sumNorm` keeps the values. -/
-theorem sumNorm_same : ∀ (n : Nat) (e : Expr), SameOk O P fuel env (sumNorm n e) e
+theorem sumNorm_same : ∀ (n : Nat) (e : Expr), SameOk As O P fuel env (sumNorm n e) e
   | 0, e => fun _ => Iff.rfl
   | n + 1, e => by
     have ih := sumNorm_same n
-    have hl : ∀ es : List Expr, (∀ vs, feval_list noGraph O P fuel env (es.map (sumNorm n)) = .Ok vs ↔
-        feval_list noGraph O P fuel env es = .Ok vs) ∧
-        (∀ v, feval_and noGraph O P fuel env (es.map (sumNorm n)) = .Ok v ↔
-          feval_and noGraph O P fuel env es = .Ok v) ∧
-        (∀ v, feval_or noGraph O P fuel env (es.map (sumNorm n)) = .Ok v ↔
-          feval_or noGraph O P fuel env es = .Ok v) := by
+    have hl : ∀ es : List Expr, (∀ vs, feval_listA As noGraph O P fuel env (es.map (sumNorm n)) = .Ok vs ↔
+        feval_listA As noGraph O P fuel env es = .Ok vs) ∧
+        (∀ v, feval_andA As noGraph O P fuel env (es.map (sumNorm n)) = .Ok v ↔
+          feval_andA As noGraph O P fuel env es = .Ok v) ∧
+        (∀ v, feval_orA As noGraph O P fuel env (es.map (sumNorm n)) = .Ok v ↔
+          feval_orA As noGraph O P fuel env es = .Ok v) := by
       intro es
       induction es with
       | nil => simp
@@ -315,8 +315,8 @@ theorem sumNorm_same : ∀ (n : Nat) (e : Expr), SameOk O P fuel env (sumNorm n 
         case inl =>
           refine ⟨fun vs => ?_, fun w => ?_, fun w => ?_⟩
           · have := h1
-            cases hx : feval_list noGraph O P fuel env (es.map (sumNorm n)) <;>
-              cases hy : feval_list noGraph O P fuel env es <;> simp_all
+            cases hx : feval_listA As noGraph O P fuel env (es.map (sumNorm n)) <;>
+              cases hy : feval_listA As noGraph O P fuel env es <;> simp_all
           · cases v <;> simp
             split <;> simp_all
           · cases v <;> simp
@@ -326,14 +326,14 @@ theorem sumNorm_same : ∀ (n : Nat) (e : Expr), SameOk O P fuel env (sumNorm n 
     intro v
     cases e with
     | Plus a b =>
-      have hp : SameOk O P fuel env (.Plus (sumNorm n a) (sumNorm n b)) (.Plus a b) := by
+      have hp : SameOk As O P fuel env (.Plus (sumNorm n a) (sumNorm n b)) (.Plus a b) := by
         intro v
         rcases sameOk_cases (ih a) with ⟨va, ha, ha'⟩ | ⟨ha | ha, ha' | ha'⟩ <;>
         rcases sameOk_cases (ih b) with ⟨vb, hb, hb'⟩ | ⟨hb | hb, hb' | hb'⟩ <;>
         simp [fevalA, ha, ha', hb, hb']
       exact (addR_same _ _ v).trans (hp v)
     | Times a b =>
-      have hp : SameOk O P fuel env (.Times (sumNorm n a) (sumNorm n b)) (.Times a b) := by
+      have hp : SameOk As O P fuel env (.Times (sumNorm n a) (sumNorm n b)) (.Times a b) := by
         intro v
         rcases sameOk_cases (ih a) with ⟨va, ha, ha'⟩ | ⟨ha | ha, ha' | ha'⟩ <;>
         rcases sameOk_cases (ih b) with ⟨vb, hb, hb'⟩ | ⟨hb | hb, hb' | hb'⟩ <;>
@@ -360,14 +360,14 @@ theorem sumNorm_same : ∀ (n : Nat) (e : Expr), SameOk O P fuel env (sumNorm n 
     | Tuple es | ADT c tps es | FunctionInvocation f tps es =>
       have := (hl es).1
       simp only [fevalA]
-      cases hx : feval_list noGraph O P fuel env (es.map (sumNorm n)) <;>
-        cases hy : feval_list noGraph O P fuel env es <;> simp_all
+      cases hx : feval_listA As noGraph O P fuel env (es.map (sumNorm n)) <;>
+        cases hy : feval_listA As noGraph O P fuel env es <;> simp_all
     | Application f es =>
       have := (hl es).1
       rcases sameOk_cases (ih f) with ⟨va, ha, ha'⟩ | ⟨ha | ha, ha' | ha'⟩ <;>
         simp only [fevalA, ha, ha']
-      · cases hx : feval_list noGraph O P fuel env (es.map (sumNorm n)) <;>
-          cases hy : feval_list noGraph O P fuel env es <;> simp_all
+      · cases hx : feval_listA As noGraph O P fuel env (es.map (sumNorm n)) <;>
+          cases hy : feval_listA As noGraph O P fuel env es <;> simp_all
       all_goals simp
     | UMinus a | Not a | IsConstructor a c | ADTSelector a f | TupleSelect a i =>
       rcases sameOk_cases (ih a) with ⟨va, ha, ha'⟩ | ⟨ha | ha, ha' | ha'⟩ <;>
@@ -381,8 +381,8 @@ theorem sumNorm_same : ∀ (n : Nat) (e : Expr), SameOk O P fuel env (sumNorm n 
 
 end
 
-theorem sameSums_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
-    (h : sameSums Fs t t' = true) : Refines O P Fs t t' := by
+theorem sameSums_refines {As : Asm} {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}
+    (h : sameSums Fs t t' = true) : Refines (A := As) O P Fs t t' := by
   intro fuel env v hFs hv
   have he := exprEq_eq 1000 _ _ h
   have hu := unlet_refines 100 t fuel env v hFs hv

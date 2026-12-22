@@ -4618,7 +4618,7 @@ theorem stepV_refines {fns : List FunDef}
   split at h
   · next e2 h1 =>
     cases h
-    refine refinesX_of (rewriteAt_refines hO ?_ ?_ Fs p e e1 h1)
+    refine refinesX_of (rewriteAt_refines hO Inox.FLocal.asmC_local ?_ ?_ Fs p e e1 h1)
     · intro Fs t t' ht
       split at ht
       · next hc =>
