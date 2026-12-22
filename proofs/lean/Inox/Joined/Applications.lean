@@ -5359,7 +5359,7 @@ theorem apply_has_type_tw {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
   simp only [decide_eq_true_eq] at h
   have h := h vs n r
   simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at h
-  exact h.2.2
+  exact h.2
 
 set_option maxHeartbeats 400000 in
 /-- A result `v` of a function value of `CodeTy` is one of a function `g` that applies such results
@@ -14422,7 +14422,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · -- a Boolean expression that doesn't hold, lowered as the other constraints
             obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hh
             obtain ⟨hh', v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp hUn
-              hUnT hGF hLam hLamC hInl hRef hMerge hBase (fun _ _ => rfl) rfl (max f0 0).toNat
+              hUnT hGF hLamC hInl hRef hMerge hBase (fun _ _ => rfl) rfl (max f0 0).toNat
               ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hq) _ _ _ hEnv (max f0 0)
               (Int.self_le_toNat _) _ hev
             obtain rfl := vt_prim_bool hh' hvt
