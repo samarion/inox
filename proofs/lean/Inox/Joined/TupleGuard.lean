@@ -275,7 +275,11 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
   have hGg := hG _ _ _ hf
   obtain ⟨k', hT', hF, hpq, hfN, hk⟩ := tupSym_spec hA
   cases hT'.symm.trans hT
-  obtain ⟨he, -, -⟩ := guardedTup_spec hT
+  obtain ⟨he, -, Ts, rfl⟩ := guardedTup_spec hT
+  have hnfn : isFnTy T = false := by
+    cases hf : isFnTy T with
+    | false => rfl
+    | true => have := isFnTy_erase hf; rw [he] at this; cases this
   intro E' w
   have hwf : O.WF (.has_type P E' w T') := tup_wf w hk
   refine ⟨hwf, fun hwt => ⟨_, ⟨_, hGg, rfl⟩, fun hb E hE0 => ?_⟩⟩
@@ -283,7 +287,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     hasV_of_has_type_k (ns := []) hO hD (by simp [fieldDataN]) hPD (sizeOf w + 1) w _ E'
       (Nat.lt_succ_self _) hfN hF hwf hwt
   obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
-    typingGS_true (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
+    typingGS_true hnfn (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
   cases like_eq hnf hlk
   have hv : HasV D v T' := he ▸ tupPrim_hasV hO hTW (he ▸ hk) (he ▸ hF) ht
   obtain ⟨h1, h2, h3, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.ctors) (C := C)
@@ -292,14 +296,14 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (CT := CT) hO hTW hk hv
   rw [h4 _ (vr_of_vk hpl hvk)] at htr
   rw [hinj _ _ hpq hv hw htr] at ht
-  refine ⟨w, ?_, h1, h2⟩
+  refine ⟨w, hTW.not_false (q := .has_type Ps E w T) ?_, h1, h2⟩
   cases E with
   | Env tys vars =>
   simp only [env_types] at hE0
   subst hE0
   have := hTW.respecting _ _ (sq_has_type_closedDep (P := Ps) (v := w) (tys := [])
     (E := []) (E' := vars) hcl)
-  simp only [Oracle.answer] at this
+  simp only [Oracle.answer] at this ⊢
   rw [← this]; exact ht
 
 end Inox.Joined

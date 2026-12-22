@@ -633,6 +633,20 @@ theorem chainGuard_eval {α : Type} {A : Asm} {G : Graph} {O : Oracle} {P : Prog
       obtain ⟨b, hb, rfl⟩ := List.mem_map.1 ha
       exact hq h2 b hb
 
+/-- A quantifier that holds has instances, at values that aren't determined not to be of the types of
+its parameters, that hold. -/
+theorem forall_true_open {G : Graph} {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+    {P : Program} {fuel : Int} {env : Env} {ps : List Param} {body : Expr}
+    (h : ftruth G O P fuel env (.Forall ps body) = .Ok true) :
+    ∀ vs, ¬O.DetC QEquiv.SQ
+        (.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps) false →
+      ∃ m, ftinstance G O P m env ps vs body = .Ok true := by
+  rw [Inox.FMono.ftruth_forall] at h
+  refine fun vs hvs => (Inox.FLocal.asmC_true_iff hO).1 h vs fun ⟨β, hβ⟩ => ?_
+  cases β with
+  | true => exact hTW.detC _ _ hβ
+  | false => exact absurd hβ hvs
+
 /-- A quantifier that holds has instances, at values of the types of its parameters, that
 hold. -/
 theorem forall_true {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}

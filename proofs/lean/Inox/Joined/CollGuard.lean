@@ -307,7 +307,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     have hn : xs.Nodup := nodup_of_distinct_pk hO
       (fun x hx => (collPrim_has (T := S.kinds) (Cd := Cd) hA (hxs x hx)).2) hdist.choose_spec
     obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
-      typingGS_true (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
+      typingGS_true rfl (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
     have hk2 : ∃ q, k2 = .set (.prim q) := by
       obtain ⟨b, ys, rfl, -⟩ := (has_type_set hO hTW).mp ht
       split at hkc
@@ -316,7 +316,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
         simp only [VK] at hvk
       · cases hkc
     obtain ⟨q, rfl⟩ := hk2
-    refine ⟨.SetV B xs, hE _ E hE0 (set_up hO hTW hD hres hA hw hdist ht hvk htr),
+    refine ⟨.SetV B xs, hTW.not_false (hE _ E hE0 (set_up hO hTW hD hres hA hw hdist ht hvk htr)),
       .set (fun x hx => (collPrim_has hA (hxs x hx)).1) ?_ hn, ?_⟩
     · simp only [EK.StoredOk]
       rw [hB, (collPrim_spec hA).2.1]
@@ -348,7 +348,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     have hn : (map_keys es).Nodup := nodup_of_distinct_pk hO
       (fun x hx => (collPrim_has (T := S.kinds) (Cd := Cd) hA (hks x hx)).2) hdist.choose_spec
     obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
-      typingGS_true (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
+      typingGS_true rfl (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
     have hk2 : ∃ p' q', k2 = .map (.prim p') (.prim q') := by
       obtain ⟨a, b, ys, d', rfl, -⟩ := (has_type_map hO hTW).mp ht
       split at hkc
@@ -362,7 +362,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     have hbe := fun a b hab => collPrim_has (T := S.kinds) (Cd := Cd) hB
       (hes (.MapEntry a b) hab).2
     have hdk := collPrim_has (T := S.kinds) (Cd := Cd) hB hd
-    refine ⟨.MapV A' B' es d, hE _ E hE0 (map_up hO hTW hD hres hA hB hw hdist hn ht hvk htr),
+    refine ⟨.MapV A' B' es d, hTW.not_false (hE _ E hE0 (map_up hO hTW hD hres hA hB hw hdist hn ht hvk htr)),
       .map (fun a b hab => (hae a b hab).1) (fun a b hab => (hbe a b hab).1) hdk.1 ?_ ?_ hn, ?_⟩
     · simp only [EK.StoredOk]
       rw [hA', (collPrim_spec hA).2.1]
