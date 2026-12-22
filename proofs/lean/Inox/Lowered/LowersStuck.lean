@@ -932,7 +932,7 @@ set_option maxHeartbeats 1000000 in
 functions: the instances that the quantifiers of the input skip are skipped by the lowered ones
 too. The graphs of the lowered applications get stuck where the applications that they answer
 do. -/
-theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -2984,7 +2984,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
     cases hs
   case call f g ks k0 tps tps' es es' hf hi ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
-    obtain ⟨tparams, params, params', body, body', hFS, hFP, hnd, hl1, hl2, hlow⟩ :=
+    obtain ⟨tparams, params, params', body, body1, body', hFS, hFP, hnd, hl1, hl2, hTo, hlow⟩ :=
       hF f g ks k0 hf
     simp only [fevalA] at hs
     split at hs
@@ -3009,7 +3009,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps 
       obtain ⟨m2, hm2⟩ := ihn m (Nat.lt_succ_self m) hlow 0
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types [] tps' (env_types env')) bs') (envOk_params hl 0)
-        hTyf (fuel - 1) (by omega) hbody
+        hTyf (fuel - 1) (by omega)
+        ((hTo A hAle Cd (bind_types tparams tps (env_types env)) vs bs hHas hbs (fuel - 1)).2 hSP
+          hbody)
       refine ⟨max (max fuel Ne1) (m2 + 1), fun f' hf' => ?_⟩
       simp only [peelK, peel, fevalA, eval_tuple_inv (e1 f' (by omega))]
       rw [fcall_fun (hG f g ks k0 hf) hFP (by omega) _ _ hbs']

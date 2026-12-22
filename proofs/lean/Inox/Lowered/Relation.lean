@@ -2104,14 +2104,37 @@ the kinds `ks`, where a signed bit-vector is the signed view of its unsigned bit
 def paramsCtx (params params' : List Id) (ks : List LK) : Id → Option (Expr × LK) :=
   fun x => ((params.zip (params'.zip ks)).lookup x).map fun p => paramEntry p.1 p.2
 
+/-- `v1` stands for the value `v` of a function whose result is of the kind `k`: it is `v`, or both
+are propositions, where the kind says nothing of their truth. -/
+def SameV (k : LK) (v v1 : Value) : Prop :=
+  v1 = v ∨ (k = .any ∧ (∃ p e, v = .PropV p e) ∧ ∃ p e, v1 = .PropV p e)
+
+/-- The body `b1` may stand for `b`, the body of a function of the input of the parameters
+`params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
+has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
+decided (`Asm`), and in a program with partial functions it is stuck where `b` is. -/
+def BodyTo (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK) (k : LK)
+    (b b1 : Expr) : Prop :=
+  ∀ A : Asm, A.Le (asmC noGraph O Ps) → ∀ (Cd : Id → Value → Prop) tys vs bs,
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ fuel,
+      (∀ v, fevalA A noGraph O Ps fuel (.Env tys bs) b = .Ok v →
+        ∃ v1, fevalA A noGraph O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
+      (S.isPartial = true → fevalA A noGraph O Ps fuel (.Env tys bs) b = .Stuck →
+        fevalA A noGraph O Ps fuel (.Env tys bs) b1 = .Stuck)
+
+theorem BodyTo.refl {O : Oracle} {Ps : Program} {S : LSig} {params : List Id} {ks : List LK}
+    {k : LK} {b : Expr} : BodyTo O Ps S params ks k b b :=
+  fun _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ h => h⟩
+
 /-- The functions of `S` are those of `Ps`, whose type parameters the relation ignores, and
-their bodies are lowered to those of their functions in `P`, without type parameters, whose
-parameters are distinct. -/
-def Funs (Ps P : Program) (S : LSig) : Prop :=
-  ∀ f g ks k, S.funs f = some (g, ks, k) → ∃ tparams params params' body body',
+their bodies, or what the simplifications of the input make of them (`BodyTo`), are lowered to
+those of their functions in `P`, without type parameters, whose parameters are distinct. -/
+def Funs (O : Oracle) (Ps P : Program) (S : LSig) : Prop :=
+  ∀ f g ks k, S.funs f = some (g, ks, k) → ∃ tparams params params' body body1 body',
     FunIn f tparams params body Ps ∧ FunIn g [] params' body' P ∧ params'.Nodup ∧
       params.length = ks.length ∧ params'.length = ks.length ∧
-      Lowers (S.scope f tparams) (paramsCtx params params' ks) body body' k
+      BodyTo O Ps S params ks k body body1 ∧
+      Lowers (S.scope f tparams) (paramsCtx params params' ks) body1 body' k
 
 /-- The program has the constructor `c`, with the fields `fs`, of a sort without an
 invariant. -/

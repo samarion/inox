@@ -1512,7 +1512,7 @@ theorem bool_of_eq {O : Oracle} (hO : O.Sound) {P : Program} {a b : Bool}
 
 /-- Where `q` holds, what `letsCheck` lowers it to holds. -/
 theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -1656,7 +1656,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
 set_option maxHeartbeats 1600000 in
 theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P)
-    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →

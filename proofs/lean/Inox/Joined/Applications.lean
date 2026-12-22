@@ -13026,7 +13026,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hBI : InvsBool O R.program := invsBool_sound hO hinvb
   have hIH : InvsHeld O R.program := invsHeld_of_heldOk hheld
   have hRH : RefsHeld O R.program (heldSet R.funs) := refsHeld_of_heldOk hheld
-  have hF : Funs R.program (linkProgram R r L0) (L.sig R) := by
+  have hF : Funs O R.program (linkProgram R r L0) (L.sig R) := by
     intro f g ks k hf
     have hf' := hf
     simp only [Link.sig] at hf'
@@ -13036,26 +13036,14 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       subst g0
       have hc := hfuns (f, g) (Inox.Lowered.mem_of_lookup h1)
       simp only [hf] at hc
-      unfold funCheck at hc
-      split at hc
-      · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
-        simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
-        obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := hc
-        exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
-      · cases hc
+      exact funCheck_sound hO hc
     · cases hf'
-  have hFb : Funs R.program (linkProgram R r L0) (L.sig R).base := by
+  have hFb : Funs O R.program (linkProgram R r L0) (L.sig R).base := by
     intro f g ks k hf
     obtain ⟨-, g', hg'⟩ := rfuns_funs (L := L) (R := R) hf
     have hc := hrfuns (f, g') hg'
     simp only [show (L.sig R).rfuns f = some (g, ks, k) from hf] at hc
-    unfold funCheck at hc
-    split at hc
-    · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
-      simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
-      obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := hc
-      exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
-    · cases hc
+    exact funCheck_sound hO hc
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) := by
     refine ⟨fun c c' hc => ?_, fun c d c' hc hd => ?_, fun f g f' hf hg => ?_,

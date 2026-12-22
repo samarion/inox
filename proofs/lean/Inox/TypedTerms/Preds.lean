@@ -386,7 +386,7 @@ theorem lowPreds_true (hO : O.Sound) (hL : LowerTruth G O Ps P C Cd c.low CT)
     · cases hp'
 
 /-- The hypotheses of `lowers_eval` give the soundness of the lowering that predicates need. -/
-theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →

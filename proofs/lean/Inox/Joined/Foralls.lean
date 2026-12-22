@@ -16,6 +16,7 @@ import Inox.Rules.LamCheck
 import Inox.Joined.LamTR
 import Inox.Joined.LamInstances
 import Inox.Joined.ScopedTyping
+import Inox.Joined.BodySteps
 
 namespace Inox.Joined
 
@@ -1287,7 +1288,7 @@ theorem evalsB_eval {O : Oracle} {Ps : Program} {S : LSig} (hO : O.Sound)
 /-- A guard that `gcheck` relates to a predicate has a value, and where it is true, so is the
 predicate. -/
 theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -1836,7 +1837,7 @@ theorem sq_has_type_alpha {P : Program} {tys : List TypeBinding} {v1 v2 : List B
 /-- Where `e` holds, what `trueCheck` lowers it to holds, where the variables of the query that
 its quantifiers bind are of values of their types. -/
 theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hF : Funs Ps P S) (hC : Ctors Ps P S)
+    (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -2959,14 +2960,40 @@ theorem paramsCtx_fresh (ps ps' : List Id) (ks : List LK) :
     simp only [paramEntry, Prod.mk.injEq] at he
     exact ⟨y, he.1.symm, fun hy => hx y hyk.1 hy.symm⟩
 
-/-- The function `f` of the input is lowered to the function `g` of `P`. -/
-def funCheck (S : LSig) (fs P : List FunDef) (f g : Id) (ks : List LK) (k : LK) : Bool :=
-  match lookup_fun fs f, lookup_fun P g with
+/-- The function `f` of the input is lowered to the function `g` of `P`: its body is, or what the
+steps of its simplification make of it (`bodySimp`). -/
+def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f g : Id) (ks : List LK) (k : LK) :
+    Bool :=
+  match lookup_fun R.funs f, lookup_fun P g with
   | .Ok (.FunDef f0 tp ps _ _ b), .Ok (.FunDef g0 tp' ps' _ _ b') =>
     f0 == f && g0 == g && tp'.isEmpty && decide ps'.Nodup &&
       ps.length == ks.length && ps'.length == ks.length &&
-      funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks) b b' k (paramsFresh ps' ks)
+      (funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks) b b' k (paramsFresh ps' ks) ||
+        funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks)
+          (bodySimp R.ctors R.sorts S.isPartial R.simps ps ks b) b' k (paramsFresh ps' ks))
   | _, _ => false
+
+theorem funCheck_sound {O : Oracle} (hO : O.Sound) {S : LSig} {R : InputRead} {P : List FunDef}
+    {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
+    {f g : Id} {ks : List LK} {k : LK} (h : funCheck S R P f g ks k = true) :
+    ∃ tparams params params' body body1 body',
+      FunIn f tparams params body R.program ∧
+        FunIn g [] params' body' (.Program P cs ss is eqm ft) ∧ params'.Nodup ∧
+        params.length = ks.length ∧ params'.length = ks.length ∧
+        BodyTo O R.program S params ks k body body1 ∧
+        Lowers (S.scope f tparams) (paramsCtx params params' ks) body1 body' k := by
+  unfold funCheck at h
+  split at h
+  · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
+    simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq,
+      Bool.or_eq_true] at h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl | hl⟩ := h
+    · exact ⟨tp, ps, ps', b, b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, .refl,
+        funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
+    · exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
+        bodySimp_to hO ⟨_, _, _, _, rfl⟩ S R.simps ps ks k b,
+        funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
+  · cases h
 
 /-- The fields `fs'` are those of `F` of the fields `fs`, position by position. -/
 def fieldsOkB (F : Id → Option Id) : List Id → List Id → Bool
@@ -5515,7 +5542,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2 || isConvTy p.2) &&
     Qt.all qOk &&
     L.φ.all (fun (f, _) => match S.funs f with
-      | some (g, ks, k) => funCheck S R.funs
+      | some (g, ks, k) => funCheck S R
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
       | none => true) &&
     Γt.all (fun (y, T) => match L.pre y with
@@ -5565,7 +5592,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
     W.all (fun (y, _) => L.pre y == none && Γt.any (·.1 == y)) &&
     wrapLinkCheck L (linkProgram R r L) &&
     L.φ.all (fun (f, _) => match S.rfuns f with
-      | some (g, ks, k) => funCheck S.base R.funs
+      | some (g, ks, k) => funCheck S.base R
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
       | none => true) &&
     L.mg.all (mergeCheck R r L) &&
@@ -5605,7 +5632,7 @@ def Link.rfreeOf (R : InputRead) (r : TermSteps) : Nat → Link → List Id
   | n + 1, L =>
     let S := L.sig R
     let rf := L.rf.filter fun f => match S.rfuns f with
-      | some (g, ks, k) => funCheck S.base R.funs
+      | some (g, ks, k) => funCheck S.base R
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
       | none => false
     if rf.length == L.rf.length then rf else Link.rfreeOf R r n { L with rf }
