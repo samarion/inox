@@ -271,10 +271,10 @@ def CtOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (both same :
     tcE (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = some .BooleanType ∧
     (both = true ∨ foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase B) = true)
   | .TupleType Ts => CtOks P GT both same Γ Ts
-  | .FunctionType As U => (same = true ∨ EnvOks P GT Γ As) ∧ argOks (totalFns P) As ∧
+  | .FunctionType As U => (same = true ∨ EnvOks P GT Γ As) ∧ domOks (totalFns P) As ∧
     tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_all As) = true ∧
     CtOk P GT (totalFns P) same Γ U
-  | .PiType ps U => (same = true ∨ EnvOkP P GT Γ ps) ∧ argOkP (totalFns P) ps ∧
+  | .PiType ps U => (same = true ∨ EnvOkP P GT Γ ps) ∧ domOkP (totalFns P) ps ∧
     tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_params ps) = true ∧
     CtOk P GT (totalFns P) same ((param_ids ps).zip (param_types ps) ++ Γ) U
   | .SigmaType ps U => CtOkP P GT both same Γ ps ∧
