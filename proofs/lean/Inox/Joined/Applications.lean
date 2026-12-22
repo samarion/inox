@@ -16100,7 +16100,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · exfalso
         rw [witDefParts_spec hp] at hfe
         simp [Inox.Bridge.hasFnEq, tyE, hΓ, arrowTyB] at hfe
-    refine ⟨fun w hw => ?_, fun w hw => ?_, fun a ha => ?_⟩
+    refine ⟨fun w hw => ?_, fun w hw => ?_, fun a ha => ?_, fun w hw => ?_⟩
     rotate_left 2
     · -- the applications that the constraints of the query need have values, as these hold
       simp only [appOksOf, List.mem_flatMap] at ha
@@ -16112,7 +16112,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨n, hn⟩ := hsol0 q hq
       obtain ⟨cf, x, h1, h2⟩ := query_apps (hn.imp id (fun h => h.2)) (f, cs) hfc
       exact ⟨cf, h1, n, x, h2⟩
-    · obtain ⟨q, hq, hdq⟩ := hwL.1 w hw
+    · -- no witness with failures has a step for whether its values differ
+      rw [List.isEmpty_iff.mp hwL.2] at hw
+      cases hw
+    · obtain ⟨q, hq, hdq⟩ := hwL.1.1 w hw
       simp only [witDefinesAt, Bool.and_eq_true] at hdq
       obtain ⟨hok, hm⟩ := hdq
       split at hm
@@ -16127,7 +16130,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         · exact ⟨fb, fa, vs, _, h2, h1, h3', hdv q hq hok _ _ _ _ hp, fun _ =>
             .inr (.inr ⟨⟨m, rb, h5⟩, ⟨m, ra, h4⟩, rfl⟩)⟩
       · cases hm
-    · obtain ⟨q, hq, hdq⟩ := hwL.2 w hw
+    · obtain ⟨q, hq, hdq⟩ := hwL.1.2 w hw
       simp only [witDefines, Bool.and_eq_true] at hdq
       obtain ⟨hok, hm⟩ := hdq
       split at hm
