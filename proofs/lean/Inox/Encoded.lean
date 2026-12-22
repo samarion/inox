@@ -2534,51 +2534,36 @@ theorem map_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' B B
   .of_below hB.sound fun n =>
     (map_below hB (hA.below hB.sound n) (hV.below hB.sound n) hk hT hU).mono (Nat.le_succ n)
 
-/-- The tuples of types whose values relate. -/
-theorem nil_alike (hO : O.Sound) {tys tys' : List TypeBinding} :
-    TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType []) (.TupleType []) (.tuple []) := by
-  have w : ∀ (Q : Program) env v, O.WF (.has_type Q env v (.TupleType [])) := fun Q env v => by
-    cases v
-    case TupleV vs =>
-      have w : O.WF (.have_types Q env vs []) := by cases vs <;> wf_leaf
-      wf_of [w]
-    all_goals wf_leaf
-  have e : ∀ (Q : Program) env v, O.has_type Q env v (.TupleType []) = true ↔ v = .TupleV [] := by
-    intro Q env v
-    rw [hO.has_type _ _ _ _ (w Q env v)]
-    cases v <;> simp only [Bool.false_eq_true, reduceCtorEq]
-    rename_i vs
-    rw [hO.have_types _ _ _ _ (by cases vs <;> wf_leaf)]
-    cases vs <;> simp
-  refine ⟨fun _ _ => w _ _ _, fun _ _ => w _ _ _, fun _ _ v hv => ?_, fun _ _ v hv => ?_⟩ <;>
-    · obtain rfl := (e _ _ _).1 hv
-      exact ⟨.TupleV [], (e _ _ _).2 rfl, .tupleNil⟩
+theorem tuple_size {v : Value} {vs : List Value} :
+    sizeOf v < sizeOf (Value.TupleV (v :: vs)) ∧
+      sizeOf (Value.TupleV vs) < sizeOf (Value.TupleV (v :: vs)) := by
+  simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec]
+  have : 0 < sizeOf v := by cases v <;> simp <;> omega
+  omega
 
-@[inherit_doc nil_alike]
-theorem cons_alike (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts ts' : List Ty} {k : Kind}
-    {ks : List Kind} (hA : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k)
-    (hr : TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks)) :
-    TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType (t :: ts))
-      (.TupleType (t' :: ts')) (.tuple (k :: ks)) := by
-  have w : ∀ (Q : Program) (env : Env) (t : Ty) (ts : List Ty),
-      (∀ v, O.WF (.has_type Q env v t)) → (∀ v, O.WF (.has_type Q env v (.TupleType ts))) →
-      ∀ v, O.WF (.has_type Q env v (.TupleType (t :: ts))) := by
-    intro Q env t ts h1 h2 v
-    cases v
-    case TupleV vs =>
-      cases vs with
-      | nil =>
-        have w : O.WF (.have_types Q env [] (t :: ts)) := by wf_leaf
-        wf_of [w]
-      | cons v vs => exact (tuple_typed hO (h1 v) (h2 _)).1
-    all_goals wf_leaf
-  have parts : ∀ (Q : Program) (env : Env) (t : Ty) (ts : List Ty),
-      (∀ v, O.WF (.has_type Q env v t)) → (∀ v, O.WF (.has_type Q env v (.TupleType ts))) →
-      ∀ v, O.has_type Q env v (.TupleType (t :: ts)) = true → ∃ u us, v = .TupleV (u :: us) ∧
-        O.has_type Q env u t = true ∧ O.has_type Q env (.TupleV us) (.TupleType ts) = true := by
-    intro Q env t ts h1 h2 v hv
+/-- The typing of tuples, by their first component and the others. -/
+theorem tuple_wf (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} {ts : List Ty} {v : Value}
+    (h1 : ∀ u, sizeOf u < sizeOf v → O.WF (.has_type Q env u t))
+    (h2 : ∀ u, sizeOf u < sizeOf v → O.WF (.has_type Q env u (.TupleType ts))) :
+    O.WF (.has_type Q env v (.TupleType (t :: ts))) := by
+  cases v
+  case TupleV vs =>
+    cases vs with
+    | nil =>
+      have w : O.WF (.have_types Q env [] (t :: ts)) := by wf_leaf
+      wf_of [w]
+    | cons v vs => exact (tuple_typed hO (h1 v tuple_size.1) (h2 _ tuple_size.2)).1
+  all_goals wf_leaf
+
+theorem tuple_iff (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} {ts : List Ty} {v : Value}
+    (h1 : ∀ u, sizeOf u < sizeOf v → O.WF (.has_type Q env u t))
+    (h2 : ∀ u, sizeOf u < sizeOf v → O.WF (.has_type Q env u (.TupleType ts))) :
+    O.has_type Q env v (.TupleType (t :: ts)) = true ↔ ∃ u us, v = .TupleV (u :: us) ∧
+      O.has_type Q env u t = true ∧ O.has_type Q env (.TupleV us) (.TupleType ts) = true := by
+  constructor
+  · intro hv
     have hv' := hv
-    rw [hO.has_type _ _ _ _ (w Q env t ts h1 h2 v)] at hv'
+    rw [hO.has_type _ _ _ _ (tuple_wf hO h1 h2)] at hv'
     cases v <;> simp only [Bool.false_eq_true] at hv'
     rename_i vs
     cases vs with
@@ -2586,23 +2571,82 @@ theorem cons_alike (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts 
       rw [hO.have_types _ _ _ _ (by wf_leaf)] at hv'
       cases hv'
     | cons u us =>
-      rw [(tuple_typed hO (h1 u) (h2 _)).2, Bool.and_eq_true] at hv
+      rw [(tuple_typed hO (h1 u tuple_size.1) (h2 _ tuple_size.2)).2, Bool.and_eq_true] at hv
       exact ⟨u, us, rfl, hv⟩
-  refine ⟨fun vars => w _ _ _ _ (hA.wfS vars) (hr.wfS vars),
-    fun vars => w _ _ _ _ (hA.wfP vars) (hr.wfP vars), fun vars vars' v hv => ?_,
-    fun vars vars' v hv => ?_⟩
-  · obtain ⟨u, us, rfl, h1, h2⟩ := parts _ _ _ _ (hA.wfS vars) (hr.wfS vars) v hv
-    obtain ⟨u', h1', r1⟩ := hA.fwd vars vars' u h1
-    obtain ⟨us', h2', r2⟩ := hr.fwd vars vars' _ h2
+  · rintro ⟨u, us, rfl, h3, h4⟩
+    rw [(tuple_typed hO (h1 u tuple_size.1) (h2 _ tuple_size.2)).2, h3, h4]
+    rfl
+
+theorem tuple_det (hO : O.Sound) {Q : Program} {env : Env} {t : Ty} {ts : List Ty} {u : Value}
+    {us : List Value} (h1 : O.Det (.has_type Q env u t) true)
+    (h2 : O.Det (.has_type Q env (.TupleV us) (.TupleType ts)) true) :
+    O.Det (.has_type Q env (.TupleV (u :: us)) (.TupleType (t :: ts))) true := by
+  have h := tuple_typed hO ⟨_, h1⟩ ⟨_, h2⟩
+  refine hO.det_true h.1 ?_
+  simp only [Oracle.answer]
+  have e1 : O.has_type Q env u t = true := hO.det h1
+  have e2 : O.has_type Q env (.TupleV us) (.TupleType ts) = true := hO.det h2
+  rw [h.2, e1, e2]
+  rfl
+
+theorem nil_typed (hO : O.Sound) (Q : Program) (env : Env) (v : Value) :
+    O.WF (.has_type Q env v (.TupleType [])) ∧
+      (O.has_type Q env v (.TupleType []) = true ↔ v = .TupleV []) := by
+  have w : O.WF (.has_type Q env v (.TupleType [])) := by
+    cases v
+    case TupleV vs =>
+      have w : O.WF (.have_types Q env vs []) := by cases vs <;> wf_leaf
+      wf_of [w]
+    all_goals wf_leaf
+  refine ⟨w, ?_⟩
+  rw [hO.has_type _ _ _ _ w]
+  cases v <;> simp only [Bool.false_eq_true, reduceCtorEq]
+  rename_i vs
+  rw [hO.have_types _ _ _ _ (by cases vs <;> wf_leaf)]
+  cases vs <;> simp
+
+/-- The tuples of types whose values relate. -/
+theorem nil_alike (hO : O.Sound) {tys tys' : List TypeBinding} :
+    TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType []) (.TupleType []) (.tuple []) := by
+  have e := nil_typed (O := O) hO
+  refine ⟨fun _ _ => (e _ _ _).1, fun _ _ => (e _ _ _).1, fun _ _ v hv => ?_, fun _ _ v hv => ?_⟩ <;>
+    · obtain rfl := (e _ _ _).2.1 hv
+      exact ⟨.TupleV [], (e _ _ _).2.2 rfl, .tupleNil⟩
+
+@[inherit_doc nil_alike]
+theorem cons_below (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts ts' : List Ty} {k : Kind}
+    {ks : List Kind} {n : Nat} (hA : TypedBelow O Ps P N R E T0 Ko S tys tys' t t' k n)
+    (hr : TypedBelow O Ps P N R E T0 Ko S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks) n) :
+    TypedBelow O Ps P N R E T0 Ko S tys tys' (.TupleType (t :: ts))
+      (.TupleType (t' :: ts')) (.tuple (k :: ks)) (n + 1) := by
+  have below : ∀ {Q : Program} {env : Env} {T : Ty},
+      (∀ v, sizeOf v < n → O.WF (.has_type Q env v T)) → ∀ {v : Value}, sizeOf v < n + 1 →
+      ∀ x, sizeOf x < sizeOf v → O.WF (.has_type Q env x T) := fun h v hv x hx => h x (by omega)
+  refine ⟨fun vars v hv => tuple_wf hO (below (hA.wfS vars) hv) (below (hr.wfS vars) hv),
+    fun vars v hv => tuple_wf hO (below (hA.wfP vars) hv) (below (hr.wfP vars) hv),
+    fun vars vars' v hs hv => ?_, fun vars vars' v hs hv => ?_⟩
+  · obtain ⟨u, us, rfl, h1, h2⟩ :=
+      (tuple_iff hO (below (hA.wfS vars) hs) (below (hr.wfS vars) hs)).1 hv
+    have sz := tuple_size (v := u) (vs := us)
+    obtain ⟨u', h1', r1⟩ := hA.fwd vars vars' u (by omega) h1
+    obtain ⟨us', h2', r2⟩ := hr.fwd vars vars' _ (by omega) h2
     obtain ⟨us', rfl⟩ : ∃ ws, us' = .TupleV ws := by cases r2 <;> exact ⟨_, rfl⟩
-    exact ⟨_, by rw [(tuple_typed hO (hA.wfP vars' u') (hr.wfP vars' _)).2, h1', h2']; rfl,
-      .tupleCons r1 r2⟩
-  · obtain ⟨u, us, rfl, h1, h2⟩ := parts _ _ _ _ (hA.wfP vars') (hr.wfP vars') v hv
-    obtain ⟨u', h1', r1⟩ := hA.back vars vars' u h1
-    obtain ⟨us', h2', r2⟩ := hr.back vars vars' _ h2
+    exact ⟨_, tuple_det hO h1' h2', .tupleCons r1 r2⟩
+  · obtain ⟨u, us, rfl, h1, h2⟩ :=
+      (tuple_iff hO (below (hA.wfP vars') hs) (below (hr.wfP vars') hs)).1 hv
+    have sz := tuple_size (v := u) (vs := us)
+    obtain ⟨u', h1', r1⟩ := hA.back vars vars' u (by omega) h1
+    obtain ⟨us', h2', r2⟩ := hr.back vars vars' _ (by omega) h2
     obtain ⟨us', rfl⟩ : ∃ ws, us' = .TupleV ws := by cases r2 <;> exact ⟨_, rfl⟩
-    exact ⟨_, by rw [(tuple_typed hO (hA.wfS vars u') (hr.wfS vars _)).2, h1', h2']; rfl,
-      .tupleCons r1 r2⟩
+    exact ⟨_, tuple_det hO h1' h2', .tupleCons r1 r2⟩
+
+@[inherit_doc nil_alike]
+theorem cons_alike (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts ts' : List Ty} {k : Kind}
+    {ks : List Kind} (hA : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k)
+    (hr : TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks)) :
+    TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType (t :: ts))
+      (.TupleType (t' :: ts')) (.tuple (k :: ks)) :=
+  .of_below hO fun n => (cons_below hO (hA.below hO n) (hr.below hO n)).mono (Nat.le_succ n)
 
 /-- The values of a parameter of a quantifier are typed alike in both programs. -/
 theorem param_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)

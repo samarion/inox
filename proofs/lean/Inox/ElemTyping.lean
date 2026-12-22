@@ -100,43 +100,6 @@ theorem fixed_map (hO : O.Sound) {A B : Ty} (hA : Fixed O Q A) (hB : Fixed O Q B
     simp only [env_types, hr, Inox.Bridge.resolve_empty hO, hA.same hO hr.1 vars,
       hB.same hO hr.2 vars]
 
-theorem bag_entries_wf {env : Env} {A : Ty} (hA : ∀ v, O.WF (.has_type Q env v A)) :
-    ∀ xs, O.WF (.bag_has_type Q env xs A)
-  | [] => by wf_leaf
-  | .BagEntry x n :: xs => by
-    have h1 := hA x
-    have h2 := bag_entries_wf hA xs
-    wf_of [h1, h2]
-
-theorem bag_entries_iff (hO : O.Sound) {env : Env} {A : Ty} (hA : ∀ v, O.WF (.has_type Q env v A)) :
-    ∀ {xs : List BagEntry}, O.bag_has_type Q env xs A = true ↔
-      ∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ O.has_type Q env x A = true
-  | [] => by rw [hO.bag_has_type _ _ _ _ (bag_entries_wf hA _)]; simp
-  | .BagEntry x n :: xs => by
-    rw [hO.bag_has_type _ _ _ _ (bag_entries_wf hA _)]
-    simp only [Bool.and_eq_true, decide_eq_true_eq, bag_entries_iff hO hA, List.mem_cons,
-      BagEntry.BagEntry.injEq]
-    constructor
-    · rintro ⟨h1, h⟩ x' n' (⟨rfl, rfl⟩ | hm)
-      · exact h1
-      · exact h x' n' hm
-    · exact fun h => ⟨h x n (.inl ⟨rfl, rfl⟩), fun x' n' hm => h x' n' (.inr hm)⟩
-
-/-- The values of a type of bags. -/
-theorem bag_iff (hO : O.Sound) {env : Env} {A : Ty} (hA : ∀ v, O.WF (.has_type Q env v A))
-    {v : Value} : O.has_type Q env v (.BagType A) = true ↔ ∃ b xs, v = .BagV b xs ∧
-      erase b = erase (O.resolve (env_types env) A) ∧
-      (∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ O.has_type Q env x A = true) ∧
-      ∃ fuel, distinct_values O Q fuel (bag_elems xs) = .Ok true := by
-  rw [hO.has_type _ _ _ _ (bag_wf hA v)]
-  constructor
-  · intro h
-    cases v <;> simp only [Bool.false_eq_true] at h
-    simp only [Bool.and_eq_true, decide_eq_true_eq, bag_entries_iff hO hA] at h
-    exact ⟨_, _, rfl, h⟩
-  · rintro ⟨b, xs, rfl, h⟩
-    simpa only [Bool.and_eq_true, decide_eq_true_eq, bag_entries_iff hO hA] using h
-
 theorem fixed_bag (hO : O.Sound) {A : Ty} (hA : Fixed O Q A) : Fixed O Q (.BagType A) := by
   refine fixed_of hO (fun a => by simp) fun tenv vars T v hT hr => ?_
   cases T <;> try (rw [hO.resolve] at hr; simp at hr; done)
