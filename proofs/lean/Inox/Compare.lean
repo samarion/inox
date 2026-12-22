@@ -345,7 +345,7 @@ def ExtLeaf (O : Oracle) (Q : Program) (a : Value) : Prop :=
 
 /-- Values that both programs compare as `Equals` does are equal in the input where their encodings
 are. -/
-theorem leaf_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2) {k : Kind} (hc : Cmp S k)
+theorem leaf_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2) {k : Kind}
     {a a' b b' : Value} (la : ExtLeaf O Ps a) (la' : ExtLeaf O P a')
     (ha : Rel O P N R E T0 Ko S k a a') (hb : Rel O P N R E T0 Ko S k b b') :
     SameExt O Ps P a a' b b' := by
@@ -354,7 +354,7 @@ theorem leaf_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2) {k : Kind} (hc : C
   simp only [decide_eq_true_eq]
   constructor
   · rintro ⟨n, h⟩
-    obtain ⟨m, _, e⟩ := hB.value_eq hc a a' b b' _ ha hb h
+    obtain ⟨m, _, e⟩ := hB.value_eq a a' b b' _ ha hb h
     exact ⟨m, e m (Int.le_refl m)⟩
   · rintro ⟨n, h⟩
     obtain ⟨m, _, e⟩ := rel_value_eq_back hB a' a b' b _ ha hb h
@@ -412,8 +412,6 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2)
     ∀ (n : Nat) {k : Kind}, K k → ∀ {a a' b b' : Value}, sizeOf a + sizeOf b < n →
       Rel O P N R E T0 Ko S k a a' → Rel O P N R E T0 Ko S k b b' → SameExt O Ps P a a' b b' := by
   have hO := hB.sound
-  have cmp : ∀ {k : Kind}, foKind (fun _ => false) k = true → Cmp S k := fun h =>
-    ⟨fun _ => false, fun _ => ⟨fun _ _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩, .inr h⟩
   intro n
   induction n with
   | zero => intro _ _ _ _ _ _ h; omega
@@ -446,20 +444,19 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2)
   | other a _ h => cases hb with | other _ _ h' => exact extO _ _ h h'
   | closure => exact hF _ _ hp _ _ _ _ ha0 hb
   | prop => exact hp.elim
-  | int n => exact leaf_sameExt hB (cmp rfl) (fun _ _ => rfl) (fun _ _ => rfl) (.int n) hb
-  | bool c => exact leaf_sameExt hB (cmp rfl) (fun _ _ => rfl) (fun _ _ => rfl) (.bool c) hb
+  | int n => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.int n) hb
+  | bool c => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.bool c) hb
   | prim c v h =>
     have l : ∀ Q, ExtLeaf O Q a := fun Q => by
       cases c <;> cases a <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;>
         exact fun _ _ => rfl
-    exact leaf_sameExt hB (cmp rfl) (l _) (l _) (.prim c a h) hb
+    exact leaf_sameExt hB (l _) (l _) (.prim c a h) hb
   | bag i t xs c args hxs henc hc ht =>
-    refine leaf_sameExt hB (cmp rfl) (fun _ _ => rfl) (fun _ _ => ?_) (.bag i t xs c args hxs henc hc ht)
+    refine leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => ?_) (.bag i t xs c args hxs henc hc ht)
       hb
     simp only [Oracle.rhsWith, sort_equality_bag hB.wrap]
   | map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5 =>
-    obtain ⟨A, hA, hk⟩ := hp
-    exact leaf_sameExt hB ⟨A, fun _ => hA, .inr hk⟩ (fun _ _ => rfl) (fun _ _ => rfl)
+    exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl)
       (.map kt kt' vt vt' xs xs' d d' hl h1 h2 h3 h4 h5) hb
   | tupleNil => cases hb; exact fun _ _ _ _ => rfl
   | tupleCons h1 h2 =>
@@ -525,7 +522,6 @@ theorem fo_parts {A : Id → Bool} (hA : S.fo A) (k : Kind) (h : foKind A k = tr
     exact fun c fs hc => all (by
       rw [substFields_snd]
       exact foKinds_subst h.2 _ (hA.2 _ _ _ hc h.1))
-  | map => exact ⟨A, hA, h⟩
   | set => simpa only [ExtParts, foKind] using h
   | fn | prop => simp [foKind] at h
   | _ => trivial

@@ -170,7 +170,6 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs Ps)
     (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs P)
     (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g P)
-    (hE : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft)
     (sS : SortsIn S.sorts S.invs Ps) (sP : SortsIn S.sorts S.invs P)
     {κ : Nat → Kind} (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
     {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, foKind A (κ i) = true)
@@ -184,7 +183,7 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     Base O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S inv bi eq b1 b2 := by
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo sS)
   have wP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo sP)
-  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 hKo other cS cP pS pP hE hA hfo hf
+  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 hKo other cS cP pS pP hA hfo hf
   have up : ∀ n m i v v', n ≤ m → stage O Ps P N T0 Ko S κ n i v v' →
       stage O Ps P N T0 Ko S κ m i v v' := by
     intro n m i v v' h
@@ -273,7 +272,7 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     erased := erased, noBag := noBag, typed := typed
     closed := closed, extO := extO, funEq := hfe
     ext := fun i a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; same n i a a' b b' h1 h2
-    noFunEq := hE, sortsS := sS, sortsP := sP
+    sortsS := sS, sortsP := sP
     keyS := keyS, key := key
     keyK := fun k ⟨_, hA', hk⟩ => ⟨_, rel_keyEq hO keyS hKo cS pS hA' hk⟩
     flat := fun i hi a a' b b' ha hb =>

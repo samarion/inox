@@ -36,7 +36,6 @@ structure CSig where
   elems : List (Kind × Bool × Bool)
   /-- The kind of the type parameters of the sorts of `sorts`. -/
   paramKind : Kind
-  extEq : Bool
   /-- The functions with type parameters called at types that aren't those of elements: the
   function, the type arguments and the kinds of its parameters and result. -/
   funsAt : List (Id × List Ty × List Kind × Kind) := []
@@ -94,7 +93,6 @@ def CSig.sig (S : CSig) : Sig where
   paramKind := S.paramKind
   flatElem i := match S.elems[i]? with | some e => e.2.1 | none => false
   quant i := match S.elems[i]? with | some e => e.2.2 | none => false
-  extEq := S.extEq
   funsAt f tps := entryOf S.funsAt f tps
   pctors c := S.pctors.lookup c
   merge := S.merge
@@ -1062,7 +1060,6 @@ def extCheck (S : CSig) : Nat → Kind → Bool
         match k' with
         | .fn ks r => S.totalFns && S.cmpArgs.any (kindsEq ks) && extCheck S n r
         | .prop => false
-        | .map a b => foCheck S (.map a b)
         | _ => true
 
 theorem extCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, extCheck S n k = true → CmpExt S.sig k
@@ -1087,7 +1084,6 @@ theorem extCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, extCheck S n k = t
         exact fun c fs hc p hm => hp p (List.mem_flatMap.2 ⟨_, mem_of_lookup hc, by simpa using hm⟩)
       | app s ks =>
         exact fun c fs hc p hm => hp p (List.mem_flatMap.2 ⟨_, mem_of_lookup hc, by simpa using hm⟩)
-      | map => exact foCheck_sound h2
       | _ => trivial
     all_goals
       have h2 := (h.2 _ hk).2
@@ -1127,21 +1123,16 @@ where
         s' != s || nbKinds S.sig.flatElem B.contains (fs.map Prod.snd)
       if B'.length == B.length then B else go n B'
 
-/-- Whether values of the kind `k` can be compared, and, where `u`, their encodings with no more
-fuel. -/
+/-- Whether, where `u`, the encodings of values of the kind `k` are compared with no more fuel than
+the values. -/
 def cmpCheck (S : CSig) (k : Kind) (u : Bool) : Bool :=
-  (!S.extEq || foKind (foSorts S).contains k && foSig S (foSorts S)) &&
-    (!u || nbKind S.sig.flatElem (nbSorts S).contains k && nbSig S (nbSorts S))
+  !u || nbKind S.sig.flatElem (nbSorts S).contains k && nbSig S (nbSorts S)
 
 theorem cmpCheck_sound {S : CSig} {k : Kind} {u : Bool} (h : cmpCheck S k u = true) :
-    Cmp S.sig k ∧ (u = true → Nb S.sig k) := by
-  simp only [cmpCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-  refine ⟨?_, fun hu => ?_⟩
-  · rcases h.1 with hx | ⟨hk, hs⟩
-    · exact ⟨fun _ => true, fun h' => by simp [CSig.sig, hx] at h', .inl hx⟩
-    · exact ⟨_, fun _ => foSig_sound hs, .inr hk⟩
-  · obtain ⟨hk, hs⟩ := h.2.resolve_left (by simp [hu])
-    exact ⟨_, nbSig_sound hs, hk⟩
+    u = true → Nb S.sig k := by
+  intro hu
+  simp only [cmpCheck, hu, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+  exact ⟨_, nbSig_sound h.2, h.1⟩
 
 /-- The kind that an operand of a proposition is encoded at: that of propositions for one, which
 its truth reads, and that of the Booleans for another expression, whose value is its truth. -/
@@ -1518,7 +1509,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | cl, Γ, .SetDifference a b, .SetDifference a' b', .set k, u =>
     cmpCheck S k u && encodesCheck N S Te g cl Γ a a' (.set k) u && encodesCheck N S Te g cl Γ b b' (.set k) u
   | false, Γ, .MapMerge m a b, .FunctionInvocation f _ [m', a', b'], .map kk kv, u =>
-    !u && (match S.merge with | some (f0, _) => f == f0 | none => false) && cmpCheck S kk false && encodesCheck N S Te g false Γ m m' (.set kk) false &&
+    !u && (match S.merge with | some (f0, _) => f == f0 | none => false) && encodesCheck N S Te g false Γ m m' (.set kk) false &&
       encodesCheck N S Te g false Γ a a' (.map kk kv) false &&
       encodesCheck N S Te g false Γ b b' (.map kk kv) false
   | cl, Γ, .FiniteMap [] d kt vt, .FiniteMap [] d' kt' vt', .map _kk kv, u =>
@@ -1625,8 +1616,8 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     · exact .primOp (.ge _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
-    exact .eq hc hu (iha h.1.2) (ihb h.2)
+    have hu := cmpCheck_sound h.1.1
+    exact .eq hu (iha h.1.2) (ihb h.2)
   · next iha => exact .not (iha h)
   · exact .andNil
   · next iha ihb =>
@@ -1985,39 +1976,39 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .setEmpty _ h.2
   · next iha ihe =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
-    exact .setAdd hc hu (iha h.1.2) (ihe h.2)
+    have hu := cmpCheck_sound h.1.1
+    exact .setAdd hu (iha h.1.2) (ihe h.2)
   · next ihe iha =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
-    exact .member hc hu (ihe h.1.2) (iha h.2)
+    have hu := cmpCheck_sound h.1.1
+    exact .member hu (ihe h.1.2) (iha h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
-    exact .subset hc hu (iha h.1.2) (ihb h.2)
+    have hu := cmpCheck_sound h.1.1
+    exact .subset hu (iha h.1.2) (ihb h.2)
   · simp at h
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
-    exact .setUnion hc hu (iha h.1.2) (ihb h.2)
+    have hu := cmpCheck_sound h.1.1
+    exact .setUnion hu (iha h.1.2) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
-    exact .setInter hc hu (iha h.1.2) (ihb h.2)
+    have hu := cmpCheck_sound h.1.1
+    exact .setInter hu (iha h.1.2) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
-    exact .setDiff hc hu (iha h.1.2) (ihb h.2)
+    have hu := cmpCheck_sound h.1.1
+    exact .setDiff hu (iha h.1.2) (ihb h.2)
   · next ihm iha ihb =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨hu, h0⟩, hk⟩, hm⟩, ha⟩, hb⟩ := h
+    obtain ⟨⟨⟨⟨hu, h0⟩, hm⟩, ha⟩, hb⟩ := h
     simp only [Bool.not_eq_true'] at hu
     subst hu
     split at h0
     · next f0 g hS =>
       simp only [beq_iff_eq] at h0
       subst h0
-      exact .mapMerge hS (cmpCheck_sound hk).1 (ihm hm) (iha ha) (ihb hb)
+      exact .mapMerge hS (ihm hm) (iha ha) (ihb hb)
     · cases h0
   · next ihd =>
     simp only [Bool.and_eq_true] at h
@@ -2027,12 +2018,12 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .mapEmpty h2 h4 (ihd h5)
   · next ihm ihk =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1
-    exact .mapApply hc hu (ihm h.1.2) (ihk h.2)
+    have hu := cmpCheck_sound h.1.1
+    exact .mapApply hu (ihm h.1.2) (ihk h.2)
   · next ihm ihk ihw =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨hc, hu⟩ := cmpCheck_sound h.1.1.1
-    exact .mapUpdated hc hu (ihm h.1.1.2) (ihk h.1.2) (ihw h.2)
+    have hu := cmpCheck_sound h.1.1.1
+    exact .mapUpdated hu (ihm h.1.1.2) (ihk h.1.2) (ihw h.2)
   · next iha => exact .propNot (propKind_ok _) (iha h)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h

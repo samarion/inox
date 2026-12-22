@@ -268,7 +268,6 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (hTW : O.TypingWF Re.program) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hsig : sigEmpty C.sig = true) (hel : elemsOk C = true)
-    (hext : (C.sig.extEq || !R0.extEq) = true)
     (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true) :
     ∃ R E, Base O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
@@ -294,13 +293,6 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (fun c _ _ h => by simp [hc] at h) (fun c _ _ h => by simp [hc] at h)
     (fun c _ _ h => by simp [hpc] at h) (fun c _ _ h => by simp [hpc] at h)
     (fun f g h => by simp [CSig.sig, hm] at h)
-    (fun h => by
-      have h' : C.sig.extEq = false := h
-      rw [h'] at hext
-      simp only [Bool.false_or, Bool.not_eq_eq_eq_not, Bool.not_true] at hext
-      exact ⟨R0.funs, R0.ctors, R0.sorts, R0.interps,
-        (if R0.total then .TotalFunctions else .PartialFunctions),
-        by simp [InputRead.program, hext]⟩)
     (hsorts _) (hsorts _) (fun i => elemKind_or _ (elemOk_all hel i))
     ⟨fun c _ _ h => by simp [hc] at h, fun c _ _ h => by simp [hpc] at h⟩
     (fun i => (ok i).1.1.2)
@@ -340,10 +332,10 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
   split at h
   · next L _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hcs⟩, hext⟩, hcmp⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hcs⟩, hcmp⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
     have hok := coversRead_ok (Inox.Input.readInput certificate (some L.N))
     have hSo := sigOk_sound hok.1
-    obtain ⟨R, E, hB⟩ := base_of (O := O) hO hTW hSo hnames hb hsig hel hext hcmp
+    obtain ⟨R, E, hB⟩ := base_of (O := O) hO hTW hSo hnames hb hsig hel hcmp
     simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
     obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hcalls⟩ := hsig
     have hT := elems_at hO hel

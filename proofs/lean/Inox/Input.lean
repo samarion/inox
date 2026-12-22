@@ -383,8 +383,7 @@ def defsCheck (N : Names) (S : CSig) (E : Kinds) (defs : List (Id × List Id × 
 
 /-- The signature without anything. -/
 def CSig.empty : CSig :=
-  { ctors := [], funs := [], unint := [], flat := [], sorts := [], elems := [], paramKind := .int
-    extEq := true }
+  { ctors := [], funs := [], unint := [], flat := [], sorts := [], elems := [], paramKind := .int }
 
 def Coverage.none (n : Nat) (why : String) : Coverage :=
   { names := namesOf ⟨[], []⟩, sig := .empty, kinds := {}, defs := [], scopes := [], scopesAt := [],
@@ -720,7 +719,7 @@ def coversAt (R : Read) (cmp : Bool) (top : Ty) : Coverage :=
     | none => []
   let S : CSig :=
     { ctors := ctors, pctors := pctors, funs := [], unint := [], flat := [], sorts := []
-      elems := E.elems.map (·, true, false), paramKind := paramKind, extEq := R.extEq
+      elems := E.elems.map (·, true, false), paramKind := paramKind
       merge := R.merge }
   -- the elements without bags, and those that quantifiers may range over
   let nb := (nbSorts S).contains

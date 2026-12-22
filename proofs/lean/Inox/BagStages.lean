@@ -290,7 +290,6 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
     (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs P)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs Ps)
     (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs P)
-    (hne : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft)
     {A : Id → Bool} (hA : S.fo A) (hκ : ∀ i, foKind A (κ i) = true)
     (hf : ∀ i, S.flatElem i = true → Nb S (κ i)) : ∀ n,
       EqBase O Ps P N (stage O Ps P N T0 Ko S κ n) (fun _ => veq O Ps) Ko S eq b1 b2 ∧
@@ -300,7 +299,7 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
   | zero =>
     refine ⟨{
       sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12, other := other
-      ctorS := cS, ctor := cP, pctorS := pS, pctor := pP, noFunEq := hne
+      ctorS := cS, ctor := cP, pctorS := pS, pctor := pP
       keyS := fun i => ?_, key := fun i => ⟨fun _ _ _ _ h => h.elim⟩
       flat := fun _ _ _ _ _ _ h => h.elim }, fun _ _ _ h => h.elim⟩
     have no : ∀ v, ¬ Dom (stage O Ps P N T0 Ko S κ 0 i) v := fun _ ⟨_, h⟩ => h
@@ -313,7 +312,7 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
     have at0 : ∀ (fuel : Int) i a a' b b', stage O Ps P N T0 Ko S κ (n + 1) i a a' →
         stage O Ps P N T0 Ko S κ (n + 1) i b b' →
         Up (Nb S (κ i)) fuel fun f => O.value_eq P f a' b' = .Ok (veq O Ps a b) :=
-      fun fuel i a a' b b' ha hb => hB.value_eq ⟨A, fun _ => hA, .inr (hκ i)⟩ a a' b b' _ ha hb
+      fun fuel i a a' b b' ha hb => hB.value_eq a a' b b' _ ha hb
         ((keyS i).eq fuel a b ⟨_, ha⟩ ⟨_, hb⟩)
     have key : ∀ i, KeyRel O P (stage O Ps P N T0 Ko S κ (n + 1) i) (veq O Ps) := fun i =>
       ⟨fun a a' b b' ha hb => by
@@ -321,7 +320,7 @@ theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWr
         exact ⟨m.toNat, fun f hf => h f (by omega)⟩⟩
     refine ⟨{
       sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12, other := other
-      ctorS := cS, ctor := cP, pctorS := pS, pctor := pP, noFunEq := hne
+      ctorS := cS, ctor := cP, pctorS := pS, pctor := pP
       keyS := keyS, key := key
       flat := fun i hi a a' b b' ha hb fuel => by
         obtain ⟨m, h1, h⟩ := at0 fuel i a a' b b' ha hb
