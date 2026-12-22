@@ -39,12 +39,13 @@ variable {O : Oracle} {P : Program} {G : Graph} {Pq : Program} {D : List Data} {
   {Γq : List (Id × Ty)} {env' : Env} {R : InputRead} {L : Link}
 
 /-- `hEqP` of `plow_sound` for operands at kinds of function values. -/
-theorem extP_kind (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a' b' : Expr}
+theorem extP_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+    (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a' b' : Expr}
     {m : Int} (hk : (∃ h n, k = .fn h n ∧ arrowTyB (tyE D Sq Γq a') = true) ∨ ∃ g, k = .code g)
     (hv : RelK O P (kindTy R L) k v v') (hw : RelK O P (kindTy R L) k w w')
     (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
-  have he := relK_eq hO hEC hE hv hw h
+  have he := relK_eq hO hTW hEC hE hv hw h
   subst he
   rcases hk with ⟨h, n, rfl, hT⟩ | ⟨g, rfl⟩
   · refine ⟨.fnEq hT ha hb rfl, fun h1 _ => ?_⟩
@@ -56,7 +57,8 @@ theorem extP_kind (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {
     exact ⟨.bool this, fun _ _ => this⟩
 
 /-- `hEqN` of `plow_sound` for operands at kinds of function values. -/
-theorem extN_kind (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
+theorem extN_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+    (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
     {a' b' : Expr} {m : Int}
     (hk : (∃ h n, k = .fn h n ∧ arrowTyB (tyE D Sq Γq a') = true) ∨ ∃ g, k = .code g)
     (hk' : (∃ h n, k' = .fn h n ∧ arrowTyB (tyE D Sq Γq b') = true) ∨ ∃ g, k' = .code g)
@@ -72,7 +74,7 @@ theorem extN_kind (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK
     rcases hk' with ⟨h2, n', rfl, hT'⟩ | ⟨g', rfl⟩
   · refine ⟨.fnEq hT ha hb (trV_mkClo_ne ?_), fun h1 _ => ?_⟩
     · rintro ⟨rfl, hj⟩
-      rw [relK_ext_of_code hO hEC hE hv hw rfl hj] at h
+      rw [relK_ext_of_code hO hTW hEC hE hv hw rfl hj] at h
       cases h
     · simp only [hasFnEq] at h1
       rw [hT] at h1; cases h1
@@ -83,7 +85,7 @@ theorem extN_kind (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK
     have := feval_equals_int hO ha hb
     have hne : ¬ chainCodeT O P (erase (kindTy R L (.code g))) v =
         chainCodeT O P (erase (kindTy R L (.code g))) w := fun hj => by
-      rw [relK_ext_of_code hO hEC hE hv hw rfl hj] at h
+      rw [relK_ext_of_code hO hTW hEC hE hv hw rfl hj] at h
       cases h
     simp only [hne, decide_false] at this
     exact ⟨.bool this, fun _ _ => this⟩
@@ -522,11 +524,11 @@ theorem falseQ_sound :
             (hK.mono (witKeys_wpath _ _ ha0))
       exact (plow_sound (Rel := RelK O Ps (kindTy R L)) (D := D) (Sq := Sq) (Γq := Γq) hL hB
         (fun k v w v' w' a b a' b' m hf _ hv hw h ha hb =>
-          extP_kind (L := L) hO hEC hE (fkQ_kind hf) hv hw h ha hb)
+          extP_kind (L := L) hO hTW hEC hE (fkQ_kind hf) hv hw h ha hb)
         (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
-          extN_kind hO hEC hE (fkQ_kind hf) (fkQ_kind hf') hc hv hw h ha hb)
+          extN_kind hO hTW hEC hE (fkQ_kind hf) (fkQ_kind hf') hc hv hw h ha hb)
         (fun _ h => by cases h) hHF hO (fun _ _ _ hv => relK_code_closure hv)
-        (fun _ _ _ _ _ _ _ _ hv hw => relK_code_eq hO hEC hE hv hw) 1000).2.1 e b' h he
+        (fun _ _ _ _ _ _ _ _ hv hw => relK_code_eq hO hTW hEC hE hv hw) 1000).2.1 e b' h he
 
 end Sound
 
