@@ -10685,6 +10685,38 @@ theorem vrs_low {K : Id → Option Id} {cd : Ty → Value → Int} (D : List Dat
     exact ⟨u :: us, .cons hu hus, by simp only [List.map_cons, he, hes]⟩
 end
 
+/-- The conditions that `guardOkN` accepts are true, where those that `guardOk` accepts are. -/
+theorem guardOkN_sound {G : Graph} {O : Oracle} {P : Program} {env : Env} {R : InputRead}
+    {r : TermSteps} {L : Link}
+    (hb : ∀ g', guardOk R r L g' = true →
+      ∃ N : Int, ∀ m, N ≤ m → feval G O P m env g' = .Ok (.BoolV true)) :
+    ∀ n g', guardOkN R r L n g' = true →
+      ∃ N : Int, ∀ m, N ≤ m → feval G O P m env g' = .Ok (.BoolV true)
+  | 0, g', h => hb g' h
+  | n + 1, g', h => by
+    simp only [guardOkN, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact hb g' h
+    · split at h
+      · obtain ⟨N, hN⟩ := guardOkN_sound hb n _ h
+        exact ⟨N, fun m hm => feval_ite_ok (t := true) (by rw [fevalA]) (hN m hm)⟩
+      · next gs =>
+        have hall : ∀ gs : List Expr, (∀ g ∈ gs, guardOkN R r L n g = true) →
+            ∃ N : Int, ∀ m, N ≤ m → feval_andA (asmC G O P) G O P m env gs = .Ok (.BoolV true) := by
+          intro gs
+          induction gs with
+          | nil => exact fun _ => ⟨0, fun m _ => by simp [feval_andA]⟩
+          | cons g gs ih =>
+            intro hg
+            obtain ⟨N1, h1⟩ := guardOkN_sound hb n g (hg g List.mem_cons_self)
+            obtain ⟨N2, h2⟩ := ih fun x hx => hg x (List.mem_cons_of_mem _ hx)
+            refine ⟨max N1 N2, fun m hm => ?_⟩
+            simp only [feval_andA, feval_boolA, h1 m (le_trans (le_max_left _ _) hm), ↓reduceDIte]
+            exact h2 m (le_trans (le_max_right _ _) hm)
+        obtain ⟨N, hN⟩ := hall gs (by simpa only [List.all_eq_true] using h)
+        exact ⟨N, fun m hm => by rw [fevalA]; exact hN m hm⟩
+      · cases h
+
 open Classical in
 /-- The call of a typing symbol that the graph answers by `typingGS` is a guard of `GuardOk`,
 where the lowerings of the values of the type of the input are typed in the program `P` of the
@@ -13761,7 +13793,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           exact relK_code_eq hO hTW hEC (by simp [IsExt, hfx.1]) (relO_fn hv rfl)
             (relO_fn hw rfl))
         Inox.FLocal.asmC_local
-        (fun g' hg => by
+        (guardOkN_sound (fun g' hg => by
           -- a guard that a typing or a final constraint entails
           unfold guardOk at hg
           rw [← hLp0] at hg
@@ -13777,7 +13809,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               (qdOf_wf hO (dataOk_of_check (by
                 simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _)
               1000 e (lamSub L g') (max m0 0) (le_max_right _ _) hNt hH
-              ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m0 0) e _).ok hm0)))
+              ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m0 0) e _).ok hm0))) 4)
         (fun _ _ _ _ _ _ _ h _ => by simp [PCtx.plain] at h)
         1000 _ _ rfl).1 q q' hlow hf
       exact ⟨N, fun m hm => ⟨(hN m hm).1, fun hfe => (hN m hm).2 hfe (by
@@ -14421,12 +14453,17 @@ theorem guardOk_interps (R : InputRead) (is : List Interpretation) (r : TermStep
     typings_interps, exs_interps, typGuards_interps, typedAsm_interps]
   rfl
 
+theorem guardOkN_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    ∀ n, guardOkN { R with interps := is } r L n = guardOkN R r L n
+  | 0 => by funext g; simp only [guardOkN, guardOk_interps]
+  | n + 1 => by funext g; simp only [guardOkN, guardOk_interps, guardOkN_interps R is r L n]
+
 theorem plowOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     plowOk { R with interps := is } r L = plowOk R r L := by
   funext q'
   unfold plowOk
   simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps,
-    typings_interps, exs_interps, falseQ_interps, typGuards_interps, guardOk_interps]
+    typings_interps, exs_interps, falseQ_interps, typGuards_interps, guardOkN_interps]
   rfl
 
 theorem holdOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
