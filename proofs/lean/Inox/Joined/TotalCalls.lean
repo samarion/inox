@@ -128,6 +128,20 @@ theorem lookup_kinds {K : Id → Option Id} {C : Codes} {CT : DCodes}
         exact ⟨v', w', by simpa [lookup_var, Ne.symm hxy, hxy] using a1,
           by simpa [lookup_var, Ne.symm hxy, hxy] using a2, a3⟩
 
+/-- The names of `fnParams` are not those of other variables. -/
+theorem fnParams_ne {n : Nat} {x : Id} (hx : x ∈ param_ids (fnParams n)) : x ≠ "f" ∧ x ≠ "y" := by
+  obtain ⟨i, -, rfl⟩ : ∃ i, i < n ∧ x = "$" ++ String.ofList (List.replicate (i + 1) 'a') := by
+    have : param_ids (fnParams n) = (List.range n).map fun i => "$" ++ String.ofList (List.replicate (i + 1) 'a') := by
+      simp only [fnParams]
+      generalize List.range n = l
+      induction l with
+      | nil => rfl
+      | cons i l ih => simp only [List.map_cons, param_ids, ih]
+    rw [this] at hx
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
+    exact ⟨i, List.mem_range.mp hi, rfl⟩
+  constructor <;> intro h <;> have := congrArg String.toList h <;> simp at this
+
 section Sound
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
@@ -155,19 +169,7 @@ theorem call_of_app (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
   let ids := param_ids (fnParams ks.length)
   have hnd : ids.Nodup := fnParams_nodup _
   have hidl : ids.length = ks.length := fnParams_length _
-  have hdol : ∀ x ∈ ids, x ≠ "f" ∧ x ≠ "y" := by
-    intro x hx
-    obtain ⟨i, -, rfl⟩ : ∃ i, i < ks.length ∧ x = "$" ++ String.ofList (List.replicate (i + 1) 'a') := by
-      have : ids = (List.range ks.length).map fun i => "$" ++ String.ofList (List.replicate (i + 1) 'a') := by
-        simp only [ids, fnParams]
-        generalize List.range ks.length = l
-        induction l with
-        | nil => rfl
-        | cons i l ih => simp only [List.map_cons, param_ids, ih]
-      rw [this] at hx
-      obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
-      exact ⟨i, List.mem_range.mp hi, rfl⟩
-    constructor <;> intro h <;> have := congrArg String.toList h <;> simp at this
+  have hdol : ∀ x ∈ ids, x ≠ "f" ∧ x ≠ "y" := fun x hx => fnParams_ne hx
   obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ids) (vs := vs) (by rw [hidl, hlen.1])
   obtain ⟨bs', hbs'⟩ := bind_all_ok' (ids := ids) (vs := ws) (by rw [hidl, hlen.2])
   let e : Expr := .Let "y" (.Application (.Variable "f") (ids.map .Variable)) (.BooleanLiteral true)
