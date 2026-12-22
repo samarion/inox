@@ -351,7 +351,7 @@ steps may also change the bodies of the function values that the body makes on t
 results both ways (`runTo_of_simpBodiesRev`).
 
 **Which applications the facts may speak of.** An unfolding holds where evaluation goes through the
-application. `callsLam` (`Inox/Rules/LamReach.lean`) follows the evaluation through the bodies of
+application. `lamCalls` (`Inox/Rules/LamReach.lean`) follows the evaluation through the bodies of
 lambdas: from the calls that it goes through, an application of a known lambda adds the calls of the
 body at its arguments, so an application inside the body of a lambda, or of the result of a call, is
 covered too.

@@ -1000,7 +1000,7 @@ theorem witV_noClo {v : Value} {T : Ty} (hw : WitV v T) : contains_function v = 
 theorem witV_not_collV {v : Value} {T U : Ty} {k : LK} (h : WitV v T) : ¬CollV v U k := fun hc => by
   rcases collV_cases hc with ⟨_, _, _, _, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, rfl, -⟩ <;>
     (unfold WitV at h; split at h <;>
-      [exact h.elim; exact absurd (witV0_prim h) (by simp [IsPrim])])
+      first | contradiction | exact absurd (witV0_prim h) (by simp [IsPrim]))
 
 theorem witL_of_witV {K : CMap} {C : Codes} {env' : Env} {p : Id × Value} {T : Ty}
     (h : lookup_var (env_vars env') p.1 = .Ok p.2) (hp : WitV p.2 T) :
@@ -1169,7 +1169,7 @@ theorem witL_nil {K : CMap} {env' : Env} {p : Id × Value} {cg : List (Ty × Id)
     {ω ω' : List (Id × Id)} {dk : Id → List Ty → Bool} (h : WitL K C env' p cg ω CT dk) :
     WitL K C env' p [] ω' CT :=
   let ⟨v', h1, h2, h3⟩ := h
-  ⟨v', h1, h2, h3.imp id fun h => ⟨fun _ _ _ hw => by simp at hw, fun _ _ _ hw => by cases hw, h.2.2⟩⟩
+  ⟨v', h1, h2, h3.imp id fun h => ⟨fun _ _ _ hw => by simp at hw, fun _ _ _ hw => (by cases hw), h.2.2⟩⟩
 
 theorem WitL.mono {K : CMap} {C : Codes} {env' : Env} {p : Id × Value}
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {CT : DCodes} {dk dk' : Id → List Ty → Bool}

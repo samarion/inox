@@ -256,7 +256,7 @@ theorem codesT_all (cd : Ty → Value → Int) (T : Ty) (v : Value) :
 
 mutual
 /-- A lowering with codes is one with those of `allCd`. -/
-theorem lowOf_all {K : CMap} :
+theorem lowOf_all {K : Id → Option Id} :
     ∀ {v w : Value}, LowOf cd K v w → LowOf (allCd O P cd) K v w
   | .ClosureV ps b e, _, .clo T => by
     have h := LowOf.clo (cd := allCd O P cd) (K := K) (ps := ps) (b := b) (e := e)
@@ -268,7 +268,7 @@ theorem lowOf_all {K : CMap} :
     rw [lowerV_other (cd' := allCd O P cd .UnitType) hc ht ha]
     exact .other hc ht ha
 /-- `lowOf_all`, position by position. -/
-theorem lowOfs_all {K : CMap} :
+theorem lowOfs_all {K : Id → Option Id} :
     ∀ {vs ws : List Value}, LowOfs cd K vs ws → LowOfs (allCd O P cd) K vs ws
   | _, _, .nil => .nil
   | _, _, .cons h hs => .cons (lowOf_all h) (lowOfs_all hs)

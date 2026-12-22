@@ -216,6 +216,7 @@ theorem collPrim_resolve {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h | .PropType, h => by
     simp [baseTy, collPrim] at h
 
+open Classical in
 /-- Distinct primitive values of one kind are those that the semantics finds distinct. -/
 theorem distinct_of_nodup_pk {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int} {p : PK}
     {xs : List Value} (hx : ∀ x ∈ xs, p.ofV x) (h : xs.Nodup) :
@@ -317,7 +318,7 @@ theorem collV_has {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
   · have hE' := collKey_prim hE
     refine .mmap (fun a b hab => (collPrim_has hE' (hes _ hab).1).1)
       (fun a b hab => (collPrim_has hF (hes _ hab).2).1) (collPrim_has hF hd).1 ?_ ?_
-      (prims_distinct_of_nodup (Inox.Lowered.map_keys _ ▸ hn))
+      (prims_distinct_of_nodup (hn))
     · rintro _ ⟨⟩
       exact hA
     · rintro _ ⟨⟩
@@ -354,9 +355,22 @@ theorem collV_np {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : ¬IsPrim v = 
   rcases collV_cases h with ⟨_, _, _, _, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, rfl, -⟩ <;>
     simp [IsPrim]
 
-theorem collV_noClo {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : has_closure v = false := by
-  rcases collV_cases h with ⟨_, _, _, _, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, rfl, -⟩ <;>
-    simp [has_closure]
+theorem collV_noClo {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : contains_function v = false := by
+  have hp : ∀ {E : Ty} {p : PK} {x : Value}, collPrim E = some p → HasV [] x E →
+      contains_function x = false := fun hE hx =>
+    pk_noClo (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hE hx).2
+  rcases collV_cases h with ⟨_, _, _, _, rfl, -, -, hE, -, hx, -⟩ |
+    ⟨_, _, es, _, _, _, _, _, rfl, -, -, hE, hF, -, -, hd, hes, -⟩ <;>
+    simp only [contains_function, Bool.or_eq_false_iff]
+  · refine Bool.eq_false_iff.mpr fun hc => ?_
+    obtain ⟨x, hm, hc⟩ := any_contains_function_iff.mp hc
+    simp [hp hE (hx x hm)] at hc
+  · refine ⟨Bool.eq_false_iff.mpr fun hc => ?_, hp hF hd⟩
+    obtain ⟨a, b, hm, hc⟩ := any_contains_function_map_iff.mp hc
+    have h1 := hp (collKey_prim hE) (hes _ hm).1
+    have h2 := hp hF (hes _ hm).2
+    simp only [entKey, entVal] at h1 h2
+    simp [h1, h2] at hc
 
 /-- The witness is of its type, in any program. -/
 theorem collV_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env}
@@ -409,7 +423,7 @@ theorem collV_low {cd : Value → Int} {CT : DCodes} {K : CMap} {C : Codes} {D :
 /-- What a set or a map of the query is related to at its kind, it is related to at `.any`. -/
 theorem collV_any {K : CMap} {C : Codes} {CT : DCodes} {v v' : Value} {U : Ty} {k : LK}
     (h : CollV v U k) (hv : VK K C k v v' CT) : VK K C .any v v' CT := by
-  refine vk_any.mpr (.kind ?_ (vk_iff_vkw.mp hv))
+  refine vk_any.mpr (.kind ?_ hv)
   rcases collV_cases h with ⟨_, _, _, _, -, -, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, -, -, rfl, -⟩ <;> rfl
 
 /-- `collV_low` of the lowering along a type. -/
