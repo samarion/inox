@@ -978,26 +978,13 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
       · exact foldArm_sound (fun el x x' hx => ih _ _ _ _ hx) h
       · split at h
-        · next ps0 b0 hh m caps hl =>
-          simp only [Bool.and_eq_true, List.all_eq_true] at h
-          obtain ⟨⟨⟨⟨he, hs⟩, hc⟩, hv⟩, ha⟩ := h
+        · next ps0 b0 k0 hl =>
+          simp only [Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
+          obtain ⟨⟨⟨⟨he, hs⟩, ht⟩, hv⟩, ha⟩ := h
           cases exprEq_eq _ _ _ he
-          refine .weaken (.lam hl (fun p hp => ?_) (fun p hp => (hc p hp).1) (capsEq_spec hv)
-            ha) hs
-          · have h1 := (hc p hp).2
-            split at h1
-            · next y hy => simp only [beq_iff_eq] at h1; subst h1; exact ⟨_, hy, .inl rfl⟩
-            · next y hy => simp only [beq_iff_eq] at h1; subst h1; exact ⟨_, hy, .inr (.inl rfl)⟩
-            · next y hy => simp only [beq_iff_eq] at h1; subst h1; exact ⟨_, hy, .inr (.inr rfl)⟩
-            · cases h1
-        · split at h
-          · next ps0 b0 hh hl =>
-            simp only [Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
-            obtain ⟨⟨⟨⟨he, hs⟩, ht⟩, hv⟩, ha⟩ := h
-            cases exprEq_eq _ _ _ he
-            subst ht
-            exact .weaken (.lamC hl (capsEqC_spec hv) ha) hs
-          · cases h
+          subst ht
+          exact .weaken (.lam hl (capsEq_spec hv) ha) hs
+        · cases h
       · simp only [Bool.or_eq_true] at h
         rcases h with (((h | h) | h) | h) | h
         · simp only [Bool.and_eq_true] at h
