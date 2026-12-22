@@ -951,9 +951,9 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       lowerApp S (lower S lc n Γ) f' k es
     | .UninterpretedCall f tps es => lowerUnint S (lower S lc n Γ) f tps es
     | .Lambda ps b => match lc ps b with
-      | some c => match S.lams c with
-        | some (ps', b', k) =>
-          if paramsEq 1000 ps ps' && exprEq 1000 b b' && freeOk (.Lambda ps b) (S.lamArgs c) then
+      | some c => match S.lamOf c ps b with
+        | some k =>
+          if freeOk (.Lambda ps b) (S.lamArgs c) then
             (capArgs S c Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, k)
           else none
         | none => none

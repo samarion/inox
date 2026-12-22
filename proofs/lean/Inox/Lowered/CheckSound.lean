@@ -927,12 +927,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · cases h
         · cases h
       · split at h
-        · next ps0 b0 k0 hl =>
+        · next k0 hl =>
           simp only [Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
-          obtain ⟨⟨⟨⟨he, hs⟩, ht⟩, hv⟩, ha⟩ := h
-          cases exprEq_eq _ _ _ he
+          obtain ⟨⟨⟨hs, ht⟩, hv⟩, ha⟩ := h
           subst ht
-          exact .weaken (.lam hl (capsEq_spec hv) ha) hs
+          exact .weaken (.lam (LSig.lamOf_spec hl) (capsEq_spec hv) ha) hs
         · cases h
       · simp only [Bool.or_eq_true] at h
         rcases h with (((h | h) | h) | h) | h
