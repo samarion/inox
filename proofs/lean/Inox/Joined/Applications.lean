@@ -15124,8 +15124,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         obtain ⟨h0, g0, k, T, δ, p, k', hf, hpT, hl, hkk⟩ := depTypedAsm_spec hda
         obtain ⟨u, hu, hut⟩ := depTy_eval hO hTW hVO 1000 p T δ hpT
         obtain ⟨-, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF hLam
-          hLamC hInl hRef hMerge hBase hNT (fun _ _ => rfl) rfl 0
-          (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv (.inl rfl) 0 (le_refl _) _ (hu _ _ 0)
+          hLamC hInl hRef hMerge hBase (fun _ _ => rfl) rfl 0
+          (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv 0 (le_refl _) _ (hu _ _ 0)
         have hG := typingD_graph (cd := cd) (O := O) (C := codesT cd) (D := dataOf r) htysA h0 hf
         rw [hinBs] at hG
         exact ⟨max (max 0 B') 1, fun m hm => typingGS_call hG (by omega)

@@ -31,7 +31,7 @@ theorem esubst_scoped (σ : Id → Option Ty) : ∀ (s : Nat) (e : Expr) (X : Li
         simp only [esubsts]
         rw [esubst_scoped σ s a X (by omega) hl.1, iha (by omega) hl.2]
     cases e <;> simp only [inScope, Bool.and_eq_true, Bool.false_eq_true, List.isEmpty_iff] at h <;>
-      (try casesm* _ ∧ _) <;> (try simp at hs) <;>
+      (try casesm* _ ∧ _) <;> simp at hs <;>
       simp only [esubst] <;> (try subst_vars) <;> (try simp only [dsubsts]) <;>
       (repeat' (first
         | rw [esubst_scoped σ s _ _ (by omega) (by assumption)]

@@ -378,7 +378,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
             envOk_forall hΓ (.int i) rfl rfl
           obtain ⟨hh, v', rv, hm⟩ :=
             lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hS0 hNR m.toNat
-              (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx (.inl rfl) m
+              (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m
               (Int.self_le_toNat m) _ hev
           obtain rfl := vt_prim_bool hh hvt
           rw [vr_bool rv] at hm

@@ -76,7 +76,7 @@ theorem branchesOk_inBs (F A M Q p σ) (cs : List Constructor) :
     ∀ e, branchesOk F A M (L.withInBs bs) Q p σ cs e = branchesOk F A M L Q p σ cs e := by
   induction cs with
   | nil => intro; rfl
-  | cons c cs ih => intro e; cases c; simp only [branchesOk, ih]
+  | cons c cs ih => intro e; cases c; simp only [branchesOk, ih]; rfl
 
 theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L := by
   have h : typFnOk R (L.withInBs bs) = typFnOk R L := by

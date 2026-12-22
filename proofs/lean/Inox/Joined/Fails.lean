@@ -78,7 +78,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
   rw [hx] at hb
   obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hb
   obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hS0 Nw.toNat hlow
-    B _ env' hE' (.inl (by simpa [env_types] using hty)) Nw (Int.self_le_toNat Nw) _ hev
+    B _ env' hE' Nw (Int.self_le_toNat Nw) _ hev
   obtain rfl := vt_prim_bool hh hvt
   rw [vr_bool rv] at hm
   exact ⟨max Nw B', fun f hf => hm f hf⟩

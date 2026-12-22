@@ -183,13 +183,14 @@ theorem inScope_narrow : ∀ (s : Nat) (e : Expr) (X Y : List Id), sizeOf e < s 
       by_cases hzy : z = y
       · simp [hzy]
       · exact List.mem_cons_of_mem _ (hY z (.inr ⟨hz, by simpa using hzy⟩))
+    all_goals simp only [inScope, Bool.and_eq_true, Bool.false_eq_true, List.isEmpty_iff] at h ⊢
     all_goals (
-      simp only [inScope, Bool.and_eq_true, Bool.false_eq_true, List.isEmpty_iff] at h ⊢ <;>
-      (try casesm* _ ∧ _) <;> (try simp at hs) <;>
-      (try simp only [fvsE, List.mem_append] at hY) <;> (try and_intros) <;>
+      try casesm* _ ∧ _
+      simp at hs
+      simp only [fvsE, List.mem_append] at hY
+      (try and_intros) <;>
       first
         | assumption
-        | rfl
         | exact inScope_narrow s _ X Y (by omega) (by assumption) (fun z hz => hY z (by simp [hz]))
         | exact ihL _ (by omega) (by assumption) (fun z hz => hY z (by simp [hz])))
 
