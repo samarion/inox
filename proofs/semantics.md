@@ -2623,7 +2623,9 @@ bind it), data of the type arguments of the type, as evaluation records them in
 the value, tuples and collections whose parts check at the types of their
 parts, propositions whose captured values check, and closures whose bodies type
 check at the type, in some context of types of the variables that their
-environment binds, at which their captured values check. The context is not
+environment binds, at which their captured values check, and whose bodies are
+pure: without propositions nor assumptions of propositions (`pure-expr`), which
+have no type of their own that a function could return. The context is not
 inferred from the values: a value doesn't tell the type it is used at (an
 integer may stand for a type parameter). Collections are well formed as
 `has-type` asks: annotated with the erasure of their type, of distinct elements
@@ -3326,6 +3328,250 @@ through one variable is admissible where the other is.
     ((Nil) (Nil))
     ((Cons (TypeBinding x u uenv) rest) (Cons (Param x (resolve uenv u)) (env-subst rest)))))
 
+;; the expression has no propositions nor assumptions of propositions, at any depth: the
+;; bodies of the lambdas in it included
+(define (pure-expr (e Expr)) Bool
+  :cases e)
+
+(case pure-expr (Assume x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (Variable _) true)
+
+(case pure-expr (Let _ x1 x2) (and (pure-expr x1) (pure-expr x2)))
+
+(case pure-expr (Application x0 x1) (and (pure-expr x0) (pure-exprs x1)))
+
+(case pure-expr (Lambda _ x1) (pure-expr x1))
+
+(case pure-expr (Forall _ x1) false)
+
+(case pure-expr (UninterpretedCall _ _ x2) (pure-exprs x2))
+
+(case pure-expr (Error) true)
+
+(case pure-expr (FunctionInvocation _ _ x2) (pure-exprs x2))
+
+(case pure-expr (IfExpr x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+
+(case pure-expr (CharLiteral _) true)
+
+(case pure-expr (BVLiteral _ _ _) true)
+
+(case pure-expr (IntegerLiteral _) true)
+
+(case pure-expr (FractionLiteral _ _) true)
+
+(case pure-expr (FPLiteral _ _ _) true)
+
+(case pure-expr (BooleanLiteral _) true)
+
+(case pure-expr (StringLiteral _) true)
+
+(case pure-expr (UnitLiteral) true)
+
+(case pure-expr (RoundNearestTiesToEven) true)
+
+(case pure-expr (RoundNearestTiesToAway) true)
+
+(case pure-expr (RoundTowardPositive) true)
+
+(case pure-expr (RoundTowardNegative) true)
+
+(case pure-expr (RoundTowardZero) true)
+
+(case pure-expr (ADT _ _ x2) (pure-exprs x2))
+
+(case pure-expr (IsConstructor x0 _) (pure-expr x0))
+
+(case pure-expr (ADTSelector x0 _) (pure-expr x0))
+
+(case pure-expr (Equals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (And x0) (pure-exprs x0))
+
+(case pure-expr (Or x0) (pure-exprs x0))
+
+(case pure-expr (Implies x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (Not x0) (pure-expr x0))
+
+(case pure-expr (StringConcat x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (SubString x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+
+(case pure-expr (StringLength x0) (pure-expr x0))
+
+(case pure-expr (Plus x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (Minus x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (UMinus x0) (pure-expr x0))
+
+(case pure-expr (Times x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (Division x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (Remainder x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (Modulo x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (LessThan x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (GreaterThan x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (LessEquals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (GreaterEquals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (BVNot x0) (pure-expr x0))
+
+(case pure-expr (BVAnd x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (BVOr x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (BVXor x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (BVShiftLeft x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (BVAShiftRight x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (BVLShiftRight x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (BVNarrowingCast x0 _) (pure-expr x0))
+
+(case pure-expr (BVWideningCast x0 _) (pure-expr x0))
+
+(case pure-expr (BVUnsignedToSigned x0) (pure-expr x0))
+
+(case pure-expr (BVSignedToUnsigned x0) (pure-expr x0))
+
+(case pure-expr (BVToInt x0) (pure-expr x0))
+
+(case pure-expr (IntToBV _ _ x2) (pure-expr x2))
+
+(case pure-expr (FPEquals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (FPAdd x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+
+(case pure-expr (FPSub x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+
+(case pure-expr (FPUMinus x0) (pure-expr x0))
+
+(case pure-expr (FPFMA x0 x1 x2 x3) (and (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)) (pure-expr x3)))
+
+(case pure-expr (FPMul x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+
+(case pure-expr (FPDiv x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+
+(case pure-expr (FPAbs x0) (pure-expr x0))
+
+(case pure-expr (FPMax x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (FPMin x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (FPRound x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (Sqrt x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (FPCast _ _ x2 x3) (and (pure-expr x2) (pure-expr x3)))
+
+(case pure-expr (FPFromBinary _ _ x2) (pure-expr x2))
+
+(case pure-expr (FPToBV _ _ x2 x3) (and (pure-expr x2) (pure-expr x3)))
+
+(case pure-expr (FPToReal x0) (pure-expr x0))
+
+(case pure-expr (FPLessThan x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (FPGreaterThan x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (FPLessEquals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (FPGreaterEquals x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (FPIsZero x0) (pure-expr x0))
+
+(case pure-expr (FPIsInfinite x0) (pure-expr x0))
+
+(case pure-expr (FPIsNaN x0) (pure-expr x0))
+
+(case pure-expr (FPIsNegative x0) (pure-expr x0))
+
+(case pure-expr (FPIsPositive x0) (pure-expr x0))
+
+(case pure-expr (FPIsNormal x0) (pure-expr x0))
+
+(case pure-expr (FPIsSubnormal x0) (pure-expr x0))
+
+(case pure-expr (Tuple x0) (pure-exprs x0))
+
+(case pure-expr (TupleSelect x0 _) (pure-expr x0))
+
+(case pure-expr (FiniteSet x0 _) (pure-exprs x0))
+
+(case pure-expr (SetAdd x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (ElementOfSet x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (SubsetOf x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (SetIntersection x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (SetUnion x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (SetDifference x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (FiniteBag x0 _) (pure-entries x0))
+
+(case pure-expr (BagAdd x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (MultiplicityInBag x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (BagIntersection x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (BagUnion x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (BagDifference x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (FiniteMap x0 x1 _ _) (and (pure-entries x0) (pure-expr x1)))
+
+(case pure-expr (MapApply x0 x1) (and (pure-expr x0) (pure-expr x1)))
+
+(case pure-expr (MapUpdated x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+
+(case pure-expr (MapMerge x0 x1 x2) (and (and (pure-expr x0) (pure-expr x1)) (pure-expr x2)))
+
+(case pure-expr (PropAnd x0) false)
+
+(case pure-expr (PropOr x0) false)
+
+(case pure-expr (PropImplies x0 x1) false)
+
+(case pure-expr (PropNot x0) false)
+
+(case pure-expr (PropEquals x0 x1) false)
+
+(case pure-expr (PropIf x0 x1 x2) false)
+
+(case pure-expr (PropAssume x0 x1) false)
+
+(case pure-expr (ExtEquals x0 x1) false)
+
+(case pure-expr (ExtElementOfSet x0 x1) false)
+
+(case pure-expr (ExtSubsetOf x0 x1) false)
+
+
+(define (pure-exprs (es (List Expr))) Bool
+  (match es
+    ((Nil) true)
+    ((Cons e rest) (and (pure-expr e) (pure-exprs rest)))))
+
+(define (pure-entries (es (List ExprPair))) Bool
+  (match es
+    ((Nil) true)
+    ((Cons (ExprPair a b) rest) (and (and (pure-expr a) (pure-expr b)) (pure-entries rest)))))
+
 ;; each variable of the context has a value in the environment
 (define (ctx-bound (ctx (List Param)) (bs (List Binding))) Bool
   (match ctx
@@ -3391,7 +3637,7 @@ through one variable is admissible where the other is.
         ((ClosureV ps b (Env tys vars))
           (let ((sub (env-subst tys)))
             (let ((pts (erase-all (subst-types sub (param-types ps)))))
-              (and (= pts (erase-all ts))
+              (and (and (= pts (erase-all ts)) (pure-expr b))
                 (exists ((ctx (List Param)))
                   (and (and (ctx-bound ctx vars) (captured-typed P gt ctx (Nil) vars))
                     (is-type (erase u)

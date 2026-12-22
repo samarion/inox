@@ -4579,6 +4579,253 @@ def env_subst (O : Oracle) (tys : List TypeBinding) : List Param :=
   | (List.cons (TypeBinding.TypeBinding x u uenv) rest) =>
     (List.cons (Param.Param x (O.resolve uenv u)) (env_subst O rest)))
 
+mutual
+def pure_expr (e : Expr) : Bool :=
+  match e with
+  | (Expr.Assume x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.Variable _) =>
+    true
+  | (Expr.Let _ x1 x2) =>
+    ((pure_expr x1) && (pure_expr x2))
+  | (Expr.Application x0 x1) =>
+    ((pure_expr x0) && (pure_exprs x1))
+  | (Expr.Lambda _ x1) =>
+    (pure_expr x1)
+  | (Expr.Forall _ x1) =>
+    false
+  | (Expr.UninterpretedCall _ _ x2) =>
+    (pure_exprs x2)
+  | Expr.Error =>
+    true
+  | (Expr.FunctionInvocation _ _ x2) =>
+    (pure_exprs x2)
+  | (Expr.IfExpr x0 x1 x2) =>
+    (((pure_expr x0) && (pure_expr x1)) && (pure_expr x2))
+  | (Expr.CharLiteral _) =>
+    true
+  | (Expr.BVLiteral _ _ _) =>
+    true
+  | (Expr.IntegerLiteral _) =>
+    true
+  | (Expr.FractionLiteral _ _) =>
+    true
+  | (Expr.FPLiteral _ _ _) =>
+    true
+  | (Expr.BooleanLiteral _) =>
+    true
+  | (Expr.StringLiteral _) =>
+    true
+  | Expr.UnitLiteral =>
+    true
+  | Expr.RoundNearestTiesToEven =>
+    true
+  | Expr.RoundNearestTiesToAway =>
+    true
+  | Expr.RoundTowardPositive =>
+    true
+  | Expr.RoundTowardNegative =>
+    true
+  | Expr.RoundTowardZero =>
+    true
+  | (Expr.ADT _ _ x2) =>
+    (pure_exprs x2)
+  | (Expr.IsConstructor x0 _) =>
+    (pure_expr x0)
+  | (Expr.ADTSelector x0 _) =>
+    (pure_expr x0)
+  | (Expr.Equals x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.And x0) =>
+    (pure_exprs x0)
+  | (Expr.Or x0) =>
+    (pure_exprs x0)
+  | (Expr.Implies x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.Not x0) =>
+    (pure_expr x0)
+  | (Expr.StringConcat x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.SubString x0 x1 x2) =>
+    (((pure_expr x0) && (pure_expr x1)) && (pure_expr x2))
+  | (Expr.StringLength x0) =>
+    (pure_expr x0)
+  | (Expr.Plus x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.Minus x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.UMinus x0) =>
+    (pure_expr x0)
+  | (Expr.Times x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.Division x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.Remainder x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.Modulo x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.LessThan x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.GreaterThan x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.LessEquals x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.GreaterEquals x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.BVNot x0) =>
+    (pure_expr x0)
+  | (Expr.BVAnd x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.BVOr x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.BVXor x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.BVShiftLeft x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.BVAShiftRight x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.BVLShiftRight x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.BVNarrowingCast x0 _) =>
+    (pure_expr x0)
+  | (Expr.BVWideningCast x0 _) =>
+    (pure_expr x0)
+  | (Expr.BVUnsignedToSigned x0) =>
+    (pure_expr x0)
+  | (Expr.BVSignedToUnsigned x0) =>
+    (pure_expr x0)
+  | (Expr.BVToInt x0) =>
+    (pure_expr x0)
+  | (Expr.IntToBV _ _ x2) =>
+    (pure_expr x2)
+  | (Expr.FPEquals x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.FPAdd x0 x1 x2) =>
+    (((pure_expr x0) && (pure_expr x1)) && (pure_expr x2))
+  | (Expr.FPSub x0 x1 x2) =>
+    (((pure_expr x0) && (pure_expr x1)) && (pure_expr x2))
+  | (Expr.FPUMinus x0) =>
+    (pure_expr x0)
+  | (Expr.FPFMA x0 x1 x2 x3) =>
+    ((((pure_expr x0) && (pure_expr x1)) && (pure_expr x2)) && (pure_expr x3))
+  | (Expr.FPMul x0 x1 x2) =>
+    (((pure_expr x0) && (pure_expr x1)) && (pure_expr x2))
+  | (Expr.FPDiv x0 x1 x2) =>
+    (((pure_expr x0) && (pure_expr x1)) && (pure_expr x2))
+  | (Expr.FPAbs x0) =>
+    (pure_expr x0)
+  | (Expr.FPMax x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.FPMin x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.FPRound x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.Sqrt x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.FPCast _ _ x2 x3) =>
+    ((pure_expr x2) && (pure_expr x3))
+  | (Expr.FPFromBinary _ _ x2) =>
+    (pure_expr x2)
+  | (Expr.FPToBV _ _ x2 x3) =>
+    ((pure_expr x2) && (pure_expr x3))
+  | (Expr.FPToReal x0) =>
+    (pure_expr x0)
+  | (Expr.FPLessThan x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.FPGreaterThan x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.FPLessEquals x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.FPGreaterEquals x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.FPIsZero x0) =>
+    (pure_expr x0)
+  | (Expr.FPIsInfinite x0) =>
+    (pure_expr x0)
+  | (Expr.FPIsNaN x0) =>
+    (pure_expr x0)
+  | (Expr.FPIsNegative x0) =>
+    (pure_expr x0)
+  | (Expr.FPIsPositive x0) =>
+    (pure_expr x0)
+  | (Expr.FPIsNormal x0) =>
+    (pure_expr x0)
+  | (Expr.FPIsSubnormal x0) =>
+    (pure_expr x0)
+  | (Expr.Tuple x0) =>
+    (pure_exprs x0)
+  | (Expr.TupleSelect x0 _) =>
+    (pure_expr x0)
+  | (Expr.FiniteSet x0 _) =>
+    (pure_exprs x0)
+  | (Expr.SetAdd x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.ElementOfSet x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.SubsetOf x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.SetIntersection x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.SetUnion x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.SetDifference x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.FiniteBag x0 _) =>
+    (pure_entries x0)
+  | (Expr.BagAdd x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.MultiplicityInBag x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.BagIntersection x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.BagUnion x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.BagDifference x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.FiniteMap x0 x1 _ _) =>
+    ((pure_entries x0) && (pure_expr x1))
+  | (Expr.MapApply x0 x1) =>
+    ((pure_expr x0) && (pure_expr x1))
+  | (Expr.MapUpdated x0 x1 x2) =>
+    (((pure_expr x0) && (pure_expr x1)) && (pure_expr x2))
+  | (Expr.MapMerge x0 x1 x2) =>
+    (((pure_expr x0) && (pure_expr x1)) && (pure_expr x2))
+  | (Expr.PropAnd x0) =>
+    false
+  | (Expr.PropOr x0) =>
+    false
+  | (Expr.PropImplies x0 x1) =>
+    false
+  | (Expr.PropNot x0) =>
+    false
+  | (Expr.PropEquals x0 x1) =>
+    false
+  | (Expr.PropIf x0 x1 x2) =>
+    false
+  | (Expr.PropAssume x0 x1) =>
+    false
+  | (Expr.ExtEquals x0 x1) =>
+    false
+  | (Expr.ExtElementOfSet x0 x1) =>
+    false
+  | (Expr.ExtSubsetOf x0 x1) =>
+    false
+
+def pure_exprs (es : List Expr) : Bool :=
+  (match es with
+  | List.nil =>
+    true
+  | (List.cons e rest) =>
+    ((pure_expr e) && (pure_exprs rest)))
+
+def pure_entries (es : List ExprPair) : Bool :=
+  (match es with
+  | List.nil =>
+    true
+  | (List.cons (ExprPair.ExprPair a b) rest) =>
+    (((pure_expr a) && (pure_expr b)) && (pure_entries rest)))
+end
+
 def ctx_bound (ctx : List Param) (bs : List Binding) : Bool :=
   (match ctx with
   | List.nil =>
@@ -4707,7 +4954,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (t : Ty) (v : V
     | (Value.ClosureV ps b (Env.Env tys vars)) =>
       (let sub := (env_subst O tys)
       (let pts := (erase_all (subst_types sub (param_types ps)))
-      ((decide (pts = (erase_all ts))) && (decide (∃ (ctx : List Param), (((ctx_bound ctx vars) && (captured_typed O P gt ctx List.nil vars)) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true)))))
+      (((decide (pts = (erase_all ts))) && (pure_expr b)) && (decide (∃ (ctx : List Param), (((ctx_bound ctx vars) && (captured_typed O P gt ctx List.nil vars)) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) ctx) b))) = true)))))
     | _ =>
       false)
   | (Ty.TypeParameter _) =>

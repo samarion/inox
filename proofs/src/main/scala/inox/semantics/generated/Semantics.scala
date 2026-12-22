@@ -4373,6 +4373,249 @@ object Semantics {
         case Cons(TypeBinding(x, u, uenv), rest) => Cons(Param(x, resolve(uenv, u)), env_subst(rest))
       })
 
+    def pure_expr(e: Expr): Boolean = e match {
+      case Assume(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case Variable(_) =>
+        true
+      case Let(_, x1, x2) =>
+        (pure_expr(x1) && pure_expr(x2))
+      case Application(x0, x1) =>
+        (pure_expr(x0) && pure_exprs(x1))
+      case Lambda(_, x1) =>
+        pure_expr(x1)
+      case Forall(_, x1) =>
+        false
+      case UninterpretedCall(_, _, x2) =>
+        pure_exprs(x2)
+      case Error() =>
+        true
+      case FunctionInvocation(_, _, x2) =>
+        pure_exprs(x2)
+      case IfExpr(x0, x1, x2) =>
+        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+      case CharLiteral(_) =>
+        true
+      case BVLiteral(_, _, _) =>
+        true
+      case IntegerLiteral(_) =>
+        true
+      case FractionLiteral(_, _) =>
+        true
+      case FPLiteral(_, _, _) =>
+        true
+      case BooleanLiteral(_) =>
+        true
+      case StringLiteral(_) =>
+        true
+      case UnitLiteral() =>
+        true
+      case RoundNearestTiesToEven() =>
+        true
+      case RoundNearestTiesToAway() =>
+        true
+      case RoundTowardPositive() =>
+        true
+      case RoundTowardNegative() =>
+        true
+      case RoundTowardZero() =>
+        true
+      case ADT(_, _, x2) =>
+        pure_exprs(x2)
+      case IsConstructor(x0, _) =>
+        pure_expr(x0)
+      case ADTSelector(x0, _) =>
+        pure_expr(x0)
+      case Equals(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case And(x0) =>
+        pure_exprs(x0)
+      case Or(x0) =>
+        pure_exprs(x0)
+      case Implies(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case Not(x0) =>
+        pure_expr(x0)
+      case StringConcat(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case SubString(x0, x1, x2) =>
+        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+      case StringLength(x0) =>
+        pure_expr(x0)
+      case Plus(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case Minus(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case UMinus(x0) =>
+        pure_expr(x0)
+      case Times(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case Division(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case Remainder(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case Modulo(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case LessThan(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case GreaterThan(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case LessEquals(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case GreaterEquals(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case BVNot(x0) =>
+        pure_expr(x0)
+      case BVAnd(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case BVOr(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case BVXor(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case BVShiftLeft(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case BVAShiftRight(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case BVLShiftRight(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case BVNarrowingCast(x0, _) =>
+        pure_expr(x0)
+      case BVWideningCast(x0, _) =>
+        pure_expr(x0)
+      case BVUnsignedToSigned(x0) =>
+        pure_expr(x0)
+      case BVSignedToUnsigned(x0) =>
+        pure_expr(x0)
+      case BVToInt(x0) =>
+        pure_expr(x0)
+      case IntToBV(_, _, x2) =>
+        pure_expr(x2)
+      case FPEquals(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case FPAdd(x0, x1, x2) =>
+        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+      case FPSub(x0, x1, x2) =>
+        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+      case FPUMinus(x0) =>
+        pure_expr(x0)
+      case FPFMA(x0, x1, x2, x3) =>
+        (((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2)) && pure_expr(x3))
+      case FPMul(x0, x1, x2) =>
+        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+      case FPDiv(x0, x1, x2) =>
+        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+      case FPAbs(x0) =>
+        pure_expr(x0)
+      case FPMax(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case FPMin(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case FPRound(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case Sqrt(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case FPCast(_, _, x2, x3) =>
+        (pure_expr(x2) && pure_expr(x3))
+      case FPFromBinary(_, _, x2) =>
+        pure_expr(x2)
+      case FPToBV(_, _, x2, x3) =>
+        (pure_expr(x2) && pure_expr(x3))
+      case FPToReal(x0) =>
+        pure_expr(x0)
+      case FPLessThan(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case FPGreaterThan(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case FPLessEquals(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case FPGreaterEquals(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case FPIsZero(x0) =>
+        pure_expr(x0)
+      case FPIsInfinite(x0) =>
+        pure_expr(x0)
+      case FPIsNaN(x0) =>
+        pure_expr(x0)
+      case FPIsNegative(x0) =>
+        pure_expr(x0)
+      case FPIsPositive(x0) =>
+        pure_expr(x0)
+      case FPIsNormal(x0) =>
+        pure_expr(x0)
+      case FPIsSubnormal(x0) =>
+        pure_expr(x0)
+      case Tuple(x0) =>
+        pure_exprs(x0)
+      case TupleSelect(x0, _) =>
+        pure_expr(x0)
+      case FiniteSet(x0, _) =>
+        pure_exprs(x0)
+      case SetAdd(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case ElementOfSet(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case SubsetOf(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case SetIntersection(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case SetUnion(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case SetDifference(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case FiniteBag(x0, _) =>
+        pure_entries(x0)
+      case BagAdd(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case MultiplicityInBag(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case BagIntersection(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case BagUnion(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case BagDifference(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case FiniteMap(x0, x1, _, _) =>
+        (pure_entries(x0) && pure_expr(x1))
+      case MapApply(x0, x1) =>
+        (pure_expr(x0) && pure_expr(x1))
+      case MapUpdated(x0, x1, x2) =>
+        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+      case MapMerge(x0, x1, x2) =>
+        ((pure_expr(x0) && pure_expr(x1)) && pure_expr(x2))
+      case PropAnd(x0) =>
+        false
+      case PropOr(x0) =>
+        false
+      case PropImplies(x0, x1) =>
+        false
+      case PropNot(x0) =>
+        false
+      case PropEquals(x0, x1) =>
+        false
+      case PropIf(x0, x1, x2) =>
+        false
+      case PropAssume(x0, x1) =>
+        false
+      case ExtEquals(x0, x1) =>
+        false
+      case ExtElementOfSet(x0, x1) =>
+        false
+      case ExtSubsetOf(x0, x1) =>
+        false
+    }
+
+    def pure_exprs(es: List[Expr]): Boolean =
+      ((es) match {
+        case Nil() => true
+        case Cons(e, rest) => (pure_expr(e) && pure_exprs(rest))
+      })
+
+    def pure_entries(es: List[ExprPair]): Boolean =
+      ((es) match {
+        case Nil() => true
+        case Cons(ExprPair(a, b), rest) => ((pure_expr(a) && pure_expr(b)) && pure_entries(rest))
+      })
+
     def ctx_bound(ctx: List[Param], bs: List[Binding]): Boolean =
       ((ctx) match {
         case Nil() => true
