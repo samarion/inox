@@ -1005,7 +1005,7 @@ theorem witV_noClo {v : Value} {T : Ty} (hw : WitV v T) : contains_function v = 
 theorem witV_not_collV {v : Value} {T U : Ty} {k : LK} (h : WitV v T) : ¬CollV v U k := fun hc => by
   rcases collV_cases hc with ⟨_, _, _, _, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, rfl, -⟩ <;>
     (unfold WitV at h; split at h <;>
-      [exact h.elim; exact absurd (witV0_prim h) (by simp [IsPrim])])
+      first | contradiction | exact absurd (witV0_prim h) (by simp [IsPrim]))
 
 theorem witL_of_witV {K : CMap} {C : Codes} {env' : Env} {p : Id × Value} {T : Ty}
     (h : lookup_var (env_vars env') p.1 = .Ok p.2) (hp : WitV p.2 T) :
@@ -1174,7 +1174,7 @@ theorem witL_nil {K : CMap} {env' : Env} {p : Id × Value} {cg : List (Ty × Id)
     {ω ω' : List (Id × Id)} {dk : Id → List Ty → Bool} (h : WitL K C env' p cg ω CT dk) :
     WitL K C env' p [] ω' CT :=
   let ⟨v', h1, h2, h3⟩ := h
-  ⟨v', h1, h2, h3.imp id fun h => ⟨fun _ _ _ hw => by simp at hw, fun _ _ _ hw => by cases hw, h.2.2⟩⟩
+  ⟨v', h1, h2, h3.imp id fun h => ⟨fun _ _ _ hw => by simp at hw, fun _ _ _ hw => (by cases hw), h.2.2⟩⟩
 
 theorem WitL.mono {K : CMap} {C : Codes} {env' : Env} {p : Id × Value}
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {CT : DCodes} {dk dk' : Id → List Ty → Bool}
@@ -2707,9 +2707,9 @@ theorem gfPred_sound {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S
         obtain ⟨hh, t', rt, N, hm⟩ := hL _ _ _ _ _ hlow htup
         obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
         obtain ⟨hkr, r', rr, j, gc, hgc, hgcv, gg, hgg, hggv⟩ :=
-          hGFs.2.2 u _ _ ks kr hu hg f0 ws vs' w0 hh hvrs hf0
+          hGFs.2.2.2 u _ _ ks kr hu hg f0 ws vs' w0 hh hvrs hf0
         have hpv := has_primLike hkp hkr
-        obtain rfl := vk_primLike_eq hkp hpv rr
+        obtain rfl := vk_primLike_eq hkp rr
         obtain rfl := holds_true (fun a b h => by subst h; simp [IsPrim] at hpv) hw0
         refine ⟨max 1 N, fun f hf => ?_⟩
         have es := eval_tuple_inv (hm f (by omega))
@@ -2998,7 +2998,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 f0.toNat
               ((lowers_sound _ 1000).1 _ _ _ _ hlow) B env0 env' hE0 f0 (Int.self_le_toNat f0) _ hf0
           rw [vk_primLike_eq rfl rv] at hm
-          exact ⟨_, hm⟩) hGFs.2.2 ⟨B1, h1⟩ (fun _ h => absurd h List.not_mem_nil) h.2
+          exact ⟨_, hm⟩) hGFs.2.2.1 ⟨B1, h1⟩ (fun _ h => absurd h List.not_mem_nil) h.2
         refine ⟨max B1 B2, fun f hf => ?_⟩
         have hm := h2 f (by omega)
         simp only [fevalA] at hm ⊢

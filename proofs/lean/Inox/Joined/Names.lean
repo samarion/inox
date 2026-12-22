@@ -1699,7 +1699,7 @@ def Link.paramSym (L : Link) (R : InputRead) (T : Ty) : Option (Option Id) :=
   if freeArg R.ctors R.sorts T then some none
   else if L.decTy R T && closedIn 1000 [] T then
     (L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
-      | some (_, k, U) => if lkEqB k (valK L.τ (L.elemData R) T) && tyEq 100 U T then some t else none
+      | some (_, k, U) => if k.eqB (valK L.τ (L.elemData R) T) && tyEq 100 U T then some t else none
       | _ => none).map some
   else none
 
@@ -1736,7 +1736,7 @@ theorem paramSym_some {L : Link} {R : InputRead} {T : Ty} {t : Id}
           cases he
           simp only [Bool.and_eq_true] at hk
           obtain rfl := tyEq_eq _ _ _ hk.2
-          obtain rfl := lkEqB_eq hk.1
+          obtain rfl := LK.eqB_eq _ _ hk.1
           exact ⟨by simpa using hn, hc.1, hc.2, g, hf⟩
         · cases he
       · cases he
@@ -2060,7 +2060,7 @@ def Link.refsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) 
   L.υ.filterMap fun (f, _) => match R.unintTys.find? (·.1 == f) with
     | some (_, [], .PiType ps (.RefinementType r _ pred)) =>
       if (L.θs.lookup f).isNone &&
-          (param_types ps).all (argL (L.plainSorts R) (L.instTargs R) L.τ) &&
+          (param_types ps).all (argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo) &&
           (R.total || (param_types ps).all (freeArg R.ctors R.sorts) ||
             (L.paramSyms R (param_types ps)).isSome) &&
           boolExpr R.funs pred then
@@ -2072,7 +2072,7 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
     (h : (L.refsOf R).lookup f = some (xs, y, pred)) :
     ∃ f' ps B, R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps (.RefinementType y B pred)) ∧
       xs = param_ids ps ∧
-      ((∀ T ∈ param_types ps, argL (L.plainSorts R) (L.instTargs R) L.τ T = true) ∧
+      ((∀ T ∈ param_types ps, argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo T = true) ∧
         ((R.total = true ∨ ∀ T ∈ param_types ps, freeArg R.ctors R.sorts T = true) ∨
           (L.paramSyms R (param_types ps)).isSome = true)) ∧
       boolExpr R.funs pred = true := by

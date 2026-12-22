@@ -1588,7 +1588,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
         have ha := (iha.1 Bf env env' hΓ hTy fuel hfn _ (fstr_of hx)).1
         have hb := (ihb.1 Bf env env' hΓ hTy fuel hfn _ (fstr_of hy)).1
         cases hv
-        exact ⟨.str fun c hc => (mem_append_chars hc).elim (str_bounded ha c) (str_bounded hb c),
+        exact ⟨.str (fun c hc => (mem_append_chars hc).elim (str_bounded ha c) (str_bounded hb c)),
           v', ⟨⟨_, rfl⟩, rv.2⟩, rest⟩
       · cases hv
       · cases hv
@@ -1606,9 +1606,9 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
       · split at hv
         · split at hv
           · cases hv
-            exact ⟨.str fun _ hc => nomatch hc, v', ⟨⟨_, rfl⟩, rv.2⟩, rest⟩
+            exact ⟨.str (fun _ hc => nomatch hc), v', ⟨⟨_, rfl⟩, rv.2⟩, rest⟩
           · cases hv
-            exact ⟨.str fun c hc => str_bounded ha c (mem_drop_chars (mem_take_chars hc)), v',
+            exact ⟨.str (fun c hc => str_bounded ha c (mem_drop_chars (mem_take_chars hc))), v',
               ⟨⟨_, rfl⟩, rv.2⟩, rest⟩
         · cases hv
         · cases hv

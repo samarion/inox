@@ -140,6 +140,22 @@ theorem trV_tuple_congr {D : List Data} {vs ws : List Value}
     (h : vs.map (trV D) = ws.map (trV D)) : trV D (.TupleV vs) = trV D (.TupleV ws) := by
   simp only [trV, trVl_eq, h, trVs_congr h]
 
+theorem cloFree_tuple {vs : List Value} (h : CloFree (.TupleV vs)) : ∀ x ∈ vs, CloFree x := by
+  cases h with
+  | prim hp => simp [IsPrim] at hp
+  | tuple h => exact h
+
+theorem cloFree_adt {c : Id} {tps : List Ty} {vs : List Value}
+    (h : CloFree (.ADTV c tps vs)) : ∀ x ∈ vs, CloFree x := by
+  cases h with
+  | prim hp => simp [IsPrim] at hp
+  | adt h => exact h
+
+theorem not_cloFree_closure {ps : List Param} {b : Expr} {e : Env} :
+    ¬ CloFree (.ClosureV ps b e) := fun h => by
+  cases h with
+  | prim hp => simp [IsPrim] at hp
+
 mutual
 /-- A value without function values has one lowering up to the type arguments of the values of
 datatypes, whatever the codes: one SMT value and one normal form. -/
@@ -405,7 +421,10 @@ theorem low_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) 
           exact ⟨_, List.mem_of_find?_eq_some hf, hU, rfl⟩
         simp only [valK] at hk
         have hvr : VR K C v v' := vr_of_plK hP
-          (by simpa only [plK] using (Bool.and_eq_true _ _ ▸ (by simpa only [argL] using h)).1) hk
+          (by
+            have h' := h
+            simp only [argL, Bool.and_eq_true] at h'
+            simpa only [plK] using h'.1) hk
         have hcf := cloFree_plain hS hv (by simpa only [plainField, argL] using h)
         obtain ⟨h1, h2⟩ := lower_ty (C := fun _ => some fun _ => True) (cd := fun _ => 0) hM
           (fun v => ⟨_, rfl, trivial⟩) hv hft

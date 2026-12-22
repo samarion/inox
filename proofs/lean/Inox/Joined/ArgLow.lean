@@ -344,7 +344,7 @@ theorem sizeOf_sigma_dec (ps : List Param) (U : Ty) :
   omega
 
 /-- The termination of the proofs on the types of `argL` and their lists of components. -/
-macro "argL_dec" : tactic => `(tactic| (simp_wf; first | omega | exact sizeOf_sigma_dec _ _))
+macro "argL_dec" : tactic => `(tactic| (simp_wf <;> first | omega | exact sizeOf_sigma_dec _ _))
 
 section Args
 
@@ -356,9 +356,11 @@ theorem primEl_ek : ∀ {E : Ty}, primElTy E = true →
     simp only [primElTy] at h
     simp only [erase_refinement, ekOf]
     exact primEl_ek (E := T) h
-  | .BVType sg w, h => by cases sg <;> simp_all [primElTy, ekOf, PK.ty, PK.lk, erase]
-  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ => by
-    simp [ekOf, PK.ty, PK.lk, erase]
+  | .BVType sg w, h => ⟨.bv sg w, by cases sg <;> simp_all [primElTy, ekOf, PK.ty, PK.lk, erase]⟩
+  | .IntegerType, _ => ⟨.int, by simp [ekOf, PK.ty, PK.lk, erase]⟩
+  | .BooleanType, _ => ⟨.bool, by simp [ekOf, PK.ty, PK.lk, erase]⟩
+  | .RealType, _ => ⟨.real, by simp [ekOf, PK.ty, PK.lk, erase]⟩
+  | .StringType, _ => ⟨.str, by simp [ekOf, PK.ty, PK.lk, erase]⟩
   | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
   | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
   | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by

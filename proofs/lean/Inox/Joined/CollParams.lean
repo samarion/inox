@@ -157,7 +157,7 @@ theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {
       LookRel (fun x x' => VK K C p.lk x x' CT) (fun x x' => VK K C q.lk x x' CT) zs f ws f1 →
       ∀ a, OfTy cs ss E a → getE D f1 a ws = mget zs f a ∧ OfTy cs ss F (mget zs f a) := by
     intro CT zs ws f f1 hz hf hr a ha
-    have hg := (vk_pk.mp (lookRel_get ke le (.inr fun b hb => by
+    have hg := (vk_pk.mp (lookRel_get (A := .IntegerType) (B := .IntegerType) ke le (.inr fun b hb => by
       obtain ⟨w, hm⟩ := entryKeys_mem hb
       exact primEl_foV hE' (hz b w hm).1) hr (primEl_foV hE' ha) (vk_pk.mpr ⟨hpE ha, rfl⟩))).2
     refine ⟨?_, ?_⟩
