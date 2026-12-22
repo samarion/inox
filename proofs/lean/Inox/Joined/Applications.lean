@@ -2543,6 +2543,17 @@ theorem linkCT_ct_inv {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h 
     (hj : (linkCT cd R L).ct h j = true) : ∃ T v, erase T = erase (L.dTy R h) ∧ cd T v = j := by
   simpa [linkCT] using hj
 
+/-- A closure at the kind of a dispatcher is lowered to an integer or a closure, which its normal
+form is. -/
+theorem vk_fn_canonD {K : CMap} {C : Codes} {k : LK} {h : Id}
+    (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr} {e : Env} {u v : Value}
+    (hu : VK K C k (.ClosureV ps b e) u) (hc : canonD u = canonD v) : v = u := by
+  rcases hk with rfl | ⟨n, rfl⟩
+  · obtain ⟨_, _, _, j, _, -, rfl, -⟩ := vk_code_clo hu
+    exact eq_int_of_canonD hc
+  · obtain ⟨j, ps', -, rfl, -⟩ := hu
+    exact eq_clo_of_canonD (by simpa only [mkClo] using hc)
+
 /-- A function value at a kind of a dispatcher `h`, related at the link codes to a lowered value
 that another function value is related to by the default codes: the two are of one class at the
 erased type of `h`, with codes by classes, where the first is related to itself there. -/
@@ -2698,7 +2709,7 @@ theorem cloVals_csame (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R)
         rw [← he]; simp [Link.dTy, hU]
       rw [← hdT] at ht ⊢
       obtain rfl : a0 = b0 := by
-        exact vk_fn_canonD (.inl rfl) hb hc.1
+        exact vk_fn_canonD (.inl rfl) hb hc.1.symm
       exact csame_of_vk hC (.inl rfl) ha hb ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ (tcv_tr ht)
   | [], _, .Param _ _ :: _, _, _, _, _, hx, _, _, _, _, _ => by
     simp only [Inox.Simplified.substParams] at hx; cases hx
@@ -2759,17 +2770,6 @@ theorem lamTyped_code {O : Oracle} {R : InputRead} {L : Link} {h : Id}
   · have := tr_self_of_funPlain hf
     rw [hd]
     simpa only [erase] using this
-
-/-- A closure at the kind of a dispatcher is lowered to an integer or a closure, which its normal
-form is. -/
-theorem vk_fn_canonD {K : CMap} {C : Codes} {k : LK} {h : Id}
-    (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr} {e : Env} {u v : Value}
-    (hu : VK K C k (.ClosureV ps b e) u) (hc : canonD u = canonD v) : v = u := by
-  rcases hk with rfl | ⟨n, rfl⟩
-  · obtain ⟨_, _, _, j, _, -, rfl, -⟩ := vk_code_clo hu
-    exact eq_int_of_canonD hc
-  · obtain ⟨j, ps', -, rfl, -⟩ := hu
-    exact eq_clo_of_canonD (by simpa only [mkClo] using hc)
 
 /-- Arguments of the types `Ts`, at the link codes, and other values of those types related by
 their kinds, with the default codes, to lowered values of the same normal forms, are of one class at
