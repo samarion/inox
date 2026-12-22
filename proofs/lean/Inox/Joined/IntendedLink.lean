@@ -51,7 +51,7 @@ def intendedCsL (L : Link) : List Id := L.lc.map Prod.fst ++ L.lf.map Prod.fst
 theorem sig_dsorts_mem {R : InputRead} {L : Link} {s : Id}
     (h : (L.sig R).dsorts s = true) : s ∈ intendedDs R L := by
   simp only [Link.sig, Bool.and_eq_true, Link.dataKind, List.contains_iff_mem] at h
-  exact h.1.1.1
+  exact h.1.1
 
 private theorem mem_of_lookup_eq_some {α β : Type _} [BEq α] [LawfulBEq α] :
     ∀ {l : List (α × β)} {k : α} {v : β}, l.lookup k = some v → (k, v) ∈ l

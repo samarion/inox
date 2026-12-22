@@ -1136,21 +1136,6 @@ def Link.eqList (L : Link) (R : InputRead) : List Id :=
   if R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) && L.eqFields R (l.contains ·) (l.contains ·)
   then l else []
 
-mutual
-/-- The type of a field of a sort of the input that is matched with a sort of Logos, of which the
-type parameters are not yet the type arguments: the integers, the Booleans, a type parameter,
-refinements of the integers or the Booleans, and sorts of such type arguments. -/
-def instTy : Ty → Bool
-  | .IntegerType | .BooleanType | .TypeParameter _ => true
-  | .ADTType _ Ts => instTys Ts
-  | .RefinementType _ T _ => intOrBool T
-  | _ => false
-/-- `instTy` of each type. -/
-def instTys : List Ty → Bool
-  | [] => true
-  | T :: Ts => instTy T && instTys Ts
-end
-
 /-- The sorts of the input whose values, at the type arguments of the instance that is matched,
 are integers and values of such sorts. -/
 def Link.plainSorts (L : Link) (R : InputRead) : List Id :=
@@ -1175,12 +1160,6 @@ def Link.dataKind (L : Link) (R : InputRead) (s : Id) : Bool :=
   let S := L.dataSorts R
   S.contains s && S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
   R.ctors.all fun | .Constructor c s0 _ => !S.contains s0 || (L.κ.lookup c).isSome
-
-/-- The fields of the constructors of the sorts of `dataSorts` are of `instTy`. -/
-def Link.instCtorsOk (L : Link) (R : InputRead) : Bool :=
-  R.ctors.all fun c => match c with
-    | .Constructor _ s0 fs => !(L.dataSorts R).contains s0 || fs.all fun p => match p with
-      | .Param _ T => instTy T
 
 /-- The type of a key or value of a constant map in Logos: without refinements, with unsigned
 bit-vectors, and with type parameters and datatypes replaced as in `lowTy`. -/
@@ -1221,23 +1200,30 @@ def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
     else none
   | _ => none
 
-/-- The typing symbol of the query, of the integers or the Booleans, whose type is the one that
-the result of the uninterpreted function `f`, without type parameters, refines: the lowering of
+/-- The typing symbol of the query, of a primitive type, whose type is the one that the result of the uninterpreted function `f`, without type parameters, refines: the lowering of
 the refinements of the calls of `f` assumes it of their results (`LSig.rtyp`), as Inox does. -/
 def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
   match R.unintTys.find? (·.1 == f) with
   | some (_, [], .PiType _ U) =>
-    if intOrBool (baseTy U) then
+    if basicTy (baseTy U) then
       L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
         | some (_, k, U') => if k.primLike && tyEq 100 U' (baseTy U) then some t else none
         | _ => none
     else none
   | _ => none
 
-/-- The kind of the values of a type of integers or Booleans. -/
+/-- The kind of the values of a type of `keptTy`. -/
 def primK : Ty → LK
   | .BooleanType => .bool
+  | .RealType => .real
+  | .StringType => .str
+  | .BVType s w => .bv s w
   | _ => .int
+
+theorem primK_eq {τ : List (Id × Id)} {fg cg : List (Ty × Id)} {T : Ty} (h : keptTy T = true) :
+    primK T = paramKind τ fg cg T := by
+  cases T <;> simp_all [keptTy, primK, paramKind, paramKind0, wrapTy, fieldKindOfTy]
+  case BVType s w => cases s <;> simp_all
 
 /-- The parameter types and the result type of a type of function values. -/
 def unintSigTys : Ty → Option (List Ty × Ty)
@@ -1344,8 +1330,8 @@ theorem argsAreVars_eq : ∀ {xs : List Id} {es : List Expr}, argsAreVars xs es 
     rw [List.map_cons, h.1, argsAreVars_eq h.2]
 
 /-- The function `f` of the input, without type parameters, whose body calls the uninterpreted
-function `u`, without type parameters, of the parameter types `Ts` of integers and Booleans and of
-a result type `U` of integers or Booleans (up to its refinements), on its distinct parameters. -/
+function `u`, without type parameters, of the parameter types `Ts` and of a result type `U` (up to
+its refinements) of `keptTy`, on its distinct parameters. -/
 def gfInfo (R : InputRead) (f : Id) : Option (Id × List Ty × Ty) :=
   match lookup_fun R.funs f with
   | .Ok (.FunDef f0 [] ps _ _ (.UninterpretedCall u [] es)) =>
@@ -1353,8 +1339,7 @@ def gfInfo (R : InputRead) (f : Id) : Option (Id × List Ty × Ty) :=
       match R.unintTys.find? (·.1 == u) with
       | some (_, [], T) => match unintSigTys T with
         | some (Ts, U) =>
-          if Ts.length == ps.length && Ts.all (· matches .IntegerType | .BooleanType) &&
-            intOrBool (baseTy U) then some (u, Ts, U) else none
+          if Ts.length == ps.length && Ts.all keptTy && keptTy (baseTy U) then some (u, Ts, U) else none
         | none => none
       | _ => none
     else none
@@ -1392,7 +1377,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   fieldKinds f := R.ctors.findSome? fun
     | .Constructor _ s fs =>
       ((L.instFields R s fs).find? (paramName · == f)).map fun p => (s, L.fieldKind R p)
-  dsorts s := L.dataKind R s && L.instCtorsOk R
+  dsorts s := L.dataKind R s
   dtargs s := L.instTargs R s
   invs c := match lookup_ctor R.ctors c with
     | .Ok (.Constructor _ s fs) => match lookup_sort R.sorts s with
@@ -1461,13 +1446,13 @@ def Link.lmArgs (L : Link) : List (Id × List Id) :=
     fun q => (q.1, ((L.la.lookup q.1).getD []).map Prod.snd)
 
 /-- The uninterpreted functions of the input without type parameters whose results are refined,
-of parameters of integers and Booleans, that have codes: their parameters, the result and the
+of parameters of primitive types, that have codes: their parameters, the result and the
 refinement. -/
 def Link.refsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) :=
   L.υ.filterMap fun (f, _) => match R.unintTys.find? (·.1 == f) with
     | some (_, [], .PiType ps (.RefinementType r _ pred)) =>
       if (L.θs.lookup f).isNone &&
-          (param_types ps).all (fun T => T matches .IntegerType | .BooleanType) &&
+          (param_types ps).all basicTy &&
           boolExpr R.funs pred && heldE (heldSet R.funs) pred then
         some (f, param_ids ps, r, pred)
       else none
@@ -1477,7 +1462,7 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
     (h : (L.refsOf R).lookup f = some (xs, y, pred)) :
     ∃ f' ps B, R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps (.RefinementType y B pred)) ∧
       xs = param_ids ps ∧
-      (param_types ps).all (fun T => T matches .IntegerType | .BooleanType) = true ∧
+      (param_types ps).all basicTy = true ∧
       boolExpr R.funs pred = true ∧ heldE (heldSet R.funs) pred = true := by
   have hm := Inox.Lowered.mem_of_lookup h
   simp only [Link.refsOf, List.mem_filterMap] at hm
