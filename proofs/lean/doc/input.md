@@ -306,6 +306,34 @@ the semantics doesn't define, refinements of bags by a predicate, quantifiers
 over values of sorts whose fields hold bags where the sort has an invariant or its
 fields have refined types, and quantifiers over other values.
 
+### An encoding of every typed expression ([`TypedEncoder.lean`](../Inox/TypedEncoder.lean), [`TypedEncodes.lean`](../Inox/TypedEncodes.lean))
+
+A solution of the input may hold any function value that type checks, so each needs a
+counterpart in the encoded program. `enc` is an encoder of its own for the expressions that type
+check (`type_of`), and `kindOf` gives the kind of the values of every type. `enc_encodes` shows
+that what `enc` makes of an expression of the type `T` relates to it by `Encodes` at the kind of
+`T`, with `cl = true`, so that the encoding evaluates only where the expression does. Where a bag
+of one element has a multiplicity that isn't a positive literal, `enc` binds the element to a
+variable before it tests the multiplicity, so that an element that fails makes the encoding fail
+too.
+
+**What it assumes.**
+
+- The rules that `Encodes` lacks (`Missing`): the operators on scalar values at every scalar kind
+  that `type_of` accepts them at, such as `+` on booleans, and the bag of one element as `enc`
+  encodes it.
+- A signature that describes the program (`Fit`): the kinds of the fields of constructors, of the
+  selectors and of the parameters and results of the instances of functions that the expression
+  calls, either at types of elements (`Sig.funs`) or at their own type arguments
+  (`Sig.funsAt`); the types of elements of bags and their kinds, also of sorts with type
+  arguments; functions whose bodies have values where their encodings do (`Sig.total`,
+  `Sig.totalFns`).
+
+**What it doesn't cover** (`gapFree`): quantifiers and the other propositions, whose subterms
+`type_of` doesn't type, set and map literals with elements, bag literals with several elements,
+merges of maps and assumptions of propositions, which have no encoding with `cl = true`, and types
+that mention the datatype of the encoder.
+
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
 `Input.lean` reads the definitions and the constraints of a certificate's input

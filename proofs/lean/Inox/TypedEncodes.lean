@@ -1,6 +1,16 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedEncoder
 
+/-!
+# What the encoder of typed expressions makes of them is an encoding
+
+`enc_encodes`: an expression that type checks, of the type `T`, without the gaps of `gapFree`,
+relates to what `enc` makes of it by `Encodes` at the kind of `T`, with `cl = true`, given the
+rules that `Encodes` lacks (`Missing`) and a signature that describes the program (`Fit`). The
+kinds of the variables are those of their types in the context (`ctxKinds`), or any that agree
+with these on the variables free in the encoding (`Agree`).
+-/
+
 namespace Inox.Encoded
 
 open Inox.Semantics Inox.Bags
@@ -1109,7 +1119,138 @@ theorem enc_encodes_lt (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt sub) : 
             exact .inr ⟨Bool.eq_false_iff.2 (fun h => hm (mem_id_iff.1 h)), hx⟩
           have hx0 := fv_enc hF.closed _ ctx x (by rw [hlam]; exact hx')
           exact lookup_capKinds (by simp [hx0, hx']) ht (ctx_mem_of_type ht)
-  | _ => sorry
+  | BagUnion a b =>
+    simp only [type_of] at hT
+    obtain ⟨t, ha, hb, rfl⟩ := bag_op_type_inv hT
+    have ea := ihc a ha
+    have eb := ihc b hb
+    simp only [kindOf] at ea eb ⊢
+    have hbt : bagElemTy K (.Program fs cs ss is' eqv ft) gt sub ctx a = K.elemTy t := by simp [bagElemTy, ha]
+    simp only [enc, hbt, treeOf]
+    exact .union _ (hF.bagOp t) ea (.sel _) eb (.sel _)
+  | BagIntersection a b =>
+    simp only [type_of] at hT
+    obtain ⟨t, ha, hb, rfl⟩ := bag_op_type_inv hT
+    have ea := ihc a ha
+    have eb := ihc b hb
+    simp only [kindOf] at ea eb ⊢
+    have hbt : bagElemTy K (.Program fs cs ss is' eqv ft) gt sub ctx a = K.elemTy t := by simp [bagElemTy, ha]
+    simp only [enc, hbt, treeOf]
+    exact .intersection _ (hF.bagOp t) ea (.sel _) eb (.sel _)
+  | BagDifference a b =>
+    simp only [type_of] at hT
+    obtain ⟨t, ha, hb, rfl⟩ := bag_op_type_inv hT
+    have ea := ihc a ha
+    have eb := ihc b hb
+    simp only [kindOf] at ea eb ⊢
+    have hbt : bagElemTy K (.Program fs cs ss is' eqv ft) gt sub ctx a = K.elemTy t := by simp [bagElemTy, ha]
+    simp only [enc, hbt, treeOf]
+    exact .difference _ (hF.bagOp t) ea (.sel _) eb (.sel _)
+  | BagAdd a b =>
+    simp only [type_of] at hT
+    cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+    | none => simp [ha] at hT
+    | some t =>
+      cases t <;> simp only [ha, reduceCtorEq] at hT
+      rename_i t
+      cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+      | none => simp [hb] at hT
+      | some u =>
+        simp only [hb] at hT
+        split at hT
+        · cases hT; rename_i h; subst h
+          have ea := ihc a ha
+          have eb := ihc b hb
+          simp only [kindOf] at ea ⊢
+          have hbt : bagElemTy K (.Program fs cs ss is' eqv ft) gt sub ctx a = K.elemTy u := by simp [bagElemTy, ha]
+          simp only [enc, hbt, treeOf]
+          exact .add _ (hF.bagOp u) (hF.bagKind u) ea (.sel _) eb
+        · cases hT
+  | MultiplicityInBag a b =>
+    simp only [type_of] at hT
+    cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+    | none => simp [ha] at hT
+    | some u =>
+      simp only [ha] at hT
+      cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+      | none => simp [hb] at hT
+      | some t =>
+        cases t <;> simp only [hb, reduceCtorEq] at hT
+        rename_i t
+        split at hT
+        · cases hT; rename_i h; subst h
+          have ea := ihc a ha
+          have eb := ihc b hb
+          simp only [kindOf] at eb ⊢
+          have hbt : bagElemTy K (.Program fs cs ss is' eqv ft) gt sub ctx b = K.elemTy u := by simp [bagElemTy, hb]
+          simp only [enc, hbt, treeOf]
+          exact .mult _ (hF.bagOp u) (hF.bagKind u) ea eb (.sel _)
+        · cases hT
+  | FiniteBag es base =>
+    obtain ⟨hTe, hRe⟩ := hF.bagLit base
+    have hkb := hF.bagKind (erase (subst_type sub base))
+    rw [erase_erase] at hkb
+    match es with
+    | _ :: _ :: _ => simp [anyE, gapE] at hg
+    | [] =>
+      simp [type_of, type_of_pairs] at hT; subst hT
+      simp only [enc, kindOf, erase_erase]
+      exact .empty _ hTe hRe .refl
+    | [.ExprPair e m] =>
+      simp only [type_of, type_of_pairs, Bool.and_true, Bool.and_eq_true] at hT
+      split at hT
+      · rename_i h
+        cases hT
+        have he := is_type_inv h.1
+        have hm := is_type_inv h.2
+        have hge : anyE gapE (nbq N) e = false ∧ anyE gapE (nbq N) m = false := by
+          simp only [anyE, gapE, anyPairs, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg]
+        have hse : sizeOf e < n ∧ sizeOf m < n := by simp at hs; omega
+        simp only [kindOf, erase_erase]
+        by_cases hlit : ∃ k, m = .IntegerLiteral k
+        · obtain ⟨k, rfl⟩ := hlit
+          by_cases hk : 0 < k
+          · simp only [enc, hk, ↓reduceIte] at hA ⊢
+            have ee := IH e hse.1 _ _ _ he hge.1 (hA.of fun x hx => by
+              simp [occurs_free, occurs_free_exprs, hx])
+            exact .single _ hTe hRe .refl k hk hkb ee
+          · simp only [enc, hk, ↓reduceIte] at hA ⊢
+            have ee := IH e hse.1 _ _ _ he hge.1 (hA.of fun x hx => by simp [occurs_free, hx])
+            exact hM.singleLet _ hTe hRe .refl hkb ee (.int k) _ (hF.fresh _ _ rfl)
+        · have heq : enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.FiniteBag [.ExprPair e m] base) =
+              .Let (K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
+                (singleTree N (encTy N (K.elemTy base))
+                  (.Variable (K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m))) (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) := by
+            cases m <;> first | (exfalso; exact hlit ⟨_, rfl⟩) | simp only [enc]
+          rw [heq] at hA ⊢
+          have hfr := hF.fresh _ (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) rfl
+          have ee := IH e hse.1 _ _ _ he hge.1 (hA.of fun x hx => by simp [occurs_free, hx])
+          have em := IH m hse.2 _ _ _ hm hge.2 (hA.of fun x hx => by
+              have : x ≠ K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) := fun h => by rw [h] at hx; simp_all
+              simp [occurs_free, singleTree, occurs_free_exprs, hx, this])
+          exact hM.singleLet _ hTe hRe .refl hkb ee em _ hfr
+      · cases hT
+
+/-- What the encoder makes of an expression that type checks, without the gaps of `gapFree`, is an
+encoding of it at the kind of its type, with `cl = true`, where the kinds of the variables free in
+the encoding are those of their types. -/
+theorem enc_encodes (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt sub) {ctx : List Param}
+    {e : Expr} {T : Ty} {Γ : Id → Option Kind}
+    (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) (hg : gapFree N e = true)
+    (hA : Agree K Γ ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)) :
+    Encodes N S Te true Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) (kindOf K T) false :=
+  enc_encodes_lt hM hF _ e (Nat.lt_succ_self _) ctx T Γ hT (by simpa [gapFree] using hg) hA
+
+/-- The kinds of the types of the variables of a context. -/
+def ctxKinds (K : EncCfg) (ctx : List Param) : Id → Option Kind := fun x => (ctx_type ctx x).map (kindOf K)
+
+/-- `enc_encodes` with the kinds of the types of the context. -/
+theorem enc_encodes_ctx (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt sub) {ctx : List Param}
+    {e : Expr} {T : Ty} (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T)
+    (hg : gapFree N e = true) :
+    Encodes N S Te true (ctxKinds K ctx) e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
+      (kindOf K T) false :=
+  enc_encodes hM hF hT hg fun _ _ _ ht => by simp [ctxKinds, ht]
 
 end Main
 
