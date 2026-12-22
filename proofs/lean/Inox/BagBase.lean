@@ -483,7 +483,7 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
       let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.key i).eq a a' b b' h1 h2⟩
   have core : BaseCore O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S inv bi eq b1
       b2 := {
-    sound := hO, typing := hT, names := hN, bags := hP, sort := hS, wrap := hW
+    sound := hO, typing := hT.toAnswered, names := hN, bags := hP, sort := hS, wrap := hW
     onlyTrees := hot, onlyWrap := how, equals := hQ, h12 := h12, other := other
     ctorS := cS, ctor := cP, pctorS := pS, merge := hm, pctor := pP
     erased := erased, noBag := noBag

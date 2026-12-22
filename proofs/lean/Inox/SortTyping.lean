@@ -401,7 +401,7 @@ theorem rel_ctor {c s : Id} {args : List Ty} {k : Kind} {ks : List Kind} (h : Ct
     (hr : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) :
     Rel O P N R E T0 Ko S k (.ADTV c (erase_all args) vs) (.ADTV c (erase_all (encTys N args)) vs') := by
   rcases h with ⟨rfl, rfl, fs, h, rfl⟩ | ⟨fs, κs, rfl, h, rfl⟩
-  · exact .adt h hr (.inl (by simp only [encTys]))
+  · exact .adt h hr (.inl (by simp [encTys, erase_all]))
   · exact .app h hr (by rw [erase_all_enc]) (by rw [he]; exact hn)
 
 /-- The values of a sort below a size, and those of its encoding, where the values of its fields
