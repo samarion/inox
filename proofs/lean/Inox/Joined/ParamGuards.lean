@@ -21,9 +21,11 @@ argument itself is of the type where its lowering determines its typing (`LowDec
 - `has_type_same_class`: values of one class are of the same types, so that the lowering determines
   the typing where it determines the class (`lowDecides_class`), as it does for function values
   whose codes are their classes (`lowDecides_faithful`).
-- `lowDecides_code`: with the codes of the link, which stand for classes at the erased type of the
-  function, it does where the predicates of the refinements type check (`refsTc`): they say the
-  same of the values of one class (`refsHold_csame`).
+- `lowDecides_csame`: it determines the typing where it determines the class at the erased type
+  (`CSame`) and the predicates of the refinements type check (`refsTc`), as they say the same of
+  the values of one class (`refsHold_csame`). With the codes of the link it does for function
+  values, as codes and as the closures that apply them (`lowDecides_code`). `csame_tuple` and
+  `csame_adt` carry classes through tuples and datatypes.
 - `params_of_guards`: arguments that the typing symbols accept, each in the environment of those
   before it, are of the types of the parameters (`params_have_types`), the premise of
   `unint_typed_of_args`.
@@ -214,32 +216,94 @@ theorem refsHold_csame {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Typin
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
+/-- The lowering of a value determines its typing at a type whose predicates type check, where it
+determines the class of the value at the erased type: with the codes of the link, function values
+of one lowering are of one class there. The value is of the type that `T` refines. -/
+theorem lowDecides_csame {D : List Data} {O : Oracle} (hO : O.Sound) {PW : Program}
+    (hTW : O.TypingWF PW) {P : Program} {K : Id → Option Id} {C : Codes}
+    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
+    {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
+    (hE : TEnv O P Γ vars vars) {k : LK} {T : Ty} (hT : refsTc (pCs P) (pSs P) GT σ Γ T)
+    {v v' : Value} (hb : O.has_type P (.Env tys vars) v (baseTy T) = true)
+    (h : ∀ u u', LTyped O P K C (.Env tys vars) k T u u' → trV D u' = trV D v' →
+      u = v ∨ CSame O P (erase T) u v) :
+    LowDecides D O P K C (.Env tys vars) k T v v' := by
+  intro u u' hu he
+  rcases h u u' hu he with rfl | h
+  · exact hu.1
+  · exact (has_type_iff_refsHold hO hTW).mpr ⟨hb, (refsHold_csame hO hTW hGT hσ hE hT h).mp
+      ((has_type_iff_refsHold hO hTW).mp hu.1).2⟩
+
+/-- A function value of the code of a function value `v` made at the type `T` is `v`, or of its
+class at the erased type. -/
+theorem code_csame {O : Oracle} {P : Program} {cd : Ty → Value → Int} (hC : ClassCodes O P cd)
+    {K : Id → Option Id} {T T0 : Ty} (hT0 : erase T0 = erase T) {ps : List Param} {b : Expr}
+    {env : Env} {v : Value}
+    (h : VR K (codesT cd) (.ClosureV ps b env) (.IntV (cd T0 v))) :
+    .ClosureV ps b env = v ∨ CSame O P (erase T) (.ClosureV ps b env) v := by
+  obtain ⟨T1, h1⟩ := vr_closure_code h
+  obtain ⟨e, h⟩ := hC h1
+  rw [e, hT0] at h
+  exact h
+
 /-- With the codes of the link, which stand for classes of function values at the erased type that
 they were made at (`ClassCodes`), the code of a function value `v` made at the type `T` determines
-the typing of `v` at a refined function type `T` whose predicates type check. -/
+the typing of `v` at a refined function type `T` whose predicates type check, also where the query
+has the closure that applies the code through a dispatcher (`mkClo`). -/
 theorem lowDecides_code {D : List Data} {O : Oracle} (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) {P : Program} {cd : Ty → Value → Int} (hC : ClassCodes O P cd)
     {K : Id → Option Id} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {σ Γ : List (Id × Ty)} {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
-    (hE : TEnv O P Γ vars vars) {T : Ty} (hT : refsTc (pCs P) (pSs P) GT σ Γ T) {g : Id}
+    (hE : TEnv O P Γ vars vars) {T : Ty} (hT : refsTc (pCs P) (pSs P) GT σ Γ T)
     (hfn : ∀ u, O.has_type P (.Env tys vars) u T = true → ∃ ps b env, u = .ClosureV ps b env)
-    {v : Value} (hb : O.has_type P (.Env tys vars) v (baseTy T) = true) {T0 : Ty}
-    (hT0 : erase T0 = erase T) :
-    LowDecides D O P K (codesT cd) (.Env tys vars) (.code g) T v (.IntV (cd T0 v)) := by
-  intro u u' hu he
+    {v v' : Value} (hb : O.has_type P (.Env tys vars) v (baseTy T) = true) {T0 : Ty}
+    (hT0 : erase T0 = erase T) {g : Id} {k : LK}
+    (hk : k = .code g ∧ v' = .IntV (cd T0 v) ∨
+      ∃ n ps, k = .fn g n ∧ v' = mkClo g ps (cd T0 v)) :
+    LowDecides D O P K (codesT cd) (.Env tys vars) k T v v' := by
+  refine lowDecides_csame hO hTW hGT hσ hE hT hb fun u u' hu he => ?_
   obtain ⟨ps, b, env, rfl⟩ := hfn u hu.1
-  obtain ⟨j, B, rfl, hj, hB⟩ := vr_closure (vr_of_vk rfl hu.2) rfl
-  simp only [trV, Smtm.SmtValue.Numeral.injEq] at he
-  subst he
-  rw [codesT_eq] at hj
-  cases hj
-  obtain ⟨T1, h1⟩ := hB
-  obtain ⟨e, h⟩ := hC h1
-  rcases h with rfl | h
-  · exact hu.1
-  · rw [e, hT0] at h
-    exact (has_type_iff_refsHold hO hTW).mpr ⟨hb, (refsHold_csame hO hTW hGT hσ hE hT h).mp
-      ((has_type_iff_refsHold hO hTW).mp hu.1).2⟩
+  rcases hk with ⟨rfl, rfl⟩ | ⟨n, qs, rfl, rfl⟩
+  · have hr := vr_of_vk rfl hu.2
+    obtain ⟨j, B, rfl, -, -⟩ := vr_closure hr rfl
+    simp only [trV, Smtm.SmtValue.Numeral.injEq] at he
+    subst he
+    exact code_csame hC hT0 hr
+  · have hvk := hu.2
+    simp only [VK] at hvk
+    obtain ⟨j, ps', hr, rfl, -⟩ := hvk
+    have hc : funCode (mkClo g ps' j) = funCode (mkClo g qs (cd T0 v)) := by
+      simp only [mkClo, trV] at he
+      injection he
+    obtain ⟨-, rfl⟩ := Inox.Joined.mkClo_same (funCode_eq_iff.1 hc)
+    refine code_csame (K := K) hC hT0 ?_
+    cases hr with
+    | code hj hB => exact .code (codesAt_some hj).2 hB
+
+/-- Tuples whose components are of one class position by position, such as function values of one
+code, are of one class. -/
+theorem csame_tuple {O : Oracle} {P : Program} {Ts : List Ty} {xs ys : List Value}
+    (h : RelTs (CSame O P) Ts xs ys) : CSame O P (.TupleType Ts) (.TupleV xs) (.TupleV ys) := by
+  replace h := gen_of_relTs h
+  induction h with
+  | step h => exact .step ⟨.tuple h.1, .tuple h.2.1, .tuple h.2.2.1, .tuple h.2.2.2⟩
+  | symm _ ih => exact .symm ih
+  | trans _ _ ih1 ih2 => exact .trans ih1 ih2
+
+/-- Values of one constructor, of a datatype without an equality of its own, whose fields are of one
+class position by position, are of one class. -/
+theorem csame_adt {O : Oracle} {P : Program} {s c : Id} {tps Fs : List Ty} {xs ys : List Value}
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (hs : sortEq (pSs P) s = false)
+    (h : RelTs (CSame O P) (erase_all Fs) xs ys) :
+    CSame O P (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys) := by
+  replace h := gen_of_relTs h
+  have hadt : ∀ {as bs : List Value}, TRL O P (erase_all Fs) as bs →
+      TR O P (.ADTType s tps) (.ADTV c tps as) (.ADTV c tps bs) :=
+    fun h => .adt hF h (fun h' => by rw [hs] at h'; cases h') rfl
+  induction h with
+  | step h => exact .step ⟨hadt h.1, hadt h.2.1, hadt h.2.2.1, hadt h.2.2.2⟩
+  | symm _ ih => exact .symm ih
+  | trans _ _ ih1 ih2 => exact .trans ih1 ih2
 
 /-- The kinds of primitive values that are lowered to values of other types determine them: at
 these kinds, the lowering determines the typing of every value, of any type. -/
