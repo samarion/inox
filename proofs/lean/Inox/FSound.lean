@@ -265,10 +265,4 @@ theorem fcall_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {f : Id} {tps
   have := fcall_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
   rwa [call_with_answer'] at this
 
-theorem fapply_sound {A : Asm} {O : Oracle} {P : Program} {n : Int} {f : Value}
-    {vs : List Value} {v : Value} (h : fapplyA A noGraph O P n f vs = .Ok v) :
-    apply O P false n f vs = .Ok v := by
-  have := fapply_sound_with (qa := O.answer) (g := false) (fun h => nomatch h) h
-  rwa [apply_with_answer'] at this
-
 end Inox.FMono

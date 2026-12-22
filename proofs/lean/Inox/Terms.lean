@@ -2147,8 +2147,6 @@ def trustedTerms (checked : Checked) : List Term :=
   | .ok (terms, _) => terms
   | .error _ => []
 
-
-
 /-- Parses the proof and the clauses, and makes the steps of the rules. The datatypes of the names
 `tups` are read back as tuples (`TermSteps.tuples`), and the constants and the functions of `fns`
 as function values and as their applications (`TermSteps.fns`): both are hints, which the reading
@@ -2338,10 +2336,6 @@ def TermSteps.keeps (r : TermSteps) : Bool :=
   r.fresh.all fun st => match asConst (__eo_to_smt st.const) with
     | some (s, T) => keepsB r.equations s T
     | none => true
-
-/-- The facts that are not unfoldings of a defining equation. -/
-def TermSteps.otherFacts (r : TermSteps) : List Term :=
-  r.facts.filter (!unfoldB r.equations ·)
 
 /-- Why `check` fails. -/
 def TermSteps.why (r : TermSteps) : String := Id.run do
@@ -2632,17 +2626,7 @@ theorem litMap_get (t : SmtTerm) : ∀ K : List (SmtTerm × Bool), (litMap K)[t]
     rw [@Std.HashMap.getElem?_insert _ _ smtBEq _ _ (@instEquivBEqOfLawfulBEq _ smtBEq smtBEq_lawful) (@instLawfulHashableOfLawfulBEq _ smtBEq _ smtBEq_lawful), litMap_get t K]
     simp only [known, smtBEq_iff]
 
-/-- `lookupOr`, with the literals in a table. -/
-def lookupOrM (m : LitMap) (t r : SmtTerm) : SmtTerm :=
-  match m[t]? with
-  | some b => .Boolean b
-  | none => r
-
-theorem lookupOrM_eq (K : List (SmtTerm × Bool)) (t r : SmtTerm) :
-    lookupOrM (litMap K) t r = lookupOr K t r := by
-  simp only [lookupOrM, lookupOr, litMap_get]
-
-/-- `lookupOrM`, computing `r` only where the table has no value for `t`. -/
+/-- `lookupOr`, with the literals in a table, computing `r` only where it has no value for `t`. -/
 @[inline] def lookupOrL (m : LitMap) (t : SmtTerm) (r : Unit → SmtTerm) :
     SmtTerm :=
   match m[t]? with
@@ -2970,23 +2954,6 @@ theorem termSteps_guards {checked : Checked} {tups : List SmtEval.native_String}
       | ok r0 =>
         rw [hq] at h
         simp only [Except.map, Except.ok.injEq] at h
-        rw [← h]
-
-/-- The steps asked with the guard symbols `gs` are those asked without, with `gs`. -/
-theorem termSteps_withGuards {checked : Checked} {tups : List SmtEval.native_String}
-    {fns : FnHints} {r : TermSteps} (h : termSteps checked tups fns = .ok r) (gs : List String) :
-    termSteps checked tups fns gs = .ok { r with guards := gs } := by
-  unfold termSteps at h ⊢
-  split at h
-  · cases h
-  · dsimp only at h ⊢
-    split at h
-    · cases h
-    · cases hs : termStepsOf (usableDefinitions checked) ‹_› tups fns with
-      | error e => rw [hs] at h; cases h
-      | ok r0 =>
-        rw [hs] at h
-        simp only [Except.map, Except.ok.injEq] at h ⊢
         rw [← h]
 
 end Inox

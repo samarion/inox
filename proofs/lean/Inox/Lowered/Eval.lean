@@ -1194,9 +1194,9 @@ those of what they are lowered to. -/
 
 /-- A value of a kind of integers, primitive values or Booleans is primitive. -/
 theorem has_eq_prim {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {k : LK} (hk : k = .int ∨ k = .prim ∨ k = .bool ∨ k = .real ∨ ∃ s w, k = .bv s w) {v : Value}
-    (h : Has T Cd k v) : IsPrim v = true := by
-  rcases hk with rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> cases h <;> first | rfl | assumption
+    {k : LK} (hk : k = .int ∨ k = .prim ∨ k = .bool ∨ k = .real ∨ k = .str ∨ ∃ s w, k = .bv s w)
+    {v : Value} (h : Has T Cd k v) : IsPrim v = true := by
+  rcases hk with rfl | rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> cases h <;> first | rfl | assumption
 
 /-- The kind of primitive values that values of a kind are. -/
 def LK.pk : LK → Option PK
@@ -1204,6 +1204,7 @@ def LK.pk : LK → Option PK
   | .bool => some .bool
   | .real => some .real
   | .bv s w => some (.bv s w)
+  | .str => some .str
   | _ => none
 
 theorem has_pk {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {k : LK}
@@ -2156,7 +2157,7 @@ theorem map_take_mem {O : Oracle} (hO : O.Sound) {Ps : Program} {xs : List MapEn
         rcases map_take_mem hO h k r hm with hm | ⟨hk, hr⟩
         · rcases Inox.Encoded.map_put_sub hacc2 _ hm with he | he
           · cases he
-            exact .inr ⟨.head _, Inox.Bridge.map_get_val hO hv⟩
+            exact .inr ⟨.head _, Inox.Bridge.map_get_val hO.toSoundRest hv⟩
           · exact .inl he
         · exact .inr ⟨.tail _ hk, hr⟩
       · cases h

@@ -261,10 +261,6 @@ theorem constsOk_cons {cs : List (Id × List Id)} {vs : List Binding} (h : Const
     rw [dite_eq_right hy'.1]
     exact h4
 
-theorem substCL_map {cs : List (Id × List Id)} : ∀ es : List Expr, substCL cs es = es.map (substC cs)
-  | [] => rfl
-  | e :: es => by simp only [substCL, List.map_cons, substCL_map es]
-
 theorem fsim_bool2 {env env' : Env} {e e' : Expr}
     (h : Sim (feval G O P n env e) (feval G O P n env' e')) :
     Sim (feval_bool G O P n env e) (feval_bool G O P n env' e') := by

@@ -33,11 +33,6 @@ theorem classCode_eq_iff {v w : Value} : classCode v = classCode w ↔ Same v w 
     exact .trans (rep_same v) (this ▸ .symm (rep_same w))
   · intro h; simp only [classCode, rep_eq h]
 
-/-- A value that holds no other value has the integer of no other value. -/
-theorem classCode_scalar {v w : Value} (h : classCode v = classCode w) (hv : scalar v = true) :
-    w = v :=
-  (classCode_eq_iff.1 h).scalar hv
-
 end Inox.Classes
 
 namespace Inox.Bridge

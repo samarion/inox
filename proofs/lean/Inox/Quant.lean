@@ -187,6 +187,23 @@ theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigO
     (varsOk_bound hV x T u)]
   rfl
 
+/-- `forall_at` for a body that may get stuck: at each value of its type, the body is true, or
+its instance gets stuck, which the quantifier skips where the functions are partial. -/
+theorem forall_at_or_stuck (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigOk D S)
+    (hPD : ProgData D P) {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
+    (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
+    (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env}
+    (hE : EnvTy D Γ env)
+    (h : asmC G O P env [.Param x T] b = some true) {u : Value}
+    (hu : O.has_type P (capture env (.Forall [.Param x T] (.BooleanLiteral true))) u T = true)
+    {M : SmtModel} (hw : model_wf M)
+    (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
+    __smtx_model_eval (native_model_push M (nm x) (trT D T) (trV D u))
+      (substSmt (boundSubst (ptys D [(x, T)])) (tr D S ((x, T) :: Γ) b)) =
+        SmtValue.Boolean true ∨
+      ∃ m, feval G O P m (.Env (env_types env) (.Binding x u :: env_vars env)) b = .Stuck :=
+  .inl (forall_at hO hTW hS hPD hB hb ih hE h hu hw hc hV)
+
 /-! ## Quantifiers of several parameters -/
 
 /-- The model `M` where the bound variables `ks` have the values `ws`, the first pushed first. -/
@@ -264,13 +281,6 @@ def TypedAll (M : SmtModel) : List (native_String × SmtType) → List SmtValue 
       __smtx_value_canonical M.usortDom w = true) ∧ TypedAll M ks ws
   | _, _ => False
 
-theorem typedAll_length : ∀ {M : SmtModel} {ks : List (native_String × SmtType)}
-    {ws : List SmtValue}, TypedAll M ks ws → ks.length = ws.length
-  | _, [], [], _ => rfl
-  | _, _ :: _, _ :: _, h => by simp [typedAll_length h.2]
-  | _, [], _ :: _, h => by cases h
-  | _, _ :: _, [], h => by cases h
-
 theorem typedAll_push {M : SmtModel} (s : native_String) (T : SmtType) (w : SmtValue) :
     ∀ {ks : List (native_String × SmtType)} {ws : List SmtValue}, TypedAll M ks ws →
       TypedAll (native_model_push M s T w) ks ws
@@ -295,18 +305,6 @@ theorem wf_pushAll : ∀ {M : SmtModel} {ks : List (native_String × SmtType)}
     exact wf_pushAll (wf_push hw s h.1.1 h.1.2) (typedAll_push _ _ _ h.2)
   | _, [], _ :: _, _, h => by cases h
   | _, _ :: _, [], _, h => by cases h
-
-theorem mem_triples : ∀ {ks : List (native_String × SmtType)} {ws : List SmtValue}
-    {e : native_String × SmtType × SmtValue}, e ∈ triples ks ws →
-      ∃ i : Nat, ks[i]? = some (e.1, e.2.1) ∧ ws[i]? = some e.2.2
-  | [], _, _, h => by simp [triples] at h
-  | _ :: _, [], _, h => by simp [triples] at h
-  | (s, T) :: ks, w :: ws, e, h => by
-    simp only [triples, List.mem_cons] at h
-    rcases h with rfl | h
-    · exact ⟨0, rfl, rfl⟩
-    · obtain ⟨i, h1, h2⟩ := mem_triples h
-      exact ⟨i + 1, h1, h2⟩
 
 theorem typed_triples : ∀ {M : SmtModel} {ks : List (native_String × SmtType)}
     {ws : List SmtValue}, TypedAll M ks ws → ∀ e ∈ triples ks ws,
@@ -354,7 +352,6 @@ theorem eval_exs_false : ∀ {M : SmtModel} {k : native_String × SmtType}
     simp only [exs] at this
     rw [this] at hv
     cases hv
-
 
 /-- The model `M` where the bound variables and the constants of the parameters `ps` have the
 values `ws`. -/
@@ -578,7 +575,6 @@ theorem callsOk_bounds {S : List Sig} {ps : List (Id × Ty)} (hB : ∀ p ∈ ps,
     bindingOf_bounds_none _ (fun h => by
       obtain ⟨p, hp, he⟩ := List.mem_map.mp h
       exact (hB p hp).fresh s' hs' (nm_inj he)), lookup_pushAll]
-
 
 theorem params_map_ids : ∀ ps : List (Id × Ty),
     param_ids (ps.map fun p => Param.Param p.1 p.2) = ps.map Prod.fst

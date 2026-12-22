@@ -120,7 +120,8 @@ activation literal to the blockers of the paths that reach the call:
       (extend r.base r.fresh) r.facts) :
 ```
 
-The theorem without `Total` uses it (`no_solution_of_reached`, below).
+The theorems without `Total` use it
+([`Inox/Reached/Theorem.lean`](../Inox/Reached/Theorem.lean)).
 
 [`Inox/Unfold.lean`](../Inox/Unfold.lean) discharges `hkeep`, and `hfacts` for
 the unfoldings of functions without branches, with `Good` the models of the
@@ -311,8 +312,7 @@ accepts:
   congruence. This holds in every well-formed model, since evaluation is a
   function of the values of the subterms. The `Congruence` facts of the
   certificates that remain are equalities of the instances of quantifiers
-  (`(= inst!1 inst!0)`), whose argument equalities are not clauses; no
-  `Symmetry` or `Transitivity` facts occur.
+  (`(= inst!1 inst!0)`), whose argument equalities are not clauses.
 - **Modus ponens on the defining equations** (`mpInst`, `mpInst_sound`): `q`
   when a defining equation, with the last arguments of `q` for its parameters,
   is `(=> A q)` and `A` reduces to true under the known literals.
@@ -320,20 +320,6 @@ accepts:
   reduces to the other value under no literals, as the base clause
   `(not (= 2 2))` of an expression whose let of a division is not used does.
   No model has the values of the literals.
-- **Reflexivity**: the `Reflexivity` facts are `(=> (and g (= a b)) (eq a b))`
-  for an `eq` that applies the equality symbol of a type
-  (`(dynLambda!2 |eqBag[BigInt]!0| a b)`). They are not valid in every model:
-  the equality symbol is a variable of the query, which its template defines as
-  the closure of the type's equality function (`(@ eqBag e1 e2)` is
-  `(equals e1 e2)`). The checker doesn't assume them. It covers one where the
-  lambda's body calls a function that `reflFns` (`Inox/Reached/ReflCheck.lean`)
-  shows true at two equal arguments, and `a` is a term of the type of the
-  lambda's parameters (`reflClauses`, proved by `reflFact_sound` in
-  `Inox/Reached/Steps.lean`). `reflFns` accepts a function whose body is true
-  wherever two of its parameters have the same value, given the functions whose
-  calls give values (`totalStrata`, recursive on their first parameter) and the
-  functions it accepted before; `reflE_eval` and `refl_call`
-  (`Inox/Reached/Refl.lean`) prove it, for any function and any type.
 - **Decreases**: a decreases clause is `(=> b (or (> r r') diverges))`, where
   `r` and `r'` are the ranks of a call and of a call of its body, and nothing
   else constrains `diverges`. So it is a fresh symbol that may be true: the
@@ -356,7 +342,7 @@ accepts:
   reduces to true. The clauses say nothing of the termination of the calls,
   which the theorems about the semantics take as a hypothesis (`Total`) or do
   without, for the calls that evaluation goes through
-  (`no_solution_of_reached`).
+  (`Inox/Reached/Theorem.lean`).
 - **The typing of a set**: a variable or a parameter of a type of sets has
   clauses for the typing of its elements,
   `(=> nonEmpty (= s (set.union (set.insert e empty) rest)))` with the typing

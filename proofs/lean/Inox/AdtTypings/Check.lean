@@ -17,7 +17,7 @@ link (`Inox.AdtTypings.srcAdtRefs_eq`).
 
 `AdtOk` is the hypothesis of the theorems of the kinds of facts that the values of the query's
 variables have their types, over the environment of these variables (as `Inox.RaOk` and
-`Inox.SetTypings.SetOk`). The typed solutions satisfy it (`Inox.AdtTypings.adtOk_of_typed`,
+`Inox.SetTypings.SetOkN`). The typed solutions satisfy it (`Inox.AdtTypings.adtOk_of_typed`,
 in `Inox/AdtTypings/Sound.lean`).
 
 Not read: the typings of fields of function values with dependent types (pi-typed fields), and
@@ -58,17 +58,11 @@ def AdtOk (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (env : Env) : Prop :
   ∀ x T w, Γ.lookup x = some T → lookup_var (env_vars env) x = .Ok w →
     O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) w T) true
 
-theorem adtOk_nil (O : Oracle) (P : Program) (env : Env) : AdtOk O P [] env :=
-  fun _ _ _ h => by cases h
-
 /-- `AdtOk`, restricted to variables of non-function types (`∀ As B, T ≠ .FunctionType As B`). -/
 def AdtOkNF (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (env : Env) : Prop :=
   ∀ x T w, Γ.lookup x = some T → lookup_var (env_vars env) x = .Ok w →
     (∀ As B, T ≠ .FunctionType As B) →
     O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) w T) true
-
-theorem adtOkNF_nil (O : Oracle) (P : Program) (env : Env) : AdtOkNF O P [] env :=
-  fun _ _ _ h => by cases h
 
 /-- Every `AdtOk` environment satisfies `AdtOkNF`. -/
 theorem adtOkNF_of_adtOk {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {env : Env}

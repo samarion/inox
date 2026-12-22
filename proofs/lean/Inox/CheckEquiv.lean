@@ -1132,11 +1132,6 @@ theorem ev_ve {v w : Value} (h : EV v w) : CVE O P gt v w :=
 
 end
 
-/-- Admissibility reads only the erasure of the type. -/
-theorem admissible_erase {O : Oracle} {P : Program} {t u : Ty} {v : Value} (h : erase t = erase u) :
-    admissible O P t v = admissible O P u v := by
-  unfold admissible; rw [h]
-
 /-- Equivalent values are admissible alike. -/
 theorem admissible_ev {O : Oracle} (hO : O.SoundRest) (P : Program) (t : Ty) {v w : Value}
     (h : EV v w) : admissible O P t v = admissible O P t w := by

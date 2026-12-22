@@ -58,9 +58,6 @@ theorem forget_some' {p : Option (List IdPair)} {ps : List IdPair} (h : forget_p
   | none => cases h
   | some q => exact ⟨q, rfl⟩
 
-theorem closed_nil {p : Option (List IdPair)} (h : p = some []) : closed_pairs p = some [] := by
-  subst h; rfl
-
 theorem bound_false_of_lookup {tys : List TypeBinding} {t : Ty}
     (h : ¬ bound tys t = true) : bound tys t = false := by simpa using h
 
