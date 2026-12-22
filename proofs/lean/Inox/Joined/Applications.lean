@@ -16004,10 +16004,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         simp only [gS, queryVal, hp, hx, hv, hT, ite_true] at hl
         rw [hu] at hl
         exact Result.Ok.inj hl
-      obtain ⟨_, _, hEnv0'⟩ := hEnv0
       obtain ⟨ca, cb, cs, h1, h2, h3, h4⟩ := witFOk_sound hO hTW hCC (dataOk_of_check (by
           simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1))
-        (foData_of_source hsrc) (progData_programWithR _ _ _ _ _) hdm hψ hψr hgtc hwac hC hEnv0'
+        (foData_of_source hsrc) (progData_programWithR _ _ _ _ _) hdm hψ hψr hgtc hwac hC hEnvI
         (by rw [hLdw]; exact hWI bs hbs) (fun h => chainCodeT_eq h) hval (hwL.2 w hw)
       exact ⟨ca, cb, cs, h1, h2, h3, h4⟩
     · obtain ⟨q, hq, hdq⟩ := hwL.1.1 w hw

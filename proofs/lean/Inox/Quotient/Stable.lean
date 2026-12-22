@@ -48,7 +48,7 @@ theorem Decls.stable {dc : Decls} (hO : O.SoundRest) (hf : dc.flat = true) :
     exact bind_simple (List.all_eq_true.1 hf s hm)
   refine ⟨key, key, fun {tys tys' rho ps as bs Γ Γ' Ts} hp _ h => ?_⟩
   simp only [Decls.rules, soundRest_resolve_all_eq hO] at h ⊢
-  rw [pair_params_eq hp h.1]
+  rw [pair_params_eq hp h.2.1]
   exact h
 
 /-! ## Representations -/
