@@ -496,7 +496,8 @@ theorem inputSolution_addVars (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
 
 /-- What `inputSolution_addVarsL` asks of a definition, in every solution of `R`: as `DiffStep`,
 without the typing of the values of `f` and `g` at the type of functions, which only total
-functions need. -/
+functions need, and where `f` and `g` may have equal values if the types of their parameters have
+values. -/
 def DiffStepP (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
   (∀ T ∈ d.Ts, Sh R.program T) ∧ Sh R.program d.U ∧ d.ws.length = d.Ts.length ∧
   FreshFor R d.ws ∧
@@ -504,7 +505,7 @@ def DiffStepP (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
     eval O R.program true n (.Env [] bs) d.f = .Ok fv ∧
     eval O R.program true n (.Env [] bs) d.g = .Ok gv ∧
     ExtV O R.program (.FunctionType d.Ts d.U) fv ∧ ExtV O R.program (.FunctionType d.Ts d.U) gv ∧
-    O.ext_equal R.program fv gv = false
+    (O.ext_equal R.program fv gv = false ∨ ∃ ys, TRL O R.program d.Ts ys ys)
 
 /-- The input extended by the arguments of the definitions `ds`, one after the other. -/
 def InputRead.addVarsL (R : InputRead) : List DiffDef → InputRead
@@ -517,17 +518,19 @@ def DiffsOkP (O : Oracle) (R : InputRead) : List DiffDef → Prop
   | d :: ds => DiffStepP O R d ∧ DiffsOkP O (R.addVars d.ws d.Ts) ds
 
 /-- The values `xs` of the arguments of the definitions `ds`, after the bindings `bs` of `R`, are
-where the values of `f` and `g` differ (`PDiff`), one definition after the other. -/
+where the values of `f` and `g` differ (`PDiff`), unless these are of one class, one definition after
+the other. -/
 def DiffsHold (O : Oracle) (R : InputRead) : List DiffDef → List Binding → List Value → Prop
   | [], _, xs => xs = []
   | d :: ds, bs, xs => ∃ ys zs, xs = ys ++ zs ∧ ys.length = d.ws.length ∧
       (∃ n fv gv, eval O R.program true n (.Env [] bs) d.f = .Ok fv ∧
-        eval O R.program true n (.Env [] bs) d.g = .Ok gv ∧ PDiff O R.program fv gv ys) ∧
+        eval O R.program true n (.Env [] bs) d.g = .Ok gv ∧
+        (PDiff O R.program fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv)) ∧
       DiffsHold O (R.addVars d.ws d.Ts) ds (bs ++ zipBinds d.ws ys) zs
 
 /-- Every solution of `R` extends to a solution of `R` extended by the arguments of definitions
 of `DiffsOkP`, where the values of the arguments are where the function values of the
-definitions differ, whether or not functions are total. -/
+definitions differ if they do, whether or not functions are total. -/
 theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
     ∀ (ds : List DiffDef) {R : InputRead}, O.TypingWF R.program → IsExt R.program →
     DiffsOkP O R ds → ∀ {vs : List Value}, InputSolution O R vs → ∀ {bs : List Binding},
@@ -536,8 +539,15 @@ theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
   | [], _, _, _, _, _, h, _, _ => ⟨[], by simpa [InputRead.addVarsL] using h, rfl⟩
   | d :: ds, R, hTW, hE, ⟨⟨hTs, hU, hlen, hfr, hfg⟩, hok⟩, vs, hsol, bs, hbs => by
     obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne⟩ := hfg vs hsol bs hbs
-    obtain ⟨ys, hys, hd⟩ := differ_args_partial hO hTW hEC hE
-      (fun T h => argT0_of_sh hO hTW (hTs T h)) (resT0_of_fo hO hEC (sh_fo hU)) hfE hgE hne
+    have hA := fun T h => argT0_of_sh hO hTW (hTs T h)
+    have hR := resT0_of_fo hO hEC (sh_fo hU)
+    obtain ⟨ys, hys, hd⟩ : ∃ ys, TRL O R.program d.Ts ys ys ∧
+        (PDiff O R.program fv gv ys ∨ CSame O R.program (.FunctionType d.Ts d.U) fv gv) := by
+      cases he : O.ext_equal R.program fv gv
+      · obtain ⟨ys, hys, hd⟩ := differ_args_partial hO hTW hEC hE hA hR hfE hgE he
+        exact ⟨ys, hys, .inl hd⟩
+      · obtain ⟨ys, hys⟩ := hne.resolve_left (by simp [he])
+        exact ⟨ys, hys, .inr ((ext_iff_csame hO hTW hEC hE (.fn hA (.res hR)) hfE hgE).1 he)⟩
     obtain ⟨hsol', hbs'⟩ := inputSolution_addVars hO hTW hsol hTs hlen hys hfr hbs
     obtain ⟨zs, hzs, hh⟩ := inputSolution_addVarsL hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE hok
       hsol' hbs'

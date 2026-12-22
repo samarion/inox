@@ -6,6 +6,7 @@ import Inox.Joined.ChainLower
 import Inox.Joined.ClassLower
 import Inox.Joined.SameTrV
 import Inox.Joined.ClassExt
+import Inox.Joined.DiffInput
 import Inox.Joined.Down
 import Inox.Joined.Fails
 import Inox.Joined.ForallData
@@ -12642,10 +12643,15 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hC : Ctors R.program Pq (L.sig R)) {bs bs' : List Binding}
     (hEnv : EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq (L.sig R).ctors (codesT O R.program cd)
       (L.sig R).kinds (CodeTy O R L) 0 (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') (linkCT O cd R L))
-    (hdw : ∀ p ∈ L.dw, DiffAt O R.program bs p) {w : WitF} (h : witFOk R r L w = true) :
+    (hdw : ∀ p ∈ L.dw, DiffAt O R.program bs p)
+    (hcd : ∀ {T : Ty} {a b : Value}, CSame O R.program (erase T) a b → cd T a = cd T b)
+    (hval : ∀ x T y v u, R.vars.lookup x = some T → L.pre y = some x → isFunArrow T = true →
+      lookup_var bs x = .Ok v → lookup_var bs' y = .Ok u → u = L.fnVal x (cd (L.xCodeTy R x) v))
+    {w : WitF} (h : witFOk R r L w = true) :
     ∃ ca cb cs, lookup_var bs' w.2.2.1.1 = .Ok ca ∧ lookup_var bs' w.2.2.2.1.1 = .Ok cb ∧
       List.Forall₂ (fun q c => lookup_var bs' q.1 = .Ok c) w.2.2.2.2 cs ∧
-      ((Fails (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq ca cs ∧
+      (trV (dataOf r) ca ≠ trV (dataOf r) cb →
+        (Fails (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq ca cs ∧
           ¬Fails (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq cb cs) ∨
         (¬Fails (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq ca cs ∧
           Fails (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O Pq cb cs) ∨
@@ -12658,14 +12664,14 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
   rotate_left
   · cases h
   next f g hpf hpg =>
-  rw [Bool.and_eq_true] at h
-  obtain ⟨hm, h⟩ := h
   split at h
   rotate_left
   · cases h
   next a h1 n1 b h2 n2 hcf hcg =>
-  simp only [Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+  simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hψf⟩, hψg⟩, hvf⟩, hvg⟩, ⟨f', g', ys', Tw⟩, hm, ⟨⟨hm1, hm2⟩, hm3⟩, hm4⟩, h⟩ := h
+  simp only at hm1 hm2 hm3 hm4
+  subst hm1 hm2 hm3
   split at h
   rotate_left
   · cases h
@@ -12674,7 +12680,7 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hks, hkk⟩, hn1⟩, hn2⟩, hE⟩, hU⟩, hr1⟩, hr2⟩, hargs⟩ := h
   obtain rfl := LK.eqBs_eq _ _ hks
   obtain rfl := LK.eqB_eq _ _ hkk
-  obtain ⟨fv, gv, xs, hfl, hgl, hxs, hd⟩ := hdw _ (List.contains_iff_mem.mp hm)
+  obtain ⟨fv, gv, xs, hfl, hgl, hxs, hd⟩ := hdw _ hm
   simp only at hfl hgl hxs
   -- the two function values and their closures, and the arguments
   have hfun : ∀ {x y : Id} {h : Id} {n : Nat} {v : Value}, L.ctx R x = some (.Variable y, .fn h n) →
@@ -12704,14 +12710,31 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
     simp only [appGraph, hT, fnRes_resOk hr, wrapF, Option.some.injEq] at hg
     subst hg
     exact appFun_ty hdm hF (fun s hs => (elemData_spec hs).2.2) hr vs v hv
-  exact ⟨fv', gv', xs', hfl', hgl', List.forall₂_map_left_iff.mp hxs',
-    witF_apps hO hD hPD
+  refine ⟨fv', gv', xs', hfl', hgl', List.forall₂_map_left_iff.mp hxs', fun hne => ?_⟩
+  -- function values of one class have one code, so that their closures are equal
+  replace hd := hd.resolve_right fun hc => hne <| by
+    have hv : ∀ {x y : Id} {v v' : Value}, L.pre y = some x →
+        (R.vars.lookup x).any isFunArrow = true → L.ψ.lookup x = some h1 →
+        lookup_var bs x = .Ok v → lookup_var bs' y = .Ok v' →
+        v' = L.fnVal x (cd (L.xCodeTy R x) v) := by
+      intro x y v v' hp hT _ hl hl'
+      rw [Option.any_eq_true] at hT
+      obtain ⟨T, hx, hT⟩ := hT
+      exact hval x T y v v' hx hp hT hl hl'
+    have he : cd (L.dTy R h1) fv = cd (L.dTy R h1) gv := hcd <| by
+      rw [Link.dTy, hT1, Option.getD_some]
+      rw [hT1, Option.any_some] at hm4
+      rw [← Inox.Lowered.tyEq_eq _ _ _ hm4]
+      exact hc
+    rw [hv hpf hvf hψf hfl hfl', hv hpg hvg hψg hgl hgl']
+    simp only [Link.fnVal, Link.xCodeTy, hψf, hψg, he]
+  exact witF_apps hO hD hPD
       (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj ha1)
       (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj ha2)
       (eqK_of hO hC.eqKinds hC.eqSrc
         (fun h => vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h) _ hE)
       (eqTy_of_check hD hU) (hret hT1 hr1) (hret hT2 hr2) hn1 hn2 hfc hgc hfk hgk hfv hgv
-      hlen hxk hxv hd⟩
+      hlen hxk hxv hd
 
 /-- Every value `v` paired with a non-function variable type `T` in `Γ` is determined by the
 oracle to have type `T` in program `P` under the empty environment. -/
@@ -15778,11 +15801,23 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨cf, x, h1, h2⟩ := query_apps (hn.imp id (fun h => h.2)) (f, cs) hfc
       exact ⟨cf, h1, n, x, h2⟩
     · -- the witnesses with failures
+      have hval : ∀ x T y v u, R.vars.lookup x = some T → L.pre y = some x → isFunArrow T = true →
+          lookup_var bs x = .Ok v → lookup_var bs0 y = .Ok u →
+          u = L.fnVal x (cd (L.xCodeTy R x) v) := by
+        intro x T y v u hx hp hT hv hu
+        have hy : y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst := by
+          by_contra hy
+          rw [keys_bind_all hbs0 y hy] at hu
+          cases hu
+        have hl := hl0 y hy
+        simp only [gS, queryVal, hp, hx, hv, hT, ite_true] at hl
+        rw [hu] at hl
+        exact Result.Ok.inj hl
       obtain ⟨ca, cb, cs, h1, h2, h3, h4⟩ := witFOk_sound hO hTW hCC (dataOk_of_check (by
           simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1))
         (foData_of_source hsrc) (progData_programWithR _ _ _ _ _) hdm hψ hψr hgtc hwac hC hEnv0
-        (by rw [hLdw]; exact hWI bs hbs) (hwL.2 w hw)
-      exact ⟨ca, cb, cs, h1, h2, h3, fun _ => h4⟩
+        (by rw [hLdw]; exact hWI bs hbs) (fun h => chainCodeT_eq h) hval (hwL.2 w hw)
+      exact ⟨ca, cb, cs, h1, h2, h3, h4⟩
     · obtain ⟨q, hq, hdq⟩ := hwL.1.1 w hw
       simp only [witDefinesAt, Bool.and_eq_true] at hdq
       obtain ⟨hok, hm⟩ := hdq

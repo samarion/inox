@@ -101,14 +101,16 @@ theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : 
     rw [value_eq_hasV hD hO P hPD hU tx ty] at h
     simp [he] at h
 
-/-- At the values `bs` of the variables of the input, those of the variables `p.2.2` are arguments
-where the applications of the values of the variables `p.1` and `p.2.1` differ. -/
-def DiffAt (O : Oracle) (P : Program) (bs : List Binding) (p : Id × Id × List Id) : Prop :=
+/-- At the values `bs` of the variables of the input, those of the variables `p.2.2.1` are arguments
+where the applications of the values of the variables `p.1` and `p.2.1` differ, unless these two
+values are of one class at the type `p.2.2.2`. -/
+def DiffAt (O : Oracle) (P : Program) (bs : List Binding) (p : Id × Id × List Id × Ty) : Prop :=
   ∃ fv gv xs, lookup_var bs p.1 = .Ok fv ∧ lookup_var bs p.2.1 = .Ok gv ∧
-    List.Forall₂ (fun y x => lookup_var bs y = .Ok x) p.2.2 xs ∧ PDiff O P fv gv xs
+    List.Forall₂ (fun y x => lookup_var bs y = .Ok x) p.2.2.1 xs ∧
+    (PDiff O P fv gv xs ∨ CSame O P (erase p.2.2.2) fv gv)
 
 /-- The values `vs` of the variables of the input are as the link `L` says of the function variables
-that differ (`Link.dw`). -/
+of `Link.dw`. -/
 def WitFIn (O : Oracle) (R : InputRead) (L : Link) (vs : List Value) : Prop :=
   ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ p ∈ L.dw, DiffAt O R.program bs p
 

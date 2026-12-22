@@ -5621,8 +5621,8 @@ def witArgsOk (Γ : Id → Option (Expr × LK)) : List LK → List Id → Bool
 
 /-- A witness with failures whose variables `a` and `b` the link reads from two variables `f` and
 `g` of the input, and whose arguments it reads from variables of the input whose values are
-arguments where the applications of `f` and `g` differ (`Link.dw`): `a` and `b` are the closures
-that apply `f` and `g` through functions of the graph, of parameters of the kinds of the arguments
+arguments where the applications of `f` and `g` differ if `f` and `g` do (`Link.dw`): `a` and `b` are
+the closures that apply `f` and `g` through one function of the graph, of parameters of the kinds of the arguments
 and of results of one kind whose equality the lowering keeps (`eqLK`), lowered to values of a type
 that the query compares (`eqTyCheck`). -/
 def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
@@ -5630,10 +5630,14 @@ def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
   let D := dataOf r
   let ys := w.2.2.2.2.map Prod.fst
   match L.pre w.2.2.1.1, L.pre w.2.2.2.1.1 with
-  | some f, some g => L.dw.contains (f, g, ys) &&
+  | some f, some g =>
     match L.ctx R f, L.ctx R g with
     | some (.Variable a, .fn h1 n1), some (.Variable b, .fn h2 n2) =>
-      a == w.2.2.1.1 && b == w.2.2.2.1.1 &&
+      a == w.2.2.1.1 && b == w.2.2.2.1.1 && h1 == h2 &&
+      L.ψ.lookup f == some h1 && L.ψ.lookup g == some h1 &&
+      (R.vars.lookup f).any isFunArrow && (R.vars.lookup g).any isFunArrow &&
+      L.dw.any (fun p => p.1 == f && p.2.1 == g && p.2.2.1 == ys &&
+        (L.appTy R h1).any fun T => tyEq 100 (erase p.2.2.2) (erase T)) &&
       match S.apps h1, S.apps h2, L.appTy R h1, L.appTy R h2 with
       | some (ks, k), some (ks', k'), some (.FunctionType _ U), some (.FunctionType _ U') =>
         LK.eqBs ks' ks && LK.eqB k' k && n1 == ks.length && n2 == ks.length &&
