@@ -2837,7 +2837,8 @@ def negated (Qt : List Expr) (y : Id) : Bool :=
 /-- An expression of the query that no constraint of the input is lowered to, but that values of
 the variables of the query make true whatever the values of those of the input: `true`, or a
 Boolean variable of the query that is matched with no variable of the input, or its negation,
-when the variable isn't also negated, in which case it is false. -/
+when the variable isn't also negated, in which case it is false, or a variable of the query equal
+to itself, but for sets, which may be of function values. -/
 def litOk (L : Link) (W : List (Id × Ty)) (Γt : List (Id × Ty)) (Qt : List Expr) :
     Expr → Bool
   | .BooleanLiteral true => true
@@ -2845,8 +2846,9 @@ def litOk (L : Link) (W : List (Id × Ty)) (Γt : List (Id × Ty)) (Qt : List Ex
     (Γt.lookup y matches some .BooleanType)
   | .Not (.Variable y) => L.pre y == none && (W.lookup y).isNone && Γt.any (·.1 == y) &&
     (Γt.lookup y matches some .BooleanType)
-  | .Equals (.Variable y) (.Variable y') => y == y' && Γt.any (·.1 == y) &&
-    (Γt.lookup y matches some .IntegerType)
+  | .Equals (.Variable y) (.Variable y') => y == y' && match Γt.lookup y with
+    | some (.SetType _) | none => false
+    | some _ => true
   | _ => false
 
 /-- An expression of the query that defines a Boolean variable `d` of its own as whether two

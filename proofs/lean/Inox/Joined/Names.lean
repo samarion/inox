@@ -574,15 +574,7 @@ the certificate `checked`, as the equations are read: a constructor or a selecto
 (`ctorName`, `fieldName`), and a constant as what Logos reads it as, in an `assume` of its
 equality with itself. A symbol that Logos doesn't read is left out. -/
 def logosNames (checked : Checked) (ss : List String) : List (String × Id) :=
-  -- as the equations are read (`equationText`): the declarations of the clauses, then those of
-  -- the templates' script that declare other names
-  let decls0 := declarations checked
-  let names : Std.HashSet String :=
-    Std.HashSet.ofList (decls0.flatMap fun c => (declaredNames c).getD [])
-  let decls := decls0 ++ checked.templateScript.filter fun c => match declaredNames c with
-    | some ns => !ns.isEmpty && ns.all (!names.contains ·)
-    | none => false
-  let ofData : List (String × Id) := decls.flatMap fun
+  let ofData : List (String × Id) := (allDeclarations checked).flatMap fun
     | .expr [.atom "declare-datatypes", .expr sorts, .expr bodies] =>
       (sorts.zip bodies).flatMap fun
         | (.expr (.atom d :: _), .expr cs) => cs.zipIdx.flatMap fun
@@ -595,16 +587,10 @@ def logosNames (checked : Checked) (ss : List String) : List (String × Id) :=
         | _ => []
     | _ => []
   let consts := ss.filter fun x => !ofData.any (·.1 == x)
-  let probes := consts.zipIdx.map fun (x, i) =>
-    Sexp.expr [.atom "assume", .atom s!"inox.witness.{i}", .expr [.atom "=", .atom x, .atom x]]
-  match Eo.parseProof ("\n".intercalate ((decls ++ probes).map text) ++ "\n") with
-  | .ok (terms, _) =>
-    if terms.length != consts.length then ofData else
-    ofData ++ (consts.zip terms).filterMap fun (x, t) => match back [] {} (__eo_to_smt t) with
-      | .Equals (.Variable y) _ => some (x, y)
-      | .Equals (.FunctionInvocation y _ []) _ => some (x, y)
-      | _ => none
-  | .error _ => ofData
+  ofData ++ (namedTerms checked consts).filterMap fun (x, t) => match back [] {} (__eo_to_smt t) with
+    | .Equals (.Variable y) _ => some (x, y)
+    | .Equals (.FunctionInvocation y _ []) _ => some (x, y)
+    | _ => none
 
 /-- The names `N` with the names of the query that `ρ` gives for theirs, without those that it
 gives none for. -/

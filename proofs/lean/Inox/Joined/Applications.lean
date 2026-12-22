@@ -2761,7 +2761,7 @@ theorem appCheckT_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, bne_iff_ne,
         ne_eq, Option.isNone_iff_eq_none] at hm
       obtain ⟨⟨⟨⟨⟨⟨hS, hTs⟩, hSD⟩, hsR⟩, hrc⟩, hfn⟩, hr⟩ := hm
-      exact ⟨Ts, U, hx, hg, by simpa using hS, argsL_of hTs,
+      exact ⟨Ts, U, hx, hg, by simpa using hS, argsL_of (List.all_eq_true.mpr hTs),
         fun e he' => hs _ (List.mem_map_of_mem he'), hφ, by simpa using hSD, hsR, hrc, hfn,
         (Bool.or_eq_true_iff.mp hr).imp id fun h =>
           let ⟨s, _, hs⟩ := List.any_eq_true.mp h; ⟨s, hs⟩⟩
@@ -2893,7 +2893,7 @@ theorem rappCheck_fnRes {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
   · next he _ =>
     cases he
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-    exact h.1.1.1.1.1.1
+    exact h.1.1.1.1.1.1.2
   · cases h
 
 theorem unintsCheck_spec {R : InputRead} {r : TermSteps} {L : Link}
@@ -3661,6 +3661,34 @@ theorem phe_of_eval {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : 
     {Γ : List (Id × Ty)} {env : Env} {m : Int} {q' : Expr}
     (h : feval G O P m env q' = .Ok (.BoolV true)) : PHe G O P D S Γ env m q' :=
   ⟨.bool h, fun _ => h⟩
+
+/-- A variable of the query is equal to itself, whatever its type but the sets, which may be of
+function values. -/
+theorem varEq_holds {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data}
+    (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P) {S : List Sig} {Γ : List (Id × Ty)}
+    {env : Env} {m : Int} {y : Id} {T : Ty} {w : Value}
+    (hq : (inferQ D S Γ (.Equals (.Variable y) (.Variable y))).isSome = true)
+    (hT : Γ.lookup y = some T) (hns : ∀ A, T ≠ .SetType A)
+    (hw : lookup_var (env_vars env) y = .Ok w) (hv : HasV D w T) :
+    PHe G O P D S Γ env m (.Equals (.Variable y) (.Variable y)) := by
+  obtain ⟨q', hq'⟩ := Option.isSome_iff_exists.mp hq
+  have hev : feval G O P m env (.Variable y) = .Ok w := by simp only [fevalA, hw]
+  cases inferQ_sound hD hF S Γ _ _ hq' with
+  | leaf h =>
+    cases h with
+    | equals ha _ hE =>
+      cases ha with
+      | var hx _ =>
+        rw [hT] at hx
+        cases hx
+        rcases hE with hE | ⟨As, B, rfl, _⟩ | ⟨A, rfl, _⟩
+        · refine phe_of_eval ?_
+          rw [feval_equals_ok hev hev, value_eq_hasV hD hO P hPD hE hv hv]
+          simp
+        · refine ⟨.fnEq ?_ hev hev rfl, fun h => ?_⟩
+          · simp [tyE, hT, arrowTyB]
+          · simp [hasFnEq, tyE, hT, arrowTyB] at h
+        · exact absurd rfl (hns A)
 
 /-- An assumption that holds, on an expression that holds. -/
 theorem PHe.assume {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -8342,7 +8370,9 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
       exact baseTy_basicTy (List.all_eq_true.mp hpt T h))] at hxT
     simp only [Option.some.injEq, Ty.FunctionType.injEq] at hxT
     obtain ⟨rfl, rfl⟩ := hxT
-    simp only [Link.sig, hgT, Option.bind_some, funKinds] at hg
+    obtain ⟨-, hg⟩ := sig_apps_inv hg
+    simp only [hgT, Option.bind_some, funKinds, Option.map_some, Option.some.injEq,
+      Prod.mk.injEq] at hg
     obtain ⟨rfl, -⟩ := hg
     have hpr := has_prims hpt hHas
     unfold unintEval at hv
@@ -13799,6 +13829,24 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     pick_goal 3
     · -- an expression of the query that a proposition of the input is lowered to
       exact hPHq q' (hPlowF q' hplow)
+    by_cases hnr : ∃ y y', q' = .Equals (.Variable y) (.Variable y')
+    · -- a variable of the query equal to itself
+      obtain ⟨y, y', rfl⟩ := hnr
+      simp only [litOk, Bool.and_eq_true, beq_iff_eq] at hlit
+      obtain ⟨rfl, hyT⟩ := hlit
+      split at hyT
+      · cases hyT
+      · cases hyT
+      next T hns hm =>
+      have hmm := Inox.Lowered.mem_of_lookup hm
+      refine hPHq _ ⟨0, fun m _ => varEq_holds hO (dataOk_of_check hsrc'.1.1.1.1)
+        (foData_of_check hsrc'.1.1.1.1) (progData_programWithR _ _ _ _ _) ?_ hm
+        (fun A h => hns A (h ▸ rfl)) (hl' y (List.mem_map.mpr ⟨_, hmm, rfl⟩))
+        (forall₂_mapP_mem g hvs' _ hmm)⟩
+      simp only [plainCheck, Bool.and_eq_true, List.all_eq_true] at hplain
+      exact hplain.1.2 _ hq'
+    replace hnr : ∀ y y', q' ≠ .Equals (.Variable y) (.Variable y') :=
+      fun y y' h => hnr ⟨y, y', h⟩
     all_goals refine Exists.imp (fun _ h => Or.inl h) ?_
     pick_goal 3
     · -- a definition of whether two function values differ, which a constraint entails
@@ -13856,32 +13904,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         exact ⟨0, by
           simp only [fevalA, feval_boolA, hlv y hy hpre hnw hyb (.inr hq'), hn, Bool.not_true,
             Bool.not_false]⟩
-      · next y y' =>
-        -- an integer variable of the query equal to itself
-        simp only [Bool.and_eq_true, beq_iff_eq] at hlit
-        obtain ⟨⟨rfl, -⟩, hyT⟩ := hlit
-        have hyI : (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y =
-            some .IntegerType := by
-          revert hyT
-          cases (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y with
-          | none => simp
-          | some T => cases T <;> simp
-        have hm := Inox.Lowered.mem_of_lookup hyI
-        have ht := forall₂_mapP_mem g hvsT' _ hm (.inr fun _ _ h => by cases h)
-        simp only at ht
-        have hl := hl' y (List.mem_map.mpr ⟨_, hm, rfl⟩)
-        (rw [(hTW.so hO).has_type] at ht <;> try twf)
-        obtain ⟨i, hi⟩ : ∃ i, g y = .IntV i := by
-          revert ht; cases g y <;> simp
-        rw [hi] at hl
-        have hly : feval (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) 0 (Env.Env [] bs')
-            (.Variable y) = .Ok (.IntV i) := by
-          simp only [fevalA, env_vars] at hl ⊢; simp [hl]
-        refine ⟨0, ?_⟩
-        rw [feval_equals_ok hly hly]
-        have : O.value_eq (linkProgram R r L0) 0 (.IntV i) (.IntV i) = .Ok true := by
-          rw [hO.value_eq]; simp
-        rw [this]
+      · exact absurd rfl (hnr _ _)
       · cases hlit
     obtain ⟨q0, hq0, hfq⟩ := List.mem_map.mp hqf
     obtain ⟨n, hn0⟩ := hsol q0 hq0
