@@ -468,7 +468,19 @@ def LTypedSigma (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) :
 kind `k`: those of a kind of tuples, and any value for the others, which `VK` takes as `VR`. -/
 def LK.comps : LK → Nat → List LK
   | .tuple ks, _ => ks
+  | .tupd _ ks, _ => ks
   | _, n => List.replicate n .any
+
+/-- The lowering `v'`, at the kind `k`, of a tuple is made of the components `vs'`: a
+construction of the constructor of `k` for a tuple lowered to a datatype (`tupd`), and a tuple
+otherwise. -/
+def LK.TupOf : LK → Value → List Value → Prop
+  | .tupd c _, v', vs' => ∃ tps, v' = .ADTV c tps vs'
+  | .tuple _, v', vs' | .int, v', vs' | .prim, v', vs' | .any, v', vs' | .data _, v', vs'
+  | .code _, v', vs' | .wrap _, v', vs' | .bool, v', vs' | .set _, v', vs' | .map _ _, v', vs'
+  | .mset _, v', vs' | .bv _ _, v', vs' | .char, v', vs' | .real, v', vs' | .unit, v', vs'
+  | .sbv _, v', vs' | .fn _ _, v', vs' | .fp _ _, v', vs' | .rm, v', vs' | .str, v', vs'
+  | .mmap _ _, v', vs' => v' = .TupleV vs'
 
 theorem vrs_vks {K : Id → Option Id} {C : Codes} :
     ∀ {vs vs' : List Value}, VRs K C vs vs' → VKs K C (List.replicate vs.length .any) vs vs'
@@ -478,9 +490,13 @@ theorem vrs_vks {K : Id → Option Id} {C : Codes} :
 /-- The lowering of a tuple is a tuple of the lowerings of its components, at their kinds. -/
 theorem vk_tuple {K : Id → Option Id} {C : Codes} {k : LK} {vs : List Value} {v' : Value}
     (h : VK K C k (.TupleV vs) v') :
-    ∃ vs', v' = .TupleV vs' ∧ VKs K C (k.comps vs.length) vs vs' := by
+    ∃ vs', k.TupOf v' vs' ∧ VKs K C (k.comps vs.length) vs vs' := by
   cases k with
   | tuple ks => exact vk_tuple_inv h
+  | tupd c ks =>
+    cases v' <;> simp only [VK] at h
+    obtain ⟨rfl, h⟩ := h
+    exact ⟨_, ⟨_, rfl⟩, h⟩
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | char => obtain ⟨_, h, -⟩ := h; cases h
   | unit => obtain ⟨h, -⟩ := h; cases h
@@ -502,7 +518,7 @@ theorem vk_adt {K : Id → Option Id} {C : Codes} {k : LK} {c : Id} {tps : List 
     ∃ c' tps' vs', v' = .ADTV c' tps' vs' ∧ K c = some c' ∧
       VKs K C (List.replicate vs.length .any) vs vs' := by
   cases k with
-  | tuple _ => cases v' <;> simp [VK] at h
+  | tuple _ | tupd _ _ => cases v' <;> simp [VK] at h
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | char => obtain ⟨_, h, -⟩ := h; cases h
   | unit => obtain ⟨h, -⟩ := h; cases h
@@ -542,7 +558,7 @@ theorem vk_set {K : Id → Option Id} {C : Codes} {k : LK} {b : Ty} {xs : List V
   | mset e =>
     cases v' <;> simp only [VK, MS] at h
     exact ⟨e, _, _, .inr rfl, rfl, pm_mono (fun _ _ => vk_of_ve) h⟩
-  | tuple _ | map _ _ | mmap _ _ => cases v' <;> simp [VK] at h
+  | tuple _ | map _ _ | mmap _ _ | tupd _ _ => cases v' <;> simp [VK] at h
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | char => obtain ⟨_, h, -⟩ := h; cases h
   | unit => obtain ⟨h, -⟩ := h; cases h
@@ -574,7 +590,7 @@ theorem vk_map {K : Id → Option Id} {C : Codes} {k : LK} {kt vt : Ty} {xs : Li
     obtain ⟨hd, ys, hp, -, he, -⟩ := h
     refine ⟨a, b, _, _, _, _, .inr rfl, rfl, ⟨ys, hp, ?_⟩, vk_of_ve hd⟩
     exact pwE_mono (fun _ _ => vk_of_ve) (fun _ _ => vk_of_ve) he
-  | tuple _ | set _ | mset _ => cases v' <;> simp [VK] at h
+  | tuple _ | set _ | mset _ | tupd _ _ => cases v' <;> simp [VK] at h
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | char => obtain ⟨_, h, -⟩ := h; cases h
   | unit => obtain ⟨h, -⟩ := h; cases h
@@ -655,9 +671,9 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
     Ty → Value → Value → Prop
   | .RefinementType x U p, v, v' =>
     LTyped O P K C env k U v v' ∧ O.holds P (env_bind env x v) p = true
-  | .TupleType ts, v, v' => ∃ vs vs', v = .TupleV vs ∧ v' = .TupleV vs' ∧
+  | .TupleType ts, v, v' => ∃ vs vs', v = .TupleV vs ∧ k.TupOf v' vs' ∧
     LTypedL O P K C env (k.comps vs.length) ts vs vs'
-  | .SigmaType ps to, v, v' => ∃ vs vs', v = .TupleV vs ∧ v' = .TupleV vs' ∧
+  | .SigmaType ps to, v, v' => ∃ vs vs', v = .TupleV vs ∧ k.TupOf v' vs' ∧
     LTypedSigma O P K C env (k.comps vs.length) ps to vs vs'
   | .SetType u, v, v' => (∃ e b xs b' xs', (k = .set e ∨ k = .mset e) ∧ v = .SetV b xs ∧
     v' = .SetV b' xs' ∧ erase b = erase (O.resolve (env_types env) u) ∧
@@ -724,12 +740,12 @@ theorem typed_unfold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env
     exact ⟨⟨h1, hk⟩, h2⟩
   | .TupleType ts, v, v', ⟨h, hk⟩ => by
     obtain ⟨vs, rfl, hs⟩ := (has_type_tuple hO hTW).mp h
-    obtain ⟨vs', rfl, hks⟩ := vk_tuple hk
-    exact ⟨vs, vs', rfl, rfl, lTypedL_of hs hks⟩
+    obtain ⟨vs', hv', hks⟩ := vk_tuple hk
+    exact ⟨vs, vs', rfl, hv', lTypedL_of hs hks⟩
   | .SigmaType ps to, v, v', ⟨h, hk⟩ => by
     obtain ⟨vs, rfl, hs⟩ := (has_type_sigma hO hTW).mp h
-    obtain ⟨vs', rfl, hks⟩ := vk_tuple hk
-    exact ⟨vs, vs', rfl, rfl, lTypedSigma_of hs hks⟩
+    obtain ⟨vs', hv', hks⟩ := vk_tuple hk
+    exact ⟨vs, vs', rfl, hv', lTypedSigma_of hs hks⟩
   | .SetType u, v, v', ⟨h, hk⟩ => by
     by_cases hks : ∃ e, k = .set e ∨ k = .mset e
     · obtain ⟨b, xs, rfl, he, hxs, hd⟩ := (has_type_set hO hTW).mp h
@@ -840,10 +856,10 @@ theorem typed_fold {P : Program} {K : Id → Option Id} {C : Codes} {env : Env} 
   | .RefinementType x U p, v, v', hk, ⟨⟨h1, _⟩, h2⟩ =>
     ⟨(has_type_ref hO hTW).mpr ⟨h1, h2⟩, hk⟩
   | .TupleType ts, v, v', hk, h => by
-    obtain ⟨vs, _, rfl, rfl, hs⟩ := h
+    obtain ⟨vs, _, rfl, -, hs⟩ := h
     exact ⟨(has_type_tuple hO hTW).mpr ⟨vs, rfl, forall₂_of_lTypedL hs⟩, hk⟩
   | .SigmaType ps to, v, v', hk, h => by
-    obtain ⟨vs, _, rfl, rfl, hs⟩ := h
+    obtain ⟨vs, _, rfl, -, hs⟩ := h
     exact ⟨(has_type_sigma hO hTW).mpr ⟨vs, rfl, sigmaTyped_of_lTypedSigma hs⟩, hk⟩
   | .SetType u, v, v', hk, h => by
     rcases h with h | ⟨-, h⟩

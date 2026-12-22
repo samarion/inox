@@ -96,12 +96,12 @@ theorem canon_congr : ∀ (X : List Id) {vs vs' : List Binding},
 
 /-- A closure of a lambda whose body is in scope of its parameters and of the variables that it
 captures, outside programs that compare functions: the closure in the environment of the values
-of these variables only. -/
+of these variables only, binding no types (the lambda names none). -/
 noncomputable def lamNorm (P : Program) : Value → Value
   | .ClosureV ps b (.Env tys vs) => open Classical in
     if ¬IsExt P ∧ (param_types ps).all intOrBool = true ∧
         inScope (param_ids ps ++ capsOf ps b) b = true then
-      .ClosureV ps b (.Env tys (canon (capsOf ps b) vs))
+      .ClosureV ps b (.Env [] (canon (capsOf ps b) vs))
     else .ClosureV ps b (.Env tys vs)
   | v => v
 
@@ -110,12 +110,17 @@ alike. -/
 noncomputable def lamCode (O : Oracle) (P : Program) (v : Value) : Int :=
   linkCode O P (lamNorm P v)
 
-theorem ptypes_lamNorm (P : Program) (u : Value) : ptypes O (lamNorm P u) = ptypes O u := by
+theorem ptypes_lamNorm (hO : O.Sound) (P : Program) (u : Value) :
+    ptypes O (lamNorm P u) = ptypes O u := by
   cases u <;> try rfl
   rename_i ps b env
   obtain ⟨tys, vs⟩ := env
   simp only [lamNorm]
-  split <;> rfl
+  split
+  · next h =>
+    have hb := intOrBool_base (List.all_eq_true.mp h.2.1)
+    simp only [ptypes, env_types, resolve_all_base hO _ hb]
+  · rfl
 
 theorem apply_lamNorm {O : Oracle} (hO : O.Sound) (P : Program) (u : Value) (xs : List Value)
     (r : Value) :
@@ -135,18 +140,69 @@ theorem apply_lamNorm {O : Oracle} (hO : O.Sound) (P : Program) (u : Value) (xs 
 
 theorem codesBeh_lamCode {O : Oracle} (hO : O.Sound) (P : Program) :
     CodesBeh O P (lamCode O P) :=
-  codesBeh_comp (codesBeh_linkCode hO) (lamNorm P) (ptypes_lamNorm P) (apply_lamNorm hO P)
+  codesBeh_comp (codesBeh_linkCode hO) (lamNorm P) (ptypes_lamNorm hO P) (apply_lamNorm hO P)
 
-/-- The closures of a lambda whose captured variables have the same values have one code,
-outside programs that compare functions. -/
+/-- The closures of a lambda whose captured variables have the same values have one code, whatever
+types their environments bind, outside programs that compare functions. -/
 theorem lamCode_clo {O : Oracle} {P : Program} {ps : List Param} {b : Expr} (hE : ¬IsExt P)
     (hp : (param_types ps).all intOrBool = true)
-    (hs : inScope (param_ids ps ++ capsOf ps b) b = true) {tys : List TypeBinding}
+    (hs : inScope (param_ids ps ++ capsOf ps b) b = true) {tys tys' : List TypeBinding}
     {vs vs' : List Binding} (hv : ∀ x ∈ capsOf ps b, lookup_var vs x = lookup_var vs' x) :
-    lamCode O P (.ClosureV ps b (.Env tys vs)) = lamCode O P (.ClosureV ps b (.Env tys vs')) := by
+    lamCode O P (.ClosureV ps b (.Env tys vs)) = lamCode O P (.ClosureV ps b (.Env tys' vs')) := by
   have hc : canon (capsOf ps b) vs = canon (capsOf ps b) vs' := canon_congr _ hv
   simp only [lamCode, lamNorm]
   rw [ite_eq_left (show ¬IsExt P ∧ _ from ⟨hE, hp, hs⟩), ite_eq_left (show ¬IsExt P ∧ _ from ⟨hE, hp, hs⟩),
     hc]
+
+
+/-- An expression in scope of some variables is in scope of any that contain its free variables
+(`fvsE`). -/
+theorem inScope_narrow : ∀ (s : Nat) (e : Expr) (X Y : List Id), sizeOf e < s →
+    inScope X e = true → (∀ z ∈ fvsE e, z ∈ Y) → inScope Y e = true
+  | 0, _, _, _, hs, _, _ => absurd hs (Nat.not_lt_zero _)
+  | s + 1, e, X, Y, hs, h, hY => by
+    have ihL : ∀ (es : List Expr), sizeOf es < s → inScopeL X es = true →
+        (∀ z ∈ fvsL es, z ∈ Y) → inScopeL Y es = true := by
+      intro es hes hl hYl
+      induction es with
+      | nil => rfl
+      | cons a es iha =>
+        simp only [inScopeL, Bool.and_eq_true] at hl ⊢
+        simp only [List.cons.sizeOf_spec] at hes
+        simp only [fvsL, List.mem_append] at hYl
+        exact ⟨inScope_narrow s a X Y (by omega) hl.1 (fun z hz => hYl z (.inl hz)),
+          iha (by omega) hl.2 (fun z hz => hYl z (.inr hz))⟩
+    cases e
+    case Variable x => simpa [inScope] using hY x (by simp [fvsE])
+    case Let y a b =>
+      simp only [inScope, Bool.and_eq_true] at h ⊢
+      simp only [fvsE, List.mem_append, List.mem_filter, bne_iff_ne, ne_eq] at hY
+      simp only [Expr.Let.sizeOf_spec] at hs
+      refine ⟨inScope_narrow s a X Y (by omega) h.1 (fun z hz => hY z (.inl hz)),
+        inScope_narrow s b (y :: X) (y :: Y) (by omega) h.2 (fun z hz => ?_)⟩
+      by_cases hzy : z = y
+      · simp [hzy]
+      · exact List.mem_cons_of_mem _ (hY z (.inr ⟨hz, by simpa using hzy⟩))
+    all_goals simp only [inScope, Bool.and_eq_true, Bool.false_eq_true, List.isEmpty_iff] at h ⊢
+    all_goals (
+      try casesm* _ ∧ _
+      simp at hs
+      simp only [fvsE, List.mem_append] at hY
+      (try and_intros) <;>
+      first
+        | assumption
+        | exact inScope_narrow s _ X Y (by omega) (by assumption) (fun z hz => hY z (by simp [hz]))
+        | exact ihL _ (by omega) (by assumption) (fun z hz => hY z (by simp [hz])))
+
+/-- The body of a lambda in scope of its parameters and some variables is in scope of its
+parameters and the variables that it captures. -/
+theorem inScope_capsOf {ps : List Param} {b : Expr} {X : List Id} (h : inScope X b = true) :
+    inScope (param_ids ps ++ capsOf ps b) b = true :=
+  inScope_narrow _ b X _ (Nat.lt_succ_self _) h fun z hz => by
+    by_cases hp : z ∈ param_ids ps
+    · exact List.mem_append_left _ hp
+    · refine List.mem_append_right _ ?_
+      simp only [capsOf, List.mem_eraseDups, List.mem_filter]
+      exact ⟨hz, by simpa using hp⟩
 
 end Inox.Joined

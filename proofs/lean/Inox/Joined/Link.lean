@@ -121,7 +121,7 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
   | _, _, .rm _, _ => .prim rfl
   | _, _, .str _, _ => .prim rfl
   | _, _, .tparam _ _, _ => .prim rfl
-  | _, _, .fn, hf => by simp [isFnTy] at hf
+  | _, _, .fn, hf | _, _, .pi, hf => by simp [isFnTy] at hf
   | _, _, .set _ _ _, _ => .any _
   | _, _, .map _ _ _ _ _ _, _ => .any _
   | _, _, .tuple _, _ => .any _
@@ -393,6 +393,14 @@ section
 variable {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {D : List Data}
   {M : List (Ty × Id)}
 
+/-- A value of a type of function values is a closure. -/
+theorem ofTy_arrow_clo {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
+    (h : OfTy cs ss T v) (hT : isArrow T = true) : ∃ ps b e, v = .ClosureV ps b e := by
+  cases h <;> simp [isArrow] at hT <;> exact ⟨_, _, _, rfl⟩
+
+theorem intTy_of {T : Ty} (h : (T matches .IntegerType) = true) : T = .IntegerType := by
+  cases T <;> simp at h; rfl
+
 mutual
 /-- A value of a type of the input that is lowered to a type of Logos is related to each of its
 lowerings (`LowOf`), which are of that type. -/
@@ -451,19 +459,14 @@ theorem lower_tysL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = tru
     rcases h.1 with h1 | h1
     · obtain ⟨h1, h2⟩ := lower_tyL hM hC hv h1 hw
       exact ⟨.cons h1 h3, by simp only [List.map_cons, HasVs]; exact ⟨h2, h4⟩⟩
-    · obtain ⟨h1a, h1b⟩ := h1
-      cases T <;> simp [isArrow] at h1a
-      all_goals
-        cases T' <;> simp at h1b
-        first
-        | (cases hv; done)
-        | (cases hv
-           cases hw with
-           | clo U =>
-             refine ⟨.cons (.code (hC U _).choose_spec.1 (hC U _).choose_spec.2) h3, ?_⟩
-             simp only [List.map_cons, HasVs]
-             exact ⟨trivial, h4⟩
-           | other hc => exact absurd rfl (hc _ _ _))
+    · obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hv h1.1
+      obtain rfl := intTy_of h1.2
+      cases hw with
+      | clo U =>
+        obtain ⟨B, hB, hb⟩ := hC U (.ClosureV ps b e)
+        exact ⟨.cons (.code hB hb) h3, by
+          simp only [List.map_cons, HasVs, HasV]; exact ⟨trivial, h4⟩⟩
+      | other h => exact absurd rfl (h ps b e)
 end
 
 theorem lower_ty (hM : dataMapOk cs ss K D M = true)
@@ -503,7 +506,7 @@ theorem lower_tupL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = tru
     | other _ ht => exact absurd rfl (ht _)
   | _, _, _, _, .int .., hT, _ | _, _, _, _, .bool .., hT, _ | _, _, _, _, .real .., hT, _
   | _, _, _, _, .bv .., hT, _ | _, _, _, _, .tparam .., hT, _ | _, _, _, _, .refine .., hT, _
-  | _, _, _, _, .fn .., hT, _ | _, _, _, _, .set .., hT, _ | _, _, _, _, .map .., hT, _
+  | _, _, _, _, .fn .., hT, _ | _, _, _, _, .pi .., hT, _ | _, _, _, _, .set .., hT, _ | _, _, _, _, .map .., hT, _
   | _, _, _, _, .adt .., hT, _ | _, _, _, _, .char .., hT, _ | _, _, _, _, .unit, hT, _ => by
     simp [tupTyOk] at hT
 /-- `lower_tupL` of each component. -/
@@ -518,11 +521,18 @@ theorem lower_tupsL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = tr
   | _, _, _ :: _, _, .cons hv hr, h, .cons hw hws => by
     simp only [List.map_cons, paramTy, tupTysOk, Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨h3, h4⟩ := lower_tupsL hM hC hr h.2 hws
-    rcases h.1 with h1 | h1
+    rcases h.1 with (h1 | h1) | ⟨h1a, h1b⟩
     · obtain ⟨h1, h2⟩ := lower_tyL hM hC hv h1 hw
       exact ⟨.cons h1 h3, by simp only [HasVs]; exact ⟨h2, h4⟩⟩
     · obtain ⟨h1, h2⟩ := lower_tupL hM hC hv h1 hw
       exact ⟨.cons h1 h3, by simp only [HasVs]; exact ⟨h2, h4⟩⟩
+    · obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hv h1a
+      obtain rfl := intTy_of h1b
+      cases hw with
+      | clo U =>
+        obtain ⟨B, hB, hb⟩ := hC U (.ClosureV ps b e)
+        exact ⟨.cons (.code hB hb) h3, by simp only [HasVs, HasV]; exact ⟨trivial, h4⟩⟩
+      | other h => exact absurd rfl (h ps b e)
 end
 
 theorem lower_tup (hM : dataMapOk cs ss K D M = true)
@@ -536,6 +546,36 @@ theorem lower_tups (hM : dataMapOk cs ss K D M = true)
     (hv : OfTys cs ss fs vs) (h : tupTysOk D M (fs.map paramTy) Ts' = true) :
     VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) Ts' :=
   lower_tupsL (cd := fun _ => cd) hM (fun _ v => hC v) hv h (lowerVs_low _ K .UnitType vs)
+
+/-- An input tuple lowered to the construction `c` of a datatype (`tdTyOk`): its components are
+lowered as those of a tuple, and the construction of them is of the type of the datatype. -/
+theorem lower_tdL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) {c : Id} {fs : List Id} {T : Ty} {v : Value}
+    {T' : Ty} {w : Value} (hv : OfTy cs ss T v) (hT : tdTyOk D M c T T' = true)
+    (hw : LowOf cd K v w) :
+    ∃ Ts vs ws, T = .TupleType Ts ∧ v = .TupleV vs ∧ w = .TupleV ws ∧ VR K C v w ∧
+      HasV D (tdWrap (some (c, fs)) T w) T' := by
+  obtain ⟨Ts, s, d, i, fs', rfl, rfl, hfc, hdn, hts⟩ := tdTyOk_spec hT
+  cases hv with
+  | tuple h =>
+    rw [← map_paramTy Ts] at hts
+    cases hw with
+    | tuple hws =>
+      obtain ⟨hr, hv⟩ := lower_tupsL hM hC h hts hws
+      refine ⟨_, _, _, rfl, rfl, rfl, .tuple hr, ?_⟩
+      simp only [tdWrap, HasV]
+      exact ⟨by trivial, d, i, fs', hfc, hdn, hv⟩
+    | other _ ht => exact absurd rfl (ht _)
+
+/-- `lower_tdL` with the codes of one type. -/
+theorem lower_td (hM : dataMapOk cs ss K D M = true)
+    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) {c : Id} {fs : List Id} {T : Ty} {v : Value}
+    {T' : Ty} (hv : OfTy cs ss T v) (hT : tdTyOk D M c T T' = true) :
+    ∃ Ts vs, T = .TupleType Ts ∧ v = .TupleV vs ∧ VR K C v (lowerV cd K v) ∧
+      HasV D (tdWrap (some (c, fs)) T (lowerV cd K v)) T' := by
+  obtain ⟨Ts, vs, -, h1, h2, -, h3, h4⟩ :=
+    lower_tdL (cd := fun _ => cd) (fs := fs) hM (fun _ v => hC v) hv hT (lowerV_low _ K .UnitType v)
+  exact ⟨Ts, vs, h1, h2, h3, h4⟩
 
 /-- A character, the value of the unit type, a floating-point number or a rounding mode of the
 input, of a type that `convEq` lowers, is lowered to a value of that type. -/

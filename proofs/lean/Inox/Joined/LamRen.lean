@@ -25,9 +25,19 @@ def fvsE : Expr → List Id
   | .Let y a b => fvsE a ++ (fvsE b).filter (· != y)
   | .Assume a b | .Equals a b | .Implies a b | .Plus a b | .Minus a b | .Times a b
   | .Division a b | .Remainder a b | .Modulo a b | .LessThan a b | .GreaterThan a b
-  | .LessEquals a b | .GreaterEquals a b => fvsE a ++ fvsE b
-  | .IfExpr a b c => fvsE a ++ fvsE b ++ fvsE c
-  | .Not a | .UMinus a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => fvsE a
+  | .LessEquals a b | .GreaterEquals a b | .StringConcat a b | .BVAnd a b | .BVOr a b
+  | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b
+  | .FPMax a b | .FPMin a b | .FPRound a b | .Sqrt a b | .FPLessThan a b | .FPGreaterThan a b
+  | .FPLessEquals a b | .FPGreaterEquals a b | .FPCast _ _ a b | .FPToBV _ _ a b =>
+    fvsE a ++ fvsE b
+  | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c
+  | .FPDiv a b c => fvsE a ++ fvsE b ++ fvsE c
+  | .FPFMA a b c d => fvsE a ++ fvsE b ++ fvsE c ++ fvsE d
+  | .Not a | .UMinus a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _
+  | .StringLength a | .BVNot a | .BVNarrowingCast a _ | .BVWideningCast a _
+  | .BVUnsignedToSigned a | .BVSignedToUnsigned a | .BVToInt a | .IntToBV _ _ a | .FPUMinus a
+  | .FPAbs a | .FPToReal a | .FPFromBinary _ _ a | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a
+  | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a | .FPIsSubnormal a => fvsE a
   | .Application f es => fvsE f ++ fvsL es
   | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es | .And es | .Or es
   | .UninterpretedCall _ _ es => fvsL es

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.PropCodes
 import Inox.Joined.ClassExt
+import Inox.Joined.WitFns
 
 /-!
 # The kinds of function values compared by their classes
@@ -105,12 +106,6 @@ theorem ibFun_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Ty
 
 theorem erase_ib {U : Ty} (hU : intOrBool U = true) : erase U = U := by
   revert hU; cases U <;> simp [intOrBool, erase]
-
-theorem erase_all_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
-  | [], _ => rfl
-  | T :: Ts, h => by
-    simp only [erase_all_cons, erase_ib (h T (.head _)),
-      erase_all_ib fun T hT => h T (.tail _ hT)]
 
 /-- A closure of `FunPlain` at the type of the dispatcher of a kind, a type of functions from
 integers and Booleans to integers or Booleans, is related by `RelK` to the value of the kind of

@@ -233,6 +233,7 @@ def lkStr : Inox.Lowered.LK → String
   | .wrap c => s!"wrap {c}" | .set _ => "set" | .map _ _ => "map" | .mset _ => "mset" | .mmap _ _ => "mmap"
   | .bv s w => s!"bv {s} {w}" | .char => "char" | .unit => "unit" | .sbv w => s!"sbv {w}"
   | .fn h n => s!"fn {h} {n}" | .real => "real" | .fp e s => s!"fp {e} {s}" | .rm => "rm" | .str => "str"
+  | .tupd c _ => s!"tupd {c}"
 
 def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → String
   | .FunctionInvocation h tps es =>
@@ -265,14 +266,16 @@ def varTyOk (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty → Bool :=
       match L.pre y with
       | some x =>
         (match R.vars.lookup x with
-          | some T' => primEq T' T || fieldTyOk L.μ T' T ||
-            (isFunTy T' && (T matches .IntegerType &&
-              (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
-            (match wrapTy L.τ T', T with
-              | some c, .ADTType s [] => wrapOk D c s
-              | _, _ => false) ||
-            smTyOk D L.τ L.τs (L.elemData R) L.μ T' T || tupTyOk D L.μ T' T ||
-            convEq D L.μ T' T
+          | some T' => match L.td.lookup y with
+            | some (c, _) => L.tdOk R D c T' T
+            | none => primEq T' T || fieldTyOk L.μ T' T ||
+              (isFunTy T' && (T matches .IntegerType &&
+                (L.ψ.lookup x).all (fun g => (L.fnT.lookup g).isNone) || L.typedVar R r x T)) ||
+              (match wrapTy L.τ T', T with
+                | some c, .ADTType s [] => wrapOk D c s
+                | _, _ => false) ||
+              smTyOk D L.τ L.τs (L.elemData R) L.μ T' T || tupTyOk D L.μ T' T ||
+              convEq D L.μ T' T
           | none => false) &&
         (match Γ x with
           | some (e, _) => ctxVar e == some y
@@ -352,6 +355,11 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the witnesses that the query leaves out are fresh integers",
     decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
       (L.gkeys R).all fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y)),
+   ("the constructors of the tuples lowered to datatypes",
+    L.td.all fun (_, c, fs) => Inox.Joined.tdCtorCheck
+      ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
+      ((dataOf r).map fun d => .Sort d.name [] none none) c fs &&
+        (L.refinements R).all (·.1 != c)),
    ("all of linkCheck", linkCheck R r L)]
 
 /-- Where `plowP` (or `plowN` when `neg`) fails on a proposition lowered to `p'`. -/
@@ -492,19 +500,19 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       Inox.Joined.typedCheck R r L), ("the types of function variables are read", R.funTysOk),
     (s!"the types of the variables are those of their refined types: " ++
       s!"{(R.vars.filter fun (x, T) => match R.funTys.lookup x with
-        | some T' => !tyEq 100 (plainTy T') T
+        | some T' => !tyEq 100 (varTy T') T
         | none => false).map fun (x, T) => s!"{x} : {ppT 4 T} for {(R.funTys.lookup x).map (ppT 4)}"}",
       R.vars.all fun (x, T) => match R.funTys.lookup x with
-        | some T' => tyEq 100 (plainTy T') T
+        | some T' => tyEq 100 (varTy T') T
         | none => true),
     (s!"the function types are read (fnTyOk): {(R.vars.filter fun (x, T) =>
         isFnTy (R.tyOf x T) && !fnTyOk R.ctors R.sorts (R.tyOf x T)).map fun (x, T) =>
           s!"{x} : {ppT 4 (R.tyOf x T)}"}",
       R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || fnTyOk R.ctors R.sorts (R.tyOf x T)),
     (s!"the other types are closed: {(R.vars.filter fun (x, T) =>
-        !isFnTy (R.tyOf x T) && !closedIn 100 [] (R.tyOf x T)).map fun (x, T) =>
-          s!"{x} : {ppT 4 (R.tyOf x T)}"}",
-      R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] (R.tyOf x T)),
+        !isFnTy (R.tyOf x T) && !closedIn 100 [] T).map fun (x, T) =>
+          s!"{x} : {ppT 4 T}"}",
+      R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] T),
     (s!"no refinements of results where functions apply function values " ++
       s!"({(L.appRefs R r).length} of applications, {(L.resultRefs R r).length} of calls; " ++
       s!"{((freeSigs r).filter (·.fail)).length} failure functions, " ++

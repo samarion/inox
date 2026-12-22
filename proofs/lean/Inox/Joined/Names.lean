@@ -301,6 +301,20 @@ captures, with the code of the closure in the environment of these values, as fo
   names: the variable of the input, and those of the query for an element of it and for the rest
   of it, which the model gives the first element of the set and the others -/
   sd : List (Id × Id × Id) := []
+  /-- the typing symbols of the query whose type is that of a path of the input that mentions
+  variables: those of the input, and the parameters of the dependent tuples that the path selects
+  from, with the paths of their values (`Inox.Joined.depTy`). The graph answers them as those of
+  `tys`, with the typing of the type where its variables have their values
+  (`Inox.Joined.depEnv`). -/
+  tysD : List (Id × LK × Ty × List (Id × Expr)) := []
+  /-- the values of the variables of the input that the graph reads the types of `tysD` at: those
+  of the solution of the input that the model is of. No check reads them. -/
+  inBs : List Binding := []
+  /-- the variables of the query of a datatype of tuples that variables of the input of types of
+  tuples are matched with, with the constructor of the datatype and its fields: the variable of
+  the input is lowered to the construction of its components (`tdWrap`), and the selections of
+  its components to the selections of the fields -/
+  td : List (Id × Id × List Id) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -526,10 +540,17 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           fun (T, T') => wrapOf T T'
       | none => []
     | _ => []
+  -- the variables of the query of a datatype of one constructor that variables of the input of
+  -- types of tuples are matched with, with that constructor and its fields
+  let td := ρ.filterMap fun (x, y) => match R.vars.lookup x, Γt.lookup y with
+    | some (.TupleType _), some (.ADTType s []) => (findData D s).bind fun d => match d.ctors with
+      | [(c, _)] => some (y, c, fieldsOf cs c)
+      | _ => none
+    | _, _ => none
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -752,6 +773,12 @@ parameters. -/
 def Link.instTargs (L : Link) (R : InputRead) (s : Id) : List Ty :=
   match lookup_sort R.sorts s with
   | .Ok (.Sort _ tps _ _) => if tps.isEmpty then [] else erase_all (L.sortTargs s)
+  | _ => []
+
+/-- The type parameters of the sort `s` of the input with the type arguments of `instTargs`. -/
+def Link.instSub (L : Link) (R : InputRead) (s : Id) : List (Id × Ty) :=
+  match lookup_sort R.sorts s with
+  | .Ok (.Sort _ tps _ _) => tps.zip (L.instTargs R s)
   | _ => []
 
 /-- The fields `fs` of a constructor of the sort `s` of the input, at the type arguments of the
@@ -1244,6 +1271,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   fpOf o := (L.fps.find? fun p => Inox.Lowered.fpFnEqB p.2 o).map (·.1)
   ctors c := L.κ.lookup c
   fields f := L.σ.lookup f
+  tctors c := (L.td.find? (·.2.1 == c)).map (·.2.2)
   kinds c := match L.κ.lookup c, lookup_ctor R.ctors c with
     | some _, .Ok (.Constructor _ s fs) =>
       some (s, L.instTargs R s, (L.instFields R s fs).map (L.fieldKind R))
@@ -1409,7 +1437,8 @@ def Link.fnSort (L : Link) (R : InputRead) (s : Id) : Bool :=
     | .Constructor c s0 fs => s0 != s || (L.κ.lookup c).isSome &&
       (L.instFields R s fs).all fun
         | .Param f T => plainField S (L.instTargs R) T ||
-          isArrow T && (L.fieldKind R (.Param f T) matches .code _) &&
+          isArrow T && fnFieldOk R (L.instSub R s) T &&
+            (L.fieldKind R (.Param f T) matches .code _) &&
             match L.fieldFnTy R f with
             | some U => tyEq 100 U (fnFieldTy (L.instArrow R s T))
             | none => false
@@ -1420,20 +1449,53 @@ def Link.dataArg (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : Bool :=
 
 mutual
 /-- The kind of a component of a variable of a type of tuples: the integers, the Booleans and
-the reals, the values of a sort that `dk` holds of at its type arguments, and tuples of these. -/
-def compKind (dk : Id → List Ty → Bool) : Ty → Option LK
+the reals, the values of a sort that `dk` holds of at its type arguments, the codes of the function
+values of a type that `cf` gives a function of, and tuples of these. -/
+def compKind (dk : Id → List Ty → Bool) (cf : Ty → Option Id) : Ty → Option LK
   | .IntegerType => some .int
   | .BooleanType | .RealType => some .prim
   | .ADTType s Us => if dk s Us then some (.data s) else none
-  | .TupleType Ts => (compKinds dk Ts).map .tuple
+  | .TupleType Ts => (compKinds dk cf Ts).map .tuple
+  | .FunctionType As W => (cf (.FunctionType As W)).map .code
+  | .PiType qs W => (cf (.PiType qs W)).map .code
   | _ => none
 /-- `compKind` of each component. -/
-def compKinds (dk : Id → List Ty → Bool) : List Ty → Option (List LK)
+def compKinds (dk : Id → List Ty → Bool) (cf : Ty → Option Id) : List Ty → Option (List LK)
   | [] => some []
-  | T :: Ts => match compKind dk T, compKinds dk Ts with
+  | T :: Ts => match compKind dk cf T, compKinds dk cf Ts with
     | some k, some ks => some (k :: ks)
     | _, _ => none
 end
+
+/-- Whether the function `g` applies, as codes, the function values of a type with the erasure of
+`T`: no graph of a typed function variable (`fnT`), applying function values (`appTy`) of a type
+of function values with the erasure of `T`, whose parameters are of `argFnOk` and whose result is
+of `resTyOk`, where `T` is of `totalFnTy` under total functions. -/
+def Link.codeFor (L : Link) (R : InputRead) (T : Ty) (g : Id) : Bool :=
+  (L.fnT.lookup g).isNone && (!R.total || totalFnTy T) && match L.appTy R g with
+    | some (.FunctionType Ts U) => tyEq 100 (erase (.FunctionType Ts U)) (erase T) &&
+      Ts.all (argFnOk R.ctors R.sorts) && resTyOk R.ctors R.sorts U
+    | _ => false
+
+/-- The function that applies the codes of the function values of the type `T` of a component of
+a tuple: the first of the functions of the link applying function values (`wa`, `ψ`, `gt`) of
+`codeFor`. -/
+def Link.compFn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
+  (L.wa.map (·.1) ++ L.ψ.map (·.2) ++ L.gt.map (·.1)).find? (L.codeFor R T)
+
+theorem compFn_spec {L : Link} {R : InputRead} {T : Ty} {g : Id} (h : L.compFn R T = some g) :
+    ∃ Ts U, L.appTy R g = some (.FunctionType Ts U) ∧
+      erase (.FunctionType Ts U) = erase T ∧ (∀ A ∈ Ts, argFnOk R.ctors R.sorts A = true) ∧
+      resTyOk R.ctors R.sorts U = true ∧ (R.total = true → totalFnTy T = true) := by
+  have hc := List.find?_some h
+  simp only [Link.codeFor, Bool.and_eq_true] at hc
+  obtain ⟨⟨-, ht⟩, hc⟩ := hc
+  split at hc
+  · next Ts U ha =>
+    simp only [Bool.and_eq_true, List.all_eq_true] at hc
+    exact ⟨Ts, U, ha, Inox.Lowered.tyEq_eq _ _ _ hc.1.1, hc.1.2, hc.2,
+      fun h => by simpa [h] using ht⟩
+  · cases hc
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
 variable `y` of the query: of the kind of the values of its sort for a sort of `dataKind` or of
@@ -1441,11 +1503,14 @@ variable `y` of the query: of the kind of the values of its sort for a sort of `
 def Link.ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) : Expr × LK :=
   match T with
   | .ADTType s Us =>
-    if (L.dataKind R s || L.fnSort R s) && tysEqB (erase_all Us) (L.instTargs R s) then
+    if (L.dataKind R s || L.fnSort R s && (!R.total || tysEqB (erase_all Us) Us)) &&
+        tysEqB (erase_all Us) (L.instTargs R s) then
       (.Variable y, .data s)
     else ctxOf y T
-  | .TupleType Ts => match compKinds (L.dataArg R) Ts with
-    | some ks => (.Variable y, .tuple ks)
+  | .TupleType Ts => match compKinds (L.dataArg R) (L.compFn R) Ts with
+    | some ks => match L.td.lookup y with
+      | some (c, _) => (.Variable y, .tupd c ks)
+      | none => (.Variable y, .tuple ks)
     | none => ctxOf y T
   | _ => ctxOf y T
 
@@ -1456,17 +1521,20 @@ theorem ctxVar_ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) :
     · rfl
     · exact ctxVar_ctxOf _ _
   · split
-    · rfl
+    · split <;> rfl
     · exact ctxVar_ctxOf _ _
   · exact ctxVar_ctxOf _ _
 
 theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
     L.ctxD R y T = ctxOf y T ∨
-      (∃ s Us, T = .ADTType s Us ∧ (L.dataKind R s || L.fnSort R s) = true ∧
+      (∃ s Us, T = .ADTType s Us ∧
+        (L.dataKind R s || L.fnSort R s && (!R.total || tysEqB (erase_all Us) Us)) = true ∧
         tysEqB (erase_all Us) (L.instTargs R s) = true ∧
         L.ctxD R y T = (.Variable y, .data s)) ∨
-      ∃ Ts ks, T = .TupleType Ts ∧ compKinds (L.dataArg R) Ts = some ks ∧
-        L.ctxD R y T = (.Variable y, .tuple ks) := by
+      (∃ Ts ks, T = .TupleType Ts ∧ compKinds (L.dataArg R) (L.compFn R) Ts = some ks ∧
+        L.td.lookup y = none ∧ L.ctxD R y T = (.Variable y, .tuple ks)) ∨
+      ∃ Ts ks c fs, T = .TupleType Ts ∧ compKinds (L.dataArg R) (L.compFn R) Ts = some ks ∧
+        L.td.lookup y = some (c, fs) ∧ L.ctxD R y T = (.Variable y, .tupd c ks) := by
   unfold Link.ctxD; split
   · split
     · next h =>
@@ -1474,9 +1542,29 @@ theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
       exact .inr (.inl ⟨_, _, rfl, h.1, h.2, rfl⟩)
     · exact .inl rfl
   · split
-    · next ks h => exact .inr (.inr ⟨_, _, rfl, h, rfl⟩)
+    · next ks h =>
+      split
+      · next c fs htd => exact .inr (.inr (.inr ⟨_, _, c, fs, rfl, h, htd, rfl⟩))
+      · next htd => exact .inr (.inr (.inl ⟨_, _, rfl, h, htd, rfl⟩))
     · exact .inl rfl
   · exact .inl rfl
+
+/-- A variable of the input of the type of tuples `T'` that is lowered to the construction `c` of
+the datatype of `T`: the types match (`tdTyOk`) and the components of the tuples have kinds. -/
+def Link.tdOk (L : Link) (R : InputRead) (D : List Data) (c : Id) (T' T : Ty) : Bool :=
+  tdTyOk D L.μ c T' T && match T' with
+    | .TupleType Ts => (compKinds (L.dataArg R) (L.compFn R) Ts).isSome
+    | _ => false
+
+theorem ctxD_td {L : Link} {R : InputRead} {D : List Data} {c y : Id} {fs : List Id} {T' T : Ty}
+    (h : L.tdOk R D c T' T = true) (hy : L.td.lookup y = some (c, fs)) :
+    ∃ Ts ks, T' = .TupleType Ts ∧ compKinds (L.dataArg R) (L.compFn R) Ts = some ks ∧
+      L.ctxD R y T' = (.Variable y, .tupd c ks) := by
+  simp only [Link.tdOk, Bool.and_eq_true] at h
+  obtain ⟨Ts, s, d, i, fs', rfl, -⟩ := tdTyOk_spec h.1
+  have h2 : (compKinds (L.dataArg R) (L.compFn R) Ts).isSome = true := h.2
+  obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp h2
+  exact ⟨Ts, ks, rfl, hks, by simp only [Link.ctxD, hks, hy]⟩
 
 
 /-- The variables of the input that are matched, with their kinds. -/

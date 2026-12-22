@@ -3,6 +3,7 @@ import Inox.Lowered.IntendedClasses
 import Inox.Lowered.LowerSound
 import Inox.SameClosures
 import Inox.Scoped
+import Inox.ScopedSubst
 
 /-!
 # Computable bridge to the intended model of dispatchers and coded lambdas
@@ -1034,7 +1035,7 @@ theorem free_lam_noDep_scoped {ps : List Param} {b : Expr} {X : List Id} {z : Id
 variables through `LamArgV`. -/
 def lamCE (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c : Id) (ps : List Param) (b : Expr) :
     List Value → Value → Prop :=
-  fun vs w => ∃ env, w = .ClosureV ps b env ∧ env_types env = [] ∧
+  fun vs w => ∃ env, w = .ClosureV ps b env ∧
     capture env (.Lambda ps b) = env ∧
     List.Forall₂ (fun p v => ∃ u, lookup_var (env_vars env) p.1 = .Ok u ∧
       LamArgV S C Cd c p.1 u v) (S.lamArgs c) vs
@@ -1050,6 +1051,7 @@ def lamsCCheck (S : LSig) (Tg : Id → Option Ty) (csL : List Id) : Bool :=
       (S.apps c).isNone &&
       nodupB ((S.lamArgs c).map Prod.fst) &&
       (param_types ps).all noDepTy &&
+      (param_types ps).all Inox.TypeSubst.plainTy &&
       Inox.Scoped.inScope (param_ids ps ++ (S.lamArgs c).map Prod.fst) b &&
       (S.lamArgs c).all fun p => match S.lamKind c p.1 with
         | .code g => (Tg g).isSome
@@ -1138,13 +1140,13 @@ theorem lamArgV_extract {S : LSig} {C : Codes} {Cd : Id → Value → Prop} {c :
 theorem lamCongr_lamCE {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Option Ty} {env0 : Env}
     (hO : O.Sound) (hF : FunTys Tg) (hI : CapInj S) {c : Id} {ps : List Param} {b : Expr}
     (hnd : ((S.lamArgs c).map Prod.fst).Nodup)
-    (hfr : ∀ z, occurs_free z (.Lambda ps b) = true → z ∈ (S.lamArgs c).map Prod.fst) :
+    (hfr : ∀ z, occurs_free z (.Lambda ps b) = true → z ∈ (S.lamArgs c).map Prod.fst)
+    (hpp : Inox.TypeSubst.psubst Inox.TypeSubst.unitS ps = ps)
+    (hb : Inox.TypeSubst.esubst Inox.TypeSubst.unitS b = b) :
     LamCongr classCodes (lamCE S classCodes (TypedCd O Ps env0 Tg) c ps b) := by
   intro vs w w' j B hw hw' hj hB
-  obtain ⟨⟨tys1, vars1⟩, rfl, ht1, hc1, hws1⟩ := hw
-  obtain ⟨⟨tys2, vars2⟩, rfl, ht2, hc2, hws2⟩ := hw'
-  simp only [env_types] at ht1 ht2
-  subst ht1 ht2
+  obtain ⟨⟨tys1, vars1⟩, rfl, hc1, hws1⟩ := hw
+  obtain ⟨⟨tys2, vars2⟩, rfl, hc2, hws2⟩ := hw'
   obtain ⟨us1, us2, hu1, hu2, hrel⟩ := lamArgV_extract hws1 hws2
   have hsame : List.Forall₂ Same us1 us2 :=
     hrel.imp fun _ _ ⟨_, _, hl1, hl2⟩ => lamArgV_same hO hF hI hl1 hl2
@@ -1165,8 +1167,11 @@ theorem lamCongr_lamCE {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Optio
   have hSw : Same (.ClosureV ps b (.Env [] vars1)) (.ClosureV ps b (.Env [] vars2)) := by
     rw [hc1', hc2']
     exact Inox.Classes.same_closure_zip ps b [] ((S.lamArgs c).map Prod.fst) [] hsame
-  exact (classCoded_classCodes j B hj (.ClosureV ps b (.Env [] vars2))
-    (.ClosureV ps b (.Env [] vars1)) hB).mpr hSw.symm
+  have hS : Same (.ClosureV ps b (.Env tys1 vars1)) (.ClosureV ps b (.Env tys2 vars2)) :=
+    ((Inox.TypeSubst.same_tyfree_clo hpp hb tys1 [] vars1).trans hSw).trans
+      (Inox.TypeSubst.same_tyfree_clo hpp hb [] tys2 vars2)
+  exact (classCoded_classCodes j B hj (.ClosureV ps b (.Env tys2 vars2))
+    (.ClosureV ps b (.Env tys1 vars1)) hB).mpr hS.symm
 
 theorem lamClass_lamCE {S : LSig} {Cd : Id → Value → Prop} {c : Id} {ps : List Param} {b : Expr} :
     LamClass classCodes (lamCE S classCodes Cd c ps b) := by
@@ -1178,11 +1183,13 @@ theorem lamG_lamCE {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Option Ty
     (hO : O.Sound) (hF : FunTys Tg) (hI : CapInj S) {c : Id} {ps : List Param} {b : Expr}
     (hnd : ((S.lamArgs c).map Prod.fst).Nodup)
     (hfr : ∀ z, occurs_free z (.Lambda ps b) = true → z ∈ (S.lamArgs c).map Prod.fst)
+    (hpp : Inox.TypeSubst.psubst Inox.TypeSubst.unitS ps = ps)
+    (hb : Inox.TypeSubst.esubst Inox.TypeSubst.unitS b = b)
     {vs : List Value} {w : Value}
     (hw : lamCE S classCodes (TypedCd O Ps env0 Tg) c ps b vs w) :
     ∃ j B, classCodes j = some B ∧ B w ∧
       lamG classCodes (lamCE S classCodes (TypedCd O Ps env0 Tg) c ps b) vs = .Ok (.IntV j) :=
-  lamG_code (lamCongr_lamCE hO hF hI hnd hfr) lamClass_lamCE hw
+  lamG_code (lamCongr_lamCE hO hF hI hnd hfr hpp hb) lamClass_lamCE hw
 
 /-- The combined intended graph: dispatchers (`S.apps`) map to `dispG`, coded lambda constants
 (`S.lamsC` with `S.apps = none`) map to `lamG`, and all other symbols fall back to `baseG`. -/
@@ -1234,24 +1241,16 @@ theorem intended_hLamC {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Optio
     (hO : O.Sound) (hF : FunTys Tg) (hI : CapInj S)
     (hCsL : ∀ c ps b h, S.lamsC c = some (ps, b, h) → c ∈ csL)
     (hlc : lamsCCheck S Tg csL = true)
-    (hLamTy : ∀ c ps b h env, S.lamsC c = some (ps, b, h) → env_types env = [] →
+    (hLamTy : ∀ c ps b h env, S.lamsC c = some (ps, b, h) →
       capture env (.Lambda ps b) = env →
       (∀ p ∈ S.lamArgs c, ∃ w v, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV S classCodes (TypedCd O Ps env0 Tg) c p.1 w v) →
       TypedCd O Ps env0 Tg h (.ClosureV ps b env)) :
-    ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-      ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
-          LamArgV S classCodes (TypedCd O Ps env0 Tg) c p.1 w v) (S.lamArgs c) vs →
-      List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w →
-          LamCT DCodes.all S c p.1 w v) (S.lamArgs c) vs →
-      Has S.kinds (TypedCd O Ps env0 Tg) (.code h) (.ClosureV ps b env) ∧ ∃ j B,
-        classCodes j = some B ∧ B (.ClosureV ps b env) ∧
-        ∃ gc, intendedGraph O Ps S Tg env0 baseG c = some gc ∧ gc vs = .Ok (.IntV j) := by
-  intro c ps b h hl env hty hcap vs hvs _
+    LamCodeOk DCodes.all S classCodes (TypedCd O Ps env0 Tg) (intendedGraph O Ps S Tg env0 baseG) := by
+  intro c ps b h hl env hcap vs hvs _
   have hc := List.all_eq_true.mp hlc c (hCsL c ps b h hl)
   simp only [hl, Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
-  rcases hc with ⟨⟨⟨⟨ha, hnd⟩, hnp⟩, hsc⟩, _⟩
+  rcases hc with ⟨⟨⟨⟨⟨ha, hnd⟩, hnp⟩, hpl⟩, hsc⟩, _⟩
   have hmem : ∀ {as : List (Id × Id)} {ws : List Value},
       List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV S classCodes (TypedCd O Ps env0 Tg) c p.1 w v) as ws →
@@ -1266,11 +1265,12 @@ theorem intended_hLamC {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Optio
       · obtain ⟨w, h1, h2⟩ := hx; exact ⟨w, _, h1, h2⟩
       · exact ih p hp
   have hTyped : TypedCd O Ps env0 Tg h (.ClosureV ps b env) :=
-    hLamTy c ps b h env hl hty hcap (hmem hvs)
+    hLamTy c ps b h env hl hcap (hmem hvs)
   have hw : lamCE S classCodes (TypedCd O Ps env0 Tg) c ps b vs (.ClosureV ps b env) :=
-    ⟨env, rfl, hty, hcap, hvs⟩
+    ⟨env, rfl, hcap, hvs⟩
   obtain ⟨j, B, hj, hB, hlg⟩ := lamG_lamCE hO hF hI (nodupB_spec hnd)
-    (fun z hz => free_lam_noDep_scoped hnp hsc hz) hw
+    (fun z hz => free_lam_noDep_scoped hnp hsc hz) (Inox.TypeSubst.psubst_plain _ hpl)
+    (Inox.TypeSubst.esubst_scoped _ _ b _ (Nat.lt_succ_self _) hsc) hw
   exact ⟨.code hTyped, j, B, hj, hB, _, intendedGraph_lamC hl ha, hlg⟩
 
 end GraphBridge
@@ -1296,7 +1296,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
     (hLamsC : lamsCCheck S Tg csL = true)
     (hDom : ∀ g ks k, S.apps g = some (ks, k) → ∀ vs,
       Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) → typedDom O Ps env0 Tg g vs)
-    (hLamTy : ∀ c ps b h env, S.lamsC c = some (ps, b, h) → env_types env = [] →
+    (hLamTy : ∀ c ps b h env, S.lamsC c = some (ps, b, h) →
       capture env (.Lambda ps b) = env →
       (∀ p ∈ S.lamArgs c, ∃ w v, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV S classCodes (TypedCd O Ps env0 Tg) c p.1 w v) →
@@ -1318,16 +1318,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
       Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (TypedCd O Ps env0 Tg) k v ∧ ∃ gg, intendedGraph O Ps S Tg env0 baseG g = some gg ∧ gg vs = .Ok v)
-    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall (intendedGraph O Ps S Tg env0 baseG) O P fuel p.2 [] [] [] = .Ok w ∧
-          lookup_var (env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
-        (S.lamArgs c) vs →
-      Has S.kinds (TypedCd O Ps env0 Tg) (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps',
-        classCodes j = some B ∧ B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧
-        (param_ids ps').length = n ∧
-        ∃ gc, intendedGraph O Ps S Tg env0 baseG c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
+    (hLam : LamOk DCodes.all S classCodes (TypedCd O Ps env0 Tg) (intendedGraph O Ps S Tg env0 baseG) O P)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -1340,14 +1331,13 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
     (hMerge : MapsOk (intendedGraph O Ps S Tg env0 baseG) O P S)
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
-    (hNT : NoTP S Ps)
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
     (B : Int) (env env' : Env)
     (hE : EnvOk (intendedGraph O Ps S Tg env0 baseG) O P S.ctors classCodes S.kinds
       (TypedCd O Ps env0 Tg) B Γ env env')
-    (hTy : LamTy S env) (fuel : Int) (hf : fuel ≤ m) (v : Value)
+    (fuel : Int) (hf : fuel ≤ m) (v : Value)
     (hv : feval noGraph O Ps fuel env e = .Ok v) :
     Has S.kinds (TypedCd O Ps env0 Tg) k v ∧ ∃ v' : Value, VK S.ctors classCodes k v v' ∧
       ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
@@ -1368,8 +1358,8 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
   have hFunTys := dispCheck_funTys hTg hDisp
   have hLC := intended_hLamC (baseG := baseG) hO hFunTys hC.capInj hCsL hLamsC hLamTy
   have hNone := intendedGraph_none (O := O) (Ps := Ps) (S := S) (Tg := Tg) (env := env0) hG
-  exact lowers_eval (CT := DCodes.all) (C := classCodes) hO hTW hF hC hNone hApp hUn hUnT hGF hLam hLC hInl hRef hMerge hBase hNT (fun h => nomatch h) m hLow
-    B env env' hE ⟨tyOk_nil _ _, hTy⟩ fuel hf v hv
+  exact lowers_eval (CT := DCodes.all) (C := classCodes) hO hTW hF hC hNone hApp hUn hUnT hGF hLam hLC hInl hRef hMerge hBase (fun h => nomatch h) m hLow
+    B env env' hE (tyOk_nil _ _) fuel hf v hv
 
 /-- Top-level soundness theorem composing `lower_lowers`, `lowers_eval`, and `hApp_classes` under
 `intendedGraph` when `dispPlainCheck` verifies plain argument kinds (`KTA`/`DataArgs`). -/
@@ -1386,7 +1376,7 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
     (hCsL : ∀ c ps b h, S.lamsC c = some (ps, b, h) → c ∈ csL)
     (hDisp : dispPlainCheck Ps S Tg D Ta ds csK csC gsT gsA = true)
     (hLamsC : lamsCCheck S Tg csL = true)
-    (hLamTy : ∀ c ps b h env, S.lamsC c = some (ps, b, h) → env_types env = [] →
+    (hLamTy : ∀ c ps b h env, S.lamsC c = some (ps, b, h) →
       capture env (.Lambda ps b) = env →
       (∀ p ∈ S.lamArgs c, ∃ w v, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV S classCodes (TypedCd O Ps env0 Tg) c p.1 w v) →
@@ -1408,16 +1398,7 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
       Has S.kinds (TypedCd O Ps env0 Tg) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (TypedCd O Ps env0 Tg) k v ∧ ∃ gg, intendedGraph O Ps S Tg env0 baseG g = some gg ∧ gg vs = .Ok v)
-    (hLam : ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-      env_types env = [] → capture env (.Lambda ps b) = env →
-        (∀ p ∈ caps, ∃ w fuel, fcall (intendedGraph O Ps S Tg env0 baseG) O P fuel p.2 [] [] [] = .Ok w ∧
-          lookup_var (env_vars env) p.1 = .Ok w) →
-      ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
-        (S.lamArgs c) vs →
-      Has S.kinds (TypedCd O Ps env0 Tg) (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps',
-        classCodes j = some B ∧ B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧
-        (param_ids ps').length = n ∧
-        ∃ gc, intendedGraph O Ps S Tg env0 baseG c = some gc ∧ gc vs = .Ok (mkClo h ps' j))
+    (hLam : LamOk DCodes.all S classCodes (TypedCd O Ps env0 Tg) (intendedGraph O Ps S Tg env0 baseG) O P)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -1430,14 +1411,13 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
     (hMerge : MapsOk (intendedGraph O Ps S Tg env0 baseG) O P S)
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
-    (hNT : NoTP S Ps)
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
     (B : Int) (env env' : Env)
     (hE : EnvOk (intendedGraph O Ps S Tg env0 baseG) O P S.ctors classCodes S.kinds
       (TypedCd O Ps env0 Tg) B Γ env env')
-    (hTy : LamTy S env) (fuel : Int) (hf : fuel ≤ m) (v : Value)
+    (fuel : Int) (hf : fuel ≤ m) (v : Value)
     (hv : feval noGraph O Ps fuel env e = .Ok v) :
     Has S.kinds (TypedCd O Ps env0 Tg) k v ∧ ∃ v' : Value, VK S.ctors classCodes k v v' ∧
       ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
@@ -1445,8 +1425,8 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
           feval (intendedGraph O Ps S Tg env0 baseG) O P fuel' env' e' = .Ok v' := by
   simp only [dispPlainCheck, Bool.and_eq_true] at hDisp
   refine lower_eval_intended_dom hO hR hTW hF hC hDs hCsK hCsC hTg hGs hCsL hDisp.1.1 hLamsC
-    (fun g ks k hg vs hvs => ?_) hLamTy hG hUn hUnT hGF hLam hInl hRef hMerge hBase hNT hS0 n hl B env env'
-    hE hTy fuel hf v hv
+    (fun g ks k hg vs hvs => ?_) hLamTy hG hUn hUnT hGF hLam hInl hRef hMerge hBase hS0 n hl B env env'
+    hE fuel hf v hv
   obtain ⟨As, U, hT, hktas⟩ := appsPlainCheck_sound hGs hDisp.2 g ks k hg
   exact ⟨As, U, hT, hO.det (have_typed hO (dataArgsCheck_sound hCsK hDisp.1.2) hktas hvs)⟩
 

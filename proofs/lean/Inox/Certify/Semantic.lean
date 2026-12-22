@@ -28,11 +28,10 @@ open Inox Inox.Bridge Inox.Joined Inox.Semantics Inox.Complete Logos
 constraint of the input hold in the semantics: the question whether it holds is well-founded, and
 the oracle answers `true`. -/
 def SemanticSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
-  List.Forall₂ (fun v T => (Inox.Simplified.OfTy R.ctors R.sorts T v ∧
+  List.Forall₂ (fun v T => (Inox.Simplified.OfTy R.ctors R.sorts (sigPlain T) v ∧
       O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = false) ∨
       (O.has_type R.program (Env.Env [] (R.bindsOf vs)) v T = true ∧ isFnTy T = true)) vs
     (R.vars.map fun p => R.tyOf p.1 p.2) ∧
-    List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd) ∧
     ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.query, O.WFC (.holds R.program (Env.Env [] bs) q) ∧
         O.holds R.program (Env.Env [] bs) q = true
@@ -42,8 +41,8 @@ semantics is a solution of the input. -/
 theorem inputSolution_of_semantic {O : Oracle} {PW : Program} (hT : O.TypingWF PW)
     {R : InputRead} (hC : HoldsComplete O R.program) {vs : List Value}
     (h : SemanticSolution O R vs) : InputSolution O R vs := by
-  obtain ⟨h1, h2, bs, hbs, hq⟩ := h
-  refine ⟨h1, h2, bs, hbs, fun q hmem => ?_⟩
+  obtain ⟨h1, bs, hbs, hq⟩ := h
+  refine ⟨h1, bs, hbs, fun q hmem => ?_⟩
   obtain ⟨⟨β, hd⟩, ht⟩ := hq q hmem
   have hβ : O.answer (.holds R.program (Env.Env [] bs) q) = β := hT.detC _ _ hd
   have : β = true := hβ.symm.trans ht

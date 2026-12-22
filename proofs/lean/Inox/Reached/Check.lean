@@ -1096,10 +1096,50 @@ def Paths.refined (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm 
         reachedBy p.eqs p.base p.alls J (p.under g) d.2
   | _ => false
 
+/-- A step of a path of selections from a value: the component `j` of a tuple, or the field `j`
+of the constructor `i` of the datatype `s`. -/
+inductive SelStep where
+  | tup (j : Nat)
+  | adt (s : Id) (i j : Nat)
+
+/-- The value `w'` is the one down the path `ps` of selections from `w`. -/
+def SelPathV (D : List Data) : List SelStep → Value → Value → Prop
+  | [], w, w' => w' = w
+  | .tup j :: ps, w, w' => ∃ ws w1, w = .TupleV ws ∧ ws[j]? = some w1 ∧ SelPathV D ps w1 w'
+  | .adt s i j :: ps, w, w' => ∃ c vs d fs w1, w = .ADTV c [] vs ∧
+      findCtor D c = some (d, i, fs) ∧ d.name = s ∧ vs[j]? = some w1 ∧ SelPathV D ps w1 w'
+
+/-- The term down the path `ps` of selections from the term `t` of type `A`, with its type: the
+selectors of the components of tuples, and of the fields of constructors of datatypes that have
+one only or whose tester the literals `K` make true. -/
+def pathT (D : List Data) (K : List (SmtTerm × Bool)) : Ty → List SelStep → SmtTerm →
+    Option (SmtTerm × Ty)
+  | A, [], t => some (t, A)
+  | .TupleType Ts, .tup j :: ps, t =>
+    match findTuple D (trTs D Ts) with
+    | some d => match Ts[j]? with
+      | some B => pathT D K B ps (.Apply (.DtSel (nm d.name) d.decl 0 j) t)
+      | none => none
+    | none => none
+  | .ADTType a [], .adt s i j :: ps, t =>
+    if s = a then match findData D a with
+      | some d => match d.ctors[i]? with
+        | some (_, fs) => match fs[j]? with
+          | some (_, B) =>
+            if d.ctors.length = 1 ∨ known K (.Apply (.DtTester (nm a) d.decl i) t) = some true then
+              pathT D K B ps (.Apply (.DtSel (nm a) d.decl i j) t)
+            else none
+          | none => none
+        | none => none
+      | none => none
+    else none
+  | _, _ :: _, _ => none
+
 /-- A refinement of the results of the function `g` at an applied code: of its calls to values of
 its parameters `xs` that give the value `y`, the predicate `p` holds, where the value of the
 parameter `x` is that of the variable `z` of the query, or that of a call of the first function of
-`hs` whose first argument is that of a call of the next one, and so on down to the value of `z`:
+`hs` whose first argument is that of a call of the next one, and so on down to the value of `z`
+(or of the path `zp` of selections from it):
 the application of a function value of a variable to arguments may give a function value, whose
 application gives one again, as many times as `hs` has functions. -/
 structure AppRef where
@@ -1118,6 +1158,8 @@ structure AppRef where
   /-- The components of the arguments that are tuples that the predicates mention, as
   variables: `(n, x, j)` names `n` the component `j` of the argument of `x`. -/
   sels : List (Id × Id × Nat) := []
+  /-- The path of selections from the value of `z` to the base of the chain. -/
+  zp : List SelStep := []
 
 /-- The value of a component of a parameter (`AppRef.sels`). -/
 def selV1 (ρx : List (Id × Value)) : Id × Id × Nat → Option (Id × Value)
@@ -1165,17 +1207,18 @@ def outerTerms (D : List Data) (Γ : List (Id × Ty)) (os : List (Id × Id)) :
 function of the chain whose first argument is such a value of the rest of the chain, as the
 terms have them (`trV`). -/
 def ChainV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (env : Env)
-    (z : Id) : List Id → Value → Prop
-  | [], w => ∃ w0, lookup_var (env_vars env) z = .Ok w0 ∧ trV D w = trV D w0
+    (z : Id) (zp : List SelStep) : List Id → Value → Prop
+  | [], w => ∃ w0, lookup_var (env_vars env) z = .Ok w0 ∧ ∃ w1, SelPathV D zp w0 w1 ∧
+      trV D w = trV D w1
   | h :: hs, w => ∃ sh ∈ S, sh.name = h ∧ ∃ m w0' ws w1,
       List.Forall₂ (HasV D) (w0' :: ws) (sh.params.map Prod.snd) ∧
       SRes G O P m sh (w0' :: ws) w1 ∧ trV D w = trV D w1 ∧
-      ChainV G O P D S env z hs w0'
+      ChainV G O P D S env z zp hs w0'
 
 theorem chainV_congr {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
-    {env : Env} {z : Id} : ∀ {hs : List Id} {a b : Value},
-      ChainV G O P D S env z hs a → trV D a = trV D b → ChainV G O P D S env z hs b
-  | [], _, _, ⟨w0, h0, h1⟩, hab => ⟨w0, h0, hab.symm.trans h1⟩
+    {env : Env} {z : Id} {zp : List SelStep} : ∀ {hs : List Id} {a b : Value},
+      ChainV G O P D S env z zp hs a → trV D a = trV D b → ChainV G O P D S env z zp hs b
+  | [], _, _, ⟨w0, h0, w1, hp, h1⟩, hab => ⟨w0, h0, w1, hp, hab.symm.trans h1⟩
   | _ :: _, _, _, ⟨sh, hsh, hn, m, w0', ws, w1, hvs, hw, h1, hc⟩, hab =>
     ⟨sh, hsh, hn, m, w0', ws, w1, hvs, hw, hab.symm.trans h1, hc⟩
 
@@ -1188,7 +1231,7 @@ def RaOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (
     ∀ s ∈ S, s.name = e.g → ∀ n vs v,
     List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     SRes G O P n s vs v → vs.length = e.xs.length →
-    ∀ w', (e.xs.zip vs).lookup e.x = some w' → ChainV G O P D S env e.z e.hs w' →
+    ∀ w', (e.xs.zip vs).lookup e.x = some w' → ChainV G O P D S env e.z e.zp e.hs w' →
       (∀ q, e.d = some q → ∃ b,
         pevalE ((selValsA e.sels (e.xs.zip vs) ++ e.xs.zip vs) ++ ρo) q = some (.BoolV b)) ∧
       ((∀ q, e.d = some q →
@@ -1233,17 +1276,18 @@ def domForm (K : List (SmtTerm × Bool)) (c t2 t1 : SmtTerm) (δ : Option SmtTer
 literals `K` make equal to it, or a call of the first function of the chain that `reach` accepts,
 whose first argument is such a term of the rest of the chain. -/
 def chainB (reach : SmtTerm → Bool) (K : List (SmtTerm × Bool)) (D : List Data)
-    (Γ : List (Id × Ty)) (z : Id) : List Id → SmtTerm → Bool
+    (Γ : List (Id × Ty)) (z : Id) (zp : List SelStep) : List Id → SmtTerm → Bool
   | [], u => match Γ.lookup z with
-    | some A => decide (u = .UConst (nm z) (trT D A)) ||
-      decide (known K (.eq (.UConst (nm z) (trT D A)) u) = some true)
+    | some A => match pathT D K A zp (.UConst (nm z) (trT D A)) with
+      | some (t, _) => decide (u = t) || decide (known K (.eq t u) = some true)
+      | none => false
     | none => false
   | h :: hs, u =>
     (match smtHead u with
       | .UConst f _ => decide (f = nm h)
       | _ => false) && reach u &&
     match smtArgs u with
-    | zc :: _ => chainB reach K D Γ z hs zc
+    | zc :: _ => chainB reach K D Γ z zp hs zc
     | [] => false
 
 /-- `φ` is `(=> g ψ)`, where `ψ` is the refinement of `Ra` of the result of a call `c`, which a
@@ -1262,7 +1306,7 @@ def Paths.refinedA (p : Paths) (D : List Data) (_S : List Sig) (Γ : List (Id ×
           | _ => false) &&
         decide (us.length = e.xs.length) &&
         (match (e.xs.zip us).lookup e.x with
-          | some u => chainB (reachedBy p.eqs p.base p.alls J (p.under g)) (p.under g) D Γ e.z e.hs u
+          | some u => chainB (reachedBy p.eqs p.base p.alls J (p.under g)) (p.under g) D Γ e.z e.zp e.hs u
           | none => false) &&
         e.os.all (fun o => (Γ.lookup o.2).isSome) &&
         selsOk e.sels (e.xs.zip us) (e.y :: e.xs ++ e.os.map (·.1)) &&
