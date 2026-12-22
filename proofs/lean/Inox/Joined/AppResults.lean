@@ -97,24 +97,14 @@ theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List 
       intro E
       rw [← Inox.Lowered.tyEq_eq _ _ _ he]
       exact has_type_erase_isFn hO hTW hT (fun h => htot.resolve_left (by simp [h])) hv E
-    exact ⟨_, hg, funPlain_of_erase hO hTW hr (ht []), ht⟩
+    exact ⟨_, hg, funPlain_of_erase hO hTW hr (ht []), fun _ => ht⟩
   · cases h
-
-omit [FunTyping] in
-/-- The values of a function of the link are closures. -/
-theorem closure_of_codeTy {g : Id} {v : Value} (h : CodeTy O R L g v) :
-    ∃ ps b e, v = .ClosureV ps b e := by
-  obtain ⟨T, -, ⟨-, h⟩, -⟩ := h
-  split at h
-  · obtain ⟨⟨ps, b, e, hv, -⟩, -⟩ := h; exact ⟨ps, b, e, hv⟩
-  · exact h.1
-  · exact h.elim
 
 theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} :
     KindToOk O R.program (L.sig R).ctors C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
   intro tenv T k0 k h bs v w hv hw
   have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => ⟨T, h1, h2, h3⟩
+    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => ⟨T, h1, h2, fun _ => h3⟩
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
   · have hh := hasK_sound hO hTW (m := sizeOf v + 1)
@@ -217,7 +207,7 @@ theorem app_value (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sig
     · rw [happ] at ha; cases ha
     have hcv : CodeTy O R L s.name v := by cases hv with | code h => exact h
     obtain ⟨ps, b, e, rfl⟩ : ∃ ps b e, v = Value.ClosureV ps b e :=
-      closure_of_codeTy hcv
+      codeTy_clo hcv
     obtain ⟨j, B, rfl, hj, hb⟩ := vk_code_clo hvk
     obtain ⟨i, rfl⟩ := hasV_int hf0
     simp only [trV, SmtValue.Numeral.injEq] at htf
@@ -246,7 +236,7 @@ theorem app_value (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sig
       rw [hps]; exact .cons hw hws
     obtain ⟨m, q', hq', htq⟩ := hAS.2.2.2.2.1 n _ _ q _ ws hvs' hws'
       (by simp only [List.map_cons, htf, hta]) hf
-    obtain ⟨ps', b, e, rfl⟩ := closure_of_codeTy hcv
+    obtain ⟨ps', b, e, rfl⟩ := codeTy_clo hcv
     obtain ⟨B, hj, hb⟩ : ∃ B, codesAt (linkCT (linkCd O R.program) R L) g
         (codesT (linkCd O R.program)) j = some B ∧ B (.ClosureV ps' b e) := by
       cases hvr with

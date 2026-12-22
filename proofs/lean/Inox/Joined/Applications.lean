@@ -7401,20 +7401,20 @@ theorem app_link_ex {O : Oracle} (hO : O.Sound) {R : InputRead}
       Prod.mk.injEq] at hk'
     exact hk'.1.symm
   subst hks
-  refine ⟨appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ L.fg (L.cg R) Ts U,
-    by simp only [appGraph, hT], fun _ _ h => appFun_congr_el' h, fun q hq => ?_⟩
+  refine ⟨appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ L.fg (L.cg R)
+    (L.argTyped R) Ts U, by simp only [appGraph, hT], fun _ _ h => appFun_congr_el' h, fun q hq => ?_⟩
   obtain ⟨hC, -⟩ := hCC
   obtain ⟨B', w0, r0, xs0, hj, hb0, hvr0, hxs0, ⟨n0, ha0⟩, -⟩ := appFun_okA hq
-  have hxa := args_of_has_fn hO hTW hS hgt hTs hxs
-  have hargs := csames_of_vks hK hC hxa.1 (args_ofTy hxs0)
-    (fun T0 hT0 => argCase hS hgt (hTs T0 hT0)) (args_self_of_has hO.toSoundRest hS hgt hTs hxs)
+  have hxa := args_of_has_fn hS hgt hTs hxs
+  have hargs := csames_of_vks hK hC hxa.1 (args_ofTy (args_of_argT hxs0))
+    (fun T0 hT0 => argCase hS hgt (hTs T0 hT0)) (args_self (args_of_argT hxa.2))
     hvr hvr0
   -- the two function values are of one class
   have hjC' := codesAt_le _ _ _ _ _ hjC
   obtain ⟨T1, v1, hT1, hj1⟩ := linkCT_ct_inv (codesAt_ct_of rfl hjC)
   obtain ⟨T2, hT2⟩ := codes_some hjC' hbj
   obtain ⟨T3, hT3⟩ := codes_some hj hb0
-  have hwS := tr_self_of_funPlain hO.toSoundRest hwP
+  have hwS := tr_self_of_funPlain hwP
   have he : erase T1 = erase (.FunctionType Ts U) := by simpa [Link.dTy, hT] using hT1
   have hf := (classCodes_join hC (T := T1) (hT2.trans hj1.symm) (hT3.trans hj1.symm)
     (he ▸ hwS)).symm
