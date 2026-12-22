@@ -251,12 +251,21 @@ gives each function at the elements it is called at).
   whose interpretations in the encoded program are what the encoder makes of
   their interpretations in the input.
 
-**Equalities.** An equality is covered whatever the kind of its operands when
-the certificate says that the solver compares no functions (`function-equality`
-is `none`): the input then has no equality on functions, so an equality that
-evaluates there compares none. Otherwise, as when functions are compared
-extensionally, an equality is covered when its operands are of a kind without
-functions, which those of sorts with type parameters are not taken to be.
+**Equalities.** The operations that compare values (equalities, and those of
+sets and maps) are covered for operands of every kind. Where values hold
+functions, `value_eq` gives no answer for them, in either program, and Inox
+compares them extensionally instead: with `ExtEquals`, and with
+`ExtElementOfSet` and `ExtSubsetOf` for sets that hold functions. Two functions
+are equal there when they give equal results on all arguments of their type.
+[`Compare.lean`](../Inox/Compare.lean) shows that two values are extensionally
+equal in the input exactly where their encodings are in the encoded program
+(`ext_alike`). The encoded program has more arguments to compare functions on
+than the encodings of arguments of the input: other representations of the same
+bags. The bodies of functions that are made of total operations give results
+there too, and equal ones on equal bags, so that these arguments distinguish no
+functions that are equal in the input. The conditions are that the functions
+that are compared take arguments without functions, and that the lambdas of the
+input are made of total operations where they are compared next to bags.
 
 **Fuel.** An encoding with operations of bags may need more fuel than its
 expression, as the encoder calls its own functions. That matters nowhere in the
@@ -273,7 +282,6 @@ an application has that bound too.
   trees, and no other constructors of its datatypes.
 - Sorts of the program without equalities, and without invariants other than
   those the certificate gives.
-- An input without equality on functions when the certificate says so.
 - Values of other type parameters than that of the elements on which both
   programs have the same equality.
 - The function of the encoder of merges of maps in the encoded program, whose
@@ -348,9 +356,9 @@ How the input is read:
   to the encoder's trees in the query yet, so that the lowering of a constraint
   with bags is trusted.
 
-The constraints of the corpus that it doesn't cover compare functions
-extensionally, or have quantifiers over functions. The encoders change nothing
-in them.
+The constraints of the corpus that it doesn't cover compare functions that take
+functions, or have quantifiers over functions or over propositions. The encoders
+change nothing in them.
 
 The types of the elements of bags are those of the types of the variables, of the
 bodies of the functions at each of their instances, and of the types that these
@@ -383,9 +391,9 @@ the input. Each constraint of the corpus is covered by it or by
 with the sort of their result, such as `((as p Bool) w)`, their type arguments,
 which are those that make the sorts of the parameters those of the arguments.
 
-An input that has both bags and functions that are compared or quantified over
-is not covered: the encoded program has more definitions, and so more functions,
-than that of the input. For quantifiers over functions of bags, the theorem
+An input that has both bags and quantifiers over functions is not covered: the
+encoded program has more definitions, and so more functions, than that of the
+input. For quantifiers over functions of bags, the theorem
 would be false: a function of the encoded program can select the tree that a bag
 was built with, and so give different results on two equal bags.
 

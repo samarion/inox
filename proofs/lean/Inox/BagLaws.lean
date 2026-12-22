@@ -40,8 +40,8 @@ theorem tree_equal (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2
     exact (tree_enc hO hN hP hE hR ht).choose_spec.2.2
   obtain ⟨c1, e1⟩ := (tree_enc hO hN hP hE hR hs).choose_spec
   obtain ⟨c2, e2⟩ := (tree_enc hO hN hP hE hR ht).choose_spec
-  obtain ⟨_, n, hn⟩ := enc_equal hO hN hP hQ h12 hE hR (tps := tps) c1 c2 e1 e2
-  refine ⟨n, Inox.FMono.fcall_sound (Eq.trans (hn n (Int.le_refl n)) ?_)⟩
+  obtain ⟨_, n, hn⟩ := enc_equal (A := asmC noGraph O P) hO hN hP hQ h12 hE hR (tps := tps) c1 c2 e1 e2
+  refine ⟨n, Inox.FMono.fcall_sound (A := asmC noGraph O P) (Eq.trans (hn n (Int.le_refl n)) ?_)⟩
   simp only [dite_eq_left hs, dite_eq_left ht]
 
 /-- The laws of an equivalence, of the function `f` of the program on the values of `R`: it gives
@@ -118,10 +118,10 @@ theorem get_congr (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2 
   have e := (hm s t hs ht).1 ⟨n, h⟩ w ⟨w', hw⟩
   obtain ⟨d1, h1⟩ := hd s hs w w' hw
   obtain ⟨d2, h2⟩ := hd t ht w w' hw
-  refine ⟨m s w, max d1 d2 + 1, Inox.FMono.fcall_sound
+  refine ⟨m s w, max d1 d2 + 1, Inox.FMono.fcall_sound (A := asmC noGraph O P)
     (get_eval hO hN hP h1 _ tps' tenv (by omega)), ?_⟩
   rw [e]
-  exact Inox.FMono.fcall_sound (get_eval hO hN hP h2 _ tps' tenv (by omega))
+  exact Inox.FMono.fcall_sound (A := asmC noGraph O P) (get_eval hO hN hP h2 _ tps' tenv (by omega))
 
 /-- The nodes of an operation on trees that are equal are equal. -/
 theorem node_congr (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2 : Id}

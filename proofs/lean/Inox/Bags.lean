@@ -126,10 +126,10 @@ inductive Mult (O : Oracle) (P : Program) (N : Names) :
 
 /-- A call of `get` on a value of the encoder's datatype and an element evaluates to the
 multiplicity of the element, with more fuel than the depth of the value. -/
-theorem get_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
+theorem get_eval {A : Asm} {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {t x : Value} {d : Nat} {m : Int} (h : Mult O P N t x d m) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding), (d : Int) < fuel →
-      fcall noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) := by
+      fcallA A noGraph O P fuel N.get tps tenv [t, x] = .Ok (.IntV m) := by
   induction h with
   | leaf tps x =>
     intro fuel tps' tenv hf
@@ -237,7 +237,7 @@ def HasEquals (N : Names) (eq b1 b2 : Id) (P : Program) : Prop :=
 open Classical in
 /-- A call of `sameOn` decides whether two values of the encoder's datatype give the same
 multiplicity to every key of a third one, with enough fuel. -/
-theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
+theorem same_eval {A : Asm} {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {eq b1 b2 same keys c1 c2 : Id}
     (hE : HasEqualsAt N eq b1 b2 same keys c1 c2 P) (hk1 : keys ≠ c1) (hk2 : keys ≠ c2)
     (h12 : c1 ≠ c2) {a b : Value} {K : Value → Prop} {f g : Value → Int} {d1 d2 : Nat}
@@ -246,7 +246,7 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     {t : Value} {dk : Nat} {ks : List Value} (h : Shape N K t dk ks) :
     ∀ (fuel : Int) (tps : List Ty) (tenv : List TypeBinding),
       (dk : Int) + max d1 d2 + 1 < fuel →
-      fcall noGraph O P fuel same tps tenv [t, a, b] = .Ok (.BoolV (decide (∀ k ∈ ks, f k = g k))) := by
+      fcallA A noGraph O P fuel same tps tenv [t, a, b] = .Ok (.BoolV (decide (∀ k ∈ ks, f k = g k))) := by
   induction h with
   | leaf tps =>
     intro fuel tps' tenv hf
@@ -261,9 +261,9 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
     intro fuel tps' tenv hf
     obtain ⟨da, hda, ha⟩ := ha k hk
     obtain ⟨db, hdb, hb⟩ := hb k hk
-    have e1 := fun tenv' => get_eval hO hN hP ha (fuel - 1) [Ty.TypeParameter N.T] tenv'
+    have e1 := fun tenv' => get_eval (A := A) hO hN hP ha (fuel - 1) [Ty.TypeParameter N.T] tenv'
       (by omega)
-    have e2 := fun tenv' => get_eval hO hN hP hb (fuel - 1) [Ty.TypeParameter N.T] tenv'
+    have e2 := fun tenv' => get_eval (A := A) hO hN hP hb (fuel - 1) [Ty.TypeParameter N.T] tenv'
       (by omega)
     cases P with
     | Program fs cs ss is eqm _ =>
@@ -298,24 +298,24 @@ theorem same_eval {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.
 open Classical in
 /-- The equality of the encoder's datatype is the equality of the multiplicities of the keys
 of its arguments, with enough fuel. -/
-theorem equal_call {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
+theorem equal_call {A : Asm} {O : Oracle} (hO : O.Sound) {P : Program} {N : Names} (hN : N.Distinct)
     (hP : HasBags N P) {eq b1 b2 : Id} (hE : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2)
     {a b : Value} {tps : List Ty} {K : Value → Prop} {f g : Value → Int} {d1 d2 da db : Nat}
     {ks1 ks2 : List Value} (sa : Shape N K a da ks1) (sb : Shape N K b db ks2)
     (ha : ∀ w, K w → ∃ d, d ≤ d1 ∧ Mult O P N a w d (f w))
     (hb : ∀ w, K w → ∃ d, d ≤ d2 ∧ Mult O P N b w d (g w)) :
     (∀ fuel : Int,
-      fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) ∨
-        fcall noGraph O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
+      fcallA A noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) ∨
+        fcallA A noGraph O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
     ∃ m : Int, ∀ fuel : Int, m ≤ fuel →
-      fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
+      fcallA A noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
   obtain ⟨same, keys, c1, c2, hk1, hk2, hc, hE⟩ := hE
   have key : ∀ fuel : Int, (max da db : Int) + max d1 d2 + 2 < fuel →
-      fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
+      fcallA A noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV (decide (∀ k ∈ ks1 ++ ks2, f k = g k))) := by
     intro fuel hf
-    have e1 := fun tenv' => same_eval hO hN hP hE hk1 hk2 hc ha hb sa (fuel - 1)
+    have e1 := fun tenv' => same_eval (A := A) hO hN hP hE hk1 hk2 hc ha hb sa (fuel - 1)
       [Ty.TypeParameter N.T] tenv' (by omega)
-    have e2 := fun tenv' => same_eval hO hN hP hE hk1 hk2 hc ha hb sb (fuel - 1)
+    have e2 := fun tenv' => same_eval (A := A) hO hN hP hE hk1 hk2 hc ha hb sb (fuel - 1)
       [Ty.TypeParameter N.T] tenv' (by omega)
     cases P with
     | Program fs cs ss is eqm _ =>
@@ -364,8 +364,8 @@ def HasWrap (N : Names) (eq : Id) : Program → Prop
 section Construct
 variable {O : Oracle} {P : Program} {N : Names} {inv bi eq : Id} {fuel : Int}
 
-theorem construct_wrap (hW : HasWrap N eq P) (env : Env) (tps : List Ty) (vs : List Value) :
-    fconstruct noGraph O P fuel env N.wrap tps vs =
+theorem construct_wrap {A : Asm} (hW : HasWrap N eq P) (env : Env) (tps : List Ty) (vs : List Value) :
+    fconstructA A noGraph O P fuel env N.wrap tps vs =
       .Ok (.ADTV N.wrap (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases P with
   | Program fs cs ss is eqs _ =>
@@ -373,9 +373,9 @@ theorem construct_wrap (hW : HasWrap N eq P) (env : Env) (tps : List Ty) (vs : L
   rw [fconstructA]
   simp only [hwrap, hwbag]
 
-theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi P) {fuel : Int}
+theorem construct_leaf {A : Asm} (hN : N.Distinct) (hS : HasSort N inv bi P) {fuel : Int}
     (hf : 0 < fuel) (env : Env) (tps : List Ty) :
-    fconstruct noGraph O P fuel env N.leaf tps [] =
+    fconstructA A noGraph O P fuel env N.leaf tps [] =
       .Ok (.ADTV N.leaf (erase_all (O.resolve_all (env_types env) tps)) []) := by
   cases P with
   | Program fs cs ss is eqs _ =>
@@ -386,9 +386,9 @@ theorem construct_leaf (hN : N.Distinct) (hS : HasSort N inv bi P) {fuel : Int}
   simp only [hinv, bind_all, invBody]
   simp [fevalA, feval_orA, feval_boolA, lookup_var, env_vars, hN.elem_leaf]
 
-theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi P)
+theorem construct_node {A : Asm} (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (vs : List Value) :
-    fconstruct noGraph O P fuel env N.node tps vs =
+    fconstructA A noGraph O P fuel env N.node tps vs =
       .Ok (.ADTV N.node (erase_all (O.resolve_all (env_types env) tps)) vs) := by
   cases P with
   | Program fs cs ss is eqs _ =>
@@ -400,10 +400,10 @@ theorem construct_node (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv 
   simp only [hinv, bind_all, invBody]
   simp [fevalA, feval_orA, feval_boolA, lookup_var, env_vars, hN.node_elem, hN.node_elem.symm]
 
-theorem construct_elem (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi P)
+theorem construct_elem {A : Asm} (hN : N.Distinct) (hP : HasBags N P) (hS : HasSort N inv bi P)
     {fuel : Int} (hf : 0 < fuel) (env : Env) (tps : List Ty) (k : Value) {n : Int}
     (hn : 0 ≤ n) :
-    fconstruct noGraph O P fuel env N.elem tps [k, .IntV n] =
+    fconstructA A noGraph O P fuel env N.elem tps [k, .IntV n] =
       .Ok (.ADTV N.elem (erase_all (O.resolve_all (env_types env) tps)) [k, .IntV n]) := by
   cases P with
   | Program fs cs ss is eqs _ =>
@@ -911,8 +911,8 @@ theorem shape_mult (hR : KeyRel O P R E) {t : Value} {d : Nat} {ks : List Value}
 /-- An element has one multiplicity in a value of the encoder's datatype. -/
 theorem mult_func (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {t w : Value}
     {d d' : Nat} {m m' : Int} (h : Mult O P N t w d m) (h' : Mult O P N t w d' m') : m = m' := by
-  have e := get_eval hO hN hP h ((max d d' : Nat) + 1) [] [] (by omega)
-  have e' := get_eval hO hN hP h' ((max d d' : Nat) + 1) [] [] (by omega)
+  have e := get_eval (A := (asmC noGraph O P)) hO hN hP h ((max d d' : Nat) + 1) [] [] (by omega)
+  have e' := get_eval (A := (asmC noGraph O P)) hO hN hP h' ((max d d' : Nat) + 1) [] [] (by omega)
   rw [e] at e'
   cases e'
   rfl
@@ -954,15 +954,15 @@ theorem exists_bound {p : Value → Nat → Prop} : ∀ {ls : List Value}, (∀ 
 open Classical in
 /-- The equality of the encoder's datatype on the encodings of two bags is the equality of
 the bags, with enough fuel. -/
-theorem enc_equal (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2 : Id}
+theorem enc_equal {A : Asm} (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2 : Id}
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hE : KeyEq O Ps (Dom R) E)
     (hR : KeyRel O P R E) {a b : Value}
     {tps : List Ty} {xs ys : List BagEntry} (hxs : Canon E (Dom R) xs) (hys : Canon E (Dom R) ys)
     (ha : Enc O P N R E xs a) (hb : Enc O P N R E ys b) :
     let r := decide (∀ w, Dom R w → mult E xs w = mult E ys w)
-    (∀ fuel : Int, fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV r) ∨
-        fcall noGraph O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
-    ∃ m : Int, ∀ fuel : Int, m ≤ fuel → fcall noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV r) := by
+    (∀ fuel : Int, fcallA A noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV r) ∨
+        fcallA A noGraph O P fuel eq tps [] [a, b] = .OutOfFuel) ∧
+    ∃ m : Int, ∀ fuel : Int, m ≤ fuel → fcallA A noGraph O P fuel eq tps [] [a, b] = .Ok (.BoolV r) := by
   obtain ⟨⟨da, ks1, sa⟩, h1⟩ := ha
   obtain ⟨⟨db, ks2, sb⟩, h2⟩ := hb
   -- the element that a key encodes
@@ -1004,7 +1004,7 @@ theorem enc_equal (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2 
       exact h _ ⟨k', hg k' (hks k' hk')⟩
   obtain ⟨D1, hD1⟩ := exists_bound (ls := ks1 ++ ks2) fun k' hk' => h1 _ _ (hg k' (hks k' hk'))
   obtain ⟨D2, hD2⟩ := exists_bound (ls := ks1 ++ ks2) fun k' hk' => h2 _ _ (hg k' (hks k' hk'))
-  have := equal_call hO hN hP hQ h12 (tps := tps) (f := fun k' => mult E xs (g k'))
+  have := equal_call (A := A) hO hN hP hQ h12 (tps := tps) (f := fun k' => mult E xs (g k'))
     (g := fun k' => mult E ys (g k')) (shape_own sa fun k hk => List.mem_append.2 (.inl hk))
     (shape_own sb fun k hk => List.mem_append.2 (.inr hk)) hD1 hD2
   simp only [decide_eq_decide.2 e] at this
