@@ -32,6 +32,7 @@ import Inox.Joined.TypingGraphTy
 import Inox.Joined.QueryGuards
 import Inox.Joined.ForallTyped
 import Inox.Joined.SetGuard
+import Inox.Joined.TupleGuard
 import Inox.Reached.Sound
 import Inox.Rules.TypingFacts
 import Inox.TypedTerms.Linked
@@ -3504,13 +3505,14 @@ theorem tysCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : L
       cases s.ret <;> simp
 
 /-- The parameter sort of a typing symbol that the check accepts lowers its type, at a plain
-kind, or is the integers of the codes of the values of a type of functions, or is a sort of sets
-of primitive values, where the kind has no closures. -/
+kind, or is the integers of the codes of the values of a type of functions, or is a sort of sets,
+maps or tuples of primitive values, where the kind has no closures. -/
 theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
     (hc : tysCheck R r L (g, k, T) = true) (hk : k.noFn = true) {s} (hs : s ∈ freeSigs r) (hn : s.name = g) :
     ∃ A, s.params.map Prod.snd = [A] ∧
-      (k.plain = true ∧ (fieldTyOk L.μ T A = true ∨ A = .IntegerType) ∨ primSetSort A = true ∨
-        wrapSymOk R r L k A = true) := by
+      (k.plain = true ∧ (fieldTyOk L.μ T A = true ∨ A = .IntegerType) ∨
+        (primSetSort A = true ∨ primMapSort A = true) ∨
+        tupSym (dataOf r) T A = true ∨ wrapSymOk R r L k A = true) := by
   unfold tysCheck at hc
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
   have h := hc.1.1.1.1.1.1.1.1.1.1.1.2 s hs
@@ -3523,11 +3525,57 @@ theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : 
       intro hm
       refine ⟨A, rfl, ?_⟩
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hm
-      rcases hm with ((⟨hk, hm | ⟨-, hm⟩⟩ | ⟨-, hm⟩) | hm) | hm
+      rcases hm with (((⟨hk, hm | ⟨-, hm⟩⟩ | ⟨-, hm⟩) | ⟨-, hm⟩) | hm) | hm
       · exact .inl ⟨hk, .inl hm⟩
       · exact .inl ⟨hk, .inr (by cases A <;> simp_all)⟩
       · exact .inr (.inl hm)
-      · exact .inr (.inr hm)
+      · exact .inr (.inr (.inl hm))
+      · exact .inr (.inr (.inr hm))
+      · simp [hk] at hm
+    | [] => simp
+    | _ :: _ :: _ => simp
+
+/-- A type of tuples is no type of function values, nor of the fields of `fieldTyOk`. -/
+theorem fieldTyOk_tup {M : List (Ty × Id)} {A : Ty} {Ts : List Ty} :
+    ∀ {T : Ty}, erase T = .TupleType Ts → isFnTy T = false ∧ fieldTyOk M T A = false
+  | .RefinementType _ U _, h => by
+    simp only [erase] at h
+    simpa only [isFnTy, fieldTyOk] using fieldTyOk_tup h
+  | .TupleType _, _ | .SigmaType _ _, _ => by simp [isFnTy, fieldTyOk]
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h => by
+    simp [erase] at h
+
+/-- The sort of the parameter of a typing symbol of a type of tuples that the check accepts, at a
+plain kind. -/
+theorem tysCheck_tup {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k k' : LK} {T T' : Ty}
+    (hc : tysCheck R r L (g, k, T) = true) (hk : k.noFn = true) (hpl : k.plain = true)
+    (ht : guardedTup T = some (T', k')) : tupSym (dataOf r) T T' = true := by
+  unfold tysCheck at hc
+  simp only [Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq] at hc
+  obtain ⟨s, hs, hn⟩ := hc.1.1.1.1.1.1.1.1.1.1.2
+  have h := hc.1.1.1.1.1.1.1.1.1.1.1.2 s hs
+  simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.and_eq_true] at h
+  obtain ⟨he, -, Ts, rfl⟩ := guardedTup_spec ht
+  rcases h with h | ⟨-, hm⟩
+  · exact absurd hn h
+  · revert hm
+    match s.params.map Prod.snd with
+    | [A] =>
+      intro hm
+      obtain ⟨h1, h2⟩ := fieldTyOk_tup (M := L.μ) (A := A) he
+      simp only [Bool.or_eq_true, Bool.and_eq_true, h1, h2, Bool.false_eq_true, false_and,
+        and_false, or_self, false_or] at hm
+      rcases hm with ((⟨hm, -⟩ | ⟨-, hm⟩) | hm) | hm
+      · unfold smKindIs at hm
+        split at hm <;> first | (simp [LK.plain] at hpl; done) | cases hm
+      · obtain ⟨_, hg, -⟩ := tupSym_spec hm
+        cases hg.symm.trans ht
+        exact hm
+      · unfold wrapSymOk at hm
+        split at hm <;> first | (simp [LK.plain] at hpl; done) | cases hm
       · simp [hk] at hm
     | [] => simp
     | _ :: _ :: _ => simp
@@ -11372,12 +11420,19 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0
   refine guardOk_typing hG hkn ?_ env x
   intro v v' hv w hw hwT
-  rcases hf with ⟨hkp, hf⟩ | hf | hf
+  rcases hf with ⟨hkp, hf⟩ | (hf | hf) | hf | hf
   rotate_left
   · -- a sort of sets of primitive values: the set of the distinct values of `w`
     obtain ⟨E, rfl, hE⟩ := primSetSort_spec hf
     obtain ⟨u, hu1, hu2, hu3⟩ := set_guard hO hTQ hDo (progData_programWithR _ _ _ _ _) hE hwT
     exact ⟨u, hu1, hu2, hu3⟩
+  · -- a sort of maps of primitive values: the map of the entries of `w` of distinct keys
+    obtain ⟨A, B, rfl, hA, hB⟩ := primMapSort_spec hf
+    exact map_guard hO hTQ hDo (progData_programWithR _ _ _ _ _) hA hB hwT
+  · -- a sort of tuples of primitive values: `w` itself, which any program types
+    obtain ⟨_, -, -, -, -, hk'⟩ := tupSym_spec hf
+    exact ⟨w, rfl, hwT, (tup_self (F := fun _ => none) (Cd := fun _ _ => False)
+      (K := fun _ => none) (C := fun _ => none) (CT := DCodes.all) hO hTQ hk' hwT).2.2.2⟩
   · -- the wrapper of a type parameter: the wrapper of the integer that `v` is
     unfold wrapSymOk at hf
     split at hf
@@ -11493,6 +11548,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hLrefs : L0.refinements R = L.refinements R)
     (hTys : ∀ g g0 k T, L.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS (dataOf r) O R.program (L.sig R).ctors (codesT O R.program cd) (.Env [] []) k T))
+    (hTc : ∀ t ∈ L.tys, tysCheck R r L t = true)
     {up : Value → Value} {M : List (Id × List Ty × Id)}
     (hU : UpOk G O R.program (linkProgram R r L0) (L.sig R) (codesT O R.program cd) Cd up M CT)
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v,
@@ -11507,6 +11563,19 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   simp only [guardedParam] at h
   split at h
   case h_2 =>
+    split at h
+    case h_1 y g0 hγ =>
+      -- a parameter of a type of sets or maps
+      have hq := List.find?_some hγ
+      simp only [Bool.and_eq_true] at hq
+      split at h
+      case isFalse => cases h
+      case isTrue hcl =>
+      obtain ⟨⟨T', k0⟩, hs, he⟩ := Option.map_eq_some_iff.mp h
+      simp only [Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl, rfl⟩ := he
+      exact ⟨T', rfl, guardUp_coll hO hTW hD (progData_programWithR _ _ _ _ _) (resolve_nil hO)
+        (fun g1 k1 T1 hf => hTys _ _ _ _ hf) hq.2 hcl hs⟩
     -- a parameter without a guard
     obtain ⟨⟨p0, k0⟩, hd, he⟩ := Option.map_eq_some_iff.mp h
     simp only [Prod.mk.injEq] at he
@@ -11535,6 +11604,19 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   obtain ⟨⟨T', k0⟩, hs, he⟩ := Option.map_eq_some_iff.mp h
   simp only [Prod.mk.injEq] at he
   obtain ⟨rfl, rfl, rfl⟩ := he
+  rcases Option.or_eq_some_iff.mp hs with hs | ⟨-, hs⟩
+  case inr =>
+    -- a parameter of a type of tuples
+    refine ⟨T', rfl, guardUp_tup hO hTW hD (progData_programWithR _ _ _ _ _)
+      (fun g1 k1 T1 hf => hTys _ _ _ _ hf) hg hcl ?_ hs
+      (fun v v' hq => trV_inj_plain hD (S := []) (by simp) v v' T' hq)⟩
+    unfold tyGuard at hg
+    split at hg
+    case h_2 => cases hg
+    case h_1 g1 k1 T1 hf =>
+    simp only [Bool.and_eq_true] at hg
+    cases Inox.Lowered.tyEq_eq _ _ _ hg.2
+    exact tysCheck_tup (hTc _ (List.mem_of_find?_eq_some hf)) hg.1.1 hg.1.2 hs
   unfold tyGuard at hg
   split at hg
   case h_2 => cases hg
@@ -11584,7 +11666,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     | Env tys vars =>
     simp only [env_types] at hE
     subst hE
-    have := hTW.respecting _ _ (sq_has_type_closed (P := R.program) (v := v) (tys := [])
+    have := hTW.respecting _ _ (sq_has_type_closedDep (P := R.program) (v := v) (tys := [])
       (E := []) (E' := vars) hcl)
     simp only [Oracle.answer] at this
     rw [← this]; exact ht
@@ -14397,7 +14479,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         exact refTruthSoundG_of hO hTW hF hC hGf hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
           (fun _ _ => rfl)
           (guardUp_link hO hTW (dataOk_of_check (by
-            simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hdm hRCw hLrefs hTG
+            simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hdm hRCw hLrefs hTG htys
             (upOk_sub hUp (M' := lowM R r L) fun m hm => by
               unfold lowM at hm
               rw [← hLp0] at hm
