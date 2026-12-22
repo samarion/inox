@@ -604,7 +604,7 @@ theorem has_type_sh (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hTP : O
         all_goals simp [valTy, baseV] at h
     case TypeParameter x =>
       rw [Inox.Lowered.has_type_tparam_free hO hTW (by simp [env_types, lookup_type])]
-      cases v <;> simp [valTy, baseV]
+      cases v <;> simp [valTy, baseV, eq_comm]
     all_goals first
       | (simp [Sh, shTy, shPrim] at hT; done)
       | (rw [hO.has_type _ _ _ _ (by wf_leaf)]

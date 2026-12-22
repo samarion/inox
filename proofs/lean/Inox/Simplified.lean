@@ -158,7 +158,7 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   | str {xs : List Int} (h : ∀ c ∈ xs, 0 ≤ c ∧ c < 196608) : OfTy cs ss .StringType (.StringV xs)
   /-- A value of a type parameter that no type argument binds, such as an uninterpreted sort of
   the input: an integer, as Inox types it. -/
-  | tparam (a : Id) (i : Int) : OfTy cs ss (.TypeParameter a) (.IntV i)
+  | tparam (a : Id) (i : Int) : OfTy cs ss (.TypeParameter a) (.GenericV a i)
   /-- A value of a refinement type: of the type it refines. Whether the predicate holds of it is
   what `has_type` checks. -/
   | refine {x : Id} {T : Ty} {p : Expr} {v : Value} (h : OfTy cs ss T v) :
@@ -4259,15 +4259,12 @@ theorem baseWitness_eval_with {T : Ty} {w : Expr} (h : baseWitness T = some w)
 
 theorem baseWitness_typed' (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, eval O P true fuel env w = .Ok v ∧ (∀ Q env', O.Det (.has_type Q env' v T) true) ∧
-      ∀ Q env', O.Det (.has_shape Q env' v T) true := by
+    ∃ v, eval O P true fuel env w = .Ok v ∧ ∀ Q env', O.Det (.has_type Q env' v T) true := by
   have _ := hO
   unfold baseWitness at h
   split at h
-  · cases h; exact ⟨.IntV 0, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl,
-      fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
-  · cases h; exact ⟨.BoolV true, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl,
-      fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
+  · cases h; exact ⟨.IntV 0, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
+  · cases h; exact ⟨.BoolV true, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
   · cases h
 
 open Classical in
@@ -4299,7 +4296,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
         · cases ha
         · split at ha
           · next bs hbs =>
-            obtain ⟨r', hr, hrt, hrs⟩ :=
+            obtain ⟨r', hr, hrt⟩ :=
               baseWitness_typed' (P := P) hO hu (fuel' - 1)
                 (Env.Env tys (append_env bs (sort_bindings (trim_vars (.Lambda (witParams Ts) wu) [] []))))
             rw [hr] at ha
@@ -4309,8 +4306,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
             rw [hg]
             have hq := hqa _ _ (hrt P env')
             have hq0 := hqa _ _ (hrt P (.Env [] (env_vars env')))
-            have hs0 := hqa _ _ (hrs P (.Env [] (env_vars env')))
-            exact ⟨.inr hs0, .inr hq0, .inr hq⟩
+            exact ⟨.inr hq0, .inr hq⟩
           · cases ha
           · cases ha
       · left; exact ha

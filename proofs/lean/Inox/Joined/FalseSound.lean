@@ -253,6 +253,10 @@ theorem qh_local : ∀ {e : Expr}, QH G O P D S n Γ (.Env tys v1) e → Inox.Lo
   | _, .assume hp h, hag => .assume
       (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp [occurs_free, hz])]; exact hp)
       (qh_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .iteT hc h, hag => .iteT (qh_local hc (hag.sub fun z hz => by simp [occurs_free, hz])) (qh_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .iteF hc h, hag => .iteF (qf_local hc (hag.sub fun z hz => by simp [occurs_free, hz])) (qh_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .eqT hT ha hb, hag => .eqT hT (qh_local ha (hag.sub fun z hz => by simp [occurs_free, hz])) (qh_local hb (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .eqF hT ha hb, hag => .eqF hT (qf_local ha (hag.sub fun z hz => by simp [occurs_free, hz])) (qf_local hb (hag.sub fun z hz => by simp [occurs_free, hz]))
   | _, .bool h, hag => .bool (by rw [← Inox.FLocal.feval_local hag]; exact h)
 /-- The reading `QF` of an expression depends only on the values of its free variables. -/
 theorem qf_local : ∀ {e : Expr}, QF G O P D S n Γ (.Env tys v1) e → Inox.Local.Agree e v1 v2 →
@@ -270,6 +274,10 @@ theorem qf_local : ∀ {e : Expr}, QF G O P D S n Γ (.Env tys v1) e → Inox.Lo
   | _, .assume hp h, hag => .assume
       (by rw [← Inox.FLocal.feval_local (hag.sub fun z hz => by simp [occurs_free, hz])]; exact hp)
       (qf_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .iteT hc h, hag => .iteT (qh_local hc (hag.sub fun z hz => by simp [occurs_free, hz])) (qf_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .iteF hc h, hag => .iteF (qf_local hc (hag.sub fun z hz => by simp [occurs_free, hz])) (qf_local h (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .neTF hT ha hb, hag => .neTF hT (qh_local ha (hag.sub fun z hz => by simp [occurs_free, hz])) (qf_local hb (hag.sub fun z hz => by simp [occurs_free, hz]))
+  | _, .neFT hT ha hb, hag => .neFT hT (qf_local ha (hag.sub fun z hz => by simp [occurs_free, hz])) (qh_local hb (hag.sub fun z hz => by simp [occurs_free, hz]))
   | _, .bool h, hag => .bool (by rw [← Inox.FLocal.feval_local hag]; exact h)
 end
 
@@ -511,13 +519,18 @@ theorem falseQ_sound :
           exact falseQ_sound n Γ Δ vars _ a' fuel h0 hEo hΔ ha hh
             (fun p hp => hw p (wits_wpath _ _ ha0 p hp))
             (hK.mono (witKeys_wpath _ _ ha0))
-      exact (plow_sound (Rel := RelO O Ps (kindTy R L) X) (D := D) (Sq := Sq) (Γq := Γq) hL hB
-        (fun k v w v' w' a b a' b' m hf _ hv hw h ha hb =>
+      exact (plow_sound (Rel := RelO O Ps (kindTy R L) X) (D := D) (Sq := Sq) (Γq := Γq)
+        (X := PCtx.plain) (Inv := fun _ E => E = Env.Env [] vars)
+        (fun _ _ hE => by subst hE; exact hL) (fun _ _ hE => by subst hE; exact hB)
+        (fun _ k v w v' w' a b a' b' m hf _ hv hw h ha hb =>
           extP_kind (L := L) hO hTW hEC hE hX (fkR_kind hf) hv hw h ha hb)
-        (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
+        (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
           extN_kind hO hTW hEC hE hX (fkR_kind hf) (fkR_kind hf') hc hv hw h ha hb)
-        (fun _ h => by cases h) hHF hO (fun _ _ _ hv => relO_code_closure hv)
-        (fun _ _ _ _ _ _ _ _ hv hw => relK_code_eq hO hTW hEC hE (relO_fn hv rfl) (relO_fn hw rfl)) 1000).2.1 e b' h he
+        (fun _ _ h => by cases h) (fun _ _ hE => by subst hE; exact hHF) hO
+        (fun _ _ _ hv => relO_code_closure hv)
+        (fun _ _ _ _ _ _ _ _ _ hv hw => relK_code_eq hO hTW hEC hE (relO_fn hv rfl) (relO_fn hw rfl))
+        Inox.FLocal.asmC_local (fun _ h => by cases h)
+        (fun _ _ _ _ _ _ _ h _ => by simp [PCtx.plain] at h) 1000 _ _ rfl).2.1 e b' h he
 
 end Sound
 

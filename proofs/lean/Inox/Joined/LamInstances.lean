@@ -126,24 +126,30 @@ def tcInstIter (fs : List FunDef) (cs : List Constructor)
     else tcInstIter fs cs ss k (GT ++ insts.map (·.1))
       (insts.flatMap fun (_, body, σ) => tcCallsE cs ss σ body)
 
-/-- The instances of `GT` have bodies that type check at their result types. -/
+/-- The instances of `GT` are of functions of the program at their declared types, and have bodies
+that type check at their result types. -/
 def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) : Bool :=
   GT.all fun q => match lookup_fun fs q.1 with
-    | .Ok (.FunDef _ tparams ids _ _ body) =>
-      ids.length == q.2.2.1.length && match tcE cs ss GT (tparams.zip q.2.1)
+    | .Ok (.FunDef _ tparams ids pts r body) =>
+      let s := esubst fun x => (tparams.zip q.2.1).lookup x
+      ids.length == q.2.2.1.length && etysEq q.2.2.1 (pts.map s) && etyEq q.2.2.2 (s r) &&
+        match tcE cs ss GT (tparams.zip q.2.1)
           (ids.zip q.2.2.1) body with
         | some U => ebeq U (erase q.2.2.2)
         | none => false
-    | _ => true
+    | _ => false
 
 theorem tcGtCheck_ok {R : InputRead} {GT : List (Id × List Ty × List Ty × Ty)}
     (h : tcGtCheck R.funs R.ctors R.sorts GT = true) : GTOk R.program GT := by
-  intro q hq nm tparams ids pts r body hl
-  have hl' : lookup_fun R.funs q.1 = .Ok (.FunDef nm tparams ids pts r body) := hl
+  intro q hq
   have := List.all_eq_true.mp h q hq
-  simp only [hl', Bool.and_eq_true, beq_iff_eq] at this
-  obtain ⟨hlen, hty⟩ := this
-  refine ⟨hlen, ?_⟩
+  split at this
+  rotate_left
+  · cases this
+  rename_i nm tparams ids pts r body hl
+  simp only [Bool.and_eq_true, beq_iff_eq] at this
+  obtain ⟨⟨⟨hlen, hts⟩, hu⟩, hty⟩ := this
+  refine ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨ebeqs_sound hts, ebeq_sound hu⟩, ?_⟩
   split at hty
   · rename_i U hU
     rw [ebeq_sound hty] at hU

@@ -32,19 +32,6 @@ open Inox.Semantics
 
 /-! ## Function-body lambda specifications and computable extraction -/
 
-mutual
-private def beqFnTy : FnTy → FnTy → Bool
-  | .base t1, .base t2 => decide (t1 = t2)
-  | .fn a1 b1, .fn a2 b2 => beqFnTyList a1 a2 && beqFnTy b1 b2
-  | .set a1, .set a2 => beqFnTy a1 a2
-  | _, _ => false
-
-private def beqFnTyList : List FnTy → List FnTy → Bool
-  | [], [] => true
-  | x :: xs, y :: ys => beqFnTy x y && beqFnTyList xs ys
-  | _, _ => false
-end
-
 private def beqFnHints (h1 h2 : FnHints) : Bool :=
   h1.vars.length == h2.vars.length &&
   (h1.vars.zip h2.vars).all (fun p => decide (p.1.1 = p.2.1) && beqFnTy p.1.2 p.2.2) &&
@@ -57,7 +44,8 @@ private def beqFnHints (h1 h2 : FnHints) : Bool :=
   h1.fields.length == h2.fields.length &&
   (h1.fields.zip h2.fields).all (fun p => decide (p.1.1 = p.2.1) && beqFnTy p.1.2 p.2.2) &&
   h1.fold == h2.fold &&
-  h1.negs == h2.negs
+  h1.negs == h2.negs &&
+  decide (h1.named = h2.named)
 
 private def beqEquation (e1 e2 : Equation) : Bool :=
   decide (e1.term = e2.term) &&

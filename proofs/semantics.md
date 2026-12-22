@@ -92,7 +92,9 @@ is a list of elements, without repetitions, each with its multiplicity, which
 is positive. A map is a list of keys, without repetitions, each with its
 value, and the default value of the other keys. Since their order is
 arbitrary, they are compared by their contents rather than structurally (see
-Equality below).
+Equality below). The values of a type parameter that is bound to nothing are
+its own, one for each integer, as Inox's `GenericValue`s are: they hold the
+type parameter, so that each value says which type it is of.
 
 ```inox-sem
 (datatype Value
@@ -105,6 +107,7 @@ Equality below).
   (BVV (signed Bool) (width Int) (bits Int))
   (FPV (exponent Int) (significand Int) (bits Int))
   (RoundingModeV (mode RoundingMode))
+  (GenericV (tp Id) (id Int))
   (TupleV (elems (List Value)))
   (ClosureV (params (List Param)) (body Expr) (env Env))
   (SetV (base Type) (elems (List Value)))
@@ -283,7 +286,8 @@ A program gives each function its type parameters, parameters, the declared
 types of its parameters and of its result, and its body, each
 constructor its sort and fields, and each sort its type parameters and its
 invariant, a function of one argument, if it has one, and its equality, a
-function of two arguments, if it has one (Inox's `HasADTEquality`). It also
+function of two arguments, if it has one: the sort is then a quotient (Inox's `IsQuotient`),
+whose values are compared by their representations (see Equality). It also
 gives the uninterpreted functions of a model, one function of the arguments for
 each instantiation, and how functions are compared, which is a proposition:
 under `NoFunctionEquality` (Inox's default) no two functions are equal, and
@@ -570,11 +574,17 @@ does.
 Equality compares values structurally, from left to right, and stops at the
 first difference, except for sets, bags and maps, which are equal when they
 have the same contents, functions, which are compared as the program says
-(see Quantifiers below), and the values of a sort that has an equality, which
-are compared by calling its equality on them, at the type arguments of the
-first one, with the fuel of the evaluation: they are equal when it evaluates
-to `true` and differ when it evaluates to `false`. Comparing them runs out of
-fuel when the call does, and gets stuck when it gives anything else. Values of
+(see Quantifiers below), and the values of a quotient. A quotient is a sort
+that has an equivalence, a function over the type of the one field of its one
+constructor: a value of the sort stands for the class of the field it was
+built with, its representation. Two of its values are compared by calling the
+equivalence on their representations, at the type arguments of the first one,
+with the fuel of the evaluation: they are equal when it evaluates to `true`
+and differ when it evaluates to `false`. Comparing them runs out of fuel when
+the call does, and gets stuck when it gives anything else, or when a value
+doesn't have one field. Selecting the field of a value gives the
+representation that it was built with, so a function can tell equal values
+apart: it is congruent when it doesn't. Values of
 different kinds, such as an integer and a boolean, or a tuple and a value of a
 sort, are not compared: comparing them gets stuck, since a program that has
 its types never compares them. So
@@ -623,6 +633,10 @@ environment of type parameters where it was built.
   (match b
     ((RoundingModeV _) (Ok (= a b)))
     (_ (Stuck))))
+(case value-eq (GenericV _ _)
+  (match b
+    ((GenericV _ _) (Ok (= a b)))
+    (_ (Stuck))))
 
 (case value-eq (PropV _ _) (Stuck))
 
@@ -633,10 +647,16 @@ environment of type parameters where it was built.
     ((ADTV d _ ys)
       (match (sort-equality P c)
         ((Some f)
-          (let! ((r (call P false fuel f tps (Nil) (Cons a (Cons b (Nil))))))
-            (match r
-              ((BoolV same) (Ok same))
-              (_ (Stuck)))))
+          (match xs
+            ((Cons x (Nil))
+              (match ys
+                ((Cons y (Nil))
+                  (let! ((r (call P false fuel f tps (Nil) (Cons x (Cons y (Nil))))))
+                    (match r
+                      ((BoolV same) (Ok same))
+                      (_ (Stuck)))))
+                (_ (Stuck))))
+            (_ (Stuck))))
         ((None) (if (= c d) (values-eq P fuel xs ys) (Ok false)))))
     (_ (Stuck))))
 
@@ -2239,8 +2259,8 @@ character code below 2^16, and string characters at most `0x2FFFF`, as in
 SMT-LIB. A value of an ADT type holds the type arguments of the type without
 their refinements, has fields of the field types at the type arguments,
 refinements included, also satisfies its sort's invariant, and a value of a refinement type its predicate,
-for some fuel. A type parameter stands for the type it is bound to, and for the
-integers if it isn't bound. `PropType`, the type of propositions, has the
+for some fuel. A type parameter stands for the type it is bound to, and for a
+type of its own values, as many as the integers, if it isn't bound. `PropType`, the type of propositions, has the
 Booleans and the propositions as values.
 
 A value of a function type is a closure whose parameters have the parameter
@@ -2253,19 +2273,11 @@ refinements (`erase`), where it has one, is of the result type without its
 refinements. These types are erased once their type parameters are replaced by
 what they stand for, so that a type parameter bound to a refinement loses it as
 the refinement written out would, and are read without type bindings, where the
-type parameters that are bound to nothing stand for the integers they stand for
+type parameters that are bound to nothing stand for the values of their own that they stand for
 everywhere: the erased types read neither variables nor bound type parameters,
 and mean the same wherever they are read: a lambda of `{x: Int | x > 0} => {y: Int | y > 0}` applied to `0`
 may return `0`, but not a Boolean, as the body of a lambda is of the type of
-its result whatever the refinements say. The same goes for the refinements
-inside the types, those of the fields of constructors and the invariants of
-sorts: on an input of the shapes of the parameter types, their values
-without any refinements or invariants (`has-shape`), the value is of the
-shape of the result type. Erasing the types first changes no shape, and makes
-the condition the same for types that differ only in their refinements. A
-function of `Box => Int`, where the field of `Box` is positive, may return any
-integer on a `Box` of `0`, but not a Boolean, as Inox's encoding of the
-function as a total function on all values of the sort assumes. The types of the parameters matter
+its result whatever the refinements say. The types of the parameters matter
 because the extensional equality of closures compares them on the inputs of
 the types of the first one's parameters, without their refinements: a closure
 of other parameter types would equal a lambda while disagreeing with it on
@@ -2398,7 +2410,7 @@ well-founded.
 (case has-type (TypeParameter x)
   (match (lookup-type (env-types env) x)
     ((Some (TypeBinding _ u uenv)) (transparent (has-type P (Env uenv (Nil)) v u)))
-    ((None) (match v ((IntV _) true) (_ false)))))
+    ((None) (match v ((GenericV y _) (= x y)) (_ false)))))
 
 (case has-type (TupleType ts)
   (match v ((TupleV vs) (have-types P env vs ts)) (_ false)))
@@ -2478,24 +2490,18 @@ well-founded.
 (define (function-has-type (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value))
     (or (not (= (apply P true fuel f vs) (Ok r)))
-      (and
-        (or (not (have-shapes P (Env (Nil) (env-vars env)) vs (erase-all (resolve-all (env-types env) from))))
-          (has-shape P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
-        (and (or (not (have-types P (Env (Nil) (env-vars env)) vs (erase-all (resolve-all (env-types env) from))))
-               (has-type P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
-          (or (not (have-types P env vs from)) (has-type P env r to)))))))
+      (and (or (not (have-types P (Env (Nil) (env-vars env)) vs (erase-all (resolve-all (env-types env) from))))
+             (has-type P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
+        (or (not (have-types P env vs from)) (has-type P env r to))))))
 
 (define (pi-has-type (P Program) (env Env) (f Value) (ps (List Param)) (to Type)) Bool
   (forall ((vs (List Value)) (fuel Int) (r Value) (bs (List Binding)))
     (or (not (and (= (bind-all (param-ids ps) vs) (Ok bs)) (= (apply P true fuel f vs) (Ok r))))
       (and
-        (or (not (have-shapes P (Env (Nil) (env-vars env)) vs (erase-params (resolve-params (env-types env) ps))))
-          (has-shape P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
-        (and
-          (or (not (have-types P (Env (Nil) (env-vars env)) vs (erase-params (resolve-params (env-types env) ps))))
-            (has-type P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
-          (or (not (params-have-types P env vs ps))
-            (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to)))))))
+        (or (not (have-types P (Env (Nil) (env-vars env)) vs (erase-params (resolve-params (env-types env) ps))))
+          (has-type P (Env (Nil) (env-vars env)) r (erase (resolve (env-types env) to))))
+        (or (not (params-have-types P env vs ps))
+          (has-type P (Env (env-types env) (append-env bs (env-vars env))) r to))))))
 
 ;; under `TotalFunctions`, `f` has a value on every input of the types `from`
 (define (function-terminates (P Program) (env Env) (f Value) (from (List Type))) Bool
@@ -2605,7 +2611,8 @@ well-founded.
     ((Nil) (Nil))
     ((Cons (MapEntry k _) rest) (Cons k (map-keys rest)))))
 
-;; the values that equality compares as values: integers, Booleans, reals, bit-vectors and strings
+;; the values that equality compares as values: integers, Booleans, reals, bit-vectors, strings
+;; and the values of type parameters
 (define (eq-prim (v Value)) Bool
   (match v
     ((IntV _) true)
@@ -2613,6 +2620,7 @@ well-founded.
     ((RealV _ _) true)
     ((BVV _ _ _) true)
     ((StringV _) true)
+    ((GenericV _ _) true)
     (_ false)))
 
 (define (mem-value (v Value) (xs (List Value))) Bool
@@ -2625,132 +2633,6 @@ well-founded.
   (match xs
     ((Nil) true)
     ((Cons x rest) (and (or (not (eq-prim x)) (not (mem-value x rest))) (prims-distinct rest)))))
-```
-
-A value has the shape of a type when it has the type with none of its
-refinements: neither those of the type itself nor those of the fields of
-constructors, and without the invariants of sorts. A value of the shape of a
-function type is a closure of the parameter types, as for the type, whose
-value on an input of the shapes of the parameter types, where it has one, is
-of the shape of the result type, where the closure is applied in the program
-itself, so that constructing a value of a sort still checks its invariant.
-Termination is not part of a shape: a lambda of `{y: Int | y != 0} => Int`
-may get stuck on `0`. The types of the dependent parameters of Pi and Sigma types are
-erased, as their refinements, which may mention the parameters, don't matter.
-Like typing, shapes are questions to the oracle: a sort with a field of a
-function type that takes the sort itself has a shape that is defined in terms
-of itself, negatively.
-
-```inox-sem
-(define (has-shape (P Program) (env Env) (v Value) (t Type)) Bool
-  :cases t)
-
-(case has-shape (IntegerType) (prim-has-type v t))
-(case has-shape (BooleanType) (prim-has-type v t))
-(case has-shape (PropType)
-  (match v ((BoolV _) true) ((PropV _ _) true) (_ false)))
-(case has-shape (UnitType) (prim-has-type v t))
-(case has-shape (CharType) (prim-has-type v t))
-(case has-shape (RealType) (prim-has-type v t))
-(case has-shape (StringType) (prim-has-type v t))
-(case has-shape (BVType s w) (prim-has-type v t))
-(case has-shape (FPType e s) (prim-has-type v t))
-(case has-shape (RoundingModeType) (prim-has-type v t))
-
-(case has-shape (TypeParameter x)
-  (match (lookup-type (env-types env) x)
-    ((Some (TypeBinding _ u uenv)) (transparent (has-shape P (Env uenv (Nil)) v u)))
-    ((None) (match v ((IntV _) true) (_ false)))))
-
-(case has-shape (TupleType ts)
-  (match v ((TupleV vs) (have-shapes P env vs ts)) (_ false)))
-
-(case has-shape (SetType u)
-  (match v
-    ((SetV _ xs) (and (all-have-shape P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true)))))
-    (_ false)))
-
-(case has-shape (BagType u)
-  (match v
-    ((BagV _ xs) (and (bag-has-shape P env xs u) (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true)))))
-    (_ false)))
-
-(case has-shape (MapType u w)
-  (match v
-    ((MapV _ _ xs d)
-      (and (has-shape P env d w)
-        (and (map-has-shape P env xs u w) (exists ((fuel Int)) (= (distinct-values P fuel (map-keys xs)) (Ok true))))))
-    (_ false)))
-
-(case has-shape (FunctionType from to)
-  (match v
-    ((ClosureV params _ cenv)
-      (and (admitted P (resolve (env-types env) t) v)
-        (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-all (resolve-all (env-types env) from)))
-          (function-has-shape P env v from to))))
-    (_ false)))
-
-(case has-shape (PiType ps to)
-  (match v
-    ((ClosureV params _ cenv)
-      (and (admitted P (resolve (env-types env) t) v)
-        (and (= (erase-all (resolve-all (env-types cenv) (param-types params))) (erase-params (resolve-params (env-types env) ps)))
-          (function-has-shape P (Env (Nil) (env-vars env)) v (erase-params (resolve-params (env-types env) ps))
-            (erase (resolve (env-types env) to))))))
-    (_ false)))
-
-(case has-shape (SigmaType ps to)
-  (match v
-    ((TupleV vs)
-      (have-shapes P (Env (Nil) (env-vars env)) vs
-        (append-types (erase-params (resolve-params (env-types env) ps)) (Cons (erase (resolve (env-types env) to)) (Nil)))))
-    (_ false)))
-
-(case has-shape (ADTType s args)
-  (match v
-    ((ADTV c tps vs)
-      (match P
-        ((Program _ cs ss _ _ _)
-          (match (lookup-ctor cs c)
-            ((Ok (Constructor _ s2 fields))
-              (match (lookup-sort ss s)
-                ((Ok (Sort _ tparams _ _))
-                  (and (and (= s s2) (= tps (erase-all (resolve-all (env-types env) args))))
-                    (have-shapes P (Env (bind-types tparams args (env-types env)) (Nil)) vs (param-types fields))))
-                (_ false)))
-            (_ false)))))
-    (_ false)))
-
-(case has-shape (RefinementType x u prop) (has-shape P env v u))
-
-(define (function-has-shape (P Program) (env Env) (f Value) (from (List Type)) (to Type)) Bool
-  (forall ((vs (List Value)) (fuel Int) (r Value))
-    (or (not (= (apply P true fuel f vs) (Ok r)))
-      (or (not (have-shapes P env vs from)) (has-shape P env r to)))))
-
-(define (have-shapes (P Program) (env Env) (vs (List Value)) (ts (List Type))) Bool
-  (match vs
-    ((Nil) (match ts ((Nil) true) (_ false)))
-    ((Cons v rest)
-      (match ts
-        ((Nil) false)
-        ((Cons t more) (and (has-shape P env v t) (have-shapes P env rest more)))))))
-
-(define (all-have-shape (P Program) (env Env) (vs (List Value)) (t Type)) Bool
-  (match vs
-    ((Nil) true)
-    ((Cons v rest) (and (has-shape P env v t) (all-have-shape P env rest t)))))
-
-(define (bag-has-shape (P Program) (env Env) (xs (List BagEntry)) (t Type)) Bool
-  (match xs
-    ((Nil) true)
-    ((Cons (BagEntry x n) rest) (and (and (< 0 n) (has-shape P env x t)) (bag-has-shape P env rest t)))))
-
-(define (map-has-shape (P Program) (env Env) (xs (List MapEntry)) (t Type) (u Type)) Bool
-  (match xs
-    ((Nil) true)
-    ((Cons (MapEntry k v) rest)
-      (and (and (has-shape P env k t) (has-shape P env v u)) (map-has-shape P env rest t u)))))
 ```
 
 ### Type-checked closures
@@ -3509,6 +3391,8 @@ they capture and read checked at the types that `value-type` gives them.
 
 (case value-type (RoundingModeV _) (Some (RoundingModeType)))
 
+(case value-type (GenericV x _) (Some (TypeParameter x)))
+
 (case value-type (TupleV xs) (map-tuple-type (value-types P gt xs)))
 
 (case value-type (ClosureV ps b env)
@@ -3564,7 +3448,7 @@ they capture and read checked at the types that `value-type` gives them.
           ((None) (None)))
         (captured-ctx P gt e (Cons x seen) rest)))))
 
-;; the values of the scalar types, and integers at type parameters
+;; the values of the scalar types and of the type parameters
 (define (base-value (t Type) (v Value)) Bool
   (match t
     ((IntegerType) (match v ((IntV _) true) (_ false)))
@@ -3574,7 +3458,7 @@ they capture and read checked at the types that `value-type` gives them.
     ((RealType) (match v ((RealV _ _) true) (_ false)))
     ((StringType) (match v ((StringV _) true) (_ false)))
     ((RoundingModeType) (match v ((RoundingModeV _) true) (_ false)))
-    ((TypeParameter _) (match v ((IntV _) true) (_ false)))
+    ((TypeParameter x) (match v ((GenericV y _) (= x y)) (_ false)))
     ((BVType sg w) (match v ((BVV sg2 w2 _) (and (= sg sg2) (= w w2))) (_ false)))
     ((FPType ex m) (match v ((FPV ex2 m2 _) (and (= ex ex2) (= m m2))) (_ false)))
     (_ false)))
@@ -3602,7 +3486,10 @@ they capture and read checked at the types that `value-type` gives them.
       (match v
         ((SetV st xs) (and (and (= (erase st) (erase u)) (prims-distinct xs)) (all-check P gt u xs)))
         (_ false)))
-    ((BagType u) (match v ((BagV _ xs) (bag-check P gt u xs)) (_ false)))
+    ((BagType u)
+      (match v
+        ((BagV bt xs) (and (= (erase bt) (erase u)) (bag-check P gt u xs)))
+        (_ false)))
     ((MapType k w)
       (match v
         ((MapV kt wt xs d)
@@ -5022,6 +4909,7 @@ read.
 (case equiv-value (BVV _ _ _) (= v w))
 (case equiv-value (FPV _ _ _) (= v w))
 (case equiv-value (RoundingModeV _) (= v w))
+(case equiv-value (GenericV _ _) (= v w))
 
 (case equiv-value (TupleV vs) (match w ((TupleV ws) (equiv-values vs ws)) (_ false)))
 
@@ -5216,6 +5104,18 @@ goes through an assumption, with an application of a function value or a
 quantifier over a type of functions in an assumed proposition read as a call
 of every function.
 
+The solver assumes more of a program with quotients, which neither the
+semantics nor Inox's checks give: that the equivalence of each quotient gives
+a boolean on all representations and is reflexive, symmetric and transitive,
+and that the functions, invariants, refinements and constraints of the program
+give equal results on equal values, though they may read their
+representations. Where that fails, the clauses of the unrolling may have no
+model while the program has a solution. The encoders' own quotients (bags,
+sets and reals) are such programs by construction, and front-ends prove it of
+the others, as Stainless does with the laws of its quotient classes. The link
+of the Lean checker doesn't read quotients yet, so it rejects the certificates
+that need them, and no theorem rests on this assumption.
+
 ```inox-sem
 ;; whether the closure `v` may be a value of the type of functions `t` in `P`:
 ;; a closure whose body type checks, and that the users of the semantics admit
@@ -5267,7 +5167,7 @@ path relative to it, and may then use two more forms:
 - `(extend-datatype Name (Ctor (field Type) ...) ...)` adds constructors to a
   datatype of an imported file; a function defined by `:cases` on it then
   needs a case for each of them too. `eval` on expressions, `value-eq` and `value-type` on
-  values and `has-type`, `has-shape`, `resolve`, `erase`, `subst-type` and `pair-type` on types
+  values and `has-type`, `resolve`, `erase`, `subst-type` and `pair-type` on types
   are defined by `:cases`, so that an extension can add expressions, values and types.
 - Extending `Result` adds outcomes of evaluation, which `let!` propagates as it
   does `Stuck` and `OutOfFuel`. They can't hold a value of the result's type.

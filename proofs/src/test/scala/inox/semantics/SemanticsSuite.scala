@@ -210,7 +210,6 @@ class SemanticsSuite extends AnyFunSuite {
     def chr(rnd: scala.util.Random): Expr = CharLiteral("ab"(rnd.nextInt(2)))
     val x = ValDef.fresh("x", IntegerType())
     val y = ValDef.fresh("y", IntegerType())
-    val tp = TypeParameter.fresh("T")
     val f = ValDef.fresh("f", FunctionType(Seq(IntegerType()), IntegerType()))
     compareOps("theories", Seq(
       "real +" -> (r => Plus(real(r), real(r))), "real -" -> (r => Minus(real(r), real(r))),
@@ -227,9 +226,25 @@ class SemanticsSuite extends AnyFunSuite {
         Plus(x.toVariable, y.toVariable)), Seq(int(r))))),
       "higher order" -> (r => Let(f, Lambda(Seq(x), Times(x.toVariable, int(r))),
         Application(f.toVariable, Seq(Application(f.toVariable, Seq(int(r))))))),
-      "lambda" -> (r => Lambda(Seq(x), Plus(x.toVariable, int(r)))),
-      "generic" -> (r => Equals(GenericValue(tp, r.nextInt(2)), GenericValue(tp, r.nextInt(2))))
+      "lambda" -> (r => Lambda(Seq(x), Plus(x.toVariable, int(r))))
     ), 100)
+  }
+
+  test("Values of type parameters") {
+    // the semantics has these values but no literals of them, so variables hold them
+    given Symbols = NoSymbols
+    val sp = program(Map())
+    val inoxEval = evaluators.RecursiveEvaluator(InoxProgram(NoSymbols), TestContext.empty)
+    val tps = Seq(TypeParameter.fresh("T"), TypeParameter.fresh("U"))
+    for (tp <- tps; i <- 0 until 2; j <- 0 until 2) {
+      val (a, b) = (GenericValue(tp, i), GenericValue(tp, j))
+      val (x, y) = (ValDef.fresh("x", tp), ValDef.fresh("y", tp))
+      val env = S.Env(S.Nil(), S.Cons(S.Binding(x.id, value(a).get), S.Cons(S.Binding(y.id, value(b).get), S.Nil())))
+      assert(inoxEval.eval(Equals(a, b)).result.contains(BooleanLiteral(i == j)))
+      assert(Sem.eval(sp, false, fuel, env, expr(Equals(x.toVariable, y.toVariable)).get) == S.Ok(S.BoolV(i == j)))
+      for (u <- tps)
+        assert(Sem.has_type(sp, S.Env(S.Nil(), S.Nil()), value(a).get, tpe(u).get) == (u == tp))
+    }
   }
 
   test("Floating point") {
@@ -509,14 +524,14 @@ class SemanticsSuite extends AnyFunSuite {
       assert(compare(e, sp, "erasure") == Outcome.Value)
   }
 
-  test("The values of a sort with an equality are compared with it") {
+  test("The values of a quotient are compared with its equivalence, on their representations") {
     import dsl._
     val (parityId, evenId, eqId, nId) = (FreshIdentifier("Parity"), FreshIdentifier("P"), FreshIdentifier("eq"), FreshIdentifier("n"))
     // integers, up to their parity
-    val Parity = mkSort(parityId, HasADTEquality(eqId))() { _ => Seq((evenId, Seq(ValDef(nId, IntegerType())))) }
+    val Parity = mkSort(parityId, IsQuotient(eqId))() { _ => Seq((evenId, Seq(ValDef(nId, IntegerType())))) }
     val eq = mkFunDef(eqId)() { _ =>
-      (Seq("a" :: T(parityId)(), "b" :: T(parityId)()), BooleanType(), { case Seq(a, b) =>
-        Modulo(a.getField(nId), E(BigInt(2))) === Modulo(b.getField(nId), E(BigInt(2)))
+      (Seq("a" :: IntegerType(), "b" :: IntegerType()), BooleanType(), { case Seq(a, b) =>
+        Modulo(a, E(BigInt(2))) === Modulo(b, E(BigInt(2)))
       })
     }
     given symbols: Symbols = NoSymbols.withSorts(Seq(Parity)).withFunctions(Seq(eq))

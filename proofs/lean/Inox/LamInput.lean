@@ -1003,7 +1003,8 @@ evaluate to `true`, whatever the interpretations of its uninterpreted functions.
 theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
-    (hr : termSteps checked tups = .ok r)
+    {fns : FnHints} (happs : fns.apps = []) (hfails : fns.fails = []) (hords : fns.ords = [])
+    (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead}
     {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R) (h : lamNeCheck R r = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R with interps := is } vs := by
@@ -1050,7 +1051,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have hns := no_solution_of_reachedA (G := G) (extra := []) (fe := R.funEq) sound hO hTW hty hAccept hr hcheck htrust
     hsrc hreached hGe
     ⟨(fun sg hsg => by
-      refine Or.inl ⟨freeSigs_app (by rw [Inox.termSteps_fns hr]) sg hsg, Or.inr (Or.inl ?_)⟩
+      refine Or.inl ⟨freeSigs_app (by rw [Inox.termSteps_fns hr]; exact happs) sg hsg, Or.inr (Or.inl ?_)⟩
       have hok := hfree sg hsg
       simp only [freeOk, Bool.and_eq_true] at hok
       obtain ⟨hii, hok⟩ := hok
@@ -1094,9 +1095,9 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
             cases hv'
             rfl
         · cases hok), (fun sg hsg hf => by
-      rw [freeSigs_fail (by rw [Inox.termSteps_fns hr]) sg hsg] at hf; cases hf),
-      ordOk_of_none (freeSigs_ord (by rw [Inox.termSteps_fns hr]))⟩
-    (fun _ he => by cases he) (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr])) (vals i dv)
+      rw [freeSigs_fail (by rw [Inox.termSteps_fns hr]; exact hfails) sg hsg] at hf; cases hf),
+      ordOk_of_none (freeSigs_ord (by rw [Inox.termSteps_fns hr]; exact hords))⟩
+    (fun _ he => by cases he) (fun _ => sigsR_app (by rw [Inox.termSteps_fns hr]; exact happs)) (vals i dv)
     (fun h => by cases h) (fun _ _ => raOk_nil _ _ _ _ _ _)
   have hbs : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) (vals i dv) = .Ok bs →
       bs = binds s i dv := by

@@ -62,6 +62,7 @@ def tyOfV : Value → Ty
   | .BVV s w _ => .BVType s w
   | .FPV e m _ => .FPType e m
   | .RoundingModeV _ => .RoundingModeType
+  | .GenericV x _ => .TypeParameter x
   | _ => .UnitType
 
 theorem baseV_ty {T : Ty} {v : Value} (h : baseV T v = true) (hs : scalarTy T = true) :
