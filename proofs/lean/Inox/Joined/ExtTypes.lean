@@ -92,4 +92,37 @@ theorem InputRead.extOk_spec {R : InputRead} {T : Ty} (h : R.extOk T = true) (hx
     extTy R.program (erase T) = true := by
   simpa [InputRead.extOk, hx] using h
 
+/-! ## The kinds of tuples and datatypes with function values -/
+
+open Inox.Lowered in
+mutual
+/-- The kind `k` of values of the erased type `T` whose extensional equality is the equality of the
+values that they are lowered to: codes of function values that `Fn` accepts, values of first-order
+types whose equality the lowering keeps, tuples of such values, and datatypes at the type arguments
+of `D`. -/
+def xk (cs : List Constructor) (ss : List ADTSort) (E : Id → Bool) (Fn : Id → Ty → Bool)
+    (D : Id → List Ty → Bool) : LK → Ty → Bool
+  | .code g, T => Fn g T
+  | .tuple ks, .TupleType Ts => xks cs ss E Fn D ks Ts
+  | .data s, .ADTType s' tps => s == s' && D s tps ||
+      eqLK E (.data s) && foTy ss (foSorts cs ss) (.ADTType s' tps)
+  | k, T => eqLK E k && foTy ss (foSorts cs ss) T
+/-- `xk` of each kind and of the type at its position. -/
+def xks (cs : List Constructor) (ss : List ADTSort) (E : Id → Bool) (Fn : Id → Ty → Bool)
+    (D : Id → List Ty → Bool) : List LK → List Ty → Bool
+  | [], [] => true
+  | k :: ks, T :: Ts => xk cs ss E Fn D k T && xks cs ss E Fn D ks Ts
+  | _, _ => false
+end
+
+open Inox.Lowered in
+/-- The datatype `s` at the type arguments `tps` has no equality of its own, and the fields of its
+constructors are of kinds and types of `xk`. -/
+def xSort (P : Program) (E : Id → Bool) (Fn : Id → Ty → Bool) (D : Id → List Ty → Bool)
+    (K : Id → Option (Id × List Ty × List LK)) (s : Id) (tps : List Ty) : Bool :=
+  (pCs P).all fun | .Constructor c s' _ => s' != s || (sort_equality P c).isNone &&
+    (match K c, ctorTys (pCs P) (pSs P) s tps c with
+      | some (_, _, ks), some Fs => ks.all LK.plain && xks (pCs P) (pSs P) E Fn D ks (erase_all Fs)
+      | _, _ => false)
+
 end Inox.Joined

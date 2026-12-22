@@ -1157,6 +1157,11 @@ def Link.plainSorts (L : Link) (R : InputRead) : List Id :=
   plainOf R.ctors R.sorts (L.instTargs R) (R.sorts.length + 1)
     (R.sorts.map fun | .Sort s _ _ _ => s)
 
+/-- `plainSort` holds of the sorts of `plainSorts`. -/
+theorem plainSorts_ok (L : Link) (R : InputRead) :
+    (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true :=
+  filterFix_all (by simp)
+
 /-- The plain sorts of the input whose constructors `κ` all matches, and whose fields are of
 such sorts. -/
 def Link.dataSorts (L : Link) (R : InputRead) : List Id :=

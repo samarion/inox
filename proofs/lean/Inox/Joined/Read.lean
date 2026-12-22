@@ -1204,14 +1204,33 @@ theorem plainSort_erase {cs : List Constructor} {ss : List ADTSort} {S : List Id
   simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at this
   exact Inox.Lowered.tyEq_eq _ _ _ (this.2 _ hf)
 
+/-- The names of `S` that remain where those that `ok` doesn't accept, given the ones that remain,
+are left out, at most `n` times. -/
+def filterFix (ok : List Id → Id → Bool) : Nat → List Id → List Id
+  | 0, S => S
+  | n + 1, S =>
+    let S' := S.filter (ok S)
+    if S'.length == S.length then S else filterFix ok n S'
+
+/-- `ok` accepts the names that `filterFix` leaves, after as many rounds as there are names. -/
+theorem filterFix_all {ok : List Id → Id → Bool} : ∀ {n : Nat} {S : List Id}, S.length < n →
+    (filterFix ok n S).all (ok (filterFix ok n S)) = true
+  | 0, _, h => by omega
+  | n + 1, S, h => by
+    unfold filterFix
+    dsimp only
+    split
+    · next he =>
+      exact List.all_eq_true.mpr (List.length_filter_eq_length_iff.mp (by simpa using he))
+    · next he =>
+      have := List.length_filter_le (ok S) S
+      exact filterFix_all (by simp only [beq_iff_eq] at he; omega)
+
 /-- The sorts of `S` that remain where those that `plainSort` doesn't hold of are left out, at
 most `n` times. -/
 def plainOf (cs : List Constructor) (ss : List ADTSort) (A : Id → List Ty) :
-    Nat → List Id → List Id
-  | 0, S => S
-  | n + 1, S =>
-    let S' := S.filter (plainSort cs ss S A)
-    if S'.length == S.length then S else plainOf cs ss A n S'
+    Nat → List Id → List Id :=
+  filterFix fun S => plainSort cs ss S A
 
 mutual
 /-- A type of a field of a datatype of `S` of Logos: the integers, the Booleans, a datatype of

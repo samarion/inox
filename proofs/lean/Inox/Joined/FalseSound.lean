@@ -24,34 +24,76 @@ section Kinds
 variable {O : Oracle} {P : Program} {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig}
   {Γq : List (Id × Ty)} {env' : Env} {R : InputRead} {L : Link}
 
-/-- `hEqP` of `plow_sound` for operands at kinds of function values. -/
+/-- How the link relates the operands of extensional equalities to their values in the query: by
+their codes at the kinds of function values (`RelK`), and by `X` at the others. -/
+def RelO (O : Oracle) (P : Program) (Tk : LK → Ty) (X : LK → Value → Value → Prop) (k : LK)
+    (v v' : Value) : Prop :=
+  fnKind k = true ∧ RelK O P Tk k v v' ∨ fnKind k = false ∧ X k v v'
+
+theorem relO_fn {Tk : LK → Ty} {X : LK → Value → Value → Prop} {k : LK} {v v' : Value}
+    (h : RelO O P Tk X k v v') (hk : fnKind k = true) : RelK O P Tk k v v' :=
+  h.elim (·.2) fun h => by rw [hk] at h; cases h.1
+
+theorem relO_x {Tk : LK → Ty} {X : LK → Value → Value → Prop} {k : LK} {v v' : Value}
+    (h : RelO O P Tk X k v v') (hk : fnKind k = false) : X k v v' :=
+  h.elim (fun h => by rw [hk] at h; cases h.1) (·.2)
+
+/-- `X` relates values to values of the query that compare as the values do extensionally. -/
+def ExtX (O : Oracle) (P Pq : Program) (X : LK → Value → Value → Prop) : Prop :=
+  ∀ k v w v' w' (m : Int), X k v v' → X k w w' →
+    O.value_eq Pq m v' w' = .Ok (O.ext_equal P v w)
+
+/-- `hEqP` of `plow_sound` for the operands of `fkR`. -/
 theorem extP_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
-    (hEC : O.ExtCoherent) (hE : IsExt P) {k : LK} {v w v' w' : Value} {a' b' : Expr}
-    {m : Int} (hk : (∃ h n, k = .fn h n ∧ arrowTyB (tyE D Sq Γq a') = true) ∨ ∃ g, k = .code g)
-    (hv : RelK O P (kindTy R L) k v v') (hw : RelK O P (kindTy R L) k w w')
+    (hEC : O.ExtCoherent) (hE : IsExt P) {X : LK → Value → Value → Prop} (hX : ExtX O P Pq X)
+    {k : LK} {v w v' w' : Value} {a' b' : Expr}
+    {m : Int} (hk : OpKind D Sq Γq a' k)
+    (hv : RelO O P (kindTy R L) X k v v') (hw : RelO O P (kindTy R L) X k w w')
     (h : O.ext_equal P v w = true) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : PH O G Pq D Sq Γq env' m (.Equals a' b') := by
-  have he := relK_eq hO hTW hEC hE hv hw h
-  subst he
-  rcases hk with ⟨h, n, rfl, hT⟩ | ⟨g, rfl⟩
-  · refine ⟨.fnEq hT ha hb rfl, fun h1 _ => ?_⟩
+  rcases hk with ⟨g, n, rfl, hT⟩ | ⟨g, rfl⟩ | ⟨hk, hT⟩
+  · have hv := relO_fn hv rfl
+    have hw := relO_fn hw rfl
+    have he := relK_eq hO hTW hEC hE hv hw h
+    subst he
+    refine ⟨.fnEq hT ha hb rfl, fun h1 _ => ?_⟩
     simp only [hasFnEq] at h1
     rw [hT] at h1; cases h1
-  · obtain ⟨rfl, -⟩ := hv
+  · have hv := relO_fn hv rfl
+    have hw := relO_fn hw rfl
+    have he := relK_eq hO hTW hEC hE hv hw h
+    subst he
+    obtain ⟨rfl, -⟩ := hv
     have := feval_equals_int hO ha hb
     simp only [decide_true] at this
     exact ⟨.bool this, fun _ _ => this⟩
+  · have := feval_equals_ok ha hb
+    rw [hX k v w v' w' m (relO_x hv hk) (relO_x hw hk), h] at this
+    exact ⟨.bool this, fun _ _ => this⟩
 
-/-- `hEqN` of `plow_sound` for operands at kinds of function values. -/
+/-- `hEqN` of `plow_sound` for the operands of `fkR`. -/
 theorem extN_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
-    (hEC : O.ExtCoherent) (hE : IsExt P) {k k' : LK} {v w v' w' : Value}
-    {a' b' : Expr} {m : Int}
-    (hk : (∃ h n, k = .fn h n ∧ arrowTyB (tyE D Sq Γq a') = true) ∨ ∃ g, k = .code g)
-    (hk' : (∃ h n, k' = .fn h n ∧ arrowTyB (tyE D Sq Γq b') = true) ∨ ∃ g, k' = .code g)
+    (hEC : O.ExtCoherent) (hE : IsExt P) {X : LK → Value → Value → Prop} (hX : ExtX O P Pq X)
+    {k k' : LK} {v w v' w' : Value}
+    {a' b' : Expr} {m : Int} (hk : OpKind D Sq Γq a' k) (hk' : OpKind D Sq Γq b' k')
     (hc : extCompat k k' = true)
-    (hv : RelK O P (kindTy R L) k v v') (hw : RelK O P (kindTy R L) k' w w')
+    (hv : RelO O P (kindTy R L) X k v v') (hw : RelO O P (kindTy R L) X k' w w')
     (h : O.ext_equal P v w = false) (ha : feval G O Pq m env' a' = .Ok v')
     (hb : feval G O Pq m env' b' = .Ok w') : NF O G Pq D Sq Γq env' m (.Equals a' b') := by
+  by_cases hkf : fnKind k = false
+  · obtain rfl : k = k' := by
+      cases k <;> first | (simp [fnKind] at hkf; done) | exact LK.eqB_eq _ _ hc
+    have := feval_equals_ok ha hb
+    rw [hX k v w v' w' m (relO_x hv hkf) (relO_x hw hkf), h] at this
+    exact ⟨.bool this, fun _ _ => this⟩
+  have hkf : fnKind k = true := by simpa using hkf
+  have hkf' : fnKind k' = true := by
+    cases k <;> first | (simp [fnKind] at hkf; done) | skip
+    all_goals cases k' <;> first | rfl | (simp [extCompat, LK.eqB] at hc; done)
+  have hv := relO_fn hv hkf
+  have hw := relO_fn hw hkf'
+  replace hk := hk.imp id fun h => h.resolve_right fun h => by rw [hkf] at h; cases h.1
+  replace hk' := hk'.imp id fun h => h.resolve_right fun h => by rw [hkf'] at h; cases h.1
   have hv0 := hv
   have hw0 := hw
   obtain ⟨rfl, -⟩ := hv0
@@ -76,25 +118,31 @@ theorem extN_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     simp only [hne, decide_false] at this
     exact ⟨.bool this, fun _ _ => this⟩
 
+/-- `hCode` of `plow_sound`. -/
+theorem relO_code_closure {Tk : LK → Ty} {X : LK → Value → Value → Prop} {g : Id} {v v' : Value}
+    (hv : RelO O P Tk X (.code g) v v') :
+    (∃ ps b e, v = .ClosureV ps b e) ∧ ∃ j : Int, v' = .IntV j :=
+  relK_code_closure (relO_fn hv rfl)
+
 end Kinds
 
-/-- The operands of `fkR` have the values that `RelK` relates, where those of `fkE` have: the
+/-- The operands of `fkR` have the values that `RelO` relates, where those of `fkE` have: the
 closures of a lambda and of its renaming have one code. -/
 theorem fkR_relK {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link} {all : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Tk : LK → Ty} {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
-    {Ev : Value → Prop} (hO : O.Sound)
+    {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound)
     (hOp : ∀ a v, fkE S R L all D Sq Γt Γ a a' k = true →
-      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → ∃ v', RelK O P Tk k v v' ∧ Ev v')
+      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P Tk X k v v' ∧ Ev v')
     {a : Expr} {v : Value} (hk : fkR S R L all D Sq Γt Γ a a' k = true)
-    (hv : fevalA A noGraph O P f (.Env [] vars) a = .Ok v) : ∃ v', RelK O P Tk k v v' ∧ Ev v' := by
-  rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hren, h⟩
+    (hv : fevalA A noGraph O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P Tk X k v v' ∧ Ev v' := by
+  rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, h⟩
   · exact hOp a v h hv
   · simp only [fevalA] at hv
     cases hv
     obtain ⟨v', hr, he⟩ := hOp (.Lambda ps' b')
       (.ClosureV ps' b' (capture (.Env [] vars) (.Lambda ps' b'))) h (by simp only [fevalA])
-    exact ⟨v', relK_lamRen hO hren hr, he⟩
+    exact ⟨v', .inl ⟨hkf, relK_lamRen hO hren (relO_fn hr hkf)⟩, he⟩
 
 theorem forall₂_of_map {α β : Type} {P : α → β → Prop} (f : α → β) :
     ∀ l : List α, (∀ a ∈ l, P a (f a)) → List.Forall₂ P l (l.map f)
@@ -314,6 +362,7 @@ section Sound
 variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
   {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : List (Ty × Id)} {ω : List (Id × Id)} {C : Codes}
   {Cd : Id → Value → Prop} {B : Int} {env' : Env} {τok : TypGuards}
+  {X : LK → Value → Value → Prop}
   (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF Ps) (hE : IsExt Ps)
   -- the codes of the function values that witness parameters are those of `cg`
   (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
@@ -335,8 +384,9 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   (hOp : ∀ Γ vars a a' k f v, 0 ≤ f →
     EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
     fkE S R L true D Sq Γq Γ a a' k = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
-    ∃ v', RelK O Ps (kindTy R L) k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v')
-include hO hEC hTW hE hCg hDK hTk hLow hσ hOp
+    ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v')
+  (hX : ExtX O Ps Pq X)
+include hO hEC hTW hE hCg hDK hTk hLow hσ hOp hX
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
@@ -434,7 +484,7 @@ theorem falseQ_sound :
       have hL : ∀ a a' k, (fkR S R L true D Sq Γq Γ a a' k = true ∨
             fkR S R L true D Sq Γq Γ a a' k = true) →
           ∀ v, fevalA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok v →
-          ∃ v', RelK O Ps (kindTy R L) k v v' ∧ ∃ N, ∀ m, N ≤ m →
+          ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m →
             feval G O Pq m env' a' = .Ok v' := fun a a' k hk v hv =>
         fkR_relK hO (fun a v h hv => hOp Γ vars a a' k fuel v h0 hEo h hv) (hk.elim id id) hv
       have hB : ∀ a a', lowersCheck S 1000 Γ a (lamSubW L true a') .prim = true →
@@ -455,13 +505,13 @@ theorem falseQ_sound :
           exact falseQ_sound n Γ vars _ a' fuel h0 hEo ha hh
             (fun p hp => hw p (wits_wpath _ _ ha0 p hp))
             (hK.mono (witKeys_wpath _ _ ha0))
-      exact (plow_sound (Rel := RelK O Ps (kindTy R L)) (D := D) (Sq := Sq) (Γq := Γq) hL hB
+      exact (plow_sound (Rel := RelO O Ps (kindTy R L) X) (D := D) (Sq := Sq) (Γq := Γq) hL hB
         (fun k v w v' w' a b a' b' m hf _ hv hw h ha hb =>
-          extP_kind (L := L) hO hTW hEC hE (fkR_kind hf) hv hw h ha hb)
+          extP_kind (L := L) hO hTW hEC hE hX (fkR_kind hf) hv hw h ha hb)
         (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb =>
-          extN_kind hO hTW hEC hE (fkR_kind hf) (fkR_kind hf') hc hv hw h ha hb)
-        (fun _ h => by cases h) hHF hO (fun _ _ _ hv => relK_code_closure hv)
-        (fun _ _ _ _ _ _ _ _ hv hw => relK_code_eq hO hTW hEC hE hv hw) 1000).2.1 e b' h he
+          extN_kind hO hTW hEC hE hX (fkR_kind hf) (fkR_kind hf') hc hv hw h ha hb)
+        (fun _ h => by cases h) hHF hO (fun _ _ _ hv => relO_code_closure hv)
+        (fun _ _ _ _ _ _ _ _ hv hw => relK_code_eq hO hTW hEC hE (relO_fn hv rfl) (relO_fn hw rfl)) 1000).2.1 e b' h he
 
 end Sound
 

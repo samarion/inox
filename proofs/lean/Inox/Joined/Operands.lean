@@ -77,12 +77,69 @@ def kindVTy (R : InputRead) (L : Link) : LK → Option Ty :=
 def opCtx (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (e : Expr) : List (Id × Ty) :=
   (fvsE e).filterMap fun x => (Γ x).bind fun p => (kindVTy R L p.2).map (x, ·)
 
-/-- The expression `a` type checks at the type of the function values of the kind `k`, where its
-variables have the types of their kinds. -/
-def opTyped (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (a : Expr) (k : LK) : Bool :=
+/-- The expression `a` type checks at the erased type `U`, where its variables have the types of
+their kinds. -/
+def opTyped (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (a : Expr) (U : Ty) : Bool :=
   match tcE R.ctors R.sorts (instL (lamGt R a)) [] (opCtx R L Γ a) a with
-  | some T => ebeq T (erase (kindTy R L k))
+  | some T => ebeq T (erase U)
   | none => false
+
+/-- The type of the elements of the kind `e`, where `W` gives the type parameters of the wrappers
+and `Dt` the types of the datatypes. -/
+def ekTyOf (W Dt : Id → Option Ty) : EK → Option Ty
+  | .prim p => some p.ty
+  | .wrap c => W c
+  | .data s => Dt s
+  | .set e => (ekTyOf W Dt e).map .SetType
+
+mutual
+/-- The type of the values of the kind `k` in which extensional equality compares function values:
+`kindVTyOf`, and the types of sets, of maps and of the wrappers of type parameters. -/
+def xTyOf (Fn W Dt : Id → Option Ty) : LK → Option Ty
+  | .tuple ks => (xTysOf Fn W Dt ks).map .TupleType
+  | .wrap c => W c
+  | .set e | .mset e => (ekTyOf W Dt e).map .SetType
+  | .map k w | .mmap k w => (ekTyOf W Dt k).bind fun K => (ekTyOf W Dt w).map (.MapType K ·)
+  | k => kindVTyOf Fn Dt k
+/-- `xTyOf` of each kind. -/
+def xTysOf (Fn W Dt : Id → Option Ty) : List LK → Option (List Ty)
+  | [] => some []
+  | k :: ks => (xTyOf Fn W Dt k).bind fun T => (xTysOf Fn W Dt ks).map (T :: ·)
+end
+
+/-- The type of the values of the kind `k` in the link: `xTyOf` of the types of the dispatchers, of
+the type parameters that `L.τ` wraps, and of the sorts at the type arguments of their instances. -/
+def xTy (R : InputRead) (L : Link) : LK → Option Ty :=
+  xTyOf (L.appTy R) (fun c => (L.τ.find? (·.2 == c)).map fun p => .TypeParameter p.1)
+    fun s => some (.ADTType s (L.instTargs R s))
+
+/-- The function values of the dispatcher `g` are of the erased type `U`, a type of functions of
+`extTy`. -/
+def xFn (R : InputRead) (L : Link) (g : Id) (U : Ty) : Bool :=
+  isArrow (kindTy R L (.code g)) && extTy R.program (erase (kindTy R L (.code g))) &&
+    tyEq 100 U (erase (kindTy R L (.code g)))
+
+/-- The datatype `s` is one of `S`, and `tps` are the type arguments of its instance. -/
+def xDt (R : InputRead) (L : Link) (S : List Id) (s : Id) (tps : List Ty) : Bool :=
+  S.contains s && tysEqB tps (erase_all (L.instTargs R s))
+
+/-- The sorts whose constructions are extensionally equal where their fields are, and whose fields
+are of kinds of `xk`. -/
+def xSorts (R : InputRead) (L : Link) : List Id :=
+  filterFix (fun S s => xSort R.program (L.sig R).eqSorts (xFn R L) (xDt R L S) (L.sig R).kinds s
+    (erase_all (L.instTargs R s))) (R.sorts.length + 1) (R.sorts.map fun | .Sort s _ _ _ => s)
+
+/-- The kind `k` of values of the erased type `U` whose extensional equality is the equality of the
+values of the query that they are lowered to (`xk_ext`). -/
+def xOk (R : InputRead) (L : Link) (k : LK) (U : Ty) : Bool :=
+  xk R.ctors R.sorts (L.sig R).eqSorts (xFn R L) (xDt R L (xSorts R L)) k U
+
+theorem xDt_ok {R : InputRead} {L : Link} {s : Id} {tps : List Ty}
+    (h : xDt R L (xSorts R L) s tps = true) :
+    xSort R.program (L.sig R).eqSorts (xFn R L) (xDt R L (xSorts R L)) (L.sig R).kinds s tps = true := by
+  simp only [xDt, Bool.and_eq_true, List.contains_iff_mem] at h
+  rw [Inox.Lowered.tysEqB_eq h.2]
+  exact List.all_eq_true.mp (filterFix_all (by simp)) s h.1
 
 /-- The variable `y` of the query (of `Γt`) names the closure of a lambda, or stands for a variable of
 function values of the input: the closures that are its values have the parameters `fnParams`. -/
@@ -99,16 +156,21 @@ def closShape (ok : Id → Bool) : Expr → Bool
   | .Assume _ a => closShape ok a
   | _ => false
 
-/-- The operand `a` of an extensional equality is lowered to `a'` at the kind `k` of function
-values of a type of `extTy`, where `Γ` lowers its variables. -/
+/-- The operand `a` of an extensional equality is lowered to `a'` at the kind `k`, where `Γ` lowers
+its variables: at a kind of function values of a type of `extTy`, or at another kind, of tuples or
+of datatypes with function values, of `xOk`. -/
 def fkE (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (a a' : Expr) (k : LK) : Bool :=
   (match k with
-    | .fn _ _ => arrowTyB (tyE D Sq Γt a') && closShape (fnVarOk R L Γt) a'
-    | .code _ => true
-    | _ => false) &&
-  isArrow (kindTy R L k) && extTy R.program (erase (kindTy R L k)) &&
-  lowersCheck S 1000 Γ a (lamSubW L all a') k && opTyped R L Γ a k
+    | .fn _ _ => arrowTyB (tyE D Sq Γt a') && closShape (fnVarOk R L Γt) a' && fnTyOk (kindTy R L k)
+    | .code _ => fnTyOk (kindTy R L k)
+    | _ => !arrowTyB (tyE D Sq Γt a') && (xTy R L k).any fun U =>
+      xOk R L k (erase U) && opTyped R L Γ a U) &&
+  lowersCheck S 1000 Γ a (lamSubW L all a') k
+where
+  /-- The operand is of the type `T` of function values of `extTy`. -/
+  fnTyOk (T : Ty) : Bool :=
+    isArrow T && extTy R.program (erase T) && opTyped R L Γ a T
 
 /-- `fkE`, or `fkE` of the renaming of the parameters of a lambda that the link names. -/
 def fkR (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq : List Sig)
@@ -116,14 +178,14 @@ def fkR (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq :
   fkE S R L all D Sq Γt Γ a a' k ||
   match a, a' with
   | .Lambda ps b, .Variable c => match L.lm.lookup c <|> L.lc.lookup c with
-    | some (ps', b', _) => lamRen ps b ps' b' && fkE S R L all D Sq Γt Γ (.Lambda ps' b') a' k
+    | some (ps', b', _) => fnKind k && lamRen ps b ps' b' && fkE S R L all D Sq Γt Γ (.Lambda ps' b') a' k
     | none => false
   | _, _ => false
 
 theorem fkR_spec {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
     {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {a a' : Expr} {k : LK}
     (h : fkR S R L all D Sq Γt Γ a a' k = true) :
-    fkE S R L all D Sq Γt Γ a a' k = true ∨ ∃ ps b ps' b', a = .Lambda ps b ∧
+    fkE S R L all D Sq Γt Γ a a' k = true ∨ ∃ ps b ps' b', a = .Lambda ps b ∧ fnKind k = true ∧
       lamRen ps b ps' b' = true ∧ fkE S R L all D Sq Γt Γ (.Lambda ps' b') a' k = true := by
   simp only [fkR, Bool.or_eq_true] at h
   rcases h with h | h
@@ -131,30 +193,40 @@ theorem fkR_spec {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Da
   · split at h
     · split at h
       · simp only [Bool.and_eq_true] at h
-        exact .inr ⟨_, _, _, _, rfl, h.1, h.2⟩
+        exact .inr ⟨_, _, _, _, rfl, h.1.1, h.1.2, h.2⟩
       · cases h
     · cases h
 
-/-- The operands of `fkE` are at a kind `.fn` of a type of function values of the query, or at a
-kind `.code`. -/
+/-- The kinds of the operands of an extensional equality that is lowered to one of `a'`: that of
+closures, of a type of function values of the query, that of codes, and those of values that aren't
+function values, which the query compares as the semantics does. -/
+def OpKind (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) (a' : Expr) (k : LK) : Prop :=
+  (∃ g n, k = .fn g n ∧ arrowTyB (tyE D Sq Γt a') = true) ∨ (∃ g, k = .code g) ∨
+    fnKind k = false ∧ arrowTyB (tyE D Sq Γt a') = false
+
+/-- The operands of `fkE` are at a kind `.fn` of a type of function values of the query, at a kind
+`.code`, or at a kind of other values. -/
 theorem fkE_kind {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
     {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {a a' : Expr} {k : LK}
     (h : fkE S R L all D Sq Γt Γ a a' k = true) :
-    (∃ g n, k = .fn g n ∧ arrowTyB (tyE D Sq Γt a') = true) ∨ ∃ g, k = .code g := by
+    OpKind D Sq Γt a' k := by
   simp only [fkE, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨h, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨h, -⟩ := h
   split at h
   · simp only [Bool.and_eq_true] at h
-    exact .inl ⟨_, _, rfl, h.1⟩
-  · exact .inr ⟨_, rfl⟩
-  · cases h
+    exact .inl ⟨_, _, rfl, h.1.1⟩
+  · exact .inr (.inl ⟨_, rfl⟩)
+  · next h1 h2 =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+    refine .inr (.inr ⟨?_, h.1⟩)
+    cases k <;> first | rfl | exact absurd rfl (h1 _ _) | exact absurd rfl (h2 _)
 
 /-- `fkE_kind` for `fkR`. -/
 theorem fkR_kind {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
     {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {a a' : Expr} {k : LK}
     (h : fkR S R L all D Sq Γt Γ a a' k = true) :
-    (∃ g n, k = .fn g n ∧ arrowTyB (tyE D Sq Γt a') = true) ∨ ∃ g, k = .code g := by
-  rcases fkR_spec h with h | ⟨_, _, _, _, _, _, h⟩ <;> exact fkE_kind h
+    OpKind D Sq Γt a' k := by
+  rcases fkR_spec h with h | ⟨_, _, _, _, _, _, _, h⟩ <;> exact fkE_kind h
 
 /-- The operands of extensional propositions outside quantifiers, where the input has extensional
 equalities of function values: where it hasn't, there are none to lower. -/
