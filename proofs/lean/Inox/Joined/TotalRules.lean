@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.TotalCalls
 import Inox.Rules.StepCalls
+import Inox.Reached.CondAlls
 
 /-!
 # The calls that have values under total functions, and their equations
@@ -97,11 +98,35 @@ def bodyCands (r : TermSteps) (keep : SmtTerm → Bool) : Nat → List SmtTerm �
   | n + 1, C => bodyCands r keep n
     (C ++ C.flatMap fun c => (srcCalls r c).filter keep).eraseDups
 
+/-- The terms of `ks` of the sorts of the parameters `ps`, or some constants of `cs` where `ks` has
+none, as for a parameter that the quantifier doesn't use. -/
+def instTuples (ks cs : List SmtTerm) (D : List Data) : List (Id × Ty) → List (List SmtTerm)
+  | [] => [[]]
+  | p :: ps =>
+    let of (l : List SmtTerm) := l.filter fun u => paramsB (ptys D [p]) [u]
+    let us := of ks
+    let us := if us.isEmpty then (of cs).take 4 else us
+    (us.flatMap fun u => (instTuples ks cs D ps).map (u :: ·)).take 256
+
+/-- The calls that `keep` accepts of the instances of the quantifiers that the query assumes
+(`condAlls`), at the arguments of the calls `C`. -/
+def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let ks := (C.flatMap smtArgs).eraseDups
+  ((queryEv r).flatMap condAlls).flatMap fun a =>
+    let ts := (srcTerms (tr D S (a.ps ++ Γ) a.body)).eraseDups
+    (instTuples ks [] D a.ps).flatMap fun us =>
+      (ts.map (substSmt (bindParams (ptys D a.ps) us))).filter keep
+
 /-- The calls whose values `totalK` looks for: those of the clauses of the steps and of the facts,
+those of the instances of the quantifiers at their arguments,
 and of the bodies of the functions that they call. -/
 def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let keep := fun c => appCall R r L c || (defEq r c).isSome || symCallOk r L c
-  bodyCands r keep 2 ((clauseCalls r keep).map Prod.snd).eraseDups
+  let C := ((clauseCalls r keep).map Prod.snd).eraseDups
+  bodyCands r keep 2 (C ++ instCalls r keep C).eraseDups
 
 /-- The calls among `C` that have values under total functions, given that those of `J` and `K` have
 some, after `K`: the applications of function values, and the calls of the functions whose bodies have
