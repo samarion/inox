@@ -1396,11 +1396,14 @@ Under `--assume-checked` (`R.total`), a function value has a result at any argum
 of its parameters, and an uninterpreted function is one that applies a function value. So a call
 of the query that applies a typed function value to typed arguments gives a value, though no step
 of the certificate says so (`totalApps`, `inv_totalApps`,
-[`Joined/TotalCalls.lean`](../Inox/Joined/TotalCalls.lean)). Neither does the checker need a step for
-a call of a definition: it gives a value where the applications and calls of its body do, where the
+[`Joined/TotalCalls.lean`](../Inox/Joined/TotalCalls.lean)).
+
+With or without `--assume-checked`, the checker doesn't need a step for
+a call of a definition either: it gives a value where the applications and calls of its body do, where the
 assumptions of the body hold, and where the refinement of its result does (`defConds`,
 [`Joined/BodyVal.lean`](../Inox/Joined/BodyVal.lean)). The conditions follow the paths of the body,
-so that a branch only counts where it is taken. Both are repeated, as the arguments of a call may be
+so that a branch only counts where it is taken. A predicate `assume(a != 0); true` so has its value
+at each `a` other than 0, whether a step reaches the call or not. Both are repeated, as the arguments of a call may be
 typed by the result of another, and the checker takes the equations of the definitions at the calls
 found as clauses (`totalK`, `defClauses`,
 [`Joined/TotalRules.lean`](../Inox/Joined/TotalRules.lean)), also for the names that the steps give to
