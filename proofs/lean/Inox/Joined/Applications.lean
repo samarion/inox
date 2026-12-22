@@ -4267,7 +4267,7 @@ theorem linkCd_ib {O : Oracle} (hO : O.Sound) {P : Program} {T : Ty} {As : List 
     linkCd O P T v = linkCd O P T w := by
   unfold linkCd
   rw [hT]
-  exact chainCodeT_eq ((csame_ib_iff hO hAs hU hv hw).2 h)
+  exact chainCodeT_eq (csame_of_has hO hAs hv hw h)
 
 /-- The closures of a lambda of `lamCheck` have the code of its closure in the empty environment. -/
 theorem lamClosed_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {h : Id}
@@ -4745,7 +4745,8 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
 /-- For results without collections outside closures: with codes at erased
 types that give the function values of one class one code, results of one class are lowered
 alike (`lowerR_csame`), function values in their fields included. -/
-theorem appFun_app_classN {O : Oracle} (hO : O.Sound) {R : InputRead} {K : Id → Option Id}
+theorem appFun_app_classN {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+    {R : InputRead} {K : Id → Option Id}
     {c : Ty → Value → Int} (hcd : cd = fun T => c (erase T)) (hC : ClassCodes O R.program cd)
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O R.program (.FunctionType Ts U) a b →
@@ -4771,10 +4772,10 @@ theorem appFun_app_classN {O : Oracle} (hO : O.Sound) {R : InputRead} {K : Id �
     obtain ⟨he, hc⟩ := hC (h1.trans h0.symm)
     have hfs : CSame O R.program (erase (.FunctionType Ts U)) w0 w := by
       rcases hc with rfl | h
-      · exact .step ⟨hwS, hwS, hwS, hwS⟩
+      · exact .step (cstep_self hwS)
       · rwa [he, hT0] at h
     simp only [erase] at hfs
-    obtain ⟨m, b, hb, hab⟩ := csame_apply hO hfs (hargs xs0 hvr0 hxs0) hm
+    obtain ⟨m, b, hb, hab⟩ := csame_apply hO hTW hfs (hargs xs0 hvr0 hxs0) hm
     have := Inox.Bridge.apply_ok_unique hO hb ha
     subst this hcd
     exact lowerR_csame (P := R.program) hF hab hN) hvr hxs hxsS ha hr
@@ -4798,13 +4799,16 @@ theorem csame_ib_eq {O : Oracle} {P : Program} {U : Ty} (hU : intOrBool U = true
   have hU' : U = .IntegerType ∨ U = .BooleanType ∨ U = .UnitType := by
     cases U <;> simp_all [intOrBool]
   induction h with
-  | step h => exact (tr_scalar h.1 hU').1.symm
+  | step h => exact cstep_plain h (.inl (by
+      have hv := tr_valTy h.1
+      cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;>
+        cases a <;> simp [valTy, baseV] at hv <;> simp [Plain]))
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 /-- With codes of classes, a value of the code of `v` at a type erased to results of integers or
 Booleans has the applications of `v` on arguments related to themselves. -/
-theorem app_of_codeC {O : Oracle} (hO : O.Sound) {P : Program} (hC : ClassCodes O P cd)
+theorem app_of_codeC {O : Oracle} (hO : O.Sound) {P P' : Program} (hTW : O.TypingWF P') (hC : ClassCodes O P cd)
     {T : Ty} {v w : Value} (hw : ∃ T', cd T' w = cd T v) {As : List Ty} {U : Ty}
     (hT : erase T = .FunctionType As U) (hU : intOrBool U = true) {xs : List Value}
     (hxs : TRL O P As xs xs) {n : Int} {r : Value}
@@ -4814,13 +4818,13 @@ theorem app_of_codeC {O : Oracle} (hO : O.Sound) {P : Program} (hC : ClassCodes 
   rcases hc with rfl | hc
   · exact ⟨n, ha⟩
   · rw [he, hT] at hc
-    obtain ⟨m, b, hb, hab⟩ := (csame_apply_fun hO hxs hc).1 n r ha
+    obtain ⟨m, b, hb, hab⟩ := (csame_apply_fun hO hTW hxs hc).1 n r ha
     rw [← csame_ib_eq hU hab] at hb
     exact ⟨m, hb⟩
 
 /-- With codes of classes, a value of the code of `v` at a type erased to a function type has
 applications of `v` on arguments related to themselves. -/
-theorem app_of_codeCS {O : Oracle} (hO : O.Sound) {P : Program} (hC : ClassCodes O P cd)
+theorem app_of_codeCS {O : Oracle} (hO : O.Sound) {P P' : Program} (hTW : O.TypingWF P') (hC : ClassCodes O P cd)
     {T : Ty} {v w : Value} (hw : ∃ T', cd T' w = cd T v) {As : List Ty} {U : Ty}
     (hT : erase T = .FunctionType As U) {xs : List Value}
     (hxs : TRL O P As xs xs) {n : Int} {r : Value}
@@ -4830,12 +4834,12 @@ theorem app_of_codeCS {O : Oracle} (hO : O.Sound) {P : Program} (hC : ClassCodes
   rcases hc with rfl | hc
   · exact ⟨n, r, ha⟩
   · rw [he, hT] at hc
-    obtain ⟨m, b, hb, -⟩ := (csame_apply_fun hO hxs hc).1 n r ha
+    obtain ⟨m, b, hb, -⟩ := (csame_apply_fun hO hTW hxs hc).1 n r ha
     exact ⟨m, b, hb⟩
 
 /-- With codes of classes, the values of a code made at a type erased to results of integers or
 Booleans have the same results on arguments related to themselves. -/
-theorem det_codesC {O : Oracle} (hO : O.Sound) {P : Program} (hC : ClassCodes O P cd) {j : Int}
+theorem det_codesC {O : Oracle} (hO : O.Sound) {P P' : Program} (hTW : O.TypingWF P') (hC : ClassCodes O P cd) {j : Int}
     {B : Value → Prop} {w : Value} (hj : codesT cd j = some B) {As : List Ty} {U : Ty}
     (hjT : ∃ T, erase T = .FunctionType As U ∧ cd T w = j) (hU : intOrBool U = true)
     {xs : List Value} (hxs : TRL O P As xs xs) {n : Int} {r : Value}
@@ -4848,7 +4852,7 @@ theorem det_codesC {O : Oracle} (hO : O.Sound) {P : Program} (hC : ClassCodes O 
   rcases hc with rfl | hc
   · exact Inox.Bridge.apply_ok_unique hO h0 ha
   · rw [he, hT] at hc
-    obtain ⟨m, b, hb, hab⟩ := (csame_apply_fun hO hxs hc).1 n0 r0 h0
+    obtain ⟨m, b, hb, hab⟩ := (csame_apply_fun hO hTW hxs hc).1 n0 r0 h0
     rw [Inox.Bridge.apply_ok_unique hO hb ha] at hab
     exact csame_ib_eq hU hab
 
@@ -4856,7 +4860,7 @@ theorem det_codesC {O : Oracle} (hO : O.Sound) {P : Program} (hC : ClassCodes O 
 theorem relTs_of_trl {O : Oracle} {P : Program} :
     ∀ {Ts : List Ty} {xs : List Value}, TRL O P Ts xs xs → RelTs (CSame O P) Ts xs xs
   | _, _, .nil => trivial
-  | _, _, .cons h t => ⟨.step ⟨h, h, h, h⟩, relTs_of_trl t⟩
+  | _, _, .cons h t => ⟨.step (cstep_self h), relTs_of_trl t⟩
 
 /-- Values related to themselves at the erasures of their types, as a list. -/
 theorem trl_of_forall2 {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs : List Value},
@@ -6401,7 +6405,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
         have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2)
         (vks_of_sat hmA (fun x hx => notColl_of_cloFree (cloFree_ib (fun T h => by
           have := hpi T h; revert this; cases T <;> simp [intOrBool]) hxs2 x hx)) hvk2) hvk] at ha
-      obtain ⟨n', ha⟩ := app_of_codeC hO hC hbw2 hTe hB (trl_of_ibv hibA) ha
+      obtain ⟨n', ha⟩ := app_of_codeC hO hTW hC hbw2 hTe hB (trl_of_ibv hibA) ha
       rw [hw] at ha
       obtain ⟨hr0, hth⟩ := (hft.2.2 args (args_of_ofTy hxs fun T h => by
         have := hpi T h; revert this; cases T <;> simp [isFnTy])).answer hTW n' r0 ha
@@ -6414,7 +6418,7 @@ theorem rrOk_link {O : Oracle} {R : InputRead} (hC : ClassCodes O R.program cd) 
       rw [appFun_app hO hK (codesT_eq _ _ _) ⟨_, rfl⟩
         (fun _ hx => cloFree_ib (fun T h => by
           have := hpi T h; revert this; cases T <;> simp [intOrBool]) hx) hmA
-        (det_codesC hO hC (codesT_eq _ _ _) ⟨_, hTe, rfl⟩ hB (trl_of_ibv hibA) ha) hvk
+        (det_codesC hO hTW hC (codesT_eq _ _ _) ⟨_, hTe, rfl⟩ hB (trl_of_ibv hibA) ha) hvk
         (args_of_ofTy hxs fun T h => by have := hpi T h; revert this; cases T <;> simp [isFnTy])
         (trs_self_ib hpiI hibA) ha hr0] at hv
       have hrv : r0 = v ∧ SortV (isBoolTy B) v := by
@@ -6685,7 +6689,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       (Cd := CodeTy O R L) hdm (codesT_code _) (fun s hs => (elemData_spec hs).2.2)
       (fun s hs x hx => elemData_has hs hx) (fun s hs x hx => elemData_noClo hs hx) hU hr
     exact ⟨hk1, _, hk2, appFun cd O R (L.sig R).ctors (codesT cd) L.τ L.τs L.μ L.fg (L.cg R) Ts U,
-      by simp only [appGraph, hT], appFun_app_classN hO hcdE hC hF hj hbj hjw
+      by simp only [appGraph, hT], appFun_app_classN hO hTW hcdE hC hF hj hbj hjw
         (tr_self_of_funPlain hO.toSoundRest hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hxa.1 hxs0
           (fun T0 hT0 => argCase hS hgt (hTs T0 hT0)) (args_self_of_has hO.toSoundRest hS hgt hTs hxs) hvrL hvr0)
@@ -6761,7 +6765,7 @@ theorem app_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
         by simp only [appGraph, hT], ?_⟩
       · exact vk_code.mpr ⟨hvr0, .inr (.code fun _ _ _ j' _ hj' => by
             rw [← Value.IntV.inj hj']; exact linkCT_ct (by simp [Link.dTy, hgT0]) _)⟩
-      rw [appFun_app_classN hO hcdE hC hF hj hbj hjw (tr_self_of_funPlain hO.toSoundRest hw)
+      rw [appFun_app_classN hO hTW hcdE hC hF hj hbj hjw (tr_self_of_funPlain hO.toSoundRest hw)
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hxs1 hxs0
           (fun T0 hT0 => argCase hS hgt (.inl (hTs T0 hT0)))
           (args_self_of_has hO.toSoundRest hS hgt (fun T0 hT0 => .inl (hTs T0 hT0)) hxs) hvrL hvr0) hvr
@@ -6926,13 +6930,13 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   have hibW : List.Forall₂ IBV Ts ws := by
     have := ibv_erase_of_ofTy (by rw [hTsE]; exact hib Ts hTsI) hxs
     rwa [hTsE] at this
-  obtain ⟨n1, r0, ha⟩ := app_of_codeCS hO hC hbw1 hUe (trl_of_ibv hibW) ha
+  obtain ⟨n1, r0, ha⟩ := app_of_codeCS hO hTW hC hbw1 hUe (trl_of_ibv hibW) ha
   obtain ⟨hr0, hth⟩ := (hvt.2.2 ws (args_of_intOrBool hxs (hib Ts hTsI))).answer hTW n1 r0 ha
   have hr0f : OfTy R.ctors R.sorts (.FunctionType Ts' (.RefinementType y B p)) r0 :=
     hr0
   obtain ⟨ps0, b0, e0, rfl⟩ : ∃ ps b e, r0 = .ClosureV ps b e := by
     cases hr0f; exact ⟨_, _, _, rfl⟩
-  rw [appFun_app_classN hO hcdE hC hF (codesT_eq _ _ _) ⟨_, rfl⟩ ⟨Uz, hUe.trans hEe.symm, rfl⟩
+  rw [appFun_app_classN hO hTW hcdE hC hF (codesT_eq _ _ _) ⟨_, rfl⟩ ⟨Uz, hUe.trans hEe.symm, rfl⟩
     (by have h := tr_self_of_admissible hO.toSoundRest hvt.1; rw [hEr] at h; rw [hEe]; exact h)
     (fun xs0 hvr0 hxs0 => by
       rw [vks_unique_tys hK hxs0 hxs (cloFree_ib (hib Ts hTsI) hxs0)
@@ -6975,11 +6979,11 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   have hibA : List.Forall₂ IBV Ts' as := by
     have := ibv_erase_of_ofTy (by rw [hTsE']; exact hib Ts' hTsI') hys
     rwa [hTsE'] at this
-  obtain ⟨fuel1, ha1⟩ := app_of_codeC hO hC hbw2 hE2 hB (trl_of_ibv hibA) ha1
+  obtain ⟨fuel1, ha1⟩ := app_of_codeC hO hTW hC hbw2 hE2 hB (trl_of_ibv hibA) ha1
   have ht1 := fht_typed hO hTW hf (have_types_intOrBool hO hTW hys (hib Ts' hTsI')) ha1
   rw [appFun_app hO hK (codesT_eq _ _ _) ⟨_, rfl⟩ (fun _ hx => cloFree_ib (hib Ts' hTsI') hx)
     (fun T h => mapArg_ib (hib Ts' hTsI' T h))
-    (det_codesC hO hC (codesT_eq _ _ _) ⟨_, hE2, rfl⟩ hB (trl_of_ibv hibA) ha1) hvk' (args_of_intOrBool hys (hib Ts' hTsI')) (trs_self_ib (hib Ts' hTsI') hibA) ha1 hr1] at hv'
+    (det_codesC hO hTW hC (codesT_eq _ _ _) ⟨_, hE2, rfl⟩ hB (trl_of_ibv hibA) ha1) hvk' (args_of_intOrBool hys (hib Ts' hTsI')) (trs_self_ib (hib Ts' hTsI') hibA) ha1 hr1] at hv'
   obtain ⟨hIB, hvr⟩ := lower_intOrBool hB hr1 (Result.Ok.inj hv').symm
   subst hvr
   -- the refinement of the result
@@ -7207,7 +7211,7 @@ theorem raOk_piRefM {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes
   have hxs2 := args_ofTy hxs2A
   rw [codesT_eq] at hw2
   cases hw2
-  obtain ⟨fuel1, ha1⟩ := app_of_codeC hO hC hbw2 hUe hB
+  obtain ⟨fuel1, ha1⟩ := app_of_codeC hO hTW hC hbw2 hUe hB
     (by have := trl_of_forall2 hxs2S; rwa [erase_all_baseTy] at this) ha1
   have hys := ofTys_of_base hxs2
   have ht1 := ((hvt.2.2 xs2 (argOfs_of_base hxs2A)).answer hTW fuel1 r1 ha1).2
@@ -7555,7 +7559,7 @@ theorem fnRefM_res {O : Oracle} (hO : O.Sound) {R : InputRead} (hC : ClassCodes 
   have hxs2 := args_ofTy hxs2A
   rw [codesT_eq] at hw2
   cases hw2
-  obtain ⟨fuel1, ha1⟩ := app_of_codeC hO hC hbw2 hUe hB
+  obtain ⟨fuel1, ha1⟩ := app_of_codeC hO hTW hC hbw2 hUe hB
     (by have := trl_of_forall2 hxs2S; rwa [erase_all_baseTy] at this) ha1
   have hys := ofTys_of_base hxs2
   have ht1 := ((hvt.2.2 xs2 (argOfs_of_base hxs2A)).answer hTW fuel1 r1 ha1).2
@@ -12453,7 +12457,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
                 exact .inr ⟨Ts', U', by simp [hlt], hUI, abase_of_funPlain hO hTW hTsI hUI hfp,
                   fun n xs r hxs hr => ibf_of_funPlain hTsI hUI hfp O.answer hTW.consistentC n xs r
                     hxs (by rw [apply_with_answer']; exact hr),
-                  ibAgree_of_csame hO hUI hcu hcl⟩
+                  ibAgree_of_csame hO hTW hUI hcu hcl⟩
           rw [hv1] at hIB hIBF hCl
           have hIBF0 : IBFEnv O O.answer R.program (L.laCtx R as)
               (sort_bindings (trim_vars (.Lambda ps0 b0) [] vs)) := hIBF O.answer hTW.consistentC
@@ -14266,16 +14270,16 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
       obtain ⟨N, hN⟩ := (plow_sound (Rel := RelK O R.program (kindTy R L)) hL hB
         (fun k v w v' w' a b a' b' m hf hf' hv hw h ha hb => by
           simp only [fkX, Bool.and_eq_true] at hf
-          exact extP_fkA (_b := b) hO hEC (by simp [IsExt, InputRead.program, hf.1]) hf.2 hv hw h ha hb)
+          exact extP_fkA (_b := b) hO hTW hEC (by simp [IsExt, InputRead.program, hf.1]) hf.2 hv hw h ha hb)
         (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
           simp only [fkX, Bool.and_eq_true] at hf hf'
-          exact extN_fkA hO hEC (by simp [IsExt, InputRead.program, hf.1]) hf.2 hf'.2 hc hv hw h ha hb)
+          exact extN_fkA hO hTW hEC (by simp [IsExt, InputRead.program, hf.1]) hf.2 hf'.2 hc hv hw h ha hb)
         (fun e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
         hHF hO (fun _ _ _ hv => relK_code_closure hv)
         (fun _ _ _ _ _ _ _ hfk hv hw => by
           have hfx := hfk.elim id id
           simp only [fkX, Bool.and_eq_true] at hfx
-          exact relK_code_eq hO hEC (by simp [IsExt, InputRead.program, hfx.1]) hv hw)
+          exact relK_code_eq hO hTW hEC (by simp [IsExt, InputRead.program, hfx.1]) hv hw)
         1000).1 q q' hlow hf
       have hPH := hN (max N 0) (le_max_left _ _)
       cases hfe : Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
