@@ -849,13 +849,14 @@ def valuesIter (R : InputRead) (r : TermSteps) (L : Link) (qf : List Inox.Rules.
       fun q => !J'.contains q
     if B.isEmpty then (J', K ++ K') else valuesIter R r L qf C n (J' ++ B) (K ++ K')
 
-/-- The calls that have values where their guards hold: those that the steps and the
-bodies of the lambdas give (`Inox.Rules.callsLam`, `Inox.Rules.stepCalls`), and those that need no step (`valuesIter`), with those
-of the latter that `totalK` finds. -/
+/-- The calls that have values where their guards hold: those that the steps and the bodies of the
+lambdas give (`Inox.Rules.lamCalls`, `Inox.Rules.stepCalls`), and those that need no step
+(`valuesIter`), with those of the latter that `totalK` finds. -/
 def valuesOf (R : InputRead) (r : TermSteps) (L : Link) :
     List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm) :=
   let qf := (lamTab R r L).fail
-  let J0 := Inox.Rules.callsLam r (dataOf r) (sigsR r) (lamTab R r L).run
+  let J0 := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) (lamTab R r L).run
+    (Inox.Rules.callsI r)
   let C := if qf.isEmpty then [] else
     ((Inox.Rules.clauseCalls r fun c => qf.any fun q => decide (smtHead c = q.head (dataOf r))).map
       Prod.snd).eraseDups
@@ -1771,7 +1772,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (fun J hJ p => inv_append hJ fun q hq => Inox.Rules.inv_lamValues hCr hctx hJ
         (hLam M hM hsat.1).1.fails _ q (List.mem_filter.mp hq).1) _ _ _ ?_
     exact Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
-      (Inox.Rules.inv_callsLam hCr hM hctx (hLam M hM hsat.1).1.runs) (appCall R r L)
+      (Inox.Rules.inv_lamCalls hCr hctx
+        (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hctx)
+        (hLam M hM hsat.1).1.runs) (appCall R r L)
   -- the typings of the variables of the query and the clauses of its witnesses hold in the intended
   -- models that take the arguments where function values aren't of their types
   have hCl := codeFailCall_spec hO hty hS_sig hP hTr hTysG hEB
@@ -1802,7 +1805,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     rcases List.mem_append.mp hc with hc | hc
     · exact codeFailClauses_ok hO hty hsrc hS_sig hP hTr hsat.1 hM.1.1 hEnv hM.1.2.1 htot hJ
         hCl hLm.runs hLf c hc
-    · exact witClausesV_sound hS_sig hP hty hEnv hM.1 hsat.1 hWv c hc
+    · exact witClausesV_sound hEnv hM.1 hWv c hc
   -- and so do the clauses and the conditions that conclude the typings of terms
   have hBt : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
