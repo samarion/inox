@@ -86,6 +86,14 @@ type is canonical (`canon_of_typed`), and its encoding is of the encoder's
 datatype (`has_type_entries`, `ofTy_entries`) and relates to it
 (`rel_entries`).
 
+An encoding determines its bag only up to the order of the entries and which of
+two equal elements the bag holds (`rel_bag_same`, in
+[`BagOrder.lean`](../Inox/BagOrder.lean)). `BagOrder.lean` also defines when
+values, and the questions that the semantics asks the oracle, are equal up to
+this (`BagEq`, `QBag`), and the statement that an oracle doesn't tell them apart
+(`Oracle.RespectsBags`). Soundness doesn't imply that statement, and no theorem
+assumes it yet.
+
 ### Encoded programs ([`Encoded.lean`](../Inox/Encoded.lean))
 
 `Encoded.lean` puts these together for programs.
@@ -95,7 +103,7 @@ program by their kinds (`Rel`):
 
 - elements, integers, booleans, sets and the other primitive values are the
   same;
-- a bag relates to its encoding;
+- a bag of the elements relates to its encoding;
 - values of the sorts of the program and tuples relate field by field;
 - two functions relate when the body of one is what the encoder makes of the
   body of the other and the variables that they keep have values that relate.
@@ -113,7 +121,8 @@ encoded program.
 - The bag operations above and multiplicities, where integers may be the
   elements of bags when the elements are integers. A bag of one element has
   any multiplicity: a positive literal, a literal that isn't positive (the
-  empty bag), or an expression that the encoder tests. A bag of several
+  empty bag), or an expression that the encoder tests. The type of the elements
+  of a bag literal is that of the elements of the encoding. A bag of several
   elements is printed as the unions of the bags of its elements that no later
   element overrides (`bagUnions`), and the encoder encodes it as that print,
   so that the operations above cover it.

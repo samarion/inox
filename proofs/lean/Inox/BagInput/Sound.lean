@@ -101,7 +101,7 @@ theorem bind_all_enc (N : Inox.Bags.Names) :
 def Good (v : Value) : Ty → Prop
   | .IntegerType => IsInt v
   | .BooleanType => ∃ b, v = .BoolV b
-  | .BagType .IntegerType => ∃ t xs, v = .BagV t xs ∧ Canon valEq IsInt xs
+  | .BagType .IntegerType => ∃ t xs, v = .BagV t xs ∧ erase t = .IntegerType ∧ Canon valEq IsInt xs
   | _ => True
 
 section
@@ -124,7 +124,7 @@ theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : E
   · (rw [(hTW.so hO).has_type] at ht <;> try twf)
     cases v <;> simp at ht
     rename_i t xs
-    refine ⟨t, xs, rfl, ?_⟩
+    refine ⟨t, xs, rfl, by simpa [hO.resolve, erase] using ht.1, ?_⟩
     obtain ⟨f, hf⟩ := ht.2.2
     exact canon_of_typed hO hTW (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw)
       (fun w ⟨n, hn⟩ => by subst hn; rfl) ht.2.1 hf
@@ -140,8 +140,8 @@ theorem rel_of_good (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} {S : Inox
     exact .int n
   · obtain ⟨b, rfl⟩ := hv
     exact .bool b
-  · obtain ⟨t, xs, rfl, hxs⟩ := hv
-    exact rel_entries (keyEq_int hO P) t hxs
+  · obtain ⟨t, xs, rfl, ht, hxs⟩ := hv
+    exact rel_entries (keyEq_int hO P) t (by rw [ht]; rfl) hxs
   · cases hk
 
 /-- The values of the variables of the input with bags relate to their encodings, in the
@@ -208,7 +208,7 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
   · rename_i b
     simp only [beq_iff_eq] at hk
     subst hk
-    obtain ⟨t, xs, rfl, hxs⟩ := hv
+    obtain ⟨t, xs, rfl, _, hxs⟩ := hv
     have hP' : HasBags N (.Program Re.funs Re.ctors Re.sorts Re.interps
         (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
         (if Re.total then .TotalFunctions else .PartialFunctions)) := hP

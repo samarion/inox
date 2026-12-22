@@ -50,13 +50,13 @@ theorem encodeEntries_ctor (T0 : Ty) (xs : List BagEntry) :
 
 /-- A bag of the semantics relates to its encoding. -/
 theorem rel_entries (hE : KeyEq O P K E) {T0 : Ty} {Ko : Value → Prop} {S : Inox.Encoded.Sig}
-    (t : Ty) {xs : List BagEntry} (hxs : Canon E K xs) :
+    (t : Ty) (ht : erase t = erase T0) {xs : List BagEntry} (hxs : Canon E K xs) :
     Inox.Encoded.Rel O P N K E T0 Ko S .bag (.BagV t xs) (encodeBag N T0 xs) := by
   obtain ⟨c, args, he, hc⟩ := encodeEntries_ctor (N := N) T0 xs
   have henc := enc_entries (O := O) (P := P) (N := N) hE T0 hxs
   rw [encodeBag, he]
   rw [he] at henc
-  exact .bag t xs c args hxs henc hc
+  exact .bag t xs c args hxs henc hc ht
 
 end
 
