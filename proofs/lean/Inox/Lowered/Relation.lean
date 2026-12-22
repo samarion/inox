@@ -684,6 +684,22 @@ def unintRefLetArm (S : LSig) (chkB : (Id → Option (Expr × LK)) → Expr → 
     | _, _, _ => false
   | _, _, _ => false
 
+/-- The checks of a construction of a value of a quotient (`quot`) and of a call that reads its
+representative (`read`), with the check `chk` of their arguments. -/
+def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
+  match e, e' with
+  | .ADT c tps [a], .FunctionInvocation g _ [a'] =>
+    match S.absAt c tps with
+    | some (g0, s, k0) => g0 == g && (!S.isPartial || (S.invs c).isNone) && Sub (.data s) k &&
+      chk Γ a a' k0
+    | none => false
+  | .FunctionInvocation f _ [a], .ADTSelector a' f' =>
+    (S.instsOf Γ a f).any fun s => match S.reads f s with
+      | some (f0, k0) => f0 == f' && Sub k0 k && chk Γ a a' (.data s)
+      | none => false
+  | _, _ => false
+
 mutual
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
@@ -697,7 +713,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (S.valKinds t).any (fun kk => lowersCheck S n Γ e x' kk || match e with
         | .Application f _ => lowersCheck S n Γ f x' kk
         | _ => false) && lowersCheck S n Γ e e0 k
-    | _ => false) ||
+    | _ => false) || quotArm S (lowersCheck S n) Γ e e' k ||
     match e, e' with
     | .Error, e' => !S.isPartial || match e' with
       | .Assume (.BooleanLiteral false) _ => true
@@ -972,11 +988,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           (S.instsOf Γ a c).any fun s =>
             S.ctors c (S.dtargs s) == some c' && lowersCheck S n Γ a a' (.data s))
     | .ADTSelector a f, .ADTSelector a' f' =>
-      ((S.instsOf Γ a f).any fun s => S.fields s f == some f' &&
+      !S.quotf f && (((S.instsOf Γ a f).any fun s => S.fields s f == some f' &&
         match S.fieldKinds s f with
           | some kf => Sub kf k && kf.plain && lowersCheck S n Γ a a' (.data s)
           | none => false) ||
-        (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any)
+        (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any))
     | .Forall ps b, .Forall ps' b' =>
       Sub .any k && S.urefs.isEmpty &&
         match primKs S.tenv ps ps' with
@@ -1758,7 +1774,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.IsConstructor e c) (.IsConstructor e' c') .prim
   /-- A selection of a field that is lowered to one field, of any value. -/
   | sel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' : Id} (hf : S.fields1 f = some f')
-      (he : Lowers S Γ e e' .any) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') .any
+      (hqf : S.quotf f = false) (he : Lowers S Γ e e' .any) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') .any
   /-- A construction of a value of a datatype, from fields of their kinds. -/
   | adtData {Γ : Id → Option (Expr × LK)} {c c' s : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : S.CtorAt c tps c')
@@ -1800,7 +1816,20 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
   | selData {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' s : Id} {k : LK}
       (hf : S.fields s f = some f') (hk : S.fieldKinds s f = some k) (hp : k.plain = true)
-      (he : Lowers S Γ e e' (.data s)) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') k
+      (hqf : S.quotf f = false) (he : Lowers S Γ e e' (.data s)) :
+      Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') k
+  /-- A construction of a value of a quotient, which is a call of the function that gives the class
+  of the representation (`LSig.absf`). -/
+  | quot {Γ : Id → Option (Expr × LK)} {c g s : Id} {k : LK} {tps tps' : List Ty} {a a' : Expr}
+      (hq : S.absf c (erase_all (tps.map (tyAt S.tenv))) = some (g, s, k))
+      (htp : closedTys (tps.map (tyAt S.tenv)) = true) (ha : Lowers S Γ a a' k)
+      (hni : S.isPartial = true → S.invs c = none) :
+      Lowers S Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [a']) (.data s)
+  /-- A call of a function that reads the representative of the class of a value of a quotient, which
+  is a selection of the field that has it (`LSig.reads`). -/
+  | read {Γ : Id → Option (Expr × LK)} {f f' s : Id} {k : LK} {tps : List Ty} {a a' : Expr}
+      (hr : S.reads f s = some (f', k)) (ha : Lowers S Γ a a' (.data s)) :
+      Lowers S Γ (.FunctionInvocation f tps [a]) (.ADTSelector a' f') k
   /-- Values of an uninterpreted sort are equal where their wrappers are. -/
   | eqWrap {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {c : Id × Id}
       (ha : Lowers S Γ a a' (.wrap c)) (hb : Lowers S Γ b b' (.wrap c)) :
@@ -2169,9 +2198,9 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   /-- the fields of the datatypes of `eqSorts` are of the kinds of `eqKind` -/
   eqKinds : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
     ks.all (eqKind S.eqSorts) = true := by intros; simp_all
-  /-- where the equality of a datatype is kept, the sorts of the input have no equalities of
-  their own -/
-  eqSrc : ∀ s, S.eqSorts s = true → ∀ c, sort_equality Ps c = none := by intros; simp_all
+  /-- the fields of the constructors of quotients are those of `S.quotf` -/
+  quotF : ∀ c fs, CtorIn c fs Ps → S.quots c = true → ∀ f ∈ fieldNames fs, S.quotf f = true := by
+    intros; simp_all
   /-- the lowered program skips the stuck instances of quantifiers where the input does -/
   partialP : partialFns Ps = true → partialFns P = true
   /-- the input is total where the signature says so -/

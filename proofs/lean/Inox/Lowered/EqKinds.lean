@@ -14,13 +14,13 @@ variable {O : Oracle} {CT : DCodes}
 
 /-- Values of the kind `k` compare as their lowerings do. -/
 def EqK (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (Id × List LK))
-    (Cd : Id → Value → Prop) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes) (k : LK) : Prop :=
+    (Cd : Vals) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes) (k : LK) : Prop :=
   ∀ {fuel : Int} {a a' b b' : Value} {r : Bool}, Has T Cd k a → Has T Cd k b → VK K C k a a' CT →
     VK K C k b b' CT → O.value_eq Ps fuel a b = .Ok r → O.value_eq P fuel a' b' = .Ok r
 
 /-- Lists of values of the kinds `ks` compare as their lowerings do. -/
 def EqKs (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (Id × List LK))
-    (Cd : Id → Value → Prop) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes) (ks : List LK) : Prop :=
+    (Cd : Vals) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes) (ks : List LK) : Prop :=
   ∀ {fuel : Int} {vs vs' ws ws' : List Value} {r : Bool}, Has T Cd (.tuple ks) (.TupleV vs) →
     Has T Cd (.tuple ks) (.TupleV ws) → VKs K C ks vs vs' CT → VKs K C ks ws ws' CT →
     O.values_eq Ps fuel vs ws = .Ok r → O.values_eq P fuel vs' ws' = .Ok r
@@ -34,10 +34,8 @@ theorem value_eq_prims (hO : O.Sound) {Ps P : Program} {fuel : Int} {a b : Value
 
 section
 variable (hO : O.Sound) {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)}
-  {Cd : Id → Value → Prop} {E : Id → Bool} {K : Id → List Ty → Option Id} {C : Codes}
-  {D : Id → List Ty} (hE : EqOk T E D)
-  (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
-  (hQ : ∀ {e : EK}, e.ok E = true → EqOn O Ps P (VH T Cd K C e))
+  {Cd : Vals} {E : Id → Bool} {K : Id → List Ty → Option Id} {C : Codes}
+  (hEq : KeepsEq O Ps P T Cd K C E)
 
 include hO in
 theorem eqK_prim {k : LK} (hk : ∀ v, Has T Cd k v → IsPrim v = true)
@@ -46,13 +44,13 @@ theorem eqK_prim {k : LK} (hk : ∀ v, Has T Cd k v → IsPrim v = true)
   rw [hv _ _ ha ra, hv _ _ hb rb, ← value_eq_prims hO (hk _ ha) (hk _ hb)]
   exact h
 
-include hQ in
+include hO hEq in
 theorem eqK_ek {e : EK} (hok : e.ok E = true) : EqK O Ps P T Cd K C CT e.lk := by
   intro fuel a a' b b' r ha hb ra rb h
-  obtain ⟨q, q1, q2⟩ := hQ hok (fuel := fuel) (lk_vh ha ra) (lk_vh hb rb)
-  rw [h] at q1; cases q1; exact q2
+  obtain ⟨q, q1, q2⟩ := hEq.eqOn hok (lk_vh ha ra) (lk_vh hb rb)
+  rw [ev_veq hO q1 h]; exact q2 fuel
 
-include hO hE hs hQ in
+include hO hEq in
 theorem eqK_mmap {kk w : EK} (hk : kk.ok E = true) (hw : w.ok E = true) :
     EqK O Ps P T Cd K C CT (.mmap kk w) := by
   intro fuel a a' b b' r ha hb ra rb h
@@ -65,41 +63,39 @@ theorem eqK_mmap {kk w : EK} (hk : kk.ok E = true) (hw : w.ok E = true) :
   simp only [VK] at ra rb
   obtain ⟨rd, zs, hzs, hzst, rz, -⟩ := ra
   obtain ⟨re, ws, hws, hwst, rw', -⟩ := rb
-  obtain ⟨q, q1, q2⟩ := mapeq_mmap hO hE hs hk hw (hQ hk) (hQ hw) (fuel := fuel)
+  obtain ⟨q, q1, q2⟩ := mapeq_mmap hO hEq hk hw
     (fun a b hm => ⟨hxk a b hm, hxw a b hm⟩) (fun a b hm => ⟨hyk a b hm, hyw a b hm⟩)
     hxd hyd hzs hzst hws hwst rz rw' rd re
-  rw [h] at q1; cases q1; exact q2
+  rw [ev_veq hO q1 h]; exact q2 fuel
 
 include hO in
 mutual
 /-- Values of the kinds whose equality the lowering keeps compare as their lowerings do. -/
 theorem eqK_of
-    {D : Id → List Ty} (hE : EqOk T E D)
-    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
-    (hQ : ∀ {e : EK}, e.ok E = true → EqOn O Ps P (VH T Cd K C e)) :
+    (hEq : KeepsEq O Ps P T Cd K C E) :
     ∀ (k : LK), eqLK E k = true → EqK O Ps P T Cd K C CT k
-  | .int, h0 => eqK_ek hQ (e := .prim .int) rfl
-  | .bool, h0 => eqK_ek hQ (e := .prim .bool) rfl
-  | .real, h0 => eqK_ek hQ (e := .prim .real) rfl
-  | .bv s w, h0 => eqK_ek hQ (e := .prim (.bv s w)) rfl
-  | .wrap c, h0 => eqK_ek hQ (e := .wrap c) rfl
-  | .data s, h => eqK_ek hQ (e := .data s) h
-  | .mset e, h => eqK_ek hQ (e := .set e) h
+  | .int, h0 => eqK_ek hO hEq (e := .prim .int) rfl
+  | .bool, h0 => eqK_ek hO hEq (e := .prim .bool) rfl
+  | .real, h0 => eqK_ek hO hEq (e := .prim .real) rfl
+  | .bv s w, h0 => eqK_ek hO hEq (e := .prim (.bv s w)) rfl
+  | .wrap c, h0 => eqK_ek hO hEq (e := .wrap c) rfl
+  | .data s, h => eqK_ek hO hEq (e := .data s) h
+  | .mset e, h => eqK_ek hO hEq (e := .set e) h
   | .set e, h => by
     rename_i fuel a a' b b' r
     intro ha hb ra rb hr
     have hsub : Sub (.set e) (EK.lk (.set e)) = true := by simp [Sub, EK.lk]
-    exact eqK_ek hQ (e := .set e) h (has_sub hsub ha) (has_sub hsub hb)
+    exact eqK_ek hO hEq (e := .set e) h (has_sub hsub ha) (has_sub hsub hb)
       (vk_sub hsub ra) (vk_sub hsub rb) hr
   | .mmap kk w, h => by
     simp only [eqLK, Bool.and_eq_true] at h
-    exact eqK_mmap hO hE hs hQ h.1 h.2
+    exact eqK_mmap hO hEq h.1 h.2
   | .map kk w, h => by
     simp only [eqLK, Bool.and_eq_true] at h
     rename_i fuel a a' b b' r
     intro ha hb ra rb hr
     have hsub : Sub (.map kk w) (.mmap kk w) = true := by simp [Sub]
-    exact eqK_mmap hO hE hs hQ h.1 h.2 (has_sub hsub ha) (has_sub hsub hb)
+    exact eqK_mmap hO hEq h.1 h.2 (has_sub hsub ha) (has_sub hsub hb)
       (vk_sub hsub ra) (vk_sub hsub rb) hr
   | .prim, h0 => eqK_prim hO (fun v h => by cases h; assumption)
       (fun v v' h r => vr_has (by simpa [VK] using r) h (.inr rfl))
@@ -127,7 +123,7 @@ theorem eqK_of
     cases b <;> cases b' <;> simp only [VK] at rb
     rw [hO.value_eq] at hr
     rw [hO.value_eq]
-    exact eqKs_of hE hs hQ ks (by simpa [eqLK] using h) ha hb ra rb hr
+    exact eqKs_of hEq ks (by simpa [eqLK] using h) ha hb ra rb hr
   | .sbv w, h0 => by
     rename_i fuel a a' b b' r
     intro ha hb ra rb hr
@@ -166,9 +162,7 @@ theorem eqK_of
   | .any, h | .code _, h | .fn _ _, h => by simp [eqLK] at h
 
 theorem eqKs_of
-    {D : Id → List Ty} (hE : EqOk T E D)
-    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
-    (hQ : ∀ {e : EK}, e.ok E = true → EqOn O Ps P (VH T Cd K C e)) :
+    (hEq : KeepsEq O Ps P T Cd K C E) :
     ∀ (ks : List LK), eqLKs E ks = true → EqKs O Ps P T Cd K C CT ks
   | [], h0 => by
     rename_i fuel vs vs' ws ws' r
@@ -193,11 +187,11 @@ theorem eqKs_of
     simp only [] at hr ⊢
     split at hr
     · next b hb =>
-      rw [eqK_of hE hs hQ k h.1 hv1 hw1 rv.1 rw.1 hb]
+      rw [eqK_of hEq k h.1 hv1 hw1 rv.1 rw.1 hb]
       cases b
       · simpa using hr
       · simp only [dite_true] at hr ⊢
-        exact eqKs_of hE hs hQ ks h.2 hvr hwr rv.2 rw.2 hr
+        exact eqKs_of hEq ks h.2 hvr hwr rv.2 rw.2 hr
     · cases hr
     · cases hr
 end
@@ -211,15 +205,15 @@ theorem eqK_prim_stuck {k : LK} (hk : ∀ v, Has T Cd k v → IsPrim v = true)
   rw [hv _ _ ha ra, hv _ _ hb rb, ← value_eq_prims hO (hk _ ha) (hk _ hb)]
   exact h
 
-include hQ in
+include hO hEq in
 theorem eqK_ek_stuck {e : EK} (hok : e.ok E = true) {fuel : Int} {a a' b b' : Value}
     (ha : Has T Cd e.lk a) (hb : Has T Cd e.lk b) (ra : VK K C e.lk a a' CT)
     (rb : VK K C e.lk b b' CT) (h : O.value_eq Ps fuel a b = .Stuck) :
     O.value_eq P fuel a' b' = .Stuck := by
-  obtain ⟨q, q1, -⟩ := hQ hok (fuel := fuel) (lk_vh ha ra) (lk_vh hb rb)
-  rw [h] at q1; cases q1
+  obtain ⟨q, q1, -⟩ := hEq.eqOn hok (lk_vh ha ra) (lk_vh hb rb)
+  exact absurd h (ev_veq_stuck hO q1)
 
-include hO hE hs hQ in
+include hO hEq in
 theorem eqK_mmap_stuck {kk w : EK} (hk : kk.ok E = true ∧ w.ok E = true) {fuel : Int}
     {a a' b b' : Value} (ha : Has T Cd (.mmap kk w) a) (hb : Has T Cd (.mmap kk w) b)
     (ra : VK K C (.mmap kk w) a a' CT) (rb : VK K C (.mmap kk w) b b' CT)
@@ -233,36 +227,36 @@ theorem eqK_mmap_stuck {kk w : EK} (hk : kk.ok E = true ∧ w.ok E = true) {fuel
   simp only [VK] at ra rb
   obtain ⟨rd, zs, hzs, hzst, rz, -⟩ := ra
   obtain ⟨re, ws, hws, hwst, rw', -⟩ := rb
-  obtain ⟨q, q1, -⟩ := mapeq_mmap hO hE hs hk.1 hk.2 (hQ hk.1) (hQ hk.2) (fuel := fuel)
+  obtain ⟨q, q1, -⟩ := mapeq_mmap hO hEq hk.1 hk.2
     (A' := .IntegerType) (B' := .IntegerType) (A2' := .IntegerType) (B2' := .IntegerType)
     (fun a b hm => ⟨hxk a b hm, hxw a b hm⟩) (fun a b hm => ⟨hyk a b hm, hyw a b hm⟩)
     hxd hyd hzs hzst hws hwst rz rw' rd re
-  rw [h] at q1; cases q1
+  exact absurd h (ev_veq_stuck hO q1)
 
-include hO hE hs hQ in
+include hO hEq in
 mutual
 /-- Where the input's comparison of values of the kinds whose equality the lowering keeps gets
 stuck, so does the comparison of their lowerings. -/
 theorem eqK_stuck : ∀ (k : LK), eqLK E k = true → ∀ {fuel : Int} {a a' b b' : Value},
     Has T Cd k a → Has T Cd k b → VK K C k a a' CT → VK K C k b b' CT →
       O.value_eq Ps fuel a b = .Stuck → O.value_eq P fuel a' b' = .Stuck
-  | .int, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .prim .int) rfl ha hb ra rb h
-  | .bool, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .prim .bool) rfl ha hb ra rb h
-  | .real, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .prim .real) rfl ha hb ra rb h
+  | .int, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hO hEq (e := .prim .int) rfl ha hb ra rb h
+  | .bool, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hO hEq (e := .prim .bool) rfl ha hb ra rb h
+  | .real, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hO hEq (e := .prim .real) rfl ha hb ra rb h
   | .bv _ _, _, _, _, _, _, _, ha, hb, ra, rb, h =>
-    eqK_ek_stuck hQ (e := .prim (.bv _ _)) rfl ha hb ra rb h
-  | .wrap _, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .wrap _) rfl ha hb ra rb h
-  | .data s, hk, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .data s) hk ha hb ra rb h
-  | .mset e, hk, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hQ (e := .set e) hk ha hb ra rb h
+    eqK_ek_stuck hO hEq (e := .prim (.bv _ _)) rfl ha hb ra rb h
+  | .wrap _, _, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hO hEq (e := .wrap _) rfl ha hb ra rb h
+  | .data s, hk, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hO hEq (e := .data s) hk ha hb ra rb h
+  | .mset e, hk, _, _, _, _, _, ha, hb, ra, rb, h => eqK_ek_stuck hO hEq (e := .set e) hk ha hb ra rb h
   | .set e, hk, _, _, _, _, _, ha, hb, ra, rb, h => by
     have hsub : Sub (.set e) (EK.lk (.set e)) = true := by simp [Sub, EK.lk]
-    exact eqK_ek_stuck hQ (e := .set e) hk (has_sub hsub ha) (has_sub hsub hb) (vk_sub hsub ra)
+    exact eqK_ek_stuck hO hEq (e := .set e) hk (has_sub hsub ha) (has_sub hsub hb) (vk_sub hsub ra)
       (vk_sub hsub rb) h
   | .mmap kk w, hk, _, _, _, _, _, ha, hb, ra, rb, h =>
-    eqK_mmap_stuck hO hE hs hQ (by simpa [eqLK] using hk) ha hb ra rb h
+    eqK_mmap_stuck hO hEq (by simpa [eqLK] using hk) ha hb ra rb h
   | .map kk w, hk, _, _, _, _, _, ha, hb, ra, rb, h => by
     have hsub : Sub (.map kk w) (.mmap kk w) = true := by simp [Sub]
-    exact eqK_mmap_stuck hO hE hs hQ (by simpa [eqLK] using hk) (has_sub hsub ha) (has_sub hsub hb)
+    exact eqK_mmap_stuck hO hEq (by simpa [eqLK] using hk) (has_sub hsub ha) (has_sub hsub hb)
       (vk_sub hsub ra) (vk_sub hsub rb) h
   | .tuple ks, hk, _, a, a', b, b', ha, hb, ra, rb, h => by
     cases a <;> cases a' <;> simp only [VK] at ra
@@ -309,7 +303,7 @@ theorem eqKs_stuck : ∀ (ks : List LK), eqLKs E ks = true →
     simp only [] at h ⊢
     split at h
     · next b hb =>
-      rw [eqK_of hO hE hs hQ k hk.1 hv1 hw1 rv.1 rw.1 hb]
+      rw [eqK_of hO hEq k hk.1 hv1 hw1 rv.1 rw.1 hb]
       cases b
       · simp at h
       · simp only [dite_true] at h ⊢

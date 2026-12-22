@@ -111,7 +111,7 @@ theorem letEnv_off {z : Id} : ∀ {xs : List Id} {vs : List Value} {l : List Bin
 /-- The variables of distinct names that lets bind to the arguments of the kinds `ks`, which
 have values of these kinds that are lowered to the values that the lowered variables have. -/
 theorem envOk_vars {K : Id → List Ty → Option Id} {C : Codes} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {B : Int} {tys tys' : List TypeBinding} {CT : DCodes} :
+    {Cd : Vals} {B : Int} {tys tys' : List TypeBinding} {CT : DCodes} :
     ∀ {xs : List Id} {ks : List LK} {vs vs' : List Value} {l l' : List Binding},
       xs.Nodup → xs.length = ks.length → Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT →
       EnvOk G O P K C T Cd B (varsCtx xs ks) (.Env tys (letEnv xs vs l))
@@ -257,9 +257,17 @@ theorem entries_ok_list {env : Env} : ∀ {ps : List ExprPair} {acc xs : List Ma
       all_goals cases h
     all_goals cases h
 
+/-- A result that isn't stuck, with a value of `Q` where it has one: comparisons of values that have
+a result with enough fuel run so with any fuel. -/
+def Ran {α : Type} (r : Result α) (Q : α → Prop) : Prop :=
+  r = .OutOfFuel ∨ ∃ v, r = .Ok v ∧ Q v
+
+theorem Ran.ok {α : Type} {r : Result α} {Q : α → Prop} {v : α} (h : r = .Ok v) (hv : Q v) :
+    Ran r Q := .inr ⟨v, h, hv⟩
+
 theorem entries_stuck_list {env : Env} {D : Value → Prop}
     (hput : ∀ acc k v, (∀ a b, MapEntry.MapEntry a b ∈ acc → D a) → D k →
-      ∃ ys, map_put O P fuel acc k v = .Ok ys ∧ ∀ a b, MapEntry.MapEntry a b ∈ ys → D a) :
+      Ran (map_put O P fuel acc k v) fun ys => ∀ a b, MapEntry.MapEntry a b ∈ ys → D a) :
     ∀ {ps : List ExprPair} {acc : List MapEntry},
       (∀ x y, ExprPair.ExprPair x y ∈ ps → ∀ v, fevalA A G O P fuel env x = .Ok v → D v) →
       (∀ a b, MapEntry.MapEntry a b ∈ acc → D a) →
@@ -273,8 +281,9 @@ theorem entries_stuck_list {env : Env} {D : Value → Prop}
     · next a ha =>
       split at h
       · next b hb =>
-        obtain ⟨ys, hys, hD⟩ := hput acc a b hacc (hk x y (by simp) a ha)
-        rw [hys] at h
+        rcases hput acc a b hacc (hk x y (by simp) a ha) with hys | ⟨ys, hys, hD⟩ <;>
+          rw [hys] at h
+        · cases h
         simp only [
           entries_stuck_list hput (fun x' y' hm => hk x' y' (List.mem_cons_of_mem _ hm)) hD h]
       · next hb => simp only []
@@ -364,7 +373,7 @@ theorem list_snoc_stuck {env : Env} {e : Expr} : ∀ {es : List Expr} {vs : List
 
 theorem map_stuck_list {env : Env} {ps : List ExprPair} {d : Expr} {K V : Ty} {D : Value → Prop}
     (hput : ∀ acc k v, (∀ a b, MapEntry.MapEntry a b ∈ acc → D a) → D k →
-      ∃ ys, map_put O P fuel acc k v = .Ok ys ∧ ∀ a b, MapEntry.MapEntry a b ∈ ys → D a)
+      Ran (map_put O P fuel acc k v) fun ys => ∀ a b, MapEntry.MapEntry a b ∈ ys → D a)
     (hk : ∀ x y, ExprPair.ExprPair x y ∈ ps → ∀ v, fevalA A G O P fuel env x = .Ok v → D v)
     (h : fevalA A G O P fuel env (.FiniteMap ps d K V) = .Stuck) :
     feval_listA A G O P fuel env (pairArgs ps ++ [d]) = .Stuck := by
@@ -406,14 +415,15 @@ variable {A : Asm} {fuel : Int} {D : Value → Prop}
 
 theorem insert_all_D
     (hins : ∀ xs v, (∀ x ∈ xs, D x) → D v →
-      ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, D y) :
+      Ran (set_insert O P fuel xs v) fun ys => ∀ y ∈ ys, D y) :
     ∀ {vs xs : List Value}, (∀ x ∈ xs, D x) → (∀ v ∈ vs, D v) →
-      ∃ ys, set_insert_all O P fuel xs vs = .Ok ys ∧ ∀ y ∈ ys, D y
-  | [], xs, hx, _ => ⟨xs, by rw [set_insert_all], hx⟩
+      Ran (set_insert_all O P fuel xs vs) fun ys => ∀ y ∈ ys, D y
+  | [], xs, hx, _ => .ok (by rw [set_insert_all]) hx
   | v :: vs, xs, hx, hv => by
-    obtain ⟨ys, h1, h2⟩ := hins xs v hx (hv v List.mem_cons_self)
-    obtain ⟨zs, h3, h4⟩ := insert_all_D hins h2 (fun w hw => hv w (List.mem_cons_of_mem _ hw))
-    exact ⟨zs, by simp only [set_insert_all, h1, h3], h4⟩
+    rcases hins xs v hx (hv v List.mem_cons_self) with h1 | ⟨ys, h1, h2⟩
+    · exact .inl (by simp only [set_insert_all, h1])
+    · have h3 := insert_all_D hins h2 (fun w hw => hv w (List.mem_cons_of_mem _ hw))
+      simpa only [set_insert_all, h1] using h3
 
 theorem list_ok_mem {env : Env} : ∀ {es : List Expr} {vs : List Value},
     feval_listA A G O P fuel env es = .Ok vs → ∀ v ∈ vs, ∃ x ∈ es, fevalA A G O P fuel env x = .Ok v
@@ -479,7 +489,7 @@ theorem set_ok_list {env : Env} : ∀ {t : Expr} {es : List Expr} {w : Value},
 
 theorem set_ok_D
     (hins : ∀ xs v, (∀ x ∈ xs, D x) → D v →
-      ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, D y) {env : Env} :
+      Ran (set_insert O P fuel xs v) fun ys => ∀ y ∈ ys, D y) {env : Env} :
     ∀ {t : Expr} {es : List Expr} {w : Value}, setArgs t = some es →
       (∀ x ∈ es, ∀ v, fevalA A G O P fuel env x = .Ok v → D v) →
       fevalA A G O P fuel env t = .Ok w → ∃ B xs, w = .SetV B xs ∧ ∀ x ∈ xs, D x
@@ -489,12 +499,10 @@ theorem set_ok_D
     simp only [fevalA] at h
     split at h
     · next vs hvs =>
-      obtain ⟨ys, hys, hD⟩ := insert_all_D hins (xs := []) (vs := vs) (by simp)
+      rcases insert_all_D hins (xs := []) (vs := vs) (by simp)
         (fun v hv => by
           obtain ⟨x, hx, hxv⟩ := list_ok_mem hvs v hv
-          exact hd x hx v hxv)
-      rw [hys] at h
-      cases h
+          exact hd x hx v hxv) with hys | ⟨ys, hys, hD⟩ <;> rw [hys] at h <;> cases h
       exact ⟨_, _, rfl, hD⟩
     all_goals cases h
   | .SetAdd t a, es, w, hs, hd, h => by
@@ -508,9 +516,8 @@ theorem set_ok_D
         set_ok_D hins hs1 (fun x hx v hv => hd x (by simp [hx]) v hv) ht
       split at h
       · next va hva =>
-        obtain ⟨ys, hys, hD⟩ := hins xs va hxs (hd a (by simp) va hva)
-        simp only [set_elems, hys] at h
-        cases h
+        rcases hins xs va hxs (hd a (by simp) va hva) with hys | ⟨ys, hys, hD⟩ <;>
+          simp only [set_elems, hys] at h <;> cases h
         exact ⟨B, ys, rfl, hD⟩
       all_goals cases h
     all_goals cases h
@@ -518,7 +525,7 @@ theorem set_ok_D
 
 theorem set_stuck_list
     (hins : ∀ xs v, (∀ x ∈ xs, D x) → D v →
-      ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, D y) {env : Env} :
+      Ran (set_insert O P fuel xs v) fun ys => ∀ y ∈ ys, D y) {env : Env} :
     ∀ {t : Expr} {es : List Expr}, setArgs t = some es →
       (∀ x ∈ es, ∀ v, fevalA A G O P fuel env x = .Ok v → D v) →
       fevalA A G O P fuel env t = .Stuck → feval_listA A G O P fuel env es = .Stuck
@@ -528,12 +535,10 @@ theorem set_stuck_list
     simp only [fevalA] at h
     split at h
     · next vs hvs =>
-      obtain ⟨ys, hys, -⟩ := insert_all_D hins (xs := []) (vs := vs) (by simp)
+      rcases insert_all_D hins (xs := []) (vs := vs) (by simp)
         (fun v hv => by
           obtain ⟨x, hx, hxv⟩ := list_ok_mem hvs v hv
-          exact hd x hx v hxv)
-      rw [hys] at h
-      cases h
+          exact hd x hx v hxv) with hys | ⟨ys, hys, -⟩ <;> rw [hys] at h <;> cases h
     · next hst => exact hst
     · cases h
   | .SetAdd t a, es, hs, hd, h => by
@@ -549,9 +554,8 @@ theorem set_stuck_list
       obtain ⟨vs1, hvs1⟩ := set_ok_list hs1 ht
       split at h
       · next va hva =>
-        obtain ⟨ys, hys, -⟩ := hins xs va hxs (hd a (by simp) va hva)
-        simp only [set_elems, hys] at h
-        cases h
+        rcases hins xs va hxs (hd a (by simp) va hva) with hys | ⟨ys, hys, -⟩ <;>
+          simp only [set_elems, hys] at h <;> cases h
       · next hst => exact list_snoc_stuck hvs1 hst
       · cases h
     · next hst =>

@@ -13,7 +13,7 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Encoded (IsPrim)
 
-variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {K : Id → List Ty → Option Id} {C : Codes}
 
 theorem has_prim_of {k : LK} {v : Value} (h : Has T Cd k v)
@@ -28,7 +28,7 @@ theorem vr_inj_eq {E : Id → Bool} {D : Id → List Ty}
     (hK : ∀ c1 tps1 c2 tps2 c', K c1 tps1 = some c' → K c2 tps2 = some c' → c1 = c2)
     (hE : ∀ c s tps ks, T c tps = some (s, ks) → E s = true → ks.all (eqKind E) = true)
     (hD : ∀ c s tps ks, T c tps = some (s, ks) → D s = tps)
-    {k : LK} {v1 : Value} (h1 : Has T Cd k v1) :
+    (hr : C.Plain) {k : LK} {v1 : Value} (h1 : Has T Cd k v1) :
     eqKindT E k = true → ∀ {v2 v' : Value}, Has T Cd k v2 → VR K C v1 v' → VR K C v2 v' →
       v1 = v2 := by
   induction h1 with
@@ -58,16 +58,17 @@ theorem vr_inj_eq {E : Id → Bool} {D : Id → List Ty}
     have e1 := ih (eqKindT_of hk.1) h2a ra rb
     have e2 := ihr (by simpa [eqKindT] using hk.2) h2r (.tuple ras) (.tuple rbs)
     cases e1; cases e2; rfl
-  | @data s c tps ks vs hc h ih =>
+  | @data s c tps ks vs hc h _ ih =>
     intro hk v2 v' h2 r1 r2
     cases h2 with
-    | data hc2 h2 =>
+    | data hc2 h2 _ =>
     cases r1 with
     | prim hp => simp [IsPrim] at hp
     | adt hK1 hs1 =>
     cases r2 with
     | prim hp => simp [IsPrim] at hp
     | adt hK2 hs2 =>
+    rw [hr.1] at hs1 hs2
     obtain rfl := hK _ _ _ _ _ hK1 hK2
     obtain rfl := (hD _ _ _ _ hc).symm.trans (hD _ _ _ _ hc2)
     rw [hc] at hc2

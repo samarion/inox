@@ -159,7 +159,8 @@ theorem ref_clause (hG : TypingGraph G O Ps K C Tys) {f : Id} {env : Env} {k : L
     cases hh : O.holds Ps (env_bind env y v) p
     · simp only [Bool.and_false]
       refine (decide_eq_false fun ⟨w, hw⟩ => ?_).symm
-      obtain ⟨hwU, hwp⟩ := typed_unfold hO hTW (T := .RefinementType y U p) hw
+      obtain ⟨hw1, hwp⟩ := (has_type_ref hO hTW).mp hw.1
+      have hwU : LTyped O Ps K C env k U w v' := ⟨hw1, hw.2⟩
       have h1 := hp v hv
       rw [hp w hwU, hh] at h1
       simp only [Result.Ok.injEq, Value.BoolV.injEq] at h1
@@ -171,7 +172,7 @@ theorem ref_clause (hG : TypingGraph G O Ps K C Tys) {f : Id} {env : Env} {k : L
       decide_eq_false hU]
     simp only [Bool.false_eq_true, ↓reduceDIte]
     refine congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_false fun ⟨w, hw⟩ => hU ?_).symm
-    exact ⟨w, (typed_unfold hO hTW (T := .RefinementType y U p) hw).1⟩
+    exact ⟨w, ((has_type_ref hO hTW).mp hw.1).1, hw.2⟩
 
 open Classical in
 /-- The clause of the typing of a tuple type, the conjunction of the typings of the components at
@@ -187,7 +188,9 @@ theorem tuple_clause (hG : TypingGraph G O Ps K C Tys) {env : Env} {fs : List Id
   rw [feval_typing_calls hG hn hfs hlen hs]
   congr 2
   refine decide_eq_decide.mpr ⟨typingOf_tuple hO hTW, fun ⟨v, hv⟩ => ?_⟩
-  obtain ⟨vs, vs'', rfl, hv', hl⟩ := typed_unfold hO hTW (T := .TupleType Ts) hv
+  obtain ⟨vs, rfl, hs1⟩ := (has_type_tuple hO hTW).mp hv.1
+  obtain ⟨vs'', hv', hks⟩ := vk_tuple hv.2
+  have hl := lTypedL_of (O := O) hs1 hks
   simp only [LK.TupOf, Value.TupleV.injEq] at hv'
   subst hv'
   exact typingOfL_of_lTypedL (by simpa [LK.comps] using hl)

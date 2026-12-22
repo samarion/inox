@@ -244,7 +244,8 @@ variable {K : Id → List Ty → Option Id} {C : Codes} {F : Id → List Ty → 
 mutual
 /-- First-order values of a type related by `VR` have the same normal form exactly when the values of Logos
 have. -/
-theorem vr_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
+theorem vr_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hrp : C.Plain) :
     ∀ {T : Ty} {x a y b : Value}, VR K C x a → VR K C y b → TyV F T x → TyV F T y →
       (canonD x = canonD y ↔ canonD a = canonD b)
   | _, _, _, _, _, .prim hp, h2, _, fy => by
@@ -260,10 +261,11 @@ theorem vr_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = so
       obtain ⟨s, rfl, gx⟩ := tyV_adt fx
       obtain ⟨s', e, gy⟩ := tyV_adt fy
       cases e
+      rw [hrp.1] at hs hs'
       simp only [canonD, Value.ADTV.injEq, true_and]
       refine ⟨fun ⟨e, h⟩ => ?_, fun ⟨e, h⟩ => ?_⟩
-      · subst e; exact ⟨Option.some.inj (hc.symm.trans hc'), (vrs_canonDs hK hs hs' gx gy).mp h⟩
-      · subst e; obtain rfl := hK _ _ _ _ _ hc hc'; exact ⟨rfl, (vrs_canonDs hK hs hs' gx gy).mpr h⟩
+      · subst e; exact ⟨Option.some.inj (hc.symm.trans hc'), (vrs_canonDs hK hrp hs hs' gx gy).mp h⟩
+      · subst e; obtain rfl := hK _ _ _ _ _ hc hc'; exact ⟨rfl, (vrs_canonDs hK hrp hs hs' gx gy).mpr h⟩
     | tuple _ | set _ _ | map _ _ _ _ => simp [canonD]
     | code _ _ | prop _ _ _ _ => cases fy; simp_all [IsPrim]
   | _, _, _, _, _, .tuple hs, h2, fx, fy => by
@@ -273,7 +275,7 @@ theorem vr_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = so
       obtain ⟨Ts, rfl, gx⟩ := tyV_tuple fx
       obtain ⟨_, e, gy⟩ := tyV_tuple fy
       cases e
-      simpa only [canonD, Value.TupleV.injEq] using vrs_canonDs hK hs hs' gx gy
+      simpa only [canonD, Value.TupleV.injEq] using vrs_canonDs hK hrp hs hs' gx gy
     | adt _ _ | set _ _ | map _ _ _ _ => simp [canonD]
     | code _ _ | prop _ _ _ _ => cases fy; simp_all [IsPrim]
   | _, _, _, _, _, .code _ _, _, fx, _ => by cases fx; simp_all [IsPrim]
@@ -289,7 +291,8 @@ theorem vr_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = so
     | adt _ _ | tuple _ | set _ _ | map _ _ _ _ => simp [canonD]
     | code _ _ | prop _ _ _ _ => cases fy; simp_all [IsPrim]
 
-theorem vrs_canonDs (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
+theorem vrs_canonDs (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hrp : C.Plain) :
     ∀ {Ts : List Ty} {xs as ys bs : List Value}, VRs K C xs as → VRs K C ys bs →
       TyVs F Ts xs → TyVs F Ts ys → (canonDs xs = canonDs ys ↔ canonDs as = canonDs bs)
   | _, _, _, _, _, .nil, h2, _, _ => by cases h2 <;> simp [canonDs]
@@ -302,19 +305,20 @@ theorem vrs_canonDs (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = 
       cases fy with
       | cons g1 g2 =>
       simp only [canonDs, List.cons.injEq]
-      exact and_congr (vr_canonD hK h h' f1 g1) (vrs_canonDs hK hs hs' f2 g2)
+      exact and_congr (vr_canonD hK hrp h h' f1 g1) (vrs_canonDs hK hrp hs hs' f2 g2)
 end
 
 /-- First-order values of a type of a kind of elements have the same normal form exactly when the values that
 they are lowered to have. -/
-theorem ve_keepsD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (e : EK) (T : Ty) :
+theorem ve_keepsD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hrp : C.Plain) (e : EK) (T : Ty) :
     KeepsD fun a b => TyV F T a ∧ VE K C e a b := by
   induction e generalizing T with
   | prim p => rintro a a' b b' ⟨-, -, rfl⟩ ⟨-, -, rfl⟩; exact Iff.rfl
   | wrap c =>
     rintro a a' b b' ⟨-, i, _, rfl, rfl⟩ ⟨-, j, _, rfl, rfl⟩
     simp [canonD, canonDs]
-  | data s => rintro a a' b b' ⟨fa, ha⟩ ⟨fb, hb⟩; exact vr_canonD hK ha hb fa fb
+  | data s => rintro a a' b b' ⟨fa, ha⟩ ⟨fb, hb⟩; exact vr_canonD hK hrp ha hb fa fb
   | set e ih =>
     rintro a a' b b' ⟨fa, ha⟩ ⟨fb, hb⟩
     cases a <;> cases a' <;> simp only [VE] at ha
@@ -335,7 +339,8 @@ theorem tyV_clsVal {U W : Ty} {d v : Value} {es : List MapEntry} (hd : TyV F W d
     exact (h a b (mem_keyCls.mp (List.mem_of_mem_head? hc)).1).2
 
 /-- A map has the normal form of the entries that it is lowered to. -/
-theorem canonD_keyStableD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT : DCodes}
+theorem canonD_keyStableD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hrp : C.Plain) {CT : DCodes}
     {k w : EK} {A B A' B' : Ty} {xs ys xs' : List MapEntry} {d d' : Value} (hsub : ys ⊆ xs)
     (hs : KeyStableD (EntUp K C CT w) d ys xs) (he : VEntries K C k w ys xs') (hd : VE K C w d d')
     {T : Ty} (hf : TyV F T (.MapV A B xs d)) :
@@ -358,7 +363,7 @@ theorem canonD_keyStableD (hK : ∀ c tps d tps' c', K c tps = some c' → K d t
         · exact ⟨b', by simpa [keyCls, entryKey, entryVal, h, clsVal] using h2⟩
         · exact ⟨r, by simpa [keyCls, entryKey, h] using hr⟩
   obtain ⟨r, hr⟩ := hr
-  exact (ve_keepsD hK w W _ r _ r ⟨tyV_clsVal fd fe, (hs v).1.1 r hr⟩
+  exact (ve_keepsD hK hrp w W _ r _ r ⟨tyV_clsVal fd fe, (hs v).1.1 r hr⟩
     ⟨tyV_clsVal fd fun a b hm => fe a b (hsub hm), hr⟩).mpr rfl
 
 theorem bif_left {c : Bool} {p q : Prop} (h : bif c then p else p ∧ q) : p := by
@@ -373,17 +378,18 @@ mutual
 /-- First-order values of a type of a kind have the same normal form exactly when the values that they are
 lowered to have: values that are lowered to one value, up to the order of the elements of sets and
 of the entries of maps, are equal for the semantics, and equal values are lowered to equal ones. -/
-theorem vk_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT CT' : DCodes} :
+theorem vk_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hrp : C.Plain) {CT CT' : DCodes} :
     ∀ {k : LK} {T : Ty} {x a y b : Value}, k.noFn = true → VK K C k x a CT → VK K C k y b CT' →
       TyV F T x → TyV F T y → (canonD x = canonD y ↔ canonD a = canonD b)
   | .int, _, _, _, _, _, _, h1, h2, fx, fy | .prim, _, _, _, _, _, _, h1, h2, fx, fy
   | .any, _, _, _, _, _, _, h1, h2, fx, fy | .bool, _, _, _, _, _, _, h1, h2, fx, fy
   | .bv _ _, _, _, _, _, _, _, h1, h2, fx, fy | .real, _, _, _, _, _, _, h1, h2, fx, fy
   | .str, _, _, _, _, _, _, h1, h2, fx, fy => by
-    simp only [VK] at h1 h2; exact vr_canonD hK h1 h2 fx fy
+    simp only [VK] at h1 h2; exact vr_canonD hK hrp h1 h2 fx fy
   | .data _, _, _, _, _, _, _, h1, h2, fx, fy | .code _, _, _, _, _, _, _, h1, h2, fx, fy => by
     simp only [VK] at h1 h2
-    exact vr_canonD hK (bif_left h1) (bif_left h2) fx fy
+    exact vr_canonD hK hrp (bif_left h1) (bif_left h2) fx fy
   | .wrap c, _, _, _, _, _, _, h1, h2, _, _ => by
     simp only [VK] at h1 h2
     obtain ⟨i, _, rfl, rfl⟩ := h1
@@ -423,7 +429,7 @@ theorem vk_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = so
     obtain ⟨_, e, gy⟩ := tyV_tuple fy
     cases e
     simpa only [canonD, Value.TupleV.injEq] using
-      vks_canonDs hK (by simpa only [LK.noFn] using hk) h1 h2 gx gy
+      vks_canonDs hK hrp (by simpa only [LK.noFn] using hk) h1 h2 gx gy
   | .tupd c ks, T, x, a, y, b, hk, h1, h2, fx, fy => by
     cases x <;> cases a <;> simp only [VK] at h1
     cases y <;> cases b <;> simp only [VK] at h2
@@ -433,21 +439,21 @@ theorem vk_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = so
     obtain ⟨_, e, gy⟩ := tyV_tuple fy
     cases e
     simpa only [canonD, Value.TupleV.injEq, Value.ADTV.injEq, true_and] using
-      vks_canonDs hK (by simpa only [LK.noFn] using hk) h1 h2 gx gy
+      vks_canonDs hK hrp (by simpa only [LK.noFn] using hk) h1 h2 gx gy
   | .set e, T, x, a, y, b, _, h1, h2, fx, fy => by
     cases x <;> cases a <;> simp only [VK] at h1
     cases y <;> cases b <;> simp only [VK] at h2
     obtain ⟨U, rfl, gx⟩ := tyV_set fx
     obtain ⟨_, e', gy⟩ := tyV_set fy
     cases e'
-    exact set_keepsD (ve_keepsD hK e U) (pm_and (pw_pm h1) gx) (pm_and (pw_pm h2) gy)
+    exact set_keepsD (ve_keepsD hK hrp e U) (pm_and (pw_pm h1) gx) (pm_and (pw_pm h2) gy)
   | .mset e, T, x, a, y, b, _, h1, h2, fx, fy => by
     cases x <;> cases a <;> simp only [VK] at h1
     cases y <;> cases b <;> simp only [VK] at h2
     obtain ⟨U, rfl, gx⟩ := tyV_set fx
     obtain ⟨_, e', gy⟩ := tyV_set fy
     cases e'
-    exact set_keepsD (ve_keepsD hK e U) (pm_and h1 gx) (pm_and h2 gy)
+    exact set_keepsD (ve_keepsD hK hrp e U) (pm_and h1 gx) (pm_and h2 gy)
   | .map k w, T, x, a, y, b, _, h1, h2, fx, fy => by
     cases x <;> cases a <;> simp only [VK] at h1
     cases y <;> cases b <;> simp only [VK] at h2
@@ -456,7 +462,7 @@ theorem vk_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = so
     cases e'
     replace h1 := bif_left h1
     replace h2 := bif_left h2
-    exact map_keepsD (ve_keepsD hK k U) (ve_keepsD hK w W) (pwe_and h1.1 fe) ⟨fd, h1.2⟩
+    exact map_keepsD (ve_keepsD hK hrp k U) (ve_keepsD hK hrp w W) (pwe_and h1.1 fe) ⟨fd, h1.2⟩
       (pwe_and h2.1 fe') ⟨fd', h2.2⟩
   | .mmap k w, T, x, a, y, b, _, h1, h2, fx, fy => by
     cases x <;> cases a <;> simp only [VK] at h1
@@ -466,14 +472,16 @@ theorem vk_canonD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = so
     cases e'
     obtain ⟨hd, xr, hsx, hkx, hex, -⟩ := h1
     obtain ⟨hd', yr, hsy, hky, hey, -⟩ := h2
-    rw [canonD_keyStableD (A' := .UnitType) (B' := .UnitType) hK hsx hkx hex hd fx,
-      canonD_keyStableD (A' := .UnitType) (B' := .UnitType) hK hsy hky hey hd' fy]
-    exact map_keepsD (ve_keepsD hK k U) (ve_keepsD hK w W)
+    rw [hrp.2] at hkx hky
+    rw [canonD_keyStableD (A' := .UnitType) (B' := .UnitType) hK hrp hsx hkx hex hd fx,
+      canonD_keyStableD (A' := .UnitType) (B' := .UnitType) hK hrp hsy hky hey hd' fy]
+    exact map_keepsD (ve_keepsD hK hrp k U) (ve_keepsD hK hrp w W)
       (pwe_and hex fun a b hm => fe a b (hsx hm)) ⟨fd, hd⟩
       (pwe_and hey fun a b hm => fe' a b (hsy hm)) ⟨fd', hd'⟩
 
 /-- `vk_canonD` position by position. -/
-theorem vks_canonDs (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT CT' : DCodes} :
+theorem vks_canonDs (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hrp : C.Plain) {CT CT' : DCodes} :
     ∀ {ks : List LK} {Ts : List Ty} {xs as ys bs : List Value}, LK.noFns ks = true →
       VKs K C ks xs as CT → VKs K C ks ys bs CT' → TyVs F Ts xs → TyVs F Ts ys →
       (canonDs xs = canonDs ys ↔ canonDs as = canonDs bs)
@@ -490,7 +498,7 @@ theorem vks_canonDs (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = 
     | cons f1 f2 =>
     cases fy with
     | cons g1 g2 =>
-    exact and_congr (vk_canonD hK hk.1 h1.1 h2.1 f1 g1) (vks_canonDs hK hk.2 h1.2 h2.2 f2 g2)
+    exact and_congr (vk_canonD hK hrp hk.1 h1.1 h2.1 f1 g1) (vks_canonDs hK hrp hk.2 h1.2 h2.2 f2 g2)
 end
 
 end Low

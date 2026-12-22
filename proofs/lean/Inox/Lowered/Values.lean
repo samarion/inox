@@ -114,7 +114,7 @@ theorem nth_vrs {K : Id → List Ty → Option Id} : ∀ {vs vs' : List Value} {
 /-- The component of index `i` of a tuple of components of the kinds `ks` is of the kind at
 that index, and relates to that of the tuple it is lowered to. -/
 theorem nth_vks {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} : ∀ {ks : List LK} {vs vs' : List Value} {i : Int} {k : LK}
+    {Cd : Vals} : ∀ {ks : List LK} {vs vs' : List Value} {i : Int} {k : LK}
     {v : Value}, Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT → nthK ks i = some k →
       nth vs i = .Ok v → Has T Cd k v ∧ ∃ v', nth vs' i = .Ok v' ∧ VK K C k v v' CT
   | [], _, _, _, _, _, _, _, hk, _ => by simp [nthK] at hk

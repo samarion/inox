@@ -666,8 +666,16 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
             let es' ← argsAt (lower S lc n Γ) es ks
             pure (.FunctionInvocation g [] es', k)
           else none
-        | none => none
-    | .ADT c tps es => match S.ctorAt c tps with
+        | none => match es with
+          | [a] => (S.instsOf Γ a f).findSome? fun s => match S.reads f s with
+            | some (f', k) => un1 (lower S lc n Γ a) (.data s) (fun a' => .ADTSelector a' f') k
+            | none => none
+          | _ => none
+    | .ADT c tps es => match S.absAt c tps with
+      | some (g, s, k) => if S.isPartial && (S.invs c).isSome then none else match es with
+        | [a] => un1 (lower S lc n Γ a) k (fun a' => .FunctionInvocation g [] [a']) (.data s)
+        | _ => none
+      | none => match S.ctorAt c tps with
       | some c' => if S.isPartial && (S.invs c).isSome then none else
         let asAny := (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map
           fun es' => (Expr.ADT c' [] es', LK.any)
@@ -688,7 +696,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | none => match S.ctors1 c with
         | some c' => un1 (lower S lc n Γ a) .any (fun a' => .IsConstructor a' c') .prim
         | none => none
-    | .ADTSelector a f =>
+    | .ADTSelector a f => if S.quotf f then none else
       match (S.instsOf Γ a f).findSome? fun s => match S.fields s f, S.fieldKinds s f with
         | some f', some kf =>
           if kf.plain then un1 (lower S lc n Γ a) (.data s) (fun a' => .ADTSelector a' f') kf

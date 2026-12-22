@@ -14,7 +14,7 @@ can't get stuck, so the input doesn't get stuck on them where the lowered expres
 doesn't evaluate them, wouldn't. -/
 
 theorem total_ok {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program} {K : Id → List Ty → Option Id}
-    {C : Codes} {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {B : Int}
+    {C : Codes} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {B : Int}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} (hΓ : EnvOk G' O' P' K C T Cd B Γ env env')
     {a : Expr} {k : LK} (h : TotalK Γ a k) (fuel : Int) :
     ∃ v, fevalA A G O P fuel env a = .Ok v ∧ Has T Cd k v := by
@@ -77,7 +77,7 @@ theorem total_ok {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program} {K : 
 /-- An operand that can't get stuck doesn't. -/
 theorem total_not_stuck {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program}
     {K : Id → List Ty → Option Id} {C : Codes} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} {B : Int} {Γ : Id → Option (Expr × LK)} {env env' : Env}
+    {Cd : Vals} {B : Int} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hΓ : EnvOk G' O' P' K C T Cd B Γ env env') {a : Expr} {k : LK} (h : TotalK Γ a k)
     (fuel : Int) : fevalA A G O P fuel env a ≠ .Stuck := by
   obtain ⟨v, hv, -⟩ := total_ok (A := A) (G := G) (O := O) (P := P) hΓ h fuel

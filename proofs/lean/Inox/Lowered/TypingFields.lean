@@ -51,7 +51,7 @@ its fields whose refinements mention no variable holds of the lowering of the fi
 theorem typingOf_field {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
     {K : Id → List Ty → Option Id} {C : Codes} {s : Id} {v' : Value}
-    (h : TypingOf O (.Program fs cs ss is fe ft) K C (.Env [] []) .any (.ADTType s []) v') :
+    (hR : C.RepTyped O (.Program fs cs ss is fe ft)) (h : TypingOf O (.Program fs cs ss is fe ft) K C (.Env [] []) .any (.ADTType s []) v') :
     ∃ c tps c' tps' vs' c0 fields, v' = .ADTV c' tps' vs' ∧ K c tps = some c' ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields) ∧
       ∀ (j : Nat) (x : Id) (U : Ty) (w' : Value) (n : Nat), fields[j]? = some (.Param x U) →
@@ -59,7 +59,7 @@ theorem typingOf_field {fs : List FunDef} {cs : List Constructor} {ss : List ADT
         TypingOf O (.Program fs cs ss is fe ft) K C (.Env [] []) .any U w' := by
   obtain ⟨v, hv⟩ := h
   obtain ⟨c, tps, vs, c', tps', vs', c0, fields, s0, tparams, inv, eq, rfl, rfl, hK, hc, -, -,
-    hps, -⟩ := typed_unfold hO hTW (T := .ADTType s []) hv
+    hps, -⟩ := typed_unfold hO hTW hR (T := .ADTType s []) hv
   refine ⟨c, tps, c', tps', vs', c0, fields, rfl, hK, hc, fun j x U w' n hj hw' hcl => ?_⟩
   obtain ⟨w, k, vj, vj', -, hvj', hk, hU⟩ := lTypedPs_get fields hps hj
   rw [hvj'] at hw'

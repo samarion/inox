@@ -27,7 +27,7 @@ open Inox.Semantics
 
 variable {Gs : Graph}
 
-variable {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Id → Value → Prop}
+variable {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Vals}
 
 /-- Binding a parameter of the input to a value of its kind, and the parameter of the query to
 what it is lowered to, keeps the variables of `Γ` related. -/
@@ -71,7 +71,7 @@ theorem envOk_bind {K : Id → List Ty → Option Id} {T : Id → List Ty → Op
 /-- The values of each type of the parameters `ps` are of the kind at its position in `ks`, in
 any environment. -/
 def KindsOk (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes)
-    (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) :
+    (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) :
     List LK → List Param → Prop
   | [], [] => True
   | k :: ks, .Param _ t :: ps =>

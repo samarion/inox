@@ -516,7 +516,7 @@ lowerings of its fields. -/
 theorem vk_adt {K : Id → List Ty → Option Id} {C : Codes} {k : LK} {c : Id} {tps : List Ty}
     {vs : List Value} {v' : Value} (h : VK K C k (.ADTV c tps vs) v') :
     ∃ c' tps' vs', v' = .ADTV c' tps' vs' ∧ K c tps = some c' ∧
-      VKs K C (List.replicate vs.length .any) vs vs' := by
+      VKs K C (List.replicate (C.rep c tps vs).length .any) (C.rep c tps vs) vs' := by
   cases k with
   | tuple _ | tupd _ _ => cases v' <;> simp [VK] at h
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h
@@ -704,8 +704,9 @@ def Unfold (O : Oracle) (P : Program) (K : Id → List Ty → Option Id) (C : Co
         lookup_sort ss s = .Ok (.Sort s0 tparams inv eq) ∧
         tps = erase_all (O.resolve_all (env_types env) args) ∧
         LTypedPs O P K C (Env.Env (bind_types tparams args (env_types env)) [])
-          (List.replicate vs.length .any) fields vs vs' ∧
-        ∀ f, inv = some f → O.invariant_holds P f args (env_types env) v = true
+          (List.replicate (C.rep c tps vs).length .any) fields (C.rep c tps vs) vs' ∧
+        (∀ f, inv = some f → O.invariant_holds P f args (env_types env) v = true) ∧
+        ParamsTyped O P (Env.Env (bind_types tparams args (env_types env)) []) vs fields
   | .TypeParameter x, v, v' =>
     match lookup_type (env_types env) x with
     | some (.TypeBinding _ u uenv) => LTyped O P K C (Env.Env uenv []) k u v v'
@@ -729,11 +730,22 @@ def Unfold (O : Oracle) (P : Program) (K : Id → List Ty → Option Id) (C : Co
     admitted O P (O.resolve (env_types env) (.PiType ps' B)) v = true
   | T, v, v' => O.has_type P env v T = true ∧ VK K C k v v'
 
+/-- The representatives that the lowering chooses have the types of the values of quotients that they
+represent. -/
+def Codes.RepTyped (O : Oracle) (P : Program) (C : Codes) : Prop :=
+  ∀ env T c tps vs, O.has_type P env (.ADTV c tps vs) T = true →
+    O.has_type P env (.ADTV c tps (C.rep c tps vs)) T = true
+
+theorem Codes.Plain.repTyped {O : Oracle} {P : Program} {C : Codes} (h : C.Plain) :
+    C.RepTyped O P := fun _ _ _ _ _ ht => by rw [h.1]; exact ht
+
 section Unfold
 include hO hTW
 
-/-- The typing of a lowered value unfolds one step, for every type. -/
-theorem typed_unfold {P : Program} {K : Id → List Ty → Option Id} {C : Codes} {env : Env} {k : LK} :
+/-- The typing of a lowered value unfolds one step, for every type, where the representative that
+the lowering chooses of a class has the types of the class. -/
+theorem typed_unfold {P : Program} {K : Id → List Ty → Option Id} {C : Codes} (hR : C.RepTyped O P)
+    {env : Env} {k : LK} :
     ∀ {T : Ty} {v v' : Value}, LTyped O P K C env k T v v' → Unfold O P K C env k T v v'
   | .RefinementType x U p, v, v', ⟨h, hk⟩ => by
     obtain ⟨h1, h2⟩ := (has_type_ref hO hTW).mp h
@@ -765,8 +777,13 @@ theorem typed_unfold {P : Program} {K : Id → List Ty → Option Id} {C : Codes
     obtain ⟨c, tps, vs, c0, fields, s0, tparams, inv, eq, rfl, hc, hs, htps, hp, hinv⟩ :=
       (has_type_adt hO hTW).mp h
     obtain ⟨c', tps', vs', rfl, hK, hks⟩ := vk_adt hk
+    obtain ⟨_, _, _, _, _, _, _, _, _, e, hc2, hs2, -, hp2, -⟩ :=
+      (has_type_adt hO hTW).mp (hR _ _ _ _ _ h)
+    cases e
+    cases hc.symm.trans hc2
+    cases hs.symm.trans hs2
     exact ⟨c, tps, vs, c', tps', vs', c0, fields, s0, tparams, inv, eq, rfl, rfl, hK, hc, hs,
-      htps, lTypedPs_of hp hks, hinv⟩
+      htps, lTypedPs_of hp2 hks, hinv, hp⟩
   | .TypeParameter x, v, v', ⟨h, hk⟩ => by
     simp only [Unfold]
     split
@@ -786,10 +803,10 @@ theorem typed_unfold {P : Program} {K : Id → List Ty → Option Id} {C : Codes
 
 /-- The typing clause of `T` at the kind `k` unfolds one step, for every type: the lowered value
 `v'` that it holds of is the lowering of a value whose typing unfolds. -/
-theorem typingOf_unfold {P : Program} {K : Id → List Ty → Option Id} {C : Codes} {env : Env} {k : LK}
-    {T : Ty} {v' : Value} (h : TypingOf O P K C env k T v') :
+theorem typingOf_unfold {P : Program} {K : Id → List Ty → Option Id} {C : Codes}
+    (hR : C.RepTyped O P) {env : Env} {k : LK} {T : Ty} {v' : Value} (h : TypingOf O P K C env k T v') :
     ∃ v, Unfold O P K C env k T v v' :=
-  let ⟨v, hv⟩ := h; ⟨v, typed_unfold hO hTW hv⟩
+  let ⟨v, hv⟩ := h; ⟨v, typed_unfold hO hTW hR hv⟩
 
 end Unfold
 
@@ -877,9 +894,9 @@ theorem typed_fold {P : Program} {K : Id → List Ty → Option Id} {C : Codes} 
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     intro h
     obtain ⟨c, tps, vs, c', tps', vs', c0, fields, s0, tparams, inv, eq, rfl, rfl, -, hc, hs,
-      htps, hp, hinv⟩ := h
+      htps, -, hinv, hp⟩ := h
     exact ⟨(has_type_adt hO hTW).mpr ⟨c, tps, vs, c0, fields, s0, tparams, inv, eq, rfl, hc, hs,
-      htps, paramsTyped_of_lTypedPs hp, hinv⟩, hk⟩
+      htps, hp, hinv⟩, hk⟩
   | .TypeParameter x, v, v', hk, h => by
     simp only [Unfold] at h
     split at h
@@ -898,10 +915,10 @@ theorem typed_fold {P : Program} {K : Id → List Ty → Option Id} {C : Codes} 
 
 /-- The typing of a lowered value unfolds one step and folds back: it is exactly its unfolding,
 at the values that it is the lowering of. -/
-theorem typed_iff_unfold {P : Program} {K : Id → List Ty → Option Id} {C : Codes} {env : Env} {k : LK}
-    {T : Ty} {v v' : Value} :
+theorem typed_iff_unfold {P : Program} {K : Id → List Ty → Option Id} {C : Codes}
+    (hR : C.RepTyped O P) {env : Env} {k : LK} {T : Ty} {v v' : Value} :
     LTyped O P K C env k T v v' ↔ VK K C k v v' ∧ Unfold O P K C env k T v v' :=
-  ⟨fun h => ⟨h.2, typed_unfold hO hTW h⟩, fun ⟨hk, h⟩ => typed_fold hO hTW hk h⟩
+  ⟨fun h => ⟨h.2, typed_unfold hO hTW hR h⟩, fun ⟨hk, h⟩ => typed_fold hO hTW hk h⟩
 
 end Fold
 

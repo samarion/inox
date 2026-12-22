@@ -1,0 +1,311 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Lowered.Representatives
+import Inox.Quotient.Chosen
+
+/-!
+# The representatives that the lowering of quotients chooses
+
+A value of a quotient is lowered as the least member of its class (`Inox.Quotient.least`), whose
+fields are `chosenRep`. Where the equivalences of the quotients of the input are equivalences on the
+representations of their values, and hold of representations that are equal, these are representatives
+as the lowering needs them (`repsOk_chosen`), so it keeps the comparisons of values
+(`keepsEq_reps`).
+-/
+
+namespace Inox.Lowered
+
+open Inox.Semantics
+open Inox.Encoded (IsPrim)
+open Inox.Quotient (Ev Veq Shape HasS Laws ctorSort least least_spec choice_least hasS_adt_unique
+  Lows LowQ)
+
+/-- The datatypes of `E`, whose equality is kept, as sorts of `Ps`: the constructors of the instance
+`s` are of the sort `σ s`, and a quotient has one constructor, of one field, and an equivalence of
+its own. -/
+structure QuotKinds (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (E : Id → Bool)
+    (D : Id → List Ty) (σ : Id → Id) : Prop where
+  eqOk : EqOk T E D
+  sort : ∀ {c s : Id} {tps : List Ty} {ks : List LK}, T c tps = some (s, ks) →
+    ctorSort Ps c = some (σ s)
+  one : ∀ {c f s : Id} {tps : List Ty} {ks : List LK}, sort_equality Ps c = some f →
+    T c tps = some (s, ks) → ks.length = 1
+  inj : ∀ {c d f : Id}, sort_equality Ps c = some f → sort_equality Ps d = some f → c = d
+
+/-- The shape of the values of a kind whose equality is kept. -/
+def shapeK (σ : Id → Id) (D : Id → List Ty) : LK → Shape
+  | .int => .base .int
+  | .bool => .base .bool
+  | .real => .base .real
+  | .str => .base .str
+  | .bv s w => .base (.bv s w)
+  | .data s => .adt (σ s) (D s)
+  | _ => .base .none
+
+/-- The values of the datatypes whose equality is kept are those of the shapes of their sorts, for
+the fields `F` of the constructors and the representations `Rep` of the quotients: the chosen members
+of the classes are chosen among these, and the lowering reads values of the kinds. -/
+def KindsOk (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
+    (E : Id → Bool) (D : Id → List Ty) (σ : Id → Id) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) : Prop :=
+  ∀ s v, E s = true → (Has T Cd (.data s) v ↔ HasS O Ps F Rep (.adt (σ s) (D s)) v)
+
+section
+variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+  {E : Id → Bool} {D : Id → List Ty} {σ : Id → Id}
+  {F : Id → List Ty → Option (List Shape)}
+  {Rep : Id → List Ty → Value → Prop}
+
+/-- A value of a kind whose equality is kept has the shape of the kind. -/
+theorem KindsOk.hasS (hS : KindsOk O Ps T Cd E D σ F Rep) {k : LK} {v : Value}
+    (hk : eqKind E k = true) (h : Has T Cd k v) : HasS O Ps F Rep (shapeK σ D k) v := by
+  cases h with
+  | data hc h hd => exact (hS _ _ hk).1 (.data hc h hd)
+  | int | bool | real | str | bv => exact .base rfl
+  | _ => simp [eqKind] at hk
+
+theorem has_tuple_length : ∀ {vs : List Value} {ks : List LK},
+    Has T Cd (.tuple ks) (.TupleV vs) → vs.length = ks.length
+  | _, _, .tupleNil => rfl
+  | _, _, .tupleCons _ h => by simp [has_tuple_length h]
+
+variable (O Ps F Rep) in
+/-- The fields that the lowering reads of a construction: of a value of a quotient, those of the least
+member of its class. -/
+noncomputable def chosenRep (c : Id) (tps : List Ty) (vs : List Value) : List Value :=
+  if sort_equality Ps c = none then vs else
+    match least O Ps F Rep (.ADTV c tps vs) with
+    | .ADTV _ _ ws => ws
+    | _ => vs
+
+theorem chosenRep_own {c : Id} (h : sort_equality Ps c = none) (tps : List Ty) (vs : List Value) :
+    chosenRep O Ps F Rep c tps vs = vs := by rw [chosenRep, ite_eq_left h]
+
+/-- The chosen member of the class of a value of a quotient is a construction of a representation of
+the kind of the quotient, which isn't larger. -/
+theorem chosen_spec (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : KindsOk O Ps T Cd E D σ F Rep)
+    (hL : Laws O Ps Rep)
+    {c s f : Id} {tps : List Ty} {vs : List Value} (hs : E s = true)
+    (hf : sort_equality Ps c = some f) (h : Has T Cd (.data s) (.ADTV c tps vs)) :
+    ∃ y, least O Ps F Rep (.ADTV c tps vs) = .ADTV c tps [y] ∧
+      chosenRep O Ps F Rep c tps vs = [y] ∧ Has T Cd (.data s) (.ADTV c tps [y]) ∧
+        sizeOf (Value.ADTV c tps [y]) ≤ sizeOf (Value.ADTV c tps vs) := by
+  have h0 : HasS O Ps F Rep (.adt (σ s) (D s)) (.ADTV c tps vs) := (hS _ _ hs).1 h
+  have hc : ∃ ks, T c tps = some (s, ks) := by cases h with | data hc _ _ => exact ⟨_, hc⟩
+  obtain ⟨ks, hc⟩ := hc
+  obtain ⟨s', tps', h1, h2, h3, h4⟩ := least_spec hO hL h0
+  obtain ⟨rfl, rfl⟩ := hasS_adt_unique h0 h1
+  have hle := h4 _ h0 (Inox.Quotient.veq_refl hO hL h0)
+  have hl := (hS _ _ hs).2 h2
+  have hdef : chosenRep O Ps F Rep c tps vs =
+      match least O Ps F Rep (.ADTV c tps vs) with
+      | .ADTV _ _ ws => ws
+      | _ => vs := by rw [chosenRep, ite_eq_right (by simp [hf])]
+  generalize least O Ps F Rep (.ADTV c tps vs) = l at h2 hle hl hdef ⊢
+  have hD := (hQ.eqOk _ _ _ _ hc hs).2
+  have heq := hQ.sort hc
+  cases h2 with
+  | adt k1 k2 =>
+    have := (Inox.Quotient.sort_equality_same k1 heq).trans hf
+    rw [k2] at this; cases this
+  | @quot _ d g _ y k1 k2 k3 =>
+    have hg : g = f := by
+      have := (Inox.Quotient.sort_equality_same k1 heq).trans hf
+      rw [k2] at this; cases this; rfl
+    subst hg
+    cases hQ.inj k2 hf
+    rw [hD] at hl hle ⊢
+    exact ⟨y, rfl, hdef, hl, hle⟩
+
+/-- The representatives of the values of a kind whose equality is kept end: those of the values of
+quotients in a chosen member have smaller chosen members. -/
+theorem chosen_ends (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
+    (hS : KindsOk O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) : ∀ (N : Nat),
+      (∀ {k : LK} {v : Value}, sizeOf v < N → eqKind E k = true → Has T Cd k v →
+        ∃ w, RepV (chosenRep O Ps F Rep) v w) ∧
+      ∀ {ks : List LK} {vs : List Value}, (∀ v ∈ vs, sizeOf v < N) → ks.all (eqKind E) = true →
+        Has T Cd (.tuple ks) (.TupleV vs) → ∃ ws, RepVs (chosenRep O Ps F Rep) vs ws := by
+  have hlist : ∀ N : Nat, (∀ {k : LK} {v : Value}, sizeOf v < N → eqKind E k = true → Has T Cd k v →
+        ∃ w, RepV (chosenRep O Ps F Rep) v w) →
+      ∀ {vs : List Value} {ks : List LK}, (∀ v ∈ vs, sizeOf v < N) → ks.all (eqKind E) = true →
+        Has T Cd (.tuple ks) (.TupleV vs) → ∃ ws, RepVs (chosenRep O Ps F Rep) vs ws := by
+    intro N h1 vs
+    induction vs with
+    | nil => exact fun _ _ _ => ⟨_, .nil⟩
+    | cons v vs ih =>
+      intro ks hn hk h
+      cases h with
+      | tupleCons ha hr =>
+        simp only [List.all_cons, Bool.and_eq_true] at hk
+        obtain ⟨w, hw⟩ := h1 (hn v (.head _)) hk.1 ha
+        obtain ⟨ws, hws⟩ := ih (fun x hx => hn x (.tail _ hx)) hk.2 hr
+        exact ⟨_, .cons hw hws⟩
+  intro N
+  suffices h : ∀ {k : LK} {v : Value}, sizeOf v < N → eqKind E k = true → Has T Cd k v →
+      ∃ w, RepV (chosenRep O Ps F Rep) v w from ⟨h, hlist N h⟩
+  induction N with
+  | zero => exact fun h => absurd h (Nat.not_lt_zero _)
+  | succ N ih =>
+    intro k v hn hk h
+    have hH := h
+    cases h with
+    | @data s c tps ks vs hc h hd =>
+      have hks := (hQ.eqOk _ _ _ _ hc hk).1
+      cases he : sort_equality Ps c with
+      | none =>
+        obtain ⟨ws, hws⟩ := hlist N ih (fun v hv => Nat.lt_of_lt_of_le
+          (Inox.Quotient.size_adt (c := c) (tps := tps) hv) (Nat.le_of_lt_succ hn)) hks h
+        exact ⟨_, .adt (by rw [chosenRep_own he]; exact hws)⟩
+      | some f =>
+        obtain ⟨y, -, h2, h3, h4⟩ := chosen_spec hO hQ hS hL hk he hH
+        cases h3 with
+        | data hc' h' _ =>
+        rw [hc] at hc'; cases hc'
+        obtain ⟨ws, hws⟩ := hlist N ih (vs := [y]) (fun v hv => Nat.lt_of_lt_of_le
+          (Inox.Quotient.size_adt (c := c) (tps := tps) hv)
+          (Nat.le_trans h4 (Nat.le_of_lt_succ hn))) hks h'
+        exact ⟨_, .adt (by rw [h2]; exact hws)⟩
+    | int | bool | real | str | bv => exact ⟨_, .leaf rfl⟩
+    | _ => simp [eqKind] at hk
+
+open Classical in
+variable (O Ps F Rep) in
+/-- The shape of the representations of a quotient. -/
+noncomputable def repShape (f : Id) (tps : List Ty) : Option Shape :=
+  if h : ∃ S, ∀ x, Rep f tps x → HasS O Ps F Rep S x then some h.choose else none
+
+theorem repShape_spec {f : Id} {tps : List Ty} {S : Shape} {x : Value}
+    (h : repShape O Ps F Rep f tps = some S) (hx : Rep f tps x) :
+    HasS O Ps F Rep S x := by
+  unfold repShape at h
+  split at h
+  · next h0 => cases h; exact h0.choose_spec x hx
+  · cases h
+
+theorem repShape_some (hQ : QuotKinds Ps T E D σ) (hS : KindsOk O Ps T Cd E D σ F Rep)
+    {c s f : Id} {tps : List Ty} {ks : List LK} (hf : sort_equality Ps c = some f)
+    (hc : T c tps = some (s, ks)) (hs : E s = true) :
+    ∃ S, repShape O Ps F Rep f tps = some S := by
+  have h0 : ∃ S, ∀ x, Rep f tps x → HasS O Ps F Rep S x := by
+    obtain ⟨k, rfl⟩ := List.length_eq_one_iff.mp (hQ.one hf hc)
+    obtain ⟨hk, hD⟩ := hQ.eqOk _ _ _ _ hc hs
+    refine ⟨shapeK σ D k, fun y hy => ?_⟩
+    have h := (hS s (.ADTV c tps [y]) hs).2 (by rw [hD]; exact .quot (hQ.sort hc) hf hy)
+    cases h with
+    | data hc' h _ =>
+    rw [hc] at hc'; cases hc'
+    cases h with
+    | tupleCons h _ => exact hS.hasS (by simpa using hk) h
+  exact ⟨_, by rw [repShape, dite_eq_left h0]⟩
+
+/-- The lowering of the values of a shape by their representatives, with the names of the
+constructors. -/
+abbrev LowsK (O : Oracle) (Ps : Program) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) : Value → Value → Prop :=
+  Lows Ps some (LowQ Ps some (least O Ps F Rep) (repShape O Ps F Rep) fun _ _ => False)
+
+mutual
+/-- A value with its representatives is its lowering to the least members of the classes. -/
+theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
+    (hS : KindsOk O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) :
+    ∀ {v w : Value} {k : LK}, RepV (chosenRep O Ps F Rep) v w → eqKind E k = true →
+      Has T Cd k v → LowsK O Ps F Rep v w
+  | _, _, _, .leaf hl, hk, h => by
+    cases h with
+    | data _ _ _ => simp [isLeaf] at hl
+    | int | bool | real | str | bv => exact .base rfl
+    | _ => simp [eqKind] at hk
+  | _, _, _, .tuple _, hk, h => by
+    cases h with
+    | _ => simp [eqKind] at *
+  | _, _, _, .adt (c := c) (tps := tps) hs, hk, h => by
+    have hH := h
+    cases h with
+    | @data s _ _ ks vs hc h hd =>
+      have hks := (hQ.eqOk _ _ _ _ hc hk).1
+      cases he : sort_equality Ps c with
+      | none =>
+        obtain ⟨ps, h1, h2, h3⟩ := lows_of_repVs hO hQ hS hL hs hks (by rw [chosenRep_own he]; exact h)
+        rw [chosenRep_own he] at h1
+        subst h1 h2
+        exact .adt he rfl h3
+      | some f =>
+        obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp ((has_tuple_length h).trans (hQ.one he hc))
+        obtain ⟨y, e1, e2, e3, -⟩ := chosen_spec hO hQ hS hL hk he hH
+        obtain ⟨S, hr⟩ := repShape_some hQ hS he hc hk
+        have h3 := e3
+        cases h3 with
+        | data hc' h' _ =>
+        rw [hc] at hc'; cases hc'
+        obtain ⟨ps, h1, h2, h3⟩ := lows_of_repVs hO hQ hS hL hs hks (by rw [e2]; exact h')
+        rw [e2] at h1
+        match ps, h1 with
+        | [p], h1 =>
+        simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at h1
+        subst h1 h2
+        exact .quot he (.shape e1 rfl he hr (h3 p (.head _)))
+    | _ => simp [eqKind] at *
+theorem lows_of_repVs (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
+    (hS : KindsOk O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) :
+    ∀ {vs ws : List Value} {ks : List LK}, RepVs (chosenRep O Ps F Rep) vs ws →
+      ks.all (eqKind E) = true → Has T Cd (.tuple ks) (.TupleV vs) →
+        ∃ ps : List (Value × Value), ps.map (·.1) = vs ∧ ws = ps.map (·.2) ∧
+          ∀ p ∈ ps, LowsK O Ps F Rep p.1 p.2
+  | _, _, _, .nil, _, _ => ⟨[], rfl, rfl, fun _ h => by cases h⟩
+  | _, _, _, .cons (v := v) (w := w) hv hs, hk, h => by
+    cases h with
+    | tupleCons ha hr =>
+      simp only [List.all_cons, Bool.and_eq_true] at hk
+      obtain ⟨ps, rfl, rfl, h3⟩ := lows_of_repVs hO hQ hS hL hs hk.2 hr
+      refine ⟨(v, w) :: ps, rfl, rfl, fun p hp => ?_⟩
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact lows_of_repV hO hQ hS hL hv hk.1 ha
+      · exact h3 p hp
+end
+
+/-- The least members of the classes are representatives as the lowering needs them, where the
+equivalences of the input are equivalences of the representations (`hL`), and hold of equal ones
+(`hcongr`). -/
+theorem repsOk_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
+    (hS : KindsOk O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep)
+    (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x →
+      Rep f tps y → Veq O Ps x y true →
+        ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true))
+    (hne : ∀ c, sort_equality P c = none) :
+    RepsOk O Ps T Cd E (chosenRep O Ps F Rep) := by
+  have hhas : ∀ {c s : Id} {tps : List Ty} {ks : List LK} {vs : List Value},
+      T c tps = some (s, ks) → E s = true → Has T Cd (.data s) (.ADTV c tps vs) →
+        Has T Cd (.tuple ks) (.TupleV (chosenRep O Ps F Rep c tps vs)) := by
+    intro c s tps ks vs hc hs h
+    cases he : sort_equality Ps c with
+    | none =>
+      rw [chosenRep_own he]
+      cases h with | data hc' h _ => rw [hc] at hc'; cases hc'; exact h
+    | some f =>
+      obtain ⟨y, -, e2, e3, -⟩ := chosen_spec hO hQ hS hL hs he h
+      rw [e2]
+      cases e3 with | data hc' h _ => rw [hc] at hc'; cases hc'; exact h
+  have hex : ∀ {s : Id} {v : Value}, E s = true → Has T Cd (.data s) v →
+      ∃ w, RepV (chosenRep O Ps F Rep) v w := fun hs h =>
+    (chosen_ends hO hQ hS hL _).1 (Nat.lt_succ_self _) (k := .data _) hs h
+  refine ⟨hhas, hex, ?_⟩
+  intro s a b x y hs ha hb hx hy
+  have hkeep := Inox.Quotient.keepsEq_lowQ' (K := some) (P := P) (J := fun _ _ => False)
+    (RS := repShape O Ps F Rep) hO hne (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hL
+    (choice_least hO hL) (fun f tps S x h hx => repShape_spec h hx) hcongr
+    (fun _ _ _ _ _ _ _ h => h.elim) (fun _ _ _ _ _ _ _ _ _ _ _ _ h => h.elim)
+  obtain ⟨q, h1, h2⟩ := Inox.Quotient.lows_veq hO.toSoundRest hne
+    (fun c d c' h1 h2 => by cases h1; cases h2; rfl) hkeep
+    (hS.hasS (k := .data s) hs ha) (hS.hasS (k := .data s) hs hb)
+    (lows_of_repV hO hQ hS hL hx (k := .data s) hs ha) (lows_of_repV hO hQ hS hL hy (k := .data s) hs hb)
+  have hw : ∀ {v w : Value}, Has T Cd (.data s) v → RepV (chosenRep O Ps F Rep) v w →
+      Has T ⟨Cd.code, fun _ => True⟩ (.data s) w := fun hv h =>
+    has_repV hQ.eqOk (fun _ _ _ _ _ => hhas) h hs hv
+  obtain ⟨N, hN⟩ := h2
+  have h3 : O.value_eq P N x y = .Ok q := hN N (Int.le_refl _)
+  rw [ek_veq_canonD (e := .data s) hO hQ.eqOk (fun _ _ => hne) hs (hw ha hx) (hw hb hy)] at h3
+  cases h3
+  exact h1
+
+end
+
+end Inox.Lowered

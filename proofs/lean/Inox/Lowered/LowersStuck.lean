@@ -22,7 +22,7 @@ inlined call or a beta-reduced application that its body doesn't read (`Lowers.i
 `Lowers.inlineAt`, `Lowers.beta`, `Lowers.betaInl`), arithmetic on a function value, which is
 lowered to its code, a number (`Lowers.plus`), and the sum `a + 0` of a value `a` that isn't a
 number (`Lowers.plusZeroId`). -/
-theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Id → Value → Prop} (x : Id)
+theorem not_lowers_stuck {A : Asm} {C : Codes} {Cd : Vals} (x : Id)
     (hS : S.isPartial = false) :
     ¬ ∀ (n : Nat) {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
       Lowers (S.at Θ) Γ e e' k →
@@ -80,21 +80,21 @@ theorem peelK_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int
     fevalA A G O P fuel env e = .Stuck := peel_stuck h
 
 theorem has_isPrim_opK {S : LSig} {Θ : List (Id × Ty)} (hSP : S.isPartial = true)
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {v : Value}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {v : Value}
     (h : Has T Cd (opK (S.at Θ)) v) : IsPrim v = true := by
   have he : opK (S.at Θ) = .prim := by simp [opK, LSig.at, hSP]
   rw [he] at h; cases h; assumption
 
-theorem has_isPrim_int {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem has_isPrim_int {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {v : Value} (h : Has T Cd .int v) : IsPrim v = true := by cases h; rfl
 
-theorem has_isPrim_prim {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem has_isPrim_prim {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {v : Value} (h : Has T Cd .prim v) : IsPrim v = true := by cases h; assumption
 
-theorem has_isPrim_real {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem has_isPrim_real {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {v : Value} (h : Has T Cd .real v) : IsPrim v = true := by cases h; rfl
 
-theorem has_isPrim_bool {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem has_isPrim_bool {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {v : Value} (h : Has T Cd .bool v) : IsPrim v = true := by cases h; rfl
 
 theorem peel_bin (o : BvBin) (a b : Expr) : peel (o.e a b) = o.e a b := by cases o <;> rfl
@@ -195,7 +195,7 @@ theorem bin_signed_stuck {o : BvBin} {w x w' y : Int}
 theorem un_bvv (o : BvUn) (s : Bool) (w x : Int) : o.f (.BVV s w x) ≠ .Stuck := by
   cases o <;> simp [BvUn.f, bvNotV, arith_neg, bv_cast]
 
-theorem has_isPrim_bv {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem has_isPrim_bv {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {s : Bool} {w : Int} {v : Value} (h : Has T Cd (.bv s w) v) : IsPrim v = true := by
   cases h; rfl
 
@@ -256,7 +256,7 @@ theorem nth_vrs_stuck {K : Id → List Ty → Option Id} {C : Codes} :
     · next hi => simp [hi] at h
     · next hi => simp only [hi, dite_false] at h; exact nth_vrs_stuck hs h
 
-theorem nth_has_ok {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
+theorem nth_has_ok {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     ∀ {ks : List LK} {vs : List Value} {i : Int} {k : LK},
       Has T Cd (.tuple ks) (.TupleV vs) → nthK ks i = some k → nth vs i ≠ .Stuck
   | [], _, _, _, _, hk => by simp [nthK] at hk
@@ -285,15 +285,15 @@ theorem nth_vks_stuck {K : Id → List Ty → Option Id} {C : Codes} :
 theorem peelK_sub {k k' : LK} (_ : Sub k k' = true) (e : Expr) : peelK k' e = peelK k e := rfl
 
 theorem kprim {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} (v v' : Value) (hh : Has T Cd .prim v) (r : VK K C .prim v v') :
+    {Cd : Vals} (v v' : Value) (hh : Has T Cd .prim v) (r : VK K C .prim v v') :
     v' = v := vr_prim r (by cases hh; assumption)
 
 theorem kint {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} (v v' : Value) (hh : Has T Cd .int v) (r : VK K C .int v v') :
+    {Cd : Vals} (v v' : Value) (hh : Has T Cd .int v) (r : VK K C .int v v') :
     v' = v := vr_prim r (by cases hh; rfl)
 
 theorem kreal {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} (v v' : Value) (hh : Has T Cd .real v) (r : VK K C .real v v') :
+    {Cd : Vals} (v v' : Value) (hh : Has T Cd .real v) (r : VK K C .real v v') :
     v' = v := vr_prim r (by cases hh; rfl)
 
 theorem signed_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
@@ -593,7 +593,7 @@ theorem pids_length : ∀ ps : List Param, (param_ids ps).length = ps.length
   | [] => rfl
   | .Param _ _ :: ps => by simp [param_ids, pids_length ps]
 
-theorem envOk_beta {A : Asm} {C : Codes} {Cd : Id → Value → Prop} {Bf : Int}
+theorem envOk_beta {A : Asm} {C : Codes} {Cd : Vals} {Bf : Int}
     {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {es : List Expr}
     {tys : List TypeBinding} {vars : List Binding} {env' : Env} {fuel : Int} {vs : List Value}
     {bs : List Binding}
@@ -633,7 +633,7 @@ theorem envOk_beta {A : Asm} {C : Codes} {Cd : Id → Value → Prop} {Bf : Int}
       exact h1
     · cases hp
 
-theorem envOk_betaInl {A : Asm} {C : Codes} {Cd : Id → Value → Prop} {Bf : Int}
+theorem envOk_betaInl {A : Asm} {C : Codes} {Cd : Vals} {Bf : Int}
     {Γ : Id → Option (Expr × LK)} {ps : List Param} {es : List Expr}
     {tys : List TypeBinding} {env env' : Env} {fuel : Int} {vs : List Value}
     {bs : List Binding}
@@ -664,142 +664,154 @@ theorem envOk_betaInl {A : Asm} {C : Codes} {Cd : Id → Value → Prop} {Bf : I
 /-! ### Operations on sets and maps that don't get stuck
 
 The operations on the elements of sets and the entries of maps compare values with `value_eq`
-only. Where it has an answer for the values compared (`D`), they have one too: they don't get
-stuck, so a set or map operation of the input gets stuck only where an operand does. -/
+only. Where it doesn't get stuck on the values compared (`D`), they don't either, so a set or map operation of the input gets stuck only where an operand does. -/
 
 section SetOk
 
 theorem so_contains {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
-    {xs : List Value} {v : Value} (hx : ∀ x ∈ xs, D x) (hv : D v) :
-    ∃ b, O.set_contains P fuel xs v = .Ok b :=
-  ⟨_, contains_ok hO (fun x hm => hD (hx x hm) hv)⟩
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
+    {v : Value} (hv : D v) : ∀ {xs : List Value}, (∀ x ∈ xs, D x) →
+    Ran (O.set_contains P fuel xs v) fun _ => True
+  | [], _ => .ok (by rw [hO.set_contains]) trivial
+  | x :: xs, hx => by
+    rw [hO.set_contains]
+    rcases hD (hx x (.head _)) hv with hb | ⟨b, hb, -⟩
+    · exact .inl (by simp only [hb])
+    · cases b
+      · simp only [hb, Bool.false_eq_true, dite_false]
+        exact so_contains hO hD hv fun y hy => hx y (.tail _ hy)
+      · exact .ok (by simp only [hb]; rfl) trivial
 
 theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
     {xs : List Value} {v : Value} (hx : ∀ x ∈ xs, D x) (hv : D v) :
-    ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, D y := by
+    Ran (set_insert O P fuel xs v) fun ys => ∀ y ∈ ys, D y := by
   have hc : ∀ y ∈ v :: xs, D y := fun y hy => by
     rcases List.mem_cons.mp hy with rfl | hy
     · exact hv
     · exact hx y hy
   unfold set_insert
   split
-  · exact ⟨_, rfl, hc⟩
-  · obtain ⟨b, hb⟩ := so_contains hO hD hx hv
-    rw [hb]
+  · exact .ok rfl hc
+  · rcases so_contains hO hD hv hx with hb | ⟨b, hb, -⟩ <;> rw [hb]
+    · exact .inl rfl
     simp only []
     split
-    · exact ⟨_, rfl, hx⟩
-    · exact ⟨_, rfl, hc⟩
+    · exact .ok rfl hx
+    · exact .ok rfl hc
 
 theorem so_insert_all {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r) :
-    ∀ {vs xs : List Value}, (∀ x ∈ xs, D x) → (∀ v ∈ vs, D v) →
-      ∃ ys, set_insert_all O P fuel xs vs = .Ok ys
-  | [], xs, _, _ => ⟨xs, by simp only [set_insert_all]⟩
-  | v :: vs, xs, hx, hv => by
-    obtain ⟨ys, h1, h2⟩ := so_insert hO hD hx (hv v (.head _))
-    simp only [set_insert_all, h1]
-    exact so_insert_all hO hD h2 (fun w hw => hv w (.tail _ hw))
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
+    {vs xs : List Value} (hx : ∀ x ∈ xs, D x) (hv : ∀ v ∈ vs, D v) :
+    Ran (set_insert_all O P fuel xs vs) fun ys => ∀ y ∈ ys, D y :=
+  insert_all_D (fun _ _ => so_insert hO hD) hx hv
 
 theorem so_filter {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
     {ys : List Value} {keep : Bool} (hy : ∀ y ∈ ys, D y) :
-    ∀ {xs : List Value}, (∀ x ∈ xs, D x) → ∃ zs, set_filter O P fuel xs ys keep = .Ok zs
-  | [], _ => ⟨[], by simp only [set_filter]⟩
+    ∀ {xs : List Value}, (∀ x ∈ xs, D x) → Ran (set_filter O P fuel xs ys keep) fun _ => True
+  | [], _ => .ok (by simp only [set_filter]; rfl) trivial
   | x :: xs, hx => by
-    obtain ⟨b, hb⟩ := so_contains hO hD hy (hx x (.head _))
-    obtain ⟨zs, hz⟩ := so_filter hO hD (keep := keep) hy (xs := xs) (fun w hw => hx w (.tail _ hw))
+    rcases so_contains hO hD (hx x (.head _)) hy with hb | ⟨b, hb, -⟩
+    · exact .inl (by simp only [set_filter, hb])
+    rcases so_filter hO hD (keep := keep) hy (xs := xs) (fun w hw => hx w (.tail _ hw)) with
+      hz | ⟨zs, hz, -⟩
+    · exact .inl (by simp only [set_filter, hb, hz])
     by_cases hk : b = keep
-    · exact ⟨x :: zs, by simp only [set_filter, hb, hz, hk, dite_true]⟩
-    · exact ⟨zs, by simp only [set_filter, hb, hz, hk, dite_false]⟩
+    · exact .ok (by simp only [set_filter, hb, hz, hk, dite_true]; rfl) trivial
+    · exact .ok (by simp only [set_filter, hb, hz, hk, dite_false]; rfl) trivial
 
 theorem so_map_get {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
     {k d : Value} (hk : D k) :
     ∀ {xs : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ xs → D a) →
-      ∃ r, O.map_get P fuel xs k d = .Ok r
-  | [], _ => ⟨d, by rw [hO.map_get]⟩
+      Ran (O.map_get P fuel xs k d) fun _ => True
+  | [], _ => .ok (by rw [hO.map_get]) trivial
   | .MapEntry x y :: xs, hx => by
-    obtain ⟨b, hb⟩ := hD (hx x y (.head _)) hk
     rw [hO.map_get]
-    simp only [hb]
+    rcases hD (hx x y (.head _)) hk with hb | ⟨b, hb, -⟩ <;> simp only [hb]
+    · exact .inl rfl
     split
-    · exact ⟨_, rfl⟩
+    · exact .ok rfl trivial
     · exact so_map_get hO hD hk (fun a c hm => hx a c (.tail _ hm))
 
 theorem so_map_remove {O : Oracle} {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
     {k : Value} (hk : D k) :
     ∀ {xs : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ xs → D a) →
-      ∃ ys, map_remove O P fuel xs k = .Ok ys ∧ ∀ a b, MapEntry.MapEntry a b ∈ ys → D a
-  | [], _ => ⟨[], by simp only [map_remove], by simp⟩
+      Ran (map_remove O P fuel xs k) fun ys => ∀ a b, MapEntry.MapEntry a b ∈ ys → D a
+  | [], _ => .ok (by simp only [map_remove]; rfl) (by simp)
   | .MapEntry x y :: xs, hx => by
-    obtain ⟨b, hb⟩ := hD (hx x y (.head _)) hk
-    obtain ⟨ys, h1, h2⟩ := so_map_remove hD hk (xs := xs) (fun a c hm => hx a c (.tail _ hm))
     rw [map_remove]
-    simp only [hb, h1]
+    rcases hD (hx x y (.head _)) hk with hb | ⟨b, hb, -⟩ <;> simp only [hb]
+    · exact .inl rfl
     split
-    · exact ⟨_, rfl, fun a c hm => hx a c (.tail _ hm)⟩
-    · refine ⟨_, rfl, fun a c hm => ?_⟩
-      rcases List.mem_cons.mp hm with h | h
-      · cases h; exact hx _ _ (.head _)
-      · exact h2 a c h
+    · exact .ok rfl fun a c hm => hx a c (.tail _ hm)
+    rcases so_map_remove hD hk (xs := xs) (fun a c hm => hx a c (.tail _ hm)) with h1 | ⟨ys, h1, h2⟩ <;>
+      simp only [h1]
+    · exact .inl rfl
+    refine .ok rfl fun a c hm => ?_
+    rcases List.mem_cons.mp hm with h | h
+    · cases h; exact hx _ _ (.head _)
+    · exact h2 a c h
 
 theorem so_map_put {O : Oracle} {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
     {k v : Value} (hk : D k) {xs : List MapEntry} (hx : ∀ a b, MapEntry.MapEntry a b ∈ xs → D a) :
-    ∃ ys, map_put O P fuel xs k v = .Ok ys ∧ ∀ a b, MapEntry.MapEntry a b ∈ ys → D a := by
-  obtain ⟨ys, h1, h2⟩ := so_map_remove hD hk hx
-  refine ⟨.MapEntry k v :: ys, by simp only [map_put, h1], fun a c hm => ?_⟩
+    Ran (map_put O P fuel xs k v) fun ys => ∀ a b, MapEntry.MapEntry a b ∈ ys → D a := by
+  rcases so_map_remove hD hk hx with h1 | ⟨ys, h1, h2⟩
+  · exact .inl (by simp only [map_put, h1])
+  refine .ok (by simp only [map_put, h1]; rfl) fun a c hm => ?_
   rcases List.mem_cons.mp hm with h | h
   · cases h; exact hk
   · exact h2 a c h
 
 theorem so_map_without {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
     {ks : List Value} (hks : ∀ k ∈ ks, D k) :
     ∀ {xs : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ xs → D a) →
-      ∃ ys, map_without O P fuel xs ks = .Ok ys ∧ ∀ a b, MapEntry.MapEntry a b ∈ ys → D a
-  | [], _ => ⟨[], by simp only [map_without], by simp⟩
+      Ran (map_without O P fuel xs ks) fun ys => ∀ a b, MapEntry.MapEntry a b ∈ ys → D a
+  | [], _ => .ok (by simp only [map_without]; rfl) (by simp)
   | .MapEntry x y :: xs, hx => by
-    obtain ⟨b, hb⟩ := so_contains hO hD hks (hx x y (.head _))
-    obtain ⟨ys, h1, h2⟩ := so_map_without hO hD hks (xs := xs) (fun a c hm => hx a c (.tail _ hm))
     rw [map_without]
-    simp only [hb, h1]
+    rcases so_contains hO hD (hx x y (.head _)) hks with hb | ⟨b, hb, -⟩ <;> simp only [hb]
+    · exact .inl rfl
+    rcases so_map_without hO hD hks (xs := xs) (fun a c hm => hx a c (.tail _ hm)) with
+      h1 | ⟨ys, h1, h2⟩ <;> simp only [h1]
+    · exact .inl rfl
     split
-    · exact ⟨_, rfl, h2⟩
-    · refine ⟨_, rfl, fun a c hm => ?_⟩
-      rcases List.mem_cons.mp hm with h | h
-      · cases h; exact hx _ _ (.head _)
-      · exact h2 a c h
+    · exact .ok rfl h2
+    refine .ok rfl fun a c hm => ?_
+    rcases List.mem_cons.mp hm with h | h
+    · cases h; exact hx _ _ (.head _)
+    · exact h2 a c h
 
 theorem so_map_take {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
     {xs : List MapEntry} {d : Value} (hx : ∀ a b, MapEntry.MapEntry a b ∈ xs → D a) :
     ∀ {ks : List Value} {acc : List MapEntry}, (∀ k ∈ ks, D k) →
-      (∀ a b, MapEntry.MapEntry a b ∈ acc → D a) → ∃ zs, map_take O P fuel acc ks xs d = .Ok zs
-  | [], acc, _, _ => ⟨acc, by simp only [map_take]⟩
+      (∀ a b, MapEntry.MapEntry a b ∈ acc → D a) → Ran (map_take O P fuel acc ks xs d) fun _ => True
+  | [], acc, _, _ => .ok (by simp only [map_take]; rfl) trivial
   | k :: ks, acc, hks, hacc => by
-    obtain ⟨r, hr⟩ := so_map_get hO hD (d := d) (hks k (.head _)) hx
-    obtain ⟨ys, h1, h2⟩ := so_map_put hD (v := r) (hks k (.head _)) hacc
     rw [map_take]
-    simp only [hr, h1]
+    rcases so_map_get hO hD (d := d) (hks k (.head _)) hx with hr | ⟨r, hr, -⟩ <;> simp only [hr]
+    · exact .inl rfl
+    rcases so_map_put hD (v := r) (hks k (.head _)) hacc with h1 | ⟨ys, h1, h2⟩ <;> simp only [h1]
+    · exact .inl rfl
     exact so_map_take hO hD hx (fun w hw => hks w (.tail _ hw)) h2
 
 theorem so_subset {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
     {ys : List Value} (hy : ∀ y ∈ ys, D y) :
-    ∀ {xs : List Value}, (∀ x ∈ xs, D x) → ∃ b, O.subset P fuel xs ys = .Ok b
-  | [], _ => ⟨true, by rw [hO.subset]⟩
+    ∀ {xs : List Value}, (∀ x ∈ xs, D x) → Ran (O.subset P fuel xs ys) fun _ => True
+  | [], _ => .ok (by rw [hO.subset]) trivial
   | x :: xs, hx => by
-    obtain ⟨b, hb⟩ := so_contains hO hD hy (hx x (.head _))
     rw [hO.subset]
-    simp only [hb]
+    rcases so_contains hO hD (hx x (.head _)) hy with hb | ⟨b, hb, -⟩ <;> simp only [hb]
+    · exact .inl rfl
     split
     · exact so_subset hO hD hy (fun w hw => hx w (.tail _ hw))
-    · exact ⟨_, rfl⟩
+    · exact .ok rfl trivial
 
 theorem pw_dom {R : Value → Value → Prop} :
     ∀ {xs xs' : List Value}, Pw R xs xs' → ∀ x ∈ xs, ∃ x', R x x'
@@ -895,7 +907,7 @@ theorem pm_dom {R : Value → Value → Prop} {xs xs' : List Value} (h : Pm R xs
     ∀ x ∈ xs, ∃ x', R x x' :=
   fun x hx => let ⟨x', _, r⟩ := h.1 x hx; ⟨x', r⟩
 
-theorem has_setV {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {e : EK}
+theorem has_setV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {e : EK}
     {w : Value} (h : Has T Cd (.set e) w ∨ Has T Cd (.mset e) w) : ∃ B xs, w = .SetV B xs := by
   rcases h with h | h <;> cases h <;> exact ⟨_, _, rfl⟩
 
@@ -904,7 +916,7 @@ the signature lowers under partial functions, and the graphs of the lowered appl
 the codes of the uninterpreted functions get stuck where the applications and the uninterpreted
 calls of the input do. -/
 def PartialOk (Gs : Graph) (G : Graph) (O : Oracle) (Ps _P : Program) (S : LSig) (C : Codes)
-    (Cd : Id → Value → Prop) (CT : DCodes := DCodes.all) : Prop :=
+    (Cd : Vals) (CT : DCodes := DCodes.all) : Prop :=
   partialFns Ps = true → S.isPartial = true ∧
     (∀ g ks k, S.apps g = some (ks, k) → ∀ w w', Cd g w → VR S.ctors C w w' →
       (∀ ps b env, w = .ClosureV ps b env → ∃ j B, w' = .IntV j ∧ codesAt CT g C j = some B ∧ B w) →
@@ -924,9 +936,37 @@ def PartialOk (Gs : Graph) (G : Graph) (O : Oracle) (Ps _P : Program) (S : LSig)
 
 /-- Where the input has no partial functions, nothing is needed. -/
 theorem partialOk_total {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
-    {Cd : Id → Value → Prop} {CT : DCodes} (h : partialFns Ps = false) :
+    {Cd : Vals} {CT : DCodes} (h : partialFns Ps = false) :
     PartialOk Gs G O Ps P S C Cd CT :=
   fun hp => by rw [h] at hp; cases hp
+
+/-- A comparison that has a result with enough fuel doesn't get stuck with any. -/
+theorem ran_of_ev {O : Oracle} (hO : O.Sound) {P : Program} {a b : Value} {n : Int} {r : Bool}
+    (h : Inox.Quotient.Ev (fun n => O.value_eq P n a b) r) : Ran (O.value_eq P n a b) fun _ => True := by
+  have hs := ev_veq_stuck hO (n := n) h
+  cases hr : O.value_eq P n a b with
+  | Ok v => exact .ok rfl trivial
+  | Stuck => exact absurd hr hs
+  | OutOfFuel => exact .inl rfl
+
+/-- The selection of a field that the constructor doesn't have gets stuck in what its values are
+lowered to. -/
+theorem select_other_stuck {S : LSig} {C : Codes} {F : Id → Option Id} :
+    ∀ {fs fs' : List Param} {vs vs' : List Value},
+    FieldsOk F (fieldNames fs) (fieldNames fs') → VRs S.ctors C vs vs' → ∀ {sel sel' : Id},
+      (∀ g, F g = some sel' → g = sel) → sel ∉ fieldNames fs → select_field fs' vs' sel' = .Stuck
+  | [], [], _, _, _, _, _, _, _, _ => by simp [select_field]
+  | .Param f _ :: fs, .Param f' _ :: fs', v :: vs, v' :: vs', hf, .cons _ hvs, sel, sel', hs, h => by
+    simp only [fieldNames, FieldsOk] at hf
+    obtain ⟨hff, hr⟩ := hf
+    have hne : f' ≠ sel' := fun e => h (hs _ (e ▸ hff) ▸ .head _)
+    simp only [select_field, hne, dite_false]
+    exact select_other_stuck hr hvs hs fun hm => h (.tail _ hm)
+  | .Param _ _ :: _, .Param _ _ :: _, [], [], _, _, _, _, _, _ => by simp [select_field]
+  | .Param _ _ :: _, .Param _ _ :: _, [], _ :: _, _, hv, _, _, _, _ => by cases hv
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, [], _, hv, _, _, _, _ => by cases hv
+  | [], .Param _ _ :: _, _, _, hf, _, _, _, _, _ => by simp [fieldNames, FieldsOk] at hf
+  | .Param _ _ :: _, [], _, _, hf, _, _, _, _, _ => by simp [fieldNames, FieldsOk] at hf
 
 set_option maxHeartbeats 1000000 in
 /-- A lowered expression gets stuck where the expression does, with enough fuel, under partial
@@ -935,7 +975,7 @@ too. The graphs of the lowered applications get stuck where the applications tha
 do. -/
 theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
-    (hSrc : SrcGraph Gs G O Ps S C Cd CT)
+    (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
@@ -1010,11 +1050,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
     hAle hA hAs
   have hDom : ∀ {e : EK}, e.ok S.eqSorts = true → ∀ {fuel : Int} {a b : Value},
       (∃ a', VH S.kinds Cd S.ctors C e a a') → (∃ b', VH S.kinds Cd S.ctors C e b b') →
-        ∃ r, O.value_eq Ps fuel a b = .Ok r :=
-    by
-      intro e hok fuel a b ⟨_, ra⟩ ⟨_, rb⟩
-      obtain ⟨r, e1, _⟩ := vh_eq hO hC.ctorInj hC.eqOk hC.eqSrc hC.noEq hok (fuel := fuel) ra rb
-      exact ⟨r, e1⟩
+        Ran (O.value_eq Ps fuel a b) fun _ => True := by
+    intro e hok fuel a b ⟨_, ra⟩ ⟨_, rb⟩
+    exact ran_of_ev hO (hSrc.keeps.cmp hok ra.1 rb.1)
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
@@ -1068,8 +1106,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hr =>
-          have h' := eqK_stuck hO hC.eqOk hC.eqSrc
-            (fun h => vh_eq hO hC.ctorInj hC.eqOk hC.eqSrc hC.noEq h) (.mmap kk w)
+          have h' := eqK_stuck hO hSrc.keeps (.mmap kk w)
             (by simp only [eqLK, Bool.and_eq_true]; exact ⟨hk, hw⟩) hka hkb ra rb hr
           exact ⟨max fuel (max Ne1 Ne2), fun f hf => by
             simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega),
@@ -1096,8 +1133,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hr =>
-          have h' := eqK_stuck hO hC.eqOk hC.eqSrc
-            (fun h => vh_eq hO hC.ctorInj hC.eqOk hC.eqSrc hC.noEq h) k hk hka hkb ra rb hr
+          have h' := eqK_stuck hO hSrc.keeps k hk hka hkb ra rb hr
           exact ⟨max fuel (max Ne1 Ne2), fun f hf => by
             simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega),
               Inox.Bridge.value_eq_fuel hO hC.noEq f fuel, h']⟩
@@ -2882,7 +2918,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
       obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
-  case sel e e' f0 f0' hf he ihe =>
+  case sel e e' f0 f0' hf hqf he ihe =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
     split at hs
@@ -2899,6 +2935,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
       | map _ _ _ _ => rfl
       | @adt c c' tps tps' ws ws' hc hws =>
         obtain ⟨s1, fs, fs', hS, hP, hfs, -⟩ := hC.ctor c _ c' hc
+        have hS0 := hS
         cases Ps with
         | Program fns cs ss is eqs _ =>
         cases P with
@@ -2907,12 +2944,18 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         obtain ⟨s', tp0', eq0', hcs', _⟩ := hP
         simp only [hcs] at hs
         simp only [hcs']
-        exact select_lowered_stuck hfs hws (hC.field1 _ _ hf s1).2 hs
+        cases hq : S.quots c with
+        | false =>
+          rw [hSrc.own c hq] at hws
+          exact select_lowered_stuck hfs hws (hC.field1 _ _ hf s1).2 hs
+        | true =>
+          exact select_other_stuck hfs hws (hC.field1 _ _ hf s1).2 fun hm => by
+            exact Bool.noConfusion ((hC.quotF c fs hS0 hq f0 hm).symm.trans hqf)
     · next hsa =>
       obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy fuel hfn hsa
       exact ⟨m, fun f hf' => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf')]⟩
     · cases hs
-  case selData e e' f0 f0' s0 k0 hf hk hpk he ihe =>
+  case selData e e' f0 f0' s0 k0 hf hk hpk hqf he ihe =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
     split at hs
@@ -2930,9 +2973,10 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
       | map _ _ _ _ => rfl
       | @adt c c' tps tps' ws ws' hc hws =>
         cases hka with
-        | @data _ _ _ ks _ hck hks =>
+        | @data _ _ _ ks _ hck hks _ =>
         obtain ⟨s1, fs, fs', hS, hP, hfs, hs1⟩ := hC.ctor c _ c' hc
         obtain rfl := hs1 _ _ hck
+        have hS0 := hS
         cases Ps with
         | Program fns cs ss is eqs _ =>
         cases P with
@@ -2941,10 +2985,67 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         obtain ⟨s', tp0', eq0', hcs', _⟩ := hP
         simp only [hcs] at hs
         simp only [hcs']
-        exact select_lowered_stuck hfs hws (fun g hg => hC.fieldInj _ _ _ _ hg hf) hs
+        cases hq : S.quots c with
+        | false =>
+          rw [hSrc.own c hq] at hws
+          exact select_lowered_stuck hfs hws (fun g hg => hC.fieldInj _ _ _ _ hg hf) hs
+        | true =>
+          exact select_other_stuck hfs hws (fun g hg => hC.fieldInj _ _ _ _ hg hf) fun hm => by
+            exact Bool.noConfusion ((hC.quotF c fs hS0 hq f0 hm).symm.trans hqf)
     · next hsa =>
       obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy fuel hfn hsa
       exact ⟨m, fun f hf' => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf')]⟩
+    · cases hs
+  case quot c g s k0 tps tps' a a' hq htp ha hni iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)
+    obtain ⟨⟨c', hc'⟩, -, -⟩ := hSrc.abs c _ g s k0 hq
+    obtain ⟨fs, hcf⟩ := hC.noInv hSP c _ c' hc' hni'
+    simp only [fevalA] at hs
+    split at hs
+    · rw [construct_of hcf] at hs; cases hs
+    · next hsl =>
+      simp only [feval_listA] at hsl
+      split at hsl
+      · cases hsl
+      · next hsa =>
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        exact ⟨m, fun f hf => by
+          simp only [peelK, peel, fevalA, feval_listA, peelK_stuck (hm f hf)]⟩
+      · cases hsl
+    · cases hs
+  case read f f' s k0 tps a a' hr ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨gs, hGs, hrd⟩ := hSrc.read f s f' k0 hr
+    simp only [fevalA] at hs
+    split at hs
+    · next vs hvs =>
+      exfalso
+      simp only [feval_listA] at hvs
+      split at hvs
+      · next x hx =>
+        cases hvs
+        obtain ⟨hkx, x', rx, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn x hx
+        obtain ⟨r, r', h1, -⟩ := hrd x x' hkx rx
+        rw [fcallA] at hs
+        split at hs
+        · cases hs
+        · rw [hGs] at hs
+          dsimp only at hs
+          rw [h1] at hs
+          cases hs
+      · cases hvs
+      · cases hvs
+    · next hsl =>
+      simp only [feval_listA] at hsl
+      split at hsl
+      · cases hsl
+      · next hsa =>
+        obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+        exact ⟨m, fun f hf => by
+          have ha' := peelK_stuck (hm f hf)
+          cases k0 <;> simp only [peelK, peel, fevalA, ha']⟩
+      · cases hsl
     · cases hs
   case eqWrap a a' b b' c ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -2982,9 +3083,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hr =>
-          obtain ⟨q, q1, -⟩ := vr_eq hO hC.ctorInj hC.eqOk (hC.eqSrc s hs0) hC.noEq
-            (fuel := fuel) (sizeOf va + 1) (Nat.lt_succ_self _) (k := .data s) hs0 hka hkb (vk_data.mp ra).1 (vk_data.mp rb).1
-          rw [q1] at hr; cases hr
+          exact absurd hr (ev_veq_stuck hO (hSrc.keeps.cmp (e := .data s) hs0 hka hkb))
         · cases hs
       · next hsb =>
         obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
@@ -3587,9 +3686,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hc =>
-          obtain ⟨b, hb⟩ := so_contains hO (fuel := fuel) (hDom hok) (pw_dom (set_vh hks rs)) ⟨_, lk_vh hka ra⟩
-          simp only [set_elems, hb] at hc
-          cases hc
+          rcases so_contains hO (fuel := fuel) (hDom hok) ⟨_, lk_vh hka ra⟩ (pw_dom (set_vh hks rs)) with hb | ⟨b, hb, -⟩ <;>
+            simp only [set_elems, hb] at hc <;>
+            cases hc
         · cases hs
       · next hst =>
         obtain ⟨m, hm⟩ := iht Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
@@ -3618,9 +3717,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hc =>
-          obtain ⟨b, hb⟩ := so_contains hO (fuel := fuel) (hDom hok) (pm_dom (pm_vh hxs rs)) ⟨_, lk_vh hka ra⟩
-          simp only [set_elems, hb] at hc
-          cases hc
+          rcases so_contains hO (fuel := fuel) (hDom hok) ⟨_, lk_vh hka ra⟩ (pm_dom (pm_vh hxs rs)) with hb | ⟨b, hb, -⟩ <;>
+            simp only [set_elems, hb] at hc <;>
+            cases hc
         · cases hs
       · next hst =>
         obtain ⟨m, hm⟩ := iht Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
@@ -3650,9 +3749,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_insert_all hO (fuel := fuel) (hDom hok) (pw_dom (set_vh hka ra)) (pw_dom (set_vh hkb rb))
-          simp only [set_elems, hz] at hop
-          cases hop
+          rcases so_insert_all hO (fuel := fuel) (hDom hok) (pw_dom (set_vh hka ra)) (pw_dom (set_vh hkb rb)) with hz | ⟨zs, hz, -⟩ <;>
+            simp only [set_elems, hz] at hop <;>
+            cases hop
         · cases hs
       · next hst =>
         obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
@@ -3683,9 +3782,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_filter hO (fuel := fuel) (hDom hok) (keep := true) (pw_dom (set_vh hkb rb)) (pw_dom (set_vh hka ra))
-          simp only [set_elems, hz] at hop
-          cases hop
+          rcases so_filter hO (fuel := fuel) (hDom hok) (keep := true) (pw_dom (set_vh hkb rb)) (pw_dom (set_vh hka ra)) with hz | ⟨zs, hz, -⟩ <;>
+            simp only [set_elems, hz] at hop <;>
+            cases hop
         · cases hs
       · next hst =>
         obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
@@ -3716,9 +3815,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_filter hO (fuel := fuel) (hDom hok) (keep := false) (pw_dom (set_vh hkb rb)) (pw_dom (set_vh hka ra))
-          simp only [set_elems, hz] at hop
-          cases hop
+          rcases so_filter hO (fuel := fuel) (hDom hok) (keep := false) (pw_dom (set_vh hkb rb)) (pw_dom (set_vh hka ra)) with hz | ⟨zs, hz, -⟩ <;>
+            simp only [set_elems, hz] at hop <;>
+            cases hop
         · cases hs
       · next hst =>
         obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
@@ -3753,9 +3852,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_insert_all hO (fuel := fuel) (hDom hok) (pm_dom (pm_vh hxa ra)) (pm_dom (pm_vh hxb rb))
-          simp only [set_elems, hz] at hop
-          cases hop
+          rcases so_insert_all hO (fuel := fuel) (hDom hok) (pm_dom (pm_vh hxa ra)) (pm_dom (pm_vh hxb rb)) with hz | ⟨zs, hz, -⟩ <;>
+            simp only [set_elems, hz] at hop <;>
+            cases hop
         · cases hs
       · next hst =>
         obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
@@ -3790,9 +3889,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_filter hO (fuel := fuel) (hDom hok) (keep := true) (pm_dom (pm_vh hxb rb)) (pm_dom (pm_vh hxa ra))
-          simp only [set_elems, hz] at hop
-          cases hop
+          rcases so_filter hO (fuel := fuel) (hDom hok) (keep := true) (pm_dom (pm_vh hxb rb)) (pm_dom (pm_vh hxa ra)) with hz | ⟨zs, hz, -⟩ <;>
+            simp only [set_elems, hz] at hop <;>
+            cases hop
         · cases hs
       · next hst =>
         obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
@@ -3827,9 +3926,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_filter hO (fuel := fuel) (hDom hok) (keep := false) (pm_dom (pm_vh hxb rb)) (pm_dom (pm_vh hxa ra))
-          simp only [set_elems, hz] at hop
-          cases hop
+          rcases so_filter hO (fuel := fuel) (hDom hok) (keep := false) (pm_dom (pm_vh hxb rb)) (pm_dom (pm_vh hxa ra)) with hz | ⟨zs, hz, -⟩ <;>
+            simp only [set_elems, hz] at hop <;>
+            cases hop
         · cases hs
       · next hst =>
         obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
@@ -3864,9 +3963,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         split at hs
         · cases hs
         · next hop =>
-          obtain ⟨zs, hz⟩ := so_subset hO (fuel := fuel) (hDom hok) (pm_dom (pm_vh hxb rb)) (pm_dom (pm_vh hxa ra))
-          simp only [set_elems, hz] at hop
-          cases hop
+          rcases so_subset hO (fuel := fuel) (hDom hok) (pm_dom (pm_vh hxb rb)) (pm_dom (pm_vh hxa ra)) with hz | ⟨zs, hz, -⟩ <;>
+            simp only [set_elems, hz] at hop <;>
+            cases hop
         · cases hs
       · next hst =>
         obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn (setA_stuck hst (fun w hw =>
@@ -3944,13 +4043,16 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         | mset hxb =>
         have da := pm_dom (pm_vh hxa ra)
         have db := pm_dom (pm_vh hxb rb)
-        obtain ⟨b1, hb1⟩ := so_subset hO (fuel := fuel) (hDom hok) db da
-        obtain ⟨b2, hb2⟩ := so_subset hO (fuel := fuel) (hDom hok) da db
+        have hb1 := so_subset hO (fuel := fuel) (hDom hok) db da
+        have hb2 := so_subset hO (fuel := fuel) (hDom hok) da db
         split at hs
         · cases hs
         · next hop =>
           rw [hO.value_eq] at hop
-          by_cases hb : b1 = true <;> simp [hb1, hb2, hb] at hop
+          rcases hb1 with hb1 | ⟨b1, hb1, -⟩ <;> rcases hb2 with hb2 | ⟨b2, hb2, -⟩ <;>
+            first
+            | (simp [hb1, hb2] at hop; done)
+            | (by_cases hb : b1 = true <;> simp [hb1, hb2, hb] at hop)
         · cases hs
       · next hsb =>
         obtain ⟨m, hm⟩ := ihb Bf env env' hΓ hTy fuel hfn hsb
@@ -3967,9 +4069,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
     split at hs
     · next va hva =>
       obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-      obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := fuel) (hDom hok) (xs := []) (by simp)
-        ⟨_, lk_vh hka ra⟩
-      simp [set_elems, hy] at hs
+      rcases so_insert hO (fuel := fuel) (hDom hok) (xs := []) (by simp)
+        ⟨_, lk_vh hka ra⟩ with hy | ⟨ys, hy, -⟩ <;>
+        simp [set_elems, hy] at hs
     · next hsa =>
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
       exact ⟨m, fun f hf => by
@@ -3987,9 +4089,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
       split at hs
       · next va hva =>
         obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-        obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := fuel) (hDom hok) (pw_dom (set_vh hkt rt))
-          ⟨_, lk_vh hka ra⟩
-        simp [set_elems, hy] at hs
+        rcases so_insert hO (fuel := fuel) (hDom hok) (pw_dom (set_vh hkt rt))
+          ⟨_, lk_vh hka ra⟩ with hy | ⟨ys, hy, -⟩ <;>
+          simp [set_elems, hy] at hs
       · next hsa =>
         obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
         exact ⟨max (max fuel N1) m, fun f hf => by
@@ -4014,9 +4116,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
       split at hs
       · next va hva =>
         obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-        obtain ⟨ys, hy, -⟩ := so_insert hO (fuel := fuel) (hDom hok) (pm_dom (pm_vh hxt rt))
-          ⟨_, lk_vh hka ra⟩
-        simp [set_elems, hy] at hs
+        rcases so_insert hO (fuel := fuel) (hDom hok) (pm_dom (pm_vh hxt rt))
+          ⟨_, lk_vh hka ra⟩ with hy | ⟨ys, hy, -⟩ <;>
+          simp [set_elems, hy] at hs
       · next hsa =>
         obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
         exact ⟨max (max fuel N1) m, fun f hf => by
@@ -4035,9 +4137,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
       obtain ⟨hks, t', rt, -, -, -⟩ :=
         (both n h).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
-      obtain ⟨zs, hz⟩ := so_insert_all hO (fuel := fuel) (hDom hok) (xs := []) (by simp)
-        (pw_dom (ves_of_vks hks hvks))
-      simp [hz] at hs
+      rcases so_insert_all hO (fuel := fuel) (hDom hok) (xs := []) (by simp)
+        (pw_dom (ves_of_vks hks hvks)) with hz | ⟨zs, hz, -⟩ <;>
+        simp [hz] at hs
     · next hsl =>
       obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn (tuple_stuck.mpr hsl)
       exact ⟨m, fun f hf => by
@@ -4058,9 +4160,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         | map hmk hmw hmd =>
         cases mv' <;> try (simp only [VK] at rm; done)
         replace rm := (vk_map_iff.mp rm).1
-        obtain ⟨r, hr⟩ := so_map_get hO (fuel := fuel) (hDom hok) (d := d0) ⟨_, lk_vh hkx rx⟩
-          (pwe_dom (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1))
-        simp [hr] at hs
+        rcases so_map_get hO (fuel := fuel) (hDom hok) (d := d0) ⟨_, lk_vh hkx rx⟩
+          (pwe_dom (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1)) with hr | ⟨r, hr, -⟩ <;>
+          simp [hr] at hs
       · next hst =>
         obtain ⟨m0, hm0⟩ := ihx Bf env env' hΓ hTy fuel hfn hst
         exact ⟨max (max fuel N1) m0, fun f hf => by
@@ -4085,9 +4187,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
           | map hmk hmw hmd =>
           cases mv' <;> try (simp only [VK] at rm; done)
           replace rm := (vk_map_iff.mp rm).1
-          obtain ⟨zs, hz, -⟩ := so_map_put (fuel := fuel) (hDom hok) (v := yv) ⟨_, lk_vh hkx rx⟩
-            (pwe_dom (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1))
-          simp [hz] at hs
+          rcases so_map_put (fuel := fuel) (hDom hok) (v := yv) ⟨_, lk_vh hkx rx⟩
+            (pwe_dom (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1)) with hz | ⟨zs, hz, -⟩ <;>
+            simp [hz] at hs
         · next hst =>
           obtain ⟨m0, hm0⟩ := ihy Bf env env' hΓ hTy fuel hfn hst
           exact ⟨max (max (max fuel N1) N2) m0, fun f hf => by
@@ -4132,11 +4234,13 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
           replace r2 := (vk_map_iff.mp r2).1
           have hD := fun {a b : Value} => hDom (fuel := fuel) (a := a) (b := b) hok
           have dks := pw_dom (set_vh hkt rt)
-          obtain ⟨rest, hrest, drest⟩ := so_map_without hO hD dks
-            (pwe_dom (pwe_vh (fun a b hm => ⟨h2k a b hm, h2w a b hm⟩) r2.1))
-          obtain ⟨zs, hzs⟩ := so_map_take hO hD (d := d1)
-            (pwe_dom (pwe_vh (fun a b hm => ⟨h1k a b hm, h1w a b hm⟩) r1.1)) dks drest
-          simp [set_elems, hrest, hzs] at hs
+          rcases so_map_without hO hD dks
+            (pwe_dom (pwe_vh (fun a b hm => ⟨h2k a b hm, h2w a b hm⟩) r2.1)) with
+            hrest | ⟨rest, hrest, drest⟩
+          · simp [set_elems, hrest] at hs
+          rcases so_map_take hO hD (d := d1)
+            (pwe_dom (pwe_vh (fun a b hm => ⟨h1k a b hm, h1w a b hm⟩) r1.1)) dks drest with
+            hzs | ⟨zs, hzs, -⟩ <;> simp [set_elems, hrest, hzs] at hs
         · next hst =>
           obtain ⟨m0, hm0⟩ := ihb Bf env env' hΓ hTy fuel hfn hst
           obtain ⟨A0, xs0, rfl⟩ := has_setV (.inl hkt)
@@ -4162,8 +4266,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
   case mapApplyM m m' x x' kk w hok hm hx ihm ihx =>
     intro Bf env env' hΓ hTy fuel hfn hs
     have hDk : ∀ {a b : Value}, Has S.kinds Cd kk.lk a → Has S.kinds Cd kk.lk b →
-        ∃ r, O.value_eq Ps fuel a b = .Ok r :=
-      fun ha hb => ⟨_, open Classical in ek_veq_canonD hO hC.eqOk hC.eqSrc hok ha hb⟩
+        Ran (O.value_eq Ps fuel a b) fun _ => True :=
+      fun ha hb => ran_of_ev hO (hSrc.keeps.cmp hok ha hb)
     simp only [fevalA] at hs
     split at hs
     · next mv hmv =>
@@ -4173,9 +4277,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         obtain ⟨hkx, -, -, -, -, -⟩ := (both n hx).1 Bf env env' hΓ hTy fuel hfn xv hxv
         cases hkm with
         | mmap hmk hmw hmd =>
-        obtain ⟨r, hr⟩ := so_map_get hO hDk hkx hmk
         simp only at hs
-        rw [hr] at hs; cases hs
+        rcases so_map_get hO hDk hkx hmk with hr | ⟨r, hr, -⟩ <;> rw [hr] at hs <;> cases hs
       · next hst =>
         obtain ⟨m0, hm0⟩ := ihx Bf env env' hΓ hTy fuel hfn hst
         exact ⟨max (max fuel N1) m0, fun f hf => by
@@ -4188,8 +4291,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
   case mapUpdatedM m m' x x' y y' kk w hok hm hx hy ihm ihx ihy =>
     intro Bf env env' hΓ hTy fuel hfn hs
     have hDk : ∀ {a b : Value}, Has S.kinds Cd kk.lk a → Has S.kinds Cd kk.lk b →
-        ∃ r, O.value_eq Ps fuel a b = .Ok r :=
-      fun ha hb => ⟨_, open Classical in ek_veq_canonD hO hC.eqOk hC.eqSrc hok ha hb⟩
+        Ran (O.value_eq Ps fuel a b) fun _ => True :=
+      fun ha hb => ran_of_ev hO (hSrc.keeps.cmp hok ha hb)
     simp only [fevalA] at hs
     split at hs
     · next mv hmv =>
@@ -4201,8 +4304,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
         · next yv hyv =>
           cases hkm with
           | mmap hmk hmw hmd =>
-          obtain ⟨zs, hz, -⟩ := so_map_put (fuel := fuel) hDk (v := yv) hkx hmk
-          simp [hz] at hs
+          rcases so_map_put (fuel := fuel) hDk (v := yv) hkx hmk with hz | ⟨zs, hz, -⟩ <;>
+            simp [hz] at hs
         · next hst =>
           obtain ⟨m0, hm0⟩ := ihy Bf env env' hΓ hTy fuel hfn hst
           exact ⟨max (max (max fuel N1) N2) m0, fun f hf => by
@@ -4222,8 +4325,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
     intro Bf env env' hΓ hTy fuel hfn hs
     have hok := EK.ok_of_key (E := S.eqSorts) hkk
     have hDk : ∀ {a b : Value}, Has S.kinds Cd kk.lk a → Has S.kinds Cd kk.lk b →
-        ∃ r, O.value_eq Ps fuel a b = .Ok r :=
-      fun ha hb => ⟨_, open Classical in ek_veq_canonD hO hC.eqOk hC.eqSrc hok ha hb⟩
+        Ran (O.value_eq Ps fuel a b) fun _ => True :=
+      fun ha hb => ran_of_ev hO (hSrc.keeps.cmp hok ha hb)
     simp only [fevalA] at hs
     split at hs
     · next ks hks =>
@@ -4242,10 +4345,11 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
           cases hk2 with
           | mmap h2k h2w h2d =>
           have dks : ∀ k ∈ xs0, Has S.kinds Cd kk.lk k := (has_set_inv hkt).1
-          obtain ⟨rest, hrest, drest⟩ := so_map_without hO hDk dks h2k
-          obtain ⟨zs, hzs⟩ := so_map_take hO hDk h1k dks drest
-          simp only [set_elems, hrest] at hs
-          rw [hzs] at hs; cases hs
+          rcases so_map_without hO hDk dks h2k with hrest | ⟨rest, hrest, drest⟩ <;>
+            simp only [set_elems, hrest] at hs
+          · cases hs
+          rcases so_map_take hO hDk h1k dks drest with hzs | ⟨zs, hzs, -⟩ <;>
+            rw [hzs] at hs <;> cases hs
         · next hst =>
           obtain ⟨m0, hm0⟩ := ihb Bf env env' hΓ hTy fuel hfn hst
           obtain ⟨A0, xs0, rfl⟩ := has_setV (.inl hkt)
@@ -4319,10 +4423,10 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs Ps P S) (hC : Ctors 
             | map hmk hmw hmd =>
             cases mv' <;> try (simp only [VK] at rm; done)
             replace rm := (vk_map_iff.mp rm).1
-            obtain ⟨zs, hz, -⟩ := so_map_put (fuel := fuel) (hDom hok) (v := yv) ⟨_, lk_vh hkx rx⟩
-              (pwe_dom (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1))
-            rw [hz] at hput
-            cases hput
+            rcases so_map_put (fuel := fuel) (hDom hok) (v := yv) ⟨_, lk_vh hkx rx⟩
+              (pwe_dom (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm.1)) with hz | ⟨zs, hz, -⟩ <;>
+              rw [hz] at hput <;>
+              cases hput
     · cases hs
   case finiteMapLet ps d b' K V kk kf ws z es' ks k0 hok hkf hx hl hlk hw hfr ha hb ihk iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
