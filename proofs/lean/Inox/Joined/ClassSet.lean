@@ -2,10 +2,11 @@ import Inox.Joined.CollLow
 import Inox.PrimsDistinct
 
 /-!
-# Sets of one class
+# Sets and maps of one class
 
 Sets whose elements are matched, each with one of the other of the same class, are of one class
 (`csame_set`), whatever functions the elements contain and in whatever order the sets list them.
+So are maps of first-order keys that map each class of keys to values of one class (`csame_map`).
 -/
 
 namespace Inox.Joined
@@ -178,5 +179,231 @@ theorem csame_set (hT : CmpTy (pCs P) (pSs P) T) {t t' : Ty} {xs ys : List Value
   exact .trans (.step (cstep_set_mem hT r1 m1 hx (storedOk_dedup _)))
     (.trans (csame_set_pairs hT ps [] (fun p hm => (hp.mp hm).2) (by simp))
       (.step (cstep_set_mem hT (fun y hm => r2 y ((m2 y).mp hm)) m2 (storedOk_dedup _) hy)))
+
+/-! ## Maps -/
+
+variable {K V : Ty}
+
+/-- Maps that have each class of first-order keys at most once, and map the classes to related
+values, are related. -/
+theorem tr_map_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : CmpP P V)
+    {k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
+    (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
+    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (h : ∀ κ, TR O P V (lookupK κ xs d) (lookupK κ ys d')) (hd : TR O P V d d')
+    (hok : MapsOk K V k t k' t' xs ys) :
+    TR O P (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d') := by
+  refine .mapS hK (fun κ => ?_) hd hok
+  have h := h κ
+  have ux := ux κ
+  have uy := uy κ
+  have mx : ∀ e ∈ clsE κ xs, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
+    fun e he => ⟨kx e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
+  have my : ∀ e ∈ clsE κ ys, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
+    fun e he => ⟨ky e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
+  unfold lookupK at h
+  generalize clsE κ xs = l1 at h ux mx ⊢
+  generalize clsE κ ys = l2 at h uy my ⊢
+  match l1, l2, ux, uy with
+  | [], [], _, _ => exact .same .nil
+  | [.MapEntry a v], [], _, _ => exact .left hV (mx _ (.head _)).1 h
+  | [], [.MapEntry b w], _, _ => exact .right hV (my _ (.head _)).1 h
+  | [.MapEntry a v], [.MapEntry b w], _, _ =>
+    have ha := mx _ (.head _)
+    have hb := my _ (.head _)
+    exact .same (.cons (.perm hK ha.1 hb.1 (eqKey_eq_iff.mp (ha.2.trans hb.2.symm))) h .nil)
+  | _ :: _ :: _, _, h, _ => simp at h
+  | _, _ :: _ :: _, _, h => simp at h
+
+theorem cstep_map_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : CmpP P V)
+    {k t k' t' : Ty} {xs ys : List MapEntry} {d : Value}
+    (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
+    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (h : ∀ κ, TR O P V (lookupK κ xs d) (lookupK κ xs d))
+    (he : ∀ κ, lookupK κ ys d = lookupK κ xs d) (hd : TR O P V d d)
+    (hok : MapsOk K V k t k' t' xs ys) :
+    CStep O P (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d) :=
+  ⟨tr_map_lookup hK hV ux ux kx kx h hd ⟨⟨hok.1.1, hok.1.1⟩, hok.2.1, hok.2.1⟩,
+    tr_map_lookup hK hV uy uy ky ky (fun κ => by rw [he]; exact h κ) hd
+      ⟨⟨hok.1.2, hok.1.2⟩, hok.2.2, hok.2.2⟩,
+    .inl ⟨tr_map_lookup hK hV ux uy kx ky (fun κ => by rw [he]; exact h κ) hd hok,
+      tr_map_lookup hK hV uy ux ky kx (fun κ => by rw [he]; exact h κ) hd
+        ⟨⟨hok.1.2, hok.1.1⟩, hok.2.2, hok.2.1⟩⟩⟩
+
+/-- Keys of `l`, one of each of its classes. -/
+theorem exists_reps : ∀ l : List Value, ∃ ks : List Value, (∀ k ∈ ks, k ∈ l) ∧
+    ks.Pairwise (fun a b => eqKey a ≠ eqKey b) ∧ ∀ k ∈ l, ∃ k' ∈ ks, eqKey k' = eqKey k
+  | [] => ⟨[], by simp, .nil, by simp⟩
+  | x :: l => by
+    obtain ⟨ks, h1, h2, h3⟩ := exists_reps l
+    by_cases h : ∃ k ∈ ks, eqKey k = eqKey x
+    · exact ⟨ks, fun k hk => .tail _ (h1 k hk), h2, List.forall_mem_cons.mpr ⟨h, h3⟩⟩
+    · refine ⟨x :: ks, List.forall_mem_cons.mpr ⟨.head _, fun k hk => .tail _ (h1 k hk)⟩,
+        List.pairwise_cons.mpr ⟨fun k hk he => h ⟨k, hk, he.symm⟩, h2⟩,
+        List.forall_mem_cons.mpr ⟨⟨x, .head _, rfl⟩, fun k hk => ?_⟩⟩
+      obtain ⟨k', hk', he⟩ := h3 k hk
+      exact ⟨k', .tail _ hk', he⟩
+
+/-- The map of the keys `ks` to the values `vs`, after the default. -/
+def mapOfKeys (K V : Ty) (ks : List Value) : List Value → Value
+  | [] => .UnitV
+  | d :: vs => .MapV K V (List.zipWith .MapEntry ks vs) d
+
+theorem zipWith_map_entry (f : Value → Value) : ∀ ks : List Value,
+    List.zipWith MapEntry.MapEntry ks (ks.map f) = ks.map fun k => .MapEntry k (f k)
+  | [] => rfl
+  | k :: ks => by simp [zipWith_map_entry f ks]
+
+theorem map_keys_zipWith : ∀ {ks vs : List Value}, ks.length = vs.length →
+    map_keys (List.zipWith .MapEntry ks vs) = ks
+  | [], [], _ => by simp [map_keys]
+  | k :: ks, v :: vs, h => by simp [map_keys, map_keys_zipWith (ks := ks) (vs := vs) (by simpa using h)]
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+
+theorem trm_zipWith {ks : List Value} (hk : ∀ k ∈ ks, TR O P K k k) : ∀ {as bs : List Value},
+    TRL O P (ks.map fun _ => V) as bs →
+      TRM O P K V (List.zipWith .MapEntry ks as) (List.zipWith .MapEntry ks bs) := by
+  induction ks with
+  | nil => intro as bs _; simp only [List.zipWith_nil_left]; exact .nil
+  | cons k ks ih =>
+    intro as bs h
+    cases h with
+    | cons h t => exact .cons (hk k (.head _)) h (ih (fun k hk' => hk k (.tail _ hk')) t)
+
+theorem trl_length : ∀ {Ts : List Ty} {as bs : List Value}, TRL O P Ts as bs →
+    as.length = Ts.length ∧ bs.length = Ts.length
+  | _, _, _, .nil => ⟨rfl, rfl⟩
+  | _, _, _, .cons _ t => by simpa using trl_length t
+
+theorem ev_zipWith : ∀ (ks : List Value) {as bs : List Value}, EVs as bs →
+    Inox.Equivalent.EM (List.zipWith .MapEntry ks as) (List.zipWith .MapEntry ks bs)
+  | [], _, _, _ => by simp [Inox.Equivalent.EM, equiv_map]
+  | _ :: _, [], [], _ => by simp [Inox.Equivalent.EM, equiv_map]
+  | _ :: _, [], _ :: _, h | _ :: _, _ :: _, [], h => by simp [EVs, equiv_values] at h
+  | k :: ks, a :: as, b :: bs, h => by
+    simp only [EVs, equiv_values, Bool.and_eq_true] at h
+    have ih := ev_zipWith ks (as := as) (bs := bs) h.2
+    simp only [Inox.Equivalent.EM, List.zipWith_cons_cons, equiv_map, Bool.and_eq_true] at ih ⊢
+    exact ⟨⟨Inox.Equivalent.eqv_refl k, h.1⟩, ih⟩
+
+theorem clsE_reps {ks : List Value} (f : Value → Value)
+    (h : ks.Pairwise (fun a b => eqKey a ≠ eqKey b)) (κ : Int) :
+    (clsE κ (ks.map fun k => .MapEntry k (f k))).length ≤ 1 ∧
+      ∀ d, lookupK κ (ks.map fun k => .MapEntry k (f k)) d = d ∧ (∀ k ∈ ks, eqKey k ≠ κ) ∨
+        ∃ k ∈ ks, eqKey k = κ ∧ lookupK κ (ks.map fun k => .MapEntry k (f k)) d = f k := by
+  induction ks with
+  | nil => simp [clsE, lookupK]
+  | cons k ks ih =>
+    obtain ⟨h1, h2⟩ := List.pairwise_cons.mp h
+    obtain ⟨i1, i2⟩ := ih h2
+    simp only [List.map_cons, clsE_cons, lookupK_cons, entryKey, entryVal]
+    by_cases hk : eqKey k = κ
+    · have hn : clsE κ (ks.map fun k => MapEntry.MapEntry k (f k)) = [] := by
+        simp only [clsE, List.filter_eq_nil_iff, List.mem_map, decide_eq_true_eq]
+        rintro _ ⟨k', hk', rfl⟩ he
+        exact h1 k' hk' (hk.trans he.symm)
+      simp only [ite_eq_left hk, hn]
+      exact ⟨by simp, fun d => .inr ⟨k, .head _, hk, rfl⟩⟩
+    · simp only [ite_eq_right hk]
+      refine ⟨i1, fun d => (i2 d).imp (fun h => ⟨h.1, List.forall_mem_cons.mpr ⟨hk, h.2⟩⟩) ?_⟩
+      rintro ⟨k', hk', h⟩
+      exact ⟨k', .tail _ hk', h⟩
+
+/-- Maps of first-order keys that have each class of keys at most once, and map each class to
+values of one class, are of one class, whatever functions the values contain, in whatever order the
+maps list their entries, and whichever entries of the value of the default they leave out. -/
+theorem csame_map (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : CmpP P V)
+    {k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
+    (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
+    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (h : ∀ κ, CSame O P V (lookupK κ xs d) (lookupK κ ys d')) (hd : CSame O P V d d')
+    (hok : MapsOk K V k t k' t' xs ys) :
+    CSame O P (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d') := by
+  obtain ⟨ks, h1, h2, h3⟩ := exists_reps ((xs ++ ys).map entryKey)
+  have hkv : ∀ k ∈ ks, valTy (pCs P) (pSs P) K k = true := fun k hk => by
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp (h1 k hk)
+    exact (List.mem_append.mp he).elim (kx e) (ky e)
+  have hks : storedOk K K ks = true := by
+    have : prims_distinct ks = true :=
+      (prims_distinct_iff ks).mpr (h2.imp fun hne _ he => hne (by rw [he]))
+    simp [storedOk, this]
+  -- the map of the keys `ks` that maps them as another does
+  have hn : ∀ {k t : Ty} {zs : List MapEntry} {δ : Value}, (∀ κ, (clsE κ zs).length ≤ 1) →
+      (∀ e ∈ zs, valTy (pCs P) (pSs P) K (entryKey e) = true) →
+      (∀ e ∈ zs, e ∈ xs ++ ys) → (∀ κ, TR O P V (lookupK κ zs δ) (lookupK κ zs δ)) →
+      TR O P V δ δ → storedOk K k (map_keys zs) = true → erase t = erase V →
+      CStep O P (.MapType K V) (.MapV k t zs δ)
+        (mapOfKeys K V ks (δ :: ks.map fun k => lookupK (eqKey k) zs δ)) := by
+    intro k t zs δ uz kz hz hl hδ hs ht
+    have hcl := clsE_reps (fun k => lookupK (eqKey k) zs δ) h2
+    simp only [mapOfKeys, zipWith_map_entry]
+    refine cstep_map_lookup hK hV uz (fun κ => (hcl κ).1) kz (fun e he => ?_) hl (fun κ => ?_) hδ
+      ⟨⟨hs, ?_⟩, ht, rfl⟩
+    · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
+      exact hkv k hk
+    · rcases (hcl κ).2 δ with ⟨h, hne⟩ | ⟨k, hk, rfl, h⟩
+      · rw [h, lookupK_nil]
+        refine List.filter_eq_nil_iff.mpr fun e he hκ => ?_
+        obtain ⟨k', hk', he'⟩ := h3 (entryKey e) (List.mem_map_of_mem (hz e he))
+        exact hne k' hk' (he'.trans (by simpa using hκ))
+      · exact h
+    · rw [← zipWith_map_entry, map_keys_zipWith (by simp)]; exact hks
+  refine .trans (.step (hn ux kx (fun e he => List.mem_append_left _ he)
+    (fun κ => (csame_self (h κ)).1) (csame_self hd).1 hok.1.1 hok.2.1)) (.trans ?_
+      (.symm (.step (hn uy ky (fun e he => List.mem_append_right _ he)
+        (fun κ => (csame_self (h κ)).2) (csame_self hd).2 hok.1.2 hok.2.2))))
+  have hr : RelTs (CSame O P) (V :: ks.map fun _ => V)
+      (d :: ks.map fun k => lookupK (eqKey k) xs d) (d' :: ks.map fun k => lookupK (eqKey k) ys d') :=
+    ⟨hd, by
+      clear h1 h2 h3 hkv hks hn
+      induction ks with
+      | nil => trivial
+      | cons k ks ih => exact ⟨h _, ih⟩⟩
+  refine gen_map (mapOfKeys K V ks) ?_ (gen_of_relTs hr)
+  rintro as bs ⟨h1, h2, h3⟩
+  have ht : ∀ {as bs}, TRL O P (V :: ks.map fun _ => V) as bs →
+      TR O P (.MapType K V) (mapOfKeys K V ks as) (mapOfKeys K V ks bs) := fun h => by
+    obtain ⟨l1, l2⟩ := trl_length h
+    cases h with
+    | cons h t =>
+      refine .map (trm_zipWith (fun k hk => .perm hK (hkv k hk) (hkv k hk) rfl) t) h
+        ⟨?_, ?_, rfl⟩
+      · rw [map_keys_zipWith (by simpa using l1.symm)]; exact hks
+      · rw [map_keys_zipWith (by simpa using l2.symm)]; exact hks
+  refine ⟨ht h1, ht h2, h3.imp (fun h => ⟨ht h.1, ht h.2⟩) fun h => ?_⟩
+  cases h1 with
+  | cons =>
+    cases h2 with
+    | cons =>
+      simp only [equiv_values, Bool.and_eq_true] at h
+      exact Inox.Equivalent.ev_map (ev_zipWith ks h.2) h.1
+
+/-- Distinct keys that equality compares as values are of distinct classes. -/
+theorem cls_of_prims {xs : List MapEntry} (hp : ∀ e ∈ xs, eq_prim (entryKey e) = true)
+    (h : prims_distinct (map_keys xs) = true) (κ : Int) : (clsE κ xs).length ≤ 1 := by
+  induction xs with
+  | nil => simp [clsE]
+  | cons e es ih =>
+    obtain ⟨k, v⟩ := e
+    have hk := hp _ (.head _)
+    simp only [entryKey] at hk
+    simp only [map_keys, prims_distinct_iff, List.pairwise_cons] at h
+    have ih := ih (fun e he => hp e (.tail _ he)) ((prims_distinct_iff _).mpr h.2)
+    rw [clsE_cons]
+    split
+    · next hκ =>
+      suffices hn : clsE κ es = [] by simp [hn]
+      refine List.filter_eq_nil_iff.mpr fun e he hκ' => ?_
+      have hc : canonD k = canonD (entryKey e) :=
+        eqKey_eq_iff.mp (hκ.trans (by simpa using hκ' : eqKey (entryKey e) = κ).symm)
+      have hk' := hp e (.tail _ he)
+      refine h.1 (entryKey e) (by obtain ⟨k', w⟩ := e; exact mem_keys.mpr ⟨w, he⟩) hk ?_
+      revert hc hk hk'
+      generalize entryKey e = k'
+      cases k <;> cases k' <;> simp [eq_prim, canonD]
+    · exact ih
 
 end Inox.Joined
