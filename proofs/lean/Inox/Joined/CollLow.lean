@@ -2,7 +2,7 @@
 import Inox.Joined.Down
 import Inox.Joined.ClassLower
 import Inox.Joined.ExtTy
-import Inox.Lowered.SameLow
+import Inox.Lowered.CanonK
 
 /-!
 # Lowering the results of function values

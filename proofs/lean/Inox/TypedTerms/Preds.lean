@@ -195,7 +195,7 @@ context. -/
 structure CtxVals (c : PredSig) (C : Codes) (Cd : Id → Value → Prop) (CT : DCodes) (M : SmtModel)
     (tenv : List TypeBinding) (ctx : List CVar) (qs : List Id) (bs bs' : List Binding) : Prop where
   low : ∀ x y k, ctxLow c tenv ctx qs x = some (y, k) → ∃ v, lookup_var bs x = .Ok v ∧
-    Has c.low.kinds Cd k v ∧ ∃ w, VK c.low.ctors C k v w CT ∧
+    Has c.low.kinds Cd k v ∧ ∃ w, VK c.low.cmap C k v w CT ∧
       ∃ q ∈ qs, y = .Variable q ∧ lookup_var bs' q = .Ok w
   vars : ∀ q A, (ctxTys ctx qs).lookup q = some A → ∃ w t, lookup_var bs' q = .Ok w ∧
     HasV c.data w A ∧ bindingOf (ctxSub c.data ctx qs) (nm q) (trT c.data A) =
@@ -205,9 +205,9 @@ structure CtxVals (c : PredSig) (C : Codes) (Cd : Id → Value → Prop) (CT : D
 
 /-- The bridge from the typed terms of a context to values of fresh variables of the query. -/
 theorem ctxVals_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hA : AtomsOk O Ps c.low.ctors C c.low.kinds Cd CT c.atomH c.atomR)
+    (hA : AtomsOk O Ps c.low.cmap C c.low.kinds Cd CT c.atomH c.atomR)
     {tenv : List TypeBinding} : ∀ {ctx : List CVar} {qs : List Id} {bs : List Binding},
-      qs.Nodup → qs.length = ctx.length → CtxOk c.data O Ps c.low.ctors C CT M tenv ctx bs →
+      qs.Nodup → qs.length = ctx.length → CtxOk c.data O Ps c.low.cmap C CT M tenv ctx bs →
         ∃ bs', CtxVals c C Cd CT M tenv ctx qs bs bs'
   | [], _, _, _, _, _ => ⟨[],
       ⟨by simp [ctxLow], by simp [ctxTys], by simp [ctxSub]⟩⟩
@@ -256,7 +256,7 @@ theorem ctxVals_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 values of the fresh variables of the query. -/
 theorem envOk_ctx {tenv : List TypeBinding} {ctx : List CVar} {qs : List Id}
     {bs bs' : List Binding} (h : CtxVals c C Cd CT M tenv ctx qs bs bs') :
-    EnvOk G O P c.low.ctors C c.low.kinds Cd 0 (ctxLow c tenv ctx qs) (.Env tenv bs) (.Env [] bs')
+    EnvOk G O P c.low.cmap C c.low.kinds Cd 0 (ctxLow c tenv ctx qs) (.Env tenv bs) (.Env [] bs')
       CT := by
   intro x y k hx
   obtain ⟨v, h1, h2, w, h3, q, -, rfl, h4⟩ := h.low x y k hx
@@ -358,7 +358,7 @@ theorem propForm_asProp (e : Expr) : Inox.FMono.propForm (asProp e) = true := by
 /-- What the lowering gives of the parts of a predicate that holds is true in the query. -/
 theorem lowPreds_true (hO : O.Sound) (hL : LowerTruth G O Ps P C Cd c.low CT)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p : Expr} {B : Int} {env env' : Env}
-    (hE : EnvOk G O P c.low.ctors C c.low.kinds Cd B Γ env env' CT)
+    (hE : EnvOk G O P c.low.cmap C c.low.kinds Cd B Γ env env' CT)
     (hT : TyOk O Θ env) {n : Int} (h : ftruth noGraph O Ps n env p = .Ok true) :
     ∀ p' ∈ lowPreds c Θ Γ p, ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok true := by
   intro p' hp'
@@ -435,10 +435,10 @@ theorem predTr_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : L
     (hpl : c.plain = true → ProgPlain c.data P) (hpn : PlainOn c.plainNs c.data P)
     (hct : ∀ m, CallTy G O P c.data c.sigs m)
     (hL : LowerTruth G O Ps P C Cd c.low CT)
-    (hA : AtomsOk O Ps c.low.ctors C c.low.kinds Cd CT c.atomH c.atomR)
+    (hA : AtomsOk O Ps c.low.cmap C c.low.kinds Cd CT c.atomH c.atomR)
     (hw : model_wf M) (hc : ∀ m, CallsOk G O P c.data c.sigs m M)
     (hp : ∀ m, PCallsOk G O P c.data c.sigs m M) :
-    PredEvalOk c.data O Ps c.low.ctors C CT M (predTr c) := by
+    PredEvalOk c.data O Ps c.low.cmap C CT M (predTr c) := by
   intro tenv ctx bs p hctx hold t ht
   simp only [predTr] at ht
   split at ht

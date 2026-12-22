@@ -32,20 +32,20 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes}
 open Classical in
 /-- The interpretation of the typing symbol of the type `T` at the kind `k` in `env`, in the
 intended model: `true` at the lowerings of values of `T`. -/
-noncomputable def typingG (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+noncomputable def typingG (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (env : Env) (k : LK) (T : Ty) : List Value → Result Value
   | [v'] => .Ok (.BoolV (decide (TypingOf O Ps K C env k T v')))
   | _ => .Stuck
 
 /-- A graph that interprets the typing symbols `Tys`, each of its environment, kind and type, by
 `typingG`. -/
-def TypingGraph (G : Graph) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+def TypingGraph (G : Graph) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (Tys : Id → Option (Env × LK × Ty)) : Prop :=
   ∀ f env k T, Tys f = some (env, k, T) → G f = some (typingG O Ps K C env k T)
 
 /-- The lowering at the kind `k` is a congruence for the typing of `T`: values of the input with
 the same lowering are both of the type or both not. -/
-def TypingCongr (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (env : Env)
+def TypingCongr (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (env : Env)
     (k : LK) (T : Ty) : Prop :=
   ∀ v1 v2 v', VK K C k v1 v' → VK K C k v2 v' →
     (O.has_type Ps env v1 T = true ↔ O.has_type Ps env v2 T = true)

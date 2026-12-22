@@ -13,7 +13,7 @@ with its lambdas, and the kinds of its datatypes and of its function values:
 
 - the values of a datatype, at the type arguments of the instance of its sort, are of the kind of
   the sort where their fields are of the kinds of the fields (`dataH`), and those of the sorts of
-  `linkSorts` have no function values in them;
+  `linkSorts` are lowered at it as at the kind of any value;
 - a function value of the type, without its refinements, of those that a dispatcher applies is of
   the kind of the dispatcher.
 
@@ -37,11 +37,11 @@ those of the type of the function values of a dispatcher are of its kind. -/
 def linkAtomH (R : InputRead) (L : Link) : List TypeBinding → Ty → LK → Bool :=
   dataH R.ctors R.sorts (L.sig R).kinds (linkFnH R L) 32
 
-/-- The sorts whose values have no function values in them. -/
+/-- The sorts whose values are lowered at the kind of any value as at the kinds of the sorts. -/
 def linkSorts (R : InputRead) (L : Link) : List Id :=
-  cloSorts R.ctors (L.sig R).kinds R.sorts.length (R.sorts.map fun | .Sort s _ _ _ => s)
+  relSorts R.ctors (L.sig R).kinds R.sorts.length (R.sorts.map fun | .Sort s _ _ _ => s)
 
-/-- The values of the sorts of `linkSorts` have no function values in them. -/
+/-- The lowerings of values of the kind at the kind of any value are those at it. -/
 def linkAtomR (R : InputRead) (L : Link) : LK → Bool
   | .data s => (linkSorts R L).contains s
   | _ => false
@@ -83,7 +83,7 @@ theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     {r : TermSteps} {L : Link} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
     (hC : ∀ g T v, L.appTy R g = some T → FunPlain O R T v →
       (∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) → Cd g v) :
-    AtomsOk O R.program (linkPred R r L).low.ctors C (linkPred R r L).low.kinds Cd CT
+    AtomsOk O R.program (linkPred R r L).low.cmap C (linkPred R r L).low.kinds Cd CT
       (linkPred R r L).atomH (linkPred R r L).atomR where
   has tenv T k h bs v hv := by
     refine dataH_sound (Cd := Cd) hO hTW (fun tenv T k h bs v hv => ?_) h bs v hv
@@ -107,12 +107,7 @@ theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   rel k h v w hv hw := by
     change linkAtomR R L k = true at h
     cases k with
-    | data s =>
-      have hr : VR (linkPred R r L).low.ctors C v w := hw
-      simp only [VK]
-      cases CT.plain
-      · exact ⟨hr, .noClo (noClo_sound (cloSorts_ok _ _ _ _) (fun _ _ => link_kinds_mem) hv h)⟩
-      · exact hr
+    | data s => exact relAny_sound (relSorts_ok _ _ _ _) (fun _ _ => link_kinds_mem) hv h hw
     | _ => cases h
 
 /-- What `predTr` gives of a predicate of a linked input that holds (as the evaluator of the proofs has it) is true, in
@@ -128,7 +123,7 @@ theorem linkPred_ok [FunTyping] [FunCodes] {G : Graph} {O : Oracle} (hO : O.Soun
     (hC : ∀ g T v, L.appTy R g = some T → FunPlain O R T v →
       (∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) → Cd g v)
     (hw : model_wf M) (hM : Agrees G O P (dataOf r) (sigsR r) Γ env M) :
-    PredEvalOk (dataOf r) O R.program (L.sig R).ctors C CT M (predTr (linkPred R r L)) :=
+    PredEvalOk (dataOf r) O R.program (L.sig R).cmap C CT M (predTr (linkPred R r L)) :=
   predTr_eval (c := linkPred R r L) hO hTW hty hS hFo hPD hpl hpn hct hL (atomsOk_link hO hTW hC)
     hw hM.1 hM.2.2
 

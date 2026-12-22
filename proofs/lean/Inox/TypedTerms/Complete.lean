@@ -134,13 +134,14 @@ theorem clause_of_reach {D : List Data} {cs : List Constructor} {ss : List ADTSo
 conditions under which they are members. -/
 theorem member_reach {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     {K : CMap} {sc : Scan} {G : List SmtTerm} {r : TRef} {U A : Ty}
-    (hT : r.T = .SetType U) (hA : r.A = .SetType A) {g a : SmtTerm}
+    (hT : r.T = .SetType U) (hA : r.A = .SetType A) {B : Option Ty} {e : LK} (hk : r.k = .mset B e)
+    {g a : SmtTerm}
     (hm : (g, a) ∈ setMembers sc r.z) :
     Reach (steps D cs ss K sc) 1 (G, r)
-      ((g :: G).eraseDups, { r with z := a, k := elemK r.k, T := U, A }) := by
+      ((g :: G).eraseDups, { r with z := a, k := e, T := U, A }) := by
   refine .step (List.mem_map.mpr ⟨([g], _), List.mem_append_right _ ?_, rfl⟩) .refl
   unfold partSteps
-  simp only [hT, hA]
+  simp only [hT, hA, hk]
   exact List.mem_map.mpr ⟨(g, a), hm, rfl⟩
 
 /-- The sets of sets, `k` deep, of elements of the type `U`. -/
@@ -156,10 +157,10 @@ theorem le_tyDepth_setN {U : Ty} : ∀ k, k ≤ tyDepth (setN U k)
     simp only [setN, tyDepth]
     omega
 
-/-- The kind of the elements of the sets of the kind `κ`, `k` deep. -/
-def elemN (κ : LK) : Nat → LK
+/-- The kind of the sets of sets, `k` deep, of elements of the kind `κ`, of the stored types `B`. -/
+def msetN (B : Nat → Option Ty) (κ : LK) : Nat → LK
   | 0 => κ
-  | k + 1 => elemN (elemK κ) k
+  | k + 1 => .mset (B k) (msetN B κ k)
 
 /-- `a` is a member of a member of `z`, `k` deep, unless one of the conditions `G` holds. -/
 inductive NestMember (sc : Scan) : Nat → SmtTerm → List SmtTerm → SmtTerm → Prop
@@ -170,15 +171,15 @@ inductive NestMember (sc : Scan) : Nat → SmtTerm → List SmtTerm → SmtTerm 
 /-- The members of a set of sets, `k` deep, are typed terms of its innermost elements in `k` steps,
 under no condition but those of the memberships. -/
 theorem nestMember_reach {D : List Data} {cs : List Constructor} {ss : List ADTSort}
-    {K : CMap} {sc : Scan} {U A : Ty} {tenv : List TypeBinding} {ctx : List CVar} :
-    ∀ {k : Nat} {κ : LK} {z a : SmtTerm} {G : List SmtTerm} (G0 : List SmtTerm),
+    {K : CMap} {sc : Scan} {U A : Ty} {tenv : List TypeBinding} {ctx : List CVar}
+    {B : Nat → Option Ty} {κ : LK} : ∀ {k : Nat} {z a : SmtTerm} {G : List SmtTerm} (G0 : List SmtTerm),
       NestMember sc k z G a → ∃ G', (∀ g ∈ G', g ∈ G0 ∨ g ∈ G) ∧
-        Reach (steps D cs ss K sc) k (G0, ⟨tenv, ctx, z, κ, setN U k, setN A k⟩)
-          (G', ⟨tenv, ctx, a, elemN κ k, U, A⟩)
-  | 0, _, _, _, _, G0, .zero => ⟨G0, fun _ h => .inl h, .refl⟩
-  | k + 1, κ, z, a, _, G0, .succ (g := g) (b := b) (G := G) hm hn => by
+        Reach (steps D cs ss K sc) k (G0, ⟨tenv, ctx, z, msetN B κ k, setN U k, setN A k⟩)
+          (G', ⟨tenv, ctx, a, κ, U, A⟩)
+  | 0, _, _, _, G0, .zero => ⟨G0, fun _ h => .inl h, .refl⟩
+  | k + 1, z, a, _, G0, .succ (g := g) (b := b) (G := G) hm hn => by
     obtain ⟨G', hG', hr⟩ := nestMember_reach (D := D) (cs := cs) (ss := ss) (K := K) (U := U)
-      (A := A) (tenv := tenv) (ctx := ctx) (κ := elemK κ) (g :: G0).eraseDups hn
+      (A := A) (tenv := tenv) (ctx := ctx) (B := B) (κ := κ) (g :: G0).eraseDups hn
     refine ⟨G', fun g' h => ?_, ?_⟩
     · rcases hG' g' h with h | h
       · rcases List.mem_cons.mp (List.mem_eraseDups.mp h) with rfl | h
@@ -186,7 +187,7 @@ theorem nestMember_reach {D : List Data} {cs : List Constructor} {ss : List ADTS
         · exact .inl h
       · exact .inr (.tail _ h)
     · have h1 := member_reach (D := D) (cs := cs) (ss := ss) (K := K) (G := G0)
-        (r := ⟨tenv, ctx, z, κ, setN U (k + 1), setN A (k + 1)⟩) rfl rfl hm
+        (r := ⟨tenv, ctx, z, msetN B κ (k + 1), setN U (k + 1), setN A (k + 1)⟩) rfl rfl rfl hm
       have h2 := h1.trans hr
       rw [Nat.add_comm 1 k] at h2
       exact h2
@@ -196,33 +197,33 @@ member of its members is a clause, under no condition but those of the membershi
 theorem refined_member_clause {D : List Data} {cs : List Constructor} {ss : List ADTSort}
     {K : CMap} {leaf : Leaf} {n : Nat} {sc : Scan} {rs : List TRef} {pr : PredTr}
     (hl : ∀ r, ∀ c ∈ predLeaf pr r, c ∈ leaf r) {k : Nat} (hk : k ≤ n) {tenv : List TypeBinding}
-    {ctx : List CVar} {z a : SmtTerm} {κ : LK} {y : Id} {U A : Ty} {p : Expr}
-    (h0 : ⟨tenv, ctx, z, κ, setN (.RefinementType y U p) k, setN A k⟩ ∈ rs) {G : List SmtTerm}
+    {ctx : List CVar} {z a : SmtTerm} {B : Nat → Option Ty} {κ : LK} {y : Id} {U A : Ty} {p : Expr}
+    (h0 : ⟨tenv, ctx, z, msetN B κ k, setN (.RefinementType y U p) k, setN A k⟩ ∈ rs) {G : List SmtTerm}
     (hm : NestMember sc k z G a) {c : SmtTerm}
-    (hc : c ∈ pr tenv (⟨y, elemN κ k, U, A, a⟩ :: ctx) p) :
+    (hc : c ∈ pr tenv (⟨y, κ, U, A, a⟩ :: ctx) p) :
     ∃ G', (∀ g ∈ G', g ∈ G) ∧ (__smtx_typeof (orAll G' c) = .Bool →
       orAll G' c ∈ typingClauses D cs ss K leaf n sc rs) := by
   obtain ⟨G', hG', hr⟩ := nestMember_reach (D := D) (cs := cs) (ss := ss) (K := K)
-    (U := .RefinementType y U p) (A := A) (tenv := tenv) (ctx := ctx) (κ := κ) [] hm
+    (U := .RefinementType y U p) (A := A) (tenv := tenv) (ctx := ctx) (B := B) (κ := κ) [] hm
   refine ⟨G', fun g h => (hG' g h).resolve_left List.not_mem_nil, fun hb => ?_⟩
   have hr' := hr.trans (.refl (n := n - k))
   rw [Nat.add_sub_cancel' hk] at hr'
   exact clause_of_reach h0 hr' (hl _ _ hc) hb
 
 /-- The memberships anywhere in the terms `ts` are those of the script. -/
-theorem mem_members {Cs ts : List SmtTerm} {dflts : List (SmtTerm × SmtTerm)} {t a S : SmtTerm}
+theorem mem_members {Cs ts : List SmtTerm} {dflts : List (SmtTerm × SmtTerm)} {fo : Id → Bool} {t a S : SmtTerm}
     (ht : t ∈ ts) (h : .set_member a S ∈ subterms t) :
-    (a, S) ∈ (scanOf Cs ts dflts).members := by
+    (a, S) ∈ (scanOf Cs ts dflts fo).members := by
   simp only [scanOf]
   exact List.mem_filterMap.mpr
     ⟨_, List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨t, ht, h⟩), rfl⟩
 
 /-- The terms of the memberships of a set `z` in the terms `ts` are members of it. -/
 theorem setMembers_of_mem {Cs ts : List SmtTerm} {dflts : List (SmtTerm × SmtTerm)}
-    {t a z : SmtTerm} (ht : t ∈ ts) (h : .set_member a z ∈ subterms t)
+    {fo : Id → Bool} {t a z : SmtTerm} (ht : t ∈ ts) (h : .set_member a z ∈ subterms t)
     (hb : __smtx_typeof (.not (.set_member a z)) = .Bool)
     (hz : __smtx_typeof z = .Set (__smtx_typeof a)) :
-    (.not (.set_member a z), a) ∈ setMembers (scanOf Cs ts dflts) z := by
+    (.not (.set_member a z), a) ∈ setMembers (scanOf Cs ts dflts fo) z := by
   refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem_members ht h, ?_⟩)
   simp [hb, hz, chainB]
 

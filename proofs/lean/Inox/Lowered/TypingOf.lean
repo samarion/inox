@@ -890,6 +890,14 @@ theorem vks_of_lTypedL {P : Program} {K : CMap} {C : Codes} {env : Env} :
   | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h | _ :: _, _ :: _, _ :: _, [], h => by
     simp [LTypedL] at h
 
+theorem lTypedPs_vks {P : Program} {K : CMap} {C : Codes} : ∀ {ps : List Param} {E : Env} {ks : List LK}
+    {vs vs' : List Value}, LTypedPs O P K C E ks ps vs vs' → VKs K C ks vs vs'
+  | [], _, ks, vs, vs', h => by
+    cases ks <;> cases vs <;> cases vs' <;> simp_all [LTypedPs, VKs]
+  | .Param _ _ :: ps, _, ks, vs, vs', h => by
+    cases ks <;> cases vs <;> cases vs' <;> simp only [LTypedPs] at h
+    exact ⟨h.1.2, lTypedPs_vks h.2⟩
+
 theorem typingOfL_of_lTypedL {P : Program} {K : CMap} {C : Codes} {env : Env} :
     ∀ {ks : List LK} {Ts : List Ty} {vs vs' : List Value}, LTypedL O P K C env ks Ts vs vs' →
       TypingOfL O P K C env ks Ts vs'

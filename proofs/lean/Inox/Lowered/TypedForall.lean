@@ -68,7 +68,7 @@ theorem envOk_bind {K : CMap} {T : Id → Option (Id × List Ty × List LK)} {B 
 
 /-- The values of each type of the parameters `ps` are of the kind at its position in `ks`, in
 any environment. -/
-def KindsOk (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+def KindsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) :
     List LK → List Param → Prop
   | [], [] => True

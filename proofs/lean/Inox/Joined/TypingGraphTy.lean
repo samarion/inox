@@ -37,7 +37,7 @@ open Classical in
 /-- The interpretation of the typing symbol of the type `T` at the kind `k` in `env` in the
 intended model, as a function of the SMT values: `true` at the values of the same SMT value as
 the lowering of a value of `T`. -/
-noncomputable def typingGS (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id)
+noncomputable def typingGS (D : List Data) (O : Oracle) (Ps : Program) (K : CMap)
     (C : Codes) (env : Env) (k : LK) (T : Ty) : List Value → Result Value
   | [w] => .Ok (.BoolV (decide (∃ v', trV D v' = trV D w ∧ TypingAt O Ps K C env k T v')))
   | _ => .Stuck
