@@ -353,16 +353,16 @@ theorem sameV_bool (hO : O.Sound) {b : Bool} {w : Value} (h : SameV O Ps (.BoolV
     cases w <;> simp at hn
     rw [hn]
 
-/-- An equivalence that the program respects holds of equal representations. -/
-theorem equiv_of_eq (hO : O.Sound) (hQ : QuotientLaws O Ps)
+/-- An equivalence that the program respects holds of representations that can't be told apart. -/
+theorem equiv_of_sameV (hO : O.Sound) (hQ : QuotientLaws O Ps)
     (hT : ∀ c f tps x y, sort_equality Ps c = some f → TypedRep O Ps f tps x →
       TypedRep O Ps f tps y → TypedArgs O Ps f tps [] [x, y]) {c f : Id} {tps : List Ty}
     {x y : Value} (hc : sort_equality Ps c = some f) (hx : TypedRep O Ps f tps x)
-    (hy : TypedRep O Ps f tps y) (h : Veq O Ps x y true) :
+    (hy : TypedRep O Ps f tps y) (h : SameV O Ps x y) :
     ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true) := by
   obtain ⟨n, hn⟩ := hQ.laws.refl _ _ _ _ hc hx
   obtain ⟨m, w, hm, hw⟩ := (hQ.congr f tps [] [x, x] [x, y] (hT _ _ _ _ _ hc hx hx)
-    (hT _ _ _ _ _ hc hx hy) (.cons (.refl _) (.cons (.eq h) .nil))).1 n _ hn
+    (hT _ _ _ _ _ hc hx hy) (.cons (.refl _) (.cons h .nil))).1 n _ hn
   cases sameV_bool hO hw
   exact ⟨m, hm⟩
 
