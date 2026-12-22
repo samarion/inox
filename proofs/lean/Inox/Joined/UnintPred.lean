@@ -537,6 +537,7 @@ variable {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
 /-- What `buildU` gives is sound at every depth. -/
 theorem buildU_ok (hO : O.Sound)
     (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) (hD : DataOk c.data)
+    (hty : LogosTyping) (hwf : model_wf M)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {kd : List (Id × SK) → Expr → Option SK}
@@ -554,7 +555,7 @@ theorem buildU_ok (hO : O.Sound)
     unfold buildStepU at hL
     split at hL
     · exact predAlts_ok hO hTW hpr hkd hrec _ _ _ _ _ _ _ _ hc hz hL
-    · exact buildStep_ok hO hTW hD hfk hpr hrec _ _ _ _ _ _ _ _ hc hz hL
+    · exact buildStep_ok hO hTW hD hty hwf hfk hpr hG hcalls hrec _ _ _ _ _ _ _ _ hc hz hL
   intro n
   induction n with
   | zero =>
@@ -683,7 +684,7 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
   have hkd : KindsOk O R.program (kindU R (fkOf false R.program) 32) := fun _ _ _ _ h hE =>
     kindU_ok hO hRsp hTW hit (fkOf_ok false _) 32 h hE
   exact altsClauses_sound (c := linkBuild R r L) hty hw hS
-    (buildU_ok (c := linkBuild R r L) hO hTW hS.data (fkOf_ok false _) hpr hkd hG (hM.1 1) 12).2
+    (buildU_ok (c := linkBuild R r L) hO hTW hS.data hty hw (fkOf_ok false _) hpr hkd hG (hM.1 1) 12).2
     hG (hM.1 1) ks
 
 theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
