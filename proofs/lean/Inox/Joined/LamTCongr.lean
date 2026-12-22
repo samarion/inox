@@ -1,5 +1,5 @@
 import Inox.Joined.LamTREval
-import Inox.Joined.LamVars
+import Inox.Joined.LamExtCodes
 
 /-!
 # Function values of integers and Booleans at their types

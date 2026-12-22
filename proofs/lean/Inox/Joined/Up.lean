@@ -633,16 +633,6 @@ theorem fieldKindOfTy_erase : ∀ U : Ty, fieldKindOfTy (erase U) = fieldKindOfT
   | .MapType _ _ | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _
   | .TypeParameter _ | .ADTType _ _ => rfl
 
-theorem lookup_zip_erase : ∀ (tps : List Id) (Ts : List Ty) (a : Id),
-    (tps.zip (erase_all Ts)).lookup a = ((tps.zip Ts).lookup a).map erase
-  | [], _, _ => rfl
-  | _ :: _, [], _ => rfl
-  | b :: tps, T :: Ts, a => by
-    simp only [erase_all_cons, List.zip_cons_cons, List.lookup_cons]
-    split
-    · rfl
-    · exact lookup_zip_erase tps Ts a
-
 theorem fieldKindOfTy_subst_erase (tps : List Id) (Ts : List Ty) (T : Ty) :
     fieldKindOfTy (Inox.Simplified.substTy (tps.zip (erase_all Ts)) T) =
       fieldKindOfTy (Inox.Simplified.substTy (tps.zip Ts) T) := by

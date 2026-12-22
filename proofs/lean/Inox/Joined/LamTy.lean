@@ -20,11 +20,6 @@ the type `ibTy` gives it, in environments whose variables have values of their t
 (`eval_primTy`). The link uses it to type the closures of the lambdas it names by constants.
 -/
 
-/-- The type of a variable in a context of types. -/
-def ibVarTy : List (Id × Ty) → Id → Option Ty
-  | [], _ => none
-  | (y, T) :: rest, x => if x = y then some T else ibVarTy rest x
-
 /-- The type `o` is the integer or the Boolean type `T`. -/
 def ibSame : Option Ty → Ty → Bool
   | some .IntegerType, .IntegerType => true
@@ -86,12 +81,6 @@ def ibArgsTy (Γ : List (Id × Ty)) (as : List Expr) (Ts : List Ty)
   | a :: as, T :: Ts => ibSame (ibTy Γ a F) T && ibArgsTy Γ as Ts F
   | _, _ => false
 end
-
-/-- The value `v` is of the integer or Boolean type `T`. -/
-def IBV : Ty → Value → Prop
-  | .IntegerType, .IntV _ => True
-  | .BooleanType, .BoolV _ => True
-  | _, _ => False
 
 /-- The integer and the Boolean types. -/
 def isIB : Ty → Bool

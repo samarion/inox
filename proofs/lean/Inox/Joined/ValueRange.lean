@@ -3,7 +3,6 @@ import Inox.Joined.LamTR
 import Inox.Lowered.FpRange
 import Inox.Lowered.FpCanon
 import Inox.Data
-import Inox.Joined.Link
 
 /-!
 # The scalars that evaluation gives are within the ranges of their types
@@ -250,7 +249,8 @@ theorem vr_of_ofTy {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .str h => by simp only [value_in_range]; exact valid_chars_of_bound h
   | _, _, .refine h => vr_of_ofTy h
   | _, _, .int _ | _, _, .bool _ | _, _, .adt .. | _, _, .unit | _, _, .rm _ | _, _, .tparam _ _
-  | _, _, .fn | _, _, .set .. | _, _, .map .. | _, _, .tuple _ | _, _, .bag _ | _, _, .prop => by
+  | _, _, .fn | _, _, .pi | _, _, .set .. | _, _, .map .. | _, _, .tuple _ | _, _, .bag _
+  | _, _, .prop => by
     simp [value_in_range]
 
 end Inox.Joined

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FLocal
+import Inox.Joined.Admissible
 import Inox.Reached
 import Inox.Input
 import Inox.Lowered
@@ -394,22 +395,6 @@ value follows its type: a closure of a function type `T` is lowered to its code 
 components of tuples and the fields of data values are lowered at their types (`ctorTys`). Where
 the type doesn't match the value, the value is lowered as `lowerV` lowers it, with codes at that
 type. Values without function values are lowered alike with any codes (`lowerV_noClo`). -/
-
-/-- The type `T` without refinements and dependent types, with the type parameters that `σ` binds
-replaced by their types: the substitution of the type check, which never looks inside refinements,
-so that a type parameter in the base of a refinement stands for its type as well. -/
-def esubst (σ : Id → Option Ty) (T : Ty) : Ty := Inox.Local.tsubst σ (erase T)
-
-/-- The types of the fields of the constructor `c` of the sort `s` at the type arguments `tps`,
-without refinements. -/
-def ctorTys (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (c : Id) :
-    Option (List Ty) :=
-    match lookup_ctor cs c, lookup_sort ss s with
-    | .Ok (.Constructor _ s' fs), .Ok (.Sort _ tparams _ _) =>
-      if s' == s && tparams.length == tps.length then
-        some ((param_types fs).map (esubst fun x => (tparams.zip tps).lookup x))
-      else none
-    | _, _ => none
 
 mutual
 /-- The value of the query of a value `v` of the type `T`, with the codes `cd T` of function
@@ -2165,10 +2150,6 @@ theorem param_ids_interpParams : ∀ (ps : List Id) (Ts : List Ty),
   | x :: ps, [] => by simp [interpParams, param_ids, param_ids_interpParams ps []]
   | x :: ps, _ :: Ts => by simp [interpParams, param_ids, param_ids_interpParams ps Ts]
 
-theorem append_env_nil : ∀ bs : List Binding, append_env bs [] = bs
-  | [] => by simp [append_env]
-  | _ :: bs => by simp [append_env, append_env_nil bs]
-
 /-- The interpretation that `lookup_interpretation` finds is in the list, of its name and its
 type arguments. -/
 theorem lookup_interpretation_mem : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
@@ -3208,14 +3189,6 @@ theorem pow2_eq_toNat (w : Int) : pow2 w = 2 ^ w.toNat := by
   by_cases hw : 0 ≤ w
   · exact pow2_eq hw
   · unfold pow2; rw [dite_eq_left (by omega)]; simp [show w.toNat = 0 by omega]
-
-theorem rat_canon (q : ℚ) :
-    0 < (q.den : Int) ∧ Inox.Semantics.gcd (Inox.Semantics.abs q.num) (q.den : Int) = 1 := by
-  have ha : Inox.Semantics.abs q.num = (q.num.natAbs : Int) := by
-    unfold Inox.Semantics.abs; split <;> omega
-  refine ⟨by exact_mod_cast q.den_pos, ?_⟩
-  rw [ha, Inox.Bridge.gcd_nat]
-  exact_mod_cast q.reduced
 
 theorem det_has_type_arg0 {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars : List Binding}
     {x : Value} {T : Ty}

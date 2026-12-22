@@ -79,10 +79,6 @@ theorem ibv_baseTy : ∀ {xs : List Value} {Ts : List Ty}, (∀ T ∈ erase_all 
       refine .cons (by rw [baseTy_of_erase hT]; exact h1)
         (ibv_baseTy (fun U hU => hA U (List.mem_cons_of_mem _ hU)) h2)
 
-theorem eraseAll_length : ∀ Ts : List Ty, (erase_all Ts).length = Ts.length
-  | [] => by simp [erase_all]
-  | T :: Ts => by simp [erase_all, eraseAll_length Ts]
-
 theorem ib_erase_all : ∀ l : List Ty, (∀ T ∈ l, intOrBool T = true) →
     ∀ T ∈ erase_all l, intOrBool T = true
   | [], _, T, hT => by simp [erase_all] at hT

@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.TypeOfBridge
-import Inox.Joined.ChainLower
+import Inox.Joined.TypedClosures
 
 /-!
 # Admissible values are type-checked values

@@ -250,10 +250,6 @@ def branchesOk (F : List FunDef) (A : List (Ty × Id × Id)) (M : List (Id × Li
       | _ => false
     | none => false
 
-/-- The functions of a program. -/
-def progFuns : Program → List FunDef
-  | .Program fs _ _ _ _ _ => fs
-
 /-- The names of parameters. -/
 def paramNames (fs : List Param) : List Id := fs.map fun | .Param f _ => f
 
