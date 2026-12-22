@@ -375,15 +375,14 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
           -- an instance that gets stuck is lowered to one that gets stuck where the guard holds,
           -- which the lowered quantifier skips too
           have hns0 : partialFns Ps = true →
-              (∃ bs, bind_all (param_ids [.Param x T]) [.IntV i] = .Ok bs) →
-              ¬ ∃ m, finstance noGraph O Ps m (Env.Env [] vars0) [.Param x T] [.IntV i] b =
-                .Stuck := by
+              (∃ bs, bind_all (param_ids [.Param x T]) [w] = .Ok bs) →
+              ¬ ∃ m, finstance noGraph O Ps m (Env.Env [] vars0) [.Param x T] [w] b = .Stuck := by
             rintro hpf - ⟨ms, hms⟩
             simp only [finstanceA, param_ids, bind_all, append_env] at hms
-            have hEx : EnvOk G O P S.ctors C S.kinds Cd B (forallCtx Γ x x' .int)
-                (.Env [] (.Binding x (.IntV i) :: vars0))
-                (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
-              envOk_forall hΓ (.int i) rfl rfl
+            have hEx : EnvOk G O P S.ctors C S.kinds Cd B (forallCtx Γ x x' (primK b0))
+                (.Env [] (.Binding x w :: vars0))
+                (.Env tys' (.Binding x' w :: vars')) CT :=
+              envOk_forall hΓ (kept_has hw0) (witV0_prim hw0) (primK_plain b0)
             obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
               hMerge hBase hDk hPS hpf hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx hms
             refine hns (hC.partialP hpf) ⟨_, rfl⟩ ⟨max N1 m', ?_⟩

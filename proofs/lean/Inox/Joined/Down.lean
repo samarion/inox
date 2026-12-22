@@ -289,10 +289,7 @@ theorem fieldTyOk_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
       first
       | (cases T' <;> simp [fieldTyOk] at hr; done)
       | ((rw [(hTW.so hO).has_type] at h <;> try twf)
-         cases v <;> first
-           | trivial
-           | (simp [prim_has_type] at h; done)
-           | (simp [prim_has_type] at h; trivial))
+         cases v <;> trivial)
 
 section Down
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}

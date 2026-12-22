@@ -2142,13 +2142,14 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       · next x T body t k' b'' =>
         split at h
         · next k T' hk htI =>
+          obtain ⟨hsafe, h⟩ := (Bool.and_eq_true _ _).mp h
           split at h
           swap
           · cases h
           next b0 rs hrs =>
           have hbk := refChainB_kept hrs
           simp only [Bool.and_eq_true, beq_iff_eq] at h
-          obtain ⟨⟨⟨⟨hsafe, hkk⟩, hTT⟩, hpk⟩, hb⟩ := h
+          obtain ⟨⟨⟨hkk, hTT⟩, hpk⟩, hb⟩ := h
           subst k'
           have hpe : pair_type [] [] [] T' T = some [] := by
             unfold pairNil at hTT
@@ -4204,7 +4205,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let L : Link := { L with lf := L.lf.filter fun q => lfOk q.1 }
   -- the lambdas that the query names by one constant, up to the names of the variables that they
   -- bind
-  let lr := (F.lams ++ F.lfs).filter fun (y, ps, b) =>
+  let lr := (F.lams ++ F.lfs.map fun q => (q.1, q.2.1, q.2.2.1)).filter fun (y, ps, b) =>
     (L.lm ++ (L.lc ++ L.lf)).all (fun m => m.1 != y ||
       !(Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2.1 b)) &&
     lrNamed L (y, ps, b)

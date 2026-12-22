@@ -229,7 +229,7 @@ theorem neverStuck_sound {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Pa
 /-- A proposition of `neverIs` at `b` never evaluates to `b`. -/
 theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {tot : Bool}
     (hT : tot = true → partialFns P = false) :
-    ∀ (n : Nat) (b : Bool) (e : Expr), neverIs tot (partialFns P) (pCs P) (pSs P) n b e = true →
+    ∀ (n : Nat) (b : Bool) (e : Expr), neverIs tot (pCs P) (pSs P) n b e = true →
       ∀ fuel vars, ftruth noGraph O P fuel (.Env [] vars) e ≠ .Ok b
   | 0, _, _, h => by simp [neverIs] at h
   | n + 1, b, e, h => by
@@ -332,26 +332,12 @@ theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
             rcases Bool.or_eq_true _ _ ▸ h.1.2 with ht | hs
             · rw [hT ht] at hp; cases hp
             · exact neverStuck_sound hO hs hbs k _ hk
-        have h2 := h.2
-        split at h2
-        · have hge : ∀ k env', feval noGraph O P k env' body = .Ok (.BoolV false) :=
-            fun _ _ => Inox.Simplified.geval_eval hO 1000 body (gfalse_spec h2)
-          obtain ⟨m, hm⟩ := hw fun _ ⟨bs, hbs⟩ ⟨k, hk⟩ => by
-            simp only [finstanceA, hbs, hge] at hk
-            cases hk
-          simp only [ftinstanceA] at hm
-          split at hm
-          · rw [Inox.FMono.ftruth_of_bool (hge _ _)] at hm
-            cases hm
-          · cases hm
-          · cases hm
-        · next hpf =>
-          obtain ⟨m, hm⟩ := hw fun h' => absurd h' hpf
-          simp only [ftinstanceA] at hm
-          split at hm
-          · exact ih _ _ h2 _ _ hm
-          · cases hm
-          · cases hm
+        obtain ⟨m, hm⟩ := hw
+        simp only [ftinstanceA] at hm
+        split at hm
+        · exact ih _ _ h.2 _ _ hm
+        · cases hm
+        · cases hm
     · cases h
 
 end Inox.Joined
