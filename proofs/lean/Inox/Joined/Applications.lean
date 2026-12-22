@@ -2359,7 +2359,7 @@ theorem csame_setArg {O : Oracle} {P : Program} {K : Id → Option Id} {C : Code
       (fun v hv => hpE (hy v hv))
   have hbwd : TR O P (erase (.SetType E)) (.SetV A xs) (.SetV A0 ys) :=
     tr_set_members hfo hs hs0 (hA.trans hA0.symm) hnx hny hm (fun v hv => hpE (hx v hv))
-  exact .step ⟨hfwd, hbwd, hs0, hs⟩
+  exact .step ⟨hs0, hs, .inl ⟨hfwd, hbwd⟩⟩
 
 /-- A value of a type of `primEK` is of the primitive kind. -/
 theorem ofV_of_ofTy {cs : List Constructor} {ss : List ADTSort} {A : Ty} {p : PK} {v : Value}
@@ -2534,7 +2534,7 @@ theorem csame_mapArg {O : Oracle} {P : Program} {K : Id → Option Id} {C : Code
       have hbwd := tr_map_lookups hfo hs1 hs0 (hek.trans hek0.symm) (hew.trans hew0.symm) hdp
         (nd hn hpx) (nd hn0 hpy) hpx hpy fun k => (hl k).symm
       simp only [erase, hEA, hEB]
-      exact .step ⟨hfwd, hbwd, hs0, hs1⟩
+      exact .step ⟨hs0, hs1, .inl ⟨hfwd, hbwd⟩⟩
     | _ => simp [VK] at h2
   | _ => simp [VK] at h1
 
@@ -4829,8 +4829,7 @@ theorem lamTyped_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {h 
   have hpi' : ∀ T ∈ param_types ps, intOrBool T = true := List.all_eq_true.mp hpi
   have hps : erase_all ((param_types ps).map (esubst fun x => List.lookup x [])) =
       param_types ps := by
-    rw [List.map_congr_left (g := id) fun T hT => esubst_ib _ (hpi' T hT), List.map_id]
-    exact erase_all_ibs hpi'
+    rw [esubsts_ib _ hpi', erase_all_ibs hpi']
   have hd : erase (L.dTy R h) = .FunctionType (erase_all Ts) (erase U) := by
     simp only [Link.dTy, hT, Option.getD_some, erase]
   unfold lamTyped at htyp
@@ -4853,7 +4852,9 @@ theorem lamTyped_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link} {h 
       obtain ⟨T0, hx, rfl⟩ := hx
       rw [erase_erase]
       exact hv x T0 hx
-    · exact tr_self_of_funPlain hO.toSoundRest hf
+    · have := tr_self_of_funPlain hO.toSoundRest hf
+      rw [hd]
+      simpa only [erase] using this
   · cases htyp
 
 /-- Arguments of the types `Ts`, at the link codes, and other values of those types related by
@@ -4913,7 +4914,7 @@ theorem csames_of_vks {K : Id → Option Id} (hK : ∀ c d c', K c = some c' →
           (.cons h .nil) (.cons h0 .nil) (fun y hy => by simp at hy; subst hy; exact hcf _ h)
           (by simpa [VKs] using vk_all h1.1) (by simpa [VKs] using h2')
         cases this
-        exact .step ⟨hs, hs, hs, hs⟩
+        exact .step (cstep_self hs)
 
 theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D)
     (hF : FoData D)
@@ -4991,19 +4992,6 @@ theorem ibv_erase_of_ofTy {cs : List Constructor} {ss : List ADTSort} :
     refine .cons ?_ (ibv_erase_of_ofTy (fun U hU => hA U (List.mem_cons_of_mem _ hU)) h2)
     have := ibv_of_ofTy h1 (by rw [baseTy_of_erase hT]; exact hT)
     rwa [baseTy_of_erase hT] at this
-
-/-- Members of a class at the integer or the Boolean type are the same. -/
-theorem csame_ib_eq {O : Oracle} {P : Program} {U : Ty} (hU : intOrBool U = true) {a b : Value}
-    (h : CSame O P U a b) : a = b := by
-  have hU' : U = .IntegerType ∨ U = .BooleanType ∨ U = .UnitType := by
-    cases U <;> simp_all [intOrBool]
-  induction h with
-  | step h => exact cstep_plain h (.inl (by
-      have hv := tr_valTy h.1
-      cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;>
-        cases a <;> simp [valTy, baseV] at hv <;> simp [Plain]))
-  | symm _ ih => exact ih.symm
-  | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 /-- With codes of classes, a value of the code of `v` at a type erased to results of integers or
 Booleans has the applications of `v` on arguments related to themselves. -/
@@ -13467,7 +13455,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
             obtain rfl : T = .IntegerType := by rw [← hTp]; simp [Link.laTy, hn']
             obtain ⟨i, rfl⟩ : ∃ i, u = .IntV i := by
               have := hIB p.1 .IntegerType hx rfl u hu
-              cases u <;> simp_all [IBV]
+              cases u <;> first | exact ⟨_, rfl⟩ | exact this.elim
             exact ⟨.base rfl, rfl⟩
           · rcases hwit p hp with hn' | ⟨g', Ts', U', hg', hA, -, -, -, hlt⟩
             · exact absurd (show L.ψ.lookup p.1 = some g from hs) (by rw [hn']; simp)

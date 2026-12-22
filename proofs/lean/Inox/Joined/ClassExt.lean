@@ -37,22 +37,26 @@ theorem trk_ib {j : Nat} {T : Ty} (hT : intOrBool T = true) {a b : Value}
     exact ⟨rfl, ibv_of_baseV hT ha'⟩
   | _ => first | simp_all [intOrBool]
 
+/-- Members of a class at the integer or the Boolean type are the same. -/
+theorem csame_ib_eq {U : Ty} (hU : intOrBool U = true) {a b : Value} (h : CSame O P U a b) :
+    a = b :=
+  csame_plain h (.inl (by
+    have hv := tr_valTy (csame_self h).1
+    cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;>
+      cases a <;> simp [valTy, baseV] at hv <;> simp [Plain]))
+
 /-- Closures of one class at a type of parameters of integers and Booleans and of results of
 integers or Booleans have the same values on such arguments. -/
 theorem csame_ib_has (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {As : List Ty} {U : Ty}
     (hU : intOrBool U = true) {f g : Value} (h : CSame O P (.FunctionType As U) f g)
     {xs : List Value} (hxs : List.Forall₂ IBV As xs) (r : Value) :
     (∃ n, apply O P true n f xs = .Ok r) ↔ (∃ m, apply O P true m g xs = .Ok r) := by
-  have hp : ∀ {a b : Value}, CSame O P U a b → a = b := fun {a b} hab => csame_plain hab (.inl (by
-    have hv := tr_valTy (csame_self hab).1
-    cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;>
-      cases a <;> simp [valTy, baseV] at hv <;> simp [Plain]))
   obtain ⟨h1, h2⟩ := csame_apply_fun hO hTW (trl_of_ibv hxs) h
   refine ⟨fun ⟨n, ha⟩ => ?_, fun ⟨n, ha⟩ => ?_⟩
   · obtain ⟨m, b, hb, hab⟩ := h1 n r ha
-    exact ⟨m, by rwa [← hp hab] at hb⟩
+    exact ⟨m, by rwa [← csame_ib_eq hU hab] at hb⟩
   · obtain ⟨m, b, hb, hab⟩ := h2 n r ha
-    exact ⟨m, by rwa [hp hab] at hb⟩
+    exact ⟨m, by rwa [csame_ib_eq hU hab] at hb⟩
 
 /-- A closure of parameters of the integer and Boolean types `As`, whose values at such arguments
 are of the integer or Boolean type `U`. -/
