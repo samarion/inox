@@ -3,6 +3,7 @@ import Inox.TypedTerms.Clauses
 import Inox.TypedTerms.Literals
 import Inox.TypedTerms.Negation
 import Inox.TypedTerms.Query
+import Inox.TypedTerms.SetTerms
 import Inox.Reached.Total
 import Inox.Joined.TypingGraphTy
 
@@ -23,6 +24,8 @@ one that holds, unless `z` holds the lowering of a value of `T` (`RecOk`):
 - a value of a datatype is of a sort of the input, unless one of its fields isn't of the type that
   the sort gives it, for each constructor of the input, where each field is in scope of the types
   of those after it, and likewise the components of tuples and of dependent tuples;
+- a set of refined primitive values whose elements the query writes out is of the type of these sets,
+  unless one of its elements isn't of the type of the elements;
 - a type parameter is what it stands for, in its own type environment;
 - a value is of any type, functions too, that a typing symbol of the query says it is of.
 -/
@@ -233,6 +236,17 @@ def symAlts (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (T A : Ty) :
       | _ => none
     | _, _ => none).take 1
 
+/-- The conditions of a set of values of the refined primitive type `T`, of the type `A` of the query,
+that is made of the empty set, singletons and unions: those of its elements. -/
+def setAlts (c : BuildSig) (rec : Alts) (tenv : List TypeBinding) (ctx : List CVar) (z : SmtTerm)
+    (T A : Ty) : List (List SmtTerm) :=
+  match collPrim (stripRefs T), setTerms (trT c.data A) z with
+  | some _, some ts =>
+    if tyBeq (stripRefs T) A && ts.all fun t => decide (__smtx_typeof t = trT c.data A) then
+      allAlts altCap (fun t => rec true tenv ctx t T A) ts
+    else []
+  | _, _ => []
+
 /-- One step of `build`, without the typing symbols of `T` itself. -/
 def buildStep (c : BuildSig) (rec : Alts) : Alts := fun full tenv ctx z T A =>
   match T, A with
@@ -258,6 +272,7 @@ def buildStep (c : BuildSig) (rec : Alts) : Alts := fun full tenv ctx z T A =>
     | .Datatype s dd => fieldAlts rec full (fieldT s dd 0 z) tenv ctx 0 (ps ++ [.Param "" U]) As
     | _ => []
   | .ADTType sI args, .ADTType n [] => adtAlts c rec full tenv z sI args n
+  | .SetType T, .SetType A => setAlts c rec tenv ctx z T A
   | _, _ => []
 
 /-- The conditions under which `z`, a value of the type `A` of the query, may not hold a value of
@@ -272,6 +287,7 @@ mutual
 /-- The lowerings of values of the type `A` of the query are of the kind `k`. -/
 def anyTo : LK → Ty → Bool
   | .tuple ks, .TupleType As => anyTos ks As
+  | .set (.prim p), .SetType A => decide (collPrim A = some p)
   | k, _ => kindLe .any k
 /-- `anyTo` of the components of a tuple. -/
 def anyTos : List LK → List Ty → Bool
@@ -440,6 +456,21 @@ theorem vk_of_anyTo {D : List Data} {K : Id → Option Id} (k : LK) (A : Ty) (v 
       cases hr with
       | prim h => simp [Inox.Encoded.IsPrim] at h
       | tuple hs => exact vks_of_anyTos (fun k hk A v w => vk_of_anyTo k A v w) ha hvs hs
+    | _ => exact absurd ha hk
+  | set e =>
+    cases e with
+    | prim p =>
+      cases A with
+      | SetType A =>
+        simp only [anyTo, decide_eq_true_eq] at ha
+        obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set hw
+        cases hr with
+        | prim h => simp [Inox.Encoded.IsPrim] at h
+        | set _ _ =>
+          simp only [VK]
+          exact Inox.Joined.pw_self fun x hx => (collPrim_has (T := fun _ => none)
+            (Cd := fun _ _ => False) ha (hxs x hx)).2
+      | _ => exact absurd ha hk
     | _ => exact absurd ha hk
   | _ => exact absurd ha hk
 termination_by sizeOf k
@@ -744,8 +775,53 @@ theorem symAlts_ok {P Pq : Program} {G : Graph}
     · cases hm
   · cases hm
 
+/-- The conditions of a set whose elements the query writes out. -/
+theorem setAlts_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data) {P : Program}
+    {rec : Alts} (hrec : RecOk c.data O P c.names C CT M rec) {tenv : List TypeBinding}
+    {ctx : List CVar} {bs : List Binding} {z : SmtTerm} {T A : Ty} {G : List SmtTerm} {full : Bool}
+    (hc : CtxOk c.data O P c.names C CT M tenv ctx bs) (hz : AtTy c.data M z (.SetType A))
+    (hG : G ∈ setAlts c rec tenv ctx z T A) :
+    (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+      Got c.data O P c.names C M full (.Env tenv bs) z (.SetType T) (.SetType A) := by
+  unfold setAlts at hG
+  split at hG
+  · next p ts hp hts =>
+    split at hG
+    · next hok =>
+      simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hok
+      obtain ⟨hTA, htt⟩ := hok
+      have hTA := tyBeq_eq _ _ hTA
+      subst hTA
+      by_cases hg : ∃ g ∈ G, __smtx_model_eval M g = .Boolean true
+      · exact .inl hg
+      refine .inr ?_
+      obtain ⟨hF, -, -⟩ := collPrim_frag (D := c.data) hp
+      have hN : trT c.data (stripRefs T) ≠ .None ∧ smtNoReal (trT c.data (stripRefs T)) = true := by
+        rcases (collPrim_spec hp).1 with h | h | ⟨_, _, h⟩ | h <;> rw [h] <;> simp [trT, smtNoReal]
+      have hev := setTerms_eval hty hwf hN.1 z hts htt
+      obtain ⟨w0, hw0, -⟩ := hz
+      have hSE : SetEl c.data (stripRefs T) := by
+        obtain ⟨_, _, rfl, -⟩ := hasV_set hw0
+        simp only [HasV] at hw0
+        exact hw0.2.1.2
+      obtain ⟨w, hw, hwT, ht, hr⟩ := set_got (P := P) (K := c.names) (C := C) (tenv := tenv) (bs := bs)
+        hO hTW hD hp hSE (us := ts.map (__smtx_model_eval M)) (fun u hu => by
+          obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hu
+          obtain ⟨h1, h2⟩ := vals_ok hty hwf hN.1 htt _ hu
+          obtain ⟨u, hu, huT, -⟩ := QBindTy.value_of_typeof hD (.base (collPrim_spec hp).1.base) hF
+            hN.2 h2 h1
+          obtain ⟨G', hG', hsub⟩ := allAlts_spec hG t ht
+          rcases hrec _ _ _ _ _ _ _ _ hc ⟨u, huT, hu.symm⟩ hG' with ⟨g, hgG, hgt⟩ |
+            ⟨v, w, he, hf, hT, hr⟩
+          · exact absurd ⟨g, hsub hgG, hgt⟩ hg
+          · cases vr_refPrim hO hTW hp hT hr
+            exact ⟨v, ⟨hf rfl, hT⟩, he⟩)
+      exact ⟨w, w, hev.trans hw, fun _ => hwT, ht, hr⟩
+    · cases hG
+  · cases hG
+
 /-- One step of `build` is sound where the steps under it are. -/
-theorem buildStep_ok (hD : DataOk c.data)
+theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {rec : Alts} (hrec : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec) :
@@ -836,10 +912,12 @@ theorem buildStep_ok (hD : DataOk c.data)
     · cases hG
   · -- a datatype
     exact adtAlts_ok hO hTW hD hrec hz hG
+  · -- a set
+    exact setAlts_ok hO hTW hty hwf hD hrec hc hz hG
   · cases hG
 
 /-- What `build` gives is sound at every depth. -/
-theorem build_ok (hD : DataOk c.data)
+theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {Pq : Program} {G : Graph}
@@ -857,7 +935,7 @@ theorem build_ok (hD : DataOk c.data)
         rw [Bool.not_eq_true] at hf
         subst hf
         exact symAlts_ok hO hTW hG hcalls hz hL
-    · exact buildStep_ok hO hTW hD hfk hpr (build_ok hD hfk hpr hG hcalls n) _ _ _ _ _ _ _ _ hc hz hL
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr (build_ok hty hwf hD hfk hpr hG hcalls n) _ _ _ _ _ _ _ _ hc hz hL
 
 
 open Classical in
@@ -901,7 +979,7 @@ theorem buildClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.
             obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFreeT_of hR) hBf (noRealT_sound hflat)
               hT.1 hT.2
             refine orAll_true hty hwf hb (Or.imp_left holds_not_refuted ?_)
-            refine (buildStep_ok hO hTW hS.data hfk hpr (build_ok hO hTW hS.data hfk hpr hG hcalls n)
+            refine (buildStep_ok hO hTW hty hwf hS.data hfk hpr (build_ok hO hTW hty hwf hS.data hfk hpr hG hcalls n)
               _ [] [] [] z T B L trivial ⟨w, hw, he⟩ hL).imp_right fun ⟨v, w', he', hf', hT', hr⟩ => ?_
             have hGg := hG _ _ _ _ hf
             rw [← hname] at hGg
