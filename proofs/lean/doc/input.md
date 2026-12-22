@@ -1619,30 +1619,3 @@ tree that a bag is built of, or the field `tree` of another bag (`IsOperand`).
 
 The constraints of `expressions/bags` with one bag operation, and those with
 bag literals of one element, have no solution so.
-
-## Inputs that compare or apply lambdas ([`LamInput.lean`](../Inox/LamInput.lean))
-
-- `no_input_solution_lamNe` says that an input whose only constraint is that
-  two lambdas of an integer differ has no solution where their bodies have
-  outcomes (`outOf`): a comparison of linear functions of the parameter where
-  the body has a value, and a piecewise linear function that is that value,
-  through `let`s, conditionals and calls of functions whose bodies are
-  assumptions. Its query is lowered to the inequality of integer constants of
-  the lambdas and to whether the applications of their dispatch function differ
-  at a point, and the equations of the dispatch function have the same outcomes
-  (`lamNeCheck`). A solution of the input gives a point where one lambda has a
-  value and the other doesn't, or both have different ones, so a solution of
-  the query in the graph that answers the dispatch function with the values of
-  the bodies, and the functions of failures with whether they fail, which
-  `no_solution_of_reachedA` excludes.
-- `no_input_solution_lamApp` says that an input whose only constraint is that
-  its variable is a lambda whose application to an integer has a value has no
-  solution where the outcome of the body at that integer is a failure or
-  another value (`lamAppCheck`): the variable equals the lambda on the
-  integers, as its parameters are integers.
-  Where functions are compared by their values, the constraint is read as
-  the proposition that the variable is extensionally the lambda, and
-  `no_input_solution_lamAppX` says the same (`lamAppXCheck`): the variable
-  has the value at the integer, so the oracle's extensional equality, which
-  holds, gives the lambda an equal value there
-  ([`LamExt.lean`](../Inox/LamExt.lean)).

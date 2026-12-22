@@ -15,7 +15,7 @@ import Inox.IntendedClass
 whatever the interpretations of its uninterpreted functions, given the soundness of Logos and an
 oracle that gives the semantics. It has no other hypothesis: each arm of `certify` is a theorem
 whose computed hypotheses are the arm's checks (`linkedWhy_sound`, `bagsWhy_sound`,
-`lamNeWhy_sound`, `inputWhy_sound`), the readings of the script are any (`termsWhy_sound`, of any
+`inputWhy_sound`), the readings of the script are any (`termsWhy_sound`, of any
 hints), and the readings of the input other than the default one differ from it in their kinds
 only, which a solution doesn't read.
 
@@ -225,26 +225,6 @@ theorem hintedWhy_sound {certificate : Logos.Sexp} {checked : Checked}
       · exact foldsWhy_sound sound hty hO hEC hRsp hTW hAccept h hR0
     · simp at h
 
-omit hEC hRsp in
-/-- The arm of two lambdas that the query says don't differ. -/
-theorem lamNeWhy_sound {certificate : Logos.Sexp} {checked : Checked}
-    (hAccept : accept certificate = .ok checked)
-    (h : (lamNeWhy certificate checked).isSome = true) {R0 : InputRead}
-    (hR0 : readInput certificate = .ok R0) :
-    ∀ (is : List Interpretation) vs, ¬ InputSolution O { R0 with interps := is } vs := by
-  unfold lamNeWhy at h
-  split at h
-  · next r R hr hR =>
-    rw [hR0] at hR
-    cases hR
-    have hc := arm_isSome h
-    simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
-    obtain ⟨⟨⟨hnil, hcheck⟩, hsrc⟩, hne⟩ := hc
-    have htrust : r.TrustedHold := fun t ht => by rw [hnil] at ht; cases ht
-    exact Inox.LamInput.no_input_solution_lamNe sound hO (hTW R0.program) hty hAccept rfl rfl rfl hr
-      hcheck htrust hsrc hR0 hne
-  · simp at h
-
 end
 
 /-- The arm of the outcomes of the functions of the input doesn't read its interpretations. -/
@@ -273,8 +253,6 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : 
   rcases isSome_orElse h with h | h
   · exact no_input_solution_of_false hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
-  · exact Inox.LamInput.no_input_solution_lamApp hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
-  rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamExt hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamSetMem hO hEC (R := { R0 with interps := is }) (arm_isSome h)
@@ -301,9 +279,7 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
     rcases isSome_orElse h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
       exact hintedWhy_sound sound hty hO hEC hRsp hTW hAccept h hR is hit
-    · rcases isSome_orElse h with h | h
-      · exact lamNeWhy_sound sound hty hO hTW hAccept h hR is
-      · exact inputWhy_sound hO hEC hTW h hR is
+    · exact inputWhy_sound hO hEC hTW h hR is
   · exact inputWhy_sound hO hEC hTW h hR is
 
 /-- Semantic version of `certify_sound`: where `certify` holds of a certificate, no values of

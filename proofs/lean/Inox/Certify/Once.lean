@@ -107,14 +107,6 @@ theorem hintedWhyS_eq (certificate : Logos.Sexp) (checked : Checked)
   simp only [hintedWhyS, stepsOf, termSteps_eq_P, foldsWhyS_eq, hintedWhy]
   rfl
 
-/-- `lamNeWhy` of the plain reading `b` of the script. -/
-def lamNeWhyS (certificate : Logos.Sexp) (b : Reading) : Option String :=
-  match b.steps.get, readInput certificate with
-  | .ok r, .ok R =>
-    arm (r.trusted.isEmpty && r.check && sourceCheck r && Inox.LamInput.lamNeCheck R r)
-      "the input has no solution: its two lambdas don't differ"
-  | _, _ => none
-
 /-- `inputSolutionWhy`, with what Logos accepts of the certificate and the readings of its
 script with each of its hints (`tableOf`). -/
 def inputSolutionWhyW (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps)) :
@@ -122,9 +114,6 @@ def inputSolutionWhyW (certificate : Logos.Sexp) (acc : Except String (Checked �
   match acc with
   | .ok (checked, ss) =>
     ss.findSome? (hintedWhyS certificate checked) <|>
-      (match ss with
-       | s :: _ => lamNeWhyS certificate s.base
-       | [] => none) <|>
       inputWhy certificate
   | .error _ => inputWhy certificate
 
@@ -143,10 +132,6 @@ theorem tableOf_eq (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) :
   dsimp only
   split <;> rfl
 
-theorem lamNeWhyS_eq (certificate : Logos.Sexp) (checked : Checked) :
-    lamNeWhyS certificate (stepsOf (parsed checked) [] (plainHints certificate checked)).base = lamNeWhy certificate checked :=
-  rfl
-
 theorem inputSolutionWhyW_eq (certificate : Logos.Sexp) :
     inputSolutionWhyW certificate (acceptTable certificate) = inputSolutionWhy certificate := by
   unfold inputSolutionWhyW acceptTable inputSolutionWhy
@@ -154,10 +139,7 @@ theorem inputSolutionWhyW_eq (certificate : Logos.Sexp) :
   | error e => rfl
   | ok checked =>
     simp only [Except.map]
-    rw [show (match tableOf certificate checked (parsed checked) with
-        | s :: _ => lamNeWhyS certificate s.base
-        | [] => none) = lamNeWhy certificate checked from rfl,
-      tableOf_eq, List.findSome?_map]
+    rw [tableOf_eq, List.findSome?_map]
     have h1 : (hintsOf certificate checked).findSome?
         ((hintedWhyS certificate checked) ∘ fun x => stepsOf (parsed checked) x.1 x.2) =
         (hintsOf certificate checked).findSome?

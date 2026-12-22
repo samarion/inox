@@ -259,14 +259,12 @@ Informational table computed from the top-level match arms of `def lower` in `pr
 
 ## Zero-trust `certify` arm summary
 
-Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 7 theorem arms (1 in `linkedWhy`, 1 in `lamNeWhy`, 5 in `inputWhy`) and 5 tag checks.
+Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`certify` / `certifyWhy`) and `tagCheckList` in `proofs/lean/Inox/Certify/Rules.lean`. 5 theorem arms (1 in `linkedWhy`, 4 in `inputWhy`) and 5 tag checks.
 
 | Function | Condition | Verdict |
 | --- | --- | --- |
 | `linkedWhy` | `(choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L` | the input has no solution |
-| `lamNeWhy` | `r.trusted.isEmpty && r.check && sourceCheck r && Inox.LamInput.lamNeCheck R r` | the input has no solution: its two lambdas don't differ |
 | `inputWhy` | `R.isFalse` | the input has no solution: a constraint simplifies to false |
-| `inputWhy` | `Inox.LamInput.lamAppCheck R` | the input has no solution: its lambda doesn't give the value of its application |
 | `inputWhy` | `Inox.LamInput.lamExtCheck R` | the input has no solution: the bodies of its lambdas decide their extensional equality against it |
 | `inputWhy` | `Inox.LamInput.lamSetMemCheck R` | the input has no solution: the bodies of its lambdas decide the membership of one in a set of the others against it |
 | `inputWhy` | `Inox.LamInput.lamCloCheck R` | the input has no solution: the outcomes of its functions decide their comparison against it |

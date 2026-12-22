@@ -206,26 +206,15 @@ def hintedWhy (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEva
     | .ok r => if r.negs == 0 then none else foldsWhy certificate checked tups { h with negs := false }
     | .error _ => none
 
-/-- The arm of `Inox.LamInput.no_input_solution_lamNe`: the only constraint of the input is that
-two lambdas differ, and the query says they don't. -/
-def lamNeWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
-  match termSteps checked [] (plainHints certificate checked), readInput certificate with
-  | .ok r, .ok R =>
-    arm (r.trusted.isEmpty && r.check && sourceCheck r && Inox.LamInput.lamNeCheck R r)
-      "the input has no solution: its two lambdas don't differ"
-  | _, _ => none
-
 /-- The arms of the input alone, which need no certificate: a constraint simplifies to `false`
 (`no_input_solution_of_false`), or the bodies of its lambdas or the outcomes of its functions
-decide its constraint against it (`Inox.LamInput.no_input_solution_lamApp`,
-`Inox.LamInput.no_input_solution_lamExt`, `Inox.LamInput.no_input_solution_lamSetMem`,
+decide its constraint against it (`Inox.LamInput.no_input_solution_lamExt`,
+ `Inox.LamInput.no_input_solution_lamSetMem`,
 `Inox.LamInput.no_input_solution_lamClo`). -/
 def inputWhy (certificate : Logos.Sexp) : Option String :=
   match readInput certificate with
   | .ok R =>
     arm R.isFalse "the input has no solution: a constraint simplifies to false" <|>
-    arm (Inox.LamInput.lamAppCheck R)
-      "the input has no solution: its lambda doesn't give the value of its application" <|>
     arm (Inox.LamInput.lamExtCheck R)
       "the input has no solution: the bodies of its lambdas decide their extensional equality against it" <|>
     arm (Inox.LamInput.lamSetMemCheck R)
@@ -241,7 +230,6 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
   match accept certificate with
   | .ok checked =>
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
-      lamNeWhy certificate checked <|>
       inputWhy certificate
   | .error _ => inputWhy certificate
 
