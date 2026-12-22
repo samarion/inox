@@ -1,0 +1,297 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.Applications
+import Inox.Joined.ChainLower
+import Inox.LocalTyping
+import Inox.Lowered.IntendedClasses
+
+/-!
+# The parameter types that the typing symbols of the arguments decide
+
+The refinements of the result of an uninterpreted function hold where its arguments are of the
+types of its parameters. The query guards them by the typing symbols of these types, at the
+lowerings of the arguments. In the intended model such a symbol holds of a value where some value
+of the same SMT value is the lowering of a value of the type (`typingGS`), which says that the
+argument itself is of the type where its lowering determines its typing (`LowDecides`).
+
+- `typingGS_iff`: the call of a typing symbol at the lowering of a value whose typing is so
+  determined is the typing of that value.
+- `lowDecides_unique`: the lowering determines the typing where it determines the value, and
+  so it does for values without functions or collections (`lowDecides_plain`) and at the kinds of
+  primitive values with an encoding of their own (`lowDecides_encoded`).
+- `has_type_same_class`: values of one class are of the same types, so that the lowering determines
+  the typing where it determines the class (`lowDecides_class`), as it does for function values
+  whose codes are their classes (`lowDecides_faithful`).
+- `lowDecides_code`: with the codes of the link, which stand for classes at the erased type of the
+  function, it does where the predicates of the refinements type check (`refsTc`): they say the
+  same of the values of one class (`refsHold_csame`).
+- `params_of_guards`: arguments that the typing symbols accept, each in the environment of those
+  before it, are of the types of the parameters (`params_have_types`), the premise of
+  `unint_typed_of_args`.
+-/
+
+namespace Inox.Joined
+
+open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Simplified
+
+set_option linter.unusedSectionVars false
+set_option linter.concreteInstances false
+variable [FunTyping]
+attribute [local instance] FunCodes.classes
+
+/-- The lowering `v'` of `v` at the kind `k` determines that `v` is of the type `T` in `env`: where
+a value of `T` has a lowering of the same SMT value, `v` is of `T`. -/
+def LowDecides (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+    (env : Env) (k : LK) (T : Ty) (v v' : Value) : Prop :=
+  ∀ u u', LTyped O Ps K C env k T u u' → trV D u' = trV D v' → O.has_type Ps env v T = true
+
+/-- The lowering determines the typing of a value that it determines. -/
+theorem lowDecides_unique {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
+    (h : ∀ u u', LTyped O Ps K C env k T u u' → trV D u' = trV D v' → u = v) :
+    LowDecides D O Ps K C env k T v v' :=
+  fun u u' hu he => h u u' hu he ▸ hu.1
+
+/-- A typing symbol that is `true` at the lowering of a value whose typing it determines says that
+the value is of the type. -/
+theorem typed_of_typingGS {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
+    (hd : LowDecides D O Ps K C env k T v v')
+    (h : typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true)) : O.has_type Ps env v T = true :=
+  let ⟨u', he, u, hu⟩ := typingGS_true h
+  hd u u' hu he
+
+/-- The call of a typing symbol at the lowering of a value whose typing it determines is `true`
+exactly where the value is of the type. -/
+theorem typingGS_iff {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
+    (hd : LowDecides D O Ps K C env k T v v') (hv : VK K C k v v') :
+    typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true) ↔ O.has_type Ps env v T = true :=
+  ⟨typed_of_typingGS hd, fun h => typingGS_of ⟨h, hv⟩⟩
+
+/-- The lowering determines the typing of values of the type `B` without functions in them, in
+datatypes whose SMT values determine their values (`plainQField`), where the values of `T` are of
+`B` and the lowerings of values of `B` are of the type `A` of the query. -/
+theorem lowDecides_plain {D : List Data} (hD : DataOk D) {S : List Id}
+    (hS : S.all (plainData D S) = true) {O : Oracle} {Ps : Program} {K : Id → Option Id}
+    {C : Codes} {cs : List Constructor} {ss : List ADTSort}
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    {env : Env} {k : LK} (hk : k.plain = true) {T B A : Ty} (hA : plainQField S A = true)
+    (hB : ∀ u, O.has_type Ps env u T = true → OfTy cs ss B u)
+    (hlow : ∀ u u', OfTy cs ss B u → VR K C u u' → HasV D u' A)
+    {v v' : Value} (hv : OfTy cs ss B v) (hf : CloFree v) (hvk : VK K C k v v') :
+    LowDecides D O Ps K C env k T v v' := by
+  refine lowDecides_unique fun u u' hu he => ?_
+  have h1 := vr_of_vk hk hvk
+  have h2 := vr_of_vk hk hu.2
+  have hub := hB u hu.1
+  have e := trV_inj_plain hD hS u' v' A hA (hlow u u' hub h2) (hlow v v' hv h1) he
+  subst e
+  exact (vr_unique hK hv hub hf h1 h2).symm
+
+/-- Typings of equivalent values at one type and in one environment are equivalent questions. -/
+theorem sq_has_type_ev {P : Program} {env : Env} {v w : Value} {T : Ty} (h : Equivalent.EV v w) :
+    QEquiv.SQ (.has_type P env v T) (.has_type P env w T) := by
+  obtain ⟨tys, vars⟩ := env
+  obtain ⟨ps, hp, hd⟩ := Equivalent.refl_type (Equivalent.TEq.self tys) Equivalent.Diag.nil T
+  refine .inr (.step (.has_type h ⟨tys, tys, vars, vars, [], rfl, rfl, ps, hp, ?_⟩))
+  exact Local.rel_agree hd (pe := fun z => occurs_free_type z T = true) (fun x y hm =>
+    ((Equivalent.fr_all _).2 T (Nat.lt_succ_self _) [] T ps hp x y hm).2.2.1) fun _ _ => rfl
+
+/-- Values of one class are of the same types, in every environment: also function values, and
+values with function values in them. -/
+theorem has_type_same_class {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+    {env : Env} {v w : Value} {T : Ty} (h : Classes.Same v w) :
+    O.has_type P env v T = O.has_type P env w T := by
+  induction h with
+  | step h => exact hTW.respecting _ _ (sq_has_type_ev h)
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+/-- The lowering determines the typing of a value whose class it determines. -/
+theorem lowDecides_class {D : List Data} {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
+    {Ps : Program} {K : Id → Option Id} {C : Codes} {env : Env} {k : LK} {T : Ty}
+    {v v' : Value} (h : ∀ u u', LTyped O Ps K C env k T u u' → trV D u' = trV D v' →
+      Classes.Same u v) : LowDecides D O Ps K C env k T v v' :=
+  fun u u' hu he => has_type_same_class hTW (h u u' hu he) ▸ hu.1
+
+/-- Where the codes of function values are their classes (`Faithful`), the lowering determines the
+typing of the values of a kind that keeps classes apart (`FK`), such as function values and
+datatypes, sets and maps of them, where the values of the type are of the kind and lowerings of
+the kind of the same SMT value are the same (`hinj`). -/
+theorem lowDecides_faithful {D : List Data} {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
+    {Ps : Program} {Ct : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} (hF : Faithful Ct Cd K C) {env : Env} {k : LK}
+    (hk : k.plain = true) (hfk : FK k = true) {T : Ty}
+    (hT : ∀ u, O.has_type Ps env u T = true → Has Ct Cd k u)
+    (hinj : ∀ u w u' w', Has Ct Cd k u → Has Ct Cd k w → VR K C u u' → VR K C w w' →
+      trV D u' = trV D w' → u' = w')
+    {v v' : Value} (hv : Has Ct Cd k v) (hvk : VK K C k v v') :
+    LowDecides D O Ps K C env k T v v' := by
+  refine lowDecides_class hTW fun u u' hu he => ?_
+  have h1 := vr_of_vk hk hvk
+  have h2 := vr_of_vk hk hu.2
+  have hu' := hT u hu.1
+  obtain rfl := hinj u v u' v' hu' hv h2 h1 he
+  exact vr_inj hF hu' hfk hv h2 h1
+
+/-- A predicate that type checks (`tcE`) and holds of a value holds of the values that the typed
+relation relates it to. -/
+theorem holds_tr {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
+    {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
+    (hE : TEnv O P Γ vars vars) {x : Id} {B : Ty} {p : Expr}
+    (hp : tcE (pCs P) (pSs P) GT σ ((x, B) :: Γ) p = some .BooleanType) {a b : Value}
+    (hab : TR O P (erase B) a b)
+    (h : O.holds P (env_bind (.Env tys vars) x a) p = true) :
+    O.holds P (env_bind (.Env tys vars) x b) p = true := by
+  rw [(hTW.so hO).holds _ _ _ (hTW.wf (q := .holds _ _ _) h)] at h
+  simp only [decide_eq_true_eq, Bool.and_eq_true] at h
+  obtain ⟨n, v, hv, hvh⟩ := h
+  obtain ⟨N, w, hw, hN⟩ := tr_congr hO.toSoundRest (callMono_of_sound hO) n GT hGT σ _ p _ tys
+    _ _ hp (tenv_cons hE x hab) hσ v hv
+  obtain ⟨hvw, hb⟩ := tr_scalar hw (.inr (.inl rfl))
+  subst hvw
+  have hw := hN N (Int.le_refl _)
+  cases w <;> simp [baseV] at hb
+  simp only [value_holds] at hvh
+  subst hvh
+  exact hTW.holds_of_eval_true hO hw
+
+/-- The predicates of the refinements of `T` type check, each at its variable of the type that it
+refines and the variables of `Γ`. -/
+def refsTc (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+    (σ Γ : List (Id × Ty)) : Ty → Prop
+  | .RefinementType x B p =>
+    tcE cs ss GT σ ((x, B) :: Γ) p = some .BooleanType ∧ refsTc cs ss GT σ Γ B
+  | _ => True
+
+/-- The predicates of the refinements of `T` hold of `v` in `env`. -/
+def RefsHold (O : Oracle) (P : Program) (env : Env) : Ty → Value → Prop
+  | .RefinementType x B p, v => RefsHold O P env B v ∧ O.holds P (env_bind env x v) p = true
+  | _, _ => True
+
+/-- A value is of a type where it is of the type that it refines and its predicates hold. -/
+theorem has_type_iff_refsHold {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} {env : Env} {v : Value} : ∀ {T : Ty},
+      O.has_type P env v T = true ↔ O.has_type P env v (baseTy T) = true ∧ RefsHold O P env T v
+  | .RefinementType x B p => by
+    rw [has_type_ref hO hTW, has_type_iff_refsHold hO hTW (T := B)]
+    simp only [baseTy, RefsHold, and_assoc]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _
+  | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
+  | .SigmaType _ _ => by simp [baseTy, RefsHold]
+
+/-- Predicates of refinements that type check and hold of a value hold of the values that the typed
+relation relates it to. -/
+theorem refsHold_tr {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {σ Γ : List (Id × Ty)} {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
+    (hE : TEnv O P Γ vars vars) {a b : Value} : ∀ {T : Ty}, refsTc (pCs P) (pSs P) GT σ Γ T →
+      TR O P (erase T) a b → RefsHold O P (.Env tys vars) T a → RefsHold O P (.Env tys vars) T b
+  | .RefinementType x B p, hT, hab, ha => by
+    simp only [erase] at hab
+    exact ⟨refsHold_tr hO hTW hGT hσ hE hT.2 hab ha.1, holds_tr hO hTW hGT hσ hE hT.1 hab ha.2⟩
+  | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _
+  | .CharType, _, _, _ | .RealType, _, _, _ | .StringType, _, _, _
+  | .BVType _ _, _, _, _ | .FPType _ _, _, _, _ | .RoundingModeType, _, _, _
+  | .TypeParameter _, _, _, _ | .TupleType _, _, _, _ | .SetType _, _, _, _
+  | .BagType _, _, _, _ | .MapType _ _, _, _, _ | .FunctionType _ _, _, _, _
+  | .ADTType _ _, _, _, _ | .PropType, _, _, _ | .PiType _ _, _, _, _
+  | .SigmaType _ _, _, _, _ => trivial
+
+/-- Predicates of refinements that type check hold of all values of one class at the erased type, or
+of none. -/
+theorem refsHold_csame {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {σ Γ : List (Id × Ty)} {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
+    (hE : TEnv O P Γ vars vars) {T : Ty} (hT : refsTc (pCs P) (pSs P) GT σ Γ T) {a b : Value}
+    (h : CSame O P (erase T) a b) :
+    RefsHold O P (.Env tys vars) T a ↔ RefsHold O P (.Env tys vars) T b := by
+  induction h with
+  | step h =>
+    exact ⟨refsHold_tr hO hTW hGT hσ hE hT h.1, refsHold_tr hO hTW hGT hσ hE hT h.2.1⟩
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih1 ih2 => exact ih1.trans ih2
+
+/-- With the codes of the link, which stand for classes of function values at the erased type that
+they were made at (`ClassCodes`), the code of a function value `v` made at the type `T` determines
+the typing of `v` at a refined function type `T` whose predicates type check. -/
+theorem lowDecides_code {D : List Data} {O : Oracle} (hO : O.Sound) {PW : Program}
+    (hTW : O.TypingWF PW) {P : Program} {cd : Ty → Value → Int} (hC : ClassCodes O P cd)
+    {K : Id → Option Id} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {σ Γ : List (Id × Ty)} {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
+    (hE : TEnv O P Γ vars vars) {T : Ty} (hT : refsTc (pCs P) (pSs P) GT σ Γ T) {g : Id}
+    (hfn : ∀ u, O.has_type P (.Env tys vars) u T = true → ∃ ps b env, u = .ClosureV ps b env)
+    {v : Value} (hb : O.has_type P (.Env tys vars) v (baseTy T) = true) {T0 : Ty}
+    (hT0 : erase T0 = erase T) :
+    LowDecides D O P K (codesT cd) (.Env tys vars) (.code g) T v (.IntV (cd T0 v)) := by
+  intro u u' hu he
+  obtain ⟨ps, b, env, rfl⟩ := hfn u hu.1
+  obtain ⟨j, B, rfl, hj, hB⟩ := vr_closure (vr_of_vk rfl hu.2) rfl
+  simp only [trV, Smtm.SmtValue.Numeral.injEq] at he
+  subst he
+  rw [codesT_eq] at hj
+  cases hj
+  obtain ⟨T1, h1⟩ := hB
+  obtain ⟨e, h⟩ := hC h1
+  rcases h with rfl | h
+  · exact hu.1
+  · rw [e, hT0] at h
+    exact (has_type_iff_refsHold hO hTW).mpr ⟨hb, (refsHold_csame hO hTW hGT hσ hE hT h).mp
+      ((has_type_iff_refsHold hO hTW).mp hu.1).2⟩
+
+/-- The kinds of primitive values that are lowered to values of other types determine them: at
+these kinds, the lowering determines the typing of every value, of any type. -/
+theorem lowDecides_encoded {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
+    (hk : k = .char ∨ k = .unit ∨ (∃ w, k = .sbv w) ∨ (∃ e s, k = .fp e s) ∨ k = .rm ∨
+      ∃ c, k = .wrap c ∧ (findCtor D c).isSome = true)
+    (hv : VK K C k v v') : LowDecides D O Ps K C env k T v v' := by
+  refine lowDecides_unique fun u u' hu he => ?_
+  have hu := hu.2
+  rcases hk with rfl | rfl | ⟨w, rfl⟩ | ⟨e, s, rfl⟩ | rfl | ⟨c, rfl, hc⟩ <;>
+    simp only [VK] at hv hu
+  · obtain ⟨a, rfl, rfl⟩ := hv; obtain ⟨b, rfl, rfl⟩ := hu; simp_all [trV]
+  · rw [hv.1, hu.1]
+  · obtain ⟨a, rfl, rfl⟩ := hv; obtain ⟨b, rfl, rfl⟩ := hu; simp_all [trV]
+  · obtain ⟨a, rfl, rfl⟩ := hv; obtain ⟨b, rfl, rfl⟩ := hu; simp_all [trV]
+  · obtain ⟨a, rfl, rfl⟩ := hv; obtain ⟨b, rfl, rfl⟩ := hu
+    cases a <;> cases b <;> simp_all [trV, rmCode]
+  · obtain ⟨a, tps, rfl, rfl⟩ := hv; obtain ⟨b, tps', rfl, rfl⟩ := hu
+    obtain ⟨⟨d, i, fs⟩, hf⟩ := Option.isSome_iff_exists.mp hc
+    simp only [trV, hf, trVs] at he
+    cases he; rfl
+
+/-- The arguments `vs`, of the lowerings `vs'` at the kinds `ks`, are accepted for the parameters
+`ps`, each in `env` with the arguments before it bound: an argument is of the type of its
+parameter, as where the type has no refinement, or its typing symbol is `true` at its lowering,
+which determines its typing. -/
+def ParamGuards (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) :
+    Env → List LK → List Param → List Value → List Value → Prop
+  | _, [], [], [], [] => True
+  | env, k :: ks, .Param x T :: ps, v :: vs, v' :: vs' =>
+    (O.has_type Ps env v T = true ∨ (LowDecides D O Ps K C env k T v v' ∧
+      typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true))) ∧
+      ParamGuards D O Ps K C (env_bind env x v) ks ps vs vs'
+  | _, _, _, _, _ => False
+
+theorem paramsTyped_of_guards {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
+    {C : Codes} : ∀ {env : Env} {ks : List LK} {ps : List Param} {vs vs' : List Value},
+      ParamGuards D O Ps K C env ks ps vs vs' → ParamsTyped O Ps env vs ps
+  | env, ks, ps, vs, vs', h => by
+    fun_cases ParamGuards D O Ps K C env ks ps vs vs' with
+    | case1 => trivial
+    | case2 =>
+      exact ⟨h.1.elim id fun ⟨hd, ht⟩ => typed_of_typingGS hd ht, paramsTyped_of_guards h.2⟩
+    | case3 => simp only [ParamGuards] at h
+
+/-- Arguments that the typing symbols of the parameters accept are of the types of the
+parameters. -/
+theorem params_of_guards {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {D : List Data} {Ps : Program} {K : Id → Option Id} {C : Codes} {env : Env} {ks : List LK}
+    {ps : List Param} {vs vs' : List Value} (h : ParamGuards D O Ps K C env ks ps vs vs') :
+    O.params_have_types Ps env vs ps = true :=
+  (params_have_types_iff hO hTW).mpr (paramsTyped_of_guards h)
+
+end Inox.Joined
