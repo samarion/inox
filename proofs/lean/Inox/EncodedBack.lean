@@ -23,9 +23,11 @@ variable {w : Bool} {A A' A2 : Asm} {O : Oracle} {Ps P : Program} {N : Names} {R
 /-- Where an encoding has a converse: it has no operations of bags (`u`), or it is of an
 expression that evaluates where its encoding does (`cl`). With `w`, nothing is known of the
 propositions that the evaluations assume, which such an expression doesn't have. -/
-abbrev Conv (w u cl : Bool) : Prop := (u = true ∨ cl = true) ∧ (w = true → cl = true)
+abbrev Conv (S : Sig) (w u cl : Bool) : Prop :=
+  (u = true ∨ cl = true) ∧ (w = true ∨ S.asms = true → cl = true)
 
-theorem conv_flat {u cl : Bool} (h : u = true) : Conv false u cl := ⟨.inl h, fun h => nomatch h⟩
+theorem conv_flat {S : Sig} {u cl : Bool} (hs : S.asms = false) (h : u = true) : Conv S false u cl :=
+  ⟨.inl h, fun h => by simp [hs] at h⟩
 
 /-- The hypothesis of `encodes_both` on quantifiers: where `A` gives one of the input a truth,
 the encoded quantifier has it. -/
@@ -38,7 +40,7 @@ abbrev AsmFwd (w : Bool) (A A2 : Asm) (O : Oracle) (Ps P : Program) (N : Names) 
         lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
       ∀ r, A env ps body = some r → A2 env' ps' body' = some r) ∧
   (w = false ∨ S.asms = true → ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
-    Encodes N S Te cl Γ p p' kp u → TruthKind kp p u cl →
+    Encodes N S Te cl Γ p p' kp u → (S.asms = true → cl = true) → TruthKind kp p u cl →
     ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
       (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
         lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
@@ -57,7 +59,8 @@ abbrev AsmBack (w : Bool) (A A' : Asm) (O : Oracle) (P : Program) (N : Names) (R
         lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
       ∀ r, A' env' ps' body' = some r → ∃ r', A env ps body = some r') ∧
   (w = false ∨ S.asms = true → ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
-    Encodes N S Te cl Γ p p' kp u → u = true ∨ S.asms = true → TruthKind kp p u cl →
+    Encodes N S Te cl Γ p p' kp u → u = true ∨ S.asms = true → (S.asms = true → cl = true) →
+    TruthKind kp p u cl →
     ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
       (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
         lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
@@ -69,7 +72,7 @@ theorem fwd_rel (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hA : AsmFwd w A A2 O Ps P N R E T0 Ko S)
     (hle : A'.Le A2) {Te : Nat → Ty → Prop} {cl : Bool}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
-    (h : Encodes N S Te cl Γ e e' k u) (hu : Conv w u cl) {env env' : Env}
+    (h : Encodes N S Te cl Γ e e' k u) (hu : Conv S w u cl) {env env' : Env}
     (hT : TysAt O N Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v')
@@ -91,7 +94,7 @@ theorem fwd_truth (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hA : AsmFwd w A A2 O Ps P N R E T0 Ko S)
     (hle : A'.Le A2) {Te : Nat → Ty → Prop} {cl : Bool}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
-    (h : Encodes N S Te cl Γ e e' k u) (hw : w = false) (hu : Conv w u cl)
+    (h : Encodes N S Te cl Γ e e' k u) (hw : w = false) (hu : Conv S w u cl)
     (hk : k = .bool ∨ Inox.FMono.propForm e = true) {env env' : Env}
     (hT : TysAt O N Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
@@ -216,7 +219,7 @@ theorem rel_value_eq_back_size (hB : EqBase O Ps P N R E Ko S eq b1 b2)
   | succ n ih =>
   intro k a' a b' b r ⟨h, ha⟩ ⟨hb, hbn⟩ he
   cases h with
-  | closure _ _ _ _ _ _ _ =>
+  | closure | const =>
     rw [hB.sound.value_eq] at he
     cases he
   | prop =>
@@ -394,7 +397,7 @@ theorem operand_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     (hF : Funs O Ps P N T0 S) (hA : AsmFwd w A A2 O Ps P N R E T0 Ko S)
     (hle : A'.Le A2) {Te : Nat → Ty → Prop} {cl : Bool}
     {Γ : Id → Option Kind} {a a' : Expr} {ka : Kind} {u : Bool}
-    (hE : Encodes N S Te cl Γ a a' ka u) (hw : w = false) (hu : Conv w u cl)
+    (hE : Encodes N S Te cl Γ a a' ka u) (hw : w = false) (hu : Conv S w u cl)
     (hka : TruthKind ka a u cl) {env env' : Env}
     (hT : TysAt O N Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
@@ -521,7 +524,7 @@ theorem rel_ofKind {k : Kind} {v v' : Value} (h : Rel O P N R E T0 Ko S k v v') 
   cases h <;> simp [OfKind]
 
 /-- A term of `Total` has a value, whatever the fuel. -/
-theorem total_eval {Q : Program} (hC : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Q)
+theorem total_eval {Q : Program} (hC : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Q)
     {A : Asm} {fuel : Int} {Γ : Id → Option Kind} {e : Expr} {k : Kind} (h : Total S Γ e k) :
     ∀ {env : Env}, (∀ x k, Γ x = some k → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ OfKind k v) →
       ∃ v, fevalA A noGraph O Q fuel env e = .Ok v ∧ OfKind k v := by
@@ -579,11 +582,45 @@ theorem total_eval {Q : Program} (hC : ∀ c s fs, S.ctors c = some (s, fs) → 
     obtain ⟨b, hb, _⟩ := ihr hΓ
     obtain ⟨ws, hws, rfl⟩ := list_of_tuple hb
     exact ⟨_, by simp only [fevalA, feval_listA, ha, hws]; rfl, _, rfl⟩
-  | adt tps hc _ iha =>
+  | adt tps hc hi _ iha =>
     intro env hΓ
     obtain ⟨b, hb, _⟩ := iha hΓ
     obtain ⟨ws, hws, rfl⟩ := list_of_tuple hb
-    exact ⟨_, by simp only [fevalA, hws, construct_ctor (hC _ _ _ hc)]; rfl, trivial⟩
+    exact ⟨_, by simp only [fevalA, hws, construct_ctor (hC _ _ _ hc) hi]; rfl, trivial⟩
+
+/-- Where the encoded program constructs a value, the program of the input constructs one, given that this
+holds of the evaluation of terms at less fuel (`hlt`). -/
+theorem construct_back {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (hA : AsmFwd w A A2 O Ps P N R E T0 Ko S) (hle : A'.Le A2) {n : Nat}
+    (hlt : ∀ m < n, ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
+      {u : Bool}, Encodes N S Te cl Γ e e' k u → Conv S w u cl → ∀ (env env' : Env),
+        TysAt O N Te T0 (env_types env) (env_types env') →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
+        ∀ fuel : Int, fuel ≤ m → ∀ v', fevalA A' noGraph O P fuel env' e' = .Ok v' →
+          ∃ v, fevalA A noGraph O Ps fuel env e = .Ok v)
+    {Te : Nat → Ty → Prop} {cl u : Bool} (hu : Conv S w u cl) {c s : Id} {fs : List (Id × Kind)}
+    (hc : CtorIn S.invs c s fs Ps) (hc' : CtorIn S.invs c s fs P) {tps : List Ty} {k : Kind}
+    (hi : ∀ g, S.invs s = some g → InvCall S Te cl u g tps k) (hnb : noBags N tps = true) {env env' : Env}
+    (hT : TysAt O N Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
+    (hR : Rel O P N R E T0 Ko S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
+      (.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs')) {fuel : Int} (hfn : fuel ≤ n)
+    {v' : Value} (hv : fconstructA A' noGraph O P fuel env' c (encTys N tps) vs' = .Ok v') :
+    ∃ v, fconstructA A noGraph O Ps fuel env c tps vs = .Ok v := by
+  refine ⟨_, (construct_iff hc).2 ⟨rfl, fun g hI => ?_⟩⟩
+  obtain ⟨r', hr, hrt⟩ := ((construct_iff hc').1 hv).2 g hI
+  obtain ⟨Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hub, hcl, hTb⟩ :=
+    inv_body hB hF (hi g hI) hnb hT
+  obtain ⟨hpos, bs', hbs', hbody⟩ := call_inv hFP hr
+  obtain ⟨bs, hbs, hl⟩ := rel_bind_back (.tupleCons hR .tupleNil) hbs'
+  have hu' : Conv S w ub clb := ⟨hu.1.imp hub hcl, fun h => hcl (hu.2 h)⟩
+  obtain ⟨r, er⟩ := hlt (fuel - 1).toNat (by omega) hEnc hu' (Env.Env _ bs) (Env.Env _ bs') hTb hl (fuel - 1)
+    (Int.self_le_toNat _) r' hbody
+  have hRr := fwd_rel hB hSo hF hA hle hEnc hu' (env := Env.Env _ bs) (env' := Env.Env _ bs') hTb hl er hbody
+  refine ⟨r, by rw [call_fun hFS hpos _ _ hbs]; exact er, ?_⟩
+  rcases hrt with rfl | ⟨_, _, rfl⟩ <;> rcases hkb with rfl | rfl <;> cases hRr
+  · exact .inl rfl
+  · exact .inr ⟨_, _, rfl⟩
 
 /-- The converse of `encodes_both`, for the encodings without operations of bags: where the
 encoded term evaluates, or has a truth, at some fuel, the term of the input does at that fuel,
@@ -594,7 +631,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     (hle : A'.Le A2)
     (hA' : AsmBack w A A' O P N R E T0 Ko S) :
     ∀ (n : Nat) {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
-      Encodes N S Te cl Γ e e' k u → Conv w u cl →
+      Encodes N S Te cl Γ e e' k u → Conv S w u cl →
       (∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
@@ -1235,7 +1272,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       · cases hv'
     · cases hv'
     · cases hv'
-  | adt tps tps' hc htps hnb ha iha =>
+  | adt tps tps' hc htps hnb hi ha iha =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1244,10 +1281,14 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · next vs' hvs' =>
       obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
       obtain ⟨ts, hts, rfl⟩ := list_of_tuple et
-      exact ⟨_, by simp only [fevalA, hts, construct_ctor (hB.ctorS _ _ _ hc)]; rfl⟩
+      subst htps
+      have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
+      obtain ⟨v, ev⟩ := construct_back hB hSo hF hA hle (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
+        (hB.ctorS _ _ _ hc) (hB.ctor _ _ _ hc) hi hnb hT (Rel.adt hc hR (.inr (tps_enc hB.sound N hT.2.2 hnb))) hfn hv'
+      exact ⟨v, by simp only [fevalA, hts]; exact ev⟩
     · cases hv'
     · cases hv'
-  | adtApp tps tps' hc ha _ _ iha =>
+  | adtApp tps tps' hc ha htps hnb hi iha =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
@@ -1256,7 +1297,11 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     · next vs' hvs' =>
       obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
       obtain ⟨ts, hts, rfl⟩ := list_of_tuple et
-      exact ⟨_, by simp only [fevalA, hts, construct_ctor (hB.pctorS _ _ _ hc)]; rfl⟩
+      subst htps
+      have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
+      obtain ⟨v, ev⟩ := construct_back hB hSo hF hA hle (fun m hm _ _ _ _ _ _ _ h hu => (ihn m hm h hu).1) hu
+        (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hi hnb hT (Rel.app hc hR (tps_enc hB.sound N hT.2.2 hnb).1 (tps_enc hB.sound N hT.2.2 hnb).2) hfn hv'
+      exact ⟨v, by simp only [fevalA, hts]; exact ev⟩
     · cases hv'
     · cases hv'
   | sel sel he hk ihe =>
@@ -1394,6 +1439,13 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               exact ev
             · cases hv'
             · cases hv'
+        | const hb hp _ _ =>
+          obtain ⟨hf0, bs', hbs', hw⟩ := const_apply hb hv'
+          obtain ⟨bs, hbs⟩ := bind_all_of_len (ps := param_ids _) (vs := vs)
+            (by rw [hp, bind_all_len hbs', rel_tuple_len hR])
+          refine ⟨v', ?_⟩
+          simp only [fevalA, efv, eval_tuple_inv et]
+          exact hw ▸ const_eval hb hf0 hbs
       · cases hv'
       · cases hv'
     · cases hv'
@@ -1792,7 +1844,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       · cases hv'
     · cases hv'
     · cases hv'
-  | forall_ hub h2 hk hkb hb ihb =>
+  | forall_ hub hcb h2 hk hkb hb ihb =>
     intro hu
     refine ⟨fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [fevalA]⟩, fun hut _ => ?_⟩
     intro env env' hT hΓ fuel hfn r hr
@@ -1800,9 +1852,9 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     cases hq : A' env' _ _ with
     | none => rw [hq] at hr; cases hr
     | some c =>
-      obtain ⟨r', hr'⟩ := hA'.1 (.forall_ (cl := cl) (u := true) (fun _ => hub hut.2) (fun _ => h2 (.inl hut.2)) hk hkb hb) rfl env env' hT hΓ c hq
+      obtain ⟨r', hr'⟩ := hA'.1 (.forall_ (u := true) (fun _ => hub hut.2) hcb (fun _ => h2 (.inl hut.2)) hk hkb hb) rfl env env' hT hΓ c hq
       exact ⟨r', by rw [ftruthA, hr']⟩
-  | forallUnused hub hps hkb hb ihb =>
+  | forallUnused hub hcb hps hkb hb ihb =>
     intro hu
     refine ⟨fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [fevalA]⟩, fun hut _ => ?_⟩
     intro env env' hT hΓ fuel hfn r hr
@@ -1810,7 +1862,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     cases hq : A' env' _ _ with
     | none => rw [hq] at hr; cases hr
     | some c =>
-      obtain ⟨r', hr'⟩ := hA'.1 (.forallUnused (cl := cl) (u := true) (fun _ => hub hut.2) hps hkb hb) rfl env env' hT hΓ c hq
+      obtain ⟨r', hr'⟩ := hA'.1 (.forallUnused (u := true) (fun _ => hub hut.2) hcb hps hkb hb) rfl env env' hT hΓ c hq
       exact ⟨r', by rw [ftruthA, hr']⟩
   | propNot hka ha iha =>
     intro hu
@@ -2007,10 +2059,10 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       have hw : w = false ∨ S.asms = true := by
         cases w
         · exact .inl rfl
-        · exact .inr (hcl (hu.2 rfl))
+        · exact .inr (hcl (hu.2 (.inl rfl)))
       have hut := hu.1.imp_right hcl
-      obtain ⟨r', hr'⟩ := hA'.2 hw hp hut hkp env env' hT hΓ true hc
-      have h1 := hA.2.1 hw hp hkp env env' hT hΓ r' hr'
+      obtain ⟨r', hr'⟩ := hA'.2 hw hp hut (fun h => hu.2 (.inr h)) hkp env env' hT hΓ true hc
+      have h1 := hA.2.1 hw hp (fun h => hu.2 (.inr h)) hkp env env' hT hΓ r' hr'
       have h2 := hle.2 env' _ true hc
       rw [h2] at h1; cases h1
       obtain ⟨w, ew⟩ := (ihb hu).1 env env' hT hΓ fuel hfn v' hv'
@@ -2027,22 +2079,22 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
     ∀ (d : Depth), AsmBack false (asmC noGraph O Ps) (asmD noGraph O P d) O P N R E T0 Ko S := by
   have hO := hB.sound
   have hA : AsmFwd false (asmC noGraph O Ps) (asmC noGraph O P) O Ps P N R E T0 Ko S :=
-    let h := encodes_asm hB hSo hF hW hX (dstar noGraph O Ps); ⟨h.1, fun _ => h.2, fun _ => hX,
+    let h := encodes_asm hB hSo hF hW hX hs (dstar noGraph O Ps); ⟨h.1, fun _ _ _ _ _ _ _ _ he _ => h.2 he, fun _ => hX,
       fun _ => ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩⟩
   intro d
   induction d with
   | zero =>
     exact ⟨fun _ _ _ _ _ _ r hr => by simp [asmD] at hr,
-      fun _ => fun _ _ _ _ _ _ _ r hr => by simp [asmD] at hr⟩
+      fun _ => fun _ _ _ _ _ _ _ _ r hr => by simp [asmD] at hr⟩
   | node g ih =>
     refine ⟨?fa, ?as⟩
     case as =>
-      intro _ Te cl Γ p p' kp u hp hu hkp env env' hT hΓ r hr
+      intro _ Te cl Γ p p' kp u hp hu _ hkp env env' hT hΓ r hr
       have hu := hu.resolve_right (by simp [hs])
       obtain ⟨m, hm⟩ := Inox.FMono.asmD_node_as_inv hr
       rw [Inox.FLocal.ftruth_capture (Inox.FLocal.asmD_local _)] at hm
-      have back := encodes_back hB hSo hF hA (Inox.FMono.asmD_le_asmC hO _) (ih (capture env' p') [] p' []) m.toNat hp (conv_flat hu)
-      have ep := operand_back hB hSo hF hA (Inox.FMono.asmD_le_asmC hO _) hp rfl (conv_flat hu) hkp hT hΓ
+      have back := encodes_back hB hSo hF hA (Inox.FMono.asmD_le_asmC hO _) (ih (capture env' p') [] p' []) m.toNat hp (conv_flat hs hu)
+      have ep := operand_back hB hSo hF hA (Inox.FMono.asmD_le_asmC hO _) hp rfl (conv_flat hs hu) hkp hT hΓ
         (back.1 env env' hT hΓ m (Int.self_le_toNat m))
         (fun hpp => back.2 ⟨rfl, hu⟩ hpp env env' hT hΓ m (Int.self_le_toNat m)) hm
       exact ⟨r, (Inox.FMono.asmC_as_iff hO).2 ⟨m, ep⟩⟩
@@ -2053,9 +2105,10 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
     cases env' with
     | Env tys' vars' =>
     cases henc with
-    | @forall_ _ _ _ _ ub hub _ _ _ _ ks kb _ h2 hk hkb hb =>
+    | @forall_ _ _ _ _ ub hub _ _ _ _ _ ks kb _ h2 hk hkb hb =>
       obtain rfl := hub hu
       have alike := params_fwd hB hSo hF.2.2.2 hW (tys := tys) (tys' := tys') hT hk
+      have back := params_back hB hSo hF.2.2.2 (tys := tys) (tys' := tys') hT (h2 (.inl hu)) hk
       have wfS := params_wfS hB hSo hF.2.2.2 (tys := tys) (tys' := tys') hT (h2 (.inl hu)) hk
       have inst : ∀ vs vs', Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
           ∀ (c : Bool) (m : Int),
@@ -2073,7 +2126,7 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
           cases hbs'
           have back := encodes_back (A := asmC noGraph O Ps) hB hSo hF hA
             (Inox.FMono.asmD_le_asmC hO _)
-            (ih (capture (.Env tys' vars') (.Forall ps' body')) ps' body' vs') m.toNat hb (conv_flat rfl)
+            (ih (capture (.Env tys' vars') (.Forall ps' body')) ps' body' vs') m.toNat hb (conv_flat hs rfl)
           have hΓ' : ∀ x k, (((param_ids ps).zip ks).lookup x).or (Γ x) = some k →
               ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
                 lookup_var (env_vars (.Env tys' (append_env bs' vars'))) x = .Ok v' ∧
@@ -2089,7 +2142,7 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
               (env_types (.Env tys' (append_env bs' vars'))) := by
             simpa [env_types] using hT
           rw [hbs]
-          exact operand_back hB hSo hF hA (Inox.FMono.asmD_le_asmC hO _) hb rfl (conv_flat rfl) hkb hT' hΓ'
+          exact operand_back hB hSo hF hA (Inox.FMono.asmD_le_asmC hO _) hb rfl (conv_flat hs rfl) hkb hT' hΓ'
             (back.1 _ _ hT' hΓ' m (Int.self_le_toNat m))
             (fun hp => back.2 ⟨rfl, rfl⟩ hp _ _ hT' hΓ' m (Int.self_le_toNat m)) hm
         · cases hm
@@ -2097,7 +2150,7 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
       rcases hc with ⟨rfl, vs, -, hvs, m, hm⟩ | ⟨rfl, hall⟩
       · rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         simp only [capture] at hvs
-        obtain ⟨vs', hvsS, hr⟩ := alike.back (sort_bindings (trim_vars
+        obtain ⟨vs', hvsS, hr⟩ := back (sort_bindings (trim_vars
           (.Forall ps (.BooleanLiteral true)) [] vars)) _ vs hvs
         have hi := inst vs' vs hr _ _ hm
         refine ⟨false, (Inox.FMono.asmC_false_iff hO).2 ?_⟩
@@ -2114,7 +2167,7 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact ⟨m, inst vs vs' hr _ _ hm⟩
     | primOp hp _ _ => cases hp
-    | @forallUnused _ _ _ _ ub hub _ _ _ kb hps hkb hb =>
+    | @forallUnused _ _ _ _ ub hub _ _ _ _ kb hps hkb hb =>
       obtain rfl := hub hu
       have hS := hB.elemsS (tys := tys) (tys' := tys') hT
       have hP := hB.elemsP (tys := tys) (tys' := tys') hT
@@ -2139,7 +2192,7 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
           simp only [hbs]
           have back := encodes_back (A := asmC noGraph O Ps) hB hSo hF hA
             (Inox.FMono.asmD_le_asmC hO _)
-            (ih (capture (.Env tys' vars') (.Forall ps body')) ps body' vs') m.toNat hb (conv_flat rfl)
+            (ih (capture (.Env tys' vars') (.Forall ps body')) ps body' vs') m.toNat hb (conv_flat hs rfl)
           have hΓ' : ∀ x k, (if x ∈ param_ids ps then none else Γ x) = some k →
               ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
                 lookup_var (env_vars (.Env tys' (append_env bs' vars'))) x = .Ok v' ∧
@@ -2155,7 +2208,7 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
           have hT' : TysAt O N Te T0 (env_types (.Env tys (append_env bs vars)))
               (env_types (.Env tys' (append_env bs' vars'))) := by
             simpa [env_types] using hT
-          exact operand_back hB hSo hF hA (Inox.FMono.asmD_le_asmC hO _) hb rfl (conv_flat rfl) hkb hT' hΓ'
+          exact operand_back hB hSo hF hA (Inox.FMono.asmD_le_asmC hO _) hb rfl (conv_flat hs rfl) hkb hT' hΓ'
             (back.1 _ _ hT' hΓ' m (Int.self_le_toNat m))
             (fun hp => back.2 ⟨rfl, rfl⟩ hp _ _ hT' hΓ' m (Int.self_le_toNat m)) hm
         · cases hm
@@ -2188,13 +2241,13 @@ theorem encodes_eval_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo 
     {fuel : Int} {v' : Value} (hv' : feval noGraph O P fuel env' e' = .Ok v') :
     ∃ v, feval noGraph O Ps fuel env e = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
   have hA : AsmFwd false (asmC noGraph O Ps) (asmC noGraph O P) O Ps P N R E T0 Ko S :=
-    let h := encodes_asm hB hSo hF hW hX (dstar noGraph O Ps); ⟨h.1, fun _ => h.2, fun _ => hX,
+    let h := encodes_asm hB hSo hF hW hX hs (dstar noGraph O Ps); ⟨h.1, fun _ _ _ _ _ _ _ _ he _ => h.2 he, fun _ => hX,
       fun _ => ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩⟩
   have hle : (asmC noGraph O P).Le (asmC noGraph O P) := Asm.Le.refl _
   obtain ⟨v, hv⟩ := (encodes_back hB hSo hF hA hle
-    (encodes_asm_back hB hSo hF hW hX hs (dstar noGraph O P)) fuel.toNat h (conv_flat rfl)).1 env env' hT hΓ fuel
+    (encodes_asm_back hB hSo hF hW hX hs (dstar noGraph O P)) fuel.toNat h (conv_flat hs rfl)).1 env env' hT hΓ fuel
     (Int.self_le_toNat fuel) v' hv'
-  exact ⟨v, hv, fwd_rel hB hSo hF hA hle h (conv_flat rfl) hT hΓ hv hv'⟩
+  exact ⟨v, hv, fwd_rel hB hSo hF hA hle h (conv_flat hs rfl) hT hΓ hv hv'⟩
 
 /-- An encoded proposition without operations of bags has the truth of the proposition of the
 input, where it has one. With `encodes_truth`, both have the same truths. -/
@@ -2209,12 +2262,12 @@ theorem encodes_truth_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo
     {fuel : Int} {r : Bool} (hr : ftruth noGraph O P fuel env' e' = .Ok r) :
     ftruth noGraph O Ps fuel env e = .Ok r := by
   have hA : AsmFwd false (asmC noGraph O Ps) (asmC noGraph O P) O Ps P N R E T0 Ko S :=
-    let h := encodes_asm hB hSo hF hW hX (dstar noGraph O Ps); ⟨h.1, fun _ => h.2, fun _ => hX,
+    let h := encodes_asm hB hSo hF hW hX hs (dstar noGraph O Ps); ⟨h.1, fun _ _ _ _ _ _ _ _ he _ => h.2 he, fun _ => hX,
       fun _ => ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩⟩
   have hle : (asmC noGraph O P).Le (asmC noGraph O P) := Asm.Le.refl _
   have back := encodes_back hB hSo hF hA hle
-    (encodes_asm_back hB hSo hF hW hX hs (dstar noGraph O P)) fuel.toNat h (conv_flat rfl)
-  exact operand_back hB hSo hF hA hle h rfl (conv_flat rfl) hk hT hΓ
+    (encodes_asm_back hB hSo hF hW hX hs (dstar noGraph O P)) fuel.toNat h (conv_flat hs rfl)
+  exact operand_back hB hSo hF hA hle h rfl (conv_flat hs rfl) hk hT hΓ
     (back.1 env env' hT hΓ fuel (Int.self_le_toNat fuel))
     (fun hp => back.2 ⟨rfl, rfl⟩ hp env env' hT hΓ fuel (Int.self_le_toNat fuel)) hr
 
