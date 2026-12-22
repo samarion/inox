@@ -1050,6 +1050,24 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   distinct constructors are lowered to distinct ones (`vr_unique`), as values
   of the datatypes of Logos that are the same SMT values are
   (`trV_inj_plain`).
+- **The codes are those of classes.** The code of a function value at a type is
+  that of its class there (`chainCodeT`): the function values that a chain of
+  steps joins, where each step relates two values both ways by the relation of
+  the values at the type (`TR`, `CSame`), of any type. Function values of one
+  class have results of one class at arguments of one class (`csame_apply`),
+  so that a code determines the results of the applications
+  ([`ChainCodes.lean`](../Inox/Joined/ChainCodes.lean)).
+- **Extensional equalities.** Where the program compares functions by their
+  values, two function values are extensionally equal exactly when they have the
+  same code (`ext_iff_csame`, [`ExtTy.lean`](../Inox/Joined/ExtTy.lean)), so an
+  extensional equality is lowered to the equality of the codes. The type is one
+  of functions, curried ones included, whose parameters and results are of
+  first-order types that Inox types by the shapes of the values (`extTy`,
+  [`ExtTypes.lean`](../Inox/Joined/ExtTypes.lean),
+  [`ExtFo.lean`](../Inox/Joined/ExtFo.lean)): the primitive types, type
+  parameters, tuples, sets, maps, and datatypes without invariants, equalities
+  of their own or refined fields. Parameters that are function values are out,
+  as the two relations take different arguments there.
 - **Fields of function values.** A field of function values of a datatype is
   lowered to a field of integers, the codes of its values (`lowerV`,
   `fieldsMatch`), and the applications of its selections to calls of the
