@@ -907,25 +907,25 @@ theorem witL_of_eq {K : Id → Option Id} {C : Codes} {env' : Env} {p : Id × Va
 /-- A witness of the integers, the Booleans or tuples of these is lowered to itself. -/
 theorem witV_vr {K : Id → Option Id} {C : Codes} {v : Value} {T : Ty} (hw : WitV v T) :
     VR K C v v := by
-  cases v <;> cases T <;> simp only [WitV] at hw
-  · exact .prim rfl
-  · exact .prim rfl
+  unfold WitV at hw
+  split at hw
   · refine .tuple ?_
     induction hw with
     | nil => exact .nil
     | cons hv _ ih => exact .cons (.prim (witV0_prim hv)) ih
+  · exact .prim (witV0_prim hw)
 
 theorem witV_noClo {v : Value} {T : Ty} (hw : WitV v T) : has_closure v = false := by
-  cases v <;> cases T <;> simp only [WitV] at hw
-  · rfl
-  · rfl
+  have h0 : ∀ {v : Value} {T : Ty}, WitV.WitV0 v T → has_closure v = false := fun {v} _ h => by
+    have hp := witV0_prim h
+    cases v <;> simp_all [IsPrim, has_closure]
+  unfold WitV at hw
+  split at hw
   · simp only [has_closure]
     induction hw with
     | nil => rfl
-    | @cons v T vs Ts hv _ ih =>
-      have hp := witV0_prim hv
-      have hc : has_closure v = false := by cases v <;> simp_all [IsPrim, has_closure]
-      simp [any_has_closure, hc, ih]
+    | cons hv _ ih => simp [any_has_closure, h0 hv, ih]
+  · exact h0 hw
 
 theorem witL_of_witV {K : Id → Option Id} {C : Codes} {env' : Env} {p : Id × Value} {T : Ty}
     (h : lookup_var (env_vars env') p.1 = .Ok p.2) (hp : WitV p.2 T) :
