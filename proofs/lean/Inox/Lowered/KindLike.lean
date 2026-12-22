@@ -25,6 +25,9 @@ def LK.like : LK → LK → Bool
   | .fn _ n, .fn _ n' => n == n'
   | .tuple ks, .tuple ks' => LK.likes ks ks'
   | .tupd c ks, .tupd c' ks' => c == c' && LK.likes ks ks'
+  | .mset A e, .mset A' e' => optTyEq A A' && LK.like e e'
+  | .mmap A B k w, .mmap A' B' k' w' =>
+    optTyEq A A' && optTyEq B B' && LK.like k k' && LK.like w w'
   | k, k' => k.eqB k'
 /-- `LK.like` of the kinds of each component. -/
 def LK.likes : List LK → List LK → Bool
@@ -38,6 +41,8 @@ mutual
 def LK.noFn : LK → Bool
   | .fn _ _ => false
   | .tuple ks | .tupd _ ks => LK.noFns ks
+  | .mset _ e => LK.noFn e
+  | .mmap _ _ k w => LK.noFn k && LK.noFn w
   | _ => true
 /-- `LK.noFn` of each of the kinds. -/
 def LK.noFns : List LK → Bool
@@ -50,8 +55,10 @@ theorem like_refl : ∀ k : LK, k.like k = true
   | .fn _ _ => by simp [LK.like]
   | .tuple ks => by simp only [LK.like]; exact likes_refl ks
   | .tupd c ks => by simp only [LK.like, beq_self_eq_true, Bool.true_and]; exact likes_refl ks
-  | .int | .prim | .any | .data _ | .code _ | .wrap _ | .bool | .set _ | .map _ _ | .mset _
-  | .mmap _ _ | .bv _ _ | .char | .real | .unit | .sbv _ | .fp _ _ | .rm | .str => by
+  | .mset A e => by simp only [LK.like, optTyEq_refl, like_refl e, Bool.and_self]
+  | .mmap A B k w => by simp only [LK.like, optTyEq_refl, like_refl k, like_refl w, Bool.and_self]
+  | .int | .prim | .any | .data _ | .code _ | .wrap _ | .bool | .bv _ _ | .char | .real | .unit
+  | .sbv _ | .fp _ _ | .rm | .str => by
     simp [LK.like, LK.eqB]
 theorem likes_refl : ∀ ks : List LK, LK.likes ks ks = true
   | [] => rfl
@@ -62,26 +69,25 @@ mutual
 /-- A kind without function values is the only one like it. -/
 theorem like_eq : ∀ {k k' : LK}, k.noFn = true → k.like k' = true → k' = k
   | .fn _ _, _, h, _ => by simp [LK.noFn] at h
-  | .tuple ks, .tuple ks', h, e => by
+  | .tuple ks, k', h, e => by
     simp only [LK.noFn] at h
-    simp only [LK.like] at e
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true] at e
     rw [likes_eq h e]
   | .tupd c ks, k', h, e => by
     simp only [LK.noFn] at h
-    cases k' <;> simp [LK.like, LK.eqB] at e
-    obtain ⟨rfl, e⟩ := e
-    rw [likes_eq h e]
-  | .tuple _, .tupd _ _, _, e | .tuple _, .int, _, e | .tuple _, .prim, _, e | .tuple _, .any, _, e | .tuple _, .data _, _, e
-  | .tuple _, .code _, _, e | .tuple _, .wrap _, _, e | .tuple _, .bool, _, e
-  | .tuple _, .set _, _, e | .tuple _, .map _ _, _, e | .tuple _, .mset _, _, e
-  | .tuple _, .mmap _ _, _, e | .tuple _, .bv _ _, _, e | .tuple _, .char, _, e
-  | .tuple _, .real, _, e | .tuple _, .unit, _, e | .tuple _, .sbv _, _, e
-  | .tuple _, .fn _ _, _, e | .tuple _, .fp _ _, _, e | .tuple _, .rm, _, e
-  | .tuple _, .str, _, e => by simp [LK.like, LK.eqB] at e
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at e
+    rw [e.1, likes_eq h e.2]
+  | .mset A el, k', h, e => by
+    simp only [LK.noFn] at h
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true, Bool.and_eq_true] at e
+    rw [optTyEq_eq e.1, like_eq h e.2]
+  | .mmap A B k w, k', h, e => by
+    simp only [LK.noFn, Bool.and_eq_true] at h
+    cases k' <;> simp only [LK.like, LK.eqB, Bool.false_eq_true, Bool.and_eq_true] at e
+    rw [optTyEq_eq e.1.1.1, optTyEq_eq e.1.1.2, like_eq h.1 e.1.2, like_eq h.2 e.2]
   | .int, _, _, e | .prim, _, _, e | .any, _, _, e | .data _, _, _, e | .code _, _, _, e
-  | .wrap _, _, _, e | .bool, _, _, e | .set _, _, _, e | .map _ _, _, _, e | .mset _, _, _, e
-  | .mmap _ _, _, _, e | .bv _ _, _, _, e | .char, _, _, e | .real, _, _, e | .unit, _, _, e
-  | .sbv _, _, _, e | .fp _ _, _, _, e | .rm, _, _, e | .str, _, _, e => by
+  | .wrap _, _, _, e | .bool, _, _, e | .bv _ _, _, _, e | .char, _, _, e | .real, _, _, e
+  | .unit, _, _, e | .sbv _, _, _, e | .fp _ _, _, _, e | .rm, _, _, e | .str, _, _, e => by
     simp only [LK.like] at e
     exact (LK.eqB_eq _ _ e).symm
 theorem likes_eq : ∀ {ks ks' : List LK}, LK.noFns ks = true → LK.likes ks ks' = true → ks' = ks
@@ -95,17 +101,17 @@ end
 
 /-- The value `v'` of the lowered program is the lowering of a value of the type `T` in `env`, at
 the kind `k` or one like it. -/
-def TypingAt (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : Env) (k : LK)
+def TypingAt (O : Oracle) (P : Program) (K : CMap) (C : Codes) (env : Env) (k : LK)
     (T : Ty) (v' : Value) : Prop :=
   ∃ k', k.like k' = true ∧ TypingOf O P K C env k' T v'
 
-theorem typingAt_of {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes} {env : Env}
+theorem typingAt_of {O : Oracle} {P : Program} {K : CMap} {C : Codes} {env : Env}
     {k : LK} {T : Ty} {v' : Value} (h : TypingOf O P K C env k T v') :
     TypingAt O P K C env k T v' :=
   ⟨k, like_refl k, h⟩
 
 /-- At a kind without function values, `TypingAt` is `TypingOf`. -/
-theorem typingAt_iff {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes} {env : Env}
+theorem typingAt_iff {O : Oracle} {P : Program} {K : CMap} {C : Codes} {env : Env}
     {k : LK} {T : Ty} {v' : Value} (hk : k.noFn = true) :
     TypingAt O P K C env k T v' ↔ TypingOf O P K C env k T v' :=
   ⟨fun ⟨_, hl, h⟩ => like_eq hk hl ▸ h, typingAt_of⟩
@@ -113,7 +119,7 @@ theorem typingAt_iff {O : Oracle} {P : Program} {K : Id → Option Id} {C : Code
 /-- The codes `CF T` of the function values of each type `T`, at which the typing symbol of `T` reads
 them, are among the codes `C`, and those that `CT` accepts for a kind that `ok` allows for `T` are
 of `CF T`. -/
-structure CodesAtTy (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+structure CodesAtTy (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (CF : Ty → Codes) (ok : Ty → LK → Bool) : Prop where
   le : ∀ T, CodesLe (CF T) C
   vk : ∀ {T : Ty} {k : LK} {vars : List Binding} {v v' : Value}, ok T k = true →

@@ -1112,6 +1112,9 @@ structure FnHints where
   functions of the input: functions of no parameters where the query mentions them, as they are
   where the bodies do -/
   codes : List String := []
+  /-- the functions of the script that say where the applications of codes of function values fail,
+  each with the function that applies these codes -/
+  codeFails : List (SmtEval.native_String × SmtEval.native_String) := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for

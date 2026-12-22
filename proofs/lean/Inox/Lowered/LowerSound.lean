@@ -361,60 +361,49 @@ theorem lowerTuple_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     obtain ⟨e', k, he, es'', ks', hes, rfl, rfl⟩ := h
     exact .tupleCons (hrec _ _ _ he) (lowerTuple_lowers hrec hes)
 
-theorem setKindOf_direct {k : LK} {e : EK} (h : setKindOf k = some (e, true)) : k = .set e := by
-  cases k <;> simp only [setKindOf] at h <;> first | (cases h; rfl) | cases h
-
-/-- The kind of elements of a type is of stored types of that type. -/
-theorem ekOfTy_storedOk {S : LSig} : ∀ {T : Ty} {e : EK}, ekOfTy S T = some e → e.StoredOk T
-  | .RefinementType x U q, e, h => by
-    simp only [ekOfTy] at h
-    have := ekOfTy_storedOk h
-    cases e <;> simp_all [EK.StoredOk, erase]
-  | .IntegerType, e, h | .BooleanType, e, h | .RealType, e, h | .BVType _ _, e, h
-  | .StringType, e, h => by
-    simp only [ekOfTy, Option.some.injEq] at h; subst h; rfl
-  | .UnitType, e, h | .CharType, e, h | .FPType _ _, e, h
-  | .RoundingModeType, e, h | .TupleType _, e, h | .BagType _, e, h | .MapType _ _, e, h
-  | .FunctionType _ _, e, h | .PropType, e, h | .PiType _ _, e, h
-  | .SigmaType _ _, e, h => by simp [ekOfTy] at h
-  | .TypeParameter _, e, h | .SetType _, e, h => by
-    simp only [ekOfTy] at h
-    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h; trivial
-  | .ADTType _ _, e, h => by
-    simp only [ekOfTy] at h
-    split at h <;> cases h; trivial
-
-theorem setKindOf_mset {k : LK} {e : EK} (h : setKindOf k = some (e, false)) : k = .mset e := by
-  cases k <;> simp only [setKindOf] at h <;> first | (cases h; rfl) | cases h
-
 theorem setBinOp_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)}
     {a b e' : Expr} {k : LK} {mk : Expr → Expr → Expr}
-    (hdir : ∀ {ea : EK} {a' b' : Expr}, ea.ok S.eqSorts = true → Lowers S Γ a a' (.set ea) →
-      Lowers S Γ b b' (.set ea) → Lowers S Γ (mk a b) (mk a' b') (.set ea))
-    (hmset : ∀ {ea : EK} {a' b' : Expr}, ea.ok S.eqSorts = true → Lowers S Γ a a' (.mset ea) →
-      Lowers S Γ b b' (.mset ea) → Lowers S Γ (mk a b) (mk a' b') (.mset ea))
+    (hmk : ∀ {A B : Option Ty} {e : LK} {a' b' : Expr}, S.clOk e = true →
+      Lowers S Γ a a' (.mset A e) → Lowers S Γ b b' (.mset B e) →
+        Lowers S Γ (mk a b) (mk a' b') (.mset A e))
     (hra : ∀ e'' k', ra = some (e'', k') → Lowers S Γ a e'' k')
     (hrb : ∀ e'' k', rb = some (e'', k') → Lowers S Γ b e'' k')
     (h : setBinOp S ra rb mk = some (e', k)) :
     Lowers S Γ (mk a b) e' k := by
-  simp only [setBinOp, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at h
-  obtain ⟨⟨a', ka⟩, ha, ⟨b', kb⟩, hb, ⟨ea, da⟩, hka, ⟨eb, db⟩, hkb, h⟩ := h
-  dsimp only at hka hkb
+  unfold setBinOp at h
   split at h
-  · next hc =>
-    simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    obtain ⟨rfl, hok⟩ := hc
+  · dsimp only at h
+    generalize (if LK.eqB _ _ = true then _ else _) = e0 at h
     split at h
-    · next hd =>
-      simp only [Bool.and_eq_true] at hd
-      obtain ⟨rfl, rfl⟩ := hd
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h
-      rw [setKindOf_direct hka] at ha
-      rw [setKindOf_direct hkb] at hb
-      exact hdir hok (hra _ _ ha) (hrb _ _ hb)
-    · obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
-      exact hmset hok (atK_lowers hra ha') (atK_lowers hrb hb')
+    · next hok =>
+      obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h
+      exact hmk hok (atK_lowers hra ha) (atK_lowers hrb hb)
+    · cases h
+  · cases h
+
+theorem orElse_some {α : Type} {o : Option α} {f : Unit → Option α} {x : α}
+    (h : o.orElse f = some x) : o = some x ∨ f () = some x := by
+  cases o with
+  | none => exact .inr h
+  | some _ => exact .inl h
+
+theorem lowerEq_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)} {a b e' : Expr}
+    {k : LK} (hra : ∀ e'' k', ra = some (e'', k') → Lowers S Γ a e'' k')
+    (hrb : ∀ e'' k', rb = some (e'', k') → Lowers S Γ b e'' k')
+    (h : lowerEq S ra rb = some (e', k)) : Lowers S Γ (.Equals a b) e' k := by
+  have hat : ∀ {k0 : LK}, (if S.eqOk k0 then bin2 ra rb k0 k0 .Equals .prim else none) =
+      some (e', k) → Lowers S Γ (.Equals a b) e' k := by
+    intro k0 h
+    split at h
+    · next hk =>
+      obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h
+      exact .eqKept hk (atK_lowers hra ha) (atK_lowers hrb hb)
+    · cases h
+  unfold lowerEq at h
+  split at h
+  · rcases orElse_some h with h | h
+    · rcases orElse_some h with h | h <;> exact hat h
+    · exact hat h
   · cases h
 
 theorem fpLookup_spec {o : FpFn} {g : Id} (h : fpLookup S o = some g) : S.fps g = some o := by
@@ -608,13 +597,13 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     exact hunT h
 
 theorem lowerMapPairs_lowers {Γ : Id → Option (Expr × LK)} {n : Nat}
-    {d : Expr} {K V : Ty} {kk w : EK}
+    {d : Expr} {K V : Ty} {A B : Option Ty} {kk w : LK}
     (ihk : ∀ {e e' : Expr} {k : LK}, atK (lower S lc n Γ e) k = some e' → Lowers S Γ e e' k)
-    (hok : kk.ok S.eqSorts = true) (hd : S.isPartial = true → DefTotal S Γ d) :
+    (hok : elK S.eqSorts kk = true) (hd : S.isPartial = true → DefTotal S Γ d) :
     ∀ {ps1 ps2 : List ExprPair} {acc m' : Expr},
-      Lowers S Γ (.FiniteMap ps1 d K V) acc (.map kk w) →
+      Lowers S Γ (.FiniteMap ps1 d K V) acc (.mmap A B kk w) →
       lowerMapPairs S (lower S lc n Γ) kk w acc ps2 = some m' →
-      Lowers S Γ (.FiniteMap (ps1 ++ ps2) d K V) m' (.map kk w)
+      Lowers S Γ (.FiniteMap (ps1 ++ ps2) d K V) m' (.mmap A B kk w)
   | ps1, [], acc, m', hm, h => by
     simp only [lowerMapPairs, pure, Option.some.injEq] at h
     subst h
@@ -623,7 +612,7 @@ theorem lowerMapPairs_lowers {Γ : Id → Option (Expr × LK)} {n : Nat}
     simp only [lowerMapPairs, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
     obtain ⟨x', hx, y', hy, hr⟩ := h
     have hstep : Lowers S Γ (.FiniteMap (ps1 ++ [.ExprPair x y]) d K V)
-        (.MapUpdated acc x' y') (.map kk w) :=
+        (.MapUpdated acc x' y') (.mmap A B kk w) :=
       .finiteMapCons hok hm (ihk hx) (ihk hy) hd
     simpa [List.append_assoc] using lowerMapPairs_lowers ihk hok hd hstep hr
 
@@ -981,63 +970,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       split at h
       · next a0 b0 ha hb =>
         cases h; exact .eqSigned (ihp ha) (ihp hb)
-      · split at h
-        · next a' b' ha hb => cases h; exact .eqConv (.inl rfl) (ih ha) (ih hb)
-        · next a' b' ha hb => cases h; exact .eqConv (.inr rfl) (ih ha) (ih hb)
-        · next a' e s b' e' s' ha hb =>
-          split at h
-          · next hc =>
-            simp only [Bool.and_eq_true, beq_iff_eq] at hc
-            obtain ⟨rfl, rfl⟩ := hc
-            cases h
-            exact .eqKept (k := .fp e s) rfl (ih ha) (ih hb)
-          · cases h
-        · next a' b' ha hb =>
-          cases h
-          exact .eqKept (k := .rm) rfl (ih ha) (ih hb)
-        · next a' c b' c' ha hb =>
-          split at h
-          · next hc => simp only [beq_iff_eq] at hc; subst hc; cases h; exact .eqWrap (ih ha) (ih hb)
-          · cases h
-        · next a' s b' s' ha hb =>
-          split at h
-          · next hs =>
-            simp only [Bool.and_eq_true, beq_iff_eq] at hs
-            obtain ⟨rfl, hs⟩ := hs
-            cases h
-            exact .eqData hs (ih ha) (ih hb)
-          · cases h
-        · next a' ka b' kb ha hb =>
-          split at h
-          · next hc =>
-            simp only [Bool.and_eq_true] at hc
-            obtain ⟨h1, h2⟩ := hc
-            obtain rfl := LK.eqBs_eq _ _ h1
-            cases h
-            exact .eqKept (k := .tuple ka) (by simpa [eqLK] using h2) (ih ha) (ih hb)
-          · cases h
-        · next a' ka b' kb ha hb =>
-          split at h
-          · next ea da eb db hka hkb =>
-            split at h
-            · next hc =>
-              simp only [Bool.and_eq_true, beq_iff_eq] at hc
-              obtain ⟨rfl, hok⟩ := hc
-              obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
-              exact .eqSetM hok (ihk ha') (ihk hb')
-            · cases h
-          · split at h
-            · next ka1 wa kb1 wb hka hkb =>
-              split at h
-              · next hc =>
-                simp only [Bool.and_eq_true, beq_iff_eq] at hc
-                obtain ⟨⟨⟨rfl, rfl⟩, hok⟩, hokw⟩ := hc
-                obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
-                exact .eqMapM hok hokw (ihk ha') (ihk hb')
-              · cases h
-            · obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
-              exact .eq (ihk ha') (ihk hb')
-        · cases h
+      · exact lowerEq_lowers (fun _ _ => ih) (fun _ _ => ih) h
     case Not => exact lowerNot_lowers (fun _ _ _ h => ih h) h
     case And => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers (fun _ _ _ h => ih h) hes).1
     case Or => obtain ⟨_, hes, rfl, rfl⟩ := h; exact (anyAll_lowers (fun _ _ _ h => ih h) hes).2
@@ -1062,7 +995,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             simp only [Option.bind_eq_some_iff,
               Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨_, hes, rfl, rfl⟩ := h
-            exact .callG hf hk.1.1 hk.1.2 (argsAt_lowers ihr hes) (by simpa using hk.2)
+            exact .callG hf hk.1 hk.2 (argsAt_lowers ihr hes)
           · cases h
         · cases h
     case ADT c tps es =>
@@ -1082,18 +1015,18 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨_, hes, he⟩ := Option.map_eq_some_iff.mp h
           simp only [Prod.mk.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
-          exact .adt hc (argsAt_lowers ihr hes) (by simp [LK.plain]) hni
+          exact .adt hc (argsAt_lowers ihr hes) (subAny_map es) hni
         split at h
         · next s tps0 ks hk =>
           split at h
           · next hc0 =>
             simp only [Bool.and_eq_true] at hc0
-            obtain ⟨⟨hcl, htp⟩, hp⟩ := hc0
+            obtain ⟨hcl, htp⟩ := hc0
             split at h
             · next es' hes =>
               simp only [Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
-              exact .adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (argsAt_lowers ihr hes) hp hni
+              exact .adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (argsAt_lowers ihr hes) hni
             · exact hany h
           · exact hany h
         · exact hany h
@@ -1105,18 +1038,19 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     case ADTSelector a f =>
       split at h
       · next f' hf =>
-        have hfb : un1 (lower S lc n Γ a) .any (fun a' => .ADTSelector a' f') .any = some (e', k) →
-            Lowers S Γ (.ADTSelector a f) e' k := by
+        have hfb : (if (S.fieldKinds f).all (Sub ·.2 .any) then
+            un1 (lower S lc n Γ a) .any (fun a' => .ADTSelector a' f') .any else none) =
+              some (e', k) → Lowers S Γ (.ADTSelector a f) e' k := by
           intro hr
-          obtain ⟨_, ha, rfl, rfl⟩ := un1_spec hr
-          exact .sel hf (ihk ha)
+          split at hr
+          · next hs =>
+            obtain ⟨_, ha, rfl, rfl⟩ := un1_spec hr
+            exact .sel hf hs (ihk ha)
+          · cases hr
         split at h
         · next s kf hfk =>
           split at h
-          · next hp =>
-            split at h
-            · next a' ha => cases h; exact .selData hf hfk hp (ihk ha)
-            · exact hfb h
+          · next a' ha => cases h; exact .selData hf hfk (ihk ha)
           · exact hfb h
         · exact hfb h
       · cases h
@@ -1147,178 +1081,127 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           · cases h
         · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .tupSel (ihk ha)
     case FiniteSet es T =>
-      have hmk : ∀ {ek : EK},
-          (if ek.ok S.eqSorts && ek.storedOkB T then do
-            let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek.lk)
-            pure (.FiniteSet es' (lowSetTy S T), .set ek)
+      have hmk : ∀ {ek : LK},
+          (if S.clOk ek then do
+            let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek)
+            pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
           else none) = some (e', k) →
           Lowers S Γ (.FiniteSet es T) e' k := by
         intro ek hr
         split at hr
         · next hok =>
-          simp only [Bool.and_eq_true] at hok
           simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
             Option.some.injEq, Prod.mk.injEq] at hr
           obtain ⟨es', hes, rfl, rfl⟩ := hr
-          exact .finiteSet hok.1 (EK.storedOk_of hok.2) (argsAt_lowers ihr hes)
+          exact .foldSet hok rfl rfl (storedTy_ok S T) (argsAt_lowers ihr hes) rfl
+            (fun _ h => h) (fun _ h => h) fun _ => .inr ⟨rfl, _, rfl⟩
         · cases hr
       split at h
       · exact hmk h
       · split at h
         · split at h
-          · split at h
-            · exact hmk h
-            · cases h
+          · exact hmk h
           · cases h
         · cases h
     case SetAdd t a =>
-      obtain ⟨t', kt, ht, ek, direct, hkt, h⟩ := h
+      obtain ⟨t', kt, ht, h⟩ := h
       split at h
-      · next hok =>
-        simp only [Option.bind_eq_some_iff] at h
-        obtain ⟨a', ha, h⟩ := h
-        cases direct
-        · simp only [Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-          obtain ⟨rfl, rfl⟩ := h
-          rw [setKindOf_mset hkt] at ht
-          exact .setAddM hok (ih ht) (ihk ha)
-        · simp only [↓reduceIte] at h
-          rw [setKindOf_direct hkt] at ht
+      · next A ek =>
+        split at h
+        · next hok =>
+          simp only [Option.bind_eq_some_iff] at h
+          obtain ⟨a', ha, h⟩ := h
           split at h
           · next T =>
             split at h
             · next hT =>
               simp only [Bool.and_eq_true] at hT
-              simp only [Option.some.injEq, Prod.mk.injEq] at h
-              obtain ⟨rfl, rfl⟩ := h
-              exact .addEmpty hok (EK.storedOk_of hT.2) (ihk ha)
-            · simp only [Option.some.injEq, Prod.mk.injEq] at h
-              obtain ⟨rfl, rfl⟩ := h
+              cases h
+              exact .foldSet (es := [a]) (es1' := [a']) hok rfl rfl hT.2
+                (.tupleCons (ihk ha) .tupleNil) rfl (fun _ h => h) (fun _ h => h)
+                fun _ => .inr ⟨rfl, _, rfl⟩
+            · cases h
               exact .setAdd hok (ih ht) (ihk ha)
-          · simp only [Option.some.injEq, Prod.mk.injEq] at h
-            obtain ⟨rfl, rfl⟩ := h
+          · cases h
             exact .setAdd hok (ih ht) (ihk ha)
+        · cases h
       · cases h
     case ElementOfSet a t =>
-      obtain ⟨t', kt, ht, ek, direct, hkt, h⟩ := h
+      obtain ⟨t', kt, ht, h⟩ := h
       split at h
-      · next hok =>
-        simp only [Option.bind_eq_some_iff,
-          Option.some.injEq, Prod.mk.injEq] at h
-        obtain ⟨a', ha, rfl, rfl⟩ := h
-        cases direct
-        · rw [setKindOf_mset hkt] at ht; exact .memberM hok (ihk ha) (ih ht)
-        · rw [setKindOf_direct hkt] at ht; exact .member hok (ihk ha) (ih ht)
+      · split at h
+        · next hok =>
+          simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨a', ha, rfl, rfl⟩ := h
+          exact .member hok (ihk ha) (ih ht)
+        · cases h
       · cases h
     case SubsetOf a b =>
-      obtain ⟨_, ka, ha, ek, direct, hka, h⟩ := h
+      obtain ⟨_, ka, ha, h⟩ := h
       split at h
-      · next hok =>
-        obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
-        exact .subsetM hok (ihk ha') (ihk hb')
+      · split at h
+        · next hok =>
+          obtain ⟨_, _, ha', hb', rfl, rfl⟩ := bin2_spec h
+          exact .subset hok (ihk ha') (ihk hb')
+        · cases h
       · cases h
-    case SetUnion =>
-      exact setBinOp_lowers (fun hok ha hb => .setUnion hok ha hb)
-        (fun hok ha hb => .setUnionM hok ha hb) (fun _ _ => ih) (fun _ _ => ih) h
-    case SetIntersection =>
-      exact setBinOp_lowers (fun hok ha hb => .setInter hok ha hb)
-        (fun hok ha hb => .setInterM hok ha hb) (fun _ _ => ih) (fun _ _ => ih) h
-    case SetDifference =>
-      exact setBinOp_lowers (fun hok ha hb => .setDiff hok ha hb)
-        (fun hok ha hb => .setDiffM hok ha hb) (fun _ _ => ih) (fun _ _ => ih) h
+    case SetUnion => exact setBinOp_lowers .setUnion (fun _ _ => ih) (fun _ _ => ih) h
+    case SetIntersection => exact setBinOp_lowers .setInter (fun _ _ => ih) (fun _ _ => ih) h
+    case SetDifference => exact setBinOp_lowers .setDiff (fun _ _ => ih) (fun _ _ => ih) h
     case FiniteMap ps d K V =>
       split at h
-      · next kk w g hK hV _ =>
-        split at h
+      · split at h
         · next hg =>
           cases ps with
           | nil =>
-            simp only [Option.bind_eq_some_iff,               Option.some.injEq, Prod.mk.injEq] at h
+            simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨d', hd, rfl, rfl⟩ := h
-            exact .constMap hg (ekOfTy_storedOk hK) (ekOfTy_storedOk hV) (ihk hd)
+            exact .constMap hg (storedTy_ok S K) (storedTy_ok S V) (ihk hd)
           | cons p ps' =>
             simp only [Option.bind_eq_some_iff] at h
             obtain ⟨d', hd, hrest⟩ := h
             split at hrest
             · next hc =>
               simp only [Bool.and_eq_true] at hc
-              simp only [Option.bind_eq_some_iff,                 Option.some.injEq, Prod.mk.injEq] at hrest
+              simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at hrest
               obtain ⟨m', hm, rfl, rfl⟩ := hrest
               exact lowerMapPairs_lowers ihk hc.1 (chk_def hc.2)
-                (.constMap hg (ekOfTy_storedOk hK) (ekOfTy_storedOk hV) (ihk hd)) hm
+                (.constMap hg (storedTy_ok S K) (storedTy_ok S V) (ihk hd)) hm
             · cases hrest
         · cases h
       · cases h
     case MapApply m x =>
       obtain ⟨m', km, hm, h⟩ := h
       split at h
-      · next kk w =>
-        split at h
+      · split at h
         · next hok =>
-          simp only [Option.bind_eq_some_iff,
-            Option.some.injEq, Prod.mk.injEq] at h
+          simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
           obtain ⟨x', hx, rfl, rfl⟩ := h
           exact .mapApply hok (ih hm) (ihk hx)
-        · cases h
-      · next kk w =>
-        split at h
-        · next hok =>
-          simp only [Option.bind_eq_some_iff,
-            Option.some.injEq, Prod.mk.injEq] at h
-          obtain ⟨x', hx, rfl, rfl⟩ := h
-          exact .mapApplyM hok (ih hm) (ihk hx)
         · cases h
       · cases h
     case MapUpdated m x y =>
       obtain ⟨m', km, hm, h⟩ := h
       split at h
-      · next kk w =>
-        split at h
+      · split at h
         · next hok =>
-          simp only [Option.bind_eq_some_iff,
-            Option.some.injEq, Prod.mk.injEq] at h
+          simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
           obtain ⟨x', hx, y', hy, rfl, rfl⟩ := h
           exact .mapUpdated hok (ih hm) (ihk hx) (ihk hy)
         · cases h
-      · next kk w =>
-        split at h
-        · next hok =>
-          simp only [Option.bind_eq_some_iff,
-            Option.some.injEq, Prod.mk.injEq] at h
-          obtain ⟨x', hx, y', hy, rfl, rfl⟩ := h
-          exact .mapUpdatedM hok (ih hm) (ihk hx) (ihk hy)
-        · cases h
       · cases h
     case MapMerge t a b =>
-      obtain ⟨a', ka, ha, h⟩ := h
+      obtain ⟨b', kb, hb, h⟩ := h
       split at h
-      · next kk w =>
-        split at h
+      · split at h
         · next hw =>
           simp only [Bool.and_eq_true] at hw
           split at h
-          · next g =>
-            split at h
+          · split at h
             · next hg =>
-              simp only [Option.bind_eq_some_iff,
-                Option.some.injEq, Prod.mk.injEq] at h
-              obtain ⟨t', ht, b', hb, rfl, rfl⟩ := h
-              exact .mapMerge hg hw.1 hw.2 (ihk ht) (ih ha) (ihk hb)
-            · cases h
-          · cases h
-        · cases h
-      · next kk w =>
-        split at h
-        · next hw =>
-          simp only [Bool.and_eq_true] at hw
-          split at h
-          · next g =>
-            split at h
-            · next hg =>
-              simp only [Option.bind_eq_some_iff,
-                Option.some.injEq, Prod.mk.injEq] at h
-              obtain ⟨t', ht, b', hb, rfl, rfl⟩ := h
-              exact .mapMergeM hg hw.1 hw.2 (ihk ht) (ih ha) (ihk hb)
+              simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
+              obtain ⟨t', ht, a', ha, rfl, rfl⟩ := h
+              exact .mapMerge hg hw.1 hw.2 (ihk ht) (ihk ha) (ih hb)
             · cases h
           · cases h
         · cases h

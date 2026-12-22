@@ -48,14 +48,6 @@ theorem selfTs_cons {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
     (h : SelfTs O P (T :: Ts) (x :: xs)) : SelfT O P T x ∧ SelfTs O P Ts xs :=
   ⟨fun W hW => (trl_inv (h W hW)).1, fun W hW => (trl_inv (h W hW)).2⟩
 
-theorem tr_refine_inv {x : Id} {T : Ty} {p : Expr} {a b : Value}
-    (h : TR O P (.RefinementType x T p) a b) : TR O P T a b := by
-  cases h with
-  | base h => simp [baseV] at h
-  | refine h => exact h
-  | perm hT ha hb hc =>
-    exact .perm (by simpa only [foTy] using hT) (by rwa [valTy_refine] at ha) (by rwa [valTy_refine] at hb) hc
-
 theorem lowerT_unref {cd : Ty → Value → Int} {K : Id → Option Id} : ∀ (T : Ty) (v : Value),
     lowerT (pCs P) (pSs P) cd K (unrefTy T) v = lowerT (pCs P) (pSs P) cd K T v
   | .RefinementType _ T _, v => by simp only [unrefTy, lowerT]; exact lowerT_unref T v

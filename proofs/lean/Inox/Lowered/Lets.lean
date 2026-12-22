@@ -110,7 +110,7 @@ theorem letEnv_off {z : Id} : ∀ {xs : List Id} {vs : List Value} {l : List Bin
 
 /-- The variables of distinct names that lets bind to the arguments of the kinds `ks`, which
 have values of these kinds that are lowered to the values that the lowered variables have. -/
-theorem envOk_vars {K : Id → Option Id} {C : Codes} {T : Id → Option (Id × List Ty × List LK)}
+theorem envOk_vars {K : CMap} {C : Codes} {T : Id → Option (Id × List Ty × List LK)}
     {Cd : Id → Value → Prop} {B : Int} {tys tys' : List TypeBinding} {CT : DCodes} :
     ∀ {xs : List Id} {ks : List LK} {vs vs' : List Value} {l l' : List Binding},
       xs.Nodup → xs.length = ks.length → Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT →

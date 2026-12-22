@@ -1,6 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Clauses
-import Inox.Lowered.SetDistinct
 import Inox.Joined.CollGuard
 import Inox.Joined.SameTrV
 
@@ -20,17 +19,13 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Semantics Inox.Lowe
 
 set_option linter.unusedSectionVars false
 
-/-- `U` is a primitive type of the query, `A`, or a refinement of it. -/
-def primOn (U A : Ty) : Bool := (collPrim A).isSome && tyBeq (stripRefs U) A
+/-- The kinds of typing symbols whose sets of primitive values are lowered to sets of these. -/
+def setSymKind : LK → Bool
+  | .mset _ e => e.noFn && kindLe e .any
+  | _ => false
 
-/-- The kinds of sets of the primitive values of `A`, whose lowerings are themselves. -/
-def setKind (k : LK) (A : Ty) : Bool :=
-  match k with
-  | .set (.prim p) | .mset (.prim p) => decide (collPrim A = some p)
-  | _ => kindLe k .any
-
-theorem setKind_noFn {k : LK} {A : Ty} (h : setKind k A = true) : k.noFn = true := by
-  cases k <;> simp_all [setKind, kindLe, LK.eqB, LK.noFn]
+theorem setSymKind_noFn {k : LK} (h : setSymKind k = true) : k.noFn = true := by
+  cases k <;> simp_all [setSymKind, LK.noFn]
 
 theorem resolve_stripRefs {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {p : PK} :
     ∀ {T : Ty}, collPrim (stripRefs T) = some p → erase (O.resolve tenv T) = stripRefs T
@@ -49,17 +44,27 @@ theorem resolve_stripRefs {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} 
 
 variable [FunTyping] [FunCodes]
 
+/-- The sets of values of the primitive kind `p`, lowered to themselves, are lowerings at the kind
+`k`. -/
+def setKind (p : PK) : LK → Bool
+  | .mset _ e => Sub p.lk e
+  | .any => true
+  | _ => false
+
+theorem vk_setKind {K : CMap} {C : Codes} {CT : DCodes} {p : PK} {k : LK} (hk : setKind p k = true)
+    {A : Ty} {xs : List Value} (h : ∀ x ∈ xs, p.ofV x) : VK K C k (.SetV A xs) (.SetV A xs) CT := by
+  have hs : ∀ {A0 : Option Ty} {e : LK}, Sub p.lk e = true →
+      VK K C (.mset A0 e) (.SetV A xs) (.SetV A xs) CT := fun he => by
+    simp only [VK]
+    exact ⟨fun x hx => ⟨x, hx, vk_sub he (vk_pk.mpr ⟨h x hx, rfl⟩)⟩,
+      fun x hx => ⟨x, hx, vk_sub he (vk_pk.mpr ⟨h x hx, rfl⟩)⟩⟩
+  cases k <;> simp only [setKind, Bool.false_eq_true] at hk
+  · exact vk_sub (k := .mset none p.lk) rfl (hs (by cases p <;> simp [PK.lk, Inox.Lowered.Sub]))
+  · exact hs hk
+
 theorem ofV_collPrim {D : List Data} {A : Ty} {p : PK} (h : collPrim A = some p) {v : Value}
     (hv : HasV D v A) : p.ofV v :=
   (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) h hv).2
-
-theorem isPrim_ofV {p : PK} {v : Value} (h : p.ofV v) : Inox.Encoded.IsPrim v = true := by
-  cases p with
-  | int => obtain ⟨_, rfl⟩ := h; rfl
-  | bool => obtain ⟨_, rfl⟩ := h; rfl
-  | real => obtain ⟨_, _, rfl⟩ := h; rfl
-  | bv s w => obtain ⟨_, rfl⟩ := h; rfl
-  | str => obtain ⟨_, rfl⟩ := h; rfl
 
 /-- Primitive values of a type are what their SMT values say. -/
 theorem trV_inj_pk {D : List Data} {A : Ty} (h : (collPrim A).isSome = true) {v w : Value}
@@ -167,43 +172,20 @@ variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 include hO hTW
 
 /-- The elements of a set are typed where the set has the value of a typed set. -/
-theorem setElems_of_typed {K : Id → Option Id} {C : Codes} {E : Env} {U A : Ty} {z : SmtTerm}
-    {k : LK} (hUA : primOn U A = true) (hk : setKind k A = true) {v v' w : Value}
-    (h : LTyped O P K C E k (.SetType U) v v') (hw : HasV D w (.SetType A))
+theorem setElems_of_typed {K : CMap} {C : Codes} {E : Env} {U A : Ty} {p : PK} {z : SmtTerm}
+    {k : LK} (hp : collPrim A = some p) (hU : stripRefs U = A) (hk : setSymKind k = true)
+    {v v' w : Value} (h : LTyped O P K C E k (.SetType U) v v') (hw : HasV D w (.SetType A))
     (he : __smtx_model_eval M z = trV D w) (hvw : trV D v' = trV D w)
     (hD : DataOk D) : SetElems D O P M E z U A := by
-  simp only [primOn, Bool.and_eq_true] at hUA
-  obtain ⟨hpk, hU⟩ := hUA
-  have hU := tyBeq_eq _ _ hU
-  obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hpk
   obtain ⟨b, xs, rfl, -, hxs, -⟩ := (has_type_set hO hTW).mp h.1
   have hprim : ∀ x ∈ xs, p.ofV x := fun x hx => ofV_has hO hTW hp hU (hxs x hx)
   obtain ⟨b', xs', rfl, hsub⟩ : ∃ b' xs', v' = .SetV b' xs' ∧ ∀ x ∈ xs', x ∈ xs := by
-    have hv := h.2
-    have hr : ∀ {v'}, VR K C (.SetV b xs) v' → ∃ b' xs', v' = .SetV b' xs' ∧ ∀ x ∈ xs', x ∈ xs := by
-      intro v' hr
-      cases hr with
-      | prim hp => simp [Inox.Encoded.IsPrim] at hp
-      | set _ _ => exact ⟨_, _, rfl, fun _ h => h⟩
-    by_cases hks : ∃ e, k = .set e ∨ k = .mset e
-    · obtain ⟨e, b', xs', hke, rfl, -, hm⟩ := vk_set hv hks
-      refine ⟨b', xs', rfl, fun x' hx' => ?_⟩
-      obtain ⟨x, hx, hxx⟩ := hm x' hx'
-      have : VR K C x x' := by
-        rcases hke with rfl | rfl <;> (cases e <;> simp only [setKind, kindLe, LK.eqB, Bool.or_self,
-          Bool.false_and, Bool.false_eq_true, decide_eq_true_eq] at hk)
-        all_goals
-          rename_i q
-          cases q <;> simpa only [EK.lk, VK] using hxx
-      rw [vr_prim this (isPrim_ofV (hprim x hx))]
-      exact hx
-    · refine hr ?_
-      have hk' : kindLe k .any = true := by
-        cases k <;> first
-          | exact absurd ⟨_, .inl rfl⟩ hks
-          | exact absurd ⟨_, .inr rfl⟩ hks
-          | exact hk
-      exact kindLe_sound hk' hv
+    cases k <;> simp only [setSymKind, Bool.false_eq_true, Bool.and_eq_true] at hk
+    obtain ⟨b', xs', rfl, -, hm⟩ := vk_set h.2
+    refine ⟨b', xs', rfl, fun x' hx' => ?_⟩
+    obtain ⟨x, hx, hxx⟩ := hm x' hx'
+    rw [vk_prim_eq hxx (isPrim_ofV (hprim x hx)) hk.2]
+    exact hx
   obtain ⟨B, ys, rfl, hB, hF, hys⟩ := hasV_set hw
   have hyok : ∀ w ∈ ys.map (trV D), __smtx_value_canonical M.usortDom w = true := by
     intro w hw
@@ -228,17 +210,15 @@ theorem setElems_of_typed {K : Id → Option Id} {C : Codes} {E : Env} {U A : Ty
 
 /-- A set of primitive values is of a type of sets where its elements are of the type of the
 elements. -/
-theorem setElems_typed (hD : DataOk D) {K : Id → Option Id} {C : Codes}
-    {tenv : List TypeBinding} {bs : List Binding} {U A : Ty}
-    {z : SmtTerm} (hUA : primOn U A = true) {w : Value} (hw : HasV D w (.SetType A))
+theorem setElems_typed (hD : DataOk D) {K : CMap} {C : Codes}
+    {tenv : List TypeBinding} {bs : List Binding} {U A : Ty} {p : PK}
+    {z : SmtTerm} (hp : collPrim A = some p) (hU : stripRefs U = A) {w : Value} (hw : HasV D w (.SetType A))
     (he : __smtx_model_eval M z = trV D w) (h : SetElems D O P M (.Env tenv bs) z U A) :
-    ∃ v w', __smtx_model_eval M z = trV D w' ∧ HasV D w' (.SetType A) ∧
-      O.has_type P (.Env tenv bs) v (.SetType U) = true ∧ VR K C v w' := by
+    ∃ v, __smtx_model_eval M z = trV D v ∧ HasV D v (.SetType A) ∧
+      O.has_type P (.Env tenv bs) v (.SetType U) = true ∧
+        ∀ k CT, setKind p k = true → VK K C k v v CT := by
   classical
-  simp only [primOn, Bool.and_eq_true] at hUA
-  obtain ⟨hpk, hU⟩ := hUA
-  have hU := tyBeq_eq _ _ hU
-  obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hpk
+  have hpk : (collPrim A).isSome = true := by rw [hp]; rfl
   obtain ⟨ws, hws, hel⟩ := h
   obtain ⟨B, xs, rfl, hB, hF, hxs⟩ := hasV_set hw
   have hSE : SetEl D A := by simp only [HasV] at hw; exact hw.2.1.2
@@ -260,9 +240,9 @@ theorem setElems_typed (hD : DataOk D) {K : Id → Option Id} {C : Codes}
   have hpy : ∀ y ∈ ys, p.ofV y := fun y hy => ofV_collPrim hp (hxs y (hsub y hy))
   have her : erase (O.resolve tenv U) = A := by
     rw [← hU] at hp ⊢; exact resolve_stripRefs hO hp
-  refine ⟨.SetV A ys, .SetV A ys, ?_, hasV_set_of hF hSE fun y hy => hxs y (hsub y hy),
+  refine ⟨.SetV A ys, ?_, hasV_set_of hF hSE fun y hy => hxs y (hsub y hy),
     (has_type_set hO hTW).mpr ⟨A, ys, rfl, ?_, fun y hy => hty y (hsub y hy), 0, ?_⟩,
-    VR.set rfl fun y hy => isPrim_ofV (hpy y hy)⟩
+    fun _ _ hk => vk_setKind hk hpy⟩
   · rw [he, trV_retag xs hB hF]
     refine (trV_set_eq hD hF hxs fun y hy => hxs y (hsub y hy)).mpr fun s => ?_
     simp only [List.mem_map]
@@ -273,9 +253,8 @@ theorem setElems_typed (hD : DataOk D) {K : Id → Option Id} {C : Codes}
     · rintro ⟨y, hy, rfl⟩
       exact ⟨y, hsub y hy, rfl⟩
   · simp only [env_types]; rw [her, hAe]
-  · rw [distinct_of_eq hO (κ := fun x => x)
-      (fun a ha => pk_noClo (hpy a ha)) fun a ha b hb => value_eq_pk hO (hpy a ha) (hpy b hb)]
-    simpa using dedupTr_nodup (fun x => x) xs
+  · rw [distinct_values_pk hO hpy]
+    exact congrArg _ (decide_eq_true (by simpa using dedupTr_nodup (fun x => x) xs))
 
 end
 end Inox.TypedTerms

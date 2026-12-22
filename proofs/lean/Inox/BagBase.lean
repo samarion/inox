@@ -64,17 +64,17 @@ theorem flatV_of_rel {k : Kind} {v v' : Value} (h : Rel O P N K E T0 Ko S k v v'
         exact hfs _ _ hc p hp))
   | _ => intro hf; cases hf
 
-theorem flatV_closure {k : Kind} {v : Value} (h : FlatV S k v) : has_closure v = false := by
-  have key : ∀ {k v}, FlatV S k v → has_closure v = false ∧
-      ∀ vs, v = .TupleV vs → any_has_closure vs = false := by
+theorem flatV_closure {k : Kind} {v : Value} (h : FlatV S k v) : contains_function v = false := by
+  have key : ∀ {k v}, FlatV S k v → contains_function v = false ∧
+      ∀ vs, v = .TupleV vs → any_contains_function vs = false := by
     intro k v h
     induction h with
     | int | bool | gen => exact ⟨rfl, by simp⟩
-    | tupleNil => exact ⟨by simp [has_closure, any_has_closure], by simp [any_has_closure]⟩
+    | tupleNil => exact ⟨by simp [contains_function, any_contains_function], by simp [any_contains_function]⟩
     | tupleCons _ _ ih ihr =>
       have h2 := ihr.2 _ rfl
-      exact ⟨by simp [has_closure, any_has_closure, ih.1, h2], by simp [any_has_closure, ih.1, h2]⟩
-    | adt _ _ ih => exact ⟨by simp [has_closure, ih.2 _ rfl], by simp⟩
+      exact ⟨by simp [contains_function, any_contains_function, ih.1, h2], by simp [any_contains_function, ih.1, h2]⟩
+    | adt _ _ ih => exact ⟨by simp [contains_function, ih.2 _ rfl], by simp⟩
   exact (key h).1
 
 open Classical in

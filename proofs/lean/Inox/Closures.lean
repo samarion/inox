@@ -366,31 +366,41 @@ theorem setv_ext {B : Ty} {xs : List Value} {S' : Value} (h : Ext O P S (.SetV B
 
 mutual
 /-- Related values both have closures or both have none. -/
-theorem ext_has_closure : ∀ {v v' : Value}, Ext O P S v v' → has_closure v = has_closure v'
+theorem ext_contains_function : ∀ {v v' : Value}, Ext O P S v v' → contains_function v = contains_function v'
   | _, _, .refl _ => rfl
-  | _, _, .adt h => by simp only [has_closure]; exact exts_has_closure h
-  | _, _, .set _ => by simp [has_closure]
-  | _, _, .clo _ _ _ _ _ _ => by simp [has_closure]
-  | _, _, .prop _ _ => by simp [has_closure]
-theorem exts_has_closure : ∀ {vs vs' : List Value}, Exts O P S vs vs' →
-    any_has_closure vs = any_has_closure vs'
+  | _, _, .adt h => by simp only [contains_function]; exact exts_contains_function h
+  | _, _, .set h => by simp only [contains_function]; exact exts_contains_function h
+  | _, _, .clo _ _ _ _ _ _ => by simp [contains_function]
+  | _, _, .prop _ _ => by simp [contains_function]
+theorem exts_contains_function : ∀ {vs vs' : List Value}, Exts O P S vs vs' →
+    any_contains_function vs = any_contains_function vs'
   | _, _, .nil => rfl
   | _, _, .cons h hs => by
-    simp only [any_has_closure, ext_has_closure h, exts_has_closure hs]
+    simp only [any_contains_function, ext_contains_function h, exts_contains_function hs]
 end
+
+theorem without_functions_ext : ∀ {xs xs' : List Value}, Exts O P S xs xs' →
+    Exts O P S (without_functions xs) (without_functions xs')
+  | _, _, .nil => by rw [without_functions]; exact .nil
+  | _, _, .cons h hs => by
+    rw [without_functions, without_functions, ext_contains_function h]
+    split
+    · exact without_functions_ext hs
+    · exact .cons h (without_functions_ext hs)
 
 theorem insert_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {xs xs' ys : List Value}
     {v v' : Value} (hs : Exts O P S xs xs') (he : Ext O P S v v') (h : set_insert O P fuel xs v = .Ok ys) :
     ∃ ys', set_insert O P fuel xs' v' = .Ok ys' ∧ Exts O P S ys ys' := by
   unfold set_insert at h ⊢
-  rw [← ext_has_closure he]
-  by_cases hcl : has_closure v = true
+  rw [← ext_contains_function he]
+  by_cases hcl : contains_function v = true
   · rw [dite_eq_left hcl] at h ⊢
     cases h
     exact ⟨_, rfl, .cons he hs⟩
   rw [dite_eq_right hcl] at h ⊢
-  rw [contains_list hO (exts_sames hO hEq hs) v, contains_elem hO (ext_same hO hEq he) xs'] at h
-  cases hc : O.set_contains P fuel xs' v' with
+  rw [contains_list hO (exts_sames hO hEq (without_functions_ext hs)) v,
+    contains_elem hO (ext_same hO hEq he) (without_functions xs')] at h
+  cases hc : O.set_contains P fuel (without_functions xs') v' with
   | Ok b =>
     rw [hc] at h
     simp only at h ⊢
@@ -1083,14 +1093,14 @@ variable {O : Oracle} {P : Program} {S : Bool}
 theorem insert_mem {xs ys : List Value} {v y : Value} (h : set_insert O P fuel xs v = .Ok ys)
     (hy : y ∈ ys) : y ∈ xs ∨ y = v := by
   unfold set_insert at h
-  by_cases hcl : has_closure v = true
+  by_cases hcl : contains_function v = true
   · rw [dite_eq_left hcl] at h
     cases h
     rcases List.mem_cons.mp hy with h | h
     · exact .inr h
     · exact .inl h
   rw [dite_eq_right hcl] at h
-  cases hc : O.set_contains P fuel xs v with
+  cases hc : O.set_contains P fuel (without_functions xs) v with
   | Ok b =>
     rw [hc] at h
     simp only at h
@@ -1202,7 +1212,7 @@ theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constr
           apply eval_set_of
           simp only [fevalA]
           rw [h0, hb]
-          simp only [set_elems, set_insert]
+          simp only [set_elems, set_insert, without_functions]
           rw [hO.set_contains]
           simp [set_with]
         rw [hS] at hv
@@ -2523,6 +2533,9 @@ theorem facts_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : 
     exact ⟨w, hw, (Inox.FMono.feval_mono_all hO hnm v env).ok he⟩
   | prim x => exact this
   | typed x T => exact this
+  | outer e => exact (Inox.FMono.feval_mono_all hO hnm e env).ok this
+  | kinded K x k => exact this
+  | boolFn f => exact this
 
 theorem gholds_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {G : List (Id × Expr)}
     (h : GHolds (O := O) (P := P) G n env) : GHolds (O := O) (P := P) G m env := by
@@ -2767,12 +2780,13 @@ theorem insert_stuck (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fue
     {xs xs' : List Value} {v v' : Value} (hs : Exts O P true xs xs') (he : Ext O P true v v')
     (h : set_insert O P fuel xs v = .Stuck) : set_insert O P fuel xs' v' = .Stuck := by
   unfold set_insert at h ⊢
-  rw [← ext_has_closure he]
-  by_cases hcl : has_closure v = true
+  rw [← ext_contains_function he]
+  by_cases hcl : contains_function v = true
   · rw [dite_eq_left hcl] at h; cases h
   rw [dite_eq_right hcl] at h ⊢
-  rw [contains_list hO (exts_sames hO hEq hs) v, contains_elem hO (ext_same hO hEq he) xs'] at h
-  cases hc : O.set_contains P fuel xs' v' with
+  rw [contains_list hO (exts_sames hO hEq (without_functions_ext hs)) v,
+    contains_elem hO (ext_same hO hEq he) (without_functions xs')] at h
+  cases hc : O.set_contains P fuel (without_functions xs') v' with
   | Ok b => rw [hc] at h; by_cases hb : b = true <;> simp [hb] at h
   | Stuck => rfl
   | OutOfFuel => rw [hc] at h; cases h
@@ -4559,7 +4573,7 @@ theorem ruleV_sound {fns : List FunDef}
       · simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
         rcases hc with (((((hc | hc) | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩)
         · exact refinesG_of (refinesX_of (ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc))
-        · exact refinesG_of (refinesX_of (Inox.Steps.stepCheck_refines hO hc))
+        · exact refinesG_of (refinesX_of (Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc))
         · rcases hc with (hc | hc) | hc
           · exact refinesG_of (callCheck_refinesX hO hEq hP hc)
           · intro fuel env v _ _ hv
@@ -4583,7 +4597,7 @@ theorem ruleV_sound {fns : List FunDef}
         · have hr' : Refines O P Fs t s.result := by
             rcases hr with hr | hr
             · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hr
-            · exact Inox.Steps.stepCheck_refines hO hr
+            · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hr
           exact stuckG_of_eq (revCheck_equiv hP hr' hq)
     · cases ht
   · cases ht
@@ -4608,7 +4622,7 @@ theorem stepV_refines {fns : List FunDef}
         cases ht
         rcases Bool.or_eq_true_iff.mp hc with hc | hc
         · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
-        · exact Inox.Steps.stepCheck_refines hO hc
+        · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
       · cases ht
     · intro Fs t t' ht hq
       split at ht
@@ -4617,7 +4631,7 @@ theorem stepV_refines {fns : List FunDef}
         have hr : Refines O P Fs t s.result := by
           rcases Bool.or_eq_true_iff.mp hc with hc | hc
           · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
-          · exact Inox.Steps.stepCheck_refines hO hc
+          · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
         exact revCheck_equiv hP hr hq
       · cases ht
   · split at h
