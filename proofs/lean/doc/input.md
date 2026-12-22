@@ -354,7 +354,9 @@ applications, memberships, insertions, conditionals, lets, implications,
 assumptions, conjunctions, disjunctions, the bodies of quantifiers and the
 fields of constructions of sorts without invariants. Where functions aren't
 compared, they are also taken in the values of lets and the bodies of lambdas,
-where a variable bound to a lambda of a ground body is that lambda.
+where a variable bound to a lambda of a ground body is that lambda. In the body of
+a let, a variable bound to a lambda, also one that captures variables, is that
+lambda, as long as no let in between binds a variable of it (`letFacts`).
 Where they are compared by their values, `select` and `logic` are also taken
 in the bodies of the lambdas of extensional equalities, under the connectives of
 propositions, where the step keeps the results both ways (`revCheck`) and both
