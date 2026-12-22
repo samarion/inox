@@ -532,8 +532,8 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
     obtain ⟨ih, iha, ihs⟩ := lowers_sound S n
     refine ⟨fun Γ e e' k h => ?_, fun Γ es es' h => ?_, fun Γ es es' ks h => ?_⟩
     · unfold lowersCheck at h
-      rw [Bool.or_eq_true] at h
-      rcases h with h | h
+      rw [Bool.or_eq_true, Bool.or_eq_true] at h
+      rcases h with (h | h) | h
       · split at h
         · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.or_eq_true] at h
           obtain ⟨⟨hp, kk, hk, hx⟩, he⟩ := h
@@ -543,6 +543,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             · exact .appTyp hk (ih _ _ _ _ hx) (ih _ _ _ _ he)
             · cases hx
         · cases h
+      · simp only [Bool.and_eq_true, Option.any_eq_true] at h
+        obtain ⟨⟨k', hk, he⟩, h⟩ := h
+        rw [← LK.eqB_eq _ _ he]
+        exact .shape (ih _ _ _ _ h) hk
       split at h
       · exact .error _ _ (chk_error h)
       · split at h

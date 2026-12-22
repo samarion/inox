@@ -4062,7 +4062,8 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the input, even where the matching pairs its applications with those of the function that
   -- applies its witness: that function applies the code of the witness (`wa`)
   let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
-  let L := { L with ψ }
+  let ψr := L.ψr.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
+  let L := { L with ψ, ψr }
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared
   -- with them through the graphs of their variables of the query
@@ -4073,16 +4074,18 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- them at the front of their bodies
   let paramOf (y : Id) : Option (Id × Ty) := L.φ.findSome? fun (f, g) =>
     match lookup_fun R.funs f, r.equations.find? fun e => (sigOf e).name == g with
-    | .Ok (.FunDef _ [] ps pts _ _), some e =>
-      (((sigOf e).params.map Prod.fst).zip (ps.zip (erase_all pts))).lookup y
+    -- at the instance of the function, where it has type parameters
+    | .Ok (.FunDef _ tps ps pts _ _), some e =>
+      let θ := tps.zip ((L.θs.lookup f).getD [])
+      (((sigOf e).params.map Prod.fst).zip (ps.zip (pts.map fun T => erase (esubst (fun a => θ.lookup a) T)))).lookup y
     | _, _ => none
   -- and, with those of their bodies, the variables of these that they capture (`nestedLams`)
   let lifted : List Lifted := F.lfs.foldl (fun acc (c, ds, ps, b, ys) =>
     if acc.any (·.1 == c) then acc
     else match ys.mapM paramOf with
       | some xs => acc ++ [(c, ds, ps, b, xs)]
-      | none => acc) []
-  let lifted := (nestedLams r (sigsR r) L 100 lifted).filter fun (c, _) => (freeSigs r).any fun s =>
+      | none => acc) (queryLifted R r L F.lams)
+  let lifted := (nestedLams R r (sigsR r) L 100 lifted).filter fun (c, _) => (freeSigs r).any fun s =>
     s.name == c && !s.app && !s.fail && (s.ret matches .IntegerType)
   let lamsL : List (Id × List Param × Expr × List (Id × Ty)) := lifted.map fun (c, ds, ps, b, xs) =>
     (c, ps, letsE ds b, xs)
@@ -4257,6 +4260,18 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
     | some (_, _, xs) => xs.all fun p => capOk p.1
     | none => true
   let L : Link := { L with lf := L.lf.filter fun q => lfOk q.1 }
+  -- the parameters of the functions of the input that these lambdas capture are of the kinds of
+  -- their types, at which the lambdas take them
+  let capKinds (f : Id) : List (Nat × LK) := match lookup_fun R.funs f with
+    | .Ok (.FunDef _ _ ps _ _ _) => ps.zipIdx.filterMap fun (x, i) =>
+      match L.lf.findSome? fun q => (lamsB.lookup q.1).bind fun m => m.2.2.lookup x with
+      | some T => if (L.capG R x).isNone && !(T matches .IntegerType) then
+          some (i, argK L.τ (L.elemData R) (L.cg R) T) else none
+      | none => none
+    | _ => []
+  let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
+    let ps := (L.fpk.lookup f).getD [] ++ capKinds f
+    if ps.isEmpty then none else some (f, ps) }
   -- the lambdas that the query names by one constant, up to the names of the variables that they
   -- bind
   let lr := (F.lams ++ F.lfs.filterMap fun (y, ds, ps, b, _) =>
@@ -4371,9 +4386,6 @@ def Link.laTy (L : Link) (R : InputRead) (x : Id) : Option Ty :=
   | some g => match L.appTy R g with
     | some (.FunctionType Ts U) => some (.FunctionType Ts U)
     | _ => none
-
-/-- The type of a variable `x` that a lambda captures and that is no function value. -/
-def Link.ltTy (L : Link) (x : Id) : Ty := (L.lt.lookup x).getD .IntegerType
 
 /-- A variable `p.1` that a lambda of the link captures, which the variable `p.2` of the query
 passes: a witness or a variable of the input of its type (`Link.ltTy`), or a function variable of

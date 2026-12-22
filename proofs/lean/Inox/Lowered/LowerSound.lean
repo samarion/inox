@@ -522,11 +522,7 @@ theorem capArgs_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
     obtain ⟨a, ha, as', has, rfl⟩ := h
     refine .cons ?_ (capArgs_spec has)
     split at ha
-    · rename_i a' k hΓ
-      split at ha
-      · rename_i hk; simp only [Bool.and_eq_true] at hk; cases ha
-        rw [LK.eqB_eq _ _ hk.1] at hΓ hk; exact ⟨hk.2, hΓ⟩
-      · cases ha
+    · next a' k hΓ => exact ⟨a', k, hΓ, ha⟩
     · cases ha
 
 theorem lowerApp_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
@@ -626,7 +622,13 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     have ihp : ∀ {e a' : Expr}, signedPrim (lower S lc n Γ e) = some a' →
         Lowers S Γ e (.BVUnsignedToSigned a') .prim :=
       fun h => signedPrim_lowers (fun _ _ hr => ih hr) h
-    cases e <;> simp only [lower, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    suffices key : ∀ {k : LK}, lowerStep S lc (lower S lc n) Γ e = some (e', k) → Lowers S Γ e e' k by
+      rcases shaped_inv h with h | ⟨h, hs⟩
+      · exact key h
+      · exact .shape (key h) hs
+    clear h k
+    intro k h
+    cases e <;> simp only [lowerStep, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq, Prod.exists, reduceCtorEq] at h
     case Variable => exact .var h
     case Let x a b =>

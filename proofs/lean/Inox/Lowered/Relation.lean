@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Kinds
+import Inox.Lowered.Shape
 import Inox.Lowered.SubstA
 import Inox.FLocal
 
@@ -520,9 +521,9 @@ theorem varsEq_eq : ∀ {es : List Expr} {ys : List Id}, varsEq es ys = true →
     rw [h.1, varsEq_eq h.2]; rfl
 
 /-- The lowering `a` in `Γ` of the variable of `p` that the lambda of the constant `c` of `lams`
-captures, of its kind `lamKind`, one of `lamK`. -/
+captures, of its kind `lamKind`. -/
 def CapArg (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (p : Id × Id) (a : Expr) : Prop :=
-  lamK S.eqSorts (S.lamKind c p.1) = true ∧ Γ p.1 = some (a, S.lamKind c p.1)
+  ∃ a0 k, Γ p.1 = some (a0, k) ∧ capAt a0 k (S.lamKind c p.1) = some a
 
 /-- Whether `es` are the lowerings in `Γ` of the captures `ps` of the lambda named by `c`
 (`CapArg`). -/
@@ -530,7 +531,7 @@ def capsEq (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) :
     List Expr → List (Id × Id) → Bool
   | [], [] => true
   | e :: es, p :: ps => (match Γ p.1 with
-      | some (a, k) => k.eqB (S.lamKind c p.1) && lamK S.eqSorts k && exprEq 10000 e a
+      | some (a, k) => (capAt a k (S.lamKind c p.1)).any (exprEq 10000 e)
       | none => false) && capsEq S c Γ es ps
   | _, _ => false
 
@@ -544,9 +545,8 @@ theorem capsEq_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
     have h1 := h.1
     split at h1
     · next a k hΓ =>
-      simp only [Bool.and_eq_true] at h1
-      obtain ⟨⟨hk, hl⟩, h1⟩ := h1
-      rw [exprEq_eq _ _ _ h1]; rw [LK.eqB_eq _ _ hk] at hΓ hl; exact ⟨hl, hΓ⟩
+      obtain ⟨a', ha, h1⟩ := (Option.any_eq_true _ _).mp h1
+      rw [exprEq_eq _ _ _ h1]; exact ⟨a, k, hΓ, ha⟩
     · cases h1
   | [], _ :: _, h => by simp [capsEq] at h
   | _ :: _, [], h => by simp [capsEq] at h
@@ -677,7 +677,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (S.valKinds t).any (fun kk => lowersCheck S n Γ e x' kk || match e with
         | .Application f _ => lowersCheck S n Γ f x' kk
         | _ => false) && lowersCheck S n Γ e e0 k
-    | _ => false) ||
+    | _ => false) || (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     match e, e' with
     | .Error, e' => !S.isPartial || match e' with
       | .Assume (.BooleanLiteral false) _ => true
@@ -1279,6 +1279,9 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ .Error e' k
   | weaken {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k k' : LK} (h : Lowers S Γ e e' k)
       (hs : Sub k k' = true) : Lowers S Γ e e' k'
+  /-- A primitive value is of the kind of what `e` gives (`shapeK`). -/
+  | shape {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} (h : Lowers S Γ e e' .prim)
+      (hs : shapeK Γ e = some k) : Lowers S Γ e e' k
   | plusInt {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} (ha : Lowers S Γ a a' .int)
       (hb : Lowers S Γ b b' .int) : Lowers S Γ (.Plus a b) (.Plus a' b') .int
   /-- A sum of two integers, as Logos reads it. -/

@@ -38,22 +38,25 @@ theorem vks_length {K : CMap} {C : Codes} {CT : DCodes} :
 variable {cd : Ty → Value → Int}
 
 /-- **An application of the code of a lambda has a value exactly where its lowered body does**, at
-arguments `ws` that values `xs` of the input are lowered to. -/
+arguments `ws` that values `xs` of the input are lowered to. The body `b0` of the lambda has a value
+only where `b` has one, and has one where `b'` does: bodies that the steps of its simplification
+give. -/
 theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd) {D D' : List Data}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     {F F' : Id → Option (List Id × Expr)} (hF : Defines noGraph R.program F)
     (hF' : Defines G P F') {q : LamCode} {h : Id}
-    {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
+    {ps : List Param} {b0 b b' : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
     (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) (hA : appReflB R L h = true)
     (hr : reflB (L.sig R) (appReflB R L) F F' 1000
-      (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b (Inox.Bridge.bodyOf q.eq) = true)
+      (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b' (Inox.Bridge.bodyOf q.eq) = true)
     (hlen : ps.length = xs0.length)
     {vs : List Binding} {i : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) i = some B)
-    (hB : B (.ClosureV ps b (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b (.Env [] vs)))
+    (hB : B (.ClosureV ps b0 (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b0 (.Env [] vs)))
+    {x : Bool} (hb1 : RunTo O R.program x b0 b) (hb2 : RunTo O R.program false b' b0)
     {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L))
@@ -79,12 +82,14 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     · cases hv
     rw [hbs1] at hv
     obtain ⟨k0, hlow, -⟩ := hl.low
+    obtain ⟨_, v, hv, -⟩ := hb1 _ _ _ hv
     obtain ⟨-, r1, -, N, hN⟩ := hsim.low hlow hE' rfl _ _ hv
     exact ⟨N, r1, hN N le_rfl⟩
   · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim hF hF' hrefl 1000 hr hE' rfl hv
-    have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b (.Env [] vs)) xs = .Ok v := by
+    obtain ⟨n, v, hv, -⟩ := hb2 _ _ _ hv
+    have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b0 (.Env [] vs)) xs = .Ok v := by
       rw [fapplyA, dite_eq_right (by omega), hbs1]
-      exact (feval_mono_all hO (by omega) b _).ok hv
+      exact (feval_mono_all hO (by omega) b0 _).ok hv
     obtain ⟨-, r2, -, gg', hgg', hans⟩ := hsim.app h ks k hl.kinds _ hcd i B hj hB xs ws hH hV _ _ hf
     rw [hgg] at hgg'
     cases hgg'
@@ -104,18 +109,19 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     {F F' : Id → Option (List Id × Expr)} (hF : Defines noGraph R.program F)
     (hF' : Defines G P F') {q : LamCode} {h : Id}
-    {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs0 : List (Id × Ty)}
+    {ps : List Param} {b0 b b' : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
     (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) {As : List Ty} {B' : Ty}
     (hpar : (sigOf q.eq).params = (c, .FunctionType As B') :: xs0) (hAs : xs0.map Prod.snd = As)
     (hA : appReflB R L h = true) {cs : List (Id × List Ty)}
     (hargs : lamArgsB D (L.sig R).ctors (L.sig R).kinds cs ks (xs0.map Prod.snd) = true)
     (hr : reflB (L.sig R) (appReflB R L) F F' 1000
-      (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b (Inox.Bridge.bodyOf q.eq) = true)
+      (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b' (Inox.Bridge.bodyOf q.eq) = true)
     (hlen : ps.length = xs0.length)
     {vs : List Binding} {j : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
-    (hB : B (.ClosureV ps b (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b (.Env [] vs)))
+    (hB : B (.ClosureV ps b0 (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b0 (.Env [] vs)))
+    {x : Bool} (hb1 : RunTo O R.program x b0 b) (hb2 : RunTo O R.program false b' b0)
     {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env [] vars) (linkCT O cd R L)) {M : SmtModel}
@@ -136,7 +142,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
   obtain ⟨us, hH, hV⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := CodeTy O R L) (C := codesT O R.program cd)
     (CT := linkCT O cd R L) hargs
     (List.forall₂_map_right_iff.mpr hws)
-  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW hC hG hsim hF hF' hl hA hr hlen hj hB hcd hE hH hV hbs
+  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW hC hG hsim hF hF' hl hA hr hlen hj hB hcd hb1 hb2 hE hH hV hbs
   subst hinst
   let _ := mkTyping Hs
   obtain ⟨h', qs, i, rfl, -, hnd, hlen'⟩ := mkTyping_fun hf
