@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Decode
 import Inox.BagStages
+import Inox.Compare
 import Inox.FnTyping
 
 /-!
@@ -354,6 +355,33 @@ def Owned (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value �
   ElemTy O P (encTy N (T0 i)) ∧
     ∀ v v', R i v v' → O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true
 
+theorem elem_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {tys tys' : List TypeBinding}
+    {i : Nat} {A A' : Ty} {k : Kind} (hq : S.quant i = true) (hk : BagKind S i k)
+    (eS : O.resolve tys A = T0 i) (eP : O.resolve tys' A' = encTy N (T0 i))
+    (he : ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
+      O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true) :
+    PairTyped O Ps P N R E T0 Ko S tys tys' A A' k := by
+  intro vars vars' v v' hr hv
+  have hA := hB.typed i hq
+  rw [hA.tyS.same tys vars _ v eS] at hv
+  rw [hA.tyP.same tys' vars' _ v' eP]
+  exact he v v' (rel_bagKind hB.toBaseCore hk hr) hv
+
+theorem pure_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) {tys tys' : List TypeBinding} {t : Ty}
+    (h : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t) :
+    PairTyped O Ps P N R E T0 Ko S tys tys' t t (pureKind S.paramKind t) := by
+  have hO := hB.sound
+  intro vars vars' v v' hr hv
+  have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
+  rw [rel_pure_eq hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hv
+    v' hr]
+  have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
+  rw [← has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
+    (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
+    (Nat.le_refl _) 0 vars vars' h (by simp [Cond])]
+  exact hv
+
 theorem bag_pair (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat} {A A' : Ty}
     {tys tys' : List TypeBinding} (ho : Owned O P N R T0 i)
     (eP : O.resolve tys' A' = encTy N (T0 i)) :
@@ -434,13 +462,22 @@ theorem cons_pair (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts t
   exact (tuple_iff hO (fun x _ => hA.wfP vars' x) fun x _ => hr.wfP vars' x).2
     ⟨_, _, rfl, pA vars vars' _ _ r1 h1, pr vars vars' _ _ r2 h2⟩
 
-/-- The elements of the bags in the type are of types without refinements that satisfy `ok`. -/
-def BagsPlain (ok : Ty → Prop) : Ty → Prop
-  | .BagType t => erase t = t ∧ ok t
-  | .SetType t => BagsPlain ok t
-  | .MapType k v => BagsPlain ok k ∧ BagsPlain ok v
+/-- The elements of the bags in the type are of types without refinements. -/
+def BagsPlain : Ty → Prop
+  | .BagType t => erase t = t
+  | .SetType t => BagsPlain t
+  | .MapType k v => BagsPlain k ∧ BagsPlain v
   | .TupleType [] => True
-  | .TupleType (t :: ts) => BagsPlain ok t ∧ BagsPlain ok (.TupleType ts)
+  | .TupleType (t :: ts) => BagsPlain t ∧ BagsPlain (.TupleType ts)
+  | _ => True
+
+/-- The elements of the bags in the type are of types that satisfy `ok`. -/
+def BagsOf (ok : Ty → Prop) : Ty → Prop
+  | .BagType t => ok t
+  | .SetType t | .RefinementType _ t _ => BagsOf ok t
+  | .MapType k v => BagsOf ok k ∧ BagsOf ok v
+  | .TupleType [] => True
+  | .TupleType (t :: ts) => BagsOf ok t ∧ BagsOf ok (.TupleType ts)
   | _ => True
 
 /-- A type without its refinements is no refinement. -/
@@ -482,45 +519,105 @@ theorem param_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     {t t' : Ty} {k : Kind} (h : ParamKind S N Te t t' k)
-    (hp : BagsPlain (fun A => ∀ i, Te i A → Owned O P N R T0 i) t) :
+    (hp : BagsPlain t) (ho : BagsOf (fun A => ∀ i, Te i A → Owned O P N R T0 i) t) :
     PairTyped O Ps P N R E T0 Ko S tys tys' t t' k := by
   have hO := hB.sound
   induction h with
   | @elem i T T' k h hq hk hT' hn =>
-    intro vars vars' v v' hr hv
-    have hA := hB.typed i hq
-    rw [hA.tyS.same tys vars _ v (hT.1 i _ h)] at hv
-    rw [hA.tyP.same tys' vars' _ v' (hT' ▸ hT.2.1 i _ h)]
-    exact he i hq v v' (rel_bagKind hB.toBaseCore hk hr) hv
-  | @pure t h =>
-    intro vars vars' v v' hr hv
-    have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
-    rw [rel_pure_eq hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hv
-      v' hr]
-    have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
-    rw [← has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
-      (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
-      (Nat.le_refl _) 0 vars vars' h (by simp [Cond])]
-    exact hv
+    exact elem_pair hB hq hk (hT.1 i _ h) (hT' ▸ hT.2.1 i _ h) (he i hq)
+  | pure h => exact pure_pair hB hSo hC h
   | @bag i T A A' k h hk hi hA hA' ih =>
     simp only [BagsPlain] at hp
-    obtain rfl := refines_plain hA hp.1
+    simp only [BagsOf] at ho
+    obtain rfl := refines_plain hA hp
     obtain ⟨_, rfl⟩ := paramKind_enc hw h
-    exact bag_pair hB.toBaseCore (hp.2 i hi) (hT.2.1 i _ hi)
+    exact bag_pair hB.toBaseCore (ho i hi) (hT.2.1 i _ hi)
   | set h hk hA hA' hn ih =>
     simp only [BagsPlain] at hp
-    exact set_pair hB.toBaseCore (param_alike hB hSo hC hT h) (ih hp) hk
+    simp only [BagsOf] at ho
+    exact set_pair hB.toBaseCore (param_alike hB hSo hC hT h) (ih hp ho) hk
       (refines_enc hO hT.2.2 hA hA' hn).1
   | map h h' hf hA hA' hn hV hV' hm ihk ihv =>
     simp only [BagsPlain] at hp
+    simp only [BagsOf] at ho
     exact map_pair hB.toBaseCore (param_alike hB hSo hC hT h) (param_alike hB hSo hC hT h')
-      (ihk hp.1) (ihv hp.2) hf (refines_enc hO hT.2.2 hA hA' hn).1
+      (ihk hp.1 ho.1) (ihv hp.2 ho.2) hf (refines_enc hO hT.2.2 hA hA' hn).1
       (refines_enc hO hT.2.2 hV hV' hm).1
   | tupleNil => exact nil_pair hO
   | tupleCons h h' iht ihr =>
     simp only [BagsPlain] at hp
-    exact cons_pair hO (param_alike hB hSo hC hT h) (param_alike hB hSo hC hT h') (iht hp.1)
-      (ihr hp.2)
+    simp only [BagsOf] at ho
+    exact cons_pair hO (param_alike hB hSo hC hT h) (param_alike hB hSo hC hT h') (iht hp.1 ho.1)
+      (ihr hp.2 ho.2)
+
+/-- `param_pair` for the values of a type without its refinements, in environments without
+bindings. -/
+theorem arg_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
+    (hT : TysAt O N Te T0 tys tys')
+    (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
+      O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
+    {t : Ty} {k : Kind} (h : ArgTy S N Te t k)
+    (ho : BagsOf (fun A => ∀ i, Te i A → Owned O P N R T0 i) t) :
+    PairTyped O Ps P N R E T0 Ko S [] [] (erase (O.resolve tys t))
+      (erase (O.resolve tys' (encTy N t))) k := by
+  have hO := hB.sound
+  have enc0 : ∀ i, O.resolve [] (encTy N (T0 i)) = encTy N (T0 i) := fun i => by
+    have h := resolve_enc hO N [] (T0 i)
+    rwa [hB.closed] at h
+  have enc : ∀ {t : Ty}, noBag N t = true →
+      erase (O.resolve [] (erase (O.resolve tys' (encTy N t)))) =
+        encTy N (erase (O.resolve [] (erase (O.resolve tys t)))) := fun hn => by
+    rw [hT.2.2.1, resolve_enc hO, erase_enc]
+    exact (refines_enc hO (TysRel.nil N) .refl .refl
+      (noBag_erase N _ (noBag_resolve hO N tys _ hT.2.2.2 hn))).1
+  induction h with
+  | @elem i t k h hq hk =>
+    have e := hB.erased i
+    exact elem_pair hB hq hk (by rw [hT.1 i _ h, e, hB.closed])
+      (by rw [hT.2.1 i _ h, erase_enc, e, enc0]) (he i hq)
+  | refine _ ih =>
+    rw [hO.resolve, encTy, hO.resolve tys']
+    simp only [BagsOf] at ho
+    simpa only [erase] using ih ho
+  | pure h hc he =>
+    rw [he, resolve_closed hO _ _ hc, resolve_closed hO _ _ hc]
+    exact pure_pair hB hSo hC h
+  | @bag i t k _ hk hi ih =>
+    have e := hB.erased i
+    rw [hO.resolve, encTy, hO.resolve tys']
+    simp only [BagsOf] at ho
+    simp only [erase, hO.resolve_all, erase_all]
+    exact bag_pair hB.toBaseCore (ho i hi) (by rw [hT.2.1 i _ hi, erase_enc, e, enc0])
+  | set h hk hn ih =>
+    have hA := arg_alike hB hSo hC hT h
+    rw [hO.resolve, encTy, hO.resolve tys']
+    simp only [BagsOf] at ho
+    simp only [erase]
+    exact set_pair hB.toBaseCore hA (ih ho) hk (enc hn)
+  | map h h' hk hn hm ihk ihv =>
+    have hA := arg_alike hB hSo hC hT h
+    have hV := arg_alike hB hSo hC hT h'
+    rw [hO.resolve, encTy, hO.resolve tys']
+    simp only [BagsOf] at ho
+    simp only [erase]
+    exact map_pair hB.toBaseCore hA hV (ihk ho.1) (ihv ho.2) hk (enc hn) (enc hm)
+  | tupleNil =>
+    rw [encTy, encTys, hO.resolve, hO.resolve tys']
+    simp only [hO.resolve_all, erase, erase_all]
+    exact nil_pair hO
+  | tupleCons h h' iht ihr =>
+    have hA := arg_alike hB hSo hC hT h
+    have hV := arg_alike hB hSo hC hT h'
+    simp only [BagsOf] at ho
+    have ihr := ihr ho.2
+    rw [encTy, encTys, hO.resolve, hO.resolve tys']
+    simp only []
+    rw [hO.resolve_all tys (_ :: _), hO.resolve_all tys' (_ :: _)]
+    simp only [erase, erase_all]
+    rw [encTy, hO.resolve, hO.resolve tys'] at ihr hV
+    simp only [erase] at ihr hV
+    exact cons_pair hO hA hV (iht ho.1) ihr
 
 end
 

@@ -33,81 +33,18 @@ structure Alike (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) (en
   fwd : ∀ v, O.has_type Ps env v t = true → ∃ v', R v v'
   back : ∀ v', O.has_type P env' v' t' = true → ∃ v, O.has_type Ps env v t = true ∧ R v v'
 
-/-- `Alike` for lists of values and types. -/
-structure AlikeL (O : Oracle) (Ps P : Program) (R : List Value → List Value → Prop)
+/-- A value of `P` is of the type `t'` where a value of the type `t` of `Ps` relates to it. -/
+structure PairAlike (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) (env env' : Env)
+    (t t' : Ty) : Prop where
+  wf : ∀ v', O.WFC (.has_type P env' v' t')
+  pair : ∀ v v', R v v' → O.has_type Ps env v t = true → O.has_type P env' v' t' = true
+
+/-- Values of the types `ts'` of `P` have values of the types `ts` of `Ps` that relate to them. -/
+structure BackAlike (O : Oracle) (Ps P : Program) (R : List Value → List Value → Prop)
     (env env' : Env) (ts ts' : List Ty) : Prop where
   wf : ∀ vs', O.WFC (.have_types P env' vs' ts')
-  pair : ∀ vs vs', R vs vs' → O.have_types Ps env vs ts = true →
-    O.have_types P env' vs' ts' = true
-  fwd : ∀ vs, O.have_types Ps env vs ts = true → ∃ vs', R vs vs'
   back : ∀ vs', O.have_types P env' vs' ts' = true →
     ∃ vs, O.have_types Ps env vs ts = true ∧ R vs vs'
-
-theorem AlikeL.nil (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P)
-    {R : List Value → List Value → Prop} {env env' : Env}
-    (hR : ∀ vs vs', R vs vs' ↔ vs = [] ∧ vs' = []) :
-    AlikeL O Ps P R env env' [] [] := by
-  have w : ∀ (Q : Program) (e : Env) vs, O.WFC (.have_types Q e vs []) := fun Q e vs => by
-    cases vs <;> wfc_leaf
-  have e : ∀ {Q : Program} (_ : O.TypingWF Q) (e : Env) vs,
-      O.have_types Q e vs [] = true ↔ vs = [] :=
-    fun {Q} hT e vs => by
-      rw [(hT.so hO).have_types _ _ _ _ (w Q e vs)]
-      cases vs <;> simp
-  refine ⟨w P env', fun vs vs' h _ => ?_, fun vs h => ?_, fun vs' h => ?_⟩
-  · exact (e hT _ _).2 ((hR _ _).1 h).2
-  · exact ⟨[], (hR _ _).2 ⟨(e hTS _ _).1 h, rfl⟩⟩
-  · exact ⟨[], (e hTS _ _).2 rfl, (hR _ _).2 ⟨rfl, (e hT _ _).1 h⟩⟩
-
-theorem AlikeL.cons (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P)
-    {R1 : Value → Value → Prop} {R2 R : List Value → List Value → Prop} {env env' : Env}
-    {t t' : Ty} {ts ts' : List Ty} (h1 : Alike O Ps P R1 env env' t t')
-    (h2 : AlikeL O Ps P R2 env env' ts ts')
-    (hR : ∀ vs vs', R vs vs' ↔
-      ∃ u us u' us', vs = u :: us ∧ vs' = u' :: us' ∧ R1 u u' ∧ R2 us us') :
-    AlikeL O Ps P R env env' (t :: ts) (t' :: ts') := by
-  have iff : ∀ {Q : Program} (_ : O.TypingWF Q) {e : Env} {u : Value} {us : List Value} {t : Ty}
-      {ts : List Ty}, O.have_types Q e (u :: us) (t :: ts) = true ↔
-        O.has_type Q e u t = true ∧ O.have_types Q e us ts = true := by
-    intro Q hT e u us t ts
-    constructor
-    · intro h
-      rw [(hT.so hO).have_types _ _ _ _ (hT.wf (q := .have_types ..) h)] at h
-      simpa using h
-    · rintro ⟨h1, h2⟩
-      refine hT.answer_of_step (q := .have_types ..) fun qa hqa => ?_
-      simp only [Oracle.rhsWith, Bool.and_eq_true]
-      exact ⟨hqa.2 _ _ (hT.det_has_type hO h1), hqa.2 _ _ (hT.det_have_types hO h2)⟩
-  have nil : ∀ {Q : Program} (_ : O.TypingWF Q) {e : Env} {t : Ty} {ts : List Ty},
-      O.have_types Q e [] (t :: ts) = true → False := by
-    intro Q hT e t ts h
-    rw [(hT.so hO).have_types _ _ _ _ (hT.wf (q := .have_types ..) h)] at h
-    cases h
-  refine ⟨fun vs' => ?_, fun vs vs' h hv => ?_, fun vs hv => ?_, fun vs' hv => ?_⟩
-  · cases vs' with
-    | nil => wfc_leaf
-    | cons u us =>
-      obtain ⟨β, hβ⟩ := h1.wf u
-      obtain ⟨γ, hγ⟩ := h2.wf us
-      exact ⟨β && γ, hT.step fun qa hqa => by
-        simp only [Oracle.rhsWith, hqa.2 _ _ hβ, hqa.2 _ _ hγ]⟩
-  · obtain ⟨u, us, u', us', rfl, rfl, r1, r2⟩ := (hR _ _).1 h
-    have hv := (iff hTS).1 hv
-    exact (iff hT).2 ⟨h1.pair _ _ r1 hv.1, h2.pair _ _ r2 hv.2⟩
-  · cases vs with
-    | nil => exact (nil hTS hv).elim
-    | cons u us =>
-      have hv := (iff hTS).1 hv
-      obtain ⟨u', r1⟩ := h1.fwd u hv.1
-      obtain ⟨us', r2⟩ := h2.fwd us hv.2
-      exact ⟨_, (hR _ _).2 ⟨_, _, _, _, rfl, rfl, r1, r2⟩⟩
-  · cases vs' with
-    | nil => exact (nil hT hv).elim
-    | cons u us =>
-      have hv := (iff hT).1 hv
-      obtain ⟨u', g1, r1⟩ := h1.back u hv.1
-      obtain ⟨us', g2, r2⟩ := h2.back us hv.2
-      exact ⟨_, (iff hTS).2 ⟨g1, g2⟩, (hR _ _).2 ⟨_, _, _, _, rfl, rfl, r1, r2⟩⟩
 
 /-- The functions `f` of `Ps` and `f'` of `P` have values that relate by `RR` at arguments that
 relate by `RA`. A value of `f'` under some answers is one of `f` under the most hopeful ones, as an
@@ -129,12 +66,12 @@ def SameFns : Program → Program → Prop
 the types without their refinements, and those of the types themselves, correspond. -/
 structure FnTys (O : Oracle) (Ps P : Program) (RA : List Value → List Value → Prop)
     (RR : Value → Value → Prop) (env env' : Env) (ts ts' : List Ty) (u u' : Ty) : Prop where
-  args0 : AlikeL O Ps P RA (.Env [] (env_vars env)) (.Env [] (env_vars env'))
+  args0 : BackAlike O Ps P RA (.Env [] (env_vars env)) (.Env [] (env_vars env'))
     (erase_all (O.resolve_all (env_types env) ts)) (erase_all (O.resolve_all (env_types env') ts'))
-  res0 : Alike O Ps P RR (.Env [] (env_vars env)) (.Env [] (env_vars env'))
+  res0 : PairAlike O Ps P RR (.Env [] (env_vars env)) (.Env [] (env_vars env'))
     (erase (O.resolve (env_types env) u)) (erase (O.resolve (env_types env') u'))
-  args : AlikeL O Ps P RA env env' ts ts'
-  res : Alike O Ps P RR env env' u u'
+  args : BackAlike O Ps P RA env env' ts ts'
+  res : PairAlike O Ps P RR env env' u u'
 
 /-- The values of `f'` are of the types that those of `f` are of. -/
 theorem function_typed (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P)
@@ -168,7 +105,7 @@ theorem function_typed (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P)
 /-- `f'` has values where `f` has to have some. -/
 theorem function_total (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P)
     (hs : SameFns Ps P) {RA : List Value → List Value → Prop} {RR : Value → Value → Prop}
-    {env env' : Env} {ts ts' : List Ty} (hA : AlikeL O Ps P RA env env' ts ts') {f f' : Value}
+    {env env' : Env} {ts ts' : List Ty} (hA : BackAlike O Ps P RA env env' ts ts') {f f' : Value}
     (ha : ApplyAlike O Ps P RA RR f f') (h : O.function_terminates Ps env f ts = true) :
     O.DetC QEquiv.SQ (.function_terminates P env' f' ts') true := by
   have hd : O.DetC QEquiv.SQ (.function_terminates Ps env f ts) true := hTS.det hO h
