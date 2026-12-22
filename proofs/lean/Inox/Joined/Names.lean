@@ -761,7 +761,7 @@ of the input. The source of a counterexample instance's template defines the lit
 with the parameters of its template after the first in place of those of the quantifier, in
 order, and the `Instance` rule of kind `counterexample` binds them to variables of the query, which
 Logos reads as `logosNames` gives. The link is a guess, which the checks refute if it is wrong
-(`no_input_solution`), so that nothing here is trusted. -/
+(`no_input_solution_rules`), so that nothing here is trusted. -/
 def readWitnesses (certificate : Sexp) (checked : Checked) : List (Id × Id) :=
   let templates := (sectionOf certificate "templates").filterMap fun
     | .expr (.atom i :: .expr (.atom "params" :: ps) :: s :: _) =>

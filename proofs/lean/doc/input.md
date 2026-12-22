@@ -771,7 +771,7 @@ that fail, and its sums and products of two integers end in `+ 0` and `* 1`.
 `lowers_eval` proves that where the expression evaluates to a value, so does
 what it is lowered to, with as much fuel or more.
 
-**The theorem.** `no_input_solution` says that where the check of the query (`reachedCheckU`)
+**The theorem.** `no_input_solution_rules` says that where the check of the query (`rulesCheck`)
 holds and the constraints after their steps and the functions of the input are
 lowered to the query and the program that Logos reads (`linkCheck`), no values
 of the variables of the input, of their types, make all its constraints
@@ -789,7 +789,7 @@ holds where its instances at the values of the types of its parameters do,
 which at a lower depth are determined to. So the solutions of the input are
 the solutions of the semantics whose constraints `ftruth` decides
 (`inputSolution_iff`, [`Joined/Semantic.lean`](../Inox/Joined/Semantic.lean)),
-and `no_input_solution_sem` reads `no_input_solution` in the semantics: of
+and `no_decided_solution` reads that the input has no solution in the semantics: of
 values of their types whose constraints `ftruth` decides, one constraint
 doesn't hold. `ftruth` decides a constraint where its evaluation goes only
 through assumptions of propositions that hold, and decides an equality of
@@ -820,7 +820,7 @@ refinements of the types may mention.
   results (`fnTyOk`, which `funTysOk` checks). Of these the typing of Inox gives
   the one that the proof uses (`FunTyped`, `funTyped_of_has_type`).
 - The theorem holds whatever the interpretations of the uninterpreted functions
-  in the program, which the proof doesn't depend on (`no_input_solution_at`),
+  in the program, which the proof doesn't depend on (`no_input_solution_rules_at`),
   where the interpretations are function values of the types of the functions,
   at their type arguments, as the variables of function values are
   (`InterpsTyped`).
@@ -1151,38 +1151,21 @@ those of the graphs down the chain of results (`Link.resFits`). The parameters
 of these types may be function values too, of types whose own parameters are,
 to any depth (`fnParts1`, `gtCheck`).
 
-**Refinements that the query may assume of applications.**
+**Typings that the query may assume of applications.** Where the value of a term of function values
+is of its type, the value of each of its applications to arguments of the types of its parameters is
+of the type of its results, at any depth and for parameters and results of every type
+([`Inox/Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)). `typedAll` follows these
+applications, among the calls of the query that have values, from the terms whose types are known: the
+variables of the query, the constants that name lambdas (`lamRefs`), the fields of values, the calls
+of typing symbols and those of uninterpreted functions. Each term comes with the conditions under
+which it has its type: the refinements of the arguments and the equality of the function value with
+the one that the query applies. The clauses are the typing symbols, the refinements and the
+invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
 
-- Where the results of a variable of function values of integers are refined
-  integers, the query may assume the refinement of the results of the calls of
-  the function of the variable at the variable of the query (`Link.appRefs1`).
-- Where its results of results are, it may assume that of the results of the
-  calls of the function of `ψr` at the codes of the results of the calls of the
-  function of the variable (`Link.appRefs2`), down a chain of applications
-  (`ChainV`).
-- Both hold where the value of the variable is of its type (`raOk_link`), as a
-  call that has a value is an application that has one, of the type of its
-  result.
-- One of the parameters of the variable may be a refined integer, whose
-  predicate compares it with literals (`refNames`, `pBoolIn`): the refinement
-  of the results is then that of the applications to arguments of which the
-  predicate holds, as Inox types the results of the others without their
-  refinements only.
-- A variable is only read at such a type where each refinement mentions its own
-  variable only (`closedRefs`). A sort whose refinements mention the variable
-  of a parameter is a dependent type: the variable is then read at the
-  dependent type of function values of its parameters, the refined one named by
-  its variable (`readPiSort`), whose refinement of the results may mention the
-  parameters (`Link.appRefsPi`, `piNames`, `raOk_linkPi`). A parameter may
-  also be only named, an integer that the refinement of the results mentions,
-  and the refinement of a parameter may mention the parameters before it, as
-  Inox reads the sort where a parameter is only named (`PiType`).
-- The predicates of such a type may also mention integer variables of the
-  input: a function value is then of its type in the environment of the values
-  of the variables of the input (`tyEnv`, `FunTypedE`), and the refinements
-  that the query may assume are of the variables of the query that the link
-  gives those variables (`Link.outerInts`, `AppRef.os`, `OuterV`), which have
-  their values (`outerInts_spec`).
+- A sort whose refinements mention the variable of a parameter is a dependent type (`readPiSort`),
+  whose results are of their type at the arguments.
+- The predicates of a type may also mention variables of the input: a function value is then of its
+  type in the environment of the values of the variables of the input (`tyEnv`, `FunTypedE`).
 
 ### Uninterpreted functions
 
@@ -1216,11 +1199,6 @@ to any depth (`fnParts1`, `gtCheck`).
   interpretation at that instance (`Lowers.unintT`), whose interpretations are
   of their types at their type arguments (`tyAt`). Boolean arguments of these
   applications are of the kind of the Booleans (`LK.bool`).
-- **Refined results that the query assumes.** Where that type is a dependent
-  type of integers to integers whose result is refined by comparisons, the
-  refinement of the results of the calls of the function of Logos of its
-  applications, with its code, is assumed (`Link.resultRefs`), which holds
-  since the interpretation is of that type (`rrOk_link`).
 - **Calls lowered under their refinement.** A call of an uninterpreted function
   without type parameters whose result is refined, of a dependent type whose
   parameters are of primitive types (`basicTy`), may also be lowered under the

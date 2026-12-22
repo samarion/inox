@@ -114,11 +114,11 @@ and `Inox/Rules/Table.lean` dispatches by kind name, as the tag table and `Steps
 | Enables | `b` true means `J`'s start and `π`, so `I`'s call is reached in an `Ok` evaluation (lemma Enables) | none | `enables_extends`; the uncovered cyclic Enables facts; `guardedTrue` |
 | Hypothesis | the literal is false | none | `hypothesis_extends` (kept) |
 | Root | the query holds (`σ` is a solution); a free variable's typing holds of a typed solution | typed solution for typing roots | `root_extends` (kept) |
-| Unfold | theorem source at the call's instance: the start means the call has a value, so its body's clauses hold | none for the fragment; RaOk for refined calls (link) | `unfoldB` outside the fragment, `guardedEq`, `Paths.assumed`, `Paths.refined`, `Paths.bodyInst`, `bodyInst2`, `Paths.lamEq`, `Paths.lamClos`, `substituted`, `substitutedE`, `foldedE`, `guardedSubst`, `plainSubst`, `valueClauses`, `substClauses`, `instanceFacts`/`verify` (kept as a fast path), `closFailClauses`, `closValClauses`, `closHoldClauses`, `closCallClauses`, `lamClauses` |
-| Instance (expression) | theorem source at the expression's instance: the query holds, a typing holds of a typed value, closures are their values where created | typed solution, RaOk (link) | `Paths.assumedQuery`, `Paths.refinedA`, `typedFn`, `fieldClauses`, `refClauses`, `setCoveredByN`, `predEq`, `exhaustClauses` |
+| Unfold | theorem source at the call's instance: the start means the call has a value, so its body's clauses hold | none | `unfoldB` outside the fragment, `guardedEq`, `Paths.assumed`, `Paths.bodyInst`, `bodyInst2`, `Paths.lamEq`, `Paths.lamClos`, `substituted`, `substitutedE`, `foldedE`, `guardedSubst`, `plainSubst`, `valueClauses`, `substClauses`, `instanceFacts`/`verify` (kept as a fast path), `closFailClauses`, `closValClauses`, `closHoldClauses`, `closCallClauses`, `lamClauses` |
+| Instance (expression) | theorem source at the expression's instance: the query holds, a typing holds of a typed value, closures are their values where created | typed solution | `Paths.assumedQuery`, `typedFn`, `typedAppsX`, `setCoveredByN`, `predEq`, `exhaustClauses` |
 | Instance (axiom) | the quantification holds where its path is reached, so each instance on matched terms holds, or fails as `failure` says | none | `Paths.instQuery`, `instE` |
 | Instance (counterexample) | skolems chosen as the counterexample where the quantifier is false; its body has a value there, so the instance is read without its failure literal where this stays a local symbol | none | `skolem_extends` (kept), `cxInst` |
-| Typed | `blocker` reaches a free value `w`, which a typed solution makes of its type, so `has_type w T` is true | typed solution; RaOk for refined components (link) | `typedFn`, the typing tags of the tag table that are typings of free values |
+| Typed | `blocker` reaches a free value `w`, which a typed solution makes of its type, so `has_type w T` is true | typed solution | `typedFn`, the typing tags of the tag table that are typings of free values |
 | Holds | the quantification is reached in a position that must hold (a conjunct of the query, an assumption) on the way to `Ok true`, so it holds | none | the clauses of `Holds` that today come only inside instances (`instQuery`) |
 | Unreachable | `literal` is the blocker of a call whose ground arguments fail (a call that gives a value has arguments with values), or a failure of a template that isn't a body (a solution doesn't fail) | none | `Paths.unreach`, `Paths.failsAt` |
 | Decreases | `diverges` is true where a call doesn't return, and ranks are evaluation depth; captured functions before lambdas by size, under intensional equality only | none | the unconstrained-`diverges` root step (kept); `ordClauses` for captures |
@@ -163,7 +163,7 @@ one more theorem with the shared hypotheses.
 - New: `Inox/Sources/{Check,Sound}.lean`, `Inox/Rules/Model.lean` (`M σ`), the Enables lemma, `Inox/Rules/<Kind>/{Check,Sound}.lean`, `Inox/Rules/Table.lean`, and one theorem
   `no_solution_of_rules` beside `no_solution_of_reachedTr`, with `TrustedFacts` over the facts
   whose rule fails `kindCheck`, counted as today. Its hypotheses are those the link already
-  discharges (typed solution, RaOk, AppExts) plus the equality laws.
+  discharges (typed solution, AppExts) plus the equality laws.
 - Unchanged: `Accept`, `Checker` (`ruleClauses`), `Terms`, the fresh-step framework (it stays for
   the existing theorems), the final theorem families. The final theorem picks which script
   theorem the final theorem composes with.
@@ -235,10 +235,9 @@ one more theorem with the shared hypotheses.
   (`Inox/Reached/Steps.lean`) proves them where the body calls a function that `reflFns` shows
   reflexive, with no law assumed.
 - `Inox/Rules/Typed.lean`: generalizes `Inox/Rules/Kinds.lean` and `Inox/Rules/Theorem.lean` in
-  the intended model to arbitrary field refinements `Rf`, result refinements `Rr`, application
-  refinements `Ra`, typed queries (`typed`, `AdtOk`), `bodyInst`/`bodyInst2` (when `Rf = []`),
-  `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
-  extra clauses `X` that hold in the intended models, and proves
+  the intended model to arbitrary field refinements `Rf`, typed queries (`typed`, `AdtOk`),
+  `bodyInst`/`bodyInst2` (when `Rf = []`), `substituted`/`substitutedE`/`foldedE` wrappers,
+  `typedFn`, and extra clauses `X` that hold in the intended models, and proves
   `no_agreeing_model_of_rulesITK_nf` through the rule `ruleIT`.
 - The extra clauses `X` have what is known of the calls of uninterpreted functions
   (`typedAppsX` of `Inox/Joined/AppResults.lean`): their results are of the types of their results,

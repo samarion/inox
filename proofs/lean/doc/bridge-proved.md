@@ -611,61 +611,11 @@ have some (`instC`, `eval_allsInstC` in
 the equations that the steps give of the terms of the fact, for the applications
 in these clauses (`congClauses`), so that an instance at a name of a term is also
 one at the term.
-The theorem also takes refinements `Rr` of the results of the free
-functions (`ResultRef`: a predicate of the parameters and of the result,
-where a parameter is the value of a function of no parameters), which it
-assumes of the calls that give values (`RrOk`): a fact `(=> g ψ)` whose `ψ` is the predicate of a call
-that evaluation goes through under `g` holds (`Paths.refined`).
-Where the values of the variables of the query are of their types in the
-program with the refinements (`typed`), the check also takes the instances of a quantifier that the query assumes at a variable
-of the query of its type, and the refinements of the fields of the variables of
-datatypes of the query, and of the fields of datatypes of their fields
-(`fieldClauses`, `fieldClauses_sound`): of a selector `(sel_j t)` of a term of
-the base clauses or the facts, where `t` is such a variable under such
-selectors (`pathOf`), whose field is an integer of a refinement `{y | p}` of
-the comparisons of `peval` (`pIntKind`), the clause
-`(=> (and gs (is_i t)) p[y := (sel_j t)])`, where `gs` are the testers of the
-constructors along the path to `t`: the value of `t` is then of its type
-(`pathOf_sound`), so is the field that the selector reads (`sel_sound`), and
-the refinement holds of it, which `peval` evaluates as Logos does `p`
-(`fieldRefClause_sound`). A field of a datatype refined by the call `g(y)` of
-a total function of a parameter of the field's datatype and of a Boolean result
-(`totalFns`), such as the function that the invariant of the field's sort is
-lowered to, gives the clause `(=> (and gs (is_i t)) (g (sel_j t)))`: the
-refinement holds of the field in the semantics, the call gives the same value
-without the functions of the graph as with them, since the calls of total
-functions go through none (`total_call`), and the model agrees with the calls
-(`invRef_key`). The disjunctions of the testers of these clauses
-(`exhaustClauses`) come with them. The theorem also assumes refinements
-`Ra` of the results of the calls of a function where an argument is the result
-of a call of another one whose first argument is a variable of the query
-(`AppRef`, `RaOk`), which the check takes (`Paths.refinedA`).
-Such a refinement may be one of the calls of whose arguments a predicate
-holds: the fact is then the disjunction of the negation of that predicate of
-the arguments and of the refinement (`domForm`).
-It also assumes that the equations `Ls` of the applications of lambdas, read
-from their dispatch functions, are those of their bodies at the lambdas, which
-are variables of the query, where the dispatch function is a function of the
-certificate up to the names of its parameters, which are distinct and named
-after no function (`LamBody`), and `reachedCheckU` then takes the instances of
-these equations at the applications that evaluation goes through under their
-guards (`Paths.lamEq`). The checker reads these equations apart
-from those of the functions (`lambdaSources`, `lambdaEquations`), and the
-representative of a lambda is a constant that it defines (`defineGuardedR`).
-For the lambdas that are function values, the check also takes the instances of the equations `Lc` of the
-applications of lambdas (`Paths.lamClos`), each the equation of a dispatcher
-at a variable of the query and the parameters of the lambda, whose body is
-typed with these parameters and the variables of the query (`lamClosB`, which
-`lamsOf` filters the equations of the certificate with). The body reads the
-variables of the query that it mentions as variables, which is what a lambda
-captures, where the body of a function reads a constant as a call of a
-function of no parameters (`Equation.locals`, `globalsOf`). It says that the
-query has no solution where each of these variables has the same value of
-Logos as the closure of the body of its equation in the environment of the
-solution, a value of its type (`LamClos`). An application that evaluation goes
-through is one of a value that the script doesn't tell apart from the closure,
-so the closure has a result at the arguments, the same value of Logos
-(`AppSig`), which is the value of its body (`lamClos0_sound`).
+The refinements of the terms of the query, of the results of its calls and of the fields of its
+values come from the typings of its terms (`typedAppsX` in
+[`Inox/Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)): from the types of the variables,
+the lambdas and the calls of typing symbols of the query, through the fields of values and the
+applications of function values, for every type.
 The facts that the check doesn't cover are a hypothesis: that they hold, given the facts before
 them, in every model that agrees with the evaluation of a solution and in
 which the fresh symbols are only what they define (`TrustedFacts`), which

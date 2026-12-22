@@ -3956,7 +3956,7 @@ def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
-(`no_input_solution`): a wrong one makes the checks fail. With `bodyL`, the lambdas of the
+(`no_input_solution_rules`): a wrong one makes the checks fail. With `bodyL`, the lambdas of the
 bodies of the functions have names of their own (`bodyLams`). -/
 def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
     (bodyL : Bool) : Link :=

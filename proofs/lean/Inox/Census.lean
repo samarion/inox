@@ -11,7 +11,7 @@ open Inox Inox.Bridge
 
 /-! ## The census: what the end-to-end check doesn't cover
 
-For a certificate where `no_input_solution` doesn't apply, which check fails, and where the
+For a certificate where `no_input_solution_rules` doesn't apply, which check fails, and where the
 constraints aren't lowered to the query, the subterms where the lowering stops: the deepest
 pair of a subterm of a constraint and of the query, at the same position, that `lowersCheck`
 refuses, by the constructors of their heads. These say which construct of Inox, or which rule of
@@ -553,9 +553,8 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
         !isFnTy (R.tyOf x T) && !closedIn 100 [] T).map fun (x, T) =>
           s!"{x} : {ppT 4 T}"}",
       R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] T),
-    (s!"no refinements of results where functions apply function values " ++
-      s!"({(L.appRefs R r).length} of applications, {(L.resultRefs R r).length} of calls; " ++
-      s!"{((freeSigs r).filter (·.fail)).length} failure functions, " ++
+    (s!"the lambdas of the query are those of the input " ++
+      s!"({((freeSigs r).filter (·.fail)).length} failure functions, " ++
       s!"{((freeSigs r).filter (·.ord)).length} orders, {r.fns.fails.length} failure hints)",
       Inox.Joined.fnTCheck R r L)].filter (!·.2) |>.map (·.1)
   let varStops := (Γt.filter (!varTyOk R r L ·)).map fun (y, T) => match L.pre y with
