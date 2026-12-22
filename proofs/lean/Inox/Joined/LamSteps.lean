@@ -198,7 +198,7 @@ theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} {PW : Program} (hTW : O
           cases ht
           rcases Bool.or_eq_true_iff.mp hc with hc | hc
           · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
-          · exact Inox.Steps.stepCheck_refines hO hc
+          · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
         · cases ht
       · intro Fs t t' ht hq
         split at ht
@@ -207,7 +207,7 @@ theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} {PW : Program} (hTW : O
           refine revCheck_equiv (P := R.program) rfl ?_ hq
           rcases Bool.or_eq_true_iff.mp hc with hc | hc
           · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
-          · exact Inox.Steps.stepCheck_refines hO hc
+          · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
         · cases ht
 
 theorem lamBodyStepRev_runTo (hO : O.Sound) {R : InputRead} (e : Expr) (s : Step) :
@@ -228,7 +228,7 @@ theorem lamBodyStepRev_runTo (hO : O.Sound) {R : InputRead} (e : Expr) (s : Step
       refine revCheck_equiv (P := R.program) rfl ?_ hc.2
       rcases Bool.or_eq_true_iff.mp hc.1 with hc | hc
       · exact ruleCheck_refines hO ⟨_, _, _, _, rfl⟩ hc
-      · exact Inox.Steps.stepCheck_refines hO hc
+      · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
     · cases ht
 
 /-- What each step keeps, the steps of the simplification keep. -/
