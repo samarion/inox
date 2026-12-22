@@ -13979,31 +13979,52 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨⟨y, T⟩, hyT, rfl⟩ := List.mem_map.mp hzg
         have := List.all_eq_true.mp hfr _ hyT
         simp [hz] at this
-      obtain ⟨N, hN⟩ := (plow_sound (Rel := RelO O R.program (kindTy R L) (XRel O R L)) hL hB
-        (fun k v w v' w' a b a' b' m hf hf' hv hw h ha hb => by
+      obtain ⟨N, hN⟩ := (plow_sound (Rel := RelO O R.program (kindTy R L) (XRel O R L))
+        (X := PCtx.plain) (Inv := fun _ E => E = Env.Env [] bs)
+        (fun _ _ hE => by subst hE; exact hL) (fun _ _ hE => by subst hE; exact hB)
+        (fun _ k v w v' w' a b a' b' m hf hf' hv hw h ha hb => by
           simp only [fkX, Bool.and_eq_true] at hf
           have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
           exact extP_kind (L := L) hO hTW hEC hE (extX_link hO hTW hEC hE hC)
             (fkR_kind hf.2) hv hw h ha hb)
-        (fun k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
+        (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
           simp only [fkX, Bool.and_eq_true] at hf hf'
           have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
           exact extN_kind hO hTW hEC hE (extX_link hO hTW hEC hE hC)
             (fkR_kind hf.2) (fkR_kind hf'.2) hc hv hw h ha hb)
-        (fun e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
-        hHF hO (fun _ _ _ hv => relO_code_closure hv)
-        (fun _ _ _ _ _ _ _ hfk hv hw => by
+        (fun _ e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
+        (fun _ _ hE => by
+          subst hE
+          intro e e' hq hh
+          simp only [Bool.or_eq_true] at hq
+          rcases hq with hq | hq
+          · -- a Boolean expression that doesn't hold, lowered as the other constraints
+            obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hh
+            obtain ⟨hh', v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp hUn
+              hUnT hGF hLam hLamC hInl hRef hMerge hBase (fun _ _ => rfl) rfl (max f0 0).toNat
+              ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hq) _ _ _ hEnv (max f0 0)
+              (Int.self_le_toNat _) _ hev
+            obtain rfl := vt_prim_bool hh' hvt
+            rw [Inox.Lowered.vr_bool rv] at hm
+            exact ⟨max (max (max f0 0) B') 1, fun m hm' => nf_of_false
+              (hσ _ _ _ (le_trans (le_max_right _ _) hm')
+                (hm m (le_trans (le_max_left _ _) hm')))⟩
+          · exact hHF e e' hq hh) hO (fun _ _ _ hv => relO_code_closure hv)
+        (fun _ _ _ _ _ _ _ _ hfk hv hw => by
           have hfx := hfk.elim id id
           simp only [fkX, Bool.and_eq_true] at hfx
-          exact relK_code_eq hO hTW hEC (by simp [IsExt, InputRead.program, hfx.1]) (relO_fn hv rfl)
+          exact relK_code_eq hO hTW hEC (by simp [IsExt, hfx.1]) (relO_fn hv rfl)
             (relO_fn hw rfl))
         Inox.FLocal.asmC_local
         (fun g' hg => by
           -- a guard that a typing or a final constraint entails
           unfold guardOk at hg
           rw [← hLp0] at hg
-          simp only [List.any_eq_true] at hg
-          obtain ⟨e, he, hH⟩ := hg
+          simp only [Bool.or_eq_true, List.any_eq_true] at hg
+          rcases hg with hg | ⟨e, he, hH⟩
+          · -- an assumption of the typings of the variables
+            obtain ⟨Na, hNa⟩ := hAsm g' hg
+            exact ⟨Na, fun m hm => feval_boolA_true (hNa m hm)⟩
           obtain ⟨m0, hm0⟩ := hNt e he
           exact hLS g' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLamC hInl
               hRef hMerge hBase (fun _ _ => rfl) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
@@ -14012,7 +14033,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
                 simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _)
               1000 e (lamSub L g') (max m0 0) (le_max_right _ _) hNt hH
               ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left m0 0) e _).ok hm0)))
-        1000).1 q q' hlow hf
+        (fun _ _ _ _ _ _ _ h _ => by simp [PCtx.plain] at h)
+        1000 _ _ rfl).1 q q' hlow hf
       exact ⟨N, fun m hm => ⟨(hN m hm).1, fun hfe => (hN m hm).2 hfe (by
         simp only [hfe, Bool.false_or, Bool.not_false, Bool.true_and, Bool.or_eq_true,
           Bool.and_eq_true] at hshape
@@ -14764,7 +14786,7 @@ theorem guardOk_interps (R : InputRead) (is : List Interpretation) (r : TermStep
   funext q'
   unfold guardOk
   simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps,
-    typings_interps, exs_interps, typGuards_interps]
+    typings_interps, exs_interps, typGuards_interps, typedAsm_interps]
   rfl
 
 theorem plowOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
