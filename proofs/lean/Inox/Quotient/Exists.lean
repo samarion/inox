@@ -56,7 +56,10 @@ noncomputable def disciplinedAnswers (P' : Program) (T : Ty) (v : Value) : Bool 
 
 theorem disciplinedAnswers_closed : EquivClosed (disciplinedAnswers E D P Rep Te) := by
   intro P' T v w h
-  simp only [disciplinedAnswers, equiv_chain_class h]
+  have e : ∀ u, (∃ vs, equiv_chain v vs u = true) ↔ ∃ vs, equiv_chain w vs u = true :=
+    fun u => equiv_chain_class h u
+  refine decide_eq_decide.2 ⟨fun H hP a ha u hu => H hP a ha u ((e u).2 hu),
+    fun H hP a ha u hu => H hP a ha u ((e u).1 hu)⟩
 
 /-- The oracle that admits the closures of `disciplinedAnswers`. -/
 noncomputable def disciplinedOracle : Oracle := admitting (disciplinedAnswers E D P Rep Te)
@@ -76,7 +79,7 @@ theorem disciplinedOracle_admits {T : Ty} {v : Value}
       (Rep (disciplinedOracle E D P Rep Te)) (Te (disciplinedOracle E D P Rep Te)) T v := by
   rw [disciplinedOracle, admitting_admits] at h
   simp only [disciplinedAnswers, decide_eq_true_eq] at h
-  exact h rfl _ (disciplinedAnswers_closed E D P Rep Te) v ⟨[], by simp [equiv_chain, Equivalent.eqv_refl]⟩
+  exact h trivial _ (disciplinedAnswers_closed E D P Rep Te) v ⟨[], by simp [equiv_chain, Equivalent.eqv_refl]⟩
 
 /-- For every program and every rules, some oracle with the properties that the theorems ask has
 function values that obey the discipline. -/
@@ -104,12 +107,12 @@ theorem disciplinedAnswers_iff {T : Ty}
       DisciplinedWith E D P Rep Te (disciplinedAnswers E D P Rep Te) T v →
         DisciplinedWith E D P Rep Te (disciplinedAnswers E D P Rep Te) T w := fun v w e =>
     hq _ (disciplinedAnswers_closed E D P Rep Te) v w
-      ((Bool.or_eq_true _ _).1 e |>.elim id eqv_symm)
+      ((Bool.or_eq_true _ _ ▸ e : _ ∨ _).elim id Equivalent.eqv_symm)
   induction vs generalizing v with
   | nil => exact step v w hw h
   | cons u rest ih =>
     simp only [equiv_chain, Bool.and_eq_true] at hw
-    exact ih u (step v u hw.1 h) hw.2
+    exact ih u (step v u hw.1 h) ⟨rest, hw.2⟩ hw.2
 
 end
 
