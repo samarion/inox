@@ -222,6 +222,13 @@ local notation "Cap≈" => CapR D O P Rep Te
 theorem CapR.binds {vs vs' : List Binding} (h : Cap≈ vs vs') : BindR vs vs' :=
   h.imp fun _ _ ⟨x, v, w, h1, h2, _⟩ => ⟨x, v, w, h1, h2⟩
 
+/-- Values related at a type are related at those that it names. -/
+theorem r_proj {T U : ST} {a b : Value} (h : T.Proj U) : R D O P Rep Te T a b → R D O P Rep Te U a b := by
+  induction h with
+  | refl => exact id
+  | left _ ih => intro r; cases r with | both r _ => exact ih r
+  | right _ ih => intro r; cases r with | both _ r => exact ih r
+
 /-- The values that a term captures, where its free variables have types to capture. -/
 theorem EnvR.caps {Γ : List (Id × ST)} {vs vs' : List Binding} (h : Env≈ Γ vs vs') {e : Expr}
     (hc : Captures D Γ e) :
@@ -236,8 +243,8 @@ theorem EnvR.caps {Γ : List (Id × ST)} {vs vs' : List Binding} (h : Env≈ Γ 
       obtain ⟨x, v, w, rfl, rfl⟩ := h1
       obtain ⟨hf, -, hv⟩ := (Canon.mem_trim e [] vs x v).1 (m1 _ List.mem_cons_self)
       obtain ⟨-, -, hw⟩ := (Canon.mem_trim e [] vs' x w).1 (m2 _ List.mem_cons_self)
-      obtain ⟨T, hT, hC⟩ := hc x hf
-      exact .cons ⟨x, v, w, rfl, rfl, fun _ => ⟨T, hC, h.2 x T v w hT hv hw⟩⟩
+      obtain ⟨T, U, hT, hU, hC⟩ := hc x hf
+      exact .cons ⟨x, v, w, rfl, rfl, fun _ => ⟨U, hC, r_proj hU (h.2 x T v w hT hv hw)⟩⟩
         (ih (fun b m => m1 b (List.mem_cons_of_mem _ m)) fun b m => m2 b (List.mem_cons_of_mem _ m))
   exact key h.1.capture (fun b m => Canon.mem_sort.1 m) fun b m => Canon.mem_sort.1 m
 

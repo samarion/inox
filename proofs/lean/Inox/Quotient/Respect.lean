@@ -1,0 +1,473 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.CheckEquiv
+import Inox.QEquiv
+import Inox.Quotient.Derive
+
+/-!
+# Equivalent code has the same types
+
+The semantics identifies closures that are the same up to the names of their variables, with
+equivalent values for those that they capture (`equiv_value`). `J` gives the expressions that match
+in this way the same types (`j_pair`), in contexts that give the variables that the match pairs the
+same types. A variable may be paired with several, whose types it then has all, by `ST.both`.
+-/
+
+namespace Inox.Quotient
+open Inox.Semantics Inox.Bridge
+open Inox.QEquiv (cv_expr pairs_if_iff join_iff)
+
+theorem ST.Proj.trans {T U V : ST} (h : T.Proj U) (h' : U.Proj V) : T.Proj V := by
+  induction h with
+  | refl => exact h'
+  | left _ ih => exact .left (ih h')
+  | right _ ih => exact .right (ih h')
+
+/-- The variables that `rho` pairs have the types of `Γ` in `Γ'`, as do those that it leaves free
+that are among `ps`. -/
+def CtxP (rho ps : List IdPair) (Γ Γ' : List (Id × ST)) : Prop :=
+  ∀ x y qs, pair_var rho x y = some qs → (∀ q ∈ qs, q ∈ ps) → ∀ T, look Γ x = some T →
+    ∃ S, look Γ' y = some S ∧ S.Proj T
+
+section
+variable {rho ps : List IdPair} {Γ Γ' : List (Id × ST)}
+
+theorem CtxP.mono {ps' : List IdPair} (h : CtxP rho ps Γ Γ') (hs : ∀ q ∈ ps', q ∈ ps) :
+    CtxP rho ps' Γ Γ' :=
+  fun x y qs hq hm => h x y qs hq fun q hq => hs q (hm q hq)
+
+theorem CtxP.cons (h : CtxP rho ps Γ Γ') (x y : Id) (T : ST) :
+    CtxP (.IdPair x y :: rho) ps ((x, T) :: Γ) ((y, T) :: Γ') := by
+  intro x' y' qs hq hm U hU
+  simp only [pair_var] at hq
+  simp only [look] at hU ⊢
+  split at hq
+  · next hx =>
+    obtain ⟨hy, -⟩ := pairs_if_iff.1 hq
+    simp only [decide_eq_true_eq] at hy
+    simp only [hx, ite_true] at hU
+    exact ⟨T, by simp [hy], by cases hU; exact .refl⟩
+  · next hx =>
+    simp only [hx, ite_false] at hU
+    split at hq
+    · cases hq
+    · next hy => simp only [hy, ite_false]; exact h x' y' qs hq hm U hU
+
+theorem CtxP.binds : ∀ {as bs : List Param} {Ts : List ST}, as.length = bs.length →
+    Ts.length = as.length → CtxP rho ps Γ Γ' →
+      CtxP (bind_pairs as bs rho) ps ((param_ids as).zip Ts ++ Γ) ((param_ids bs).zip Ts ++ Γ')
+  | [], [], _, _, _, h => by simpa [bind_pairs, param_ids] using h
+  | [], _ :: _, _, hl, _, _ | _ :: _, [], _, hl, _, _ => by simp at hl
+  | .Param x _ :: as, .Param y _ :: bs, [], _, ht, _ => by simp at ht
+  | .Param x _ :: as, .Param y _ :: bs, T :: Ts, hl, ht, h => by
+    simp only [bind_pairs, param_ids, List.zip_cons_cons, List.cons_append]
+    exact (CtxP.binds (by simpa using hl) (by simpa using ht) h).cons x y T
+end
+
+/-- The rules give the functions the same types at type arguments that match, and quantifiers that
+match the same types of parameters. -/
+structure Rules.Stable (D : Rules) (P : Program) : Prop where
+  body : ∀ {f g xs params ptypes r body tys tys' rho ps tps tps' Ts U},
+    lookup_fun (funs P) f = .Ok (.FunDef g xs params ptypes r body) →
+      pair_types tys tys' rho tps tps' = some ps → D.Body f (bind_types xs tps tys) Ts U →
+        D.Body f (bind_types xs tps' tys') Ts U
+  law : ∀ {f g xs params ptypes r body tys tys' rho ps tps tps' Ts U},
+    lookup_fun (funs P) f = .Ok (.FunDef g xs params ptypes r body) →
+      pair_types tys tys' rho tps tps' = some ps → D.Law f (bind_types xs tps tys) Ts U →
+        D.Law f (bind_types xs tps' tys') Ts U
+  bnd : ∀ {tys tys' rho ps as bs Γ Γ' Ts}, pair_params tys tys' rho as bs = some ps →
+    CtxP rho ps Γ Γ' → D.Bnd tys Γ as Ts → D.Bnd tys' Γ' bs Ts
+
+section
+variable {ta tb : List TypeBinding} {rho : List IdPair}
+
+/-- The expressions of lists that match do, position by position. -/
+theorem pair_exprs_at : ∀ {es fs : List Expr} {ps : List IdPair},
+    pair_exprs ta tb rho es fs = some ps → es.length = fs.length ∧
+      ∀ (i : Nat) f, fs[i]? = some f → ∃ e qs, es[i]? = some e ∧
+        pair_expr ta tb rho e f = some qs ∧ ∀ q ∈ qs, q ∈ ps
+  | [], [], _, _ => ⟨rfl, fun i f h => by simp at h⟩
+  | [], _ :: _, _, h => by simp [pair_exprs] at h
+  | _ :: _, [], _, h => by simp [pair_exprs] at h
+  | a :: es, b :: fs, ps, h => by
+    simp only [pair_exprs, join_iff] at h
+    obtain ⟨xs, ys, h1, h2, rfl⟩ := h
+    obtain ⟨hl, h3⟩ := pair_exprs_at h2
+    refine ⟨by simp [hl], fun i f hi => ?_⟩
+    cases i with
+    | zero => simp at hi; subst hi; exact ⟨a, xs, rfl, h1, fun q hq => by simp [hq]⟩
+    | succ i =>
+      obtain ⟨e, qs, e1, e2, e3⟩ := h3 i f (by simpa using hi)
+      exact ⟨e, qs, by simpa using e1, e2, fun q hq => by simp [e3 q hq]⟩
+
+theorem pair_entries_mem : ∀ {es fs : List ExprPair} {ps : List IdPair},
+    pair_entries ta tb rho es fs = some ps → ∀ c d, ExprPair.ExprPair c d ∈ fs →
+      ∃ a b xs ys, ExprPair.ExprPair a b ∈ es ∧ pair_expr ta tb rho a c = some xs ∧
+        pair_expr ta tb rho b d = some ys ∧ (∀ q ∈ xs, q ∈ ps) ∧ ∀ q ∈ ys, q ∈ ps
+  | [], [], _, _, _, _, hm => by cases hm
+  | [], _ :: _, _, h, _, _, _ => by simp [pair_entries] at h
+  | .ExprPair _ _ :: _, [], _, h, _, _, _ => by simp [pair_entries] at h
+  | .ExprPair a b :: es, .ExprPair a' b' :: fs, ps, h, c, d, hm => by
+    simp only [pair_entries, join_iff] at h
+    obtain ⟨zs, ws, ⟨xs, ys, h1, h2, rfl⟩, h3, rfl⟩ := h
+    rcases List.mem_cons.1 hm with e | hm
+    · cases e
+      exact ⟨a, b, xs, ys, .head _, h1, h2, fun q hq => by simp [hq], fun q hq => by simp [hq]⟩
+    · obtain ⟨a, b, xs, ys, e1, e2, e3, e4, e5⟩ := pair_entries_mem h3 c d hm
+      exact ⟨a, b, xs, ys, .tail _ e1, e2, e3, fun q hq => by simp [e4 q hq],
+        fun q hq => by simp [e5 q hq]⟩
+end
+
+section
+variable {D : Rules} {O : Oracle} {P : Program} {ta tb : List TypeBinding} {rho ps : List IdPair}
+  {Γ Γ' : List (Id × ST)}
+
+theorem CtxP.captures {e f : Expr} (h : pair_expr ta tb rho e f = some ps)
+    (hc : CtxP rho ps Γ Γ') (H : Captures D Γ e) : Captures D Γ' f := by
+  intro y hy
+  obtain ⟨x, qs, h1, h2, h3⟩ := (cv_expr h).2 y hy
+  obtain ⟨T, U, hT, hU, hC⟩ := H x h3
+  obtain ⟨S, hS, hP⟩ := hc x y qs h1 h2 T hT
+  exact ⟨S, U, hS, hP.trans hU, hC⟩
+
+variable (hO : O.SoundRest)
+
+include hO in
+theorem tag_pair {tps tps' : List Ty} (h : pair_types ta tb rho tps tps' = some ps) :
+    tag O ta tps = tag O tb tps' := QEquiv.resolve_all_pair hO h
+
+theorem sigAt_pair (hS : D.Stable P) {f : Id} {tps tps' : List Ty} {Ts : List ST} {U : ST}
+    (h : pair_types ta tb rho tps tps' = some ps) :
+    SigAt D P ta f tps Ts U → SigAt D P tb f tps' Ts U
+  | ⟨_, _, _, _, _, _, hf, hB⟩ => ⟨_, _, _, _, _, _, hf, hB.imp (hS.body hf h) (hS.law hf h)⟩
+
+theorem invOk_pair (hS : D.Stable P) {c : Id} {tps tps' : List Ty} {T : ST}
+    (h : pair_types ta tb rho tps tps' = some ps) (H : InvOk D P ta c tps T) :
+    InvOk D P tb c tps' T :=
+  fun k s fs n tparams inv eq hk hs =>
+    let ⟨U, h1, h2⟩ := H k s fs n tparams inv eq hk hs
+    ⟨U, sigAt_pair hS h h1, h2⟩
+
+/-- The parts of an expression that matches, from the match `h`. -/
+macro "match_inv " h:ident : tactic => `(tactic| (
+  unfold pair_expr at $h:ident
+  split at $h:ident
+  all_goals try (cases $h:ident; done)
+  all_goals try simp only [join_iff, pairs_if_iff, decide_eq_true_eq] at $h:ident
+  all_goals (try casesm* ∃ _, _, _ ∧ _)
+  all_goals subst_vars))
+
+theorem lit_pair {e f : Expr} {k : Kind} (h : pair_expr ta tb rho e f = some ps)
+    (hk : litKind e = some k) : litKind f = some k := by
+  cases e <;> simp only [litKind, reduceCtorEq] at hk <;> match_inv h <;> exact hk
+
+/-- Some match of `a` and `b` is part of `ps`. -/
+def Part1 (ta tb : List TypeBinding) (rho ps : List IdPair) (a b : Expr) : Prop :=
+  ∃ qs, pair_expr ta tb rho a b = some qs ∧ ∀ q ∈ qs, q ∈ ps
+
+theorem op1_pair {op : Expr → Expr} {k : Kind → Kind} (h : SOp1 op k) {a f : Expr}
+    (hp : pair_expr ta tb rho (op a) f = some ps) : ∃ b, f = op b ∧ Part1 ta tb rho ps a b := by
+  cases h <;> match_inv hp <;> exact ⟨_, rfl, _, by assumption, by simp_all⟩
+
+theorem op2_pair {op : Expr → Expr → Expr} {k : Kind → Kind → Kind} (h : SOp2 op k) {a b f : Expr}
+    (hp : pair_expr ta tb rho (op a b) f = some ps) :
+    ∃ a' b', f = op a' b' ∧ Part1 ta tb rho ps a a' ∧ Part1 ta tb rho ps b b' := by
+  cases h <;> match_inv hp <;>
+    exact ⟨_, _, rfl, ⟨_, by assumption, by simp_all⟩, _, by assumption, by simp_all⟩
+
+theorem op3_pair {op : Expr → Expr → Expr → Expr} {k : Kind → Kind → Kind → Kind} (h : SOp3 op k)
+    {a b c f : Expr} (hp : pair_expr ta tb rho (op a b c) f = some ps) :
+    ∃ a' b' c', f = op a' b' c' ∧ Part1 ta tb rho ps a a' ∧ Part1 ta tb rho ps b b' ∧
+      Part1 ta tb rho ps c c' := by
+  cases h <;> match_inv hp <;>
+    exact ⟨_, _, _, rfl, ⟨_, by assumption, by simp_all⟩, ⟨_, by assumption, by simp_all⟩,
+      _, by assumption, by simp_all⟩
+
+/-- What the induction gives of an expression of the type `T`. -/
+def PairJ (D : Rules) (O : Oracle) (P : Program) (ta tb : List TypeBinding) (Γ : List (Id × ST))
+    (e : Expr) (T : ST) : Prop :=
+  ∀ {f : Expr} {rho ps : List IdPair} {Γ' : List (Id × ST)},
+    pair_expr ta tb rho e f = some ps → CtxP rho ps Γ Γ' → J D O P tb Γ' f T
+
+theorem jl_pair {es fs : List Expr} {Ts : List ST} (h : pair_exprs ta tb rho es fs = some ps)
+    (hc : CtxP rho ps Γ Γ') (hl : es.length = Ts.length)
+    (H : ∀ p ∈ es.zip Ts, PairJ D O P ta tb Γ p.1 p.2) :
+    fs.length = Ts.length ∧ ∀ p ∈ fs.zip Ts, J D O P tb Γ' p.1 p.2 := by
+  obtain ⟨h1, h2⟩ := pair_exprs_at h
+  refine ⟨h1.symm.trans hl, fun p hp => ?_⟩
+  obtain ⟨i, a, b⟩ := mem_zip_iff.1 hp
+  obtain ⟨e, qs, c, d, m⟩ := h2 i _ a
+  exact H (e, p.2) (mem_zip_iff.2 ⟨i, c, b⟩) d (hc.mono m)
+
+theorem jm_pair {es fs : List Expr} {T : Expr → ST} (h : pair_exprs ta tb rho es fs = some ps)
+    (hc : CtxP rho ps Γ Γ') (H : ∀ e ∈ es, PairJ D O P ta tb Γ e (T e)) :
+    ∀ f ∈ fs, ∃ e ∈ es, J D O P tb Γ' f (T e) := by
+  intro f hf
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hf
+  obtain ⟨e, qs, c, d, m⟩ := (pair_exprs_at h).2 i f hi
+  have hm := List.mem_iff_getElem?.2 ⟨i, c⟩
+  exact ⟨e, hm, H e hm d (hc.mono m)⟩
+
+/-- The types of propositions that match. -/
+theorem jt_pair {es fs : List Expr} {T : Expr → ST} (h : pair_exprs ta tb rho es fs = some ps)
+    (hc : CtxP rho ps Γ Γ') (hT : ∀ e ∈ es, (T e).Truthy)
+    (H : ∀ e ∈ es, PairJ D O P ta tb Γ e (T e)) :
+    ∃ U : Expr → ST, (∀ f ∈ fs, (U f).Truthy) ∧ ∀ f ∈ fs, J D O P tb Γ' f (U f) := by
+  classical
+  have key : ∀ f, ∃ U : ST, f ∈ fs → U.Truthy ∧ J D O P tb Γ' f U := fun f => by
+    by_cases hf : f ∈ fs
+    · obtain ⟨e, he, h⟩ := jm_pair h hc H f hf
+      exact ⟨T e, fun _ => ⟨hT e he, h⟩⟩
+    · exact ⟨.bool, fun h => absurd h hf⟩
+  exact ⟨fun f => (key f).choose, fun f hf => ((key f).choose_spec hf).1,
+    fun f hf => ((key f).choose_spec hf).2⟩
+
+theorem j1_pair {e : Expr} {fs : List Expr} (h : pair_exprs ta tb rho [e] fs = some ps) :
+    ∃ b, fs = [b] ∧ Part1 ta tb rho ps e b := by
+  obtain ⟨h1, h2⟩ := pair_exprs_at h
+  obtain ⟨b, rfl⟩ := List.length_eq_one_iff.1 h1.symm
+  obtain ⟨a, qs, e1, e2, e3⟩ := h2 0 b rfl
+  simp at e1; subst e1
+  exact ⟨b, rfl, qs, e2, e3⟩
+
+theorem jk_pair {es fs : List ExprPair} {T U : ST} (h : pair_entries ta tb rho es fs = some ps)
+    (hc : CtxP rho ps Γ Γ') (H : ∀ k v, ExprPair.ExprPair k v ∈ es → PairJ D O P ta tb Γ k T)
+    (H' : ∀ k v, ExprPair.ExprPair k v ∈ es → PairJ D O P ta tb Γ v U) :
+    (∀ k v, ExprPair.ExprPair k v ∈ fs → J D O P tb Γ' k T) ∧
+      ∀ k v, ExprPair.ExprPair k v ∈ fs → J D O P tb Γ' v U := by
+  constructor <;> intro k v m <;>
+    obtain ⟨a, b, xs, ys, h1, h2, h3, m1, m2⟩ := pair_entries_mem h k v m
+  · exact H a b h1 h2 (hc.mono m1)
+  · exact H' a b h1 h3 (hc.mono m2)
+
+/-- The parts of the match `ps` are those of `hc`. -/
+macro "parts " hc:ident : term => `(CtxP.mono $hc fun q hq => by simp_all)
+
+/-- Expressions that match have the same types, in contexts that give the variables that the match
+pairs the same types. -/
+theorem j_pair (hO : O.SoundRest) (hS : D.Stable P) {e : Expr} {T : ST} (hj : J D O P ta Γ e T) :
+    PairJ D O P ta tb Γ e T := by
+  induction hj with
+  | lit h => intro f rho ps Γ' hp _; exact .lit (lit_pair hp h)
+  | tupS _ ih => intro f rho ps Γ' hp hc; exact .tupS (ih hp hc)
+  | tupU _ ih => intro f rho ps Γ' hp hc; exact .tupU (ih hp hc)
+  | adtW _ ih => intro f rho ps Γ' hp hc; exact .adtW (ih hp hc)
+  | adtS _ h ih => intro f rho ps Γ' hp hc; exact .adtS (ih hp hc) h
+  | adtU _ h ih => intro f rho ps Γ' hp hc; exact .adtU (ih hp hc) h
+  | same _ h ih => intro f rho ps Γ' hp hc; exact .same (ih hp hc) h
+  | mapS _ ih => intro f rho ps Γ' hp hc; exact .mapS (ih hp hc)
+  | mapU _ ih => intro f rho ps Γ' hp hc; exact .mapU (ih hp hc)
+  | op1 h _ ih =>
+    intro f rho ps Γ' hp hc
+    obtain ⟨_, rfl, _, h1, m1⟩ := op1_pair h hp
+    exact .op1 h (ih h1 (hc.mono m1))
+  | op2 h _ _ iha ihb =>
+    intro f rho ps Γ' hp hc
+    obtain ⟨_, _, rfl, ⟨_, h1, m1⟩, _, h2, m2⟩ := op2_pair h hp
+    exact .op2 h (iha h1 (hc.mono m1)) (ihb h2 (hc.mono m2))
+  | op3 h _ _ _ iha ihb ihc =>
+    intro f rho ps Γ' hp hc
+    obtain ⟨_, _, _, rfl, ⟨_, h1, m1⟩, ⟨_, h2, m2⟩, _, h3, m3⟩ := op3_pair h hp
+    exact .op3 h (iha h1 (hc.mono m1)) (ihb h2 (hc.mono m2)) (ihc h3 (hc.mono m3))
+  | var hx hP =>
+    intro f rho ps Γ' hp hc
+    match_inv hp
+    obtain ⟨S, hS, h⟩ := hc _ _ _ hp (fun q hq => hq) _ hx
+    exact .var hS (h.trans hP)
+  | err => intro f rho ps Γ' hp hc; match_inv hp; exact .err
+  | let_ _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .let_ (iha (by assumption) (parts hc)) (ihb (by assumption) (CtxP.cons (parts hc) _ _ _))
+  | ite _ _ _ iha ihb ihc =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .ite (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+      (ihc (by assumption) (parts hc))
+  | mapPut _ _ _ iha ihb ihc =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .mapPut (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+      (ihc (by assumption) (parts hc))
+  | mapMerge _ _ _ iha ihb ihc =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .mapMerge (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+      (ihc (by assumption) (parts hc))
+  | assume _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .assume (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | implies _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .implies (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | eq _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .eq (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | setAdd _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .setAdd (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | setMem _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .setMem (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | setSub _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .setSub (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | setInter _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .setInter (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | setUnion _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .setUnion (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | setDiff _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .setDiff (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | bagAdd _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .bagAdd (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | bagMul _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .bagMul (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | bagInter _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .bagInter (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | bagUnion _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .bagUnion (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | bagDiff _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .bagDiff (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | mapGet _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .mapGet (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+  | and _ ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .and fun f hf => (jm_pair (T := fun _ => .bool) hp hc ih f hf).elim fun _ h => h.2
+  | or _ ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .or fun f hf => (jm_pair (T := fun _ => .bool) hp hc ih f hf).elim fun _ h => h.2
+  | fma _ _ _ _ iha ihb ihc ihd =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .fma (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+      (ihc (by assumption) (parts hc)) (ihd (by assumption) (parts hc))
+  | tuple hl _ ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    obtain ⟨h1, h2⟩ := jl_pair hp hc hl ih
+    exact .tuple h1 h2
+  | proj _ h1 h2 ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .proj (ih (by assumption) (parts hc)) h1 h2
+  | isCtor _ ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .isCtor (ih (by assumption) (parts hc))
+  | field _ h ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .field (ih (by assumption) (parts hc)) h
+  | sel _ h ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .sel (ih (by assumption) (parts hc)) h
+  | ctor h1 h2 h3 hl _ hn hi ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    have ht := tag_pair hO ‹pair_types _ _ _ _ _ = some _›
+    obtain ⟨h4, h5⟩ := jl_pair ‹pair_exprs _ _ _ _ _ = some _› (parts hc) hl ih
+    rw [ht] at h3 hn hi ⊢
+    exact .ctor h1 h2 h3 h4 h5 hn (invOk_pair hS ‹pair_types _ _ _ _ _ = some _› hi)
+  | abs h1 h2 _ hi ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    have ht := tag_pair hO ‹pair_types _ _ _ _ _ = some _›
+    obtain ⟨b, rfl, qs, h3, m⟩ := j1_pair ‹pair_exprs _ _ _ _ _ = some _›
+    have hb := ih h3 (hc.mono fun q hq => by have := m q hq; simp_all)
+    rw [ht] at hb hi ⊢
+    exact .abs h1 h2 hb (invOk_pair hS ‹pair_types _ _ _ _ _ = some _› hi)
+  | ctorR h3 hl _ hi ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    have ht := tag_pair hO ‹pair_types _ _ _ _ _ = some _›
+    obtain ⟨h4, h5⟩ := jl_pair ‹pair_exprs _ _ _ _ _ = some _› (parts hc) hl ih
+    rw [ht] at h3 hi ⊢
+    exact .ctorR h3 h4 h5 (invOk_pair hS ‹pair_types _ _ _ _ _ = some _› hi)
+  | read h1 _ h2 ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    obtain ⟨b, rfl, qs, h3, m⟩ := j1_pair ‹pair_exprs _ _ _ _ _ = some _›
+    exact .read h1 (ih h3 (hc.mono fun q hq => by have := m q hq; simp_all)) h2
+  | call hs hl _ ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    obtain ⟨h4, h5⟩ := jl_pair ‹pair_exprs _ _ _ _ _ = some _› (parts hc) hl ih
+    exact .call (sigAt_pair hS ‹pair_types _ _ _ _ _ = some _› hs) h4 h5
+  | uninterp hI hl _ ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    obtain ⟨h4, h5⟩ := jl_pair ‹pair_exprs _ _ _ _ _ = some _› (parts hc) hl ih
+    rw [tag_pair hO ‹pair_types _ _ _ _ _ = some _›] at hI
+    exact .uninterp hI h4 h5
+  | app _ hl _ ihf ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    obtain ⟨h4, h5⟩ := jl_pair ‹pair_exprs _ _ _ _ _ = some _› (parts hc) hl ih
+    exact .app (ihf ‹pair_expr _ _ _ _ _ = some _› (parts hc)) h4 h5
+  | lam hx hl _ ih =>
+    intro f rho ps Γ' hp hc
+    have h0 := hp
+    match_inv hp
+    have hq := Equivalent.pair_params_length ‹pair_params _ _ _ _ _ = some _›
+    exact .lam (hc.captures h0 hx) (hl.trans hq)
+      (ih ‹pair_expr _ _ _ _ _ = some _› (CtxP.binds hq hl (parts hc)))
+  | forall_ hx hB hl hU _ ih =>
+    intro f rho ps Γ' hp hc
+    have h0 := hp
+    match_inv hp
+    have hq := Equivalent.pair_params_length ‹pair_params _ _ _ _ _ = some _›
+    exact .forall_ (hc.captures h0 hx)
+      (hS.bnd ‹pair_params _ _ _ _ _ = some _› (parts hc) hB) (hl.trans hq) hU
+      (ih ‹pair_expr _ _ _ _ _ = some _› (CtxP.binds hq hl (parts hc)))
+  | setLit _ ih =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .setLit fun f hf => (jm_pair (T := fun _ => _) ‹pair_exprs _ _ _ _ _ = some _›
+      (parts hc) ih f hf).elim fun _ h => h.2
+  | bagLit _ _ ihk ihv =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    obtain ⟨h1, h2⟩ := jk_pair ‹pair_entries _ _ _ _ _ = some _› (parts hc) ihk ihv
+    exact .bagLit h1 h2
+  | mapLit _ _ _ ihk ihv ihd =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    obtain ⟨h1, h2⟩ := jk_pair ‹pair_entries _ _ _ _ _ = some _› (parts hc) ihk ihv
+    exact .mapLit h1 h2 (ihd ‹pair_expr _ _ _ _ _ = some _› (parts hc))
+  | all T hx hT _ ih =>
+    intro f rho ps Γ' hp hc
+    have h0 := hp
+    match_inv hp
+    obtain ⟨U, h1, h2⟩ := jt_pair hp hc hT ih
+    exact .all U (hc.captures h0 hx) h1 h2
+  | any T hx hT _ ih =>
+    intro f rho ps Γ' hp hc
+    have h0 := hp
+    match_inv hp
+    obtain ⟨U, h1, h2⟩ := jt_pair hp hc hT ih
+    exact .any U (hc.captures h0 hx) h1 h2
+  | pnot hx hT _ ih =>
+    intro f rho ps Γ' hp hc
+    have h0 := hp
+    match_inv hp
+    exact .pnot (hc.captures h0 hx) hT (ih hp hc)
+  | pimp hx hT hU _ _ iha ihb =>
+    intro f rho ps Γ' hp hc
+    have h0 := hp
+    match_inv hp
+    exact .pimp (hc.captures h0 hx) hT hU (iha (by assumption) (parts hc))
+      (ihb (by assumption) (parts hc))
+  | peq hx hT hU _ _ iha ihb =>
+    intro f rho ps Γ' hp hc
+    have h0 := hp
+    match_inv hp
+    exact .peq (hc.captures h0 hx) hT hU (iha (by assumption) (parts hc))
+      (ihb (by assumption) (parts hc))
+  | pif hx hT hU hV _ _ _ iha ihb ihc =>
+    intro f rho ps Γ' hp hc
+    have h0 := hp
+    match_inv hp
+    exact .pif (hc.captures h0 hx) hT hU hV (iha (by assumption) (parts hc))
+      (ihb (by assumption) (parts hc)) (ihc (by assumption) (parts hc))
+  | ext hx hE _ _ iha ihb =>
+    intro f rho ps Γ' hp hc
+    have h0 := hp
+    match_inv hp
+    exact .ext (hc.captures h0 hx) hE (iha (by assumption) (parts hc))
+      (ihb (by assumption) (parts hc))
+  | passume hT _ _ iha ihb =>
+    intro f rho ps Γ' hp hc; match_inv hp
+    exact .passume hT (iha (by assumption) (parts hc)) (ihb (by assumption) (parts hc))
+
+end
+
+end Inox.Quotient

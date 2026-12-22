@@ -65,6 +65,7 @@ def ST.same : ST → ST → Bool
   | .map K V, .map K' V' => K.same K' && ST.same V V'
   | .fn Ts U, .fn Ts' U' => ST.sameL Ts Ts' && ST.same U U'
   | .prop, .prop => true
+  | .both T U, .both T' U' => ST.same T T' && ST.same U U'
   | _, _ => false
 def ST.sameL : List ST → List ST → Bool
   | [], [] => true
@@ -88,6 +89,9 @@ theorem ST.same_eq : ∀ {T U : ST}, ST.same T U = true → T = U
     cases U <;> simp only [ST.same, Bool.false_eq_true, Bool.and_eq_true] at h
     rw [ST.sameL_eq h.1, ST.same_eq h.2]
   | .prop, U, h => by cases U <;> simp only [ST.same, Bool.false_eq_true] at h; rfl
+  | .both T V, U, h => by
+    cases U <;> simp only [ST.same, Bool.false_eq_true, Bool.and_eq_true] at h
+    rw [ST.same_eq h.1, ST.same_eq h.2]
 theorem ST.sameL_eq : ∀ {Ts Us : List ST}, ST.sameL Ts Us = true → Ts = Us
   | [], Us, h => by cases Us <;> simp [ST.sameL] at h; rfl
   | T :: Ts, Us, h => by
@@ -336,7 +340,8 @@ theorem shapes_eq : ∀ {Ts : List ST} {Ss : List Shape}, shapes Ts = some Ss �
     obtain ⟨Ss, h, rfl⟩ := h
     rw [shapes_eq h]; rfl
   | .tup _ :: _, _, h | .adt _ _ :: _, _, h | .map _ _ :: _, _, h | .fn _ _ :: _, _, h
-  | .prop :: _, _, h | .rep _ _ :: _, _, h | .raw _ _ :: _, _, h => by simp [shapes] at h
+  | .prop :: _, _, h | .rep _ _ :: _, _, h | .raw _ _ :: _, _, h | .both _ _ :: _, _, h => by
+    simp [shapes] at h
 
 /-- The type of a tuple. -/
 def mkTup (Ts : List ST) : ST :=
@@ -752,7 +757,7 @@ theorem caps_sound {e : Expr} (h : caps K Γ e = true) : Captures D Γ e := by
   intro x hx
   have := freeIn_ok h hx
   split at this
-  · next T hT => exact ⟨T, hT, hK.cap this⟩
+  · next T hT => exact ⟨T, T, hT, .refl, hK.cap this⟩
   · cases this
 
 theorem coe_sound {e : Expr} {T U : ST} (h : coe K T U = true) (hj : Jt Γ e T) : Jt Γ e U := by
@@ -896,7 +901,7 @@ mutual
 /-- The type that `infer` finds is one that `J` gives. -/
 theorem infer_sound (hK : K.Sound D O P tys) (Γ : List (Id × ST)) (w : Bool) {T : ST} :
     ∀ e : Expr, infer K Γ w e = some T → J D O P tys Γ e T
-  | .Variable x, h => .var (by simpa only [infer] using h)
+  | .Variable x, h => .var (by simpa only [infer] using h) .refl
   | .Error, h => by simp [infer] at h
   | .IntegerLiteral _, h | .BooleanLiteral _, h | .UnitLiteral, h | .CharLiteral _, h
   | .FractionLiteral _ _, h | .StringLiteral _, h | .BVLiteral _ _ _, h | .FPLiteral _ _ _, h

@@ -227,6 +227,7 @@ def ST.plain : ST → Bool
   | .tup Ts => ST.plainL Ts
   | .map _ V => V.plain
   | .raw _ _ | .rep _ _ => false
+  | .both T U => T.plain && U.plain
 def ST.plainL : List ST → Bool
   | [] => true
   | T :: Ts => T.plain && ST.plainL Ts
@@ -241,6 +242,9 @@ theorem ST.plain_ok : ∀ {T : ST}, T.plain = true → T.Plain
   | .tup Ts, h => .tup (ST.plainL_ok (by simpa only [ST.plain] using h))
   | .map _ V, h => .map _ (ST.plain_ok (by simpa only [ST.plain] using h))
   | .raw _ _, h | .rep _ _, h => by simp [ST.plain] at h
+  | .both _ _, h => by
+    simp only [ST.plain, Bool.and_eq_true] at h
+    exact .both (ST.plain_ok h.1) (ST.plain_ok h.2)
 theorem ST.plainL_ok : ∀ {Ts : List ST}, ST.plainL Ts = true → ∀ T ∈ Ts, T.Plain
   | [], _, _, h => by cases h
   | T :: Ts, h, U, hm => by

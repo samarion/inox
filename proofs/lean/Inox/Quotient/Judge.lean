@@ -25,7 +25,8 @@ open Inox.Semantics Inox.Bridge
 /-- The types of the check: `sh S` is of the values of a shape, which the program compares, `adt`
 of the values of a sort without an equivalence at type arguments, `raw` of these values where their
 own invariant may not hold, as the argument of the invariant itself, `rep f θ` of the
-representations that the equivalence `f` compares. -/
+representations that the equivalence `f` compares, `both T U` of the values that have both types: one
+variable may stand for two that closures equivalent to its own capture. -/
 inductive ST : Type where
   | sh (S : Shape)
   | tup (Ts : List ST)
@@ -35,6 +36,13 @@ inductive ST : Type where
   | fn (Ts : List ST) (U : ST)
   | prop
   | rep (f : Id) (θ : List Ty)
+  | both (T U : ST)
+
+/-- The values of the type `T` have the type `U`, as one of those that `T` names. -/
+inductive ST.Proj : ST → ST → Prop where
+  | refl {T : ST} : T.Proj T
+  | left {T U V : ST} : T.Proj V → (ST.both T U).Proj V
+  | right {T U V : ST} : U.Proj V → (ST.both T U).Proj V
 
 abbrev ST.int : ST := .sh (.base .int)
 abbrev ST.bool : ST := .sh (.base .bool)
@@ -111,12 +119,12 @@ def InvOk (tys : List TypeBinding) (c : Id) (tps : List Ty) (T : ST) : Prop :=
 /-- The free variables of `e` have types in the context that closures and propositions may
 capture. -/
 def Captures (Γ : List (Id × ST)) (e : Expr) : Prop :=
-  ∀ x, occurs_free x e = true → ∃ T, look Γ x = some T ∧ D.Cap T
+  ∀ x, occurs_free x e = true → ∃ T U, look Γ x = some T ∧ T.Proj U ∧ D.Cap U
 
 /-- The expression has the type, in the type environment `tys` and a context: see the
 introduction. -/
 inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop where
-  | var {Γ x T} : look Γ x = some T → J tys Γ (.Variable x) T
+  | var {Γ x T U} : look Γ x = some T → T.Proj U → J tys Γ (.Variable x) U
   | lit {Γ e k} : litKind e = some k → J tys Γ e (.sh (.base k))
   | err {Γ T} : J tys Γ .Error T
   | let_ {Γ x a b T U} : J tys Γ a T → J tys ((x, T) :: Γ) b U → J tys Γ (.Let x a b) U
@@ -278,6 +286,7 @@ inductive R : ST → Value → Value → Prop where
         R T v w) →
       R .prop (.PropV e (.Env tys vs)) (.PropV e (.Env tys' vs'))
   | rep {f θ x y} : RepR O P Rep f θ x y → R (.rep f θ) x y
+  | both {T U a b} : R T a b → R U a b → R (.both T U) a b
 
 /-- `R` position by position. -/
 inductive RL : List ST → List Value → List Value → Prop where

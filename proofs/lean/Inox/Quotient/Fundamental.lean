@@ -470,11 +470,11 @@ theorem fund_step (hL : Laws O P Rep) (hT : Truths D O P Rep Te A G') :
           (T.Truthy → Tru O P A G G' n (.Env tys vs) (.Env tys' vs') e) :=
     fun h1 h2 => leaf hO ih h1 h2
   induction hj generalizing vs vs' with
-  | var hx =>
+  | var hx hp =>
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv
     obtain ⟨w, hw, r⟩ := he.lookup hx hv
-    exact ⟨w, ev_const fun m => by rw [fevalA]; exact hw, r⟩
+    exact ⟨w, ev_const fun m => by rw [fevalA]; exact hw, r_proj hp r⟩
   | lit h => exact lf (by revert h; cases ‹Expr› <;> simp [litKind, propForm]) (val_lit hO h)
   | err => exact lf rfl fun v hv => by rw [fevalA] at hv; cases hv
   | let_ _ _ iha ihb =>

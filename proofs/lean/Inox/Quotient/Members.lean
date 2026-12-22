@@ -415,7 +415,7 @@ omit hO in
 theorem j_field {tys : List TypeBinding} {Γ : List (Id × ST)} {x sel : Id}
     (hx : look Γ x = some shR) (hs : sel = "a" ∨ sel = "b") :
     J (D O) O prog tys Γ (.ADTSelector (.Variable x) sel) .int := by
-  refine .field (.adtW (.adtU (.var hx) cmpR)) fun c k fs Ts U hc hk hF hU => ?_
+  refine .field (.adtW (.adtU (.var hx .refl) cmpR)) fun c k fs Ts U hc hk hF hU => ?_
   rcases of_sort hc with ⟨-, e⟩ | ⟨rfl, -⟩
   · simp at e
   simp [ctors, prog, lookup_ctor] at hk
@@ -458,10 +458,10 @@ theorem j_body {f g : Id} {tys : List TypeBinding} {Ts : List ST} {U : ST} {tpar
     exact ⟨rfl, j_plus (j_field rfl (.inl rfl)) (j_field rfl (.inr rfl))⟩
   | pick =>
     rw [fun_pick] at hf; cases hf
-    exact ⟨rfl, .ite (.eq (j_field rfl (.inl rfl)) (j_field rfl (.inr rfl))) (.var rfl) (.var rfl)⟩
+    exact ⟨rfl, .ite (.eq (j_field rfl (.inl rfl)) (j_field rfl (.inr rfl))) (.var rfl .refl) (.var rfl .refl)⟩
   | inc =>
     rw [fun_inc] at hf; cases hf
-    exact ⟨rfl, j_plus (j_sum (j_rep (.var rfl))) (.lit rfl)⟩
+    exact ⟨rfl, j_plus (j_sum (j_rep (.var rfl .refl))) (.lit rfl)⟩
 
 omit hO in
 theorem inst {f : Id} {θ : List Ty} {g : Id} {tparams params : List Id} {ptypes : List Ty} {r : Ty}
@@ -552,12 +552,12 @@ theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog 
     simp [vars, resolveT, resolveA, erase, erase_all, stT, E, cmpT, cmpA, shapeT]
   rw [e]
   have hq : J (D O) O prog [] [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base .int)))] repQ rep :=
-    j_rep (.var rfl)
+    j_rep (.var rfl .refl)
   intro q h
   refine ⟨.bool, .inl rfl, ?_⟩
   simp only [constraints, List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl | rfl | rfl
-  · exact .eq (.call ⟨_, _, _, _, _, _, fun_inc, .inl ⟨.inc, .refl _⟩⟩ rfl (zip1 (.var rfl)))
+  · exact .eq (.call ⟨_, _, _, _, _, _, fun_inc, .inl ⟨.inc, .refl _⟩⟩ rfl (zip1 (.var rfl .refl)))
       (j_plus (j_sum hq) (.lit rfl))
   · refine .eq (.call (Ts := [rep, .int, .int]) ⟨_, _, _, _, _, _, fun_pick, .inr ⟨.pick, .refl _⟩⟩
       rfl fun p hp => ?_) (.lit rfl)
@@ -567,7 +567,7 @@ theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog 
     · exact hq
     · exact .lit rfl
     · exact .lit rfl
-  · exact .eq (.mapGet (.mapU (.var rfl)) (.var rfl)) (j_sum hq)
+  · exact .eq (.mapGet (.mapU (.var rfl .refl)) (.var rfl .refl)) (j_sum hq)
   · refine .eq (j_sum (j_rep ?_)) (.lit rfl)
     have t : tag O [] [] = [] := by simp [tag, hO.resolve_all]
     have h1 := J.ctorR (D := D O) (O := O) (P := prog) (tys := []) (c := "pair") (tps := [])

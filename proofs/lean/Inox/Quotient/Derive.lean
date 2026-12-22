@@ -135,6 +135,7 @@ inductive ST.Plain : ST → Prop where
   | map (K : Shape) {V : ST} : V.Plain → (ST.map K V).Plain
   | fn (Ts : List ST) (U : ST) : (ST.fn Ts U).Plain
   | prop : ST.prop.Plain
+  | both {T U : ST} : T.Plain → U.Plain → (ST.both T U).Plain
 
 section
 variable {D : Rules} {O : Oracle} {P : Program} {Rep : Id → List Ty → Value → Prop}
@@ -210,6 +211,7 @@ theorem r_same (hO : O.Sound) (hL : Laws O P Rep) (hT : ∀ a b, Te a b → Same
       · exact ih i x y v w e1 e2 e (hC _ (hc i x y v w e1 e2 e))
     exact .prop (hT _ _ ht) h
   | rep _ => intro hp; cases hp
+  | both _ _ ih _ => intro hp; cases hp with | both h _ => exact ih h
 
 end
 
