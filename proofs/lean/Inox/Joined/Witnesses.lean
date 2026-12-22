@@ -221,34 +221,48 @@ def refsOf : Nat → Ty → List (Id × Ty × Expr)
   | n + 1, .RefinementType y U p => refsOf n U ++ [(y, U, p)]
   | _, _ => []
 
+/-- The conjunction of the guards `gs`: the guard itself where there is one. -/
+def andOfE : List Expr → Expr
+  | [g] => g
+  | gs => .And gs
+
+/-- The guard `g` of a refinement after the guards `pg` of those before it in a chain: Inox
+checks a predicate that may fail only where the predicates before it hold, `(ite c g' false)`,
+where `c` is their conjunction, which is `g'` where they hold. -/
+def unwrapGuard (pg : List Expr) (g : Expr) : Expr :=
+  match g with
+  | .IfExpr c g' (.BooleanLiteral false) => if exprEq 1000 c (andOfE pg) then g' else g
+  | _ => g
+
 /-- Whether the predicates of the refinements `rs`, of the variable `k` of the query, are
-lowered to the expressions `τs`, in order. -/
+lowered to the expressions `τs`, in order, each of which may be checked only where the ones
+before it, `pg` and those of `τs`, hold (`unwrapGuard`). -/
 def typsCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (k : Id) :
-    List (Id × Ty × Expr) → List Expr → Bool
-  | [], [] => true
-  | (y, U, p) :: rs, t :: τs =>
-    lowersCheck S 1000 (wctx Γ [] [(y, k)] [.Param y U]) p t .prim && heldE S.held p &&
-      typsCheck S Γ k rs τs
-  | _, _ => false
+    List Expr → List (Id × Ty × Expr) → List Expr → Bool
+  | _, [], [] => true
+  | pg, (y, U, p) :: rs, t :: τs =>
+    lowersCheck S 1000 (wctx Γ [] [(y, k)] [.Param y U]) p (unwrapGuard pg t) .prim &&
+      heldE S.held p && typsCheck S Γ k (pg ++ [t]) rs τs
+  | _, _, _ => false
 
 theorem typsCheck_held {S : LSig} {Γ : Id → Option (Expr × LK)} {k : Id} :
-    ∀ (rs : List (Id × Ty × Expr)) (τs : List Expr), typsCheck S Γ k rs τs = true →
-      ∀ r ∈ rs, heldE S.held r.2.2 = true
-  | [], _, _, r, hr => by simp at hr
-  | (y, U, p) :: rs, t :: τs, h, r, hr => by
+    ∀ (pg : List Expr) (rs : List (Id × Ty × Expr)) (τs : List Expr),
+      typsCheck S Γ k pg rs τs = true → ∀ r ∈ rs, heldE S.held r.2.2 = true
+  | _, [], _, _, r, hr => by simp at hr
+  | pg, (y, U, p) :: rs, t :: τs, h, r, hr => by
     simp only [typsCheck, Bool.and_eq_true] at h
     rcases List.mem_cons.mp hr with rfl | hr
     · exact h.1.2
-    · exact typsCheck_held rs τs h.2 r hr
-  | _ :: _, [], h, _, _ => by simp [typsCheck] at h
+    · exact typsCheck_held _ rs τs h.2 r hr
+  | _, _ :: _, [], h, _, _ => by simp [typsCheck] at h
 
 /-- Whether `τ` is what the typing of the variable `k` of the query at the type `T` is lowered
 to: the predicate of its refinement, or the conjunction of those of its refinements, the
 innermost first. -/
 def typCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (k : Id) (T : Ty) (τ : Expr) : Bool :=
-  typsCheck S Γ k (refsOf 100 T) [τ] ||
+  typsCheck S Γ k [] (refsOf 100 T) [τ] ||
     match τ with
-    | .And τs => typsCheck S Γ k (refsOf 100 T) τs
+    | .And τs => typsCheck S Γ k [] (refsOf 100 T) τs
     | _ => false
 
 /-- Whether the conjunct `c` of the body of a quantifier of the parameter `x` of the type `T` is
@@ -376,7 +390,8 @@ def typIn (K Fd : Id → Option Id) (cs : List Constructor) (ss : List ADTSort) 
 /-- The guard `τ` of the query is lowered from the refinements of a parameter of the type
 `.SigmaType [.Param a A] U`, which the variable `k` of the query witnesses, of the kinds `ka`
 and `kb` of its components: the refinement of `A`, of its first component, or that of `U`, of its
-second one, where `a` is the first component, or the conjunction of both. -/
+second one, where `a` is the first component, or the conjunction of both, where the second may be
+checked only where the first holds (`unwrapGuard`). -/
 def sigGuardOk (S : LSig) (Γ : Id → Option (Expr × LK)) (k : Id) (ka kb : LK) (a : Id) (A U : Ty)
     (τ : Expr) : Bool :=
   let s1 := Expr.TupleSelect (.Variable k) 1
@@ -385,7 +400,8 @@ def sigGuardOk (S : LSig) (Γ : Id → Option (Expr × LK)) (k : Id) (ka kb : LK
   | .RefinementType a' _ q, .RefinementType b _ p, .And [q', p'] =>
     (heldE S.held q && lowersCheck S 1000 (bindCtx Γ a' (some (s1, ka))) q q' .prim) &&
       (heldE S.held p &&
-        lowersCheck S 1000 (bindCtx (bindCtx Γ a (some (s1, ka))) b (some (s2, kb))) p p' .prim)
+        lowersCheck S 1000 (bindCtx (bindCtx Γ a (some (s1, ka))) b (some (s2, kb))) p
+          (unwrapGuard [q'] p') .prim)
   | .RefinementType a' _ q, _, q' =>
     heldE S.held q && lowersCheck S 1000 (bindCtx Γ a' (some (s1, ka))) q q' .prim
   | _, .RefinementType b _ p, p' =>
@@ -446,19 +462,6 @@ quantifier: `g` itself for one refinement, and the conjuncts of `g` otherwise. -
 def chainGuards {α : Type} (rs : List α) (g : Expr) : List Expr :=
   if rs.length = 1 then [g] else chainAnds g
 
-/-- The conjunction of the guards `gs`: the guard itself where there is one. -/
-def andOfE : List Expr → Expr
-  | [g] => g
-  | gs => .And gs
-
-/-- The guard `g` of a refinement after the guards `pg` of those before it in a chain: Inox
-checks a predicate that may fail only where the predicates before it hold, `(ite c g' false)`,
-where `c` is their conjunction, which is `g'` where they hold. -/
-def unwrapGuard (pg : List Expr) (g : Expr) : Expr :=
-  match g with
-  | .IfExpr c g' (.BooleanLiteral false) => if exprEq 1000 c (andOfE pg) then g' else g
-  | _ => g
-
 /-- `e` without the assumptions at its top: `assume c b` has the value of `b` where it has one. -/
 def stripAssumes : Expr → Expr
   | .Assume _ b => stripAssumes b
@@ -472,13 +475,21 @@ def chainAll (chk : Id × Expr → Expr → Bool) : List Expr → List ((Id × E
 
 /-- Whether the predicate `p` of a refinement is a call of a function of the input that `gfuns`
 answers by a free function `g` of the query, at held arguments of primitive kinds, and `g'` is
-the call of `g` at what they are lowered to: the semantics gives the call its value, which the
-query reads from the graph of `g`, without the evaluator of the proofs. -/
+the call of `g` at what they are lowered to, or the application of a variable of function values,
+at held arguments, and `g'` is the call of the function `g` of `apps` that applies its code: the
+semantics gives the call its value, which the query reads from the graph of `g`, without the
+evaluator of the proofs. -/
 def gfPredCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (p g' : Expr) : Bool :=
   match p, g' with
   | .FunctionInvocation f _ as, .FunctionInvocation g _ as' =>
     match S.gfuns f with
     | some (g0, ks, kr) => g0 == g && kr.primLike && ks.all LK.primLike && heldE S.held (.Tuple as) &&
+        lowersCheck S 1000 Γ (.Tuple as) (.Tuple as') (.tuple ks)
+    | none => false
+  | .Application (.Variable x) as, .FunctionInvocation g _ (f' :: as') =>
+    match S.apps g with
+    | some (ks, kr) => kr.primLike && heldE S.held (.Tuple as) &&
+        lowersCheck S 1000 Γ (.Variable x) f' (.code g) &&
         lowersCheck S 1000 Γ (.Tuple as) (.Tuple as') (.tuple ks)
     | none => false
   | _, _ => false
@@ -1237,6 +1248,55 @@ theorem refs_spec {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF P
         exact ⟨f0, w, by simpa [env_bind] using hf0, hw⟩
     all_goals simp [refsOf] at hr
 
+/-- A conjunction of guards that eventually hold eventually holds. -/
+theorem andA_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : Env} :
+    ∀ gs : List Expr, (∀ g ∈ gs, ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env g = .Ok true) →
+      ∃ N, ∀ f, N ≤ f → feval_andA A G O P f env gs = .Ok (.BoolV true)
+  | [], _ => ⟨0, fun f _ => by simp [feval_andA]⟩
+  | g :: gs, h => by
+    obtain ⟨N1, h1⟩ := h g (by simp)
+    obtain ⟨N2, h2⟩ := andA_true gs fun g' hg => h g' (by simp [hg])
+    exact ⟨max N1 N2, fun f hf => by
+      rw [feval_andA]; simp [h1 f (by omega), h2 f (by omega)]⟩
+
+/-- Where the guards `pg` eventually hold, `g` eventually has the value of `unwrapGuard pg g`. -/
+theorem unwrap_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : Env} {pg : List Expr}
+    (hpg : ∀ g ∈ pg, ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env g = .Ok true) (g : Expr) :
+    ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env g = feval_boolA A G O P f env (unwrapGuard pg g) := by
+  unfold unwrapGuard
+  split
+  · next c g' =>
+    split
+    · next hc =>
+      obtain rfl := exprEq_eq _ _ _ hc
+      have ht : ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env (andOfE pg) = .Ok true := by
+        match pg, hpg with
+        | [g1], hpg => exact hpg g1 (by simp)
+        | [], hpg =>
+          obtain ⟨N, hN⟩ := andA_true (A := A) (G := G) (O := O) (P := P) (env := env) [] hpg
+          exact ⟨N, fun f hf => by simp [andOfE, feval_boolA, fevalA, hN f hf]⟩
+        | g1 :: g2 :: gs, hpg =>
+          obtain ⟨N, hN⟩ := andA_true (A := A) (G := G) (O := O) (P := P) (env := env) _ hpg
+          exact ⟨N, fun f hf => by simp [andOfE, feval_boolA, fevalA, hN f hf]⟩
+      obtain ⟨N, hN⟩ := ht
+      exact ⟨N, fun f hf => by
+        conv => lhs; rw [feval_boolA, fevalA]
+        simp only [hN f hf, ↓reduceDIte]
+        rw [feval_boolA]⟩
+    · exact ⟨0, fun _ _ => rfl⟩
+  · exact ⟨0, fun _ _ => rfl⟩
+
+/-- A guard that holds where the guards `pg` of those before it do, eventually holds where these
+eventually do. -/
+theorem unwrap_sound {G : Graph} {O : Oracle} {P : Program} {env : Env} {pg : List Expr} {g : Expr}
+    (hpg : ∀ g ∈ pg, ∃ N, ∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env g = .Ok true)
+    (h : ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env (unwrapGuard pg g) = .Ok (.BoolV true)) :
+    ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env g = .Ok (.BoolV true) := by
+  obtain ⟨N0, h0⟩ := unwrap_eval hpg g
+  obtain ⟨N1, h1⟩ := h
+  exact ⟨max N0 N1, fun f hf => Inox.Bridge.eval_bool_ok (by
+    rw [h0 f (by omega)]; simp [feval_boolA, h1 f (by omega)])⟩
+
 section Split
 variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' : Env}
   {tys : List TypeBinding} {vars : List Binding} {Γ : Id → Option (Expr × LK)}
@@ -1253,24 +1313,31 @@ theorem typs_sound
       lookup_var (env_vars env') k = .Ok v →
       Good (wctx Γ [] [(z, k)] [.Param z U]) (.Env tys (.Binding z v :: vars)))
     {k : Id} (hk : lookup_var (env_vars env') k = .Ok v) :
-    ∀ (rs : List (Id × Ty × Expr)) (τs : List Expr), typsCheck S Γ k rs τs = true →
+    ∀ (pg : List Expr) (rs : List (Id × Ty × Expr)) (τs : List Expr),
+      typsCheck S Γ k pg rs τs = true →
+      (∀ g ∈ pg, ∃ N, ∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' g = .Ok true) →
       (∀ r ∈ rs, O.has_type Ps (.Env tys vars) v r.2.1 = true ∧
         ∃ (f0 : Int) (w : Value), feval noGraph O Ps f0 (.Env tys (.Binding r.1 v :: vars))
           r.2.2 = .Ok w ∧ value_holds O Ps w = true) →
       ∃ B' : Int, ∀ f, B' ≤ f → ∀ t ∈ τs, feval G O P f env' t = .Ok (.BoolV true)
-  | [], [], _, _ => ⟨0, by simp⟩
-  | (y, U, p) :: rs, t :: τs, hc, hr => by
+  | _, [], [], _, _, _ => ⟨0, by simp⟩
+  | pg, (y, U, p) :: rs, t :: τs, hc, hpg, hr => by
     simp only [typsCheck, Bool.and_eq_true] at hc
     obtain ⟨hU, f0, w, hf0, hw⟩ := hr (y, U, p) List.mem_cons_self
-    have hL1 := hL _ _ p t f0 w (hX y k U hU hk) hc.1.1 hf0
-    obtain ⟨B1, h1⟩ := hL1.2 true (holds_true hL1.1 hw)
-    obtain ⟨B2, h2⟩ := typs_sound hL hX hk rs τs hc.2 fun r hr' => hr r (List.mem_cons_of_mem _ hr')
+    have hL1 := hL _ _ p _ f0 w (hX y k U hU hk) hc.1.1 hf0
+    obtain ⟨B1, h1⟩ := unwrap_sound hpg (hL1.2 true (holds_true hL1.1 hw))
+    obtain ⟨B2, h2⟩ := typs_sound hL hX hk _ rs τs hc.2 (fun g hg => by
+        rcases List.mem_append.mp hg with hg | hg
+        · exact hpg g hg
+        · rw [List.mem_singleton.mp hg]
+          exact ⟨B1, fun f hf => by simp [feval_boolA, h1 f hf]⟩)
+      fun r hr' => hr r (List.mem_cons_of_mem _ hr')
     refine ⟨max B1 B2, fun f hf t' ht' => ?_⟩
     rcases List.mem_cons.mp ht' with rfl | ht'
     · exact h1 f (le_trans (le_max_left _ _) hf)
     · exact h2 f (le_trans (le_max_right _ _) hf) t' ht'
-  | [], _ :: _, hc, _ => by simp [typsCheck] at hc
-  | _ :: _, [], hc, _ => by simp [typsCheck] at hc
+  | _, [], _ :: _, hc, _, _ => by simp [typsCheck] at hc
+  | _, _ :: _, [], hc, _, _ => by simp [typsCheck] at hc
 
 /-- What `typCheck` lowers the typing of a value of the type `T` to holds. -/
 theorem typ_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
@@ -1286,11 +1353,11 @@ theorem typ_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.he
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' τ = .Ok (.BoolV true) := by
   unfold typCheck at hc
   rcases Bool.or_eq_true_iff.mp hc with hc | hc
-  · obtain ⟨B', h⟩ := typs_sound hL hX hk _ _ hc (refs_spec hO hTW hRH 100 T hT (typsCheck_held _ _ hc))
+  · obtain ⟨B', h⟩ := typs_sound hL hX hk _ _ _ hc (by simp) (refs_spec hO hTW hRH 100 T hT (typsCheck_held _ _ _ hc))
     exact ⟨B', fun f hf => h f hf τ List.mem_cons_self⟩
   · split at hc
     · next τs =>
-      obtain ⟨B', h⟩ := typs_sound hL hX hk _ _ hc (refs_spec hO hTW hRH 100 T hT (typsCheck_held _ _ hc))
+      obtain ⟨B', h⟩ := typs_sound hL hX hk _ _ _ hc (by simp) (refs_spec hO hTW hRH 100 T hT (typsCheck_held _ _ _ hc))
       exact ⟨B', fun f hf => by rw [fevalA]; exact and_all_true (h f hf)⟩
     · cases hc
 
@@ -1873,7 +1940,10 @@ theorem sigGuard_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env
   · next a' A0 q b B0 p q' p' =>
     simp only [Bool.and_eq_true] at h
     obtain ⟨B1, h1⟩ := hq rfl h.1.1 h.1.2
-    obtain ⟨B2, h2⟩ := hp rfl h.2.1 h.2.2
+    obtain ⟨B2, h2⟩ := unwrap_sound (by
+      intro g hg
+      rw [List.mem_singleton.mp hg]
+      exact ⟨B1, fun f hf => by simp [feval_boolA, h1 f hf]⟩) (hp rfl h.2.1 h.2.2)
     refine ⟨max B1 B2, fun f hf => ?_⟩
     have e1 := h1 f (le_trans (le_max_left _ _) hf)
     have e2 := h2 f (le_trans (le_max_right _ _) hf)
@@ -2017,17 +2087,6 @@ theorem stripNN_bool {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : 
       simp only [fevalA] at hv
       exact Inox.Lowered.feval_and_bool _ hv
 
-/-- A conjunction of guards that eventually hold eventually holds. -/
-theorem andA_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : Env} :
-    ∀ gs : List Expr, (∀ g ∈ gs, ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env g = .Ok true) →
-      ∃ N, ∀ f, N ≤ f → feval_andA A G O P f env gs = .Ok (.BoolV true)
-  | [], _ => ⟨0, fun f _ => by simp [feval_andA]⟩
-  | g :: gs, h => by
-    obtain ⟨N1, h1⟩ := h g (by simp)
-    obtain ⟨N2, h2⟩ := andA_true gs fun g' hg => h g' (by simp [hg])
-    exact ⟨max N1 N2, fun f hf => by
-      rw [feval_andA]; simp [h1 f (by omega), h2 f (by omega)]⟩
-
 /-- The guard that `typedGuardsOk` accepts holds at values of the types of the parameters. -/
 theorem typedGuardsOk_true {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {CT : DCodes} {B : Int} {env' : Env} {τok : TypGuards}
@@ -2051,33 +2110,6 @@ theorem typedGuardsOk_true {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} 
     obtain ⟨N, hN⟩ := andA_true gs hg
     exact ⟨N, fun f hf => by simp [feval_boolA, fevalA, hN f hf]⟩
   · exact hg _ (.head _)
-
-/-- Where the guards `pg` eventually hold, `g` eventually has the value of `unwrapGuard pg g`. -/
-theorem unwrap_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : Env} {pg : List Expr}
-    (hpg : ∀ g ∈ pg, ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env g = .Ok true) (g : Expr) :
-    ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env g = feval_boolA A G O P f env (unwrapGuard pg g) := by
-  unfold unwrapGuard
-  split
-  · next c g' =>
-    split
-    · next hc =>
-      obtain rfl := exprEq_eq _ _ _ hc
-      have ht : ∃ N, ∀ f, N ≤ f → feval_boolA A G O P f env (andOfE pg) = .Ok true := by
-        match pg, hpg with
-        | [g1], hpg => exact hpg g1 (by simp)
-        | [], hpg =>
-          obtain ⟨N, hN⟩ := andA_true (A := A) (G := G) (O := O) (P := P) (env := env) [] hpg
-          exact ⟨N, fun f hf => by simp [andOfE, feval_boolA, fevalA, hN f hf]⟩
-        | g1 :: g2 :: gs, hpg =>
-          obtain ⟨N, hN⟩ := andA_true (A := A) (G := G) (O := O) (P := P) (env := env) _ hpg
-          exact ⟨N, fun f hf => by simp [andOfE, feval_boolA, fevalA, hN f hf]⟩
-      obtain ⟨N, hN⟩ := ht
-      exact ⟨N, fun f hf => by
-        conv => lhs; rw [feval_boolA, fevalA]
-        simp only [hN f hf, ↓reduceDIte]
-        rw [feval_boolA]⟩
-    · exact ⟨0, fun _ _ => rfl⟩
-  · exact ⟨0, fun _ _ => rfl⟩
 
 theorem stripAssumes_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} :
     ∀ (e : Expr) {w : Value}, fevalA A G O P f env e = .Ok w →
@@ -2158,6 +2190,97 @@ theorem vt_prim_bool {O : Oracle} {P : Program} {T : Id → Option (Id × List T
   · rfl
   · rcases Inox.Lowered.has_prop_any hh with h | ⟨g, h⟩ | ⟨g, n, h⟩ <;> cases h
 
+/-- What the graph answers of the calls of functions of the input that `gfuns` gives a free
+function, and of the applications of function values by the functions of `apps`, is their value in
+the semantics, where they have one. -/
+def SemCalls (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
+    (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
+  (∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → call O Ps true fuel f tps tenv vs = .Ok v →
+    Has S.kinds Cd k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v) ∧
+  ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B, codesAt CT g C j = some B → B w →
+    ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+      ∀ fuel r, apply O Ps true fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+        ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r'
+
+/-- Where the predicate `p` of a refinement, which `gfPredCheck` relates to `g'`, holds in the
+semantics, `g'` eventually holds. -/
+theorem gfPred_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
+    (hGFs : SemCalls G O Ps S C Cd CT) (hRH : RefsHeld O Ps S.held)
+    {Γ : Id → Option (Expr × LK)} {E env' : Env}
+    (hL : ∀ e t k (fl : Int) (w : Value), lowersCheck S 1000 Γ e t k = true →
+      feval noGraph O Ps fl E e = .Ok w → Has S.kinds Cd k w ∧ ∃ w', VK S.ctors C k w w' CT ∧
+        ∃ N : Int, ∀ f, N ≤ f → feval G O P f env' t = .Ok w')
+    {p g' : Expr} (h : gfPredCheck S Γ p g' = true) {f0 : Int} {w0 : Value}
+    (hf0 : eval O Ps true f0 E p = .Ok w0) (hw0 : value_holds O Ps w0 = true) :
+    ∃ N : Int, ∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' g' = .Ok true := by
+  unfold gfPredCheck at h
+  split at h
+  · next f tps as g tps' as' =>
+    split at h
+    · next g0 ks kr hgf =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨⟨⟨rfl, hkp⟩, hks⟩, hha⟩, hlow⟩ := h
+      rw [eval] at hf0
+      split at hf0
+      · next ws hws =>
+        have htup := hRH _ _ hha _ _ (show eval O Ps true f0 _ (.Tuple as) = .Ok (.TupleV ws) by
+          rw [eval, hws])
+        obtain ⟨hh, t', rt, N, hm⟩ := hL _ _ _ _ _ hlow htup
+        obtain ⟨ws', rfl, hvrs⟩ := vk_tuple_inv rt
+        have hws' : ws' = ws := vks_primLike_eq hks hh hvrs
+        subst hws'
+        obtain ⟨hkr, gg, hgg, hggv⟩ := hGFs.1 f _ ks kr hgf f0 tps _ ws' w0 hh hf0
+        have hpv := has_primLike hkp hkr
+        obtain rfl := holds_true (fun a b h => by subst h; simp [IsPrim] at hpv) hw0
+        refine ⟨max 1 N, fun f hf => ?_⟩
+        have es := eval_tuple_inv (hm f (by omega))
+        simp only [feval_boolA, fevalA, es]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
+        simp only [hggv]
+      · cases hf0
+      · cases hf0
+    · cases h
+  · next x as g tps' f' as' =>
+    split at h
+    · next ks kr hg =>
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨⟨⟨hkp, hha⟩, hlf⟩, hlow⟩ := h
+      rw [eval] at hf0
+      split at hf0
+      · next w hw =>
+        split at hf0
+        · next ws hws =>
+          have hwf := hRH E (.Variable x) (by simp [heldE]) f0 w hw
+          obtain ⟨hk, w', hr, N1, h1⟩ := hL _ _ _ _ _ hlf hwf
+          have htup := hRH _ _ hha _ _ (show eval O Ps true f0 _ (.Tuple as) = .Ok (.TupleV ws) by
+            rw [eval, hws])
+          obtain ⟨hh, t', rt, N2, h2⟩ := hL _ _ _ _ _ hlow htup
+          cases hk with
+          | code hcd =>
+          obtain ⟨ps, b, e0, rfl⟩ : ∃ ps b e0, w = .ClosureV ps b e0 := by
+            cases w with
+            | ClosureV ps b e0 => exact ⟨_, _, _, rfl⟩
+            | _ => simp [apply] at hf0
+          obtain ⟨j, _, rfl, hc, hb⟩ := vk_code_clo hr
+          obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+          obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
+            hGFs.2 g ks kr hg _ hcd j _ hc hb ws vs' hh hvrs f0 w0 hf0
+          have hpv := has_primLike hkp hkr
+          obtain rfl := vk_primLike_eq hkp hpv rr
+          obtain rfl := holds_true (fun a b h => by subst h; simp [IsPrim] at hpv) hw0
+          refine ⟨max 1 (max N1 N2), fun f hf => ?_⟩
+          have es := eval_tuple_inv (h2 f (by omega))
+          simp only [feval_boolA, fevalA, feval_listA, h1 f (by omega), es]
+          rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
+          simp only [hggv]
+        · cases hf0
+        · cases hf0
+      · cases hf0
+      · cases hf0
+    · cases h
+  · cases h
+
 theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
@@ -2202,9 +2325,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data s) v ∧ has_closure v = false)
     (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps S.held)
-    (hGFs : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) → call O Ps true fuel f tps tenv vs = .Ok v →
-      Has S.kinds Cd k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hGFs : SemCalls G O Ps S C Cd CT)
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
@@ -2573,38 +2694,14 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               obtain rfl := holds_true (fun a b h => by (subst h; rcases Inox.Lowered.has_prop_any hh with h | ⟨g, h⟩ | ⟨g, n, h⟩ <;> cases h)) hw0
               rw [vr_bool rv] at hm
               exact ⟨max f0 B', fun f hf => by simp [feval_boolA, hm f (by omega)]⟩
-            · -- a call that `gfuns` answers: its value in the semantics is that of the graph
-              unfold gfPredCheck at hc
-              split at hc
-              · next f tps as g tps' as' =>
-                split at hc
-                · next g0 ks kr hgf =>
-                  simp only [Bool.and_eq_true, beq_iff_eq] at hc
-                  obtain ⟨⟨⟨⟨rfl, hkp⟩, hks⟩, hha⟩, hlow⟩ := hc
-                  rw [eval] at hf0
-                  split at hf0
-                  · next ws hws =>
-                    have htup := hRH _ _ hha _ _ (show eval O Ps true f0 _ (.Tuple as) = .Ok (.TupleV ws) by
-                      rw [eval, hws])
-                    obtain ⟨hh, t', rt, B', -, hm⟩ :=
-                      lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hS0 f0.toNat
-                        ((lowers_sound _ 1000).1 _ _ _ _ hlow) B _ env' hEy f0
-                        (Int.self_le_toNat f0) _ (by simpa [env_bind] using htup)
-                    obtain ⟨ws', rfl, hvrs⟩ := vk_tuple_inv rt
-                    have hws' : ws' = ws := vks_primLike_eq hks hh hvrs
-                    subst hws'
-                    obtain ⟨hkr, gg, hgg, hggv⟩ := hGFs f _ ks kr hgf f0 tps _ ws' w0 hh hf0
-                    have hpv := has_primLike hkp hkr
-                    obtain rfl := holds_true (fun a b h => by subst h; simp [IsPrim] at hpv) hw0
-                    refine ⟨max 1 (max f0 B'), fun f hf => ?_⟩
-                    have es := eval_tuple_inv (hm f (by omega))
-                    simp only [feval_boolA, fevalA, es]
-                    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
-                    simp only [hggv]
-                  · cases hf0
-                  · cases hf0
-                · cases hc
-              · cases hc
+            · -- a call that the graph answers by its value in the semantics
+              exact gfPred_sound hGFs hRH (fun e t kd fl w hct hev => by
+                obtain ⟨hh, v', rv, B', -, hm⟩ :=
+                  lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hS0 fl.toNat
+                    ((lowers_sound _ 1000).1 _ _ _ _ hct) B _ env' hEy fl
+                    (Int.self_le_toNat fl) _ hev
+                exact ⟨hh, v', rv, max fl B', fun f hf => hm f hf⟩) hc
+                (by simpa [env_bind] using hf0) hw0
           have hall := chainAll_true hpart [] _ hch
             (fun a ha => (List.of_mem_zip ha).1) (by simp)
           have hsnd : (rs.zip (chainGuards rs τ)).map Prod.snd = chainGuards rs τ :=
