@@ -93,10 +93,16 @@ theorem strippedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
 theorem lowerOkW_inBs (M : List (Id × List Ty × Id)) :
     lowerOkW R r (L.withInBs bs) M = lowerOkW R r L M := rfl
 
+theorem guardOk_inBs : guardOk R r (L.withInBs bs) = guardOk R r L := by
+  funext q
+  unfold guardOk
+  simp only [typGuards_inBs]
+  rfl
+
 theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by
   funext q
   unfold plowOk
-  simp only [falseQ_inBs, typGuards_inBs]
+  simp only [falseQ_inBs, typGuards_inBs, guardOk_inBs]
   rfl
 
 theorem branchesOk_inBs (F A M Q p σ) (cs : List Constructor) :

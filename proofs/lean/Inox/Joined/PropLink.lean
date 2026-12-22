@@ -142,15 +142,6 @@ def evalShape : Bool → Expr → Bool
   | _, .Implies _ _ => false
   | _, _ => true
 
-/-- Expressions of the query whose type is that of the Booleans (`boolQ_tyE`). -/
-def boolQ : Expr → Bool
-  | .BooleanLiteral _ | .And _ | .Or _ | .Not _ | .Implies _ _ | .Equals _ _ | .LessThan _ _
-  | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .ElementOfSet _ _
-  | .SubsetOf _ _ => true
-  | .IfExpr _ a _ => boolQ a
-  | .Assume _ b => boolQ b
-  | _ => false
-
 /-- Whether the proposition `e`, under an assumption, a binding or a conditional, or an
 equivalence, is lowered to `e'`, which holds where `e` holds (`pos`) or doesn't hold where `e`
 doesn't (`!pos`), given what `recP` and `recN` say of its parts (`plowP` and `plowN` with less
@@ -182,7 +173,7 @@ def wrapLow (H : Expr → Expr → Bool) (Gd : Expr → Bool) (recP recN : Expr 
         evalShape true c' && evalShape false c' && evalShape pos a' && evalShape pos b'
     | _ => false
   | .PropEquals a b => match e' with
-    | .Equals a' b' => boolQ a' && recP a a' && recN a a' && recP b b' && recN b b' &&
+    | .Equals a' b' => Inox.Bridge.boolQ a' && recP a a' && recN a a' && recP b b' && recN b b' &&
         evalShape true a' && evalShape false a' && evalShape true b' && evalShape false b'
     | _ => false
   | _ => false
@@ -1379,12 +1370,12 @@ theorem feval_eq_bools (hO : O.Sound) {m : Int} {a b : Expr} {s t : Bool}
   cases s <;> cases t <;> simp
 
 /-- The expressions of `boolQ` are of the type of the Booleans. -/
-theorem boolQ_tyE {Γ : List (Id × Ty)} : ∀ {e : Expr}, boolQ e = true → tyE D Sq Γ e = .BooleanType
+theorem boolQ_tyE {Γ : List (Id × Ty)} : ∀ {e : Expr}, Inox.Bridge.boolQ e = true → tyE D Sq Γ e = .BooleanType
   | e, h => by
     cases e with
-    | IfExpr _ a _ => simp only [boolQ] at h; simp only [tyE]; exact boolQ_tyE h
-    | Assume _ b => simp only [boolQ] at h; simp only [tyE]; exact boolQ_tyE h
-    | _ => simp_all [boolQ, tyE]
+    | IfExpr _ a _ => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
+    | Assume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
+    | _ => simp_all [Inox.Bridge.boolQ, tyE]
 
 theorem ph_assume {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.BoolV true))
     (h : PH O G Pq D Sq Γq env' m b) (hs : evalShape true b = true) :

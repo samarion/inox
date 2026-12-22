@@ -36,10 +36,21 @@ def boolTyE : Ty → Bool
 theorem boolTyE_iff {T : Ty} : boolTyE T = true ↔ T = .BooleanType := by
   cases T <;> simp [boolTyE]
 
+/-- Expressions of the query that are of the type of the Booleans by their form
+(`Inox.Joined.boolQ_tyE`). -/
+def boolQ : Expr → Bool
+  | .BooleanLiteral _ | .And _ | .Or _ | .Not _ | .Implies _ _ | .Equals _ _ | .LessThan _ _
+  | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .ElementOfSet _ _
+  | .SubsetOf _ _ => true
+  | .IfExpr _ a _ => boolQ a
+  | .Assume _ b => boolQ b
+  | _ => false
+
 /-- Whether `e` has an equality of function values where `QH` reads it: under negations,
-connectives, assumptions, conditionals (in their conditions too) and equalities of Booleans. -/
+connectives, assumptions, conditionals (in their conditions too) and equalities of expressions
+that are Booleans by their form (`boolQ`). -/
 def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Equals a b => arrowTyB (tyE D S Γ a) || hasFnEq D S Γ a || hasFnEq D S Γ b
+  | .Equals a b => arrowTyB (tyE D S Γ a) || boolQ a && (hasFnEq D S Γ a || hasFnEq D S Γ b)
   | .Not a => hasFnEq D S Γ a
   | .Implies a b => hasFnEq D S Γ a || hasFnEq D S Γ b
   | .Assume _ b => hasFnEq D S Γ b
