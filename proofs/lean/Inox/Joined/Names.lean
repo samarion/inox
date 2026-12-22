@@ -37,9 +37,10 @@ structure Names where
   /-- the variables of the query that name the closures of lambdas, with the parameters and the
   bodies of the lambdas -/
   lams : List (Id × List Param × Expr) := []
-  /-- the functions of Logos that lambdas are lifted to (`inox.lam.i`, applied to the values
-  that the lambdas capture), with the parameters and the bodies of the lambdas -/
-  lfs : List (Id × List Param × Expr) := []
+  /-- the functions of Logos that calls on variables are matched with lambdas, as those that
+  lambdas are lifted to (`inox.lam.i`, applied to the parameters that the lambdas capture), with
+  the parameters and the bodies of the lambdas, and the variables of the call -/
+  lfs : List (Id × List Param × Expr × List Id) := []
 
 def Names.app (a b : Names) : Names :=
   ⟨a.vars ++ b.vars, a.funs ++ b.funs, a.ctors ++ b.ctors, a.fields ++ b.fields,
@@ -84,8 +85,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     match e, e' with
     | .Variable x, .Variable y => { vars := [(x, y)] }
     | .Lambda ps b, .Variable y => { lams := [(y, ps, b)] }
-    | .Lambda ps b, .FunctionInvocation c _ _ =>
-      if "inox.lam.".isPrefixOf c then { lfs := [(c, ps, b)] } else {}
+    | .Lambda ps b, .FunctionInvocation c _ es' =>
+      match es'.mapM fun | .Variable y => some y | _ => none with
+      | some ys => { lfs := [(c, ps, b, ys)] }
+      | none => {}
     | .Let x a b, e' =>
       match findVar x 1000 b e', e' with
       | some a', _ => (pairsI I n b e').app (pairsI I n a a')
