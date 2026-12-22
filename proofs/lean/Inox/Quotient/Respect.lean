@@ -663,6 +663,219 @@ theorem mapGetB_ev {k d d' : Value} (hd : equiv_value d d' = true) :
     · exact h.1.2
     · exact mapGetB_ev hd h.2
 
+omit hR in
+theorem bag_elems_ev : ∀ {xs ys : List BagEntry}, equiv_bag xs ys = true →
+    equiv_values (bag_elems xs) (bag_elems ys) = true
+  | [], [], _ => by simp [bag_elems]
+  | [], .BagEntry _ _ :: _, h => by simp at h
+  | .BagEntry _ _ :: _, [], h => by simp at h
+  | .BagEntry a n :: xs, .BagEntry c m :: ys, h => by
+    simp only [Equivalent.bag_cons, Bool.and_eq_true] at h
+    simp only [bag_elems, Equivalent.values_cons, Bool.and_eq_true]
+    exact ⟨h.1.2, bag_elems_ev h.2⟩
+
+theorem distinct_ev : ∀ {xs ys : List Value}, equiv_values xs ys = true →
+    List.Pairwise (fun a b => ∃ n, O.value_eq P n a b = .Ok false) xs →
+      List.Pairwise (fun a b => ∃ n, O.value_eq P n a b = .Ok false) ys
+  | [], [], _, _ => .nil
+  | [], _ :: _, h, _ => by simp at h
+  | _ :: _, [], h, _ => by simp at h
+  | x :: xs, y :: ys, h, hp => by
+    simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+    obtain ⟨h1, h2⟩ := List.pairwise_cons.1 hp
+    refine List.pairwise_cons.2 ⟨fun b hb => ?_, distinct_ev h.2 h2⟩
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hb
+    obtain ⟨a, ha, e⟩ := (values_at h.2).2 i b hi
+    obtain ⟨n, hn⟩ := h1 a (List.mem_of_getElem? ha)
+    exact ⟨n, by rw [← Equivalent.value_eq_eq hR h.1 e]; exact hn⟩
+
+/-- Equivalent values have the same shapes. -/
+theorem hasS_ev (hs : RespRep O P Rep) {F : Id → List Ty → Option (List Shape)} {S : Shape}
+    {v w : Value} (h : HasS O P F Rep S v) (hw : equiv_value v w = true) :
+    HasS O P F Rep S w := by
+  induction h generalizing w with
+  | @base k v hk =>
+    have := (Equivalent.eqv_iff _ _).1 hw
+    cases v <;> simp only [baseKind, reduceCtorEq] at hk <;>
+      (simp only [Equivalent.Inv] at this; subst this; exact .base hk)
+  | tuple hl _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    obtain ⟨h1, h2⟩ := values_at h
+    refine .tuple (h1.symm.trans hl) fun p hp => ?_
+    obtain ⟨i, a, b⟩ := mem_zip_iff.1 hp
+    obtain ⟨x, c, e⟩ := h2 i _ a
+    exact ih (x, p.2) (mem_zip_iff.2 ⟨i, c, b⟩) e
+  | set _ ih =>
+    obtain ⟨u, ws, rfl, -, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .set fun y hy => ?_
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
+    obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
+    exact ih x (List.mem_of_getElem? hx) e
+  | bag _ hd ih =>
+    obtain ⟨u, ws, rfl, -, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .bag (fun y n hy => ?_) (distinct_ev hR (bag_elems_ev h) hd)
+    obtain ⟨x, hx, e⟩ := bag_ev_mem h y n hy
+    exact ih x n hx e
+  | map _ _ _ ih1 ih2 ih3 =>
+    obtain ⟨k2, t2, ys, e, rfl, -, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .map (fun k v hm => ?_) (fun k v hm => ?_) (ih3 hd)
+    · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
+      exact ih1 k' v' m e1
+    · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
+      exact ih2 k' v' m e2
+  | adt h0 h1 h2 hl _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    obtain ⟨h3, h4⟩ := values_at h
+    refine .adt h0 h1 h2 (h3.symm.trans hl) fun p hp => ?_
+    obtain ⟨i, a, b⟩ := mem_zip_iff.1 hp
+    obtain ⟨x, c, e⟩ := h4 i _ a
+    exact ih (x, p.2) (mem_zip_iff.2 ⟨i, c, b⟩) e
+  | quot h0 h1 hx =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    match ws, h with
+    | [y], h =>
+      simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+      exact .quot h0 h1 (hs.rep h.1 hx)
+    | [], h => simp at h
+    | _ :: _ :: _, h => simp at h
+
+omit hR in
+theorem pos_ev (hs : RespRep O P Rep) {v w : Value} (h : Pos O P v)
+    (hw : equiv_value v w = true) : Pos O P w := by
+  induction h generalizing w with
+  | @base v k hk =>
+    have := (Equivalent.eqv_iff _ _).1 hw
+    cases v <;> simp only [baseKind, reduceCtorEq] at hk <;>
+      (simp only [Equivalent.Inv] at this; subst this; exact .base hk)
+  | tuple _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .tuple fun y hy => ?_
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
+    obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
+    exact ih x (List.mem_of_getElem? hx) e
+  | set _ ih =>
+    obtain ⟨u, ws, rfl, -, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .set fun y hy => ?_
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
+    obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
+    exact ih x (List.mem_of_getElem? hx) e
+  | bag _ hp ih =>
+    obtain ⟨u, ws, rfl, -, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .bag (fun y n hy => ?_) fun y n hy => ?_
+    · obtain ⟨x, hx, e⟩ := bag_ev_mem h y n hy
+      exact ih x n hx e
+    · obtain ⟨x, hx, e⟩ := bag_ev_mem h y n hy
+      exact hp x n hx
+  | map _ _ _ ih1 ih2 ih3 =>
+    obtain ⟨k2, t2, ys, e, rfl, -, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .map (fun k v hm => ?_) (fun k v hm => ?_) (ih3 hd)
+    · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
+      exact ih1 k' v' m e1
+    · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
+      exact ih2 k' v' m e2
+  | adt hv _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .adt (hs.valid h hv) fun y hy => ?_
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
+    obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
+    exact ih x (List.mem_of_getElem? hx) e
+  | quot h0 =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    exact .quot h0
+
+omit hR in
+/-- Values of the types that `Γ` gives to the variables that are paired with `y`. -/
+theorem r_paired {Γ : List (Id × ST)} {y : Id} {w : Value} : ∀ {ps : List IdPair} {S : ST},
+    (∀ x T, IdPair.IdPair x y ∈ ps → look Γ x = some T → R D O P Rep Te T w w) →
+      pairedT Γ y ps = some S → R D O P Rep Te S w w
+  | [], _, _, h => by simp [pairedT] at h
+  | .IdPair a b :: r, S, H, h => by
+    have ih : ∀ {S}, pairedT Γ y r = some S → R D O P Rep Te S w w :=
+      fun h => r_paired (fun x T m => H x T (List.mem_cons_of_mem _ m)) h
+    rw [pairedT] at h
+    split at h
+    · next e =>
+      subst e
+      split at h
+      · next e1 e2 => cases h; exact .both (H a _ (.head _) e1) (ih e2)
+      · next e1 _ => cases h; exact H a _ (.head _) e1
+      · exact ih h
+    · exact ih h
+
+/-- A value equivalent to one that is related to another is related to itself. -/
+theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep O P Rep) (hr : ∀ tys, Te tys tys)
+    (hS : D.Stable P) {T : ST} {a b w : Value} (h : R D O P Rep Te T a b)
+    (hw : equiv_value a w = true) : R D O P Rep Te T w w := by
+  have fields : ∀ {Ts : List ST} {xs ys ws : List Value}, equiv_values xs ws = true →
+      ys.length = Ts.length → (∀ (i : Nat) T a b, Ts[i]? = some T → xs[i]? = some a →
+        ys[i]? = some b → ∀ {w}, equiv_value a w = true → R D O P Rep Te T w w) →
+      ∀ (i : Nat) T a b, Ts[i]? = some T → ws[i]? = some a → ws[i]? = some b →
+        R D O P Rep Te T a b := by
+    intro Ts xs ys ws hw hy ih i T a b e1 e2 e3
+    rw [e2] at e3; cases e3
+    obtain ⟨x, hx, e⟩ := (values_at hw).2 i a e2
+    have hi := (List.getElem?_eq_some_iff.1 e1).1
+    exact ih i T x _ e1 hx (List.getElem?_eq_getElem (by omega)) e
+  have env : ∀ {Γ : List (Id × ST)} {vs vs' us : List Binding} {ps : List IdPair},
+      vs.map Canon.key = vs'.map Canon.key → equiv_captures ps vs us = true →
+      (∀ x T v w, look Γ x = some T → lookup_var vs x = .Ok v → lookup_var vs' x = .Ok w →
+        ∀ {u}, equiv_value v u = true → R D O P Rep Te T u u) →
+      EnvR D O P Rep Te (pairedΓ Γ ps ps) us us := by
+    intro Γ vs vs' us ps hk hc ih
+    refine ⟨CapR.refl (D := D) (O := O) (P := P) (Rep := Rep) (Te := Te) |>.binds,
+      fun y S u u' hy hu hu' => ?_⟩
+    rw [hu] at hu'; cases hu'
+    refine r_paired (fun x T hm hx => ?_) (look_pairedΓ hy)
+    have h := (Equivalent.captures_iff _ _ _).1 hc x y hm
+    rw [Equivalent.lookup_eq, hu] at h
+    cases hv : lookup_var vs x with
+    | Ok v =>
+      rw [hv] at h
+      obtain ⟨v', hv'⟩ := (bindR_of hk).lookup hv
+      exact ih x T v v' hx hv hv' h
+    | _ => rw [hv] at h; simp [Equivalent.lk] at h
+  induction h generalizing w with
+  | sh h => exact .sh (alike_refl hO hL ⟨hasS_ev hR hs h.1.1 hw, pos_ev hs h.1.2 hw⟩)
+  | tup h1 h2 _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    have hl := (values_at h).1.symm.trans h1
+    exact .tup hl hl (fields h h2 fun i T a b e1 e2 e3 => @ih i T a b e1 e2 e3)
+  | adt h0 h1 h2 h3 h4 _ v1 _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    have hl := (values_at h).1.symm.trans h3
+    exact .adt h0 h1 h2 hl hl (fields h h4 fun i T a b e1 e2 e3 => @ih i T a b e1 e2 e3)
+      (hs.valid h v1) (hs.valid h v1)
+  | raw h0 h1 h2 h3 h4 _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    have hl := (values_at h).1.symm.trans h3
+    exact .raw h0 h1 h2 hl hl (fields h h4 fun i T a b e1 e2 e3 => @ih i T a b e1 e2 e3)
+  | map l r h1 _ _ _ _ _ ih3 _ ih5 ih6 =>
+    obtain ⟨k2, t2, ys, e, rfl, -, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
+    have g : ∀ k v, MapEntry.MapEntry k v ∈ ys → Good O P D.F Rep _ k ∧ R D O P Rep Te _ v v :=
+      fun k v m => by
+        obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v m
+        have := h1 k' v' m
+        exact ⟨⟨hasS_ev hR hs this.1 e1, pos_ev hs this.2 e1⟩, ih3 k' v' m e2⟩
+    exact .map id id (fun k v m => (g k v m).1) (fun k v m => (g k v m).1)
+      (fun k v m => (g k v m).2) (fun k v m => (g k v m).2) (ih5 hd)
+      fun k hk => ih6 k hk (mapGetB_ev hR hd h)
+  | @clo ps b tys tys' vs vs' Ts U Γ τ hl hj _ hk _ _ _ _ ih =>
+    obtain ⟨qs, c, tys2, us, pairs, rfl, hp, hc⟩ := (Equivalent.eqv_iff _ _).1 hw
+    obtain ⟨p1, p2, e1, e2, rfl⟩ := join_iff.1 hp
+    have hq : ps.length = qs.length := Equivalent.pair_params_length e1
+    exact r_clo (hl.trans hq)
+      (j_pair hO.toSoundRest hS hj e2 (CtxP.binds hq hl ((ctxP_paired Γ _).mono fun q m =>
+        List.mem_append_right _ m)))
+      (hr _) .refl (env hk hc fun x T v w a b c => @ih x T v w a b c)
+  | @prop e tys tys' vs vs' Γ τ hj _ hk _ _ _ _ ih =>
+    obtain ⟨c, tys2, us, pairs, rfl, hp, hc⟩ := (Equivalent.eqv_iff _ _).1 hw
+    exact r_prop (j_pair hO.toSoundRest hS hj hp (ctxP_paired Γ _))
+      (hr _) .refl (env hk hc fun x T v w a b c => @ih x T v w a b c)
+  | rep h =>
+    obtain ⟨c, hc⟩ := hs.sort h.1
+    exact .rep ⟨hs.rep hw h.1, hs.rep hw h.1, hL.refl c _ _ _ hc (hs.rep hw h.1)⟩
+  | both _ _ iha ihb => exact .both (iha hw) (ihb hw)
+
 end
 end
 
