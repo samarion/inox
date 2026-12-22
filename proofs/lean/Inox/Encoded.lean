@@ -4355,7 +4355,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               ihb env env' hT hΓ fuel hfn (.BagV (O.resolve (env_types env) base) acc)
                 (by simp only [fevalA, hacc])
             cases hR1 with
-            | bag _ _ _ c args hcan henc hc ht =>
+            | bag _ _ _ c args hcan henc hc ht hto =>
             obtain ⟨ve', n2, bd2, hR2, e2⟩ :=
               ihe env (env_bind env' b (.ADTV N.wrap [encTy N (T0 i)] [.ADTV c [encTy N (T0 i)] args])) (by rw [bind_tys]; exact hT)
                 (bind_none hΓ) fuel hfn ve he
@@ -4375,7 +4375,11 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
                 else .ADTV N.leaf [encTy N (T0 i)] []]],
               max (max (max n1 n2) n3) (d + 1), fun hu => by bnd hu,
               .bag i _ _ N.node _ (canon_set (hB.keyS i) hcan hk n)
-                (enc_set (hB.keyS i) (hB.key i) hcan henc hr n _ _ _ _) (Or.inl rfl) ht,
+                (enc_set (hB.keyS i) (hB.key i) hcan henc hr n _ _ _ _) (Or.inl rfl) ht
+                (.node 0 (.node 1 hto (.elem ve' _ (mult_nonneg hcan ve)))
+                  (by split
+                      · exact .elem ve' n (by omega)
+                      · exact .leaf)),
               fun f hf => ?_⟩
             have hTf := lit_types hB.toBaseCore hT hi hA
             simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega)]

@@ -216,6 +216,94 @@ macro "ihl" a:term:max h:term:max : term => `(IHL $a (by simp at hs; omega) _ $h
 /-- The kind of a scalar type. -/
 macro "sck" h:term:max : term => `(scalar_kind _ $h)
 
+theorem pairs_mem {P : Program} {gt : List Instance} {sub ctx : List Param} {k v : Ty} {a b : Expr} :
+    ∀ {es : List ExprPair}, type_of_pairs P gt sub ctx k v es = true → ExprPair.ExprPair a b ∈ es →
+      is_type k (type_of P gt sub ctx a) = true ∧ is_type v (type_of P gt sub ctx b) = true
+  | [], _, hm => by simp at hm
+  | .ExprPair c d :: es, h, hm => by
+    simp only [type_of_pairs, Bool.and_eq_true] at h
+    simp only [List.mem_cons, ExprPair.ExprPair.injEq] at hm
+    rcases hm with ⟨rfl, rfl⟩ | hm
+    · exact h.1
+    · exact pairs_mem h.2 hm
+
+theorem anyPairs_mem {p : Expr → Bool} {q : Ty → Bool} {a b : Expr} :
+    ∀ {es : List ExprPair}, anyPairs p q es = false → ExprPair.ExprPair a b ∈ es →
+      anyE p q a = false ∧ anyE p q b = false
+  | [], _, hm => by simp at hm
+  | .ExprPair c d :: es, h, hm => by
+    simp only [anyPairs, Bool.or_eq_false_iff] at h
+    simp only [List.mem_cons, ExprPair.ExprPair.injEq] at hm
+    rcases hm with ⟨rfl, rfl⟩ | hm
+    · exact ⟨h.1.1, h.1.2⟩
+    · exact anyPairs_mem h.2 hm
+
+theorem sizeOf_pair_mem {a b : Expr} : ∀ {es : List ExprPair}, ExprPair.ExprPair a b ∈ es →
+    sizeOf a < sizeOf es ∧ sizeOf b < sizeOf es
+  | [], hm => by simp at hm
+  | .ExprPair c d :: es, hm => by
+    simp only [List.mem_cons, ExprPair.ExprPair.injEq] at hm
+    rcases hm with ⟨rfl, rfl⟩ | hm
+    · simp; omega
+    · have := sizeOf_pair_mem hm; simp; omega
+
+theorem fv_snocs_mono {N : Names} {K : EncCfg} {A : Ty} {z : Id} :
+    ∀ (l : List ExprPair) (acc : Expr), occurs_free z acc = true → occurs_free z (snocs N K A acc l) = true
+  | [], _, h => h
+  | .ExprPair e' m' :: l, acc, h => fv_snocs_mono l _ (by simp [snocStep, occurs_free, h])
+
+/-- Bags of several elements: `snocs` adds the encodings of the elements `qs` to an encoding `acc`
+of the bag of the elements `pre`. -/
+theorem snocs_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param} {i : Nat} {T : Ty}
+    {k : Kind} {base : Ty} (hT : Te i T) (hA0 : Refines (encTy N T) (encTy N (K.elemTy base)))
+    (hk : BagKind S i k) : ∀ (qs pre : List ExprPair) (acc : Expr) (Γ : Id → Option Kind),
+    Encodes N S Te true Γ (.FiniteBag pre base) acc (.bag i) false →
+    (∀ e m, ExprPair.ExprPair e m ∈ qs →
+      (∀ Γ', Agree K Γ' ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) →
+        Encodes N S Te true Γ' e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) k false) ∧
+      (∀ Γ', Agree K Γ' ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) →
+        Encodes N S Te true Γ' m (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) .int false)) →
+    Agree K Γ ctx (snocs N K (encTy N (K.elemTy base)) acc
+      (encPairs N K (.Program fs cs ss is' eqv ft) gt sub ctx qs)) →
+    Encodes N S Te true Γ (.FiniteBag (pre ++ qs) base) (snocs N K (encTy N (K.elemTy base)) acc
+      (encPairs N K (.Program fs cs ss is' eqv ft) gt sub ctx qs)) (.bag i) false
+  | [], pre, acc, Γ, h, _, _ => by simpa [encPairs, snocs] using h
+  | .ExprPair e m :: qs, pre, acc, Γ, h, hel, hA => by
+    obtain ⟨he, hm⟩ := hel e m List.mem_cons_self
+    have hel' := fun e2 m2 (h2 : ExprPair.ExprPair e2 m2 ∈ qs) => hel e2 m2 (List.mem_cons_of_mem _ h2)
+    simp only [encPairs, snocs] at hA ⊢
+    have step : ∀ Γ, Agree K Γ ctx (snocStep N K (encTy N (K.elemTy base)) acc
+        (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) →
+        Encodes N S Te true Γ (.FiniteBag pre base) acc (.bag i) false →
+        Encodes N S Te true Γ (.FiniteBag (pre ++ [.ExprPair e m]) base)
+          (snocStep N K (encTy N (K.elemTy base)) acc
+            (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) (.bag i) false := by
+      clear hel hel' hA h
+      intro Γ hsA h
+      generalize enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e = e' at he hsA ⊢
+      generalize enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m = m' at hm hsA ⊢
+      obtain ⟨b, hb⟩ : ∃ b, K.fresh (.Tuple [e', m']) = b := ⟨_, rfl⟩
+      obtain ⟨x, hx⟩ : ∃ x, K.fresh (.Tuple [.Variable b, m']) = x := ⟨_, rfl⟩
+      obtain ⟨y, hy⟩ : ∃ y, K.fresh (.Tuple [.Variable b, .Variable x]) = y := ⟨_, rfl⟩
+      have fb := hF.fresh _ _ hb
+      have fx := hF.fresh _ _ hx
+      have fy := hF.fresh _ _ hy
+      simp only [occurs_free, occurs_free_exprs, Bool.or_eq_false_iff, decide_eq_false_iff_not,
+        and_true] at fb fx fy
+      simp only [snocStep, hb, hx, hy] at hsA ⊢
+      have he2 := he (fun z => if z = b then none else Γ z) (fun z t hz ht => by
+        have hne : z ≠ b := fun h => by rw [h] at hz; simp_all
+        simp only [hne, ↓reduceIte]
+        exact hsA z t (by simp [occurs_free, hz, hne]) ht)
+      have hm2 := hm (fun z => if z = x then none else if z = b then none else Γ z) (fun z t hz ht => by
+        have hne : z ≠ b := fun h => by rw [h] at hz; simp_all
+        have hnx : z ≠ x := fun h => by rw [h] at hz; simp_all
+        simp only [hne, hnx, ↓reduceIte]
+        exact hsA z t (by simp [occurs_free, hz, hne, hnx]) ht)
+      exact .snoc i hT hA0 hk b x y fx.1 fy.1 fy.2 h he2 hm2
+    have s1 := step Γ (hA.of fun z hz => fv_snocs_mono _ _ hz) h
+    have := snocs_encodes hF hT hA0 hk qs (pre ++ [.ExprPair e m]) _ Γ s1 hel' hA
+    simpa using this
 set_option maxHeartbeats 4000000 in
 theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     sizeOf e < n → ∀ (ctx : List Param) (T : Ty) (Γ : Id → Option Kind),
@@ -1191,48 +1279,71 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     obtain ⟨hTe, hRe⟩ := hF.bagLit base
     have hkb := hF.bagKind (erase (subst_type sub base))
     rw [erase_erase] at hkb
-    match es with
-    | _ :: _ :: _ => simp [anyE, gapE] at hg
-    | [] =>
-      simp [type_of, type_of_pairs] at hT; subst hT
-      simp only [enc, kindOf, erase_erase]
-      exact .empty _ hTe hRe .refl
-    | [.ExprPair e m] =>
-      simp only [type_of, type_of_pairs, Bool.and_true, Bool.and_eq_true] at hT
-      split at hT
-      · rename_i h
-        cases hT
-        have he := is_type_inv h.1
-        have hm := is_type_inv h.2
-        have hge : anyE gapE (nbq N) e = false ∧ anyE gapE (nbq N) m = false := by
-          simp only [anyE, gapE, anyPairs, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg]
-        have hse : sizeOf e < n ∧ sizeOf m < n := by simp at hs; omega
-        simp only [kindOf, erase_erase]
+    simp only [type_of] at hT
+    split at hT
+    · rename_i hps
+      cases hT
+      simp only [kindOf, erase_erase]
+      have hgs : anyPairs gapE (nbq N) es = false := by
+        simp only [anyE, Bool.or_eq_false_iff] at hg; exact hg.2.1
+      have elems : ∀ e m, ExprPair.ExprPair e m ∈ es →
+          (∀ Γ', Agree K Γ' ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) →
+            Encodes N S Te true Γ' e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) (kindOf K (erase (subst_type sub base))) false) ∧
+          (∀ Γ', Agree K Γ' ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) →
+            Encodes N S Te true Γ' m (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) .int false) := by
+        intro e m hem
+        have ht := pairs_mem hps hem
+        have hga := anyPairs_mem hgs hem
+        have hsz := sizeOf_pair_mem hem
+        have hsn : sizeOf es < n := by simp at hs; omega
+        exact ⟨fun Γ' hA' => IH e (by omega) _ _ _ (is_type_inv ht.1) hga.1 hA',
+          fun Γ' hA' => IH m (by omega) _ _ _ (is_type_inv ht.2) hga.2 hA'⟩
+      have single : ∀ e m Γ', ExprPair.ExprPair e m ∈ es →
+          Agree K Γ' ctx (encSingle N K (encTy N (K.elemTy base)) m (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
+            (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) →
+          Encodes N S Te true Γ' (.FiniteBag [.ExprPair e m] base)
+            (encSingle N K (encTy N (K.elemTy base)) m (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
+              (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) (.bag (K.bag (erase (subst_type sub base)))) false := by
+        intro e m Γ' hem hA'
+        obtain ⟨ee, em⟩ := elems e m hem
         by_cases hlit : ∃ k, m = .IntegerLiteral k
         · obtain ⟨k, rfl⟩ := hlit
           by_cases hk : 0 < k
-          · simp only [enc, hk, ↓reduceIte] at hA ⊢
-            have ee := IH e hse.1 _ _ _ he hge.1 (hA.of fun x hx => by
-              simp [occurs_free, occurs_free_exprs, hx])
-            exact .single _ hTe hRe .refl k hk hkb ee
-          · simp only [enc, hk, ↓reduceIte] at hA ⊢
-            have ee := IH e hse.1 _ _ _ he hge.1 (hA.of fun x hx => by simp [occurs_free, hx])
-            exact .singleLet _ hTe hRe .refl hkb ee _ (.int k) (.int k)
-        · have heq : enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.FiniteBag [.ExprPair e m] base) =
+          · simp only [encSingle, hk, ↓reduceIte] at hA' ⊢
+            exact .single _ hTe hRe .refl k hk hkb (ee Γ' (hA'.of fun x hx => by
+              simp [occurs_free, occurs_free_exprs, hx]))
+          · simp only [encSingle, hk, ↓reduceIte] at hA' ⊢
+            exact .singleLet _ hTe hRe .refl hkb (ee Γ' (hA'.of fun x hx => by simp [occurs_free, hx]))
+              _ (.int k) (.int k)
+        · have heq : encSingle N K (encTy N (K.elemTy base)) m (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
+              (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) =
               .Let (K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
                 (singleTree N (encTy N (K.elemTy base))
                   (.Variable (K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m))) (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) := by
-            cases m <;> first | (exfalso; exact hlit ⟨_, rfl⟩) | simp only [enc]
-          rw [heq] at hA ⊢
-          generalize hxd : K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) = x at hA ⊢
+            cases m <;> first | (exfalso; exact hlit ⟨_, rfl⟩) | rfl
+          rw [heq] at hA' ⊢
+          generalize hxd : K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) = x at hA' ⊢
           have hfr := hF.fresh x (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) hxd
-          have ee := IH e hse.1 _ _ _ he hge.1 (hA.of fun x hx => by simp [occurs_free, hx])
-          have em := IH m hse.2 _ _ (fun y => if y = x then none else Γ y) hm hge.2 (fun y t hy ht => by
+          have ee' := ee Γ' (hA'.of fun x hx => by simp [occurs_free, hx])
+          have em' := em (fun y => if y = x then none else Γ' y) (fun y t hy ht => by
               have hne : y ≠ x := fun h => by rw [h] at hy; simp_all
               simp only [hne, ↓reduceIte]
-              exact hA y t (by simp [occurs_free, singleTree, occurs_free_exprs, hy, hne]) ht)
-          exact .singleLet _ hTe hRe .refl hkb ee x em em
-      · cases hT
+              exact hA' y t (by simp [occurs_free, singleTree, occurs_free_exprs, hy, hne]) ht)
+          exact .singleLet _ hTe hRe .refl hkb ee' x em' em'
+      match es, elems, single, hA with
+      | [], _, _, _ =>
+        simp only [enc]
+        exact .empty _ hTe hRe .refl
+      | [.ExprPair e m], _, single, hA =>
+        simp only [enc] at hA ⊢
+        exact single e m Γ (by simp) hA
+      | .ExprPair e m :: q :: qs, elems, single, hA =>
+        simp only [enc] at hA ⊢
+        have s0 := single e m Γ (by simp) (hA.of fun z hz => fv_snocs_mono _ _ hz)
+        have := snocs_encodes hF hTe .refl hkb (q :: qs) [.ExprPair e m] _ Γ s0
+          (fun e2 m2 h2 => elems e2 m2 (List.mem_cons_of_mem _ h2)) hA
+        simpa using this
+    · cases hT
 
 /-- What the encoder makes of an expression that type checks, without the gaps of `gapFree`, is an
 encoding of it at the kind of its type, with `cl = true`, where the kinds of the variables free in

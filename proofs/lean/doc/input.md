@@ -316,6 +316,9 @@ that what `enc` makes of an expression of the type `T` relates to it by `Encodes
 of one element has a multiplicity that isn't a positive literal, `enc` binds the element to a
 variable before it tests the multiplicity, so that an element that fails makes the encoding fail
 too.
+A bag of several elements adds each element after the first by binding the bag so far, the
+element and its multiplicity to variables and setting the multiplicity of the element in the tree
+(`snocs`, `Encodes.snoc`).
 
 **What it assumes.**
 
@@ -327,7 +330,7 @@ too.
   `Sig.totalFns`).
 
 **What it doesn't cover** (`gapFree`): quantifiers and the other propositions, whose subterms
-`type_of` doesn't type, set and map literals with elements, bag literals with several elements,
+`type_of` doesn't type, set and map literals with elements,
 merges of maps and assumptions of propositions, which have no encoding with `cl = true`, and types
 that mention the datatype of the encoder.
 

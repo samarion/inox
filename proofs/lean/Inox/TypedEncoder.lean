@@ -201,8 +201,7 @@ end
 def gapE : Expr → Bool
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _
-  | .MapMerge _ _ _ | .FiniteSet (_ :: _) _ | .FiniteMap (_ :: _) _ _ _
-  | .FiniteBag (_ :: _ :: _) _ => true
+  | .MapMerge _ _ _ | .FiniteSet (_ :: _) _ | .FiniteMap (_ :: _) _ _ _ => true
   | _ => false
 
 /-- The expression has none of the constructs that `enc_encodes` doesn't cover, and its types
@@ -219,6 +218,36 @@ def singleTree (N : Names) (A : Ty) (e' m' : Expr) : Expr :=
     (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
       .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) (.ADT N.elem [A] [e', m'])
         (.ADT N.leaf [A] [])])]
+
+/-- The encoding of a bag of one element, of the encoding `e'` and the multiplicity `m`, encoded
+as `m'`: a positive literal gives the element directly, any other multiplicity binds the element
+to a variable before it tests the multiplicity. -/
+def encSingle (N : Names) (K : EncCfg) (A : Ty) (m e' m' : Expr) : Expr :=
+  match m with
+  | .IntegerLiteral n =>
+    if 0 < n then
+      .ADT N.wrap [A] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A] [])
+        (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [], .ADT N.elem [A] [e', .IntegerLiteral n]])]
+    else
+      .Let (K.fresh (.IntegerLiteral n)) e' (singleTree N A (.Variable (K.fresh (.IntegerLiteral n)))
+        (.IntegerLiteral n))
+  | _ => .Let (K.fresh m') e' (singleTree N A (.Variable (K.fresh m')) m')
+
+/-- The encoding of a bag `acc` with one more element, of the encoding `e'` and the encoded
+multiplicity `m'`, which set the multiplicity of the element in the tree of `acc` (`setTree`). -/
+def snocStep (N : Names) (K : EncCfg) (A : Ty) (acc e' m' : Expr) : Expr :=
+  .Let (K.fresh (.Tuple [e', m'])) acc
+    (.Let (K.fresh (.Tuple [.Variable (K.fresh (.Tuple [e', m'])), m'])) e'
+      (.Let (K.fresh (.Tuple [.Variable (K.fresh (.Tuple [e', m'])),
+          .Variable (K.fresh (.Tuple [.Variable (K.fresh (.Tuple [e', m'])), m']))])) m'
+        (setTree N A (K.fresh (.Tuple [e', m'])) (K.fresh (.Tuple [.Variable (K.fresh (.Tuple [e', m'])), m']))
+          (K.fresh (.Tuple [.Variable (K.fresh (.Tuple [e', m'])),
+            .Variable (K.fresh (.Tuple [.Variable (K.fresh (.Tuple [e', m'])), m']))])))))
+
+/-- `snocStep` for each of the encoded elements in turn. -/
+def snocs (N : Names) (K : EncCfg) (A : Ty) : Expr → List ExprPair → Expr
+  | acc, [] => acc
+  | acc, .ExprPair e' m' :: qs => snocs N K A (snocStep N K A acc e' m') qs
 
 section Enc
 variable (N : Names) (K : EncCfg) (P : Program) (gt : List Instance) (sub : List Param)
@@ -238,20 +267,11 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
   | .Lambda ps b => .Lambda (encParams N ps) (enc (append_params (zip_params (param_ids ps)
       (erase_all (subst_types sub (param_types ps)))) ctx) b)
   | .FiniteBag [] base => .ADT N.wrap [encTy N (K.elemTy base)] [.ADT N.leaf [encTy N (K.elemTy base)] []]
-  | .FiniteBag [.ExprPair e (.IntegerLiteral n)] base =>
-    if 0 < n then
-      .ADT N.wrap [encTy N (K.elemTy base)] [.IfExpr (.BooleanLiteral false)
-        (.ADT N.leaf [encTy N (K.elemTy base)] [])
-        (.ADT N.node [encTy N (K.elemTy base)] [.IntegerLiteral 0, .ADT N.leaf [encTy N (K.elemTy base)] [],
-          .ADT N.elem [encTy N (K.elemTy base)] [enc ctx e, .IntegerLiteral n]])]
-    else
-      .Let (K.fresh (.IntegerLiteral n)) (enc ctx e)
-        (singleTree N (encTy N (K.elemTy base)) (.Variable (K.fresh (.IntegerLiteral n)))
-          (.IntegerLiteral n))
   | .FiniteBag [.ExprPair e m] base =>
-    .Let (K.fresh (enc ctx m)) (enc ctx e)
-      (singleTree N (encTy N (K.elemTy base)) (.Variable (K.fresh (enc ctx m))) (enc ctx m))
-  | .FiniteBag es base => .FiniteBag (encPairs ctx es) (encTy N base)
+    encSingle N K (encTy N (K.elemTy base)) m (enc ctx e) (enc ctx m)
+  | .FiniteBag (.ExprPair e m :: q :: qs) base =>
+    snocs N K (encTy N (K.elemTy base))
+      (encSingle N K (encTy N (K.elemTy base)) m (enc ctx e) (enc ctx m)) (encPairs ctx (q :: qs))
   | .BagAdd b e =>
     .ADT N.wrap [encTy N (bagElemTy K P gt sub ctx b)] [.ADT N.node [encTy N (bagElemTy K P gt sub ctx b)]
       [.IntegerLiteral 0, treeOf N (enc ctx b),
@@ -413,6 +433,37 @@ end
 section Fv
 variable (N : Names) (K : EncCfg) (P : Program) (gt : List Instance) (sub : List Param)
 
+theorem fv_encSingle {N : Names} {K : EncCfg} {A : Ty} {m e' m' : Expr} {x : Id}
+    (hA : occurs_free_type x A = false) (h : occurs_free x (encSingle N K A m e' m') = true) :
+    occurs_free x e' = true ∨ occurs_free x m' = true := by
+  unfold encSingle at h
+  split at h
+  · split at h <;> simp_all [occurs_free, occurs_free_exprs, occurs_free_types, singleTree]
+  · simp only [occurs_free, occurs_free_exprs, occurs_free_types, singleTree, hA,
+      Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
+      Bool.or_false, Bool.false_or] at h
+    grind
+
+theorem fv_snocStep {N : Names} {K : EncCfg} {A : Ty} {acc e' m' : Expr} {x : Id}
+    (hA : occurs_free_type x A = false) (h : occurs_free x (snocStep N K A acc e' m') = true) :
+    occurs_free x acc = true ∨ occurs_free x e' = true ∨ occurs_free x m' = true := by
+  simp only [snocStep, setTree, occurs_free, occurs_free_exprs, occurs_free_types, hA,
+    Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
+    Bool.or_false, Bool.false_or] at h
+  grind
+
+theorem fv_snocs {N : Names} {K : EncCfg} {A : Ty} {x : Id} (hA : occurs_free_type x A = false) :
+    ∀ (l : List ExprPair) (acc : Expr), occurs_free x (snocs N K A acc l) = true →
+      occurs_free x acc = true ∨ occurs_free_entries x l = true
+  | [], acc, h => .inl h
+  | .ExprPair e' m' :: l, acc, h => by
+    rcases fv_snocs hA l _ h with h | h
+    · rcases fv_snocStep hA h with h | h | h
+      · exact .inl h
+      · right; simp [occurs_free_entries, h]
+      · right; simp [occurs_free_entries, h]
+    · right; simp [occurs_free_entries, h]
+
 /-- The free variables of what the encoder makes of an expression are of the expression, where
 the types that the encoder gives the trees of bags have none (`hK`). -/
 macro "fv_tac" : tactic => `(tactic| (
@@ -449,14 +500,26 @@ theorem fv_enc (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) :
   | .FiniteBag [.ExprPair e m] base, ctx, x => by
     have he := fv_enc hK e ctx x
     have hm := fv_enc hK m ctx x
+    have hA : occurs_free_type x (encTy N (K.elemTy base)) = false := by rw [fvT_enc]; exact hK x base
     intro h
-    unfold enc at h
-    split at h <;> (try split at h) <;>
-      simp_all [occurs_free, occurs_free_exprs, occurs_free_entries, occurs_free_types, fvT_enc,
-        singleTree, enc] <;> grind
-  | .FiniteBag (a :: b :: es) base, ctx, x => by
-    have h := fv_encPairs hK (a :: b :: es) ctx x
-    fv_tac
+    simp only [enc] at h
+    rcases fv_encSingle hA h with h | h
+    · simp [occurs_free, occurs_free_entries, he h]
+    · simp [occurs_free, occurs_free_entries, hm h]
+  | .FiniteBag (.ExprPair e m :: q :: qs) base, ctx, x => by
+    have he := fv_enc hK e ctx x
+    have hm := fv_enc hK m ctx x
+    have hq := fv_encPairs hK (q :: qs) ctx x
+    have hA : occurs_free_type x (encTy N (K.elemTy base)) = false := by rw [fvT_enc]; exact hK x base
+    intro h
+    simp only [enc] at h
+    rcases fv_snocs hA _ _ h with h | h
+    · rcases fv_encSingle hA h with h | h
+      · simp [occurs_free, occurs_free_entries, he h]
+      · simp [occurs_free, occurs_free_entries, hm h]
+    · have := hq h
+      simp only [occurs_free, occurs_free_entries] at this ⊢
+      simp [this]
   | .BagAdd a0 a1, ctx, x => by
     have h0 := fv_enc hK a0 ctx x; have h1 := fv_enc hK a1 ctx x
     have h2 := fv_bagElemTy (P := P) (gt := gt) (sub := sub) hK ctx a0 x; have h3 := fv_bagElemTy (P := P) (gt := gt) (sub := sub) hK ctx a1 x
