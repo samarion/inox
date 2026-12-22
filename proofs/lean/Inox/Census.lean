@@ -555,9 +555,6 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
         | some (.FunctionType Ts U) =>
           [("param types", Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts)),
            ("extEq", !R.extEq || Ts.all intOrBool && intOrBool U),
-           ("captured fns", as.all (fun p => (L.ψ.lookup p.1).isNone) ||
-              fcOk (ibCtx (param_ids ps) Ts ++ L.laCtx R as) b ||
-              tcOkB R.funs R.ctors R.sorts (L.laCtx R as) ps b),
            ("body (lamBodyB)", Inox.Joined.lamBodyB R Γl ps Ts b U),
            ("ibTy", match Inox.Joined.ibTy (ibCtx (param_ids ps) Ts ++ Γl) b F with
               | some T => tyEq 100 T (baseTy U) | none => false),
