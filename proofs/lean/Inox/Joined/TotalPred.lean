@@ -2,7 +2,8 @@
 import Inox.Joined.AlwaysValued
 import Inox.Joined.HasTypeTcv
 import Inox.Joined.LamInstances
-import Inox.Joined.TotalCalls
+import Inox.Joined.BodyVal
+import Inox.Joined.CallArgs
 
 /-!
 # Expressions that call uninterpreted functions, under total functions
@@ -427,7 +428,7 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} {σ Γ : List (Id × Ty)} {e : E
     (fun _ _ _ hf => by simp at hf)
   exact ⟨v, hv, hT T h, tcE_erased' h⟩
 
-theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {bs : List Binding} :
+theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
     ∀ {ps : List Param} {vs : List Value} {env : Env}, (∃ bs, env = .Env [] bs) →
       TCVL O P (param_types ps) vs → (∀ T ∈ param_types ps, erase T = T) →
       (param_types ps).all (argTyOk (pCs P) (pSs P)) = true → ParamsTyped O P env vs ps
@@ -438,7 +439,7 @@ theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {bs
     cases h with
     | cons h hs =>
       obtain ⟨bs, rfl⟩ := he
-      refine ⟨?_, paramsTyped_of_tcv hO hTW (bs := bs) ⟨_, rfl⟩ hs (fun U hU => hr U (.tail _ hU)) ha.2⟩
+      refine ⟨?_, paramsTyped_of_tcv hO hTW ⟨_, rfl⟩ hs (fun U hU => hr U (.tail _ hU)) ha.2⟩
       have hv := ofTy_of_tcv (T := T) ((hr T (.head _)).symm ▸ h)
       obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
       exact hTW.detC _ _ (hTW.detC_of_det (det_has_type_arg hO hv ha.1))
@@ -482,7 +483,7 @@ theorem unint_tcv (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
   have ht := (hit.2.2 _ _ _ hmem [] ps' b hi rfl).2.1
   simp only [List.zip_nil_left, tyAt_nil] at ht
   have hpt : ParamsTyped O R.program (.Env [] []) vs ps :=
-    paramsTyped_of_tcv hO hTW (bs := []) ⟨_, rfl⟩ hvs her hok
+    paramsTyped_of_tcv hO hTW ⟨_, rfl⟩ hvs her hok
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by
     rw [InputRead.program, htot]; rfl⟩ hparts ht hpt
   refine ⟨n, a, ?_, tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hfields) hU
@@ -721,17 +722,18 @@ theorem boolT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.So
 end
 
 /-- The checks don't read the interpretations. -/
-theorem boolT_interps (R : InputRead) (is : List Interpretation) :
-    boolT { R with interps := is } = boolT R := by
+theorem typeU_interps (R : InputRead) (is : List Interpretation) (n : Nat) :
+    typeU { R with interps := is } n = typeU R n := by
   have hV : typeV { R with interps := is } = typeV R := rfl
   have hu : unintTy { R with interps := is } = unintTy R := rfl
-  have h : ∀ n, typeU { R with interps := is } n = typeU R n := by
-    intro n
-    induction n with
-    | zero => funext σ Γ e; rfl
-    | succ n ih => funext σ Γ e; simp only [typeU, ih, hV, hu]
+  induction n with
+  | zero => funext σ Γ e; rfl
+  | succ n ih => funext σ Γ e; simp only [typeU, ih, hV, hu]
+
+theorem boolT_interps (R : InputRead) (is : List Interpretation) :
+    boolT { R with interps := is } = boolT R := by
   funext tenv ctx p
-  simp only [boolT, h]
+  simp only [boolT, typeU_interps]
   rfl
 
 end Inox.Joined

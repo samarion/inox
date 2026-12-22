@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.CallArgs
 import Inox.Joined.DiffInput
-import Inox.Joined.Contracts
+import Inox.Joined.PostTyped
 import Inox.TypedTerms.Results
 import Inox.TypedTerms.Symbols
 
@@ -147,14 +147,16 @@ def contractAt (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (s
   else []
 
 /-- The function of the contract `d` in the input has its body with the checks of the refinements of
-its result, which have values where the refinements hold. -/
+its result, which have values where the refinements hold (`postTy`). -/
 def contractOk (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
   (match lookup_fun R.funs d.f with
     | .Ok (.FunDef g tps ps _ _ b) => decide (g = d.f) && decide (tps = d.tparams) &&
         decide (ps = param_ids d.ps) && exprEq 1000 b (postBody d.U d.body)
     | _ => false) &&
-  decide (param_ids d.ps).Nodup && postOk d.U && decide (d.tparams.length = θ.length) &&
-    θ.all atomTy
+  decide (param_ids d.ps).Nodup && (tenvOk R.sorts 32 (bind_types d.tparams θ []) &&
+      hasTyFieldsB R.program && postTy R (bind_types d.tparams θ [])
+        (paramsT R.sorts (bind_types d.tparams θ []) d.ps []) d.U) &&
+    decide (d.tparams.length = θ.length) && θ.all atomTy
 
 /-- The typings of the calls among `C` of the functions of the input whose results are of refined
 types, by their contracts (`InputRead.ContractsHold`), under total functions, where these calls have
@@ -670,7 +672,7 @@ theorem tysAt_self {Θ : List (Id × Ty)} : ∀ {θ : List Ty}, θ.all atomTy = 
 
 /-- Where the contract of a function holds and the arguments are of the types of the parameters, its
 call has a value in the input, of the type of the result, under total functions. -/
-theorem contract_call (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.ContractsHold O)
+theorem contract_call (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.InterpsTyped O)
     (htot : R.total = true) {d : Contract} (hd : d ∈ R.contracts) {θ : List Ty}
     (hok : contractOk R d θ = true) {vs : List Value}
     (hvs : ParamsTyped O R.program (.Env (bind_types d.tparams θ []) []) vs d.ps) :
@@ -679,7 +681,7 @@ theorem contract_call (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Contra
         (.FunctionInvocation d.f θ ((param_ids d.ps).map .Variable)) = .Ok a ∧
       O.has_type R.program (.Env (bind_types d.tparams θ []) (bindArgs d.ps vs [])) a d.U = true := by
   simp only [contractOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-  obtain ⟨⟨⟨⟨hfd, hnd⟩, hpo⟩, hlθ⟩, -⟩ := hok
+  obtain ⟨⟨⟨⟨hfd, hnd⟩, ⟨hE, hF⟩, hpo⟩, hlθ⟩, -⟩ := hok
   split at hfd
   swap
   · cases hfd
@@ -688,7 +690,7 @@ theorem contract_call (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Contra
   obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩ := hfd
   have hb := exprEq_eq _ _ _ hb
   subst hb
-  have hdt := hC d hd θ hlθ
+  have hdt := hC.1 d hd θ hlθ
   simp only at hdt
   have hparts : fnParts (.PiType d.ps d.U) = some (d.ps, d.U, true) := by simp [fnParts, hnd]
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW
@@ -710,7 +712,13 @@ theorem contract_call (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Contra
       rw [← lookup_bindArgs (E := []) hnd hbs, append_env_nil]
     rw [← hres]
     exact has_type_agree hTW fun z _ => h z
-  obtain ⟨m, hm⟩ := eval_postBody hO hTW hev hpo hres'
+  have hF := hasTyFieldsB_ok hF
+  have hE := tenvOk_sound 32 hE
+  have hEs : EnvT O R.program (paramsT R.sorts (bind_types d.tparams θ []) d.ps []) bs := by
+    intro x T hx
+    obtain ⟨v, hv, ht⟩ := paramsT_ok hO hTW hF hE envT_nil hvs x T hx
+    exact ⟨v, by rw [← hv, ← lookup_bindArgs (E := []) hnd hbs, append_env_nil], ht⟩
+  obtain ⟨m, hm⟩ := eval_postBody hO hTW hev (postTy_ok hO hTW hC hF hE hEs d.U hpo hres') hres'
   refine ⟨max m 0 + 1, a, bs, hbs, ?_, hres⟩
   have hl : eval_list O R.program true (max m 0 + 1) (.Env [] bs) ((param_ids d.ps).map .Variable) =
       .Ok vs := eval_list_vars (bind_lookups hnd hbs)
@@ -787,7 +795,7 @@ theorem contractResults_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF 
     (bs := []) (ctx := []) trivial hws0 hus0 hG1 with h | ⟨vs, ws, hvs, hws, hus, hvh, hvks, hctx'⟩
   · exact .inl h
   refine .inr ?_
-  obtain ⟨n, a, bs0, hbs0, hev, hres⟩ := contract_call hO hTW hL.contracts htot hd hok hvs
+  obtain ⟨n, a, bs0, hbs0, hev, hres⟩ := contract_call hO hTW hL.interps htot hd hok hvs
   simp only [contractOk, Bool.and_eq_true, decide_eq_true_eq] at hok
   obtain ⟨⟨⟨⟨-, hnd⟩, -⟩, -⟩, hat⟩ := hok
   have hidl := bind_all_length hbs0
@@ -864,11 +872,24 @@ def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
         (predLeaf (linkPredEval R r L) t ++ invLeaf R.sorts (linkPredEval R r L) t)))
     (typedAll R r L J) ++ chosenClauses (typedScan r)
 
+theorem contractOk_interps (R : InputRead) (is : List Interpretation) (d : Contract) (θ : List Ty) :
+    contractOk { R with interps := is } d θ = contractOk R d θ := by
+  unfold contractOk
+  rw [postTy_interps]
+  rfl
+
+theorem contractResults_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (known : List TRef) (C : List SmtTerm) :
+    contractResults { R with interps := is } r L known C = contractResults R r L known C := by
+  unfold contractResults contractAt linkBuild
+  simp only [linkPredEval_interps, contractOk_interps]
+  rfl
+
 theorem typedAll_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) :
     typedAll { R with interps := is } r L J = typedAll R r L J := by
-  unfold typedAll codeResults contractResults contractAt appStep appStepAt linkBuild
-  rw [linkPredEval_interps]
+  unfold typedAll codeResults appStep appStepAt linkBuild
+  simp only [linkPredEval_interps, contractResults_interps]
   rfl
 
 theorem typedAppsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)

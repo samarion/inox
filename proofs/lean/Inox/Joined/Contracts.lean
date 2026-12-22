@@ -58,10 +58,13 @@ theorem boolOp_val {O : Oracle} {P : Program} {n : Int} {env : Env} {q : Expr} {
       | (cases h; exact ⟨_, rfl⟩) | exact eval_and_boolV h | exact eval_or_boolV h | cases h
       | split at h)
 
-/-- The checks of `postBody U` are of propositions, or of predicates whose values are Booleans. -/
-def postOk : Ty → Bool
-  | .RefinementType _ T q => (Inox.Input.isProp q || boolOp q) && postOk T
-  | _ => true
+/-- The checks of `postBody U` are of propositions, or of predicates whose values are Booleans, where
+the variables of the refinements have the value `v`. -/
+def BoolPosts (O : Oracle) (P : Program) (env : Env) (v : Value) : Ty → Prop
+  | .RefinementType y T q => (Inox.Input.isProp q = true ∨
+      ∀ k w, eval O P true k (env_bind env y v) q = .Ok w → ∃ b, w = .BoolV b) ∧
+      BoolPosts O P env v T
+  | _ => True
 
 variable {O : Oracle} {P : Program}
 
@@ -100,11 +103,11 @@ theorem eval_of_postBody {n : Int} {env : Env} {b : Expr} {U : Ty} {v : Value}
 
 /-- A body whose value is of the type `U` has this value with the checks of the refinements of `U`. -/
 theorem eval_postBody (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {env : Env} {b : Expr}
-    {n : Int} {v : Value} (hb : eval O P true n env b = .Ok v) {U : Ty} (hU : postOk U = true)
-    (h : O.has_type P env v U = true) : ∃ m, eval O P true m env (postBody U b) = .Ok v := by
+    {n : Int} {v : Value} (hb : eval O P true n env b = .Ok v) {U : Ty}
+    (hU : BoolPosts O P env v U) (h : O.has_type P env v U = true) : ∃ m, eval O P true m env (postBody U b) = .Ok v := by
   induction U, b using postBody.induct with
   | case1 y T q b' ih =>
-    simp only [postOk, Bool.and_eq_true, Bool.or_eq_true] at hU
+    simp only [BoolPosts] at hU
     rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type P env v (.RefinementType y T q)) h)] at h
     simp only [Bool.and_eq_true] at h
     obtain ⟨m, hm⟩ := ih hb hU.2 h.1
@@ -122,7 +125,7 @@ theorem eval_postBody (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {env :
       rw [(hTW.so hO).holds _ _ _ (hTW.wf (q := .holds P (env_bind env y v) q) h.2)] at hh
       simp only [decide_eq_true_eq, Bool.and_eq_true] at hh
       obtain ⟨k, w, hw, hwh⟩ := hh
-      obtain ⟨c, rfl⟩ := boolOp_val (hU.1.resolve_left hp) hw
+      obtain ⟨c, rfl⟩ := hU.1.resolve_left hp _ _ hw
       have hc : c = true := by simpa [value_holds] using hwh
       subst hc
       refine ⟨max m k, ?_⟩
