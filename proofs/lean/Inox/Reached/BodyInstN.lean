@@ -1422,32 +1422,6 @@ private theorem lookup_var_capture_ok {e : Expr} {env : Env} {z : Id} {v : Value
     exact ((Inox.Canon.mem_trim e [] vars z v).mp
       (Inox.Canon.mem_sort.mp (Inox.Canon.lookup_ok_mem h))).2.2
 
-private theorem push_push_self (M : SmtModel) (s : native_String) (T : SmtType) (v w : SmtValue) :
-    native_model_push (native_model_push M s T v) s T w = native_model_push M s T w := by
-  cases M
-  simp only [native_model_push, SmtModel.mk.injEq, and_true]
-  funext k
-  split <;> rfl
-
-private theorem push_push_comm (M : SmtModel) {s s' : native_String} {T T' : SmtType}
-    (v w : SmtValue) (hne : ¬(s = s' ∧ T = T')) :
-    native_model_push (native_model_push M s T v) s' T' w =
-      native_model_push (native_model_push M s' T' w) s T v := by
-  cases M
-  simp only [native_model_push, SmtModel.mk.injEq, and_true]
-  funext k
-  by_cases h1 : k = { isVar := true, name := s', ty := T' }
-  · subst h1
-    have h2 : ({ isVar := true, name := s', ty := T' } : SmtModelKey) ≠
-        { isVar := true, name := s, ty := T } := fun heq => by
-      cases heq
-      exact hne ⟨rfl, rfl⟩
-    simp [h2]
-  · simp [h1]
-
-private theorem push_usortDom (M : SmtModel) (s : native_String) (T : SmtType) (v : SmtValue) :
-    (native_model_push M s T v).usortDom = M.usortDom := rfl
-
 private theorem map_diff_push (M : SmtModel) (s : native_String) (T : SmtType) (w : SmtValue) :
     __smtx_map_diff (native_model_push M s T w) = __smtx_map_diff M := rfl
 
@@ -1708,11 +1682,6 @@ private theorem hasV_boolean_iff {D : List Data} {v : Value} (h : HasV D v .Bool
   | MapV _ _ _ _ => simp [HasV] at h
   | ADTV _ _ _ => simp [HasV] at h
   | _ => cases h
-
-private theorem map_param_paramPairs : ∀ (qps : List Param),
-    (paramPairs qps).map (fun p => Param.Param p.1 p.2) = qps
-  | [] => rfl
-  | .Param _ _ :: qps => by simp only [paramPairs, List.map_cons, map_param_paramPairs qps]
 
 private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
