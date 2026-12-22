@@ -33,7 +33,9 @@ environment). `Oracle.Respects` states the conditions that
 answers alike on values that are equivalent, which are the same up to the
 names of the bound variables of their closures and to the variables that
 these don't use. Evaluation then gives equivalent results to equivalent
-values, which `lean/Inox/Equivalent.lean` proves. `lean/Inox/Intended.lean` defines
+values, which `lean/Inox/Equivalent.lean` proves. It only depends on the
+definitions of the program that an expression reaches, which the modules
+`lean/Inox/Unused` prove (`Unused.eval_guarded_same`). `lean/Inox/Intended.lean` defines
 the oracle that the semantics means and proves that it satisfies `Oracle.Sound`
 and `Oracle.Respects`, so that the theorems hold of it with no hypothesis on the
 oracle. `lake build` in `semantics`
