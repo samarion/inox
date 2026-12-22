@@ -274,7 +274,7 @@ def lamClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ps : List 
         condClause (callT D p.1 (u :: us) :: notLam q u ++ A)
           (.eq (callT D p.2 (u :: us)) (substSmt (q.subst D us) (q.bodyT D S)))) ++
       (fail.filter fun q => lamAtB D S p.2 q u us).flatMap fun q =>
-        match failT D S (codeCall D ps call) (failApp D S (q.lamPars ++ q.ctx))
+        match failT D S call (failApp D S (q.lamPars ++ q.ctx))
             (q.lamPars ++ q.ctx) (bodyOf q.eq) with
         | some ft => if noBinder ft then
             condClause (notLam q u ++ A) (.eq (callT D p.1 (u :: us)) (substSmt (q.subst D us) ft))
@@ -518,7 +518,7 @@ theorem lamClauses_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = tru
     obtain ⟨b, h1, h2⟩ := failPair_eval hC hpp hvs (us := u :: us)
       (by simp only [List.map_cons, hus.1, hus.2])
     obtain ⟨b', h3, h4⟩ := lamCode_failsIn hO hty hS hP hw hC hh hpp.propH (hfail q hq) hg hpar hf
-      (hus.1.symm.trans hu) (List.forall₂_map_right_iff.mp hws) hus.2 (codeCall_spec hS hps hcall)
+      (hus.1.symm.trans hu) (List.forall₂_map_right_iff.mp hws) hus.2 hcall
       hft hnb
     have hbb : b = b' := by
       have := h2.trans h4.symm
@@ -707,6 +707,15 @@ facts. -/
 def scriptTerms (r : TermSteps) : List SmtTerm :=
   ((extend r.base r.fresh ++ r.facts).flatMap fun t => subterms (__eo_to_smt t)).eraseDups
 
+/-- The term of whether the call of a function of the query has no value: that of the functions of the
+failures for the applications of codes (`failPairsOf`), and the failure of the body at the arguments
+for the functions that have one. -/
+@[inline] def codeFailCall (r : TermSteps) (L : Link) : Id → List SmtTerm → Option SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  failKW D S (codeCall D (failPairsOf S L.nf) fun _ _ => none) (failBodies r)
+    ((funEqs r).length + 1)
+
 /-- The applications of codes that the script `r` says the failures of, where `J` are calls that have
 values where their guards hold (`failTerms`). -/
 def codeFailTerms (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) : List AppTerm :=
@@ -724,7 +733,7 @@ def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTer
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ps J
-        (failCall r (dataOf r) (sigsR r)) run (lamCodeFailsOf R r L) (scriptTerms r)
+        (codeFailCall r L) run (lamCodeFailsOf R r L) (scriptTerms r)
 
 theorem codeFailClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) (run : List LamCode) :
@@ -754,6 +763,20 @@ theorem codeFailTerms_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck 
   · exact failTerms_ok hO hty hsrc'.1.1.1.1 hS hP hw hC hEnv hV hB
       (failPairsOf_ok fun p hp => (hL.fails p hp).2) hJ
 
+theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
+    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e) :
+    CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L) :=
+  failKW_spec hO hty hS hP
+    (codeCall_spec hS (failPairsOf_ok fun p hp => (hL.fails p hp).2)
+      fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht)
+    (B := failBodies r) (fun p hp => by
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
+      obtain ⟨he, hr⟩ := List.mem_filter.mp he
+      exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (by simpa using hr)),
+        (hEB e he).2.2.1⟩)
+    ((funEqs r).length + 1)
+
 theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hL : LinkTruth O R r L G) {env : Env} {M : SmtModel} (hw : model_wf M)
@@ -764,8 +787,7 @@ theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceChec
       ∃ v, lookup_var (env_vars env) x = .Ok v)
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J)
-    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r)
-      (failCall r (dataOf r) (sigsR r))) {run : List LamCode}
+    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L)) {run : List LamCode}
     (hrun : ∀ q ∈ run, q.Runs G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     (hfail : ∀ q ∈ lamCodeFailsOf R r L,
       q.FailsIn G O (linkProgram R r L) (dataOf r) (sigsR r) M) :

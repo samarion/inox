@@ -877,31 +877,37 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
 
 /-- The term of whether the call of the function `f`, with a body among `B`, to the arguments of
 the terms `ts` has no value: the failure term of the body at the arguments, with the calls of the
-body `k` deep at most. -/
-def failK (D : List Data) (S : List Sig) (B : List (Sig × Expr)) :
-    Nat → Id → List SmtTerm → Option SmtTerm
-  | 0, _, _ => none
+body `k` deep at most, and `base` for the calls of the functions without a body in `B`. -/
+def failKW (D : List Data) (S : List Sig) (base : Id → List SmtTerm → Option SmtTerm)
+    (B : List (Sig × Expr)) : Nat → Id → List SmtTerm → Option SmtTerm
+  | 0, f, ts => base f ts
   | k + 1, f, ts =>
     match B.find? (·.1.name == f) with
     | some (s, body) =>
-      (failT D S (failK D S B k) (fun _ _ => none) s.params body).bind fun ft =>
+      (failT D S (failKW D S base B k) (fun _ _ => none) s.params body).bind fun ft =>
         if (noBinder ft && paramsB (ptys D s.params) ts) = true then
           some (substSmt (bindParams (ptys D s.params) ts) ft)
         else none
-    | none => none
+    | none => base f ts
+
+/-- `failKW` where the calls of the functions without a body have no term. -/
+abbrev failK (D : List Data) (S : List Sig) (B : List (Sig × Expr)) :
+    Nat → Id → List SmtTerm → Option SmtTerm :=
+  failKW D S (fun _ _ => none) B
 
 include hO hty hS hP in
-/-- The terms of `failK` are those of the failures of the calls. -/
-theorem failK_spec {B : List (Sig × Expr)}
+/-- The terms of `failKW` are those of the failures of the calls, where those of `base` are. -/
+theorem failKW_spec {base : Id → List SmtTerm → Option SmtTerm}
+    (hbase : CallSpec G O P D S base) {B : List (Sig × Expr)}
     (hB : ∀ p ∈ B, p.1 ∈ S ∧ HasBody G P p.1 p.2 ∧ HasTy D S p.1.params p.2 p.1.ret) :
-    ∀ k : Nat, CallSpec G O P D S (failK D S B k)
-  | 0 => fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht
+    ∀ k : Nat, CallSpec G O P D S (failKW D S base B k)
+  | 0 => hbase
   | k + 1 => by
     intro s hs M hwf hC vs ts hvs hts tenv t ht
-    rw [failK] at ht
+    rw [failKW] at ht
     split at ht
     swap
-    · cases ht
+    · exact hbase s hs hwf hC vs ts hvs hts tenv ht
     next s' body hfind =>
     obtain ⟨hs', hbody, hbty⟩ := hB _ (List.mem_of_find?_eq_some hfind)
     have hname := List.find?_some hfind
@@ -934,7 +940,7 @@ theorem failK_spec {B : List (Sig × Expr)}
     have hV : VarsOk D s'.params (Env.Env (bind_types [] [] tenv) bs)
         (setConsts M (bindValues (ptys D s'.params) (vs.map (trV D)))) :=
       fun x T hx v hv => hVgen bs hbs x T hx v hv
-    obtain ⟨b, hb, hbp⟩ := failT_spec (app := fun _ _ => none) hO hty hS hP (failK_spec hB k) hbty
+    obtain ⟨b, hb, hbp⟩ := failT_spec (app := fun _ _ => none) hO hty hS hP (failKW_spec hbase hB k) hbty
       hE htot hwf' (fun m => hcallsT m (hC m)) hV appSpec_none hft
     refine ⟨b, ?_, hbp.trans ⟨?_, ?_⟩⟩
     · rw [eval_subst hσ M _ hc.1, bindingValues_bindParams, hts]
@@ -949,6 +955,13 @@ theorem failK_spec {B : List (Sig × Expr)}
         cases hv
       · rw [fcall_body hbody hn, hbs] at hv
         exact ⟨_, _, hv⟩
+
+include hO hty hS hP in
+/-- The terms of `failK` are those of the failures of the calls. -/
+theorem failK_spec {B : List (Sig × Expr)}
+    (hB : ∀ p ∈ B, p.1 ∈ S ∧ HasBody G P p.1 p.2 ∧ HasTy D S p.1.params p.2 p.1.ret) (k : Nat) :
+    CallSpec G O P D S (failK D S B k) :=
+  failKW_spec hO hty hS hP (fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht) hB k
 
 end Spec
 

@@ -1403,6 +1403,14 @@ any parameters and result. So the intended models know what `f` is of the applic
   exactly where the body of the lambda does (`lamClauses_ok`), on the condition of `reflB`
   ([rules](rules.md#the-rules-about-lambdas-inoxruleslamrulelean-inoxcertifylambdaslean)).
 
+Where the functions are partial, a quantifier skips the instances that get stuck. So an instance of
+a quantifier of the query, at any terms that hold values of the types of its variables, holds or its
+body fails there (`eval_allsInst_or_fails`,
+[`Reached/CondAlls.lean`](../Inox/Reached/CondAlls.lean)). The term of the failure of the body
+(`failT`) has the functions above for the applications of codes, and the failures of the bodies of
+the functions that the body calls (`codeFailCall`). The instances may apply function values that the
+query itself doesn't (`codeHeads`).
+
 The values that `admissible` admits at a type are exactly the values of type-checked closures at
 the type without refinements (`admissible_iff_tcv`,
 [`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and whatever the
