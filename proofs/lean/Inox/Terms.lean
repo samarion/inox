@@ -1129,6 +1129,9 @@ structure Equation where
   of the result and the predicate, a term of the parameters and of that variable. A call of the
   function checks that its result satisfies them (`Inox.Bridge.wrapRefs`). -/
   refs : List (SmtEval.native_String × Term) := []
+  /-- whether the calls of the function never get stuck (`Inox.Bridge.safeB` of its body, which
+  the checker checks) -/
+  safe : Bool := false
 
 /-- The arguments of a call, if it is one. -/
 def callArgs : Term → Option (List Term)
@@ -2431,6 +2434,12 @@ def typingSymbolNames (checked : Checked) : List (String × String) := Id.run do
     | _ => pure ()
   return out
 
+/-- The first of the values that `p` accepts, or the last one. -/
+def firstOrLast {α : Type} (p : α → Bool) : List (Unit → α) → Option α
+  | [] => none
+  | [f] => some (f ())
+  | f :: fs => let a := f (); if p a then some a else firstOrLast p fs
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -2518,12 +2527,23 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let cxT := if !fns.fold then [] else cxD.map fun (c, u) => (c, TypingFold.closeTyping
       (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
         given0) 16 u)
+    -- the body of a quantifier has a value at a counterexample, false, so its instance there is
+    -- `(=> tp body)`: the source expressions have it where the failure stays a local symbol, such
+    -- as that of a call whose unfolding defines it
+    let noFail (u : Term) : Term := match u with
+      | .Apply (.Apply (.UOp .imp) tp) (.Apply (.Apply (.UOp .or) b)
+          (.Apply (.Apply (.UOp .or) f) (.Boolean false))) =>
+        if failLits.any (·.1 == f) then .Apply (.Apply (.UOp .imp) tp) b else u
+      | _ => u
+    let cxN := if failLits.isEmpty then [] else (closeAll cxs).map fun (c, u) => (c, noFail u)
+    let cxND := cxN.map fun (c, u) => (c, closeDefs defs 8 u)
+    let cxNT := if !fns.fold then [] else cxND.map fun (c, u) => (c, TypingFold.closeTyping
+      (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
+        given0) 16 u)
+    let readings := (if fns.fold then [cx, cxD, cxT] else [cx, cxD]) ++
+      (if cxN.isEmpty then [] else if fns.fold then [cxN, cxND, cxNT] else [cxN, cxND])
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
-      let e1 := replaceAll cx e
-      if mentionsNone fresh e1 then e1 else
-      let e2 := replaceAll cxD e
-      if mentionsNone fresh e2 then e2 else
-      if fns.fold then replaceAll cxT e else e2
+      (firstOrLast (mentionsNone fresh) (readings.map fun s _ => replaceAll s e)).getD e
     -- a source expression that is the negation of an instance at a counterexample whose guard
     -- stays a local symbol, such as the typing of the function value that the counterexample
     -- codes, has its conclusion false where it holds: a source expression too
