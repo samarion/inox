@@ -12432,6 +12432,8 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     obtain ⟨hsm, ⟨hwr, hpf⟩, hmp⟩ := hf
     obtain ⟨k0, hk0, rfl, hok⟩ := smTyOk_spec hsm
     cases hk0.symm.trans (smKindIs_eq hks)
+    have hnf : ¬isFnTy T = true := by
+      cases T <;> simp [smKind] at hk0 <;> simp [isFnTy]
     have hQ : linkProgram R r L0 = programWithR (dataOf r) (L.refinements R) r.equations
         (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality := by
       rw [← hLrefs]; rfl
@@ -12454,7 +12456,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
       exact typed_lower_vk (fns := R.funs) (is := R.interps) (eqm := _) (sig_plain L R) rfl hO hTW
         hTQm hdm hRC hIL hs.2 hv hr w ht hw
     exact ek_guard (E := .Env [] []) hO hTW hTQ hDo hFo (progData_programWithR _ _ _ _ _)
-      (hQ ▸ plainFields_spec hpf) hW hDt (smKind_ek hk0) hok hmp hvt
+      (hQ ▸ plainFields_spec hpf) hW hDt (smKind_ek hk0) hok hmp (hvt.resolve_right hnf)
       (vk_mono (CT' := DCodes.all) (fnCodes_le T)
         (fun g => by simpa only [codesAt_all] using fnCodes_le T) hv) hw hwT
   · -- a sort of tuples of primitive values: `w` itself, which any program types

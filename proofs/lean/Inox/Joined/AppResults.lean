@@ -730,7 +730,7 @@ theorem argsFit_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program
 the query are the same. -/
 def resultApart (R : InputRead) (r : TermSteps) (L : Link) (U : Ty) (k : LK) (A : Ty) : Bool :=
   let P := linkPred R r L
-  k.plain && eqKindT (L.sig R).eqSorts k && hasK P.atomH P.depth [] U k &&
+  eqKindT (L.sig R).eqSorts k && hasK P.atomH P.depth [] U k &&
     hasK P.atomH P.depth [] (erase U) k && plainQField (plainDatas (dataOf r)) A &&
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))
 
@@ -749,7 +749,7 @@ def appFails (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) (w : 
           ((if sameClosed [] w.U (erase w.U) then [[]] else []) ++
             if resultApart R r L w.U k a.s.ret then
               build (linkBuild R r L) 12 true [] (if w.dep then argCtx D [] w.ps w.xs else []) a.c
-                w.U a.s.ret
+                k w.U a.s.ret
             else []).map fun G => Inox.TypedTerms.orAll (a.G ++ G) (.not w.con)
         else []
       | _, _ => []
@@ -825,8 +825,8 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   · cases hG1
   next hap =>
   simp only [resultApart, Bool.and_eq_true] at hap
-  obtain ⟨⟨⟨⟨⟨hpl, heq⟩, hk1⟩, hk2⟩, hqf⟩, hpd⟩ := hap
-  have hb := build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr hG fnCodes_le
+  obtain ⟨⟨⟨⟨heq, hk1⟩, hk2⟩, hqf⟩, hpd⟩ := hap
+  have hb := build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW) hG fnCodes_le
     (hM.1 1) 12
   have hctx' : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M []
@@ -835,10 +835,10 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
     cases w.dep
     · exact trivial
     · exact hctx
-  rcases hb _ _ _ _ _ _ _ _ hctx' ⟨w', hw', hac ▸ hev⟩ hG1 with ⟨x, hx, h⟩ | ⟨v0, w0, he0, hw0, hv0, hr0⟩
+  rcases hb _ _ _ _ _ _ _ _ _ hctx' ⟨w', hw', hac ▸ hev⟩ hG1 with ⟨x, hx, h⟩ | ⟨v0, w0, he0, hw0, hv0, hr0⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
   refine absurd ?_ hno
-  have hww : w' = w0 := trV_inj_plain hD hpd _ _ _ hqf hw' (hw0 rfl)
+  have hww : w' = w0 := trV_inj_plain hD hpd _ _ _ hqf hw' (hw0 rfl).1
     (hev.symm.trans ((congrArg (__smtx_model_eval M) hac).symm.trans he0))
   subst hww
   have hAt := atomsOk_link (r := r) (L := L) (C := codesT O R.program (linkCd O R.program))
@@ -849,8 +849,8 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
       O.has_type R.program (.Env [] E) v T = true → Has (L.sig R).kinds (CodeTy O R L) k v :=
     fun h hv => hasK_sound (m := sizeOf _ + 1) hO hTW
       (fun tenv T k h bs v _ hv => hAt.has tenv T k h bs v hv) _ h (Nat.lt_succ_self _) hv
-  have := Inox.Lowered.vr_inj_eq hL.typed.inj.1 hL.typed.inj.2 (hh hk2 (hre [])) heq (hh hk1 hv0)
-    (vr_of_vk hpl hvk') hr0
+  have := Inox.Lowered.vk_inj_eq hL.typed.inj.1 hL.typed.inj.2 (hh hk2 (hre [])) heq (hh hk1 hv0)
+    hvk' hr0
   exact this ▸ hv0
 
 end Sound
