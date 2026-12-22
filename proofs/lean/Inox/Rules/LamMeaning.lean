@@ -468,7 +468,7 @@ theorem lamCode_assumed (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     lam_model (G := G) (O := O) (P := P) hty hS hh hw hE hf hfc hw'.ty (hus.trans hw'.same.symm) hpar
   have hT : Through D S (xs ++ q.ctx) (substSmt (q.subst D us)) M M' := fun e' T' h' =>
     hsub _ (noBinder_tr h')
-  obtain h | ⟨x, T, q', _, _, rfl, _⟩ | ⟨ps, q', hl, _, _, _, rfl, _⟩ :=
+  obtain h | ⟨x, T, q', _, _, _, rfl, _⟩ | ⟨ps, q', hl, _, _, _, _, rfl, _⟩ :=
     holds_of_assumesW hO hty hS hP.data (call_ty' hO hty hS hP m) hh.body _ a'
       (envTy_bounds hE.ty hw'.ty hw'.bind) ha' _ hwf' (hC' m (hC m)) (hV' bs hw'.bind) M _ hw hT K hK ψ hr
   · exact h.2

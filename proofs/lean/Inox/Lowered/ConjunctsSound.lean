@@ -232,8 +232,7 @@ fuel. -/
 def FalseSound (S : LSig) (Γ : Id → Option (Expr × LK))
     (wx : List Param → (Id → Option (Expr × LK)) → Id → Option (Expr × LK)) (O : Oracle)
     (Ps : Program) (env : Env) (G : Graph) (P : Program) (env' : Env) (X : List Expr) : Prop :=
-  (∀ qs b b', .Forall qs b ∈ X → Lowers S (wx qs Γ) b b' .prim →
-    ∀ fuel, ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false →
+  (∀ qs b b', .Forall qs b ∈ X → Lowers S (wx qs Γ) b b' .prim → ∀ fuel, ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false →
       ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' b' = .Ok (.BoolV false)) ∧
   (∀ f tps es ps qs b b' tparams ks, .FunctionInvocation f tps es ∈ X →
     S.inl f = some (ps, .Forall qs b) → S.inlT f = some tparams → TysAt S.tenv tps tps →
@@ -1008,7 +1007,7 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
         ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
-    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hPS : PartialOk G O Ps P S C Cd)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hTy : TyOk O Θ env) :
     LowSound (S.at Θ) Γ O Ps env G P env' := by
@@ -1017,7 +1016,7 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     (by simpa only [codesAt_plain (CT := DCodes.all) rfl] using hApp)
     (by simpa only [codesAt_plain (CT := DCodes.all) rfl] using hUn)
     (by simpa only [codesAt_plain (CT := DCodes.all) rfl] using hUnT)
-    hGF hLamC hInl hRef hMerge hBase (fun h => nomatch h) fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) _ hv
+    hGF hLamC hInl hRef hMerge hBase (fun h => nomatch h) hPS fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) _ hv
   have : v' = .BoolV b := vr_prim (K := S.ctors) (C := C) hvk rfl
   subst this
   exact ⟨max fuel B', fun f hm => hf f hm⟩
@@ -1060,16 +1059,16 @@ theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) (hPS : PartialOk G O Ps P S C Cd CT)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (hTy : TyOk O S.tenv env) :
     TruthSound S Γ O Ps env G P env' := by
   have hS : S.at S.tenv = S := by cases S; rfl
   refine ⟨fun e e' h hp _ hr => ?_, fun _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ hr =>
-    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hf ht hθ hp hp'
+    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hf ht hθ hp hp'
       himp h hΓ hTy hr⟩
   rw [← hS] at h
-  exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Θ := S.tenv)
+  exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (Θ := S.tenv)
     (by simpa [propK, hp] using h) hΓ hTy hr
 
 /-- `TruthSound` at the instance `Θ` of the type parameters, as in the body of a function at a call. -/
@@ -1110,13 +1109,14 @@ theorem truthSound_at {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.Typin
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hPS : PartialOk G O Ps P S C Cd CT)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) {Θ : List (Id × Ty)} (hTy : TyOk O Θ env) :
     TruthSound (S.at Θ) Γ O Ps env G P env' := by
   refine ⟨fun e e' h hp _ hr => ?_, fun _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ hr =>
-    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Θ := Θ) hf ht hθ
+    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (Θ := Θ) hf ht hθ
       hp hp' himp h hΓ hTy hr⟩
-  exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Θ := Θ)
+  exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (Θ := Θ)
     (by simpa [propK, hp] using h) hΓ hTy hr
 end
 

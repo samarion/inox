@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.Lambdas
-import Inox.Joined.AppResults
+import Inox.Certify.CodeFails
+import Inox.Rules.Silent
 
 /-!
 # The lambdas of the query as typed terms, and the arguments where they aren't of their types
@@ -188,7 +188,7 @@ def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet nat
   let D := dataOf r
   let tys := (L.tys.map fun (_, _, T) => T).filter fun T => (fnParts T).isSome
   if tys.isEmpty then [] else
-  let A := appTermsOf D (sigsR r) (callsI r)
+  let A := appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (callsI r)
   ts.flatMap fun t => tys.flatMap fun T =>
     if sameClosed t.tenv t.T (erase T) then A.flatMap fun a =>
       if a.z = t.z then
@@ -225,10 +225,30 @@ theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.Has
   obtain ⟨c, -, rfl⟩ := List.mem_map.mp hw
   exact ht
 
+/-- The names that the constants of the arguments of `witsOf` don't have: those of the query, and those
+of the symbols that its model reads as false (`silents`). -/
+def witNames (r : TermSteps) : Std.HashSet native_String :=
+  (silents (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r).foldl
+    (fun names q => names.insert q.1) (addClauseNames {} r.base)
+
+theorem mem_witNames {r : TermSteps} {n : native_String} :
+    (witNames r).contains n = true ↔ (addClauseNames {} r.base).contains n = true ∨
+      ∃ q ∈ silents (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r, q.1 = n := by
+  unfold witNames
+  generalize silents _ _ _ _ = Q
+  generalize addClauseNames {} r.base = names
+  induction Q generalizing names with
+  | nil => simp
+  | cons q Q ih =>
+    rw [List.foldl_cons, ih, Std.HashSet.contains_insert]
+    simp only [Bool.or_eq_true, beq_iff_eq, List.mem_cons, exists_eq_or_imp]
+    tauto
+
 /-- The arguments that the model of the query takes, where function values of its typed terms aren't
 of their types. -/
 def witsOf (R : InputRead) (r : TermSteps) (L : Link) : List ArgWit :=
-  let names := addClauseNames {} r.base
+  let names := witNames r
   takeWits R r L names (witCands R r L names (typedRefs R r L ++ lamRefs R r L))
 
 /-- What a model that takes the arguments of `ws` says of them. -/
@@ -249,8 +269,8 @@ theorem witsOk_keeps [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r : T
   exact WitOk.keeps this M v (h w hw)
 
 /-- **A model of the query takes the arguments** where the function values of the terms `ts` aren't
-of their types: from a model that agrees with the graph of the link and satisfies the query, one that
-does too and takes them. -/
+of their types: from a model that agrees with the graph of the link and satisfies the query and
+reads the symbols of `silents` as false, one that does too and takes them. -/
 theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
     {r : TermSteps} (hTW : O.TypingWF R.program) {L : Link} (hD : DataOk (dataOf r))
     (hT : LinkTyped O R r L) {env : Env} {P : Program} {ws : List ArgWit}
@@ -260,18 +280,24 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
         (linkCT O (linkCd O R.program) R L) M w.t)
     {M : SmtModel} (hM : Agrees G O P (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
-    (hsat : Satisfies M r.base) :
+    (hsat : Satisfies M r.base)
+    (hQ : Silent (silents (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M) :
     ∃ M', Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M' ∧
-      WitsOk O R r L (takeWits R r L (addClauseNames {} r.base) ws) M' ∧ Satisfies M' r.base := by
-  obtain ⟨h1, h2⟩ := takeWits_spec (R := R) (r := r) (L := L) (names := addClauseNames {} r.base)
+      WitsOk O R r L (takeWits R r L (witNames r) ws) M' ∧ Satisfies M' r.base ∧
+      Silent (silents (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M' := by
+  obtain ⟨h1, h2⟩ := takeWits_spec (R := R) (r := r) (L := L) (names := witNames r)
     (ws := ws)
-  obtain ⟨M', ⟨h3, h4⟩, h5, h6⟩ := choose_witnesses hO hTW hD hT.low
+  obtain ⟨M', ⟨h3, h4, h7⟩, h5, h6⟩ := choose_witnesses hO hTW hD hT.low
     (Good := fun M => Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M ∧
-      ∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true)
+      (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) ∧
+      Silent (silents (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M)
     (fun w hw => (h1 w hw).2.1) h2
-    (fun w hw p hp M v ⟨hA, hb⟩ => by
+    (fun w hw p hp M v ⟨hA, hb, hq⟩ => by
       obtain ⟨-, hok, ha⟩ := h1 w hw
       simp only [witApart, Bool.and_eq_true] at ha
       have hp' := List.all_eq_true.mp ha.1 p hp
@@ -281,16 +307,21 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
         simp only [ArgWit.ok, Bool.and_eq_true, List.all_eq_true (l := w.consts _),
           decide_eq_true_eq (p := Unreserved _)] at hok
         exact (hok.1.2 p hp).1
-      refine ⟨agrees_keeps hp'.1.2 hp'.2 M v hA, fun a haB => ?_⟩
+      have hno : ¬ (witNames r).contains p.1 = true := by rw [hp'.1.1]; decide
+      rw [mem_witNames, not_or] at hno
+      refine ⟨agrees_keeps hp'.1.2 hp'.2 M v hA, fun a haB => ?_, fun q hq' => ?_⟩
+      swap
+      · rw [eval_uconst_setConst M v fun ⟨h1, _⟩ => hno.2 ⟨q, hq', h1⟩]
+        exact hq q hq'
       rw [eval_setConst hu M v _ (by
         cases hm : mentions p.1 p.2 (__eo_to_smt a) with
         | false => rfl
         | true =>
           have := namesCover_base r.base a haB _ _ hm
-          rw [hp'.1.1] at this; cases this)]
+          exact absurd this hno.1)]
       exact hb a haB)
-    (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf) hsat.1 ⟨hM, hsat.2⟩
-  exact ⟨M', h3, h6, h5, h4⟩
+    (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf) hsat.1 ⟨hM, hsat.2, hQ⟩
+  exact ⟨M', h3, h6, ⟨h5, h4⟩, h7⟩
 
 theorem lamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamRefs { R with interps := is } r L = lamRefs R r L := by

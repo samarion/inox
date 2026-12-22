@@ -270,6 +270,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
+    (hPS : PartialOk G O Ps P S C Cd CT)
     (hS0 : S.tenv = []) {up : Value → Value} {M : List (Id × List Ty × Id)}
     (hU : UpOk G O Ps P S C Cd up M CT)
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
@@ -290,9 +291,21 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     simp [capture, env_types]
   have hup := data_up hO hTW hU hWF hWW hD (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true)))
     (capture (.Env tys' vars') (.Forall qs' (.BooleanLiteral true))) hEc
-  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' => ?_
+  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs' hvs' hns' => ?_
   obtain ⟨us, hPs, hDV⟩ := hup.2 vs' (hvs' (hTW.wfc (hup.1 vs')))
-  obtain ⟨m, hm⟩ := forall_true hO ht _ hPs
+  -- an instance that gets stuck is lowered to one that gets stuck, which the lowered quantifier
+  -- skips too
+  obtain ⟨m, hm⟩ := forall_true hO ht _ hPs (by
+    rintro hpf ⟨bs, hbs⟩ ⟨ms, hms⟩
+    have hlen := (bind_all_length hbs).symm.trans (dataVs_len hDV)
+    obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (by rw [dataPs_ids_len hD, hlen])
+    have hΓ' := envOk_forallsV hΓ hDV hbs hbs'
+    have hS : S.at S.tenv = S := by cases S; rfl
+    rw [← hS] at hb
+    simp only [finstanceA, hbs] at hms
+    obtain ⟨m', hm'⟩ := lowers_stuckC hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
+      hDk (Θ := S.tenv) hPS hpf hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) hms
+    exact hns' (hC.partialP hpf) ⟨bs', hbs'⟩ ⟨m', by simp only [finstanceA, hbs']; exact hm'⟩)
   simp only [ftinstanceA] at hm
   split at hm
   · next bs hbs =>
@@ -301,7 +314,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     have hΓ' := envOk_forallsV hΓ hDV hbs hbs'
     have hS : S.at S.tenv = S := by cases S; rfl
     rw [← hS] at hb
-    obtain ⟨m', hm'⟩ := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk
+    obtain ⟨m', hm'⟩ := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
       (Θ := S.tenv) hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) hm
     exact ⟨m', by simp only [ftinstanceA, hbs']; exact hm' m' (Int.le_refl _)⟩
   · cases hm

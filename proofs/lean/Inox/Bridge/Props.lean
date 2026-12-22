@@ -233,8 +233,8 @@ theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .B
     | assume _ htb => simp only [tr]; exact qh_sound h htb
   | _, .assumeP _ h, ht => by
     cases ht with
-    | assumeAll _ _ htb => simp only [tr]; exact qh_sound h htb
-    | assumeAlls _ _ _ _ htb => simp only [tr]; exact qh_sound h htb
+    | assumeAll _ _ _ htb => simp only [tr]; exact qh_sound h htb
+    | assumeAlls _ _ _ _ _ htb => simp only [tr]; exact qh_sound h htb
   | _, .iteT hc' h, ht => by
     cases ht with
     | ite htc hta _ =>
@@ -297,8 +297,8 @@ theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .B
     | assume _ htb => simp only [tr]; exact qf_sound h htb
   | _, .assumeP _ h, ht => by
     cases ht with
-    | assumeAll _ _ htb => simp only [tr]; exact qf_sound h htb
-    | assumeAlls _ _ _ _ htb => simp only [tr]; exact qf_sound h htb
+    | assumeAll _ _ _ htb => simp only [tr]; exact qf_sound h htb
+    | assumeAlls _ _ _ _ _ htb => simp only [tr]; exact qf_sound h htb
   | _, .iteT hc' h, ht => by
     cases ht with
     | ite htc hta _ =>

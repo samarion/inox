@@ -2911,9 +2911,9 @@ theorem assumeQueryFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : 
   obtain ⟨_, ⟨⟨_, hnq⟩, q, hqMem, hass⟩⟩ := hmem
   obtain ⟨⟨q', hqt⟩, n, v, hn⟩ := hqs q hqMem
   have hct : ∀ m, CallTy G O P D S m := fun m => call_ty' hO hty hS hP m
-  have hQ := q_assumes hO hty hS hP.data (hct n) hqt env v hEnv hn M hwf (hcalls n) hvars _ hK
-    _ hass
-  rcases hQ with hT | ⟨_, _, _, _, hq⟩
+  have hQ := q_assumes (QF := qForalls q) hO hty hS hP.data (hct n) hqt (fun _ h => h) env v hEnv
+    hn M hwf (hcalls n) hvars _ hK _ hass
+  rcases hQ with hT | ⟨_, _, _, _, hq, _⟩
   · exact hT
   · exact absurd hq (by simp [hnq])
 
@@ -3414,9 +3414,7 @@ theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Da
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
@@ -3451,9 +3449,7 @@ theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
-    (halls : ∀ a ∈ (pathsOf r).alls, ∃ x T b, a = (nm x, trT D T, tr D S ((x, T) :: Γ) b) ∧
-      (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
-      HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)

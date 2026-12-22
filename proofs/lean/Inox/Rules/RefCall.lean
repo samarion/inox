@@ -157,7 +157,7 @@ theorem eval_formula_of_called {G : Graph} {O : Oracle} {P : Program} {D : List 
       (us ++ [spine (.UConst (nm s.name) (s.toDef D).ty) us]) = true)
     (hnv : ∀ u ∈ us, noVarB u = true)
     (hq : quantOnly (tr D S (withResult s y) p) = true)
-    (hR : qNoReal (tr D S (withResult s y) p) = true)
+    (hR : qNoReal (tr D S (withResult s y) p) = true) (hfs : FSafe D S (withResult s y) p)
     (hcalled : Called G O P D S M (spine (.UConst (nm s.name) (s.toDef D).ty) us)) :
     __smtx_model_eval M (refAt D S s y us p) = .Boolean true := by
   obtain ⟨s', hs', us', vs, hc, hus, hvs, n, v, hres⟩ := hcalled
@@ -201,7 +201,9 @@ theorem eval_formula_of_called {G : Graph} {O : Oracle} {P : Program} {D : List 
     rw [lookup_var_det hw hu]
     exact huT
   obtain ⟨m, hm⟩ := href n vs v bs hvs hres hbs
-  have hev := ev_formula hO hty hS hP.data hpl (call_ty' hO hty hS hP) hp hR hE hm hwf'
+  have hBd : EnvBd s₁.params (Env.Env (bind_types [] [] []) bs) := fun x T hx =>
+    let ⟨u, hu, _⟩ := bind_lookup s₁.params (vs ++ [v]) bs hbs hvs₁ x T hx; ⟨u, hu⟩
+  have hev := ev_formula hO hty hS hP.data hpl (call_ty' hO hty hS hP) hp hR hE hBd hm hfs hwf'
     (fun k => hcallsT k (hC k)) (hVgen bs hbs)
   obtain ⟨hσ, -⟩ := params_of_paramsB hty hwf hpar
   have hσ' : ∀ e ∈ bindParams (ptys D (withResult s y))
@@ -334,7 +336,9 @@ theorem eval_check_of_called [FunTyping] {G : Graph} {O : Oracle} {P : Program} 
     rw [lookup_var_det hw hu]
     exact huT
   obtain ⟨m, ht⟩ := ht
-  have hev := pev hO hty hS hP.data hpl (call_ty' hO hty hS hP) hp m _ true hE ht _ hwf'
+  have hBd : EnvBd s₁.params (Env.Env (bind_types [] [] []) (.Binding y v :: bs)) := fun x T hx =>
+    let ⟨u, hu, _⟩ := bind_lookup s₁.params (v :: vs) _ hbs₁ hvs₁ x T hx; ⟨u, hu⟩
+  have hev := pev hO hty hS hP.data hpl (call_ty' hO hty hS hP) hp m _ true hE hBd ht _ hwf'
     (fun k => hcallsT k (hC k)) (by simp) (hVgen _ hbs₁)
   obtain ⟨hσ, -⟩ := params_of_paramsB hty hwf hpar
   have hσ' : ∀ e ∈ bindParams (ptys D (resultFirst s y))

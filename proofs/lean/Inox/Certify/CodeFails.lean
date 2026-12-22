@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.Witnesses
+import Inox.Certify.Lambdas
+import Inox.Joined.AppResults
 
 /-!
 # The failures of the applications of codes
@@ -38,7 +39,7 @@ def failPairsOf (S : List Sig) (nf : List (Id × Id)) : List (Sig × Sig) :=
   nf.filterMap fun p =>
     match S.find? (·.name == p.1), S.find? (·.name == p.2) with
     | some sf, some sh =>
-      if !sf.prop && !sh.prop && !sh.app && (sf.ret matches .BooleanType) &&
+      if !sf.prop && !sh.prop && !sh.app && tyBeq sf.ret .BooleanType &&
           tysBeq (sf.params.map Prod.snd) (sh.params.map Prod.snd) then some (sf, sh) else none
     | _, _ => none
 
@@ -68,10 +69,8 @@ theorem failPairsOf_ok {G : Graph} {S : List Sig} {nf : List (Id × Id)}
       have hnf := List.find?_some hf
       have hng := List.find?_some hg
       simp only [beq_iff_eq] at hnf hng
-      refine ⟨List.mem_of_find?_eq_some hf, List.mem_of_find?_eq_some hg, h1, h2, h3, ?_,
-        tysBeq_eq _ _ h5, by rw [hnf, hng]; exact h _ hm⟩
-      revert h4
-      cases sf.ret <;> simp
+      refine ⟨List.mem_of_find?_eq_some hf, List.mem_of_find?_eq_some hg, h1, h2, h3,
+        tyBeq_eq _ _ h4, tysBeq_eq _ _ h5, by rw [hnf, hng]; exact h _ hm⟩
     · cases he
   · cases he
 
@@ -550,9 +549,8 @@ def lamCodeFailOkB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) : B
 /-- The lambdas of `lamCodesOf` whose codes are integers and whose applications fail exactly where
 their bodies do. -/
 def lamCodeFailsOf (R : InputRead) (r : TermSteps) (L0 : Link) : List LamCode :=
-  if R.total then (lamCodesOf R r L0).filter fun q =>
+  (lamCodesOf R r L0).filter fun q =>
     lamCodeFailOkB R r { L0 with ur := [] } q.eq && lamCodeFailOkB R r (L0.withRefs R r) q.eq
-  else []
 
 /-- **The applications of the codes of the lambdas of the query fail exactly where their bodies do**,
 in the graph of the link, where `lamCodeFailOkB` accepts them. -/
@@ -684,17 +682,7 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (h
       (.Env [] bs) M) :
     ∀ q ∈ lamCodeFailsOf R r L0, q.FailsIn G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
   intro q hq
-  unfold lamCodeFailsOf at hq
-  split at hq
-  swap
-  · cases hq
-  next hR' =>
-  have hD : Decides O R.program := by
-    have : R.program = .Program R.funs R.ctors R.sorts R.interps
-      (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
-      simp only [InputRead.program, hR', ↓reduceIte]
-    rw [this]
-    exact decides_total hO hR hTW
+  have hD : Decides O R.program := decides hO hR hTW _
   obtain ⟨hq, hf⟩ := List.mem_filter.mp hq
   obtain ⟨e, he, hqe⟩ := List.mem_filterMap.mp hq
   have he := (List.mem_filter.mp he).2

@@ -924,7 +924,7 @@ theorem pow2_dvd : ∀ (k : Nat) (v w : Int), (w - v).toNat = k → v ≤ w → 
     by_cases hw : w ≤ 0
     · have h1 : pow2 w = 1 := by rw [pow2]; simp [hw]
       have h2 : pow2 v = 1 := by rw [pow2]; simp [show v ≤ 0 by omega]
-      rw [h1, h2]; exact Int.dvd_refl 1
+      exact h1 ▸ h2 ▸ Int.dvd_refl 1
     · have h1 : pow2 w = 2 * pow2 (w - 1) := by rw [pow2]; simp [hw]
       rw [h1]
       exact Int.dvd_trans (pow2_dvd k v (w - 1) (by omega) (by omega)) (Int.dvd_mul_left _ _)

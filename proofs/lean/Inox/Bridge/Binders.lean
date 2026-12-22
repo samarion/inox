@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Bridge.Translation
+import Inox.BodyInst
 
 namespace Inox.Bridge
 
@@ -298,6 +299,65 @@ theorem varsOk_bound {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : Lis
     simp only [env_vars, lookup_var, hyx, dite_false] at hv
     simp only [__smtx_model_eval]
     rw [lookup_bound_other (fun h => hyx (nm_inj h.1))]
+    exact hV y U hy v hv
+
+/-- The model `M` where the constant of `x` has the value `w`: that of the body of a `let`. -/
+def letModel (D : List Data) (M : SmtModel) (x : Id) (T : Ty) (w : SmtValue) : SmtModel :=
+  setConsts M [(nm x, trT D T, w)]
+
+theorem lookup_let_other {M : SmtModel} {x : Id} {T : Ty} {w : SmtValue} {a : native_String}
+    {A : SmtType} (h : ¬ (a = nm x ∧ A = trT D T)) :
+    native_model_lookup (letModel D M x T w) a A = native_model_lookup M a A := by
+  rw [letModel, lookup_setConsts]
+  have : bindingOf [(nm x, trT D T, w)] a A = none := by
+    simp only [bindingOf, List.find?_cons, List.find?_nil]
+    split
+    · next hk =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hk
+      exact absurd ⟨hk.1.symm, hk.2.symm⟩ h
+    · rfl
+  rw [this]
+
+theorem lookup_let_self (M : SmtModel) (x : Id) (T : Ty) (w : SmtValue) :
+    native_model_lookup (letModel D M x T w) (nm x) (trT D T) = w := by
+  rw [letModel, lookup_setConsts]
+  simp [bindingOf]
+
+theorem wf_let {M : SmtModel} (hw : model_wf M) (x : Id) (T : Ty) {w : SmtValue}
+    (hT : __smtx_typeof_value w = trT D T) (hc : __smtx_value_canonical M.usortDom w = true) :
+    model_wf (letModel D M x T w) := by
+  refine wf_setConsts hw ?_
+  intro e he
+  simp only [List.mem_singleton] at he
+  subst he
+  exact ⟨hT, hc⟩
+
+theorem callsOk_let {S : List Sig} {x : Id} {T : Ty} (hfr : ∀ s ∈ S, x ≠ s.name) {n : Int}
+    {M : SmtModel} (hc : CallsOk G O P D S n M) (w : SmtValue) :
+    CallsOk G O P D S n (letModel D M x T w) := by
+  refine hc.of_same fun s' hs' ws => ?_
+  simp only [__smtx_model_eval]
+  rw [letModel, applyAll_setConsts, ← letModel,
+    lookup_let_other (fun h => hfr s' hs' (nm_inj h.1).symm)]
+
+theorem varsOk_let {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
+    {M : SmtModel} (hV : VarsOk D Γ (.Env tys vars) M) (x : Id) (T : Ty) (u : Value) :
+    VarsOk D ((x, T) :: Γ) (.Env tys (.Binding x u :: vars)) (letModel D M x T (trV D u)) := by
+  intro y U hy v hv
+  rw [List.lookup_cons] at hy
+  by_cases hyx : y = x
+  · subst hyx
+    simp only [beq_self_eq_true, Option.some.injEq] at hy
+    subst hy
+    simp only [env_vars, lookup_var, dite_true] at hv
+    cases hv
+    simp only [__smtx_model_eval]
+    exact lookup_let_self _ _ _ _
+  · have hne : (y == x) = false := by simp [hyx]
+    rw [hne] at hy
+    simp only [env_vars, lookup_var, hyx, dite_false] at hv
+    simp only [__smtx_model_eval]
+    rw [lookup_let_other (fun h => hyx (nm_inj h.1))]
     exact hV y U hy v hv
 
 end Agree

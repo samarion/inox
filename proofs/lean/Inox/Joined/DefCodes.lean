@@ -83,6 +83,59 @@ theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV T = some v) : TCV O P (erase T
     (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
   simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
 
+/-- A value of a function type `T` whose applications have no value: where the type has a default
+function value, one that assumes false first. -/
+def noAppV (T : Ty) : Value :=
+  match erase T with
+  | .FunctionType Ts U => match dfltE U with
+    | some b => .ClosureV (Ts.map (.Param "$x")) (.Assume (.BooleanLiteral false) b) (.Env [] [])
+    | none => .UnitV
+  | _ => .UnitV
+
+/-- `noAppV` is of the erased type, where this has a default function value. -/
+theorem noAppV_tcv {T : Ty} {v : Value} (h : dfltV (erase T) = some v) :
+    TCV O P (erase T) (noAppV T) := by
+  have he : erase (erase T) = erase T := erase_erase T
+  unfold noAppV
+  split
+  · next Ts U hT =>
+    rw [hT] at h he
+    obtain ⟨b, hb, -⟩ := Option.map_eq_some_iff.mp h
+    have htc : tcE (pCs P) (pSs P) [] [] ((param_ids (Ts.map (.Param "$x"))).zip
+        (erase_all ((param_types (Ts.map (.Param "$x"))).map (esubst fun x => List.lookup x []))))
+        (.Assume (.BooleanLiteral false) b) = some (erase U) := by
+      simp only [tcE, isTy]
+      exact dfltE_tc hb
+    have := TCV.clo (O := O) (P := P) (ps := Ts.map (.Param "$x"))
+      (b := .Assume (.BooleanLiteral false) b) (tys := []) (vs := [])
+      [] gtOk_nil [] [] (by simpa using htc) (fun x _ => by simp [ibVarTy, lookup_var])
+      (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
+    simp only [hb, hT]
+    rw [← he]
+    simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
+  · next hT =>
+    revert h
+    cases hE : erase T <;> simp only [dfltV, reduceCtorEq, false_imp_iff]
+    exact absurd hE (hT _ _)
+
+/-- The applications of `noAppV` have no value. -/
+theorem noAppV_apply (T : Ty) (n : Int) (xs : List Value) (r : Value) :
+    apply O P true n (noAppV T) xs ≠ .Ok r := by
+  intro h
+  unfold noAppV at h
+  split at h
+  · split at h
+    · rw [apply] at h
+      simp only [eval.eq_def _ _ _ _ _ (.Assume _ _)] at h
+      split at h
+      · cases h
+      split at h
+      · simp [eval_bool, eval] at h
+      · cases h
+      · cases h
+    · simp [apply] at h
+  · simp [apply] at h
+
 /-- The integer `j` is the code of no function value of the erasure of `T`, which has a default
 function value, `v`. -/
 def DfltAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (v : Value) (j : Int) :

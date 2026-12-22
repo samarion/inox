@@ -1391,6 +1391,18 @@ type of any parameters and result, dependent or not (`choose_witnesses`). In thi
 steps of a certificate name, of the function values of the variables of the input and of its lambdas
 (`lamRefs`).
 
+Where the query applies codes, Inox says with a Boolean function `f` where the applications by a
+function `h` fail (`fails!1 g x` for `dynLambda!1 g x`). The link reads `f` as a function whose value the
+graph gives: it is false exactly where the graph gives a value for `h` (`Link.nf`, `NoAnswer`), for
+any parameters and result. So the intended models know what `f` is of the applications
+([`Certify/CodeFails.lean`](../Inox/Certify/CodeFails.lean)):
+
+- a call of `h` that has a value where a condition holds doesn't fail there (`failPair_called`), and an
+  application that doesn't fail has a value, of the type of the result (`called_of_failPair`);
+- an application of the code of a lambda has the value of the body where it doesn't fail, and fails
+  exactly where the body of the lambda does (`lamClauses_ok`), on the condition of `reflB`
+  ([rules](rules.md#the-rules-about-lambdas-inoxruleslamrulelean-inoxcertifylambdaslean)).
+
 The values that `admissible` admits at a type are exactly the values of type-checked closures at
 the type without refinements (`admissible_iff_tcv`,
 [`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and whatever the
