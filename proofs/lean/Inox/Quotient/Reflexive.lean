@@ -149,6 +149,35 @@ theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) 
       exact ih _ hm (cmpA_mem hts t ht)
   | clo | prop => intro hc; simp [cmpT] at hc
 
+mutual
+/-- The types of values hold no representation outside closures. -/
+theorem stT_plain : ∀ t : Ty, (stT E t).Plain
+  | .TupleType ts => by
+    simp only [stT]; split
+    · exact .sh _
+    · exact .tup (stA_plain ts)
+  | .MapType u w => by
+    simp only [stT]; split
+    · exact .sh _
+    · exact .map _ (stT_plain w)
+  | .ADTType s ts => by
+    simp only [stT]; split
+    · exact .sh _
+    · exact .adt _ _
+  | .FunctionType ts u => .fn _ _
+  | .PropType => .prop
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _
+  | .RefinementType _ _ _ | .PiType _ _ | .SigmaType _ _ => .sh _
+theorem stA_plain : ∀ ts : List Ty, ∀ T ∈ stA E ts, T.Plain
+  | [], _, h => by cases h
+  | t :: ts, T, h => by
+    simp only [stA] at h
+    rcases List.mem_cons.1 h with rfl | h
+    · exact stT_plain t
+    · exact stA_plain ts T h
+end
+
 section
 variable (hO : O.Sound) (hL : Laws O P Rep)
   (hS : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x) (hC : SortsCmp E P) (hW : SortsOk E P W)

@@ -783,6 +783,29 @@ def SmallRep (Rep : Id → List Ty → Value → Prop) (k : Nat) (f : Id) (tps :
   Rep f tps x ∧ sizeOf x < k
 
 omit hC in
+/-- A value of size at most `k` holds representations of size less than `k`. -/
+theorem hasS_small {F : Id → List Ty → Option (List Shape)} {k : Nat} {S : Shape} {v : Value}
+    (h : HasS O P F Rep S v) : sizeOf v ≤ k → HasS O P F (SmallRep Rep k) S v := by
+  induction h with
+  | base h => exact fun _ => .base h
+  | tuple hl _ ih =>
+    exact fun hk => .tuple hl fun p hp => ih p hp
+      (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_tuple (List.of_mem_zip (a := p.1) (b := p.2) hp).1) hk))
+  | set _ ih => exact fun hk => .set fun x hx => ih x hx (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_set hx) hk))
+  | bag _ hd ih =>
+    exact fun hk => .bag (fun x n hx => ih x n hx (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_bag hx) hk))) hd
+  | map _ _ _ ih1 ih2 ih3 =>
+    exact fun hk => .map
+      (fun x v m => ih1 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_key m) hk)))
+      (fun x v m => ih2 x v m (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_map_val m) hk)))
+      (ih3 (Nat.le_of_lt (Nat.lt_of_lt_of_le size_map_default hk)))
+  | adt h1 h2 h3 h4 _ ih =>
+    exact fun hk => .adt h1 h2 h3 h4 fun p hp => ih p hp
+      (Nat.le_of_lt (Nat.lt_of_lt_of_le (size_adt (List.of_mem_zip (a := p.1) (b := p.2) hp).1) hk))
+  | quot h1 h2 h3 =>
+    exact fun hk => .quot h1 h2 ⟨h3, Nat.lt_of_lt_of_le (size_adt (by simp)) hk⟩
+
+omit hC in
 /-- The laws of the equivalences may be proved from the same laws on smaller representations, as
 those of an equivalence that compares values which hold values of quotients. By `hasS_of_reps`,
 equality is then an equivalence on the values of comparable types that are smaller. -/
