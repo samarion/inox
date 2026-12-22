@@ -1,8 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.InProgram
 import Inox.EncTypes
 import Inox.Typing
 import Inox.BagTyping
 import Inox.SetOps
+import Inox.SetTyping
 import Inox.FSound
 import Inox.FLocal
 import Inox.CallPred
@@ -103,13 +105,6 @@ theorem kindsEq_eq : ∀ {a b : List Kind}, kindsEq a b = true → a = b
     rw [kindEq_eq h.1, kindsEq_eq h.2]
   | [], _ :: _, h | _ :: _, [], h => by simp [kindsEq] at h
 end
-
-/-- The primitive values other than integers and booleans, whose equality is that of values
-in any program. -/
-def IsPrim : Value → Bool
-  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ => true
-  | _ => false
 
 mutual
 /-- The kind `k` where the type arguments of a sort have the kinds `ks`. -/
@@ -391,10 +386,14 @@ inductive Refines : Ty → Ty → Prop where
 /-- The kinds of the elements `i` of bags: `elem i`, or the kind of the values of their type. -/
 def BagKind (S : Sig) (i : Nat) (k : Kind) : Prop := k = .elem i ∨ k = S.elemKind i
 
+/-- The values of the kind have no functions in them, so that their equality is an equivalence. -/
+def Fo (S : Sig) (k : Kind) : Prop := ∃ A, S.fo A ∧ foKind A k = true
+
 /-- The type of a parameter of a quantifier, and what the encoder makes of it: a type of elements,
 a type of `PureTy`, whose refinements have predicates that call only the functions of `S.calls`, a
-type of bags whose elements are of these types, or tuples of these. The type of the elements of a bag
-may refine that of the elements `i`. -/
+type of bags, sets or maps whose elements, keys and values are of these types, or tuples of these. The
+type of the elements of a bag may refine that of the elements `i`, and those of the elements of a set
+and of the keys and values of a map may be refined. -/
 inductive ParamKind (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Ty → Kind → Prop where
   | elem {i : Nat} {a : Id} {k : Kind} (h : Te i (.TypeParameter a)) (hq : S.quant i = true)
       (hk : BagKind S i k) : ParamKind S N Te (.TypeParameter a) (.TypeParameter a) k
@@ -403,6 +402,14 @@ inductive ParamKind (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Ty
   | bag {i : Nat} {T A A' : Ty} {k : Kind} (h : ParamKind S N Te A A' k) (hk : BagKind S i k)
       (hT : Te i T) (hA : Refines T A) (hA' : Refines (encTy N T) A') :
       ParamKind S N Te (.BagType A) (.ADTType N.wbag [A']) (.bag i)
+  | set {T A A' : Ty} {k : Kind} (h : ParamKind S N Te A A' k) (hk : Fo S k)
+      (hA : Refines T A) (hA' : Refines (encTy N T) A') (hn : noBag N T = true) :
+      ParamKind S N Te (.SetType A) (.SetType A') (.set k)
+  | map {T U A A' B B' : Ty} {kk kv : Kind} (hk : ParamKind S N Te A A' kk)
+      (hv : ParamKind S N Te B B' kv) (hf : Fo S kk) (hA : Refines T A)
+      (hA' : Refines (encTy N T) A') (hn : noBag N T = true) (hB : Refines U B)
+      (hB' : Refines (encTy N U) B') (hm : noBag N U = true) :
+      ParamKind S N Te (.MapType A B) (.MapType A' B') (.map kk kv)
   | tupleNil : ParamKind S N Te (.TupleType []) (.TupleType []) (.tuple [])
   | tupleCons {t t' : Ty} {ts ts' : List Ty} {k : Kind} {ks : List Kind}
       (hk : ParamKind S N Te t t' k)
@@ -441,8 +448,8 @@ def closedPs : List Param → Bool
 end
 
 /-- The type `t` of an argument of a function that the input compares, and the kind of its values:
-a type of elements, a type of `PureTy` once erased, a type of bags of these, or tuples of these. The
-comparison ranges over the values of the erased type. -/
+a type of elements, a type of `PureTy` once erased, a type of bags, sets or maps of these, or tuples
+of these. The comparison ranges over the values of the erased type. -/
 inductive ArgTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Kind → Prop where
   | elem {i : Nat} {t : Ty} {k : Kind} (h : Te i t) (hq : S.quant i = true) (hk : BagKind S i k) :
       ArgTy S N Te t k
@@ -453,6 +460,11 @@ inductive ArgTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Kind �
       ArgTy S N Te t (pureKind S.paramKind (erase t))
   | bag {i : Nat} {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (hk : BagKind S i k) (hT : Te i t) :
       ArgTy S N Te (.BagType t) (.bag i)
+  | set {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (hk : Fo S k) (hn : noBag N t = true) :
+      ArgTy S N Te (.SetType t) (.set k)
+  | map {t u : Ty} {kk kv : Kind} (h : ArgTy S N Te t kk) (hv : ArgTy S N Te u kv) (hk : Fo S kk)
+      (hn : noBag N t = true) (hm : noBag N u = true) :
+      ArgTy S N Te (.MapType t u) (.map kk kv)
   | tupleNil : ArgTy S N Te (.TupleType []) (.tuple [])
   | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : ArgTy S N Te t k)
       (hr : ArgTy S N Te (.TupleType ts) (.tuple ks)) :
@@ -920,8 +932,9 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       Encodes N S Te cl Γ (.ExtSubsetOf a b) (.ExtSubsetOf a' b') .prop u
 
 /-- The type `t` that a value of the input has in it, and what the value has in the encoded program:
-its encoding, or itself. -/
-def TyEnc (N : Names) (t t' : Ty) : Prop := t' = t ∨ t' = encTy N t ∧ noBag N t = true
+its encoding, up to refinements, or itself. -/
+def TyEnc (N : Names) (t t' : Ty) : Prop :=
+  t' = t ∨ erase t' = encTy N (erase t) ∧ noBag N (erase t) = true
 
 /-- The value `v` of the input and the value `v'` of the encoded program are of the kind `k`
 and the same, up to the bags in them, which `v'` has the encodings of. The elements `i` of bags relate
@@ -1005,10 +1018,6 @@ def CtorIn (c s : Id) (fs : List (Id × Kind)) : Program → Prop
   | .Program _ cs ss _ _ _ => ∃ params tps, lookup_ctor cs c = .Ok (.Constructor c s params) ∧
       paramNames params = fs.map Prod.fst ∧ lookup_sort ss s = .Ok (.Sort s tps none none)
 
-/-- The program has the function `f`. -/
-def FunIn (f : Id) (tparams params : List Id) (body : Expr) : Program → Prop
-  | .Program fs _ _ _ _ _ => ∃ pts r, lookup_fun fs f = .Ok (.FunDef f tparams params pts r body)
-
 /-- The program interprets the uninterpreted function `f` at the type arguments `tps`. -/
 def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program → Prop
   | .Program _ _ _ is _ _ =>
@@ -1085,6 +1094,8 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
   kindR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v'
   relK : ∀ i v v', R i v v' → Rel O P N R E T0 Ko S (S.elemKind i) v v'
   noFunEq : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft
+  /-- The equality of the values without functions is an equivalence. -/
+  keyK : ∀ k, Fo S k → ∃ E', KeyEq O Ps (Dom (Rel O P N R E T0 Ko S k)) E'
   sortsS : SortsIn S.sorts S.invs Ps
   sortsP : SortsIn S.sorts S.invs P
   /-- The types of the elements have no type parameters that an environment binds. -/
@@ -1209,7 +1220,7 @@ theorem rel_map_inv {kk kv : Kind} {v v' : Value} (h : Rel O P N R E T0 Ko S (.m
 /-- The type of an empty set or map. -/
 theorem ty_enc (hO : O.Sound) {tys tys' : List TypeBinding} (hT : TysRel N tys tys') {t : Ty}
     (ht : noBag N t = true) : TyEnc N (O.resolve tys t) (O.resolve tys' (encTy N t)) :=
-  .inr ⟨by rw [hT.1, resolve_enc hO], noBag_resolve hO N tys t hT.2 ht⟩
+  .inr ⟨by rw [hT.1, resolve_enc hO, erase_enc], noBag_erase N _ (noBag_resolve hO N tys t hT.2 ht)⟩
 
 theorem shape_closure {K : Value → Prop} (hK : ∀ v, K v → has_closure v = false) {t : Value} {d : Nat}
     {ks : List Value} (h : Shape N K t d ks) : has_closure t = false := by
@@ -2510,6 +2521,98 @@ theorem bag_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat} {A 
           ih hc.2.2.2 fun y m hy => hk y m (List.mem_cons_of_mem _ hy)⟩
     exact typed xs hxs hk
 
+/-- The type of the elements of a set or of the entries of a map, in the environment, up to
+refinements, and what the encoder makes of it. -/
+theorem refines_enc (hO : O.Sound) {tys tys' : List TypeBinding} (hr : TysRel N tys tys')
+    {T A A' : Ty} (hA : Refines T A) (hA' : Refines (encTy N T) A') (hn : noBag N T = true) :
+    erase (O.resolve tys' A') = encTy N (erase (O.resolve tys A)) ∧
+      noBag N (erase (O.resolve tys A)) = true := by
+  rw [refines_erase hO tys hA, refines_erase hO tys' hA', hr.1, resolve_enc hO, erase_enc]
+  exact ⟨rfl, noBag_erase N _ (noBag_resolve hO N tys T hr.2 hn)⟩
+
+/-- The elements of sets are distinct when those that they relate to are. -/
+theorem distinct_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {k : Kind} (hk : Fo S k)
+    {xs xs' : List Value} (h : Each (Rel O P N R E T0 Ko S k) xs xs') :
+    (∃ fuel, distinct_values O Ps fuel xs = .Ok true) ↔
+      ∃ fuel, distinct_values O P fuel xs' = .Ok true := by
+  obtain ⟨E', hE⟩ := hB.keyK k hk
+  obtain ⟨A, hA, hk⟩ := hk
+  exact distinct_iff hB.sound hE (fun v v' h => ⟨v', h⟩)
+    (fun _ => rel_value_eq hB ⟨A, fun _ => hA, .inr hk⟩) (rel_closure hB k) h
+
+/-- The sets of a type, in the input, and those of its encoding. -/
+theorem set_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' : Ty} {k : Kind}
+    {tys tys' : List TypeBinding} (hA : TypedAlike O Ps P N R E T0 Ko S tys tys' A A' k) (hk : Fo S k)
+    (hT : erase (O.resolve tys' A') = encTy N (erase (O.resolve tys A)) ∧
+      noBag N (erase (O.resolve tys A)) = true) :
+    TypedAlike O Ps P N R E T0 Ko S tys tys' (.SetType A) (.SetType A') (.set k) := by
+  have hO := hB.sound
+  refine ⟨fun vars => set_wf (hA.wfS vars), fun vars => set_wf (hA.wfP vars),
+    fun vars vars' v hv => ?_, fun vars vars' v' hv => ?_⟩
+  · obtain ⟨b, xs, rfl, hb, hx, hd⟩ := (set_iff hO (hA.wfS vars)).1 hv
+    obtain ⟨xs', hr, hx'⟩ := Each.exists fun x h => hA.fwd vars vars' x (hx x h)
+    simp only [env_types] at hb
+    have he : erase (encTy N (erase b)) = encTy N (erase b) := by rw [erase_enc, erase_erase]
+    exact ⟨.SetV (encTy N (erase b)) xs', (set_iff hO (hA.wfP vars')).2
+      ⟨_, _, rfl, by rw [he, hb]; exact hT.1.symm, hx', (distinct_alike hB hk hr).1 hd⟩,
+      rel_set hr (.inr ⟨he, by rw [hb]; exact hT.2⟩)⟩
+  · obtain ⟨b, xs', rfl, hb, hx, hd⟩ := (set_iff hO (hA.wfP vars')).1 hv
+    obtain ⟨xs, hr, hx'⟩ := Each.exists fun x h => hA.back vars vars' x (hx x h)
+    simp only [env_types] at hb
+    exact ⟨.SetV (erase (O.resolve tys A)) xs, (set_iff hO (hA.wfS vars)).2
+      ⟨_, _, rfl, erase_erase _, hx', (distinct_alike hB hk hr.symm).2 hd⟩,
+      rel_set hr.symm (.inr ⟨by rw [erase_erase, hb]; exact hT.1, by rw [erase_erase]; exact hT.2⟩)⟩
+
+/-- The maps of a type, in the input, and those of its encoding. -/
+theorem map_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' B B' : Ty} {kk kv : Kind}
+    {tys tys' : List TypeBinding} (hA : TypedAlike O Ps P N R E T0 Ko S tys tys' A A' kk)
+    (hV : TypedAlike O Ps P N R E T0 Ko S tys tys' B B' kv) (hk : Fo S kk)
+    (hT : erase (O.resolve tys' A') = encTy N (erase (O.resolve tys A)) ∧
+      noBag N (erase (O.resolve tys A)) = true)
+    (hU : erase (O.resolve tys' B') = encTy N (erase (O.resolve tys B)) ∧
+      noBag N (erase (O.resolve tys B)) = true) :
+    TypedAlike O Ps P N R E T0 Ko S tys tys' (.MapType A B) (.MapType A' B') (.map kk kv) := by
+  have hO := hB.sound
+  have he : ∀ b : Ty, erase (encTy N (erase b)) = encTy N (erase b) := fun b => by
+    rw [erase_enc, erase_erase]
+  refine ⟨fun vars => map_wf (hA.wfS vars) (hV.wfS vars),
+    fun vars => map_wf (hA.wfP vars) (hV.wfP vars),
+    fun vars vars' v hv => ?_, fun vars vars' v' hv => ?_⟩
+  · obtain ⟨b, c, xs, d, rfl, hb, hc, hd, hx, hn⟩ := (map_iff hO (hA.wfS vars) (hV.wfS vars)).1 hv
+    obtain ⟨d', hd', hrd⟩ := hV.fwd vars vars' d hd
+    obtain ⟨xs', hr, hx'⟩ := Each.exists (xs := xs)
+      (R := EntryRel (Rel O P N R E T0 Ko S kk) (Rel O P N R E T0 Ko S kv))
+      (Q := fun | .MapEntry k w => O.has_type P (.Env tys' vars') k A' = true ∧
+        O.has_type P (.Env tys' vars') w B' = true)
+      fun | .MapEntry k w, h =>
+            let ⟨k', h1, h2⟩ := hA.fwd vars vars' k (hx k w h).1
+            let ⟨w', h3, h4⟩ := hV.fwd vars vars' w (hx k w h).2
+            ⟨.MapEntry k' w', ⟨h1, h3⟩, ⟨h2, h4⟩⟩
+    simp only [env_types] at hb hc
+    exact ⟨.MapV (encTy N (erase b)) (encTy N (erase c)) xs' d',
+      (map_iff hO (hA.wfP vars') (hV.wfP vars')).2
+        ⟨_, _, _, _, rfl, by rw [he, hb]; exact hT.1.symm, by rw [he, hc]; exact hU.1.symm, hd',
+          fun k w h => hx' _ h, (distinct_alike hB hk hr.keys).1 hn⟩,
+      rel_map hr hrd (.inr ⟨he b, by rw [hb]; exact hT.2⟩) (.inr ⟨he c, by rw [hc]; exact hU.2⟩)⟩
+  · obtain ⟨b, c, xs', d', rfl, hb, hc, hd, hx, hn⟩ :=
+      (map_iff hO (hA.wfP vars') (hV.wfP vars')).1 hv
+    obtain ⟨d, hd', hrd⟩ := hV.back vars vars' d' hd
+    obtain ⟨xs, hr, hx'⟩ := Each.exists (xs := xs')
+      (R := fun e' e => EntryRel (Rel O P N R E T0 Ko S kk) (Rel O P N R E T0 Ko S kv) e e')
+      (Q := fun | .MapEntry k w => O.has_type Ps (.Env tys vars) k A = true ∧
+        O.has_type Ps (.Env tys vars) w B = true)
+      fun | .MapEntry k' w', h =>
+            let ⟨k, h1, h2⟩ := hA.back vars vars' k' (hx k' w' h).1
+            let ⟨w, h3, h4⟩ := hV.back vars vars' w' (hx k' w' h).2
+            ⟨.MapEntry k w, ⟨h1, h3⟩, ⟨h2, h4⟩⟩
+    simp only [env_types] at hb hc
+    exact ⟨.MapV (erase (O.resolve tys A)) (erase (O.resolve tys B)) xs d,
+      (map_iff hO (hA.wfS vars) (hV.wfS vars)).2
+        ⟨_, _, _, _, rfl, erase_erase _, erase_erase _, hd', fun k w h => hx' _ h,
+          (distinct_alike hB hk hr.symm.keys).2 hn⟩,
+      rel_map hr.symm hrd (.inr ⟨by rw [erase_erase, hb]; exact hT.1, by rw [erase_erase]; exact hT.2⟩)
+        (.inr ⟨by rw [erase_erase, hc]; exact hU.1, by rw [erase_erase]; exact hU.2⟩)⟩
+
 /-- The values of a type of elements that quantifiers range over are typed alike. -/
 theorem elem_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {tys tys' : List TypeBinding}
     {i : Nat} {A A' : Ty} {k : Kind} (hq : S.quant i = true) (hk : BagKind S i k)
@@ -2633,6 +2736,10 @@ theorem param_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
   | bag _ hk hi hA hA' ih =>
     exact bag_alike hB ih hk (by rw [refines_erase hB.sound tys hA, hT.1 _ _ hi, hB.erased])
       (lit_types hB hT hi hA')
+  | set _ hk hA hA' hn ih => exact set_alike hB ih hk (refines_enc hB.sound hT.2.2 hA hA' hn)
+  | map _ _ hf hA hA' hn hV hV' hm ihk ihv =>
+    exact map_alike hB ihk ihv hf (refines_enc hB.sound hT.2.2 hA hA' hn)
+      (refines_enc hB.sound hT.2.2 hV hV' hm)
   | tupleNil => exact tupleNil_alike hB.sound
   | tupleCons _ _ iht ihr => exact tupleCons_alike hB.sound iht ihr
 
@@ -2703,10 +2810,6 @@ theorem params_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       obtain ⟨u', g1', r1⟩ := h1.back vars vars' u g1
       obtain ⟨us', g2', r2⟩ := ih.back (.Binding x u' :: vars) _ us g2
       exact ⟨u' :: us', (parts _ _ _ _ _ (wS vars) _).2 ⟨_, _, rfl, g1', g2'⟩, .tupleCons r1 r2⟩
-
-theorem param_ids_length : ∀ (ps : List Param), (param_ids ps).length = ps.length
-  | [] => by simp [param_ids]
-  | .Param _ _ :: ps => by simp [param_ids, param_ids_length ps]
 
 theorem bind_len : ∀ (ids : List Id) (vs : List Value), ids.length = vs.length →
     ∃ bs, bind_all ids vs = .Ok bs

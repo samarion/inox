@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagValues
+import Inox.BagTyping
+import Inox.Simplified
 import Inox.Lowered
 
 /-!

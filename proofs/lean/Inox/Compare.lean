@@ -69,6 +69,14 @@ theorem arg_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   have enc0 : ∀ i, O.resolve [] (encTy N (T0 i)) = encTy N (T0 i) := fun i => by
     have h := resolve_enc hO N [] (T0 i)
     rwa [hB.closed] at h
+  -- the types of the elements of sets and of the entries of maps
+  have enc : ∀ {t : Ty}, noBag N t = true →
+      erase (O.resolve [] (erase (O.resolve tys' (encTy N t)))) =
+        encTy N (erase (O.resolve [] (erase (O.resolve tys t)))) ∧
+      noBag N (erase (O.resolve [] (erase (O.resolve tys t)))) = true := fun hn => by
+    rw [hT.2.2.1, resolve_enc hO, erase_enc]
+    exact refines_enc hO (TysRel.nil N) .refl .refl
+      (noBag_erase N _ (noBag_resolve hO N tys _ hT.2.2.2 hn))
   induction h with
   | @elem i t k h hq hk =>
     have e := hB.erased i
@@ -88,6 +96,14 @@ theorem arg_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     · rw [hT.1 i _ hi, e, hB.closed, e]
     · rw [hT.2.1 i _ hi, erase_enc, e]
       simp only [hO.resolve_all, erase_all, enc0, erase_enc, e]
+  | set _ hk hn ih =>
+    rw [hO.resolve, encTy, hO.resolve tys']
+    simp only [erase]
+    exact set_alike hB ih hk (enc hn)
+  | map _ _ hk hn hm ihk ihv =>
+    rw [hO.resolve, encTy, hO.resolve tys']
+    simp only [erase]
+    exact map_alike hB ihk ihv hk (enc hn) (enc hm)
   | tupleNil =>
     rw [encTy, encTys, hO.resolve, hO.resolve tys']
     simp only [hO.resolve_all, erase, erase_all]

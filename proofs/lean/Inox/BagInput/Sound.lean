@@ -1,161 +1,165 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.Check
 import Inox.BagBase
-import Inox.BagValues
-import Inox.Merged
 
 /-!
 # The input with bags and its encoding: soundness
 
 Where `check` holds, a solution of the input `R0`, with its bags, gives one of the encoded input
-`Re` (`solution_encoded`): its bags are canonical, as they are of their types (`canon_of_typed`),
-and their encodings (`encVal`) are values of the encoder's bags, of their type
-(`has_type_bag`, `ofTy_bag`), that relate to them (`rel_entries`). The constraints of
-`Re` are then true of them, as `Coverage.encoded` shows of the encoded terms of the constraints
+`Re` (`solution_encoded`): the values of its variables relate to values of the types of the variables
+of `Re` (`param_alike`), as they do for quantifiers, with the relation of elements of bags that
+`base_exists` gives. The constraints of `Re` are then true of them, as `Coverage.encoded` shows of the encoded terms of the constraints
 of `R0`, with the names of the encoder that `bagsCheck` checks, so that nothing of the encoder
 is trusted (`Base`). Where `Re` has no solution, neither has `R0`.
 -/
 
 namespace Inox.BagInput
 
-open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined Inox.Lowered Inox.Bridge
-
-/-- The integers, which the elements of the bags are. -/
-def IsInt (v : Value) : Prop := ∃ n, v = .IntV n
-
-open Classical in
-/-- The equality of the elements. -/
-noncomputable def valEq (a b : Value) : Bool := decide (a = b)
+open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined Inox.Lowered
+  Inox.Bridge Inox.Simplified
 
 section
-variable {O : Oracle}
+variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {S : Inox.Encoded.Sig}
+  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
+  {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
 
-theorem keyEq_int (hO : O.Sound) (P : Program) : KeyEq O P IsInt valEq where
-  eq fuel a b ha hb := by
-    obtain ⟨n, rfl⟩ := ha
-    obtain ⟨m, rfl⟩ := hb
-    rw [hO.value_eq]
-    rfl
-  refl a _ := by simp [valEq]
-  symm a b _ _ h := by simp only [valEq, decide_eq_true_eq] at h ⊢; exact h.symm
-  trans a b c _ _ _ h1 h2 := by
-    simp only [valEq, decide_eq_true_eq] at h1 h2 ⊢; exact h1.trans h2
+/-- The typing of the values of the encoding of a type that quantifiers range over doesn't depend on
+the values of the variables. -/
+theorem param_vars (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
+    (hT : TysAt O N Te T0 tys tys') {t t' : Ty} {k : Kind} (h : ParamKind S N Te t t' k) :
+    ∀ vars vars' v, O.has_type P (.Env tys' vars) v t' = O.has_type P (.Env tys' vars') v t' := by
+  have hO := hB.sound
+  have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
+  induction h with
+  | @elem i a k h hq hk =>
+    have eP : O.resolve tys' (.TypeParameter a) = encTy N (T0 i) := by
+      simpa only [encTy] using hT.2.1 i _ h
+    intro vars vars' v
+    rw [(hB.typed i hq).tyP.same tys' vars _ v eP, (hB.typed i hq).tyP.same tys' vars' _ v eP]
+  | pure h =>
+    exact fun vars vars' v => has_type_same hO hB.sortsP hB.sortsP hSo.1 pP pP
+      (Inox.CallPred.pred_same hO ⟨hC.2, hC.2⟩ hB.sortsP hB.sortsP (invCalls hSo hB.sortsP))
+      (sizeOf v) v (Nat.le_refl _) 0 vars vars' h (by simp [Cond])
+  | bag h hk hi hA hA' _ =>
+    have w := (param_alike hB hSo hC hT (.bag h hk hi hA hA')).wfP
+    intro vars vars' v
+    rw [hO.has_type _ _ _ _ (w vars v), hO.has_type _ _ _ _ (w vars' v)]
+  | tupleNil =>
+    have w := (param_alike hB hSo hC hT .tupleNil).wfP
+    intro vars vars' v
+    rw [hO.has_type _ _ _ _ (w vars v), hO.has_type _ _ _ _ (w vars' v)]
+    cases v <;> try rfl
+    rename_i vs
+    dsimp only
+    rw [hO.have_types _ _ _ _ (by cases vs <;> wf_leaf),
+      hO.have_types _ _ _ _ (by cases vs <;> wf_leaf)]
+  | tupleCons h hr iht ihr =>
+    have w := (param_alike hB hSo hC hT (.tupleCons h hr)).wfP
+    have wt := (param_alike hB hSo hC hT h).wfP
+    have wr := (param_alike hB hSo hC hT hr).wfP
+    intro vars vars' v
+    cases v with
+    | TupleV vs =>
+      cases vs with
+      | nil =>
+        rw [hO.has_type _ _ _ _ (w vars _), hO.has_type _ _ _ _ (w vars' _)]
+        dsimp only
+        rw [hO.have_types _ _ _ _ (by wf_leaf), hO.have_types _ _ _ _ (by wf_leaf)]
+      | cons u us =>
+        rw [(tuple_typed hO (wt vars u) (wr vars _)).2, (tuple_typed hO (wt vars' u) (wr vars' _)).2,
+          iht vars vars' u, ihr vars vars' _]
+    | _ => rw [hO.has_type _ _ _ _ (w vars _), hO.has_type _ _ _ _ (w vars' _)]
 
-theorem keyEq_none (P : Program) : KeyEq O P (fun _ => False) valEq where
-  eq _ _ _ h _ := h.elim
-  refl _ h := h.elim
-  symm _ _ h _ _ := h.elim
-  trans _ _ _ h _ _ _ _ := h.elim
+theorem closed_not_fn {ss : List ADTSort} {free : Bool} :
+    ∀ T : Ty, closedOk ss free T = true → isFnTy T = false
+  | .RefinementType _ T _, h => closed_not_fn T (by simpa only [closedOk] using h)
+  | .FunctionType _ _, h | .PiType _ _, h => by simp [closedOk, readTy] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .RoundingModeType, _ | .FPType _ _, _ | .BVType _ _, _ | .BagType _, _
+  | .PropType, _ | .SigmaType _ _, _ | .TypeParameter _, _ | .SetType _, _ | .MapType _ _, _
+  | .TupleType _, _ | .ADTType _ _, _ => rfl
 
-theorem has_type_int (hO : O.Sound) (P : Program) (env : Env) (v : Value) :
-    O.has_type P env v .IntegerType = true ↔ IsInt v := by
-  rw [hO.has_type _ _ _ _ (by wf_leaf)]
-  cases v <;> simp [IsInt]
+theorem field_not_arrow {ss : List ADTSort} {tps : List Id} {T : Ty}
+    (h : fieldTyOk ss tps T = true) : isArrow T = false := by
+  cases T <;> simp_all [fieldTyOk, closedOk, readTy, isArrow]
 
-theorem has_type_int_env (hO : O.Sound) (P : Program) (bs : List Binding) (v : Value) :
-    O.has_type P (.Env [] bs) v .IntegerType = O.has_type P (.Env [] []) v .IntegerType :=
-  Inox.Merged.has_type_ext hO .IntegerType rfl _ _ v
+theorem forall_of_ofTys {cs : List Constructor} {ss : List ADTSort} {σ : List (Id × Ty)}
+    {q : Param → Value → Prop} : ∀ {fs : List Param} {vs : List Value},
+    OfTys cs ss (substParams σ fs) vs → (∀ p ∈ fs, ∀ v, q p v) → List.Forall₂ q fs vs
+  | [], _, h, _ => by simp only [substParams] at h; cases h; exact .nil
+  | .Param f T :: fs, _, h, hq => by
+    simp only [substParams] at h
+    cases h with
+    | cons _ hr => exact .cons (hq _ (.head _) _) (forall_of_ofTys hr fun p hp => hq p (.tail _ hp))
 
-theorem resolve_int (hO : O.Sound) : O.resolve_all [] [.IntegerType] = [.IntegerType] := by
-  rw [hO.resolve_all]
-  dsimp only
-  rw [hO.resolve_all, hO.resolve]
-
-theorem erase_int (hO : O.Sound) :
-    erase_all (O.resolve_all [] [.IntegerType]) = [.IntegerType] := by
-  rw [resolve_int hO]
-  rfl
+/-- Values of `OfTy` have no fields of function types, where the fields are of `fieldTyOk`. -/
+theorem fieldFns_of {Re : InputRead} (hC : ctorsTyOk Re.ctors Re.sorts = true) {U : Ty} {v : Value}
+    (h : OfTy Re.ctors Re.sorts U v) : FieldFns O Re U v := by
+  cases h with
+  | @adt c s tps fs vs tparams inv eq hc hs hl hvs =>
+    intro fs' tparams' inv' eq' hc' hs'
+    rw [hc] at hc'
+    cases hc'
+    have hm := (lookup_ctor_mem hc).1
+    have := List.all_eq_true.mp hC _ hm
+    simp only [hs, List.all_eq_true] at this
+    refine forall_of_ofTys hvs fun p hp v => ?_
+    cases p with
+    | Param f T => exact fun ha => by simp [field_not_arrow (this _ hp)] at ha
+  | _ => trivial
 
 end
 
-/-- The encoding of a value: that of a bag is its encoding as a value of the encoder's bags of
-integers (`encodeBag`), and other values are their own. -/
-def encVal (N : Inox.Bags.Names) : Value → Value
-  | .BagV _ xs => encodeBag N .IntegerType xs
-  | v => v
-
-/-- The bindings of the encodings of the values. -/
-def encBinds (N : Inox.Bags.Names) (bs : List Binding) : List Binding :=
-  bs.map fun | .Binding x v => .Binding x (encVal N v)
-
-theorem bind_all_enc (N : Inox.Bags.Names) :
-    ∀ (xs : List Id) (vs : List Value) (bs : List Binding), bind_all xs vs = .Ok bs →
-      bind_all xs (vs.map (encVal N)) = .Ok (encBinds N bs)
-  | [], [], bs, h => by
-    simp only [bind_all] at h
-    cases h
-    rfl
-  | [], _ :: _, _, h => by simp [bind_all] at h
-  | _ :: _, [], _, h => by simp [bind_all] at h
-  | x :: xs, v :: vs, bs, h => by
-    simp only [bind_all] at h
-    split at h
-    · next bs0 h0 =>
-      cases h
-      simp only [List.map, bind_all, bind_all_enc N xs vs bs0 h0]
-      rfl
-    · cases h
-    · cases h
-
-/-- What a value of a variable of the type `T` of the input with bags is, of the types that
-`varOk` takes. -/
-def Good (v : Value) : Ty → Prop
-  | .IntegerType => IsInt v
-  | .BooleanType => ∃ b, v = .BoolV b
-  | .BagType .IntegerType => ∃ t xs, v = .BagV t xs ∧ erase t = .IntegerType ∧ Canon valEq IsInt xs
-  | _ => True
-
 section
-variable {O : Oracle}
+variable {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
+  {E : Nat → Value → Value → Bool} {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
 
-theorem good_of_typed (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {env : Env}
-    {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
-    (h : (Inox.Simplified.OfTy cs ss T v ∧ O.has_type P env v T = true ∧ isFnTy T = false) ∨
-      (O.has_type P env v T = true ∧ isFnTy T = true)) :
-    Good v T := by
-  have ht : O.has_type P env v T = true := by
-    rcases h with h | h
-    · exact h.2.1
-    · exact h.1
-  unfold Good
-  split
-  · exact (has_type_int hO P env v).1 ht
-  · (rw [(hTW.so hO).has_type] at ht <;> try twf)
-    cases v <;> first | exact ⟨_, rfl⟩ | simp at ht
-  · (rw [(hTW.so hO).has_type] at ht <;> try twf)
-    cases v <;> simp at ht
-    rename_i t xs
-    refine ⟨t, xs, rfl, by simpa [hO.resolve, erase] using ht.1, ?_⟩
-    obtain ⟨f, hf⟩ := ht.2.2
-    exact canon_of_typed hO hTW (keyEq_int hO P) (fun w hw => (has_type_int hO P env w).1 hw)
-      (fun w ⟨n, hn⟩ => by subst hn; rfl) ht.2.1 hf
-  · trivial
-
-/-- A value of a variable of the input with bags relates to its encoding. -/
-theorem rel_of_good (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} {S : Inox.Encoded.Sig} {T U : Ty}
-    {k : Kind} (hk : varOk N T U k = true) {v : Value} (hv : Good v T) :
-    Rel O P N IsInt valEq .IntegerType (fun _ => False) S k v (encVal N v) := by
+/-- A value of a variable of the input with bags relates to a value of the variable in the encoded
+input. -/
+theorem var_enc (hB : Base O R0.program Re.program C.names R E (elemTy C) Ko C.sig.sig inv bi eq b1 b2)
+    (hSo : C.sig.sig.Ok) (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
+    (hT : TysAt O C.names (TeOf C.elems) (elemTy C) [] [])
+    (hcs : ctorsTyOk Re.ctors Re.sorts = true) {T U : Ty} {k : Kind}
+    (hk : varOk C Re.sorts T U k = true) {v : Value} {env : List Binding}
+    (hv : O.has_type R0.program (.Env [] env) v T = true) :
+    ∃ v', Rel O Re.program C.names R E (elemTy C) Ko C.sig.sig k v v' ∧ ∀ vars,
+      (OfTy Re.ctors Re.sorts U v' ∧ O.has_type Re.program (.Env [] vars) v' U = true ∧
+        isFnTy U = false) ∧ FieldFns O Re U v' := by
   unfold varOk at hk
+  rw [Bool.and_eq_true] at hk
+  obtain ⟨hU, hk⟩ := hk
   split at hk
-  · obtain ⟨n, rfl⟩ := hv
-    exact .int n
-  · obtain ⟨b, rfl⟩ := hv
-    exact .bool b
-  · obtain ⟨t, xs, rfl, ht, hxs⟩ := hv
-    exact Inox.Encoded.rel_entries (keyEq_int hO P) t (by rw [ht]; rfl) hxs
+  · next k' hp =>
+    cases kindEq_eq hk
+    have hp := paramKindCheck_sound hp
+    obtain ⟨v', h1, h2⟩ := (param_alike hB hSo hC hT hp).fwd env [] v hv
+    have ho : OfTy Re.ctors Re.sorts U v' := ofTy_of_typed hB.sound hB.typing hcs hU h1
+    exact ⟨v', h2, fun vars => ⟨⟨ho, by rw [param_vars hB hSo hC hT hp vars [] v']; exact h1,
+      closed_not_fn _ hU⟩, fieldFns_of hcs ho⟩⟩
   · cases hk
 
-/-- The values of the variables of the input with bags relate to their encodings, in the
-bindings of the solution and of its encoding. -/
-theorem vars_rel (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} {S : Inox.Encoded.Sig} :
+/-- The values of the variables of the input with bags relate to values of the variables of the
+encoded input, of their types there. -/
+theorem vars_enc (hB : Base O R0.program Re.program C.names R E (elemTy C) Ko C.sig.sig inv bi eq b1 b2)
+    (hSo : C.sig.sig.Ok) (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
+    (hT : TysAt O C.names (TeOf C.elems) (elemTy C) [] [])
+    (hcs : ctorsTyOk Re.ctors Re.sorts = true) {env : List Binding} :
     ∀ (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) (vs : List Value) (bs : List Binding),
-      varsOk N r0 re rc = true → bind_all (r0.map Prod.fst) vs = .Ok bs →
-      List.Forall₂ (fun v T => Good v T) vs (r0.map Prod.snd) →
-      ∀ x k, rc.lookup x = some k → ∃ v v', lookup_var bs x = .Ok v ∧
-        lookup_var (encBinds N bs) x = .Ok v' ∧
-        Rel O P N IsInt valEq .IntegerType (fun _ => False) S k v v'
-  | [], [], [], _, _, _, _, _, x, k, hl => by simp at hl
-  | (x, T) :: r0, (y, U) :: re, (z, k) :: rc, v :: vs, bs, h, hb, hg, x', k', hl => by
+      varsOk C Re.sorts r0 re rc = true → bind_all (r0.map Prod.fst) vs = .Ok bs →
+      List.Forall₂ (fun v T => O.has_type R0.program (.Env [] env) v T = true) vs
+        (r0.map Prod.snd) →
+      ∃ vs' bs', bind_all (re.map Prod.fst) vs' = .Ok bs' ∧
+        (∀ x k, rc.lookup x = some k → ∃ v v', lookup_var bs x = .Ok v ∧ lookup_var bs' x = .Ok v' ∧
+          Rel O Re.program C.names R E (elemTy C) Ko C.sig.sig k v v') ∧ ∀ vars,
+        List.Forall₂ (fun v T => (OfTy Re.ctors Re.sorts T v ∧
+            O.has_type Re.program (.Env [] vars) v T = true ∧ isFnTy T = false) ∨
+          (O.has_type Re.program (.Env [] vars) v T = true ∧ isFnTy T = true)) vs'
+          (re.map Prod.snd) ∧
+        List.Forall₂ (fun v T => FieldFns O Re T v) vs' (re.map Prod.snd)
+  | [], [], [], vs, bs, _, _, _ =>
+    ⟨[], [], by simp [bind_all], fun x k hl => by simp at hl, fun _ => ⟨.nil, .nil⟩⟩
+  | (x, T) :: r0, (y, U) :: re, (z, k) :: rc, v :: vs, bs, h, hb, hg => by
     simp only [varsOk, Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨rfl, rfl⟩, hk⟩, hr⟩ := h
     simp only [List.map, bind_all] at hb
@@ -164,109 +168,27 @@ theorem vars_rel (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} {S : Inox.En
       cases hb
       cases hg with
       | cons hv hrest =>
+      obtain ⟨v', hrel, hty⟩ := var_enc hB hSo hC hT hcs hk hv
+      obtain ⟨vs', bs', hb', hrels, htys⟩ :=
+        vars_enc hB hSo hC hT hcs r0 re rc vs bs0 hr hb0 hrest
+      refine ⟨v' :: vs', .Binding x v' :: bs', by simp [bind_all, hb'], fun x' k' hl => ?_,
+        fun vars => ⟨.cons (.inl (hty vars).1) (htys vars).1, .cons (hty vars).2 (htys vars).2⟩⟩
       by_cases hx : x' = x
       · subst hx
         simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at hl
         subst hl
-        refine ⟨v, encVal N v, ?_, ?_, rel_of_good hO hk hv⟩
-        · simp [lookup_var]
-        · simp [encBinds, lookup_var]
+        exact ⟨v, v', by simp [lookup_var], by simp [lookup_var], hrel⟩
       · have hne : (x' == x) = false := by simp [hx]
-        have hl' : rc.lookup x' = some k' := by
-          rw [List.lookup, hne] at hl
-          exact hl
-        obtain ⟨w, w', h1, h2, h3⟩ := vars_rel hO r0 re rc vs bs0 hr hb0 hrest x' k' hl'
-        refine ⟨w, w', ?_, ?_, h3⟩
-        · simp [lookup_var, hx, h1]
-        · simpa [encBinds, lookup_var, hx] using h2
+        rw [List.lookup, hne] at hl
+        obtain ⟨w, w', h1, h2, h3⟩ := hrels x' k' hl
+        exact ⟨w, w', by simp [lookup_var, hx, h1], by simp [lookup_var, hx, h2], h3⟩
     · cases hb
     · cases hb
-  | [], [], _ :: _, _, _, h, _, _, _, _, _ => by simp [varsOk] at h
-  | [], _ :: _, _, _, _, h, _, _, _, _, _ => by simp [varsOk] at h
-  | _ :: _, [], _, _, _, h, _, _, _, _, _ => by simp [varsOk] at h
-  | _ :: _, _ :: _, [], _, _, h, _, _, _, _, _ => by simp [varsOk] at h
-  | _ :: _, _ :: _, _ :: _, [], _, _, hb, _, _, _, _ => by simp [bind_all] at hb
+  | [], [], _ :: _, _, _, h, _, _ | [], _ :: _, _, _, _, h, _, _ | _ :: _, [], _, _, _, h, _, _
+  | _ :: _, _ :: _, [], _, _, h, _, _ => by simp [varsOk] at h
+  | _ :: _, _ :: _, _ :: _, [], _, _, hb, _ => by simp [bind_all] at hb
 
-/-- The encoding of a value of a variable of the input with bags is a value of its type in the
-encoded input. -/
-theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : InputRead}
-    (hN : N.Distinct) (hP : HasBags N Re.program) (hS : HasSort N inv bi Re.program)
-    (hW : HasWrap N eq Re.program)
-    {T U : Ty} {k : Kind} (hk : varOk N T U k = true) {v : Value} (hv : Good v T)
-    (B : List Binding) :
-    (Inox.Simplified.OfTy Re.ctors Re.sorts U (encVal N v) ∧
-      O.has_type Re.program (.Env [] B) (encVal N v) U = true ∧ isFnTy U = false) ∧
-    FieldFns O Re U (encVal N v) := by
-  unfold varOk at hk
-  split at hk
-  · obtain ⟨n, rfl⟩ := hv
-    exact ⟨⟨.int n, (has_type_int hO _ _ _).2 ⟨n, rfl⟩, rfl⟩, trivial⟩
-  · obtain ⟨b, rfl⟩ := hv
-    refine ⟨⟨.bool b, ?_, rfl⟩, trivial⟩
-    rw [hO.has_type]
-    · rfl
-    · twf
-  · rename_i b
-    simp only [beq_iff_eq] at hk
-    subst hk
-    obtain ⟨t, xs, rfl, _, hxs⟩ := hv
-    have hP' : HasBags N (.Program Re.funs Re.ctors Re.sorts Re.interps
-        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
-        (if Re.total then .TotalFunctions else .PartialFunctions)) := hP
-    have hS' : HasSort N inv bi (.Program Re.funs Re.ctors Re.sorts Re.interps
-        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
-        (if Re.total then .TotalFunctions else .PartialFunctions)) := hS
-    have hW' : HasWrap N eq (.Program Re.funs Re.ctors Re.sorts Re.interps
-        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
-        (if Re.total then .TotalFunctions else .PartialFunctions)) := hW
-    refine ⟨⟨ofTy_bag hP' hS' hW' rfl (fun w hw => by obtain ⟨n, rfl⟩ := hw; exact .int n) hxs,
-      hO.det (has_type_bag hO hN hP hS hW (erase_int hO) hxs
-        (fun w _ hm => by obtain ⟨n, rfl⟩ := canon_keys hxs w _ hm; exact Oracle.Det.int) B), rfl⟩, ?_⟩
-    obtain ⟨hwrap, _⟩ := hW'
-    intro fs tparams inv' eq' hc _
-    rw [hwrap] at hc
-    cases hc
-    exact .cons (fun h => by simp [isArrow] at h) .nil
-  · cases hk
-
-/-- The encodings of the values of the variables of the input with bags are values of their
-types in the encoded input. -/
-theorem vars_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : InputRead}
-    (hTW : O.TypingWF Re.program)
-    (hN : N.Distinct) (hP : HasBags N Re.program) (hS : HasSort N inv bi Re.program)
-    (hW : HasWrap N eq Re.program) (B : List Binding) :
-    ∀ (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) (vs : List Value),
-      varsOk N r0 re rc = true → List.Forall₂ (fun v T => Good v T) vs (r0.map Prod.snd) →
-      List.Forall₂ (fun v T => (Inox.Simplified.OfTy Re.ctors Re.sorts T v ∧
-          O.has_type Re.program (.Env [] B) v T = true ∧ isFnTy T = false) ∨
-        (O.has_type Re.program (.Env [] B) v T = true ∧ isFnTy T = true))
-        (vs.map (encVal N)) (re.map Prod.snd) ∧
-      List.Forall₂ (fun v T => FieldFns O Re T v) (vs.map (encVal N)) (re.map Prod.snd)
-  | [], [], [], [], _, _ => ⟨.nil, .nil⟩
-  | (x, T) :: r0, (y, U) :: re, (z, k) :: rc, v :: vs, h, hg => by
-    simp only [varsOk, Bool.and_eq_true] at h
-    cases hg with
-    | cons hv hrest =>
-    obtain ⟨h1, h2⟩ := enc_typed hO hN hP hS hW h.1.2 hv B
-    obtain ⟨r1, r2⟩ := vars_typed hO hTW hN hP hS hW B r0 re rc vs h.2 hrest
-    exact ⟨.cons (.inl h1) r1, .cons h2 r2⟩
-  | [], [], _ :: _, _, h, _ => by simp [varsOk] at h
-  | [], _ :: _, _, _, h, _ => by simp [varsOk] at h
-  | _ :: _, [], _, _, h, _ => by simp [varsOk] at h
-  | _ :: _, _ :: _, [], _, h, _ => by simp [varsOk] at h
-  | [], [], [], _ :: _, _, hg => by cases hg
-  | _ :: _, _ :: _, _ :: _, [], _, hg => by cases hg
-
-theorem varsOk_names {N : Inox.Bags.Names} :
-    ∀ (r0 re : List (Id × Ty)) (rc : List (Id × Kind)), varsOk N r0 re rc = true →
-      re.map Prod.fst = r0.map Prod.fst
-  | [], [], [], _ => rfl
-  | (x, T) :: r0, (y, U) :: re, (z, k) :: rc, h => by
-    simp only [varsOk, Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨⟨rfl, _⟩, _⟩, hr⟩ := h
-    simp [varsOk_names r0 re rc hr]
-  | [], [], _ :: _, h | [], _ :: _, _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by
-    simp [varsOk] at h
+end
 
 theorem queries_fst : ∀ (r0 re : List Expr) (rc : List (Expr × Expr)),
     queriesOk r0 re rc = true → ∀ p ∈ rc, p.1 ∈ r0
@@ -291,106 +213,147 @@ theorem queries_snd : ∀ (r0 re : List Expr) (rc : List (Expr × Expr)),
   | [], [], _ :: _, h, _, _ | [], _ :: _, _, h, _, _ | _ :: _, [], _, h, _, _
   | _ :: _, _ :: _, [], h, _, _ => by simp [queriesOk] at h
 
-theorem elem_int {t : Ty} (h : (match t with | .IntegerType => true | _ => false) = true) :
-    t = .IntegerType := by
-  cases t <;> simp_all
+section
+variable {O : Oracle}
+
+theorem elemKind_or (S : CSig) {T : Ty} {N : Inox.Bags.Names} {i : Nat} (h : elemOk N S T i = true) :
+    S.sig.elemKind i = .elem i ∨ S.sig.elemKind i = elemKindAt S i := by
+  simp only [elemOk, Bool.and_eq_true] at h
+  have h1 := h.1.1.1.1.1
+  unfold elemKindAt
+  split at h1
+  · next j hj => rw [hj, beq_iff_eq.1 h1]; exact .inl rfl
+  · next hj =>
+    split
+    · next j hj' => exact absurd hj' (hj j)
+    · exact .inr rfl
+
+/-- The elements of bags are of `elemOk`, also those that the signature doesn't number, of the
+type of the integers. -/
+theorem elemOk_all {C : Coverage} (h : elemsOk C = true) (i : Nat) :
+    elemOk C.names C.sig (elemTy C i) i = true := by
+  simp only [elemsOk, Bool.and_eq_true] at h
+  by_cases hi : i < C.sig.elems.length
+  · exact List.all_eq_true.1 h.2 i (List.mem_range.2 hi)
+  · have hl : C.elems.lookup i = none := by
+      rcases hx : C.elems.lookup i with _ | T
+      · rfl
+      · have := List.all_eq_true.1 h.1 _ (mem_of_lookup hx)
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at this
+        exact absurd this.1 hi
+    have hn : C.sig.elems[i]? = none := List.getElem?_eq_none (by omega)
+    have hT : elemTy C i = .IntegerType := by simp [elemTy, hl]
+    have hk : C.sig.sig.elemKind i = .elem i := by simp [CSig.sig, hn]
+    have hf : C.sig.sig.flatElem i = false := by simp [CSig.sig, hn]
+    have hq : C.sig.sig.quant i = false := by simp [CSig.sig, hn]
+    simp [elemOk, elemKindAt, hT, hk, hf, hq, erase, tyEq, noBag, foKind]
+
+/-- The types of elements are what the environment without type parameters makes them. -/
+theorem elems_at (hO : O.Sound) {C : Coverage} (h : elemsOk C = true) :
+    TysAt O C.names (TeOf C.elems) (elemTy C) [] [] := by
+  refine .of hO (fun i T hT => ?_) (TysRel.nil _)
+  simp only [elemsOk, Bool.and_eq_true] at h
+  have := List.all_eq_true.1 h.1 _ hT
+  simp only [Bool.and_eq_true] at this
+  rw [Inox.Bridge.resolve_empty hO]
+  exact (tyEq_eq this.2).symm
+
+theorem calls_same {S : CSig} (h : S.calls = []) (Ps P : Program) :
+    Inox.CallPred.Same S.sig.calls Ps P := by
+  have hc : ∀ f, S.sig.calls f = none := fun f => by simp [CSig.sig, h]
+  constructor <;> simp [Inox.CallPred.Defines, hc]
 
 /-- What `Coverage.encoded` assumes of the programs, where the check holds. -/
 theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
-    (hTW : O.TypingWF Re.program)
-    (hnames : C.names = L.N)
+    (hTW : O.TypingWF Re.program) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
-    (hsig : sigEmpty C = true) (hext : (C.sig.extEq || !R0.extEq) = true) :
-    Base O R0.program Re.program C.names IsInt valEq .IntegerType (fun _ => False) C.sig.sig
+    (hsig : sigEmpty C.sig = true) (hel : elemsOk C = true)
+    (hext : (C.sig.extEq || !R0.extEq) = true) :
+    ∃ R E, Base O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
   rw [hnames]
   obtain ⟨hN, hP, hS, hQ, h1, h2, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
   simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, _⟩, hk⟩ := hsig
-  have hk : C.sig.sig.elemKind = .elem ∨ C.sig.sig.elemKind = .int :=
-    (Bool.or_eq_true_iff.1 hk).imp kindEq_eq kindEq_eq
-  exact {
-    sound := hO, typing := hTW, names := hN, bags := hP, sort := hS, wrap := hW, onlyTrees := hoT,
-    onlyWrap := hoW, equals := hQ,
-    h12 := h12, keyS := keyEq_int hO _, key := keyEq_int hO _, keyOS := keyEq_none _,
-    keyO := keyEq_none _
-    elems := fun v h => (has_type_int hO _ _ v).1 h
-    ctorS := fun c s fs h => by simp [CSig.sig, hc] at h
-    ctor := fun c s fs h => by simp [CSig.sig, hc] at h
-    pctorS := fun c s fs h => by simp [CSig.sig, hpc] at h
-    pctor := fun c s fs h => by simp [CSig.sig, hpc] at h
-    merge := fun f g h => by simp [CSig.sig, hm] at h
-    elemTyS := elemTy_of_plain hO (plainSorts_none _) rfl rfl fun _ => by wf_leaf
-    elemTy := elemTy_of_plain hO (plainSorts_none _) rfl rfl fun _ => by wf_leaf
-    noBag := ⟨rfl, rfl⟩
-    inhab := fun _ => ⟨.IntV 0, (has_type_int hO _ _ _).2 ⟨0, rfl⟩⟩
-    noClosure := fun v ⟨n, hn⟩ => by subst hn; rfl
-    elemsS := fun v => Bool.eq_iff_iff.2
-      ((has_type_int hO _ _ v).trans (has_type_int hO _ _ v).symm)
-    kindK := fun hne v h => by
-      have hk' : C.sig.sig.elemKind = .int := hk.resolve_left hne
-      rw [hk'] at h
-      cases h with
-      | int n => exact ⟨n, rfl⟩
-    noFunEq := fun h => by
+  obtain ⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, hcs⟩ := hsig
+  have hc : ∀ c, C.sig.sig.ctors c = none := fun c => by simp [CSig.sig, hc]
+  have hpc : ∀ c, C.sig.sig.pctors c = none := fun c => by simp [CSig.sig, hpc]
+  have hs : ∀ s, C.sig.sig.sorts s = none := fun s => by simp [CSig.sig, hs]
+  have hsorts : ∀ Q : Program, Inox.Typing.SortsIn C.sig.sig.sorts C.sig.sig.invs Q := fun Q => by
+    cases Q
+    exact fun s _ _ h => by simp [hs] at h
+  have ok := fun i => by
+    have h := elemOk_all hel i
+    simp only [elemOk, Bool.and_eq_true] at h
+    exact h
+  exact ⟨_, _, base_exists (κ := elemKindAt C.sig) (A := fun _ => true) (oks := fun _ => false)
+    hO hTW hN hP hS hW hoT hoW hQ h12 hSo (calls_same hcs _ _)
+    { eq := fun _ _ _ h _ => h.elim, refl := fun _ h => h.elim, symm := fun _ _ h _ _ => h.elim
+      trans := fun _ _ _ h _ _ _ _ => h.elim }
+    (fun _ h => h.elim) (fun _ _ h _ _ _ => h.elim)
+    (fun c _ _ h => by simp [hc] at h) (fun c _ _ h => by simp [hc] at h)
+    (fun c _ _ h => by simp [hpc] at h) (fun c _ _ h => by simp [hpc] at h)
+    (fun f g h => by simp [CSig.sig, hm] at h)
+    (fun h => by
       have h' : C.sig.extEq = false := h
       rw [h'] at hext
       simp only [Bool.false_or, Bool.not_eq_eq_eq_not, Bool.not_true] at hext
       exact ⟨R0.funs, R0.ctors, R0.sorts, R0.interps,
         (if R0.total then .TotalFunctions else .PartialFunctions),
-        by simp [InputRead.program, hext]⟩
-    sortsS := by
-      simp only [InputRead.program, Inox.Typing.SortsIn]
-      intro s tps ctors h
-      simp [CSig.sig, hs] at h
-    sortsP := by
-      simp only [InputRead.program, Inox.Typing.SortsIn]
-      intro s tps ctors h
-      simp [CSig.sig, hs] at h }
+        by simp [InputRead.program, hext]⟩)
+    (hsorts _) (hsorts _) (fun i => elemKind_or _ (elemOk_all hel i))
+    ⟨fun c _ _ h => by simp [hc] at h, fun c _ _ h => by simp [hpc] at h⟩
+    (fun i => (ok i).1.1.2)
+    (fun i hi => ⟨fun _ => true, ⟨fun c _ _ h => by simp [hc] at h, fun c _ _ h => by simp [hpc] at h⟩,
+      by simpa [hi] using (ok i).1.2⟩)
+    (fun i => tyEq_eq (ok i).1.1.1.1.2) (fun i => hnames ▸ (ok i).1.1.1.2)
+    (plainSorts_none _) (plainSorts_none _)
+    (fun i hi => by
+      have h := (ok i).2
+      simp only [hi, Bool.not_true, Bool.false_or] at h
+      generalize elemTy C i = T at h ⊢
+      split at h
+      · next a =>
+        rw [kindEq_eq h]
+        exact ⟨.tparam a, fun _ => rfl⟩
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
+        refine ⟨?_, fun he => by simpa [he] using h5⟩
+        rw [kindEq_eq h4]
+        exact .pure (pureCheck_sound h1) (hnames ▸ tyEq_eq h2) h3)⟩
 
 /-- A solution of the input with bags gives one of the encoded input, where the check holds. -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
-    (hTW0 : O.TypingWF R0.program) (hTW : O.TypingWF Re.program)
+    (_hTW0 : O.TypingWF R0.program) (hTW : O.TypingWF Re.program)
     (h : check certificate R0 Re = true) {vs : List Value} (hs : InputSolution O R0 vs) :
     ∃ vs', InputSolution O Re vs' := by
   unfold check at h
   split at h
   · next L _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
-    have hB := base_of (O := O) hO hTW hnames hb hsig hext
-    obtain ⟨hN, hP, hS, -, -, -, -, hW, -, -⟩ := bagsCheck_sound hb
-    have hsig' := hsig
-    simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig'
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hel⟩, _⟩ := hsig'
-    have hel := elem_int hel
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hcs⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
+    have hok := coversRead_ok (Inox.Input.readInput certificate (some L.N))
+    have hSo := sigOk_sound hok.1
+    obtain ⟨R, E, hB⟩ := base_of (O := O) hO hTW hSo hnames hb hsig hel hext
+    simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
+    obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hcalls⟩ := hsig
+    have hT := elems_at hO hel
     obtain ⟨hty, _, bs, hbind, hq⟩ := hs
     have htyOf0 : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
       simp [InputRead.tyOf, hft0]
     have htyOfE : Re.vars.map (fun p => Re.tyOf p.1 p.2) = Re.vars.map Prod.snd := by
       simp [InputRead.tyOf, hftE]
     rw [htyOf0] at hty
-    have hgood : List.Forall₂ (fun v T => Good v T) vs (R0.vars.map Prod.snd) :=
-      hty.imp fun _ _ h => good_of_typed hO hTW0 h
-    have hbind' : bind_all (Re.vars.map Prod.fst) (vs.map (encVal L.N)) =
-        .Ok (encBinds L.N bs) := by
-      rw [varsOk_names _ _ _ hvars]
-      exact bind_all_enc _ _ _ _ hbind
-    have henc := Coverage.encoded (coversAt_ok certificate (.atom "Int") (some L.N)) hB
-      (fun f _ _ _ _ _ _ _ hl _ => by simp [hf] at hl)
-      (fun f _ _ _ hl => by simp [hu] at hl)
-      (fun f tps _ _ _ _ _ _ hl _ => by
-        have hm := inst_mem hl
-        rw [hfa] at hm
-        cases hm)
-      (env := .Env [] bs) (env' := .Env [] (encBinds L.N bs))
-      ⟨by rw [hel]; exact resolve_int hO, by rw [hel]; exact resolve_int hO, TysRel.nil _⟩
-      (fun x k hk => by rw [hnames]; exact vars_rel hO _ _ _ vs bs hvars hbind hgood x k hk)
+    obtain ⟨vs', bs', hbind', hrel, htys⟩ := vars_enc hB hSo (calls_same hcalls _ _) hT hcs _ _ _ vs
+      bs hvars hbind (hty.imp fun _ _ h => h.elim (·.2.1) (·.1))
+    have henc := Coverage.encoded hok hB
+      ⟨fun f is _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hf, entryAt] at hl,
+        fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl,
+        fun f tps _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hfa, entryOf] at hl⟩
+      (env := .Env [] bs) (env' := .Env [] bs') hT hrel
       (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
-    have hvt := vars_typed (O := O) hO hTW hN hP hS hW (encBinds L.N bs) _ _ _ vs hvars hgood
-    refine ⟨vs.map (encVal L.N), ?_, hvt.2, encBinds L.N bs, hbind', ?_⟩
+    refine ⟨vs', ?_, (htys []).2, bs', hbind', ?_⟩
     · rw [htyOfE, bindsOf_eq hbind']
-      exact hvt.1
+      exact (htys _).1
     · intro q hq'
       obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'
       exact henc p hp
