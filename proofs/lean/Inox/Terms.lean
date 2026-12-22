@@ -1746,7 +1746,7 @@ clause of `r` mentions them, which the link with the input chooses: the countere
 quantifiers, such as the code of a function value that only the facts apply, and the variables of
 the input (`FnHints.named`), such as one that only a lambda captures. They hold in every model, so
 nothing relies on this choice. The constants that the steps of `r` define are none of them, nor are
-those of types whose values the bridge doesn't compare. -/
+those of types that may have function values, which the bridge doesn't compare. -/
 def namedVars (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
   let baseNames := addClauseNames {} r.base
   let eqs := (r.skolems.map fun (_, k, _, _) => Term.Apply (.Apply (.UOp .eq) k) k) ++
@@ -1757,7 +1757,8 @@ def namedVars (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
         match fns.vars.lookup s with
         | some A => fns.apps.any fun p => beqFnTy A p.2
         | none => match T with
-          | .Int | .Bool | .Real | .BitVec _ => true
+          | .Int | .Bool | .Real | .BitVec _ | .Seq .Char => true
+          | .TypeRef _ | .Set _ | .Map _ _ => fns.fields.isEmpty
           | _ => false
       | none => false
     | _ => false

@@ -1947,15 +1947,36 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     | _ => false
   | _, _ => false
 
+/-- Whether `a` and `b` are different types (`tyNeq_ne`). -/
+def tyNeq (a b : Ty) : Bool := (tyFullEqFuel (tyDepth a + 1) a b) == some false
+
+theorem tyNeq_ne {a b : Ty} (h : tyNeq a b = true) : a ≠ b := by
+  intro he
+  have := ((fullEqFuel_spec (tyDepth a + 1)).1 a b false (beq_iff_eq.mp h)).mpr he
+  cases this
+
+/-- The query applies none of the function values whose results the graph `h` gives, as values of
+the type `B`: the link lowers no result of `h` (`Link.na`), and no dispatcher of the query has
+results of the type `B`. -/
+def Link.naFits (L : Link) (r : TermSteps) (h : Id) (B : Ty) : Bool :=
+  L.na.contains h && (sigsR r).all fun s => !s.app || tyNeq s.ret B
+
+theorem naFits_spec {L : Link} {r : TermSteps} {h : Id} {B : Ty} (hn : L.naFits r h B = true)
+    {s : Sig} (hs : s ∈ sigsR r) (ha : s.app = true) : s.ret ≠ B := by
+  simp only [Link.naFits, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
+    Bool.not_eq_true'] at hn
+  exact tyNeq_ne ((hn.2 s hs).resolve_left (by simp [ha]))
+
 /-- The results of the type `U` of the graphs of the types `ap` are values of the type `B`, as `ok`
 says or, where `B` is a type of function values, as the closures of a graph of `fg` (`fnRes`) whose
-results are, in turn, of the result type of `B`. -/
-def fitsTy (ok : Ty → Ty → Bool) (fg : List (Ty × Id)) (ap : Id → Option Ty) : Ty → Ty → Bool
+results are, in turn, of the result type of `B`, or that the query doesn't apply (`na`). -/
+def fitsTy (ok : Ty → Ty → Bool) (fg : List (Ty × Id)) (ap : Id → Option Ty)
+    (na : Id → Ty → Bool) : Ty → Ty → Bool
   | .FunctionType As B, U =>
     match fnRes fg U with
     | some (h, n) => n == As.length &&
       match ap h with
-      | some (.FunctionType _ U') => fitsTy ok fg ap B U'
+      | some (.FunctionType _ U') => na h B || fitsTy ok fg ap na B U'
       | _ => false
     | none => false
   | B, U => ok U B
@@ -1963,7 +1984,13 @@ def fitsTy (ok : Ty → Ty → Bool) (fg : List (Ty × Id)) (ap : Id → Option 
 /-- The query has the results of the type `U` of the graphs of the link as values of the type `B`:
 as `resOk` says, or as the closures of a graph (`fitsTy`). -/
 def Link.resFits (L : Link) (R : InputRead) (r : TermSteps) (B U : Ty) : Bool :=
-  fitsTy (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo) L.fg (L.appTy R) B U
+  fitsTy (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo) L.fg (L.appTy R)
+    (L.naFits r) B U
+
+/-- The query has the results of the type `U` of the graph `h` of the link as values of the type
+`B`, where it applies `h` (`Link.naFits`, `Link.resFits`). -/
+def Link.fitsAt (L : Link) (R : InputRead) (r : TermSteps) (h : Id) (B U : Ty) : Bool :=
+  L.naFits r h B || L.resFits R r B U
 
 theorem not_resOk_fn {D : List Data} {M : List (Ty × Id)} {τ τs : List (Id × Id)}
     {ds : Id → Bool} {fo : Ty → Bool} {U B : Ty} {As : List Ty} :
@@ -1981,7 +2008,7 @@ theorem resFits_spec {L : Link} {R : InputRead} {r : TermSteps} {B U : Ty}
     (h : L.resFits R r B U = true) :
     resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U B = true ∨
       ∃ As B' h' Ts U', B = .FunctionType As B' ∧ fnRes L.fg U = some (h', As.length) ∧
-        L.appTy R h' = some (.FunctionType Ts U') ∧ L.resFits R r B' U' = true := by
+        L.appTy R h' = some (.FunctionType Ts U') ∧ L.fitsAt R r h' B' U' = true := by
   unfold Link.resFits fitsTy at h
   split at h
   · next As B' =>
@@ -2002,23 +2029,27 @@ theorem resFits_of_resOk {L : Link} {R : InputRead} {r : TermSteps} {B U : Ty}
   · exact absurd h not_resOk_fn
   · exact h
 
-theorem resFits_congr {L L' : Link} {R : InputRead} {r : TermSteps} (hμ : L'.μ = L.μ)
+theorem fitsAt_congr {L L' : Link} {R : InputRead} {r : TermSteps} (hμ : L'.μ = L.μ)
     (hτ : L'.τ = L.τ) (hτs : L'.τs = L.τs) (hed : L'.elemData R = L.elemData R)
-    (hfg : L'.fg = L.fg) (hap : L'.appTy R = L.appTy R) :
-    ∀ {B U : Ty}, L'.resFits R r B U = L.resFits R r B U := by
-  intro B U
-  simp only [Link.resFits, hμ, hτ, hτs, hed, hfg, hap]
+    (hfg : L'.fg = L.fg) (hap : L'.appTy R = L.appTy R)
+    (hna : L'.na = L.na) :
+    ∀ {h : Id} {B U : Ty}, L'.fitsAt R r h B U = L.fitsAt R r h B U := by
+  intro h B U
+  have hn : L'.naFits r = L.naFits r := by
+    funext h B
+    simp only [Link.naFits, hna]
+  simp only [Link.fitsAt, Link.resFits, hμ, hτ, hτs, hed, hfg, hap, hn]
 
 /-- The variable `x` of the input, of a type of function values, is lowered to a typed function
 variable of the query of type `T` (the reading with the hints for function values): `ψ` maps it
 to a graph `h` of `fnT` of as many arguments as `T`, the closure that calls `h`, and the results
-of `h` are of the result type of `T` (`Link.resFits`). -/
+of `h` are of the result type of `T` (`Link.fitsAt`). -/
 def Link.typedVar (L : Link) (R : InputRead) (r : TermSteps) (x : Id) (T : Ty) : Bool :=
   (kind (dataOf r) T).isSome &&
   match T, L.ψ.lookup x with
   | .FunctionType As B, some h => L.fnT.lookup h == some As.length &&
       match L.appTy R h with
-      | some (.FunctionType _ U) => L.resFits R r B U
+      | some (.FunctionType _ U) => L.fitsAt R r h B U
       | _ => false
   | _, _ => false
 
@@ -2030,7 +2061,7 @@ def Link.lamVar (L : Link) (R : InputRead) (r : TermSteps) (y : Id) (T : Ty) : B
   match T, L.lm.lookup y with
   | .FunctionType As B, some (_, _, h) => L.fnT.lookup h == some As.length &&
       match L.appTy R h with
-      | some (.FunctionType _ U) => L.resFits R r B U
+      | some (.FunctionType _ U) => L.fitsAt R r h B U
       | _ => false
   | _, _ => false
 
@@ -2038,7 +2069,7 @@ theorem lamVar_spec {L : Link} {R : InputRead} {r : TermSteps} {y : Id} {T : Ty}
     (hv : L.lamVar R r y T = true) : (kind (dataOf r) T).isSome = true ∧
     ∃ As B ps b h Ts U, T = .FunctionType As B ∧ L.lm.lookup y = some (ps, b, h) ∧
       L.fnT.lookup h = some As.length ∧ L.appTy R h = some (.FunctionType Ts U) ∧
-      L.resFits R r B U = true := by
+      L.fitsAt R r h B U = true := by
   unfold Link.lamVar at hv
   simp only [Bool.and_eq_true] at hv
   obtain ⟨hk, hv⟩ := hv
@@ -2056,7 +2087,7 @@ theorem typedVar_spec {L : Link} {R : InputRead} {r : TermSteps} {x : Id} {T : T
     (hv : L.typedVar R r x T = true) : (kind (dataOf r) T).isSome = true ∧
     ∃ As B h Ts U, T = .FunctionType As B ∧ L.ψ.lookup x = some h ∧
       L.fnT.lookup h = some As.length ∧ L.appTy R h = some (.FunctionType Ts U) ∧
-      L.resFits R r B U = true := by
+      L.fitsAt R r h B U = true := by
   unfold Link.typedVar at hv
   simp only [Bool.and_eq_true] at hv
   obtain ⟨hk, hv⟩ := hv
