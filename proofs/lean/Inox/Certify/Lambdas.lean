@@ -1062,18 +1062,20 @@ def lamTab (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
 
 theorem capData_congr {L L' : Link} {R R' : InputRead}
     (h1 : ∀ s, L'.dataKind R' s = L.dataKind R s)
-    (h3 : ∀ s, L'.instTargs R' s = L.instTargs R s) (T : Ty) :
+    (h2 : ∀ s θ, L'.nm s θ = L.nm s θ)
+    (h3 : ∀ i s Us, L'.instIs R' i s Us = L.instIs R i s Us) (T : Ty) :
     L'.capData R' T = L.capData R T := by
   cases T with
-  | RefinementType x B p => simp only [Link.capData]; exact capData_congr h1 h3 B
-  | ADTType s Us => simp only [Link.capData, h1, h3]
+  | RefinementType x B p => simp only [Link.capData]; exact capData_congr h1 h2 h3 B
+  | ADTType s Us => simp only [Link.capData, h1, h2, h3]
   | _ => rfl
 
 theorem lamOkB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamOkB R (L.withInBs bs) = lamOkB R L := by
   funext D S Γ e
   have h : (L.withInBs bs).capData R = L.capData R := funext fun T =>
-    capData_congr (L := L) (L' := L.withInBs bs) (R := R) (R' := R) (fun _ => rfl) (fun _ => rfl) T
+    capData_congr (L := L) (L' := L.withInBs bs) (R := R) (R' := R)
+      (fun _ => rfl) (fun _ _ => rfl) (fun _ _ _ => rfl) T
   simp only [lamOkB, lamLowB, Link.capOk, h, sig_inBs]
   rfl
 
@@ -1081,7 +1083,8 @@ theorem capCodeB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     capCodeB R (L.withInBs bs) = capCodeB R L := by
   funext D Γ g u
   have h : (L.withInBs bs).capData R = L.capData R := funext fun T =>
-    capData_congr (L := L) (L' := L.withInBs bs) (R := R) (R' := R) (fun _ => rfl) (fun _ => rfl) T
+    capData_congr (L := L) (L' := L.withInBs bs) (R := R) (R' := R)
+      (fun _ => rfl) (fun _ _ => rfl) (fun _ _ _ => rfl) T
   simp only [capCodeB, Link.capOk, h]
   rfl
 
@@ -1090,7 +1093,7 @@ theorem capCodeB_interps (R : InputRead) (is : List Interpretation) (L : Link) :
   funext D Γ g u
   have h : L.capData { R with interps := is } = L.capData R := funext fun T =>
     capData_congr (L := L) (L' := L) (R := R) (R' := { R with interps := is }) (fun _ => rfl)
-      (fun _ => rfl) T
+      (fun _ _ => rfl) (fun _ _ _ => rfl) T
   simp only [capCodeB, Link.capOk, h]
   rfl
 
@@ -1127,7 +1130,8 @@ theorem lamTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
   have h1 : ∀ L', lamOkB { R with interps := is } L' = lamOkB R L' := fun L' => by
     funext D S Γ e
     have h : L'.capData { R with interps := is } = L'.capData R := funext fun T =>
-      capData_congr (L := L') (L' := L') (R := R) (R' := { R with interps := is }) (fun _ => rfl) (fun _ => rfl) T
+      capData_congr (L := L') (L' := L') (R := R) (R' := { R with interps := is })
+        (fun _ => rfl) (fun _ _ => rfl) (fun _ _ _ => rfl) T
     simp only [lamOkB, lamLowB, Link.capOk, h, sig_interps]
     rfl
   have h2 : ∀ L', lamFailOkB { R with interps := is } r L' = lamFailOkB R r L' := fun L' => by

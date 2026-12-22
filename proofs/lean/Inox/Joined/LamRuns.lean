@@ -73,7 +73,7 @@ value of the type `Ts → U` that `j` stands for, and `appFun` answers
 of `ws`, of the class of its result type. -/
 theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     {K : Id → List Ty → Option Id} (hC : ClassCodes O R.program cd)
-    {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {ds : Id → Bool} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
+    {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {ds : Insts} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     {H : Ty → Bool} {CT : DCodes} {W : List Value → List Value → Prop} {j : Int} {v : Value}
     (hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) v j) {ws : List Value} {a : Value}
     (h : appFun cd O R K (codesT O R.program cd) CT τ τs μ ds fg cg H W Ts U (.IntV j :: ws) = .Ok a) :

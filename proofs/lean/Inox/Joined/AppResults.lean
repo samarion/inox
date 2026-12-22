@@ -100,7 +100,7 @@ function at type arguments, which may have no interpretation, are such where one
 def codeRefs (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) :
     List (List SmtTerm × TRef) :=
   L.υ.flatMap fun (f, c) =>
-    match R.unintTys.find? (·.1 == f), L.ψ.lookup f,
+    match R.unintTys.find? (·.1 == L.fn f), L.ψ.lookup f,
       (sigsR r).find? fun s => decide (s.name = c) && s.params.isEmpty && !s.prop with
     | some (_, tps, T), some g, some s =>
       let t : TRef := ⟨[], [], .UConst (nm s.name) (s.toDef (dataOf r)).ty, .code g,
