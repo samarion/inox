@@ -4138,8 +4138,11 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
         (L.xTy R x).any fun U => tysEqB (erase_all (param_types ps)) (erase_all (fnParamTys U))) with
       | some (_, g) => acc ++ [(c, ps, b, g)]
       | none => acc) [] ++ lfB
+  -- the variables that the lambdas capture: witnesses and variables of the input
+  let caps := ω ++ ωg
+  let caps := caps ++ L.ρ.filter fun (x, y) => caps.all (·.1 != x) && Γt.any (·.1 == y)
   let la := (L.lm ++ lm ++ L.lc ++ lc ++ L.lf ++ lf).filterMap fun (y, ps, b, _) =>
-    let xs := (ω ++ ωg).filter fun (x, _) => occurs_free x (.Lambda ps b)
+    let xs := caps.filter fun (x, _) => occurs_free x (.Lambda ps b)
     if xs.isEmpty then none else some (y, xs)
   -- the types of the captured witnesses of other types than the integers
   let keys := let L := { L with ω, ωg, wa }; L.wkeys R ++ L.gkeys R
@@ -4234,6 +4237,76 @@ def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
     As.all (fun A => plainQField SD A || A matches .FunctionType _ _)
   | _ => false
 
+/-- The type that the body of a lambda of the link gives a variable `x` that it captures: the
+integers, or the type that `Link.lt` gives it, or, for a function variable of the input, which `ψ`
+has, the function type of its graph, whatever its parameters and result are. -/
+def Link.laTy (L : Link) (R : InputRead) (x : Id) : Option Ty :=
+  match L.ψ.lookup x with
+  | none => match L.lt.lookup x with
+    | some T => if L.capTy R T then some T else none
+    | none => some .IntegerType
+  | some g => match L.appTy R g with
+    | some (.FunctionType Ts U) => some (.FunctionType Ts U)
+    | _ => none
+
+/-- The type of a variable `x` that a lambda captures and that is no function value. -/
+def Link.ltTy (L : Link) (x : Id) : Ty := (L.lt.lookup x).getD .IntegerType
+
+/-- A variable `p.1` that a lambda of the link captures, which the variable `p.2` of the query
+passes: a witness or a variable of the input of its type (`Link.ltTy`), or a function variable of
+the input of `laTy`, which the query has as its code or as a closure. -/
+def laCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Id) : Bool :=
+  match L.ψ.lookup p.1 with
+  | none =>
+    let is (T : Option Ty) : Bool := T.any (Inox.Lowered.tyEq 1000 · (L.ltTy p.1))
+    (L.laTy R p.1).isSome &&
+    ((L.pre p.2).isNone && (is ((L.wkeys R).lookup p.2) &&
+      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome ||
+      L.ωg.any (·.2 == p.2) && is ((L.gkeys R).lookup p.2)) ||
+    L.pre p.2 == some p.1 && is (R.vars.lookup p.1) &&
+      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome)
+  | some _ => (L.laTy R p.1).isSome && L.pre p.2 == some p.1 && (R.vars.lookup p.1).any isFunArrow &&
+    ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome
+
+/-- `laCheck`. -/
+def LaOk (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Id) : Prop :=
+  L.ψ.lookup p.1 = none ∧ (L.laTy R p.1).isSome = true ∧
+    (L.pre p.2 = none ∧ ((L.pre p.2 = none ∧ (L.wkeys R).lookup p.2 = some (L.ltTy p.1) ∧
+      ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
+      (∃ q ∈ L.ωg, q.2 = p.2) ∧ (L.gkeys R).lookup p.2 = some (L.ltTy p.1)) ∨
+    L.pre p.2 = some p.1 ∧ R.vars.lookup p.1 = some (L.ltTy p.1) ∧
+      ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
+  ∃ g Ts U, L.ψ.lookup p.1 = some g ∧ L.appTy R g = some (.FunctionType Ts U) ∧
+    L.laTy R p.1 = some (.FunctionType Ts U) ∧ L.pre p.2 = some p.1 ∧
+    (∃ T, R.vars.lookup p.1 = some T ∧ isFunArrow T = true) ∧
+    ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T
+
+theorem laCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id}
+    (h : laCheck R r L p = true) : LaOk R r L p := by
+  unfold laCheck at h
+  split at h
+  · next hn =>
+    have hT : ∀ {o : Option Ty}, o.any (Inox.Lowered.tyEq 1000 · (L.ltTy p.1)) = true →
+        o = some (L.ltTy p.1) := fun {o} h => by
+      obtain ⟨T, rfl, hT⟩ := (Option.any_eq_true _ _).mp h
+      rw [Inox.Lowered.tyEq_eq _ _ _ hT]
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq,
+      List.any_eq_true] at h
+    obtain ⟨hl, ⟨hp, ⟨hw, hv⟩ | ⟨hg, hw⟩⟩ | ⟨⟨hp, hw⟩, hv⟩⟩ := h
+    · exact .inl ⟨hn, hl, .inl ⟨hp, .inl ⟨hp, hT hw, Option.isSome_iff_exists.mp hv⟩⟩⟩
+    · exact .inl ⟨hn, hl, .inl ⟨hp, .inr ⟨hg, hT hw⟩⟩⟩
+    · exact .inl ⟨hn, hl, .inr ⟨hp, hT hw, Option.isSome_iff_exists.mp hv⟩⟩
+  · next g hg =>
+    simp only [Bool.and_eq_true, Option.isSome_iff_exists, beq_iff_eq, Option.any_eq_true] at h
+    obtain ⟨⟨⟨⟨T0, hT0⟩, hpre⟩, T, hT, hfT⟩, T', hT'⟩ := h
+    have hT0' := hT0
+    simp only [Link.laTy, hg] at hT0'
+    rcases hA : L.appTy R g with _ | A
+    · simp [hA] at hT0'
+    · cases A <;> simp only [hA] at hT0' <;> cases hT0'
+      rename_i Ts U
+      exact .inr ⟨g, Ts, U, hg, hA, hT0, hpre, ⟨T, hT, hfT⟩, T', hT'⟩
+
 /-- The variable `c` of the query that names the closures of a lambda is no function that the
 graph or the query already has. -/
 def lamFree (R : InputRead) (r : TermSteps) (L : Link) (c : Id) : Bool :=
@@ -4243,34 +4316,9 @@ def lamFree (R : InputRead) (r : TermSteps) (L : Link) (c : Id) : Bool :=
   (L.pre c).isNone && ((L.wkeys R).lookup c).isNone && (L.appTy R c).isNone && L.υ.all (·.2 != c) && L.mg.all (fun m => m.h != c && m.c != c) &&
     L.cs.all (·.1 != c) && L.φ.all (·.2 != c) && r.equations.all (fun e => (sigOf e).name != c) &&
     (freeSigs r).all (·.name != c) &&
-    -- the variables that the call takes the values of are integer witnesses of the query, of
-    -- distinct variables of the input
-    ((L.la.lookup c).getD []).all (fun p => (L.pre p.2).isNone &&
-      ((L.wkeys R).lookup p.2 matches some .IntegerType) &&
-      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome ||
-      L.ωg.any (·.2 == p.2) && ((L.gkeys R).lookup p.2 matches some .IntegerType)) &&
+    -- the call takes the values of distinct variables of the input
+    ((L.la.lookup c).getD []).all (laCheck R r L) &&
     decide (((L.la.lookup c).getD []).map Prod.fst).Nodup
-
-theorem laOk_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id}
-    (h : ((L.pre p.2).isNone && ((L.wkeys R).lookup p.2 matches some .IntegerType) &&
-      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2).isSome ||
-      L.ωg.any (·.2 == p.2) && ((L.gkeys R).lookup p.2 matches some .IntegerType)) = true) :
-    (L.pre p.2 = none ∧ (L.wkeys R).lookup p.2 = some .IntegerType ∧
-      ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
-      (∃ q ∈ L.ωg, q.2 = p.2) ∧ (L.gkeys R).lookup p.2 = some .IntegerType := by
-  simp only [Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none, List.any_eq_true,
-    beq_iff_eq] at h
-  rcases h with ⟨⟨ha, hb⟩, hc⟩ | ⟨hq, hb⟩
-  · refine .inl ⟨ha, ?_, Option.isSome_iff_exists.mp hc⟩
-    revert hb
-    cases (L.wkeys R).lookup p.2 with
-    | none => simp
-    | some T => cases T <;> simp
-  · refine .inr ⟨hq, ?_⟩
-    revert hb
-    cases (L.gkeys R).lookup p.2 with
-    | none => simp
-    | some T => cases T <;> simp
 
 theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
     (h : lamFree R r L c = true) :
@@ -4279,15 +4327,12 @@ theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
     L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
     (∀ m ∈ L.mg, m.h ≠ c ∧ m.c ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
     (∀ e ∈ r.equations, (sigOf e).name ≠ c) ∧ (∀ s ∈ freeSigs r, s.name ≠ c) ∧
-    (∀ p ∈ (L.la.lookup c).getD [], (L.pre p.2 = none ∧
-      (L.wkeys R).lookup p.2 = some .IntegerType ∧
-      ∃ T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup p.2 = some T) ∨
-      (∃ q ∈ L.ωg, q.2 = p.2) ∧ (L.gkeys R).lookup p.2 = some .IntegerType) ∧
+    (∀ p ∈ (L.la.lookup c).getD [], LaOk R r L p) ∧
     (((L.la.lookup c).getD []).map Prod.fst).Nodup := by
   simp only [lamFree, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
     Option.isNone_iff_eq_none, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hv, h0⟩, h00⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
-  refine ⟨?_, h0, h00, h1, h2, h3, h4, h5, h6, h7, fun p hp => laOk_spec (h8 p hp), h9⟩
+  refine ⟨?_, h0, h00, h1, h2, h3, h4, h5, h6, h7, fun p hp => laCheck_spec (h8 p hp), h9⟩
   split at hv
   · next As B hl => exact ⟨As, B, hl⟩
   · cases hv
