@@ -698,11 +698,12 @@ structure DataProgram (E : Bool → Id → Bool) (O : Oracle) (P : Program) : Pr
     ∀ t ∈ param_types fs, FieldOk O P t
   quot : ∀ c s f, ctorSort P c = some s → sort_equality P c = some f → E true s = true
 
-theorem DataProgram.sorts {E : Bool → Id → Bool} {O : Oracle} {P : Program}
-    (h : DataProgram E O P) (hC : SortsCmp E P) : DetFields O P (dataSort E) := by
-  intro s θ c k fs hs hk
+theorem dataSort_fields {E : Bool → Id → Bool} {P : Program} (hC : SortsCmp E P) (s : Id)
+    (θ : List Ty) (c k : Id) (fs : List Param) (hs : dataSort E s θ = true)
+    (hk : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs)) (ts : List Ty)
+    (hf : fieldTys P c θ = some ts) : detBs (dataSort E) ts = true := by
   simp only [dataSort, Bool.and_eq_true] at hs
-  refine ⟨h.field c k s fs hk hs.1, fun ts hf => detBs_cmp ?_ ?_⟩
+  refine detBs_cmp ?_ ?_
   · cases P with
     | Program fns cs ss is eqm ft =>
     simp only [fieldTys] at hf
@@ -713,10 +714,18 @@ theorem DataProgram.sorts {E : Bool → Id → Bool} {O : Oracle} {P : Program}
   · exact hC.fields true c s θ ts (by
       cases P; simp only [ctors] at hk; simp only [ctorSort, hk]) hs.1 hs.2 (.inl rfl) hf
 
+theorem DataProgram.sorts {E : Bool → Id → Bool} {O : Oracle} {P : Program}
+    (h : DataProgram E O P) (hC : SortsCmp E P) : DetFields O P (dataSort E) := by
+  intro s θ c k fs hs hk
+  refine ⟨h.field c k s fs hk ?_, dataSort_fields hC s θ c k fs hs hk⟩
+  simp only [dataSort, Bool.and_eq_true] at hs
+  exact hs.1
+
 /-- The value of a quotient that holds a representation has a type of data. -/
 theorem typedRep_det {E : Bool → Id → Bool} {P P0 : Program} {O : Oracle}
-    (hT : O.TypingWF P0) (hO : O.Sound) (hP : DataProgram E O P) {f : Id} {tps : List Ty} {x : Value}
-    (h : TypedRep (CmpArgs E) O P f tps x) : ∃ c env s args, sort_equality P c = some f ∧
+    (hT : O.TypingWF P0) (hO : O.Sound)
+    (hP : ∀ c s f, ctorSort P c = some s → sort_equality P c = some f → E true s = true)
+    {f : Id} {tps : List Ty} {x : Value} (h : TypedRep (CmpArgs E) O P f tps x) : ∃ c env s args, sort_equality P c = some f ∧
       O.has_type P env (.ADTV c tps [x]) (.ADTType s args) = true ∧
         erase (resolveT (env_types env) (.ADTType s args)) = .ADTType s tps ∧
           detB (dataSort E) (.ADTType s tps) = true := by
@@ -738,15 +747,18 @@ theorem typedRep_det {E : Bool → Id → Bool} {P P0 : Program} {O : Oracle}
     · cases h0
   refine ⟨c, env, s, args, he, h, by simp only [resolveT, erase, key.1], ?_⟩
   have hs : simpleA tps = true := key.1 ▸ simple_eraseA _
-  have hq := hP.quot c s f key.2 he
+  have hq := hP c s f key.2 he
   simp [detB, dataSort, hs, hq, show cmpA E true tps = true from hc]
 
 /-- The representations of the quotients hold no function. -/
 theorem noFn_rep {E : Bool → Id → Bool} {P P0 : Program} {O : Oracle}
-    (hT : O.TypingWF P0) (hO : O.Sound) (hP : DataProgram E O P) (hC : SortsCmp E P) {f : Id}
+    (hT : O.TypingWF P0) (hO : O.Sound)
+    (hP : ∀ c s f, ctorSort P c = some s → sort_equality P c = some f → E true s = true)
+    (hC : SortsCmp E P) {f : Id}
     {tps : List Ty} {x : Value} (h : TypedRep (CmpArgs E) O P f tps x) : NoFn x := by
   obtain ⟨c, env, s, args, -, h, e, hd⟩ := typedRep_det hT hO hP h
-  cases noFn_typed hT hO.toSoundRest (hP.sorts hC) h (e ▸ hd) with
+  have hE := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) h
+  cases noFn_hasE (dataSort_fields hC) hE (e ▸ hd) with
   | scalar h => cases h
   | adt h => exact h x (.head _)
 
@@ -757,7 +769,7 @@ theorem typedRep_same {E : Bool → Id → Bool} {P P0 P0' : Program} {O O' : Or
     (hI : InvDet O P (dataSort E)) {f : Id} {tps : List Ty} {x : Value}
     (h : TypedRep (CmpArgs E) O P f tps x) : TypedRep (CmpArgs E) O' P f tps x := by
   have hc := h.1
-  obtain ⟨c, env, s, args, he, h, e, hd⟩ := typedRep_det hT hO hP h
+  obtain ⟨c, env, s, args, he, h, e, hd⟩ := typedRep_det hT hO hP.quot h
   have hW := hP.sorts hC
   have h1 := closed_type hT hO hW hI h (e ▸ hd)
   rw [e] at h1
