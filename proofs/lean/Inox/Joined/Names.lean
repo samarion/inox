@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Alpha
 import Inox.Joined.Read
 import Inox.Joined.LamTR
 import Inox.Joined.TcvOfTyped
@@ -329,6 +330,10 @@ captures, with the code of the closure in the environment of these values, as fo
   /-- The graphs that apply function values that the query never applies, of parameters or results
   that the link doesn't lower: no application is lowered to a call of them. -/
   na : List Id := []
+  /-- further lambdas whose closures the constants of `lm`, `lc` and `lf` name: each is that of its
+  constant up to the names of the variables that they bind (`Inox.Alpha.lamAlpha`), so that they
+  have one function value over the same values of the variables that they capture -/
+  lr : List (Id × List Param × Expr) := []
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -564,7 +569,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -1581,6 +1586,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   typFns := L.typFns
   lams c := ((L.lm.lookup c).map fun (ps, b, h) => (ps, b, .fn h ps.length)) <|>
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)
+  lamRens c := (L.lr.filter (·.1 == c)).map Prod.snd
   lamArgs c := (L.la.lookup c).getD []
   lamKind _ x := match L.capG R x with
     | some g => match L.fnT.lookup g with
@@ -1589,6 +1595,14 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | none => match L.lt.lookup x with
       | some T => valK L.τ (L.elemData R) T
       | none => .int
+
+/-- A lambda of `Link.lr` is that of its constant up to the names of the variables that they bind,
+and captures the variables of `Link.la`, as that of the constant does. -/
+def lrNamed (L : Link) : Id × List Param × Expr → Bool
+  | (c, ps, b) => match L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c) with
+    | some (ps0, b0, _) => Inox.Alpha.lamAlpha ps b ps0 b0 &&
+      ((L.la.lookup c).getD []).all fun p => occurs_free p.1 (.Lambda ps0 b0)
+    | none => false
 
 /-- The applications that `Link.sig` lowers to calls of a graph `g` that is none of `Link.na`. -/
 theorem sig_apps {L : Link} {R : InputRead} {g : Id} (h : L.na.contains g = false) :

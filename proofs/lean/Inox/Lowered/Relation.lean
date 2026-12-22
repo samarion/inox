@@ -975,9 +975,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | _ => false
       | [] => false
     | .Lambda ps b, .FunctionInvocation c tps args =>
-      match S.lams c with
-      | some (ps0, b0, k0) =>
-        exprEq 10000 (.Lambda ps0 b0) (.Lambda ps b) && Sub k0 k && tps.isEmpty &&
+      match S.lamOf c ps b with
+      | some k0 => Sub k0 k && tps.isEmpty &&
           capsEq S c Γ args (S.lamArgs c) &&
           (S.lamArgs c).all fun p => occurs_free p.1 (.Lambda ps b)
       | none => false
@@ -1741,7 +1740,7 @@ the query and expressions of the parameters of a function in its body, gives the
 the closure, of the kind `k`: the closure that calls the function that applies its code, or its
 code. -/
   | lam {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c : Id} {k : LK}
-      (hl : S.lams c = some (ps, b, k))
+      (hl : S.NamesLam c ps b k)
       {args : List Expr} (hvar : List.Forall₂ (CapArg S c Γ) (S.lamArgs c) args)
       (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true) :
       Lowers S Γ (.Lambda ps b) (.FunctionInvocation c [] args) k

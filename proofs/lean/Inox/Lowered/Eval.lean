@@ -329,12 +329,12 @@ def LamArgV (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c
   lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧
     VK S.cmap C (S.lamKind c x) w v CT
 
-/-- The lambdas that `S` names by constants (`LSig.lams`): in any environment that a lambda
+/-- The lambdas that `S` names by constants (`LSig.NamesLam`): in any environment that a lambda
 captures, of any type environment, its closure is of its kind, and the graph `G` of its constant
 gives the lowering of the closure at this kind from the arguments that stand for the captured
 values. -/
 def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) : Prop :=
-  ∀ c ps b k, S.lams c = some (ps, b, k) → ∀ env,
+  ∀ c ps b k, S.NamesLam c ps b k → ∀ env,
     capture env (.Lambda ps b) = env →
     ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) vs →

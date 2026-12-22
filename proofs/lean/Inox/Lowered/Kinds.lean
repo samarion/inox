@@ -1106,6 +1106,9 @@ structure LSig where
   closures that call the function that applies their codes (`.fn`), or their codes (`.code`). The
   arguments of the calls of a constant are the variables of `lamArgs` -/
   lams : Id → Option (List Param × Expr × LK) := fun _ => none
+  /-- further lambdas whose closures each constant of `lams` names, with that of `lams`: they have
+  the same function values over the same values of the variables that they capture -/
+  lamRens : Id → List (List Param × Expr) := fun _ => []
   /-- the variables that the lambda of each constant of `lams` captures and whose values its call
   takes as arguments, each with the variable of the query that gives its value, in the order of the
   arguments of the call -/
@@ -2347,6 +2350,32 @@ theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = tru
     ps = ps' := by
   simp only [paramsEq, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
   exact params_eq_of_all tyBeq_eq ps ps' h.1 h.2
+
+/-- The lambda of the parameters `ps` and the body `b` is one whose closures the constant `c`
+names, of the kind `k`: that of `LSig.lams`, or one of `LSig.lamRens`. -/
+def LSig.NamesLam (S : LSig) (c : Id) (ps : List Param) (b : Expr) (k : LK) : Prop :=
+  ∃ ps0 b0, S.lams c = some (ps0, b0, k) ∧ ((ps, b) = (ps0, b0) ∨ (ps, b) ∈ S.lamRens c)
+
+/-- The kind of the closures of a lambda that the constant `c` names (`LSig.NamesLam`). -/
+def LSig.lamOf (S : LSig) (c : Id) (ps : List Param) (b : Expr) : Option LK :=
+  (S.lams c).bind fun (ps0, b0, k) =>
+    if ((ps0, b0) :: S.lamRens c).any fun q => paramsEq 1000 ps q.1 && exprEq 1000 b q.2 then
+      some k
+    else none
+
+theorem LSig.lamOf_spec {S : LSig} {c : Id} {ps : List Param} {b : Expr} {k : LK}
+    (h : S.lamOf c ps b = some k) : S.NamesLam c ps b k := by
+  obtain ⟨⟨ps0, b0, k0⟩, hl, h⟩ := Option.bind_eq_some_iff.mp h
+  dsimp only at h
+  split at h
+  · next ha =>
+    cases h
+    obtain ⟨⟨ps', b'⟩, hm, he⟩ := List.any_eq_true.mp ha
+    simp only [Bool.and_eq_true] at he
+    cases paramsEq_eq he.1
+    cases exprEq_eq _ _ _ he.2
+    exact ⟨ps0, b0, hl, by simpa using hm⟩
+  · cases h
 
 /-- The types `Ts` and `Ts'` are the same, position by position. -/
 def tysEqB (Ts Ts' : List Ty) : Bool := tysBeq Ts Ts'

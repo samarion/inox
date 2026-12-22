@@ -347,6 +347,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the graphs of the types of function values are checked", L.gt.all (gtCheck R r L)),
    ("the lambdas named by function values are checked", L.lm.all (lamCheck R L)),
    ("the lambdas named by codes are checked", L.lc.all (lcCheck R r L)),
+   ("the renamed lambdas are checked", L.lr.all (lrCheck R L)),
    ("the typed function variables are checked", fnTCheck R r L),
    ("the held refinements", heldOk R.funs R.sorts),
    ("the typing functions are those of the types of parameters",
