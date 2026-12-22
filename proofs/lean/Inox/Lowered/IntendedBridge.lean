@@ -1331,14 +1331,13 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
     (hMerge : MapsOk (intendedGraph O Ps S Tg env0 baseG) O P S)
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
-    (hNT : NoTP S Ps)
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
     (B : Int) (env env' : Env)
     (hE : EnvOk (intendedGraph O Ps S Tg env0 baseG) O P S.ctors classCodes S.kinds
       (TypedCd O Ps env0 Tg) B Γ env env')
-    (hTy : LamTy S env) (fuel : Int) (hf : fuel ≤ m) (v : Value)
+    (fuel : Int) (hf : fuel ≤ m) (v : Value)
     (hv : feval noGraph O Ps fuel env e = .Ok v) :
     Has S.kinds (TypedCd O Ps env0 Tg) k v ∧ ∃ v' : Value, VK S.ctors classCodes k v v' ∧
       ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
@@ -1359,8 +1358,8 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
   have hFunTys := dispCheck_funTys hTg hDisp
   have hLC := intended_hLamC (baseG := baseG) hO hFunTys hC.capInj hCsL hLamsC hLamTy
   have hNone := intendedGraph_none (O := O) (Ps := Ps) (S := S) (Tg := Tg) (env := env0) hG
-  exact lowers_eval (CT := DCodes.all) (C := classCodes) hO hTW hF hC hNone hApp hUn hUnT hGF hLam hLC hInl hRef hMerge hBase hNT (fun h => nomatch h) m hLow
-    B env env' hE ⟨tyOk_nil _ _, hTy⟩ fuel hf v hv
+  exact lowers_eval (CT := DCodes.all) (C := classCodes) hO hTW hF hC hNone hApp hUn hUnT hGF hLam hLC hInl hRef hMerge hBase (fun h => nomatch h) m hLow
+    B env env' hE (tyOk_nil _ _) fuel hf v hv
 
 /-- Top-level soundness theorem composing `lower_lowers`, `lowers_eval`, and `hApp_classes` under
 `intendedGraph` when `dispPlainCheck` verifies plain argument kinds (`KTA`/`DataArgs`). -/
@@ -1412,14 +1411,13 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
     (hMerge : MapsOk (intendedGraph O Ps S Tg env0 baseG) O P S)
     (hBase : S.urefs ≠ [] → BaseSound (intendedGraph O Ps S Tg env0 baseG) O Ps P classCodes
       (TypedCd O Ps env0 Tg) S)
-    (hNT : NoTP S Ps)
     (hS0 : S.tenv = [])
     {lc : List Param → Expr → Option Id} (n : Nat) {m : Nat} {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK} (hl : lower S lc n Γ e = some (e', k))
     (B : Int) (env env' : Env)
     (hE : EnvOk (intendedGraph O Ps S Tg env0 baseG) O P S.ctors classCodes S.kinds
       (TypedCd O Ps env0 Tg) B Γ env env')
-    (hTy : LamTy S env) (fuel : Int) (hf : fuel ≤ m) (v : Value)
+    (fuel : Int) (hf : fuel ≤ m) (v : Value)
     (hv : feval noGraph O Ps fuel env e = .Ok v) :
     Has S.kinds (TypedCd O Ps env0 Tg) k v ∧ ∃ v' : Value, VK S.ctors classCodes k v v' ∧
       ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
@@ -1427,8 +1425,8 @@ theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id �
           feval (intendedGraph O Ps S Tg env0 baseG) O P fuel' env' e' = .Ok v' := by
   simp only [dispPlainCheck, Bool.and_eq_true] at hDisp
   refine lower_eval_intended_dom hO hR hTW hF hC hDs hCsK hCsC hTg hGs hCsL hDisp.1.1 hLamsC
-    (fun g ks k hg vs hvs => ?_) hLamTy hG hUn hUnT hGF hLam hInl hRef hMerge hBase hNT hS0 n hl B env env'
-    hE hTy fuel hf v hv
+    (fun g ks k hg vs hvs => ?_) hLamTy hG hUn hUnT hGF hLam hInl hRef hMerge hBase hS0 n hl B env env'
+    hE fuel hf v hv
   obtain ⟨As, U, hT, hktas⟩ := appsPlainCheck_sound hGs hDisp.2 g ks k hg
   exact ⟨As, U, hT, hO.det (have_typed hO (dataArgsCheck_sound hCsK hDisp.1.2) hktas hvs)⟩
 

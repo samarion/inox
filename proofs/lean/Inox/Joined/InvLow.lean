@@ -100,7 +100,6 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hMerge : MapsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hBase : (L.sig R).urefs ≠ [] →
       BaseSound G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R) CT)
-    (hNT : NoTP (L.sig R) R.program)
     (hDk : CT.plain = false → ∀ c, CT.fk c = ((L.sig R).kinds c).map (fun x => x.2.2)) (hS0 : (L.sig R).tenv = [])
     (hS : SigOk (dataOf r) (sigsR r))
     (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
@@ -175,7 +174,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
             · cases hz
           -- the call of the function the invariant is lowered to gives `true`
           obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
-            hMerge hBase hNT hDk hS0 N.toNat hlow 0 _ _ hEnv
+            hMerge hBase hDk hS0 N.toNat hlow 0 _ _ hEnv
             (.inl rfl) N (Int.self_le_toNat N) _ (hN N (le_refl _))
           rw [vr_bool rv] at hm
           have hf := hm (max N B') (le_refl _)

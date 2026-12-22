@@ -89,7 +89,7 @@ theorem refTruthSoundT_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
         ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
-    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT) (hNT : NoTP S Ps)
+    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     {lc : List Param → Expr → Option Id} {n : Nat}
     {D : List Inox.Bridge.Data} {K : Id → Option Id} {Cg : Codes} {tys : List (Id × LK × Ty)}
@@ -177,7 +177,7 @@ theorem refTruthSoundT_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
               (.Env [] (.Binding x (.IntV i) :: vars0)) (.Env tys' (.Binding x' (.IntV i) :: vars')) CT :=
             envOk_forall hΓ (.int i) rfl rfl
           obtain ⟨hh, v', rv, hm⟩ :=
-            lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hNT hDk hS0 hNR m.toNat
+            lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hS0 hNR m.toNat
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx (.inl rfl) m
               (Int.self_le_toNat m) _ hev
           obtain rfl := vt_prim_bool hh hvt

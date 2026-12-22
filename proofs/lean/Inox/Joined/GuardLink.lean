@@ -144,7 +144,7 @@ variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
 def LowEval (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
   ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
-    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env →
+    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
     ∀ fuel v, feval noGraph O Ps fuel env e = .Ok v →
       ∃ v', VK S.ctors C k v v' CT ∧ ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
 
@@ -152,7 +152,7 @@ def LowEval (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
 def LowStuck (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
   ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}, Lowers S Γ e e' k →
-    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env →
+    ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
     ∀ fuel, feval noGraph O Ps fuel env e = .Stuck → ∃ m, feval G O P m env' e' = .Stuck
 
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -183,10 +183,10 @@ theorem pred_agree {x y : Id} {p τ : Expr} {n0 : Nat}
       simp [List.lookup_cons, this] at hz
   have hp := lowered_agree (G := G) (P := P) hO hfk hk hEK
     (fun fuel r hv => by
-      obtain ⟨v', hvk, B', hB'⟩ := hLE hL 0 _ env' hE (.inl rfl) fuel _ hv
+      obtain ⟨v', hvk, B', hB'⟩ := hLE hL 0 _ env' hE fuel _ hv
       rw [vr_bool hvk] at hB'
       exact ⟨B', hB'⟩)
-    (fun fuel hs => hLS hL 0 _ env' hE (.inl rfl) fuel hs) hm
+    (fun fuel hs => hLS hL 0 _ env' hE fuel hs) hm
   exact holds_of_feval hO hTW hp
 
 include hO hTW hLE hLS hfk in

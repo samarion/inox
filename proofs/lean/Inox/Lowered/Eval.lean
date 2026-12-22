@@ -3171,20 +3171,12 @@ theorem list_sub {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {
       · obtain ⟨u, hu, he⟩ := h3 y hy
         exact ⟨u, .tail _ hu, he⟩
 
-/-- Where the signature lowers lambdas, the environment binds no type parameters. -/
-def LamTy (S : LSig) (env : Env) : Prop :=
-  env_types env = [] ∨ ∀ c, S.lams c = none ∧ S.lamsC c = none
-
-theorem lamTy_types {S : LSig} {env env' : Env} (h : LamTy S env)
-    (he : env_types env' = env_types env) : LamTy S env' := by
-  rw [LamTy, he]; exact h
-
 /-- The lowering of `S.base` is sound: what it lowers an expression to has the value of the
 expression, with enough fuel. -/
 def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     (Cd : Id → Value → Prop) (S : LSig) (CT : DCodes := DCodes.all) : Prop :=
   ∀ n Γ e e' k, lowersCheck S.base n Γ e e' k = true → ∀ B env env',
-    EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env → ∀ fuel v,
+    EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → ∀ fuel v,
       feval noGraph O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' CT ∧
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
 
