@@ -88,8 +88,7 @@ theorem extN_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     exact ⟨.bool this, fun _ _ => this⟩
   have hkf : fnKind k = true := by simpa using hkf
   have hkf' : fnKind k' = true := by
-    cases k <;> first | (simp [fnKind] at hkf; done) | skip
-    all_goals cases k' <;> first | rfl | (simp [extCompat, LK.eqB] at hc; done)
+    cases k <;> cases k' <;> first | rfl | simp [extCompat, LK.eqB, fnKind] at hc hkf
   have hv := relO_fn hv hkf
   have hw := relO_fn hw hkf'
   replace hk := hk.imp id fun h => h.resolve_right fun h => by rw [hkf] at h; cases h.1
