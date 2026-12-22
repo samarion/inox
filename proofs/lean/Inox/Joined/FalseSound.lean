@@ -426,7 +426,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   -- the lowering of Boolean expressions is sound
   (hLow : ∀ B Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
     EnvOk G O Pq S.ctors C S.kinds Cd B Γ env env' CT →
-    lowersCheck S 1000 Γ e e' .prim = true → ftruth noGraph O Ps fuel env e = .Ok r →
+    lowersCheck S 1000 [] Γ e e' .prim = true → ftruth noGraph O Ps fuel env e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
   -- and so is that of the values of bindings
   (hVal : ∀ B Γ vars e e' k fuel w,
@@ -465,7 +465,7 @@ theorem falseQ_sound :
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
       intro B Γ vars hEo a a' ha hh
       simp only [falseB, Bool.or_eq_true] at ha
-      have hlow : ∃ a0, lowersCheck S 1000 Γ a0 (lamSubW L true a') .prim = true ∧
+      have hlow : ∃ a0, lowersCheck S 1000 [] Γ a0 (lamSubW L true a') .prim = true ∧
           ftruth noGraph O Ps fuel (.Env [] vars) a0 = .Ok false := by
         rcases ha with ha | ha
         · exact ⟨a, ha, hh⟩
@@ -551,7 +551,7 @@ theorem falseQ_sound :
         (∃ B', EnvOk G O Pq S.ctors C S.kinds Cd B' c.Γ (.Env [] vs) env' CT) ∧
         DeclV O Ps c.Δ vs ∧ (c.top = true → vs = vars)
       have hB : ∀ c E, Inv c E → ∀ fuel, 0 ≤ fuel → ∀ a a',
-          lowersCheck S 1000 c.Γ a (lamSubW L true a') .prim = true →
+          lowersCheck S 1000 [] c.Γ a (lamSubW L true a') .prim = true →
           ftruthA (asmC noGraph O Ps) noGraph O Ps fuel E a = .Ok true →
           ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok (.BoolV true) := by
         rintro c _ ⟨vs, rfl, ⟨B1, hE1⟩, -⟩ fuel h0 a a' ha hh

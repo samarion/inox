@@ -671,6 +671,11 @@ theorem bind_lookup_val : ∀ (ps : List (Id × Ty)) (vs : List Value) (bs : Lis
         simp only [env_vars] at hw ⊢
         rw [lookup_var, dite_eq_right_of_eq_false (eq_false hxy)]; exact hw⟩
 
+/-- The variables bound to values have values. -/
+theorem envBd_of_bind {ps : List (Id × Ty)} {vs : List Value} {bs : List Binding}
+    (h : bind_all (ps.map Prod.fst) vs = .Ok bs) : EnvBd ps (Env.Env [] bs) :=
+  bind_lookup_val ps vs bs h
+
 /-- What the check asks of the equations `Lc` of lambdas: each is that of the closure of its body,
 read in its context of `lamCtxs` (`lamClosB`), and their codes that are not variables of the query
 are fresh (`codesB`). -/
@@ -860,6 +865,10 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {typed : Bool} {Ra : List AppRef}
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
+  have hBd : EnvBd Γr (Env.Env [] bs) :=
+    fun x T hx => by
+      obtain ⟨u, hu, -⟩ := bind_lookup _ vs bs hbs hvs x T hx
+      exact ⟨u, hu⟩
   -- an expression of the plain query holds in the reading `QH`
   have hqhP : ∀ q ∈ plainQuery r, ∃ n, QH G O Pr
       (dataOf r) (sigsR r) n Γr
@@ -975,8 +984,8 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {typed : Bool} {Ra : List AppRef}
     htrust hapart (keeps_codes (env := Env.Env [] bs) hLk) hbase
     (fun e he => ⟨sigOf e, (hE e he).1, (hE e he).prop, refsOf e, bodyOf e, (hE e he).2.1, (hE e he).2.2.1,
       (hE e he).2.2.2.1, (hE e he).2.2.2.2.1⟩)
-    (allBodies_ok hO hS.data hP.data (hgs _) hqs)
-    (fun _ h _ hsub => holds_reachedCovered hO hTW hty hS hP hNA rfl hEnv hbase rfl rfl hE rfl
+    ⟨hBd, allBodies_ok hO hS.data hP.data (hgs _) hqs⟩
+    (fun _ h _ hsub => holds_reachedCovered hO hTW hty hS hP hNA rfl hEnv hBd hbase rfl rfl hE rfl
         hqs (hgs _) hPB hEP hpq hRr hTy
         (hRa bs hbs) (hLs bs hbs) (hFs bs hbs) (hWs bs hbs)
         (lamEnvOk_of hbs hvs hLk.nodup hcore hcap) (hWvs bs hbs) hX (hXs bs hbs) h hsub)
@@ -1000,7 +1009,7 @@ theorem no_solutionQ_of_reachedTrAtL_nfX {typed : Bool} {Ra : List AppRef}
         simp only [plainCheck, Bool.and_eq_false_iff, List.all_eq_false]
         exact .inr ⟨t, ht, by simpa using hpb⟩)
       rw [htr]
-      exact pev hO hty hS hP.data hpl' (fun m => call_ty' hO hty hS hP m) hpt n _ true hEnv hn _ hw
+      exact pev hO hty hS hP.data hpl' (fun m => call_ty' hO hty hS hP m) hpt n _ true hEnv hBd hn _ hw
         hcalls (fun _ => hpcalls) hvars
     · obtain ⟨-, q', hq'⟩ := query_ty_of_check hD hF q (List.mem_filter.mpr ⟨hq, hqi⟩)
       rw [htr, tr_of_q hq']

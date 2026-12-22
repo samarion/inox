@@ -833,15 +833,56 @@ def dropAssumes : Sexp → Sexp
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => dropAssumes e)
   | a => a
 
+/-- The string literal of the name `x`, with its quotes doubled as SMT-LIB has them. -/
+def nameLit (x : String) : Sexp := .atom ("\"" ++ x.replace "\"" "\"\"" ++ "\"")
+
+/-- The value `v` of the variable `x` of a `let`, marked with its name: `(ite (xor (= "x" "x")
+true) v v)`, which has the value of `v`. Logos replaces the variable by its value, and the mark
+says where it was. -/
+def markVar (x : String) (v : Sexp) : Sexp :=
+  .expr [.atom "ite", .expr [.atom "xor", .expr [.atom "=", nameLit x, nameLit x], .atom "true"],
+    v, v]
+
+/-- The body `b` of a `let` of the variables `xs`, marked with them: `(ite (xor (= x x) true) b
+b)`, or a conjunction of the equalities for several variables. With the variables replaced by
+their marked values, it says which variables are bound there, and to which values. -/
+def markBody (xs : List String) (b : Sexp) : Sexp :=
+  let eqs := xs.map fun x => Sexp.expr [.atom "=", .atom x, .atom x]
+  match eqs with
+  | [] => b
+  | [eq] => .expr [.atom "ite", .expr [.atom "xor", eq, .atom "true"], b, b]
+  | eqs => .expr [.atom "ite", .expr [.atom "xor", .expr (.atom "and" :: eqs), .atom "true"], b, b]
+
 /-- `e` with its assumptions marked in a form that Logos reads: each `(assume c b)` is
 `(ite (xor c false) b b)`, which has the value of `b`, and which no other expression is read
-as. -/
+as. The variables of a `let` that a source expression introduces are marked too (`markVar`,
+`markBody`), since Logos replaces them by their values. -/
 def markAssumes : Sexp → Sexp
   | .expr [.atom "assume", c, b] =>
     .expr [.atom "ite", .expr [.atom "xor", markAssumes c, .atom "false"], markAssumes b,
       markAssumes b]
+  | .expr [.atom "let", .expr bs, body] =>
+    let xs := bs.filterMap fun
+      | .expr [.atom x, _] => some x
+      | _ => none
+    -- the lets of the source expressions (`src.let`) are kept, which Logos reads by
+    -- substitution: the others, of the input, are inlined by the lowering
+    let keep := !xs.isEmpty && xs.length == bs.length && xs.all (·.startsWith "src.let")
+    .expr [.atom "let", .expr (bs.attach.map fun ⟨bnd, _hb⟩ =>
+        match _hm : bnd with
+        | .expr [.atom x, v] =>
+          .expr [.atom x, if keep then markVar x (markAssumes v) else markAssumes v]
+        | other => markAssumes other),
+      if keep then markBody xs (markAssumes body) else markAssumes body]
   | .expr es => .expr (es.attach.map fun ⟨e, _⟩ => markAssumes e)
   | a => a
+termination_by e => sizeOf e
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := List.sizeOf_lt_of_mem _hb; subst _hm; simp_all; omega)
+    | (rename_i h; have := List.sizeOf_lt_of_mem h; omega)
 
 /-- `e` with the call of its typing symbol (`Inox.typingSymbol`) in place of each typing of a
 value, `((as typing!k T) mode x)`, and `true` in place of each inhabitedness of a type,

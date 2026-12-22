@@ -21,6 +21,7 @@ set_option linter.unusedSectionVars false
 variable [Inox.Bridge.FunTyping]
 variable {O : Oracle} {P : Program}
 
+
 /-- Closures `mkClo` of distinct functions or codes have distinct integers. -/
 theorem trV_mkClo_ne {D : List Data} {h h' : Id} {ps qs : List Param} {j k : Int}
     (hne : ¬(h = h' ∧ j = k)) : trV D (mkClo h ps j) ≠ trV D (mkClo h' qs k) := by
@@ -38,6 +39,7 @@ section Kinds
 def kindVal : LK → Int → Value
   | .fn h n, j => mkClo h (fnParams n) j
   | _, j => .IntV j
+
 
 theorem feval_equals_ok {G : Graph} {Q : Program} {m : Int} {env : Env} {a b : Expr} {x y : Value}
     (ha : feval G O Q m env a = .Ok x) (hb : feval G O Q m env b = .Ok y) :
