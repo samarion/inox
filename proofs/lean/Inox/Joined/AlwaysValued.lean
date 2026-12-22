@@ -58,7 +58,7 @@ def castTy : Ty → Bool
   | _ => false
 
 /-- The type is one of sets or bags of elements, or of maps of keys, of `f`. -/
-def collTy (f : Ty → Bool) : Option Ty → Bool
+def collArg (f : Ty → Bool) : Option Ty → Bool
   | some (.SetType T) | some (.BagType T) | some (.MapType T _) => f T
   | _ => false
 
@@ -86,7 +86,7 @@ def valued (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
   | n + 1, σ, F, Γ, e =>
     let ty := tcE cs ss GT σ Γ
     let V := valued fs cs ss GT n σ F Γ
-    let coll := fun a => collTy (foTy ss (foSorts cs ss)) (ty a)
+    let coll := fun a => collArg (foTy ss (foSorts cs ss)) (ty a)
     match e with
     | .IntegerLiteral _ | .BooleanLiteral _ | .UnitLiteral | .CharLiteral _ | .StringLiteral _
     | .BVLiteral _ _ _ | .FPLiteral _ _ _ | .Lambda _ _ | .RoundNearestTiesToEven
@@ -1139,7 +1139,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       obtain ⟨hc, h1⟩ := h
       obtain ⟨R, hR⟩ : ∃ R, tcE (pCs P) (pSs P) GT σ Γ (.FiniteSet es base) = some R := by
         cases hR : tcE (pCs P) (pSs P) GT σ Γ (.FiniteSet es base) with
-        | none => rw [hR] at hc; simp [collTy] at hc
+        | none => rw [hR] at hc; simp [collArg] at hc
         | some R => exact ⟨R, rfl⟩
       rw [hR] at hc
       simp only [tcE] at hR
@@ -1161,7 +1161,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       obtain ⟨hc, h1⟩ := h
       obtain ⟨R, hR⟩ : ∃ R, tcE (pCs P) (pSs P) GT σ Γ (.FiniteBag es base) = some R := by
         cases hR : tcE (pCs P) (pSs P) GT σ Γ (.FiniteBag es base) with
-        | none => rw [hR] at hc; simp [collTy] at hc
+        | none => rw [hR] at hc; simp [collArg] at hc
         | some R => exact ⟨R, rfl⟩
       rw [hR] at hc
       simp only [tcE] at hR
@@ -1184,7 +1184,7 @@ theorem valued_sound (hO : O.Sound) {GT : List (Id × List Ty × List Ty × Ty)}
       obtain ⟨⟨hc, h2⟩, h1⟩ := h
       obtain ⟨R, hR⟩ : ∃ R, tcE (pCs P) (pSs P) GT σ Γ (.FiniteMap es d kt vt) = some R := by
         cases hR : tcE (pCs P) (pSs P) GT σ Γ (.FiniteMap es d kt vt) with
-        | none => rw [hR] at hc; simp [collTy] at hc
+        | none => rw [hR] at hc; simp [collArg] at hc
         | some R => exact ⟨R, rfl⟩
       rw [hR] at hc
       simp only [tcE] at hR

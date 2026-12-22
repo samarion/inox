@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.AlwaysValued
 import Inox.Joined.HasTypeTcv
+import Inox.Joined.LamHasType
 import Inox.Joined.LamInstances
 import Inox.Joined.BodyVal
 import Inox.Joined.CallArgs
@@ -13,8 +14,9 @@ arguments of the types of its parameters, of the type of its result (`unint_tcv`
 type of the value of an expression with such calls (`typeU_ok`): it follows the calls, the functions
 of the input and the variables that the expression binds. Of the other operations it asks `valued`
 whether they have a value where their operands are variables of the types of theirs, so that it has
-all those that `valued` has, at every type: integers, reals, bit-vectors, strings, tuples and
-datatypes.
+all those that `valued` has, at every type: integers, reals, bit-vectors, strings, tuples,
+datatypes, sets, bags and maps. The arguments of the calls may be of any type of `typedTy` without
+function values.
 -/
 
 namespace Inox.Joined
@@ -43,6 +45,21 @@ def op3 (f : Expr → Expr → Expr → Expr) : List Expr → Expr
 def op4 (f : Expr → Expr → Expr → Expr → Expr) : List Expr → Expr
   | [a, b, c, d] => f a b c d
   | _ => .UnitLiteral
+
+/-- The keys and the values of entries, in turn. -/
+def unpair : List ExprPair → List Expr
+  | [] => []
+  | .ExprPair a b :: es => a :: b :: unpair es
+
+/-- The entries of `unpair`. -/
+def repair : List Expr → List ExprPair
+  | a :: b :: es => .ExprPair a b :: repair es
+  | _ => []
+
+/-- The map of a default value and entries. -/
+def opMap (K V : Ty) : List Expr → Expr
+  | d :: es => .FiniteMap (repair es) d K V
+  | [] => .UnitLiteral
 
 /-- The operands of an operation, and the operation on others. A divisor that is a literal is none
 of them. -/
@@ -124,6 +141,8 @@ def parts : Expr → Option (List Expr × (List Expr → Expr))
   | .BVWideningCast a w => some ([a], op1 (.BVWideningCast · w))
   | .IntToBV w s a => some ([a], op1 (.IntToBV w s))
   | .FiniteSet es T => some (es, (.FiniteSet · T))
+  | .FiniteBag es T => some (unpair es, fun ks => .FiniteBag (repair ks) T)
+  | .FiniteMap es d K V => some (d :: unpair es, opMap K V)
   | _ => none
 
 section
@@ -209,6 +228,40 @@ theorem lists_three {a b c : Expr} {ks : List Expr} {vs : List Value}
     obtain ⟨v, w, k, l, rfl, hb, hc, hk, hl⟩ := lists_two h1 h2
     exact ⟨u, v, w, j, k, l, rfl, ha, hb, hc, hj, hk, hl⟩
 
+/-- Entries of the same keys and values. -/
+theorem entries_eval : ∀ {es : List ExprPair} {ks : List Expr} {vs : List Value},
+    eval_list O P true n env (unpair es) = .Ok vs → eval_list O P true n env' ks = .Ok vs →
+      (∀ acc, eval_bag_entries O P true n env acc es =
+        eval_bag_entries O P true n env' acc (repair ks)) ∧
+      ∀ acc, eval_map_entries O P true n env acc es =
+        eval_map_entries O P true n env' acc (repair ks)
+  | [], ks, vs, h, h' => by
+    rw [unpair, eval_list] at h; cases h
+    cases ks with
+    | nil => exact ⟨fun _ => by rw [repair, eval_bag_entries, eval_bag_entries]; simp,
+        fun _ => by rw [repair, eval_map_entries, eval_map_entries]; simp⟩
+    | cons k ks => obtain ⟨_, _, h, _⟩ := list_cons h'; cases h
+  | .ExprPair a b :: es, ks, vs, h, h' => by
+    rw [unpair] at h
+    obtain ⟨v, ws, rfl, ha, h⟩ := list_cons h
+    obtain ⟨w, us, rfl, hb, h⟩ := list_cons h
+    cases ks with
+    | nil => rw [eval_list] at h'; cases h'
+    | cons k ks =>
+      obtain ⟨_, _, he, hk, h'⟩ := list_cons h'
+      cases he
+      cases ks with
+      | nil => rw [eval_list] at h'; cases h'
+      | cons l ks =>
+        obtain ⟨_, _, he, hl, h'⟩ := list_cons h'
+        cases he
+        obtain ⟨i1, i2⟩ := entries_eval h h'
+        constructor <;> intro acc
+        · rw [repair, eval_bag_entries, eval_bag_entries]
+          simp only [eval_int, ha, hb, hk, hl, i1]
+        · rw [repair, eval_map_entries, eval_map_entries]
+          simp only [ha, hb, hk, hl, i2]
+
 /-- An operation has the same value on operands of the same values. -/
 theorem parts_eval {e : Expr} {es ks : List Expr} {mk : List Expr → Expr} {vs : List Value}
     (h : parts e = some (es, mk)) (h1 : eval_list O P true n env es = .Ok vs)
@@ -293,6 +346,20 @@ theorem parts_eval {e : Expr} {es ks : List Expr} {mk : List Expr → Expr} {vs 
     obtain ⟨rfl, rfl⟩ := h
     rw [eval, eval]
     simp only [h1, h2, ht]
+  case FiniteBag =>
+    obtain ⟨rfl, rfl⟩ := h
+    rw [eval, eval]
+    simp only [(entries_eval h1 h2).1, ht]
+  case FiniteMap =>
+    obtain ⟨rfl, rfl⟩ := h
+    obtain ⟨v, vs', rfl, hd, h1⟩ := list_cons h1
+    cases ks with
+    | nil => rw [eval_list] at h2; cases h2
+    | cons k ks =>
+      obtain ⟨_, _, he, hk, h2⟩ := list_cons h2
+      cases he
+      rw [opMap, eval, eval]
+      simp only [(entries_eval h1 h2).2, hd, hk, ht]
 
 end
 
@@ -326,7 +393,7 @@ def unintTy (R : InputRead) (f : Id) (As : List Ty) : Option Ty :=
     | some (_, _, T) => match fnParts T with
       | some (ps, U, _) =>
         if ebeqs (param_types ps) As && ebeqs (erase_all As) As &&
-            As.all (argTyOk R.ctors R.sorts) && HasTyOk R.sorts U then some (erase U) else none
+            As.all (fun T => typedTy R.ctors R.sorts T && noFun T) && HasTyOk R.sorts U then some (erase U) else none
       | none => none
     | none => none
   else none
@@ -431,7 +498,7 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} {σ Γ : List (Id × Ty)} {e : E
 theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
     ∀ {ps : List Param} {vs : List Value} {env : Env}, (∃ bs, env = .Env [] bs) →
       TCVL O P (param_types ps) vs → (∀ T ∈ param_types ps, erase T = T) →
-      (param_types ps).all (argTyOk (pCs P) (pSs P)) = true → ParamsTyped O P env vs ps
+      (param_types ps).all (fun T => typedTy (pCs P) (pSs P) T && noFun T) = true → ParamsTyped O P env vs ps
   | [], _, _, _, h, _, _ => by rw [param_types] at h; cases h; trivial
   | .Param x T :: ps, _, env, he, h, hr, ha => by
     simp only [param_types] at h hr ha
@@ -440,9 +507,7 @@ theorem paramsTyped_of_tcv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
     | cons h hs =>
       obtain ⟨bs, rfl⟩ := he
       refine ⟨?_, paramsTyped_of_tcv hO hTW ⟨_, rfl⟩ hs (fun U hU => hr U (.tail _ hU)) ha.2⟩
-      have hv := ofTy_of_tcv (T := T) ((hr T (.head _)).symm ▸ h)
-      obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-      exact hTW.detC _ _ (hTW.detC_of_det (det_has_type_arg hO hv ha.1))
+      exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr ha.1.2) ha.1.1 (hr T (.head _)) bs h)
 
 /-- The calls of an uninterpreted function have values, of the type of `unintTy`. -/
 theorem unint_tcv (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
