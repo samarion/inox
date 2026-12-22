@@ -20,6 +20,15 @@ the datatype has no other constructors.
 namespace Inox.Bags
 open Inox.Semantics Inox.Encoded
 
+/-- Two results of a call that don't run out of fuel are the same. -/
+theorem call_det {O : Oracle} {P : Program} {g : Bool} (hO : O.Sound) {f : Id} {tps : List Ty}
+    {tenv : List TypeBinding} {vs : List Value} {n m : Int}
+    (h : call O P g n f tps tenv vs ≠ .OutOfFuel) (h' : call O P g m f tps tenv vs ≠ .OutOfFuel) :
+    call O P g n f tps tenv vs = call O P g m f tps tenv vs := by
+  rcases Int.le_total n m with hnm | hnm
+  · exact ((Inox.Bridge.call_mono_all hO hnm f tps tenv vs).resolve_left h).symm
+  · exact (Inox.Bridge.call_mono_all hO hnm f tps tenv vs).resolve_left h'
+
 /-- The trees of the encoder whose elements are of `K` and of multiplicities of zero or more. -/
 inductive Tree (N : Names) (K : Value → Prop) : Value → Prop where
   | leaf (tps : List Ty) : Tree N K (.ADTV N.leaf tps [])
@@ -110,7 +119,7 @@ theorem equals_equivalence (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {
       call O P false n eq tps [] [x, y] = .Ok (.BoolV true) → ∀ w, K w → m x w = m y w :=
     fun {x y n} hx hy h => by
       obtain ⟨n', hn⟩ := hm x y hx hy tps
-      have e := Inox.Bridge.call_det hO (g := false) (P := P) (f := eq) (tps := tps) (tenv := [])
+      have e := call_det hO (g := false) (P := P) (f := eq) (tps := tps) (tenv := [])
         (vs := [x, y]) (n := n) (m := n') (by rw [h]; nofun) (by rw [hn]; nofun)
       rw [h, hn] at e
       simpa using e
@@ -137,7 +146,7 @@ theorem equals_iff (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2
   obtain ⟨n', hn⟩ := hm s t hs ht tps
   constructor
   · rintro ⟨n, h⟩
-    have e := Inox.Bridge.call_det hO (by rw [h]; nofun) (by rw [hn]; nofun)
+    have e := call_det hO (by rw [h]; nofun) (by rw [hn]; nofun)
     rw [h, hn] at e
     simpa using e
   · intro h
@@ -148,8 +157,8 @@ theorem get_congr (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2 
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hE : KeyEq O P K E) {tps tps' : List Ty}
     {tenv : List TypeBinding} {s t w : Value} {n : Int} (hs : Tree N K s) (ht : Tree N K t)
     (hw : K w) (h : call O P false n eq tps [] [s, t] = .Ok (.BoolV true)) :
-    ∃ k m, call O P false m N.get tps' tenv [s, w] = .Ok (.IntV k) ∧
-      call O P false m N.get tps' tenv [t, w] = .Ok (.IntV k) := by
+    ∃ k m, call O P false m N.get tps' tenv [w, s] = .Ok (.IntV k) ∧
+      call O P false m N.get tps' tenv [w, t] = .Ok (.IntV k) := by
   obtain ⟨m, hd, hm⟩ := equals_iff hO hN hP hQ h12 hE tps
   have e := (hm s t hs ht).1 ⟨n, h⟩ w hw
   obtain ⟨d1, h1⟩ := hd s hs
@@ -311,7 +320,7 @@ theorem typed_step (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Di
         obtain ⟨fuel, r, hr, hv⟩ := hi
         have e := inv_elem (O := O) O.answer hP hS hN [B] tps tys' v1 n
         rw [call_with_answer'] at e
-        have e' := Inox.Bridge.call_det hO (by rw [hr]; nofun) (by rw [e]; nofun)
+        have e' := call_det hO (by rw [hr]; nofun) (by rw [e]; nofun)
         rw [hr, e] at e'
         cases e'
         simpa [value_holds] using hv

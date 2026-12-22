@@ -645,7 +645,7 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
         obtain ⟨v, hv, he⟩ := capVal_spec hty hD hw hEnv hV (fun x T hx =>
           bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hx))) h.1
         obtain ⟨ws, hws, hwv⟩ := lamArgs_back (Cd := CodeTy O R L)
-          (C := codesT (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L) h.2
+          (C := codesT O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L) h.2
           (.cons hv .nil)
         cases hws with
         | tupleCons hw1 hw2 =>

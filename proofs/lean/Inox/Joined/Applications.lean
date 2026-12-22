@@ -10055,7 +10055,7 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   apps : AppsTruth G O R.program (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (L.sig R)
     (linkCT O (linkCd O R.program) R L)
   /-- the constants of the uninterpreted functions are the codes of their interpretations -/
-  codes : CodesTruth G O R L (codesT (linkCd O R.program)) (linkCT (linkCd O R.program) R L)
+  codes : CodesTruth G O R L (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
 
 /-- What holds in the program of an input holds in the evaluator of the proofs, under total and under
 partial functions. -/
@@ -12514,23 +12514,23 @@ have the codes of closures of these (`Inox.Lowered.LamVar`), and those that name
 structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) (G : Graph)
     (vs : List Value) : Prop where
   link : ∃ Bs, L = Link.withInBs { L0 with ur := [] } Bs ∨ L = (L0.withRefs R r).withInBs Bs
-  sim : LinkSim G O (linkProgram R r L0) R.program (L.sig R) (codesT (linkCd O R.program))
-    (CodeTy O R L) (linkCT (linkCd O R.program) R L)
+  sim : LinkSim G O (linkProgram R r L0) R.program (L.sig R) (codesT O R.program (linkCd O R.program))
+    (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
   env : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
-    ∃ bsI B0, EnvOk G O (linkProgram R r L0) (L.sig R).ctors (codesT (linkCd O R.program)) (L.sig R).kinds
-      (CodeTy O R L) B0 (L.ctx R) (.Env [] bsI) (.Env [] bs) (linkCT (linkCd O R.program) R L)
+    ∃ bsI B0, EnvOk G O (linkProgram R r L0) (L.sig R).ctors (codesT O R.program (linkCd O R.program)) (L.sig R).kinds
+      (CodeTy O R L) B0 (L.ctx R) (.Env [] bsI) (.Env [] bs) (linkCT O (linkCd O R.program) R L)
   vars : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
     ∀ c ps b h, L.lc.lookup c = some (ps, b, h) →
       (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
         L.ωg.any (·.2 == p.2) = false ∧ L.capOk R p.1 = true) →
-      LamVar (L.sig R) (codesT (linkCd O R.program)) (CodeTy O R L) (linkCT (linkCd O R.program) R L) ((L.sig R).lamKind c)
+      LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind c)
         .IntV (L.lcCode (linkCd O R.program) R ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
         ((L.la.lookup c).getD [])
   varsFn : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
     ∀ c ps b h, L.lm.lookup c = some (ps, b, h) →
       (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
         L.ωg.any (·.2 == p.2) = false ∧ L.capOk R p.1 = true) →
-      LamVar (L.sig R) (codesT (linkCd O R.program)) (CodeTy O R L) (linkCT (linkCd O R.program) R L) ((L.sig R).lamKind c)
+      LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind c)
         (mkClo h (Inox.Lowered.fnParams ps.length))
         (L.lcCode (linkCd O R.program) R ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
         ((L.la.lookup c).getD [])

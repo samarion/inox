@@ -315,8 +315,8 @@ theorem appStepAt_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyp
     {bs : List Binding}
     (hctx : CtxOk (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M t.tenv t.ctx bs) {v w : Value}
-    (ht : HoldsAt (dataOf r) O R.program (L.sig R).ctors (codesT (linkCd O R.program))
-      (linkCT (linkCd O R.program) R L) M (.Env t.tenv bs) t.z t.k t.T t.A v w)
+    (ht : HoldsAt (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (.Env t.tenv bs) t.z t.k t.T t.A v w)
     {ps : List Param} {U : Ty} {dep : Bool}
     (hres : ∀ s n g ks k, appHead (dataOf r) s n t.k = some g → (L.sig R).apps g = some (ks, k) →
       ∀ vs, ParamsTyped O R.program (.Env t.tenv bs) vs ps →
@@ -390,18 +390,18 @@ theorem appStep_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTypin
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
-      (codesT (linkCd O R.program)) L.tys)
+      (codesT O R.program (linkCd O R.program)) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
     {known : List TRef} (hk : RefsHold (dataOf r) O R.program (L.sig R).ctors
-      (codesT (linkCd O R.program)) (linkCT (linkCd O R.program) R L) M known)
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M known)
     {A : List AppTerm}
     (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A) {t : TRef}
-    (ht : RefHold (dataOf r) O R.program (L.sig R).ctors (codesT (linkCd O R.program))
-      (linkCT (linkCd O R.program) R L) M t) :
-    GHold (dataOf r) O R.program (L.sig R).ctors (codesT (linkCd O R.program))
-      (linkCT (linkCd O R.program) R L) M (appStep R r L known A t) := by
+    (ht : RefHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M t) :
+    GHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (appStep R r L known A t) := by
   obtain ⟨bs, hctx, v, w, hv⟩ := ht
   unfold appStep
   split
@@ -419,8 +419,8 @@ theorem codeRefs_ok (hL : LinkTruth O R r L G) {M : SmtModel}
     (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A)
     {Gs : List SmtTerm} {t : TRef} (ht : (Gs, t) ∈ codeRefs R r L A) :
     t.tenv = [] ∧ t.ctx = [] ∧ ((∃ g ∈ Gs, __smtx_model_eval M g = .Boolean true) ∨
-      ∃ v w, HoldsAt (dataOf r) O R.program (L.sig R).ctors (codesT (linkCd O R.program))
-          (linkCT (linkCd O R.program) R L) M (.Env [] []) t.z t.k t.T t.A v w ∧
+      ∃ v w, HoldsAt (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
+          (linkCT O (linkCd O R.program) R L) M (.Env [] []) t.z t.k t.T t.A v w ∧
         ∃ g, t.k = .code g ∧ (R.total = true → ∀ ks k, (L.sig R).apps g = some (ks, k) → ∀ vs,
           Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ∀ n q,
             apply O R.program true n v vs = .Ok q → ResultAt O R t.T vs q)) := by
@@ -526,16 +526,16 @@ theorem codeResults_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosT
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
-      (codesT (linkCd O R.program)) L.tys)
+      (codesT O R.program (linkCd O R.program)) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
     {known : List TRef} (hk : RefsHold (dataOf r) O R.program (L.sig R).ctors
-      (codesT (linkCd O R.program)) (linkCT (linkCd O R.program) R L) M known)
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M known)
     {A : List AppTerm}
     (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A) :
-    GHold (dataOf r) O R.program (L.sig R).ctors (codesT (linkCd O R.program))
-      (linkCT (linkCd O R.program) R L) M (codeResults R r L known A) := by
+    GHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (codeResults R r L known A) := by
   intro G' t' hG'
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
