@@ -165,7 +165,8 @@ theorem sortEq_of_ctorTys {P : Program} {s : Id} {tps : List Ty} {c f : Id} {Fs 
       simp only [ctorTys, hk, hsr] at hF
       split at hF
       · rename_i hss
-        simp only [beq_iff_eq] at hss
+        simp only [Bool.and_eq_true, beq_iff_eq] at hss
+        replace hss := hss.1
         simp only [hk, hss, hsr] at hf
         simp [sortEq, hsr, hf]
       · cases hF
@@ -521,10 +522,12 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
       · simp at hb
     · simp at ha
   | .SetType U, a, b, hs, hT, ha, hb => by
-    cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
+    cases a <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at ha
     rename_i t xs
-    cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
+    cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
     rename_i t' ys
+    replace ha := ha.1
+    replace hb := hb.1
     simp only [foTy] at hT
     simp only [Value.SetV.sizeOf_spec, max_lt_iff] at hs
     rw [valAll_iff] at ha hb
@@ -547,6 +550,8 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
     rename_i k t xs d
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
     rename_i k' t' ys e
+    replace ha := ha.1.1
+    replace hb := hb.1.1
     simp only [foTy, Bool.and_eq_true] at hT
     simp only [Value.MapV.sizeOf_spec, max_lt_iff] at hs
     rw [valMap_iff] at ha hb
@@ -1434,13 +1439,13 @@ theorem tr_fo : ∀ {T : Ty} {a b : Value}, TR O P T a b →
   | _, _, _, .base _, _ => rfl
   | _, _, _, .tuple h, hT => by simp only [canonP]; rw [trl_fo h (by simpa only [foTy] using hT)]
   | _, _, _, .adt hF h _ _, hT => by simp only [canonP]; rw [trl_fo h (ctorTys_foTys hF hT)]
-  | _, _, _, .set h, hT => by simp only [canonP]; rw [tre_fo h (by simpa only [foTy] using hT)]
-  | _, _, _, .map h hd, hT => by
+  | _, _, _, .set h _, hT => by simp only [canonP]; rw [tre_fo h (by simpa only [foTy] using hT)]
+  | _, _, _, .map h hd _, hT => by
     simp only [foTy, Bool.and_eq_true] at hT
     simp only [canonP]; rw [trm_fo h hT.1 hT.2, tr_fo hd hT.2]
   | _, _, _, .refine h, hT => tr_fo h (by simpa only [foTy] using hT)
   | _, _, _, .perm _ _ _ h, _ => h
-  | _, _, _, .mapS _ h hd, hT => by
+  | _, _, _, .mapS _ h hd _, hT => by
     simp only [foTy, Bool.and_eq_true] at hT
     exact canonP_map_iff.mpr ⟨rfl, rfl, fun κ => by rw [trm_fo (h κ) hT.1 hT.2], tr_fo hd hT.2⟩
   | _, _, _, .bag _, hT | _, _, _, .fo .., hT | _, _, _, .clo .., hT | _, _, _, .prop .., hT => by

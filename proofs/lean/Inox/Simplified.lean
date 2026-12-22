@@ -58,38 +58,75 @@ open Inox.Semantics
 open Inox.Lowered (exprEq exprEq_eq pick pick_eval pick_eq fpick_eq construct_ok fconstruct_ok)
 
 mutual
-/-- The type `T` where the type parameters of `σ` are their types. -/
+/-- The type `T` where the type parameters of `σ` are their types, through all the types it is
+made of. -/
 def substTy (σ : List (Id × Ty)) : Ty → Ty
   | .TypeParameter a => (σ.lookup a).getD (.TypeParameter a)
   | .ADTType s args => .ADTType s (substTys σ args)
+  | .TupleType Ts => .TupleType (substTys σ Ts)
+  | .SetType T => .SetType (substTy σ T)
+  | .BagType T => .BagType (substTy σ T)
+  | .MapType K V => .MapType (substTy σ K) (substTy σ V)
+  | .FunctionType Ts U => .FunctionType (substTys σ Ts) (substTy σ U)
+  | .RefinementType x T p => .RefinementType x (substTy σ T) p
+  | .PiType ps U => .PiType (substPs σ ps) (substTy σ U)
+  | .SigmaType ps U => .SigmaType (substPs σ ps) (substTy σ U)
   | T => T
 /-- The types `Ts` where the type parameters of `σ` are their types. -/
 def substTys (σ : List (Id × Ty)) : List Ty → List Ty
   | [] => []
   | T :: Ts => substTy σ T :: substTys σ Ts
+/-- The parameters `ps` where the type parameters of `σ` are their types. -/
+def substPs (σ : List (Id × Ty)) : List Param → List Param
+  | [] => []
+  | .Param f T :: ps => .Param f (substTy σ T) :: substPs σ ps
 end
 
-/-- The fields `fs` where the type parameters of `σ` are their types. -/
+/-- The type of a field `T` where the type parameters of `σ` are their types: `substTy`, but a
+field of function values keeps its type, as any closure is a value of a type of function values
+(`OfTy.fn`, `OfTy.pi`). -/
+def substField (σ : List (Id × Ty)) : Ty → Ty
+  | T@(.FunctionType _ _) | T@(.PiType _ _) => T
+  | T => substTy σ T
+
+/-- The fields `fs` where the type parameters of `σ` are their types (`substField`). -/
 def substParams (σ : List (Id × Ty)) : List Param → List Param
   | [] => []
-  | .Param f T :: fs => .Param f (substTy σ T) :: substParams σ fs
+  | .Param f T :: fs => .Param f (substField σ T) :: substParams σ fs
 
 mutual
 theorem substTy_nil : ∀ T : Ty, substTy [] T = T
   | .TypeParameter a => by simp [substTy]
   | .ADTType s args => by simp only [substTy, substTys_nil args]
+  | .TupleType Ts => by simp only [substTy, substTys_nil Ts]
+  | .SetType T => by simp only [substTy, substTy_nil T]
+  | .BagType T => by simp only [substTy, substTy_nil T]
+  | .MapType K V => by simp only [substTy, substTy_nil K, substTy_nil V]
+  | .FunctionType Ts U => by simp only [substTy, substTys_nil Ts, substTy_nil U]
+  | .RefinementType _ T _ => by simp only [substTy, substTy_nil T]
+  | .PiType ps U => by simp only [substTy, substPs_nil ps, substTy_nil U]
+  | .SigmaType ps U => by simp only [substTy, substPs_nil ps, substTy_nil U]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _
-  | .MapType _ _ | .FunctionType _ _ | .RefinementType _ _ _ | .PropType | .PiType _ _
-  | .SigmaType _ _ => rfl
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => rfl
 theorem substTys_nil : ∀ Ts : List Ty, substTys [] Ts = Ts
   | [] => rfl
   | T :: Ts => by simp only [substTys, substTy_nil T, substTys_nil Ts]
+theorem substPs_nil : ∀ ps : List Param, substPs [] ps = ps
+  | [] => rfl
+  | .Param _ T :: ps => by simp only [substPs, substTy_nil T, substPs_nil ps]
 end
+
+theorem substField_nil (T : Ty) : substField [] T = T := by
+  cases T <;> simp only [substField, substTy_nil]
+
+/-- `substField` is `substTy` but at types of function values. -/
+theorem substField_eq (σ : List (Id × Ty)) (T : Ty) :
+    substField σ T = if T matches .FunctionType _ _ | .PiType _ _ then T else substTy σ T := by
+  cases T <;> rfl
 
 theorem substParams_nil : ∀ fs : List Param, substParams [] fs = fs
   | [] => rfl
-  | .Param _ T :: fs => by simp [substParams, substTy_nil T, substParams_nil fs]
+  | .Param _ T :: fs => by simp [substParams, substField_nil T, substParams_nil fs]
 
 theorem substParams_length (σ : List (Id × Ty)) :
     ∀ fs : List Param, (substParams σ fs).length = fs.length
@@ -125,8 +162,10 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   /-- The value of the unit type. -/
   | unit : OfTy cs ss .UnitType .UnitV
   /-- A floating-point number: of bits below `2 ^ (e + s)`, canonical (no NaN other than the
-  NaN of the semantics), as Inox types it. -/
-  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) (hc : fp_canonical e s x = x) :
+  NaN of the semantics), as Inox types it, of a format of at least one exponent bit and two
+  significand bits. -/
+  | fp {e s x : Int} (h : 0 ≤ x ∧ x < 2 ^ (e + s).toNat) (hc : fp_canonical e s x = x)
+      (hf : 1 ≤ e ∧ 2 ≤ s) :
       OfTy cs ss (.FPType e s) (.FPV e s x)
   /-- A rounding mode. -/
   | rm (m : RoundingMode) : OfTy cs ss .RoundingModeType (.RoundingModeV m)
@@ -142,6 +181,10 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   /-- A function value: a closure. What its applications are is what `has_type` checks. -/
   | fn {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {e : Env} :
       OfTy cs ss (.FunctionType Ts U) (.ClosureV ps b e)
+  /-- A function value of a dependent type: a closure. What its applications are is what
+  `has_type` checks. -/
+  | pi {qs : List Param} {U : Ty} {ps : List Param} {b : Expr} {e : Env} :
+      OfTy cs ss (.PiType qs U) (.ClosureV ps b e)
   /-- A set: of elements of the type of its elements, and of a stored type of the erasure of
   that type, as Inox types it, of distinct elements where they are integers, Booleans, reals or
   bit-vectors, which the equality of the semantics compares as values. -/
@@ -160,6 +203,15 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   /-- A tuple: of components of the types of its components, as fields without names. -/
   | tuple {Ts : List Ty} {vs : List Value} (h : OfTys cs ss (Ts.map (Param.Param "")) vs) :
       OfTy cs ss (.TupleType Ts) (.TupleV vs)
+  /-- A pair of a dependent type: a tuple of components of the types of its parameters and of
+  its last component. Its dependency and refinements are what `has_type` checks. -/
+  | sigma {ps : List Param} {U : Ty} {vs : List Value} (h : OfTys cs ss (ps ++ [.Param "" U]) vs) :
+      OfTy cs ss (.SigmaType ps U) (.TupleV vs)
+  /-- A bag: of elements of the type of its elements. -/
+  | bag {A A' : Ty} {xs : List BagEntry} (h : ∀ x k, BagEntry.BagEntry x k ∈ xs → OfTy cs ss A x) :
+      OfTy cs ss (.BagType A) (.BagV A' xs)
+  /-- A proposition. What it states is what `has_type` checks. -/
+  | prop {e : Expr} {env : Env} : OfTy cs ss .PropType (.PropV e env)
 /-- The values `vs` are of the types of the fields `fs`, position by position. -/
 inductive OfTys (cs : List Constructor) (ss : List ADTSort) :
     List Param → List Value → Prop where
@@ -4384,11 +4436,19 @@ theorem noFn_substTy {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U
   | .ADTType s args, h => by
     simp only [substTy, noFnTy] at h ⊢
     exact noFn_substTys hσ args h
+  | .TupleType Ts, h => by
+    simp only [substTy, noFnTy] at h ⊢
+    exact noFn_substTys hσ Ts h
+  | .RefinementType _ T _, h => by
+    simp only [substTy, noFnTy] at h ⊢
+    exact noFn_substTy hσ T h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
-  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .PropType, h => by
     simpa only [substTy] using h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [noFnTy] at h
 theorem noFn_substTys {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy U = true) :
     ∀ Ts : List Ty, noFnTys Ts = true → noFnTys (substTys σ Ts) = true
   | [], _ => rfl
@@ -4396,6 +4456,10 @@ theorem noFn_substTys {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some 
     simp only [noFnTys, Bool.and_eq_true, substTys] at h ⊢
     exact ⟨noFn_substTy hσ T h.1, noFn_substTys hσ Ts h.2⟩
 end
+
+theorem noFn_substField {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy U = true)
+    (T : Ty) (h : noFnTy T = true) : noFnTy (substField σ T) = true := by
+  cases T <;> first | exact h | exact noFn_substTy hσ _ h
 
 /-- No datatype of `ss` has an equality of its own. -/
 def noEq (ss : List ADTSort) : Bool :=
@@ -4478,7 +4542,7 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
   | _, _, .bv _, _ => by rw [hO.value_eq]; simp
   | _, _, .char _, _ => by rw [hO.value_eq]; simp
   | _, _, .unit, _ => by rw [hO.value_eq]; simp
-  | _, _, .fp _ _, hT | _, _, .rm _, hT => by simp [noFnTy] at hT
+  | _, _, .fp _ _ _, hT | _, _, .rm _, hT => by simp [noFnTy] at hT
   | _, _, .str _, _ => by rw [hO.value_eq]; simp
   | _, _, .tparam _ _, _ => by rw [hO.value_eq]; simp
   | _, _, .fn, hT => by simp [noFnTy] at hT
@@ -4504,7 +4568,7 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
       cases q with
       | Param f T =>
       simp only [substParams, List.all_cons, Bool.and_eq_true]
-      exact ⟨noFn_substTy (fun a U h => noFn_lookup_zip hT h) T (hfs _ List.mem_cons_self),
+      exact ⟨noFn_substField (fun a U h => noFn_lookup_zip hT h) T (hfs _ List.mem_cons_self),
         ih fun p hp => hfs p (List.mem_cons_of_mem _ hp)⟩
 theorem fields_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
     {cs : List Constructor} {ss : List ADTSort} (hcs : ctorsNoFn cs = true) :
@@ -4525,8 +4589,10 @@ theorem ofTy_base {cs : List Constructor} {ss : List ADTSort} :
       ∃ T0, OfTy cs ss T0 v ∧ (T0 matches .RefinementType _ _ _) = false
   | _, _, .refine h => ofTy_base h
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.bv _)
-  | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _) | _, _, h@(.fp _ _) | _, _, h@(.rm _)
-  | _, _, h@(.tparam _ _) | _, _, h@.fn => ⟨_, h, rfl⟩
+  | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.str _) | _, _, h@(.fp _ _ _) | _, _, h@(.rm _)
+  | _, _, h@(.tparam _ _) | _, _, h@.fn | _, _, h@.pi | _, _, h@.prop => ⟨_, h, rfl⟩
+  | _, _, .sigma h => ⟨_, .sigma h, rfl⟩
+  | _, _, .bag h => ⟨_, .bag h, rfl⟩
   | _, _, .adt hc hs hl hvs he => ⟨_, .adt hc hs hl hvs he, rfl⟩
   | _, _, .set h he hn => ⟨_, .set h he hn, rfl⟩
   | _, _, .map hk hw hd hek hew hn => ⟨_, .map hk hw hd hek hew hn, rfl⟩
@@ -4722,9 +4788,13 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
           | str _ => simp at hw0
           | tparam _ _ => simp at hw0
           | fn => simp at hw0
+          | pi => simp at hw0
+          | sigma _ => simp at hw0
           | set _ _ _ => simp at hw0
           | map _ _ _ _ _ _ => simp at hw0
           | tuple _ => simp at hw0
+          | bag _ => simp at hw0
+          | prop => simp at hw0
           | @adt c0 s0 tps0 fs0 vs0 tparams0 inv0 eq0 hc0 hs0 hl0 hvs0 vtps0 he0 =>
             simp only [ctorsOf] at hc0
             simp only [hc0] at hw0

@@ -35,11 +35,14 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 
 /-- A value of the scalar type `T`. -/
 def baseV : Ty → Value → Bool
-  | .IntegerType, .IntV _ | .BooleanType, .BoolV _ | .UnitType, .UnitV | .CharType, .CharV _
-  | .RealType, .RealV _ _ | .StringType, .StringV _ | .RoundingModeType, .RoundingModeV _ => true
+  | .IntegerType, .IntV _ | .BooleanType, .BoolV _ | .UnitType, .UnitV
+  | .RoundingModeType, .RoundingModeV _ => true
+  | .CharType, .CharV c => value_in_range (.CharV c)
+  | .RealType, .RealV n d => value_in_range (.RealV n d)
+  | .StringType, .StringV cs => value_in_range (.StringV cs)
   | .TypeParameter _, .IntV _ => true
-  | .BVType s w, .BVV s' w' _ => s == s' && w == w'
-  | .FPType e m, .FPV e' m' _ => e == e' && m == m'
+  | .BVType s w, .BVV s' w' x => s == s' && w == w' && value_in_range (.BVV s' w' x)
+  | .FPType e m, .FPV e' m' x => e == e' && m == m' && value_in_range (.FPV e' m' x)
   | _, _ => false
 
 /-- The constructors of the program. -/
@@ -245,6 +248,16 @@ end
 
 end Canon
 
+/-- The elements of a set of the type of elements `T`, as the semantics keeps them: of a stored
+type of the erasure of `T`, and of distinct elements that equality compares as values. -/
+noncomputable def storedOk (T t : Ty) (xs : List Value) : Bool :=
+  @decide (erase t = erase T) (Classical.propDecidable _) && prims_distinct xs
+
+/-- The entries of maps of types of keys and values `K` and `V`, as the semantics keeps them: of
+stored types of their erasures, and of distinct keys that equality compares as values. -/
+def MapOk (K V k t : Ty) (xs ys : List MapEntry) : Prop :=
+  storedOk K k (map_keys xs) = true ∧ storedOk K k (map_keys ys) = true ∧ erase t = erase V
+
 mutual
 /-- `v` is a value of the type `T`, as far as its shape goes: scalars of their types, tuples,
 data values and collections of values of the types of their parts, and closures at function
@@ -254,9 +267,11 @@ noncomputable def valTy (cs : List Constructor) (ss : List ADTSort) : Ty → Val
   | .ADTType s tps, .ADTV c t xs => @decide (t = tps) (Classical.propDecidable _) && match ctorTys cs ss s tps c with
     | some Fs => valTys cs ss (erase_all Fs) xs
     | none => false
-  | .SetType T, .SetV _ xs => valAll cs ss T xs
+  | .SetType T, .SetV t xs => valAll cs ss T xs && storedOk T t xs
   | .BagType T, .BagV _ xs => valBag cs ss T xs
-  | .MapType K V, .MapV _ _ xs d => valMap cs ss K V xs && valTy cs ss V d
+  | .MapType K V, .MapV k t xs d =>
+    valMap cs ss K V xs && valTy cs ss V d && storedOk K k (map_keys xs) &&
+      @decide (erase t = erase V) (Classical.propDecidable _)
   | .FunctionType _ _, .ClosureV _ _ _ => true
   | .PropType, .PropV _ _ => true
   | .RefinementType _ T _, v => valTy cs ss T v
@@ -520,11 +535,11 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .ADTSelector a sel => match tcE cs ss GT σ Γ a with
     | some (.ADTType s tps) => selTy cs ss s tps sel
     | _ => none
-  | .CharLiteral _ => some .CharType
-  | .BVLiteral sg w _ => some (.BVType sg w)
+  | .CharLiteral c => if value_in_range (.CharV c) then some .CharType else none
+  | .BVLiteral sg w x => if value_in_range (.BVV sg w x) then some (.BVType sg w) else none
   | .FractionLiteral _ _ => some .RealType
-  | .FPLiteral e m _ => some (.FPType e m)
-  | .StringLiteral _ => some .StringType
+  | .FPLiteral e m x => if fp_bits_ok e m x then some (.FPType e m) else none
+  | .StringLiteral cs => if value_in_range (.StringV cs) then some .StringType else none
   | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => some .RoundingModeType
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
@@ -538,7 +553,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a
   | .FPIsNormal a | .FPIsSubnormal a => (sc1 (tcE cs ss GT σ Γ a)).map fun _ => .BooleanType
   | .BVNarrowingCast a w | .BVWideningCast a w => match tcE cs ss GT σ Γ a with
-    | some (.BVType sg _) => some (.BVType sg w)
+    | some (.BVType sg _) => if 0 < w then some (.BVType sg w) else none
     | _ => none
   | .BVUnsignedToSigned a => match tcE cs ss GT σ Γ a with
     | some (.BVType _ w) => some (.BVType true w)
@@ -549,7 +564,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .BVToInt a => match tcE cs ss GT σ Γ a with
     | some (.BVType _ _) => some .IntegerType
     | _ => none
-  | .IntToBV w sg a => if isTy .IntegerType (tcE cs ss GT σ Γ a) then some (.BVType sg w) else none
+  | .IntToBV w sg a => if decide (0 < w) && isTy .IntegerType (tcE cs ss GT σ Γ a) then some (.BVType sg w) else none
   | .StringConcat a b =>
     if isTy .StringType (tcE cs ss GT σ Γ a) && isTy .StringType (tcE cs ss GT σ Γ b) then
       some .StringType else none
@@ -567,11 +582,12 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .FPRound r a | .Sqrt r a =>
     if isTy .RoundingModeType (tcE cs ss GT σ Γ r) then sc1 (tcE cs ss GT σ Γ a) else none
   | .FPCast e m r a =>
-    if isTy .RoundingModeType (tcE cs ss GT σ Γ r) && (sc1 (tcE cs ss GT σ Γ a)).isSome then
+    if fp_format e m && (isTy .RoundingModeType (tcE cs ss GT σ Γ r) && (sc1 (tcE cs ss GT σ Γ a)).isSome) then
       some (.FPType e m) else none
-  | .FPFromBinary e m a => if (sc1 (tcE cs ss GT σ Γ a)).isSome then some (.FPType e m) else none
+  | .FPFromBinary e m a =>
+    if fp_format e m && (sc1 (tcE cs ss GT σ Γ a)).isSome then some (.FPType e m) else none
   | .FPToBV w sg r a =>
-    if isTy .RoundingModeType (tcE cs ss GT σ Γ r) && (sc1 (tcE cs ss GT σ Γ a)).isSome then
+    if decide (0 < w) && (isTy .RoundingModeType (tcE cs ss GT σ Γ r) && (sc1 (tcE cs ss GT σ Γ a)).isSome) then
       some (.BVType sg w) else none
   | .FPToReal a => if (sc1 (tcE cs ss GT σ Γ a)).isSome then some .RealType else none
   | .Implies a b =>
@@ -702,6 +718,10 @@ type environment `tys` of the evaluation resolves them to; those that `σ` leave
 def TyAgree (σ : List (Id × Ty)) (tys : List TypeBinding) : Prop :=
   ∀ x, erase (Intended.resolveT tys (.TypeParameter x)) =
     erase (esubst (fun y => σ.lookup y) (.TypeParameter x))
+
+theorem erase_all_len : ∀ Ts : List Ty, (erase_all Ts).length = Ts.length
+  | [] => rfl
+  | _ :: Ts => by simp only [erase_all, List.length_cons, erase_all_len Ts]
 
 theorem erase_all_tsubsts_append (σ : Id → Option Ty) : ∀ (A B : List Ty),
     erase_all (Inox.Local.tsubsts σ (append_types A B)) =
@@ -901,12 +921,14 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) :
       TRg O P R d .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
-  | set {T t : Ty} {xs ys : List Value} (h : TREg O P R d T xs ys) :
+  | set {T t : Ty} {xs ys : List Value} (h : TREg O P R d T xs ys)
+      (hok : storedOk T t xs = true ∧ storedOk T t ys = true) :
       TRg O P R d (.SetType T) (.SetV t xs) (.SetV t ys)
   | bag {T t : Ty} {xs ys : List BagEntry} (h : TRBg O P R d T xs ys) :
       TRg O P R d (.BagType T) (.BagV t xs) (.BagV t ys)
   | map {K V k t : Ty} {xs ys : List MapEntry} {a b : Value} (h : TRMg O P R d K V xs ys)
-      (hd : TRg O P R d V a b) : TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
+      (hd : TRg O P R d V a b) (hok : MapOk K V k t xs ys) :
+      TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
   /-- values of a refinement type: related at the type it refines -/
   | refine {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TRg O P R d T a b) :
       TRg O P R d (.RefinementType x T p) a b
@@ -917,7 +939,8 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
   /-- maps of first-order keys whose entries of each class of keys are related -/
   | mapS {K V k t : Ty} {xs ys : List MapEntry} {a b : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-      (h : ∀ κ, TRMg O P R d K V (clsE κ xs) (clsE κ ys)) (hd : TRg O P R d V a b) :
+      (h : ∀ κ, TRMg O P R d K V (clsE κ xs) (clsE κ ys)) (hd : TRg O P R d V a b)
+      (hok : MapOk K V k t xs ys) :
       TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
@@ -1008,12 +1031,14 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) :
       TR O P .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
-  | set {T t : Ty} {xs ys : List Value} (h : TRE O P T xs ys) :
+  | set {T t : Ty} {xs ys : List Value} (h : TRE O P T xs ys)
+      (hok : storedOk T t xs = true ∧ storedOk T t ys = true) :
       TR O P (.SetType T) (.SetV t xs) (.SetV t ys)
   | bag {T t : Ty} {xs ys : List BagEntry} (h : TRB O P T xs ys) :
       TR O P (.BagType T) (.BagV t xs) (.BagV t ys)
   | map {K V k t : Ty} {xs ys : List MapEntry} {d d' : Value} (h : TRM O P K V xs ys)
-      (hd : TR O P V d d') : TR O P (.MapType K V) (.MapV k t xs d) (.MapV k t ys d')
+      (hd : TR O P V d d') (hok : MapOk K V k t xs ys) :
+      TR O P (.MapType K V) (.MapV k t xs d) (.MapV k t ys d')
   /-- values of a refinement type: related at the type it refines -/
   | refine {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TR O P T a b) :
       TR O P (.RefinementType x T p) a b
@@ -1026,7 +1051,8 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
   maps that list the entries of different classes in another order -/
   | mapS {K V k t : Ty} {xs ys : List MapEntry} {d d' : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-      (h : ∀ κ, TRM O P K V (clsE κ xs) (clsE κ ys)) (hd : TR O P V d d') :
+      (h : ∀ κ, TRM O P K V (clsE κ xs) (clsE κ ys)) (hd : TR O P V d d')
+      (hok : MapOk K V k t xs ys) :
       TR O P (.MapType K V) (.MapV k t xs d) (.MapV k t ys d')
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
@@ -1159,16 +1185,16 @@ theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T
     rw [trk_def]
     exact .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => by
       have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this) hstk
-  | _, _, _, .set h, d => by rw [trk_def]; exact .set (tre_trk h d)
+  | _, _, _, .set h hok, d => by rw [trk_def]; exact .set (tre_trk h d) hok
   | _, _, _, .bag h, d => by rw [trk_def]; exact .bag (trb_trk h d)
   | _, _, _, .refine h, d => by
     rw [trk_def]
     have := tr_trk h d; rw [trk_def] at this; exact .refine this
-  | _, _, _, .map h hd, d => by
-    rw [trk_def]; exact .map (trm_trk h d) (by have := tr_trk hd d; rwa [trk_def] at this)
-  | _, _, _, .mapS hK h hd, d => by
+  | _, _, _, .map h hd hok, d => by
+    rw [trk_def]; exact .map (trm_trk h d) (by have := tr_trk hd d; rwa [trk_def] at this) hok
+  | _, _, _, .mapS hK h hd hok, d => by
     rw [trk_def]
-    exact .mapS hK (fun κ => trm_trk (h κ) d) (by have := tr_trk hd d; rwa [trk_def] at this)
+    exact .mapS hK (fun κ => trm_trk (h κ) d) (by have := tr_trk hd d; rwa [trk_def] at this) hok
   | _, _, _, .clo GT hGT σ Γ hb hdom hval hstk hag, d => by
     rw [trk_def]
     exact .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => by
@@ -1342,8 +1368,8 @@ theorem ctorTys_eqTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
       cases hF
       simp only [sortFieldsEq, hsr, List.all_eq_true] at hok
       have := hok _ (lookup_ctor_mem' hk)
-      simp only [beq_iff_eq] at hss
-      simp only [hss, bne_self_eq_false, Bool.false_or] at this
+      simp only [Bool.and_eq_true, beq_iff_eq] at hss
+      simp only [hss.1, bne_self_eq_false, Bool.false_or] at this
       simp only [sortArity, hsr, decide_eq_true_eq] at ha
       exact eqTys_map_esubst (fun x hx => lookup_zip_eqTy hx ha ht) _ this
     · cases hF
@@ -1444,7 +1470,8 @@ theorem ctorTys_foTys {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps 
     split at hF
     · rename_i hss
       cases hF
-      simp only [beq_iff_eq] at hss
+      simp only [Bool.and_eq_true, beq_iff_eq] at hss
+      replace hss := hss.1
       have hm := lookup_ctor_mem' hk
       have := List.all_eq_true.mp hf _ hm
       simp only [hss, bne_self_eq_false, Bool.false_or] at this
@@ -1522,7 +1549,7 @@ theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSor
   | _, _, _, .bag h, hT => by
     simp only [eqTy] at hT
     rw [trb_eq h hT]
-  | _, _, _, .set _, hT | _, _, _, .map _ _, hT => by simp [eqTy] at hT
+  | _, _, _, .set _ _, hT | _, _, _, .map _ _ _, hT => by simp [eqTy] at hT
   | _, _, _, .fo .., hT | _, _, _, .clo .., hT => by simp [eqTy] at hT
   | _, _, _, .prop .., hT => by simp [eqTy] at hT
   | _, _, _, .refine _, hT => by simp [eqTy] at hT
@@ -1566,16 +1593,19 @@ theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (p
   | _, _, _, @TR.adt _ _ s tps c t _ _ _ hF h _ hta => by
     simp only [valTy, hF, Bool.and_eq_true]
     exact ⟨by simp [hta], trl_valTys h⟩
-  | _, _, _, .set h => by simp only [valTy]; exact tre_valAll h
+  | _, _, _, .set h hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨tre_valAll h, hok.1⟩
   | _, _, _, .bag h => by simp only [valTy]; exact trb_valBag h
-  | _, _, _, .map h hd => by simp only [valTy, Bool.and_eq_true]; exact ⟨trm_valMap h, tr_valTy hd⟩
+  | _, _, _, .map h hd hok => by
+    simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨⟨⟨trm_valMap h, tr_valTy hd⟩, hok.1⟩, hok.2.2⟩
   | _, _, _, .fo _ _ _ _ _ hf _ => by obtain ⟨_, _, _, rfl⟩ := hf; simp [valTy]
   | _, _, _, .clo .. => by simp [valTy]
   | _, _, _, .prop .. => by simp [valTy]
   | _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
   | _, _, _, .perm _ ha _ _ => ha
-  | _, _, _, .mapS _ h hd => by
-    simp only [valTy, Bool.and_eq_true]; exact ⟨valMap_cls fun κ => trm_valMap (h κ), tr_valTy hd⟩
+  | _, _, _, .mapS _ h hd hok => by
+    simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨⟨⟨valMap_cls fun κ => trm_valMap (h κ), tr_valTy hd⟩, hok.1⟩, hok.2.2⟩
 
 theorem trl_valTys : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     valTys (pCs P) (pSs P) Ts xs = true
@@ -1607,16 +1637,19 @@ theorem tr_valTy_r : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) 
   | _, _, _, .adt hF h _ hta => by
     simp only [valTy, hF, Bool.and_eq_true]
     exact ⟨by simp [hta], trl_valTys_r h⟩
-  | _, _, _, .set h => by simp only [valTy]; exact tre_valAll_r h
+  | _, _, _, .set h hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨tre_valAll_r h, hok.2⟩
   | _, _, _, .bag h => by simp only [valTy]; exact trb_valBag_r h
-  | _, _, _, .map h hd => by simp only [valTy, Bool.and_eq_true]; exact ⟨trm_valMap_r h, tr_valTy_r hd⟩
+  | _, _, _, .map h hd hok => by
+    simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨⟨⟨trm_valMap_r h, tr_valTy_r hd⟩, hok.2.1⟩, hok.2.2⟩
   | _, _, _, .fo _ _ _ _ _ _ hg => by obtain ⟨_, _, _, rfl⟩ := hg; simp [valTy]
   | _, _, _, .clo .. => by simp [valTy]
   | _, _, _, .prop .. => by simp [valTy]
   | _, _, _, .refine h => by simp only [valTy]; exact tr_valTy_r h
   | _, _, _, .perm _ _ hb _ => hb
-  | _, _, _, .mapS _ h hd => by
-    simp only [valTy, Bool.and_eq_true]; exact ⟨valMap_cls fun κ => trm_valMap_r (h κ), tr_valTy_r hd⟩
+  | _, _, _, .mapS _ h hd hok => by
+    simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨⟨⟨valMap_cls fun κ => trm_valMap_r (h κ), tr_valTy_r hd⟩, hok.2.1⟩, hok.2.2⟩
 
 theorem trl_valTys_r : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     valTys (pCs P) (pSs P) Ts ys = true

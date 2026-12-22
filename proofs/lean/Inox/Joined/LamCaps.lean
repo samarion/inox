@@ -32,7 +32,7 @@ theorem int_checks {O : Oracle} {P : Program} (i : Int) :
     ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
       value_checks O P gt (erase .IntegerType) (.IntV i) = true :=
   ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h, by
-    simp [erase, value_checks, base_value]⟩
+    simp [erase, value_checks, base_value, value_in_range]⟩
 
 /-- Consistent instances are of functions of the program. -/
 theorem funsOk_of_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :

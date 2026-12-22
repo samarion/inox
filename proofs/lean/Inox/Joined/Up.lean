@@ -481,7 +481,7 @@ theorem subst_nfn {tps : List Id} {Us : List Ty} (hU : ∀ U ∈ Us, isArrow U =
     · have hi := hfs f T0 (by simp)
       cases T0 with
       | TypeParameter a =>
-        simp only [Inox.Simplified.substTy]
+        simp only [Inox.Simplified.substField, Inox.Simplified.substTy]
         cases hl : (tps.zip Us).lookup a with
         | none => rfl
         | some U => exact hU U (lookup_zip_mem' hl)
@@ -646,10 +646,20 @@ theorem lookup_zip_erase : ∀ (tps : List Id) (Ts : List Ty) (a : Id),
 theorem fieldKindOfTy_subst_erase (tps : List Id) (Ts : List Ty) (T : Ty) :
     fieldKindOfTy (Inox.Simplified.substTy (tps.zip (erase_all Ts)) T) =
       fieldKindOfTy (Inox.Simplified.substTy (tps.zip Ts) T) := by
-  cases T <;> simp only [Inox.Simplified.substTy, fieldKindOfTy]
-  next a =>
+  cases T with
+  | TypeParameter a =>
+    simp only [Inox.Simplified.substTy]
     rw [lookup_zip_erase]
     cases (tps.zip Ts).lookup a <;> simp [fieldKindOfTy_erase]
+  | RefinementType _ T _ =>
+    simp only [Inox.Simplified.substTy, fieldKindOfTy]
+    exact fieldKindOfTy_subst_erase tps Ts T
+  | _ => simp only [Inox.Simplified.substTy, fieldKindOfTy]
+
+theorem fieldKindOfTy_substField_erase (tps : List Id) (Ts : List Ty) (T : Ty) :
+    fieldKindOfTy (Inox.Simplified.substField (tps.zip (erase_all Ts)) T) =
+      fieldKindOfTy (Inox.Simplified.substField (tps.zip Ts) T) := by
+  cases T <;> first | rfl | exact fieldKindOfTy_subst_erase tps Ts _
 
 /-- The kinds of the fields `fs`, of types of `instTy`, in the environment that binds the type
 parameters `tps` to `args`, are those of the fields at the type arguments that `args` resolve to,
@@ -666,7 +676,9 @@ theorem fieldKinds_inst (hO : O.Sound) (tps : List Id) (args : List Ty) (tenv : 
   | .Param f T :: fs, .Param _ _ :: fs', hl, h => by
     simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h
     simp only [List.map_cons, Inox.Simplified.substParams, fieldKindIn, fieldKindOf,
-      resolve_inst hO tps args tenv h.1.1, fieldKindOfTy_subst_erase]
+      resolve_inst hO tps args tenv h.1.1]
+    rw [substField_inst h.1.1]
+    rw [fieldKindOfTy_subst_erase]
     rw [fieldKinds_inst hO tps args tenv fs fs' (by simpa using hl) h.2]
   | _ :: _, [], hl, _ => by simp at hl
 

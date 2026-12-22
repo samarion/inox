@@ -888,7 +888,7 @@ theorem upG_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
     (ih : UpIH O R L M C Cd Q n) (ihg : UpIHG O R L A As G C Cd Q n) {σ : List (Id × Ty)} :
     ∀ (fs fs' : List Param) (vs : List Value) (E E' : Env), (∀ v ∈ vs, sizeOf v < n) →
       fs.length = fs'.length →
-      (∀ f T, Param.Param f T ∈ fs → O.resolve (env_types E) T = Inox.Simplified.substTy σ T) →
+      (∀ f T, Param.Param f T ∈ fs → O.resolve (env_types E) T = Inox.Simplified.substField σ T) →
       FieldsG O R.program Q M A As G (Inox.Simplified.substParams σ fs) fs' vs →
       O.params_have_types Q E' vs fs' = true →
         O.params_have_types R.program E (upVs L (L.targs R) vs) fs = true ∧
@@ -1004,7 +1004,8 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
                   (.Env (bind_types tps4 args (env_types E)) []) (.Env [] []) hvs hl1
                   (fun f T hm => by
                     show O.resolve (bind_types tps4 args (env_types E)) T = _
-                    rw [resolve_inst hO tps4 args (env_types E) (hi f T hm), hres])
+                    rw [resolve_inst hO tps4 args (env_types E) (hi f T hm), hres,
+                      substField_inst (hi f T hm)])
                   hFG hpv'
                 simp only [upV, hpre, Option.getD_some]
                 refine ⟨?_, .adt hκ vr, ?_, by simp only [has_closure]; exact e⟩

@@ -1088,6 +1088,10 @@ def instTys : List Ty → Bool
   | T :: Ts => instTy T && instTys Ts
 end
 
+theorem substField_inst {σ : List (Id × Ty)} {T : Ty} (h : instTy T = true) :
+    Inox.Simplified.substField σ T = Inox.Simplified.substTy σ T := by
+  cases T <;> simp_all [instTy, Inox.Simplified.substField]
+
 /-- The sorts of the input whose values, at the type arguments of the instance that is matched,
 are integers and values of such sorts. -/
 def Link.plainSorts (L : Link) (R : InputRead) : List Id :=

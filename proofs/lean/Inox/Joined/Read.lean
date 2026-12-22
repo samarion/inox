@@ -259,11 +259,13 @@ def setElArg : Ty → Bool
 
 /-- The types of arguments of function variables, other than the integers, whose kinds carry
 their typing: the Booleans, the reals, the bit-vectors of a positive width, the characters, the
-unit type, the floating-point numbers, the rounding modes and the strings. -/
+unit type, the floating-point numbers of a format of at least one exponent bit and two
+significand bits, the rounding modes and the strings. -/
 def primArg : Ty → Bool
-  | .BooleanType | .RealType | .CharType | .UnitType | .FPType _ _ | .RoundingModeType
+  | .BooleanType | .RealType | .CharType | .UnitType | .RoundingModeType
   | .StringType => true
   | .BVType _ w => decide (0 < w)
+  | .FPType e s => decide (1 ≤ e ∧ 2 ≤ s)
   | _ => false
 
 /-- The maps of arguments of function variables: of integer or real keys, of which there are
@@ -280,11 +282,13 @@ def setArg : Ty → Bool
   | T => mapArg T
 
 /-- The scalar types of which the values that Inox types are of their types for `OfTy`: those of
-no parts, and bit-vectors of a positive width. -/
+no parts, bit-vectors of a positive width, and floating-point numbers of a format of at least
+one exponent bit and two significand bits. -/
 def readTy : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .UnitType
-  | .FPType _ _ | .RoundingModeType => true
+  | .RoundingModeType => true
   | .BVType _ w => decide (0 < w)
+  | .FPType e s => decide (1 ≤ e ∧ 2 ≤ s)
   | _ => false
 
 /-- The primitive kinds of the elements of sets, and of the keys and the values of maps, that
@@ -401,7 +405,7 @@ def ctorTys (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty)
     Option (List Ty) :=
     match lookup_ctor cs c, lookup_sort ss s with
     | .Ok (.Constructor _ s' fs), .Ok (.Sort _ tparams _ _) =>
-      if s' == s then
+      if s' == s && tparams.length == tps.length then
         some ((param_types fs).map (esubst fun x => (tparams.zip tps).lookup x))
       else none
     | _, _ => none
@@ -1099,6 +1103,11 @@ def plainField (S : List Id) (A : Id → List Ty) : Ty → Bool
   | .ADTType s Us => S.contains s && tysEqB Us (A s)
   | .RefinementType _ T _ => plainField S A T
   | _ => false
+
+theorem substField_plain {S : List Id} {A : Id → List Ty} {σ : List (Id × Ty)} {T : Ty}
+    (h : plainField S A (Inox.Simplified.substField σ T) = true) :
+    Inox.Simplified.substField σ T = substTy σ T := by
+  cases T <;> simp_all [plainField, Inox.Simplified.substField]
 
 theorem plainField_isFnTy {S : List Id} {A : Id → List Ty} :
     ∀ T, plainField S A T = true → isFnTy T = false
@@ -2822,6 +2831,10 @@ theorem bind_lookup {ss : List ADTSort} {tenv : List TypeBinding} {a : Id} :
       · have : (a == b) = false := by simpa using hab
         simp [List.lookup, this, h2]
 
+theorem substField_fieldOk {ss : List ADTSort} {tps : List Id} {σ : List (Id × Ty)} {F : Ty}
+    (h : fieldOk ss tps F = true) : Inox.Simplified.substField σ F = substTy σ F := by
+  cases F <;> simp_all [fieldOk, Inox.Simplified.substField]
+
 mutual
 theorem gr_subst {ss : List ADTSort} {tenv : List TypeBinding} {tps : List Id}
     {args Gs : List Ty} (hG : GRs ss tenv args Gs) (hl : tps.length = args.length) :
@@ -2886,6 +2899,7 @@ theorem pht_g {O : Oracle} {fns cs ss is eqs ft} {tenv : List TypeBinding}
     simp only [substParams] at h
     cases h with
     | cons h1 hr =>
+    rw [substField_fieldOk (hf f T (.head _))] at h1
     exact Oracle.Det.params_cons (ih v _ _ _ (.head _) (gr_subst hG hl T (hf f T (.head _))) h1)
       (ihv (fun w U G e hw => ih w U G e (.tail _ hw)) fs _
         (fun g U hq => hf g U (.tail _ hq)) hr)
@@ -2969,6 +2983,7 @@ theorem ofTys_of_pht_g {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
     (rw [(hTW.so hO).params_have_types] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
     simp only [substParams]
+    rw [substField_fieldOk (hf f T (.head _))]
     exact .cons (ih v _ _ _ (.head _) (gr_subst hG hl T (hf f T (.head _))) h.1)
       (ihv (fun w U G e hw => ih w U G e (.tail _ hw)) fs _
         (fun g U hq => hf g U (.tail _ hq)) h.2)
@@ -3285,7 +3300,7 @@ theorem ofTy_readTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF 
   · obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := h
     exact .bv ⟨hT, h1, by rw [← pow2_eq_toNat]; exact h2⟩
   · obtain ⟨⟨rfl, rfl⟩, ⟨h1, h2⟩, h3⟩ := h
-    exact .fp ⟨h1, by rw [← pow2_eq_toNat]; exact h2⟩ h3.symm
+    exact .fp ⟨h1, by rw [← pow2_eq_toNat]; exact h2⟩ h3.symm hT
   · exact .rm _
 
 /-- A datatype of type arguments without type parameters, of sorts without invariants

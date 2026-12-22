@@ -4,6 +4,7 @@ import Inox.Joined.LamTCongr
 import Inox.Joined.Admissible
 import Inox.QEquiv
 import Inox.MonoWith
+import Inox.Joined.OfTyAll
 
 /-!
 # Evaluation with any answers keeps types
@@ -30,8 +31,11 @@ So, with any answers, at every type:
 
 The answers need not be consistent. The values related to themselves are of the shape of their type
 (`tr_valTy`), which doesn't read the oracle, so that the values of such a closure with all the
-answers that agree with determination are of the shape of its type (`resAll_valTy`), and integers
-or Booleans at the integer or Boolean type (`resAll_ofTy`).
+answers that agree with determination are of the shape of its type (`resAll_valTy`). Values of the
+shape of the erasure of a type are values of that type (`ofTy_of_valTy_erase`), so that those
+values are values of the type of the closure, at every type (`resAll_ofTy_every`,
+`resAll_ofTy_every_tcv`); `resAll_ofTy` and `resAll_ofTy_mono` are the earlier special cases at
+integers and Booleans and at sorts without type parameters.
 -/
 
 namespace Inox.Joined
@@ -50,9 +54,9 @@ theorem tcv_oracle : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O' P T v
   | _, _, .tuple h => .tuple (tcvl_oracle h)
   | _, _, .adt hF h hta => .adt hF (tcvl_oracle h) hta
   | _, _, .prop Γ hfv hval => .prop Γ hfv fun x T a hx ha => tcv_oracle (hval x T a hx ha)
-  | _, _, .set h => .set (tcve_oracle h)
+  | _, _, .set h hok => .set (tcve_oracle h) hok
   | _, _, .bag h => .bag (tcvb_oracle h)
-  | _, _, .map h hd => .map (tcvm_oracle h) (tcv_oracle hd)
+  | _, _, .map h hd hok => .map (tcvm_oracle h) (tcv_oracle hd) hok
   | _, _, .refine h => .refine (tcv_oracle h)
   | _, _, .clo GT hGT σ Γ hb hval hag => .clo GT hGT σ Γ hb (fun x T a hx ha => tcv_oracle (hval x T a hx ha)) hag
 theorem tcvl_oracle : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TCVL O' P Ts xs
@@ -351,7 +355,7 @@ theorem ofTy_of_valTy {cs : List Constructor} {ss : List ADTSort} (hM : MonoSort
         · rename_i hss
           simp only [Option.some.injEq] at heq
           subst heq
-          have hss : s' = s := by simpa using hss
+          have hss : s' = s := by simp only [Bool.and_eq_true, beq_iff_eq] at hss; exact hss.1
           subst hss
           obtain ⟨-, k0, fs0, hk⟩ := Inox.Simplified.lookup_ctor_mem hc
           cases hk
@@ -578,5 +582,36 @@ theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     rcases h with h | ⟨ht, hf⟩
     · exact .inl h
     · exact .inr (funTyped_of_has_type hO hTW (hx.resolve_left (by simp [hf])) ht)
+
+section
+variable {O : Oracle} {P : Program}
+
+/-- The values of a closure whose body type checks at the erasure of a type, with all the answers
+that agree with determination, are values of that type, at every type. -/
+theorem resAll_ofTy_every (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P gt gt = true)
+    {sub ctx : List Param} {ps : List Param} {ts : List Ty} {b : Expr} {U : Ty}
+    (hU : type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b = some (erase U))
+    {tys : List TypeBinding} {vs : List Binding} (hag : TyAgree (ctxL sub) tys)
+    (hE : ∀ qa, O.ConsistentC qa → TypedWith O P qa ctx vs) {xs : List Value}
+    (hxs : ∀ qa, O.ConsistentC qa → TRL (O.withAnswers qa) P (erase_all ts) xs xs) :
+    ResAll O P (.ClosureV ps b (.Env tys vs)) xs (Inox.Simplified.OfTy (pCs P) (pSs P) U) :=
+  resAll_type_of_tr hO hgt hU hag hE hxs fun _ _ h => ofTy_of_tr_erase (by rwa [erase_erase] at h)
+
+/-- `resAll_ofTy_every`, where the captured values and the arguments are of `TCV`. -/
+theorem resAll_ofTy_every_tcv (hO : O.Sound) {gt : List Instance} (hgt : instances_ok P gt gt = true)
+    {sub ctx : List Param} {ps : List Param} {ts : List Ty} {b : Expr} {U : Ty}
+    (hU : type_of P gt sub (append_params (zip_params (param_ids ps) ts) ctx) b = some (erase U))
+    {tys : List TypeBinding} {vs : List Binding} (hag : TyAgree (ctxL sub) tys)
+    (hE : ∀ x T a, ctx_type ctx x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
+    {xs : List Value} (hxs : TCVL O P (erase_all ts) xs) :
+    ResAll O P (.ClosureV ps b (.Env tys vs)) xs (Inox.Simplified.OfTy (pCs P) (pSs P) U) :=
+  resAll_type_of hO hgt hU hag hE hxs fun _ _ h => ofTy_of_tr_erase (by rwa [erase_erase] at h)
+
+/-- A value of `TCV` at the erasure of a type is a value of that type. -/
+theorem ofTy_of_tcv {T : Ty} {v : Value} (h : TCV O P (erase T) v) :
+    Inox.Simplified.OfTy (pCs P) (pSs P) T v :=
+  ofTy_of_tr_erase (tcv_tr h)
+
+end
 
 end Inox.Joined

@@ -242,11 +242,11 @@ theorem ofTy_entries {fns : List FunDef} {cs : List Constructor} {ss : List ADTS
     obtain ⟨-, hnode, helem⟩ := hP
     obtain ⟨-, hsort, -⟩ := hS
     refine .adt hnode hsort rfl ?_ hE0
-    simp only [Inox.Simplified.substParams, Inox.Simplified.substTy, Inox.Simplified.substTys,
+    simp only [Inox.Simplified.substParams, Inox.Simplified.substField, Inox.Simplified.substTy, Inox.Simplified.substTys,
       List.zip, List.zipWith, List.lookup, beq_self_eq_true, Option.getD_some]
     refine .cons (.int 0) (.cons ?_ (.cons hr .nil))
     refine .adt helem hsort rfl ?_ hE0
-    simp only [Inox.Simplified.substParams, Inox.Simplified.substTy, List.zip, List.zipWith,
+    simp only [Inox.Simplified.substParams, Inox.Simplified.substField, Inox.Simplified.substTy, List.zip, List.zipWith,
       List.lookup, beq_self_eq_true, Option.getD_some]
     exact .cons (hK x hx) (.cons (.int n) .nil)
 
@@ -261,8 +261,8 @@ theorem ofTy_bag {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   have ht := ofTy_entries hP hS hE0 hK hxs
   obtain ⟨hwrap, hwbag⟩ := hW
   refine .adt hwrap hwbag rfl ?_ hE0
-  simp only [Inox.Simplified.substParams, Inox.Simplified.substTy, Inox.Simplified.substTys,
-    List.zip, List.zipWith, List.lookup, beq_self_eq_true, Option.getD_some]
+  simp only [Inox.Simplified.substParams, Inox.Simplified.substField, Inox.Simplified.substTy,
+    Inox.Simplified.substTys, List.zip, List.zipWith, List.lookup, beq_self_eq_true, Option.getD_some]
   exact .cons ht .nil
 
 end Typed2
