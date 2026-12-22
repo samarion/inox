@@ -126,16 +126,7 @@ theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L :
   rw [h]
   rfl
 
-theorem holdOf_inBs : holdOf R r (L.withInBs bs) = holdOf R r L := by
-  funext q
-  unfold holdOf
-  simp only [sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs]
-  rfl
-
-theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
-  unfold witsAt
-  simp only [holdOf_inBs, wkeys_inBs]
-  rfl
+theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := rfl
 
 mutual
 theorem argN_inBs : ∀ T : Ty, (L.withInBs bs).argN R T = L.argN R T
@@ -206,8 +197,7 @@ theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L :
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,
-    holdOf_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs,
-    lamFree_inBs]
+    appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 

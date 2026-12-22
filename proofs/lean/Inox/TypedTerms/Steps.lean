@@ -950,49 +950,6 @@ theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c c0 s : Id} {fs : List P
     · obtain ⟨h1, h2⟩ := lookup_ctor_mem h
       exact ⟨h1, List.mem_cons_of_mem _ h2⟩
 
-theorem vk_dfs : ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.plain = true →
-    VKs K C ks vs vs' → DFs CT ks vs vs' → VKs K C ks vs vs' CT
-  | [], [], [], _, _, _ => trivial
-  | k :: ks, v :: vs, v' :: vs', hp, h, hd => by
-    simp only [List.all_cons, Bool.and_eq_true] at hp
-    cases hd with
-    | cons h1 h2 =>
-    exact ⟨vk_of_vr_df hp.1 (vr_of_vk hp.1 h.1) (.inr h1), vk_dfs hp.2 h.2 h2⟩
-  | [], _ :: _, _, _, h, _ | [], [], _ :: _, _, h, _ | _ :: _, [], _, _, h, _
-  | _ :: _, _ :: _, [], _, h, _ => (h : False).elim
-
-theorem vks_plain_ct (hpl : CT.plain = true) : ∀ {ks : List LK} {vs vs' : List Value},
-    ks.all LK.plain = true → VKs K C ks vs vs' → VKs K C ks vs vs' CT
-  | [], [], [], _, _ => trivial
-  | k :: ks, v :: vs, v' :: vs', hp, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at hp
-    exact ⟨vk_of_vr_df hp.1 (vr_of_vk hp.1 h.1) (.inl hpl), vks_plain_ct hpl hp.2 h.2⟩
-  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | _ :: _, [], _, _, h
-  | _ :: _, _ :: _, [], _, h => (h : False).elim
-
-/-- The values of parameters of any kinds are of plain kinds. -/
-theorem lTypedPs_plain {P : Program} : ∀ {ps : List Param} {E : Env} {ks : List LK}
-    {vs vs' : List Value}, LTypedPs O P K C E (.replicate ps.length .any) ps vs vs' →
-    ks.all LK.plain = true → ks.length = ps.length → LTypedPs O P K C E ks ps vs vs'
-  | [], _, ks, vs, vs', h, _, hl => by cases List.length_eq_zero_iff.mp hl; exact h
-  | .Param _ _ :: ps, _, ks, vs, vs', h, hp, hl => by
-    cases ks <;> cases vs <;> cases vs' <;>
-      simp only [List.length_cons, List.replicate_succ, LTypedPs, List.length_nil] at h hl
-    · omega
-    · simp only [List.all_cons, Bool.and_eq_true] at hp
-      exact ⟨⟨h.1.1, vk_of_vr_df hp.1 h.1.2 (.inl rfl)⟩, lTypedPs_plain h.2 hp.2 (by omega)⟩
-
-/-- The codes of the fields of a value without closures are checked at any kinds. -/
-theorem dfs_noClo : ∀ {ks : List LK} {vs vs' : List Value}, VKs K C ks vs vs' →
-    any_has_closure vs = false → DFs CT ks vs vs'
-  | [], [], [], _, _ => .nil
-  | _ :: _, _ :: _, _ :: _, h, hc => by
-    simp only [any_has_closure, Bool.or_eq_false_iff] at hc
-    exact .cons (.noClo hc.1) (dfs_noClo h.2 hc.2)
-  | [], _ :: _, _, h, _ | [], [], _ :: _, h, _ | _ :: _, [], _, h, _
-  | _ :: _, _ :: _, [], h, _ => (h : False).elim
-
-/-- The values of a datatype of one constructor are constructed by it. -/
 theorem lTypedPs_length {P : Program} : ∀ {ps : List Param} {E : Env} {ks : List LK}
     {vs vs' : List Value}, LTypedPs O P K C E ks ps vs vs' → vs.length = ps.length
   | [], _, ks, vs, vs', h => by
@@ -1001,6 +958,7 @@ theorem lTypedPs_length {P : Program} : ∀ {ps : List Param} {E : Env} {ks : Li
     cases ks <;> cases vs <;> cases vs' <;> simp only [LTypedPs] at h
     simp [lTypedPs_length h.2]
 
+/-- The values of a datatype of one constructor are constructed by it. -/
 theorem onlyCtor_tester (hD : DataOk D) {a : Id} {s : native_String} {dd : SmtDatatypeDecl}
     {i : Nat} (h : onlyCtor D a s dd i = true) {w : Value} (hw : HasV D w (.ADTType a [])) :
     __smtx_model_eval_dt_tester s dd i (trV D w) = .Boolean true := by

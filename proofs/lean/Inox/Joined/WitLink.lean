@@ -48,7 +48,7 @@ def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : CMap)
 
 variable [FunTyping] in
 /-- Function values that differ at arguments (`PDiff`) are lowered to closures that differ at the
-lowerings of the arguments. -/
+lowerings of the arguments, where both have values if both function values do. -/
 theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
     {T : Id → Option (Id × List Ty × List LK)} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
     {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {ks : List LK} {k : LK} {h1 h2 : Id}
@@ -62,10 +62,12 @@ theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : 
     (hfk : VK K C (.fn h1 n1) fv fv' CT) (hgk : VK K C (.fn h2 n2) gv gv' CT)
     {xs xs' : List Value} (hlen : xs'.length = ks.length)
     (hxs : Inox.Lowered.Has T Cd (.tuple ks) (.TupleV xs)) (hvk : VKs K C ks xs xs' CT)
-    (hd : PDiff O Ps fv gv xs) :
-    (Fails G O P fv' xs' ∧ ¬Fails G O P gv' xs') ∨ (¬Fails G O P fv' xs' ∧ Fails G O P gv' xs') ∨
+    {tot : Bool} (hd : WDiff O Ps tot fv gv xs) :
+    ((Fails G O P fv' xs' ∧ ¬Fails G O P gv' xs') ∨ (¬Fails G O P fv' xs' ∧ Fails G O P gv' xs') ∨
       ∃ n x m y, fapply G O P n fv' xs' = .Ok x ∧ fapply G O P m gv' xs' = .Ok y ∧
-        trV D x ≠ trV D y := by
+        trV D x ≠ trV D y) ∧
+    (tot = true → ∃ n x m y, fapply G O P n fv' xs' = .Ok x ∧ fapply G O P m gv' xs' = .Ok y ∧
+      trV D x ≠ trV D y) := by
   -- each closure has a value exactly where its function value has one, the lowering of it
   have key : ∀ {h : Id} {n : Nat} {w w' : Value}, AppsBoth G O Ps K T C Cd CT h ks k →
       (∀ gg vs v, G h = some gg → gg vs = .Ok v → HasV D v U) → n = ks.length →
@@ -89,29 +91,38 @@ theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : 
         hr gg _ v' hgg hq⟩
   obtain ⟨b1, f1⟩ := key hA1 hr1 hn1 hfc hf hfk
   obtain ⟨b2, f2⟩ := key hA2 hr2 hn2 hgc hg hgk
-  rcases hd with ⟨⟨a, ha⟩, hc⟩ | ⟨ha, ⟨c, hc⟩⟩ | ⟨a, c, ha, hc, hac⟩
+  have hv : (∃ a c, Has O Ps fv xs a ∧ Has O Ps gv xs c ∧ ∀ n, O.value_eq Ps n a c = .Ok false) →
+      ∃ n x m y, fapply G O P n fv' xs' = .Ok x ∧ fapply G O P m gv' xs' = .Ok y ∧
+        trV D x ≠ trV D y := by
+    rintro ⟨a, c, ha, hc, hac⟩
+    obtain ⟨ka, x, vx, hx, tx⟩ := f1 a ha
+    obtain ⟨kc, y, vy, hy, ty⟩ := f2 c hc
+    refine ⟨2, x, 2, y, hx, hy, fun he => ?_⟩
+    have h := hEq (fuel := 0) ka kc vx vy (hac 0)
+    rw [value_eq_hasV hD hO P hPD hU tx ty] at h
+    simp [he] at h
+  refine ⟨?_, fun ht => hv (hd.2 ht)⟩
+  rcases hd.1 with ⟨⟨a, ha⟩, hc⟩ | ⟨ha, ⟨c, hc⟩⟩ | h
   · obtain ⟨-, x, -, hx, -⟩ := f1 a ha
     exact .inr (.inl ⟨fun hF => hF 2 x hx, fun n y hy => let ⟨c, h⟩ := b2 n y hy; hc c h⟩)
   · obtain ⟨-, y, -, hy, -⟩ := f2 c hc
     exact .inl ⟨fun n x hx => let ⟨a, h⟩ := b1 n x hx; ha a h, fun hF => hF 2 y hy⟩
-  · obtain ⟨ka, x, vx, hx, tx⟩ := f1 a ha
-    obtain ⟨kc, y, vy, hy, ty⟩ := f2 c hc
-    refine .inr (.inr ⟨2, x, 2, y, hx, hy, fun he => ?_⟩)
-    have h := hEq (fuel := 0) ka kc vx vy (hac 0)
-    rw [value_eq_hasV hD hO P hPD hU tx ty] at h
-    simp [he] at h
+  · exact .inr (.inr (hv h))
 
 /-- At the values `bs` of the variables of the input, those of the variables `p.2.2.1` are arguments
-where the applications of the values of the variables `p.1` and `p.2.1` differ, unless these two
-values are of one class at the type `p.2.2.2`. -/
-def DiffAt (O : Oracle) (P : Program) (bs : List Binding) (p : Id × Id × List Id × Ty) : Prop :=
-  ∃ fv gv xs, lookup_var bs p.1 = .Ok fv ∧ lookup_var bs p.2.1 = .Ok gv ∧
+where the applications of the values of the expressions `p.1` and `p.2.1` differ, unless these two
+values are of one class at the type `p.2.2.2`; where functions are total (`tot`), both applications
+have values. -/
+def DiffAt (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
+    (p : Expr × Expr × List Id × Ty) : Prop :=
+  ∃ n fv gv xs, feval noGraph O P n (.Env [] bs) p.1 = .Ok fv ∧
+    feval noGraph O P n (.Env [] bs) p.2.1 = .Ok gv ∧
     List.Forall₂ (fun y x => lookup_var bs y = .Ok x) p.2.2.1 xs ∧
-    (PDiff O P fv gv xs ∨ CSame O P (erase p.2.2.2) fv gv)
+    (WDiff O P tot fv gv xs ∨ CSame O P (erase p.2.2.2) fv gv)
 
-/-- The values `vs` of the variables of the input are as the link `L` says of the function variables
+/-- The values `vs` of the variables of the input are as the link `L` says of the function values
 of `Link.dw`. -/
 def WitFIn (O : Oracle) (R : InputRead) (L : Link) (vs : List Value) : Prop :=
-  ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ p ∈ L.dw, DiffAt O R.program bs p
+  ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ p ∈ L.dw, DiffAt O R.program R.total bs p
 
 end Inox.Joined

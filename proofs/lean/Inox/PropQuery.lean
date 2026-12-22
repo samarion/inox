@@ -179,17 +179,28 @@ theorem atomsQ_eval_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
       have := List.sizeOf_lt_of_mem he
       exact atomsQ_eval_lt k e (by omega) (and_true_mem h e he) a hae
     case Assume p b =>
-      simp only [atomsQ] at ha
+      simp only [atomsQ, List.mem_cons] at ha
       simp only [Expr.Assume.sizeOf_spec] at hk
       rw [fevalA] at h
       ok_split h
+      next hp =>
       split at h
-      · exact atomsQ_eval_lt k b (by omega) h a ha
+      · next hb =>
+        rcases ha with rfl | ha
+        · subst hb
+          exact eval_bool_ok hp
+        · exact atomsQ_eval_lt k b (by omega) h a ha
       · cases h
     case PropAssume p b =>
-      simp only [atomsQ] at ha
+      simp only [atomsQ, List.mem_cons] at ha
       simp only [Expr.PropAssume.sizeOf_spec] at hk
-      exact atomsQ_eval_lt k b (by omega) (Inox.FMono.feval_propAssume_body h) a ha
+      rcases ha with rfl | ha
+      · rw [fevalA] at h ⊢
+        split at h
+        · simp only [fevalA]
+        · cases h
+        · cases h
+      · exact atomsQ_eval_lt k b (by omega) (Inox.FMono.feval_propAssume_body h) a ha
     case Not y =>
       simp only [atomsQ] at ha
       split at ha
@@ -253,14 +264,18 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
       obtain ⟨⟨e, he⟩, _, hae⟩ := ha
       have := List.sizeOf_lt_of_mem he
       exact atomsQ_qh_lt k e (by omega) (h e he) a hae
-    | @assume p b _ h =>
-      simp only [atomsQ] at ha
+    | @assume p b hp h =>
+      simp only [atomsQ, List.mem_cons] at ha
       simp only [Expr.Assume.sizeOf_spec] at hk
-      exact atomsQ_qh_lt k b (by omega) h a ha
-    | @assumeP p b _ h =>
-      simp only [atomsQ] at ha
+      rcases ha with rfl | ha
+      · exact hp
+      · exact atomsQ_qh_lt k b (by omega) h a ha
+    | @assumeP p b hp h =>
+      simp only [atomsQ, List.mem_cons] at ha
       simp only [Expr.PropAssume.sizeOf_spec] at hk
-      exact atomsQ_qh_lt k b (by omega) h a ha
+      rcases ha with rfl | ha
+      · exact hp
+      · exact atomsQ_qh_lt k b (by omega) h a ha
     | bool h => exact atomsQ_eval_lt _ _ (Nat.lt_succ_self _) h a ha
 
 theorem atomsQ_qh {n : Int} {Γ : List (Id × Ty)} {env : Env} {e : Expr}
