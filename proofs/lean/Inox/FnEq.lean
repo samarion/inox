@@ -73,11 +73,12 @@ def leafQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
 
 /-- The conjuncts of `e`, through its conjunctions and the bodies of its assumptions, that are
 neither connectives, conditionals, equalities of Booleans nor equalities of function values, or
-negations of such: where `e` holds in
-the reading `QH`, each of them evaluates to `true`. -/
+negations of such, and its assumptions: where `e` holds in the reading `QH`, each of them evaluates
+to `true`. -/
 def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List Expr
   | .And es => es.attach.flatMap fun ⟨e, _⟩ => atomsQ D S Γ e
-  | .Assume _ b | .PropAssume _ b => atomsQ D S Γ b
+  | .Assume p b => p :: atomsQ D S Γ b
+  | .PropAssume p b => .PropAssume p (.BooleanLiteral true) :: atomsQ D S Γ b
   | .Not a => if leafQ D S Γ a then [.Not a] else []
   | .Or _ | .Implies _ _ | .IfExpr _ _ _ => []
   | .Equals a b =>

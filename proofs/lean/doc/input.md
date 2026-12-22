@@ -598,21 +598,31 @@ equation is given under the condition that this value is the lambda
 (`guardedAt`).
 
 **Two function values that differ.** A fact that two function values differ has
-variables of the query for the arguments where they do, and for whether their
-values there differ. It says that where the two differ, their applications at
-these arguments fail differently, or neither fails and the values differ.
+variables of the query for the arguments where they do, and a constant that a
+step defines as whether their values there differ. It says that where the two
+differ, their applications at these arguments fail differently, or neither
+fails and the values differ.
 
-- It holds where the values of these variables are such a witness (`WitV`): one
+- It holds where the values of these variables are such a witness (`WitVF`): one
   function value has a value at the arguments and the other has none, or both
-  have one and the variable of whether they differ is true. The theorem asks
-  this of the solution, and the check then takes
-  the clause of the fact (`witClausesV`, `witClausesV_sound`).
+  have values that differ. Where functions are total, only the latter is a
+  witness (`WitVT`). The theorem asks this of the solution, and the check then
+  takes the clause of the fact (`witClausesV`, `witClausesV_sound`).
+- The input is extended by such arguments, which are variables of its own
+  (`addVarsL` of [`DiffInput.lean`](../Inox/Joined/DiffInput.lean)): they exist
+  where the two differ, and are any values of their types elsewhere. So the
+  input doesn't have to say that the two differ: it may say so in a disjunction
+  or under an assumption.
+- The two function values are those of variables or lambdas of the input
+  (`side_value` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)), which
+  the link lowers to the variables of the fact (`witFOk`). Where functions are
+  total, a lambda has a value at every argument where its body assumes nothing,
+  divides only integers by literals, selects only fields that every
+  constructor has, and calls only functions whose bodies do so and aren't
+  recursive (`valued` of [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)).
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).
-- Where no application fails, the fact is only that the variable of whether the
-  values differ is true where the two function values differ, and its clause
-  holds where that is so of the values (`wit0Of`, `WitV0`).
 
 **The values of a lambda.** The application of the dispatcher to a lambda that
 is the closure of its body is the body at the arguments, or the body fails
@@ -1466,12 +1476,16 @@ its parts (`buildClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
-positive integers is `(typing.T 1)`. A set of integers, Booleans, bit-vectors or
-strings is of a type of sets where it is empty, or where the element that Logos chooses of it
+positive integers is `(typing.T 1)`. A set of elements of any type is of a type of sets
+where it is empty, or where the element that Logos chooses of it
 is of the type of the elements and the others are a typed set, and a set of one element and a union
 are where their parts are (`setAlts`, `setElems_typed`,
-[`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). Sets of values of datatypes, of
-sets and of reals have no such clauses.
+[`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). The semantics asks that the
+elements without functions are distinct, which it finds by their normal forms (`eqC2_typed`,
+[`TypedTerms/Compared.lean`](../Inox/TypedTerms/Compared.lean)): elements whose type reaches a bag,
+or a datatype with an equality of its own, have no such clauses. Where the elements are not
+primitive, a typing symbol says that a set is typed only as a premise of typings that need no
+value of the type of the query (`setSymKind`).
 
 ### Quantifiers that are false
 

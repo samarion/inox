@@ -318,10 +318,10 @@ structure Link where
   arguments: the variables of `ψ` are lowered to closures that apply their values through them
   (`Inox.Lowered.mkClo`) -/
   fnT : List (Id × Nat) := []
-  /-- pairs of function variables of the input, each with variables of the input whose values are
-  arguments where the applications of the two differ if the two do (`WitFIn`), and the type of the
-  two -/
-  dw : List (Id × Id × List Id × Ty) := []
+  /-- pairs of expressions of the input of function values, each with variables of the input whose
+  values are arguments where the applications of the two differ if the two do (`WitFIn`), and the
+  type of the two -/
+  dw : List (Expr × Expr × List Id × Ty) := []
   /-- the variables of the query that name the closures of lambdas without captures, with the
   parameters and the body of the lambda and the function of `fnT` that applications of its
   closures call: the graph answers the call of the variable with the closure that applies the
