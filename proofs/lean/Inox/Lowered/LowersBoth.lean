@@ -44,16 +44,18 @@ theorem pht_one_wf (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k
   | w :: rest => exact wf_params_cons (hO.det_answer (hw w)) fun _ => by cases rest <;> wf_leaf
 
 /-- A value that `v1` stands for is of the kind of `v1`, and relates to what `v1` relates to. -/
-theorem sameV_back {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {k : LK}
+theorem sameV_back {K : CMap} {T : Id → Option (Id × List Ty × List LK)} {k : LK}
     {v v1 v' : Value} (h : SameV k v v1) (hk : Has T Cd k v1) (hR : VK K C k v1 v' CT) :
     Has T Cd k v ∧ VK K C k v v' CT := by
   rcases h with rfl | ⟨rfl, ⟨p, e, rfl⟩, p1, e1, rfl⟩
   · exact ⟨hk, hR⟩
   · refine ⟨.any _, ?_⟩
-    simp only [VK] at hR ⊢
-    cases hR with
+    cases vk_any.mp hR with
     | prim h => simp [IsPrim] at h
-    | prop => exact .prop _ _ _ _
+    | prop => exact vk_any.mpr (.prop _ _ _ _)
+    | @kind k _ _ hk h => cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> first
+        | cases vk_data.mp h
+        | exact (h : False).elim
 
 /-- The truth of an operand of a proposition, which is a proposition or has a primitive value,
 from what the lowering keeps of its value and of its truth. -/
