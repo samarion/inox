@@ -972,7 +972,7 @@ theorem no_input_solution_lamNe {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     {fns : FnHints} (happs : fns.apps = []) (hfails : fns.fails = []) (hords : fns.ords = [])
     (hr : termSteps checked tups fns = .ok r)
     (hcheck : r.check = true) (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead}
-    {sk ms gd ps : Bool} (_hR : readInput certificate sk ms gd ps = .ok R) (h : lamNeCheck R r = true) :
+    {sk gd ps : Bool} (_hR : readInput certificate sk gd ps = .ok R) (h : lamNeCheck R r = true) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is vs hsol
   unfold lamNeCheck at h

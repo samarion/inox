@@ -21,7 +21,7 @@ variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 
 /-- The field `j` of values whose fields `LTypedPs` types: its value, its lowering and its kind,
 of its type in the environment with the values of the fields before it bound. -/
-theorem lTypedPs_get {P : Program} {K : Id → List Ty → Option Id} {C : Codes} :
+theorem lTypedPs_get {P : Program} {K : CMap} {C : Codes} :
     ∀ (ps : List Param) {env : Env} {ks : List LK} {vs vs' : List Value},
       LTypedPs O P K C env ks ps vs vs' → ∀ {j : Nat} {x : Id} {U : Ty},
       ps[j]? = some (.Param x U) →
@@ -50,24 +50,26 @@ the lowering of a value of one of its constructors, and the typing clause of the
 its fields whose refinements mention no variable holds of the lowering of the field. -/
 theorem typingOf_field {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
-    {K : Id → List Ty → Option Id} {C : Codes} {s : Id} {v' : Value}
-    (h : TypingOf O (.Program fs cs ss is fe ft) K C (.Env [] []) .any (.ADTType s []) v') :
-    ∃ c tps c' tps' vs' c0 fields, v' = .ADTV c' tps' vs' ∧ K c tps = some c' ∧
+    {K : CMap} {C : Codes} {k : LK} {s : Id} {v' : Value}
+    (h : TypingOf O (.Program fs cs ss is fe ft) K C (.Env [] []) k (.ADTType s []) v') :
+    ∃ c tps c' tps' vs' ks c0 fields, v' = .ADTV c' tps' vs' ∧
+      (∃ θ, K c θ = some c' ∧ FieldKs K k c θ vs'.length ks) ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields) ∧
-      ∀ (j : Nat) (x : Id) (U : Ty) (w' : Value) (n : Nat), fields[j]? = some (.Param x U) →
+      ∀ (j : Nat) (x : Id) (U : Ty) (kj : LK) (w' : Value) (n : Nat),
+        fields[j]? = some (.Param x U) → ks[j]? = some kj →
         vs'[j]? = some w' → Inox.Joined.closedIn n [] U = true →
-        TypingOf O (.Program fs cs ss is fe ft) K C (.Env [] []) .any U w' := by
+        TypingOf O (.Program fs cs ss is fe ft) K C (.Env [] []) kj U w' := by
   obtain ⟨v, hv⟩ := h
-  obtain ⟨c, tps, vs, c', tps', vs', c0, fields, s0, tparams, inv, eq, rfl, rfl, hK, hc, -, -,
-    hps, -⟩ := typed_unfold hO hTW (T := .ADTType s []) hv
-  refine ⟨c, tps, c', tps', vs', c0, fields, rfl, hK, hc, fun j x U w' n hj hw' hcl => ?_⟩
+  obtain ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, hK, hc,
+    -, -, hps, -⟩ := typed_unfold hO hTW (T := .ADTType s []) hv
+  have hl : vs.length = vs'.length := (vks_length (lTypedPs_vks hps)).1
+  refine ⟨c, tps, c', tps', vs', ks, c0, fields, rfl, hl ▸ hK, hc,
+    fun j x U kj w' n hj hkj hw' hcl => ?_⟩
   obtain ⟨w, k, vj, vj', -, hvj', hk, hU⟩ := lTypedPs_get fields hps hj
   rw [hvj'] at hw'
   cases hw'
-  have hk' : k = .any := by
-    rw [List.getElem?_replicate] at hk
-    split at hk <;> simp_all
-  subst hk'
+  rw [hkj] at hk
+  cases hk
   have hb : bind_types tparams [] (env_types (Env.Env [] [])) = [] := by
     cases tparams <;> rfl
   rw [hb] at hU

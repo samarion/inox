@@ -29,7 +29,7 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Id → Valu
 
 /-- Binding a parameter of the input to a value of its kind, and the parameter of the query to
 what it is lowered to, keeps the variables of `Γ` related. -/
-theorem envOk_bind {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
+theorem envOk_bind {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     {x x' : Id} {k : LK} {u u' : Value}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) (hk : Has T Cd k u)
@@ -68,7 +68,7 @@ theorem envOk_bind {K : Id → List Ty → Option Id} {T : Id → List Ty → Op
 
 /-- The values of each type of the parameters `ps` are of the kind at its position in `ks`, in
 any environment. -/
-def KindsOk (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes)
+def KindsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) :
     List LK → List Param → Prop
   | [], [] => True
@@ -79,7 +79,7 @@ def KindsOk (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : 
 /-- Binding the parameters of a quantifier of the input to values of their types, and the
 parameters `xs'` of the quantifier of the query to their lowerings, keeps the variables of `Γ`
 related. -/
-theorem envOk_binds {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
+theorem envOk_binds {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) {ks : List LK} :
     ∀ {E : Env} {ps : List Param} {xs' : List Id} {us us' : List Value}
@@ -122,7 +122,7 @@ theorem envOk_binds {K : Id → List Ty → Option Id} {T : Id → List Ty → O
 
 /-- The typings of the parameters of a quantifier at the values of the input hold in the
 semantics. -/
-theorem paramsTyped_of {K : Id → List Ty → Option Id} :
+theorem paramsTyped_of {K : CMap} :
     ∀ {E : Env} {ks : List LK} {ps : List Param} {us us' : List Value},
       LTypedPs O Ps K C E ks ps us us' → ParamsTyped O Ps E us ps
   | _, [], [], [], [], _ => trivial
@@ -137,7 +137,7 @@ input holds in an environment that binds its parameters, the lowered body holds 
 environment of the query, the parameters of the query bound to the lowerings. Under partial
 functions, the quantifier of the input skips the instances that get stuck, so the instance at the
 values must not (`hns`). -/
-theorem forall_typed (hO : O.Sound) (hTW : O.TypingWF Ps) {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)}
+theorem forall_typed (hO : O.Sound) (hTW : O.TypingWF Ps) {K : CMap} {T : Id → List Ty → Option (Id × List LK)}
     {B : Int} {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding}
     {vars vars' : List Binding} {ps : List Param} {b b' : Expr} {xs' : List Id} {ks : List LK}
     {fuel : Int} (ht : ftruth noGraph O Ps fuel (.Env tys vars) (.Forall ps b) = .Ok true)

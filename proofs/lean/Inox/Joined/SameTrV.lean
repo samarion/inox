@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ClassCodes
-import Inox.Lowered.SameLow
+import Inox.Data
+import Inox.Lowered.CanonK
 
 /-!
 # Values that are the same in Logos are equal for the semantics
@@ -18,7 +18,7 @@ open Logos
 open Classical
 
 set_option linter.unusedSectionVars false
-variable [Inox.Bridge.FunTyping]
+variable [Inox.Bridge.FunTyping] [Inox.Bridge.FunCodes]
 
 /-- A lookup in a map of first-order values is a first-order value. -/
 theorem foV_clsVal {d v : Value} {es : List MapEntry} (hd : FoV d)
@@ -242,5 +242,89 @@ theorem trV_canonD {D : List Data} (hD : DataOk D) {v v' : Value} {T : Ty} (h1 :
     cases v <;> simp only [HasV] at h1
     cases f1 with | prim h => simp [IsPrim] at h
   | _ => cases v <;> simp [HasV] at h1
+
+/-- The keys and the values of a map of Logos are of types that the semantics compares. -/
+theorem hasV_eqTys {D : List Data} {A B A' B' : Ty} {es : List MapEntry} {d : Value}
+    (h : HasV D (.MapV A' B' es d) (.MapType A B)) : EqTy D A ∧ EqTy D B := by
+  simp only [HasV] at h
+  exact h.2.2.2.2.1.2
+
+private theorem forall₂_mem_left {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
+    (h : List.Forall₂ R xs ys) {x : α} (hx : x ∈ xs) : ∃ y ∈ ys, R x y := by
+  induction h with
+  | nil => cases hx
+  | cons h _ ih =>
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨_, .head _, h⟩
+    · obtain ⟨y, hy, r⟩ := ih hx; exact ⟨y, .tail _ hy, r⟩
+
+private theorem foV_hasV_k {D : List Data} : ∀ (k : Nat) (a : Value) (T : Ty), sizeOf a < k →
+    EqTy D T → HasV D a T → FoV a
+  | 0, _, _, h, _, _ => by omega
+  | k + 1, a, T, hka, hE, ha => by
+    rcases fragTy_cases (hasV_fragTy ha) with
+      rfl | rfl | rfl | ⟨sg, w, _, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, _, _, _, rfl⟩ |
+        ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
+    · obtain ⟨i, rfl⟩ := hasV_int ha; exact .prim rfl
+    · obtain ⟨i, rfl⟩ := hasV_bool ha; exact .prim rfl
+    · obtain ⟨p, rfl⟩ := hasV_real ha; exact .prim rfl
+    · obtain ⟨x, rfl, _⟩ := hasV_bv ha; exact .prim rfl
+    · cases a <;> try no_hasV ha
+      exact .prim rfl
+    · obtain ⟨c, xs, d1, i, fs, rfl, hc, hs, hxs⟩ := hasV_data ha
+      refine .adt fun x hx => ?_
+      obtain ⟨U, hU, hxU⟩ := forall₂_mem_left hxs hx
+      refine foV_hasV_k k x U (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.ADTV.sizeOf_spec] at hka
+        omega) ?_ hxU
+      have hFD := hE.2.resolve_left id
+      obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hU
+      have hdm := (findCtor_spec hc).1
+      have hcm := (findCtor_spec hc).2
+      have hn : d1.name ∈ foNames D := by
+        have := hFD.2
+        simp only [FoIn] at this
+        rw [hs]; exact this
+      have hfo := hFD.1 _ hdm hn (c, fs) (List.mem_of_getElem? hcm) f hf
+      exact ⟨hfo.1, .inr ⟨hFD.1, hfo.2⟩⟩
+    · obtain ⟨Ba, xs, rfl, -, -, hxs⟩ := hasV_set ha
+      refine .set fun x hx => foV_hasV_k k x A (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hka
+        omega) ⟨by simpa only [Fo] using hE.1, hE.2.imp (by simp only [Flat]; exact id)
+          (fun h => ⟨h.1, by simpa only [FoIn] using h.2⟩)⟩ (hxs x hx)
+    · obtain ⟨A1, B1, xs, d, rfl, -, -, -, -, -, hd, hes⟩ := hasV_map ha
+      have hEq := hasV_eqTys ha
+      simp only [Value.MapV.sizeOf_spec] at hka
+      refine .map (foV_hasV_k k d B (by omega) hEq.2 hd) (fun a b hm => ?_) fun a b hm => ?_ <;>
+        have h1 := List.sizeOf_lt_of_mem hm <;> simp only [MapEntry.MapEntry.sizeOf_spec] at h1
+      · exact foV_hasV_k k a A (by omega) hEq.1 (hes _ hm).1
+      · exact foV_hasV_k k b B (by omega) hEq.2 (hes _ hm).2
+    · exact absurd hE.1 id
+    · obtain ⟨xs, rfl, hxs⟩ := hasV_tuple ha
+      refine .tuple fun x hx => ?_
+      obtain ⟨U, hU, hxU⟩ := forall₂_mem_left hxs hx
+      exact foV_hasV_k k x U (by
+        have h1 := List.sizeOf_lt_of_mem hx
+        simp only [Value.TupleV.sizeOf_spec] at hka
+        omega) (eqTy_tuple hE U hU) hxU
+
+/-- The values of a type that the semantics compares are first-order. -/
+theorem foV_hasV {D : List Data} {a : Value} {T : Ty} (hE : EqTy D T) (ha : HasV D a T) : FoV a :=
+  foV_hasV_k _ a T (Nat.lt_succ_self _) hE ha
+
+/-- Values of a type that the semantics compares are the same value of Logos exactly when they have
+the same normal form. -/
+theorem trV_canonD_eq {D : List Data} (hD : DataOk D) {v v' : Value} {T : Ty} (hE : EqTy D T)
+    (h1 : HasV D v T) (h2 : HasV D v' T) : trV D v = trV D v' ↔ canonD v = canonD v' :=
+  trV_canonD hD h1 h2 (foV_hasV hE h1) (foV_hasV hE h2)
+
+/-- The value of a key of the entries of a map of Logos is that of its first entry of its normal
+form. -/
+theorem getE_mget {D : List Data} (hD : DataOk D) {A : Ty} (hE : EqTy D A) {es : List MapEntry}
+    {d k : Value} (hes : ∀ e ∈ es, HasV D (entKey e) A) (hk : HasV D k A) :
+    getE D d k es = mget es d k :=
+  getE_cls fun e he => trV_canonD_eq hD hE (hes e he) hk
 
 end Inox.Joined

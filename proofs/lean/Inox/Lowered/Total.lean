@@ -79,7 +79,7 @@ theorem total_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program}
   | lambda _ _ => exact ⟨_, by rw [fevalA], .any _⟩
   | forallQ _ _ => exact ⟨_, by rw [fevalA], .any _⟩
 
-theorem EnvOk.has {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id} {C : Codes}
+theorem EnvOk.has {G : Graph} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {B : Int}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {CT : DCodes}
     (h : EnvOk G O P K C T Cd B Γ env env' CT) : EnvHas T Cd Γ env := fun x y k hx =>
@@ -109,7 +109,7 @@ theorem lets_not_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program}
 
 /-- An operand that can't get stuck doesn't. -/
 theorem total_not_stuck {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program}
-    {K : Id → List Ty → Option Id} {C : Codes} {T : Id → List Ty → Option (Id × List LK)}
+    {K : CMap} {C : Codes} {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} {B : Int} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hΓ : EnvOk G' O' P' K C T Cd B Γ env env') {a : Expr} {k : LK} (h : TotalK Γ a k)
     (fuel : Int) : fevalA A G O P fuel env a ≠ .Stuck := by

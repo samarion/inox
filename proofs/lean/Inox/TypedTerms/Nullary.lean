@@ -90,7 +90,7 @@ termination_by sizeOf t
 
 /-- The constructor `c'` of Logos lowers a constructor of the sort `sI` of the input of no fields,
 the first of its name, and `sI` has no type parameters and no invariant. -/
-def nullaryOf (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id) (sI c' : Id) :
+def nullaryOf (cs : List Constructor) (ss : List ADTSort) (K : CMap) (sI c' : Id) :
     Bool :=
   match (cs.filter fun ct => match ct with
       | .Constructor c s _ => K c [] == some c' && s == sI).head? with
@@ -101,7 +101,7 @@ def nullaryOf (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty �
 
 /-- The terms among `ts` that are constructors of no fields, with the sorts of the input that they
 are of. -/
-def nullaryRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
+def nullaryRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CMap)
     (ts : List SmtTerm) : List TRef :=
   ts.flatMap fun t => match litVal t with
     | some (.DtCons s dd i) => match (dataOfSort D s dd).bind fun d => d.ctors[i]? with
@@ -121,10 +121,10 @@ variable [FunTyping] [FunCodes] {O : Oracle}
 /-- A constructor that `nullaryOf` accepts lowers a value of the sort, of no fields. -/
 theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → List Ty → Option Id} {C : Codes} {sI c' : Id}
+    {fe : FunctionEquality} {ft : FunctionTypes} {K : CMap} {C : Codes} {sI c' : Id}
     (h : nullaryOf cs ss K sI c' = true) :
-    ∃ c, LTyped O (.Program fns cs ss is fe ft) K C (.Env [] []) .any (.ADTType sI [])
-      (.ADTV c [] []) (.ADTV c' [] []) := by
+    ∃ c, K c = some c' ∧ LTyped O (.Program fns cs ss is fe ft) K C (.Env [] []) .any
+      (.ADTType sI []) (.ADTV c [] []) (.ADTV c' [] []) := by
   unfold nullaryOf at h
   split at h
   · next c s0 fs0 hhd =>
@@ -135,17 +135,17 @@ theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · next cn s1 s0 eqo hc hs =>
       simp only [beq_iff_eq] at h
       subst h
-      refine ⟨c, (has_type_adt hO hTW).mpr ⟨c, [], [], cn, [], s0, [], none, eqo, rfl, hc, hs,
+      refine ⟨c, hK.1, (has_type_adt hO hTW).mpr ⟨c, [], [], cn, [], s0, [], none, eqo, rfl, hc, hs,
         ?_, trivial, fun f hf => by cases hf⟩, ?_⟩
       · rw [hO.resolve_all]; rfl
-      · exact VR.adt hK.1 VRs.nil
+      · exact vk_any.mpr (.adt hK.1 .nil)
     · cases h
   · cases h
 
 /-- The terms that `nullaryRefs` gives hold values of the sorts that it gives them. -/
 theorem nullaryRefs_hold {D : List Data} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
+    {fe : FunctionEquality} {ft : FunctionTypes} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
     {ts : List SmtTerm} :
     ∀ r ∈ nullaryRefs D cs ss K ts, RefHold D O (.Program fns cs ss is fe ft) K C CT M r := by
   intro r hr
@@ -165,9 +165,10 @@ theorem nullaryRefs_hold {D : List Data} (hO : O.Sound) {PW : Program} (hTW : O.
           split at hr
           · next hnul =>
             cases hr
-            obtain ⟨cI, hv⟩ := typingOf_nullary hO hTW (fns := fns) (is := is)
+            obtain ⟨cI, hcI, hv⟩ := typingOf_nullary hO hTW (fns := fns) (is := is)
               (fe := fe) (ft := ft) (C := C) hnul
-            refine ⟨[], trivial, .ADTV cI [] [], .ADTV c' [] [], ?_, hasV_adt hfc (by simp), hv, hv.2⟩
+            refine ⟨[], trivial, .ADTV cI [] [], .ADTV c' [] [], ?_, hasV_adt hfc (by simp), hv,
+              vk_any.mpr (.adt hcI .nil)⟩
             show __smtx_model_eval M t = _
             rw [litVal_eval M _ hlit]
             simp only [trV, hfc, trVs]

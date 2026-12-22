@@ -2,7 +2,8 @@
 import Inox.Lowered.TypingOf
 import Inox.Intended
 import Inox.Lowered.Eval
-import Inox.Lowered.SetDistinct
+import Inox.PrimsDistinct
+import Inox.Lowered.Values
 
 /-!
 # The kinds of typed values
@@ -38,6 +39,10 @@ def all2 {α β : Type} (f : α → β → Bool) : List α → List β → Bool
   | a :: as, b :: bs => f a b && all2 f as bs
   | _, _ => false
 
+/-- The type `T`, in the type environment `tenv`, is of the erasure `A` of a kind (`StoredAt`). -/
+def storedIn (tenv : List TypeBinding) (A : Option Ty) (T : Ty) : Bool :=
+  A.isNone || optTyEq (some (erase (Intended.resolveT tenv T))) A
+
 /-- The values of the type `T`, in the type environment `tenv`, are of the kind `k`. -/
 def hasK (atomH : List TypeBinding → Ty → LK → Bool) :
     Nat → List TypeBinding → Ty → LK → Bool
@@ -67,73 +72,61 @@ def hasK (atomH : List TypeBinding → Ty → LK → Bool) :
       | .prim => true
       | _ => false
     | .TupleType Ts => match k with
-      | .tuple ks => all2 (hasK atomH n tenv) Ts ks
+      | .tuple ks | .tupd _ ks => all2 (hasK atomH n tenv) Ts ks
       | _ => false
     | .SigmaType ps U => match k with
-      | .tuple ks => all2 (hasK atomH n tenv) (param_types ps ++ [U]) ks
+      | .tuple ks | .tupd _ ks => all2 (hasK atomH n tenv) (param_types ps ++ [U]) ks
       | _ => false
     | .SetType U => match k with
-      | .set e | .mset e => hasK atomH n tenv U e.lk && e.storedOkB (Intended.resolveT tenv U)
+      | .mset A e => hasK atomH n tenv U e && storedIn tenv A U
       | _ => false
     | .MapType U W => match k with
-      | .map a b | .mmap a b =>
-        hasK atomH n tenv U a.lk && hasK atomH n tenv W b.lk &&
-          a.storedOkB (Intended.resolveT tenv U) && b.storedOkB (Intended.resolveT tenv W)
+      | .mmap A B a b => hasK atomH n tenv U a && hasK atomH n tenv W b &&
+          storedIn tenv A U && storedIn tenv B W
       | _ => false
     | T => atomH tenv T k
 
 /-- The lowerings at the kind `k` of values of the kind `k'` are their lowerings at `k'`. -/
 def relK (atomR : LK → Bool) : Nat → LK → LK → Bool
   | 0, _, _ => false
-  | n + 1, k, k' => LK.eqB k k' || match k' with
+  | n + 1, k, k' => Sub k k' || match k' with
     | .tuple ks' => match k with
       | .tuple ks => all2 (relK atomR n) ks ks'
-      | _ => k.plain && ks'.all (relK atomR n .any)
-    | .data s => k.plain && atomR (.data s)
-    | .code g => k.plain && atomR (.code g)
-    | .set (.prim _) | .map (.prim _) (.prim _) => k.plain
-    | k' => k.plain && k'.plain
-
-/-- The primitive kind of elements of the kind `k`. -/
-def LK.prim? : LK → Option PK
-  | .int => some .int
-  | .bool => some .bool
-  | .real => some .real
-  | .str => some .str
-  | .bv s w => some (.bv s w)
-  | _ => none
+      | _ => Sub k .any && ks'.all (relK atomR n .any)
+    | .data s => Sub k .any && atomR (.data s)
+    | .code g => Sub k .any && atomR (.code g)
+    | .mset _ e' => match k with
+      | .mset _ e => relK atomR n e e'
+      | _ => false
+    | .mmap _ _ a' b' => match k with
+      | .mmap _ _ a b => Sub a a' && Sub b b'
+      | _ => false
+    | k' => Sub k .any && k'.primLike
 
 /-- The most precise kind of a term of the type `T` and of the kind `k`, where `atomC` gives those
 to try for datatypes and functions. -/
 def bestK (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool)
     (atomC : List TypeBinding → Ty → List LK) : Nat → List TypeBinding → Ty → LK → LK
-  | 0, _, _, k => if k.plain then .any else k
+  | 0, _, _, k => if Sub k .any then .any else k
   | n + 1, tenv, T, k => match T with
     | .RefinementType _ U _ => bestK atomH atomR atomC n tenv U k
     | .TypeParameter x => match lookup_type tenv x with
       | some (.TypeBinding _ U uenv) => bestK atomH atomR atomC n uenv U k
-      | none => if k.plain then .prim else k
-    | .IntegerType => if k.plain then .int else k
-    | .BooleanType => if k.plain then .bool else k
-    | .RealType => if k.plain then .real else k
-    | .StringType => if k.plain then .str else k
-    | .BVType s w => if k.plain then (if 0 < w then .bv s w else .prim) else k
-    | .CharType | .UnitType | .RoundingModeType | .FPType _ _ => if k.plain then .prim else k
+      | none => if Sub k .any then .prim else k
+    | .IntegerType => if Sub k .any then .int else k
+    | .BooleanType => if Sub k .any then .bool else k
+    | .RealType => if Sub k .any then .real else k
+    | .StringType => if Sub k .any then .str else k
+    | .BVType s w => if Sub k .any then (if 0 < w then .bv s w else .prim) else k
+    | .CharType | .UnitType | .RoundingModeType | .FPType _ _ => if Sub k .any then .prim else k
     | .TupleType Ts => .tuple (List.zipWith (bestK atomH atomR atomC n tenv) Ts (k.comps Ts.length))
     | .SigmaType ps U => .tuple (List.zipWith (bestK atomH atomR atomC n tenv)
         (param_types ps ++ [U]) (k.comps (ps.length + 1)))
-    | .SetType U => if k.plain then
-        match LK.prim? (bestK atomH atomR atomC n tenv U .any) with
-        | some p => .set (.prim p)
-        | none => .any
-      else k
-    | .MapType U W => if k.plain then
-        match LK.prim? (bestK atomH atomR atomC n tenv U .any),
-          LK.prim? (bestK atomH atomR atomC n tenv W .any) with
-        | some p, some q => .map (.prim p) (.prim q)
-        | _, _ => .any
-      else k
-    | T => if k.plain then
+    | .SetType U => match k with
+      | .mset A e => .mset A (bestK atomH atomR atomC n tenv U e)
+      | k => k
+    | .MapType _ _ => k
+    | T => if Sub k .any then
         ((k :: atomC tenv T).find? fun k' => atomH tenv T k' && relK atomR 1 k k').getD .any
       else k
 
@@ -143,24 +136,24 @@ def varK (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool)
     (k : LK) : Option LK :=
   let k' := bestK atomH atomR atomC n tenv T k
   if hasK atomH n tenv T k' && relK atomR (n + 1) k k' then some k'
-  else if k.plain then some .any
+  else if Sub k .any then some .any
   else none
 
 /-! ## They are sound -/
 
 /-- What the checks of the kinds of datatypes and of function values say: `atomH` of the values of
-their types, and `atomR` that the function values in their lowerings have codes that their
-dispatchers accept, whatever the kind of the term. -/
-structure AtomsOk (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes)
+their types, and `atomR` that the lowerings of values of the kind at the kind of any value are
+their lowerings at it. -/
+structure AtomsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (N : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (CT : DCodes)
     (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool) : Prop where
   has : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
     O.has_type Ps (.Env tenv bs) v T = true → Has N Cd k v
-  rel : ∀ k, atomR k = true → ∀ v w, Has N Cd k v → VR K C v w → VK K C k v w CT
+  rel : ∀ k, atomR k = true → ∀ v w, Has N Cd k v → VK K C .any v w CT → VK K C k v w CT
 
 section Sound
 variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Ps : Program}
-  {K : Id → List Ty → Option Id} {C : Codes} {N : Id → List Ty → Option (Id × List LK)}
+  {K : CMap} {C : Codes} {N : Id → List Ty → Option (Id × List LK)}
   {Cd : Id → Value → Prop} {CT : DCodes} {atomH : List TypeBinding → Ty → LK → Bool}
   {atomR : LK → Bool}
 
@@ -190,13 +183,6 @@ theorem sigmaTyped_forall {tenv : List TypeBinding} : ∀ {bs : List Binding} {v
     exact .cons ⟨bs, h.1⟩ (sigmaTyped_forall (by simpa only [env_bind] using h.2))
   | _, [], [], _, h | _, [], .Param _ _ :: _, _, h | _, _ :: _ :: _, [], _, h => by
     simp [SigmaTyped] at h
-
-theorem distinct_of_pk (hO : O.Sound) {e : EK} {xs : List Value} {fuel : Int}
-    (hx : ∀ x ∈ xs, Has N Cd e.lk x) (h : distinct_values O Ps fuel xs = .Ok true) :
-    e.Distinct xs := by
-  cases e with
-  | prim p => exact nodup_of_distinct_pk hO (fun x hx' => has_ek_pk (hx x hx')) h
-  | _ => trivial
 
 theorem mem_map_keys : ∀ {xs : List MapEntry} {a : Value}, a ∈ map_keys xs →
     ∃ b, MapEntry.MapEntry a b ∈ xs
@@ -235,11 +221,12 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
         O.has_type Ps (.Env tenv bs) v T = true → Has N Cd k v :=
       hasK_sound hA n
     have hres : ∀ {b U : Ty}, erase b = erase (O.resolve tenv U) →
-        ∀ {e : EK}, e.storedOkB (Intended.resolveT tenv U) = true → e.StoredOk b := by
-      intro b U hb e he
+        ∀ {A : Option Ty}, storedIn tenv A U = true → StoredAt A b := by
+      intro b U hb A he B hA
+      subst hA
       rw [Intended.soundRest_resolve_eq hO.toSoundRest] at hb
-      have := EK.storedOk_of he
-      cases e <;> first | trivial | exact hb.trans this
+      simp only [storedIn, Option.isNone_some, Bool.false_or] at he
+      exact hb.trans (Option.some.inj (optTyEq_eq he))
     simp only [hasK, Bool.or_eq_true] at h
     rcases h with h | h
     · cases k <;> first | exact .any _ | simp at h
@@ -298,6 +285,9 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
       split at h
       · exact has_tuple_of (Q := fun T v => O.has_type Ps (.Env tenv bs) v T = true ∧ sizeOf v < m)
           (fun T k hk v hv => ih hk hv.2 hv.1) h (forall₂_lt hvs hlt)
+      · exact .tupd (has_tuple_of
+          (Q := fun T v => O.has_type Ps (.Env tenv bs) v T = true ∧ sizeOf v < m)
+          (fun T k hk v hv => ih hk hv.2 hv.1) h (forall₂_lt hvs hlt))
       · cases h
     · obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTW).mp hv
       have hlt : ∀ v ∈ vs, sizeOf v < m := fun v hv => by
@@ -308,6 +298,9 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
       · exact has_tuple_of
           (Q := fun T v => (∃ bs, O.has_type Ps (.Env tenv bs) v T = true) ∧ sizeOf v < m)
           (fun T k hk v ⟨⟨_, hv⟩, hl⟩ => ih hk hl hv) h (forall₂_lt (sigmaTyped_forall hvs) hlt)
+      · exact .tupd (has_tuple_of
+          (Q := fun T v => (∃ bs, O.has_type Ps (.Env tenv bs) v T = true) ∧ sizeOf v < m)
+          (fun T k hk v ⟨⟨_, hv⟩, hl⟩ => ih hk hl hv) h (forall₂_lt (sigmaTyped_forall hvs) hlt))
       · cases h
     · obtain ⟨b, xs, rfl, hb, hxs, fuel, hd⟩ := (has_type_set hO hTW).mp hv
       have hlt : ∀ v ∈ xs, sizeOf v < m := fun v hv => by
@@ -316,11 +309,8 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
         omega
       split at h
       · simp only [Bool.and_eq_true] at h
-        have hx := fun x hx => ih h.1 (hlt x hx) (hxs x hx)
-        exact .set hx (hres hb h.2) (distinct_of_pk hO hx hd)
-      · simp only [Bool.and_eq_true] at h
-        have hx := fun x hx => ih h.1 (hlt x hx) (hxs x hx)
-        exact .mset hx (hres hb h.2) (distinct_of_pk hO hx hd)
+        exact .mset (fun x hx => ih h.1 (hlt x hx) (hxs x hx)) (hres hb h.2)
+          (prims_distinct_of_values hO.toSoundRest hd)
       · cases h
     · obtain ⟨a, b, xs, d, rfl, ha, hb, hd, hxs, fuel, hds⟩ := (has_type_map hO hTW).mp hv
       have hld : sizeOf d < m := by simp only [Value.MapV.sizeOf_spec] at hm; omega
@@ -332,56 +322,19 @@ theorem hasK_sound {m : Nat} (hA : ∀ tenv T k, atomH tenv T k = true → ∀ b
       split at h
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-        have hk := fun a b hm => ih h1 (hlt a b hm).1 (hxs a b hm).1
-        exact .map hk (fun a b hm => ih h2 (hlt a b hm).2 (hxs a b hm).2) (ih h2 hld hd) (hres ha h3) (hres hb h4)
-          (distinct_of_pk hO (fun x hx => by
-            obtain ⟨y, hy⟩ := mem_map_keys hx; exact hk x y hy) hds)
-      · simp only [Bool.and_eq_true] at h
-        obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-        have hk := fun a b hm => ih h1 (hlt a b hm).1 (hxs a b hm).1
-        exact .mmap hk (fun a b hm => ih h2 (hlt a b hm).2 (hxs a b hm).2) (ih h2 hld hd) (hres ha h3) (hres hb h4)
-          (distinct_of_pk hO (fun x hx => by
-            obtain ⟨y, hy⟩ := mem_map_keys hx; exact hk x y hy) hds)
+        exact .mmap (fun a b hm => ih h1 (hlt a b hm).1 (hxs a b hm).1)
+          (fun a b hm => ih h2 (hlt a b hm).2 (hxs a b hm).2) (ih h2 hld hd) (hres ha h3)
+          (hres hb h4) (prims_distinct_of_values hO.toSoundRest hds)
       · cases h
     · exact hA _ _ _ h _ _ hm hv
 
 /-! ### The relations -/
-
-theorem vr_of_plain {k : LK} (h : k.plain = true) {v w : Value} (hv : VK K C k v w CT) :
-    VR K C v w := by
-  cases k <;> simp only [VK] at hv <;> first
-    | exact hv
-    | (cases hp : CT.plain <;> simp only [hp, Bool.cond_false, Bool.cond_true] at hv
-       · exact hv.1
-       · exact hv)
-    | simp [LK.plain] at h
-
-theorem vk_plain_of {k : LK} (h : k.plain = true) (hd : ∀ s, k ≠ .data s) (hc : ∀ g, k ≠ .code g)
-    {v w : Value} (hv : VR K C v w) : VK K C k v w CT := by
-  cases k <;> first
-    | exact hv
-    | exact absurd rfl (hd _)
-    | exact absurd rfl (hc _)
-    | simp [LK.plain] at h
-
-theorem df_prim {p : PK} {v w : Value} : DF CT (EK.prim p).lk v w := by
-  cases p <;> (refine .other ?_ ?_ ?_ <;> simp [EK.lk])
 
 /-- The components of a lowered tuple are the lowerings of its components, at their kinds. -/
 theorem vks_of_tuple {ks : List LK} {vs : List Value} {w : Value}
     (h : VK K C (.tuple ks) (.TupleV vs) w CT) : ∃ ws, w = .TupleV ws ∧ VKs K C ks vs ws CT := by
   cases w <;> simp only [VK] at h
   exact ⟨_, rfl, h⟩
-
-theorem pw_self {R : Value → Value → Prop} : ∀ {xs : List Value}, (∀ x ∈ xs, R x x) → Pw R xs xs
-  | [], _ => trivial
-  | _ :: _, h => ⟨h _ (.head _), pw_self fun x hx => h x (.tail _ hx)⟩
-
-theorem pwE_self {R S : Value → Value → Prop} : ∀ {xs : List MapEntry},
-    (∀ a b, MapEntry.MapEntry a b ∈ xs → R a a ∧ S b b) → PwE R S xs xs
-  | [], _ => trivial
-  | .MapEntry a b :: _, h => ⟨(h a b (.head _)).1, (h a b (.head _)).2,
-      pwE_self fun a b hx => h a b (.tail _ hx)⟩
 
 theorem vks_of {f : LK → LK → Bool} (hf : ∀ k k', f k k' = true → ∀ v w, Has N Cd k' v →
       VK K C k v w CT → VK K C k' v w CT) :
@@ -394,14 +347,25 @@ theorem vks_of {f : LK → LK → Bool} (hf : ∀ k k', f k k' = true → ∀ v 
     | tupleCons hv hvs => exact ⟨hf _ _ h.1 _ _ hv h1, vks_of hf h.2 hvs h2⟩
   | _ :: _, [], _, _, h, _, _ | [], _ :: _, _, _, h, _, _ => by simp [all2] at h
 
-theorem vks_of_vrs {f : LK → Bool} (hf : ∀ k', f k' = true → ∀ v w, Has N Cd k' v →
-      VR K C v w → VK K C k' v w CT) :
+theorem vks_of_anyRs {f : LK → Bool} (hf : ∀ k', f k' = true → ∀ v w, Has N Cd k' v →
+      VK K C .any v w CT → VK K C k' v w CT) :
     ∀ {ks' : List LK} {vs ws : List Value}, ks'.all f = true →
-      Has N Cd (.tuple ks') (.TupleV vs) → VRs K C vs ws → VKs K C ks' vs ws CT
+      Has N Cd (.tuple ks') (.TupleV vs) → AnyRs K C (fun k v v' => VK K C k v v' CT) vs ws → VKs K C ks' vs ws CT
   | [], _, _, _, .tupleNil, .nil => trivial
   | _ :: _, _, _, h, .tupleCons hv hvs, .cons h1 h2 => by
     simp only [List.all_cons, Bool.and_eq_true] at h
-    exact ⟨hf _ h.1 _ _ hv h1, vks_of_vrs hf h.2 hvs h2⟩
+    exact ⟨hf _ h.1 _ _ hv (vk_any.mpr h1), vks_of_anyRs hf h.2 hvs h2⟩
+
+/-- The components of a tuple that is lowered at the kind of any value are so. -/
+theorem anyRs_of_tuple {vs : List Value} {w : Value} (h : VK K C .any (.TupleV vs) w CT) :
+    ∃ ws, w = .TupleV ws ∧ AnyRs K C (fun k v v' => VK K C k v v' CT) vs ws := by
+  cases vk_any.mp h with
+  | prim hp => simp [IsPrim] at hp
+  | tuple hs => exact ⟨_, rfl, hs⟩
+  | @kind k _ _ hk h =>
+    cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
+    · cases vk_data.mp h
+    all_goals exact h.elim
 
 /-- The lowerings at a kind of values of a kind that `relK` accepts for it are their lowerings at
 that kind. -/
@@ -412,12 +376,10 @@ theorem relK_sound (hA : AtomsOk O Ps K C N Cd CT atomH atomR) :
   | n + 1, k, k', h, v, w, hv, hw => by
     have ih : ∀ {k k' : LK}, relK atomR n k k' = true → ∀ {v w : Value}, Has N Cd k' v →
       VK K C k v w CT → VK K C k' v w CT := relK_sound hA n
-    have vrr : ∀ {p : PK} {x : Value}, Has N Cd (EK.prim p).lk x → VE K C (.prim p) x x :=
-      fun h => ⟨has_ek_pk h, rfl⟩
     rw [relK.eq_def] at h
     dsimp only at h
     rcases Bool.or_eq_true_iff.mp h with h | h
-    · rw [← LK.eqB_eq _ _ h]; exact hw
+    · exact vk_sub h hw
     split at h
     · next ks' =>
       have hvt : ∃ vs, v = .TupleV vs := by cases hv <;> exact ⟨_, rfl⟩
@@ -427,36 +389,30 @@ theorem relK_sound (hA : AtomsOk O Ps K C N Cd CT atomH atomR) :
         simp only [VK]
         exact vks_of (fun _ _ hk _ _ => ih hk) h hv hvs
       · simp only [Bool.and_eq_true] at h
-        cases vr_of_plain h.1 hw with
-        | prim hp => simp [IsPrim] at hp
-        | tuple hs =>
-          simp only [VK]
-          exact vks_of_vrs (fun _ hk _ _ hv hr => ih (k := .any) hk hv hr) h.2 hv hs
+        obtain ⟨ws, rfl, hvs⟩ := anyRs_of_tuple (vk_sub h.1 hw)
+        simp only [VK]
+        exact vks_of_anyRs (fun _ hk _ _ => ih (k := .any) hk) h.2 hv hvs
     · simp only [Bool.and_eq_true] at h
-      exact hA.rel _ h.2 _ _ hv (vr_of_plain h.1 hw)
+      exact hA.rel _ h.2 _ _ hv (vk_sub h.1 hw)
     · simp only [Bool.and_eq_true] at h
-      exact hA.rel _ h.2 _ _ hv (vr_of_plain h.1 hw)
-    · have hr := vr_of_plain h hw
-      cases hv with
-      | set hx _ _ =>
-        cases hr with
-        | prim hp => simp [IsPrim] at hp
-        | set _ _ => simp only [VK]; exact pw_self fun x hm => vrr (hx x hm)
-    · have hr := vr_of_plain h hw
-      cases hv with
-      | map hk hb hd _ _ _ =>
-        cases hr with
-        | prim hp => simp [IsPrim] at hp
-        | map _ _ _ _ =>
-          have h1 := pwE_self (R := VE K C (.prim _)) (S := VE K C (.prim _))
-            fun a b hm => ⟨vrr (hk a b hm), vrr (hb a b hm)⟩
-          simp only [VK]
-          cases hp : CT.plain
-          · exact ⟨⟨h1, vrr hd⟩, pwE_self fun _ _ _ => ⟨trivial, df_prim⟩, df_prim⟩
-          · exact ⟨h1, vrr hd⟩
-    · next hn1 hn2 hn3 _ _ =>
-      simp only [Bool.and_eq_true] at h
-      exact vk_plain_of h.2 (fun s he => hn2 s he) (fun g he => hn3 g he) (vr_of_plain h.1 hw)
+      exact hA.rel _ h.2 _ _ hv (vk_sub h.1 hw)
+    · split at h
+      · cases hv with
+        | mset hx _ _ =>
+          cases w <;> try exact (hw : False).elim
+          simp only [VK] at hw ⊢
+          exact ⟨fun x hm => let ⟨x', hm', r⟩ := hw.1 x hm; ⟨x', hm', ih h (hx x hm) r⟩,
+            fun x' hm' => let ⟨x, hm, r⟩ := hw.2 x' hm'; ⟨x, hm, ih h (hx x hm) r⟩⟩
+      · cases h
+    · split at h
+      · simp only [Bool.and_eq_true] at h
+        cases v <;> cases w <;> try exact (hw : False).elim
+        simp only [VK] at hw ⊢
+        exact lookRel_mono (fun _ _ => vk_sub h.1) (fun _ _ => vk_sub h.2) hw
+      · cases h
+    · simp only [Bool.and_eq_true] at h
+      rw [any_prim (vk_sub h.1 hw) (has_primLike h.2 hv)]
+      exact vk_primLike h.2 hv
 
 include hO hTW in
 /-- A term of a type and of a kind is of the kind of `varK`, and holds the lowering of its value at
@@ -475,7 +431,7 @@ theorem varK_sound (hA : AtomsOk O Ps K C N Cd CT atomH atomR)
       (fun tenv T k h bs v _ hv => hA.has tenv T k h bs v hv) n hc.1 (Nat.lt_succ_self _) hv
     exact ⟨hh, relK_sound hA _ hc.2 hh hw⟩
   · split at h
-    · next hp => cases h; exact ⟨.any _, vr_of_plain hp hw⟩
+    · next hp => cases h; exact ⟨.any _, vk_sub hp hw⟩
     · cases h
 
 end Sound

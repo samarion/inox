@@ -73,11 +73,14 @@ theorem has_of_hasV {D : List Data} {K : Id → List Ty → Option (Id × List L
     | exact .int _
     | (obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q))
     | exact .prim rfl
+    | (obtain ⟨rfl, rfl, h⟩ := h; rw [kindOfTy]; split
+       · next hs => subst hs; exact .sbv h
+       · exact .prim rfl)
 
 theorem prim_of_kind {K : Id → List Ty → Option (Id × List LK)} {T : Ty} (hT : isPrimTy T = true)
     {v : Value} (h : Has K Cd (kindOfTy T) v) : IsPrim v = true := by
-  cases T <;> simp [isPrimTy] at hT <;> simp only [kindOfTy] at h <;> cases h <;>
-    first | rfl | assumption
+  cases T <;> simp [isPrimTy] at hT <;> simp only [kindOfTy] at h <;>
+    first | (cases h; first | rfl | assumption) | (split at h <;> cases h <;> first | rfl | assumption)
 
 /-- A type, possibly refined, of values other than bags and propositions, which have no kind. -/
 def bagPropFree : Ty → Bool
@@ -94,13 +97,17 @@ theorem has_of_typed {K : Id → List Ty → Option (Id × List LK)} {cs : List 
   | _, _, .bool _, _, _ => .prim rfl
   | _, _, .real h, _, _ => by obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q)
   | _, _, .adt _ _ _ _, _, _ => .any _
-  | _, _, .bv _, _, _ => .prim rfl
-  | _, _, .char _, _, _ => .prim rfl
-  | _, _, .unit, _, _ => .prim rfl
-  | _, _, .fp _ _ _, _, _ => .prim rfl
-  | _, _, .rm _, _, _ => .prim rfl
+  | _, _, .bv h, _, _ => by
+    rw [kindOfTy]
+    split
+    · next hs => subst hs; exact .sbv h
+    · exact .prim rfl
+  | _, _, .char h, _, _ => .char h
+  | _, _, .unit, _, _ => .unit
+  | _, _, .fp h hc _, _, _ => .fp h hc
+  | _, _, .rm m, _, _ => .rm m
   | _, _, .str _, _, _ => .prim rfl
-  | _, _, .tparam _ _, _, _ => .prim rfl
+  | _, _, .tparam _ _, _, _ => .any _
   | _, _, .fn, hf, _ | _, _, .pi, hf, _ => by simp [isFnTy] at hf
   | _, _, .set _ _ _, _, _ => .any _
   | _, _, .map _ _ _ _ _ _, _, _ => .any _
@@ -148,6 +155,62 @@ theorem sig_kinds {L : Link} {R : InputRead} {c i : Id} {fs : List Param}
       some (i, (instFieldsA R.sorts (L.ins R) i fs).map (fieldKindOf L.nm)) := by
   rw [← fieldKinds_nfn L R (i := i) hn]
   simp [Link.sig, hc, hi, hκ, instFields_eq, tysEqB_refl]
+
+/-- What the kinds of the link say of a constructor: it is one of the sort of the instance, at its
+type arguments, with fields of the kinds of those of the instance. -/
+theorem link_kinds_inv {L : Link} {R : InputRead} {c i : Id} {tps : List Ty} {ks : List LK}
+    (h : (L.sig R).kinds c tps = some (i, ks)) :
+    ∃ fs, lookup_ctor R.ctors c = .Ok (.Constructor c (L.srt i) fs) ∧ L.nm (L.srt i) tps = i ∧
+      tps = L.instTargs R i ∧ ks = (L.instFields R i fs).map (L.fieldKind R i) := by
+  simp only [Link.sig, Link.ctorKinds] at h
+  split at h
+  · next c0 s fs hl =>
+    split at h
+    · next hi =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      simp only [Bool.and_eq_true, beq_iff_eq] at hi
+      obtain ⟨_, _, _, hk⟩ := Inox.Simplified.lookup_ctor_mem hl
+      cases hk
+      refine ⟨fs, ?_, ?_, (tysEqB_eq hi.2).symm, rfl⟩
+      · rw [hi.1.2]; exact hl
+      · rw [hi.1.2]
+    · cases h
+  · cases h
+
+/-- A constructor that has kinds in the link is matched at the instance. -/
+theorem link_kinds_κ {L : Link} {R : InputRead} {c i : Id} {tps : List Ty} {ks : List LK}
+    (h : (L.sig R).kinds c tps = some (i, ks)) : ∃ c', L.κ.lookup (c, i) = some c' := by
+  simp only [Link.sig, Link.ctorKinds] at h
+  split at h
+  · split at h
+    · next hi =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, -⟩ := h
+      simp only [Bool.and_eq_true] at hi
+      exact Option.isSome_iff_exists.mp hi.1.1
+    · cases h
+  · cases h
+
+/-- The type arguments of an instance are those that the kinds of the link give it at. -/
+theorem link_kindsFn (L : Link) (R : InputRead) : KindsFn (L.sig R).kinds :=
+  fun {_ _ _ _ _ _} h1 h2 => by
+    obtain ⟨_, -, -, h, -⟩ := link_kinds_inv h1
+    obtain ⟨_, -, -, h', -⟩ := link_kinds_inv h2
+    exact h.trans h'.symm
+
+/-- The kinds of the fields of a constructor that the link matches at the type arguments of an
+instance. -/
+theorem link_kinds_of {L : Link} {R : InputRead} {c c' s : Id} {tps : List Ty} {fs : List Param}
+    (hκ : (L.sig R).ctors c tps = some c')
+    (hl : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) (hs : L.srt (L.nm s tps) = s)
+    (ht : tps = L.instTargs R (L.nm s tps)) :
+    (L.sig R).kinds c tps = some (L.nm s tps,
+      (L.instFields R (L.nm s tps) fs).map (L.fieldKind R (L.nm s tps))) := by
+  have hκ' : L.κ.lookup (c, L.nm s tps) = some c' := by
+    rw [← ctorAt_eq hl]; exact hκ
+  simp only [Link.sig, Link.ctorKinds, hl, hκ', Option.isSome_some, hs, beq_self_eq_true, Bool.true_and,
+    ← ht, Inox.Lowered.tysEqB_refl, ite_true]
 
 theorem nfn_of_plainField {S : List Id} {A : Insts} {T : Ty}
     (h : plainField S A T = true) : isArrow T = false := by
@@ -300,7 +363,7 @@ theorem has_data_of_ofTys {K : Id → List Ty → Option (Id × List LK)} {cs : 
 end
 
 /-- A value of a primitive type is lowered to its unsigned view. -/
-theorem lowerV_prim {K : Id → List Ty → Option Id} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+theorem lowerV_prim {K : CMap} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (hT : isPrimTy T = true) {v : Value} (h : OfTy cs ss T v) : lowerV cd K v = unsignedOf v := by
   cases h <;> simp [isPrimTy] at hT <;> rfl
 
@@ -335,7 +398,7 @@ theorem fieldTyOk_adt {M : List (Ty × Id)} {s : Id} {tps : List Ty} {T' : Ty}
   | _ => simp [fieldTyOk] at h
 
 section
-variable {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id} {D : List Data}
+variable {cs : List Constructor} {ss : List ADTSort} {K : CMap} {D : List Data}
   {M : List (Ty × Id)}
 
 /-- A value of a type of function values is a closure. -/
