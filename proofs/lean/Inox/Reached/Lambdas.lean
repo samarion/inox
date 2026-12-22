@@ -312,32 +312,6 @@ def fnTyB : Ty → Bool
   | .FunctionType _ _ => true
   | _ => false
 
-/-- A witness that two function values differ where no application fails: the variables of the
-query of the two function values, and of whether their values differ at the witness. -/
-abbrev Wit0 := (Id × Ty) × (Id × Ty) × (Id × Ty)
-
-/-- The witness of a fact `(=> g d)`, where the steps define `g` as a conjunction that has
-`(not (= a b))` for two variables `a` and `b` of the query of the same type of function values,
-and `d` is a Boolean variable of the query. -/
-def wit0Of (r : TermSteps) (D : List Data) (Γ : List (Id × Ty)) : SmtTerm → Option Wit0
-  | .imp g d => (gvar D Γ d).bind fun dv => (defOf r g).bind fun G =>
-    if simpleEq dv.2 .BooleanType then
-      (conjs G).findSome? fun c => match c with
-        | .not (.eq a b) => (gvar D Γ a).bind fun av => (gvar D Γ b).bind fun bv =>
-          if tyEqB D bv.2 av.2 && fnTyB av.2 then some (av, bv, dv) else none
-        | _ => none
-    else none
-  | _ => none
-
-/-- The witnesses of the facts where no application fails. -/
-def wits0Of (r : TermSteps) (D : List Data) (Γ : List (Id × Ty)) : List Wit0 :=
-  (r.facts.map __eo_to_smt).filterMap (wit0Of r D Γ)
-
-/-- The clause of such a witness: where the two function values differ, the variable of whether
-their values differ is true. -/
-def wit0Clause (D : List Data) (w : Wit0) : SmtTerm :=
-  .imp (.not (.eq (gconst D w.1) (gconst D w.2.1))) (gconst D w.2.2)
-
 /-- The Boolean of a Boolean literal. -/
 def litB : Expr → Option Bool
   | .BooleanLiteral c => some c
@@ -381,9 +355,7 @@ def appOkClause (D : List Data) (a : AppOk) : SmtTerm :=
 variables of the witnesses are witnesses (`WitsV`). -/
 def witClausesV (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (wit : Bool) : List SmtTerm :=
-  if wit then ((witsOf r D S Γ).filter fun w => w.1.fail).map (witClause D) ++
-    ((witConstsOf r D S Γ).filter fun q => q.1.1.fail).map
-      (fun (w, fa, fb) => witClauseC D w fa fb) ++ (wits0Of r D Γ).map (wit0Clause D) ++
+  if wit then
     (appOksOf r D S Γ).map (appOkClause D) ++
     ((witFsOf r D S Γ).filter fun w => w.1.fail).map (witClauseF D) ++
     (witTsOf r D S Γ).map (witClauseT D)

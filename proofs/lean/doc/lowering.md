@@ -50,8 +50,8 @@ simplified input. Nothing in it searches.
   function, but of two arguments: it checks a guess, it doesn't produce the query.
 - `Joined/Foralls.lean`: `linkCheck`, which for each conjunct `q'` of the query looks for any
   input constraint `q` that relates to it, through `holdsCheck` (conjuncts that hold through
-  `And`, `Or`, `IfExpr`, `Assume`, skolemized quantifiers), `letsCheck`, `plowP` (propositions),
-  `litOk` (Booleans of the query) or `witDefOk` (definitions of witnesses). Each of these is a
+  `And`, `Or`, `IfExpr`, `Assume`, skolemized quantifiers), `letsCheck`, `plowP` (propositions)
+  or `litOk` (Booleans of the query). Each of these is a
   different way a query conjunct may come from the input.
 - `Joined/Names.lean`: `Link`, with 20 fields besides the names (`ψ`, `ψr`, `fnT`, `lm`, `gt`,
   `wa`, `ur`, `rf`, `υ`, `θs`, `mg`, `cs`, `fps`, ...). Most fields are a special case of
@@ -267,8 +267,8 @@ reader, `Link.choose` and `queryOf`) show what the function has to produce, beyo
   for each parameter, with the counterexample meaning that the certificate gives (`cx`). The
   lowering lowers `¬ ∀ x. p` to `¬ p[x ↦ c]` with `c` named by the certificate, and `lowerSol`
   extends the lowered solution with a counterexample, which exists because the input's `¬ ∀`
-  holds. This is the one place where `lowerSol` is not `map lowerV`; it replaces `ω`, `skolemVars`,
-  `fwits` and `witDefOk`.
+  holds. This is the one place where `lowerSol` is not `map lowerV`; it replaces `ω`, `skolemVars`
+  and `fwits`.
 - Booleans of the query that the template introduces (`litOk`) are blockers and literals of
   quantifiers; with the meanings of the `where`, they are lowered from the input like any other
   subterm: a blocker is the condition of its path.
@@ -358,8 +358,8 @@ witness names, at its instance.
 
 ## What goes away
 
-- In `linkCheckAt`: the `any` over input constraints, `holdsCheck`, `letsCheck`, `plowP`, `litOk`,
-  `witDefOk` and the retries with `withRefs`. They are replaced by one equality.
+- In `linkCheckAt`: the `any` over input constraints, `holdsCheck`, `letsCheck`, `plowP`, `litOk`
+  and the retries with `withRefs`. They are replaced by one equality.
 - In `Link`: every field but the names read from the witness, once the cases above are covered.
 - The final theorems that exist for one input shape (`lamNe`, `lamApp`, the `LamInput` family) become instances of the one theorem, or stay as theorems about inputs that need no
   certificate.

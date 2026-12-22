@@ -8,11 +8,12 @@ import Inox.Joined.WitLink
 /-!
 # Checking the extensions of an input by arguments where function values differ
 
-`diffsCheck R ds` checks of each definition of `ds` that it is that of two variables of the input
+`diffsCheckP R ds` checks of each definition of `ds` that it is that of two variables of the input
 of one type of function values of parameters and results of `Sh`, that the input says differ
-(`neqIn`), and that its variables are fresh: then the solutions of `R` extend to solutions of
-`R.addDiffs ds` (`diffsOk_of_check`), so that `R` has no solution where the extension has none
-(`no_solution_of_diffsCheck`).
+(`neqIn`) or whose parameters are of types that have values, and that its variables are fresh: then
+the solutions of `R` extend to solutions of `R.addVarsL ds` (`diffsOkP_of_check`), whose values of
+the arguments are where the two function values differ if they do (`diffsHold_at`), so that `R` has
+no solution where the extension has none (`no_solution_withWits`).
 -/
 
 namespace Inox.Joined
@@ -47,9 +48,6 @@ def diffNeq (R : InputRead) (d : DiffDef) : Bool :=
   | .Variable f, .Variable g => neqIn R f g
   | _, _ => false
 
-/-- The definition `d` is of `diffTyCheck`, of variables that the input says differ. -/
-def diffStepCheck (R : InputRead) (d : DiffDef) : Bool := diffTyCheck R d && diffNeq R d
-
 /-- `inhabited` at some depth up to 100, from the smallest: the check of a datatype takes time
 exponential in the depth where it has a constructor with several fields of the datatype. -/
 def hasValue (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
@@ -64,11 +62,6 @@ theorem hasValue_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
 parameters are of types that have values. -/
 def diffStepCheckP (R : InputRead) (d : DiffDef) : Bool :=
   diffTyCheck R d && (diffNeq R d || d.Ts.all (hasValue R.ctors R.sorts))
-
-/-- `diffStepCheck` of each definition, in the input extended by those before it. -/
-def diffsCheck (R : InputRead) : List DiffDef → Bool
-  | [] => true
-  | d :: ds => diffStepCheck R d && diffsCheck (R.addDiff d.f d.g d.ws d.Ts) ds
 
 theorem extTyOf_sh {cs : List Constructor} {ss : List ADTSort} {U : Ty}
     (h : shTy ss (shSorts cs ss) (fun _ => true) U = true) : extTyOf cs ss U = true := by
@@ -85,7 +78,7 @@ theorem lookup_map_tyOf {f : Id → Ty → Ty} :
       simp only [List.map_cons, List.lookup, hb]
       exact lookup_map_tyOf l x
 
-/-- What `diffTyCheck` gives of a definition in every solution of `R`: as `DiffStep`, where the
+/-- What `diffTyCheck` gives of a definition in every solution of `R`: as `DiffStepP`, where the
 values of `f` and `g` aren't extensionally equal if the input says that they differ. -/
 theorem diffTy_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
     (hTW : O.TypingWF R.program) (hE : IsExt R.program) {d : DiffDef}
@@ -174,133 +167,11 @@ theorem diffTy_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : I
     · rw [ext_symm hO hTW hEC hE (extT_of_extTy hO hTW hEC hext) hfE hgE he] at hxy
       cases hxy
 
-theorem diffStep_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hE : IsExt R.program) {d : DiffDef}
-    (h : diffStepCheck R d = true) : DiffStep O R d := by
-  simp only [diffStepCheck, Bool.and_eq_true] at h
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := diffTy_of_check hO hEC hTW hE h.1
-  refine ⟨h1, h2, h3, h4, h5, fun vs hs bs hbs => ?_⟩
-  obtain ⟨n, fv, gv, k1, k2, k3, k4, k5, k6⟩ := h6 vs hs bs hbs
-  exact ⟨n, fv, gv, k1, k2, k3, k4, k5 h.2, k6⟩
+/-! ## The definitions of the witnesses, and the theorem through them
 
-theorem addDiff_program (R : InputRead) (f g : Expr) (ws : List Id) (Ts : List Ty) :
-    (R.addDiff f g ws Ts).program = R.program := rfl
-
-theorem addDiff_total (R : InputRead) (f g : Expr) (ws : List Id) (Ts : List Ty) :
-    (R.addDiff f g ws Ts).total = R.total := rfl
-
-/-- `diffsCheck` gives `DiffsOk`. -/
-theorem diffsOk_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :
-    ∀ (ds : List DiffDef) {R : InputRead}, O.TypingWF R.program → IsExt R.program →
-      diffsCheck R ds = true → DiffsOk O R ds
-  | [], _, _, _, _ => trivial
-  | d :: ds, R, hTW, hE, h => by
-    simp only [diffsCheck, Bool.and_eq_true] at h
-    exact ⟨diffStep_of_check hO hEC hTW hE h.1,
-      diffsOk_of_check hO hEC ds (R := R.addDiff d.f d.g d.ws d.Ts) hTW hE h.2⟩
-
-/-- An input has no solution where its extension by definitions of `diffsCheck` has none, in a
-program whose functions are total and that compares functions by their values. -/
-theorem no_solution_of_diffsCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hEC : O.ExtCoherent)
-    {R : InputRead} (hTW : O.TypingWF R.program) (hE : IsExt R.program) (htot : R.total = true)
-    {ds : List DiffDef} (hok : diffsCheck R ds = true)
-    (h : ∀ vs, ¬ InputSolution O (R.addDiffs ds) vs) : ∀ vs, ¬ InputSolution O R vs :=
-  no_solution_of_addDiffs hO hR hEC hTW hE htot (diffsOk_of_check hO hEC ds hTW hE hok) h
-
-/-! ## The definitions that the query has, and the theorem through them -/
-
-/-- The definitions of where two function variables of the input differ that the query has, at the
-link `L`: for each definition `d = ¬(a(ws) = b(ws))` of the query where `a` and `b` are linked with
-variables `f` and `g` of the input of a type of function values, whose arguments are neither
-variables of the input nor those of an earlier one. -/
-def diffCands (R : InputRead) (L : Link) (Qt : List Expr) : List DiffDef :=
-  Qt.foldl (fun (acc : List DiffDef) q => match witDefParts q with
-    | some (_, a, b, ws) => match L.pre a, L.pre b with
-      | some f, some g => match R.vars.lookup f with
-        | some (.FunctionType Ts U) =>
-          if ws.any (fun w => (R.vars.lookup w).isSome || acc.any (·.ws.contains w)) then acc
-          else acc ++ [⟨.Variable f, .Variable g, ws, Ts, U⟩]
-        | _ => acc
-      | _, _ => acc
-    | none => acc) []
-
-/-- The definitions that the input is extended by (`diffCands`), where `diffsCheck` holds of them
-and the input compares functions by their values and its functions are total; none otherwise. -/
-def diffDefsOf (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
-  let ds := diffCands R L (queryOf r.tuples (appIds r) r.query)
-  if R.extEq && R.total && diffsCheck R ds then ds else []
-
-theorem diffDefsOf_ok (R : InputRead) (r : Inox.TermSteps) (L : Link) :
-    diffsCheck R (diffDefsOf R r L) = true ∧
-      (diffDefsOf R r L = [] ∨ R.extEq = true ∧ R.total = true) := by
-  unfold diffDefsOf
-  dsimp only
-  split
-  · next h =>
-    simp only [Bool.and_eq_true] at h
-    exact ⟨h.2, .inr h.1⟩
-  · exact ⟨rfl, .inl rfl⟩
-
-/-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
-names. -/
-def Link.addDiffs (L : Link) : List DiffDef → Link
-  | [] => L
-  | ds => { L with ρ := L.ρ ++ ds.flatMap fun d => d.ws.map fun w => (w, w) }
-
-theorem addDiff_interps (R : InputRead) (is : List Interpretation) (f g : Expr) (ws : List Id)
-    (Ts : List Ty) : ({ R with interps := is }).addDiff f g ws Ts =
-      { R.addDiff f g ws Ts with interps := is } := rfl
-
-theorem addDiffs_interps (is : List Interpretation) : ∀ (ds : List DiffDef) (R : InputRead),
-    ({ R with interps := is }).addDiffs ds = { R.addDiffs ds with interps := is }
-  | [], _ => rfl
-  | d :: ds, R => addDiffs_interps is ds (R.addDiff d.f d.g d.ws d.Ts)
-
-theorem addDiffs_program : ∀ (ds : List DiffDef) (R : InputRead),
-    (R.addDiffs ds).program = R.program
-  | [], _ => rfl
-  | d :: ds, R => addDiffs_program ds (R.addDiff d.f d.g d.ws d.Ts)
-
-theorem interpsTyped_addDiffs {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
-    InputRead.InterpsTyped O R → InputRead.InterpsTyped O (R.addDiffs ds)
-  | [], _, h => h
-  | d :: ds, R, h => interpsTyped_addDiffs ds (R := R.addDiff d.f d.g d.ws d.Ts) h
-
-theorem diffStepCheck_interps (R : InputRead) (is : List Interpretation) (d : DiffDef) :
-    diffStepCheck { R with interps := is } d = diffStepCheck R d := rfl
-
-theorem diffsCheck_interps (is : List Interpretation) : ∀ (ds : List DiffDef) (R : InputRead),
-    diffsCheck { R with interps := is } ds = diffsCheck R ds
-  | [], _ => rfl
-  | d :: ds, R => by
-    simp only [diffsCheck, diffStepCheck_interps, addDiff_interps, diffsCheck_interps is ds]
-
-/-- An input has no solution, whatever the interpretations of its uninterpreted functions, where
-its extension by definitions of `diffsCheck` has none, in a program whose functions are total and
-that compares functions by their values. -/
-theorem no_solution_withDiffs {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hEC : O.ExtCoherent)
-    {R : InputRead} {ds : List DiffDef} (hok : diffsCheck R ds = true)
-    (hE : ds = [] ∨ R.extEq = true ∧ R.total = true)
-    (h : ∀ (is : List Interpretation), InputRead.InterpsTyped O { R.addDiffs ds with interps := is } →
-      O.TypingWF { R.addDiffs ds with interps := is }.program →
-      ∀ vs, ¬ InputSolution O { R.addDiffs ds with interps := is } vs) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      O.TypingWF { R with interps := is }.program →
-      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW
-  rcases hE with rfl | ⟨hx, ht⟩
-  · exact h is hit hTW
-  have h' := h is (by rw [← addDiffs_interps]; exact interpsTyped_addDiffs ds hit)
-    (by rw [← addDiffs_interps, addDiffs_program]; exact hTW)
-  rw [← addDiffs_interps] at h'
-  exact no_solution_of_diffsCheck hO hR hEC hTW (by simp [IsExt, InputRead.program, hx]) ht
-    (by rw [diffsCheck_interps]; exact hok) h'
-
-/-! ## Partial functions
-
-Where functions may have no value, the extension of the input is that by the arguments alone
-(`addVarsL`), whose values are, if the two variables differ, where their applications do (`DiffAt`): one of
-them has no value and the other has one, or both have values that differ. -/
+The extension of the input is that by the arguments alone (`addVarsL`), whose values are, if the
+two variables differ, where their applications do (`DiffAt`): one of them has no value and the other
+has one, or both have values that differ, which is the only case where functions are total. -/
 
 /-- `diffStepCheckP` of each definition, in the input extended by the arguments of those before
 it. -/

@@ -1,13 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Truth
-import Inox.Joined.WitDefs
+import Inox.Joined.PropKinds
 
 /-!
-# The values of the variables of the definitions of whether two function values differ
+# What the constraints that hold say of their function values
 
 Where the input says that two function values differ (`neqT`), the pairs of their values are not
-extensionally equal (`neqT_ok`). The query gives the variable `d` of a definition
-`d = ¬(a(ws) = b(ws))` (`witDefOk`) the value `true` (`witVal`).
+extensionally equal (`neqT_ok`). The applications of variables at Boolean literals that a
+constraint of the query needs have values where the constraint holds (`query_apps`).
 -/
 
 namespace Inox.Joined
@@ -16,6 +16,42 @@ set_option linter.unusedSectionVars false
 
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.FMono (ftruthA_leaf leafT propForm)
+
+/-- The Booleans of a list of literals. -/
+def boolLits : List Expr → Option (List Bool)
+  | [] => some []
+  | .BooleanLiteral b :: es => (boolLits es).map (b :: ·)
+  | _ => none
+
+theorem boolLits_eq {es : List Expr} : ∀ {cs : List Bool}, boolLits es = some cs →
+    es = cs.map .BooleanLiteral := by
+  induction es with
+  | nil => intro cs h; simp only [boolLits, Option.some.injEq] at h; subst h; rfl
+  | cons e es ih =>
+    intro cs h
+    cases e <;> simp only [boolLits, reduceCtorEq, Option.map_eq_some_iff] at h
+    obtain ⟨cs', h1, rfl⟩ := h
+    rw [ih h1]; rfl
+
+/-- The applications of variables at Boolean literals that the evaluation of `e` evaluates,
+where it has a value: those of its equalities. -/
+def appsE : Expr → List (Id × List Bool)
+  | .Equals a b => appsE a ++ appsE b
+  | .Application (.Variable f) es => match boolLits es with
+    | some cs => [(f, cs)]
+    | none => []
+  | _ => []
+
+/-- The pairs of variables of function values that differ where `e` holds: those of the
+conjuncts `¬(f = g)`. -/
+def neqT : Expr → List (Id × Id)
+  | .PropAnd es => es.attach.flatMap fun ⟨e, _⟩ => neqT e
+  | .PropNot (.ExtEquals (.Variable f) (.Variable g)) => [(f, g)]
+  | _ => []
+
+/-- The input says that the function values of `f` and `g` differ. -/
+def neqIn (R : InputRead) (f g : Id) : Bool :=
+  R.query.any fun q => (neqT q).any fun p => p == (f, g) || p == (g, f)
 
 section Input
 
@@ -254,159 +290,6 @@ theorem neqT_ok {n : Int} {env : Env} (e : Expr) :
     · cases hp
     all_goals first | exact h1 | exact h2
 
-/-- The evaluation of `¬(a(ws) = b(ws))`. -/
-theorem feval_witNe {m : Int} {env : Env} {a b : Id} {ws : List Id} {fa fb ra rb : Value}
-    {vs : List Value} {c : Bool}
-    (ha : lookup_var (env_vars env) a = .Ok fa) (hb : lookup_var (env_vars env) b = .Ok fb)
-    (hws : feval_listA A G O P m env (ws.map .Variable) = .Ok vs)
-    (hra : fapplyA A G O P m fa vs = .Ok ra) (hrb : fapplyA A G O P m fb vs = .Ok rb)
-    (hv : O.value_eq P m ra rb = .Ok c) :
-    fevalA A G O P m env (witNe a b ws) = .Ok (.BoolV (!c)) := by
-  simp only [witNe, fevalA, feval_boolA, ha, hb, hws, hra, hrb, hv]
-
-/-- Where `¬(a(ws) = b(ws))` has a value, the applications have values. -/
-theorem feval_witNe_inv {m : Int} {env : Env} {a b : Id} {ws : List Id} {v : Value}
-    (h : fevalA A G O P m env (witNe a b ws) = .Ok v) :
-    ∃ fa fb vs ra rb, lookup_var (env_vars env) a = .Ok fa ∧
-      lookup_var (env_vars env) b = .Ok fb ∧
-      feval_listA A G O P m env (ws.map .Variable) = .Ok vs ∧
-      fapplyA A G O P m fa vs = .Ok ra ∧ fapplyA A G O P m fb vs = .Ok rb := by
-  simp only [witNe, fevalA, feval_boolA] at h
-  split at h
-  · next c hc =>
-    split at hc
-    · next x hx =>
-      split at hx
-      · next ea hea =>
-        split at hx
-        · next eb heb =>
-          split at hea
-          · next fa hfa =>
-            split at hea
-            · next vs hvs =>
-              split at heb
-              · next fb hfb =>
-                split at heb
-                · next vs' hvs' =>
-                  rw [hvs] at hvs'
-                  cases hvs'
-                  exact ⟨fa, fb, vs, ea, eb, hfa, hfb, hvs, hea, heb⟩
-                all_goals cases heb
-              all_goals cases heb
-            all_goals cases hea
-          all_goals cases hea
-        all_goals cases hx
-      all_goals cases hx
-    all_goals cases hc
-  all_goals cases h
-
-/-- The values of the variables `ws` in an environment are the Booleans `cs`: their list
-evaluates to them. -/
-theorem feval_list_vars {m : Int} {env : Env} : ∀ {ws : List Id} {cs : List Bool},
-    List.Forall₂ (fun w c => lookup_var (env_vars env) w = .Ok (.BoolV c)) ws cs →
-    feval_listA A G O P m env (ws.map .Variable) = .Ok (cs.map .BoolV)
-  | [], [], .nil => by simp only [List.map_nil]; rw [feval_listA.eq_def]
-  | w :: ws, c :: cs, .cons h hs => by
-    rw [List.map_cons, feval_listA.eq_def]
-    simp only [fevalA, h, feval_list_vars hs, List.map_cons]
-
-theorem feval_equals_inv {m : Int} {env : Env} {a b : Expr} {v : Value}
-    (h : fevalA A G O P m env (.Equals a b) = .Ok v) :
-    ∃ x y, fevalA A G O P m env a = .Ok x ∧ fevalA A G O P m env b = .Ok y ∧
-      O.value_eq P m x y = .Ok (match v with | .BoolV c => c | _ => false) ∧ ∃ c, v = .BoolV c := by
-  rw [fevalA] at h
-  split at h
-  · next x hx =>
-    split at h
-    · next y hy =>
-      split at h
-      · next c hc =>
-        cases h
-        exact ⟨x, y, hx, hy, hc, c, rfl⟩
-      all_goals cases h
-    all_goals cases h
-  all_goals cases h
-
-theorem feval_list_vars_inv {m : Int} {env : Env} : ∀ {ws : List Id} {vs : List Value},
-    feval_listA A G O P m env (ws.map .Variable) = .Ok vs →
-    List.Forall₂ (fun w v => lookup_var (env_vars env) w = .Ok v) ws vs
-  | [], vs, h => by
-    simp only [List.map_nil] at h; rw [feval_listA.eq_def] at h; cases h; exact .nil
-  | w :: ws, vs, h => by
-    rw [List.map_cons, feval_listA.eq_def] at h
-    simp only [fevalA] at h
-    split at h
-    · next v hv =>
-      split at h
-      · next vs' hvs' =>
-        cases h
-        exact .cons hv (feval_list_vars_inv hvs')
-      all_goals cases h
-    all_goals cases h
-
 end Input
-
-/-! ## The values of the variables of the definitions -/
-
-/-- The value that the query gives a variable `y` of a definition of whether two function values
-differ that the check takes: `true`. -/
-def witVal (L : Link) (W Γt : List (Id × Ty)) (Qt : List Expr) (hold : Expr → Bool) (y : Id) :
-    Option Bool :=
-  if (Qt.filter (witDefOk L W Γt Qt hold)).any (fun q => match witDefParts q with
-    | some (d, _, _, _) => d == y
-    | none => false) then some true else none
-
-theorem witDefParts_var (z : Id) : witDefParts (.Variable z) = none := rfl
-theorem witDefParts_not (z : Id) : witDefParts (.Not (.Variable z)) = none := rfl
-
-/-- What `witDefOk` says. -/
-theorem witDefOk_spec {L : Link} {W Γt : List (Id × Ty)} {Qt : List Expr} {hold : Expr → Bool}
-    {q' : Expr} (h : witDefOk L W Γt Qt hold q' = true) :
-    ∃ d a b ws, witDefParts q' = some (d, a, b, ws) ∧ L.pre d = none ∧ W.lookup d = none ∧
-      Γt.lookup d = some .BooleanType ∧
-      (∀ q ∈ Qt, ∀ z, (q = .Variable z ∨ q = .Not (.Variable z)) → z ≠ d) ∧
-      hold (witNe a b ws) = true := by
-  unfold witDefOk at h
-  split at h
-  · next d a b ws hp =>
-    simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at h
-    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
-    refine ⟨d, a, b, ws, hp, h1, h2, ?_, fun q hq z hz => ?_, h5⟩
-    · revert h3
-      cases Γt.lookup d with
-      | none => simp
-      | some T => cases T <;> simp
-    · have := h4 q hq
-      rcases hz with rfl | rfl <;> simpa using this
-  · cases h
-
-/-- The variables that the query asserts, or asserts the negation of, have no value of
-`witVal`. -/
-theorem witVal_lit {L : Link} {W Γt : List (Id × Ty)} {Qt : List Expr} {hold : Expr → Bool}
-    {y : Id} (hy : .Variable y ∈ Qt ∨ .Not (.Variable y) ∈ Qt) :
-    witVal L W Γt Qt hold y = none := by
-  unfold witVal
-  split
-  · next h =>
-    exfalso
-    obtain ⟨q, hq, hd⟩ := List.any_eq_true.mp h
-    obtain ⟨hqQ, hok⟩ := List.mem_filter.mp hq
-    obtain ⟨d, a, b, ws, hp, -, -, -, hall, -⟩ := witDefOk_spec hok
-    simp only [hp, beq_iff_eq] at hd
-    subst hd
-    rcases hy with hy | hy
-    · exact hall _ hy d (.inl rfl) rfl
-    · exact hall _ hy d (.inr rfl) rfl
-  · rfl
-
-/-- The value of `witVal` of the variable of a definition that the check takes is `true`. -/
-theorem witVal_def {L : Link} {W Γt : List (Id × Ty)} {Qt : List Expr} {hold : Expr → Bool}
-    {q' : Expr} (hq' : q' ∈ Qt) (hok : witDefOk L W Γt Qt hold q' = true) {d a b : Id}
-    {ws : List Id} (hp : witDefParts q' = some (d, a, b, ws)) :
-    witVal L W Γt Qt hold d = some true := by
-  unfold witVal
-  split
-  · rfl
-  · next h => exact absurd (List.any_eq_true.mpr ⟨q', List.mem_filter.mpr ⟨hq', hok⟩, by simp [hp]⟩) h
 
 end Inox.Joined
