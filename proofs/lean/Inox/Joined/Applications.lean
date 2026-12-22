@@ -2538,13 +2538,6 @@ theorem codes_some {cd : Ty → Value → Int} {j : Int} {B : Value → Prop} (h
   · cases h; exact hu
   · cases h
 
-/-- A closure that `VR` relates to an integer is of the code of the integer. -/
-theorem vr_closure_code {K : CMap} {cd : Ty → Value → Int} {ps : List Param} {b : Expr}
-    {e : Env} {j : Int} (h : VR K (codesT cd) (.ClosureV ps b e) (.IntV j)) :
-    ∃ T, cd T (.ClosureV ps b e) = j := by
-  cases h with
-  | code hj hb => exact codes_some hj hb
-
 /-- A closure that `CodeR` relates to an integer is of the code of the integer. -/
 theorem codeR_code {cd : Ty → Value → Int} {ps : List Param} {b : Expr} {e : Env} {j : Int}
     {CT : DCodes} {h : Id} (hr : CodeR (codesAt CT h (codesT cd)) (.ClosureV ps b e) (.IntV j)) :
@@ -2633,10 +2626,10 @@ theorem cloVal_csame (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).
   | x, .IntegerType, y, a, b, _, hx, hy, ht, ha, hb, hc
   | x, .BooleanType, y, a, b, _, hx, hy, ht, ha, hb, hc => by
     cases hx; cases hy
-    cases a <;> simp only [fieldKindOfTy, VK] at ha
-    cases b <;> simp only [fieldKindOfTy, VK] at hb
+    simp only [fieldKindOfTy, VK] at ha hb
+    obtain ⟨-, rfl⟩ := ha
+    obtain ⟨-, rfl⟩ := hb
     simp only [canonD, Value.IntV.injEq, Value.BoolV.injEq] at hc
-    subst ha; subst hb
     subst hc
     exact .step (cstep_self (tcv_tr ht))
   | .ADTV c0 tps0 xs, .ADTType s Us, y, a, b, hp, hx, hy, ht, ha, hb, hc => by
@@ -5447,7 +5440,7 @@ theorem apply_has_type_tw {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
   simp only [decide_eq_true_eq] at h
   have h := h vs n r
   simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at h
-  exact h.2.2
+  exact h.2
 
 set_option maxHeartbeats 400000 in
 /-- A result `v` of a function value of `CodeTy` is one of a function `g` that applies such results
@@ -5821,7 +5814,7 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
 theorem opCtx_bound {O : Oracle} {R : InputRead} {L : Link}
     {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env} {CT : DCodes}
-    (hE : EnvOk G O P (L.sig R).ctors C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)
+    (hE : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)
     {Δ : Id → Option Ty} (hΔ : DeclV O R.program Δ vars) {e : Expr}
     (h : ∀ x ∈ fvE e, (ibVarTy (opCtx R L Γ Δ e) x).isSome = true) :
     CtxBound (opCtx R L Γ Δ e) vars e := by
@@ -10218,7 +10211,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
               (has_fnSort hψ hfn htp (fun ht => tysEqB_eq (by simpa [ht] using hUs)) hv2 hF), lowerT R.ctors R.sorts cd (L.sig R).ctors _ v,
             vk_of_vr_df (Cd := CodeTy O R L) (sig_plain L R)
               (fun _ _ h => codeTy_clo h) rfl (hvr rfl rfl)
-              (has_cd_mono (CodeTyE.codeTy hO hTW)
+              (has_cd_mono CodeTyE.codeTy
                 (has_fnSort hψ hfn htp (fun ht => tysEqB_eq (by simpa [ht] using hUs)) hv2 hF))
               (df_fnSort hψ hfn htp hv2),
             fun _ _ => by simp only [fevalA, hlv]⟩
@@ -10249,7 +10242,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
         have hF' : CompFn O R (.TupleType Ts) v := by
           cases hv2; simpa only [FieldFns, CompFn] using hF
         obtain ⟨hh, hvk⟩ := comp_has_vk (L := L) (R := R) (Cd := CodeTy O R L)
-          (CT := linkCT cd R L) (cd := cd)
+          (CT := linkCT cd R L) (cd := cd) (fun _ _ h => codeTy_clo h)
           (fun _ _ _ hg hw hS => (compFn_codeTy hg hw).imp (CodeTyE.codeTy _ _) fun h => h hS cd)
           (T := .TupleType Ts) hv2 hF' (by simp only [compKind, hks]; rfl) (hvr rfl rfl)
         exact ⟨hh, lowerT R.ctors R.sorts cd (L.sig R).ctors _ v, hvk, fun _ _ => by simp only [fevalA, hlv]⟩
@@ -11892,7 +11885,7 @@ theorem ib_of_int {Ts : List Ty} (h : ∀ T ∈ Ts, T = .IntegerType) : ∀ T �
 to integer parameters and results of integers or Booleans, at integers, the function value has
 the same value there. -/
 theorem appFun_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
-    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {R : InputRead} (hC : ClassCodes O R.program cd) {K : CMap}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     (hTs : ∀ T ∈ Ts, T = .IntegerType) (hU : intOrBool U = true) {T : Ty}
     (hT : erase T = .FunctionType Ts U) {v : Value} {xs : List Value}
@@ -11917,7 +11910,7 @@ theorem appFun_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty ×
 has a value at integers, the function of the graph has the same value of its code, made at a type
 of the same erasure. -/
 theorem appFun_ib_fwd {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
-    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {R : InputRead} (hC : ClassCodes O R.program cd) {K : CMap}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     (hTs : ∀ T ∈ Ts, T = .IntegerType) (hU : intOrBool U = true) {T : Ty}
     (hT : erase T = .FunctionType Ts U) {v : Value} (hv : FunPlain O R (.FunctionType Ts U) v)
@@ -11946,7 +11939,7 @@ theorem appFun_ib_fwd {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × 
 parameters and results of integers or Booleans, applied at integers, has a value only where the
 function value has the same value. -/
 theorem mkClo_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
-    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {R : InputRead} (hC : ClassCodes O R.program cd) {K : CMap}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {G : Graph} {h : Id}
     (hG : G h = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
     (hTs : ∀ T ∈ Ts, T = .IntegerType) (hU : intOrBool U = true) {T : Ty}
@@ -11961,7 +11954,7 @@ theorem mkClo_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × 
 /-- A closure `mkClo h ps j` of the code of a function value of a type of integer parameters
 and results of integers or Booleans, applied at integers, has the values of the function value. -/
 theorem mkClo_ib_fwd {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
-    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {R : InputRead} (hC : ClassCodes O R.program cd) {K : CMap}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {G : Graph} {h : Id}
     (hG : G h = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
     (hTs : ∀ T ∈ Ts, T = .IntegerType) (hU : intOrBool U = true) {T : Ty}
@@ -11980,7 +11973,8 @@ theorem has_ib {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') 
     {v : Value} (hv : FunPlain O R (.FunctionType Ts U) v) {xs : List Value}
     (hxs : ∀ a ∈ xs, ∃ i, a = .IntV i) (hlen : xs.length = Ts.length) {r : Value}
     (ha : Has O R.program v xs r) : (∃ i, r = .IntV i) ∨ ∃ b, r = .BoolV b := by
-  obtain ⟨hxsT, -⟩ := ints_typed (cs := R.ctors) (ss := R.sorts) (K := fun _ => none)
+  obtain ⟨hxsT, -⟩ := ints_typed (cs := R.ctors) (ss := R.sorts)
+    (K := ⟨fun _ => none, fun _ => none⟩)
     (C := fun _ => none) (τ := []) (ds := fun _ => false) (fg := []) (cg := []) hxs hTs hlen
   obtain ⟨n, ha⟩ := ha
   obtain ⟨hr, -⟩ := (funPlain_res hO hv (args_of_intOrBool hxsT (ib_of_int hTs))).answer hTW n r ha
@@ -11990,7 +11984,7 @@ theorem has_ib {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') 
 differ at integers (`PDiff`) have closures of their codes that differ there as `WitVF` asks: one
 has a value and the other has none, or both have values of distinct SMT values. -/
 theorem witF_mkClo {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
-    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {R : InputRead} (hC : ClassCodes O R.program cd) {K : CMap}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {G : Graph} {h1 h2 : Id}
     (hG1 : G h1 = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
     (hG2 : G h2 = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
@@ -12777,7 +12771,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       simp only [hf, hs, Bool.or_false, Option.isSome_none] at this
       exact this
     obtain ⟨bs', hbs', hl'⟩ := bind_map g ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst)
-    have hEnv := noInput_env hO hTW hC hlinkL hLp0 hFb0 hbs hff hg hl' hDH hpd
+    have hEnv := noInput_env hC hlinkL hLp0 hFb0 hbs hff hg hl' hDH hpd
     have hUnG : ∀ f c g θ, L.υ.lookup f = some c → L.ψ.lookup f = some g →
         (L.θs.lookup f).getD [] = θ → ∀ fuel vs res,
         unintEvalAt O R.program fuel f θ vs = .Ok res →
@@ -13859,7 +13853,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain rfl : tys = [] := hE ⟨_, _, rfl⟩
         obtain ⟨hh, hdf⟩ := witDK_of_has_type hO hTW hψ hd hcl ht
         exact vk_of_vr_df (sig_plain L R)
-          (fun g w h => codeTy_clo (CodeTyE.codeTy hO hTW g w h)) rfl hvr hh (hdf cd)
+          (fun g w h => codeTy_clo (CodeTyE.codeTy g w h)) rfl hvr hh (hdf cd)
       · rcases hs with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> cases h
     -- an expression of the query whose substitution of the lambdas holds, holds
     have hσX : ∀ (all : Bool) (bsX : List Binding), (all = true → ∀ y T, (L.gkeys R).lookup y = some T →
@@ -14680,11 +14674,11 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · -- a Boolean expression that doesn't hold, lowered as the other constraints
             obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hh
             obtain ⟨hh', v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp hUn
-              hUnT hGF hLam hLamC hInl hRef hMerge hBase (fun _ _ => rfl) rfl (max f0 0).toNat
+              hUnT hGF hLamC hInl hRef hMerge hBase rfl (max f0 0).toNat
               ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hq) _ _ _ hEnv (max f0 0)
               (Int.self_le_toNat _) _ hev
             obtain rfl := vt_prim_bool hh' hvt
-            rw [Inox.Lowered.vr_bool rv] at hm
+            obtain ⟨-, rfl⟩ := rv
             exact ⟨max (max (max f0 0) B') 1, fun m hm' => nf_of_false
               (hσ _ _ _ (le_trans (le_max_right _ _) hm')
                 (hm m (le_trans (le_max_left _ _) hm')))⟩
@@ -14706,8 +14700,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             exact ⟨Na, fun m hm => feval_boolA_true (hNa m hm)⟩
           obtain ⟨m0, hm0⟩ := hNt e he
           exact hLS g' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLamC hInl
-              hRef hMerge hBase (fun _ _ => rfl) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
-              (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hGFs hTI hUp rfl hCgW hEnv (fun e he p hp => (hW e he p hp).toFalse) (keysIn_link hwkN)
+              hRef hMerge hBase rfl (Pc := R.sorted) ⟨rfl, rfl⟩
+              (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hGFs hTI hUp rfl hCgW hEnv (fun e he p hp => (hW e he p hp).mono fun _ _ h => by simp [h]) (keysIn_link hwkN)
               (qdOf_wf hO (dataOk_of_check (by
                 simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _)
               1000 e (lamSub L g') (max m0 0) (le_max_right _ _) hNt hH
@@ -14983,7 +14977,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       simp only [gS, queryVal, hp, hl, hv, isFunArrow, ↓reduceIte, fnVal_typed hψ hn,
         Link.xCodeTy, hψ, Link.dTy, hT, Option.getD_some]
     have hG : ∀ {h}, L.appTy R h = some (.FunctionType Ts U) →
-        appGraph cd O R L (codesT cd) (dataOf r) h = some (appFun cd O R (L.sig R).ctors (codesT cd)
+        appGraph cd O R L (codesT cd) (dataOf r) h = some (appFun cd O R (L.sig R).cmap (codesT cd)
           L.τ L.τs L.μ (L.elemData R) L.fg (L.cg R) (L.argTyped R) Ts U) := by
       intro h hT
       exact appGraph_app hT (fnRes_ib hU)

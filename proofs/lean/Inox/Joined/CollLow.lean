@@ -26,48 +26,6 @@ open Inox.Encoded (IsPrim)
 
 variable {cd : Ty → Value → Int}
 
-/-! ## Values without function values and without collections -/
-
-mutual
-/-- A plain value holds no function values. -/
-theorem noClo_of_plain : ∀ {v : Value}, Plain v → has_closure v = false
-  | .TupleV _, h | .ADTV _ _ _, h => by
-    simp only [Plain, has_closure] at h ⊢
-    exact noClos_of_plains h
-  | .ClosureV _ _ _, h | .SetV _ _, h | .MapV _ _ _ _, h | .BagV _ _, h | .PropV _ _, h => by
-    simp [Plain] at h
-  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _
-  | .StringV _, _ | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ => by
-    simp [has_closure]
-/-- `noClo_of_plain` of each value. -/
-theorem noClos_of_plains : ∀ {vs : List Value}, Plains vs → any_has_closure vs = false
-  | [], _ => by simp [any_has_closure]
-  | _ :: _, ⟨h1, h2⟩ => by
-    simp only [any_has_closure, Bool.or_eq_false_iff]
-    exact ⟨noClo_of_plain h1, noClos_of_plains h2⟩
-end
-
-mutual
-/-- A value without collections outside closures and without function values is plain. -/
-theorem plain_of_noColl : ∀ {v : Value}, NoColl v → has_closure v = false → Plain v
-  | .TupleV _, h, hc | .ADTV _ _ _, h, hc => by
-    simp only [NoColl, has_closure, Plain] at h hc ⊢
-    exact plains_of_noColls h hc
-  | .ClosureV _ _ _, _, hc => by simp [has_closure] at hc
-  | .SetV _ _, h, _ | .MapV _ _ _ _, h, _ | .BagV _ _, h, _ | .PropV _ _, h, _ => by
-    simp [NoColl] at h
-  | .IntV _, _, _ | .BoolV _, _, _ | .UnitV, _, _ | .CharV _, _, _ | .RealV _ _, _, _
-  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _ | .GenericV _ _, _, _ => by
-    simp [Plain]
-/-- `plain_of_noColl` of each value. -/
-theorem plains_of_noColls : ∀ {vs : List Value}, NoColls vs → any_has_closure vs = false →
-    Plains vs
-  | [], _, _ => trivial
-  | _ :: _, ⟨h1, h2⟩, hc => by
-    simp only [any_has_closure, Bool.or_eq_false_iff] at hc
-    exact ⟨plain_of_noColl h1 hc.1, plains_of_noColls h2 hc.2⟩
-end
-
 theorem forall_of_ofTys {cs : List Constructor} {ss : List ADTSort} :
     ∀ {vs : List Value} {Ts : List Ty}, OfTys cs ss (Ts.map (Param.Param "")) vs →
       List.Forall₂ (fun x T => OfTy cs ss T x) vs Ts

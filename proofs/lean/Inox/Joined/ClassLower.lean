@@ -34,9 +34,6 @@ theorem plains_iff : ∀ {xs : List Value}, Plains xs ↔ ∀ x ∈ xs, Plain x
   | [] => by simp [Plains]
   | _ :: _ => by simp only [Plains, List.mem_cons, forall_eq_or_imp]; rw [plains_iff]
 
-theorem plain_of_prim {v : Value} (h : Inox.Encoded.IsPrim v = true) : Plain v := by
-  cases v <;> simp_all [Inox.Encoded.IsPrim, Plain]
-
 mutual
 /-- `v` holds no bag, proposition, set nor map outside closures: `lowerT` lowers values related by
 `TR` alike (`lowerT_cstepN`), as it keeps sets and maps as they are. -/

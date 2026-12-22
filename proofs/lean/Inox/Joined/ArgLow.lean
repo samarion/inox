@@ -163,22 +163,6 @@ inductive CloFree : Value → Prop where
       CloFree (.ADTV c tps vs)
   | tuple {vs : List Value} (h : ∀ x ∈ vs, CloFree x) : CloFree (.TupleV vs)
 
-theorem cloFree_tuple {vs : List Value} (h : CloFree (.TupleV vs)) : ∀ x ∈ vs, CloFree x := by
-  cases h with
-  | prim hp => simp [IsPrim] at hp
-  | tuple h => exact h
-
-theorem cloFree_adt {c : Id} {tps : List Ty} {vs : List Value}
-    (h : CloFree (.ADTV c tps vs)) : ∀ x ∈ vs, CloFree x := by
-  cases h with
-  | prim hp => simp [IsPrim] at hp
-  | adt h => exact h
-
-theorem not_cloFree_closure {ps : List Param} {b : Expr} {e : Env} :
-    ¬ CloFree (.ClosureV ps b e) := fun h => by
-  cases h with
-  | prim hp => simp [IsPrim] at hp
-
 mutual
 /-- A value without function values, of a type by `valTy`, is a value of it (`TCV`). -/
 theorem tcv_of_cloFree {O : Oracle} {P : Program} : ∀ {v : Value}, CloFree v → ∀ {T : Ty},
