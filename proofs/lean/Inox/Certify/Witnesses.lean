@@ -99,7 +99,7 @@ theorem lamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r : T
   rw [hi] at ht
   cases ht
   obtain ⟨ws0, ws, B, hcv, hj, hB', ⟨T, hT, -, hty⟩, -⟩ := lamVar_of_info hL hbs hi hB.2
-  obtain ⟨⟨B1, hB1, hb1⟩, hct1⟩ := codesAt_inv hj hB'
+  obtain ⟨⟨B1, hB1, hb1⟩, -⟩ := codesAt_inv hj hB'
   have hA := hEnv c C hc _ hcv
   have hval := hV c C hc _ hcv
   have htyE : O.has_type R.program (.Env [] []) (.ClosureV ps b (.Env [] ws0))
@@ -107,13 +107,11 @@ theorem lamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r : T
     rw [Link.dTy, hT]; exact hty hB.1 []
   refine ⟨[], trivial, .ClosureV ps b (.Env [] ws0), _, hval, hA, ⟨htyE, ?_⟩, ?_⟩ <;>
     cases clo <;> simp only [Bool.false_eq_true, ↓reduceIte]
-  · exact vk_code.mpr ⟨.code hB1 hb1, .inl rfl⟩
-  · exact ⟨_, _, .code (by rw [codesAt_plain rfl]; exact hB1) hb1, rfl,
+  · exact vk_code_of (codesAt_some hB1) ⟨hb1, rfl⟩
+  · exact ⟨_, _, .mk (codesAt_some hB1) ⟨hb1, rfl⟩, rfl,
       Inox.Lowered.fnParams_nodup _, Inox.Lowered.fnParams_length _⟩
-  · refine vk_code.mpr ⟨.code hB1 hb1, hct1.imp id fun h1 => .code fun _ _ _ j _ hj => ?_⟩
-    cases hj
-    exact h1
-  · exact ⟨_, _, .code hj hB', rfl, Inox.Lowered.fnParams_nodup _,
+  · exact vk_code_of hj hB'
+  · exact ⟨_, _, .mk hj hB', rfl, Inox.Lowered.fnParams_nodup _,
       Inox.Lowered.fnParams_length _⟩
 
 /-! ## The arguments where function values aren't of their types -/
