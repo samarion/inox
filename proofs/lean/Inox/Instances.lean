@@ -1086,14 +1086,4 @@ theorem no_good_model_of_instances (sound : LogosSound) (hty : LogosTyping)
     (keepsConst_of_keeps hkeeps)
     (factsHold_of_except_sub (fun _ h _ hsub => holds_covered hty h hsub) (fun _ h => h) hfacts)
 
-/-- When every fact is covered, nothing is left to assume of the facts. -/
-theorem no_good_model_of_covered (sound : LogosSound) (hty : LogosTyping)
-    {certificate : Sexp} {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
-    (hr : termSteps checked tups fns = .ok r)
-    (hcheck : r.check = true) (htrust : r.TrustedHold) (hkeeps : r.keeps = true)
-    (hall : r.facts.all r.covered = true) :
-    ∀ M, Good r.equations M → ¬ Satisfies M r.base :=
-  no_good_model_of_instances sound hty hAccept hr hcheck htrust hkeeps (factsHoldExcept_of_all hall)
-
 end Inox

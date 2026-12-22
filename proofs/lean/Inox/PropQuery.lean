@@ -256,27 +256,6 @@ theorem base_true_of_solutionQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
   · rw [htr]
     exact bool_sound hO hty hS hPD (hct n) hE hw (hc n) hV hpt (eval_of_pHolds hpt (qh_conds hO hn p hp))
 
-/-- `satisfies_star`, where the expressions of the base clauses hold in the reading `QH`. -/
-theorem satisfies_starQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} (hΓ : VarsFresh D S Γ) {M0 : SmtModel}
-    (hM0 : model_wf M0) (cd : Codes) {vs : List Value} {bs : List Binding}
-    (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd))
-    (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) {base : List Term}
-    (hbase : ∀ t ∈ base, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
-      ∃ n, QH G O P D S n Γ (Env.Env [] bs) q) :
-    Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd (varsModel D M0 Γ vs)) base := by
-  have hw := wf_star (defs D S) (interpOf G O P D S) M0 cd hM0 (wf_varsModel hS.data hM0 hvs) rfl
-  refine ⟨hw, fun t ht => ?_⟩
-  obtain ⟨q, hq, htr, n, hn⟩ := hbase t ht
-  have hE : EnvTy D Γ (Env.Env [] bs) := by
-    intro x T hx w hw'
-    obtain ⟨u, hu, huT⟩ := bind_lookup Γ vs bs hbs hvs x T hx
-    rw [lookup_var_det hw' hu]; exact huT
-  rw [htr]
-  exact qh_sound hO hty hS hP.data (call_ty' hO hty hS hP n) hE hw
-    (callsOk_star hO hty hS hP cd hM0 (wf_varsModel hS.data hM0 hvs) rfl n)
-    (varsOk_star hΓ M0 cd hbs []) hn hq
-
 end PropQuery
 
 end Inox.Bridge

@@ -83,7 +83,6 @@ theorem fconstruct_congr {n : Int} {tys : List TypeBinding} {v1 v2 : List Bindin
     fconstructA A G O P n (.Env tys v1) c tps vs = fconstructA A G O P n (.Env tys v2) c tps vs := by
   rw [fconstructA, fconstructA]; simp only [env_types]
 
-
 theorem ftruth_all_congr {n : Int} {E1 E2 : Env} :
     ∀ (es : List Expr), (∀ a ∈ es, ftruthA A G O P n E1 a = ftruthA A G O P n E2 a) →
       ftruth_allA A G O P n E1 es = ftruth_allA A G O P n E2 es
@@ -227,7 +226,6 @@ theorem flocal_all (hA : ALocal A) : ∀ s : Nat,
     cases e <;> simp [propForm] at hp <;> (simp at hs) <;> rw [ftruthA, ftruthA]
     case Forall ps b => rw [hA.1 tys v1 v2 ps b hag]
     all_goals simp (disch := loc_disch) only [hsub, htr, hall, hany]
-
 
 /-- The truth of quantifiers at each depth reads only what they capture. -/
 theorem asmD_local (d : Depth) : ALocal (asmD G O P d) := by
@@ -416,12 +414,6 @@ theorem feval_propAssume_inv (hO : O.Sound) {n : Int} {env : Env} {p b : Expr} {
   · next hc => exact ⟨(asmC_as_iff hO).1 hc, h⟩
   · cases h
   · cases h
-
-/-- The evaluation goes through the assumption of a proposition that holds, with some fuel. -/
-theorem feval_propAssume_of (hO : O.Sound) {n m : Int} {env : Env} {p b : Expr}
-    (h : ftruth G O P m env p = .Ok true) :
-    feval G O P n env (.PropAssume p b) = feval G O P n env b := by
-  rw [fevalA, (asmC_as_iff hO).2 ⟨m, h⟩]
 
 end
 

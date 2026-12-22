@@ -664,13 +664,6 @@ theorem Oracle.Det.params_cons {P : Program} {env : Env} {v : Value} {rest : Lis
   Oracle.Det.step fun qa hqa => by
     simp only [Oracle.rhsWith, hqa _ _ h1, hqa _ _ h2, Bool.and_self]
 
-theorem Oracle.Det.params_cons_false_head {P : Program} {env : Env} {v : Value}
-    {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
-    (h1 : O.Det (.has_type P env v t) false) :
-    O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) false :=
-  Oracle.Det.step fun qa hqa => by
-    simp only [Oracle.rhsWith, hqa _ _ h1, Bool.false_and]
-
 theorem Oracle.Det.params_cons_false_tail {P : Program} {env : Env} {v : Value}
     {rest : List Value} {x : Id} {t : Ty} {ps : List Param}
     (h2 : O.Det (.params_have_types P (env_bind env x v) rest ps) false) :
@@ -867,28 +860,11 @@ theorem Oracle.Sound.wf_have_types_tail' {P : Program} {env : Env} {v : Value}
   have e := hO.have_types _ _ _ _ hw
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h, e])
 
-theorem Oracle.Sound.wf_params_tail' {P : Program} {env : Env} {v : Value} {rest : List Value}
-    {x : Id} {t : Ty} {ps : List Param}
-    (hw : O.WF (.params_have_types P env (v :: rest) (.Param x t :: ps)))
-    (h : O.has_type P env v t = true) :
-    O.WF (.params_have_types P (env_bind env x v) rest ps) := by
-  have e := hO.params_have_types _ _ _ _ hw
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h, e])
-
 theorem Oracle.Sound.wf_function_has_type {P : Program} {env : Env} {ps : List Param}
     {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
     (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
     (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
     O.WF (.function_has_type P env (.ClosureV ps body cenv) As B) := by
-  have h' := h
-  rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1, h'.2.2, h])
-
-theorem Oracle.Sound.wf_function_terminates {P : Program} {env : Env} {ps : List Param}
-    {body : Expr} {cenv : Env} {As : List Ty} {B : Ty}
-    (hw : O.WF (.has_type P env (.ClosureV ps body cenv) (.FunctionType As B)))
-    (h : O.has_type P env (.ClosureV ps body cenv) (.FunctionType As B) = true) :
-    O.WF (.function_terminates P env (.ClosureV ps body cenv) As) := by
   have h' := h
   rw [hO.has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2.1, h'.2.2, h])
@@ -931,38 +907,6 @@ theorem Oracle.Sound.wf_map_tail {P : Program} {env : Env} {k w : Value} {xs : L
   have h' := h
   rw [hO.map_has_type _ _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
   exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
-
-theorem Oracle.Sound.wf_bag_tail {P : Program} {env : Env} {x : Value} {m : Int}
-    {xs : List BagEntry} {t : Ty} (hw : O.WF (.bag_has_type P env (.BagEntry x m :: xs) t))
-    (h : O.bag_has_type P env (.BagEntry x m :: xs) t = true) :
-    O.WF (.bag_has_type P env xs t) := by
-  have h' := h
-  rw [hO.bag_has_type _ _ _ _ hw, Bool.and_eq_true, Bool.and_eq_true] at h'
-  exact hO.wf_sub' hw _ (by simp [Oracle.rhsWith, Oracle.answer, flipAt, h'.1.1, h'.1.2, h'.2, h])
-
-/-- A determined true typing of parameters determines that of the first and of the rest. -/
-theorem Oracle.Sound.det_params_cons {P : Program} {env : Env} {v : Value} {rest : List Value}
-    {x : Id} {t : Ty} {ps : List Param}
-    (h : O.Det (.params_have_types P env (v :: rest) (.Param x t :: ps)) true) :
-    O.Det (.has_type P env v t) true ∧
-      O.Det (.params_have_types P (env_bind env x v) rest ps) true := by
-  have hw := h.wf
-  have ht : O.params_have_types P env (v :: rest) (.Param x t :: ps) = true := hO.det h
-  have h' := ht
-  rw [hO.params_have_types _ _ _ _ hw, Bool.and_eq_true] at h'
-  exact ⟨hO.det_true (hO.wf_params_head hw ht) h'.1, hO.det_true (hO.wf_params_tail hw ht) h'.2⟩
-
-/-- A determined true typing of values determines that of the first and of the rest. -/
-theorem Oracle.Sound.det_have_types_cons {P : Program} {env : Env} {v : Value}
-    {rest : List Value} {t : Ty} {ts : List Ty}
-    (h : O.Det (.have_types P env (v :: rest) (t :: ts)) true) :
-    O.Det (.has_type P env v t) true ∧ O.Det (.have_types P env rest ts) true := by
-  have hw := h.wf
-  have ht : O.have_types P env (v :: rest) (t :: ts) = true := hO.det h
-  have h' := ht
-  rw [hO.have_types _ _ _ _ hw, Bool.and_eq_true] at h'
-  exact ⟨hO.det_true (hO.wf_have_types_head hw ht) h'.1,
-    hO.det_true (hO.wf_have_types_tail hw ht) h'.2⟩
 
 end Inversion
 
@@ -1314,24 +1258,6 @@ theorem Oracle.Sound.have_types_of_det (hO : O.Sound) {P : Program} {env : Env}
 theorem Oracle.Sound.params_of_det (hO : O.Sound) {P : Program} {env : Env}
     {vs : List Value} {ps : List Param} {β : Bool} (h : O.Det (.params_have_types P env vs ps) β) :
     O.params_have_types P env vs ps = β := hO.det h
-
-theorem Oracle.TypingWF.up_have_types {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
-    {P : Program} {env : Env} {vs : List Value} {Ts : List Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
-      O.rhsWith qa (.have_types P env vs Ts) = true) :
-    O.have_types P env vs Ts = true := hT.detC _ _ (hT.det_of_rhs hO h)
-
-theorem Oracle.TypingWF.up_all_have_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
-    {P : Program} {env : Env} {vs : List Value} {t : Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
-      O.rhsWith qa (.all_have_type P env vs t) = true) :
-    O.all_have_type P env vs t = true := hT.detC _ _ (hT.det_of_rhs hO h)
-
-theorem Oracle.TypingWF.up_map_has_type {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
-    {P : Program} {env : Env} {es : List MapEntry} {t u : Ty}
-    (h : ∀ qa : Question → Bool, (∀ r, O.answer r = true → (hx : ¬r.IsExt := by simp [Question.IsExt]) → qa r = true) →
-      O.rhsWith qa (.map_has_type P env es t u) = true) :
-    O.map_has_type P env es t u = true := hT.detC _ _ (hT.det_of_rhs hO h)
 
 theorem Oracle.TypingWF.up_holds {P' : Program} (hT : O.TypingWF P') (hO : O.Sound)
     {P : Program} {env : Env} {p : Expr}
