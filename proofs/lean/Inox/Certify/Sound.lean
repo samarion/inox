@@ -141,7 +141,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
       exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust
         (by simpa using h) Re.interps
         ⟨⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩,
-          Inox.BagInput.lamsTerminate_of_check hbags⟩ vs' hs'
+          Inox.BagInput.lamsTerminate_of_check hbags, fun _ f ps U h => by simp [hu] at h⟩ vs' hs'
     · simp at h
   · simp at h
 
@@ -178,7 +178,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
           rw [hsigs]
         intro vs hs
         refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hR is ?_ vs ?_
-        · rw [e]; exact ⟨hit.1, hit.2⟩
+        · rw [e]; exact ⟨hit.1, hit.2, hit.3⟩
         · rw [e]; exact hs
       · exact bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust h is
     · simp at h

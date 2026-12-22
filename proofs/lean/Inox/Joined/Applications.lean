@@ -6156,12 +6156,25 @@ def InputRead.LamsTerminate (O : Oracle) (R : InputRead) : Prop :=
     ∀ env, Inox.Lowered.PathOk O R.program ρ env → ∀ U,
       TermFn O R (.FunctionType (param_types ps) U) (.ClosureV ps b (capture env (.Lambda ps b)))
 
+/-- In total mode, the interpretations of the uninterpreted functions of the input refine their
+results at all arguments of the (erased) types of their parameters: what Logos assumes of the
+refinement of the result of every call, whose arguments the encoding does not guard in that mode.
+Where the front-end checked every call, this loses nothing, since an interpretation outside the
+domain of the function changes no evaluation. -/
+def InputRead.ResultsRefined (O : Oracle) (R : InputRead) : Prop :=
+  R.total = true → ∀ f ps U, (f, [], Ty.PiType ps U) ∈ R.unintTys → ∀ fuel vs v,
+    List.Forall₂ (ArgOf O R) vs (param_types ps) → unintEval O R.program fuel f vs = .Ok v →
+      ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧
+        O.has_type R.program (.Env [] (append_env bs [])) v U = true
+
 /-- What the soundness of the link takes of the input besides its typing: its interpretations
-are typed (`InputRead.InterpsTyped`) and, in total mode, its lambdas terminate
-(`InputRead.LamsTerminate`). -/
+are typed (`InputRead.InterpsTyped`), in total mode its lambdas terminate
+(`InputRead.LamsTerminate`), and in total mode its interpretations refine their results
+(`InputRead.ResultsRefined`). -/
 structure InputRead.Hyps (O : Oracle) (R : InputRead) : Prop where
   interps : R.InterpsTyped O
   lamsTerm : R.LamsTerminate O
+  resultsRefined : R.ResultsRefined O
 
 /-- The closure of a lambda that the lowering accepts on a path that holds where it is created
 terminates on all arguments of the types of its parameters, in total mode, where the lambdas of
