@@ -1361,6 +1361,16 @@ two readings of the query: where it applies their codes, and where a dispatcher 
 checker uses the clauses with these typings (`typedAppsX`), as the calls that give values are known
 in the intended models of its steps.
 
+A typing of a function value at its type without refinements holds of the closures of the lambdas of
+the query too (`Link.clTyped`). Inox gives a closure such a type (`has_type_of_funPlain`,
+[`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)) where it is admissible and evaluation
+takes the arguments that Inox types to values of the type of the result. The closures of a lambda
+whose body type checks are admissible (`admissible_lam_caps`), whatever function values, reals and
+datatypes they capture: the instances of functions that the semantics checks each captured value
+with are merged with those of the body. The parameters may be of function types; sets, bags and maps
+are left out, as are the results of other function values, and total functions, where a closure has
+a type only if its applications terminate.
+
 The converse, that a term is of a type, comes from the same types
 (`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
 call of a typing symbol at a term holds where the predicates of the type hold of
