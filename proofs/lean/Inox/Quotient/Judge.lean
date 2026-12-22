@@ -42,16 +42,20 @@ def ST.Truthy (T : ST) : Prop := T = .bool ∨ T = .prop
 /-- What the check knows of the program: the types of the fields of its constructors, as shapes
 (`F`) and as types (`FT`), the types of the representations of an equivalence (`RepT`), the types
 of the functions whose bodies are checked (`Body`) and of those that satisfy a law (`Law`), in the
-type environments of their bodies, the types of the parameters of quantifiers (`Bnd`), and the
-types whose extensional equality can be asked (`Ext`). -/
+type environments of their bodies, the constructors that satisfy the law of an equivalence on their
+fields (`CLaw`), the types of the parameters of quantifiers (`Bnd`), the types whose extensional
+equality can be asked (`Ext`), and those of the variables that closures and propositions capture
+(`Cap`). -/
 structure Rules where
   F : Id → List Ty → Option (List Shape)
   FT : Id → List Ty → Option (List ST)
   RepT : Id → List Ty → ST → Prop
   Body : Id → List TypeBinding → List ST → ST → Prop
   Law : Id → List TypeBinding → List ST → ST → Prop
+  CLaw : Id → List Ty → Id → List ST → Prop
   Bnd : List TypeBinding → List (Id × ST) → List Param → List ST → Prop
   Ext : ST → Prop
+  Cap : ST → Prop
 
 /-- The type of `x` in a context. -/
 def look : List (Id × ST) → Id → Option ST
@@ -104,6 +108,11 @@ def InvOk (tys : List TypeBinding) (c : Id) (tps : List Ty) (T : ST) : Prop :=
 /-- The type arguments of a value, resolved in a type environment. -/
 def tag (tys : List TypeBinding) (tps : List Ty) : List Ty := erase_all (O.resolve_all tys tps)
 
+/-- The free variables of `e` have types in the context that closures and propositions may
+capture. -/
+def Captures (Γ : List (Id × ST)) (e : Expr) : Prop :=
+  ∀ x, occurs_free x e = true → ∃ T, look Γ x = some T ∧ D.Cap T
+
 /-- The expression has the type, in the type environment `tys` and a context: see the
 introduction. -/
 inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop where
@@ -147,13 +156,16 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   | abs {Γ c tps e s g} : ctorSort P c = some s → sort_equality P c = some g →
       J tys Γ e (.rep g (tag O tys tps)) → InvOk D P tys c tps (.sh (.adt s (tag O tys tps))) →
       J tys Γ (.ADT c tps [e]) (.sh (.adt s (tag O tys tps)))
+  | ctorR {Γ c tps es g Ts} : D.CLaw c (tag O tys tps) g Ts → es.length = Ts.length →
+      (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → InvOk D P tys c tps (.rep g (tag O tys tps)) →
+      J tys Γ (.ADT c tps es) (.rep g (tag O tys tps))
   | same {Γ e g θ T} : J tys Γ e T → D.RepT g θ T → J tys Γ e (.rep g θ)
   | sel {Γ e s θ sel g} : J tys Γ e (.sh (.adt s θ)) → RepSel P s sel g →
       J tys Γ (.ADTSelector e sel) (.rep g θ)
   | read {Γ f tps e s θ sel g} : readFn P f = some sel → J tys Γ e (.sh (.adt s θ)) →
       RepSel P s sel g → J tys Γ (.FunctionInvocation f tps [e]) (.rep g θ)
   -- functions
-  | lam {Γ ps b Ts U} : Ts.length = ps.length → J tys ((param_ids ps).zip Ts ++ Γ) b U →
+  | lam {Γ ps b Ts U} : Captures D Γ (.Lambda ps b) → Ts.length = ps.length → J tys ((param_ids ps).zip Ts ++ Γ) b U →
       J tys Γ (.Lambda ps b) (.fn Ts U)
   | app {Γ f es Ts U} : J tys Γ f (.fn Ts U) → es.length = Ts.length →
       (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ (.Application f es) U
@@ -197,19 +209,19 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   | mapS {Γ e K W} : J tys Γ e (.map K (.sh W)) → J tys Γ e (.sh (.map K W))
   | mapU {Γ e K W} : J tys Γ e (.sh (.map K W)) → J tys Γ e (.map K (.sh W))
   -- propositions
-  | all {Γ es} (T : Expr → ST) : (∀ e ∈ es, (T e).Truthy) → (∀ e ∈ es, J tys Γ e (T e)) →
+  | all {Γ es} (T : Expr → ST) : Captures D Γ (.PropAnd es) → (∀ e ∈ es, (T e).Truthy) → (∀ e ∈ es, J tys Γ e (T e)) →
       J tys Γ (.PropAnd es) .prop
-  | any {Γ es} (T : Expr → ST) : (∀ e ∈ es, (T e).Truthy) → (∀ e ∈ es, J tys Γ e (T e)) →
+  | any {Γ es} (T : Expr → ST) : Captures D Γ (.PropOr es) → (∀ e ∈ es, (T e).Truthy) → (∀ e ∈ es, J tys Γ e (T e)) →
       J tys Γ (.PropOr es) .prop
-  | pimp {Γ a b T U} : T.Truthy → U.Truthy → J tys Γ a T → J tys Γ b U →
+  | pimp {Γ a b T U} : Captures D Γ (.PropImplies a b) → T.Truthy → U.Truthy → J tys Γ a T → J tys Γ b U →
       J tys Γ (.PropImplies a b) .prop
-  | pnot {Γ a T} : T.Truthy → J tys Γ a T → J tys Γ (.PropNot a) .prop
-  | peq {Γ a b T U} : T.Truthy → U.Truthy → J tys Γ a T → J tys Γ b U →
+  | pnot {Γ a T} : Captures D Γ (.PropNot a) → T.Truthy → J tys Γ a T → J tys Γ (.PropNot a) .prop
+  | peq {Γ a b T U} : Captures D Γ (.PropEquals a b) → T.Truthy → U.Truthy → J tys Γ a T → J tys Γ b U →
       J tys Γ (.PropEquals a b) .prop
-  | pif {Γ c a b T U V} : T.Truthy → U.Truthy → V.Truthy → J tys Γ c T → J tys Γ a U →
+  | pif {Γ c a b T U V} : Captures D Γ (.PropIf c a b) → T.Truthy → U.Truthy → V.Truthy → J tys Γ c T → J tys Γ a U →
       J tys Γ b V → J tys Γ (.PropIf c a b) .prop
-  | ext {Γ a b T} : D.Ext T → J tys Γ a T → J tys Γ b T → J tys Γ (.ExtEquals a b) .prop
-  | forall_ {Γ ps b Ts U} : D.Bnd tys Γ ps Ts → Ts.length = ps.length → U.Truthy →
+  | ext {Γ a b T} : Captures D Γ (.ExtEquals a b) → D.Ext T → J tys Γ a T → J tys Γ b T → J tys Γ (.ExtEquals a b) .prop
+  | forall_ {Γ ps b Ts U} : Captures D Γ (.Forall ps b) → D.Bnd tys Γ ps Ts → Ts.length = ps.length → U.Truthy →
       J tys ((param_ids ps).zip Ts ++ Γ) b U → J tys Γ (.Forall ps b) .prop
   | passume {Γ p b T U} : T.Truthy → J tys Γ p T → J tys Γ b U → J tys Γ (.PropAssume p b) U
 
@@ -239,13 +251,14 @@ inductive R : ST → Value → Value → Prop where
       R (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')
   | clo {ps b tys tys' vs vs' Ts U} (Γ : List (Id × ST)) (τ : Nat → ST) :
       Ts.length = ps.length → J D O P tys ((param_ids ps).zip Ts ++ Γ) b U → Te tys tys' →
+      (∀ i, i < vs.length → D.Cap (τ i)) →
       vs.map Canon.key = vs'.map Canon.key →
       (∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) → vs'[i]? = some (.Binding y w) → R (τ i) v w) →
       (∀ x T v w, look Γ x = some T → lookup_var vs x = .Ok v → lookup_var vs' x = .Ok w →
         R T v w) →
       R (.fn Ts U) (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys' vs'))
   | prop {e tys tys' vs vs'} (Γ : List (Id × ST)) (τ : Nat → ST) :
-      J D O P tys Γ e .prop → Te tys tys' → vs.map Canon.key = vs'.map Canon.key →
+      J D O P tys Γ e .prop → Te tys tys' → (∀ i, i < vs.length → D.Cap (τ i)) → vs.map Canon.key = vs'.map Canon.key →
       (∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) → vs'[i]? = some (.Binding y w) → R (τ i) v w) →
       (∀ x T v w, look Γ x = some T → lookup_var vs x = .Ok v → lookup_var vs' x = .Ok w →
         R T v w) →

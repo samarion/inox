@@ -67,6 +67,9 @@ related arguments, and the read functions read representations of the same class
 structure Calls (G G' : Graph) : Prop where
   law : ∀ f, Dir D O P Rep Te D.Law G G' f
   body : ∀ f, Dir D O P Rep Te D.Body G G' f ∨ (G f = none ∧ G' f = none)
+  ctor : ∀ {c tps tys vars g Ts xs ys n v}, D.CLaw c (tag O tys tps) g Ts →
+    RL D O P Rep Te Ts xs ys → fconstruct G O P n (.Env tys vars) c tps xs = .Ok v →
+      RepR O P Rep g (tag O tys tps) (.ADTV c (tag O tys tps) xs) (.ADTV c (tag O tys tps) ys)
   read : ∀ {f sel s g θ a b n tps tys tps' tys' x}, readFn P f = some sel → RepSel P s sel g →
     R D O P Rep Te (.sh (.adt s θ)) a b → fcall G O P n f tps tys [a] = .Ok x →
       ∃ y, Ev (fun m => fcall G' O P m f tps' tys' [b]) y ∧ RepR O P Rep g θ x y
@@ -172,6 +175,24 @@ theorem apply_ok {f f' : Value} {Ts : List ST} {U : ST} {vs vs' : List Value} {v
     simp only [show ¬ m ≤ 0 by omega, dite_false, hbs']
     exact hN (m - 1) (by omega)
 
+include hO hA in
+/-- What the truth of `A` constructs, that of the quantifiers does. -/
+theorem fconstruct_ok {env : Env} {c : Id} {tps : List Ty} {xs : List Value} {v : Value}
+    (h : fconstructA A G O P n env c tps xs = .Ok v) :
+    fconstruct G O P n env c tps xs = .Ok v := by
+  rw [fconstructA] at h ⊢
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  dsimp only at h ⊢
+  split at h <;> try cases h
+  split at h <;> try cases h
+  split at h <;> try cases h
+  · exact rfl
+  · split at h <;> try cases h
+    next hz =>
+    rw [(fcall_mono_allA hO hA (Int.le_refl n) _ _ _ _).ok hz]
+    exact h
+
 include hO hD hC hA ih in
 /-- A data value whose invariant is checked is constructed in both evaluations. -/
 theorem construct_ok {tys tys' : List TypeBinding} {vs vs' : List Binding} {c : Id}
@@ -267,12 +288,13 @@ theorem leaf {e : Expr} {T : ST} (he : propForm e = false) (h : Vl e T) :
         · cases hb
 
 theorem val_prop {Γ : List (Id × ST)} {e : Expr} (hj : J D O P tys Γ e .prop)
-    (hp : propForm e = true) (ht : Te tys tys') (he : EnvR D O P Rep Te Γ vs vs') :
+    (hc : Captures D Γ e) (hp : propForm e = true) (ht : Te tys tys')
+    (he : EnvR D O P Rep Te Γ vs vs') :
     Vl e .prop := by
   intro v hv
   rw [feval_propForm hp] at hv
   cases hv
-  exact ⟨_, ev_const fun m => feval_propForm hp, r_prop hj ht (he.capture e)⟩
+  exact ⟨_, ev_const fun m => feval_propForm hp, r_prop hj ht (he.caps hc) (he.capture e)⟩
 
 theorem tru_all {es : List Expr} (h : ∀ e ∈ es, Tr e) : Tr (.PropAnd es) := by
   have key : ∀ {es : List Expr}, (∀ e ∈ es, Tr e) → ∀ b,
@@ -464,6 +486,15 @@ theorem fund_step (hL : Laws O P Rep) (hT : Truths D O P Rep Te A G') :
     obtain ⟨rfl, h2⟩ := construct_ok (vs' := vs') hO hD hC hA ih ht hi r hv
     exact ⟨_, h1.step2 h2 fun m e1 e2 => by
       rw [fevalA, feval_listA, e1]; dsimp only; rw [feval_listA]; exact e2, r⟩
+  | ctorR hc hl _ hi ihe =>
+    refine lf rfl fun v hv => ?_
+    rw [fevalA] at hv
+    split at hv <;> try cases hv
+    next xs hxs =>
+    obtain ⟨ys, h1, r⟩ := valsL hl (fun p m => (ihe p m he).1) hxs
+    have r := (r_rep (D := D) (Te := Te)).2 (hC.ctor hc r (fconstruct_ok hO hA hv))
+    obtain ⟨rfl, h2⟩ := construct_ok (vs' := vs') hO hD hC hA ih ht hi r hv
+    exact ⟨_, h1.step2 h2 fun m e1 e2 => by rw [fevalA, e1]; exact e2, r⟩
   | same _ hr ihe =>
     refine ⟨fun v hv => ?_, fun h => absurd h (not_truthy nofun nofun)⟩
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv
@@ -484,11 +515,12 @@ theorem fund_step (hL : Laws O P Rep) (hT : Truths D O P Rep Te A G') :
       ((fcall_mono_allA hO hA (Int.le_refl n) _ _ _ _).ok hv)
     exact ⟨_, h1.step2 h2 fun m e1 e2 => by
       rw [fevalA, feval_listA, e1]; dsimp only; rw [feval_listA]; exact e2, r_rep.2 r⟩
-  | @lam Γ ps b Ts U hl hb _ =>
+  | @lam Γ ps b Ts U hc hl hb _ =>
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv
     cases hv
-    exact ⟨_, ev_const fun m => by rw [fevalA]; rfl, r_clo hl hb ht (he.capture (.Lambda ps b))⟩
+    exact ⟨_, ev_const fun m => by rw [fevalA]; rfl, r_clo hl hb ht (he.caps hc)
+      (he.capture (.Lambda ps b))⟩
   | app _ hl _ ihf ihe =>
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv
@@ -538,25 +570,25 @@ theorem fund_step (hL : Laws O P Rep) (hT : Truths D O P Rep Te A G') :
     refine ⟨fun v hv => ?_, fun h => absurd h (not_truthy nofun nofun)⟩
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv
     exact ⟨w, hw, (r_map_sh hO hL).2 r⟩
-  | all T hT hj ihe =>
-    exact ⟨val_prop (.all T hT hj) rfl ht he, fun _ =>
+  | all T hc hT hj ihe =>
+    exact ⟨val_prop (.all T hc hT hj) hc rfl ht he, fun _ =>
       tru_all fun e m => (ihe e m he).2 (hT e m)⟩
-  | any T hT hj ihe =>
-    exact ⟨val_prop (.any T hT hj) rfl ht he, fun _ =>
+  | any T hc hT hj ihe =>
+    exact ⟨val_prop (.any T hc hT hj) hc rfl ht he, fun _ =>
       tru_any fun e m => (ihe e m he).2 (hT e m)⟩
-  | pimp hT hU ja jb iha ihb =>
-    exact ⟨val_prop (.pimp hT hU ja jb) rfl ht he, fun _ => tru_imp ((iha he).2 hT) ((ihb he).2 hU)⟩
-  | pnot hT ja iha => exact ⟨val_prop (.pnot hT ja) rfl ht he, fun _ => tru_not ((iha he).2 hT)⟩
-  | peq hT hU ja jb iha ihb =>
-    exact ⟨val_prop (.peq hT hU ja jb) rfl ht he, fun _ => tru_peq ((iha he).2 hT) ((ihb he).2 hU)⟩
-  | pif hT hU hV jc ja jb ihc iha ihb =>
-    exact ⟨val_prop (.pif hT hU hV jc ja jb) rfl ht he, fun _ =>
+  | pimp hc hT hU ja jb iha ihb =>
+    exact ⟨val_prop (.pimp hc hT hU ja jb) hc rfl ht he, fun _ => tru_imp ((iha he).2 hT) ((ihb he).2 hU)⟩
+  | pnot hc hT ja iha => exact ⟨val_prop (.pnot hc hT ja) hc rfl ht he, fun _ => tru_not ((iha he).2 hT)⟩
+  | peq hc hT hU ja jb iha ihb =>
+    exact ⟨val_prop (.peq hc hT hU ja jb) hc rfl ht he, fun _ => tru_peq ((iha he).2 hT) ((ihb he).2 hU)⟩
+  | pif hc hT hU hV jc ja jb ihc iha ihb =>
+    exact ⟨val_prop (.pif hc hT hU hV jc ja jb) hc rfl ht he, fun _ =>
       tru_pif ((ihc he).2 hT) ((iha he).2 hU) ((ihb he).2 hV)⟩
-  | ext hE ja jb iha ihb =>
-    exact ⟨val_prop (.ext hE ja jb) rfl ht he, fun _ => tru_ext hD hE (iha he).1 (ihb he).1⟩
-  | forall_ hB hl hU jb _ =>
-    have hj := J.forall_ hB hl hU jb
-    refine ⟨val_prop hj rfl ht he, fun _ b hb => ?_⟩
+  | ext hc hE ja jb iha ihb =>
+    exact ⟨val_prop (.ext hc hE ja jb) hc rfl ht he, fun _ => tru_ext hD hE (iha he).1 (ihb he).1⟩
+  | forall_ hc hB hl hU jb _ =>
+    have hj := J.forall_ hc hB hl hU jb
+    refine ⟨val_prop hj hc rfl ht he, fun _ b hb => ?_⟩
     rw [ftruthA] at hb
     split at hb <;> cases hb
     next r hr =>
