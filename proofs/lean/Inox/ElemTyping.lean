@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.SetTyping
+import Inox.Encoded
 import Inox.ClosedTyping
 
 /-!
@@ -15,10 +15,10 @@ namespace Inox.Encoded
 
 open Inox.Semantics Inox.Bags Inox.Typing Inox.SetOps
 
-/-- The typing of values at a type that an environment makes `T0` is determined, and is that at
-`T0`. -/
-def Fixed (O : Oracle) (Q : Program) (T0 : Ty) : Prop :=
-  ∀ tenv vars T v, O.resolve tenv T = T0 →
+/-- The typing of values of a size below `n` at a type that an environment makes `T0` is determined,
+and is that at `T0`. -/
+def Fixed (O : Oracle) (Q : Program) (T0 : Ty) (n : Nat) : Prop :=
+  ∀ tenv vars T v, sizeOf v < n → O.resolve tenv T = T0 →
     O.Det (.has_type Q (.Env tenv vars) v T) (O.has_type Q (.Env [] []) v T0)
 
 section
@@ -41,75 +41,107 @@ theorem lookup_size : ∀ {tenv uenv : List TypeBinding} {a b : Id} {u : Ty},
 /-- `Fixed` of a type that is no type parameter, given the types that resolve to it other than type
 parameters. -/
 theorem fixed_of (hO : O.Sound) {T0 : Ty} (h0 : ∀ a, T0 ≠ .TypeParameter a)
-    (h : ∀ tenv vars T v, (∀ a, T ≠ .TypeParameter a) → O.resolve tenv T = T0 →
+    {n : Nat} (h : ∀ tenv vars T v, sizeOf v < n → (∀ a, T ≠ .TypeParameter a) → O.resolve tenv T = T0 →
       O.WF (.has_type Q (.Env tenv vars) v T) ∧
-        O.has_type Q (.Env tenv vars) v T = O.has_type Q (.Env [] []) v T0) : Fixed O Q T0 := by
-  have go : ∀ n tenv vars T v, sizeOf tenv < n → O.resolve tenv T = T0 →
+        O.has_type Q (.Env tenv vars) v T = O.has_type Q (.Env [] []) v T0) : Fixed O Q T0 n := by
+  have go : ∀ m tenv vars T v, sizeOf v < n → sizeOf tenv < m → O.resolve tenv T = T0 →
       O.Det (.has_type Q (.Env tenv vars) v T) (O.has_type Q (.Env [] []) v T0) := by
-    intro n
-    induction n with
-    | zero => exact fun _ _ _ _ h => absurd h (Nat.not_lt_zero _)
-    | succ n ih =>
-      intro tenv vars T v hn hr
+    intro m
+    induction m with
+    | zero => exact fun _ _ _ _ _ h => absurd h (Nat.not_lt_zero _)
+    | succ m ih =>
+      intro tenv vars T v hv hn hr
       by_cases hT : ∃ a, T = .TypeParameter a
       · obtain ⟨a, rfl⟩ := hT
         rw [hO.resolve] at hr
         simp only at hr
         split at hr
         · next y u uenv hl =>
-          exact .tparam hl (ih uenv [] u v (by have := lookup_size hl; omega) hr)
+          exact .tparam hl (ih uenv [] u v hv (by have := lookup_size hl; omega) hr)
         · exact absurd hr.symm (h0 a)
-      · obtain ⟨hw, he⟩ := h tenv vars T v (fun a ha => hT ⟨a, ha⟩) hr
+      · obtain ⟨hw, he⟩ := h tenv vars T v hv (fun a ha => hT ⟨a, ha⟩) hr
         exact he ▸ hO.det_answer hw
-  exact fun tenv vars T v => go (sizeOf tenv + 1) tenv vars T v (Nat.lt_succ_self _)
+  exact fun tenv vars T v hv => go (sizeOf tenv + 1) tenv vars T v hv (Nat.lt_succ_self _)
 
-theorem Fixed.wf {T0 : Ty} (h : Fixed O Q T0) {tenv : List TypeBinding} {T : Ty}
-    (hr : O.resolve tenv T = T0) (vars : List Binding) (v : Value) :
-    O.WF (.has_type Q (.Env tenv vars) v T) := ⟨_, h tenv vars T v hr⟩
+theorem Fixed.mono {T0 : Ty} {n m : Nat} (h : Fixed O Q T0 n) (hm : m ≤ n) : Fixed O Q T0 m :=
+  fun tenv vars T v hv => h tenv vars T v (Nat.lt_of_lt_of_le hv hm)
 
-theorem Fixed.same (hO : O.Sound) {T0 : Ty} (h : Fixed O Q T0) {tenv : List TypeBinding} {T : Ty}
-    (hr : O.resolve tenv T = T0) (vars : List Binding) (v : Value) :
+theorem Fixed.wf {T0 : Ty} {n : Nat} (h : Fixed O Q T0 n) {tenv : List TypeBinding} {T : Ty}
+    (hr : O.resolve tenv T = T0) (vars : List Binding) {v : Value} (hv : sizeOf v < n) :
+    O.WF (.has_type Q (.Env tenv vars) v T) := ⟨_, h tenv vars T v hv hr⟩
+
+theorem Fixed.same (hO : O.Sound) {T0 : Ty} {n : Nat} (h : Fixed O Q T0 n) {tenv : List TypeBinding}
+    {T : Ty} (hr : O.resolve tenv T = T0) (vars : List Binding) {v : Value} (hv : sizeOf v < n) :
     O.has_type Q (.Env tenv vars) v T = O.has_type Q (.Env [] []) v T0 :=
-  hO.det (h tenv vars T v hr)
+  hO.det (h tenv vars T v hv hr)
 
-theorem Fixed.nil_wf (hO : O.Sound) {T0 : Ty} (h : Fixed O Q T0) (vars : List Binding) (v : Value) :
-    O.WF (.has_type Q (.Env [] vars) v T0) := h.wf (Inox.Bridge.resolve_empty hO T0) vars v
+theorem Fixed.nil_wf (hO : O.Sound) {T0 : Ty} {n : Nat} (h : Fixed O Q T0 n) (vars : List Binding)
+    {v : Value} (hv : sizeOf v < n) : O.WF (.has_type Q (.Env [] vars) v T0) :=
+  h.wf (Inox.Bridge.resolve_empty hO T0) vars hv
 
-theorem fixed_set (hO : O.Sound) {A : Ty} (hA : Fixed O Q A) : Fixed O Q (.SetType A) := by
-  refine fixed_of hO (fun a => by simp) fun tenv vars T v hT hr => ?_
+/-- The typing of the values smaller than one of a size up to `n`. -/
+theorem Fixed.sub {T0 : Ty} {n : Nat} (h : Fixed O Q T0 n) {tenv : List TypeBinding} {T : Ty}
+    (hr : O.resolve tenv T = T0) (vars : List Binding) {v : Value} (hv : sizeOf v < n + 1) :
+    ∀ x, sizeOf x < sizeOf v → O.WF (.has_type Q (.Env tenv vars) x T) :=
+  fun _ hx => h.wf hr vars (by omega)
+
+theorem fixed_set (hO : O.Sound) {A : Ty} {n : Nat} (hA : Fixed O Q A n) :
+    Fixed O Q (.SetType A) (n + 1) := by
+  refine fixed_of hO (fun a => by simp) fun tenv vars T v hv hT hr => ?_
   cases T <;> try (rw [hO.resolve] at hr; simp at hr; done)
   · exact absurd rfl (hT _)
   · next U =>
     rw [hO.resolve] at hr
     simp only [Ty.SetType.injEq] at hr
-    refine ⟨set_wf (hA.wf hr vars) v, Bool.eq_iff_iff.2 ?_⟩
-    rw [set_iff hO (hA.wf hr vars), set_iff hO (hA.nil_wf hO [])]
-    simp only [env_types, hr, Inox.Bridge.resolve_empty hO, hA.same hO hr vars]
+    have r0 := Inox.Bridge.resolve_empty hO A
+    refine ⟨set_wf (hA.sub hr vars hv), Bool.eq_iff_iff.2 ?_⟩
+    rw [set_iff hO (hA.sub hr vars hv), set_iff hO (hA.sub r0 [] hv)]
+    simp only [env_types, hr, r0]
+    refine exists_congr fun b => exists_congr fun xs => and_congr_right fun e =>
+      and_congr_right fun _ => and_congr_left fun _ => forall₂_congr fun x hx => ?_
+    subst e
+    rw [hA.same hO hr vars (by have := set_size b hx; omega)]
 
-theorem fixed_map (hO : O.Sound) {A B : Ty} (hA : Fixed O Q A) (hB : Fixed O Q B) :
-    Fixed O Q (.MapType A B) := by
-  refine fixed_of hO (fun a => by simp) fun tenv vars T v hT hr => ?_
+theorem fixed_map (hO : O.Sound) {A B : Ty} {n : Nat} (hA : Fixed O Q A n) (hB : Fixed O Q B n) :
+    Fixed O Q (.MapType A B) (n + 1) := by
+  refine fixed_of hO (fun a => by simp) fun tenv vars T v hv hT hr => ?_
   cases T <;> try (rw [hO.resolve] at hr; simp at hr; done)
   · exact absurd rfl (hT _)
   · next U V =>
     rw [hO.resolve] at hr
     simp only [Ty.MapType.injEq] at hr
-    refine ⟨map_wf (hA.wf hr.1 vars) (hB.wf hr.2 vars) v, Bool.eq_iff_iff.2 ?_⟩
-    rw [map_iff hO (hA.wf hr.1 vars) (hB.wf hr.2 vars),
-      map_iff hO (hA.nil_wf hO []) (hB.nil_wf hO [])]
-    simp only [env_types, hr, Inox.Bridge.resolve_empty hO, hA.same hO hr.1 vars,
-      hB.same hO hr.2 vars]
+    have r0 := Inox.Bridge.resolve_empty hO A
+    have r1 := Inox.Bridge.resolve_empty hO B
+    refine ⟨map_wf (hA.sub hr.1 vars hv) (hB.sub hr.2 vars hv), Bool.eq_iff_iff.2 ?_⟩
+    rw [map_iff hO (hA.sub hr.1 vars hv) (hB.sub hr.2 vars hv),
+      map_iff hO (hA.sub r0 [] hv) (hB.sub r1 [] hv)]
+    simp only [env_types, hr, r0, r1]
+    refine exists_congr fun kt => exists_congr fun vt => exists_congr fun xs => exists_congr fun d =>
+      and_congr_right fun e => and_congr_right fun _ => and_congr_right fun _ => ?_
+    subst e
+    rw [hB.same hO hr.2 vars (by have := default_size d xs kt vt; omega)]
+    refine and_congr_right fun _ => and_congr_left fun _ => forall₂_congr fun k w =>
+      forall_congr' fun h => ?_
+    have := map_size (d := d) kt vt h
+    rw [hA.same hO hr.1 vars (by omega), hB.same hO hr.2 vars (by omega)]
 
-theorem fixed_bag (hO : O.Sound) {A : Ty} (hA : Fixed O Q A) : Fixed O Q (.BagType A) := by
-  refine fixed_of hO (fun a => by simp) fun tenv vars T v hT hr => ?_
+theorem fixed_bag (hO : O.Sound) {A : Ty} {n : Nat} (hA : Fixed O Q A n) :
+    Fixed O Q (.BagType A) (n + 1) := by
+  refine fixed_of hO (fun a => by simp) fun tenv vars T v hv hT hr => ?_
   cases T <;> try (rw [hO.resolve] at hr; simp at hr; done)
   · exact absurd rfl (hT _)
   · next U =>
     rw [hO.resolve] at hr
     simp only [Ty.BagType.injEq] at hr
-    refine ⟨bag_wf (hA.wf hr vars) v, Bool.eq_iff_iff.2 ?_⟩
-    rw [bag_iff hO (hA.wf hr vars), bag_iff hO (hA.nil_wf hO [])]
-    simp only [env_types, hr, Inox.Bridge.resolve_empty hO, hA.same hO hr vars]
+    have r0 := Inox.Bridge.resolve_empty hO A
+    refine ⟨bag_wf (hA.sub hr vars hv), Bool.eq_iff_iff.2 ?_⟩
+    rw [bag_iff hO (hA.sub hr vars hv), bag_iff hO (hA.sub r0 [] hv)]
+    simp only [env_types, hr, r0]
+    refine exists_congr fun b => exists_congr fun xs => and_congr_right fun e =>
+      and_congr_right fun _ => and_congr_left fun _ => forall₂_congr fun x m =>
+        forall_congr' fun hx => ?_
+    subst e
+    rw [hA.same hO hr vars (by have := bag_size b hx; omega)]
 
 end
 
@@ -121,8 +153,8 @@ are of `A2`, where the values of `A` are and both resolve to the same type. -/
 theorem tree_move (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
     (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P)
     {tys tys2 : List TypeBinding} {A A2 : Ty} (hr : O.resolve tys A = O.resolve tys2 A2)
-    (hA : ∀ v, O.has_type P (.Env tys []) v A = true → O.Det (.has_type P (.Env tys2 []) v A2) true)
-    (t : Value) {tys' : List TypeBinding} {B : Ty} {bs : List Binding} (hu : Under N tys A tys' B)
+    {n : Nat} (hA : ∀ v, sizeOf v < n → O.has_type P (.Env tys []) v A = true → O.Det (.has_type P (.Env tys2 []) v A2) true)
+    (t : Value) (hn : sizeOf t ≤ n) {tys' : List TypeBinding} {B : Ty} {bs : List Binding} (hu : Under N tys A tys' B)
     (h : O.has_type P (.Env tys' bs) t (.ADTType N.bag [B]) = true)
     {tys2' : List TypeBinding} {B2 : Ty} (bs2 : List Binding) (hu2 : Under N tys2 A2 tys2' B2) :
     O.Det (.has_type P (.Env tys2' bs2) t (.ADTType N.bag [B2])) true := by
@@ -130,7 +162,7 @@ theorem tree_move (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Dis
     rw [under_resolve_all hO hu, under_resolve_all hO hu2]
     simp only [hO.resolve_all, hr]
   rcases typed_step hO hT hN hP hS hC hu h with
-    rfl | ⟨v, n, rfl, hv, hn⟩ | ⟨op, a, b, bs1, bs3, rfl, h1, h2⟩
+    rfl | ⟨v, m, rfl, hv, hm⟩ | ⟨op, a, b, bs1, bs3, rfl, h1, h2⟩
   · have hinvd := inv_det (O := O) hN hP hS [B2] tys2'
       (v := .ADTV N.leaf (erase_all (O.resolve_all tys' [B])) []) (.inr (.inl ⟨_, rfl⟩))
     cases P with
@@ -139,9 +171,9 @@ theorem tree_move (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Dis
     exact Oracle.Det.adt hleaf hsort he.symm Oracle.Det.params_nil
       (fun f hf => by cases hf; exact hinvd)
   · have hinvd := inv_det (O := O) hN hP hS [B2] tys2'
-      (v := .ADTV N.elem (erase_all (O.resolve_all tys' [B])) [v, .IntV n])
-      (.inr (.inr ⟨_, _, _, rfl, hn⟩))
-    have hx := under_det hu2.step (hA v hv)
+      (v := .ADTV N.elem (erase_all (O.resolve_all tys' [B])) [v, .IntV m])
+      (.inr (.inr ⟨_, _, _, rfl, hm⟩))
+    have hx := under_det hu2.step (hA v (Nat.lt_of_lt_of_le (by simp; omega) hn) hv)
     cases P with
     | Program fs cs ss is eqs ft =>
     obtain ⟨-, -, helem⟩ := hP
@@ -151,8 +183,10 @@ theorem tree_move (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Dis
       (fun f hf => by cases hf; exact hinvd)
   · have hinvd := inv_det (O := O) hN hP hS [B2] tys2'
       (v := .ADTV N.node (erase_all (O.resolve_all tys' [B])) [.IntV op, a, b]) (.inl ⟨_, _, rfl⟩)
-    have d1 := tree_move hO hT hN hP hS hC hr hA a hu.step h1 [.Binding N.op (.IntV op)] hu2.step
-    have d2 := tree_move hO hT hN hP hS hC hr hA b hu.step h2
+    have d1 := tree_move hO hT hN hP hS hC hr hA a (Nat.le_trans (by simp; omega) hn)
+      hu.step h1 [.Binding N.op (.IntV op)] hu2.step
+    have d2 := tree_move hO hT hN hP hS hC hr hA b (Nat.le_trans (by simp; omega) hn)
+      hu.step h2
       [.Binding N.left a, .Binding N.op (.IntV op)] hu2.step
     cases P with
     | Program fs cs ss is eqs ft =>
@@ -169,9 +203,9 @@ open Classical in
 theorem wrap_move (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
     (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P) (hW : HasWrap N eq P)
     (hCw : OnlyWrap N P) {tys tys2 : List TypeBinding} {A A2 : Ty}
-    (hr : O.resolve tys A = O.resolve tys2 A2)
-    (hA : ∀ v, O.has_type P (.Env tys []) v A = true → O.Det (.has_type P (.Env tys2 []) v A2) true)
-    {v : Value} {bs : List Binding}
+    (hr : O.resolve tys A = O.resolve tys2 A2) {n : Nat} (hA : ∀ v, sizeOf v < n →
+      O.has_type P (.Env tys []) v A = true → O.Det (.has_type P (.Env tys2 []) v A2) true)
+    {v : Value} (hv : sizeOf v < n + 1) {bs : List Binding}
     (h : O.has_type P (.Env tys bs) v (.ADTType N.wbag [A]) = true) (bs2 : List Binding) :
     O.Det (.has_type P (.Env tys2 bs2) v (.ADTType N.wbag [A2])) true := by
   obtain ⟨c, tps, vs, rfl⟩ := adt_of_typed hO hT h
@@ -203,7 +237,8 @@ theorem wrap_move (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Dis
     cases rest with
     | cons _ _ => simp at hr'
     | nil =>
-    have d := tree_move hO hT hN hP0 hS0 hC0 hr hA t (.step .base) ht [] (.step .base)
+    have d := tree_move hO hT hN hP0 hS0 hC0 hr hA t (by simp at hv; omega) (.step .base) ht []
+      (.step .base)
     exact Oracle.Det.adt hwrap hwbag (by simp only [env_types, hO.resolve_all, hr])
       (Oracle.Det.params_cons d Oracle.Det.params_nil) (fun f hf => by cases hf)
   · simp at h
@@ -211,8 +246,9 @@ theorem wrap_move (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Dis
 /-- The type of the encoder's bags of a type whose typing depends only on what it resolves to. -/
 theorem fixed_wrap (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
     (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P) (hW : HasWrap N eq P)
-    (hCw : OnlyWrap N P) {A : Ty} (hA : Fixed O P A) : Fixed O P (.ADTType N.wbag [A]) := by
-  refine fixed_of hO (fun a => by simp) fun tenv vars T v hT' hr => ?_
+    (hCw : OnlyWrap N P) {A : Ty} {n : Nat} (hA : Fixed O P A n) :
+    Fixed O P (.ADTType N.wbag [A]) (n + 1) := by
+  refine fixed_of hO (fun a => by simp) fun tenv vars T v hv hT' hr => ?_
   cases T <;> try (rw [hO.resolve] at hr; simp at hr; done)
   · exact absurd rfl (hT' _)
   · next s args =>
@@ -229,43 +265,32 @@ theorem fixed_wrap (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Di
     simp only [List.cons.injEq] at hr
     obtain ⟨hr, -⟩ := hr
     have e : O.resolve tenv U = O.resolve [] A := by rw [hr, Inox.Bridge.resolve_empty hO]
-    have w := wrap_wf hO hN hP hS hC hW hCw (hA.wf hr []) v vars
+    have w := wrap_wf hO hN hP hS hC hW hCw v (hA.sub hr [] hv) vars
     refine ⟨w, Bool.eq_iff_iff.2 ⟨fun h => hO.det (wrap_move hO hT hN hP hS hC hW hCw e
-      (fun v hv => ?_) h []), fun h => hO.det (wrap_move hO hT hN hP hS hC hW hCw e.symm
-      (fun v hv => ?_) h vars)⟩⟩
-    · exact hO.det_true (hA.nil_wf hO [] v) ((hA.same hO hr [] v).symm.trans hv)
-    · exact hO.det_true (hA.wf hr [] v) ((hA.same hO hr [] v).trans hv)
+      (fun v hs hv => ?_) hv h []), fun h => hO.det (wrap_move hO hT hN hP hS hC hW hCw e.symm
+      (fun v hs hv => ?_) hv h vars)⟩⟩
+    · exact hO.det_true (hA.nil_wf hO [] hs) ((hA.same hO hr [] hs).symm.trans hv)
+    · exact hO.det_true (hA.wf hr [] hs) ((hA.same hO hr [] hs).trans hv)
 
 end
 
 section
 variable {O : Oracle} {Q : Program}
 
-theorem fixed_tuple_nil (hO : O.Sound) : Fixed O Q (.TupleType []) := by
-  refine fixed_of hO (fun a => by simp) fun tenv vars T v hT hr => ?_
+theorem fixed_tuple_nil (hO : O.Sound) (n : Nat) : Fixed O Q (.TupleType []) n := by
+  refine fixed_of hO (fun a => by simp) fun tenv vars T v _ hT hr => ?_
   cases T <;> try (rw [hO.resolve] at hr; simp at hr; done)
   · exact absurd rfl (hT _)
   · next Us =>
     cases Us with
     | cons _ _ => rw [hO.resolve] at hr; dsimp only at hr; rw [hO.resolve_all] at hr; simp at hr
     | nil =>
-      have w : ∀ env, O.WF (.has_type Q env v (.TupleType [])) := fun env => by
-        cases v
-        case TupleV vs =>
-          have w : O.WF (.have_types Q env vs []) := by cases vs <;> wf_leaf
-          wf_of [w]
-        all_goals wf_leaf
-      refine ⟨w _, ?_⟩
-      rw [hO.has_type _ _ _ _ (w _), hO.has_type _ _ _ _ (w _)]
-      cases v <;> try rfl
-      rename_i vs
-      dsimp only
-      rw [hO.have_types _ _ _ _ (by cases vs <;> wf_leaf),
-        hO.have_types _ _ _ _ (by cases vs <;> wf_leaf)]
+      exact ⟨(nil_typed hO _ _ _).1, by
+        rw [Bool.eq_iff_iff, (nil_typed hO _ _ _).2, (nil_typed hO _ _ _).2]⟩
 
-theorem fixed_tuple_cons (hO : O.Sound) {A : Ty} {As : List Ty} (hA : Fixed O Q A)
-    (hr' : Fixed O Q (.TupleType As)) : Fixed O Q (.TupleType (A :: As)) := by
-  refine fixed_of hO (fun a => by simp) fun tenv vars T v hT hr => ?_
+theorem fixed_tuple_cons (hO : O.Sound) {A : Ty} {As : List Ty} {n : Nat} (hA : Fixed O Q A n)
+    (hr' : Fixed O Q (.TupleType As) n) : Fixed O Q (.TupleType (A :: As)) (n + 1) := by
+  refine fixed_of hO (fun a => by simp) fun tenv vars T v hv hT hr => ?_
   cases T <;> try (rw [hO.resolve] at hr; simp at hr; done)
   · exact absurd rfl (hT _)
   · next Us =>
@@ -276,46 +301,16 @@ theorem fixed_tuple_cons (hO : O.Sound) {A : Ty} {As : List Ty} (hA : Fixed O Q 
       dsimp only at hr
       rw [hO.resolve_all] at hr
       simp only [Ty.TupleType.injEq, List.cons.injEq] at hr
-      have hr2 : O.resolve tenv (.TupleType Us) = .TupleType As := by rw [hO.resolve]; dsimp only; rw [hr.2]
-      have parts : ∀ (env : Env) (t : Ty) (ts : List Ty), (∀ v, O.WF (.has_type Q env v t)) →
-          (∀ v, O.WF (.has_type Q env v (.TupleType ts))) →
-          O.WF (.has_type Q env v (.TupleType (t :: ts))) ∧
-            O.has_type Q env v (.TupleType (t :: ts)) = match v with
-              | .TupleV (u :: us) => O.has_type Q env u t && O.has_type Q env (.TupleV us) (.TupleType ts)
-              | _ => false := by
-        intro env t ts h1 h2
-        cases v
-        case TupleV vs =>
-          cases vs with
-          | nil =>
-            have w0 : O.WF (.have_types Q env [] (t :: ts)) := by wf_leaf
-            have w : O.WF (.has_type Q env (.TupleV []) (.TupleType (t :: ts))) := by wf_of [w0]
-            exact ⟨w, by rw [hO.has_type _ _ _ _ w]; dsimp only; rw [hO.have_types _ _ _ _ w0]⟩
-          | cons u us =>
-            have hv := h2 (.TupleV us)
-            have w := Oracle.WF.have_types_cons (h1 u) (by
-              refine hO.wf_sub' hv _ ?_
-              have e := hO.has_type _ _ _ _ hv
-              simp only at e
-              simp only [Oracle.rhsWith, Oracle.answer, e, flipAt]
-              cases O.have_types Q env us ts <;> simp)
-            have w' : O.WF (.has_type Q env (.TupleV (u :: us)) (.TupleType (t :: ts))) := by
-              wf_of [w]
-            refine ⟨w', ?_⟩
-            dsimp only
-            rw [hO.has_type _ _ _ _ w', hO.has_type _ _ _ _ hv]
-            dsimp only
-            rw [hO.have_types _ _ _ _ w]
-        all_goals exact ⟨by wf_leaf, by rw [hO.has_type _ _ _ _ (by wf_leaf)]⟩
-      have p1 := parts (.Env tenv vars) U Us (hA.wf hr.1 vars) (hr'.wf hr2 vars)
-      have p2 := parts (.Env [] []) A As (hA.nil_wf hO []) (hr'.nil_wf hO [])
-      refine ⟨p1.1, ?_⟩
-      rw [p1.2, p2.2]
-      cases v <;> try rfl
-      rename_i vs
-      cases vs with
-      | nil => rfl
-      | cons u us => simp only [hA.same hO hr.1 vars, hr'.same hO hr2 vars]
+      have hr2 : O.resolve tenv (.TupleType Us) = .TupleType As := by
+        rw [hO.resolve]; dsimp only; rw [hr.2]
+      have r0 := Inox.Bridge.resolve_empty hO
+      refine ⟨tuple_wf hO (hA.sub hr.1 vars hv) (hr'.sub hr2 vars hv), Bool.eq_iff_iff.2 ?_⟩
+      rw [tuple_iff hO (hA.sub hr.1 vars hv) (hr'.sub hr2 vars hv),
+        tuple_iff hO (hA.sub (r0 _) [] hv) (hr'.sub (r0 _) [] hv)]
+      refine exists_congr fun u => exists_congr fun us => and_congr_right fun e => ?_
+      subst e
+      have := tuple_size (v := u) (vs := us)
+      rw [hA.same hO hr.1 vars (by omega), hr'.same hO hr2 vars (by omega)]
 
 end
 
