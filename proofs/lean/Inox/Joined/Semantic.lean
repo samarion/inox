@@ -67,7 +67,8 @@ theorem no_decided_solution {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.
 then, whatever the interpretations of its uninterpreted functions, for values of the variables
 of the input of their types whose constraints the evaluator of the proofs decides, one of the
 constraints doesn't hold in the semantics: the question whether it holds is well-founded, and
-the oracle answers `false`. -/
+the oracle answers `false`. The values are as the link says of the arguments where function values
+differ (`WitFIn`), which is nothing where it has none (`Link.dw`). -/
 theorem no_input_solution_sem {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
     (hty : Inox.Extend.LogosTyping) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -82,10 +83,10 @@ theorem no_input_solution_sem {O : Oracle} (sound : LogosSound) (hO : O.Sound) (
     (hTQ : O.TypingWF (linkProgram R r L)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
-      ∀ vs, ¬ DecidedSolution O { R with interps := is } vs := by
-  intro is hit hTW
-  exact no_decided_solution hO hTW
-    (no_input_solution sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hreached hplain hR hlink htyped hft
-      hfnT hinst hTQ is hit hTW)
+      ∀ vs, WitFIn O { R with interps := is } L vs →
+        ¬ DecidedSolution O { R with interps := is } vs := by
+  intro is hit hTW vs hWI hs
+  exact no_input_solution sound hO hEC hRsp hty hAccept hr hcheck htrust hsrc L hreached hplain hR
+    hlink htyped hft hfnT hinst hTQ is hit hTW vs hWI ((inputSolution_iff hO hTW).2 hs)
 
 end Inox.Joined

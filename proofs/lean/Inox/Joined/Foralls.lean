@@ -5320,31 +5320,38 @@ def Link.withRefs (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let L0 := { L with ur := L.refsOf R, rf := L.φ.map Prod.fst }
   { L0 with rf := Link.rfreeOf R r (L.φ.length + 1) L0 }
 
-/-- The variable `y` of the query `Γt` is one of integers that the link gives any value
-(`queryVal` reads it from the values of skolems): no variable of the input, no witness, no lambda
-and no element of a set. -/
-def freeIntVar (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (y : Id) : Bool :=
-  (Γt.map Prod.fst).contains y && L.pre y == none && ((L.wkeys R).lookup y).isNone &&
-    (Γt.lookup y matches some .IntegerType) && (L.lc.lookup y).isNone && L.sd.all (·.2.1 != y)
+/-- The variables `ys` of the query are matched by `Γ` with variables of the input of the same names,
+whose values are lowered to theirs at the kinds `ks`. -/
+def witArgsOk (Γ : Id → Option (Expr × LK)) : List LK → List Id → Bool
+  | [], [] => true
+  | k :: ks, y :: ys => (match Γ y with
+      | some (.Variable y', k') => y' == y && Sub k' k
+      | _ => false) && witArgsOk Γ ks ys
+  | _, _ => false
 
-/-- A witness with failures whose variables `a` and `b` the link reads from variables `f` and `g`
-of the input of one type of function values of integer parameters and results of integers or
-Booleans, that the input says differ, and that the query applies through functions of the graph
-(`ψ`, `fnT`) at that type; its arguments are free variables of integers (`freeIntVar`), one for
-each parameter. -/
-def witFOk (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (w : WitF) : Bool :=
+/-- A witness with failures whose variables `a` and `b` the link reads from two variables `f` and
+`g` of the input, and whose arguments it reads from variables of the input whose values are
+arguments where the applications of `f` and `g` differ (`Link.dw`): `a` and `b` are the closures
+that apply `f` and `g` through functions of the graph, of parameters of the kinds of the arguments
+and of results of one kind whose equality the lowering keeps (`eqLK`), lowered to values of a type
+that the query compares (`eqTyCheck`). -/
+def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
+  let S := L.sig R
+  let D := dataOf r
+  let ys := w.2.2.2.2.map Prod.fst
   match L.pre w.2.2.1.1, L.pre w.2.2.2.1.1 with
-  | some f, some g =>
-    match R.vars.lookup f, R.vars.lookup g, L.ψ.lookup f, L.ψ.lookup g with
-    | some (.FunctionType Ts U), some Tg, some hf, some hg =>
-      R.extEq && tyEq 100 Tg (.FunctionType Ts U) && Ts.all (· matches .IntegerType) &&
-        intOrBool U && neqIn R f g &&
-        (Γt.map Prod.fst).contains w.2.2.1.1 && (Γt.map Prod.fst).contains w.2.2.2.1.1 &&
-        L.fnT.lookup hf == some Ts.length && L.fnT.lookup hg == some Ts.length &&
-        ((L.appTy R hf).map (tyEq 100 · (.FunctionType Ts U))).getD false &&
-        ((L.appTy R hg).map (tyEq 100 · (.FunctionType Ts U))).getD false &&
-        w.2.2.2.2.length == Ts.length && w.2.2.2.2.all (freeIntVar R L Γt ·.1)
-    | _, _, _, _ => false
+  | some f, some g => L.dw.contains (f, g, ys) &&
+    match L.ctx R f, L.ctx R g with
+    | some (.Variable a, .fn h1 n1), some (.Variable b, .fn h2 n2) =>
+      a == w.2.2.1.1 && b == w.2.2.2.1.1 &&
+      match S.apps h1, S.apps h2, L.appTy R h1, L.appTy R h2 with
+      | some (ks, k), some (ks', k'), some (.FunctionType _ U), some (.FunctionType _ U') =>
+        LK.eqBs ks' ks && LK.eqB k' k && n1 == ks.length && n2 == ks.length &&
+          eqLK S.eqSorts k && eqTyCheck D w.2.1.ret &&
+          resOk D L.μ L.τ L.τs (L.elemData R) R.fo U w.2.1.ret &&
+          resOk D L.μ L.τ L.τs (L.elemData R) R.fo U' w.2.1.ret && witArgsOk (L.ctx R) ks ys
+      | _, _, _, _ => false
+    | _, _ => false
   | _, _ => false
 
 /-- The witnesses of the reached calls that two function values differ are those of definitions
@@ -5356,9 +5363,7 @@ def witsAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       Qt.any (witDefinesAt L (L.wkeys R) Γt Qt (holdOf R r L) w.2.1.1 w.2.2.1.1 w.2.2.2.2.1
         (w.2.2.2.1.map Prod.fst))) &&
     (wits0Of r (dataOf r) Γt).all (fun w => Qt.any (witDefines L (L.wkeys R) Γt Qt (holdOf R r L) w.2.2.1)) &&
-    ((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).all (witFOk R L Γt) &&
-    decide ((((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).flatMap
-      fun w => w.2.2.2.2.map Prod.fst).Nodup)
+    ((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).all (witFOk R r L)
 
 /-- Whether the reached calls read the witnesses that two function values differ (`wit`): where
 each is that of a definition of the query that the check takes, at the link and at the link with
