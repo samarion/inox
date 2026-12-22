@@ -4848,6 +4848,46 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       · cases hv
     · cases hv
     · cases hv
+  | @tdSel Γ e e' i c f' fs ks k _ hc hf hk ihe =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := ihe.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨ps, hP, rfl, hnd⟩ := hC.tctor c fs hc
+    simp only [fevalA] at hv
+    split at hv
+    · next t ht =>
+      split at hv
+      · next vs =>
+        obtain ⟨hh, t', rt, Ne1, Ue1, e1⟩ := ihe Bf env env' hΓ hTy fuel hfn _ ht
+        cases hh with
+        | tupd hh =>
+        cases t' <;> simp only [VK] at rt
+        obtain ⟨rfl, hvks⟩ := rt
+        obtain ⟨hkv, v', hv', rv⟩ := nth_vks hh hvks hk hv
+        refine ⟨hkv, v', rv, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf' => ?_⟩
+        cases P with
+        | Program fns' cs' ss' is' eqs' _ =>
+        obtain ⟨s', tp0', eq0', hcs', _⟩ := hP
+        simp only [fevalA, e1 f (by omega), hcs', select_nth hnd hf hv']
+      · cases hv
+    · cases hv
+    · cases hv
+  | @tdMk _ c fs ks es es' tps' _ hc iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨ps, hP, -, -⟩ := hC.tctor c fs hc
+    obtain ⟨hks, t', rt, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next vs hvs =>
+      cases hv
+      obtain ⟨vs', rfl, hvks⟩ := vk_tuple_inv rt
+      refine ⟨.tupd hks, .ADTV c (erase_all (O.resolve_all (env_types env') tps')) vs',
+        ⟨rfl, hvks⟩, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
+      simp only [fevalA, eval_tuple_inv (e1 f (by omega))]
+      rw [construct_of hP]
+    all_goals cases hv
   | @tupAny Γ ks es es' _ hp iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1

@@ -801,6 +801,21 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
               exact .weaken (.tupSelK (ih _ _ _ _ h.2) hk) h.1
             · cases h
           · cases h
+      · split at h
+        · next c ks _ =>
+          split at h
+          · next fs k0 hc hk0 =>
+            simp only [Bool.and_eq_true, beq_iff_eq] at h
+            obtain ⟨⟨hf, hs⟩, ha⟩ := h
+            exact .weaken (.tdSel (ih _ _ _ _ ha) hc hf hk0) hs
+          · cases h
+        · cases h
+      · split at h
+        · next c ks =>
+          simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at h
+          obtain ⟨⟨rfl, fs, hc⟩, ha⟩ := h
+          exact .tdMk (ihs _ _ _ _ ha) hc
+        · cases h
       · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
         rcases h with h | h
         · exact .weaken (.tupAny (ihs _ _ _ _ h.2) (by simp [LK.plain])) h.1
