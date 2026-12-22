@@ -1148,7 +1148,7 @@ theorem memberCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Constr
           apply eval_set_of
           simp only [fevalA]
           rw [h0, hb]
-          simp only [set_elems, set_insert]
+          simp only [set_elems, set_insert, without_closures]
           rw [hO.set_contains]
           simp [set_with]
         rw [hS] at hv

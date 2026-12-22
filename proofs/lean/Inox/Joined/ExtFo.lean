@@ -415,11 +415,11 @@ theorem params_sh {PW : Program} (hTW : O.TypingWF PW) {σ : Id → Option Ty}
     have := Inox.TypeSubst.has_type_dsubst_closed hTW hE w [] v F (sh_pair tenv h.1)
     exact and_congr_left fun _ => by rw [show O.has_type PW (.Env tenv w) v F = _ from this]; rfl
 
-theorem valTys_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty} {xs : List Value},
+theorem valTys_values_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty} {xs : List Value},
     valTys cs ss Ts xs = true ↔ List.Forall₂ (fun v T => valTy cs ss T v = true) xs Ts
   | [], [] => by simp [valTys]
   | [], _ :: _ | _ :: _, [] => by simp [valTys]
-  | T :: Ts, x :: xs => by simp [valTys, valTys_iff (Ts := Ts)]
+  | T :: Ts, x :: xs => by simp [valTys, valTys_values_iff (Ts := Ts)]
 
 theorem forall₂_congr_mem {α β : Type} {R R' : α → β → Prop} : ∀ {l : List α} {l' : List β},
     (∀ a ∈ l, ∀ b ∈ l', R a b ↔ R' a b) → (List.Forall₂ R l l' ↔ List.Forall₂ R' l l')
@@ -458,14 +458,14 @@ theorem has_type_sh (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hTP : O
       constructor
       · rintro ⟨vs, rfl, h⟩
         simp only [Value.TupleV.sizeOf_spec] at hs
-        simp only [valTy, valTys_iff]
+        simp only [valTy, valTys_values_iff]
         exact (forall₂_congr_mem fun a ha T hm => ih T a E
           (by have := List.sizeOf_lt_of_mem ha; omega) (hT T hm)).1 h
       · intro h
         cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
         simp only [Value.TupleV.sizeOf_spec] at hs
         exact ⟨_, rfl, (forall₂_congr_mem fun a ha T hm => ih T a E
-          (by have := List.sizeOf_lt_of_mem ha; omega) (hT T hm)).2 (valTys_iff.1 h)⟩
+          (by have := List.sizeOf_lt_of_mem ha; omega) (hT T hm)).2 (valTys_values_iff.1 h)⟩
     case SetType U =>
       rw [Inox.Lowered.has_type_set hO hTW]
       simp only [Sh, shTy] at hT
@@ -560,7 +560,7 @@ theorem has_type_sh (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hTP : O
         cases hl1
         refine ⟨Fs, hFs, ?_⟩
         rw [params_sh hTP (Inox.TypeSubst.erc_bind_types Inox.TypeSubst.erc_nil tparams tps
-          fun U hU => sh_pair [] (hts U hU)) hF, ← heq, valTys_iff]
+          fun U hU => sh_pair [] (hts U hU)) hF, ← heq, valTys_values_iff]
         exact forall₂_congr_mem fun a ha T hm => ih T a [] (hsz a ha) (hsh T hm)
       constructor
       · rintro ⟨c, tps', vs, c0, fs, s0, tparams, inv, eq, rfl, hc, hl, rfl, hp, -⟩

@@ -87,7 +87,7 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
         ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
+    (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hS0 : S.tenv = []) (hNR : S.urefs = []) {lc : List Param → Expr → Option Id} {n : Nat}
     {B : Int} {Γ : Id → Option (Expr × LK)} {env' : Env} {kd : Id → Option Bool} :
@@ -173,7 +173,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) 
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
         ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
+    (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hS0 : S.tenv = []) (hNR : S.urefs = []) {lc : List Param → Expr → Option Id} {n : Nat}
     {B : Int} {Γ : Id → Option (Expr × LK)} {x' : Id} {vars0 : List Binding} {tys' : List TypeBinding}
@@ -301,7 +301,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
         ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
+    (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     {lc : List Param → Expr → Option Id} {n : Nat}
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])

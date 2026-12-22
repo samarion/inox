@@ -17,6 +17,7 @@ functions are in it.
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered
+open Inox.Encoded (IsPrim)
 
 theorem cks_mem {cs : List Constructor} {ss : List ADTSort} {G : Id → Bool} {Fn : LK → Ty → Bool}
     {D : Id → List Ty → Bool} : ∀ {ks : List LK} {Ts : List Ty}, cks cs ss G Fn D ks Ts = true →
@@ -173,17 +174,14 @@ theorem keyTy_prim {K : Ty} {v : Value} (h : keyTy K = true) (hv : TCV O P K v) 
     eq_prim v = true := by
   have h1 := tr_valTy (tcv_tr hv)
   cases K <;> simp only [keyTy, Bool.false_eq_true] at h <;> cases v <;>
-    simp_all [valTy, baseV, eq_prim]
+    first | rfl | simp only [valTy, baseV, Bool.false_eq_true] at h1
 
 theorem lookupK_eq_mget {xs : List MapEntry} {d a : Value} : lookupK (eqKey a) xs d = mget xs d a := by
-  have : clsE (eqKey a) xs = keyCls (canonD a) xs := by simp only [clsE, keyCls, eqKey_eq_iff]
+  have : clsE (eqKey a) xs = keyCls (canonD a) xs := by
+    simp only [clsE, keyCls]
+    congr 1; funext e; exact decide_eq_decide.mpr eqKey_eq_iff
   simp only [lookupK, mget, clsVal, this]
   cases (keyCls (canonD a) xs).head? <;> rfl
-
-theorem mkeys_eq (xs : List MapEntry) : map_keys xs = entryKeys xs := by
-  induction xs with
-  | nil => simp [map_keys, entryKeys]
-  | cons x xs ih => obtain ⟨k, v⟩ := x; simp [map_keys, entryKeys, ih]
 
 include hD in
 /-- Values of a kind and a type of `ck` that are lowered to equal values are of one class, where
@@ -226,13 +224,13 @@ theorem ck_csame (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (h
     intro k U x y a b hs hk tx ty h1 h2 hc
     unfold ck at hk
     split at hk
-    · obtain ⟨xs, rfl, tx⟩ := tcv_tuple tx
-      obtain ⟨ys, rfl, ty⟩ := tcv_tuple ty
+    · obtain ⟨xs, rfl, tl⟩ := tcv_tuple tx
+      obtain ⟨ys, rfl, tl'⟩ := tcv_tuple ty
       cases a <;> simp only [VK] at h1
       cases b <;> simp only [VK] at h2
       simp only [canonD, Value.TupleV.injEq] at hc
       simp only [Value.TupleV.sizeOf_spec] at hs
-      exact csame_tuple (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hk tx ty h1 h2 hc)
+      exact csame_tuple (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hk tl tl' h1 h2 hc)
     · next s s' tps =>
       simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hk
       rcases hk with ⟨rfl, hk⟩ | hk

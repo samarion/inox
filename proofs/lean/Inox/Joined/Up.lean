@@ -16,6 +16,9 @@ open Inox.Encoded (FunIn IsPrim)
 
 variable {fe : FunctionEquality} {cd : Value → Int}
 
+theorem prim_noClo {v : Value} (h : IsPrim v = true) : has_closure v = false := by
+  cases v <;> simp_all [IsPrim, has_closure]
+
 /-- `p` with `s` in place of the variable `y`. -/
 def substVar (y : Id) (s : Expr) : Expr → Expr
   | .Variable z => if z = y then s else .Variable z
@@ -867,7 +870,8 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
           exact ⟨hpx, a⟩
         have hup : upV L (L.targs R) (.SetV b xs) = .SetV b xs := by simp [upV]
         rw [hup]
-        refine ⟨?_, (by rw [hO.resolve]; exact any_set_prims fun x hx' => (hx x hx').1), ?_, by simp [has_closure]⟩
+        refine ⟨?_, (by rw [hO.resolve]; exact any_set_prims fun x hx' => (hx x hx').1), ?_, by
+          simpa only [has_closure, any_no_closure_iff] using fun x hx' => prim_noClo (hx x hx').1⟩
         · refine (Inox.Lowered.has_type_set hO hTW).2 ⟨b, xs, rfl, ?_, fun x hx' => (hx x hx').2, ?_⟩
           · rw [hb, resolve_setElemTy hO _ hA', hA0]
           · obtain ⟨fuel, hf⟩ := hd
@@ -916,8 +920,9 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
         rw [hup]
         refine ⟨?_, (by
           rw [hO.resolve]
-          exact any_map_prims (fun a b hab => ⟨(hx a b hab).1.1, (hx a b hab).2.1⟩) hdd.1), ?_,
-          by simp [has_closure]⟩
+          exact any_map_prims (fun a b hab => ⟨(hx a b hab).1.1, (hx a b hab).2.1⟩) hdd.1), ?_, by
+          simp only [has_closure, Bool.or_eq_false_iff, any_no_closure_map_iff]
+          exact ⟨fun a b hab => ⟨prim_noClo (hx a b hab).1.1, prim_noClo (hx a b hab).2.1⟩, prim_noClo hdd.1⟩⟩
         · refine (Inox.Lowered.has_type_map hO hTW).2 ⟨kt, vt, xs, d, rfl, ?_, ?_, hdd.2,
             fun a b hab => ⟨(hx a b hab).1.2, (hx a b hab).2.2⟩, ?_⟩
           · rw [hu, resolve_setElemTy hO _ hA, hA0]

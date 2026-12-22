@@ -238,7 +238,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
         feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
         ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
-    (hMerge : MapsOk G O P S)
+    (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     {lc : List Param → Expr → Option Id} {n : Nat} {M : List (Id × List Ty × Id)}
     {tys : List (Id × LK × Ty)} {μ : List (Ty × Id)} {qd : Id → Bool} {γ : List (Id × Id)}

@@ -1303,7 +1303,7 @@ def primK : Ty → LK
 
 theorem primK_eq {τ : List (Id × Id)} {ds : Id → Bool} {fg cg : List (Ty × Id)} {T : Ty}
     (h : keptTy T = true) : primK T = paramKind τ ds fg cg T := by
-  cases T <;> simp_all [keptTy, primK, paramKind, valK]
+  cases T <;> simp_all [keptTy, primK, paramKind, argK, valK]
   case BVType s w => cases s <;> simp_all
 
 /-- The parameter types and the result type of a type of function values. -/

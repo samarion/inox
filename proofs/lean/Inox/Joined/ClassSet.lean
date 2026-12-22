@@ -17,7 +17,7 @@ open Inox.Equivalent (EV EVs)
 variable {O : Oracle} {P : Program} {T : Ty}
 
 /-- The elements `xs`, with one of the occurrences of each that equality compares as values. -/
-def dedupPrims : List Value → List Value
+noncomputable def dedupPrims : List Value → List Value
   | [] => []
   | x :: xs => if eq_prim x && mem_value x xs then dedupPrims xs else x :: dedupPrims xs
 
@@ -91,11 +91,23 @@ theorem tr_set_head (hT : CmpTy (pCs P) (pSs P) T) {a b : Value} {xs : List Valu
     · exact ⟨y, mem_dedupPrims.mpr (by simp [hm]), .inl (by simp [mem_zip_self hm])⟩
 
 theorem evs_refl : ∀ xs : List Value, EVs xs xs
-  | [] => by simp [EVs, equiv_values]
+  | [] => by simp [EVs]
   | x :: xs => by
     have h := evs_refl xs
     simp only [EVs, equiv_values, Bool.and_eq_true] at h ⊢
     exact ⟨Inox.Equivalent.eqv_refl x, h⟩
+
+/-- Equivalent values that equality compares as values are the same. -/
+theorem inv_prim : ∀ {a b : Value}, Inox.Equivalent.Inv a b →
+    eq_prim a = eq_prim b ∧ (eq_prim a = true → a = b)
+  | .ClosureV _ _ (.Env _ _), b, h | .PropV _ (.Env _ _), b, h => by
+    revert h; cases b <;> simp [Inox.Equivalent.Inv, eq_prim]
+  | .SetV _ _, b, h | .BagV _ _, b, h | .MapV _ _ _ _, b, h | .ADTV _ _ _, b, h | .TupleV _, b, h => by
+    revert h; cases b <;> simp [Inox.Equivalent.Inv, eq_prim]
+  | .IntV _, b, h | .BoolV _, b, h | .UnitV, b, h | .CharV _, b, h | .RealV _ _, b, h
+  | .StringV _, b, h | .BVV _ _ _, b, h | .FPV _ _ _, b, h | .RoundingModeV _, b, h
+  | .GenericV _ _, b, h => by
+    simp only [Inox.Equivalent.Inv] at h; subst h; simp
 
 theorem cstep_set_head (hT : CmpTy (pCs P) (pSs P) T) {a b : Value} {xs : List Value}
     (hx : ∀ x ∈ xs, TR O P T x x) (h : CStep O P T a b) :
@@ -105,15 +117,13 @@ theorem cstep_set_head (hT : CmpTy (pCs P) (pSs P) T) {a b : Value} {xs : List V
   rcases h with ⟨h1, h2⟩ | h
   · exact .inl ⟨tr_set_head hT hx ha hb h1, tr_set_head hT hx hb ha h2⟩
   · refine .inr (Inox.Equivalent.ev_set ?_)
-    have hp : eq_prim a = eq_prim b ∧ (eq_prim a = true → a = b) := by
-      have := h
-      rw [EV, Inox.Equivalent.eqv_iff] at this
-      cases a <;> cases b <;> simp_all [Inox.Equivalent.Inv, eq_prim]
+    have hp : eq_prim a = eq_prim b ∧ (eq_prim a = true → a = b) :=
+      inv_prim ((Inox.Equivalent.eqv_iff a b).mp h)
     rw [dedupPrims, dedupPrims, ← hp.1]
     cases he : eq_prim a with
     | true => cases hp.2 he; split <;> exact evs_refl _
     | false =>
-      simp only [Bool.false_and, Bool.false_eq_true, if_false]
+      simp only [Bool.false_and, Bool.false_eq_true, ite_false]
       have h0 := evs_refl (dedupPrims xs)
       simp only [EVs, equiv_values, Bool.and_eq_true] at h0 ⊢
       exact ⟨h, h0⟩
@@ -130,7 +140,7 @@ theorem csame_set_pairs (hT : CmpTy (pCs P) (pSs P) T) : ∀ (ps : List (Value �
     have hr : ∀ p ∈ ps, CSame O P T p.1 p.2 := fun p hm => hp p (by simp [hm])
     have h1 : ∀ x ∈ ps.map (·.1) ++ acc, TR O P T x x := fun x hm => by
       rcases List.mem_append.mp hm with hm | hm
-      · obtain ⟨p, hm, rfl⟩ := List.mem_map.mp hm; exact (csame_self (hr p hm)).1
+      · obtain ⟨p, hq, rfl⟩ := List.mem_map.mp hm; exact (csame_self (hr p hq)).1
       · exact ha x hm
     have hb : ∀ x ∈ b :: acc, TR O P T x x := fun x hm => by
       rcases List.mem_cons.mp hm with rfl | hm
@@ -140,7 +150,7 @@ theorem csame_set_pairs (hT : CmpTy (pCs P) (pSs P) T) : ∀ (ps : List (Value �
       rcases List.mem_cons.mp hm with rfl | hm
       · exact (csame_self hab).2
       rcases List.mem_append.mp hm with hm | hm
-      · obtain ⟨p, hm, rfl⟩ := List.mem_map.mp hm; exact (csame_self (hr p hm)).2
+      · obtain ⟨p, hq, rfl⟩ := List.mem_map.mp hm; exact (csame_self (hr p hq)).2
       · exact ha x hm
     have ih := csame_set_pairs hT ps (b :: acc) hr hb
     refine .trans (gen_map (fun x => Value.SetV T (dedupPrims (x :: (ps.map (·.1) ++ acc))))
@@ -279,9 +289,9 @@ theorem trl_length : ∀ {Ts : List Ty} {as bs : List Value}, TRL O P Ts as bs �
 
 theorem ev_zipWith : ∀ (ks : List Value) {as bs : List Value}, EVs as bs →
     Inox.Equivalent.EM (List.zipWith .MapEntry ks as) (List.zipWith .MapEntry ks bs)
-  | [], _, _, _ => by simp [Inox.Equivalent.EM, equiv_map]
-  | _ :: _, [], [], _ => by simp [Inox.Equivalent.EM, equiv_map]
-  | _ :: _, [], _ :: _, h | _ :: _, _ :: _, [], h => by simp [EVs, equiv_values] at h
+  | [], _, _, _ => by simp [Inox.Equivalent.EM]
+  | _ :: _, [], [], _ => by simp [Inox.Equivalent.EM]
+  | _ :: _, [], _ :: _, h | _ :: _, _ :: _, [], h => by simp [EVs] at h
   | k :: ks, a :: as, b :: bs, h => by
     simp only [EVs, equiv_values, Bool.and_eq_true] at h
     have ih := ev_zipWith ks (as := as) (bs := bs) h.2
@@ -304,9 +314,9 @@ theorem clsE_reps {ks : List Value} (f : Value → Value)
         simp only [clsE, List.filter_eq_nil_iff, List.mem_map, decide_eq_true_eq]
         rintro _ ⟨k', hk', rfl⟩ he
         exact h1 k' hk' (hk.trans he.symm)
-      simp only [ite_eq_left hk, hn]
+      simp only [hk, hn, ite_true]
       exact ⟨by simp, fun d => .inr ⟨k, .head _, hk, rfl⟩⟩
-    · simp only [ite_eq_right hk]
+    · simp only [hk, ite_false]
       refine ⟨i1, fun d => (i2 d).imp (fun h => ⟨h.1, List.forall_mem_cons.mpr ⟨hk, h.2⟩⟩) ?_⟩
       rintro ⟨k', hk', h⟩
       exact ⟨k', .tail _ hk', h⟩
@@ -378,7 +388,7 @@ theorem csame_map (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : C
   | cons =>
     cases h2 with
     | cons =>
-      simp only [equiv_values, Bool.and_eq_true] at h
+      simp only [EVs, equiv_values, Bool.and_eq_true] at h
       exact Inox.Equivalent.ev_map (ev_zipWith ks h.2) h.1
 
 /-- Distinct keys that equality compares as values are of distinct classes. -/

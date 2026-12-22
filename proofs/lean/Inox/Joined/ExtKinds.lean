@@ -193,7 +193,13 @@ theorem xk_ext_both : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : I
       rw [hO.value_eq, hO.value_eq Q m (.IntV _) (.IntV _)]
       have hs : O.ext_equal P w v = O.ext_equal P v w := by
         rw [Bool.eq_iff_iff, h, h']; exact eq_comm
-      refine ⟨?_, ?_, hs⟩ <;> cases he : O.ext_equal P v w <;> simp_all [eq_comm]
+      refine ⟨?_, ?_, hs⟩
+      · simp only [Result.Ok.injEq, Value.IntV.injEq]
+        rw [Bool.eq_iff_iff, decide_eq_true_eq]
+        exact h.symm
+      · simp only [Result.Ok.injEq, Value.IntV.injEq]
+        rw [Bool.eq_iff_iff, decide_eq_true_eq]
+        exact eq_comm.trans h.symm
     · next ks Ts =>
       obtain ⟨vs, rfl, tv'⟩ := tcv_tuple tv
       obtain ⟨ws, rfl, tw'⟩ := tcv_tuple tw
@@ -302,7 +308,8 @@ theorem xk_ext_elem {A : Option Ty} {k : LK} {T : Ty} {v w v' w' : Value} {m : I
   rcases hx with hx | ⟨hk, hT⟩
   · exact xk_ext_both hO hEC hD hInj hQe hEq hFn _ k T v w v' w' m (Nat.lt_succ_self _) hx tv tw hv
       hw rv rw'
-  · exact fo_ext_both hO hEC hEq (clK_eqLK hk) hT tv tw hv hw rv rw'
+  · exact fo_ext_both hO hEC hEq (clK_eqLK hk)
+      (by simpa only [FoTy, foTy] using hT) tv tw hv hw rv rw'
 
 end
 
