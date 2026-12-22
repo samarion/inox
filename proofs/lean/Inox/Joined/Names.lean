@@ -1339,6 +1339,11 @@ def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
     | _, _ => false
   | _, _, _ => false
 
+/-- The erasure of `T` is a type of first-order values, which the semantics compares up to the
+order of sets and maps. -/
+def InputRead.fo (R : InputRead) (T : Ty) : Bool :=
+  foTy R.sorts (foSorts R.ctors R.sorts) (erase T)
+
 mutual
 /-- A type of values without function values that an argument of a function value may be, whose
 kind (`valK`) carries the typing of its values: scalars, a type parameter that `τ` wraps, a sort
@@ -1806,11 +1811,6 @@ unsigned bit-vectors of the same width. -/
 def sbvEq : Ty → Ty → Bool
   | .BVType true w, .BVType b w' => !b && w' == w
   | _, _ => false
-
-/-- The erasure of `T` is a type of first-order values, which the semantics compares up to the
-order of sets and maps. -/
-def InputRead.fo (R : InputRead) (T : Ty) : Bool :=
-  foTy R.sorts (foSorts R.ctors R.sorts) (erase T)
 
 mutual
 /-- The values of the type `U` are lowered by `lowerR` to those of the type `T'` of Logos: they

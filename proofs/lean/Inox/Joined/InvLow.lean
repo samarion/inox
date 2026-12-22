@@ -111,7 +111,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hCd : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
     (hLD : ∀ s E v w', (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
       O.has_type R.program E v (.ADTType s []) = true → LowOf cd (L.sig R).ctors v w' →
-      CT.plain = true ∨ DF CT (.data s) v w')
+      VK (L.sig R).cmap C (.data s) v w' CT)
     (hDK : ∀ s E v, (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
       O.has_type R.program E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data s) v) :
     InvLow cd O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors
@@ -149,7 +149,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
           obtain ⟨hvr, hvB⟩ := lower_vhL (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hM hRC
             hCd (sizeOf w + 1) w (Nat.lt_succ_self _) (sizeOf (env_types E) + sizeOf T + 1) T B E
             (Nat.lt_succ_self _) hw (by rw [hres]; exact hsig) w' hw'
-          have hEnv : EnvOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).ctors C
+          have hEnv : EnvOk G O (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R).cmap C
               (L.sig R).kinds Cd 0 (invGamma (invKind R L s)) (.Env [] [.Binding invVar w])
               (.Env [] [.Binding invVar (w')]) CT := by
             intro z y' k hz
@@ -164,8 +164,8 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
                 split
                 · next hd =>
                   simp only [Bool.and_eq_true, List.isEmpty_iff] at hd
-                  exact vk_of_vr_df rfl hvr (hLD s E2 w w' hd.1 hd.2 hw2 hw')
-                · exact hvr
+                  exact hLD s E2 w w' hd.1 hd.2 hw2 hw'
+                · exact vk_any_of_vr hvr
               · unfold invKind
                 split
                 · next hd =>

@@ -20,20 +20,6 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 
-/-- Kinds that `vkSame` accepts relate values alike. -/
-theorem vk_of_vkSame {K : CMap} {C : Codes} {a b : LK} (h : vkSame a b = true)
-    {v v' : Value} (hv : VK K C b v v') : VK K C a v v' := by
-  unfold vkSame at h
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  · rw [Inox.Lowered.lkEqB_eq h]; exact hv
-  · simp only [Bool.and_eq_true] at h
-    obtain ⟨ha, hb⟩ := h
-    have hr : VK K C b v v' = VR K C v v' := by
-      cases b <;> first | rfl | simp at hb
-    have hr' : VK K C a v v' = VR K C v v' := by
-      cases a <;> first | rfl | simp at ha
-    rw [hr']; rw [hr] at hv; exact hv
-
 theorem bind_types_zip_nil : ∀ {tparams : List Id} {tps : List Ty} (tenv : List TypeBinding),
     tparams.zip tps = [] → bind_types tparams tps tenv = []
   | [], _, _, _ => by simp [bind_types]
@@ -398,20 +384,9 @@ theorem pathLowers_spec {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)} 
 theorem vk_of_symKind {K : CMap} {C : Codes} {a b : LK} (h : symKind a b = true)
     {v v' : Value} (hv : VK K C b v v') : ∃ a', a.like a' = true ∧ VK K C a' v v' := by
   unfold symKind at h
-  simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with ((h | ⟨ha, hb⟩) | ⟨ha, hb⟩) | h
-  · exact ⟨a, Inox.Lowered.like_refl a, vk_of_vkSame h hv⟩
-  · refine ⟨a, Inox.Lowered.like_refl a, ?_⟩
-    have hr : VK K C b v v' = VR K C v v' := by
-      cases b <;> first | rfl | simp [Inox.Lowered.LK.primLike] at hb
-    have hr' : VK K C a v v' = VR K C v v' := by
-      cases a <;> first | rfl | simp [Inox.Lowered.LK.primLike] at ha
-    rw [hr']; rw [hr] at hv; exact hv
-  · split at ha
-    · split at hb
-      · exact ⟨_, Inox.Lowered.like_refl _, (vk_code.mp hv).1⟩
-      · cases hb
-    · cases ha
+  rw [Bool.or_eq_true] at h
+  rcases h with h | h
+  · exact ⟨a, Inox.Lowered.like_refl a, vk_sub h hv⟩
   · exact ⟨b, h, hv⟩
 
 /-- What `pathTypedIn` says: `e` is the lowering of a path of the variables, of the type of the typing

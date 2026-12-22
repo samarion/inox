@@ -69,7 +69,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     (hlow : Lowers S (wctxK dk Γ cg ω qs) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
-    (hw : ∀ p ∈ wits O Ps cg ω env (.Forall qs b), WitL S.ctors C env' p cg ω CT dk)
+    (hw : ∀ p ∈ wits O Ps cg ω env (.Forall qs b), WitL S.cmap C env' p cg ω CT dk)
     (hK : FnKeys CT cg ω qs dk) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
   obtain ⟨hp, Nw, -, hi⟩ := witness_spec hO (forall_false hO he)
@@ -201,7 +201,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
     (hTy : TyOk O Θ env) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     (hlow : Lowers (S.at Θ) (wctx Γ cg ω qs) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok false)
-    (hw : ∀ p ∈ named cg ω qs (witness O Ps env qs b), WitL S.ctors C env' p cg ω CT) :
+    (hw : ∀ p ∈ named cg ω qs (witness O Ps env qs b), WitL S.cmap C env' p cg ω CT) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
   obtain ⟨hp, Nw, -, hi⟩ := witness_spec hO (forall_false hO he)
   obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hi
@@ -269,7 +269,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
     (hlow : Lowers (S.at (tparams.zip tps))
       (wctx (inlineCtx Γ ps es) cg ω (instParams (tparams.zip tps) qs)) b b' .prim)
     (he : ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok false)
-    (hW : ∀ p ∈ witsC O Ps cg ω env (.FunctionInvocation f tps es), WitL S.ctors C env' p cg ω CT) :
+    (hW : ∀ p ∈ witsC O Ps cg ω env (.FunctionInvocation f tps es), WitL S.cmap C env' p cg ω CT) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' b' = .Ok (.BoolV false) := by
   obtain ⟨tparams', hFS, htp⟩ := hInl f ps _ hf
   have htp' : tparams = tparams' := htp tparams ht
@@ -374,7 +374,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       O.has_type Ps (.Env [] vars) v (.ADTType s tps) = true → Has S.kinds Cd (.data s) v)
     {Γ : Id → Option (Expr × LK)} {env : Env} {X : List Expr}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
-    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.ctors C env' p cg ω CT (forallDK dk e))
+    (hW : ∀ e ∈ X, ∀ p ∈ witsC O Ps cg ω env e, WitL S.cmap C env' p cg ω CT (forallDK dk e))
     (hKW : ∀ e ∈ X, KeysIn CT (witKeysP Ps cg ω e)) :
     FalseSound S Γ (fun qs Γ => wctxK dk Γ cg ω qs) O Ps env G P env' X :=
   ⟨fun _ _ _ hx hlow _ he => fails_lowered hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hS0 hCg hDK hty hE hlow he

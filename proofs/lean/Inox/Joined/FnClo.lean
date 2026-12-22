@@ -59,10 +59,8 @@ theorem vk_mkClo {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : I
     obtain ⟨rfl, ⟨rfl, -, rfl, -⟩, -⟩ := he
     exact ⟨_, qs, hv, rfl, hnd, hl.symm.trans hn⟩
   | tuple ks => cases x <;> simp [VK, mkClo] at hk
-  | set e => cases x <;> simp [VK, mkClo] at hk
-  | map k w => cases x <;> simp [VK, mkClo] at hk
-  | mset e => cases x <;> simp [VK, mkClo] at hk
-  | mmap k w => cases x <;> simp [VK, mkClo] at hk
+  | mset A e => cases x <;> simp [VK, mkClo] at hk
+  | mmap A B k w => cases x <;> simp [VK, mkClo] at hk
   | wrap c => simp [VK, mkClo] at hk
   | char => simp [VK, mkClo] at hk
   | unit => simp [VK, mkClo] at hk
@@ -70,7 +68,18 @@ theorem vk_mkClo {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : I
   | fp e s => simp [VK, mkClo] at hk
   | rm => simp [VK, mkClo] at hk
   | tupd _ _ => cases x <;> simp [VK, mkClo] at hk
-  | _ => exact absurd hk not_vr_closure
+  | any =>
+    cases vk_any.mp hk with
+    | prim hp => simp [Inox.Encoded.IsPrim] at hp
+    | @kind k _ _ hc h =>
+      cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
+      · cases vk_data.mp h
+      · cases x <;> simp [VKF, mkClo] at h
+      · cases x <;> simp [VKF, mkClo] at h
+  | data s => cases vk_data.mp hk
+  | code g => obtain ⟨_, _, _, _, _, -, h, -⟩ := vk_code_clo hk; simp [mkClo] at h
+  | prim => obtain ⟨hp, rfl⟩ := hk; simp [mkClo, Inox.Encoded.IsPrim] at hp
+  | _ => simp [VK, mkClo] at hk
 
 theorem vk_sameArg {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x v v' : Value}
     (hk : VK K C k x v) (hs : SameArg v v') : VK K C k x v' := by

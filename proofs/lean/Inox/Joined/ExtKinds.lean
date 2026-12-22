@@ -18,43 +18,16 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered
 
-theorem dfs_noClo {CT : DCodes} : ∀ {ks : List LK} {vs vs' : List Value},
-    any_has_closure vs = false → ks.length = vs.length → vs.length = vs'.length → DFs CT ks vs vs'
-  | [], [], [], _, _, _ => .nil
-  | k :: ks, v :: vs, v' :: vs', h, h1, h2 => by
-    simp only [any_has_closure, Bool.or_eq_false_iff] at h
-    exact .cons (.noClo h.1) (dfs_noClo h.2 (by simpa using h1) (by simpa using h2))
-  | [], _ :: _, _, _, h, _ | _ :: _, [], _, _, h, _ => by simp at h
-  | [], [], _ :: _, _, _, h | _ :: _, _ :: _, [], _, _, h => by simp at h
-
-theorem vrs_length {K : CMap} {C : Codes} : ∀ {vs vs' : List Value}, VRs K C vs vs' →
-    vs.length = vs'.length
-  | _, _, .nil => rfl
-  | _, _, .cons _ h => by simp [vrs_length h]
-
-theorem vks_of_dfs {K : CMap} {C : Codes} {CT : DCodes} :
-    ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.plain = true → VRs K C vs vs' →
-      DFs CT ks vs vs' → VKs K C ks vs vs' CT
-  | [], _, _, _, .nil, _ => by simp [VKs]
-  | k :: ks, _, _, hp, .cons h hs, .cons hd hds => by
-    simp only [List.all_cons, Bool.and_eq_true] at hp
-    simp only [VKs]
-    exact ⟨vk_of_vr_df hp.1 h (.inr hd), vks_of_dfs hp.2 hs hds⟩
-
-theorem has_tuple_length {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} :
-    ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → ks.length = vs.length
-  | [], [], _ => rfl
-  | _ :: _, _ :: _, .tupleCons _ h => by simp [has_tuple_length h]
-
 section
 variable {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {P Q : Program} {E : Id → Bool}
-  {Fn : Id → Ty → Bool} {D : Id → List Ty → Bool} {T : Id → Option (Id × List Ty × List LK)}
+  {Fn : Id → Ty → Bool} {D : Id → List Ty → Bool} 
   {Cd : Id → Value → Prop} {K : CMap} {C : Codes} {CT : DCodes}
-  (hD : ∀ s tps, D s tps = true → xSort P E Fn D T s tps = true)
-  (hfk : ∀ c, CT.fk c = (T c).map (·.2.2)) (hp : CT.plain = false)
+  (hD : ∀ s tps, D s tps = true → xSort P E Fn D K.kinds s tps = true)
   (hInj : ∀ c d c', K c = some c' → K d = some c' → c = d)
   (hQe : ∀ c, sort_equality Q c = none)
-  (hEq : ∀ k, eqLK E k = true → EqK O P Q T Cd K C CT k)
+  (hEq : ∀ k, eqLK E k = true → ∀ {m : Int} {a a' b b' : Value} {r : Bool},
+    VH K.kinds Cd K C k a a' CT → VH K.kinds Cd K C k b b' CT → O.value_eq P m a b = .Ok r →
+      O.value_eq Q m a' b' = .Ok r)
   (hFn : ∀ g U v w v' w', Fn g U = true → TCV O P U v → TCV O P U w →
     VK K C (.code g) v v' CT → VK K C (.code g) w w' CT →
     ∃ i j : Int, v' = .IntV i ∧ w' = .IntV j ∧ (O.ext_equal P v w = true ↔ i = j))
@@ -69,13 +42,13 @@ theorem ext_value_eq {U : Ty} {v w : Value} {m : Int} (hT : FoTy P U) (hv : TCV 
   have := ext_canonD hO hEC (max (sizeOf v) (sizeOf w) + 1) U v w (by omega) (by omega) hT h1 h2
   cases h : O.ext_equal P v w <;> simp_all
 
-include hD hfk hp hInj hQe hEq hFn
+include hD hInj hQe hEq hFn
 
 /-- Two values of kinds and types of `xk` are extensionally equal exactly when the values that they
 are lowered to are equal in the query. -/
 theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), sizeOf v < n →
-    xk (pCs P) (pSs P) E Fn D k U = true → TCV O P U v → TCV O P U w → Has T Cd k v →
-    Has T Cd k w → VK K C k v v' CT → VK K C k w w' CT →
+    xk (pCs P) (pSs P) E Fn D k U = true → TCV O P U v → TCV O P U w → Has K.kinds Cd k v →
+    Has K.kinds Cd k w → VK K C k v v' CT → VK K C k w w' CT →
     O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) := by
   intro n
   induction n with
@@ -83,8 +56,8 @@ theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), 
   | succ n ih =>
     have hl : ∀ (m : Int) (ks : List LK) (Us : List Ty) (vs ws vs' ws' : List Value),
         (∀ v ∈ vs, sizeOf v < n) → xks (pCs P) (pSs P) E Fn D ks Us = true →
-        TCVL O P Us vs → TCVL O P Us ws → Has T Cd (.tuple ks) (.TupleV vs) →
-        Has T Cd (.tuple ks) (.TupleV ws) → VKs K C ks vs vs' CT → VKs K C ks ws ws' CT →
+        TCVL O P Us vs → TCVL O P Us ws → Has K.kinds Cd (.tuple ks) (.TupleV vs) →
+        Has K.kinds Cd (.tuple ks) (.TupleV ws) → VKs K C ks vs vs' CT → VKs K C ks ws ws' CT →
         O.values_eq Q m vs' ws' = .Ok (all_ext_equal O P vs ws) := by
       intro m ks
       induction ks with
@@ -113,11 +86,11 @@ theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), 
     intro k U v w v' w' m hs hx tv tw hv hw rv rw'
     -- values of first-order types
     have hfo : ∀ {k U}, (eqLK E k && foTy (pSs P) (foSorts (pCs P) (pSs P)) U) = true →
-        TCV O P U v → TCV O P U w → Has T Cd k v → Has T Cd k w → VK K C k v v' CT →
+        TCV O P U v → TCV O P U w → Has K.kinds Cd k v → Has K.kinds Cd k w → VK K C k v v' CT →
         VK K C k w w' CT → O.value_eq Q m v' w' = .Ok (O.ext_equal P v w) := by
       intro k U hx tv tw hv hw rv rw'
       simp only [Bool.and_eq_true] at hx
-      exact hEq k hx.1 hv hw rv rw' (ext_value_eq hO hEC hx.2 tv tw)
+      exact hEq k hx.1 ⟨hv, rv⟩ ⟨hw, rw'⟩ (ext_value_eq hO hEC hx.2 tv tw)
     unfold xk at hx
     split at hx
     · obtain ⟨i, j, rfl, rfl, h⟩ := hFn _ _ _ _ _ _ hx tv tw rv rw'
@@ -137,19 +110,20 @@ theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), 
       simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hx
       rcases hx with ⟨rfl, hx⟩ | hx
       · -- the constructions of a datatype
-        have hf : ∀ {x x' : Value}, TCV O P (.ADTType s tps) x → Has T Cd (.data s) x →
+        have hf : ∀ {x x' : Value}, TCV O P (.ADTType s tps) x → Has K.kinds Cd (.data s) x →
             VK K C (.data s) x x' CT → ∃ c c' tps' xs xs' ks Fs, x = .ADTV c tps xs ∧
               x' = .ADTV c' tps' xs' ∧ K c = some c' ∧ sort_equality P c = none ∧
-              T c = some (s, tps, ks) ∧ ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
+              K.kinds c = some (s, tps, ks) ∧ ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
               xks (pCs P) (pSs P) E Fn D ks (erase_all Fs) = true ∧ TCVL O P (erase_all Fs) xs ∧
-              Has T Cd (.tuple ks) (.TupleV xs) ∧ VKs K C ks xs xs' CT := by
+              Has K.kinds Cd (.tuple ks) (.TupleV xs) ∧ VKs K C ks xs xs' CT := by
           intro x x' tx hx' rx
           obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tx
           cases hx' with
           | data hc hh =>
           rename_i ks
-          obtain ⟨rx, hdf⟩ := vk_data.mp rx
-          have hdf := hdf.resolve_left (by simp [hp])
+          obtain ⟨c', tps', _, _, xs', rfl, hK, hc', hvs⟩ := vk_adt_iff.mp rx
+          rw [hc] at hc'
+          cases hc'
           have hsc := hD _ _ hx
           simp only [xSort, List.all_eq_true] at hsc
           obtain ⟨c0, fs, hlk⟩ : ∃ c0 fs, lookup_ctor (pCs P) c = .Ok (.Constructor c0 s fs) := by
@@ -165,22 +139,8 @@ theorem xk_ext : ∀ (n : Nat) (k : LK) (U : Ty) (v w v' w' : Value) (m : Int), 
           have hsc := hsc _ hm
           simp only [bne_self_eq_false, Bool.false_or, hc, hF, Bool.and_eq_true,
             Option.isNone_iff_eq_none] at hsc
-          obtain ⟨hq, hpl, hxs⟩ := hsc
-          cases rx with
-          | prim h => simp [Inox.Encoded.IsPrim] at h
-          | @adt _ c' _ tps' _ xs' hK hvs =>
-          have hds : DFs CT ks xs xs' := by
-            cases hdf with
-            | data hc' h =>
-              rw [hfk, hc] at hc'
-              cases hc'
-              exact h
-            | dataNo h => exact (h c tps xs _ _ _ rfl rfl).elim
-            | other _ _ h => exact absurd rfl (h s)
-            | noClo h =>
-              simp only [has_closure] at h
-              exact dfs_noClo h (has_tuple_length hh) (vrs_length hvs)
-          exact ⟨_, _, _, _, _, _, _, rfl, rfl, hK, hq, hc, hF, hxs, tx, hh, vks_of_dfs hpl hvs hds⟩
+          obtain ⟨hq, hxs⟩ := hsc
+          exact ⟨_, _, _, _, _, _, _, rfl, rfl, hK, hq, hc, hF, hxs, tx, hh, hvs⟩
         obtain ⟨c, c', tps1, vs, vs', ks, Fs, rfl, rfl, hK, hq, hc, hF, hxs, tv, hv, rv⟩ := hf tv hv rv
         obtain ⟨d, d', tps2, ws, ws', ks2, Fs2, rfl, rfl, hK2, hq2, hc2, hF2, hxs2, tw, hw, rw'⟩ :=
           hf tw hw rw'

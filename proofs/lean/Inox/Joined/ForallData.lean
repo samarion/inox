@@ -24,7 +24,7 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
 /-- The values `us` of the parameters of a quantifier of the input and those, `us'`, of the
 parameters of the quantifier of the query, of the kinds `ks`: each is of its kind and related to
 the other. -/
-def DataVs (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
+def DataVs (K : CMap) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
     (C : Codes) (CT : DCodes) : List LK → List Value → List Value → Prop
   | [], [], [] => True
   | k :: ks, u :: us, u' :: us' => Has T Cd k u ∧ VK K C k u u' CT ∧ DataVs K T Cd C CT ks us us'
@@ -133,7 +133,7 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     refine ⟨up w, ?_⟩
     rw [hU.prim w hp]
     obtain ⟨-, het'⟩ := has_type_param hO (Q := Ps) (tyOk_nil O E) (.inl rfl) (.inl rfl) w
-    exact ⟨by rw [het']; exact h, hk', vk_prim rfl hp⟩
+    exact ⟨by rw [het']; exact h, hk', ⟨by cases w <;> simp_all [Has], rfl⟩⟩
   · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
       (.inr rfl) w
     refine ⟨hwt, fun h => ?_⟩
@@ -142,11 +142,11 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     refine ⟨up w, ?_⟩
     rw [hU.prim w hp]
     obtain ⟨-, het'⟩ := has_type_param hO (Q := Ps) (tyOk_nil O E) (.inl rfl) (.inr rfl) w
-    exact ⟨by rw [het']; exact h, hk', vk_prim rfl hp⟩
+    exact ⟨by rw [het']; exact h, hk', ⟨by cases w <;> simp_all [Has], rfl⟩⟩
   · refine ⟨hWF s Ts s' hm E' w, fun h => ?_⟩
-    obtain ⟨h1, h2, h3, h4⟩ := hU.data w s Ts s' E E' hm hE h
+    obtain ⟨h1, h3, h4⟩ := hU.data w s Ts s' E E' hm hE h
     exact ⟨up w, h1, by simpa [fieldKindOfTy] using h3,
-      vk_of_vr_df rfl h2 (by simpa [fieldKindOfTy] using h4)⟩
+      by simpa [fieldKindOfTy] using h4⟩
   · refine ⟨hWW a c s' hwr E' w, fun h => ?_⟩
     obtain ⟨i, rfl⟩ := hU.wrap w a c s' E' hwr h
     have hl : lookup_type (env_types E) a = none := by rw [hE]; rfl
@@ -166,7 +166,7 @@ theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
       (∀ vs', O.WF (.params_have_types P E' vs' qs')) ∧
       ∀ vs', O.params_have_types P E' vs' qs' = true →
         ∃ us, O.params_have_types Ps E us qs = true ∧
-          DataVs S.ctors S.kinds Cd C CT ks us vs'
+          DataVs S.cmap S.kinds Cd C CT ks us vs'
   | [], [], [], _, E, E', hE => by
     have hw : ∀ vs', O.WF (.params_have_types P E' vs' []) := fun vs' => by
       cases vs' <;> wf_leaf

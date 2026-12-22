@@ -89,22 +89,14 @@ def opTyped (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : I
   | some T => ebeq T (erase U)
   | none => false
 
-/-- The type of the elements of the kind `e`, where `W` gives the type parameters of the wrappers
-and `Dt` the types of the datatypes. -/
-def ekTyOf (W Dt : Id → Option Ty) : EK → Option Ty
-  | .prim p => some p.ty
-  | .wrap c => W c
-  | .data s => Dt s
-  | .set e => (ekTyOf W Dt e).map .SetType
-
 mutual
 /-- The type of the values of the kind `k` in which extensional equality compares function values:
 `kindVTyOf`, and the types of sets, of maps and of the wrappers of type parameters. -/
 def xTyOf (Fn W Dt : Id → Option Ty) : LK → Option Ty
   | .tuple ks => (xTysOf Fn W Dt ks).map .TupleType
   | .wrap c => W c
-  | .set e | .mset e => (ekTyOf W Dt e).map .SetType
-  | .map k w | .mmap k w => (ekTyOf W Dt k).bind fun K => (ekTyOf W Dt w).map (.MapType K ·)
+  | .mset _ e => (xTyOf Fn W Dt e).map .SetType
+  | .mmap _ _ k w => (xTyOf Fn W Dt k).bind fun K => (xTyOf Fn W Dt w).map (.MapType K ·)
   | k => kindVTyOf Fn Dt k
 /-- `xTyOf` of each kind. -/
 def xTysOf (Fn W Dt : Id → Option Ty) : List LK → Option (List Ty)

@@ -374,7 +374,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   (hTk : TypGuardsOk G O Pq Ps S C Cd CT B env' τok)
   -- the lowering of Boolean expressions is sound
   (hLow : ∀ Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
-    EnvOk G O Pq S.ctors C S.kinds Cd B Γ env env' CT →
+    EnvOk G O Pq S.cmap C S.kinds Cd B Γ env env' CT →
     lowersCheck S 1000 Γ e e' .prim = true → ftruth noGraph O Ps fuel env e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
   -- the constants of lambdas read as calls have the values of the constants
@@ -382,7 +382,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     feval G O Pq m env' e' = .Ok v)
   -- the operands of extensional equalities
   (hOp : ∀ Γ Δ vars a a' k f v, 0 ≤ f →
-    EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
+    EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
     fkE S R L true D Sq Γq Γ Δ a a' k = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
     ∃ v', RelO O Ps (kindTy R L) X k v v' ∧ ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok v')
   (hX : ExtX O Ps Pq X)
@@ -393,10 +393,10 @@ include hP hO hEC hTW hE hCg hDK hTk hLow hσ hOp hX
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (vars : List Binding)
-      (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
+      (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
       DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →
       ftruth noGraph O Ps fuel (.Env [] vars) e = .Ok false →
-      (∀ p ∈ wits O Ps cg ω (.Env [] vars) e, WitL S.ctors C env' p cg ω CT) →
+      (∀ p ∈ wits O Ps cg ω (.Env [] vars) e, WitL S.cmap C env' p cg ω CT (dataWit S)) →
       KeysIn CT (witKeys cg ω e) →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
   | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by cases h
@@ -465,7 +465,7 @@ theorem falseQ_sound :
           hK.mono fun k hk => by simp only [witKeys, List.mem_append]; exact .inl hk
         obtain ⟨Γ', hΓ, h⟩ := List.any_eq_true.mp h
         simp only [Bool.and_eq_true] at h
-        have hE' : EnvOk G O Pq S.ctors C S.kinds Cd B Γ' (.Env [] (append_env bs vars)) env' CT := by
+        have hE' : EnvOk G O Pq S.cmap C S.kinds Cd B Γ' (.Env [] (append_env bs vars)) env' CT := by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hΓ
           rcases hΓ with rfl | rfl
           · exact envOk_wctx hO hTW hCg hE0 hEo hp hbs (fun p hp' => hw p (.inl hp'))

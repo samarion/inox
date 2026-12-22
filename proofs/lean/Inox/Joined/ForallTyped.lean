@@ -106,7 +106,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
         ∃ bbs, GuardVals G gs vs' bbs ∧
           (bbs.all id = true → ∀ E, env_types E = [] →
             ∃ us, O.params_have_types Ps E us ps = true ∧
-              DataVs S.ctors S.kinds Cd C CT ks us vs')
+              DataVs S.cmap S.kinds Cd C CT ks us vs')
   | [], [], [], [], _, E' => by
     have hw : ∀ vs', O.WF (.params_have_types P E' vs' []) := fun vs' => by
       cases vs' <;> wf_leaf
