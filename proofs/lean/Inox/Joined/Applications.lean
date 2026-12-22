@@ -5309,7 +5309,7 @@ theorem lamArgs_dec {R : InputRead} {L : Link} {c : Id} {vars : List Binding}
         cases vk_primLike_eq rfl hvk
         cases vk_primLike_eq rfl hvd
         have ht : TCV O R.program .IntegerType (.IntV i) := .base rfl
-        exact ⟨ht, .step (cstep_self (tcv_tr ht))⟩
+        exact ⟨ht, .step (cstep_self fun _ _ => tcv_tr (.base rfl))⟩
       · have h1 := argN_of_has hS hcl hN hH
         exact ⟨h1.2, argN_csame hK hC hS hN h1 (argN_of_has hS hcl hN hd.1) hvk hd.2 rfl⟩
     | some g =>
@@ -12454,9 +12454,9 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
       exact typed_lower_vk (fns := R.funs) (is := R.interps) (eqm := _) (sig_plain L R) rfl hO hTW
         hTQm hdm hRC hIL hs.2 hv hr w ht hw
     exact ek_guard (E := .Env [] []) hO hTW hTQ hDo hFo (progData_programWithR _ _ _ _ _)
-      (hQ ▸ plainFields_spec hpf) hW hDt (smKind_ek hk0) hok hmp hv.1
+      (hQ ▸ plainFields_spec hpf) hW hDt (smKind_ek hk0) hok hmp hvt
       (vk_mono (CT' := DCodes.all) (fnCodes_le T)
-        (fun g => by simpa only [codesAt_all] using fnCodes_le T) hv.2) hw hwT
+        (fun g => by simpa only [codesAt_all] using fnCodes_le T) hv) hw hwT
   · -- a sort of tuples of primitive values: `w` itself, which any program types
     obtain ⟨_, -, -, -, -, hk'⟩ := tupSym_spec hf
     exact ⟨w, rfl, hwT, (tup_self (F := fun _ => none) (Cd := fun _ _ => False)
@@ -12893,6 +12893,7 @@ theorem lowers_tup {O : Oracle} (hO : O.Sound) {P PW : Program} (hTW : O.TypingW
     exact ⟨⟨hasVs_fragTys h1, hfind⟩, h1⟩
 
 set_option linter.unusedTactic false in
+set_option linter.unnecessarySeqFocus false in
 /-- A lowering of a value of a type of primitive values is of the kinds of its values. -/
 theorem primKindTy_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {K : CMap}
     {C : Codes} {CT : DCodes} {k : LK} {v w : Value} : ∀ {T : Ty}, primKindTy k T = true →
@@ -13406,12 +13407,12 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
 
 /-- The value `laVal` that the query passes for a witness of a type of tuples of values of `keptTy`
 that a lambda captures is a tuple of such values. -/
-theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {bs : List Binding}
+theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT : DCodes} {bs : List Binding}
     {AW AW' : List (Id × Value)}
     (hAWv : ∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
-      AWitV O R.program v T ∧ VR (L.sig R).cmap C v
-        (lowerT R.ctors R.sorts cd (L.sig R).ctors T v))
+      AWitV O R.program v T ∧ VK (L.sig R).cmap C .any v
+        (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) CT)
     (hAWw : ∀ y T, (L.wkeys R).lookup y = some T → AW'.lookup y = AW.lookup y)
     {q : Id × Id} (hq : LaOk R r L q) (hψq : L.ψ.lookup q.1 = none) (hpq : L.pre q.2 = none)
     (hng : L.ωg.any (·.2 == q.2) = false) {Ts : List Ty} (hT : L.ltTy q.1 = .TupleType Ts)
@@ -13426,9 +13427,12 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {bs :
     | some v =>
       obtain ⟨hw, hr⟩ := hAWv _ _ _ hA hwq hm
       obtain ⟨vs, rfl, hvs⟩ : ∃ vs, v = .TupleV vs ∧ List.Forall₂ WitV.WitV0 vs Ts := by
-        rcases hw with hw | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩
+        rcases hw with hw | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩ | ⟨_, h⟩
         · exact witV_tuple hw
-        all_goals cases h
+        · cases h
+        · cases h
+        · cases h
+        · simp [CollV] at h
       refine ⟨vs, ?_, hvs⟩
       have hlw : laVal cd R r L bs AW' q =
           lowerT R.ctors R.sorts cd (L.sig R).ctors (.TupleType Ts) (.TupleV vs) := by
@@ -13438,16 +13442,21 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {bs :
       simp only [lowerT] at hr ⊢
       clear hlw hA hwq hct hT hw
       generalize lowerTs R.ctors R.sorts cd (L.sig R).ctors Ts vs = ws at hr ⊢
-      cases hr with
+      rename' hr => hr0
+      cases vk_any.mp hr0 with
       | tuple hr =>
         congr 1
+        clear hr0
         induction hvs generalizing ws with
         | nil => cases hr; rfl
         | cons hv _ ih =>
           simp only [List.all_cons, Bool.and_eq_true] at hTs
           cases hr with
-          | cons h1 h2 => rw [ih hTs.2 _ h2, any_prim (vk_any_of_vr (CT := (linkCT O cd R L)) h1) (witV0_prim hv)]
+          | cons h1 h2 => rw [ih hTs.2 _ h2, any_prim (vk_any.mpr h1) (witV0_prim hv)]
       | prim _ => rfl
+      | @kind k _ _ hk h =>
+        cases k <;> simp only [LK.coll, VK, Bool.false_eq_true] at hk h
+        cases h
     | none =>
       refine ⟨Ts.map dflt, ?_, tup_dflt (List.all_eq_true.mp hTs)⟩
       have hlw := laVal.eq_def cd R r L bs AW' q
@@ -13790,11 +13799,19 @@ theorem capArgs_eval {S : LSig} {G : Graph} {O : Oracle} {P : Program} {C : Code
           Inox.Lowered.LamArgV CT S C Cd c p.1 w v) l vs ∧
         ∀ f : Int, 0 ≤ f → feval_list G O P f (Env.Env [] bs') as = .Ok vs
   | [], [], .nil => ⟨[], .nil, fun f _ => by simp [feval_listA]⟩
-  | p :: l, a :: as, .cons ⟨hK, hk⟩ hr => by
+  | p :: l, a :: as, .cons ⟨a0, k0, hk, ha⟩ hr => by
     obtain ⟨vs, h1, h2⟩ := capArgs_eval hEnv hr
     obtain ⟨w, hw, hH, w', hv, he⟩ := hEnv _ _ _ hk
-    refine ⟨w' :: vs, .cons ⟨w, hw, hK, hH, hv⟩ h1, fun f hfB => ?_⟩
-    simp only [feval_listA, he f hfB, h2 f hfB]
+    rcases capAt_spec ha with ⟨rfl, rfl⟩ | ⟨n, hK, rfl, rfl⟩
+    · exact ⟨w' :: vs, .cons ⟨w, hw, hH, hv⟩ h1, fun f hfB => by
+        simp only [feval_listA, he f hfB, h2 f hfB]⟩
+    · cases hH with
+      | @bv _ _ x hb =>
+        rw [vk_prim_eq hv rfl] at he
+        refine ⟨.BVV false n x :: vs, .cons ⟨_, hw, ?_⟩ h1, fun f hfB => by
+          simp only [feval_listA, unsigned_of he f hfB, h2 f hfB]⟩
+        rw [LamArgV, show S.lamKind c _ = _ from hK]
+        exact ⟨.sbv hb, _, rfl, rfl⟩
 
 /-- The closure that a function value of the dispatcher `h` is lowered to, of the parameters
 `fnParams`, has the code of the function value at the type of `h`: where an integer that is no code
@@ -17271,6 +17288,5 @@ theorem fnTCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSte
     fnTCheck { R with interps := is } r L = fnTCheck R r L := by
   simp only [fnTCheck, lamCheck_interps, lcCheck_interps, lfCheck_interps,
     lrCheck_interps]
-  rfl
 
 end Inox.Joined
