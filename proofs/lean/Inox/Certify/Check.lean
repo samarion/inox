@@ -57,13 +57,21 @@ def loweredVars (certificate : Logos.Sexp) (checked : Checked) : List String :=
     (allDeclarations checked).flatMap fun c => (declaredNames c).getD []
   (names.filter fun x => isVar.contains x && declared.contains x).eraseDups
 
+/-- The constants of the script that give the codes of the uninterpreted functions of the program
+that the input is read as, by the lowering witness: a hint too (`FnHints.codes`). -/
+def loweredCodes (certificate : Logos.Sexp) (checked : Checked) : List String :=
+  match Inox.Joined.readLowering certificate checked with
+  | some N => (N.unints.map (·.2)).eraseDups
+  | none => []
+
 /-- The functions that the hints `fns` name as those of the failures of the applications of the
 function values of a type, each with the one that they name as the function that applies these. -/
 def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_String) :=
   fns.fails.filterMap fun f => (fns.apps.find? fun a => beqFnTy a.2 f.2).map fun a => (f.1, a.1)
 
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
-function values with, and with the symbols of the variables of the input (`loweredVars`). -/
+function values with, and with the symbols of the variables of the input (`loweredVars`) and of the codes of its uninterpreted
+functions (`loweredCodes`). -/
 def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := fnHints certificate
   let syms := fns.vars ++ fns.apps ++ fns.fails ++ fns.ords
@@ -72,13 +80,14 @@ def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
     (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
   { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-    ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked }
+    ords := named fns.ords, fields := fns.fields, named := loweredVars certificate checked,
+    codes := loweredCodes certificate checked }
 
 /-- The hints `fns` without the tables of the function values, whose codes are then integers: the
-symbols of the variables of the input, and which functions say where the applications of codes fail
+symbols of the variables of the input and of the codes of its uninterpreted functions, and which functions say where the applications of codes fail
 (`failPairs`). -/
 def codeHints (fns : FnHints) : FnHints :=
-  { named := fns.named, codeFails := failPairs fns }
+  { named := fns.named, codes := fns.codes, codeFails := failPairs fns }
 
 /-- The hints of the plain reading of the script, where function values are integers. -/
 def plainHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=

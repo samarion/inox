@@ -177,6 +177,11 @@ theorem coded_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     obtain ⟨xs, rfl, txs⟩ := tcv_tuple tx
     obtain ⟨ks, as, ha, h1⟩ := low_tuple h1
     exact .tuple ha (codedL_of_argL hS hfo Ts h txs h1)
+  | .SigmaType ps U, h, k, x, a, tx, h1 => by
+    rw [erase_sigma] at tx ⊢
+    obtain ⟨xs, rfl, txs⟩ := tcv_tuple tx
+    obtain ⟨ks, as, ha, h1⟩ := low_tuple h1
+    exact .tuple ha (codedL_of_argL hS hfo _ (argL_sigma h) txs h1)
   | .IntegerType, h, k, x, a, tx, h1 | .BooleanType, h, k, x, a, tx, h1
   | .UnitType, h, k, x, a, tx, h1 | .CharType, h, k, x, a, tx, h1 | .RealType, h, k, x, a, tx, h1
   | .StringType, h, k, x, a, tx, h1 | .FPType _ _, h, k, x, a, tx, h1
@@ -184,8 +189,10 @@ theorem coded_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
   | .TypeParameter _, h, k, x, a, tx, h1 | .SetType _, h, k, x, a, tx, h1
   | .MapType _ _, h, k, x, a, tx, h1 | .BagType _, h, k, x, a, tx, h1
   | .FunctionType _ _, h, k, x, a, tx, h1 | .PropType, h, k, x, a, tx, h1
-  | .PiType _ _, h, k, x, a, tx, h1 | .SigmaType _ _, h, k, x, a, tx, h1 =>
-    .fo (argL_fo hfo h (by simp) (by simp) (by simp)) h1
+  | .PiType _ _, h, k, x, a, tx, h1 =>
+    .fo (argL_fo hfo h (by simp) (by simp) (by simp) (by simp)) h1
+termination_by T => 2 * sizeOf T
+decreasing_by all_goals argL_dec
 /-- `coded_of_argL` position by position. -/
 theorem codedL_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) {K : CMap} {CT : DCodes} :
@@ -202,6 +209,8 @@ theorem codedL_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     cases tx with | cons tx txs =>
     cases ks <;> cases as <;> simp only [VKs] at h1
     exact .cons (coded_of_argL hS hfo T h.1 tx h1.1) (codedL_of_argL hS hfo Ts h.2 txs h1.2)
+termination_by Ts => 2 * sizeOf Ts - 1
+decreasing_by all_goals argL_dec
 end
 
 end Plain

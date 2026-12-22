@@ -661,14 +661,37 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         obtain ⟨rfl, rfl⟩ := h
         exact .charLit hc
       · cases h
-    case StringLiteral => obtain ⟨rfl, rfl⟩ := h; exact .strLit _
+    case StringLiteral =>
+      obtain ⟨rfl, rfl⟩ := h
+      split
+      · next hb =>
+        exact .strLitS (by
+          simpa only [List.all_eq_true, decide_eq_true_eq] using hb)
+      · exact .strLit _
     case StringConcat =>
-      obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h
-      exact .concatNil (ihk ha) (ihk hb)
+      split at h
+      · next h1 =>
+        cases h
+        obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h1
+        have ha := ihk ha
+        have hb := ihk hb
+        exact .strConcatS (.concatNil (.weaken ha rfl) (.weaken hb rfl)) ha hb
+      · obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h
+        exact .concatNil (ihk ha) (ihk hb)
     case StringLength => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .strLen (ihk ha)
     case SubString =>
-      obtain ⟨a', ha, b', hb, c', hc, rfl, rfl⟩ := h
-      exact .substr (ihk ha) (ihk hb) (ihk hc)
+      split at h
+      · next h1 =>
+        cases h
+        simp only [substrAt, bind, pure, Option.bind_eq_some_iff, Option.some.injEq,
+          Prod.mk.injEq] at h1
+        obtain ⟨a', ha, b', hb, c', hc, rfl, rfl⟩ := h1
+        have ha := ihk ha
+        exact .substrS (.substr (.weaken ha rfl) (ihk hb) (ihk hc)) ha
+      · simp only [substrAt, bind, pure, Option.bind_eq_some_iff, Option.some.injEq,
+          Prod.mk.injEq] at h
+        obtain ⟨a', ha, b', hb, c', hc, rfl, rfl⟩ := h
+        exact .substr (ihk ha) (ihk hb) (ihk hc)
     case BVLiteral s w x =>
       cases s <;> simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true] at h
       · split at h
