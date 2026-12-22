@@ -90,7 +90,7 @@ def RefCtors (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (K 
     (Rf : List Refinement) (I : Id → Option Id) (M : List (Ty × Id)) : Prop :=
   ∀ s Ts s', (Ty.ADTType s Ts, s') ∈ M → ∀ c fs c' d i fs' s0 tparams inv eq,
     lookup_ctor cs c = .Ok (.Constructor c s fs) → lookup_sort ss s = .Ok (.Sort s0 tparams inv eq) →
-    K c = some c' → findCtor D c' = some (d, i, fs') → refPos fns Rf I c' (tparams.zip Ts) fs fs' = true
+    K c (erase_all Ts) = some c' → findCtor D c' = some (d, i, fs') → refPos fns Rf I c' (tparams.zip Ts) fs fs' = true
 
 /-- `RefCtors`, as it is checked. -/
 def refCtorsCheck (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
@@ -98,7 +98,7 @@ def refCtorsCheck (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort
   M.all fun
     | (.ADTType s Ts, _) => match lookup_sort ss s with
       | .Ok (.Sort _ tparams _ _) => cs.all fun
-        | .Constructor c s1 fs => s1 != s || match K c with
+        | .Constructor c s1 fs => s1 != s || match K c (erase_all Ts) with
           | some c' => match findCtor D c' with
             | some (_, _, fs') => refPos fns Rf I c' (tparams.zip Ts) fs fs'
             | none => true
@@ -532,7 +532,7 @@ theorem lower_typed {cd : Ty → Value → Int} (hO : O.Sound) (hTW : O.TypingWF
                   have := List.sizeOf_lt_of_mem hw
                   simp only [Value.ADTV.sizeOf_spec] at hsz
                   omega
-                obtain ⟨ws, rfl, hws⟩ : ∃ ws, w = .ADTV ((K c).getD c) [] ws ∧ LowOfs cd K vs ws := by
+                obtain ⟨ws, rfl, hws⟩ : ∃ ws, w = .ADTV ((K c (erase_all (O.resolve_all (env_types E) args))).getD c) [] ws ∧ LowOfs cd K vs ws := by
                   cases hw with
                   | adt hws => exact ⟨_, rfl, hws⟩
                   | other _ _ ha => exact absurd rfl (ha _ _ _)
@@ -729,7 +729,7 @@ theorem lower_vhL {cd : Ty → Value → Int} (hO : O.Sound)
                   have := List.sizeOf_lt_of_mem hw
                   simp only [Value.ADTV.sizeOf_spec] at hsz
                   omega
-                obtain ⟨ws, rfl, hws⟩ : ∃ ws, w = .ADTV ((K c).getD c) [] ws ∧ LowOfs cd K vs ws := by
+                obtain ⟨ws, rfl, hws⟩ : ∃ ws, w = .ADTV ((K c (erase_all (O.resolve_all (env_types E) args))).getD c) [] ws ∧ LowOfs cd K vs ws := by
                   cases hw with
                   | adt hws => exact ⟨_, rfl, hws⟩
                   | other _ _ ha => exact absurd rfl (ha _ _ _)
@@ -1480,7 +1480,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       gt [.IntV i] = .Ok (.BoolV b) ∧ (b = true → O.has_type Ps (.Env [] []) (.IntV i) T = true))
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env}
-    (htps : ∀ y T, tps.lookup y = some T → (uwitKind T).isSome = true →
+    (htps : ∀ y T, tps.lookup y = some T → (uwitKind S.instOf T).isSome = true →
       ∃ v, lookup_var (env_vars env') y = .Ok v ∧ UWitV O P v T) :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (Δ : List (Id × (Id → Option (Expr × LK)) × Expr))
       (K : List Id) (env : Env) (q q' : Expr) (fuel : Int), 0 ≤ fuel →
@@ -1807,7 +1807,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           intro ws hws
           obtain ⟨bs, hbs⟩ := bind_all_ok (pht_len hO hws)
           have hE' := envOk_shadow hE hbs
-          have htps := tps_spec hO hTP vars' hws hbs
+          have htps := tps_spec (nm := S.instOf) hO hTP vars' hws hbs
           obtain ⟨N, hN⟩ := true_sound hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hS0 hTI hU
             (env' := .Env tys' (append_env bs vars'))
             (fun y T h1 h2 => by simpa only [env_vars] using htps y T h1 h2) 1000 _ env _ b' fuel

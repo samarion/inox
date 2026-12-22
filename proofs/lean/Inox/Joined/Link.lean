@@ -354,6 +354,7 @@ theorem lower_tyL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true
   | _, _, T', _, .unit, h, _ => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', _, .refine hv, h, hw => lower_tyL hM hC hv (by rw [fieldTyOk] at h; exact h) hw
   | _, _, T', _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs vtps he, h, hw => by
+    subst he
     obtain ⟨s', rfl, hm⟩ := fieldTyOk_adt h
     have hd := List.all_eq_true.mp hM _ hm
     simp only [hs] at hd
