@@ -19,6 +19,8 @@ argument itself is of the type where its lowering determines its typing (`LowDec
 - `has_type_of_csame`: values of one class at the erased type are of the same types with contracts
   at any depth (`CtOk`), so that the lowering determines the typing where it determines the class
   (`lowDecides_csame`).
+- `lowDecides_fo`: it does for the values of types that are first-order when erased, such as tuples
+  with contracts in their components.
 - `lowDecides_fn`: with the codes of the link it does for function values, as codes and as the
   closures that apply them, and `typed_of_fn_symbol`: an argument that the typing symbol of a
   function type accepts is of that type, where a check accepts the type (`param_typed_fn`).
@@ -74,7 +76,8 @@ environment. -/
 theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hX : ¬IsExt P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a) {T : Ty}
+    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
+    {T : Ty}
     (hT : CtOk P GT true true Γ T) {u v : Value} (h : CSame O P (erase T) u v)
     (hu : O.has_type P (.Env [] vars) u T = true)
     (hv : O.has_type P (.Env [] vars) v (erase T) = true) :
@@ -140,7 +143,8 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
     obtain ⟨Ts, U, -, he, -⟩ := fnTyGraph_cg hg0
     rw [← he]; simp only [erase, isFnTy]) (erase_erase T) hv
   -- the dispatcher of the kind is one of the function values of `T`
-  obtain ⟨g, hkg, hd⟩ : ∃ g, (k = .code g ∨ ∃ n, k = .fn g n) ∧ erase (L.dTy R g) = erase T := by
+  obtain ⟨g, hkg, hd⟩ : ∃ g, (k = .code g ∨ ∃ n, k = .fn g n) ∧
+      erase (L.dTy R g) = erase T := by
     simp only [Link.fnKindOk, hg0, Option.isNone_some, Bool.false_or] at hk
     split at hk
     case h_3 => cases hk
@@ -204,6 +208,137 @@ theorem param_typed_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.progra
     (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) hg hk hv hvk h
 
 end Link
+
+/-! ## First-order values -/
+
+theorem foV_vals {cs : List Constructor} {ss : List ADTSort} {s : Nat}
+    (IH : ∀ T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
+      FoV v) :
+    ∀ {Ts : List Ty} {xs : List Value}, (∀ x ∈ xs, sizeOf x < s) →
+      foTys ss (foSorts cs ss) Ts = true → valTys cs ss Ts xs = true → ∀ x ∈ xs, FoV x
+  | [], [], _, _, _ => by simp
+  | U :: Us, x :: xs, hsz, hT, hv => by
+    simp only [foTys, valTys, Bool.and_eq_true] at hT hv
+    exact List.forall_mem_cons.mpr ⟨IH U x (hsz x List.mem_cons_self) hT.1 hv.1,
+      foV_vals IH (fun z hz => hsz z (List.mem_cons_of_mem _ hz)) hT.2 hv.2⟩
+  | [], _ :: _, _, _, hv | _ :: _, [], _, _, hv => by simp [valTys] at hv
+
+theorem foV_step {cs : List Constructor} {ss : List ADTSort} {s : Nat}
+    (IH : ∀ T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
+      FoV v) :
+    ∀ T v, sizeOf v < s + 1 → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true → FoV v
+  | .RefinementType _ U _, v, hs, hT, hv => by
+    simp only [foTy] at hT; rw [valTy_refine] at hv
+    exact foV_step IH U v hs hT hv
+  | .TupleType Ts, v, hs, hT, hv => by
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
+    simp only [foTy] at hT
+    simp only [Value.TupleV.sizeOf_spec] at hs
+    exact .tuple (foV_vals IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hT hv)
+  | .ADTType sn tps, v, hs, hT, hv => by
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
+    split at hv
+    · rename_i Fs hF
+      simp only [Value.ADTV.sizeOf_spec] at hs
+      simp only [Bool.and_eq_true] at hv
+      exact .adt (foV_vals IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
+        (ctorTys_foTys hF hT) hv.2)
+    · simp at hv
+  | .SetType U, v, hs, hT, hv => by
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hv
+    simp only [foTy] at hT
+    simp only [Value.SetV.sizeOf_spec] at hs
+    exact .set fun x hx => IH U x (by have := List.sizeOf_lt_of_mem hx; omega) hT
+      (valAll_iff.mp hv.1 x hx)
+  | .MapType A B, v, hs, hT, hv => by
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hv
+    simp only [foTy, Bool.and_eq_true] at hT
+    simp only [Value.MapV.sizeOf_spec] at hs
+    have hm := valMap_iff.mp hv.1.1.1
+    refine .map (IH B _ (by omega) hT.2 hv.1.1.2)
+      (fun a b hx => IH A a ?_ hT.1 (hm _ hx).1) fun a b hx => IH B b ?_ hT.2 (hm _ hx).2
+    all_goals
+      have := List.sizeOf_lt_of_mem hx
+      simp only [MapEntry.MapEntry.sizeOf_spec] at this
+      omega
+  | .IntegerType, v, _, _, hv | .BooleanType, v, _, _, hv | .UnitType, v, _, _, hv
+  | .CharType, v, _, _, hv | .RealType, v, _, _, hv | .StringType, v, _, _, hv
+  | .BVType _ _, v, _, _, hv | .FPType _ _, v, _, _, hv | .RoundingModeType, v, _, _, hv
+  | .TypeParameter _, v, _, _, hv => .prim (by
+    cases v <;> simp_all [valTy, baseV, Inox.Encoded.IsPrim])
+  | .BagType _, _, _, hT, _ | .FunctionType _ _, _, _, hT, _ | .PropType, _, _, hT, _
+  | .PiType _ _, _, _, hT, _ | .SigmaType _ _, _, _, hT, _ => by simp [foTy] at hT
+
+/-- Values of first-order types are first-order values. -/
+theorem foV_of_val {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
+    (hT : foTy ss (foSorts cs ss) T = true) (hv : valTy cs ss T v = true) : FoV v := by
+  suffices h : ∀ s T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true →
+      valTy cs ss T v = true → FoV v from h _ T v (Nat.lt_succ_self _) hT hv
+  intro s
+  induction s with
+  | zero => intro T v h; omega
+  | succ s ih => exact foV_step ih
+
+/-- A value of a type is of type-checked closures at the erased type. -/
+theorem tcv_of_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T : Ty}
+    {vars : List Binding} {v : Value}
+    (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
+    (h : O.has_type P (.Env [] vars) v T = true) : TCV O P (erase T) v :=
+  tcv_of_open hO hTW hT (openAns_of hTW.consistentC h)
+
+/-- **What a type check says of a first-order argument.** The lowering of a value determines its
+typing at a type with contracts at any depth, in the components of tuples and of dependent tuples,
+that is first-order when erased. The lowerings of the values of the type are of a type `A` of the
+query without function values. -/
+theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
+    (hS : S.all (plainData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
+    (hTW : O.TypingWF P) {K : Id → Option Id}
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {C : Codes}
+    {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+    {vars : List Binding}
+    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
+    {k : LK} (hk : k.noFn = true) {T A : Ty} (hT : CtOk P GT true true Γ T)
+    (hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true)
+    (htc : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
+    (hA : qArg S A = true)
+    (hlow : ∀ u u', O.has_type P (.Env [] vars) u T = true → VK K C k u u' → HasV D u' A)
+    {v v' : Value} (hv : O.has_type P (.Env [] vars) v (erase T) = true) (hv' : HasV D v' A)
+    (hvk : VK K C k v v' CT) : LowDecides D O P K C (.Env [] vars) k T v v' := by
+  intro k' u u' hl hu he
+  obtain rfl := like_eq hk hl
+  have wu := tr_valTy (tcv_tr (tcv_of_type hO hTW htc hu.1))
+  have wv := tr_valTy (tcv_tr (tcv_of_type hO hTW (T := erase T) (by rwa [erase_erase]) hv))
+  rw [erase_erase] at wv
+  have hu' := hlow u u' hu.1 hu.2
+  have hc : canonD u = canonD v := (vk_canonD hK hk hu.2 hvk (foV_of_val hfo wu)
+    (foV_of_val hfo wv)).mpr ((trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu')
+      (foV_qArg hD hS _ _ hA hv')).mp he)
+  have same : ∀ W, SameO W P (erase T) u v := fun _ =>
+    sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (.perm hfo wu wu rfl)
+      (.perm hfo wv wv rfl)
+  have env : ∀ W, CEnv W P Γ vars vars := fun _ => cenv_refl (tenv_of_tcv (O := O) hE)
+  exact has_type_csame hO hTW hGT T hT (fun _ => rfl) (fun _ => rfl) (env _) (env _)
+    (same _) (fun _ => same _) hu.1 hv
+
+/-- `param_typed_fn` for a type without function values in it, such as a type of tuples with
+contracts in their components. The typing symbol of such a type reads all the codes of the link
+(`fnCodes_none`). -/
+theorem param_typed_fo {D : List Data} (hD : DataOk D) {S : List Id}
+    (hS : S.all (plainData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
+    (hTW : O.TypingWF P) {K : Id → Option Id}
+    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {C : Codes}
+    {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}
+    {k : LK} (hk : k.noFn = true) {T A : Ty}
+    (hT : ctOk (pCs P) (pSs P) (instL gt) (totalFns P) T = true)
+    (hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true)
+    (htc : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true) (hA : qArg S A = true)
+    (hlow : ∀ u u', O.has_type P (.Env [] vars) u T = true → VK K C k u u' → HasV D u' A)
+    {v v' : Value} (hv : O.has_type P (.Env [] vars) v (erase T) = true) (hv' : HasV D v' A)
+    (hvk : VK K C k v v' CT)
+    (h : typingGS D O P K C (.Env [] vars) k T [v'] = .Ok (.BoolV true)) :
+    O.has_type P (.Env [] vars) v T = true :=
+  typed_of_typingGS (lowDecides_fo hD hS hO hTW hK (gtOk_of_instances_ok hgt) (Γ := [])
+    (fun _ _ _ hx => by simp [ibVarTy] at hx) hk (ctOk_sound hT) hfo htc hA hlow hv hv' hvk) h
 
 /-- The kinds of primitive values that are lowered to values of other types determine them: at
 these kinds, the lowering determines the typing of every value, of any type. -/
