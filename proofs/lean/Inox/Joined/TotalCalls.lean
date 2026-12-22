@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.AppResults
 import Inox.Joined.DiffInput
+import Inox.Joined.BodyVal
 
 /-!
 # The applications of function values have values under total functions
@@ -20,6 +21,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
+open Inox.Rules (guardOf guardOf_sound)
 
 /-- A function value of a type of function values, dependent or not, in a program whose functions are
 total, has a value at arguments of the types of its parameters. -/
@@ -288,17 +290,6 @@ end Sound
 
 /-! ## The calls -/
 
-/-- A condition that doesn't hold where `g` does. -/
-def negOf : SmtTerm → SmtTerm
-  | .not g => g
-  | g => .not g
-
-/-- A guard where none of the conditions `G` holds. -/
-def guardOf : List SmtTerm → SmtTerm
-  | [] => .Boolean true
-  | [g] => negOf g
-  | g :: G => .and (negOf g) (guardOf G)
-
 /-- The terms `us` hold values of the types `As` of the query. -/
 def argsTyped (D : List Data) (us : List SmtTerm) (As : List Ty) : Bool :=
   us.length == As.length && (us.zip As).all fun (u, A) => flatParam A &&
@@ -345,39 +336,21 @@ theorem totalApps_interps (R : InputRead) (is : List Interpretation) (r : TermSt
   rw [linkPredEval_interps, typedAll_interps]
   rfl
 
-theorem negOf_sound {M : SmtModel} {g : SmtTerm}
-    (h : __smtx_model_eval M (negOf g) = .Boolean true) : __smtx_model_eval M g ≠ .Boolean true := by
-  intro hg
-  unfold negOf at h
-  split at h
-  · simp [__smtx_model_eval, h, __smtx_model_eval_not, SmtEval.native_not] at hg
-  · simp [__smtx_model_eval, hg, __smtx_model_eval_not, SmtEval.native_not] at h
-
-theorem and_true {M : SmtModel} {a b : SmtTerm}
-    (h : __smtx_model_eval M (.and a b) = .Boolean true) :
-    __smtx_model_eval M a = .Boolean true ∧ __smtx_model_eval M b = .Boolean true := by
-  rw [__smtx_model_eval] at h
-  generalize __smtx_model_eval M a = x at h ⊢
-  generalize __smtx_model_eval M b = y at h ⊢
-  cases x <;> cases y <;> simp_all [__smtx_model_eval_and, SmtEval.native_and]
-
-theorem guardOf_sound {M : SmtModel} : ∀ {G : List SmtTerm},
-    __smtx_model_eval M (guardOf G) = .Boolean true → ∀ g ∈ G,
-      __smtx_model_eval M g ≠ .Boolean true
-  | [], _, _, hg => absurd hg List.not_mem_nil
-  | [g], h, x, hx => by
-    rw [List.mem_singleton] at hx
-    subst hx
-    exact negOf_sound h
-  | g :: g' :: G, h, x, hx => by
-    obtain ⟨h1, h2⟩ := and_true h
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact negOf_sound h1
-    · exact guardOf_sound h2 x hx
-
 section Sound
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+
+/-- Terms that `argsTyped` accepts at the types of parameters `ps` hold values of these types. -/
+theorem argsTyped_ok (hty : LogosTyping) {D : List Data} (hD : DataOk D) (hrf : realFreeB D = true)
+    {M : SmtModel} (hw : model_wf M) {us : List SmtTerm} {ps : List (Id × Ty)}
+    (h : argsTyped D us (ps.map Prod.snd) = true) (hF : ∀ p ∈ ps, FragTy D p.2) :
+    ∃ vs, us.map (__smtx_model_eval M) = vs.map (trV D) ∧
+      List.Forall₂ (HasV D) vs (ps.map Prod.snd) := by
+  simp only [argsTyped, Bool.and_eq_true, beq_iff_eq, List.length_map] at h
+  refine flat_args hty hD (realFree_of hrf) hw us ps h.1 ?_ hF
+  have h2 := h.2
+  rw [List.zip_map_right, List.all_map] at h2
+  exact h2
 
 /-- The calls of `totalApps` have values where their guards hold. -/
 theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
@@ -459,7 +432,6 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   · exact absurd h (hno x (List.mem_append_left _ hx))
   have hwA0 : HasV (dataOf r) w A0 := tyBeq_eq _ _ hA0 ▸ hwA
   obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt bs v w hvT hvk
-  simp only [argsTyped, Bool.and_eq_true, beq_iff_eq] at hat
   obtain ⟨ws0, hus0, hws0⟩ : ∃ ws0, us.map (__smtx_model_eval M) = ws0.map (trV (dataOf r)) ∧
       List.Forall₂ (HasV (dataOf r)) ws0 As := by
     have hpp := hS.params s hsm
@@ -469,11 +441,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       rw [hsp'] at hps hpp
       simp only [List.map_cons, List.cons.injEq] at hps
       obtain ⟨-, rfl⟩ := hps
-      refine flat_args hty hD (realFree_of hrf) hsat.1 us ps' (by simpa using hat.1) ?_
-        fun p hp => hpp p (List.mem_cons_of_mem _ hp)
-      have h2 := hat.2
-      rw [List.zip_map_right, List.all_map] at h2
-      exact h2
+      exact argsTyped_ok hty hD hrf hsat.1 hat fun p hp => hpp p (List.mem_cons_of_mem _ hp)
   rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
   · exact absurd h (hno x (List.mem_append_right _ hx))
