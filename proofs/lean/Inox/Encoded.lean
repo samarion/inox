@@ -174,9 +174,11 @@ structure Sig where
   invs : Id → Option Id := fun _ => none
 
 mutual
-/-- Whether a kind has no functions in it, given the sorts `A` that have none. -/
+/-- Whether a kind has neither functions nor propositions in it, given the sorts `A` that have none
+but in values of their type arguments. -/
 def foKind (A : Id → Bool) : Kind → Bool
-  | .fn _ _ | .app _ _ | .param _ => false
+  | .fn _ _ | .prop => false
+  | .app s ks => A s && foKinds A ks
   | .tuple ks => foKinds A ks
   | .adt s => A s
   | .set k => foKind A k
@@ -188,10 +190,12 @@ def foKinds (A : Id → Bool) : List Kind → Bool
 end
 
 mutual
-/-- Whether a kind has no bags in it, given the elements `F` and the sorts `B` that have none: the
-equality of its values needs no more fuel in the encoded program. -/
+/-- Whether a kind has no bags in it, given the elements `F` that have none and the sorts `B` that
+have none but in values of their type arguments: the equality of its values needs no more fuel in the
+encoded program. -/
 def nbKind (F : Nat → Bool) (B : Id → Bool) : Kind → Bool
-  | .bag _ | .app _ _ => false
+  | .bag _ => false
+  | .app s ks => B s && nbKinds F B ks
   | .elem i => F i
   | .tuple ks => nbKinds F B ks
   | .adt s => B s
@@ -205,12 +209,88 @@ end
 
 /-- The sorts `B` have no bags in them: no constructor of theirs has a bag in its fields. -/
 def Sig.nb (S : Sig) (B : Id → Bool) : Prop :=
-  ∀ c s fs, S.ctors c = some (s, fs) → B s = true → nbKinds S.flatElem B (fs.map Prod.snd) = true
+  (∀ c s fs, S.ctors c = some (s, fs) → B s = true →
+    nbKinds S.flatElem B (fs.map Prod.snd) = true) ∧
+  ∀ c s fs, S.pctors c = some (s, fs) → B s = true → nbKinds S.flatElem B (fs.map Prod.snd) = true
 
 /-- The sorts `A` have no functions in them: no constructor of theirs has a function in its
 fields. -/
 def Sig.fo (S : Sig) (A : Id → Bool) : Prop :=
-  ∀ c s fs, S.ctors c = some (s, fs) → A s = true → foKinds A (fs.map Prod.snd) = true
+  (∀ c s fs, S.ctors c = some (s, fs) → A s = true → foKinds A (fs.map Prod.snd) = true) ∧
+  ∀ c s fs, S.pctors c = some (s, fs) → A s = true → foKinds A (fs.map Prod.snd) = true
+
+mutual
+/-- A kind has no functions where neither it nor the type arguments of its sort have any. -/
+theorem foKind_subst {A : Id → Bool} {ks : List Kind} (h : foKinds A ks = true) :
+    ∀ k, foKind A k = true → foKind A (substKind ks k) = true
+  | .param i, _ => by
+    simp only [substKind]
+    induction ks generalizing i with
+    | nil => rfl
+    | cons k ks ih =>
+      simp only [foKinds, Bool.and_eq_true] at h
+      cases i with
+      | zero => exact h.1
+      | succ i => simpa using ih h.2 i rfl
+  | .tuple ls, hk => by
+    simp only [foKind, substKind] at hk ⊢; exact foKinds_subst h ls hk
+  | .app s ls, hk => by
+    simp only [foKind, substKind, Bool.and_eq_true] at hk ⊢; exact ⟨hk.1, foKinds_subst h ls hk.2⟩
+  | .set l, hk => by simp only [foKind, substKind] at hk ⊢; exact foKind_subst h l hk
+  | .map k v, hk => by
+    simp only [foKind, substKind, Bool.and_eq_true] at hk ⊢
+    exact ⟨foKind_subst h k hk.1, foKind_subst h v hk.2⟩
+  | .fn _ _, hk => by simp [foKind] at hk
+  | .elem _, _ | .int, _ | .bool, _ | .bag _, _ | .prim _, _ | .other _, _ => rfl
+  | .prop, hk => by simp [foKind] at hk
+  | .adt _, hk => hk
+theorem foKinds_subst {A : Id → Bool} {ks : List Kind} (h : foKinds A ks = true) :
+    ∀ ls, foKinds A ls = true → foKinds A (substKinds ks ls) = true
+  | [], _ => rfl
+  | l :: ls, hk => by
+    simp only [foKinds, substKinds, Bool.and_eq_true] at hk ⊢
+    exact ⟨foKind_subst h l hk.1, foKinds_subst h ls hk.2⟩
+end
+
+mutual
+/-- A kind has no bags where neither it nor the type arguments of its sort have any. -/
+theorem nbKind_subst {F : Nat → Bool} {B : Id → Bool} {ks : List Kind}
+    (h : nbKinds F B ks = true) : ∀ k, nbKind F B k = true → nbKind F B (substKind ks k) = true
+  | .param i, _ => by
+    simp only [substKind]
+    induction ks generalizing i with
+    | nil => rfl
+    | cons k ks ih =>
+      simp only [nbKinds, Bool.and_eq_true] at h
+      cases i with
+      | zero => exact h.1
+      | succ i => simpa using ih h.2 i rfl
+  | .tuple ls, hk => by
+    simp only [nbKind, substKind] at hk ⊢; exact nbKinds_subst h ls hk
+  | .app s ls, hk => by
+    simp only [nbKind, substKind, Bool.and_eq_true] at hk ⊢; exact ⟨hk.1, nbKinds_subst h ls hk.2⟩
+  | .set l, hk => by simp only [nbKind, substKind] at hk ⊢; exact nbKind_subst h l hk
+  | .map k v, hk => by
+    simp only [nbKind, substKind, Bool.and_eq_true] at hk ⊢
+    exact ⟨nbKind_subst h k hk.1, nbKind_subst h v hk.2⟩
+  | .bag _, hk => by simp [nbKind] at hk
+  | .fn _ _, _ | .int, _ | .bool, _ | .prim _, _ | .other _, _ | .prop, _ => rfl
+  | .elem _, hk | .adt _, hk => hk
+theorem nbKinds_subst {F : Nat → Bool} {B : Id → Bool} {ks : List Kind}
+    (h : nbKinds F B ks = true) : ∀ ls, nbKinds F B ls = true → nbKinds F B (substKinds ks ls) = true
+  | [], _ => rfl
+  | l :: ls, hk => by
+    simp only [nbKinds, substKinds, Bool.and_eq_true] at hk ⊢
+    exact ⟨nbKind_subst h l hk.1, nbKinds_subst h ls hk.2⟩
+end
+
+theorem substFields_snd (ks : List Kind) : ∀ fs : List (Id × Kind),
+    (substFields ks fs).map Prod.snd = substKinds ks (fs.map Prod.snd)
+  | [] => rfl
+  | f :: fs => by
+    have := substFields_snd ks fs
+    simp only [substFields, List.map_cons, substKinds] at this ⊢
+    rw [this]
 
 /-- Values of the kind may be compared: where the input may compare functions, they have none. -/
 def Cmp (S : Sig) (k : Kind) : Prop :=
@@ -835,9 +915,9 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
   h12 : b1 ≠ b2
   keyS : ∀ i, KeyEq O Ps (Dom (R i)) (E i)
   key : ∀ i, KeyRel O P (R i) (E i)
-  /-- The encoder keeps the elements `S.flatElem` and their type. -/
-  flat : ∀ i, S.flatElem i = true → encTy N (T0 i) = T0 i ∧ ∀ a a', R i a a' → a' = a ∧
-    ∀ b b', R i b b' → ∀ fuel, O.value_eq P fuel a b' = .Ok (E i a b)
+  /-- The equality of the elements `S.flatElem` needs no more fuel in the encoded program. -/
+  flat : ∀ i, S.flatElem i = true → ∀ a a' b b', R i a a' → R i b b' → ∀ fuel,
+    O.value_eq P fuel a' b' = .Ok (E i a b)
   /-- The equality of the values of the other type parameters, in both programs. -/
   other : ∀ a b, Ko a → Ko b → ∀ fuel fuel', O.value_eq Ps fuel a b = O.value_eq P fuel' a b
   ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Ps
@@ -861,6 +941,46 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
   noFunEq : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft
   sortsS : SortsIn S.sorts S.invs Ps
   sortsP : SortsIn S.sorts S.invs P
+
+/-- What the theorems assume in `Base` for the equality of values that relate. -/
+structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (Ko : Value → Prop) (S : Sig) (eq b1 b2 : Id) : Prop where
+  sound : O.Sound
+  names : N.Distinct
+  bags : HasBags N P
+  wrap : HasWrap N eq P
+  equals : HasEquals N eq b1 b2 P
+  h12 : b1 ≠ b2
+  keyS : ∀ i, KeyEq O Ps (Dom (R i)) (E i)
+  key : ∀ i, KeyRel O P (R i) (E i)
+  flat : ∀ i, S.flatElem i = true → ∀ a a' b b', R i a a' → R i b b' → ∀ fuel,
+    O.value_eq P fuel a' b' = .Ok (E i a b)
+  other : ∀ a b, Ko a → Ko b → ∀ fuel fuel', O.value_eq Ps fuel a b = O.value_eq P fuel' a b
+  ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Ps
+  ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs P
+  pctorS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs Ps
+  pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs P
+  noFunEq : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft
+
+theorem Base.eqs {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+    {inv bi eq b1 b2 : Id} (h : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) :
+    EqBase O Ps P N R E Ko S eq b1 b2 where
+  sound := h.sound
+  names := h.names
+  bags := h.bags
+  wrap := h.wrap
+  equals := h.equals
+  h12 := h.h12
+  keyS := h.keyS
+  key := h.key
+  flat := h.flat
+  other := h.other
+  ctorS := h.ctorS
+  ctor := h.ctor
+  pctorS := h.pctorS
+  pctor := h.pctor
+  noFunEq := h.noFunEq
 
 theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : ElemTy O P T0) (v : Value) :
     O.WF (.has_type P (.Env [] []) v T0) := hs.wf [] [] T0 v hs.nil
@@ -993,7 +1113,7 @@ theorem size_pos (ts : List Ty) : 0 < sizeOf ts := by
 compares no functions unless `S.extEq`, and then values of kinds without functions: with enough
 fuel, and with that of the input for values of kinds without bags, which the encoded program
 compares by calling their equality. -/
-theorem rel_value_eq_size (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A : Id → Bool}
+theorem rel_value_eq_size (hB : EqBase O Ps P N R E Ko S eq b1 b2) {A : Id → Bool}
     (hS : S.extEq = true → S.fo A) {B : Id → Bool} (hN : S.nb B) : ∀ (n : Nat) {k : Kind},
       S.extEq = false ∨ foKind A k = true → EqUp O Ps P (nbKind S.flatElem B k = true) fuel
         fun v v' => Rel O P N R E T0 Ko S k v v' ∧ sizeOf v < n := by
@@ -1064,7 +1184,7 @@ theorem rel_value_eq_size (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A : 
     | elem _ _ _ hw =>
       rw [(hB.keyS i).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩] at he
       by_cases hf : S.flatElem i = true
-      · exact same (by rw [((hB.flat i hf).2 _ _ hv).1, ((hB.flat i hf).2 _ _ hv).2 _ _ hw, he])
+      · exact same (by rw [hB.flat i hf _ _ _ _ hv hw, he])
       · obtain ⟨m, hm⟩ := (hB.key i).eq _ _ _ _ hv hw
         exact ⟨m, fun hk => absurd (by simpa [nbKind] using hk) hf, fun f h => (hm f h).trans he⟩
   | other a v hv =>
@@ -1166,11 +1286,11 @@ theorem rel_value_eq_size (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A : 
               rcases hfo with h' | h'
               · rw [hx] at h'; cases h'
               · simpa [foKind] using h'
-            simpa [foKind] using hS hx _ _ _ h hs
+            simpa [foKind] using (hS hx).1 _ _ _ h hs
         obtain ⟨m, bd, em⟩ := ih hk' _ _ _ _ r
           ⟨hr, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
           ⟨hr2, by simp only [Value.TupleV.sizeOf_spec]; omega⟩ (by rw [hB.sound.value_eq]; exact he)
-        refine ⟨m, fun hk => bd (by simpa [nbKind] using hN _ _ _ h (by simpa [nbKind] using hk)),
+        refine ⟨m, fun hk => bd (by simpa [nbKind] using hN.1 _ _ _ h (by simpa [nbKind] using hk)),
           fun f hf => ?_⟩
         have e : O.value_eq P f _ _ = _ := em f hf
         show O.value_eq P f _ _ = _
@@ -1198,14 +1318,23 @@ theorem rel_value_eq_size (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A : 
         simp only [Option.some.injEq, Prod.mk.injEq] at hfs
         obtain ⟨_, rfl⟩ := hfs
         simp only [dite_true] at he
-        have hk' : S.extEq = false := by
-          rcases hfo with h' | h'
-          · exact h'
-          · simp [foKind] at h'
-        obtain ⟨m, _, em⟩ := ih (.inl hk') _ _ _ _ r
+        have hk' : S.extEq = false ∨
+            foKind A (.tuple ((substFields ks fs).map Prod.snd)) = true := by
+          cases hx : S.extEq
+          · exact .inl rfl
+          · refine .inr ?_
+            have hs : A s = true ∧ foKinds A ks = true := by
+              rcases hfo with h' | h'
+              · rw [hx] at h'; cases h'
+              · simpa [foKind] using h'
+            simp only [foKind, substFields_snd]
+            exact foKinds_subst hs.2 _ ((hS hx).2 _ _ _ h hs.1)
+        obtain ⟨m, bd, em⟩ := ih hk' _ _ _ _ r
           ⟨hr, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
           ⟨hr2, by simp only [Value.TupleV.sizeOf_spec]; omega⟩ (by rw [hB.sound.value_eq]; exact he)
-        refine ⟨m, fun hk => by simp [nbKind] at hk, fun f hf => ?_⟩
+        refine ⟨m, fun hk => bd (by
+          simp only [nbKind, Bool.and_eq_true, substFields_snd] at hk ⊢
+          exact nbKinds_subst hk.2 _ (hN.2 _ _ _ h hk.1)), fun f hf => ?_⟩
         have e : O.value_eq P f _ _ = _ := em f hf
         show O.value_eq P f _ _ = _
         rw [hB.sound.value_eq] at e
@@ -1219,7 +1348,7 @@ theorem rel_value_eq_size (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A : 
         simp only [sort_equality_ctor (hB.pctor _ _ _ h), hcd, dite_false]
 
 /-- `rel_value_eq_size`, for values of any size. -/
-theorem rel_value_eq (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {k : Kind} (hc : Cmp S k) :
+theorem EqBase.value_eq (hB : EqBase O Ps P N R E Ko S eq b1 b2) {k : Kind} (hc : Cmp S k) :
     EqUp O Ps P (Nb S k) fuel (Rel O P N R E T0 Ko S k) := by
   obtain ⟨A, hA, hk⟩ := hc
   intro a a' b b' r ha hb he
@@ -1228,7 +1357,11 @@ theorem rel_value_eq (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {k : Kind}
   by_cases h : Nb S k
   · obtain ⟨B, hN, hn⟩ := h
     exact (go B hN).weaken fun _ => hn
-  · exact (go (fun _ => false) fun _ _ _ _ h => by cases h).weaken fun h' => absurd h' h
+  · exact (go (fun _ => false) ⟨fun _ _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩).weaken
+      fun h' => absurd h' h
+
+theorem rel_value_eq (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {k : Kind} (hc : Cmp S k) :
+    EqUp O Ps P (Nb S k) fuel (Rel O P N R E T0 Ko S k) := hB.eqs.value_eq hc
 
 theorem rel_tuple_inv {k : Kind} {v v' : Value} {ks : List Kind}
     (h : Rel O P N R E T0 Ko S k v v') (hk : k = .tuple ks) :

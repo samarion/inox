@@ -256,7 +256,7 @@ theorem rel_value_eq_back_size (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) 
     cases hb with
     | elem _ _ _ hw =>
       have hf := hB.flat i (by simpa only [nbKind] using hk)
-      rw [(hf.2 _ _ hv).1, (hf.2 _ _ hv).2 _ _ hw] at he
+      rw [hf _ _ _ _ hv hw] at he
       exact same (by rw [(hB.keyS i).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩, he])
   | other a v hv =>
     cases hb with
@@ -272,7 +272,6 @@ theorem rel_value_eq_back_size (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) 
     rw [← he]
     simp only [hB.sound.value_eq]
   | bag => simp [nbKind] at hk
-  | app => simp [nbKind] at hk
   | tupleNil =>
     cases hb
     refine same ?_
@@ -329,7 +328,36 @@ theorem rel_value_eq_back_size (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) 
         obtain ⟨_, rfl⟩ := hfs
         simp only [dite_true] at he ⊢
         have e := (ih (k := .tuple (fs.map Prod.snd))
-          (by simpa [nbKind] using hN _ _ _ h (by simpa [nbKind] using hk)) _ _ _ _ r
+          (by simpa [nbKind] using hN.1 _ _ _ h (by simpa [nbKind] using hk)) _ _ _ _ r
+          ⟨hr, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+          ⟨hr2, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
+          (by rw [hB.sound.value_eq]; exact he)).at
+        rw [hB.sound.value_eq] at e
+        exact e
+      · simp only [hcd, dite_false] at he ⊢
+        exact he
+  | @app c s fs ks tps tps' vs vs' h hr _ _ =>
+    simp only [Value.ADTV.sizeOf_spec] at ha
+    have := size_pos tps
+    cases hb with
+    | @app d _ fs2 _ tps2 _ ws ws' h2 hr2 =>
+      simp only [Value.ADTV.sizeOf_spec] at hbn
+      have := size_pos tps2
+      rw [hB.sound.value_eq] at he
+      simp only [sort_equality_ctor (hB.pctor _ _ _ h)] at he
+      refine same ?_
+      rw [hB.sound.value_eq]
+      simp only [sort_equality_ctor (hB.pctorS _ _ _ h)]
+      by_cases hcd : c = d
+      · subst hcd
+        have hfs := h.symm.trans h2
+        simp only [Option.some.injEq, Prod.mk.injEq] at hfs
+        obtain ⟨_, rfl⟩ := hfs
+        simp only [dite_true] at he ⊢
+        have e := (ih (k := .tuple ((substFields ks fs).map Prod.snd))
+          (by
+            simp only [nbKind, Bool.and_eq_true, substFields_snd] at hk ⊢
+            exact nbKinds_subst hk.2 _ (hN.2 _ _ _ h hk.1)) _ _ _ _ r
           ⟨hr, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
           ⟨hr2, by simp only [Value.TupleV.sizeOf_spec]; omega⟩
           (by rw [hB.sound.value_eq]; exact he)).at
