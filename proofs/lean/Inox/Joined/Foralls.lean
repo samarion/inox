@@ -4851,7 +4851,7 @@ def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × 
   | some (_, g) =>
     if closedIn 100 [] T then (guardedSort S μ qd T).map fun (T', k) => (.Param x T', k, some g)
     else none
-  | none => (dataParam S.wraps M x T).map fun (p, k) => (p, k, none)
+  | none => (dataParam S.wraps M S.instOf x T).map fun (p, k) => (p, k, none)
 
 /-- `guardedParam` of each parameter. -/
 def guardedParams (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
@@ -5113,13 +5113,11 @@ def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) :
     (match a with
       | .BooleanLiteral b => b
       | .And as => as.all (unfTypingOk R L Γ n es T κ)
-      | .IfExpr g a1 a2 => match κ with
-        | some (cI, _) => match testAt R L Γ es cI (match T with
-            | .ADTType _ tps => erase_all tps
-            | _ => []) g with
+      | .IfExpr g a1 a2 => match κ, T with
+        | some (cI, _), .ADTType _ tps => match testAt R L Γ es cI (erase_all tps) g with
           | some b => unfTypingOk R L Γ n es T κ (if b then a1 else a2)
           | none => false
-        | none => false
+        | _, _ => false
       | _ => false) ||
     (match T, κ with
       | .RefinementType _ B _, _ => unfTypingOk R L Γ n es B κ a
