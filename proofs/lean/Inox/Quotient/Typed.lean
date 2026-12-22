@@ -96,7 +96,7 @@ def fieldTys : Program → Id → List Ty → Option (List Ty)
     | _ => none
 
 /-- The value has the erased type: what the typing of a value says of it without the refinements
-of the type. A value of a sort keeps that it is typed. -/
+of the type. A value of a sort keeps that it is typed, and a function that it is admitted. -/
 inductive HasE (O : Oracle) (P : Program) : Ty → Value → Prop where
   | prim {T : Ty} {v : Value} : prim_has_type v T = true → HasE O P T v
   | generic {x : Id} {i : Int} : HasE O P (.TypeParameter x) (.GenericV x i)
@@ -106,7 +106,7 @@ inductive HasE (O : Oracle) (P : Program) : Ty → Value → Prop where
       HasE O P (.SetType u) (.SetV b xs)
   | bag {u b : Ty} {xs : List BagEntry} : (∀ x n, BagEntry.BagEntry x n ∈ xs → HasE O P u x) →
       (∃ fuel, distinct_values O P fuel (bag_elems xs) = .Ok true) →
-      HasE O P (.BagType u) (.BagV b xs)
+      (∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n) → HasE O P (.BagType u) (.BagV b xs)
   | map {u w kt vt : Ty} {xs : List MapEntry} {d : Value} :
       (∀ x v, MapEntry.MapEntry x v ∈ xs → HasE O P u x) →
       (∀ x v, MapEntry.MapEntry x v ∈ xs → HasE O P w v) → HasE O P w d →
@@ -115,7 +115,8 @@ inductive HasE (O : Oracle) (P : Program) : Ty → Value → Prop where
       fieldTys P c tps = some ts → vs.length = ts.length → (∀ p ∈ vs.zip ts, HasE O P p.2 p.1) →
       (∃ env args, O.has_type P env (.ADTV c tps vs) (.ADTType s args) = true) →
       HasE O P (.ADTType s tps) (.ADTV c tps vs)
-  | clo {ts : List Ty} {u : Ty} {v : Value} : HasE O P (.FunctionType ts u) v
+  | clo {ts : List Ty} {u T : Ty} {v : Value} : erase T = .FunctionType ts u →
+      admitted O P T v = true → HasE O P (.FunctionType ts u) v
   | prop {v : Value} : HasE O P .PropType v
 
 @[simp] theorem env_types_bind (env : Env) (x : Id) (v : Value) :
@@ -221,14 +222,14 @@ theorem all_typed {env : Env} {u : Ty} : ∀ {xs : List Value}, O.all_have_type 
     · exact all_typed h.2 x hx
 
 theorem bag_typed {env : Env} {u : Ty} : ∀ {xs : List BagEntry}, O.bag_has_type P env xs u = true →
-    ∀ x n, BagEntry.BagEntry x n ∈ xs → O.has_type P env x u = true
+    ∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ O.has_type P env x u = true
   | [], _, _, _, hx => by cases hx
   | .BagEntry y k :: xs, h, x, n, hx => by
     rw [(hT.sound hO.toSoundRest).bag_has_type _ _ _ _
       (hT.wf (q := .bag_has_type P env (.BagEntry y k :: xs) u) h)] at h
-    simp only [Bool.and_eq_true] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     rcases List.mem_cons.1 hx with e | hx
-    · cases e; exact h.1.2
+    · cases e; exact h.1
     · exact bag_typed h.2 x n hx
 
 theorem map_typed {env : Env} {u w : Ty} : ∀ {xs : List MapEntry},
@@ -268,8 +269,15 @@ theorem hasE_of_type : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat)
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | BVType | FPType
   | RoundingModeType => unfold resolveT; exact .prim h
   | PropType => unfold resolveT; exact .prop
-  | FunctionType => rw [resolveT]; exact .clo
-  | PiType => rw [resolveT]; exact .clo
+  | FunctionType | PiType =>
+    dsimp only at h
+    split at h
+    · simp only [Bool.and_eq_true] at h
+      have ha := h.2.2
+      rw [Intended.soundRest_resolve_eq hO.toSoundRest] at ha
+      rw [resolveT] at ha ⊢
+      exact .clo rfl ha
+    · cases h
   | TypeParameter x =>
     dsimp only at h
     split at h
@@ -310,7 +318,8 @@ theorem hasE_of_type : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat)
     split at h
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       rw [resolveT]
-      exact .bag (fun x n hx => sub x (size_bag hx) env u (bag_typed hT hO h.2.1 x n hx)) h.2.2
+      exact .bag (fun x n hx => sub x (size_bag hx) env u (bag_typed hT hO h.2.1 x n hx).2) h.2.2
+        fun x n hx => (bag_typed hT hO h.2.1 x n hx).1
     · cases h
   | MapType u w =>
     dsimp only at h
@@ -708,7 +717,7 @@ theorem hasS_of_hasE (hO : O.Sound) (hL : Laws O P (TypedRep O P)) {T : Ty} {v :
     exact .tuple (by rw [shapeA_length, hl]) (zip_shapeA fun p hp =>
       ih p hp (cmpA_mem hc _ (List.of_mem_zip (a := p.1) (b := p.2) hp).2))
   | set _ ih => intro hc; exact .set fun x hx => ih x hx hc
-  | @bag u _ _ he hd ih =>
+  | @bag u _ _ he hd _ ih =>
     intro hc
     simp only [cmpT] at hc
     have hx := fun x n hx => ih x n hx (cmpT_weak hC.weak hc false)
