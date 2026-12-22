@@ -717,7 +717,7 @@ def freeChecks (R : InputRead) (r : TermSteps) (L : Link) : Inox.Rules.ResultChe
     else none
 
 /-- The calls that have values where their guards hold: those that the steps give
-(`Inox.Rules.callsI`, `Inox.Rules.stepCalls`), and those under total functions (`totalK`). -/
+(`Inox.Rules.callsI`, `Inox.Rules.stepCalls`), and those that need no step (`totalK`). -/
 def valuesOf (R : InputRead) (r : TermSteps) (L : Link) :
     List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm) :=
   let J := Inox.Rules.callsI r ++ Inox.Rules.stepCalls r (appCall R r L) (Inox.Rules.callsI r)
