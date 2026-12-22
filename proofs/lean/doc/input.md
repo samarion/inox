@@ -247,7 +247,7 @@ whether each encoded expression is what the encoder makes of its expression
 `covers_encoded` states the theorem for a certificate: where the constraints
 that are covered all evaluate to `true` in a program that has the functions of
 the input, so do their encoded terms in a program that has their bodies after
-the encoders and defines the encoder's datatype as the encoder does, on values
+the encoders and defines the encoder's datatypes as the encoder does, on values
 of the free variables that relate.
 
 How the input is read:
@@ -1375,24 +1375,22 @@ two readings of the query: where it applies their codes, and where a dispatcher 
 checker uses the clauses with these typings (`typedAppsX`), as the calls that give values are known
 in the intended models of its steps.
 
-A typing of a function value at its type without refinements holds of the closures of the lambdas of
-the query too (`Link.clTyped`). Inox gives a closure such a type (`has_type_of_funPlain`,
-[`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)) where it is admissible and evaluation
-takes the arguments that Inox types to values of the type of the result. The closures of a lambda
-whose body type checks are admissible (`admissible_lam_caps`), whatever function values, reals and
-datatypes they capture: the instances of functions that the semantics checks each captured value
-with are merged with those of the body. The parameters may be of function types; sets, bags and maps
-are left out, and total functions, where a closure has a type only if its applications terminate.
-The function values that other function values return have such a type where the ones that return
-them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the graphs whose
-function values are typed are the largest set of graphs that this holds of (`Link.typedGs`), so that
-function values may return and take each other's.
-
-In general, the values that `admissible` admits at a type are exactly the values of type-checked
-closures at the type without refinements (`admissible_iff_tcv`,
-[`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and in programs of
-total functions too. The values of an unbound type parameter carry the parameter (`GenericV`), so a
+The values that `admissible` admits at a type are exactly the values of type-checked closures at
+the type without refinements (`admissible_iff_tcv`,
+[`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and whatever the
+closures capture. The values of an unbound type parameter carry the parameter (`GenericV`), so a
 closure may capture them, as `(y: T) => x == y` does.
+
+A typing of a function value at its type without refinements holds of the closures of the lambdas of
+the query too (`Link.clTyped`). Where functions are partial, Inox gives every value of type-checked
+closures its type without refinements (`typed_of_tcv`,
+[`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)), if the type is of `typedTy`: function
+values may take function values at any depth, and return function values and tuples of them. Sets,
+bags and maps are left out. Where functions are total, a closure has a type only if its applications
+terminate. The function values that other function values return have their type there where the ones
+that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
+graphs whose function values are typed are the largest set of graphs that this holds of
+(`Link.typedGs`), so that function values may return and take each other's.
 
 The converse, that a term is of a type, comes from the same types
 (`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
@@ -1530,7 +1528,7 @@ query (`Link.guardSyms`), which would need its program to type the closures.
 
 ## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
 
-The link doesn't relate the bags of the input to the encoder's datatype in the
+The link doesn't relate the bags of the input to the encoder's bags in the
 query. Instead, `encodedInput` reads the input as the encoder makes it: the
 definitions of the encoder, which the certificate names in its `encoders`
 witness, and the encoded terms of the constraints, which the link lowers to the
@@ -1543,9 +1541,11 @@ inputs of variables of the integers, the Booleans and the bags of integers,
 with no functions or datatypes of their own.
 
 A bag literal of one element with a positive multiplicity, `(bag.singleton e
-n)`, is encoded as the `Node` of a `Leaf` and of the `Elem` of `e` and `n`, under
-an `ite` whose condition is `false` (the encoder's test for the elements before
-it, of which there are none): `Encodes.single`, which `encodesCheck` checks.
+n)`, is encoded as the bag of the `Node` of a `Leaf` and of the `Elem` of `e` and
+`n`, under an `ite` whose condition is `false` (the encoder's test for the
+elements before it, of which there are none): `Encodes.single`, which
+`encodesCheck` checks. The operand of an operation is the tree of a bag: the
+tree that a bag is built of, or the field `tree` of another bag (`IsOperand`).
 
 The constraints of `expressions/bags` with one bag operation, and those with
 bag literals of one element, have no solution so.

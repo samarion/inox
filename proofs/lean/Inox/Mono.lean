@@ -171,7 +171,7 @@ def VeLe (O : Oracle) (P : Program) (n m : Int) (a b : Value) : Prop :=
 /-- A value that `map_get` gives: the default or the value of an entry. -/
 def MapVal (xs : List MapEntry) (d a : Value) : Prop := a = d ∨ ∃ x, MapEntry.MapEntry x a ∈ xs
 
-theorem map_get_val (hO : O.Sound) {fuel : Int} {k d a : Value} :
+theorem map_get_val (hO : O.SoundRest) {fuel : Int} {k d a : Value} :
     ∀ {xs : List MapEntry}, O.map_get P fuel xs k d = .Ok a → MapVal xs d a
   | [], h => by rw [hO.map_get] at h; cases h; exact .inl rfl
   | .MapEntry x v :: rest, h => by
@@ -186,7 +186,7 @@ theorem map_get_val (hO : O.Sound) {fuel : Int} {k d a : Value} :
     · cases h
     · cases h
 
-theorem le_values_eq (hO : O.Sound) : ∀ {xs ys : List Value},
+theorem le_values_eq (hO : O.SoundRest) : ∀ {xs ys : List Value},
     (∀ x ∈ xs, ∀ y ∈ ys, VeLe O P n m x y) → Le (O.values_eq P n xs ys) (O.values_eq P m xs ys)
   | [], ys, _ => by rw [hO.values_eq P n, hO.values_eq P m]; exact Le.refl _
   | _ :: _, [], _ => by rw [hO.values_eq P n, hO.values_eq P m]; exact Le.refl _
@@ -199,7 +199,7 @@ theorem le_values_eq (hO : O.Sound) : ∀ {xs ys : List Value},
         h a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb)
     · exact Le.refl _
 
-theorem le_set_contains (hO : O.Sound) {v : Value} : ∀ {xs : List Value},
+theorem le_set_contains (hO : O.SoundRest) {v : Value} : ∀ {xs : List Value},
     (∀ x ∈ xs, VeLe O P n m x v) → Le (O.set_contains P n xs v) (O.set_contains P m xs v)
   | [], _ => by rw [hO.set_contains P n, hO.set_contains P m]; exact Le.refl _
   | x :: rest, h => by
@@ -224,7 +224,7 @@ theorem le_both {a a' b b' : Result Bool} (ha : Le a a') (hb : Le b b') :
       all_goals exact .inl rfl
     · exact .refl _
 
-theorem le_subset (hO : O.Sound) {ys : List Value} : ∀ {xs : List Value},
+theorem le_subset (hO : O.SoundRest) {ys : List Value} : ∀ {xs : List Value},
     (∀ x ∈ xs, ∀ y ∈ ys, VeLe O P n m y x) → Le (O.subset P n xs ys) (O.subset P m xs ys)
   | [], _ => by rw [hO.subset P n, hO.subset P m]; exact Le.refl _
   | x :: rest, h => by
@@ -233,7 +233,7 @@ theorem le_subset (hO : O.Sound) {ys : List Value} : ∀ {xs : List Value},
     exact le_both (le_set_contains hO fun y hy => h x List.mem_cons_self y hy)
       (le_subset hO fun a ha => h a (List.mem_cons_of_mem _ ha))
 
-theorem le_bag_get (hO : O.Sound) {v : Value} : ∀ {xs : List BagEntry},
+theorem le_bag_get (hO : O.SoundRest) {v : Value} : ∀ {xs : List BagEntry},
     (∀ x k, BagEntry.BagEntry x k ∈ xs → VeLe O P n m x v) →
     Le (O.bag_get P n xs v) (O.bag_get P m xs v)
   | [], _ => by rw [hO.bag_get P n, hO.bag_get P m]; exact Le.refl _
@@ -245,7 +245,7 @@ theorem le_bag_get (hO : O.Sound) {v : Value} : ∀ {xs : List BagEntry},
     · exact Le.refl _
     · exact le_bag_get hO fun a j ha => h a j (List.mem_cons_of_mem _ ha)
 
-theorem le_sub_bag (hO : O.Sound) {ys : List BagEntry} : ∀ {xs : List BagEntry},
+theorem le_sub_bag (hO : O.SoundRest) {ys : List BagEntry} : ∀ {xs : List BagEntry},
     (∀ x k, BagEntry.BagEntry x k ∈ xs → ∀ y j, BagEntry.BagEntry y j ∈ ys → VeLe O P n m y x) →
     Le (O.sub_bag P n xs ys) (O.sub_bag P m xs ys)
   | [], _ => by rw [hO.sub_bag P n, hO.sub_bag P m]; exact Le.refl _
@@ -257,7 +257,7 @@ theorem le_sub_bag (hO : O.Sound) {ys : List BagEntry} : ∀ {xs : List BagEntry
     · exact le_sub_bag hO fun a i ha => h a i (List.mem_cons_of_mem _ ha)
     · exact Le.refl _
 
-theorem le_map_get (hO : O.Sound) {k d : Value} : ∀ {xs : List MapEntry},
+theorem le_map_get (hO : O.SoundRest) {k d : Value} : ∀ {xs : List MapEntry},
     (∀ x v, MapEntry.MapEntry x v ∈ xs → VeLe O P n m x k) →
     Le (O.map_get P n xs k d) (O.map_get P m xs k d)
   | [], _ => by rw [hO.map_get P n, hO.map_get P m]; exact Le.refl _
@@ -269,7 +269,7 @@ theorem le_map_get (hO : O.Sound) {k d : Value} : ∀ {xs : List MapEntry},
     · exact Le.refl _
     · exact le_map_get hO fun a w ha => h a w (List.mem_cons_of_mem _ ha)
 
-theorem le_same_entries (hO : O.Sound) {ks0 xs ys : List MapEntry} {d e : Value}
+theorem le_same_entries (hO : O.SoundRest) {ks0 xs ys : List MapEntry} {d e : Value}
     (hx : ∀ k w, MapEntry.MapEntry k w ∈ ks0 → ∀ x v, MapEntry.MapEntry x v ∈ xs → VeLe O P n m x k)
     (hy : ∀ k w, MapEntry.MapEntry k w ∈ ks0 → ∀ x v, MapEntry.MapEntry x v ∈ ys → VeLe O P n m x k)
     (hv : ∀ a b, MapVal xs d a → MapVal ys e b → VeLe O P n m a b) : ∀ {ks : List MapEntry},
@@ -302,7 +302,7 @@ theorem sizeOf_mem_lt {α : Type} [SizeOf α] {x : α} {xs : List α} (h : x ∈
     sizeOf x < sizeOf xs := List.sizeOf_lt_of_mem h
 
 /-- The equality of values is monotone in the fuel where calls are. -/
-theorem le_value_eq (hO : O.Sound)
+theorem le_value_eq (hO : O.SoundRest)
     (hcall : ∀ c f, sort_equality P c = some f →
       ∀ tps tenv vs, Le (call O P false n f tps tenv vs) (call O P false m f tps tenv vs)) :
     ∀ N : Nat, ∀ a b : Value, sizeOf a < N → sizeOf b < N → VeLe O P n m a b
@@ -393,9 +393,13 @@ theorem le_value_eq (hO : O.Sound)
         dsimp only
         simp only [Value.ADTV.sizeOf_spec] at hs hs'
         split
-        · rename_i hse
-          le_step (hcall _ _ hse _ _ _)
-          exact Le.refl _
+        · -- the equivalence of a quotient on the representations, the one field of each value
+          rename_i hse
+          rcases xs with _ | ⟨x, _ | ⟨x', xs'⟩⟩ <;> rcases ys with _ | ⟨y, _ | ⟨y', ys'⟩⟩ <;>
+            (try dsimp only) <;> first
+            | exact Le.refl _
+            | (le_step (hcall _ _ hse _ _ _)
+               exact Le.refl _)
         · split
           · exact le_values_eq hO fun x hx y hy =>
               ih x y (by have := sizeOf_mem_lt hx; omega) (by have := sizeOf_mem_lt hy; omega)
@@ -404,7 +408,7 @@ theorem le_value_eq (hO : O.Sound)
     | _ => exact Le.refl _
 
 /-- `le_value_eq` of all values. -/
-theorem le_value_eq' (hO : O.Sound)
+theorem le_value_eq' (hO : O.SoundRest)
     (hcall : ∀ f tps tenv vs, Le (call O P false n f tps tenv vs) (call O P false m f tps tenv vs))
     (a b : Value) : VeLe O P n m a b :=
   le_value_eq hO (fun _ _ _ => hcall _) (sizeOf a + sizeOf b + 1) a b (by omega) (by omega)
@@ -420,9 +424,9 @@ theorem Le.antisymm {α : Type} {r r' : Result α} (h : Le r r') (h' : Le r' r) 
 theorem value_eq_fuel (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (n m : Int)
     (a b : Value) : O.value_eq P n a b = O.value_eq P m a b :=
   Le.antisymm
-    (le_value_eq hO (fun c f h => by rw [hEq c] at h; cases h) (sizeOf a + sizeOf b + 1) a b
+    (le_value_eq hO.toSoundRest (fun c f h => by rw [hEq c] at h; cases h) (sizeOf a + sizeOf b + 1) a b
       (by omega) (by omega))
-    (le_value_eq hO (fun c f h => by rw [hEq c] at h; cases h) (sizeOf a + sizeOf b + 1) a b
+    (le_value_eq hO.toSoundRest (fun c f h => by rw [hEq c] at h; cases h) (sizeOf a + sizeOf b + 1) a b
       (by omega) (by omega))
 
 theorem veLe_fuel (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (n m : Int)
@@ -437,7 +441,7 @@ theorem le_set_insert {xs : List Value} {v : Value} :
   rw [set_insert, set_insert]
   split
   · exact Le.refl _
-  le_step (le_set_contains (xs := without_closures xs) hO fun x _ => hve x v)
+  le_step (le_set_contains (xs := without_closures xs) hO.toSoundRest fun x _ => hve x v)
   exact Le.refl _
 
 theorem le_set_insert_all : ∀ {xs vs : List Value},
@@ -453,20 +457,20 @@ theorem le_set_filter {ys : List Value} {keep : Bool} : ∀ {xs : List Value},
   | [] => by rw [set_filter, set_filter]; exact Le.refl _
   | x :: rest => by
     rw [set_filter, set_filter]
-    le_step (le_set_contains hO fun y _ => hve y x)
+    le_step (le_set_contains hO.toSoundRest fun y _ => hve y x)
     le_step (le_set_filter (xs := rest))
     exact Le.refl _
 
 theorem le_subset' {xs ys : List Value} : Le (O.subset P n xs ys) (O.subset P m xs ys) :=
-  le_subset hO fun _ _ _ _ => hve _ _
+  le_subset hO.toSoundRest fun _ _ _ _ => hve _ _
 
 theorem le_set_contains' {xs : List Value} {v : Value} :
     Le (O.set_contains P n xs v) (O.set_contains P m xs v) :=
-  le_set_contains hO fun _ _ => hve _ _
+  le_set_contains hO.toSoundRest fun _ _ => hve _ _
 
 theorem le_map_get' {xs : List MapEntry} {k d : Value} :
     Le (O.map_get P n xs k d) (O.map_get P m xs k d) :=
-  le_map_get hO fun _ _ _ => hve _ _
+  le_map_get hO.toSoundRest fun _ _ _ => hve _ _
 
 omit hO in
 theorem le_map_remove {k : Value} : ∀ {xs : List MapEntry},
@@ -488,10 +492,10 @@ theorem le_map_put {xs : List MapEntry} {k v : Value} :
 
 theorem le_bag_get' {xs : List BagEntry} {v : Value} :
     Le (O.bag_get P n xs v) (O.bag_get P m xs v) :=
-  le_bag_get hO fun _ _ _ => hve _ _
+  le_bag_get hO.toSoundRest fun _ _ _ => hve _ _
 
 theorem le_sub_bag' {xs ys : List BagEntry} : Le (O.sub_bag P n xs ys) (O.sub_bag P m xs ys) :=
-  le_sub_bag hO fun _ _ _ _ _ _ => hve _ _
+  le_sub_bag hO.toSoundRest fun _ _ _ _ _ _ => hve _ _
 
 omit hO in
 theorem le_bag_remove {v : Value} : ∀ {xs : List BagEntry},
@@ -617,7 +621,7 @@ end
 theorem frag_mono (hO : O.Sound)
     (hcall : ∀ g f tps tenv vs, Le (call O P g n f tps tenv vs) (call O P g m f tps tenv vs))
     {e : Expr} (he : Frag e) : ∀ env, Le (eval O P g n env e) (eval O P g m env e) := by
-  have hve := le_value_eq' hO (hcall false)
+  have hve := le_value_eq' hO.toSoundRest (hcall false)
   induction he with
   | assume _ _ ihp ihb =>
     intro env; rw [eval, eval]; le_step (le_bool (ihp env)); split
