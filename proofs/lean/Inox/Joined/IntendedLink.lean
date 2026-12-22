@@ -4640,9 +4640,9 @@ private theorem inl_intended {R : InputRead} {L : Link} :
   | Stuck => simp [hl] at h
   | OutOfFuel => simp [hl] at h
 
-private theorem urefs_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
+private theorem urefs_intended {O : Inox.Semantics.Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} (hTW : O.TypingWF R.program) {r : Inox.TermSteps} {L : Link}
-    (hIT : InputRead.InterpsTyped O R) (hHeld : heldOk R.funs R.sorts = true)
+    (hIT : InputRead.InterpsTyped O R)
     (hυ : unintsCheck R r L = true) (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hUr : L.ur = [] ∨ L.ur = L.refsOf R) (hFun : IntendedFunHyps O R L) :
     ∀ f xs y pred, (L.sig R).urefs.lookup f = some (xs, y, pred) → ∀ c g ks k,
@@ -4659,7 +4659,7 @@ private theorem urefs_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
   rcases hUr with h0 | hrr
   · simp [Link.sig, h0] at hr
   · rw [Link.sig, hrr] at hr
-    obtain ⟨fuel0, bs, hbs, hp, -⟩ := Inox.Joined.ref_holds hO hTW (refsHeld_of_heldOk hHeld)
+    obtain ⟨fuel0, bs, hbs, hp, -⟩ := Inox.Joined.ref_holds hO hRsp hTW
       hIT hυ hψ f xs y pred hr c g ks k hu hg fuel vs v hHas hv
     exact ⟨fuel0, bs, hbs, hp, hFun.unints_rtyp f c g hu fuel vs v hv⟩
 
@@ -4711,7 +4711,7 @@ private theorem invLow_intended {O : Inox.Semantics.Oracle} (hO : O.Sound)
   have hLamC := (Inox.Lowered.ValuesOk.mk
     (hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj) hFun.valKinds_typ).path
     (Lp := Inox.Lowered.LamPath O R.program (L.sig R))
-  have hRef := urefs_intended hO hTW hIT hLink.held hLink.unints hLink.ψ hUr hFun
+  have hRef := urefs_intended hO hRsp hTW hIT hLink.unints hLink.ψ hUr hFun
   have hMerge := mapsOk_intended hO hTW hlink hfnT hfn hlf hLink hLp0
   have hBase : (L.sig R).urefs ≠ [] → Inox.Lowered.BaseSound (linkIntendedGraph O R L) O R.program
       (linkProgram R r L0) Inox.Lowered.classCodes
@@ -6085,7 +6085,7 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
   have hLamC := (Inox.Lowered.ValuesOk.mk
     (hLamC_intended hO hDisp hLamsC hFun (ctors_intended hlink).capInj) hFun.valKinds_typ).path
     (Lp := Inox.Lowered.LamPath O R.program (L.sig R))
-  have hRef := urefs_intended hO hTW hit hL.held hL.unints hL.ψ hUr hFun
+  have hRef := urefs_intended hO hRsp hTW hit hL.unints hL.ψ hUr hFun
   have hMerge := mapsOk_intended hO hTW hlink hfnTL hfn hlf hL hLp0
   have hBase : (L.sig R).urefs ≠ [] → Inox.Lowered.BaseSound (linkIntendedGraph O R L) O R.program
       (linkProgram R r L0) Inox.Lowered.classCodes
