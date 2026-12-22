@@ -13747,8 +13747,11 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           -- a guard that a typing or a final constraint entails
           unfold guardOk at hg
           rw [← hLp0] at hg
-          simp only [List.any_eq_true] at hg
-          obtain ⟨e, he, hH⟩ := hg
+          simp only [Bool.or_eq_true, List.any_eq_true] at hg
+          rcases hg with hg | ⟨e, he, hH⟩
+          · -- an assumption of the typings of the variables
+            obtain ⟨Na, hNa⟩ := hAsm g' hg
+            exact ⟨Na, fun m hm => feval_boolA_true (hNa m hm)⟩
           obtain ⟨m0, hm0⟩ := hNt e he
           exact hLS g' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLam hLamC hInl
               hRef hMerge hBase (fun _ _ => rfl) rfl (Pc := R.sorted) ⟨rfl, rfl⟩
@@ -14396,7 +14399,7 @@ theorem guardOk_interps (R : InputRead) (is : List Interpretation) (r : TermStep
   funext q'
   unfold guardOk
   simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps,
-    typings_interps, exs_interps, typGuards_interps]
+    typings_interps, exs_interps, typGuards_interps, typedAsm_interps]
   rfl
 
 theorem plowOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

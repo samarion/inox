@@ -5196,10 +5196,12 @@ def typedAsmsOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr �
       | _ => false)
   | _ + 1, _ => false
 
-/-- The condition `g'` of an assumption of the query is entailed (`holdsCheck`) by a typing or a
-final constraint of the input, so it is true where the input holds. -/
+/-- The condition `g'` of an assumption of the query is an assumption of the typings of the
+variables (`typedAsm`), or is entailed (`holdsCheck`) by a typing or a final constraint of the
+input, so it is true where the input holds. -/
 def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  typedAsm R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g' ||
   (typings R ++ R.final).any fun e =>
     holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final)
       (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L g')
