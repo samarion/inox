@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Read
 import Inox.Joined.LamTR
+import Inox.Joined.Shapes
 import Inox.Lowered.KindLike
 
 namespace Inox.Joined
@@ -1243,21 +1244,35 @@ and `k` that of any of them, or they are the same up to the graphs that apply th
 def symKind (k k' : LK) : Bool :=
   vkSame k k' || k.primLike && k'.primLike || (k matches .prim) && (k' matches .code _) || k.like k'
 
-/-- The function values whose applications call `g` are values of the variables of the input:
-none is a closure of a lambda of the link or a result of another function value. Inox types these
-at the erasure of the type of `g` in every environment. It types a closure so only if its
-applications have values, where functions are total. -/
-def Link.clTyped (L : Link) (g : Id) : Bool :=
-  L.lm.all (·.2.2.2 != g) && L.lc.all (·.2.2.2 != g) && L.lf.all (·.2.2.2 != g) &&
-    L.ψr.all (·.2 != g)
+/-- No function value whose applications call `g` is a result of another function value. -/
+def Link.noRes (L : Link) (g : Id) : Bool := L.ψr.all (·.2 != g)
+
+/-- The semantics types the values that the lambdas of the link capture: no function value is a
+result of another function value, and the other values are of types of `capTyped`. -/
+def Link.capAdm (L : Link) (R : InputRead) : Bool :=
+  (L.lc ++ L.lf).all fun p => ((L.la.lookup p.1).getD []).all fun q =>
+    match L.ψ.lookup q.1 with
+    | some g => L.noRes g
+    | none => (L.lt.lookup q.1).all (capTyped R.ctors R.sorts)
+
+/-- Inox types the function values whose applications call `g` at the erasure of the type of `g`, in
+every environment: none is a result of another function value, and they are values of the variables
+of the input, or closures of lambdas of the link of a type of `fnTypedTy` (`Link.capAdm`). Inox types
+a closure so only if its applications have values, where functions are total. -/
+def Link.clTyped (L : Link) (R : InputRead) (g : Id) : Bool :=
+  L.noRes g &&
+    ((L.lm ++ (L.lc ++ L.lf)).all (·.2.2.2 != g) ||
+      !R.total && L.capAdm R && (match L.appTy R g with
+        | some (.FunctionType Ts U) => fnTypedTy R.ctors R.sorts Ts U
+        | _ => false))
 
 /-- The arguments that a function value takes at a parameter of the type `T` of function values
 are of a function of `Link.clTyped`. -/
 def Link.argTyped (L : Link) (R : InputRead) (T : Ty) : Bool :=
   match fnTyGraph L.fg T with
-  | some g => L.clTyped g
+  | some g => L.clTyped R g
   | none => match fnTyGraph (L.cg R) T with
-    | some g => L.clTyped g
+    | some g => L.clTyped R g
     | none => false
 
 /-- Inox types the values of the type `T`, a parameter of a function, that the lowering passes as
@@ -1347,7 +1362,7 @@ def Link.valKindsOf (L : Link) (R : InputRead) (t : Id) : List LK :=
         symKind k' (paramKind L.τ (L.elemData R) L.fg (L.cg R) U) then [paramKind L.τ (L.elemData R) L.fg (L.cg R) U] else []) ++
     match U with
     | .FunctionType As _ => (L.fnGraphs R).flatMap fun g => match L.appTy R g with
-      | some T => if tyEq 100 U (erase T) && L.clTyped g then
+      | some T => if tyEq 100 U (erase T) && L.clTyped R g then
           [LK.code g, LK.fn g As.length].filter (symKind k' ·) else []
       | none => []
     | _ => []
@@ -1918,12 +1933,25 @@ theorem typedVar_spec {L : Link} {R : InputRead} {r : TermSteps} {x : Id} {T : T
   · cases hv
 
 
+/-- The types of the query that the results of the type `U` of function values may be lowered to:
+the type itself with its type parameters, datatypes and bit-vectors replaced, the bit-vectors that
+stand for characters, floating-point numbers and rounding modes, or a datatype of the query.
+`resOk` checks which of these is one. -/
+def resTys (D : List Data) (M : List (Ty × Id)) (τs : List (Id × Id)) (U : Ty) : List Ty :=
+  lowTy τs M U :: lowConstTy τs M U :: smTy τs M U ::
+    (match U with
+      | .CharType => .BVType false 16
+      | .FPType e s => .BVType false (e + s)
+      | .RoundingModeType => .BVType false 3
+      | U => U) ::
+    D.map fun d => .ADTType d.name []
+
 /-- The applications of the variable `x` of the input are applications of a typed function
 variable of the query (the reading with the hints for function values), which the link lowers to
 a closure that applies its value through the function `g` of the graph (`fnT`): `x` is of the type
 of function values of `g`, `g` is no function of the query, of the equations or of `φ`, its
-arguments are as `appCheck` asks, and a function of the query applies function values of the
-lowered types of the arguments and of the result, integers and values of plain sorts. -/
+arguments are as `appCheck` asks, and the query has a type for its results (`resOk`), whether it
+applies function values of the type or not. -/
 def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
   | some T, some T' => isFunArrow T && tyEq 100 T T' &&
@@ -1939,12 +1967,8 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       SD.all (plainData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&
       L.fnT.lookup g == some Ts.length &&
-      (freeSigs r).any fun s => s.app && resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s.ret &&
-        match s.params.map Prod.snd with
-        | .FunctionType As B :: As' => tysEqB As As' && tyEq 100 B s.ret &&
-          As.length == Ts.length &&
-          As.all (fun A => plainQField SD A || A matches .FunctionType _ _)
-        | _ => false
+      (resTys (dataOf r) L.μ L.τs U ++ (freeSigs r).map (·.ret)).any
+        (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U)
     | _ => false
   | _, _ => false
 
