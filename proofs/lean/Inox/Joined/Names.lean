@@ -264,7 +264,7 @@ structure Link where
   values -/
   la : List (Id × List (Id × Id)) := []
   /-- the types of the variables of the input that the lambdas of `lc` and `lf` capture (`la`)
-  that are neither integers nor function values -/
+  that are neither integers nor function variables of `ψ` -/
   lt : List (Id × Ty) := []
   /-- the functions of `fnT` that apply the function values of parameters of function values
   and the closures of the lambdas of `lm`, one for each type without refinements, with the types
@@ -876,6 +876,32 @@ def Link.cg (L : Link) (R : InputRead) : List (Ty × Id) :=
     match L.appTy R g with
     | some (.FunctionType Ts U) => some (erase (.FunctionType Ts U), g)
     | _ => none
+
+/-- The dispatcher of the codes of the function values of a variable `x` that a lambda captures:
+the one that `ψ` gives a function variable of the input, or, for a variable of a function type that
+`Link.lt` gives, such as a parameter of the function whose body has the lambda, the graph of the
+function values of its type. -/
+def Link.capG (L : Link) (R : InputRead) (x : Id) : Option Id :=
+  match L.ψ.lookup x with
+  | some g => some g
+  | none => match L.lt.lookup x with
+    | some (.FunctionType As B) => fnTyGraph (L.cg R) (.FunctionType As B)
+    | _ => none
+
+theorem Link.capG_some {L : Link} {R : InputRead} {x g : Id} (h : L.ψ.lookup x = some g) :
+    L.capG R x = some g := by simp only [Link.capG, h]
+
+/-- `ψ` reads no variable as a code that `capG` doesn't. -/
+theorem Link.capG_none {L : Link} {R : InputRead} {x : Id} (h : L.capG R x = none) :
+    L.ψ.lookup x = none := by
+  cases hψ : L.ψ.lookup x with
+  | none => rfl
+  | some g => rw [Link.capG_some hψ] at h; cases h
+
+/-- A variable that neither `ψ` nor `Link.lt` has is no function value. -/
+theorem Link.capG_ints {L : Link} {R : InputRead} {x : Id}
+    (h : L.ψ.lookup x = none ∧ L.lt.lookup x = none) : L.capG R x = none := by
+  simp only [Link.capG, h.1, h.2]
 
 /-- The function that `cg` gives the function values of a type applies function values of a
 type with the same erasure. -/
@@ -1560,7 +1586,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   lams c := ((L.lm.lookup c).map fun (ps, b, h) => (ps, b, .fn h ps.length)) <|>
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)
   lamArgs c := (L.la.lookup c).getD []
-  lamKind _ x := match L.ψ.lookup x with
+  lamKind _ x := match L.capG R x with
     | some g => match L.fnT.lookup g with
       | some n => .fn g n
       | none => .code g
