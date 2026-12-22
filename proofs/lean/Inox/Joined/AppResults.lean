@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Applications
 import Inox.TypedTerms.Results
+import Inox.TypedTerms.Symbols
 
 /-!
 # The typing of the results of function values in the query
@@ -563,18 +564,30 @@ theorem codeResults_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosT
 
 end Sound
 
+/-- The calls of typing symbols that the definitions of the script name. -/
+def symCalls (r : TermSteps) : List SmtTerm :=
+  ((r.typingCalls.map __eo_to_smt).filterMap fun
+    | .eq _ (.Apply h z) => some (.Apply h z)
+    | _ => none).eraseDups
+
+/-- The call `c` is one of a function of the query that applies function values, to all its
+arguments. -/
+def appCall (R : InputRead) (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
+  (sigsR r).any fun s => decide (smtHead c = .UConst (nm s.name) (s.toDef (dataOf r)).ty) &&
+    decide ((smtArgs c).length = s.params.length) && (s.app || ((L.sig R).apps s.name).isSome)
+
 /-- The clauses that the types of the variables of the input give of the terms of the query
-(`Inox.TypedTerms.typingClauses`), and the uninterpreted functions of their results (`codeRefs`,
-`codeResults`), through the parts of values and through the applications of function values among
-the calls of `J` (`appStep`): the calls of the typing symbols, the predicates
-of the refinements and the invariants of the datatypes. -/
+(`Inox.TypedTerms.typingClauses`), the typing symbols of their terms (`symRefs`), and the
+uninterpreted functions of their results (`codeRefs`, `codeResults`), through the parts of values and
+through the applications of function values among the calls of `J` (`appStep`): the calls of the
+typing symbols, the predicates of the refinements and the invariants of the datatypes. -/
 def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
     List SmtTerm :=
   let D := dataOf r
   let A := appTermsOf D (sigsR r) J
   let sc := typedScan r
   let rs := typedRefs R r L
-  let cs := codeRefs R r L A
+  let cs := codeRefs R r L A ++ symRefs (linkBuild R r L) (symCalls r)
   let front := rs.map (fun t => ([], t)) ++ (cs ++ codeResults R r L rs A)
   leafClauses
     (fun t => typingLeaf D (sigsR r) L.tys t ++
@@ -588,6 +601,9 @@ theorem typedAppsX_interps (R : InputRead) (is : List Interpretation) (r : TermS
   unfold typedAppsX codeResults appStep appStepAt linkBuild
   rw [linkPredEval_interps]
   rfl
+
+theorem appCall_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    appCall { R with interps := is } r L = appCall R r L := rfl
 
 /-- The calls of `J` that `appTermsOf` reads have values where the guards of `J` hold. -/
 theorem appTermsOf_ok [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -659,7 +675,8 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     have hS := sigOk_of_check hD (foData_of_source hsrc') hsrc.1.1.1.2
     have h0 : GHold (dataOf r) O R.program (L.sig R).ctors (codesT (linkCd O R.program))
         (linkCT (linkCd O R.program) R L) M ((typedRefs R r L).map (fun t => ([], t)) ++
-          (codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J) ++
+          ((codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J) ++
+              symRefs (linkBuild R r L) (symCalls r)) ++
             codeResults R r L (typedRefs R r L) (appTermsOf (dataOf r) (sigsR r) J))) := by
       intro G r' hm
       rcases List.mem_append.mp hm with hm | hm
@@ -667,7 +684,10 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
         cases heq
         exact .inr (hrs _ hr')
       rcases List.mem_append.mp hm with hm | hm
-      · obtain ⟨hte, hct, h | ⟨v, w, hv, -⟩⟩ := codeRefs_ok hL hM.1 hS hA hm
+      · rcases List.mem_append.mp hm with hm | hm
+        swap
+        · exact symRefs_ok (c := linkBuild R r L) hO hTW hty hsat.1 hS hG (hM.1 1) _ _ _ hm
+        obtain ⟨hte, hct, h | ⟨v, w, hv, -⟩⟩ := codeRefs_ok hL hM.1 hS hA hm
         · exact .inl h
         · exact .inr ⟨[], by rw [hct]; trivial, v, w, by rw [hte]; exact hv⟩
       · exact codeResults_ok hO hTW hty hsrc' hP hG hL hM hsat.1 hrs hA _ _ hm
