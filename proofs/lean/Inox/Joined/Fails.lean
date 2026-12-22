@@ -83,7 +83,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
   obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hS0 Nw.toNat hlow
     B _ env' hE' Nw (Int.self_le_toNat Nw) _ hev
   obtain rfl := vt_prim_bool hh hvt
-  rw [vr_bool rv] at hm
+  rw [vk_primLike_eq rfl rv] at hm
   exact ⟨max Nw B', fun f hf => hm f hf⟩
 
 /-- The variable of the query that witnesses a parameter of the integers or the Booleans doesn't
@@ -216,7 +216,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
   obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase Nw.toNat hlow
     B _ env' hE' (tyOk_types hTy rfl) Nw (Int.self_le_toNat Nw) _ hev
   obtain rfl := vt_prim_bool hh hvt
-  rw [vr_bool rv] at hm
+  rw [vk_primLike_eq rfl rv] at hm
   exact ⟨max Nw B', fun f hf => hm f hf⟩
 
 /-- The body of the function of a call whose body is a quantifier over parameters of the integers

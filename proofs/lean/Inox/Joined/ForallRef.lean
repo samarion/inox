@@ -121,7 +121,7 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (
         lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hS0 hNR
           (max fu 0).toNat (atK_lowers (fun _ _ h => lower_lowers n h) hlow) B _ env' hE
           (max fu 0) (Int.self_le_toNat _) _ hev
-      rw [vr_bool rv] at hm
+      rw [vk_primLike_eq rfl rv] at hm
       exact ⟨c, _, hm, fun hc => ⟨_, hc ▸ hev⟩⟩
     cases p
     case Assume c b =>
@@ -390,7 +390,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S)
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m
               (Int.self_le_toNat m) _ hev
           obtain rfl := vt_prim_bool hh hvt
-          rw [vr_bool rv] at hm
+          rw [vk_primLike_eq rfl rv] at hm
           refine ⟨max N1 (max (max m 0 + 2) B), ?_⟩
           simp only [ftinstanceA, param_ids, bind_all]
           refine Inox.FMono.ftruth_of_bool ?_

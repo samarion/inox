@@ -4107,7 +4107,7 @@ theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
         hLE ((lowers_sound _ 1000).1 _ _ _ _ hlc) _ _ _ hE0 f0 _ hf0
       have hnp : ∀ a b, w ≠ .PropV a b := fun a b h => by
         subst h
-        rcases Inox.Lowered.has_prop_any hh with h | ⟨g, h⟩ | ⟨g, n, h⟩ <;> cases h
+        cases Inox.Lowered.has_primLike rfl hh
       rw [holds_true hnp hw] at rw'
       rw [vr_bool rw'] at hm
       exact ⟨max f0 B'', fun m hm' => by simp [feval_boolA, hm m hm']⟩
@@ -13434,7 +13434,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
                 (Int.self_le_toNat f0) _ hf0
               have hnp : ∀ a b, w ≠ .PropV a b := fun a b h => by
                 subst h
-                rcases Inox.Lowered.has_prop_any hh with h | ⟨g, h⟩ | ⟨g, n, h⟩ <;> cases h
+                cases Inox.Lowered.has_primLike rfl hh
               rw [holds_true hnp hw] at rw'
               rw [vr_bool rw'] at hm
               exact ⟨max f0 B'', fun m hm' => by simp [feval_boolA, hm m hm']⟩
@@ -13598,7 +13598,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           hInl hRef hMerge hBase (fun _ _ => rfl) rfl fuel.toNat ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc)
           _ env _ hEo fuel (Int.self_le_toNat fuel) _ hev
         obtain rfl := vt_prim_bool hh hvt
-        rw [Inox.Lowered.vr_bool rv] at hm
+        rw [Inox.Lowered.vk_primLike_eq rfl rv] at hm
         exact ⟨max fuel B', fun f hf => hm f hf⟩
       -- the negated quantifiers are lowered to expressions that don't hold
       have hHF : ∀ e e', (R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) &&
@@ -13702,7 +13702,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             hInl hRef hMerge hBase (fun _ _ => rfl) rfl fuel.toNat ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc)
             _ env _ hEo fuel (Int.self_le_toNat fuel) _ hev
           obtain rfl := vt_prim_bool hh hvt
-          rw [Inox.Lowered.vr_bool rv] at hm
+          rw [Inox.Lowered.vk_primLike_eq rfl rv] at hm
           exact ⟨max fuel B', fun f hf => hm f hf⟩
         have hga : true = true → ∀ y T, (L.gkeys R).lookup y = some T →
             lookup_var (bs' ++ gb) y = .Ok (awVal cd R L (AW ++ AWg) y) := fun _ y T hT =>

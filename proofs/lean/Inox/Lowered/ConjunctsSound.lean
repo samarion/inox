@@ -1003,8 +1003,8 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     LowSound (S.at Θ) Γ O Ps env G P env' := by
   intro e e' h fuel b hv
   obtain ⟨_, v', hvk, B', _, hf⟩ := lowers_eval (CT := DCodes.all) hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge
-    hBase (fun h => nomatch h) fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) _ hv
-  have : v' = .BoolV b := vr_prim (K := S.ctors) (C := C) hvk rfl
+    hBase fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) _ hv
+  have : v' = .BoolV b := any_prim hvk rfl
   subst this
   exact ⟨max fuel B', fun f hm => hf f hm⟩
 

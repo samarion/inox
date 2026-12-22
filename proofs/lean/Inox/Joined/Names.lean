@@ -1096,10 +1096,7 @@ def Link.instKinds (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) :
       let atSM : LK → Ty → LK := fun
         | .any, T =>
           if R.reading.1 && !θ.isEmpty then
-            match smKind [] ds (smAt θ T) with
-            | some (.set e) => if R.reading.2.1 then .mset e else .set e
-            | some k => k
-            | none => .any
+            (smKind [] ds (smAt θ T)).getD .any
           else .any
         | k, _ => k
       (if pts.length == ks.length then (ks.zip pts).map fun (k, T) => atSM k T else ks,
@@ -1125,7 +1122,7 @@ whose equality the lowering keeps, where the equality of the datatypes of `E` is
 def Link.eqFields (L : Link) (R : InputRead) (E : Id → Bool) (l : Id → Bool) : Bool :=
   L.κ.all fun (c, _) => match lookup_ctor R.ctors c with
     | .Ok (.Constructor _ s fs) =>
-      !l s || ((L.instFields R s fs).map (L.fieldKind R)).all (eqKind E)
+      !l s || ((L.instFields R s fs).map (L.fieldKind R)).all (elK E)
     | _ => true
 
 /-- The datatypes of the input whose values the lowering keeps the equality of: the largest
@@ -1163,21 +1160,14 @@ def Link.dataKind (L : Link) (R : InputRead) (s : Id) : Bool :=
   S.contains s && S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
   R.ctors.all fun | .Constructor c s0 _ => !S.contains s0 || (L.κ.lookup c).isSome
 
-/-- The type of a key or value of a constant map in Logos: without refinements, with unsigned
-bit-vectors, and with type parameters and datatypes replaced as in `lowTy`. -/
-def lowConstTy (τs : List (Id × Id)) (M : List (Ty × Id)) (T : Ty) : Ty :=
-  match erase T with
-  | .BVType _ w => .BVType false w
-  | U => lowTy τs M U
-
 /-- Whether a Logos type `T` of a map-merge function matches the element kind `e`: primitive types
 match their primitive kinds, and a wrapper datatype `s` matches `.wrap c` when `τ`/`τs` pair some
 type parameter with constructor `c` and datatype `s`. -/
-def mergeEkMatch (τ τs : List (Id × Id)) : Ty → EK → Bool
-  | .IntegerType, .prim .int => true
-  | .BooleanType, .prim .bool => true
-  | .RealType, .prim .real => true
-  | .BVType s w, .prim (.bv s' w') => s == s' && w == w'
+def mergeEkMatch (τ τs : List (Id × Id)) : Ty → LK → Bool
+  | .IntegerType, .int => true
+  | .BooleanType, .bool => true
+  | .RealType, .real => true
+  | .BVType s w, .bv s' w' => s == s' && w == w'
   | .ADTType s [], .wrap c => τ.any fun (a, c') => c' == c && τs.lookup a == some s
   | _, _ => false
 
@@ -1233,16 +1223,9 @@ def unintSigTys : Ty → Option (List Ty × Ty)
   | .PiType ps U => some (param_types ps, U)
   | _ => none
 
-/-- The kinds relate values alike (`VK`): they are the same, or each is `.any` or `.data`. -/
-def vkSame (a b : LK) : Bool :=
-  Inox.Lowered.lkEqB a b || (a matches .any | .data _) && (b matches .any | .data _)
-
-/-- The kind `k` of a typing symbol relates the values that the kind `k'` relates: they are the
-same (`vkSame`), or both are of primitive values, or `k'` is that of the codes of function values,
-and `k` that of any of them, or they are the same up to the graphs that apply the function values
-(`LK.like`). -/
-def symKind (k k' : LK) : Bool :=
-  vkSame k k' || k.primLike && k'.primLike || (k matches .prim) && (k' matches .code _) || k.like k'
+/-- The kind `k` of a typing symbol relates the values that the kind `k'` relates: `k'` is in `k`
+(`Sub`), or they are the same up to the graphs that apply the function values (`LK.like`). -/
+def symKind (k k' : LK) : Bool := Inox.Lowered.Sub k' k || k.like k'
 
 /-- No function value whose applications call `g` is a result of another function value. -/
 def Link.noRes (L : Link) (g : Id) : Bool := L.ψr.all (·.2 != g)
@@ -1416,8 +1399,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
        Inox.Lowered.mergeKeyMatch m.valTy w) <|>
      (L.mg.find? fun m => Inox.Lowered.mergeKeyMatch m.keyTy kk)).map (·.g)
   constOf K V := (L.cs.find? fun p =>
-    Inox.Lowered.tyEq 100 p.2.1 (lowConstTy L.τs L.μ K) &&
-    Inox.Lowered.tyEq 100 p.2.2 (lowConstTy L.τs L.μ V)).map (·.1)
+    Inox.Lowered.tyEq 100 p.2.1 (lowTy L.τs L.μ K) &&
+    Inox.Lowered.tyEq 100 p.2.2 (lowTy L.τs L.μ V)).map (·.1)
   fpOf o := (L.fps.find? fun p => Inox.Lowered.fpFnEqB p.2 o).map (·.1)
   ctors c := L.κ.lookup c
   fields f := L.σ.lookup f
@@ -1549,9 +1532,6 @@ def varKindOfTy : Ty → LK
 def isConvTy : Ty → Bool
   | .CharType | .UnitType | .FPType _ _ | .RoundingModeType => true
   | _ => false
-
-theorem varKindOfTy_plain {T : Ty} (h : isConvTy T = false) : (varKindOfTy T).plain = true := by
-  cases T <;> first | rfl | exact kindOfTy_plain _ | simp [isConvTy] at h
 
 /-- A variable of the input of the type `T` of characters or of the unit type is lowered to a
 variable of Logos of the type `T'`: bit-vectors of 16 bits for the characters, and the empty
@@ -1934,16 +1914,12 @@ theorem typedVar_spec {L : Link} {R : InputRead} {r : TermSteps} {x : Id} {T : T
 
 
 /-- The types of the query that the results of the type `U` of function values may be lowered to:
-the type itself with its type parameters, datatypes and bit-vectors replaced, the bit-vectors that
-stand for characters, floating-point numbers and rounding modes, or a datatype of the query.
+the type itself with its type parameters, datatypes and scalars replaced (`lowTy`), the type itself,
+or a datatype of the query.
 `resOk` checks which of these is one. -/
 def resTys (D : List Data) (M : List (Ty × Id)) (τs : List (Id × Id)) (U : Ty) : List Ty :=
-  lowTy τs M U :: lowConstTy τs M U :: smTy τs M U ::
-    (match U with
-      | .CharType => .BVType false 16
-      | .FPType e s => .BVType false (e + s)
-      | .RoundingModeType => .BVType false 3
-      | U => U) ::
+  lowTy τs M U ::
+    U ::
     D.map fun d => .ADTType d.name []
 
 /-- The applications of the variable `x` of the input are applications of a typed function

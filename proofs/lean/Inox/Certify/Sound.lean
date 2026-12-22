@@ -64,26 +64,26 @@ theorem inputReadings_read {certificate : Logos.Sexp} {R0 : InputRead} {sigsAt :
     {plain : List (Expr × List Simplified.Step)}
     (h : readInputKinds certificate = .ok (R0, sigsAt, plain)) {R : InputRead}
     (hR : R ∈ inputReadings R0 sigsAt plain) :
-    ∃ sk ms gd ps, readInput certificate sk ms gd ps = .ok R ∧
+    ∃ sk gd ps, readInput certificate sk gd ps = .ok R ∧
       R = { R0 with sigs := R.sigs, simps := R.simps, reading := R.reading } := by
   rcases List.mem_cons.mp hR with rfl | hR
-  · exact ⟨false, false, false, true, readInput_eq h, rfl⟩
+  · exact ⟨false, false, true, readInput_eq h, rfl⟩
   rcases List.mem_cons.mp hR with rfl | hR
-  · refine ⟨false, false, false, false, ?_, rfl⟩
+  · refine ⟨false, false, false, ?_, rfl⟩
     unfold readInput
     rw [h]
     rfl
-  · obtain ⟨⟨sk, ms, gd⟩, hk, hR⟩ := List.mem_filterMap.mp hR
+  · obtain ⟨⟨sk, gd⟩, hk, hR⟩ := List.mem_filterMap.mp hR
     simp only at hR
-    cases hs : sigsAt sk ms gd with
+    cases hs : sigsAt sk gd with
     | error e => simp [hs] at hR
     | ok sigs =>
       simp only [hs, Option.some.injEq] at hR
       subst hR
-      have hflag : (sk || ms || gd) = true := by
+      have hflag : (sk || gd) = true := by
         simp only [kindReadings, List.mem_cons, Prod.mk.injEq, List.mem_nil_iff, or_false] at hk
-        rcases hk with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> rfl
-      refine ⟨sk, ms, gd, true, ?_, rfl⟩
+        rcases hk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
+      refine ⟨sk, gd, true, ?_, rfl⟩
       unfold readInput
       rw [h]
       simp only [bind, Except.bind, hflag, ite_true, hs]

@@ -179,7 +179,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
           obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
             hMerge hBase hS0 N.toNat hlow 0 _ _ hEnv
             N (Int.self_le_toNat N) _ (hN N (le_refl _))
-          rw [vr_bool rv] at hm
+          rw [vk_primLike_eq rfl rv] at hm
           have hf := hm (max N B') (le_refl _)
           have hfc : fcall G O (programWithR (dataOf r) Rf r.equations extra fe) (max N B') g [] []
               [w'] = .Ok (.BoolV true) := by

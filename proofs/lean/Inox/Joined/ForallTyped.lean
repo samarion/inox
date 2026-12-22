@@ -304,7 +304,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
           hNR m.toNat (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m
           (Int.self_le_toNat m) _ hev
       obtain rfl := vt_prim_bool hh hvt
-      rw [vr_bool rv] at hm2
+      rw [vk_primLike_eq rfl rv] at hm2
       refine ⟨max (max m 0 + 2) B, ?_⟩
       simp only [ftinstanceA, hbs']
       refine Inox.FMono.ftruth_of_bool ?_
