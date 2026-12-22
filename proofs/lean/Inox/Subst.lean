@@ -292,63 +292,74 @@ theorem subOk_leaf {cs : List (Id × List Id)} {e : Expr} (h : subOk cs e = true
     | exact ⟨rfl, rfl⟩
     | (refine ⟨rfl, ?_⟩; simp only [substC]; split <;> rfl)
 
-/-- Quantifiers of the same parameters hold and fail alike where their instances do, and get stuck
-alike. -/
+/-- Quantifiers of the same parameters are true, and false, alike where their instances are, and
+where these get stuck alike. -/
 theorem asmC_congr (hO : O.Sound) {env : Env} {ps : List Param} {b b' : Expr}
     (h : ∀ us r, (∃ m, ftinstance G O P m env ps us b = .Ok r) ↔
       ∃ m, ftinstance G O P m env ps us b' = .Ok r)
     (hs : ∀ us, (∃ m, finstance G O P m env ps us b = .Stuck) ↔
       ∃ m, finstance G O P m env ps us b' = .Stuck) :
     asmC G O P env ps b = asmC G O P env ps b' := by
-  have ht : ∀ r, asmC G O P env ps b = some r ↔ asmC G O P env ps b' = some r
-    | true => by simp only [Inox.FLocal.asmC_true_iff hO, h, hs]
-    | false => by simp only [Inox.FLocal.asmC_false_iff hO, h]
-  exact Option.ext ht
+  refine Option.ext fun r => ?_
+  cases r with
+  | true => simp only [Inox.FLocal.asmC_true_iff hO, h, hs]
+  | false => simp only [Inox.FLocal.asmC_false_iff hO, h]
+
+/-- The assumptions of propositions that are true, and false, alike are the same. -/
+theorem asmC_as_congr (hO : O.Sound) {env : Env} {p p' : Expr}
+    (h : ∀ r, (∃ m, ftruth G O P m env p = .Ok r) ↔ ∃ m, ftruth G O P m env p' = .Ok r) :
+    (asmC G O P).as env p = (asmC G O P).as env p' :=
+  Option.ext fun r => by simp only [Inox.FMono.asmC_as_iff hO, h]
+
+theorem ftruth_leaf_eq {env : Env} {e e' : Expr} (he : Inox.FMono.propForm e = false)
+    (he' : Inox.FMono.propForm e' = false) (h : feval G O P n env e = feval G O P n env e') :
+    ftruth G O P n env e = ftruth G O P n env e' := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he, Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he', h]
 
 theorem substCL_map {cs : List (Id × List Id)} : ∀ es : List Expr, substCL cs es = es.map (substC cs)
   | [] => rfl
   | e :: es => by simp only [substCL, List.map_cons, substCL_map es]
 
-theorem eq_bool {env env' : Env} {e e' : Expr} (h : feval G O P n env e' = feval G O P n env' e) :
-    feval_bool G O P n env e' = feval_bool G O P n env' e := by
+theorem feq_bool {env env' : Env} {e e' : Expr} (h : feval G O P n env e = feval G O P n env' e') :
+    feval_bool G O P n env e = feval_bool G O P n env' e' := by
   rw [feval_boolA, feval_boolA, h]
 
-theorem eq_int {env env' : Env} {e e' : Expr} (h : feval G O P n env e' = feval G O P n env' e) :
-    feval_int G O P n env e' = feval_int G O P n env' e := by
+theorem feq_int {env env' : Env} {e e' : Expr} (h : feval G O P n env e = feval G O P n env' e') :
+    feval_int G O P n env e = feval_int G O P n env' e' := by
   rw [feval_intA, feval_intA, h]
 
-theorem eq_rm {env env' : Env} {e e' : Expr} (h : feval G O P n env e' = feval G O P n env' e) :
-    feval_rm G O P n env e' = feval_rm G O P n env' e := by
+theorem feq_rm {env env' : Env} {e e' : Expr} (h : feval G O P n env e = feval G O P n env' e') :
+    feval_rm G O P n env e = feval_rm G O P n env' e' := by
   rw [feval_rmA, feval_rmA, h]
 
-theorem eq_string {env env' : Env} {e e' : Expr}
-    (h : feval G O P n env e' = feval G O P n env' e) :
-    feval_string G O P n env e' = feval_string G O P n env' e := by
+theorem feq_string {env env' : Env} {e e' : Expr}
+    (h : feval G O P n env e = feval G O P n env' e') :
+    feval_string G O P n env e = feval_string G O P n env' e' := by
   rw [feval_stringA, feval_stringA, h]
 
-theorem eq_list {env : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, feval G O P n env (substC cs a) = feval G O P n env a) →
-      feval_list G O P n env (substCL cs es) = feval_list G O P n env es
-  | [], _ => by rw [substCL]
+theorem feq_list {env env' : Env} {cs : List (Id × List Id)} :
+    ∀ {es : List Expr}, (∀ a ∈ es, feval G O P n env a = feval G O P n env' (substC cs a)) →
+      feval_list G O P n env es = feval_list G O P n env' (substCL cs es)
+  | [], _ => by rw [substCL, feval_listA, feval_listA]
   | e :: rest, h => by
     rw [substCL, feval_listA, feval_listA, h e List.mem_cons_self,
-      eq_list fun a ha => h a (List.mem_cons_of_mem _ ha)]
+      feq_list fun a ha => h a (List.mem_cons_of_mem _ ha)]
 
-theorem eq_and {env : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, feval G O P n env (substC cs a) = feval G O P n env a) →
-      feval_and G O P n env (substCL cs es) = feval_and G O P n env es
-  | [], _ => by rw [substCL]
+theorem feq_and {env env' : Env} {cs : List (Id × List Id)} :
+    ∀ {es : List Expr}, (∀ a ∈ es, feval G O P n env a = feval G O P n env' (substC cs a)) →
+      feval_and G O P n env es = feval_and G O P n env' (substCL cs es)
+  | [], _ => by rw [substCL, feval_andA, feval_andA]
   | e :: rest, h => by
-    rw [substCL, feval_andA, feval_andA, eq_bool (h e List.mem_cons_self),
-      eq_and fun a ha => h a (List.mem_cons_of_mem _ ha)]
+    rw [substCL, feval_andA, feval_andA, feq_bool (h e List.mem_cons_self),
+      feq_and fun a ha => h a (List.mem_cons_of_mem _ ha)]
 
-theorem eq_or {env : Env} {cs : List (Id × List Id)} :
-    ∀ {es : List Expr}, (∀ a ∈ es, feval G O P n env (substC cs a) = feval G O P n env a) →
-      feval_or G O P n env (substCL cs es) = feval_or G O P n env es
-  | [], _ => by rw [substCL]
+theorem feq_or {env env' : Env} {cs : List (Id × List Id)} :
+    ∀ {es : List Expr}, (∀ a ∈ es, feval G O P n env a = feval G O P n env' (substC cs a)) →
+      feval_or G O P n env es = feval_or G O P n env' (substCL cs es)
+  | [], _ => by rw [substCL, feval_orA, feval_orA]
   | e :: rest, h => by
-    rw [substCL, feval_orA, feval_orA, eq_bool (h e List.mem_cons_self),
-      eq_or fun a ha => h a (List.mem_cons_of_mem _ ha)]
+    rw [substCL, feval_orA, feval_orA, feq_bool (h e List.mem_cons_self),
+      feq_or fun a ha => h a (List.mem_cons_of_mem _ ha)]
 
 theorem feval_vars {tys : List TypeBinding} {vs : List Binding} :
     ∀ {as : List Id} {ws : List Value}, List.Forall₂ (fun a u => lookup_var vs a = .Ok u) as ws →
@@ -369,26 +380,29 @@ theorem fcall_const {cs : List (Id × List Id)} {vs : List Binding} (h : ConstsO
 
 set_option hygiene false in
 /-- One step of the proofs of `feval_substC_s`. -/
-macro "subst_auto" : tactic => `(tactic| repeat (first
+macro "subst_auto" : tactic => `(tactic| repeat' (first
   | rfl
-  | rw [ih _ (by omega) (by assumption) _ _ hv]
-  | rw [eq_bool (ih _ (by omega) (by assumption) _ _ hv)]
-  | rw [eq_int (ih _ (by omega) (by assumption) _ _ hv)]
-  | rw [eq_rm (ih _ (by omega) (by assumption) _ _ hv)]
-  | rw [eq_string (ih _ (by omega) (by assumption) _ _ hv)]
-  | rw [eq_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
+  | rw [ih _ (by omega) (by assumption) _ _ (by first | exact hv | exact constsOk_cons hv (by assumption) _)]
+  | rw [feq_bool (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_int (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_rm (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_string (ih _ (by omega) (by assumption) _ _ hv)]
+  | rw [feq_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
       (subOkL_mem (by assumption) ha) _ _ hv]
-  | rw [eq_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
+  | rw [feq_and fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
       (subOkL_mem (by assumption) ha) _ _ hv]
-  | rw [eq_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
-      (subOkL_mem (by assumption) ha) _ _ hv]))
+  | rw [feq_or fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega)
+      (subOkL_mem (by assumption) ha) _ _ hv]
+  | split
+  | contradiction
+  | (exfalso; omega)))
 
 set_option maxHeartbeats 4000000 in
 theorem feval_substC_s (hO : O.Sound) {cs : List (Id × List Id)} : ∀ s, ∀ e : Expr, sizeOf e < s →
     (subOk cs e = true → ∀ n : Int, 0 < n → ∀ tys vs, ConstsOk G cs vs →
-      feval G O P n (.Env tys vs) (substC cs e) = feval G O P n (.Env tys vs) e) ∧
+      feval G O P n (.Env tys vs) e = feval G O P n (.Env tys vs) (substC cs e)) ∧
     (subOkP cs e = true → ∀ m tys vs, ConstsOk G cs vs →
-      ftruth G O P m (.Env tys vs) (substC cs e) = ftruth G O P m (.Env tys vs) e) := by
+      ftruth G O P m (.Env tys vs) e = ftruth G O P m (.Env tys vs) (substC cs e)) := by
   intro s
   induction s with
   | zero => intro e hs; omega
@@ -401,18 +415,9 @@ theorem feval_substC_s (hO : O.Sound) {cs : List (Id × List Id)} : ∀ s, ∀ e
       simp only [Bool.and_eq_true, Bool.or_eq_true] at hsc
       simp only [Expr.Forall.sizeOf_spec] at hs
       simp only [substC]
-      suffices h : asmC G O P (.Env tys vs) ps (substC cs b) = asmC G O P (.Env tys vs) ps b by
-        rw [ftruthA, ftruthA]
-        exact congrArg (fun o : Option Bool => match o with
-          | some r => Result.Ok r
-          | none => Result.OutOfFuel) h
-      -- an instance has a value, or gets stuck, with some fuel where it does with positive fuel
-      have hpos : ∀ {f : Int → Result Bool} {r : Bool},
-          (∀ m, f m = .Ok r → f (max m 1) = .Ok r) →
-          ((∃ m, f m = .Ok r) ↔ ∃ m, 0 < m ∧ f m = .Ok r) := fun h =>
-        ⟨fun ⟨m, hm⟩ => ⟨max m 1, by omega, h m hm⟩, fun ⟨m, _, hm⟩ => ⟨m, hm⟩⟩
-      refine asmC_congr hO (fun us r => ?_) fun us => ?_
-      · simp only [ftinstanceA]
+      rw [ftruthA, ftruthA, asmC_congr hO (b' := substC cs b)]
+      · intro us r
+        simp only [ftinstanceA]
         cases hbs : bind_all (param_ids ps) us with
         | Stuck => simp
         | OutOfFuel => simp
@@ -420,85 +425,80 @@ theorem feval_substC_s (hO : O.Sound) {cs : List (Id × List Id)} : ∀ s, ∀ e
           have hv' := constsOk_append hv hsc.1 hbs
           rcases hsc.2 with hb | hb
           · obtain ⟨h1, h2⟩ := subOk_leaf hb
-            have hup : ∀ {a : Expr} (m : Int),
+            have hs' := fun m => ftruth_leaf_eq h1 h2
+              ((ih0 b (by omega)).1 hb (max m 1) (by omega) tys _ hv')
+            have hup : ∀ (a : Expr) (m : Int),
                 ftruth G O P m (.Env tys (append_env bs vs)) a = .Ok r →
-                ftruth G O P (max m 1) (.Env tys (append_env bs vs)) a = .Ok r := fun _ h =>
-              (Inox.FMono.ftruth_mono_allA hO (Inox.Semantics.Asm.Le.refl _)
-                (Int.le_max_left _ _) _ _).ok h
-            simp only
-            rw [hpos hup, hpos hup]
-            refine exists_congr fun m => and_congr_right fun hm => ?_
-            rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ h1, Inox.FMono.ftruthA_leaf _ _ _ _ _ _ h2,
-              (ih0 b (by omega)).1 hb m hm tys _ hv']
-          · exact exists_congr fun m => by simp only; rw [(ih0 b (by omega)).2 hb m tys _ hv']
-      · simp only [finstanceA]
+                ftruth G O P (max m 1) (.Env tys (append_env bs vs)) a = .Ok r := fun a m h =>
+              (Inox.FMono.ftruth_mono_allA hO (Inox.Semantics.Asm.Le.refl _) (Int.le_max_left _ _) _ _).ok h
+            exact ⟨fun ⟨m, hm⟩ => ⟨_, hs' m ▸ hup _ _ hm⟩, fun ⟨m, hm⟩ => ⟨_, hs' m ▸ hup _ _ hm⟩⟩
+          · simp only [(ih0 b (by omega)).2 hb _ tys _ hv']
+      · intro us
+        simp only [finstanceA]
         cases hbs : bind_all (param_ids ps) us with
         | Stuck => simp
         | OutOfFuel => simp
         | Ok bs =>
           have hv' := constsOk_append hv hsc.1 hbs
           rcases hsc.2 with hb | hb
-          · have hup : ∀ {a : Expr} (m : Int),
+          · have hs' := fun m => (ih0 b (by omega)).1 hb (max m 1) (by omega) tys _ hv'
+            have hup : ∀ (a : Expr) (m : Int),
                 feval G O P m (.Env tys (append_env bs vs)) a = .Stuck →
-                feval G O P (max m 1) (.Env tys (append_env bs vs)) a = .Stuck := fun _ h =>
-              (Inox.FMono.feval_mono_allA hO (Inox.Semantics.Asm.Le.refl _)
-                (Int.le_max_left _ _) _ _).stuck h
-            have hpos' : ∀ a : Expr,
-                (∃ m, feval G O P m (.Env tys (append_env bs vs)) a = .Stuck) ↔
-                  ∃ m, 0 < m ∧ feval G O P m (.Env tys (append_env bs vs)) a = .Stuck := fun a =>
-              ⟨fun ⟨m, hm⟩ => ⟨max m 1, by omega, hup m hm⟩, fun ⟨m, _, hm⟩ => ⟨m, hm⟩⟩
-            simp only
-            rw [hpos', hpos']
-            refine exists_congr fun m => and_congr_right fun hm => ?_
-            rw [(ih0 b (by omega)).1 hb m hm tys _ hv']
-          · -- a quantifier evaluates to itself
+                feval G O P (max m 1) (.Env tys (append_env bs vs)) a = .Stuck := fun a m h =>
+              (Inox.FMono.feval_mono_all hO (Int.le_max_left _ _) _ _).stuck h
+            exact ⟨fun ⟨m, hm⟩ => ⟨_, hs' m ▸ hup _ _ hm⟩, fun ⟨m, hm⟩ => ⟨_, hs' m ▸ hup _ _ hm⟩⟩
+          · -- a nested quantifier is a proposition
             cases b <;> simp only [subOkP, Bool.false_eq_true] at hb
-            simp [substC, fevalA]
-    have ih : ∀ e, sizeOf e < s → subOk cs e = true → ∀ tys vs, ConstsOk G cs vs →
-        feval G O P n (.Env tys vs) (substC cs e) = feval G O P n (.Env tys vs) e :=
-      fun e hs hsc tys vs hv => (ih0 e hs).1 hsc n hn tys vs hv
+            simp only [substC, fevalA, reduceCtorEq]
+    have ih := fun e hs hsc tys vs hv => (ih0 e hs).1 hsc n hn tys vs hv
     cases e
     case Variable x =>
       simp only [substC]
       split
       · next as hx =>
-        exact fcall_const hv (by
+        rw [fcall_const hv (by
           obtain ⟨l1, l2, he, -⟩ := List.lookup_eq_some_iff.mp hx
-          rw [he]; simp) hn tys
+          rw [he]; simp) hn]
       · rfl
-    case Let y a b =>
-      simp only [subOk, Bool.and_eq_true, Bool.not_eq_true'] at hsc
-      simp only [Expr.Let.sizeOf_spec] at hs
-      casesm* _ ∧ _
+    case Assume a b =>
+      simp only [subOk, Bool.and_eq_true] at hsc
+      simp only [Expr.Assume.sizeOf_spec] at hs
       simp only [substC]
-      rw [fevalA, fevalA, ih a (by omega) (by assumption) _ _ hv]
-      cases feval G O P n (.Env tys vs) a with
-      | Ok v =>
-        simp only [env_bind]
-        exact ih b (by omega) (by assumption) _ _ (constsOk_cons hv (by assumption) v)
-      | Stuck => rfl
-      | OutOfFuel => rfl
+      rw [fevalA, fevalA, feq_bool (ih a (by omega) hsc.1 _ _ hv), ih b (by omega) hsc.2 _ _ hv]
+    case Application f args =>
+      simp only [subOk, Bool.and_eq_true] at hsc
+      simp only [Expr.Application.sizeOf_spec] at hs
+      simp only [substC]
+      rw [fevalA, fevalA, ih f (by omega) hsc.1 _ _ hv, feq_list fun a ha => ih a (by
+        have := List.sizeOf_lt_of_mem ha; omega) (subOkL_mem hsc.2 ha) _ _ hv]
     case PropAssume p b =>
       simp only [subOk, Bool.and_eq_true] at hsc
       simp only [Expr.PropAssume.sizeOf_spec] at hs
       simp only [substC]
-      have hp : (asmC G O P).as (.Env tys vs) (substC cs p) = (asmC G O P).as (.Env tys vs) p :=
-        Option.ext fun r => by
-          simp only [Inox.FMono.asmC_as_iff hO, (ih0 p (by omega)).2 hsc.1 _ tys vs hv]
-      rw [fevalA, fevalA, hp, ih b (by omega) hsc.2 _ _ hv]
+      rw [fevalA, fevalA, ih b (by omega) hsc.2 _ _ hv,
+        asmC_as_congr hO (p' := substC cs p) fun r => by
+          simp only [(ih0 p (by omega)).2 hsc.1 _ tys vs hv]]
     all_goals (simp at hs)
-    all_goals (simp only [subOk, Bool.and_eq_true, Bool.false_eq_true] at hsc)
+    all_goals (simp only [subOk, Bool.and_eq_true, Bool.false_eq_true, Bool.not_eq_true',
+      ] at hsc)
     all_goals (try (casesm* _ ∧ _))
     all_goals (simp only [substC])
-    all_goals rw [fevalA, fevalA]
+    all_goals (rw [fevalA, fevalA]; (try simp only [env_types, env_bind]))
     all_goals subst_auto
 
-/-- An expression of `subOk cs` evaluates like its substitute `substC cs`, at positive fuel, where
-the graph answers the calls of the names of `cs` with the values of their variables. -/
-theorem feval_substC (hO : O.Sound) {cs : List (Id × List Id)} (hn : 0 < n) {e : Expr} (hsc : subOk cs e = true)
-    {tys : List TypeBinding} {vs : List Binding} (hv : ConstsOk G cs vs) :
-    feval G O P n (.Env tys vs) (substC cs e) = feval G O P n (.Env tys vs) e :=
+/-- An expression of `subOk cs` evaluates as its substitute `substC cs` does, at positive fuel,
+where the graph answers the calls of the names of `cs` with the values of their variables. -/
+theorem feval_substC_eq (hO : O.Sound) {cs : List (Id × List Id)} (hn : 0 < n) {e : Expr}
+    (hsc : subOk cs e = true) {tys : List TypeBinding} {vs : List Binding}
+    (hv : ConstsOk G cs vs) :
+    feval G O P n (.Env tys vs) e = feval G O P n (.Env tys vs) (substC cs e) :=
   (feval_substC_s (P := P) hO _ e (Nat.lt_succ_self _)).1 hsc n hn tys vs hv
+
+/-- `feval_substC_eq` of the values. -/
+theorem feval_substC (hO : O.Sound) {cs : List (Id × List Id)} (hn : 0 < n) {e : Expr} (hsc : subOk cs e = true)
+    {tys : List TypeBinding} {vs : List Binding} (hv : ConstsOk G cs vs) (v : Value) :
+    feval G O P n (.Env tys vs) e = .Ok v ↔ feval G O P n (.Env tys vs) (substC cs e) = .Ok v := by
+  rw [feval_substC_eq hO hn hsc hv]
 
 end
 

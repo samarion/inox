@@ -577,20 +577,39 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         rcases h with h | h
         · split at h
           · split at h
-            · exact .letLam ‹_› (ih _ _ _ _ h)
+            · split at h
+              · next hl =>
+                simp only [Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
+                obtain ⟨⟨⟨⟨⟨he, hs⟩, rfl⟩, hv⟩, hT⟩, ha⟩ := h
+                exact .weaken (.lamLet hl (exprEq_eq _ _ _ he) (capsEq_spec hv) ha
+                  fun hp => letsTotalB_sound (by simpa [hp] using hT)) hs
+              · cases h
             · cases h
-          · cases h
-        rw [Bool.and_eq_true] at h
-        obtain ⟨ht, h⟩ := h
-        have ht := chk_total ht
-        split at h
-        · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-          rcases h with ((⟨ha, hb⟩ | ⟨ha, hb⟩) | ⟨ha, hb⟩) | ⟨ha, hb⟩
-          · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb) ht
-          · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb) ht
-          · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb) ht
-          · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb) ht
-        · exact .letDrop (ih _ _ _ _ h) ht
+          · rw [Bool.and_eq_true] at h
+            obtain ⟨hl, h⟩ := h
+            split at h
+            · refine .letSubst ‹_› (ih _ _ _ _ h) fun _ => ?_
+              split at hl
+              · exact .lambda _ _
+              · cases hl
+            · cases h
+        · rw [Bool.and_eq_true] at h
+          obtain ⟨ht, h⟩ := h
+          have ht := chk_total ht
+          rcases Bool.or_eq_true_iff.mp h with h | h
+          · split at h
+            · simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+              rcases h with ((⟨ha, hb⟩ | ⟨ha, hb⟩) | ⟨ha, hb⟩) | ⟨ha, hb⟩
+              · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb) ht
+              · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb) ht
+              · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb) ht
+              · exact .letIn (ih _ _ _ _ ha) (ih _ _ _ _ hb) ht
+            · exact .letDrop (ih _ _ _ _ h) ht
+          · rw [Bool.and_eq_true] at h
+            obtain ⟨-, h⟩ := h
+            split at h
+            · exact .letSubst ‹_› (ih _ _ _ _ h) ht
+            · cases h
       · simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨rfl, hs⟩ := h
         exact .weaken (.int _) hs
@@ -1178,9 +1197,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · split at h
         · next k0 hl =>
           simp only [Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
-          obtain ⟨⟨⟨hs, ht⟩, hv⟩, ha⟩ := h
+          obtain ⟨⟨⟨⟨hd, hs⟩, ht⟩, hv⟩, ha⟩ := h
           subst ht
-          exact .weaken (.lam (LSig.lamOf_spec hl) (capsEq_spec hv) ha) hs
+          exact .weaken (.lam (LSig.lamOf_spec hl) hd (capsEq_spec hv) ha) hs
         · cases h
       · simp only [Bool.or_eq_true] at h
         rcases h with (((h | h) | h) | h) | h

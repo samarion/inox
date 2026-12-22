@@ -1,6 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Admissible
 import Inox.Joined.Read
+import Inox.Joined.ScopedTyping
+import Inox.Joined.TypeOfBridge
 
 /-!
 # The instances of the functions that a lambda calls
@@ -181,5 +183,16 @@ theorem lamGt_ok (R : InputRead) (b : Expr) : instances_ok R.program (lamGt R b)
   split
   · exact instances_ok_of_gtOkB (by assumption)
   · simp [instances_ok]
+
+/-- The expression `e`, a lambda or lets around one, names no type parameter and only variables of
+`Γ`, and it type checks at `T` without refinements, with the instances of the functions that it
+calls (`lamGt`), where the variables of `Γ` have their types, erased: its values in environments
+of values of the same codes are then function values of `T` of the same code (`let_val`). -/
+def lamWfB (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Bool :=
+  lamClosedIn (Γ.map Prod.fst) [] e &&
+    match tcE R.ctors R.sorts (instL (lamGt R e)) []
+        (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e with
+    | some U => ebeq U (erase T)
+    | none => false
 
 end Inox.Joined

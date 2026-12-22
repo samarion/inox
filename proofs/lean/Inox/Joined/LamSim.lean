@@ -33,7 +33,7 @@ structure LinkSim (Gs G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : C
     ∀ fuel r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
       ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r'
   eqk : ∀ k, eqLK S.eqSorts k = true → EqK O Ps P S.kinds Cd S.ctors C CT k
-  vals : ValuesOk CT S C Cd G
+  vals : ValuesOk CT S C Cd Gs G O Ps
 
 /-- `Source` of the signature without the functions and the fields that it only has where their results or
 their values are typed. -/
