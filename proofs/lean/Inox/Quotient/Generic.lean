@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Quotient.Admits
+import Inox.Quotient.Decide
 
 /-!
 # Unordered pairs of any type satisfy the solver's assumption
@@ -15,7 +16,8 @@ whose values are compared.
 The laws are proved for all these types at once, on the pairs of values of the shape of the type
 (`Rep`), from the laws on smaller pairs (`laws_of_small`): these make `==` an equivalence on the
 components. Not all of these pairs have a type, as a set of `T` may carry another type than `T`, but
-all typed ones are among them (`typed_rep`).
+all typed ones are among them (`typed_rep`). The rest is decided by the check of the program
+(`checks`), which rejects a function that gives a component of a representation (`rejects`).
 -/
 
 namespace Inox.Quotient.Generic
@@ -69,55 +71,78 @@ def constraints : List Expr := [
 /-- The sorts whose values are compared, at type arguments whose values are. -/
 def E (_ : Bool) (s : Id) : Bool := s == "Q" || s == "R"
 
-/-- The type argument of the calls of a function. -/
-def at_ (f : Id) : Ty := if f = "same" then QI else .IntegerType
-
-/-- The functions that are answered by their results, at their type arguments. -/
-def A (f : Id) : Option (List Ty) :=
-  if f = "has" ∨ f = "same" ∨ f = "contains" then some [at_ f] else none
-
 /-- The types of the values of `Q t`, of `R t` and of the representations of the first. -/
 abbrev shQ (t : Ty) : ST := .sh (.adt "Q" [t])
 abbrev shR (t : Ty) : ST := .sh (.adt "R" [t])
 abbrev rep (t : Ty) : ST := .rep "eqv" [t]
 
-/-- The type environment of the body of a function. -/
-def tyEnv (f : Id) : List TypeBinding := [.TypeBinding "T" (at_ f) []]
+/-- What is declared of the program: the types of the members on representations, which they have by
+their laws, those of the bodies, and the pairs that are built as representations. -/
+def decls : Decls where
+  cmp := ["Q", "R"]
+  cmpS := ["Q", "R"]
+  sigs := [⟨"has", [.IntegerType], [rep .IntegerType, .int], .bool, true⟩,
+    ⟨"same", [QI], [rep QI], .bool, true⟩,
+    ⟨"has", [.IntegerType], [shR .IntegerType, .int], .bool, false⟩,
+    ⟨"same", [QI], [shR QI], .bool, false⟩,
+    ⟨"contains", [.IntegerType], [shQ .IntegerType, .int], .bool, false⟩]
+  claws := [("pair", [.IntegerType], "eqv", [.int, .int]),
+    ("pair", [QI], "eqv", [shQ .IntegerType, shQ .IntegerType])]
+  cons := []
+  ints := []
+  reps := []
+  data := []
+  ans := [("has", [.IntegerType]), ("same", [QI]), ("contains", [.IntegerType])]
+
+set_option maxRecDepth 10000 in
+/-- The program and the constraints pass the check. -/
+theorem checks : decls.check prog vars constraints = true := by decide +kernel
+
+/-- `e` has the type `U` in the context of a pair of integers `q`. -/
+def has (e : Expr) (U : ST) : Bool :=
+  decls.has prog [.Param "T" .IntegerType] [("q", shQ .IntegerType)] e U
+
+/-- The representation of `q`. -/
+def repQ : Expr := .FunctionInvocation "rep" [T] [.Variable "q"]
+/-- Whether a representation holds `x`. -/
+def hasX (p : Expr) : Expr := .FunctionInvocation "has" [T] [p, .Variable "x"]
+
+/-- A closure that captures a pair and passes its representation to a member, and a read that is
+bound to a variable and is then passed to one, pass the check. -/
+theorem accepts : has (.Lambda [.Param "x" T] (hasX repQ)) (.fn [.int] .bool) = true ∧
+    has (.Let "p" repQ (.Let "x" (.IntegerLiteral 1) (hasX (.Variable "p")))) .bool = true := by
+  decide +kernel
+
+/-- The first component of the representation, which depends on the one that is held, doesn't pass
+it, nor do a closure that gives the representation as a value of its type, the comparison of two
+representations and a closure that captures one. -/
+theorem rejects : has (.ADTSelector repQ "a") .int = false ∧
+    has (.Lambda [.Param "y" (Q T)] (.FunctionInvocation "rep" [T] [.Variable "y"]))
+      (.fn [shQ .IntegerType] (shR .IntegerType)) = false ∧
+    has (.Equals repQ repQ) .bool = false ∧
+    has (.Let "p" repQ (.Lambda [.Param "x" T] (hasX (.Variable "p")))) (.fn [.int] .bool) =
+      false := by
+  decide +kernel
+
+theorem decls_E : decls.E = E := by
+  funext b s; cases b <;> simp [Decls.E, decls, E, Bool.beq_eq_decide_eq]
 
 /-- The types of the members, on representations. -/
 inductive Law : Id → List ST → ST → Prop where
   | has : Law "has" [rep .IntegerType, .int] .bool
   | same : Law "same" [rep QI] .bool
 
-/-- The types at which bodies are checked. -/
-inductive Body : Id → List ST → ST → Prop where
-  | has : Body "has" [shR .IntegerType, .int] .bool
-  | same : Body "same" [shR QI] .bool
-  | contains : Body "contains" [shQ .IntegerType, .int] .bool
-
-theorem Law.ne {f : Id} {Ts : List ST} {U : ST} (h : Law f Ts U) : f ≠ "rep" := by
-  cases h <;> simp
-
-theorem Body.ne {f : Id} {Ts : List ST} {U : ST} (h : Body f Ts U) : f ≠ "rep" := by
-  cases h <;> simp
+theorem law_of {O : Oracle} {f : Id} {tys : List TypeBinding} {Ts : List ST} {U : ST}
+    (h : (decls.rules prog O).Law f tys Ts U) : Law f Ts U := by
+  obtain ⟨s, hs, rfl, rfl, rfl, hl, -⟩ := h
+  simp only [decls, List.mem_cons, List.not_mem_nil, or_false] at hs
+  rcases hs with rfl | rfl | rfl | rfl | rfl
+  · exact Law.has
+  · exact Law.same
+  all_goals cases hl
 
 /-- The type that `T` has at type arguments. -/
 def arg (θ : List Ty) : Ty := erase (resolveT (bind_types ["T"] θ []) T)
-
-/-- The rules of the check. -/
-def D (O : Oracle) : Rules where
-  F := fieldShapes prog
-  FT c θ := (fieldTys prog c θ).map (stA E)
-  RepT _ _ _ := False
-  Body f tys Ts U := Body f Ts U ∧ SameTys O tys (tyEnv f)
-  Law f tys Ts U := Law f Ts U ∧ SameTys O tys (tyEnv f)
-  CLaw c θ g Ts := ∃ t, arg [t] = t ∧ c = "pair" ∧ θ = [t] ∧ g = "eqv" ∧
-    Ts = [.sh (shapeT t), .sh (shapeT t)]
-  Con _ _ := False
-  Int _ _ _ _ := False
-  Bnd _ _ _ _ := False
-  Ext _ := False
-  Cap _ := False
 
 /-- An ordered pair of values of `t`. -/
 def pair (t : Ty) (a b : Value) : Value := .ADTV "pair" [t] [a, b]
@@ -179,35 +204,6 @@ theorem sortsCmp : SortsCmp E prog where
     · rw [fields_pair] at hf; cases hf; simp [cmpA, h]
   one c f tps ts h hf := by
     cases (eq_abs h).1; rw [fields_abs] at hf; cases hf; rfl
-
-theorem fun_has : lookup_fun (funs prog) "has" =
-    .Ok (.FunDef "has" ["T"] ["p", "x"] [R T, T] .BooleanType hasBody) := by
-  simp [funs, prog, lookup_fun]
-theorem fun_same : lookup_fun (funs prog) "same" =
-    .Ok (.FunDef "same" ["T"] ["p"] [R T] .BooleanType sameBody) := by
-  simp [funs, prog, lookup_fun]
-theorem fun_contains : lookup_fun (funs prog) "contains" =
-    .Ok (.FunDef "contains" ["T"] ["q", "x"] [Q T, T] .BooleanType containsBody) := by
-  simp [funs, prog, lookup_fun]
-
-theorem isRep : IsRep prog "rep" := ⟨"abs", "abs", "Q", R T,
-  by simp [sort_equality, lookup_ctor, lookup_sort], by simp [lookup_ctor]⟩
-
-theorem read_isRead : readFn prog "rep" = some "rep" := by
-  have h := isRep
-  rw [prog] at h ⊢
-  simp [readFn, lookup_fun, h]
-
-theorem read_only {f sel : Id} (h : readFn prog f = some sel) : f = "rep" := by
-  by_cases e : f = "rep"
-  · exact e
-  · rw [prog] at h
-    simp only [readFn] at h
-    split at h <;> try cases h
-    next hf =>
-    simp only [lookup_fun] at hf
-    repeat' split at hf
-    all_goals cases hf
 
 /-! ## Evaluation -/
 
@@ -375,8 +371,8 @@ theorem equal {c f : Id} {tps : List Ty} {x y : Value} (h : sort_equality prog c
 
 /-! ## The laws of the members -/
 
-local notation "Rl" => Inox.Quotient.R (D O) O prog (Rep O) (SameTys O)
-local notation "RLl" => Inox.Quotient.RL (D O) O prog (Rep O) (SameTys O)
+local notation "Rl" => Inox.Quotient.R (decls.rules prog O) O prog (Rep O) (SameTys O)
+local notation "RLl" => Inox.Quotient.RL (decls.rules prog O) O prog (Rep O) (SameTys O)
 
 /-- Two representations of one unordered pair. -/
 theorem repR_pair {t : Ty} {x y : Value} (ht : arg [t] = t) (h : RepR O prog (Rep O) "eqv" [t] x y) :
@@ -470,16 +466,7 @@ theorem member {f : Id} {Ts : List ST} {U : ST} {n : Int} {tps tps' : List Ty}
     · rw [(eq _).eucl a d b ha hd hb e1, (eq _).symm d b hd hb, (eq _).eucl b c d hb hc hd e2]
       exact r_boolV hO _
 
-/-! ## The check of the bodies -/
-
-omit hO in
-theorem noInv {tys : List TypeBinding} {c : Id} {tps : List Ty} {T : ST} :
-    InvOk (D O) prog tys c tps T := by
-  intro k s fs n tparams inv eq _ hs
-  simp only [sorts, prog, lookup_sort] at hs
-  split at hs
-  · cases hs
-  · split at hs <;> cases hs
+/-! ## The assumption -/
 
 omit hO in
 theorem noHolds {c : Id} {θ : List Ty} {xs : List Value} : InvHolds O prog c θ xs := by
@@ -489,121 +476,25 @@ theorem noHolds {c : Id} {θ : List Ty} {xs : List Value} : InvHolds O prog c θ
   · cases hs
   · split at hs <;> cases hs
 
-omit hO in
-theorem cmpR {t : Ty} (ht : arg [t] = t) (hc : cmpT E true t = true) :
-    CmpSort (D O) prog "R" [t] := by
-  intro c h
-  rcases of_sort h with ⟨-, e⟩ | ⟨rfl, -⟩
-  · simp at e
-  · exact ⟨pair_eq, [shapeT t, shapeT t], by simp [D, fieldShapes, fields_pair, shapeA, ht],
-      by simp [D, fields_pair, stA, ht, stT_cmp (cmpT_weak sortsCmp.weak hc false)]⟩
-
-omit hO in
-theorem repSel : RepSel prog "Q" "rep" "eqv" := by
-  intro c hc
-  rcases of_sort hc with ⟨rfl, -⟩ | ⟨-, e⟩
-  · exact ⟨abs_eq, "abs", R T, by simp [ctors, prog, lookup_ctor]⟩
-  · simp at e
-
-omit hO in
-theorem j_field {t : Ty} (ht : arg [t] = t) (hc : cmpT E true t = true) {tys : List TypeBinding}
-    {Γ : List (Id × ST)} {x sel : Id} (hx : look Γ x = some (shR t)) (hs : sel = "a" ∨ sel = "b") :
-    J (D O) O prog tys Γ (.ADTSelector (.Variable x) sel) (.sh (shapeT t)) := by
-  refine .field (.adtW (.adtU (.var hx) (cmpR ht hc))) fun c k fs Ts U h hk hF hU => ?_
-  rcases of_sort h with ⟨-, e⟩ | ⟨rfl, -⟩
-  · simp at e
-  simp [ctors, prog, lookup_ctor] at hk
-  obtain ⟨-, rfl⟩ := hk
-  simp [D, fields_pair, stA, ht, stT_cmp (cmpT_weak sortsCmp.weak hc false)] at hF
-  subst hF
-  rcases hs with rfl | rfl <;> simp [fieldT] at hU <;> exact hU.symm
-
-omit hO in
-theorem zip1 {C : Expr → ST → Prop} {e : Expr} {T : ST} (h : C e T) :
-    ∀ p ∈ [e].zip [T], C p.1 p.2 := by
-  intro p hp; simp at hp; subst hp; exact h
-
-omit hO in
-theorem zip2 {C : Expr → ST → Prop} {e e' : Expr} {T T' : ST} (h : C e T) (h' : C e' T') :
-    ∀ p ∈ [e, e'].zip [T, T'], C p.1 p.2 := by
-  intro p hp; simp at hp; rcases hp with rfl | rfl
-  · exact h
-  · exact h'
-
-omit hO in
-theorem j_rep {tys : List TypeBinding} {Γ : List (Id × ST)} {e : Expr} {t : Ty} {tps : List Ty}
-    (h : J (D O) O prog tys Γ e (shQ t)) :
-    J (D O) O prog tys Γ (.FunctionInvocation "rep" tps [e]) (rep t) :=
-  .read read_isRead h repSel
-
-/-- The type parameter of a body, passed on. -/
-theorem env_param {f : Id} {tys : List TypeBinding} (h : SameTys O tys (tyEnv f)) :
-    SameTys O (bind_types ["T"] [T] tys) (tyEnv f) := by
-  have e : O.resolve_all tys [T] = O.resolve_all [] [at_ f] := by
-    rw [hO.resolve_all tys, hO.resolve_all []]
-    have e1 := h T
-    rw [hO.resolve (tyEnv f)] at e1
-    simp only [tyEnv, lookup_type, dite_true] at e1
-    simp only [e1, hO.resolve_all]
-  exact sameTys_bind hO (xs := ["T"]) e
-
-/-- The bodies of the functions are checked. -/
-theorem j_body {f g : Id} {tys : List TypeBinding} {Ts : List ST} {U : ST} {tparams params : List Id}
-    {ptypes : List Ty} {r : Ty} {body : Expr} (h : Body f Ts U) (hs : SameTys O tys (tyEnv f))
-    (hf : lookup_fun (funs prog) f = .Ok (.FunDef g tparams params ptypes r body)) :
-    Ts.length = params.length ∧ J (D O) O prog tys (params.zip Ts) body U := by
-  cases h with
-  | has =>
-    rw [fun_has] at hf; cases hf
-    refine ⟨rfl, .or fun e he => ?_⟩
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl
-    · exact .eq (.var rfl) (j_field arg_int rfl rfl (.inl rfl))
-    · exact .eq (.var rfl) (j_field arg_int rfl rfl (.inr rfl))
-  | same =>
-    rw [fun_same] at hf; cases hf
-    exact ⟨rfl, .eq (j_field arg_QI rfl rfl (.inl rfl)) (j_field arg_QI rfl rfl (.inr rfl))⟩
-  | contains =>
-    rw [fun_contains] at hf; cases hf
-    exact ⟨rfl, .call ⟨_, _, _, _, _, _, fun_has, .inr ⟨.has, env_param hO hs⟩⟩ rfl
-      (zip2 (j_rep (.var rfl)) (.var rfl))⟩
-
-omit hO in
-theorem inst {f : Id} {θ : List Ty} {g : Id} {tparams params : List Id} {ptypes : List Ty} {r : Ty}
-    {body : Expr} (hA : A f = some θ)
-    (hf : lookup_fun (funs prog) f = .Ok (.FunDef g tparams params ptypes r body)) :
-    bind_types tparams θ [] = tyEnv f := by
-  simp only [A] at hA
-  split at hA <;> cases hA
-  next h =>
-  rcases h with rfl | rfl | rfl
-  · rw [fun_has] at hf; cases hf; rfl
-  · rw [fun_same] at hf; cases hf; rfl
-  · rw [fun_contains] at hf; cases hf; rfl
-
-/-- The program satisfies what is asked of its functions and constructors. -/
-theorem checked : Checked (D O) O prog (Rep O) (SameTys O) A where
-  ok := {
-    rept := False.elim
-    tag := fun h => h.tag hO _
-    bind := fun h => h.bind hO _ _
-    body := fun h hf => j_body hO h.1 h.2 hf
-    interp := False.elim
-    bnd := False.elim
-    ext := False.elim }
-  refl := .refl
-  eucl := .eucl
-  lawRel := by
+/-- The laws that are declared hold. -/
+theorem declared : decls.Laws prog O (Rep O) where
+  funs := by
     intro f n m tps tys tps' tys' Ts U vs vs' v w g tparams params ptypes r body _ hL _ hr hv hw
-    obtain ⟨w', h, r⟩ := member hO (tps' := tps') (tys' := tys') hL.1 hr hv
+    obtain ⟨w', h, r⟩ := member hO (tps' := tps') (tys' := tys') (law_of hL) hr hv
     cases h.det (fun _ h => FMono.fcall_mono_all hO h _ _ _ _) hw; exact r
-  lawDef := by
+  funsDef := by
     intro f n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body _ hL _ hr hv
-    obtain ⟨w', h, _⟩ := member hO (tps' := tps') (tys' := tys') hL.1 hr hv
+    obtain ⟨w', h, _⟩ := member hO (tps' := tps') (tys' := tys') (law_of hL) hr hv
     obtain ⟨m, hm⟩ := h.at
     exact ⟨m, w', hm⟩
-  ctorRel := by
-    rintro c θ g Ts xs ys ⟨t, ht, rfl, rfl, rfl, rfl⟩ hr _ _
+  ctors := by
+    intro c θ g Ts xs ys hc hr _ _
+    obtain ⟨t, ht, rfl, rfl, rfl, rfl⟩ : ∃ t, arg [t] = t ∧ c = "pair" ∧ θ = [t] ∧ g = "eqv" ∧
+        Ts = [.sh (shapeT t), .sh (shapeT t)] := by
+      simp only [Decls.rules, decls, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at hc
+      rcases hc with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩
+      · exact ⟨_, arg_int, rfl, rfl, rfl, rfl⟩
+      · exact ⟨_, arg_QI, rfl, rfl, rfl, rfl⟩
     cases hr with | cons h1 hr =>
     cases hr with | cons h2 hr =>
     cases hr
@@ -616,101 +507,17 @@ theorem checked : Checked (D O) O prog (Rep O) (SameTys O) A where
         rwa [ht] at this
     refine ⟨mk a1 b1, mk a2 b2, (eqv_iff hO (laws hO) a1 b1 a2 b2).2 ?_⟩
     rw [eqB_of_veq e1, eqB_of_veq e2]; simp
-  ctorDef _ _ _ := noHolds
-  inv := by
-    rintro c θ k s fs n tparams i eq _ _ hs
-    simp only [sorts, prog, lookup_sort] at hs
-    split at hs
-    · cases hs
-    · split at hs <;> cases hs
-  noRead := by
-    intro f sel h
-    cases read_only h
-    exact ⟨by simp [A], fun _ _ _ => ⟨fun h => h.1.ne rfl, fun h => h.1.ne rfl⟩⟩
-  answered h := by cases h.1 <;> simp [A]
-  inst hA hf := by
-    rw [inst hA hf]
-    exact ⟨fun h => ⟨h.2, h.1, .refl _⟩, fun h => ⟨h.2, h.1, .refl _⟩⟩
-
-/-- The context of the constraints. -/
-def Γ : List (Id × ST) := [("p", shQ .IntegerType), ("s", .sh (.set (.adt "Q" [.IntegerType]))),
-  ("u", shQ QI)]
-
-omit hO in
-theorem ctx : ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t))))
-    = Γ := by
-  simp [vars, Γ, resolveT, resolveA, erase, erase_all, stT, E, cmpT, cmpA, shapeT]
-
-theorem tag_int : tag O [] [.IntegerType] = [.IntegerType] := by
-  simp [tag, hO.resolve_all, hO.resolve, erase_all, erase]
-theorem tag_QI : tag O [] [QI] = [QI] := by
-  simp [tag, hO.resolve_all, hO.resolve, erase_all, erase]
-
-omit hO in
-/-- A pair built in place, of the type `t`. -/
-theorem j_abs {t : Ty} (ht : arg [t] = t) (h : tag O [] [t] = [t]) {a b : Expr}
-    (ha : J (D O) O prog [] Γ a (.sh (shapeT t))) (hb : J (D O) O prog [] Γ b (.sh (shapeT t))) :
-    J (D O) O prog [] Γ (.ADT "abs" [t] [.ADT "pair" [t] [a, b]]) (shQ t) := by
-  have h1 := J.ctorR (D := D O) (O := O) (P := prog) (tys := []) (Γ := Γ) (c := "pair") (tps := [t])
-    (es := [a, b]) (g := "eqv") (Ts := [.sh (shapeT t), .sh (shapeT t)])
-    ⟨t, ht, rfl, h, rfl, rfl⟩ rfl (zip2 ha hb) noInv
-  have h2 := J.abs (tps := [t]) abs_sort abs_eq h1 noInv
-  rwa [h] at h2
-
-theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog []
-    ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t))))
-      q T := by
-  rw [ctx]
-  intro q h
-  refine ⟨.bool, .inl rfl, ?_⟩
-  simp only [constraints, List.mem_cons, List.not_mem_nil, or_false] at h
-  rcases h with rfl | rfl | rfl | rfl
-  · exact .call ⟨_, _, _, _, _, _, fun_contains, .inl ⟨.contains, .refl _⟩⟩ rfl
-      (zip2 (.var rfl) (.lit rfl))
-  · exact .call ⟨_, _, _, _, _, _, fun_same, .inr ⟨.same, .refl _⟩⟩ rfl (zip1 (j_rep (.var rfl)))
-  · exact .setMem (.var rfl) (.var rfl)
-  · exact .eq (.var rfl) (j_abs arg_QI (tag_QI hO) (.var rfl)
-      (j_abs arg_int (tag_int hO) (.lit rfl) (.lit rfl)))
+  ctorsDef _ _ _ := noHolds
+  reps h := by cases h
 
 /-- What the solver assumes holds of the program and the constraints, for an oracle that admits
 no closures in the program but those of literals. -/
 theorem assumption_of {P0 : Program} (hT : O.TypingWF P0)
     (ha : ∀ t v, O.admits prog t v = false) :
-    QuotientAssumption (Rep O) O prog (fieldShapes prog) A vars constraints := by
-  refine quotientAssumption_of (D := D O) (E := E) (Te := SameTys O) (W := fun _ _ => False)
-    hO hT (laws hO) (fun _ _ _ => typed_rep hO hT) (fun c f tps x y => equal hO)
-    (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
-    (fun h => absurd ⟨"abs", "eqv", abs_eq⟩ h) (fun _ => checked hO) sortsCmp
-    (fun _ _ _ _ _ h => h.elim) rfl (fun c θ ts h => by simp [D, h]) (fun _ _ h => h) ?_
-    (fun _ h => h.elim) ?_ ?_ (checks hO)
-  · intro c θ Ts hf T hm
-    simp only [D, Option.map_eq_some_iff] at hf
-    obtain ⟨ts, -, rfl⟩ := hf
-    exact stA_plain ts T hm
-  · intro f θ hA
-    simp only [A] at hA
-    split at hA <;> cases hA
-    next h =>
-    rcases h with rfl | rfl | rfl
-    · refine ⟨_, _, _, _, _, _, .bool, fun_has, rfl, ?_, ⟨?_, .refl _⟩, .sh _⟩
-      · simp [bind_types, resolveA, resolveT, erase_all, erase, okT, cmpT, cmpA, E, lookup_type, at_]
-      · simp [bind_types, resolveA, resolveT, erase_all, erase, stA, stT, cmpT, cmpA, E, lookup_type,
-          at_, shapeT]
-        exact .has
-    · refine ⟨_, _, _, _, _, _, .bool, fun_same, rfl, ?_, ⟨?_, .refl _⟩, .sh _⟩
-      · simp [bind_types, resolveA, resolveT, erase_all, erase, okT, cmpT, cmpA, E, lookup_type, at_]
-      · simp [bind_types, resolveA, resolveT, erase_all, erase, stA, stT, cmpT, cmpA, E, lookup_type,
-          at_]
-        exact .same
-    · refine ⟨_, _, _, _, _, _, .bool, fun_contains, rfl, ?_, ⟨?_, .refl _⟩, .sh _⟩
-      · simp [bind_types, resolveA, resolveT, erase_all, erase, okT, cmpT, cmpA, E, lookup_type, at_]
-      · simp [bind_types, resolveA, resolveT, erase_all, erase, stA, stT, cmpT, cmpA, E, lookup_type,
-          at_, shapeT]
-        exact .contains
-  · intro t ht
-    simp only [vars, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl <;>
-      simp [resolveT, resolveA, erase, erase_all, okT, cmpT, cmpA, E]
+    QuotientAssumption (Rep O) O prog (fieldShapes prog) decls.A vars constraints :=
+  assumption_of_check checks hO hT (laws hO)
+    (fun _ _ _ h => typed_rep hO hT (by rwa [decls_E] at h)) (fun c f tps x y => equal hO)
+    (declared hO) (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
 
 end
 
@@ -720,7 +527,7 @@ noncomputable def oracle : Oracle := admitting fun P _ _ => decide (P ≠ prog)
 
 open Classical in
 /-- What `quotientAssumption_of` asks can be satisfied by a program with a generic quotient. -/
-theorem assumption : QuotientAssumption (Rep oracle) oracle prog (fieldShapes prog) A vars
+theorem assumption : QuotientAssumption (Rep oracle) oracle prog (fieldShapes prog) decls.A vars
     constraints := by
   have h0 : ∀ (t : Ty) (v : Value), (fun (P : Program) (_ : Ty) (_ : Value) => decide (P ≠ prog))
       (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) t v = true := by simp [prog]
