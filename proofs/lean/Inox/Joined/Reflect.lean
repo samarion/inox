@@ -350,7 +350,7 @@ def reflB (S : LSig) (K : Id → Bool) (F F' : Id → Option (List Id × Expr)) 
     Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
   | 0, _, _, _ => false
   | n + 1, Γ, e, e' =>
-    let lc := lowersCheck S 1000 []
+    let lc := lowersCheck S 1000
     let re := reflB S K F F' n
     let args (Γ : Id → Option (Expr × LK)) (es es' : List Expr) (ks : List LK) : Bool :=
       decide (es.length = es'.length) && (es.zip es').all (fun p => re Γ p.1 p.2) &&
