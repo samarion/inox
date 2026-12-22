@@ -23,6 +23,19 @@ def instFuns : Program → List FunDef
 def FunsOk (P : Program) (gt : List Instance) : Prop :=
   ∀ g tps ts u, Instance.Instance g tps ts u ∈ gt → ∃ fd, lookup_fun (instFuns P) g = .Ok fd
 
+/-- Consistent instances are of functions of the program. -/
+theorem funsOk_of_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
+    FunsOk P gt := by
+  intro g tps ts u hi
+  have hc := instances_ok_mem h _ hi
+  cases P with
+  | Program fs cs ss is eqs x =>
+  simp only [instances_ok, Bool.and_true] at hc
+  simp only [instFuns]
+  split at hc
+  · exact ⟨_, ‹lookup_fun fs g = _›⟩
+  · cases hc
+
 theorem funsOk_append {P : Program} {gt1 gt2 : List Instance} (f1 : FunsOk P gt1)
     (f2 : FunsOk P gt2) : FunsOk P (gt1 ++ gt2) := fun g tps ts u h =>
   (List.mem_append.mp h).elim (f1 g tps ts u) (f2 g tps ts u)

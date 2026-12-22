@@ -165,7 +165,7 @@ theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
       · refine ⟨hWW a c s' hwr E' w, fun h => ?_⟩
         obtain ⟨i, rfl⟩ := hU.wrap w a c s' E' hwr h
         have hl : lookup_type (env_types E) a = none := by rw [hE]; rfl
-        exact ⟨.IntV i, (has_type_tparam_free hO hTW hl).mpr ⟨i, rfl⟩, .wrap i,
+        exact ⟨.GenericV a i, (has_type_tparam_free hO hTW hl).mpr ⟨i, rfl⟩, .wrap i,
           ⟨i, [], rfl, rfl⟩⟩
     have hw : ∀ vs', O.WF (.params_have_types P E' vs' (.Param x' T' :: qs')) := by
       intro vs'

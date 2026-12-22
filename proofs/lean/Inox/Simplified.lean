@@ -148,7 +148,7 @@ inductive OfTy (cs : List Constructor) (ss : List ADTSort) : Ty → Value → Pr
   | str {xs : List Int} (h : ∀ c ∈ xs, 0 ≤ c ∧ c < 196608) : OfTy cs ss .StringType (.StringV xs)
   /-- A value of a type parameter that no type argument binds, such as an uninterpreted sort of
   the input: an integer, as Inox types it. -/
-  | tparam (a : Id) (i : Int) : OfTy cs ss (.TypeParameter a) (.IntV i)
+  | tparam (a : Id) (i : Int) : OfTy cs ss (.TypeParameter a) (.GenericV a i)
   /-- A value of a refinement type: of the type it refines. Whether the predicate holds of it is
   what `has_type` checks. -/
   | refine {x : Id} {T : Ty} {p : Expr} {v : Value} (h : OfTy cs ss T v) :

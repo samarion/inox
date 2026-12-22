@@ -53,7 +53,7 @@ def DataPs (W : Id → Option (Id × Id)) (M : List (Id × List Ty × Id)) :
     ((T = .IntegerType ∧ T' = .IntegerType ∧ k = .int) ∨
       (T = .BooleanType ∧ T' = .BooleanType ∧ k = .prim) ∨
       (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
-      ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap c ∧ W a = some (c, s')) ∧
+      ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧ W a = some (c, s')) ∧
     DataPs W M ps ps' ks
   | _, _, _ => False
 
@@ -64,7 +64,7 @@ theorem dataParam_spec {W : Id → Option (Id × Id)} {M : List (Id × List Ty �
       (T = .BooleanType ∧ p = .Param x .BooleanType ∧ k = .prim) ∨
       (∃ s Ts s', T = .ADTType s Ts ∧ p = .Param x (.ADTType s' []) ∧ k = .data s ∧
         (s, Ts, s') ∈ M) ∨
-      ∃ a c s', T = .TypeParameter a ∧ p = .Param x (.ADTType s' []) ∧ k = .wrap c ∧
+      ∃ a c s', T = .TypeParameter a ∧ p = .Param x (.ADTType s' []) ∧ k = .wrap (a, c) ∧
         W a = some (c, s') := by
   unfold dataParam at h
   split at h

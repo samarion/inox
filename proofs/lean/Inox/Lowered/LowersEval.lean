@@ -5177,13 +5177,13 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         split at hv
         · next r hr =>
           cases hv
-          have h1 : O.value_eq Ps fuel (.IntV i) (.IntV j) = .Ok (decide (i = j)) := by
+          have h1 : O.value_eq Ps fuel (.GenericV c.1 i) (.GenericV c.1 j) = .Ok (decide (i = j)) := by
             rw [hO.value_eq]; simp
-          have hr' : O.value_eq P fuel (.ADTV c tpa [.IntV i]) (.ADTV c tpb [.IntV j]) = .Ok r := by
+          have hr' : O.value_eq P fuel (.ADTV c.2 tpa [.IntV i]) (.ADTV c.2 tpb [.IntV j]) = .Ok r := by
             rw [h1] at hr
             cases hr
             rw [hO.value_eq]
-            simp only [hC.noEq c, dite_true]
+            simp only [hC.noEq c.2, dite_true]
             rw [hO.values_eq]
             simp only []
             rw [hO.value_eq]

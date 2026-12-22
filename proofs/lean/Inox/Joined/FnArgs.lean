@@ -82,7 +82,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
     {x : Value} (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
     (hP : R.total = false) (h : FunPlain O R (.FunctionType Ts U) x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase (.FunctionType Ts U)) = true := by
-  have hadm := admissible_of_tcv h.2
+  have hadm := admissible_of_tcv hO.toSoundRest h.2
   have happ := fun vs hvs => funPlain_res hO h (xs := vs) hvs
   obtain ⟨ps, b, e, rfl, hpe⟩ := funPlain_params hO.toSoundRest h
   have hadm' : admissible O R.program (O.resolve [] (erase (.FunctionType Ts U)))

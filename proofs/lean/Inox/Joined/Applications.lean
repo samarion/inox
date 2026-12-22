@@ -1323,7 +1323,7 @@ theorem noClo_of_plain : ∀ {v : Value}, Plain v → has_closure v = false
   | .ClosureV _ _ _, h | .SetV _ _, h | .MapV _ _ _ _, h | .BagV _ _, h | .PropV _ _, h => by
     simp [Plain] at h
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _
-  | .StringV _, _ | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by
+  | .StringV _, _ | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ => by
     simp [has_closure]
 /-- `noClo_of_plain` of each value. -/
 theorem noClos_of_plains : ∀ {vs : List Value}, Plains vs → any_has_closure vs = false
@@ -1343,7 +1343,7 @@ theorem plain_of_noColl : ∀ {v : Value}, NoColl v → has_closure v = false �
   | .SetV _ _, h, _ | .MapV _ _ _ _, h, _ | .BagV _ _, h, _ | .PropV _ _, h, _ => by
     simp [NoColl] at h
   | .IntV _, _, _ | .BoolV _, _, _ | .UnitV, _, _ | .CharV _, _, _ | .RealV _ _, _, _
-  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _ => by
+  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _ | .GenericV _ _, _, _ => by
     simp [Plain]
 /-- `plain_of_noColl` of each value. -/
 theorem plains_of_noColls : ∀ {vs : List Value}, NoColls vs → any_has_closure vs = false →
@@ -1560,7 +1560,7 @@ theorem smRes_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
         subst he
         cases hxt with
         | tparam _ i =>
-          have hw : wrapTy τ (.TypeParameter a) = some c := by simp [wrapTy, hc]
+          have hw : wrapTy τ (.TypeParameter a) = some (a, c) := by simp [wrapTy, hc]
           simp only [lowerIn, hw, lowTy, hs]
           exact ⟨fun _ => .wrap i, ⟨i, [], rfl, rfl⟩, by simp [Plain], wrapOk_hasV hel.1.1 i⟩
       · cases hel
@@ -1650,7 +1650,7 @@ theorem mapEl_res {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
       subst he
       cases hxt with
       | tparam _ i =>
-        have hw : wrapTy τ (.TypeParameter a) = some c := by simp [wrapTy, hc]
+        have hw : wrapTy τ (.TypeParameter a) = some (a, c) := by simp [wrapTy, hc]
         simp only [lowerIn, hw, lowTy, hs]
         exact ⟨fun _ => .wrap i, ⟨i, [], rfl, rfl⟩, by simp [Plain], wrapOk_hasV hel.1.1 i⟩
     · cases hel
@@ -1889,9 +1889,10 @@ theorem resOk_lower {D : List Data} {M : List (Ty × Id)} {cs : List Constructor
   · next c hw =>
     split at h
     · cases U <;> simp [wrapTy] at hw
+      obtain ⟨c, hw, rfl⟩ := hw
       cases hr with
       | tparam _ i =>
-        simp only [lowerIn, wrapTy, hw]
+        simp only [lowerIn, wrapTy, hw, Option.map_some]
         exact wrapOk_hasV h i
     · cases h
   · next hw =>
@@ -1988,6 +1989,7 @@ theorem arg_of_has_wrap0 {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
   | some c =>
     simp only [paramKind0, hw] at h1
     cases T <;> simp [wrapTy] at hw
+    obtain ⟨c, -, rfl⟩ := hw
     cases h1
     exact .tparam _ _
   | none =>
@@ -4064,24 +4066,29 @@ def tcInstIter (fs : List FunDef) (cs : List Constructor)
     else tcInstIter fs cs ss k (GT ++ insts.map (·.1))
       (insts.flatMap fun (_, body, σ) => tcCallsE cs ss σ body)
 
-/-- The instances of `GT` have bodies that type check at their result types. -/
+/-- The instances of `GT` are of functions of the program at their declared types, and have bodies
+that type check at their result types. -/
 def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) : Bool :=
   GT.all fun q => match lookup_fun fs q.1 with
-    | .Ok (.FunDef _ tparams ids _ _ body) =>
-      ids.length == q.2.2.1.length && match tcE cs ss GT (tparams.zip q.2.1)
+    | .Ok (.FunDef _ tparams ids pts r body) =>
+      let s := esubst fun x => (tparams.zip q.2.1).lookup x
+      ids.length == q.2.2.1.length && etysEq q.2.2.1 (pts.map s) && etyEq q.2.2.2 (s r) && match tcE cs ss GT (tparams.zip q.2.1)
           (ids.zip q.2.2.1) body with
         | some U => ebeq U (erase q.2.2.2)
         | none => false
-    | _ => true
+    | _ => false
 
 theorem tcGtCheck_ok {R : InputRead} {GT : List (Id × List Ty × List Ty × Ty)}
     (h : tcGtCheck R.funs R.ctors R.sorts GT = true) : GTOk R.program GT := by
-  intro q hq nm tparams ids pts r body hl
-  have hl' : lookup_fun R.funs q.1 = .Ok (.FunDef nm tparams ids pts r body) := hl
+  intro q hq
   have := List.all_eq_true.mp h q hq
-  simp only [hl', Bool.and_eq_true, beq_iff_eq] at this
-  obtain ⟨hlen, hty⟩ := this
-  refine ⟨hlen, ?_⟩
+  split at this
+  rotate_left
+  · cases this
+  rename_i nm tparams ids pts r body hl
+  simp only [Bool.and_eq_true, beq_iff_eq] at this
+  obtain ⟨⟨⟨hlen, hts⟩, hu⟩, hty⟩ := this
+  refine ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨ebeqs_sound hts, ebeq_sound hu⟩, ?_⟩
   split at hty
   · rename_i U hU
     rw [ebeq_sound hty] at hU
@@ -6113,7 +6120,7 @@ theorem lamTyped_clo {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     (hsc : Inox.Scoped.inScope X b = true)
     (hpe : erase_all (param_types ps) = erase_all Ts) (hU : intOrBool (baseTy U) = true)
     (htyp : lamTyped R Γ ps b U gt = true) (hgt : instances_ok R.program gt gt = true)
-    {vs : List Binding}
+    {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
     (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O R.program (erase T) a)
     (tys : List TypeBinding) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) ∧
@@ -6127,7 +6134,8 @@ theorem lamTyped_clo {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   have h : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) := by
     refine ⟨rfl, ?_⟩
     have := tcv_lam (P := R.program) (gtOk_of_instances_ok hgt) (fun σ => by
-      rw [esubsts_ib _ hpi']) hsc hb (vs := vs) (fun x T a hx ha => by
+      rw [esubsts_ib _ hpi']) hsc hb (vs := vs)
+      (fun x hx => by rw [ibVarTy_erase, Option.isSome_map]; exact hbd x hx) (fun x T a hx ha => by
         rw [ibVarTy_erase, Option.map_eq_some_iff] at hx
         obtain ⟨T0, hx, rfl⟩ := hx
         rw [erase_erase]
@@ -6714,9 +6722,10 @@ theorem resOk_vk {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
   · next c hw =>
     simp only [resKind, hw]
     cases U <;> simp [wrapTy] at hw
+    obtain ⟨c, hw, rfl⟩ := hw
     cases hr with
     | tparam _ i =>
-      simp only [lowerIn, wrapTy, hw]
+      simp only [lowerIn, wrapTy, hw, Option.map_some]
       exact ⟨.wrap i, i, [], rfl, rfl⟩
   · next hw =>
     rw [resKind_other hw hL, lowerIn_none hw]
@@ -10651,10 +10660,11 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
       rw [lowerQ_none hsk] at hgv
       have hl := hl' y0 (List.mem_map.mpr ⟨y1, hy1, hy⟩)
       cases T <;> simp [wrapTy] at hw
+      obtain ⟨c, hw, rfl⟩ := hw
       rw [tdWrap_of_ne (fun _ h => by cases h)] at hgv
       cases hv2 with
       | tparam _ i =>
-        simp only [lowerIn, wrapTy, hw] at hgv
+        simp only [lowerIn, wrapTy, hw, Option.map_some] at hgv
         refine ⟨_, hv1, .wrap i, _, ⟨i, [], rfl, rfl⟩, fun _ _ => ?_⟩
         simp only [fevalA, env_vars, hl, hgv]
      · next hw =>
@@ -10898,12 +10908,13 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
         · next c s hw hT2 =>
           cases T' <;> simp [wrapTy] at hw
           next a =>
+          obtain ⟨c, hw, rfl⟩ := hw
           have hpT : (isPrimTy (.TypeParameter a) || isDataTy (.TypeParameter a)) = true := rfl
           simp only [not_fun_of_prim hpT, Bool.false_eq_true, ↓reduceIte]
           cases typed_of_not_fun hv hpT with
           | tparam _ i =>
             rw [lowerQ_none rfl]
-            simp only [lowerIn, wrapTy, hw]
+            simp only [lowerIn, wrapTy, hw, Option.map_some]
             rw [hT2]
             exact wrapOk_hasV hT i
         · cases hT
@@ -11126,12 +11137,13 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
         · next c s hw hT2 =>
           cases T' <;> simp [wrapTy] at hw
           next a =>
+          obtain ⟨c, hw, rfl⟩ := hw
           have hpT : (isPrimTy (.TypeParameter a) || isDataTy (.TypeParameter a)) = true := rfl
           simp only [not_fun_of_prim hpT, Bool.false_eq_true, ↓reduceIte]
           cases typed_of_not_fun (hv.imp_left (And.imp_right And.right)) hpT with
           | tparam _ i =>
             rw [lowerQ_none rfl]
-            simp only [lowerIn, wrapTy, hw]
+            simp only [lowerIn, wrapTy, hw, Option.map_some]
             rw [hT2]
             show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
               (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true

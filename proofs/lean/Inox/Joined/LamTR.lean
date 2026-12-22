@@ -40,7 +40,7 @@ def baseV : Ty → Value → Bool
   | .CharType, .CharV c => value_in_range (.CharV c)
   | .RealType, .RealV n d => value_in_range (.RealV n d)
   | .StringType, .StringV cs => value_in_range (.StringV cs)
-  | .TypeParameter _, .IntV _ => true
+  | .TypeParameter x, .GenericV y _ => decide (x = y)
   | .BVType s w, .BVV s' w' x => s == s' && w == w' && value_in_range (.BVV s' w' x)
   | .FPType e m, .FPV e' m' x => e == e' && m == m' && value_in_range (.FPV e' m' x)
   | _, _ => false
@@ -874,12 +874,15 @@ theorem tyAgree_bind {σ : List (Id × Ty)} {tenv : List TypeBinding} (h : TyAgr
       rw [e2, ih, esubst_tp, esubst_tp]
       simp [List.lookup_cons, hb]
 
-/-- The bodies of the instances of `GT` type check at their result types, in the context of the
+/-- The instances of `GT` are of functions of the program, with their declared types at the type
+arguments, up to erasure, and their bodies type check at their result types, in the context of the
 types of their parameters, with their type parameters bound to the type arguments. -/
 def GTOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop :=
-  ∀ q ∈ GT, ∀ nm tparams ids pts r body,
-    lookup_fun (progFuns P) q.1 = .Ok (.FunDef nm tparams ids pts r body) →
+  ∀ q ∈ GT, ∃ nm tparams ids pts r body,
+    lookup_fun (progFuns P) q.1 = .Ok (.FunDef nm tparams ids pts r body) ∧
     ids.length = q.2.2.1.length ∧
+    (erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
+      erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r)) ∧
     tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2)
 
 theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
@@ -1765,7 +1768,9 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
           dsimp only at hr
           split at hr
           · rename_i bs hbs
-            obtain ⟨-, hok⟩ := hGT q hmem nm tparams params _ _ body (by rw [hq1]; exact hfd)
+            obtain ⟨_, _, _, _, _, _, hl, -, -, hok⟩ := hGT q hmem
+            rw [hq1] at hl
+            cases hfd.symm.trans hl
             rw [hqe] at hok
             obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (O := O) (P := .Program fs cs ss is eq x)
               [] []) hxy hbs

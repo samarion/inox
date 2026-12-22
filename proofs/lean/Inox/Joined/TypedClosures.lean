@@ -17,6 +17,12 @@ open Inox.Semantics
 
 variable {O : Oracle} {P : Program}
 
+/-- `Γ` has the types of the free variables of `e` that the environment `vs` binds, and of no other
+free variable. The variables that `e` reads have types in `Γ`, so they are bound; those that only
+the types in `e` mention needn't be. -/
+def CtxBound (Γ : List (Id × Ty)) (vs : List Binding) (e : Expr) : Prop :=
+  ∀ x, occurs_free x e = true → ((ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vs x = .Ok a)
+
 mutual
 /-- `v` is a value of `T` whose closures have type-checked bodies, as far as `TR` goes by its
 syntactic cases. -/
@@ -28,12 +34,13 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
       (hta : t = tps) :
       TCV O P (.ADTType s tps) (.ADTV c t xs)
   | prop {e : Expr} {tys : List TypeBinding} {vs : List Binding} (Γ : List (Id × Ty))
-      (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true)
+      (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true) (hbd : CtxBound Γ vs e)
       (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a) :
       TCV O P .PropType (.PropV e (.Env tys vs))
   | set {T t : Ty} {xs : List Value} (h : TCVE O P T xs) (hok : storedOk T t xs = true) :
       TCV O P (.SetType T) (.SetV t xs)
-  | bag {T t : Ty} {xs : List BagEntry} (h : TCVB O P T xs) : TCV O P (.BagType T) (.BagV t xs)
+  | bag {T t : Ty} {xs : List BagEntry} (h : TCVB O P T xs) (ht : erase t = erase T) :
+      TCV O P (.BagType T) (.BagV t xs)
   | map {K V k t : Ty} {xs : List MapEntry} {d : Value} (h : TCVM O P K V xs) (hd : TCV O P V d)
       (hok : storedOk K k (map_keys xs) = true ∧ erase t = erase V) :
       TCV O P (.MapType K V) (.MapV k t xs d)
@@ -44,6 +51,7 @@ inductive TCV (O : Oracle) (P : Program) : Ty → Value → Prop where
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
+      (hbd : CtxBound Γ vs (.Lambda ps b))
       (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
       (hag : TyAgree σ tys) :
       TCV O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
@@ -77,14 +85,14 @@ theorem tcv_tr : ∀ {T : Ty} {v : Value}, TCV O P T v → TR O P T v v
   | _, _, .base h => .base h
   | _, _, .tuple h => .tuple (tcvl_tr h)
   | _, _, .adt hF h hta => .adt hF (tcvl_tr h) (fun _ => rfl) hta
-  | _, _, .prop Γ hfv hval => .prop Γ hfv (fun _ _ _ _ ha => by simp [ha])
+  | _, _, .prop Γ hfv _ hval => .prop Γ hfv (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h)
   | _, _, .set h hok => .set (tcve_tr h) ⟨hok, hok⟩
-  | _, _, .bag h => .bag (tcvb_tr h)
+  | _, _, .bag h _ => .bag (tcvb_tr h)
   | _, _, .map h hd hok => .map (tcvm_tr h) (tcv_tr hd) ⟨hok.1, hok.1, hok.2⟩
   | _, _, .refine h => .refine (tcv_tr h)
-  | _, _, .clo GT hGT σ Γ hb hval hag => .clo GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
+  | _, _, .clo GT hGT σ Γ hb _ hval hag => .clo GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h) hag
 theorem tcvl_tr : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TRL O P Ts xs xs
@@ -112,12 +120,12 @@ theorem tcv_oracle : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O' P T v
   | _, _, .base h => .base h
   | _, _, .tuple h => .tuple (tcvl_oracle h)
   | _, _, .adt hF h hta => .adt hF (tcvl_oracle h) hta
-  | _, _, .prop Γ hfv hval => .prop Γ hfv fun x T a hx ha => tcv_oracle (hval x T a hx ha)
+  | _, _, .prop Γ hfv hbd hval => .prop Γ hfv hbd fun x T a hx ha => tcv_oracle (hval x T a hx ha)
   | _, _, .set h hok => .set (tcve_oracle h) hok
-  | _, _, .bag h => .bag (tcvb_oracle h)
+  | _, _, .bag h ht => .bag (tcvb_oracle h) ht
   | _, _, .map h hd hok => .map (tcvm_oracle h) (tcv_oracle hd) hok
   | _, _, .refine h => .refine (tcv_oracle h)
-  | _, _, .clo GT hGT σ Γ hb hval hag => .clo GT hGT σ Γ hb (fun x T a hx ha => tcv_oracle (hval x T a hx ha)) hag
+  | _, _, .clo GT hGT σ Γ hb hbd hval hag => .clo GT hGT σ Γ hb hbd (fun x T a hx ha => tcv_oracle (hval x T a hx ha)) hag
 theorem tcvl_oracle : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TCVL O' P Ts xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_oracle h) (tcvl_oracle t)

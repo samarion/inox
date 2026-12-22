@@ -770,7 +770,8 @@ theorem canonD_canonP : ∀ v : Value, canonD (canonP v) = canonD v
         fun h => hκ (canonDE_keys_canonD _ κ h)
       rw [lookupC_not_mem h1, lookupC_not_mem h2]
   | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ => by simp [canonP, canonD]
+  | .RoundingModeV _ | .GenericV _ _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ => by
+    simp [canonP, canonD]
 
 theorem canonDs_canonPs : ∀ xs : List Value, canonDs (canonPs xs) = canonDs xs
   | [] => rfl
@@ -794,7 +795,8 @@ theorem has_closure_canonP : ∀ v : Value, has_closure (canonP v) = has_closure
   | .ADTV c t xs => by simp only [canonP, has_closure, any_has_closure_canonPs]
   | .SetV _ _ | .MapV _ _ _ _ => by simp [canonP, has_closure]
   | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ => by simp [canonP]
+  | .RoundingModeV _ | .GenericV _ _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ => by
+    simp [canonP]
 
 theorem any_has_closure_canonPs : ∀ xs : List Value,
     any_has_closure (canonPs xs) = any_has_closure xs

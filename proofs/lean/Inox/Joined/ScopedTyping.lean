@@ -91,19 +91,18 @@ theorem tyAgree_tysOf : ∀ tys : List TypeBinding, TyAgree (tysOf tys) tys
 variable {O : Oracle} {P : Program}
 
 /-- The closures of a lambda that type checks, whose body names no type and whose parameters have
-types without type parameters, are values of its type in any type environment, where the variables
-that it captures have such values of their types. -/
+
 theorem tcv_lam {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {U : Ty} {ps : List Param} {b : Expr} {X : List Id}
     (hps : ∀ σ : List (Id × Ty), erase_all ((param_types ps).map (esubst fun x => σ.lookup x)) =
       erase_all (param_types ps))
     (hsc : Inox.Scoped.inScope X b = true)
     (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip (erase_all (param_types ps)) ++ Γ) b =
-      some U) {vs : List Binding}
+      some U) {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
     (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
     (tys : List TypeBinding) :
     TCV O P (.FunctionType (erase_all (param_types ps)) (erase U)) (.ClosureV ps b (.Env tys vs)) := by
   rw [← hps (tysOf tys)] at hb ⊢
-  exact .clo GT hGT (tysOf tys) Γ ((tcE_scoped _ hsc _).trans hb) hval (tyAgree_tysOf tys)
+  exact .clo GT hGT (tysOf tys) Γ ((tcE_scoped _ hsc _).trans hb) hbd hval (tyAgree_tysOf tys)
 
 end Inox.Joined

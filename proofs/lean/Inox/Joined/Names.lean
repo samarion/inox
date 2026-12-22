@@ -1179,14 +1179,14 @@ def lowConstTy (τs : List (Id × Id)) (M : List (Ty × Id)) (T : Ty) : Ty :=
   | U => lowTy τs M U
 
 /-- Whether a Logos type `T` of a map-merge function matches the element kind `e`: primitive types
-match their primitive kinds, and a wrapper datatype `s` matches `.wrap c` when `τ`/`τs` pair some
-type parameter with constructor `c` and datatype `s`. -/
+match their primitive kinds, and a wrapper datatype `s` matches `.wrap (a, c)` when `τ`/`τs` pair
+the type parameter `a` with the constructor `c` and the datatype `s`. -/
 def mergeEkMatch (τ τs : List (Id × Id)) : Ty → EK → Bool
   | .IntegerType, .prim .int => true
   | .BooleanType, .prim .bool => true
   | .RealType, .prim .real => true
   | .BVType s w, .prim (.bv s' w') => s == s' && w == w'
-  | .ADTType s [], .wrap c => τ.any fun (a, c') => c' == c && τs.lookup a == some s
+  | .ADTType s [], .wrap w => τ.contains w && τs.lookup w.1 == some s
   | _, _ => false
 
 /-- The datatypes whose values are elements of the sets and the maps of the variables of the input
@@ -1635,7 +1635,7 @@ def resOk (D : List Data) (M : List (Ty × Id)) (τ τs : List (Id × Id)) (ds :
     (U T' : Ty) : Bool :=
   match wrapTy τ U with
   | some c => match T' with
-    | .ADTType d [] => wrapOk D c d
+    | .ADTType d [] => wrapOk D c.2 d
     | _ => false
   | none => tyEq 100 T' U && (U matches .IntegerType || U matches .BooleanType || U matches .RealType ||
       U matches .StringType || U matches .BVType false _) ||

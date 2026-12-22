@@ -156,7 +156,7 @@ private theorem noExt_ext_wf_aux (O : Oracle) {P : Program} (hNE : NoExt P) :
           exact ih (sizeOf x + sizeOf y) (by omega) x y (Nat.le_refl _)
         | _ => wf_leaf
     | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-    | FPV _ _ _ | RoundingModeV _ | BagV _ _ | MapV _ _ _ _ | PropV _ _ =>
+    | FPV _ _ _ | RoundingModeV _ | GenericV _ _ | BagV _ _ | MapV _ _ _ _ | PropV _ _ =>
       wf_leaf
 
 /-- Under `NoExt P`, every extensional equality question `.ext_equal P a b` is well-founded. -/
@@ -326,7 +326,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
           simp [Oracle.rhsWith]
         · cases b with
           | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-          | FPV _ _ _ | RoundingModeV _ =>
+          | FPV _ _ _ | RoundingModeV _ | GenericV _ _ =>
             obtain rfl := ev_scalar_eq' rfl hb
             simp only [Oracle.rhsWith]
           | TupleV _ =>
@@ -360,7 +360,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
           hxs' hys'
       · cases b with
         | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-        | FPV _ _ _ | RoundingModeV _ =>
+        | FPV _ _ _ | RoundingModeV _ | GenericV _ _ =>
           obtain rfl := ev_scalar_eq' rfl hb
           simp only [Oracle.rhsWith]
         | TupleV ys => exact absurd ⟨ys, rfl⟩ htb
@@ -400,7 +400,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
             hxs' hys'
         · cases b with
           | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-          | FPV _ _ _ | RoundingModeV _ =>
+          | FPV _ _ _ | RoundingModeV _ | GenericV _ _ =>
             obtain rfl := ev_scalar_eq' rfl hb
             simp only [Oracle.rhsWith, hse]
           | TupleV _ =>
@@ -424,7 +424,7 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
             cases env0; rw [EV, eqv_iff] at hb; obtain ⟨_, _, _, _, rfl, _, _⟩ := hb
             simp only [Oracle.rhsWith, hse]
     | IntV _ | BoolV _ | UnitV | CharV _ | RealV _ _ | StringV _ | BVV _ _ _
-    | FPV _ _ _ | RoundingModeV _ =>
+    | FPV _ _ _ | RoundingModeV _ | GenericV _ _ =>
       obtain rfl := ev_scalar_eq' rfl ha
       simp only [Oracle.rhsWith, decide_eq_decide, decide_eq_true_eq, hvalEq]
     | SetV t xs =>
@@ -853,7 +853,8 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .tuple _, .UnitV, _, _, _, h, _ | .tuple _, .CharV _, _, _, _, h, _
   | .tuple _, .RealV _ _, _, _, _, h, _ | .tuple _, .StringV _, _, _, _, h, _
   | .tuple _, .BVV _ _ _, _, _, _, h, _ | .tuple _, .FPV _ _ _, _, _, _, h, _
-  | .tuple _, .RoundingModeV _, _, _, _, h, _ | .tuple _, .ClosureV _ _ _, _, _, _, h, _
+  | .tuple _, .RoundingModeV _, _, _, _, h, _
+  | .tuple _, .GenericV _ _, _, _, _, h, _ | .tuple _, .ClosureV _ _ _, _, _, _, h, _
   | .tuple _, .SetV _ _, _, _, _, h, _ | .tuple _, .BagV _ _, _, _, _, h, _
   | .tuple _, .MapV _ _ _ _, _, _, _, h, _ | .tuple _, .ADTV _ _ _, _, _, _, h, _
   | .tuple _, .PropV _ _, _, _, _, h, _
@@ -861,7 +862,8 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .tuple _, .TupleV _, .UnitV, _, _, h, _ | .tuple _, .TupleV _, .CharV _, _, _, h, _
   | .tuple _, .TupleV _, .RealV _ _, _, _, h, _ | .tuple _, .TupleV _, .StringV _, _, _, h, _
   | .tuple _, .TupleV _, .BVV _ _ _, _, _, h, _ | .tuple _, .TupleV _, .FPV _ _ _, _, _, h, _
-  | .tuple _, .TupleV _, .RoundingModeV _, _, _, h, _ | .tuple _, .TupleV _, .ClosureV _ _ _, _, _, h, _
+  | .tuple _, .TupleV _, .RoundingModeV _, _, _, h, _
+  | .tuple _, .TupleV _, .GenericV _ _, _, _, h, _ | .tuple _, .TupleV _, .ClosureV _ _ _, _, _, h, _
   | .tuple _, .TupleV _, .SetV _ _, _, _, h, _ | .tuple _, .TupleV _, .BagV _ _, _, _, h, _
   | .tuple _, .TupleV _, .MapV _ _ _ _, _, _, h, _ | .tuple _, .TupleV _, .ADTV _ _ _, _, _, h, _
   | .tuple _, .TupleV _, .PropV _ _, _, _, h, _ => by simp [VK] at h
@@ -873,7 +875,8 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .set _, .UnitV, _, _, _, h, _ | .set _, .CharV _, _, _, _, h, _
   | .set _, .RealV _ _, _, _, _, h, _ | .set _, .StringV _, _, _, _, h, _
   | .set _, .BVV _ _ _, _, _, _, h, _ | .set _, .FPV _ _ _, _, _, _, h, _
-  | .set _, .RoundingModeV _, _, _, _, h, _ | .set _, .ClosureV _ _ _, _, _, _, h, _
+  | .set _, .RoundingModeV _, _, _, _, h, _
+  | .set _, .GenericV _ _, _, _, _, h, _ | .set _, .ClosureV _ _ _, _, _, _, h, _
   | .set _, .TupleV _, _, _, _, h, _ | .set _, .BagV _ _, _, _, _, h, _
   | .set _, .MapV _ _ _ _, _, _, _, h, _ | .set _, .ADTV _ _ _, _, _, _, h, _
   | .set _, .PropV _ _, _, _, _, h, _
@@ -881,7 +884,8 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .set _, .SetV _ _, .UnitV, _, _, h, _ | .set _, .SetV _ _, .CharV _, _, _, h, _
   | .set _, .SetV _ _, .RealV _ _, _, _, h, _ | .set _, .SetV _ _, .StringV _, _, _, h, _
   | .set _, .SetV _ _, .BVV _ _ _, _, _, h, _ | .set _, .SetV _ _, .FPV _ _ _, _, _, h, _
-  | .set _, .SetV _ _, .RoundingModeV _, _, _, h, _ | .set _, .SetV _ _, .ClosureV _ _ _, _, _, h, _
+  | .set _, .SetV _ _, .RoundingModeV _, _, _, h, _
+  | .set _, .SetV _ _, .GenericV _ _, _, _, h, _ | .set _, .SetV _ _, .ClosureV _ _ _, _, _, h, _
   | .set _, .SetV _ _, .TupleV _, _, _, h, _ | .set _, .SetV _ _, .BagV _ _, _, _, h, _
   | .set _, .SetV _ _, .MapV _ _ _ _, _, _, h, _ | .set _, .SetV _ _, .ADTV _ _ _, _, _, h, _
   | .set _, .SetV _ _, .PropV _ _, _, _, h, _ => by simp [VK] at h
@@ -893,7 +897,8 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .map _ _, .UnitV, _, _, _, h, _ | .map _ _, .CharV _, _, _, _, h, _
   | .map _ _, .RealV _ _, _, _, _, h, _ | .map _ _, .StringV _, _, _, _, h, _
   | .map _ _, .BVV _ _ _, _, _, _, h, _ | .map _ _, .FPV _ _ _, _, _, _, h, _
-  | .map _ _, .RoundingModeV _, _, _, _, h, _ | .map _ _, .ClosureV _ _ _, _, _, _, h, _
+  | .map _ _, .RoundingModeV _, _, _, _, h, _
+  | .map _ _, .GenericV _ _, _, _, _, h, _ | .map _ _, .ClosureV _ _ _, _, _, _, h, _
   | .map _ _, .TupleV _, _, _, _, h, _ | .map _ _, .SetV _ _, _, _, _, h, _
   | .map _ _, .BagV _ _, _, _, _, h, _ | .map _ _, .ADTV _ _ _, _, _, _, h, _
   | .map _ _, .PropV _ _, _, _, _, h, _
@@ -901,7 +906,8 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .map _ _, .MapV _ _ _ _, .UnitV, _, _, h, _ | .map _ _, .MapV _ _ _ _, .CharV _, _, _, h, _
   | .map _ _, .MapV _ _ _ _, .RealV _ _, _, _, h, _ | .map _ _, .MapV _ _ _ _, .StringV _, _, _, h, _
   | .map _ _, .MapV _ _ _ _, .BVV _ _ _, _, _, h, _ | .map _ _, .MapV _ _ _ _, .FPV _ _ _, _, _, h, _
-  | .map _ _, .MapV _ _ _ _, .RoundingModeV _, _, _, h, _ | .map _ _, .MapV _ _ _ _, .ClosureV _ _ _, _, _, h, _
+  | .map _ _, .MapV _ _ _ _, .RoundingModeV _, _, _, h, _
+  | .map _ _, .MapV _ _ _ _, .GenericV _ _, _, _, h, _ | .map _ _, .MapV _ _ _ _, .ClosureV _ _ _, _, _, h, _
   | .map _ _, .MapV _ _ _ _, .TupleV _, _, _, h, _ | .map _ _, .MapV _ _ _ _, .SetV _ _, _, _, h, _
   | .map _ _, .MapV _ _ _ _, .BagV _ _, _, _, h, _ | .map _ _, .MapV _ _ _ _, .ADTV _ _ _, _, _, h, _
   | .map _ _, .MapV _ _ _ _, .PropV _ _, _, _, h, _ => by simp [VK] at h
@@ -913,7 +919,8 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .mset _, .UnitV, _, _, _, h, _ | .mset _, .CharV _, _, _, _, h, _
   | .mset _, .RealV _ _, _, _, _, h, _ | .mset _, .StringV _, _, _, _, h, _
   | .mset _, .BVV _ _ _, _, _, _, h, _ | .mset _, .FPV _ _ _, _, _, _, h, _
-  | .mset _, .RoundingModeV _, _, _, _, h, _ | .mset _, .ClosureV _ _ _, _, _, _, h, _
+  | .mset _, .RoundingModeV _, _, _, _, h, _
+  | .mset _, .GenericV _ _, _, _, _, h, _ | .mset _, .ClosureV _ _ _, _, _, _, h, _
   | .mset _, .TupleV _, _, _, _, h, _ | .mset _, .BagV _ _, _, _, _, h, _
   | .mset _, .MapV _ _ _ _, _, _, _, h, _ | .mset _, .ADTV _ _ _, _, _, _, h, _
   | .mset _, .PropV _ _, _, _, _, h, _
@@ -921,7 +928,8 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
   | .mset _, .SetV _ _, .UnitV, _, _, h, _ | .mset _, .SetV _ _, .CharV _, _, _, h, _
   | .mset _, .SetV _ _, .RealV _ _, _, _, h, _ | .mset _, .SetV _ _, .StringV _, _, _, h, _
   | .mset _, .SetV _ _, .BVV _ _ _, _, _, h, _ | .mset _, .SetV _ _, .FPV _ _ _, _, _, h, _
-  | .mset _, .SetV _ _, .RoundingModeV _, _, _, h, _ | .mset _, .SetV _ _, .ClosureV _ _ _, _, _, h, _
+  | .mset _, .SetV _ _, .RoundingModeV _, _, _, h, _
+  | .mset _, .SetV _ _, .GenericV _ _, _, _, h, _ | .mset _, .SetV _ _, .ClosureV _ _ _, _, _, h, _
   | .mset _, .SetV _ _, .TupleV _, _, _, h, _ | .mset _, .SetV _ _, .BagV _ _, _, _, h, _
   | .mset _, .SetV _ _, .MapV _ _ _ _, _, _, h, _ | .mset _, .SetV _ _, .ADTV _ _ _, _, _, h, _
   | .mset _, .SetV _ _, .PropV _ _, _, _, h, _ => by simp [VK] at h

@@ -1230,7 +1230,7 @@ structure LinkChecks (qOk : Inox.Semantics.Expr → Bool) (R : InputRead)
                 isFunTy T' && ((match x.2 with | .IntegerType => true | _ => false) &&
                   Option.all (fun g => (List.lookup g L.fnT).isNone) (List.lookup x0 L.ψ) ||
                   L.typedVar R r x0 x.2) ||
-                match wrapTy L.τ T', x.2 with | some c, .ADTType s [] => wrapOk (Inox.Bridge.dataOf r) c s | _, _ => false) ||
+                match wrapTy L.τ T', x.2 with | some w, .ADTType s [] => wrapOk (Inox.Bridge.dataOf r) w.2 s | _, _ => false) ||
               smTyOk (Inox.Bridge.dataOf r) L.τ L.τs (L.elemData R) L.μ T' x.2 ||
               tupTyOk (Inox.Bridge.dataOf r) L.μ T' x.2 || convEq (Inox.Bridge.dataOf r) L.μ T' x.2
             | none => false) &&
@@ -3224,7 +3224,7 @@ private theorem has_notColl {T : Id → Option (Id × List Inox.Semantics.Ty × 
   | set _ _ _ | map _ _ _ _ _ _ | mmap _ _ _ _ _ _ => exact absurd hk id
   | code hc | fn hc => exact hCd _ _ hc
   | int _ | tupleNil | tupleCons _ _ | data _ _ | wrap _ | bool _ | bv _ | char _ | unit
-  | real _ | sbv _ | fp _ _ | rm _ | str _ | tupd _ => trivial
+  | real _ | sbv _ | fp _ _ | rm _ | str _ => trivial
 
 private theorem has_tuple_notColl {T : Id → Option (Id × List Inox.Semantics.Ty × List Inox.Lowered.LK)}
     {Cd : Id → Inox.Semantics.Value → Prop}
@@ -4736,20 +4736,22 @@ private theorem intended_env {O : Inox.Semantics.Oracle} {G : Inox.Semantics.Gra
           simp only at heq0
           subst y1
           obtain ⟨v, hv1, hv2, hgy⟩ := hg x T y hT hpre
-          obtain ⟨a, ha, rfl⟩ : ∃ a, L.τ.lookup a = some c0 ∧ T = .TypeParameter a := by
+          obtain ⟨a, c, ha, rfl, rfl⟩ : ∃ a c, L.τ.lookup a = some c ∧ c0 = (a, c) ∧
+              T = .TypeParameter a := by
             revert hc0; cases T <;> simp [wrapTy]
+            intro c h he; exact ⟨c, h, he.symm⟩
           have hv2T : Inox.Simplified.OfTy R.ctors R.sorts (.TypeParameter a) v := by
             rcases hv2 with h2 | h2
             · exact h2.1
             · cases isFnTy_of_funPlain h2.1
           cases hv2T with
           | tparam _ i =>
-            have hlv : Inox.Semantics.lookup_var bs' y = .Ok (.ADTV c0 [] [.IntV i]) := by
+            have hlv : Inox.Semantics.lookup_var bs' y = .Ok (.ADTV c [] [.IntV i]) := by
               simp only [hl' y (List.mem_map.mpr ⟨_, hy0, rfl⟩), hgy, isFunTy, Bool.false_eq_true,
                 ite_false]
               rw [lowerQ_none rfl]
               simp only [lowerIn, hc0, tdWrap_of_ne (T := .TypeParameter a) fun _ h => by cases h]
-            exact ⟨.IntV i, hv1, .wrap i, .ADTV c0 [] [.IntV i], ⟨i, [], rfl, rfl⟩,
+            exact ⟨.GenericV a i, hv1, .wrap i, .ADTV c [] [.IntV i], ⟨i, [], rfl, rfl⟩,
               fun _ _ => by simp only [Inox.Semantics.fevalA, Inox.Semantics.env_vars, hlv]⟩
         · next hc0 =>
           have hyk : L.ctxD R y T = (e, k) := Option.some.inj hx
@@ -5018,12 +5020,13 @@ private theorem intended_hasV {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                 | nil =>
                   cases T' <;> simp [wrapTy] at hw
                   next a =>
+                  obtain ⟨c, hw, rfl⟩ := hw
                   have hpT : (isPrimTy (.TypeParameter a) || isDataTy (.TypeParameter a)) = true := rfl
                   simp only [not_fun_of_prim hpT, Bool.false_eq_true, ite_false]
                   cases typed_of_not_fun (hv.imp_right And.left) hpT with
                   | tparam _ i =>
                     rw [lowerQ_none rfl]
-                    simp only [lowerIn, wrapTy, hw]
+                    simp only [lowerIn, wrapTy, hw, Option.map_some]
                     exact wrapOk_hasV hT i
                 | cons _ _ => cases hT
               | _ => cases hT
@@ -5264,12 +5267,13 @@ private theorem intended_typed {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics
                 | nil =>
                   cases T' <;> simp [wrapTy] at hw
                   next a =>
+                  obtain ⟨c, hw, rfl⟩ := hw
                   have hpT : (isPrimTy (.TypeParameter a) || isDataTy (.TypeParameter a)) = true := rfl
                   simp only [not_fun_of_prim hpT, Bool.false_eq_true, ite_false]
                   cases typed_of_not_fun ((hv.imp_left (And.imp_right And.right)).imp_right And.left) hpT with
                   | tparam _ i =>
                     rw [lowerQ_none rfl]
-                    simp only [lowerIn, wrapTy, hw]
+                    simp only [lowerIn, wrapTy, hw, Option.map_some]
                     show O.has_type (Inox.Bridge.programWithR (Inox.Bridge.dataOf r) (L0.refinements R)
                       r.equations (Inox.Bridge.freeDefs (Inox.Bridge.freeSigs r) (freeBodies R r L0))
                       .NoFunctionEquality) _ _ _ = true
@@ -5493,7 +5497,7 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
             simp only [awVal, hA, lowerT_classCodeT]
             cases hval : lowerV Inox.Classes.classCode (L.sig R).ctors v with
             | IntV i => exact ⟨i, rfl⟩
-            | BoolV _ | RealV _ _ | BVV _ _ _ | CharV _ | UnitV | FPV _ _ _ | RoundingModeV _
+            | BoolV _ | RealV _ _ | BVV _ _ _ | CharV _ | UnitV | FPV _ _ _ | RoundingModeV _ | GenericV _ _
             | StringV _ | ADTV _ _ _ | SetV _ _ | BagV _ _ | MapV _ _ _ _ | ClosureV _ _ _
             | PropV _ _ | TupleV _ =>
               simp [hval, Inox.Bridge.HasV] at hhv

@@ -261,7 +261,7 @@ How the input is read:
   read is refused, where reading the sort without it would state the theorem of another
   input.
 - **Uninterpreted sorts.** The sorts that no definition declares are read as
-  type parameters, whose values are the integers.
+  type parameters, whose values are their own, one for each integer.
 - **Floating-point numbers** are read as Inox prints them. A literal
   `(fp #bS #bE #bM)` is the `FPLiteral` of its bits. `(_ to_fp e s)` with a
   rounding mode is an `FPCast`, as is `(_ to_fp_unsigned e s)`, whose operand
