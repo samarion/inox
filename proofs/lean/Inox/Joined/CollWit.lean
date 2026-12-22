@@ -154,7 +154,7 @@ theorem collPrim_isPrim {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some
 theorem collPrim_resolve {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {p : PK} :
     ∀ {T : Ty}, collPrim (baseTy T) = some p → erase (O.resolve tenv T) = baseTy T
   | .RefinementType x U q, h => by
-    rw [resolve_refinement hO]
+    rw [hO.resolve]
     simp only [erase, baseTy] at h ⊢
     exact collPrim_resolve hO h
   | .IntegerType, h | .BooleanType, h | .StringType, h | .BVType _ _, h => by
