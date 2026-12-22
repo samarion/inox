@@ -27,8 +27,8 @@ import Inox.Rules.FailOk
 from the facts before it (`coverAll`). It composes `Inox.Joined.input_link_model_base_nest` with
 `Inox.Rules.no_agreeing_model_of_rulesITK_nf`.
 
-The gated lambda-capture checks (`rulesITLamCheck`) have their soundness lemmas here, but no arm of
-`certify` uses them yet.
+The checks of the captures of lambdas have their soundness lemmas here, but no arm of `certify` uses
+them yet.
 -/
 
 namespace Inox.Certify
@@ -1195,69 +1195,6 @@ def lamCapINoUnfold (r : TermSteps) (D : List Data) (S : List Sig) (cs : List In
 def lamINoUnfold (r : TermSteps) (D : List Data) (S : List Sig) (sites : List Inox.Rules.LamSite)
     (t : Term) : Bool :=
   lamCapINoUnfold r D S (sites.map fun q => Inox.Rules.CapSite.mk q []) t
-
-/-- Combined computable fact check extending `coveredITExtSet` with query-level extracted lambda
-sites (`sitesOfLams0`, `extraRulesSitesB`) and function-body lambda capture sites
-(`bodyCapSites0`, `lamCapI` / `lamCapINoUnfold`), gating `AppInj`-requiring `lamUnfoldB` on
-`withUnfold`. -/
-def coveredITExtLam (R : InputRead) (r : TermSteps) (L : Link) (withUnfold : Bool)
-    (t : Term) : Bool :=
-  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  let sites := Inox.Rules.sitesOfLams0 Γ r
-  let bodyCs := Inox.Rules.bodyCapSites0 r
-  Inox.SetTypings.setJustCoveredN r
-    (Inox.SetTypings.nestZsOf (setNestQs R Γ L))
-    (fun t =>
-      coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L) (intendedX R r L) t ||
-      Inox.Rules.extraRulesSitesB r (intendedX R r L) (dataOf r) sites t ||
-      (if withUnfold then
-         Inox.Rules.lamI r (dataOf r) (sigsR r) sites t ||
-         Inox.Rules.lamCapI r (dataOf r) (sigsR r) bodyCs t
-       else
-         lamINoUnfold r (dataOf r) (sigsR r) sites t ||
-         lamCapINoUnfold r (dataOf r) (sigsR r) bodyCs t)) t
-
-/-- Variant of `rulesITSetCheck` extending coverage with query-level (`LamExtract`) and
-function-body (`BodyLam`) lambda rules, gating `lamUnfoldB` (`AppInj`) on `withUnfold`. -/
-def rulesITLamCheck (R : InputRead) (r : TermSteps) (L : Link) (withUnfold : Bool) : Bool :=
-  Inox.Rules.intendedCheck r &&
-    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r) &&
-    r.facts.all (coveredITExtLam R r L withUnfold)
-
-/-- `rulesITLamCheck`, reading the certificate once rather than once for each fact. -/
-def rulesITLamCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (withUnfold : Bool) : Bool :=
-  Inox.Rules.intendedCheck r &&
-    (r.skolems.isEmpty || Inox.Justified.cxCheck R r L || Inox.Justified.cxVacCheck r) &&
-    (let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-     let sites := Inox.Rules.sitesOfLams0 Γ r
-     let bodyCs := Inox.Rules.bodyCapSites0 r
-     let nzs := Inox.SetTypings.nestZsOf (setNestQs R Γ L)
-     let Rf := L.refinements R
-     let Rr := resultRefsOf R r L
-     let typed := L.fnT.isEmpty
-     let Ra := appRefsOf R r L
-     let X := intendedX R r L
-     let c := Inox.Rules.coverITX r Rf Rr typed Ra X
-     let fo := noFunSigsCheck (dataOf r) (sigsR r)
-     let k := Inox.Rules.ruleCtx r X
-     let ids := eqIdsOf r
-     r.facts.all fun t =>
-       Inox.SetTypings.setJustCoveredN r nzs
-         (fun t =>
-           coveredITExtWith c k fo ids r Rf Rr typed Ra t ||
-           Inox.Rules.extraRulesSitesBP k r (dataOf r) sites t ||
-           (if withUnfold then
-              Inox.Rules.lamI r (dataOf r) (sigsR r) sites t ||
-              Inox.Rules.lamCapI r (dataOf r) (sigsR r) bodyCs t
-            else
-              lamINoUnfold r (dataOf r) (sigsR r) sites t ||
-              lamCapINoUnfold r (dataOf r) (sigsR r) bodyCs t)) t)
-
-@[csimp] theorem rulesITLamCheck_eq_once : @rulesITLamCheck = @rulesITLamCheckOnce := by
-  funext R r L withUnfold
-  simp only [rulesITLamCheck, rulesITLamCheckOnce, coveredITExtWith_eq,
-    ← Inox.Rules.extraRulesSitesB_eq_P]
-  rfl
 
 private theorem list_any_congr₂' {α : Type _} {f g : α → Bool} :
     ∀ {xs ys : List α}, List.Forall₂ (fun a b => f a = g b) xs ys → xs.any f = ys.any g

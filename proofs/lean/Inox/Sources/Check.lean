@@ -85,15 +85,4 @@ def sourceFacts (r : TermSteps) : List Term :=
     let σ := ((defs ++ r.typingCalls).filter ctx.contains).filterMap defBinding
     cs.filter (srcClauseB eqs (semStarts J σ) K σ)
 
-/-- Of the facts: how many `sourceFacts` accepts, how many of those `instanceFacts` doesn't accept
-without the equations (`inst0` of the reached check), and how many `instanceFacts` accepts with the
-equations that `sourceFacts` doesn't. -/
-def sourceStats (r : TermSteps) : Nat × Nat × Nat :=
-  let src := Std.HashSet.ofList (sourceFacts r)
-  let none := Std.HashSet.ofList ({ r with equations := [] } : TermSteps).instanceFacts
-  let all := Std.HashSet.ofList r.instanceFacts
-  ((r.facts.filter src.contains).length,
-    (r.facts.filter fun t => src.contains t && !none.contains t).length,
-    (r.facts.filter fun t => all.contains t && !src.contains t).length)
-
 end Inox.Sources

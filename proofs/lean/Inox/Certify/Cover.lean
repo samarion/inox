@@ -89,20 +89,6 @@ hold only where its quantifier does (`cxVacCheck`). -/
 def cxsOk (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   r.skolems.isEmpty || cxCheck R r L || cxVacCheck r
 
-theorem cxOk_of_cxsOk [Inox.Bridge.FunTyping] (hty : LogosTyping) {G : Graph} {O : Oracle}
-    {P : Program} {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
-    (h : cxsOk R r L = true) (hfree : SkolemsFree G O P R r L bs) {M : SmtModel}
-    (hA : Agrees G O P (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M)
-    (hsat : Satisfies M r.base) : CxOk r M := by
-  simp only [cxsOk, Bool.or_eq_true, List.isEmpty_iff] at h
-  rcases h with (h | h) | h
-  · intro c k q ψ hm
-    rw [h] at hm
-    cases hm
-  · exact cxOk_of_free hty h hfree hsat.1 hA
-  · exact cxOk_of_vac hty hsat.1 h hsat.2
-
 /-- The sets of the input that the link matches with variables of the query, with their depths and
 the predicates of their members. -/
 def setRefsOf (R : InputRead) (r : TermSteps) (L : Link) : List NRef :=

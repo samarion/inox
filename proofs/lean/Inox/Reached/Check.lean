@@ -1018,7 +1018,6 @@ def pevalOr (ρ : List (Id × Value)) : List Expr → Option Value
     | _, _ => none
 end
 
-
 mutual
 /-- The term of the predicate `e` where the variables are the terms `σ`. -/
 def trP (σ : List (Id × SmtTerm)) : Expr → SmtTerm
@@ -1434,16 +1433,6 @@ theorem tyOfD_simple {D : List Data} {T : SmtType} {A : Ty} (h : tyOfD D T = som
     · cases h
     · cases h; rfl
   · cases h
-
-/-- The values of a type of a quantifier are those of the type whatever the values of the
-variables. -/
-theorem has_type_vars {O : Oracle} (hO : O.Sound) {P : Program} {tys : List TypeBinding}
-    (vs vs' : List Binding) (v : Value) {A : Ty} (hA : flatTy A = true)
-    (hw : ∀ vs, O.WF (.has_type P (Env.Env tys vs) v A)) :
-    O.has_type P (Env.Env tys vs) v A = O.has_type P (Env.Env tys vs') v A := by
-  rw [hO.has_type _ _ _ _ (hw vs), hO.has_type _ _ _ _ (hw vs')]
-  cases A <;> simp only [flatTy] at hA <;> try cases hA
-  all_goals rfl
 
 /-- The values of a type of a quantifier are determined to be of the type whatever the values of
 the variables. -/

@@ -170,32 +170,4 @@ def closedCheck (r : TermSteps) : Bool :=
   let all := Std.HashSet.ofList (extend r.base r.steps ++ r.trusted)
   r.assums.all all.contains
 
-/-- How many `Enables` steps of `sts` `enablesSemAllP` refuses, given the steps `done` and the
-clauses `assums` before them: those whose calls mention constants that come later, and those
-under whose blockers evaluation doesn't go through the calls. A diagnostic of `inox-solution`. -/
-def enablesFailsP (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm) :
-    List Step → List Term → List Step → Nat × Nat
-  | _, _, [] => (0, 0)
-  | done, assums, st :: sts =>
-    let here : Nat × Nat := match st with
-      | .enables c bs =>
-        if bs.isEmpty then (1, 0)
-        else if isCyc cyc c then
-          if !callsBefore cands c assums then (1, 0)
-          else if !enablesSemBP p0 cands cyc done c bs then (0, 1) else (0, 0)
-        else if termsBefore bs assums then (0, 0) else (1, 0)
-      | _ => (0, 0)
-    let rest := enablesFailsP p0 cands cyc (done ++ [st]) (assums ++ st.clauses) sts
-    (here.1 + rest.1, here.2 + rest.2)
-
-/-- `enablesFailsP` of the steps of `r` with the starts of its instances, were every target to mean
-them: how many targets don't, by why (`semTargets`). -/
-def intendedFails (r : TermSteps) : Nat × Nat :=
-  enablesFailsP (pathsOf r) (startCands r) ((targetsOf r.fresh).map __eo_to_smt) [] r.base r.fresh
-
-/-- How many targets of `Enables` steps of `r` start an instance whose call `TermSteps.starts`
-gives. -/
-def startedTargets (r : TermSteps) : Nat :=
-  ((targetsOf r.fresh).filter fun c => (startCands r).any (·.1 == __eo_to_smt c)).length
-
 end Inox.Rules

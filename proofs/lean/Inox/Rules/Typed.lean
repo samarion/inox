@@ -13,7 +13,7 @@ queries in the intended model (`Intended G O P D S Γ env r`):
 
 - `reachedIT0` and `reachedIT`: add `refined`, `refinedA`, and (`Rf = []`-guarded) `bodyInst` and
   `bodyInst2` over `pathsI r` and `callsI r`, plus the `substituted` instance wrappers;
-- `queryIT`: generalizes `queryI` to arbitrary `Rf` and `typed` (with `AdtOk` on the variables of
+- `queryIT`: the instances of the quantifiers of the query, for any `Rf` and `typed` (with `AdtOk` on the variables of
   the query), including `substitutedE` and `foldedE` wrappers around `instQuery`, and `assumedQuery`;
 - `refClausesI` and `clausesOfIT` / `clausesIT`: add `fieldClauses r Rf typed`, `refClausesI r Ra`,
   and `typedFn` over `(pathsI r).defs` and `refClausesI r Ra`;

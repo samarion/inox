@@ -10,15 +10,11 @@ import Inox.FEquivalent
 /-!
 # Nested refined-set assumptions for `Inox.Certify`
 
-This module defines the computable extractors `setNestPredsOf` / `setNestQs` for arbitrary-depth
-nested sets of refined integers (`Inox.SetTypings.setTyN k`), proves `setForallN_members` by
-induction on the nesting depth `k` (supporting both `Expr.Implies` and `Expr.PropImplies`), derives
-`setOkN_of_input` and `setOkN_of_input_same`, and composes `Inox.Joined.input_link_model_base_nest`
-with `Inox.SetTypings.factsHold_of_setJustifiedN`, `Inox.SetTypings.nHold_of_qs`,
-`Inox.Justified.factsHold_of_justified`, and `Inox.Bridge.no_solutionQ_of_reachedTrAt` to obtain
-unconditional `no_input_solution_setsN_linked` and `no_input_solution_setsNNoCx_linked` (with no
-`NestLinked` hypothesis), alongside the legacy `NestLinked`-parameterized `no_input_solution_setsN`
-and `no_input_solution_setsNNoCx`.
+`setNestPredsOf` and `setNestQs` read the constraints that refine the members of the sets of the
+input, nested to any depth (`Inox.SetTypings.setTyN k`), and `setForallN_members` proves by induction
+on the depth that the members of the sets of a solution satisfy them, for both `Expr.Implies` and
+`Expr.PropImplies`. So the variables of the query that these sets are linked with satisfy
+`Inox.SetTypings.SetOkN`, which `no_input_solution_rules` takes.
 -/
 
 namespace Inox.Certify
@@ -156,7 +152,6 @@ theorem ofTy_setTyN_succ {cs : List Constructor} {ss : List ADTSort} {k : Nat} {
     ∃ A ws, v = .SetV A ws ∧ ∀ w ∈ ws, OfTy cs ss (setTyN k) w := by
   cases h with
   | set hmem => exact ⟨_, _, rfl, hmem⟩
-
 
 theorem typedVarsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     typedVarsX { R with interps := is } r L = typedVarsX R r L := rfl
@@ -918,26 +913,5 @@ theorem setOkN_of_input_same {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
   rw [hlv0] at hlv
   cases hlv
   exact ⟨v', hq, nestV_of_sameSetV k hsame hnest⟩
-
-/-! ## Certificate-level nested-set theorems (`no_input_solution_setsN*`) -/
-
-theorem linkCheck_interps_aux (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    linkCheck { R with interps := is } r L = linkCheck R r L := by
-  unfold linkCheck
-  have h1 := @linkCheckAt_interps FunTyping.any R is r
-    { ρ := L.ρ, φ := L.φ, κ := L.κ, σ := L.σ, μ := L.μ, ψ := L.ψ, ω := L.ω,
-      τ := L.τ, τs := L.τs, υ := L.υ, θs := L.θs, rf := L.rf, ψr := L.ψr, mg := L.mg,
-      cs := L.cs, gf := L.gf, fnT := L.fnT, lm := L.lm, la := L.la, gt := L.gt, fps := L.fps,
-      wa := L.wa, typFns := L.typFns, iv := L.iv, lc := L.lc, ωg := L.ωg, tys := L.tys, sd := L.sd }
-  have h2 := @refsOf_interps FunTyping.any R is L
-  have h3 := @withRefs_interps FunTyping.any R is r L
-  have h4 := @linkCheckAt_interps FunTyping.any R is r (L.withRefs R r)
-  rw [h1, h2, h3, h4]
-
-theorem typedCheck_interps_aux (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    typedCheck { R with interps := is } r L = typedCheck R r L := by
-  unfold typedCheck
-  rw [@sig_interps FunTyping.any R is L, @refs_interps FunTyping.any R is L,
-    @invLowFn_interps FunTyping.any R is r L]
 
 end Inox.Certify

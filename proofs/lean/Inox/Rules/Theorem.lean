@@ -15,13 +15,13 @@ The kinds whose lemmas hold in the intended model of `Inox/Rules/Model.lean`, to
 - the clauses of the instances, by their sources (`Sources.sourceFacts`, `holds_sourceFact`);
 - the instances of the axioms, by the counterexamples of their quantifiers (`Sources.axiomB`,
   `holds_axiom`), where the counterexamples of the query are ones;
-- the clauses that the lemmas of the paths decide (`reachedI`): `Unreachable`,
+- the clauses that the lemmas of the paths decide (`reachedIT`): `Unreachable`,
   the instances of defining equations whose guards guard their calls, the assumptions of calls;
 - the `Enables` facts `(=> b c)` of a target after its step, under whose blocker evaluation goes
   through each call of the instances that the target starts (`enablesI`, `holds_enablesI`), where
   the target means its starts, by the lemma of the kind `Enables` (`enables_fact_sem`);
 - the facts that follow from the clauses of the steps and the facts that the lemmas above cover
-  (`clausesI`), such as a `Dispatched` fact `(=> (not rest) (not b))` whose
+  (`clausesIT`), such as a `Dispatched` fact `(=> (not rest) (not b))` whose
   `rest` the definitions of the steps and their roots make true.
 
 `Inox/Rules/Typed.lean` generalizes them to the refinements of the program, and concludes that an

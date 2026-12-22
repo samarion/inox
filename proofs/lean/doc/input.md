@@ -34,7 +34,7 @@ and the final theorem trusts none of them:
 - `bags` is the one whose encoding the theorem goes through: where the input
   has bags of integers and no functions or datatypes of its own, a solution of
   the input gives one of the encoded input (`BagInput.solution_encoded`), so
-  that `no_input_solution_bags` says that the input has no solution. Other
+  that the input has no solution where the encoded one has none. Other
   inputs with bags are not lowered (the bag operations are `none` in the
   [coverage](coverage.md)) and get no theorem without trusting their lowering.
 
@@ -527,42 +527,7 @@ from the hints like the dispatchers).
   (`no_failure_graph`).
 - `FailSig` also asks of the coding of function values that two function values
   and arguments that are the same values of Logos have a value at once, so that
-  the model is well defined. It follows from `AppSig` for the dispatcher of the
-  same parameters (`failSig_of_appSig`).
-
-### Certificates whose conditions are discharged ([`Coded.lean`](../Inox/Coded.lean))
-
-`Coded.lean` discharges these conditions for the certificates whose functions
-that no equation defines are only dispatchers of function values from integers,
-Booleans and bit-vectors to one of these and the functions of the failures of
-their applications (`codedSig`). With the typing of the oracle and no graph,
-the query of an accepted certificate whose facts are all covered has no
-solution
-
-- in the program that doesn't compare functions, with the coding by classes
-  (`no_solution_of_reached_classes`), and
-- in the program that compares them by their values, with the coding by the
-  closures with the same values (`no_solution_of_reached_ext`).
-
-Their only hypotheses on function values are that the oracle is sound and
-answers alike on equivalent values (`Oracle.Respects`).
-
-What is left:
-
-- The functions of other types (functions as arguments or results, data), which
-  `appSig_ext` doesn't cover and `codedSig` doesn't accept.
-- A certificate whose other uninterpreted functions need a graph, whose answers
-  the closures of a solution may call, so that the typing of the oracle, which
-  evaluates without a graph, is not that of the applications.
-- The functions that order function values (`Sig.ord`), which `codedSig`
-  doesn't accept. The coding by classes has a rank for them
-  (`capRanked_classes`), but `OrdOk` asks that a graph answers them, and the
-  dispatchers are only proven to be those of the typing of the programs without
-  a graph (`appSig_noGraph`), as the closures that the dispatchers apply may
-  call these functions. It would need the equivalence of evaluation
-  (`eval_respects`) for a graph that answers alike on values of one class.
-- The hypotheses of the variants that cover lambda bodies (`LamBody`, `FailOk`,
-  `WitOk`, `WitsV`), which are about the values of the solution.
+  the model is well defined.
 
 The check then takes the facts that say that an application doesn't fail where
 evaluation goes through it (`Paths.unreach`, `unreach_sound`): the application
@@ -603,7 +568,7 @@ these arguments fail differently, or neither fails and the values differ.
 - It holds where the values of these variables are such a witness (`WitV`): one
   function value has a value at the arguments and the other has none, or both
   have one and the variable of whether they differ is true. The theorem asks
-  this of the solution (`no_solution_of_reachedL`), and the check then takes
+  this of the solution, and the check then takes
   the clause of the fact (`witClausesV`, `witClausesV_sound`).
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
@@ -709,7 +674,7 @@ terminates or not.
 - The coding by the closures with the same values gives them one integer
   (`trV_eq_of_fapply_eq` of [`Extensional.lean`](../Inox/Extensional.lean)),
   and the coding by the classes of equivalent closures doesn't. So
-  `no_solution_of_reachedL` asks for `AppExts` only where the check takes such
+  the theorem asks for `AppExts` only where the check takes such
   a clause, which it does for the lambdas that a fact concludes equal
   (`lamEqClauses`).
 - A `LambdaEquality` whose subterms are function values,
@@ -758,7 +723,7 @@ certificate names (`BackHints`, `reBase`).
 
 [`Lowered.lean`](../Inox/Lowered.lean) relates an expression of the input to
 what Logos reads of its lowering (`Lowers`), and
-[`Joined.lean`](../Inox/Joined.lean) joins `no_solution_of_reached` to the
+[`Joined.lean`](../Inox/Joined.lean) joins the theorem on the query to the
 input.
 
 ### The relation and the theorem
@@ -769,7 +734,7 @@ that fail, and its sums and products of two integers end in `+ 0` and `* 1`.
 `lowers_eval` proves that where the expression evaluates to a value, so does
 what it is lowered to, with as much fuel or more.
 
-**The theorem.** `no_input_solution` says that where `no_solution_of_reached`
+**The theorem.** `no_input_solution` says that where the check of the query (`reachedCheckU`)
 holds and the constraints after their steps and the functions of the input are
 lowered to the query and the program that Logos reads (`linkCheck`), no values
 of the variables of the input, of their types, make all its constraints
@@ -844,7 +809,7 @@ none is, and the input is first checked without assuming any (`linkCheck`).
 - The query may assume boolean variables of its own (`litOk`).
 - The functions that the query calls and that no equation defines have the
   bodies that those of the input are lowered to (`freeBodies`), which the
-  theorem of `no_solution_of_reached` allows.
+  theorem on the query allows.
 - The query may assume the invariant of a variable of a datatype without type
   parameters, and that of a field of a variable of a datatype with one
   constructor, as Inox assumes them of the values of the datatypes where it
@@ -917,7 +882,7 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   fields of Logos as the input refines the fields that they are lowered from
   (`Link.refinements`, `linkProgram`), and compares functions as the input does
   (`InputRead.funEq`). So the theorem on the terms that it takes is
-  `no_solution_of_reachedT`, for values of the variables of the query of their
+  that for values of the variables of the query of their
   types in that program, which the values that the input's are lowered to are
   (`lower_typed`, where a refinement of a field may come from the type
   arguments, `refPos`, `typedCheck`). A refinement of a field is one of the
@@ -1079,7 +1044,7 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   values of datatypes to integers or booleans is lowered to an integer, its
   code, and its applications to calls of the function of Logos of its type with
   the code and the arguments (`Lowers.app`), which no equation defines. The
-  theorem of `no_solution_of_reached` is that of the graph whose function of
+  theorem on the query is that of the graph whose function of
   the code of a variable is the application of its value to the values of the
   input that are lowered to the arguments (`appGraph`), which are unique where
   distinct constructors are lowered to distinct ones (`vr_unique`), as values
@@ -1129,7 +1094,7 @@ types them.
   call that has a value is an application that has one, of the type of its
   result.
 - One of the parameters of the variable may be a refined integer, whose
-  predicate compares it with literals (`refNames`, `pBoolOf`): the refinement
+  predicate compares it with literals (`refNames`, `pBoolIn`): the refinement
   of the results is then that of the applications to arguments of which the
   predicate holds, as Inox types the results of the others without their
   refinements only.
@@ -1341,8 +1306,8 @@ set is empty or `e` holds of its `set.choose`, and of a member that it is read
 at, along the chain of the sets that remove their `set.choose` (`setClauses`,
 `setClauses_sound`), and that removing it changes a set that is not empty. With
 the typing of a set of refined integers that the checker reads as `true` at its
-rest, those are the facts of the typing of such a set (`setJustCovered`,
-`no_input_solution_sets`, `inputTrusted_of_setsCx`).
+rest, those are the facts of the typing of such a set (`setCoveredByN`,
+which `coverAll` takes, for sets of sets at any depth too).
 
 ### Quantifiers that are false
 
@@ -1422,7 +1387,7 @@ conclusion is.
   that the base clauses hold at any value of one of them (`SkolemsFree`). The
   instance at a skolem that follows from the base clauses then holds only if
   its quantifier does (`cxCheck`, `cxOk_of_free`), and so do the facts that
-  follow where it does (`justCovered`, `no_input_solution_cx`).
+  follow where it does (`cxCoversI`).
 
 ### Inputs with no solution without the certificate
 
@@ -1463,8 +1428,8 @@ The link doesn't relate the bags of the input to the encoder's datatype in the
 query. Instead, `encodedInput` reads the input as the encoder makes it: the
 definitions of the encoder, which the certificate names in its `encoders`
 witness, and the encoded terms of the constraints, which the link lowers to the
-query as it does other datatypes. `no_input_solution_bags` gives the input with
-bags no solution from the encoded input's: where `check` holds (in
+query as it does other datatypes. The input with bags has no solution where the encoded
+input has none: where `check` holds (in
 `Check.lean`), a solution of the input with bags gives one of the encoded input
 (`solution_encoded`), through `covers_encoded` with the names that
 `bagsCheck` checks, so that nothing of the encoder is trusted. The check takes

@@ -3717,7 +3717,7 @@ theorem fieldClauses_sound {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.T
     · exact eval_exhaustClauses hty hwf hS.data _ c hc
   · cases hc
 
-/-- A fact that `reachedCovered` accepts holds in the models that the check is about. -/
+/-- A fact that `reachedCoveredT` accepts holds in the models that the check is about. -/
 theorem holds_reachedCovered (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) 
     {Rr : List ResultRef} {Ra : List AppRef} {Ls : List Equation} 

@@ -17,7 +17,7 @@ oracle that gives the semantics. It has no other hypothesis: each arm of `certif
 whose computed hypotheses are the arm's checks (`linkedWhy_sound`, `bagsWhy_sound`,
 `lamNeWhy_sound`, `inputWhy_sound`), the readings of the script are any (`termsWhy_sound`, of any
 hints), and the readings of the input other than the default one differ from it in their kinds
-only, which a solution doesn't read (`inputSolution_sigs`, `interpsTyped_sigs`).
+only, which a solution doesn't read.
 
 The theorems below take the typing of the oracle (`Oracle.TypingWF`), which doesn't depend on the
 program, once, for all programs. `certify_sound_intended` discharges the three hypotheses on the
@@ -88,16 +88,6 @@ theorem inputReadings_read {certificate : Logos.Sexp} {R0 : InputRead} {sigsAt :
       rw [h]
       simp only [bind, Except.bind, hflag, ite_true, hs]
       rfl
-
-/-- A solution doesn't read the kinds of the input, nor the steps of its simplifications. -/
-theorem inputSolution_sigs {O : Oracle} {R : InputRead} {sigs : List (Id × List Inox.Lowered.LK × Inox.Lowered.LK)}
-    {simps : List (Expr × List Simplified.Step)} {vs : List Value} :
-    InputSolution O { R with sigs, simps } vs ↔ InputSolution O R vs := Iff.rfl
-
-/-- Nor does the typing of the interpretations of its uninterpreted functions. -/
-theorem interpsTyped_sigs {O : Oracle} {R : InputRead} {sigs : List (Id × List Inox.Lowered.LK × Inox.Lowered.LK)}
-    {simps : List (Expr × List Simplified.Step)} :
-    InputRead.InterpsTyped O { R with sigs, simps } ↔ R.InterpsTyped O := Iff.rfl
 
 /-! ## The arms -/
 

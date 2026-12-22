@@ -14,7 +14,7 @@ The paths of that model are those of `Inox/Rules/Enables.lean` for these meaning
 `ctx_sem`): the definitions of the steps, the calls of the query, and the blockers of the targets
 that mean them, and, as `J`, the calls that the starts of the others and the paths give values to (`callsI`). With them, these lemmas hold in the
 intended models as they are (`ctx_intended`, `inv_callsI`), and so do the clauses of the kinds
-that they decide (`reachedI`).
+that they decide.
 -/
 
 namespace Inox.Rules
@@ -29,53 +29,6 @@ open Inox.Model
 open Inox.Semantics
 
 set_option linter.unusedSectionVars false
-
-/-- The clauses that the lemmas of the paths decide in the intended model: a failure of an
-application that evaluation goes through doesn't hold (`Unreachable`), an instance of a defining
-equation whose guard guards its call, an assumption of a call that its guard reaches. -/
-def reachedI (r : TermSteps) (t : Term) : Bool :=
-  let p := pathsI r
-  let J := callsI r
-  let φ := __eo_to_smt t
-  p.unreach (dataOf r) (sigsR r) J φ || guardedEq p.eqs J φ || p.assumed (dataOf r) (sigsR r) J φ
-
-/-- The clauses that the lemmas of the query decide in the intended model: instances of the
-quantifiers that the query assumes (`instQuery`) and the assumptions of the query under paths
-that reach them (`assumedQuery`), in the program without refinements. -/
-def queryI (r : TermSteps) (t : Term) : Bool :=
-  let p := pathsI r
-  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  p.instQuery (dataOf r) (sigsR r) Γ (queryEv r) (r.query.flatMap Inox.Instantiate.foralls) []
-      false t ||
-    p.assumedQuery (dataOf r) (sigsR r) Γ (queryEv r) true (__eo_to_smt t)
-
-/-- Of the facts: how many `reachedI` accepts, and how many of those `sourceFacts` doesn't. -/
-def reachedIStats (r : TermSteps) : Nat × Nat :=
-  let src := Std.HashSet.ofList (Sources.sourceFacts r)
-  let ok := r.facts.filter (reachedI r)
-  (ok.length, (ok.filter fun t => !src.contains t).length)
-
-/-- `reachedI`, from the paths `p`, the calls `J`, the datatypes `D` and the signatures `S` of
-the certificate, which a check of all the facts reads once. -/
-def reachedIP (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
-    (t : Term) : Bool :=
-  let φ := __eo_to_smt t
-  p.unreach D S J φ || guardedEq p.eqs J φ || p.assumed D S J φ
-
-theorem reachedI_eq_P (r : TermSteps) (t : Term) :
-    reachedI r t = reachedIP (pathsI r) (callsI r) (dataOf r) (sigsR r) t := rfl
-
-/-- `queryI`, from the paths `p`, the datatypes `D`, the signatures `S`, the variables `Γ`, the
-expressions `qs` (`queryEv`) and the quantifiers `Qs` of the query of the certificate, which a
-check of all the facts reads once. -/
-def queryIP (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (qs : List Expr)
-    (Qs : List Term) (t : Term) : Bool :=
-  p.instQuery D S Γ qs Qs [] false t || p.assumedQuery D S Γ qs true (__eo_to_smt t)
-
-theorem queryI_eq_P (r : TermSteps) (t : Term) :
-    queryI r t = queryIP (pathsI r) (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (queryEv r)
-      (r.query.flatMap Inox.Instantiate.foralls) t := rfl
 
 section Sound
 variable [FunTyping] [FunCodes]

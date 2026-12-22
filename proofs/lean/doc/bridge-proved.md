@@ -433,7 +433,7 @@ first-class functions, it only holds of a few that define no function.
 ([`Inox/Reached.lean`](../Inox/Reached.lean)). The models of a solution satisfy
 the defining equation of a function only where its call gives a value
 (`goodOn_calls`), so the certificate has to use the equations on such calls
-only. It does, and `reachedCheck` decides it:
+only. It does, and `reachedCheckU` decides it:
 
 - an instance of a defining equation is guarded by the activation literal of
   its call, `(=> d (= (f u1 … un) body))`, as it is or once the definitions
@@ -544,21 +544,10 @@ only. It does, and `reachedCheck` decides it:
 Then a guard that holds implies that its call gives a value, by induction along
 the guarded calls (`inv_calls`), and so each fact holds in the models where the
 calls and the variables agree (`Agrees`), which the intended model of a
-solution is one of:
-
-```lean
-theorem no_solution_of_reached {G : Graph} {O : Oracle} (sound : LogosSound)
-    (hO : O.Sound) (hty : LogosTyping) {certificate : Logos.Sexp}
-    {checked : Checked} {r : TermSteps}
-    (hAccept : accept certificate = .ok checked)
-    (hr : termSteps checked tups = .ok r) (hcheck : r.check = true)
-    (hsrc : sourceCheck r = true) (hreached : reachedCheck r = true)
-    {extra : List FunDef} (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
-    (hU : FreeOk G (programWith (dataOf r) r.equations extra) (dataOf r)
-      (sigsR r) (freeSigs r)) :
-    ∀ vs, ¬ Solution G O (programWith (dataOf r) r.equations extra)
-      (dataOf r) (varsOf (sigsR r) r.query) (queryOf r.query) vs
-```
+solution is one of. So the query has no solution
+(`no_solutionQ_of_reachedTrAtL_nfX`, in
+[`Inox/Reached/Theorem.lean`](../Inox/Reached/Theorem.lean), and its
+instances).
 
 The functions that the query and the equations call and that no equation
 defines (`freeSigs`) are parameters: the query has no solution whatever they
@@ -569,8 +558,7 @@ the functions that it gives in `feval G`
 of which `Solution` is; it gives the same value of Logos to arguments with the
 same values of Logos, and `feval` without a graph is `eval` (`feval_none`, in
 [`Inox/FMono.lean`](../Inox/FMono.lean), with the fuel monotonicity of `feval`).
-`no_solution_of_reached_closed` is the theorem when there is none, in the
-program of the equations. The query may assume universal quantifiers of one
+The query may assume universal quantifiers of one
 parameter or more, of distinct names, over integers, Booleans, bit vectors,
 strings, reals, datatypes and tuples, and sets and maps of these, nested
 (`QBindTy`): the fields of the datatypes that a parameter reaches and the
@@ -591,24 +579,21 @@ those of `programWith`, which `programWithR` is without refinements
 satisfy their refinements. `ProgData` allows such fields, and the agreement of
 a quantifier over a datatype asks for the program without them (`ProgPlain`),
 in which every value of Logos of the sort is that of a value of the type.
-`no_solution_of_reachedR` is the theorem in the program with refinements `Rf`,
-which `reachedCheckR r Rf` decides; `no_solution_of_reached` is the one for
-`Rf = []`. Where `Rf` isn't empty, the check doesn't take a quantifier that the
+The theorem is about the program with refinements `Rf`, which `reachedCheckU`
+takes. Where `Rf` isn't empty, the check doesn't take a quantifier that the
 query assumes to hold in Logos (`isQuant`, `QHolds`): it takes its instances
 at ground terms of values of the program only (`groundInstW`), constructors
 applied to literals and to such terms, whose values satisfy the refinements of
 their fields as a small evaluator of comparisons decides (`groundV`, `refOk`,
 `peval`), whose values are of the type of the variable
 (`groundV_has_type`), where the quantifier of Inox holds (`forall_at`).
-`no_solution_of_reachedX` adds refinements `Rr` of the results of the free
+The theorem also takes refinements `Rr` of the results of the free
 functions (`ResultRef`: a predicate of the parameters and of the result,
 where a parameter is the value of a function of no parameters), which it
-assumes of the calls that give values (`RrOk`), and which `reachedCheckX r Rf
-Rr` decides with them: a fact `(=> g ψ)` whose `ψ` is the predicate of a call
+assumes of the calls that give values (`RrOk`): a fact `(=> g ψ)` whose `ψ` is the predicate of a call
 that evaluation goes through under `g` holds (`Paths.refined`).
-`no_solution_of_reachedT` is that theorem for values of the variables of the
-query of their types in the program with the refinements, and `reachedCheckT`
-also takes the instances of a quantifier that the query assumes at a variable
+Where the values of the variables of the query are of their types in the
+program with the refinements (`typed`), the check also takes the instances of a quantifier that the query assumes at a variable
 of the query of its type, and the refinements of the fields of the variables of
 datatypes of the query, and of the fields of datatypes of their fields
 (`fieldClauses`, `fieldClauses_sound`): of a selector `(sel_j t)` of a term of
@@ -627,10 +612,10 @@ refinement holds of the field in the semantics, the call gives the same value
 without the functions of the graph as with them, since the calls of total
 functions go through none (`total_call`), and the model agrees with the calls
 (`invRef_key`). The disjunctions of the testers of these clauses
-(`exhaustClauses`) come with them. `no_solution_of_reachedA` also assumes refinements
+(`exhaustClauses`) come with them. The theorem also assumes refinements
 `Ra` of the results of the calls of a function where an argument is the result
 of a call of another one whose first argument is a variable of the query
-(`AppRef`, `RaOk`), which `reachedCheckU` decides with them (`Paths.refinedA`).
+(`AppRef`, `RaOk`), which the check takes (`Paths.refinedA`).
 Such a refinement may be one of the calls of whose arguments a predicate
 holds: the fact is then the disjunction of the negation of that predicate of
 the arguments and of the refinement (`domForm`).
@@ -643,8 +628,7 @@ these equations at the applications that evaluation goes through under their
 guards (`Paths.lamEq`). The checker reads these equations apart
 from those of the functions (`lambdaSources`, `lambdaEquations`), and the
 representative of a lambda is a constant that it defines (`defineGuardedR`).
-`no_solution_of_reachedL` is the theorem for the lambdas that are function
-values: its check also takes the instances of the equations `Lc` of the
+For the lambdas that are function values, the check also takes the instances of the equations `Lc` of the
 applications of lambdas (`Paths.lamClos`), each the equation of a dispatcher
 at a variable of the query and the parameters of the lambda, whose body is
 typed with these parameters and the variables of the query (`lamClosB`, which
@@ -654,13 +638,11 @@ captures, where the body of a function reads a constant as a call of a
 function of no parameters (`Equation.locals`, `globalsOf`). It says that the
 query has no solution where each of these variables has the same value of
 Logos as the closure of the body of its equation in the environment of the
-solution, a value of its type (`LamVal`). An application that evaluation goes
+solution, a value of its type (`LamClos`). An application that evaluation goes
 through is one of a value that the script doesn't tell apart from the closure,
 so the closure has a result at the arguments, the same value of Logos
 (`AppSig`), which is the value of its body (`lamClos0_sound`).
-`no_solution_of_reachedLTr` trusts the facts that the check doesn't cover.
-`no_solution_of_reachedTr` is that theorem where the facts that the check
-doesn't cover are trusted: it assumes that they hold, given the facts before
+The facts that the check doesn't cover are a hypothesis: that they hold, given the facts before
 them, in every model that agrees with the evaluation of a solution and in
 which the fresh symbols are only what they define (`TrustedFacts`), which
 holds where the check covers every fact (`trustedFacts_of_all`).
@@ -669,7 +651,7 @@ Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
 The checks hold of the two certificates above, and of the certificate of a
 function that doesn't terminate on negative integers, with a query that only
 calls it on 0 and 1, which `Total` leaves out. Like `sourceCheck`,
-`reachedCheck` is defined over the semantics, so `inox-check` doesn't run it.
+`reachedCheckU` is defined over the semantics, so `inox-check` doesn't run it.
 
 **The verdict on a certificate.** `Inox.Certify.certify`
 ([`Inox/Certify/Check.lean`](../Inox/Certify/Check.lean)) makes every choice of the readings of the
@@ -700,8 +682,8 @@ The steps are hints: `arranged` ([`Inox/Rules/Arrange.lean`](../Inox/Rules/Arran
 that depend on each other together, and `startChoices` chooses what their targets mean. An input with
 bags takes the same arm, through the encoding of its bags (`bagsWhy`).
 
-The section `LambdaRules` of `Inox/Certify/Rules.lean` (`coveredITExtLam`, `rulesITLamCheck`) has the
-checks of the sites of the lambdas, which no arm uses yet.
+The section `LambdaRules` of `Inox/Certify/Rules.lean` has the soundness lemmas of the checks of the
+sites of the lambdas, which no arm uses yet.
 
 **Running it.** `inox-solution`, an executable of the verification package
 ([`SolutionMain.lean`](../SolutionMain.lean)), prints `no solution` for each certificate of its files
@@ -774,10 +756,10 @@ and which no expression of the fragment translates to (`markAssumes`,
 certificate has the assumptions, and the translation of its bodies, which
 leaves them out, is still the equation. Where an assumption can fail, such a
 program is not `Total`, so `no_solution_of_check` and `no_solution_of_covered`
-say nothing of it, and `no_solution_of_reached` is its theorem. A call whose
+say nothing of it, and the theorem of `Inox/Reached/Theorem.lean` is its. A call whose
 assumption fails is stuck, so where a call gives a value the assumptions that
 its evaluation goes through hold (`assumesW`, `holds_of_assumesW`,
-`assumed_of_call` in [`Inox/Reach.lean`](../Inox/Reach.lean)). `reachedCovered`
+`assumed_of_call` in [`Inox/Reach.lean`](../Inox/Reach.lean)). `reachedCoveredT`
 then accepts a clause `(=> g ψ)` where `ψ` is, with the arguments of the call
 for the parameters, the term of an assumption that the body of a guarded call
 goes through, under the literals that `g` makes known, which make the guard of
@@ -790,7 +772,7 @@ states that a divisor that is not a literal is not zero, in a clause
 same on integers, to `mod`, which `back` reads as `Modulo`. Where the divisor
 is not zero the terms have the values of the expressions (`ev`), `assumesW`
 also finds `(not (= d 0))` for a divisor `d` that evaluation goes through, and
-`reachedCovered` accepts the clause as it does that of an assumption. The
+`reachedCoveredT` accepts the clause as it does that of an assumption. The
 checks hold of the certificates of a recursive function with a precondition,
 with a query that calls it within the precondition, and with one that calls it
 outside, which has no solution for that reason, and of those of functions that
@@ -803,7 +785,7 @@ query that stays away from it and with one that only reaches it. The query is
 read in the same way: its source expressions are read once without the
 assumptions inside them, for the base clauses, and once with them marked, for
 `r.query`, which `sourceCheck` checks the base clauses to be the translations
-of. `reachedCovered` accepts the clause of an assumption, of a divisor or of an
+of. `reachedCoveredT` accepts the clause of an assumption, of a divisor or of an
 error that the evaluation of an expression of the query goes through
 (`Paths.assumedQuery`), since a solution gives the query a value. The
 conditions of the assumptions around an expression of the query and its
@@ -818,8 +800,8 @@ body with many nested assumptions is read slowly.
 
 **The hypotheses that remain.**
 
-- `Total`, for `no_solution` and `no_solution_of_covered`, not for
-  `no_solution_of_reached`. It leaves out the functions that don't terminate
+- `Total`, for `no_solution` and `no_solution_of_covered`, not for the
+  theorems of `Inox/Reached/Theorem.lean`. It leaves out the functions that don't terminate
   on some arguments and those that are stuck on some, as a function with a
   precondition is where its `Assume` fails. Without it, `no_star_model` has
   `GuardOk` for the unfoldings, that a guard true in the intended model selects
@@ -844,8 +826,8 @@ body with many nested assumptions is read slowly.
 - `hfacts`: for `no_solution`, the facts that `r.covered` doesn't cover
   (contracts, assertions and the others, see above), and none when it covers
   them all (`no_solution_of_covered`); for `no_star_model`, the facts other
-  than guarded unfoldings. `no_solution_of_reached` has none: `reachedCheck`
-  asks that every fact be covered.
+  than guarded unfoldings. `rulesCheck` leaves none: it asks that every fact be
+  covered.
 
 The translation stops at integers, Booleans, reals, bit-vectors, strings,
 datatypes without type parameters and sets. Not translated: unit, `Let`, `Error`,

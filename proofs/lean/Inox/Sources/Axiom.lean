@@ -67,21 +67,6 @@ def axiomB (r : TermSteps) (σ : List (native_String × SmtType × SmtTerm)) (t 
 def axiomSubst (r : TermSteps) (t : Term) : List (native_String × SmtType × SmtTerm) :=
   defsOf r.baseLits (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t))
 
-/-- The facts that `axiomB` accepts, given the steps and the facts before them. -/
-def axiomFacts (r : TermSteps) : List Term :=
-  let sk := skolemsJ r
-  r.facts.filter fun t =>
-    -- the instances of the quantifiers of counterexamples, before the definitions are read
-    (match t with
-      | .Apply (.Apply (.UOp .imp) _) φ => sk.any fun (_, _, q, _) => Instantiate.instanceOf q φ
-      | _ => false) && axiomB r (axiomSubst r t) t
-
-/-- Of the facts: how many `axiomB` accepts, and how many of those `cxCovers` doesn't. -/
-def axiomStats (r : TermSteps) : Nat × Nat :=
-  let ax := axiomFacts r
-  (ax.length, (ax.filter fun t =>
-    !cxCovers r (extend r.base r.fresh ++ r.facts.takeWhile fun x => !decide (x = t)) t).length)
-
 /-! ## Soundness -/
 
 theorem defsOf_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
