@@ -1026,6 +1026,23 @@ inductive FnTy where
   | tup (as : List FnTy)
   | map (a b : FnTy)
 
+mutual
+/-- Whether two types of the hints are the same. -/
+def beqFnTy : FnTy → FnTy → Bool
+  | .base t1, .base t2 => decide (t1 = t2)
+  | .fn a1 b1, .fn a2 b2 => beqFnTyList a1 a2 && beqFnTy b1 b2
+  | .set a1, .set a2 => beqFnTy a1 a2
+  | .tup a1, .tup a2 => beqFnTyList a1 a2
+  | .map a1 b1, .map a2 b2 => beqFnTy a1 a2 && beqFnTy b1 b2
+  | _, _ => false
+
+/-- Whether two lists of types of the hints are the same. -/
+def beqFnTyList : List FnTy → List FnTy → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => beqFnTy x y && beqFnTyList xs ys
+  | _, _ => false
+end
+
 /-- The function values that a certificate names, a hint of the reading of its terms. -/
 structure FnHints where
   /-- the constants of the script that are function values, with their types -/
@@ -1047,6 +1064,9 @@ structure FnHints where
   /-- whether the conclusions of the negated instances at counterexamples whose guards stay local
   symbols are source expressions too (`termStepsOf`): the census may not link them -/
   negs : Bool := true
+  /-- the symbols of the script that stand for the variables of the input, which are variables of
+  the query even where its clauses don't mention them (`namedVars`) -/
+  named : List String := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
@@ -1747,6 +1767,47 @@ def unconstrainedTerms (checked : Checked) : List Term :=
   | .ok (terms, _) => terms
   | .error _ => []
 
+/-- The declarations of the clauses, then those of the templates' script that declare other
+names, as the equations are read (`equationText`). -/
+def allDeclarations (checked : Checked) : List Sexp :=
+  let decls := declarations checked
+  let names : Std.HashSet String :=
+    Std.HashSet.ofList (decls.flatMap fun c => (declaredNames c).getD [])
+  decls ++ checked.templateScript.filter fun c => match declaredNames c with
+    | some ns => !ns.isEmpty && ns.all (!names.contains ·)
+    | none => false
+
+/-- The equalities with themselves of the symbols `ss` of the session, as Logos reads them after
+the declarations of the certificate, each with its symbol; none where Logos doesn't read one. -/
+def namedTerms (checked : Checked) (ss : List String) : List (String × Term) :=
+  let probes := ss.zipIdx.map fun (x, i) =>
+    Sexp.expr [.atom "assume", .atom s!"inox.witness.{i}", .expr [.atom "=", .atom x, .atom x]]
+  match parseProof ("\n".intercalate ((allDeclarations checked ++ probes).map text) ++ "\n") with
+  | .ok (terms, _) => if terms.length != ss.length then [] else ss.zip terms
+  | .error _ => []
+
+/-- The equalities with themselves of the constants that are variables of the query although no
+clause of `r` mentions them, which the link with the input chooses: the counterexamples of
+quantifiers, such as the code of a function value that only the facts apply, and the variables of
+the input (`FnHints.named`), such as one that only a lambda captures. They hold in every model, so
+nothing relies on this choice. The constants that the steps of `r` define are none of them, nor are
+those of types that may have function values, which the bridge doesn't compare. -/
+def namedVars (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
+  let baseNames := addClauseNames {} r.base
+  let eqs := (r.skolems.map fun (_, k, _, _) => Term.Apply (.Apply (.UOp .eq) k) k) ++
+    (if fns.named.isEmpty then [] else (namedTerms checked fns.named).map (·.2))
+  eqs.eraseDups.filter fun
+    | .Apply (.Apply (.UOp .eq) k) _ => match asConst (__eo_to_smt k) with
+      | some (s, T) => !baseNames.contains s && mentionsNone r.fresh k &&
+        match fns.vars.lookup s with
+        | some A => fns.apps.any fun p => beqFnTy A p.2
+        | none => match T with
+          | .Int | .Bool | .Real | .BitVec _ | .Seq .Char => true
+          | .Datatype _ _ | .Set _ | .Map _ _ => fns.fields.isEmpty
+          | _ => false
+      | none => false
+    | _ => false
+
 /-- The source expressions among the clauses `terms` of the second parse, which come last. -/
 def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
   terms.drop (checked.query.length + ((checked.applied.map fun (_, cs) => cs.length).sum) +
@@ -2402,14 +2463,7 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
       let ks := (skFacts.foldl constTerms []).filter fun k => match asConst (__eo_to_smt k) with
         | some (s, _) => sks.contains s
         | none => false
-      -- the counterexamples of quantifiers that the base clauses don't mention, such as the code
-      -- of a function value that only the facts apply, are variables of the query, which the
-      -- link with the input chooses, as their reflexive equalities
-      let baseNames := addClauseNames {} r.base
-      let cxEqs := ((r.skolems.map fun (_, k, _, _) => k).eraseDups.filter fun k =>
-        match asConst (__eo_to_smt k) with
-        | some (s, .Int) => !baseNames.contains s && mentionsNone r.fresh k
-        | _ => false).map fun k => Term.Apply (.Apply (.UOp .eq) k) k
+      let cxEqs := namedVars checked fns r
       { r with assums, query := query ++ cxEqs, base := r.base ++ conds ++ cxEqs,
                trusted := trusted.map (·.1), fns,
                fresh := r.fresh ++ witnessSteps ks skFacts,
@@ -2487,14 +2541,7 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
       let ks := (skFacts.foldl constTerms []).filter fun k => match asConst (__eo_to_smt k) with
         | some (s, _) => sks.contains s
         | none => false
-      -- the counterexamples of quantifiers that the base clauses don't mention, such as the code
-      -- of a function value that only the facts apply, are variables of the query, which the
-      -- link with the input chooses, as their reflexive equalities
-      let baseNames := addClauseNames {} r.base
-      let cxEqs := ((r.skolems.map fun (_, k, _, _) => k).eraseDups.filter fun k =>
-        match asConst (__eo_to_smt k) with
-        | some (s, .Int) => !baseNames.contains s && mentionsNone r.fresh k
-        | _ => false).map fun k => Term.Apply (.Apply (.UOp .eq) k) k
+      let cxEqs := namedVars checked fns r
       { r with assums, query := query ++ cxEqs, base := r.base ++ conds ++ cxEqs,
                trusted := trusted.map (·.1), fns,
                fresh := r.fresh ++ witnessSteps ks skFacts,

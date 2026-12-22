@@ -43,7 +43,7 @@ def boolQ : Expr → Bool
   | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .ElementOfSet _ _
   | .SubsetOf _ _ => true
   | .IfExpr _ a _ => boolQ a
-  | .Assume _ b => boolQ b
+  | .Assume _ b | .PropAssume _ b => boolQ b
   | _ => false
 
 /-- Whether `e` has an equality of function values where `QH` reads it: under negations,
@@ -53,7 +53,7 @@ def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Boo
   | .Equals a b => arrowTyB (tyE D S Γ a) || boolQ a && (hasFnEq D S Γ a || hasFnEq D S Γ b)
   | .Not a => hasFnEq D S Γ a
   | .Implies a b => hasFnEq D S Γ a || hasFnEq D S Γ b
-  | .Assume _ b => hasFnEq D S Γ b
+  | .Assume _ b | .PropAssume _ b => hasFnEq D S Γ b
   | .IfExpr c a b => hasFnEq D S Γ c || hasFnEq D S Γ a || hasFnEq D S Γ b
   | .And es => es.attach.any fun ⟨e, _⟩ => hasFnEq D S Γ e
   | .Or es => es.attach.any fun ⟨e, _⟩ => hasFnEq D S Γ e
@@ -66,17 +66,19 @@ def fnEqOf (r : TermSteps) (q : Expr) : Bool :=
 /-- `e` is neither a connective, an assumption, a conditional, an equality of Booleans nor an
 equality of function values: it holds or doesn't in the reading `QH` only as it evaluates. -/
 def leafQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .And _ | .Or _ | .Not _ | .Implies _ _ | .Assume _ _ | .IfExpr _ _ _ => false
+  | .And _ | .Or _ | .Not _ | .Implies _ _ | .Assume _ _ | .PropAssume _ _
+  | .IfExpr _ _ _ => false
   | .Equals a _ => !arrowTyB (tyE D S Γ a) && !boolTyE (tyE D S Γ a)
   | _ => true
 
 /-- The conjuncts of `e`, through its conjunctions and the bodies of its assumptions, that are
 neither connectives, conditionals, equalities of Booleans nor equalities of function values, or
-negations of such: where `e` holds in
-the reading `QH`, each of them evaluates to `true`. -/
+negations of such, and its assumptions: where `e` holds in the reading `QH`, each of them evaluates
+to `true`. -/
 def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List Expr
   | .And es => es.attach.flatMap fun ⟨e, _⟩ => atomsQ D S Γ e
-  | .Assume _ b => atomsQ D S Γ b
+  | .Assume p b => p :: atomsQ D S Γ b
+  | .PropAssume p b => .PropAssume p (.BooleanLiteral true) :: atomsQ D S Γ b
   | .Not a => if leafQ D S Γ a then [.Not a] else []
   | .Or _ | .Implies _ _ | .IfExpr _ _ _ => []
   | .Equals a b =>
