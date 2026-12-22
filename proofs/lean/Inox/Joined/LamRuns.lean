@@ -925,7 +925,7 @@ theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (
       rw [Inox.Lowered.fapply_mkClo hgg hnd i (hlen.trans (by
         rw [← hAs, List.length_map, hws.length_eq])) (Inox.Lowered.fapply_mkClo_fuel hres)] at hres
       exact hres
-  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd (appsTo_of_runTo hbb fun h => ⟨_, h⟩) hE hEt hh.body hws hgg hans haT
+  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd (appsTo_of_runTo hO hbb fun h => ⟨_, h⟩) hE hEt hh.body hws hgg hans haT
 
 end Closures
 

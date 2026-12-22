@@ -2523,6 +2523,7 @@ theorem facts_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : 
     exact ⟨w, hw, (Inox.FMono.feval_mono_all hO hnm v env).ok he⟩
   | prim x => exact this
   | typed x T => exact this
+  | refines t t' => exact fun k v hk => this k v (Int.le_trans hnm hk)
 
 theorem gholds_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {G : List (Id × Expr)}
     (h : GHolds (O := O) (P := P) G n env) : GHolds (O := O) (P := P) G m env := by

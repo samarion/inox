@@ -56,7 +56,8 @@ def lamCodeOf (D : List Data) (Γ : List (Id × Ty)) (e : Equation) (c : Id) (C 
 
 /-- Whether the body `b` of the lambda of the parameters `ps`, whose applications `h` calls, is
 lowered to that of the equation `e`, whose parameters after the code are `xs` (`LamLow`): the body
-itself, or one that the steps of the simplification of the input make of it (`simpBodies`). The
+itself, or one that the steps of the simplification of the input make of it (`simpBodies`), with
+the operations that the query applies as lambdas as such applications (`opBodies`). The
 lets around the lambda bind the variables `vs`. -/
 def lamLowB (R : InputRead) (L : Link) (D : List Data) (e : Equation) (kd : Id → LK) (h : Id)
     (vs : List Id) (ps : List Param) (b : Expr) (as : List (Id × Id)) (xs : List (Id × Ty)) : Bool :=
@@ -65,7 +66,8 @@ def lamLowB (R : InputRead) (L : Link) (D : List Data) (e : Equation) (kd : Id �
     argKindsB (plainDatas D) ks (xs.map Prod.snd) &&
     (plainDatas D).all (plainData D (plainDatas D)) && decide (xs.map Prod.fst).Nodup &&
     as.all (fun p => decide (p.2 ∉ xs.map Prod.fst)) &&
-    (b :: simpBodies R (lamBodyStep R (stepResTy (erase U))) vs ps b).any (fun b =>
+    (opBodies L (Inox.Bridge.bodyOf e)
+      (b :: simpBodies R (lamBodyStep R (stepResTy (erase U))) vs ps b)).any (fun b =>
       lowersCheck (L.sig R) 1000 (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks)
         b (Inox.Bridge.bodyOf e) k ||
       (match primRes (erase U) with
@@ -270,7 +272,7 @@ def lamFailOkB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) : Bool 
         lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (L.κ.map Prod.fst) ks
           (xs.map Prod.snd) &&
         decide (ps.length = xs.length) &&
-        (b :: simpBodies R (lamBodyStepRev R) [] ps b).any fun b =>
+        (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
           reflB (L.sig R) (appReflB R L) (srcFun R) (qryFun r) 1000
             (lamBodyCtx (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps)
               (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
@@ -312,9 +314,11 @@ theorem lamLow_of_B {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   obtain ⟨b', hb', h4⟩ := List.any_eq_true.mp h4
   refine ⟨Ts, U, ks, k, b', ?_, by rw [hpar]; rfl, hT, hA, h1, List.all_eq_true.mpr hp, h2, ?_, ?_, h5,
     fun h' hk => by subst hk; simpa using h5', ?_⟩
-  · rcases List.mem_cons.mp hb' with rfl | hb'
+  · obtain ⟨b1, hb1, h1, -⟩ := runTo_of_opBodies (P := R.program) hO hb'
+    refine runTo_trans ?_ (runTo_weaken h1)
+    rcases List.mem_cons.mp hb1 with rfl | hb1
     · exact runTo_refl
-    · exact runTo_of_simpBodies hO hTW hb'
+    · exact runTo_of_simpBodies hO hTW hb1
   · intro z e k' _ hz
     simp only [lamCapCtx, Option.map_eq_some_iff, Prod.mk.injEq] at hz
     obtain ⟨y, hy, rfl, -⟩ := hz
@@ -435,7 +439,7 @@ theorem lamCode_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
       obtain ⟨hCi, hname⟩ := hC
       obtain rfl : C = .IntegerType := by cases C <;> simp_all
       exact runsIn_of_code hO hD hTW classCd_link hG hL.sim hty hS hP hl hpar hname hj hB hcd
-        (appsTo_of_runTo hbb fun h => ⟨_, h⟩) (envOk_caps hcap) hEnv hcode
+        (appsTo_of_runTo hO hbb fun h => ⟨_, h⟩) (envOk_caps hcap) hEnv hcode
     | true =>
       simp only [↓reduceIte, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
         Bool.not_eq_true', decide_eq_false_iff_not] at hC
@@ -874,7 +878,7 @@ theorem liftLam_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
     simp only [LamCode.term, h1]
     exact hfe p hp
   · refine runsIn_of_code hO hDc hTW classCd_link hG hL.sim hty hS hP hl hpar hname hj hBj hcd
-      (appsTo_of_runTo hbb (letsFn_apply hO hDc hds)) (envOk_caps (ws := l.caps.map f) (List.forall₂_map_left_iff.mpr
+      (appsTo_of_runTo hO hbb (letsFn_apply hO hDc hds)) (envOk_caps (ws := l.caps.map f) (List.forall₂_map_left_iff.mpr
         (Inox.Joined.forall₂_of_map f l.caps fun p hp => ?_))) hEt hcode
     exact ⟨wf p, hbI p hp, hbQ p hp, hwf p hp, hwfk p hp⟩
 
@@ -981,9 +985,11 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSte
   obtain ⟨⟨⟨hA, hargs⟩, hlen⟩, hr⟩ := hfe
   obtain ⟨b2, hb2, hr⟩ := List.any_eq_true.mp hr
   have hb2 : RunTo O R.program false b2 b := by
-    rcases List.mem_cons.mp hb2 with rfl | hb2
+    obtain ⟨b1, hb1, -, h1⟩ := runTo_of_opBodies (P := R.program) hO hb2
+    refine runTo_trans h1 ?_
+    rcases List.mem_cons.mp hb1 with rfl | hb1
     · exact runTo_refl
-    · exact runTo_of_simpBodiesRev hO hb2
+    · exact runTo_of_simpBodiesRev hO hb1
   obtain ⟨ws0, ws, B, hcv, hj, hB, hcd, hcap⟩ := lamVar_of_info hL hbs hi hf
   have hcode := hV c C hc _ hcv
   have hfT := hEnv c C hc _ hcv

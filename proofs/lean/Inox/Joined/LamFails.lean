@@ -82,11 +82,11 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     · cases hv
     rw [hbs1] at hv
     obtain ⟨k0, hlow, -⟩ := hl.low
-    obtain ⟨v, hv, -⟩ := hb1 _ _ _ hv
+    obtain ⟨_, v, hv, -⟩ := hb1 _ _ _ hv
     obtain ⟨-, r1, -, N, hN⟩ := hsim.low hlow hE' rfl _ _ hv
     exact ⟨N, r1, hN N le_rfl⟩
   · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim hF hF' hrefl 1000 hr hE' rfl hv
-    obtain ⟨v, hv, -⟩ := hb2 _ _ _ hv
+    obtain ⟨n, v, hv, -⟩ := hb2 _ _ _ hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b0 (.Env [] vs)) xs = .Ok v := by
       rw [fapplyA, dite_eq_right (by omega), hbs1]
       exact (feval_mono_all hO (by omega) b0 _).ok hv

@@ -245,6 +245,8 @@ one more theorem with the shared hypotheses.
   refinements included, unless the typing of an argument fails.
   - The calls are those of the starts and of the facts, and those that the clauses only name, where
     evaluation goes through them (`stepCalls` of `Inox/Rules/StepCalls.lean`).
+- `X` also has what is known of the failures of the applications of lambdas that evaluation goes
+  through: each fails where the body of the lambda does (`lamFailClauses`, `Inox/Rules/LamRule.lean`).
   - The typings of the arguments follow from the typing symbols that the clauses call
     (`symRefs` of `Inox/TypedTerms/Symbols.lean`): those of the types of scalars, of sets, maps and
     tuples of them (`collTy`), and of datatypes of integers, Booleans and such datatypes. A type with a
@@ -323,7 +325,18 @@ the lets (`letsFn`, `Inox/Joined/LetVals.lean`). The theorems are:
 A lambda that the body of another lambda creates is the function symbol of its own captures, among
 which are the parameters of the outer one. The certificate names no such lambda, so the checker finds
 it by the definition of the function (`Inox.liftNested`, `Inox.nestedDefs`), and the link by the
-equation of the outer lambda (`nestedLams`).
+equation of the outer lambda (`nestedLams`). The lambdas that a lambda of a constraint creates are
+read in the same way: the outer one is a constant of the query, which the checker matches with a lambda
+of the constraints (`Inox.queryCall`), and the inner ones are functions of the constants of the query
+and of the parameters that they capture (`queryLifted`).
+
+**Operations that Inox makes lambdas.** An operation of the body of a lambda that may fail, such as
+`(mod x y)`, is a lambda of its own in the script, `(lambda ((v Int)) (mod v y))`, applied to the
+operands that have a variable of the lambda around it. So the body of the input is compared with these
+applications in the places of the operations (`opBodies`). `applyOps_vals` (`Inox/Joined/LamBeta.lean`)
+states that the two bodies have the same values, wherever the operation is and whether the
+evaluation reaches it or not, so that both the unfoldings and the failures transfer. The operations are
+divisions, applications of function values and calls of uninterpreted functions.
 
 **The bodies that Inox simplified.** Inox simplifies the functions and the constraints of the input
 before it unfolds them, so a lambda of the script may have another body than that of the input:

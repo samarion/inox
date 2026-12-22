@@ -210,13 +210,14 @@ def sortsOf : Program → List ADTSort
 
 /-- A fact that holds where evaluation reaches a position: an expression is `true`, the
 variable `x` has the value of the expression `v`, that of its let, the variable `x` has a
-value of a primitive type, or the variable `x` has a value of the type `T`, as a free variable
-of the input does. -/
+value of a primitive type, the variable `x` has a value of the type `T`, as a free variable
+of the input does, or `t'` has the value of `t` wherever `t` has one. -/
 inductive Fact where
   | holds (e : Expr)
   | binds (x : Id) (v : Expr)
   | prim (x : Id)
   | typed (x : Id) (T : Ty)
+  | refines (t t' : Expr)
 
 /-- The expression of a fact that an expression is `true`. -/
 def Fact.expr? : Fact → Option Expr
@@ -237,6 +238,8 @@ def Fact.Holds (fuel : Int) (env : Env) : Fact → Prop
   | .binds x v => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ feval noGraph O P fuel env v = .Ok w
   | .prim x => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ primValue w = true
   | .typed x T => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ OfTy (ctorsOf P) (sortsOf P) T w
+  | .refines t t' => ∀ m v, fuel ≤ m → feval noGraph O P m env t = .Ok v →
+      feval noGraph O P m env t' = .Ok v
 
 /-- `t'` refines `t` under the facts `Fs`: in every environment where the facts hold, wherever
 `t` has a value, `t'` has the same value with the same fuel. -/
@@ -654,6 +657,7 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
     | binds _ _ => cases he
     | prim _ => cases he
     | typed _ _ => cases he
+    | refines _ _ => cases he
   unfold logicCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨hshape, hall⟩, hvals⟩ := h
@@ -1105,6 +1109,7 @@ theorem equivCheck_equiv {Gs : List Fact} {t t' : Expr}
     | binds _ _ => cases he
     | prim _ => cases he
     | typed _ _ => cases he
+    | refines _ _ => cases he
   unfold equivCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨⟨hshape, hshape'⟩, hall⟩, hvals⟩ := h
@@ -1216,10 +1221,11 @@ def noDep (x : Id) (v e : Expr) : Bool := (substL x v 1000 e).any (exprEq 1000 �
 
 /-- The facts in the body of `(let ((x v)) b)`: that `x` has the value of `v`, where `v` doesn't
 mention `x`. The facts `Fs` around the let may mention `x`, which it rebinds: only those that a
-variable is a lambda are kept, where they don't. -/
+variable is a lambda, or that an expression refines another, are kept, where they don't. -/
 def letFacts (x : Id) (v : Expr) (Fs : List Fact) : List Fact :=
   (Fs.filter fun
     | .binds y (.Lambda ps b) => y != x && noDep x v (.Lambda ps b)
+    | .refines t t' => noDep x v t && noDep x v t'
     | _ => false) ++ if noDep x v v then [.binds x v] else []
 
 /-- The facts of the parameters of a quantifier, where their names are distinct: those of
@@ -1929,7 +1935,7 @@ theorem noDep_eval {fuel : Int} {env : Env} {x : Id} {v e : Expr} {vv : Value}
     simp only [hs, Option.any_some] at h
     rw [substL_eval hvv 1000 e e' hs, exprEq_eq _ _ _ h]
 
-theorem letFacts_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value} {Fs : List Fact}
+theorem letFacts_hold (hO : O.Sound) {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value} {Fs : List Fact}
     (hF : ∀ f ∈ Fs, f.Holds O P fuel env) (hvv : feval noGraph O P fuel env v = .Ok vv) :
     ∀ f ∈ letFacts x v Fs, f.Holds O P fuel (env_bind env x vv) := by
   intro f hf
@@ -1941,6 +1947,12 @@ theorem letFacts_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value} 
       refine ⟨w, ?_, (noDep_eval hvv hk.2).trans he⟩
       cases env
       simpa [env_bind, env_vars, lookup_var, hk.1, Ne.symm hk.1] using hw
+    · simp only [Bool.and_eq_true] at hk
+      intro m w hle hw
+      have hvv' := (Inox.FMono.feval_mono_all hO hle v env).ok hvv
+      rw [noDep_eval hvv' hk.1] at hw
+      rw [noDep_eval hvv' hk.2]
+      exact hF _ hm m w hle hw
     · cases hk
   · split at hf
     · next hs =>
@@ -1950,12 +1962,12 @@ theorem letFacts_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value} 
       simp [env_bind, env_vars, lookup_var]
     · cases hf
 
-theorem refines_Let_2 {Fs : List Fact} {x : Id} {v b b' : Expr}
+theorem refines_Let_2 (hO : O.Sound) {Fs : List Fact} {x : Id} {v b b' : Expr}
     (h : Refines O P (letFacts x v Fs) b b') : Refines O P Fs (.Let x v b) (.Let x v b') := by
   intro fuel env w hF hv
   simp only [fevalA] at hv ⊢
   split at hv
-  · next vv hvv => exact h fuel _ w (letFacts_hold hF hvv) hv
+  · next vv hvv => exact h fuel _ w (letFacts_hold hO hF hvv) hv
   · cases hv
   · cases hv
 
@@ -2359,7 +2371,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       intro fuel env hF
       simp only [fevalA]
       cases hvv : feval noGraph O P fuel env v with
-      | Ok vv => exact ih fuel _ (letFacts_hold hF hvv)
+      | Ok vv => exact ih fuel _ (letFacts_hold hO hF hvv)
       | _ => rfl
     · next x v b =>
       split at h
@@ -2620,7 +2632,7 @@ theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       exact refines_Assume_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
     · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refines_Let_2 (rewriteAt_refines hO hr hq _ _ _ _ ht)
+      exact refines_Let_2 hO (rewriteAt_refines hO hr hq _ _ _ _ ht)
     · next x v b =>
       split at h
       · obtain ⟨t', ht, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -3180,6 +3192,7 @@ theorem expandCheck_refines {Fs : List Fact} {t t' : Expr} (h : expandCheck Fs t
     | holds _ => simp at hm
     | prim _ => simp at hm
     | typed _ _ => simp at hm
+    | refines _ _ => simp at hm
     | binds y w =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hm
       obtain ⟨rfl, he⟩ := hm
