@@ -1141,7 +1141,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
       obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
         (both n ha).1 Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
       obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
-      have hvs' : vs' = vs := vks_primLike_eq hks hHas hvrs
+      have hvs' : vs' = vs := vks_primLike_eq hks hvrs
       subst hvs'
       obtain ⟨gg, hgg, hggs⟩ := hGFS f g ks k hf fuel tps (env_types env) vs' hHas hcall
       refine ⟨max (max fuel Ne1) 1, fun f' hf' => ?_⟩
