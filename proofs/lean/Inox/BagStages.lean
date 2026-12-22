@@ -128,7 +128,7 @@ theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | adt h _ htps ih => exact .adt h ih htps
-  | closure hub Γ0 hp hT hb _ hv hv' hps hnb ih => exact .closure hub Γ0 hp hT hb ih hv hv' hps hnb
+  | closure hub hcb Γ0 hp hT hb _ hv hv' hps hnb ih => exact .closure hub hcb Γ0 hp hT hb ih hv hv' hps hnb
   | prim c v h => exact .prim c v h
   | other a v h => exact .other a v h
   | app h _ htps hnb ih => exact .app h ih htps hnb
