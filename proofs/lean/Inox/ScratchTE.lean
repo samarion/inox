@@ -128,6 +128,57 @@ theorem ctx_type_zip_some : ∀ {ids : List Id} {tys : List Ty} {x : Id}, ids.le
   | [], _, _, _, hx => by simp at hx
   | _ :: _, [], _, h, _ => by simp at h
 
+theorem param_tys_length (sub : List Param) : ∀ ps : List Param,
+    (param_ids ps).length = (erase_all (subst_types sub (param_types ps))).length
+  | [] => by simp [param_ids, param_types, subst_types]
+  | .Param _ _ :: ps => by
+    simp [param_ids, param_types, subst_types, param_tys_length sub ps]
+
+theorem ctx_mem_of_type : ∀ {ctx : List Param} {x : Id} {t : Ty}, ctx_type ctx x = some t →
+    ∃ T, Param.Param x T ∈ ctx
+  | [], _, _, h => by simp [ctx_type] at h
+  | .Param y u :: ctx, x, t, h => by
+    simp only [ctx_type] at h
+    by_cases hxy : x = y
+    · subst hxy; exact ⟨u, List.mem_cons_self⟩
+    · simp only [hxy, dite_false] at h
+      obtain ⟨T, hT⟩ := ctx_mem_of_type h
+      exact ⟨T, List.mem_cons_of_mem _ hT⟩
+
+/-- The kinds of the variables that a lambda captures, as `enc_encodes` gives them. -/
+def capKinds (K : EncCfg) (ctx : List Param) (c : Id → Bool) (l : List Param) : List (Id × Kind) :=
+  l.filterMap fun p => match p with
+    | .Param x _ => if c x then (ctx_type ctx x).map fun t => (x, kindOf K t) else none
+
+theorem mem_capKinds {K : EncCfg} {ctx : List Param} {c : Id → Bool} {l : List Param}
+    {p : Id × Kind} (h : p ∈ capKinds K ctx c l) :
+    c p.1 = true ∧ ∃ t, ctx_type ctx p.1 = some t ∧ p.2 = kindOf K t := by
+  simp only [capKinds, List.mem_filterMap] at h
+  obtain ⟨⟨x, T⟩, -, hp⟩ := h
+  simp only at hp
+  split at hp
+  · rename_i hc
+    cases ht : ctx_type ctx x with
+    | none => simp [ht] at hp
+    | some t => simp only [ht, Option.map_some, Option.some.injEq] at hp; subst hp; exact ⟨hc, t, ht, rfl⟩
+  · cases hp
+
+set_option linter.unusedSimpArgs false in
+theorem lookup_capKinds {K : EncCfg} {ctx : List Param} {c : Id → Bool} {x : Id} {t : Ty}
+    (hc : c x = true) (ht : ctx_type ctx x = some t) : ∀ {l : List Param}, (∃ T, Param.Param x T ∈ l) →
+    (capKinds K ctx c l).lookup x = some (kindOf K t)
+  | [], ⟨_, h⟩ => by simp at h
+  | .Param y u :: l, ⟨T, hm⟩ => by
+    by_cases hxy : x = y
+    · subst hxy; simp [capKinds, hc, ht]
+    · have ih := lookup_capKinds (K := K) hc ht (l := l) ⟨T, by simpa [hxy] using hm⟩
+      have hne : (x == y) = false := by simpa using hxy
+      unfold capKinds at ih ⊢
+      rw [List.filterMap_cons]
+      cases hcy : c y <;> cases hu : ctx_type ctx y <;>
+        simp only [hcy, hu, ↓reduceIte, Bool.false_eq_true, Option.map_none, Option.map_some, List.lookup,
+          hne, Option.isSome_none, Option.isSome_some] <;> exact ih
+
 /-! ## Every expression that type checks has an encoding -/
 
 section Main
@@ -1015,6 +1066,49 @@ theorem enc_encodes_lt (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt sub) : 
   | MapMerge _ _ _ => simp [anyE, gapE] at hg
   | UninterpretedCall _ _ _ => simp [type_of] at hT
   | Error => simp [type_of] at hT
+  | Lambda ps b =>
+    simp only [type_of] at hT
+    cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
+        (erase_all (subst_types sub (param_types ps)))) ctx) b with
+    | none => simp [hb] at hT
+    | some u =>
+      simp only [hb, Option.some.injEq] at hT; subst hT
+      have hnb : noBagPs N ps = true := noBagPs_of_any (by
+        simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.1)
+      have hlen := param_tys_length sub ps
+      simp only [kindOf]
+      have hlam : enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = .Lambda (encParams N ps)
+          (enc N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
+            (erase_all (subst_types sub (param_types ps)))) ctx) b) := by simp only [enc]
+      rw [hlam] at hA ⊢
+      refine .lambda (ub := false) (cb := true) (by simp [hF.flatFns]) (fun _ => rfl)
+        (capKinds K ctx (fun x => occurs_free x (.Lambda ps b) && occurs_free x (.Lambda (encParams N ps)
+          (enc N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
+            (erase_all (subst_types sub (param_types ps)))) ctx) b))) ctx)
+        ?_ ?_ ?_ (param_ids_encParams N ps).symm ?_ rfl hnb (hF.cmp ps)
+      · intro p hp
+        obtain ⟨hc, t, ht, hk⟩ := mem_capKinds hp
+        simp only [Bool.and_eq_true] at hc
+        rw [hk]; exact hA _ t hc.2 ht
+      · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).1
+      · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).2
+      · refine IH b (by simp at hs; omega) _ _ _ hb
+          (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.2) ?_
+        intro x t hx ht
+        dsimp only
+        rw [ctx_type_zip x _ _ ctx hlen] at ht
+        rw [lookup_zip K x _ _ _ hlen]
+        split
+        · rename_i hm; simp only [hm, ↓reduceIte] at ht; rw [ht]; rfl
+        · rename_i hm; simp only [hm, ↓reduceIte] at ht
+          have hx' : occurs_free x (.Lambda (encParams N ps) (enc N K (.Program fs cs ss is' eqv ft) gt sub
+              (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b))
+              = true := by
+            simp only [occurs_free, param_ids_encParams, Bool.or_eq_true, Bool.and_eq_true,
+              Bool.not_eq_true']
+            exact .inr ⟨Bool.eq_false_iff.2 (fun h => hm (mem_id_iff.1 h)), hx⟩
+          have hx0 := fv_enc hF.closed _ ctx x (by rw [hlam]; exact hx')
+          exact lookup_capKinds (by simp [hx0, hx']) ht (ctx_mem_of_type ht)
   | _ => sorry
 
 end Main
