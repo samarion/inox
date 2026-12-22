@@ -650,15 +650,19 @@ theorem det_has_shape_of_tcv {O : Oracle} (hO : O.Sound) {fs : List FunDef}
   | _ => simp [Intended.resolveT, erase, tcvTy] at hT
 termination_by (sizeOf v, sizeOf tenv, sizeOf T)
 
-/-- Inox types the function values of the parameters `Ts` and the result `U`, as those of
-type-checked closures, where functions are partial (`has_type_of_funPlain`). -/
-def fnTypedTy (cs : List Constructor) (ss : List ADTSort) (Ts : List Ty) (U : Ty) : Bool :=
-  tcvTys true ss (tcvSorts true cs ss) (erase_all Ts) && argTyOkR cs ss U &&
-    tcvTy false ss (tcvSorts false cs ss) (erase U)
-
-/-- A type of values that a closure captures and that the semantics checks at the type
-(`capOk_of_tcv`): it keeps no sets, bags, maps, function values or values of type parameters. -/
-def capTyped (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  tcvTy false ss (tcvSorts false cs ss) (erase T) && Inox.Local.tpFree (erase T)
+mutual
+/-- A type without refinements whose values are those of type-checked closures, as Inox types them
+where functions are partial (`typed_of_tcv`): of `argTyOk0`, keeping no sets, bags or maps, whose
+shapes don't tell the types they are stored with, and tuples and function values of such types. The
+parameters of the function values may keep function values at any depth. -/
+def typedTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => tcvTys true ss (tcvSorts true cs ss) Ts && typedTy cs ss U
+  | .TupleType Ts => typedTys cs ss Ts
+  | T => argTyOk0 cs ss T && tcvTy false ss (tcvSorts false cs ss) T
+/-- `typedTy` of each type. -/
+def typedTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+  | [] => true
+  | T :: Ts => typedTy cs ss T && typedTys cs ss Ts
+end
 
 end Inox.Joined
