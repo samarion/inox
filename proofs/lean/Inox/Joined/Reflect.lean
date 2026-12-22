@@ -526,7 +526,7 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
   | succ n ih =>
   intro Γ e e' h B env env' hE ht hv
   have tot : ∀ {a : Expr}, totalB 1000 Γ a .any = true → HasVal noGraph O Ps env a := fun ha =>
-    let ⟨v, hv, _⟩ := total_ok (envOk_all hE) (totalB_sound ha) 0
+    let ⟨v, hv, _⟩ := total_ok (envOk_all hE).has (totalB_sound ha) 0
     ⟨0, v, hv⟩
   -- two integer operands
   have ints : ∀ {a b a' b' : Expr}, reflB S K F F' n Γ a a' = true →
@@ -965,11 +965,10 @@ theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   · cases hK
   next Ts U hT =>
   have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
-    simp only [Link.sig, hT, Option.bind_some, funKinds, Option.map_some] at hg
-    split at hg
-    · cases hg
-    · simp only [Option.some.injEq, Prod.mk.injEq] at hg
-      exact hg.1.symm
+    replace hg := (sig_apps_inv hg).2
+    simp only [hT, Option.bind_some, funKinds, Option.map_some] at hg
+    simp only [Option.some.injEq, Prod.mk.injEq] at hg
+    exact hg.1.symm
   subst hks
   refine ⟨_, by simp only [appGraph, hT]; rfl, fun w hw w' hww vs vs' hH hV r hr => ?_⟩
   obtain ⟨ps, b, e, rfl⟩ := clo_of_code hw
@@ -977,7 +976,7 @@ theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   obtain ⟨T, hT', hp, -⟩ := hw
   cases hT.symm.trans hT'
   have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) (.ClosureV ps b e) j :=
-    ⟨by simpa [Link.dTy, hT] using codeOf_codesAt hj hB, hp.2⟩
+    ⟨by simpa only [Link.dTy, hT, Option.getD_some] using codeOf_codesAt hj hB, hp.2⟩
   obtain ⟨_, hr⟩ := wrapF_ok hr
   obtain ⟨w0, r0, xs, hbw, -, -, ⟨n, hn⟩, -, -, hS, hHx, us, hse, hVx⟩ := appFun_okA hr
   have hwv := hbw.csame hC hjT

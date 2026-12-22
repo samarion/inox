@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Semantics
+import Inox.Bridge.Translation
 
 /-!
 # The variables that occur in an expression
@@ -11,6 +12,8 @@ types included. Each free variable is one of them.
 namespace Inox.Rules
 
 open Inox.Semantics
+
+open Inox.Bridge
 
 -- All variable identifiers occurring anywhere in an expression, type, or parameter list.
 mutual

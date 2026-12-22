@@ -1004,6 +1004,16 @@ theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs :
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
     | (obtain ⟨rfl, hs⟩ := hs; obtain rfl := LK.eqBs_eq _ _ hs; exact h)
 
+/-- The lets of the variables of `ds` around `e`, the first one the outermost. -/
+def letsE (ds : List (Id × Expr)) (e : Expr) : Expr :=
+  ds.foldr (fun d e => .Let d.1 d.2 e) e
+
+/-- Whether the expression is a lambda, or lets around one. -/
+def isLetsLam : Expr → Bool
+  | .Lambda _ _ => true
+  | .Let _ _ b => isLetsLam b
+  | _ => false
+
 /-- What the lowering does with the names of the input: each function with the function that
 it is lowered to, the kinds of its parameters and the kind of its result, each constructor
 with the constructor that it is lowered to, and each field with its field. -/
@@ -1116,6 +1126,10 @@ structure LSig where
   closures that call the function that applies their codes (`.fn`), or their codes (`.code`). The
   arguments of the calls of a constant are the variables of `lamArgs` -/
   lams : Id → Option (List Param × Expr × LK) := fun _ => none
+  /-- the lets around the lambda of each constant of `lams` (`letsE`), the outermost first: the
+  variables that it captures and that no argument of the call gives, whose values are those of
+  expressions of the other variables -/
+  lamDefs : Id → List (Id × Expr) := fun _ => []
   /-- further lambdas whose closures each constant of `lams` names, with that of `lams`: they have
   the same function values over the same values of the variables that they capture -/
   lamRens : Id → List (List Param × Expr) := fun _ => []
@@ -2279,6 +2293,20 @@ def kids : Expr → Option (Nat × List Expr)
   | .IntToBV _ _ a => some (32, [a])
   | _ => none
 
+/-- Whether the expression has a lambda, `n` deep. -/
+def hasLam : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e =>
+    match e with
+    | .Lambda _ _ => true
+    | .Let _ a b => hasLam n a || hasLam n b
+    | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => hasLam n a
+    | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => es.any (hasLam n)
+    | .Application f es => hasLam n f || es.any (hasLam n)
+    | e => match kids e with
+      | some (_, es) => es.any (hasLam n)
+      | none => false
+
 /-- What the lowering inlines for the variable `x` of `e`: the expression at its first position
 in `e'`, which `e` is lowered to, if `x` is found, `n` deep. It is only a candidate, which the
 check checks. -/
@@ -2700,6 +2728,25 @@ theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr
     case IfExpr => exact .ite (totalB_sound h.1.1) (totalB_sound h.1.2) (totalB_sound h.2)
     case Lambda => exact .weaken (.lambda _ _) h
     case Forall => exact .weaken (.forallQ _ _) h
+
+/-- The values of the lets of `ds` can't get stuck (`TotalK`) where the variables of `Γ` have values
+of their kinds and those of the lets before each have any values. -/
+def LetsTotal : (Id → Option (Expr × LK)) → List (Id × Expr) → Prop
+  | _, [] => True
+  | Γ, (x, a) :: ds => TotalK Γ a .any ∧ LetsTotal (bindCtx Γ x (some (.Variable x, .any))) ds
+
+/-- Whether `LetsTotal` holds, as `totalB` finds it. -/
+def letsTotalB : (Id → Option (Expr × LK)) → List (Id × Expr) → Bool
+  | _, [] => true
+  | Γ, (x, a) :: ds =>
+    totalB 1000 Γ a .any && letsTotalB (bindCtx Γ x (some (.Variable x, .any))) ds
+
+theorem letsTotalB_sound : ∀ {ds : List (Id × Expr)} {Γ : Id → Option (Expr × LK)},
+    letsTotalB Γ ds = true → LetsTotal Γ ds
+  | [], _, _ => trivial
+  | (x, a) :: ds, Γ, h => by
+    simp only [letsTotalB, Bool.and_eq_true] at h
+    exact ⟨totalB_sound h.1, letsTotalB_sound h.2⟩
 
 /-- The values of the arguments `es` of a call that the lowering inlines, or of a lambda that it
 applies, can't get stuck under partial functions, as those that it doesn't read are dropped. -/

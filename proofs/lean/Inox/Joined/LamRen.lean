@@ -95,10 +95,11 @@ expression where `x` is `w`. -/
 theorem esubst_eval {x : Id} {w : Expr} {env : Env}
     (hvar : ∀ y, eval_with O qa P true n env (.Variable y) = eval_with O qa P true n env (if y = x then w else .Variable y)) :
     ∀ m e e', subst x w m e = some e' → eval_with O qa P true n env e = eval_with O qa P true n env e'
-  | 0, _, _, h => by simp [subst] at h
+  | 0, _, _, h => by simp [substW] at h
   | m + 1, e, e', h => by
     have ih := esubst_eval hvar m
-    unfold subst at h
+    unfold subst substW at h
+    simp only [Bool.false_and, Bool.false_eq_true, ite_false] at h
     split at h
     · next y =>
       cases h
