@@ -5443,8 +5443,9 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
             (laVal Inox.Classes.classCodeT R r L bs AW p) ∧
           Inox.Classes.Same w (decodeT Inox.Classes.classCodeT (Inox.Classes.classCode w)))) := by
     intro p hp
-    rcases hLa p hp with ⟨hψ, -, hno⟩ | ⟨g, Ts, U, hψ, happ, _, _, _, ⟨T, hT, hfnT0⟩, _⟩
-    · simp only [Link.ltTy, hlt, Option.getD_none] at hno
+    rcases hLa p hp with ⟨hcg, -, hno⟩ | ⟨g, Ts, U, hψ, happ, _, _, _, ⟨T, hT, hfnT0⟩, _⟩
+    · have hψ := Link.capG_none hcg
+      simp only [Link.ltTy, hlt, Option.getD_none] at hno
       have hInt : ∃ i, laVal Inox.Classes.classCodeT R r L bs AW p = .IntV i := by
         rcases hno with ⟨hpq, hno⟩ | ⟨hpq, hTk, -⟩
         swap
@@ -5483,9 +5484,9 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
       refine ⟨.IntV i, ?_, ?_⟩
       · intro _
         have hlv : laVal Inox.Classes.classCodeT R r L bs AW p = .IntV i := hi
-        refine ⟨hlv, by simp [decArgs, Link.decs, Link.dec, hψ, hlt, hlv],
-          ⟨by simp [Link.sig, hψ, hlt, Inox.Lowered.lamK, Inox.Lowered.eqKind],
-            by simp only [Link.sig, hψ, hlt]; exact .int i, by rw [hlv]; exact .prim rfl⟩,
+        refine ⟨hlv, by simp [decArgs, Link.decs, Link.dec, hcg, hlt, hlv],
+          ⟨by simp [Link.sig, hcg, hlt, Inox.Lowered.lamK, Inox.Lowered.eqKind],
+            by simp only [Link.sig, hcg, hlt]; exact .int i, by rw [hlv]; exact .prim rfl⟩,
           Inox.Classes.Same.refl _⟩
       · intro g hg; rw [hψ] at hg; cases hg
     · obtain ⟨v, hv1, hv2⟩ := hbs p.1 T hT
@@ -5509,7 +5510,8 @@ private theorem intended_lc_graph {O : Inox.Semantics.Oracle} {qOk : Inox.Semant
         have hvr : Inox.Lowered.VR (L.sig R).ctors Inox.Lowered.classCodes (.ClosureV ps0 b0 e0)
             (laVal Inox.Classes.classCodeT R r L bs AW p) := by
           rw [hlv]; exact .code (by simpa using hj) hB
-        refine ⟨hlv, by simp [decArgs, Link.decs, Link.dec, hψ, hlv], ⟨by simp [Link.sig, hψ, Inox.Lowered.lamK], by simp only [Link.sig, hψ]; exact .code hcd, hvr⟩,
+        refine ⟨hlv, by simp [decArgs, Link.decs, Link.dec, Link.capG_some hψ, hlv], ⟨by simp [Link.sig, Link.capG_some hψ, Inox.Lowered.lamK],
+            by simp only [Link.sig, Link.capG_some hψ]; exact .code hcd, hvr⟩,
           Inox.Classes.classCode_eq_iff.mp
             (cd_decodeT Inox.Classes.classCodeT .UnitType (.ClosureV ps0 b0 e0)).choose_spec.symm⟩
   have hBuild : ∀ l : List (Inox.Semantics.Id × Inox.Semantics.Id), (∀ p ∈ l, p ∈ as) →
@@ -5672,11 +5674,11 @@ private theorem hσ_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
         ⟨g0, -, -, hψq, -, hfT0, -, hpq, ⟨T, hT, hfT⟩, T', hTq⟩
       · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
         rw [hl]
-        exact congrArg _ (queryVal_laVal_wit hψq hpq hwq rfl)
+        exact congrArg _ (queryVal_laVal_wit (Link.capG_none hψq) hpq hwq rfl)
       · exact absurd hqe (hng q hq q' hq')
       · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
         rw [hl]
-        exact congrArg _ (queryVal_laVal_pre hψq hpq)
+        exact congrArg _ (queryVal_laVal_pre (Link.capG_none hψq) hpq)
       · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
         obtain ⟨v', hv1, -⟩ := hbs q.1 T hT
         rw [hl]
