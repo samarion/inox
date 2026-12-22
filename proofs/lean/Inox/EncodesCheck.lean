@@ -1262,7 +1262,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | Γ, .FPIsPositive a, .FPIsPositive a', .bool, u => encodesCheck N S Te g Γ a a' (.prim .fp) u
   | Γ, .FPIsNormal a, .FPIsNormal a', .bool, u => encodesCheck N S Te g Γ a a' (.prim .fp) u
   | Γ, .FPIsSubnormal a, .FPIsSubnormal a', .bool, u => encodesCheck N S Te g Γ a a' (.prim .fp) u
-  | _, .FiniteSet [] t, .FiniteSet [] t', .set k, _ => tyEq t' (encTy N t) && noBag N t
+  | _, .FiniteSet [] t, .FiniteSet [] t', .set _k, _ => tyEq t' (encTy N t) && noBag N t
   | Γ, .SetAdd a e, .SetAdd a' e', .set k, u =>
     cmpCheck S k u && encodesCheck N S Te g Γ a a' (.set k) u && encodesCheck N S Te g Γ e e' k u
   | Γ, .ElementOfSet e a, .ElementOfSet e' a', .bool, u =>
@@ -1282,7 +1282,7 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
     !u && (match S.merge with | some (f0, _) => f == f0 | none => false) && cmpCheck S kk false && encodesCheck N S Te g Γ m m' (.set kk) false &&
       encodesCheck N S Te g Γ a a' (.map kk kv) false &&
       encodesCheck N S Te g Γ b b' (.map kk kv) false
-  | Γ, .FiniteMap [] d kt vt, .FiniteMap [] d' kt' vt', .map kk kv, u =>
+  | Γ, .FiniteMap [] d kt vt, .FiniteMap [] d' kt' vt', .map _kk kv, u =>
     tyEq kt' (encTy N kt) && noBag N kt && tyEq vt' (encTy N vt) && noBag N vt &&
       encodesCheck N S Te g Γ d d' kv u
   | Γ, .MapApply m k, .MapApply m' k', kv, u =>

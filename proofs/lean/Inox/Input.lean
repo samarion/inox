@@ -302,7 +302,7 @@ def tyOf (c : Ctx) (s : Sexp) : Ty := (readSortTy c [] 100 s).getD (readTy s)
 /-- The type that a sort reads as without its refinements. -/
 def erasedTy (c : Ctx) (s : Sexp) : Option Ty := (readSortTy c [] 100 (eraseSort s)).map erase
 
-/-- The type parameters in `s` that the table doesn't have. -/
+/-- The type parameters in the sorts `s`, without refinements, that the table doesn't have. -/
 partial def openAtoms (t : Table) : Sexp → List String
   | .atom a => if a.contains '!' && t.kind a == "" then [a] else []
   | .expr xs => xs.foldl (fun l x => (openAtoms t x).foldl (fun l a => l.insert a) l) []
@@ -310,7 +310,7 @@ partial def openAtoms (t : Table) : Sexp → List String
 /-- The type of a parameter of a lambda or of a quantifier. -/
 def paramTyOf (c : Ctx) (sort : Sexp) : Option Ty :=
   (readSortTy c [] 100 sort).orElse fun _ =>
-    readSortTy { c with params := c.params ++ openAtoms c.table sort } [] 100 sort
+    readSortTy { c with params := c.params ++ openAtoms c.table (eraseSort sort) } [] 100 sort
 
 /-- The characters of a string literal of printable characters without quotes or escapes. -/
 def strChars (a : String) : Option (List Int) :=
@@ -1262,23 +1262,34 @@ partial def sortsIn : Sexp → List Sexp
 
 /-- A term where the calls of the uninterpreted functions of `us` have the type parameters of their
 declarations as type arguments. Inox declares such a function for each of the type arguments that it
-is called at, with the type parameters in these, and prints a call with the sort of its result. -/
+is called at, with the type parameters in these, and prints a call with the sort of its result, or with
+its type arguments. -/
 partial def unintArgs (us : List (String × List Sexp)) : Sexp → Sexp
   | .expr [.atom "as", .atom f, s] => match us.lookup f with
     | some [] => .atom f
-    | some tps => .expr [.atom "as", .atom f, .expr tps]
+    | some tps => .expr [.atom "as", .atom f, if isArgs s then s else .expr tps]
     | none => .expr [.atom "as", .atom f, s]
   | .expr (.expr [.atom "as", .atom f, s] :: args) =>
     .expr (unintArgs us (.expr [.atom "as", .atom f, s]) :: args.map (unintArgs us))
   | .expr xs => .expr (xs.map (unintArgs us))
   | s => s
+where
+  /-- Whether this is a list of sorts, and not the application of one. -/
+  isArgs : Sexp → Bool
+    | .expr [_] => true
+    | .expr (.atom a :: _) => ["Int", "Bool", "Real", "String", "Char"].contains a
+    | .expr _ => true
+    | _ => false
 
-/-- The table where uninterpreted functions of the same name are named by their symbols. -/
-def Table.unints (t : Table) : Table :=
+/-- The uninterpreted functions of a table that others have the names of. -/
+def Table.sameUnints (t : Table) : List String :=
+  let us := t.rows.filter (·.2.1 == "uninterpreted")
+  (us.filter fun (a, _, ds) => us.any fun (b, _, es) => b != a && es.head? == ds.head?).map (·.1)
+
+/-- The table where the uninterpreted functions `us` are named by their symbols. -/
+def Table.unints (t : Table) (us : List String) : Table :=
   { t with rows := t.rows.map fun (a, k, ds) =>
-      if k == "uninterpreted" &&
-          t.rows.any (fun (b, l, es) => l == k && b != a && es.head? == ds.head?) then (a, k, [a])
-      else (a, k, ds) }
+      if k == "uninterpreted" && us.contains a then (a, k, [a]) else (a, k, ds) }
 
 /-- The input of a certificate as it is read, with the names `names` of the encoder where they are
 given, and otherwise those that `namesOf` finds by the names Inox gives them. -/
@@ -1298,7 +1309,9 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     | .expr (.atom "constraint" :: i :: .expr [.atom "encoded", e] :: _) =>
       some (unintArgs us i, unintArgs us e)
     | _ => none
-  let tin := (Table.of symbols).unints
+  let tin := Table.of symbols
+  let same := tin.sameUnints
+  let tin := tin.unints same
   let tout := Table.of (sectionOf certificate "source-symbols")
   let made := encoderSymbols certificate
   let N := names.getD (namesOf tout made)
@@ -1310,11 +1323,11 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     | _ => none
   -- the type parameters of the input: the symbols of its sorts that it doesn't declare, where
   -- the definitions don't bind them
-  let used := openAtoms tin (.expr (sorts.map (·.2) ++ constraints.flatMap (sortsIn ·.1)))
-  let used := (openAtoms tin (.expr (definitions.flatMap sortsIn))).foldl
+  let used := openAtoms tin (eraseSort (.expr (sorts.map (·.2) ++ constraints.flatMap (sortsIn ·.1))))
+  let used := (openAtoms tin (eraseSort (.expr (definitions.flatMap sortsIn)))).foldl
     (fun l a => if bound.contains (.atom a) then l else l.insert a) used
   let cin : Ctx := ⟨tin, used, none⟩
-  let cout : Ctx := ⟨tout.unints, used, none⟩
+  let cout : Ctx := ⟨tout.unints same, used, none⟩
   let datas := datasOf cin definitions
   let I := innerOf datas
   let ann := annotate N tin tout
