@@ -1532,9 +1532,7 @@ A type of function values over integers and Booleans may refine its parameters a
 `(x: {x | x > 0}) => {r | r > x}` does. A function value of the type without refinements is of it unless,
 for one of the refinements of the result, the refinement is false at some arguments of which those of
 the parameters hold (`refinedNegs_ok`,
-[`TypedTerms/FnForalls.lean`](../Inox/TypedTerms/FnForalls.lean)). Where the query unrolls such a
-typing at an argument that nothing else names, that argument is read as a counterexample of the
-quantifier that says so (`withTypingArgs`, [`Terms.lean`](../Inox/Terms.lean)).
+[`TypedTerms/FnForalls.lean`](../Inox/TypedTerms/FnForalls.lean)).
 
 ### Quantifiers that are false
 
