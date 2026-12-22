@@ -30,7 +30,7 @@ theorem vk_fn_inv {K : CMap} {C : Codes} {CT : DCodes} {h : Id} {n : Nat}
   simp only [VK] at hv
   obtain ⟨j, qs, hr, rfl, hnd, hlen⟩ := hv
   cases hr with
-  | code hj hb => exact ⟨j, qs, _, hj, hb, rfl, hnd, hlen⟩
+  | mk hj hb => exact ⟨j, qs, _, hj, hb, rfl, hnd, hlen⟩
 
 /-- How the graph `G` answers the applications of the function values that the function `h` is
 called for, at arguments of the kinds `ks` and with results of the kind `k`: it has a value of the

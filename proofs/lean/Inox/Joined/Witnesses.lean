@@ -757,9 +757,11 @@ theorem ewitKind_has {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {T : Ty
   · split at hk
     · cases hk; exact ⟨.any v, id⟩
     · cases hk
-  · obtain ⟨h1, -, h2⟩ := witV0_kind (T := Kt) (Cd := Cd) (K := ⟨fun _ => none, fun _ => none⟩) (C := fun _ => none)
-      (CT := DCodes.all) hk (witV0_of_has hO (witKind_spec hk).1 ht)
-    exact ⟨h1, h2⟩
+  · have hw := witV0_of_has hO (witKind_spec hk).1 ht
+    refine ⟨(witV0_kind (K := ⟨fun _ => none, fun _ => none⟩) (C := fun _ => none)
+      (CT := DCodes.all) hk hw).1, fun h => ?_⟩
+    rw [any_prim h (witV0_prim hw)]
+    exact (witV0_kind (T := Kt) (Cd := Cd) hk hw).2.1
 
 theorem anys_witV0 {K : CMap} {C : Codes} {CT : DCodes} {vs vs' : List Value} {Ts : List Ty}
     (hw : List.Forall₂ WitV.WitV0 vs Ts) (hs : AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs') :
@@ -771,11 +773,11 @@ theorem anys_witV0 {K : CMap} {C : Codes} {CT : DCodes} {vs vs' : List Value} {T
     | cons h1 h2 => rw [any_prim (vk_any.mpr h1) (witV0_prim hv), ih h2]
 
 /-- A witness of `WitV` is lowered only to itself. -/
-theorem any_witV {K : CMap} {C : Codes} {v v' : Value} {T : Ty} (hw : WitV v T)
-    (h : VR K C v v') : v' = v := by
+theorem any_witV {K : CMap} {C : Codes} {CT : DCodes} {v v' : Value} {T : Ty} (hw : WitV v T)
+    (h : VK K C .any v v' CT) : v' = v := by
   unfold WitV at hw
   split at hw
-  · cases h with
+  · cases vk_any.mp h with
     | prim hp => rfl
     | tuple hs => rw [anys_witV0 hw hs]
     | @kind k _ _ hk h => cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk <;> first
@@ -810,7 +812,7 @@ theorem wits0_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q
     · next k ks' h1' h2' =>
       simp only [Option.some.injEq] at hk
       subst hk
-      obtain ⟨a1, a2, a3⟩ := wit0_spec (T := T) (Cd := Cd) (K := K) (C := C) hO h1'
+      obtain ⟨a1, a2, a3, -⟩ := wit0_spec (T := T) (Cd := Cd) (K := K) (C := C) hO h1'
         (has_type_base hO hTW _ h1)
       obtain ⟨b1, b2, b3⟩ := wits0_spec (T := T) (Cd := Cd) (K := K) (C := C) hO hTW h2' h2
       exact ⟨.cons a1 b1, .tupleCons a2 b2, a3, b3⟩
@@ -948,15 +950,16 @@ theorem witV_noClo {v : Value} {T : Ty} (hw : WitV v T) : contains_function v = 
 
 theorem witL_of_witV {K : CMap} {C : Codes} {env' : Env} {p : Id × Value} {T : Ty}
     (h : lookup_var (env_vars env') p.1 = .Ok p.2) (hp : WitV p.2 T) :
-    WitL K C env' p cg ω CT dk :=
-  ⟨p.2, h, witV_vr hp, .inr ⟨fun _ _ _ _ => .noClo (witV_noClo hp),
-    fun _ _ _ _ _ => .noClo (witV_noClo hp)⟩⟩
+    WitL K C env' p [] ω CT :=
+  ⟨p.2, h, vk_any_of_vr (witV_vr hp), .inr ⟨fun _ _ _ hk => by simp at hk,
+    fun _ _ _ hd => by simp at hd⟩⟩
 
 /-- A value of a type of `moreKind` is an integer, a Boolean or a tuple of these. -/
 theorem moreKind_witV {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {E : Env}
     {T : Ty} {k : LK} {v : Value} (hk : moreKind (baseTy T) = some k)
     (ht : O.has_type Q E v T = true) : WitV v (witTy (baseTy T)) := by
-  have hA := (witT_spec (T := fun _ => none) (Cd := fun _ _ => True) (K := fun _ => none)
+  have hA := (witT_spec (T := fun _ => none) (Cd := fun _ _ => True)
+    (K := ⟨fun _ => none, fun _ => none⟩)
     (C := fun _ => none) (CT := DCodes.all) hO hTW (moreKind_of hk) (has_type_base hO hTW _ ht)
     (ty0 := False) False.elim).1
   rcases hA with hA | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩
@@ -2167,10 +2170,10 @@ theorem sigWit_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' 
     (hvt : O.has_type Ps E v (.SigmaType [.Param a A] U) = true)
     (hkv : lookup_var (env_vars env') k = .Ok v) (hτ : sigGuardOk S Γ k ka kb a A U τ = true) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' τ = .Ok (.BoolV true) := by
-  obtain ⟨-, hH, hV⟩ := witT_spec (T := S.kinds) (Cd := Cd) (K := S.ctors) (C := C) (CT := CT)
+  obtain ⟨-, hH, hV⟩ := witT_spec (T := S.kinds) (Cd := Cd) (K := S.cmap) (C := C) (CT := CT)
     hO hTW hkT hvt (ty0 := False) False.elim
-  have hV := hV (witV_vr (moreKind_witV (T := .SigmaType [.Param a A] U) hO hTW
-    (by simpa [baseTy, moreKind] using hkT) hvt))
+  have hV := hV (vk_any_of_vr (witV_vr (moreKind_witV (T := .SigmaType [.Param a A] U) hO hTW
+    (by simpa [baseTy, moreKind] using hkT) hvt)))
   have hvt' := hvt
   (rw [(hTW.so hO).has_type] at hvt' <;> try twf)
   cases v with
@@ -2449,7 +2452,7 @@ theorem gfPred_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
           rw [eval, hws])
         obtain ⟨hh, t', rt, N, hm⟩ := hL _ _ _ _ _ hlow htup
         obtain ⟨ws', rfl, hvrs⟩ := vk_tuple_inv rt
-        have hws' : ws' = ws := vks_primLike_eq hks hh hvrs
+        have hws' : ws' = ws := vks_primLike_eq hks hvrs
         subst hws'
         obtain ⟨hkr, gg, hgg, hggv⟩ := hGFs.1 f _ ks kr hgf f0 tps _ ws' w0 hh hf0
         have hpv := has_primLike hkp hkr
@@ -2483,12 +2486,13 @@ theorem gfPred_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
             cases w with
             | ClosureV ps b e0 => exact ⟨_, _, _, rfl⟩
             | _ => simp [apply] at hf0
-          obtain ⟨j, _, rfl, hc, hb⟩ := vk_code_clo hr
+          obtain ⟨_, _, _, j, _, hce, rfl, hc, hb⟩ := vk_code_clo hr
+          rw [← hce] at hb
           obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
           obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ :=
             hGFs.2 g ks kr hg _ hcd j _ hc hb ws vs' hh hvrs f0 w0 hf0
           have hpv := has_primLike hkp hkr
-          obtain rfl := vk_primLike_eq hkp hpv rr
+          obtain rfl := vk_primLike_eq hkp rr
           obtain rfl := holds_true (fun a b h => by subst h; simp [IsPrim] at hpv) hw0
           refine ⟨max 1 (max N1 N2), fun f hf => ?_⟩
           have es := eval_tuple_inv (h2 f (by omega))
@@ -2673,9 +2677,9 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 fl.toNat
                 ((lowers_sound _ 1000).1 _ _ _ _ hc) B env0 env' hE0 fl (Int.self_le_toNat fl) _
                 hev
-            refine ⟨fun a b h => by (subst h; rcases Inox.Lowered.has_prop_any hh with h | ⟨g, h⟩ | ⟨g, n, h⟩ <;> cases h), fun β hβ => ?_⟩
+            refine ⟨fun a b h => (by subst h; simpa [IsPrim] using has_primLike rfl hh), fun β hβ => ?_⟩
             subst hβ
-            rw [vr_bool rv] at hm
+            rw [vk_primLike_eq rfl rv] at hm
             exact ⟨max fl B', fun f hf => hm f hf⟩
           obtain ⟨B', hg⟩ := sigWit_sound hO hTW hRH hL hE (by ety) hkT hvt hkv hτ
           rw [hx] at hb hw
