@@ -821,20 +821,36 @@ def coversAt (R : Read) (cmp : Bool) (top : Ty) : Coverage :=
   let S : CSig :=
     { ctors := ctors, pctors := pctors, funs := [], unint := [], flat := [], sorts := []
       elems := E.elems.map (·, true, false), paramKind := paramKind
-      merge := R.merge }
+      merge := R.merge, invs := R.invs }
   -- the elements without bags, and those that quantifiers may range over
   let nb := (nbSorts S).contains
   let flatElem (T : Ty) (k : Kind) : Bool := match T with
     | .TypeParameter _ => true
     | _ => nbKind (fun i => match elems[i]? with | some (.TypeParameter _) => true | _ => false) nb k
+  -- the functions among `fs` that predicates may call: those without type parameters whose bodies are
+  -- the same on both sides and call only such functions, removing the others until none is removed
+  let rec keepCalls : Nat → List (Id × List Id × Expr) → List (Id × List Id × Expr)
+    | 0, cs => cs
+    | n + 1, cs =>
+      let kept := cs.filter fun (_, ps, body) =>
+        Inox.CallPred.callCheck (fun f => cs.lookup f) ps body body
+      if kept.length == cs.length then cs else keepCalls n kept
+  let callsOf (fs : List ReadFun) := keepCalls (fs.length + 1) (fs.filterMap fun f =>
+    if f.tparams.isEmpty && Inox.CallPred.callCheck (fun _ => some ([], f.body)) f.params f.body f.body'
+    then some (f.name, f.params, f.body) else none)
+  -- the sorts without an invariant, or with one that predicates may call
+  let withInvs (calls : List (Id × List Id × Expr)) (ss : List (Id × List Id × List (Id × List Param))) :=
+    ss.filter fun (s, _, _) => match R.invs.lookup s with
+      | some g => calls.any (·.1 == g)
+      | none => true
   -- the sorts that are checked, removing the others until none is removed
-  let rec okSorts : Nat → List (Id × List Id × List (Id × List Param)) →
+  let rec okSorts (S : CSig) : Nat → List (Id × List Id × List (Id × List Param)) →
       List (Id × List Id × List (Id × List Param))
     | 0, ss => ss
     | n + 1, ss =>
       let kept := ss.filter (sortOk { S with sorts := ss })
-      if kept.length == ss.length then ss else okSorts n kept
-  let S := { S with sorts := okSorts (R.sorts.length + 1) R.sorts }
+      if kept.length == ss.length then ss else okSorts S n kept
+  let S := { S with sorts := okSorts S (R.sorts.length + 1) (withInvs (callsOf (insts.map (·.fn))) R.sorts) }
   -- the sorts whose fields may hold bags that quantifiers may range over, those of the elements and
   -- of their fields, removing the others until none is removed
   let sorts := R.sorts.filter fun (s, _, _) => !R.invs.any (·.1 == s)
@@ -944,19 +960,9 @@ def coversAt (R : Read) (cmp : Bool) (top : Ty) : Coverage :=
     ((entries.filter (·.atElems)).map fun e => (e.fn.name, e.is))
     (if cmp then entries.map fun e => (e.fn.name, e.tps) else [])
   let S := sigOf es flat total
-  -- the functions that predicates may call: those without type parameters whose bodies are the
-  -- same on both sides and call only such functions, removing the others until none is removed
-  let rec keepCalls : Nat → List (Id × List Id × Expr) → List (Id × List Id × Expr)
-    | 0, cs => cs
-    | n + 1, cs =>
-      let kept := cs.filter fun (_, ps, body) =>
-        Inox.CallPred.callCheck (fun f => cs.lookup f) ps body body
-      if kept.length == cs.length then cs else keepCalls n kept
-  let calls := keepCalls (es.length + 1) (es.filterMap fun e =>
-    if e.fn.tparams.isEmpty &&
-        Inox.CallPred.callCheck (fun _ => some ([], e.fn.body)) e.fn.params e.fn.body e.fn.body'
-    then some (e.fn.name, e.fn.params, e.fn.body) else none)
-  let S := { S with calls := calls, invs := R.invs.filter fun (_, g) => calls.any (·.1 == g) }
+  let calls := callsOf (es.map (·.fn))
+  let S := { S with calls := calls }
+  let S := { S with sorts := okSorts S (S.sorts.length + 1) (withInvs calls S.sorts) }
   let (low, lowAt) := lowOf (lows.filter fun e => es.any fun e' =>
     e'.fn.name == e.fn.name && e'.is == e.is && tysEq e'.tps e.tps)
   let checked := S.preds.filter (predOk N (S.low low lowAt) E)

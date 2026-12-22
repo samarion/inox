@@ -248,8 +248,8 @@ theorem prim_value_eq (hO : O.Sound) {c : Inox.Prim.PrimC} {a b : Value} (ha : c
 open Classical in
 /-- `rel_keyEq`, for values of a size below `n`. -/
 theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
-    (hKo : KeyEq O Ps Ko (veq O Ps)) (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Ps)
-    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs Ps) {A : Id → Bool} (hA : S.fo A) :
+    (hKo : KeyEq O Ps Ko (veq O Ps)) (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A) :
     ∀ (n : Nat) (k : Kind), foKind A k = true →
       KeyEq O Ps (fun v => (∃ v', Rel O P N R E T0 Ko S k v v') ∧ sizeOf v < n) (veq O Ps) := by
   -- values of constructors, whose fields are of a kind given by the constructor
@@ -516,8 +516,8 @@ theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
 /-- The equality of the program of the input is an equivalence on the values of a kind without
 functions that relate, given that of the elements and of the values of type parameters. -/
 theorem rel_keyEq (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
-    (hKo : KeyEq O Ps Ko (veq O Ps)) (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Ps)
-    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs Ps) {A : Id → Bool} (hA : S.fo A)
+    (hKo : KeyEq O Ps Ko (veq O Ps)) (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A)
     {k : Kind} (hk : foKind A k = true) :
     KeyEq O Ps (Dom (Rel O P N R E T0 Ko S k)) (veq O Ps) := by
   have h := fun n => rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR hKo cS pS hA n k hk
