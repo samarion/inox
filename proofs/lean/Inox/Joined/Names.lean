@@ -486,9 +486,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let μ0 := μ0 ++ ((R.final.flatMap (qParams 1000)).filterMap fun (x, T) =>
     qSortPair (fun s => μ0.any fun p => sortIs s p.1) qs x T)
   -- and the instances of the sorts with type parameters of the constructions of the
-  -- constraints, at integers and Booleans, of the sorts that nothing above gives an instance of
+  -- constraints, of the sorts that nothing above gives an instance of
   let μ0 := μ0 ++ ((R.query ++ R.final).flatMap (ctorInsts 1000)).filterMap fun (c, tps) =>
-    if tps.isEmpty || !tps.all intOrBool then none else
+    if tps.isEmpty then none else
     match lookup_ctor R.ctors c, κ1.lookup c with
     | .Ok (.Constructor _ s _), some c' =>
       if μ0.any (fun (p : Ty × Id) => match p.1 with | .ADTType s0 _ => s0 == s | _ => false)

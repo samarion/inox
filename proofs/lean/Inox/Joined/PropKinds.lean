@@ -13,8 +13,7 @@ input of a type of function values of `extTy`, at which extensional equality is 
 the codes, lowered to the variable of the query that the link matches with it, at the kind of a
 dispatcher of parameters of these types (`kindTys`). The query compares the closures of such a kind by their
 integers (an equality of function values, `arrowTyB`), and the codes of the kind `.code` as
-integers. The Boolean expressions under the propositions are those whose values are Booleans
-(`boolE`).
+integers.
 -/
 
 namespace Inox.Joined
@@ -22,23 +21,6 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Lowered Inox.Bridge
 
 set_option linter.unusedSectionVars false
-
-/-- Expressions whose values are Booleans. -/
-def boolE : Expr → Bool
-  | .And _ | .Or _ | .Not _ | .BooleanLiteral _ | .Equals _ _ | .LessThan _ _ | .GreaterThan _ _
-  | .LessEquals _ _ | .GreaterEquals _ _ => true
-  | _ => false
-
-theorem boolE_bool {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} {e : Expr}
-    {v : Value} (hh : boolE e = true) (h : feval G O Q fuel env e = .Ok v) : ∃ b, v = .BoolV b := by
-  cases e <;> simp only [boolE, Bool.false_eq_true] at hh
-  case And | Or | Not | BooleanLiteral => exact boolHead_bool (by rfl) h
-  all_goals
-    simp only [fevalA] at h
-    split at h <;> try cases h
-    split at h <;> try cases h
-    split at h <;> cases h
-    exact ⟨_, rfl⟩
 
 /-- The type of the function values of the kind `k`: that of its dispatcher. -/
 def kindTy (R : InputRead) (L : Link) : LK → Ty

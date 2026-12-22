@@ -172,9 +172,6 @@ theorem shTy_rec {ss : List ADTSort} {S : List Id} {bd : Id → Bool} {motive : 
     all_goals first
       | exact prim _ (by simpa only [shTy] using h)
 
-theorem keyTy_prim {T : Ty} (h : keyTy T = true) : shPrim T = true := by
-  cases T <;> simp_all [keyTy, shPrim]
-
 section Sh
 variable {ss : List ADTSort} {S : List Id} {bd : Id → Bool}
 

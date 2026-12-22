@@ -12,7 +12,7 @@ import Inox.Lowered.SplitSound
 import Inox.Joined.InvLow
 import Inox.Joined.Held
 import Inox.Joined.Mk
-import Inox.Joined.LamCodes
+import Inox.Joined.LamRen
 import Inox.Joined.PathTy
 import Inox.Joined.InBs
 import Inox.Joined.ScopedTyping
@@ -6396,16 +6396,6 @@ theorem ibVarTy_ints : ∀ {as : List (Id × Id)} {x : Id} {T : Ty},
     · obtain ⟨hT, p, hp, hpx⟩ := ibVarTy_ints h
       exact ⟨hT, p, .tail _ hp, hpx⟩
 
-theorem occurs_params_ib {z : Id} : ∀ {ps : List Param}, (param_types ps).all intOrBool = true →
-    occurs_free_params z ps = false
-  | [], _ => by simp [occurs_free_params]
-  | .Param y T :: ps, h => by
-    simp only [param_types, List.all_cons, Bool.and_eq_true] at h
-    have ih := occurs_params_ib (z := z) (ps := ps) (by simpa [param_types] using h.2)
-    have hT : occurs_free_type z T = false := by
-      cases T <;> simp_all [intOrBool, occurs_free_type]
-    simp [occurs_free_params, hT, ih]
-
 /-- The graph answers the constant of a lambda of the link with the closure that applies the code
 of the lambda's closure through its function `h`, in the environment of the values of the
 variables that it captures, which the call takes as arguments. -/
@@ -9473,25 +9463,12 @@ theorem awit_vh {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {R : Inp
     subst hl
     exact ⟨.tuple (witV0s_vrs hw'), tup_hasV hT hf hw', .inr (.inl ⟨rfl, hw', rfl⟩)⟩
 
-theorem instTargs_nfn' (L : Link) (R : InputRead) (s : Id) :
-    ∀ U ∈ L.instTargs R s, isArrow U = false := by
-  intro U hU
-  unfold Link.instTargs at hU
-  split at hU
-  · split at hU
-    · simp at hU
-    · exact instTargs_nfn L s U hU
-  · simp at hU
-
 theorem instArrow_eq {L : Link} {R : InputRead} {s s' : Id} {tparams : List Id}
     {inv eq : Option Id} (hs : lookup_sort R.sorts s = .Ok (.Sort s' tparams inv eq)) (T : Ty) :
     L.instArrow R s T = arrowAt (tparams.zip (L.instTargs R s)) T := by
   unfold Link.instArrow Link.instTargs
   simp only [hs]
   cases tparams <;> simp
-
-theorem zip_snd_mem {tparams : List Id} {Us : List Ty} {p : Id × Ty} (h : p ∈ tparams.zip Us) :
-    p.2 ∈ Us := (List.of_mem_zip h).2
 
 /-- The fields of a value of a sort of `fnSort` are of the kinds of its fields: those of
 `dataSorts` as `has_data_of_ofTy` gives them, and the function values as their codes, where
@@ -11208,17 +11185,6 @@ theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
       trivial ⟨w, hwT, hz⟩ hA).imp_right fun ⟨v, v', he, _, hT, hr⟩ => ?_
     exact hL.typed Tin T v v' w hf hT hr (he.symm.trans hz) hwT
   · cases hA
-
-/-- The signatures of a script that `sourceCheck` accepts are those of the program of the query that
-a link gives, in a graph of its free symbols. -/
-theorem progTy_of_source {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
-    (hsrc : sourceCheck r = true) (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
-    (hU : FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r)) :
-    ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) := by
-  have hFo := foData_of_source hsrc
-  simp only [sourceCheck, Bool.and_eq_true] at hsrc
-  exact progTy_of_checkR (O := O) (L.refinements R) (dataOk_of_check hsrc.1.1.1.1) hFo
-    hsrc.1.1.1.2 hsrc.1.1.2 hG hU (freeSigs_prop r)
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of

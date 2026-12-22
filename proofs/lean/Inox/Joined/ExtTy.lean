@@ -74,11 +74,6 @@ theorem relL_fo {j : Nat} : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ 
     rw [trk_def] at h
     exact .cons (trg_fo h (hT T (.head _))) (relL_fo (fun U hU => hT U (.tail _ hU)) t)
 
-/-- Values of a first-order type are related where their normal forms up to order are the same. -/
-theorem tr_fo_iff {T : Ty} (hT : Fo P T) {a b : Value} (ha : valTy (pCs P) (pSs P) T a = true)
-    (hb : valTy (pCs P) (pSs P) T b = true) : TR O P T a b ↔ canonP a = canonP b :=
-  ⟨fun h => tr_fo h hT, .perm hT ha hb⟩
-
 theorem trl_refl_r : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, Fo P T) → TRL O P Ts xs ys →
     TRL O P Ts ys ys
   | _, _, _, _, .nil => .nil
