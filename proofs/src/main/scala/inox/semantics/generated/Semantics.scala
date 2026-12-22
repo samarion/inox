@@ -3356,13 +3356,63 @@ object Semantics {
     /** `congruent` in the semantics, which quantifies over values: an oracle gives it. */
     def congruent(v_P: Program, f: Value): Boolean
 
-    def equal_results(v_P: Program, x: Value, y: Value): Boolean =
-      ((x) match {
-        case PropV(_, _) => ((y) match {
-            case PropV(_, _) => ((value_holds(v_P, x) == value_holds(v_P, y)) && (value_fails(v_P, x) == value_fails(v_P, y)))
+    /** `same-value` in the semantics, which quantifies over values: an oracle gives it. */
+    def same_value(v_P: Program, a: Value, b: Value): Boolean
+
+    def all_same_values(v_P: Program, xs: List[Value], ys: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => ((ys) match {
+            case Nil() => true
             case _ => false
           })
-        case _ => ext_equal(v_P, x, y)
+        case Cons(x, rest) => ((ys) match {
+            case Nil() => false
+            case Cons(y, more) => (same_value(v_P, x, y) && all_same_values(v_P, rest, more))
+          })
+      })
+
+    def same_member(v_P: Program, xs: List[Value], v: Value): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(x, rest) => (same_value(v_P, v, x) || same_member(v_P, rest, v))
+      })
+
+    def same_subset(v_P: Program, xs: List[Value], ys: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => (same_member(v_P, ys, x) && same_subset(v_P, rest, ys))
+      })
+
+    def same_counts(v_P: Program, xs: List[BagEntry], ys: List[BagEntry]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(BagEntry(x, n), rest) => ((same_count(v_P, ys, x) == n) && same_counts(v_P, rest, ys))
+      })
+
+    def same_count(v_P: Program, ys: List[BagEntry], v: Value): BigInt =
+      ((ys) match {
+        case Nil() => BigInt(0)
+        case Cons(BagEntry(y, n), rest) => (if (same_value(v_P, v, y)) {
+            (n + same_count(v_P, rest, v))
+          } else {
+            same_count(v_P, rest, v)
+          })
+      })
+
+    def same_entries_of(v_P: Program, xs: List[MapEntry], ys: List[MapEntry], e: Value): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(MapEntry(k, v), rest) => (same_entry(v_P, ys, e, k, v) && same_entries_of(v_P, rest, ys, e))
+      })
+
+    def same_entry(v_P: Program, ys: List[MapEntry], e: Value, k: Value, v: Value): Boolean =
+      ((ys) match {
+        case Nil() => same_value(v_P, v, e)
+        case Cons(MapEntry(k2, v2), rest) => (if (same_value(v_P, k, k2)) {
+            same_value(v_P, v, v2)
+          } else {
+            same_entry(v_P, rest, e, k, v)
+          })
       })
 
     def sigma_has_type(v_P: Program, env: Env, vs: List[Value], ps: List[Param], to: Type): Boolean =

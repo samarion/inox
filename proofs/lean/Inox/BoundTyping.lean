@@ -693,7 +693,7 @@ theorem rel_comm_bound {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     refine .inl ⟨id, hid, fun qa => ?_⟩
     simp only [substQ, tsubsts, Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t]
   | holds | pi_has_type | pi_terminates | sigma_has_type | params_have_types | prop_holds
-  | prop_fails | fails | ext_equal | congruent | assumption_holds | assumption_fails =>
+  | prop_fails | fails | ext_equal | congruent | same_value | assumption_holds | assumption_fails =>
     simp [CQ, substQ] at hc
 
 /-- A typing at a type whose type parameters stand for a closed type is the typing at that type,
@@ -1088,7 +1088,7 @@ theorem rel_comm_bound_rev {O : Oracle} (hO : O.Sound) : ∀ q q', BRel q q' →
     refine .inl fun qa => ⟨id, hid, ?_⟩
     simp only [substQ, tsubsts, Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t]
   | holds | pi_has_type | pi_terminates | sigma_has_type | params_have_types | prop_holds
-  | prop_fails | fails | ext_equal | congruent | assumption_holds | assumption_fails =>
+  | prop_fails | fails | ext_equal | congruent | same_value | assumption_holds | assumption_fails =>
     simp [CQ, substQ] at hc
 
 /-- A typing at the closed type that a type stands for, under bindings whose type parameters

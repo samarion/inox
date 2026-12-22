@@ -76,23 +76,23 @@ are the same. -/
 theorem eq_of_all_ext_ib {O : Oracle} (hO : O.Sound) {P : Program} {qa : Question → Bool}
     (hqa : ∀ r γ, O.Det r γ → qa r = γ) :
     ∀ (vs ws : List Value), (∀ v ∈ vs, (∃ i, v = .IntV i) ∨ (∃ c, v = .BoolV c)) →
-      all_ext_equal_with O qa P vs ws = true → vs = ws
+      all_same_values_with O qa P vs ws = true → vs = ws
   | [], [], _, _ => rfl
-  | [], _ :: _, _, h => by simp [all_ext_equal_with] at h
-  | _ :: _, [], _, h => by simp [all_ext_equal_with] at h
+  | [], _ :: _, _, h => by simp [all_same_values_with] at h
+  | _ :: _, [], _, h => by simp [all_same_values_with] at h
   | x :: xs, y :: ys, hv, h => by
-    simp only [all_ext_equal_with, Bool.and_eq_true] at h
+    simp only [all_same_values_with, Bool.and_eq_true] at h
     have hx := hv x List.mem_cons_self
     have e : x = y := by
       have h1 := h.1
       rcases hx with ⟨i, rfl⟩ | ⟨c, rfl⟩
-      · have hd : O.Det (.ext_equal P (.IntV i) y)
+      · have hd : O.Det (.same_value P (.IntV i) y)
             (decide (∃ n, O.value_eq P n (.IntV i) y = .Ok true)) := Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith]
         rw [hqa _ _ hd, decide_eq_true_eq] at h1
         obtain ⟨n, hn⟩ := h1
         rw [hO.value_eq] at hn
         cases y <;> simp_all
-      · have hd : O.Det (.ext_equal P (.BoolV c) y)
+      · have hd : O.Det (.same_value P (.BoolV c) y)
             (decide (∃ n, O.value_eq P n (.BoolV c) y = .Ok true)) := Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith]
         rw [hqa _ _ hd, decide_eq_true_eq] at h1
         obtain ⟨n, hn⟩ := h1
@@ -116,7 +116,7 @@ theorem congruent_ib {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
   intro vs ws
   simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_true_eq]
   by_cases hv : qa (.have_types P (.Env [] []) vs Ts) = true
-  · by_cases hl : all_ext_equal_with O qa P vs ws = true
+  · by_cases hl : all_same_values_with O qa P vs ws = true
     · obtain ⟨β, hβ⟩ := det_have_types_ib_any (O := O) (P := P) (env := .Env [] []) vs hTs
       have hb : β = true := by rw [← hqa' _ _ hβ]; exact hv
       subst hb
@@ -128,10 +128,9 @@ theorem congruent_ib {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
       · obtain ⟨n, x, hx⟩ := hex
         right
         refine ⟨n, x, x, ?_⟩
-        have hq : equal_results_with O qa P x x = true := by
+        have hq : qa (.same_value P x x) = true := by
           rcases hres qa hqa vs n x hx hvO with ⟨i, rfl⟩ | ⟨c, rfl⟩ <;>
-          · simp only [equal_results_with]
-            exact hqa' _ _ (Oracle.Det.leaf fun _ _ => by
+          · exact hqa' _ _ (Oracle.Det.leaf fun _ _ => by
               simp only [Oracle.rhsWith, decide_eq_true_eq]; exact ⟨0, by rw [hO.value_eq]; simp⟩)
         simp [hx, hq]
       · left

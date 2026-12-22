@@ -196,6 +196,56 @@ theorem ext_member_with_answer_eq : ext_member_with O O.answer = ext_member O :=
 theorem ext_subset_with_answer_eq : ext_subset_with O O.answer = ext_subset O := by
   funext; simp
 
+@[simp] theorem all_same_values_with_answer (P : Program) (xs ys : List Value) :
+    all_same_values_with O O.answer P xs ys = all_same_values O P xs ys := by
+  induction xs generalizing ys with
+  | nil => rfl
+  | cons x rest ih => cases ys <;> simp only [all_same_values_with, all_same_values, ih]; rfl
+
+@[simp] theorem same_member_with_answer (P : Program) (xs : List Value) (v : Value) :
+    same_member_with O O.answer P xs v = same_member O P xs v := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih => simp only [same_member_with, same_member, ih]; rfl
+
+@[simp] theorem same_subset_with_answer (P : Program) (xs ys : List Value) :
+    same_subset_with O O.answer P xs ys = same_subset O P xs ys := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih => simp only [same_subset_with, same_subset, ih, same_member_with_answer]
+
+@[simp] theorem same_count_with_answer (P : Program) (ys : List BagEntry) (v : Value) :
+    same_count_with O O.answer P ys v = same_count O P ys v := by
+  induction ys with
+  | nil => rfl
+  | cons y rest ih => obtain ⟨y, n⟩ := y; simp only [same_count_with, same_count, ih]; rfl
+
+@[simp] theorem same_counts_with_answer (P : Program) (xs ys : List BagEntry) :
+    same_counts_with O O.answer P xs ys = same_counts O P xs ys := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    obtain ⟨x, n⟩ := x; simp only [same_counts_with, same_counts, ih, same_count_with_answer]
+
+@[simp] theorem same_entry_with_answer (P : Program) (ys : List MapEntry) (e k v : Value) :
+    same_entry_with O O.answer P ys e k v = same_entry O P ys e k v := by
+  induction ys with
+  | nil => rfl
+  | cons y rest ih => obtain ⟨k2, v2⟩ := y; simp only [same_entry_with, same_entry, ih]; rfl
+
+@[simp] theorem same_entries_of_with_answer (P : Program) (xs ys : List MapEntry) (e : Value) :
+    same_entries_of_with O O.answer P xs ys e = same_entries_of O P xs ys e := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    obtain ⟨k, v⟩ := x; simp only [same_entries_of_with, same_entries_of, ih, same_entry_with_answer]
+
+theorem same_with_answer_eqs :
+    all_same_values_with O O.answer = all_same_values O ∧
+      same_subset_with O O.answer = same_subset O ∧ same_counts_with O O.answer = same_counts O ∧
+      same_entries_of_with O O.answer = same_entries_of O :=
+  ⟨by funext; simp, by funext; simp, by funext; simp, by funext; simp⟩
+
 theorem with_answer_eqs :
     value_holds_with O O.answer = value_holds O ∧ all_hold_with O O.answer = all_hold O ∧
       some_holds_with O O.answer = some_holds O ∧ all_ext_equal_with O O.answer = all_ext_equal O :=
@@ -218,6 +268,10 @@ macro "answer_rhs" h:ident : tactic => `(tactic| (
   try rw [with_answer_eqs'.2.2] at $h:ident
   try rw [ext_member_with_answer_eq] at $h:ident
   try rw [ext_subset_with_answer_eq] at $h:ident
+  try rw [same_with_answer_eqs.1] at $h:ident
+  try rw [same_with_answer_eqs.2.1] at $h:ident
+  try rw [same_with_answer_eqs.2.2.1] at $h:ident
+  try rw [same_with_answer_eqs.2.2.2] at $h:ident
   try rw [eval_with_answer_eq] at $h:ident
   try rw [call_with_answer_eq] at $h:ident
   try rw [apply_with_answer_eq] at $h:ident))
@@ -309,6 +363,8 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     (try rw [with_answer_eqs'.1]); (try rw [with_answer_eqs'.2.1]);
     (try rw [with_answer_eqs'.2.2]); (try rw [ext_member_with_answer_eq]);
     (try rw [ext_subset_with_answer_eq]); (try rw [eval_with_answer_eq]);
+    (try rw [same_with_answer_eqs.1]); (try rw [same_with_answer_eqs.2.1]);
+    (try rw [same_with_answer_eqs.2.2.1]); (try rw [same_with_answer_eqs.2.2.2]);
     (try rw [call_with_answer_eq]); (try rw [apply_with_answer_eq])
   all_goals first
     | exact hO.holds _ _ _ hq
@@ -330,6 +386,7 @@ theorem Oracle.Sound.answer (hO : O.Sound) {q : Question} (hq : O.WF q) :
     | exact hO.fails _ _ _ hq
     | exact hO.ext_equal _ _ _ hq
     | exact hO.congruent _ _ hq
+    | exact hO.same_value _ _ _ hq
 
 /-- An oracle that is sound on the functions that aren't questions, and answers each
 well-founded question as its definition does, is sound. -/
@@ -370,7 +427,8 @@ theorem Oracle.Sound.of_answer (hO : O.SoundRest)
     assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    congruent := fun x0 x1 hq => by have e := h _ hq; answer_rhs e; exact e }
+    congruent := fun x0 x1 hq => by have e := h _ hq; answer_rhs e; exact e,
+    same_value := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-- A sound oracle gives each well-founded question the answer that determination gives it. -/
 theorem Oracle.Sound.det (hO : O.Sound) {q : Question} {β : Bool} (h : O.Det q β) :
@@ -1027,7 +1085,8 @@ theorem Oracle.SoundOn.of_answer {W : Question → Prop} (hO : O.SoundRest)
     assumption_holds := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     assumption_fails := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
     ext_equal := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e,
-    congruent := fun x0 x1 hq => by have e := h _ hq; answer_rhs e; exact e }
+    congruent := fun x0 x1 hq => by have e := h _ hq; answer_rhs e; exact e,
+    same_value := fun x0 x1 x2 hq => by have e := h _ hq; answer_rhs e; exact e }
 
 /-! ## Oracles whose true answers are determined
 
