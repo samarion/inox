@@ -1375,8 +1375,20 @@ assumptions of the body hold, and where the refinement of its result does (`defC
 so that a branch only counts where it is taken. Both are repeated, as the arguments of a call may be
 typed by the result of another, and the checker takes the equations of the definitions at the calls
 found as clauses (`totalK`, `defClauses`,
-[`Joined/TotalRules.lean`](../Inox/Joined/TotalRules.lean)). A body with an expression that `valC`
+[`Joined/TotalRules.lean`](../Inox/Joined/TotalRules.lean)), also for the names that the steps give to
+these bodies (`viaClauses`). It starts from the calls that the intended model answers at any
+arguments: those of the typing symbols, and the codes of the uninterpreted functions (`modelCalls`).
+A body with an expression that `valC`
 has no case for, such as a division or a selection of a field, gets no such calls.
+
+A predicate that calls uninterpreted functions, itself or through definitions, has a value then, too
+(`kindU`, `kindU_ok`, [`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)), so a term is of a
+refinement by it where the predicate is true of the term. The checker takes the clauses that say so
+(`typsX`, `typsX_hold`): with them it knows the terms that are in the domain of a quantifier over such a
+refinement, and has the instances at them. `kindU` has the fragment of integers and Booleans, and
+the uninterpreted functions whose parameters are of these types without refinements. It has no case
+for assumptions, so a predicate that both assumes and calls an uninterpreted function gets no such
+clause.
 
 A typing of a function value at its type without refinements holds of the closures of the lambdas of
 the query too (`Link.clTyped`). Inox gives a closure such a type (`has_type_of_funPlain`,

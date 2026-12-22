@@ -155,6 +155,57 @@ def defClauses (r : TermSteps) (J K : List (SmtTerm × SmtTerm)) : List SmtTerm 
   K.filterMap fun (g, c) => (defBody r c).bind fun b =>
     if guardedEq0 (Inox.Rules.pathsI r).eqs J g c b then some (.imp g (.eq c b)) else none
 
+/-- The clauses `C` that conclude an equation, `g ⇒ x = y`, for the other side of an equation of `B` of
+`y`, `z = y` or `y = z`: the name that the steps give to the body of a call. -/
+def viaClauses (B C : List SmtTerm) : List SmtTerm :=
+  C.flatMap fun
+    | .imp g (.eq x y) =>
+      if __smtx_typeof x ≠ .RegLan ∧ __smtx_typeof x ≠ .None then B.filterMap fun
+        | .eq z w =>
+          if __smtx_typeof z ≠ .RegLan ∧ __smtx_typeof z ≠ .None then
+            if w = y then some (.imp g (.eq x z)) else if z = y then some (.imp g (.eq x w)) else none
+          else none
+        | _ => none
+      else []
+    | _ => []
+
+/-- The clauses of `viaClauses` hold where those that it reads do. -/
+theorem viaClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {B C : List SmtTerm}
+    (hB : ∀ c ∈ B, __smtx_model_eval M c = .Boolean true)
+    (hC : ∀ c ∈ C, __smtx_model_eval M c = .Boolean true) :
+    ∀ c ∈ viaClauses B C, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  obtain ⟨k, hk, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next g x y =>
+  split at hc
+  swap
+  · cases hc
+  next hx =>
+  obtain ⟨e, he, hc⟩ := List.mem_filterMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next z w =>
+  split at hc
+  swap
+  · cases hc
+  next hz =>
+  have hzw := eval_eq_of_def hty hw hz.1 hz.2 (hB _ he)
+  have himp := hC _ hk
+  have key : ∀ u, __smtx_model_eval M u = __smtx_model_eval M y →
+      __smtx_model_eval M (.imp g (.eq x u)) = .Boolean true := by
+    intro u hu
+    simp only [__smtx_model_eval, hu] at himp ⊢
+    exact himp
+  split at hc
+  · next h => cases hc; exact key z (h ▸ hzw)
+  · split at hc
+    · next h => cases hc; exact key w (h ▸ hzw.symm)
+    · cases hc
+
 theorem totalIter_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (Ca Cd : List SmtTerm) (J : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (K : _),
     totalIter { R with interps := is } r L Ca Cd J n K = totalIter R r L Ca Cd J n K

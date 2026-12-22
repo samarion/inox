@@ -784,12 +784,14 @@ def coveredITExt (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (t
 
 /-- The clauses that hold in the intended models of the query, whatever the facts: the typings of its
 variables and of the applications of function values that have values (`typedAppsX`), the equations of
-the calls that have values under total functions (`totalK`, `defClauses`), the converses of
+the calls that have values under total functions (`totalK`, `defClauses`), also for the names that the
+steps give to their bodies (`viaClauses`), the converses of
 those of the terms of the typing symbols (`typsX`), and what makes the values of its variables
 witnesses where the check of its witnesses accepts them (`witFlag`). -/
 def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let (J, K) := valuesOf R r L
-  typedAppsX R r L J ++ defClauses r J K ++
+  let E := defClauses r J K
+  typedAppsX R r L J ++ (E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
     typsX R r L ((symCalls r).flatMap smtArgs).eraseDups ++
     witClausesV r (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L)
@@ -1548,7 +1550,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       have hJ := hVal M hM hsat
       rcases List.mem_append.mp hc with hc | hc
       · exact typedAppsX_hold hO hRsp hTW hty hsrc hP hTysG hTr hTV hM.1 hsat hJ c hc
-      · exact defClauses_hold hO hty hS_sig hP hC hJ _ c hc
+      · have hE := defClauses_hold hO hty hS_sig hP hC hJ (valuesOf R r L).2
+        rcases List.mem_append.mp hc with hc | hc
+        · exact hE c hc
+        · exact viaClauses_hold hty hsat.1 (Inox.Rules.eval_baseCtx hsat fun _ h => h) hE c hc
     · exact witClausesV_sound hS_sig hP hty hEnv hM.1 hsat.1 hWv c hc
   -- and so do the clauses and the conditions that conclude the typings of terms
   have hBt : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
