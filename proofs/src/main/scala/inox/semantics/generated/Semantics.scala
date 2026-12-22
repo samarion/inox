@@ -3459,65 +3459,6 @@ object Semantics {
         case Cons(MapEntry(k, _), rest) => Cons(k, map_keys(rest))
       })
 
-    def eq_prim(v: Value): Boolean =
-      ((v) match {
-        case IntV(_) => true
-        case BoolV(_) => true
-        case RealV(_, _) => true
-        case BVV(_, _, _) => true
-        case StringV(_) => true
-        case GenericV(_, _) => true
-        case _ => false
-      })
-
-    def mem_value(v: Value, xs: List[Value]): Boolean =
-      ((xs) match {
-        case Nil() => false
-        case Cons(y, rest) => ((v == y) || mem_value(v, rest))
-      })
-
-    def prims_distinct(xs: List[Value]): Boolean =
-      ((xs) match {
-        case Nil() => true
-        case Cons(x, rest) => ((!(eq_prim(x)) || !(mem_value(x, rest))) && prims_distinct(rest))
-      })
-
-    /** `has-shape` in the semantics, which quantifies over values: an oracle gives it. */
-    def has_shape(v_P: Program, env: Env, v: Value, t: Type): Boolean
-
-    /** `function-has-shape` in the semantics, which quantifies over values: an oracle gives it. */
-    def function_has_shape(v_P: Program, env: Env, f: Value, from: List[Type], to: Type): Boolean
-
-    def have_shapes(v_P: Program, env: Env, vs: List[Value], ts: List[Type]): Boolean =
-      ((vs) match {
-        case Nil() => ((ts) match {
-            case Nil() => true
-            case _ => false
-          })
-        case Cons(v, rest) => ((ts) match {
-            case Nil() => false
-            case Cons(t, more) => (has_shape(v_P, env, v, t) && have_shapes(v_P, env, rest, more))
-          })
-      })
-
-    def all_have_shape(v_P: Program, env: Env, vs: List[Value], t: Type): Boolean =
-      ((vs) match {
-        case Nil() => true
-        case Cons(v, rest) => (has_shape(v_P, env, v, t) && all_have_shape(v_P, env, rest, t))
-      })
-
-    def bag_has_shape(v_P: Program, env: Env, xs: List[BagEntry], t: Type): Boolean =
-      ((xs) match {
-        case Nil() => true
-        case Cons(BagEntry(x, n), rest) => (((BigInt(0) < n) && has_shape(v_P, env, x, t)) && bag_has_shape(v_P, env, rest, t))
-      })
-
-    def map_has_shape(v_P: Program, env: Env, xs: List[MapEntry], t: Type, u: Type): Boolean =
-      ((xs) match {
-        case Nil() => true
-        case Cons(MapEntry(k, v), rest) => ((has_shape(v_P, env, k, t) && has_shape(v_P, env, v, u)) && map_has_shape(v_P, env, rest, t, u))
-      })
-
     def scalar_type(t: Type): Boolean =
       ((t) match {
         case IntegerType() => true
