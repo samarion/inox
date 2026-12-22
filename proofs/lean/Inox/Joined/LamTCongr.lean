@@ -13,25 +13,6 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-theorem tsubst_ib (σ : Id → Option Ty) {T : Ty} (h : intOrBool T = true) :
-    Inox.Local.tsubst σ T = T := by
-  cases T <;> simp_all [intOrBool, Inox.Local.tsubst]
-
-theorem tsubsts_ib (σ : Id → Option Ty) : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) →
-    Ts.map (Inox.Local.tsubst σ) = Ts
-  | [], _ => rfl
-  | T :: Ts, h => by
-    rw [List.map_cons, tsubst_ib σ (h T (.head _)), tsubsts_ib σ fun U hU => h U (.tail _ hU)]
-
-theorem esubst_ib (σ : Id → Option Ty) {T : Ty} (h : intOrBool T = true) : esubst σ T = T := by
-  cases T <;> simp_all [intOrBool, esubst, erase, Inox.Local.tsubst]
-
-theorem esubsts_ib (σ : Id → Option Ty) : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) →
-    Ts.map (esubst σ) = Ts
-  | [], _ => rfl
-  | T :: Ts, h => by
-    rw [List.map_cons, esubst_ib σ (h T (.head _)), esubsts_ib σ fun U hU => h U (.tail _ hU)]
-
 theorem erase_all_ibs : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) → erase_all Ts = Ts
   | [], _ => rfl
   | T :: Ts, h => by

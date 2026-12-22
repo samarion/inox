@@ -1516,12 +1516,11 @@ def invVarTyping (x f : Id) (tps : List Ty := []) : Expr :=
   .FunctionInvocation f tps [.Variable x]
 
 /-- The invariants of the variables of the input of datatypes, at the type arguments of their
-sorts where these are integers or Booleans, and those of the fields of the variables of datatypes without type parameters and with one
+sorts, and those of the fields of the variables of datatypes without type parameters and with one
 constructor, which hold of the values of their types. -/
 def typings (R : InputRead) : List Expr :=
   R.vars.flatMap fun p => (match R.vars.lookup p.1 with
-    | some (.ADTType s tps) => if !tps.all intOrBool then [] else
-      match lookup_sort R.sorts s with
+    | some (.ADTType s tps) => match lookup_sort R.sorts s with
       | .Ok (.Sort _ _ (some f) _) => [invVarTyping p.1 f tps]
       | _ => []
     | _ => []) ++ match R.vars.lookup p.1 with

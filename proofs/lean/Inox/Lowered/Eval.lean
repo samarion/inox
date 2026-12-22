@@ -358,6 +358,18 @@ def LamCodeOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) 
     Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, codesAt CT h C j = some B ∧
       B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j)
 
+/-- The typing symbols of `S.valKinds` hold of what the values of their kinds are lowered to. -/
+def ValTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) : Prop :=
+  ∀ t, ∀ k ∈ S.valKinds t, ∃ gt, G t = some gt ∧ ∀ v v', Has S.kinds Cd k v →
+    VK S.ctors C k v v' CT → gt [v'] = .Ok (.BoolV true)
+
+/-- What the graph gives of the values that the expressions of the query build: the codes of the
+lambdas that capture code values, and the typings of values. -/
+structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) :
+    Prop where
+  lamC : LamCodeOk CT S C Cd G
+  typ : ValTypOk CT S C Cd G
+
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
     (C : Codes) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)

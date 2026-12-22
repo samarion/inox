@@ -587,6 +587,22 @@ applied to literals and to such terms, whose values satisfy the refinements of
 their fields as a small evaluator of comparisons decides (`groundV`, `refOk`,
 `peval`), whose values are of the type of the variable
 (`groundV_has_type`), where the quantifier of Inox holds (`forall_at`).
+The check of the instances of quantifiers (`allInstCheck` in
+[`Inox/Certify/Rules.lean`](../Inox/Certify/Rules.lean)) takes the universal
+quantifiers that the evaluation of an expression of the query assumes, of any
+number of parameters, wherever they are in it: `condAlls`
+([`Inox/Reached/CondAlls.lean`](../Inox/Reached/CondAlls.lean)) collects those
+of its assumptions, and those of the operands of connectives and conditionals
+with the conditions that evaluation reaches them under. Each holds or one of
+its conditions does (`condAlls_sound`, `CondAll.Ok.guards`), so the clause of
+an instance has these conditions as literals. An instance is at terms of the
+sorts of the parameters, whose values the program gives the types of the
+parameters (`eval_allsInst`): every value of the sort where the type reaches no
+refined field (`typed_dataFree`, `typed_plainOn`), and otherwise the values that
+the typings of the query show to be the lowerings of values of a type of the
+input lowered to that type, where the clause has the conditions that they may
+not be as literals (`linkAlts`, `linkAlts_hold`): the fields of a datatype of
+Logos are refined as those of the input are (`linkTyped_link`).
 The theorem also takes refinements `Rr` of the results of the free
 functions (`ResultRef`: a predicate of the parameters and of the result,
 where a parameter is the value of a function of no parameters), which it
