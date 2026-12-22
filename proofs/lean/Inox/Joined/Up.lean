@@ -1239,7 +1239,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                         | nil => rfl
                         | cons => simp at hlen
                       | cons => rfl
-                    simp only [Link.sig, hlc0, hnm, hκ, hsrt, hIT, tysEqB_refl, Option.isSome_some,
+                    simp only [Link.sig, Link.ctorKinds, hlc0, hnm, hκ, hsrt, hIT, tysEqB_refl, Option.isSome_some,
                       beq_self_eq_true, Bool.and_self, ite_true, Link.instFields, hls4, hT]
                     rw [← fieldKinds_nfn L R (i := i) hn]
                   rw [show env_types (Env.Env (bind_types tps4 args (env_types E)) []) =
@@ -1248,7 +1248,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                     hres] at c d
                   rw [hA']
                   rw [hnm]
-                · exact vk_adt_iff.mpr ⟨_, _, _, _, _, _, rfl, (by
+                · exact vk_adt_iff.mpr ⟨_, _, _, _, _, rfl, (by
                     show L.ctorAt R c0 (erase_all Ts) = _
                     rw [ctorAt_eq hlc0, hnm]; exact hκ), hK, c⟩
                 · exact .data hK d

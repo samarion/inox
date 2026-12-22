@@ -250,9 +250,6 @@ theorem vk_allCodes {k : LK} {v w : Value} (h : VK K C k v w CT) : VK K C k v w 
     obtain ⟨B0, hj, rfl⟩ := hj
     exact ⟨B0, by rw [codesAt_all]; exact hj, hB.1⟩) h
 
-/-- The fields of the constructors are of kinds of any values. -/
-def AnyFields (K : CMap) : Prop := ∀ c s tps ks, K.kinds c tps = some (s, ks) → SubAny ks = true
-
 omit [FunTyping] in
 theorem vks_any' : ∀ {ks : List LK} {vs vs' : List Value}, SubAny ks = true → VKs K C ks vs vs' CT →
     AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs'
@@ -266,16 +263,16 @@ theorem vks_any' : ∀ {ks : List LK} {vs vs' : List Value}, SubAny ks = true �
 omit [FunTyping] in
 theorem any_adt_fields (hKs : AnyFields K) {v : Value} {c' : Id} {tps' : List Ty} {vs' : List Value}
     (hr : VK K C .any v (.ADTV c' tps' vs') CT) :
-    ∃ c tps vs, v = .ADTV c tps vs ∧ K c = some c' ∧
+    ∃ c tps vs θ, v = .ADTV c tps vs ∧ K c θ = some c' ∧
       AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' := by
   cases vk_any.mp hr with
   | prim hp => simp [IsPrim] at hp
-  | adt hc hs => exact ⟨_, _, _, rfl, hc, hs⟩
+  | adt hc hs => exact ⟨_, _, _, _, rfl, hc, hs⟩
   | @kind k _ _ hk hr =>
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases vk_data.mp hr with
       | mk hc hk hs =>
-        exact ⟨_, _, _, rfl, hc, vks_any' (hKs _ _ _ _ hk) (vks_rels.mpr hs)⟩
+        exact ⟨_, _, _, _, rfl, hc, vks_any' (hKs _ _ _ _ hk) (vks_rels.mpr hs)⟩
     all_goals cases v <;> exact hr.elim
 
 mutual
@@ -311,7 +308,7 @@ theorem vk_of_trV (hD : DataOk D) (hKs : AnyFields K) {N : List Id}
     have h' := h
     conv at h' => rhs; simp only [trV, hc, trVs_eq]
     obtain ⟨tps', vs', rfl, hm⟩ := trV_eq_ctor hD hdm hp.1 hc h'
-    obtain ⟨c0, tps0, us, rfl, hK, hs⟩ := any_adt_fields hKs hr
+    obtain ⟨c0, tps0, us, θ, rfl, hK, hs⟩ := any_adt_fields hKs hr
     refine vk_any.mpr (.adt hK (vks_of_trV hD hKs hN vs us vs' (fs.map Prod.snd) (fun T hT => ?_) hvs hs hm))
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hT
     exact hfs f hf

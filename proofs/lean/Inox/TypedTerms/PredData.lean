@@ -253,17 +253,6 @@ theorem dataH_sound (hTW : O.TypingWF (.Program fns cs ss is fe ft))
 
 /-- The lowerings of values of the kinds that `relAny` accepts at the kind of any value are those at
 these kinds. -/
-theorem relAny_sound {K : CMap} {C : Codes} {CT : DCodes} {S : List Id} {A : Id → List Ty} (hS : relOk cs K.kinds A S = true)
-    (hN : ∀ c θ i ks, K.kinds c θ = some (i, ks) →
-      θ = A i ∧ ∃ s fs, Constructor.Constructor c s fs ∈ cs) {k : LK}
-    {v : Value} (h : Has K.kinds Cd k v) : relAny S k = true → ∀ {w : Value},
-      VK K C .any v w CT → VK K C k v w CT := by
-  have prim : ∀ {k : LK} {v w : Value}, k.primLike = true → Has K.kinds Cd k v →
-      VK K C .any v w CT → VK K C k v w CT := fun hp h hw => by
-    rw [any_prim hw (has_primLike hp h)]; exact vk_primLike hp h
-  induction h with
-/-- The lowerings of values of the kinds that `relAny` accepts at the kind of any value are those at
-these kinds. -/
 theorem relAny_sound {K : CMap} {C : Codes} {CT : DCodes} {S : List Id} {A : Id → List Ty}
     (hS : relOk cs K.kinds A S = true) (hOne : OneCtor K S)
     (hN : ∀ c θ i ks, K.kinds c θ = some (i, ks) →

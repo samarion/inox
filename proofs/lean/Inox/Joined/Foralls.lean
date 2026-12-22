@@ -1921,25 +1921,8 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           · next vs hvs =>
             obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS he
             have hE' : EnvOk G O P S.cmap C S.kinds Cd B (inlineCtx Γ ps es)
-                (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT := by
-              intro p y k' hp
-              unfold inlineCtx at hp
-              split at hp
-              · next x hx =>
-                obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hx
-                obtain ⟨u, h1, h2, u', h3, h4⟩ := hE x y k' hp
-                simp only [fevalA, h1, Result.Ok.injEq] at hw2
-                subst hw2
-                exact ⟨_, by simpa [env_vars] using hw1, h2, u', h3, h4⟩
-              · next i hx =>
-                simp only [Option.some.injEq, Prod.mk.injEq] at hp
-                obtain ⟨rfl, rfl⟩ := hp
-                obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hx
-                simp only [fevalA, Result.Ok.injEq] at hw2
-                subst hw2
-                exact ⟨_, by simpa [env_vars] using hw1, .int i, _, ⟨⟨_, rfl⟩, rfl⟩,
-                  fun _ _ => by simp only [fevalA]⟩
-              · cases hp
+                (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT :=
+              envOk_inline hE hvs hbs
             have hty' : env_types (Env.Env (bind_types tparams [] (env_types env)) bs) = [] := by
               cases tparams <;> rfl
             obtain ⟨m, hm⟩ := Inox.Closures.vt_ftruth hO hbody hvt
@@ -5060,16 +5043,28 @@ def leafTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
     | _ => false
   | _ => false)
 
+/-- A value of the constructor `cI` at the type arguments `θ` that is lowered at the kind `k` is
+lowered to the constructor of this instance: `k` is the kind of the instance, or the datatype has
+one instance alone. -/
+def instKind (R : InputRead) (L : Link) (k : LK) (cI : Id) (θ : List Ty) : Bool :=
+  match k with
+  | .data i => match (L.sig R).kinds cI θ with
+    | some (j, _) => i == j
+    | none => false
+  | _ => ((L.sig R).ctors1 cI).isSome
+
 /-- The value of the condition `g` of the query where the value of the expression `es` of the
-input is a construction of the constructor `cI` at the type arguments `θ`: `g` is a literal, or tests the constructor of the
-lowering of `es`. -/
+input is a construction of the constructor `cI` at the type arguments `θ`: `g` is a literal, or
+tests the constructor of the lowering of `es`. -/
 def testAt (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
     (es : Expr) (cI : Id) (θ : List Ty) : Expr → Option Bool
   | .BooleanLiteral b => some b
   | .IsConstructor y' c' =>
     match Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es, (L.sig R).ctors cI θ with
     | some (e, k), some c'' =>
-      if Inox.Lowered.exprEq 1000 e y' && Sub k .any then some (c'' == c') else none
+      if Inox.Lowered.exprEq 1000 e y' && Sub k .any && instKind R L k cI θ then
+        some (c'' == c')
+      else none
     | _, _ => none
   | _ => none
 

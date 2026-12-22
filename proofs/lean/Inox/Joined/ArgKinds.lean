@@ -79,7 +79,7 @@ def lamArgsB (D : List Data) (K : Id → List Ty → Option Id) (T : Id → List
   dataBackB D K T cs A && backsB A ks Ts
 
 section
-variable [FunTyping] {D : List Data} {K : CMap} {cs : List Id} {A : List (Id × Id)}
+variable [FunTyping] {D : List Data} {K : CMap} {cs : List (Id × List Ty)} {A : List (Id × Id)}
   {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes}
 
 mutual

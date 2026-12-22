@@ -57,8 +57,8 @@ theorem ckSort_ctor {P : Program} {G : Id → Bool} {Fn : LK → Ty → Bool} {D
   · next i' ks Fs' hk hF' =>
     cases hF'
     simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨rfl, h⟩ := h
-    exact ⟨_, hk, h⟩
+    obtain ⟨rfl, h'⟩ := h
+    exact ⟨_, hk, h'⟩
   · cases h
 
 /-! ## Values of first-order types -/
@@ -240,8 +240,8 @@ theorem ck_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
     · next i s tps =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with hk | hk
-      · obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tx
-        obtain ⟨d, ys, Fs', rfl, hF', ty⟩ := tcv_adt ty
+      · obtain ⟨c, xs, Fs, rfl, hF, tx'⟩ := tcv_adt tx
+        obtain ⟨d, ys, Fs', rfl, hF', ty'⟩ := tcv_adt ty
         obtain ⟨c', _, _, ks, as, rfl, hc1, hk1, r1⟩ := vk_adt_iff.mp h1
         obtain ⟨d', _, _, ks', bs, rfl, hd1, hk2, r2⟩ := vk_adt_iff.mp h2
         simp only [canonD, Value.ADTV.injEq] at hc
@@ -255,7 +255,7 @@ theorem ck_csame (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = som
         rw [hk1] at hk2 hk3; cases hk2; cases hk3
         simp only [Value.ADTV.sizeOf_spec] at hs
         exact csame_adt hF (by simp only [ckSort, Bool.and_eq_true, Bool.not_eq_true'] at hsc; exact hsc.1)
-          (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hks tx ty r1 r2 hc)
+          (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hks tx' ty' r1 r2 hc)
       · exact fo_csame hK hG (k := .data i) (by simpa only [foK] using hk.1) hk.2 tx ty h1 h2 hc
     · next A e T =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk

@@ -180,7 +180,7 @@ theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : Li
   · next s args =>
     split at hm
     · next s1 tps1 f eq1 hls =>
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hls', _, _, hi⟩ :=
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hls', _, _, hi⟩ :=
         typed_unfold hO hTW hv.2.2.1
       rw [hls] at hls'
       cases hls'

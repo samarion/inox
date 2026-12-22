@@ -154,7 +154,7 @@ theorem sig_kinds {L : Link} {R : InputRead} {c i : Id} {fs : List Param}
     (L.sig R).kinds c (L.instTargs R i) =
       some (i, (instFieldsA R.sorts (L.ins R) i fs).map (fieldKindOf L.nm)) := by
   rw [← fieldKinds_nfn L R (i := i) hn]
-  simp [Link.sig, hc, hi, hκ, instFields_eq, tysEqB_refl]
+  simp [Link.sig, Link.ctorKinds, hc, hi, hκ, instFields_eq, tysEqB_refl]
 
 /-- What the kinds of the link say of a constructor: it is one of the sort of the instance, at its
 type arguments, with fields of the kinds of those of the instance. -/

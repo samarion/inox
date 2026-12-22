@@ -193,7 +193,7 @@ theorem unCanon_eq {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Val
 
 /-- A value of a type without collections is the one that `unCanon` gives of it. -/
 theorem unCanon_self {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
-    (hN : NoColl v) (hv : valTy cs ss (erase T) v = true) : unCanon cs ss T v = v := by
+    (hv : valTy cs ss (erase T) v = true) : unCanon cs ss T v = v := by
   unfold unCanon
   split
   · next h =>
@@ -224,7 +224,7 @@ theorem dataHas_of (hM : dataMapOk cs ss K D M = true)
   have hN := noColl_fieldTy hM hx (hDs s hs)
   have hv := valTy_fieldTy hM hx (hDs s hs)
   rcases hy with rfl | rfl
-  · rw [unCanon_self hN hv]; exact h
+  · rw [unCanon_self hv]; exact h
   · rw [unCanon_eq hN hv]
     exact vk_leftD _ _ _ _ h (canonD_idem x).symm
 
@@ -241,7 +241,7 @@ theorem dataHasV_of (hM : dataMapOk cs ss K D M = true)
   have hN := noColl_fieldTy hM hx (hDs s hs)
   have hv := valTy_fieldTy hM hx (hDs s hs)
   rcases hy with rfl | rfl
-  · rw [unCanon_self hN hv]; exact h
+  · rw [unCanon_self hv]; exact h
   · rw [unCanon_eq hN hv]; exact h
 
 /-- A function value is lowered to a code of it. -/
@@ -292,7 +292,7 @@ theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
       simp only [Bool.and_eq_true, List.isEmpty_iff] at hs
       obtain ⟨rfl, hs⟩ := hs
       exact by
-        simpa only [unCanon_self (noColl_fieldTy hM hr h) (valTy_fieldTy hM hr h)] using
+        simpa only [unCanon_self (valTy_fieldTy hM hr h)] using
           (hD s hs).2 r ⟨r, hr, .inl rfl⟩
     · exact vk_any_of_vr (lower_tyL hM hC hr h (lowerT_low _ _ _ _ _ _)).1
   | .TypeParameter a, T', r, h, hr => by

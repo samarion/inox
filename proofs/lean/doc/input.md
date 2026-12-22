@@ -1375,7 +1375,8 @@ of such typed terms (`TRef`), by recursion on their types:
 
 - **The parts of a value** (`partSteps`). The members of a set are of its element
   type, under the membership, or where the set is not empty for the element that
-  Logos chooses of it; the values of a map at the keys that the script selects;
+  Logos chooses of it, and a subset of a typed set is typed: a difference, an
+  intersection, or the first set of an inclusion that holds (`subsOf`); the values of a map at the keys that the script selects;
   the components of a tuple; those of a dependent tuple with the ones before them
   bound; and the fields of a datatype, under the tester of its constructor. Each
   part comes with the conditions under which it may not be one, so types nest at
@@ -1416,11 +1417,14 @@ Under `--assume-checked` (`R.total`), a function value has a result at any argum
 of its parameters, and an uninterpreted function is one that applies a function value. So a call
 of the query that applies a typed function value to typed arguments gives a value, though no step
 of the certificate says so (`totalApps`, `inv_totalApps`,
-[`Joined/TotalCalls.lean`](../Inox/Joined/TotalCalls.lean)). Neither does the checker need a step for
-a call of a definition: it gives a value where the applications and calls of its body do, where the
+[`Joined/TotalCalls.lean`](../Inox/Joined/TotalCalls.lean)).
+
+With or without `--assume-checked`, the checker doesn't need a step for
+a call of a definition either: it gives a value where the applications and calls of its body do, where the
 assumptions of the body hold, and where the refinement of its result does (`defConds`,
 [`Joined/BodyVal.lean`](../Inox/Joined/BodyVal.lean)). The conditions follow the paths of the body,
-so that a branch only counts where it is taken. Both are repeated, as the arguments of a call may be
+so that a branch only counts where it is taken. A predicate `assume(a != 0); true` so has its value
+at each `a` other than 0, whether a step reaches the call or not. Both are repeated, as the arguments of a call may be
 typed by the result of another, and the checker takes the equations of the definitions at the calls
 found as clauses (`totalK`, `defClauses`,
 [`Joined/TotalRules.lean`](../Inox/Joined/TotalRules.lean)), also for the names that the steps give to
@@ -1462,7 +1466,12 @@ its parts (`buildClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
-positive integers is `(typing.T 1)`.
+positive integers is `(typing.T 1)`. A set of integers, Booleans, bit-vectors or
+strings is of a type of sets where it is empty, or where the element that Logos chooses of it
+is of the type of the elements and the others are a typed set, and a set of one element and a union
+are where their parts are (`setAlts`, `setElems_typed`,
+[`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). Sets of values of datatypes, of
+sets and of reals have no such clauses.
 
 ### Quantifiers that are false
 

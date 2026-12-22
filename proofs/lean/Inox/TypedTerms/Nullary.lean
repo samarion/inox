@@ -123,7 +123,7 @@ theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {K : CMap} {C : Codes} {sI c' : Id}
     (h : nullaryOf cs ss K sI c' = true) :
-    ∃ c, K c = some c' ∧ LTyped O (.Program fns cs ss is fe ft) K C (.Env [] []) .any
+    ∃ c, K c [] = some c' ∧ LTyped O (.Program fns cs ss is fe ft) K C (.Env [] []) .any
       (.ADTType sI []) (.ADTV c [] []) (.ADTV c' [] []) := by
   unfold nullaryOf at h
   split at h

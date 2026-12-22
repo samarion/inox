@@ -76,7 +76,7 @@ instance. -/
 theorem link_kinds_mem {R : InputRead} {L : Link} {c i : Id} {θ : List Ty} {ks : List LK}
     (h : (L.sig R).kinds c θ = some (i, ks)) :
     θ = L.instTargs R i ∧ ∃ s fs, Constructor.Constructor c s fs ∈ R.ctors := by
-  simp only [Link.sig] at h
+  simp only [Link.sig, Link.ctorKinds] at h
   split at h
   · next hc =>
     split at h
@@ -94,7 +94,7 @@ theorem link_oneCtor {R : InputRead} {L : Link} : OneCtor (L.sig R).cmap (linkSo
   intro i hi c tps ks hk tps0
   have hone := (List.mem_filter.mp (relSorts_sub _ _ _ _ _ i hi)).2
   change (L.sig R).kinds c tps = _ at hk
-  simp only [Link.sig] at hk
+  simp only [Link.sig, Link.ctorKinds] at hk
   split at hk
   · next c0 s fs hc =>
     split at hk
@@ -109,11 +109,12 @@ theorem link_oneCtor {R : InputRead} {L : Link} : OneCtor (L.sig R).cmap (linkSo
       refine ⟨fun c' h' => ?_, fun r h' => ?_⟩
       · change L.ctorAt R c tps0 = _ at h'
         change L.ctorAt R c tps = _
-        rwa [ctorAt_eq hc, hn] at h' ⊢
+        rw [ctorAt_eq hc, hn] at h' ⊢
+        exact h'
       · change (L.sig R).kinds c tps0 = _ at h'
-        simp only [Link.sig, hc, hn] at h'
+        simp only [Link.sig, Link.ctorKinds, hc, hn] at h'
         split at h'
-        · cases h'; rw [hs]
+        · cases h'; subst hs; rw [hi']
         · cases h'
     · cases hk
   · cases hk

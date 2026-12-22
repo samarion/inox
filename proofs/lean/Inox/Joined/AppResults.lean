@@ -126,18 +126,6 @@ def codeResults (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (
     | some (ps, U, dep) => (appStepAt R r L known A t ps U dep).map fun (G', t') => (G ++ G', t')
   else []
 
-theorem anyFields_link (L : Link) (R : InputRead) : AnyFields (L.sig R).cmap := by
-  intro c s tps ks h
-  have h := sig_plain L R c s tps ks h
-  clear * - h
-  induction ks with
-  | nil => rfl
-  | cons k ks ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    simp only [SubAny, Bool.and_eq_true]
-    refine ⟨?_, ih h.2⟩
-    cases k <;> first | rfl | simp [LK.plain] at h
-
 section Sound
 variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}

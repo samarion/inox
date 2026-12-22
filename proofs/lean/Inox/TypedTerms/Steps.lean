@@ -138,6 +138,8 @@ structure Scan where
   sels : List ((native_String × SmtDatatypeDecl × Nat) × SmtTerm)
   /-- the selections `(select m k)` of maps -/
   selects : List (SmtTerm × SmtTerm)
+  /-- the differences, the intersections and the inclusions of sets -/
+  subs : List SmtTerm
   /-- terms `(m, d)` where `d` is the default of the map `m` -/
   dflts : List (SmtTerm × SmtTerm)
   /-- the datatypes of the input whose values are lowered to values of one normal form -/
@@ -154,6 +156,7 @@ def scanOf (Cs ts : List SmtTerm) (dflts : List (SmtTerm × SmtTerm)) (fo : Id �
       | .Apply (.DtSel s dd i _) t => some ((s, dd, i), t)
       | _ => none).eraseDups
     selects := ss.filterMap fun | .select m k => some (m, k) | _ => none
+    subs := ss.filter fun | .set_minus _ _ | .set_inter _ _ | .set_subset _ _ => true | _ => false
     dflts, fo }
 
 /-! ## The members of a set -/
@@ -378,6 +381,93 @@ theorem setMembers_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {
         exact chain_sub hty hwf hdefs _ S hch m mz hm hmz _ hb'
     · cases hm
 
+/-! ## The subsets of a set -/
+
+/-- The sets `S` that the term `t` makes subsets of a set `S'`, each with the conditions under which
+it may not be one: a difference of the set that it takes from, an intersection of both, and the
+first set of an inclusion, unless it doesn't hold. -/
+def subsOf (t : SmtTerm) : List (List SmtTerm × SmtTerm × SmtTerm) :=
+  match t with
+  | .set_minus a b => if setsB a b then [([], t, a)] else []
+  | .set_inter a b => if setsB a b then [([], t, a), ([], t, b)] else []
+  | .set_subset a b => if setsB a b then [([.not t], a, b)] else []
+  | _ => []
+where
+  /-- The terms are sets of one sort. -/
+  setsB (a b : SmtTerm) : Bool :=
+    decide (__smtx_typeof a = .Set (elemTy (__smtx_typeof a))) &&
+      decide (__smtx_typeof b = __smtx_typeof a)
+
+theorem set_term_list (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {S : SmtTerm}
+    {A : SmtType} (h : __smtx_typeof S = .Set A) :
+    ∃ ws, __smtx_model_eval M S = .Set (setOf A ws) ∧
+      ∀ w ∈ ws, __smtx_value_canonical M.usortDom w = true ∧ __smtx_typeof_value w = A := by
+  obtain ⟨m, hm, ht, hc⟩ := set_of_term hty hwf h
+  obtain ⟨he, hk⟩ := set_inv M.usortDom ht hc
+  exact ⟨keys m, by rw [hm, ← he], fun w hw => ⟨(hk w hw).2.1, (hk w hw).1⟩⟩
+
+/-- The sets of `subsOf` are subsets, unless one of their conditions holds. -/
+theorem subsOf_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {t : SmtTerm}
+    {G : List SmtTerm} {S a : SmtTerm} (hm : (G, S, a) ∈ subsOf t) :
+    (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨ ∃ A ws ws',
+      __smtx_model_eval M S = .Set (setOf A ws) ∧ __smtx_model_eval M a = .Set (setOf A ws') ∧
+      (∀ w ∈ ws', __smtx_value_canonical M.usortDom w = true ∧ __smtx_typeof_value w = A) ∧
+      ∀ w ∈ ws, w ∈ ws' := by
+  have hs : ∀ {x y}, subsOf.setsB x y = true → ∃ A xs ys,
+      __smtx_model_eval M x = .Set (setOf A xs) ∧ __smtx_model_eval M y = .Set (setOf A ys) ∧
+      (∀ w ∈ xs, __smtx_value_canonical M.usortDom w = true ∧ __smtx_typeof_value w = A) ∧
+      ∀ w ∈ ys, __smtx_value_canonical M.usortDom w = true ∧ __smtx_typeof_value w = A := by
+    intro x y h
+    simp only [subsOf.setsB, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨xs, hx, hxs⟩ := set_term_list hty hwf h.1
+    obtain ⟨ys, hy, hys⟩ := set_term_list hty hwf (h.2.trans h.1)
+    exact ⟨_, xs, ys, hx, hy, hxs, hys⟩
+  unfold subsOf at hm
+  split at hm
+  · split at hm
+    · next h =>
+      obtain ⟨A, xs, ys, hx, hy, hxs, hys⟩ := hs h
+      simp only [List.mem_singleton, Prod.mk.injEq] at hm
+      obtain ⟨rfl, rfl, rfl⟩ := hm
+      refine .inr ⟨A, xs.filter fun w => !decide (w ∈ ys), xs, ?_, hx, hxs,
+        fun w hw => (List.mem_filter.mp hw).1⟩
+      rw [__smtx_model_eval.eq_def]
+      simp only
+      rw [hx, hy]
+      exact minus_eq _ A hxs hys
+    · cases hm
+  · next x y =>
+    split at hm
+    · next h =>
+      obtain ⟨A, xs, ys, hx, hy, hxs, hys⟩ := hs h
+      have he : __smtx_model_eval M (.set_inter x y) =
+          .Set (setOf A (xs.filter fun w => decide (w ∈ ys))) := by
+        rw [__smtx_model_eval.eq_def]
+        simp only
+        rw [hx, hy]
+        exact inter_eq _ A hxs hys
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm
+      rcases hm with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+      · exact .inr ⟨A, _, xs, he, hx, hxs, fun w hw => (List.mem_filter.mp hw).1⟩
+      · exact .inr ⟨A, _, ys, he, hy, hys, fun w hw => by simpa using (List.mem_filter.mp hw).2⟩
+    · cases hm
+  · split at hm
+    · next h =>
+      obtain ⟨A, xs, ys, hx, hy, hxs, hys⟩ := hs h
+      simp only [List.mem_singleton, Prod.mk.injEq] at hm
+      obtain ⟨rfl, rfl, rfl⟩ := hm
+      by_cases hsub : ∀ w ∈ xs, w ∈ ys
+      · exact .inr ⟨A, xs, ys, hx, hy, hys, hsub⟩
+      · refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
+        rw [__smtx_model_eval.eq_def]
+        simp only
+        rw [__smtx_model_eval.eq_def]
+        simp only
+        rw [hx, hy, subset_eq _ A hxs hys]
+        simp [hsub, __smtx_model_eval_not, native_not]
+    · cases hm
+  · cases hm
+
 /-! ## The steps -/
 
 /-- The kinds of the `n` fields of the constructor `c` at the type arguments `θ`, at the kind `k` of
@@ -452,8 +542,10 @@ def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : C
   | .TupleType Ts => (tupleRefs D r Ts).map ([], ·)
   | .SigmaType ps U => (sigmaRefs D r ps U).map ([], ·)
   | .SetType U => match r.A, r.k with
-    | .SetType A, .mset _ e => (setMembers sc r.z).map fun (g, a) =>
-        ([g], { r with z := a, k := e, T := U, A })
+    | .SetType A, .mset _ e => ((setMembers sc r.z).map fun (g, a) =>
+        ([g], { r with z := a, k := e, T := U, A })) ++
+      (sc.subs.flatMap subsOf).filterMap fun (G, S, a) =>
+        if a = r.z then some (G, { r with z := S }) else none
     | _, _ => []
   | .MapType U W => match r.A, r.k with
     | .MapType A B, .mmap _ _ kk w =>
@@ -663,6 +755,99 @@ theorem set_elems_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P :
   obtain ⟨u, hu, r⟩ := hc.2 w hw
   exact ⟨u, ⟨hxs u hu, vk_all r⟩, r⟩
 
+theorem without_functions_sublist {xs ys : List Value} (h : ys.Sublist xs) :
+    (without_functions ys).Sublist (without_functions xs) := by
+  induction h with
+  | slnil => exact .refl _
+  | @cons _ _ a _ ih =>
+    by_cases hc : contains_function a = true
+    · rwa [without_functions, dite_eq_left hc]
+    · rw [without_functions.eq_def (a :: _)]
+      simpa only [dite_eq_right hc] using ih.cons a
+  | @cons_cons _ _ a _ ih =>
+    by_cases hc : contains_function a = true
+    · rwa [without_functions, dite_eq_left hc, without_functions, dite_eq_left hc]
+    · rw [without_functions, dite_eq_right hc, without_functions, dite_eq_right hc]
+      exact ih.cons_cons a
+
+/-- Lists without some elements of lists that the semantics finds distinct are distinct. -/
+theorem distinct_sublist (hO : O.Sound) {P : Program} {fuel : Int} {xs ys : List Value}
+    (hs : ys.Sublist xs) (h : distinct_values O P fuel xs = .Ok true) :
+    distinct_values O P fuel ys = .Ok true := by
+  have hc : ∀ {v : Value} {xs ys : List Value}, ys.Sublist xs →
+      O.set_contains P fuel xs v = .Ok false → O.set_contains P fuel ys v = .Ok false := by
+    intro v xs ys hs
+    induction hs with
+    | slnil => exact id
+    | @cons l1 l2 a _ ih =>
+      intro h
+      rw [hO.set_contains] at h
+      simp only at h
+      split at h
+      · split at h
+        · cases h
+        · exact ih h
+      · cases h
+      · cases h
+    | @cons_cons l1 l2 a _ ih =>
+      intro h
+      rw [hO.set_contains] at h ⊢
+      simp only at h ⊢
+      split at h
+      · split at h
+        · cases h
+        · next hbf => simpa [hbf] using ih h
+      · cases h
+      · cases h
+  induction hs with
+  | slnil => exact h
+  | @cons l1 l2 a _ ih =>
+    refine ih ?_
+    unfold distinct_values at h
+    split at h
+    · exact h
+    · split at h
+      · split at h
+        · cases h
+        · exact h
+      · cases h
+      · cases h
+  | @cons_cons l1 l2 a hs ih =>
+    unfold distinct_values at h ⊢
+    split at h
+    · next hcl => rw [dite_eq_left hcl]; exact ih h
+    · next hcl =>
+      rw [dite_eq_right hcl]
+      split at h
+      · next b hb =>
+        split at h
+        · cases h
+        · next hbf =>
+          have : b = false := by simpa using hbf
+          subst this
+          rw [hc (without_functions_sublist hs) hb]
+          simpa using ih h
+      · cases h
+      · cases h
+
+/-- The subsets of a lowered set are lowerings of sets of the type. -/
+theorem set_sub_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+    {E : Env} {A : Option Ty} {k : LK} {U : Ty} {v : Value} {B : Ty} {xs' : List Value}
+    (h : LTyped O P K C E (.mset A k) (.SetType U) v (.SetV B xs'))
+    (hc : VK K C (.mset A k) v (.SetV B xs') CT) (p : Value → Bool) :
+    ∃ u, LTyped O P K C E (.mset A k) (.SetType U) u (.SetV B (xs'.filter p)) ∧
+      VK K C (.mset A k) u (.SetV B (xs'.filter p)) CT := by
+  classical
+  obtain ⟨b, xs, rfl, hb, hxs, f, hd⟩ := (has_type_set hO hTW).mp h.1
+  let ys := xs.filter fun x => decide (∃ x' ∈ xs'.filter p, VK K C k x x' CT)
+  have hs : ys.Sublist xs := List.filter_sublist
+  have hv : VK K C (.mset A k) (.SetV b ys) (.SetV B (xs'.filter p)) CT := by
+    refine ⟨fun x hx => by simpa using (List.mem_filter.mp hx).2, fun x' hx' => ?_⟩
+    obtain ⟨x, hx, hr⟩ := hc.2 x' (List.mem_filter.mp hx').1
+    exact ⟨x, List.mem_filter.mpr ⟨hx, decide_eq_true ⟨x', hx', hr⟩⟩, hr⟩
+  exact ⟨.SetV b ys, ⟨(has_type_set hO hTW).mpr ⟨b, ys, rfl, hb,
+    fun x hx => hxs x (hs.subset hx), f, distinct_sublist hO hs hd⟩, vk_all hv⟩, hv⟩
+
 /-- The default and the values that keys find in a lowered map are lowerings of values of the
 types, and, where a value has one lowering, so are the keys that find another than the default. -/
 theorem map_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
@@ -822,7 +1007,52 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
   · -- a set
     next U =>
     split at hm
-    · next A' =>
+    · next A' _ _ =>
+      rcases List.mem_append.mp hm with hm | hm
+      swap
+      · -- a subset
+        obtain ⟨⟨G', S, a⟩, hGS, hm⟩ := List.mem_filterMap.mp hm
+        obtain ⟨t, -, hGS⟩ := List.mem_flatMap.mp hGS
+        split at hm
+        · next haz =>
+          cases hm
+          simp only at haz
+          subst haz
+          refine (subsOf_sound hty hwf hGS).imp_right fun ⟨A1, ws, ws', heS, hea, hws, hsub⟩ => ?_
+          obtain ⟨B, xs', rfl, hB, hAF, hxs⟩ := hasV_set hA
+          classical
+          obtain ⟨u, hu, huV⟩ := set_sub_typed hO hTW hT hV
+            fun x => decide (trV D x ∈ ws)
+          have hz := he
+          rw [hea] at hz
+          have hA1 : A1 = trT D A' := by
+            have h1 := (agrees_trV hD M.usortDom _ _ hA).1
+            rw [← hz, __smtx_typeof_value, setOf_typeof A1 ws' fun w hw => (hws w hw).2] at h1
+            simpa [trT, __smtx_map_to_set_type] using h1
+          have hcx : ∀ w ∈ xs'.map (trV D), __smtx_value_canonical M.usortDom w = true := by
+            intro w hw
+            obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hw
+            exact (agrees_trV hD M.usortDom _ _ (hxs y hy)).2
+          have hBA : trT D (erase B) = A1 := by rw [hB, hA1]
+          rw [trV, trVl_eq, hBA] at hz
+          have hmem := setOf_inj M.usortDom A1 (fun w hw => (hws w hw).1) hcx (by simpa using hz)
+          refine ⟨bs, hc, u, .SetV B (xs'.filter fun x => decide (trV D x ∈ ws)), ?_, ?_, hu, huV⟩
+          · rw [heS, trV, trVl_eq, hBA]
+            congr 1
+            refine setOf_ext M.usortDom A1 (fun w hw => (hws w (hsub w hw)).1)
+              (fun w hw => ?_) fun w => ?_
+            · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hw
+              exact hcx _ (List.mem_map_of_mem (List.mem_filter.mp hy).1)
+            simp only [List.mem_map, List.mem_filter, decide_eq_true_eq]
+            constructor
+            · intro hw
+              obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ((hmem w).mp (hsub w hw))
+              exact ⟨y, ⟨hy, hw⟩, rfl⟩
+            · rintro ⟨y, ⟨-, hy⟩, rfl⟩; exact hy
+          · simp only [HasV] at hA ⊢
+            exact ⟨hA.1, hA.2.1, hasVall_iff.mpr fun x hx =>
+              hasVall_iff.mp hA.2.2 x (List.mem_filter.mp hx).1⟩
+        · cases hm
       obtain ⟨⟨g, a⟩, hga, heq⟩ := List.mem_map.mp hm
       cases heq
       by_cases hg : __smtx_model_eval M g = .Boolean true
@@ -952,7 +1182,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
                 ⟨hmem, by simp [hcn.1]⟩
               rw [hcands] at hin
               simp only [List.mem_singleton, Constructor.Constructor.injEq] at hin
-              obtain ⟨rfl, -, rfl⟩ := hin
+              obtain ⟨-, -, rfl⟩ := hin
               rw [← lTypedPs_length hps] at hks0
               have hks := vk_fieldKinds hfo.1 hKA hV hks0
               replace hps := lTypedPs_of (paramsTyped_of_lTypedPs hps) (vks_all hks)

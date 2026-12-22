@@ -982,7 +982,7 @@ def readWitnesses (certificate : Sexp) (checked : Checked) : List (Id × Id) :=
       else []
     | _ => []
   let witnesses := (sectionOf certificate "rules").flatMap fun
-    | .expr (.atom "Instance" :: .expr [.atom "args", .expr (.atom "counterexample" :: _)] ::
+    | .expr (.atom "Instance" :: .expr (.atom "args" :: .expr (.atom "counterexample" :: _) :: _) ::
         .expr (.atom "instance" :: .atom i :: .expr binding :: _) :: _) =>
       let binding := binding.filterMap fun | .expr [.atom a, .atom b] => some (a, b) | _ => none
       match i.toNat? with
@@ -1555,7 +1555,7 @@ def Link.elemData (L : Link) (R : InputRead) (s : Id) : Bool :=
 
 /-- The instances of the sorts of the input (`Link.ins`), with those whose values are elements of sets
 and maps. -/
-def Link.ds (L : Link) (R : InputRead) : Insts := { L.ins R with has := L.ds R }
+def Link.ds (L : Link) (R : InputRead) : Insts := { L.ins R with has := L.elemData R }
 
 /-- The typing symbol of the query, of primitive values, whose type is that of the
 interpretation of the uninterpreted function `f` without type parameters and without its
@@ -2125,6 +2125,7 @@ def Link.capTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
 theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.ds R s = true) :
     (L.dataKind R s = true ∧ L.srt s = s ∧ L.nm s [] = s ∧ L.instTargs R s = []) ∧ (L.sig R).eqSorts s = true ∧
       fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s) []) = true := by
+  change L.elemData R s = true at h
   simp only [Link.elemData, Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at h
   exact ⟨⟨h.1.1.1, h.1.1.2.1.1, h.1.1.2.1.2, h.1.1.2.2⟩, h.1.2, h.2⟩
 
