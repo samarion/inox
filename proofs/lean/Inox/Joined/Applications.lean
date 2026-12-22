@@ -5211,7 +5211,8 @@ theorem tcv_of_has {O : Oracle} {R : InputRead} {L : Link}
       cases hT
       have hs' : s ∈ L.plainSorts R := by
         simp only [plainField, Bool.and_eq_true, List.contains_iff_mem] at hs; exact hs.1
-      exact tcv_argL (P := R.program) (τ := []) hS (.inl hs) ((ofTy_of_has hS h0).1 s rfl hs')
+      exact (argL_tcv (P := R.program) (τ := []) hS _ (by simpa only [plainField, argL] using hs)
+        ((ofTy_of_has hS h0).1 s rfl hs')).1
     · cases hT
   | code hcd =>
     exact ⟨fun T hT => hfn _ _ T hcd hT, fun _ h => by cases h⟩

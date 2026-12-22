@@ -204,7 +204,7 @@ theorem inputSolution_addDiff (hO : O.Sound) (hR : O.Respects) {R : InputRead}
   obtain ⟨hty, bs, hbs, hq⟩ := hsol
   obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne, hall⟩ := hfg bs hbs
   obtain ⟨xs, hxs, a, c, ha, hc, hac⟩ := differ_args_eq hO hTW hEC hE
-    (fun T h => argT0_of_sh hO hTW (hTs T h)) (resT0_of_sh hO hEC hU) hfE hgE hne hall
+    (fun T h => argT0_of_sh hO hTW (hTs T h)) (resT0_of_fo hO hEC (sh_fo hU)) hfE hgE hne hall
   have hxl : xs.length = Ts.length := hxs.length.1
   have hwx : ws.length = xs.length := hlen.trans hxl.symm
   have hids : (R.vars ++ ws.zip Ts).map Prod.fst = R.vars.map Prod.fst ++ ws := by
@@ -537,7 +537,7 @@ theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
   | d :: ds, R, hTW, hE, ⟨⟨hTs, hU, hlen, hfr, hfg⟩, hok⟩, vs, hsol, bs, hbs => by
     obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne⟩ := hfg vs hsol bs hbs
     obtain ⟨ys, hys, hd⟩ := differ_args_partial hO hTW hEC hE
-      (fun T h => argT0_of_sh hO hTW (hTs T h)) (resT0_of_sh hO hEC hU) hfE hgE hne
+      (fun T h => argT0_of_sh hO hTW (hTs T h)) (resT0_of_fo hO hEC (sh_fo hU)) hfE hgE hne
     obtain ⟨hsol', hbs'⟩ := inputSolution_addVars hO hTW hsol hTs hlen hys hfr hbs
     obtain ⟨zs, hzs, hh⟩ := inputSolution_addVarsL hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE hok
       hsol' hbs'
