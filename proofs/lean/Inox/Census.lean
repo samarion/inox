@@ -581,6 +581,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       ("lm", (L.lm.lookup c).isSome && Inox.Joined.lamCheck R L (c, ps, b, h)),
       ("closed in the captured variables, no type parameter",
         Inox.Joined.lamClosedIn (as.map Prod.fst) ps b),
+      ("no lets", (L.ld.lookup c).isNone),
       ("varsOf c is Int", (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup c matches some .IntegerType),
       ("fnT h", (L.fnT.lookup h).isNone),
       ("appTy h", (L.appTy R h).isSome),
@@ -595,10 +596,25 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
         | some (.FunctionType Ts U) =>
           [("param types", Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts)),
            ("extEq", R.extOk (.FunctionType Ts U)),
-           ("lamTyped", Inox.Joined.lamTyped R Γl ps b U (Inox.Joined.lamGt R b))]
+           ("lamWfB", Inox.Joined.lamWfB R Γl (.Lambda ps b) (.FunctionType Ts U))]
         | _ => [])
     some s!"lambda {c} -> {h}: fails {(parts.filter (!·.2)).map (·.1)}; instances {(Inox.Joined.lamGt R b).length}"
+  -- the parts of `lfCheck` that fail, for each lambda of the link that a function body creates
+  let liftDiag := L.lf.map fun (c, ps, b, h) =>
+    let as := (L.la.lookup c).getD []
+    let ds := (L.ld.lookup c).getD []
+    let parts : List (String × Bool) := [
+      ("lfCheck", Inox.Joined.lfCheck R r L (c, ps, b, h)),
+      ("captured types", as.all fun p => (L.laTy R p.1).isSome),
+      ("lets move into the lambda", Inox.Joined.letsIn ps ds)] ++
+      (match L.appTy R h with
+        | some T => [
+            ("lamWfB", Inox.Joined.lamWfB R (L.laCtx R as) (Inox.Lowered.letsE ds (.Lambda ps b)) T),
+            ("lamWfB inside",
+              Inox.Joined.lamWfB R (L.laCtx R as) (.Lambda ps (Inox.Lowered.letsE ds b)) T)]
+        | none => [("appTy h", false)])
+    s!"lifted lambda {c} -> {h} of {as}, {ds.length} lets: fails {(parts.filter (!·.2)).map (·.1)}"
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++
-    unmatched ++ fdiag ++ lamDiag
+    unmatched ++ fdiag ++ lamDiag ++ liftDiag
 
 end Census

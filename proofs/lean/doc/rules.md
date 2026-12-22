@@ -282,7 +282,7 @@ What is false, and what the checks ask instead:
 - **The lowered body may have a value where the body of the input has none.** The lowering of
   `let x = 1 / 0 in y` is `y`. `reflB` (`Inox/Joined/Reflect.lean`) checks that each part of the body
   that can have no value is read by the lowered body, so that the two fail together.
-- **An application to an integer that is the code of no function value fails**, where the body may
+- **An application to an integer that stands for no function value fails**, where the body may
   ignore its argument. The rule of failures is for arguments of types without function values
   (`lamArgsB`, `Inox/Joined/ArgKinds.lean`): the primitive types, tuples, and datatypes, recursive
   ones included.
@@ -308,9 +308,48 @@ the applications of a lambda that captures it are then not those of its body. Th
 - constants that a step of the certificate defines as such a term, such as another lambda that the
   same body creates. The rules ask for these definitions as a guard of the lambda.
 
-What the rules leave are the programs whose calls may give no value, since the theorems on the
-applications ask that every question of the evaluation is decided (`Decides`, `decides_total`), which
-`lamTab` takes from `R.total`.
+The lambda may capture variables that lets of the body bind, of any types. The query passes the
+function symbol the arguments of the instance only, so the link reads the lambda with these lets
+around it (`Link.ld`), and the function stands for the closure that the lambda has with the values of
+the lets (`letsFn`, `Inox/Joined/LetVals.lean`). The theorems are:
+
+- values of the same codes give the lets values of the same codes, or none (`let_val`), so the
+  function is one of the codes of the arguments (`letsFn_code`);
+- the applications of the lambda are those of the lambda with the lets at the front of its body,
+  whether the lets have values or not (`letsFn_apply`). This asks that no let binds or reads a
+  parameter of the lambda (`letsIn`).
+
+A lambda that the body of another lambda creates is the function symbol of its own captures, among
+which are the parameters of the outer one. The certificate names no such lambda, so the checker finds
+it by the definition of the function (`Inox.liftNested`, `Inox.nestedDefs`), and the link by the
+equation of the outer lambda (`nestedLams`).
+
+**Which applications the facts may speak of.** An unfolding holds where evaluation goes through the
+application. `callsLam` (`Inox/Rules/LamReach.lean`) follows the evaluation through the bodies of
+lambdas: from the calls that it goes through, an application of a known lambda adds the calls of the
+body at its arguments, so an application inside the body of a lambda, or of the result of a call, is
+covered too.
+
+**Bodies that the solver simplified.** The equation of a lambda that a function creates is that of the
+instance, where captured values may have been folded in: a lambda that captures one value twice, or a
+value that is also a literal of its body, can't be read back from it. The certificate has the
+equation of the function that lifts the lambda (`TermSteps.lifts`), and `liftLams` reads the body
+from there, and from the instance where the two differ.
+
+**Functions that return function values.** The applications of the codes that a dispatcher returns are
+those of another dispatcher, that of the type of the result (`Link.resCode`, `Link.wr`), to any depth
+of currying. Inox types such a result where it types the function value and its arguments
+(`codeTy_res`). One condition is on the lambdas: they return function values only at types that no
+quantifier of the query ranges over (`LamLow.noQf`). With `g` quantified, an integer that codes no
+function value stands for the default one (`CodeOf`), and the lambda `x => g` evaluates to that
+integer, while the graph can only answer the code of the default function value. The equality of the
+two is then false.
+
+**Partial functions.** The theorems ask that every question of the evaluation is decided (`Decides`),
+which holds of every program (`decides`, by `Inox.Complete.good_of_detC`), so the rules cover the
+programs whose functions may not terminate. An uninterpreted function without an interpretation at
+some type arguments stands for `noAppV`, a function value of its type whose applications have no
+value: the applications of its code get stuck, as its calls do.
 
 #### Steps that depend on each other (`Inox/Rules/Blocks.lean`, `Inox/Rules/Arrange.lean`)
 
