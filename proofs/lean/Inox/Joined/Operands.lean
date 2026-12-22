@@ -55,7 +55,7 @@ def kindVTyOf (Fn Dt : Id → Option Ty) : LK → Option Ty
   | .rm => some .RoundingModeType
   | .bv s w => some (.BVType s w)
   | .sbv w => some (.BVType true w)
-  | .fp e s => some (.FPType e s)
+  | .fp e s => if 1 ≤ e ∧ 2 ≤ s then some (.FPType e s) else none
   | .code g | .fn g _ => Fn g
   | .data s => Dt s
   | .tuple ks => (kindVTysOf Fn Dt ks).map .TupleType
@@ -70,7 +70,8 @@ end
 function values, and that of the sort for data without function values. -/
 def kindVTy (R : InputRead) (L : Link) : LK → Option Ty :=
   kindVTyOf (L.appTy R) fun s =>
-    if (L.plainSorts R).contains s then some (.ADTType s (L.instTargs R s)) else none
+    if plainField (L.plainSorts R) (L.instTargs R) (.ADTType s (L.instTargs R s)) then
+      some (.ADTType s (L.instTargs R s)) else none
 
 /-- The types of the free variables of `e`, those of the kinds at which `Γ` lowers them. -/
 def opCtx (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (e : Expr) : List (Id × Ty) :=
@@ -83,10 +84,10 @@ def opTyped (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (a : Ex
   | some T => ebeq T (erase (kindTy R L k))
   | none => false
 
-/-- The variable `y` of the query names the closure of a lambda, or stands for a variable of
+/-- The variable `y` of the query (of `Γt`) names the closure of a lambda, or stands for a variable of
 function values of the input: the closures that are its values have the parameters `fnParams`. -/
-def fnVarOk (R : InputRead) (L : Link) (y : Id) : Bool :=
-  match L.pre y with
+def fnVarOk (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (y : Id) : Bool :=
+  (Γt.lookup y).isSome && match L.pre y with
   | some x => (R.vars.lookup x).any isFunTy
   | none => (L.lm.lookup y).isSome
 
@@ -103,7 +104,7 @@ values of a type of `extTy`, where `Γ` lowers its variables. -/
 def fkE (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (a a' : Expr) (k : LK) : Bool :=
   (match k with
-    | .fn _ _ => arrowTyB (tyE D Sq Γt a') && closShape (fnVarOk R L) a'
+    | .fn _ _ => arrowTyB (tyE D Sq Γt a') && closShape (fnVarOk R L Γt) a'
     | .code _ => true
     | _ => false) &&
   isArrow (kindTy R L k) && extTy R.program (erase (kindTy R L k)) &&

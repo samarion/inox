@@ -11,8 +11,8 @@ definition hold where the applications have values: the arguments are where the 
 if they do anywhere, and `d` is whether their values differ there.
 
 The check (`witDefOk`) takes such a definition where `a` and `b` are the variables of the query of
-two variables of the input of a type of function values of Booleans to integers or Booleans
-(`fkL`), which the input applies at every Boolean argument in the constraints that hold
+two variables of the input of a type of function values of Booleans to integers or Booleans,
+which the input applies at every Boolean argument in the constraints that hold
 (`appsT`), so that their applications have values at any arguments: where the functions differ,
 they then differ at the values of two applications. The definition is the lowering of
 `¬(f(ws) = g(ws))` where the arguments of the input are the variables of the query.

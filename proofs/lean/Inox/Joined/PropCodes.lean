@@ -9,7 +9,7 @@ import Inox.Joined.FnArgs
 
 The query has a function value of the input as a closure `mkClo h ps j` of its code `j`, whose
 integers differ where the functions `h` or the codes do (`trV_mkClo_ne`), or as the code itself,
-as its kind says (`kindVal`, `fkL_ctx`). The closures of parameters of integers and Booleans whose
+as its kind says (`kindVal`). The closures of parameters of integers and Booleans whose
 values are integers, Booleans or bit-vectors (`ABase`) are those whose inequalities the query
 defines by arguments where they differ (`Inox/Joined/WitVals.lean`).
 -/
