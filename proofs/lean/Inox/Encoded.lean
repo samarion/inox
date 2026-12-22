@@ -1068,6 +1068,14 @@ def TyEnc (N : Names) (t t' : Ty) : Prop :=
   erase t' = encTy N (erase t) ∧ (t' = t ∨ noBag N (erase t) = true) ∧
     (encTy N (erase t) = erase t → t' = t)
 
+/-- The value of a literal that functions may have as their body without being admitted
+(`inert_expr`), and its kind. -/
+def constVal : Expr → Option (Value × Kind)
+  | .IntegerLiteral n => some (.IntV n, .int)
+  | .BooleanLiteral b => some (.BoolV b, .bool)
+  | .UnitLiteral => some (.UnitV, .prim .unit)
+  | _ => none
+
 /-- The value `v` of the input and the value `v'` of the encoded program are of the kind `k`
 and the same, up to the bags in them, which `v'` has the encodings of. The elements `i` of bags relate
 by `R i`, and `E i` is their equality. Functions are the same
@@ -1112,6 +1120,17 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
         (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks)) :
       Rel O P N R E T0 Ko S (.fn ks k) (.ClosureV ps body (.Env tys vars))
         (.ClosureV ps' body' (.Env tys' vars'))
+  /-- Functions of the same constant relate where their parameters are of types that relate: the
+  encoded program has those that no function of the input encodes to. -/
+  | const {b : Expr} {w : Value} {k : Kind} (hb : constVal b = some (w, k)) {ks : List Kind}
+      {ps ps' : List Param} {tys tys' : List TypeBinding} {vars vars' : List Binding}
+      (hp : param_ids ps = param_ids ps')
+      (ht : erase_all (O.resolve_all tys' (param_types ps')) =
+        encTys N (erase_all (O.resolve_all tys (param_types ps))))
+      (hty : S.cmpArgs ks = true → ArgTy S N (fun i T => T = T0 i)
+        (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks)) :
+      Rel O P N R E T0 Ko S (.fn ks k) (.ClosureV ps b (.Env tys vars))
+        (.ClosureV ps' b (.Env tys' vars'))
   | prim (c : Inox.Prim.PrimC) (v : Value) (h : c.has v = true) :
       Rel O P N R E T0 Ko S (.prim c) v v
   | other (a : Id) (v : Value) (h : Ko v) : Rel O P N R E T0 Ko S (.other a) v v
@@ -1441,7 +1460,7 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E Ko S eq b1 b2) {B : Id → B
   | succ n ih =>
   intro k a a' b b' r ⟨h, ha⟩ ⟨hb, hbn⟩ he
   cases h with
-  | closure _ _ _ _ _ _ _ =>
+  | closure | const =>
     rw [hB.sound.value_eq] at he
     cases he
   | prop =>
@@ -1868,6 +1887,50 @@ section Evaluation
 variable {A A' : Asm} {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool}
   {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {inv bi eq b1 b2 : Id}
+
+/-- A constant relates to itself. -/
+theorem const_rel {b : Expr} {w : Value} {k : Kind} (h : constVal b = some (w, k)) :
+    Rel O P N R E T0 Ko S k w w := by
+  cases b <;> simp only [constVal, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+  all_goals obtain ⟨rfl, rfl⟩ := h
+  · exact .int _
+  · exact .bool _
+  · exact .prim .unit _ rfl
+
+/-- The function of a constant gives it, where it takes the arguments. -/
+theorem const_apply {G : Graph} {Q : Program} {b : Expr} {w : Value} {k : Kind}
+    (h : constVal b = some (w, k)) {ps : List Param} {e : Env} {vs : List Value} {fuel : Int} {v : Value}
+    (hv : fapplyA A G O Q fuel (.ClosureV ps b e) vs = .Ok v) :
+    ¬ fuel ≤ 0 ∧ ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧ w = v := by
+  obtain ⟨tys, vars⟩ := e
+  rw [fapplyA] at hv
+  by_cases hf0 : fuel ≤ 0
+  · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv
+    cases hv
+  · rw [dite_eq_right_of_eq_false (eq_false hf0)] at hv
+    split at hv
+    · next bs hbs =>
+      refine ⟨hf0, bs, hbs, ?_⟩
+      cases b <;> simp only [constVal, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+      all_goals
+        obtain ⟨rfl, rfl⟩ := h
+        simp only [fevalA] at hv
+        cases hv
+        rfl
+    · cases hv
+    · cases hv
+
+theorem const_eval {G : Graph} {Q : Program} {b : Expr} {w : Value} {k : Kind}
+    (h : constVal b = some (w, k)) {ps : List Param} {e : Env} {vs : List Value} {fuel : Int}
+    (hf : ¬ fuel ≤ 0) {bs : List Binding} (hbs : bind_all (param_ids ps) vs = .Ok bs) :
+    fapplyA A G O Q fuel (.ClosureV ps b e) vs = .Ok w := by
+  obtain ⟨tys, vars⟩ := e
+  rw [fapplyA, dite_eq_right_of_eq_false (eq_false hf)]
+  simp only [hbs]
+  cases b <;> simp only [constVal, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+  all_goals
+    obtain ⟨rfl, rfl⟩ := h
+    simp only [fevalA]
 
 mutual
 /-- A type that resolves to one without the datatype of the encoder doesn't use it. -/
@@ -4860,6 +4923,13 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               exact e3 (f' - 1) (by omega)
             · cases hv
             · cases hv
+        | const hb hp _ _ =>
+          obtain ⟨hf0, bs, hbs, rfl⟩ := const_apply hb hv
+          obtain ⟨bs', hbs', -⟩ := rel_bind hR hbs
+          refine ⟨_, max (max n1 n2) 1, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            const_rel hb, fun f' hf' => ?_⟩
+          simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
+          exact const_eval hb (by omega) (hp ▸ hbs')
       · cases hv
       · cases hv
     · cases hv

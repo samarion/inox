@@ -1,0 +1,166 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.ConstFns
+import Inox.EquivTrans
+import Inox.RelOracle
+import Inox.AnswersAt
+
+/-!
+# The oracle of the encoded program
+
+The encoded program has functions that encode no function of the input, such as one that tells two
+encodings of a bag apart. `encOracle` is the oracle that admits the encodings of the functions of the
+input at the types `G`, and no others, in the encoded program. It answers the questions about the
+input as the oracle that it is made from (`encOracle_sameAt`), so that a solution of the input is one
+for both, and the functions of a type of `G` correspond to those of what the encoder makes of it
+(`encOracle_admits`), where each function of the type has an encoding that type checks.
+-/
+
+namespace Inox.Encoded
+open Inox.Semantics Inox.Bags
+
+section
+variable (O : Oracle) (Ps P : Program) (N : Names)
+  (R : Nat → Value → Value → Prop) (E : Nat → Value → Value → Bool) (T0 : Nat → Ty)
+  (Ko : Value → Prop) (S : Sig) (G : List (Ty × Kind))
+
+/-- The value encodes a function of the input of a type of `G`, which the encoder makes `t` of. -/
+def EncodesFn (t : Ty) (f' : Value) : Prop :=
+  ∃ T k f, (T, k) ∈ G ∧ t = encTy N T ∧ O.has_type Ps (.Env [] []) f T = true ∧
+    RelE O P N R E T0 Ko S k f f'
+
+open Classical in
+/-- The closures that `encOracle` admits: those of `EncodesFn` in the encoded program, and those of
+the oracle `O` in others. -/
+noncomputable def encAdmits (Q : Program) (t : Ty) (f' : Value) : Bool :=
+  if Q = P then decide (EncodesFn O Ps P N R E T0 Ko S G t f') else O.admits Q t f'
+
+/-- The oracle of the encoded program, which answers the questions about the input as `O`. -/
+noncomputable def encOracle : Oracle := O.splice (admitting (encAdmits O Ps P N R E T0 Ko S G)) Ps
+end
+
+section
+variable {O : Oracle} {Ps P : Program} {N : Names}
+  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
+  {Ko : Value → Prop} {S : Sig} {G : List (Ty × Kind)}
+
+theorem encAdmits_closed (hR : O.Respects) : EquivClosed (encAdmits O Ps P N R E T0 Ko S G) := by
+  intro Q t v w h
+  unfold encAdmits
+  split
+  · refine decide_eq_decide.2 ⟨?_, ?_⟩
+    · rintro ⟨T, k, f, hm, ht, hf, g, hr, hE⟩
+      exact ⟨T, k, f, hm, ht, hf, g, hr, Inox.Equivalent.eqv_trans hE h⟩
+    · rintro ⟨T, k, f, hm, ht, hf, g, hr, hE⟩
+      exact ⟨T, k, f, hm, ht, hf, g, hr, Inox.Equivalent.eqv_trans hE (Inox.Equivalent.eqv_symm h)⟩
+  · have := hR.admits Q t v w
+    simp only [respects_admits, h, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
+    exact this
+
+theorem encOracle_same (hO : O.Sound) : SameRest O (encOracle O Ps P N R E T0 Ko S G) :=
+  hO.toSoundRest.same (splice_soundRest admitting_soundRest)
+
+section
+variable (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
+include hO hT hR hne
+
+theorem encOracle_answered : (encOracle O Ps P N R E T0 Ko S G).Answered :=
+  splice_answered hO.toSoundRest admitting_soundRest hT (admitting_answered (encAdmits_closed hR))
+    (funext fun t => funext fun v => by simp [admitting_admits, encAdmits, hne])
+
+theorem encOracle_sound : (encOracle O Ps P N R E T0 Ko S G).Sound :=
+  (encOracle_answered hO hT hR hne).toSound (splice_soundRest admitting_soundRest)
+
+theorem encOracle_respects : (encOracle O Ps P N R E T0 Ko S G).Respects :=
+  splice_respects (encOracle_answered hO hT hR hne) (admitting_respects (encAdmits_closed hR))
+
+omit hT in
+theorem encOracle_extCoherent (hE : O.ExtCoherent) :
+    (encOracle O Ps P N R E T0 Ko S G).ExtCoherent :=
+  splice_extCoherent hO.toSoundRest admitting_soundRest hE
+    (admitting_extCoherent (encAdmits_closed hR))
+    (funext fun t => funext fun v => by simp [admitting_admits, encAdmits, hne])
+
+/-- The oracle of the encoded program is the oracle `O` on the input. -/
+theorem encOracle_sameAt : O.SameAt (encOracle O Ps P N R E T0 Ko S G) Ps :=
+  splice_same hO.toSoundRest admitting_soundRest hT (admitting_answered (encAdmits_closed hR))
+    (funext fun t => funext fun v => by simp [admitting_admits, encAdmits, hne])
+
+end
+
+theorem encOracle_has_type (env : Env) (v : Value) (t : Ty) :
+    (encOracle O Ps P N R E T0 Ko S G).has_type Ps env v t = O.has_type Ps env v t :=
+  splice_answer_of (q := .has_type Ps env v t) rfl
+
+set_option smartUnfolding false in
+theorem admissible_rest {a : Program → Ty → Value → Bool} {qa : Question → Bool} :
+    admissible ((O.withAdmits a).withAnswers qa) = admissible O := by
+  with_unfolding_all rfl
+
+/-- Whether a value type checks doesn't depend on the answers of the oracle. -/
+theorem admissible_oracle {O' : Oracle} (hO : O.SoundRest) (hO' : O'.SoundRest) :
+    admissible O = admissible O' := by
+  rw [hO.eq_base_admits, hO'.eq_base_admits, admissible_rest, admissible_rest]
+
+theorem relE_closure {ks : List Kind} {k : Kind} {f f' : Value} (hO : O.Sound)
+    (h : RelE O P N R E T0 Ko S (.fn ks k) f f') : ∃ ps b e, f' = .ClosureV ps b e := by
+  obtain ⟨g, hr, hE⟩ := h
+  obtain ⟨_, _, _, _, ps, b, tys, vars, -, rfl, -⟩ := rel_fn_inv hO hr
+  obtain ⟨qs, c, tys2, vars2, _, rfl, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
+  exact ⟨_, _, _, rfl⟩
+
+/-- The functions of a type of `G` correspond to those of what the encoder makes of it for the
+oracle of the encoded program, where the types of `G` have one kind each and don't mention the
+datatype of the encoder, and each function of the type has an encoding that type checks. -/
+theorem encOracle_admits (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
+    (hG : ∀ t k k', (t, k) ∈ G → (t, k') ∈ G → k = k') (hn : ∀ t k, (t, k) ∈ G → noBag N t = true)
+    {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hm : (.FunctionType ts u, .fn ks k) ∈ G)
+    (he : erase (.FunctionType ts u) = .FunctionType ts u)
+    (hty : S.cmpArgs ks = true → ArgTy S N (fun i T => T = T0 i) (.TupleType ts) (.tuple ks))
+    (hk : ∀ b w k', constVal b = some (w, k') → u = constTy b → k = k')
+    (hfwd : ∀ f, O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true →
+      ∃ f', Rel O P N R E T0 Ko S (.fn ks k) f f' ∧
+        admissible O P (encTy N (.FunctionType ts u)) f' = true) :
+    Admits (encOracle O Ps P N R E T0 Ko S G) Ps P N R E T0 Ko S (.FunctionType ts u) (.fn ks k) := by
+  have hO1 := encOracle_sound (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
+    (S := S) (G := G) hO hT hR hne
+  have hT1 := encOracle_answered (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
+    (S := S) (G := G) hO hT hR hne
+  have hs := encOracle_same (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
+    (S := S) (G := G) hO
+  have hty1 := encOracle_has_type (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
+    (S := S) (G := G) (O := O) (Ps := Ps)
+  have ha := admissible_oracle hO.toSoundRest hO1.toSoundRest
+  have hrel := rel_oracle hs (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko) (S := S)
+  have hadm : (encOracle O Ps P N R E T0 Ko S G).admits = encAdmits O Ps P N R E T0 Ko S G := rfl
+  generalize encOracle O Ps P N R E T0 Ko S G = O1 at *
+  constructor
+  · intro f' hc
+    constructor
+    · intro h
+      unfold admitted at h
+      split at h
+      · next ps b e =>
+        simp only [hc, Bool.true_and, Bool.or_eq_true, hadm, encAdmits, ite_true, decide_eq_true_eq] at h
+        rcases h with h | ⟨T, k', f, hm', ht, hf, hr⟩
+        · obtain ⟨f, h1, h2⟩ := const_back hO1 hT1 he hty hk h hc
+          exact ⟨f, h1, h2.toE⟩
+        · rw [erase_enc, he] at ht
+          cases encTy_inj (hn _ _ hm) (hn _ _ hm') ht
+          cases hG _ _ _ hm hm'
+          exact ⟨f, by rw [hty1]; exact hf, by unfold RelE; rw [← hrel]; exact hr⟩
+      · simp at h
+    · rintro ⟨f, hf, hr⟩
+      obtain ⟨ps, b, e, rfl⟩ := relE_closure hO1 hr
+      unfold admitted
+      simp only [hc, Bool.true_and, Bool.or_eq_true, hadm, encAdmits, ite_true, decide_eq_true_eq]
+      refine .inr ⟨_, _, f, hm, by rw [erase_enc, he], by rw [← hty1]; exact hf, ?_⟩
+      unfold RelE at hr ⊢
+      rw [hrel]; exact hr
+  · intro f hf
+    rw [hty1] at hf
+    obtain ⟨f', h1, h2⟩ := hfwd f hf
+    exact ⟨f', by rw [← hrel]; exact h1, by rw [← ha]; exact h2⟩
+
+end
+
+end Inox.Encoded

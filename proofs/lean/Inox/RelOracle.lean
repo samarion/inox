@@ -20,17 +20,20 @@ open Inox.Semantics Inox.Bags
 structure SameRest (O O' : Oracle) : Prop where
   value_eq : O.value_eq = O'.value_eq
   resolve : O.resolve = O'.resolve
+  resolve_all : O.resolve_all = O'.resolve_all
 
 /-- The oracles that are sound on the functions that aren't questions have the same ones. -/
 theorem _root_.Inox.Semantics.Oracle.SoundRest.same {O O' : Oracle} (h : O.SoundRest)
     (h' : O'.SoundRest) : SameRest O O' := by
   have e : ∀ {O : Oracle}, O.SoundRest → SameRest O Oracle.base := fun {O} h => by
     have := h.eq_base_admits
-    exact ⟨(congrArg Oracle.value_eq this).trans rfl, (congrArg Oracle.resolve this).trans rfl⟩
-  exact ⟨(e h).value_eq.trans (e h').value_eq.symm, (e h).resolve.trans (e h').resolve.symm⟩
+    exact ⟨(congrArg Oracle.value_eq this).trans rfl, (congrArg Oracle.resolve this).trans rfl,
+      (congrArg Oracle.resolve_all this).trans rfl⟩
+  exact ⟨(e h).value_eq.trans (e h').value_eq.symm, (e h).resolve.trans (e h').resolve.symm,
+    (e h).resolve_all.trans (e h').resolve_all.symm⟩
 
 theorem SameRest.symm {O O' : Oracle} (h : SameRest O O') : SameRest O' O :=
-  ⟨h.value_eq.symm, h.resolve.symm⟩
+  ⟨h.value_eq.symm, h.resolve.symm, h.resolve_all.symm⟩
 
 section
 variable {O O' : Oracle} (h : SameRest O O') {Ps P : Program} {N : Names}
@@ -66,6 +69,9 @@ theorem Rel.oracle {R : Nat → Value → Value → Prop} {E : Nat → Value →
   | adt hc _ htps ih => exact .adt hc ih htps
   | closure hub hcb Γ0 hp hT hb _ hv hv' hps hnb hty ih =>
     exact .closure hub hcb Γ0 hp (tysAt_oracle h hT) hb ih hv hv' hps hnb (h.resolve ▸ hty)
+  | const hb hp ht hty =>
+    refine .const hb hp ?_ (h.resolve ▸ hty)
+    rwa [← h.resolve_all]
   | prim c v hc => exact .prim c v hc
   | other a v hk => exact .other a v hk
   | app hc _ htps hnb ih => exact .app hc ih htps hnb

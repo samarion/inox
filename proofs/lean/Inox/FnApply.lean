@@ -247,14 +247,12 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : 
   · rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) hf)] at hf
     obtain ⟨g', hr, hE⟩ := hr.1
     refine paramsAre_ev hO hE ?_
-    cases hr with
-    | closure hub hcb Γ0 hids hTc hb hr hv hv' hps hnb hty =>
+    obtain ⟨ps, b, tys, vars, ps', b', tys', vars', rfl, rfl, het, -⟩ := rel_fn_inv hO hr
     simp only [Bool.and_eq_true] at hf
     have e := by classical exact of_decide_eq_true hf.1.1
     simp only [env_types, e1] at e
-    subst hps
     simp only [FnTyping.ParamsAre, env_types]
-    rw [param_types_enc, hTc.2.2.1, resolve_all_enc hO, erase_all_enc, e, e2]
+    rw [het, e, e2]
   · simp only [env_types, Inox.Bridge.resolve_empty hO]
     rw [← encTy]
     constructor

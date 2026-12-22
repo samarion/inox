@@ -137,7 +137,7 @@ theorem rel_under {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
     simp only [foKind, foKinds, Bool.and_eq_true] at hk ihr
     exact .tupleCons (ih hk.1) (ihr hk.2)
   | adt h _ htps ih => exact fun hk => .adt (S := S.under S') h (ih (hA.1 _ _ _ h hk)) htps
-  | closure => intro hk; simp [foKind] at hk
+  | closure | const => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ => .prim c v h
   | other a v h => exact fun _ => .other a v h
   | app h _ htps hnb ih =>

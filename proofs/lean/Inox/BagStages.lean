@@ -130,6 +130,7 @@ theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
   | adt h _ htps ih => exact .adt h ih htps
   | closure hub hcb Γ0 hp hT hb _ hv hv' hps hnb hty ih =>
     exact .closure hub hcb Γ0 hp hT hb ih hv hv' hps hnb hty
+  | const hb hp ht hty => exact .const hb hp ht hty
   | prim c v h => exact .prim c v h
   | other a v h => exact .other a v h
   | app h _ htps hnb ih => exact .app h ih htps hnb
@@ -193,7 +194,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     intro hk
     obtain ⟨n, h'⟩ := ih (by simpa only [foKind] using hA.1 _ _ _ h (by simpa only [foKind] using hk))
     exact ⟨n, .adt h h' htps⟩
-  | closure | prop => intro hk; simp [foKind] at hk
+  | closure | const | prop => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ => ⟨0, .prim c v h⟩
   | other a v h => exact fun _ => ⟨0, .other a v h⟩
   | app h _ htps hnb ih =>
@@ -259,7 +260,7 @@ theorem rel_noClosure {A : Id → Bool} (hA : S.fo A)
     simpa only [has_closure] using ih (by
       simp only [foKind, substFields_snd]
       exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1))
-  | closure | prop => intro hk; simp [foKind] at hk
+  | closure | const | prop => intro hk; simp [foKind] at hk
   | prim c v h =>
     intro _
     cases c <;> cases v <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;>
