@@ -757,7 +757,7 @@ theorem ewitKind_has {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {T : Ty
   · split at hk
     · cases hk; exact ⟨.any v, rfl⟩
     · cases hk
-  · obtain ⟨h1, -, h2⟩ := witV0_kind (T := Kt) (Cd := Cd) (K := fun _ => none) (C := fun _ => none)
+  · obtain ⟨h1, -, h2⟩ := witV0_kind (T := Kt) (Cd := Cd) (K := fun _ _ => none) (C := fun _ => none)
       (CT := DCodes.all) hk (witV0_of_has hO (witKind_spec hk).1 ht)
     exact ⟨h1, h2⟩
 
@@ -932,13 +932,13 @@ theorem witL_of_witV {K : Id → List Ty → Option Id} {C : Codes} {env' : Env}
     (h : lookup_var (env_vars env') p.1 = .Ok p.2) (hp : WitV p.2 T) :
     WitL K C env' p cg ω CT dk :=
   ⟨p.2, h, witV_vr hp, .inr ⟨fun _ _ _ _ => .noClo (witV_noClo hp),
-    fun _ _ _ _ _ => .noClo (witV_noClo hp)⟩⟩
+    fun _ _ _ _ _ _ => .noClo (witV_noClo hp)⟩⟩
 
 /-- A value of a type of `moreKind` is an integer, a Boolean or a tuple of these. -/
 theorem moreKind_witV {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {E : Env}
     {T : Ty} {k : LK} {v : Value} (hk : moreKind (baseTy T) = some k)
     (ht : O.has_type Q E v T = true) : WitV v (witTy (baseTy T)) := by
-  have hA := (witT_spec (T := fun _ => none) (Cd := fun _ _ => True) (K := fun _ => none)
+  have hA := (witT_spec (T := fun _ _ => none) (Cd := fun _ _ => True) (K := fun _ _ => none)
     (C := fun _ => none) (CT := DCodes.all) hO hTW (moreKind_of hk) (has_type_base hO hTW _ ht)
     (ty0 := False) False.elim).1
   rcases hA with hA | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩

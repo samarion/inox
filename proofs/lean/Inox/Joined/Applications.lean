@@ -6412,7 +6412,8 @@ theorem app_link_stuck {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true)
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d) :
+    (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
+      (L.sig R).ctors d tps' = some c' → c = d) :
     ∀ g' ks k, (L.sig R).apps g' = some (ks, k) → ∀ w w', CodeTy O R L g' w →
       VR (L.sig R).ctors (codesT O R.program cd) w w' →
       (∀ ps b env, w = .ClosureV ps b env → ∃ j B, w' = .IntV j ∧
@@ -12829,7 +12830,8 @@ theorem appsBoth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true)
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
+      (L.sig R).ctors d tps' = some c' → c = d)
     {h : Id} {ks : List LK} {k : LK} (hk : (L.sig R).apps h = some (ks, k)) :
     AppsBoth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R).ctors (L.sig R).kinds
       (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k := by
@@ -12974,8 +12976,8 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
   exact witF_apps hO hD hPD
       (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj ha1)
       (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj ha2)
-      (eqK_of hO hC.eqKinds hC.eqSrc
-        (fun h => vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h) _ hE)
+      (eqK_of hO hC.eqOk hC.eqSrc
+        (fun h => vh_eq hO hC.ctorInj hC.eqOk hC.eqSrc hC.noEq h) _ hE)
       (eqTy_of_check hD hU) (hret hT1 hr1) (hret hT2 hr2) hn1 hn2 hfc hgc hfk hgk hfv hgv
       hlen hxk hxv hd
 
@@ -13124,12 +13126,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         kinds := fun c s θ ks hk => ?_, inv := fun c p fs B hv => ?_,
         noEq := sortEq_programWithR _ _ _ _, eqKinds := fun c s θ ks hk hs => ?_,
         eqSrc := fun s hs c => ?_,
-      fun _ => by simp [linkProgram, programWithR, partialFns],
-      fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h],
-      fun hp c c' hc hi => ctorCheck_ctorOf (by
-        have hk := hctors (c, c') (Inox.Lowered.mem_of_lookup hc)
-        simpa only [show (L.sig R).ctors c = some c' from hc] using hk) hp hi,
-      tctor := fun c fs h => ?_ }
+        partialP := fun _ => by simp [linkProgram, programWithR, partialFns],
+        totalP := fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h],
+        noInv := fun hp c θ c' hc hi => ?_, tctor := fun c fs h => ?_ }
     · have hc0 := hc
       simp only [Link.sig, Link.ctorAt] at hc0
       split at hc0
@@ -13264,6 +13263,13 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · rfl
         · rfl
       · exact absurd rfl hne
+    · simp only [Link.sig, Link.ctorAt] at hc
+      split at hc
+      swap
+      · cases hc
+      have hk := hctors _ (mem_of_lookupB hc)
+      simp only [hc] at hk
+      exact ctorCheck_ctorOf hk hp hi
     · simp only [Link.sig, Option.map_eq_some_iff] at h
       obtain ⟨⟨y, c1, fs1⟩, hf, hfs⟩ := h
       have hc1 := List.find?_some hf

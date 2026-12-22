@@ -237,22 +237,21 @@ def lkStr : Inox.Lowered.LK → String
 
 def funNote (S : LSig) (Γ : Id → Option (Expr × LK)) (a' : Expr) : Expr → String
   | .FunctionInvocation h tps es =>
-    let g : String := match S.funs h, a' with
+    let g : String := match S.funAt h tps, a' with
       | some (g, ks, k), .FunctionInvocation _ _ es' =>
-        s!"{g} at [{", ".intercalate (ks.map lkStr)}] : {lkStr k}, finst {finstOk S h tps}, args " ++
+        s!"{g} at [{", ".intercalate (ks.map lkStr)}] : {lkStr k}, args " ++
           s!"{((es.zip es').zip ks).map fun ((x, x'), k) => lowersCheck S 1000 Γ x x' k}"
       | _, _ => "none"
     s!" (funs {h} ↦ {g}, inl {(S.inl h).isSome})"
   | .Equals (.ADTSelector a f) _ =>
-    let fk := match S.fieldKinds f with
-      | some (s, k) => s!"{s} {lkStr k}"
-      | none => "none"
+    let fk := ", ".intercalate ((S.instsOf Γ a f).map fun i =>
+      s!"{i} {(S.fieldKinds i f).map lkStr} {S.fields i f}")
     let ak := match a with
       | .Variable x => match Γ x with
         | some (_, k) => lkStr k
         | none => "unbound"
       | _ => "?"
-    s!" [fieldKinds {f} = {fk}, fields {S.fields f}, var kind {ak}]"
+    s!" [fieldKinds {f} = {fk}, fields {S.fields1 f}, var kind {ak}]"
   | .Application (.Variable x) es =>
     match Γ x with
     | some (_, k) =>
@@ -320,15 +319,14 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
       (R.final.any fun q => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 q (lamSub L q')) ||
       R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowR R r L q q')),
    ("the functions of the input are lowered to those of Logos", L.φ.all (fun (f, _) =>
-      match S.funs f with
+      match S.funs (L.fn f) (L.θs.lookup f) with
       | some (g, ks, k) => funCheck S R.funs
-          (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) f g ks k
+          (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) (L.fn f)
+          (L.θs.lookup f) g ks k
       | none => true)),
-   ("the constructors of the input are those of Logos", L.κ.all (fun (c, _) =>
-      match S.ctors c with
-      | some c' => ctorCheck S R.ctors R.sorts ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
-          ((dataOf r).map fun d => .Sort d.name [] none none) c c'
-      | none => true)),
+   ("the constructors of the input are those of Logos", L.κ.all (fun ((c, i), c') =>
+      ctorCheck S R.ctors R.sorts ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))
+          ((dataOf r).map fun d => .Sort d.name [] none none) i c c'),
    ("the types of datatypes are matched", dataMapOk R.ctors R.sorts S.ctors (dataOf r) L.μ),
    ("the variables of function values are linked to their dispatchers",
     L.ψ.all (fun (x, g) => appCheckL R r L x g)),
@@ -341,11 +339,14 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
         | none => true
       | _ => true)),
    ("the constructors and fields are linked one to one",
-    L.κ.all (fun (c, _) => L.κ.all fun (d, _) => !(S.ctors c == S.ctors d) || c == d) &&
-    L.σ.all (fun (f, _) => L.σ.all fun (g, _) => !(S.fields f == S.fields g) || f == g)),
-   ("the fields of constructors are of their kinds", L.κ.all (fun (c, _) =>
+    L.κ.all (fun (p, _) => L.κ.all fun (q, _) =>
+      !(L.κ.lookup p == L.κ.lookup q) || p.1 == q.1) &&
+    L.σ.all (fun ((i, f), _) => L.σ.all fun ((j, g), _) =>
+      !(i == j && S.fields i f == S.fields i g) || f == g)),
+   ("the fields of constructors are of their kinds", L.κ.all (fun ((c, i), _) =>
       match lookup_ctor R.ctors c with
-      | .Ok (.Constructor _ s fs) => (L.instFields R s fs).all (fieldKindOk S.fieldKinds (L.fieldKind R) s)
+      | .Ok (.Constructor _ _ fs) =>
+        (L.instFields R i fs).all (fieldKindOk (S.fieldKinds i) (L.fieldKind R i))
       | _ => true)),
    ("the witnesses of quantifiers are fresh variables of the query",
     decide (W.map Prod.fst).Nodup && W.all (fun (y, _) => L.pre y == none && Γt.any (·.1 == y))),
@@ -526,13 +527,16 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       fun q' => s!"unmatched expression of the query: {ppE 8 q'}")
   -- the functions of the input whose bodies aren't lowered to those of Logos, with where
   let P := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)
-  let funStops := L.φ.filterMap fun (f, _) => match S.funs f with
+  let funStops := L.φ.filterMap fun (h, _) =>
+    let f := L.fn h
+    let o := L.θs.lookup h
+    match S.funs f o with
     | some (g, ks, k) =>
-      if funCheck S R.funs P f g ks k then none
+      if funCheck S R.funs P f o g ks k then none
       else match lookup_fun R.funs f, lookup_fun P g with
         | .Ok (.FunDef _ tp ps _ _ b), .Ok (.FunDef _ _ ps' _ _ b') =>
-          some (match blame (S.scope f tp) (paramsCtx ps ps' ks) 1000 b b' with
-            | some (a, a') => s!"the body of {f} stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope f tp) (paramsCtx ps ps' ks) a' a}"
+          some (match blame (S.scope o tp) (paramsCtx ps ps' ks) 1000 b b' with
+            | some (a, a') => s!"the body of {f} stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'} {funNote (S.scope o tp) (paramsCtx ps ps' ks) a' a}"
             | none => s!"the body of {f} is lowered, but not at its kind or its parameters")
         | _, _ => some s!"{f} or {g} has no body"
     | none => none

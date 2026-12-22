@@ -230,6 +230,11 @@ def srcFun (R : InputRead) (f : Id) : Option (List Id × Expr) :=
 def varsCtx (xs : List (Id × LK)) : Id → Option (Expr × LK) := fun z =>
   (xs.lookup z).map fun k => (.Variable z, k)
 
+/-- The constructors of the input at the type arguments of the instances that `L` matches with
+constructors of Logos. -/
+def ctorInsts (R : InputRead) (L : Link) : List (Id × List Ty) :=
+  L.κ.map fun ((c, i), _) => (c, L.instTargs R i)
+
 /-- Whether the term `u`, of the type `T`, has the value of a value of the input of the kind `k`, to
 the depth `n`: a code (`capCodeB`), a term of a type whose values are all lowerings of values of the
 kind, a constant that `Δ` defines as such a term, or the call of a function of the input that always gives a value (`classOf`), whose arguments
@@ -241,12 +246,12 @@ def capTermB (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : Lis
     (match k with
     | .code g => (T matches .IntegerType) && capCodeB R L D Γ g u
     | k => capValB D Γ T u &&
-      lamArgsB D (L.sig R).ctors (L.sig R).kinds (L.κ.map Prod.fst) [k] [T]) ||
+      lamArgsB D (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) [k] [T]) ||
     (Δ.any fun d => decide (d.1 = u) && valueSortB d.2 && capTermB R L D S Γ Δ n k T d.2) ||
     S.any fun s => !s.prop && tyBeq s.ret T &&
       decide (u = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs u)) &&
       decide ((s.params.map Prod.fst).Nodup) &&
-      R.funs.any fun | .FunDef f _ _ _ _ _ => match (L.sig R).funs f with
+      R.funs.any fun | .FunDef f _ _ _ _ _ => match (L.sig R).funs f none with
         | some (g, ks, _) => g == s.name && decide (ks.length = s.params.length) &&
           decide ((smtArgs u).length = s.params.length) &&
           (classOf (srcFun R) 1000 ((s.params.map Prod.fst).zip (ks.map ValClass.ofKind))
@@ -312,7 +317,7 @@ def lamFailOkB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) : Bool 
   | (c, _) :: xs => match lamInfo L c with
     | some (true, ps, b, h) => match (L.sig R).apps h with
       | some (ks, _) => appReflB R L h &&
-        lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (L.κ.map Prod.fst) ks
+        lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks
           (xs.map Prod.snd) &&
         decide (ps.length = xs.length) &&
         reflB (L.sig R) (appReflB R L) (srcFun R) (qryFun r) 1000

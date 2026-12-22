@@ -197,11 +197,12 @@ def pwitKind (W : Id → Option (Id × Id)) (nm : Id → List Ty → Id) : Ty �
   | .ADTType s (T :: Ts) => some (.data (nm s (erase_all (T :: Ts))))
   | T => uwitKind nm T
 
-theorem uwitKind_kept {T : Ty} (h : keptTy T = true) : uwitKind T = witKind T := by
+theorem uwitKind_kept {nm : Id → List Ty → Id} {T : Ty} (h : keptTy T = true) :
+    uwitKind nm T = witKind T := by
   cases T <;> simp [keptTy] at h <;> rfl
 
-theorem pwitKind_kept {W : Id → Option (Id × Id)} {T : Ty} (h : keptTy T = true) :
-    pwitKind W T = witKind T := by
+theorem pwitKind_kept {W : Id → Option (Id × Id)} {nm : Id → List Ty → Id} {T : Ty}
+    (h : keptTy T = true) : pwitKind W nm T = witKind T := by
   cases T <;> simp [keptTy] at h <;> rfl
 
 /-- The variable of the query that `ω` matches with the parameter `x` of the type `T` of a
@@ -3014,8 +3015,8 @@ def ctorCheck (S : LSig) (cs : List Constructor) (ss : List ADTSort) (cs' : List
 `S` is of a sort without an invariant in the input. -/
 theorem ctorCheck_ctorOf {S : LSig} {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : _}
-    {cs' : List Constructor} {ss' : List ADTSort} {c c' : Id}
-    (h : ctorCheck S cs ss cs' ss' c c' = true) (hp : S.isPartial = true)
+    {cs' : List Constructor} {ss' : List ADTSort} {i c c' : Id}
+    (h : ctorCheck S cs ss cs' ss' i c c' = true) (hp : S.isPartial = true)
     (hi : S.invs c = none) : ∃ fs, Inox.Lowered.CtorOf c fs (.Program fns cs ss is eqm ft) := by
   unfold ctorCheck at h
   split at h
