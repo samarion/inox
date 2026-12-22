@@ -7556,17 +7556,24 @@ end
 semantics follows, are distinct where these are. -/
 theorem distinct_map {O : Oracle} (hO : O.Sound) {Ps P : Program} {Rr : Value → Value → Prop}
     (hq : EqOn O Ps P Rr) (hn : Inox.Lowered.NoClo Rr) (f : Value → Value) {fuel : Int} :
-    ∀ {xs : List Value}, (∀ x ∈ xs, Rr x (f x)) →
-      distinct_values O Ps fuel xs = distinct_values O P fuel (xs.map f)
-  | [], _ => by simp only [distinct_values, List.map_nil]
-  | x :: xs, h => by
+    ∀ {xs : List Value}, (∀ x ∈ xs, Rr x (f x)) → distinct_values O Ps fuel xs = .Ok true →
+      distinct_values O P fuel (xs.map f) = .Ok true
+  | [], _, _ => by simp only [distinct_values, List.map_nil]
+  | x :: xs, h, hd => by
     have hx := h x (by simp)
     have hr : ∀ y ∈ xs, Rr y (f y) := fun y hy => h y (List.mem_cons_of_mem _ hy)
-    simp only [List.map_cons, distinct_values, (hn hx).1, (hn hx).2, Bool.false_eq_true, dite_false]
-    rw [Inox.Lowered.set_contains_pm hO hq hx (xs := xs) (xs' := xs.map f)
-      ⟨fun y hy => ⟨f y, List.mem_map_of_mem hy, hr y hy⟩, fun y hy => by
-        obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy; exact ⟨z, hz, hr z hz⟩⟩,
-      distinct_map hO hq hn f hr]
+    simp only [List.map_cons, distinct_values, (hn hx).1, (hn hx).2, Bool.false_eq_true,
+      dite_false] at hd ⊢
+    split at hd
+    · next b hb =>
+      rw [Inox.Lowered.set_contains_pm hO hq hx (xs := xs) (xs' := xs.map f)
+        ⟨fun y hy => ⟨f y, List.mem_map_of_mem hy, hr y hy⟩, fun y hy => by
+          obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy; exact ⟨z, hz, hr z hz⟩⟩ hb]
+      cases b
+      · simp only [Bool.false_eq_true, dite_false] at hd ⊢
+        exact distinct_map hO hq hn f hr hd
+      · simp at hd
+    all_goals cases hd
 
 theorem map_keys_map (f g : Value → Value) : ∀ es : List MapEntry,
     map_keys (es.map fun e => .MapEntry (f (entryKey e)) (g (entryVal e))) = (map_keys es).map f
@@ -7704,10 +7711,8 @@ theorem ek_has_type : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekOf
       · have h2 := ht.2.2
         simp only [decide_eq_true_eq] at h2 ⊢
         obtain ⟨f, hf⟩ := h2
-        exact ⟨f, by
-          rw [← distinct_map hO (hQ (ekOf_elK hdE he')) (hNC (ekOf_elK hdE he')) _ fun x hx =>
-            ⟨ek_has hD he' (h x hx), ek_vk hD hE hK he' (rep_self (h x hx))⟩]
-          exact hf⟩
+        exact ⟨f, distinct_map hO (hQ (ekOf_elK hdE he')) (hNC (ekOf_elK hdE he')) _ (fun x hx =>
+          ⟨ek_has hD he' (h x hx), ek_vk hD hE hK he' (rep_self (h x hx))⟩) hf⟩
   | .MapType A B, _, hok, he, _, hx, ht => by
     simp only [ekTyOk, Bool.and_eq_true] at hok
     obtain ⟨⟨hA, hB⟩, -⟩ := hok
@@ -7732,11 +7737,9 @@ theorem ek_has_type : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekOf
       · rw [map_keys_map]
         simp only [decide_eq_true_eq] at htk ⊢
         obtain ⟨f, hf⟩ := htk
-        exact ⟨f, by
-          rw [← distinct_map hO (hQ (ekOf_elK hdE hka)) (hNC (ekOf_elK hdE hka)) _ fun x hx => by
-            obtain ⟨b, hb⟩ := mem_map_keys hx
-            exact ⟨ek_has hD hka (h1 x b hb), ek_vk hD hE hK hka (rep_self (h1 x b hb))⟩]
-          exact hf⟩
+        exact ⟨f, distinct_map hO (hQ (ekOf_elK hdE hka)) (hNC (ekOf_elK hdE hka)) _ (fun x hx => by
+          obtain ⟨b, hb⟩ := mem_map_keys hx
+          exact ⟨ek_has hD hka (h1 x b hb), ek_vk hD hE hK hka (rep_self (h1 x b hb))⟩) hf⟩
   | .ADTType _ (_ :: _), _, _, he, _, _, _ | .BagType _, _, _, he, _, _, _
   | .FunctionType _ _, _, _, he, _, _, _ | .PropType, _, _, he, _, _, _
   | .PiType _ _, _, _, he, _, _, _ | .SigmaType _ _, _, _, he, _, _, _ => by simp [ekOf] at he
