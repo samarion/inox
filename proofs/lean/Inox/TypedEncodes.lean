@@ -5,8 +5,8 @@ import Inox.TypedEncoder
 # What the encoder of typed expressions makes of them is an encoding
 
 `enc_encodes`: an expression that type checks, of the type `T`, without the gaps of `gapFree`,
-relates to what `enc` makes of it by `Encodes` at the kind of `T`, with `cl = true`, given the
-rules that `Encodes` lacks (`Missing`) and a signature that describes the program (`Fit`). The
+relates to what `enc` makes of it by `Encodes` at the kind of `T`, with `cl = true`, given a
+signature that describes the program (`Fit`). The
 kinds of the variables are those of their types in the context (`ctxKinds`), or any that agree
 with these on the variables free in the encoding (`Agree`).
 -/
@@ -217,11 +217,12 @@ macro "ihl" a:term:max h:term:max : term => `(IHL $a (by simp at hs; omega) _ $h
 macro "sck" h:term:max : term => `(scalar_kind _ $h)
 
 set_option maxHeartbeats 4000000 in
-theorem enc_encodes_lt (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
+theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     sizeOf e < n → ∀ (ctx : List Param) (T : Ty) (Γ : Id → Option Kind),
     type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T → anyE gapE (nbq N) e = false →
     Agree K Γ ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) →
     Encodes N S Te true Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) (kindOf K T) false := by
+  have hM : Missing N S Te := Missing.holds
   intro n
   induction n with
   | zero => intro e h; omega
@@ -1216,41 +1217,43 @@ theorem enc_encodes_lt (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt sub) : 
             exact .single _ hTe hRe .refl k hk hkb ee
           · simp only [enc, hk, ↓reduceIte] at hA ⊢
             have ee := IH e hse.1 _ _ _ he hge.1 (hA.of fun x hx => by simp [occurs_free, hx])
-            exact hM.singleLet _ hTe hRe .refl hkb ee (.int k) _ (hF.fresh _ _ rfl)
+            exact .singleLet _ hTe hRe .refl hkb ee _ (.int k) (.int k)
         · have heq : enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.FiniteBag [.ExprPair e m] base) =
               .Let (K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
                 (singleTree N (encTy N (K.elemTy base))
                   (.Variable (K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m))) (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m)) := by
             cases m <;> first | (exfalso; exact hlit ⟨_, rfl⟩) | simp only [enc]
           rw [heq] at hA ⊢
-          have hfr := hF.fresh _ (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) rfl
+          generalize hxd : K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) = x at hA ⊢
+          have hfr := hF.fresh x (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) hxd
           have ee := IH e hse.1 _ _ _ he hge.1 (hA.of fun x hx => by simp [occurs_free, hx])
-          have em := IH m hse.2 _ _ _ hm hge.2 (hA.of fun x hx => by
-              have : x ≠ K.fresh (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx m) := fun h => by rw [h] at hx; simp_all
-              simp [occurs_free, singleTree, occurs_free_exprs, hx, this])
-          exact hM.singleLet _ hTe hRe .refl hkb ee em _ hfr
+          have em := IH m hse.2 _ _ (fun y => if y = x then none else Γ y) hm hge.2 (fun y t hy ht => by
+              have hne : y ≠ x := fun h => by rw [h] at hy; simp_all
+              simp only [hne, ↓reduceIte]
+              exact hA y t (by simp [occurs_free, singleTree, occurs_free_exprs, hy, hne]) ht)
+          exact .singleLet _ hTe hRe .refl hkb ee x em em
       · cases hT
 
 /-- What the encoder makes of an expression that type checks, without the gaps of `gapFree`, is an
 encoding of it at the kind of its type, with `cl = true`, where the kinds of the variables free in
 the encoding are those of their types. -/
-theorem enc_encodes (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt sub) {ctx : List Param}
+theorem enc_encodes (hF : Fit N S Te K cs ss gt sub) {ctx : List Param}
     {e : Expr} {T : Ty} {Γ : Id → Option Kind}
     (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) (hg : gapFree N e = true)
     (hA : Agree K Γ ctx (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)) :
     Encodes N S Te true Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) (kindOf K T) false :=
-  enc_encodes_lt hM hF _ e (Nat.lt_succ_self _) ctx T Γ hT (by simpa [gapFree] using hg) hA
+  enc_encodes_lt hF _ e (Nat.lt_succ_self _) ctx T Γ hT (by simpa [gapFree] using hg) hA
 
 /-- The kinds of the types of the variables of a context. -/
 def ctxKinds (K : EncCfg) (ctx : List Param) : Id → Option Kind := fun x => (ctx_type ctx x).map (kindOf K)
 
 /-- `enc_encodes` with the kinds of the types of the context. -/
-theorem enc_encodes_ctx (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt sub) {ctx : List Param}
+theorem enc_encodes_ctx (hF : Fit N S Te K cs ss gt sub) {ctx : List Param}
     {e : Expr} {T : Ty} (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T)
     (hg : gapFree N e = true) :
     Encodes N S Te true (ctxKinds K ctx) e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
       (kindOf K T) false :=
-  enc_encodes hM hF hT hg fun _ _ _ ht => by simp [ctxKinds, ht]
+  enc_encodes hF hT hg fun _ _ _ ht => by simp [ctxKinds, ht]
 
 end Main
 

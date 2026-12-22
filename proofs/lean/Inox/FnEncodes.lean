@@ -20,8 +20,7 @@ variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value →
   {Te : Nat → Ty → Prop} {K : EncCfg} {fs : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
 
-theorem fn_rel (hM : Missing N S Te)
-    (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
+theorem fn_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
@@ -38,6 +37,6 @@ theorem fn_rel (hM : Missing N S Te)
         (erase (O.resolve (env_types env) (.FunctionType ts u))) f) :
     ∃ f', Rel O P N R E T0 Ko S (kindOf K (O.resolve (env_types env) (.FunctionType ts u))) f f' := by
   obtain ⟨_, _, _, -, -, -, -, hadm⟩ := (Inox.Lowered.has_type_fn hO hTW).1 hf
-  exact admitted_rel hM hC hBK hKS hKP hkR hO hnc htp hadm ha
+  exact admitted_rel hC hBK hKS hKP hkR hO hnc htp hadm ha
 
 end Inox.Encoded

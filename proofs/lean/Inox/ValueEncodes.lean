@@ -280,8 +280,7 @@ theorem tuple_rel : ∀ {ts : List Ty} {xs : List Value}, ts.length = xs.length 
 
 /-- Every value that checks has an encoding: a value of the encoded program that relates to it at
 the kind of its type. -/
-theorem value_rel (hM : Missing N S Te)
-    (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
+theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
@@ -420,14 +419,13 @@ theorem value_rel (hM : Missing N S Te)
           have hs := hex'.choose_spec
           rw [← hfw, hwt] at hs
           exact hs
-        have hr := closure_value_rel hM hF hcx hv hg hTy f hf
+        have hr := closure_value_rel hF hcx hv hg hTy f hf
         rw [← kindOf_erase, hTe, kindOf_erase] at hr
         exact ⟨_, hr⟩
 
 /-- `value_rel` for a value admitted at `t`, such as one that `has_type` gives at a type of
 functions: it checks at `erase t` under some instances of the functions of the program. -/
-theorem admitted_rel (hM : Missing N S Te)
-    (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
+theorem admitted_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
@@ -446,7 +444,7 @@ theorem admitted_rel (hM : Missing N S Te)
   simp only [decide_eq_true_eq, Bool.and_eq_true] at hv
   obtain ⟨⟨gt, h1, h2⟩, -⟩ := hv
   rw [← kindOf_erase]
-  exact value_rel hM hC hBK hKS hKP hkR hO hnc htp (ha gt h1) h2
+  exact value_rel hC hBK hKS hKP hkR hO hnc htp (ha gt h1) h2
 
 end Main
 

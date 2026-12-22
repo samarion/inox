@@ -4188,7 +4188,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.elem [encTy N (T0 i)] [ve', .IntV n]]],
               max (max (max n2 n3) n4) 1, fun hu => by bnd hu,
               .bag i _ _ N.node _ ⟨hk, hpos, rfl, trivial⟩ (enc_single (hB.key i) hr n _ _ _)
-                (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase),
+                (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
+                (.node 0 .leaf (.elem ve' n (Int.le_of_lt hpos))),
               fun f hf => ?_⟩
             simp only [fevalA, e2 f (by omega)]
             simp only [fevalA, feval_boolA, feval_listA, hlx, e3 f (by omega),
@@ -4204,7 +4205,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
             [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.leaf [encTy N (T0 i)] []]],
               max (max n2 n3) 1, fun hu => by bnd hu,
               .bag i _ _ N.node _ trivial (enc_union (hB.keyS i) (xs := []) (ys := []) trivial trivial (enc_empty _) (enc_empty _) _)
-                (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase), fun f hf => ?_⟩
+                (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase) (.node 0 .leaf .leaf),
+                fun f hf => ?_⟩
             simp only [fevalA, e2 f (by omega)]
             simp only [fevalA, feval_boolA, feval_listA, e3 f (by omega),
               arith_lt, hpos, decide_false,

@@ -696,11 +696,9 @@ inductive Rnd1 : (Expr → Expr → Expr) → Prop where
 section Missing
 variable (N : Names) (S : Sig) (Te : Nat → Ty → Prop)
 
-/-- The rules that `Encodes` lacks for the expressions that type check: the operators on scalar
-values at every scalar kind that `type_of` accepts them at, of which `Encodes` has those whose
-operands are of the kinds that the operator evaluates, and the bags of one element whose
-multiplicity isn't a positive literal, whose encoding binds the element to a variable `x` that the
-multiplicity doesn't read. -/
+/-- The rules for the operators on scalar values at every scalar kind that `type_of` accepts them
+at, in the form that `enc_encodes` uses. `Missing.holds`: `Encodes` has them, by `Encodes.prim1`
+to `Encodes.prim4` at any kind of the operands. -/
 structure Missing : Prop where
   arith2 : ∀ {f : Expr → Expr → Expr}, Arith2 f → ∀ {Γ : Id → Option Kind} {a a' b b' : Expr} {k : Kind},
     IsScalarK k → Encodes N S Te true Γ a a' k false → Encodes N S Te true Γ b b' k false →
@@ -735,12 +733,53 @@ structure Missing : Prop where
   fpToReal : ∀ {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
     Encodes N S Te true Γ a a' k false →
     Encodes N S Te true Γ (.FPToReal a) (.FPToReal a') (.prim .real) false
-  singleLet : ∀ {Γ : Id → Option Kind} (i : Nat) {T : Ty}, Te i T → ∀ {e e' m m' : Expr} {k : Kind}
-    {base A : Ty}, Refines T base → Refines (encTy N T) A → BagKind S i k →
-    Encodes N S Te true Γ e e' k false → Encodes N S Te true Γ m m' .int false →
-    ∀ x : Id, occurs_free x m' = false →
-    Encodes N S Te true Γ (.FiniteBag [.ExprPair e m] base)
-      (.Let x e' (singleTree N A (.Variable x) m')) (.bag i) false
+
+variable {N S Te} in
+theorem Missing.holds : Missing N S Te where
+  arith2 := by
+    intro f hf Γ a a' b b' k hk ha hb
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    cases hf <;> exact .prim2 (pa := pk) (pb := pk) (k := pk) (by constructor) ha hb
+  arith1 := by
+    intro f hf Γ a a' k hk ha
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    cases hf <;> exact .prim1 (pa := pk) (k := pk) (by constructor) ha
+  cmp2 := by
+    intro f hf Γ a a' b b' k hk ha hb
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    cases hf <;> exact .prim2 (pa := pk) (pb := pk) (k := .bool) (by constructor) ha hb
+  test1 := by
+    intro f hf Γ a a' k hk ha
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    cases hf <;> exact .prim1 (pa := pk) (k := .bool) (by constructor) ha
+  rnd2 := by
+    intro f hf Γ r r' a a' b b' k hk hr ha hb
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    cases hf <;> exact .prim3 (pa := .prim .rm) (pb := pk) (pc := pk) (k := pk) (by constructor) hr ha hb
+  fma := by
+    intro Γ r r' a a' b b' c c' k hk hr ha hb hc
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    exact .prim4 (pa := .prim .rm) (pb := pk) (pc := pk) (pd := pk) (k := pk) (by constructor) hr ha hb hc
+  rnd1 := by
+    intro f hf Γ r r' a a' k hk hr ha
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    cases hf <;> exact .prim2 (pa := .prim .rm) (pb := pk) (k := pk) (by constructor) hr ha
+  fpCast := by
+    intro ex m Γ r r' a a' k hk hr ha
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim .fp) (by constructor) hr ha
+  fpFromBinary := by
+    intro ex m Γ a a' k hk ha
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    exact .prim1 (pa := pk) (k := .prim .fp) (by constructor) ha
+  fpToBV := by
+    intro w sg Γ r r' a a' k hk hr ha
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    exact .prim2 (pa := .prim .rm) (pb := pk) (k := .prim .bv) (by constructor) hr ha
+  fpToReal := by
+    intro Γ a a' k hk ha
+    obtain ⟨pk, rfl⟩ := primKind_of_scalar hk
+    exact .prim1 (pa := pk) (k := .prim .real) (by constructor) ha
 
 end Missing
 

@@ -46,7 +46,7 @@ makes of its function, given related type bindings and related values of the var
 function captures. -/
 theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop}
-    (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt sub) {ctx ps : List Param} {b : Expr}
+    (hF : Fit N S Te K cs ss gt sub) {ctx ps : List Param} {b : Expr}
     {T : Ty} (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = some T)
     (hg : gapFree N (.Lambda ps b) = true) {tys tys' : List TypeBinding}
     {vars vars' : List Binding} (hTy : TysAt O N Te T0 tys tys')
@@ -57,7 +57,7 @@ theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → 
       (.ClosureV (encParams N ps)
         (enc N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b)
         (.Env tys' vars')) := by
-  have he := enc_encodes_ctx hM hF hT hg
+  have he := enc_encodes_ctx hF hT hg
   have hlam : enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = .Lambda (encParams N ps)
       (enc N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b) := by simp only [enc]
   rw [hlam] at he
@@ -131,7 +131,7 @@ variables that relate to `v` at the kinds of their types. -/
 theorem closure_value_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop}
     {ps : List Param} {b : Expr} {tys tys' : List TypeBinding} {vars : List Binding}
-    (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt (env_subst O tys)) {ctx : List Param}
+    (hF : Fit N S Te K cs ss gt (env_subst O tys)) {ctx : List Param}
     {T : Ty} (hc : captured_ctx O (.Program fs cs ss is' eqv ft) gt (.Lambda ps b) [] vars = some ctx)
     (hv : value_type O (.Program fs cs ss is' eqv ft) gt (.ClosureV ps b (.Env tys vars)) = some T)
     (hg : gapFree N (.Lambda ps b) = true) (hTy : TysAt O N Te T0 tys tys') (f : Value → Value)
@@ -145,7 +145,7 @@ theorem closure_value_rel {O : Oracle} {P : Program} {R : Nat → Value → Valu
   have hT : type_of (.Program fs cs ss is' eqv ft) gt (env_subst O tys) ctx (.Lambda ps b) = some T := by
     simp only [value_type, hc] at hv
     simpa only [type_of] using hv
-  refine closure_rel hM hF hT hg hTy fun x t hx ht => ?_
+  refine closure_rel hF hT hg hTy fun x t hx ht => ?_
   obtain ⟨-, -, v, hl, hvt⟩ := captured_ctx_type hc x t ht
   exact ⟨v, f v, hl, lookup_encVars f hl, hf x v t hx hl hvt⟩
 

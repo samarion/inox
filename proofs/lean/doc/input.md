@@ -319,9 +319,6 @@ too.
 
 **What it assumes.**
 
-- The rules that `Encodes` lacks (`Missing`): the operators on scalar values at every scalar kind
-  that `type_of` accepts them at, such as `+` on booleans, and the bag of one element as `enc`
-  encodes it.
 - A signature that describes the program (`Fit`): the kinds of the fields of constructors, of the
   selectors and of the parameters and results of the instances of functions that the expression
   calls, either at types of elements (`Sig.funs`) or at their own type arguments
