@@ -19,6 +19,8 @@ type, so the values of a type are those of all the kinds that are the same up to
 
 - `graphTy_typingGS`: a graph that answers a typing symbol, a function of one parameter to the
   Booleans, by `typingGS` answers it as `GraphTy` asks, for every type.
+- `typingGB`: the same with a choice of the meaning at types of function values, which guards of
+  arguments need to be the strict one (below).
 - `typingGS_true`: where the call is `true`, a value of the same SMT value is the lowering of a
   value of the type of the input, which a quantifier guarded by the typing symbol needs.
 - `typingGS_of`: the call is `true` at the lowering of a value of the type, which the typings of
@@ -75,17 +77,53 @@ noncomputable def typingGS (D : List Data) (O : Oracle) (Ps : Program) (K : CMap
       (TypingAt O Ps K C env k T v' ∨ OpenAt O Ps K C env k T v'))))
   | _ => .Stuck
 
-/-- A graph that answers a typing symbol by `typingGS` answers it as `GraphTy` asks. -/
-theorem graphTy_typingGS {G : Graph} {D : List Data} {O : Oracle} {Ps : Program}
+open Classical in
+/-- `typingGS` with a choice of its meaning at types of function values: with `opn`, it is `true` also
+of the function values whose typing isn't determined to fail. Without it, it is the strict meaning,
+which the guards of the arguments of a function need: the input says that a contract of its result
+holds only of arguments that are of the types of the parameters. -/
+noncomputable def typingGB (opn : Bool) (D : List Data) (O : Oracle) (Ps : Program) (K : CMap)
+    (C : Codes) (env : Env) (k : LK) (T : Ty) : List Value → Result Value
+  | [w] => .Ok (.BoolV (decide (∃ v', trV D v' = trV D w ∧
+      (TypingAt O Ps K C env k T v' ∨ opn = true ∧ OpenAt O Ps K C env k T v'))))
+  | _ => .Stuck
+
+theorem typingGB_open {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {env : Env}
+    {k : LK} {T : Ty} : typingGB true D O Ps K C env k T = typingGS D O Ps K C env k T := by
+  funext vs
+  match vs with
+  | [_] =>
+    unfold typingGB typingGS
+    exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_decide.mpr (by
+      simp only [true_and]))
+  | [] | _ :: _ :: _ => rfl
+
+/-- The two meanings of a typing symbol are the same at types of values other than function
+values. -/
+theorem typingGB_eq {opn : Bool} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes}
+    {env : Env} {k : LK} {T : Ty} (hT : isFnTy T = false) :
+    typingGB opn D O Ps K C env k T = typingGS D O Ps K C env k T := by
+  have hn : ∀ v', ¬ OpenAt O Ps K C env k T v' := fun _ ⟨_, _, _, h, _⟩ => by
+    rw [h.1] at hT; cases hT
+  funext vs
+  match vs with
+  | [_] =>
+    unfold typingGB typingGS
+    exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_decide.mpr (by
+      simp only [hn, and_false]))
+  | [] | _ :: _ :: _ => rfl
+
+/-- A graph that answers a typing symbol by `typingGB` answers it as `GraphTy` asks. -/
+theorem graphTy_typingGB {opn : Bool} {G : Graph} {D : List Data} {O : Oracle} {Ps : Program}
     {K : CMap} {C : Codes} {env : Env} {k : LK} {T : Ty} {s : Sig} {A : Ty}
-    (hG : G s.name = some (typingGS D O Ps K C env k T)) (hp : s.params.map Prod.snd = [A])
+    (hG : G s.name = some (typingGB opn D O Ps K C env k T)) (hp : s.params.map Prod.snd = [A])
     (hr : s.ret = .BooleanType) : GraphTy G D s := by
   refine ⟨_, hG, fun vs v hvs hv => ?_⟩
   rw [hp] at hvs
   obtain ⟨w, rfl⟩ : ∃ w, vs = [w] := by
     cases hvs with
     | cons _ h => cases h; exact ⟨_, rfl⟩
-  simp only [typingGS, Result.Ok.injEq] at hv
+  simp only [typingGB, Result.Ok.injEq] at hv
   subst hv
   refine ⟨by rw [hr]; exact trivial, fun vs' v' hvs' heq hv' => ?_⟩
   rw [hp] at hvs'
@@ -93,9 +131,40 @@ theorem graphTy_typingGS {G : Graph} {D : List Data} {O : Oracle} {Ps : Program}
     cases hvs' with
     | cons _ h => cases h; exact ⟨_, rfl⟩
   have e : trV D w = trV D w' := by simpa using heq
-  simp only [typingGS, Result.Ok.injEq] at hv'
+  simp only [typingGB, Result.Ok.injEq] at hv'
   subst hv'
   rw [e]
+
+/-- A graph that answers a typing symbol by `typingGS` answers it as `GraphTy` asks. -/
+theorem graphTy_typingGS {G : Graph} {D : List Data} {O : Oracle} {Ps : Program}
+    {K : CMap} {C : Codes} {env : Env} {k : LK} {T : Ty} {s : Sig} {A : Ty}
+    (hG : G s.name = some (typingGS D O Ps K C env k T)) (hp : s.params.map Prod.snd = [A])
+    (hr : s.ret = .BooleanType) : GraphTy G D s :=
+  graphTy_typingGB (hG.trans (congrArg some typingGB_open.symm)) hp hr
+
+open Classical in
+/-- Where the call of a typing symbol with either meaning is `true`, a value of the same SMT value is
+the lowering of a value of the type, or, with `opn`, of a function value whose typing isn't
+determined to fail. -/
+theorem typingGB_true {opn : Bool} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value}
+    (h : typingGB opn D O Ps K C env k T [w] = .Ok (.BoolV true)) :
+    ∃ v', trV D v' = trV D w ∧
+      (TypingAt O Ps K C env k T v' ∨ opn = true ∧ OpenAt O Ps K C env k T v') := by
+  unfold typingGB at h
+  simp only [Result.Ok.injEq, Value.BoolV.injEq] at h
+  exact of_decide_eq_true h
+
+open Classical in
+/-- The call of a typing symbol with either meaning is `true` at the lowering of a value of the
+type. -/
+theorem typingGB_of {opn : Bool} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {v' : Value} (h : TypingAt O Ps K C env k T v') :
+    typingGB opn D O Ps K C env k T [v'] = .Ok (.BoolV true) := by
+  unfold typingGB
+  exact congrArg (fun b => Result.Ok (Value.BoolV b))
+    (decide_eq_true (show ∃ u', trV D u' = trV D v' ∧
+      (TypingAt O Ps K C env k T u' ∨ opn = true ∧ OpenAt O Ps K C env k T u') from ⟨v', rfl, .inl h⟩))
 
 open Classical in
 /-- Where the call of a typing symbol is `true`, a value of the same SMT value is the lowering of

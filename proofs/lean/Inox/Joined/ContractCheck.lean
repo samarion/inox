@@ -14,9 +14,6 @@ open Inox.Semantics Inox.Bridge
 
 set_option linter.unusedSectionVars false
 
-/-- The type has no refinements and no dependent types. -/
-def isErased (T : Ty) : Bool := ebeq T (erase T)
-
 theorem isErased_eq {T : Ty} (h : isErased T = true) : erase T = T :=
   ((ebeq_iff_r (erase_erase T)).mp h).symm
 
@@ -25,25 +22,6 @@ theorem isErased_all : ∀ {Ts : List Ty}, Ts.all isErased = true → erase_all 
   | T :: Ts, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
     simp only [erase_all, isErased_eq h.1, isErased_all h.2]
-
-mutual
-/-- The check of `domOk`. -/
-def domCheck (total : Bool) : Ty → Bool
-  | .RefinementType _ B _ => domCheck total B
-  | .TupleType Ts => domChecks total Ts
-  | .FunctionType As _ => !total || As.all isErased
-  | .PiType _ _ => !total
-  | .SigmaType ps U => domCheckP total ps && domCheck total U
-  | T => isErased T
-/-- `domCheck` of each type. -/
-def domChecks (total : Bool) : List Ty → Bool
-  | [] => true
-  | T :: Ts => domCheck total T && domChecks total Ts
-/-- `domCheck` of the type of each parameter. -/
-def domCheckP (total : Bool) : List Param → Bool
-  | [] => true
-  | .Param _ T :: ps => domCheck total T && domCheckP total ps
-end
 
 mutual
 theorem domCheck_sound {total : Bool} : ∀ {T : Ty}, domCheck total T = true → domOk total T
@@ -78,26 +56,6 @@ theorem domCheckP_sound {total : Bool} : ∀ {ps : List Param}, domCheckP total 
     simp only [domCheckP, Bool.and_eq_true] at h
     simp only [domOkP]
     exact ⟨domCheck_sound h.1, domCheckP_sound h.2⟩
-end
-
-mutual
-/-- The check of `FreeTy`: the contracts of the type are all in the types of parameters of
-functions. An argument of the erased type is of such a type (`typed_of_freeFnTy`). -/
-def freeFnTy (total : Bool) : Ty → Bool
-  | .RefinementType _ _ _ => false
-  | .TupleType Ts => freeFnTys total Ts
-  | .FunctionType As U => domChecks total As && freeFnTy total U
-  | .PiType ps U => domCheckP total ps && freeFnTy total U
-  | .SigmaType ps U => freeFnTyP total ps && freeFnTy total U
-  | T => isErased T
-/-- `freeFnTy` of each type. -/
-def freeFnTys (total : Bool) : List Ty → Bool
-  | [] => true
-  | T :: Ts => freeFnTy total T && freeFnTys total Ts
-/-- `freeFnTy` of the type of each parameter. -/
-def freeFnTyP (total : Bool) : List Param → Bool
-  | [] => true
-  | .Param _ T :: ps => freeFnTy total T && freeFnTyP total ps
 end
 
 mutual
@@ -140,15 +98,6 @@ theorem typed_of_freeFnTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
     O.has_type P (.Env [] vars) v T = true :=
   typed_of_free hO hTW T (freeFnTy_sound hT) hv
 
-section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
-
-/-- The predicate type checks at the Booleans in `Γ`. -/
-def predCheck (Γ : List (Id × Ty)) (p : Expr) : Bool :=
-  match tcE cs ss GT [] Γ p with
-  | some .BooleanType => true
-  | _ => false
-
 theorem predCheck_sound {cs : List Constructor} {ss : List ADTSort}
     {GT : List (Id × List Ty × List Ty × Ty)} {Γ : List (Id × Ty)} {p : Expr}
     (h : predCheck cs ss GT Γ p = true) : tcE cs ss GT [] Γ p = some .BooleanType := by
@@ -156,67 +105,6 @@ theorem predCheck_sound {cs : List Constructor} {ss : List ADTSort}
   split at h
   · assumption
   · cases h
-
-mutual
-/-- The check of `EnvOk`. -/
-def envCheck (Γ : List (Id × Ty)) : Ty → Bool
-  | .RefinementType x B p => envCheck Γ B && predCheck cs ss GT ((x, B) :: Γ) p &&
-    tcvTy ss (tcvSorts cs ss) (erase B)
-  | .TupleType Ts => envChecks Γ Ts
-  | .SigmaType ps U => envCheckP Γ ps && envCheck (sctx Γ ps) U
-  | T => isErased T
-/-- `envCheck` of each type. -/
-def envChecks (Γ : List (Id × Ty)) : List Ty → Bool
-  | [] => true
-  | T :: Ts => envCheck Γ T && envChecks Γ Ts
-/-- `envCheck` of the types of parameters, each in the variables of those before it. -/
-def envCheckP (Γ : List (Id × Ty)) : List Param → Bool
-  | [] => true
-  | .Param x T :: ps => envCheck Γ T && tcvTy ss (tcvSorts cs ss) (erase T) &&
-    envCheckP ((x, T) :: Γ) ps
-end
-
-/-- The check of `RawRes`. -/
-def rawResCheck (As : List Ty) (U : Ty) : Bool :=
-  As.all isErased && rawFn cs ss (erase U) || rawTy cs ss (erase U)
-
-mutual
-/-- The check of `CtOk`, with functions that are `total` or partial. -/
-def ctCheck (total er opn both same : Bool) (Γ : List (Id × Ty)) : Ty → Bool
-  | .RefinementType x B p => ctCheck total er opn both same Γ B &&
-    predCheck cs ss GT ((x, B) :: Γ) p && (both || foTy ss (foSorts cs ss) (erase B))
-  | .TupleType Ts => ctChecks total er opn both same Γ Ts
-  | .FunctionType As U => er && freeFnTy total (.FunctionType As U) ||
-    (tcvTys ss (tcvSorts cs ss) (erase_all As) &&
-      (same || opn && envChecks cs ss GT Γ As) && (total || opn) &&
-      (er || rawResCheck cs ss As U) && (er && domChecks total As || total) &&
-      ctCheck total (er && domChecks total As) opn total same Γ U)
-  | .PiType ps U => er && freeFnTy total (.PiType ps U) ||
-    (tcvTys ss (tcvSorts cs ss) (erase_params ps) &&
-      (same || opn && envCheckP cs ss GT Γ ps) && (total || opn) &&
-      (er || rawResCheck cs ss (param_types ps) U) && (er && domCheckP total ps || total) &&
-      ctCheck total (er && domCheckP total ps) opn total same
-        ((param_ids ps).zip (param_types ps) ++ Γ) U)
-  | .SigmaType ps U => ctCheckP total er opn both same Γ ps &&
-    ctCheck total er opn both (same && ps.isEmpty) (sctx Γ ps) U
-  | T => isErased T && (er || argTyOk0 cs ss T)
-/-- `ctCheck` of each type. -/
-def ctChecks (total er opn both same : Bool) (Γ : List (Id × Ty)) : List Ty → Bool
-  | [] => true
-  | T :: Ts => ctCheck total er opn both same Γ T && ctChecks total er opn both same Γ Ts
-/-- `ctCheck` of the components of a dependent tuple but the last. -/
-def ctCheckP (total er opn both same : Bool) (Γ : List (Id × Ty)) : List Param → Bool
-  | [] => true
-  | .Param x T :: ps => ctCheck total er opn both same Γ T &&
-    (both || foTy ss (foSorts cs ss) (erase T)) && ctCheckP total er opn both false ((x, T) :: Γ) ps
-end
-
-/-- **The check of the contracts inside a type**: its predicates type check, and the parameters of
-its function types are of types whose values their typings tell. With `opn`, the program doesn't
-compare functions, so that values of one class are of one class with the answers of `openAns`
-too. -/
-def ctOk (total opn : Bool) (T : Ty) : Bool := ctCheck cs ss GT total true opn true true [] T
-end
 
 section Sound
 variable {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}

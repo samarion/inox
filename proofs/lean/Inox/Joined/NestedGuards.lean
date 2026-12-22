@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.CollLow
+import Inox.Joined.ContractDefs
 import Inox.Joined.DomainContracts
 
 /-!
@@ -57,11 +58,6 @@ theorem relTs_tcvl {O' : Oracle} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O 
     RelTs (SameO O' P) Ts xs xs
   | _, _, .nil => trivial
   | _, _, .cons h t => ⟨sameO_refl (tcv_tr (tcv_oracle h)), relTs_tcvl t⟩
-
-/-- The variables that the components of a dependent tuple are typed in, the last one first. -/
-def sctx (Γ : List (Id × Ty)) : List Param → List (Id × Ty)
-  | [] => Γ
-  | .Param x T :: ps => sctx ((x, T) :: Γ) ps
 
 mutual
 /-- The types whose predicates type check in `Γ`, and that have refinements at the top, in the
@@ -287,31 +283,6 @@ theorem open_envP : ∀ (ps : List Param) {Γ : List (Id × Ty)}, EnvOkP P GT Γ
 end Open
 
 /-! ## Contracts in results -/
-
-mutual
-/-- A type of values of which type-checked closures alone say that they are of it (`typed_of_raw`):
-one of `argTyOk0`, or of tuples of such types. -/
-def rawTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .TupleType Ts => rawTys cs ss Ts
-  | T => argTyOk0 cs ss T
-/-- `rawTy` of each type. -/
-def rawTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
-  | [] => true
-  | T :: Ts => rawTy cs ss T && rawTys cs ss Ts
-end
-
-mutual
-/-- `rawTy`, or the type of functions whose results are of such types: where functions are total, a
-function value of the type is known by one of its class that is of it (`raw_csame`). -/
-def rawFn (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType As U => tcvTys ss (tcvSorts cs ss) As && rawFn cs ss U
-  | .TupleType Ts => rawFns cs ss Ts
-  | T => argTyOk0 cs ss T
-/-- `rawFn` of each type. -/
-def rawFns (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
-  | [] => true
-  | T :: Ts => rawFn cs ss T && rawFns cs ss Ts
-end
 
 /-- What the results at arguments of the erased parameter types `As` are of, for a function value
 that isn't known to be of the erased type: the erased type `U` of its results is one that they are
