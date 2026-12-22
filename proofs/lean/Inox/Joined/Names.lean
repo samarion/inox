@@ -2,6 +2,7 @@
 import Inox.Alpha
 import Inox.Joined.Read
 import Inox.Joined.LamTR
+import Inox.Joined.ClassTypes
 import Inox.Joined.TcvOfTyped
 import Inox.Lowered.KindLike
 
@@ -1450,10 +1451,75 @@ def argLs (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (ds : Id →
   | T :: Ts => argL S A τ ds fo T && argLs S A τ ds fo Ts
 end
 
-/-- A type of an argument of a function value that is no function value: a type of `argL` of the
-plain sorts, or of `cloArg`. -/
-def Link.argC (L : Link) (R : InputRead) (T : Ty) : Bool :=
-  argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo T || L.cloArg R T
+/-- The kinds of the fields of the constructor `c` that is matched, with its sort and the type
+arguments of its instance: those of the signature (`Link.sig`). -/
+def Link.ctorKinds (L : Link) (R : InputRead) (c : Id) : Option (Id × List Ty × List LK) :=
+  match L.κ.lookup c, lookup_ctor R.ctors c with
+  | some _, .Ok (.Constructor _ s fs) =>
+    some (s, L.instTargs R s, (L.instFields R s fs).map (L.fieldKind R))
+  | _, _ => none
+
+/-- The function values of the kind `k`, those of a dispatcher, are of the erased type `U`. -/
+def Link.fnAt (L : Link) (R : InputRead) (k : LK) (U : Ty) : Bool :=
+  match k with
+  | .code g | .fn g _ => match L.appTy R g with
+    | some T => Inox.Lowered.tyEq 100 U (erase T)
+    | none => false
+  | _ => false
+
+/-- The datatype `s` is one of `S`, and `tps` are the type arguments of its instance. -/
+def Link.instAt (L : Link) (R : InputRead) (S : List Id) (s : Id) (tps : List Ty) : Bool :=
+  S.contains s && Inox.Lowered.tysEqB tps (erase_all (L.instTargs R s))
+
+/-- The sorts whose values are of one class where they are lowered to equal values (`ck`). -/
+def Link.classSorts (L : Link) (R : InputRead) : List Id :=
+  filterFix (fun S s => ckSort R.program (L.plainSorts R).contains (L.fnAt R) (L.instAt R S)
+    (L.ctorKinds R) s (erase_all (L.instTargs R s))) (R.sorts.length + 1)
+      (R.sorts.map fun | .Sort s _ _ _ => s)
+
+/-- Values of the kind `k` and the erased type `U` that are lowered to equal values are of one
+class. -/
+def Link.classOk (L : Link) (R : InputRead) (k : LK) (U : Ty) : Bool :=
+  ck R.ctors R.sorts (L.plainSorts R).contains (L.fnAt R) (L.instAt R (L.classSorts R)) k U
+
+theorem instAt_ok {L : Link} {R : InputRead} {s : Id} {tps : List Ty}
+    (h : L.instAt R (L.classSorts R) s tps = true) :
+    ckSort R.program (L.plainSorts R).contains (L.fnAt R) (L.instAt R (L.classSorts R))
+      (L.ctorKinds R) s tps = true := by
+  simp only [Link.instAt, Bool.and_eq_true, List.contains_iff_mem] at h
+  rw [Inox.Lowered.tysEqB_eq h.2]
+  exact List.all_eq_true.mp (filterFix_all (by simp)) s h.1
+
+/-- `argL` of the plain sorts. -/
+def Link.argP (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo T
+
+mutual
+/-- A type of values that an argument of a function value may be, with function values inside, whose
+kind (`argK`) carries the typing of its values: a type of `argL`, a type of function values that
+`Link.cg` gives a graph, a sort of `cloSorts` at the type arguments of its instance, and tuples of
+such types, sets of them, and maps of primitive keys to them, where the kinds of their elements give
+their classes (`classOk`). -/
+def Link.argN (L : Link) (R : InputRead) : Ty → Bool
+  | .FunctionType As B => (fnTyGraph (L.cg R) (.FunctionType As B)).isSome
+  | .RefinementType _ T _ => L.argN R T
+  | .TupleType Ts => L.argNs R Ts
+  | .SetType E => L.argP R (.SetType E) || (ekOf L.τ (L.elemData R) (.SetType E)).isNone &&
+      L.argN R E && L.classOk R (argK L.τ (L.elemData R) (L.cg R) E) (erase E)
+  | .MapType A B => L.argP R (.MapType A B) || (ekOf L.τ (L.elemData R) (.MapType A B)).isNone &&
+      L.argP R A && keyTy (erase A) && L.argN R B &&
+        L.classOk R (argK L.τ (L.elemData R) (L.cg R) B) (erase B)
+  | .ADTType s Us => L.argP R (.ADTType s Us) || L.cloArg R (.ADTType s Us) &&
+      L.classOk R (.data s) (erase (.ADTType s Us))
+  | T => L.argP R T
+/-- `argN` of each type. -/
+def Link.argNs (L : Link) (R : InputRead) : List Ty → Bool
+  | [] => true
+  | T :: Ts => L.argN R T && L.argNs R Ts
+end
+
+/-- A type of an argument of a function value that is no function value: a type of `argN`. -/
+def Link.argC (L : Link) (R : InputRead) (T : Ty) : Bool := !isFnTy T && L.argN R T
 
 theorem argLs_iff {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
     {fo : Ty → Bool} :

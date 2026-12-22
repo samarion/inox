@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ClassSet
+import Inox.Joined.ClassTypes
 import Inox.Joined.TypedEval
 
 /-!
@@ -16,39 +17,6 @@ functions are in it.
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered
-
-mutual
-/-- The kind `k` of values of the erased type `T` whose class the query knows from the values that
-they are lowered to: function values at kinds that `Fn` accepts, values of first-order types and
-kinds, of datatypes of `G`, tuples and sets of such values, maps of primitive keys to such values,
-and datatypes at the type arguments of `D`. -/
-def ck (cs : List Constructor) (ss : List ADTSort) (G : Id → Bool) (Fn : LK → Ty → Bool)
-    (D : Id → List Ty → Bool) : LK → Ty → Bool
-  | .tuple ks, .TupleType Ts => cks cs ss G Fn D ks Ts
-  | .data s, .ADTType s' tps => s == s' && D s tps ||
-      G s && foTy ss (foSorts cs ss) (.ADTType s' tps)
-  | .mset A k, .SetType T => ck cs ss G Fn D k T ||
-      foK G (.mset A k) && foTy ss (foSorts cs ss) (.SetType T)
-  | .mmap A B k w, .MapType K V => foK G k && keyTy K && ck cs ss G Fn D w V ||
-      foK G (.mmap A B k w) && foTy ss (foSorts cs ss) (.MapType K V)
-  | k, .FunctionType Ts U => Fn k (.FunctionType Ts U)
-  | k, T => foK G k && foTy ss (foSorts cs ss) T
-/-- `ck` of each kind and of the type at its position. -/
-def cks (cs : List Constructor) (ss : List ADTSort) (G : Id → Bool) (Fn : LK → Ty → Bool)
-    (D : Id → List Ty → Bool) : List LK → List Ty → Bool
-  | [], [] => true
-  | k :: ks, T :: Ts => ck cs ss G Fn D k T && cks cs ss G Fn D ks Ts
-  | _, _ => false
-end
-
-/-- The datatype `s` at the type arguments `tps` has no equality of its own, and the fields of its
-constructors that `K` gives kinds are of kinds and types of `ck`. -/
-def ckSort (P : Program) (G : Id → Bool) (Fn : LK → Ty → Bool) (D : Id → List Ty → Bool)
-    (K : Id → Option (Id × List Ty × List LK)) (s : Id) (tps : List Ty) : Bool :=
-  !sortEq (pSs P) s && (pCs P).all fun | .Constructor c s' _ => s' != s ||
-    (match K c, ctorTys (pCs P) (pSs P) s tps c with
-      | some (_, _, ks), some Fs => cks (pCs P) (pSs P) G Fn D ks (erase_all Fs)
-      | _, _ => false)
 
 theorem cks_mem {cs : List Constructor} {ss : List ADTSort} {G : Id → Bool} {Fn : LK → Ty → Bool}
     {D : Id → List Ty → Bool} : ∀ {ks : List LK} {Ts : List Ty}, cks cs ss G Fn D ks Ts = true →
@@ -221,8 +189,9 @@ include hD in
 /-- Values of a kind and a type of `ck` that are lowered to equal values are of one class, where
 function values are. -/
 theorem ck_csame (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hG : FoCtors G K.kinds)
-    (hFn : ∀ {k U x y a b}, Fn k U = true → TCV O P U x → TCV O P U y → VK K C k x a CT →
-      VK K C k y b CT' → canonD a = canonD b → CSame O P U x y) :
+    (hFn : ∀ {k Ts U x y a b}, Fn k (.FunctionType Ts U) = true → TCV O P (.FunctionType Ts U) x →
+      TCV O P (.FunctionType Ts U) y → VK K C k x a CT → VK K C k y b CT' → canonD a = canonD b →
+        CSame O P (.FunctionType Ts U) x y) :
     ∀ (n : Nat) {k : LK} {U : Ty} {x y a b : Value}, sizeOf x < n →
       ck (pCs P) (pSs P) G Fn D k U = true → TCV O P U x → TCV O P U y → VK K C k x a CT →
       VK K C k y b CT' → canonD a = canonD b → CSame O P U x y := by

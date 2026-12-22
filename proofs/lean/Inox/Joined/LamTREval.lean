@@ -2489,7 +2489,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
                   split at hv
                   · rename_i kt2 vt2 ys d2
                     obtain ⟨_, _, _, _, xs', d1', ys', d2', R, R', zs, zs', rfl, rfl, hw, ht, hw', ht', hrel⟩ :=
-                      merge_cls hO (n := n) hK hfo huu hmm1 hmm2
+                      merge_cls hO (n := n) (foTy_erase hK) hfo huu hmm1 hmm2
                     rw [hw] at hv; dsimp only at hv; rw [ht] at hv; cases hv
                     exact closeV 0 _ (fun m _ h3 h2 h1 => by
                       dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]

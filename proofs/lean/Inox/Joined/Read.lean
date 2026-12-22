@@ -819,7 +819,27 @@ refinements. -/
 def fnTyGraph (fg : List (Ty × Id)) (T : Ty) : Option Id :=
   (fg.find? fun p => Inox.Lowered.tyEq 100 p.1 (erase T)).map (·.2)
 
-/-- The kind of a parameter of the type `T` of a function value: that of its values (`valK`),
+mutual
+/-- The kind of the values of the type `T`, with function values inside: that of the values of
+`valK`, the codes of the function values of a type that `cg` gives a graph, and tuples, sets and maps
+of such kinds. -/
+def argK (τ : List (Id × Id)) (ds : Id → Bool) (cg : List (Ty × Id)) : Ty → LK
+  | .FunctionType As B => match fnTyGraph cg (.FunctionType As B) with
+    | some h => .code h
+    | none => .any
+  | .RefinementType _ T _ => argK τ ds cg T
+  | .TupleType Ts => .tuple (argKs τ ds cg Ts)
+  | .SetType E => (ekOf τ ds (.SetType E)).getD (.mset (some (erase E)) (argK τ ds cg E))
+  | .MapType A B => (ekOf τ ds (.MapType A B)).getD
+      (.mmap (some (erase A)) (some (erase B)) (argK τ ds cg A) (argK τ ds cg B))
+  | T => valK τ ds T
+/-- `argK` of each type. -/
+def argKs (τ : List (Id × Id)) (ds : Id → Bool) (cg : List (Ty × Id)) : List Ty → List LK
+  | [] => []
+  | T :: Ts => argK τ ds cg T :: argKs τ ds cg Ts
+end
+
+/-- The kind of a parameter of the type `T` of a function value: that of its values (`argK`),
 and, for a type of function values that `fg` gives a graph `h`, or `cg`, the closures that apply
 them through `h`, or their codes. -/
 def paramKind (τ : List (Id × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)) (T : Ty) : LK :=
@@ -829,7 +849,7 @@ def paramKind (τ : List (Id × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)
     | none => match fnTyGraph cg T with
       | some h => .code h
       | none => .any
-  | T => valK τ ds T
+  | T => argK τ ds cg T
 
 mutual
 /-- The kind of the result of the type `U` of a function value: that of its values (`valK`),

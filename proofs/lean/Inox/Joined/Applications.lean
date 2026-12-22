@@ -46,6 +46,7 @@ import Inox.Joined.SameTrV
 import Inox.Joined.TupleSel
 import Inox.Joined.TypeOfBridge
 import Inox.Joined.ExtKinds
+import Inox.Joined.KindClasses
 import Inox.Joined.DiffArgs
 
 namespace Inox.Joined
@@ -789,6 +790,121 @@ theorem cloArg_spec {L : Link} {R : InputRead} (hcl : L.CloSorts R (L.cloSorts R
   obtain ⟨_, _, _, _, he, _⟩ := hcl _ h.1
   exact ⟨_, _, rfl, h.1, he, Inox.Lowered.tysEqB_eq h.2⟩
 
+section
+variable {O : Oracle} {R : InputRead} {L : Link}
+
+/-- A value of the kind of a type of `argP` is of the type. -/
+theorem argP_of_has
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true)
+    {T : Ty} (ha : L.argP R T = true) {x : Value}
+    (h : Has (L.sig R).kinds (CodeTy O R L) (argK L.τ (L.elemData R) (L.cg R) T) x) :
+    OfTy R.ctors R.sorts T x ∧ TCV O R.program (erase T) x := by
+  rw [argL_argK ha] at h
+  have h0 := argL_ofTy hS ha h
+  exact ⟨h0, (argL_tcv (P := R.program) hS (fun _ h => h) T ha h0).1⟩
+
+/-- The values of the kind of a dispatcher of codes are of the type of its function values. -/
+theorem cg_of_has {T : Ty} {g : Id} (hg : fnTyGraph (L.cg R) T = some g) {x : Value}
+    (h : Has (L.sig R).kinds (CodeTy O R L) (.code g) x) :
+    (∃ ps b e, x = .ClosureV ps b e) ∧ TCV O R.program (erase T) x := by
+  cases h with
+  | code hc =>
+  obtain ⟨T'', hT'', hfp, -⟩ := hc
+  obtain ⟨Ts', U', hT', he, -⟩ := fnTyGraph_cg hg
+  rw [hT'] at hT''
+  cases hT''
+  exact ⟨funPlain_closure hfp, he ▸ hfp.2⟩
+
+mutual
+/-- A value of the kind of a type of `argN` is of the type, as `OfTy` types it and at its erasure. -/
+theorem argN_of_has
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true)
+    (hcl : L.CloSorts R (L.cloSorts R)) : ∀ {T : Ty}, L.argN R T = true → ∀ {x : Value},
+      Has (L.sig R).kinds (CodeTy O R L) (argK L.τ (L.elemData R) (L.cg R) T) x →
+        OfTy R.ctors R.sorts T x ∧ TCV O R.program (erase T) x
+  | .FunctionType As B, ha, x, h => by
+    simp only [Link.argN, Option.isSome_iff_exists] at ha
+    obtain ⟨g, hg⟩ := ha
+    simp only [argK, hg] at h
+    obtain ⟨⟨ps, b, e, rfl⟩, ht⟩ := cg_of_has hg h
+    exact ⟨.fn, ht⟩
+  | .RefinementType _ T _, ha, x, h => by
+    simp only [Link.argN] at ha
+    simp only [argK] at h
+    obtain ⟨h1, h2⟩ := argN_of_has hS hcl ha h
+    rw [erase_refinement]
+    exact ⟨.refine h1, h2⟩
+  | .TupleType Ts, ha, x, h => by
+    simp only [Link.argN] at ha
+    simp only [argK] at h
+    obtain ⟨vs, rfl⟩ := has_tuple_inv h
+    obtain ⟨h1, h2⟩ := argNs_of_has hS hcl ha h
+    simp only [erase]
+    exact ⟨.tuple (ofTys_of_forall h1), .tuple h2⟩
+  | .SetType E, ha, x, h => by
+    simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at ha
+    rcases ha with ha | ⟨⟨he, ha⟩, -⟩
+    · exact argP_of_has hS ha h
+    simp only [argK, he, Option.getD_none] at h
+    cases h with
+    | mset hx hA hn =>
+    have hp := fun x hm => argN_of_has hS hcl ha (hx x hm)
+    simp only [erase]
+    exact ⟨.set (fun x hm => (hp x hm).1) (hA _ rfl) (nodup_of_distinct hn),
+      .set (tcve_iff.2 fun x hm => (hp x hm).2)
+        (storedOk_iff.mpr ⟨(hA _ rfl).trans (erase_erase E).symm, hn⟩)⟩
+  | .MapType A B, ha, x, h => by
+    simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at ha
+    rcases ha with ha | ⟨⟨⟨⟨he, ha⟩, -⟩, hb⟩, -⟩
+    · exact argP_of_has hS ha h
+    simp only [argK, he, Option.getD_none] at h
+    cases h with
+    | mmap hk hw hd hA hB hn =>
+    have hn' := hn
+    rw [show entryKeys _ = map_keys _ from (map_keys_eq _).symm] at hn'
+    have hpk := fun a b hm => argP_of_has hS ha (hk a b hm)
+    have hpw := fun a b hm => argN_of_has hS hcl hb (hw a b hm)
+    have hpd := argN_of_has hS hcl hb hd
+    simp only [erase]
+    exact ⟨.map (fun a b hm => (hpk a b hm).1) (fun a b hm => (hpw a b hm).1) hpd.1 (hA _ rfl)
+        (hB _ rfl) (nodup_of_distinct hn'),
+      .map (tcvm_iff.2 fun a b hm => ⟨(hpk a b hm).2, (hpw a b hm).2⟩) hpd.2
+        ⟨storedOk_iff.mpr ⟨(hA _ rfl).trans (erase_erase A).symm, hn'⟩,
+          (hB _ rfl).trans (erase_erase B).symm⟩⟩
+  | .ADTType s Us, ha, x, h => by
+    simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at ha
+    rcases ha with ha | ⟨ha, -⟩
+    · exact argP_of_has hS ha h
+    obtain ⟨s', Us', he, hs, hU, rfl⟩ := cloArg_spec hcl ha
+    cases he
+    simp only [erase, hU]
+    exact (clo_of_has hcl h).1 _ rfl hs
+  | .IntegerType, ha, x, h | .BooleanType, ha, x, h | .UnitType, ha, x, h | .CharType, ha, x, h
+  | .RealType, ha, x, h | .StringType, ha, x, h | .FPType _ _, ha, x, h
+  | .RoundingModeType, ha, x, h | .BVType _ _, ha, x, h | .TypeParameter _, ha, x, h
+  | .BagType _, ha, x, h | .PropType, ha, x, h | .PiType _ _, ha, x, h
+  | .SigmaType _ _, ha, x, h => by simp only [Link.argN] at ha; exact argP_of_has hS ha h
+/-- `argN_of_has` position by position. -/
+theorem argNs_of_has
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true)
+    (hcl : L.CloSorts R (L.cloSorts R)) : ∀ {Ts : List Ty}, L.argNs R Ts = true → ∀ {xs : List Value},
+      Has (L.sig R).kinds (CodeTy O R L) (.tuple (argKs L.τ (L.elemData R) (L.cg R) Ts)) (.TupleV xs) →
+        List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts ∧ TCVL O R.program (erase_all Ts) xs
+  | [], _, [], _ => by simp only [erase_all]; exact ⟨.nil, .nil⟩
+  | [], _, _ :: _, h => by cases h
+  | T :: Ts, ha, xs, h => by
+    simp only [Link.argNs, Bool.and_eq_true] at ha
+    simp only [argKs] at h
+    cases h with
+    | tupleCons h1 hr =>
+    have a := argN_of_has hS hcl ha.1 h1
+    have b := argNs_of_has hS hcl ha.2 hr
+    simp only [erase_all]
+    exact ⟨.cons a.1 b.1, .cons a.2 b.2⟩
+end
+
+end
+
 /-- Arguments of the kinds of parameters of `ArgL` or of `fnArg` are of the types of the
 parameters, as `OfTy` types them and as `ArgT` asks: a function value of a graph of `gt` is a
 closure of the type of the graph, of the erasure of the parameter's type. -/
@@ -812,17 +928,10 @@ theorem args_of_has_fn {O : Oracle} {L : Link} {R : InputRead} {r : TermSteps}
       obtain ⟨ih1, ih2⟩ :=
         args_of_has_fn hS hcl hgt (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hr
       rcases hT T List.mem_cons_self with ha | hf | hc
-      · simp only [Link.argC, Bool.or_eq_true] at ha
-        rcases ha with ha | ha
-        · rw [argL_paramKind ha] at h1
-          have h0 := argL_ofTy hS ha h1
-          exact ⟨.cons h0 ih1, .cons ⟨⟨h0, (argL_tcv (P := R.program) hS (fun _ h => h) T ha h0).1⟩, fun hf => by
-            rw [argL_isFnTy ha] at hf; cases hf⟩ ih2⟩
-        · obtain ⟨s, Us, rfl, hs, he, hU⟩ := cloArg_spec hcl ha
-          subst hU
-          obtain ⟨h0, h2⟩ := (clo_of_has hcl h1).1 _ rfl hs
-          exact ⟨.cons h0 ih1, .cons ⟨⟨h0, by simpa only [erase, he] using h2⟩, fun hf => by
-            simp [isFnTy] at hf⟩ ih2⟩
+      · simp only [Link.argC, Bool.and_eq_true, Bool.not_eq_true'] at ha
+        rw [paramKind_argK ha.1] at h1
+        have h0 := argN_of_has hS hcl ha.2 h1
+        exact ⟨.cons h0.1 ih1, .cons ⟨h0, fun hf => by rw [ha.1] at hf; cases hf⟩ ih2⟩
       · obtain ⟨⟨g, hg⟩, As, B, rfl⟩ := fnArg_spec hf
         simp only [paramKind, hg] at h1
         cases h1 with
@@ -2480,7 +2589,7 @@ theorem appFun_appL {O : Oracle} {R : InputRead} {K : CMap}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hdet : ∀ w0 xs0 n0 r0, B w0 →
       (∃ xs'', canonDs xs'' = canonDs xs' ∧ VKs K C (Ts.map (paramKind τ ds fg cg)) xs0 xs'') →
-      List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
+      List.Forall₂ (ArgOf O R) xs0 Ts →
       apply O R.program true n0 w0 xs0 = .Ok r0 →
         lowerR R.ctors R.sorts cd K τ τs μ U r0 = lowerR R.ctors R.sorts cd K τ τs μ U r)
     (hvr : VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs')
@@ -2496,7 +2605,7 @@ theorem appFun_appL {O : Oracle} {R : InputRead} {K : CMap}
   simp only [appFun, hw]
   rw [dite_eq_left_of_eq_true (eq_true h)]
   obtain ⟨xs0, hvr0, hxs0, -, ⟨w0, m, hb0, hm⟩, _⟩ := h.choose_spec
-  rw [hdet w0 xs0 m _ hb0 hvr0 (args_ofTy (args_of_argT hxs0)) hm]
+  rw [hdet w0 xs0 m _ hb0 hvr0 (args_of_argT hxs0) hm]
 
 /-- `appFun` answers with the lowering of the value of an application whose function value has
 the code `j` and whose arguments are related to `xs'`, where all such applications that have
@@ -2506,7 +2615,7 @@ theorem appFun_app' {O : Oracle} {R : InputRead} {K : CMap}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hdet : ∀ w0 xs0 n0 r0, B w0 →
       (∃ xs'', canonDs xs'' = canonDs xs' ∧ VKs K C (Ts.map (paramKind τ ds fg cg)) xs0 xs'') →
-      List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
+      List.Forall₂ (ArgOf O R) xs0 Ts →
       apply O R.program true n0 w0 xs0 = .Ok r0 → r0 = r)
     (hvr : VKs K C (Ts.map (paramKind τ ds fg cg)) xs xs')
     (hxs : List.Forall₂ (ArgT O R H) xs Ts)
@@ -2527,7 +2636,7 @@ theorem appFun_app {O : Oracle} {R : InputRead} {K : CMap}
     (ha : apply O R.program true n w xs = .Ok r) (hr : OfTy R.ctors R.sorts U r) :
     appFun cd O R K C τ τs μ ds fg cg H Ts U (.IntV j :: xs') = .Ok (lowerR R.ctors R.sorts cd K τ τs μ U r) :=
   appFun_app' hw hbw (fun w0 xs0 n0 r0 hb0 ⟨_, hc, hvr0⟩ hxs0 hm => by
-    have := args_ib_unique hTs (args_ofTy (args_of_argT hxs)) hxs0 hvr hc hvr0
+    have := args_ib_unique hTs (args_ofTy (args_of_argT hxs)) (args_ofTy hxs0) hvr hc hvr0
     subst this
     exact hdet w0 n0 r0 hb0 hm) hvr hxs hxsS ha hr
 
@@ -2612,139 +2721,168 @@ theorem csame_of_vk {K : CMap} {cd : Ty → Value → Int} {R : InputRead} {L : 
   exact hT ▸ h
 
 section
-variable {O : Oracle} {R : InputRead} {L : Link} {S : List Id}
+variable {O : Oracle} {R : InputRead} {L : Link}
+
+/-- `argL_csame` at a type of `Link.argP`. -/
+theorem argP_csame
+    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
+    {C : Codes} {CT CT' : DCodes}
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true)
+    {T : Ty} (hT : L.argP R T = true) {x y a b : Value} (hx : OfTy R.ctors R.sorts T x)
+    (hy : OfTy R.ctors R.sorts T y)
+    (h1 : VK (L.sig R).cmap C (argK L.τ (L.elemData R) (L.cg R) T) x a CT)
+    (h2 : VK (L.sig R).cmap C (argK L.τ (L.elemData R) (L.cg R) T) y b CT')
+    (hc : canonD a = canonD b) : CSame O R.program (erase T) x y := by
+  rw [argL_argK hT] at h1 h2
+  exact argL_csame (P := R.program) hK (foCtors_plain hS) hS (fun _ h => h) hT hx hy h1 h2 hc
+
+/-- Function values at a kind of a dispatcher that are lowered at the link codes and at the default
+codes to values of the same normal form are of one class. -/
+theorem fn_csame {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) {K : CMap} {k : LK} {g : Id}
+    (hk : k = .code g ∨ ∃ n, k = .fn g n) {x y a b : Value} (ha : VK K (codesT cd) k x a (linkCT cd R L))
+    (hb : VK K (codesT cd) k y b) (hc : canonD a = canonD b) (hx : ∃ ps b e, x = .ClosureV ps b e)
+    (hy : ∃ ps b e, y = .ClosureV ps b e) (tx : TCV O R.program (erase (L.dTy R g)) x) :
+    CSame O R.program (erase (L.dTy R g)) x y := by
+  obtain ⟨_, _, _, rfl⟩ := id hy
+  obtain rfl := vk_fn_canonD hk hb hc.symm
+  exact csame_of_vk hC hk ha hb hx hy (tcv_tr tx)
+
+/-- Values at a kind and a type of `Link.classOk` that are lowered at the link codes and at the
+default codes to values of the same normal form are of one class. -/
+theorem classOk_csame
+    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
+    {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true)
+    {k : LK} {U : Ty} (hk : L.classOk R k U = true) {x y a b : Value} (hx : TCV O R.program U x)
+    (hy : TCV O R.program U y) (ha : VK (L.sig R).cmap (codesT cd) k x a (linkCT cd R L))
+    (hb : VK (L.sig R).cmap (codesT cd) k y b) (hc : canonD a = canonD b) :
+    CSame O R.program U x y := by
+  refine ck_csame (fun _ _ => instAt_ok) hK (foCtors_plain hS)
+    (fun {k Ts U x y a b} hf tx ty h1 h2 hc => ?_) _ (Nat.lt_succ_self _) hk hx hy ha hb hc
+  have hclo : ∀ {v : Value}, TCV O R.program (.FunctionType Ts U) v → ∃ ps b e, v = .ClosureV ps b e :=
+    fun hv => by
+      cases hv with
+      | base h => simp [baseV] at h
+      | clo => exact ⟨_, _, _, rfl⟩
+  have key : ∀ {g : Id}, (k = .code g ∨ ∃ n, k = .fn g n) → (match L.appTy R g with
+      | some T => Inox.Lowered.tyEq 100 (.FunctionType Ts U) (erase T)
+      | none => false) = true → CSame O R.program (.FunctionType Ts U) x y := fun {g} hk hf => by
+    split at hf
+    · next T hT =>
+      have hdT : .FunctionType Ts U = erase (L.dTy R g) := by
+        rw [Inox.Lowered.tyEq_eq _ _ _ hf]; simp [Link.dTy, hT]
+      have h := fn_csame hC hk h1 h2 hc (hclo tx) (hclo ty) (hdT ▸ tx)
+      rwa [← hdT] at h
+    · cases hf
+  unfold Link.fnAt at hf
+  split at hf
+  · exact key (.inl rfl) hf
+  · exact key (.inr ⟨_, rfl⟩) hf
+  · cases hf
 
 mutual
-/-- Values of a type of `plainField` of the sorts `S` (`CloSorts`), with function values in their
-fields, that are lowered at the link codes and at the default codes to values of the same normal
-form, are of one class. -/
-theorem cloVal_csame (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
-    {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) (hS : L.CloSorts R S) :
-    ∀ (x : Value) (U : Ty) {y a b : Value}, plainField S (L.instTargs R) U = true →
-      OfTy R.ctors R.sorts U x → OfTy R.ctors R.sorts U y → TCV O R.program (erase U) x →
-      VK (L.sig R).cmap (codesT cd) (fieldKindOfTy U) x a (linkCT cd R L) →
-      VK (L.sig R).cmap (codesT cd) (fieldKindOfTy U) y b →
-      canonD a = canonD b → CSame O R.program (erase U) x y
-  | x, .RefinementType z T p, y, a, b, hp, hx, hy, ht, ha, hb, hc => by
-    rw [erase_refinement] at ht ⊢
+/-- Values of a type of `argN` that are lowered at the link codes and at the default codes to values
+of the same normal form are of one class. -/
+theorem argN_csame
+    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
+    {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true) :
+    ∀ {T : Ty}, L.argN R T = true → ∀ {x y a b : Value}, ArgOf O R x T → ArgOf O R y T →
+      VK (L.sig R).cmap (codesT cd) (argK L.τ (L.elemData R) (L.cg R) T) x a (linkCT cd R L) →
+      VK (L.sig R).cmap (codesT cd) (argK L.τ (L.elemData R) (L.cg R) T) y b →
+      canonD a = canonD b → CSame O R.program (erase T) x y
+  | .FunctionType As B, hT, x, y, a, b, hx, hy, h1, h2, hc => by
+    simp only [Link.argN, Option.isSome_iff_exists] at hT
+    obtain ⟨g, hg⟩ := hT
+    simp only [argK, hg] at h1 h2
+    obtain ⟨Ts', U', hT', he, -⟩ := fnTyGraph_cg hg
+    have hdT : erase (L.dTy R g) = erase (.FunctionType As B) := by simp [Link.dTy, hT', he]
+    have hclo : ∀ {v : Value}, OfTy R.ctors R.sorts (.FunctionType As B) v →
+        ∃ ps b e, v = .ClosureV ps b e := fun h => by cases h; exact ⟨_, _, _, rfl⟩
+    rw [← hdT]
+    exact fn_csame hC (.inl rfl) h1 h2 hc (hclo hx.1) (hclo hy.1) (hdT ▸ hx.2)
+  | .RefinementType _ T _, hT, x, y, a, b, ⟨hx, hx'⟩, ⟨hy, hy'⟩, h1, h2, hc => by
+    simp only [Link.argN] at hT
+    simp only [argK] at h1 h2
+    rw [erase_refinement] at hx' hy' ⊢
     cases hx with
     | refine hx => cases hy with
-      | refine hy => exact cloVal_csame hK hC hS x T hp hx hy ht ha hb hc
-  | x, .IntegerType, y, a, b, _, hx, hy, ht, ha, hb, hc
-  | x, .BooleanType, y, a, b, _, hx, hy, ht, ha, hb, hc => by
-    cases hx; cases hy
-    cases a <;> simp only [fieldKindOfTy, VK] at ha
-    cases b <;> simp only [fieldKindOfTy, VK] at hb
-    simp only [canonD, Value.IntV.injEq, Value.BoolV.injEq] at hc
-    subst ha; subst hb
-    subst hc
-    exact .step (cstep_self (tcv_tr ht))
-  | .ADTV c0 tps0 xs, .ADTType s Us, y, a, b, hp, hx, hy, ht, ha, hb, hc => by
-    simp only [plainField, List.contains_iff_mem, Bool.and_eq_true] at hp
-    obtain ⟨hs, hU⟩ := hp
-    cases tysEqB_eq hU
-    obtain ⟨tparams, inv, hsl, hlen, herase, hcs⟩ := hS s hs
+      | refine hy => exact argN_csame hK hC hS hT ⟨hx, hx'⟩ ⟨hy, hy'⟩ h1 h2 hc
+  | .TupleType Ts, hT, x, y, a, b, ⟨hx, hx'⟩, ⟨hy, hy'⟩, h1, h2, hc => by
+    simp only [Link.argN] at hT
+    simp only [argK] at h1 h2
     cases hx with
-    | @adt _ _ _ fsx _ _ _ _ hcx hsx hlx hvx _ hex =>
-    cases hy with
-    | adt hcy hsy hly hvy hey =>
-    rw [hsl] at hsx hsy
-    cases hsx; cases hsy
-    obtain ⟨c', tps', tps0, ks, as, rfl, hKx, hkx, hrx⟩ := vk_adt_iff.mp ha
-    obtain ⟨d', tps1, tps2, ks', bs, rfl, hKy, hky, hry⟩ := vk_adt_iff.mp hb
-    simp only [canonD, Value.ADTV.injEq] at hc
-    obtain ⟨rfl, -, hcs'⟩ := hc
-    cases hK _ _ _ hKx hKy
-    rw [hkx] at hky
-    cases hky
-    rw [hcx] at hcy
-    cases hcy
-    subst hex; subst hey
-    simp only [erase, herase] at ht ⊢
-    have hF : ctorTys (pCs R.program) (pSs R.program) s (L.instTargs R s) c0 = some _ :=
-      show ctorTys R.ctors R.sorts s _ c0 = _ by simp only [ctorTys, hcx, hsl, hlen, beq_self_eq_true, Bool.and_self, ite_true]; rfl
-    have heq : sortEq (pSs R.program) s = false :=
-      show sortEq R.sorts s = false by simp [sortEq, hsl]
-    cases ht with
-    | base h => simp [baseV] at h
-    | adt hF' ht _ =>
-    rw [hF] at hF'
-    cases hF'
-    refine csame_adt hF heq ?_
-    have hk' : (L.sig R).kinds c0 = some (s, L.instTargs R s,
-        (Inox.Simplified.substParams (tparams.zip (L.instTargs R s)) fsx).map (L.fieldKind R)) := by
-      rw [← instFieldsA_of hsl, ← instFields_eq]
-      have hκ : L.κ.lookup c0 = some _ := hKx
-      simp only [Link.sig, hκ, hcx]
-    cases hk'.symm.trans hkx
-    exact cloVals_csame hK hC hS xs _ _ (hcs _ _ (Inox.Simplified.lookup_ctor_mem hcx).1)
-      hvx hvy ht hrx hry hcs'
-  | .IntV _, .ADTType _ _, _, _, _, _, hx, _, _, _, _, _
-  | .BoolV _, .ADTType _ _, _, _, _, _, hx, _, _, _, _, _ => nomatch hx
-  | _, .UnitType, _, _, _, hp, _, _, _, _, _, _ | _, .CharType, _, _, _, hp, _, _, _, _, _, _
-  | _, .RealType, _, _, _, hp, _, _, _, _, _, _ | _, .StringType, _, _, _, hp, _, _, _, _, _, _
-  | _, .BVType _ _, _, _, _, hp, _, _, _, _, _, _ | _, .FPType _ _, _, _, _, hp, _, _, _, _, _, _
-  | _, .RoundingModeType, _, _, _, hp, _, _, _, _, _, _
-  | _, .TypeParameter _, _, _, _, hp, _, _, _, _, _, _
-  | _, .TupleType _, _, _, _, hp, _, _, _, _, _, _ | _, .SetType _, _, _, _, hp, _, _, _, _, _, _
-  | _, .BagType _, _, _, _, hp, _, _, _, _, _, _ | _, .MapType _ _, _, _, _, hp, _, _, _, _, _, _
-  | _, .FunctionType _ _, _, _, _, hp, _, _, _, _, _, _
-  | _, .PropType, _, _, _, hp, _, _, _, _, _, _ | _, .PiType _ _, _, _, _, hp, _, _, _, _, _, _
-  | _, .SigmaType _ _, _, _, _, hp, _, _, _, _, _, _ => by simp [plainField] at hp
-termination_by x U => (sizeOf x, sizeOf U)
-/-- `cloVal_csame` of the fields of a constructor. -/
-theorem cloVals_csame (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
-    {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd) (hS : L.CloSorts R S) :
-    ∀ (xs : List Value) (σ : List (Id × Ty)) (fs : List Param) {ys as bs : List Value},
-      (∀ f T, Param.Param f T ∈ fs → L.CloField R S σ f T) →
-      OfTys R.ctors R.sorts (Inox.Simplified.substParams σ fs) xs →
-      OfTys R.ctors R.sorts (Inox.Simplified.substParams σ fs) ys →
-      TCVL O R.program (erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) xs →
-      VKs (L.sig R).cmap (codesT cd) ((Inox.Simplified.substParams σ fs).map (L.fieldKind R)) xs as
-        (linkCT cd R L) →
-      VKs (L.sig R).cmap (codesT cd) ((Inox.Simplified.substParams σ fs).map (L.fieldKind R)) ys bs →
-      canonDs as = canonDs bs →
-      RelTs (CSame O R.program)
-        (erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) xs ys
-  | [], σ, [], ys, as, bs, _, _, hy, _, _, _, _ => by
-    simp only [Inox.Simplified.substParams] at hy; cases hy; trivial
-  | x :: xs, σ, .Param f T :: fs, ys, as, bs, hf, hx, hy, ht, ha, hb, hc => by
-    simp only [Inox.Simplified.substParams, param_types, List.map_cons, erase_all] at hx hy ht ha hb ⊢
-    cases hx with | cons hx hxs =>
-    cases hy with | cons hy hys =>
-    cases ht with | cons ht hts =>
-    cases as with | nil => simp [VKs] at ha | cons a0 as0 =>
-    cases bs with | nil => simp [VKs] at hb | cons b0 bs0 =>
-    simp only [VKs] at ha hb
-    obtain ⟨ha, has⟩ := ha
-    obtain ⟨hb, hbs⟩ := hb
+    | tuple hx => cases hy with
+      | tuple hy =>
+      simp only [erase] at hx' hy' ⊢
+      obtain ⟨_, he, tx⟩ := tcv_tuple hx'
+      cases he
+      obtain ⟨_, he, ty⟩ := tcv_tuple hy'
+      cases he
+      cases a <;> simp only [VK] at h1
+      cases b <;> simp only [VK] at h2
+      simp only [canonD, Value.TupleV.injEq] at hc
+      exact csame_tuple (argNs_csame hK hC hS hT (forall_of_ofTys hx) tx (forall_of_ofTys hy) ty
+        h1 h2 hc)
+  | .SetType E, hT, x, y, a, b, hx, hy, h1, h2, hc => by
+    simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at hT
+    rcases hT with hT | ⟨⟨he, -⟩, hk⟩
+    · exact argP_csame hK hS hT hx.1 hy.1 h1 h2 hc
+    simp only [argK, he, Option.getD_none] at h1 h2
+    simp only [erase] at hx hy ⊢
+    exact classOk_csame hK hC hS (by simp only [Link.classOk, ck, Bool.or_eq_true]; exact .inl hk)
+      hx.2 hy.2 h1 h2 hc
+  | .MapType A B, hT, x, y, a, b, hx, hy, h1, h2, hc => by
+    simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at hT
+    rcases hT with hT | ⟨⟨⟨⟨he, ha⟩, hkt⟩, -⟩, hk⟩
+    · exact argP_csame hK hS hT hx.1 hy.1 h1 h2 hc
+    simp only [argK, he, Option.getD_none] at h1 h2
+    simp only [erase] at hx hy ⊢
+    refine classOk_csame hK hC hS ?_ hx.2 hy.2 h1 h2 hc
+    simp only [Link.classOk, ck, Bool.or_eq_true, Bool.and_eq_true]
+    exact .inl ⟨⟨by rw [argL_argK ha]; exact argL_foK ha, hkt⟩, hk⟩
+  | .ADTType s Us, hT, x, y, a, b, hx, hy, h1, h2, hc => by
+    simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
+    rcases hT with hT | ⟨-, hk⟩
+    · exact argP_csame hK hS hT hx.1 hy.1 h1 h2 hc
+    exact classOk_csame hK hC hS hk hx.2 hy.2 h1 h2 hc
+  | .IntegerType, hT, x, y, a, b, hx, hy, h1, h2, hc
+  | .BooleanType, hT, x, y, a, b, hx, hy, h1, h2, hc
+  | .UnitType, hT, x, y, a, b, hx, hy, h1, h2, hc | .CharType, hT, x, y, a, b, hx, hy, h1, h2, hc
+  | .RealType, hT, x, y, a, b, hx, hy, h1, h2, hc | .StringType, hT, x, y, a, b, hx, hy, h1, h2, hc
+  | .FPType _ _, hT, x, y, a, b, hx, hy, h1, h2, hc
+  | .RoundingModeType, hT, x, y, a, b, hx, hy, h1, h2, hc
+  | .BVType _ _, hT, x, y, a, b, hx, hy, h1, h2, hc
+  | .TypeParameter _, hT, x, y, a, b, hx, hy, h1, h2, hc
+  | .BagType _, hT, x, y, a, b, hx, hy, h1, h2, hc | .PropType, hT, x, y, a, b, hx, hy, h1, h2, hc
+  | .PiType _ _, hT, x, y, a, b, hx, hy, h1, h2, hc
+  | .SigmaType _ _, hT, x, y, a, b, hx, hy, h1, h2, hc => by
+    simp only [Link.argN] at hT
+    exact argP_csame hK hS hT hx.1 hy.1 h1 h2 hc
+/-- `argN_csame` position by position. -/
+theorem argNs_csame
+    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
+    {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true) :
+    ∀ {Ts : List Ty}, L.argNs R Ts = true → ∀ {xs ys as bs : List Value},
+      List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs Ts → TCVL O R.program (erase_all Ts) xs →
+      List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) ys Ts → TCVL O R.program (erase_all Ts) ys →
+      VKs (L.sig R).cmap (codesT cd) (argKs L.τ (L.elemData R) (L.cg R) Ts) xs as (linkCT cd R L) →
+      VKs (L.sig R).cmap (codesT cd) (argKs L.τ (L.elemData R) (L.cg R) Ts) ys bs →
+      canonDs as = canonDs bs → RelTs (CSame O R.program) (erase_all Ts) xs ys
+  | [], _, _, _, _, _, .nil, _, .nil, _, _, _, _ => by simp only [erase_all]; trivial
+  | T :: Ts, hT, x :: xs, y :: ys, as, bs, .cons hx hxs, tx, .cons hy hys, ty, h1, h2, hc => by
+    simp only [Link.argNs, Bool.and_eq_true] at hT
+    simp only [erase_all] at tx ty ⊢
+    simp only [argKs] at h1 h2
+    cases tx with | cons tx txs =>
+    cases ty with | cons ty tys =>
+    cases as <;> simp only [VKs] at h1
+    cases bs <;> simp only [VKs] at h2
     simp only [canonDs, List.cons.injEq] at hc
-    refine ⟨?_, cloVals_csame hK hC hS xs σ fs (fun g U hm => hf g U (by simp [hm])) hxs hys hts
-      has hbs hc.2⟩
-    rcases hf f T (by simp) with ⟨hpf, he⟩ | ⟨harr, g, U, hg, hU, he⟩
-    · rw [fieldKind_nfn L R (nfn_of_plainField hpf), fieldKindOf] at ha hb
-      rw [← he] at ht ⊢
-      exact cloVal_csame hK hC hS x _ hpf hx hy ht ha hb hc.1
-    · rw [fieldKind_subst L R harr, hg] at ha hb
-      have hclo : ∀ {v}, OfTy R.ctors R.sorts (Inox.Simplified.substTy σ T) v →
-          ∃ ps b e, v = .ClosureV ps b e := fun h => by
-        cases T <;> simp only [isArrow, Bool.false_eq_true] at harr <;>
-          simp only [Inox.Simplified.substTy] at h <;> cases h <;> exact ⟨_, _, _, rfl⟩
-      obtain ⟨p1, b1, e1, rfl⟩ := hclo hx
-      obtain ⟨p2, b2, e2, rfl⟩ := hclo hy
-      have hdT : erase (L.dTy R g) = erase (esubst (fun x => σ.lookup x) T) := by
-        rw [← he]; simp [Link.dTy, hU]
-      rw [← hdT] at ht ⊢
-      obtain rfl : a0 = b0 := by
-        exact vk_fn_canonD (.inl rfl) hb hc.1.symm
-      exact csame_of_vk hC (.inl rfl) ha hb ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ (tcv_tr ht)
-  | [], _, .Param _ _ :: _, _, _, _, _, hx, _, _, _, _, _ => by
-    simp only [Inox.Simplified.substParams] at hx; cases hx
-  | _ :: _, _, [], _, _, _, _, hx, _, _, _, _, _ => by
-    simp only [Inox.Simplified.substParams] at hx; cases hx
-termination_by xs _ _ => (sizeOf xs, 0)
+    exact ⟨argN_csame hK hC hS hT.1 ⟨hx, tx⟩ ⟨hy, ty⟩ h1.1 h2.1 hc.1,
+      argNs_csame hK hC hS hT.2 hxs txs hys tys h1.2 h2.2 hc.2⟩
 end
-
 end
 
 /-- An admissible value is related to itself at its erased type. -/
@@ -2807,16 +2945,16 @@ theorem csames_of_vks {R : InputRead} {L : Link}
     (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
     {cd : Ty → Value → Int} {O : Oracle} (hC : ClassCodes O R.program cd)
     (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true)
-    (hcl : L.CloSorts R (L.cloSorts R)) {fg cg : List (Ty × Id)} :
+    {fg : List (Ty × Id)} :
     ∀ {Ts : List Ty} {xs xs0 xs' : List Value},
       List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) xs Ts →
-      List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) xs0 Ts →
+      List.Forall₂ (ArgOf O R) xs0 Ts →
       (∀ T ∈ Ts, (∃ As B h, T = .FunctionType As B ∧
-          (paramKind L.τ (L.elemData R) fg cg T = .code h ∨ ∃ n, paramKind L.τ (L.elemData R) fg cg T = .fn h n) ∧
+          (paramKind L.τ (L.elemData R) fg (L.cg R) T = .code h ∨ ∃ n, paramKind L.τ (L.elemData R) fg (L.cg R) T = .fn h n) ∧
           erase (L.dTy R h) = erase T) ∨ L.argC R T = true) →
       List.Forall₂ (fun v T => TCV O R.program (erase T) v) xs Ts →
-      VKs (L.sig R).cmap (codesT cd) (Ts.map (paramKind L.τ (L.elemData R) fg cg)) xs xs' (linkCT cd R L) →
-      (∃ xs'', canonDs xs'' = canonDs xs' ∧ VKs (L.sig R).cmap (codesT cd) (Ts.map (paramKind L.τ (L.elemData R) fg cg)) xs0 xs'') →
+      VKs (L.sig R).cmap (codesT cd) (Ts.map (paramKind L.τ (L.elemData R) fg (L.cg R))) xs xs' (linkCT cd R L) →
+      (∃ xs'', canonDs xs'' = canonDs xs' ∧ VKs (L.sig R).cmap (codesT cd) (Ts.map (paramKind L.τ (L.elemData R) fg (L.cg R))) xs0 xs'') →
       RelTs (CSame O R.program) (erase_all Ts) xs0 xs
   | _, _, _, _, .nil, .nil, _, _, _, _ => trivial
   | T :: Ts, x :: xs, x0 :: xs0, xs', .cons h hr, .cons h0 hr0, hT, .cons hs hsr, h1,
@@ -2830,27 +2968,18 @@ theorem csames_of_vks {R : InputRead} {L : Link}
       simp only [List.map_cons, VKs] at h1 h2
       simp only [canonDs, List.cons.injEq] at hse
       simp only [erase_all, RelTs]
-      refine ⟨?_, csames_of_vks hK hC hS hcl hr hr0 (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hsr
+      refine ⟨?_, csames_of_vks hK hC hS hr hr0 (fun U hU => hT U (List.mem_cons_of_mem _ hU)) hsr
         h1.2 ⟨xs'', hse.2, h2.2⟩⟩
       rcases hT T List.mem_cons_self with ⟨As, B, g, rfl, hk, hdT⟩ | ha
       · cases h with
         | @fn _ _ ps b e =>
-        cases h0 with
+        cases h0.1 with
         | @fn _ _ ps' b' e' =>
-        obtain rfl := vk_fn_canonD hk h2.1 hse.1
-        have := csame_of_vk hC hk h1.1 h2.1 ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ (by rw [hdT]; exact tcv_tr hs)
-        rw [hdT] at this
-        exact .symm this
-      · simp only [Link.argC, Bool.or_eq_true] at ha
-        rcases ha with ha | ha
-        · rw [argL_paramKind ha] at h1 h2
-          exact argL_csame (P := R.program) hK (foCtors_plain hS) hS (fun _ h => h) ha h0 h h2.1 h1.1 hse.1
-        · obtain ⟨s, Us, rfl, hsm, he, hU⟩ := cloArg_spec hcl ha
-          subst hU
-          refine .symm (cloVal_csame hK hC hcl x (.ADTType s (L.instTargs R s)) ?_ h h0 ?_ h1.1
-            h2.1 hse.1.symm)
-          · simpa only [plainField, Link.cloArg] using ha
-          · exact hs
+        exact .symm (hdT ▸ fn_csame hC hk h1.1 h2.1 hse.1.symm ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩
+          (by rw [hdT]; exact hs))
+      · simp only [Link.argC, Bool.and_eq_true, Bool.not_eq_true'] at ha
+        rw [paramKind_argK ha.1] at h1 h2
+        exact .symm (argN_csame hK hC hS ha.2 ⟨h, hs⟩ h0 h1.1 h2.1 hse.1.symm)
 
 theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D)
     (hF : FoData D)
@@ -2888,7 +3017,7 @@ theorem appFun_app_classN {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.Ty
     (hwS : TR O R.program (erase (.FunctionType Ts U)) w w)
     (hargs : ∀ xs0, (∃ xs'', canonDs xs'' = canonDs xs' ∧
         VKs K (codesT cd) (Ts.map (paramKind τ ds fg cg)) xs0 xs'') →
-      List.Forall₂ (fun x T => OfTy R.ctors R.sorts T x) xs0 Ts →
+      List.Forall₂ (ArgOf O R) xs0 Ts →
       RelTs (CSame O R.program) (erase_all Ts) xs0 xs)
     (hvr : VKs K (codesT cd) (Ts.map (paramKind τ ds fg cg)) xs xs')
     (hxs : List.Forall₂ (ArgT O R H) xs Ts)
@@ -5548,7 +5677,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     exact ⟨hk1, _, hk2, appFun cd O R (L.sig R).cmap (codesT cd) L.τ L.τs L.μ (L.elemData R) L.fg (L.cg R) (L.argTyped R) Ts U,
       appGraph_app hT hnf, appFun_app_classN hO hTW hCC hj hbj hjw
         (tr_self_of_funPlain hw)
-        (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hcl hxa.1 hxs0
+        (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hxa.1 hxs0
           (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcvs (args_of_argT hxa.2)) hvrL hvr0)
         hvr hxa.2 (args_self (args_of_argT hxa.2)) hv hr
         fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => h) hU hr hc⟩
@@ -5596,7 +5725,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
       _, by simp only [appGraph, hT, hU]; rfl, ?_⟩
     simp only [wrapF]
     rw [appFun_app_classN hO hTW hCC hj hbj hjw (tr_self_of_funPlain hw)
-      (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hcl hxa.1 hxs0
+      (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hxa.1 hxs0
         (fun T0 hT0 => argCase hgt (hTs T0 hT0))
         (args_tcvs (args_of_argT hxa.2)) hvrL hvr0) hvr
       hxa.2
@@ -5675,7 +5804,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
       · exact vk_code_of ((codesAt_ct (linkCT_ct (by simp [Link.dTy, hgT0]) _) _).trans
           (codesT_eq cd (.FunctionType Ts1 U1) _)) ⟨_, rfl⟩
       rw [appFun_app_classN hO hTW hCC hj hbj hjw (tr_self_of_funPlain hw)
-        (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hcl hxs1 hxs0
+        (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hxs1 hxs0
           (fun T0 hT0 => argCase hgt (hTs T0 hT0))
           (args_tcvs (args_of_argT hxa)) hvrL hvr0) hvr
         hxa
@@ -6167,7 +6296,7 @@ theorem app_link_ex {O : Oracle} (hO : O.Sound) {R : InputRead}
   obtain ⟨B', w0, r0, xs0, hj, hb0, hvr0, hxs0, ⟨n0, ha0⟩, -⟩ := appFun_okA hq
   have hcl := cloSorts_spec hψ (cloSorts_ok L R)
   have hxa := args_of_has_fn hS hcl hgt hTs hxs
-  have hargs := csames_of_vks hK hC hS hcl hxa.1 (args_ofTy (args_of_argT hxs0))
+  have hargs := csames_of_vks hK hC hS hxa.1 (args_of_argT hxs0)
     (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcvs (args_of_argT hxa.2))
     hvr hvr0
   -- the two function values are of one class
