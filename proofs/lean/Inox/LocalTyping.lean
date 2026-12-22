@@ -536,6 +536,7 @@ theorem rel_comm {O : Oracle} : ∀ q q', Rel q q' → ∃ g : Question → Ques
   | invariant_holds => simp [envQ] at he
   | ext_equal => simp [envQ] at he
   | congruent => simp [envQ] at he
+  | same_value => simp [envQ] at he
   | assumption_holds => simp [envQ] at he
   | assumption_fails => simp [envQ] at he
 

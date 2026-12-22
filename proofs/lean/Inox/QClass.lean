@@ -203,6 +203,7 @@ inductive QE : Question → Question → Prop where
   | pi_terminates {P e1 e2 f g ps qs} : EV f g → EnvM (fun ta tb rho => pair_params ta tb rho ps qs) e1 e2 →
       QE (.pi_terminates P e1 f ps) (.pi_terminates P e2 g qs)
   | congruent {P f g} : EV f g → QE (.congruent P f) (.congruent P g)
+  | same_value {P a a' b b'} : EV a a' → EV b b' → QE (.same_value P a b) (.same_value P a' b')
   | sigma_has_type {P e1 e2 vs ws ps qs t u} : EVs vs ws →
       EnvM (fun ta tb rho => pair_type ta tb rho (.SigmaType ps t) (.SigmaType qs u)) e1 e2 →
       QE (.sigma_has_type P e1 vs ps t) (.sigma_has_type P e2 ws qs u)
