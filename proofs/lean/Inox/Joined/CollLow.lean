@@ -168,8 +168,11 @@ theorem valTy_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Construct
   | _, _, _, .real h, _ => by
     obtain ⟨q, rfl, rfl⟩ := h
     simpa [erase, valTy, baseV, value_in_range] using rat_canon q
-  | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _ _ _, h
-  | _, _, T', .rm _, h | _, _, T', .str _, h | _, _, T', .tparam _ _, h | _, _, T', .fn, h | _, _, T', .pi, h | _, _, T', .sigma _, h
+  | _, _, _, .str h, _ => by simpa [erase, valTy, baseV, value_in_range] using (valid_chars_iff _).mpr h
+  | _, _, _, .bv h, _ => by
+    simpa [erase, valTy, baseV, value_in_range, pow2_eq (le_of_lt h.1)] using h
+  | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _ _ _, h
+  | _, _, T', .rm _, h | _, _, T', .tparam _ _, h | _, _, T', .fn, h | _, _, T', .pi, h | _, _, T', .sigma _, h
   | _, _, T', .set _ _ _, h | _, _, T', .map _ _ _ _ _ _, h => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', .refine hv, h => by
     rw [erase_refinement]; exact valTy_fieldTy hM hv (by rw [fieldTyOk] at h; exact h)

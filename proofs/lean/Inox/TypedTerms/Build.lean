@@ -472,7 +472,7 @@ theorem vk_of_anyTo {D : List Data} {K : Id → List Ty → Option Id} (k : LK) 
         | prim h => simp [Inox.Encoded.IsPrim] at h
         | set _ _ =>
           simp only [VK]
-          exact Inox.Joined.pw_self fun x hx => (collPrim_has (T := fun _ => none)
+          exact Inox.Joined.pw_self fun x hx => (collPrim_has (T := fun _ _ => none)
             (Cd := fun _ _ => False) ha (hxs x hx)).2
       | _ => exact absurd ha hk
     | _ => exact absurd ha hk
