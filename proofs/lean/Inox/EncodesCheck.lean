@@ -1745,22 +1745,22 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | h
     · exact .lt (iha h.1) (ihb h.2)
-    · exact .primOp (.lt _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
+    · exact .primOp (.lt (k := .prim _) _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
   · next iha ihb iha' ihb' =>
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | h
     · exact .gt (iha h.1) (ihb h.2)
-    · exact .primOp (.gt _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
+    · exact .primOp (.gt (k := .prim _) _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
   · next iha ihb iha' ihb' =>
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | h
     · exact .le (iha h.1) (ihb h.2)
-    · exact .primOp (.le _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
+    · exact .primOp (.le (k := .prim _) _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
   · next iha ihb iha' ihb' =>
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | h
     · exact .ge (iha h.1) (ihb h.2)
-    · exact .primOp (.ge _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
+    · exact .primOp (.ge (k := .prim _) _ _ _ _) (.tupleCons (iha' h.1) (.tupleCons (ihb' h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     have hu := cmpCheck_sound h.1.1
@@ -2003,39 +2003,39 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
   · exact .primOp .rtz .tupleNil rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.plus _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.plus (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.minus _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.minus (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.times _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.times (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.rem _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.rem (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.mod _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
-  · next iha => exact .primOp (.uminus _ _) (.tupleCons (iha h) .tupleNil) rfl
-  · next iha => exact .primOp (.bvNot _ _) (.tupleCons (iha h) .tupleNil) rfl
+    exact .primOp (.mod (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha => exact .primOp (.uminus (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.bvNot (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.bvAnd _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.bvAnd (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.bvOr _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.bvOr (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.bvXor _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.bvXor (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.bvShl _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.bvShl (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.bvAShr _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.bvAShr (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.bvLShr _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.bvLShr (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, h⟩ := h
@@ -2051,73 +2051,73 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .primOp (.intToBV _ _ _ _) (.tupleCons (iha h) .tupleNil) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpEq _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.fpEq (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next ihm iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpAdd _ _ _ _ _ _)
+    exact .primOp (.fpAdd (k := .prim _) _ _ _ _ _ _)
       (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
   · next ihm iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpSub _ _ _ _ _ _)
+    exact .primOp (.fpSub (k := .prim _) _ _ _ _ _ _)
       (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
   · next ihm iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpMul _ _ _ _ _ _)
+    exact .primOp (.fpMul (k := .prim _) _ _ _ _ _ _)
       (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
   · next ihm iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpDiv _ _ _ _ _ _)
+    exact .primOp (.fpDiv (k := .prim _) _ _ _ _ _ _)
       (.tupleCons (ihm h.1.1) (.tupleCons (iha h.1.2) (.tupleCons (ihb h.2) .tupleNil))) rfl
   · next ihm iha ihb ihc =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpFMA _ _ _ _ _ _ _ _) (.tupleCons (ihm h.1.1.1)
+    exact .primOp (.fpFMA (k := .prim _) _ _ _ _ _ _ _ _) (.tupleCons (ihm h.1.1.1)
       (.tupleCons (iha h.1.1.2) (.tupleCons (ihb h.1.2) (.tupleCons (ihc h.2) .tupleNil)))) rfl
-  · next iha => exact .primOp (.fpNeg _ _) (.tupleCons (iha h) .tupleNil) rfl
-  · next iha => exact .primOp (.fpAbs _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpNeg (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpAbs (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpMax _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.fpMax (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpMin _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.fpMin (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next ihm iha =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpRound _ _ _ _) (.tupleCons (ihm h.1) (.tupleCons (iha h.2) .tupleNil)) rfl
+    exact .primOp (.fpRound (k := .prim _) _ _ _ _) (.tupleCons (ihm h.1) (.tupleCons (iha h.2) .tupleNil)) rfl
   · next ihm iha =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.sqrt _ _ _ _) (.tupleCons (ihm h.1) (.tupleCons (iha h.2) .tupleNil)) rfl
+    exact .primOp (.sqrt (k := .prim _) _ _ _ _) (.tupleCons (ihm h.1) (.tupleCons (iha h.2) .tupleNil)) rfl
   · next ihm iha =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := h
-    exact .primOp (.fpCast _ _ _ _ _ _) (.tupleCons (ihm h1) (.tupleCons (iha h2) .tupleNil)) rfl
+    exact .primOp (.fpCast (k := .prim _) _ _ _ _ _ _) (.tupleCons (ihm h1) (.tupleCons (iha h2) .tupleNil)) rfl
   · next iha =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨rfl, rfl⟩, h⟩ := h
-    exact .primOp (.fpFromBinary _ _ _ _) (.tupleCons (iha h) .tupleNil) rfl
+    exact .primOp (.fpFromBinary (k := .prim _) _ _ _ _) (.tupleCons (iha h) .tupleNil) rfl
   · next ihm iha =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := h
-    exact .primOp (.fpToBV _ _ _ _ _ _) (.tupleCons (ihm h1) (.tupleCons (iha h2) .tupleNil)) rfl
-  · next iha => exact .primOp (.fpToReal _ _) (.tupleCons (iha h) .tupleNil) rfl
+    exact .primOp (.fpToBV (k := .prim _) _ _ _ _ _ _) (.tupleCons (ihm h1) (.tupleCons (iha h2) .tupleNil)) rfl
+  · next iha => exact .primOp (.fpToReal (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpLt _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.fpLt (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpGt _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.fpGt (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpLe _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+    exact .primOp (.fpLe (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .primOp (.fpGe _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
-  · next iha => exact .primOp (.fpIsZero _ _) (.tupleCons (iha h) .tupleNil) rfl
-  · next iha => exact .primOp (.fpIsInfinite _ _) (.tupleCons (iha h) .tupleNil) rfl
-  · next iha => exact .primOp (.fpIsNaN _ _) (.tupleCons (iha h) .tupleNil) rfl
-  · next iha => exact .primOp (.fpIsNegative _ _) (.tupleCons (iha h) .tupleNil) rfl
-  · next iha => exact .primOp (.fpIsPositive _ _) (.tupleCons (iha h) .tupleNil) rfl
-  · next iha => exact .primOp (.fpIsNormal _ _) (.tupleCons (iha h) .tupleNil) rfl
-  · next iha => exact .primOp (.fpIsSubnormal _ _) (.tupleCons (iha h) .tupleNil) rfl
+    exact .primOp (.fpGe (k := .prim _) _ _ _ _) (.tupleCons (iha h.1) (.tupleCons (ihb h.2) .tupleNil)) rfl
+  · next iha => exact .primOp (.fpIsZero (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsInfinite (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsNaN (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsNegative (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsPositive (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsNormal (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
+  · next iha => exact .primOp (.fpIsSubnormal (k := .prim _) _ _) (.tupleCons (iha h) .tupleNil) rfl
   · simp only [Bool.and_eq_true] at h
     cases tyEq_eq h.1
     exact .setEmpty _ h.2

@@ -325,6 +325,50 @@ where the invariant of the sort or a predicate of the type of a field is not as 
 or where the refined type is inside the type of the field, as in a list of refined values,
 or its predicate reads other fields, and quantifiers over other values.
 
+### An encoding of every typed expression ([`TypedEncoder.lean`](../Inox/TypedEncoder.lean), [`TypedEncodes.lean`](../Inox/TypedEncodes.lean))
+
+A solution of the input may hold any function value that type checks, so each needs a
+counterpart in the encoded program. `enc` is an encoder of its own for the expressions that type
+check (`type_of`), and `kindOf` gives the kind of the values of every type. `enc_encodes` shows
+that what `enc` makes of an expression of the type `T` relates to it by `Encodes` at the kind of
+`T`, with `cl = true`, so that the encoding evaluates only where the expression does. Where a bag
+of one element has a multiplicity that isn't a positive literal, `enc` binds the element to a
+variable before it tests the multiplicity, so that an element that fails makes the encoding fail
+too.
+A bag of several elements adds each element after the first by binding the bag so far, the
+element and its multiplicity to variables and setting the multiplicity of the element in the tree
+(`snocs`, `Encodes.snoc`).
+
+**What it assumes.**
+
+- A signature that describes the program (`Fit`): the kinds of the fields of constructors, of the
+  selectors, the invariants of sorts, and the parameters and results of the instances of functions that the expression
+  calls, either at types of elements (`Sig.funs`) or at their own type arguments
+  (`Sig.funsAt`); the types of elements of bags and their kinds, also of sorts with type
+  arguments; functions whose bodies have values where their encodings do (`Sig.total`,
+  `Sig.totalFns`).
+
+**What it doesn't cover** (`gapFree`): quantifiers and the other propositions, whose subterms
+`type_of` doesn't type, merges of maps and assumptions of propositions, which have no encoding with `cl = true`, and types
+that mention the datatype of the encoder.
+
+### An encoding of every value that checks ([`ClosureEncodes.lean`](../Inox/ClosureEncodes.lean), [`ValueEncodes.lean`](../Inox/ValueEncodes.lean))
+
+A closure that `has_type` admits at a type of functions is admissible, so it checks
+(`value_checks`): its body type checks in the context of the types of the values that it captures
+(`value_type`, `captured_ctx`), and each of these values checks in turn. `closure_rel` and
+`closure_value_rel` relate such a closure by `Rel`, at the kind of its type, to the closure with the
+encoded parameters, what `enc` makes of its body and encodings of its captured values.
+`value_rel` gives every value that checks an encoding, by induction on the value: closures as
+above, bags the encodings of their entries, and the other values component by component.
+`admitted_rel` is the same for a value admitted at a type.
+
+**What it assumes** (`Ann`), beyond `value_checks`: the types that sets, maps and datatypes carry
+don't mix bags with the datatypes of the encoder; the type that a bag carries is that of its
+elements in `T0`, and its entries are distinct and of positive multiplicities, as `has_type` asks; the bodies of closures have no gaps, in a
+signature that fits the program (`Fit`) and type bindings that relate (`TysAt`); and propositions,
+the values of quantifiers, relate. Values of type parameters relate to themselves at their kinds.
+
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
 `Input.lean` reads the definitions and the constraints of a certificate's input
