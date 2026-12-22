@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.CanonK
+import Inox.MonoAll
 import Inox.PrimsDistinct
 
 /-!
@@ -20,11 +21,34 @@ open Inox.Encoded (IsPrim FunIn)
 section Sets
 variable {fuel : Int}
 
-/-- The equality of the semantics compares values of the input that `R` relates as it compares
-what they are related to in the lowered program. -/
+/-- The equality of the semantics compares values of the input that `R` relates, with enough fuel,
+as it compares what they are related to in the lowered program, with any. The input may need fuel,
+to call the equivalence of a quotient, while the lowered program has no equality of its own. -/
 def EqOn (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) : Prop :=
-  ∀ {fuel : Int} {a a' b b' : Value}, R a a' → R b b' →
-    ∃ r : Bool, O.value_eq Ps fuel a b = .Ok r ∧ O.value_eq P fuel a' b' = .Ok r
+  ∀ {a a' b b' : Value}, R a a' → R b b' →
+    ∃ r : Bool, (∃ n, O.value_eq Ps n a b = .Ok r) ∧ ∀ n, O.value_eq P n a' b' = .Ok r
+
+section EqOn
+variable {O : Oracle} {Ps P : Program} {R : Value → Value → Prop}
+
+/-- A result that the input has at a fuel, the lowered program has at every fuel. -/
+theorem EqOn.low (hq : EqOn O Ps P R) (hO : O.Sound) {a a' b b' : Value} (ha : R a a')
+    (hb : R b b') {n : Int} {r : Bool} (h : O.value_eq Ps n a b = .Ok r) (m : Int) :
+    O.value_eq P m a' b' = .Ok r := by
+  obtain ⟨r', ⟨k, e⟩, e'⟩ := hq ha hb
+  have h1 := (Inox.Bridge.value_eq_mono_all hO (Int.le_max_left n k) a b).ok h
+  have h2 := (Inox.Bridge.value_eq_mono_all hO (Int.le_max_right n k) a b).ok e
+  rw [h1] at h2; cases h2
+  exact e' m
+
+/-- A result that the lowered program has, the input has at some fuel. -/
+theorem EqOn.src (hq : EqOn O Ps P R) {a a' b b' : Value} (ha : R a a') (hb : R b b') {m : Int}
+    {r : Bool} (h : O.value_eq P m a' b' = .Ok r) : ∃ n, O.value_eq Ps n a b = .Ok r := by
+  obtain ⟨r', e, e'⟩ := hq ha hb
+  rw [e' m] at h; cases h
+  exact e
+
+end EqOn
 
 /-- `R` relates values without closures, which sets keep without comparing them. -/
 def NoClo (R : Value → Value → Prop) : Prop :=
@@ -72,40 +96,55 @@ theorem contains_true {O : Oracle} (hO : O.Sound) {P : Program} {v : Value} :
         exact ⟨y, .tail _ hy, he⟩
     all_goals cases h
 
-/-- Whether a value is in elements of a set, and whether what it is lowered to is in what they
-are lowered to, member by member. -/
+/-- A value that is not in a list differs from each of its elements. -/
+theorem contains_false {O : Oracle} (hO : O.Sound) {P : Program} {v : Value} :
+    ∀ {xs : List Value}, O.set_contains P fuel xs v = .Ok false →
+      ∀ x ∈ xs, O.value_eq P fuel x v = .Ok false
+  | [], _, _, hx => by cases hx
+  | x :: xs, h, y, hy => by
+    rw [hO.set_contains] at h
+    simp only [] at h
+    split at h
+    · next b hb =>
+      by_cases hbt : b = true
+      · simp [hbt] at h
+      · simp only [hbt] at h
+        rcases List.mem_cons.mp hy with rfl | hy
+        · rw [hb, Bool.eq_false_iff.mpr hbt]
+        · exact contains_false hO h y hy
+    all_goals cases h
+
+open Classical in
+/-- Whether a value is in elements of a set is, where the input has a result, whether what it is
+lowered to is in what they are lowered to, member by member. -/
 theorem set_contains_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {v v' : Value} (hv : R v v')
-    {xs xs' : List Value} (h : Pm R xs xs') :
-    O.set_contains Ps fuel xs v = O.set_contains P fuel xs' v' := by
-  rw [contains_ok hO (fun x hx => let ⟨_, _, r⟩ := h.1 x hx; let ⟨b, e1, _⟩ := hq r hv; ⟨b, e1⟩),
-    contains_ok hO (fun x' hx' => let ⟨_, _, r⟩ := h.2 x' hx'; let ⟨b, _, e2⟩ := hq r hv; ⟨b, e2⟩)]
+    {xs xs' : List Value} (h : Pm R xs xs') {r : Bool}
+    (hr : O.set_contains Ps fuel xs v = .Ok r) (n : Int) : O.set_contains P n xs' v' = .Ok r := by
+  rw [contains_ok hO fun x' hx' =>
+    let ⟨_, _, rx⟩ := h.2 x' hx'; let ⟨b, _, e⟩ := hq rx hv; ⟨b, e n⟩]
   congr 1
-  apply decide_eq_decide.mpr
-  constructor
-  · rintro ⟨x, hx, he⟩
-    obtain ⟨x', hx', r⟩ := h.1 x hx
-    obtain ⟨b, e1, e2⟩ := hq r hv
-    rw [he] at e1; cases e1
-    exact ⟨x', hx', e2⟩
-  · rintro ⟨x', hx', he⟩
-    obtain ⟨x, hx, r⟩ := h.2 x' hx'
-    obtain ⟨b, e1, e2⟩ := hq r hv
-    rw [he] at e2; cases e2
-    exact ⟨x, hx, e1⟩
+  cases r
+  · refine decide_eq_false ?_
+    rintro ⟨x', hx', he⟩
+    obtain ⟨x, hx, rx⟩ := h.2 x' hx'
+    rw [hq.low hO rx hv (contains_false hO hr x hx) n] at he; cases he
+  · obtain ⟨x, hx, he⟩ := contains_true hO hr
+    obtain ⟨x', hx', rx⟩ := h.1 x hx
+    exact decide_eq_true ⟨x', hx', hq.low hO rx hv he n⟩
 
 /-- Adding an element to the elements of a set, and what it is lowered to to theirs, member by
 member. -/
 theorem set_insert_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) (hn : NoClo R) {v v' : Value} (hv : R v v')
-    {xs xs' ys : List Value} (hx : Pm R xs xs') (h : set_insert O Ps fuel xs v = .Ok ys) :
-    ∃ ys', set_insert O P fuel xs' v' = .Ok ys' ∧ Pm R ys ys' := by
+    {xs xs' ys : List Value} (hx : Pm R xs xs') (h : set_insert O Ps fuel xs v = .Ok ys)
+    (n : Int) : ∃ ys', set_insert O P n xs' v' = .Ok ys' ∧ Pm R ys ys' := by
   unfold set_insert at h ⊢
   rw [dite_eq_right (by simp [(hn hv).1])] at h
   rw [dite_eq_right (by simp [(hn hv).2])]
-  rw [← set_contains_pm (Ps := Ps) hO hq hv hx]
   split at h
   · next b hb =>
+    rw [set_contains_pm hO hq hv hx hb n]
     by_cases hbt : b = true
     · simp only [dite_eq_left hbt, Result.Ok.injEq] at h ⊢
       subst h
@@ -201,17 +240,16 @@ theorem insert_all_ok {O : Oracle} (hO : O.Sound) {P : Program} {L : List Value}
 relation. -/
 theorem pm_setOf {O : Oracle} {Ps P : Program} {R : Value → Value → Prop} {H : Value → Prop}
     (hq : EqOn O Ps P R)
-    (hcl : ∀ {x y y' : Value}, H x →
-      (O.value_eq Ps fuel x y = .Ok true ∨ O.value_eq Ps fuel y x = .Ok true) → R y y' → R x y')
+    (hcl : ∀ {n : Int} {x y y' : Value}, H x →
+      (O.value_eq Ps n x y = .Ok true ∨ O.value_eq Ps n y x = .Ok true) → R y y' → R x y')
     {L L' zs zs' : List Value} (hH : ∀ x ∈ L, H x) (hL : Pm R L L') (h1 : SetOf O Ps fuel zs L)
-    (h2 : SetOf O P fuel zs' L') : Pm R zs zs' := by
+    {n : Int} (h2 : SetOf O P n zs' L') : Pm R zs zs' := by
   refine ⟨fun z hz => ?_, fun z' hz' => ?_⟩
   · obtain ⟨p', hp', r⟩ := hL.1 z (h1.1 z hz)
     rcases h2.2 p' hp' with hp | ⟨z', hz', he⟩
     · exact ⟨p', hp, r⟩
     · obtain ⟨y, hy, ry⟩ := hL.2 z' (h2.1 z' hz')
-      obtain ⟨b, e1, e2⟩ := hq ry r
-      rw [he] at e2; cases e2
+      obtain ⟨m, e1⟩ := hq.src ry r he
       exact ⟨z', hz', hcl (hH z (h1.1 z hz)) (.inr e1) ry⟩
   · obtain ⟨y, hy, ry⟩ := hL.2 z' (h2.1 z' hz')
     rcases h1.2 y hy with hy' | ⟨z, hz, he⟩
@@ -221,12 +259,12 @@ theorem pm_setOf {O : Oracle} {Ps P : Program} {R : Value → Value → Prop} {H
 /-- The equality of the lowered program compares any values that values of the input are
 related to. -/
 theorem eq_of_pm {O : Oracle} {Ps P : Program} {R : Value → Value → Prop} (hq : EqOn O Ps P R)
-    {L L' : List Value} (hL : ∀ x' ∈ L', ∃ x ∈ L, R x x') :
-    ∀ a ∈ L', ∀ b ∈ L', ∃ r, O.value_eq P fuel a b = .Ok r := fun a ha b hb =>
+    {L L' : List Value} (hL : ∀ x' ∈ L', ∃ x ∈ L, R x x') {n : Int} :
+    ∀ a ∈ L', ∀ b ∈ L', ∃ r, O.value_eq P n a b = .Ok r := fun a ha b hb =>
   let ⟨_, _, ra⟩ := hL a ha
   let ⟨_, _, rb⟩ := hL b hb
   let ⟨r, _, e⟩ := hq ra rb
-  ⟨r, e⟩
+  ⟨r, e n⟩
 
 /-- Keeping the elements of a set that are, or are not, in another. -/
 theorem set_filter_eq {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value} {keep : Bool}
@@ -240,17 +278,45 @@ theorem set_filter_eq {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value
     · simp [hk]
     · simp [hk]
 
-/-- Keeping the elements, related member by member, for which related values agree. -/
-theorem pm_filter {R : Value → Value → Prop} {p p' : Value → Bool} {xs xs' : List Value}
-    (h : Pm R xs xs') (hp : ∀ x x', R x x' → p x = p' x') :
-    Pm R (xs.filter p) (xs'.filter p') := by
-  refine ⟨fun x hx => ?_, fun x' hx' => ?_⟩
-  · simp only [List.mem_filter] at hx
-    obtain ⟨y, hy, r⟩ := h.1 x hx.1
-    exact ⟨y, List.mem_filter.mpr ⟨hy, (hp _ _ r) ▸ hx.2⟩, r⟩
-  · simp only [List.mem_filter] at hx'
-    obtain ⟨y, hy, r⟩ := h.2 x' hx'.1
-    exact ⟨y, List.mem_filter.mpr ⟨hy, (hp _ _ r).symm ▸ hx'.2⟩, r⟩
+/-- What keeping the elements of a set that are, or are not, in another gives. -/
+theorem set_filter_inv {O : Oracle} {P : Program} {ys : List Value} {keep : Bool} :
+    ∀ {xs zs : List Value}, set_filter O P fuel xs ys keep = .Ok zs →
+      (∀ x ∈ xs, ∃ b, O.set_contains P fuel ys x = .Ok b) ∧
+        ∀ x, x ∈ zs ↔ x ∈ xs ∧ O.set_contains P fuel ys x = .Ok keep
+  | [], zs, h => by simp only [set_filter] at h; cases h; simp
+  | x :: xs, zs, h => by
+    simp only [set_filter] at h
+    split at h
+    · next b hb =>
+      split at h
+      · next ws hws =>
+        obtain ⟨h1, h2⟩ := set_filter_inv hws
+        refine ⟨fun y hy => ?_, fun y => ?_⟩
+        · rcases List.mem_cons.mp hy with rfl | hy
+          · exact ⟨b, hb⟩
+          · exact h1 y hy
+        · by_cases hk : b = keep
+          · simp only [hk, dite_true] at h
+            cases h
+            subst hk
+            simp only [List.mem_cons, h2]
+            constructor
+            · rintro (rfl | h)
+              · exact ⟨.inl rfl, hb⟩
+              · exact ⟨.inr h.1, h.2⟩
+            · rintro ⟨rfl | h, e⟩
+              · exact .inl rfl
+              · exact .inr ⟨h, e⟩
+          · simp only [hk, dite_false] at h
+            cases h
+            simp only [List.mem_cons, h2]
+            constructor
+            · exact fun h => ⟨.inr h.1, h.2⟩
+            · rintro ⟨rfl | h, e⟩
+              · rw [hb] at e; cases e; exact absurd rfl hk
+              · exact ⟨h, e⟩
+      all_goals cases h
+    all_goals cases h
 
 open Classical in
 /-- Keeping the elements of a set that are, or are not, in another, and those of what they are
@@ -258,39 +324,27 @@ lowered to, member by member. -/
 theorem set_filter_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {keep : Bool}
     {xs xs' ys ys' zs : List Value} (hx : Pm R xs xs') (hy : Pm R ys ys')
-    (h : set_filter O Ps fuel xs ys keep = .Ok zs) :
-    ∃ zs', set_filter O P fuel xs' ys' keep = .Ok zs' ∧ Pm R zs zs' := by
-  have hs : ∀ x ∈ xs, O.set_contains Ps fuel ys x =
-      .Ok (decide (∃ y ∈ ys, O.value_eq Ps fuel y x = .Ok true)) := fun x hm =>
-    contains_ok hO (fun y hm' =>
-      let ⟨_, _, ry⟩ := hy.1 y hm'
-      let ⟨_, _, rx⟩ := hx.1 x hm
-      let ⟨b, e, _⟩ := hq ry rx
-      ⟨b, e⟩)
-  have hs' : ∀ x' ∈ xs', O.set_contains P fuel ys' x' =
-      .Ok (decide (∃ y ∈ ys', O.value_eq P fuel y x' = .Ok true)) := fun x' hm =>
-    contains_ok hO (fun y hm' =>
-      let ⟨_, _, ry⟩ := hy.2 y hm'
-      let ⟨_, _, rx⟩ := hx.2 x' hm
-      let ⟨b, _, e⟩ := hq ry rx
-      ⟨b, e⟩)
-  rw [set_filter_eq hO hs] at h
-  cases h
-  refine ⟨_, set_filter_eq hO hs', pm_filter hx fun x x' r => ?_⟩
-  show (decide _ == keep) = (decide _ == keep)
-  congr 1
-  apply decide_eq_decide.mpr
-  constructor
-  · rintro ⟨y, hy1, he⟩
-    obtain ⟨y', hy', ry⟩ := hy.1 y hy1
-    obtain ⟨b, e1, e2⟩ := hq ry r
-    rw [he] at e1; cases e1
-    exact ⟨y', hy', e2⟩
-  · rintro ⟨y', hy', he⟩
-    obtain ⟨y, hy1, ry⟩ := hy.2 y' hy'
-    obtain ⟨b, e1, e2⟩ := hq ry r
-    rw [he] at e2; cases e2
-    exact ⟨y, hy1, e1⟩
+    (h : set_filter O Ps fuel xs ys keep = .Ok zs) (n : Int) :
+    ∃ zs', set_filter O P n xs' ys' keep = .Ok zs' ∧ Pm R zs zs' := by
+  obtain ⟨h1, h2⟩ := set_filter_inv h
+  have hc : ∀ {x x' b}, R x x' → O.set_contains Ps fuel ys x = .Ok b →
+      O.set_contains P n ys' x' = .Ok b := fun r e => set_contains_pm hO hq r hy e n
+  have hs : ∀ x' ∈ xs', O.set_contains P n ys' x' =
+      .Ok (decide (O.set_contains P n ys' x' = .Ok true)) := fun x' hx' => by
+    obtain ⟨x, hm, r⟩ := hx.2 x' hx'
+    obtain ⟨b, e⟩ := h1 x hm
+    rw [hc r e]; cases b <;> simp
+  have hz := set_filter_eq hO (keep := keep) hs
+  obtain ⟨-, h2'⟩ := set_filter_inv hz
+  refine ⟨_, hz, fun x hm => ?_, fun x' hm => ?_⟩
+  · obtain ⟨hm, e⟩ := (h2 x).mp hm
+    obtain ⟨x', hm', r⟩ := hx.1 x hm
+    exact ⟨x', (h2' x').mpr ⟨hm', hc r e⟩, r⟩
+  · obtain ⟨hm', e'⟩ := (h2' x').mp hm
+    obtain ⟨x, hm, r⟩ := hx.2 x' hm'
+    obtain ⟨b, e⟩ := h1 x hm
+    rw [hc r e] at e'
+    exact ⟨x, (h2 x).mpr ⟨hm, e.trans e'⟩, r⟩
 
 theorem pm_append {R : Value → Value → Prop} {xs xs' ys ys' : List Value} (hx : Pm R xs xs')
     (hy : Pm R ys ys') : Pm R (xs ++ ys) (xs' ++ ys') := by
@@ -306,11 +360,11 @@ theorem pm_append {R : Value → Value → Prop} {xs xs' ys ys' : List Value} (h
 member. -/
 theorem set_insert_all_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} {H : Value → Prop} (hq : EqOn O Ps P R)
-    (hcl : ∀ {x y y' : Value}, H x →
-      (O.value_eq Ps fuel x y = .Ok true ∨ O.value_eq Ps fuel y x = .Ok true) → R y y' → R x y')
+    (hcl : ∀ {n : Int} {x y y' : Value}, H x →
+      (O.value_eq Ps n x y = .Ok true ∨ O.value_eq Ps n y x = .Ok true) → R y y' → R x y')
     {xs xs' vs vs' zs : List Value} (hH : ∀ x ∈ xs ++ vs, H x) (hx : Pm R xs xs')
-    (hv : Pm R vs vs') (h : set_insert_all O Ps fuel xs vs = .Ok zs) :
-    ∃ zs', set_insert_all O P fuel xs' vs' = .Ok zs' ∧ Pm R zs zs' := by
+    (hv : Pm R vs vs') (h : set_insert_all O Ps fuel xs vs = .Ok zs)
+    (n : Int) : ∃ zs', set_insert_all O P n xs' vs' = .Ok zs' ∧ Pm R zs zs' := by
   have hL := pm_append hx hv
   obtain ⟨zs', hzs'⟩ := insert_all_ok hO (eq_of_pm hq hL.2) (xs := xs') (vs := vs')
     (fun v hm => List.mem_append.mpr (.inr hm)) (fun x hm => List.mem_append.mpr (.inl hm))
@@ -333,59 +387,60 @@ theorem subset_ok {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value}
       rw [subset_ok hO (fun y hy => h y (.tail _ hy))]
       simp [hfx]
 
+/-- What a set whose elements are, or are not, all in another says of these elements. -/
+theorem subset_inv {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value} :
+    ∀ {xs : List Value} {r : Bool}, O.subset P fuel xs ys = .Ok r →
+      if r then ∀ x ∈ xs, O.set_contains P fuel ys x = .Ok true
+      else ∃ x ∈ xs, O.set_contains P fuel ys x = .Ok false
+  | [], r, h => by rw [hO.subset] at h; cases h; simp
+  | x :: xs, r, h => by
+    rw [hO.subset] at h
+    simp only [] at h
+    split at h
+    · next b hb =>
+      cases b
+      · simp only [Bool.false_eq_true, dite_false] at h
+        cases h
+        exact ⟨x, .head _, hb⟩
+      · simp only [dite_true] at h
+        have ih := subset_inv hO h
+        cases r
+        · obtain ⟨y, hy, e⟩ := ih
+          exact ⟨y, .tail _ hy, e⟩
+        · intro y hy
+          rcases List.mem_cons.mp hy with rfl | hy
+          · exact hb
+          · exact ih y hy
+    all_goals cases h
+
 open Classical in
-/-- Whether the elements of a set are all in another, and whether what they are lowered to are
-all in what those are lowered to, member by member. -/
+/-- Whether the elements of a set are all in another is, where the input has a result, whether what
+they are lowered to are all in what those are lowered to, member by member. -/
 theorem subset_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
     {R : Value → Value → Prop} (hq : EqOn O Ps P R) {xs xs' ys ys' : List Value}
-    (hx : Pm R xs xs') (hy : Pm R ys ys') : O.subset Ps fuel xs ys = O.subset P fuel xs' ys' := by
-  have hs : ∀ x ∈ xs, O.set_contains Ps fuel ys x =
-      .Ok (decide (∃ y ∈ ys, O.value_eq Ps fuel y x = .Ok true)) := fun x hm =>
-    contains_ok hO (fun y hm' =>
-      let ⟨_, _, ry⟩ := hy.1 y hm'
-      let ⟨_, _, rx⟩ := hx.1 x hm
-      let ⟨b, e, _⟩ := hq ry rx
-      ⟨b, e⟩)
-  have hs' : ∀ x' ∈ xs', O.set_contains P fuel ys' x' =
-      .Ok (decide (∃ y ∈ ys', O.value_eq P fuel y x' = .Ok true)) := fun x' hm =>
-    contains_ok hO (fun y hm' =>
-      let ⟨_, _, ry⟩ := hy.2 y hm'
-      let ⟨_, _, rx⟩ := hx.2 x' hm
-      let ⟨b, _, e⟩ := hq ry rx
-      ⟨b, e⟩)
-  have hf : ∀ {x x'}, R x x' → ((∃ y ∈ ys, O.value_eq Ps fuel y x = .Ok true) ↔
-      (∃ y ∈ ys', O.value_eq P fuel y x' = .Ok true)) := fun {x x'} r => by
-    constructor
-    · rintro ⟨y, hy1, he⟩
-      obtain ⟨y', hy', ry⟩ := hy.1 y hy1
-      obtain ⟨b, e1, e2⟩ := hq ry r
-      rw [he] at e1; cases e1
-      exact ⟨y', hy', e2⟩
-    · rintro ⟨y', hy', he⟩
-      obtain ⟨y, hy1, ry⟩ := hy.2 y' hy'
-      obtain ⟨b, e1, e2⟩ := hq ry r
-      rw [he] at e2; cases e2
-      exact ⟨y, hy1, e1⟩
-  rw [subset_ok hO hs, subset_ok hO hs']
+    (hx : Pm R xs xs') (hy : Pm R ys ys') {r : Bool} (h : O.subset Ps fuel xs ys = .Ok r) (n : Int) :
+    O.subset P n xs' ys' = .Ok r := by
+  have hc : ∀ {x x' b}, R x x' → O.set_contains Ps fuel ys x = .Ok b →
+      O.set_contains P n ys' x' = .Ok b := fun r e => set_contains_pm hO hq r hy e n
+  have hs : ∀ x' ∈ xs', ∃ b, O.set_contains P n ys' x' = .Ok b := fun x' hx' =>
+    let ⟨_, _, rx⟩ := hx.2 x' hx'
+    ⟨_, contains_ok hO fun y' hy' =>
+      let ⟨_, _, ry⟩ := hy.2 y' hy'; let ⟨b, _, e⟩ := hq ry rx; ⟨b, e n⟩⟩
+  have hf : ∀ x' ∈ xs', O.set_contains P n ys' x' =
+      .Ok (decide (O.set_contains P n ys' x' = .Ok true)) := fun x' hx' => by
+    obtain ⟨b, e⟩ := hs x' hx'
+    rw [e]; cases b <;> simp
+  rw [subset_ok hO hf]
   congr 1
-  apply Bool.eq_iff_iff.mpr
-  simp only [List.all_eq_true, decide_eq_true_eq]
-  constructor
-  · intro h x' hx'
-    obtain ⟨x, hx1, r⟩ := hx.2 x' hx'
-    exact (hf r).mp (h x hx1)
-  · intro h x hx1
-    obtain ⟨x', hx', r⟩ := hx.1 x hx1
-    exact (hf r).mpr (h x' hx')
-
-/-- The equality of sets, and of what they are lowered to, member by member. -/
-theorem seteq_pm {O : Oracle} (hO : O.Sound) {Ps P : Program}
-    {R : Value → Value → Prop} (hq : EqOn O Ps P R) {A B A' B' : Ty}
-    {xs xs' ys ys' : List Value} (hx : Pm R xs xs') (hy : Pm R ys ys') :
-    O.value_eq Ps fuel (.SetV A xs) (.SetV B ys) = O.value_eq P fuel (.SetV A' xs') (.SetV B' ys') := by
-  rw [hO.value_eq, hO.value_eq (P := P)]
-  simp only []
-  rw [subset_pm hO hq hx hy, subset_pm hO hq hy hx]
+  have hi := subset_inv hO h
+  cases r
+  · obtain ⟨x, hm, e⟩ := hi
+    obtain ⟨x', hm', rx⟩ := hx.1 x hm
+    refine List.all_eq_false.mpr ⟨x', hm', ?_⟩
+    rw [hc rx e]; simp
+  · refine List.all_eq_true.mpr fun x' hm' => ?_
+    obtain ⟨x, hm, rx⟩ := hx.2 x' hm'
+    exact decide_eq_true (hc rx (hi x hm))
 
 /-- A set of `L` with more elements added is a set of `L` and of these. -/
 theorem setOf_extend {O : Oracle} {P : Program} {xs ys L M : List Value} (h1 : SetOf O P fuel xs L)
@@ -736,7 +791,8 @@ end
 theorem vh_eqOn (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none)
     {e : LK} (he : elK E e = true) : EqOn O Ps P fun a b => VH K.kinds Cd K C e a b CT :=
-  fun {n _ _ _ _} ha hb => ⟨_, eq_low hO hK hE hs hne he ha hb n⟩
+  fun ha hb => ⟨_, ⟨0, (eq_low hO hK hE hs hne he ha hb 0).1⟩,
+    fun n => (eq_low hO hK hE hs hne he ha hb n).2⟩
 
 /-- Values of a kind of elements, and what they are lowered to, have no closures. -/
 theorem vh_noClo (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
