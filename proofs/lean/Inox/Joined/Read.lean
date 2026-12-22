@@ -148,7 +148,7 @@ def wrapOk (D : List Data) (c s : Id) : Bool :=
 def kindOfTy : Ty → LK
   | .IntegerType => .int
   | .RealType => .real
-  | .ADTType _ _ | .SetType _ | .MapType _ _ | .TupleType _ => .any
+  | .ADTType _ _ | .SetType _ | .MapType _ _ | .TupleType _ | .SigmaType _ _ => .any
   | .RefinementType _ T _ => kindOfTy T
   | _ => .prim
 
@@ -4205,8 +4205,8 @@ def varTy : Ty → Ty
   | .SigmaType ps U => sigComp (.SigmaType ps U)
   | T => plainTy T
 
-/-- The type that `OfTy` types a value of the type `T` at: `sigComp` of a dependent tuple, which
-`OfTy` doesn't type, and `T` otherwise. -/
+/-- The type that a value of the type `T` is typed at by `OfTy`: `sigComp` of a dependent tuple,
+whose components are read without their refinements, and `T` otherwise. -/
 def sigPlain : Ty → Ty
   | .SigmaType ps U => sigComp (.SigmaType ps U)
   | T => T
@@ -4260,10 +4260,36 @@ theorem sigPlain_of_closed {n : Nat} {T : Ty} (h : closedIn n [] T = true) : sig
   cases T <;> try rfl
   cases n <;> simp [closedIn] at h
 
-/-- `OfTy` has no dependent tuples, so it is of `sigPlain` of a type where it is of the type. -/
+mutual
+/-- A value of a type is of the type of its components without their refinements. -/
+theorem ofTy_sigComp {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → OfTy cs ss (sigComp T) v
+  | _, _, .refine h => by simp only [sigComp]; exact ofTy_sigComp h
+  | _, _, .sigma h => by simp only [sigComp]; exact .tuple (ofTys_sigComps h)
+  | _, _, .tuple h => by simp only [sigComp]; exact .tuple (ofTys_sigCompAll h)
+  | _, _, .fn | _, _, .pi => by simp only [sigComp, plainTy]; exact .fn
+  | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.adt ..)
+  | _, _, h@(.bv _) | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.fp ..) | _, _, h@(.rm _)
+  | _, _, h@(.str _) | _, _, h@(.tparam ..) | _, _, h@(.set ..) | _, _, h@(.map ..)
+  | _, _, h@(.bag _) | _, _, h@.prop => by simpa only [sigComp, plainTy] using h
+/-- `ofTy_sigComp` of the components of a dependent tuple. -/
+theorem ofTys_sigComps {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {ps : List Param} {U : Ty} {vs : List Value}, OfTys cs ss (ps ++ [.Param "" U]) vs →
+      OfTys cs ss ((sigComps ps ++ [sigComp U]).map (Param.Param "")) vs
+  | [], _, _, .cons h .nil => .cons (ofTy_sigComp h) .nil
+  | .Param _ _ :: ps, _, _, .cons h hr => .cons (ofTy_sigComp h) (ofTys_sigComps (ps := ps) hr)
+/-- `ofTy_sigComp` of the components of a tuple. -/
+theorem ofTys_sigCompAll {cs : List Constructor} {ss : List ADTSort} :
+    ∀ {Ts : List Ty} {vs : List Value}, OfTys cs ss (Ts.map (Param.Param "")) vs →
+      OfTys cs ss ((sigCompAll Ts).map (Param.Param "")) vs
+  | [], _, .nil => .nil
+  | _ :: Ts, _, .cons h hr => .cons (ofTy_sigComp h) (ofTys_sigCompAll (Ts := Ts) hr)
+end
+
+/-- A value of a type is of its `sigPlain`. -/
 theorem ofTy_sigPlain {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
     (h : OfTy cs ss T v) : OfTy cs ss (sigPlain T) v := by
-  cases T <;> first | exact h | cases h
+  cases T <;> first | exact h | exact ofTy_sigComp h
 
 mutual
 /-- A value of a type, in an environment of variables, is of `HasNA` of its `sigComp` where that
