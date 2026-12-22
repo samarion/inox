@@ -11,6 +11,10 @@ knows (`LamCode`). Each kind asks one thing of what the codes mean in the models
 
 - `lamUnfoldRule`, the unfolding of an application and the assumptions of the body: the
   applications of the code run the body (`LamCode.Runs`);
+- `lamCallRule`, the unfolding of the functions that the bodies of the lambdas call, with their
+  assumptions, which needs the same;
+- `lamUnreachRule`, whatever is said where a body would go through a false assumption, such as a
+  division by zero, which needs the same;
 - `lamFailRule`, the failure of an application: they fail exactly where the body does
   (`LamCode.FailsAs`);
 - `lamSameRule`, the equality of lambdas with equal captured variables: these have one code
@@ -54,7 +58,9 @@ def lamIsB (p : Paths) (D : List Data) (S : List Sig) (prem u : SmtTerm) (q : La
     (termEqIn (p.under prem) u q.code || p.defs.contains (u, q.code))
 
 /-- The unfolding `(= lhs rhs)` under `prem` of an application `lhs` of the lambda of `q`: `rhs`
-is the body with the terms of its constants in place, or a constant that a definition makes it. -/
+is the body with the terms of its constants in place, or a constant that a definition makes it, or the
+same as the body once the definitions of constants, such as those of the lets around the lambda, are in
+place in both. -/
 def lamUnfoldAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (prem lhs rhs : SmtTerm) (q : LamCode) : Bool :=
   match smtArgs lhs with
@@ -62,7 +68,8 @@ def lamUnfoldAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S 
     decide (lhs = spine (q.head D) (u :: us)) && lamIsB p D S prem u q &&
       paramsB q.eq.params (q.code :: us) && noBinder (q.bodyT D S) &&
       (decide (rhs = substSmt (q.subst D us) (q.bodyT D S)) ||
-        p.defs.contains (rhs, substSmt (q.subst D us) (q.bodyT D S))) &&
+        p.defs.contains (rhs, substSmt (q.subst D us) (q.bodyT D S)) ||
+        decide (p.norm rhs = p.norm (substSmt (q.subst D us) (q.bodyT D S)))) &&
       (reachedIn p J prem (q.call D (q.code :: us)) || reachedIn p J prem lhs)
   | [] => false
 
@@ -187,6 +194,20 @@ def lamUnfoldB' (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S :
       | none => false) ||
     qs.any (lamAssumesAtB p J D S prem conc)
 
+/-- Evaluation doesn't get where `prem` holds: it goes through the body of a lambda of `qs` or of a
+function whose assumption `ψ`, such as that a divisor isn't zero, is false there. -/
+def lamUnreachB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
+    (qs : List LamCode) (prem : SmtTerm) : Bool :=
+  let K := p.under prem
+  let Js := J.filter fun j => termTrueIn K prem j.1
+  (Js.any fun j => match smtArgs j.2 with
+    | u :: us => qs.any fun q => decide (j.2 = spine (q.head D) (u :: us)) &&
+      (candAssumsW D S (q.lamPars ++ q.ctx) (substSmt (q.subst D us)) (bodyOf q.eq)).any fun ψ =>
+        decide (red K ψ = .Boolean false) && lamAssumesAtB p J D S prem ψ q
+    | [] => false) ||
+  (assumeBodyFactsUnder D S p Js K).any fun ψ =>
+    decide (red K ψ = .Boolean false) && p.assumed D S J (.imp prem ψ)
+
 /-- The failures of the applications of the lambdas `qs`. -/
 def lamFailB (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data)
     (S : List Sig) (qs : List LamCode) : Term → Bool :=
@@ -225,6 +246,35 @@ def lamApartB (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
       | some (lhs, rhs) => qs.any fun q1 => qs.any (lamDiffAtB p D S prem lhs rhs q1)
       | none => false
     | none => false
+
+/-- The clause `(=> prem (= lhs ft))` of the failure `lhs` under `prem` of an application of the lambda
+of `q`, where `ft` is the term of the failure of the body, if `lamFailAtB` accepts it. -/
+def lamFailClause? (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data)
+    (S : List Sig) (prem lhs : SmtTerm) (q : LamCode) : Option SmtTerm :=
+  match smtArgs lhs, failT D S (failCall r D S) (failApp D S (q.lamPars ++ q.ctx))
+      (q.lamPars ++ q.ctx) (bodyOf q.eq) with
+  | _ :: us, some ft =>
+    let rhs := substSmt (q.subst D us) ft
+    if lamFailAtB p J r D S prem lhs rhs q &&
+        decide (__smtx_typeof (.imp prem (.eq lhs rhs)) = SmtType.Bool) then
+      some (.imp prem (.eq lhs rhs)) else none
+  | _, _ => none
+
+/-- What the failures of the applications of the lambdas `qs` are, for those that a fact of `r`
+equates under a guard, or whose constant one does. A fact that names the failures of the parts of
+the body follows from these clauses. -/
+def lamFailClauses (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data)
+    (S : List Sig) (qs : List LamCode) : List SmtTerm :=
+  if qs.isEmpty || !dataCheck D then [] else
+  let fs := (S.filter Sig.fail).map fun s => SmtTerm.UConst (nm s.name) (s.toDef D).ty
+  (r.facts.flatMap fun t => match asImp (__eo_to_smt t) with
+    | some (prem, conc) => match asEq conc with
+      | some (a, b) => [a, b].flatMap fun c =>
+          ((c :: (p.defs.filter fun d => decide (d.1 = c)).map Prod.snd).filter fun lhs =>
+            fs.contains (smtHead lhs)).flatMap fun lhs =>
+              qs.filterMap (lamFailClause? r p J D S prem lhs)
+      | none => []
+    | none => []).eraseDups
 
 /-! ## Their soundness -/
 
@@ -344,8 +394,12 @@ theorem lamUnfoldAt_sound (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D
   have hl : __smtx_model_eval M lhs = trV D a := by
     rw [← h1, hlhs, LamCode.call, LamCode.head, eval_spine _ _ _ rfl, eval_spine _ _ _ rfl]
     simp only [List.map_cons, hu]
-  rcases hrhs with rfl | hdef
+  rcases hrhs with (rfl | hdef) | hn
   · exact eval_eq_of_eq (hl.trans h2.symm)
+  rotate_left
+  · have := congrArg (__smtx_model_eval M) hn
+    rw [eval_norm hctx C.hty, eval_norm hctx C.hty] at this
+    exact eval_eq_of_eq (hl.trans (this.trans h2).symm)
   · have hd := hctx.defs _ (List.contains_iff_mem.mp hdef)
     have := eval_eq_true_eq hd (by rw [LamCode.bodyT, h2]; exact trV_ne_regLanV D a)
     exact eval_eq_of_eq (hl.trans (this.trans h2).symm)
@@ -577,6 +631,41 @@ theorem lamDiffAt_sound (hty : LogosTyping) (hD : dataCheck D = true)
   rw [hu1, hu2]
   exact ha.codes q1 hq1 q2 hq2 hg1 hg2 _ _ _ _ _ _ _ hh1 hh2 fun _ => pairExprIsNone_eq _ _ _ h.2
 
+/-- The clauses of `lamFailClauses` hold where the applications of the lambdas fail exactly where
+their bodies do. -/
+theorem lamFailClauses_sound (C : RulesCtx G O P D S Γ env r Rf) {p : Paths}
+    {J : List (SmtTerm × SmtTerm)} {M : SmtModel} (hctx : Ctx G O P D S Γ env p M)
+    (hJ : Inv G O P D S M J) {qs : List LamCode} (hqs : ∀ q ∈ qs, q.FailsAs G O P D S M) :
+    ∀ c ∈ lamFailClauses r p J D S qs, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  unfold lamFailClauses at hc
+  split at hc
+  · cases hc
+  next hD =>
+  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hD
+  obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp hc)
+  split at hc
+  swap
+  · cases hc
+  split at hc
+  swap
+  · cases hc
+  obtain ⟨_, -, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨lhs, -, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨q, hq, hc⟩ := List.mem_filterMap.mp hc
+  unfold lamFailClause? at hc
+  split at hc
+  swap
+  · cases hc
+  dsimp only at hc
+  split at hc
+  swap
+  · cases hc
+  next h =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  cases hc
+  exact eval_imp_of C.hty hctx.wf h.2 fun hp => lamFailAt_sound C hD.2 hctx hJ (hqs q hq) hp h.1
+
 /-! ## The rules -/
 
 /-- What the hypotheses of a rule about lambdas give in the models that the rule is about. -/
@@ -635,6 +724,44 @@ def lamUnfoldRule (qs : List LamCode) (Good : SmtModel → Prop)
       · cases hat
     · exact lamAssumesAt_sound C h.1 hctx hJ (hR q hq) hp hat
 
+/-- **What the lambdas `qs` make unreachable**: in the models where the applications of the codes run
+the bodies, a guard under which evaluation goes through an assumption that is false doesn't hold. -/
+def lamUnreachRule (qs : List LamCode) (Good : SmtModel → Prop)
+    (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
+    (runs : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
+      model_wf M →
+      ∀ q ∈ qs, q.Runs G O P D S M) : FactRule G O P D S Γ env r Rf where
+  Good := Good
+  keeps := keeps
+  covers := fun t => dataCheck D &&
+    impB (fun prem _ => lamUnreachB (pathsI r) (callsLam r D S qs) D S qs prem) t
+  sound := by
+    intro C t h assums hsub M ⟨hI, hG⟩ hsat
+    simp only [Bool.and_eq_true] at h
+    have hctx := lamCtx C hsub hI hsat
+    have hR := runs C M hI hG hctx.wf
+    have hJ := inv_callsLam C hI hctx hR
+    refine impB_sound C.hty hctx.wf h.2 fun prem conc hp hb hat => ?_
+    have hK := kSound_under_prem C.hty hctx hp
+    exfalso
+    have key : ∀ {ψ : SmtTerm}, red ((pathsI r).under prem) ψ = .Boolean false →
+        __smtx_model_eval M ψ = SmtValue.Boolean true → False := fun {ψ} hr ht => by
+      have := eval_red C.hty hctx.wf hK ψ
+      rw [hr, ht] at this
+      simp [__smtx_model_eval] at this
+    simp only [lamUnreachB, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
+      decide_eq_true_eq] at hat
+    rcases hat with ⟨j, -, hat⟩ | ⟨ψ, -, hr, ha⟩
+    · split at hat
+      · simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hat
+        obtain ⟨q, hq, -, ψ, -, hr, ha⟩ := hat
+        exact key hr (lamAssumesAt_sound C h.1 hctx hJ (hR q hq) hp ha)
+      · cases hat
+    · have := assumed_sound C.hO C.hty C.hS C.hP hctx C.hEB hJ ha
+      rcases imp_true (by simpa only [__smtx_model_eval] using this) with h | h
+      · rw [hp] at h; cases h
+      · exact key hr h
+
 /-- **The failures of the applications of the lambdas `qf`**, in the models where these fail
 exactly where the bodies do, and where the applications of the lambdas `qs` run their bodies. -/
 def lamFailRule (qs qf : List LamCode) (Good : SmtModel → Prop)
@@ -657,6 +784,34 @@ def lamFailRule (qs qf : List LamCode) (Good : SmtModel → Prop)
       rw [asEq_eq he]
       exact lamFailAt_sound C h.1 hctx (inv_callsLam C hI hctx hR) (hF q hq) hp hat
     · cases hat
+
+/-- What the certificate says of the calls `J` that evaluation goes through: that a function's call
+is the value of its body, the assumptions of the body, and that evaluation doesn't get where these
+fail. -/
+def callFactsB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
+    (φ : SmtTerm) : Bool :=
+  guardedEq p.eqs J φ || p.unreach D S J φ || p.assumed D S J φ
+
+/-- **The unfolding of the functions that the bodies of the lambdas `qs` call**: in the models where
+the applications of the codes run the bodies, evaluation goes through these calls. -/
+def lamCallRule (qs : List LamCode) (Good : SmtModel → Prop)
+    (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
+    (runs : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
+      model_wf M →
+      ∀ q ∈ qs, q.Runs G O P D S M) : FactRule G O P D S Γ env r Rf where
+  Good := Good
+  keeps := keeps
+  covers := fun t => callFactsB (pathsI r) (callsLam r D S qs) D S (__eo_to_smt t)
+  sound := by
+    intro C t h assums hsub M ⟨hI, hG⟩ hsat
+    have hctx := lamCtx C hsub hI hsat
+    have hJ := inv_callsLam C hI hctx (runs C M hI hG hctx.wf)
+    obtain ⟨_, hTW⟩ := C.hTW
+    simp only [callFactsB, Bool.or_eq_true] at h
+    rcases h with (h | h) | h
+    · exact guardedEq_sound C.hO C.hty C.hS C.hP hctx hJ h
+    · exact unreach_sound C.hO hTW C.hty C.hS C.hP C.hEnv hctx hJ h
+    · exact assumed_sound C.hO C.hty C.hS C.hP hctx C.hEB hJ h
 
 /-- **The equality of the lambdas `qs` that `E` pairs, with equal captured variables**, in the models
 where these have one code. -/
@@ -760,18 +915,21 @@ structure LamsMean (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
 /-- **The lambda rules**: in the models where the codes of the lambdas `qs` have their meaning
 (`LamsMean`), the unfoldings of their applications hold, with the assumptions of their bodies, what
 fails of the lambdas `qf` is what the bodies fail at, and lambdas that `E` pairs, with the same
-captured values, are equal. The parameters, the
-results and the captured variables have any type. -/
+captured values, are equal. The parameters, the results and the captured variables have any type. The
+functions that the bodies call unfold too, and nothing holds where evaluation would go through an
+assumption that is false. -/
 def lamRule (qs qf : List LamCode) (E : LamCode → LamCode → Bool) (Good : SmtModel → Prop)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (meaning : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
       model_wf M →
       LamsMean G O P D S qs qf E M) : FactRule G O P D S Γ env r Rf :=
   (lamUnfoldRule qs Good keeps fun C M hI hG hw => (meaning C M hI hG hw).runs).or
+    ((lamCallRule qs Good keeps fun C M hI hG hw => (meaning C M hI hG hw).runs).or
     ((lamFailRule qs qf Good keeps fun C M hI hG hw =>
         ⟨(meaning C M hI hG hw).runs, (meaning C M hI hG hw).fails⟩).or
-      (lamSameRule qs E Good keeps fun C M hI hG hw =>
-        ⟨fun q hq => ((meaning C M hI hG hw).runs q hq).valued, (meaning C M hI hG hw).same⟩))
+    ((lamSameRule qs E Good keeps fun C M hI hG hw =>
+        ⟨fun q hq => ((meaning C M hI hG hw).runs q hq).valued, (meaning C M hI hG hw).same⟩).or
+      (lamUnreachRule qs Good keeps fun C M hI hG hw => (meaning C M hI hG hw).runs))))
 
 /-- The lambdas that the rules know of a query: those whose applications run their bodies, those
 whose applications also fail where their bodies do, and which pairs come from one lambda. -/
@@ -790,7 +948,19 @@ calls `J` that evaluation goes through (`callsLam`). -/
 def lamFactsB (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data)
     (S : List Sig) (T : LamTab) (t : Term) : Bool :=
   !T.run.isEmpty && ((dataCheck D && lamUnfoldB' p J D S T.run t) ||
-    ((dataCheck D && lamFailB r p J D S T.fail t) || (dataCheck D && lamSameB p D S T.run T.same t)))
+    (callFactsB p J D S (__eo_to_smt t) ||
+      ((dataCheck D && lamFailB r p J D S T.fail t) || ((dataCheck D && lamSameB p D S T.run T.same t) ||
+        (dataCheck D && impB (fun prem _ => lamUnreachB p J D S T.run prem) t)))))
+
+/-- What the failures of the applications of the lambdas of `T` are (`lamFailClauses`), in the
+intended models where their codes have their meaning. -/
+theorem holds_lamFailClauses (C : RulesCtx G O P D S Γ env r Rf) {T : LamTab} {M : SmtModel}
+    (hI : Intended G O P D S Γ env r M) (hT : T.Means G O P D S M)
+    (hsat : Satisfies M (extend r.base r.fresh)) :
+    ∀ c ∈ lamFailClauses r (pathsI r) (callsLam r D S T.run) D S T.fail,
+      __smtx_model_eval M c = SmtValue.Boolean true :=
+  have hctx := ctx_intended C.hty hI C.nodup (fun _ h => h) hsat C.hbase C.hE C.halls
+  lamFailClauses_sound C hctx (inv_callsLam C hI hctx hT.runs) hT.fails
 
 /-- **The facts about lambdas hold in the intended models** where their codes have their meaning. -/
 theorem holds_lamFactsB (C : RulesCtx G O P D S Γ env r Rf) {T : LamTab}
@@ -801,7 +971,7 @@ theorem holds_lamFactsB (C : RulesCtx G O P D S Γ env r Rf) {T : LamTab}
   simp only [lamFactsB, Bool.and_eq_true] at h
   exact fun M hM hsat => (lamRule T.run T.fail T.same (fun _ => True)
     (fun _ _ _ _ _ _ _ _ => trivial) fun _ M hM _ hw => hT M hM hw).sound C t h.2 assums hsub M
-      ⟨hM, trivial, trivial, trivial⟩ hsat
+      ⟨hM, trivial, trivial, trivial, trivial, trivial⟩ hsat
 
 end Sound
 

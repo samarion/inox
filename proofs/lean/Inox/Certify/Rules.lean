@@ -817,16 +817,23 @@ def silentX (r : TermSteps) : List SmtTerm :=
   Inox.Rules.silentClauses (dataOf r) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
 
+/-- What the failures of the applications of the lambdas of the query are, by the terms of the failures
+of their bodies (`Inox.Rules.lamFailClauses`). -/
+def lamFailX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  let T := lamTab R r L
+  Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r)
+    (Inox.Rules.callsLam r (dataOf r) (sigsR r) T.run) (dataOf r) (sigsR r) T.fail
+
 /-- Whether the steps of `r` are those of the certificate (`closedCheck`), about symbols that the
 query doesn't have (`apart`), the intended model of these steps exists, its
 counterexamples are ones (`cxsOk`, `cxAllsCheck`), and each fact is covered in it (`coveredITExt`) or follows from the
-clauses that hold in it, where the symbols that the query doesn't constrain are false (`silentX`), and
-the facts before it (`coverAll`). -/
+clauses that hold in it, where the symbols that the query doesn't constrain are false (`silentX`), with
+the failures of the applications of lambdas (`lamFailX`), and the facts before it (`coverAll`). -/
 def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
     (cxsOk R r L || cxAllsCheck r) &&
-    coverAll r true (intendedX R r L ++ silentX r)
+    coverAll r true (intendedX R r L ++ silentX r ++ lamFailX R r L)
       (coveredITExt r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty (appRefsOf R r L)
         (intendedX R r L) (lamTab R r L) · (teOf R r L))
 
@@ -858,7 +865,7 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement) (Rr : List Re
     ← Inox.Rules.enablesEqB_eq_P r X, ← Inox.Rules.equalityI_eq_P r X]
   simp only [Inox.Rules.ruleCtx]
 
-/-- What `k` makes of the clauses that hold in the intended models (`intendedX`, `silentX`) and of the check
+/-- What `k` makes of the clauses that hold in the intended models (`intendedX`, `silentX`, `lamFailX`) and of the check
 whether a rule covers a fact (`coveredITExt`), which read the certificate once rather than once for each fact. -/
 def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
     (k : List SmtTerm → (Term → Bool) → α) : α :=
@@ -874,7 +881,8 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let T := lamTab R r L
   let te := teOf R r L
   let Jl := Inox.Rules.callsLam r (dataOf r) (sigsR r) T.run
-  k (X ++ silentX r) fun t => coveredITExtWith c rc fo ids r Rf Rr typed Ra T Jl t te
+  k (X ++ silentX r ++ Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail)
+    fun t => coveredITExtWith c rc fo ids r Rf Rr typed Ra T Jl t te
 
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/
 def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
@@ -884,7 +892,7 @@ def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 
 @[csimp] theorem rulesCheck_eq_once : @rulesCheck = @rulesCheckOnce := by
   funext R r L
-  simp only [rulesCheck, rulesCheckOnce, withCovered, coveredITExtWith_eq]
+  simp only [rulesCheck, rulesCheckOnce, withCovered, coveredITExtWith_eq, lamFailX]
 
 theorem rulesCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     rulesCheck { R with interps := is } r L = rulesCheck R r L := by
@@ -892,7 +900,7 @@ theorem rulesCheck_interps (R : InputRead) (is : List Interpretation) (r : TermS
     unfold teOf
     rw [refs_interps, typsX_interps, linkAlts_interps, valuesOf_interps]
     rfl
-  simp only [rulesCheck, intendedX_interps, appRefsOf_interps, lamTab_interps, h]
+  simp only [rulesCheck, intendedX_interps, lamFailX, appRefsOf_interps, lamTab_interps, h]
   rfl
 
 section
@@ -1626,8 +1634,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (Good := fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧ K M)
       (fun _ M hM hsat => hcx M hM.1 hsat.1 fun a ha => hsat.2 a (base_subset_extend _ _ ha))
-      (fun M hM hsat c hc => (List.mem_append.mp hc).elim (hX M hM.1 hsat c)
-        (Inox.Rules.silentClauses_hold hty hsat.1 hM.2 c)) hall
+      (fun M hM hsat c hc => (List.mem_append.mp hc).elim
+        (fun hc => (List.mem_append.mp hc).elim (hX M hM.1 hsat c)
+          (Inox.Rules.silentClauses_hold hty hsat.1 hM.2 c))
+        (Inox.Rules.holds_lamFailClauses hC hM.1 (hLam M hM.1 hsat.1) hsat c)) hall
     have := Inox.Justified.factsHoldExcept_weaken
       (cov1 := Inox.Rules.coveredITX r (L.refinements R) (resultRefsOf R r L) L.fnT.isEmpty
         (appRefsOf R r L) (intendedX R r L))
