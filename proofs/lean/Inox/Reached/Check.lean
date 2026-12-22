@@ -440,12 +440,15 @@ def pathsOfOnce (r : TermSteps) : Paths :=
         if cyc.contains (__eo_to_smt c) then none else some (__eo_to_smt c, bs.map __eo_to_smt)
       | _ => none
     K0 := r.baseLits
-    alls := allBodies D S Γ (pq.filter fun q => !hasFnEq D S Γ q) r.guards }
+    alls := allBodies D S Γ (pq.filter (fun q => !hasFnEq D S Γ q) ++
+      ((pq.filter (hasFnEq D S Γ)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome)
+      r.guards }
 
 omit [FunTyping] [FunCodes] in
 @[csimp] theorem pathsOf_eq_once : @pathsOf = @pathsOfOnce := by
   funext r
   simp only [pathsOf, pathsOfOnce, baseEv_eq_W, queryEv, fnEqOf, plainQuery, plainQueryW]
+  rfl
 
 /-! ## The functions whose calls give values
 

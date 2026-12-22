@@ -63,10 +63,6 @@ def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Boo
 def fnEqOf (r : TermSteps) (q : Expr) : Bool :=
   hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q
 
-/-- The expressions of the query of `r` without equalities of function values, which evaluate. -/
-def queryEv (r : TermSteps) : List Expr :=
-  (plainQuery r).filter fun q => !fnEqOf r q
-
 /-- `e` is neither a connective, an assumption, a conditional, an equality of Booleans nor an
 equality of function values: it holds or doesn't in the reading `QH` only as it evaluates. -/
 def leafQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
@@ -86,6 +82,15 @@ def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List
   | .Equals a b =>
     if arrowTyB (tyE D S Γ a) || boolTyE (tyE D S Γ a) then [] else [.Equals a b]
   | e => [e]
+
+/-- The expressions of the query of `r` that evaluate where it holds: those without equalities of
+function values, and the conjuncts (`atomsQ`) of the others. -/
+def queryEv (r : TermSteps) : List Expr :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  (plainQuery r).filter (fun q => !fnEqOf r q) ++
+    (((plainQuery r).filter (fnEqOf r)).flatMap (atomsQ D S Γ)).filter fun q => (inferQ D S Γ q).isSome
 
 /-- The terms of which `t` is made, `t` included. -/
 def subTerms : Term → List Term
@@ -193,9 +198,13 @@ theorem baseEv_eq_W (r : TermSteps) :
     plainQueryW]
   rfl
 
-theorem mem_queryEv {r : TermSteps} {q : Expr} :
-    q ∈ queryEv r ↔ q ∈ plainQuery r ∧ fnEqOf r q = false := by
-  simp [queryEv]
+theorem mem_queryEv {r : TermSteps} {q : Expr} (h : q ∈ queryEv r) :
+    (q ∈ plainQuery r ∧ fnEqOf r q = false) ∨ ∃ q0 ∈ plainQuery r,
+      q ∈ atomsQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q0 ∧
+      (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+        q).isSome := by
+  simp only [queryEv, List.mem_append, List.mem_filter, List.mem_flatMap, Bool.not_eq_true'] at h
+  exact h.imp_right fun ⟨⟨q0, h0, h1⟩, h2⟩ => ⟨q0, h0.1, h1, h2⟩
 
 theorem mem_conjEv {r : TermSteps} {t : Term} (h : t ∈ conjEv r) :
     ∃ q ∈ plainQuery r, ∃ e ∈ atomsQ (dataOf r) (sigsR r)
