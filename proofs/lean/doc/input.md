@@ -1601,6 +1601,10 @@ conclusion is.
   its disjuncts before the last are lowered to those at their positions, and
   the last, which holds where they are false, as constraints that hold are
   (`or_cons_true`), so that a quantifier may be its last disjunct.
+- **Conjunctions.** A quantifier of a conjunction that holds is lowered to quantifiers of its conjuncts.
+  Where functions are partial, an instance where a conjunct gets stuck is skipped, so each conjunct
+  holds only where those before it do: `forall x. p && q` gives `forall x. p` and `forall x. p ==> q`
+  (`andSplits`, `andSplits_holds`).
 - **Instances at skolems.** Where it holds, a quantifier of one parameter may
   also be lowered to `(=> true b)`, where `b` is its body at an integer
   variable of the query that no variable of the input is matched with, as Inox

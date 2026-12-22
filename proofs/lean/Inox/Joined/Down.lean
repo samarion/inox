@@ -1472,6 +1472,148 @@ theorem forall_and_holds {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {
   · cases hm
   · cases hm
 
+theorem feval_boolA_andOf {G : Graph} {O : Oracle} {P : Program} {k : Int} {env : Env}
+    {es : List Expr} : feval_boolA (asmC G O P) G O P k env (andOf es) =
+      feval_boolA (asmC G O P) G O P k env (.And es) := by
+  unfold andOf
+  split
+  · next e =>
+    rw [feval_boolA.eq_def (e := .And [e]), fevalA, feval_andA]
+    cases h : feval_boolA (asmC G O P) G O P k env e with
+    | Ok b => cases b <;> simp [feval_andA]
+    | Stuck => rfl
+    | OutOfFuel => rfl
+  · rfl
+
+/-- A conjunction is evaluated up to its conjunct `b`: it goes on with this and the later ones where
+those before are true, and otherwise it is as they are. -/
+theorem feval_bool_and_append {G : Graph} {O : Oracle} {P : Program} {k : Int} {env : Env}
+    {es' : List Expr} : ∀ {es : List Expr},
+      feval_boolA (asmC G O P) G O P k env (.And (es ++ es')) =
+        match feval_boolA (asmC G O P) G O P k env (.And es) with
+        | .Ok true => feval_boolA (asmC G O P) G O P k env (.And es')
+        | r => r
+  | [] => by
+    rw [List.nil_append, feval_boolA.eq_def (e := .And []), fevalA, feval_andA]
+  | e :: es => by
+    have ih := feval_bool_and_append (es' := es') (es := es) (G := G) (O := O) (P := P) (k := k) (env := env)
+    rw [feval_boolA.eq_def, fevalA] at ih ⊢
+    rw [feval_boolA.eq_def (e := .And es), fevalA] at ih
+    rw [feval_boolA.eq_def (e := .And (e :: es)), fevalA, List.cons_append, feval_andA, feval_andA]
+    cases h : feval_boolA (asmC G O P) G O P k env e with
+    | Ok b => cases b <;> simp_all
+    | Stuck => rfl
+    | OutOfFuel => rfl
+
+/-- Where a quantifier of a conjunction holds, that of an implication of a conjunct from all those
+before it does: an instance where one of these gets stuck, or the conjunct itself, is skipped. -/
+theorem forall_and_holds_from {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {f : Int}
+    {env : Env} {ps : List Param} {es es' : List Expr} {b : Expr}
+    (h : ftruth G O P f env (.Forall ps (.And (es ++ b :: es'))) = .Ok true) :
+    ftruth G O P f env (.Forall ps (.Implies (andOf es) b)) = .Ok true := by
+  rw [Inox.FMono.ftruth_forall] at h ⊢
+  have ht := (Inox.FLocal.asmC_true_iff hO).1 h
+  refine (Inox.FLocal.asmC_true_iff hO).2 fun vs hvs hns => ?_
+  cases env with
+  | Env tys vars =>
+  by_cases hbd : ∃ bs', bind_all (param_ids ps) vs = .Ok bs'
+  swap
+  · obtain ⟨m, hm⟩ := ht vs hvs fun _ hb => absurd hb hbd
+    refine absurd hm ?_
+    simp only [ftinstanceA]
+    split
+    · next hb => exact absurd ⟨_, hb⟩ hbd
+    · simp
+    · simp
+  obtain ⟨bs', hbd⟩ := hbd
+  generalize hE : Env.Env tys (append_env bs' vars) = E
+  have key : ∀ k, feval_boolA (asmC G O P) G O P k E (.And (es ++ b :: es')) = .Stuck →
+      feval_boolA (asmC G O P) G O P k E (.Implies (andOf es) b) = .Stuck ∨
+      feval_boolA (asmC G O P) G O P k E (.Implies (andOf es) b) = .Ok true := by
+    intro k hk
+    rw [feval_bool_and_append] at hk
+    rw [feval_boolA.eq_def (e := .Implies _ _), fevalA, feval_boolA_andOf]
+    cases hp : feval_boolA (asmC G O P) G O P k E (.And es) with
+    | Ok c =>
+      cases c
+      · rw [hp] at hk; cases hk
+      · rw [hp] at hk
+        simp only at hk
+        rw [feval_boolA.eq_def, fevalA, feval_andA] at hk
+        cases hb : feval_boolA (asmC G O P) G O P k E b with
+        | Ok c => cases c <;> simp_all
+        | Stuck => simp
+        | OutOfFuel => rw [hb] at hk; simp at hk
+    | Stuck => simp
+    | OutOfFuel => rw [hp] at hk; cases hk
+  have toT : ∀ {k}, feval_boolA (asmC G O P) G O P k E (.Implies (andOf es) b) = .Ok true →
+      ∃ m, ftinstanceA (asmC G O P) G O P m (.Env tys vars) ps vs (.Implies (andOf es) b) = .Ok true := by
+    intro k hk
+    refine ⟨k, ?_⟩
+    simp only [ftinstanceA, hbd, hE]
+    exact Inox.FMono.ftruth_of_bool (Inox.Lowered.eval_bool_ok hk)
+  by_cases hst : ∃ k, feval_boolA (asmC G O P) G O P k E (.Implies (andOf es) b) = .Ok true
+  · obtain ⟨k, hk⟩ := hst; exact toT hk
+  exfalso
+  obtain ⟨m, hm⟩ := ht vs hvs fun hp _ ⟨k, hk⟩ => by
+    simp only [finstanceA, hbd, hE] at hk
+    rcases key k (by rw [feval_boolA.eq_def, hk]) with h1 | h1
+    · refine hns hp ⟨bs', hbd⟩ ⟨k, ?_⟩
+      simp only [finstanceA, hbd, hE]
+      rw [feval_boolA.eq_def] at h1
+      cases hv : fevalA (asmC G O P) G O P k E (.Implies (andOf es) b) with
+      | Ok v =>
+        rw [hv] at h1
+        obtain ⟨c, rfl⟩ := feval_implies_bool hv
+        cases h1
+      | Stuck => rfl
+      | OutOfFuel => rw [hv] at h1; cases h1
+    · exact hst ⟨k, h1⟩
+  simp only [ftinstanceA, hbd, hE] at hm
+  have hm := Inox.FMono.ftruth_bool hm fun _ hv => feval_and_bool' hv
+  refine hst ⟨m, ?_⟩
+  have hm' : feval_boolA (asmC G O P) G O P m E (.And (es ++ b :: es')) = .Ok true := by
+    rw [feval_boolA.eq_def, hm]
+  rw [feval_bool_and_append] at hm'
+  rw [feval_boolA.eq_def (e := .Implies _ _), fevalA, feval_boolA_andOf]
+  cases hp : feval_boolA (asmC G O P) G O P m E (.And es) with
+  | Ok c =>
+    rw [hp] at hm'
+    cases c
+    · cases hm'
+    · simp only at hm'
+      rw [feval_boolA.eq_def, fevalA, feval_andA] at hm'
+      cases hb : feval_boolA (asmC G O P) G O P m E b with
+      | Ok c => cases c <;> simp_all
+      | Stuck => rw [hb] at hm'; cases hm'
+      | OutOfFuel => rw [hb] at hm'; cases hm'
+  | Stuck => rw [hp] at hm'; cases hm'
+  | OutOfFuel => rw [hp] at hm'; cases hm'
+/-- The quantifiers of `andSplits` hold where that of the conjunction does. -/
+theorem andSplits_holds {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {f : Int}
+    {env : Env} {ps : List Param} {bs : List Expr}
+    (h : ftruth G O P f env (.Forall ps (.And bs)) = .Ok true) :
+    ∀ e ∈ andSplits ps bs, ftruth G O P f env e = .Ok true := by
+  have from_ : ∀ {bs pre : List Expr}, ftruth G O P f env (.Forall ps (.And (pre ++ bs))) = .Ok true →
+      ∀ e ∈ andFrom ps pre bs, ftruth G O P f env e = .Ok true := by
+    intro bs
+    induction bs with
+    | nil => intro _ _ _ he; cases he
+    | cons b bs ih =>
+      intro pre h e he
+      rcases List.mem_cons.mp he with rfl | he
+      · exact forall_and_holds_from hO h
+      · exact ih (pre := pre ++ [b]) (by simpa using h) e he
+  intro e he
+  cases bs with
+  | nil => cases he
+  | cons b bs =>
+    rcases List.mem_append.mp he with he | he
+    · split at he
+      · next hb => rw [List.mem_singleton.mp he]; exact forall_and_holds hO hb h
+      · cases he
+    · exact from_ (pre := [b]) h e he
+
 /-- A quantifier of a conjunction that holds is one of each of its conjuncts that holds, where the
 functions are total: no instance is skipped. -/
 theorem forall_and_holds_mem {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {f : Int}
@@ -2022,20 +2164,16 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           simp only [fevalA]
           rw [eval_and_true]
           exact hBq f hf
-        · obtain ⟨b, bs0, a', rfl, rfl, h⟩ : ∃ b bs0 a', bs = b :: bs0 ∧ qs' = [a'] ∧
-              (boolHead b && holdsCheck S Pc qd τok M Γ T cg ω X n (.Forall ps b) a') = true := by
-            rcases bs with _ | ⟨b, bs0⟩ <;> rcases qs' with _ | ⟨a', _ | ⟨_, _⟩⟩ <;>
-              simp only [Bool.false_eq_true] at h
-            exact ⟨b, bs0, a', rfl, rfl, h⟩
-          simp only [Bool.and_eq_true] at h
-          obtain ⟨Bq, hBq⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hPc hDK hBI hIH hRH hGFs hTI hU hty hCg hE
-            hW hKW hQW hTk n (.Forall ps b) a' fuel h0 hT h.2 (forall_and_holds hO h.1 hq)
+        · simp only [List.all_eq_true, List.any_eq_true] at h
+          have hs := andSplits_holds hO hq
+          obtain ⟨Bq, hBq⟩ := bound_all
+            (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun e' he' => by
+              obtain ⟨e, he, hh⟩ := h e' he'
+              exact holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hPc hDK hBI hIH hRH hGFs hTI hU hty hCg hE
+                hW hKW hQW hTk n e e' fuel h0 hT hh (hs e he))
           refine ⟨Bq, fun f hf => ?_⟩
           simp only [fevalA]
           rw [eval_and_true]
-          intro e he
-          simp only [List.mem_singleton] at he
-          subst he
           exact hBq f hf
       · cases h
 

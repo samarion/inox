@@ -2490,6 +2490,24 @@ def fwits : Expr → List Param → List (Id × Id)
   | .Forall ps _, ps' => (param_ids ps).zip (param_ids ps')
   | _, _ => []
 
+/-- The conjunction of `es`, the only one of them where there is one. -/
+def andOf : List Expr → Expr
+  | [e] => e
+  | es => .And es
+
+/-- The quantifiers over `ps` that hold where that of the conjunction of `pre ++ bs` does: for each
+conjunct of `bs`, that of its implication from those before it, as an instance where one of these
+gets stuck is skipped. -/
+def andFrom (ps : List Param) : List Expr → List Expr → List Expr
+  | _, [] => []
+  | pre, b :: bs => .Forall ps (.Implies (andOf pre) b) :: andFrom ps (pre ++ [b]) bs
+
+/-- The quantifiers over `ps` that hold where that of the conjunction of `bs` does: that of the first
+conjunct, and those of `andFrom` for the others. -/
+def andSplits (ps : List Param) : List Expr → List Expr
+  | [] => []
+  | b :: bs => (if boolHead b then [.Forall ps b] else []) ++ andFrom ps [b] bs
+
 /-- Whether the constraint `q` of the input is lowered to the expression `q'` of the query where
 it holds: as an expression (`lowersCheck`), as the assumption that it holds, `(assume q' true)`,
 conjunct by conjunct, or, the negation of an implication, as the conjunction of its premise and
@@ -2542,14 +2560,13 @@ def holdsCheck (S : LSig) (Pi : Program) (qd : Id → Bool) (τok : TypGuards)
         (lowersCheck S 1000 Γ a a1 .int || lowersCheck S 1000 Γ a a1 .prim) &&
         holdsCheck S Pi qd τok M Γ T cg ω X n b b'
     -- a quantifier of a conjunction, as the conjunction of the quantifiers of its conjuncts where
-    -- no instance gets stuck, else as the quantifier of its first conjunct: the instances where an
-    -- earlier conjunct gets stuck are skipped under `PartialFunctions`, where a later one may fail
+    -- no instance gets stuck, else as quantifiers of each conjunct where those before it hold: the
+    -- instances where an earlier conjunct gets stuck are skipped under `PartialFunctions`, where a
+    -- later one may fail
     | .Forall ps (.And bs), .And qs' =>
       S.total && bs.length == qs'.length &&
         (bs.zip qs').all (fun (b, a') => holdsCheck S Pi qd τok M Γ T cg ω X n (.Forall ps b) a') ||
-      (match bs, qs' with
-        | b :: _, [a'] => boolHead b && holdsCheck S Pi qd τok M Γ T cg ω X n (.Forall ps b) a'
-        | _, _ => false)
+      qs'.all fun a' => (andSplits ps bs).any fun e => holdsCheck S Pi qd τok M Γ T cg ω X n e a'
     | _, _ => false
 
 
