@@ -280,6 +280,43 @@ def anyTos : List LK → List Ty → Bool
   | _, _ => false
 end
 
+mutual
+/-- No real nor function value is in the type (`Inox.Bridge.NoReal`). -/
+def noRealT : Ty → Bool
+  | .RealType | .FunctionType _ _ => false
+  | .SetType A => noRealT A
+  | .MapType A B => noRealT A && noRealT B
+  | .TupleType Ts => noRealTs Ts
+  | _ => true
+/-- `noRealT` of each type. -/
+def noRealTs : List Ty → Bool
+  | [] => true
+  | T :: Ts => noRealT T && noRealTs Ts
+end
+
+mutual
+theorem noRealT_sound : ∀ {T : Ty}, noRealT T = true → NoReal T
+  | .SetType A, h => by simp only [noRealT] at h; simpa only [NoReal] using noRealT_sound h
+  | .MapType A B, h => by
+    simp only [noRealT, Bool.and_eq_true] at h
+    simpa only [NoReal] using ⟨noRealT_sound h.1, noRealT_sound h.2⟩
+  | .TupleType Ts, h => by simp only [noRealT] at h; simpa only [NoReal] using noRealTs_sound h
+  | .RealType, h | .FunctionType _ _, h => by simp [noRealT] at h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _
+  | .BagType _, _ | .ADTType _ _, _ | .RefinementType _ _ _, _ | .PropType, _ | .PiType _ _, _
+  | .SigmaType _ _, _ => by simp [NoReal]
+theorem noRealTs_sound : ∀ {Ts : List Ty}, noRealTs Ts = true → NoReals Ts
+  | [], _ => by simp [NoReals]
+  | T :: Ts, h => by
+    simp only [noRealTs, Bool.and_eq_true] at h
+    simpa only [NoReals] using ⟨noRealT_sound h.1, noRealTs_sound h.2⟩
+end
+
+/-- No real nor function value is among the fields of the datatypes `D`. -/
+def realFreeT (D : List Data) : Bool :=
+  D.all fun d => d.ctors.all fun c => c.2.all fun f => noRealT f.2
+
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols, each from
 the conditions of `build`. A condition on literals that never holds is left out: the clause for `1` and
 the integers above zero is its typing, without `(not (> 1 0))`. -/
@@ -288,7 +325,7 @@ def buildClauses (c : BuildSig) (n : Nat) (ks : List SmtTerm) : List SmtTerm :=
     match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
     | some (_, k, T), some s => match s.params.map Prod.snd with
       | [B] =>
-        if !s.prop && realFreeB c.data && flatParam B && anyTo k B then
+        if !s.prop && realFreeT c.data && noRealT B && anyTo k B then
           ks.flatMap fun z =>
             if decide (__smtx_typeof z = trT c.data B) && decide (__smtx_typeof z ≠ .None) then
               (buildStep c (build c n) (!kindLe .any k) [] [] z T B).filterMap fun L =>
@@ -300,6 +337,12 @@ def buildClauses (c : BuildSig) (n : Nat) (ks : List SmtTerm) : List SmtTerm :=
     | _, _ => []
 
 /-! ## They are sound -/
+
+theorem realFreeT_of {D : List Data} (h : realFreeT D = true) : RealFree D := by
+  intro d hd c hc f hf
+  simp only [realFreeT, List.all_eq_true] at h
+  exact noRealT_sound (h d hd c hc f hf)
+
 
 theorem lookup_filter_ne {x y : Id} (h : y ≠ x) : ∀ l : List (Id × SK),
     (l.filter fun p => !decide (p.1 = x)).lookup y = l.lookup y
@@ -855,7 +898,7 @@ theorem buildClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.
               exact hS.params s hsS p hp
             have hT := hty.1 M z hwf hzt.2
             rw [hzt.1] at hT
-            obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFree_of hR) hBf (flatParam_sound hflat)
+            obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFreeT_of hR) hBf (noRealT_sound hflat)
               hT.1 hT.2
             refine orAll_true hty hwf hb (Or.imp_left holds_not_refuted ?_)
             refine (buildStep_ok hO hTW hS.data hfk hpr (build_ok hO hTW hS.data hfk hpr hG hcalls n)
