@@ -682,6 +682,10 @@ theorem optTyEq_eq : ∀ {A B : Option Ty}, optTyEq A B = true → A = B
   | some A, some B, h => by rw [tyBeq_eq A B h]
   | none, some _, h | some _, none, h => by simp [optTyEq] at h
 
+theorem optTyEq_refl : ∀ A : Option Ty, optTyEq A A = true
+  | none => rfl
+  | some A => tyBeq_refl A
+
 mutual
 /-- The equality of kinds. -/
 def LK.eqB : LK → LK → Bool
@@ -741,6 +745,19 @@ theorem LK.eqBs_eq : ∀ (ks ks' : List LK), LK.eqBs ks ks' = true → ks = ks'
     simp only [LK.eqBs, Bool.and_eq_true] at h
     rw [LK.eqB_eq k k' h.1, LK.eqBs_eq ks ks' h.2]
   | [], _ :: _, h | _ :: _, [], h => by simp [LK.eqBs] at h
+end
+
+mutual
+theorem LK.eqB_refl : ∀ k : LK, k.eqB k = true
+  | .tuple ks => LK.eqBs_refl ks
+  | .tupd _ ks => by simp [LK.eqB, LK.eqBs_refl ks]
+  | .mset A e => by simp [LK.eqB, optTyEq_refl, LK.eqB_refl e]
+  | .mmap A B k w => by simp [LK.eqB, optTyEq_refl, LK.eqB_refl k, LK.eqB_refl w]
+  | .int | .prim | .any | .bool | .char | .unit | .real | .str | .rm | .data _ | .code _ | .wrap _
+  | .bv _ _ | .sbv _ | .fn _ _ | .fp _ _ => by simp [LK.eqB]
+theorem LK.eqBs_refl : ∀ ks : List LK, LK.eqBs ks ks = true
+  | [] => rfl
+  | k :: ks => by simp [LK.eqBs, LK.eqB_refl k, LK.eqBs_refl ks]
 end
 
 /-- The kinds of keys that merges of maps are lowered for: primitive values and wrapped
@@ -1983,6 +2000,12 @@ theorem vks_any : ∀ {ks : List LK}, SubAny ks = true → ∀ {vs vs' : List Va
   | [], _, [], _ :: _, h | [], _, _ :: _, _, h | _ :: _, _, [], _, h
   | _ :: _, _, _ :: _, [], h => by simp [VKs] at h
 end
+
+theorem subAny_map {α : Type} : ∀ es : List α, SubAny (es.map fun _ => .any) = true
+  | [] => rfl
+  | _ :: es => by
+    simp only [List.map_cons, SubAny, Bool.and_eq_true]
+    exact ⟨rfl, subAny_map es⟩
 
 end Rel
 

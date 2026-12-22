@@ -374,7 +374,7 @@ theorem tuple_fields {D : List Data} (hD : DataOk D) {z : SmtTerm} {ws : List Va
   rw [Nat.zero_add]
   exact fieldT_eval (by rw [he, trV_tuple hD hf hvs]) (by simp [hi]) (eval_tupSel hD he hA hT hi)
 
-theorem vks_of_anyTos {D : List Data} {K : Id → Option Id} : ∀ {ks : List LK} {As : List Ty}
+theorem vks_of_anyTos {D : List Data} {K : CMap} : ∀ {ks : List LK} {As : List Ty}
     {vs ws : List Value}, (∀ k ∈ ks, ∀ A v w, HasV D w A → anyTo k A = true → VR K C v w →
       VK K C k v w) → anyTos ks As = true → List.Forall₂ (HasV D) ws As → VRs K C vs ws →
       VKs K C ks vs ws
@@ -386,7 +386,7 @@ theorem vks_of_anyTos {D : List Data} {K : Id → Option Id} : ∀ {ks : List LK
   | [], _ :: _, _, _, _, ha, _, _ | _ :: _, [], _, _, _, ha, _, _ => by simp [anyTos] at ha
 
 /-- A lowering is one of each kind that `anyTo` accepts for its type. -/
-theorem vk_of_anyTo {D : List Data} {K : Id → Option Id} (k : LK) (A : Ty) (v w : Value)
+theorem vk_of_anyTo {D : List Data} {K : CMap} (k : LK) (A : Ty) (v w : Value)
     (hw : HasV D w A) (ha : anyTo k A = true) (hr : VR K C v w) : VK K C k v w := by
   by_cases hk : kindLe .any k = true
   · exact kindLe_sound (k := .any) hk hr
@@ -440,7 +440,7 @@ theorem tyK_has {P : Program} {v : Value} : ∀ {n : Nat} {tenv : List TypeBindi
       exact ⟨_, rfl⟩
 
 /-- The variables of a context have values of their kinds. -/
-theorem ctxK_ok {D : List Data} {P : Program} {K : Id → Option Id} {tenv : List TypeBinding} :
+theorem ctxK_ok {D : List Data} {P : Program} {K : CMap} {tenv : List TypeBinding} :
     ∀ {ctx : List CVar} {bs : List Binding}, CtxOk D O P K C CT M tenv ctx bs →
       EnvK (ctxK tenv ctx) (.Env tenv bs)
   | [], [], _ => fun x k h => by simp [ctxK] at h
@@ -460,7 +460,7 @@ theorem ctxK_ok {D : List Data} {P : Program} {K : Id → Option Id} {tenv : Lis
 
 /-- The conditions of the values of parameters: one holds, or the values are of the types of the
 parameters, each where those before it are bound. -/
-theorem fieldAlts_ok {D : List Data} {P : Program} {K : Id → Option Id} {rec : Alts}
+theorem fieldAlts_ok {D : List Data} {P : Program} {K : CMap} {rec : Alts}
     (hrec : RecOk D O P K C CT M rec) {full : Bool} {sel : Nat → SmtTerm}
     {tenv : List TypeBinding} : ∀ {ps : List Param} {As : List Ty} {ctx : List CVar}
     {bs bs' : List Binding} {j : Nat} {ws : List Value} {G : List SmtTerm},

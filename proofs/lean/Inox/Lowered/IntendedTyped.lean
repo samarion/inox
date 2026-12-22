@@ -913,7 +913,7 @@ mutual
 theorem typed_kind {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : Id → List Ty} (hF : FunTys Tg)
     (hA : CodesAll C) (hTW : O.TypingWF Ps) (hD : DataKinds Ps S Tg D Ta) :
     ∀ {k : LK} {T : Ty}, KT Tg D Ta k T → ∀ {r : Value}, Typed O Ps env r T →
-      Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.ctors C k r r'
+      Has S.kinds (TypedCd O Ps env Tg) k r ∧ ∃ r', VK S.cmap C k r r'
   | _, _, .int, r, ⟨hw, ht⟩ => by
     rw [hO.has_type _ _ _ _ hw] at ht
     cases r <;> simp [prim_has_type] at ht
@@ -981,7 +981,7 @@ theorem typed_kinds {env : Env} {Tg : Id → Option Ty} {D : Id → Prop} {Ta : 
     ∀ {ks : List LK} {Ts : List Ty}, KTs Tg D Ta ks Ts → ∀ {vs : List Value},
       O.WF (.have_types Ps env vs Ts) → O.have_types Ps env vs Ts = true →
       Has S.kinds (TypedCd O Ps env Tg) (.tuple ks) (.TupleV vs) ∧
-        ∃ vs', VKs S.ctors C ks vs vs'
+        ∃ vs', VKs S.cmap C ks vs vs'
   | _, _, .nil, [], _, _ => ⟨.tupleNil, [], by simp [VKs]⟩
   | _, _, .nil, _ :: _, hw, ht => by rw [hO.have_types _ _ _ _ hw] at ht; simp at ht
   | _, _, .cons _ _, [], hw, ht => by rw [hO.have_types _ _ _ _ hw] at ht; simp at ht

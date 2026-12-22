@@ -632,7 +632,7 @@ end
 
 /-- Arguments of a type of `argL` that are lowered to values of the same normal form, so to the
 same value up to the order of sets and maps, are of one class. -/
-theorem argL_csame {O : Oracle} {P : Program} {A : Id → List Ty} {K : Id → Option Id} {C : Codes}
+theorem argL_csame {O : Oracle} {P : Program} {A : Id → List Ty} {K : CMap} {C : Codes}
     {CT CT' : DCodes} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {T : Ty} (h : argL S A τ T = true)
     {x y a b : Value} (hx : OfTy (pCs P) (pSs P) T x) (hy : OfTy (pCs P) (pSs P) T y)

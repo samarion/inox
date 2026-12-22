@@ -360,7 +360,7 @@ theorem has_data_of_ofTys {K : Id → Option (Id × List Ty × List LK)} {cs : L
 end
 
 /-- A value of a primitive type is lowered to its unsigned view. -/
-theorem lowerV_prim {K : Id → Option Id} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+theorem lowerV_prim {K : CMap} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (hT : isPrimTy T = true) {v : Value} (h : OfTy cs ss T v) : lowerV cd K v = unsignedOf v := by
   cases h <;> simp [isPrimTy] at hT <;> rfl
 
@@ -381,7 +381,7 @@ theorem fieldTyOk_adt {M : List (Ty × Id)} {s : Id} {tps : List Ty} {T' : Ty}
   | _ => simp [fieldTyOk] at h
 
 section
-variable {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {D : List Data}
+variable {cs : List Constructor} {ss : List ADTSort} {K : CMap} {D : List Data}
   {M : List (Ty × Id)}
 
 /-- A value of a type of function values is a closure. -/

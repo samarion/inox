@@ -691,7 +691,7 @@ theorem witVal_def {R : InputRead} {L : Link} {W Γt : List (Id × Ty)} {Qt : Li
 
 /-- The variables `ws` of the input bound to Booleans are lowered to the variables of the query
 of the same names, of the same values. -/
-theorem envOk_witCtx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes}
+theorem envOk_witCtx {G : Graph} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
     {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys : List TypeBinding} {vars : List Binding} {env' : Env}
     {ws : List Id} {cs : List Bool}

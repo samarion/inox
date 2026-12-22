@@ -157,7 +157,7 @@ structure AtomsOk (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
 
 section Sound
 variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Ps : Program}
-  {K : Id → Option Id} {C : Codes} {N : Id → Option (Id × List Ty × List LK)}
+  {K : CMap} {C : Codes} {N : Id → Option (Id × List Ty × List LK)}
   {Cd : Id → Value → Prop} {CT : DCodes} {atomH : List TypeBinding → Ty → LK → Bool}
   {atomR : LK → Bool}
 

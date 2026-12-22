@@ -335,7 +335,7 @@ end
 /-- Along a type that holds no function values, tuples or data values, a value is lowered as
 `lowerV` lowers it, with the codes of that type. -/
 theorem lowerT_base {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {T : Ty} (hf : ∀ Ts U, T ≠ .FunctionType Ts U)
+    {K : CMap} {T : Ty} (hf : ∀ Ts U, T ≠ .FunctionType Ts U)
     (ht : ∀ Ts, T ≠ .TupleType Ts) (ha : ∀ s tps, T ≠ .ADTType s tps)
     (hr : ∀ x U p, T ≠ .RefinementType x U p) (hs : ∀ ps U, T ≠ .SigmaType ps U) (v : Value) :
     lowerT cs ss cd K T v = lowerV (cd T) K v := by
@@ -361,7 +361,7 @@ inductive LowOfs (cd : Ty → Value → Int) (K : Id → Option Id) : List Value
       LowOfs cd K (v :: vs) (w :: ws)
 end
 
-theorem lowerV_other {cd cd' : Value → Int} {K : Id → Option Id} {v : Value}
+theorem lowerV_other {cd cd' : Value → Int} {K : CMap} {v : Value}
     (hc : ∀ ps b e, v ≠ .ClosureV ps b e) (ht : ∀ vs, v ≠ .TupleV vs)
     (ha : ∀ c t vs, v ≠ .ADTV c t vs) : lowerV cd K v = lowerV cd' K v := by
   cases v <;> simp_all [lowerV]
@@ -385,7 +385,7 @@ end
 
 mutual
 /-- A value without function values has one lowering: that of `lowerV`, with any codes. -/
-theorem lowOf_noClo {cd : Ty → Value → Int} {K : Id → Option Id} (cd' : Value → Int) :
+theorem lowOf_noClo {cd : Ty → Value → Int} {K : CMap} (cd' : Value → Int) :
     ∀ {v w : Value}, LowOf cd K v w → has_closure v = false → w = lowerV cd' K v
   | _, _, .clo _, h => by simp [has_closure] at h
   | _, _, .tuple hs, h => by
@@ -393,7 +393,7 @@ theorem lowOf_noClo {cd : Ty → Value → Int} {K : Id → Option Id} (cd' : Va
   | _, _, .adt hs, h => by
     simp only [has_closure] at h; simp only [lowerV, lowOfs_noClo cd' hs h]
   | _, _, .other hc ht ha, _ => lowerV_other hc ht ha
-theorem lowOfs_noClo {cd : Ty → Value → Int} {K : Id → Option Id} (cd' : Value → Int) :
+theorem lowOfs_noClo {cd : Ty → Value → Int} {K : CMap} (cd' : Value → Int) :
     ∀ {vs ws : List Value}, LowOfs cd K vs ws → any_has_closure vs = false → ws = lowerVs cd' K vs
   | _, _, .nil, _ => rfl
   | _, _, .cons hw hws, h => by
@@ -433,20 +433,20 @@ end
 
 /-- Along any type, a value without function values is lowered as `lowerV` lowers it. -/
 theorem lowerT_noClo {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} (cd' : Value → Int) {T : Ty} {v : Value} (h : has_closure v = false) :
+    {K : CMap} (cd' : Value → Int) {T : Ty} {v : Value} (h : has_closure v = false) :
     lowerT cs ss cd K T v = lowerV cd' K v :=
   lowOf_noClo cd' (lowerT_low cs ss cd K T v) h
 
 mutual
 /-- With the same codes at every type, a `LowOf` is the lowering of `lowerV`. -/
-theorem lowOf_const {c : Value → Int} {K : Id → Option Id} :
+theorem lowOf_const {c : Value → Int} {K : CMap} :
     ∀ {v w : Value}, LowOf (fun _ => c) K v w → w = lowerV c K v
   | _, _, .clo _ => by simp [lowerV]
   | _, _, .tuple h => by rw [lowOfs_const h]; simp [lowerV]
   | _, _, .adt h => by rw [lowOfs_const h]; simp [lowerV]
   | _, _, .other hc ht ha => lowerV_other hc ht ha
 /-- `lowOf_const` position by position. -/
-theorem lowOfs_const {c : Value → Int} {K : Id → Option Id} :
+theorem lowOfs_const {c : Value → Int} {K : CMap} :
     ∀ {vs ws : List Value}, LowOfs (fun _ => c) K vs ws → ws = lowerVs c K vs
   | _, _, .nil => by simp [lowerVs]
   | _, _, .cons h hs => by rw [lowOf_const h, lowOfs_const hs]; simp [lowerVs]
@@ -476,7 +476,7 @@ theorem wrapOk_hasV {D : List Data} {c s : Id} (h : wrapOk D c s = true) (i : In
   · cases h
 
 theorem lowerIn_none {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {τ : List (Id × Id)} {T : Ty} (h : wrapTy τ T = none)
+    {K : CMap} {τ : List (Id × Id)} {T : Ty} (h : wrapTy τ T = none)
     (v : Value) : lowerIn cs ss cd K τ T v = lowerT cs ss cd K T v := by
   simp [lowerIn, h]
 
@@ -504,7 +504,7 @@ noncomputable def lowEntryT (cd : Value → Int) (K : Id → Option Id) (τs : L
     (M : List (Ty × Id)) (k w : EK) (A B : Ty) : MapEntry → MapEntry
   | .MapEntry a b => .MapEntry (lowET cd K τs M k A a) (lowET cd K τs M w B b)
 
-theorem lowE_key {K : Id → Option Id} {e : EK} (h : e.key = true) (v : Value) :
+theorem lowE_key {K : CMap} {e : EK} (h : e.key = true) (v : Value) :
     lowE cd K e v = wrapE e v := by
   cases e <;> simp_all [EK.key, lowE]
 
@@ -523,7 +523,7 @@ noncomputable def lowerQ (cs : List Constructor) (ss : List ADTSort) (cd : Ty �
   | _, _, _ => lowerIn cs ss cd K τ T v
 
 theorem lowerQ_none {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool}
+    {K : CMap} {τ τs : List (Id × Id)} {ds : Id → Bool}
     {M : List (Ty × Id)} {T : Ty} (h : smKind τ ds T = none)
     (v : Value) : lowerQ cs ss cd K τ τs ds M T v = lowerIn cs ss cd K τ T v := by
   simp only [lowerQ, h]

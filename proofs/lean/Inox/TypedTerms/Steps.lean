@@ -493,7 +493,7 @@ def steps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id �
 section Sound
 variable [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {fns : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
-  {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
+  {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
 
 /-- The component `j` of a tuple. -/
 theorem eval_tupSel (hD : DataOk D) {t : SmtTerm} {ws : List Value} {As : List Ty}
@@ -1110,7 +1110,7 @@ def close (step : TRef → List (List SmtTerm × TRef)) :
     close step n (seen ++ new) new
 
 /-- What `close` reaches from terms that hold values of their types are such terms. -/
-theorem close_sound [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes}
+theorem close_sound [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : Codes} {CT : DCodes}
     {M : SmtModel} {step : TRef → List (List SmtTerm × TRef)}
     (hs : ∀ r, RefHold D O P K C CT M r → GHold D O P K C CT M (step r)) :
     ∀ (n : Nat) (seen front : List (List SmtTerm × TRef)), GHold D O P K C CT M seen →

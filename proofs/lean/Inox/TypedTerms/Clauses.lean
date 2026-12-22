@@ -85,7 +85,7 @@ def kindLe (k k' : LK) : Bool :=
   LK.eqB k k' || (k matches .any | .prim | .int | .bool | .data _ | .code _) &&
     (k' matches .any | .prim | .int | .bool | .data _ | .code _)
 
-theorem kindLe_sound {K : Id → Option Id} {C : Codes} {k k' : LK} (h : kindLe k k' = true)
+theorem kindLe_sound {K : CMap} {C : Codes} {k k' : LK} (h : kindLe k k' = true)
     {v w : Value} (hv : VK K C k v w) : VK K C k' v w := by
   unfold kindLe at h
   rcases Bool.or_eq_true_iff.mp h with h | h
@@ -99,7 +99,7 @@ theorem kindLe_sound {K : Id → Option Id} {C : Codes} {k k' : LK} (h : kindLe 
 symbol, or of one that applies its function values by other graphs (`LK.like`). -/
 def symLe (k k' : LK) : Bool := kindLe k k' || k'.like k
 
-theorem symLe_sound {K : Id → Option Id} {C : Codes} {k k' : LK} (h : symLe k k' = true)
+theorem symLe_sound {K : CMap} {C : Codes} {k k' : LK} (h : symLe k k' = true)
     {v w : Value} (hv : VK K C k v w) : ∃ k'', k'.like k'' = true ∧ VK K C k'' v w := by
   rcases Bool.or_eq_true_iff.mp h with h | h
   · exact ⟨k', like_refl k', kindLe_sound h hv⟩
@@ -122,7 +122,7 @@ variable [FunTyping] [FunCodes]
 /-! ## They hold -/
 
 section Sound
-variable {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes}
+variable {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {CT : DCodes}
   {M : SmtModel}
 
 /-- What `leaf` gives of a term is true where it holds a value of its type. -/

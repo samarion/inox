@@ -87,7 +87,7 @@ theorem any_has_closure_false : ∀ {vs : List Value}, (∀ x ∈ vs, has_closur
 mutual
 /-- Values of the types that data maps lower hold no collections outside closures. -/
 theorem noColl_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
-    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
+    {ss : List ADTSort} {K : CMap} (hM : dataMapOk cs ss K D M = true) :
     ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v → fieldTyOk M T T' = true → NoColl v
   | _, _, _, .int _, _ | _, _, _, .bool _, _ | _, _, _, .real _, _ => by simp [NoColl]
   | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _ _ _, h
@@ -109,7 +109,7 @@ theorem noColl_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Construc
     · cases hk
 /-- `noColl_fieldTy` of each field. -/
 theorem noColls_fieldsMatch {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
-    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
+    {ss : List ADTSort} {K : CMap} (hM : dataMapOk cs ss K D M = true) :
     ∀ {fs : List Param} {vs : List Value} {fs' : List (Id × Ty)}, OfTys cs ss fs vs →
       fieldsMatch M fs fs' = true → NoColls vs
   | _, _, _, .nil, _ => by simp [NoColls]
@@ -125,7 +125,7 @@ end
 mutual
 /-- Values of the tuple types that data maps lower hold no collections outside closures. -/
 theorem noColl_tupTy {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
-    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
+    {ss : List ADTSort} {K : CMap} (hM : dataMapOk cs ss K D M = true) :
     ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v → tupTyOk D M T T' = true → NoColl v
   | _, _, _, @OfTy.tuple _ _ Ts vs h, hT => by
     obtain ⟨Ts0, Ts', he, rfl, hts, -⟩ := tupTyOk_tup hT
@@ -141,7 +141,7 @@ theorem noColl_tupTy {D : List Data} {M : List (Ty × Id)} {cs : List Constructo
     simp [tupTyOk] at hT
 /-- `noColl_tupTy` of each component. -/
 theorem noColls_tupTys {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
-    {ss : List ADTSort} {K : Id → Option Id} (hM : dataMapOk cs ss K D M = true) :
+    {ss : List ADTSort} {K : CMap} (hM : dataMapOk cs ss K D M = true) :
     ∀ {fs : List Param} {vs : List Value} {Ts' : List Ty}, OfTys cs ss fs vs →
       tupTysOk D M (fs.map paramTy) Ts' = true → NoColls vs
   | _, _, _, .nil, _ => by simp [NoColls]
@@ -173,7 +173,7 @@ theorem lowerVs_canonDs (c : Value → Int) (K : Id → Option Id) : ∀ {vs : L
 end
 
 section
-variable {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id}
+variable {cs : List Constructor} {ss : List ADTSort} {K : CMap}
 
 mutual
 /-- A value without collections outside closures is lowered along a type as its normal form is. -/
@@ -229,7 +229,7 @@ end
 mutual
 /-- What a value without collections outside closures is lowered to, every value with its normal
 form is. -/
-theorem vr_same {K : Id → Option Id} {C : Codes} : ∀ {v a v' : Value}, VR K C v a → NoColl v →
+theorem vr_same {K : CMap} {C : Codes} : ∀ {v a v' : Value}, VR K C v a → NoColl v →
     canonD v = canonD v' → VR K C v' a
   | .TupleV _, _, v', .tuple hs, hN, h => by
     cases v' <;> simp only [canonD, reduceCtorEq, Value.TupleV.injEq] at h
@@ -247,7 +247,7 @@ theorem vr_same {K : Id → Option Id} {C : Codes} : ∀ {v a v' : Value}, VR K 
     cases v' <;> simp only [canonD, reduceCtorEq] at h
     first | exact hr | (rw [← h]; exact hr)
 /-- `vr_same` position by position. -/
-theorem vrs_same {K : Id → Option Id} {C : Codes} : ∀ {vs as vs' : List Value}, VRs K C vs as →
+theorem vrs_same {K : CMap} {C : Codes} : ∀ {vs as vs' : List Value}, VRs K C vs as →
     NoColls vs → canonDs vs = canonDs vs' → VRs K C vs' as
   | _, _, vs', .nil, _, h => by cases vs' <;> simp [canonDs] at h; exact .nil
   | _, _, vs', .cons hr hs, hN, h => by
@@ -266,7 +266,7 @@ theorem isPrim_of_ofV {p : PK} {x : Value} (h : p.ofV x) : IsPrim x = true := by
   cases x <;> simp_all [Inox.Simplified.eqPrim, IsPrim]
 
 /-- What an element is lowered to, every value with its normal form is. -/
-theorem ve_same {K : Id → Option Id} {C : Codes} (e : EK) : ∀ {v a v' : Value}, VE K C e v a →
+theorem ve_same {K : CMap} {C : Codes} (e : EK) : ∀ {v a v' : Value}, VE K C e v a →
     DataNC e v → canonD v = canonD v' → VE K C e v' a := by
   induction e with
   | prim p =>
@@ -321,7 +321,7 @@ def Low (K : Id → Option Id) (C : Codes) (e : EK) (l : Value → Value) (x : V
 open Classical in
 /-- A map is related, by its lookups, to the entries of its normal form, lowered by `la` and
 `lb`. -/
-theorem vk_mmap_canon {K : Id → Option Id} {C : Codes} {CT : DCodes} {k w : EK}
+theorem vk_mmap_canon {K : CMap} {C : Codes} {CT : DCodes} {k w : EK}
     {la lb : Value → Value} {t u t' u' : Ty} {es : List MapEntry} {d : Value}
     (fe : ∀ a b, MapEntry.MapEntry a b ∈ es → Low K C k la a ∧ Low K C w lb b)
     (fd : Low K C w lb d) :
@@ -413,7 +413,7 @@ theorem vk_mmap_canon {K : Id → Option Id} {C : Codes} {CT : DCodes} {k w : EK
 
 section Results
 variable {D : List Data} {M : List (Ty × Id)} {cs : List Constructor} {ss : List ADTSort}
-  {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+  {K : CMap} {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
   {C : Codes} {τ τs : List (Id × Id)} {ds : Id → Bool} {fo : Ty → Bool}
 
 open Classical in
@@ -997,7 +997,7 @@ theorem csame_tuple_inv {Ts : List Ty} {a b : Value} (h : CSame O P (.TupleType 
     cases he
     exact ⟨xs, zs, rfl, rfl, relTs_trans h h'⟩
 
-variable {D : List Data} {M : List (Ty × Id)} {K : Id → Option Id} {τ τs : List (Id × Id)}
+variable {D : List Data} {M : List (Ty × Id)} {K : CMap} {τ τs : List (Id × Id)}
   {ds : Id → Bool} {fo : Ty → Bool}
 
 /-- Function values of one class are lowered to one code. -/

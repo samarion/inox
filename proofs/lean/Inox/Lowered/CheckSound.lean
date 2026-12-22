@@ -45,12 +45,6 @@ theorem foldArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {chk : LK →
     exact .foldSet hc.1.1 hf hT (by simpa [hT] using hc.2) (lowers_tuple (h el) h1) hf' h2 h3
   · cases hc
 
-theorem subAny_map {α : Type} : ∀ es : List α, SubAny (es.map fun _ => .any) = true
-  | [] => rfl
-  | _ :: es => by
-    simp only [List.map_cons, SubAny, Bool.and_eq_true]
-    exact ⟨rfl, subAny_map es⟩
-
 /-- The rules of the operations on bit-vectors are sound where the check of the operands is. -/
 theorem bvArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
     (ih : ∀ Γ e e' k, rec Γ e e' k = true → Lowers S Γ e e' k) {Γ : Id → Option (Expr × LK)}

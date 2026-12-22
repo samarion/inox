@@ -21,7 +21,7 @@ variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 
 /-- The field `j` of values whose fields `LTypedPs` types: its value, its lowering and its kind,
 of its type in the environment with the values of the fields before it bound. -/
-theorem lTypedPs_get {P : Program} {K : Id → Option Id} {C : Codes} :
+theorem lTypedPs_get {P : Program} {K : CMap} {C : Codes} :
     ∀ (ps : List Param) {env : Env} {ks : List LK} {vs vs' : List Value},
       LTypedPs O P K C env ks ps vs vs' → ∀ {j : Nat} {x : Id} {U : Ty},
       ps[j]? = some (.Param x U) →
@@ -50,7 +50,7 @@ the lowering of a value of one of its constructors, and the typing clause of the
 its fields whose refinements mention no variable holds of the lowering of the field. -/
 theorem typingOf_field {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
-    {K : Id → Option Id} {C : Codes} {s : Id} {v' : Value}
+    {K : CMap} {C : Codes} {s : Id} {v' : Value}
     (h : TypingOf O (.Program fs cs ss is fe ft) K C (.Env [] []) .any (.ADTType s []) v') :
     ∃ c c' tps' vs' c0 fields, v' = .ADTV c' tps' vs' ∧ K c = some c' ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields) ∧

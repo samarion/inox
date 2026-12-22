@@ -55,7 +55,7 @@ def VarsHold (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) 
     HoldsAt D O Ps K C CT M (.Env [] E) c.t c.k c.T c.A v w
 
 section Sound
-variable {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes}
+variable {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {CT : DCodes}
   {M : SmtModel} {E : List Binding}
 
 theorem has_type_agree {PW : Program} (hTW : O.TypingWF PW) {tys : List TypeBinding}
@@ -178,7 +178,7 @@ def queryRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : I
   varRefs cs ss (qs.map (QVar.cvar D)) query ++ nullaryRefs D cs ss K ts
 
 section Query
-variable {D : List Data} {O : Oracle} {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
+variable {D : List Data} {O : Oracle} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
 
 theorem varsHold_of {Ps : Program} {Γ : List (Id × Ty)} {E : List Binding} {env : Env}
     {qs : List QVar} (h : QVarsTyped D O Ps K C CT Γ E env qs) (hvars : VarsOk D Γ env M) :

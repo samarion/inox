@@ -3095,7 +3095,7 @@ private def Scalar : Inox.Semantics.Value → Prop
 /-- Which values a value of a kind that the certificates of typed function values take is lowered
 to: of the kinds of tuples and of the unit value tuples, and otherwise no collection. -/
 private theorem scalar_of_vk {T : Id → Option (Id × List Inox.Semantics.Ty × List Inox.Lowered.LK)}
-    {Cd : Id → Inox.Semantics.Value → Prop} {K : Id → Option Id} {C : Inox.Lowered.Codes}
+    {Cd : Id → Inox.Semantics.Value → Prop} {K : CMap} {C : Inox.Lowered.Codes}
     (hCd : ∀ g w, Cd g w → ∃ ps b e, w = .ClosureV ps b e) {k : Inox.Lowered.LK}
     {x v : Inox.Semantics.Value} (hp : NoPos k) (hf : Inox.Lowered.FK k = true)
     (h : Inox.Lowered.Has T Cd k x) (hv : Inox.Lowered.VK K C k x v) :
@@ -3136,7 +3136,7 @@ a value of a kind that reads no collections is lowered to. -/
 private theorem eq_of_disp {D : List Inox.Bridge.Data} (hD : Inox.Bridge.DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true)
     {T : Id → Option (Id × List Inox.Semantics.Ty × List Inox.Lowered.LK)}
-    {Cd : Id → Inox.Semantics.Value → Prop} {K : Id → Option Id} {C : Inox.Lowered.Codes}
+    {Cd : Id → Inox.Semantics.Value → Prop} {K : CMap} {C : Inox.Lowered.Codes}
     (hCd : ∀ g w, Cd g w → ∃ ps b e, w = .ClosureV ps b e) :
     ∀ (A : Inox.Semantics.Ty) {k : Inox.Lowered.LK} {x v v' : Inox.Semantics.Value},
       qArg S A = true → NoPos k → Inox.Lowered.FK k = true → Inox.Lowered.Has T Cd k x →
@@ -3194,7 +3194,7 @@ private theorem eq_of_disp {D : List Inox.Bridge.Data} (hD : Inox.Bridge.DataOk 
 private theorem eqs_of_disp {D : List Inox.Bridge.Data} (hD : Inox.Bridge.DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true)
     {T : Id → Option (Id × List Inox.Semantics.Ty × List Inox.Lowered.LK)}
-    {Cd : Id → Inox.Semantics.Value → Prop} {K : Id → Option Id} {C : Inox.Lowered.Codes}
+    {Cd : Id → Inox.Semantics.Value → Prop} {K : CMap} {C : Inox.Lowered.Codes}
     (hCd : ∀ g w, Cd g w → ∃ ps b e, w = .ClosureV ps b e) :
     ∀ (As : List Inox.Semantics.Ty) {ks : List Inox.Lowered.LK}
       {xs vs vs' : List Inox.Semantics.Value},

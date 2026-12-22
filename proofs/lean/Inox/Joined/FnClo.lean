@@ -39,7 +39,7 @@ theorem sameArgs_symm : ∀ {vs vs' : List Value}, List.Forall₂ SameArg vs vs'
   | _, _, .nil => .nil
   | _, _, .cons h hs => .cons h.symm (sameArgs_symm hs)
 
-theorem not_vr_closure {K : Id → Option Id} {C : Codes} {v : Value} {ps : List Param} {b : Expr}
+theorem not_vr_closure {K : CMap} {C : Codes} {v : Value} {ps : List Param} {b : Expr}
     {E : Env} : ¬ VR K C v (.ClosureV ps b E) := by
   intro h
   cases h with
@@ -47,7 +47,7 @@ theorem not_vr_closure {K : Id → Option Id} {C : Codes} {v : Value} {ps : List
 
 /-- A value of the input that the lowering relates to a closure `mkClo h ps j`, of some kind, it
 relates to every closure of the same function and code with distinct parameters as many. -/
-theorem vk_mkClo {K : Id → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : Id}
+theorem vk_mkClo {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : Id}
     {ps qs : List Param} {j : Int} (hk : VK K C k x (mkClo h ps j))
     (hnd : (param_ids qs).Nodup) (hl : (param_ids ps).length = (param_ids qs).length) :
     VK K C k x (mkClo h qs j) := by
@@ -72,7 +72,7 @@ theorem vk_mkClo {K : Id → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x : V
   | tupd _ _ => cases x <;> simp [VK, mkClo] at hk
   | _ => exact absurd hk not_vr_closure
 
-theorem vk_sameArg {K : Id → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x v v' : Value}
+theorem vk_sameArg {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x v v' : Value}
     (hk : VK K C k x v) (hs : SameArg v v') : VK K C k x v' := by
   rcases hs with rfl | ⟨h, ps, qs, j, rfl, rfl, -, hnd, hl⟩
   · exact hk
@@ -80,7 +80,7 @@ theorem vk_sameArg {K : Id → Option Id} {C : Codes} {k : Inox.Lowered.LK} {x v
 
 /-- Values of the input that the lowering relates to arguments, of some kinds, it relates to the
 same arguments up to closures of the same function and code. -/
-theorem vks_sameArgs {K : Id → Option Id} {C : Codes} :
+theorem vks_sameArgs {K : CMap} {C : Codes} :
     ∀ {ks : List Inox.Lowered.LK} {xs vs vs' : List Value}, VKs K C ks xs vs →
       List.Forall₂ SameArg vs vs' → VKs K C ks xs vs'
   | [], [], [], [], _, .nil => trivial

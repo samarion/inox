@@ -670,7 +670,7 @@ private theorem evs_prims_eq : ∀ {xs ys : List Value}, (∀ x ∈ xs, IsPrim x
 
 mutual
 /-- `VR` is stable under `EV` on the lowered value. -/
-theorem vr_ev {K : Id → Option Id} {C : Codes} :
+theorem vr_ev {K : CMap} {C : Codes} :
     ∀ {v v' w' : Value}, VR K C v v' → EV v' w' → VR K C v w'
   | v, _, w', .prim hp, hev => by
     obtain rfl := ev_scalar_eq' (scalar_of_isPrim hp) hev
@@ -704,7 +704,7 @@ theorem vr_ev {K : Id → Option Id} {C : Codes} :
     exact .map (hA.trans hk) (hB.trans ht) hp hd
 
 /-- `VRs` is stable under `EVs` on the lowered values. -/
-theorem vrs_ev {K : Id → Option Id} {C : Codes} :
+theorem vrs_ev {K : CMap} {C : Codes} :
     ∀ {vs vs' ws' : List Value}, VRs K C vs vs' → EVs vs' ws' → VRs K C vs ws'
   | [], [], [], .nil, _ => .nil
   | _ :: _, _ :: _, _ :: _, .cons hv hvs, hev => by
@@ -751,7 +751,7 @@ private theorem evs_mem_bwd {xs' ys' : List Value} (hev : EVs xs' ys') :
         exact ⟨x', .tail _ hx', hxz⟩
 
 /-- `VE` is stable under `EV` on the lowered value without any `EK` case splits by callers. -/
-theorem ve_ev {K : Id → Option Id} {C : Codes} :
+theorem ve_ev {K : CMap} {C : Codes} :
     ∀ {e : EK} {v v' w' : Value}, VE K C e v v' → EV v' w' → VE K C e v w'
   | .prim p, v, v', w', hve, hev => by
     rcases hve with ⟨hp, rfl⟩
@@ -787,7 +787,7 @@ theorem ve_ev {K : Id → Option Id} {C : Codes} :
       | _ => simp [VE] at hve
     | _ => simp [VE] at hve
 
-private theorem ves_ev {K : Id → Option Id} {C : Codes} {e : EK} :
+private theorem ves_ev {K : CMap} {C : Codes} {e : EK} :
     ∀ {xs xs' ys' : List Value}, VEs K C e xs xs' → EVs xs' ys' → VEs K C e xs ys'
   | [], [], [], _, _ => trivial
   | _ :: _, _ :: _, _ :: _, ⟨h1, h2⟩, hev => by
@@ -798,7 +798,7 @@ private theorem ves_ev {K : Id → Option Id} {C : Codes} {e : EK} :
   | [], _ :: _, _, h, _ | _ :: _, [], _, h, _ => by
     simp [VEs, Pw] at h
 
-private theorem ventries_ev {K : Id → Option Id} {C : Codes} {k w : EK} :
+private theorem ventries_ev {K : CMap} {C : Codes} {k w : EK} :
     ∀ {xs xs' ys' : List MapEntry}, VEntries K C k w xs xs' → EM xs' ys' →
       VEntries K C k w xs ys'
   | [], [], [], _, _ => trivial
@@ -810,7 +810,7 @@ private theorem ventries_ev {K : Id → Option Id} {C : Codes} {k w : EK} :
   | [], _ :: _, _, h, _ | _ :: _, [], _, h, _ => by
     simp [VEntries, PwE] at h
 
-private theorem ms_ev {K : Id → Option Id} {C : Codes} {e : EK} {xs xs' ys' : List Value}
+private theorem ms_ev {K : CMap} {C : Codes} {e : EK} {xs xs' ys' : List Value}
     (hms : MS K C e xs xs') (hev : EVs xs' ys') : MS K C e xs ys' := by
   refine ⟨fun x hx => ?_, fun y' hy' => ?_⟩
   · obtain ⟨x', hx', hve⟩ := hms.1 x hx
@@ -822,7 +822,7 @@ private theorem ms_ev {K : Id → Option Id} {C : Codes} {e : EK} {xs xs' ys' : 
 
 mutual
 /-- `VK` is stable under `EV` on the lowered value whenever `noFnLK k = true`. -/
-theorem vk_ev {K : Id → Option Id} {C : Codes} :
+theorem vk_ev {K : CMap} {C : Codes} :
     ∀ {k : LK} {v v' w' : Value}, noFnLK k = true → VK K C k v v' → EV v' w' → VK K C k v w'
   | .int, _, _, _, _, hvk, hev => vr_ev hvk hev
   | .prim, _, _, _, _, hvk, hev => vr_ev hvk hev
@@ -958,7 +958,7 @@ theorem vk_ev {K : Id → Option Id} {C : Codes} :
     exact ⟨rfl, vks_ev (by simpa [noFnLK] using hk) hvk hevs⟩
 
 /-- `VKs` is stable under `EVs` on the lowered values whenever `noFnLKs ks = true`. -/
-theorem vks_ev {K : Id → Option Id} {C : Codes} :
+theorem vks_ev {K : CMap} {C : Codes} :
     ∀ {ks : List LK} {vs vs' ws' : List Value}, noFnLKs ks = true →
       VKs K C ks vs vs' → EVs vs' ws' → VKs K C ks vs ws'
   | [], [], [], [], _, _, _ => trivial
@@ -981,7 +981,7 @@ section DispAndLamBridges
 `EVs`. -/
 theorem dispRes_iff_of_vks {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {Dm : Id → List Value → Prop} {g : Id} {ks : List LK} {k : LK}
-    {j : Int} (hStab : ∀ vs vs' ws', EVs vs' ws' → VKs S.ctors C ks vs vs' → VKs S.ctors C ks vs ws')
+    {j : Int} (hStab : ∀ vs vs' ws', EVs vs' ws' → VKs S.cmap C ks vs vs' → VKs S.cmap C ks vs ws')
     {vs' ws' : List Value} (hevs : EVs vs' ws') :
     ∀ r', DispRes O Ps S C Cd Dm g ks k j vs' r' ↔ DispRes O Ps S C Cd Dm g ks k j ws' r' := by
   intro r'
@@ -992,11 +992,11 @@ theorem dispRes_iff_of_vks {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
     exact ⟨B, w, vs, fuel, r, hj, hB, hw, hvs, hd,
       hStab vs ws' vs' (values_symm' hevs) hvk, hr, hrr⟩
 
-/-- `dispG` gives equal results on `EVs`-equivalent argument lists whenever `VKs S.ctors C ks`
+/-- `dispG` gives equal results on `EVs`-equivalent argument lists whenever `VKs S.cmap C ks`
 is `EVs`-stable. -/
 theorem dispG_eq_of_vks {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {Dm : Id → List Value → Prop} {g : Id} {ks : List LK} {k : LK}
-    (hStab : ∀ vs vs' ws', EVs vs' ws' → VKs S.ctors C ks vs vs' → VKs S.ctors C ks vs ws')
+    (hStab : ∀ vs vs' ws', EVs vs' ws' → VKs S.cmap C ks vs vs' → VKs S.cmap C ks vs ws')
     {args1 args2 : List Value} (hevs : EVs args1 args2) :
     dispG O Ps S C Cd Dm g ks k args1 = dispG O Ps S C Cd Dm g ks k args2 := by
   cases args1 with
@@ -1039,7 +1039,7 @@ theorem dispG_eq_of_vks {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
 theorem dispG_respects_of_vks {O : Oracle} {Ps : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {Dm : Id → List Value → Prop} {g : Id} {ks : List LK} {k : LK}
     (hT : AppTyped O Ps S C Cd Dm) (hQ : AppCongr O Ps S C Cd Dm)
-    (hStab : ∀ vs vs' ws', EVs vs' ws' → VKs S.ctors C ks vs vs' → VKs S.ctors C ks vs ws')
+    (hStab : ∀ vs vs' ws', EVs vs' ws' → VKs S.cmap C ks vs vs' → VKs S.cmap C ks vs ws')
     {args1 args2 : List Value} (hevs : EVs args1 args2) :
     RL EV (dispG O Ps S C Cd Dm g ks k args1) (dispG O Ps S C Cd Dm g ks k args2) := by
   rw [dispG_eq_of_vks hStab hevs]

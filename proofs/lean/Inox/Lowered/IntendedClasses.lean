@@ -390,7 +390,7 @@ theorem codesAll_classCodes : CodesAll classCodes := by
 section Lowerings
 
 variable {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-  {K : Id → Option Id} {C : Codes}
+  {K : CMap} {C : Codes}
 
 /-- What the lowering of `T`, `Cd`, `K` and `C` needs to keep values of different classes apart:
 the codes stand for classes, the values of the code kinds are closures, the constructors are

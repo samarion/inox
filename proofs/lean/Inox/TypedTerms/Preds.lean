@@ -154,7 +154,7 @@ structure LowerTruth (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     (Cd : Id → Value → Prop) (S : LSig) (CT : DCodes) : Prop where
   truth : ∀ (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (e e' : Expr),
     Lowers (S.at Θ) Γ e e' (propK e) → ∀ (B : Int) (env env' : Env),
-      EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → TyOk O Θ env →
+      EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT → TyOk O Θ env →
         ∀ (fuel : Int), ftruth noGraph O Ps fuel env e = .Ok true →
           ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' e' = .Ok true
   inline : ∀ (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (f : Id) (tps θ : List Ty)
@@ -164,7 +164,7 @@ structure LowerTruth (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
       (∀ fuel E, ftruth noGraph O Ps fuel E body = .Ok true →
         ∃ m, ftruth noGraph O Ps m E body' = .Ok true) →
       Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body' p' .any →
-      ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+      ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env →
         ∀ (fuel : Int), ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
           ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok true
@@ -390,9 +390,9 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
@@ -400,7 +400,7 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
         ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.ctors C k r v' CT →
+          ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
