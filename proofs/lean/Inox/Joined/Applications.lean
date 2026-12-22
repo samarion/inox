@@ -9802,6 +9802,23 @@ theorem unint_typed_of_args {O : Oracle} (hO : O.Sound) {R : InputRead}
   · cases hv
   · cases hv
 
+/-- The result of a call of an uninterpreted function without type parameters, at arguments of
+the erased types of its parameters, has the type of its result, with the parameters bound to the
+arguments: where the arguments have the types of the parameters, as the interpretations are of
+their types (`unint_typed_of_args`), and in a program of total functions, whose calls the
+front-end has checked, as the hypothesis `ResultsRefined` says of the interpretations. -/
+theorem unint_typed {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hTW : O.TypingWF R.program) (hH : R.Hyps O) {f : Id} {ps : List Param} {U : Ty}
+    (hfm : (f, [], Ty.PiType ps U) ∈ R.unintTys) {fuel : Int} {vs : List Value} {v : Value}
+    (hargs : List.Forall₂ (ArgOf O R) vs (param_types ps))
+    (hpt : R.total = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true)
+    (hv : unintEval O R.program fuel f vs = .Ok v) :
+    ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧
+      O.has_type R.program (.Env [] (append_env bs [])) v U = true := by
+  rcases hpt with htot | hpt
+  · exact hH.resultsRefined htot f ps U hfm fuel vs v hargs hv
+  · exact (unint_typed_of_args hO hTW hH.interps hfm hargs hpt hv).2
+
 /-- The refinements of the results of the uninterpreted functions of `refsOf` hold of the
 results of their interpretations, with some fuel, where their arguments are of the kinds of the
 parameters of the functions that applications of their codes call. -/
