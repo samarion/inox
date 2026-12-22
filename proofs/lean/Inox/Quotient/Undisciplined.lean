@@ -106,6 +106,7 @@ check. -/
 theorem checked {Rep : Id → List Ty → Value → Prop} :
     Checked D O prog Rep (· = ·) fun _ => none where
   ok := {
+    total := False.elim
     rept := False.elim
     tag := by rintro _ _ _ rfl; rfl
     bind := by rintro _ _ _ _ rfl; rfl

@@ -1171,7 +1171,7 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
     | .Lambda ps b, .FunctionInvocation c tps args =>
       match S.lamOf c ps b with
       | some k0 => Sub k0 k && tps.isEmpty && S.lamOk ρ ps b &&
-          capsEq S c Γ args (S.lamArgs c) && S.lamOk ρ ps b &&
+          capsEq S c Γ args (S.lamArgs c) &&
           (S.lamArgs c).all fun p => occurs_free p.1 (.Lambda ps b)
       | none => false
     | e, e' => Sub .prim k && bvArm (lowersCheck S n ρ) Γ e e' (opK S) || bvWArm (lowersCheck S n ρ) Γ e e' k ||
