@@ -1163,6 +1163,9 @@ structure Equation where
   of the result and the predicate, a term of the parameters and of that variable. A call of the
   function checks that its result satisfies them (`Inox.Bridge.wrapRefs`). -/
   refs : List (SmtEval.native_String × Term) := []
+  /-- whether the calls of the function never get stuck (`Inox.Bridge.safeB` of its body, which
+  the checker checks) -/
+  safe : Bool := false
 
 /-- The arguments of a call, if it is one. -/
 def callArgs : Term → Option (List Term)
@@ -2175,6 +2178,74 @@ def withSkolems (base : List Term) (cs : List (Term × Term × Term × Term)) (f
       names := addClauseNames names sk.clauses
   return out.toList
 
+/-- The implications of `t` with the hypothesis `w`, which `t` itself isn't. -/
+def innerImplied (w : Term) : Term → List Term
+  | .Apply (.Apply (.UOp .imp) a) b =>
+    impliedIn w a ++ (if a == w then [] else impliedIn w b)
+  | .Apply f a => impliedIn w f ++ impliedIn w a
+  | _ => []
+where
+  /-- The conclusions of the implications of a term with the hypothesis `w`. -/
+  impliedIn (w : Term) : Term → List Term
+    | .Apply (.Apply (.UOp .imp) a) b => if a == w then [b] else impliedIn w a ++ impliedIn w b
+    | .Apply f a => impliedIn w f ++ impliedIn w a
+    | _ => []
+
+/-- The steps `fresh` with those of the arguments at which the certificate unrolls the typings of
+function values with refined parameters or results. Such a typing is `(=> w R)`, for the refinement
+`R` of the result at an argument `x` that nothing defines, with facts `(=> w D)` for the refinements
+`D` of the argument, and `(= w (and b c))` for a constant `c` that nothing defines either. The argument
+is a counterexample (`Step.skolem`) of the quantifier over `x` of `(=> D R)`, whose variable has the
+name of `Inox.TypedTerms.argName`, and `c` is that `(=> D R)` is false. `facts` are the facts with their
+tags. Nothing relies on this: the check decides it. -/
+def withTypingArgs (base : List Term) (facts : List (Term × Option (String × String)))
+    (fresh : List Step) : List Step := Id.run do
+  let baseNames := addClauseNames {} base
+  let isRoot (st : Step) : Bool := match st with | .root _ => true | _ => false
+  let undefined (c : Term) : Bool := fresh.all (fun st => isRoot st || st.const != c) &&
+    match asConst (__eo_to_smt c) with
+    | some (s, _) => !baseNames.contains s
+    | none => false
+  let mut out := fresh
+  for st in fresh do
+    let (w, c) := match st with
+      | .define w (.Apply (.Apply (.UOp .and) _) c@(.UConst _ _))
+      | .define w (.Apply (.Apply (.UOp .and) _) (.Apply (.Apply (.UOp .and) c@(.UConst _ _))
+          (.Boolean true))) => (w, some c)
+      | st => (st.const, none)
+    let some c := c | continue
+    if !undefined c then continue
+    -- the symbols that name values under `w`
+    let σ := fresh.filterMap fun st => match st with
+      | .defineGuarded v g rhs => if g == w then some (v, rhs) else none
+      | _ => none
+    let close (t : Term) : Term := (List.range 8).foldl (fun t _ => replaceAll σ t) t
+    let ds := (facts.filterMap fun (t, tag) => match t with
+      | .Apply (.Apply (.UOp .imp) g) d =>
+        if g == w && (tag.map (·.2)) == some "guarded" then some (close d) else none
+      | _ => none).eraseDups
+    let rs := ((facts.flatMap fun (t, _) => innerImplied w t).map close).eraseDups
+    let [r] := rs | continue
+    let ψ := ds.foldr (fun d t => Term.Apply (.Apply (.UOp .imp) d) t) r
+    let [x] := (valueConsts [] ψ).filter undefined | continue
+    let .UConst _ T := x | continue
+    let v := Term.Var (.String (SmtEval.native_string_lit "$arg0")) T
+    let q := Term.Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons v) .__eo_List_nil))
+      (replaceAll [(x, v)] ψ)
+    let steps := [Step.skolem x q ψ, .define c (.Apply (.UOp .not) ψ)]
+    let rest := out.filter fun st => !(isRoot st && (st.const == x || st.const == c))
+    let mentions (st : Step) : Bool := st.clauses.any fun t =>
+      let cs := constTerms [] t
+      cs.contains x || cs.contains c
+    let before := rest.takeWhile (!mentions ·)
+    let after := rest.drop before.length
+    let names := before.foldl (fun ns st => addClauseNames ns st.clauses) baseNames
+    let others := constTerms [] ψ
+    if freshB steps[0]! names && freshB steps[1]! (addClauseNames names steps[0]!.clauses) &&
+        after.all fun st => !others.contains st.const then
+      out := before ++ steps ++ after
+  return out
+
 /-- The definitions `(= c l)` of the variables `c` of the lambdas of the equations `lams` that the
 base clauses don't mention, as the variable `l` of another lambda that they mention and whose
 equation is that of `c` with `l` for `c`: a comparison of two function values goes through fresh
@@ -2298,6 +2369,12 @@ def typingSymbolNames (checked : Checked) : List (String × String) := Id.run do
     | _ => pure ()
   return out
 
+/-- The first of the values that `p` accepts, or the last one. -/
+def firstOrLast {α : Type} (p : α → Bool) : List (Unit → α) → Option α
+  | [] => none
+  | [f] => some (f ())
+  | f :: fs => let a := f (); if p a then some a else firstOrLast p fs
+
 /-- The steps of the clauses `terms` of the second parse: the base clauses are the query's
 assumptions, the source expressions of the instances of `expression` kind and the completeness
 assumptions, those of the latter two that mention none of the constants of the steps of the
@@ -2391,12 +2468,23 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let cxT := if !fns.fold then [] else cxD.map fun (c, u) => (c, TypingFold.closeTyping
       (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
         given0) 16 u)
+    -- the body of a quantifier has a value at a counterexample, false, so its instance there is
+    -- `(=> tp body)`: the source expressions have it where the failure stays a local symbol, such
+    -- as that of a call whose unfolding defines it
+    let noFail (u : Term) : Term := match u with
+      | .Apply (.Apply (.UOp .imp) tp) (.Apply (.Apply (.UOp .or) b)
+          (.Apply (.Apply (.UOp .or) f) (.Boolean false))) =>
+        if failLits.any (·.1 == f) then .Apply (.Apply (.UOp .imp) tp) b else u
+      | _ => u
+    let cxN := if failLits.isEmpty then [] else (closeAll cxs).map fun (c, u) => (c, noFail u)
+    let cxND := cxN.map fun (c, u) => (c, closeDefs defs 8 u)
+    let cxNT := if !fns.fold then [] else cxND.map fun (c, u) => (c, TypingFold.closeTyping
+      (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
+        given0) 16 u)
+    let readings := (if fns.fold then [cx, cxD, cxT] else [cx, cxD]) ++
+      (if cxN.isEmpty then [] else if fns.fold then [cxN, cxND, cxNT] else [cxN, cxND])
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map fun e =>
-      let e1 := replaceAll cx e
-      if mentionsNone fresh e1 then e1 else
-      let e2 := replaceAll cxD e
-      if mentionsNone fresh e2 then e2 else
-      if fns.fold then replaceAll cxT e else e2
+      (firstOrLast (mentionsNone fresh) (readings.map fun s _ => replaceAll s e)).getD e
     -- a source expression that is the negation of an instance at a counterexample whose guard
     -- stays a local symbol, such as the typing of the function value that the counterexample
     -- codes, has its conclusion false where it holds: a source expression too
@@ -2539,10 +2627,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
     let falses := unreachedDefs fresh defs unreached
+    let tags := factTags checked counts ruleTerms (fresh ++ fresh0) ++
+      (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++ strict.map fun _ => none
     let facts := facts ++ cyclic ++ strict
     .ok { assums := [], base,
-          fresh := withSkolems base (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
-            (addDefinitions eqs base fresh (defs ++ copies ++ falses)),
+          fresh := withTypingArgs base (facts.zip tags) (withSkolems base
+            (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
+            (addDefinitions eqs base fresh (defs ++ copies ++ falses))),
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
           instances := instances.1, shared := trues,
@@ -2556,9 +2647,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
             (completeFacts.map fun (_, c) => ("complete", c)) ++
             (cyclic.map fun _ => ("Enables", .atom "cycle")) ++
             strict.map fun _ => ("Define", .atom "guarded"), cx,
-          tags := factTags checked counts ruleTerms (fresh ++ fresh0) ++
-            (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++
-            strict.map fun _ => none,
+          tags,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
           -- those of the instances read with their definitions in place are only steps: their
           -- counterexamples are fresh, and no source expression has their instances

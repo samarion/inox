@@ -23,63 +23,6 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 open Inox.Rules (guardOf guardOf_sound)
 
-/-- A function value of a type of function values, dependent or not, in a program whose functions are
-total, has a value at arguments of the types of its parameters. -/
-theorem has_of_parts {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions)
-    {tenv : List TypeBinding} {bs : List Binding} {T : Ty} {ps : List Param} {U : Ty} {dep : Bool}
-    (hT : fnParts T = some (ps, U, dep)) {f : Value}
-    (hf : O.has_type P (.Env tenv bs) f T = true) {vs : List Value}
-    (hvs : ParamsTyped O P (.Env tenv bs) vs ps) :
-    ∃ n a, apply O P true n f vs = .Ok a := by
-  cases T <;> simp only [fnParts, reduceCtorEq] at hT
-  · next Ts W =>
-    split at hT
-    swap
-    · cases hT
-    next hn =>
-    simp only [Option.some.injEq, Prod.mk.injEq] at hT
-    obtain ⟨rfl, rfl, rfl⟩ := hT
-    simp only [List.all_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
-      at hn
-    (rw [(hTW.so hO).has_type] at hf <;> try twf)
-    cases f with
-    | ClosureV qs b e =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
-      obtain ⟨-, hterm, -⟩ := hf
-      have hr := (hTW.true_detC (.function_terminates _ _ _ _) (by simp [Question.IsExt])
-        (by simpa only [Oracle.answer] using hterm)).rhs hTW.consistentC
-      obtain ⟨fs, cs, ss, is, eq, rfl⟩ := htot
-      simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
-      have := hr vs
-      simp only [Oracle.answer, (have_types_iff hO hTW).mpr
-        (Inox.TypedTerms.forall₂_of_params hO hTW hn (fun _ _ => rfl) hvs), Bool.not_true, Bool.false_or,
-        decide_eq_true_eq] at this
-      obtain ⟨n, a, ha⟩ := this
-      exact ⟨n, a, by rwa [apply_with_answer'] at ha⟩
-    | _ => simp at hf
-  · next qs W =>
-    split at hT
-    swap
-    · cases hT
-    simp only [Option.some.injEq, Prod.mk.injEq] at hT
-    obtain ⟨rfl, rfl, rfl⟩ := hT
-    (rw [(hTW.so hO).has_type] at hf <;> try twf)
-    cases f with
-    | ClosureV ps' b e =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
-      obtain ⟨-, hterm, -⟩ := hf
-      have hr := (hTW.true_detC (.pi_terminates _ _ _ _) (by simp [Question.IsExt])
-        (by simpa only [Oracle.answer] using hterm)).rhs hTW.consistentC
-      have hp := params_have_types_of hTW hvs
-      obtain ⟨fs, cs, ss, is, eq, rfl⟩ := htot
-      simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
-      have := hr vs
-      simp only [Oracle.answer, hp, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
-      obtain ⟨n, a, ha⟩ := this
-      exact ⟨n, a, by rwa [apply_with_answer'] at ha⟩
-    | _ => simp at hf
-
 /-- The variables `ids` of the kinds `ks` are lowered to themselves. -/
 theorem lowers_vars {S : LSig} {Γ : Id → Option (Expr × LK)} : ∀ {ids : List Id} {ks : List LK},
     List.Forall₂ (fun x k => Γ x = some (.Variable x, k)) ids ks →
@@ -314,7 +257,7 @@ def totalAt (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (C : 
           | some (ks, _), A0 :: As =>
             if tyBeq A0 t.A && (s.app || !s.prop) && linkKindTo R r L t.tenv t.T t.k t.k &&
                 argsTyped (dataOf r) us As && decide (spine (smtHead c) (z :: us) = c) then
-              (argAlts (linkBuild R r L) (linkKindTo R r L) known t.tenv t.ctx ps As ks us).map
+              (argAlts (linkBuild R r L) R.total (linkKindTo R r L) known t.tenv t.ctx ps As ks us).map
                 fun (G', _) => (guardOf (G ++ G'), c)
             else []
           | _, _ => []
@@ -371,7 +314,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (totalApps R r L C J) := by
-  have hall := typedAll_ok hO hTW hty hsrc hP hG hL hV hM hsat hJ (B := []) (ls := []) (ws := [])
+  have hall := typedAll_ok hO hRsp hTW hty hsrc hP hG hL hV hM hsat hJ (B := []) (ls := []) (ws := [])
     (fun _ h => absurd h List.not_mem_nil) (fun _ h => absurd h List.not_mem_nil)
     (fun _ h => absurd h List.not_mem_nil)
   have hk : RefsHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
@@ -446,7 +389,9 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       simp only [List.map_cons, List.cons.injEq] at hps
       obtain ⟨-, rfl⟩ := hps
       exact argsTyped_ok hty hD hrf hsat.1 hat fun p hp => hpp p (List.mem_cons_of_mem _ hp)
-  rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
+  rcases argAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr
+    (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
+    (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
   · exact absurd h (hno x (List.mem_append_right _ hx))
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by

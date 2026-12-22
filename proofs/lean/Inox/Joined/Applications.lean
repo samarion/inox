@@ -10432,7 +10432,7 @@ open Eo SmtEval Smtm in
 deep, and as the script has selections and definitions to follow. They end where no step gives a
 new term. -/
 def typedDepth (sc : Inox.TypedTerms.Scan) (rs : List Inox.TypedTerms.TRef) : Nat :=
-  (rs.map fun r => tyDepth r.T).foldr max 0 + sc.sels.length + sc.defs.length
+  (rs.map fun r => tyDepth r.T).foldr max 0 + sc.sels.length + sc.defs.length + sc.subs.length
 
 open Eo SmtEval Smtm in
 /-- The link that `linkCheckAt` holds of where `linkCheck` holds of `L`: `L`, without the
@@ -10714,7 +10714,7 @@ theorem progTy_of_source {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   exact progTy_of_checkR (O := O) (L.refinements R) (dataOk_of_check hsrc.1.1.1.1) hFo
-    hsrc.1.1.1.2 hsrc.1.1.2 hG hU (freeSigs_prop r)
+    hsrc.1.1.1.2 hsrc.1.1.2 hG hU (freeSigs_prop r) (freeSigs_safe r)
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of

@@ -799,7 +799,7 @@ theorem failT_spec (hcall : CallSpec G O P D S call) {Γ : List (Id × Ty)} {e :
     eqop ha iha ihb
     obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars ha h1).1
     obtain ⟨B', ys, rfl, -, -, hys⟩ := hasV_set (val_ty hO hty hS hP hE hwf hC hVars hb h2).1
-    obtain ⟨zs, hzs⟩ := subset_total (fuel := n) hS.data hO P hP.data hEq hys xs hxs
+    obtain ⟨zs, hzs⟩ := subset_hasV (fuel := n) hS.data hO P hP.data hEq hys xs hxs
     rw [fevalA]
     simp only [feval_setA, h1, h2, set_elems, hzs]
     exact ⟨_, rfl⟩
