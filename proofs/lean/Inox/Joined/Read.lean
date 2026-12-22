@@ -257,10 +257,6 @@ def isCurried : Ty → Bool
   | .FunctionType Ts (.FunctionType Ts' U) => Ts.all intOrBool && Ts'.all intOrBool && intOrBool U
   | _ => false
 
-/-- The types of function values that are read. Which parameters and results of theirs the link
-lowers is what it checks of their applications (`Link.argL`, `Link.resOk`). -/
-abbrev isFunTy : Ty → Bool := isFunArrow
-
 mutual
 /-- The value of the query of a value of the input: its constructors are those that `K` matches
 them with, without type arguments, its bit-vectors are unsigned, as Logos reads them, its
@@ -1078,7 +1074,7 @@ def InputRead.sorted (R : InputRead) : Program :=
 those of primitive types have primitive values. -/
 def InputRead.facts (R : InputRead) : List Fact :=
   R.vars.filterMap (fun p => (R.vars.lookup p.1).bind fun T =>
-      if isFunTy T then none else some (.typed p.1 T)) ++
+      if isFunArrow T then none else some (.typed p.1 T)) ++
     R.vars.filterMap fun p => (R.vars.lookup p.1).bind fun T =>
       if isPrimTy T then some (.prim p.1) else none
 
@@ -5098,7 +5094,7 @@ def readInputKinds (certificate : Sexp) :
         | some (.BagType A) => pure (x, .BagType A)
         | some (.MapType K V) => pure (x, .MapType K V)
         | some (.TupleType Ts) => pure (x, .TupleType Ts)
-        -- a function of other parameters or results than `isFunTy` reads, such as a function
+        -- a function of other parameters or results than `isFunArrow` reads, such as a function
         -- that takes functions: the links don't relate it to the query, whose lowering is then
         -- trusted
         | some (.FunctionType Ts U) => pure (x, plainTy (.FunctionType Ts U))

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Down
 import Inox.Joined.ClassLower
+import Inox.Joined.ExtTy
 import Inox.Lowered.SameLow
 
 /-!
@@ -9,7 +10,8 @@ import Inox.Lowered.SameLow
 `lowerR` lowers the results of function values in their normal form for the equality of the
 semantics (`canonD`), so that equal results are one value of Logos. The results of the types that
 `resOk` accepts are related to what they are lowered to by the kind of their type (`resKind`), at
-every nesting of tuples, sets and maps: a set by its members, a map by its lookups.
+every nesting of tuples, sets and maps: a set by its members, a map by its lookups; and results of
+one class are lowered to one value (`resOk_csame`).
 -/
 
 namespace Inox.Joined
@@ -940,5 +942,149 @@ theorem resOk_vk (hM : dataMapOk cs ss K D M = true)
   exact ⟨resTy_has hDk U T' h.2 hr, resTy_vk hM hC hDs hNC U T' h.2 hr⟩
 
 end Results
+
+/-! ## Results of one class are lowered alike -/
+
+section Class
+variable {O : Oracle} {P : Program}
+
+theorem ev_tuple_iff {xs ys : List Value} :
+    Inox.Equivalent.EV (.TupleV xs) (.TupleV ys) ↔ Inox.Equivalent.EVs xs ys := by
+  rw [Inox.Equivalent.EV, Inox.Equivalent.eqv_iff]
+  exact ⟨fun ⟨_, he, h⟩ => by cases he; exact h, fun h => ⟨_, rfl, h⟩⟩
+
+theorem relTs_of_cstepL : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs xs → TRL O P Ts ys ys →
+    (TRL O P Ts xs ys ∧ TRL O P Ts ys xs ∨ Inox.Equivalent.EVs xs ys) → RelTs (CSame O P) Ts xs ys
+  | _, _, _, .nil, .nil, _ => trivial
+  | _, _, _, .cons h1 t1, .cons h2 t2, h => by
+    rcases h with ⟨h, h'⟩ | h
+    · cases h with | cons a as => cases h' with | cons b bs =>
+      exact ⟨.step ⟨h1, h2, .inl ⟨a, b⟩⟩, relTs_of_cstepL t1 t2 (.inl ⟨as, bs⟩)⟩
+    · simp only [Inox.Equivalent.EVs, equiv_values, Bool.and_eq_true] at h
+      exact ⟨.step ⟨h1, h2, .inr h.1⟩, relTs_of_cstepL t1 t2 (.inr h.2)⟩
+
+theorem relTs_symm : ∀ {Ts : List Ty} {xs ys : List Value}, RelTs (CSame O P) Ts xs ys →
+    RelTs (CSame O P) Ts ys xs
+  | [], [], [], _ => trivial
+  | _ :: _, _ :: _, _ :: _, ⟨h, t⟩ => ⟨.symm h, relTs_symm t⟩
+  | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => h.elim
+
+theorem relTs_trans : ∀ {Ts : List Ty} {xs ys zs : List Value}, RelTs (CSame O P) Ts xs ys →
+    RelTs (CSame O P) Ts ys zs → RelTs (CSame O P) Ts xs zs
+  | [], [], [], [], _, _ => trivial
+  | _ :: _, _ :: _, _ :: _, _ :: _, ⟨h, t⟩, ⟨h', t'⟩ => ⟨.trans h h', relTs_trans t t'⟩
+  | [], _ :: _, _, _, h, _ | [], [], _ :: _, _, h, _ | _ :: _, [], _, _, h, _
+  | _ :: _, _ :: _, [], _, h, _ | [], _, [], _ :: _, _, h | _ :: _, _, _ :: _, [], _, h => h.elim
+
+/-- Tuples of one class are of one class component by component. -/
+theorem csame_tuple_inv {Ts : List Ty} {a b : Value} (h : CSame O P (.TupleType Ts) a b) :
+    ∃ xs ys, a = .TupleV xs ∧ b = .TupleV ys ∧ RelTs (CSame O P) Ts xs ys := by
+  induction h with
+  | step h =>
+    obtain ⟨h1, h2, h⟩ := h
+    obtain ⟨xs, xs', rfl, he, h1⟩ := tr_tuple_cases h1
+    cases he
+    obtain ⟨ys, ys', rfl, he, h2⟩ := tr_tuple_cases h2
+    cases he
+    refine ⟨xs, ys, rfl, rfl, relTs_of_cstepL h1 h2 ?_⟩
+    exact h.imp (fun h => ⟨tr_tuple_inv h.1, tr_tuple_inv h.2⟩) ev_tuple_iff.mp
+  | symm _ ih =>
+    obtain ⟨xs, ys, rfl, rfl, h⟩ := ih
+    exact ⟨ys, xs, rfl, rfl, relTs_symm h⟩
+  | trans _ _ ih1 ih2 =>
+    obtain ⟨xs, ys, rfl, rfl, h⟩ := ih1
+    obtain ⟨ys', zs, he, rfl, h'⟩ := ih2
+    cases he
+    exact ⟨xs, zs, rfl, rfl, relTs_trans h h'⟩
+
+variable {D : List Data} {M : List (Ty × Id)} {K : Id → Option Id} {τ τs : List (Id × Id)}
+  {ds : Id → Bool} {fo : Ty → Bool}
+
+/-- Function values of one class are lowered to one code. -/
+theorem lowerR_clo (hC : ClassCd O P cd) {U : Ty} (hU : isArrow U = true) {r : Value} {ps : List Param}
+    {b : Expr} {e : Env} (hc : CSame O P (erase U) r (.ClosureV ps b e)) :
+    lowerR (pCs P) (pSs P) cd K τ τs M U r = lowerR (pCs P) (pSs P) cd K τ τs M U (.ClosureV ps b e) := by
+  have hN : NoColl (.ClosureV ps b e) := by simp [NoColl]
+  cases U <;> simp only [isArrow, Bool.false_eq_true] at hU <;>
+    simp only [lowerR, lowC] <;>
+    rw [lowerIn_canonD _ hN, lowerIn_canonD _ ((noColl_csame hc).mpr hN), lowerIn_csame_cd hC hc hN]
+
+mutual
+/-- Results of one class of a type that `resOk` accepts, or components of ones, are lowered to one
+value: function values by codes that give those of one class one code, first-order values by their
+normal form. -/
+theorem resTy_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M = true)
+    (hfo : ∀ T, fo T = true → FoTy P (erase T)) :
+    ∀ (U T' : Ty) {r r0 : Value}, resTyOk D M τ τs ds fo U T' = true →
+      OfTy (pCs P) (pSs P) U r0 → CSame O P (erase U) r r0 →
+      lowerR (pCs P) (pSs P) cd K τ τs M U r = lowerR (pCs P) (pSs P) cd K τ τs M U r0
+  | .SetType E, T', r, r0, h, _, hc | .MapType A B, T', r, r0, h, _, hc => by
+    simp only [resTyOk, Bool.and_eq_true] at h
+    simp only [lowerR, csame_fo (hfo _ h.2) hc]
+  | .TupleType Ts, T', r, r0, h, hr, hc => by
+    cases T' <;> simp only [resTyOk, Bool.false_eq_true, Bool.and_eq_true] at h
+    simp only [erase] at hc
+    obtain ⟨xs, ys, rfl, rfl, hcs⟩ := csame_tuple_inv hc
+    cases hr with
+    | tuple hr =>
+    simp only [lowerR, canonD, lowC, resTys_csame hC hM hfo Ts _ h.1 (forall_of_ofTys hr) hcs]
+  | .RefinementType x T p, T', r, r0, h, hr, hc => by
+    simp only [resTyOk] at h
+    rw [erase_refinement] at hc
+    cases hr with
+    | refine hr =>
+      have := resTy_csame hC hM hfo T T' h hr hc
+      simpa only [lowerR, lowC] using this
+  | .ADTType s Us, T', r, r0, h, hr, hc => by
+    simp only [resTyOk] at h
+    have hN := noColl_fieldTy hM hr h
+    simp only [lowerR, lowC]
+    rw [lowerIn_canonD _ hN, lowerIn_canonD _ ((noColl_csame hc).mpr hN), lowerIn_csame_cd hC hc hN]
+  | .FunctionType As B, T', r, r0, h, hr, hc | .PiType As B, T', r, r0, h, hr, hc => by
+    obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hr rfl
+    exact lowerR_clo hC rfl hc
+  | .IntegerType, _, r, r0, _, _, hc | .BooleanType, _, r, r0, _, _, hc
+  | .RealType, _, r, r0, _, _, hc | .StringType, _, r, r0, _, _, hc
+  | .CharType, _, r, r0, _, _, hc | .UnitType, _, r, r0, _, _, hc
+  | .FPType _ _, _, r, r0, _, _, hc | .RoundingModeType, _, r, r0, _, _, hc
+  | .BVType _ _, _, r, r0, _, _, hc | .TypeParameter _, _, r, r0, _, _, hc => by
+    simp only [lowerR, csame_fo (by simp [FoTy, erase, foTy]) hc]
+  | .BagType _, T', r, r0, h, _, _ | .PropType, T', r, r0, h, _, _
+  | .SigmaType _ _, T', r, r0, h, _, _ => by
+    simp [resTyOk, isConvTy] at h
+/-- `resTy_csame` position by position. -/
+theorem resTys_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M = true)
+    (hfo : ∀ T, fo T = true → FoTy P (erase T)) :
+    ∀ (Us Ts' : List Ty) {rs rs0 : List Value}, resTysOk D M τ τs ds fo Us Ts' = true →
+      List.Forall₂ (fun v T => OfTy (pCs P) (pSs P) T v) rs0 Us →
+      RelTs (CSame O P) (erase_all Us) rs rs0 →
+      lowCs (pCs P) (pSs P) cd K τ τs M Us (canonDs rs) =
+        lowCs (pCs P) (pSs P) cd K τ τs M Us (canonDs rs0)
+  | [], _, rs, _, _, .nil, h => by
+    cases rs with
+    | nil => rfl
+    | cons _ _ => simp [erase_all, RelTs] at h
+  | _ :: _, [], _, _, h, _, _ => by simp [resTysOk] at h
+  | U :: Us, T' :: Ts', rs, _, h, .cons h1 hr, hc => by
+    simp only [resTysOk, Bool.and_eq_true] at h
+    cases rs with
+    | nil => simp [erase_all, RelTs] at hc
+    | cons r rs =>
+      simp only [erase_all, RelTs] at hc
+      have := resTy_csame hC hM hfo U T' h.1 h1 hc.1
+      simp only [lowerR] at this
+      simp only [canonDs, lowCs, this, resTys_csame hC hM hfo Us Ts' h.2 hr hc.2]
+end
+
+/-- Results of one class of a type that `resOk` accepts are lowered to one value. -/
+theorem resOk_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M = true)
+    (hfo : ∀ T, fo T = true → FoTy P (erase T)) {U T' : Ty}
+    (h : resOk D M τ τs ds fo U T' = true) {r r0 : Value} (hr : OfTy (pCs P) (pSs P) U r0)
+    (hc : CSame O P (erase U) r r0) :
+    lowerR (pCs P) (pSs P) cd K τ τs M U r = lowerR (pCs P) (pSs P) cd K τ τs M U r0 := by
+  simp only [resOk, Bool.and_eq_true] at h
+  exact resTy_csame hC hM hfo U T' h.2 hr hc
+
+end Class
 
 end Inox.Joined

@@ -219,8 +219,8 @@ theorem app_value (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sig
     have hf' := hf
     rw [fcall_graph hgg hn] at hf'
     have hsd : DataOk (dataOf r) := hS.data
-    have hse := trVs_sameEl hsd hpd vs1 ws As hqa (hasVs_iff.mpr hvs1) (hasVs_iff.mpr hws) hta
-    rw [hcong _ (.IntV i :: ws) (.cons (.inl rfl) hse)] at hf'
+    have hse := trVs_canonDs hsd hpd vs1 ws As hqa (hasVs_iff.mpr hvs1) (hasVs_iff.mpr hws) hta
+    rw [hcong _ (.IntV i :: ws) (by simp only [canonDs, hse])] at hf'
     obtain ⟨m, v', hv', hvk'⟩ := hex _ hf'
     exact ⟨m, v', q, hv', hev _ ((hc n).1 s hs hp [] _ _ hvs' hf), hct.1 s hs hp [] _ _ hvs' hf, hvk'⟩
   · -- a dispatcher applies the function value
