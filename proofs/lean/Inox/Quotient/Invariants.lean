@@ -364,7 +364,8 @@ theorem checkInvs_det {W : Id → List Ty → Bool} (hT : O.TypingWF P0) (hW : D
     simp only [fieldTys, hc, hl])
   exact detBs_mem this _ (erase_all_mem (resolveA_mem m))
 
-theorem checkInvs_alike {Rep : Id → List Ty → Value → Prop} (hR : ∀ f θ x, Rep f θ x → NoFn x)
+theorem checkInvs_alike {Rep : Id → List Ty → Value → Prop}
+    (hR : ((sorts P).all fun | .Sort s _ _ _ => invOf P I.fo s) = true ∨ ∀ f θ x, Rep f θ x → NoFn x)
     {Te : List TypeBinding → List TypeBinding → Prop} : InvAlike (dc.rules P O) O P Rep Te := by
   intro c k s fs n ys f eq θ xs hc hl ⟨s', hk⟩
   obtain ⟨h1, h2, h3⟩ := checkInvs_sort h hl
@@ -372,6 +373,11 @@ theorem checkInvs_alike {Rep : Id → List Ty → Value → Prop} (hR : ∀ f θ
   by_cases hf : I.fo.contains f = true
   · exact (checkInvs_fo h).calls hO (checkInvs_bools h) hf h2 θ _
   have h3 := h3.resolve_left hf
+  have hR := hR.resolve_left fun h => by
+    obtain ⟨hm, _, _, _, e⟩ := lookup_sort_spec hl
+    have := List.all_eq_true.1 h _ hm
+    cases e
+    simp only [invOf, hl, hf, Bool.false_eq_true] at this
   refine checkInvs_calls h hO h1 h2 θ ?_
   rcases hk with hk | hk
   · exact noFn_hasS hR hk
@@ -452,6 +458,53 @@ theorem exists_exact_checked {E : Bool → Id → Bool} {P : Program} {dc : Decl
   have hO := h₀.sound.toSoundRest
   have hD := checkData_ok hI hO hP
   exists_exact hf hC h₀ hD hL (checkInvs_det hI hO h₀.typingWF (hD.sorts hC))
-    (checkInvs_alike hI hO fun _ _ _ hx => noFn_rep h₀.typingWF h₀.sound hD hC hx)
+    (checkInvs_alike hI hO <| .inr fun _ _ _ hx => noFn_rep h₀.typingWF h₀.sound hD hC hx)
+
+/-! ## Representations that hold functions -/
+
+/-- `x` is the representation of a value of a quotient, for some choice of the closures that the
+oracle admits. Where the representations hold functions, the values that have their types hang on
+these closures, and the closures that obey the discipline hang on the representations that they
+capture. `AnyRep` names no choice, so that the discipline has a meaning before one is made.
+
+The laws of the equivalences on `AnyRep` are a hypothesis of their own where the representations hold
+functions. Stainless proves the laws at values that are typed under one choice of the closures, and
+`AnyRep` may relate two that are typed under different ones. Where the quotients are of data, the
+laws on `AnyRep` are those that Stainless proves (`anyRep_iff`). -/
+def AnyRep (C : List Ty → Prop) (P : Program) (f : Id) (θ : List Ty) (x : Value) : Prop :=
+  ∃ a, Admission P a ∧ TypedRep C (admitting a) P f θ x
+
+theorem AnyRep.of {C : List Ty → Prop} {P : Program} {a : Program → Ty → Value → Bool}
+    (ha : Admission P a) {f : Id} {θ : List Ty} {x : Value} (h : TypedRep C (admitting a) P f θ x) :
+    AnyRep C P f θ x := ⟨a, ha, h⟩
+
+theorem respRep_any {C : List Ty → Prop} {P : Program} : RespRep P (AnyRep C P) where
+  rep hw := fun ⟨a, ha, h⟩ => ⟨a, ha, (respRep_typed ha.typingWF).rep hw h⟩
+  sort := fun ⟨_, ha, h⟩ => (respRep_typed ha.typingWF).sort h
+
+/-- Where the quotients are of data, these are the representations of each oracle. -/
+theorem anyRep_iff {E : Bool → Id → Bool} {P : Program} {dc : Decls} (hC : SortsCmp E P)
+    {I : InvDecls} (hI : checkInvs P dc I = true)
+    (hP : checkData E P I.ho.contains I.bools.contains = true) {a : Program → Ty → Value → Bool}
+    (ha : Admission P a) {f : Id} {θ : List Ty} {x : Value} :
+    AnyRep (CmpArgs E) P f θ x ↔ TypedRep (CmpArgs E) (admitting a) P f θ x := by
+  refine ⟨fun ⟨a', ha', h⟩ => ?_, .of ha⟩
+  have hO := ha'.sound.toSoundRest
+  have hD := checkData_ok hI hO hP
+  exact typedRep_same ha'.typingWF ha'.sound ha.typingWF (admitting_same a' a).toSameRest hD hC
+    (checkInvs_det hI hO ha'.typingWF (hD.sorts hC)) h
+
+/-- Where the invariants pass the check, some oracle admits exactly the closures that obey its
+discipline, for the representations `Rep`, if the laws of the equivalences hold of these. They may
+hold functions where all the invariants are first-order. `AnyRep` is such a `Rep`, whatever the
+types of the representations and the refinements of their fields. -/
+theorem exists_exact_reps {E : Bool → Id → Bool} {P : Program} {dc : Decls} (hf : dc.flat = true)
+    {I : InvDecls} (hI : checkInvs P dc I = true) {Rep : Id → List Ty → Value → Prop}
+    (hs : RespRep P Rep)
+    (hR : ((sorts P).all fun | .Sort s _ _ _ => invOf P I.fo s) = true ∨ ∀ f θ x, Rep f θ x → NoFn x)
+    {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀) (hL : Laws (admitting a₀) P Rep) :
+    ∃ a, Admission P a ∧ Laws (admitting a) P Rep ∧ ∀ T v, (admitting a).admits P T v = true ↔
+      Disciplined E (dc.rules P (admitting a)) (admitting a) P Rep (SameTys (admitting a)) T v :=
+  exists_exact_rep hf hs h₀ hL (checkInvs_alike hI h₀.sound.toSoundRest hR)
 
 end Inox.Quotient
