@@ -333,6 +333,17 @@ partial def annotate (N : Names) (tin tout : Table) (i e : Sexp) : Sexp :=
 
 /-! ## The coverage of a certificate -/
 
+/-- The signature without the predicates of refined types. -/
+def CSig.noPreds (S : CSig) : CSig := { S with preds := [] }
+
+/-- The signature of the predicates of refined types: with the functions `fs` and those of `gs`, which have
+values in the input where their encodings do, and without predicates. -/
+def CSig.low (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List Ty)) : CSig :=
+  { S with
+    funs := S.funs.filter fun e => fs.contains (e.1, e.2.1)
+    funsAt := S.funsAt.filter fun e => gs.any fun g => g.1 == e.1 && tysEq g.2 e.2.1
+    unint := [], flat := [], totalFns := true, total := fs, totalAt := gs, preds := [] }
+
 /-- What `covers_encoded` is about for a certificate: the names of the encoder, the signature
 of the input, its functions with their type parameters, their parameters and their bodies in the
 input and after the encoders, the types of the elements of bags in these bodies where the functions are
@@ -355,6 +366,10 @@ structure Coverage where
   /-- The sorts whose fields may hold bags that quantifiers range over, with their type arguments and
   the kinds of their values. -/
   ranges : List (Id × List Ty × Kind) := []
+  /-- The functions that the predicates of refined types on values that hold bags may call, at elements and
+  at type arguments. -/
+  low : List (Id × List Nat) := []
+  lowAt : List (Id × List Ty) := []
 
 /-- Whether each function that predicates may call is a function of the signature without
 type parameters, whose body is of `CallExpr` and the same before and after the encoders. -/
@@ -368,10 +383,10 @@ def callsCheck (S : CSig) (defs : List (Id × List Id × List Id × Expr × Expr
     | _ => false
 
 /-- Whether the body after the encoders of each function of the signature is what the
-encoder makes of its body in the input, and the functions that predicates may call are checked (`callsCheck`). -/
-def defsCheck (N : Names) (S : CSig) (E : Kinds) (defs : List (Id × List Id × List Id × Expr × Expr))
+encoder makes of its body in the input. -/
+def bodiesCheck (N : Names) (S : CSig) (E : Kinds) (defs : List (Id × List Id × List Id × Expr × Expr))
     (scopes : List (Id × List Nat × Scope)) (scopesAt : List (Id × List Ty × Scope)) : Bool :=
-  ((S.funs.all fun (f, is, ks, k) =>
+  (S.funs.all fun (f, is, ks, k) =>
     match defs.lookup f, entryAt scopes f is with
     | some (_, params, body, body'), some C =>
       encodesCheck N S C.types (kindOf E S C) (S.total.contains (f, is)) (params.zip ks) body body' k
@@ -381,8 +396,26 @@ def defsCheck (N : Names) (S : CSig) (E : Kinds) (defs : List (Id × List Id × 
     match defs.lookup f, entryOf scopesAt f tps with
     | some (_, params, body, body'), some C =>
       encodesCheck N S C.types (kindOf E S C) (S.sig.totalAt f tps) (params.zip ks) body body' k false
-    | _, _ => false) &&
-  callsCheck S defs
+    | _, _ => false
+
+/-- Whether the bodies of the functions of the signature are encoded (`bodiesCheck`), and the functions that
+predicates may call are checked (`callsCheck`). -/
+def defsCheck (N : Names) (S : CSig) (E : Kinds) (defs : List (Id × List Id × List Id × Expr × Expr))
+    (scopes : List (Id × List Nat × Scope)) (scopesAt : List (Id × List Ty × Scope)) : Bool :=
+  bodiesCheck N S E defs scopes scopesAt && callsCheck S defs
+
+/-- Whether a predicate of a refined type on values that hold bags is encoded for the signature `S`, whose
+functions have values where their encodings do. -/
+def predOk (N : Names) (S : CSig) (E : Kinds) (p : List (Nat × Ty) × Kind × Id × Expr × Expr) : Bool :=
+  foCheck S p.2.1 && encodesCheck N S p.1 (kindOf E S ⟨p.1, []⟩) true [(p.2.2.1, p.2.1)]
+    p.2.2.2.1 p.2.2.2.2 .bool false
+
+/-- Whether the predicates of the signature `S` are encoded for the signature `low` of the functions that
+they may call, which are encoded too. -/
+def predsCheck (N : Names) (S low : CSig) (E : Kinds) (defs : List (Id × List Id × List Id × Expr × Expr))
+    (scopes : List (Id × List Nat × Scope)) (scopesAt : List (Id × List Ty × Scope)) : Bool :=
+  S.preds.isEmpty || (S.elems.all (foCheck S ·.1) && bodiesCheck N low E defs scopes scopesAt &&
+    S.preds.all (predOk N low E))
 
 /-- The signature without anything. -/
 def CSig.empty : CSig :=
@@ -395,13 +428,15 @@ def Coverage.none (n : Nat) (why : String) : Coverage :=
 /-- What the checks give of a coverage. -/
 def Coverage.Ok (C : Coverage) : Prop :=
   sigOk C.sig = true ∧ defsCheck C.names C.sig C.kinds C.defs C.scopes C.scopesAt = true ∧
-    ∀ p ∈ C.covered, encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) false C.vars
-      p.1 p.2 (propKind p.1) false = true
+    (∀ p ∈ C.covered, encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) false C.vars
+      p.1 p.2 (propKind p.1) false = true) ∧
+    predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt = true
 
 /-- The coverage `C` with the constraints among `C.covered` that the check accepts, where the
 functions are checked. -/
 def gate (C : Coverage) : Coverage :=
-  if sigOk C.sig && defsCheck C.names C.sig C.kinds C.defs C.scopes C.scopesAt then
+  if sigOk C.sig && defsCheck C.names C.sig C.kinds C.defs C.scopes C.scopesAt &&
+      predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt then
     let covered := C.covered.filter fun p =>
       encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) false C.vars p.1 p.2
         (propKind p.1) false
@@ -413,10 +448,10 @@ theorem gate_ok (C : Coverage) : (gate C).Ok := by
   split
   · next h =>
     simp only [Bool.and_eq_true] at h
-    exact ⟨h.1, h.2, fun p hp => (List.mem_filter.1 hp).2⟩
+    exact ⟨h.1.1, h.1.2, fun p hp => (List.mem_filter.1 hp).2, h.2⟩
   · exact ⟨by simp [Coverage.none, CSig.empty, sigOk],
-      by simp [Coverage.none, CSig.empty, defsCheck, callsCheck],
-      fun p hp => by simp [Coverage.none] at hp⟩
+      by simp [Coverage.none, CSig.empty, defsCheck, bodiesCheck, callsCheck],
+      fun p hp => by simp [Coverage.none] at hp, by simp [Coverage.none, CSig.empty, predsCheck]⟩
 
 /-- A function that is read on both sides of the encoders, with the types of elements of bags in its
 sorts and its body, and with its calls, each with its type arguments. -/
@@ -432,6 +467,8 @@ structure ReadFun where
   calls : List (Id × List Ty)
   /-- The types of the parameters of the lambdas in the body. -/
   lams : List (List Ty)
+  /-- The types of the parameters of the quantifiers in the body, with those after the encoders. -/
+  quants : List (Ty × Ty)
 
 /-- What is read of a certificate. -/
 structure Read where
@@ -454,6 +491,8 @@ structure Read where
   calls : List (Id × List Ty)
   /-- The types of the parameters of the lambdas in the constraints. -/
   lams : List (List Ty)
+  /-- The types of the parameters of the quantifiers in the constraints, with those after the encoders. -/
+  quants : List (Ty × Ty)
 
 /-- The types of the parameters of the lambdas in a term. -/
 partial def lamsIn (c : Ctx) : Sexp → List (List Ty)
@@ -463,6 +502,13 @@ partial def lamsIn (c : Ctx) : Sexp → List (List Ty)
       | _ => none).toList ++ lamsIn c b
   | .expr xs => xs.flatMap (lamsIn c)
   | _ => []
+
+/-- The types of the parameters of the quantifiers in a term of the input, with those in its encoding,
+which has the same quantifiers. -/
+def quantsIn (cin cout : Ctx) (i e : Sexp) : List (Ty × Ty) :=
+  ((quantTysIn cin i).zip (quantTysIn cout e)).filterMap fun
+    | (some T, some T') => some (T, T')
+    | _ => none
 
 /-- The types of the arguments of the functions in the values of the types `Ts`. -/
 def argsIn (Ts : List Ty) : List (List Ty) :=
@@ -599,8 +645,8 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let used := openAtoms tin (eraseSort (.expr (sorts.map (·.2) ++ constraints.flatMap (sortsIn ·.1))))
   let used := (openAtoms tin (eraseSort (.expr (definitions.flatMap sortsIn)))).foldl
     (fun l a => if bound.contains (.atom a) then l else l.insert a) used
-  let cin : Ctx := ⟨tin, used, none⟩
-  let cout : Ctx := ⟨tout.unints same, used, none⟩
+  let cin : Ctx := ⟨tin, used, none, fun _ => none⟩
+  let cout : Ctx := ⟨tout.unints same, used, none, fun _ => none⟩
   let datas := datasOf cin definitions
   let I := innerOf datas
   let withBags := bagDatas datas
@@ -631,10 +677,11 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     let sorts ← f.sorts.mapM (erasedTy f.ctx)
     let ret ← erasedTy f.ctx f.ret
     let e ← (readExpr f.ctx 1000 body).toOption
-    let e' ← (readExpr { cout with table := { cout.table with sorts := f.ctx.table.sorts }
-                                   params := f.ctx.params } 1000 body').toOption
+    let cout := { cout with table := { cout.table with sorts := f.ctx.table.sorts }, params := f.ctx.params }
+    let e' ← (readExpr cout 1000 body').toOption
     let (elems, calls) := usesIn f.ctx I withBags body (elemsOf I (ret :: sorts), [])
-    pure ⟨f.name, f.tparams, f.params, sorts, ret, e, e', elems, calls, lamsIn f.ctx body⟩
+    pure ⟨f.name, f.tparams, f.params, sorts, ret, e, e', elems, calls, lamsIn f.ctx body,
+      quantsIn f.ctx cout body body'⟩
   -- the invariants of the datatypes, by the names of their functions after the encoders
   let invNames : List (String × String) := (sectionOf certificate "lowering").flatMap fun
     | .expr (.atom "invariants" :: rows) => rows.filterMap fun
@@ -676,7 +723,8 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
       | .error what, _ => Except.error s!"`{what}` is not read"
       | _, .error what => Except.error s!"`{what}` is not read in its encoded term"
       | .ok i, .ok e => .ok (prop id vars i, prop (encTy N) vars e)
-    elems := elems, calls := calls, lams := pairs.flatMap fun (i, _) => lamsIn cin i }
+    elems := elems, calls := calls, lams := pairs.flatMap fun (i, _) => lamsIn cin i
+    quants := pairs.flatMap fun (i, e) => quantsIn cin cout i e }
 
 /-- A function at type arguments: at elements of bags where these are types of them. -/
 structure Inst where
@@ -719,6 +767,23 @@ where
         go n (rest ++ calls.flatMap at_) (done ++ [⟨f, tps, atElems⟩])
           (addTys (addTys elems (if atElems then tps else [])) (addTys own (elemsOf R.inner own)))
           (us ++ calls.filter fun c => uninterpreted c && !us.any fun d => d.1 == c.1 && tysEq d.2 c.2)
+
+/-- The predicates of the refined types in the type `t` of a parameter of a quantifier that the check of
+types needs (`predCheck`), with what the encoder makes of them in `t'`, those of the values in a value
+first. The types of elements of bags are `Te`. -/
+partial def predsIn (N : Names) (S : CSig) (Te : Types) (t t' : Ty) :
+    List (List (Nat × Ty) × Kind × Id × Expr × Expr) :=
+  match t, t' with
+  | .RefinementType x A p, .RefinementType _ A' p' =>
+    let ps := predsIn N S Te A A'
+    if pureCheck S [] t then [] else
+      match paramKindCheck N { S with preds := ps ++ S.preds } Te A A' with
+      | some k => ps ++ [(Te, k, x, p, p')]
+      | none => ps
+  | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => predsIn N S Te A A'
+  | .MapType A B, .MapType A' B' => predsIn N S Te A A' ++ predsIn N S Te B B'
+  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => predsIn N S Te t t'
+  | _, _ => []
 
 /-- The coverage of an input, where the type parameters of the sorts of quantifiers are of the kind of
 the type `top`. Where `cmp`, the input may compare functions, whose bodies then have values where
@@ -808,8 +873,10 @@ def coversAt (R : Read) (cmp : Bool) (top : Ty) : Coverage :=
     let scope : Scope := ⟨types.filterMap fun T => (index (substTy σ T)).map (·, T),
       if i.atElems then [] else
         (f.tparams.zip i.tps).filterMap fun (a, T) => (E.of closed T).map (.TypeParameter a, ·)⟩
+    -- a function whose body is a proposition has one as its result
+    let kind ← if Inox.FMono.propForm f.body then some .prop else E.of scope f.ret
     pure { i with is := is, scope := scope, kinds := ← f.sorts.mapM (E.of scope)
-                  kind := ← E.of scope f.ret }
+                  kind := kind }
   let unints := (R.unints.flatMap fun (f, tps, ts, t) =>
     (if tps.isEmpty then [[]] else (calls.filter (·.1 == f)).map (·.2)).filterMap fun args => do
       if args.length != tps.length then none
@@ -826,6 +893,26 @@ def coversAt (R : Read) (cmp : Bool) (top : Ty) : Coverage :=
       entries.flatMap fun e => at_ e.scope (e.fn.lams ++ argsIn (e.fn.ret :: e.fn.sorts))
   let cmpArgs := (args.map (·.1)).filter fun ks => args.all fun a => a.2 || !kindsEq a.1 ks
   let S := { S with unint := unints, totalFns := cmp, cmpArgs := cmpArgs }
+  -- the functions that have values in the input where their encodings do, which the predicates of
+  -- refined types on values that hold bags may call, removing the others until none is removed, and
+  -- these predicates
+  let lowOf (es : List Entry) : List (Id × List Nat) × List (Id × List Ty) :=
+    ((es.filter (·.atElems)).map fun e => (e.fn.name, e.is),
+      (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps))
+  let quants := R.quants.map ((Te, ·)) ++ entries.flatMap fun e => e.fn.quants.map ((e.scope.types, ·))
+  let preds := quants.flatMap fun (Te, t, t') => predsIn N S Te t t'
+  let rec keepLow : Nat → List Entry → List Entry
+    | 0, es => es
+    | n + 1, es =>
+      let own : CSig := { S with
+        funs := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.kinds, e.kind)
+        funsAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.kinds, e.kind) }
+      let low := own.low (lowOf es).1 (lowOf es).2
+      let kept := es.filter fun e => encodesCheck N low e.scope.types (kindOf E low e.scope) true
+        (e.fn.params.zip e.kinds) e.fn.body e.fn.body' e.kind false
+      if kept.length == es.length then es else keepLow n kept
+  let lows := if preds.isEmpty then [] else keepLow (entries.length + 1) entries
+  let S := { S with preds := preds }
   -- the signature of the functions `es`
   let sigOf (es : List Entry) (flat : List (Id × List Nat)) (total : List (Id × List Ty)) : CSig :=
     let isTotal (e : Entry) := total.any fun t => t.1 == e.fn.name && tysEq t.2 e.tps
@@ -870,8 +957,12 @@ def coversAt (R : Read) (cmp : Bool) (top : Ty) : Coverage :=
         Inox.CallPred.callCheck (fun _ => some ([], e.fn.body)) e.fn.params e.fn.body e.fn.body'
     then some (e.fn.name, e.fn.params, e.fn.body) else none)
   let S := { S with calls := calls, invs := R.invs.filter fun (_, g) => calls.any (·.1 == g) }
+  let (low, lowAt) := lowOf (lows.filter fun e => es.any fun e' =>
+    e'.fn.name == e.fn.name && e'.is == e.is && tysEq e'.tps e.tps)
+  let checked := S.preds.filter (predOk N (S.low low lowAt) E)
+  let S := { S with preds := if S.elems.all (foCheck S ·.1) then checked else [] }
   gate
-    { names := N, sig := S, kinds := E, ranges := F
+    { names := N, sig := S, kinds := E, ranges := F, low := low, lowAt := lowAt
       defs := es.map fun e => (e.fn.name, e.fn.tparams, e.fn.params, e.fn.body, e.fn.body')
       scopes := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.scope)
       scopesAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.scope)
@@ -955,7 +1046,7 @@ def Coverage.FunsIn (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → T
 theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
     (h : C.FunsIn O Ps P T0) : Funs O Ps P C.names T0 C.sig.sig := by
   have hD := hC.2.1
-  simp only [defsCheck, Bool.and_eq_true] at hD
+  simp only [defsCheck, bodiesCheck, Bool.and_eq_true] at hD
   obtain ⟨hdefs, hints, hinsts⟩ := h
   have hfun : ∀ f is ks k, C.sig.sig.funs f is = some (ks, k) → ∃ tparams params body body' c,
       C.defs.lookup f = some (tparams, params, body, body') ∧ entryAt C.scopes f is = some c ∧
@@ -1024,7 +1115,7 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
   obtain ⟨n, hn⟩ := hsol p hp
   obtain ⟨m, hm⟩ := encodes_truth hB (sigOk_sound hC.1) (C.funs hC hF)
     (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF))
-    (encodesCheck_sound (hC.2.2 p hp)) (propKind_ok _) hT hΓ hn
+    (encodesCheck_sound (hC.2.2.1 p hp)) (propKind_ok _) hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 /-- `Coverage.encoded` for the constraints of a certificate that `covers` gives. -/

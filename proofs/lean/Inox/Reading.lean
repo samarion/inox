@@ -148,6 +148,9 @@ structure Ctx where
   table : Table
   params : List String := []
   elem : Option Ty := none
+  /-- How the predicates of refinements are read that `readPure` doesn't read, such as those with
+  operations of bags. -/
+  pred : Sexp → Option Expr := fun _ => none
 
 /-- The type of a floating-point sort, `(_ FloatingPoint e s)` or one of its abbreviations, or of
 `RoundingMode`. -/
@@ -225,6 +228,9 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
       pure (.TupleSelect (← readPure c n e) (i.toNat! + 1))
     | _ => none
 
+/-- The predicate of a refinement: that of `readPure`, or what `c` reads it as. -/
+def readPred (c : Ctx) (p : Sexp) : Option Expr := (readPure c 100 p).orElse fun _ => c.pred p
+
 /-- Whether the atom `a` occurs in `s`. -/
 partial def sexpMentions (a : String) : Sexp → Bool
   | .atom b => b == a
@@ -263,7 +269,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       else if c.table.kind a == "usort" then some (.TypeParameter a)
       else none
     | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-      pure (.RefinementType y (← readSortTy c B n base) (← readPure c 100 p))
+      pure (.RefinementType y (← readSortTy c B n base) (← readPred c p))
     | .expr [.atom "_", .atom "FloatingPoint", e, s] =>
       fpSortTy (.expr [.atom "_", .atom "FloatingPoint", e, s])
     | .expr [.atom "Array", k, v] => do
@@ -276,7 +282,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
         | .expr [.atom "!", base, .atom ":var", .atom y] => do
           pure (some y, ← readSortTy c B n base)
         | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-          pure (some y, .RefinementType y (← readSortTy c B n base) (← readPure c 100 p))
+          pure (some y, .RefinementType y (← readSortTy c B n base) (← readPred c p))
         | s => do pure (none, ← readSortTy c B n s)
       match cs.reverse with
       | (_, U) :: rest =>
@@ -302,7 +308,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
           | .expr [.atom "!", base, .atom ":var", .atom y] => do
             pure (Param.Param y (← readSortTy c B n base))
           | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-            pure (Param.Param y (.RefinementType y (← readSortTy c B n base) (← readPure c 100 p)))
+            pure (Param.Param y (.RefinementType y (← readSortTy c B n base) (← readPred c p)))
           | _ => none
         pure (.PiType ps (← readSortTy c B n (← xs.getLast?)))
       else do
@@ -330,7 +336,7 @@ def readElemTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       if ownRefinements xs then do pure (.TupleType (← xs.mapM (readElemTy c B n)))
       else readSortTy c B n s
     | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-      pure (.RefinementType y (← readElemTy c B n base) (← readPure c 100 p))
+      pure (.RefinementType y (← readElemTy c B n base) (← readPred c p))
     | s => readSortTy c B n s
 end
 
@@ -711,7 +717,7 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
       let ps ← ps.mapM fun
         | .expr [.atom x, sort] =>
           -- the values of a sort without its refinements aren't all those that the quantifier is of
-          match paramTyOf c sort with
+          match paramTyOf { c with pred := fun p => (readExpr c n p).toOption } sort with
           | some t => pure (Param.Param x t)
           | none => .error s!"the sort of the parameter {x}"
         | _ => .error "a parameter"
@@ -751,6 +757,17 @@ def readExpr (c : Ctx) : Nat → Sexp → Except String Expr
     | .expr (.expr [.atom "as", .atom a, _] :: _) => .error a
     | .expr (.expr [.atom "as", .expr (.atom "_" :: .atom a :: _), _] :: _) => .error a
     | _ => .error s!"the term {String.ofList (s.serialize.toList.take 60)}"
+
+/-- The types of the parameters of the quantifiers of a term, as `readExpr` reads them, in order. -/
+partial def quantTysIn (c : Ctx) : Sexp → List (Option Ty)
+  | .expr [.atom q, .expr ps, b] =>
+    (if q == "forall" || q == "exists" then ps.filterMap fun
+        | .expr [.atom _, sort] =>
+          some (paramTyOf { c with pred := fun p => (readExpr c 1000 p).toOption } sort)
+        | _ => none
+      else ps.flatMap (quantTysIn c)) ++ quantTysIn c b
+  | .expr xs => xs.flatMap (quantTysIn c)
+  | .atom _ => []
 
 /-! ## The definitions of the input -/
 
