@@ -1105,6 +1105,48 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       · cases h2
     · cases hv'
     · cases hv'
+  | @snoc cl Γ i T hi ps e e' m m' b' k base A0 hA0 hek b x y hxb hyb hyx hb he hm ihb ihe ihm =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    rw [fevalA] at hv'
+    split at hv'
+    · next vb' hb' =>
+      obtain ⟨vb, eb⟩ := (ihb hu).1 env env' hT hΓ fuel hfn _ hb'
+      have hT1 : TysAt O N Te T0 (env_types env) (env_types (env_bind env' b vb')) := by
+        rw [bind_tys]; exact hT
+      rw [fevalA] at hv'
+      split at hv'
+      · next ve' he' =>
+        obtain ⟨ve, ee⟩ := (ihe hu).1 env _ hT1 (bind_none hΓ) fuel hfn _ he'
+        have hk : Dom (R i) ve := ⟨_, rel_bagKind hB.toBaseCore hek
+          (fwd_rel hB hSo hF hA hle he hu hT1 (bind_none hΓ) ee he')⟩
+        have hT2 : TysAt O N Te T0 (env_types env) (env_types (env_bind (env_bind env' b vb') x ve')) := by
+          rw [bind_tys, bind_tys]; exact hT
+        rw [fevalA] at hv'
+        split at hv'
+        · next vm' hm' =>
+          obtain ⟨vm, em⟩ := (ihm hu).1 env _ hT2 (bind_none (bind_none hΓ)) fuel hfn _ hm'
+          cases fwd_rel hB hSo hF hA hle hm hu hT2 (bind_none (bind_none hΓ)) em hm' with
+          | int mv =>
+          cases fwd_rel hB hSo hF hA hle hb hu hT hΓ eb hb' with
+          | bag _ t xs c args hxs henc hc =>
+          rw [fevalA] at eb
+          split at eb
+          · next acc hacc =>
+            cases eb
+            exact ⟨_, by
+              simp only [fevalA, bag_entries_append, hacc, feval_bag_entriesA, ee, feval_intA, em,
+                bag_set_eq (hB.keyS i) hxs hk]
+              rfl⟩
+          · cases eb
+          · cases eb
+        · cases hv'
+        · cases hv'
+      · cases hv'
+      · cases hv'
+    · cases hv'
+    · cases hv'
   | add i hi hek hb ob he ihb ihe =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
