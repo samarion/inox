@@ -390,13 +390,6 @@ counts.
 
 ## Wave 2 additions
 
-- **Intended dispatchers & lambda codes bridge (`Lowered/IntendedBridge.lean`).** Adds computable
-  decidable checks (`dataKindsCheck`, `kindsInCheck`, `kbCheck`/`kbsCheck`, `funTysCheck`,
-  `ctorsInjCheck`, `appsCheck`, `dispCheck`, and domain-typing `dataArgsCheck`/`dispPlainCheck`,
-  plus `lamsCCheck`) with soundness proofs discharging `AppTyped`, `AppCongr`, and `hApp_classes`
-  (`dispCheck_hApp_classes`, `dispPlainCheck_hApp`) and lambda-class congruence (`lamCongr_lamCE`,
-  `lamClass_lamCE`, `lamG_lamCE`), combined into `intendedGraph` to prove `lower_eval_intended_dom`
-  and `lower_eval_intended`.
 - **Non-empty `FiniteMap` & `Lowers` audit (`Lowered/Relation.lean`, `CheckSound.lean`, `Lower.lean`, `LowersEval.lean`, `LowerSound.lean`).**
   Adds `Lowers.finiteMapCons` (and its `lowersCheck`/`lowers_sound` case), left-to-right
   `lowerMapPairs` wrapping `.MapUpdated` around the empty-map constant call (preserving later-pair
@@ -410,30 +403,6 @@ counts.
   `Joined/Foralls.lean` and `Joined/Applications.lean`, and adds `PropIn`/`lowerHoldsEx`/`lowerPropEx`/`lowerCEx`
   for negated quantifiers under nested `PropAnd`/`Assume`/`PropAssume`. `primKs`/`PrimPs` remain
   restricted to `IntegerType`/`BooleanType` because `Joined/Fails.lean` depends on that restriction.
-
-## Stage 6: Intended-model link bridge (`Joined/IntendedLink.lean`)
-
-Connects `Lowered/IntendedBridge.lean`, `Lowered/Conjuncts.lean`, `Rules/FRespectsGraph.lean`, and
-`Rules/AppInj.lean` without modifying legacy `Joined/Applications.lean`:
-
-- **Computable bridge checkers.** Defines purely computable `Bool` checkers `intendedDispCheck` /
-  `intendedDispPlainCheck` (via `dispCheck` / `dispPlainCheck`), `intendedLamsCCheck` (via
-  `lamsCCheck`), `negInCheck` / `propInCheck` / `propInHeadCheck` / `lowerExOk` / `lowerExLit` (for
-  `lowerC` and `lowerCEx` over query arms, plus `litOk`), `noDataApp` / `dispFreeRetOk`, and the
-  combined `intendedLinkCheckWith` / `intendedLinkCheck` / `intendedLinkCheckDom` checkers (with
-  interpretation-independence lemmas `intendedLinkCheck*_interps`).
-- **Intended graph, `FRespects`, and `AppInj`.** Builds `linkIntendedGraph O R L` by extending
-  `intendedBaseG R L` with `Inox.Lowered.intendedGraph` over `R.program`, `.Env [] []`,
-  `intendedTg R L`, and `L.sig R`, and discharges `GraphRespects` (`graphRespects_intendedGraph` via
-  `graphRespects_disp_lam`), `ExtRespects` (automatically via `.NoFunctionEquality` on
-  `linkProgram R r L0`), `FRespects` (`fRespects_intendedGraph`, `fRespects_intendedGraph_link`,
-  `fRespects_intendedGraph_sq`), and `AppInj` (`appInj_intendedGraph*` via `appInj_classes`).
-- **Link models & top-level closure.** Proves `intended_link_model_base` (plus
-  `intended_link_model_base_dom`, `_sq`, `_empty`) producing `IntendedLinkModelBase` / query
-  `SolutionQ` under `G := linkIntendedGraph O R L` with `FRespects` and `AppInj` discharged,
-  `intended_link_model` / `intended_link_model_dom`, and the top-level
-  `no_input_solution_intended_link` (plus `_dom`, `_empty`, and closed `Oracle.intended.extVariant`
-  specialization `no_input_solution_intended_link_intended`).
 
 ## Open questions
 

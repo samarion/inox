@@ -1103,6 +1103,17 @@ the variable, whose results are function values whose applications, where they
 have values, have values of the type of their results (`FunInner`), as Inox
 types them.
 
+In the reading with the hints for function values, a typed function variable is
+lowered to the closure that applies its code through the graph of its type
+(`Link.fnT`), and so are the results of its applications that are function
+values, and the results of those, to any depth: the graph of a type answers
+with the closures that apply the codes of the results through the graph of the
+type of the results (`fnRes`, `wrapF`). The dispatchers of the query then apply
+the results as they apply any function value, where the types of the query are
+those of the graphs down the chain of results (`Link.resFits`). The parameters
+of these types may be function values too, of types whose own parameters are,
+to any depth (`fnParts1`, `gtCheck`).
+
 **Refinements that the query may assume of applications.**
 
 - Where the results of a variable of function values of integers are refined
@@ -1371,8 +1382,11 @@ takes the arguments that Inox types to values of the type of the result. The clo
 whose body type checks are admissible (`admissible_lam_caps`), whatever function values, reals and
 datatypes they capture: the instances of functions that the semantics checks each captured value
 with are merged with those of the body. The parameters may be of function types; sets, bags and maps
-are left out, as are the results of other function values, and total functions, where a closure has
-a type only if its applications terminate.
+are left out, and total functions, where a closure has a type only if its applications terminate.
+The function values that other function values return have such a type where the ones that return
+them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the graphs whose
+function values are typed are the largest set of graphs that this holds of (`Link.typedGs`), so that
+function values may return and take each other's.
 
 In general, the values that `admissible` admits at a type are exactly the values of type-checked
 closures at the type without refinements (`admissible_iff_tcv`,

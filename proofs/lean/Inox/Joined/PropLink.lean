@@ -39,9 +39,7 @@ the closures of the lambda `a` that the query names by the constant `a'`, or of 
 its closures, or the one at which `lower` lowers another expression. -/
 def fnKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Option LK
   | .Variable x, _ => (Γ x).map Prod.snd
-  | .Lambda _ _, .FunctionInvocation c _ _ | .Lambda _ _, .Variable c => match S.lams c with
-    | some (_, _, h, m, _) => some (.fn h m)
-    | none => (S.lcode c).map .code
+  | .Lambda _ _, .FunctionInvocation c _ _ | .Lambda _ _, .Variable c => (S.lams c).map (·.2.2)
   | e, _ => (lower S (fun _ _ => none) 1000 Γ e).map Prod.snd
 
 /-- Whether the extensional equality of `a` and `b` is lowered to the equality of `a'` and `b'`:
