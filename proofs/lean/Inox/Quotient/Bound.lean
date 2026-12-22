@@ -147,13 +147,32 @@ def DetSorts (P : Program) (W : Id → List Ty → Bool) : Prop :=
     (∀ n xs inv eq, lookup_sort (sorts P) s = .Ok (.Sort n xs inv eq) → inv = none) ∧
       simpleA (param_types fs) = true ∧ ∀ ts, fieldTys P c θ = some ts → detBs W ts = true
 
-/-- The sorts of `W` have fields of accepted types. -/
-def DetFields (P : Program) (W : Id → List Ty → Bool) : Prop :=
-  ∀ s θ c k fs, W s θ = true → lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
-    simpleA (param_types fs) = true ∧ ∀ ts, fieldTys P c θ = some ts → detBs W ts = true
+/-- Two type environments give each type the same erasure. -/
+def SameEr (t t' : List TypeBinding) : Prop :=
+  ∀ ts, erase_all (resolveA t ts) = erase_all (resolveA t' ts)
 
-theorem DetSorts.fields {P : Program} {W : Id → List Ty → Bool} (h : DetSorts P W) :
-    DetFields P W := fun s θ c k fs hs hc => (h s θ c k fs hs hc).2
+/-- The expression has the same results whatever is assumed of propositions, in type environments
+that give types the same erasure, and these are Booleans. -/
+def ExprAlike (O : Oracle) (P : Program) (e : Expr) : Prop :=
+  ∀ {qa qa' : Question → Bool} {n : Int} {tys tys' : List TypeBinding} {vs : List Binding}
+    {r : Value}, SameEr tys tys' → eval_with O qa P true n (.Env tys vs) e = .Ok r →
+      ∃ b m, r = .BoolV b ∧ eval_with O qa' P true m (.Env tys' vs) e = .Ok r
+
+/-- The type of a field: one without refinements, refined by predicates that have the same results
+whatever is assumed. -/
+inductive FieldOk (O : Oracle) (P : Program) : Ty → Prop where
+  | simple {t : Ty} : simpleT t = true → FieldOk O P t
+  | ref {x : Id} {u : Ty} {p : Expr} : FieldOk O P u → ExprAlike O P p →
+      FieldOk O P (.RefinementType x u p)
+
+/-- The sorts of `W` have fields of accepted types. -/
+def DetFields (O : Oracle) (P : Program) (W : Id → List Ty → Bool) : Prop :=
+  ∀ s θ c k fs, W s θ = true → lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
+    (∀ t ∈ param_types fs, FieldOk O P t) ∧ ∀ ts, fieldTys P c θ = some ts → detBs W ts = true
+
+theorem DetSorts.fields {O : Oracle} {P : Program} {W : Id → List Ty → Bool} (h : DetSorts P W) :
+    DetFields O P W := fun s θ c k fs hs hc =>
+  ⟨fun t m => .simple (simpleA_mem (h s θ c k fs hs hc).2.1 t m), (h s θ c k fs hs hc).2.2⟩
 
 /-- The calls of `f` on `v`, at type arguments that resolve to `θ`, have the same results whatever
 is assumed of propositions, and these are Booleans. -/
@@ -203,6 +222,13 @@ theorem simple_resolveA {tys : List TypeBinding}
     simp only [simpleA, Bool.and_eq_true] at hs
     simp [resolveA, simpleA, simple_resolve h hs.1, simple_resolveA h hs.2]
 end
+
+theorem erase_all_mem {t : Ty} : ∀ {ts : List Ty}, t ∈ ts → erase t ∈ erase_all ts
+  | u :: ts, h => by
+    rw [erase_all]
+    rcases List.mem_cons.1 h with rfl | h
+    · exact .head _
+    · exact .tail _ (erase_all_mem h)
 
 theorem resolveA_mem {tys : List TypeBinding} {t : Ty} : ∀ {ts : List Ty}, t ∈ ts →
     resolveT tys t ∈ resolveA tys ts
@@ -256,8 +282,18 @@ structure SameRest (O O' : Oracle) : Prop where
   resolve_all : O.resolve_all = O'.resolve_all
   distinct : distinct_values O = distinct_values O'
   calls : call_with O = call_with O'
+  evals : eval_with O = eval_with O'
 
-theorem SameRest.refl (O : Oracle) : SameRest O O := ⟨rfl, rfl, rfl, rfl⟩
+theorem SameRest.refl (O : Oracle) : SameRest O O := ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+theorem FieldOk.same {O O' : Oracle} {P : Program} (h : SameRest O O') {t : Ty}
+    (ht : FieldOk O P t) : FieldOk O' P t := by
+  induction ht with
+  | simple h => exact .simple h
+  | ref _ hp ih =>
+    refine .ref ih ?_
+    unfold ExprAlike at hp ⊢
+    rwa [← h.evals]
 
 theorem callsAlike_same {O O' : Oracle} {P : Program} (h : SameRest O O') {f : Id} {θ : List Ty} {v : Value}
     (hc : CallsAlike O P f θ v) : CallsAlike O' P f θ v := by
@@ -348,8 +384,42 @@ theorem both_inv {f : Id} {θ : List Ty} {v : Value} (hθ : erase_all (O.resolve
   simp only [Oracle.rhsWith, ← hr.calls, e, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
   exact ⟨key _ _, key _ _⟩
 
-omit hr in
-theorem both_fields_of {W : Id → List Ty → Bool} (hW : DetFields P W) {s c k n : Id} {θ : List Ty}
+theorem both_field {W : Id → List Ty → Bool} {tys : List TypeBinding} {v : Value}
+    (h : ∀ x, simpleT (resolveT tys (.TypeParameter x)) = true)
+    (ih : ∀ t vs, detB W t = true → Both O O' (.has_type P (.Env [] vs) v t)) {t : Ty}
+    (ht : FieldOk O P t) : ∀ bs, detB W (erase (resolveT tys t)) = true →
+      Both O O' (.has_type P (.Env tys bs) v t) := by
+  induction ht with
+  | simple hs =>
+    intro bs hd
+    have hs' := simple_resolve h hs
+    rw [erase_simple _ hs'] at hd
+    obtain ⟨β, d, d'⟩ := ih _ [] hd
+    have q := sq_equivalence.symm (sq_closed (P := P) (vs := bs) (v := v) hs')
+    exact ⟨β, d.inv hT.rhs_sq q, d'.inv hT'.rhs_sq q⟩
+  | @ref x u p _ hp ih =>
+    intro bs hd
+    simp only [resolveT, erase] at hd
+    have h1 := ih bs hd
+    have h2 : Both O O' (.holds P (env_bind (.Env tys bs) x v) p) := by
+      refine both_dep hT hT' fun qa qa' _ _ => ?_
+      have key : ∀ q q' : Question → Bool, (∃ (n : Int) (r : Value),
+          eval_with O q P true n (env_bind (.Env tys bs) x v) p = .Ok r ∧
+            value_holds_with O q P r = true) →
+          ∃ (n : Int) (r : Value), eval_with O q' P true n (env_bind (.Env tys bs) x v) p = .Ok r ∧
+            value_holds_with O q' P r = true := by
+        rintro q q' ⟨n, r, h1⟩
+        obtain ⟨b, m, rfl, h2⟩ := hp (qa' := q') (fun _ => rfl) h1.1
+        exact ⟨m, _, h2, h1.2⟩
+      have e : ∀ q r, value_holds_with O' q P r = value_holds_with O q P r := fun q r => by
+        cases r <;> rfl
+      simp only [Oracle.rhsWith, decide_eq_decide, Bool.and_eq_true, decide_eq_true_eq]
+      simp only [← hr.evals, e]
+      exact ⟨key _ _, key _ _⟩
+    exact both_dep hT hT' fun qa qa' h3 h4 => by
+      simp only [Oracle.rhsWith]; rw [h1.eq h3 h4, h2.eq h3 h4]
+
+theorem both_fields_of {W : Id → List Ty → Bool} (hW : DetFields O P W) {s c k n : Id} {θ : List Ty}
     {fs : List Param} {ys : List Id} {inv eq : Option Id} {xs : List Value}
     (hs : simpleA θ = true) (hm : W s θ = true)
     (hc : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs))
@@ -358,18 +428,13 @@ theorem both_fields_of {W : Id → List Ty → Bool} (hW : DetFields P W) {s c k
     Both O O' (.params_have_types P (.Env (bind_types ys θ []) []) xs fs) := by
   obtain ⟨h2, h3⟩ := hW s θ c k fs hm hc
   refine both_params hT hT' fun v m t m' bs => ?_
-  have hs' : simpleA (resolveA (bind_types ys θ []) (param_types fs)) = true :=
-    simple_resolveA (fun x => bind_simple hs) h2
-  have hd := h3 (resolveA (bind_types ys θ []) (param_types fs)) (by
+  refine both_field hT hT' hr (fun x => bind_simple hs) (ih v m) (h2 t m') bs ?_
+  have hd := h3 (erase_all (resolveA (bind_types ys θ []) (param_types fs))) (by
     cases P; simp only [ctors, sorts] at hc hl
-    simp only [fieldTys, hc, hl, erase_simpleA _ hs'])
-  have hm' : resolveT (bind_types ys θ []) t ∈
-      resolveA (bind_types ys θ []) (param_types fs) := resolveA_mem m'
-  obtain ⟨β, d, d'⟩ := ih v m _ [] (detBs_mem hd _ hm')
-  have q := sq_equivalence.symm (sq_closed (P := P) (vs := bs) (v := v) (simpleA_mem hs' _ hm'))
-  exact ⟨β, d.inv hT.rhs_sq q, d'.inv hT'.rhs_sq q⟩
+    simp only [fieldTys, hc, hl])
+  exact detBs_mem hd _ (erase_all_mem (resolveA_mem m'))
 
-variable {W : Id → List Ty → Bool} (hO : O.SoundRest) (hW : DetFields P W) (hI : InvDet O P W)
+variable {W : Id → List Ty → Bool} (hO : O.SoundRest) (hW : DetFields O P W) (hI : InvDet O P W)
 include hO hW hI
 
 /-- Whether a value has a type of data is determined, alike by two
@@ -436,7 +501,7 @@ theorem both_det_k : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ t vs, detB 
             obtain ⟨n', ys, inv, eq⟩ := d
             by_cases e : s = s2
             · subst e
-              have := both_fields_of hT hT' hW (P := .Program fns cs ss is eqm ft) (xs := xs) hs hm hc
+              have := both_fields_of hT hT' hr hW (P := .Program fns cs ss is eqm ft) (xs := xs) hs hm hc
                 hl fun v m t vs => ih v (by have := List.sizeOf_lt_of_mem m; omega) t vs
               cases inv with
               | none =>
@@ -477,7 +542,7 @@ theorem both_det {v : Value} {t : Ty} {vs : List Binding} (h : detB W t = true) 
 /-- The invariants have the same results with another oracle. -/
 theorem InvDet.same : InvDet O' P W := by
   intro s θ c k fs n ys f eq xs hm hs hc hl hθ d'
-  obtain ⟨β, d1, d2⟩ := both_fields_of hT hT' hW (xs := xs) hs hm hc hl fun v _ t vs h =>
+  obtain ⟨β, d1, d2⟩ := both_fields_of hT hT' hr hW (xs := xs) hs hm hc hl fun v _ t vs h =>
     both_det hT hT' hr hO hW hI (v := v) (vs := vs) h
   cases hT'.detC_functional d2 d'
   exact callsAlike_same hr (hI hm hs hc hl (by rw [hr.resolve_all]; exact hθ) d1)

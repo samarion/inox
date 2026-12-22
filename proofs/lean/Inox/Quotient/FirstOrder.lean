@@ -5,8 +5,8 @@ import Inox.Quotient.Same
 /-!
 # First-order invariants don't hang on what is assumed
 
-The condition on invariants of `Inox/Quotient/Same.lean` holds of the invariants that are
-first-order (`FirstOrder`): their bodies, and those of the functions that they call, don't build or
+The condition on invariants of `Inox/Quotient/Same.lean`, and that on the predicates that refine the
+fields of data (`FieldOk`), hold of those that are first-order (`FirstOrder`): their bodies, and those of the functions that they call, don't build or
 apply functions, build or assume propositions, or call uninterpreted functions, and give sets, bags
 and maps types without parameters. What a value of a field holds doesn't matter, as these bodies
 don't apply it. Their evaluation then consults no answer, and has the same result in type
@@ -129,10 +129,6 @@ structure FirstOrder (P : Program) (S B : Id → Bool) : Prop where
     foE S b = true
   bool : ∀ f g xs ps pt r b, B f = true → lookup_fun (funs P) f = .Ok (.FunDef g xs ps pt r b) →
     boolE B b = true
-
-/-- Two type environments give each type the same erasure. -/
-def SameEr (t t' : List TypeBinding) : Prop :=
-  ∀ ts, erase_all (resolveA t ts) = erase_all (resolveA t' ts)
 
 /-! ## Evaluation -/
 
@@ -417,6 +413,34 @@ theorem FirstOrder.invAlike {D : Rules} {Rep : Id → List Ty → Value → Prop
 
 end
 
+/-- The type of a field: one without refinements, refined by first-order predicates. -/
+def fieldFo (S B : Id → Bool) : Ty → Bool
+  | .RefinementType _ u p => foE S p && boolE B p && fieldFo S B u
+  | t => simpleT t
+
+theorem FirstOrder.field {O : Oracle} {P : Program} {S B : Id → Bool} (hP : FirstOrder P S B)
+    (hO : O.SoundRest) : ∀ {t : Ty}, fieldFo S B t = true → FieldOk O P t
+  | .RefinementType x u p, h => by
+    simp only [fieldFo, Bool.and_eq_true] at h
+    refine .ref (hP.field hO h.2) ?_
+    intro qa qa' n tys tys' vs r he h1
+    obtain ⟨b, rfl⟩ := eval_boolean hP h.1.2 h1
+    exact ⟨b, n, rfl, by rw [← h1]; exact (eval_fo hO hP he h.1.1 vs).symm⟩
+  | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
+  | .FunctionType _ _, h | .PiType _ _, h | .SigmaType _ _, h | .IntegerType, h | .BooleanType, h
+  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .PropType, h | .TypeParameter _, h => .simple h
+
+/-- The quotients of the program are of data, and the fields of the sorts of data are only refined by
+first-order predicates. -/
+def checkData (E : Bool → Id → Bool) (P : Program) (S B : Id → Bool) : Bool :=
+  (ctors P).all fun
+    | .Constructor c _ _ =>
+      match lookup_ctor (ctors P) c with
+      | .Ok (.Constructor _ s fs) =>
+        (!E true s || (param_types fs).all (fieldFo S B)) && ((sort_equality P c).isNone || E true s)
+      | _ => true
+
 /-- Decides `FirstOrder`, for the functions of lists. -/
 def checkFirstOrder (P : Program) (S B : List Id) : Bool :=
   (sorts P).all (fun | .Sort _ _ inv _ => inv.all fun f => S.contains f && B.contains f) &&
@@ -447,15 +471,42 @@ theorem firstOrder_of_check {P : Program} {S B : List Id} (h : checkFirstOrder P
   · have := h.2 f (by simpa using hf)
     rwa [hl] at this
 
-/-- Where the quotients are of data and the invariants are first-order, some oracle admits exactly
-the closures that obey its discipline, if the laws of the equivalences hold for one oracle. -/
+theorem data_of_check {E : Bool → Id → Bool} {O : Oracle} {P : Program} {S B : Id → Bool}
+    (hO : O.SoundRest) (hP : FirstOrder P S B) (h : checkData E P S B = true) :
+    DataProgram E O P := by
+  simp only [checkData, List.all_eq_true] at h
+  have key : ∀ {c k s fs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
+      (E true s = true → ∀ t ∈ param_types fs, fieldFo S B t = true) ∧
+        ((sort_equality P c).isNone = true ∨ E true s = true) := by
+    intro c k s fs hk
+    obtain ⟨h3, h4⟩ := lookup_ctor_spec hk
+    have := h _ h3
+    simp only [ctorId] at h4
+    subst h4
+    simp only [hk, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true] at this
+    exact ⟨fun he => this.1.resolve_left (by simp [he]), this.2⟩
+  refine ⟨fun c k s fs hk he t m => hP.field hO ((key hk).1 he t m), fun c s f hs he => ?_⟩
+  have hk : ∃ k fs, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) := by
+    cases P
+    simp only [ctorSort] at hs
+    split at hs
+    · next hk => cases hs; exact ⟨_, _, hk⟩
+    · cases hs
+  obtain ⟨k, fs, hk⟩ := hk
+  exact (key hk).2.resolve_left (by simp [he])
+
+/-- Where the quotients are of data, and the invariants and the refinements of data are first-order,
+some oracle admits exactly the closures that obey its discipline, if the laws of the equivalences
+hold for one oracle. -/
 theorem exists_exact_firstOrder {E : Bool → Id → Bool} {P : Program} {dc : Decls}
-    (hf : dc.flat = true) (hP : DataProgram E P) (hC : SortsCmp E P) {S B : Id → Bool}
-    (hI : FirstOrder P S B) {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀)
-    (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P)) :
+    (hf : dc.flat = true) (hC : SortsCmp E P) {S B : List Id} (hI : checkFirstOrder P S B = true)
+    (hP : checkData E P S.contains B.contains = true) {a₀ : Program → Ty → Value → Bool}
+    (h₀ : Admission P a₀) (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P)) :
     ∃ O : Oracle, O.Sound ∧ (∃ P', O.TypingWF P') ∧ O.Respects ∧
       Laws O P (TypedRep (CmpArgs E) O P) ∧ ∀ T v, O.admits P T v = true ↔
         Disciplined E (dc.rules P O) O P (TypedRep (CmpArgs E) O P) (SameTys O) T v :=
-  exists_exact hf hP hC h₀ hL (hI.invDet h₀.sound.toSoundRest) (hI.invAlike h₀.sound.toSoundRest)
+  have hO := h₀.sound.toSoundRest
+  have h := firstOrder_of_check hI
+  exists_exact hf hC h₀ (data_of_check hO h hP) hL (h.invDet hO) (h.invAlike hO)
 
 end Inox.Quotient

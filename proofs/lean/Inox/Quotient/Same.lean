@@ -26,7 +26,7 @@ structure SameData (O O' : Oracle) : Prop extends SameRest O O' where
 
 theorem SameData.symm {O O' : Oracle} (h : SameData O O') : SameData O' O :=
   { resolve := h.resolve.symm, resolve_all := h.resolve_all.symm, distinct := h.distinct.symm,
-    calls := h.calls.symm, value_eq := h.value_eq.symm }
+    calls := h.calls.symm, evals := h.evals.symm, value_eq := h.value_eq.symm }
 
 theorem SameData.call {O O' : Oracle} (h : SameData O O') (P : Program) :
     call O P false = call O' P false := by
@@ -37,6 +37,11 @@ theorem SameData.call {O O' : Oracle} (h : SameData O O') (P : Program) :
 set_option smartUnfolding false in
 theorem call_with_admitting (a : Program → Ty → Value → Bool) :
     call_with (admitting a) = call_with Oracle.base := by
+  with_unfolding_all rfl
+
+set_option smartUnfolding false in
+theorem eval_with_admitting (a : Program → Ty → Value → Bool) :
+    eval_with (admitting a) = eval_with Oracle.base := by
   with_unfolding_all rfl
 
 theorem distinct_same {O O' : Oracle} (h : O.set_contains = O'.set_contains)
@@ -51,7 +56,8 @@ theorem admitting_same (a a' : Program → Ty → Value → Bool) :
     distinct := by
       funext P n xs
       exact distinct_same (O := admitting a) (O' := admitting a') rfl P n xs
-    calls := by rw [call_with_admitting, call_with_admitting] }
+    calls := by rw [call_with_admitting, call_with_admitting]
+    evals := by rw [eval_with_admitting, eval_with_admitting] }
 
 section
 variable {D : Rules} {O O' : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
@@ -399,11 +405,11 @@ theorem invAlike_of_none (h : NoInvariants P) {D : Rules} {O : Oracle}
     InvAlike D O P Rep Te := fun _ hl _ => nomatch h _ _ _ _ _ hl
 
 /-- Where the quotients are of data, some oracle admits exactly the closures that obey its
-discipline, if for one oracle the laws of the equivalences hold and the invariants of the sorts have
+discipline, if for one oracle the laws of the equivalences hold, and the invariants of the sorts have
 the same results whatever is assumed of propositions, on typed data (`InvDet`) and on the values that
 programs compute or compare (`InvAlike`). -/
-theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hP : DataProgram E P)
-    (hC : SortsCmp E P) {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀)
+theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
+    {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀) (hP : DataProgram E (admitting a₀) P)
     (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P))
     (hD : InvDet (admitting a₀) P (dataSort E))
     (hI : InvAlike (dc.rules P (admitting a₀)) (admitting a₀) P
@@ -416,10 +422,13 @@ theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hP : DataProgram E P)
       TypedRep (CmpArgs E) (admitting a₀) P = TypedRep (CmpArgs E) (admitting a) P :=
     fun {a} h => by
       have hs := (admitting_same a₀ a).toSameRest
+      have hP' : DataProgram E (admitting a) P :=
+        ⟨fun c k s fs h1 h2 t m => (hP.field c k s fs h1 h2 t m).same hs, hP.quot⟩
       have hD' : InvDet (admitting a) P (dataSort E) := InvDet.same h₀.typingWF h.typingWF hs h₀.sound.toSoundRest hW hD
       funext f θ x
       exact propext ⟨typedRep_same h₀.typingWF h₀.sound h.typingWF hs hP hC hD,
-        typedRep_same h.typingWF h.sound h₀.typingWF (admitting_same a a₀).toSameRest hP hC hD'⟩
+        typedRep_same h.typingWF h.sound h₀.typingWF (admitting_same a a₀).toSameRest hP'
+          hC hD'⟩
   have laws : ∀ a, Admission P a → Laws (admitting a) P (TypedRep (CmpArgs E) (admitting a) P) :=
     fun a h => rep h ▸ laws_same (admitting_same a₀ a) hL
   have same : ∀ {a}, Admission P a →
