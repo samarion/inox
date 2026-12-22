@@ -1484,7 +1484,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       split at h
       · next es ss =>
         split at h
-        · exact lowerFpToBvEnc_lowers (ihk hr) (ih ha) (by rw [← h]; assumption)
+        · exact lowerFpToBvEnc_lowers (ihk hr) (ih ha) (by rwa [← h])
         · exact fpToBvDirect_lowers (ihk hr) (ih ha) h
       · cases h
     case Application f es =>

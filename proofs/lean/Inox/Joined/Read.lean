@@ -2805,15 +2805,6 @@ theorem ofTy_gr_all {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
   | k + 1, v, _, _, _, vars, hk, h, hv =>
     ofTy_gr hO hTW hC k (ofTy_gr_all hO hTW hC k) h v vars hk hv
 
-/-- Inox types the values of a datatype of type arguments without type parameters, of sorts
-without invariants (`groundOk`), whose fields are of `fieldOk`, as `OfTy` does. -/
-theorem ofTy_ground {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
-    (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
-    (hC : ctorsPlainG cs ss = true) {T : Ty} (hT : groundOk ss T = true) {v : Value}
-    {vars : List Binding}
-    (h : O.has_type (.Program fns cs ss is eqs ft) (.Env [] vars) v T = true) : OfTy cs ss T v :=
-  ofTy_gr_all hO hTW hC _ v T T [] vars (Nat.lt_succ_self _) (gr_ground ss [] T hT) h
-
 /-- The types of arguments that `OfTy` and Inox type alike where no type argument binds the
 type parameters: the integers, the Booleans, the type parameters, the datatypes without
 type parameters nor invariants whose fields are of them in turn, and the datatypes without
@@ -3017,14 +3008,6 @@ theorem baseTy_basicTy {T : Ty} (h : basicTy T = true) : baseTy T = T := by
 theorem isPrim_basicTy {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
     (hT : basicTy T = true) (h : OfTy cs ss T v) : Inox.Encoded.IsPrim v = true := by
   cases h <;> first | rfl | simp [basicTy] at hT
-
-theorem ofTy_tparam {O : Oracle} (hO : O.Sound) {P : Program} {vars : List Binding}
-    {cs : List Constructor} {ss : List ADTSort} {r : Value} {a : Id}
-    (h : O.has_type P (.Env [] vars) r (.TypeParameter a) = true) :
-    OfTy cs ss (.TypeParameter a) r := by
-  (rw [hO.has_type] at h <;> try twf)
-  cases r <;> simp [env_types, lookup_type] at h
-  exact h ▸ .tparam _ _
 
 /-- The equality of the semantics finds a value of `eqPrim` in a list of such values only where
 it is one of them. -/
