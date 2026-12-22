@@ -13,7 +13,7 @@ true in the models where the calls and the variables agree (`qh_sound`), and one
 false (`qf_sound`). Where the input compares functions by their values, the lowering relates its
 extensional equalities to these equalities of integers, as the integers of the function values
 of the link are those of their classes of extensionally equal closures
-(`Inox.Joined.linkCode`).
+(`Inox.Joined.chainCodeT`).
 -/
 
 namespace Inox.Bridge

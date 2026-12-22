@@ -784,7 +784,7 @@ theorem hasV_key (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) 
   | [.ClosureV _ _ _], h | [.SetV _ _], h | [.BagV _ _], h | [.MapV _ _ _ _], h
   | [.ADTV _ _ _], h => simp [HasVs, HasV] at h
 
-theorem keyV_of_hasV {c0 : Id} (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) :
+theorem keyV_of_hasV {c0 : Id × Id} (hw : WrapData D k) {v : Value} (h : HasV D v (.ADTType k [])) :
     KeyV (.wrap c0) v ∧ κ v = v := by
   obtain ⟨c, i, rfl, -⟩ := hasV_key hw h
   exact ⟨keyV_adt, rfl⟩

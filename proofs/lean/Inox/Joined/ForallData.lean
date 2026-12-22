@@ -69,42 +69,89 @@ theorem envOk_forallV {K : Id → Option Id} {T : Id → Option (Id × List Ty �
       exact this
     · cases hz
 
-/-- The variables of `Γ` in the body of a quantifier over datatypes, where its parameters are the
-values `us` in the input and `us'` in the query. -/
+/-- The variables of `Γ` in the body of a quantifier, where its parameters are the values `us` in
+the input and `us'` in the query. -/
 theorem envOk_forallsV {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) {W : Id → Option (Id × Id)}
-    {M : List (Id × List Ty × Id)} :
-    ∀ {ps ps' : List Param} {ks : List LK}, DataPs W M ps ps' ks →
-      ∀ {us us' : List Value} {bs bs' : List Binding}, DataVs K T Cd C CT ks us us' →
-      bind_all (param_ids ps) us = .Ok bs →
-      bind_all (param_ids ps') us' = .Ok bs' →
-      EnvOk G O P K C T Cd B (forallsCtx Γ (param_ids ps) (param_ids ps') ks)
+    (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) :
+    ∀ {xs xs' : List Id} {ks : List LK} {us us' : List Value} {bs bs' : List Binding},
+      DataVs K T Cd C CT ks us us' → bind_all xs us = .Ok bs → bind_all xs' us' = .Ok bs' →
+      EnvOk G O P K C T Cd B (forallsCtx Γ xs xs' ks)
         (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars')) CT
-  | [], [], [], _, [], [], bs, bs', _, h1, h2 => by
-    simp only [param_ids, bind_all, Result.Ok.injEq] at h1 h2
+  | [], [], [], [], [], bs, bs', _, h1, h2 => by
+    simp only [bind_all, Result.Ok.injEq] at h1 h2
     subst h1 h2
     exact h
-  | .Param x _ :: ps, .Param x' _ :: ps', k :: ks, ⟨_, hp⟩, u :: us, u' :: us', bs, bs',
-      ⟨hk, hv, hvs⟩, h1, h2 => by
-    simp only [param_ids, bind_all] at h1 h2
+  | x :: xs, x' :: xs', k :: ks, u :: us, u' :: us', bs, bs', ⟨hk, hv, hvs⟩, h1, h2 => by
+    simp only [bind_all] at h1 h2
     split at h1
     · next bs0 hb0 =>
       split at h2
       · next bs0' hb0' =>
         simp only [Result.Ok.injEq] at h1 h2
         subst h1 h2
-        exact envOk_forallV (envOk_forallsV h hp hvs hb0 hb0') hk hv
+        exact envOk_forallV (envOk_forallsV h hvs hb0 hb0') hk hv
       · cases h2
       · cases h2
     · cases h1
     · cases h1
+  | [], _ :: _, _, [], _ :: _, _, _, hv, _, _ | _ :: _, [], _, _ :: _, [], _, _, hv, _, _ => by
+    cases ‹List LK› <;> exact hv.elim
+  | [], _, _, _ :: _, _, _, _, _, h1, _ => by simp [bind_all] at h1
+  | _ :: _, _, _, [], _, _, _, _, h1, _ => by simp [bind_all] at h1
+  | _, [], _, _, _ :: _, _, _, _, _, h2 => by simp [bind_all] at h2
+  | _, _ :: _, _, _, [], _, _, _, _, h2 => by simp [bind_all] at h2
 
 /-- `UpOk` of the pairs of a sublist. -/
 theorem upOk_sub {up : Value → Value} {M M' : List (Id × List Ty × Id)}
     (h : UpOk G O Ps P S C Cd up M CT) (hs : ∀ m ∈ M', m ∈ M) : UpOk G O Ps P S C Cd up M' CT :=
   ⟨h.prim, fun v' s Ts s' E E' hm => h.data v' s Ts s' E E' (hs _ hm), h.wrap, h.tuple, h.total,
     h.guarded⟩
+
+/-- A value `w` of the type `T'` of a parameter of the query of `DataPs` is lowered from a value of
+the type `T` of the parameter of the input, and its typing has an answer. -/
+theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
+    {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
+    (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
+    (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
+    {T T' : Ty} {k : LK}
+    (hk : (T = .IntegerType ∧ T' = .IntegerType ∧ k = .int) ∨
+      (T = .BooleanType ∧ T' = .BooleanType ∧ k = .prim) ∨
+      (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
+      ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧ S.wraps a = some (c, s'))
+    {E : Env} (E' : Env) (hE : env_types E = []) (w : Value) :
+    O.WF (.has_type P E' w T') ∧
+      (O.has_type P E' w T' = true → ∃ u, O.has_type Ps E u T = true ∧
+        Has S.kinds Cd k u ∧ VK S.ctors C k u w CT) := by
+  rcases hk with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ |
+    ⟨a, c, s', rfl, rfl, rfl, hwr⟩
+  · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
+      (.inl rfl) w
+    refine ⟨hwt, fun h => ?_⟩
+    rw [het] at h
+    obtain ⟨hk', hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) (.inl ⟨rfl, rfl⟩) h
+    refine ⟨up w, ?_⟩
+    rw [hU.prim w hp]
+    obtain ⟨-, het'⟩ := has_type_param hO (Q := Ps) (tyOk_nil O E) (.inl rfl) (.inl rfl) w
+    exact ⟨by rw [het']; exact h, hk', vk_prim rfl hp⟩
+  · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
+      (.inr rfl) w
+    refine ⟨hwt, fun h => ?_⟩
+    rw [het] at h
+    obtain ⟨hk', hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) (.inr ⟨rfl, rfl⟩) h
+    refine ⟨up w, ?_⟩
+    rw [hU.prim w hp]
+    obtain ⟨-, het'⟩ := has_type_param hO (Q := Ps) (tyOk_nil O E) (.inl rfl) (.inr rfl) w
+    exact ⟨by rw [het']; exact h, hk', vk_prim rfl hp⟩
+  · refine ⟨hWF s Ts s' hm E' w, fun h => ?_⟩
+    obtain ⟨h1, h2, h3, h4⟩ := hU.data w s Ts s' E E' hm hE h
+    exact ⟨up w, h1, by simpa [fieldKindOfTy] using h3,
+      vk_of_vr_df rfl h2 (by simpa [fieldKindOfTy] using h4)⟩
+  · refine ⟨hWW a c s' hwr E' w, fun h => ?_⟩
+    obtain ⟨i, rfl⟩ := hU.wrap w a c s' E' hwr h
+    have hl : lookup_type (env_types E) a = none := by rw [hE]; rfl
+    exact ⟨.GenericV a i, (has_type_tparam_free hO hTW hl).mpr ⟨i, rfl⟩, .wrap i,
+      ⟨i, [], rfl, rfl⟩⟩
 
 /-- The values of the parameters of a quantifier of the query over integers, Booleans, the sorts
 that `M` pairs with datatypes of the input and the datatypes that wrap the integers of type
@@ -134,39 +181,7 @@ theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
   | .Param x T :: qs, .Param x' T' :: qs', k :: ks, ⟨hk, hD⟩, E, E', hE => by
     -- the typing of the head in the query has an answer, and its value is lowered from one of the
     -- input
-    have hT : ∀ w, O.WF (.has_type P E' w T') ∧
-        (O.has_type P E' w T' = true → ∃ u, O.has_type Ps E u T = true ∧
-          Has S.kinds Cd k u ∧ VK S.ctors C k u w CT) := by
-      intro w
-      rcases hk with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ |
-        ⟨a, c, s', rfl, rfl, rfl, hwr⟩
-      · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
-          (.inl rfl) w
-        refine ⟨hwt, fun h => ?_⟩
-        rw [het] at h
-        obtain ⟨hk', hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) (.inl ⟨rfl, rfl⟩) h
-        refine ⟨up w, ?_⟩
-        rw [hU.prim w hp]
-        obtain ⟨-, het'⟩ := has_type_param hO (Q := Ps) (tyOk_nil O E) (.inl rfl) (.inl rfl) w
-        exact ⟨by rw [het']; exact h, hk', vk_prim rfl hp⟩
-      · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
-          (.inr rfl) w
-        refine ⟨hwt, fun h => ?_⟩
-        rw [het] at h
-        obtain ⟨hk', hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) (.inr ⟨rfl, rfl⟩) h
-        refine ⟨up w, ?_⟩
-        rw [hU.prim w hp]
-        obtain ⟨-, het'⟩ := has_type_param hO (Q := Ps) (tyOk_nil O E) (.inl rfl) (.inr rfl) w
-        exact ⟨by rw [het']; exact h, hk', vk_prim rfl hp⟩
-      · refine ⟨hWF s Ts s' hm E' w, fun h => ?_⟩
-        obtain ⟨h1, h2, h3, h4⟩ := hU.data w s Ts s' E E' hm hE h
-        exact ⟨up w, h1, by simpa [fieldKindOfTy] using h3,
-          vk_of_vr_df rfl h2 (by simpa [fieldKindOfTy] using h4)⟩
-      · refine ⟨hWW a c s' hwr E' w, fun h => ?_⟩
-        obtain ⟨i, rfl⟩ := hU.wrap w a c s' E' hwr h
-        have hl : lookup_type (env_types E) a = none := by rw [hE]; rfl
-        exact ⟨.GenericV a i, (has_type_tparam_free hO hTW hl).mpr ⟨i, rfl⟩, .wrap i,
-          ⟨i, [], rfl, rfl⟩⟩
+    have hT := data_param_up hO hTW hU hWF hWW hk E' hE
     have hw : ∀ vs', O.WF (.params_have_types P E' vs' (.Param x' T' :: qs')) := by
       intro vs'
       cases vs' with
@@ -219,8 +234,12 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ t, S.utyp f = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.ctors C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
@@ -230,7 +249,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : LamOk CT S C Cd G O P)
-    (hLamC : LamCodeOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -271,7 +290,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
   · next bs hbs =>
     have hlen := (bind_all_length hbs).symm.trans (dataVs_len hDV)
     obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (by rw [dataPs_ids_len hD, hlen])
-    have hΓ' := envOk_forallsV hΓ hD hDV hbs hbs'
+    have hΓ' := envOk_forallsV hΓ hDV hbs hbs'
     have hS : S.at S.tenv = S := by cases S; rfl
     rw [← hS] at hb
     obtain ⟨m', hm'⟩ := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk

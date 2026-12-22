@@ -702,8 +702,12 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ t, S.utyp f = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.ctors C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
@@ -713,7 +717,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : LamOk CT S C Cd G O P)
-    (hLamC : LamCodeOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -3565,7 +3569,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) _ hvar hfreeA
     have hvsC := (hvsE Bf (Int.le_refl _)).2
     obtain ⟨hHas, j, B, hC, hB, gc, hgc, hgcv⟩ :=
-      hLamC c ps b h hl (capture env (.Lambda ps b))
+      hLamC.lamC c ps b h hl (capture env (.Lambda ps b))
         (Inox.Local.capture_capture (fun _ h => h) env)
         vs hvs hvsC
     refine ⟨hHas, .IntV j, vk_code_of hC hB, max Bf 1, fun _ => by omega, fun f' hf' => ?_⟩
@@ -4667,7 +4671,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       have hpos : ¬ fuel ≤ 0 := by
         intro h0; simp [unintEval, h0] at hu'
       obtain ⟨-, j, -, -, -, -, -, gc, hgc, hgcv, hty⟩ := hUn f c g hu fuel vs v hu'
-      obtain ⟨gt, hgt, hgtv⟩ := hty t ht
+      obtain ⟨gt, hgt, hgtv⟩ := hty.1 t ht
       refine ⟨hk, v', rv, Ne1, Ue1, fun f' hf' => ?_⟩
       have ey : feval G O P f' env' (.FunctionInvocation c tpc []) = .Ok (.IntV j) := by
         simp only [fevalA, feval_listA]
@@ -4679,6 +4683,85 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
         exact hgtv
       simp [fevalA, feval_boolA, ecnd, e1 f' hf']
+    · cases hv
+    · cases hv
+  | @valTyp _ t kk k tpt e x' e' hp ht _ _ ihx ih =>
+    refine ⟨?_, fun h => by rw [hp] at h; cases h⟩
+    replace ihx := ihx.1
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', rv, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk2, w', rw', Ne2, Ue2, e2⟩ := ihx Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨gt, hgt, hgtv⟩ := hLamC.typ t kk ht
+    refine ⟨hk, v', rv, max 1 (max Ne1 Ne2), fun hu => by
+      have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩
+    have ecnd : feval G O P f' env' (.FunctionInvocation t tpt [x']) = .Ok (.BoolV true) := by
+      simp only [fevalA, feval_listA, e2 f' (by omega)]
+      rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+      exact hgtv v w' hk2 rw'
+    simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
+  | @appTyp _ t kk k tpt g x' e' es ht _ _ ihx ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihx := ihx.1
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', rv, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next w hw =>
+      obtain ⟨hk2, w', rw', Ne2, Ue2, e2⟩ := ihx Bf env env' hΓ hTy fuel hfn w hw
+      obtain ⟨gt, hgt, hgtv⟩ := hLamC.typ t kk ht
+      refine ⟨hk, v', rv, max 1 (max Ne1 Ne2), fun hu => by
+        have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩
+      have ecnd : feval G O P f' env' (.FunctionInvocation t tpt [x']) = .Ok (.BoolV true) := by
+        simp only [fevalA, feval_listA, e2 f' (by omega)]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+        exact hgtv w w' hk2 rw'
+      simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
+    · cases hv
+    · cases hv
+  | @unintRes _ f c g t ks k k' tpt tps' tpc es es2 e' hu hg ht _ _ iha ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', rv, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    have hvC := Inox.FMono.fevalA_le hO hAle hv
+    simp only [fevalA] at hv
+    split at hv
+    · next vs hvs =>
+      have hvsC := (Inox.FMono.le_eval_list (A' := asmC noGraph O Ps) (fun a _ =>
+        Inox.FMono.feval_mono_allA hO hAle (Int.le_refl fuel) a env)).ok hvs
+      have hu' : unintEval O Ps fuel f vs = .Ok v := by
+        rw [← feval_unint hO hvsC]; exact hvC
+      have hpos : ¬ fuel ≤ 0 := by
+        intro h0; simp [unintEval, h0] at hu'
+      obtain ⟨w, j, B, hcd, hc, hb, hfa, gc, hgc, hgcv, -, hty⟩ := hUn f c g hu fuel vs v hu'
+      obtain ⟨hHas, t', rt, Ne2, Ue2, e2⟩ :=
+        iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
+      obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+      obtain ⟨-, r', rr, gg, hgg, hggv⟩ :=
+        hApp g ks k' hg _ hcd j _ hc hb vs vs' hHas hvrs fuel v hfa
+      obtain ⟨gt, hgt, hgtv⟩ := hty t ht ks k' hg hHas r' rr
+      refine ⟨hk, v', rv, max (max Bf Ne1) Ne2, fun hu => by
+        have := Ue1 hu; have := Ue2 hu; omega, fun f' hf' => ?_⟩
+      have ey : feval G O P f' env' (.FunctionInvocation c tpc []) = .Ok (.IntV j) := by
+        simp only [fevalA, feval_listA]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+        exact hgcv
+      have es := eval_tuple_inv (e2 f' (by omega))
+      have ecall : feval G O P f' env'
+          (.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)) = .Ok r' := by
+        simp only [fevalA, feval_listA, ey, es]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
+        exact hggv
+      have ecnd : feval G O P f' env' (.FunctionInvocation t tpt
+          [.FunctionInvocation g tps' (.FunctionInvocation c tpc [] :: es2)]) =
+          .Ok (.BoolV true) := by
+        simp only [fevalA, feval_listA, ecall]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+        exact hgtv
+      simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
     · cases hv
     · cases hv
   | @inline Γ f tps es e' k ps body hf h0 hl _ ihb =>
@@ -5237,8 +5320,12 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ t, S.utyp f = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.ctors C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
@@ -5248,7 +5335,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : LamOk CT S C Cd G O P)
-    (hLamC : LamCodeOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -5344,8 +5431,12 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ t, S.utyp f = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.ctors C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
@@ -5355,7 +5446,7 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : LamOk CT S C Cd G O P)
-    (hLamC : LamCodeOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -5392,8 +5483,12 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ t, S.utyp f = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.ctors C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
@@ -5403,7 +5498,7 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : LamOk CT S C Cd G O P)
-    (hLamC : LamCodeOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -5442,8 +5537,12 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ t, S.utyp f = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.ctors C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
@@ -5453,7 +5552,7 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : LamOk CT S C Cd G O P)
-    (hLamC : LamCodeOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -5512,8 +5611,12 @@ theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ t, S.utyp f = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true))
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.ctors C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
     (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
@@ -5523,7 +5626,7 @@ theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
     (hLam : LamOk CT S C Cd G O P)
-    (hLamC : LamCodeOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,

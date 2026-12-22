@@ -910,7 +910,7 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       TRg O P R d (.TupleType Ts) (.TupleV xs) (.TupleV ys)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLg O P R d (erase_all Fs) xs ys)
-      (heq : sortEq (pSs P) s = true → ys = xs) :
+      (heq : sortEq (pSs P) s = true → ys = xs) (hta : t = tps) :
       TRg O P R d (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
   | fo {Ts : List Ty} {U : Ty} {f g : Value} (h : FOg O P R d Ts U f g)
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
@@ -1181,7 +1181,7 @@ mutual
 theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T a b
   | _, _, _, .base h, d => by rw [trk_def]; exact .base h
   | _, _, _, .tuple h, d => by rw [trk_def]; exact .tuple (trl_trk h d)
-  | _, _, _, .adt hF h heq _, d => by rw [trk_def]; exact .adt hF (trl_trk h d) heq
+  | _, _, _, .adt hF h heq hta, d => by rw [trk_def]; exact .adt hF (trl_trk h d) heq hta
   | _, _, _, .fo hlev _ _ _ _ hf hg, d => by rw [trk_def]; exact .fo (hlev d) hf hg
   | _, _, _, .perm hT ha hb h, d => by rw [trk_def]; exact .perm hT ha hb h
   | _, _, _, .prop Γ hfv hdom hval hstk, d => by

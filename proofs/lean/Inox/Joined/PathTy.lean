@@ -394,14 +394,25 @@ theorem pathLowers_spec {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)} 
     exact ⟨k, hl, h.2⟩
   · cases h
 
-/-- A kind that `symKind` accepts relates the values that the other one relates. -/
+/-- The values that the kind of a typing symbol relates (`symKind`), at one of the kinds like it. -/
 theorem vk_of_symKind {K : Id → Option Id} {C : Codes} {a b : LK} (h : symKind a b = true)
-    {v v' : Value} (hv : VK K C b v v') : VK K C a v v' := by
+    {v v' : Value} (hv : VK K C b v v') : ∃ a', a.like a' = true ∧ VK K C a' v v' := by
   unfold symKind at h
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  · exact vk_of_vkSame h hv
-  · cases a <;> cases b <;> simp at h
-    exact (vk_code.mp hv).1
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with ((h | ⟨ha, hb⟩) | ⟨ha, hb⟩) | h
+  · exact ⟨a, Inox.Lowered.like_refl a, vk_of_vkSame h hv⟩
+  · refine ⟨a, Inox.Lowered.like_refl a, ?_⟩
+    have hr : VK K C b v v' = VR K C v v' := by
+      cases b <;> first | rfl | simp [Inox.Lowered.LK.primLike] at hb
+    have hr' : VK K C a v v' = VR K C v v' := by
+      cases a <;> first | rfl | simp [Inox.Lowered.LK.primLike] at ha
+    rw [hr']; rw [hr] at hv; exact hv
+  · split at ha
+    · split at hb
+      · exact ⟨_, Inox.Lowered.like_refl _, (vk_code.mp hv).1⟩
+      · cases hb
+    · cases ha
+  · exact ⟨b, h, hv⟩
 
 /-- What `pathTypedIn` says: `e` is the lowering of a path of the variables, of the type of the typing
 symbol `g`. -/
