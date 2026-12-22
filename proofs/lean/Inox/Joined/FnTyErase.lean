@@ -488,55 +488,6 @@ theorem pair_closed {n : Nat} {T : Ty} (h : closedIn n [] T = true) :
       (Nat.lt_succ_self _) [] T) _ hps x y List.mem_cons_self
     exact absurd (fv_closedIn n [] T h hf.2.2.1) (by simp)
 
-mutual
-/-- The substitution that erases gives a type with the erasure of the type where the type
-parameters are replaced everywhere (`dsubst`), by types of the same erasures. -/
-theorem erase_tsubst_dsubst {σ1 σ2 : Id → Option Ty}
-    (h : ∀ x, (σ1 x).map erase = (σ2 x).map erase) :
-    ∀ t : Ty, erase (Inox.Local.tsubst σ1 (erase t)) = erase (Inox.TypeSubst.dsubst σ2 t)
-  | .TypeParameter x => by
-    have hx := h x
-    simp only [erase, Inox.Local.tsubst, Inox.TypeSubst.dsubst]
-    cases h1 : σ1 x <;> cases h2 : σ2 x <;> simp_all [erase]
-  | .TupleType ts | .ADTType _ ts => by
-    simp only [erase, Inox.Local.tsubst, Inox.TypeSubst.dsubst, erase_tsubsts_dsubsts h ts]
-  | .SetType u | .BagType u => by
-    simp only [erase, Inox.Local.tsubst, Inox.TypeSubst.dsubst, erase_tsubst_dsubst h u]
-  | .MapType u w => by
-    simp only [erase, Inox.Local.tsubst, Inox.TypeSubst.dsubst, erase_tsubst_dsubst h u,
-      erase_tsubst_dsubst h w]
-  | .FunctionType ts u => by
-    simp only [erase, Inox.Local.tsubst, Inox.TypeSubst.dsubst, erase_tsubsts_dsubsts h ts,
-      erase_tsubst_dsubst h u]
-  | .RefinementType x b p => by
-    simp only [erase, Inox.TypeSubst.dsubst, erase_tsubst_dsubst h b]
-  | .PiType ps u => by
-    simp only [erase, Inox.Local.tsubst, Inox.TypeSubst.dsubst, erase_tsubsts_psubst h ps,
-      erase_tsubst_dsubst h u]
-  | .SigmaType ps u => by
-    simp only [erase, Inox.Local.tsubst, Inox.TypeSubst.dsubst, erase_all_tsubsts_append,
-      erase_tsubsts_psubst h ps, Inox.Local.tsubsts, erase_all,
-      erase_tsubst_dsubst h u]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => rfl
-theorem erase_tsubsts_dsubsts {σ1 σ2 : Id → Option Ty}
-    (h : ∀ x, (σ1 x).map erase = (σ2 x).map erase) :
-    ∀ ts : List Ty, erase_all (Inox.Local.tsubsts σ1 (erase_all ts)) =
-      erase_all (Inox.TypeSubst.dsubsts σ2 ts)
-  | [] => rfl
-  | t :: ts => by
-    simp only [erase_all, Inox.Local.tsubsts, Inox.TypeSubst.dsubsts, erase_tsubst_dsubst h t,
-      erase_tsubsts_dsubsts h ts]
-theorem erase_tsubsts_psubst {σ1 σ2 : Id → Option Ty}
-    (h : ∀ x, (σ1 x).map erase = (σ2 x).map erase) :
-    ∀ ps : List Param, erase_all (Inox.Local.tsubsts σ1 (erase_params ps)) =
-      erase_params (Inox.TypeSubst.psubst σ2 ps)
-  | [] => rfl
-  | .Param x t :: ps => by
-    simp only [erase_params, erase_all, Inox.Local.tsubsts, Inox.TypeSubst.psubst,
-      erase_tsubst_dsubst h t, erase_tsubsts_psubst h ps]
-end
-
 /-- A function value of a field of a value of a datatype, of the type of the field with the type
 arguments of the datatype substituted (as Inox types the fields), is of the types that `FieldFns`
 gives it where the field is of `fnFieldOk`. -/
