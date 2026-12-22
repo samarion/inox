@@ -1,0 +1,369 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.TotalCalls
+import Inox.Rules.StepCalls
+import Inox.Reached.CondAlls
+
+/-!
+# The calls that have values under total functions, and their equations
+
+Where the functions of the input are total, the applications of function values at arguments of the
+types of their parameters have values (`totalApps`), and with them the calls of the functions of the
+query whose bodies these are the calls of (`defCalls`), such as those that only forward to an
+uninterpreted function. The intended model answers the calls of the typing symbols, and the codes of the
+uninterpreted functions are its constants (`modelCalls`). `totalK` starts with these and alternates
+the other two, for the calls that the script and the bodies of the functions name, their assumptions
+included (`totalCands`), and `defClauses` has the equations of the calls of functions that it finds,
+under their guards.
+-/
+
+namespace Inox.Joined
+
+open Inox.Semantics Inox.Bridge Inox.Lowered Logos
+open Eo SmtEval Smtm Inox.Fresh Inox.Extend
+open Inox.TypedTerms
+open Inox.Rules (guardOf guardOf_sound defConds called_of_defConds clauseCalls)
+
+/-- The equation of the function that `c` calls, to all its arguments. -/
+def defEq (r : TermSteps) (c : SmtTerm) : Option Equation :=
+  (funEqs r).find? fun e =>
+    decide (smtHead c = .UConst (nm (sigOf e).name) ((sigOf e).toDef (dataOf r)).ty) &&
+      decide ((smtArgs c).length = (sigOf e).params.length)
+
+/-- The body of the function that `c` calls, at the arguments of `c`. -/
+def defBody (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
+  (defEq r c).bind fun e => match __eo_to_smt e.term with
+    | .eq _ rhs => some (substSmt (bindParams e.params (smtArgs c)) rhs)
+    | _ => none
+
+/-- The calls among the terms `C` of functions of equations, each with a guard where the calls of the
+function's body have values, given that those of `J` have some where their guards hold, and where the
+assumptions of the body and the checks of the refinements of its result hold (`defConds`). -/
+def defCalls (r : TermSteps) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
+    List (SmtTerm × SmtTerm) :=
+  if realFreeB (dataOf r) then C.filterMap fun c => match defEq r c with
+    | some e =>
+      if decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) &&
+          argsTyped (dataOf r) (smtArgs c) ((sigOf e).params.map Prod.snd) then
+        let G := defConds (dataOf r) (sigsR r) J e (smtArgs c)
+        if G.contains (.Boolean true) then none else some (guardOf G, c)
+      else none
+    | none => none
+  else []
+
+/-- The applications in the term `t`, those of its assumptions (the conditions that `backG` reads so)
+included. -/
+def srcTerms : SmtTerm → List SmtTerm
+  | .Apply f a => .Apply f a :: (srcTerms f ++ srcTerms a)
+  | .and x y | .or x y | .eq x y | .imp x y | .xor x y | .plus x y | .neg x y | .mult x y | .lt x y
+  | .leq x y | .gt x y | .geq x y => srcTerms x ++ srcTerms y
+  | .not x | .uneg x => srcTerms x
+  | .ite c a b => srcTerms c ++ srcTerms a ++ srcTerms b
+  | _ => []
+
+/-- The applications in the body of the function that `c` calls, with its assumptions, at the arguments
+of `c`. -/
+def srcCalls (r : TermSteps) (c : SmtTerm) : List SmtTerm :=
+  match defEq r c with
+  | none => []
+  | some e => match __eo_to_smt (e.source.getD e.term) with
+    | .eq _ rhs => (srcTerms rhs).map (substSmt (bindParams e.params (smtArgs c)))
+    | _ => []
+
+/-- The call `c` is one of a typing symbol of the link at a term of the type of its parameter. -/
+def symCallOk (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
+  realFreeB (dataOf r) && (sigsR r).any fun s => !s.prop &&
+    (L.tys.find? (·.1 == s.name)).isSome && decide (s.params.length = 1) &&
+      decide (c = spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (smtArgs c)) &&
+        argsTyped (dataOf r) (smtArgs c) (s.params.map Prod.snd)
+
+/-- The constants of the query that are the codes of the uninterpreted functions, as calls of functions
+of no parameters. -/
+def codeCalls (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  L.υ.filterMap fun (f, c) =>
+    match R.unintTys.find? (·.1 == f), L.ψ.lookup f,
+      (sigsR r).find? fun s => decide (s.name = c) && s.params.isEmpty && !s.prop with
+    | some _, some _, some s => some (.UConst (nm s.name) (s.toDef (dataOf r)).ty)
+    | _, _, _ => none
+
+/-- The calls of functions of the query that the intended model answers at any arguments: those of the
+typing symbols among `C`, and the codes of the uninterpreted functions. -/
+def modelCalls (R : InputRead) (r : TermSteps) (L : Link) (C : List SmtTerm) :
+    List (SmtTerm × SmtTerm) :=
+  (codeCalls R r L ++ C.filter (symCallOk r L)).map (.Boolean true, ·)
+
+/-- The terms `C`, and the calls that `keep` accepts of the bodies of the functions that they call,
+`n` times over. -/
+def bodyCands (r : TermSteps) (keep : SmtTerm → Bool) : Nat → List SmtTerm → List SmtTerm
+  | 0, C => C
+  | n + 1, C => bodyCands r keep n
+    (C ++ C.flatMap fun c => (srcCalls r c).filter keep).eraseDups
+
+/-- The terms of `ks` of the sorts of the parameters `ps`, or some constants of `cs` where `ks` has
+none, as for a parameter that the quantifier doesn't use. -/
+def instTuples (ks cs : List SmtTerm) (D : List Data) : List (Id × Ty) → List (List SmtTerm)
+  | [] => [[]]
+  | p :: ps =>
+    let of (l : List SmtTerm) := l.filter fun u => paramsB (ptys D [p]) [u]
+    let us := of ks
+    let us := if us.isEmpty then (of cs).take 4 else us
+    (us.flatMap fun u => (instTuples ks cs D ps).map (u :: ·)).take 256
+
+/-- The calls that `keep` accepts of the instances of the quantifiers that the query assumes
+(`condAlls`), at the arguments of the calls `C`. -/
+def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  let ks := (C.flatMap smtArgs).eraseDups
+  ((queryEv r).flatMap condAlls).flatMap fun a =>
+    let ts := (srcTerms (tr D S (a.ps ++ Γ) a.body)).eraseDups
+    (instTuples ks [] D a.ps).flatMap fun us =>
+      (ts.map (substSmt (bindParams (ptys D a.ps) us))).filter keep
+
+/-- The calls whose values `totalK` looks for: those of the clauses of the steps and of the facts,
+those of the instances of the quantifiers at their arguments,
+and of the bodies of the functions that they call. -/
+def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+  let keep := fun c => appCall R r L c || (defEq r c).isSome || symCallOk r L c
+  let C := ((clauseCalls r keep).map Prod.snd).eraseDups
+  bodyCands r keep 2 (C ++ instCalls r keep C).eraseDups
+
+/-- The calls among `C` that have values under total functions, given that those of `J` and `K` have
+some, after `K`: the applications of function values, and the calls of the functions whose bodies have
+values with them, `n` times over. -/
+def totalIter (R : InputRead) (r : TermSteps) (L : Link) (Ca Cd : List SmtTerm)
+    (J : List (SmtTerm × SmtTerm)) :
+    Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | 0, K => K
+  | n + 1, K =>
+    let K1 := K ++ (totalApps R r L Ca (J ++ K)).filter fun q => !(J ++ K).contains q
+    let B := (defCalls r (J ++ K1) Cd).filter fun q => !(J ++ K1).contains q
+    if B.isEmpty then K1 else totalIter R r L Ca Cd J n (K1 ++ B)
+
+/-- The calls that have values under total functions, each with a guard, other than those of `J`. -/
+def totalK (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
+    List (SmtTerm × SmtTerm) :=
+  if R.total then
+    let C := totalCands R r L
+    totalIter R r L (C.filter (appCall R r L)) (C.filter fun c => (defEq r c).isSome) J 3
+      (modelCalls R r L C)
+  else []
+
+/-- The equations of the calls of functions of `K`, under their guards, where the calls of `J` have
+values under theirs. -/
+def defClauses (r : TermSteps) (J K : List (SmtTerm × SmtTerm)) : List SmtTerm :=
+  K.filterMap fun (g, c) => (defBody r c).bind fun b =>
+    if guardedEq0 (Inox.Rules.pathsI r).eqs J g c b then some (.imp g (.eq c b)) else none
+
+/-- The clauses `C` that conclude an equation, `g ⇒ x = y`, for the other side of an equation of `B` of
+`y`, `z = y` or `y = z`: the name that the steps give to the body of a call. -/
+def viaClauses (B C : List SmtTerm) : List SmtTerm :=
+  C.flatMap fun
+    | .imp g (.eq x y) =>
+      if __smtx_typeof x ≠ .RegLan ∧ __smtx_typeof x ≠ .None then B.filterMap fun
+        | .eq z w =>
+          if __smtx_typeof z ≠ .RegLan ∧ __smtx_typeof z ≠ .None then
+            if w = y then some (.imp g (.eq x z)) else if z = y then some (.imp g (.eq x w)) else none
+          else none
+        | _ => none
+      else []
+    | _ => []
+
+/-- The clauses of `viaClauses` hold where those that it reads do. -/
+theorem viaClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {B C : List SmtTerm}
+    (hB : ∀ c ∈ B, __smtx_model_eval M c = .Boolean true)
+    (hC : ∀ c ∈ C, __smtx_model_eval M c = .Boolean true) :
+    ∀ c ∈ viaClauses B C, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  obtain ⟨k, hk, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next g x y =>
+  split at hc
+  swap
+  · cases hc
+  next hx =>
+  obtain ⟨e, he, hc⟩ := List.mem_filterMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next z w =>
+  split at hc
+  swap
+  · cases hc
+  next hz =>
+  have hzw := eval_eq_of_def hty hw hz.1 hz.2 (hB _ he)
+  have himp := hC _ hk
+  have key : ∀ u, __smtx_model_eval M u = __smtx_model_eval M y →
+      __smtx_model_eval M (.imp g (.eq x u)) = .Boolean true := by
+    intro u hu
+    simp only [__smtx_model_eval, hu] at himp ⊢
+    exact himp
+  split at hc
+  · next h => cases hc; exact key z (h ▸ hzw)
+  · split at hc
+    · next h => cases hc; exact key w (h ▸ hzw.symm)
+    · cases hc
+
+theorem totalIter_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (Ca Cd : List SmtTerm) (J : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (K : _),
+    totalIter { R with interps := is } r L Ca Cd J n K = totalIter R r L Ca Cd J n K
+  | 0, _ => rfl
+  | n + 1, K => by simp only [totalIter, totalApps_interps, totalIter_interps R is r L Ca Cd J n]
+
+theorem totalK_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (J : List (SmtTerm × SmtTerm)) :
+    totalK { R with interps := is } r L J = totalK R r L J := by
+  simp only [totalK, totalIter_interps, totalCands, appCall_interps]
+  rfl
+
+section Sound
+variable [FunTyping]
+variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : Program}
+
+/-- The calls of `defCalls` have values where their guards hold. -/
+theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
+    (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {J : List (SmtTerm × SmtTerm)}
+    (hJ : Inv G O P (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
+    Inv G O P (dataOf r) (sigsR r) M (defCalls r J C) := by
+  rintro ⟨g, c⟩ hq hg
+  unfold defCalls at hq
+  split at hq
+  swap
+  · cases hq
+  next hrf =>
+  obtain ⟨c', -, hq⟩ := List.mem_filterMap.mp hq
+  split at hq
+  swap
+  · cases hq
+  next e he =>
+  split at hq
+  swap
+  · cases hq
+  next hc =>
+  simp only at hq
+  split at hq
+  · cases hq
+  cases hq
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+  obtain ⟨⟨hsp, hpar⟩, hat⟩ := hc
+  have hh := List.find?_some he
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
+  have heb := hE e (List.mem_of_find?_eq_some he)
+  obtain ⟨vs, hus, hvs⟩ := argsTyped_ok hty hS.data hrf hw hat (hS.params _ heb.1)
+  rcases called_of_defConds hO hty hF hS hP hw hC hJ heb hpar hvs hus with ⟨x, hx, h⟩ | h
+  · exact absurd h (guardOf_sound hg x hx)
+  · rwa [← hh.1, hsp] at h
+
+/-- The calls of `modelCalls` have values. -/
+theorem inv_modelCalls (hty : LogosTyping) (hsrc : sourceCheck r = true) {M : SmtModel}
+    (hw : model_wf M)
+    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    (hL : LinkTruth O R r L G) (C : List SmtTerm) :
+    Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (modelCalls R r L C) := by
+  have hFo := foData_of_source hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2
+  rintro ⟨g, c⟩ hq -
+  obtain ⟨c', hc, he⟩ := List.mem_map.mp hq
+  cases he
+  rcases List.mem_append.mp hc with hc | hc
+  · obtain ⟨⟨f, c0⟩, hm, h⟩ := List.mem_filterMap.mp hc
+    simp only at h
+    split at h
+    swap
+    · cases h
+    next ft g s hfd hg hs =>
+    obtain ⟨f', tps, T⟩ := ft
+    cases h
+    have hsm := List.mem_of_find?_eq_some hs
+    have hsc := List.find?_some hs
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, Bool.not_eq_true'] at hsc
+    obtain ⟨⟨rfl, hsp⟩, hpr⟩ := hsc
+    obtain ⟨gc, j, hgc, hj, -⟩ := hL.codes f _ g hm hg f' tps T hfd
+    exact ⟨s, hsm, [], [], rfl, rfl, by rw [hsp]; exact .nil, 1, .IntV j,
+      .inl ⟨hpr, by rw [fcall_graph hgc (by decide)]; exact hj⟩⟩
+  · obtain ⟨-, h⟩ := List.mem_filter.mp hc
+    simp only [symCallOk, Bool.and_eq_true, List.any_eq_true, Bool.not_eq_true',
+      decide_eq_true_eq] at h
+    obtain ⟨hrf, s, hsm, ⟨⟨⟨hpr, ht⟩, hl⟩, hsp⟩, hat⟩ := h
+    obtain ⟨⟨g0, k, T⟩, ht⟩ := Option.isSome_iff_exists.mp ht
+    obtain ⟨vs, hus, hvs⟩ := argsTyped_ok hty hS.data hrf hw hat (hS.params s hsm)
+    obtain ⟨w, rfl⟩ : ∃ w, vs = [w] := by
+      have := hvs.length_eq
+      rw [List.length_map, hl] at this
+      exact List.length_eq_one_iff.mp this
+    exact ⟨s, hsm, _, _, hsp, hus, hvs, 1, _,
+      .inl ⟨hpr, by rw [fcall_graph (hG s.name g0 k T ht) (by decide)]; rfl⟩⟩
+
+/-- The equations of `defClauses` hold. -/
+theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
+    (hC : Ctx G O P (dataOf r) (sigsR r) Γ env (Inox.Rules.pathsI r) M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P (dataOf r) (sigsR r) M J)
+    (K : List (SmtTerm × SmtTerm)) :
+    ∀ c ∈ defClauses r J K, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨⟨g, c'⟩, -, h⟩ := List.mem_filterMap.mp hc
+  obtain ⟨b, -, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · next hg => cases h; exact guardedEq0_sound hO hty hS hP hC hJ hg
+  · cases h
+
+/-- The calls of `totalK` have values where their guards hold. -/
+theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    (hE : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
+    {env : Env} {M : SmtModel}
+    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    (hL : LinkTruth O R r L G)
+    (hV : QueryTyped (dataOf r) O R.program (L.sig R).ctors
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
+      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
+    (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
+    (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
+    {J : List (SmtTerm × SmtTerm)}
+    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) :
+    Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalK R r L J) := by
+  have hFo := foData_of_source hsrc
+  have hsrc' := hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc'
+  have hS := sigOk_of_check (dataOk_of_check hsrc'.1.1.1.1) hFo hsrc'.1.1.1.2
+  have hf : ∀ {K : List (SmtTerm × SmtTerm)} (p : _ → Bool),
+      Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M K →
+        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (K.filter p) :=
+    fun p h q hq => h q (List.mem_filter.mp hq).1
+  have hiter : ∀ (Ca Cd : List SmtTerm) (n : Nat) (K : List (SmtTerm × SmtTerm)),
+      Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ K) →
+        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L Ca Cd J n K) := by
+    intro Ca Cd n
+    induction n with
+    | zero => exact fun _ h => h
+    | succ n ih =>
+      intro K hK
+      simp only [totalIter]
+      have hA := inv_append hK
+        (hf (fun q => !(J ++ K).contains q) (inv_totalApps hO hRsp hTW hty hsrc hP hG hL hV hM hsat hK Ca))
+      rw [List.append_assoc] at hA
+      split
+      · exact hA
+      refine ih _ ?_
+      rw [← List.append_assoc]
+      exact inv_append hA (hf _ (inv_defCalls hO hty hFo hS hP hE hsat.1 hM.1 hA Cd))
+  unfold totalK
+  split
+  · exact hiter _ _ _ _ (inv_append hJ (inv_modelCalls hty hsrc hsat.1 hG hL _))
+  · rwa [List.append_nil]
+
+end Sound
+
+end Inox.Joined

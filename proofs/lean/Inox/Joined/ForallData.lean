@@ -108,6 +108,64 @@ theorem upOk_sub {up : Value → Value} {M M' : List (Id × List Ty × Id)}
   ⟨h.prim, fun v' s Ts s' E E' hm => h.data v' s Ts s' E E' (hs _ hm), h.wrap, h.tuple, h.total,
     h.guarded, h.code⟩
 
+/-- The typing of a value `w` of the query at the type that `leafTy` has for the type `T` of the
+input has an answer, and `w` is lowered from a value of `T` where it is of that type. -/
+theorem leafTy_up (hO : O.Sound) {T T' : Ty} {k : LK} (hk : leafTy T = some (T', k)) {E E' : Env}
+    (w : Value) :
+    O.WF (.has_type P E' w T') ∧
+      (O.has_type P E' w T' = true → ∃ u, O.has_type Ps E u T = true ∧
+        Has S.kinds Cd k u ∧ VK S.ctors C k u w CT) := by
+  unfold leafTy at hk
+  split at hk
+  · cases hk
+    refine ⟨kept_wf rfl, fun h => ?_⟩
+    rw [has_type_kept hO rfl] at h
+    cases w <;> simp [primOf, keptTy, prim_has_type] at h
+    obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+    rw [show pow2 16 = 65536 by simp [pow2_eq_pow]] at h
+    refine ⟨.CharV _, ?_, .char h, _, rfl, rfl⟩
+    rw [hO.has_type _ _ _ _ (by wf_leaf)]
+    simpa [prim_has_type] using h
+  · cases hk
+    have hd : ∃ β, O.Det (.has_type P E' w (.TupleType [])) β ∧ (β = true → w = .TupleV []) := by
+      by_cases hw : w = .TupleV []
+      · subst hw
+        exact ⟨true, Oracle.Det.step fun qa hqa => by
+          simp only [Oracle.rhsWith, hqa _ _ Oracle.Det.have_types_nil], fun _ => rfl⟩
+      · refine ⟨false, ?_, by simp⟩
+        cases w with
+        | TupleV vs =>
+          cases vs with
+          | nil => exact absurd rfl hw
+          | cons v vs =>
+            exact Oracle.Det.step fun qa hqa => by
+              simp only [Oracle.rhsWith,
+                hqa _ false (Oracle.Det.leaf (q := .have_types P E' (v :: vs) []) fun _ _ => rfl)]
+        | _ => exact Oracle.Det.leaf fun _ _ => rfl
+    obtain ⟨β, hd, hβ⟩ := hd
+    refine ⟨⟨β, hd⟩, fun h => ?_⟩
+    obtain rfl := hβ ((hO.has_type_of_det hd).symm.trans h)
+    exact ⟨.UnitV, hO.has_type _ _ _ _ (by wf_leaf), .unit, rfl, rfl⟩
+  · split at hk
+    · next hw =>
+      cases hk
+      refine ⟨kept_wf (by simpa [keptTy] using hw), fun h => ?_⟩
+      rw [has_type_kept hO (by simpa [keptTy] using hw)] at h
+      cases w <;> simp [primOf, keptTy, prim_has_type] at h
+      obtain ⟨-, ⟨rfl, rfl⟩, h0, h1⟩ := h
+      refine ⟨.BVV true _ _, ?_, .sbv ⟨hw, h0, by rwa [pow2_eq_pow] at h1⟩, _, rfl, rfl⟩
+      rw [hO.has_type _ _ _ _ (by wf_leaf)]
+      simp [prim_has_type, h0, h1]
+    · cases hk
+  · split at hk
+    · next hkt =>
+      cases hk
+      refine ⟨kept_wf hkt, fun h => ?_⟩
+      rw [has_type_kept hO hkt] at h
+      obtain ⟨hk', hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) ⟨hkt, rfl⟩ h
+      exact ⟨w, by rw [has_type_kept hO hkt]; exact h, hk', vk_prim (primK_plain _) hp⟩
+    · cases hk
+
 /-- A value `w` of the type `T'` of a parameter of the query of `DataPs` is lowered from a value of
 the type `T` of the parameter of the input, and its typing has an answer. -/
 theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
@@ -115,8 +173,7 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     {T T' : Ty} {k : LK}
-    (hk : (T = .IntegerType ∧ T' = .IntegerType ∧ k = .int) ∨
-      (T = .BooleanType ∧ T' = .BooleanType ∧ k = .prim) ∨
+    (hk : leafTy T = some (T', k) ∨
       (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
       (∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧
         S.wraps a = some (c, s')) ∨
@@ -125,26 +182,9 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     O.WF (.has_type P E' w T') ∧
       (O.has_type P E' w T' = true → ∃ u, O.has_type Ps E u T = true ∧
         Has S.kinds Cd k u ∧ VK S.ctors C k u w CT) := by
-  rcases hk with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ |
+  rcases hk with hlf | ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ |
     ⟨a, c, s', rfl, rfl, rfl, hwr⟩ | ⟨g, rfl, rfl, hg⟩
-  · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
-      (.inl rfl) w
-    refine ⟨hwt, fun h => ?_⟩
-    rw [het] at h
-    obtain ⟨hk', hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) (.inl ⟨rfl, rfl⟩) h
-    refine ⟨up w, ?_⟩
-    rw [hU.prim w hp]
-    obtain ⟨-, het'⟩ := has_type_param hO (Q := Ps) (tyOk_nil O E) (.inl rfl) (.inl rfl) w
-    exact ⟨by rw [het']; exact h, hk', vk_prim rfl hp⟩
-  · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
-      (.inr rfl) w
-    refine ⟨hwt, fun h => ?_⟩
-    rw [het] at h
-    obtain ⟨hk', hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) (.inr ⟨rfl, rfl⟩) h
-    refine ⟨up w, ?_⟩
-    rw [hU.prim w hp]
-    obtain ⟨-, het'⟩ := has_type_param hO (Q := Ps) (tyOk_nil O E) (.inl rfl) (.inr rfl) w
-    exact ⟨by rw [het']; exact h, hk', vk_prim rfl hp⟩
+  · exact leafTy_up hO hlf w
   · refine ⟨hWF s Ts s' hm E' w, fun h => ?_⟩
     obtain ⟨h1, h2, h3, h4⟩ := hU.data w s Ts s' E E' hm hE h
     exact ⟨up w, h1, by simpa [fieldKindOfTy] using h3,
@@ -154,11 +194,9 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     have hl : lookup_type (env_types E) a = none := by rw [hE]; rfl
     exact ⟨.GenericV a i, (has_type_tparam_free hO hTW hl).mpr ⟨i, rfl⟩, .wrap i,
       ⟨i, [], rfl, rfl⟩⟩
-  · obtain ⟨hwt, het⟩ := has_type_param hO (Q := P) (tyOk_nil O E') (.inl rfl)
-      (.inl rfl) w
-    refine ⟨hwt, fun h => ?_⟩
-    rw [het] at h
-    cases w <;> simp [primOf] at h
+  · refine ⟨kept_wf rfl, fun h => ?_⟩
+    rw [has_type_kept hO rfl] at h
+    cases w <;> simp [primOf, keptTy, prim_has_type] at h
     exact hU.code T g hg E _ hE
 
 /-- The values of the parameters of a quantifier of the query over integers, Booleans, the sorts

@@ -603,6 +603,14 @@ the typings of the query show to be the lowerings of values of a type of the
 input lowered to that type, where the clause has the conditions that they may
 not be as literals (`linkAlts`, `linkAlts_hold`): the fields of a datatype of
 Logos are refined as those of the input are (`linkTyped_link`).
+A quantifier skips the instances whose evaluation gets stuck, which that of a
+body without calls never does (`safeB`). For the others, the clause has the
+conditions under which the body may have no value (`valC`), given the calls that
+have some (`instC`, `eval_allsInstC` in
+[`Inox/Joined/InstVal.lean`](../Inox/Joined/InstVal.lean)). The check also takes
+the equations that the steps give of the terms of the fact, for the applications
+in these clauses (`congClauses`), so that an instance at a name of a term is also
+one at the term.
 The theorem also takes refinements `Rr` of the results of the free
 functions (`ResultRef`: a predicate of the parameters and of the result,
 where a parameter is the value of a function of no parameters), which it

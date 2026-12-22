@@ -86,19 +86,21 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
   rw [vr_bool rv] at hm
   exact ⟨max Nw B', fun f hf => hm f hf⟩
 
-/-- The variable of the query that witnesses a parameter of the integers or the Booleans doesn't
-depend on the functions of function types. -/
-theorem witVar_prim {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType) (cg cg' : List (Ty × Id))
+/-- The variable of the query that witnesses a parameter of a type of `keptTy` doesn't depend on
+the functions of function types. -/
+theorem witVar_prim {T : Ty} (hT : keptTy T = true) (cg cg' : List (Ty × Id))
     (ω : List (Id × Id)) (x : Id) : witVar cg ω x T = witVar cg' ω x T := by
-  rcases hT with rfl | rfl <;> simp only [witVar, baseTy, witKindT, ewitKind, witKind] <;>
-    rcases List.lookup x ω with _ | y <;> rfl
+  have hk : witKindT (baseTy T) = some (primK T) := by
+    cases T <;> simp [keptTy] at hT <;> simp [baseTy, witKindT, ewitKind, witKind, keptTy, hT]
+  simp only [witVar, hk]
+  rcases List.lookup x ω with _ | y <;> rfl
 
 theorem wctx_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} {Γ : Id → Option (Expr × LK)} :
     ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → wctx Γ cg ω ps = wctx Γ cg' ω ps
   | [], [], _ => rfl
   | .Param x T :: ps, _ :: _, ⟨_, hT, h⟩ => by
     simp only [wctx]
-    rw [wctx_prim h, witVar_prim (by rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp) cg cg']
+    rw [wctx_prim h, witVar_prim hT.1 cg cg']
 
 theorem named_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} :
     ∀ {ps : List Param} {ks : List LK}, PrimPs [] ps ps ks → ∀ vs,
@@ -109,7 +111,7 @@ theorem named_prim {cg cg' : List (Ty × Id)} {ω : List (Id × Id)} :
     | nil => rfl
     | cons v vs =>
       simp only [named]
-      rw [named_prim h vs, witVar_prim (by rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp) cg cg']
+      rw [named_prim h vs, witVar_prim hT.1 cg cg']
 
 theorem fnKeys_prim {CT : DCodes} {cg : List (Ty × Id)} {ω : List (Id × Id)} {ps : List Param}
     {ks : List LK} (h : PrimPs [] ps ps ks) : FnKeys CT cg ω ps := by
@@ -118,7 +120,7 @@ theorem fnKeys_prim {CT : DCodes} {cg : List (Ty × Id)} {ω : List (Id × Id)} 
   swap
   · cases hk
   refine absurd hw ?_
-  suffices hU : U = .IntegerType ∨ U = .BooleanType by
+  suffices hU : keptTy U = true by
     rw [witVar_prim hU cg []]; exact witVar_nil_code
   clear hw
   induction ps generalizing ks with
@@ -130,7 +132,7 @@ theorem fnKeys_prim {CT : DCodes} {cg : List (Ty × Id)} {ω : List (Id × Id)} 
     | cons k ks =>
       obtain ⟨_, hT, h⟩ := h
       rcases List.mem_cons.mp hx with hx | hx
-      · cases hx; rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp
+      · cases hx; exact hT.1
       · exact ih h hx
 
 theorem ftinstance_inst {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
@@ -321,7 +323,9 @@ theorem wctxK_prim {dk : Id → List Ty → Bool} {cg : List (Ty × Id)} {ω : L
   | [], [], _ => rfl
   | .Param x T :: ps, _ :: _, ⟨_, hT, h⟩ => by
     simp only [wctxK, wctx]
-    rw [wctxK_prim h, witVarK_noADT (by rcases hT with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [baseTy])]
+    rw [wctxK_prim h, witVarK_noADT (by
+      have hT := hT.1
+      cases T <;> simp [keptTy] at hT <;> simp [baseTy])]
 
 /-- The sorts of `dk`, for the witnesses of the quantifier `e`: no sort where `e` is none, whose
 witnesses may be of types at type arguments of a call. -/

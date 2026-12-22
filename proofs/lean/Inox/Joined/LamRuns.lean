@@ -89,14 +89,14 @@ theorem relTs_self {O : Oracle} {P : Program} : ∀ {xs : List Value} {Ts : List
     simp only [erase_all, RelTs]
     exact ⟨.step (cstep_self h), relTs_self hs⟩
 
-/-- **What `appFun` answers a code is the value of the function value.** Where the integer `j` stands
-for the function value `v` of the type `Ts → U`, and `appFun` answers `j` and the arguments `ws`, then
-`v` has a value at arguments related to values of the normal forms of `ws`, of the class of its result
-type. -/
+/-- **What `appFun` answers a code is the value of the function value.** Where `v` is a function
+value of the type `Ts → U` that `j` stands for, and `appFun` answers
+`j` and the arguments `ws`, then `v` has a value at arguments related to values of the normal forms
+of `ws`, of the class of its result type. -/
 theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
-    {K : Id → Option Id} (hC : ClassCodes O R.program cd) {CT : DCodes}
+    {K : Id → Option Id} (hC : ClassCodes O R.program cd)
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {ds : Id → Bool} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
-    {H : Ty → Bool} {W : List Value → List Value → Prop} {j : Int} {v : Value}
+    {H : Ty → Bool} {CT : DCodes} {W : List Value → List Value → Prop} {j : Int} {v : Value}
     (hv : TypedCodeOf O R.program cd (.FunctionType Ts U) v j) {ws : List Value} {a : Value}
     (h : appFun cd O R K (codesT O R.program cd) CT τ τs μ ds fg cg H W Ts U (.IntV j :: ws) = .Ok a) :
     ∃ xs n r, W xs ws ∧
@@ -172,11 +172,10 @@ function values of the type: with `g` an integer that codes nothing, which stand
 function value, the lambda `x => g` evaluates to `g`, while the graph answers the code of the default
 one. -/
 theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {S : LSig}
-    {c : Ty → Value → Int} (hcd : cd = fun T => c (erase T)) {Cd : Id → Value → Prop} {CT : DCodes} {dT : Id → Ty}
+    {Cd : Id → Value → Prop} {CT : DCodes} (hpl : CT.plain = false)
     (hsim : LinkSim G O P R.program S (codesT O R.program cd) Cd CT) {D : List Data} (hD : DataOk D)
     (hPD : ProgData D P) {T U : Ty} {k : LK} (hk : detK S.eqSorts k = true)
-    (hct : ∀ h, k = .code h → CT.plain = false ∧
-      ∀ j v, CT.ct h j v = true → ∃ T, erase T = erase (dT h) ∧ cd T v = j)
+    (hct : ∀ h, k = .code h → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j')
     (hU : (∃ h, k = .code h) ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
       (erase U) = true ∧ EqTy D T)) {r a b : Value} (hr : TR O R.program (erase U) r r)
     (hclo : ∀ h, k = .code h → ∃ ps e env, r = .ClosureV ps e env)
@@ -187,14 +186,10 @@ theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Prog
   · obtain ⟨ps, e, env, rfl⟩ := hclo h rfl
     obtain ⟨j1, B1, rfl, hj1, hb1⟩ := vk_code_clo ha
     obtain ⟨j2, B2, rfl, hj2, hb2⟩ := vk_code_clo hb
-    obtain ⟨hp, hct⟩ := hct h rfl
-    obtain ⟨T1, hT1, h1⟩ := hct _ _ ((codesAt_inv hj1 hb1).2.resolve_left (by simp [hp]))
-    obtain ⟨T2, hT2, h2⟩ := hct _ _ ((codesAt_inv hj2 hb2).2.resolve_left (by simp [hp]))
-    have : j1 = j2 := by
-      rw [← h1, ← h2, hcd]
-      show c (erase T1) _ = c (erase T2) _
-      rw [hT1, hT2]
-    rw [this]
+    have go : ∀ {j B}, codesAt CT h (codesT O R.program cd) j = some B → B (.ClosureV ps e env) →
+        CT.ct h j (.ClosureV ps e env) = true := fun hj hb =>
+      (codesAt_inv hj hb).2.resolve_left (by simp [hpl])
+    rw [hct h rfl _ _ _ (go hj1 hb1) (go hj2 hb2)]
   · have hv := tr_valTy_r hr
     have hnc := fo_no_closure hfo hv
     by_cases hq : eqLK S.eqSorts k = true
@@ -697,7 +692,7 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
   low : ∃ k0, Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
     (Inox.Bridge.bodyOf q.eq) k0 ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
   det : detK (L.sig R).eqSorts k = true
-  noQf : ∀ h', k = .code h' → L.qfTy (erase (L.dTy R h')) = false
+  noq : ∀ h', k = .code h' → L.qfTy (erase (L.dTy R h')) = false
   res : (∃ h', k = .code h') ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
     (erase U) = true ∧ EqTy D (sigOf q.eq).ret)
 
@@ -759,14 +754,14 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   have hTe := Option.some.inj (hT.symm.trans hl.ty)
   subst hTe
   have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) w i :=
-    ⟨by simpa only [Link.dTy, hl.ty, Option.getD_some] using codeOf_codesAt hj hB, hw.2⟩
+    ⟨by simpa [Link.dTy, hl.ty] using codeOf_codesAt hj hB, hw.2⟩
   obtain ⟨u, hu⟩ := wrapF_ok (hgf ▸ hans)
   obtain ⟨as, m, r, ⟨hH, ws2, hse, hvk⟩, hr, hrr⟩ :=
     fapply_of_appFun hO hD hTW hC hjT hu
   have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
     have := (sig_apps_inv hl.kinds).2
-    simp only [hl.ty, Option.bind_some, funKinds, Option.map_some, Option.some.injEq,
-      Prod.mk.injEq] at this
+    simp only [hl.ty, Option.bind_some, funKinds, Option.map_some] at this
+    simp only [Option.some.injEq, Prod.mk.injEq] at this
     exact this.1.symm
   -- at arguments that are the same values of Logos, which the values of the input are lowered to
   obtain ⟨ws', hvk', hse', hwsT, hwsV⟩ := args_lowered hS.data hl.plain
@@ -807,8 +802,13 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   cases hans'
   have hbT := (ev hO hty hS hP.data (call_ty' hO hty hS hP N) hbody _ r1
     (envTy_bounds hEt hwsT hbs2) (hN N le_rfl)).1
-  exact vk_det (dT := L.dTy R) hO hc1 hsim hS.data hP.data hl.det
-    (fun h' hk' => ⟨rfl, fun _ _ hct => linkCT_ct_cd hct (hl.noQf h' hk')⟩) hl.res hrr
+  exact vk_det hO rfl hsim hS.data hP.data hl.det
+    (fun h' hk' v j j' h1 h2 => by
+      obtain ⟨T1, hT1, rfl⟩ := linkCT_ct_cd h1 (hl.noq h' hk')
+      obtain ⟨T2, hT2, rfl⟩ := linkCT_ct_cd h2 (hl.noq h' hk')
+      rw [hc1]
+      show c1 (erase T1) v = c1 (erase T2) v
+      rw [hT1, hT2]) hl.res hrr
     (fun h' hk' => by subst hk'; cases hHr with | code hc => exact clo_of_code hc)
     hHr hr1 hr2 hbT haT
 

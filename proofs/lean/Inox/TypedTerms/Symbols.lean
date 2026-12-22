@@ -402,8 +402,7 @@ variable {c : BuildSig} {O : Oracle} {CT : DCodes} {M : SmtModel}
 /-- The typings of `symRefs` hold, where the graph interprets the typing symbols by `typingGS`, that
 of each type `T` at the codes `CF T`. -/
 theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
-    (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs)
-    {CF : Ty → Codes}
+    (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :

@@ -35,16 +35,6 @@ theorem vks_length {K : Id → Option Id} {C : Codes} {CT : DCodes} :
   | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by
     simp [VKs] at h
 
-/-- A function value is lowered to a code of its class that `CT` accepts. -/
-theorem vk_code_of {K : Id → Option Id} {C : Codes} {CT : DCodes} {h : Id} {ps : List Param}
-    {b : Expr} {env : Env} {j : Int} {B : Value → Prop} (hj : codesAt CT h C j = some B)
-    (hB : B (.ClosureV ps b env)) : VK K C (.code h) (.ClosureV ps b env) (.IntV j) CT := by
-  obtain ⟨⟨B', hj, hB⟩, hp⟩ := codesAt_inv hj hB
-  refine vk_code.mpr ⟨.code hj hB, hp.imp id fun hp => .code fun _ _ _ _ hv he => ?_⟩
-  cases he
-  cases hv
-  exact hp
-
 variable {cd : Ty → Value → Int}
 
 /-- **An application of the code of a lambda has a value exactly where its lowered body does**, at

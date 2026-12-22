@@ -12,6 +12,7 @@ types included. Each free variable is one of them.
 namespace Inox.Rules
 
 open Inox.Semantics
+
 open Inox.Bridge
 
 -- All variable identifiers occurring anywhere in an expression, type, or parameter list.
@@ -311,74 +312,6 @@ theorem occurs_free_params_mem_paramsIds (z : Id) : ∀ (ps : List Param),
     rcases h with h | ⟨_, h⟩
     · simp [paramsIds, occurs_free_type_mem_typeIds z t h]
     · simp [paramsIds, occurs_free_params_mem_paramsIds z ps h]
-end
-
-mutual
-theorem occursFree_mem_exprIds (z : Id) : ∀ (e : Expr),
-    occursFree z e = true → z ∈ exprIds e
-  | .Variable x, h => by
-    simp only [occursFree, decide_eq_true_eq] at h
-    subst h
-    simp [exprIds]
-  | .Assume p b, h | .PropAssume p b, h => by
-    simp only [occursFree, Bool.or_eq_true] at h
-    rcases h with h | h <;> simp [exprIds, occursFree_mem_exprIds z _ h]
-  | .Application f as, h => by
-    simp only [occursFree, Bool.or_eq_true] at h
-    rcases h with h | h
-    · simp [exprIds, occursFree_mem_exprIds z f h]
-    · simp [exprIds, occursFreeL_mem_exprsIds z as h]
-  | .UninterpretedCall _ _ as, h | .FunctionInvocation _ _ as, h | .ADT _ _ as, h => by
-    simp only [occursFree] at h
-    simp [exprIds, occursFreeL_mem_exprsIds z as h]
-  | .And es, h | .Or es, h | .Tuple es, h | .FiniteSet es _, h => by
-    simp only [occursFree] at h
-    simp [exprIds, occursFreeL_mem_exprsIds z es h]
-  | .IfExpr c a b, h | .MapUpdated c a b, h => by
-    simp only [occursFree, Bool.or_eq_true] at h
-    rcases h with (h | h) | h <;> simp [exprIds, occursFree_mem_exprIds z _ h]
-  | .IsConstructor e _, h | .ADTSelector e _, h | .Not e, h | .UMinus e, h
-  | .TupleSelect e _, h => by
-    simp only [occursFree] at h
-    exact occursFree_mem_exprIds z e h
-  | .Equals a b, h | .Implies a b, h | .Plus a b, h | .Minus a b, h | .Times a b, h
-  | .LessThan a b, h | .GreaterThan a b, h | .LessEquals a b, h | .GreaterEquals a b, h
-  | .SetAdd a b, h | .ElementOfSet a b, h | .MapApply a b, h => by
-    simp only [occursFree, Bool.or_eq_true] at h
-    rcases h with h | h <;> simp [exprIds, occursFree_mem_exprIds z _ h]
-  | .Let _ _ _, h | .Lambda _ _, h | .Forall _ _, h | .PropIf _ _ _, h
-  | .FPAdd _ _ _, h | .FPSub _ _ _, h | .FPMul _ _ _, h | .FPDiv _ _ _, h
-  | .FPFMA _ _ _ _, h | .SubString _ _ _, h | .MapMerge _ _ _, h | .FiniteBag _ _, h
-  | .FiniteMap _ _ _ _, h | .PropAnd _, h | .PropOr _, h | .StringLength _, h
-  | .BVNot _, h | .BVNarrowingCast _ _, h | .BVWideningCast _ _, h
-  | .BVUnsignedToSigned _, h | .BVSignedToUnsigned _, h | .BVToInt _, h
-  | .IntToBV _ _ _, h | .FPUMinus _, h | .FPAbs _, h | .FPFromBinary _ _ _, h
-  | .FPToReal _, h | .FPIsZero _, h | .FPIsInfinite _, h | .FPIsNaN _, h
-  | .FPIsNegative _, h | .FPIsPositive _, h | .FPIsNormal _, h | .FPIsSubnormal _, h
-  | .PropNot _, h | .FPRound _ _, h | .Sqrt _ _, h | .FPCast _ _ _ _, h
-  | .FPToBV _ _ _ _, h | .StringConcat _ _, h | .Division _ _, h | .Remainder _ _, h
-  | .Modulo _ _, h | .BVAnd _ _, h | .BVOr _ _, h | .BVXor _ _, h
-  | .BVShiftLeft _ _, h | .BVAShiftRight _ _, h | .BVLShiftRight _ _, h
-  | .FPEquals _ _, h | .FPMax _ _, h | .FPMin _ _, h | .FPLessThan _ _, h
-  | .FPGreaterThan _ _, h | .FPLessEquals _ _, h | .FPGreaterEquals _ _, h
-  | .SubsetOf _ _, h | .SetIntersection _ _, h | .SetUnion _ _, h | .SetDifference _ _, h
-  | .BagAdd _ _, h | .MultiplicityInBag _ _, h | .BagIntersection _ _, h
-  | .BagUnion _ _, h | .BagDifference _ _, h | .PropImplies _ _, h | .PropEquals _ _, h
-  | .ExtEquals _ _, h | .ExtElementOfSet _ _, h | .ExtSubsetOf _ _, h
-  | .Error, h | .CharLiteral _, h | .BVLiteral _ _ _, h | .IntegerLiteral _, h
-  | .FractionLiteral _ _, h | .FPLiteral _ _ _, h | .BooleanLiteral _, h | .StringLiteral _, h
-  | .UnitLiteral, h | .RoundNearestTiesToEven, h | .RoundNearestTiesToAway, h
-  | .RoundTowardPositive, h | .RoundTowardNegative, h | .RoundTowardZero, h => by
-    simp [occursFree] at h
-
-theorem occursFreeL_mem_exprsIds (z : Id) : ∀ (es : List Expr),
-    occursFreeL z es = true → z ∈ exprsIds es
-  | [], h => by simp [occursFreeL] at h
-  | e :: es, h => by
-    simp only [occursFreeL, Bool.or_eq_true] at h
-    rcases h with h | h
-    · simp [exprsIds, occursFree_mem_exprIds z e h]
-    · simp [exprsIds, occursFreeL_mem_exprsIds z es h]
 end
 
 end Inox.Rules

@@ -79,11 +79,6 @@ def GuardOk (ok : Equation → List SmtValue → Prop) (eqs : List Equation) (as
     __smtx_model_eval M g = SmtValue.Boolean true →
     ∀ e ∈ eqs, ∀ us, instB e g s us = true → ok e (us.map (__smtx_model_eval M))
 
-/-- With the predicate that accepts every argument, every guard is fine. -/
-theorem guardOk_true (eqs : List Equation) (assums : List Term) (c : Term) :
-    GuardOk (fun _ _ => True) eqs assums c :=
-  fun _ _ _ _ _ _ _ _ _ _ _ => trivial
-
 /-- An instance of a defining equation, guarded by a Boolean that implies that its arguments are
 accepted, holds in the models of `GoodOn`, given the clauses before it. -/
 theorem holds_unfold_on (hty : LogosTyping) {ok : Equation → List SmtValue → Prop}

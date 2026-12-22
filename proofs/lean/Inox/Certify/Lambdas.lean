@@ -301,9 +301,9 @@ theorem lamLow_of_B {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {
   · cases hb
   next Ts U ks k hT hA =>
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hb
-  obtain ⟨⟨⟨⟨⟨⟨⟨h1, hp⟩, h2⟩, h3⟩, h4⟩, h5⟩, h5'⟩, h6⟩ := hb
+  obtain ⟨⟨⟨⟨⟨⟨⟨h1, hp⟩, h2⟩, h3⟩, h4⟩, h5⟩, hq⟩, h6⟩ := hb
   refine ⟨Ts, U, ks, k, by rw [hpar]; rfl, hT, hA, h1, List.all_eq_true.mpr hp, h2, ?_, ?_, h5,
-    fun h' hk => by subst hk; simpa using h5', ?_⟩
+    fun h' hk => by subst hk; simpa using hq, ?_⟩
   · intro z e k' _ hz
     simp only [lamCapCtx, Option.map_eq_some_iff, Prod.mk.injEq] at hz
     obtain ⟨y, hy, rfl, -⟩ := hz

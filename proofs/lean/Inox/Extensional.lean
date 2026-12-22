@@ -48,10 +48,6 @@ def BaseTy : Ty → Prop
 
 variable {O : Oracle} {P : Program}
 
-theorem resolve_refinement (hO : O.Sound) (tenv : List TypeBinding) (x : Id) (u : Ty) (p : Expr) :
-    O.resolve tenv (.RefinementType x u p) = .RefinementType x (O.resolve tenv u) p := by
-  rw [hO.resolve]
-
 theorem resolve_cons (hO : O.Sound) (tenv : List TypeBinding) (t : Ty) (ts : List Ty) :
     O.resolve_all tenv (t :: ts) = O.resolve tenv t :: O.resolve_all tenv ts := by
   rw [hO.resolve_all]
@@ -189,12 +185,6 @@ theorem Has.unique (hO : O.Sound) {f : Value} {vs : List Value} {a b : Value}
   obtain ⟨n, hn⟩ := ha
   obtain ⟨m, hm⟩ := hb
   exact apply_ok_unique hO hn hm
-
-/-- Some arguments of the types `Ts` are ones where `f` or `g` has no result whatever the
-fuel. -/
-def Diverges (O : Oracle) (P : Program) (env : Env) (Ts : List Ty) (f g : Value) : Prop :=
-  ∃ vs, O.have_types P env vs Ts = true ∧
-    ((∀ n, apply O P true n f vs = .OutOfFuel) ∨ (∀ n, apply O P true n g vs = .OutOfFuel))
 
 /-- At the arguments of the types `Ts`, `f` and `g` have no values, or values that the semantics
 compares equal. -/

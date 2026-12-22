@@ -1944,14 +1944,33 @@ def forallsCtx (Γ : Id → Option (Expr × LK)) : List Id → List Id → List 
   | x :: xs, x' :: xs', k :: ks => forallCtx (forallsCtx Γ xs xs' ks) x x' k
   | _, _, _ => Γ
 
+/-- The primitive types whose values are lowered to themselves: the integers, the Booleans, the
+reals, the strings and the unsigned bit-vectors of a positive width. -/
+def keptTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType => true
+  | .BVType false w => decide (0 < w)
+  | _ => false
+
+/-- The kind of the values of a type of `keptTy`. -/
+def primK : Ty → LK
+  | .BooleanType => .bool
+  | .RealType => .real
+  | .StringType => .str
+  | .BVType s w => .bv s w
+  | _ => .int
+
+theorem primK_primLike (T : Ty) : (primK T).primLike = true := by cases T <;> rfl
+
+theorem primK_plain (T : Ty) : (primK T).plain = true := by cases T <;> rfl
+
 /-- The parameters `ps` of a quantifier of the input and those, `ps'`, of the quantifier of the
-query, of the kinds `ks`: each of `ps'` is of the integers or the Booleans, and the one of `ps`
-of the same type, or of a type parameter that is that type at the instance `Θ`. -/
+query, of the kinds `ks`: each of `ps'` is of a type of `keptTy`, and the one of `ps` of the same
+type, or of a type parameter that is that type at the instance `Θ`. -/
 def PrimPs (Θ : List (Id × Ty)) : List Param → List Param → List LK → Prop
   | [], [], [] => True
   | .Param _ T :: ps, .Param _ T' :: ps', k :: ks =>
     (T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T') ∧
-    ((T' = .IntegerType ∧ k = .int) ∨ (T' = .BooleanType ∧ k = .prim)) ∧ PrimPs Θ ps ps' ks
+    (keptTy T' = true ∧ k = primK T') ∧ PrimPs Θ ps ps' ks
   | _, _, _ => False
 
 /-- A type at the instance `Θ` of the type parameters. -/
@@ -2007,38 +2026,44 @@ def instQ (Θ : List (Id × Ty)) : Expr → Expr
 @[simp] theorem instQ_nil (e : Expr) : instQ [] e = e := by
   cases e <;> simp [instQ]
 
-/-- Whether the type `T` of a parameter of the input is `T'`, of the integers or the Booleans,
-itself or as a type parameter at the instance `Θ`. -/
-def isTyIn (Θ : List (Id × Ty)) : Ty → Ty → Bool
-  | .IntegerType, .IntegerType => true
-  | .BooleanType, .BooleanType => true
-  | .TypeParameter a, T' => match Θ.lookup a, T' with
-    | some .IntegerType, .IntegerType => true
-    | some .BooleanType, .BooleanType => true
-    | _, _ => false
+/-- Whether the types `T` and `T'` of `keptTy` are the same. -/
+def keptEq : Ty → Ty → Bool
+  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType
+  | .StringType, .StringType => true
+  | .BVType s w, .BVType s' w' => s == s' && w == w'
   | _, _ => false
+
+theorem keptEq_eq {T T' : Ty} (h : keptEq T T' = true) : T' = T := by
+  unfold keptEq at h
+  split at h <;> simp_all
+
+/-- Whether the type `T` of a parameter of the input is `T'`, of `keptTy`, itself or as a type
+parameter at the instance `Θ`. -/
+def isTyIn (Θ : List (Id × Ty)) (T T' : Ty) : Bool :=
+  keptEq T T' || match T with
+  | .TypeParameter a => match Θ.lookup a with
+    | some U => keptEq U T'
+    | none => false
+  | _ => false
 
 theorem isTyIn_spec {Θ : List (Id × Ty)} {T T' : Ty} (h : isTyIn Θ T T' = true) :
     T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T' := by
-  unfold isTyIn at h
-  split at h
-  · exact .inl rfl
-  · exact .inl rfl
-  · next T0 a =>
-    split at h
-    · next hl => exact .inr ⟨a, rfl, hl⟩
-    · next hl => exact .inr ⟨a, rfl, hl⟩
+  simp only [isTyIn, Bool.or_eq_true] at h
+  rcases h with h | h
+  · exact .inl (keptEq_eq h)
+  · split at h
+    · next a =>
+      split at h
+      · next hl => exact .inr ⟨a, rfl, by rw [hl, keptEq_eq h]⟩
+      · cases h
     · cases h
-  · cases h
 
-/-- The kinds of the parameters `ps'` of a quantifier of the query over the integers and the
-Booleans, where those of `ps` are of the same types at the instance `Θ`. -/
+/-- The kinds of the parameters `ps'` of a quantifier of the query over types of `keptTy`, where
+those of `ps` are of the same types at the instance `Θ`. -/
 def primKs (Θ : List (Id × Ty)) : List Param → List Param → Option (List LK)
   | [], [] => some []
-  | .Param _ T :: ps, .Param _ .IntegerType :: ps' =>
-    if isTyIn Θ T .IntegerType then (primKs Θ ps ps').map (.int :: ·) else none
-  | .Param _ T :: ps, .Param _ .BooleanType :: ps' =>
-    if isTyIn Θ T .BooleanType then (primKs Θ ps ps').map (.prim :: ·) else none
+  | .Param _ T :: ps, .Param _ T' :: ps' =>
+    if keptTy T' && isTyIn Θ T T' then (primKs Θ ps ps').map (primK T' :: ·) else none
   | _, _ => none
 
 theorem primKs_spec {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : List LK},
@@ -2046,20 +2071,14 @@ theorem primKs_spec {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : Lis
   | [], [], ks, h => by simp only [primKs, Option.some.injEq] at h; subst h; trivial
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [primKs] at h
   | .Param _ T :: ps, .Param _ T' :: ps', ks, h => by
-    have ih := @primKs_spec Θ ps ps'
-    cases T' <;> simp only [primKs, reduceCtorEq] at h
-    · split at h
-      · next hT =>
-        simp only [Option.map_eq_some_iff] at h
-        obtain ⟨ks0, h0, rfl⟩ := h
-        exact ⟨isTyIn_spec hT, .inl ⟨rfl, rfl⟩, ih h0⟩
-      · cases h
-    · split at h
-      · next hT =>
-        simp only [Option.map_eq_some_iff] at h
-        obtain ⟨ks0, h0, rfl⟩ := h
-        exact ⟨isTyIn_spec hT, .inr ⟨rfl, rfl⟩, ih h0⟩
-      · cases h
+    simp only [primKs] at h
+    split at h
+    · next hT =>
+      simp only [Bool.and_eq_true] at hT
+      simp only [Option.map_eq_some_iff] at h
+      obtain ⟨ks0, h0, rfl⟩ := h
+      exact ⟨isTyIn_spec hT.2, ⟨hT.1, rfl⟩, primKs_spec h0⟩
+    · cases h
 
 /-- The variables of the body of a function that is inlined at a call of the arguments `es`:
 each of its parameters `ps` whose argument is a variable is what that variable is. -/

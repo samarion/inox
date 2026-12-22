@@ -714,14 +714,6 @@ theorem forall₂_imp_mem2 {α β : Type} {R Q : α → β → Prop} :
     .cons (f _ (.head _) _ (.head _) h)
       (forall₂_imp_mem2 hs fun a ha b hb => f a (.tail _ ha) b (.tail _ hb))
 
-theorem values_of_forall₂ {D : List Data} : ∀ {as : List SmtValue} {Ts : List Ty},
-    List.Forall₂ (fun a T => ∃ u, trV D u = a ∧ HasV D u T) as Ts →
-    ∃ us, us.map (trV D) = as ∧ List.Forall₂ (HasV D) us Ts
-  | [], [], .nil => ⟨[], rfl, .nil⟩
-  | _ :: _, _ :: _, .cons ⟨u, hu, hT⟩ hs => by
-    obtain ⟨us, rfl, hus⟩ := values_of_forall₂ hs
-    exact ⟨u :: us, by simp [hu], .cons hT hus⟩
-
 /-- The typing of values of a type of tuples is that of its components. -/
 theorem wf_tuple_of {O : Oracle} {P : Program} {env : Env} {vs : List Value} {Ts : List Ty}
     (h : O.WF (.have_types P env vs Ts)) : O.WF (.has_type P env (.TupleV vs) (.TupleType Ts)) :=
@@ -740,22 +732,6 @@ theorem ht_wf {Q : Ty → Prop} {O : Oracle} {P : Program} {D : List Data} {k : 
     obtain ⟨β, h1⟩ := ih v T env (hv v (.head _)) (hT T (.head _)).1 (hT T (.head _)).2
     exact wf_have_types_cons h1 fun _ =>
       ht_wf ih vs Ts env (fun w hw => hv w (.tail _ hw)) (fun U hU => hT U (.tail _ hU))
-
-theorem ht_iff {Q : Ty → Prop} {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : Nat}
-    (ihw : ∀ u T env, sizeOf u < k → Q T → FragTy D T → O.WF (.has_type P env u T))
-    (ih : ∀ u T env, sizeOf u < k → Q T → FragTy D T →
-      (O.has_type P env u T = true ↔ HasV D u T)) :
-    ∀ (vs : List Value) (Ts : List Ty) (env : Env), (∀ v ∈ vs, sizeOf v < k) →
-      (∀ T ∈ Ts, Q T ∧ FragTy D T) →
-      (O.have_types P env vs Ts = true ↔ HasVs D vs Ts)
-  | [], [], _, _, _ => by simp (disch := wf_leaf) [hO.have_types, HasVs]
-  | [], _ :: _, _, _, _ => by simp (disch := wf_leaf) [hO.have_types, HasVs]
-  | _ :: _, [], _, _, _ => by simp (disch := wf_leaf) [hO.have_types, HasVs]
-  | v :: vs, T :: Ts, env, hv, hT => by
-    rw [hO.have_types _ _ _ _ (ht_wf ihw (v :: vs) (T :: Ts) env hv hT)]
-    simp only [HasVs, Bool.and_eq_true]
-    rw [ih v T env (hv v (.head _)) (hT T (.head _)).1 (hT T (.head _)).2,
-      ht_iff hO ihw ih vs Ts env (fun w hw => hv w (.tail _ hw)) (fun U hU => hT U (.tail _ hU))]
 
 theorem ht_hasV {Q : Ty → Prop} {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : Nat}
     (ih : ∀ u T env, sizeOf u < k → Q T → FragTy D T →
@@ -778,10 +754,6 @@ theorem tup_sizes {vs : List Value} {k : Nat} (hk : sizeOf (Value.TupleV vs) < k
   have := List.sizeOf_lt_of_mem hv
   simp only [Value.TupleV.sizeOf_spec] at hk
   omega
-
-theorem tup_fields {D : List Data} {Ts : List Ty} (hs : simpleTyL Ts = true)
-    (hT : FragTy D (.TupleType Ts)) : ∀ T ∈ Ts, simpleTy T = true ∧ FragTy D T :=
-  fun T hT' => ⟨simpleTyL_mem hs T hT', (fragTy_tuple hT).1 T hT'⟩
 
 theorem tup_fieldsN {ns : List Id} {D : List Data} {Ts : List Ty} (hs : simpleTyNL ns Ts = true)
     (hT : FragTy D (.TupleType Ts)) : ∀ T ∈ Ts, simpleTyN ns T = true ∧ FragTy D T :=
@@ -1469,23 +1441,6 @@ theorem has_type_wf_k {ns : List Id} {O : Oracle} {D : List Data} (hD : DataOk D
         · exact absurd ‹s = d.name› hsn
       all_goals wf_leaf
 
-theorem pht_iff {Q : Ty → Prop} {O : Oracle} (hO : O.Sound) {P : Program} {D : List Data} {k : Nat}
-    (ihw : ∀ u T env, sizeOf u < k → Q T → FragTy D T → O.WF (.has_type P env u T))
-    (ih : ∀ u T env, sizeOf u < k → Q T → FragTy D T →
-      (O.has_type P env u T = true ↔ HasV D u T)) :
-    ∀ (vs : List Value) (fs : List (Id × Ty)) (env : Env), (∀ v ∈ vs, sizeOf v < k) →
-      (∀ f ∈ fs, Q f.2 ∧ FragTy D f.2) →
-      (O.params_have_types P env vs (fs.map fun f => .Param f.1 f.2) = true ↔
-        HasVs D vs (fs.map Prod.snd))
-  | [], [], _, _, _ => by simp (disch := wf_leaf) [hO.params_have_types, HasVs]
-  | [], _ :: _, _, _, _ => by simp (disch := wf_leaf) [hO.params_have_types, HasVs]
-  | _ :: _, [], _, _, _ => by simp (disch := wf_leaf) [hO.params_have_types, HasVs]
-  | v :: vs, f :: fs, env, hv, hf => by
-    rw [hO.params_have_types _ _ _ _ (pht_wf ihw (v :: vs) (f :: fs) env hv hf)]
-    simp only [List.map_cons, HasVs, Bool.and_eq_true]
-    rw [ih v f.2 env (hv v (.head _)) (hf f (.head _)).1 (hf f (.head _)).2,
-      pht_iff hO ihw ih vs fs _ (fun w hw => hv w (.tail _ hw)) (fun g hg => hf g (.tail _ hg))]
-
 theorem ht_iffR {Q : Ty → Prop} {R : Value → Ty → Prop} {O : Oracle} (hO : O.Sound) {P : Program}
     {D : List Data} {k : Nat}
     (ihw : ∀ u T env, sizeOf u < k → Q T → FragTy D T → O.WF (.has_type P env u T))
@@ -1842,7 +1797,6 @@ theorem pht_one (hO : O.Sound) (P : Program) (env : Env) (x : Id) (T : Ty) (vs :
     | nil => simp (disch := wf_leaf) [hO.params_have_types]
     | cons _ _ => simp (disch := wf_leaf) [hO.params_have_types]
 
-
 /-- The program gives a value a type of `QBaseTy`, whatever the environment, where it is a value of
 the type for the bridge whose elements' SMT values, at any depth, are distinct. -/
 theorem has_type_iff_base (hO : O.Sound) (hD : DataOk D) {P : Program} (hPD : ProgData D P)
@@ -1868,19 +1822,6 @@ theorem has_type_wf_base (hD : DataOk D) {P : Program} (hPD : ProgData D P) (hpl
   · wf_leaf
   · wf_leaf
   · exact has_type_wf_k hD hsd.2 hPD hpl _ u T env (Nat.lt_succ_self _) (fieldTyN_of_top hsd.1) hT
-
-/-- The value of Inox of a type of `QBaseTy` that the program gives it, in datatypes whose fields
-are of such types and may be refined, is a value of the type for the bridge. -/
-theorem hasV_of_has_type_w_base (hO : O.Sound) (hD : DataOk D) {P : Program}
-    (hPD : ProgData D P) {env : Env} {T : Ty} (hT : FragTy D T) (hb : QBaseTy D T) {u : Value}
-    (hw : O.WF (.has_type P env u T)) (h : O.has_type P env u T = true) : HasV D u T := by
-  rcases hb with rfl | rfl | ⟨sg, wd, rfl⟩ | rfl | ⟨ns, hsd⟩
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at h; cases u <;> simp_all [HasV]
-  · exact hasV_bv_of_has_type hO hT h
-  · exact (str_has_type_iff hO).mp h
-  · exact hasV_of_has_type_k hO hD hsd.2 hPD _ u T env (Nat.lt_succ_self _)
-      (fieldTyN_of_top hsd.1) hT hw h
 
 /-- A canonical value of Logos of the sort of a type of `QBaseTy` is that of a value of Inox of
 the type whose elements' SMT values, at any depth, are distinct. -/

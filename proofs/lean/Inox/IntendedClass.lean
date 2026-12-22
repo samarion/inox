@@ -71,11 +71,6 @@ theorem Oracle.intended_respects : Oracle.intended.Respects :=
     Oracle.base_respects.resolve_all, Oracle.intended_respects_assumption,
     fun _ _ _ _ => by simp [respects_admits, Oracle.intended, Oracle.withAnswers, Oracle.base, Intended.mkOracle]⟩
 
-/-- An oracle has the three properties that the theorems take of theirs. -/
-theorem Oracle.exists_sound_respects :
-    ∃ O : Oracle, O.Sound ∧ O.Respects ∧ ∀ P, O.TypingWF P :=
-  ⟨_, Oracle.intended_sound, Oracle.intended_respects, Oracle.intended_typingWF⟩
-
 /-- A sound oracle that admits the closures that the oracle of the semantics admits gives each
 well-founded question the answer of the oracle of the semantics. -/
 theorem Oracle.Sound.answer_intended {O : Oracle} (hO : O.Sound)

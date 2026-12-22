@@ -939,8 +939,9 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
         · exact (eq_int_of_canonD hs).symm
         · exact (eq_clo_of_canonD hs).symm
       subst huv
-      have := csame_of_vk hC hk h1.1 h2.1 (clo_of_code hcx) (clo_of_code hcv)
-        (codeTy_tcv hcx) (codeTy_tcv hcv)
+      have hty : ∀ {w}, CodeTy O R L h w → TCV O R.program (erase (L.dTy R h)) w :=
+        fun ⟨_, hT', hp, _⟩ => by simpa only [Link.dTy, hT', Option.getD_some] using hp.2
+      have := csame_of_vk hC hk h1.1 h2.1 (clo_of_code hcx) (clo_of_code hcv) (hty hcx) (hty hcv)
       rwa [tyBeq_eq _ _ he] at this
     have hT := hT.1
     split at hT
@@ -965,8 +966,8 @@ theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   next Ts U hT =>
   have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
     replace hg := (sig_apps_inv hg).2
-    simp only [hT, Option.bind_some, funKinds, Option.map_some, Option.some.injEq,
-      Prod.mk.injEq] at hg
+    simp only [hT, Option.bind_some, funKinds, Option.map_some] at hg
+    simp only [Option.some.injEq, Prod.mk.injEq] at hg
     exact hg.1.symm
   subst hks
   refine ⟨_, by simp only [appGraph, hT]; rfl, fun w hw w' hww vs vs' hH hV r hr => ?_⟩

@@ -113,11 +113,6 @@ theorem substParams_nil : ∀ fs : List Param, substParams [] fs = fs
   | [] => rfl
   | .Param _ T :: fs => by simp [substParams, substTy_nil T, substParams_nil fs]
 
-theorem substParams_length (σ : List (Id × Ty)) :
-    ∀ fs : List Param, (substParams σ fs).length = fs.length
-  | [] => rfl
-  | .Param _ _ :: fs => by simp [substParams, substParams_length σ fs]
-
 /-- An integer, a Boolean, a real or a bit-vector: a value that the equality of the semantics
 compares as a value. -/
 def eqPrim : Value → Bool
@@ -708,7 +703,6 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
 
 end
 
-
 /-! ## Four-valued logic
 
 The steps in the bodies of lambdas that are compared by their values must keep the results of
@@ -1153,12 +1147,40 @@ end
 
 /-! ## Substitution -/
 
+theorem env_types_bind (env : Env) (x : Id) (v : Value) :
+    env_types (env_bind env x v) = env_types env := by
+  cases env; rfl
 
 section
 variable {O : Oracle} {P : Program}
 
-theorem env_types_bind (env : Env) (x : Id) (v : Value) :
-    env_types (env_bind env x v) = env_types env := by cases env; rfl
+theorem subst_list {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
+    (ih : ∀ e e', subst x w n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e') :
+    ∀ (es es' : List Expr), es.mapM (subst x w n) = some es' →
+      feval_list noGraph O P fuel env' es = feval_list noGraph O P fuel env es' ∧
+      feval_and noGraph O P fuel env' es = feval_and noGraph O P fuel env es' ∧
+      feval_or noGraph O P fuel env' es = feval_or noGraph O P fuel env es'
+  | [], es', h => by
+    simp at h; subst h
+    refine ⟨?_, ?_, ?_⟩
+    · rw [feval_listA, feval_listA]
+    · rw [feval_andA, feval_andA]
+    · rw [feval_orA, feval_orA]
+  | a :: as, es', h => by
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at h
+    obtain ⟨a', ha, as', has, rfl⟩ := h
+    obtain ⟨h1, h2, h3⟩ := subst_list ih as as' has
+    have hae := ih a a' ha
+    refine ⟨?_, ?_, ?_⟩
+    · rw [feval_listA, feval_listA, hae, h1]
+    · rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2]
+    · rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3]
+
+theorem construct_types (fuel : Int) {env env' : Env} (h : env_types env' = env_types env)
+    (c : Id) (tps : List Ty) (vs : List Value) :
+    fconstruct noGraph O P fuel env' c tps vs = fconstruct noGraph O P fuel env c tps vs := by
+  rw [fconstructA, fconstructA, h]
 
 /-- Where the variables of `env'` are those of `env`, other than `x`, which is the value of `w`
 in `env`, an expression has in `env'` the value of the expression where `x` is `w` in `env`. -/
@@ -1315,7 +1337,6 @@ def rewriteAt (r : List Fact → Expr → Option Expr) (qr : List Fact → Expr 
     | 1, .FPFromBinary ei si a => (rewriteAt r qr Fs p a).map (.FPFromBinary ei si ·)
     | _, _ => none
 termination_by _ p _ => p.length
-
 
 section
 variable {O : Oracle} {P : Program}
@@ -2062,66 +2083,6 @@ theorem param_ids_mem {x : Id} {T : Ty} : ∀ {ps : List Param}, Param.Param x T
     · cases h; simp [param_ids]
     · simp [param_ids, param_ids_mem h]
 
-theorem lookup_param (hO : O.Sound) {vars : List Binding} : ∀ (ps : List Param)
-    (vs : List Value) (bs : List Binding) (env : Env), (param_ids ps).Nodup →
-    O.Det (.params_have_types P env vs ps) true → bind_all (param_ids ps) vs = .Ok bs →
-    ∀ x T, Param.Param x T ∈ ps → ∃ w env', lookup_var (append_env bs vars) x = .Ok w ∧
-      O.Det (.has_type P env' w T) true
-  | [], _, _, _, _, _, _, x, T, hm => by simp at hm
-  | .Param y U :: ps, v :: vs, bs, env, hnd, hty, hbs, x, T, hm => by
-    have hty := hO.det_params_cons hty
-    simp only [param_ids] at hbs hnd
-    rw [bind_all] at hbs
-    split at hbs
-    · next bs' hbs' =>
-      cases hbs
-      by_cases hxy : x = y
-      · subst hxy
-        have hT : T = U := by
-          rcases List.mem_cons.mp hm with h | h
-          · cases h; rfl
-          · have := (List.nodup_cons.mp hnd).1
-            exact absurd (param_ids_mem h) this
-        subst hT
-        exact ⟨v, env, by simp [append_env, lookup_var], hty.1⟩
-      · have hm' : Param.Param x T ∈ ps := by
-          rcases List.mem_cons.mp hm with h | h
-          · cases h; exact absurd rfl hxy
-          · exact h
-        obtain ⟨w, env', hw, hwt⟩ :=
-          lookup_param hO ps vs bs' (env_bind env y v) (List.nodup_cons.mp hnd).2 hty.2 hbs' x T hm'
-        exact ⟨w, env', by simp only [append_env, lookup_var, hxy, dite_false]; exact hw, hwt⟩
-    · cases hbs
-    · cases hbs
-  | .Param _ _ :: _, [], _, _, _, hty, _, _, _, _ => by
-    have hty := hO.det hty
-    simp only [Oracle.answer] at hty
-    rw [hO.params_have_types _ _ _ _ (by wf_leaf)] at hty; simp at hty
-
-/-- The facts of the parameters hold of the values of their types. -/
-theorem paramFacts_hold (hO : O.Sound) {ps : List Param} {vs : List Value} {bs : List Binding}
-    {env : Env} {tys : List TypeBinding} {vars : List Binding} {fuel : Int}
-    (hty : O.Det (.params_have_types P env vs ps) true)
-    (hbs : bind_all (param_ids ps) vs = .Ok bs) :
-    ∀ f ∈ paramFacts ps, f.Holds O P fuel (Env.Env tys (append_env bs vars)) := by
-  intro f hf
-  unfold paramFacts at hf
-  split at hf
-  · next hnd =>
-    obtain ⟨⟨x, T⟩, hm, hf⟩ := List.mem_filterMap.mp hf
-    obtain ⟨w, env', hw, hwd⟩ := lookup_param (vars := vars) hO ps vs bs env hnd hty hbs x T hm
-    have hwt : O.has_type P env' w T = true := hO.det hwd
-    rw [hO.has_type _ _ _ _ hwd.wf] at hwt
-    cases T
-    all_goals try (simp at hf; done)
-    all_goals
-      simp only [Option.some.injEq] at hf
-      subst hf
-      refine ⟨w, hw, ?_⟩
-      cases w <;> simp at hwt; rfl
-  · simp at hf
-
-
 theorem letFacts_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
     (hvv : feval noGraph O P fuel env v = .Ok vv) :
     ∀ f ∈ letFacts x v, f.Holds O P fuel (env_bind env x vv) := by
@@ -2206,69 +2167,6 @@ theorem holds_cond {fuel : Int} {env : Env} {c : Expr} {b : Bool}
 theorem value_eq_closure (hO : O.Sound) {ps : List Param} {b : Expr} {env : Env} {d : Value} :
     O.value_eq P fuel (.ClosureV ps b env) d = .Stuck := by
   rw [hO.value_eq]
-
-theorem lookup_param_e (hO : O.Sound) {vars : List Binding} {env : Env} : ∀ (ps : List Param)
-    (vs : List Value) (bs : List Binding), (param_ids ps).Nodup →
-    O.Det (.have_types P env vs (erase_all (param_types ps))) true →
-    bind_all (param_ids ps) vs = .Ok bs →
-    ∀ x T, Param.Param x T ∈ ps → ∃ w, lookup_var (append_env bs vars) x = .Ok w ∧
-      O.Det (.has_type P env w (erase T)) true
-  | [], _, _, _, _, _, x, T, hm => by simp at hm
-  | .Param y U :: ps, v :: vs, bs, hnd, hty, hbs, x, T, hm => by
-    simp only [param_types, erase_all] at hty
-    have hty := hO.det_have_types_cons hty
-    simp only [param_ids] at hbs hnd
-    rw [bind_all] at hbs
-    split at hbs
-    · next bs' hbs' =>
-      cases hbs
-      by_cases hxy : x = y
-      · subst hxy
-        have hT : T = U := by
-          rcases List.mem_cons.mp hm with h | h
-          · cases h; rfl
-          · have := (List.nodup_cons.mp hnd).1
-            exact absurd (param_ids_mem h) this
-        subst hT
-        exact ⟨v, by simp [append_env, lookup_var], hty.1⟩
-      · have hm' : Param.Param x T ∈ ps := by
-          rcases List.mem_cons.mp hm with h | h
-          · cases h; exact absurd rfl hxy
-          · exact h
-        obtain ⟨w, hw, hwt⟩ :=
-          lookup_param_e hO ps vs bs' (List.nodup_cons.mp hnd).2 hty.2 hbs' x T hm'
-        exact ⟨w, by simp only [append_env, lookup_var, hxy, dite_false]; exact hw, hwt⟩
-    · cases hbs
-    · cases hbs
-  | .Param _ _ :: _, [], _, _, hty, _, _, _, _ => by
-    simp only [param_types, erase_all] at hty
-    have hty := hO.det hty
-    simp only [Oracle.answer] at hty
-    rw [hO.have_types _ _ _ _ (by wf_leaf)] at hty; simp at hty
-
-/-- The facts of the parameters hold of the values of their types without their refinements. -/
-theorem paramFacts_hold_e (hO : O.Sound) {ps : List Param} {vs : List Value} {bs : List Binding}
-    {env : Env} {tys : List TypeBinding} {vars : List Binding} {fuel : Int}
-    (hty : O.Det (.have_types P env vs (erase_all (param_types ps))) true)
-    (hbs : bind_all (param_ids ps) vs = .Ok bs) :
-    ∀ f ∈ paramFacts ps, f.Holds O P fuel (Env.Env tys (append_env bs vars)) := by
-  intro f hf
-  unfold paramFacts at hf
-  split at hf
-  · next hnd =>
-    obtain ⟨⟨x, T⟩, hm, hf⟩ := List.mem_filterMap.mp hf
-    obtain ⟨w, hw, hwd⟩ := lookup_param_e (vars := vars) hO ps vs bs hnd hty hbs x T hm
-    have hwt : O.has_type P env w (erase T) = true := hO.det hwd
-    cases T
-    all_goals try (simp at hf; done)
-    all_goals
-      simp only [Option.some.injEq] at hf
-      subst hf
-      refine ⟨w, hw, ?_⟩
-      simp only [erase] at hwt hwd
-      rw [hO.has_type _ _ _ _ hwd.wf] at hwt
-      cases w <;> simp at hwt; rfl
-  · simp at hf
 
 /-- An equality of a lambda, whose body has the same results as another, has the result of the
 equality of the lambda of the other. -/
@@ -2842,7 +2740,6 @@ theorem rewriteAt_refines (hO : O.Sound) {r : List Fact → Expr → Option Expr
       exact refines_FPFromBinary_1 (rewriteAt_refines hO hr hq _ _ _ _ ht)
     · cases h
 
-
 theorem refines_trans {Fs : List Fact} {a b c : Expr} (h1 : Refines O P Fs a b)
     (h2 : Refines O P Fs b c) : Refines O P Fs a c :=
   fun fuel env v hF hv => h2 fuel env v hF (h1 fuel env v hF hv)
@@ -2886,7 +2783,6 @@ theorem unlet_refines {Fs : List Fact} : ∀ n e, Refines O P Fs e (unlet n e)
     · exact refines_refl
 
 end
-
 
 /-! ## The rules -/
 
@@ -3963,31 +3859,6 @@ def lamNeCheck (t t' : Expr) : Bool :=
 section
 variable {O : Oracle} {P : Program}
 
-/-- A closure of a parameter of the integers, whose body is the ground value `w` at `i`, has
-that value at `i` wherever it has one, and with fuel. -/
-theorem apply_at (hO : O.Sound) {x : Id} {b : Expr} {i : Int} {w : Value} {tys : List TypeBinding}
-    {vars : List Binding} (h : bodyAt x b i = some w) :
-    fapply noGraph O P 1 (.ClosureV [.Param x .IntegerType] b (.Env tys vars)) [.IntV i] = .Ok w ∧
-    ∀ fuel a, fapply noGraph O P fuel (.ClosureV [.Param x .IntegerType] b (.Env tys vars)) [.IntV i] =
-      .Ok a → a = w := by
-  obtain ⟨e, he, hg⟩ := Option.bind_eq_some_iff.mp h
-  have key : ∀ fuel : Int, feval noGraph O P fuel (Env.Env tys (append_env [.Binding x (.IntV i)] vars)) b =
-      .Ok w := by
-    intro fuel
-    have hs := subst_eval (O := O) (P := P) (fuel := fuel) (env := .Env tys vars)
-      (x := x) (vw := .IntV i) (by rw [fevalA]) 100 b e he
-    simp only [env_bind] at hs
-    simp only [append_env]
-    rw [hs, geval_eval hO 100 e hg]
-  refine ⟨?_, fun fuel a ha => ?_⟩
-  · simp only [fapplyA, param_ids, bind_all]
-    simpa using key 0
-  · simp only [fapplyA, param_ids, bind_all] at ha
-    split at ha
-    · cases ha
-    · rw [key] at ha
-      cases ha; rfl
-
 theorem lamNeCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     (h : lamNeCheck t t' = true) : Refines O P Fs t t' := by
   intro fuel env v _ hv
@@ -4014,35 +3885,6 @@ def alphaCheck (t t' : Expr) : Bool :=
 
 section
 variable {O : Oracle} {P : Program}
-
-/-- The body of a lambda and its renaming have the same values. -/
-theorem alpha_eval {x y : Id} {b b' : Expr} {fuel : Int} {tys : List TypeBinding}
-    {vars : List Binding} {v : Value} (h1 : subst x (.Variable y) 100 b = some b')
-    (h2 : subst y (.Variable x) 100 b = some b) :
-    feval noGraph O P fuel (.Env tys (.Binding x v :: vars)) b =
-      feval noGraph O P fuel (.Env tys (.Binding y v :: vars)) b' := by
-  have hA := subst_eval_gen (O := O) (P := P) (fuel := fuel)
-    (env' := .Env tys (.Binding x v :: .Binding y v :: vars))
-    (env := .Env tys (.Binding y v :: vars))
-    (x := x) (w := .Variable y) rfl (fun z => by
-      by_cases hzx : z = x
-      · subst hzx; simp [fevalA, env_vars, lookup_var]
-      · by_cases hzy : z = y
-        · subst hzy; simp [fevalA, env_vars, lookup_var, hzx]
-        · simp [fevalA, env_vars, lookup_var, hzx, hzy]) 100 b b' h1
-  have hB := subst_eval_gen (O := O) (P := P) (fuel := fuel)
-    (env' := .Env tys (.Binding x v :: .Binding y v :: vars))
-    (env := .Env tys (.Binding x v :: vars))
-    (x := y) (w := .Variable x) rfl (fun z => by
-      by_cases hzx : z = x
-      · subst hzx
-        by_cases hzy : z = y
-        · subst hzy; simp [fevalA, env_vars, lookup_var]
-        · simp [fevalA, env_vars, lookup_var, hzy]
-      · by_cases hzy : z = y
-        · subst hzy; simp [fevalA, env_vars, lookup_var, hzx]
-        · simp [fevalA, env_vars, lookup_var, hzx, hzy]) 100 b b h2
-  rw [← hB, hA]
 
 theorem alphaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
     (h : alphaCheck t t' = true) : Refines O P Fs t t' := by
@@ -4269,14 +4111,6 @@ def typedVarNF (Fs : List Fact) (x : Id) : Bool :=
   Fs.any fun
     | .typed y T => y == x && noFnTy T
     | _ => false
-
-theorem noFnTys_mem : ∀ {Ts : List Ty}, noFnTys Ts = true → ∀ T ∈ Ts, noFnTy T = true
-  | [], _, _, h => by cases h
-  | T :: Ts, h, U, hU => by
-    simp only [noFnTys, Bool.and_eq_true] at h
-    rcases List.mem_cons.mp hU with rfl | hU
-    · exact h.1
-    · exact noFnTys_mem h.2 U hU
 
 theorem noFn_lookup_zip : ∀ {xs : List Id} {Ts : List Ty} {a : Id} {U : Ty},
     noFnTys Ts = true → (xs.zip Ts).lookup a = some U → noFnTy U = true
@@ -4700,8 +4534,6 @@ theorem etaCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construct
 
 end
 
-
-
 /-- `logic` on a conditional whose branches are the same, which is its branch. -/
 def iteCheck (t t' : Expr) : Bool :=
   match t with
@@ -4724,7 +4556,6 @@ theorem iteCheck_refines {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Exp
     · cases hv
     · cases hv
   · cases h
-
 
 /-! ## The steps -/
 
@@ -4758,20 +4589,6 @@ theorem eval_or_map {fuel : Int} {env : Env} {f : Expr → Expr}
   | e :: es => by
     simp only [List.map_cons]
     rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hf, eval_or_map hf es]
-
-theorem notNot_ok {fuel : Int} {env : Env} {b : Expr} {x : Bool} :
-    feval noGraph O P fuel env (.Not (.Not b)) = .Ok (.BoolV x) ↔ feval noGraph O P fuel env b = .Ok (.BoolV x) := by
-  simp only [fevalA, feval_boolA]
-  cases feval noGraph O P fuel env b with
-  | Ok v => cases v <;> simp
-  | _ => simp
-
-theorem notNot_oof {fuel : Int} {env : Env} {b : Expr} :
-    feval noGraph O P fuel env (.Not (.Not b)) = .OutOfFuel ↔ feval noGraph O P fuel env b = .OutOfFuel := by
-  simp only [fevalA, feval_boolA]
-  cases feval noGraph O P fuel env b with
-  | Ok v => cases v <;> simp
-  | _ => simp
 
 /-- `qnorm` keeps the values. -/
 theorem qnorm_eval (hO : O.Sound) :
