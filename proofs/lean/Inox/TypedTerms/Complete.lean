@@ -120,11 +120,11 @@ theorem close_complete {step : TRef → List (List SmtTerm × TRef)} :
 /-- The clauses of the type of each term that the steps reach from the typed terms `rs`, under the
 conditions of the steps, are among the clauses of `rs`. -/
 theorem clause_of_reach {D : List Data} {cs : List Constructor} {ss : List ADTSort}
-    {K : Id → Option Id} {leaf : Leaf} {n : Nat} {sc : Scan} {rs : List TRef} {r0 r : TRef}
+    {K : Id → Option Id} {fk : Id → Option (List LK)} {leaf : Leaf} {n : Nat} {sc : Scan} {rs : List TRef} {r0 r : TRef}
     {G : List SmtTerm} {c : SmtTerm} (h0 : r0 ∈ rs)
-    (h : Reach (steps D cs ss K sc) n ([], r0) (G, r)) (hc : c ∈ leaf r)
+    (h : Reach (steps D cs ss K fk sc) n ([], r0) (G, r)) (hc : c ∈ leaf r)
     (hb : __smtx_typeof (orAll G c) = .Bool) :
-    orAll G c ∈ typingClauses D cs ss K leaf n sc rs := by
+    orAll G c ∈ typingClauses D cs ss K fk leaf n sc rs := by
   refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨(G, r), ?_, ?_⟩)
   · exact close_complete (fun z hz => .inl hz) (fun z hz => hz)
       (List.mem_map.mpr ⟨r0, h0, rfl⟩) h
@@ -133,10 +133,10 @@ theorem clause_of_reach {D : List Data} {cs : List Constructor} {ss : List ADTSo
 /-- The members of a set of the script are typed terms of its elements in one step, under the
 conditions under which they are members. -/
 theorem member_reach {D : List Data} {cs : List Constructor} {ss : List ADTSort}
-    {K : Id → Option Id} {sc : Scan} {G : List SmtTerm} {r : TRef} {U A : Ty}
+    {K : Id → Option Id} {fk : Id → Option (List LK)} {sc : Scan} {G : List SmtTerm} {r : TRef} {U A : Ty}
     (hT : r.T = .SetType U) (hA : r.A = .SetType A) {g a : SmtTerm}
     (hm : (g, a) ∈ setMembers sc r.z) :
-    Reach (steps D cs ss K sc) 1 (G, r)
+    Reach (steps D cs ss K fk sc) 1 (G, r)
       ((g :: G).eraseDups, { r with z := a, k := elemK r.k, T := U, A }) := by
   refine .step (List.mem_map.mpr ⟨([g], _), List.mem_append_right _ ?_, rfl⟩) .refl
   unfold partSteps
@@ -170,14 +170,14 @@ inductive NestMember (sc : Scan) : Nat → SmtTerm → List SmtTerm → SmtTerm 
 /-- The members of a set of sets, `k` deep, are typed terms of its innermost elements in `k` steps,
 under no condition but those of the memberships. -/
 theorem nestMember_reach {D : List Data} {cs : List Constructor} {ss : List ADTSort}
-    {K : Id → Option Id} {sc : Scan} {U A : Ty} {tenv : List TypeBinding} {ctx : List CVar} :
+    {K : Id → Option Id} {fk : Id → Option (List LK)} {sc : Scan} {U A : Ty} {tenv : List TypeBinding} {ctx : List CVar} :
     ∀ {k : Nat} {κ : LK} {z a : SmtTerm} {G : List SmtTerm} (G0 : List SmtTerm),
       NestMember sc k z G a → ∃ G', (∀ g ∈ G', g ∈ G0 ∨ g ∈ G) ∧
-        Reach (steps D cs ss K sc) k (G0, ⟨tenv, ctx, z, κ, setN U k, setN A k⟩)
+        Reach (steps D cs ss K fk sc) k (G0, ⟨tenv, ctx, z, κ, setN U k, setN A k⟩)
           (G', ⟨tenv, ctx, a, elemN κ k, U, A⟩)
   | 0, _, _, _, _, G0, .zero => ⟨G0, fun _ h => .inl h, .refl⟩
   | k + 1, κ, z, a, _, G0, .succ (g := g) (b := b) (G := G) hm hn => by
-    obtain ⟨G', hG', hr⟩ := nestMember_reach (D := D) (cs := cs) (ss := ss) (K := K) (U := U)
+    obtain ⟨G', hG', hr⟩ := nestMember_reach (D := D) (cs := cs) (ss := ss) (K := K) (fk := fk) (U := U)
       (A := A) (tenv := tenv) (ctx := ctx) (κ := elemK κ) (g :: G0).eraseDups hn
     refine ⟨G', fun g' h => ?_, ?_⟩
     · rcases hG' g' h with h | h
@@ -185,7 +185,7 @@ theorem nestMember_reach {D : List Data} {cs : List Constructor} {ss : List ADTS
         · exact .inr (.head _)
         · exact .inl h
       · exact .inr (.tail _ h)
-    · have h1 := member_reach (D := D) (cs := cs) (ss := ss) (K := K) (G := G0)
+    · have h1 := member_reach (D := D) (cs := cs) (ss := ss) (K := K) (fk := fk) (G := G0)
         (r := ⟨tenv, ctx, z, κ, setN U (k + 1), setN A (k + 1)⟩) rfl rfl hm
       have h2 := h1.trans hr
       rw [Nat.add_comm 1 k] at h2
@@ -194,15 +194,15 @@ theorem nestMember_reach {D : List Data} {cs : List Constructor} {ss : List ADTS
 /-- The clauses of a set of refined elements, `k` deep: what `pr` gives of the predicate at each
 member of its members is a clause, under no condition but those of the memberships. -/
 theorem refined_member_clause {D : List Data} {cs : List Constructor} {ss : List ADTSort}
-    {K : Id → Option Id} {leaf : Leaf} {n : Nat} {sc : Scan} {rs : List TRef} {pr : PredTr}
+    {K : Id → Option Id} {fk : Id → Option (List LK)} {leaf : Leaf} {n : Nat} {sc : Scan} {rs : List TRef} {pr : PredTr}
     (hl : ∀ r, ∀ c ∈ predLeaf pr r, c ∈ leaf r) {k : Nat} (hk : k ≤ n) {tenv : List TypeBinding}
     {ctx : List CVar} {z a : SmtTerm} {κ : LK} {y : Id} {U A : Ty} {p : Expr}
     (h0 : ⟨tenv, ctx, z, κ, setN (.RefinementType y U p) k, setN A k⟩ ∈ rs) {G : List SmtTerm}
     (hm : NestMember sc k z G a) {c : SmtTerm}
     (hc : c ∈ pr tenv (⟨y, elemN κ k, U, A, a⟩ :: ctx) p) :
     ∃ G', (∀ g ∈ G', g ∈ G) ∧ (__smtx_typeof (orAll G' c) = .Bool →
-      orAll G' c ∈ typingClauses D cs ss K leaf n sc rs) := by
-  obtain ⟨G', hG', hr⟩ := nestMember_reach (D := D) (cs := cs) (ss := ss) (K := K)
+      orAll G' c ∈ typingClauses D cs ss K fk leaf n sc rs) := by
+  obtain ⟨G', hG', hr⟩ := nestMember_reach (D := D) (cs := cs) (ss := ss) (K := K) (fk := fk)
     (U := .RefinementType y U p) (A := A) (tenv := tenv) (ctx := ctx) (κ := κ) [] hm
   refine ⟨G', fun g h => (hG' g h).resolve_left List.not_mem_nil, fun hb => ?_⟩
   have hr' := hr.trans (.refl (n := n - k))

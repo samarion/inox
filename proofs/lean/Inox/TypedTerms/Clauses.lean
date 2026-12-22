@@ -55,9 +55,10 @@ def chosenClauses (sc : Scan) : List SmtTerm :=
 
 /-- The clauses that the typings of the terms `rs`, and of their parts to the depth `n`, give. -/
 def typingClauses (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+    (fk : Id → Option (List LK))
     (leaf : Leaf) (n : Nat) (sc : Scan) (rs : List TRef) : List SmtTerm :=
   let front := rs.map fun r => ([], r)
-  leafClauses leaf (close (steps D cs ss K sc) n front front) ++ chosenClauses sc
+  leafClauses leaf (close (steps D cs ss K fk sc) n front front) ++ chosenClauses sc
 
 /-- A translation of the predicates of the input, in a type environment and where the variables
 have the values of the terms of `ctx`, to terms that are true where the predicate holds. -/
@@ -350,10 +351,12 @@ theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
     (hty : LogosTyping) (hwf : model_wf M) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
     {leaf : Leaf} (hl : LeafOk D O (.Program fns cs ss is fe ft) K C CT M leaf)
+    {fk : Id → Option (List LK)}
+    (hfk : CT.plain = false → ∀ c ks, fk c = some ks → CT.fk c = some ks)
     {Cs ts : List SmtTerm} (hC : ∀ c ∈ Cs, __smtx_model_eval M c = .Boolean true)
     {dflts : List (SmtTerm × SmtTerm)} (hdf : DfltsOk M dflts) {rs : List TRef}
     (hrs : RefsHold D O (.Program fns cs ss is fe ft) K C CT M rs) (n : Nat) :
-    ∀ c ∈ typingClauses D cs ss K leaf n (scanOf Cs ts dflts) rs,
+    ∀ c ∈ typingClauses D cs ss K fk leaf n (scanOf Cs ts dflts) rs,
       __smtx_model_eval M c = .Boolean true := by
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
@@ -363,7 +366,7 @@ theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
       cases heq
       exact .inr (hrs _ hr')
     exact leafClauses_sound hty hwf hl (close_sound
-      (fun r hr => steps_sound hO hTW hD hty hwf (constDefs_ok hty hwf hC) hdf hr) n _ _ h0 h0) c hc
+      (fun r hr => steps_sound hO hTW hD hfk hty hwf (constDefs_ok hty hwf hC) hdf hr) n _ _ h0 h0) c hc
   · exact chosenClauses_sound hty hwf _ c hc
 
 end Sound

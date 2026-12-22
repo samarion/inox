@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Applications
+import Inox.Joined.LamRefs
+import Inox.TypedTerms.Refuted
 import Inox.TypedTerms.Results
 import Inox.TypedTerms.Symbols
 
@@ -576,8 +577,13 @@ def appCall (R : InputRead) (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
   (sigsR r).any fun s => decide (smtHead c = .UConst (nm s.name) (s.toDef (dataOf r)).ty) &&
     decide ((smtArgs c).length = s.params.length) && (s.app || ((L.sig R).apps s.name).isSome)
 
-/-- The typings of the terms of the query that those of the variables of the input, of the terms of
-the typing symbols (`symRefs`) and of the uninterpreted functions and their results (`codeRefs`,
+/-- The terms of the query that are typed by themselves: its variables, and the constants that name
+lambdas. -/
+def knownRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
+  typedRefs R r L ++ lamRefs R r L
+
+/-- The typings of the terms of the query that those of the variables of the input, of the lambdas, of
+the terms of the typing symbols (`symRefs`) and of the uninterpreted functions and their results (`codeRefs`,
 `codeResults`) give, through the parts of values and through the applications of function values among
 the calls of `J` (`appStep`). -/
 def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
@@ -585,10 +591,10 @@ def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Sm
   let D := dataOf r
   let A := appTermsOf D (sigsR r) J
   let sc := typedScan r
-  let rs := typedRefs R r L
+  let rs := knownRefs R r L
   let cs := codeRefs R r L A ++ symRefs (linkBuild R r L) (symCalls r)
   let front := rs.map (fun t => ([], t)) ++ (cs ++ codeResults R r L rs A)
-  close (fun t => steps D R.ctors R.sorts (L.sig R).ctors sc t ++ appStep R r L rs A t)
+  close (fun t => steps D R.ctors R.sorts (L.sig R).ctors (fun c => ((L.sig R).kinds c).map (·.2.2)) sc t ++ appStep R r L rs A t)
     (typedDepth sc (rs ++ cs.map Prod.snd) + A.length) front front
 
 /-- The term `t` of function values at the erasure of their type, where the typing gives it: always
@@ -613,7 +619,7 @@ def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
     (fun t => typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R) t ++
       (erasedLeaf R r L.tys (L.fnKindOk R) t ++
         (predLeaf (linkPredEval R r L) t ++ invLeaf R.sorts (linkPredEval R r L) t)))
-    (typedAll R r L J) ++ chosenClauses (typedScan r)
+    (dropRefuted (typedAll R r L J)) ++ chosenClauses (typedScan r)
 
 theorem typedAll_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) :
@@ -680,6 +686,8 @@ theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
       (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
+    (hLR : RefsHold (dataOf r) O R.program (L.sig R).ctors
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M (lamRefs R r L))
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) :
@@ -688,18 +696,21 @@ theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
-  have hrs := queryRefs_hold (tot := R.total) hO hTW
+  have hrs0 := queryRefs_hold (tot := R.total) hO hTW
     (fun h => by simp [partialFns, h]) hV hM.2.1
     ((r.typingCalls.map __eo_to_smt).filterMap fun
       | .eq _ (.Apply _ t) => some t
       | _ => none).eraseDups
+  have hrs : RefsHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (knownRefs R r L) := fun t ht =>
+    (List.mem_append.mp ht).elim (hrs0 t) (hLR t)
   have hA := appTermsOf_ok hty hsat.1 hJ
   have hS := sigOk_of_check hD (foData_of_source hsrc') hsrc.1.1.1.2
   have h0 : GHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M ((typedRefs R r L).map (fun t => ([], t)) ++
+      (linkCT O (linkCd O R.program) R L) M ((knownRefs R r L).map (fun t => ([], t)) ++
         ((codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J) ++
             symRefs (linkBuild R r L) (symCalls r)) ++
-          codeResults R r L (typedRefs R r L) (appTermsOf (dataOf r) (sigsR r) J))) := by
+          codeResults R r L (knownRefs R r L) (appTermsOf (dataOf r) (sigsR r) J))) := by
     intro G r' hm
     rcases List.mem_append.mp hm with hm | hm
     · obtain ⟨r'', hr', heq⟩ := List.mem_map.mp hm
@@ -715,7 +726,7 @@ theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     · exact codeResults_ok hO hTW hty hsrc' hP hG hL hM hsat.1 hrs hA _ _ hm
   refine close_sound (fun t ht G' t' hm => ?_) _ _ _ h0 h0
   rcases List.mem_append.mp hm with hm | hm
-  · refine steps_sound hO hTW hD hty hsat.1 (constDefs_ok hty hsat.1 fun c hc => ?_)
+  · refine steps_sound hO hTW hD (fun _ _ _ h => h) hty hsat.1 (constDefs_ok hty hsat.1 fun c hc => ?_)
       (fun _ h => absurd h List.not_mem_nil) ht G' t' hm
     obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
     exact hsat.2 t ht
@@ -759,6 +770,8 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
       (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
+    (hLR : RefsHold (dataOf r) O R.program (L.sig R).ctors
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M (lamRefs R r L))
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) :
@@ -774,7 +787,7 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
   · exact leafClauses_sound hty hsat.1 hl
-      (typedAll_ok hO hTW hty hsrc' hP hG hL hV hM hsat hJ) c hc
+      (dropRefuted_ok hty hsat.1 (typedAll_ok hO hTW hty hsrc' hP hG hL hV hM hLR hsat hJ)) c hc
   · exact chosenClauses_sound hty hsat.1 _ c hc
 
 end Sound

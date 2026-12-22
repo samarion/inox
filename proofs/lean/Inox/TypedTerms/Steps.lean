@@ -114,10 +114,15 @@ def subterms (t : SmtTerm) : List SmtTerm :=
 termination_by sizeOf t
 decreasing_by exact argsOf_lt ‹_›
 
-/-- The definitions `(= c d)` of constants among the clauses `Cs`, but of those of regular
+/-- The conjuncts of the clause `t`. -/
+def andParts : SmtTerm → List SmtTerm
+  | .and a b => andParts a ++ andParts b
+  | t => [t]
+
+/-- The definitions `(= c d)` of constants among the conjuncts of the clauses `Cs`, but of those of regular
 languages, whose equality is not that of their values. -/
 def constDefs (Cs : List SmtTerm) : List (SmtTerm × SmtTerm) :=
-  Cs.filterMap fun t => match t with
+  (Cs.flatMap andParts).filterMap fun t => match t with
     | .eq (.UConst s T) d =>
       if decide (__smtx_typeof (.UConst s T) ≠ .RegLan) &&
         decide (__smtx_typeof (.UConst s T) ≠ .None) then some (.UConst s T, d) else none
@@ -243,17 +248,32 @@ def DfltsOk (M : SmtModel) (dflts : List (SmtTerm × SmtTerm)) : Prop :=
   ∀ p ∈ dflts, ∀ m, __smtx_model_eval M p.1 = .Map m →
     __smtx_model_eval M p.2 = __smtx_map_get_default m
 
+theorem andParts_ok {M : SmtModel} : ∀ (t : SmtTerm), __smtx_model_eval M t = .Boolean true →
+    ∀ c ∈ andParts t, __smtx_model_eval M c = .Boolean true := by
+  intro t
+  fun_induction andParts t with
+  | case1 a b ha hb =>
+    intro h c hc
+    simp only [__smtx_model_eval] at h
+    cases h1 : __smtx_model_eval M a <;> cases h2 : __smtx_model_eval M b <;>
+      simp only [h1, h2, __smtx_model_eval_and, SmtValue.Boolean.injEq, reduceCtorEq] at h
+    simp only [native_and, Bool.and_eq_true] at h
+    rcases List.mem_append.mp hc with hc | hc
+    · exact ha (by rw [h1, h.1]) c hc
+    · exact hb (by rw [h2, h.2]) c hc
+  | case2 => intro h c hc; cases List.mem_singleton.mp hc; exact h
+
 theorem constDefs_ok (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {Cs : List SmtTerm}
     (hC : ∀ c ∈ Cs, __smtx_model_eval M c = .Boolean true) : DefsOk M (constDefs Cs) := by
   intro p hp
-  simp only [constDefs, List.mem_filterMap] at hp
-  obtain ⟨t, ht, hp⟩ := hp
+  simp only [constDefs, List.mem_filterMap, List.mem_flatMap] at hp
+  obtain ⟨t, ⟨c, hc, ht⟩, hp⟩ := hp
   split at hp
   · split at hp
     · next h =>
       cases hp
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      exact eval_eq_of_def hty hwf h.1 h.2 (hC _ ht)
+      exact eval_eq_of_def hty hwf h.1 h.2 (andParts_ok c (hC c hc) _ ht)
     · cases hp
   · cases hp
 
@@ -425,18 +445,31 @@ def sigmaRefs (D : List Data) (r : TRef) (ps : List Param) (U : Ty) : List TRef 
       (r.k.comps (ps.length + 1)) (ps ++ [.Param "" U])
   | _, _ => []
 
+/-- The kinds of the `n` fields of a value of the kind `k` that the constructor `c` makes: those that
+`fk` gives `c`, where `k` checks the codes of function values in it. -/
+def fieldKs (fk : Id → Option (List LK)) (k : LK) (c : Id) (n : Nat) : List LK :=
+  match k, fk c with
+  | .data _, some ks => if ks.all LK.plain && ks.length == n then ks else .replicate n .any
+  | _, _ => .replicate n .any
+
+/-- `i` is the only constructor of the datatype `dd` of Logos, which is that of the sort `a` of the
+query: the values of the sort are constructed by it. -/
+def onlyCtor (D : List Data) (a : Id) (s : native_String) (dd : SmtDatatypeDecl) (i : Nat) : Bool :=
+  (dataOfSort D s dd).any fun d => d.name == a && d.ctors.length == 1 && i == 0
+
 /-- The fields of the constructor `i` of the datatype `dd` of Logos in the sort `sI` of the input
 that `z` holds a value of, of the type arguments `args`, where one constructor of the input is
 lowered to it. -/
 def ctorRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+    (fk : Id → Option (List LK))
     (r : TRef) (sI : Id) (args : List Ty) (s : native_String) (dd : SmtDatatypeDecl) (i : Nat) :
     List TRef :=
   match dataOfSort D s dd, lookup_sort ss sI with
   | some d, .Ok (.Sort _ tparams _ _) => match d.ctors[i]? with
     | some (c', fs') => match cs.filter fun | .Constructor c s _ => K c == some c' && s == sI with
-      | [.Constructor _ _ fields] =>
+      | [.Constructor c _ fields] =>
         paramRefs (fun j => .Apply (.DtSel s dd i j) r.z) (fs'.map Prod.snd)
-          (bind_types tparams args r.tenv) 0 [] (List.replicate fields.length .any) fields
+          (bind_types tparams args r.tenv) 0 [] (fieldKs fk r.k c fields.length) fields
       | _ => []
     | none => []
   | _, _ => []
@@ -444,6 +477,7 @@ def ctorRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id
 /-- The terms that hold values of the parts of the type of `r`, each with the conditions under
 which it may not. -/
 def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+    (fk : Id → Option (List LK))
     (sc : Scan) (r : TRef) : List (List SmtTerm × TRef) :=
   match r.T with
   | .RefinementType _ U _ => [([], { r with T := U })]
@@ -467,9 +501,9 @@ def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : I
         else []
     | _ => []
   | .ADTType sI args => match r.A with
-    | .ADTType _ [] => sc.sels.flatMap fun ((s, dd, i), t) =>
-        if t = r.z then (ctorRefs D cs ss K r sI args s dd i).map
-          ([.not (.Apply (.DtTester s dd i) r.z)], ·)
+    | .ADTType a [] => sc.sels.flatMap fun ((s, dd, i), t) =>
+        if t = r.z then (ctorRefs D cs ss K fk r sI args s dd i).map
+          (if onlyCtor D a s dd i then [] else [.not (.Apply (.DtTester s dd i) r.z)], ·)
         else []
     | _ => []
   | .TypeParameter x => match lookup_type r.tenv x with
@@ -485,8 +519,9 @@ def aliasSteps (defs : List (SmtTerm × SmtTerm)) (r : TRef) : List (List SmtTer
 
 /-- One step from the term of `r`. -/
 def steps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+    (fk : Id → Option (List LK))
     (sc : Scan) (r : TRef) : List (List SmtTerm × TRef) :=
-  aliasSteps sc.defs r ++ partSteps D cs ss K sc r
+  aliasSteps sc.defs r ++ partSteps D cs ss K fk sc r
 
 /-! ## The steps are sound -/
 
@@ -794,6 +829,78 @@ theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c c0 s : Id} {fs : List P
     · obtain ⟨h1, h2⟩ := lookup_ctor_mem h
       exact ⟨h1, List.mem_cons_of_mem _ h2⟩
 
+theorem vk_dfs : ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.plain = true →
+    VKs K C ks vs vs' → DFs CT ks vs vs' → VKs K C ks vs vs' CT
+  | [], [], [], _, _, _ => trivial
+  | k :: ks, v :: vs, v' :: vs', hp, h, hd => by
+    simp only [List.all_cons, Bool.and_eq_true] at hp
+    cases hd with
+    | cons h1 h2 =>
+    exact ⟨vk_of_vr_df hp.1 (vr_of_vk hp.1 h.1) (.inr h1), vk_dfs hp.2 h.2 h2⟩
+  | [], _ :: _, _, _, h, _ | [], [], _ :: _, _, h, _ | _ :: _, [], _, _, h, _
+  | _ :: _, _ :: _, [], _, h, _ => (h : False).elim
+
+theorem vks_plain_ct (hpl : CT.plain = true) : ∀ {ks : List LK} {vs vs' : List Value},
+    ks.all LK.plain = true → VKs K C ks vs vs' → VKs K C ks vs vs' CT
+  | [], [], [], _, _ => trivial
+  | k :: ks, v :: vs, v' :: vs', hp, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at hp
+    exact ⟨vk_of_vr_df hp.1 (vr_of_vk hp.1 h.1) (.inl hpl), vks_plain_ct hpl hp.2 h.2⟩
+  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | _ :: _, [], _, _, h
+  | _ :: _, _ :: _, [], _, h => (h : False).elim
+
+/-- The values of parameters of any kinds are of plain kinds. -/
+theorem lTypedPs_plain {P : Program} : ∀ {ps : List Param} {E : Env} {ks : List LK}
+    {vs vs' : List Value}, LTypedPs O P K C E (.replicate ps.length .any) ps vs vs' →
+    ks.all LK.plain = true → ks.length = ps.length → LTypedPs O P K C E ks ps vs vs'
+  | [], _, ks, vs, vs', h, _, hl => by cases List.length_eq_zero_iff.mp hl; exact h
+  | .Param _ _ :: ps, _, ks, vs, vs', h, hp, hl => by
+    cases ks <;> cases vs <;> cases vs' <;>
+      simp only [List.length_cons, List.replicate_succ, LTypedPs, List.length_nil] at h hl
+    · omega
+    · simp only [List.all_cons, Bool.and_eq_true] at hp
+      exact ⟨⟨h.1.1, vk_of_vr_df hp.1 h.1.2 (.inl rfl)⟩, lTypedPs_plain h.2 hp.2 (by omega)⟩
+
+/-- The codes of the fields of a value without closures are checked at any kinds. -/
+theorem dfs_noClo : ∀ {ks : List LK} {vs vs' : List Value}, VKs K C ks vs vs' →
+    any_has_closure vs = false → DFs CT ks vs vs'
+  | [], [], [], _, _ => .nil
+  | _ :: _, _ :: _, _ :: _, h, hc => by
+    simp only [any_has_closure, Bool.or_eq_false_iff] at hc
+    exact .cons (.noClo hc.1) (dfs_noClo h.2 hc.2)
+  | [], _ :: _, _, h, _ | [], [], _ :: _, h, _ | _ :: _, [], _, h, _
+  | _ :: _, _ :: _, [], h, _ => (h : False).elim
+
+/-- The fields of a value of a datatype are of the kinds of `fieldKs`. -/
+theorem fieldKs_ok {P : Program} {fk : Id → Option (List LK)}
+    (hfk : CT.plain = false → ∀ c ks, fk c = some ks → CT.fk c = some ks) {k : LK} {c c' : Id}
+    {tps tps' : List Ty} {ps : List Param} {E : Env} {vs vs' : List Value}
+    (h : LTypedPs O P K C E (.replicate ps.length .any) ps vs vs')
+    (hv : VK K C k (.ADTV c tps vs) (.ADTV c' tps' vs') CT) :
+    LTypedPs O P K C E (fieldKs fk k c ps.length) ps vs vs' ∧
+      VKs K C (fieldKs fk k c ps.length) vs vs' CT := by
+  have h0 := And.intro h (vks_any (CT := CT) (lTypedPs_vks h))
+  unfold fieldKs
+  split
+  · next s ks hks =>
+    split
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      have h1 := lTypedPs_plain h hc.1 hc.2
+      refine ⟨h1, ?_⟩
+      cases hpl : CT.plain
+      · rcases (vk_data.mp hv).2 with h2 | h2
+        · rw [hpl] at h2; cases h2
+        refine vk_dfs hc.1 (lTypedPs_vks h1) ?_
+        cases h2 with
+        | data hc' hd => rw [hfk hpl c ks hks] at hc'; cases hc'; exact hd
+        | dataNo hn => exact (hn _ _ _ _ _ _ rfl rfl).elim
+        | other _ _ hd => exact absurd rfl (hd s)
+        | noClo hn => exact dfs_noClo (lTypedPs_vks h1) (by simpa [has_closure] using hn)
+      · exact vks_plain_ct hpl hc.1 (lTypedPs_vks h1)
+    · exact h0
+  · exact h0
+
 theorem lTypedPs_length {P : Program} : ∀ {ps : List Param} {E : Env} {ks : List LK}
     {vs vs' : List Value}, LTypedPs O P K C E ks ps vs vs' → vs.length = ps.length
   | [], _, ks, vs, vs', h => by
@@ -802,15 +909,36 @@ theorem lTypedPs_length {P : Program} : ∀ {ps : List Param} {E : Env} {ks : Li
     cases ks <;> cases vs <;> cases vs' <;> simp only [LTypedPs] at h
     simp [lTypedPs_length h.2]
 
+/-- The values of a datatype of one constructor are constructed by it. -/
+theorem onlyCtor_tester (hD : DataOk D) {a : Id} {s : native_String} {dd : SmtDatatypeDecl}
+    {i : Nat} (h : onlyCtor D a s dd i = true) {w : Value} (hw : HasV D w (.ADTType a [])) :
+    __smtx_model_eval_dt_tester s dd i (trV D w) = .Boolean true := by
+  simp only [onlyCtor, Option.any_eq_true] at h
+  obtain ⟨d, hd, h⟩ := h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨hn, hl⟩, rfl⟩ := h
+  obtain ⟨hdm, rfl, rfl⟩ := dataOfSort_spec hd
+  obtain ⟨c, vs, d', i', fs, rfl, hc, hn', -⟩ := hasV_data hw
+  obtain ⟨hd', hi'⟩ := findCtor_spec hc
+  have hdd : d' = d := data_eq_of_name hD.nodup hd' hdm (hn'.trans hn.symm)
+  subst hdd
+  have : i' = 0 := by
+    have := (List.getElem?_eq_some_iff.mp hi').1
+    omega
+  subst this
+  exact eval_tester_ctor hc
+
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
 include hO hTW hD
 
 /-- Each step from a term that holds a value of its type is one, unless one of its conditions
 holds. -/
-theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
+theorem partSteps_sound {fk : Id → Option (List LK)}
+    (hfk : CT.plain = false → ∀ c ks, fk c = some ks → CT.fk c = some ks)
+    (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     (hdefs : DefsOk M sc.defs) (hdf : DfltsOk M sc.dflts) {r : TRef}
     (hr : RefHold D O (.Program fns cs ss is fe ft) K C CT M r) :
-    GHold D O (.Program fns cs ss is fe ft) K C CT M (partSteps D cs ss K sc r) := by
+    GHold D O (.Program fns cs ss is fe ft) K C CT M (partSteps D cs ss K fk sc r) := by
   obtain ⟨tenv, ctx, z, k, T, A⟩ := r
   obtain ⟨bs, hc, v, w, he, hA, hT, hV⟩ := hr
   simp only at hc he hA hT hV
@@ -941,10 +1069,15 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
       split at hm
       · obtain ⟨r0, hr0, heq⟩ := List.mem_map.mp hm
         cases heq
-        by_cases hg : __smtx_model_eval M (.not (.Apply (.DtTester s dd i) z)) = .Boolean true
-        · exact .inl ⟨_, List.mem_singleton_self _, hg⟩
+        by_cases hg : onlyCtor D a s dd i = false ∧
+            __smtx_model_eval M (.not (.Apply (.DtTester s dd i) z)) = .Boolean true
+        · exact .inl ⟨_, by rw [hg.1]; exact List.mem_singleton_self _, hg.2⟩
         right
         have htst : __smtx_model_eval_dt_tester s dd i (trV D w) = .Boolean true := by
+          cases hon : onlyCtor D a s dd i
+          swap
+          · exact onlyCtor_tester hD hon hA
+          replace hg : ¬ _ := fun h => hg ⟨hon, h⟩
           have e1 : __smtx_model_eval M (.not (.Apply (.DtTester s dd i) z)) =
               __smtx_model_eval_not (__smtx_model_eval_dt_tester s dd i (trV D w)) := by
             simp only [__smtx_model_eval, he]
@@ -977,8 +1110,8 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
               rw [hcands] at hin
               simp only [List.mem_singleton, Constructor.Constructor.injEq] at hin
               obtain ⟨rfl, -, rfl⟩ := hin
-              have hks := vks_any (CT := CT) (lTypedPs_vks hps)
-              rw [lTypedPs_length hps] at hps hks
+              rw [lTypedPs_length hps] at hps
+              obtain ⟨hps, hks⟩ := fieldKs_ok hfk hps hV
               refine paramRefs_sound (tenv := bind_types tparams args tenv) (ctx := [])
                 (bs := []) hps hks trivial (fun j w A hw hAj => ?_) _ hr0
               rw [Nat.zero_add] at hAj ⊢
@@ -1010,10 +1143,12 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
 
 /-- Each step from a term that holds a value of its type is one, unless one of its conditions
 holds. -/
-theorem steps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
+theorem steps_sound {fk : Id → Option (List LK)}
+    (hfk : CT.plain = false → ∀ c ks, fk c = some ks → CT.fk c = some ks)
+    (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     (hdefs : DefsOk M sc.defs) (hdf : DfltsOk M sc.dflts) {r : TRef}
     (hr : RefHold D O (.Program fns cs ss is fe ft) K C CT M r) :
-    GHold D O (.Program fns cs ss is fe ft) K C CT M (steps D cs ss K sc r) := by
+    GHold D O (.Program fns cs ss is fe ft) K C CT M (steps D cs ss K fk sc r) := by
   intro G r' hm
   rcases List.mem_append.mp hm with hm | hm
   · obtain ⟨⟨c, d⟩, hcd, hm⟩ := List.mem_filterMap.mp hm
@@ -1025,7 +1160,7 @@ theorem steps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     · split at hm
       · next hz => cases hm; exact .inr ⟨bs, hc, v, w, by rw [← he, ← hz]; exact hd.symm, h⟩
       · cases hm
-  · exact partSteps_sound hO hTW hD hty hwf hdefs hdf hr G r' hm
+  · exact partSteps_sound hO hTW hD hfk hty hwf hdefs hdf hr G r' hm
 
 end Sound
 
