@@ -603,21 +603,31 @@ equation is given under the condition that this value is the lambda
 (`guardedAt`).
 
 **Two function values that differ.** A fact that two function values differ has
-variables of the query for the arguments where they do, and for whether their
-values there differ. It says that where the two differ, their applications at
-these arguments fail differently, or neither fails and the values differ.
+variables of the query for the arguments where they do, and a constant that a
+step defines as whether their values there differ. It says that where the two
+differ, their applications at these arguments fail differently, or neither
+fails and the values differ.
 
-- It holds where the values of these variables are such a witness (`WitV`): one
+- It holds where the values of these variables are such a witness (`WitVF`): one
   function value has a value at the arguments and the other has none, or both
-  have one and the variable of whether they differ is true. The theorem asks
-  this of the solution, and the check then takes
-  the clause of the fact (`witClausesV`, `witClausesV_sound`).
+  have values that differ. Where functions are total, only the latter is a
+  witness (`WitVT`). The theorem asks this of the solution, and the check then
+  takes the clause of the fact (`witClausesV`, `witClausesV_sound`).
+- The input is extended by such arguments, which are variables of its own
+  (`addVarsL` of [`DiffInput.lean`](../Inox/Joined/DiffInput.lean)): they exist
+  where the two differ, and are any values of their types elsewhere. So the
+  input doesn't have to say that the two differ: it may say so in a disjunction
+  or under an assumption.
+- The two function values are those of variables or lambdas of the input
+  (`side_value` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)), which
+  the link lowers to the variables of the fact (`witFOk`). Where functions are
+  total, a lambda has a value at every argument where its body assumes nothing,
+  divides only integers by literals, selects only fields that every
+  constructor has, and calls only functions whose bodies do so and aren't
+  recursive (`valued` of [`AlwaysValued.lean`](../Inox/Joined/AlwaysValued.lean)).
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).
-- Where no application fails, the fact is only that the variable of whether the
-  values differ is true where the two function values differ, and its clause
-  holds where that is so of the values (`wit0Of`, `WitV0`).
 
 **The values of a lambda.** The application of the dispatcher to a lambda that
 is the closure of its body is the body at the arguments, or the body fails
@@ -1522,9 +1532,7 @@ A type of function values over integers and Booleans may refine its parameters a
 `(x: {x | x > 0}) => {r | r > x}` does. A function value of the type without refinements is of it unless,
 for one of the refinements of the result, the refinement is false at some arguments of which those of
 the parameters hold (`refinedNegs_ok`,
-[`TypedTerms/FnForalls.lean`](../Inox/TypedTerms/FnForalls.lean)). Where the query unrolls such a
-typing at an argument that nothing else names, that argument is read as a counterexample of the
-quantifier that says so (`withTypingArgs`, [`Terms.lean`](../Inox/Terms.lean)).
+[`TypedTerms/FnForalls.lean`](../Inox/TypedTerms/FnForalls.lean)).
 
 ### Quantifiers that are false
 
@@ -1601,6 +1609,10 @@ conclusion is.
   its disjuncts before the last are lowered to those at their positions, and
   the last, which holds where they are false, as constraints that hold are
   (`or_cons_true`), so that a quantifier may be its last disjunct.
+- **Conjunctions.** A quantifier of a conjunction that holds is lowered to quantifiers of its conjuncts.
+  Where functions are partial, an instance where a conjunct gets stuck is skipped, so each conjunct
+  holds only where those before it do: `forall x. p && q` gives `forall x. p` and `forall x. p ==> q`
+  (`andSplits`, `andSplits_holds`).
 - **Instances at skolems.** Where it holds, a quantifier of one parameter may
   also be lowered to `(=> true b)`, where `b` is its body at an integer
   variable of the query that no variable of the input is matched with, as Inox

@@ -316,7 +316,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunArrow p.2 ||
       (smKind L.τ (L.elemData R) p.2).isSome || isTupTy p.2)),
    ("each expression of the query is what a constraint is lowered to",
-    Qt.all (fun q' => Inox.Joined.truthDefOk R r L q' || litOk L W Γt Qt q' || Inox.Joined.witDefOk L W Γt Qt (Inox.Joined.holdOf R r L) q' ||
+    Qt.all (fun q' => Inox.Joined.truthDefOk R r L q' || litOk L W Γt Qt q' ||
       (R.final.any fun q => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ R.heldFacts (L.cg R) L.ω (Link.exs R) 1000 q (lamSub L q')) ||
       R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowR R r L q q')),
    ("the functions of the input are lowered to those of Logos", L.φ.all (fun (f, _) =>
@@ -522,7 +522,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       s!"stops at {shape a} lowered to {shape a'}: {ppE 6 a} ~> {ppE 6 a'}{ctx}\n    in {ppE 12 q}\n    ~> {ppE 12 q'}"
   let unmatched := if Qt.length == R.final.length then [] else
     [s!"{R.final.length} constraints for {Qt.length} expressions of the query"] ++
-    ((Qt.filter fun q' => !(Inox.Joined.truthDefOk R r L q' || litOk L W Γt Qt q' || Inox.Joined.witDefOk L W Γt Qt (Inox.Joined.holdOf R r L) q' ||
+    ((Qt.filter fun q' => !(Inox.Joined.truthDefOk R r L q' || litOk L W Γt Qt q' ||
       (R.final.any fun q => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ R.heldFacts (L.cg R) L.ω (Link.exs R) 1000 q (lamSub L q')) ||
       R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowR R r L q q')).map
       fun q' => s!"unmatched expression of the query: {ppE 8 q'}")
