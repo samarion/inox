@@ -885,12 +885,15 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   that for values of the variables of the query of their
   types in that program, which the values that the input's are lowered to are
   (`lower_typed`, where a refinement of a field may come from the type
-  arguments, `refPos`, `typedCheck`). A refinement of a field is one of the
-  integers or the Booleans, or of a refinement of them, such as
-  `{x: {y: Int | y != 0} | p(x)}` (`refBase`), by a predicate on the value
-  alone (`PureExpr`): arithmetic, comparisons, negations, implications,
-  assumptions, and equalities of which a side evaluates to no structured value
-  (`scalarOut`), so that every program compares them alike (`value_eq_scalar`).
+  arguments, `refPos`, `typedCheck`). A refinement of a field is one of
+  any type, or of a refinement of one, such as `{x: {y: Int | y != 0} | p(x)}`,
+  by a predicate on the value alone (`PureExpr`): arithmetic, comparisons,
+  negations, implications, assumptions, and equalities of which a side
+  evaluates to no structured value (`scalarOut`), so that every program
+  compares them alike (`value_eq_scalar`). Such a predicate has the same value
+  at a value of the input and at what it is lowered to, whatever the type: they
+  are the same primitive value, or it can use neither (`Alike`,
+  `eval_pure_alike`).
   The field of Logos is refined by the conjunction of the predicates of the
   chain, renamed to the outer variable (`chainPred`, `chainPure`), with the
   assumptions of the predicate as conjunctions (`normTop`, as an assumption
@@ -1171,9 +1174,9 @@ types them.
   applications, with its code, is assumed (`Link.resultRefs`), which holds
   since the interpretation is of that type (`rrOk_link`).
 - **Calls lowered under their refinement.** A call of an uninterpreted function
-  without type parameters whose result is refined, of a dependent type of
-  integers and Booleans, may also be lowered under the assumption of the
-  refinement, where its parameters are the lowered arguments and its result is
+  without type parameters whose result is refined, of a dependent type whose
+  parameters are of primitive types (`basicTy`), may also be lowered under the
+  assumption of the refinement, where its parameters are the lowered arguments and its result is
   the lowered call (`Lowers.unintRef`, `Link.refsOf`), which holds since the
   interpretation is of that type (`ref_holds`). The refinement is lowered with
   the functions whose bodies assume none (`LSig.base`, `Link.rfreeOf`,
@@ -1360,6 +1363,16 @@ values of any type of parameters and results of the link, dependent on the argum
 two readings of the query: where it applies their codes, and where a dispatcher applies them. The
 checker uses the clauses with these typings (`typedAppsX`), as the calls that give values are known
 in the intended models of its steps.
+
+A typing of a function value at its type without refinements holds of the closures of the lambdas of
+the query too (`Link.clTyped`). Inox gives a closure such a type (`has_type_of_funPlain`,
+[`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)) where it is admissible and evaluation
+takes the arguments that Inox types to values of the type of the result. The closures of a lambda
+whose body type checks are admissible (`admissible_lam_caps`), whatever function values, reals and
+datatypes they capture: the instances of functions that the semantics checks each captured value
+with are merged with those of the body. The parameters may be of function types; sets, bags and maps
+are left out, as are the results of other function values, and total functions, where a closure has
+a type only if its applications terminate.
 
 The converse, that a term is of a type, comes from the same types
 (`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the

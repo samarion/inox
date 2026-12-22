@@ -2235,6 +2235,8 @@ def fnTy (tl : List native_String) : FnTy → Ty
   | .base T => tyOf tl T
   | .fn as b => .FunctionType (fnTys tl as) (fnTy tl b)
   | .set a => .SetType (fnTy tl a)
+  | .tup as => .TupleType (fnTys tl as)
+  | .map a b => .MapType (fnTy tl a) (fnTy tl b)
 /-- The types of `fnTy`. -/
 def fnTys (tl : List native_String) : List FnTy → List Ty
   | [] => []

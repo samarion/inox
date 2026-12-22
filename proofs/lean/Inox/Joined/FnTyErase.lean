@@ -115,23 +115,145 @@ theorem apply_with_length {O : Oracle} {qa : Question → Bool} {P : Program} {f
     | Ok bs => rw [bind_all_length hb, Inox.Simplified.param_ids_length]
     | _ => simp [hb] at ha
 
-omit [Bridge.FunTyping] in
-theorem erase_all_intOrBool : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = true) →
-    erase_all Ts = Ts
-  | [], _ => rfl
-  | T :: Ts, h => by
-    have h1 := h T List.mem_cons_self
-    simp only [erase_all, erase_all_intOrBool fun U hU => h U (List.mem_cons_of_mem _ hU)]
-    cases T <;> simp_all [intOrBool, erase]
+omit [Inox.Bridge.FunTyping] in
+mutual
+/-- A type of `detTy` has no refinements. -/
+theorem detTy_erase : ∀ {T : Ty}, detTy T = true → erase T = T
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
+  | .TypeParameter _, _ => by simp only [erase]
+  | .TupleType _, h => by
+    simp only [detTy] at h; simp only [erase, detTys_erase h]
+  | .SetType _, h | .BagType _, h => by
+    simp only [detTy] at h; simp only [erase, detTy_erase h]
+  | .MapType _ _, h => by
+    simp only [detTy, Bool.and_eq_true] at h
+    simp only [erase, detTy_erase h.1, detTy_erase h.2]
+  | .RefinementType _ _ _, h | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h
+  | .PiType _ _, h | .SigmaType _ _, h => by simp [detTy] at h
+theorem detTys_erase : ∀ {Ts : List Ty}, detTys Ts = true → erase_all Ts = Ts
+  | [], _ => by simp only [erase_all]
+  | _ :: _, h => by
+    simp only [detTys, Bool.and_eq_true] at h
+    simp only [erase_all, detTy_erase h.1, detTys_erase h.2]
+end
 
+section Det
+omit [Bridge.FunTyping]
+variable {O : Oracle} {P P' : Program} (hTW : O.TypingWF P') {E : List Binding}
+include hTW
+
+theorem detC_all {T : Ty} (h : ∀ v, ∃ β, O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) β) :
+    ∀ xs, ∃ β, O.DetC QEquiv.SQ (.all_have_type P (.Env [] E) xs T) β
+  | [] => ⟨_, hTW.step fun _ _ => rfl⟩
+  | x :: xs => by
+    obtain ⟨b, h1⟩ := h x
+    obtain ⟨c, h2⟩ := detC_all h xs
+    exact ⟨b && c, hTW.step fun qa hqa => by
+      simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2]⟩
+
+theorem detC_bag {T : Ty} (h : ∀ v, ∃ β, O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) β) :
+    ∀ xs, ∃ β, O.DetC QEquiv.SQ (.bag_has_type P (.Env [] E) xs T) β
+  | [] => ⟨_, hTW.step fun _ _ => rfl⟩
+  | .BagEntry x n :: xs => by
+    obtain ⟨b, h1⟩ := h x
+    obtain ⟨c, h2⟩ := detC_bag h xs
+    exact ⟨(decide (0 < n) && b) && c, hTW.step fun qa hqa => by
+      simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2]⟩
+
+theorem detC_map {K V : Ty} (hK : ∀ v, ∃ β, O.DetC QEquiv.SQ (.has_type P (.Env [] E) v K) β)
+    (hV : ∀ v, ∃ β, O.DetC QEquiv.SQ (.has_type P (.Env [] E) v V) β) :
+    ∀ xs, ∃ β, O.DetC QEquiv.SQ (.map_has_type P (.Env [] E) xs K V) β
+  | [] => ⟨_, hTW.step fun _ _ => rfl⟩
+  | .MapEntry x y :: xs => by
+    obtain ⟨a, h0⟩ := hK x
+    obtain ⟨b, h1⟩ := hV y
+    obtain ⟨c, h2⟩ := detC_map hK hV xs
+    exact ⟨(a && b) && c, hTW.step fun qa hqa => by
+      simp only [Oracle.rhsWith, hqa.2 _ _ h0, hqa.2 _ _ h1, hqa.2 _ _ h2]⟩
+
+mutual
+/-- Whether a value is of a type of `detTy` is determined. -/
+theorem detC_detTy : ∀ {T : Ty}, detTy T = true → ∀ v,
+    ∃ β, O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) β
+  | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _ | .RealType, _, _
+  | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _ | .RoundingModeType, _, _ =>
+    ⟨_, hTW.step fun _ _ => rfl⟩
+  | .TypeParameter a, _, v => ⟨match v with | .GenericV b _ => decide (a = b) | _ => false,
+      hTW.step fun qa _ => by cases v <;> simp [Oracle.rhsWith, env_types, lookup_type]⟩
+  | .TupleType Ts, h, v => by
+    simp only [detTy] at h
+    cases v
+    case TupleV vs =>
+      obtain ⟨b, hb⟩ := detC_detTys h vs
+      exact ⟨b, hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ hb]⟩
+    all_goals exact ⟨false, hTW.step fun _ _ => rfl⟩
+  | .SetType T, h, v => by
+    simp only [detTy] at h
+    cases v
+    case SetV t xs =>
+      obtain ⟨b, hb⟩ := detC_all hTW (detC_detTy h) xs
+      exact ⟨_, hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ hb]; rfl⟩
+    all_goals exact ⟨false, hTW.step fun _ _ => rfl⟩
+  | .BagType T, h, v => by
+    simp only [detTy] at h
+    cases v
+    case BagV t xs =>
+      obtain ⟨b, hb⟩ := detC_bag hTW (detC_detTy h) xs
+      exact ⟨_, hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ hb]; rfl⟩
+    all_goals exact ⟨false, hTW.step fun _ _ => rfl⟩
+  | .MapType K V, h, v => by
+    simp only [detTy, Bool.and_eq_true] at h
+    cases v
+    case MapV k t xs d =>
+      obtain ⟨b, hb⟩ := detC_map hTW (detC_detTy h.1) (detC_detTy h.2) xs
+      obtain ⟨c, hc⟩ := detC_detTy h.2 d
+      exact ⟨_, hTW.step fun qa hqa => by
+        simp only [Oracle.rhsWith, hqa.2 _ _ hb, hqa.2 _ _ hc]; rfl⟩
+    all_goals exact ⟨false, hTW.step fun _ _ => rfl⟩
+  | .RefinementType _ _ _, h, _ | .FunctionType _ _, h, _ | .ADTType _ _, h, _ | .PropType, h, _
+  | .PiType _ _, h, _ | .SigmaType _ _, h, _ => by simp [detTy] at h
+theorem detC_detTys : ∀ {Ts : List Ty}, detTys Ts = true → ∀ vs,
+    ∃ β, O.DetC QEquiv.SQ (.have_types P (.Env [] E) vs Ts) β
+  | [], _, [] | [], _, _ :: _ | _ :: _, _, [] => ⟨_, hTW.step fun _ _ => rfl⟩
+  | T :: Ts, h, v :: vs => by
+    simp only [detTys, Bool.and_eq_true] at h
+    obtain ⟨b, h1⟩ := detC_detTy h.1 v
+    obtain ⟨c, h2⟩ := detC_detTys h.2 vs
+    exact ⟨b && c, hTW.step fun qa hqa => by
+      simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2]⟩
+end
+
+/-- Whether values are of the types of the parameters of a dependent type, of types of `detTy`, is
+determined, and is the same whether the parameters are bound to them or not. -/
+theorem detC_params : ∀ {qs : List Param}, detTys (param_types qs) = true → ∀ (vs : List Value)
+    (E' : List Binding), ∃ β, O.DetC QEquiv.SQ (.have_types P (.Env [] E) vs (param_types qs)) β ∧
+      O.DetC QEquiv.SQ (.params_have_types P (.Env [] E') vs qs) β
+  | [], _, [], _ => ⟨_, hTW.step fun _ _ => rfl, hTW.step fun _ _ => rfl⟩
+  | [], _, _ :: _, _ => ⟨_, hTW.step fun _ _ => rfl, hTW.step fun _ _ => rfl⟩
+  | .Param _ _ :: _, _, [], _ => ⟨_, hTW.step fun _ _ => rfl, hTW.step fun _ _ => rfl⟩
+  | .Param x T :: qs, h, v :: vs, E' => by
+    simp only [param_types, detTys, Bool.and_eq_true] at h
+    obtain ⟨b, h1⟩ := detC_detTy (P := P) (E := E) hTW h.1 v
+    have h1' : O.DetC QEquiv.SQ (.has_type P (.Env [] E') v T) b := by
+      have h2 := h1
+      rw [← detTy_erase h.1] at h2 ⊢
+      exact h2.inv hTW.rhs_sq sq_has_type_erase
+    obtain ⟨c, h3, h4⟩ := detC_params h.2 vs (.Binding x v :: E')
+    exact ⟨b && c, hTW.step fun qa hqa => by
+      simp only [Oracle.rhsWith, param_types, hqa.2 _ _ h1, hqa.2 _ _ h3], hTW.step fun qa hqa => by
+      simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ h1', hqa.2 _ _ h4]⟩
+end Det
+
+omit [Inox.Bridge.FunTyping] in
 /-- A closure that terminates on the arguments of the types of the parameters of a dependent type
-of function values of integers and Booleans terminates on the arguments of their types. -/
+of function values, of types of `detTy`, terminates on the arguments of their types. -/
 theorem fterm_of_pterm {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {env : Env} {f : Value} {qs : List Param} (hq : ∀ T ∈ param_types qs, intOrBool T = true)
-    (h : O.pi_terminates P env f qs = true) :
-    O.function_terminates P env f (param_types qs) = true := by
-  have hd : O.DetC QEquiv.SQ (.pi_terminates P env f qs) true := hTW.det hO h
-  refine hTW.detC (.function_terminates P env f (param_types qs)) true
+    {E : List Binding} {f : Value} {qs : List Param} (hq : detTys (param_types qs) = true)
+    (h : O.pi_terminates P (.Env [] E) f qs = true) :
+    O.function_terminates P (.Env [] E) f (param_types qs) = true := by
+  have hd : O.DetC QEquiv.SQ (.pi_terminates P (.Env [] E) f qs) true := hTW.det hO h
+  refine hTW.detC (.function_terminates P (.Env [] E) f (param_types qs)) true
     (hTW.step fun qa hqa => ?_)
   have hr := hd.rhs hqa
   obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
@@ -140,27 +262,17 @@ theorem fterm_of_pterm {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
   | TotalFunctions =>
     simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at hr ⊢
     intro vs
-    rcases hr vs with h1 | h1
-    · left
-      obtain ⟨β, hβ⟩ := det_have_types_ib_any (O := O)
-        (P := .Program fns cs ss is eqs .TotalFunctions) (env := env) vs hq
-      rw [hqa.2 _ _ (hTW.detC_of_det hβ)]
-      cases β
-      · rfl
-      · have hc : O.have_types (.Program fns cs ss is eqs .TotalFunctions) env vs
-            (param_types qs) = true := hO.det hβ
-        have hof := ofTys_of_have_types (cs := cs) (ss := ss) hO hTW
-          (fun T hT => by have := hq T hT; cases T <;> simp_all [baseTy, intOrBool])
-          (by rw [erase_all_intOrBool hq]; exact hc)
-        rw [hqa.2 _ _ (hTW.detC_of_det (det_params_have_types_intOrBool hof hq))] at h1
-        cases h1
-    · exact .inr h1
+    obtain ⟨β, h1, h2⟩ := detC_params (O := O)
+      (P := .Program fns cs ss is eqs .TotalFunctions) (E := E) hTW hq vs E
+    rw [hqa.2 _ _ h1]
+    rw [← hqa.2 _ _ h2]
+    exact hr vs
 
 /-- A closure that Inox gives a dependent type of function values, in an environment without
 types, is of its erasure. -/
 theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {qs : List Param} {W : Ty} {v : Value}
-    (hP : R.total = true → ∀ A ∈ param_types qs, intOrBool A = true)
+    (hP : R.total = true → detTys (param_types qs) = true)
     (h : O.has_type R.program (.Env [] vars) v (.PiType qs W) = true) :
     O.has_type R.program (.Env [] vars) v (erase (.PiType qs W)) = true := by
   (rw [(hTW.so hO).has_type] at h <;> try twf)
@@ -208,7 +320,7 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
       · cases ht : R.total
         · exact Inox.Typing.function_terminates_of_partial hO
             (by simp [InputRead.program, Inox.Typing.PartialFns, ht])
-        · rw [erase_params_types, erase_all_intOrBool (hP ht)]
+        · rw [erase_params_types, detTys_erase (hP ht)]
           exact fterm_of_pterm hO hTW (hP ht) hterm
       rw [hps]
       simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_params_types,
@@ -221,7 +333,7 @@ theorem has_type_erase_fn {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {vars : List Binding} {T : Ty} {v : Value}
     (hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W)
     (hTot : R.total = true → (∃ As W, T = .FunctionType As W ∧ erase_all As = As) ∨
-      ∃ qs W, T = .PiType qs W ∧ ∀ A ∈ param_types qs, intOrBool A = true)
+      ∃ qs W, T = .PiType qs W ∧ detTys (param_types qs) = true)
     (h : O.has_type R.program (.Env [] vars) v T = true) (E : List Binding) :
     O.has_type R.program (.Env [] E) v (erase T) = true := by
   rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩
@@ -338,10 +450,10 @@ omit [Bridge.FunTyping] in
 theorem funTyped_ofE {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨
       (FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))
-    (hT : isFunTy T = true) :
+    (hT : isFunArrow T = true) :
     FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true := by
   rcases h with h | h
-  · cases T <;> simp [isFunTy] at hT
+  · cases T <;> simp [isFunArrow] at hT
     simp [isFnTy] at h
   · exact h
 

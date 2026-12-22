@@ -9,27 +9,25 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Classical
 
-/-- The lookup of `k` in `l`, as the semantics does it where it compares keys by their `keyNF`. -/
+/-- The lookup of `k` in `l`, as the semantics does it where it compares keys by their `canonD`. -/
 noncomputable def lkNF (l : List MapEntry) (k d : Value) : Value :=
   (l.find? (keyIs k)).elim d fun e => match e with | .MapEntry _ b => b
 
-theorem keyIs_congr {a b : Value} (h : keyNF a = keyNF b) : keyIs a = keyIs b := by
+theorem keyIs_congr {a b : Value} (h : canonD a = canonD b) : keyIs a = keyIs b := by
   funext e; simp [keyIs, h]
 
-theorem lkNF_congr {l : List MapEntry} {a b d : Value} (h : keyNF a = keyNF b) :
+theorem lkNF_congr {l : List MapEntry} {a b d : Value} (h : canonD a = canonD b) :
     lkNF l a d = lkNF l b d := by
   simp only [lkNF, keyIs_congr h]
 
-/-- Lookups find the same values in maps with the same entries of each class up to lone entries
-of the default. -/
-theorem lkNF_keyStableD {xs ys : List MapEntry} {d : Value} (hs : KeyStableD d ys xs) (a : Value) :
-    lkNF ys a d = lkNF xs a d := by
-  simp only [lkNF]
-  rw [find_keyIs, find_keyIs]
-  have h1 := head_dropC d (keyCls (keyNF a) ys)
-  have h2 := head_dropC d (keyCls (keyNF a) xs)
-  rw [hs (keyNF a)] at h1
-  exact h1.trans h2.symm
+theorem lkNF_cls (l : List MapEntry) (a d : Value) : lkNF l a d = clsVal d (keyCls (canonD a) l) := by
+  simp only [lkNF, find_keyIs]; rfl
+
+/-- Lookups find related values in maps with related lookups. -/
+theorem lkNF_keyStableD {U : Value → Value → Prop} {xs ys : List MapEntry} {d : Value}
+    (hs : KeyStableD U d ys xs) (a : Value) : U (lkNF ys a d) (lkNF xs a d) := by
+  rw [lkNF_cls, lkNF_cls]
+  exact (hs _).1
 
 theorem lkNF_none {l : List MapEntry} {a d : Value} (h : ∀ e ∈ l, keyIs a e = false) :
     lkNF l a d = d := by
@@ -50,7 +48,7 @@ variable {O : Oracle} {fuel : Int}
 
 theorem map_get_lkNF (hO : O.Sound) {Ps : Program} {a d : Value} {xs : List MapEntry}
     (h : ∀ k b, MapEntry.MapEntry k b ∈ xs →
-      O.value_eq Ps fuel k a = .Ok (decide (keyNF k = keyNF a))) :
+      O.value_eq Ps fuel k a = .Ok (decide (canonD k = canonD a))) :
     O.map_get Ps fuel xs a d = .Ok (lkNF xs a d) := map_get_find hO h
 
 /-- `same_entries` over the keys `l'`, related to `l`, where each lookup and comparison is
@@ -61,14 +59,14 @@ theorem same_entries_pwe (hO : O.Sound) {P : Program} {xs ys : List MapEntry} {d
       (∀ k b k' b', MapEntry.MapEntry k b ∈ l → MapEntry.MapEntry k' b' ∈ l' → Rk k k' →
         ∃ a c, O.map_get P fuel xs k' d = .Ok a ∧ O.map_get P fuel ys k' e = .Ok c ∧
           O.value_eq P fuel a c = .Ok (g k)) →
-      O.same_entries P fuel l' xs d ys e = .Ok (l.all fun en => g (mapEntryKey en))
+      O.same_entries P fuel l' xs d ys e = .Ok (l.all fun en => g (entryKey en))
   | [], [], _, _ => by rw [hO.same_entries]; rfl
   | .MapEntry k b :: l, .MapEntry k' b' :: l', ⟨hk, _, hr⟩, h => by
     rw [hO.same_entries]
     obtain ⟨a, c, e1, e2, e3⟩ := h k b k' b' (.head _) (.head _) hk
     have ih := same_entries_pwe hO g hr fun k b k' b' hm hm' hk =>
       h k b k' b' (.tail _ hm) (.tail _ hm') hk
-    simp only [e1, e2, e3, ih, List.all_cons, mapEntryKey]
+    simp only [e1, e2, e3, ih, List.all_cons, entryKey]
   | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp [PwE] at h
 
 theorem pwe_refl : ∀ l : List MapEntry, PwE (· = ·) (· = ·) l l
@@ -86,16 +84,33 @@ theorem value_eq_mapV (hO : O.Sound) {P : Program} {A B A' B' : Ty} {xs ys : Lis
   simp only [hd, hx, hy]
   cases gd <;> cases bx <;> simp
 
+/-- Values that are lowered to the same value have the same `canonD`, at the kinds whose equality
+the lowering keeps. -/
+theorem canonD_eq_of_vh {Ps P : Program} (hO : O.Sound)
+    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    {K : Id → Option Id} {C : Codes}
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {w : EK} (hw : w.ok E = true)
+    (hqw : EqOn O Ps P (VH T Cd K C w)) {a b r : Value} (ha : VH T Cd K C w a r)
+    (hb : VH T Cd K C w b r) : canonD a = canonD b := by
+  obtain ⟨q, e1, e2⟩ := hqw (fuel := 0) ha hb
+  obtain ⟨q', e1', e2'⟩ := hqw (fuel := 0) ha ha
+  rw [ek_veq_canonD hO hE hs hw ha.1 hb.1] at e1
+  rw [ek_veq_canonD hO hE hs hw ha.1 ha.1] at e1'
+  rw [e2'] at e2
+  cases e2; cases e1'
+  simpa using e1
+
 /-- Under equal defaults, the lookups of every key of two maps agree where those of the keys of
 their entries kept up to lone entries of the default do. -/
-theorem all_keyStableD {xs ys xr yr : List MapEntry} {d e : Value} (hde : keyNF d = keyNF e)
+theorem all_keyStableD {xs ys xr yr : List MapEntry} {d e : Value} (hde : canonD d = canonD e)
     (hxr : xr ⊆ xs) (hyr : yr ⊆ ys) :
-    let g := fun k => decide (keyNF (lkNF xr k d) = keyNF (lkNF yr k e))
-    ((xs.all fun en => g (mapEntryKey en)) && (ys.all fun en => g (mapEntryKey en))) =
-      ((xr.all fun en => g (mapEntryKey en)) && (yr.all fun en => g (mapEntryKey en))) := by
+    let g := fun k => decide (canonD (lkNF xr k d) = canonD (lkNF yr k e))
+    ((xs.all fun en => g (entryKey en)) && (ys.all fun en => g (entryKey en))) =
+      ((xr.all fun en => g (entryKey en)) && (yr.all fun en => g (entryKey en))) := by
   intro g
-  have key : (xr.all fun en => g (mapEntryKey en)) = true →
-      (yr.all fun en => g (mapEntryKey en)) = true → ∀ k, g k = true := by
+  have key : (xr.all fun en => g (entryKey en)) = true →
+      (yr.all fun en => g (entryKey en)) = true → ∀ k, g k = true := by
     intro hx hy k
     by_cases h1 : ∃ en ∈ xr, keyIs k en = true
     · obtain ⟨en, hm, hk⟩ := h1
@@ -122,7 +137,7 @@ theorem all_keyStableD {xs ys xr yr : List MapEntry} {d e : Value} (hde : keyNF 
 
 /-- Maps read member by member, of keys and values of kinds whose equality the lowering keeps,
 compare as their lowerings do. -/
-theorem mapeq_mmap (hO : O.Sound) {Ps P : Program}
+theorem mapeq_mmap (hO : O.Sound) {CT : DCodes} {Ps P : Program}
     {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     {K : Id → Option Id} {C : Codes}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
@@ -133,18 +148,18 @@ theorem mapeq_mmap (hO : O.Sound) {Ps P : Program}
     (hxh : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd kk.lk a ∧ Has T Cd w.lk b)
     (hyh : ∀ a b, MapEntry.MapEntry a b ∈ ys → Has T Cd kk.lk a ∧ Has T Cd w.lk b)
     (hdh : Has T Cd w.lk d) (heh : Has T Cd w.lk e)
-    (hxr : xr ⊆ xs) (hxs : KeyStableD d xr xs) (hyr : yr ⊆ ys) (hys : KeyStableD e yr ys)
+    (hxr : xr ⊆ xs) (hxs : KeyStableD (EntUp K C CT w) d xr xs) (hyr : yr ⊆ ys) (hys : KeyStableD (EntUp K C CT w) e yr ys)
     (rx : VEntries K C kk w xr xs') (ry : VEntries K C kk w yr ys')
     (rd : VE K C w d d') (re : VE K C w e e') :
     ∃ r : Bool, O.value_eq Ps fuel (.MapV A B xs d) (.MapV A2 B2 ys e) = .Ok r ∧
       O.value_eq P fuel (.MapV A' B' xs' d') (.MapV A2' B2' ys' e') = .Ok r := by
-  -- the comparisons of the input, by `keyNF`
+  -- the comparisons of the input, by `canonD`
   have veqK : ∀ {a b : Value}, Has T Cd kk.lk a → Has T Cd kk.lk b →
-      O.value_eq Ps fuel a b = .Ok (decide (keyNF a = keyNF b)) := fun ha hb =>
-    ek_veq_keyNF hO hE hs hk ha hb
+      O.value_eq Ps fuel a b = .Ok (decide (canonD a = canonD b)) := fun ha hb =>
+    ek_veq_canonD hO hE hs hk ha hb
   have veqW : ∀ {a b : Value}, Has T Cd w.lk a → Has T Cd w.lk b →
-      O.value_eq Ps fuel a b = .Ok (decide (keyNF a = keyNF b)) := fun ha hb =>
-    ek_veq_keyNF hO hE hs hw ha hb
+      O.value_eq Ps fuel a b = .Ok (decide (canonD a = canonD b)) := fun ha hb =>
+    ek_veq_canonD hO hE hs hw ha hb
   have getX : ∀ {l : List MapEntry} {a dd : Value},
       (∀ k b, MapEntry.MapEntry k b ∈ l → Has T Cd kk.lk k) → Has T Cd kk.lk a →
       O.map_get Ps fuel l a dd = .Ok (lkNF l a dd) := fun hl ha =>
@@ -156,12 +171,22 @@ theorem mapeq_mmap (hO : O.Sound) {Ps P : Program}
   have hyk : ∀ k b, MapEntry.MapEntry k b ∈ ys → Has T Cd kk.lk k := fun k b hm => (hyh k b hm).1
   have hxw : ∀ k b, MapEntry.MapEntry k b ∈ xs → Has T Cd w.lk b := fun k b hm => (hxh k b hm).2
   have hyw : ∀ k b, MapEntry.MapEntry k b ∈ ys → Has T Cd w.lk b := fun k b hm => (hyh k b hm).2
-  let g := fun k => decide (keyNF (lkNF xr k d) = keyNF (lkNF yr k e))
-  have hgS : ∀ k, decide (keyNF (lkNF xs k d) = keyNF (lkNF ys k e)) = g k := fun k => by
-    simp only [g, lkNF_keyStableD hxs, lkNF_keyStableD hys]
+  let g := fun k => decide (canonD (lkNF xr k d) = canonD (lkNF yr k e))
+  have hup : ∀ {l lr l' : List MapEntry} {dd dd' : Value}, KeyStableD (EntUp K C CT w) dd lr l →
+      lr ⊆ l → VEntries K C kk w lr l' → VE K C w dd dd' → Has T Cd w.lk dd →
+      (∀ k b, MapEntry.MapEntry k b ∈ l → Has T Cd w.lk b) →
+      ∀ k, canonD (lkNF l k dd) = canonD (lkNF lr k dd) := by
+    intro l lr l' dd dd' hst hsub rl rdd hdd hl k
+    have hu := lkNF_keyStableD hst k
+    obtain ⟨r, hr⟩ := clsVal_vk rl rdd (canonD k)
+    rw [← lkNF_cls] at hr
+    exact canonD_eq_of_vh hO hE hs hw hqw ⟨hasL hl hdd, hu.1 r hr⟩
+      ⟨hasL (fun a b hm => hl a b (hsub hm)) hdd, hr⟩
+  have hgS : ∀ k, decide (canonD (lkNF xs k d) = canonD (lkNF ys k e)) = g k := fun k => by
+    simp only [g, hup hxs hxr rx rd hdh hxw k, hup hys hyr ry re heh hyw k]
   -- the comparison of the input
   have hS : ∀ {l : List MapEntry}, (∀ k b, MapEntry.MapEntry k b ∈ l → Has T Cd kk.lk k) →
-      O.same_entries Ps fuel l xs d ys e = .Ok (l.all fun en => g (mapEntryKey en)) := by
+      O.same_entries Ps fuel l xs d ys e = .Ok (l.all fun en => g (entryKey en)) := by
     intro l hl
     refine same_entries_pwe hO g (pwe_refl l) fun k b k' b' hm _ hkk => ?_
     subst hkk
@@ -193,13 +218,13 @@ theorem mapeq_mmap (hO : O.Sound) {Ps P : Program}
     cases e1
     rfl
   have hL' : ∀ {l l' : List MapEntry}, PwE (VH T Cd K C kk) (VH T Cd K C w) l l' →
-      O.same_entries P fuel l' xs' d' ys' e' = .Ok (l.all fun en => g (mapEntryKey en)) :=
+      O.same_entries P fuel l' xs' d' ys' e' = .Ok (l.all fun en => g (entryKey en)) :=
     fun hp => same_entries_pwe hO g hp fun _ _ _ _ _ _ hkk => hL hkk
   obtain ⟨gd, e1, e2⟩ := hqw (fuel := fuel) (⟨hdh, rd⟩ : VH T Cd K C w d d') ⟨heh, re⟩
   rw [veqW hdh heh] at e1
   cases e1
   rw [value_eq_mapV hO e2 (hL' px) (hL' py)]
-  by_cases hde : keyNF d = keyNF e
+  by_cases hde : canonD d = canonD e
   · simp only [hde, decide_true, Bool.true_and]
     rw [all_keyStableD hde hxr hyr]
   · simp [hde]

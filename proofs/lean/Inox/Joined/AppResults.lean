@@ -97,15 +97,15 @@ theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List 
       intro E
       rw [← Inox.Lowered.tyEq_eq _ _ _ he]
       exact has_type_erase_isFn hO hTW hT (fun h => htot.resolve_left (by simp [h])) hv E
-    exact ⟨_, hg, funPlain_at hO hTW (by simp only [erase, isArrow]) (ht []) rfl
-      (erase_erase _).symm, fun _ => ht⟩
+    exact codeTy_of_typed hO hTW hg (funPlain_at hO hTW (by simp only [erase, isArrow]) (ht []) rfl
+      (erase_erase _).symm) ht
   · cases h
 
 theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {CT : DCodes} :
     KindToOk O R.program (L.sig R).ctors C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
   intro tenv T k0 k h bs v w hv hw
   have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
-    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => ⟨T, h1, h2, fun _ => h3⟩
+    (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed hO hTW h1 h2 h3
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
   · have hh := hasK_sound hO hTW (m := sizeOf v + 1)
@@ -219,8 +219,8 @@ theorem app_value (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sig
     have hf' := hf
     rw [fcall_graph hgg hn] at hf'
     have hsd : DataOk (dataOf r) := hS.data
-    have hse := trVs_sameEl hsd hpd vs1 ws As hqa (hasVs_iff.mpr hvs1) (hasVs_iff.mpr hws) hta
-    rw [hcong _ (.IntV i :: ws) (.cons (.inl rfl) hse)] at hf'
+    have hse := trVs_canonDs hsd hpd vs1 ws As hqa (hasVs_iff.mpr hvs1) (hasVs_iff.mpr hws) hta
+    rw [hcong _ (.IntV i :: ws) (by simp only [canonDs, hse])] at hf'
     obtain ⟨m, v', hv', hvk'⟩ := hex _ hf'
     exact ⟨m, v', q, hv', hev _ ((hc n).1 s hs hp [] _ _ hvs' hf), hct.1 s hs hp [] _ _ hvs' hf, hvk'⟩
   · -- a dispatcher applies the function value
