@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.AppNegs
+import Inox.TypedTerms.FnForalls
 import Inox.TypedTerms.PredKinds
 import Inox.Joined.Read
 
@@ -25,10 +26,15 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Semantics Inox.Lowe
 the second. -/
 abbrev KindTo := List TypeBinding → Ty → LK → LK → Bool
 
+/-- The ways of `a` or, if there are none, those of `b`. -/
+def orWays (a b : List (List SmtTerm × LK)) : List (List SmtTerm × LK) := if a.isEmpty then b else a
+
 /-- The conditions under which the term `u` may not hold a value of the type `T` whose lowering is of
 the type `A` of the query, in several ways, each with the kind at which it is known: none where a term
 of `known` is `u` and of the type `T`, and for a refinement, those of its base and the negations of its
-predicate, which may apply the value where it is a function value and functions are total (`tot`). -/
+predicate, which may apply the value where it is a function value and functions are total (`tot`). For
+a type of function values of integers and Booleans with refined parameters or results, those are the
+negations that the results are as refined at all arguments, under total functions (`refinedNegs`). -/
 def knownWays (c : BuildSig) (tot : Bool) (known : List TRef) (tenv : List TypeBinding)
     (ctx : List CVar) (u : SmtTerm) (A : Ty) : Ty → List (List SmtTerm × LK)
   | .RefinementType y U p =>
@@ -39,8 +45,23 @@ def knownWays (c : BuildSig) (tot : Bool) (known : List TRef) (tenv : List TypeB
             (allSome fun q => ((c.pr tenv ctx' q).head?.map ([·]))) with
         | some ts => [(G ++ ts, k0)]
         | none => []
-  | T => knownAt T
+  | T => orWays (knownAt T) (refinedAt T)
 where
+  /-- The propositions of `refinedNegs`, for a term of `known` that is `u` and of the type without the
+  refinements. -/
+  refinedAt (T : Ty) : List (List SmtTerm × LK) :=
+    match (if tot then namedParts T else none) with
+    | some (ps, U) => match refinedKinds ps U with
+      | some (ks, k) =>
+        let T0 := Ty.FunctionType (ks.map skTy) (skTy k)
+        (knownAt T0).flatMap fun (G, k0) =>
+          let ctx' := ⟨"$fn", k0, T0, A, u⟩ :: ctx
+          match (refinedNegs c.fk tenv (ctxK tenv ctx') "$fn" ps U ks k).bind
+              (allSome fun q => ((c.pr tenv ctx' q).head?.map ([·]))) with
+          | some ts => [(G ++ ts, k0)]
+          | none => []
+      | none => []
+    | none => []
   /-- No condition where a term of `known` is `u` and of the type `T`. -/
   knownAt (T : Ty) : List (List SmtTerm × LK) :=
     (known.filterMap fun r =>
@@ -151,8 +172,44 @@ theorem knownWays_ok
   | case2 T hT =>
     intro G k0 hG
     rw [knownWays] at hG
-    · exact .inr (knownAt_ok hTW hk hG).2
+    swap
     · exact hT
+    unfold orWays at hG
+    split at hG
+    swap
+    · exact .inr (knownAt_ok hTW hk hG).2
+    unfold knownWays.refinedAt at hG
+    split at hG
+    swap
+    · cases hG
+    next ps U hparts =>
+    simp only [Option.ite_none_right_eq_some] at hparts
+    obtain ⟨htt, hparts⟩ := hparts
+    split at hG
+    swap
+    · cases hG
+    next ks k hks =>
+    obtain ⟨⟨G1, k1⟩, hG1, hG⟩ := List.mem_flatMap.mp hG
+    simp only at hG
+    split at hG
+    swap
+    · cases hG
+    next ts hts =>
+    simp only [List.mem_singleton, Prod.mk.injEq] at hG
+    obtain ⟨rfl, rfl⟩ := hG
+    obtain ⟨-, v, w, hv⟩ := knownAt_ok hTW hk (bs := bs) hG1
+    obtain ⟨qs, hqs, hts⟩ := Option.bind_eq_some_iff.mp hts
+    have hc' : CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv
+        (⟨"$fn", k0, .FunctionType (ks.map skTy) (skTy k), A, u⟩ :: ctx) (.Binding "$fn" v :: bs) :=
+      ⟨rfl, ⟨w, hv⟩, hc⟩
+    obtain ⟨rfl, hHE⟩ := htot htt
+    rcases refined_ok hO hTW ⟨_, _, _, _, _, rfl⟩ hHE hfk hparts hks (ctxK_ok hO hTW hc')
+      hv.2.2.1.1 hqs with ⟨q, hq, hm⟩ | hT
+    · obtain ⟨l, hl, hsub⟩ := allSome_spec hts q hq
+      obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp hl
+      exact .inl ⟨t, List.mem_append_right _ (hsub (List.mem_singleton_self _)),
+        hpr tenv _ _ _ hc' hm t (List.mem_of_mem_head? ht)⟩
+    · exact .inr ⟨v, w, hv.1, hv.2.1, ⟨hT, hv.2.2.1.2⟩, hv.2.2.2⟩
 
 theorem argWays_ok
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
