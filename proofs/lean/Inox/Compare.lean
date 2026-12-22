@@ -144,7 +144,7 @@ theorem apply_fwd {n : Int} {v : Value} (h : apply_with O qa Ps true n f vs = .O
         rw [← Inox.FMono.feval_with] at h
         obtain ⟨v', m, _, hR, e⟩ := (encodes_both (w := true) (A := Inox.FMono.asmW qa Ps)
           (A' := Inox.FMono.asmW qa' P) hB hSo hF (fun _ _ _ _ _ _ h => by cases h)
-          nofun nofun (n - 1).toNat hb fun _ => hcb ht).1
+          nofun nofun nofun (n - 1).toNat hb fun _ => hcb ht).1
           (Env.Env tys (append_env bs vars)) (Env.Env tys' (append_env bs' vars'))
           (by simpa [env_types] using hTc)
           (fun x kx hx => by
@@ -185,7 +185,7 @@ theorem apply_back {n : Int} {v' : Value} (h : apply_with O qa' P true n f' vs' 
         have hcb := hcb ht
         obtain ⟨v, e⟩ := (encodes_back (w := true) (A := Inox.FMono.asmW qa Ps)
           (A' := Inox.FMono.asmW qa' P) (A2 := Inox.FMono.asmW qa' P) hB hSo hF
-          ⟨fun _ _ _ _ _ _ h => (by cases h), nofun, nofun⟩ (.refl _)
+          ⟨fun _ _ _ _ _ _ h => (by cases h), nofun, nofun, nofun⟩ (.refl _)
           ⟨fun _ _ _ _ _ _ _ h => (by cases h), nofun⟩ (n - 1).toNat hb ⟨.inr hcb, fun _ => hcb⟩).1
           (Env.Env tys (append_env bs vars)) (Env.Env tys' (append_env bs' vars'))
           (by simpa [env_types] using hTc)

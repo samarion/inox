@@ -429,7 +429,7 @@ def Coverage.none (n : Nat) (why : String) : Coverage :=
 def Coverage.Ok (C : Coverage) : Prop :=
   sigOk C.sig = true ∧ defsCheck C.names C.sig C.kinds C.defs C.scopes C.scopesAt = true ∧
     (∀ p ∈ C.covered, encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) false C.vars
-      p.1 p.2 (propKind p.1) false = true) ∧
+      p.1 p.2 (truthKind (kindOf C.kinds C.sig ⟨C.elems, []⟩ C.vars p.1) p.1 false false) false = true) ∧
     predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt = true
 
 /-- The coverage `C` with the constraints among `C.covered` that the check accepts, where the
@@ -439,7 +439,7 @@ def gate (C : Coverage) : Coverage :=
       predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt then
     let covered := C.covered.filter fun p =>
       encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) false C.vars p.1 p.2
-        (propKind p.1) false
+        (truthKind (kindOf C.kinds C.sig ⟨C.elems, []⟩ C.vars p.1) p.1 false false) false
     { C with covered := covered, first := if covered.length == C.constraints then none else C.first }
   else Coverage.none C.constraints "its functions are not checked"
 
@@ -1115,7 +1115,7 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
   obtain ⟨n, hn⟩ := hsol p hp
   obtain ⟨m, hm⟩ := encodes_truth hB (sigOk_sound hC.1) (C.funs hC hF)
     (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF))
-    (encodesCheck_sound (hC.2.2.1 p hp)) (propKind_ok _) hT hΓ hn
+    (encodesCheck_sound (hC.2.2.1 p hp)) (truthKind_ok _ _ _ _) hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 /-- `Coverage.encoded` for the constraints of a certificate that `covers` gives. -/

@@ -1201,11 +1201,20 @@ theorem cmpCheck_sound {S : CSig} {k : Kind} {u : Bool} (h : cmpCheck S k u = tr
 its truth reads, and that of the Booleans for another expression, whose value is its truth. -/
 def propKind (e : Expr) : Kind := if Inox.FMono.propForm e = true then .prop else .bool
 
-theorem propKind_ok (e : Expr) : propKind e = .bool ∨ Inox.FMono.propForm e = true := by
-  unfold propKind
+/-- The kind of an operand of a proposition, given that of its value: a proposition by its form, or by its
+value where `TruthKind` has it, and otherwise a Boolean. -/
+def truthKind (k : Kind) (e : Expr) (u cl : Bool) : Kind :=
+  if !u && !cl && kindEq k .prop then .prop else propKind e
+
+theorem truthKind_ok (k : Kind) (e : Expr) (u cl : Bool) : TruthKind (truthKind k e u cl) e u cl := by
+  unfold truthKind propKind
   split
-  · next h => exact .inr h
-  · exact .inl rfl
+  · next h =>
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+    exact .inr (.inr ⟨rfl, h.1.1, h.1.2⟩)
+  · split
+    · next h => exact .inr (.inl h)
+    · exact .inl rfl
 
 /-- The variables that a function keeps: those that have the kind that they are listed with. -/
 def keep (Γ : List (Id × Kind)) : List (Id × Kind) :=
@@ -1477,9 +1486,11 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | cl, Γ, .Forall ps body, .Forall ps' body', .prop, u =>
     (match paramsCheck N S Te ps ps' with
       | some ks =>
-        encodesCheck N S Te g cl ((param_ids ps).zip ks ++ Γ) body body' (propKind body) u
+        encodesCheck N S Te g false ((param_ids ps).zip ks ++ Γ) body body'
+          (truthKind (g ((param_ids ps).zip ks ++ Γ) body) body u false) u
       | none => paramsEq ps ps' && ps.all (fun p => inhabCheck S Te (paramTy p)) &&
-          encodesCheck N S Te g cl (dropIds (param_ids ps) Γ) body body' (propKind body) u)
+          encodesCheck N S Te g false (dropIds (param_ids ps) Γ) body body'
+            (truthKind (g (dropIds (param_ids ps) Γ) body) body u false) u)
   | _, _, .FractionLiteral n d, .FractionLiteral n' d', .prim .real, _ => n == n' && d == d'
   | _, _, .BVLiteral sg w x, .BVLiteral sg' w' x', .prim .bv, _ => sg == sg' && w == w' && x == x'
   | cl, Γ, .Division a b, .Division a' b', .prim c, u =>
@@ -1583,24 +1594,24 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
   | cl, Γ, .MapUpdated m k w, .MapUpdated m' k' w', .map kk kv, u =>
     cmpCheck S kk u && encodesCheck N S Te g cl Γ m m' (.map kk kv) u && encodesCheck N S Te g cl Γ k k' kk u &&
       encodesCheck N S Te g cl Γ w w' kv u
-  | cl, Γ, .PropNot a, .PropNot a', .prop, u => encodesCheck N S Te g cl Γ a a' (propKind a) u
+  | cl, Γ, .PropNot a, .PropNot a', .prop, u => encodesCheck N S Te g cl Γ a a' (truthKind (g Γ a) a u cl) u
   | cl, Γ, .PropImplies a b, .PropImplies a' b', .prop, u =>
-    encodesCheck N S Te g cl Γ a a' (propKind a) u && encodesCheck N S Te g cl Γ b b' (propKind b) u
+    encodesCheck N S Te g cl Γ a a' (truthKind (g Γ a) a u cl) u && encodesCheck N S Te g cl Γ b b' (truthKind (g Γ b) b u cl) u
   | cl, Γ, .PropEquals a b, .PropEquals a' b', .prop, u =>
-    encodesCheck N S Te g cl Γ a a' (propKind a) u && encodesCheck N S Te g cl Γ b b' (propKind b) u
+    encodesCheck N S Te g cl Γ a a' (truthKind (g Γ a) a u cl) u && encodesCheck N S Te g cl Γ b b' (truthKind (g Γ b) b u cl) u
   | cl, Γ, .PropIf c a b, .PropIf c' a' b', .prop, u =>
-    encodesCheck N S Te g cl Γ c c' (propKind c) u && encodesCheck N S Te g cl Γ a a' (propKind a) u &&
-      encodesCheck N S Te g cl Γ b b' (propKind b) u
+    encodesCheck N S Te g cl Γ c c' (truthKind (g Γ c) c u cl) u && encodesCheck N S Te g cl Γ a a' (truthKind (g Γ a) a u cl) u &&
+      encodesCheck N S Te g cl Γ b b' (truthKind (g Γ b) b u cl) u
   | _, _, .PropAnd [], .PropAnd [], .prop, _ => true
   | cl, Γ, .PropAnd (a :: as), .PropAnd (a' :: as'), .prop, u =>
-    encodesCheck N S Te g cl Γ a a' (propKind a) u &&
+    encodesCheck N S Te g cl Γ a a' (truthKind (g Γ a) a u cl) u &&
       encodesCheck N S Te g cl Γ (.PropAnd as) (.PropAnd as') .prop u
   | _, _, .PropOr [], .PropOr [], .prop, _ => true
   | cl, Γ, .PropOr (a :: as), .PropOr (a' :: as'), .prop, u =>
-    encodesCheck N S Te g cl Γ a a' (propKind a) u &&
+    encodesCheck N S Te g cl Γ a a' (truthKind (g Γ a) a u cl) u &&
       encodesCheck N S Te g cl Γ (.PropOr as) (.PropOr as') .prop u
   | false, Γ, .PropAssume p b, .PropAssume p' b', k, u =>
-    encodesCheck N S Te g false Γ p p' (propKind p) u && encodesCheck N S Te g false Γ b b' k u
+    encodesCheck N S Te g false Γ p p' (truthKind (g Γ p) p u false) u && encodesCheck N S Te g false Γ b b' k u
   | cl, Γ, .ExtEquals a b, .ExtEquals a' b', .prop, u =>
     extCheck S 100 (g Γ a) && encodesCheck N S Te g cl Γ a a' (g Γ a) u &&
       encodesCheck N S Te g cl Γ b b' (g Γ a) u
@@ -1876,14 +1887,14 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     have hok := paramsCheck_sound ‹paramsCheck N S Te _ _ = some _›
     have hb := ih h
     simp only [List.lookup_append] at hb
-    exact .forall_ id hok (propKind_ok _) hb
+    exact .forall_ id hok (truthKind_ok _ _ _ _) hb
   · next ih =>
     simp only [Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨hp, hi⟩, hb⟩ := h
     cases paramsEq_eq hp
     have hb := ih hb
     simp only [lookup_drop] at hb
-    exact .forallUnused id (fun p hp => inhabCheck_sound (hi p hp)) (propKind_ok _) hb
+    exact .forallUnused id (fun p hp => inhabCheck_sound (hi p hp)) (truthKind_ok _ _ _ _) hb
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact .frac _ _
@@ -2087,27 +2098,27 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     simp only [Bool.and_eq_true] at h
     have hu := cmpCheck_sound h.1.1.1
     exact .mapUpdated hu (ihm h.1.1.2) (ihk h.1.2) (ihw h.2)
-  · next iha => exact .propNot (propKind_ok _) (iha h)
+  · next iha => exact .propNot (truthKind_ok _ _ _ _) (iha h)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .propImplies (propKind_ok _) (iha h.1) (propKind_ok _) (ihb h.2)
+    exact .propImplies (truthKind_ok _ _ _ _) (iha h.1) (truthKind_ok _ _ _ _) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .propEquals (propKind_ok _) (iha h.1) (propKind_ok _) (ihb h.2)
+    exact .propEquals (truthKind_ok _ _ _ _) (iha h.1) (truthKind_ok _ _ _ _) (ihb h.2)
   · next ihc iha ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .propIf (propKind_ok _) (ihc h.1.1) (propKind_ok _) (iha h.1.2) (propKind_ok _) (ihb h.2)
+    exact .propIf (truthKind_ok _ _ _ _) (ihc h.1.1) (truthKind_ok _ _ _ _) (iha h.1.2) (truthKind_ok _ _ _ _) (ihb h.2)
   · exact .propAndNil
   · next iha ihr =>
     simp only [Bool.and_eq_true] at h
-    exact .propAndCons (propKind_ok _) (iha h.1) (ihr h.2)
+    exact .propAndCons (truthKind_ok _ _ _ _) (iha h.1) (ihr h.2)
   · exact .propOrNil
   · next iha ihr =>
     simp only [Bool.and_eq_true] at h
-    exact .propOrCons (propKind_ok _) (iha h.1) (ihr h.2)
+    exact .propOrCons (truthKind_ok _ _ _ _) (iha h.1) (ihr h.2)
   · next ihp ihb =>
     simp only [Bool.and_eq_true] at h
-    exact .propAssume (propKind_ok _) (ihp h.1) (ihb h.2)
+    exact .propAssume (truthKind_ok _ _ _ _) (ihp h.1) (ihb h.2)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .extEquals (extCheck_sound _ h.1.1) (iha h.1.2) (ihb h.2)
