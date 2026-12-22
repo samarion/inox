@@ -4722,7 +4722,7 @@ def LowerEval (G : Graph) (O : Oracle) (P : Program) (R : InputRead) (L : Link) 
 theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).ctors C CT CF (L.fnKindOk R))
     (hTG : Inox.Rules.TysGraph G D O R.program (L.sig R).ctors CF L.tys)
-    (hRH : RefsOn noGraph O R.program (heldSet R.funs)) (hBI : InvsBool O R.program)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (heldSet R.funs) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).ctors C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) {es : Expr} {T : Ty} {c : Expr}
@@ -4865,7 +4865,7 @@ constructor of `κ` where there is one. -/
 theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).ctors C CT CF (L.fnKindOk R))
     (hTG : Inox.Rules.TysGraph G D O R.program (L.sig R).ctors CF L.tys)
-    (hRH : RefsOn noGraph O R.program (heldSet R.funs)) (hBI : InvsBool O R.program)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (heldSet R.funs) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).ctors C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) : ∀ (n : Nat) (es : Expr) (T : Ty)
@@ -4972,7 +4972,7 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
 theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).ctors C CT CF (L.fnKindOk R))
     (hTG : Inox.Rules.TysGraph G D O R.program (L.sig R).ctors CF L.tys)
-    (hRH : RefsOn noGraph O R.program (heldSet R.funs)) (hBI : InvsBool O R.program)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (heldSet R.funs) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program) (hLE : LowerEval G O P R L C Cd CT) :
     TypGuardsOk G O P R.program (L.sig R) C Cd CT B0 env' (typGuards R L) := by
   intro Γ x T g h vars hEnv v bsE hv ht
@@ -13202,7 +13202,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     hgtc⟩, hwac⟩, ⟨hheld, htyp⟩⟩, ⟨hgnd, hgk⟩, htdc⟩ := hlink
   have hBI : InvsBool O R.program := invsBool_sound hO hinvb
   have hIH : InvsOn noGraph O R.program := invsOn_noGraph (invsHeld_of_heldOk hheld)
-  have hRH : RefsOn noGraph O R.program (heldSet R.funs) :=
+  have hRH : RefsOn noGraph O R.program (heldSet R.funs) (!(L.sig R).hasQuots) :=
     refsOn_noGraph hO hTW (refsHeld_of_heldOk hheld)
   have hTr : TruthOn noGraph O R.program (truthOk (L.sig R)) := truthOn_noGraph hO hTW
   have hF : Funs noGraph R.program (linkProgram R r L0) (L.sig R) := by

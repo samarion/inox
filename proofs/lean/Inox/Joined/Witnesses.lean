@@ -1319,7 +1319,7 @@ theorem and_all_true {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env
 
 /-- A value of a type satisfies the predicates of its refinements. -/
 theorem refs_spec {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
-    {B : List Id} (hRH : RefsOn Gs O Ps B) {tys : List TypeBinding}
+    {B : List Id} {fn : Bool} (hRH : RefsOn Gs O Ps B fn) {tys : List TypeBinding}
     {vars : List Binding} {v : Value} :
     ∀ (n : Nat) (T : Ty), O.has_type Ps (.Env tys vars) v T = true →
       (∀ r ∈ refsOf n T, heldE B r.2.2 = true) → ∀ r ∈ refsOf n T, O.has_type Ps (.Env tys vars) v r.2.1 = true ∧
@@ -1438,7 +1438,7 @@ theorem typs_sound
   | _, _ :: _, [], hc, _, _ => by simp [typsCheck] at hc
 
 /-- What `typCheck` lowers the typing of a value of the type `T` to holds. -/
-theorem typ_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held)
+theorem typ_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots)
     (hL : ∀ Γ0 env0 e t (fl : Int) (w : Value), Good Γ0 env0 →
       lowersCheck S 1000 Γ0 e t .prim = true → feval Gs O Ps fl env0 e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
@@ -1461,7 +1461,7 @@ theorem typ_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.h
 
 /-- A conjunct of the body of a quantifier has, at the witness `v` of its parameter, the value
 of what `pairCheck` lowers it to. -/
-theorem pair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held)
+theorem pair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots)
     (hL : ∀ Γ0 env0 e t (fl : Int) (w : Value), Good Γ0 env0 →
       lowersCheck S 1000 Γ0 e t .prim = true → feval Gs O Ps fl env0 e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
@@ -1505,7 +1505,7 @@ theorem pair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.
 /-- Where the conjunction of `cs` is false at the witness `v` of the parameter `x`, the
 conjunction of what `splitCheck` lowers them to is false, where the variables `ks` are of the
 value `v`. -/
-theorem split_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held)
+theorem split_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots)
     (hL : ∀ Γ0 env0 e t (fl : Int) (w : Value), Good Γ0 env0 →
       lowersCheck S 1000 Γ0 e t .prim = true → feval Gs O Ps fl env0 e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
@@ -2059,7 +2059,7 @@ macro "ety" : tactic => `(tactic| first
 /-- The guard that `sigGuardOk` lowers from the refinements of a dependent pair holds where the
 variable of the query that witnesses it is a value of the pair. -/
 theorem sigGuard_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' : Env}
-    (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held) {B : Int}
+    (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots) {B : Int}
     (hL : ∀ Γ0 env0 e t (fl : Int) (w : Value),
       EnvOk G O P S.ctors C S.kinds Cd B Γ0 env0 env' CT → env_types env0 = [] →
       lowersCheck S 1000 Γ0 e t .prim = true →
@@ -2134,7 +2134,7 @@ theorem sigGuard_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env
 /-- The guard that `sigGuardOk` lowers from the refinements of a dependent pair holds where a
 variable of the query is of a value of the type of these pairs. -/
 theorem sigWit_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' : Env}
-    (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held) {B : Int}
+    (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots) {B : Int}
     (hL : ∀ Γ0 env0 e t (fl : Int) (w : Value),
       EnvOk G O P S.ctors C S.kinds Cd B Γ0 env0 env' CT → env_types env0 = [] →
       lowersCheck S 1000 Γ0 e t .prim = true →
@@ -2401,7 +2401,7 @@ def SemCalls (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
 /-- Where the predicate `p` of a refinement, which `gfPredCheck` relates to `g'`, holds in the
 semantics, `g'` eventually holds. -/
 theorem gfPred_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
-    (hGFs : SemCalls G O Ps S C Cd CT) (hRH : RefsOn Gs O Ps S.held)
+    (hGFs : SemCalls G O Ps S C Cd CT) (hRH : RefsOn Gs O Ps S.held !S.hasQuots)
     {Γ : Id → Option (Expr × LK)} {E env' : Env}
     (hL : ∀ e t k (fl : Int) (w : Value), lowersCheck S 1000 Γ e t k = true →
       feval Gs O Ps fl E e = .Ok w → Has S.kinds Cd k w ∧ ∃ w', VK S.ctors C k w w' CT ∧
@@ -2520,7 +2520,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ has_closure v = false)
-    (hBI : InvsBool O Ps) (hIH : InvsOn Gs O Ps) (hRH : RefsOn Gs O Ps S.held)
+    (hBI : InvsBool O Ps) (hIH : InvsOn Gs O Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots)
     (hGFs : SemCalls G O Ps S C Cd CT)
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,

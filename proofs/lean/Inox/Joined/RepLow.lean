@@ -451,4 +451,86 @@ theorem repsTyped_chosen (hO : O.Sound) (hT : O.TypingWF P)
 
 end
 
+/-! ## What the link needs of the representatives -/
+
+/-- What the proof of the link needs of the representatives that the codes `C` give the values of the
+input: they are smaller, and of the types of what they represent, so that the values of the types of
+`G` are related to the lowerings of the values with their representatives. -/
+structure RepsOk (O : Oracle) (P : Program) (K : Id → List Ty → Option Id) (D : List Data)
+    (M : List (Ty × Id)) (C : Codes) (cd : Ty → Value → Int) (G : Ty → Prop) : Prop where
+  small : RepsSmaller C.rep
+  typed : RepsTyped O P M C.rep
+  low : ∀ {T T' : Ty} {E : Env} {v u w : Value}, O.has_type P E v T = true →
+    fieldTyOk M (O.resolve (env_types E) T) T' = true → G (erase (O.resolve (env_types E) T)) →
+      RepV C.rep v u → LowOf cd K u w → VR K C v w ∧ HasV D w T'
+  lowTy : ∀ {T T' : Ty} {v u w : Value}, OfTy (pCs P) (pSs P) T v → fieldTyOk M T T' = true →
+    G (erase T) → RepV C.rep v u → LowOf cd K u w → VR K C v w ∧ HasV D w T'
+  lowTup : ∀ {T T' : Ty} {v u w : Value}, OfTy (pCs P) (pSs P) T v → tupTyOk D M T T' = true →
+    G (erase T) → RepV C.rep v u → LowOf cd K u w → VR K C v w ∧ HasV D w T'
+
+section
+variable {O : Oracle} {fns : List FunDef} {is : List Interpretation} {eqm : FunctionEquality}
+  {ft : FunctionTypes} {K : Id → List Ty → Option Id} {D : List Data} {M : List (Ty × Id)}
+  {C : Codes} {cd : Ty → Value → Int}
+
+/-- Values that represent themselves are lowered as they are, whatever their types. -/
+theorem repsOk_own {Rf : List Refinement} {I : Id → Option Id} (hO : O.Sound)
+    (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hM : dataMapOk cs ss K D M = true)
+    (hRC : RefCtors fns cs ss K D Rf I M) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
+    (h : ∀ c tps vs, C.rep c tps vs = vs) :
+    RepsOk O (.Program fns cs ss is eqm ft) K D M C cd fun _ => True := by
+  have e : C.rep = fun _ _ vs => vs := by funext c tps vs; exact h c tps vs
+  have hown : OwnReps cs M C := fun _ _ _ _ _ _ tps vs _ _ => h _ tps vs
+  have eq : ∀ {v u : Value}, RepV C.rep v u → u = v := fun hu => by
+    rw [e] at hu; exact repV_det hu (repV_own _)
+  exact {
+    small := fun c tps vs w hw => by
+      rw [h] at hw
+      have := List.sizeOf_lt_of_mem hw
+      simp only [Value.ADTV.sizeOf_spec]
+      omega
+    typed := fun c tps vs s args E s' _ ht => by rwa [h]
+    low := fun {T T' E v u w} ht hT _ hu hw => by
+      cases eq hu
+      exact lower_vhL hO hTW hM hRC hC hown _ v (Nat.lt_succ_self _) _ T T' E (Nat.lt_succ_self _)
+        ht hT w hw
+    lowTy := fun hv hT _ hu hw => by cases eq hu; exact lower_tyL hM hC hown hv hT hw
+    lowTup := fun hv hT _ hu hw => by cases eq hu; exact lower_tupL hM hC hown hv hT hw }
+
+/-- Values are lowered as the values with the chosen members of the classes of the quotients in
+them. -/
+theorem repsOk_chosen {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → List Ty → Bool} (hO : O.Sound)
+    (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hM : dataMapOk cs ss K D M = true)
+    (hA : AritiesOk ss M) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedTys cs ss G)
+    (hrep : C.rep = chosenRep O (.Program fns cs ss is eqm ft)
+      (Inox.Quotient.fieldShapes (.Program fns cs ss is eqm ft))
+      (LinkRep E O (.Program fns cs ss is eqm ft)))
+    (hL : Inox.Quotient.Laws O (.Program fns cs ss is eqm ft)
+      (LinkRep E O (.Program fns cs ss is eqm ft)))
+    (hinj : ∀ {c d f : Id}, sort_equality (.Program fns cs ss is eqm ft) c = some f →
+      sort_equality (.Program fns cs ss is eqm ft) d = some f → c = d)
+    (hN : FlatTys (.Program fns cs ss is eqm ft) N) (hq : QuotTys (.Program fns cs ss is eqm ft) G N)
+    (hW : Inox.Quotient.DetFields O (.Program fns cs ss is eqm ft) W)
+    (hI : Inox.Quotient.InvDet O (.Program fns cs ss is eqm ft) W)
+    (hMq : QuotTysClosed (.Program fns cs ss is eqm ft) W M) :
+    RepsOk O (.Program fns cs ss is eqm ft) K D M C cd G := by
+  have hR : RepsOfTy cs ss G C.rep := hrep ▸ repsOfTy_chosen hO hTW hL hinj hN hq
+  exact {
+    small := hrep ▸ repsSmaller_chosen hO hL hinj
+    typed := hrep ▸ repsTyped_chosen hO hTW hL hinj hW hI hMq
+    low := fun ht hT hGT hu hw => lower_vhR hO hTW hM hA hC hG hR ht hT hGT hu hw
+    lowTy := fun hv hT hGT hu hw => lower_tyR hM hC hG hR hGT hv hT hu hw
+    lowTup := fun hv hT hGT hu hw => lower_tupR hM hC hG hR hGT hv hT hu hw }
+
+/-- Where values represent themselves, a value is the one with its representatives. -/
+theorem repOf_own (h : ∀ c tps vs, C.rep c tps vs = vs) (v : Value) : repOf C.rep v = v := by
+  have e : C.rep = fun _ _ vs => vs := by funext c tps vs; exact h c tps vs
+  rw [e]
+  refine repV_det (repOf_spec (fun c tps vs w hw => ?_) v) (repV_own v)
+  have := List.sizeOf_lt_of_mem (show w ∈ vs from hw)
+  simp only [Value.ADTV.sizeOf_spec]
+  omega
+
+end
+
 end Inox.Joined

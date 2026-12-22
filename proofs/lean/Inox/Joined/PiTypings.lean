@@ -119,7 +119,7 @@ def piTypCheck (S : LSig) (Γx : Id → Option (Expr × LK)) (x : Id) (T : Ty) (
     (τ : Expr) : Bool :=
   match piRef T with
   | some (a?, A, r, _, p) =>
-    inScope (r :: a?.toList) p && heldE S.held p && a? != some x &&
+    !S.hasQuots && inScope (r :: a?.toList) p && heldE S.held p && a? != some x &&
     match A, τ with
     | .IntegerType, τ => lowersCheck S 1000 Γx (piExpr x a? r p n) τ .prim
     | .RefinementType a' .IntegerType q, .Implies τq τp =>
@@ -273,13 +273,13 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) {B : List Id} (hRH : R
 /-- What the lowering needs of the evaluation of the predicates `B` of refinements (`heldE`) on
 the graph `Gs`. They have the values that they have in the semantics, and the predicate of the
 refinement of the result of a closure of a type of `piRef`, applied to an integer of the type of its
-parameter, holds at that application. Without a graph, both follow from the typing
-(`refsOn_noGraph`). -/
-structure RefsOn (Gs : Graph) (O : Oracle) (P : Program) (B : List Id) : Prop where
+parameter, holds at that application, where function values are read (`fn`). Without a graph, both
+follow from the typing (`refsOn_noGraph`). -/
+structure RefsOn (Gs : Graph) (O : Oracle) (P : Program) (B : List Id) (fn : Bool) : Prop where
   value : ∀ E p, heldE B p = true → ∀ fuel w, eval O P true fuel E p = .Ok w →
     ∃ m, feval Gs O P m E p = .Ok w
   app : ∀ {tys : List TypeBinding} {vars : List Binding} {v : Value} {x : Id} {T A U : Ty}
-    {a? : Option Id} {r : Id} {p : Expr} {n fuel : Int} {r0 : Value},
+    {a? : Option Id} {r : Id} {p : Expr} {n fuel : Int} {r0 : Value}, fn = true →
     piRef T = some (a?, A, r, U, p) → inScope (r :: a?.toList) p = true → heldE B p = true →
     a? ≠ some x → O.has_type P (.Env tys vars) v T = true →
     O.has_type P (.Env tys vars) (.IntV n) A = true →
@@ -302,13 +302,13 @@ theorem truthOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {ok : Expr → Bool
 them where the input has no quotients, and those that are held where it has. -/
 def truthOk (S : LSig) (e : Expr) : Bool := !S.hasQuots || heldE S.held e
 
-theorem refsOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {B : List Id}
-    (hRH : RefsHeld O Ps B) : RefsOn noGraph O Ps B where
+theorem refsOn_noGraph (hO : O.Sound) (hTW : O.TypingWF Ps) {B : List Id} {fn : Bool}
+    (hRH : RefsHeld O Ps B) : RefsOn noGraph O Ps B fn where
   value E p h fuel w hw := ⟨fuel, hRH E p h fuel w hw⟩
-  app h1 h2 h3 h4 h5 h6 h7 := piExpr_holds hO hTW hRH h1 h2 h3 h4 h5 h6 h7
+  app _ h1 h2 h3 h4 h5 h6 h7 := piExpr_holds hO hTW hRH h1 h2 h3 h4 h5 h6 h7
 
 /-- What `piTypCheck` lowers the typing of an application of `x` that has a value to holds. -/
-theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held)
+theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots)
     (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
       feval Gs O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
@@ -322,8 +322,8 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S
   split at hc
   · next a? A r U p hpr =>
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hc
-    obtain ⟨⟨⟨hsc, hheld⟩, hax⟩, hc⟩ := hc
-    have hp := fun hA => hRH.app hpr hsc hheld hax hT hA ha
+    obtain ⟨⟨⟨⟨hq, hsc⟩, hheld⟩, hax⟩, hc⟩ := hc
+    have hp := fun hA => hRH.app hq hpr hsc hheld hax hT hA ha
     split at hc
     · obtain ⟨f0, w0, hf0, hw0⟩ := hp hO.int_typed
       have h1 := hL _ _ _ _ hc hf0
@@ -348,7 +348,7 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S
 
 /-- A conjunct of the body of a quantifier has, at the witness `v` of its parameter `x`, the
 value of what `piPairCheck` lowers it to. -/
-theorem piPair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held)
+theorem piPair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots)
     (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
       feval Gs O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
