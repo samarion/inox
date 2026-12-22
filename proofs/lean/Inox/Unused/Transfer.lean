@@ -214,6 +214,24 @@ theorem typingWF_answer_same (hO : O.SoundRest) (hA : C.Agree P Q) {P' : Program
     exact hT.detC _ _ (hs.2 (hT.true_detC _ (by cases q <;> simp_all [Question.IsExt, onProg]) e))
   exact Bool.eq_iff_iff.2 key
 
+/-- The values that such an oracle gives a type of `RD`, or a list of them, only reach shared
+definitions. The two programs may be the same one. -/
+theorem typingWF_values (hO : O.SoundRest) (hA : C.Agree P Q) {P' : Program}
+    (hT : O.TypingWF P') {q : Question} (h : Reached C P q) (ha : O.answer q = true) :
+    ValuesR C q := Classical.byContradiction fun hv => by
+  rw [hT.detC _ _ (reached_untyped hO hA h hv)] at ha; cases ha
+
+/-- A value of a type of `RD` only reaches shared definitions. -/
+theorem has_type_RV (hO : O.SoundRest) (hA : C.Agree P Q) {P' : Program} (hT : O.TypingWF P')
+    {env : Env} {v : Value} {t : Ty} (ht : EnvT C t env) (h : O.has_type P env v t = true) :
+    RV C v := typingWF_values hO hA hT (q := .has_type P env v t) ⟨rfl, ht⟩ h
+
+/-- The values of the parameters of a quantifier of `RE` only reach shared definitions. -/
+theorem params_have_types_RV (hO : O.SoundRest) (hA : C.Agree P Q) {P' : Program}
+    (hT : O.TypingWF P') {env : Env} {vs : List Value} {ps : List Param} (ht : EnvTps C ps env)
+    (h : O.params_have_types P env vs ps = true) : ∀ v ∈ vs, RV C v :=
+  typingWF_values hO hA hT (q := .params_have_types P env vs ps) ⟨rfl, ht⟩ h
+
 /-! ## Guarded evaluation -/
 
 /-- **Evaluation is the same in both programs**, for every expression that only reaches what they
