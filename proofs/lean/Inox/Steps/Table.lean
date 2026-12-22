@@ -9,7 +9,7 @@ import Inox.Steps.Lift
 import Inox.Steps.Matchers
 import Inox.Steps.LiftAssumptions
 import Inox.Steps.Merge
-import Inox.Steps.Prenex
+import Inox.Steps.PrenexPart
 import Inox.Steps.Logic
 
 /-!
@@ -101,7 +101,8 @@ def truthTable : List (String × List TruthCheck) :=
      ⟨LiftAsm.liftPropAsm, true, fun hO hpf _ hTW h => LiftAsm.liftPropAsm_sound hO (hpf rfl) hTW h⟩]),
    ("merge", [⟨Merge.mergeCheck, false, fun hO _ _ hTW h => Merge.mergeCheck_sound hO hTW h⟩]),
    ("prenex", [⟨Prenex.prenexCheck, true, fun hO hpf _ hTW h => Prenex.prenexCheck_sound hO (hpf rfl) hTW h⟩,
-     ⟨Prenex.prenexBare, true, fun hO hpf _ hTW h => Prenex.prenexBare_sound hO (hpf rfl) hTW h⟩])]
+     ⟨Prenex.prenexBare, true, fun hO hpf _ hTW h => Prenex.prenexBare_sound hO (hpf rfl) hTW h⟩,
+     ⟨Prenex.prenexPart, false, fun hO _ _ hTW h => Prenex.prenexPart_sound hO hTW h⟩])]
 
 /-- Whether a check of `truthTable` for the rule `rule` accepts the step that rewrites the
 proposition `t` into `t'` under the facts `Fs`, with the checks that are `total` only where `tot`
