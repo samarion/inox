@@ -1447,7 +1447,7 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
   intro p hp
   obtain ⟨n, hn⟩ := hsol p hp
   obtain ⟨m, hm⟩ := encodes_truth hB (sigOk_sound hC.1) (C.funs hC hF) hW
-    (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF))
+    (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF)) rfl
     (encodesCheck_sound (hC.2.2.1 p hp)) (truthKind_ok _ _ _ _) hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
