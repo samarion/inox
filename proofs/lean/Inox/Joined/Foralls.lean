@@ -2979,7 +2979,7 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
       ps.length == ks.length && ps'.length == ks.length &&
       (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b b' k (paramsFresh ps' ks) ||
         funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
-          (bodySimp R.funs R.ctors R.sorts S.isPartial S.kinds R.simps ps ks b) b' k (paramsFresh ps' ks))
+          (bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b) b' k (paramsFresh ps' ks))
   | _, _ => false
 
 theorem funCheck_sound {O : Oracle} (hO : O.Sound) {S : LSig} {R : InputRead} {P : List FunDef}
@@ -4266,7 +4266,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
     | .Ok (.FunDef _ _ ps _ _ _) => ps.zipIdx.filterMap fun (x, i) =>
       match L.lf.findSome? fun q => (lamsB.lookup q.1).bind fun m => m.2.2.lookup x with
       | some T => if (L.capG R x).isNone && !(T matches .IntegerType) then
-          some (i, argK L.τ (L.elemData R) (L.cg R) T) else none
+          some (i, argK L.τ (L.ds R) (L.cg R) T) else none
       | none => none
     | _ => []
   let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>

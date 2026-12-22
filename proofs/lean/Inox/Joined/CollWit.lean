@@ -59,7 +59,7 @@ theorem collPrim_frag {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p
   · cases h
 
 /-- The values of a type of `collPrim` are of its kind. -/
-theorem collPrim_has {D : List Data} {T : Id → Option (Id × List Ty × List LK)}
+theorem collPrim_has {D : List Data} {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
     (hv : HasV D v E) : Has T Cd p.lk v ∧ p.ofV v := by
   unfold collPrim at h
@@ -308,7 +308,7 @@ theorem collV_cases {v : Value} {T : Ty} {k : LK} (h : CollV v T k) :
   · exact h.elim
 
 /-- The witness is of its kind. -/
-theorem collV_has {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {v : Value}
+theorem collV_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {v : Value}
     {U : Ty} {k : LK} (h : CollV v U k) : Has T Cd k v := by
   rcases collV_cases h with ⟨A, xs, E, p, rfl, rfl, rfl, hE, hA, hx, hn⟩ |
     ⟨A, B, es, d, E, F, p, q, rfl, rfl, rfl, hE, hF, hA, hB, hd, hes, hn⟩

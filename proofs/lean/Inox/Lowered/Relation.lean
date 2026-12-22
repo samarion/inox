@@ -2002,11 +2002,12 @@ def SameV (k : LK) (v v1 : Value) : Prop :=
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
 has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
 decided (`Asm`) from the variables that they capture, and in a program with partial functions it
-is stuck where `b` is. The constructors that the kinds of `S` are about are those of `Ps`. -/
+is stuck where `b` is. The constructors that the kinds of `S` are about are those of `Ps`, at the type arguments
+of their instances. -/
 def BodyTo (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK) (k : LK)
     (b b1 : Expr) : Prop :=
   ∀ A : Asm, A.Le (asmC noGraph O Ps) → Inox.FLocal.ALocal A →
-    (∀ c s tps ks, S.kinds c tps = some (s, ks) → ∃ fs, CtorIn c fs Ps) → ∀ (Cd : Id → Value → Prop) tys vs bs,
+    (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps ∧ ∃ fs, CtorIn c fs Ps) → ∀ (Cd : Id → Value → Prop) tys vs bs,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ fuel,
       (∀ v, fevalA A noGraph O Ps fuel (.Env tys bs) b = .Ok v →
         ∃ v1, fevalA A noGraph O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
@@ -2114,8 +2115,8 @@ theorem Ctors.clKinds {Ps P : Program} {S : LSig} (h : Ctors Ps P S) :
 
 /-- The constructors that the kinds of `S` are about are those of `Ps`. -/
 theorem Ctors.kindsIn {Ps P : Program} {S : LSig} (h : Ctors Ps P S) (c s : Id) (tps : List Ty)
-    (ks : List LK) (hc : S.kinds c tps = some (s, ks)) : ∃ fs, CtorIn c fs Ps :=
+    (ks : List LK) (hc : S.kinds c tps = some (s, ks)) : S.dtargs s = tps ∧ ∃ fs, CtorIn c fs Ps :=
   let ⟨fs, hi, _⟩ := h.kinds c s tps ks hc
-  ⟨fs, hi⟩
+  ⟨h.targs _ _ _ _ hc, fs, hi⟩
 
 end Inox.Lowered

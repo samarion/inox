@@ -679,7 +679,7 @@ def argTerms (D : List Data) (xs : List ArgConst) : List SmtTerm :=
 /-- The values that the constants of the arguments hold are those that the function value is applied
 to. -/
 theorem argsFit_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {D : List Data}
-    {K : CMap} {C : Codes} {CT : DCodes} {N : Id → Option (Id × List Ty × List LK)}
+    {K : CMap} {C : Codes} {CT : DCodes} {N : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} {kt : KindTo} (hkt : KindToOk O R.program K C CT N Cd kt) {M : SmtModel} :
     ∀ {ps : List Param} {ks : List LK} {As : List Ty} {xs : List ArgConst} {ctx : List CVar}
       {vs : List Value} {E : List Binding}, argsFit R.total kt ps ks As xs = true →

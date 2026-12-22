@@ -1378,7 +1378,7 @@ noncomputable def nfGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRea
     (f : Id) : Option (List Value → Result Value) :=
   (L.nf.find? (·.1 == f)).bind fun p => match L.appTy R p.2 with
     | some (.FunctionType Ts U) => some fun vs => .Ok (.BoolV (decide ¬ ∃ a, wrapF (fnRes L.fg U)
-        (appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.elemData R) L.fg (L.cg R)
+        (appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R)
           (L.argTyped R) (L.argsW cd O R C Ts) Ts U) vs = .Ok a))
     | _ => none
 
@@ -5375,8 +5375,8 @@ theorem lamArgs_dec {R : InputRead} {L : Link} {c : Id} {vars : List Binding}
         simp only [Link.sig, hs]
       rw [hk] at hH hvk
       have hex : ∃ u, Has (L.sig R).cmap.kinds (CodeTy O R L)
-          (argK L.τ (L.elemData R) (L.cg R) (L.ltTy p.1)) u ∧
-          VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.elemData R) (L.cg R) (L.ltTy p.1))
+          (argK L.τ (L.ds R) (L.cg R) (L.ltTy p.1)) u ∧
+          VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) (L.ltTy p.1))
             u v (linkCT O cd R L) := ⟨w, hH, hvk⟩
       have hd := hex.choose_spec
       refine .inl ⟨rfl, _, hT, ?_⟩
@@ -9535,7 +9535,7 @@ theorem nf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List D
     (hlf : L.lf.lookup f = none) (hty : ∀ t ∈ L.tysAll, t.1 ≠ f) (hgf : ∀ p ∈ L.gf, p.2 ≠ f) :
     ∃ gg ff, appGraph cd O R L C D g = some gg ∧ appGraph cd O R L C D f = some ff ∧
       (gg = wrapF (fnRes L.fg U) (appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ
-        (L.elemData R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R C Ts) Ts U)) ∧
+        (L.ds R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R C Ts) Ts U)) ∧
       ∀ vs, ∃ b, ff vs = .Ok (.BoolV b) ∧ (b = true ↔ ¬ ∃ a, gg vs = .Ok a) := by
   classical
   have h1 : L.mg.any (·.h == f) = false :=
@@ -9580,7 +9580,7 @@ theorem nf_graph_check {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {
     (hc : nfCheck R r L (f, g) = true) :
     ∃ gg ff Ts U, appGraph cd O R L C D g = some gg ∧ appGraph cd O R L C D f = some ff ∧
       (gg = wrapF (fnRes L.fg U) (appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ
-        (L.elemData R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R C Ts) Ts U)) ∧
+        (L.ds R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R C Ts) Ts U)) ∧
       ∀ vs, ∃ b, ff vs = .Ok (.BoolV b) ∧ (b = true ↔ ¬ ∃ a, gg vs = .Ok a) := by
   obtain ⟨-, ⟨Ts, U, hTg⟩, -, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, -, -⟩ := nfCheck_spec hc
   obtain ⟨gg, ff, ha, hb, hw, hd⟩ :=
@@ -13631,7 +13631,7 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
     (hAWw : ∀ y T, (L.wkeys R).lookup y = some T → AW'.lookup y = AW.lookup y)
     {q : Id × Id} (hq : LaOk R r L q) (hcg : L.capG R q.1 = none)
     (hng : L.ωg.any (·.2 == q.2) = false)
-    (hek : eqKind (L.sig R).eqSorts (valK L.τ (L.elemData R) (L.ltTy q.1)) = true)
+    (hek : eqKind (L.sig R).eqSorts (valK L.τ (L.ds R) (L.ltTy q.1)) = true)
     (hcd : L.capData R (L.ltTy q.1) = true)
     (hpre : ∀ w, L.pre q.2 = some q.1 → lookup_var bs q.1 = .Ok w →
       L.capData R (L.ltTy q.1) = true →
@@ -13679,8 +13679,8 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
       · simp [valK, eqKind] at hek
       · simp [valK, eqKind] at hek
       · rcases collV_cases hcv with ⟨_, _, E, _, -, rfl, -⟩ | ⟨_, _, _, _, E, F, _, _, -, rfl, -⟩
-        · cases h : ekOf L.τ (L.elemData R) E <;> simp [valK, ekOf, h, eqKind] at hek
-        · cases h : ekOf L.τ (L.elemData R) E <;> cases h' : ekOf L.τ (L.elemData R) F <;>
+        · cases h : ekOf L.τ (L.ds R) E <;> simp [valK, ekOf, h, eqKind] at hek
+        · cases h : ekOf L.τ (L.ds R) E <;> cases h' : ekOf L.τ (L.ds R) F <;>
             simp [valK, ekOf, h, h', eqKind] at hek
     | none =>
       have hlw := laVal.eq_def cd R r L bs AW' q

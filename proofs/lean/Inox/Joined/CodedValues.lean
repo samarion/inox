@@ -320,7 +320,7 @@ variable {R : InputRead} {L : Link} {S : List Id}
 /-- The fields of a constructor of `CloSorts` hold the codes of their function values, where smaller
 data does. -/
 theorem codeds_of_clo {n : Nat}
-    (ih : ∀ (U : Ty) {x a : Value}, sizeOf x < n → plainField S (L.instTargs R) U = true →
+    (ih : ∀ (U : Ty) {x a : Value}, sizeOf x < n → plainField S (L.ins R) U = true →
       TCV O R.program (erase U) x →
       VK (L.sig R).cmap (codesT O R.program cd) (fieldKindOfTy U) x a (linkCT O cd R L) →
       Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (erase U) x a) (σ : List (Id × Ty)) :
@@ -362,7 +362,7 @@ theorem codeds_of_clo {n : Nat}
 /-- Data of the sorts `S` (`CloSorts`), with function values in its fields, that is lowered at the
 codes of the link holds the codes of its function values at the types of their fields. -/
 theorem coded_of_clo (hS : L.CloSorts R S) : ∀ (n : Nat) (U : Ty) {x a : Value}, sizeOf x < n →
-    plainField S (L.instTargs R) U = true → TCV O R.program (erase U) x →
+    plainField S (L.ins R) U = true → TCV O R.program (erase U) x →
     VK (L.sig R).cmap (codesT O R.program cd) (fieldKindOfTy U) x a (linkCT O cd R L) →
     Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (erase U) x a
   | 0, _, _, _, h, _, _, _ => by omega
@@ -442,9 +442,9 @@ mutual
 /-- An argument of a type that the link applies function values to (`Link.argN`), that is lowered at
 the codes of the link, holds the codes of its function values at the types of their places. -/
 theorem coded_of_argN
-    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true) :
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true) :
     ∀ (T : Ty), L.argN R T = true → ∀ {x a : Value}, TCV O R.program (erase T) x →
-      VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.elemData R) (L.cg R) T) x a
+      VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) T) x a
         (linkCT O cd R L) →
       Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (erase T) x a
   | .FunctionType As B, hT, x, a, tx, h1 => by
@@ -501,10 +501,10 @@ theorem coded_of_argN
     exact coded_of_argL (P := R.program) hS (fun _ h => h) _ hT tx h1
 /-- `coded_of_argN` position by position. -/
 theorem codedL_of_argN
-    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true) :
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true) :
     ∀ (Ts : List Ty), L.argNs R Ts = true → ∀ {xs as : List Value},
       TCVL O R.program (erase_all Ts) xs →
-      VKs (L.sig R).cmap (codesT O R.program cd) (argKs L.τ (L.elemData R) (L.cg R) Ts) xs as
+      VKs (L.sig R).cmap (codesT O R.program cd) (argKs L.τ (L.ds R) (L.cg R) Ts) xs as
         (linkCT O cd R L) →
       CodedL O R.program cd (L.sig R).cmap (linkCT O cd R L) (erase_all Ts) xs as
   | [], _, _, as, tx, h1 => by
@@ -612,7 +612,7 @@ theorem param_typed_data {s : Bool} {R : InputRead} {L : Link} {D : List Data} (
   refine param_typed_coded (CT := linkCT O cd R L) hD hS hO hTW hX hC hK hgt hT hg htc hA hlow hv
     hv' ?_ (fun _ => not_openNear hfn v') h
   have tv := tcv_of_type hO hTW (T := erase T) (by rw [erase_erase]; exact htc) hv
-  have hp : plainField (L.cloSorts R) (L.instTargs R) (erase T) = true := by
+  have hp : plainField (L.cloSorts R) (L.ins R) (erase T) = true := by
     rw [hTs] at hcA ⊢
     simpa only [plainField, Link.cloArg] using hcA
   have := coded_of_clo hcl _ (erase T) (Nat.lt_succ_self _) hp tv hvk
@@ -624,22 +624,22 @@ theorem param_typed_arg {s : Bool} {R : InputRead} {L : Link} {D : List Data} (h
     (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
-    (hpl : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true)
+    (hpl : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
     {gt : List Instance} (hgt : instances_ok R.program gt gt = true) {vars : List Binding} {T A : Ty}
     (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hg : (fnTyGraph (L.cg R) T).isNone = true) (hN : L.argN R T = true)
     (htc : tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T) = true) (hA : qArg S A = true)
-    (hlow : ∀ k' u u', (argK L.τ (L.elemData R) (L.cg R) T).like k' = true →
+    (hlow : ∀ k' u u', (argK L.τ (L.ds R) (L.cg R) T).like k' = true →
       O.has_type R.program (.Env [] vars) u T = true →
         VK (L.sig R).cmap (codesT O R.program cd) k' u u' → HasV D u' A)
     {v v' : Value} (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hv' : HasV D v' A)
-    (hvk : VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.elemData R) (L.cg R) T) v v'
+    (hvk : VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) T) v v'
       (linkCT O cd R L))
     (ho : s = true → ¬ OpenNear D O R.program (L.sig R).cmap (codesT O R.program cd) (.Env [] vars)
-      (argK L.τ (L.elemData R) (L.cg R) T) T v')
+      (argK L.τ (L.ds R) (L.cg R) T) T v')
     (h : typingGB s D O R.program (L.sig R).cmap (L.fnCodes O cd R (codesT O R.program cd) T)
-      (.Env [] vars) (argK L.τ (L.elemData R) (L.cg R) T) T [v'] = .Ok (.BoolV true)) :
+      (.Env [] vars) (argK L.τ (L.ds R) (L.cg R) T) T [v'] = .Ok (.BoolV true)) :
     O.has_type R.program (.Env [] vars) v T = true ∨ DfltIn O R.program cd (erase T) v v' := by
   have tv := tcv_of_type hO hTW (T := erase T) (by rw [erase_erase]; exact htc) hv
   rw [erase_erase] at tv

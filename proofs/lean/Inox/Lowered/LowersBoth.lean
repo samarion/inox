@@ -45,7 +45,7 @@ theorem pht_one_wf (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k
   | w :: rest => exact wf_params_cons (hO.det_answer (hw w)) fun _ => by cases rest <;> wf_leaf
 
 /-- A value that `v1` stands for is of the kind of `v1`, and relates to what `v1` relates to. -/
-theorem sameV_back {K : CMap} {T : Id → Option (Id × List Ty × List LK)} {k : LK}
+theorem sameV_back {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {k : LK}
     {v v1 v' : Value} (h : SameV k v v1) (hk : Has T Cd k v1) (hR : VK K C k v1 v' CT) :
     Has T Cd k v ∧ VK K C k v v' CT := by
   rcases h with rfl | ⟨rfl, ⟨p, e, rfl⟩, p1, e1, rfl⟩
