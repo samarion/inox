@@ -175,6 +175,8 @@ trait Expressions { self: Trees =>
         .map(_.typed(tps))
         // equality at a type parameter is a boolean, so it can't be a type of propositions
         .filter(_ => !tps.exists(tp => s.containsProposition(tp.getType)))
+        // and a function that compares the values of a type parameter as booleans can't compare functions
+        .filter(_ => s.misusedTypeParameters(id, tps.map(_.getType)).isEmpty)
         .map(tfd => checkParamTypes(args, tfd.params.map(_.getType), tfd.getTpe(stripRefinements)))
         .getOrElse(Untyped)
     }

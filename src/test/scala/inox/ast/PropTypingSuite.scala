@@ -416,6 +416,98 @@ class PropTypingSuite extends AnyFunSuite {
     intercept[chosen.TypeErrorException](chosen.ensureWellFormed)
   }
 
+  test("Generic functions compare functions with a version of their own") {
+    // def incl[T](a: Set[T], b: Set[T]): Boolean = a.subsetOf(b)
+    // def same[T, U](a: Set[T], b: Set[T], u: U): Boolean = incl(a, b) && incl(b, a)
+    // def nest[T](a: Set[T], n: BigInt): Boolean = if (n <= 0) incl(a, a) else nest(Set((a, a)), n - 1)
+    def boolean(id: Identifier, names: String*)(params: Seq[Type] => Seq[ValDef])(body: (Seq[Type], Seq[Variable]) => Expr) =
+      mkFunDef(id)(names*) { tps => (params(tps), BooleanType(), vs => body(tps, vs)) }
+    val inclID = FreshIdentifier("incl")
+    val incl = boolean(inclID, "T") { case Seq(t) => Seq("a" :: SetType(t), "b" :: SetType(t)) } {
+      (_, vs) => SubsetOf(vs(0), vs(1)) }
+    val sameID = FreshIdentifier("same")
+    val same = boolean(sameID, "T", "U") { case Seq(t, u) => Seq("a" :: SetType(t), "b" :: SetType(t), "u" :: u) } {
+      (tps, vs) =>
+        val (t, a, b) = (tps.head, vs(0), vs(1))
+        And(FunctionInvocation(inclID, Seq(t), Seq(a, b)), FunctionInvocation(inclID, Seq(t), Seq(b, a))) }
+    val nestID = FreshIdentifier("nest")
+    val nest = boolean(nestID, "T") { case Seq(t) => Seq("a" :: SetType(t), "n" :: IntegerType()) } {
+      (tps, vs) =>
+        val (t, a, n) = (tps.head, vs(0), vs(1))
+        val pairT = TupleType(Seq(SetType(t), SetType(t)))
+        IfExpr(n <= E(BigInt(0)), FunctionInvocation(inclID, Seq(t), Seq(a, a)),
+          FunctionInvocation(nestID, Seq(pairT), Seq(FiniteSet(Seq(Tuple(Seq(a, a))), pairT), n - E(BigInt(1))))) }
+
+    val generic = NoSymbols.withFunctions(Seq(incl, same, nest, id))
+    val syms = generic.withQuantifiers(QuantifierMode.Propositional)
+    syms.ensureWellFormed
+    for (s <- Seq(syms, generic)) {
+      assert(s.comparedTypeParameters(inclID) == Set(0))
+      assert(s.comparedTypeParameters(sameID) == Set(0))
+      assert(s.comparedTypeParameters(nestID) == Set(0))
+      assert(s.comparedTypeParameters(idID) == Set())
+    }
+
+    def set(tpe: Type) = Variable.fresh("s", SetType(tpe))
+    val (fs, is) = (set(fT), set(IntegerType()))
+    def sameAt(s: Variable, t: Type, u: Expr, uT: Type) = FunctionInvocation(sameID, Seq(t, uT), Seq(s, s, u))
+    val onFunctions = sameAt(fs, fT, i, IntegerType())
+    val onIntegers = sameAt(is, IntegerType(), f, fT)
+    val nested = FunctionInvocation(nestID, Seq(fT), Seq(fs, i))
+    val inference = transformers.PropositionInference(inox.trees)
+    locally {
+      given Symbols = syms
+      typed(Untyped, onFunctions, nested, FunctionInvocation(inclID, Seq(fT), Seq(fs, fs)))
+      typed(BooleanType(), onIntegers)
+      typed(fT, FunctionInvocation(idID, Seq(fT), Seq(f)))
+    }
+    // calls that don't compare functions keep the function
+    assert(inference.transform(syms) eq syms)
+    locally {
+      val (same, e) = inference.transform(syms, onIntegers)
+      assert((same eq syms) && e == onIntegers)
+    }
+    val query = And(Seq(onIntegers, onFunctions, nested))
+    val (inferred, e) = inference.transform(syms, query)
+    inferred.ensureWellFormed
+    given Symbols = inferred
+    val And(Seq(first, second, third)) = e: @unchecked
+    assert(first == onIntegers)
+    typed(BooleanType(), first)
+    typed(PropType(), second, third)
+    typed(Untyped, IfExpr(second, i, i))
+    // a single version of each function, which recursion at larger types shares, and the function itself
+    assert(inferred.functions.values.groupBy(_.id.name).map((name, fds) => name -> fds.size) ==
+      Map("incl" -> 2, "same" -> 2, "nest" -> 2, "id" -> 1))
+    for (id <- Seq(inclID, sameID, nestID)) assert(inferred.getFunction(id) == syms.getFunction(id))
+    for (fd <- inferred.functions.values if !syms.functions.contains(fd.id)) {
+      assert(fd.returnType == PropType())
+      assert(fd.tparams.map(_.flags.contains(MayContainFunctions)) == fd.tparams.indices.map(_ == 0))
+      assert(inferred.comparedTypeParameters(fd.id) == Set())
+    }
+    assert(inference.transform(inferred) eq inferred)
+    // under boolean quantifiers, the functions are left as they are
+    val (unchanged, sameQuery) = inference.transform(generic, query)
+    assert((unchanged eq generic) && sameQuery == query)
+    assert(query.getType(using generic) == BooleanType())
+  }
+
+  test("Generic functions can't choose a value by comparing functions") {
+    // def add[T](s: Set[T], x: T, n: BigInt): BigInt = if (s.contains(x)) n else n + 1
+    val addID = FreshIdentifier("add")
+    val add = mkFunDef(addID)("T") { case Seq(t) =>
+      (Seq("s" :: SetType(t), "x" :: t, "n" :: IntegerType()), IntegerType(), { case Seq(s, x, n) =>
+        IfExpr(ElementOfSet(x, s), n, n + E(BigInt(1))) })
+    }
+    val syms = NoSymbols.withFunctions(Seq(add)).withQuantifiers(QuantifierMode.Propositional)
+    syms.ensureWellFormed
+    val inference = transformers.PropositionInference(inox.trees)
+    val call = FunctionInvocation(addID, Seq(fT), Seq(Variable.fresh("s", SetType(fT)), f, i))
+    assert(call.getType(using syms) == Untyped)
+    val (inferred, _) = inference.transform(syms, call)
+    intercept[inferred.TypeErrorException](inferred.ensureWellFormed)
+  }
+
   test("Propositions can be refined") {
     given Symbols = propositional
     // { p: Prop | p ==> b }
