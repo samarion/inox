@@ -5541,6 +5541,33 @@ def Link.withRefs (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let L0 := { L with ur := L.refsOf R, rf := L.φ.map Prod.fst }
   { L0 with rf := Link.rfreeOf R r (L.φ.length + 1) L0 }
 
+/-- The variable `y` of the query `Γt` is one of integers that the link gives any value
+(`queryVal` reads it from the values of skolems): no variable of the input, no witness, no lambda
+and no element of a set. -/
+def freeIntVar (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (y : Id) : Bool :=
+  (Γt.map Prod.fst).contains y && L.pre y == none && ((L.wkeys R).lookup y).isNone &&
+    (Γt.lookup y matches some .IntegerType) && (L.lc.lookup y).isNone && L.sd.all (·.2.1 != y)
+
+/-- A witness with failures whose variables `a` and `b` the link reads from variables `f` and `g`
+of the input of one type of function values of integer parameters and results of integers or
+Booleans, that the input says differ, and that the query applies through functions of the graph
+(`ψ`, `fnT`) at that type; its arguments are free variables of integers (`freeIntVar`), one for
+each parameter. -/
+def witFOk (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (w : WitF) : Bool :=
+  match L.pre w.2.2.1.1, L.pre w.2.2.2.1.1 with
+  | some f, some g =>
+    match R.vars.lookup f, R.vars.lookup g, L.ψ.lookup f, L.ψ.lookup g with
+    | some (.FunctionType Ts U), some Tg, some hf, some hg =>
+      R.extEq && tyEq 100 Tg (.FunctionType Ts U) && Ts.all (· matches .IntegerType) &&
+        intOrBool U && neqIn R f g &&
+        (Γt.map Prod.fst).contains w.2.2.1.1 && (Γt.map Prod.fst).contains w.2.2.2.1.1 &&
+        L.fnT.lookup hf == some Ts.length && L.fnT.lookup hg == some Ts.length &&
+        ((L.appTy R hf).map (tyEq 100 · (.FunctionType Ts U))).getD false &&
+        ((L.appTy R hg).map (tyEq 100 · (.FunctionType Ts U))).getD false &&
+        w.2.2.2.2.length == Ts.length && w.2.2.2.2.all (freeIntVar R L Γt ·.1)
+    | _, _, _, _ => false
+  | _, _ => false
+
 /-- The witnesses of the reached calls that two function values differ are those of definitions
 of the query that the check takes, at the link `L`. -/
 def witsAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
@@ -5550,7 +5577,9 @@ def witsAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
       Qt.any (witDefinesAt L (L.wkeys R) Γt Qt (holdOf R r L) w.2.1.1 w.2.2.1.1 w.2.2.2.2.1
         (w.2.2.2.1.map Prod.fst))) &&
     (wits0Of r (dataOf r) Γt).all (fun w => Qt.any (witDefines L (L.wkeys R) Γt Qt (holdOf R r L) w.2.2.1)) &&
-    ((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).isEmpty
+    ((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).all (witFOk R L Γt) &&
+    decide ((((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).flatMap
+      fun w => w.2.2.2.2.map Prod.fst).Nodup)
 
 /-- Whether the reached calls read the witnesses that two function values differ (`wit`): where
 each is that of a definition of the query that the check takes, at the link and at the link with
