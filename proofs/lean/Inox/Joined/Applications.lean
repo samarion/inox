@@ -11320,6 +11320,17 @@ theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
     exact hL.typed Tin T v v' w hf hT hr (he.symm.trans hz) hwT
   · cases hA
 
+/-- The signatures of a script that `sourceCheck` accepts are those of the program of the query that
+a link gives, in a graph of its free symbols. -/
+theorem progTy_of_source {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+    (hsrc : sourceCheck r = true) (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r)) :
+    ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) := by
+  have hFo := foData_of_source hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  exact progTy_of_checkR (O := O) (L.refinements R) (dataOk_of_check hsrc.1.1.1.1) hFo
+    hsrc.1.1.1.2 hsrc.1.1.2 hG hU (freeSigs_prop r)
+
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The facts that the check doesn't cover hold in the models that agree with the evaluation of
 the values that a solution of the input is lowered to, in the graph of the function values of the
