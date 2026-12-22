@@ -6,7 +6,7 @@ import Inox.TypedTerms.Clauses
 
 The conditions under which a typing may fail (`GHold`) are often comparisons of integers that are
 false whatever the values of their atoms, as `(<= (+ n 1) n)` where a function is applied to `n + 1`
-at a parameter greater than `n`. `refuted` finds them: the two sides differ by a constant that
+at a parameter greater than `n`. `refutedInt` finds them: the two sides differ by a constant that
 contradicts the comparison. Without them (`dropRefuted`) the typings hold the same.
 -/
 
@@ -39,7 +39,7 @@ def ints (a b : SmtTerm) : Bool :=
   decide (__smtx_typeof a = .Int) && decide (__smtx_typeof b = .Int)
 
 /-- The condition `g` is true in no model, as a comparison of integers that differ by a constant. -/
-def refuted : SmtTerm → Bool
+def refutedInt : SmtTerm → Bool
   | .leq a b => ints a b && (diffOf a b).any (0 < ·)
   | .lt a b => ints a b && (diffOf a b).any (0 ≤ ·)
   | .geq a b => ints a b && (diffOf a b).any (· < 0)
@@ -121,11 +121,11 @@ theorem ints_eval (hty : Inox.Extend.LogosTyping) {M : SmtModel} (hw : model_wf 
   obtain ⟨j, hj⟩ := int_of_typeof ((hty.1 M b hw (by rw [h.2]; simp)).1.trans h.2)
   exact ⟨i, j, hi, hj⟩
 
-/-- A condition that `refuted` finds is true in no model. -/
-theorem refuted_eval (hty : Inox.Extend.LogosTyping) {M : SmtModel} (hw : model_wf M)
-    {g : SmtTerm} (h : refuted g = true) : __smtx_model_eval M g ≠ .Boolean true := by
+/-- A condition that `refutedInt` finds is true in no model. -/
+theorem refutedInt_eval (hty : Inox.Extend.LogosTyping) {M : SmtModel} (hw : model_wf M)
+    {g : SmtTerm} (h : refutedInt g = true) : __smtx_model_eval M g ≠ .Boolean true := by
   intro hg
-  unfold refuted at h
+  unfold refutedInt at h
   split at h
   case h_5 => cases h
   all_goals
@@ -145,7 +145,7 @@ theorem refuted_eval (hty : Inox.Extend.LogosTyping) {M : SmtModel} (hw : model_
 
 /-- The typings `gs` without the conditions that no model satisfies. -/
 def dropRefuted (gs : List (List SmtTerm × TRef)) : List (List SmtTerm × TRef) :=
-  gs.map fun (G, r) => (G.filter (!refuted ·), r)
+  gs.map fun (G, r) => (G.filter (!refutedInt ·), r)
 
 theorem dropRefuted_ok [FunTyping] [FunCodes] (hty : Inox.Extend.LogosTyping) {D : List Data}
     {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
@@ -155,8 +155,8 @@ theorem dropRefuted_ok [FunTyping] [FunCodes] (hty : Inox.Extend.LogosTyping) {D
   obtain ⟨⟨G0, _⟩, h0, he⟩ := List.mem_map.mp hm
   cases he
   refine (h G0 _ h0).imp_left fun ⟨g, hg, ht⟩ => ⟨g, List.mem_filter.mpr ⟨hg, ?_⟩, ht⟩
-  cases hr : refuted g
+  cases hr : refutedInt g
   · rfl
-  · exact absurd ht (refuted_eval hty hw hr)
+  · exact absurd ht (refutedInt_eval hty hw hr)
 
 end Inox.TypedTerms
