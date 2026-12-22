@@ -8586,7 +8586,7 @@ theorem witV0_low {cd : Value → Int} {K : Id → Option Id} {v : Value} {T : T
   obtain ⟨hk, h⟩ := h
   cases T with
   | BVType s w => cases s <;> cases v <;> simp_all [keptTy, lowerV]
-  | _ => simp [keptTy] at hk; cases v <;> simp_all [lowerV]
+  | _ => cases v <;> simp_all [keptTy, lowerV]
 
 theorem witV0s_low {cd : Value → Int} {K : Id → Option Id} {vs : List Value} {Ts : List Ty}
     (h : List.Forall₂ WitV.WitV0 vs Ts) : lowerVs cd K vs = vs := by
@@ -14685,10 +14685,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         ⟨_, hl' q (List.mem_map.mpr ⟨_, hmq, rfl⟩), forall₂_mapP_mem g hvs' _ hmq⟩
     have hSim : LinkSim (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
         R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) := by
-      refine ⟨fun {_ Γ e e' k} h {B env env'} hE _ hρ fuel v hv => ?_, hApp, eqK_link hO hC, hLamC⟩
+      refine ⟨fun {Γ e e' k} h {B env env'} hE _ fuel v hv => ?_, hApp, eqK_link hO hC, hLamC⟩
       obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF hLamC
         hInl hRef hMerge hBase (fun _ _ => rfl) hPS rfl fuel.toNat h B _ _ hE fuel
-        (Int.self_le_toNat fuel) _ hv hρ
+        (Int.self_le_toNat fuel) _ hv
       exact ⟨h1, v', h2, max fuel B', h3⟩
     have hAWi : ∀ y v, AW.lookup y = some v → (L.wkeys R).lookup y = some .IntegerType →
         ∃ i, v = .IntV i := by
