@@ -2838,12 +2838,12 @@ after them: under partial functions it has a value with any fuel, a total operan
 a constructor without fields or invariant, so that an entry that gets stuck in the input doesn't
 leave the lowered map to diverge on the default instead. -/
 def DefTotal (S : LSig) (Γ : Id → Option (Expr × LK)) (d : Expr) : Prop :=
-  TotalK Γ d .any ∨ ∃ c tps, d = .ADT c tps [] ∧ (S.ctors c).isSome ∧ S.invs c = none
+  TotalK Γ d .any ∨ ∃ c tps, d = .ADT c tps [] ∧ (S.ctorAt c tps).isSome ∧ S.invs c = none
 
 /-- Whether the default of a finite map has a value with any fuel (`DefTotal`). -/
 def defTotalB (S : LSig) (Γ : Id → Option (Expr × LK)) (d : Expr) : Bool :=
   totalB 1000 Γ d .any || match d with
-    | .ADT c _ [] => (S.ctors c).isSome && (S.invs c).isNone
+    | .ADT c tps [] => (S.ctorAt c tps).isSome && (S.invs c).isNone
     | _ => false
 
 theorem defTotalB_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}

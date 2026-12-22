@@ -5091,7 +5091,8 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
     replace ihi := ihi.1
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨fs, fs', _, hP, _⟩ := hC.ctor c c' hc
+    replace hc := ctorAt_val hO hC hTy hc
+    obtain ⟨_, fs, fs', _, hP, _⟩ := hC.ctor c _ c' hc
     obtain ⟨fns, cs, ss, is, eqm, ft, c0, s, s0, tpsS, eq, inv, tparams, hPs, hcs, hss, hfun⟩ :=
       hC.inv c p fields B hv0
     simp only [fevalA] at hv
@@ -5135,14 +5136,15 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
           have hvrs := vks_vrs hp hvks
           have hk : Has S.kinds Cd k0 (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
               := by
-            rcases hk0 with rfl | ⟨s1, tps0, rfl, hs1, hcl, rfl⟩
+            rcases hk0 with rfl | ⟨s1, rfl, hs1, hcl⟩
             · exact .any _
             · rw [resolve_all_tyAt hO hTy hcl]; exact .data hs1 hks
           refine ⟨hk, .ADTV c' (erase_all (O.resolve_all tys' tps')) vs',
             (by
-              rcases hk0 with rfl | ⟨s1, tps0, rfl, hs1, -, -⟩
+              rcases hk0 with rfl | ⟨s1, rfl, hs1, hcl⟩
               · exact .adt hc hvrs
-              · exact vk_adt_df hc hp (fun hpl => by rw [hDk hpl]; change Option.map _ ((S.at Θ).kinds c) = _; rw [hs1]; rfl) hvks), (max Bf
+              · exact vk_adt_df hc hp (fun hpl => by
+                  rw [hDk hpl, resolve_all_tyAt hO hTy hcl]; exact congrArg (Option.map _) hs1) hvks), (max Bf
                 (max Ne1 Ne2)), fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           have hl2 := list_length (eval_tuple_inv (e2 f (by omega)))
           rw [lets_ok hfr hl (eval_tuple_inv (e2 f (by omega)))]
