@@ -10001,13 +10001,16 @@ theorem fieldTyOk_plain {M : List (Ty × Id)} : ∀ {T T' : Ty}, fieldTyOk M T T
   | .StringType, _, _ | .TypeParameter _, _, _ | .TupleType _, _, _ | .SetType _, _, _
   | .BagType _, _, _ | .MapType _ _, _, _ | .FunctionType _ _, _, _ | .PropType, _, _
   | .PiType _ _, _, _ | .SigmaType _ _, _, _ => rfl
-  | .BVType s _, _, _ => by cases s <;> rfl
+  | .BVType s _, T', h => by
+    cases s <;> first | rfl | (cases T' <;> simp [fieldTyOk] at h)
   | .UnitType, T', h | .CharType, T', h | .FPType _ _, T', h
   | .RoundingModeType, T', h => by cases T' <;> simp [fieldTyOk] at h
 
 theorem fieldTyOk_varPlain {M : List (Ty × Id)} {T T' : Ty} (h : fieldTyOk M T T' = true) :
     (varKindOfTy T).plain = true := by
-  cases T <;> first | exact fieldTyOk_plain h | (cases T' <;> simp [fieldTyOk] at h)
+  cases T with
+  | BVType s _ => cases s <;> rfl
+  | _ => first | exact fieldTyOk_plain h | (cases T' <;> simp [fieldTyOk] at h)
 
 /-- A value of a sort of `fnSort`, of type arguments that erase to those of its instance, is
 lowered at its type to a value that respects the codes of the link. -/
@@ -16918,9 +16921,7 @@ theorem gt_interps (r : TermSteps) (L : Link) :
   funext p; unfold gtCheck; simp only [argC_interps]; rfl
 theorem wa_interps (r : TermSteps) (L : Link) :
     waCheck { R with interps := is } r L = waCheck R r L := by
-  have h : L.graphTy { R with interps := is } r = L.graphTy R r := by
-    funext T; unfold Link.graphTy; simp only [argC_interps]; rfl
-  funext p; unfold waCheck; simp only [argC_interps, h]; rfl
+  funext p; unfold waCheck; simp only [argC_interps]; rfl
 theorem unints_interps (r : TermSteps) (L : Link) :
     unintsCheck { R with interps := is } r L = unintsCheck R r L := rfl
 end Interps
