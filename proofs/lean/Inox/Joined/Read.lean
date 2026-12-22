@@ -4226,6 +4226,40 @@ def shiftStep (us : List String) (original : Sexp) : Sexp → Sexp
     | none => .expr [rule, pos, sub]
   | s => s
 
+/-- `s` with `sub` at the position `p`. -/
+def putAt (sub : Sexp) : List Nat → Sexp → Sexp
+  | i :: p, .expr xs => .expr (xs.modify i (putAt sub p))
+  | _ :: _, s => s
+  | [], _ => sub
+
+/-- The subterm of `s` at the position `p`. -/
+def getAt : List Nat → Sexp → Sexp
+  | i :: p, .expr xs => getAt p (xs.getD i (.atom ""))
+  | _, s => s
+
+/-- The position `p` in `s`, up to the first quantifier whose parameters it is in. -/
+def exprPos : List Nat → Sexp → List Nat
+  | i :: p, .expr xs =>
+    match xs with
+    | .atom "forall" :: _ => if i == 1 then [] else i :: exprPos p (xs.getD i (.atom ""))
+    | _ => i :: exprPos p (xs.getD i (.atom ""))
+  | p, _ => p
+
+/-- The steps of the simplification of `s`. A step has the smallest subterm that it changes, which is
+no expression where it only changes the parameters of a quantifier: it is then a step of the
+quantifier. -/
+def widenSteps : Sexp → List Sexp → List Sexp
+  | s, .expr [rule, pos, sub] :: steps =>
+    match readPos pos with
+    | some p =>
+      let s' := putAt sub p s
+      let q := exprPos p s
+      (if q.length < p.length then .expr [rule, .expr (q.map fun i => .atom (toString i)), getAt q s']
+        else .expr [rule, pos, sub]) :: widenSteps s' steps
+    | none => .expr [rule, pos, sub] :: widenSteps s steps
+  | s, st :: steps => st :: widenSteps s steps
+  | _, [] => []
+
 /-- The source expressions of the simplifications, with their steps, whose symbols are those of
 the sources. The names that the solver gives their subterms don't matter, since the steps are
 checked on the expressions as they are read.
@@ -4241,7 +4275,7 @@ def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
-      let ss := ss.map fun st => unintApps us 1000 (shiftStep us original st)
+      let ss := (widenSteps original ss).map fun st => unintApps us 1000 (shiftStep us original st)
       let original := unintApps us 1000 original
       let (k, body) := untyped 100 original
       let read := match (readExpr c 1000 body).toOption, readSteps c k ss with
@@ -4993,8 +5027,9 @@ def readInputKinds (certificate : Sexp) :
       simps := (readSimps certificate us c encs).map propSimp
       funTys := (funTys ++ varFunTys ++ sigVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts
-      -- are named as the source symbols name them
-      sortTy := fun s => ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
+      -- are named as the source symbols name them, with their calls of the uninterpreted functions
+      -- read as those of the input
+      sortTy := fun s0 => let s := unintApps us 1000 s0; ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
         Inox.Input.readSortTy
           ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s).orElse
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
