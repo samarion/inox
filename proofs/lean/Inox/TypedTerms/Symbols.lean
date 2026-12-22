@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Build
-import Inox.Joined.Read
+import Inox.Joined.Applications
 
 /-!
 # What a typing symbol says of its term where it holds
@@ -12,8 +12,9 @@ refinements of the type, its parts are of the types of the parts, and function v
 to the term may give results of the types of their results.
 
 The symbol says that a value of the same SMT value as that of the term is the lowering of a value of
-the type (`typingGS_true`). For the scalars and for the datatypes of integers, Booleans and such
-datatypes, it is then the value that the query gives the term (`vr_of_trV`).
+the type (`typingGS_true`). For the datatypes of integers, Booleans and such datatypes, it is then the
+value that the query gives the term (`vr_of_trV`). For the scalars and for the sets, maps and tuples of
+them, that lowering is itself a value of the type of the query (`hasV_of_vr`).
 -/
 
 namespace Inox.TypedTerms
@@ -44,12 +45,43 @@ def symDataOf (D : List Data) : Nat → List Id → List Id
 /-- The datatypes of integers, Booleans and such datatypes. -/
 def symDatas (D : List Data) : List Id := symDataOf D (D.length + 1) (D.map (·.name))
 
+mutual
+/-- The type `T` of the input is `B` without its refinements, and one of scalars, or of sets, maps or
+tuples of such types: a lowering of a value of `T` is a value of `B` (`hasV_of_vr`). -/
+def collTy : Ty → Ty → Bool
+  | .RefinementType _ T _, B => collTy T B
+  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .StringType, .StringType
+  | .RealType, .RealType => true
+  | .BVType s w, .BVType s' w' => s == s' && w == w'
+  | .SetType T, .SetType B => tyBeq (erase T) B && collTy T B
+  | .MapType T U, .MapType A B =>
+    tyBeq (erase T) A && tyBeq (erase U) B && collTy T A && collTy U B
+  | .TupleType Ts, .TupleType Bs => collTys Ts Bs
+  | _, _ => false
+/-- `collTy`, position by position. -/
+def collTys : List Ty → List Ty → Bool
+  | [], [] => true
+  | T :: Ts, B :: Bs => collTy T B && collTys Ts Bs
+  | _, _ => false
+end
+
+mutual
+/-- The type has no real among its values, those of the fields of its datatypes left out. -/
+def noRealTy : Ty → Bool
+  | .RealType | .FunctionType _ _ => false
+  | .SetType A => noRealTy A
+  | .MapType A B => noRealTy A && noRealTy B
+  | .TupleType Ts => noRealTys Ts
+  | _ => true
+/-- `noRealTy` of each of the types. -/
+def noRealTys : List Ty → Bool
+  | [] => true
+  | T :: Ts => noRealTy T && noRealTys Ts
+end
+
 /-- The values of the type `B` of the query are determined by their SMT values among the lowerings of
-values of the type `T` of the input. -/
-def symTy (N : List Id) (T B : Ty) : Bool :=
-  symField N B || (match B with
-    | .BVType _ _ | .StringType => tyBeq (baseTy T) B
-    | _ => false)
+values of the type `T` of the input, or these lowerings are of the type `B`. -/
+def symTy (N : List Id) (T B : Ty) : Bool := symField N B || collTy T B
 
 /-- The typings of the terms of the calls `cs` of typing symbols, each unless the call is false. -/
 def symRefs (c : BuildSig) (cs : List SmtTerm) : List (List SmtTerm × TRef) :=
@@ -61,7 +93,7 @@ def symRefs (c : BuildSig) (cs : List SmtTerm) : List (List SmtTerm × TRef) :=
         | some (_, k, T), some s => match s.params.map Prod.snd with
           | [B] =>
             if (decide (h = .UConst (nm s.name) (s.toDef c.data).ty) && !s.prop &&
-                kindLe k .any && flatParam B && symTy N T B) &&
+                kindLe k .any && noRealTy B && symTy N T B) &&
                 (decide (__smtx_typeof z = trT c.data B) && decide (__smtx_typeof z ≠ .None)) then
               some ([.not (.Apply h z)], ⟨[], [], z, .any, T, B⟩)
             else none
@@ -238,6 +270,131 @@ theorem vrs_of_trV (hD : DataOk D) {N : List Id} (hN : N.all (symData D N) = tru
   | _ :: _, _, _, [], _, hw, _, _ => by simp [HasVs] at hw
 end
 
+omit [FunTyping] in
+mutual
+/-- `noRealTy` decides `NoReal`. -/
+theorem noRealTy_sound : ∀ {T : Ty}, noRealTy T = true → NoReal T
+  | .RealType, h | .FunctionType _ _, h => by simp [noRealTy] at h
+  | .SetType A, h => by simp only [noRealTy] at h; simp only [NoReal]; exact noRealTy_sound h
+  | .MapType A B, h => by
+    simp only [noRealTy, Bool.and_eq_true] at h
+    simp only [NoReal]
+    exact ⟨noRealTy_sound h.1, noRealTy_sound h.2⟩
+  | .TupleType Ts, h => by simp only [noRealTy] at h; simp only [NoReal]; exact noRealTys_sound h
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .StringType, _ | .BVType _ _, _
+  | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .BagType _, _ | .ADTType _ _, _
+  | .RefinementType _ _ _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by simp [NoReal]
+/-- `noRealTys` decides `NoReals`. -/
+theorem noRealTys_sound : ∀ {Ts : List Ty}, noRealTys Ts = true → NoReals Ts
+  | [], _ => by simp [NoReals]
+  | T :: Ts, h => by
+    simp only [noRealTys, Bool.and_eq_true] at h
+    simp only [NoReals]
+    exact ⟨noRealTy_sound h.1, noRealTys_sound h.2⟩
+end
+
+omit [FunTyping] in
+/-- A primitive value is lowered to itself. -/
+theorem vr_prim {v w : Value} (hp : IsPrim v = true) (h : VR K C v w) : w = v := by
+  cases h <;> first | rfl | simp [IsPrim] at hp
+
+mutual
+/-- The lowering of a value of the type `T` of the input is a value of the type `B` that `collTy`
+relates to it. -/
+theorem hasV_of_vr {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+    ∀ {T B : Ty} {v w : Value}, collTy T B = true → FragTy D B →
+      O.has_type P (.Env [] []) v T = true → VR K C v w → HasV D w B
+  | .RefinementType _ T _, B, v, w, hc, hB, h, hr => by
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    simp only [Bool.and_eq_true] at h
+    simp only [collTy] at hc
+    exact hasV_of_vr hO hTW hc hB h.1 hr
+  | .IntegerType, B, v, w, hc, hB, h, hr => by
+    cases B <;> simp only [collTy, Bool.false_eq_true] at hc
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    cases v <;> simp at h
+    rw [vr_prim rfl hr]; simp [HasV]
+  | .BooleanType, B, v, w, hc, hB, h, hr => by
+    cases B <;> simp only [collTy, Bool.false_eq_true] at hc
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    cases v <;> simp at h
+    rw [vr_prim rfl hr]; simp [HasV]
+  | .StringType, B, v, w, hc, hB, h, hr => by
+    cases B <;> simp only [collTy, Bool.false_eq_true] at hc
+    have hv := (str_has_type_iff (D := D) hO).mp h
+    have hp : IsPrim v = true := by cases v <;> first | rfl | simp [HasV] at hv
+    rw [vr_prim hp hr]; exact hv
+  | .RealType, B, v, w, hc, hB, h, hr => by
+    cases B <;> simp only [collTy, Bool.false_eq_true] at hc
+    have hv := (real_has_type_iff (D := D) hO).mp h
+    have hp : IsPrim v = true := by cases v <;> first | rfl | simp [HasV] at hv
+    rw [vr_prim hp hr]; exact hv
+  | .BVType s n, B, v, w, hc, hB, h, hr => by
+    cases B <;> simp only [collTy, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at hc
+    obtain ⟨rfl, rfl⟩ := hc
+    have hv := hasV_bv_of_has_type hO hB h
+    have hp : IsPrim v = true := by obtain ⟨x, rfl, -⟩ := hasV_bv hv; rfl
+    rw [vr_prim hp hr]; exact hv
+  | .SetType T, B, v, w, hc, hB, h, hr => by
+    cases B <;> simp only [collTy, Bool.false_eq_true, Bool.and_eq_true] at hc
+    obtain ⟨he, hc⟩ := hc
+    simp only [FragTy] at hB
+    obtain ⟨b, xs, rfl, hb, hxs, -⟩ := (Inox.Lowered.has_type_set hO hTW).mp h
+    rw [show env_types (.Env [] []) = [] from rfl, Inox.Joined.resolve_nil hO, tyBeq_eq _ _ he] at hb
+    cases hr with
+    | prim hp => simp [IsPrim] at hp
+    | set hA hp =>
+      exact hasV_set_of' (hA.symm.trans hb) hB.1 hB.2 fun x hx =>
+        hasV_of_vr hO hTW hc hB.1 (hxs x hx) (.prim (hp x hx))
+  | .MapType T U, B, v, w, hc, hB, h, hr => by
+    cases B <;> simp only [collTy, Bool.false_eq_true, Bool.and_eq_true] at hc
+    obtain ⟨⟨⟨he, he'⟩, hc⟩, hc'⟩ := hc
+    simp only [FragTy] at hB
+    obtain ⟨kt, vt, es, d, rfl, hk, hv, hd, hes, -⟩ := (Inox.Lowered.has_type_map hO hTW).mp h
+    rw [show env_types (.Env [] []) = [] from rfl, Inox.Joined.resolve_nil hO] at hk hv
+    rw [tyBeq_eq _ _ he] at hk
+    rw [tyBeq_eq _ _ he'] at hv
+    cases hr with
+    | prim hp => simp [IsPrim] at hp
+    | map hA hA' hp hpd =>
+      refine hasV_map_of' (hA.symm.trans hk) (hA'.symm.trans hv) hB.1 hB.2.1 hB.2.2.1 hB.2.2.2.1
+        hB.2.2.2.2 (hasV_of_vr hO hTW hc' hB.2.1 hd (.prim hpd)) fun e hm => ?_
+      cases e with
+      | MapEntry a b =>
+        exact ⟨hasV_of_vr hO hTW hc hB.1 (hes a b hm).1 (.prim (hp a b hm).1),
+          hasV_of_vr hO hTW hc' hB.2.1 (hes a b hm).2 (.prim (hp a b hm).2)⟩
+  | .TupleType Ts, B, v, w, hc, hB, h, hr => by
+    cases B <;> simp only [collTy, Bool.false_eq_true] at hc
+    have hB' := hB
+    simp only [FragTy] at hB'
+    obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_tuple hO hTW).mp h
+    cases hr with
+    | prim hp => simp [IsPrim] at hp
+    | tuple hs =>
+      simp only [HasV]
+      exact ⟨hB, hasVs_of_vrs hO hTW hc hB'.1 hvs hs⟩
+  | .UnitType, B, _, _, hc, _, _, _ | .CharType, B, _, _, hc, _, _, _ | .FPType _ _, B, _, _, hc, _, _, _
+  | .RoundingModeType, B, _, _, hc, _, _, _ | .TypeParameter _, B, _, _, hc, _, _, _
+  | .BagType _, B, _, _, hc, _, _, _ | .ADTType _ _, B, _, _, hc, _, _, _
+  | .FunctionType _ _, B, _, _, hc, _, _, _ | .PropType, B, _, _, hc, _, _, _
+  | .PiType _ _, B, _, _, hc, _, _, _ | .SigmaType _ _, B, _, _, hc, _, _, _ => by
+    cases B <;> simp [collTy] at hc
+/-- `hasV_of_vr` of lists. -/
+theorem hasVs_of_vrs {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+    ∀ {Ts Bs : List Ty} {vs ws : List Value}, collTys Ts Bs = true → FragTys D Bs →
+      List.Forall₂ (fun v T => O.has_type P (.Env [] []) v T = true) vs Ts → VRs K C vs ws →
+      HasVs D ws Bs
+  | [], [], _, _, _, _, .nil, hr => by cases hr; simp [HasVs]
+  | T :: Ts, B :: Bs, _ :: _, _, hc, hB, .cons h hs, hr => by
+    cases hr with
+    | cons h1 h2 =>
+      simp only [collTys, Bool.and_eq_true] at hc
+      simp only [FragTys] at hB
+      simp only [HasVs]
+      exact ⟨hasV_of_vr hO hTW hc.1 hB.1 h h1, hasVs_of_vrs hO hTW hc.2 hB.2 hs h2⟩
+  | [], _ :: _, _, _, hc, _, _, _ | _ :: _, [], _, _, hc, _, _, _ => by simp [collTys] at hc
+end
+
 variable {c : BuildSig} {O : Oracle} {CT : DCodes} {M : SmtModel}
 
 /-- The typings of `symRefs` hold, where the graph interprets the typing symbols by `typingGS`. -/
@@ -285,7 +442,7 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
     exact hS.params s hsS p hp
   have hT := hty.1 M z hwf hzt.2
   rw [hzt.1] at hT
-  obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFree_of hR) hBf (flatParam_sound hflat) hT.1 hT.2
+  obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFree_of hR) hBf (noRealTy_sound hflat) hT.1 hT.2
   have hGg := hG _ _ _ _ hf
   rw [← hname] at hGg
   obtain ⟨b, hb⟩ : ∃ b, typingGS c.data O P c.names C (.Env [] []) k T [w] = .Ok (.BoolV b) :=
@@ -318,21 +475,8 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
     rcases Bool.or_eq_true_iff.mp hsym with hB' | hB'
     · have hvw := vr_of_trV hS.data hN w v w' B hB' hw hr hv'
       exact .inr ⟨[], trivial, v, w, he, hw, ⟨hT.1, hvw⟩, hvw⟩
-    · have hvb := Inox.Joined.has_type_base hO hTW _ hT.1
-      have hvB : HasV c.data v B ∧ IsPrim v = true := by
-        split at hB'
-        · rw [tyBeq_eq _ _ hB'] at hvb
-          have := hasV_bv_of_has_type hO hBf hvb
-          exact ⟨this, by obtain ⟨x, rfl, -⟩ := hasV_bv this; rfl⟩
-        · rw [tyBeq_eq _ _ hB'] at hvb
-          have := (str_has_type_iff (D := c.data) hO).mp hvb
-          exact ⟨this, by cases v <;> first | rfl | (simp [HasV] at this)⟩
-        · cases hB'
-      have hvw : w' = v := by
-        obtain ⟨-, hp⟩ := hvB
-        cases hr <;> first | rfl | (simp [IsPrim] at hp)
-      subst hvw
-      exact .inr ⟨[], trivial, _, _, he.trans hv'.symm, hvB.1, ⟨hT.1, .prim hvB.2⟩, .prim hvB.2⟩
+    · exact .inr ⟨[], trivial, v, w', he.trans hv'.symm, hasV_of_vr hO hTW hB' hBf hT.1 hr,
+        ⟨hT.1, hr⟩, hr⟩
 
 end Sound
 
