@@ -1903,20 +1903,6 @@ theorem map_get_find {O : Oracle} (hO : O.Sound) {Ps : Program} {a d : Value} :
     · simp only [hk, decide_false, Bool.false_eq_true, dite_false, keyIs, mapEntryKey]
       exact map_get_find hO fun k' b' hm => h k' b' (.tail _ hm)
 
-theorem keyStable_mem {ys xs : List MapEntry} (h : KeyStable ys xs) {e : MapEntry} (he : e ∈ ys) :
-    e ∈ xs := (keyStable_perm h).subset he
-
-/-- A lookup that finds the first entry of the class of its key finds the same value in maps whose
-entries of each class come in the same order. -/
-theorem map_get_keyStable {O : Oracle} (hO : O.Sound) {Ps : Program} {a d : Value}
-    {xs ys : List MapEntry} (hs : KeyStable ys xs)
-    (h : ∀ k b, MapEntry.MapEntry k b ∈ xs →
-      O.value_eq Ps fuel k a = .Ok (decide (keyNF k = keyNF a))) :
-    O.map_get Ps fuel ys a d = O.map_get Ps fuel xs a d := by
-  rw [map_get_find hO h, map_get_find hO fun k b hm => h k b (keyStable_mem hs hm),
-    ← List.head?_filter, ← List.head?_filter]
-  rw [show keyIs a = fun e => decide (keyNF (mapEntryKey e) = keyNF a) from rfl, hs (keyNF a)]
-
 /-- Where the semantics compares the keys of `xs` with `a` as their `keyNF`, the removal of `a`
 removes the first entry of the class of `a`. -/
 theorem map_remove_eraseP {O : Oracle} {Ps : Program} {a : Value} :
@@ -1955,18 +1941,6 @@ theorem filter_eraseP_keyIs (a : Value) (v : Value) :
       · subst hv; simp [he]
       · simp only [hv, ite_false]
 
-/-- Removing the first entry of the class of `a` keeps the order of the entries of each class. -/
-theorem keyStable_eraseP {ys xs : List MapEntry} (h : KeyStable ys xs) (a : Value) :
-    KeyStable (ys.eraseP (keyIs a)) (xs.eraseP (keyIs a)) := by
-  intro v
-  rw [filter_eraseP_keyIs, filter_eraseP_keyIs, h v]
-
-/-- Adding an entry in front keeps the order of the entries of each class. -/
-theorem keyStable_cons {ys xs : List MapEntry} (h : KeyStable ys xs) (e : MapEntry) :
-    KeyStable (e :: ys) (e :: xs) := by
-  intro v
-  simp only [List.filter_cons, h v]
-
 /-- Where the semantics compares keys as their `keyNF`, putting `a` removes the first entry of
 its class and adds it in front. -/
 theorem map_put_eraseP {O : Oracle} {Ps : Program} {a v : Value} {xs : List MapEntry}
@@ -1995,96 +1969,36 @@ theorem map_without_filter {O : Oracle} (hO : O.Sound) {Ps : Program} {ks : List
     generalize (ks.any fun x => decide (keyNF x = keyNF k)) = c
     cases c <;> rfl
 
-/-- Keeping the entries of the classes that `q` accepts keeps the order of the entries of each
-class. -/
-theorem keyStable_filter {ys xs : List MapEntry} (h : KeyStable ys xs) (q : Value → Bool) :
-    KeyStable (ys.filter fun e => q (keyNF (mapEntryKey e)))
-      (xs.filter fun e => q (keyNF (mapEntryKey e))) := by
-  intro v
-  have hl : ∀ l : List MapEntry,
-      (l.filter fun e => q (keyNF (mapEntryKey e))).filter
-          (fun e => decide (keyNF (mapEntryKey e) = v)) =
-        if q v then l.filter (fun e => decide (keyNF (mapEntryKey e) = v)) else [] := by
-    intro l
-    rw [List.filter_filter]
-    split
-    · next hq =>
-      apply List.filter_congr
-      intro e _
-      by_cases he : keyNF (mapEntryKey e) = v
-      · simp [he, hq]
-      · simp [he]
-    · next hq =>
-      rw [List.filter_eq_nil_iff]
-      intro e _ he
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at he
-      exact hq (he.1 ▸ he.2)
-  rw [hl, hl, h v]
-
-theorem keyStable_outOf {ys xs : List MapEntry} (h : KeyStable ys xs) (ks : List Value) :
-    KeyStable (ys.filter (outOf ks)) (xs.filter (outOf ks)) :=
-  keyStable_filter h fun v => !(ks.any fun x => decide (keyNF x = v))
-
-/-- Where the semantics compares keys, the elements of `ks` and the keys of the maps as their
-`keyNF` (values of `Q`), `map_take` on maps whose entries of each class come in the same order
-gives maps whose entries of each class come in the same order. -/
-theorem map_take_keyStable {O : Oracle} (hO : O.Sound) {Ps : Program} {Q : Value → Prop}
-    (hq : ∀ a b, Q a → Q b → O.value_eq Ps fuel a b = .Ok (decide (keyNF a = keyNF b)))
-    {xs xr : List MapEntry} {d : Value} (hx : KeyStable xr xs)
-    (hxQ : ∀ k b, MapEntry.MapEntry k b ∈ xs → Q k) :
-    ∀ {ks : List Value} {acc accr zs : List MapEntry}, (∀ x ∈ ks, Q x) →
-      (∀ k b, MapEntry.MapEntry k b ∈ acc → Q k) → KeyStable accr acc →
-      map_take O Ps fuel acc ks xs d = .Ok zs →
-        ∃ zsr, map_take O Ps fuel accr ks xr d = .Ok zsr ∧ KeyStable zsr zs
-  | [], acc, accr, zs, _, _, ha, h => by
-    simp only [map_take] at h ⊢
-    cases h
-    exact ⟨_, rfl, ha⟩
-  | k :: ks, acc, accr, zs, hk, haQ, ha, h => by
-    have hkQ := hk k (.head _)
-    have hg := map_get_keyStable (d := d) hO hx fun k' b hm => hq _ _ (hxQ k' b hm) hkQ
-    have hp := fun v => map_put_eraseP (v := v) fun k' b hm => hq _ _ (haQ k' b hm) hkQ
-    have hpr := fun v => map_put_eraseP (v := v) fun k' b hm =>
-      hq _ _ (haQ k' b (keyStable_mem ha hm)) hkQ
-    simp only [map_take] at h ⊢
-    rw [hg]
-    split at h
-    · next v hv =>
-      rw [hp v] at h
-      dsimp only at h
-      rw [hpr v]
-      dsimp only
-      refine map_take_keyStable hO hq hx hxQ (fun x hx' => hk x (.tail _ hx')) ?_
-        (keyStable_cons (keyStable_eraseP ha k) _) h
-      intro k' b hm
-      rcases List.mem_cons.mp hm with hm | hm
-      · cases hm; exact hkQ
-      · exact haQ k' b (List.mem_of_mem_eraseP hm)
-    · cases h
-    · cases h
-
-/-! Classes of keys up to lone entries of the default (`KeyStableD`). -/
-
-theorem head_dropC (d : Value) : ∀ C : List MapEntry,
-    (C.head?.elim d fun e => match e with | .MapEntry _ b => b) =
-      ((dropC d C).head?.elim d fun e => match e with | .MapEntry _ b => b)
-  | [] => rfl
-  | [.MapEntry k b] => by by_cases h : b = d <;> simp [dropC, mapEntryVal, h]
-  | _ :: _ :: _ => rfl
+/-! Maps with related lookups (`KeyStableD`). -/
 
 theorem find_keyIs (a : Value) (l : List MapEntry) :
     l.find? (keyIs a) = (keyCls (keyNF a) l).head? := by
   rw [← List.head?_filter]; rfl
 
-/-- A lookup finds the same value in maps with the same entries of each class of keys but for
-lone entries of the default. -/
-theorem map_get_keyStableD {O : Oracle} (hO : O.Sound) {Ps : Program} {a d : Value}
-    {xs ys : List MapEntry} (hsub : ys ⊆ xs) (hs : KeyStableD d ys xs)
+/-- A lookup finds the default or the value of an entry. -/
+theorem map_get_or {O : Oracle} (hO : O.Sound) {Ps : Program} {a d v : Value} :
+    ∀ {xs : List MapEntry}, O.map_get Ps fuel xs a d = .Ok v →
+      v = d ∨ ∃ k, MapEntry.MapEntry k v ∈ xs
+  | [], h => by rw [hO.map_get] at h; cases h; exact .inl rfl
+  | .MapEntry k b :: xs, h => by
+    rw [hO.map_get] at h
+    dsimp only at h
+    split at h
+    · split at h
+      · cases h; exact .inr ⟨k, .head _⟩
+      · exact (map_get_or hO h).imp_right fun ⟨k', hm⟩ => ⟨k', .tail _ hm⟩
+    all_goals cases h
+
+/-- A lookup finds related values in maps with related lookups. -/
+theorem map_get_keyStableD {O : Oracle} (hO : O.Sound) {Ps : Program} {U : Value → Value → Prop}
+    {a d v : Value} {xs ys : List MapEntry} (hsub : ys ⊆ xs) (hs : KeyStableD U d ys xs)
     (h : ∀ k b, MapEntry.MapEntry k b ∈ xs →
-      O.value_eq Ps fuel k a = .Ok (decide (keyNF k = keyNF a))) :
-    O.map_get Ps fuel ys a d = O.map_get Ps fuel xs a d := by
-  rw [map_get_find hO h, map_get_find hO fun k b hm => h k b (hsub hm), find_keyIs, find_keyIs,
-    head_dropC d (keyCls _ ys), head_dropC d (keyCls _ xs), hs (keyNF a)]
+      O.value_eq Ps fuel k a = .Ok (decide (keyNF k = keyNF a)))
+    (hv : O.map_get Ps fuel xs a d = .Ok v) : ∃ u, O.map_get Ps fuel ys a d = .Ok u ∧ U u v := by
+  rw [map_get_find hO h, find_keyIs] at hv
+  cases hv
+  exact ⟨_, by rw [map_get_find hO fun k b hm => h k b (hsub hm), find_keyIs]; rfl,
+    (hs (keyNF a)).1⟩
 
 theorem keyCls_eraseP (a v : Value) (l : List MapEntry) :
     keyCls v (l.eraseP (keyIs a)) = if v = keyNF a then (keyCls v l).tail else keyCls v l :=
@@ -2104,18 +2018,19 @@ theorem keyCls_put {a : Value} {e : MapEntry} (he : keyNF (mapEntryKey e) = keyN
   · have : ¬ keyNF (mapEntryKey e) = v := fun h => hv (h ▸ he)
     simp [hv, this]
 
-/-- Putting an entry keeps the entries of each class but for lone entries of the default. -/
-theorem keyStableD_put {d a : Value} {e : MapEntry} (he : keyNF (mapEntryKey e) = keyNF a)
-    {ys xs : List MapEntry} (h : KeyStableD d ys xs) :
-    KeyStableD d (e :: ys.eraseP (keyIs a)) (e :: xs.eraseP (keyIs a)) := by
+/-- Putting an entry keeps lookups related. -/
+theorem keyStableD_put {U : Value → Value → Prop} (hU : ∀ a, U a a) {d a : Value} {e : MapEntry}
+    (he : keyNF (mapEntryKey e) = keyNF a) {ys xs : List MapEntry} (h : KeyStableD U d ys xs) :
+    KeyStableD U d (e :: ys.eraseP (keyIs a)) (e :: xs.eraseP (keyIs a)) := by
   intro v
   rw [keyCls_put he, keyCls_put he]
   split
-  · rw [dropC_tail (h v)]
+  · exact ⟨hU _, (h v).2⟩
   · exact h v
 
-theorem subset_put {d a : Value} {e : MapEntry} {ys xs : List MapEntry} (hsub : ys ⊆ xs)
-    (h : KeyStableD d ys xs) : e :: ys.eraseP (keyIs a) ⊆ e :: xs.eraseP (keyIs a) := by
+theorem subset_put {U : Value → Value → Prop} {d a : Value} {e : MapEntry} {ys xs : List MapEntry}
+    (hsub : ys ⊆ xs) (h : KeyStableD U d ys xs) :
+    e :: ys.eraseP (keyIs a) ⊆ e :: xs.eraseP (keyIs a) := by
   intro x hx
   rcases List.mem_cons.mp hx with rfl | hx
   · exact .head _
@@ -2125,7 +2040,7 @@ theorem subset_put {d a : Value} {e : MapEntry} {ys xs : List MapEntry} (hsub : 
     suffices x ∈ keyCls (keyNF (mapEntryKey x)) (xs.eraseP (keyIs a)) from (mem_keyCls.mp this).1
     rw [keyCls_eraseP] at hx' ⊢
     split at hx'
-    · next hv => rw [ite_eq_left hv, ← dropC_tail (h _)]; exact hx'
+    · next hv => rw [ite_eq_left hv]; exact (h _).2 hx'
     · next hv =>
       rw [ite_eq_right hv]
       have := mem_keyCls.mp hx'
@@ -2148,45 +2063,50 @@ theorem keyCls_filter (q : Value → Bool) (v : Value) (l : List MapEntry) :
     simp only [Bool.and_eq_true, decide_eq_true_eq] at he
     exact hq (he.1 ▸ he.2)
 
-theorem keyStableD_outOf {d : Value} {ys xs : List MapEntry} (h : KeyStableD d ys xs)
-    (ks : List Value) : KeyStableD d (ys.filter (outOf ks)) (xs.filter (outOf ks)) := by
+theorem keyStableD_outOf {U : Value → Value → Prop} (hU : ∀ a, U a a) {d : Value}
+    {ys xs : List MapEntry} (h : KeyStableD U d ys xs) (ks : List Value) :
+    KeyStableD U d (ys.filter (outOf ks)) (xs.filter (outOf ks)) := by
   intro v
-  have e := fun l => keyCls_filter (fun v => !(ks.any fun x => decide (keyNF x = v))) v l
-  show dropC d (keyCls v (ys.filter fun e => !(ks.any fun x => decide (keyNF x = keyNF (mapEntryKey e))))) =
-    dropC d (keyCls v (xs.filter fun e => !(ks.any fun x => decide (keyNF x = keyNF (mapEntryKey e)))))
+  have e : ∀ l : List MapEntry, keyCls v (l.filter (outOf ks)) = _ := fun l =>
+    keyCls_filter (fun v => !(ks.any fun x => decide (keyNF x = v))) v l
   rw [e, e]
   split
   · exact h v
-  · rfl
+  · exact ⟨hU _, List.Subset.refl _⟩
 
-/-- `map_take_keyStable` up to lone entries of the defaults. -/
+/-- Where the semantics compares keys, the elements of `ks` and the keys of the maps as their
+`keyNF` (values of `Q`), `map_take` from maps with the same lookups into maps with related lookups
+gives maps with related lookups. -/
 theorem map_take_keyStableD {O : Oracle} (hO : O.Sound) {Ps : Program} {Q : Value → Prop}
     (hq : ∀ a b, Q a → Q b → O.value_eq Ps fuel a b = .Ok (decide (keyNF a = keyNF b)))
-    {xs xr : List MapEntry} {d d2 : Value} (hxsub : xr ⊆ xs) (hx : KeyStableD d xr xs)
+    {U : Value → Value → Prop} (hU : ∀ a, U a a)
+    {xs xr : List MapEntry} {d d2 : Value} (hxsub : xr ⊆ xs) (hx : KeyStableD (· = ·) d xr xs)
     (hxQ : ∀ k b, MapEntry.MapEntry k b ∈ xs → Q k) :
     ∀ {ks : List Value} {acc accr zs : List MapEntry}, (∀ x ∈ ks, Q x) →
-      (∀ k b, MapEntry.MapEntry k b ∈ acc → Q k) → accr ⊆ acc → KeyStableD d2 accr acc →
+      (∀ k b, MapEntry.MapEntry k b ∈ acc → Q k) → accr ⊆ acc → KeyStableD U d2 accr acc →
       map_take O Ps fuel acc ks xs d = .Ok zs →
-        ∃ zsr, map_take O Ps fuel accr ks xr d = .Ok zsr ∧ zsr ⊆ zs ∧ KeyStableD d2 zsr zs
+        ∃ zsr, map_take O Ps fuel accr ks xr d = .Ok zsr ∧ zsr ⊆ zs ∧ KeyStableD U d2 zsr zs
   | [], acc, accr, zs, _, _, hs, ha, h => by
     simp only [map_take] at h ⊢
     cases h
     exact ⟨_, rfl, hs, ha⟩
   | k :: ks, acc, accr, zs, hk, haQ, hs, ha, h => by
     have hkQ := hk k (.head _)
-    have hg := map_get_keyStableD (d := d) hO hxsub hx fun k' b hm => hq _ _ (hxQ k' b hm) hkQ
     have hp := fun v => map_put_eraseP (v := v) fun k' b hm => hq _ _ (haQ k' b hm) hkQ
     have hpr := fun v => map_put_eraseP (v := v) fun k' b hm => hq _ _ (haQ k' b (hs hm)) hkQ
     simp only [map_take] at h ⊢
-    rw [hg]
     split at h
     · next v hv =>
-      rw [hp v] at h
-      dsimp only at h
-      rw [hpr v]
+      obtain ⟨_, hg, rfl⟩ := map_get_keyStableD (d := d) hO hxsub hx
+        (fun k' b hm => hq _ _ (hxQ k' b hm) hkQ) hv
+      rw [hg]
       dsimp only
-      refine map_take_keyStableD hO hq hxsub hx hxQ (fun x hx' => hk x (.tail _ hx')) ?_
-        (subset_put hs ha) (keyStableD_put rfl ha) h
+      rw [hp _] at h
+      dsimp only at h
+      rw [hpr _]
+      dsimp only
+      refine map_take_keyStableD hO hq hU hxsub hx hxQ (fun x hx' => hk x (.tail _ hx')) ?_
+        (subset_put hs ha) (keyStableD_put hU rfl ha) h
       intro k' b hm
       rcases List.mem_cons.mp hm with hm | hm
       · cases hm; exact hkQ
@@ -2261,6 +2181,38 @@ theorem lookupF_keyCls {p : PK} {l : List MapEntry} (hl : ∀ k b, MapEntry.MapE
   | none => rfl
   | some e => cases e; rfl
 
+/-- What a lookup finds in a map is lowered. -/
+theorem clsVal_vk {Rk Rw : Value → Value → Prop} {d d' : Value} :
+    ∀ {xs xs' : List MapEntry}, PwE Rk Rw xs xs' → Rw d d' → ∀ v, ∃ r, Rw (clsVal d (keyCls v xs)) r
+  | [], [], _, hd, _ => ⟨d', hd⟩
+  | .MapEntry k b :: xs, .MapEntry _ b' :: _, ⟨_, h2, h3⟩, hd, v => by
+    by_cases hk : keyNF k = v
+    · exact ⟨b', by simpa [keyCls, mapEntryKey, hk, clsVal, mapEntryVal] using h2⟩
+    · obtain ⟨r, hr⟩ := clsVal_vk h3 hd v
+      exact ⟨r, by simpa [keyCls, mapEntryKey, hk] using hr⟩
+  | [], _ :: _, h, _, _ | _ :: _, [], h, _, _ => by simp [PwE] at h
+
+/-- A value of a kind of keys in whose place another is lowered is that value. -/
+theorem entUp_key_eq {K : Id → Option Id} {C : Codes} {CT : DCodes} {w : EK} (hw : w.key = true)
+    {a b : Value} (ha : ∃ r, VE K C w a r) (h : EntUp K C CT w a b) : a = b := by
+  obtain ⟨r, ha⟩ := ha
+  have hb := h.1 r ha
+  cases w with
+  | prim p => exact ha.2.symm.trans hb.2
+  | wrap c =>
+    obtain ⟨i, _, rfl, rfl⟩ := ha
+    obtain ⟨j, _, rfl, e⟩ := hb
+    simp only [Value.ADTV.injEq, List.cons.injEq, Value.IntV.injEq, and_true, true_and] at e
+    rw [e.2]
+  | _ => simp [EK.key] at hw
+
+/-- Maps of values of a kind of keys whose lookups are related have the same lookups. -/
+theorem keyStableD_key {K : Id → Option Id} {C : Codes} {CT : DCodes} {k w : EK}
+    (hw : w.key = true) {d d' : Value} {ys xs xs' : List MapEntry} (he : VEntries K C k w ys xs')
+    (hd : VE K C w d d') (h : KeyStableD (EntUp K C CT w) d ys xs) :
+    KeyStableD (· = ·) d ys xs :=
+  fun v => ⟨entUp_key_eq hw (clsVal_vk he hd v) (h v).1, (h v).2⟩
+
 /-- A map of primitive keys and values lowered member by member has the same default and the same
 first-match lookups as its lowering. -/
 theorem vk_mmap_prim_lookup {K : Id → Option Id} {C : Codes} {CT : DCodes} {p q : PK}
@@ -2269,11 +2221,12 @@ theorem vk_mmap_prim_lookup {K : Id → Option Id} {C : Codes} {CT : DCodes} {p 
     (h : VK K C (.mmap (.prim p) (.prim q)) (.MapV A B xs d) (.MapV A' B' xs' d') CT) :
     d' = d ∧ ∀ k, lookupF xs' k d' = lookupF xs k d := by
   simp only [VK] at h
-  obtain ⟨⟨-, rfl⟩, ys, hsub, hs, he, -⟩ := h
-  obtain rfl := ventries_prim_eq he
+  obtain ⟨⟨hd0, rfl⟩, ys, hsub, hs, he, -⟩ := h
+  have he' := ventries_prim_eq he
+  subst he'
   refine ⟨rfl, fun k => ?_⟩
-  rw [lookupF_keyCls (fun k b hm => hk k b (hsub hm)), lookupF_keyCls hk,
-    head_dropC _ (keyCls _ xs'), head_dropC _ (keyCls _ xs), hs]
+  rw [lookupF_keyCls (fun k b hm => hk k b (hsub hm)), lookupF_keyCls hk]
+  exact entUp_key_eq rfl (clsVal_vk he ⟨hd0, rfl⟩ _) (hs (keyNF k)).1
 
 end KeyStableMaps
 

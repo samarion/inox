@@ -2739,8 +2739,9 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
             (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
             ⟨⟨hmd, rm2⟩, rmd.elim .inl fun h => .inr h.2⟩
             (pwe_and_or (pwe_vh (fun a b hm => ⟨hmk a b hm, hmw a b hm⟩) rm1)
-              (rmd.elim .inl fun h => .inr h.1)) hv
-          refine ⟨hr.1.1, r', ve_vk hr.1.2 hr.2, (max Bf (max Ne1 Ne2)),
+              (rmd.elim .inl fun h => .inr h.1)) hu
+          have hr2 := hup.map ⟨hr.1.2, hr.2⟩
+          refine ⟨hvw.elim (fun h => h ▸ hmd) fun ⟨k, h⟩ => hmw k _ h, r', ve_vk hr2.1 hr2.2, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hg, Inox.Bridge.map_get_fuel hO hC.noEq f fuel]
         · cases hv
@@ -2818,14 +2819,16 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
           have hkey : open Classical in ∀ k b, MapEntry.MapEntry k b ∈ xs →
               O.value_eq Ps fuel k xv = .Ok (decide (keyNF k = keyNF xv)) := fun k b hm =>
             ek_veq_keyNF hO hC.eqKinds hC.eqSrc hok (hmk k b hm) hkx
-          rw [← map_get_keyStableD hO hsub hst hkey] at hv
+          obtain ⟨u, hu, hup⟩ := map_get_keyStableD hO hsub hst hkey hv
+          have hvw := map_get_or hO hv
           obtain ⟨r', hg, hr⟩ := map_get_pw hO (hQ hok) (lk_vh hkx rx)
             (Rw := fun a b => VH S.kinds Cd S.ctors C w a b ∧ (CT.plain = true ∨ DF CT w.lk a b))
             ⟨⟨hmd, rm2⟩, rmd.elim .inl fun h => .inr h.2⟩
             (pwe_and_or (pwe_vh (fun a b hm =>
                 ⟨hmk a b (hsub hm), hmw a b (hsub hm)⟩) rm1)
-              (rmd.elim .inl fun h => .inr h.1)) hv
-          refine ⟨hr.1.1, r', ve_vk hr.1.2 hr.2, (max Bf (max Ne1 Ne2)),
+              (rmd.elim .inl fun h => .inr h.1)) hu
+          have hr2 := hup.map ⟨hr.1.2, hr.2⟩
+          refine ⟨hvw.elim (fun h => h ▸ hmd) fun ⟨k, h⟩ => hmw k _ h, r', ve_vk hr2.1 hr2.2, (max Bf (max Ne1 Ne2)),
               fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hg, Inox.Bridge.map_get_fuel hO hC.noEq f fuel]
         · cases hv
@@ -2893,7 +2896,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                 fun hu => by have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega,
                 fun f hf => ?_⟩
               · simp only [VK]
-                exact ⟨rm2, _, subset_put hsub hst, keyStableD_put rfl hst, vh_ventries hr1,
+                exact ⟨rm2, _, subset_put hsub hst, keyStableD_put entUp_refl rfl hst, vh_ventries hr1,
                   hr2.elim .inl fun h => rmd.elim .inl fun h' => .inr ⟨h, h'.2⟩⟩
               simp only [fevalA, e1 f (by omega), e2 f (by omega), e3 f (by omega), hys', Inox.Bridge.map_put_fuel hO hC.noEq f fuel]
             all_goals cases hv
@@ -2958,11 +2961,12 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
                       have hrestr := map_without_filter (fuel := fuel) (Ps := Ps) (ks := xs0) hO
                         fun k b hm x hx => hq _ _ (hks0 x hx) (h2k k b (hsub2 hm))
                       have hzs0 := hzs
-                      obtain ⟨zsr, hzsr, hzsub, hstz⟩ := map_take_keyStableD hO hq hsub1 hst1 h1k hks0
+                      obtain ⟨zsr, hzsr, hzsub, hstz⟩ := map_take_keyStableD hO hq entUp_refl hsub1
+                        (keyStableD_key hwk r11 r12 hst1) h1k hks0
                         (fun k b hm => h2k k b (List.mem_filter.mp hm).1)
                         (fun x hx => List.mem_filter.mpr
                           ⟨hsub2 (List.mem_filter.mp hx).1, (List.mem_filter.mp hx).2⟩)
-                        (keyStableD_outOf hst2 xs0) hzs
+                        (keyStableD_outOf entUp_refl hst2 xs0) hzs
                       have h1e := fun a b hm => And.intro (h1k a b (hsub1 hm)) (h1w a b (hsub1 hm))
                       have h2e := fun a b hm => And.intro (h2k a b (hsub2 hm)) (h2w a b (hsub2 hm))
                       have hqk : EqOn O Ps P (VH S.kinds Cd S.ctors C kk) :=

@@ -20,16 +20,14 @@ theorem lkNF_congr {l : List MapEntry} {a b d : Value} (h : keyNF a = keyNF b) :
     lkNF l a d = lkNF l b d := by
   simp only [lkNF, keyIs_congr h]
 
-/-- Lookups find the same values in maps with the same entries of each class up to lone entries
-of the default. -/
-theorem lkNF_keyStableD {xs ys : List MapEntry} {d : Value} (hs : KeyStableD d ys xs) (a : Value) :
-    lkNF ys a d = lkNF xs a d := by
-  simp only [lkNF]
-  rw [find_keyIs, find_keyIs]
-  have h1 := head_dropC d (keyCls (keyNF a) ys)
-  have h2 := head_dropC d (keyCls (keyNF a) xs)
-  rw [hs (keyNF a)] at h1
-  exact h1.trans h2.symm
+theorem lkNF_cls (l : List MapEntry) (a d : Value) : lkNF l a d = clsVal d (keyCls (keyNF a) l) := by
+  simp only [lkNF, find_keyIs]; rfl
+
+/-- Lookups find related values in maps with related lookups. -/
+theorem lkNF_keyStableD {U : Value → Value → Prop} {xs ys : List MapEntry} {d : Value}
+    (hs : KeyStableD U d ys xs) (a : Value) : U (lkNF ys a d) (lkNF xs a d) := by
+  rw [lkNF_cls, lkNF_cls]
+  exact (hs _).1
 
 theorem lkNF_none {l : List MapEntry} {a d : Value} (h : ∀ e ∈ l, keyIs a e = false) :
     lkNF l a d = d := by
@@ -86,6 +84,23 @@ theorem value_eq_mapV (hO : O.Sound) {P : Program} {A B A' B' : Ty} {xs ys : Lis
   simp only [hd, hx, hy]
   cases gd <;> cases bx <;> simp
 
+/-- Values that are lowered to the same value have the same `keyNF`, at the kinds whose equality
+the lowering keeps. -/
+theorem keyNF_eq_of_vh {Ps P : Program} (hO : O.Sound)
+    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    {K : Id → Option Id} {C : Codes}
+    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+    (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {w : EK} (hw : w.ok E = true)
+    (hqw : EqOn O Ps P (VH T Cd K C w)) {a b r : Value} (ha : VH T Cd K C w a r)
+    (hb : VH T Cd K C w b r) : keyNF a = keyNF b := by
+  obtain ⟨q, e1, e2⟩ := hqw (fuel := 0) ha hb
+  obtain ⟨q', e1', e2'⟩ := hqw (fuel := 0) ha ha
+  rw [ek_veq_keyNF hO hE hs hw ha.1 hb.1] at e1
+  rw [ek_veq_keyNF hO hE hs hw ha.1 ha.1] at e1'
+  rw [e2'] at e2
+  cases e2; cases e1'
+  simpa using e1
+
 /-- Under equal defaults, the lookups of every key of two maps agree where those of the keys of
 their entries kept up to lone entries of the default do. -/
 theorem all_keyStableD {xs ys xr yr : List MapEntry} {d e : Value} (hde : keyNF d = keyNF e)
@@ -122,7 +137,7 @@ theorem all_keyStableD {xs ys xr yr : List MapEntry} {d e : Value} (hde : keyNF 
 
 /-- Maps read member by member, of keys and values of kinds whose equality the lowering keeps,
 compare as their lowerings do. -/
-theorem mapeq_mmap (hO : O.Sound) {Ps P : Program}
+theorem mapeq_mmap (hO : O.Sound) {CT : DCodes} {Ps P : Program}
     {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     {K : Id → Option Id} {C : Codes}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
@@ -133,7 +148,7 @@ theorem mapeq_mmap (hO : O.Sound) {Ps P : Program}
     (hxh : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd kk.lk a ∧ Has T Cd w.lk b)
     (hyh : ∀ a b, MapEntry.MapEntry a b ∈ ys → Has T Cd kk.lk a ∧ Has T Cd w.lk b)
     (hdh : Has T Cd w.lk d) (heh : Has T Cd w.lk e)
-    (hxr : xr ⊆ xs) (hxs : KeyStableD d xr xs) (hyr : yr ⊆ ys) (hys : KeyStableD e yr ys)
+    (hxr : xr ⊆ xs) (hxs : KeyStableD (EntUp K C CT w) d xr xs) (hyr : yr ⊆ ys) (hys : KeyStableD (EntUp K C CT w) e yr ys)
     (rx : VEntries K C kk w xr xs') (ry : VEntries K C kk w yr ys')
     (rd : VE K C w d d') (re : VE K C w e e') :
     ∃ r : Bool, O.value_eq Ps fuel (.MapV A B xs d) (.MapV A2 B2 ys e) = .Ok r ∧
@@ -157,8 +172,18 @@ theorem mapeq_mmap (hO : O.Sound) {Ps P : Program}
   have hxw : ∀ k b, MapEntry.MapEntry k b ∈ xs → Has T Cd w.lk b := fun k b hm => (hxh k b hm).2
   have hyw : ∀ k b, MapEntry.MapEntry k b ∈ ys → Has T Cd w.lk b := fun k b hm => (hyh k b hm).2
   let g := fun k => decide (keyNF (lkNF xr k d) = keyNF (lkNF yr k e))
+  have hup : ∀ {l lr l' : List MapEntry} {dd dd' : Value}, KeyStableD (EntUp K C CT w) dd lr l →
+      lr ⊆ l → VEntries K C kk w lr l' → VE K C w dd dd' → Has T Cd w.lk dd →
+      (∀ k b, MapEntry.MapEntry k b ∈ l → Has T Cd w.lk b) →
+      ∀ k, keyNF (lkNF l k dd) = keyNF (lkNF lr k dd) := by
+    intro l lr l' dd dd' hst hsub rl rdd hdd hl k
+    have hu := lkNF_keyStableD hst k
+    obtain ⟨r, hr⟩ := clsVal_vk rl rdd (keyNF k)
+    rw [← lkNF_cls] at hr
+    exact keyNF_eq_of_vh hO hE hs hw hqw ⟨hasL hl hdd, hu.1 r hr⟩
+      ⟨hasL (fun a b hm => hl a b (hsub hm)) hdd, hr⟩
   have hgS : ∀ k, decide (keyNF (lkNF xs k d) = keyNF (lkNF ys k e)) = g k := fun k => by
-    simp only [g, lkNF_keyStableD hxs, lkNF_keyStableD hys]
+    simp only [g, hup hxs hxr rx rd hdh hxw k, hup hys hyr ry re heh hyw k]
   -- the comparison of the input
   have hS : ∀ {l : List MapEntry}, (∀ k b, MapEntry.MapEntry k b ∈ l → Has T Cd kk.lk k) →
       O.same_entries Ps fuel l xs d ys e = .Ok (l.all fun en => g (mapEntryKey en)) := by
