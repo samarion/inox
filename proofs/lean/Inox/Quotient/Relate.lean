@@ -91,20 +91,20 @@ theorem RL.field {fs : List Param} {sel : Id} : ∀ {Ts : List ST} {xs ys : List
 
 /-! ## Environments -/
 
-theorem BindR.keys {vs vs' : List Binding} (h : BindR D O P Rep Te vs vs') :
+theorem BindR.keys {vs vs' : List Binding} (h : BindR vs vs') :
     vs.map Canon.key = vs'.map Canon.key := by
   induction h with
   | nil => rfl
   | cons h _ ih =>
-    obtain ⟨x, v, w, T, rfl, rfl, -⟩ := h
+    obtain ⟨x, v, w, rfl, rfl⟩ := h
     simp [Canon.key, ih]
 
-theorem BindR.lookup {vs vs' : List Binding} (h : BindR D O P Rep Te vs vs') {x : Id} {v : Value}
+theorem BindR.lookup {vs vs' : List Binding} (h : BindR vs vs') {x : Id} {v : Value}
     (hv : lookup_var vs x = .Ok v) : ∃ w, lookup_var vs' x = .Ok w := by
   induction h with
   | nil => simp [lookup_var] at hv
   | cons h _ ih =>
-    obtain ⟨y, a, b, T, rfl, rfl, -⟩ := h
+    obtain ⟨y, a, b, rfl, rfl⟩ := h
     rw [lookup_var] at hv ⊢
     split at hv
     · next e => exact ⟨b, by simp [e]⟩
@@ -121,7 +121,7 @@ theorem EnvR.nil : Env≈ [] [] [] := ⟨.nil, fun _ _ _ _ h => by simp [look] a
 theorem EnvR.cons {Γ : List (Id × ST)} {vs vs' : List Binding} (h : Env≈ Γ vs vs') (x : Id)
     {T : ST} {v w : Value} (hv : Rl T v w) :
     Env≈ ((x, T) :: Γ) (.Binding x v :: vs) (.Binding x w :: vs') := by
-  refine ⟨.cons ⟨x, v, w, T, rfl, rfl, hv⟩ h.1, fun y U a b hy ha hb => ?_⟩
+  refine ⟨.cons ⟨x, v, w, rfl, rfl⟩ h.1, fun y U a b hy ha hb => ?_⟩
   rw [look] at hy
   rw [lookup_var] at ha hb
   by_cases e : y = x
@@ -154,27 +154,27 @@ theorem EnvR.bind {Γ : List (Id × ST)} {vs vs' : List Binding} (h : Env≈ Γ 
     · cases hb
     · cases hb
 
-theorem bindR_insert {b b' : Binding} {vs vs' : List Binding} (h : BindR D O P Rep Te vs vs')
-    (hb : ∃ x v w T, b = .Binding x v ∧ b' = .Binding x w ∧ Rl T v w) :
-    BindR D O P Rep Te (insert_binding b vs) (insert_binding b' vs') := by
+theorem bindR_insert {b b' : Binding} {vs vs' : List Binding} (h : BindR vs vs')
+    (hb : ∃ x v w, b = .Binding x v ∧ b' = .Binding x w) :
+    BindR (insert_binding b vs) (insert_binding b' vs') := by
   induction h with
   | nil => exact .cons hb .nil
   | cons h1 t ih =>
-    obtain ⟨x, v, w, T, rfl, rfl, hr⟩ := id hb
-    obtain ⟨y, a, c, U, rfl, rfl, hs⟩ := id h1
+    obtain ⟨x, v, w, rfl, rfl⟩ := id hb
+    obtain ⟨y, a, c, rfl, rfl⟩ := id h1
     simp only [insert_binding]
     split
     · exact .cons hb (.cons h1 t)
     · exact .cons h1 ih
 
-theorem BindR.capture {e : Expr} {vs vs' : List Binding} (h : BindR D O P Rep Te vs vs') :
-    BindR D O P Rep Te (sort_bindings (trim_vars e [] vs)) (sort_bindings (trim_vars e [] vs')) := by
-  have t : ∀ seen, BindR D O P Rep Te (trim_vars e seen vs) (trim_vars e seen vs') := by
+theorem BindR.capture {e : Expr} {vs vs' : List Binding} (h : BindR vs vs') :
+    BindR (sort_bindings (trim_vars e [] vs)) (sort_bindings (trim_vars e [] vs')) := by
+  have t : ∀ seen, BindR (trim_vars e seen vs) (trim_vars e seen vs') := by
     induction h with
     | nil => intro _; exact .nil
     | cons h1 _ ih =>
       intro seen
-      obtain ⟨y, a, c, U, rfl, rfl, hs⟩ := id h1
+      obtain ⟨y, a, c, rfl, rfl⟩ := id h1
       simp only [trim_vars]
       split
       · exact .cons h1 (ih _)
@@ -204,68 +204,71 @@ theorem EnvR.capture {Γ : List (Id × ST)} {vs vs' : List Binding} (h : Env≈ 
     Env≈ Γ (sort_bindings (trim_vars e [] vs)) (sort_bindings (trim_vars e [] vs')) :=
   ⟨h.1.capture, fun x T v w hx hv hw => h.2 x T v w hx (lookup_capture hv) (lookup_capture hw)⟩
 
-/-- Related environments whose values closures may capture. -/
+/-- Environments that closures may capture: those that bind the same variables to the same values,
+or to related ones of a type to capture. -/
 def CapR (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
     (Te : List TypeBinding → List TypeBinding → Prop) : List Binding → List Binding → Prop :=
-  List.Forall₂ fun b b' => ∃ x v w T, b = .Binding x v ∧ b' = .Binding x w ∧ D.Cap T ∧
-    R D O P Rep Te T v w
+  List.Forall₂ fun b b' => ∃ x v w, b = .Binding x v ∧ b' = .Binding x w ∧
+    (v ≠ w → ∃ T, D.Cap T ∧ R D O P Rep Te T v w)
+
+/-- An environment and itself. -/
+theorem CapR.refl {vs : List Binding} : CapR D O P Rep Te vs vs := by
+  induction vs with
+  | nil => exact .nil
+  | cons b vs ih => obtain ⟨x, v⟩ := b; exact .cons ⟨x, v, v, rfl, rfl, fun h => absurd rfl h⟩ ih
 
 local notation "Cap≈" => CapR D O P Rep Te
 
-theorem CapR.binds {vs vs' : List Binding} (h : Cap≈ vs vs') : BindR D O P Rep Te vs vs' :=
-  h.imp fun _ _ ⟨x, v, w, T, h1, h2, _, h3⟩ => ⟨x, v, w, T, h1, h2, h3⟩
+theorem CapR.binds {vs vs' : List Binding} (h : Cap≈ vs vs') : BindR vs vs' :=
+  h.imp fun _ _ ⟨x, v, w, h1, h2, _⟩ => ⟨x, v, w, h1, h2⟩
 
 /-- The values that a term captures, where its free variables have types to capture. -/
 theorem EnvR.caps {Γ : List (Id × ST)} {vs vs' : List Binding} (h : Env≈ Γ vs vs') {e : Expr}
     (hc : Captures D Γ e) :
     Cap≈ (sort_bindings (trim_vars e [] vs)) (sort_bindings (trim_vars e [] vs')) := by
-  have key : ∀ {us us' : List Binding}, BindR D O P Rep Te us us' →
+  have key : ∀ {us us' : List Binding}, BindR us us' →
       (∀ b ∈ us, b ∈ trim_vars e [] vs) → (∀ b ∈ us', b ∈ trim_vars e [] vs') → Cap≈ us us' := by
     intro us us' hb
     induction hb with
     | nil => intro _ _; exact .nil
     | cons h1 _ ih =>
       intro m1 m2
-      obtain ⟨x, v, w, -, rfl, rfl, -⟩ := h1
+      obtain ⟨x, v, w, rfl, rfl⟩ := h1
       obtain ⟨hf, -, hv⟩ := (Canon.mem_trim e [] vs x v).1 (m1 _ List.mem_cons_self)
       obtain ⟨-, -, hw⟩ := (Canon.mem_trim e [] vs' x w).1 (m2 _ List.mem_cons_self)
       obtain ⟨T, hT, hC⟩ := hc x hf
-      exact .cons ⟨x, v, w, T, rfl, rfl, hC, h.2 x T v w hT hv hw⟩
+      exact .cons ⟨x, v, w, rfl, rfl, fun _ => ⟨T, hC, h.2 x T v w hT hv hw⟩⟩
         (ih (fun b m => m1 b (List.mem_cons_of_mem _ m)) fun b m => m2 b (List.mem_cons_of_mem _ m))
   exact key h.1.capture (fun b m => Canon.mem_sort.1 m) fun b m => Canon.mem_sort.1 m
 
 /-- The types of the values of related bindings. -/
 theorem CapR.types {vs vs' : List Binding} (h : Cap≈ vs vs') :
-    ∃ τ : Nat → ST, (∀ i, i < vs.length → D.Cap (τ i)) ∧
-      ∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) →
-        vs'[i]? = some (.Binding y w) → Rl (τ i) v w := by
+    ∃ τ : Nat → ST, ∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) →
+      vs'[i]? = some (.Binding y w) → v ≠ w → D.Cap (τ i) ∧ Rl (τ i) v w := by
   induction h with
-  | nil => exact ⟨fun _ => .prop, fun i h => by simp at h, fun i x y v w h => by simp at h⟩
+  | nil => exact ⟨fun _ => .prop, fun i x y v w h => by simp at h⟩
   | cons h1 _ ih =>
-    obtain ⟨τ, hc, hτ⟩ := ih
-    obtain ⟨z, a, c, U, rfl, rfl, hU, hs⟩ := h1
-    refine ⟨fun i => match i with | 0 => U | i + 1 => τ i, fun i hi => ?_,
-      fun i x y v w e1 e2 => ?_⟩
-    · cases i with
-      | zero => exact hU
-      | succ i => exact hc i (by simpa using hi)
-    · cases i with
-      | zero => simp at e1 e2; obtain ⟨-, rfl⟩ := e1; obtain ⟨-, rfl⟩ := e2; exact hs
-      | succ i => exact hτ i x y v w (by simpa using e1) (by simpa using e2)
+    obtain ⟨τ, hτ⟩ := ih
+    obtain ⟨z, a, c, rfl, rfl, hs⟩ := h1
+    by_cases e : a = c
+    · refine ⟨fun i => match i with | 0 => .prop | i + 1 => τ i, fun i x y v w e1 e2 hn => ?_⟩
+      cases i with
+      | zero => simp at e1 e2; exact absurd (e1.2.symm.trans (e.trans e2.2)) hn
+      | succ i => exact hτ i x y v w (by simpa using e1) (by simpa using e2) hn
+    · obtain ⟨U, hU, hs⟩ := hs e
+      refine ⟨fun i => match i with | 0 => U | i + 1 => τ i, fun i x y v w e1 e2 hn => ?_⟩
+      cases i with
+      | zero => simp at e1 e2; obtain ⟨-, rfl⟩ := e1; obtain ⟨-, rfl⟩ := e2; exact ⟨hU, hs⟩
+      | succ i => exact hτ i x y v w (by simpa using e1) (by simpa using e2) hn
 
-theorem CapR.of : ∀ {vs vs' : List Binding} (τ : Nat → ST), (∀ i, i < vs.length → D.Cap (τ i)) →
-    vs.map Canon.key = vs'.map Canon.key →
-    (∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) → vs'[i]? = some (.Binding y w) →
-      Rl (τ i) v w) → Cap≈ vs vs'
-  | [], [], _, _, _, _ => .nil
-  | [], _ :: _, _, _, h, _ => by simp at h
-  | _ :: _, [], _, _, h, _ => by simp at h
-  | .Binding x v :: vs, .Binding y w :: vs', τ, hc, hk, h => by
+theorem bindR_of : ∀ {vs vs' : List Binding}, vs.map Canon.key = vs'.map Canon.key → BindR vs vs'
+  | [], [], _ => .nil
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+  | .Binding x v :: vs, .Binding y w :: vs', hk => by
     simp only [List.map_cons, List.cons.injEq, Canon.key] at hk
     obtain ⟨rfl, hk⟩ := hk
-    exact .cons ⟨x, v, w, τ 0, rfl, rfl, hc 0 (by simp), h 0 x x v w rfl rfl⟩
-      (CapR.of (fun i => τ (i + 1)) (fun i hi => hc (i + 1) (by simpa using hi)) hk
-        fun i a b c d e1 e2 => h (i + 1) a b c d (by simpa using e1) (by simpa using e2))
+    exact .cons ⟨x, v, w, rfl, rfl⟩ (bindR_of hk)
 
 /-- Closures of the same checked code in related environments are related. -/
 theorem r_clo {ps : List Param} {b : Expr} {tys tys' : List TypeBinding} {vs vs' : List Binding}
@@ -273,29 +276,31 @@ theorem r_clo {ps : List Param} {b : Expr} {tys tys' : List TypeBinding} {vs vs'
     (hj : J D O P tys ((param_ids ps).zip Ts ++ Γ) b U) (ht : Te tys tys') (hc : Cap≈ vs vs')
     (he : Env≈ Γ vs vs') :
     Rl (.fn Ts U) (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys' vs')) :=
-  let ⟨τ, h', h⟩ := hc.types
-  .clo Γ τ hl hj ht h' he.1.keys h he.2
+  let ⟨τ, h⟩ := hc.types
+  .clo Γ τ hl hj ht he.1.keys (fun i x y v w a b c => (h i x y v w a b c).1)
+    (fun i x y v w a b c => (h i x y v w a b c).2) he.2
 
 theorem r_prop {e : Expr} {tys tys' : List TypeBinding} {vs vs' : List Binding}
     {Γ : List (Id × ST)} (hj : J D O P tys Γ e .prop) (ht : Te tys tys') (hc : Cap≈ vs vs')
     (he : Env≈ Γ vs vs') : Rl .prop (.PropV e (.Env tys vs)) (.PropV e (.Env tys' vs')) :=
-  let ⟨τ, h', h⟩ := hc.types
-  .prop Γ τ hj ht h' he.1.keys h he.2
+  let ⟨τ, h⟩ := hc.types
+  .prop Γ τ hj ht he.1.keys (fun i x y v w a b c => (h i x y v w a b c).1)
+    (fun i x y v w a b c => (h i x y v w a b c).2) he.2
 
 theorem r_clo_inv {Ts : List ST} {U : ST} {f g : Value} (h : Rl (.fn Ts U) f g) :
     ∃ ps b tys tys' vs vs' Γ, f = .ClosureV ps b (.Env tys vs) ∧
       g = .ClosureV ps b (.Env tys' vs') ∧ Ts.length = ps.length ∧
       J D O P tys ((param_ids ps).zip Ts ++ Γ) b U ∧ Te tys tys' ∧ Env≈ Γ vs vs' := by
   cases h with
-  | clo Γ τ hl hj ht hc hk hb hv =>
-    exact ⟨_, _, _, _, _, _, Γ, rfl, rfl, hl, hj, ht, (CapR.of τ hc hk hb).binds, hv⟩
+  | clo Γ τ hl hj ht hk _ _ hv =>
+    exact ⟨_, _, _, _, _, _, Γ, rfl, rfl, hl, hj, ht, bindR_of hk, hv⟩
 
 theorem r_prop_inv {f g : Value} (h : Rl .prop f g) : ∃ e tys tys' vs vs' Γ,
     f = .PropV e (.Env tys vs) ∧ g = .PropV e (.Env tys' vs') ∧ J D O P tys Γ e .prop ∧
       Te tys tys' ∧ Env≈ Γ vs vs' := by
   cases h with
-  | prop Γ τ hj ht hc hk hb hv =>
-    exact ⟨_, _, _, _, _, Γ, rfl, rfl, hj, ht, (CapR.of τ hc hk hb).binds, hv⟩
+  | prop Γ τ hj ht hk _ _ hv =>
+    exact ⟨_, _, _, _, _, Γ, rfl, rfl, hj, ht, bindR_of hk, hv⟩
 
 /-! ## Maps -/
 

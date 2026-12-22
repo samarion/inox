@@ -14,7 +14,8 @@ form asks for a type whose related values are equal (`ST.sh`), or hold equal val
 places.
 
 `R` relates two values at such a type. Closures and propositions are related when they are the
-same code, that `J` checks, where the variables have related values. Two maps are related when
+same code, that `J` checks, where its variables have related values, and any other variable that
+they bind has the same value or related ones. Two maps are related when
 they give each class of keys related values, whatever order they list them in.
 -/
 
@@ -259,15 +260,21 @@ inductive R : ST → Value → Value → Prop where
       R (.map K V) (.MapV t u xs d) (.MapV t' u' ys d')
   | clo {ps b tys tys' vs vs' Ts U} (Γ : List (Id × ST)) (τ : Nat → ST) :
       Ts.length = ps.length → J D O P tys ((param_ids ps).zip Ts ++ Γ) b U → Te tys tys' →
-      (∀ i, i < vs.length → D.Cap (τ i)) →
       vs.map Canon.key = vs'.map Canon.key →
-      (∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) → vs'[i]? = some (.Binding y w) → R (τ i) v w) →
+      (∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) → vs'[i]? = some (.Binding y w) →
+        v ≠ w → D.Cap (τ i)) →
+      (∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) → vs'[i]? = some (.Binding y w) →
+        v ≠ w → R (τ i) v w) →
       (∀ x T v w, look Γ x = some T → lookup_var vs x = .Ok v → lookup_var vs' x = .Ok w →
         R T v w) →
       R (.fn Ts U) (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys' vs'))
   | prop {e tys tys' vs vs'} (Γ : List (Id × ST)) (τ : Nat → ST) :
-      J D O P tys Γ e .prop → Te tys tys' → (∀ i, i < vs.length → D.Cap (τ i)) → vs.map Canon.key = vs'.map Canon.key →
-      (∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) → vs'[i]? = some (.Binding y w) → R (τ i) v w) →
+      J D O P tys Γ e .prop → Te tys tys' →
+      vs.map Canon.key = vs'.map Canon.key →
+      (∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) → vs'[i]? = some (.Binding y w) →
+        v ≠ w → D.Cap (τ i)) →
+      (∀ (i : Nat) x y v w, vs[i]? = some (.Binding x v) → vs'[i]? = some (.Binding y w) →
+        v ≠ w → R (τ i) v w) →
       (∀ x T v w, look Γ x = some T → lookup_var vs x = .Ok v → lookup_var vs' x = .Ok w →
         R T v w) →
       R .prop (.PropV e (.Env tys vs)) (.PropV e (.Env tys' vs'))
@@ -278,13 +285,13 @@ inductive RL : List ST → List Value → List Value → Prop where
   | nil : RL [] [] []
   | cons {T Ts a b as bs} : R D O P Rep Te T a b → RL Ts as bs → RL (T :: Ts) (a :: as) (b :: bs)
 
-/-- Two lists of bindings of the same variables, of values that `R` relates at some type. -/
+/-- Two lists of bindings of the same variables. -/
 def BindR : List Binding → List Binding → Prop :=
-  List.Forall₂ fun b b' => ∃ x v w T, b = .Binding x v ∧ b' = .Binding x w ∧ R D O P Rep Te T v w
+  List.Forall₂ fun b b' => ∃ x v w, b = .Binding x v ∧ b' = .Binding x w
 
 /-- The variables of `Γ` have related values in two environments that bind the same variables. -/
 def EnvR (Γ : List (Id × ST)) (vs vs' : List Binding) : Prop :=
-  BindR D O P Rep Te vs vs' ∧ ∀ x T v w, look Γ x = some T → lookup_var vs x = .Ok v →
+  BindR vs vs' ∧ ∀ x T v w, look Γ x = some T → lookup_var vs x = .Ok v →
     lookup_var vs' x = .Ok w → R D O P Rep Te T v w
 
 end

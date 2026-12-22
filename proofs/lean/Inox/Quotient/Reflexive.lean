@@ -76,26 +76,16 @@ variable {E : Bool → Id → Bool} {W : Id → List Ty → Prop} {D : Rules} {O
 theorem discipline_of_noEq (h : ¬ HasQuotients P) : ReadDiscipline E D O P Te :=
   fun h' => absurd h' h
 
-/-- A closure of checked code obeys the discipline when it captures values related to themselves,
-such as the values of quotients and other closures that obey it. -/
+/-- A closure of checked code obeys the discipline when the variables that it was checked with have
+values related to themselves, such as the values of quotients and other closures that obey it. -/
 theorem discipline_closure {Rep : Id → List Ty → Value → Prop} {tys : List TypeBinding}
     {vs : List Binding} {Γ : List (Id × ST)} {ps : List Param} {b : Expr} {Ts : List ST} {U : ST}
     (hr : ∀ tys, Te tys tys) (hl : Ts.length = ps.length)
     (hj : J D O P tys ((param_ids ps).zip Ts ++ Γ) b U)
-    (hc : ∀ x v, Binding.Binding x v ∈ vs → ∃ T, D.Cap T ∧ R D O P Rep Te T v v)
     (hΓ : ∀ x T v, look Γ x = some T → lookup_var vs x = .Ok v → R D O P Rep Te T v v) :
-    R D O P Rep Te (.fn Ts U) (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys vs)) := by
-  have hC : CapR D O P Rep Te vs vs := by
-    clear hΓ
-    induction vs with
-    | nil => exact .nil
-    | cons e vs ih =>
-      obtain ⟨x, v⟩ := e
-      obtain ⟨T, h1, h2⟩ := hc x v List.mem_cons_self
-      exact .cons ⟨x, v, v, T, rfl, rfl, h1, h2⟩
-        (ih fun x v m => hc x v (List.mem_cons_of_mem _ m))
-  exact r_clo hl hj (hr tys) hC ⟨hC.binds, fun x T v w hx hv hw => by
-    rw [hv] at hw; cases hw; exact hΓ x T v hx hv⟩
+    R D O P Rep Te (.fn Ts U) (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys vs)) :=
+  r_clo hl hj (hr tys) .refl ⟨CapR.refl (D := D) (O := O) (P := P) (Rep := Rep) (Te := Te) |>.binds,
+    fun x T v w hx hv hw => by rw [hv] at hw; cases hw; exact hΓ x T v hx hv⟩
 
 theorem stA_length : ∀ ts : List Ty, (stA E ts).length = ts.length
   | [] => rfl
