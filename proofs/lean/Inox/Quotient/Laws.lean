@@ -8,17 +8,17 @@ import Inox.Mathlib.Forall2
 `semantics.md` ("The solver assumes more of a program with quotients") states it in words: the
 equivalence of each quotient gives a Boolean on all representations of its type and is
 reflexive, symmetric and transitive, and the functions of the program give equal results on equal
-values, though they may read their representations. `QuotientLaws C O P` states it of the oracle
+values, though they may read their representations. `QuotientLaws Rep O P` states it of the oracle
 `O` and the program `P`:
 
-- `laws`: the laws of `Inox/Quotient/ValueEq.lean` on the representations of the values of the
-  quotients (`TypedRep`): the representations `x` of the values `abs(x)` that have the type of
-  the quotient, at the type arguments `tps` that they hold, in some environment, where these are of
-  the type arguments `C` whose values are compared;
+- `laws`: the laws of `Inox/Quotient/ValueEq.lean` on the representations in `Rep`. These include
+  the ones that front-ends prove the laws of (`TypedRep`): the representations `x` of the values
+  `abs(x)` that have the type of the quotient, at the type arguments `tps` that they hold, in some
+  environment, where these are of the type arguments `C` whose values are compared;
 - `congr`: a function of the program, other than one that only reads a representation
   (`readFn`), has results that can't be told apart on arguments that can't (`SameV`): equal
-  values, or values, closures included, that hold equal ones at the same places. The arguments have the types of the parameters, since an equivalence is only one on the
-  values of its type. Invariants are functions of the program, so they are congruent too.
+  values, or values, closures included, that hold equal ones at the same places. The arguments
+  have the types of the parameters, since an equivalence is only one on the values of its type. Invariants are functions of the program, so they are congruent too.
 
 `semantics.md` also assumes this of the refinements in the types of the program and of the
 constraints of the query, which are not functions: `QuotientLaws` doesn't state it of them.
