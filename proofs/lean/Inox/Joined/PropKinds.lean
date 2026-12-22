@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Names
 import Inox.Joined.PropLink
+import Inox.Joined.ExtTypes
 
 /-!
 # The kinds of function values whose extensional equalities the link lowers
@@ -8,9 +9,9 @@ import Inox.Joined.PropLink
 `plowP` (`Inox/Joined/PropLink.lean`) lowers an extensional equality of two function values to
 the equality of the expressions of the query that they are lowered to, where both are of kinds of
 function values that the link compares by their integers. `fkL` says which: a variable of the
-input of a type of function values from integers and Booleans to integers or Booleans, lowered to
-the variable of the query that the link matches with it, at the kind of a dispatcher of
-parameters of these types (`kindTys`). The query compares the closures of such a kind by their
+input of a type of function values of `extTy`, at which extensional equality is the equality of
+the codes, lowered to the variable of the query that the link matches with it, at the kind of a
+dispatcher of parameters of these types (`kindTys`). The query compares the closures of such a kind by their
 integers (an equality of function values, `arrowTyB`), and the codes of the kind `.code` as
 integers. The Boolean expressions under the propositions are those whose values are Booleans
 (`boolE`).
@@ -53,8 +54,8 @@ def kindTys (R : InputRead) (L : Link) : LK → List Ty
   | _ => []
 
 /-- Whether the operand `a` of an extensional equality, lowered to `a'` at the kind `k`, is a
-variable of the input of a type of function values from integers and Booleans to integers or
-Booleans, whose parameters are those of the dispatcher of `k`, lowered to the variable of the
+variable of the input of a type of function values that the link reads and that `extTy` accepts,
+whose parameters are those of the dispatcher of `k`, lowered to the variable of the
 query that the link matches with it: of a type of function values for the closures of the kind
 `.fn`. -/
 def fkL (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List (Id × Ty)) :
@@ -62,7 +63,8 @@ def fkL (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List (I
   | .Variable x, .Variable y, k =>
     L.pre y == some x &&
     (match R.vars.lookup x with
-      | some (.FunctionType Ts U) => tysEqB Ts (kindTys R L k) && Ts.all intOrBool && intOrBool U
+      | some (.FunctionType Ts U) => tysEqB Ts (kindTys R L k) &&
+        extTy R.program (erase (.FunctionType Ts U)) && isFunTy (.FunctionType Ts U)
       | _ => false) &&
     (match k with
       | .fn _ _ => arrowTyB (tyE D S Γt (.Variable y))
@@ -74,7 +76,7 @@ theorem fkL_spec {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {Γt 
     {a a' : Expr} {k : LK} (h : fkL R L D S Γt a a' k = true) :
     ∃ x y Ts U, a = .Variable x ∧ a' = .Variable y ∧ L.pre y = some x ∧
       R.vars.lookup x = some (.FunctionType Ts U) ∧ Ts = kindTys R L k ∧
-      (∀ T ∈ Ts, intOrBool T = true) ∧ intOrBool U = true ∧
+      extTy R.program (erase (.FunctionType Ts U)) = true ∧ isFunTy (.FunctionType Ts U) = true ∧
       ((∃ h n, k = .fn h n ∧ arrowTyB (tyE D S Γt a') = true) ∨ ∃ g, k = .code g) := by
   cases a <;> cases a' <;> simp only [fkL, Bool.false_eq_true] at h
   rename_i x y
@@ -82,7 +84,7 @@ theorem fkL_spec {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {Γt 
   obtain ⟨⟨hpre, hT⟩, hk⟩ := h
   split at hT
   · next Ts U hx =>
-    simp only [Bool.and_eq_true, List.all_eq_true] at hT
+    simp only [Bool.and_eq_true] at hT
     obtain ⟨⟨hTs, hib⟩, hU⟩ := hT
     refine ⟨x, y, Ts, U, rfl, rfl, hpre, hx, tysEqB_eq hTs, hib, hU, ?_⟩
     cases k <;> simp only [Bool.false_eq_true] at hk
@@ -93,7 +95,7 @@ theorem fkL_spec {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {Γt 
 /-- Whether the operand `a` of an extensional equality, lowered to `a'` at the kind `k`, is a
 lambda that the link names by the variable `a'` of the query (`Link.lm`), of a type of function
 values of the query, at the kind of the function that applies its closures, whose parameters are
-those of the lambda, of integers and Booleans. -/
+those of the lambda. -/
 def fkLam (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List (Id × Ty)) :
     Expr → Expr → LK → Bool
   | .Lambda ps b, .Variable c, .fn h n =>
@@ -101,7 +103,7 @@ def fkLam (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γt : List 
       | some (ps', b', h') => Inox.Lowered.exprEq 1000 (.Lambda ps b) (.Lambda ps' b') && h == h'
       | none => false) &&
     n == ps.length && tysEqB (param_types ps) (kindTys R L (.fn h n)) &&
-    (param_types ps).all intOrBool && arrowTyB (tyE D S Γt (.Variable c)) &&
+    arrowTyB (tyE D S Γt (.Variable c)) &&
     (L.la.lookup c).isNone
   | _, _, _ => false
 
@@ -109,19 +111,19 @@ theorem fkLam_spec {R : InputRead} {L : Link} {D : List Data} {S : List Sig} {Γ
     {a a' : Expr} {k : LK} (h : fkLam R L D S Γt a a' k = true) :
     ∃ ps b c h, a = .Lambda ps b ∧ a' = .Variable c ∧ k = .fn h ps.length ∧
       L.lm.lookup c = some (ps, b, h) ∧ param_types ps = kindTys R L k ∧
-      (∀ T ∈ param_types ps, intOrBool T = true) ∧ arrowTyB (tyE D S Γt a') = true ∧
+      arrowTyB (tyE D S Γt a') = true ∧
       L.la.lookup c = none := by
   match a, a', k, h with
   | .Lambda ps b, .Variable c, .fn g n, h =>
-    simp only [fkLam, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
+    simp only [fkLam, Bool.and_eq_true, beq_iff_eq,
       Option.isNone_iff_eq_none] at h
-    obtain ⟨⟨⟨⟨⟨hm, rfl⟩, hTs⟩, hib⟩, harr⟩, hla⟩ := h
+    obtain ⟨⟨⟨⟨hm, rfl⟩, hTs⟩, harr⟩, hla⟩ := h
     split at hm
     · next ps' b' h' hl =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hm
       obtain ⟨he, rfl⟩ := hm
       cases Inox.Lowered.exprEq_eq _ _ _ he
-      exact ⟨ps, b, c, g, rfl, rfl, rfl, hl, tysEqB_eq hTs, hib, harr, hla⟩
+      exact ⟨ps, b, c, g, rfl, rfl, rfl, hl, tysEqB_eq hTs, harr, hla⟩
     · cases hm
 
 /-- Whether the operand `a` of an extensional equality, lowered to `a'` at the kind `k`, is a

@@ -207,17 +207,6 @@ def kindVal : LK → Int → Value
   | .fn h n, j => mkClo h (fnParams n) j
   | _, j => .IntV j
 
-/-- A type of function values from integers and Booleans to integers or Booleans is one of the
-types of function values of the link. -/
-theorem isFunTy_intOrBool {Ts : List Ty} {U : Ty} (hib : ∀ T ∈ Ts, intOrBool T = true)
-    (hU : intOrBool U = true) : isFunTy (.FunctionType Ts U) = true := by
-  unfold isFunTy
-  rw [Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true]
-  left; left
-  refine ⟨List.all_eq_true.2 fun T hT => ?_, ?_⟩
-  · have := hib T hT; cases T <;> simp_all [intOrBool, primArg]
-  · cases U <;> simp_all [intOrBool]
-
 /-- A variable of the input that `fkL` and `lowersCheck` lower to a variable of the query at
 the kind `k`: the context has it at that kind, and the value of the query of its code `j` is
 `kindVal k j`. -/
@@ -227,8 +216,7 @@ theorem fkL_ctx {R : Inox.Joined.InputRead} {L : Inox.Joined.Link} {D : List Dat
     (hlc : Inox.Lowered.lowersCheck (L.sig R) 1000 (L.ctx R) (.Variable x) (.Variable y) k = true) :
     L.ctx R x = some (.Variable y, k) ∧ (∀ j, L.fnVal x j = kindVal k j) ∧
       ∃ g, L.ψ.lookup x = some g ∧ kindTy R L k = (L.appTy R g).getD .UnitType := by
-  obtain ⟨x', y', Ts, U, hx, hy, -, hxT, -, hib, hU, hkk⟩ := fkL_spec hk
-  have hft := isFunTy_intOrBool hib hU
+  obtain ⟨x', y', Ts, U, hx, hy, -, hxT, -, -, hft, hkk⟩ := fkL_spec hk
   cases hx; cases hy
   rw [show (1000 : Nat) = 999 + 1 from rfl] at hlc
   unfold Inox.Lowered.lowersCheck at hlc

@@ -3910,7 +3910,7 @@ apply, with the entries of `lc` that compare these lambdas through them: the lam
     if !lamClosedIn (xs.map Prod.fst) ps b then none else
     ((tcE R.ctors R.sorts (instL (lamGt R b)) [] ((param_ids ps).zip (erase_all Ts) ++
       xs.map fun (x, _) => (x, erase (capTy x))) b).map (.FunctionType Ts ·)).filter fun
-        | .FunctionType Ts U => (!R.extEq || Ts.all intOrBool && intOrBool U) &&
+        | .FunctionType Ts U => R.extOk (.FunctionType Ts U) &&
           L.graphTy R r (.FunctionType Ts U)
         | _ => false
   lams.foldl (fun (acc, wc) (y, ps, b) =>

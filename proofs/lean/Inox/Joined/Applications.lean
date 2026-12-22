@@ -3996,7 +3996,7 @@ def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Boo
     match L.appTy R h with
     | some (.FunctionType Ts U) =>
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
-      (!R.extEq || Ts.all intOrBool && intOrBool U) &&
+      R.extOk (.FunctionType Ts U) &&
       lamBodyB R (((L.la.lookup c).getD []).map fun p => (p.1, .IntegerType)) ps b U
     | _ => false
 
@@ -4020,7 +4020,7 @@ def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     match L.appTy R h with
     | some (.FunctionType Ts U) =>
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
-      (!R.extEq || Ts.all intOrBool && intOrBool U) &&
+      R.extOk (.FunctionType Ts U) &&
       lamBodyB R (L.laCtx R as) ps b U
     | _ => false
 
@@ -4036,7 +4036,7 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
     lamClosedIn (((L.la.lookup c).getD []).map Prod.fst) ps b = true ∧
     L.fnT.lookup h = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) = true ∧
-      (!R.extEq || Ts.all intOrBool && intOrBool U) = true ∧
+      R.extOk (.FunctionType Ts U) = true ∧
       ∃ gt, instances_ok R.program gt gt = true ∧
         lamTyped R (L.laCtx R ((L.la.lookup c).getD [])) ps b U gt = true := by
   simp only [lcCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
@@ -4078,7 +4078,7 @@ def lfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     match L.appTy R h with
     | some (.FunctionType Ts U) =>
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
-      (!R.extEq || Ts.all intOrBool && intOrBool U) &&
+      R.extOk (.FunctionType Ts U) &&
       lamBodyB R (L.laCtx R as) ps b U
     | _ => false
 
@@ -4106,7 +4106,7 @@ def LamCOk (R : InputRead) (L : Link) (c : Id) (ps : List Param) (b : Expr) (h :
   lamClosedIn (((L.la.lookup c).getD []).map Prod.fst) ps b = true ∧
   L.fnT.lookup h = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
     Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) = true ∧
-    (!R.extEq || Ts.all intOrBool && intOrBool U) = true ∧
+    R.extOk (.FunctionType Ts U) = true ∧
     ∃ gt, instances_ok R.program gt gt = true ∧
       lamTyped R (L.laCtx R ((L.la.lookup c).getD [])) ps b U gt = true
 
@@ -4132,7 +4132,7 @@ theorem lfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
     lamClosedIn (((L.la.lookup c).getD []).map Prod.fst) ps b = true ∧
     L.fnT.lookup h = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) = true ∧
-      (!R.extEq || Ts.all intOrBool && intOrBool U) = true ∧
+      R.extOk (.FunctionType Ts U) = true ∧
       ∃ gt, instances_ok R.program gt gt = true ∧
         lamTyped R (L.laCtx R ((L.la.lookup c).getD [])) ps b U gt = true := by
   simp only [lfCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
@@ -15170,7 +15170,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         rcases hk' with (⟨hk', hlc⟩ | hlam) | hlamC
         rotate_left
         · -- a lambda that the link names by a variable of the query
-          obtain ⟨ps, b, c, h, rfl, rfl, rfl, hl, hTs, hib, -, hla⟩ := fkLam_spec hlam
+          obtain ⟨ps, b, c, h, rfl, rfl, rfl, hl, hTs, -, hla⟩ := fkLam_spec hlam
           simp only [fevalA] at hv
           cases hv
           have hmem := Inox.Lowered.mem_of_lookup hl
@@ -15183,11 +15183,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             simp only [Bool.and_eq_true] at hty
             obtain ⟨⟨hpe, hexc⟩, hib'⟩ := hty
             obtain ⟨gt, hgt, htyp⟩ := lamBodyB_spec hib'
-            · have hext' : R.extEq = true := by simpa [IsExt, InputRead.program] using hE
-              have hexc' := hexc
-              simp only [hext', Bool.not_true, Bool.false_or, Bool.and_eq_true,
-                List.all_eq_true] at hexc'
-              obtain ⟨hTsI, hUI⟩ := hexc'
+            · have hexc' := InputRead.extOk_spec hexc (by simpa [IsExt, InputRead.program] using hE)
               have hkT : kindTys R L (.fn h ps.length) = Ts := by simp [kindTys, hT]
               have hfp : FunPlain O R (.FunctionType Ts U)
                   (.ClosureV ps b (capture (.Env [] bs) (.Lambda ps b))) :=
@@ -15198,7 +15194,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               have hgc : g c = mkClo h (Inox.Lowered.fnParams ps.length)
                   (cd (L.dTy R h) (.ClosureV ps b (.Env [] []))) := by
                 simp only [g, queryVal, hpre, hAWnone c hwk, hwk, hcT, hl, hla, Option.getD_none, List.map_nil, capEnv_nil]
-              refine ⟨g c, ⟨?_, (relK_of_funPlain (L := L) (k := .fn h ps.length) hO hTW (by simp [kindTy, hT]) hTsI hUI hfp).2⟩, 0, fun m _ => ?_⟩
+              refine ⟨g c, ⟨?_, (relK_of_funPlain (L := L) (k := .fn h ps.length) hO hTW hEC (by simp [kindTy, hT]) hexc' hfp).2⟩, 0, fun m _ => ?_⟩
               · rw [hgc]
                 simp only [kindVal]
                 exact congrArg _ (lamTyped_code hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt hT hfp
@@ -15214,11 +15210,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           obtain ⟨hcT, hpre, hwk, -, -, -, -, -, -, -, -, -, -, -, hsc, -, Ts, U, hT, hpe,
             hexc, gt, hgt, htyp⟩ := lcCheck_spec (hlcc _ hmem)
           simp only [hla, Option.getD_none, List.map_nil, Link.laCtx] at hsc htyp
-          have hext' : R.extEq = true := by simpa [IsExt, InputRead.program] using hE
-          have hexc' := hexc
-          simp only [hext', Bool.not_true, Bool.false_or, Bool.and_eq_true,
-            List.all_eq_true] at hexc'
-          obtain ⟨hTsI, hUI⟩ := hexc'
+          have hexc' := InputRead.extOk_spec hexc (by simpa [IsExt, InputRead.program] using hE)
           have hkT : kindTys R L (.code h) = Ts := by simp [kindTys, hT]
           have hfp : FunPlain O R (.FunctionType Ts U)
               (.ClosureV ps b (capture (.Env [] bs) (.Lambda ps b))) :=
@@ -15228,14 +15220,14 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               Prod.fst := List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
           have hgc : g c = .IntV (cd (L.dTy R h) (.ClosureV ps b (.Env [] []))) := by
             simp only [g, queryVal, hpre, hAWnone c hwk, hwk, hcT, hl, hla, Option.getD_none, List.map_nil, capEnv_nil]
-          refine ⟨g c, ⟨?_, (relK_of_funPlain (L := L) (k := .code h) hO hTW (by simp [kindTy, hT]) hTsI hUI hfp).2⟩, 0, fun m _ => ?_⟩
+          refine ⟨g c, ⟨?_, (relK_of_funPlain (L := L) (k := .code h) hO hTW hEC (by simp [kindTy, hT]) hexc' hfp).2⟩, 0, fun m _ => ?_⟩
           · rw [hgc]
             simp only [kindVal]
             exact congrArg _ (lamTyped_code hsc (Inox.Lowered.tysEqB_eq hpe) htyp hgt hT hfp
               envRel_nil).symm
           · simp only [fevalA, env_vars]
             exact hl' c hcm
-        obtain ⟨x, y, Ts, U, rfl, rfl, hpre, hxT, hTs, hib, hU, -⟩ := fkL_spec hk'
+        obtain ⟨x, y, Ts, U, rfl, rfl, hpre, hxT, hTs, hext, hft, -⟩ := fkL_spec hk'
         obtain ⟨hctx, hfv, gx, hgx, hkTy⟩ := fkL_ctx hk' hlc
         obtain ⟨Tsx, Ux, hxTx, hgTx, -⟩ := appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hgx))
         rw [xTy_fv (fvTy_var hxT)] at hxTx
@@ -15262,10 +15254,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             simp only [isFnTy] at hnf
             cases hnf
           · exact hfp
-        refine ⟨g y, ⟨?_, (relK_of_funPlain (L := L) (k := k) hO hTW hkTy' hib hU hfp).2⟩, 0,
+        refine ⟨g y, ⟨?_, (relK_of_funPlain (L := L) (k := k) hO hTW hEC hkTy' hext hfp).2⟩, 0,
           fun m hm => ?_⟩
         · simp only [g, queryVal, hpre, hxT, hv]
-          rw [ite_eq_left (isFunTy_intOrBool hib hU)]
+          rw [ite_eq_left hft]
           rw [hfv, hkTy]
           simp only [Link.xCodeTy, hgx, Link.dTy]
           rfl
@@ -15486,11 +15478,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
                   (vs := capEnv ps b (as.map Prod.fst) (as.map fun p => awVal cd R L (AW ++ AWg) p.2)) fun p hp => by
                 obtain ⟨w', ⟨-, i, rfl⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
                 exact ⟨i, by rw [capEnv, Inox.Canon.lookup_sort_trim (hfree p hp)]; exact hw2⟩
-              have hext' : R.extEq = true := hx
-              have hexc' := hexc
-              simp only [hext', Bool.not_true, Bool.false_or, Bool.and_eq_true,
-                List.all_eq_true] at hexc'
-              obtain ⟨hTsI, hUI⟩ := hexc'
+              have hexc' := InputRead.extOk_spec hexc hx
               have hkT : kindTys R L (.fn h ps.length) = Ts := by simp [kindTys, hT]
               have hfp : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env []
                   (capEnv ps b (as.map Prod.fst) (as.map fun p => awVal cd R L (AW ++ AWg) p.2)))) :=
@@ -15498,7 +15486,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
                 List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
               rw [hcap]
-              refine ⟨g c, ⟨?_, (relK_of_funPlain (L := L) (k := .fn h ps.length) hO hTW (by simp [kindTy, hT]) hTsI hUI hfp).2⟩, 0, fun m _ => ?_⟩
+              refine ⟨g c, ⟨?_, (relK_of_funPlain (L := L) (k := .fn h ps.length) hO hTW hEC (by simp [kindTy, hT]) hexc' hfp).2⟩, 0, fun m _ => ?_⟩
               · simp only [g, queryVal, hpre, hAWnone c hwk, hwk, hcT, hlm, hla, Option.getD_some,
                   kindVal]
                 rfl
@@ -15555,11 +15543,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               (vs := capEnv ps b (as.map Prod.fst) (as.map fun p => laVal cd R L bs (AW ++ AWg) p)) fun p hp => by
             obtain ⟨w', ⟨-, i, rfl⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
             exact ⟨i, by rw [capEnv, Inox.Canon.lookup_sort_trim (hfree p hp)]; exact hw2⟩
-          have hext' : R.extEq = true := hx
-          have hexc' := hexc
-          simp only [hext', Bool.not_true, Bool.false_or, Bool.and_eq_true,
-            List.all_eq_true] at hexc'
-          obtain ⟨hTsI, hUI⟩ := hexc'
+          have hexc' := InputRead.extOk_spec hexc hx
           have hkT : kindTys R L (.code h) = Ts := by simp [kindTys, hT]
           have hfp : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env []
               (capEnv ps b (as.map Prod.fst) (as.map fun p => laVal cd R L bs (AW ++ AWg) p)))) :=
@@ -15567,7 +15551,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           have hcm : c ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
             List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hcT, rfl⟩
           rw [hcap]
-          refine ⟨g c, ⟨?_, (relK_of_funPlain (L := L) (k := .code h) hO hTW (by simp [kindTy, hT]) hTsI hUI hfp).2⟩, 0, fun m _ => ?_⟩
+          refine ⟨g c, ⟨?_, (relK_of_funPlain (L := L) (k := .code h) hO hTW hEC (by simp [kindTy, hT]) hexc' hfp).2⟩, 0, fun m _ => ?_⟩
           · simp only [g, queryVal, hpre, hAWnone c hwk, hwk, hcT, hlm, hla, Option.getD_some,
               kindVal, laVals_none hψ]
             rfl
