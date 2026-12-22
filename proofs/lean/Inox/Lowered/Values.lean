@@ -92,14 +92,9 @@ theorem le_args {a b : Value} {r : Bool} (h : arith_le a b = .Ok r) :
     IsPrim a = true ∧ IsPrim b = true := by
   cases a <;> cases b <;> simp_all [arith_le, arith_lt, IsPrim]
 
-theorem vrs_length {K : Id → Option Id} : ∀ {vs vs' : List Value}, VRs K C vs vs' →
-    vs.length = vs'.length
-  | _, _, .nil => rfl
-  | _, _, .cons _ hs => by simp [vrs_length hs]
-
 /-- The component of index `i` of values that are related is related to that of the others. -/
-theorem nth_vrs {K : Id → Option Id} : ∀ {vs vs' : List Value} {i : Int} {v : Value},
-    VRs K C vs vs' → nth vs i = .Ok v → ∃ v', nth vs' i = .Ok v' ∧ VR K C v v'
+theorem nth_anyRs {K : CMap} {R : LK → Value → Value → Prop} : ∀ {vs vs' : List Value} {i : Int}
+    {v : Value}, AnyRs K C R vs vs' → nth vs i = .Ok v → ∃ v', nth vs' i = .Ok v' ∧ AnyR K C R v v'
   | _, _, _, _, .nil, h => by simp [nth] at h
   | _, _, i, _, .cons h1 hs, h => by
     rw [nth] at h
@@ -108,12 +103,12 @@ theorem nth_vrs {K : Id → Option Id} : ∀ {vs vs' : List Value} {i : Int} {v 
       subst h
       exact ⟨_, by rw [nth]; simp [hi], h1⟩
     · simp only [hi, ↓reduceDIte] at h
-      obtain ⟨v', h', r⟩ := nth_vrs hs h
+      obtain ⟨v', h', r⟩ := nth_anyRs hs h
       exact ⟨v', by rw [nth]; simp only [hi, ↓reduceDIte]; exact h', r⟩
 
 /-- The component of index `i` of a tuple of components of the kinds `ks` is of the kind at
 that index, and relates to that of the tuple it is lowered to. -/
-theorem nth_vks {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)}
+theorem nth_vks {K : CMap} {T : Id → Option (Id × List Ty × List LK)}
     {Cd : Id → Value → Prop} : ∀ {ks : List LK} {vs vs' : List Value} {i : Int} {k : LK}
     {v : Value}, Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT → nthK ks i = some k →
       nth vs i = .Ok v → Has T Cd k v ∧ ∃ v', nth vs' i = .Ok v' ∧ VK K C k v v' CT
@@ -163,69 +158,100 @@ theorem select_nth : ∀ {ps : List Param} {vs : List Value} {i : Int} {f : Id} 
       simp only [hne, ↓reduceDIte]
       exact select_nth hd.2 hf hn
 
-/-- Selecting a field of the values `vs` and the field of `S` of the lowered values `vs'`. -/
-theorem select_lowered {S : LSig} (hinj : ∀ f g f', S.fields f = some f' → S.fields g = some f' →
-    f = g) : ∀ {fs fs' : List Param} {vs vs' : List Value},
-    FieldsOk S.fields (fieldNames fs) (fieldNames fs') →
-    VRs S.ctors C vs vs' → ∀ {sel sel' : Id} {v : Value}, S.fields sel = some sel' →
-      select_field fs vs sel = .Ok v → ∃ v', select_field fs' vs' sel' = .Ok v' ∧ VR S.ctors C v v'
-  | [], [], _, _, _, _, _, _, _, _, h => by simp [select_field] at h
-  | .Param f _ :: fs, .Param f' _ :: fs', v :: vs, v' :: vs', hf, .cons hv hvs, sel, sel', w,
-      hs, h => by
+/-- A field that is selected is the value at some position, whose kind is that of the field, and the
+field that `F` gives for it is at the same position. -/
+theorem select_pos {F : Id → Option Id} {Fk : Id → Option (Id × LK)}
+    (hinj : ∀ f g f', F f = some f' → F g = some f' → f = g) : ∀ {fs fs' : List Param}
+    {vs : List Value}, FieldsOk F (fieldNames fs) (fieldNames fs') → ∀ {sel sel' : Id} {v : Value},
+      F sel = some sel' → select_field fs vs sel = .Ok v → ∃ n : Nat, vs[n]? = some v ∧
+        (∀ s ks k, FieldKinds Fk s fs ks → ks[n]? = some k → Fk sel = some (s, k)) ∧
+        ∀ vs' v', vs'[n]? = some v' → select_field fs' vs' sel' = .Ok v'
+  | [], _, _, _, _, _, _, _, h => by simp [select_field] at h
+  | .Param f _ :: fs, .Param f' _ :: fs', v :: vs, hf, sel, sel', w, hs, h => by
     simp only [fieldNames, FieldsOk] at hf
-    obtain ⟨hff, hr⟩ := hf
-    · by_cases hfs : f = sel
-      · subst hfs
-        rw [hs] at hff
-        cases hff
-        simp [select_field] at h
-        subst h
-        exact ⟨v', by simp [select_field], hv⟩
-      · have hne : f' ≠ sel' := fun e => hfs (hinj _ _ _ hff (e ▸ hs))
-        simp only [select_field, hfs, dite_false] at h
-        obtain ⟨u, hu, hr'⟩ := select_lowered hinj hr hvs hs h
-        exact ⟨u, by simp [select_field, hne, hu], hr'⟩
-  | .Param _ _ :: _, .Param _ _ :: _, [], _, _, hv, _, _, _, _, h => by simp [select_field] at h
-  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, [], _, hv, _, _, _, _, _ => by cases hv
-  | [], .Param _ _ :: _, _, _, hf, _, _, _, _, _, _ => by simp [fieldNames, FieldsOk] at hf
-  | .Param _ _ :: _, [], _, _, hf, _, _, _, _, _, _ => by simp [fieldNames, FieldsOk] at hf
-
-/-- The field `sel` of the values `vs`, lowered to the field `sel'` of `vs'`, has codes that `CT`
-accepts at its kind where the fields do at theirs. -/
-theorem select_df {S : LSig} {CT : DCodes} {s : Id}
-    (hinj : ∀ f g f', S.fields f = some f' → S.fields g = some f' → f = g) :
-    ∀ {fs fs' : List Param} {ks : List LK} {vs vs' : List Value},
-    FieldsOk S.fields (fieldNames fs) (fieldNames fs') → FieldKinds S.fieldKinds s fs ks →
-    DFs CT ks vs vs' → ∀ {sel sel' : Id} {k : LK} {v v' : Value}, S.fields sel = some sel' →
-      S.fieldKinds sel = some (s, k) → select_field fs vs sel = .Ok v →
-      select_field fs' vs' sel' = .Ok v' → DF CT k v v'
-  | [], _, _, _, _, _, _, _, _, _, _, _, _, _, _, h, _ => by simp [select_field] at h
-  | .Param f _ :: fs, .Param f' _ :: fs', k0 :: ks, v0 :: vs, v0' :: vs', hf, hk, .cons hd hds,
-      sel, sel', k, v, v', hs, hsk, h, h' => by
-    simp only [fieldNames, FieldsOk] at hf
-    simp only [FieldKinds] at hk
     obtain ⟨hff, hr⟩ := hf
     by_cases hfs : f = sel
     · subst hfs
       rw [hs] at hff
       cases hff
-      rw [hk.1] at hsk
-      cases hsk
-      simp [select_field] at h h'
-      subst h h'
-      exact hd
+      simp only [select_field, dite_true, Result.Ok.injEq] at h
+      subst h
+      refine ⟨0, rfl, fun s ks k hk h => ?_, fun vs' v' h => ?_⟩
+      · cases ks with
+        | nil => cases h
+        | cons k0 ks => cases h; exact hk.1
+      · cases vs' with
+        | nil => cases h
+        | cons v0 vs' => cases h; simp [select_field]
     · have hne : f' ≠ sel' := fun e => hfs (hinj _ _ _ hff (e ▸ hs))
       simp only [select_field, hfs, dite_false] at h
-      simp only [select_field, hne, dite_false] at h'
-      exact select_df hinj hr hk.2 hds hs hsk h h'
-  | .Param _ _ :: _, [], _, _, _, hf, _, _, _, _, _, _, _, _, _, _, _ => by
-    simp [fieldNames, FieldsOk] at hf
-  | .Param _ _ :: _, .Param _ _ :: _, [], _, _, _, hk, _, _, _, _, _, _, _, _, _, _ => by
-    simp [FieldKinds] at hk
-  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, [], _, _, _, hd, _, _, _, _, _, _, _, _, _ => by
-    cases hd
-  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _ :: _, [], _, _, hd, _, _, _, _, _, _, _, _, _ => by
-    cases hd
+      obtain ⟨n, h1, h2, h3⟩ := select_pos hinj hr hs h
+      refine ⟨n + 1, h1, fun s ks k hk h => ?_, fun vs' v' h => ?_⟩
+      · cases ks with
+        | nil => cases h
+        | cons k0 ks => exact h2 s ks k hk.2 h
+      · cases vs' with
+        | nil => cases h
+        | cons v0 vs' => simp only [select_field, hne, dite_false]; exact h3 vs' v' h
+  | .Param _ _ :: _, .Param _ _ :: _, [], _, _, _, _, _, h => by simp [select_field] at h
+  | .Param _ _ :: _, [], _, hf, _, _, _, _, _ => by simp [fieldNames, FieldsOk] at hf
+
+theorem anyRs_pos {K : CMap} {R : LK → Value → Value → Prop} : ∀ {vs vs' : List Value} {n : Nat}
+    {v : Value}, AnyRs K C R vs vs' → vs[n]? = some v → ∃ v', vs'[n]? = some v' ∧ AnyR K C R v v'
+  | _, _, 0, _, .cons h _, hn => by cases hn; exact ⟨_, rfl, h⟩
+  | _, _, n + 1, _, .cons _ hs, hn => anyRs_pos (n := n) hs hn
+  | _, _, _, _, .nil, hn => by simp at hn
+
+theorem rels_pos {R : LK → Value → Value → Prop} : ∀ {ks : List LK} {vs vs' : List Value} {n : Nat}
+    {v : Value}, Rels R ks vs vs' → vs[n]? = some v →
+      ∃ k v', ks[n]? = some k ∧ vs'[n]? = some v' ∧ R k v v'
+  | _ :: _, _ :: _, _ :: _, 0, _, h, hn => by cases hn; exact ⟨_, _, rfl, rfl, h.1⟩
+  | _ :: _, _ :: _, _ :: _, n + 1, _, h, hn => rels_pos (n := n) h.2 hn
+  | [], [], [], _, _, _, hn => by simp at hn
+  | [], [], _ :: _, _, _, h, _ | [], _ :: _, _, _, _, h, _ | _ :: _, [], _, _, _, h, _
+  | _ :: _, _ :: _, [], _, _, h, _ => h.elim
+
+/-- Selecting a field of a construction that is lowered as any value, whose kind is in that of any
+value, and the field of `S` of what it is lowered to. -/
+theorem select_any {S : LSig} {CT : DCodes} (hinj : ∀ f g f', S.fields f = some f' →
+    S.fields g = some f' → f = g) {fs fs' : List Param} {c c' : Id} {tps tps' : List Ty}
+    {vs vs' : List Value} (hf : FieldsOk S.fields (fieldNames fs) (fieldNames fs'))
+    (hk : ∀ s tps0 ks, S.kinds c = some (s, tps0, ks) → FieldKinds S.fieldKinds s fs ks)
+    (r : VK S.cmap C .any (.ADTV c tps vs) (.ADTV c' tps' vs') CT) {sel sel' : Id} {v : Value}
+    (hs : S.fields sel = some sel') (hsk : (S.fieldKinds sel).all (Sub ·.2 .any) = true)
+    (h : select_field fs vs sel = .Ok v) :
+    ∃ v', select_field fs' vs' sel' = .Ok v' ∧ VK S.cmap C .any v v' CT := by
+  obtain ⟨n, h1, h2, h3⟩ := select_pos hinj hf hs h
+  cases vk_any.mp r with
+  | prim h => simp [IsPrim] at h
+  | adt _ hs =>
+    obtain ⟨v', hn, r⟩ := anyRs_pos hs h1
+    exact ⟨v', h3 _ _ hn, vk_any.mpr r⟩
+  | @kind k _ _ hc r =>
+    cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
+    case data s =>
+      cases vk_data.mp r with
+      | mk _ hk' hs =>
+        obtain ⟨k, v', hk0, hn, r⟩ := rels_pos hs h1
+        have := h2 _ _ _ (hk _ _ _ hk') hk0
+        exact ⟨v', h3 _ _ hn, vk_sub (by simpa [this] using hsk) r⟩
+    all_goals exact r.elim
+
+/-- Selecting a field of a value of a datatype, and the field of `S` of what it is lowered to: of the
+kind of the field. -/
+theorem select_data {S : LSig} {CT : DCodes} (hinj : ∀ f g f', S.fields f = some f' →
+    S.fields g = some f' → f = g) {fs fs' : List Param} {s : Id} {ks : List LK}
+    {vs vs' : List Value} (hf : FieldsOk S.fields (fieldNames fs) (fieldNames fs'))
+    (hk : FieldKinds S.fieldKinds s fs ks) (r : VKs S.cmap C ks vs vs' CT) {sel sel' : Id}
+    {k : LK} {v : Value} (hs : S.fields sel = some sel') (hsk : S.fieldKinds sel = some (s, k))
+    (h : select_field fs vs sel = .Ok v) :
+    ∃ v', select_field fs' vs' sel' = .Ok v' ∧ VK S.cmap C k v v' CT := by
+  obtain ⟨n, h1, h2, h3⟩ := select_pos hinj hf hs h
+  obtain ⟨k0, v', hk0, hn, r⟩ := rels_pos (vks_rels.mp r) h1
+  have := h2 _ _ _ hk hk0
+  rw [hsk] at this
+  cases this
+  exact ⟨v', h3 _ _ hn, r⟩
 
 /-- A field of values without closures has none. -/
 theorem select_no_closure : ∀ {fs : List Param} {vs : List Value} {sel : Id} {v : Value},
@@ -265,7 +291,7 @@ theorem select_has {T : Id → Option (Id × List Ty × List LK)} {F : Id → Op
 
 /-- Binding the arguments of a call to the parameters of a function and the lowered arguments
 to those of the function that it is lowered to gives the variables of its body their values. -/
-theorem bind_lowered {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} :
+theorem bind_lowered {K : CMap} {T : Id → Option (Id × List Ty × List LK)} :
     ∀ {params params' : List Id} {ks : List LK} {vs vs' : List Value},
     params'.Nodup → params.length = ks.length → params'.length = ks.length →
     Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT → ∀ {bs : List Binding},
@@ -312,13 +338,21 @@ theorem bind_lowered {K : Id → Option Id} {T : Id → Option (Id × List Ty ×
   | _ :: _, _ :: _, _ :: _, [], _, _, _, _, h, _, _, _ => by cases h
   | _ :: _, _ :: _, _ :: _, _ :: _, [], _, _, _, _, hvr, _, _ => by simp [VKs] at hvr
   | [], [], [], [], _ :: _, _, _, _, _, hvr, _, _ => by simp [VKs] at hvr
-theorem vr_tuple_inv {K : Id → Option Id} {vs : List Value} {t : Value}
-    (h : VR K C (.TupleV vs) t) : ∃ vs', t = .TupleV vs' ∧ VRs K C vs vs' := by
-  cases h with
+theorem any_tuple_inv {K : CMap} {CT : DCodes} {vs : List Value} {t : Value}
+    (h : VK K C .any (.TupleV vs) t CT) :
+    ∃ vs', t = .TupleV vs' ∧ AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' := by
+  cases vk_any.mp h with
   | prim hp => simp [IsPrim] at hp
   | tuple hs => exact ⟨_, rfl, hs⟩
+  | @kind k _ _ hc r =>
+    cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
+    case data => cases vk_data.mp r
+    all_goals exact r.elim
 
-theorem vr_bool {K : Id → Option Id} {b : Bool} {t : Value} (h : VR K C (.BoolV b) t) :
+theorem any_bool {K : CMap} {CT : DCodes} {b : Bool} {t : Value}
+    (h : VK K C .any (.BoolV b) t CT) : t = .BoolV b := any_prim h rfl
+
+theorem vr_bool {K : CMap} {b : Bool} {t : Value} (h : VR K C (.BoolV b) t) :
     t = .BoolV b :=
   vr_prim h rfl
 

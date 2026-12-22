@@ -842,7 +842,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         ((match S.fieldKinds f with
           | some (s, kf) => Sub kf k && lowersCheck S n Γ a a' (.data s)
           | none => false) ||
-          (Sub .any k && lowersCheck S n Γ a a' .any))
+          (Sub .any k && (S.fieldKinds f).all (Sub ·.2 .any) && lowersCheck S n Γ a a' .any))
       | none => false
     | .Forall ps b, .Forall ps' b' =>
       Sub .any k && S.urefs.isEmpty &&
@@ -1121,11 +1121,6 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- The value of the unit type, as the constructor of `Unit`, which the script reads as the
   empty tuple. -/
   | unitLit {Γ : Id → Option (Expr × LK)} : Lowers S Γ .UnitLiteral (.Tuple []) .unit
-  /-- The equality of characters, or of values of the unit type, is that of what they are
-  lowered to. -/
-  | eqConv {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {k : LK} (hk : k = .char ∨ k = .unit)
-      (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :
-      Lowers S Γ (.Equals a b) (.Equals a' b') .prim
   /-- An unsigned bit-vector of the width `w`. -/
   | bvLitW {Γ : Id → Option (Expr × LK)} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
       Lowers S Γ (.BVLiteral false w x) (.BVLiteral false w x) (.bv false w)
@@ -1561,8 +1556,10 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.ADT c tps es) (.ADT c' tps' es') .any
   | isCtor {Γ : Id → Option (Expr × LK)} {e e' : Expr} {c c' : Id} (hc : S.ctors c = some c')
       (he : Lowers S Γ e e' .any) : Lowers S Γ (.IsConstructor e c) (.IsConstructor e' c') .prim
+  /-- A selection of a field, whose kind, where the datatypes of `S` have one for it, is in that of
+  any value. -/
   | sel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' : Id} (hf : S.fields f = some f')
-      (he : Lowers S Γ e e' .any) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') .any
+      (hs : (S.fieldKinds f).all (Sub ·.2 .any) = true) (he : Lowers S Γ e e' .any) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') .any
   /-- A construction of a value of a datatype, from fields of their kinds. -/
   | adtData {Γ : Id → Option (Expr × LK)} {c c' s : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} {tps0 : List Ty} (hc : S.ctors c = some c')
