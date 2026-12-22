@@ -1268,14 +1268,6 @@ def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
     else none
   | _ => none
 
-/-- The kind of the values of a type of `keptTy`. -/
-def primK : Ty → LK
-  | .BooleanType => .bool
-  | .RealType => .real
-  | .StringType => .str
-  | .BVType s w => .bv s w
-  | _ => .int
-
 theorem primK_eq {τ : List (Id × Id)} {ds : Id → Bool} {fg cg : List (Ty × Id)} {T : Ty}
     (h : keptTy T = true) : primK T = paramKind τ ds fg cg T := by
   cases T <;> simp_all [keptTy, primK, paramKind, valK]
@@ -1511,6 +1503,49 @@ def gfInfo (R : InputRead) (f : Id) : Option (Id × List Ty × Ty) :=
     else none
   | _ => none
 
+/-- A chain of refinements of a type of `keptTy`: its base and its refinements, innermost
+first. -/
+def refChainB : Ty → Option (Ty × List (Id × Expr))
+  | .RefinementType y t p => (refChainB t).map fun r => (r.1, r.2 ++ [(y, p)])
+  | T => if keptTy T then some (T, []) else none
+
+/-- The base of a chain of refinements is of `keptTy`. -/
+theorem refChainB_kept : ∀ {T b : Ty} {rs : List (Id × Expr)}, refChainB T = some (b, rs) →
+    keptTy b = true
+  | T, b, rs, h => by
+    cases T with
+    | RefinementType y t p =>
+      simp only [refChainB, Option.map_eq_some_iff] at h
+      obtain ⟨⟨b', rs'⟩, h', he⟩ := h
+      cases he
+      exact refChainB_kept h'
+    | _ =>
+      simp only [refChainB] at h
+      split at h
+      · next hk => cases h; exact hk
+      · cases h
+
+/-- The type of a typing symbol of `L.tys` for a chain of refinements of a type of `keptTy`, at the
+kind of that type. -/
+def tysKept : Option (Id × LK × Ty) → Option Ty
+  | some (_, k, T) => (refChainB T).bind fun r => if lkEqB k (primK r.1) then some T else none
+  | none => none
+
+theorem tysKept_spec {q : Option (Id × LK × Ty)} {T b : Ty} {rs : List (Id × Expr)}
+    (h : tysKept q = some T) (hb : refChainB T = some (b, rs)) :
+    ∃ g, q = some (g, primK b, T) := by
+  match q, h with
+  | some (g, k, T'), h =>
+    simp only [tysKept, Option.bind_eq_some_iff] at h
+    obtain ⟨r, hr, h⟩ := h
+    split at h
+    · next hk =>
+      cases h
+      rw [hb] at hr
+      cases hr
+      exact ⟨g, by rw [lkEqB_eq _ _ hk]⟩
+    · cases h
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   eqSorts s := (L.eqList R).contains s
@@ -1568,9 +1603,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   gfuns f := match L.gf.lookup f, gfInfo R f with
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
     | _, _ => none
-  tysI t := match L.tys.find? (·.1 == t) with
-    | some (_, .int, T) => some T
-    | _ => none
+  tysI t := tysKept (L.tys.find? (·.1 == t))
   inl f := match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none

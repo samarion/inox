@@ -3,6 +3,7 @@ import Inox.Typing
 import Inox.Input
 import Inox.Data
 import Inox.Founded
+import Inox.Joined.TotalOps
 
 /-!
 # Predicates on a value, whatever its type
@@ -14,8 +15,8 @@ value, it has the same one on any two values that are the same or both of these 
 as a value of the query and that of the input it is lowered from are, in any two programs
 (`eval_pure_alike`).
 
-Where the operations of a predicate are of operands of their kinds (`pkind`), given the type of
-its variable (`valKOf`), it has a value on each value of that type (`pkind_eval`).
+The values of a type are of its kind (`valKOf_has`), for the predicates that have a value on each
+value of it (`Inox.Joined.pkind`).
 -/
 
 namespace Inox.Joined
@@ -220,201 +221,7 @@ theorem eval_pure_alike_true (hO : O.Sound) {Q Q' : Program} {x : Id} {v v' : Va
   obtain ⟨w', h', s⟩ := eval_pure_alike hO (Q' := Q') (t' := t') (vs' := vs') h hv hw
   rwa [s.bool] at h'
 
-/-! ## Predicates that have a value on each value of a type -/
-
-/-- The kinds of the values that a predicate computes with, and that of the values of the other
-types. -/
-inductive ValK where
-  | int
-  | bool
-  | real
-  | char
-  | bv (s : Bool) (w : Int)
-  | other
-  deriving DecidableEq
-
-/-- The values of a kind. -/
-def ValK.has : ValK → Value → Prop
-  | .int, v => ∃ i, v = .IntV i
-  | .bool, v => ∃ b, v = .BoolV b
-  | .real, v => ∃ n d, v = .RealV n d ∧ d ≠ 0
-  | .char, v => ∃ c, v = .CharV c
-  | .bv s w, v => ∃ x, v = .BVV s w x
-  | .other, _ => True
-
-/-- The kinds of numbers, which predicates add, subtract and multiply. -/
-def ValK.num : ValK → Bool
-  | .int | .real | .bv _ _ => true
-  | _ => false
-
-/-- The kinds that predicates compare. -/
-def ValK.ord : ValK → Bool
-  | .int | .real | .bv _ _ | .char => true
-  | _ => false
-
-/-- The kind of the values of a type. -/
-def valKOf : Ty → ValK
-  | .IntegerType => .int
-  | .BooleanType => .bool
-  | .RealType => .real
-  | .CharType => .char
-  | .BVType s w => .bv s w
-  | .RefinementType _ T _ => valKOf T
-  | _ => .other
-
-/-- The kind of a predicate on `y`, whose value is of the kind `k`, where each of its operations
-has operands of its kinds. -/
-def pkind (k : ValK) (y : Id) : Expr → Option ValK
-  | .Variable z => if z = y then some k else none
-  | .IntegerLiteral _ => some .int
-  | .BooleanLiteral _ => some .bool
-  | .Plus a b | .Minus a b | .Times a b => match pkind k y a, pkind k y b with
-    | some ka, some kb => if ka = kb ∧ ka.num = true then some ka else none
-    | _, _ => none
-  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
-    match pkind k y a, pkind k y b with
-    | some ka, some kb => if ka = kb ∧ ka.ord = true then some .bool else none
-    | _, _ => none
-  | .Not a => if pkind k y a = some .bool then some .bool else none
-  | .Implies a b =>
-    if pkind k y a = some .bool ∧ pkind k y b = some .bool then some .bool else none
-  | .Equals a b => match pkind k y a, pkind k y b with
-    | some ka, some kb => if ka = kb ∧ ka ≠ .other then some .bool else none
-    | _, _ => none
-  | _ => none
-
-theorem real_total (n : Int) {d : Int} (hd : d ≠ 0) :
-    ∃ n' d', real n d = .Ok (.RealV n' d') ∧ d' ≠ 0 :=
-  letI : Inox.Bridge.FunCodes := ⟨fun _ => 0, fun _ => rfl⟩
-  ⟨_, _, Inox.Bridge.real_eq hd, by simp⟩
-
-theorem pk_num {k : ValK} (hk : k.num = true) {a b : Value} (ha : k.has a) (hb : k.has b) :
-    (∃ w, arith_plus a b = .Ok w ∧ k.has w) ∧ (∃ w, arith_minus a b = .Ok w ∧ k.has w) ∧
-      ∃ w, arith_times a b = .Ok w ∧ k.has w := by
-  cases k <;> simp only [ValK.num, Bool.false_eq_true] at hk
-  · obtain ⟨i, rfl⟩ := ha
-    obtain ⟨j, rfl⟩ := hb
-    exact ⟨⟨_, rfl, _, rfl⟩, ⟨_, rfl, _, rfl⟩, ⟨_, rfl, _, rfl⟩⟩
-  · obtain ⟨n, d, rfl, hd⟩ := ha
-    obtain ⟨m, e, rfl, he⟩ := hb
-    have key : ∀ x : Int, ∃ w, real x (d * e) = .Ok w ∧ ValK.real.has w := fun x => by
-      obtain ⟨n', d', h, h0⟩ := real_total x (Int.mul_ne_zero hd he)
-      exact ⟨_, h, n', d', rfl, h0⟩
-    exact ⟨key _, key _, key _⟩
-  · obtain ⟨x, rfl⟩ := ha
-    obtain ⟨y, rfl⟩ := hb
-    simp [arith_plus, arith_minus, arith_times, same_bv, bv, ValK.has]
-
-theorem pk_ord {k : ValK} (hk : k.ord = true) {a b : Value} (ha : k.has a) (hb : k.has b) :
-    ∃ r, arith_lt a b = .Ok r := by
-  cases k <;> simp only [ValK.ord, Bool.false_eq_true] at hk
-  · obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb; exact ⟨_, rfl⟩
-  · obtain ⟨n, d, rfl, -⟩ := ha; obtain ⟨m, e, rfl, -⟩ := hb; exact ⟨_, rfl⟩
-  · obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb; exact ⟨_, rfl⟩
-  · obtain ⟨x, rfl⟩ := ha; obtain ⟨y, rfl⟩ := hb; exact ⟨_, by simp [arith_lt, same_bv]; rfl⟩
-
-theorem pk_eq (hO : O.Sound) {P : Program} {fuel : Int} {k : ValK} (hk : k ≠ .other) {a b : Value}
-    (ha : k.has a) (hb : k.has b) : ∃ r, O.value_eq P fuel a b = .Ok r := by
-  rw [hO.value_eq]
-  cases k
-  · obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb; exact ⟨_, rfl⟩
-  · obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb; exact ⟨_, rfl⟩
-  · obtain ⟨n, d, rfl, -⟩ := ha; obtain ⟨m, e, rfl, -⟩ := hb; exact ⟨_, rfl⟩
-  · obtain ⟨i, rfl⟩ := ha; obtain ⟨j, rfl⟩ := hb; exact ⟨_, rfl⟩
-  · obtain ⟨x, rfl⟩ := ha; obtain ⟨y, rfl⟩ := hb; exact ⟨_, rfl⟩
-  · exact absurd rfl hk
-
-/-- A predicate of a kind (`pkind`) has a value of its kind where its variable has one of the kind
-of the variable. -/
-theorem pkind_eval (hO : O.Sound) {Q : Program} {fuel : Int} {t : List TypeBinding}
-    {vs : List Binding} {w : Value} {k : ValK} (hw : k.has w) {y : Id} :
-    ∀ (p : Expr) (κ : ValK), pkind k y p = some κ →
-      ∃ w', eval O Q true fuel (.Env t (.Binding y w :: vs)) p = .Ok w' ∧ κ.has w'
-  | p, κ, h => by
-    cases p
-    case Variable z =>
-      simp only [pkind] at h
-      split at h
-      · next hz =>
-        cases h; subst hz
-        exact ⟨w, by simp [eval, env_vars, lookup_var], hw⟩
-      · cases h
-    case IntegerLiteral i =>
-      simp only [pkind, Option.some.injEq] at h; subst h
-      exact ⟨_, by rw [eval], i, rfl⟩
-    case BooleanLiteral b =>
-      simp only [pkind, Option.some.injEq] at h; subst h
-      exact ⟨_, by rw [eval], b, rfl⟩
-    case Plus a b | Minus a b | Times a b =>
-      simp only [pkind] at h
-      split at h
-      · next ka kb ha hb =>
-        split at h
-        · next hk =>
-          obtain ⟨rfl, hn⟩ := hk
-          cases h
-          obtain ⟨wa, ea, sa⟩ := pkind_eval (Q := Q) (fuel := fuel) (t := t) (vs := vs) hO hw a _ ha
-          obtain ⟨wb, eb, sb⟩ := pkind_eval (Q := Q) (fuel := fuel) (t := t) (vs := vs) hO hw b _ hb
-          rw [eval, ea, eb]
-          first
-          | exact (pk_num hn sa sb).1
-          | exact (pk_num hn sa sb).2.1
-          | exact (pk_num hn sa sb).2.2
-        · cases h
-      · cases h
-    case LessThan a b | GreaterThan a b | LessEquals a b | GreaterEquals a b =>
-      simp only [pkind] at h
-      split at h
-      · next ka kb ha hb =>
-        split at h
-        · next hk =>
-          obtain ⟨rfl, hn⟩ := hk
-          cases h
-          obtain ⟨wa, ea, sa⟩ := pkind_eval (Q := Q) (fuel := fuel) (t := t) (vs := vs) hO hw a _ ha
-          obtain ⟨wb, eb, sb⟩ := pkind_eval (Q := Q) (fuel := fuel) (t := t) (vs := vs) hO hw b _ hb
-          obtain ⟨r1, h1⟩ := pk_ord hn sa sb
-          obtain ⟨r2, h2⟩ := pk_ord hn sb sa
-          rw [eval, ea, eb]
-          simp only [arith_le, h1, h2]
-          exact ⟨_, rfl, _, rfl⟩
-        · cases h
-      · cases h
-    case Not a =>
-      simp only [pkind] at h
-      split at h
-      · next ha =>
-        cases h
-        obtain ⟨_, ea, b, rfl⟩ := pkind_eval (Q := Q) (fuel := fuel) (t := t) (vs := vs) hO hw a _ ha
-        simp only [eval, eval_bool_ok.mpr ea]
-        exact ⟨_, rfl, _, rfl⟩
-      · cases h
-    case Implies a b =>
-      simp only [pkind] at h
-      split at h
-      · next hab =>
-        cases h
-        obtain ⟨_, ea, ba, rfl⟩ := pkind_eval (Q := Q) (fuel := fuel) (t := t) (vs := vs) hO hw a _ hab.1
-        obtain ⟨_, eb, bb, rfl⟩ := pkind_eval (Q := Q) (fuel := fuel) (t := t) (vs := vs) hO hw b _ hab.2
-        simp only [eval, eval_bool_ok.mpr ea, eval_bool_ok.mpr eb]
-        cases ba <;> exact ⟨_, rfl, _, rfl⟩
-      · cases h
-    case Equals a b =>
-      simp only [pkind] at h
-      split at h
-      · next ka kb ha hb =>
-        split at h
-        · next hk =>
-          obtain ⟨rfl, hn⟩ := hk
-          cases h
-          obtain ⟨wa, ea, sa⟩ := pkind_eval (Q := Q) (fuel := fuel) (t := t) (vs := vs) hO hw a _ ha
-          obtain ⟨wb, eb, sb⟩ := pkind_eval (Q := Q) (fuel := fuel) (t := t) (vs := vs) hO hw b _ hb
-          obtain ⟨r, hr⟩ := pk_eq hO (P := Q) (fuel := fuel) hn sa sb
-          rw [eval, ea, eb]
-          simp only [hr]
-          exact ⟨_, rfl, _, rfl⟩
-        · cases h
-      · cases h
-    all_goals simp [pkind] at h
+/-! ## The kinds of the values of a type -/
 
 /-- The values of a type are of its kind. -/
 theorem valKOf_has (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {v : Value} :
@@ -423,7 +230,7 @@ theorem valKOf_has (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
     exact valKOf_has (E := E) (T := T) hO hTW h.1
-  | .IntegerType, h | .BooleanType, h | .CharType, h | .BVType _ _, h => by
+  | .IntegerType, h | .BooleanType, h | .CharType, h | .StringType, h | .BVType _ _, h => by
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v <;> simp at h
     simp_all [valKOf, ValK.has]
@@ -431,7 +238,7 @@ theorem valKOf_has (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v <;> simp at h
     exact ⟨_, _, rfl, by omega⟩
-  | .UnitType, _ | .StringType, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _
+  | .UnitType, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _
   | .TypeParameter _, _ | .ADTType _ _, _ | .TupleType _, _ | .SetType _, _ | .BagType _, _
   | .MapType _ _, _ | .FunctionType _ _, _ | .PiType _ _, _ | .SigmaType _ _, _ => trivial
 

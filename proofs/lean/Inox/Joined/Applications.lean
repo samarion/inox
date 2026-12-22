@@ -619,6 +619,19 @@ theorem trVs_inj_plain {D : List Data} (hD : DataOk D) {S : List Id}
   | _ :: _, _ :: _, [], _, h1, _, _ => by simp [HasVs] at h1
 end
 
+theorem kept_plainQ {S : List Id} {T : Ty} (h : keptTy T = true) : plainQField S T = true := by
+  cases T <;> simp [keptTy] at h <;> first | rfl | (subst_vars; simp_all [plainQField]) |
+    (obtain ⟨rfl, h⟩ := h; simpa [plainQField] using h)
+
+/-- Values of a type of `keptTy` that are the same SMT values are the same. -/
+theorem trV_inj_kept {D : List Data} {v v' : Value} {T : Ty} (h : WitV.WitV0 v T)
+    (h' : WitV.WitV0 v' T) (he : trV D v = trV D v') : v = v' := by
+  have hn : ∀ {w : Value}, WitV.WitV0 w T → trV [] w = trV D w := fun {w} hw => by
+    have := witV0_prim hw
+    cases w <;> simp_all [IsPrim, trV]
+  exact trV_inj_plain (D := []) ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp⟩ (S := []) rfl v v' T
+    (kept_plainQ h.1) (kept_hasV h) (kept_hasV h') (by rw [hn h, hn h', he])
+
 /-- The value `w` is a function value of the type of those whose applications call `g`: a closure
 whose body type checks (`FunPlain`), of the erasure of the type as Inox types it where `g` is of
 `Link.clTyped`. -/
@@ -8103,7 +8116,7 @@ theorem awit_has {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) 
 theorem awit_clo {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {v : Value} {T : Ty}
     (hs : FnShape T) (h : AWitV O Q v T) : ∃ ps b e, v = .ClosureV ps b e := by
   rcases h with h | ⟨s, tps, E, rfl, -, ht⟩ | ⟨-, vars, ht⟩
-  · rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> cases v <;> simp [WitV] at h
+  · rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> simp [WitV, WitV.WitV0, keptTy] at h
   · rcases hs with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> cases h
   · cases v with
     | ClosureV ps b e => exact ⟨ps, b, e, rfl⟩
@@ -8116,7 +8129,10 @@ theorem resolve_awit {O : Oracle} (hO : O.Sound) {Q : Program} {v : Value} {T : 
     O.resolve tys T = T := by
   rcases h with h | ⟨s, tps, E, rfl, hcl, -⟩ | ⟨hs, -⟩
   · unfold WitV at h
-    split at h <;> first | (cases h; done) | (exact absurd rfl (hn _)) | simp [hO.resolve]
+    split at h
+    · exact absurd rfl (hn _)
+    · have hk := h.1
+      cases T <;> simp [keptTy] at hk <;> simp [hO.resolve]
   · exact resolve_closed hO tys (by simpa [closedTy] using hcl)
   · exact absurd hs hf
 
@@ -8125,7 +8141,9 @@ theorem witV0s_low {cd : Value → Int} {K : Id → Option Id} {vs : List Value}
   induction h with
   | nil => rfl
   | @cons v T _ _ hv _ ih =>
-    have : lowerV cd K v = v := by cases v <;> cases T <;> simp_all [WitV.WitV0, lowerV]
+    have : lowerV cd K v = v := by
+      have := witV0_prim hv
+      cases v <;> simp_all [IsPrim, lowerV]
     simp [lowerVs, this, ih]
 
 theorem witV0s_vrs {K : Id → Option Id} {C : Codes} {vs : List Value} {Ts : List Ty}
@@ -8139,12 +8157,14 @@ theorem witV0s_noClo {vs : List Value} {Ts : List Ty} (h : List.Forall₂ WitV.W
   induction h with
   | nil => rfl
   | @cons v T _ _ hv _ ih =>
-    have : has_closure v = false := by cases v <;> cases T <;> simp_all [WitV.WitV0, has_closure]
+    have : has_closure v = false := by
+      have := witV0_prim hv
+      cases v <;> simp_all [IsPrim, has_closure]
     simp [any_has_closure, this, ih]
 
 /-- A witness, where the variable of the query of its type `T'` is of the type `T` (`linkCheck`),
-is related to its lowering, which is of the type `T`: of a type of `fieldTyOk`, or a tuple of
-integers and Booleans that it lowers to itself. -/
+is related to its lowering, which is of the type `T`: of a type of `fieldTyOk`, or a value of
+`WitV` that it lowers to itself. -/
 theorem awit_vh {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {L : Link} {y : Id} {v : Value}
     {T' T : Ty} {K : Id → Option Id} {D : List Data} {Rf : List Refinement} {C : Codes}
     {I : Id → Option Id}
@@ -8168,12 +8188,20 @@ theorem awit_vh {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {R : Inp
       obtain ⟨B, hB, hb⟩ := hC U (.ClosureV ps b e)
       exact ⟨.code hB hb, by simp [HasV], .inr (.inr ⟨rfl, ps, b, e, rfl⟩)⟩
     | other h => exact absurd rfl (h ps b e)
-  rcases hc with hc | hc
-  · have hft : fieldTyOk L.μ T' T = true := by
-      rcases hc with hc | ⟨hc, -⟩
-      · obtain ⟨rfl, hT⟩ := witTyEq_eq hc; rcases hT with rfl | rfl <;> rfl
-      · exact hc
-    obtain ⟨E, ht⟩ := awit_has hO hTW hw
+  rcases hc with (hc | ⟨hft, -⟩) | hc
+  · obtain ⟨rfl, hT⟩ := witTyEq_eq hc
+    have hw' : WitV v T' := by
+      rcases hw with hw | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩
+      · exact hw
+      all_goals subst h; simp [keptTy] at hT
+    have hw0 := (witV_kept hT).mp hw'
+    have hp := witV0_prim hw0
+    have hl : w = v := by
+      rw [lowOf_noClo (fun _ => 0) hvw (by cases v <;> simp_all [IsPrim, has_closure])]
+      cases v <;> simp_all [IsPrim, lowerV]
+    subst hl
+    exact ⟨.prim hp, kept_hasV hw0, .inr (.inl ⟨rfl, hw', rfl⟩)⟩
+  · obtain ⟨E, ht⟩ := awit_has hO hTW hw
     obtain ⟨h1, h2⟩ := lower_vhL (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hM hRC hC
       (sizeOf v + 1) v (by omega) (sizeOf (env_types E) + sizeOf T' + 1) T' T E (by omega) ht
       (by rw [resolve_awit hO _ hw (fun Ts h => by subst h; simp [fieldTyOk] at hft)
@@ -10308,7 +10336,9 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
           have hT : T = .IntegerType := by revert hT; cases T <;> simp
           subst hT
           obtain ⟨⟨_, _, rfl⟩ | ⟨_, _, rfl⟩, -⟩ := witFnKind_shape hk <;> simp [hk, HasV]
-        · obtain ⟨rfl, hT | hT⟩ := witTyEq_eq hc <;> subst hT <;> simp [HasV, witFnKind]
+        · obtain ⟨rfl, hT⟩ := witTyEq_eq hc
+          have h := kept_hasV (D := dataOf r) (dflt_witV0 hT)
+          cases T' <;> simp [keptTy] at hT <;> exact h
         · obtain ⟨v, hv⟩ := hAWadt y hok
           obtain ⟨b, hb, -⟩ := lookup_of_mem hv
           simp only [hA] at hb
@@ -10582,7 +10612,9 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
           subst hT
           obtain ⟨⟨_, _, rfl⟩ | ⟨_, _, rfl⟩, -⟩ := witFnKind_shape hk <;> simp only [hk,
             Option.isSome_some, ite_true] <;> (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
-        · obtain ⟨rfl, hT | hT⟩ := witTyEq_eq hc <;> subst hT <;> (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
+        · obtain ⟨rfl, hT⟩ := witTyEq_eq hc
+          have h := witV_has hO hTQ (E := .Env [] []) ((witV_kept hT).mpr (dflt_witV0 hT))
+          cases T' <;> simp [keptTy] at hT <;> exact h
         · obtain ⟨v, hv⟩ := hAWadt y hok
           obtain ⟨b, hb, -⟩ := lookup_of_mem hv
           simp only [hA] at hb
@@ -11303,29 +11335,20 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     rw [hO.has_type _ _ _ _ (by wf_leaf)]
     rfl
 
+theorem fieldTyOk_kept {M : List (Ty × Id)} {T : Ty} (h : keptTy T = true) :
+    fieldTyOk M T T = true := by
+  cases T <;> simp [keptTy] at h <;> try rfl
+  case BVType s w => cases s <;> simp_all [fieldTyOk, keptTy]
+
 /-- What `guardedSort` gives of a type: the sort is what the type is lowered to (`fieldTyOk`), and
-the values of the type are integers, Booleans, reals, or of a datatype without function values. -/
+the values of the type are of a type of `keptTy` or of a datatype without function values. -/
 theorem guardedSort_spec {S : LSig} {μ : List (Ty × Id)} {qd : Id → Bool} {O : Oracle}
     {Ps : Program} (hO : O.Sound) (hTW : O.TypingWF Ps) :
     ∀ {T T' : Ty} {k : LK}, guardedSort S μ qd T = some (T', k) → fieldTyOk μ T T' = true ∧
       ∀ {E : Env} {v : Value}, O.has_type Ps E v T = true → ∃ U, O.has_type Ps E v U = true ∧
-        ((U = .IntegerType ∧ T' = .IntegerType ∧ k = .int) ∨
-          (U = .BooleanType ∧ T' = .BooleanType ∧ k = .prim) ∨
-          (U = .RealType ∧ T' = .RealType ∧ k = .real) ∨
+        ((keptTy U = true ∧ T' = U ∧ k = primK U) ∨
           ∃ s Ts s', U = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧
             S.dsorts s = true ∧ erase_all Ts = S.dtargs s ∧ closedTys Ts = true ∧ qd s' = true)
-  | .IntegerType, _, _, h => by
-    simp only [guardedSort, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact ⟨by simp [fieldTyOk], fun hv => ⟨_, hv, .inl ⟨rfl, rfl, rfl⟩⟩⟩
-  | .BooleanType, _, _, h => by
-    simp only [guardedSort, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact ⟨by simp [fieldTyOk], fun hv => ⟨_, hv, .inr (.inl ⟨rfl, rfl, rfl⟩)⟩⟩
-  | .RealType, _, _, h => by
-    simp only [guardedSort, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact ⟨by simp [fieldTyOk], fun hv => ⟨_, hv, .inr (.inr (.inl ⟨rfl, rfl, rfl⟩))⟩⟩
   | .ADTType s Ts, _, _, h => by
     simp only [guardedSort] at h
     split at h
@@ -11336,8 +11359,8 @@ theorem guardedSort_spec {S : LSig} {μ : List (Ty × Id)} {qd : Id → Bool} {O
       obtain ⟨rfl, rfl⟩ := he
       have hq := List.find?_some hf
       simp only [Bool.and_eq_true] at hq
-      refine ⟨?_, fun hv => ⟨_, hv, .inr (.inr (.inr ⟨s, Ts, s', rfl, rfl, rfl, hc.1.1,
-        Inox.Lowered.tysEqB_eq hc.1.2, hc.2, hq.2⟩))⟩⟩
+      refine ⟨?_, fun hv => ⟨_, hv, .inr ⟨s, Ts, s', rfl, rfl, rfl, hc.1.1,
+        Inox.Lowered.tysEqB_eq hc.1.2, hc.2, hq.2⟩⟩⟩
       simp only [fieldTyOk, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
       exact ⟨_, List.mem_of_find?_eq_some hf, hq.1, rfl⟩
     · cases h
@@ -11349,12 +11372,19 @@ theorem guardedSort_spec {S : LSig} {μ : List (Ty × Id)} {qd : Id → Bool} {O
     rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) hv)] at hv'
     simp only [Bool.and_eq_true] at hv'
     exact hv'.1
+  | .IntegerType, _, _, h | .BooleanType, _, _, h | .RealType, _, _, h
   | .StringType, _, _, h | .CharType, _, _, h | .UnitType, _, _, h | .BVType _ _, _, _, h
   | .TupleType _, _, _, h | .SetType _, _, _, h | .BagType _, _, _, h | .MapType _ _, _, _, h
   | .FunctionType _ _, _, _, h | .PropType, _, _, h | .PiType _ _, _, _, h
   | .SigmaType _ _, _, _, h | .TypeParameter _, _, _, h | .FPType _ _, _, _, h
   | .RoundingModeType, _, _, h => by
-    simp [guardedSort] at h
+    simp only [guardedSort] at h
+    split at h
+    · next hk =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨fieldTyOk_kept hk, fun hv => ⟨_, hv, .inl ⟨hk, rfl, rfl⟩⟩⟩
+    · cases h
 
 theorem fieldDataN_of_simple {ns : List Id} {D : List Data} (h : simpleDataN ns D = true) :
     fieldDataN ns D = true := by
@@ -11364,22 +11394,21 @@ theorem fieldDataN_of_simple {ns : List Id} {D : List Data} (h : simpleDataN ns 
 /-- The sorts that `guardedSort` gives. -/
 theorem guardedSort_cases {S : LSig} {μ : List (Ty × Id)} {qd : Id → Bool} :
     ∀ {T T' : Ty} {k : LK}, guardedSort S μ qd T = some (T', k) →
-      T' = .IntegerType ∨ T' = .BooleanType ∨ T' = .RealType ∨ ∃ s', T' = .ADTType s' [] ∧ qd s' = true
+      keptTy T' = true ∨ ∃ s', T' = .ADTType s' [] ∧ qd s' = true
   | T, T', k, h => by
     unfold guardedSort at h
     split at h
-    · cases h; exact .inl rfl
-    · cases h; exact .inr (.inl rfl)
-    · cases h; exact .inr (.inr (.inl rfl))
     · split at h
       · obtain ⟨⟨U, s'⟩, hf, he⟩ := Option.map_eq_some_iff.mp h
         cases he
         have hq := List.find?_some hf
         simp only [Bool.and_eq_true] at hq
-        exact .inr (.inr (.inr ⟨s', rfl, hq.2⟩))
+        exact .inr ⟨s', rfl, hq.2⟩
       · cases h
     · exact guardedSort_cases h
-    · cases h
+    · split at h
+      · next hk => cases h; exact .inl hk
+      · cases h
 
 /-- The parameters of the quantifiers that `lowerForallG` lowers are of `GuardUp`: where the graph
 answers a typing symbol by `typingGS`, a value `w` of the sort of the parameter at which it is
@@ -11412,17 +11441,15 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     simp only [Prod.mk.injEq] at he
     obtain ⟨rfl, rfl, rfl⟩ := he
     obtain ⟨T', rfl, hk⟩ : ∃ T', p0 = .Param x T' ∧
-        ((T = .IntegerType ∧ T' = .IntegerType ∧ k0 = .int) ∨
-          (T = .BooleanType ∧ T' = .BooleanType ∧ k0 = .prim) ∨
+        (leafTy T = some (T', k0) ∨
           (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k0 = .data s ∧ (s, Ts, s') ∈ M) ∨
           ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k0 = .wrap (a, c) ∧
             (L.sig R).wraps a = some (c, s')) := by
-      rcases dataParam_spec hd with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩ | ⟨s, Ts, s', h1, h2, h3, h4⟩ |
+      rcases dataParam_spec hd with ⟨T', h1, h2⟩ | ⟨s, Ts, s', h1, h2, h3, h4⟩ |
         ⟨a, c, s', h1, h2, h3, h4⟩
-      · exact ⟨_, h2, .inl ⟨h1, rfl, h3⟩⟩
-      · exact ⟨_, h2, .inr (.inl ⟨h1, rfl, h3⟩)⟩
-      · exact ⟨_, h2, .inr (.inr (.inl ⟨s, Ts, s', h1, rfl, h3, h4⟩))⟩
-      · exact ⟨_, h2, .inr (.inr (.inr ⟨a, c, s', h1, rfl, h3, h4⟩))⟩
+      · exact ⟨_, h2, .inl h1⟩
+      · exact ⟨_, h2, .inr (.inl ⟨s, Ts, s', h1, rfl, h3, h4⟩)⟩
+      · exact ⟨_, h2, .inr (.inr ⟨a, c, s', h1, rfl, h3, h4⟩)⟩
     have hp := fun {E : Env} (E' : Env) (hE : env_types E = []) (w : Value) =>
       data_param_up hO hTW hU hWF hWW hk E' hE w
     refine ⟨T', rfl, fun E' w => ⟨(hp (E := .Env [] []) E' rfl w).1, fun hw => ?_⟩⟩
@@ -11495,18 +11522,10 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       Has (L.sig R).kinds Cd k0 v ∧ VK (L.sig R).ctors (codesT cd) k0 v w CT := by
     intro w v E hv hvr
     obtain ⟨U, hvU, h⟩ := hbase hv
-    rcases h with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ |
-      ⟨s, Ts, s', rfl, rfl, rfl, hds, hta, hct, -⟩
-    · have := (has_type_prim hO hTW (.inl rfl)).mp hvU
-      cases v <;> simp at this
-      exact ⟨.int _, by simpa only [VK] using hvr⟩
-    · have := (has_type_prim hO hTW (.inr (.inl rfl))).mp hvU
-      cases v <;> simp at this
-      exact ⟨.prim rfl, by simpa only [VK] using hvr⟩
-    · have := (real_has_type_iff (D := dataOf r) hO).mp hvU
-      cases v <;> simp only [HasV] at this
-      obtain ⟨q, rfl, rfl⟩ := this
-      exact ⟨.real (rat_canon q), by simpa only [VK] using hvr⟩
+    rcases h with ⟨hk, rfl, rfl⟩ | ⟨s, Ts, s', rfl, rfl, rfl, hds, hta, hct, -⟩
+    · have hv0 := witV0_of_has hO hk hvU
+      cases vr_prim hvr (witV0_prim hv0)
+      exact ⟨kept_has hv0, vk_prim (primK_plain _) (witV0_prim hv0)⟩
     · exact ⟨dsorts_has hO hTW hds hta hct hvU,
         vk_data.mpr ⟨hvr, .inr (.noClo (dsorts_noCloT hO hTW hds hta hct hvU))⟩⟩
   -- where a value of the sort is given by its SMT value
@@ -11525,21 +11544,11 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     exact ⟨v, hv, hkind w v E hv hvr⟩
   refine ⟨T', rfl, fun E' w => ?_⟩
   -- the sort, from the kind that `guardedSort` gives
-  rcases guardedSort_cases hs with rfl | rfl | rfl | ⟨s', rfl, hs'⟩
-  · refine hfin E' w (by wf_leaf) fun hw => ?_
-    rw [hO.has_type _ _ _ _ (by wf_leaf)] at hw
-    cases w <;> simp at hw
-    exact ⟨by simp [HasV], fun u hu he => trV_inj_plain hD (S := []) (by simp) _ _ _
-      (by simp [plainQField]) hu (by simp [HasV]) he⟩
-  · refine hfin E' w (by wf_leaf) fun hw => ?_
-    rw [hO.has_type _ _ _ _ (by wf_leaf)] at hw
-    cases w <;> simp at hw
-    exact ⟨by simp [HasV], fun u hu he => trV_inj_plain hD (S := []) (by simp) _ _ _
-      (by simp [plainQField]) hu (by simp [HasV]) he⟩
-  · refine hfin E' w (by wf_leaf) fun hw => ?_
-    have hwV : HasV (dataOf r) w .RealType := (real_has_type_iff hO).mp hw
-    exact ⟨hwV, fun u hu he => trV_inj_plain hD (S := []) (by simp) _ _ _
-      (by simp [plainQField]) hu hwV he⟩
+  rcases guardedSort_cases hs with hk | ⟨s', rfl, hs'⟩
+  · refine hfin E' w (kept_wf hk) fun hw => ?_
+    have hw0 := witV0_of_has hO hk hw
+    exact ⟨kept_hasV hw0, fun u hu he => trV_inj_plain hD (S := []) (by simp) _ _ _
+      (kept_plainQ hk) hu (kept_hasV hw0) he⟩
   · obtain ⟨h1, h2, h3, h4⟩ := hqs s' hs'
     exact hfin E' w (h3 E' w) fun hw => ⟨h4 E' w hw, fun u hu he =>
       trV_inj_plain hD h2 _ _ _ h1 hu (h4 E' w hw) he⟩
@@ -12766,34 +12775,22 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         exact ⟨has_primK hU hsv, _, gf_graph hgfnd.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0 hty0,
           gfFn_eq_sem hO hb hsv⟩
       · cases h
-    -- the typing symbols of integers are answered by the typing of their types
-    have hTI : ∀ t T, (L.sig R).tysI t = some T → (refChain T).isSome →
-        ∃ gt, appGraph cd O R L (codesT cd) (dataOf r) t = some gt ∧ ∀ i, ∃ b,
-          gt [.IntV i] = .Ok (.BoolV b) ∧
-            (b = true → O.has_type R.program (.Env [] []) (.IntV i) T = true) := by
-      intro t T h hch
-      simp only [Link.sig] at h
-      split at h
-      · next t0 T0 hf =>
-        have hT := Option.some.inj h
-        subst hT
-        refine ⟨_, tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT cd) htys
-          t t0 .int T0 hf, fun i => ⟨_, rfl, fun hb => ?_⟩⟩
-        have hb := @of_decide_eq_true _ (Classical.propDecidable _) hb
-        obtain ⟨v', htr, hat⟩ := hb
-        obtain ⟨v, hvt, hvk⟩ := (typingAt_iff rfl).mp hat
-        obtain ⟨rs, hrs⟩ := Option.isSome_iff_exists.mp hch
-        have hI := (refChain_types hO hTW T0 rs hrs hvt).1
-        obtain ⟨j, rfl⟩ : ∃ j, v = .IntV j := by
-          rw [(hTW.so hO).has_type _ _ _ _ (by wfc_leaf)] at hI
-          cases v <;> simp at hI ⊢
-        have hv' : v' = .IntV j := vk_primLike_eq (k := .int) rfl rfl hvk
-        subst hv'
-        simp only [trV] at htr
-        injection htr with htr
-        subst htr
-        exact hvt
-      · cases h
+    -- the typing symbols of refinements are answered by the typing of their types
+    have hTI : ∀ t T b0 rs, (L.sig R).tysI t = some T → refChainB T = some (b0, rs) →
+        ∃ gt, appGraph cd O R L (codesT cd) (dataOf r) t = some gt ∧
+          ∀ v, WitV.WitV0 v b0 → ∃ b, gt [v] = .Ok (.BoolV b) ∧
+            (b = true → O.has_type R.program (.Env [] []) v T = true) := by
+      intro t T b0 rs h hrs
+      obtain ⟨t0, hf⟩ := tysKept_spec h hrs
+      refine ⟨_, tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT cd) htys
+        t t0 (primK b0) T hf, fun v hv => ⟨_, rfl, fun hb => ?_⟩⟩
+      have hb := @of_decide_eq_true _ (Classical.propDecidable _) hb
+      obtain ⟨v', htr, hat⟩ := hb
+      obtain ⟨u, hut, huk⟩ := (typingAt_iff (show (primK b0).noFn = true by cases b0 <;> rfl)).mp hat
+      have hu := witV0_of_has hO (refChainB_kept hrs) (refChain_types hO hTW T b0 rs hrs hut).1
+      obtain rfl : v' = u := vk_primLike_eq (primK_primLike b0) (witV0_prim hu) huk
+      obtain rfl := trV_inj_kept hu hv htr
+      exact hut
     -- the closed lambdas that the link names by constants
     have hlc : ∀ p ∈ L.lm, lamCheck R L p = true := by
       intro p hp
@@ -13599,7 +13596,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       cases hTe
       rw [hwt]
       rcases hwv0 with hw | ⟨s0, tps0, E, hs0, -, ht, hE⟩ | ⟨hs, -⟩
-      · cases p.2 <;> simp [WitV] at hw
+      · simp [WitV, WitV.WitV0, keptTy] at hw
       · cases hs0
         cases e <;> simp only [forallDK, Bool.false_eq_true] at hd
         obtain ⟨tys, vars⟩ := E
@@ -14353,7 +14350,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             have hv : awVal cd R L (AW ++ AWg) p.1 = p.2 := by
               rcases hwv with hwv | ⟨s, tps, E, hs, -⟩ | hwv
               · obtain ⟨y, w⟩ := p
-                cases w <;> simp only [WitV] at hwv
+                cases w <;> simp [WitV, WitV.WitV0, keptTy, prim_has_type] at hwv
                 simp only [awVal, List.lookup_append, hAWnone _ hwn, Option.none_or,
                   lookup_nodup hAWgnd hpA, lowerT_int]
               · cases hs
@@ -14362,7 +14359,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             · simp only [env_vars]; rw [hlgo _ hk, hv]
             · rcases hwv with hwv | ⟨s, tps, E, hs, -⟩ | hwv
               · obtain ⟨y, w⟩ := p
-                cases w <;> simp only [WitV] at hwv
+                cases w <;> simp [WitV, WitV.WitV0, keptTy, prim_has_type] at hwv
                 rfl
               · cases hs
               · obtain ⟨⟨_, _, hfs⟩ | ⟨_, _, hfs⟩, -⟩ := hwv <;> cases hfs
@@ -14621,7 +14618,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         refine ⟨g y, by simpa only [env_vars] using hl' y (List.mem_map.mpr ⟨_, hm, rfl⟩), .inl ?_⟩
         (rw [(hTW.so hO).has_type] at ht <;> try twf)
         revert ht
-        cases g y <;> simp [WitV]
+        cases g y <;> simp [WitV, WitV.WitV0, keptTy, prim_has_type]
       obtain ⟨B', hB'⟩ := lets_sound hO hTW hF hC hGf hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (fun _ _ => rfl) rfl hNR hTI hUp
         hSk 1000 _ [] [] _ q (lamSub L q') (max n' 0) (le_max_right _ _) rfl hEnv (by simp)
         (by simp) hqq hqN

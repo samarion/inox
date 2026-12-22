@@ -263,13 +263,6 @@ def basicTy : Ty → Bool
   | .FPType e s => decide (1 ≤ e ∧ 2 ≤ s)
   | _ => false
 
-/-- The primitive types whose values are lowered to themselves: the integers, the Booleans, the
-reals, the strings and the unsigned bit-vectors of a positive width. -/
-def keptTy : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .StringType => true
-  | .BVType false w => decide (0 < w)
-  | _ => false
-
 theorem basicTy_of_keptTy {T : Ty} (h : keptTy T = true) : basicTy T = true := by
   cases T <;> simp_all [keptTy, basicTy]
   case BVType s w => cases s <;> simp_all
@@ -591,7 +584,9 @@ are the same type of integers, booleans or reals, or `M` matches the type of a d
 with the datatype `T'`, or `T` refines a type that is lowered to `T'`. -/
 def fieldTyOk (M : List (Ty × Id)) (T T' : Ty) : Bool :=
   match T, T' with
-  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType => true
+  | .IntegerType, .IntegerType | .BooleanType, .BooleanType | .RealType, .RealType
+  | .StringType, .StringType => true
+  | .BVType false w, .BVType false w' => decide (w = w') && decide (0 < w)
   | .ADTType _ _, .ADTType s' [] => M.any fun (U, t) => tyEq 100 U T && t == s'
   | .RefinementType _ U _, T' => fieldTyOk M U T'
   | _, _ => false

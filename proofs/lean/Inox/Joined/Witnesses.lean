@@ -20,14 +20,24 @@ variable {fe : FunctionEquality} {cd : Value → Int}
 /-! ## Witnesses of existentials -/
 
 /-- The kind of the values of a parameter of a quantifier that a variable of the query may
-witness: the integers or the Booleans. -/
-def witKind : Ty → Option LK
-  | .IntegerType => some .int
-  | .BooleanType => some .prim
-  | _ => none
+witness: the primitive types whose values are lowered to themselves (`keptTy`). -/
+def witKind (T : Ty) : Option LK := if keptTy T then some (primK T) else none
+
+theorem witKind_spec {T : Ty} {k : LK} (h : witKind T = some k) :
+    keptTy T = true ∧ k = primK T := by
+  unfold witKind at h
+  split at h
+  · next hk => cases h; exact ⟨hk, rfl⟩
+  · cases h
+
+theorem witKind_isSome {T : Ty} : (witKind T).isSome = keptTy T := by
+  cases h : keptTy T <;> simp [witKind, h]
+
+theorem witKind_kept {T : Ty} (h : keptTy T = true) : ∃ k, witKind T = some k :=
+  Option.isSome_iff_exists.mp (witKind_isSome.trans h)
 
 /-- The kind of the values of a parameter of a quantifier that a variable of the query may
-witness, which is of the value that the witness is lowered to: the integers, the Booleans, or any
+witness, which is of the value that the witness is lowered to: those of `witKind`, or any
 values, those of a sort of closed type arguments. -/
 def ewitKind : Ty → Option LK
   | .ADTType _ tps => if closedTys tps then some .any else none
@@ -36,7 +46,7 @@ def ewitKind : Ty → Option LK
 theorem ewitKind_of {T : Ty} {k : LK} (h : witKind T = some k) : ewitKind T = some k := by
   unfold ewitKind
   split
-  · simp [witKind] at h
+  · simp [witKind, keptTy] at h
   · exact h
 
 /-- The kinds of the components of a tuple that a variable of the query may witness. -/
@@ -62,7 +72,8 @@ def witTy : Ty → Ty
   | T => T
 
 theorem witKindT_of {U : Ty} {k : LK} (h : witKind U = some k) : witKindT U = some k := by
-  cases U <;> simp [witKind] at h <;> simp [witKindT, ewitKind, witKind, h]
+  have hk := (witKind_spec h).1
+  cases U <;> simp [keptTy] at hk <;> simpa [witKindT, ewitKind] using h
 
 /-- The kind of the values of a parameter of a quantifier of function values that a variable of
 the query may witness: the code of the closure, which the function of `cg` of its type applies. -/
@@ -430,12 +441,6 @@ def typedGuardsOk (τok : TypGuards) (Γ : Id → Option (Expr × LK)) (ps : Lis
   decide (param_ids ps).Nodup &&
     (guardConjs τ).all fun g => ps.any fun | .Param x T => τok Γ x T g
 
-/-- The refinements of a chain of refinements of the integers, innermost first. -/
-def refChain : Ty → Option (List (Id × Expr))
-  | .IntegerType => some []
-  | .RefinementType y t p => (refChain t).map (· ++ [(y, p)])
-  | _ => none
-
 /-- The conjuncts of a conjunction. -/
 def chainAnds : Expr → List Expr
   | .And gs => gs
@@ -526,17 +531,17 @@ def falseCheck (S : LSig) (Pi : Program) (τok : TypGuards) (cg : List (Ty × Id
       (falseCheck S Pi τok cg ω n (wctx Γ cg ω [.Param x (.ADTType s tps)]) body b'' ||
         dataWit S s tps && falseCheck S Pi τok cg ω n (dataCtx Γ ω x s) body b'')
     | _, _ => false) ||
-    -- a quantifier over a chain of refinements of the integers, whose guard is the conjunction
+    -- a quantifier over a chain of refinements of a type of `keptTy`, whose guard is the conjunction
     -- of what their predicates, without the assumptions at their top, are lowered to, each maybe
     -- checked only where those before it hold, as Inox encodes them
     (match e, b' with
     | .Forall [.Param x T] body, .Implies τ b'' =>
-      match witVar cg ω x T, refChain T with
-      | some (k, _), some rs => !rs.isEmpty && (chainGuards rs τ).length == rs.length &&
+      match witVar cg ω x T, refChainB T with
+      | some (k, _), some (b, rs) => !rs.isEmpty && (chainGuards rs τ).length == rs.length &&
           chainAll (fun a g' => heldE S.held a.2 &&
-            lowersCheck S 1000 (wctx Γ [] [(a.1, k)] [.Param a.1 .IntegerType]) (stripAssumes a.2) g'
+            lowersCheck S 1000 (wctx Γ [] [(a.1, k)] [.Param a.1 b]) (stripAssumes a.2) g'
               .prim ||
-            gfPredCheck S (wctx Γ [] [(a.1, k)] [.Param a.1 .IntegerType]) a.2 g')
+            gfPredCheck S (wctx Γ [] [(a.1, k)] [.Param a.1 b]) a.2 g')
             [] (rs.zip (chainGuards rs τ)) &&
           falseCheck S Pi τok cg ω n (wctx Γ cg ω [.Param x T]) body b''
       | _, _ => false
@@ -617,19 +622,47 @@ theorem named_sub (cg : List (Ty × Id)) (ω : List (Id × Id)) : ∀ (ps : List
     refine List.Sublist.append ?_ (named_sub cg ω ps vs)
     cases witVar cg ω x T <;> simp
 
-/-- The values of the witnesses of parameters of the integers or the Booleans, or of tuples of
-these. -/
+/-- The values of the witnesses of parameters of the types of `keptTy`, or of tuples of these. -/
 def WitV : Value → Ty → Prop
-  | .IntV _, .IntegerType => True
-  | .BoolV _, .BooleanType => True
   | .TupleV vs, .TupleType Ts => List.Forall₂ WitV0 vs Ts
-  | _, _ => False
+  | v, T => WitV0 v T
 where
   /-- `WitV` of a component. -/
-  WitV0 : Value → Ty → Prop
-  | .IntV _, .IntegerType => True
-  | .BoolV _, .BooleanType => True
-  | _, _ => False
+  WitV0 (v : Value) (T : Ty) : Prop := keptTy T = true ∧ prim_has_type v T = true
+
+/-- The values of the types of `keptTy` are those of `WitV0`. -/
+theorem witV_kept {v : Value} {T : Ty} (h : keptTy T = true) : WitV v T ↔ WitV.WitV0 v T := by
+  cases T <;> simp [keptTy] at h <;> cases v <;> rfl
+
+theorem witV0_prim {v : Value} {T : Ty} (h : WitV.WitV0 v T) : IsPrim v = true := by
+  obtain ⟨hk, h⟩ := h
+  cases T <;> simp [keptTy] at hk <;> cases v <;> simp_all [prim_has_type, IsPrim]
+
+theorem witV_tuple {v : Value} {Ts : List Ty} (h : WitV v (.TupleType Ts)) :
+    ∃ vs, v = .TupleV vs ∧ List.Forall₂ WitV.WitV0 vs Ts := by
+  cases v <;> first | exact ⟨_, rfl, h⟩ | exact absurd h (by simp [WitV, WitV.WitV0, keptTy])
+
+theorem witV0_det {O : Oracle} {Q : Program} {E : Env} {v : Value} {T : Ty}
+    (h : WitV.WitV0 v T) : O.Det (.has_type Q E v T) true :=
+  Oracle.Det.leaf fun qa _ => (rhs_kept qa h.1).trans h.2
+
+theorem witV0_of_has {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {v : Value} {T : Ty}
+    (hk : keptTy T = true) (h : O.has_type Q E v T = true) : WitV.WitV0 v T := by
+  refine ⟨hk, ?_⟩
+  cases hp : prim_has_type v T with
+  | true => rfl
+  | false =>
+    have := hO.det (Oracle.Det.leaf (O := O) (q := .has_type Q E v T) (β := false)
+      fun qa _ => (rhs_kept qa hk).trans hp)
+    exact this.symm.trans h
+
+/-- A value of a type of `witKind` is of its kind, and is lowered to itself. -/
+theorem witV0_kind {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → Option Id} {C : Codes} {U : Ty} {k : LK} (hk : witKind U = some k) {v : Value}
+    (h : WitV.WitV0 v U) : Has T Cd k v ∧ VK K C k v v CT ∧ k.plain = true := by
+  obtain rfl := (witKind_spec hk).2
+  exact ⟨(has_primOf ⟨h.1, rfl⟩ (primOf_iff.mpr h)).1, vk_prim (primK_plain _) (witV0_prim h),
+    primK_plain _⟩
 
 /-- The types of function values that `witFnKind` gives a kind. -/
 def FnShape (T : Ty) : Prop := (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W
@@ -667,8 +700,8 @@ theorem ewitKind_awit {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {T : T
   · split at hk
     · exact .inr (.inl ⟨_, _, E, rfl, ‹_›, ht, h0⟩)
     · cases hk
-  · left
-    cases T <;> simp [witKind] at hk <;> (rw [hO.has_type] at ht <;> try twf) <;> cases v <;> simp_all [WitV]
+  · have hk := (witKind_spec hk).1
+    exact .inl ((witV_kept hk).mpr (witV0_of_has hO hk ht))
 
 /-- The kinds of witnesses are of no dispatcher and no data. -/
 theorem ewitKind_nc {T : Ty} {k : LK} (hk : ewitKind T = some k) :
@@ -678,8 +711,8 @@ theorem ewitKind_nc {T : Ty} {k : LK} (hk : ewitKind T = some k) :
   · split at hk
     · cases hk; simp
     · cases hk
-  · unfold witKind at hk
-    split at hk <;> cases hk <;> simp
+  · obtain rfl := (witKind_spec hk).2
+    cases T <;> simp [primK]
 
 /-- The kind of a witness relates it as `VR` does to the value of the variable of the query. -/
 theorem ewitKind_has {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {T : Ty} {k : LK}
@@ -691,13 +724,9 @@ theorem ewitKind_has {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {T : Ty
   · split at hk
     · cases hk; exact ⟨.any v, rfl⟩
     · cases hk
-  · cases T <;> simp [witKind] at hk <;> subst hk <;> (rw [hO.has_type] at ht <;> try twf) <;> cases v <;>
-      simp at ht
-    · exact ⟨.int _, rfl⟩
-    · exact ⟨.prim rfl, rfl⟩
-
-theorem witV0_prim {v : Value} {T : Ty} (h : WitV.WitV0 v T) : IsPrim v = true := by
-  cases v <;> cases T <;> simp_all [WitV.WitV0, IsPrim]
+  · obtain ⟨h1, -, h2⟩ := witV0_kind (T := Kt) (Cd := Cd) (K := fun _ => none) (C := fun _ => none)
+      (CT := DCodes.all) hk (witV0_of_has hO (witKind_spec hk).1 ht)
+    exact ⟨h1, h2⟩
 
 theorem vrs_witV0 {K : Id → Option Id} {C : Codes} {vs vs' : List Value} {Ts : List Ty}
     (hw : List.Forall₂ WitV.WitV0 vs Ts) (hs : VRs K C vs vs') : vs' = vs := by
@@ -707,27 +736,25 @@ theorem vrs_witV0 {K : Id → Option Id} {C : Codes} {vs vs' : List Value} {Ts :
     cases hs with
     | cons h1 h2 => rw [vr_prim h1 (witV0_prim hv), ih h2]
 
-/-- A witness of the integers, the Booleans or tuples of these is lowered only to itself. -/
+/-- A witness of `WitV` is lowered only to itself. -/
 theorem vr_witV {K : Id → Option Id} {C : Codes} {v v' : Value} {T : Ty} (hw : WitV v T)
     (h : VR K C v v') : v' = v := by
-  cases v <;> cases T <;> simp only [WitV] at hw
-  · exact vr_prim h rfl
-  · exact vr_prim h rfl
+  unfold WitV at hw
+  split at hw
   · cases h with
     | prim hp => rfl
     | tuple hs => rw [vrs_witV0 hw hs]
+  · exact vr_prim h (witV0_prim hw)
 
-/-- A value of a type of `witKind` is an integer or a Boolean of it, of its kind, and is lowered
-to itself. -/
+/-- A value that Inox gives a type of `witKind` is of its kind, and is lowered to itself. -/
 theorem wit0_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound)
     {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {K : Id → Option Id}
     {C : Codes} {U : Ty} {k : LK} (hk : witKind U = some k) {v : Value}
     (ht : O.has_type Q E v U = true) :
     WitV.WitV0 v U ∧ Has T Cd k v ∧ VK K C k v v CT ∧ IsPrim v = true ∧ k.plain = true := by
-  cases U <;> simp [witKind] at hk <;> subst hk <;> (rw [hO.has_type] at ht <;> try twf) <;> cases v <;>
-    simp at ht
-  · exact ⟨trivial, .int _, vk_prim rfl rfl, rfl, rfl⟩
-  · exact ⟨trivial, .prim rfl, vk_prim rfl rfl, rfl, rfl⟩
+  have hw := witV0_of_has hO (witKind_spec hk).1 ht
+  obtain ⟨h1, h2, h3⟩ := witV0_kind hk hw
+  exact ⟨hw, h1, h2, witV0_prim hw, h3⟩
 
 /-- `wit0_spec` of the components of a tuple. -/
 theorem wits0_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q)
@@ -806,11 +833,11 @@ theorem witT_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
       fun hr => vk_of_vr_nc h2 (ewitKind_nc hk).1 (ewitKind_nc hk).2 hr⟩
 
 theorem awit_witV {O : Oracle} {Q : Program} {v : Value} {T : Ty} (h : AWitV O Q v T)
-    (hT : T = .IntegerType ∨ T = .BooleanType) : WitV v T := by
+    (hT : keptTy T = true) : WitV v T := by
   rcases h with h | ⟨s, tps, E, rfl, _⟩ | ⟨hs, -⟩
   · exact h
-  · rcases hT with h | h <;> cases h
-  · rcases hT with rfl | rfl <;> rcases hs with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> cases h
+  · simp [keptTy] at hT
+  · rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> simp [keptTy] at hT
 
 /-- The variable `p.1` of the query is of a value that the value `p.2` of the input is lowered
 to. Where the codes are checked, they are those of the dispatcher of the function type of the
@@ -845,13 +872,11 @@ theorem witL_of_eq {K : Id → Option Id} {C : Codes} {env' : Env} {p : Id × Va
     cases hv : p.2 <;> rw [hv] at hp <;> simp_all [IsPrim, has_closure]
   ⟨p.2, h, .prim hp, .inr ⟨fun _ _ _ _ => .noClo hn, fun _ _ _ _ _ => .noClo hn⟩⟩
 
-/-- A witness of a parameter of the integers or the Booleans is a primitive value. -/
+/-- A witness of a parameter of a type of `witKind` is a primitive value. -/
 theorem witKind_prim {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {E : Env} {T : Ty} {k : LK}
     {v : Value} (hk : witKind (baseTy T) = some k) (ht : O.has_type Q E v T = true) :
-    IsPrim v = true := by
-  have hb := has_type_base hO hTW _ ht
-  cases hT : baseTy T <;> rw [hT] at hk hb <;> simp [witKind] at hk <;> (rw [(hTW.so hO).has_type] at hb <;> try twf) <;>
-    cases v <;> simp_all [IsPrim]
+    IsPrim v = true :=
+  witV0_prim (witV0_of_has hO (witKind_spec hk).1 (has_type_base hO hTW _ ht))
 
 theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (cg : List (Ty × Id)) (ω : List (Id × Id))
     {ty0 : Prop} :
@@ -2124,31 +2149,31 @@ theorem chainAll_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {env : En
     · exact hgi
     · exact ih g hg
 
-/-- A value of a chain of refinements of the integers is an integer, and of each refinement of
-the chain. -/
+/-- A value of a chain of refinements is of its base, and of each refinement of the chain. -/
 theorem refChain_types {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
     {env : Env} {v : Value} :
-    ∀ (T : Ty) (rs : List (Id × Expr)), refChain T = some rs → O.has_type Ps env v T = true →
-      O.has_type Ps env v .IntegerType = true ∧
+    ∀ (T b : Ty) (rs : List (Id × Expr)), refChainB T = some (b, rs) →
+      O.has_type Ps env v T = true → O.has_type Ps env v b = true ∧
         ∀ a ∈ rs, ∃ U, O.has_type Ps env v (.RefinementType a.1 U a.2) = true
-  | T, rs, h, ht => by
+  | T, b, rs, h, ht => by
     cases T with
-    | IntegerType =>
-      simp only [refChain, Option.some.injEq] at h
-      subst h
-      exact ⟨ht, by simp⟩
     | RefinementType y t p =>
-      simp only [refChain, Option.map_eq_some_iff] at h
-      obtain ⟨rs', h', rfl⟩ := h
+      simp only [refChainB, Option.map_eq_some_iff] at h
+      obtain ⟨⟨b', rs'⟩, h', he⟩ := h
+      cases he
       have ht0 := ht
       (rw [(hTW.so hO).has_type] at ht <;> try twf)
       simp only [Bool.and_eq_true] at ht
-      obtain ⟨i1, i2⟩ := refChain_types hO hTW t rs' h' ht.1
+      obtain ⟨i1, i2⟩ := refChain_types hO hTW t b' rs' h' ht.1
       refine ⟨i1, fun a ha => ?_⟩
       rcases List.mem_append.mp ha with ha | ha
       · exact i2 a ha
       · simp at ha; subst ha; exact ⟨t, ht0⟩
-    | _ => simp [refChain] at h
+    | _ =>
+      simp only [refChainB] at h
+      split at h
+      · cases h; exact ⟨ht, by simp⟩
+      · cases h
 
 /-- A value of a kind of primitive values that holds or fails is the Boolean that says so. -/
 theorem vt_prim_bool {O : Oracle} {P : Program} {T : Id → Option (Id × List Ty × List LK)}
@@ -2521,7 +2546,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     · split at h
       · next x T body τ b'' =>
         split at h
-        · next k kd rs hk hrs =>
+        · next k kd b0 rs hk hrs =>
           simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
           obtain ⟨⟨⟨hne, hlen⟩, hch⟩, hb''⟩ := h
           obtain ⟨hp, Nw, hNw, hi⟩ := witness_spec hO (forall_false hO he)
@@ -2533,12 +2558,12 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           have hvt := Inox.Local.has_type_uncapture hO hTW hvt
           have hkv : WitL S.ctors C env' (k, v) cg ω CT :=
             hw (k, v) (.inl (by rw [hvs]; simp [named, hk]))
-          obtain ⟨hvI, hparts⟩ := refChain_types hO hTW T rs hrs hvt
+          obtain ⟨hvI, hparts⟩ := refChain_types hO hTW T b0 rs hrs hvt
           -- each guard eventually holds
           have hpart : ∀ (a : Id × Expr) (g' : Expr), a ∈ rs →
-              (heldE S.held a.2 && lowersCheck S 1000 (wctx Γ [] [(a.1, k)] [.Param a.1 .IntegerType])
+              (heldE S.held a.2 && lowersCheck S 1000 (wctx Γ [] [(a.1, k)] [.Param a.1 b])
                 (stripAssumes a.2) g' .prim ||
-                gfPredCheck S (wctx Γ [] [(a.1, k)] [.Param a.1 .IntegerType]) a.2 g') = true →
+                gfPredCheck S (wctx Γ [] [(a.1, k)] [.Param a.1 b]) a.2 g') = true →
               ∃ N, ∀ f, N ≤ f → feval_boolA (asmC G O P) G O P f env' g' = .Ok true := by
             rintro ⟨y, p⟩ g' ha hc
             obtain ⟨U, hU⟩ := hparts _ ha
@@ -2548,7 +2573,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             rw [(hTW.so hO).holds _ _ _ (hTW.wf hvp)] at hvp
             simp only [decide_eq_true_eq, Bool.and_eq_true] at hvp
             obtain ⟨f0, w0, hf0, hw0⟩ := hvp
-            have hEy := envOk_wctx (cg := []) (ω := [(y, k)]) (ps := [.Param y .IntegerType]) (vs := [v])
+            have hEy := envOk_wctx (cg := []) (ω := [(y, k)]) (ps := [.Param y b0]) (vs := [v])
               (bs := [.Binding y v]) (Q := Ps) (E := .Env tys vars) hO hTW (by simp) hty hE
               (hTW.params_cons_up hO hvI (hO.params_of_det Oracle.Det.params_nil))
               (by simp [param_ids, bind_all])

@@ -384,7 +384,13 @@ theorem lower_tyL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true
     cases T' <;> simp [fieldTyOk] at h
     cases hw with
     | other => exact ⟨.prim rfl, hr⟩
-  | _, _, T', _, .bv _, h, _ => by cases T' <;> simp [fieldTyOk] at h
+  | .BVType s w0, _, T', _, .bv hb, h, hw => by
+    cases s <;> cases T' <;> simp [fieldTyOk] at h
+    rename_i s' _
+    cases s' <;> simp [fieldTyOk] at h
+    obtain ⟨rfl, h0⟩ := h
+    cases hw with
+    | other => exact ⟨.prim rfl, by simp only [HasV, lowerV]; exact ⟨rfl, rfl, h0, hb⟩⟩
   | _, _, T', _, .char _, h, _ => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', _, .unit, h, _ => by cases T' <;> simp [fieldTyOk] at h
   | _, _, T', _, .refine hv, h, hw => lower_tyL hM hC hv (by rw [fieldTyOk] at h; exact h) hw

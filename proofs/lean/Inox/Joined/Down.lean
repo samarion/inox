@@ -42,47 +42,34 @@ theorem fieldTyOk_noFn {M : List (Ty × Id)} {T' : Ty} : ∀ {U : Ty}, fieldTyOk
     isFnTy U = false ∧ npTy false T' = true
   | .RefinementType _ U _, h => by
     simp only [isFnTy]; exact fieldTyOk_noFn (U := U) h
-  | .IntegerType, h | .BooleanType, h | .RealType, h | .ADTType _ _, h => by
+  | .IntegerType, h | .BooleanType, h | .RealType, h | .ADTType _ _, h | .StringType, h
+  | .BVType _ _, h => by
     cases T' <;> first | (simp [fieldTyOk] at h; done) | exact ⟨rfl, rfl⟩
-  | .UnitType, h | .CharType, h | .StringType, h
-  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
+  | .UnitType, h | .CharType, h
+  | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
   | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .TypeParameter _, h => by
     cases T' <;> simp [fieldTyOk] at h
 
-/-- A value of the query of a type of a field (`fieldTyOk`) is an integer, a Boolean, a real or of
-a datatype. -/
-theorem fieldTyOk_value {O : Oracle} (hO : O.Sound) {Q : Program} (hTQ : O.TypingWF Q)
-    {M : List (Ty × Id)} {T' : Ty} {E : Env} {w : Value} (hw : O.has_type Q E w T' = true) :
-    ∀ {U : Ty}, fieldTyOk M U T' = true →
-      (∃ i, w = .IntV i) ∨ (∃ b, w = .BoolV b) ∨ (∃ n d, w = .RealV n d) ∨ ∃ c t vs, w = .ADTV c t vs
-  | .RefinementType _ U _, h => fieldTyOk_value hO hTQ (U := U) hw h
-  | .IntegerType, h | .BooleanType, h | .RealType, h | .ADTType _ _, h => by
-    cases T' <;> first
-    | (simp [fieldTyOk] at h; done)
-    | ((rw [(hTQ.so hO).has_type] at hw <;> try twf); cases w <;> simp at hw ⊢)
-  | .UnitType, h | .CharType, h | .StringType, h
-  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
-  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
-  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .TypeParameter _, h => by
-    cases T' <;> simp [fieldTyOk] at h
+/-- The values that `LowOf` relates to themselves, and data values. -/
+def SelfLow : Value → Prop
+  | .IntV _ | .BoolV _ | .RealV _ _ | .StringV _ | .BVV false _ _ | .ADTV _ _ _ => True
+  | _ => False
 
-/-- A value of a field of the input other than a function value is the same to a predicate as the
-value it is lowered to. -/
+/-- A value of a field of the input that is primitive in the query or a data value is the same to a
+predicate as the value it is lowered to. -/
 theorem lowOf_alike {cd : Ty → Value → Int} {K : Id → Option Id} {v w : Value}
-    (h : LowOf cd K v w) (hc : ∀ ps b e, v ≠ .ClosureV ps b e)
-    (hw : (∃ i, w = .IntV i) ∨ (∃ b, w = .BoolV b) ∨ (∃ n d, w = .RealV n d) ∨
-      ∃ c t vs, w = .ADTV c t vs) : Alike v w := by
+    (h : LowOf cd K v w) (hv : SelfLow v) : Alike v w := by
   cases h with
-  | clo _ => exact absurd rfl (hc _ _ _)
-  | tuple _ | adt _ => exact .inr ⟨trivial, trivial⟩
-  | other _ ht ha =>
-    cases v <;> simp only [lowerV] at hw ⊢ <;> first
+  | clo _ => exact hv.elim
+  | tuple _ => exact hv.elim
+  | adt _ => exact .inr ⟨trivial, trivial⟩
+  | other _ _ ha =>
+    unfold SelfLow at hv
+    split at hv <;> first
     | exact .inl rfl
-    | exact absurd rfl (hc _ _ _)
-    | exact absurd rfl (ht _)
     | exact absurd rfl (ha _ _ _)
-    | simp at hw
+    | exact hv.elim
 
 /-- The constructors of the sorts of the input of the types of `M`, which `K` lowers, have fields
 of `refPos` with those of Logos at the type arguments of the type. -/
@@ -265,6 +252,45 @@ theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
          cases v <;> simp at h
          exact ⟨_, _, _, rfl⟩)
 
+/-- A value of the input of a type that `fieldTyOk` lowers is of `SelfLow`. -/
+theorem fieldTyOk_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    {M : List (Ty × Id)} {T' : Ty} : ∀ (m : Nat) (T : Ty) (E : Env) (v : Value),
+      sizeOf (env_types E) + sizeOf T < m → O.has_type P E v T = true →
+      fieldTyOk M (O.resolve (env_types E) T) T' = true → SelfLow v
+  | 0, _, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
+  | m + 1, T, E, v, hm, h, hr => by
+    rw [hO.resolve] at hr
+    cases T with
+    | TypeParameter a =>
+      simp only at hr
+      split at hr
+      · next b u uenv hl =>
+        have hs := lookup_type_size2 hl
+        (rw [(hTW.so hO).has_type] at h <;> try twf)
+        simp only [hl] at h
+        exact fieldTyOk_self hO hTW m u (.Env uenv []) v
+          (by
+            have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
+            show sizeOf uenv + sizeOf u < m
+            omega) h hr
+      · cases T' <;> simp [fieldTyOk] at hr
+    | RefinementType x u q =>
+      (rw [(hTW.so hO).has_type, Bool.and_eq_true] at h <;> try twf)
+      simp only [fieldTyOk] at hr
+      exact fieldTyOk_self hO hTW m u E v
+        (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1 hr
+    | BVType s w =>
+      cases s <;> cases T' <;> simp [fieldTyOk] at hr
+      (rw [(hTW.so hO).has_type] at h <;> try twf)
+      cases v <;> simp [prim_has_type] at h
+      obtain ⟨⟨rfl, -⟩, -⟩ := h
+      trivial
+    | _ =>
+      first
+      | (cases T' <;> simp [fieldTyOk] at hr; done)
+      | ((rw [(hTW.so hO).has_type] at h <;> try twf)
+         cases v <;> simp [prim_has_type] at h <;> trivial)
+
 section Down
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   {is : List Interpretation} {eqm : FunctionEquality} {K : Id → Option Id} {D : List Data}
@@ -381,13 +407,11 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
           subst this
           have hres : O.resolve (env_types E) T = .RefinementType y' U p := by
             rw [henv, resolve_inst hO tps args tenv T, hsub]
+          have hT0 := hT
           rw [hres] at hT
           simp only [fieldTyOk] at hT
-          have hal : Alike v w := lowOf_alike hw (hw := fieldTyOk_value hO hTQ hv' hT) fun ps b e hv0 => by
-            subst hv0
-            have := closure_resolve hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
-            rw [hres] at this
-            simp [isFnTy, (fieldTyOk_noFn hT).1] at this
+          have hal : Alike v w := lowOf_alike hw (fieldTyOk_self hO hTW
+            (sizeOf (env_types E) + sizeOf T + 1) T E v (by omega) hv hT0)
           have hnp := np_of_alike hal (np_of_has_type hO hTQ (by simp) (fieldTyOk_noFn hT).2 hv')
           refine hTQ.up_has_type hO fun qa hqa => ?_
           simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) hv', Bool.true_and]
@@ -409,13 +433,11 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
           rw [henv, resolve_inst hO tps args tenv T, hsub]
         obtain ⟨E2, hw2, hv2⟩ := has_type_refined hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E v
           (by omega) hv hres
+        have hT0 := hT
         rw [hres] at hT
         simp only [fieldTyOk] at hT
-        have hal : Alike v w := lowOf_alike hw (hw := fieldTyOk_value hO hTQ hv' hT) fun ps b e hv0 => by
-          subst hv0
-          have := closure_resolve hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
-          rw [hres] at this
-          simp [isFnTy, (fieldTyOk_noFn hT).1] at this
+        have hal : Alike v w := lowOf_alike hw (fieldTyOk_self hO hTW
+          (sizeOf (env_types E) + sizeOf T + 1) T E v (by omega) hv hT0)
         have hnp := np_of_alike hal (np_of_has_type hO hTQ (by simp) (fieldTyOk_noFn hT).2 hv')
         refine hTQ.up_has_type hO fun qa hqa => ?_
         simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) hv', Bool.true_and]
@@ -480,10 +502,17 @@ theorem lower_typed {cd : Ty → Value → Int} (hO : O.Sound) (hTW : O.TypingWF
       cases T' <;> simp [fieldTyOk] at hT
       (rw [(hTW.so hO).has_type] at h ⊢ <;> try twf)
       cases v <;> cases hw <;> simp_all [lowerV]
-    | RealType =>
+    | RealType | StringType =>
       cases T' <;> simp [fieldTyOk] at hT
       (rw [(hTW.so hO).has_type] at h ⊢ <;> try twf)
-      cases v <;> cases hw <;> simp_all [lowerV]
+      cases v <;> cases hw <;> simp_all [lowerV, prim_has_type]
+    | BVType s n =>
+      cases s <;> cases T' <;> simp [fieldTyOk] at hT
+      rename_i s' _
+      cases s' <;> simp [fieldTyOk] at hT
+      obtain ⟨rfl, -⟩ := hT
+      (rw [(hTW.so hO).has_type] at h ⊢ <;> try twf)
+      cases v <;> cases hw <;> simp_all [lowerV, prim_has_type]
     | TypeParameter a =>
       simp only at hT
       split at hT
@@ -560,17 +589,6 @@ theorem lower_typed {cd : Ty → Value → Int} (hO : O.Sound) (hTW : O.TypingWF
       | _ => simp at h
     | _ => cases T' <;> simp [fieldTyOk] at hT
 end Down
-
-theorem real_hasV {D : List Data} {n d : Int} (h0 : 0 < d)
-    (hg : Inox.Semantics.gcd (Inox.Semantics.abs n) d = 1) : HasV D (.RealV n d) .RealType := by
-  have ha : Inox.Semantics.abs n = (n.natAbs : Int) := by
-    unfold Inox.Semantics.abs; split <;> omega
-  have hd : d = (d.toNat : Int) := by omega
-  rw [ha, hd, Inox.Bridge.gcd_nat] at hg
-  have hc : Nat.Coprime n.natAbs d.toNat := by unfold Nat.Coprime; exact_mod_cast hg
-  refine ⟨⟨n, d.toNat, by omega, hc⟩, rfl, ?_⟩
-  simp only
-  omega
 
 section Vh
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -681,6 +699,24 @@ theorem lower_vhL {cd : Ty → Value → Int} (hO : O.Sound)
       cases v <;> simp at h
       cases hw with
       | other => exact ⟨.prim rfl, real_hasV h.1 h.2⟩
+    | StringType =>
+      cases T' <;> simp [fieldTyOk] at hT
+      rw [has_type_kept hO rfl] at h
+      have hv := kept_hasV (D := D) (primOf_iff.mp h)
+      cases v <;> simp [HasV] at hv
+      cases hw with
+      | other => exact ⟨.prim rfl, hv⟩
+    | BVType s n =>
+      cases s <;> cases T' <;> simp [fieldTyOk] at hT
+      rename_i s' _
+      cases s' <;> simp [fieldTyOk] at hT
+      obtain ⟨rfl, h0⟩ := hT
+      rw [has_type_kept hO (by simpa [keptTy] using h0)] at h
+      have hv := kept_hasV (D := D) (primOf_iff.mp h)
+      cases v <;> simp only [HasV] at hv
+      obtain ⟨rfl, hv⟩ := hv
+      cases hw with
+      | other => exact ⟨.prim rfl, by simp only [lowerV, HasV]; exact ⟨rfl, hv⟩⟩
     | TypeParameter a =>
       simp only at hT
       split at hT
@@ -914,9 +950,8 @@ theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (
       simp only [hk, List.mem_map] at hp
       obtain ⟨y, hy, rfl⟩ := hp
       refine ⟨baseTy T, by simp only [moreKeys, hk]; exact List.mem_map.mpr ⟨y, hy, rfl⟩, ?_⟩
-      have ht' := has_type_base hO hTW _ ht
-      cases hT : baseTy T <;> rw [hT] at hk ht' <;> (rw [(hTW.so hO).has_type] at ht' <;> try twf) <;>
-        simp [witKind] at hk <;> cases v <;> simp_all [WitV]
+      have hkT := (witKind_spec hk).1
+      exact (witV_kept hkT).mpr (witV0_of_has hO hkT (has_type_base hO hTW _ ht))
   · cases hp
 
 theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env) (e : Expr) :
@@ -1186,7 +1221,7 @@ theorem moreKeys_nfn {ω : List (Id × Id)} {ps : List Param} {k : Id × Ty} (h 
     · next kk hk =>
       simp only [List.mem_map] at h
       obtain ⟨y, -, rfl⟩ := h
-      rintro ((⟨As, W, hA⟩ | ⟨qs, W, hA⟩) | ⟨_, _, hA⟩) <;> dsimp only at hA <;> rw [hA] at hk <;> simp [witKind] at hk
+      rintro ((⟨As, W, hA⟩ | ⟨qs, W, hA⟩) | ⟨_, _, hA⟩) <;> dsimp only at hA <;> rw [hA] at hk <;> simp [witKind, keptTy] at hk
     · simp at h
   · simp at h
 
@@ -1476,8 +1511,9 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hS0 : S.tenv = []) (hNR : S.urefs = [])
-    (hTI : ∀ t T, S.tysI t = some T → (refChain T).isSome → ∃ gt, G t = some gt ∧ ∀ i, ∃ b,
-      gt [.IntV i] = .Ok (.BoolV b) ∧ (b = true → O.has_type Ps (.Env [] []) (.IntV i) T = true))
+    (hTI : ∀ t T b0 rs, S.tysI t = some T → refChainB T = some (b0, rs) → ∃ gt, G t = some gt ∧
+      ∀ v, WitV.WitV0 v b0 → ∃ b, gt [v] = .Ok (.BoolV b) ∧
+        (b = true → O.has_type Ps (.Env [] []) v T = true))
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env}
     (htps : ∀ y T, tps.lookup y = some T → (uwitKind T).isSome = true →
@@ -1627,8 +1663,9 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hGFs : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
       Has S.kinds Cd (.tuple ks) (.TupleV vs) → call O Ps true fuel f tps tenv vs = .Ok v →
       Has S.kinds Cd k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hTI : ∀ t T, S.tysI t = some T → (refChain T).isSome → ∃ gt, G t = some gt ∧ ∀ i, ∃ b,
-      gt [.IntV i] = .Ok (.BoolV b) ∧ (b = true → O.has_type Ps (.Env [] []) (.IntV i) T = true))
+    (hTI : ∀ t T b0 rs, S.tysI t = some T → refChainB T = some (b0, rs) → ∃ gt, G t = some gt ∧
+      ∀ v, WitV.WitV0 v b0 → ∃ b, gt [v] = .Ok (.BoolV b) ∧
+        (b = true → O.has_type Ps (.Env [] []) v T = true))
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
