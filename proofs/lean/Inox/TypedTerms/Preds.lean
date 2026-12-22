@@ -410,7 +410,6 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLam : LamOk CT S C Cd G O P)
     (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -424,9 +423,9 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT) :
     LowerTruth G O Ps P C Cd S CT where
-  truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase h hE hT hr
+  truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase h hE hT hr
   inline _ _ _ _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ _ _ hE hT _ hr :=
-    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hf ht hθ hp hp' himp h hE hT hr
+    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hf ht hθ hp hp' himp h hE hT hr
 
 /-- What `predTr` gives of a predicate that evaluates to true is true, in the models where the calls
 of the functions and of the predicates agree with their evaluation. -/

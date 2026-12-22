@@ -1101,27 +1101,19 @@ structure LSig where
   arguments that the lowering guards the quantifiers over them with: each type of the input, with
   its typing function and the datatype of Logos of its values (`Inox.Joined.typFnOk`) -/
   typFns : List (Ty × Id × Id) := []
-  /-- the constants of the lowered program that name the closures of lambdas of the input, with
-the parameters and the body of the lambda, the function that applies their code, the number of
-its parameters, and the variables of the input of primitive values that the lambda captures,
-each with the constant of the lowered program whose call without arguments gives its value -/
-  lams : Id → Option (List Param × Expr × Id × Nat × List (Id × Id)) := fun _ => none
-  /-- the variables of primitive values that the lambda of each constant of `lams` captures and
-whose values its call takes as arguments: each with the variable of the query that gives its value
-(a witness of a quantifier), in the order of the arguments of the call -/
+  /-- the constants of the query that name the function values of the closures of lambdas of the
+  input, with the parameters and the body of the lambda and the kind of these function values: the
+  closures that call the function that applies their codes (`.fn`), or their codes (`.code`). The
+  arguments of the calls of a constant are the variables of `lamArgs` -/
+  lams : Id → Option (List Param × Expr × LK) := fun _ => none
+  /-- the variables that the lambda of each constant of `lams` captures and whose values its call
+  takes as arguments, each with the variable of the query that gives its value, in the order of the
+  arguments of the call -/
   lamArgs : Id → List (Id × Id) := fun _ => []
-  /-- the dispatchers of codes whose codes the constants of the query of integers that name
-closures of lambdas are: the lowering compares these lambdas with the function values of the
-kind `.code` of the dispatcher -/
-  lcode : Id → Option Id := fun _ => none
-  /-- the constants of the query that name the codes of the closures of lambdas of the input,
-with the parameters and the body of the lambda and the dispatcher of the codes: the arguments
-of their calls are the variables of `lamArgs` -/
-  lamsC : Id → Option (List Param × Expr × Id) := fun _ => none
-  /-- the kinds of the variables of `lamArgs` of each constant of `lamsC`, whose values its call
-takes (`lamK`): integers and values of the datatypes whose equality the lowering keeps, passed as
-their lowerings, and function values, passed as their codes, which the function of the constant
-decodes with their dispatcher -/
+  /-- the kinds of the variables of `lamArgs` of each constant of `lams`, whose values its call
+  takes (`lamK`): values whose equality the lowering keeps, passed as their lowerings, and function
+  values, passed as their codes or as the closures that apply them, which the function of the
+  constant decodes -/
   lamKind : Id → Id → LK := fun _ _ => .int
   /-- the names of the fields of each constructor of the lowered program that tuples may be
   lowered to (kind `tupd`) -/
@@ -1134,10 +1126,10 @@ def eqKind (E : Id → Bool) : LK → Bool
   | .data s => E s
   | _ => false
 
-/-- The kinds of the values that the lambdas of `lamsC` capture: those whose equality the lowering
-keeps (`eqKind`), and function values, passed as their codes. -/
+/-- The kinds of the values that the lambdas of `lams` capture: those whose equality the lowering
+keeps (`eqKind`), and function values, passed as their codes or as the closures that apply them. -/
 def lamK (E : Id → Bool) : LK → Bool
-  | .code _ => true
+  | .code _ | .fn _ _ => true
   | k => eqKind E k
 
 /-- `eqKind` of the kind, or of each component of the tuple of components that it is. -/
@@ -1147,9 +1139,6 @@ def eqKindT (E : Id → Bool) : LK → Bool
 
 theorem eqKindT_of {E : Id → Bool} {k : LK} (h : eqKind E k = true) : eqKindT E k = true := by
   cases k <;> simp_all [eqKindT, eqKind]
-
-theorem lamK_plain {E : Id → Bool} {k : LK} (h : lamK E k = true) : k.plain = true := by
-  cases k <;> simp_all [lamK, eqKind, LK.plain]
 
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }

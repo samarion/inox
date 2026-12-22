@@ -321,48 +321,36 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
     · obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, ih _ _ h1]
 
-/-- The value `w` of the variable `x` that the lambda of the constant `c` of `lamsC` captures, and
-the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, one
-of `lamK`, and its lowering, of codes of function values that `CT` accepts. -/
-def LamArgV (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (CT : DCodes) (c x : Id)
-    (w v : Value) : Prop :=
-  lamK S.eqSorts (S.lamKind c x) = true ∧ VH S.kinds Cd S.cmap C (S.lamKind c x) w v CT
+/-- The value `w` of the variable `x` that the lambda of the constant `c` of `lams` captures, and
+the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, one of
+`lamK`, and its lowering at this kind, with codes that `CT` accepts. -/
+def LamArgV (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v : Value) :
+    Prop :=
+  lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧
+    VK S.cmap C (S.lamKind c x) w v CT
 
-/-- The lambdas that `S` lowers to closures of function graphs (`LSig.lams`) are of their kinds
-and have codes of `C`, of those that `CT` accepts, that the graph `G` of their constants gives at the values of the variables
-they capture, in any environment of these values. -/
-def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) (O : Oracle)
-    (P : Program) : Prop :=
-  ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-    capture env (.Lambda ps b) = env →
-    (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
-      lookup_var (env_vars env) p.1 = .Ok w) →
-    ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
-      (S.lamArgs c) vs →
-    Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', codesAt CT h C j = some B ∧
-      B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-      ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j)
-
-/-- A lambda that captures code values: in any environment that it captures, of any type
-environment, it has its kind and its code, which the graph gives from its arguments. -/
-def LamCodeOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) : Prop :=
-  ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+/-- The lambdas that `S` names by constants (`LSig.lams`): in any environment that a lambda
+captures, of any type environment, its closure is of its kind, and the graph `G` of its constant
+gives the lowering of the closure at this kind from the arguments that stand for the captured
+values. -/
+def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) : Prop :=
+  ∀ c ps b k, S.lams c = some (ps, b, k) → ∀ env,
     capture env (.Lambda ps b) = env →
     ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
-        LamArgV S C Cd CT c p.1 w v) (S.lamArgs c) vs →
-    Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, codesAt CT h C j = some B ∧
-      B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j)
+        LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) vs →
+    Has S.kinds Cd k (.ClosureV ps b env) ∧
+      ∃ v', VK S.cmap C k (.ClosureV ps b env) v' CT ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok v'
 
 /-- The typing symbols of `S.valKinds` hold of what the values of their kinds are lowered to. -/
 def ValTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) : Prop :=
   ∀ t, ∀ k ∈ S.valKinds t, ∃ gt, G t = some gt ∧ ∀ v v', Has S.kinds Cd k v →
     VK S.cmap C k v v' CT → gt [v'] = .Ok (.BoolV true)
 
-/-- What the graph gives of the values that the expressions of the query build: the codes of the
-lambdas that capture code values, and the typings of values. -/
+/-- What the graph gives of the values that the expressions of the query build: the lowerings of
+the closures of the lambdas that the query names, and the typings of values. -/
 structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) :
     Prop where
-  lamC : LamCodeOk CT S C Cd G
+  lam : LamOk CT S C Cd G
   typ : ValTypOk CT S C Cd G
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/

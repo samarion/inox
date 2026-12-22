@@ -506,40 +506,15 @@ theorem lowerFpToBvEnc_lowers {Γ : Id → Option (Expr × LK)} {w e s : Int} {s
     exact .ite hNanL hZero (.ite hGeL hHiM (.ite hLtL hLoM hConvL))
   · cases h
 
-theorem capsOk_spec {Γ : Id → Option (Expr × LK)} {caps : List (Id × Id)} (h : capsOk Γ caps = true) :
-    ∀ p ∈ caps, ∃ k, Γ p.1 = some (.FunctionInvocation p.2 [] [], k) ∧
-      (k = .int ∨ k = .prim ∨ k = .bool) := by
-  intro p hp
-  have h1 := List.all_eq_true.mp h p hp
-  split at h1
-  · rename_i c k hΓ
-    simp only [Bool.and_eq_true, beq_iff_eq] at h1
-    obtain ⟨rfl, hk⟩ := h1
-    refine ⟨k, hΓ, ?_⟩
-    cases k <;> simp_all
-  · cases h1
-
-theorem capArgs_spec {Γ : Id → Option (Expr × LK)} : ∀ {args : List (Id × Id)} {as : List Expr},
-    capArgs Γ args = some as → List.Forall₂ (fun p a => Γ p.1 = some (a, .int)) args as
+theorem capArgs_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
+    ∀ {args : List (Id × Id)} {as : List Expr}, capArgs S c Γ args = some as →
+    List.Forall₂ (CapArg S c Γ) args as
   | [], as, h => by simp [capArgs] at h; subst h; exact .nil
   | p :: args, as, h => by
     simp only [capArgs, List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
       Option.pure_def, Option.some.injEq] at h
     obtain ⟨a, ha, as', has, rfl⟩ := h
     refine .cons ?_ (capArgs_spec has)
-    split at ha
-    · rename_i a' hΓ; cases ha; exact hΓ
-    · cases ha
-
-theorem capArgsC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
-    ∀ {args : List (Id × Id)} {as : List Expr}, capArgsC S c Γ args = some as →
-    List.Forall₂ (CapArg S c Γ) args as
-  | [], as, h => by simp [capArgsC] at h; subst h; exact .nil
-  | p :: args, as, h => by
-    simp only [capArgsC, List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
-      Option.pure_def, Option.some.injEq] at h
-    obtain ⟨a, ha, as', has, rfl⟩ := h
-    refine .cons ?_ (capArgsC_spec has)
     split at ha
     · rename_i a' k hΓ
       split at ha
@@ -1519,30 +1494,17 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
     case Lambda ps b =>
       split at h
       · split at h
-        · rename_i c _ ps' b' hh m caps hl
+        · rename_i ps' b' k hl
           split at h
           · rename_i hc
             simp only [Bool.and_eq_true] at hc
-            obtain ⟨⟨⟨hp, hb⟩, hcap⟩, hfr⟩ := hc
+            obtain ⟨⟨hp, hb⟩, hfr⟩ := hc
             obtain ⟨as, has, h⟩ := Option.map_eq_some_iff.mp h
             cases h
             cases paramsEq_eq hp; cases exprEq_eq _ _ _ hb
-            have hfr := List.all_eq_true.mp hfr
-            exact .lam hl (capsOk_spec hcap) (fun p hp => hfr p (List.mem_append_left _ hp))
-              (capArgs_spec has) (fun p hp => hfr p (List.mem_append_right _ hp))
+            exact .lam hl (capArgs_spec has) (List.all_eq_true.mp hfr)
           · cases h
-        · split at h
-          · rename_i ps' b' hh hl
-            split at h
-            · rename_i hc
-              simp only [Bool.and_eq_true] at hc
-              obtain ⟨⟨hp, hb⟩, hfr⟩ := hc
-              obtain ⟨as, has, h⟩ := Option.map_eq_some_iff.mp h
-              cases h
-              cases paramsEq_eq hp; cases exprEq_eq _ _ _ hb
-              exact .lamC hl (capArgsC_spec has) (List.all_eq_true.mp hfr)
-            · cases h
-          · cases h
+        · cases h
       · cases h
     case Forall ps b =>
       split at h
