@@ -21,6 +21,8 @@ has `R0`:
   and nothing else is in its signature: the input has no functions or datatypes of its own;
 * the types of the elements of bags are types of elements (`elemsOk`), such as sets, tuples and
   bags;
+* the sorts that quantifiers range over and whose fields hold bags are defined in both, in `Re` as the
+  encoding of those of `R0` (`rangesCheck`);
 * the variables of `R0` and `Re` are the same, of types that quantifiers of the encoding theorem
   may range over (`paramKindCheck`), which are of `closedOk` in `Re` (`varsOk`).
 -/
@@ -73,18 +75,19 @@ def elemTy (C : Coverage) (i : Nat) : Ty := (C.elems.lookup i).getD .IntegerType
 their type has no refinements and doesn't mention the datatype of the encoder, their values have no
 functions, nor bags where the signature says so, and they are of the kind of their type where
 quantifiers range over them. -/
-def elemOk (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (i : Nat) : Bool :=
+def elemOk (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (F : List (Id × List Ty × Kind))
+    (i : Nat) : Bool :=
   let k := elemKindAt S i
   (match S.sig.elemKind i with | .elem j => j == i | _ => true) &&
     tyEq (erase (T0 i)) (T0 i) && noBag N (T0 i) && foKind (fun _ => true) k &&
     (!S.sig.flatElem i || nbKind S.sig.flatElem (fun _ => true) k) &&
-    (!S.sig.quant i || (elemOfCheck N S T0 [] 1000 (T0 i) k &&
+    (!S.sig.quant i || (elemOfCheck N S T0 F 1000 (T0 i) k &&
       ((match S.sig.elemKind i with | .elem _ => false | _ => true) || inhKind k)))
 
 /-- Each element of the bags of the coverage is of one type, of `elemOk`. -/
 def elemsOk (C : Coverage) : Bool :=
   C.elems.all (fun (i, T) => decide (i < C.sig.elems.length) && tyEq (elemTy C i) T) &&
-    (List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C) i
+    (List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C) C.ranges i
 
 /-- A variable of the type `T` in the input with bags and `U` in the encoded input is of the
 kind `k`, and the types of its values in the encoded input are those of `OfTy`. -/
@@ -120,7 +123,8 @@ def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   | some L =>
     let C := coversRead (Inox.Input.readInput certificate (some L.N))
     decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program &&
-      sigEmpty C.sig && elemsOk C && ctorsTyOk Re.ctors Re.sorts &&
+      sigEmpty C.sig && elemsOk C &&
+      rangesCheck L.N C.sig (elemTy C) C.ranges R0.program Re.program && ctorsTyOk Re.ctors Re.sorts &&
       (C.sig.extEq || !R0.extEq) && R0.funTys.isEmpty && Re.funTys.isEmpty &&
       Re.unintTys.isEmpty && varsOk C Re.sorts R0.vars Re.vars C.vars &&
       queriesOk R0.query Re.query C.covered

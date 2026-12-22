@@ -349,6 +349,9 @@ structure Coverage where
   covered : List (Expr × Expr)
   constraints : Nat
   first : Option String
+  /-- The sorts whose fields may hold bags that quantifiers range over, with their type arguments and
+  the kinds of their values. -/
+  ranges : List (Id × List Ty × Kind) := []
 
 /-- Whether each function that predicates may call is a function of the signature without
 type parameters, whose body is of `CallExpr` and the same before and after the encoders. -/
@@ -815,7 +818,7 @@ def coversAt (R : Read) (top : Ty) : Coverage :=
     then some (e.fn.name, e.fn.params, e.fn.body) else none)
   let S := { S with calls := calls, invs := R.invs.filter fun (_, g) => calls.any (·.1 == g) }
   gate
-    { names := N, sig := S, kinds := E
+    { names := N, sig := S, kinds := E, ranges := F
       defs := es.map fun e => (e.fn.name, e.fn.tparams, e.fn.params, e.fn.body, e.fn.body')
       scopes := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.scope)
       scopesAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.scope)

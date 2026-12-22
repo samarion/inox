@@ -49,14 +49,15 @@ theorem param_vars (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     have w := (param_alike hB hSo hC hT h).wfP
     intro vars vars' v
     refine Bool.eq_iff_iff.2 ?_
-    rw [Inox.SetOps.set_iff hO (w vars), Inox.SetOps.set_iff hO (w vars')]
+    rw [Inox.SetOps.set_iff hO fun x _ => w vars x, Inox.SetOps.set_iff hO fun x _ => w vars' x]
     simp only [env_types, ih vars vars']
   | map h h' hf hA hA' hn hV hV' hm ih ih' =>
     have w := (param_alike hB hSo hC hT h).wfP
     have w' := (param_alike hB hSo hC hT h').wfP
     intro vars vars' v
     refine Bool.eq_iff_iff.2 ?_
-    rw [Inox.SetOps.map_iff hO (w vars) (w' vars), Inox.SetOps.map_iff hO (w vars') (w' vars')]
+    rw [Inox.SetOps.map_iff hO (fun x _ => w vars x) fun x _ => w' vars x,
+      Inox.SetOps.map_iff hO (fun x _ => w vars' x) fun x _ => w' vars' x]
     simp only [env_types, ih vars vars', ih' vars vars']
   | tupleNil =>
     have w := (param_alike hB hSo hC hT .tupleNil).wfP
@@ -229,8 +230,8 @@ theorem queries_snd : ∀ (r0 re : List Expr) (rc : List (Expr × Expr)),
 section
 variable {O : Oracle}
 
-theorem elemKind_or (S : CSig) {T0 : Nat → Ty} {N : Inox.Bags.Names} {i : Nat}
-    (h : elemOk N S T0 i = true) :
+theorem elemKind_or (S : CSig) {T0 : Nat → Ty} {N : Inox.Bags.Names}
+    {F : List (Id × List Ty × Kind)} {i : Nat} (h : elemOk N S T0 F i = true) :
     S.sig.elemKind i = .elem i ∨ S.sig.elemKind i = elemKindAt S i := by
   simp only [elemOk, Bool.and_eq_true] at h
   have h1 := h.1.1.1.1.1
@@ -241,55 +242,10 @@ theorem elemKind_or (S : CSig) {T0 : Nat → Ty} {N : Inox.Bags.Names} {i : Nat}
     exact .inl (h1 ▸ rfl)
   | _ => exact .inr rfl
 
-theorem elemOfCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} :
-    ∀ (n : Nat) {T : Ty} {k : Kind}, elemOfCheck N S T0 [] n T k = true →
-      ElemOf S.sig N (fun _ => false) (fun _ _ _ => False) T0 (elemKindAt S) T k
-  | 0, _, _, h => by simp [elemOfCheck] at h
-  | n + 1, T, k, h => by
-    unfold elemOfCheck at h
-    rw [Bool.or_assoc, Bool.or_eq_true] at h
-    rcases h with h | h
-    · simp only [Bool.and_eq_true] at h
-      rw [kindEq_eq h.2]
-      exact .pure (pureCheck_sound h.1.1.1) (tyEq_eq h.1.1.2) h.1.2
-    rw [Bool.or_eq_true] at h
-    rcases h with h | h
-    · split at h
-      · simp at h
-      · cases h
-    split at h
-    · simp only [Bool.and_eq_true] at h
-      cases tyEq_eq h.1.1
-      exact .elem (elemOfCheck_sound n h.2) h.1.2
-    · split at h
-      · exact .tparam _
-      · cases h
-    · split at h
-      · rw [Bool.and_eq_true] at h
-        cases tyEq_eq h.1
-        exact .bag (elemOfCheck_sound n h.2)
-      · cases h
-    · split at h
-      · rw [Bool.and_eq_true] at h
-        exact .set (elemOfCheck_sound n h.2) (foCheck_sound h.1)
-      · cases h
-    · split at h
-      · simp only [Bool.and_eq_true] at h
-        exact .map (elemOfCheck_sound n h.1.2) (elemOfCheck_sound n h.2) (foCheck_sound h.1.1)
-      · cases h
-    · split at h
-      · exact .tupleNil
-      · cases h
-    · split at h
-      · rw [Bool.and_eq_true] at h
-        exact .tupleCons (elemOfCheck_sound n h.1) (elemOfCheck_sound n h.2)
-      · cases h
-    · cases h
-
 /-- The elements of bags are of `elemOk`, also those that the signature doesn't number, of the
 type of the integers. -/
 theorem elemOk_all {C : Coverage} (h : elemsOk C = true) (i : Nat) :
-    elemOk C.names C.sig (elemTy C) i = true := by
+    elemOk C.names C.sig (elemTy C) C.ranges i = true := by
   simp only [elemsOk, Bool.and_eq_true] at h
   by_cases hi : i < C.sig.elems.length
   · exact List.all_eq_true.1 h.2 i (List.mem_range.2 hi)
@@ -328,6 +284,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (hTW : O.TypingWF Re.program) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hsig : sigEmpty C.sig = true) (hel : elemsOk C = true)
+    (hF : rangesCheck L.N C.sig (elemTy C) C.ranges R0.program Re.program = true)
     (hext : (C.sig.extEq || !R0.extEq) = true) :
     ∃ R E, Base O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
@@ -366,7 +323,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (fun i hi => ⟨fun _ => true, ⟨fun c _ _ h => by simp [hc] at h, fun c _ _ h => by simp [hpc] at h⟩,
       by simpa [hi] using (ok i).1.2⟩)
     (fun i => tyEq_eq (ok i).1.1.1.1.2) (fun i => hnames ▸ (ok i).1.1.1.2)
-    (plainSorts_none _) (plainSorts_none _) (F := fun _ _ _ => False) (fun _ _ _ h => h.elim)
+    (plainSorts_none _) (plainSorts_none _) (rangesCheck_sound hF)
     (fun i hi => by
       have h := (ok i).2
       simp only [hi, Bool.not_true, Bool.false_or] at h
@@ -382,10 +339,10 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
   split at h
   · next L _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hcs⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, hcs⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
     have hok := coversRead_ok (Inox.Input.readInput certificate (some L.N))
     have hSo := sigOk_sound hok.1
-    obtain ⟨R, E, hB⟩ := base_of (O := O) hO hTW hSo hnames hb hsig hel hext
+    obtain ⟨R, E, hB⟩ := base_of (O := O) hO hTW hSo hnames hb hsig hel hF hext
     simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
     obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hcalls⟩ := hsig
     have hT := elems_at hO hel
