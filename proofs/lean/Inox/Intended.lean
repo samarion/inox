@@ -489,6 +489,12 @@ def step (P : Program) (ce : Id → List Ty → List Value → Result Value) (a 
         (Result.Ok (decide (a = b)))
       | _ =>
         Result.Stuck)
+    | (Value.GenericV _ _) =>
+      (match b with
+      | (Value.GenericV _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.TupleV xs) =>
       (match b with
       | (Value.TupleV ys) =>

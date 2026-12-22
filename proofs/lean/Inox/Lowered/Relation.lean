@@ -551,37 +551,28 @@ theorem varsEq_eq : ∀ {es : List Expr} {ys : List Id}, varsEq es ys = true →
     cases e <;> simp [varsEq] at h
     rw [h.1, varsEq_eq h.2]; rfl
 
-/-- Whether `es` are the lowerings in `Γ` of the integer variables of `ps`, in order: the arguments
-of the call of the constant of a lambda that captures them. -/
-def capsEq (Γ : Id → Option (Expr × LK)) : List Expr → List (Id × Id) → Bool
-  | [], [] => true
-  | e :: es, p :: ps => (match Γ p.1 with
-      | some (a, .int) => exprEq 10000 e a
-      | _ => false) && capsEq Γ es ps
-  | _, _ => false
-
-/-- The lowering `a` in `Γ` of the variable of `p` that the lambda of the constant `c` of `lamsC`
+/-- The lowering `a` in `Γ` of the variable of `p` that the lambda of the constant `c` of `lams`
 captures, of its kind `lamKind`, one of `lamK`. -/
 def CapArg (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) (p : Id × Id) (a : Expr) : Prop :=
   lamK S.eqSorts (S.lamKind c p.1) = true ∧ Γ p.1 = some (a, S.lamKind c p.1)
 
 /-- Whether `es` are the lowerings in `Γ` of the captures `ps` of the lambda named by `c`
 (`CapArg`). -/
-def capsEqC (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) :
+def capsEq (S : LSig) (c : Id) (Γ : Id → Option (Expr × LK)) :
     List Expr → List (Id × Id) → Bool
   | [], [] => true
   | e :: es, p :: ps => (match Γ p.1 with
       | some (a, k) => k.eqB (S.lamKind c p.1) && lamK S.eqSorts k && exprEq 10000 e a
-      | none => false) && capsEqC S c Γ es ps
+      | none => false) && capsEq S c Γ es ps
   | _, _ => false
 
-theorem capsEqC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
-    ∀ {es : List Expr} {ps : List (Id × Id)}, capsEqC S c Γ es ps = true →
+theorem capsEq_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
+    ∀ {es : List Expr} {ps : List (Id × Id)}, capsEq S c Γ es ps = true →
       List.Forall₂ (CapArg S c Γ) ps es
   | [], [], _ => .nil
   | e :: es, p :: ps, h => by
-    simp only [capsEqC, Bool.and_eq_true] at h
-    refine .cons ?_ (capsEqC_spec h.2)
+    simp only [capsEq, Bool.and_eq_true] at h
+    refine .cons ?_ (capsEq_spec h.2)
     have h1 := h.1
     split at h1
     · next a k hΓ =>
@@ -589,20 +580,8 @@ theorem capsEqC_spec {S : LSig} {c : Id} {Γ : Id → Option (Expr × LK)} :
       obtain ⟨⟨hk, hl⟩, h1⟩ := h1
       rw [exprEq_eq _ _ _ h1]; rw [LK.eqB_eq _ _ hk] at hΓ hl; exact ⟨hl, hΓ⟩
     · cases h1
-  | [], _ :: _, h => by simp [capsEqC] at h
-  | _ :: _, [], h => by simp [capsEqC] at h
-
-theorem capsEq_spec {Γ : Id → Option (Expr × LK)} : ∀ {es : List Expr} {ps : List (Id × Id)},
-    capsEq Γ es ps = true → List.Forall₂ (fun p a => Γ p.1 = some (a, .int)) ps es
-  | [], [], _ => .nil
-  | e :: es, p :: ps, h => by
-    simp only [capsEq, Bool.and_eq_true] at h
-    refine .cons ?_ (capsEq_spec h.2)
-    have h1 := h.1
-    split at h1
-    · rename_i a hΓ; rw [exprEq_eq _ _ _ h1]; exact hΓ
-    · cases h1
-  | [], _ :: _, h | _ :: _, [], h => by simp [capsEq] at h
+  | [], _ :: _, h => by simp [capsEq] at h
+  | _ :: _, [], h => by simp [capsEq] at h
 
 /-- Whether the variables `xs` of lowered lets of the arguments `es'` are distinct, one for
 each, and not free in them. -/
@@ -1077,6 +1056,9 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
     | .IfExpr c a (.BooleanLiteral true), .Or [nc, a'] =>
       Sub .prim k && boolHead a && lowersCheck S n ρ Γ (.Not c) nc .any &&
         lowersCheck S n (c :: ρ) Γ a a' .any
+    | .IfExpr c (.BooleanLiteral true) b, .Or [c', b'] =>
+      Sub .prim k && boolHead b && lowersCheck S n ρ Γ c c' .any &&
+        lowersCheck S n (.Not c :: ρ) Γ b b' .any
     | .Not (.Implies a b), .And [a', nb] =>
       Sub .prim k && lowersCheck S n ρ Γ a a' .any && lowersCheck S n (a :: ρ) Γ (.Not b) nb .any
     | .ElementOfSet a t, .ElementOfSet a' t' =>
@@ -1188,19 +1170,11 @@ def lowersCheck (S : LSig) : Nat → List Expr → (Id → Option (Expr × LK)) 
         (.SetAdd t' a')
     | .Lambda ps b, .FunctionInvocation c tps args =>
       match S.lams c with
-      | some (ps0, b0, h, m, caps) =>
-        exprEq 10000 (.Lambda ps0 b0) (.Lambda ps b) && Sub (.fn h m) k && S.lamOk ρ ps b && (caps.all fun p =>
-          occurs_free p.1 (.Lambda ps b) && match Γ p.1 with
-          | some (.FunctionInvocation y [] [], .int) | some (.FunctionInvocation y [] [], .prim)
-          | some (.FunctionInvocation y [] [], .bool) => y == p.2
-          | _ => false) &&
-        capsEq Γ args (S.lamArgs c) && (S.lamArgs c).all fun p => occurs_free p.1 (.Lambda ps b)
-      | none => match S.lamsC c with
-        | some (ps0, b0, h) =>
-          exprEq 10000 (.Lambda ps0 b0) (.Lambda ps b) && Sub (.code h) k && tps.isEmpty &&
-            capsEqC S c Γ args (S.lamArgs c) && S.lamOk ρ ps b &&
-            (S.lamArgs c).all fun p => occurs_free p.1 (.Lambda ps b)
-        | none => false
+      | some (ps0, b0, k0) =>
+        exprEq 10000 (.Lambda ps0 b0) (.Lambda ps b) && Sub k0 k && tps.isEmpty &&
+          capsEq S c Γ args (S.lamArgs c) && S.lamOk ρ ps b &&
+          (S.lamArgs c).all fun p => occurs_free p.1 (.Lambda ps b)
+      | none => false
     | e, e' => Sub .prim k && bvArm (lowersCheck S n ρ) Γ e e' (opK S) || bvWArm (lowersCheck S n ρ) Γ e e' k ||
       fpArm S (lowersCheck S n ρ) Γ e e' k ||
       (match e with
@@ -1507,6 +1481,11 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
   | iteOr {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {c a nc a' : Expr} (hh : boolHead a = true)
       (hc : Lowers S ρ Γ (.Not c) nc .any) (ha : Lowers S (c :: ρ) Γ a a' .any) :
       Lowers S ρ Γ (.IfExpr c a (.BooleanLiteral true)) (.Or [nc, a']) .prim
+  /-- A conditional whose then branch is `true` and whose else branch is a Boolean, as the
+  disjunction of its condition and its else branch. -/
+  | iteOrElse {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {c b c' b' : Expr} (hh : boolHead b = true)
+      (hc : Lowers S ρ Γ c c' .any) (hb : Lowers S (.Not c :: ρ) Γ b b' .any) :
+      Lowers S ρ Γ (.IfExpr c (.BooleanLiteral true) b) (.Or [c', b']) .prim
   /-- The negation of an implication, as the conjunction of its premise and the negation of its
   conclusion. -/
   | notImpl {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {a b a' nb : Expr} (ha : Lowers S ρ Γ a a' .any)
@@ -1836,7 +1815,7 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
       (hf : S.fields f = some f') (hk : S.fieldKinds f = some (s, k)) (hp : k.plain = true)
       (he : Lowers S ρ Γ e e' (.data s)) : Lowers S ρ Γ (.ADTSelector e f) (.ADTSelector e' f') k
   /-- Values of an uninterpreted sort are equal where their wrappers are. -/
-  | eqWrap {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {c : Id}
+  | eqWrap {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {c : Id × Id}
       (ha : Lowers S ρ Γ a a' (.wrap c)) (hb : Lowers S ρ Γ b b' (.wrap c)) :
       Lowers S ρ Γ (.Equals a b) (.Equals a' b') .prim
   /-- Values of a datatype whose equality is kept are equal where what they are lowered to
@@ -2111,29 +2090,17 @@ inductive Lowers (S : LSig) : List Expr → (Id → Option (Expr × LK)) → Exp
       (h : Lowers S ρ Γ (fpToBvEnc w sg e s r a) e' k)
       (hrl : S.isPartial = true → ∃ m, r = rmExpr m) :
       Lowers S ρ Γ (.FPToBV w sg r a) e' k
-  /-- A lambda whose closures the query names by the constant `c`, read as a call of a function
-without parameters: its value applies the code of the lambda's closures through `h` (`mkClo`).
-Each variable of primitive values that it captures is lowered to the call of a constant, whose
-value doesn't depend on the environment, or, for the integer variables of `S.lamArgs c`, to its
-lowering in `Γ`, which the call takes as its argument: a variable of the query in the query, and
-an expression of the parameters of a function in its body. -/
-  | lam {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id} {n : Nat}
-      {caps : List (Id × Id)} {tps : List Ty} (hl : S.lams c = some (ps, b, h, n, caps))
-      (hcap : ∀ p ∈ caps, ∃ k, Γ p.1 = some (.FunctionInvocation p.2 [] [], k) ∧
-        (k = .int ∨ k = .prim ∨ k = .bool))
-      (hfree : ∀ p ∈ caps, occurs_free p.1 (.Lambda ps b) = true)
-      {args : List Expr} (hvar : List.Forall₂ (fun p a => Γ p.1 = some (a, .int)) (S.lamArgs c) args)
-      (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true)
-      (hok : S.lamOk ρ ps b = true) :
-      Lowers S ρ Γ (.Lambda ps b) (.FunctionInvocation c tps args) (.fn h n)
-  /-- A lambda whose closures' codes the query names by the constant `c`: the call of `c` on the
-lowerings in `Γ` of the variables that the lambda captures (`CapArg`) (`S.lamArgs c`) is the code of the closure, which the dispatcher `h` applies. -/
-  | lamC {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c h : Id}
-      (hl : S.lamsC c = some (ps, b, h))
+  /-- A lambda whose closures the query names by the constant `c`: the call of `c` on the lowerings
+in `Γ` of the variables `S.lamArgs c` that the lambda captures (`CapArg`), variables of the query in
+the query and expressions of the parameters of a function in its body, gives the function value of
+the closure, of the kind `k`: the closure that calls the function that applies its code, or its
+code. -/
+  | lam {ρ : List Expr} {Γ : Id → Option (Expr × LK)} {ps : List Param} {b : Expr} {c : Id} {k : LK}
+      (hl : S.lams c = some (ps, b, k))
       {args : List Expr} (hvar : List.Forall₂ (CapArg S c Γ) (S.lamArgs c) args)
       (hfreeA : ∀ p ∈ S.lamArgs c, occurs_free p.1 (.Lambda ps b) = true)
       (hok : S.lamOk ρ ps b = true) :
-      Lowers S ρ Γ (.Lambda ps b) (.FunctionInvocation c [] args) (.code h)
+      Lowers S ρ Γ (.Lambda ps b) (.FunctionInvocation c [] args) k
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/

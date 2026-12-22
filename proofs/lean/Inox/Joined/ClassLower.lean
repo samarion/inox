@@ -66,7 +66,7 @@ theorem noColl_canonD : ∀ (v : Value), NoColl (canonD v) ↔ NoColl v
   | .ADTV c t xs => by simp only [canonD, NoColl]; exact noColls_canonDs xs
   | .SetV _ _ | .MapV _ _ _ _ => by simp [canonD, NoColl]
   | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .ClosureV _ _ _ | .PropV _ _ | .BagV _ _ => by simp [canonD]
+  | .RoundingModeV _ | .GenericV _ _ | .ClosureV _ _ _ | .PropV _ _ | .BagV _ _ => by simp [canonD]
 theorem noColls_canonDs : ∀ (xs : List Value), NoColls (canonDs xs) ↔ NoColls xs
   | [] => by simp [canonDs]
   | x :: xs => by simp only [canonDs, NoColls]; rw [noColl_canonD x, noColls_canonDs xs]
@@ -80,7 +80,7 @@ theorem noColl_of_plain : ∀ {v : Value}, Plain v → NoColl v
   | .SetV _ _, h | .MapV _ _ _ _, h | .ClosureV _ _ _, h | .PropV _ _, h | .BagV _ _, h => by
     simp [Plain] at h
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
-  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by simp [NoColl]
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ => by simp [NoColl]
 theorem noColls_of_plains : ∀ {vs : List Value}, Plains vs → NoColls vs
   | [], _ => trivial
   | _ :: _, h => ⟨noColl_of_plain h.1, noColls_of_plains h.2⟩
@@ -130,7 +130,7 @@ theorem eq_of_canonD_noColl {cs : List Constructor} {ss : List ADTSort} : ∀ (a
   | .IntV _, b, _, _, _, _, h | .BoolV _, b, _, _, _, _, h | .UnitV, b, _, _, _, _, h
   | .CharV _, b, _, _, _, _, h | .RealV _ _, b, _, _, _, _, h | .StringV _, b, _, _, _, _, h
   | .BVV _ _ _, b, _, _, _, _, h | .FPV _ _ _, b, _, _, _, _, h
-  | .RoundingModeV _, b, _, _, _, _, h | .ClosureV _ _ _, b, _, _, _, _, h => by
+  | .RoundingModeV _, b, _, _, _, _, h | .GenericV _ _, b, _, _, _, _, h | .ClosureV _ _ _, b, _, _, _, _, h => by
     cases b <;> simp_all [canonD]
 termination_by a _ T => (sizeOf a, sizeOf T)
 /-- `eq_of_canonD_noColl` position by position. -/
@@ -187,7 +187,7 @@ theorem ev_plain : ∀ {a b : Value}, Inox.Equivalent.EV a b → Plain a → a =
   | .MapV .., _, _, hp => by simp [Plain] at hp
   | .IntV _, _, h, _ | .BoolV _, _, h, _ | .UnitV, _, h, _ | .CharV _, _, h, _
   | .RealV .., _, h, _ | .StringV _, _, h, _ | .BVV .., _, h, _ | .FPV .., _, h, _
-  | .RoundingModeV _, _, h, _ => ((Inox.Equivalent.eqv_iff _ _).1 h).symm
+  | .RoundingModeV _, _, h, _ | .GenericV _ _, _, h, _ => ((Inox.Equivalent.eqv_iff _ _).1 h).symm
 /-- `ev_plain` position by position. -/
 theorem evs_plain : ∀ {xs ys : List Value}, Inox.Equivalent.EVs xs ys → Plains xs → xs = ys
   | [], [], _, _ => rfl
@@ -263,7 +263,7 @@ theorem noColl_ev : ∀ {a b : Value}, Inox.Equivalent.EV a b → (NoColl a ↔ 
     simp [NoColl]
   | .IntV _, _, h | .BoolV _, _, h | .UnitV, _, h | .CharV _, _, h
   | .RealV .., _, h | .StringV _, _, h | .BVV .., _, h | .FPV .., _, h
-  | .RoundingModeV _, _, h => by rw [(Inox.Equivalent.eqv_iff _ _).1 h]
+  | .RoundingModeV _, _, h | .GenericV _ _, _, h => by rw [(Inox.Equivalent.eqv_iff _ _).1 h]
 /-- `noColl_ev` position by position. -/
 theorem noColls_evs : ∀ {xs ys : List Value}, Inox.Equivalent.EVs xs ys → (NoColls xs ↔ NoColls ys)
   | [], [], _ => Iff.rfl

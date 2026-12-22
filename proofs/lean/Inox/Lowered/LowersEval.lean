@@ -37,7 +37,6 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLam : LamOk CT S C Cd G O P (LamPath O Ps S))
     (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -76,7 +75,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       obtain ⟨m, hm⟩ := Inox.FMono.asmD_node_as_inv hr
       rw [Inox.FLocal.ftruth_capture (Inox.FLocal.asmD_local _)] at hm
       have both := lowers_both (A := asmD noGraph O Ps (g (capture env p) [] p []))
-        hO hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk (Inox.FMono.asmD_le_asmC hO _)
+        hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Inox.FMono.asmD_le_asmC hO _)
         (ih _ _ _ []).1 (ih _ _ _ []).2 m.toNat hp
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ hTy hρ)
         (fun hp => both.2 hp B _ _ hΓ hTy hρ) m (Int.self_le_toNat m) r hm
@@ -96,7 +95,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       obtain ⟨bs', hbs'⟩ := bind_all_prims (hT.right (Θ' := [])) hv
       simp only [ftinstanceA, hbs] at hm
       have both := lowers_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
-        hO hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk (Inox.FMono.asmD_le_asmC hO _)
+        hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Inox.FMono.asmD_le_asmC hO _)
         (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' hρ' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' hρ' r' hr')
         (ih _ _ _ vs).2
         m.toNat hb
@@ -115,7 +114,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       simp only [finstanceA, hbs] at hm
       have hΓ' := envOk_foralls hΓ hT hv hbs hbs'
       obtain ⟨m', hm'⟩ := lowers_stuck (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
-        hO hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk (Inox.FMono.asmD_le_asmC hO _)
+        hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Inox.FMono.asmD_le_asmC hO _)
         (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' hρ' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' hρ' r' hr')
         (ih _ _ _ vs).2 hSP hAppS hUnS hUnTS
         m.toNat hb B _ _ hΓ' hTy (pathOk_bindAll hρ hbs) m (Int.self_le_toNat m) hm
@@ -167,7 +166,6 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLam : LamOk CT S C Cd G O P (LamPath O Ps S))
     (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -190,9 +188,9 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
           Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧
             ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
               ∀ fuel' : Int, max fuel B' ≤ fuel' → feval G O P fuel' env' e' = .Ok v' :=
-  fun n _ _ _ _ _ _ h => (lowers_both hO hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk (Asm.Le.refl _)
-    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).1
-    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).2 n h).1
+  fun n _ _ _ _ _ _ h => (lowers_both hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Asm.Le.refl _)
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).1
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).2 n h).1
 
 /-- A lowered proposition, or expression of a primitive value, holds where the one of the input
 does, and fails where it does. -/
@@ -220,7 +218,6 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLam : LamOk CT S C Cd G O P (LamPath O Ps S))
     (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -240,9 +237,9 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (hTy : TyOk O Θ env)
     (hρ : PathOk O Ps ρ env) {fuel : Int} {r : Bool} (hr : ftruth noGraph O Ps fuel env e = .Ok r) :
     ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' e' = .Ok r := by
-  have both := lowers_both hO hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk (Asm.Le.refl _)
-    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).1
-    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).2 fuel.toNat h
+  have both := lowers_both hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Asm.Le.refl _)
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).1
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).2 fuel.toNat h
   obtain ⟨B', _, em⟩ := operand_truth (both.1 B env env' hΓ hTy hρ)
     (fun hp => both.2 hp B env env' hΓ hTy hρ) fuel (Int.self_le_toNat fuel) r hr
   exact ⟨max fuel B', em⟩
@@ -273,7 +270,6 @@ theorem lowers_stuckC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLam : LamOk CT S C Cd G O P (LamPath O Ps S))
     (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -294,10 +290,10 @@ theorem lowers_stuckC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (hρ : PathOk O Ps ρ env) {fuel : Int} (hs : feval noGraph O Ps fuel env e = .Stuck) :
     ∃ m : Int, feval G O P m env' e' = .Stuck :=
   by
-  obtain ⟨m, hm⟩ := lowers_stuck hO hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk
+  obtain ⟨m, hm⟩ := lowers_stuck hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk
     (Asm.Le.refl _)
-    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).1
-    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).2
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).1
+    (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).2
     (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2
     fuel.toNat h B env env' hΓ hTy hρ fuel (Int.self_le_toNat fuel) hs
   exact ⟨m, peelK_stuck (hm m (Int.le_refl _))⟩
@@ -330,7 +326,6 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLam : LamOk CT S C Cd G O P (LamPath O Ps S))
     (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -369,7 +364,7 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       simp only [Inox.FMono.leafT, show ¬ fuel ≤ 0 by omega, ite_false, hp, ite_true] at hr
       rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hr
       have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
-      exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hPS
+      exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
         (Θ := tparams.zip θ) (by simpa [propK, hp] using h) hE
         (tyOk_bind hO (tysAt_resolve hO hTy hθ)) pathOk_nil hr
     | Stuck => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
@@ -405,7 +400,6 @@ theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLam : LamOk CT S C Cd G O P (LamPath O Ps S))
     (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -448,7 +442,7 @@ theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
       rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hr
       obtain ⟨m', hr⟩ := himp _ _ hr
       have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
-      exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hPS
+      exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
         (Θ := tparams.zip θ) (by simpa [propK, hp'] using h) hE
         (tyOk_bind hO (tysAt_resolve hO hTy hθ)) pathOk_nil hr
     | Stuck => rw [hc] at hr; simp [Inox.FMono.leafT] at hr

@@ -320,67 +320,44 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
     · obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h
       simp only [fevalA, ih _ _ h1]
 
-/-- The value `w` of the variable `x` that the lambda of the constant `c` of `lamsC` captures, and
-the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, one
-of `lamK`, and its lowering, which is the code of a function value. -/
-def LamArgV (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v : Value) : Prop :=
-  lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧ VR S.ctors C w v
+/-- The value `w` of the variable `x` that the lambda of the constant `c` of `lams` captures, and
+the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, one of
+`lamK`, and its lowering at this kind, with codes that `CT` accepts. -/
+def LamArgV (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v : Value) :
+    Prop :=
+  lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧
+    VK S.ctors C (S.lamKind c x) w v CT
 
-/-- The code `v` of the function value `w` that the lambda of the constant `c` captures at the
-variable `x` is one that `CT` accepts for the dispatcher of `x`. -/
-def LamCT (CT : DCodes) (S : LSig) (c x : Id) (w v : Value) : Prop :=
-  ∀ g, S.lamKind c x = .code g → CT.plain = true ∨ DF CT (.code g) w v
-
-/-- The lambdas that `S` lowers to closures of function graphs (`LSig.lams`) are of their kinds
-and have codes of `C`, of those that `CT` accepts, that the graph `G` of their constants gives at the values of the variables
-they capture, in any environment of these values. -/
-def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) (O : Oracle)
-    (P : Program) (Lp : List Param → Expr → Env → Prop := fun _ _ _ => True) : Prop :=
-  ∀ c ps b h n caps, S.lams c = some (ps, b, h, n, caps) → ∀ env,
-    capture env (.Lambda ps b) = env → Lp ps b env →
-    (∀ p ∈ caps, ∃ w fuel, fcall G O P fuel p.2 [] [] [] = .Ok w ∧
-      lookup_var (env_vars env) p.1 = .Ok w) →
-    ∀ vs, List.Forall₂ (fun p w => lookup_var (env_vars env) p.1 = .Ok w ∧ ∃ i, w = .IntV i)
-      (S.lamArgs c) vs →
-    Has S.kinds Cd (.fn h n) (.ClosureV ps b env) ∧ ∃ j B ps', codesAt CT h C j = some B ∧
-      B (.ClosureV ps b env) ∧ (param_ids ps').Nodup ∧ (param_ids ps').length = n ∧
-      ∃ gc, G c = some gc ∧ gc vs = .Ok (mkClo h ps' j)
-
-/-- A lambda that captures code values: in any environment that it captures, of any type
-environment, it has its kind and its code, which the graph gives from its arguments. -/
-def LamCodeOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph)
+/-- The lambdas that `S` names by constants (`LSig.lams`): in any environment that a lambda
+captures, of any type environment, its closure is of its kind, and the graph `G` of its constant
+gives the lowering of the closure at this kind from the arguments that stand for the captured
+values. Only the lambdas created where `Lp` holds of them count. -/
+def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph)
     (Lp : List Param → Expr → Env → Prop := fun _ _ _ => True) : Prop :=
-  ∀ c ps b h, S.lamsC c = some (ps, b, h) → ∀ env,
+  ∀ c ps b k, S.lams c = some (ps, b, k) → ∀ env,
     capture env (.Lambda ps b) = env → Lp ps b env →
     ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
-        LamArgV S C Cd c p.1 w v) (S.lamArgs c) vs →
-    List.Forall₂ (fun p v => ∀ w, lookup_var (env_vars env) p.1 = .Ok w → LamCT CT S c p.1 w v)
-      (S.lamArgs c) vs →
-    Has S.kinds Cd (.code h) (.ClosureV ps b env) ∧ ∃ j B, codesAt CT h C j = some B ∧
-      B (.ClosureV ps b env) ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok (.IntV j)
+        LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) vs →
+    Has S.kinds Cd k (.ClosureV ps b env) ∧
+      ∃ v', VK S.ctors C k (.ClosureV ps b env) v' CT ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok v'
 
 /-- The typing symbols of `S.valKinds` hold of what the values of their kinds are lowered to. -/
 def ValTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph) : Prop :=
   ∀ t, ∀ k ∈ S.valKinds t, ∃ gt, G t = some gt ∧ ∀ v v', Has S.kinds Cd k v →
     VK S.ctors C k v v' CT → gt [v'] = .Ok (.BoolV true)
 
-/-- What the graph gives of the values that the expressions of the query build: the codes of the
-lambdas that capture code values, and the typings of values. -/
+/-- What the graph gives of the values that the expressions of the query build: the lowerings of
+the closures of the lambdas that the query names, and the typings of values. -/
 structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (G : Graph)
     (Lp : List Param → Expr → Env → Prop := fun _ _ _ => True) : Prop where
-  lamC : LamCodeOk CT S C Cd G Lp
+  lam : LamOk CT S C Cd G Lp
   typ : ValTypOk CT S C Cd G
 
-/-- The lambdas of `LamOk` may only be those created where `Lp` holds of them, such as the
-lambdas that the input creates on a path where they terminate (`LamPath`). -/
-theorem LamOk.path {CT : DCodes} {S : LSig} {C : Codes} {Cd : Id → Value → Prop} {G : Graph}
-    {O : Oracle} {P : Program} {Lp : List Param → Expr → Env → Prop} (h : LamOk CT S C Cd G O P) :
-    LamOk CT S C Cd G O P Lp :=
-  fun c ps b hh n caps hl env hc _ => h c ps b hh n caps hl env hc trivial
-
+/-- The lambdas of `ValuesOk` may only be those created where `Lp` holds of them, such as the
+lambdas that the input creates on a path that the signature accepts (`LamPath`). -/
 theorem ValuesOk.path {CT : DCodes} {S : LSig} {C : Codes} {Cd : Id → Value → Prop} {G : Graph}
     {Lp : List Param → Expr → Env → Prop} (h : ValuesOk CT S C Cd G) : ValuesOk CT S C Cd G Lp :=
-  ⟨fun c ps b hh hl env hc _ => h.lamC c ps b hh hl env hc trivial, h.typ⟩
+  ⟨fun c ps b k hl env hc _ => h.lam c ps b k hl env hc trivial, h.typ⟩
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
@@ -2862,7 +2839,7 @@ theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
     obtain ⟨-, j, tpb, rfl, rfl⟩ := hb
     refine ⟨decide (i = j), by rw [hO.value_eq]; simp, ?_⟩
     rw [hO.value_eq]
-    simp only [hne c, dite_true]
+    simp only [hne c.2, dite_true]
     rw [hO.values_eq]
     simp only []
     rw [hO.value_eq]
@@ -2977,8 +2954,8 @@ theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option I
     | wrap j =>
     have : j = i := by
       rcases he with he | he
-      · exact Value.IntV.inj (veq_prim hO rfl he)
-      · exact (Value.IntV.inj (veq_prim hO rfl he)).symm
+      · exact (Value.GenericV.inj (veq_prim hO rfl he)).2
+      · exact (Value.GenericV.inj (veq_prim hO rfl he)).2.symm
     subst this
     exact ⟨j, tps, rfl, rfl⟩
   | data s =>

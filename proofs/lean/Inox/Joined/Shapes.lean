@@ -403,14 +403,14 @@ theorem tcv_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List C
     cases hl : lookup_type tenv x with
     | none =>
       rw [resolveT_tp_none hl]
-      have : ∃ i, v = .IntV i := by
+      have : ∃ i, v = .GenericV x i := by
         rcases h with h | h
         · rw [Oracle.rhsWith_hs_tparam_none _ (by simpa only [env_types] using hl)] at h
-          cases v <;> simp at h; exact ⟨_, rfl⟩
+          cases v <;> simp at h; subst h; exact ⟨_, rfl⟩
         · rw [Oracle.rhsWith_tparam_none _ (by simpa only [env_types] using hl)] at h
-          cases v <;> simp at h; exact ⟨_, rfl⟩
+          cases v <;> simp at h; subst h; exact ⟨_, rfl⟩
       obtain ⟨i, rfl⟩ := this
-      exact .base rfl
+      exact .base (by simp [baseV, erase])
     | some b =>
       obtain ⟨y, u, uenv⟩ := b
       have hsz := Intended.lookup_type_size hl

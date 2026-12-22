@@ -243,7 +243,6 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLam : LamOk CT S C Cd G O P (LamPath O Ps S))
     (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
@@ -316,7 +315,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       rintro hpf ⟨bs, hbs⟩ ⟨ms, hms⟩
       simp only [finstanceA, hbs] at hms
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
-      obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef
+      obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
         hMerge hBase hDk hPS hpf hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx hms
       refine hns' (hC.partialP hpf) ⟨_, hbs'⟩ ⟨max m' 1, ?_⟩
       simp only [finstanceA, hbs']
@@ -328,7 +327,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hm
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
       obtain ⟨hh, v', rv, hm2⟩ :=
-        lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hPS hS0
+        lowers_eval0U hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0
           hNR m.toNat (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m
           (Int.self_le_toNat m) _ hev
       obtain rfl := vt_prim_bool hh hvt

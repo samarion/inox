@@ -19,7 +19,7 @@ open Inox.Bridge
 open Inox.Lowered (exprEq exprEq_eq)
 
 mutual
-/-- The free variables of an expression of `inScope`, possibly with repetitions. -/
+/-- The free variables of an expression, possibly with repetitions. -/
 def fvsE : Expr → List Id
   | .Variable x => [x]
   | .Let y a b => fvsE a ++ (fvsE b).filter (· != y)
@@ -28,24 +28,38 @@ def fvsE : Expr → List Id
   | .LessEquals a b | .GreaterEquals a b | .StringConcat a b | .BVAnd a b | .BVOr a b
   | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b
   | .FPMax a b | .FPMin a b | .FPRound a b | .Sqrt a b | .FPLessThan a b | .FPGreaterThan a b
-  | .FPLessEquals a b | .FPGreaterEquals a b | .FPCast _ _ a b | .FPToBV _ _ a b =>
+  | .FPLessEquals a b | .FPGreaterEquals a b | .FPCast _ _ a b | .FPToBV _ _ a b
+  | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b | .SetIntersection a b | .SetUnion a b
+  | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b | .BagIntersection a b
+  | .BagUnion a b | .BagDifference a b | .MapApply a b | .PropImplies a b | .PropEquals a b
+  | .PropAssume a b | .ExtEquals a b | .ExtElementOfSet a b | .ExtSubsetOf a b =>
     fvsE a ++ fvsE b
   | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c
-  | .FPDiv a b c => fvsE a ++ fvsE b ++ fvsE c
+  | .FPDiv a b c | .MapUpdated a b c | .MapMerge a b c | .PropIf a b c => fvsE a ++ fvsE b ++ fvsE c
   | .FPFMA a b c d => fvsE a ++ fvsE b ++ fvsE c ++ fvsE d
   | .Not a | .UMinus a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _
   | .StringLength a | .BVNot a | .BVNarrowingCast a _ | .BVWideningCast a _
   | .BVUnsignedToSigned a | .BVSignedToUnsigned a | .BVToInt a | .IntToBV _ _ a | .FPUMinus a
   | .FPAbs a | .FPToReal a | .FPFromBinary _ _ a | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a
-  | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a | .FPIsSubnormal a => fvsE a
+  | .FPIsNegative a | .FPIsPositive a | .FPIsNormal a | .FPIsSubnormal a | .PropNot a => fvsE a
   | .Application f es => fvsE f ++ fvsL es
   | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es | .And es | .Or es
-  | .UninterpretedCall _ _ es => fvsL es
-  | _ => []
+  | .UninterpretedCall _ _ es | .FiniteSet es _ | .PropAnd es | .PropOr es => fvsL es
+  | .Lambda ps b | .Forall ps b => (fvsE b).filter fun x => !(param_ids ps).contains x
+  | .FiniteBag ps _ => fvsP ps
+  | .FiniteMap ps a _ _ => fvsP ps ++ fvsE a
+  | .Error | .CharLiteral _ | .BVLiteral _ _ _ | .IntegerLiteral _ | .FractionLiteral _ _
+  | .FPLiteral _ _ _ | .BooleanLiteral _ | .StringLiteral _ | .UnitLiteral
+  | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
+  | .RoundTowardNegative | .RoundTowardZero => []
 /-- `fvsE` of each expression. -/
 def fvsL : List Expr → List Id
   | [] => []
   | e :: es => fvsE e ++ fvsL es
+/-- `fvsE` of both expressions of each pair. -/
+def fvsP : List ExprPair → List Id
+  | [] => []
+  | .ExprPair a b :: ps => fvsE a ++ fvsE b ++ fvsP ps
 end
 
 /-- The variables that the lambda of the parameters `ps` and the body `b` captures. -/
