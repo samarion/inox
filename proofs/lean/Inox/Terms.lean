@@ -2144,6 +2144,74 @@ def withSkolems (base : List Term) (cs : List (Term × Term × Term × Term)) (f
       names := addClauseNames names sk.clauses
   return out.toList
 
+/-- The implications of `t` with the hypothesis `w`, which `t` itself isn't. -/
+def innerImplied (w : Term) : Term → List Term
+  | .Apply (.Apply (.UOp .imp) a) b =>
+    impliedIn w a ++ (if a == w then [] else impliedIn w b)
+  | .Apply f a => impliedIn w f ++ impliedIn w a
+  | _ => []
+where
+  /-- The conclusions of the implications of a term with the hypothesis `w`. -/
+  impliedIn (w : Term) : Term → List Term
+    | .Apply (.Apply (.UOp .imp) a) b => if a == w then [b] else impliedIn w a ++ impliedIn w b
+    | .Apply f a => impliedIn w f ++ impliedIn w a
+    | _ => []
+
+/-- The steps `fresh` with those of the arguments at which the certificate unrolls the typings of
+function values with refined parameters or results. Such a typing is `(=> w R)`, for the refinement
+`R` of the result at an argument `x` that nothing defines, with facts `(=> w D)` for the refinements
+`D` of the argument, and `(= w (and b c))` for a constant `c` that nothing defines either. The argument
+is a counterexample (`Step.skolem`) of the quantifier over `x` of `(=> D R)`, whose variable has the
+name of `Inox.TypedTerms.argName`, and `c` is that `(=> D R)` is false. `facts` are the facts with their
+tags. Nothing relies on this: the check decides it. -/
+def withTypingArgs (base : List Term) (facts : List (Term × Option (String × String)))
+    (fresh : List Step) : List Step := Id.run do
+  let baseNames := addClauseNames {} base
+  let isRoot (st : Step) : Bool := match st with | .root _ => true | _ => false
+  let undefined (c : Term) : Bool := fresh.all (fun st => isRoot st || st.const != c) &&
+    match asConst (__eo_to_smt c) with
+    | some (s, _) => !baseNames.contains s
+    | none => false
+  let mut out := fresh
+  for st in fresh do
+    let (w, c) := match st with
+      | .define w (.Apply (.Apply (.UOp .and) _) c@(.UConst _ _))
+      | .define w (.Apply (.Apply (.UOp .and) _) (.Apply (.Apply (.UOp .and) c@(.UConst _ _))
+          (.Boolean true))) => (w, some c)
+      | st => (st.const, none)
+    let some c := c | continue
+    if !undefined c then continue
+    -- the symbols that name values under `w`
+    let σ := fresh.filterMap fun st => match st with
+      | .defineGuarded v g rhs => if g == w then some (v, rhs) else none
+      | _ => none
+    let close (t : Term) : Term := (List.range 8).foldl (fun t _ => replaceAll σ t) t
+    let ds := (facts.filterMap fun (t, tag) => match t with
+      | .Apply (.Apply (.UOp .imp) g) d =>
+        if g == w && (tag.map (·.2)) == some "guarded" then some (close d) else none
+      | _ => none).eraseDups
+    let rs := ((facts.flatMap fun (t, _) => innerImplied w t).map close).eraseDups
+    let [r] := rs | continue
+    let ψ := ds.foldr (fun d t => Term.Apply (.Apply (.UOp .imp) d) t) r
+    let [x] := (valueConsts [] ψ).filter undefined | continue
+    let .UConst _ T := x | continue
+    let v := Term.Var (.String (SmtEval.native_string_lit "$arg0")) T
+    let q := Term.Apply (.Apply (.UOp .forall) (.Apply (.Apply .__eo_List_cons v) .__eo_List_nil))
+      (replaceAll [(x, v)] ψ)
+    let steps := [Step.skolem x q ψ, .define c (.Apply (.UOp .not) ψ)]
+    let rest := out.filter fun st => !(isRoot st && (st.const == x || st.const == c))
+    let mentions (st : Step) : Bool := st.clauses.any fun t =>
+      let cs := constTerms [] t
+      cs.contains x || cs.contains c
+    let before := rest.takeWhile (!mentions ·)
+    let after := rest.drop before.length
+    let names := before.foldl (fun ns st => addClauseNames ns st.clauses) baseNames
+    let others := constTerms [] ψ
+    if freshB steps[0]! names && freshB steps[1]! (addClauseNames names steps[0]!.clauses) &&
+        after.all fun st => !others.contains st.const then
+      out := before ++ steps ++ after
+  return out
+
 /-- The definitions `(= c l)` of the variables `c` of the lambdas of the equations `lams` that the
 base clauses don't mention, as the variable `l` of another lambda that they mention and whose
 equation is that of `c` with `l` for `c`: a comparison of two function values goes through fresh
@@ -2519,10 +2587,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => false
     let fresh := unconstrained eqs base fresh defs facts placed given ++ fresh
     let falses := unreachedDefs fresh defs unreached
+    let tags := factTags checked counts ruleTerms (fresh ++ fresh0) ++
+      (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++ strict.map fun _ => none
     let facts := facts ++ cyclic ++ strict
     .ok { assums := [], base,
-          fresh := withSkolems base (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
-            (addDefinitions eqs base fresh (defs ++ copies ++ falses)),
+          fresh := withTypingArgs base (facts.zip tags) (withSkolems base
+            (sks.map fun (c, k, q, ψ, _) => (c, k, q, ψ))
+            (addDefinitions eqs base fresh (defs ++ copies ++ falses))),
           facts, derived, equations := eqs, tuples := tups,
           lambdas := lams,
           instances := instances.1, shared := trues,
@@ -2536,9 +2607,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
             (completeFacts.map fun (_, c) => ("complete", c)) ++
             (cyclic.map fun _ => ("Enables", .atom "cycle")) ++
             strict.map fun _ => ("Define", .atom "guarded"), cx,
-          tags := factTags checked counts ruleTerms (fresh ++ fresh0) ++
-            (completeFacts.map fun _ => none) ++ (cyclic.map fun _ => none) ++
-            strict.map fun _ => none,
+          tags,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
           -- those of the instances read with their definitions in place are only steps: their
           -- counterexamples are fresh, and no source expression has their instances
