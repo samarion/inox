@@ -307,4 +307,97 @@ theorem inputSolution_addDiff (hO : O.Sound) (hR : O.Respects) {R : InputRead}
 
 end
 
+/-- A function value of a type of function values, in a program whose functions are total, has a
+value at arguments of the types of its parameters. -/
+theorem has_of_total {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+    {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {eq : FunctionEquality} {E : List Binding} {Ts : List Ty} {U : Ty} {f : Value}
+    (h : O.has_type (.Program fs cs ss is eq .TotalFunctions) (.Env [] E) f (.FunctionType Ts U) = true)
+    {xs : List Value} (hxs : O.have_types (.Program fs cs ss is eq .TotalFunctions) (.Env [] E) xs Ts = true) :
+    ∃ a, Has O (.Program fs cs ss is eq .TotalFunctions) f xs a := by
+  (rw [(hTW.so hO).has_type] at h <;> try twf)
+  cases f <;> simp only [Bool.and_eq_true, Bool.false_eq_true] at h
+  obtain ⟨-, hterm, -⟩ := h
+  have hd := hTW.true_detC (.function_terminates _ _ _ _) (by simp [Question.IsExt])
+    (by simpa only [Oracle.answer] using hterm)
+  have hr := hd.rhs hTW.consistentC
+  simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
+  have := hr xs
+  simp only [Oracle.answer, hxs, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
+  obtain ⟨n, a, ha⟩ := this
+  exact ⟨a, n, by rwa [apply_with_answer'] at ha⟩
+
+theorem have_types_sh {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : List Binding} :
+    ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, Sh P T) → TRL O P Ts xs xs →
+    O.have_types P (.Env [] E) xs Ts = true
+  | [], [], _, _ => hO.det Oracle.Det.have_types_nil
+  | T :: _, x :: _, hT, .cons h t =>
+    hTW.have_types_cons_up hO
+      ((has_type_sh hO hTW hTW _ T x E (Nat.lt_succ_self _) (hT T List.mem_cons_self)).2 (tr_valTy h))
+      (have_types_sh hO hTW (fun U hU => hT U (List.mem_cons_of_mem _ hU)) t)
+
+/-- A definition of whether two function values differ: `¬(f(ws) = g(ws))`, where `f` and `g` are of
+the type of function values of parameters of the types `Ts` and of results of the type `U`. -/
+structure DiffDef where
+  f : Expr
+  g : Expr
+  ws : List Id
+  Ts : List Ty
+  U : Ty
+
+/-- The input extended by the definitions `ds`, one after the other. -/
+def InputRead.addDiffs (R : InputRead) : List DiffDef → InputRead
+  | [] => R
+  | d :: ds => (R.addDiff d.f d.g d.ws d.Ts).addDiffs ds
+
+/-- What `inputSolution_addDiff` asks of a definition, in every solution of `R`. -/
+def DiffStep (O : Oracle) (R : InputRead) (d : DiffDef) : Prop :=
+  (∀ T ∈ d.Ts, Sh R.program T) ∧ Sh R.program d.U ∧ d.ws.Nodup ∧ d.ws.length = d.Ts.length ∧
+  (∀ w ∈ d.ws, w ∉ R.vars.map Prod.fst ∧ R.funTys.lookup w = none ∧
+    (∀ q ∈ R.query, occurs_free w q = false) ∧
+    (∀ p ∈ R.vars, occurs_free_type w (R.tyOf p.1 p.2) = false) ∧
+    occurs_free w d.f = false ∧ occurs_free w d.g = false) ∧
+  ∀ vs, InputSolution O R vs → ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∃ n fv gv,
+    eval O R.program true n (.Env [] bs) d.f = .Ok fv ∧
+    eval O R.program true n (.Env [] bs) d.g = .Ok gv ∧
+    ExtV O R.program (.FunctionType d.Ts d.U) fv ∧ ExtV O R.program (.FunctionType d.Ts d.U) gv ∧
+    O.ext_equal R.program fv gv = false ∧
+    O.has_type R.program (.Env [] bs) fv (.FunctionType d.Ts d.U) = true ∧
+    O.has_type R.program (.Env [] bs) gv (.FunctionType d.Ts d.U) = true
+
+/-- `DiffStep` of each definition, in the input extended by those before it. -/
+def DiffsOk (O : Oracle) (R : InputRead) : List DiffDef → Prop
+  | [] => True
+  | d :: ds => DiffStep O R d ∧ DiffsOk O (R.addDiff d.f d.g d.ws d.Ts) ds
+
+/-- Every solution of `R` extends to a solution of `R` extended by definitions of `DiffsOk`, in a
+program whose functions are total and that compares functions by their values. -/
+theorem inputSolution_addDiffs {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hEC : O.ExtCoherent) :
+    ∀ (ds : List DiffDef) {R : InputRead}, O.TypingWF R.program → IsExt R.program → R.total = true →
+    DiffsOk O R ds → ∀ {vs : List Value}, InputSolution O R vs →
+    ∃ xs, InputSolution O (R.addDiffs ds) (vs ++ xs)
+  | [], _, _, _, _, _, _, h => ⟨[], by simpa [InputRead.addDiffs] using h⟩
+  | d :: ds, R, hTW, hE, htot, ⟨⟨hTs, hU, hnd, hlen, hfr, hfg⟩, hok⟩, vs, hsol => by
+    have hP : R.program = .Program R.funs R.ctors R.sorts R.interps
+        (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
+      simp [InputRead.program, htot]
+    obtain ⟨xs, hxs⟩ := inputSolution_addDiff hO hR hTW hEC hE htot hsol hTs hU hnd hlen hfr
+      fun bs hbs => by
+        obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne, htf, htg⟩ := hfg vs hsol bs hbs
+        refine ⟨n, fv, gv, hf, hg, hfE, hgE, hne, fun xs hx => ?_⟩
+        have hh := have_types_sh hO hTW (E := bs) hTs hx
+        rw [hP] at htf htg hh
+        obtain ⟨a, ha⟩ := has_of_total hO hTW htf hh
+        obtain ⟨c, hc⟩ := has_of_total hO hTW htg hh
+        exact ⟨⟨a, by rw [hP]; exact ha⟩, c, by rw [hP]; exact hc⟩
+    obtain ⟨ys, hys⟩ := inputSolution_addDiffs hO hR hEC ds (R := R.addDiff d.f d.g d.ws d.Ts) hTW hE htot hok hxs
+    exact ⟨xs ++ ys, by simpa [InputRead.addDiffs, List.append_assoc] using hys⟩
+
+/-- An input has no solution where its extension by definitions of `DiffsOk` has none. -/
+theorem no_solution_of_addDiffs {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hEC : O.ExtCoherent)
+    {R : InputRead} (hTW : O.TypingWF R.program) (hE : IsExt R.program) (htot : R.total = true)
+    {ds : List DiffDef} (hok : DiffsOk O R ds)
+    (h : ∀ vs, ¬ InputSolution O (R.addDiffs ds) vs) : ∀ vs, ¬ InputSolution O R vs :=
+  fun _ hsol => let ⟨_, hx⟩ := inputSolution_addDiffs hO hR hEC ds hTW hE htot hok hsol; h _ hx
+
 end Inox.Joined
