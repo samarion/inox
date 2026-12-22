@@ -700,14 +700,14 @@ ones, or from the predicates of the members of the sets of the input. The rules 
 - `Inox.Rules.extraRulesB` for `Dispatched`, `SameLambda` and `Witness`,
 - `bodyInstNI` and `enablesEqB`, where the signatures are first-order (`noFunSigsCheck`),
 - `openJunctionB` for the completeness of open junctions, `equalityI` under the laws that
-  `eqLawsCheck` shows, and `factRulesWithB` for the other kinds.
+  `eqLawsCheck` shows, and `factRulesWithB` for the other kinds, and
+- `Inox.Rules.lamFactsB` for the applications and the equalities of the lambdas of the query and of
+  the bodies of functions, where the program is total
+  ([`Inox/Certify/Lambdas.lean`](../Inox/Certify/Lambdas.lean), [what is missing](not-proved.md)).
 
 The steps are hints: `arranged` ([`Inox/Rules/Arrange.lean`](../Inox/Rules/Arrange.lean)) puts those
 that depend on each other together, and `startChoices` chooses what their targets mean. An input with
 bags takes the same arm, through the encoding of its bags (`bagsWhy`).
-
-The section `LambdaRules` of `Inox/Certify/Rules.lean` has the soundness lemmas of the checks of the
-sites of the lambdas, which no arm uses yet.
 
 **Running it.** `inox-solution`, an executable of the verification package
 ([`SolutionMain.lean`](../SolutionMain.lean)), prints `no solution` for each certificate of its files

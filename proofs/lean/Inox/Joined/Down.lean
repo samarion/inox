@@ -1503,7 +1503,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -1646,7 +1646,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -2517,20 +2517,6 @@ noncomputable def codes (cd : Value → Int) (j : Int) : Option (Value → Prop)
 theorem codes_eq (cd : Value → Int) (v : Value) :
     codes cd (cd v) = some fun u => cd u = cd v := by
   simp only [codes, exists_apply_eq_apply, ite_true]
-
-open Classical in
-/-- The function values by their codes at types: a code stands for the function values that `cd`
-gives it at some type. -/
-noncomputable def codesT (cd : Ty → Value → Int) (j : Int) : Option (Value → Prop) :=
-  if ∃ T v, cd T v = j then some fun u => ∃ T, cd T u = j else none
-
-theorem codesT_eq (cd : Ty → Value → Int) (T : Ty) (v : Value) :
-    codesT cd (cd T v) = some fun u => ∃ T', cd T' u = cd T v := by
-  simp only [codesT, ite_eq_left (⟨T, v, rfl⟩ : ∃ T' v', cd T' v' = cd T v)]
-
-theorem codesT_code (cd : Ty → Value → Int) (T : Ty) (v : Value) :
-    ∃ B, codesT cd (cd T v) = some B ∧ B v :=
-  ⟨_, codesT_eq cd T v, T, rfl⟩
 
 theorem beh_refl (O : Oracle) (P : Program) (v : Value) : Beh O P v v := fun _ _ => Iff.rfl
 

@@ -162,6 +162,8 @@ doesn't (`!pos`), given what `recP` and `recN` say of its parts in the context `
 fuel):
 - an assumption of the query whose condition holds (`Gd`), or is what the condition of an
   assumption of the input is lowered to (`H`), over what the proposition is lowered to;
+- the same of an assumption of a proposition of the query (`PropAssume`), whose condition holds
+  where the assumption of `true` under it does;
 - an implication of the query whose premise holds (`gdT`), to what the proposition is lowered
   to;
 - the body of an assumption of the input, of a Boolean (`Assume`) or of a proposition
@@ -183,6 +185,11 @@ def wrapLow {C : Type} (H : Expr → Expr → Bool) (Gd : Expr → Bool)
         | .Assume q b => H q g' && rec' γ b b'
         | _ => false)
     | .Implies g' b' => evalShape pos b' && gdT Gd g' && rec' γ e b'
+    | .PropAssume g' b' => evalShape pos b' &&
+        (Gd (.PropAssume g' (.BooleanLiteral true)) && rec' γ e b' ||
+          match e with
+          | .PropAssume q b => H q (.PropAssume g' (.BooleanLiteral true)) && rec' γ b b'
+          | _ => false)
     | _ => false) ||
   match e with
   | .Assume _ b | .PropAssume _ b => rec' γ b e'
@@ -1259,6 +1266,7 @@ theorem boolQ_tyE {Γ : List (Id × Ty)} : ∀ {e : Expr}, Inox.Bridge.boolQ e =
     cases e with
     | IfExpr _ a _ => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
     | Assume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
+    | PropAssume _ b => simp only [Inox.Bridge.boolQ] at h; simp only [tyE]; exact boolQ_tyE h
     | _ => simp_all [Inox.Bridge.boolQ, tyE]
 
 theorem ph_assume {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.BoolV true))
@@ -1270,6 +1278,28 @@ theorem nf_assume {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.Boo
     (h : NF O G Pq D Sq Γq env' m b) (hs : evalShape false b = true) :
     NF O G Pq D Sq Γq env' m (.Assume g b) :=
   ⟨.assume hg h.1, fun hf _ => feval_assume_ok hg (h.2 (by simpa [hasFnEq] using hf) hs)⟩
+
+/-- An expression evaluates under the assumption of a proposition under which `true` does. -/
+theorem feval_propAssume_ok {m : Int} {g b : Expr} {v : Value}
+    (hg : feval G O Pq m env' (.PropAssume g (.BooleanLiteral true)) = .Ok (.BoolV true))
+    (hb : feval G O Pq m env' b = .Ok v) : feval G O Pq m env' (.PropAssume g b) = .Ok v := by
+  rw [fevalA] at hg ⊢
+  split at hg
+  · exact hb
+  · cases hg
+  · cases hg
+
+theorem ph_propAssume {m : Int} {g b : Expr}
+    (hg : feval G O Pq m env' (.PropAssume g (.BooleanLiteral true)) = .Ok (.BoolV true))
+    (h : PH O G Pq D Sq Γq env' m b) (hs : evalShape true b = true) :
+    PH O G Pq D Sq Γq env' m (.PropAssume g b) :=
+  ⟨.assumeP hg h.1, fun hf _ => feval_propAssume_ok hg (h.2 (by simpa [hasFnEq] using hf) hs)⟩
+
+theorem nf_propAssume {m : Int} {g b : Expr}
+    (hg : feval G O Pq m env' (.PropAssume g (.BooleanLiteral true)) = .Ok (.BoolV true))
+    (h : NF O G Pq D Sq Γq env' m b) (hs : evalShape false b = true) :
+    NF O G Pq D Sq Γq env' m (.PropAssume g b) :=
+  ⟨.assumeP hg h.1, fun hf _ => feval_propAssume_ok hg (h.2 (by simpa [hasFnEq] using hf) hs)⟩
 
 theorem ph_implies {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.BoolV true))
     (h : PH O G Pq D Sq Γq env' m b) : PH O G Pq D Sq Γq env' m (.Implies g b) :=
@@ -1355,6 +1385,8 @@ variable {A : Asm} {f : Int} {H : Expr → Expr → Bool} {C : Type} {Inv : C �
   (hB : ∀ e e', H e e' = true →
     ftruthA A noGraph O P f env e = .Ok true →
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
+  (hBA : ∀ e e', H e e' = true → A.as env e = some true →
+    ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
   (hGd : ∀ g', Gd g' = true → ∃ N, ∀ m, N ≤ m → feval G O Pq m env' g' = .Ok (.BoolV true))
   -- the context `γ` of the environment `env`, and the contexts of its bindings
   (hInv : Inv γ env)
@@ -1364,7 +1396,7 @@ variable {A : Asm} {f : Int} {H : Expr → Expr → Bool} {C : Type} {Inv : C �
     ∃ N, ∀ m, N ≤ m → PH O G Pq D Sq Γq env' m p')
   (ihN : ∀ δ E, Inv δ E → ∀ p p', recN δ p p' = true → ftruthA A noGraph O P f E p = .Ok false →
     ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p')
-include hO hAL hB hGd hInv hExt ihP ihN
+include hO hAL hB hBA hGd hInv hExt ihP ihN
 
 /-- A conditional, on a Boolean or on a proposition, whose condition holds or fails as `t` and
 whose branch that `t` takes holds or fails as `r`, lowered to a conditional of the query. -/
@@ -1455,6 +1487,31 @@ theorem wrapLow_sound (r : Bool) {e e' : Expr} (h : wrapLow H Gd recP recN ext �
         exact nf_implies (hNg m (max_le_l hm)) hb'
       · simp only [ite_true] at hb' ⊢
         exact ph_implies (hNg m (max_le_l hm)) hb'
+    · next g' b' =>
+      simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+      obtain ⟨hs, h⟩ := h
+      have hasm : (∃ N, ∀ m, N ≤ m →
+            feval G O Pq m env' (.PropAssume g' (.BooleanLiteral true)) = .Ok (.BoolV true)) →
+          (∃ N, ∀ m, N ≤ m →
+            (if r then PH O G Pq D Sq Γq env' m b' else NF O G Pq D Sq Γq env' m b')) →
+          ∃ N, ∀ m, N ≤ m → (if r then PH O G Pq D Sq Γq env' m (.PropAssume g' b')
+            else NF O G Pq D Sq Γq env' m (.PropAssume g' b')) := by
+        intro ⟨Ng, hg⟩ ⟨Nb, hb⟩
+        refine ⟨max Ng Nb, fun m hm => ?_⟩
+        have hb' := hb m (max_le_r hm)
+        cases r
+        · simp only [Bool.false_eq_true, ite_false] at hb' ⊢
+          exact nf_propAssume (hg m (max_le_l hm)) hb' hs
+        · simp only [ite_true] at hb' ⊢
+          exact ph_propAssume (hg m (max_le_l hm)) hb' hs
+      rcases h with ⟨hg, hr⟩ | h
+      · exact hasm (hGd _ hg) (ihR e b' hr hh)
+      · split at h
+        · next q b =>
+          simp only [Bool.and_eq_true] at h
+          obtain ⟨hqt, hb⟩ := ftruth_propAssume hO hAL hh
+          exact hasm (hBA q _ h.1 hqt) (ihR b b' h.2 hb)
+        · cases h
     · cases h
   · -- a form of the input
     split at h
@@ -1473,14 +1530,14 @@ theorem wrapLow_sound (r : Bool) {e e' : Expr} (h : wrapLow H Gd recP recN ext �
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨⟨⟨⟨⟨⟨hcP, hcN⟩, ha⟩, hb⟩, hsc⟩, hsc'⟩, hsa⟩, hsb⟩ := h
         obtain ⟨t, hct, hr⟩ := ftruth_ite hO hAL hh
-        exact wrapLow_ite hO hAL hB hGd hInv hExt ihP ihN hcP hcN ha hb hsc hsc' hsa hsb
+        exact wrapLow_ite hO hAL hB hBA hGd hInv hExt ihP ihN hcP hcN ha hb hsc hsc' hsa hsb
           (ftruth_of_boolA hct) hr
       · cases h
     · split at h
       · simp only [Bool.and_eq_true] at h
         obtain ⟨⟨⟨⟨⟨⟨⟨hcP, hcN⟩, ha⟩, hb⟩, hsc⟩, hsc'⟩, hsa⟩, hsb⟩ := h
         obtain ⟨t, hct, hr⟩ := ftruth_propIf hh
-        exact wrapLow_ite hO hAL hB hGd hInv hExt ihP ihN hcP hcN ha hb hsc hsc' hsa hsb hct hr
+        exact wrapLow_ite hO hAL hB hBA hGd hInv hExt ihP ihN hcP hcN ha hb hsc hsc' hsa hsb hct hr
       · cases h
     · next a b =>
       split at h
@@ -1516,6 +1573,9 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   (hB : ∀ γ env, Inv γ env → ∀ e e', H γ e e' = true →
     ftruthA A noGraph O P f env e = .Ok true →
       ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
+  -- and so are the propositions that an assumption says hold
+  (hBA : ∀ γ env, Inv γ env → ∀ e e', H γ e e' = true → A.as env e = some true →
+    ∃ N, ∀ m, N ≤ m → feval G O Pq m env' e' = .Ok (.BoolV true))
   -- function values of one kind that are extensionally equal are lowered to an equality that
   -- holds
   (hEqP : ∀ γ k v w v' w' a b a' b' m, FkP γ a a' k = true → FkP γ b b' k = true → Rel k v v' →
@@ -1542,7 +1602,7 @@ variable {A : Asm} {f : Int} {C : Type} {X : PCtx C} {Inv : C → Env → Prop}
   -- the context of a binding is that of the environment that binds the variable to its value
   (hExt : ∀ γ env x v γ' w, Inv γ env → X.ext γ x v = some γ' →
     fevalA A noGraph O P f env v = .Ok w → Inv γ' (env_bind env x w))
-include hL hB hEqP hEqN hBl hHF hO hCode hCodeEq hAL hGd hExt
+include hL hB hBA hEqP hEqN hBl hHF hO hCode hCodeEq hAL hGd hExt
 
 /-- The lowering of propositions is sound: where `ftruth` says that a proposition holds, the
 expression of the query that `plowP` lowers it to holds in the reading `QH`, and where it says
@@ -1864,7 +1924,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         obtain ⟨N, hN⟩ := hB' _ _ hq hh
         exact ⟨N, fun m hm => ⟨.bool (hN m hm), fun _ _ => hN m hm⟩⟩
       · -- under an assumption, a binding or a conditional, or an equivalence
-        simpa using wrapLow_sound hO hAL hB' hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' true hq hh
+        simpa using wrapLow_sound hO hAL hB' (hBA γ env hInv) hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' true hq hh
     have hN : ∀ p p', plowN S X H HF Bl Gd FkP FkN (n + 1) γ p p' = true →
         ftruthA A noGraph O P f env p = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m p' := by
@@ -1944,7 +2004,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
       · -- what the base check lowers
         exact hHF _ _ hq hh
       · -- under an assumption, a binding or a conditional, or an equivalence
-        simpa using wrapLow_sound hO hAL hB' hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' false hq hh
+        simpa using wrapLow_sound hO hAL hB' (hBA γ env hInv) hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' false hq hh
       · -- an extensional equality that doesn't hold
         unfold extLowN at hq
         split at hq

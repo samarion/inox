@@ -47,9 +47,10 @@ def lowerForall (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
 
 /-- The parameters `ps` of a quantifier of the input, under the names `xs`, as the query has them,
 with their kinds: the integers and the Booleans as themselves, an instance of a datatype as
-the sort of Logos that `M` pairs with it, and a type parameter as the datatype that `W` wraps
-its integers in. -/
-def dataParam (W : Id → Option (Id × Id)) (M : List (Id × List Ty × Id)) (x : Id) :
+the sort of Logos that `M` pairs with it, a type parameter as the datatype that `W` wraps its
+integers in, and a type of functions that `F` gives a dispatcher as the integers, which stand for
+its function values. -/
+def dataParam (W : Id → Option (Id × Id)) (F : Ty → Option Id) (M : List (Id × List Ty × Id)) (x : Id) :
     Ty → Option (Param × LK)
   | .IntegerType => some (.Param x .IntegerType, .int)
   | .BooleanType => some (.Param x .BooleanType, .prim)
@@ -57,25 +58,25 @@ def dataParam (W : Id → Option (Id × Id)) (M : List (Id × List Ty × Id)) (x
     (M.find? fun (a, ts, _) => tyEq 100 (.ADTType a ts) (.ADTType s Ts)).map
       fun (_, _, s') => (.Param x (.ADTType s' []), .data s)
   | .TypeParameter a => (W a).map fun (c, s') => (.Param x (.ADTType s' []), .wrap (a, c))
-  | _ => none
+  | T => (F T).map fun g => (.Param x .IntegerType, .code g)
 
 /-- `dataParam` of each parameter. -/
-def dataParams (W : Id → Option (Id × Id)) (M : List (Id × List Ty × Id)) :
+def dataParams (W : Id → Option (Id × Id)) (F : Ty → Option Id) (M : List (Id × List Ty × Id)) :
     List Param → List Id → Option (List Param × List LK)
   | [], [] => some ([], [])
-  | .Param _ T :: ps, x :: xs => match dataParam W M x T, dataParams W M ps xs with
+  | .Param _ T :: ps, x :: xs => match dataParam W F M x T, dataParams W F M ps xs with
     | some (p, k), some (ps', ks) => some (p :: ps', k :: ks)
     | _, _ => none
   | _, _ => none
 
-/-- A quantifier of the input over integers, Booleans, instances of datatypes of `M` and type
-parameters, lowered with the names `xs` for its parameters, where the type parameters have no
+/-- A quantifier of the input over integers, Booleans, instances of datatypes of `M`, type
+parameters and the function values of types of `LSig.qfn`, lowered with the names `xs` for its parameters, where the type parameters have no
 instance. -/
 def lowerForallD (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
     Option Expr :=
   if S.urefs.isEmpty && S.tenv.isEmpty then
-    match dataParams S.wraps M ps xs with
+    match dataParams S.wraps S.qfn M ps xs with
     | some (ps', ks) =>
       (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) (propK b)).map
         (.Forall ps' ·)
