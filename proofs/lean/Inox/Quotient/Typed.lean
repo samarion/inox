@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.SetOps
 import Inox.Quotient.Lowering
 import Inox.CheckEquiv
 import Inox.Typing
@@ -616,13 +617,6 @@ theorem SortsCmp.of_ctors {E : Bool → Id → Bool} {fs : List FunDef} {cs : Li
       · cases h
     · cases h
 
-theorem any_closure_false : ∀ {vs : List Value}, (∀ v ∈ vs, has_closure v = false) →
-    any_has_closure vs = false
-  | [], _ => by simp [any_has_closure]
-  | v :: vs, h => by
-    simp only [any_has_closure, h v List.mem_cons_self, Bool.false_or]
-    exact any_closure_false fun w hw => h w (List.mem_cons_of_mem _ hw)
-
 theorem mem_zip_left {α β : Type} : ∀ {xs : List α} {ys : List β}, xs.length = ys.length →
     ∀ x ∈ xs, ∃ y ∈ ys, (x, y) ∈ xs.zip ys
   | [], _, _, _, h => by cases h
@@ -648,26 +642,40 @@ include hC
 
 /-- A value of a type whose sorts are of `E true` holds no function. -/
 theorem no_closure {T : Ty} {v : Value} (h : HasE O P T v) :
-    cmpT E true T = true → has_closure v = false := by
+    cmpT E true T = true → contains_function v = false := by
   induction h with
   | @prim T v h =>
     intro _
     cases T <;> simp only [prim_has_type] at h <;> try cases h
-    all_goals (split at h <;> first | simp [has_closure] | cases h)
-  | generic => intro _; simp [has_closure]
-  | set | bag | map => intro _; simp [has_closure]
+    all_goals (split at h <;> first | simp [contains_function] | cases h)
+  | generic => intro _; simp [contains_function]
+  | set _ ih =>
+    intro hc
+    simp only [cmpT] at hc
+    simp only [contains_function]
+    exact any_no_closure_iff.2 fun x hx => ih x hx hc
+  | bag _ _ _ ih =>
+    intro hc
+    simp only [cmpT] at hc
+    simp only [contains_function]
+    exact any_no_closure_bag_iff.2 fun x n hx => ih x n hx hc
+  | map _ _ _ ih1 ih2 ih3 =>
+    intro hc
+    simp only [cmpT, Bool.and_eq_true] at hc
+    simp only [contains_function, Bool.or_eq_false_iff]
+    exact ⟨any_no_closure_map_iff.2 fun k v hx => ⟨ih1 k v hx hc.1, ih2 k v hx hc.2⟩, ih3 hc.2⟩
   | tuple hl _ ih =>
     intro hc
     simp only [cmpT] at hc
-    simp only [has_closure]
-    refine any_closure_false fun v hv => ?_
+    simp only [contains_function]
+    refine any_no_closure_iff.2 fun v hv => ?_
     obtain ⟨t, ht, hm⟩ := mem_zip_left hl v hv
     exact ih _ hm (cmpA_mem hc t ht)
   | adt hs hf hl _ _ ih =>
     intro hc
     simp only [cmpT, Bool.and_eq_true] at hc
-    simp only [has_closure]
-    refine any_closure_false fun v hv => ?_
+    simp only [contains_function]
+    refine any_no_closure_iff.2 fun v hv => ?_
     obtain ⟨t, ht, hm⟩ := mem_zip_left hl v hv
     exact ih _ hm (cmpA_mem (hC.fields true _ _ _ _ hs hc.1 hc.2 (.inl rfl) hf) t ht)
   | clo | prop => intro hc; simp [cmpT] at hc
@@ -694,13 +702,14 @@ omit hC in
 theorem distinct_pairwise (hO : O.SoundRest) {C : Value → Prop} {n : Int}
     (sym : ∀ x y, C x → C y → (∃ n, O.value_eq P n y x = .Ok false) →
       ∃ n, O.value_eq P n x y = .Ok false) : ∀ {xs : List Value},
-    (∀ x ∈ xs, C x ∧ has_closure x = false) → distinct_values O P n xs = .Ok true →
+    (∀ x ∈ xs, C x ∧ contains_function x = false) → distinct_values O P n xs = .Ok true →
       List.Pairwise (fun a b => ∃ n, O.value_eq P n a b = .Ok false) xs
   | [], _, _ => .nil
   | x :: xs, hx, h => by
     have h0 := hx x List.mem_cons_self
     rw [distinct_values] at h
-    simp only [h0.2, Bool.false_eq_true, dite_false] at h
+    simp only [h0.2, Bool.false_eq_true, dite_false,
+      without_functions_eq fun y hy => (hx y (List.mem_cons_of_mem _ hy)).2] at h
     split at h
     · next r hr =>
       cases r

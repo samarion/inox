@@ -100,15 +100,44 @@ theorem vr_clo {ps : List Param} {b : Expr} {t : List TypeBinding} {vs : List Bi
   | clo h h' => exact ⟨_, _, rfl, h, h'⟩
 
 theorem rl_any {R : Value → Value → Prop} : ∀ {xs ys : List Value},
-    (∀ x ∈ xs, ∀ y, R x y → has_closure x = has_closure y) → RVs R xs ys →
-      any_has_closure xs = any_has_closure ys
+    (∀ x ∈ xs, ∀ y, R x y → contains_function x = contains_function y) → RVs R xs ys →
+      any_contains_function xs = any_contains_function ys
   | _, _, _, .nil => rfl
   | _, _, H, .cons h t => by
-    simp only [any_has_closure]
+    simp only [any_contains_function]
     rw [H _ (.head _) _ h, rl_any (fun x hx => H x (.tail _ hx)) t]
 
-theorem vr_has_closure : ∀ (s : Nat) {v w : Value}, sizeOf v < s → VR H v w →
-    has_closure v = has_closure w := by
+theorem rl_any_bag {R : Value → Value → Prop} : ∀ {xs ys : List BagEntry},
+    (∀ x n, .BagEntry x n ∈ xs → ∀ y, R x y → contains_function x = contains_function y) → RBs R xs ys →
+      any_contains_function_bag xs = any_contains_function_bag ys
+  | _, _, _, .nil => rfl
+  | _, _, H, .cons h t => by
+    simp only [any_contains_function_bag]
+    rw [H _ _ (.head _) _ h, rl_any_bag (fun x n hx => H x n (.tail _ hx)) t]
+
+theorem rl_any_map {R : Value → Value → Prop} : ∀ {xs ys : List MapEntry},
+    (∀ k v, .MapEntry k v ∈ xs → (∀ y, R k y → contains_function k = contains_function y) ∧
+      ∀ y, R v y → contains_function v = contains_function y) → RMs R xs ys →
+      any_contains_function_map xs = any_contains_function_map ys
+  | _, _, _, .nil => rfl
+  | _, _, H, .cons h h' t => by
+    simp only [any_contains_function_map]
+    rw [(H _ _ (.head _)).1 _ h, (H _ _ (.head _)).2 _ h',
+      rl_any_map (fun k v hx => H k v (.tail _ hx)) t]
+
+theorem rl_without {R : Value → Value → Prop} : ∀ {xs ys : List Value},
+    (∀ x ∈ xs, ∀ y, R x y → contains_function x = contains_function y) → RVs R xs ys →
+      RVs R (without_functions xs) (without_functions ys)
+  | _, _, _, .nil => by rw [without_functions]; exact .nil
+  | x :: _, y :: _, H, .cons h t => by
+    have ih := rl_without (fun x hx => H x (.tail _ hx)) t
+    rw [without_functions, without_functions, H _ (.head _) _ h]
+    split
+    · exact ih
+    · exact .cons h ih
+
+theorem vr_contains_function : ∀ (s : Nat) {v w : Value}, sizeOf v < s → VR H v w →
+    contains_function v = contains_function w := by
   intro s
   induction s with
   | zero => intro v w hs; omega
@@ -118,13 +147,29 @@ theorem vr_has_closure : ∀ (s : Nat) {v w : Value}, sizeOf v < s → VR H v w 
     | scalar h => rfl
     | tup h =>
       simp only [Value.TupleV.sizeOf_spec] at hs
-      simp only [has_closure]
+      simp only [contains_function]
       exact rl_any (fun x hx y hr => ih (by have := List.sizeOf_lt_of_mem hx; omega) hr) h
     | adt h =>
       simp only [Value.ADTV.sizeOf_spec] at hs
-      simp only [has_closure]
+      simp only [contains_function]
       exact rl_any (fun x hx y hr => ih (by have := List.sizeOf_lt_of_mem hx; omega) hr) h
-    | _ => simp only [has_closure]
+    | set h =>
+      simp only [Value.SetV.sizeOf_spec] at hs
+      simp only [contains_function]
+      exact rl_any (fun x hx y hr => ih (by have := List.sizeOf_lt_of_mem hx; omega) hr) h
+    | bag h =>
+      simp only [Value.BagV.sizeOf_spec] at hs
+      simp only [contains_function]
+      exact rl_any_bag (fun x n hx y hr => ih (by
+        have := List.sizeOf_lt_of_mem hx; simp only [BagEntry.BagEntry.sizeOf_spec] at this; omega) hr) h
+    | map h hd =>
+      simp only [Value.MapV.sizeOf_spec] at hs
+      simp only [contains_function]
+      rw [ih (by omega) hd, rl_any_map (fun k v hx => ?_) h]
+      have := List.sizeOf_lt_of_mem hx
+      simp only [MapEntry.MapEntry.sizeOf_spec] at this
+      exact ⟨fun y hr => ih (by omega) hr, fun y hr => ih (by omega) hr⟩
+    | _ => simp only [contains_function]
 
 /-! ## Results -/
 
@@ -404,8 +449,8 @@ theorem rr_map_get {d d' : Value} (h : VR H v v') (hd : VR H d d') (hx : RMs (VR
 
 theorem rr_insert (h : VR H v v') (hx : RVs (VR H) xs xs') :
     RR (RVs (VR H)) (set_insert O P n xs v) (set_insert O' P n xs' v') := by
-  rw [set_insert_bnd, set_insert_bnd, vr_has_closure _ (Nat.lt_succ_self _) h,
-    rr_contains hO hO' hC h hx]
+  rw [set_insert_bnd, set_insert_bnd, vr_contains_function _ (Nat.lt_succ_self _) h,
+    rr_contains hO hO' hC h (rl_without (fun _ _ _ h => vr_contains_function _ (Nat.lt_succ_self _) h) hx)]
   exact rr_dite (fun _ => .cons h hx) fun _ => rr_eq rfl fun _ =>
     rr_dite (fun _ => hx) fun _ => .cons h hx
 
