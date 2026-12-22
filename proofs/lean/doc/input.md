@@ -33,8 +33,8 @@ and the final theorem trusts none of them:
   merge (`MergeFn.merge_ok`), so the theorem is about the input with its merges.
 - `bags` is the one whose encoding the theorem goes through: where the input
   has bags of primitive values, type parameters, tuples, sets, maps and bags of
-  these, nested to any depth, next to functions, datatypes and uninterpreted
-  functions that both inputs define as the coverage reads them, a solution of
+  these, nested to any depth, next to functions and datatypes that both inputs
+  define as the coverage reads them, and no uninterpreted functions, a solution of
   the input gives one of the encoded input (`BagInput.solution_encoded`), so
   that the input has no solution where the encoded one has none. Other
   inputs with bags are not lowered (the bag operations are `none` in the
@@ -374,9 +374,9 @@ type of elements that the input calls it at.
 (`programsCheck`): each constructor and sort of the signature is one of both programs, with the same
 fields (`ctorsIn`, `sortsIn`); each function is defined in the input with its body and in the encoded
 input with its encoded body, and the types of the elements of bags in its body resolve to those of the
-elements where its type parameters are bound to the types it is called at (`resolvesTo`); and each
-uninterpreted function is interpreted in both at these types, with bodies that the encoder relates
-(`funsCheck`, `funsIn_of`). The functions that predicates call are then defined in both
+elements where its type parameters are bound to the types it is called at (`resolvesTo`,
+`funsCheck`, `funsIn_of`). The input has no uninterpreted functions: the theorems are about each of
+their interpretations, which the encoded input would need the encodings of. The functions that predicates call are then defined in both
 (`Coverage.funs`). Merges of maps are left out: the encoder's function needs an interpretation of
 the merge at every type (`MergeIn`). The
 types of its variables are those that quantifiers may range over (`ParamKind`), so
@@ -1551,8 +1551,7 @@ input has none: where `check` holds (in
 (`solution_encoded`), through `covers_encoded` with the names that
 `bagsCheck` checks, so that nothing of the encoder is trusted. The check takes
 inputs of variables of the integers, the Booleans and the bags of integers,
-next to the functions, datatypes and uninterpreted functions that both inputs define
-(`programsCheck`). The link doesn't relate the
+next to the functions and datatypes that both inputs define (`programsCheck`). The link doesn't relate the
 members that the solver chooses of the classes of a quotient sort yet (the
 `abs` of its variables), so inputs with variables of bags are not linked.
 

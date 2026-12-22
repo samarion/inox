@@ -19,9 +19,10 @@ has `R0`:
   the names that its function `treeGet` gives, among the definitions that the witness of the
   certificate gives for the encoder of bags (`encoderSymbols`, `linkOf`);
 * the constraints of `R0` and of `Re` are those that `covers_encoded` covers, with these names;
-* both define the constructors, the sorts, the functions and the uninterpreted functions of its
-  signature as the coverage reads them, `R0` with their bodies in the input and `Re` with their
-  encoded bodies (`programsCheck`, in `Programs.lean`);
+* both define the constructors, the sorts and the functions of its signature as the coverage reads
+  them, `R0` with their bodies in the input and `Re` with their encoded bodies (`programsCheck`, in
+  `Programs.lean`), and it has no uninterpreted functions, of which the theorems take any
+  interpretation;
 * the types of the elements of bags are types of elements (`elemsOk`), such as sets, tuples and
   bags;
 * the sorts that quantifiers range over and whose fields hold bags are defined in both, in `Re` as the
@@ -124,7 +125,8 @@ def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
       programsCheck C (elemTy C) R0 Re && elemsOk C &&
       rangesCheck L.N C.sig (elemTy C) C.ranges R0.program Re.program && ctorsTyOk Re.ctors Re.sorts &&
       (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) &&
-      R0.funTys.isEmpty && Re.funTys.isEmpty && varsOk C Re.sorts R0.vars Re.vars C.vars &&
+      R0.funTys.isEmpty && Re.funTys.isEmpty &&
+      Re.unintTys.isEmpty && varsOk C Re.sorts R0.vars Re.vars C.vars &&
       queriesOk R0.query Re.query C.covered
   | none => false
 

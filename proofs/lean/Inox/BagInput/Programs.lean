@@ -6,8 +6,7 @@ import Inox.BagInput.Typed
 # The input with bags and its encoding: the definitions of both programs
 
 `Coverage.encoded` assumes that the programs of the input with bags and of the encoded input define
-the constructors, the sorts, the functions and the uninterpreted functions of the signature of the
-coverage as it reads them (`Inox.Encoded.Base`, `Coverage.FunsIn`). The checks of this file decide
+the constructors, the sorts and the functions of the signature of the coverage as it reads them (`Inox.Encoded.Base`, `Coverage.FunsIn`). The checks of this file decide
 these hypotheses of the programs of two inputs that are read (`InputRead.program`):
 
 * `ctorsIn` and `sortsIn`: each constructor and each sort of the signature is one of the program,
@@ -15,8 +14,9 @@ these hypotheses of the programs of two inputs that are read (`InputRead.program
 * `funsCheck`: each function of the signature is defined in the input with its body in the
   coverage, and in the encoded input with its encoded body; the types of the elements of bags in
   its body resolve to those of the elements, where its type parameters are bound to types that
-  resolve to the types it is called at (`resolvesTo`); each uninterpreted function is interpreted
-  in both programs at these types, with bodies that the encoder relates (`funsIn_of`).
+  resolve to the types it is called at (`resolvesTo`, `funsIn_of`). The coverage has no
+  uninterpreted functions: the theorems on the input are about any of their interpretations,
+  which the encoded input would need the encodings of.
 -/
 
 namespace Inox.BagInput
@@ -280,72 +280,11 @@ theorem funIn_sound {R : InputRead} {f : Id} {tparams params : List Id} {body : 
     exact ⟨pts, r, hl⟩
   · cases h
 
-/-- The types are known to differ: their computable equality finds them different, or one of
-their lists is longer. -/
-def tysDiff : List Ty → List Ty → Bool
-  | [], [] => false
-  | a :: as, b :: bs => tyFullEqFuel (tyDepth a + 1) a b == some false || tysDiff as bs
-  | _, _ => true
-
-theorem tysDiff_ne : ∀ {as bs : List Ty}, tysDiff as bs = true → as ≠ bs
-  | [], [], h => by simp [tysDiff] at h
-  | a :: as, b :: bs, h => by
-    simp only [tysDiff, Bool.or_eq_true, beq_iff_eq] at h
-    rcases h with h | h
-    · have := ((fullEqFuel_spec (tyDepth a + 1)).1 a b false h)
-      intro he
-      cases he
-      simp at this
-    · exact fun he => tysDiff_ne h (List.cons.inj he).2
-  | [], _ :: _, _ | _ :: _, [], _ => by simp
-
-/-- The interpretation of `f` at the type arguments `tps` that `lookup_interpretation` finds, as a
-computable function: the first interpretation of `f` whose type arguments are not known to differ
-from `tps` must have them. -/
-def interpFind (f : Id) (tps : List Ty) : List Interpretation → Option (List Id × Expr)
-  | [] => none
-  | .Interpretation g us ps b :: rest =>
-    if f = g then
-      if tysEq tps us then some (ps, b) else if tysDiff tps us then interpFind f tps rest else none
-    else interpFind f tps rest
-
-theorem interpFind_sound {f : Id} {tps : List Ty} {params : List Id} {body : Expr} :
-    ∀ {is : List Interpretation}, interpFind f tps is = some (params, body) →
-      lookup_interpretation is f tps = .Ok (.Interpretation f tps params body)
-  | [], h => by simp [interpFind] at h
-  | .Interpretation g us ps b :: rest, h => by
-    rw [lookup_interpretation]
-    simp only [interpFind] at h
-    by_cases hf : f = g
-    · subst hf
-      simp only [ite_true] at h
-      split at h
-      · next he =>
-        cases tysEq_eq he
-        cases h
-        simp
-      · split at h
-        · next hd =>
-          rw [dite_eq_right_of_eq_false (eq_false (fun hc => tysDiff_ne hd hc.2))]
-          exact interpFind_sound h
-        · cases h
-    · simp only [hf, ite_false] at h
-      rw [dite_eq_right_of_eq_false (eq_false (fun hc => hf hc.1))]
-      exact interpFind_sound h
-
-/-- The program of `R` interprets the uninterpreted function `f` at the type arguments `tps`, with the
-parameters and the body that this gives (`Inox.Encoded.InterpIn`). -/
-def interpOf (R : InputRead) (f : Id) (tps : List Ty) : Option (List Id × Expr) :=
-  interpFind f tps R.interps
-
-theorem interpOf_sound {R : InputRead} {f : Id} {tps : List Ty} {params : List Id} {body : Expr}
-    (h : interpOf R f tps = some (params, body)) : InterpIn f tps params body R.program :=
-  interpFind_sound h
-
-/-- Both programs define the functions and the uninterpreted functions of the coverage `C` as
-`Coverage.FunsIn` assumes, where the elements of bags are of the types `T0`: the input `R0` with
-their bodies in the input, the encoded input `Re` with their encoded bodies, and the types of the
-elements in the bodies of the functions resolve to those of the elements they are of. -/
+/-- Both programs define the functions of the coverage `C` as `Coverage.FunsIn` assumes, where the
+elements of bags are of the types `T0`: the input `R0` with their bodies in the input, the encoded
+input `Re` with their encoded bodies, and the types of the elements in their bodies resolve to those
+of the elements they are of. The coverage has no uninterpreted functions: the theorems on the input
+are about any of their interpretations, which the encoded input would need the encodings of. -/
 def funsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
   (C.sig.funs.all fun (f, is, _, _) =>
     match C.defs.lookup f, entryAt C.scopes f is with
@@ -353,13 +292,7 @@ def funsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
       funIn R0 f tparams params body && funIn Re f tparams params body' &&
         c.types.all fun (i, T) => resolvesTo (tparams.zip (is.map T0)) T (T0 i)
     | _, _ => false) &&
-  (C.sig.unint.all fun (f, is, ks, k) =>
-    match interpOf R0 f (is.map T0), interpOf Re f (is.map fun i => encTy C.names (T0 i)) with
-    | some (params, body), some (params', body') =>
-      decide (params' = params) &&
-        encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩)
-          (C.sig.total.contains (f, is)) (params.zip ks) body body' k (C.sig.flat.contains (f, is))
-    | _, _ => false) &&
+  C.sig.unint.isEmpty &&
   C.sig.funsAt.all fun (f, tps, _, _) =>
     match C.defs.lookup f, entryOf C.scopesAt f tps with
     | some (tparams, params, body, body'), some c =>
@@ -368,12 +301,10 @@ def funsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
     | _, _ => false
 
 /-- Where `funsCheck` holds, the programs of both inputs are what `Coverage.encoded` assumes of their
-functions, given that the types of the elements of `C` are those of `T0`, without type parameters
-to resolve. -/
+functions. -/
 theorem funsIn_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {R0 Re : InputRead}
-    (hel : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = T0 i)
     (h : funsCheck C T0 R0 Re = true) : C.FunsIn O R0.program Re.program T0 := by
-  simp only [funsCheck, Bool.and_eq_true] at h
+  simp only [funsCheck, Bool.and_eq_true, List.isEmpty_iff] at h
   obtain ⟨⟨hf, hu⟩, ha⟩ := h
   refine ⟨fun f is ks k tparams params body body' c hl hd hc => ?_,
     fun f is ks k hl => ?_, fun f tps ks k tparams params body body' c hl hd hc => ?_⟩
@@ -382,16 +313,7 @@ theorem funsIn_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {
     obtain ⟨⟨h1, h2⟩, h3⟩ := h
     refine ⟨funIn_sound h1, funIn_sound h2, fun tys tps hr i T hm => ?_⟩
     exact resolvesTo_sound hO (bind_resolves hO tparams tps _ hr) T (T0 i) (h3 _ hm)
-  · have h := List.all_eq_true.1 hu _ (entryAt_mem hl)
-    dsimp only at h
-    rcases h0 : interpOf R0 f (is.map T0) with _ | ⟨params, body⟩
-    · simp [h0] at h
-    rcases he : interpOf Re f (is.map fun i => encTy C.names (T0 i)) with _ | ⟨params', body'⟩
-    · simp [h0, he] at h
-    simp only [h0, he, Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨rfl, h⟩ := h
-    exact ⟨TeOf C.elems, _, _, _, interpOf_sound h0, interpOf_sound he,
-      encodesCheck_sound h, fun i T hm => hel i T hm⟩
+  · simp [CSig.sig, hu, entryAt] at hl
   · have h := List.all_eq_true.1 ha _ (entryOf_mem hl)
     simp only [hd, hc, Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨⟨h1, h2⟩, hg⟩, h3⟩ := h
@@ -401,8 +323,7 @@ theorem funsIn_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {
 
 /-- Both programs define the signature of the coverage `C` as the encoding theorem assumes: the
 constructors and the sorts (`ctorsIn`, `sortsIn`), of fields without functions (`foCtors`), and
-without bags where `nbOf` says so (`nbCheck`), the
-functions and the uninterpreted functions (`funsCheck`), and the signature has no merges of maps,
+without bags where `nbOf` says so (`nbCheck`), the functions (`funsCheck`), and the signature has no merges of maps,
 whose encoder needs an interpretation at every type. -/
 def programsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
   C.sig.merge.isNone && foCtors C.sig && nbCheck C.sig && ctorsIn C.sig R0 && ctorsIn C.sig Re &&

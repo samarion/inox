@@ -274,16 +274,6 @@ theorem elems_at (hO : O.Sound) {C : Coverage} (h : elemsOk C = true) :
   rw [Inox.Bridge.resolve_empty hO]
   exact (tyEq_eq this.2).symm
 
-/-- The types of the elements of the coverage are those of `elemTy`, without type parameters. -/
-theorem elems_resolve (hO : O.Sound) {C : Coverage} (h : elemsOk C = true) :
-    ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = elemTy C i := by
-  intro i T hT
-  simp only [elemsOk, Bool.and_eq_true] at h
-  have := List.all_eq_true.1 h.1 _ hT
-  simp only [Bool.and_eq_true] at this
-  rw [Inox.Bridge.resolve_empty hO]
-  exact (tyEq_eq this.2).symm
-
 /-- What `Coverage.encoded` assumes of the programs, where the check holds. -/
 theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (hTW : O.TypingWF Re.program) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
@@ -338,10 +328,10 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
   split at h
   · next L _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hp⟩, hel⟩, hF⟩, hcs⟩, hcmp⟩, hft0⟩, hftE⟩, hvars⟩, hqs⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hp⟩, hel⟩, hF⟩, hcs⟩, hcmp⟩, hft0⟩, hftE⟩, -⟩, hvars⟩, hqs⟩ := h
     have hok := coversRead_ok (Inox.Input.readInput certificate (some L.N))
     have hSo := sigOk_sound hok.1
-    have hFi := funsIn_of (O := O) hO (elems_resolve hO hel) (by
+    have hFi := funsIn_of (O := O) hO (by
       simp only [programsCheck, Bool.and_eq_true] at hp
       exact hp.2)
     have hC := (Coverage.funs hok hFi).2.2.2
@@ -363,6 +353,22 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     · intro q hq'
       obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'
       exact henc p hp
+  · cases h
+
+end
+
+section
+-- the typing of function values that the theorems on the encoded input are of: without it, `hinst`
+-- would be of the instance `FunTyping.any`
+variable [FunTyping]
+
+omit [FunTyping] in
+theorem unintTys_of_check {certificate : Logos.Sexp} {R0 Re : InputRead}
+    (h : check certificate R0 Re = true) : Re.unintTys = [] := by
+  unfold check at h
+  split at h
+  · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+    exact h.1.1.2
   · cases h
 
 end
