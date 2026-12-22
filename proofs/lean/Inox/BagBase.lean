@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagStages
+import Inox.Compare
 import Inox.ArgTyping
 
 /-!
@@ -163,6 +164,7 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     (hC : Inox.CallPred.Same S.calls Ps P)
     (hKo : KeyEq O Ps Ko (veq O Ps)) (hKoC : ∀ v, Ko v → has_closure v = false)
     (other : ∀ a b, Ko a → Ko b → ∀ fuel fuel', O.value_eq Ps fuel a b = O.value_eq P fuel' a b)
+    (extO : ∀ a b, Ko a → Ko b → SameExt O Ps P a a b b)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Ps)
     (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs P)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs Ps)
@@ -173,6 +175,8 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     {κ : Nat → Kind} (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
     {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, foKind A (κ i) = true)
     (hf : ∀ i, S.flatElem i = true → Nb S (κ i))
+    (hfe : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P))
+    (closed : ∀ i, O.resolve [] (T0 i) = T0 i)
     (erased : ∀ i, erase (T0 i) = T0 i) (noBag : ∀ i, noBag N (T0 i) = true)
     {oks : Id → Bool} (hoS : PlainSorts Ps oks) (hoP : PlainSorts P oks)
     (hq : ∀ i, S.quant i = true → ElemOf S N oks (T0 i) (κ i) ∧
@@ -193,6 +197,12 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     induction n with
     | zero => exact fun _ _ _ h => h.elim
     | succ n ih => exact fun i v v' h => rel_noClosure hA ih hKoC h (hfo i)
+  have same : ∀ n i a a' b b', stage O Ps P N T0 Ko S κ n i a a' → stage O Ps P N T0 Ko S κ n i b b' →
+      SameExt O Ps P a a' b b' := by
+    intro n
+    induction n with
+    | zero => exact fun _ _ _ _ _ h => h.elim
+    | succ n ih => exact fun i _ _ _ _ h h' => fo_sameExt (ok n).1 ih extO hA (hfo i) h h'
   -- facts about finitely many elements hold where they hold at each stage
   have two : ∀ {i a a' b b'}, elems O Ps P N T0 Ko S κ i a a' → elems O Ps P N T0 Ko S κ i b b' →
       ∃ n, stage O Ps P N T0 Ko S κ n i a a' ∧ stage O Ps P N T0 Ko S κ n i b b' :=
@@ -261,6 +271,8 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     onlyTrees := hot, onlyWrap := how, equals := hQ, h12 := h12, other := other
     ctorS := cS, ctor := cP, pctorS := pS, merge := hm, pctor := pP
     erased := erased, noBag := noBag, typed := typed
+    closed := closed, extO := extO, funEq := hfe
+    ext := fun i a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; same n i a a' b b' h1 h2
     noFunEq := hE, sortsS := sS, sortsP := sP
     keyS := keyS, key := key
     flat := fun i hi a a' b b' ha hb =>
