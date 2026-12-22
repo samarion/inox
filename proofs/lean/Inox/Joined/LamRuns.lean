@@ -95,7 +95,7 @@ value of the type `Ts → U` that `j` stands for, and `appFun` answers
 `j` and the arguments `ws`, then `v` has a value at arguments related to values of the normal forms
 of `ws`, of the class of its result type. -/
 theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
-    {K : CMap} (hC : ClassCodes O R.program cd) {CT : DCodes}
+    {K : CMap} (hC : ClassCodes O R.program cd)
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {ds : Id → Bool} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     {H : Ty → Bool} {CT : DCodes} {W : List Value → List Value → Prop} {j : Int} {v : Value}
     (hv : TypedCodeOf O R.program cd (.FunctionType Ts U) v j) {ws : List Value} {a : Value}
@@ -103,7 +103,7 @@ theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decid
     ∃ xs n r, W xs ws ∧
       fapply noGraph O R.program n v xs = .Ok r ∧ TR O R.program (erase U) r r := by
   obtain ⟨w, r0, xs, hbw, -, -, ⟨n, hn⟩, -, rfl, hS, hW⟩ := appFun_okA h
-  have hwv := hbw.csame hC hjT
+  have hwv := hbw.csame hC hv
   simp only [erase] at hwv
   have hargs : RelTs (CSame O R.program) (erase_all Ts) xs xs := relTs_self hS
   obtain ⟨m, r, hr, hrr⟩ := csame_apply hO hTW hwv hargs hn
@@ -519,7 +519,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   obtain ⟨T, hT, hw, hwE⟩ := hcd
   have hTe := Option.some.inj (hT.symm.trans hl.ty)
   subst hTe
-  have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) i :=
+  have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) w i :=
     ⟨by simpa [Link.dTy, hl.ty] using codeOf_codesAt hj hB, hw.2⟩
   obtain ⟨u, hu⟩ := wrapF_ok (hgf ▸ hans)
   obtain ⟨as, m, r, ⟨hH, ws2, hse, hvk⟩, hr, hrr⟩ :=
@@ -527,10 +527,8 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
     have := (sig_apps_inv hl.kinds).2
     simp only [hl.ty, Option.bind_some, funKinds, Option.map_some] at this
-    split at this
-    · cases this
-    · simp only [Option.some.injEq, Prod.mk.injEq] at this
-      exact this.1.symm
+    simp only [Option.some.injEq, Prod.mk.injEq] at this
+    exact this.1.symm
   -- at arguments that are the same values of Logos, which the values of the input are lowered to
   obtain ⟨ws', hvk', hse', hwsT, hwsV⟩ := args_lowered hS.data hl.plain
     (hks ▸ hl.args) hvk hse (List.forall₂_map_right_iff.mpr hws)

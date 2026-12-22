@@ -52,6 +52,7 @@ import Inox.Joined.TypeOfBridge
 import Inox.Joined.ExtKinds
 import Inox.Joined.WitLink
 import Inox.Joined.KindClasses
+import Inox.Joined.LamSim
 import Inox.Joined.DefCodes
 
 namespace Inox.Joined
@@ -5980,7 +5981,7 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
         (fun xs0 hvr0 hxs0 => csames_of_vks hK hC hS hxa.1 (args_of_argT hxs0)
           (fun T0 hT0 => argCase hgt (hTs T0 hT0)) (args_tcvs (args_of_argT hxa.2)) hvr hvr0)
         hvr hxa.2 (args_self (args_of_argT hxa.2))
-        ⟨hxs, _, rfl, hvr⟩ ⟨hxs, _, rfl, hvr⟩ hv hr
+        ⟨hxs, _, rfl, hvr⟩ hv hr
         fun _ hc => resOk_csame (K := (L.sig R).cmap) (D := dataOf r) (M := L.μ) hCC hdm (fun _ h => h) hU hr hc⟩
   -- the applications whose results are function values that a graph applies
   have clsF : ∀ Ts U, T = .FunctionType Ts U → L.resCode g' = none →
@@ -15491,7 +15492,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       unfold lamSubW at h1
       split at h1
       · next hsc =>
-        refine (Inox.Subst.feval_substC hO (by omega) hsc ?_).symm.trans h1
+        refine (Inox.Subst.feval_substC_eq hO (by omega : 0 < m) hsc ?_).trans h1
         intro c hc
         obtain ⟨⟨c', ps', b', h'⟩, hp, rfl⟩ := List.mem_map.mp hc
         obtain ⟨hp, hng⟩ := List.mem_filter.mp hp
