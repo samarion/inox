@@ -60,6 +60,6 @@ def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
     plowN S Γ (fun e e' => lowersCheck S 1000 Γ e (lamSubW L true e') .prim)
       (fun e' b'' => falseB S L Γ e' b'' ||
         (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
-      (fun _ => false) (fkR S R L true D Sq Γt Γ Δ) (fkR S R L true D Sq Γt Γ Δ) 1000 e b'
+      (fun _ => false) (fun _ => false) (fkR S R L true D Sq Γt Γ Δ) (fkR S R L true D Sq Γt Γ Δ) 1000 e b'
 
 end Inox.Joined

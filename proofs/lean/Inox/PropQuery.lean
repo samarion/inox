@@ -76,11 +76,15 @@ theorem qh_of_q {n : Int} {Γ : List (Id × Ty)} {env : Env} {e e' : Expr}
       | bool h => exact .bool (eval_of_q (.assumeQ hf hq) _ _ h)
     · cases hf' with
       | bool h => exact .bool (eval_of_q (.assumeQ hf hq) _ _ h)
-  | ite hc ha hb _ _ =>
+  | ite hc ha hb iha ihb =>
     refine ⟨fun hh => ?_, fun hf => ?_⟩
     · cases hh with
+      | iteT hc' h => exact .iteT hc' (iha.1 h)
+      | iteF hc' h => exact .iteF hc' (ihb.1 h)
       | bool h => exact .bool (eval_of_q (.ite hc ha hb) _ _ h)
     · cases hf with
+      | iteT hc' h => exact .iteT hc' (iha.2 h)
+      | iteF hc' h => exact .iteF hc' (ihb.2 h)
       | bool h => exact .bool (eval_of_q (.ite hc ha hb) _ _ h)
   | @and es es' hl hz ih =>
     refine ⟨fun hh => ?_, fun hf => ?_⟩
@@ -141,6 +145,10 @@ theorem qh_conds_lt (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} 
     | or _ _ => simp [condsE] at hp
     | impL _ => simp [condsE] at hp
     | impR _ => simp [condsE] at hp
+    | iteT _ _ => simp [condsE] at hp
+    | iteF _ _ => simp [condsE] at hp
+    | eqT _ _ _ => simp [condsE] at hp
+    | eqF _ _ _ => simp [condsE] at hp
 
 theorem qh_conds (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} {q : Expr}
     (h : QH G O P D S n Γ env q) : ∀ p ∈ condsE q, PHolds G O P n env p :=
@@ -208,6 +216,10 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
         | or _ => simp [leafQ] at hl
         | imp _ _ => simp [leafQ] at hl
         | assume _ _ => simp [leafQ] at hl
+        | iteT _ _ => simp [leafQ] at hl
+        | iteF _ _ => simp [leafQ] at hl
+        | neTF hT _ _ => simp [leafQ, hT, boolTyE] at hl
+        | neFT hT _ _ => simp [leafQ, hT, boolTyE] at hl
         | bool hb =>
           rw [fevalA, Semantics.feval_boolA, hb]
           rfl
@@ -215,6 +227,10 @@ theorem atomsQ_qh_lt {n : Int} {Γ : List (Id × Ty)} {env : Env} :
     | or _ _ => simp [atomsQ] at ha
     | impL _ => simp [atomsQ] at ha
     | impR _ => simp [atomsQ] at ha
+    | iteT _ _ => simp [atomsQ] at ha
+    | iteF _ _ => simp [atomsQ] at ha
+    | eqT hT _ _ => simp [atomsQ, hT, boolTyE] at ha
+    | eqF hT _ _ => simp [atomsQ, hT, boolTyE] at ha
     | and h =>
       rename_i es
       simp only [atomsQ, List.mem_flatMap] at ha
