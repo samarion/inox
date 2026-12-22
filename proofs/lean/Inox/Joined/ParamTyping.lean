@@ -120,7 +120,7 @@ theorem trVs_inj_plain {D : List Data} (hD : DataOk D) {S : List Id}
   | _ :: _, _ :: _, [], _, h1, _, _ => by simp [HasVs] at h1
 end
 
-theorem trVs_congr {D : List Data} {vs ws : List Value} (h : vs.map (trV D) = ws.map (trV D)) :
+theorem trVs_map_congr {D : List Data} {vs ws : List Value} (h : vs.map (trV D) = ws.map (trV D)) :
     ∀ f, trVs D f vs = trVs D f ws := by
   induction vs generalizing ws with
   | nil => cases ws <;> simp_all
@@ -134,11 +134,11 @@ theorem trVs_congr {D : List Data} {vs ws : List Value} (h : vs.map (trV D) = ws
 
 theorem trV_adt_congr {D : List Data} {c : Id} {t t' : List Ty} {vs ws : List Value}
     (h : vs.map (trV D) = ws.map (trV D)) : trV D (.ADTV c t vs) = trV D (.ADTV c t' ws) := by
-  simp only [trV, trVs_congr h]
+  simp only [trV, trVs_map_congr h]
 
 theorem trV_tuple_congr {D : List Data} {vs ws : List Value}
     (h : vs.map (trV D) = ws.map (trV D)) : trV D (.TupleV vs) = trV D (.TupleV ws) := by
-  simp only [trV, trVl_eq, h, trVs_congr h]
+  simp only [trV, trVl_eq, h, trVs_map_congr h]
 
 theorem cloFree_tuple {vs : List Value} (h : CloFree (.TupleV vs)) : ∀ x ∈ vs, CloFree x := by
   cases h with

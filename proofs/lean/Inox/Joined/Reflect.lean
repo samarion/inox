@@ -847,7 +847,10 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
       · cases hv
       simp only [hgg] at hv
       obtain ⟨m3, r, hr⟩ := hA w hc w' (fun ps b e hw => by
-        subst hw; exact vk_code_clo hKw) vs vs' hH hK v hv
+        subst hw
+        obtain ⟨_, _, _, j, B, he, hw', hj, hB⟩ := vk_code_clo hKw
+        cases he
+        exact ⟨j, B, hw', hj, hB⟩) vs vs' hH hK v hv
       refine ⟨max m3 (max m1 m2), r, ?_⟩
       rw [fevalA, (feval_mono_all hO (show m2 ≤ max m3 (max m1 m2) by omega) f env).ok hw]
       simp only [(Inox.FMono.le_eval_list fun a _ =>
@@ -890,7 +893,7 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
       obtain ⟨m3, r, hr⟩ := hA w hc _ (fun ps b e hw => by
         subst hw
         cases hr with
-        | code hj hB => exact ⟨_, _, rfl, hj, hB⟩) vs vs' hH hK v hv
+        | mk hj hB => exact ⟨_, _, rfl, hj, hB⟩) vs vs' hH hK v hv
       refine ⟨max m3 (max m1 m2), r, ?_⟩
       rw [fevalA, (feval_mono_all hO (show m2 ≤ max m3 (max m1 m2) by omega) _ env).ok hw]
       simp only [(Inox.FMono.le_eval_list fun a _ =>

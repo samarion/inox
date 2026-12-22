@@ -17,6 +17,7 @@ import Inox.Joined.LamTR
 import Inox.Joined.LamInstances
 import Inox.Joined.ScopedTyping
 import Inox.Joined.BodySteps
+import Inox.Joined.PlainSorts
 
 namespace Inox.Joined
 
@@ -3339,38 +3340,6 @@ def stripRefs : Ty → Ty
   | .RefinementType _ U _ => stripRefs U
   | T => T
 
-/-- A sort of sets of primitive values (`set_guard`). -/
-def primSetSort : Ty → Bool
-  | .SetType .IntegerType | .SetType .BooleanType | .SetType (.BVType _ _)
-  | .SetType .StringType => true
-  | _ => false
-
-theorem primSetSort_spec {A : Ty} (h : primSetSort A = true) :
-    ∃ E, A = .SetType E ∧ Inox.Bridge.QPrimTy E := by
-  unfold primSetSort at h
-  split at h
-  · exact ⟨_, rfl, .inl rfl⟩
-  · exact ⟨_, rfl, .inr (.inl rfl)⟩
-  · exact ⟨_, rfl, .inr (.inr (.inl ⟨_, _, rfl⟩))⟩
-  · exact ⟨_, rfl, .inr (.inr (.inr rfl))⟩
-  · cases h
-
-/-- A sort of maps of primitive keys and values (`map_guard`). -/
-def primMapSort : Ty → Bool
-  | .MapType A B => primSetSort (.SetType A) && primSetSort (.SetType B)
-  | _ => false
-
-theorem primMapSort_spec {A : Ty} (h : primMapSort A = true) :
-    ∃ K V, A = .MapType K V ∧ Inox.Bridge.QPrimTy K ∧ Inox.Bridge.QPrimTy V := by
-  unfold primMapSort at h
-  split at h
-  · simp only [Bool.and_eq_true] at h
-    obtain ⟨K, hK, h1⟩ := primSetSort_spec h.1
-    obtain ⟨V, hV, h2⟩ := primSetSort_spec h.2
-    cases hK; cases hV
-    exact ⟨_, _, rfl, h1, h2⟩
-  · cases h
-
 mutual
 /-- The kind of the values of a sort of tuples of the query, of primitive values and of such tuples,
 which are lowered to themselves. -/
@@ -3429,6 +3398,16 @@ def wrapSymOk (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (A : Ty) : Boo
   | .wrap (_, c), .ADTType s [] => wrapOk (dataOf r) c s && (L.refinements R).all (·.1 != c)
   | _, _ => false
 
+/-- `A` is the sort of the sets or the maps that the values of the type `T` are lowered to, where the
+wrappers of the type parameters have no refinements, nor have the datatypes of the keys and the
+values of maps: a value of this sort that a typing symbol of `T` holds of has the SMT value of one
+that the program of the query types (`ek_guard`). -/
+def collSym (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
+  smTyOk (dataOf r) L.τ L.τs (L.elemData R) L.μ T A &&
+  (let Rf := L.refinements R
+  let ns := plainNames (dataOf r) Rf
+  L.τ.all (fun p => Rf.all (·.1 != p.2)) && plainFields (dataOf r) Rf ns && mapsPlain L.τs L.μ ns T)
+
 /-- The typing symbols of the link, with their kinds and types. -/
 def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
 
@@ -3442,10 +3421,10 @@ def parOnly (T : Ty) : Bool :=
   | _ => false
 
 /-- The typing symbol `g` of the link is a free function of the query of one parameter to the
-Booleans, of the sort that lowers its type (`fieldTyOk`, or a sort of sets, maps or tuples of
-primitive values for a type of these at its kind) or, for a type of functions, of the integers
-of their codes, or of any sort at a kind of closures (`LK.noFn`) or for a type of `parOnly`, where
-the symbol guards no quantifier (`Link.guardSyms`), which no other table of the
+Booleans, of the sort that lowers its type (`fieldTyOk`, or the sort of a set or a map at its kind,
+`collSym`, or of tuples of primitive values) or, for a type of functions, of the integers of their
+codes, or of any sort at a kind of closures (`LK.noFn`) or for a type of `parOnly`, where the symbol
+guards no quantifier (`Link.guardSyms`), which no other table of the
 graph answers, and no function of the input or equation of the query is: the graph answers it
 with the typing of its type (`typingGraph`). -/
 def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
@@ -3455,7 +3434,7 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
       (match s.params.map Prod.snd with
         | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
-          smKindIs L.τ (L.elemData R) T k && (primSetSort A || primMapSort A) ||
+          smKindIs L.τ (L.elemData R) T k && collSym R r L T A ||
           k.plain && tupSym (dataOf r) T A ||
           wrapSymOk R r L k A || !k.noFn || parOnly T
         | _ => false)) &&
