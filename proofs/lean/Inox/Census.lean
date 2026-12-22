@@ -318,7 +318,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("each expression of the query is what a constraint is lowered to",
     Qt.all (fun q' => litOk L W Γt Qt q' || Inox.Joined.witDefOk L W Γt Qt (Inox.Joined.holdOf R r L) q' ||
       (R.final.any fun q => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] q (lamSub L q')) ||
-      R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowP S Γ (fun e e' => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] e (lamSub L e')) (fun e e' => R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOk R r L) (Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) (Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) 1000 q q')),
+      R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowP S Inox.Joined.PCtx.plain (fun _ e e' => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] e (lamSub L e')) (fun _ e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim || R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOkN R r L 4) (fun _ => Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) (fun _ => Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) 1000 Γ q q')),
    ("the functions of the input are lowered to those of Logos", L.φ.all (fun (f, _) =>
       match S.funs f with
       | some (g, ks, k) => funCheck S R.funs
@@ -389,7 +389,8 @@ def operandStr (S : Inox.Lowered.LSig) (R : InputRead) (L : Link) (Γ : Id → O
 partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.Lowered.LK))
     (H HF : Expr → Expr → Bool) (Bl Gd : Expr → Bool) (Fk : Expr → Expr → Inox.Lowered.LK → Bool) (neg : Bool) (p p' : Expr)
     (say : Expr → Expr → Inox.Lowered.LK → String := fun _ _ _ => "") : String :=
-  let ok := if neg then Inox.Joined.plowN S Γ H HF Bl Gd Fk Fk 1000 p p' else Inox.Joined.plowP S Γ H HF Bl Gd Fk Fk 1000 p p'
+  let ok := if neg then Inox.Joined.plowN S Inox.Joined.PCtx.plain (fun _ => H) (fun _ => HF) Bl Gd (fun _ => Fk) (fun _ => Fk) 1000 Γ p p'
+    else Inox.Joined.plowP S Inox.Joined.PCtx.plain (fun _ => H) (fun _ => HF) Bl Gd (fun _ => Fk) (fun _ => Fk) 1000 Γ p p'
   if ok then "" else
   match p, p' with
   | .ExtEquals a b, .Equals a' b' =>
@@ -421,6 +422,8 @@ partial def plowBlame (S : Inox.Lowered.LSig) (Γ : Id → Option (Expr × Inox.
   | .PropImplies a b, .Implies a' b' =>
     let x := plowBlame S Γ H HF Bl Gd Fk true a a' say
     if x == "" then plowBlame S Γ H HF Bl Gd Fk neg b b' say else x
+  | e, .Assume g' b' => if Gd g' then "[guard] " ++ plowBlame S Γ H HF Bl Gd Fk neg e b' say
+    else s!"guard not accepted: {ppE 6 g'}"
   | e, e' => s!"{if neg then "N" else "P"} base {shape e} ~> {shape e'}: {ppE 6 e} ~> {ppE 6 e'} (prop {Inox.PropRead.isPropE e})"
     ++ (match e, e' with
       | .Forall ps body, .PropAssume (.Forall ps' b') (.BooleanLiteral true) =>
@@ -482,9 +485,9 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
   let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
   let stops := (R.final.zip Qc).filterMap fun (q, q') =>
     if litOk L W Γt Qt q' || holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] q (lamSub L q') ||
-      Inox.PropRead.isPropE q && Inox.Joined.plowP S Γ (fun e e' => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] e (lamSub L e')) (fun e e' => R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOk R r L) (Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) (Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) 1000 q q' then none
+      Inox.PropRead.isPropE q && Inox.Joined.plowP S Inox.Joined.PCtx.plain (fun _ e e' => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] e (lamSub L e')) (fun _ e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim || R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOkN R r L 4) (fun _ => Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) (fun _ => Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) 1000 Γ q q' then none
     else if Inox.PropRead.isPropE q then
-      some s!"proposition stops: {plowBlame S Γ (fun e e' => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] e (lamSub L e')) (fun e e' => R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOk R r L) (Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) false q q'} {falseBlameTop S R L (dataOf r) (sigsR r) Γt (L.ω ++ L.ωg) Γ R.declTys q q'}"
+      some s!"proposition stops: {plowBlame S Γ (fun e e' => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] e (lamSub L e')) (fun e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim || R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOkN R r L 4) (Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) false q q'} {falseBlameTop S R L (dataOf r) (sigsR r) Γt (L.ω ++ L.ωg) Γ R.declTys q q'}"
     else (blame S Γ 1000 q (lamSub L q')).map fun (a, a') =>
       let ctx := match a with
         | .Variable x => match Γ x with
@@ -512,7 +515,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     [s!"{R.final.length} constraints for {Qt.length} expressions of the query"] ++
     ((Qt.filter fun q' => !(litOk L W Γt Qt q' || Inox.Joined.witDefOk L W Γt Qt (Inox.Joined.holdOf R r L) q' ||
       (R.final.any fun q => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] q (lamSub L q')) ||
-      R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowP S Γ (fun e e' => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] e (lamSub L e')) (fun e e' => R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOk R r L) (Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) (Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) 1000 q q')).map
+      R.query.any fun q => Inox.PropRead.isPropE q && Inox.Joined.plowP S Inox.Joined.PCtx.plain (fun _ e e' => holdsCheck S R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ (typings R ++ R.final) (L.cg R) L.ω (Link.exs R) 1000 [] e (lamSub L e')) (fun _ e e' => Inox.Lowered.lowersCheck S 1000 Γ e (lamSub L e') .prim || R.extEq && (Link.exs R).any (Inox.Lowered.exprEq 1000 e) && Inox.Joined.falseQ S R L (dataOf r) (sigsR r) Γt (Inox.Joined.typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' && (L.gkeys R).all fun (y, _) => !occurs_free y e') (Inox.Joined.boolExpr R.funs) (Inox.Joined.guardOkN R r L 4) (fun _ => Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) (fun _ => Inox.Joined.fkX R L (dataOf r) (sigsR r) Γt) 1000 Γ q q')).map
       fun q' => s!"unmatched expression of the query: {ppE 8 q'}")
   -- the functions of the input whose bodies aren't lowered to those of Logos, with where
   let P := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)

@@ -8,8 +8,8 @@ import Inox.Merged
 
 Where `check` holds, a solution of the input `R0`, with its bags, gives one of the encoded input
 `Re` (`solution_encoded`): its bags are canonical, as they are of their types (`canon_of_typed`),
-and their encodings (`encVal`) are values of the encoder's datatype, of its type
-(`has_type_entries`, `ofTy_entries`), that relate to them (`rel_entries`). The constraints of
+and their encodings (`encVal`) are values of the encoder's bags, of their type
+(`has_type_bag`, `ofTy_bag`), that relate to them (`rel_entries`). The constraints of
 `Re` are then true of them, as `Coverage.encoded` shows of the encoded terms of the constraints
 of `R0`, with the names of the encoder that `bagsCheck` checks, so that nothing of the encoder
 is trusted (`Base`). Where `Re` has no solution, neither has `R0`.
@@ -67,10 +67,10 @@ theorem erase_int (hO : O.Sound) :
 
 end
 
-/-- The encoding of a value: that of a bag is its encoding as a value of the encoder's datatype
-of integers (`encodeEntries`), and other values are their own. -/
+/-- The encoding of a value: that of a bag is its encoding as a value of the encoder's bags of
+integers (`encodeBag`), and other values are their own. -/
 def encVal (N : Inox.Bags.Names) : Value → Value
-  | .BagV _ xs => encodeEntries N .IntegerType xs
+  | .BagV _ xs => encodeBag N .IntegerType xs
   | v => v
 
 /-- The bindings of the encodings of the values. -/
@@ -189,7 +189,8 @@ theorem vars_rel (hO : O.Sound) {N : Inox.Bags.Names} {P : Program} {S : Inox.En
 /-- The encoding of a value of a variable of the input with bags is a value of its type in the
 encoded input. -/
 theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : InputRead}
-    (hN : N.Distinct) (hP : HasBags N Re.program) (hS : HasSort N inv bi eq Re.program)
+    (hN : N.Distinct) (hP : HasBags N Re.program) (hS : HasSort N inv bi Re.program)
+    (hW : HasWrap N eq Re.program)
     {T U : Ty} {k : Kind} (hk : varOk N T U k = true) {v : Value} (hv : Good v T)
     (B : List Binding) :
     Inox.Simplified.OfTy Re.ctors Re.sorts U (encVal N v) ∧
@@ -210,11 +211,14 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
     have hP' : HasBags N (.Program Re.funs Re.ctors Re.sorts Re.interps
         (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
         (if Re.total then .TotalFunctions else .PartialFunctions)) := hP
-    have hS' : HasSort N inv bi eq (.Program Re.funs Re.ctors Re.sorts Re.interps
+    have hS' : HasSort N inv bi (.Program Re.funs Re.ctors Re.sorts Re.interps
         (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
         (if Re.total then .TotalFunctions else .PartialFunctions)) := hS
-    exact ⟨ofTy_entries hP' hS' rfl (fun w hw => by obtain ⟨n, rfl⟩ := hw; exact .int n) hxs,
-      hO.det (has_type_entries hO hN hP hS (erase_int hO)
+    have hW' : HasWrap N eq (.Program Re.funs Re.ctors Re.sorts Re.interps
+        (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
+        (if Re.total then .TotalFunctions else .PartialFunctions)) := hW
+    exact ⟨ofTy_bag hP' hS' hW' rfl (fun w hw => by obtain ⟨n, rfl⟩ := hw; exact .int n) hxs,
+      hO.det (has_type_bag hO hN hP hS hW (erase_int hO)
         (fun w hw _ => by obtain ⟨n, rfl⟩ := hw; exact Oracle.Det.int) hxs .base B), rfl⟩
   · cases hk
 
@@ -222,8 +226,8 @@ theorem enc_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : In
 types in the encoded input. -/
 theorem vars_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : InputRead}
     (hTW : O.TypingWF Re.program)
-    (hN : N.Distinct) (hP : HasBags N Re.program) (hS : HasSort N inv bi eq Re.program)
-    (B : List Binding) :
+    (hN : N.Distinct) (hP : HasBags N Re.program) (hS : HasSort N inv bi Re.program)
+    (hW : HasWrap N eq Re.program) (B : List Binding) :
     ∀ (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) (vs : List Value),
       varsOk N r0 re rc = true → List.Forall₂ (fun v T => Good v T) vs (r0.map Prod.snd) →
       List.Forall₂ (fun v T => (Inox.Simplified.OfTy Re.ctors Re.sorts T v ∧
@@ -235,8 +239,8 @@ theorem vars_typed (hO : O.Sound) {N : Inox.Bags.Names} {inv bi eq : Id} {Re : I
     simp only [varsOk, Bool.and_eq_true] at h
     cases hg with
     | cons hv hrest =>
-    exact .cons (.inl (enc_typed hO hN hP hS h.1.2 hv B))
-      (vars_typed hO hTW hN hP hS B r0 re rc vs h.2 hrest)
+    exact .cons (.inl (enc_typed hO hN hP hS hW h.1.2 hv B))
+      (vars_typed hO hTW hN hP hS hW B r0 re rc vs h.2 hrest)
   | [], [], _ :: _, _, h, _ => by simp [varsOk] at h
   | [], _ :: _, _, _, h, _ => by simp [varsOk] at h
   | _ :: _, [], _, _, h, _ => by simp [varsOk] at h
@@ -324,11 +328,11 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     Base O R0.program Re.program C.names IsInt valEq .IntegerType (fun _ => False) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
   rw [hnames]
-  obtain ⟨hN, hP, hS, hQ, h1, h2, h12⟩ := bagsCheck_sound hb
+  obtain ⟨hN, hP, hS, hQ, h1, h2, h12, hW⟩ := bagsCheck_sound hb
   simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, _⟩ := hsig
   exact {
-    sound := hO, typing := hTW, names := hN, bags := hP, sort := hS, equals := hQ,
+    sound := hO, typing := hTW, names := hN, bags := hP, sort := hS, wrap := hW, equals := hQ,
     h12 := h12, keyS := keyEq_int hO _, key := keyEq_int hO _, keyOS := keyEq_none _,
     keyO := keyEq_none _
     elems := elems_int hO hTW
@@ -360,6 +364,19 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       simp [CSig.sig, hs] at h
     partialP := by simp only [InputRead.program, partialFns, htot]; cases Re.total <;> rfl }
 
+/-- The check leaves no lambda to the encoded input in total mode, so they terminate. -/
+theorem lamsTerminate_of_check {O : Oracle} {certificate : Logos.Sexp} {R0 Re : InputRead}
+    (h : check certificate R0 Re = true) : Re.LamsTerminate O := by
+  unfold check at h
+  split at h
+  · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.isEmpty_iff] at h
+    intro htot ρ ps b hm
+    rcases h.2 with h | h
+    · rw [h] at htot; cases htot
+    · rw [h] at hm; cases hm
+  · cases h
+
+/-- A solution of the input with bags gives one of the encoded input, where the check holds. -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
     (hTW0 : O.TypingWF R0.program) (hTW : O.TypingWF Re.program)
     (h : check certificate R0 Re = true) {vs : List Value} (hs : InputSolution O R0 vs) :
@@ -370,7 +387,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hnames⟩, hb⟩, hsig⟩, hext⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩, -⟩ := h
     have hB := base_of (O := O) hO hTW htot hnames hb hsig hext
-    obtain ⟨hN, hP, hS, _⟩ := bagsCheck_sound hb
+    obtain ⟨hN, hP, hS, -, -, -, -, hW⟩ := bagsCheck_sound hb
     have hsig' := hsig
     simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig'
     obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hel⟩ := hsig'
@@ -398,7 +415,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
       ⟨by rw [hel]; exact resolve_int hO, by rw [hel]; exact resolve_int hO, TysRel.nil _⟩
       (fun x k hk => by rw [hnames]; exact vars_rel hO _ _ _ vs bs hvars hbind hgood x k hk)
       (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
-    have hvt := vars_typed (O := O) hO hTW hN hP hS (encBinds L.N bs) _ _ _ vs hvars hgood
+    have hvt := vars_typed (O := O) hO hTW hN hP hS hW (encBinds L.N bs) _ _ _ vs hvars hgood
     refine ⟨vs.map (encVal L.N), ?_, encBinds L.N bs, hbind', ?_⟩
     · rw [htyOfE, bindsOf_eq hbind']
       exact hvt.imp fun _ _ h => h.imp_left fun h => ⟨ofTy_sigPlain h.1, h.2⟩
