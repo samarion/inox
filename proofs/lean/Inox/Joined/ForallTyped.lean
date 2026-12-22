@@ -62,13 +62,13 @@ theorem implies_guard_stuck {A : Asm} {m : Int} {env : Env}
   simp [feval_boolA, hc, hb]
 
 /-- A value `w` of the type `T'` of a parameter of the query, whose typing has an answer, gives its
-guard `g` a Boolean value, and where that is `true`, `w` is lowered from a value of the type `T` of
-the parameter of the input, of the kind `k`. -/
+guard `g` a Boolean value, and where that is `true`, `w` is lowered from a value of the kind `k`
+that isn't determined not to be of the type `T` of the parameter of the input. -/
 def GuardUp (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) (g : Option Id) (T T' : Ty) (k : LK) : Prop :=
   ∀ (E' : Env) (w : Value), O.WF (.has_type P E' w T') ∧
     (O.has_type P E' w T' = true → ∃ bb, GuardVal G g w bb ∧
-      (bb = true → ∀ E, env_types E = [] → ∃ u, O.has_type Ps E u T = true ∧
+      (bb = true → ∀ E, env_types E = [] → ∃ u, ¬O.DetC QEquiv.SQ (.has_type Ps E u T) false ∧
         Has S.kinds Cd k u ∧ VK S.ctors C k u w CT))
 
 /-- `GuardUp` of each parameter. -/
@@ -111,8 +111,8 @@ theorem guardPs_of {M : List (Id × List Ty × Id)} {tys : List (Id × LK × Ty)
     · cases hp
 
 /-- The values of the parameters of a quantifier of the query, whose typing has an answer, give
-the guards Boolean values, and where these are all `true`, are lowered from values of the types of
-the parameters of the quantifier of the input. -/
+the guards Boolean values, and where these are all `true`, are lowered from values that aren't
+determined not to be of the types of the parameters of the quantifier of the input. -/
 theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
     ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)},
       GuardPs G O Ps P S C Cd CT ps ps' ks gs → ∀ E' : Env,
@@ -120,7 +120,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
       ∀ vs', O.params_have_types P E' vs' ps' = true →
         ∃ bbs, GuardVals G gs vs' bbs ∧
           (bbs.all id = true → ∀ E, env_types E = [] →
-            ∃ us, O.params_have_types Ps E us ps = true ∧
+            ∃ us, ¬O.DetC QEquiv.SQ (.params_have_types Ps E us ps) false ∧
               DataVs S.ctors S.kinds Cd C CT ks us vs')
   | [], [], [], [], _, E' => by
     have hw : ∀ vs', O.WF (.params_have_types P E' vs' []) := fun vs' => by
@@ -131,6 +131,8 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
     | nil =>
       refine ⟨[], trivial, fun _ E _ => ⟨[], ?_, trivial⟩⟩
       have hw0 : O.WF (.params_have_types Ps E [] []) := by wf_leaf
+      refine hTW.not_false (q := .params_have_types Ps E [] []) ?_
+      simp only [Oracle.answer]
       rw [hO.params_have_types _ _ _ _ hw0]
     | cons _ _ => simp at h
   | .Param x T :: ps, .Param x' T' :: ps', k :: ks, g :: gs, ⟨hT, hD⟩, E' => by
@@ -155,13 +157,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
       obtain ⟨u, hPs, hk', hv⟩ := hu hall.1 E hE
       obtain ⟨us, hr', hvs⟩ := hus hall.2 (env_bind E x u)
         (by cases E; simpa [env_bind, env_types] using hE)
-      have hw' : O.WFC (.params_have_types Ps E (u :: us) (.Param x T :: ps)) :=
-        hTW.wfc_params_cons (hTW.wf (q := .has_type Ps E u T) hPs)
-          (hTW.wf (q := .params_have_types Ps (env_bind E x u) us ps) hr')
-      refine ⟨u :: us, ?_, hk', hv, hvs⟩
-      rw [(hTW.so hO).params_have_types _ _ _ _ hw']
-      simp only [Bool.and_eq_true]
-      exact ⟨hPs, hr'⟩
+      exact ⟨u :: us, fun hf => (hTW.params_cons_false_inv hf).elim hPs hr', hk', hv, hvs⟩
 
 theorem guardPs_len :
     ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)} {ws : List Value}
@@ -311,7 +307,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true))) (by simp [capture, env_types])
     -- an instance that gets stuck is lowered to one that gets stuck where the guards hold,
     -- which the lowered quantifier skips too
-    obtain ⟨m, hm⟩ := forall_true hO ht _ hPs (by
+    obtain ⟨m, hm⟩ := forall_true_open hO hTW ht _ hPs (by
       rintro hpf ⟨bs, hbs⟩ ⟨ms, hms⟩
       simp only [finstanceA, hbs] at hms
       have hEx := envOk_forallsV hΓ hDV hbs hbs'

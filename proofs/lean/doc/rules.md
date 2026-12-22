@@ -253,6 +253,8 @@ one more theorem with the shared hypotheses.
   function fail. So a definition that calls such a function doesn't fail where its call has a value.
   `exists_silent` changes a model of the query to one of these, and `silentClauses` are what they
   add to the entailment of the facts (`silentX` in `rulesCheck`).
+  The functions that say where the applications of codes fail are read as what they mean instead
+  (`codeFailClauses` of `Inox/Certify/CodeFails.lean`, [function values](input.md#function-values)).
 
 ### The rules about lambdas (`Inox/Rules/LamRule.lean`, `Inox/Certify/Lambdas.lean`)
 

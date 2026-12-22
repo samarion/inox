@@ -49,24 +49,32 @@ theorem eval_uconst_setConst {s a : native_String} {T A : SmtType} (M : SmtModel
     exact absurd hk h
   · rfl
 
+/-- Reinterpreting a constant that is no function and no variable of the query keeps the models where
+the calls and the variables agree. -/
+theorem agrees_keeps {Γ : List (Id × Ty)} {env : Env} {s : native_String} {T : SmtType}
+    (h1 : ∀ s' ∈ S, ¬(nm s'.name = s ∧ (s'.toDef D).ty = T))
+    (h2 : ∀ p ∈ Γ, ¬(nm p.1 = s ∧ trT D p.2 = T)) : Keeps (Agrees G O P D S Γ env) s T := by
+  intro M v ⟨hcalls, hvars, hpcalls⟩
+  refine ⟨fun m => (hcalls m).of_same fun s' hs' ws => ?_, fun x T' hx w hw => ?_,
+    fun m s' hs' hpr tenv vs b hvs hp => ?_⟩
+  · rw [applyAll_setConst, eval_uconst_setConst M v (h1 s' hs')]
+  · have hmem : (x, T') ∈ Γ := by
+      obtain ⟨l₁, l₂, rfl, _⟩ := List.lookup_eq_some_iff.mp hx
+      simp
+    rw [eval_uconst_setConst M v (h2 (x, T') hmem)]
+    exact hvars x T' hx w hw
+  · rw [applyAll_setConst, eval_uconst_setConst M v (h1 s' hs')]
+    exact hpcalls m s' hs' hpr tenv vs b hvs hp
+
 /-- Reinterpreting a fresh symbol keeps the models where the calls and the variables agree, when
 the fresh symbols are apart from them. -/
 theorem keeps_of_apart {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
     (h : apart D S Γ r = true) : ∀ st ∈ r.fresh, KeepsConst (Agrees G O P D S Γ env) st.const := by
-  intro st hst s T hc M v ⟨hcalls, hvars, hpcalls⟩
+  intro st hst s T hc
   have h := List.all_eq_true.mp h st hst
   simp only [hc, asConst, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
     decide_eq_false_iff_not] at h
-  refine ⟨fun m => (hcalls m).of_same fun s' hs' ws => ?_, fun x T' hx w hw => ?_,
-    fun m s' hs' hpr tenv vs b hvs hp => ?_⟩
-  · rw [applyAll_setConst, eval_uconst_setConst M v (h.1 s' hs')]
-  · have hmem : (x, T') ∈ Γ := by
-      obtain ⟨l₁, l₂, rfl, _⟩ := List.lookup_eq_some_iff.mp hx
-      simp
-    rw [eval_uconst_setConst M v (h.2 (x, T') hmem)]
-    exact hvars x T' hx w hw
-  · rw [applyAll_setConst, eval_uconst_setConst M v (h.1 s' hs')]
-    exact hpcalls m s' hs' hpr tenv vs b hvs hp
+  exact agrees_keeps h.1 h.2
 
 /-- The universal quantifiers that an expression of the fragment that has a value assumes are
 assumptions of the query that hold. -/

@@ -50,10 +50,9 @@ def stepsOf (p : Parsed) (tups : List SmtEval.native_String) (h : FnHints) : Ste
     nbase := readingOf fun _ => termStepsP p tups { h with negs := false }
     nfold := readingOf fun _ => termStepsP p tups { h with negs := false, fold := true } }
 
-/-- The readings of the script with each of its hints (`hintsOf`), the first of which is the
-plain one (`plainHints`). -/
+/-- The readings of the script with each of its hints (`hintsOf`). -/
 def tableOf (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) : List Steps :=
-  stepsOf p [] (plainHints certificate checked) :: ((hintsOf certificate checked).drop 1).map fun (tups, h) => stepsOf p tups h
+  (hintsOf certificate checked).map fun (tups, h) => stepsOf p tups h
 
 /-- `termsWhy`, where `ok` says whether the steps `r` are in the fragment. -/
 def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok : Bool) :
@@ -126,11 +125,10 @@ def acceptTable (certificate : Logos.Sexp) : Except String (Checked × List Step
 def certifyWhyP (certificate : Logos.Sexp) : Option String :=
   inputSolutionWhyW certificate (acceptTable certificate)
 
-theorem tableOf_eq (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) :
-    tableOf certificate checked p = (hintsOf certificate checked).map fun x => stepsOf p x.1 x.2 := by
-  unfold tableOf hintsOf
-  dsimp only
-  split <;> rfl
+/-- The first of the readings of the script is the plain one (`plainHints`). -/
+theorem tableOf_cons (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) :
+    ∃ l, tableOf certificate checked p = stepsOf p [] (plainHints certificate checked) :: l :=
+  ⟨_, rfl⟩
 
 theorem inputSolutionWhyW_eq (certificate : Logos.Sexp) :
     inputSolutionWhyW certificate (acceptTable certificate) = inputSolutionWhy certificate := by
@@ -139,7 +137,7 @@ theorem inputSolutionWhyW_eq (certificate : Logos.Sexp) :
   | error e => rfl
   | ok checked =>
     simp only [Except.map]
-    rw [tableOf_eq, List.findSome?_map]
+    rw [tableOf, List.findSome?_map]
     have h1 : (hintsOf certificate checked).findSome?
         ((hintedWhyS certificate checked) ∘ fun x => stepsOf (parsed checked) x.1 x.2) =
         (hintsOf certificate checked).findSome?

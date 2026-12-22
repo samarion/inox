@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LamFails
-import Inox.Joined.LamRefs
+import Inox.Joined.LiftLams
 import Inox.Joined.Valued
 import Inox.Rules.Complete
 import Inox.SameClosures
@@ -33,6 +33,14 @@ open Inox.Extend
 
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
+
+/-- The lambda of the input that the variable `c` of the query names, with the function that its
+applications call, and whether `c` is a closure that applies the code of the lambda rather than
+this code. -/
+def lamInfo (L : Link) (c : Id) : Option (Bool × List Param × Expr × Id) :=
+  match L.lc.lookup c with
+  | some (ps, b, h) => some (false, ps, b, h)
+  | none => (L.lm.lookup c).map fun (ps, b, h) => (true, ps, b, h)
 
 /-- The variables that a lambda captures, with their kinds `kd`. -/
 def lamCapCtx (kd : Id → LK) (as : List (Id × Id)) : Id → Option (Expr × LK) := fun z =>
@@ -338,6 +346,32 @@ theorem envOk_caps {G : Graph} {O : Oracle} {P : Program} {S : LSig} {C : Inox.L
       · obtain ⟨v, hv, h⟩ := ih hm
         exact ⟨v, List.mem_cons_of_mem _ hv, h⟩
   exact ⟨w, h1, h3.1, v, h3.2, fun f hf => by rw [fevalA]; exact h2⟩
+
+/-- What the link gives of the lambda that the variable `c` of the query names: `c` has the code
+of a closure of it, or the closure that applies the code, at the values that the query reads the
+captured variables from. -/
+theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
+    {vs : List Value} (hL : LamsLinked O R r L0 L G vs) {bs : List Binding}
+    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
+      .Ok bs) {c : Id} {clo : Bool} {ps : List Param} {b : Expr} {h : Id}
+    (hi : lamInfo L c = some (clo, ps, b, h))
+    (hf : (lamCaps L c).all (fun p => occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) &&
+        L.capOk R p.1) = true) :
+    LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
+      ((L.sig R).lamKind c)
+      (if clo then mkClo h (Inox.Lowered.fnParams ps.length) else .IntV)
+      (L.lcCode O (linkCd O R.program) R ps b h ((lamCaps L c).map Prod.fst)) bs c ps b h
+      (lamCaps L c) := by
+  have hf' := List.all_eq_true.mp hf
+  simp only [Bool.and_eq_true, Bool.not_eq_true', and_assoc] at hf'
+  unfold lamInfo at hi
+  split at hi
+  · next ps' b' h' hlc =>
+    cases hi
+    exact hL.vars bs hbs c ps b h hlc hf'
+  · simp only [Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at hi
+    obtain ⟨ps', b', h', hlm, rfl, rfl, rfl, rfl⟩ := hi
+    exact hL.varsFn bs hbs c _ _ _ hlm hf'
 
 /-- **The applications of the lambdas of the query run their bodies**, in the graph of the link. -/
 theorem lamCode_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
@@ -1021,6 +1055,15 @@ end
 def lamTab (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
   ⟨lamCodesOf R r L ++ liftCodesOf R r L, lamFailsOf R r L,
     fun q1 q2 => lamPairB L q1 q2 || liftPairB q1 q2⟩
+
+theorem capData_congr {L L' : Link} {R R' : InputRead}
+    (h1 : ∀ s, L'.dataKind R' s = L.dataKind R s)
+    (h3 : ∀ s, L'.instTargs R' s = L.instTargs R s) (T : Ty) :
+    L'.capData R' T = L.capData R T := by
+  cases T with
+  | RefinementType x B p => simp only [Link.capData]; exact capData_congr h1 h3 B
+  | ADTType s Us => simp only [Link.capData, h1, h3]
+  | _ => rfl
 
 theorem lamOkB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamOkB R (L.withInBs bs) = lamOkB R L := by
