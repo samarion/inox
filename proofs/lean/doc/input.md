@@ -579,8 +579,10 @@ fails and the values differ.
 - The two function values are those of variables or lambdas of the input
   (`side_value` of [`SideTyping.lean`](../Inox/Joined/SideTyping.lean)), which
   the link lowers to the variables of the fact (`witFOk`). Where functions are
-  total, a lambda has a value at every argument where its body is of integers
-  and Booleans (`side_total`).
+  total, a lambda has a value at every argument where its body assumes nothing,
+  divides only integers by literals, selects only fields that every
+  constructor has, and calls only functions whose bodies do so and aren't
+  recursive (`valued` of [`Valued.lean`](../Inox/Joined/Valued.lean)).
 - Function values of different integers have such arguments where the integers
   are those of the closures with the same values (`witness_differ` of
   [`Extensional.lean`](../Inox/Extensional.lean)).

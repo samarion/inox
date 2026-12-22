@@ -20,9 +20,6 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes Inox.Lowered
 
-/-- `Sh`, as a check. -/
-def shB (P : Program) (T : Ty) : Bool := shTy (pSs P) (shSorts (pCs P) (pSs P)) (fun _ => true) T
-
 /-- The definition `d` extends `R` by arguments where two expressions of the input differ: `f` and
 `g` have function values of parameters `Ts` and results `U`, of `Sh` (`sideTy`), which have values
 at every argument where functions are total (`sideTotal`); the variables `ws` are distinct, one for
