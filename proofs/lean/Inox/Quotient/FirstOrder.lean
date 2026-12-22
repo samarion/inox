@@ -407,6 +407,15 @@ theorem FirstOrder.calls (hB : Bools P B) {f : Id} (h1 : S f = true) (h2 : B f =
   rw [← h]
   exact (fo_call hP (fun _ _ _ h e he => eval_fo hO hP h he) h1 (e.trans e'.symm) [v]).symm
 
+/-- A first-order function accepts the same values whatever is assumed. -/
+theorem FirstOrder.taken {f : Id} (h1 : S f = true) (θ : List Ty) (v : Value) :
+    CallsTaken O P f θ v := by
+  intro qa qa' n tps tps' tys tys' r e e' h hr
+  simp only [Intended.soundRest_resolve_all_eq hO] at e e'
+  refine ⟨r, n, ?_, hr⟩
+  rw [← h]
+  exact (fo_call hP (fun _ _ _ h e he => eval_fo hO hP h he) h1 (e.trans e'.symm) [v]).symm
+
 theorem FirstOrder.invDet (hB : Bools P B) (hI : ∀ s n xs f eq,
     lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) → S f = true ∧ B f = true)
     {W : Id → List Ty → Bool} : InvDet O P W := by
@@ -415,14 +424,14 @@ theorem FirstOrder.invDet (hB : Bools P B) (hI : ∀ s n xs f eq,
   intro _ _ _ _ _ _ _ _
   exact hP.calls hO hB h.1 h.2 θ _
 
-theorem FirstOrder.invAlike (hB : Bools P B) (hI : ∀ s n xs f eq,
-    lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) → S f = true ∧ B f = true)
+theorem FirstOrder.invAlike (hI : ∀ s n xs f eq,
+    lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) → S f = true)
     {D : Rules} {Rep : Id → List Ty → Value → Prop}
     {Te : List TypeBinding → List TypeBinding → Prop} : InvAlike D O P Rep Te := by
   intro c k s fs n ys f eq θ xs _ hl _
   have h := hI _ _ _ _ _ hl
   intro _ _ _ _ _ _ _ _
-  exact hP.calls hO hB h.1 h.2 θ _
+  exact hP.taken hO h θ _
 
 end
 

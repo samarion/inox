@@ -226,13 +226,36 @@ def Kept (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value 
     Prop := ∃ s, HasS O P D.F Rep (.adt s θ) (.ADTV c θ xs) ∨
       R D O P Rep Te (.raw s θ) (.ADTV c θ xs) (.ADTV c θ xs)
 
-/-- The invariants of the sorts have the same results whatever is assumed of propositions, on the
-values that programs compute or compare. -/
+/-- The value is one that the construction of a value takes from the invariant of its sort: `true`,
+or a proposition, which the program takes to hold. -/
+def Taken (r : Value) : Prop := r = .BoolV true ∨ ∃ e env, r = .PropV e env
+
+/-- The function `f` accepts `v`, at type arguments that resolve to `θ`, whatever is assumed of
+propositions or not at all. Its results may be propositions, as those of quantifiers. -/
+def CallsTaken (O : Oracle) (P : Program) (f : Id) (θ : List Ty) (v : Value) : Prop :=
+  ∀ {qa qa' : Question → Bool} {n : Int} {tps tps' : List Ty} {tys tys' : List TypeBinding}
+    {r : Value}, erase_all (O.resolve_all tys tps) = θ → erase_all (O.resolve_all tys' tps') = θ →
+      call_with O qa P true n f tps tys [v] = .Ok r → Taken r →
+        ∃ r' m, call_with O qa' P true m f tps' tys' [v] = .Ok r' ∧ Taken r'
+
+theorem CallsAlike.taken {O : Oracle} {P : Program} {f : Id} {θ : List Ty} {v : Value}
+    (h : CallsAlike O P f θ v) : CallsTaken O P f θ v := by
+  intro qa qa' n tps tps' tys tys' r e e' h1 h2
+  obtain ⟨b, m, rfl, h3⟩ := h (qa' := qa') e e' h1
+  exact ⟨_, m, h3, h2⟩
+
+theorem callsTaken_same {O O' : Oracle} {P : Program} (h : SameRest O O') {f : Id} {θ : List Ty}
+    {v : Value} (hc : CallsTaken O P f θ v) : CallsTaken O' P f θ v := by
+  unfold CallsTaken at hc ⊢
+  rwa [← h.calls, ← h.resolve_all]
+
+/-- The invariants of the sorts accept the same values whatever is assumed of propositions, among
+those that programs compute or compare. -/
 def InvAlike (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
     (Te : List TypeBinding → List TypeBinding → Prop) : Prop :=
   ∀ {c k s fs n ys f eq θ xs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
     lookup_sort (sorts P) s = .Ok (.Sort n ys (some f) eq) → Kept D O P Rep Te c θ xs →
-      CallsAlike O P f θ (.ADTV c θ xs)
+      CallsTaken O P f θ (.ADTV c θ xs)
 
 theorem fcall_noGraph (n : Int) (f : Id) (tps : List Ty) (tys : List TypeBinding)
     (vs : List Value) : fcall noGraph O P n f tps tys vs =
@@ -245,19 +268,16 @@ theorem valid_mono (h : SameData O O') {PW : Program} (hT : O.TypingWF PW) (hO :
     (hX : ∀ {c θ xs ys}, X c θ xs → equiv_values xs ys = true → X c θ ys)
     (hC : ∀ {c k s fs n ys f eq θ xs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
       lookup_sort (sorts P) s = .Ok (.Sort n ys (some f) eq) → X c θ xs →
-        CallsAlike O P f θ (.ADTV c θ xs)) {c : Id} {θ : List Ty} {xs : List Value}
+        CallsTaken O P f θ (.ADTV c θ xs)) {c : Id} {θ : List Ty} {xs : List Value}
     (hv : Valid O P c θ xs) (hx : X c θ xs) : Valid O' P c θ xs := by
   induction hv with
   | inv h1 =>
     refine .inv fun k s fs n ys f eq hc hs => ?_
     obtain ⟨tps, tys, m, r, ht, h2, h3⟩ := h1 k s fs n ys f eq hc hs
     rw [fcall_noGraph] at h2
-    obtain ⟨b, m', rfl, h4⟩ := hC hc hs hx (qa' := qaOf (asmC noGraph O' P)) ht ht h2
-    refine ⟨tps, tys, m', .BoolV b, by simpa only [tag, h.resolve_all] using ht, ?_, .inl ?_⟩
-    · rw [fcall_noGraph, ← h.calls]; exact h4
-    · rcases h3 with h3 | ⟨_, _, h3⟩
-      · exact h3
-      · cases h3
+    obtain ⟨r', m', h4, h5⟩ := hC hc hs hx (qa' := qaOf (asmC noGraph O' P)) ht ht h2 h3
+    refine ⟨tps, tys, m', r', by simpa only [tag, h.resolve_all] using ht, ?_, h5⟩
+    rw [fcall_noGraph, ← h.calls]; exact h4
   | @typed xs env s args h1 =>
     refine .inv fun k s' fs n ys f eq hc hs => ?_
     rw [(hT.sound hO.toSoundRest).has_type _ _ _ _ (hT.has_type h1)] at h1
@@ -278,10 +298,12 @@ theorem valid_mono (h : SameData O O') {PW : Program} (hT : O.TypingWF PW) (hO :
       have h2 := h2.symm
       simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at h2
       obtain ⟨m, r, h2, h3⟩ := h2
-      obtain ⟨b, m', rfl, h4⟩ := hC
-        (qa' := qaOf (asmC noGraph O' (.Program fns cs ss is eqm ft))) hθ.symm hθ.symm h2
-      refine ⟨args, env_types env, m', .BoolV b, by simpa only [tag, h.resolve_all] using hθ.symm, ?_,
-        .inl (congrArg _ h3)⟩
+      obtain ⟨r', m', h4, h5⟩ := hC
+        (qa' := qaOf (asmC noGraph O' (.Program fns cs ss is eqm ft))) hθ.symm hθ.symm h2 (by
+          cases r <;> simp only [value_holds_with, Bool.false_eq_true] at h3
+          · exact .inl (congrArg _ h3)
+          · exact .inr ⟨_, _, rfl⟩)
+      refine ⟨args, env_types env, m', r', by simpa only [tag, h.resolve_all] using hθ.symm, ?_, h5⟩
       rw [fcall_noGraph, ← h.calls]; exact h4
     · cases h1
   | equiv h1 _ ih => exact .equiv h1 (ih (hX hx (Equivalent.values_symm' h1)))
@@ -375,7 +397,7 @@ theorem related_same {dc : Decls} {PW PW' : Program} (hT : O.TypingWF PW) (hO : 
   have v2 : ∀ {c θ xs}, Kept (dc.rules P O) O P Rep (SameTys O) c θ xs → Valid O' P c θ xs →
       Valid O P c θ xs := fun hx hv => valid_mono h.symm hT' hO'
         (Kept (dc.rules P O) O P Rep (SameTys O)) hX
-        (fun h1 h2 h3 => callsAlike_same h.toSameRest (hI h1 h2 h3)) hv hx
+        (fun h1 h2 h3 => callsTaken_same h.toSameRest (hI h1 h2 h3)) hv hx
   have hG : ∀ S v, Good O P (dc.rules P O).F Rep S v ↔ Good O' P (dc.rules P O).F Rep S v :=
     fun S v => ⟨good_mono h fun hs => v1 ⟨_, .inl hs⟩,
       good_mono h.symm fun hs => v2 ⟨_, .inl (hasS_mono h.symm hs)⟩⟩

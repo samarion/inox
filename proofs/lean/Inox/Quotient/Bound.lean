@@ -260,7 +260,9 @@ def DetFields (O : Oracle) (P : Program) (W : Id → List Ty → Bool) : Prop :=
     (∀ t ∈ param_types fs, FieldOk O P t) ∧ ∀ ts, fieldTys P c θ = some ts → detBs W ts = true
 
 /-- The values of the types of data hold no function. -/
-theorem noFn_hasE {O : Oracle} {P : Program} {W : Id → List Ty → Bool} (hW : DetFields O P W)
+theorem noFn_hasE {O : Oracle} {P : Program} {W : Id → List Ty → Bool}
+    (hW : ∀ s θ c k fs, W s θ = true → lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
+      ∀ ts, fieldTys P c θ = some ts → detBs W ts = true)
     {T : Ty} {v : Value} (h : HasE O P T v) : detB W T = true → NoFn v := by
   induction h with
   | @prim T v h =>
@@ -293,7 +295,7 @@ theorem noFn_hasE {O : Oracle} {P : Program} {W : Id → List Ty → Bool} (hW :
       · next hk => cases hs; exact ⟨_, _, hk⟩
       · cases hs
     obtain ⟨k, fs, hk⟩ := hk
-    exact ih _ hm (detBs_mem ((hW s tps c k fs hd.2 hk).2 ts hf) t ht)
+    exact ih _ hm (detBs_mem (hW s tps c k fs hd.2 hk ts hf) t ht)
   | clo => intro hd; simp [detB] at hd
   | prop h =>
     intro _
@@ -305,7 +307,7 @@ theorem noFn_typed {O : Oracle} {P P0 : Program} (hT : O.TypingWF P0) (hO : O.So
     {W : Id → List Ty → Bool} (hW : DetFields O P W) {v : Value} {env : Env} {T : Ty}
     (h : O.has_type P env v T = true) (hd : detB W (erase (resolveT (env_types env) T)) = true) :
     NoFn v :=
-  noFn_hasE hW (hasE_of_type hT (hT.toSound hO) _ v (Nat.lt_succ_self _) _ env T
+  noFn_hasE (fun s θ c k fs h h' => (hW s θ c k fs h h').2) (hasE_of_type hT (hT.toSound hO) _ v (Nat.lt_succ_self _) _ env T
     (Nat.lt_succ_self _) h) hd
 
 theorem DetSorts.fields {O : Oracle} {P : Program} {W : Id → List Ty → Bool} (h : DetSorts P W) :
