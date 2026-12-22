@@ -79,6 +79,21 @@ def PDiff (O : Oracle) (P : Program) (f g : Value) (xs : List Value) : Prop :=
   ((∀ a, ¬Has O P f xs a) ∧ ∃ c, Has O P g xs c) ∨
   ∃ a c, Has O P f xs a ∧ Has O P g xs c ∧ ∀ n, O.value_eq P n a c = .Ok false
 
+/-- `PDiff`, where, if `tot`, both applications have values. -/
+def WDiff (O : Oracle) (P : Program) (tot : Bool) (f g : Value) (xs : List Value) : Prop :=
+  PDiff O P f g xs ∧ (tot = true →
+    ∃ a c, Has O P f xs a ∧ Has O P g xs c ∧ ∀ n, O.value_eq P n a c = .Ok false)
+
+theorem PDiff.wdiff {O : Oracle} {P : Program} {tot : Bool} {f g : Value} {xs : List Value}
+    (h : PDiff O P f g xs) (hv : tot = true → (∃ a, Has O P f xs a) ∧ ∃ c, Has O P g xs c) :
+    WDiff O P tot f g xs := by
+  refine ⟨h, fun ht => ?_⟩
+  obtain ⟨⟨a, ha⟩, c, hc⟩ := hv ht
+  rcases h with ⟨-, h⟩ | ⟨h, -⟩ | h
+  · exact absurd hc (h c)
+  · exact absurd ha (h a)
+  · exact h
+
 /-- Function values of a type of `ExtV` that aren't extensionally equal, of results of a type of
 `ResT0`, differ at some arguments of the types of their parameters (`PDiff`), whether or not
 they have values everywhere. -/
