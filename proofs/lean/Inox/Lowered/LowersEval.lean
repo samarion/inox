@@ -1,6 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.Eval
-import Inox.Lowered.MapEq
 import Inox.Lowered.EqKinds
 import Inox.Lowered.FpRange
 import Inox.Lowered.FpToInt
