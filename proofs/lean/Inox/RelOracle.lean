@@ -78,7 +78,7 @@ theorem Rel.oracle {R : Nat → Value → Value → Prop} {E : Nat → Value →
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
     exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt
   | set t t' xs xs' hl _ ht ih => exact .set t t' xs xs' hl ih ht
-  | prop p p' he hT hd _ ih => exact .prop p p' he (tysAt_oracle h hT) hd ih
+  | prop p p' he hcl hT hd _ ih => exact .prop p p' he hcl (tysAt_oracle h hT) hd ih
 
 theorem rel_oracle {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
     {Ko : Value → Prop} {S : Sig} : Rel O P N R E T0 Ko S = Rel O' P N R E T0 Ko S := by
