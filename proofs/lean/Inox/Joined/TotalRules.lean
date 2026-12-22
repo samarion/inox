@@ -80,7 +80,7 @@ def symCallOk (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
 of no parameters. -/
 def codeCalls (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   L.υ.filterMap fun (f, c) =>
-    match R.unintTys.find? (·.1 == f), L.ψ.lookup f,
+    match R.unintTys.find? (·.1 == L.fn f), L.ψ.lookup f,
       (sigsR r).find? fun s => decide (s.name = c) && s.params.isEmpty && !s.prop with
     | some _, some _, some s => some (.UConst (nm s.name) (s.toDef (dataOf r)).ty)
     | _, _, _ => none

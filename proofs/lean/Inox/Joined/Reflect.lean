@@ -397,7 +397,7 @@ def reflB (S : LSig) (K : Id → Bool) (F F' : Id → Option (List Id × Expr)) 
     | .Or (a :: es), .Or (a' :: es') =>
       re Γ a a' && lc Γ a a' .prim && re Γ (.Or es) (.Or es')
     | .FunctionInvocation f _ es, .FunctionInvocation g _ es' =>
-      match S.funs f, F f, F' g with
+      match S.funs f none, F f, F' g with
       | some (_, ks, _), some (ps, b), some (ys, b') =>
         args Γ es es' ks && decide ys.Nodup && decide (ps.length = es.length) &&
           re (Inox.Joined.lamBodyCtx (fun _ => none) ps ys ks) b b'

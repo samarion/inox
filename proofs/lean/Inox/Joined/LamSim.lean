@@ -38,8 +38,8 @@ structure LinkSim (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Code
 theorem eqK_link {O : Oracle} (hO : O.Sound) {P Ps : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {CT : DCodes} (hC : Ctors Ps P S) :
     ∀ k, eqLK S.eqSorts k = true → EqK O Ps P S.kinds Cd S.ctors C CT k :=
-  eqK_of hO hC.eqKinds hC.eqSrc
-    fun h => vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h
+  eqK_of hO hC.eqOk hC.eqSrc
+    fun h => vh_eq hO hC.ctorInj hC.eqOk hC.eqSrc hC.noEq h
 
 /-- The variable `x` that a lambda captures has the value `w` of the input, of the kind that `kd`
 gives `x`, and the query passes `v` for it, which `w` is lowered to at this kind. -/

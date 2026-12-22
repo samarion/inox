@@ -130,7 +130,7 @@ theorem trV_eq_ctor {D : List Data} (hD : DataOk D) {d : Data} (hdm : d ∈ D) (
     {c : Id} {i : Nat} {fs : List (Id × Ty)} (hc : findCtor D c = some (d, i, fs)) {vs : List Value}
     {v w' : Value} (hr : VR K C v w')
     (h : trV D w' = applyVs (.DtCons (nm d.name) d.decl i) (vs.map (trV D))) :
-    ∃ c0 tps tps' us vs', v = .ADTV c0 tps us ∧ w' = .ADTV c tps' vs' ∧ K c0 = some c ∧
+    ∃ c0 tps tps' us vs', v = .ADTV c0 tps us ∧ w' = .ADTV c tps' vs' ∧ K c0 tps = some c ∧
       VRs K C us vs' ∧ vs'.map (trV D) = vs.map (trV D) := by
   have hh := congrArg __smtx_apply_head_value h
   rw [head_applyVs] at hh
