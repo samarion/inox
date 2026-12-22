@@ -5640,14 +5640,14 @@ private theorem hσ_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.E
     simp only [fnTCheck, Bool.and_eq_true, List.all_eq_true] at hfnT
     exact hfnT.1.1.2
   intro e' m v hm1 h1
-  unfold lamSub at h1
+  unfold lamSub lamSubW at h1
   split at h1
   · next hsc =>
     refine (Inox.Subst.feval_substC (by omega) hsc ?_ _).2 h1
     intro c hc
     obtain ⟨⟨c', ps', b', h'⟩, hp, rfl⟩ := List.mem_map.mp hc
     obtain ⟨hp, hng⟩ := List.mem_filter.mp hp
-    simp only [List.all_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq] at hng
+    simp only [Bool.false_or, List.all_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq] at hng
     have hF : ∀ (fv : Inox.Semantics.Id × Inox.Semantics.Id → Inox.Semantics.Value)
         (l : List (Inox.Semantics.Id × Inox.Semantics.Id)),
         (∀ q ∈ l, Inox.Semantics.lookup_var bsX q.2 = .Ok (fv q)) →
