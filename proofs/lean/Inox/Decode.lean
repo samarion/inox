@@ -169,30 +169,34 @@ theorem encodes_inj (hTe : decTy N Te = Te) (hw : S.sorts N.wbag = none) :
       have ha2 := ‹Encodes _ _ _ _ _ (.Tuple es') _ _›
       subst_vars
       rw [ Expr.Tuple.inj (ih rfl _ _ _ _ ⟨_, ha2⟩ rfl rfl)]
-  case lambda Γ0 ps ps' body body' ks k _ _ _ hp _ hps hnb ih =>
+  case lambda hub Γ0 ps ps' body body' ks k _ _ _ hp _ hps hnb ih =>
     intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2
     subst hE
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))
     case lambda =>
+      have hub2 := ‹S.flatFns = true ∨ u2 = true → _›
       have hb2 := ‹Encodes _ _ _ _ _ body' _ _›
-      rw [encParams_inj hnb ‹noBagPs N _ = true› (hps.symm.trans ‹_ = encParams N _›), ih rfl _ _ _ _ ⟨_, hb2⟩ rfl rfl]
-  case forall_ hk _ _ ih =>
+      rw [encParams_inj hnb ‹noBagPs N _ = true› (hps.symm.trans ‹_ = encParams N _›),
+        ih (hub (.inr hu)) _ _ _ _ ⟨_, hb2⟩ rfl (hub2 (.inr hu2))]
+  case forall_ hub _ _ _ _ _ _ hk _ _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2
     subst hE
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))
+    all_goals have hub2 := ‹u2 = true → _› hu2
     case forall_ =>
       have hk2 := ‹ParamsOk _ _ _ _ _ _›
-      rw [paramsOk_inj hw hk hk2, ih rfl _ _ _ _ ⟨_, ‹_›⟩ rfl rfl]
+      rw [paramsOk_inj hw hk hk2, ih (hub hu) _ _ _ _ ⟨_, ‹_›⟩ rfl hub2]
     case forallUnused =>
-      rw [paramsOk_inhab hk ‹∀ p ∈ _, Inhab _ (paramTy p)›, ih rfl _ _ _ _ ⟨_, ‹_›⟩ rfl rfl]
-  case forallUnused hps _ _ _ _ ih =>
+      rw [paramsOk_inhab hk ‹∀ p ∈ _, Inhab _ (paramTy p)›, ih (hub hu) _ _ _ _ ⟨_, ‹_›⟩ rfl hub2]
+  case forallUnused hub _ _ _ _ hps _ _ _ _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2
     subst hE
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))
+    all_goals have hub2 := ‹u2 = true → _› hu2
     case forall_ =>
       have hk2 := ‹ParamsOk S N Te _ _ _›
-      rw [paramsOk_inhab hk2 hps, ih rfl _ _ _ _ ⟨_, ‹_›⟩ rfl rfl]
-    case forallUnused => rw [ih rfl _ _ _ _ ⟨_, ‹_›⟩ rfl rfl]
+      rw [paramsOk_inhab hk2 hps, ih (hub hu) _ _ _ _ ⟨_, ‹_›⟩ rfl hub2]
+    case forallUnused => rw [ih (hub hu) _ _ _ _ ⟨_, ‹_›⟩ rfl hub2]
   all_goals intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2
   all_goals (try (cases hu; done))
   all_goals (subst hE; cases h2 <;> (try (cases hu2; done)) <;>

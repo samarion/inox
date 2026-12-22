@@ -1095,16 +1095,15 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       | some (_, ks, k2) =>
         kindEq k2 k && encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false))
-  | Γ, .Lambda ps body, .Lambda ps' body', .fn ks k, _u =>
+  | Γ, .Lambda ps body, .Lambda ps' body', .fn ks k, u =>
     decide (param_ids ps' = param_ids (encParams N ps)) &&
       tysEq (param_types ps') (param_types (encParams N ps)) && noBagPs N ps &&
       encodesCheck N S Te g
-        ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k
-        true
+        ((param_ids ps).zip ks ++ lamKeep Γ (.Lambda ps body) (.Lambda ps' body')) body body' k u
   | Γ, .Application callee es, .Application callee' es', k, u =>
     (match g Γ callee with
       | .fn ks k2 =>
-        kindEq k2 k && encodesCheck N S Te g Γ callee callee' (.fn ks k2) u &&
+        !u && kindEq k2 k && encodesCheck N S Te g Γ callee callee' (.fn ks k2) u &&
           encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | _ => false)
   | Γ, .UninterpretedCall f tps es, .UninterpretedCall f' tps' es', k, u =>
@@ -1114,13 +1113,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
           encodesCheck N S Te g Γ (.Tuple es) (.Tuple es') (.tuple ks) u
       | none => false)
   | _, .Error, .Error, _, _ => true
-  | Γ, .Forall ps body, .Forall ps' body', .prop, _ =>
+  | Γ, .Forall ps body, .Forall ps' body', .prop, u =>
     (match paramsCheck N S Te ps ps' with
       | some ks =>
-        encodesCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' (propKind body) true
+        encodesCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' (propKind body) u
       | none => paramsEq ps ps' && ps.all (fun p => inhabCheck Te (paramTy p)) &&
           Inox.Encoded.inhKind S.elemKind && noFnCheck ps &&
-          encodesCheck N S Te g (dropIds (param_ids ps) Γ) body body' (propKind body) true)
+          encodesCheck N S Te g (dropIds (param_ids ps) Γ) body body' (propKind body) u)
   | _, .FractionLiteral n d, .FractionLiteral n' d', .prim .real, _ => n == n' && d == d'
   | _, .BVLiteral sg w x, .BVLiteral sg' w' x', .prim .bv, _ => sg == sg' && w == w' && x == x'
   | Γ, .Division a b, .Division a' b', .prim c, u =>
@@ -1494,12 +1493,13 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
   · next ih =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     have hps := params_eq_of h.1.1.1 (tysEq_eq h.1.1.2)
-    exact .lambda _ (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
+    exact .lambda (fun hu => hu.elim (fun h => by simp [CSig.sig] at h) id) _
+      (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
       (fun p hp => (lamKeep_free hp).2) (by rw [hps, param_ids_encParams]) (ih h.2) hps h.1.2
   · next ihf iha =>
     simp only [Bool.and_eq_true] at h
-    cases kindEq_eq h.1.1
-    exact .app (ihf h.1.2) (iha h.2)
+    cases kindEq_eq h.1.1.2
+    exact .app (fun hu => by simp [hu] at h) (ihf h.1.2) (iha h.2)
   · cases h
   · next ih =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
@@ -1518,14 +1518,14 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     have hok := paramsCheck_sound ‹paramsCheck N S Te _ _ = some _›
     have hb := ih h
     simp only [List.lookup_append] at hb
-    exact .forall_ hok (propKind_ok _) hb
+    exact .forall_ id hok (propKind_ok _) hb
   · next ih =>
     simp only [Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨⟨⟨hp, hi⟩, hne⟩, hnf⟩, hb⟩ := h
     cases paramsEq_eq hp
     have hb := ih hb
     simp only [lookup_drop] at hb
-    exact .forallUnused (fun p hp => inhabCheck_sound (hi p hp)) hne
+    exact .forallUnused id (fun p hp => inhabCheck_sound (hi p hp)) hne
       (noFnCheck_sound hnf) (propKind_ok _) hb
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, rfl⟩ := h
