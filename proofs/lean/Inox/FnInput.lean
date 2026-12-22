@@ -168,12 +168,12 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {plain : Ty → Prop} (hK : Keeps O P plain)
     (hp : ∀ Te tys tys', TysAt O C.names (TeOf Te) (elemTy C.elems) tys tys' → ∀ t k,
       FnsTy C.sig.sig C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
-        Owned O P C.names R (elemTy C.elems) i) (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
+        OwnedC O P C.names R (elemTy C.elems) i) (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
         t k → erase t = t → plain (encTy C.names (O.resolve tys t)))
     (he : ∀ i, C.sig.sig.quant i = true → ∀ v v', R i v v' →
       O.has_type Ps (.Env [] []) v (elemTy C.elems i) = true →
         O.has_type P (.Env [] []) v' (encTy C.names (elemTy C.elems i)) = true)
-    (how : ∀ i ∈ C.own, Owned O P C.names R (elemTy C.elems) i)
+    (how : ∀ i ∈ C.own, OwnedC O P C.names R (elemTy C.elems) i)
     (ha : ∀ t k, C.FnsAt O t k → Admits O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig t k) :
     OneWay O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig := by
   rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT

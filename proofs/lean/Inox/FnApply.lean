@@ -367,6 +367,14 @@ theorem admissible_cons {v : Value} {vs : List Value} {t : Ty} {ts : List Ty}
   exact ⟨decide_eq_true ⟨gt, by simp [hg.1, hg.2.1]⟩,
     decide_eq_true ⟨gt, by simp [erase, value_checks, hg.1, hg.2.2]⟩⟩
 
+open Classical in
+/-- A value that type checks does for some instances of the functions that it calls. -/
+theorem admissible_checks {t : Ty} {v : Value} (h : admissible O P t v = true) :
+    ∃ gt, value_checks O P gt (erase t) v = true := by
+  unfold admissible at h
+  obtain ⟨gt, hg⟩ := of_decide_eq_true h
+  exact ⟨gt, ((Bool.and_eq_true _ _).mp hg).2⟩
+
 /-- Tuples correspond where their components do. -/
 theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
     {plain : Ty → Prop} (hK : Keeps O P plain) {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind}
@@ -450,10 +458,10 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
         (Rel O P N R E T0 Ko S k) f f') {G : Ty → Kind → Prop} {t : Ty} {k : Kind}
-    (h : FnsTy S N Te (fun A => ∀ i, Te i A → Owned O P N R T0 i) G t k)
-    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → Owned O P N R T0 i) G t k → erase t = t →
+    (h : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k)
+    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
-    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → Owned O P N R T0 i) G
+    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G
         (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
@@ -464,12 +472,12 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
   have hO := hB.sound
   have hTP := hB.typing
   have base : ∀ {t : Ty} {k : Kind}, ArgTy S N Te t k →
-      BagsOf (fun A => ∀ i, Te i A → Owned O P N R T0 i) t → erase t = t →
+      BagsOf (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) t → erase t = t →
       erase (O.resolve tys t) = O.resolve tys t ∧
         EncAlike O Ps P N R E T0 Ko S (O.resolve tys t) k := by
     intro t k h ho ht
     have a := arg_alike hB hSo hC hT h
-    have p := arg_pair hB hSo hC hT he h ho
+    have p := arg_pairC hB hSo hC hT he h ho
     have e := argTy_resolve hB.toBaseCore hT h ht
     have e' : erase (O.resolve tys' (encTy N t)) = encTy N (O.resolve tys t) := by
       rw [hT.2.2.1, resolve_enc hO, erase_enc, e]
@@ -477,9 +485,12 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Resp
     have c := hK.typed _ (by rw [erase_enc, e]) (hp _ _ (.base h ho) ht)
     refine ⟨e, fun vars vars' => ⟨fun v' => hTP.wfc (a.wfP vars' v'), ?_, fun v hv => ?_,
       fun v' hv => ?_⟩⟩
-    · rintro v v' ⟨⟨w', hr, hE⟩, -⟩ hv
+    · rintro v v' ⟨⟨w', hr, hE⟩, hc⟩ hv
       rw [← has_type_ev hTP hE]
-      exact p vars vars' v w' hr hv
+      rw [← Inox.QEquiv.admissible_ev hO.toSoundRest P _ hE] at hc
+      obtain ⟨gt, hc⟩ := admissible_checks hc
+      refine p gt vars vars' v w' hr hv ?_
+      rwa [Inox.Bridge.resolve_empty hO]
     · obtain ⟨v', h1, hr⟩ := a.fwd vars vars' v hv
       exact ⟨v', hr.toE, c _ _ h1⟩
     · obtain ⟨v, h1, hr⟩ := a.back vars vars' v' hv
