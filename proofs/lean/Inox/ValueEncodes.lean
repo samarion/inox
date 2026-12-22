@@ -11,7 +11,8 @@ import Inox.BagTyping
 with the values that they capture encoded in turn, bags to the encodings of their entries.
 
 What `value_checks` doesn't say is assumed (`Ann`): the types that sets, maps, bags and datatypes
-carry don't mix bags with the datatypes of the encoder, the entries of bags are canonical, the
+carry don't mix bags with the datatypes of the encoder, the entries of bags are distinct and of
+positive multiplicities, as `has_type` asks, the
 bodies of closures have no gaps (`gapFree`) in a signature that fits the program (`Fit`), with type
 bindings that relate (`TysAt`), and propositions (the values of quantifiers) relate.
 -/
@@ -61,6 +62,47 @@ theorem canon_pos {E : Value → Value → Bool} {D : Value → Prop} :
     rcases hx with ⟨rfl, rfl⟩ | hx
     · exact hm
     · exact canon_pos hr x n hx
+
+/-- Entries of positive multiplicities whose elements are distinct, of a kind whose equality is
+decided by `E` and that has no closures, are canonical: the converse of `canon_distinct`. -/
+theorem canon_of_distinct {O : Oracle} (hO : O.Sound) {Q : Program} {K : Value → Prop}
+    {E : Value → Value → Bool} (hE : KeyEq O Q K E) (hnc : ∀ v, K v → has_closure v = false)
+    {fuel : Int} : ∀ {xs : List BagEntry}, (∀ x n, BagEntry.BagEntry x n ∈ xs → K x ∧ 0 < n) →
+    distinct_values O Q fuel (bag_elems xs) = .Ok true → Canon E K xs
+  | [], _, _ => trivial
+  | .BagEntry x n :: rest, hk, hd => by
+    have hx := hk x n List.mem_cons_self
+    have hr : ∀ y m, BagEntry.BagEntry y m ∈ rest → K y ∧ 0 < m :=
+      fun y m hy => hk y m (List.mem_cons_of_mem _ hy)
+    have key : ∀ {ys : List BagEntry}, (∀ y m, BagEntry.BagEntry y m ∈ ys → K y ∧ 0 < m) →
+        O.set_contains Q fuel (bag_elems ys) x = .Ok false → mult E ys x = 0 := by
+      intro ys
+      induction ys with
+      | nil => intro _ _; rfl
+      | cons e ys ih =>
+        obtain ⟨y, m⟩ := e
+        intro hy h
+        have hy0 := hy y m List.mem_cons_self
+        rw [hO.set_contains] at h
+        simp only [bag_elems, hE.eq fuel y x hy0.1 hx.1] at h
+        cases hyx : E y x with
+        | true => simp [hyx] at h
+        | false =>
+          simp only [hyx, Bool.false_eq_true, ↓reduceDIte] at h
+          simp only [mult, hyx, Bool.false_eq_true, ↓reduceIte]
+          exact ih (fun z k hz => hy z k (List.mem_cons_of_mem _ hz)) h
+    simp only [bag_elems] at hd
+    rw [distinct_values] at hd
+    simp only [hnc x hx.1, Bool.false_eq_true, ↓reduceDIte] at hd
+    cases hs : O.set_contains Q fuel (bag_elems rest) x with
+    | Ok b =>
+      cases b with
+      | true => simp [hs] at hd
+      | false =>
+        simp only [hs, Bool.false_eq_true, ↓reduceDIte] at hd
+        exact ⟨hx.1, hx.2, key hr hs, canon_of_distinct hO hE hnc hr hd⟩
+    | Stuck => simp [hs] at hd
+    | OutOfFuel => simp [hs] at hd
 
 /-- An existing encoded type of the type that a set or map carries. -/
 theorem tyEnc_ex {N : Names} {t : Ty} (h : encTy N (erase t) = erase t ∨ noBag N (erase t) = true) :
@@ -183,7 +225,8 @@ inductive Ann (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
       (h : ∀ x ∈ xs, Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt u x) :
       Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.SetType u) (.SetV t xs)
   | bag (u t : Ty) (xs : List BagEntry) (ht : erase t = erase (T0 (K.bag (erase u))))
-      (hc : Canon (E (K.bag (erase u))) (Dom (R (K.bag (erase u)))) xs)
+      (hp : ∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n)
+      (hd : ∃ fuel, distinct_values O (.Program fs cs ss is' eqv ft) fuel (bag_elems xs) = .Ok true)
       (h : ∀ x n, BagEntry.BagEntry x n ∈ xs → Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt u x) :
       Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.BagType u) (.BagV t xs)
   | map (k w kt vt : Ty) (xs : List MapEntry) (d : Value)
@@ -246,6 +289,7 @@ theorem value_rel (hM : Missing N S Te)
     (hKS : ∀ i, KeyEq O (.Program fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
     (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
+    (hO : O.Sound) (hnc : ∀ i v v', R i v v' → has_closure v = false)
     (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.IntV n))
     {t : Ty} {v : Value} (ha : Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt t v)
     (hc : value_checks O (.Program fs cs ss is' eqv ft) gt t v = true) :
@@ -292,12 +336,21 @@ theorem value_rel (hM : Missing N S Te)
     obtain ⟨t', ht'⟩ := tyEnc_ex ht
     simp only [kindOf]
     exact ⟨_, .set t t' xs xs' hl hxs ht'⟩
-  | bag u t xs ht hcn _ ih =>
+  | bag u t xs ht hpos hdis _ ih =>
     simp only [value_checks] at hc
     have hcs := bag_check_mem hc
     obtain ⟨ys, hys⟩ := entries_choose (Q := R (K.bag (erase u))) xs fun x n hx => by
       obtain ⟨x', hx'⟩ := ih x n hx (hcs x n hx)
       refine ⟨x', ?_⟩
+      rcases hBK u with h | h
+      · rw [h] at hx'; cases hx'; assumption
+      · rw [h] at hx'; exact hkR _ _ _ hx'
+    have hcn : Canon (E (K.bag (erase u))) (Dom (R (K.bag (erase u)))) xs := by
+      obtain ⟨fuel, hd⟩ := hdis
+      refine canon_of_distinct (fuel := fuel) hO (hKS _) (fun v ⟨v', hv⟩ => (hnc _ v v' hv)) ?_ hd
+      intro x n hx
+      obtain ⟨x', hx'⟩ := ih x n hx (hcs x n hx)
+      refine ⟨⟨x', ?_⟩, hpos x n hx⟩
       rcases hBK u with h | h
       · rw [h] at hx'; cases hx'; assumption
       · rw [h] at hx'; exact hkR _ _ _ hx'
@@ -382,6 +435,7 @@ theorem admitted_rel (hM : Missing N S Te)
     (hKS : ∀ i, KeyEq O (.Program fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
     (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
+    (hO : O.Sound) (hnc : ∀ i v v', R i v v' → has_closure v = false)
     (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.IntV n))
     {t : Ty} {v : Value} (hv : admitted O (.Program fs cs ss is' eqv ft) t v = true)
     (ha : ∀ gt, instances_ok (.Program fs cs ss is' eqv ft) gt gt = true →
@@ -392,7 +446,7 @@ theorem admitted_rel (hM : Missing N S Te)
   simp only [decide_eq_true_eq, Bool.and_eq_true] at hv
   obtain ⟨⟨gt, h1, h2⟩, -⟩ := hv
   rw [← kindOf_erase]
-  exact value_rel hM hC hBK hKS hKP hkR htp (ha gt h1) h2
+  exact value_rel hM hC hBK hKS hKP hkR hO hnc htp (ha gt h1) h2
 
 end Main
 

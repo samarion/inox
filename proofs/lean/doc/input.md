@@ -347,7 +347,7 @@ above, bags the encodings of their entries, and the other values component by co
 
 **What it assumes** (`Ann`), beyond `value_checks`: the types that sets, maps and datatypes carry
 don't mix bags with the datatypes of the encoder; the type that a bag carries is that of its
-elements in `T0`, and its entries are canonical; the bodies of closures have no gaps, in a
+elements in `T0`, and its entries are distinct and of positive multiplicities, as `has_type` asks; the bodies of closures have no gaps, in a
 signature that fits the program (`Fit`) and type bindings that relate (`TysAt`); and propositions,
 the values of quantifiers, relate. Values of type parameters relate to themselves at their kinds.
 
