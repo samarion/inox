@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.CanonK
+import Inox.SetOps
 import Inox.MonoAll
 import Inox.PrimsDistinct
 
@@ -387,30 +388,13 @@ theorem subset_ok {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value}
       List.all_cons]
 
 /-- What a set whose elements are, or are not, all in another says of these elements. -/
-theorem subset_inv {O : Oracle} (hO : O.Sound) {P : Program} {ys : List Value} :
-    ∀ {xs : List Value} {r : Bool}, O.subset P fuel xs ys = .Ok r →
-      if r then ∀ x ∈ xs, O.set_contains P fuel ys x = .Ok true
-      else ∃ x ∈ xs, O.set_contains P fuel ys x = .Ok false
-  | [], r, h => by rw [hO.subset] at h; cases h; simp
-  | x :: xs, r, h => by
-    rw [hO.subset] at h
-    simp only [] at h
-    split at h
-    · next b hb =>
-      cases b
-      · simp only [Bool.false_eq_true, dite_false] at h
-        cases h
-        exact ⟨x, .head _, hb⟩
-      · simp only [dite_true] at h
-        have ih := subset_inv hO h
-        cases r
-        · obtain ⟨y, hy, e⟩ := ih
-          exact ⟨y, .tail _ hy, e⟩
-        · intro y hy
-          rcases List.mem_cons.mp hy with rfl | hy
-          · exact hb
-          · exact ih y hy
-    all_goals cases h
+theorem subset_inv {O : Oracle} (hO : O.Sound) {P : Program} {ys xs : List Value} {r : Bool}
+    (h : O.subset P fuel xs ys = .Ok r) :
+    if r then ∀ x ∈ xs, O.set_contains P fuel ys x = .Ok true
+    else ∃ x ∈ xs, O.set_contains P fuel ys x = .Ok false := by
+  rcases (subset_iff hO.toSoundRest).mp h with ⟨rfl, hc⟩ | ⟨rfl, hc⟩
+  · exact hc
+  · simpa using hc
 
 open Classical in
 /-- Whether the elements of a set are all in another is, where the input has a result, whether what

@@ -258,17 +258,17 @@ theorem tr_cf : ∀ {T : Ty} {a b : Value}, TR O P T a b → CmpP P T → (cfV a
   | _, _, _, .mapS (xs := xs) (ys := ys) _ h hd hok, hT, hc => by
     have hT := hT.step; simp only [CmpStep] at hT
     have hk : ∀ x ∈ xs, cfV (entryKey x) := fun x hx =>
-      cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp (trm_valMap (h (eqKey (entryKey x)))) x
+      cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp (trc_valMap (h (eqKey (entryKey x)))) x
         (List.mem_filter.mpr ⟨hx, by simp⟩)).1)
     have hk' : ∀ x ∈ ys, cfV (entryKey x) := fun x hx =>
-      cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp (trm_valMap_r (h (eqKey (entryKey x)))) x
+      cfV_of_noClo (fo_no_closure hT.1 (valMap_iff.mp (trc_valMap_r (h (eqKey (entryKey x)))) x
         (List.mem_filter.mpr ⟨hx, by simp⟩)).1)
     rw [cfV_map hk, cfV_map hk'] at hc
     have hd := tr_cf hd hT.2
     refine canonD_map_iff.mpr ⟨hd (hc.imp And.left And.left), fun κ => ?_⟩
     have hs : ∀ (es : List MapEntry) δ, lookupK κ (clsE κ es) δ = lookupK κ es δ := fun es δ => by
       simp [lookupK, clsE, List.filter_filter]
-    have := trm_cf (h κ) hT.1 hT.2 κ hd
+    have := trc_cf (h κ) hT.1 hT.2 κ hd
     rw [hs, hs] at this
     exact this (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))
   | _, _, _, .refine h, hT, hc => tr_cf h hT.step hc
@@ -331,6 +331,23 @@ theorem trm_cf : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
         rw [lookupK_cons]; exact ite_eq_right (hk ▸ hκ)
       rw [e1, e2] at hc ⊢
       exact trm_cf t hK hV κ hd hc
+
+theorem trc_cf : ∀ {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRC O P K V d d' xs ys →
+    foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true → CmpP P V → ∀ (κ : Int),
+    ((cfV d ∨ cfV d') → canonD d = canonD d') →
+    (cfV (lookupK κ xs d) ∨ cfV (lookupK κ ys d')) →
+    canonD (lookupK κ xs d) = canonD (lookupK κ ys d')
+  | _, _, _, _, _, _, .same h, hK, hV, κ, hd, hc => trm_cf h hK hV κ hd hc
+  | _, _, _, _, _, _, .left _ _ h, _, hV, κ, hd, hc => by
+    rw [lookupK_cons] at hc ⊢
+    split at hc
+    · next hk => rw [ite_eq_left hk]; exact tr_cf h hV hc
+    · next hk => rw [ite_eq_right hk]; exact hd hc
+  | _, _, _, _, _, _, .right _ _ h, _, hV, κ, hd, hc => by
+    rw [lookupK_cons] at hc ⊢
+    split at hc
+    · next hk => rw [ite_eq_left hk]; exact tr_cf h hV hc
+    · next hk => rw [ite_eq_right hk]; exact hd hc
 end
 
 mutual
@@ -360,24 +377,30 @@ theorem tr_has_closure : ∀ {T : Ty} {a b : Value}, TR O P T a b → has_closur
   | _, _, _, .bag h => by simp only [has_closure]; exact trb_has_closure h
   | _, _, _, .map h hd _ => by
     simp only [has_closure]; rw [trm_has_closure h, tr_has_closure hd]
-  | _, _, _, .mapS (xs := xs) (ys := ys) _ h hd _ => by
+  | _, _, _, .mapS (xs := xs) (ys := ys) hK h hd _ => by
     simp only [has_closure]
-    rw [tr_has_closure hd]
-    congr 1
-    -- the entries of each class of keys are related
-    have hc := fun κ => trm_has_closure (h κ)
-    rw [Bool.eq_iff_iff, any_has_closure_map_iff, any_has_closure_map_iff]
-    have key : ∀ {xs ys : List MapEntry},
-        (∀ κ, any_has_closure_map (clsE κ xs) = any_has_closure_map (clsE κ ys)) →
-        (∃ k v, .MapEntry k v ∈ xs ∧ (has_closure k = true ∨ has_closure v = true)) →
-        ∃ k v, .MapEntry k v ∈ ys ∧ (has_closure k = true ∨ has_closure v = true) := by
-      rintro xs ys hc ⟨k, v, hm, hkv⟩
-      have hm : MapEntry.MapEntry k v ∈ clsE (eqKey k) xs := by
-        simp only [clsE]; exact List.mem_filter.mpr ⟨hm, by simp [entryKey]⟩
-      have h1 := any_has_closure_map_iff.mpr ⟨k, v, hm, hkv⟩
-      obtain ⟨k', v', hm', h'⟩ := any_has_closure_map_iff.mp ((hc (eqKey k)).symm.trans h1)
-      exact ⟨k', v', (List.mem_filter.mp hm').1, h'⟩
-    exact ⟨key hc, key fun κ => (hc κ).symm⟩
+    have hd := tr_has_closure hd
+    -- the entries of each class of keys are related, given the defaults
+    have hc := fun κ => trc_has_closure (h κ) hK hd
+    have key : ∀ {xs ys : List MapEntry} {d d' : Value},
+        (∀ κ, (any_has_closure_map (clsE κ xs) || has_closure d) =
+          (any_has_closure_map (clsE κ ys) || has_closure d')) → has_closure d = has_closure d' →
+        (any_has_closure_map xs || has_closure d) = true →
+          (any_has_closure_map ys || has_closure d') = true := by
+      intro xs ys d d' hc hd h
+      rw [Bool.or_eq_true] at h ⊢
+      rcases h with h | h
+      · obtain ⟨k, v, hm, hkv⟩ := any_has_closure_map_iff.mp h
+        have hm : MapEntry.MapEntry k v ∈ clsE (eqKey k) xs := by
+          simp only [clsE]; exact List.mem_filter.mpr ⟨hm, by simp [entryKey]⟩
+        have h1 := hc (eqKey k)
+        rw [any_has_closure_map_iff.mpr ⟨k, v, hm, hkv⟩, Bool.true_or, eq_comm, Bool.or_eq_true] at h1
+        refine h1.imp (fun h1 => ?_) id
+        obtain ⟨k', v', hm', h'⟩ := any_has_closure_map_iff.mp h1
+        exact any_has_closure_map_iff.mpr ⟨k', v', (List.mem_filter.mp hm').1, h'⟩
+      · exact .inr (hd ▸ h)
+    rw [Bool.eq_iff_iff]
+    exact ⟨key hc hd, key (fun κ => (hc κ).symm) hd.symm⟩
   | _, _, _, .refine h => tr_has_closure h
   | _, _, _, .perm hT ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
 
@@ -414,6 +437,16 @@ theorem trm_has_closure : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs
   | _, _, _, _, .cons h hv t => by
     simp only [any_has_closure_map]
     rw [tr_has_closure h, tr_has_closure hv, trm_has_closure t]
+
+theorem trc_has_closure : ∀ {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
+    TRC O P K V d d' xs ys → foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true →
+    has_closure d = has_closure d' →
+    (any_has_closure_map xs || has_closure d) = (any_has_closure_map ys || has_closure d')
+  | _, _, _, _, _, _, .same h, _, hd => by rw [trm_has_closure h, hd]
+  | _, _, _, _, _, _, .left _ hk h, hK, hd => by
+    simp [any_has_closure_map, fo_no_closure hK hk, tr_has_closure h, hd]
+  | _, _, _, _, _, _, .right _ hk h, hK, hd => by
+    simp [any_has_closure_map, fo_no_closure hK hk, ← tr_has_closure h, hd]
 end
 
 end Rel

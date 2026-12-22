@@ -795,7 +795,7 @@ theorem tr_fo : ∀ {T : Ty} {a b : Value}, TR O P T a b →
     simp only [foTy, Bool.and_eq_true] at hT
     exact canonD_map_iff.mpr ⟨tr_fo hd hT.2, fun κ => by
       unfold lookupK
-      rw [canonD_head, canonD_head, trm_fo (h κ) hT.1 hT.2, tr_fo hd hT.2]⟩
+      exact trc_fo (h κ) hT.1 hT.2 (tr_fo hd hT.2)⟩
   | _, _, _, .bag _, hT | _, _, _, .fo .., hT | _, _, _, .clo .., hT | _, _, _, .prop .., hT => by
     simp [foTy] at hT
 
@@ -826,6 +826,15 @@ theorem trm_fo : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
   | _, _, _, _, .nil, _, _ => rfl
   | _, _, _, _, .cons h hv t, hK, hV => by
     simp only [canonDE]; rw [tr_fo h hK, tr_fo hv hV, trm_fo t hK hV]
+
+theorem trc_fo : ∀ {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRC O P K V d d' xs ys →
+    foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true →
+    foTy (pSs P) (foSorts (pCs P) (pSs P)) V = true → canonD d = canonD d' →
+    canonD ((xs.head?.map entryVal).getD d) = canonD ((ys.head?.map entryVal).getD d')
+  | _, _, _, _, _, _, .same h, hK, hV, hd => by
+    rw [canonD_head, canonD_head, trm_fo h hK hV, hd]
+  | _, _, _, _, _, _, .left _ _ h, _, hV, _ => tr_fo h hV
+  | _, _, _, _, _, _, .right _ _ h, _, hV, _ => tr_fo h hV
 end
 
 end

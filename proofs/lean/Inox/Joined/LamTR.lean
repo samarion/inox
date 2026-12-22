@@ -151,6 +151,12 @@ type of the erasure of `T`, and of distinct elements that equality compares as v
 noncomputable def storedOk (T t : Ty) (xs : List Value) : Bool :=
   @decide (erase t = erase T) (Classical.propDecidable _) && prims_distinct xs
 
+/-- The entries `xs` and `ys` of two maps of types of keys and values `K` and `V`, of stored types
+`k` and `t`, and `k'` and `t'`, as the semantics keeps them (`MapOk`). -/
+def MapsOk (K V k t k' t' : Ty) (xs ys : List MapEntry) : Prop :=
+  (storedOk K k (map_keys xs) = true ∧ storedOk K k' (map_keys ys) = true) ∧
+    erase t = erase V ∧ erase t' = erase V
+
 /-- The entries of maps of types of keys and values `K` and `V`, as the semantics keeps them: of
 stored types of their erasures, and of distinct keys that equality compares as values. -/
 def MapOk (K V k t : Ty) (xs ys : List MapEntry) : Prop :=
@@ -867,12 +873,12 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
   | perm {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
       (h : canonD a = canonD b) : TRg O P R d T a b
-  /-- maps of first-order keys whose entries of each class of keys are related -/
-  | mapS {K V k t : Ty} {xs ys : List MapEntry} {a b : Value}
+  /-- maps of first-order keys whose entries of each class of keys are related, given defaults -/
+  | mapS {K V k t k' t' : Ty} {xs ys : List MapEntry} {a b : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-      (h : ∀ κ, TRMg O P R d K V (clsE κ xs) (clsE κ ys)) (hd : TRg O P R d V a b)
-      (hok : MapOk K V k t xs ys) :
-      TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
+      (h : ∀ κ, TRCg O P R d K V a b (clsE κ xs) (clsE κ ys)) (hd : TRg O P R d V a b)
+      (hok : MapsOk K V k t k' t' xs ys) :
+      TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k' t' ys b)
   /-- sets that match each element of one with one of the other -/
   | setS {T t t' : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
       (hx : valAll (pCs P) (pSs P) T xs = true) (hy : valAll (pCs P) (pSs P) T ys = true)
@@ -921,6 +927,19 @@ inductive TRMg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value �
   | cons {K V : Ty} {a b c e : Value} {as bs : List MapEntry} (h : TRg O P R d K a b)
       (hv : TRg O P R d V c e) (t : TRMg O P R d K V as bs) :
       TRMg O P R d K V (.MapEntry a c :: as) (.MapEntry b e :: bs)
+
+/-- The entries of one class of keys of maps of the defaults `a` and `b`: related, or an entry of
+one map whose value is related to the default of the other. -/
+inductive TRCg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+    Ty → Ty → Value → Value → List MapEntry → List MapEntry → Prop where
+  | same {K V : Ty} {a b : Value} {xs ys : List MapEntry} (h : TRMg O P R d K V xs ys) :
+      TRCg O P R d K V a b xs ys
+  | left {K V : Ty} {a b k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRg O P R d V v b) :
+      TRCg O P R d K V a b [.MapEntry k v] []
+  | right {K V : Ty} {a b k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRg O P R d V a v) :
+      TRCg O P R d K V a b [] [.MapEntry k v]
 end
 
 /-- The logical relation at the level `d`: `TRg` over the levels below. Functions of any types
@@ -984,13 +1003,14 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
   | perm {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
       (h : canonD a = canonD b) : TR O P T a b
-  /-- maps of first-order keys whose entries of each class of keys are related, in the same order:
-  maps that list the entries of different classes in another order -/
-  | mapS {K V k t : Ty} {xs ys : List MapEntry} {d d' : Value}
+  /-- maps of first-order keys whose entries of each class of keys are related, given their
+  defaults: maps that list the entries of different classes in another order, or leave out entries
+  of the value of the default -/
+  | mapS {K V k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-      (h : ∀ κ, TRM O P K V (clsE κ xs) (clsE κ ys)) (hd : TR O P V d d')
-      (hok : MapOk K V k t xs ys) :
-      TR O P (.MapType K V) (.MapV k t xs d) (.MapV k t ys d')
+      (h : ∀ κ, TRC O P K V d d' (clsE κ xs) (clsE κ ys)) (hd : TR O P V d d')
+      (hok : MapsOk K V k t k' t' xs ys) :
+      TR O P (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d')
   /-- sets that match each element of one with one of the other, related to it or, without
   closures, the same up to the equality: sets that list their elements in another order, or keep
   other elements among those that the equality finds the same -/
@@ -1037,6 +1057,19 @@ inductive TRM (O : Oracle) (P : Program) : Ty → Ty → List MapEntry → List 
   | cons {K V : Ty} {a b c d : Value} {as bs : List MapEntry} (h : TR O P K a b)
       (hv : TR O P V c d) (t : TRM O P K V as bs) :
       TRM O P K V (.MapEntry a c :: as) (.MapEntry b d :: bs)
+
+/-- The entries of one class of keys of maps of the defaults `d` and `d'`: related, or an entry of
+one map whose value is related to the default of the other. -/
+inductive TRC (O : Oracle) (P : Program) :
+    Ty → Ty → Value → Value → List MapEntry → List MapEntry → Prop where
+  | same {K V : Ty} {d d' : Value} {xs ys : List MapEntry} (h : TRM O P K V xs ys) :
+      TRC O P K V d d' xs ys
+  | left {K V : Ty} {d d' k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TR O P V v d') :
+      TRC O P K V d d' [.MapEntry k v] []
+  | right {K V : Ty} {d d' k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TR O P V d v) :
+      TRC O P K V d d' [] [.MapEntry k v]
 end
 
 /-- Environments whose variables of `Γ` have related values. -/
@@ -1141,7 +1174,7 @@ theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T
     rw [trk_def]; exact .map (trm_trk h d) (by have := tr_trk hd d; rwa [trk_def] at this) hok
   | _, _, _, .mapS hK h hd hok, d => by
     rw [trk_def]
-    exact .mapS hK (fun κ => trm_trk (h κ) d) (by have := tr_trk hd d; rwa [trk_def] at this) hok
+    exact .mapS hK (fun κ => trc_trk (h κ) d) (by have := tr_trk hd d; rwa [trk_def] at this) hok
   | _, _, _, .clo GT hGT σ Γ hb hdom hval hstk hag, d => by
     rw [trk_def]
     exact .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => by
@@ -1168,6 +1201,12 @@ theorem trm_trk : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys → 
   | _, _, _, _, .cons h hv t, d =>
     .cons (by have := tr_trk h d; rwa [trk_def] at this)
       (by have := tr_trk hv d; rwa [trk_def] at this) (trm_trk t d)
+
+theorem trc_trk : ∀ {K V : Ty} {a b : Value} {xs ys : List MapEntry}, TRC O P K V a b xs ys → ∀ d,
+    TRCg O P (Rk O P d) d K V a b xs ys
+  | _, _, _, _, _, _, .same h, d => .same (trm_trk h d)
+  | _, _, _, _, _, _, .left hV hk h, d => .left hV hk (by have := tr_trk h d; rwa [trk_def] at this)
+  | _, _, _, _, _, _, .right hV hk h, d => .right hV hk (by have := tr_trk h d; rwa [trk_def] at this)
 end
 
 /-- Related lists of values are related at every level. -/
@@ -1556,7 +1595,7 @@ theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (p
   | _, _, _, .perm _ ha _ _ => ha
   | _, _, _, .mapS _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨⟨valMap_cls fun κ => trm_valMap (h κ), tr_valTy hd⟩, hok.1⟩, hok.2.2⟩
+    exact ⟨⟨⟨valMap_cls fun κ => trc_valMap (h κ), tr_valTy hd⟩, hok.1.1⟩, hok.2.1⟩
 
 theorem trl_valTys : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     valTys (pCs P) (pSs P) Ts xs = true
@@ -1578,6 +1617,12 @@ theorem trm_valMap : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys �
   | _, _, _, _, .nil => by simp [valMap]
   | _, _, _, _, .cons h hv t => by
     simp only [valMap, Bool.and_eq_true]; exact ⟨⟨tr_valTy h, tr_valTy hv⟩, trm_valMap t⟩
+
+theorem trc_valMap : ∀ {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRC O P K V d d' xs ys →
+    valMap (pCs P) (pSs P) K V xs = true
+  | _, _, _, _, _, _, .same h => trm_valMap h
+  | _, _, _, _, _, _, .left _ hk h => by simp [valMap, hk, tr_valTy h]
+  | _, _, _, _, _, _, .right .. => by simp [valMap]
 end
 
 mutual
@@ -1601,7 +1646,7 @@ theorem tr_valTy_r : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) 
   | _, _, _, .perm _ _ hb _ => hb
   | _, _, _, .mapS _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨⟨valMap_cls fun κ => trm_valMap_r (h κ), tr_valTy_r hd⟩, hok.2.1⟩, hok.2.2⟩
+    exact ⟨⟨⟨valMap_cls fun κ => trc_valMap_r (h κ), tr_valTy_r hd⟩, hok.1.2⟩, hok.2.2⟩
 
 theorem trl_valTys_r : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     valTys (pCs P) (pSs P) Ts ys = true
@@ -1623,6 +1668,12 @@ theorem trm_valMap_r : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys
   | _, _, _, _, .nil => by simp [valMap]
   | _, _, _, _, .cons h hv t => by
     simp only [valMap, Bool.and_eq_true]; exact ⟨⟨tr_valTy_r h, tr_valTy_r hv⟩, trm_valMap_r t⟩
+
+theorem trc_valMap_r : ∀ {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRC O P K V d d' xs ys →
+    valMap (pCs P) (pSs P) K V ys = true
+  | _, _, _, _, _, _, .same h => trm_valMap_r h
+  | _, _, _, _, _, _, .left .. => by simp [valMap]
+  | _, _, _, _, _, _, .right _ hk h => by simp [valMap, hk, tr_valTy_r h]
 end
 
 
