@@ -428,12 +428,16 @@ def closedTy : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
   | .FPType _ _ | .RoundingModeType => true
   | .TupleType ts | .ADTType _ ts => closedTys ts
-  | .SetType t | .BagType t => closedTy t
+  | .SetType t | .BagType t | .RefinementType _ t _ => closedTy t
   | .MapType k v => closedTy k && closedTy v
+  | .SigmaType ps t => closedPs ps && closedTy t
   | _ => false
 def closedTys : List Ty → Bool
   | [] => true
   | t :: ts => closedTy t && closedTys ts
+def closedPs : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => closedTy t && closedPs ps
 end
 
 /-- The type `t` of an argument of a function that the input compares, and the kind of its values:
@@ -445,7 +449,7 @@ inductive ArgTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Kind �
   | refine {x : Id} {t : Ty} {p : Expr} {k : Kind} (h : ArgTy S N Te t k) :
       ArgTy S N Te (.RefinementType x t p) k
   | pure {t : Ty} (h : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] (erase t))
-      (hc : closedTy (erase t) = true) (he : encTy N (erase t) = erase t) :
+      (hc : closedTy t = true) (he : encTy N t = t) :
       ArgTy S N Te t (pureKind S.paramKind (erase t))
   | bag {i : Nat} {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (hk : BagKind S i k) (hT : Te i t) :
       ArgTy S N Te (.BagType t) (.bag i)
@@ -454,21 +458,27 @@ inductive ArgTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Kind �
       (hr : ArgTy S N Te (.TupleType ts) (.tuple ks)) :
       ArgTy S N Te (.TupleType (t :: ts)) (.tuple (k :: ks))
 
-/-- The kinds of the values that the input may compare extensionally: those whose values `Equals`
-compares, and functions from arguments that `S.cmpArgs` has to results of these kinds, with what
-holds them. -/
+/-- What the parts of values of a kind are of, in a set of kinds `K` whose values the input may
+compare extensionally, given the kinds `F` of functions that it may compare. Bags and maps are
+compared as `Equals` does, so maps have no functions in them. -/
+def ExtParts (S : Sig) (K : Kind → Prop) (F : List Kind → Kind → Prop) : Kind → Prop
+  | .fn ks k => F ks k
+  | .prop => False
+  | .tuple ks => ∀ k ∈ ks, K k
+  | .set k => K k
+  | .adt s => ∀ c fs, S.ctors c = some (s, fs) → ∀ k ∈ fs.map Prod.snd, K k
+  | .app s ks => ∀ c fs, S.pctors c = some (s, fs) → ∀ k ∈ (substFields ks fs).map Prod.snd, K k
+  | .map k v => ∃ A, S.fo A ∧ foKind A (.map k v) = true
+  | _ => True
+
+/-- The kinds of the values that the input may compare extensionally: those of a set `K` of kinds
+with the kinds of their parts, where the functions of `F` have arguments that `S.cmpArgs` has and
+results of such kinds themselves. A sort may be recursive, such as a list of functions, but a
+function may not have values that hold functions of the same kind. -/
 inductive CmpExt (S : Sig) : Kind → Prop where
-  | val {k : Kind} {A : Id → Bool} (hA : S.fo A) (h : foKind A k = true) : CmpExt S k
-  | fn {ks : List Kind} {k : Kind} (ht : S.totalFns = true) (hk : S.cmpArgs ks = true)
-      (h : CmpExt S k) : CmpExt S (.fn ks k)
-  | tupleNil : CmpExt S (.tuple [])
-  | tupleCons {k : Kind} {ks : List Kind} (h : CmpExt S k) (hr : CmpExt S (.tuple ks)) :
-      CmpExt S (.tuple (k :: ks))
-  | set {k : Kind} (h : CmpExt S k) : CmpExt S (.set k)
-  | adt {s : Id} (h : ∀ c fs, S.ctors c = some (s, fs) → CmpExt S (.tuple (fs.map Prod.snd))) :
-      CmpExt S (.adt s)
-  | app {s : Id} {ks : List Kind} (h : ∀ c fs, S.pctors c = some (s, fs) →
-      CmpExt S (.tuple ((substFields ks fs).map Prod.snd))) : CmpExt S (.app s ks)
+  | mk {K : Kind → Prop} {F : List Kind → Kind → Prop} (hK : ∀ k, K k → ExtParts S K F k)
+      (ht : ∀ ks k, F ks k → S.totalFns = true) (ha : ∀ ks k, F ks k → S.cmpArgs ks = true)
+      (hF : ∀ ks k, F ks k → CmpExt S k) {k : Kind} (h : K k) : CmpExt S k
 
 /-- Types that have values in any program: integers, booleans and elements. -/
 inductive Inhab (S : Sig) (Te : Nat → Ty → Prop) : Ty → Prop where
@@ -1082,8 +1092,9 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
   /-- The extensional equality of the elements is the same in both programs. -/
   ext : ∀ i a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b'
   extO : ∀ a b, Ko a → Ko b → SameExt O Ps P a a b b
-  /-- Both programs compare functions by their values, or neither does. -/
-  funEq : ComparesFns Ps ↔ ComparesFns P
+  /-- Where the input may compare functions, both programs compare them by their values, or neither
+  does. -/
+  funEq : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P)
 
 /-- What the theorems assume in `Base` for the equality of values that relate. -/
 structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -2499,113 +2510,131 @@ theorem bag_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat} {A 
           ih hc.2.2.2 fun y m hy => hk y m (List.mem_cons_of_mem _ hy)⟩
     exact typed xs hxs hk
 
-/-- The values of a parameter of a quantifier are typed alike in both programs. -/
-theorem param_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
-    (hT : TysAt O N Te T0 tys tys') {t t' : Ty} {k : Kind} (h : ParamKind S N Te t t' k) : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k := by
+/-- The values of a type of elements that quantifiers range over are typed alike. -/
+theorem elem_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {tys tys' : List TypeBinding}
+    {i : Nat} {A A' : Ty} {k : Kind} (hq : S.quant i = true) (hk : BagKind S i k)
+    (eS : O.resolve tys A = T0 i) (eP : O.resolve tys' A' = encTy N (T0 i)) :
+    TypedAlike O Ps P N R E T0 Ko S tys tys' A A' k := by
+  have rel : ∀ v v', R i v v' → Rel O P N R E T0 Ko S k v v' := fun v v' h => by
+    rcases hk with rfl | rfl
+    · exact .elem i v v' h
+    · exact hB.relK i v v' h
+  have hA := hB.typed i hq
+  refine ⟨fun vars v => hA.tyS.wf tys vars _ v eS, fun vars v => hA.tyP.wf tys' vars _ v eP,
+    fun vars vars' v hv => ?_, fun vars vars' v hv => ?_⟩
+  · rw [hA.tyS.same tys vars _ v eS] at hv
+    obtain ⟨v', h1, h2⟩ := hA.fwd v hv
+    exact ⟨v', by rw [hA.tyP.same tys' vars' _ v' eP]; exact h1, rel v v' h2⟩
+  · rw [hA.tyP.same tys' vars' _ v eP] at hv
+    obtain ⟨v', h1, h2⟩ := hA.back v hv
+    exact ⟨v', by rw [hA.tyS.same tys vars _ v' eS]; exact h1, rel v' v h2⟩
+
+/-- The values of a type of `PureTy` are typed alike, and relate to themselves. -/
+theorem pure_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) {tys tys' : List TypeBinding} {t : Ty}
+    (h : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t) :
+    TypedAlike O Ps P N R E T0 Ko S tys tys' t t (pureKind S.paramKind t) := by
   have hO := hB.sound
   have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
   have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
-  -- a type whose values are typed the same in both programs, and relate to themselves
-  have self : ∀ {t : Ty} {k : Kind}, (∀ vars v, O.WF (.has_type Ps (.Env tys vars) v t)) →
-      (∀ vars v, O.WF (.has_type P (.Env tys' vars) v t)) →
-      (∀ vars vars' v, O.has_type Ps (.Env tys vars) v t = O.has_type P (.Env tys' vars') v t) →
-      (∀ vars v, O.has_type Ps (.Env tys vars) v t = true → Rel O P N R E T0 Ko S k v v) →
-      TypedAlike O Ps P N R E T0 Ko S tys tys' t t k := fun w1 w2 e r =>
-    ⟨w1, w2, fun vars vars' v hv => ⟨v, by rw [← e vars vars' v]; exact hv, r vars v hv⟩,
-      fun vars vars' v hv => by
-        rw [← e vars vars' v] at hv
-        exact ⟨v, hv, r vars v hv⟩⟩
-  induction h with
-  | @elem i a k h hq hk =>
-    have rel : ∀ v v', R i v v' → Rel O P N R E T0 Ko S k v v' := fun v v' h => by
-      rcases hk with rfl | rfl
-      · exact .elem i v v' h
-      · exact hB.relK i v v' h
-    have hA := hB.typed i hq
-    have eS : O.resolve tys (.TypeParameter a) = T0 i := hT.1 i _ h
-    have eP : O.resolve tys' (.TypeParameter a) = encTy N (T0 i) := by
-      simpa only [encTy] using hT.2.1 i _ h
-    refine ⟨fun vars v => hA.tyS.wf tys vars _ v eS, fun vars v => hA.tyP.wf tys' vars _ v eP,
-      fun vars vars' v hv => ?_, fun vars vars' v hv => ?_⟩
-    · rw [hA.tyS.same tys vars _ v eS] at hv
-      obtain ⟨v', h1, h2⟩ := hA.fwd v hv
-      exact ⟨v', by rw [hA.tyP.same tys' vars' _ v' eP]; exact h1, rel v v' h2⟩
-    · rw [hA.tyP.same tys' vars' _ v eP] at hv
-      obtain ⟨v', h1, h2⟩ := hA.back v hv
-      exact ⟨v', by rw [hA.tyS.same tys vars _ v' eS]; exact h1, rel v' v h2⟩
-  | pure h =>
-    exact self
-      (fun vars v => pure_wf hO hB.sortsS hSo.1 pS (n := 0) (tenv' := tys) vars h (by simp [Cond]) v)
-      (fun vars v => pure_wf hO hB.sortsP hSo.1 pP (n := 0) (tenv' := tys') vars h (by simp [Cond]) v)
-      (fun vars vars' v => has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
-        (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
-        (Nat.le_refl _) 0 vars vars' h (by simp [Cond]))
-      (fun vars v hv => rel_pure hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars h
-        (by simp [Cond]) hv)
-  | bag _ hk hi hA hA' ih =>
-    exact bag_alike hB ih hk (by rw [refines_erase hO tys hA, hT.1 _ _ hi, hB.erased]) (lit_types hB hT hi hA')
-  | tupleNil =>
-    have w : ∀ (Q : Program) env v, O.WF (.has_type Q env v (.TupleType [])) := fun Q env v => by
-      cases v
-      case TupleV vs =>
-        have w : O.WF (.have_types Q env vs []) := by cases vs <;> wf_leaf
-        wf_of [w]
-      all_goals wf_leaf
-    have e : ∀ (Q : Program) env v, O.has_type Q env v (.TupleType []) = true ↔ v = .TupleV [] := by
-      intro Q env v
-      rw [hO.has_type _ _ _ _ (w Q env v)]
-      cases v <;> simp only [Bool.false_eq_true, reduceCtorEq]
-      rename_i vs
-      rw [hO.have_types _ _ _ _ (by cases vs <;> wf_leaf)]
-      cases vs <;> simp
-    refine ⟨fun _ _ => w _ _ _, fun _ _ => w _ _ _, fun _ _ v hv => ?_, fun _ _ v hv => ?_⟩ <;>
-      · obtain rfl := (e _ _ _).1 hv
-        exact ⟨.TupleV [], (e _ _ _).2 rfl, .tupleNil⟩
-  | @tupleCons t t' ts ts' k ks _ _ iht ihr =>
-    have w : ∀ (Q : Program) (env : Env) (t : Ty) (ts : List Ty),
-        (∀ v, O.WF (.has_type Q env v t)) → (∀ v, O.WF (.has_type Q env v (.TupleType ts))) →
-        ∀ v, O.WF (.has_type Q env v (.TupleType (t :: ts))) := by
-      intro Q env t ts h1 h2 v
-      cases v
-      case TupleV vs =>
-        cases vs with
-        | nil =>
-          have w : O.WF (.have_types Q env [] (t :: ts)) := by wf_leaf
-          wf_of [w]
-        | cons v vs => exact (tuple_typed hO (h1 v) (h2 _)).1
-      all_goals wf_leaf
-    have parts : ∀ (Q : Program) (env : Env) (t : Ty) (ts : List Ty),
-        (∀ v, O.WF (.has_type Q env v t)) → (∀ v, O.WF (.has_type Q env v (.TupleType ts))) →
-        ∀ v, O.has_type Q env v (.TupleType (t :: ts)) = true → ∃ u us, v = .TupleV (u :: us) ∧
-          O.has_type Q env u t = true ∧ O.has_type Q env (.TupleV us) (.TupleType ts) = true := by
-      intro Q env t ts h1 h2 v hv
-      have hv' := hv
-      rw [hO.has_type _ _ _ _ (w Q env t ts h1 h2 v)] at hv'
-      cases v <;> simp only [Bool.false_eq_true] at hv'
-      rename_i vs
+  have e : ∀ vars vars' v, O.has_type Ps (.Env tys vars) v t = O.has_type P (.Env tys' vars') v t :=
+    fun vars vars' v => has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
+      (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
+      (Nat.le_refl _) 0 vars vars' h (by simp [Cond])
+  have r : ∀ vars v, O.has_type Ps (.Env tys vars) v t = true →
+      Rel O P N R E T0 Ko S (pureKind S.paramKind t) v v := fun vars v hv =>
+    rel_pure hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hv
+  exact ⟨fun vars v => pure_wf hO hB.sortsS hSo.1 pS (n := 0) (tenv' := tys) vars h
+      (by simp [Cond]) v,
+    fun vars v => pure_wf hO hB.sortsP hSo.1 pP (n := 0) (tenv' := tys') vars h (by simp [Cond]) v,
+    fun vars vars' v hv => ⟨v, by rw [← e vars vars' v]; exact hv, r vars v hv⟩,
+    fun vars vars' v hv => by
+      rw [← e vars vars' v] at hv
+      exact ⟨v, hv, r vars v hv⟩⟩
+
+theorem tupleNil_alike (hO : O.Sound) {tys tys' : List TypeBinding} :
+    TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType []) (.TupleType []) (.tuple []) := by
+  have w : ∀ (Q : Program) env v, O.WF (.has_type Q env v (.TupleType [])) := fun Q env v => by
+    cases v
+    case TupleV vs =>
+      have w : O.WF (.have_types Q env vs []) := by cases vs <;> wf_leaf
+      wf_of [w]
+    all_goals wf_leaf
+  have e : ∀ (Q : Program) env v, O.has_type Q env v (.TupleType []) = true ↔ v = .TupleV [] := by
+    intro Q env v
+    rw [hO.has_type _ _ _ _ (w Q env v)]
+    cases v <;> simp only [Bool.false_eq_true, reduceCtorEq]
+    rename_i vs
+    rw [hO.have_types _ _ _ _ (by cases vs <;> wf_leaf)]
+    cases vs <;> simp
+  refine ⟨fun _ _ => w _ _ _, fun _ _ => w _ _ _, fun _ _ v hv => ?_, fun _ _ v hv => ?_⟩ <;>
+    · obtain rfl := (e _ _ _).1 hv
+      exact ⟨.TupleV [], (e _ _ _).2 rfl, .tupleNil⟩
+
+theorem tupleCons_alike (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty}
+    {ts ts' : List Ty} {k : Kind} {ks : List Kind}
+    (iht : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k)
+    (ihr : TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks)) :
+    TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType (t :: ts)) (.TupleType (t' :: ts'))
+      (.tuple (k :: ks)) := by
+  have w : ∀ (Q : Program) (env : Env) (t : Ty) (ts : List Ty),
+      (∀ v, O.WF (.has_type Q env v t)) → (∀ v, O.WF (.has_type Q env v (.TupleType ts))) →
+      ∀ v, O.WF (.has_type Q env v (.TupleType (t :: ts))) := by
+    intro Q env t ts h1 h2 v
+    cases v
+    case TupleV vs =>
       cases vs with
       | nil =>
-        rw [hO.have_types _ _ _ _ (by wf_leaf)] at hv'
-        cases hv'
-      | cons u us =>
-        rw [(tuple_typed hO (h1 u) (h2 _)).2, Bool.and_eq_true] at hv
-        exact ⟨u, us, rfl, hv⟩
-    refine ⟨fun vars => w _ _ _ _ (iht.wfS vars) (ihr.wfS vars),
-      fun vars => w _ _ _ _ (iht.wfP vars) (ihr.wfP vars), fun vars vars' v hv => ?_,
-      fun vars vars' v hv => ?_⟩
-    · obtain ⟨u, us, rfl, h1, h2⟩ := parts _ _ _ _ (iht.wfS vars) (ihr.wfS vars) v hv
-      obtain ⟨u', h1', r1⟩ := iht.fwd vars vars' u h1
-      obtain ⟨us', h2', r2⟩ := ihr.fwd vars vars' _ h2
-      obtain ⟨us', rfl⟩ : ∃ ws, us' = .TupleV ws := by cases r2 <;> exact ⟨_, rfl⟩
-      exact ⟨_, by rw [(tuple_typed hO (iht.wfP vars' u') (ihr.wfP vars' _)).2, h1', h2']; rfl,
-        .tupleCons r1 r2⟩
-    · obtain ⟨u, us, rfl, h1, h2⟩ := parts _ _ _ _ (iht.wfP vars') (ihr.wfP vars') v hv
-      obtain ⟨u', h1', r1⟩ := iht.back vars vars' u h1
-      obtain ⟨us', h2', r2⟩ := ihr.back vars vars' _ h2
-      obtain ⟨us', rfl⟩ : ∃ ws, us' = .TupleV ws := by cases r2 <;> exact ⟨_, rfl⟩
-      exact ⟨_, by rw [(tuple_typed hO (iht.wfS vars u') (ihr.wfS vars _)).2, h1', h2']; rfl,
-        .tupleCons r1 r2⟩
+        have w : O.WF (.have_types Q env [] (t :: ts)) := by wf_leaf
+        wf_of [w]
+      | cons v vs => exact (tuple_typed hO (h1 v) (h2 _)).1
+    all_goals wf_leaf
+  have parts : ∀ (Q : Program) (env : Env) (t : Ty) (ts : List Ty),
+      (∀ v, O.WF (.has_type Q env v t)) → (∀ v, O.WF (.has_type Q env v (.TupleType ts))) →
+      ∀ v, O.has_type Q env v (.TupleType (t :: ts)) = true → ∃ u us, v = .TupleV (u :: us) ∧
+        O.has_type Q env u t = true ∧ O.has_type Q env (.TupleV us) (.TupleType ts) = true := by
+    intro Q env t ts h1 h2 v hv
+    have hv' := hv
+    rw [hO.has_type _ _ _ _ (w Q env t ts h1 h2 v)] at hv'
+    cases v <;> simp only [Bool.false_eq_true] at hv'
+    rename_i vs
+    cases vs with
+    | nil =>
+      rw [hO.have_types _ _ _ _ (by wf_leaf)] at hv'
+      cases hv'
+    | cons u us =>
+      rw [(tuple_typed hO (h1 u) (h2 _)).2, Bool.and_eq_true] at hv
+      exact ⟨u, us, rfl, hv⟩
+  refine ⟨fun vars => w _ _ _ _ (iht.wfS vars) (ihr.wfS vars),
+    fun vars => w _ _ _ _ (iht.wfP vars) (ihr.wfP vars), fun vars vars' v hv => ?_,
+    fun vars vars' v hv => ?_⟩
+  · obtain ⟨u, us, rfl, h1, h2⟩ := parts _ _ _ _ (iht.wfS vars) (ihr.wfS vars) v hv
+    obtain ⟨u', h1', r1⟩ := iht.fwd vars vars' u h1
+    obtain ⟨us', h2', r2⟩ := ihr.fwd vars vars' _ h2
+    obtain ⟨us', rfl⟩ : ∃ ws, us' = .TupleV ws := by cases r2 <;> exact ⟨_, rfl⟩
+    exact ⟨_, by rw [(tuple_typed hO (iht.wfP vars' u') (ihr.wfP vars' _)).2, h1', h2']; rfl,
+      .tupleCons r1 r2⟩
+  · obtain ⟨u, us, rfl, h1, h2⟩ := parts _ _ _ _ (iht.wfP vars') (ihr.wfP vars') v hv
+    obtain ⟨u', h1', r1⟩ := iht.back vars vars' u h1
+    obtain ⟨us', h2', r2⟩ := ihr.back vars vars' _ h2
+    obtain ⟨us', rfl⟩ : ∃ ws, us' = .TupleV ws := by cases r2 <;> exact ⟨_, rfl⟩
+    exact ⟨_, by rw [(tuple_typed hO (iht.wfS vars u') (ihr.wfS vars _)).2, h1', h2']; rfl,
+      .tupleCons r1 r2⟩
+
+/-- The values of a parameter of a quantifier are typed alike in both programs. -/
+theorem param_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
+    (hT : TysAt O N Te T0 tys tys') {t t' : Ty} {k : Kind} (h : ParamKind S N Te t t' k) :
+    TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k := by
+  induction h with
+  | @elem i a k h hq hk =>
+    exact elem_alike hB hq hk (hT.1 i _ h) (by simpa only [encTy] using hT.2.1 i _ h)
+  | pure h => exact pure_alike hB hSo hC h
+  | bag _ hk hi hA hA' ih =>
+    exact bag_alike hB ih hk (by rw [refines_erase hB.sound tys hA, hT.1 _ _ hi, hB.erased])
+      (lit_types hB hT hi hA')
+  | tupleNil => exact tupleNil_alike hB.sound
+  | tupleCons _ _ iht ihr => exact tupleCons_alike hB.sound iht ihr
 
 /-- The parameters of a quantifier and those of its encoding: their typing is well-founded, and the
 values of the ones relate to values of the others. -/

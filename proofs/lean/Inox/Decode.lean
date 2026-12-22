@@ -178,7 +178,7 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) :
       rw [encTy_inj hkt hkt2 ek.symm, encTy_inj hvt hvt2 ev.symm,
         ih hu _ _ _ _ ⟨_, _, hd2⟩ rfl hu2]
     subst hE; cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›
-  case lambda hub _ Γ0 ps ps' body body' ks k _ _ _ hp _ hps hnb ih =>
+  case lambda hub _ Γ0 ps ps' body body' ks k _ _ _ hp _ hps hnb _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨_, k2, h2⟩ hE hu2
     subst hE
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))
