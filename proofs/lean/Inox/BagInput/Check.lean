@@ -2,6 +2,7 @@
 import Inox.Input
 import Inox.BagNames
 import Inox.BagInput.Typed
+import Inox.BagInput.Programs
 import Inox.EncTypes
 
 /-!
@@ -17,8 +18,10 @@ has `R0`:
 * `Re` defines the encoder's datatypes and its functions as the encoder does (`bagsCheck`), with
   the names that its function `treeGet` gives, among the definitions that the witness of the
   certificate gives for the encoder of bags (`encoderSymbols`, `linkOf`);
-* the constraints of `R0` and of `Re` are those that `covers_encoded` covers, with these names,
-  and nothing else is in its signature: the input has no functions or datatypes of its own;
+* the constraints of `R0` and of `Re` are those that `covers_encoded` covers, with these names;
+* both define the constructors, the sorts, the functions and the uninterpreted functions of its
+  signature as the coverage reads them, `R0` with their bodies in the input and `Re` with their
+  encoded bodies (`programsCheck`, in `Programs.lean`);
 * the types of the elements of bags are types of elements (`elemsOk`), such as sets, tuples and
   bags;
 * the sorts that quantifiers range over and whose fields hold bags are defined in both, in `Re` as the
@@ -80,7 +83,7 @@ def elemOk (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (F : List (Id × L
   let k := elemKindAt S i
   (match S.sig.elemKind i with | .elem j => j == i | _ => true) &&
     tyEq (erase (T0 i)) (T0 i) && noBag N (T0 i) && foKind (fun _ => true) k &&
-    (!S.sig.flatElem i || nbKind S.sig.flatElem (fun _ => true) k) &&
+    (!S.sig.flatElem i || nbKind S.sig.flatElem (nbOf S) k) &&
     (!S.sig.quant i || (elemOfCheck N S T0 F 1000 (T0 i) k &&
       ((match S.sig.elemKind i with | .elem _ => false | _ => true) || inhKind k)))
 
@@ -111,11 +114,6 @@ def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
     Inox.Lowered.exprEq 1000 p.1 q && Inox.Lowered.exprEq 1000 p.2 q' && queriesOk r0 re rc
   | _, _, _ => false
 
-/-- The signature of the coverage is empty but for the elements of bags. -/
-def sigEmpty (S : CSig) : Bool :=
-  S.ctors.isEmpty && S.funs.isEmpty && S.unint.isEmpty && S.sorts.isEmpty && S.funsAt.isEmpty &&
-    S.pctors.isEmpty && S.merge.isNone && S.calls.isEmpty
-
 /-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded
 input `Re` (`Inox.BagInput.solution_encoded`). -/
 def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
@@ -123,11 +121,10 @@ def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   | some L =>
     let C := coversRead (Inox.Input.readInput certificate (some L.N))
     decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program &&
-      sigEmpty C.sig && elemsOk C &&
+      programsCheck C (elemTy C) R0 Re && elemsOk C &&
       rangesCheck L.N C.sig (elemTy C) C.ranges R0.program Re.program && ctorsTyOk Re.ctors Re.sorts &&
       (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) &&
-      R0.funTys.isEmpty && Re.funTys.isEmpty &&
-      Re.unintTys.isEmpty && varsOk C Re.sorts R0.vars Re.vars C.vars &&
+      R0.funTys.isEmpty && Re.funTys.isEmpty && varsOk C Re.sorts R0.vars Re.vars C.vars &&
       queriesOk R0.query Re.query C.covered
   | none => false
 
