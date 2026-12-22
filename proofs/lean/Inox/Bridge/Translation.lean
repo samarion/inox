@@ -49,6 +49,9 @@ structure Sig where
   /-- Whether it is a predicate: its body is a proposition, so that its calls evaluate to
   propositions, and the model has, at its arguments, whether the proposition holds. -/
   prop : Bool := false
+  /-- Whether its calls to values of the types of its parameters never get stuck (`SafeSigs`): they
+  give a value or run out of fuel. -/
+  safe : Bool := false
 
 /-- The parameters `ps`, as the constants that stand for them. -/
 def ptys (D : List Data) (ps : List (Id × Ty)) : List (native_String × SmtType) :=
@@ -467,25 +470,147 @@ def tyEs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → L
   | e :: es => tyE D S Γ e :: tyEs D S Γ es
 end
 
-/-- Whether an expression of the fragment is known not to get stuck (`noStuck`): it uses no
-division, remainder, modulo, function call, selector, assumption, let or quantifier, and equality
-only at the types whose values the semantics compares (`EqTy`, where `tyE` gives the type of the
-operands in `Γ`). The operations on sets and maps compare their elements and keys, and are left out
-with the rest. -/
-def safeB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ | .BVLiteral _ _ _ | .StringLiteral _
-  | .FractionLiteral _ _ => true
-  | .Equals a b => safeB D S Γ a && safeB D S Γ b && eqTyCheck D (tyE D S Γ a)
-  | .Implies a b | .Plus a b | .Minus a b | .Times a b | .LessThan a b
-  | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .StringConcat a b | .BVAnd a b
-  | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b =>
-    safeB D S Γ a && safeB D S Γ b
-  | .IfExpr c a b | .SubString c a b => safeB D S Γ c && safeB D S Γ a && safeB D S Γ b
-  | .Not a | .UMinus a | .BVNot a | .StringLength a | .IsConstructor a _ | .TupleSelect a _
-  | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
-  | .BVToInt a | .IntToBV _ _ a => safeB D S Γ a
-  | .And es | .Or es | .Tuple es | .ADT _ _ es => es.all (safeB D S Γ)
+mutual
+/-- What the value `b` of the Boolean `e` says of `e` and of its operands: each of these expressions
+evaluates to the Boolean with it, with the fuel and in the environment of `e` (`facts_hold`). -/
+def boolFacts : Expr → Bool → List (Expr × Bool)
+  | .Not a, b => (.Not a, b) :: boolFacts a !b
+  | .And es, true => boolFactsL es true
+  | .Or es, false => boolFactsL es false
+  | .Implies a b, false => boolFacts a true ++ boolFacts b false
+  | e, b => [(e, b)]
+
+/-- What the same value of each of the expressions says. -/
+def boolFactsL : List Expr → Bool → List (Expr × Bool)
+  | [], _ => []
+  | e :: es, b => boolFacts e b ++ boolFactsL es b
+end
+
+/-- The number that a literal stands for in the comparisons of values of the type `T` with zero:
+one of the integers, or the zero of the reals. -/
+def litAt : Ty → Expr → Option Int
+  | .IntegerType, .IntegerLiteral k => some k
+  | .RealType, .FractionLiteral 0 d => if d = 0 then none else some 0
+  | _, _ => none
+
+/-- The comparison `f` of `x` and `y` with a literal would not have the value `r` if the operand
+`b` that it compares were zero. -/
+def cmpRefutes (T : Ty) (b : Expr) (f : Int → Int → Bool) (x y : Expr) (r : Bool) : Bool :=
+  (exprBeq x b && (litAt T y).any fun k => f 0 k != r) ||
+    (exprBeq y b && (litAt T x).any fun k => f k 0 != r)
+
+/-- The expression `φ` would not have the value `r` if `b`, of type `T`, were zero. -/
+def refutesZero (T : Ty) (b : Expr) : Expr → Bool → Bool
+  | .Equals x y, r => cmpRefutes T b (fun i j => decide (i = j)) x y r
+  | .LessThan x y, r => cmpRefutes T b (fun i j => decide (i < j)) x y r
+  | .GreaterThan x y, r => cmpRefutes T b (fun i j => decide (j < i)) x y r
+  | .LessEquals x y, r => cmpRefutes T b (fun i j => decide (i ≤ j)) x y r
+  | .GreaterEquals x y, r => cmpRefutes T b (fun i j => decide (j ≤ i)) x y r
+  | _, _ => false
+
+/-- A literal of a number other than zero. -/
+def litNonzero : Expr → Bool
+  | .IntegerLiteral k => decide (k ≠ 0)
+  | .FractionLiteral k _ => decide (k ≠ 0)
   | _ => false
+
+/-- The divisor `b` of type `T` isn't zero where the facts `Φ` hold: it is a literal, or one of the
+facts says so. The operations on bit vectors have results on zero. -/
+def nonzero (T : Ty) (Φ : List (Expr × Bool)) (b : Expr) : Bool :=
+  match T with
+  | .BVType _ _ => true
+  | _ => litNonzero b || Φ.any fun p => refutesZero T b p.1 p.2
+
+/-- The facts `Φ` say that the value of `a` is not one of the constructor `c`. -/
+def refutesCtor (Φ : List (Expr × Bool)) (a : Expr) (c : Id) : Bool :=
+  Φ.any fun
+    | (.IsConstructor a' c', b) => exprBeq a' a && b == decide (c' ≠ c)
+    | _ => false
+
+/-- The value of `a` has the field `x` where the facts `Φ` hold: they leave no other constructor
+of the datatype than the one of the field. -/
+def selSafe (D : List Data) (Φ : List (Expr × Bool)) (a : Expr) (x : Id) : Bool :=
+  match findSel D x with
+  | some (d, i, _, _) => (List.range d.ctors.length).all fun k => k == i ||
+      (match d.ctors[k]? with
+        | some c => refutesCtor Φ a c.1
+        | none => false)
+  | none => false
+
+mutual
+/-- Whether an expression of the fragment is known not to get stuck (`noStuckP`) where the facts `Φ`
+hold, which are those of the path to it: the conditions that it is under, and the operands before
+it. It uses no application or quantifier; it divides by what isn't zero (`nonzero`), selects fields
+of constructors that have them (`selSafe`), and assumes what is one of the facts; it uses equality
+and the operations on sets only at the types whose values the semantics compares (`EqTy`, where
+`tyE` gives the type of the operands in `Γ`), as the keys of maps are; and it calls only functions
+that never get stuck (`Sig.safe`). A call may diverge, which is not getting stuck. -/
+def safeP (D : List Data) (S : List Sig) : List (Expr × Bool) → List (Id × Ty) → Expr → Bool
+  | _, _, .Variable _ | _, _, .IntegerLiteral _ | _, _, .BooleanLiteral _ | _, _, .BVLiteral _ _ _
+  | _, _, .StringLiteral _ | _, _, .FractionLiteral _ _ => true
+  | Φ, Γ, .Equals a b => safeP D S Φ Γ a && safeP D S Φ Γ b && eqTyCheck D (tyE D S Γ a)
+  | Φ, Γ, .Plus a b | Φ, Γ, .Minus a b | Φ, Γ, .Times a b | Φ, Γ, .LessThan a b
+  | Φ, Γ, .GreaterThan a b | Φ, Γ, .LessEquals a b | Φ, Γ, .GreaterEquals a b
+  | Φ, Γ, .StringConcat a b | Φ, Γ, .BVAnd a b | Φ, Γ, .BVOr a b | Φ, Γ, .BVXor a b
+  | Φ, Γ, .BVShiftLeft a b | Φ, Γ, .BVAShiftRight a b | Φ, Γ, .BVLShiftRight a b =>
+    safeP D S Φ Γ a && safeP D S Φ Γ b
+  | Φ, Γ, .Division a b | Φ, Γ, .Remainder a b | Φ, Γ, .Modulo a b =>
+    safeP D S Φ Γ a && safeP D S Φ Γ b && nonzero (tyE D S Γ a) Φ b
+  | Φ, Γ, .Implies a b => safeP D S Φ Γ a && safeP D S (boolFacts a true ++ Φ) Γ b
+  | Φ, Γ, .IfExpr c a b =>
+    safeP D S Φ Γ c && safeP D S (boolFacts c true ++ Φ) Γ a && safeP D S (boolFacts c false ++ Φ) Γ b
+  | Φ, Γ, .SubString c a b => safeP D S Φ Γ c && safeP D S Φ Γ a && safeP D S Φ Γ b
+  | Φ, Γ, .Not a | Φ, Γ, .UMinus a | Φ, Γ, .BVNot a | Φ, Γ, .StringLength a
+  | Φ, Γ, .IsConstructor a _ | Φ, Γ, .TupleSelect a _ | Φ, Γ, .BVNarrowingCast a _
+  | Φ, Γ, .BVWideningCast a _ | Φ, Γ, .BVUnsignedToSigned a | Φ, Γ, .BVSignedToUnsigned a
+  | Φ, Γ, .BVToInt a | Φ, Γ, .IntToBV _ _ a => safeP D S Φ Γ a
+  | Φ, Γ, .ADTSelector a x => safeP D S Φ Γ a && selSafe D Φ a x
+  | Φ, Γ, .Assume p b => safeP D S Φ Γ p && safeP D S Φ Γ b && Φ.any fun q => exprBeq q.1 p && q.2
+  | Φ, Γ, .And es => safeSeq D S true Φ Γ es
+  | Φ, Γ, .Or es => safeSeq D S false Φ Γ es
+  | Φ, Γ, .Tuple es | Φ, Γ, .ADT _ _ es => safeAll D S Φ Γ es
+  | Φ, Γ, .Let x v b => safeP D S Φ Γ v &&
+      safeP D S (Φ.filter fun p => !occurs_free x p.1) ((x, tyE D S Γ v) :: Γ) b
+  | Φ, Γ, .FunctionInvocation f _ es =>
+    safeAll D S Φ Γ es && (match findSig S f with | some s => s.safe | none => false)
+  | Φ, Γ, .FiniteSet es _ => safeAll D S Φ Γ es && es.length ≤ 1
+  | Φ, Γ, .ElementOfSet a s =>
+    safeP D S Φ Γ a && safeP D S Φ Γ s && eqTyCheck D (tyE D S Γ a)
+  | Φ, Γ, .SetAdd s a => safeP D S Φ Γ s && safeP D S Φ Γ a && eqTyCheck D (tyE D S Γ a)
+  | Φ, Γ, .SubsetOf s u | Φ, Γ, .SetUnion s u | Φ, Γ, .SetIntersection s u
+  | Φ, Γ, .SetDifference s u => safeP D S Φ Γ s && safeP D S Φ Γ u &&
+      (match tyE D S Γ s with | .SetType A => eqTyCheck D A | _ => false)
+  | Φ, Γ, .MapApply m k => safeP D S Φ Γ m && safeP D S Φ Γ k
+  | Φ, Γ, .MapUpdated m k w => safeP D S Φ Γ m && safeP D S Φ Γ k && safeP D S Φ Γ w
+  | _, _, _ => false
+
+/-- The operands of a conjunction (`r` is `true`) or of a disjunction (`false`), each evaluated
+where those before it have the value `r`. -/
+def safeSeq (D : List Data) (S : List Sig) (r : Bool) :
+    List (Expr × Bool) → List (Id × Ty) → List Expr → Bool
+  | _, _, [] => true
+  | Φ, Γ, e :: es => safeP D S Φ Γ e && safeSeq D S r (boolFacts e r ++ Φ) Γ es
+
+/-- Each of the expressions. -/
+def safeAll (D : List Data) (S : List Sig) :
+    List (Expr × Bool) → List (Id × Ty) → List Expr → Bool
+  | _, _, [] => true
+  | Φ, Γ, e :: es => safeP D S Φ Γ e && safeAll D S Φ Γ es
+end
+
+theorem safeAll_mem {D : List Data} {S : List Sig} {Φ : List (Expr × Bool)} {Γ : List (Id × Ty)} :
+    ∀ {es : List Expr}, safeAll D S Φ Γ es = true → ∀ e ∈ es, safeP D S Φ Γ e = true
+  | [], _, _, h => by cases h
+  | _ :: _, hs, e, h => by
+    simp only [safeAll, Bool.and_eq_true] at hs
+    rcases List.mem_cons.mp h with rfl | h
+    · exact hs.1
+    · exact safeAll_mem hs.2 e h
+
+/-- Whether an expression of the fragment is known not to get stuck (`noStuck`), wherever its
+variables have values of their types. -/
+def safeB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
+  safeP D S [] Γ e
 
 /-- `e` is an expression of type `T` of the fragment that the bridge covers, where the functions
 have the signatures `S` and the variables the types `Γ`. -/
@@ -938,17 +1063,23 @@ evaluate to propositions (`Inox/Props.lean`). -/
 def PredSig (G : Graph) (P : Program) (s : Sig) : Prop :=
   s.app = false ∧ s.prop = true ∧ s.fail = false ∧ s.ret = .BooleanType ∧ ∃ body, HasBody G P s body
 
+/-- The functions of `S` that are marked so have bodies in `P` that can't get stuck (`safeB`), with
+no checks of their results. -/
+def SafeSigs (G : Graph) (D : List Data) (S : List Sig) (P : Program) : Prop :=
+  ∀ s ∈ S, s.safe = true → ∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret ∧
+    safeB D S s.params body = true
+
 /-- Each function of `S` has a body of its type in `P`, with no type parameters, or the graph `G`
 answers its calls with values of its type, or it is what the applications of the function values
 of a type call (`AppSig`), or it says where the applications of function values fail
 (`FailSig`), as those that are marked so do, and those that order function values are answered so
-(`OrdOk`). -/
+(`OrdOk`), and those that are marked so never get stuck (`SafeSigs`). -/
 def ProgTy (G : Graph) (O : Oracle) (D : List Data) (S : List Sig) (P : Program) : Prop :=
   (∀ s ∈ S, (s.prop = false → (s.app = false ∧
       ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
         FailSig G O P D s)) ∨
     AppSig G O P D s) ∧ (s.prop = true → PredSig G P s)) ∧ ProgData D P ∧
-    (∀ s ∈ S, s.fail = true → FailSig G O P D s) ∧ OrdOk G S
+    (∀ s ∈ S, s.fail = true → FailSig G O P D s) ∧ OrdOk G S ∧ SafeSigs G D S P
 
 /-- What `ProgTy` says of a function that is no predicate. -/
 theorem ProgTy.np {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
@@ -991,7 +1122,10 @@ theorem ProgTy.fails {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P 
     (h : ProgTy G O D S P) : ∀ s ∈ S, s.fail = true → FailSig G O P D s := h.2.2.1
 
 theorem ProgTy.ords {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
-    (h : ProgTy G O D S P) : OrdOk G S := h.2.2.2
+    (h : ProgTy G O D S P) : OrdOk G S := h.2.2.2.1
+
+theorem ProgTy.safes {G : Graph} {O : Oracle} {D : List Data} {S : List Sig} {P : Program}
+    (h : ProgTy G O D S P) : SafeSigs G D S P := h.2.2.2.2
 
 section Calls
 variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
@@ -2423,14 +2557,16 @@ def VarsOk (Γ : List (Id × Ty)) (env : Env) (M : SmtModel) : Prop :=
     __smtx_model_eval M (.UConst (nm x) (trT D T)) = trV D v
 
 /-- The calls with `n` fuel of the functions of `S` to arguments of their types give values of
-their types. -/
+their types, and those of the functions that are marked so don't get stuck. -/
 def CallTy (n : Int) : Prop :=
   (∀ s ∈ S, s.prop = false → ∀ tenv vs v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] tenv vs = .Ok v → HasV D v s.ret) ∧
   (∀ s ∈ S, s.app = true → ∀ f vs v, List.Forall₂ (HasV D) (f :: vs) (s.params.map Prod.snd) →
     fapply G O P n f vs = .Ok v → HasV D v s.ret) ∧
-  ∀ s ∈ S, s.app = true → ∀ fuel T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
-    HasV D g T → O.value_eq P fuel f g = .Ok c → c = decide (trV D f = trV D g)
+  (∀ s ∈ S, s.app = true → ∀ fuel T f g c, s.params.head?.map Prod.snd = some T → HasV D f T →
+    HasV D g T → O.value_eq P fuel f g = .Ok c → c = decide (trV D f = trV D g)) ∧
+  ∀ s ∈ S, s.safe = true → ∀ tenv vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
+    fcall G O P n s.name [] tenv vs ≠ .Stuck
 
 /-- The calls with `n` fuel of the functions of `S` agree with the constants of the functions in
 `M`, and those that say where the applications of function values fail say so in `M`. -/
@@ -2854,7 +2990,7 @@ theorem cmpV_of (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
   · exact cmpV_of_eqTy hS.data hO P hPD hE
   · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp hfa
     obtain ⟨hsS, happ, hps, -⟩ := findApp_spec hs
-    exact fun fuel x y c hx hy hc => hct.2.2 s hsS happ fuel _ x y c (by
+    exact fun fuel x y c hx hy hc => hct.2.2.1 s hsS happ fuel _ x y c (by
       cases hp : s.params with
       | nil => simp [hp] at hps
       | cons q qs =>

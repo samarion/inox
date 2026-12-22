@@ -113,13 +113,29 @@ def startChoices (r : TermSteps) : List (List (Term × Term)) :=
 def linkedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   sourceCheck r && plainCheck r && linkCheck R r L && typedCheck R r L && fnTCheck R r L
 
+/-- The equations `eqs`, with those marked whose functions never get stuck, given that the calls of
+those marked before don't (`safeCheck`): from the marks on all of them, those that don't pass lose
+theirs until none does, in at most `n` rounds. The checks of `sourceCheck` read the marks, so that
+nothing is to be shown of them here. -/
+def markRound (r : TermSteps) : Nat → List Equation → List Equation
+  | 0, _ => r.equations
+  | n + 1, eqs =>
+    let S := sigsR { r with equations := eqs }
+    let eqs' := eqs.map fun e => { e with safe := e.safe && safeCheck (dataOf r) S e }
+    if eqs'.map (·.safe) == eqs.map (·.safe) then eqs else markRound r n eqs'
+
+/-- `r` with its functions that never get stuck marked. -/
+def markSafe (r : TermSteps) : TermSteps :=
+  let all := r.equations.map fun e => { e with safe := true }
+  { r with equations := markRound r (all.length + 1) all }
+
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
-each choice of the meanings of their targets (`startChoices`): with the typing symbols of the link
-as guards of the instances of quantifiers, and in an order where each target comes with what it
-means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
+each choice of the meanings of their targets (`startChoices`): with the functions that never get
+stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
+and in an order where each target comes with what it means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
 constants. -/
 def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
-  let rg : TermSteps := { r with guards := L.guardSyms }
+  let rg : TermSteps := { markSafe r with guards := L.guardSyms }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 

@@ -28,16 +28,6 @@ open Inox.Semantics Inox.Bags
 section Same
 variable {O : Oracle} {P : Program} {N : Names} {K : Value → Prop} {E : Value → Value → Bool}
 
-/-- The multiplicity that a tree gives an element is unique. -/
-theorem mult_func (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {t x : Value}
-    {d1 d2 : Nat} {m1 m2 : Int} (h1 : Mult O P N t x d1 m1) (h2 : Mult O P N t x d2 m2) :
-    m1 = m2 := by
-  have e1 := get_eval hO hN hP h1 ((max d1 d2 : Nat) + 1) [] [] (by omega)
-  have e2 := get_eval hO hN hP h2 ((max d1 d2 : Nat) + 1) [] [] (by omega)
-  rw [e1] at e2
-  cases e2
-  rfl
-
 /-- Bags that encode as the same tree give every element the same multiplicity. -/
 theorem enc_same (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {xs ys : List BagEntry}
     {t : Value} (hx : Enc O P N K E xs t) (hy : Enc O P N K E ys t) :
