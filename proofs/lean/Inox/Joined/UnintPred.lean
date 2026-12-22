@@ -477,7 +477,7 @@ def altsClauses (c : BuildSig) (alts : Alts) (ks : List SmtTerm) : List SmtTerm 
     match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
     | some (_, k, T), some s => match s.params.map Prod.snd with
       | [B] =>
-        if !s.prop && realFreeB c.data && flatParam B && anyTo k B then
+        if !s.prop && realFreeT c.data && noRealT B && anyTo k B && c.allC T then
           ks.flatMap fun z =>
             if decide (__smtx_typeof z = trT c.data B) && decide (__smtx_typeof z ≠ .None) then
               (alts (!kindLe .any k) [] [] z T B).filterMap fun L =>
@@ -536,14 +536,17 @@ variable {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
 
 /-- What `buildU` gives is sound at every depth. -/
 theorem buildU_ok (hO : O.Sound)
-    (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) (hD : DataOk c.data)
+    (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) (hty : LogosTyping)
+    (hwf : model_wf M) (hD : DataOk c.data)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {kd : List (Id × SK) → Expr → Option SK}
     (hkd : KindsOk O (.Program c.funs c.ctors c.sorts is fe ft) kd) {Pq : Program} {G : Graph}
+    {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C (.Env [] []) k T))
-    (hcalls : CallsOk G O Pq c.data c.sigs 1 M) : ∀ n,
+      G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
+        (.Env [] []) k T))
+    (hle : ∀ T, CodesLe (CF T) C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) : ∀ n,
     RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildU c kd n) ∧
     RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
       (buildStepU c kd (buildU c kd n)) := by
@@ -554,7 +557,7 @@ theorem buildU_ok (hO : O.Sound)
     unfold buildStepU at hL
     split at hL
     · exact predAlts_ok hO hTW hpr hkd hrec _ _ _ _ _ _ _ _ hc hz hL
-    · exact buildStep_ok hO hTW hD hfk hpr hrec _ _ _ _ _ _ _ _ hc hz hL
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hrec _ _ _ _ _ _ _ _ hc hz hL
   intro n
   induction n with
   | zero =>
@@ -571,7 +574,7 @@ theorem buildU_ok (hO : O.Sound)
         · next hf =>
           rw [Bool.not_eq_true] at hf
           subst hf
-          exact symAlts_ok hO hTW hG hcalls hz hL
+          exact symAlts_ok hO hTW hG hle hcalls hz hL
       · exact ih.2 _ _ _ _ _ _ _ _ hc hz hL
     exact ⟨h1, hstep h1⟩
 
@@ -581,8 +584,10 @@ are those of its types. -/
 theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
     (hS : SigOk c.data c.sigs) {alts : Alts} (halts : RecOk c.data O P c.names C CT M alts)
     {Pq : Program} {G : Graph}
+    {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O P c.names C (.Env [] []) k T))
+      G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
+    (hallC : ∀ T, c.allC T = true → CF T = C)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (ks : List SmtTerm) :
     ∀ t ∈ altsClauses c alts ks, __smtx_model_eval M t = .Boolean true := by
   intro t ht
@@ -600,7 +605,7 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
   · cases ht
   next hok =>
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-  obtain ⟨⟨⟨hprop, hR⟩, hflat⟩, hk⟩ := hok
+  obtain ⟨⟨⟨⟨hprop, hR⟩, hflat⟩, hk⟩, hall⟩ := hok
   obtain ⟨z, -, ht⟩ := List.mem_flatMap.mp ht
   split at ht
   swap
@@ -622,12 +627,12 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
     exact hS.params s hsS p hp
   have hT := hty.1 M z hwf hzt.2
   rw [hzt.1] at hT
-  obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFree_of hR) hBf (flatParam_sound hflat) hT.1 hT.2
+  obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFreeT_of hR) hBf (noRealT_sound hflat) hT.1 hT.2
   refine orAll_true hty hwf hb (Or.imp_left holds_not_refuted ?_)
   refine (halts _ [] [] [] z T B L trivial ⟨w, hw, he⟩ hL).imp_right
     fun ⟨v, w', he', hf', hT', hr⟩ => ?_
   have hGg := hG _ _ _ _ hf
-  rw [← hname] at hGg
+  rw [← hname, hallC T hall] at hGg
   have hVK : VK c.names C k v w' := by
     by_cases hk1 : kindLe .any k = true
     · exact kindLe_sound (k := .any) hk1 hr
@@ -683,8 +688,9 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
   have hkd : KindsOk O R.program (kindU R (fkOf false R.program) 32) := fun _ _ _ _ h hE =>
     kindU_ok hO hRsp hTW hit (fkOf_ok false _) 32 h hE
   exact altsClauses_sound (c := linkBuild R r L) hty hw hS
-    (buildU_ok (c := linkBuild R r L) hO hTW hS.data (fkOf_ok false _) hpr hkd hG (hM.1 1) 12).2
-    hG (hM.1 1) ks
+    (buildU_ok (c := linkBuild R r L) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd hG
+      fnCodes_le (hM.1 1) 12).2
+    hG (fun _ h => fnCodes_none h) (hM.1 1) ks
 
 theorem typsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     typsX { R with interps := is } r L = typsX R r L := by
