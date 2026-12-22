@@ -15,20 +15,22 @@ any other read, such as that of a value constructed in place, reads the value it
 `ReadsChosen` assumes that the constraints of a query have the same truth in both evaluations,
 where the variables have values of their types. It is about truth, so it says nothing of the
 closures and representations that evaluation goes through, which may differ, nor of the fuel. The
-congruence of the functions of the program (`Congruent`) isn't enough for it:
+congruence of the functions of the program (`Congruent`) isn't enough for it: a value may be read
+after another member of its class was found equal to it, as a key of a map, in the middle of a
+function that gives equal results on equal arguments.
 
-- a value may be read after another member of its class was found equal to it, as a key of a map,
-  in the middle of a function that gives equal results on equal arguments;
-- a function that terminates on each member of a class may do so because it calls itself on
-  another member, and does not terminate when it reads the chosen one each time.
-
-So this is more than Stainless ensures of its quotient classes: its measures may differ on the
-members of a class, and it accepts functions of the second kind, which the theorems that assume
-`ReadsChosen` say nothing of.
+A function that gives equal results on the members of a class may also terminate on each only
+because it calls itself on another one, and not terminate when it reads the chosen member each
+time. Stainless accepts such functions, as its measures may differ on the members of a class. So
+the graph also answers the calls of the functions `A` with their results in the program
+(`resultGraph`), which doesn't unfold them, and `BodiesChosen` assumes that these results are
+those of their bodies in the evaluation with the graph, up to what programs can't tell apart. With
+no function in `A`, every call is unfolded, and `BodiesChosen` says nothing.
 
 `QuotientAssumption` is all that is assumed of a program with quotients, with the laws of the
-equivalences. A program without quotients satisfies it (`assumption_of_noEq`), and has the same
-evaluations with and without the graph (`readGraph_of_noEq`).
+equivalences. A program without quotients satisfies it, with no function in `A`
+(`assumption_of_noEq`), and has the same evaluations with and without the graph
+(`classGraph_of_noEq`).
 -/
 
 namespace Inox.Quotient
@@ -54,26 +56,60 @@ def readChosen (P : Program) (ch : Value → Value) (sel : Id) : List Value → 
 noncomputable def readGraph (P : Program) (ch : Value → Value) : Graph := fun f =>
   (readFn P f).map (readChosen P ch)
 
+open Classical in
+/-- The graph of the results that the functions `A` of `P`, without type parameters, have in `P`
+with some fuel. -/
+noncomputable def resultGraph (O : Oracle) (P : Program) (A : Id → Prop) : Graph := fun f =>
+  if A f then some fun vs =>
+    if h : ∃ v n, fcall noGraph O P n f [] [] vs = .Ok v then .Ok h.choose else .OutOfFuel
+  else none
+
+/-- The graph that reads the members that `ch` chooses, and answers the functions `A` with their
+results. -/
+noncomputable def classGraph (O : Oracle) (P : Program) (ch : Value → Value) (A : Id → Prop) :
+    Graph := fun f => (readGraph P ch f).or (resultGraph O P A f)
+
 /-- The propositions `qs` have the same truth, for values of the types of the variables `vars`,
-where the representations are read as those of the members that `ch` chooses. -/
-def ReadsChosen (O : Oracle) (P : Program) (ch : Value → Value) (vars : List (Id × Ty))
-    (qs : List Expr) : Prop :=
+where the representations are read as those of the members that `ch` chooses, and the functions
+`A` are answered by their results. -/
+def ReadsChosen (O : Oracle) (P : Program) (ch : Value → Value) (A : Id → Prop)
+    (vars : List (Id × Ty)) (qs : List Expr) : Prop :=
   ∀ vs bs, bind_all (vars.map Prod.fst) vs = .Ok bs →
     List.Forall₂ (fun v T => O.has_type P (.Env [] bs) v T = true) vs (vars.map Prod.snd) →
     ∀ q ∈ qs, ∀ n b, ftruth noGraph O P n (.Env [] bs) q = .Ok b →
-      ∃ m, ftruth (readGraph P ch) O P m (.Env [] bs) q = .Ok b
+      ∃ m, ftruth (classGraph O P ch A) O P m (.Env [] bs) q = .Ok b
+
+/-- The functions `A` have no type parameters and, on arguments of the types of their parameters,
+the results of their bodies where the representations are read as those of the members that `ch`
+chooses and the calls of `A` are answered by their results: a result that can't be told apart,
+where either has one. -/
+def BodiesChosen (O : Oracle) (P : Program) (ch : Value → Value) (A : Id → Prop) : Prop :=
+  match P with
+  | .Program fs cs ss is eqm ft => ∀ f, A f → ∃ g params ptypes r body,
+      lookup_fun fs f = .Ok (.FunDef g [] params ptypes r body) ∧
+      ∀ vs bs, TypedArgs O (.Program fs cs ss is eqm ft) f [] [] vs → bind_all params vs = .Ok bs →
+        (∀ n v, fcall noGraph O (.Program fs cs ss is eqm ft) n f [] [] vs = .Ok v →
+          ∃ m w, feval (classGraph O (.Program fs cs ss is eqm ft) ch A) O
+            (.Program fs cs ss is eqm ft) m (.Env [] bs) body = .Ok w ∧
+              SameV O (.Program fs cs ss is eqm ft) v w) ∧
+        ∀ m w, feval (classGraph O (.Program fs cs ss is eqm ft) ch A) O
+            (.Program fs cs ss is eqm ft) m (.Env [] bs) body = .Ok w →
+          ∃ n v, fcall noGraph O (.Program fs cs ss is eqm ft) n f [] [] vs = .Ok v
 
 /-- What the solver assumes of a program with quotients and of the constraints `qs` of a query on
-the variables `vars`, for the least members of the classes as the chosen ones. -/
+the variables `vars`, for the least members of the classes as the chosen ones, and the functions
+`A` answered by their results. -/
 structure QuotientAssumption (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
-    (vars : List (Id × Ty)) (qs : List Expr) : Prop where
+    (A : Id → Prop) (vars : List (Id × Ty)) (qs : List Expr) : Prop where
   /-- The equivalences are equivalences on the representations. -/
   laws : Laws O P (TypedRep O P)
   /-- The equivalences hold of equal representations. -/
   equal : ∀ c f tps x y, sort_equality P c = some f → TypedRep O P f tps x →
     TypedRep O P f tps y → Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true)
-  /-- The constraints can't tell the members of a class apart. -/
-  reads : ReadsChosen O P (least O P F (TypedRep O P)) vars qs
+  /-- The bodies of the functions can't tell the members of a class apart. -/
+  bodies : BodiesChosen O P (least O P F (TypedRep O P)) A
+  /-- The constraints can't tell them apart. -/
+  reads : ReadsChosen O P (least O P F (TypedRep O P)) A vars qs
 
 /-- A program without quotients has no read function. -/
 theorem readFn_of_noEq {P : Program} (h : ¬ HasQuotients P) (f : Id) : readFn P f = none := by
@@ -94,33 +130,69 @@ theorem readGraph_of_noEq {P : Program} (h : ¬ HasQuotients P) (ch : Value → 
     readGraph P ch = noGraph := by
   funext f; simp only [readGraph, readFn_of_noEq h, Option.map_none, noGraph]
 
+/-- A graph that answers no function with its results only reads the chosen members. -/
+theorem classGraph_none (O : Oracle) (P : Program) (ch : Value → Value) :
+    classGraph O P ch (fun _ => False) = readGraph P ch := by
+  funext f; simp only [classGraph, resultGraph, ite_false, Option.or_none]
+
+/-- The graph of a program without quotients answers nothing but the results of `A`. -/
+theorem classGraph_of_noEq {O : Oracle} {P : Program} (h : ¬ HasQuotients P)
+    (ch : Value → Value) : classGraph O P ch (fun _ => False) = noGraph := by
+  rw [classGraph_none, readGraph_of_noEq h]
+
+/-- Where every call is unfolded, nothing is assumed of the functions. -/
+theorem bodiesChosen_none (O : Oracle) (P : Program) (ch : Value → Value) :
+    BodiesChosen O P ch fun _ => False := by
+  cases P; exact fun _ h => h.elim
+
+/-- What the graph answers for a function of `A` is a result of its calls, and where a call has a
+result the graph answers it. -/
+theorem resultGraph_ok {O : Oracle} {P : Program} {A : Id → Prop} (hO : O.Sound)
+    {f : Id} (hA : A f) :
+    ∃ g, resultGraph O P A f = some g ∧ ∀ vs v,
+      g vs = .Ok v ↔ ∃ n, fcall noGraph O P n f [] [] vs = .Ok v := by
+  refine ⟨_, ite_eq_left hA, fun vs v => ⟨fun h => ?_, fun ⟨n, hn⟩ => ?_⟩⟩
+  · split at h
+    · rename_i hv; cases h; exact hv.choose_spec
+    · cases h
+  · have hv : ∃ v n, fcall noGraph O P n f [] [] vs = .Ok v := ⟨v, n, hn⟩
+    rw [dite_eq_left hv]
+    obtain ⟨m, hm⟩ := hv.choose_spec
+    have h1 := (FMono.fcall_mono_all hO (Int.le_max_left n m) _ _ _ _).ok hn
+    rw [(FMono.fcall_mono_all hO (Int.le_max_right n m) _ _ _ _).ok hm] at h1
+    exact h1
+
 /-- A program without quotients satisfies the assumption, whatever the query. -/
 theorem assumption_of_noEq {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
     {vars : List (Id × Ty)} {qs : List Expr} (h : ¬ HasQuotients P) :
-    QuotientAssumption O P F vars qs where
+    QuotientAssumption O P F (fun _ => False) vars qs where
   laws := laws_of_noEq h
   equal c f _ _ _ hc := absurd ⟨c, f, hc⟩ h
-  reads _ _ _ _ _ _ n _ hb := ⟨n, by rw [readGraph_of_noEq h]; exact hb⟩
+  bodies := bodiesChosen_none _ _ _
+  reads _ _ _ _ _ _ n _ hb := ⟨n, by rw [classGraph_of_noEq h]; exact hb⟩
 
 /-- The laws, and functions that give equal results on equal arguments, make the equivalences hold
 of equal representations. -/
 theorem assumption_of_laws {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
-    {vars : List (Id × Ty)} {qs : List Expr} (hO : O.Sound) (hQ : QuotientLaws O P)
+    {A : Id → Prop} {vars : List (Id × Ty)} {qs : List Expr} (hO : O.Sound) (hQ : QuotientLaws O P)
     (hT : ∀ c f tps x y, sort_equality P c = some f → TypedRep O P f tps x →
       TypedRep O P f tps y → TypedArgs O P f tps [] [x, y])
-    (hR : ReadsChosen O P (least O P F (TypedRep O P)) vars qs) :
-    QuotientAssumption O P F vars qs where
+    (hB : BodiesChosen O P (least O P F (TypedRep O P)) A)
+    (hR : ReadsChosen O P (least O P F (TypedRep O P)) A vars qs) :
+    QuotientAssumption O P F A vars qs where
   laws := hQ.laws
   equal _ _ _ _ _ hc hx hy h := equiv_of_sameV hO hQ hT hc hx hy (.eq h)
+  bodies := hB
   reads := hR
 
 /-- Where no solution is one that reads the chosen members, there is no solution. -/
 theorem no_solution_of_chosen {O : Oracle} {P : Program}
-    {F : Id → List Ty → Option (List Shape)} {vars : List (Id × Ty)} {qs : List Expr}
-    (hA : QuotientAssumption O P F vars qs) {vs : List Value} {bs : List Binding}
+    {F : Id → List Ty → Option (List Shape)} {A : Id → Prop} {vars : List (Id × Ty)}
+    {qs : List Expr}
+    (hA : QuotientAssumption O P F A vars qs) {vs : List Value} {bs : List Binding}
     (hb : bind_all (vars.map Prod.fst) vs = .Ok bs)
     (hv : List.Forall₂ (fun v T => O.has_type P (.Env [] bs) v T = true) vs (vars.map Prod.snd))
-    (h : ¬ ∀ q ∈ qs, ∃ n, ftruth (readGraph P (least O P F (TypedRep O P))) O P n (.Env [] bs) q =
+    (h : ¬ ∀ q ∈ qs, ∃ n, ftruth (classGraph O P (least O P F (TypedRep O P)) A) O P n (.Env [] bs) q =
       .Ok true) :
     ¬ ∀ q ∈ qs, ∃ n, ftruth noGraph O P n (.Env [] bs) q = .Ok true := fun hs =>
   h fun q hq => let ⟨n, hn⟩ := hs q hq; hA.reads vs bs hb hv q hq n true hn
@@ -207,11 +279,13 @@ theorem call_readFn {f sel : Id} {g : Graph} (hg : g f = none) (h : readFn P f =
   · cases h
 
 /-- The call of a read function through the graph reads the chosen member. -/
-theorem call_readGraph {f sel : Id} (h : readFn P f = some sel) {A : Asm} {n : Int} (hn : 0 < n)
+theorem call_readGraph {f sel : Id} (h : readFn P f = some sel) {B : Id → Prop} {A : Asm}
+    {n : Int} (hn : 0 < n)
     {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} :
-    fcallA A (readGraph P ch) O P n f tps tenv vs = readChosen P ch sel vs := by
+    fcallA A (classGraph O P ch B) O P n f tps tenv vs = readChosen P ch sel vs := by
   rw [fcallA]
-  simp only [show ¬ n ≤ 0 by omega, readGraph, h, Option.map_some, dite_false]
+  simp only [show ¬ n ≤ 0 by omega, classGraph, readGraph, h, Option.map_some, Option.some_or,
+    dite_false]
 
 end
 
