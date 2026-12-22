@@ -30,12 +30,12 @@ noncomputable def Oracle.doubtful (O : Oracle) (q : Question) : Bool :=
   decide (O.DetC QEquiv.SQ q true)
 
 /-- Equivalent questions are determined alike. -/
-theorem Oracle.TypingWF.detC_congr (hT : O.TypingWF P) {q q' : Question} (h : QEquiv.SQ q q')
+theorem Oracle.Answered.detC_congr (hT : O.Answered) {q q' : Question} (h : QEquiv.SQ q q')
     {β : Bool} (hd : O.DetC QEquiv.SQ q β) : O.DetC QEquiv.SQ q' β := by
   obtain ⟨E, hE, hf, hs⟩ := hd.unfold
   exact Oracle.DetC.closed ⟨E, hE, hf, fun qa hr he => by rw [← hT.rhs_sq q q' qa h hr, hs qa hr he]⟩
 
-theorem Oracle.TypingWF.hopeful_consistentC (hT : O.TypingWF P) : O.ConsistentC O.hopeful := by
+theorem Oracle.Answered.hopeful_consistentC (hT : O.Answered) : O.ConsistentC O.hopeful := by
   refine ⟨fun r r' h => ?_, fun r γ h => ?_⟩
   · unfold Oracle.hopeful
     rw [decide_eq_decide, not_congr]
@@ -47,7 +47,7 @@ theorem Oracle.TypingWF.hopeful_consistentC (hT : O.TypingWF P) : O.ConsistentC 
       intro h'
       cases h.classFun QEquiv.sq_equivalence hT.rhs_sq (QEquiv.sq_equivalence.refl r) h'
 
-theorem Oracle.TypingWF.doubtful_consistentC (hT : O.TypingWF P) : O.ConsistentC O.doubtful := by
+theorem Oracle.Answered.doubtful_consistentC (hT : O.Answered) : O.ConsistentC O.doubtful := by
   refine ⟨fun r r' h => ?_, fun r γ h => ?_⟩
   · unfold Oracle.doubtful
     rw [decide_eq_decide]
@@ -70,6 +70,17 @@ theorem Oracle.ConsistentC.le_hopeful {qa : Question → Bool} (h : O.Consistent
 theorem Oracle.ConsistentC.doubtful_le {qa : Question → Bool} (h : O.ConsistentC qa) {q : Question}
     (hq : O.doubtful q = true) : qa q = true :=
   h.2 q true (by simpa only [Oracle.doubtful, decide_eq_true_eq] using hq)
+
+/-- A question that a determined one asks alone, for the same answer, is determined. -/
+theorem Oracle.Answered.wfc_asked (hT : O.Answered) {q r : Question}
+    (h : ∀ qa : Question → Bool, O.rhsWith qa q = qa r) (hq : O.WFC q) : O.WFC r := by
+  obtain ⟨β, hd⟩ := hq
+  have h1 := hd.rhs hT.hopeful_consistentC
+  have h2 := hd.rhs hT.doubtful_consistentC
+  rw [h] at h1 h2
+  cases β
+  · exact ⟨false, by simpa [Oracle.hopeful] using h1⟩
+  · exact ⟨true, by simpa [Oracle.doubtful] using h2⟩
 
 /-! ## Values -/
 

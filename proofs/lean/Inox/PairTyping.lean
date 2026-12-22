@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Decode
+import Inox.ResolvedTyping
 import Inox.BagStages
 import Inox.Compare
 import Inox.FnTyping
@@ -501,16 +502,6 @@ def BagsOf (ok : Ty → Prop) : Ty → Prop
   | .TupleType [] => True
   | .TupleType (t :: ts) => BagsOf ok t ∧ BagsOf ok (.TupleType ts)
   | _ => True
-
-/-- A type without its refinements is no refinement. -/
-theorem erase_ne : ∀ (t : Ty) (x : Id) (u : Ty) (p : Expr), erase t ≠ .RefinementType x u p
-  | .RefinementType _ t _, x, u, p => by simpa only [erase] using erase_ne t x u p
-  | .TupleType _, _, _, _ | .ADTType _ _, _, _, _ | .SetType _, _, _, _ | .BagType _, _, _, _
-  | .MapType _ _, _, _, _ | .FunctionType _ _, _, _, _ | .PiType _ _, _, _, _
-  | .SigmaType _ _, _, _, _ | .IntegerType, _, _, _ | .BooleanType, _, _, _ | .UnitType, _, _, _
-  | .CharType, _, _, _ | .RealType, _, _, _ | .StringType, _, _, _ | .BVType _ _, _, _, _
-  | .FPType _ _, _, _, _ | .RoundingModeType, _, _, _ | .TypeParameter _, _, _, _
-  | .PropType, _, _, _ => by simp only [erase]; nofun
 
 /-- A type that refines another one and has no refinements is that one. -/
 theorem refines_plain : ∀ {T A : Ty}, Refines T A → erase A = A → A = T

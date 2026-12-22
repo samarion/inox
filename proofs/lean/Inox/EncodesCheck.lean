@@ -870,7 +870,7 @@ def paramsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) :
 
 theorem paramsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} :
     ∀ {ps ps' : List Param} {ks : List Kind}, paramsCheck N S Te ps ps' = some ks →
-      ParamsOk S.sig N (TeOf Te) ps ps' ks
+      ParamsOk S.sig N (TeOf Te) true ps ps' ks
   | [], [], ks, h => by
     simp only [paramsCheck, Option.some.injEq] at h
     subst h
@@ -1887,7 +1887,7 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     have hok := paramsCheck_sound ‹paramsCheck N S Te _ _ = some _›
     have hb := ih h
     simp only [List.lookup_append] at hb
-    exact .forall_ id hok (truthKind_ok _ _ _ _) hb
+    exact .forall_ id (fun _ => rfl) hok (truthKind_ok _ _ _ _) hb
   · next ih =>
     simp only [Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨hp, hi⟩, hb⟩ := h

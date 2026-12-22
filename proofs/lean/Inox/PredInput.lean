@@ -111,7 +111,7 @@ theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   simp only [predOk, Bool.and_eq_true] at h
   obtain ⟨A, hA, hk⟩ := foCheck_sound h.1
   refine refined_of (S := C.sig.noPreds.sig) (S' := (C.sig.low C.low C.lowAt).sig) hlow hSo
-    (C.lowFuns hC hb hF) ⟨⟨A, hA, hk⟩, false, ?_⟩ hT vars vars'
+    (C.lowFuns hC hb hF) rfl ⟨⟨A, hA, hk⟩, false, ?_⟩ hT vars vars'
     ((rel_under_iff (S := C.sig.noPreds.sig) (S' := C.sig.sig) hA hk).2 hv)
   have he := encodesCheck_sound h.2
   have e : (fun y => List.lookup y [(x, k)]) = fun y => if y = x then some k else Option.none := by

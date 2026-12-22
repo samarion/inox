@@ -21,7 +21,7 @@ the questions they consult are related, the typing at a bound type parameter bei
 binding (`has_type_comm`). The questions consulted at related types consult answers only
 positively, but for invariants, which ask the same of both sides, so the same holds of
 determination by answers that respect equivalent questions (`detC_arel`), which is what an oracle
-of `Oracle.TypingWF` gives its true answers. A field of a datatype of a plain type `F`, in the
+of `Oracle.Answered` gives its true answers. A field of a datatype of a plain type `F`, in the
 environment that binds the type parameters of its sort to the type arguments `tps`, is so of the
 type `tsubst σ F` in the environment of those type arguments (`det_has_type_args`,
 `has_type_args`, `has_type_argsC`).
@@ -524,7 +524,7 @@ theorem srel_mono {ok : Id → Bool} {P : Program} {O : Oracle} {q q' : Question
 /-- `det_has_type_ts` for an oracle that answers equivalent questions alike: a question related
 to one equivalent to a question determined `true` is determined `true`, by answers that respect
 equivalent questions. -/
-theorem detC_arel {O : Oracle} (hO : O.Sound) {P' : Program} (hT : O.TypingWF P')
+theorem detC_arel {O : Oracle} (hO : O.Sound) (hT : O.Answered)
     {ok : Id → Bool} {P : Program} (hP : PlainSorts P ok) {q : Question}
     (h : O.DetC QEquiv.SQ q true) :
     ∀ q1, QEquiv.SQ q q1 → ∀ q', ARel ok P q1 q' → O.DetC QEquiv.SQ q' true := by
@@ -726,7 +726,7 @@ theorem has_type_args {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Progra
 
 /-- `has_type_args` for an oracle that answers equivalent questions alike, without the
 well-foundedness of the typing. -/
-theorem has_type_argsC {O : Oracle} (hO : O.Sound) {P' : Program} (hT : O.TypingWF P')
+theorem has_type_argsC {O : Oracle} (hO : O.Sound) (hT : O.Answered)
     {ok : Id → Bool} {P : Program} (hP : PlainSorts P ok) {tparams : List Id} {tps : List Ty}
     {t2 : List TypeBinding} {w : List Binding} {v : Value} {F : Ty}
     (hF : plainTy ok (fun a => ((tparams.zip tps).lookup a).isSome) F = true)

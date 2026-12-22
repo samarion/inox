@@ -513,7 +513,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
       rw [hTW.admitted] at hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
-      have F := fht_with hO hTW hf hqa ha
+      have F := fht_with hO hTW.toAnswered hf hqa ha
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
         Inox.Bridge.resolve_empty hO] at F
       rcases hT with (⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩) | ⟨⟨hM, hTs⟩, hU⟩
@@ -547,12 +547,12 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
-      have he := (pht_with hO hTW hf hqa hbs ha).1 (by
+      have he := (pht_with hO hTW.toAnswered hf hqa hbs ha).1 (by
         simp only [env_types, env_vars, Inox.Bridge.resolve_params_empty hO]
         rw [erase_params_types]; exact have_types_argOf hO hTW hxs hTs)
       simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO] at he
       exact ⟨ofTy_resE hO hTW hU he, fun hpt => ⟨bs, hbs, by
-        have := (pht_with hO hTW hf hqa hbs ha).2 hpt
+        have := (pht_with hO hTW.toAnswered hf hqa hbs ha).2 hpt
         simpa only [env_types, env_vars] using this⟩⟩
     | _ => simp at h
 
