@@ -3,6 +3,7 @@ import Inox.Alpha
 import Inox.Joined.Read
 import Inox.Joined.LamTR
 import Inox.Joined.TcvOfTyped
+import Inox.Joined.DfltFns
 import Inox.Lowered.KindLike
 
 namespace Inox.Joined
@@ -1565,6 +1566,14 @@ theorem tysKept_spec {q : Option (Id × LK × Ty)} {T b : Ty} {rs : List (Id × 
       cases hr
       exact ⟨g, by rw [lkEqB_eq hk]⟩
     · cases h
+/-- The function that applies the codes of the function values of the type `T`, where every integer
+stands for a function value of `T`, as Inox types it: a type without refinements over which a
+quantifier of the query quantifies (`qfTy`), with a default function value, where the functions are
+partial. -/
+def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
+  if !R.total && (T matches .FunctionType _ _) && tyEq 100 (erase T) T && L.qfTy (erase T) &&
+    typedTy R.ctors R.sorts (erase T) && (dfltV (erase T)).isSome then fnTyGraph (L.cg R) T
+  else none
 
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
@@ -1639,6 +1648,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   lams c := ((L.lm.lookup c).map fun (ps, b, h) => (ps, b, .fn h ps.length)) <|>
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)
   lamRens c := (L.lr.filter (·.1 == c)).map Prod.snd
+  qfn T := L.qfn R T
   lamArgs c := (L.la.lookup c).getD []
   lamKind _ x := match L.capG R x with
     | some g => match L.fnT.lookup g with

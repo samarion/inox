@@ -1,13 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Batteries.Data.List.Basic
 import Inox.Scoped
+import Inox.FLocal
 
 /-!
 # Constants of the query read as calls
 
 The query reads the constants that name the closures of lambdas as variables. Each name of `cs`
 comes with the variables whose values the closures capture. Where an expression binds none of these
-names, makes no closure and quantifies over nothing (`subOk cs`), and the graph answers the call of
+names, makes no closure and quantifies only where it assumes a quantifier (`subOk cs`), and the graph answers the call of
 each name of `cs` at the values of its variables with the value of the variable of that name
 (`ConstsOk`), the expression and the one where these variables are calls on their variables
 (`substC cs`) have the same values at positive fuel (`feval_substC`).
@@ -22,7 +23,7 @@ def bound (cs : List (Id × List Id)) (y : Id) : Bool := cs.any fun p => p.1 == 
 
 mutual
 /-- The expression binds no name of `cs` nor any of their variables, makes no closure and
-quantifies over nothing. -/
+quantifies only where it assumes that a quantifier holds (`subOkP`), which is no value. -/
 def subOk (cs : List (Id × List Id)) : Expr → Bool
   | .Assume x0 x1 => subOk cs x0 && subOk cs x1
   | .Variable _x => true
@@ -30,6 +31,7 @@ def subOk (cs : List (Id × List Id)) : Expr → Bool
   | .Application x0 x1 => subOk cs x0 && subOkL cs x1
   | .Lambda _ _ => false
   | .Forall _ _ => false
+  | .PropAssume p b => subOkP cs p && subOk cs b
   | .UninterpretedCall _ _x1 x2 => subOkL cs x2
   | .Error => true
   | .FunctionInvocation _ _x1 x2 => subOkL cs x2
@@ -129,6 +131,11 @@ def subOk (cs : List (Id × List Id)) : Expr → Bool
   | .MapUpdated _ _ _ => false
   | .MapMerge _ _ _ => false
   | _ => false
+/-- The proposition is a quantifier whose parameters are no name of `cs` nor any of their variables,
+of a body of `subOk` or another such quantifier. -/
+def subOkP (cs : List (Id × List Id)) : Expr → Bool
+  | .Forall ps b => (param_ids ps).all (!bound cs ·) && (subOk cs b || subOkP cs b)
+  | _ => false
 /-- `subOk` of each expression. -/
 def subOkL (cs : List (Id × List Id)) : List Expr → Bool
   | [] => true
@@ -144,6 +151,8 @@ def substC (cs : List (Id × List Id)) : Expr → Expr
     | none => .Variable x
   | .Let y x1 x2 => .Let y (substC cs x1) (substC cs x2)
   | .Application x0 x1 => .Application (substC cs x0) (substCL cs x1)
+  | .Forall ps b => .Forall ps (substC cs b)
+  | .PropAssume p b => .PropAssume (substC cs p) (substC cs b)
   | .UninterpretedCall y0 x1 x2 => .UninterpretedCall y0 x1 (substCL cs x2)
   | .FunctionInvocation y0 x1 x2 => .FunctionInvocation y0 x1 (substCL cs x2)
   | .IfExpr x0 x1 x2 => .IfExpr (substC cs x0) (substC cs x1) (substC cs x2)
@@ -260,6 +269,55 @@ theorem constsOk_cons {cs : List (Id × List Id)} {vs : List Binding} (h : Const
   · simp only [lookup_var]
     rw [dite_eq_right hy'.1]
     exact h4
+
+theorem constsOk_append {cs : List (Id × List Id)} {vs : List Binding} (h : ConstsOk G cs vs) :
+    ∀ {ids : List Id} {us : List Value} {bs : List Binding}, ids.all (!bound cs ·) = true →
+      bind_all ids us = .Ok bs → ConstsOk G cs (append_env bs vs)
+  | [], [], _, _, hb => by cases hb; exact h
+  | [], _ :: _, _, _, hb | _ :: _, [], _, _, hb => by simp [bind_all] at hb
+  | x :: ids, u :: us, bs, hy, hb => by
+    simp only [bind_all] at hb
+    simp only [List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at hy
+    split at hb
+    · next bs' hbs => cases hb; exact constsOk_cons (constsOk_append h hy.2 hbs) hy.1 u
+    · cases hb
+    · cases hb
+
+/-- An expression of `subOk cs` is evaluated, not read as a proposition, and so is its
+substitute. -/
+theorem subOk_leaf {cs : List (Id × List Id)} {e : Expr} (h : subOk cs e = true) :
+    Inox.FMono.propForm e = false ∧ Inox.FMono.propForm (substC cs e) = false := by
+  cases e <;> simp only [subOk, Bool.false_eq_true] at h <;>
+    first
+    | exact ⟨rfl, rfl⟩
+    | (refine ⟨rfl, ?_⟩; simp only [substC]; split <;> rfl)
+
+/-- A quantifier holds where one of the same parameters does whose instances hold where its own
+do. -/
+theorem forall_sim (hO : O.Sound) {env : Env} {ps : List Param} {b b' : Expr}
+    (h : ∀ us m, ftinstance G O P m env ps us b = .Ok true →
+      ∃ m', ftinstance G O P m' env ps us b' = .Ok true) {m : Int}
+    (hm : ftruth G O P m env (.Forall ps b) = .Ok true) :
+    ftruth G O P m env (.Forall ps b') = .Ok true := by
+  rw [Inox.FMono.ftruth_forall] at hm ⊢
+  exact (Inox.FLocal.asmC_true_iff hO).2 fun us hus =>
+    let ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff hO).1 hm us hus
+    h us m hm
+
+theorem ftruth_leaf_sim {env : Env} {e e' : Expr} (he : Inox.FMono.propForm e = false)
+    (he' : Inox.FMono.propForm e' = false)
+    (h : Sim (feval G O P n env e) (feval G O P n env e')) :
+    Sim (ftruth G O P n env e) (ftruth G O P n env e') := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he, Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he']
+  intro r hr
+  cases hv : feval G O P n env e with
+  | Ok v => rw [h v hv]; rwa [hv] at hr
+  | Stuck => rw [hv] at hr; cases hr
+  | OutOfFuel => rw [hv] at hr; cases hr
+
+theorem substCL_map {cs : List (Id × List Id)} : ∀ es : List Expr, substCL cs es = es.map (substC cs)
+  | [] => rfl
+  | e :: es => by simp only [substCL, List.map_cons, substCL_map es]
 
 theorem fsim_bool2 {env env' : Env} {e e' : Expr}
     (h : Sim (feval G O P n env e) (feval G O P n env' e')) :
@@ -396,17 +454,47 @@ macro "subst_auto" : tactic => `(tactic| repeat' (first
   | (exfalso; omega)))
 
 set_option maxHeartbeats 4000000 in
-theorem feval_substC_s {cs : List (Id × List Id)} (hn : 0 < n) : ∀ s, ∀ e : Expr, sizeOf e < s →
-    subOk cs e = true → ∀ tys vs, ConstsOk G cs vs →
+theorem feval_substC_s (hO : O.Sound) {cs : List (Id × List Id)} : ∀ s, ∀ e : Expr, sizeOf e < s →
+    (subOk cs e = true → ∀ n : Int, 0 < n → ∀ tys vs, ConstsOk G cs vs →
       Sim (feval G O P n (.Env tys vs) e) (feval G O P n (.Env tys vs) (substC cs e)) ∧
-      Sim (feval G O P n (.Env tys vs) (substC cs e)) (feval G O P n (.Env tys vs) e) := by
+      Sim (feval G O P n (.Env tys vs) (substC cs e)) (feval G O P n (.Env tys vs) e)) ∧
+    (subOkP cs e = true → ∀ m tys vs, ConstsOk G cs vs →
+      (ftruth G O P m (.Env tys vs) e = .Ok true ↔
+        ftruth G O P m (.Env tys vs) (substC cs e) = .Ok true)) := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih0 =>
-    intro e hs hsc tys vs hv
-    have ih := fun e hs hsc tys vs hv => (ih0 e hs hsc tys vs hv).1
-    have ih' := fun e hs hsc tys vs hv => (ih0 e hs hsc tys vs hv).2
+    intro e hs
+    refine ⟨fun hsc n hn tys vs hv => ?_, fun hsc m tys vs hv => ?_⟩
+    rotate_left
+    · cases e <;> simp only [subOkP, Bool.false_eq_true] at hsc
+      case Forall ps b =>
+      simp only [Bool.and_eq_true, Bool.or_eq_true] at hsc
+      simp only [Expr.Forall.sizeOf_spec] at hs
+      simp only [substC]
+      have hi : ∀ us, (∃ m, ftinstance G O P m (.Env tys vs) ps us b = .Ok true) ↔
+          ∃ m, ftinstance G O P m (.Env tys vs) ps us (substC cs b) = .Ok true := by
+        intro us
+        simp only [ftinstanceA]
+        cases hbs : bind_all (param_ids ps) us with
+        | Stuck => simp
+        | OutOfFuel => simp
+        | Ok bs =>
+          have hv' := constsOk_append hv hsc.1 hbs
+          rcases hsc.2 with hb | hb
+          · obtain ⟨h1, h2⟩ := subOk_leaf hb
+            have hup : ∀ {a : Expr} {m : Int}, ftruth G O P m (.Env tys (append_env bs vs)) a = .Ok true →
+                ftruth G O P (max m 1) (.Env tys (append_env bs vs)) a = .Ok true := fun h =>
+              (Inox.FMono.ftruth_mono_allA hO (Inox.Semantics.Asm.Le.refl _) (Int.le_max_left _ _) _ _).ok h
+            have hs' := fun m => (ih0 b (by omega)).1 hb (max m 1) (by omega) tys _ hv'
+            exact ⟨fun ⟨m, hm⟩ => ⟨_, ftruth_leaf_sim h1 h2 (hs' m).1 _ (hup hm)⟩,
+              fun ⟨m, hm⟩ => ⟨_, ftruth_leaf_sim h2 h1 (hs' m).2 _ (hup hm)⟩⟩
+          · exact exists_congr fun m => (ih0 b (by omega)).2 hb m tys _ hv'
+      exact ⟨forall_sim hO fun us m hm => (hi us).1 ⟨m, hm⟩,
+        forall_sim hO fun us m hm => (hi us).2 ⟨m, hm⟩⟩
+    have ih := fun e hs hsc tys vs hv => ((ih0 e hs).1 hsc n hn tys vs hv).1
+    have ih' := fun e hs hsc tys vs hv => ((ih0 e hs).1 hsc n hn tys vs hv).2
     cases e
     case Variable x =>
       simp only [substC]
@@ -447,6 +535,20 @@ theorem feval_substC_s {cs : List (Id × List Id)} (hn : 0 < n) : ∀ s, ∀ e :
         sim_step (ih' f (by omega) hsc.1 _ _ hv)
         sim_step (fsim_list_map' fun a ha => ih' a (hl a ha) (subOkL_mem hsc.2 ha) _ _ hv)
         exact Sim.refl _
+    case PropAssume p b =>
+      simp only [subOk, Bool.and_eq_true] at hsc
+      simp only [Expr.PropAssume.sizeOf_spec] at hs
+      simp only [substC]
+      have hp := fun m => (ih0 p (by omega)).2 hsc.1 m tys vs hv
+      constructor
+      · intro v h
+        obtain ⟨⟨m, hm⟩, hb⟩ := Inox.FMono.feval_propAssume_inv hO h
+        rw [fevalA, (Inox.FMono.asmC_as_iff hO).2 ⟨m, (hp m).1 hm⟩]
+        exact ih b (by omega) hsc.2 _ _ hv _ hb
+      · intro v h
+        obtain ⟨⟨m, hm⟩, hb⟩ := Inox.FMono.feval_propAssume_inv hO h
+        rw [fevalA, (Inox.FMono.asmC_as_iff hO).2 ⟨m, (hp m).2 hm⟩]
+        exact ih' b (by omega) hsc.2 _ _ hv _ hb
     all_goals (simp at hs)
     all_goals (simp only [subOk, Bool.and_eq_true, Bool.false_eq_true, Bool.not_eq_true',
       ] at hsc)
@@ -457,10 +559,10 @@ theorem feval_substC_s {cs : List (Id × List Id)} (hn : 0 < n) : ∀ s, ∀ e :
 
 /-- An expression of `subOk cs` has the values of its substitute `substC cs`, at positive fuel,
 where the graph answers the calls of the names of `cs` with the values of their variables. -/
-theorem feval_substC {cs : List (Id × List Id)} (hn : 0 < n) {e : Expr} (hsc : subOk cs e = true)
+theorem feval_substC (hO : O.Sound) {cs : List (Id × List Id)} (hn : 0 < n) {e : Expr} (hsc : subOk cs e = true)
     {tys : List TypeBinding} {vs : List Binding} (hv : ConstsOk G cs vs) (v : Value) :
     feval G O P n (.Env tys vs) e = .Ok v ↔ feval G O P n (.Env tys vs) (substC cs e) = .Ok v :=
-  let h := feval_substC_s (O := O) (P := P) hn _ e (Nat.lt_succ_self _) hsc tys vs hv
+  let h := (feval_substC_s (P := P) hO _ e (Nat.lt_succ_self _)).1 hsc n hn tys vs hv
   ⟨h.1 v, h.2 v⟩
 
 end

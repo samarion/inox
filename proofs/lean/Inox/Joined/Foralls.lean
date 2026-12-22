@@ -800,6 +800,9 @@ structure UpOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     O.has_type Ps E (up v') T = true ∧ VR S.ctors C (up v') v' ∧
       Has S.kinds Cd (fieldKindOfTy T) (up v') ∧
       (CT.plain = true ∨ DF CT (fieldKindOfTy T) (up v') v')
+  /-- every integer stands for a function value of a type of `qfn` -/
+  code : ∀ T g, S.qfn T = some g → ∀ E i, env_types E = [] → ∃ u,
+    O.has_type Ps E u T = true ∧ Has S.kinds Cd (.code g) u ∧ VK S.ctors C (.code g) u (.IntV i) CT
 
 /-- The values `vs` of the parameters `ps` are of the kinds of the variables of the query that
 stand for them, in `vars`, and lowered to their values. -/
@@ -3469,6 +3472,15 @@ def quantTys : Nat → Expr → List Ty
     | .PropImplies a b | .Implies a b | .PropAssume a b | .Assume a b => quantTys n a ++ quantTys n b
     | _ => []
 
+/-- The types of functions without refinements over which the quantifiers of the constraints
+quantify, each once, that have a default function value (`Link.qf`): those of functions that are
+partial. -/
+def quantFnTys (R : InputRead) : List Ty :=
+  if R.total then [] else
+  (R.final.flatMap (quantTys 20)).foldl (fun acc T =>
+    if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && typedTy R.ctors R.sorts (erase T) &&
+      (dfltV (erase T)).isSome && !acc.any (tyEq 100 · T) then acc ++ [T] else acc) []
+
 /-- The types that `T` is made of, `T` first. -/
 partial def subTys (T : Ty) : List Ty :=
   T :: match T with
@@ -3700,14 +3712,14 @@ def argFns : Nat → List Ty → List Ty
   | 0, _ => []
 
 /-- The graphs of their own of the types of the parameters of function values of the functions
-of `φ`, at their instances, and of the function values that `cg` applies, and of theirs, that no
-graph of `L` applies (`fnTyGraph`), one for each type without refinements. -/
+of `φ`, at their instances, of the function values that `cg` applies, and of theirs, and of the
+types of `qf`, that no graph of `L` applies (`fnTyGraph`), one for each type without refinements. -/
 @[irreducible] def paramCodeGraphs (R : InputRead) (L : Link) : List (Id × Ty) :=
   let Ts := (L.φ.flatMap fun (f, _) =>
       match lookup_fun R.funs f with
       | .Ok (.FunDef _ tps _ pts _ _) =>
         argFns 20 (pts.map (Inox.Joined.tyAt (tps.zip ((L.θs.lookup f).getD []))))
-      | _ => []) ++
+      | _ => []) ++ argFns 20 L.qf ++
     (L.cg R).flatMap fun
       | (.FunctionType As _, _) => argFns 20 As
       | _ => []
@@ -4017,6 +4029,8 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let lfB := lc'.filter fun (y, _) => lamsB.any (·.1 == y)
   let lc := lc ++ lc'.filter fun (y, _) => !lamsB.any (·.1 == y)
   let wa := wa ++ wc
+  -- the types of functions over which the constraints quantify
+  let L := { L with qf := quantFnTys R }
   -- the parameters of function values of the functions of the link, at their instances, of a
   -- type that no graph applies, are codes that graphs of their own apply
   let wa := wa ++ paramCodeGraphs R { L with ω, ωg, fnT, gt, wa }
@@ -4629,7 +4643,7 @@ def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × 
     | some (_, g) =>
       if closedIn 100 [] T then (guardedColl T).map fun (T', k) => (.Param x T', k, some g)
       else none
-    | none => (dataParam S.wraps M x T).map fun (p, k) => (p, k, none)
+    | none => (dataParam S.wraps S.qfn M x T).map fun (p, k) => (p, k, none)
 
 /-- `guardedParam` of each parameter. -/
 def guardedParams (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))

@@ -11539,6 +11539,36 @@ theorem guardedSort_cases {S : LSig} {μ : List (Ty × Id)} {qd : Id → Bool} :
       · next hk => cases h; exact .inl hk
       · cases h
 
+/-- Every integer stands for a function value of a type of `Link.qfn`: one that has it as its code, or
+the default one. -/
+theorem qfn_code {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {L : Link} {cd : Ty → Value → Int} {T : Ty} {g : Id} (hg : L.qfn R T = some g) (E : Env) (i : Int)
+    (hE : env_types E = []) : ∃ u, O.has_type R.program E u T = true ∧
+      Has (L.sig R).kinds (CodeTy O R L) (.code g) u ∧
+      VK (L.sig R).ctors (codesT O R.program cd) (.code g) u (.IntV i) (linkCT O cd R L) := by
+  unfold Link.qfn at hg
+  obtain ⟨hc, hg⟩ := Option.ite_none_right_eq_some.mp hg
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+  obtain ⟨⟨⟨⟨⟨hP, hfn⟩, hT⟩, hq⟩, hty⟩, hd⟩ := hc
+  replace hT := Inox.Lowered.tyEq_eq _ _ _ hT
+  have harr : isArrow T = true := by cases T <;> simp [isArrow] at hfn ⊢
+  obtain ⟨Ts, U, hgT, he, -⟩ := fnTyGraph_cg hg
+  have hdT : erase (L.dTy R g) = erase T := by rw [Link.dTy, hgT, Option.getD_some, he]
+  obtain ⟨u, hu, htc⟩ := codeOf_total (O := O) (P := R.program) (cd := cd) hd i
+  have hfp : FunPlain O R T u := ⟨harr, htc⟩
+  have hht := fun E => has_type_of_funPlain hO hTW hP hty hfp E
+  obtain ⟨ps, b, e, rfl⟩ := funPlain_closure hfp
+  cases E with
+  | Env tys vars =>
+  simp only [env_types] at hE
+  subst hE
+  refine ⟨_, by simpa only [hT] using hht vars, .code (codeTy_of_typed hgT
+    (funPlain_erase hfp rfl he) fun E => by rw [he]; exact hht E), vk_code.mpr ⟨.code rfl ⟨T, hu⟩,
+    .inr (.code fun _ _ _ j _ hj => ?_)⟩⟩
+  cases hj
+  simp only [linkCT, decide_eq_true_eq, hdT]
+  exact (codeOf_erase hdT.symm hu).imp (fun ⟨T', h, hc⟩ => ⟨T', h.trans hdT, hc⟩) fun h => ⟨hq, h⟩
+
 /-- The parameters of the quantifiers that `lowerForallG` lowers are of `GuardUp`: where the graph
 answers a typing symbol by `typingGS`, a value `w` of the sort of the parameter at which it is
 `true` has the SMT value of a lowering of a value of the type of the parameter, and is that
@@ -11586,13 +11616,15 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     obtain ⟨T', rfl, hk⟩ : ∃ T', p0 = .Param x T' ∧
         (leafTy T = some (T', k0) ∨
           (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k0 = .data s ∧ (s, Ts, s') ∈ M) ∨
-          ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k0 = .wrap (a, c) ∧
-            (L.sig R).wraps a = some (c, s')) := by
+          (∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k0 = .wrap (a, c) ∧
+            (L.sig R).wraps a = some (c, s')) ∨
+          ∃ g, T' = .IntegerType ∧ k0 = .code g ∧ (L.sig R).qfn T = some g) := by
       rcases dataParam_spec hd with ⟨T', h1, h2⟩ | ⟨s, Ts, s', h1, h2, h3, h4⟩ |
-        ⟨a, c, s', h1, h2, h3, h4⟩
+        ⟨a, c, s', h1, h2, h3, h4⟩ | ⟨g, h2, h3, h4⟩
       · exact ⟨_, h2, .inl h1⟩
       · exact ⟨_, h2, .inr (.inl ⟨s, Ts, s', h1, rfl, h3, h4⟩)⟩
-      · exact ⟨_, h2, .inr (.inr ⟨a, c, s', h1, rfl, h3, h4⟩)⟩
+      · exact ⟨_, h2, .inr (.inr (.inl ⟨a, c, s', h1, rfl, h3, h4⟩))⟩
+      · exact ⟨_, h2, .inr (.inr (.inr ⟨g, rfl, h3, h4⟩))⟩
     have hp := fun {E : Env} (E' : Env) (hE : env_types E = []) (w : Value) =>
       data_param_up hO hTW hU hWF hWW hk E' hE w
     refine ⟨T', rfl, fun E' w => ⟨(hp (E := .Env [] []) E' rfl w).1, fun hw => ?_⟩⟩
@@ -12918,7 +12950,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       (linkCT O cd R L) := by
     refine ⟨fun v hv => upV_prim hv, fun v' s Ts s' E E' hm hE h => ?_,
       fun v' a c s' E' hw h => ?_, fun vs => by simp [upV],
-      fun v' T g s' E tenv hm h => ?_, fun v' T g s' E E' hm hE h hf => ?_⟩
+      fun v' T g s' E tenv hm h => ?_, fun v' T g s' E E' hm hE h hf => ?_,
+      fun T g hg E i hE => qfn_code hO hTW hg E i hE⟩
     · have hc := List.all_eq_true.mp hdl _ hm
       simp only [Bool.and_eq_true] at hc
       obtain ⟨a1, a2, a3, a4⟩ := up_typed (C := (codesT O R.program cd)) (Cd := CodeTy O R L) hO hTW hTQ hdl
@@ -14218,7 +14251,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       unfold lamSubW at h1
       split at h1
       · next hsc =>
-        refine (Inox.Subst.feval_substC (by omega) hsc ?_ _).2 h1
+        refine (Inox.Subst.feval_substC hO (by omega) hsc ?_ _).2 h1
         intro c hc
         obtain ⟨⟨c', ps', b', h'⟩, hp, rfl⟩ := List.mem_map.mp hc
         obtain ⟨hp, hng⟩ := List.mem_filter.mp hp

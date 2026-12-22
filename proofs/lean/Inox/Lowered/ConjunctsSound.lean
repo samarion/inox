@@ -43,27 +43,32 @@ def TruthSound (S : LSig) (Γ : Id → Option (Expr × LK)) (O : Oracle) (Ps : P
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok true)
 
 /-- The parameters `ps` of a quantifier of the input and those, `ps'`, of the quantifier of the
-query, of the kinds `ks`: the types of `keptTy` as themselves, an instance `ADTType s Ts` of a
-datatype as the sort `s'` of Logos that `M` pairs with it, and a type parameter `a` as the
-datatype `s'` that `W` wraps its integers in with the constructor `c`. -/
-def DataPs (W : Id → Option (Id × Id)) (M : List (Id × List Ty × Id)) :
+query, of the kinds `ks`: the types of `leafTy` as it has them, an instance `ADTType s Ts` of a
+datatype as the sort `s'` of Logos that `M` pairs with it, a type parameter `a` as the datatype
+`s'` that `W` wraps its integers in with the constructor `c`, and a type of functions that `F`
+gives the dispatcher `g` as the integers, which stand for its function values. -/
+def DataPs (W : Id → Option (Id × Id)) (F : Ty → Option Id) (M : List (Id × List Ty × Id)) :
     List Param → List Param → List LK → Prop
   | [], [], [] => True
   | .Param _ T :: ps, .Param _ T' :: ps', k :: ks =>
     (leafTy T = some (T', k) ∨
       (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
-      ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧ W a = some (c, s')) ∧
-    DataPs W M ps ps' ks
+      (∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧
+        W a = some (c, s')) ∨
+      ∃ g, T' = .IntegerType ∧ k = .code g ∧ F T = some g) ∧
+    DataPs W F M ps ps' ks
   | _, _, _ => False
 
-theorem dataParam_spec {W : Id → Option (Id × Id)} {M : List (Id × List Ty × Id)} {x : Id}
+theorem dataParam_spec {W : Id → Option (Id × Id)} {F : Ty → Option Id}
+    {M : List (Id × List Ty × Id)} {x : Id}
     {T : Ty} {p : Param} {k : LK}
-    (h : dataParam W M x T = some (p, k)) :
+    (h : dataParam W F M x T = some (p, k)) :
     (∃ T', leafTy T = some (T', k) ∧ p = .Param x T') ∨
       (∃ s Ts s', T = .ADTType s Ts ∧ p = .Param x (.ADTType s' []) ∧ k = .data s ∧
         (s, Ts, s') ∈ M) ∨
-      ∃ a c s', T = .TypeParameter a ∧ p = .Param x (.ADTType s' []) ∧ k = .wrap (a, c) ∧
-        W a = some (c, s') := by
+      (∃ a c s', T = .TypeParameter a ∧ p = .Param x (.ADTType s' []) ∧ k = .wrap (a, c) ∧
+        W a = some (c, s')) ∨
+      ∃ g, p = .Param x .IntegerType ∧ k = .code g ∧ F T = some g := by
   unfold dataParam at h
   split at h
   · next s Ts =>
@@ -79,15 +84,21 @@ theorem dataParam_spec {W : Id → Option (Id × Id)} {M : List (Id × List Ty �
     obtain ⟨⟨c, s'⟩, hw, he⟩ := Option.map_eq_some_iff.mp h
     simp only [Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
-    exact .inr (.inr ⟨a, c, s', rfl, rfl, rfl, hw⟩)
-  · obtain ⟨⟨T', k'⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
-    simp only [Prod.mk.injEq] at he
-    obtain ⟨rfl, rfl⟩ := he
-    exact .inl ⟨T', hl, rfl⟩
+    exact .inr (.inr (.inl ⟨a, c, s', rfl, rfl, rfl, hw⟩))
+  · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+    · obtain ⟨⟨T', k'⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
+      simp only [Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      exact .inl ⟨T', hl, rfl⟩
+    · obtain ⟨g, hg, he⟩ := Option.map_eq_some_iff.mp h
+      simp only [Prod.mk.injEq] at he
+      obtain ⟨rfl, rfl⟩ := he
+      exact .inr (.inr (.inr ⟨g, rfl, rfl, hg⟩))
 
-theorem dataParams_spec {W : Id → Option (Id × Id)} {M : List (Id × List Ty × Id)} :
+theorem dataParams_spec {W : Id → Option (Id × Id)} {F : Ty → Option Id}
+    {M : List (Id × List Ty × Id)} :
     ∀ {ps : List Param} {xs : List Id} {ps' : List Param} {ks : List LK},
-    dataParams W M ps xs = some (ps', ks) → DataPs W M ps ps' ks ∧ param_ids ps' = xs
+    dataParams W F M ps xs = some (ps', ks) → DataPs W F M ps ps' ks ∧ param_ids ps' = xs
   | [], [], ps', ks, h => by
     simp only [dataParams, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
@@ -101,10 +112,12 @@ theorem dataParams_spec {W : Id → Option (Id × Id)} {M : List (Id × List Ty 
       simp only [Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       obtain ⟨hD, hids⟩ := dataParams_spec hr
-      rcases dataParam_spec hp with ⟨T', hk, rfl⟩ | ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ | ⟨a, c, s', rfl, rfl, rfl, hw⟩
+      rcases dataParam_spec hp with ⟨T', hk, rfl⟩ | ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ |
+        ⟨a, c, s', rfl, rfl, rfl, hw⟩ | ⟨g, rfl, rfl, hg⟩
       · exact ⟨⟨.inl hk, hD⟩, by simp [param_ids, hids]⟩
       · exact ⟨⟨.inr (.inl ⟨s, Ts, s', rfl, rfl, rfl, hm⟩), hD⟩, by simp [param_ids, hids]⟩
-      · exact ⟨⟨.inr (.inr ⟨a, c, s', rfl, rfl, rfl, hw⟩), hD⟩, by simp [param_ids, hids]⟩
+      · exact ⟨⟨.inr (.inr (.inl ⟨a, c, s', rfl, rfl, rfl, hw⟩)), hD⟩, by simp [param_ids, hids]⟩
+      · exact ⟨⟨.inr (.inr (.inr ⟨g, rfl, rfl, hg⟩)), hD⟩, by simp [param_ids, hids]⟩
     · cases h
 
 /-- What the truth of a quantifier over datatypes takes of the lowering: where a quantifier of
@@ -113,7 +126,7 @@ the query over the sorts of Logos that `M` pairs with them, whose body is lowere
 holds with enough fuel. -/
 def DataTruthSound (S : LSig) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
     (O : Oracle) (Ps : Program) (env : Env) (G : Graph) (P : Program) (env' : Env) : Prop :=
-  ∀ qs b qs' ks b', DataPs S.wraps M qs qs' ks → S.urefs = [] →
+  ∀ qs b qs' ks b', DataPs S.wraps S.qfn M qs qs' ks → S.urefs = [] →
     Lowers S (forallsCtx Γ (param_ids qs) (param_ids qs') ks) b b' (propK b) →
     ∀ fuel, ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok true →
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' (.Forall qs' b') = .Ok true

@@ -106,7 +106,7 @@ theorem envOk_forallsV {K : Id → Option Id} {T : Id → Option (Id × List Ty 
 theorem upOk_sub {up : Value → Value} {M M' : List (Id × List Ty × Id)}
     (h : UpOk G O Ps P S C Cd up M CT) (hs : ∀ m ∈ M', m ∈ M) : UpOk G O Ps P S C Cd up M' CT :=
   ⟨h.prim, fun v' s Ts s' E E' hm => h.data v' s Ts s' E E' (hs _ hm), h.wrap, h.tuple, h.total,
-    h.guarded⟩
+    h.guarded, h.code⟩
 
 /-- The typing of a value `w` of the query at the type that `leafTy` has for the type `T` of the
 input has an answer, and `w` is lowered from a value of `T` where it is of that type. -/
@@ -175,13 +175,15 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     {T T' : Ty} {k : LK}
     (hk : leafTy T = some (T', k) ∨
       (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
-      ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧ S.wraps a = some (c, s'))
+      (∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧
+        S.wraps a = some (c, s')) ∨
+      ∃ g, T' = .IntegerType ∧ k = .code g ∧ S.qfn T = some g)
     {E : Env} (E' : Env) (hE : env_types E = []) (w : Value) :
     O.WF (.has_type P E' w T') ∧
       (O.has_type P E' w T' = true → ∃ u, O.has_type Ps E u T = true ∧
         Has S.kinds Cd k u ∧ VK S.ctors C k u w CT) := by
   rcases hk with hlf | ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ |
-    ⟨a, c, s', rfl, rfl, rfl, hwr⟩
+    ⟨a, c, s', rfl, rfl, rfl, hwr⟩ | ⟨g, rfl, rfl, hg⟩
   · exact leafTy_up hO hlf w
   · refine ⟨hWF s Ts s' hm E' w, fun h => ?_⟩
     obtain ⟨h1, h2, h3, h4⟩ := hU.data w s Ts s' E E' hm hE h
@@ -192,16 +194,20 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     have hl : lookup_type (env_types E) a = none := by rw [hE]; rfl
     exact ⟨.GenericV a i, (has_type_tparam_free hO hTW hl).mpr ⟨i, rfl⟩, .wrap i,
       ⟨i, [], rfl, rfl⟩⟩
+  · refine ⟨kept_wf rfl, fun h => ?_⟩
+    rw [has_type_kept hO rfl] at h
+    cases w <;> simp [primOf, keptTy, prim_has_type] at h
+    exact hU.code T g hg E _ hE
 
 /-- The values of the parameters of a quantifier of the query over integers, Booleans, the sorts
 that `M` pairs with datatypes of the input and the datatypes that wrap the integers of type
 parameters are lowered from values of the types of the parameters of the quantifier of the input:
-`up` of them, and the integer that a wrapper wraps. Their typing has an answer. -/
+`up` of them, the integer that a wrapper wraps, and a function value that an integer stands for. Their typing has an answer. -/
 theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
     {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' []))) :
-    ∀ {qs qs' : List Param} {ks : List LK}, DataPs S.wraps M qs qs' ks → ∀ (E E' : Env),
+    ∀ {qs qs' : List Param} {ks : List LK}, DataPs S.wraps S.qfn M qs qs' ks → ∀ (E E' : Env),
       env_types E = [] →
       (∀ vs', O.WF (.params_have_types P E' vs' qs')) ∧
       ∀ vs', O.params_have_types P E' vs' qs' = true →
@@ -254,8 +260,9 @@ theorem dataVs_len {K : Id → Option Id} {T : Id → Option (Id × List Ty × L
   | [], [], [], _ => rfl
   | _ :: _, _ :: _, _ :: _, ⟨_, _, h⟩ => by simp only [List.length_cons, dataVs_len h]
 
-theorem dataPs_ids_len {W : Id → Option (Id × Id)} {M : List (Id × List Ty × Id)} :
-    ∀ {qs qs' : List Param} {ks : List LK}, DataPs W M qs qs' ks →
+theorem dataPs_ids_len {W : Id → Option (Id × Id)} {F : Ty → Option Id}
+    {M : List (Id × List Ty × Id)} :
+    ∀ {qs qs' : List Param} {ks : List LK}, DataPs W F M qs qs' ks →
       (param_ids qs').length = (param_ids qs).length
   | [], [], [], _ => rfl
   | .Param _ _ :: _, .Param _ _ :: _, _ :: _, ⟨_, h⟩ => by
