@@ -38,7 +38,7 @@ structure CoverIT where
   /-- `queryIT` -/
   query : Term → Bool
   /-- what the entailment computes from the clauses of `clausesOfIT` -/
-  clauses : Thunk (EntailCache × List SmtTerm)
+  clauses : Thunk EntailCache
   /-- the definitions of the constants of the paths -/
   defs : List (SmtTerm × SmtTerm)
 
@@ -47,10 +47,10 @@ def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
   (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
     (c.reached t ||
       (c.enables t || (c.query t ||
-        (c.clauses.get.1.entailedBy (__eo_to_smt t) ||
-          (guardedSubstC r.fresh c.clauses.get.1 t ||
-            (typedFn r.fresh c.defs r.baseLits c.clauses.get.2 t ||
-              plainSubstC r.fresh c.clauses.get.1 t))))))
+        (c.clauses.get.entailedBy (__eo_to_smt t) ||
+          (guardedSubstC r.fresh c.clauses.get t ||
+            (typedFn r.fresh c.defs r.baseLits (guardedSubstC r.fresh c.clauses.get) t ||
+              plainSubstC r.fresh c.clauses.get t))))))
 
 /-- What `coveredITX r Rf typed X` reads from the certificate. -/
 def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
@@ -81,13 +81,12 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   let cov := fun t => src.contains t || reached t || enables t || query t
   { src, reached, enables, query
     clauses := Thunk.mk fun _ =>
-      (entailCache []
+      entailCache []
         ((extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
           exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
           substClauses r cov ++
           asmClauses p D S Γ qs Rf.isEmpty ++ X)
-          r.baseLits,
-        X)
+          r.baseLits
     defs := p.defs }
 
 theorem thunk_get_mk {α : Type} (f : Unit → α) : (Thunk.mk f).get = f () := rfl
