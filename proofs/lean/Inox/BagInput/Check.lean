@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Input
+import Inox.PredInput
 import Inox.BagNames
 import Inox.BagInput.Typed
 import Inox.EncTypes
@@ -71,6 +72,9 @@ def linkOf (syms : List Id) (Re : InputRead) : Option BagLink :=
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (C : Coverage) (i : Nat) : Ty := (C.elems.lookup i).getD .IntegerType
 
+/-- The coverage without the predicates of refined types. -/
+def _root_.Inox.Input.Coverage.plain (C : Coverage) : Coverage := { C with sig := C.sig.noPreds }
+
 /-- What the encoding theorem assumes of the elements `i` of bags (`Inox.Encoded.base_exists`):
 their type has no refinements and doesn't mention the datatype of the encoder, their values have no
 functions, nor bags where the signature says so, and they are of the kind of their type where
@@ -114,7 +118,8 @@ def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
 /-- The signature of the coverage is empty but for the elements of bags. -/
 def sigEmpty (S : CSig) : Bool :=
   S.ctors.isEmpty && S.funs.isEmpty && S.unint.isEmpty && S.sorts.isEmpty && S.funsAt.isEmpty &&
-    S.pctors.isEmpty && S.merge.isNone && S.calls.isEmpty
+    S.pctors.isEmpty && S.merge.isNone && S.calls.isEmpty &&
+    S.fns.isEmpty
 
 /-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded
 input `Re` (`Inox.BagInput.solution_encoded`). -/
@@ -123,8 +128,8 @@ def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   | some L =>
     let C := coversRead (Inox.Input.readInput certificate (some L.N))
     decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program &&
-      sigEmpty C.sig && elemsOk C &&
-      rangesCheck L.N C.sig (elemTy C) C.ranges R0.program Re.program && ctorsTyOk Re.ctors Re.sorts &&
+      sigEmpty C.sig && elemsOk C.plain &&
+      rangesCheck L.N C.sig.noPreds (elemTy C) C.ranges R0.program Re.program && ctorsTyOk Re.ctors Re.sorts &&
       (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) &&
       R0.funTys.isEmpty && Re.funTys.isEmpty &&
       Re.unintTys.isEmpty && varsOk C Re.sorts R0.vars Re.vars C.vars &&

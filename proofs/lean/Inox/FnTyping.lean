@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Hopeful
-import Inox.Joined.Read
+import Inox.ApplyTyping
 
 /-!
 # The typing of functions that relate
@@ -74,7 +74,7 @@ structure FnTys (O : Oracle) (Ps P : Program) (RA : List Value → List Value �
   res : PairAlike O Ps P RR env env' u u'
 
 /-- The values of `f'` are of the types that those of `f` are of. -/
-theorem function_typed (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P)
+theorem function_typed (hO : O.Sound) (hT : O.Answered)
     {RA : List Value → List Value → Prop} {RR : Value → Value → Prop} {env env' : Env}
     {ts ts' : List Ty} {u u' : Ty} (hF : FnTys O Ps P RA RR env env' ts ts' u u') {f f' : Value}
     (ha : ApplyAlike O Ps P RA RR f f') (h : O.function_has_type Ps env f ts u = true) :
@@ -96,21 +96,21 @@ theorem function_typed (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P)
     refine ⟨key fun hv => ?_, key fun hv => ?_⟩
     · obtain ⟨vs, hvs, hr⟩ := hF.args0.back vs' hv
       obtain ⟨m, r, e, hR⟩ := ha.back _ _ hr qa hqa _ _ happ
-      exact hF.res0.pair _ _ hR ((fht_with hO hTS h hTS.hopeful_consistentC e).1 hvs)
+      exact hF.res0.pair _ _ hR ((fht_with hO hT h hT.hopeful_consistentC e).1 hvs)
     · obtain ⟨vs, hvs, hr⟩ := hF.args.back vs' hv
       obtain ⟨m, r, e, hR⟩ := ha.back _ _ hr qa hqa _ _ happ
-      exact hF.res.pair _ _ hR ((fht_with hO hTS h hTS.hopeful_consistentC e).2 hvs)
+      exact hF.res.pair _ _ hR ((fht_with hO hT h hT.hopeful_consistentC e).2 hvs)
   · simp [happ]
 
 /-- `f'` has values where `f` has to have some. -/
-theorem function_total (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P)
+theorem function_total (hO : O.Sound) (hT : O.Answered)
     (hs : SameFns Ps P) {RA : List Value → List Value → Prop} {RR : Value → Value → Prop}
     {env env' : Env} {ts ts' : List Ty} (hA : BackAlike O Ps P RA env env' ts ts') {f f' : Value}
     (ha : ApplyAlike O Ps P RA RR f f') (h : O.function_terminates Ps env f ts = true) :
     O.DetC QEquiv.SQ (.function_terminates P env' f' ts') true := by
-  have hd : O.DetC QEquiv.SQ (.function_terminates Ps env f ts) true := hTS.det hO h
+  have hd : O.DetC QEquiv.SQ (.function_terminates Ps env f ts) true := hT.det hO h
   refine hT.step fun qa hqa => ?_
-  have h0 := hd.rhs hTS.doubtful_consistentC
+  have h0 := hd.rhs hT.doubtful_consistentC
   obtain ⟨_, _, _, _, _, ft⟩ := Ps
   obtain ⟨fs, cs, ss, is, eq, ft'⟩ := P
   cases (hs : ft = ft')
@@ -129,7 +129,7 @@ theorem function_total (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P)
         exact hT.detC _ _ (this ▸ hβ)
       obtain ⟨vs, hvs, hr⟩ := hA.back vs' hv
       have h1 := h0 vs
-      rw [hTS.doubtful_consistentC.2 _ _ (hTS.det_have_types hO hvs)] at h1
+      rw [hT.doubtful_consistentC.2 _ _ (hT.det_have_types hO hvs)] at h1
       simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at h1
       obtain ⟨n, r, e⟩ := h1
       obtain ⟨m, r', e', _⟩ := ha.fwd _ _ hr n r e qa hqa
@@ -143,21 +143,21 @@ def ParamsAre (O : Oracle) (env : Env) (ts : List Ty) : Value → Prop
   | _ => False
 
 /-- A function is of the type that corresponds to one of which a function that it relates to is. -/
-theorem fn_typed (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P) (hs : SameFns Ps P)
+theorem fn_typed (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
     {RA : List Value → List Value → Prop} {RR : Value → Value → Prop} {env env' : Env}
     {ts ts' : List Ty} {u u' : Ty} (hF : FnTys O Ps P RA RR env env' ts ts' u u') {f f' : Value}
     (ha : ApplyAlike O Ps P RA RR f f') (hp : ParamsAre O env' ts' f')
     (hadm : admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' = true)
     (h : O.has_type Ps env f (.FunctionType ts u) = true) :
     O.DetC QEquiv.SQ (.has_type P env' f' (.FunctionType ts' u')) true := by
-  rw [(hTS.so hO).has_type _ _ _ _ (hTS.wf (q := .has_type ..) h)] at h
+  rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
   cases f with
   | ClosureV ps b e =>
     cases f' with
     | ClosureV ps' b' e' =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      have h1 := function_typed hO hTS hT hF ha h.1.2
-      have h2 := function_total hO hTS hT hs hF.args ha h.2.1
+      have h1 := function_typed hO hT hF ha h.1.2
+      have h2 := function_total hO hT hs hF.args ha h.2.1
       refine hT.step fun qa hqa => ?_
       simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2, hadm, Bool.and_true, decide_eq_true_eq]
       exact hp
@@ -166,7 +166,7 @@ theorem fn_typed (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P) (hs : 
 
 /-- The functions of a type of `Ps` and of the type of `P` that corresponds to it correspond, where
 `P` admits those that relate to a function of the type of `Ps`, and no others. -/
-theorem fn_alike (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P) (hs : SameFns Ps P)
+theorem fn_alike (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
     {RA : List Value → List Value → Prop} {RR RF : Value → Value → Prop} {env env' : Env}
     {ts ts' : List Ty} {u u' : Ty} (hF : FnTys O Ps P RA RR env env' ts ts' u u')
     (ha : ∀ f f', RF f f' → O.has_type Ps env f (.FunctionType ts u) = true →
@@ -177,7 +177,7 @@ theorem fn_alike (hO : O.Sound) (hTS : O.TypingWF Ps) (hT : O.TypingWF P) (hs : 
     Alike O Ps P RF env env' (.FunctionType ts u) (.FunctionType ts' u') := by
   have typed : ∀ f f', RF f f' → O.has_type Ps env f (.FunctionType ts u) = true →
       O.DetC QEquiv.SQ (.has_type P env' f' (.FunctionType ts' u')) true := fun f f' hr h =>
-    fn_typed hO hTS hT hs hF (ha f f' hr h).1 (ha f f' hr h).2 ((hadm f').2 ⟨f, h, hr⟩) h
+    fn_typed hO hT hs hF (ha f f' hr h).1 (ha f f' hr h).2 ((hadm f').2 ⟨f, h, hr⟩) h
   have out : ∀ f', admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' = false →
       O.DetC QEquiv.SQ (.has_type P env' f' (.FunctionType ts' u')) false := fun f' h =>
     hT.step fun qa _ => by

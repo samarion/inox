@@ -50,6 +50,9 @@ theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → 
     {T : Ty} (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = some T)
     (hg : gapFree N (.Lambda ps b) = true) {tys tys' : List TypeBinding}
     {vars vars' : List Binding} (hTy : TysAt O N Te T0 tys tys')
+    (hArg : S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
+      ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
+        (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps))))))
     (hcap : ∀ x t, occurs_free x (.Lambda ps b) = true → ctx_type ctx x = some t →
       ∃ v v', lookup_var vars x = .Ok v ∧ lookup_var vars' x = .Ok v' ∧
         Rel O P N R E T0 Ko S (kindOf K t) v v') :
@@ -69,14 +72,14 @@ theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → 
     simp only [kindOf] at he ⊢
     cases he with
     | primOp hp => cases hp
-    | lambda hub hcb Γ0 hΓ hfree _ hp hbody hps hnb hty =>
+    | lambda hub hcb Γ0 hΓ hfree _ hp hbody hps hnb _ =>
       obtain ⟨vs, vs', hr, hv, hv'⟩ := caps_tuple (vars := vars) (vars' := vars') Γ0 fun p hp' => by
         have h1 := hΓ p hp'
         simp only [ctxKinds, Option.map_eq_some_iff] at h1
         obtain ⟨t, ht, hk⟩ := h1
         rw [← hk]; exact hcap _ t (hfree p hp') ht
       exact .closure (fun h => hub (.inl h)) (fun h => hcb (.inl h)) Γ0 hp hTy hbody hr hv hv'
-        hps hnb hty
+        hps hnb hArg
 
 /-- The values of a list of bindings, as `f` makes them. -/
 def encVars (f : Value → Value) : List Binding → List Binding
@@ -134,7 +137,10 @@ theorem closure_value_rel {O : Oracle} {P : Program} {R : Nat → Value → Valu
     (hF : Fit N S Te K cs ss gt (env_subst O tys)) {ctx : List Param}
     {T : Ty} (hc : captured_ctx O (.Program fs cs ss is' eqv ft) gt (.Lambda ps b) [] vars = some ctx)
     (hv : value_type O (.Program fs cs ss is' eqv ft) gt (.ClosureV ps b (.Env tys vars)) = some T)
-    (hg : gapFree N (.Lambda ps b) = true) (hTy : TysAt O N Te T0 tys tys') (f : Value → Value)
+    (hg : gapFree N (.Lambda ps b) = true) (hTy : TysAt O N Te T0 tys tys')
+    (hArg : S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
+      ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
+        (.tuple (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))))) (f : Value → Value)
     (hf : ∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v →
       value_type O (.Program fs cs ss is' eqv ft) gt v = some t →
       Rel O P N R E T0 Ko S (kindOf K t) v (f v)) :
@@ -145,7 +151,7 @@ theorem closure_value_rel {O : Oracle} {P : Program} {R : Nat → Value → Valu
   have hT : type_of (.Program fs cs ss is' eqv ft) gt (env_subst O tys) ctx (.Lambda ps b) = some T := by
     simp only [value_type, hc] at hv
     simpa only [type_of] using hv
-  refine closure_rel hF hT hg hTy fun x t hx ht => ?_
+  refine closure_rel hF hT hg hTy hArg fun x t hx ht => ?_
   obtain ⟨-, -, v, hl, hvt⟩ := captured_ctx_type hc x t ht
   exact ⟨v, f v, hl, lookup_encVars f hl, hf x v t hx hl hvt⟩
 

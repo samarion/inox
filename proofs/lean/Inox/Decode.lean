@@ -92,8 +92,11 @@ theorem pure_enc {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} (hw :
       Bool.and_self, and_self]
   | map _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
 
+/-- No predicate refines a type of parameters on values that hold bags. -/
+def _root_.Inox.Encoded.Sig.Unrefined (S : Sig) : Prop := ∀ Te k x p p', ¬ S.refine Te k x p p'
+
 /-- The encoder makes of the type of a parameter of a quantifier what it makes of types. -/
-theorem paramKind_enc (hw : S.sorts N.wbag = none) {t t' : Ty} {k : Kind}
+theorem paramKind_enc (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {t t' : Ty} {k : Kind}
     (h : ParamKind S N Te t t' k) : noBag N t = true ∧ encTy N t = t' := by
   induction h with
   | elem _ _ _ hT hn => exact ⟨hn, hT.symm⟩
@@ -104,31 +107,35 @@ theorem paramKind_enc (hw : S.sorts N.wbag = none) {t t' : Ty} {k : Kind}
   | tupleCons _ _ ih1 ih2 =>
     simp only [noBag, encTy, Ty.TupleType.injEq] at ih2
     simp only [noBag, noBags, encTy, encTys, ih1, ih2, Bool.and_self, and_self]
+  | refine _ hp => exact absurd hp (hr _ _ _ _ _)
 
 /-- The type of a parameter of a quantifier is determined by what the encoder makes of it, where
 the wrapper of bags is no sort of the input. -/
-theorem paramKind_inj (hw : S.sorts N.wbag = none) {t t' : Ty} {k : Kind}
+theorem paramKind_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {t t' : Ty} {k : Kind}
     (h : ParamKind S N Te t t' k) {t2 : Ty} {k2 : Kind} (h2 : ParamKind S N Te t2 t' k2) : t = t2 :=
-  let ⟨n1, e1⟩ := paramKind_enc hw h
-  let ⟨n2, e2⟩ := paramKind_enc hw h2
+  let ⟨n1, e1⟩ := paramKind_enc hw hr h
+  let ⟨n2, e2⟩ := paramKind_enc hw hr h2
   encTy_inj n1 n2 (e1.trans e2.symm)
 
 /-- The parameters of a quantifier are determined by what the encoder makes of them. -/
-theorem paramsOk_inj (hw : S.sorts N.wbag = none) {ps ps' : List Param} {ks : List Kind}
-    (h : ParamsOk S N Te ps ps' ks) :
-    ∀ {ps2 : List Param} {ks2 : List Kind}, ParamsOk S N Te ps2 ps' ks2 → ps = ps2 := by
+theorem paramsOk_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {ps ps' : List Param} {ks : List Kind}
+    (h : ParamsOk S N Te true ps ps' ks) :
+    ∀ {ps2 : List Param} {ks2 : List Kind}, ParamsOk S N Te true ps2 ps' ks2 → ps = ps2 := by
   induction h with
   | nil => intro _ _ h2; cases h2; rfl
   | cons hk _ ih =>
     intro _ _ h2
     cases h2 with
-    | cons hk' hr' => rw [paramKind_inj hw hk hk', ih hr']
+    | cons hk' hr' => rw [paramKind_inj hw hr hk hk', ih hr']
+    | oneWay hb => cases hb
+  | oneWay hb => cases hb
 
 /-- The encoder keeps parameters whose encoded types have values in any program. -/
-theorem paramsOk_inhab {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te ps ps' ks) :
+theorem paramsOk_inhab {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te true ps ps' ks) :
     (∀ p ∈ ps', Inhab S Te (paramTy p)) → ps = ps' := by
   induction h with
   | nil => intro _; rfl
+  | oneWay hb => cases hb
   | cons hk _ ih =>
     intro hi
     rw [ih fun p hp => hi p (by simp [hp])]
@@ -233,7 +240,7 @@ set_option maxHeartbeats 0 in
 /-- A flat encoding determines the term it encodes: two flat encodings with the same encoded
 term encode the same input term, whatever their environments and kinds. The
 wrapper of bags is no sort of the input. -/
-theorem encodes_inj (hw : S.sorts N.wbag = none) :
+theorem encodes_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) :
     ∀ {cl : Bool} {Γ : Id → Option Kind} {e1 e' : Expr} {k1 : Kind} {u1 : Bool},
       Encodes N S Te cl Γ e1 e' k1 u1 → u1 = true →
       ∀ (Γ2 : Id → Option Kind) (e2 e'' : Expr) (u2 : Bool), (∃ cl2 k2, Encodes N S Te cl2 Γ2 e2 e'' k2 u2) → e'' = e' →
@@ -314,14 +321,16 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) :
       have hb2 := ‹Encodes _ _ _ _ _ _ body' _ _›
       rw [encParams_inj hnb ‹noBagPs N _ = true› (hps.symm.trans ‹_ = encParams N _›),
         ih (hub (.inr hu)) _ _ _ _ ⟨_, _, hb2⟩ rfl (hub2 (.inr hu2))]
-  case forall_ hub _ _ _ _ _ _ hk _ _ ih =>
+  case forall_ hub _ _ _ _ _ _ _ htw hk _ _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨_, k2, h2⟩ hE hu2
+    obtain rfl := htw (.inl hu)
     subst hE
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))
     all_goals have hub2 := ‹u2 = true → _› hu2
     case forall_ =>
-      have hk2 := ‹ParamsOk _ _ _ _ _ _›
-      rw [paramsOk_inj hw hk hk2, ih (hub hu) _ _ _ _ ⟨_, _, ‹_›⟩ rfl hub2]
+      have hk2 := ‹ParamsOk S N Te _ _ _ _›
+      obtain rfl := ‹u2 = true ∨ _ → _› (.inl hu2)
+      rw [paramsOk_inj hw hr hk hk2, ih (hub hu) _ _ _ _ ⟨_, _, ‹_›⟩ rfl hub2]
     case forallUnused =>
       rw [paramsOk_inhab hk ‹∀ p ∈ _, Inhab _ _ (paramTy p)›,
         ih (hub hu) _ _ _ _ ⟨_, _, ‹_›⟩ rfl hub2]
@@ -331,7 +340,8 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) :
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))
     all_goals have hub2 := ‹u2 = true → _› hu2
     case forall_ =>
-      have hk2 := ‹ParamsOk S N Te _ _ _›
+      have hk2 := ‹ParamsOk S N Te _ _ _ _›
+      obtain rfl := ‹u2 = true ∨ _ → _› (.inl hu2)
       rw [paramsOk_inhab hk2 hps, ih (hub hu) _ _ _ _ ⟨_, _, ‹_›⟩ rfl hub2]
     case forallUnused => rw [ih (hub hu) _ _ _ _ ⟨_, _, ‹_›⟩ rfl hub2]
   all_goals intro hu Γ2 e2 e'' u2 ⟨_, k2, h2⟩ hE hu2

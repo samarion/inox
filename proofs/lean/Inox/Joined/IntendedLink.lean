@@ -4363,7 +4363,7 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                 | nil =>
                   intro _ _ hl
                   cases ws with
-                  | nil => exact Inox.Semantics.Oracle.TypingWF.params_up hTW hO rfl
+                  | nil => exact hTW.params_up hO rfl
                   | cons _ _ => cases hl
                 | cons pr prs ih =>
                   intro hws hprs hl

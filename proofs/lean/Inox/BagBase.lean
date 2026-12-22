@@ -418,7 +418,7 @@ theorem elemOf_inhab (hO : O.Sound) {oks : Id → Bool} {F : Id → List Ty → 
 open Inox.Local in
 /-- The hypotheses of `Base` on the elements of bags can be met, given those on the definitions of
 the programs. The elements `i` are of the kind `κ i`, without functions. -/
-theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : HasBags N P)
+theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P)
@@ -440,7 +440,8 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     {oks : Id → Bool} (hoS : PlainSorts Ps oks) (hoP : PlainSorts P oks)
     {F : Id → List Ty → Kind → Prop} (hF : SortsOf Ps P S N oks F T0 κ)
     (hq : ∀ i, S.quant i = true → ElemOf S N oks F T0 κ (T0 i) (κ i) ∧
-      (S.elemKind i = .elem i → inhKind (κ i) = true)) :
+      (S.elemKind i = .elem i → inhKind (κ i) = true))
+    (hr : ∀ Te k x p p', ¬ S.refine Te k x p p') :
     Base O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S inv bi eq b1 b2 := by
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo sS)
   have wP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo sP)
@@ -518,6 +519,7 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
   have fixed := fun {T k} h he hn n => elemOf_fixed core hSo hC hoS hoP hF n (T := T) (k := k) h he hn
   have alike := fun i hi n => elemOf_alike core hSo hC hoS hoP hF kind n (hq i hi).1 (erased i) (noBag i)
   exact { core with
+    refined := fun _ _ _ _ _ h => (hr _ _ _ _ _ h).elim
     typed := fun i hi =>
       let h := fixed (hq i hi).1 (erased i) (noBag i)
       ⟨Fixed.elemTy hO (fun n => (h n).1) (erased i),

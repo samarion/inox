@@ -260,7 +260,7 @@ theorem elem_fields (hO : O.Sound) {env : Env} {x y : Id} {T : Ty} {vs : List Va
     cases w <;> simp [prim_has_type] at h2 ⊢
 
 /-- A value of such a type is a value of `A`. -/
-theorem under_has_type (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') {tys : List TypeBinding}
+theorem under_has_type (hO : O.Sound) (hT : O.Answered) {tys : List TypeBinding}
     {A : Ty} {tys' : List TypeBinding} {B : Ty} (h : Under N tys A tys' B) :
     ∀ {v : Value}, O.has_type P (.Env tys' []) v B = true →
       O.has_type P (.Env tys []) v A = true := by
@@ -273,7 +273,7 @@ theorem under_has_type (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') {tys :
     exact ih hv
 
 /-- A value of a datatype is a constructor. -/
-theorem adt_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') {env : Env} {t : Value}
+theorem adt_of_typed (hO : O.Sound) (hT : O.Answered) {env : Env} {t : Value}
     {s : Id} {args : List Ty} (h : O.has_type P env t (.ADTType s args) = true) :
     ∃ c tps vs, t = .ADTV c tps vs := by
   rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type _ _ _ _) h)] at h
@@ -282,7 +282,7 @@ theorem adt_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') {env : E
 open Classical in
 /-- What a value of the encoder's datatype of trees is: a constructor of the encoder, whose
 subtrees are of the datatype, whose element is of `A` and whose multiplicity is zero or more. -/
-theorem typed_step (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
+theorem typed_step (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct)
     {inv bi : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P)
     {tys : List TypeBinding} {A : Ty} {t : Value} {tys' : List TypeBinding} {B : Ty}
     {bs : List Binding} (hu : Under N tys A tys' B)
@@ -376,7 +376,7 @@ theorem typed_step (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Di
 
 /-- A value of the encoder's datatype of trees, of the elements of the type `A`, is a tree of the
 values of `A`. -/
-theorem tree_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
+theorem tree_of_typed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct)
     {inv bi : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P)
     {tys : List TypeBinding} {A : Ty} (t : Value) {tys' : List TypeBinding} {B : Ty}
     {bs : List Binding} (hu : Under N tys A tys' B)
@@ -391,7 +391,7 @@ theorem tree_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N
 termination_by sizeOf t
 
 /-- The type arguments and the multiplicities of such a value are those of a tree of the type. -/
-theorem treeOf_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
+theorem treeOf_of_typed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct)
     {inv bi : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P)
     {tys : List TypeBinding} {A T0 : Ty} (hR : erase_all (O.resolve_all tys [A]) = [T0])
     (t : Value) {tys' : List TypeBinding} {B : Ty} {bs : List Binding} (hu : Under N tys A tys' B)
@@ -636,7 +636,7 @@ theorem wrap_wf (hO : O.Sound) (hN : N.Distinct) {inv bi eq : Id} (hP : HasBags 
 
 open Classical in
 /-- A value of the datatype of bags is the bag of a tree of the elements. -/
-theorem wrap_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hN : N.Distinct)
+theorem wrap_of_typed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct)
     {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) (hC : OnlyTrees N P)
     (hW : HasWrap N eq P) (hCw : OnlyWrap N P) {tys : List TypeBinding} {A : Ty} {v : Value}
     {bs : List Binding} (h : O.has_type P (.Env tys bs) v (.ADTType N.wbag [A]) = true) :
@@ -913,7 +913,7 @@ theorem mult_zero_of_contains (hO : O.Sound) (hE : KeyEq O P K E) {fuel : Int} {
       simp only [mult, hyx, Bool.false_eq_true, ↓reduceIte]
       exact mult_zero_of_contains hO hE hx (fun z m hz => hk z m (List.mem_cons_of_mem _ hz)) h
 
-theorem keys_of_bag_has_type (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') {env : Env}
+theorem keys_of_bag_has_type (hO : O.Sound) (hT : O.Answered) {env : Env}
     {T : Ty} (hK : ∀ v, O.has_type P env v T = true → K v) :
     ∀ {xs : List BagEntry}, O.bag_has_type P env xs T = true →
       ∀ y n, BagEntry.BagEntry y n ∈ xs → K y
@@ -927,7 +927,7 @@ theorem keys_of_bag_has_type (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') 
 
 /-- The entries of a bag of its type are canonical: of elements of `K`, distinct, and with
 positive multiplicities. -/
-theorem canon_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hE : KeyEq O P K E)
+theorem canon_of_typed (hO : O.Sound) (hT : O.Answered) (hE : KeyEq O P K E)
     {fuel : Int} {env : Env} {T : Ty} (hK : ∀ v, O.has_type P env v T = true → K v)
     (hnc : ∀ v, K v → has_closure v = false) :
     ∀ {xs : List BagEntry}, O.bag_has_type P env xs T = true →

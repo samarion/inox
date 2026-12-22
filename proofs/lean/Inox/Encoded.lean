@@ -1,12 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.InProgram
 import Inox.EncTypes
+import Inox.TypingClass
 import Inox.Typing
 import Inox.BagTyping
 import Inox.SetOps
 import Inox.SetTyping
 import Inox.FSound
 import Inox.FLocal
+import Inox.FEquivalent
 import Inox.CallPred
 import Inox.PrimOp
 
@@ -180,6 +182,14 @@ structure Sig where
   calls : Inox.CallPred.Calls := fun _ => none
   /-- The invariants of the sorts, which are functions of `calls`. -/
   invs : Id → Option Id := fun _ => none
+  /-- The predicates that refine the types of quantified parameters on values that hold bags, given the
+  types of the elements, the kind of the value and its variable: that of the input and what the encoder
+  makes of it. -/
+  refine : (Nat → Ty → Prop) → Kind → Id → Expr → Expr → Prop := fun _ _ _ _ _ => False
+  /-- The types of quantified parameters, given the types of the elements and the kind of the values,
+  with what the encoder makes of them, whose typing need not be determined in the input, such as those
+  of functions. The truth of a quantifier over them gives that of its encoding, but not the converse. -/
+  oneWay : (Nat → Ty → Prop) → Kind → Ty → Ty → Prop := fun _ _ _ _ => False
 
 mutual
 /-- Whether a kind has neither functions nor propositions in it, given the sorts `A` that have none
@@ -413,6 +423,9 @@ inductive ParamKind (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Ty
       (hk : ParamKind S N Te t t' k)
       (hr : ParamKind S N Te (.TupleType ts) (.TupleType ts') (.tuple ks)) :
       ParamKind S N Te (.TupleType (t :: ts)) (.TupleType (t' :: ts')) (.tuple (k :: ks))
+  | refine {t t' : Ty} {k : Kind} {x : Id} {p p' : Expr} (h : ParamKind S N Te t t' k)
+      (hp : S.refine Te k x p p') :
+      ParamKind S N Te (.RefinementType x t p) (.RefinementType x t' p') k
 
 mutual
 /-- The kinds whose types have values in any program: those without values of sorts, whose
@@ -502,13 +515,17 @@ inductive ElemTys (Te : Nat → Ty → Prop) : List Nat → List Ty → Prop whe
   | cons {i : Nat} {T : Ty} {is : List Nat} {Ts : List Ty} (h : Te i T) (hr : ElemTys Te is Ts) :
       ElemTys Te (i :: is) (T :: Ts)
 
-/-- The parameters of a quantifier, and what the encoder makes of them, under the same names. -/
-inductive ParamsOk (S : Sig) (N : Names) (Te : Nat → Ty → Prop) :
+/-- The parameters of a quantifier, and what the encoder makes of them, under the same names. They
+have types of `S.oneWay` only without `b`. -/
+inductive ParamsOk (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (b : Bool) :
     List Param → List Param → List Kind → Prop where
-  | nil : ParamsOk S N Te [] [] []
+  | nil : ParamsOk S N Te b [] [] []
   | cons {x : Id} {t t' : Ty} {ps ps' : List Param} {k : Kind} {ks : List Kind}
-      (hk : ParamKind S N Te t t' k) (hr : ParamsOk S N Te ps ps' ks) :
-      ParamsOk S N Te (.Param x t :: ps) (.Param x t' :: ps') (k :: ks)
+      (hk : ParamKind S N Te t t' k) (hr : ParamsOk S N Te b ps ps' ks) :
+      ParamsOk S N Te b (.Param x t :: ps) (.Param x t' :: ps') (k :: ks)
+  | oneWay {x : Id} {t t' : Ty} {ps ps' : List Param} {k : Kind} {ks : List Kind} (hb : b = false)
+      (hk : S.oneWay Te k t t') (hr : ParamsOk S N Te b ps ps' ks) :
+      ParamsOk S N Te b (.Param x t :: ps) (.Param x t' :: ps') (k :: ks)
 
 /-- The environments bind type parameters such that the types of elements `Te` are `T0` in the input,
 and what the encoder makes of these in the encoded program. -/
@@ -522,6 +539,106 @@ theorem TysAt.of {O : Oracle} (hO : O.Sound) {N : Names} {Te : Nat → Ty → Pr
     (hr : TysRel N tys tys') :
     TysAt O N Te T0 tys tys' :=
   ⟨h, fun i T hT => by rw [hr.1, resolve_enc hO, h i T hT], hr⟩
+
+section
+variable {O : Oracle}
+
+mutual
+theorem resolve_closed (hO : O.Sound) (tys : List TypeBinding) :
+    ∀ t : Ty, closedTy t = true → O.resolve tys t = t
+  | .TupleType ts, h => by rw [hO.resolve]; simp only [resolve_all_closed hO tys ts h]
+  | .ADTType _ ts, h => by rw [hO.resolve]; simp only [resolve_all_closed hO tys ts h]
+  | .SetType t, h => by rw [hO.resolve]; simp only [resolve_closed hO tys t h]
+  | .BagType t, h => by rw [hO.resolve]; simp only [resolve_closed hO tys t h]
+  | .RefinementType _ t _, h => by rw [hO.resolve]; simp only [resolve_closed hO tys t h]
+  | .MapType k v, h => by
+    simp only [closedTy, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp only [resolve_closed hO tys k h.1, resolve_closed hO tys v h.2]
+  | .SigmaType ps t, h => by
+    simp only [closedTy, Bool.and_eq_true] at h
+    rw [hO.resolve]; simp only [resolve_params_closed hO tys ps h.1, resolve_closed hO tys t h.2]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by rw [hO.resolve]
+  | .TypeParameter _, h | .FunctionType _ _, h | .PiType _ _, h | .PropType, h => by
+    simp [closedTy] at h
+theorem resolve_all_closed (hO : O.Sound) (tys : List TypeBinding) :
+    ∀ ts : List Ty, closedTys ts = true → O.resolve_all tys ts = ts
+  | [], _ => by rw [hO.resolve_all]
+  | t :: ts, h => by
+    simp only [closedTys, Bool.and_eq_true] at h
+    rw [hO.resolve_all]; simp only [resolve_closed hO tys t h.1, resolve_all_closed hO tys ts h.2]
+theorem resolve_params_closed (hO : O.Sound) (tys : List TypeBinding) :
+    ∀ ps : List Param, closedPs ps = true → O.resolve_params tys ps = ps
+  | [], _ => by rw [hO.resolve_params]
+  | .Param _ t :: ps, h => by
+    simp only [closedPs, Bool.and_eq_true] at h
+    rw [hO.resolve_params]
+    simp only [resolve_closed hO tys t h.1, resolve_params_closed hO tys ps h.2]
+end
+
+mutual
+theorem closedTy_erase : ∀ t : Ty, closedTy t = true → closedTy (erase t) = true
+  | .TupleType ts, h | .ADTType _ ts, h => by
+    simp only [erase, closedTy] at h ⊢; exact closedTys_erase ts h
+  | .SetType t, h | .BagType t, h | .RefinementType _ t _, h => by
+    simp only [erase, closedTy] at h ⊢; exact closedTy_erase t h
+  | .MapType k v, h => by
+    simp only [erase, closedTy, Bool.and_eq_true] at h ⊢
+    exact ⟨closedTy_erase k h.1, closedTy_erase v h.2⟩
+  | .SigmaType ps t, h => by
+    simp only [erase, closedTy, Bool.and_eq_true] at h ⊢
+    exact closedSigma_erase ps t h.1 h.2
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => rfl
+  | .TypeParameter _, h | .FunctionType _ _, h | .PiType _ _, h | .PropType, h => by
+    simp [closedTy] at h
+termination_by t => sizeOf t
+theorem closedTys_erase : ∀ ts : List Ty, closedTys ts = true → closedTys (erase_all ts) = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [erase_all, closedTys, Bool.and_eq_true] at h ⊢
+    exact ⟨closedTy_erase t h.1, closedTys_erase ts h.2⟩
+termination_by ts => sizeOf ts
+theorem closedSigma_erase : ∀ (ps : List Param) (t : Ty), closedPs ps = true → closedTy t = true →
+    closedTys (append_types (erase_params ps) [erase t]) = true
+  | [], t, _, ht => by
+    simp only [erase_params, append_types, closedTys, Bool.and_true]; exact closedTy_erase t ht
+  | .Param _ u :: ps, t, h, ht => by
+    simp only [erase_params, append_types, closedPs, closedTys, Bool.and_eq_true] at h ⊢
+    exact ⟨closedTy_erase u h.1, closedSigma_erase ps t h.2 ht⟩
+termination_by ps t => sizeOf ps + sizeOf t
+end
+
+/-- What an environment makes of a type of `ArgTy`, without its refinements, is of `ArgTy` in an
+environment without type bindings. -/
+theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {T0 : Nat → Ty}
+    (he : ∀ i, erase (T0 i) = T0 i) {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
+    {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
+    ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys t)) k := by
+  have nb : ∀ {t : Ty}, noBag N t = true → noBag N (erase (O.resolve tys t)) = true := fun h =>
+    noBag_erase N _ (noBag_resolve hO N tys _ hT.2.2.2 h)
+  induction h with
+  | elem h hq hk => exact .elem (by rw [hT.1 _ _ h, he]) hq hk
+  | refine _ ih => rw [hO.resolve]; simpa only [erase] using ih
+  | @pure t h hc hn =>
+    rw [resolve_closed hO _ _ hc]
+    have := ArgTy.pure (S := S) (N := N) (Te := fun i T => T = T0 i) (t := erase t)
+      (by rwa [erase_erase]) (closedTy_erase t hc) (by rw [← erase_enc, hn])
+    rwa [erase_erase] at this
+  | bag _ hk hi ih =>
+    rw [hO.resolve]; simp only [erase]
+    exact .bag ih hk (by rw [hT.1 _ _ hi, he])
+  | set _ hk hn ih => rw [hO.resolve]; simp only [erase]; exact .set ih hk (nb hn)
+  | map _ _ hk hn hm ih ih' =>
+    rw [hO.resolve]; simp only [erase]; exact .map ih ih' hk (nb hn) (nb hm)
+  | tupleNil => simp only [hO.resolve, hO.resolve_all, erase, erase_all]; exact .tupleNil
+  | tupleCons _ _ ih ihr =>
+    rw [hO.resolve] at ihr ⊢
+    simp only [erase] at ihr ⊢
+    rw [hO.resolve_all]
+    exact .tupleCons ih ihr
+
+end
 
 /-- `T0` is a type of the elements of bags: it has no refinements, and in the program `Q`, the typing
 of values at a type that the environment makes `T0` is determined, and is that at `T0`. -/
@@ -599,6 +716,21 @@ def setTree (N : Names) (A : Ty) (b x y : Id) : Expr :=
         .FunctionInvocation N.get [A] [.ADTSelector (.Variable b) N.tree, .Variable x]]],
     .IfExpr (.GreaterThan (.Variable y) (.IntegerLiteral 0)) (.ADT N.elem [A] [.Variable x, .Variable y])
       (.ADT N.leaf [A] [])]]
+/-- Whether the operand `a` of a proposition, of the kind `ka`, has a truth: it is a Boolean or a
+proposition. Such a proposition may be the value of another term, such as a call of a function whose body
+is a quantifier. Its truth then needs more fuel than the term (`u`), and may be missing in the input where
+the encoding has one (`cl`). -/
+def TruthKind (ka : Kind) (a : Expr) (u cl : Bool) : Prop :=
+  ka = .bool ∨ Inox.FMono.propForm a = true ∨ (ka = .prop ∧ u = false ∧ cl = false)
+
+/-- An operand that is a Boolean or a proposition by its form, where no more fuel is needed or the input has
+a truth where its encoding does. -/
+theorem TruthKind.strict {ka : Kind} {a : Expr} {u cl : Bool} (h : TruthKind ka a u cl)
+    (hu : u = true ∨ cl = true) : ka = .bool ∨ Inox.FMono.propForm a = true := by
+  rcases h with h | h | ⟨_, h1, h2⟩
+  · exact .inl h
+  · exact .inr h
+  · rcases hu with h | h <;> simp_all
 
 /-- `e'` is what the encoder makes of `e`, an expression of the kind `k`, with `Te` the types
 of the elements and `Γ` the kinds of the variables. A function keeps the kinds `Γ0` of the
@@ -833,49 +965,49 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       Encodes N S Te cl Γ (.Application f es) (.Application f' es') k u
   | forall_ {cl cb : Bool} {Γ : Id → Option Kind} {u ub : Bool} (hub : u = true → ub = true)
       {ps ps' : List Param} {body body' : Expr}
-      {ks : List Kind} {kb : Kind} (hk : ParamsOk S N Te ps ps' ks)
-      (hkb : kb = .bool ∨ Inox.FMono.propForm body = true)
+      {ks : List Kind} {kb : Kind} {b : Bool} (h2 : u = true ∨ cl = true → b = true)
+      (hk : ParamsOk S N Te b ps ps' ks) (hkb : TruthKind kb body ub cb)
       (hb : Encodes N S Te cb (fun x => (((param_ids ps).zip ks).lookup x).or (Γ x)) body body'
         kb ub) :
       Encodes N S Te cl Γ (.Forall ps body) (.Forall ps' body') .prop u
   | forallUnused {cl cb : Bool} {Γ : Id → Option Kind} {u ub : Bool} (hub : u = true → ub = true)
       {ps : List Param} {body body' : Expr}
       {kb : Kind} (hps : ∀ p ∈ ps, Inhab S Te (paramTy p))
-      (hkb : kb = .bool ∨ Inox.FMono.propForm body = true)
+      (hkb : TruthKind kb body ub cb)
       (hb : Encodes N S Te cb (fun x => if x ∈ param_ids ps then none else Γ x) body body'
         kb ub) :
       Encodes N S Te cl Γ (.Forall ps body) (.Forall ps body') .prop u
   | propNot {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {ka : Kind}
-      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te cl Γ a a' ka u) :
+      (hka : TruthKind ka a u cl) (ha : Encodes N S Te cl Γ a a' ka u) :
       Encodes N S Te cl Γ (.PropNot a) (.PropNot a') .prop u
   | propImplies {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {ka kb : Kind}
-      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te cl Γ a a' ka u)
-      (hkb : kb = .bool ∨ Inox.FMono.propForm b = true) (hb : Encodes N S Te cl Γ b b' kb u) :
+      (hka : TruthKind ka a u cl) (ha : Encodes N S Te cl Γ a a' ka u)
+      (hkb : TruthKind kb b u cl) (hb : Encodes N S Te cl Γ b b' kb u) :
       Encodes N S Te cl Γ (.PropImplies a b) (.PropImplies a' b') .prop u
   | propEquals {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {ka kb : Kind}
-      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te cl Γ a a' ka u)
-      (hkb : kb = .bool ∨ Inox.FMono.propForm b = true) (hb : Encodes N S Te cl Γ b b' kb u) :
+      (hka : TruthKind ka a u cl) (ha : Encodes N S Te cl Γ a a' ka u)
+      (hkb : TruthKind kb b u cl) (hb : Encodes N S Te cl Γ b b' kb u) :
       Encodes N S Te cl Γ (.PropEquals a b) (.PropEquals a' b') .prop u
   | propIf {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {c c' a a' b b' : Expr} {kc ka kb : Kind}
-      (hkc : kc = .bool ∨ Inox.FMono.propForm c = true) (hc : Encodes N S Te cl Γ c c' kc u)
-      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te cl Γ a a' ka u)
-      (hkb : kb = .bool ∨ Inox.FMono.propForm b = true) (hb : Encodes N S Te cl Γ b b' kb u) :
+      (hkc : TruthKind kc c u cl) (hc : Encodes N S Te cl Γ c c' kc u)
+      (hka : TruthKind ka a u cl) (ha : Encodes N S Te cl Γ a a' ka u)
+      (hkb : TruthKind kb b u cl) (hb : Encodes N S Te cl Γ b b' kb u) :
       Encodes N S Te cl Γ (.PropIf c a b) (.PropIf c' a' b') .prop u
   | propAndNil {cl : Bool} {Γ : Id → Option Kind} {u : Bool} :
       Encodes N S Te cl Γ (.PropAnd []) (.PropAnd []) .prop u
   | propAndCons {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {es es' : List Expr} {ka : Kind}
-      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te cl Γ a a' ka u)
+      (hka : TruthKind ka a u cl) (ha : Encodes N S Te cl Γ a a' ka u)
       (hr : Encodes N S Te cl Γ (.PropAnd es) (.PropAnd es') .prop u) :
       Encodes N S Te cl Γ (.PropAnd (a :: es)) (.PropAnd (a' :: es')) .prop u
   | propOrNil {cl : Bool} {Γ : Id → Option Kind} {u : Bool} :
       Encodes N S Te cl Γ (.PropOr []) (.PropOr []) .prop u
   | propOrCons {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {es es' : List Expr} {ka : Kind}
-      (hka : ka = .bool ∨ Inox.FMono.propForm a = true) (ha : Encodes N S Te cl Γ a a' ka u)
+      (hka : TruthKind ka a u cl) (ha : Encodes N S Te cl Γ a a' ka u)
       (hr : Encodes N S Te cl Γ (.PropOr es) (.PropOr es') .prop u) :
       Encodes N S Te cl Γ (.PropOr (a :: es)) (.PropOr (a' :: es')) .prop u
   | propAssume {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {p p' b b' : Expr} {kp k : Kind}
       (hcl : cl = true → S.asms = true)
-      (hkp : kp = .bool ∨ Inox.FMono.propForm p = true) (hp : Encodes N S Te false Γ p p' kp u)
+      (hkp : TruthKind kp p u false) (hp : Encodes N S Te false Γ p p' kp u)
       (hb : Encodes N S Te cl Γ b b' k u) :
       Encodes N S Te cl Γ (.PropAssume p b) (.PropAssume p' b') k u
   | uninterp {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {is : List Nat} {f : Id} {tps : List Ty}
@@ -1028,6 +1160,14 @@ def TyEnc (N : Names) (t t' : Ty) : Prop :=
   erase t' = encTy N (erase t) ∧ (t' = t ∨ noBag N (erase t) = true) ∧
     (encTy N (erase t) = erase t → t' = t)
 
+/-- The value of a literal that functions may have as their body without being admitted
+(`inert_expr`), and its kind. -/
+def constVal : Expr → Option (Value × Kind)
+  | .IntegerLiteral n => some (.IntV n, .int)
+  | .BooleanLiteral b => some (.BoolV b, .bool)
+  | .UnitLiteral => some (.UnitV, .prim .unit)
+  | _ => none
+
 /-- The value `v` of the input and the value `v'` of the encoded program are of the kind `k`
 and the same, up to the bags in them, which `v'` has the encodings of. The elements `i` of bags relate
 by `R i`, and `E i` is their equality. Functions are the same
@@ -1068,9 +1208,21 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
       (hv : (Γ0.map Prod.fst).map (lookup_var vars) = vs.map Result.Ok)
       (hv' : (Γ0.map Prod.fst).map (lookup_var vars') = vs'.map Result.Ok)
       (hps : ps' = encParams N ps) (hnb : noBagPs N ps = true)
-      (hty : S.cmpArgs ks = true → ArgTy S N Te (.TupleType (param_types ps)) (.tuple ks)) :
+      (hty : S.cmpArgs ks = true → ArgTy S N (fun i T => T = T0 i)
+        (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks)) :
       Rel O P N R E T0 Ko S (.fn ks k) (.ClosureV ps body (.Env tys vars))
         (.ClosureV ps' body' (.Env tys' vars'))
+  /-- Functions of the same constant relate where their parameters are of types that relate: the
+  encoded program has those that no function of the input encodes to. -/
+  | const {b : Expr} {w : Value} {k : Kind} (hb : constVal b = some (w, k)) {ks : List Kind}
+      {ps ps' : List Param} {tys tys' : List TypeBinding} {vars vars' : List Binding}
+      (hp : param_ids ps = param_ids ps')
+      (ht : erase_all (O.resolve_all tys' (param_types ps')) =
+        encTys N (erase_all (O.resolve_all tys (param_types ps))))
+      (hty : S.cmpArgs ks = true → ArgTy S N (fun i T => T = T0 i)
+        (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks)) :
+      Rel O P N R E T0 Ko S (.fn ks k) (.ClosureV ps b (.Env tys vars))
+        (.ClosureV ps' b (.Env tys' vars'))
   | prim (c : Inox.Prim.PrimC) (v : Value) (h : c.has v = true) :
       Rel O P N R E T0 Ko S (.prim c) v v
   | other (a : Id) (v : Value) (h : Ko v) : Rel O P N R E T0 Ko S (.other a) v v
@@ -1090,15 +1242,15 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
   | set {k : Kind} (t t' : Ty) (xs xs' : List Value) (hl : xs.length = xs'.length)
       (h : ∀ x x', (x, x') ∈ xs.zip xs' → Rel O P N R E T0 Ko S k x x') (ht : TyEnc N t t') :
       Rel O P N R E T0 Ko S (.set k) (.SetV t xs) (.SetV t' xs')
-  /-- A proposition relates to what the encoder makes of it, in environments whose type bindings
-  relate and whose values of the variables of both relate. -/
-  | prop {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (p p' : Expr) {tys tys' : List TypeBinding}
-      {vars vars' : List Binding} (he : Encodes N S Te cl Γ p p' .prop u) (hT : TysRel N tys tys')
-      (hd : ∀ x k, Γ x = some k → occurs_free x p = true → ∃ v, lookup_var vars x = .Ok v)
-      (hd' : ∀ x k, Γ x = some k → occurs_free x p' = true → ∃ v', lookup_var vars' x = .Ok v')
-      (hr : ∀ x k v v', Γ x = some k → occurs_free x p = true → occurs_free x p' = true →
-        lookup_var vars x = .Ok v → lookup_var vars' x = .Ok v' → Rel O P N R E T0 Ko S k v v') :
-      Rel O P N R E T0 Ko S .prop (.PropV p (.Env tys vars)) (.PropV p' (.Env tys' vars'))
+  /-- A proposition relates to what the encoder makes of it, captured in environments whose type
+  bindings relate and whose values of the variables relate. -/
+  | prop {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (p p' : Expr) {env env' : Env}
+      (he : Encodes N S Te cl Γ p p' .prop u) (hT : TysAt O N Te T0 (env_types env) (env_types env'))
+      (hd : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+        lookup_var (env_vars env') x = .Ok v')
+      (hr : ∀ x k v v', Γ x = some k → lookup_var (env_vars env) x = .Ok v →
+        lookup_var (env_vars env') x = .Ok v' → Rel O P N R E T0 Ko S k v v') :
+      Rel O P N R E T0 Ko S .prop (.PropV p (capture env p)) (.PropV p' (capture env' p'))
 
 /-- The names of parameters. -/
 def paramNames : List Param → List Id
@@ -1150,7 +1302,7 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (inv bi eq b1 b2 : Id) :
     Prop where
   sound : O.Sound
-  typing : O.TypingWF P
+  typing : O.Answered
   names : N.Distinct
   bags : HasBags N P
   sort : HasSort N inv bi P
@@ -1203,6 +1355,14 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
   /-- These types have values, unless their kind says that they may have none. -/
   inhab : ∀ i, S.quant i = true → inhKind (S.elemKind i) = true →
     ∃ v, O.has_type Ps (.Env [] []) v (T0 i) = true
+  /-- A predicate that refines a type and what the encoder makes of it have the same truth, which is
+  well-founded, on values that relate. -/
+  refined : ∀ Te k x p p', S.refine Te k x p p' → ∀ tys tys', TysAt O N Te T0 tys tys' →
+    ∀ vars vars' v v', Rel O P N R E T0 Ko S k v v' →
+      O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
+      O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
+      O.holds Ps (.Env tys (.Binding x v :: vars)) p =
+        O.holds P (.Env tys' (.Binding x v' :: vars')) p'
 
 /-- What the theorems assume in `Base` for the equality of values that relate. -/
 structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -1359,30 +1519,18 @@ theorem rel_closure (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (k : Ki
 
 /-- A proposition and what the encoder makes of it, captured in related environments, relate. -/
 theorem rel_prop {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {p p' : Expr} {env env' : Env}
-    (he : Encodes N S Te cl Γ p p' .prop u) (hT : TysRel N (env_types env) (env_types env'))
+    (he : Encodes N S Te cl Γ p p' .prop u) (hT : TysAt O N Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') :
-    Rel O P N R E T0 Ko S .prop (.PropV p (capture env p)) (.PropV p' (capture env' p')) := by
-  cases env with
-  | Env tys vars =>
-  cases env' with
-  | Env tys' vars' =>
-  simp only [capture]
-  refine .prop p p' he hT (fun x k hx hf => ?_) (fun x k hx hf => ?_)
-    (fun x k v v' hx hf hf' e1 e2 => ?_)
-  · obtain ⟨v, _, e1, _, _⟩ := hΓ x k hx
-    exact ⟨v, by rw [Inox.Canon.lookup_sort_trim hf]; exact e1⟩
-  · obtain ⟨_, v', _, e2, _⟩ := hΓ x k hx
-    exact ⟨v', by rw [Inox.Canon.lookup_sort_trim hf]; exact e2⟩
-  · obtain ⟨w, w', g1, g2, hR⟩ := hΓ x k hx
-    rw [Inox.Canon.lookup_sort_trim hf] at e1
-    rw [Inox.Canon.lookup_sort_trim hf'] at e2
-    simp only [env_vars] at g1 g2
-    rw [g1] at e1
-    rw [g2] at e2
-    cases e1
-    cases e2
-    exact hR
+    Rel O P N R E T0 Ko S .prop (.PropV p (capture env p)) (.PropV p' (capture env' p')) :=
+  .prop p p' he hT (fun x k hx => let ⟨v, v', h1, h2, _⟩ := hΓ x k hx; ⟨v, v', h1, h2⟩)
+    fun x k v v' hx e1 e2 => by
+      obtain ⟨w, w', g1, g2, hR⟩ := hΓ x k hx
+      rw [g1] at e1
+      rw [g2] at e2
+      cases e1
+      cases e2
+      exact hR
 
 theorem size_pos (ts : List Ty) : 0 < sizeOf ts := by
   cases ts <;> simp only [List.nil.sizeOf_spec, List.cons.sizeOf_spec] <;> omega
@@ -1404,7 +1552,7 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E Ko S eq b1 b2) {B : Id → B
   | succ n ih =>
   intro k a a' b b' r ⟨h, ha⟩ ⟨hb, hbn⟩ he
   cases h with
-  | closure _ _ _ _ _ _ _ =>
+  | closure | const =>
     rw [hB.sound.value_eq] at he
     cases he
   | prop =>
@@ -1831,6 +1979,50 @@ section Evaluation
 variable {A A' : Asm} {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool}
   {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {inv bi eq b1 b2 : Id}
+
+/-- A constant relates to itself. -/
+theorem const_rel {b : Expr} {w : Value} {k : Kind} (h : constVal b = some (w, k)) :
+    Rel O P N R E T0 Ko S k w w := by
+  cases b <;> simp only [constVal, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+  all_goals obtain ⟨rfl, rfl⟩ := h
+  · exact .int _
+  · exact .bool _
+  · exact .prim .unit _ rfl
+
+/-- The function of a constant gives it, where it takes the arguments. -/
+theorem const_apply {G : Graph} {Q : Program} {b : Expr} {w : Value} {k : Kind}
+    (h : constVal b = some (w, k)) {ps : List Param} {e : Env} {vs : List Value} {fuel : Int} {v : Value}
+    (hv : fapplyA A G O Q fuel (.ClosureV ps b e) vs = .Ok v) :
+    ¬ fuel ≤ 0 ∧ ∃ bs, bind_all (param_ids ps) vs = .Ok bs ∧ w = v := by
+  obtain ⟨tys, vars⟩ := e
+  rw [fapplyA] at hv
+  by_cases hf0 : fuel ≤ 0
+  · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv
+    cases hv
+  · rw [dite_eq_right_of_eq_false (eq_false hf0)] at hv
+    split at hv
+    · next bs hbs =>
+      refine ⟨hf0, bs, hbs, ?_⟩
+      cases b <;> simp only [constVal, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+      all_goals
+        obtain ⟨rfl, rfl⟩ := h
+        simp only [fevalA] at hv
+        cases hv
+        rfl
+    · cases hv
+    · cases hv
+
+theorem const_eval {G : Graph} {Q : Program} {b : Expr} {w : Value} {k : Kind}
+    (h : constVal b = some (w, k)) {ps : List Param} {e : Env} {vs : List Value} {fuel : Int}
+    (hf : ¬ fuel ≤ 0) {bs : List Binding} (hbs : bind_all (param_ids ps) vs = .Ok bs) :
+    fapplyA A G O Q fuel (.ClosureV ps b e) vs = .Ok w := by
+  obtain ⟨tys, vars⟩ := e
+  rw [fapplyA, dite_eq_right_of_eq_false (eq_false hf)]
+  simp only [hbs]
+  cases b <;> simp only [constVal, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+  all_goals
+    obtain ⟨rfl, rfl⟩ := h
+    simp only [fevalA]
 
 mutual
 /-- A type that resolves to one without the datatype of the encoder doesn't use it. -/
@@ -2946,6 +3138,56 @@ theorem cons_alike (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts 
       (.TupleType (t' :: ts')) (.tuple (k :: ks)) :=
   .of_below hO fun n => (cons_below hO (hA.below hO n) (hr.below hO n)).mono (Nat.le_succ n)
 
+/-- The values of a type refined by a predicate, and those of its encoding, where those of the type
+relate and the predicate has the same truth on values that relate. -/
+theorem refine_alike (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {k : Kind} {x : Id}
+    {p p' : Expr} (h : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k)
+    (hp : ∀ vars vars' v v', Rel O P N R E T0 Ko S k v v' →
+      O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
+      O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
+      O.holds Ps (.Env tys (.Binding x v :: vars)) p =
+        O.holds P (.Env tys' (.Binding x v' :: vars')) p') :
+    TypedAlike O Ps P N R E T0 Ko S tys tys' (.RefinementType x t p) (.RefinementType x t' p') k := by
+  -- the question asks for the truth of the predicate only on values of the type
+  have wf : ∀ (Q : Program) (tenv : List TypeBinding) (vars : List Binding) (v : Value) (t : Ty)
+      (p : Expr), O.WF (.has_type Q (.Env tenv vars) v t) →
+      (O.has_type Q (.Env tenv vars) v t = true → O.WF (.holds Q (.Env tenv (.Binding x v :: vars)) p)) →
+      O.WF (.has_type Q (.Env tenv vars) v (.RefinementType x t p)) := fun Q tenv vars v t p h1 h2 =>
+    ⟨_, Oracle.Det.step (β := O.has_type Q (.Env tenv vars) v t &&
+        O.holds Q (.Env tenv (.Binding x v :: vars)) p) fun qa hqa => by
+      have e := hqa _ _ (hO.det_answer h1)
+      cases hb : O.has_type Q (.Env tenv vars) v t with
+      | false =>
+        have e : qa (.has_type Q (.Env tenv vars) v t) = false := e.trans hb
+        cases v <;> simp only [Oracle.rhsWith, e, Bool.false_and]
+      | true =>
+        have e : qa (.has_type Q (.Env tenv vars) v t) = true := e.trans hb
+        have e2 := hqa _ _ (hO.det_answer (h2 hb))
+        simp only [Oracle.answer] at e2
+        cases v <;> simp only [Oracle.rhsWith, env_bind, e, e2]⟩
+  have iff : ∀ (Q : Program) (tenv : List TypeBinding) (vars : List Binding) (v : Value) (t : Ty)
+      (p : Expr), O.WF (.has_type Q (.Env tenv vars) v (.RefinementType x t p)) →
+      (O.has_type Q (.Env tenv vars) v (.RefinementType x t p) = true ↔
+        O.has_type Q (.Env tenv vars) v t = true ∧
+          O.holds Q (.Env tenv (.Binding x v :: vars)) p = true) := fun Q tenv vars v t p hw => by
+    rw [hO.has_type _ _ _ _ hw]
+    cases v <;> simp only [env_bind, Bool.and_eq_true]
+  have wS : ∀ vars v, O.WF (.has_type Ps (.Env tys vars) v (.RefinementType x t p)) := fun vars v =>
+    wf _ _ _ _ _ _ (h.wfS vars v) fun hv =>
+      let ⟨v', _, hr⟩ := h.fwd vars vars v hv
+      (hp vars vars v v' hr).1
+  have wP : ∀ vars v, O.WF (.has_type P (.Env tys' vars) v (.RefinementType x t' p')) := fun vars v =>
+    wf _ _ _ _ _ _ (h.wfP vars v) fun hv =>
+      let ⟨v', _, hr⟩ := h.back vars vars v hv
+      (hp vars vars v' v hr).2.1
+  refine ⟨wS, wP, fun vars vars' v hv => ?_, fun vars vars' v' hv => ?_⟩
+  · obtain ⟨h1, h2⟩ := (iff _ _ _ _ _ _ (wS vars v)).1 hv
+    obtain ⟨v', h3, hr⟩ := h.fwd vars vars' v h1
+    exact ⟨v', (iff _ _ _ _ _ _ (wP vars' v')).2 ⟨h3, (hp vars vars' v v' hr).2.2 ▸ h2⟩, hr⟩
+  · obtain ⟨h1, h2⟩ := (iff _ _ _ _ _ _ (wP vars' v')).1 hv
+    obtain ⟨v, h3, hr⟩ := h.back vars vars' v' h1
+    exact ⟨v, (iff _ _ _ _ _ _ (wS vars v)).2 ⟨h3, (hp vars vars' v v' hr).2.2 ▸ h2⟩, hr⟩
+
 /-- The values of a type of elements that quantifiers range over are typed alike. -/
 theorem elem_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {tys tys' : List TypeBinding}
     {i : Nat} {A A' : Ty} {k : Kind} (hq : S.quant i = true) (hk : BagKind S i k)
@@ -3006,74 +3248,167 @@ theorem param_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
       (refines_enc hB.sound hT.2.2 hV hV' hm)
   | tupleNil => exact nil_alike hB.sound
   | tupleCons _ _ iht ihr => exact cons_alike hB.sound iht ihr
+  | refine _ hp ih => exact refine_alike hB.sound ih (hB.refined _ _ _ _ _ hp _ _ hT)
 
-/-- The parameters of a quantifier and those of its encoding: their typing is well-founded, and the
-values of the ones relate to values of the others. -/
-structure ParamsAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+/-- The value `v` relates to one that is equivalent to `v'`, up to the names of the variables of
+closures, which the proofs of the encoded program don't tell from `v'` (`FRespects`). -/
+def RelUp (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (k : Kind)
+    (v v' : Value) : Prop :=
+  ∃ w', Rel O P N R E T0 Ko S k v w' ∧ equiv_value w' v' = true ∧
+    (w' = v' ∨ Inox.FEquivalent.FRespects noGraph O P)
+
+/-- The values of a type of the input and of its encoding, where the typing of the encoded program is
+determined: the values of the ones relate to values of the others. The typing of the input need not
+be determined, as that of functions isn't where the bodies of closures have no values. -/
+structure TypedFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+    (tys tys' : List TypeBinding) (t t' : Ty) (k : Kind) : Prop where
+  wfP : ∀ vars v, O.WFC (.has_type P (.Env tys' vars) v t')
+  fwd : ∀ vars vars' v, O.has_type Ps (.Env tys vars) v t = true →
+    ∃ v', O.has_type P (.Env tys' vars') v' t' = true ∧ Rel O P N R E T0 Ko S k v v'
+  back : ∀ vars vars' v', O.has_type P (.Env tys' vars') v' t' = true →
+    ∃ v, O.has_type Ps (.Env tys vars) v t = true ∧ RelUp O P N R E T0 Ko S k v v'
+
+theorem TypedAlike.fwds {tys tys' : List TypeBinding} {t t' : Ty} {k : Kind}
+    (h : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k) (hT : O.Answered) :
+    TypedFwd O Ps P N R E T0 Ko S tys tys' t t' k :=
+  ⟨fun vars v => hT.wfc (h.wfP vars v), h.fwd, fun vars vars' v' hv =>
+    let ⟨v, h1, h2⟩ := h.back vars vars' v' hv
+    ⟨v, h1, v', h2, Inox.Equivalent.eqv_refl _, .inl rfl⟩⟩
+
+/-- What the theorems assume of the types of `S.oneWay`: their values relate to those of what the
+encoder makes of them. -/
+def OneWay (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) : Prop :=
+  ∀ Te k t t', S.oneWay Te k t t' → ∀ tys tys', TysAt O N Te T0 tys tys' →
+    TypedFwd O Ps P N R E T0 Ko S tys tys' t t' k
+
+/-- The parameters of a quantifier and those of its encoding: the typing of the latter is determined,
+and the values of the ones relate to values of the others. -/
+structure ParamsFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
     (tys tys' : List TypeBinding) (ps ps' : List Param) (ks : List Kind) : Prop where
-  wfS : ∀ vars vs, O.WF (.params_have_types Ps (.Env tys vars) vs ps)
-  wfP : ∀ vars vs, O.WF (.params_have_types P (.Env tys' vars) vs ps')
+  wfP : ∀ vars vs, O.WFC (.params_have_types P (.Env tys' vars) vs ps')
   fwd : ∀ vars vars' vs, O.params_have_types Ps (.Env tys vars) vs ps = true →
     ∃ vs', O.params_have_types P (.Env tys' vars') vs' ps' = true ∧
       Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')
   back : ∀ vars vars' vs', O.params_have_types P (.Env tys' vars') vs' ps' = true →
-    ∃ vs, O.params_have_types Ps (.Env tys vars) vs ps = true ∧
-      Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')
+    ∃ vs ws', O.params_have_types Ps (.Env tys vars) vs ps = true ∧
+      Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV ws') ∧ equiv_values ws' vs' = true ∧
+      (ws' = vs' ∨ Inox.FEquivalent.FRespects noGraph O P)
   ids : param_ids ps' = param_ids ps
+
+/-- The parameters of a quantifier have the values that the types of each have. -/
+theorem params_parts (hO : O.Sound) (hT : O.Answered) (Q : Program) (env : Env) (x : Id) (t : Ty)
+    (ps : List Param) (vs : List Value) :
+    O.params_have_types Q env vs (.Param x t :: ps) = true ↔ ∃ u us, vs = u :: us ∧
+      O.has_type Q env u t = true ∧ O.params_have_types Q (env_bind env x u) us ps = true := by
+  constructor
+  · intro h
+    rw [(hT.sound hO.toSoundRest).params_have_types _ _ _ _
+      (hT.wf (q := .params_have_types ..) h)] at h
+    cases vs with
+    | nil => cases h
+    | cons u us =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨u, us, rfl, h⟩
+  · rintro ⟨u, us, rfl, h1, h2⟩
+    exact hT.params_cons_up hO h1 h2
 
 /-- The values of the parameters of a quantifier relate to those of the parameters of its
 encoding. -/
-theorem params_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
-    (hT : TysAt O N Te T0 tys tys') {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te ps ps' ks) :
-    ParamsAlike O Ps P N R E T0 Ko S tys tys' ps ps' ks := by
+theorem params_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) (hW : OneWay O Ps P N R E T0 Ko S)
+    {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
+    {b : Bool} {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te b ps ps' ks) :
+    ParamsFwd O Ps P N R E T0 Ko S tys tys' ps ps' ks := by
   have hO := hB.sound
-  -- the values of parameters
-  have parts : ∀ (Q : Program) (env : Env) (x : Id) (t : Ty) (ps : List Param),
-      (∀ vs, O.WF (.params_have_types Q env vs (.Param x t :: ps))) →
-      ∀ vs, O.params_have_types Q env vs (.Param x t :: ps) = true ↔ ∃ u us, vs = u :: us ∧
-        O.has_type Q env u t = true ∧ O.params_have_types Q (env_bind env x u) us ps = true := by
-    intro Q env x t ps hw vs
-    rw [hO.params_have_types _ _ _ _ (hw vs)]
-    cases vs with
-    | nil => simp
-    | cons u us =>
-      simp only [Bool.and_eq_true, List.cons.injEq]
-      exact ⟨fun h => ⟨u, us, ⟨rfl, rfl⟩, h⟩, fun ⟨_, _, ⟨h1, h2⟩, h⟩ => by subst h1 h2; exact h⟩
-  induction h with
-  | nil =>
-    have w : ∀ (Q : Program) env vs, O.WF (.params_have_types Q env vs []) := fun _ _ vs => by
-      cases vs <;> wf_leaf
-    have e : ∀ (Q : Program) env vs, O.params_have_types Q env vs [] = true ↔ vs = [] := by
-      intro Q env vs
-      rw [hO.params_have_types _ _ _ _ (w Q env vs)]
-      cases vs <;> simp
-    refine ⟨fun _ _ => w _ _ _, fun _ _ => w _ _ _, fun _ _ v hv => ?_, fun _ _ v hv => ?_, rfl⟩ <;>
-      · obtain rfl := (e _ _ _).1 hv
-        exact ⟨[], (e _ _ _).2 rfl, .tupleNil⟩
-  | @cons x t t' ps ps' k ks hk _ ih =>
-    have h1 := param_alike hB hSo hC hT hk
-    have wS : ∀ vars vs, O.WF (.params_have_types Ps (.Env tys vars) vs (.Param x t :: ps)) :=
-      fun vars vs => by
-        cases vs with
-        | nil => wf_leaf
-        | cons v rest => exact Oracle.WF.params_cons (h1.wfS vars v) (ih.wfS _ rest)
-    have wP : ∀ vars vs, O.WF (.params_have_types P (.Env tys' vars) vs (.Param x t' :: ps')) :=
-      fun vars vs => by
-        cases vs with
-        | nil => wf_leaf
-        | cons v rest => exact Oracle.WF.params_cons (h1.wfP vars v) (ih.wfP _ rest)
-    refine ⟨wS, wP, fun vars vars' vs hv => ?_, fun vars vars' vs hv => ?_,
+  have hTP := hB.typing
+  have cons : ∀ {x : Id} {t t' : Ty} {ps ps' : List Param} {k : Kind} {ks : List Kind},
+      TypedFwd O Ps P N R E T0 Ko S tys tys' t t' k →
+      ParamsFwd O Ps P N R E T0 Ko S tys tys' ps ps' ks →
+      ParamsFwd O Ps P N R E T0 Ko S tys tys' (.Param x t :: ps) (.Param x t' :: ps') (k :: ks) := by
+    intro x t t' ps ps' k ks h1 ih
+    refine ⟨fun vars vs => ?_, fun vars vars' vs hv => ?_, fun vars vars' vs hv => ?_,
       by simp [param_ids, ih.ids]⟩
-    · obtain ⟨u, us, rfl, g1, g2⟩ := (parts _ _ _ _ _ (wS vars) vs).1 hv
+    · cases vs with
+      | nil => wfc_leaf
+      | cons v rest => exact hTP.wfc_params_cons (h1.wfP vars v) (ih.wfP _ rest)
+    · obtain ⟨u, us, rfl, g1, g2⟩ := (params_parts hO hTP _ _ _ _ _ vs).1 hv
       obtain ⟨u', g1', r1⟩ := h1.fwd vars vars' u g1
       obtain ⟨us', g2', r2⟩ := ih.fwd _ (.Binding x u' :: vars') us g2
-      exact ⟨u' :: us', (parts _ _ _ _ _ (wP vars') _).2 ⟨_, _, rfl, g1', g2'⟩, .tupleCons r1 r2⟩
-    · obtain ⟨u, us, rfl, g1, g2⟩ := (parts _ _ _ _ _ (wP vars') vs).1 hv
-      obtain ⟨u', g1', r1⟩ := h1.back vars vars' u g1
-      obtain ⟨us', g2', r2⟩ := ih.back (.Binding x u' :: vars) _ us g2
-      exact ⟨u' :: us', (parts _ _ _ _ _ (wS vars) _).2 ⟨_, _, rfl, g1', g2'⟩, .tupleCons r1 r2⟩
+      exact ⟨u' :: us', (params_parts hO hTP _ _ _ _ _ _).2 ⟨_, _, rfl, g1', g2'⟩, .tupleCons r1 r2⟩
+    · obtain ⟨u, us, rfl, g1, g2⟩ := (params_parts hO hTP _ _ _ _ _ vs).1 hv
+      obtain ⟨u', g1', w, r1, e1, h1⟩ := h1.back vars vars' u g1
+      obtain ⟨us', ws, g2', r2, e2, h2⟩ := ih.back (.Binding x u' :: vars) _ us g2
+      refine ⟨u' :: us', w :: ws, (params_parts hO hTP _ _ _ _ _ _).2 ⟨_, _, rfl, g1', g2'⟩,
+        .tupleCons r1 r2, by simp [e1, e2], ?_⟩
+      rcases h1 with rfl | h1
+      · exact h2.imp_left fun h => by rw [h]
+      · exact .inr h1
+  induction h with
+  | nil =>
+    have e : ∀ (Q : Program) env vs, O.params_have_types Q env vs [] = true ↔ vs = [] := by
+      intro Q env vs
+      have w : O.WF (.params_have_types Q env vs []) := by cases vs <;> wf_leaf
+      rw [hO.params_have_types _ _ _ _ w]
+      cases vs <;> simp
+    refine ⟨fun _ vs => by cases vs <;> wfc_leaf, fun _ _ v hv => ?_, fun _ _ v hv => ?_, rfl⟩
+    · obtain rfl := (e _ _ _).1 hv
+      exact ⟨[], (e _ _ _).2 rfl, .tupleNil⟩
+    · obtain rfl := (e _ _ _).1 hv
+      exact ⟨[], [], (e _ _ _).2 rfl, .tupleNil, by simp, .inl rfl⟩
+  | cons hk _ ih => exact cons ((param_alike hB hSo hC hT hk).fwds hTP) ih
+  | oneWay _ hk _ ih => exact cons (hW _ _ _ _ hk _ _ hT) ih
+
+/-- The typing of the parameters of a quantifier that aren't of `S.oneWay` is determined in the input
+too. -/
+theorem params_wfS (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
+    (hT : TysAt O N Te T0 tys tys') {b : Bool} (hb : b = true) {ps ps' : List Param}
+    {ks : List Kind} (h : ParamsOk S N Te b ps ps' ks) :
+    ∀ vars vs, O.WFC (.params_have_types Ps (.Env tys vars) vs ps) := by
+  induction h with
+  | nil => exact fun _ vs => by cases vs <;> wfc_leaf
+  | cons hk _ ih =>
+    intro vars vs
+    cases vs with
+    | nil => wfc_leaf
+    | cons v rest =>
+      exact hB.typing.wfc_params_cons (hB.typing.wfc ((param_alike hB hSo hC hT hk).wfS vars v))
+        (ih _ rest)
+  | oneWay hb' => simp [hb'] at hb
+
+/-- The values of the parameters of the encoding relate to those of the parameters of a quantifier none
+of which is of `S.oneWay`. -/
+theorem params_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
+    (hT : TysAt O N Te T0 tys tys') {b : Bool} (hb : b = true) {ps ps' : List Param}
+    {ks : List Kind} (h : ParamsOk S N Te b ps ps' ks) :
+    ∀ vars vars' vs', O.params_have_types P (.Env tys' vars') vs' ps' = true →
+      ∃ vs, O.params_have_types Ps (.Env tys vars) vs ps = true ∧
+        Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') := by
+  have hO := hB.sound
+  have hTP := hB.typing
+  induction h with
+  | nil =>
+    intro vars vars' vs' hv
+    cases vs' with
+    | nil =>
+      have w : O.WF (.params_have_types Ps (.Env tys vars) [] []) := by wf_leaf
+      exact ⟨[], by rw [hO.params_have_types _ _ _ _ w], .tupleNil⟩
+    | cons v vs =>
+      have w : O.WF (.params_have_types P (.Env tys' vars') (v :: vs) []) := by wf_leaf
+      rw [hO.params_have_types _ _ _ _ w] at hv
+      cases hv
+  | @cons x _ _ _ _ _ _ hk _ ih =>
+    intro vars vars' vs' hv
+    obtain ⟨u, us, rfl, g1, g2⟩ := (params_parts hO hTP _ _ _ _ _ vs').1 hv
+    obtain ⟨u', g1', r1⟩ := (param_alike hB hSo hC hT hk).back vars vars' u g1
+    obtain ⟨us', g2', r2⟩ := ih (.Binding x u' :: vars) _ us g2
+    exact ⟨u' :: us', (params_parts hO hTP _ _ _ _ _ _).2 ⟨_, _, rfl, g1', g2'⟩, .tupleCons r1 r2⟩
+  | oneWay hb' => simp [hb'] at hb
 
 theorem bind_len : ∀ (ids : List Id) (vs : List Value), ids.length = vs.length →
     ∃ bs, bind_all ids vs = .Ok bs
@@ -3463,6 +3798,78 @@ theorem operand_truth {a a' : Expr} {ka : Kind} {u : Bool}
       | OutOfFuel => rw [hv] at hr; cases hr
     · exact absurd hka hf
 
+/-- The propositions of the input have the truth of their encodings, where their truth takes fuel `n`: what
+`encodes_both` says of them. -/
+def PropsAlike (A A' : Asm) (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (n : Nat) : Prop :=
+  ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
+    Encodes N S Te cl Γ e e' k u → Inox.FMono.propForm e = true → ∀ (env env' : Env),
+      TysAt O N Te T0 (env_types env) (env_types env') →
+      (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+        lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
+      ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool), ftruthA A noGraph O Ps fuel env e = .Ok r →
+        ∃ m : Int, (u = true → m ≤ max fuel 0) ∧
+          ∀ f : Int, m ≤ f → ftruthA A' noGraph O P f env' e' = .Ok r
+
+/-- What the encoder makes of a term is a proposition where the term is. -/
+theorem encodes_propForm {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
+    {u : Bool} (h : Encodes N S Te cl Γ e e' k u) :
+    Inox.FMono.propForm e' = Inox.FMono.propForm e := by
+  cases h <;> try rfl
+  case primOp hp _ _ => cases hp <;> rfl
+
+/-- `operand_truth` for the operands that may be propositions by their values, whose truth is read with less
+fuel. -/
+theorem kind_truth {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {a a' : Expr} {ka : Kind}
+    {u : Bool} (ha : Encodes N S Te cl Γ a a' ka u) (hka : TruthKind ka a u cl) {n : Nat} {env env' : Env}
+    (hL : Inox.FLocal.ALocal A ∧ Inox.FLocal.ALocal A')
+    (hlt : ∀ m < n, PropsAlike A A' O Ps P N R E T0 Ko S m)
+    (h1 : ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps fuel env a = .Ok v →
+      ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
+        Rel O P N R E T0 Ko S ka v v' ∧
+        ∀ fuel' : Int, m ≤ fuel' → fevalA A' noGraph O P fuel' env' a' = .Ok v')
+    (h2 : Inox.FMono.propForm a = true → ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool),
+      ftruthA A noGraph O Ps fuel env a = .Ok r →
+        ∃ m : Int, (u = true → m ≤ max fuel 0) ∧
+          ∀ f : Int, m ≤ f → ftruthA A' noGraph O P f env' a' = .Ok r) :
+    ∀ (fuel : Int), fuel ≤ n → ∀ (r : Bool), ftruthA A noGraph O Ps fuel env a = .Ok r →
+      ∃ m : Int, (u = true → m ≤ max fuel 0) ∧
+        ∀ f : Int, m ≤ f → ftruthA A' noGraph O P f env' a' = .Ok r := by
+  by_cases hf : Inox.FMono.propForm a = true
+  · exact operand_truth (.inr hf) h1 h2
+  rcases hka with h | h | ⟨rfl, rfl, rfl⟩
+  · exact operand_truth (.inl h) h1 h2
+  · exact absurd h hf
+  intro fuel hfn r hr
+  have hf : Inox.FMono.propForm a = false := by simpa using hf
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf] at hr
+  cases hv : fevalA A noGraph O Ps fuel env a with
+  | Ok v =>
+    obtain ⟨v', m, _, hR, e⟩ := h1 fuel hfn v hv
+    rw [hv] at hr
+    cases hR with
+    | prop p p' he hT hd hr' =>
+      simp only [Inox.FMono.leafT] at hr
+      split at hr
+      · cases hr
+      · next h0 =>
+        split at hr
+        · next hp =>
+          rw [Inox.FLocal.ftruth_capture hL.1] at hr
+          obtain ⟨m2, _, e2⟩ := hlt (fuel - 1).toNat (by omega) he hp _ _ hT
+            (fun x k hx => let ⟨w, w', g1, g2⟩ := hd x k hx; ⟨w, w', g1, g2, hr' x k w w' hx g1 g2⟩)
+            (fuel - 1) (Int.self_le_toNat _) r hr
+          refine ⟨max (max m (m2 + 1)) 1, nofun, fun f hf' => ?_⟩
+          rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ (by rw [encodes_propForm ha]; exact hf),
+            e f (by omega)]
+          simp only [Inox.FMono.leafT]
+          rw [ite_eq_right (show ¬ f ≤ 0 by omega), ite_eq_left (by rw [encodes_propForm he]; exact hp),
+            Inox.FLocal.ftruth_capture hL.2]
+          exact e2 (f - 1) (by omega)
+        · cases hr
+  | Stuck => rw [hv] at hr; cases hr
+  | OutOfFuel => rw [hv] at hr; cases hr
+
 open Classical in
 /-- Values that relate at the kinds of the operators on primitive values are equal, and of these
 kinds. -/
@@ -3576,9 +3983,10 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
         ∀ r, A env ps body = some r → A' env' ps' body' = some r)
+    (hL : w = false → Inox.FLocal.ALocal A ∧ Inox.FLocal.ALocal A')
     (hX : w = false → ExtAlike O Ps P N R E T0 Ko S)
     (hAs : w = false ∨ S.asms = true → ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
-      Encodes N S Te cl Γ p p' kp u → (kp = .bool ∨ Inox.FMono.propForm p = true) →
+      Encodes N S Te cl Γ p p' kp u → TruthKind kp p u cl →
       ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
@@ -3603,6 +4011,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
+  have hlt : w = false → ∀ m < n, PropsAlike A A' O Ps P N R E T0 Ko S m := fun hwf m hm _ _ _ _ _ _ _ h =>
+    (ihn m hm h fun hw => by rw [hwf] at hw; cases hw).2 hwf
   intro Te cl Γ e e' k u h
   induction h with
   | var x k hx =>
@@ -4917,7 +5327,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         · rw [Inox.Canon.lookup_sort_trim (hfree p hp)]; exact e1
         · rw [Inox.Canon.lookup_sort_trim (hfree' p hp)]; exact e2)
     exact ⟨_, 0, fun hu => by bnd hu,
-        .closure (fun h => hub (.inl h)) (fun h => hcb (.inl h)) Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb hty,
+        .closure (fun h => hub (.inl h)) (fun h => hcb (.inl h)) Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb
+          fun h => argTy_resolved hO hB.erased (by simpa [env_types] using hT) (hty h),
       fun _ _ => by rw [fevalA]; rfl⟩
   | app hff hcl _ _ ihf iha =>
     intro hw
@@ -4970,6 +5381,13 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
               exact e3 (f' - 1) (by omega)
             · cases hv
             · cases hv
+        | const hb hp _ _ =>
+          obtain ⟨hf0, bs, hbs, rfl⟩ := const_apply hb hv
+          obtain ⟨bs', hbs', -⟩ := rel_bind hR hbs
+          refine ⟨_, max (max n1 n2) 1, fun hu => by have := bd1 hu; have := bd2 hu; omega,
+            const_rel hb, fun f' hf' => ?_⟩
+          simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
+          exact const_eval hb (by omega) (hp ▸ hbs')
       · cases hv
       · cases hv
     · cases hv
@@ -5497,13 +5915,13 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · cases hv
     · cases hv
 
-  | @forall_ cl cb Γ u ub hub ps ps' body body' ks kb hk hkb hb _ =>
+  | @forall_ cl cb Γ u ub hub ps ps' body body' ks kb _ h2 hk hkb hb _ =>
     intro hw
     refine ⟨?_, fun hwf _ => ?_⟩
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forall_ (cl := cl) (u := u) hub hk hkb hb) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forall_ (cl := cl) (u := u) hub h2 hk hkb hb) hT hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       cases hq : A env ps body with
@@ -5511,7 +5929,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       | some c =>
         rw [hq] at hr
         cases hr
-        have := hA (.forall_ (cl := cl) (u := u) hub hk hkb hb) env env' hT hΓ r hq
+        have := hA (.forall_ (cl := cl) (u := u) hub h2 hk hkb hb) env env' hT hΓ r hq
         exact ⟨0, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
   | @forallUnused cl cb Γ u ub hub ps body body' kb hps hkb hb _ =>
     intro hw
@@ -5519,7 +5937,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forallUnused (cl := cl) (u := u) hub hps hkb hb) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.forallUnused (cl := cl) (u := u) hub hps hkb hb) hT hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       cases hq : A env ps body with
@@ -5535,13 +5953,13 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propNot hka ha0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propNot hka ha0) hT hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       split at hr
       · next c hc =>
         cases hr
-        obtain ⟨m, bd, em⟩ := operand_truth hka ((iha hw).1 env env' hT hΓ)
+        obtain ⟨m, bd, em⟩ := kind_truth ha0 hka (hL hwf) (hlt hwf) ((iha hw).1 env env' hT hΓ)
           (fun hp => (iha hw).2 hwf hp env env' hT hΓ) fuel hfn c hc
         exact ⟨m, bd, fun f hf => by rw [ftruthA, em f hf]⟩
       · cases hr
@@ -5552,17 +5970,17 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propImplies hka ha0 hkb hb0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propImplies hka ha0 hkb hb0) hT hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       split at hr
       · next c hc =>
-        obtain ⟨m1, bd1, e1⟩ := operand_truth hka ((iha hw).1 env env' hT hΓ)
+        obtain ⟨m1, bd1, e1⟩ := kind_truth ha0 hka (hL hwf) (hlt hwf) ((iha hw).1 env env' hT hΓ)
           (fun hp => (iha hw).2 hwf hp env env' hT hΓ) fuel hfn c hc
         split at hr
         · next hct =>
           subst hct
-          obtain ⟨m2, bd2, e2⟩ := operand_truth hkb ((ihb hw).1 env env' hT hΓ)
+          obtain ⟨m2, bd2, e2⟩ := kind_truth hb0 hkb (hL hwf) (hlt hwf) ((ihb hw).1 env env' hT hΓ)
             (fun hp => (ihb hw).2 hwf hp env env' hT hΓ) fuel hfn r hr
           exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
             fun f hf => by rw [ftruthA, e1 f (by omega)]; exact e2 f (by omega)⟩
@@ -5577,7 +5995,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propEquals hka ha0 hkb hb0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propEquals hka ha0 hkb hb0) hT hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       split at hr
@@ -5585,9 +6003,9 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         split at hr
         · next d hd =>
           cases hr
-          obtain ⟨m1, bd1, e1⟩ := operand_truth hka ((iha hw).1 env env' hT hΓ)
+          obtain ⟨m1, bd1, e1⟩ := kind_truth ha0 hka (hL hwf) (hlt hwf) ((iha hw).1 env env' hT hΓ)
             (fun hp => (iha hw).2 hwf hp env env' hT hΓ) fuel hfn c hc
-          obtain ⟨m2, bd2, e2⟩ := operand_truth hkb ((ihb hw).1 env env' hT hΓ)
+          obtain ⟨m2, bd2, e2⟩ := kind_truth hb0 hkb (hL hwf) (hlt hwf) ((ihb hw).1 env env' hT hΓ)
             (fun hp => (ihb hw).2 hwf hp env env' hT hΓ) fuel hfn d hd
           exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
             fun f hf => by rw [ftruthA, e1 f (by omega), e2 f (by omega)]⟩
@@ -5601,22 +6019,22 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propIf hkc hc0 hka ha0 hkb hb0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propIf hkc hc0 hka ha0 hkb hb0) hT hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
       split at hr
       · next t ht =>
-        obtain ⟨m1, bd1, e1⟩ := operand_truth hkc ((ihc hw).1 env env' hT hΓ)
+        obtain ⟨m1, bd1, e1⟩ := kind_truth hc0 hkc (hL hwf) (hlt hwf) ((ihc hw).1 env env' hT hΓ)
           (fun hp => (ihc hw).2 hwf hp env env' hT hΓ) fuel hfn t ht
         split at hr
         · next htt =>
           subst htt
-          obtain ⟨m2, bd2, e2⟩ := operand_truth hka ((iha hw).1 env env' hT hΓ)
+          obtain ⟨m2, bd2, e2⟩ := kind_truth ha0 hka (hL hwf) (hlt hwf) ((iha hw).1 env env' hT hΓ)
             (fun hp => (iha hw).2 hwf hp env env' hT hΓ) fuel hfn r hr
           exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
             fun f hf => by rw [ftruthA, e1 f (by omega)]; exact e2 f (by omega)⟩
         · next htt =>
-          obtain ⟨m2, bd2, e2⟩ := operand_truth hkb ((ihb hw).1 env env' hT hΓ)
+          obtain ⟨m2, bd2, e2⟩ := kind_truth hb0 hkb (hL hwf) (hlt hwf) ((ihb hw).1 env env' hT hΓ)
             (fun hp => (ihb hw).2 hwf hp env env' hT hΓ) fuel hfn r hr
           exact ⟨max m1 m2, fun hu => by have := bd1 hu; have := bd2 hu; omega,
             fun f hf => by rw [ftruthA, e1 f (by omega)]; simp only [htt]; exact e2 f (by omega)⟩
@@ -5628,7 +6046,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propAndNil (cl := cl) (Γ := Γ) (u := u)) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propAndNil (cl := cl) (Γ := Γ) (u := u)) hT hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA, ftruth_allA] at hr
       cases hr
@@ -5639,12 +6057,12 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propAndCons hka ha0 hr0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propAndCons hka ha0 hr0) hT hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA, ftruth_allA] at hr
       split at hr
       · next c hc =>
-        obtain ⟨m1, bd1, e1⟩ := operand_truth hka ((iha hw).1 env env' hT hΓ)
+        obtain ⟨m1, bd1, e1⟩ := kind_truth ha0 hka (hL hwf) (hlt hwf) ((iha hw).1 env env' hT hΓ)
           (fun hp => (iha hw).2 hwf hp env env' hT hΓ) fuel hfn c hc
         split at hr
         · next hct =>
@@ -5667,7 +6085,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propOrNil (cl := cl) (Γ := Γ) (u := u)) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propOrNil (cl := cl) (Γ := Γ) (u := u)) hT hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA, ftruth_anyA] at hr
       cases hr
@@ -5678,12 +6096,12 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propOrCons hka ha0 hr0) hT.2.2 hΓ, fun f _ => by rw [fevalA]⟩
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.propOrCons hka ha0 hr0) hT hΓ, fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA, ftruth_anyA] at hr
       split at hr
       · next c hc =>
-        obtain ⟨m1, bd1, e1⟩ := operand_truth hka ((iha hw).1 env env' hT hΓ)
+        obtain ⟨m1, bd1, e1⟩ := kind_truth ha0 hka (hL hwf) (hlt hwf) ((iha hw).1 env env' hT hΓ)
           (fun hp => (iha hw).2 hwf hp env env' hT hΓ) fuel hfn c hc
         split at hr
         · next hct =>
@@ -5718,7 +6136,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.extEquals hc ha0 hb0) hT.2.2 hΓ,
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.extEquals hc ha0 hb0) hT hΓ,
         fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
@@ -5747,7 +6165,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.extMember hc ha0 hb0) hT.2.2 hΓ,
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.extMember hc ha0 hb0) hT hΓ,
         fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
@@ -5779,7 +6197,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     · intro env env' hT hΓ fuel hfn v hv
       simp only [fevalA] at hv
       cases hv
-      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.extSubset hc ha0 hb0) hT.2.2 hΓ,
+      exact ⟨_, 0, fun _ => by omega, rel_prop (Te := Te) (.extSubset hc ha0 hb0) hT hΓ,
         fun f _ => by rw [fevalA]⟩
     · intro env env' hT hΓ fuel hfn r hr
       rw [ftruthA] at hr
@@ -5813,6 +6231,7 @@ the expression, and with no more fuel than it does when it has no operations of 
 (`encodes_both`). -/
 theorem encodes_evalA (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hX : ExtAlike O Ps P N R E T0 Ko S)
+    (hLA : Inox.FLocal.ALocal A)
     (hA : ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {ps ps' : List Param} {body body' : Expr} {u : Bool},
       Encodes N S Te cl Γ (.Forall ps body) (.Forall ps' body') .prop u →
       ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
@@ -5820,7 +6239,7 @@ theorem encodes_evalA (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
         ∀ r, A env ps body = some r → asmC noGraph O P env' ps' body' = some r)
     (hAs : ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
-      Encodes N S Te cl Γ p p' kp u → (kp = .bool ∨ Inox.FMono.propForm p = true) →
+      Encodes N S Te cl Γ p p' kp u → TruthKind kp p u cl →
       ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
@@ -5834,14 +6253,14 @@ theorem encodes_evalA (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.
           ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
             Rel O P N R E T0 Ko S k v v' ∧
             ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P fuel' env' e' = .Ok v' :=
-  fun n _ _ _ _ _ _ _ h => (encodes_both (w := false) hB hSo hF hA (fun _ => hX) (fun _ => hAs) n h (fun h => nomatch h)).1
+  fun n _ _ _ _ _ _ _ h => (encodes_both (w := false) hB hSo hF hA (fun _ => ⟨hLA, Inox.FLocal.asmC_local⟩) (fun _ => hX) (fun _ => hAs) n h (fun h => nomatch h)).1
 
 
 /-- The truth of the quantifiers of the input at a depth is that of the encoded ones: the
 hypothesis of `encodes_both`, by induction on the depth, with `encodes_both` for the instances,
 which are read at the depths below. -/
 theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hX : ExtAlike O Ps P N R E T0 Ko S) :
+    (hF : Funs O Ps P N T0 S) (hW : OneWay O Ps P N R E T0 Ko S) (hX : ExtAlike O Ps P N R E T0 Ko S) :
     ∀ (d : Depth), (∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {ps ps' : List Param} {body body' : Expr}
       {u : Bool}, Encodes N S Te cl Γ (.Forall ps body) (.Forall ps' body') .prop u →
       ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
@@ -5850,7 +6269,7 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         ∀ r, asmD noGraph O Ps d env ps body = some r →
           asmC noGraph O P env' ps' body' = some r) ∧
     (∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
-      Encodes N S Te cl Γ p p' kp u → (kp = .bool ∨ Inox.FMono.propForm p = true) →
+      Encodes N S Te cl Γ p p' kp u → TruthKind kp p u cl →
       ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
           lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
@@ -5867,9 +6286,12 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
       intro Te cl Γ p p' kp u henc hkp env env' hT hΓ r hr
       obtain ⟨m, hm⟩ := Inox.FMono.asmD_node_as_inv hr
       rw [Inox.FLocal.ftruth_capture (Inox.FLocal.asmD_local _)] at hm
-      have both := encodes_both (w := false) (A := asmD noGraph O Ps (g (capture env p) [] p []))
-        hB hSo hF (ih _ _ _ []).1 (fun _ => hX) (fun _ => (ih _ _ _ []).2) m.toNat henc (fun h => nomatch h)
-      obtain ⟨m', _, em⟩ := operand_truth hkp (both.1 env env' hT hΓ)
+      have alike := encodes_both (w := false) (A := asmD noGraph O Ps (g (capture env p) [] p []))
+        hB hSo hF (ih _ _ _ []).1
+        (fun _ => ⟨Inox.FLocal.asmD_local _, Inox.FLocal.asmC_local⟩) (fun _ => hX) (fun _ => (ih _ _ _ []).2)
+      have both := alike m.toNat henc (fun h => nomatch h)
+      obtain ⟨m', _, em⟩ := kind_truth henc hkp ⟨Inox.FLocal.asmD_local _, Inox.FLocal.asmC_local⟩
+        (fun k _ _ _ _ _ _ _ _ h => (alike k h fun h => nomatch h).2 rfl) (both.1 env env' hT hΓ)
         (fun hp => both.2 rfl hp env env' hT hΓ) m (Int.self_le_toNat m) r hm
       exact (Inox.FMono.asmC_as_iff hO).2 ⟨m', em m' (Int.le_refl _)⟩
     intro Te cl Γ ps ps' body body' u henc env env' hT hΓ r hr
@@ -5879,8 +6301,8 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
     cases env' with
     | Env tys' vars' =>
     cases henc with
-    | @forall_ _ _ _ _ _ _ _ _ _ _ ks kb hk hkb hb =>
-      have alike := params_alike hB hSo hF.2.2.2 (tys := tys) (tys' := tys') hT hk
+    | @forall_ _ _ _ _ _ _ _ _ _ _ ks kb _ _ hk hkb hb =>
+      have alike := params_fwd hB hSo hF.2.2.2 hW (tys := tys) (tys' := tys') hT hk
       have inst : ∀ vs vs', Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
           ∀ (c : Bool) (m : Int),
             ftinstanceA (asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs)) noGraph O Ps m
@@ -5891,8 +6313,10 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         split at hm
         · next bs hbs =>
           obtain ⟨bs', hbs', hl, hn⟩ := rel_bind_app vars vars' hg hbs
-          have both := encodes_both (w := false) (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs))
-            hB hSo hF (ih _ _ _ vs).1 (fun _ => hX) (fun _ => (ih _ _ _ vs).2) m.toNat hb (fun h => nomatch h)
+          have all := encodes_both (w := false) (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs))
+            hB hSo hF (ih _ _ _ vs).1
+            (fun _ => ⟨Inox.FLocal.asmD_local _, Inox.FLocal.asmC_local⟩) (fun _ => hX) (fun _ => (ih _ _ _ vs).2)
+          have both := all m.toNat hb (fun h => nomatch h)
           have hΓ' : ∀ x k, (((param_ids ps).zip ks).lookup x).or (Γ x) = some k →
               ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
                 lookup_var (env_vars (.Env tys' (append_env bs' vars'))) x = .Ok v' ∧
@@ -5904,7 +6328,8 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
             · obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ x kx hx
               obtain ⟨g1, g2⟩ := hn x hz
               exact ⟨u1, u1', by rw [g1]; exact h1, by rw [g2]; exact h2, h3⟩
-          obtain ⟨m', _, em⟩ := operand_truth hkb
+          obtain ⟨m', _, em⟩ := kind_truth hb hkb ⟨Inox.FLocal.asmD_local _, Inox.FLocal.asmC_local⟩
+            (fun k _ _ _ _ _ _ _ _ h => (all k h fun h => nomatch h).2 rfl)
             (both.1 (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
               (by simpa [env_types] using hT) hΓ')
             (fun hp => both.2 rfl hp (.Env tys (append_env bs vars))
@@ -5922,16 +6347,19 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         refine (Inox.FMono.asmC_false_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        exact ⟨vs', hB.typing.wfc (alike.wfP _ vs'), hvs', m', hm'⟩
+        exact ⟨vs', alike.wfP _ vs', hvs', m', hm'⟩
       · refine (Inox.FMono.asmC_true_iff hO).2 ?_
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
         refine fun vs' hvs => ?_
-        obtain ⟨vs, hvs', hr⟩ := alike.back (sort_bindings (trim_vars
-          (.Forall ps (.BooleanLiteral true)) [] vars)) _ vs' (hvs (hB.typing.wfc (alike.wfP _ vs')))
+        obtain ⟨vs, ws', hvs', hr, hE, hw⟩ := alike.back (sort_bindings (trim_vars
+          (.Forall ps (.BooleanLiteral true)) [] vars)) _ vs' (hvs (alike.wfP _ vs'))
         obtain ⟨m, hm⟩ := hall vs (fun _ => by simpa only [capture] using hvs')
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-        exact inst vs vs' hr _ _ hm
+        obtain ⟨m', hm'⟩ := inst vs ws' hr _ _ hm
+        rcases hw with rfl | hw
+        · exact ⟨m', hm'⟩
+        · exact ⟨m', Inox.FEquivalent.ftinstance_evs hw hE hm'⟩
     | primOp hp _ _ => cases hp
     | @forallUnused _ _ _ _ _ _ _ _ _ kb hps hkb hb =>
       have hS := hB.elemsS (tys := tys) (tys' := tys') hT
@@ -5954,8 +6382,10 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         simp only [ftinstanceA] at hm ⊢
         split at hm
         · next bs hbs =>
-          have both := encodes_both (w := false) (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs))
-            hB hSo hF (ih _ _ _ vs).1 (fun _ => hX) (fun _ => (ih _ _ _ vs).2) m.toNat hb (fun h => nomatch h)
+          have all := encodes_both (w := false) (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps body)) ps body vs))
+            hB hSo hF (ih _ _ _ vs).1
+            (fun _ => ⟨Inox.FLocal.asmD_local _, Inox.FLocal.asmC_local⟩) (fun _ => hX) (fun _ => (ih _ _ _ vs).2)
+          have both := all m.toNat hb (fun h => nomatch h)
           have hΓ' : ∀ x k, (if x ∈ param_ids ps then none else Γ x) = some k →
               ∃ v v', lookup_var (env_vars (.Env tys (append_env bs vars))) x = .Ok v ∧
                 lookup_var (env_vars (.Env tys' (append_env bs' vars'))) x = .Ok v' ∧
@@ -5968,7 +6398,8 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
               obtain ⟨u1, u1', h1, h2, h3⟩ := hΓ x kx hx
               exact ⟨u1, u1', by rw [lookup_other hbs vars x hxn]; exact h1,
                 by rw [lookup_other hbs' vars' x hxn]; exact h2, h3⟩
-          obtain ⟨m', _, em⟩ := operand_truth hkb
+          obtain ⟨m', _, em⟩ := kind_truth hb hkb ⟨Inox.FLocal.asmD_local _, Inox.FLocal.asmC_local⟩
+            (fun k _ _ _ _ _ _ _ _ h => (all k h fun h => nomatch h).2 rfl)
             (both.1 (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars'))
               (by simpa [env_types] using hT) hΓ')
             (fun hp => both.2 rfl hp (.Env tys (append_env bs vars))
@@ -5996,7 +6427,7 @@ theorem encodes_asm (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
 the expression, and with no more fuel than it does when it has no operations of bags, where the
 propositions that the evaluations assume hold. -/
 theorem encodes_eval (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hX : ExtAlike O Ps P N R E T0 Ko S) :
+    (hF : Funs O Ps P N T0 S) (hW : OneWay O Ps P N R E T0 Ko S) (hX : ExtAlike O Ps P N R E T0 Ko S) :
     ∀ (n : Nat) {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
       Encodes N S Te cl Γ e e' k u →
       ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
@@ -6006,23 +6437,25 @@ theorem encodes_eval (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
             Rel O P N R E T0 Ko S k v v' ∧
             ∀ fuel' : Int, m ≤ fuel' → feval noGraph O P fuel' env' e' = .Ok v' :=
-  encodes_evalA hB hSo hF hX (encodes_asm hB hSo hF hX (dstar noGraph O Ps)).1
-    (encodes_asm hB hSo hF hX (dstar noGraph O Ps)).2
+  encodes_evalA hB hSo hF hX Inox.FLocal.asmC_local (encodes_asm hB hSo hF hW hX (dstar noGraph O Ps)).1
+    (encodes_asm hB hSo hF hW hX (dstar noGraph O Ps)).2
 
 /-- An encoded proposition holds where the proposition does, and fails where it does. -/
 theorem encodes_truth (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hX : ExtAlike O Ps P N R E T0 Ko S) {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
+    (hF : Funs O Ps P N T0 S) (hW : OneWay O Ps P N R E T0 Ko S) (hX : ExtAlike O Ps P N R E T0 Ko S) {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
     {u : Bool} (h : Encodes N S Te cl Γ e e' k u)
-    (hk : k = .bool ∨ Inox.FMono.propForm e = true) {env env' : Env}
+    (hk : TruthKind k e u cl) {env env' : Env}
     (hT : TysAt O N Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v')
     {fuel : Int} {r : Bool} (hr : ftruth noGraph O Ps fuel env e = .Ok r) :
     ∃ m : Int, ∀ f : Int, m ≤ f → ftruth noGraph O P f env' e' = .Ok r := by
-  have both := encodes_both (w := false) (A := asmC noGraph O Ps) hB hSo hF
-    (encodes_asm hB hSo hF hX (dstar noGraph O Ps)).1 (fun _ => hX) (fun _ => (encodes_asm hB hSo hF hX (dstar noGraph O Ps)).2)
-    fuel.toNat h (fun h => nomatch h)
-  obtain ⟨m, _, em⟩ := operand_truth hk (both.1 env env' hT hΓ)
+  have all := encodes_both (w := false) (A := asmC noGraph O Ps) hB hSo hF
+    (encodes_asm hB hSo hF hW hX (dstar noGraph O Ps)).1
+    (fun _ => ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩) (fun _ => hX) (fun _ => (encodes_asm hB hSo hF hW hX (dstar noGraph O Ps)).2)
+  have both := all fuel.toNat h (fun h => nomatch h)
+  obtain ⟨m, _, em⟩ := kind_truth h hk ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩
+    (fun k _ _ _ _ _ _ _ _ h => (all k h fun h => nomatch h).2 rfl) (both.1 env env' hT hΓ)
     (fun hp => both.2 rfl hp env env' hT hΓ) fuel (Int.self_le_toNat fuel) r hr
   exact ⟨m, em⟩
 
