@@ -306,7 +306,7 @@ theorem erased_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       have he := Inox.Lowered.tyEq_eq _ _ _ hx
       subst he
       have hfT' : isFnTy T' = true := by
-        cases T' <;> first | exact hfT | (simp [varTy, sigComp, isFnTy] at hfT)
+        cases T' <;> exact hfT
       rw [erase_varTy]
       rcases h with h | h
       · rw [h.2.2] at hfT'; cases hfT'
@@ -535,8 +535,11 @@ the types of `FnPlainAt` of the type. -/
 theorem fnPlainAt_plainTy {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {B : List Binding} {T : Ty} {v : Value} (hA : isFnTy T = true)
     (htot : R.total = true → totalFnTy T = true) (h : O.has_type R.program (.Env [] B) v T = true) : CompFn O R (plainTy T) v := by
+  by_cases href : ∃ x B p, T = .RefinementType x B p
+  · obtain ⟨_, _, _, rfl⟩ := href
+    simp [plainTy, CompFn]
   have hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W := by
-    cases T <;> simp [isFnTy] at hA <;> simp
+    cases T <;> simp [isFnTy] at hA href <;> simp
   have hp := fnPlainAt_of_has_type hO hTW hT h
   have hc : FnPlainAt O R (plainTy T) v := by
     refine fun Ts U he hA' hU _ => ?_
@@ -669,7 +672,8 @@ theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
         · next hl =>
           rw [hl, Option.getD_none] at ht
           exact compFn_of_has_type hO hTW _ _ ht
-      cases v <;> simp only [FieldFns] <;> first | trivial | simpa only [CompFn] using hc
+      cases v <;> simp only [FieldFns]
+      trivial
     all_goals (cases v <;> simp [FieldFns])
 
 end Inox.Joined

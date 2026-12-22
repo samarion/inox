@@ -2,6 +2,7 @@
 import Inox.Joined.Foralls
 import Inox.Joined.ClosedEnv
 import Inox.Lowered.TypingOf
+import Inox.Lowered.ConjunctsSound
 import Inox.Joined.LamTR
 import Inox.Joined.FnTyErase
 import Inox.Joined.ChainLower
@@ -165,7 +166,7 @@ theorem has_type_open {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Prog
   simp only [Oracle.answer] at this
   rw [← this]; exact ht
 
-theorem nth_of_getElem? : ∀ (vs : List Value) (m : Nat) (v : Value), vs[m]? = some v →
+theorem nth_succ_of_getElem? : ∀ (vs : List Value) (m : Nat) (v : Value), vs[m]? = some v →
     nth vs (1 + m) = .Ok v
   | [], _, _, h => by simp at h
   | w :: vs, 0, v, h => by
@@ -175,7 +176,7 @@ theorem nth_of_getElem? : ∀ (vs : List Value) (m : Nat) (v : Value), vs[m]? = 
   | w :: vs, m + 1, v, h => by
     rw [List.getElem?_cons_succ] at h
     have h1 : ¬ (1 + ((m + 1 : Nat) : Int)) = 1 := by omega
-    rw [nth, dite_eq_right h1, ← nth_of_getElem? vs m v h]
+    rw [nth, dite_eq_right h1, ← nth_succ_of_getElem? vs m v h]
     congr 1
     omega
 
@@ -273,10 +274,10 @@ theorem depTy_field {R : InputRead} {n : Nat} {a : Expr} {sel : Id} {T : Ty}
     obtain ⟨hs, hc⟩ := closedTy_some hs
     obtain ⟨U, hU, h⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨U', hU', hUc⟩ := Option.bind_eq_some_iff.mp hU
-    obtain ⟨rfl, hUc⟩ := closedTy_some hUc
+    obtain ⟨rfl, hcU⟩ := closedTy_some hUc
     simp only [Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
-    exact ⟨rfl, hUc, Ta, δa, s, tps, ha, hs, by rw [← hs]; exact hc, hU'⟩
+    exact ⟨rfl, hcU, Ta, δa, s, tps, ha, hs, by rw [← hs]; exact hc, hU'⟩
   · cases h
 
 /-- What `pathTy` says. -/
@@ -320,7 +321,7 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
         obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTW).mp hvaT
         have hn : ∀ (m : Nat) v, vs[m]? = some v →
             ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) (.TupleSelect a (1 + m)) = .Ok v :=
-          fun m v hm A G fuel => by simp [fevalA, hva A G fuel, nth_of_getElem? vs m v hm]
+          fun m v hm A G fuel => by simp [fevalA, hva A G fuel, nth_succ_of_getElem? vs m v hm]
         obtain ⟨w, hw, hwT⟩ := sigma_comp (a := a) (f := inVal O R bs) (k := 1) hvs
           (fun m v hm => inVal_eq (hn m v hm)) hT
         have he : i = 1 + ((i - 1).toNat : Int) := by omega
@@ -506,7 +507,7 @@ theorem restOf_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {
     simp only [restOf, Option.some.injEq] at h
     subst h
     simp only [fevalA] at ha
-    exact feval_and_all_true ha
+    exact Inox.Lowered.feval_and_all_true ha
 
 /-- An implication is `true` where its condition is `false`, and is its conclusion where its
 condition is `true`. -/
@@ -668,20 +669,6 @@ theorem guardStrip_eval' {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : I
       · exact not_implies_refines (fun w hw => guardStrip_eval' k b w H2 hw) v h
     · exact h
 
-/-- The conjuncts that `stripGuards` collects are accepted by `hd`. -/
-theorem stripGuards_hd {hd : Expr → Bool} : ∀ k q e, e ∈ stripGuards hd k q → hd e = true
-  | 0, _, _, h => by simp [stripGuards] at h
-  | k + 1, q, e, h => by
-    unfold stripGuards at h
-    split at h
-    · rcases List.mem_append.mp h with h | h
-      · exact (List.mem_filter.mp h).2
-      · exact stripGuards_hd k _ e h
-    · rcases List.mem_append.mp h with h | h
-      · exact (List.mem_filter.mp h).2
-      · exact stripGuards_hd k _ e h
-    · cases h
-
 /-- The types of the witnesses refine no other. -/
 theorem baseTy_witTy (T : Ty) : baseTy (witTy (baseTy T)) = witTy (baseTy T) := by
   have h := baseTy_baseTy T
@@ -697,9 +684,11 @@ theorem iteTrue_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} 
     feval_boolA A G O P n env e = .Ok true := by
   unfold iteTrue at h
   split at h
-  · unfold feval_boolA at h ⊢
-    rw [show fevalA A G O P n env (.IfExpr (.BooleanLiteral true) _ _) = fevalA A G O P n env _ by
-      simp [fevalA, feval_boolA]]
+  · rename_i t f
+    have hi : fevalA A G O P n env (.IfExpr (.BooleanLiteral true) t f) = fevalA A G O P n env t := by
+      simp [fevalA, feval_boolA]
+    unfold feval_boolA at h ⊢
+    rw [hi]
     exact h
   · exact h
 
@@ -708,7 +697,14 @@ theorem fevalA_of_boolA {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : In
     {e : Expr} (h : feval_boolA A G O P n env e = .Ok true) :
     fevalA A G O P n env e = .Ok (.BoolV true) := by
   unfold feval_boolA at h
-  split at h <;> simp_all
+  cases hv : fevalA A G O P n env e with
+  | Ok v =>
+    rw [hv] at h
+    cases v <;> simp at h
+    subst h
+    rfl
+  | Stuck => rw [hv] at h; cases h
+  | OutOfFuel => rw [hv] at h; cases h
 
 theorem params_have_types_single {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} {env : Env} {v : Value} {x : Id} {T : Ty}

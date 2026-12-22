@@ -61,7 +61,7 @@ theorem ibFun_tys {O : Oracle} (hO : O.Sound) {P : Program} {As : List Ty} {U : 
   have hb := intOrBool_base (List.all_eq_true.mp hpi)
   obtain ⟨-, hp, hr⟩ := h
   refine ⟨⟨_, _, _, rfl⟩, ?_, fun xs hxs a ⟨n, ha⟩ => hr xs hxs a ⟨n, ?_⟩⟩
-  · simpa only [ptypes, env_types, Inox.Bridge.resolve_all_base hO _ hb] using hp
+  · simpa only [Inox.Bridge.ptypes, env_types, Inox.Bridge.resolve_all_base hO _ hb] using hp
   · exact (Inox.Scoped.apply_scoped hO hsc (fun _ _ => rfl) xs a).1 ha
 
 /-- The closures of such a lambda, of function values of integers and Booleans, have one code
