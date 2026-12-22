@@ -173,7 +173,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
       subst e0
       rcases isSome_orElse h with h | h
       · obtain ⟨R, hmem, hR⟩ := isSome_findSome? h
-        obtain ⟨-, -, -, -, -, hsigs⟩ := inputReadings_read hk hmem
+        obtain ⟨-, -, -, -, hsigs⟩ := inputReadings_read hk hmem
         have e : ({ R with interps := is } : InputRead) =
             { { R1 with interps := is } with
                 sigs := R.sigs, simps := R.simps, reading := R.reading } := by

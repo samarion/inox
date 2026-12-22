@@ -101,13 +101,12 @@ theorem typingGS_intRef {D : List Data} {Ps : Program} {K : CMap} {C : Codes}
     rintro ⟨v', hv', hat⟩
     obtain ⟨v, hty, hvk⟩ := (typingAt_iff rfl).mp hat
     obtain ⟨⟨j, rfl⟩, -⟩ := (has_type_intRef hO hTW n T hT).mp hty
-    cases hvk with
-    | prim _ =>
-      simp only [trV, Smtm.SmtValue.Numeral.injEq] at hv'
-      subst hv'
-      rw [hb] at hty; cases hty
+    obtain rfl := hvk.2
+    simp only [trV, Smtm.SmtValue.Numeral.injEq] at hv'
+    subst hv'
+    rw [hb] at hty; cases hty
   · apply decide_eq_true
-    exact ⟨.IntV i, rfl, typingAt_of ⟨.IntV i, hb, .prim rfl⟩⟩
+    exact ⟨.IntV i, rfl, typingAt_of ⟨.IntV i, hb, ⟨⟨_, rfl⟩, rfl⟩⟩⟩
 
 end
 
@@ -171,7 +170,7 @@ theorem pred_agree {x y : Id} {p τ : Expr} {n0 : Nat}
   have hL := (lowers_sound S 1000).1 _ _ _ _ hl
   have hE : EnvOk G O P S.cmap C S.kinds Cd 0 (bindCtx (fun _ => none) y (some (.Variable x, .int)))
       (env_bind (.Env [] []) y (.IntV i)) env' CT :=
-    envOk_letIn (fun _ _ _ h => by cases h) (.int i) (VR.prim rfl)
+    envOk_letIn (fun _ _ _ h => by cases h) (.int i) ⟨⟨_, rfl⟩, rfl⟩
       (fun _ _ => by rw [fevalA]; exact hx)
   have hEK : EnvK [(y, .int)] (env_bind (.Env [] []) y (.IntV i)) := by
     intro z k hz
@@ -185,7 +184,7 @@ theorem pred_agree {x y : Id} {p τ : Expr} {n0 : Nat}
   have hp := lowered_agree (G := G) (P := P) hO hfk hk hEK
     (fun fuel r hv => by
       obtain ⟨v', hvk, B', hB'⟩ := hLE hL 0 _ env' hE fuel _ hv
-      rw [vr_bool hvk] at hB'
+      rw [vk_primLike_eq rfl hvk] at hB'
       exact ⟨B', hB'⟩)
     (fun fuel hs => hLS hL 0 _ env' hE fuel hs) hm
   exact holds_of_feval hO hTW hp

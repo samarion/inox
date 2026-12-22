@@ -207,9 +207,7 @@ theorem app_value (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sig
     swap
     · rw [happ] at ha; cases ha
     have hcv : CodeTy O R L s.name v := by cases hv with | code h => exact h
-    obtain ⟨ps, b, e, rfl⟩ : ∃ ps b e, v = Value.ClosureV ps b e :=
-      codeTy_clo hcv
-    obtain ⟨j, B, rfl, hj, hb⟩ := vk_code_clo hvk
+    obtain ⟨ps, b, e, j, B, rfl, rfl, hj, hb⟩ := vk_code_clo hvk
     obtain ⟨i, rfl⟩ := hasV_int hf0
     simp only [trV, SmtValue.Numeral.injEq] at htf
     subst htf
@@ -241,7 +239,7 @@ theorem app_value (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sig
     obtain ⟨B, hj, hb⟩ : ∃ B, codesAt (linkCT (linkCd O R.program) R L) g
         (codesT (linkCd O R.program)) j = some B ∧ B (.ClosureV ps' b e) := by
       cases hvr with
-      | code hj hb => exact ⟨_, hj, hb⟩
+      | mk hj hb => exact ⟨_, hj, hb⟩
     obtain ⟨gg, hgg, -, hex⟩ := hL.apps _ _ _ hk _ hcv _ _ hj hb _ _ hvs hvks
     have hm := fapply_mkClo_fuel hq'
     have hq2 := hq'
