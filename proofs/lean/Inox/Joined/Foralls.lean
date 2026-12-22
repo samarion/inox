@@ -5043,11 +5043,20 @@ def guardStrip (hd : Expr → Bool) : Nat → Expr → Expr
       | some _ => .Not (.Implies a (guardStrip hd n b))
     | e => e
 
+/-- How many assumptions and negated implications `guardStrip` goes through in `q`, at most `n`: at
+a greater depth it gives the same expression. -/
+def guardDepth : Nat → Expr → Nat
+  | 0, _ => 0
+  | n + 1, .Assume _ b => guardDepth n b + 1
+  | n + 1, .Not (.Implies _ b) => guardDepth n b + 1
+  | _, _ => 0
+
 /-- The expression `q'` of the query is accepted by `ok` without the conditions of its assumptions
-and of its negated implications that hold (`typedAsm`), down to some depth (`guardStrip`). -/
+and of its negated implications that hold (`typedAsm`), down to some depth (`guardStrip`), of those
+that it has (`guardDepth`). -/
 def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool) (q' : Expr) :
     Bool :=
-  (List.range 101).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
+  (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
