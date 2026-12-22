@@ -709,7 +709,7 @@ def Unfold (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : 
   | .TypeParameter x, v, v' =>
     match lookup_type (env_types env) x with
     | some (.TypeBinding _ u uenv) => LTyped O P K C (Env.Env uenv []) k u v v'
-    | none => (∃ i, v = .IntV i) ∧ VK K C k v v'
+    | none => (∃ i, v = .GenericV x i) ∧ VK K C k v v'
   | .FunctionType As B, v, v' => VK K C k v v' ∧ ∃ ps body cenv, v = .ClosureV ps body cenv ∧
     erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
       erase_all (O.resolve_all (env_types env) As) ∧

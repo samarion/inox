@@ -85,7 +85,8 @@ theorem canonP_plain : ∀ (v : Value), Plain v → canonP v = v
   | .SetV _ _, h | .MapV _ _ _ _, h | .ClosureV _ _ _, h | .PropV _ _, h | .BagV _ _, h => by
     simp [Plain] at h
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
-  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by simp [canonP]
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _
+  | .GenericV _ _, _ => by simp [canonP]
 theorem canonPs_plain : ∀ (xs : List Value), Plains xs → canonPs xs = xs
   | [], _ => by simp [canonPs]
   | x :: xs, h => by
@@ -101,7 +102,8 @@ theorem plain_of_canonP : ∀ (v : Value), Plain (canonP v) → Plain v
   | .SetV _ _, h | .MapV _ _ _ _, h => by simp [canonP, Plain] at h
   | .ClosureV _ _ _, h | .PropV _ _, h | .BagV _ _, h => by simp [canonP] at h; exact h
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
-  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by simp [Plain]
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _
+  | .GenericV _ _, _ => by simp [Plain]
 theorem plains_of_canonPs : ∀ (xs : List Value), Plains (canonPs xs) → Plains xs
   | [], _ => by simp [Plains]
   | x :: xs, h => by
@@ -116,7 +118,8 @@ theorem canonP_noColl : ∀ (v : Value), NoColl v → canonP v = v
   | .ADTV c t xs, h => by simp only [NoColl] at h; simp only [canonP, canonPs_noColls xs h]
   | .SetV _ _, h | .MapV _ _ _ _, h | .PropV _ _, h | .BagV _ _, h => by simp [NoColl] at h
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
-  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .ClosureV _ _ _, _ => by simp [canonP]
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _
+  | .GenericV _ _, _ | .ClosureV _ _ _, _ => by simp [canonP]
 theorem canonPs_noColls : ∀ (xs : List Value), NoColls xs → canonPs xs = xs
   | [], _ => by simp [canonPs]
   | x :: xs, h => by
@@ -131,7 +134,7 @@ theorem noColl_canonP : ∀ (v : Value), NoColl (canonP v) ↔ NoColl v
   | .ADTV c t xs => by simp only [canonP, NoColl]; exact noColls_canonPs xs
   | .SetV _ _ | .MapV _ _ _ _ => by simp [canonP, NoColl]
   | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .ClosureV _ _ _ | .PropV _ _ | .BagV _ _ => by simp [canonP]
+  | .RoundingModeV _ | .GenericV _ _ | .ClosureV _ _ _ | .PropV _ _ | .BagV _ _ => by simp [canonP]
 theorem noColls_canonPs : ∀ (xs : List Value), NoColls (canonPs xs) ↔ NoColls xs
   | [] => by simp [canonPs]
   | x :: xs => by simp only [canonPs, NoColls]; rw [noColl_canonP x, noColls_canonPs xs]
@@ -197,7 +200,7 @@ theorem ev_plain : ∀ {a b : Value}, Inox.Equivalent.EV a b → Plain a → a =
   | .MapV .., _, _, hp => by simp [Plain] at hp
   | .IntV _, _, h, _ | .BoolV _, _, h, _ | .UnitV, _, h, _ | .CharV _, _, h, _
   | .RealV .., _, h, _ | .StringV _, _, h, _ | .BVV .., _, h, _ | .FPV .., _, h, _
-  | .RoundingModeV _, _, h, _ => ((Inox.Equivalent.eqv_iff _ _).1 h).symm
+  | .RoundingModeV _, _, h, _ | .GenericV _ _, _, h, _ => ((Inox.Equivalent.eqv_iff _ _).1 h).symm
 /-- `ev_plain` position by position. -/
 theorem evs_plain : ∀ {xs ys : List Value}, Inox.Equivalent.EVs xs ys → Plains xs → xs = ys
   | [], [], _, _ => rfl
@@ -286,7 +289,7 @@ theorem noColl_ev : ∀ {a b : Value}, Inox.Equivalent.EV a b → (NoColl a ↔ 
     simp [NoColl]
   | .IntV _, _, h | .BoolV _, _, h | .UnitV, _, h | .CharV _, _, h
   | .RealV .., _, h | .StringV _, _, h | .BVV .., _, h | .FPV .., _, h
-  | .RoundingModeV _, _, h => by rw [(Inox.Equivalent.eqv_iff _ _).1 h]
+  | .RoundingModeV _, _, h | .GenericV _ _, _, h => by rw [(Inox.Equivalent.eqv_iff _ _).1 h]
 /-- `noColl_ev` position by position. -/
 theorem noColls_evs : ∀ {xs ys : List Value}, Inox.Equivalent.EVs xs ys → (NoColls xs ↔ NoColls ys)
   | [], [], _ => Iff.rfl
@@ -583,7 +586,7 @@ theorem canonD_keyNF : ∀ v : Value, canonD (keyNF v) = canonD v
   | .ADTV c _ vs => by simp only [keyNF, canonD, canonDs_keyNFs]
   | .TupleV vs => by simp only [keyNF, canonD, canonDs_keyNFs]
   | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ | .MapV _ _ _ _ => by
+  | .RoundingModeV _ | .GenericV _ _ | .ClosureV _ _ _ | .BagV _ _ | .PropV _ _ | .MapV _ _ _ _ => by
     simp only [keyNF]
   | .SetV t xs => by
     have h := canonDs_keyNFs xs
@@ -666,7 +669,8 @@ theorem canonD_plain : ∀ v : Value, Plain v → canonD v = keyNF v
   | .SetV _ _, h | .MapV _ _ _ _, h | .ClosureV _ _ _, h | .PropV _ _, h | .BagV _ _, h => by
     simp [Plain] at h
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
-  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by simp [canonD, keyNF]
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _
+  | .GenericV _ _, _ => by simp [canonD, keyNF]
 /-- `canonD_plain` of each value. -/
 theorem canonDs_plain : ∀ vs : List Value, Plains vs → canonDs vs = keyNFs vs
   | [], _ => by simp [canonDs, keyNFs]
@@ -683,7 +687,8 @@ theorem keyNF_of_eqKey {a b : Value} (ha : Plain a) (hb : Plain b) (h : eqKey a 
 /-- A key of `scalarK` is plain. -/
 theorem plain_of_scalarK : ∀ {v : Value}, scalarK v = true → Plain v
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
-  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ => by simp [Plain]
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _
+  | .GenericV _ _, _ => by simp [Plain]
   | .TupleV _, h | .ADTV _ _ _, h | .SetV _ _, h | .MapV _ _ _ _, h | .ClosureV _ _ _, h
   | .PropV _ _, h | .BagV _ _, h => by simp [scalarK] at h
 
