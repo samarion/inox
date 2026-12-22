@@ -385,6 +385,18 @@ captures, with the code of the closure in the environment of these values, as fo
   `wa` give, where these are function values: the results are the codes that these functions
   (`Link.resCode`) apply -/
   wr : List (Id × Id) := []
+  /-- the free functions of the query that say where the applications of codes of function values
+  fail, with the functions that apply these codes: the graph answers them by whether that of the
+  latter has no answer (`Inox.Joined.nfGraph`) -/
+  nf : List (Id × Id) := []
+
+/-- The graph answers the function `g` by an uninterpreted function (`Link.gf`) or as the failures of
+applications (`Link.nf`). -/
+def Link.own (L : Link) (g : Id) : Bool := L.gf.any (·.2 == g) || L.nf.any (·.1 == g)
+
+theorem Link.own_false {L : Link} {g : Id} (h : L.own g = false) :
+    (∀ p ∈ L.gf, p.2 ≠ g) ∧ ∀ p ∈ L.nf, p.1 ≠ g := by
+  simpa [Link.own] using h
 
 /-- A quantifier of the query quantifies over the function values of the erased type `T`. -/
 def Link.qfTy (L : Link) (T : Ty) : Bool := L.qf.any (tyEq 100 · T)
@@ -624,7 +636,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, [], [], [], []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, [], [], [], [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)

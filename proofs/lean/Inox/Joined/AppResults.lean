@@ -616,13 +616,13 @@ end Sound
 
 /-- The clauses that the types of the variables of the input, and of the terms `ls`, give of the
 terms of the query (`Inox.TypedTerms.typingClauses`), through the parts of values and through the
-applications of function values among the calls of `J` (`appStep`): the calls of the typing symbols,
+applications of function values among the calls of `J` and among `B` (`appStep`): the calls of the typing symbols,
 the predicates of the refinements and the invariants of the datatypes; and those that the arguments
 `ws` where function values aren't of their types give. -/
 def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
-    (ls : List TRef) (ws : List ArgWit) : List SmtTerm :=
+    (B : List AppTerm) (ls : List TRef) (ws : List ArgWit) : List SmtTerm :=
   let D := dataOf r
-  let A := appTermsOf D (sigsR r) J
+  let A := appTermsOf D (sigsR r) J ++ B
   let sc := typedScan r
   let rs := typedRefs R r L ++ ls
   let front := (rs.map fun t => ([], t)) ++ ws.flatMap (witRefs D)
@@ -666,8 +666,8 @@ theorem appFails_interps (A : List AppTerm) (w : ArgWit) :
 end
 
 theorem typedAppsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (J : List (SmtTerm × SmtTerm)) (ls : List TRef) (ws : List ArgWit) :
-    typedAppsX { R with interps := is } r L J ls ws = typedAppsX R r L J ls ws := by
+    (J : List (SmtTerm × SmtTerm)) (B : List AppTerm) (ls : List TRef) (ws : List ArgWit) :
+    typedAppsX { R with interps := is } r L J B ls ws = typedAppsX R r L J B ls ws := by
   unfold typedAppsX
   simp only [linkPredTr_interps, appFails_interps, appStep_interps]
   rfl
@@ -708,6 +708,7 @@ variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 that agree with the evaluation, where the graph interprets the typing symbols by `typingGS`, the
 query holds where the input does (`LinkTruth`), the variables are lowerings of values of their
 types, as the terms `ls` hold values of theirs, the calls of `J` have values where their guards hold,
+and the applications `B` where their conditions don't,
 and the model takes the arguments of `ws` (`WitOk`). -/
 theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
@@ -723,17 +724,21 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
     {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) {ls : List TRef}
+    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) {B : List AppTerm}
+    (hB : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M B) {ls : List TRef}
     (hls : RefsHold (dataOf r) O R.program (L.sig R).ctors
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M ls)
     {ws : List ArgWit}
     (hws : ∀ w ∈ ws, WitOk (dataOf r) O R.program (L.sig R).ctors
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M w) :
-    ∀ c ∈ typedAppsX R r L J ls ws, __smtx_model_eval M c = SmtValue.Boolean true := by
+    ∀ c ∈ typedAppsX R r L J B ls ws, __smtx_model_eval M c = SmtValue.Boolean true := by
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
   have hpr := linkPredTr_ok hO hRsp hTW hty hsrc' hP hL hM hsat.1
+  have hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M
+      (appTermsOf (dataOf r) (sigsR r) J ++ B) := fun a ha =>
+    (List.mem_append.mp ha).elim (appTermsOf_ok hty hsat.1 hJ a) (hB a)
   have hrs := queryRefs_hold hO hTW hV hM.2.1
     ((r.typingCalls.map __eo_to_smt).filterMap fun
       | .eq _ (.Apply _ t) => some t
@@ -753,7 +758,7 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     · exact witTyping_hold hty hsat.1 (codesAtTy_link hO hTW) fnCodes_erase
         (fun g g0 k T h => ⟨_, hG g g0 k T h, fun _ hv => typingGS_of_open hv⟩) (hM.1 1) (hws w hw)
         c hc
-    · exact appFails_hold hO hTW hty hsrc' hP hG hL hM hsat.1 (appTermsOf_ok hty hsat.1 hJ)
+    · exact appFails_hold hO hTW hty hsrc' hP hG hL hM hsat.1 hA
         (hws w hw) c hc
   rcases List.mem_append.mp hc with hc | hc
   · have h0 : GHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
@@ -773,7 +778,7 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
       obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
       exact hsat.2 t ht
     · exact appStep_ok hO hTW hty hsrc' hP hG hL hM hsat.1 hrs
-        (appTermsOf_ok hty hsat.1 hJ) ht G' t' hm
+        hA ht G' t' hm
   · exact chosenClauses_sound hty hsat.1 _ c hc
 
 end Sound

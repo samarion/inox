@@ -3616,6 +3616,25 @@ def gfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id → Bool
   L.tysAll.all (·.1 != g) &&
   L.φ.all (·.2 != g) && r.equations.all (fun e => (sigOf e).name != g)
 
+/-- What the link checks of a free function `f` of the query that the graph answers by whether the
+applications of the codes that the function `g` applies fail: the parameters of `f` are a code and
+arguments of types whose values the query compares by their terms, of any function values that
+`g` applies, and nothing else answers `f`, which is no function of the input or of an equation. -/
+def nfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id → Bool
+  | (f, g) =>
+  let SD := plainDatas (dataOf r)
+  SD.all (plainData (dataOf r) SD) &&
+  (L.appTy R g matches some (.FunctionType _ _)) &&
+  (freeSigs r).all (fun s => s.name != f ||
+    !s.app && !s.fail && (s.ret matches .BooleanType) && match s.params.map Prod.snd with
+      | .IntegerType :: Ts => Ts.all (qArg SD)
+      | _ => false) &&
+  (L.appTy R f).isNone && L.υ.all (·.2 != f) &&
+  L.mg.all (fun m => m.h != f && m.c != f) && L.cs.all (·.1 != f) && L.fps.all (·.1 != f) &&
+  (L.lm.lookup f).isNone && (L.lc.lookup f).isNone && (L.lf.lookup f).isNone &&
+  L.tysAll.all (·.1 != f) && L.gf.all (·.2 != f) &&
+  L.φ.all (·.2 != f) && r.equations.all (fun e => (sigOf e).name != f)
+
 /-- The comparison of floating-point numbers of an operation of SMT-LIB, by its name. -/
 def fpCmpOf : String → Option Inox.Lowered.FpCmp
   | "eq" => some .eq
@@ -4511,7 +4530,11 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- uninterpreted functions (`gfCheck`), as the query has no code of their interpretations
   let gf := L.φ.filter fun (f, g) => (gfInfo R f).isSome &&
     (freeSigs r).any (·.name == g) && r.equations.all (fun e => (sigOf e).name != g)
-  { L with gf, φ := L.φ.filter fun (_, g) => !gf.any (·.2 == g) }
+  let L := { L with gf, φ := L.φ.filter fun (_, g) => !gf.any (·.2 == g) }
+  -- the functions that say where the applications of codes fail
+  let nf := (r.fns.codeFails.map fun p => (idOf p.1, idOf p.2)).filter fun p =>
+    nfCheck R r L p && (freeSigs r).any (·.name == p.1)
+  { L with nf }
 
 /-- The function `s` of Logos applies the function values of a type (a dispatcher of the
 reading with the hints for function values): the link answers it with no graph, its parameters
@@ -4878,7 +4901,8 @@ def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   typFnOk R L (linkProgram R r L) M L.typFns &&
     (L.typFns.all (fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g) &&
       (L.tysAll.all (tysCheck R r L) &&
-        (decide (L.gf.map Prod.snd).Nodup && L.gf.all (gfCheck R r L))))
+        (decide (L.gf.map Prod.snd).Nodup && L.gf.all (gfCheck R r L) &&
+          (decide (L.nf.map Prod.fst).Nodup && L.nf.all (nfCheck R r L)))))
 
 /-- The code of the lambda `ps ↦ b` that the link names. -/
 def Link.lamCode (L : Link) (ps : List Param) (b : Expr) : Option Id :=

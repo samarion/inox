@@ -359,6 +359,8 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the typing symbols are free functions of the query", L.tysAll.all (tysCheck R r L)),
    ("the functions of uninterpreted bodies are free functions of the query",
     decide (L.gf.map Prod.snd).Nodup && L.gf.all (gfCheck R r L)),
+   ("the functions of the failures of applications are free functions of the query",
+    decide (L.nf.map Prod.fst).Nodup && L.nf.all (nfCheck R r L)),
    ("the witnesses that the query leaves out are fresh integers",
     decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
       (L.gkeys R).all fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y)),

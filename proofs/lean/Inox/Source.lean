@@ -2648,8 +2648,20 @@ def fnArgs (r : TermSteps) : List (native_String × Ty) :=
       | .FunctionType _ _ => true
       | _ => false
 
+/-- The sort of functions `T` with Booleans for its results. -/
+def boolRes : SmtType → SmtType
+  | .FunType A R => .FunType A (boolRes R)
+  | _ => .Bool
+
+/-- The functions that the hints name as those of the failures of the applications of codes of
+function values, of the sorts of the arguments of the functions of `hs` that apply these codes. -/
+def codeFailHints (r : TermSteps) (hs : List (native_String × SmtType)) :
+    List (native_String × SmtType) :=
+  r.fns.codeFails.filterMap fun p => (hs.lookup p.2).map fun T => (p.1, boolRes T)
+
 /-- The signatures of the functions that the query and the equations of `r` call and that no
-equation defines, those that only the assumptions of a body call (in the equation's source),
+equation defines, those of the failures of the applications of codes that the hints name
+(`codeFailHints`), those that only the assumptions of a body call (in the equation's source),
 the typing symbols of the unrollings of typings (`typingHeads`), and those of no parameters that the bodies mention as constants included (`globalsOf`).
 Nothing is known of them: the theorems hold whatever their bodies or their graphs are, among
 those of their types. -/
@@ -2657,7 +2669,7 @@ def freeSigs (r : TermSteps) : List Sig :=
   let hs := ((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
       r.equations.flatMap globalsOf ++ failHeads r ++ typingHeads r).eraseDups
-  ((hs ++ (failHints r ++ appHints r ++ ordHints r).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
+  ((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
     (sigsOf r.equations).all fun s => s.name != idOf h.1).map
       (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns) (fnOrds r.tuples r.fns)
         (fnArgs r))

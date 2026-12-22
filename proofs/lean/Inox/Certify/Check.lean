@@ -62,7 +62,13 @@ the symbols of the variables of the input (`loweredVars`). -/
 def plainHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   { named := loweredVars certificate checked }
 
-/-- The hints of the readings of the script: none, and, where the certificate's tables name
+/-- The functions that the hints `fns` name as those of the failures of the applications of the
+function values of a type, each with the one that they name as the function that applies these. -/
+def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_String) :=
+  fns.fails.filterMap fun f => (fns.apps.find? fun a => beqFnTy a.2 f.2).map fun a => (f.1, a.1)
+
+/-- The hints of the readings of the script: none but which functions say where the applications of
+codes fail (`failPairs`), and, where the certificate's tables name
 datatypes of tuples or function values, these, with the names that Logos reads the symbols of
 the function values with, and, where they name both, the tuples alone, whose components of
 types of function values are then the integers of their codes; each with the symbols of the
@@ -79,9 +85,11 @@ def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
   let named (l : List (SmtEval.native_String × FnTy)) := l.filterMap fun p =>
     (names.lookup (String.ofList (p.1.map Char.ofNat))).map fun y => (y.toList.map Char.toNat, p.2)
   let tups' := tups.map fun s => s.toList.map Char.toNat
-  ([], plain) :: (tups',
+  let fns' : FnHints :=
     { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-      ords := named fns.ords, fields := fns.fields, named := plain.named }) ::
+      ords := named fns.ords, fields := fns.fields, named := plain.named }
+  let plain := { plain with codeFails := failPairs fns' }
+  ([], plain) :: (tups', fns') ::
     (if tups.isEmpty || noFns then [] else [(tups', plain)])
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
