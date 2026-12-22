@@ -448,11 +448,12 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
   case andGuard a a' c' b b' ha hc hb iha ihc ihb =>
     sorry
   case callG hnp _ =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp [LSig.at, hSP] at hnp
   case dropAssume p a a' k hnp ha iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv; simp [LSig.at, hSP] at hnp
   case dropPropAssume p a a' k hnp ha iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv; simp [LSig.at, hSP] at hnp
   case letLet x x' a a' b b' ka k hfr ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
@@ -480,19 +481,40 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
     · cases hv
     · cases hv
   case valTyp t kk k tpt e x' e' hp ht hx h ihx ih =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' e' = .Ok w := by lowok
+    exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
   case appTyp t kk k tpt f x' e' es ht hx h ihx ih =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' e' = .Ok w := by lowok
+    exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
   case unintRes f c g t ks k k' tpt tps' tpc es es2 e' hu hg ht ha h iha ih =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' e' = .Ok w := by lowok
+    exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
   case tdSel e e' i c f' fs ks k he hc hf hk ihe =>
     sorry
   case tdMk c fs ks es es' tps' ha hc iha =>
     sorry
   case unintRefTyp hnp _ _ =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp [LSig.at, hSP] at hnp
   case unintTyp f c g t k0 tpt tpc es e' hu ht h ih =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    repeat' (split at hv <;> try cases hv)
+    all_goals (
+    obtain ⟨_, hw0⟩ : ∃ w, fevalA (asmC G O P) G O P fuel env' e' = .Ok w := by lowok
+    exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)
   case int _ =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     exact ⟨0, by simp [fevalA]⟩
@@ -991,9 +1013,29 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
     · cases hv
     · cases hv
   case notTrue a a' ha iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel] at hv
+    rw [fevalA] at hv
+    have hl : feval_boolA (asmC G O P) G O P fuel env' (.BooleanLiteral true) = .Ok true := by
+      simp [feval_boolA, fevalA]
+    rw [hl] at hv
+    simp only [dite_true] at hv
+    split at hv
+    · next cb hcb => exact iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ (ok_of_bool hcb).choose_spec).choose_spec
+    · cases hv
+    · cases hv
   case implTrue a b e' h ih =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel] at hv
+    rw [fevalA] at hv
+    have hl : feval_boolA (asmC G O P) G O P fuel env' (.BooleanLiteral true) = .Ok true := by
+      simp [feval_boolA, fevalA]
+    rw [hl] at hv
+    simp only [dite_true] at hv
+    split at hv
+    · next cb hcb => exact ih Bf env env' hΓ hTy fuel hfn _ (peel_ok _ (ok_of_bool hcb).choose_spec).choose_spec
+    · cases hv
+    · cases hv
   case andCons a a' es es' ha hr iha ihr =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA, feval_andA] at hv
@@ -1485,7 +1527,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
   case betaInl f tps ps b es e' k0 hf h0 hb ht hl ihb =>
     sorry
   case unintRef f c g r xs ks k0 tps' tpc es es' pred p' m hu hg hr ha hp hnp iha =>
-    sorry
+    exact absurd hnp (by simp [LSig.at, hSP])
   case app f f' g ks k0 tps' es es' hf hg ha ihf iha =>
     sorry
   case appFn f f' h0 n0 ks k0 es es' hf hg hn ha ihf iha =>
