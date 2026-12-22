@@ -397,7 +397,7 @@ theorem pathTypings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
   · next T hT =>
     split at he
     · next hall =>
-      obtain ⟨r, hr, rfl⟩ := List.mem_map.mp he
+      obtain ⟨r, hr, hs⟩ := List.mem_filterMap.mp he
       simp only [List.all_eq_true, Bool.and_eq_true] at hall
       obtain ⟨hc, v, hv, hvT⟩ := pathTy_eval hO hTW hV 1000 p T hT
       obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW hRH 100 T (has_type_open (E := bs) hTW hc hvT)
@@ -405,8 +405,8 @@ theorem pathTypings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
       obtain rfl := holds_bool
         (boolExpr_eval hO (hall r hr).2 (Inox.Truth.feval_sound_guarded hO hTW hf0)) hw
       refine ⟨f0, fun m hm => ?_⟩
-      have := (Inox.FMono.feval_mono_all hO hm _ _).ok hf0
-      simp [fevalA, hv, env_bind, this]
+      rw [← Inox.Simplified.subst_eval (hv _ _ m) _ _ _ hs]
+      exact (Inox.FMono.feval_mono_all hO hm _ _).ok hf0
     · simp at he
   · simp at he
 

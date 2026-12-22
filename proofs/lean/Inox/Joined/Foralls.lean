@@ -5242,14 +5242,14 @@ def pathsFrom (R : InputRead) : Nat → Expr → List Expr
 
 /-- The refinements of the types of the paths of the input (`pathsFrom`, within three selections)
 hold of their values, where these types mention no variable and the predicates are of the functions
-that the evaluators agree on (`heldE`): `(let y p q)` for the predicate `q`, a Boolean, of the
-variable `y`, of a refinement of the type of the path `p`. -/
+that the evaluators agree on (`heldE`): the predicates, which are Booleans, with the path in place
+of their variable. -/
 def pathTypings (R : InputRead) : List Expr :=
   R.vars.flatMap fun (x, _) => (pathsFrom R 3 (.Variable x)).flatMap fun p =>
     match pathTy R 1000 p with
     | some T =>
       if (refsOf 100 T).all fun r => heldE (heldSet R.funs) r.2.2 && boolExpr R.funs r.2.2 then
-        (refsOf 100 T).map fun r => .Let r.1 p r.2.2
+        (refsOf 100 T).filterMap fun r => Inox.Simplified.subst r.1 p 1000 r.2.2
       else []
     | none => []
 
