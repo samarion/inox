@@ -19,16 +19,15 @@ variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-- The refinements `Rf` of the fields `fs'` of the constructor `c'` of Logos, position by
 position: none, or that of the field of `fs` of the input where its type parameters are the
-types of `σ`, a refinement of the integers or the Booleans by a predicate on the value alone;
-and the fields of `fs` are of `instTy`. -/
+types of `σ`, a refinement by a predicate on the value alone. -/
 def refPos (F : List FunDef) (Rf : List Refinement) (I : Id → Option Id) (c' : Id) (σ : List (Id × Ty)) :
     List Param → List (Id × Ty) → Bool
   | [], [] => true
-  | .Param _ T :: fs, (f', _) :: fs' => (instTy T || isArrow T) &&
+  | .Param _ T :: fs, (f', _) :: fs' =>
     (match Rf.find? (fun r => r.1 == c' && r.2.1 == f') with
       | none => true
       | some (_, _, y, q) => match Inox.Simplified.substTy σ T with
-        | .RefinementType y' U p => y' == y && (Inox.Lowered.exprEq 100 p q && refBase U &&
+        | .RefinementType y' U p => y' == y && (Inox.Lowered.exprEq 100 p q &&
             Inox.Input.pureExprCheck y p ||
           -- a refinement, maybe of a chain of refinements, refined in Logos by the conjunction of
           -- their predicates, with their assumptions as conjunctions
@@ -39,26 +38,51 @@ def refPos (F : List FunDef) (Rf : List Refinement) (I : Id → Option Id) (c' :
         | _ => false) && refPos F Rf I c' σ fs fs'
   | _, _ => false
 
-theorem refBase_isFnTy : ∀ {U : Ty}, refBase U = true → isFnTy U = false
-  | .IntegerType, _ | .BooleanType, _ => rfl
+theorem fieldTyOk_noFn {M : List (Ty × Id)} {T' : Ty} : ∀ {U : Ty}, fieldTyOk M U T' = true →
+    isFnTy U = false ∧ npTy false T' = true
   | .RefinementType _ U _, h => by
-    simp only [refBase] at h; simp only [isFnTy]; exact refBase_isFnTy h
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .ADTType _ _, h
+    simp only [isFnTy]; exact fieldTyOk_noFn (U := U) h
+  | .IntegerType, h | .BooleanType, h | .RealType, h | .ADTType _ _, h => by
+    cases T' <;> first | (simp [fieldTyOk] at h; done) | exact ⟨rfl, rfl⟩
+  | .UnitType, h | .CharType, h | .StringType, h
   | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
-  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .TypeParameter _, h => by simp [refBase] at h
+  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .TypeParameter _, h => by
+    cases T' <;> simp [fieldTyOk] at h
 
-theorem refBase_fieldTyOk {M : List (Ty × Id)} {T' : Ty} : ∀ {U : Ty}, refBase U = true →
-    fieldTyOk M U T' = true → T' = .IntegerType ∨ T' = .BooleanType
-  | .IntegerType, _, h => by cases T' <;> simp_all [fieldTyOk]
-  | .BooleanType, _, h => by cases T' <;> simp_all [fieldTyOk]
-  | .RefinementType _ U _, hU, h => by
-    simp only [refBase] at hU; simp only [fieldTyOk] at h; exact refBase_fieldTyOk hU h
-  | .UnitType, h, _ | .CharType, h, _ | .RealType, h, _ | .StringType, h, _ | .ADTType _ _, h, _
-  | .BVType _ _, h, _ | .FPType _ _, h, _ | .RoundingModeType, h, _ | .TupleType _, h, _
-  | .SetType _, h, _ | .BagType _, h, _ | .MapType _ _, h, _ | .FunctionType _ _, h, _
-  | .PropType, h, _ | .PiType _ _, h, _ | .SigmaType _ _, h, _ | .TypeParameter _, h, _ => by
-    simp [refBase] at h
+/-- A value of the query of a type of a field (`fieldTyOk`) is an integer, a Boolean, a real or of
+a datatype. -/
+theorem fieldTyOk_value {O : Oracle} (hO : O.Sound) {Q : Program} (hTQ : O.TypingWF Q)
+    {M : List (Ty × Id)} {T' : Ty} {E : Env} {w : Value} (hw : O.has_type Q E w T' = true) :
+    ∀ {U : Ty}, fieldTyOk M U T' = true →
+      (∃ i, w = .IntV i) ∨ (∃ b, w = .BoolV b) ∨ (∃ n d, w = .RealV n d) ∨ ∃ c t vs, w = .ADTV c t vs
+  | .RefinementType _ U _, h => fieldTyOk_value hO hTQ (U := U) hw h
+  | .IntegerType, h | .BooleanType, h | .RealType, h | .ADTType _ _, h => by
+    cases T' <;> first
+    | (simp [fieldTyOk] at h; done)
+    | ((rw [(hTQ.so hO).has_type] at hw <;> try twf); cases w <;> simp at hw ⊢)
+  | .UnitType, h | .CharType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
+  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .TypeParameter _, h => by
+    cases T' <;> simp [fieldTyOk] at h
+
+/-- A value of a field of the input other than a function value is the same to a predicate as the
+value it is lowered to. -/
+theorem lowOf_alike {cd : Ty → Value → Int} {K : Id → Option Id} {v w : Value}
+    (h : LowOf cd K v w) (hc : ∀ ps b e, v ≠ .ClosureV ps b e)
+    (hw : (∃ i, w = .IntV i) ∨ (∃ b, w = .BoolV b) ∨ (∃ n d, w = .RealV n d) ∨
+      ∃ c t vs, w = .ADTV c t vs) : Alike v w := by
+  cases h with
+  | clo _ => exact absurd rfl (hc _ _ _)
+  | tuple _ | adt _ => exact .inr ⟨trivial, trivial⟩
+  | other _ ht ha =>
+    cases v <;> simp only [lowerV] at hw ⊢ <;> first
+    | exact .inl rfl
+    | exact absurd rfl (hc _ _ _)
+    | exact absurd rfl (ht _)
+    | exact absurd rfl (ha _ _ _)
+    | simp at hw
 
 /-- The constructors of the sorts of the input of the types of `M`, which `K` lowers, have fields
 of `refPos` with those of Logos at the type arguments of the type. -/
@@ -121,23 +145,7 @@ theorem has_type_refined {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
       exact ⟨E, hTW.wf (q := .holds _ _ _) h.2, h.2⟩
     | _ => simp at hr
 
-/-- A chain of refinements of the integers or the Booleans by predicates on the value alone is
-of refinements of the integers or the Booleans. -/
-theorem chainPure_refBase {F : List FunDef} : ∀ {U : Ty} {y : Id} {p : Expr}, chainPure F y U p = true →
-    refBase U
-  | .IntegerType, _, _, _ | .BooleanType, _, _, _ => rfl
-  | .RefinementType y0 U0 p0, _, _, h => by
-    simp only [chainPure, Bool.and_eq_true] at h
-    simp only [refBase]
-    exact chainPure_refBase h.2
-  | .UnitType, _, _, h | .CharType, _, _, h | .RealType, _, _, h | .StringType, _, _, h
-  | .ADTType _ _, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h
-  | .RoundingModeType, _, _, h | .TupleType _, _, _, h | .SetType _, _, _, h
-  | .BagType _, _, _, h | .MapType _ _, _, _, h | .FunctionType _ _, _, _, h | .PropType, _, _, h
-  | .PiType _ _, _, _, h | .SigmaType _ _, _, _, h | .TypeParameter _, _, _, h => by
-    simp [chainPure] at h
-
-/-- A value of a type that resolves to a chain of refinements of the integers or the Booleans by
+/-- A value of a type that resolves to a chain of refinements by
 predicates on the value alone satisfies the conjunction of their predicates (`chainPred`),
 wherever the other variables. -/
 theorem has_type_chain {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
@@ -172,9 +180,7 @@ theorem has_type_chain {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Lis
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       simp only [Bool.and_eq_true] at h
       obtain ⟨h1, h2⟩ := h
-      have hpure : (inlCall fns 8 x q).isSome = true := by
-        cases U <;> simp only [chainPure, Bool.and_eq_true] at hc <;>
-          first | exact hc | exact hc.1 | simp at hc
+      have hpure : (inlCall fns 8 x q).isSome = true := chainPure_inl hc
       have hw2 := hTW.wf (q := .holds _ _ _) h2
       rw [(hTW.so hO).holds _ _ _ hw2] at h2
       simp only [decide_eq_true_eq, Bool.and_eq_true] at h2
@@ -188,11 +194,8 @@ theorem has_type_chain {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Lis
         have hw' := holds_true (eval_pure_noprop (inlPred_pure hpure) hnp hf') hw
         subst hw'
         exact hf'
-      revert hU hc
-      match U with
-      | .IntegerType | .BooleanType => intro _ _; exact ⟨f2, by simpa only [chainPred] using hq⟩
-      | .RefinementType y0 U0 p0 =>
-        intro hU hc
+      by_cases hch : ∃ y0 U0 p0, U = .RefinementType y0 U0 p0
+      · obtain ⟨y0, U0, p0, rfl⟩ := hch
         simp only [chainPure, Bool.and_eq_true] at hc
         obtain ⟨f1, hf1⟩ := has_type_chain hO hTW hnp m u E y0 U0 p0
           (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h1 hU hc.2 t vs
@@ -202,10 +205,8 @@ theorem has_type_chain {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Lis
         · rw [eval_substVar_var (chainPred_pure hc.2) t t vs vs]
           exact (eval_mono_all hO (le_max_left f1 f2) _ _).ok hf1
         · exact (eval_mono_all hO (le_max_right f1 f2) _ _).ok hq
-      | .UnitType | .CharType | .RealType | .StringType | .ADTType _ _ | .BVType _ _
-      | .FPType _ _ | .RoundingModeType | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _
-      | .FunctionType _ _ | .PropType | .PiType _ _ | .SigmaType _ _ | .TypeParameter _ =>
-        intro _ hc; simp [chainPure] at hc
+      · rw [chainPred_other fun y0 T0 p0 h => hch ⟨y0, T0, p0, h⟩]
+        exact ⟨f2, hq⟩
     | _ => simp at hr
 
 /-- A type that Inox gives a function value is a type of function values, once resolved. -/
@@ -310,42 +311,12 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
   | .Param f T :: fs, (f', T') :: fs', v :: vs, w :: ws, E, E', henv, hsz, hr, hm, h,
       .cons hw hws => by
     simp only [refPos, Bool.and_eq_true] at hr
-    obtain ⟨⟨hinst, href⟩, hr⟩ := hr
+    obtain ⟨href, hr⟩ := hr
     simp only [Inox.Simplified.substParams, fieldsMatch, Bool.and_eq_true] at hm
     (rw [(hTW.so hO).params_have_types] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
     obtain ⟨hv, hvs⟩ := h
     simp only [Bool.or_eq_true] at hm
-    rcases Bool.or_eq_true_iff.mp hinst with hinst | harr
-    swap
-    · -- a field of function values, which is lowered to a field of integers
-        obtain ⟨hm1 | hm1, hm2⟩ := hm
-        · cases T <;> simp [isArrow] at harr <;> cases T' <;>
-            simp [fieldTyOk, Inox.Simplified.substTy] at hm1
-        simp only [Bool.and_eq_true] at hm1
-        cases T' <;> simp at hm1
-        have hrest := lower_fields hO hTW hPF hTQ hI ih fs fs' vs ws (env_bind E f v)
-          (env_bind E' f' w) (by rw [Inox.Simplified.env_types_bind]; exact henv)
-          (fun u hu => hsz u (by simp [hu])) hr hm2 hvs hws
-        have hres : isArrow (O.resolve (env_types E) T) = true := by
-          cases T <;> simp [isArrow] at harr <;> rw [hO.resolve] <;> rfl
-        obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW
-          (sizeOf (env_types E) + sizeOf T + 1) _ E v (by omega) hv hres
-        have hwc : ∃ U, w = .IntV (cd U (.ClosureV ps b e)) := by
-          cases hw with
-          | clo U => exact ⟨U, rfl⟩
-          | other hc => exact absurd rfl (hc _ _ _)
-        obtain ⟨U, rfl⟩ := hwc
-        simp only [refineParams, List.map_cons]
-        refine hTQ.up_params hO fun qa hqa => ?_
-        simp only [refineParams] at hrest
-        simp only [Oracle.rhsWith, hqa (.params_have_types _ _ _ _) hrest, Bool.and_true]
-        apply hqa (.has_type _ _ _ _)
-        show O.has_type _ _ _ _ = true
-        unfold refineTy
-        split at href
-        · next hf => simp only [hf]; (rw [(hTW.so hO).has_type] <;> (first | twf | rfl))
-        · next a b y q hf => cases T <;> simp [isArrow] at harr <;> simp [Inox.Simplified.substTy] at href
     rcases hm with ⟨hm1 | hm1, hm2⟩
     swap
     · have hrest := lower_fields hO hTW hPF hTQ hI ih fs fs' vs ws (env_bind E f v)
@@ -353,7 +324,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
         (fun u hu => hsz u (by simp [hu])) hr hm2 hvs hws
       simp only [Bool.and_eq_true] at hm1
       obtain ⟨hm1, hm1'⟩ := hm1
-      have hres := resolve_inst hO tps args tenv hinst
+      have hres := resolve_inst hO tps args tenv T
       rw [← henv] at hres
       generalize hsT : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = sT
         at hm1 hres
@@ -381,7 +352,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
         · cases href
     have hm := And.intro hm1 hm2
     have hT : fieldTyOk M (O.resolve (env_types E) T) T' = true := by
-      rw [henv, resolve_inst hO tps args tenv hinst]
+      rw [henv, resolve_inst hO tps args tenv T]
       exact hm.1
     have hv' := ih v (hsz v (by simp)) (sizeOf (env_types E) + sizeOf T + 1) T T' E E'
       (by omega) hv hT w hw
@@ -403,30 +374,21 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
       · next y' U p hsub =>
         simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at href
         obtain ⟨rfl, href⟩ := href
-        rcases href with ⟨⟨he, hU⟩, hpure⟩ | ⟨hc, he⟩
+        rcases href with ⟨he, hpure⟩ | ⟨hc, he⟩
         swap
         · -- a chain of refinements, whose predicates all hold of the value
           have := Inox.Lowered.exprEq_eq _ _ _ he
           subst this
-          have hU := chainPure_refBase hc
           have hres : O.resolve (env_types E) T = .RefinementType y' U p := by
-            rw [henv, resolve_inst hO tps args tenv hinst, hsub]
+            rw [henv, resolve_inst hO tps args tenv T, hsub]
           rw [hres] at hT
           simp only [fieldTyOk] at hT
-          have hprim : w = v := by
-            cases v with
-            | ClosureV =>
-              have := closure_resolve hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
-              rw [hres] at this
-              simp [isFnTy, refBase_isFnTy hU] at this
-            | _ =>
-              cases hw <;>
-              rcases refBase_fieldTyOk hU hT with rfl | rfl <;>
-                (rw [(hTW.so hO).has_type] at hv' <;> try twf) <;> simp_all [lowerV]
-          have hnp : ∀ a b, v ≠ .PropV a b := by
-            intro a b h; subst h
-            rcases refBase_fieldTyOk hU hT with rfl | rfl <;>
-              (rw [(hTW.so hO).has_type] at hv' <;> try twf) <;> simp_all
+          have hal : Alike v w := lowOf_alike hw (hw := fieldTyOk_value hO hTQ hv' hT) fun ps b e hv0 => by
+            subst hv0
+            have := closure_resolve hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
+            rw [hres] at this
+            simp [isFnTy, (fieldTyOk_noFn hT).1] at this
+          have hnp := np_of_alike hal (np_of_has_type hO hTQ (by simp) (fieldTyOk_noFn hT).2 hv')
           refine hTQ.up_has_type hO fun qa hqa => ?_
           simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) hv', Bool.true_and]
           apply hqa (.holds _ _ _)
@@ -438,26 +400,23 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
           refine hO.det (Oracle.Det.leaf fun qa' _ => ?_)
           simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true]
           refine ⟨fuel, .BoolV true, ?_, rfl⟩
-          rw [hprim, Inox.Typing.eval_with_pure (normTop_pure (chainPred_pure hc))]
-          simpa only [env_bind] using (eval_normTop _).mpr hfu
+          rw [Inox.Typing.eval_with_pure (normTop_pure (chainPred_pure hc))]
+          simp only [env_bind]
+          exact (eval_normTop _).mpr (eval_pure_alike_true hO (chainPred_pure hc) hal hfu)
         have := Inox.Lowered.exprEq_eq _ _ _ he
         subst this
         have hres : O.resolve (env_types E) T = .RefinementType y' U p := by
-          rw [henv, resolve_inst hO tps args tenv hinst, hsub]
+          rw [henv, resolve_inst hO tps args tenv T, hsub]
         obtain ⟨E2, hw2, hv2⟩ := has_type_refined hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E v
           (by omega) hv hres
         rw [hres] at hT
         simp only [fieldTyOk] at hT
-        have hprim : w = v := by
-          cases v with
-          | ClosureV =>
-            have := closure_resolve hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
-            rw [hres] at this
-            simp [isFnTy, refBase_isFnTy hU] at this
-          | _ =>
-            cases hw <;>
-            rcases refBase_fieldTyOk hU hT with rfl | rfl <;>
-              (rw [(hTW.so hO).has_type] at hv' <;> try twf) <;> simp_all [lowerV]
+        have hal : Alike v w := lowOf_alike hw (hw := fieldTyOk_value hO hTQ hv' hT) fun ps b e hv0 => by
+          subst hv0
+          have := closure_resolve hO hTW (sizeOf (env_types E) + sizeOf T + 1) T E (by omega) hv
+          rw [hres] at this
+          simp [isFnTy, (fieldTyOk_noFn hT).1] at this
+        have hnp := np_of_alike hal (np_of_has_type hO hTQ (by simp) (fieldTyOk_noFn hT).2 hv')
         refine hTQ.up_has_type hO fun qa hqa => ?_
         simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) hv', Bool.true_and]
         apply hqa (.holds _ _ _)
@@ -465,10 +424,6 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
         refine hO.det (Oracle.Det.leaf fun qa' _ => ?_)
         simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at hv2 ⊢
         obtain ⟨fuel, w, hfu, hw⟩ := hv2
-        have hnp : ∀ a b, v ≠ .PropV a b := by
-          intro a b h; subst h
-          rcases refBase_fieldTyOk hU hT with rfl | rfl <;>
-            (rw [(hTW.so hO).has_type] at hv' <;> try twf) <;> simp_all
         have hw' : w = .BoolV true := by
           cases E2 with
           | Env t vs0 =>
@@ -476,16 +431,13 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
           exact holds_true (eval_pure_noprop (Inox.Input.pureExprCheck_sound hpure) hnp hfu) hw
         subst hw'
         refine ⟨fuel, .BoolV true, ?_, rfl⟩
-        rw [hprim]
         cases E2 with
         | Env t vs0 =>
         cases E' with
         | Env t' vs0' =>
         simp only [env_bind] at hfu ⊢
         rw [Inox.Typing.eval_with_pure (Inox.Input.pureExprCheck_sound hpure)]
-        rw [Inox.Typing.eval_pure hO (Q' := Pin) (Inox.Input.pureExprCheck_sound hpure) fuel t' t vs0'
-          vs0]
-        exact hfu
+        exact eval_pure_alike_true hO (Inox.Input.pureExprCheck_sound hpure) hal hfu
       · next s' hsub =>
         -- a field of a sort whose invariant the function of the refinement is lowered from
         split at href
@@ -493,7 +445,7 @@ theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} 
           simp only [Bool.and_eq_true, beq_iff_eq] at href
           obtain ⟨rfl, hIg⟩ := href
           have hres : O.resolve (env_types E) T = .ADTType s' [] := by
-            rw [henv, resolve_inst hO tps args tenv hinst, hsub]
+            rw [henv, resolve_inst hO tps args tenv T, hsub]
           refine hTQ.up_has_type hO fun qa hqa => ?_
           simp only [Oracle.rhsWith, hqa (.has_type _ _ _ _) hv', Bool.true_and]
           apply hqa (.holds _ _ _)
@@ -659,7 +611,7 @@ theorem vh_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} (hT
   | .Param f T :: fs, (f', T') :: fs', v :: vs, w :: ws, E, henv, hsz, hr, hm, h,
       .cons hw hws => by
     simp only [refPos, Bool.and_eq_true] at hr
-    obtain ⟨⟨hinst, -⟩, hr⟩ := hr
+    obtain ⟨-, hr⟩ := hr
     simp only [Inox.Simplified.substParams, fieldsMatch, Bool.and_eq_true] at hm
     (rw [(hTW.so hO).params_have_types] at h <;> try twf)
     simp only [Bool.and_eq_true] at h
@@ -679,23 +631,11 @@ theorem vh_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} (hT
         simp only [List.map_cons, HasVs]
         exact ⟨trivial, hrest.2⟩
       | other hc => exact absurd rfl (hc _ _ _)
-    rcases Bool.or_eq_true_iff.mp hinst with hinst | harr
-    swap
-    · obtain ⟨hm1 | hm1, -⟩ := hm
-      · cases T <;> simp [isArrow] at harr <;> cases T' <;>
-          simp [fieldTyOk, Inox.Simplified.substTy] at hm1
-      simp only [Bool.and_eq_true] at hm1
-      cases T' <;> simp at hm1
-      have hres : isArrow (O.resolve (env_types E) T) = true := by
-        cases T <;> simp [isArrow] at harr <;> rw [hO.resolve] <;> rfl
-      obtain ⟨ps, b, e, rfl⟩ := fn_of_has_type hO hTW
-        (sizeOf (env_types E) + sizeOf T + 1) _ E v (by omega) hv hres
-      exact hcode ps b e rfl rfl
     rcases hm with ⟨hm1 | hm1, -⟩
     swap
     · simp only [Bool.and_eq_true] at hm1
       obtain ⟨hm1, hm1'⟩ := hm1
-      have hres := resolve_inst hO tps args tenv hinst
+      have hres := resolve_inst hO tps args tenv T
       rw [← henv] at hres
       generalize hsT : Inox.Simplified.substTy (tps.zip (O.resolve_all tenv args)) T = sT
         at hm1 hres
@@ -704,7 +644,7 @@ theorem vh_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} (hT
         (by omega) hv (by rw [hres]; exact hm1)
       exact hcode ps b e rfl rfl
     have hT : fieldTyOk M (O.resolve (env_types E) T) T' = true := by
-      rw [henv, resolve_inst hO tps args tenv hinst]
+      rw [henv, resolve_inst hO tps args tenv T]
       exact hm1
     obtain ⟨h1, h2⟩ := ih v (hsz v (by simp)) (sizeOf (env_types E) + sizeOf T + 1) T T' E
       (by omega) hv hT w hw
@@ -2045,6 +1985,16 @@ theorem ekOf_ve {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Val
     HE Tk Cd e x ∧ VE K C e x (lowE cd K e x)
   | .IntegerType, _, _, he, _, hx => by cases he; cases hx; exact ⟨.int _, ⟨_, rfl⟩, rfl⟩
   | .BooleanType, _, _, he, _, hx => by cases he; cases hx; exact ⟨.bool _, ⟨_, rfl⟩, rfl⟩
+  | .RealType, _, _, he, _, hx => by
+    cases he
+    cases hx with
+    | real h => obtain ⟨q, rfl, rfl⟩ := h; exact ⟨.real (rat_canon q), ⟨_, _, rfl⟩, rfl⟩
+  | .StringType, _, _, he, _, hx => by
+    cases he; cases hx with | str h => exact ⟨.str h, ⟨_, rfl⟩, rfl⟩
+  | .BVType sg w, _, _, he, _, hx => by
+    cases sg <;> simp only [ekOf, reduceCtorEq] at he
+    split at he <;> cases he
+    cases hx with | bv h => exact ⟨.bv h, ⟨_, rfl⟩, rfl⟩
   | .TypeParameter _, _, _, he, _, hx => by
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp he
     cases hx with
@@ -2068,8 +2018,7 @@ theorem ekOf_ve {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Val
         (EK.distinct_of_ofTy (fun y hy => (ekOf_ve hD he' (hall y hy)).1) hn),
         fun y hy => ⟨lowE cd K e' y, List.mem_map.mpr ⟨y, hy, rfl⟩, (ekOf_ve hD he' (hall y hy)).2⟩,
         fun y' hy' => let ⟨y, hy, heq⟩ := List.mem_map.mp hy'; ⟨y, hy, heq ▸ (ekOf_ve hD he' (hall y hy)).2⟩⟩
-  | .UnitType, _, _, he, _, _ | .CharType, _, _, he, _, _ | .RealType, _, _, he, _, _
-  | .StringType, _, _, he, _, _ | .BVType _ _, _, _, he, _, _ | .FPType _ _, _, _, he, _, _
+  | .UnitType, _, _, he, _, _ | .CharType, _, _, he, _, _ | .FPType _ _, _, _, he, _, _
   | .RoundingModeType, _, _, he, _, _ | .TupleType _, _, _, he, _, _ | .BagType _, _, _, he, _, _
   | .MapType _ _, _, _, he, _, _ | .FunctionType _ _, _, _, he, _, _
   | .RefinementType _ _ _, _, _, he, _, _ | .PropType, _, _, he, _, _
@@ -2083,6 +2032,16 @@ theorem ekOf_veT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
     HE Tk Cd e x ∧ VE K C e x (lowET cd K τs M e A x)
   | .IntegerType, _, _, he, _, hx => by cases he; cases hx; exact ⟨.int _, ⟨_, rfl⟩, rfl⟩
   | .BooleanType, _, _, he, _, hx => by cases he; cases hx; exact ⟨.bool _, ⟨_, rfl⟩, rfl⟩
+  | .RealType, _, _, he, _, hx => by
+    cases he
+    cases hx with
+    | real h => obtain ⟨q, rfl, rfl⟩ := h; exact ⟨.real (rat_canon q), ⟨_, _, rfl⟩, rfl⟩
+  | .StringType, _, _, he, _, hx => by
+    cases he; cases hx with | str h => exact ⟨.str h, ⟨_, rfl⟩, rfl⟩
+  | .BVType sg w, _, _, he, _, hx => by
+    cases sg <;> simp only [ekOf, reduceCtorEq] at he
+    split at he <;> cases he
+    cases hx with | bv h => exact ⟨.bv h, ⟨_, rfl⟩, rfl⟩
   | .TypeParameter _, _, _, he, _, hx => by
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp he
     cases hx with
@@ -2108,8 +2067,7 @@ theorem ekOf_veT {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
           (ekOf_veT (τs := τs) (M := M) hD he' (hall y hy)).2⟩,
         fun y' hy' => let ⟨y, hy, heq⟩ := List.mem_map.mp hy';
           ⟨y, hy, heq ▸ (ekOf_veT (τs := τs) (M := M) hD he' (hall y hy)).2⟩⟩
-  | .UnitType, _, _, he, _, _ | .CharType, _, _, he, _, _ | .RealType, _, _, he, _, _
-  | .StringType, _, _, he, _, _ | .BVType _ _, _, _, he, _, _ | .FPType _ _, _, _, he, _, _
+  | .UnitType, _, _, he, _, _ | .CharType, _, _, he, _, _ | .FPType _ _, _, _, he, _, _
   | .RoundingModeType, _, _, he, _, _ | .TupleType _, _, _, he, _, _ | .BagType _, _, _, he, _, _
   | .MapType _ _, _, _, he, _, _ | .FunctionType _ _, _, _, he, _, _
   | .RefinementType _ _ _, _, _, he, _, _ | .PropType, _, _, he, _, _
@@ -2184,7 +2142,12 @@ theorem ekOf_dfT {cs : List Constructor} {ss : List ADTSort} {K : Id → Option 
       · cases he
     | cons _ _ => simp [ekOf] at he
   | IntegerType => cases he; exact .inr (.other (by simp [EK.lk]) (by simp [EK.lk]) (by simp [EK.lk]))
-  | BooleanType => cases he; exact .inr (.other (by simp [EK.lk]) (by simp [EK.lk]) (by simp [EK.lk]))
+  | BooleanType | RealType | StringType =>
+    cases he; exact .inr (.other (by simp [EK.lk]) (by simp [EK.lk]) (by simp [EK.lk]))
+  | BVType sg w =>
+    cases sg <;> simp only [ekOf, reduceCtorEq] at he
+    split at he <;> cases he
+    exact .inr (.other (by simp [EK.lk]) (by simp [EK.lk]) (by simp [EK.lk]))
   | TypeParameter _ =>
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp he
     exact .inr (.other (by simp [EK.lk]) (by simp [EK.lk]) (by simp [EK.lk]))
@@ -2262,6 +2225,9 @@ theorem ek_eqTy {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {M : 
     ∀ {A : Ty}, ekTyOk D τ τs M A = true → EqTy D (lowTy τs M A)
   | .IntegerType, _ => ⟨trivial, .inl trivial⟩
   | .BooleanType, _ => ⟨trivial, .inl trivial⟩
+  | .RealType, _ => ⟨trivial, .inl trivial⟩
+  | .StringType, _ => ⟨trivial, .inl trivial⟩
+  | .BVType _ _, _ => ⟨trivial, .inl trivial⟩
   | .TypeParameter _, hok => by
     simp only [ekTyOk] at hok
     split at hok
@@ -2280,8 +2246,7 @@ theorem ek_eqTy {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {M : 
   | .SetType A, hok =>
     let ih := ek_eqTy hF (A := A) hok
     ⟨ih.1, ih.2⟩
-  | .UnitType, hok | .CharType, hok | .RealType, hok | .StringType, hok | .BVType _ _, hok
-  | .FPType _ _, hok | .RoundingModeType, hok | .TupleType _, hok | .BagType _, hok
+  | .UnitType, hok | .CharType, hok | .FPType _ _, hok | .RoundingModeType, hok | .TupleType _, hok | .BagType _, hok
   | .MapType _ _, hok | .FunctionType _ _, hok | .RefinementType _ _ _, hok
   | .PropType, hok | .PiType _ _, hok | .SigmaType _ _, hok => by simp [ekTyOk] at hok
 
@@ -2289,6 +2254,11 @@ theorem ek_frag {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {M : 
     ∀ {A : Ty}, ekTyOk D τ τs M A = true → FragTy D (lowTy τs M A)
   | .IntegerType, _ => trivial
   | .BooleanType, _ => trivial
+  | .RealType, _ => trivial
+  | .StringType, _ => trivial
+  | .BVType _ _, hok => by
+    simp only [ekTyOk, Bool.and_eq_true, decide_eq_true_eq] at hok
+    exact hok.2
   | .TypeParameter _, hok => by
     simp only [ekTyOk] at hok
     split at hok
@@ -2304,8 +2274,7 @@ theorem ek_frag {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {M : 
       simp only [lowTy, FragTy]; exact hok.1
     | cons _ _ => simp [ekTyOk] at hok
   | .SetType A, hok => ⟨ek_frag hF hok, .inl (ek_eqTy hF hok)⟩
-  | .UnitType, hok | .CharType, hok | .RealType, hok | .StringType, hok | .BVType _ _, hok
-  | .FPType _ _, hok | .RoundingModeType, hok | .TupleType _, hok | .BagType _, hok
+  | .UnitType, hok | .CharType, hok | .FPType _ _, hok | .RoundingModeType, hok | .TupleType _, hok | .BagType _, hok
   | .MapType _ _, hok | .FunctionType _ _, hok | .RefinementType _ _ _, hok
   | .PropType, hok | .PiType _ _, hok | .SigmaType _ _, hok => by simp [ekTyOk] at hok
 
@@ -2317,6 +2286,12 @@ theorem ek_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
     OfTy cs ss A x → HasV D (lowET cd K τs M e A x) (lowTy τs M A)
   | .IntegerType, _, _, he, _, hx => by cases he; cases hx; trivial
   | .BooleanType, _, _, he, _, hx => by cases he; cases hx; trivial
+  | .RealType, _, _, he, _, hx => by cases he; cases hx with | real h => exact h
+  | .StringType, _, _, he, _, hx => by cases he; cases hx with | str h => exact h
+  | .BVType sg w, _, _, he, _, hx => by
+    cases sg <;> simp only [ekOf, reduceCtorEq] at he
+    split at he <;> cases he
+    cases hx with | bv h => exact ⟨rfl, rfl, h⟩
   | .TypeParameter _, _, hok, he, _, hx => by
     simp only [ekTyOk] at hok
     split at hok
@@ -2348,8 +2323,7 @@ theorem ek_hasV {D : List Data} (hF : FoData D) {τ τs : List (Id × Id)} {ds :
         hasVall_iff.mpr fun y hy => ?_⟩
       obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
       exact ek_hasV hF hD (A := A) hok he' (h z hz)
-  | .UnitType, _, _, he, _, _ | .CharType, _, _, he, _, _ | .RealType, _, _, he, _, _
-  | .StringType, _, _, he, _, _ | .BVType _ _, _, _, he, _, _ | .FPType _ _, _, _, he, _, _
+  | .UnitType, _, _, he, _, _ | .CharType, _, _, he, _, _ | .FPType _ _, _, _, he, _, _
   | .RoundingModeType, _, _, he, _, _ | .TupleType _, _, _, he, _, _ | .BagType _, _, _, he, _, _
   | .MapType _ _, _, _, he, _, _ | .FunctionType _ _, _, _, he, _, _
   | .RefinementType _ _ _, _, _, he, _, _ | .PropType, _, _, he, _, _
@@ -2423,10 +2397,10 @@ theorem typed_of_not_fun {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
 
 theorem funTyped_of {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : (OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ FunPlain O R T v)
-    (hT : isFunTy T = true) :
+    (hT : isFunArrow T = true) :
     FunPlain O R T v := by
   rcases h with h | h
-  · cases T <;> simp [isFunTy] at hT
+  · cases T <;> simp [isFunArrow] at hT
     simp [isFnTy] at h
   · exact h
 
@@ -2450,7 +2424,7 @@ theorem nfn_of_prim' {T : Ty} (h : (isPrimTy T || isDataTy T || isTupTy T || isC
   cases T <;> simp_all [isPrimTy, isDataTy, isTupTy, isConvTy, isFnTy]
 
 theorem not_fun_of_tup {D : List Data} {M : List (Ty × Id)} {T T' : Ty}
-    (h : tupTyOk D M T T' = true) : isFunTy T = false := by
+    (h : tupTyOk D M T T' = true) : isFunArrow T = false := by
   obtain ⟨_, _, rfl, -⟩ := tupTyOk_tup h; rfl
 
 theorem smKind_tup {D : List Data} {M : List (Ty × Id)} {τ : List (Id × Id)} {ds : Id → Bool}
@@ -2466,12 +2440,12 @@ theorem tup_of_tupTyOk {D : List Data} {M : List (Ty × Id)} {T T' : Ty}
     (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true := by
   obtain ⟨_, _, rfl, -⟩ := tupTyOk_tup h; rfl
 
-theorem not_fun_of_prim {T : Ty} (h : (isPrimTy T || isDataTy T) = true) : isFunTy T = false := by
-  cases T <;> simp_all [isPrimTy, isDataTy, isFunTy]
+theorem not_fun_of_prim {T : Ty} (h : (isPrimTy T || isDataTy T) = true) : isFunArrow T = false := by
+  cases T <;> simp_all [isPrimTy, isDataTy, isFunArrow]
 
 theorem not_fun_of_field {M : List (Ty × Id)} {T T' : Ty} (h : fieldTyOk M T T' = true) :
-    isFunTy T = false := by
-  cases T <;> simp_all [fieldTyOk, isFunTy]
+    isFunArrow T = false := by
+  cases T <;> simp_all [fieldTyOk, isFunArrow]
 
 /-- The function values `u` and `v` behave the same: their applications to the same arguments
 have the same values. -/

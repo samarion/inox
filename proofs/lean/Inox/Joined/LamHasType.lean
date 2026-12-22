@@ -146,11 +146,6 @@ theorem value_type_of_tcv {O O' : Oracle} {P : Program} {gt : List Instance} (v 
   | _ => simp [tcvTy] at hT
 termination_by sizeOf v
 
-/-- A type of values that a closure captures and that the semantics checks at the type
-(`capOk_of_tcv`): it keeps no sets, bags, maps, function values or values of type parameters. -/
-def capTyped (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  tcvTy false ss (tcvSorts false cs ss) (erase T) && Inox.Local.tpFree (erase T)
-
 theorem capOk_of_tcv {O O' : Oracle} {P : Program} {gt : List Instance} {v : Value} {T : Ty}
     (hT : capTyped (pCs P) (pSs P) T = true) (h : TCV O' P (erase T) v) :
     value_type O P gt v = some (erase T) ∧ Inox.QEquiv.capOk O P gt v = true := by

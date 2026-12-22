@@ -656,4 +656,9 @@ def fnTypedTy (cs : List Constructor) (ss : List ADTSort) (Ts : List Ty) (U : Ty
   tcvTys true ss (tcvSorts true cs ss) (erase_all Ts) && argTyOkR cs ss U &&
     tcvTy false ss (tcvSorts false cs ss) (erase U)
 
+/-- A type of values that a closure captures and that the semantics checks at the type
+(`capOk_of_tcv`): it keeps no sets, bags, maps, function values or values of type parameters. -/
+def capTyped (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  tcvTy false ss (tcvSorts false cs ss) (erase T) && Inox.Local.tpFree (erase T)
+
 end Inox.Joined
