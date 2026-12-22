@@ -142,7 +142,7 @@ theorem member_reach {D : List Data} {cs : List Constructor} {ss : List ADTSort}
   refine .step (List.mem_map.mpr ⟨([g], _), List.mem_append_right _ ?_, rfl⟩) .refl
   unfold partSteps
   simp only [hT, hA, hk]
-  exact List.mem_map.mpr ⟨(g, a), hm, rfl⟩
+  exact List.mem_append_left _ (List.mem_map.mpr ⟨(g, a), hm, rfl⟩)
 
 /-- The sets of sets, `k` deep, of elements of the type `U`. -/
 def setN (U : Ty) : Nat → Ty
