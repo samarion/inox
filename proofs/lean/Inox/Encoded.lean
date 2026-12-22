@@ -2412,6 +2412,18 @@ theorem canon_distinct (hO : O.Sound) {Q : Program} (hE : KeyEq O Q K E)
         exact ih hys (by simpa using h)
     simp only [bag_elems]
     rw [distinct_values]
+    have hK : ∀ {ys : List BagEntry}, Canon E K ys → ∀ y ∈ bag_elems ys, contains_function y = false := by
+      intro ys
+      induction ys with
+      | nil => intro _ y hy; simp [bag_elems] at hy
+      | cons e ys ih =>
+        obtain ⟨z, m⟩ := e
+        rintro ⟨hz, _, _, hys⟩ y hy
+        simp only [bag_elems, List.mem_cons] at hy
+        rcases hy with rfl | hy
+        · exact hnc _ hz
+        · exact ih hys y hy
+    rw [without_functions_eq (hK hrest)]
     simp only [hnc x hx, Bool.false_eq_true, ↓reduceDIte, key hrest h0]
     exact canon_distinct hO hE hnc fuel hrest
 
@@ -2497,7 +2509,10 @@ theorem bag_alike (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
         have hkr := fun y m hy => hk y m (List.mem_cons_of_mem _ hy)
         have hKx := toK vars x hx.2
         simp only [bag_elems] at hd
-        rw [distinct_values, dite_eq_right (by simp [hB.noClosure _ hKx])] at hd
+        rw [distinct_values, dite_eq_right (by simp [hB.noClosure _ hKx]),
+          without_functions_eq fun y hy => by
+            obtain ⟨m, hm⟩ := mem_bag_elems hy
+            exact hB.noClosure _ (toK vars y (hkr y m hm).2)] at hd
         split at hd
         · next c hc =>
           split at hd

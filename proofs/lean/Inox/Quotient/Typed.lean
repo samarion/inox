@@ -650,7 +650,13 @@ theorem no_closure {T : Ty} {v : Value} (h : HasE O P T v) :
     cases T <;> simp only [prim_has_type] at h <;> try cases h
     all_goals (split at h <;> first | simp [contains_function] | cases h)
   | generic => intro _; simp [contains_function]
-  | set | bag | map => intro _; simp [contains_function]
+  | set _ ih => intro hc; exact any_no_closure_iff.mpr fun x hx => ih x hx hc
+  | bag _ _ _ ih => intro hc; exact any_no_closure_bag_iff.mpr fun x k hx => ih x k hx hc
+  | map _ _ _ ihk ihw ihd =>
+    intro hc
+    simp only [cmpT, Bool.and_eq_true] at hc
+    simp only [contains_function, ihd hc.2, Bool.or_false]
+    exact any_no_closure_map_iff.mpr fun k v hx => ⟨ihk k v hx hc.1, ihw k v hx hc.2⟩
   | tuple hl _ ih =>
     intro hc
     simp only [cmpT] at hc
@@ -695,6 +701,7 @@ theorem distinct_pairwise (hO : O.SoundRest) {C : Value → Prop} {n : Int}
   | x :: xs, hx, h => by
     have h0 := hx x List.mem_cons_self
     rw [distinct_values] at h
+    rw [without_functions_eq fun y hy => (hx y (List.mem_cons_of_mem _ hy)).2] at h
     simp only [h0.2, Bool.false_eq_true, dite_false] at h
     split at h
     · next r hr =>

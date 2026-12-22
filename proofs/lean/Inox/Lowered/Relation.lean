@@ -1974,7 +1974,7 @@ code. The lambda has no lets around it (`S.lamDefs`). -/
 /-- Primitive values are equal alike in both programs. -/
 theorem Lowers.eq {S : LSig} {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr}
     (ha : Lowers S Γ a a' .prim) (hb : Lowers S Γ b b' .prim) :
-    Lowers S Γ (.Equals a b) (.Equals a' b') .prim := .eqKept rfl ha hb
+    Lowers S Γ (.Equals a b) (.Equals a' b') .prim := .eqKept (by simp [LSig.eqOk, eqLK, eqLKt]) ha hb
 
 /-- The variables of the body of a function: its parameters `params`, which are the parameters
 `params'` of the function that it is lowered to, of the kinds `ks`. -/
