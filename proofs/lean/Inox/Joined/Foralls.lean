@@ -5393,6 +5393,15 @@ def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
     holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final)
       (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L g')
 
+/-- `guardOk` of a condition, or of the branch of a conditional on `true`, or of each conjunct of a
+conjunction, within `n` of them. -/
+def guardOkN (R : InputRead) (r : TermSteps) (L : Link) : Nat → Expr → Bool
+  | 0, g' => guardOk R r L g'
+  | n + 1, g' => guardOk R r L g' || match g' with
+    | .IfExpr (.BooleanLiteral true) a _ => guardOkN R r L n a
+    | .And gs => gs.all (guardOkN R r L n)
+    | _ => false
+
 /-- The expression `q'` of the query is what a proposition of the input is lowered to (`plowP`): it
 has an equality of function values, or it evaluates to what the proposition does (`evalShape`). -/
 def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
@@ -5410,7 +5419,7 @@ def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
         R.extEq && (Link.exs R).any (exprEq 1000 e) &&
         falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' &&
         (L.gkeys R).all fun (y, _) => !occurs_free y e')
-      (boolExpr R.funs) (guardOk R r L) (fun _ => fkX R L D (sigsR r) Γt)
+      (boolExpr R.funs) (guardOkN R r L 4) (fun _ => fkX R L D (sigsR r) Γt)
       (fun _ => fkX R L D (sigsR r) Γt) 1000 Γ q q')
 
 /-- An expression, or the one that a conditional on `true` takes. -/
