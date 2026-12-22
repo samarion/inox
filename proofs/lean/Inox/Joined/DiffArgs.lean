@@ -71,4 +71,46 @@ theorem differ_args_eq (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC 
     hvc).2 hd
   rw [hac] at this; cases this
 
+/-- The applications of `f` and `g` to `xs` differ, functions being partial: one of them has a
+value and the other has none, or both have values that the equality of the semantics finds
+distinct. -/
+def PDiff (O : Oracle) (P : Program) (f g : Value) (xs : List Value) : Prop :=
+  ((∃ a, Has O P f xs a) ∧ ∀ c, ¬Has O P g xs c) ∨
+  ((∀ a, ¬Has O P f xs a) ∧ ∃ c, Has O P g xs c) ∨
+  ∃ a c, Has O P f xs a ∧ Has O P g xs c ∧ ∀ n, O.value_eq P n a c = .Ok false
+
+/-- Function values of a type of `ExtV` that aren't extensionally equal, of results of a type of
+`ResT0`, differ at some arguments of the types of their parameters (`PDiff`), whether or not
+they have values everywhere. -/
+theorem differ_args_partial (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent)
+    (hE : IsExt P) {Ts : List Ty} {U : Ty} (hTs : ∀ T ∈ Ts, ArgT0 O P T) (hU : ResT0 O P U)
+    {f g : Value} (hf : ExtV O P (.FunctionType Ts U) f) (hg : ExtV O P (.FunctionType Ts U) g)
+    (hfg : O.ext_equal P f g = false) :
+    ∃ xs, TRL O P Ts xs xs ∧ PDiff O P f g xs := by
+  obtain ⟨xs, hxs, hn⟩ := differ_args hO hTW hEC hE hTs hf hg hfg
+  refine ⟨xs, hxs, ?_⟩
+  by_cases hA : ∃ a, Has O P f xs a
+  · by_cases hC : ∃ c, Has O P g xs c
+    · obtain ⟨a, ha⟩ := hA
+      obtain ⟨c, hc⟩ := hC
+      have hrf := hf; have hrg := hg
+      unfold ExtV at hrf hrg
+      have hva := tr_valTy (extV_tr (hrf.2.2.2 xs hxs a ha))
+      have hvc := tr_valTy (extV_tr (hrg.2.2.2 xs hxs c hc))
+      have hac : O.ext_equal P a c = false := by
+        cases h : O.ext_equal P a c
+        · rfl
+        · exact absurd (.inr ⟨a, c, ha, hc, h⟩) hn
+      refine .inr (.inr ⟨a, c, ha, hc, fun n => ?_⟩)
+      rw [value_eq_canonD hO.toSoundRest hU.1 hva hvc]
+      simp only [Result.Ok.injEq, decide_eq_false_iff_not]
+      intro hd
+      have := (ext_canonD hO hEC (max (sizeOf a) (sizeOf c) + 1) U a c (by omega) (by omega) hU.1
+        hva hvc).2 hd
+      rw [hac] at this; cases this
+    · exact .inl ⟨hA, fun c hc => hC ⟨c, hc⟩⟩
+  · by_cases hC : ∃ c, Has O P g xs c
+    · exact .inr (.inl ⟨fun a ha => hA ⟨a, ha⟩, hC⟩)
+    · exact absurd (.inl ⟨fun a ha => hA ⟨a, ha⟩, fun c hc => hC ⟨c, hc⟩⟩) hn
+
 end Inox.Joined
