@@ -47,12 +47,16 @@ def TypedData (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × 
   ∀ c tps vs s ks, v = .ADTV c tps vs → T c tps = some (s, ks) → E s = true →
     ∃ s' env args, ctorSort Ps c = some s' ∧ O.has_type Ps env v (.ADTType s' args) = true
 
-/-- What the input constructs on the graph `Gs`, of fields of the erased types of the constructor,
-has a type of its sort: the invariant of the sort holds of it in the program too, where it reads the
-values of quotients themselves. -/
-def ConstructsTyped (Gs : Graph) (O : Oracle) (Ps : Program) : Prop :=
-  ∀ {A : Asm} {fuel : Int} {env : Env} {c : Id} {args : List Ty} {vs : List Value} {w : Value}
-    {ts : List Ty}, A.Le (asmC Gs O Ps) → fconstructA A Gs O Ps fuel env c args vs = .Ok w →
+/-- What the input constructs on the graph `Gs` of a kind whose equality is kept, of fields of the
+erased types of the constructor, has a type of its sort: the invariant of the sort holds of it in the
+program too, where it reads the values of quotients themselves. The invariant has to be Boolean, as a
+construction takes any proposition to hold. -/
+def ConstructsTyped (Gs : Graph) (O : Oracle) (Ps : Program)
+    (T : Id → List Ty → Option (Id × List LK)) (E : Id → Bool) : Prop :=
+  ∀ {A : Asm} {fuel : Int} {env : Env} {c s : Id} {args : List Ty} {vs : List Value} {w : Value}
+    {ks : List LK} {ts : List Ty}, A.Le (asmC Gs O Ps) →
+      fconstructA A Gs O Ps fuel env c args vs = .Ok w →
+      T c (erase_all (O.resolve_all (env_types env) args)) = some (s, ks) → E s = true →
       fieldTys Ps c (erase_all (O.resolve_all (env_types env) args)) = some ts →
         vs.length = ts.length → (∀ p ∈ vs.zip ts, HasE O Ps p.2 p.1) →
           ∃ s env' args', ctorSort Ps c = some s ∧ O.has_type Ps env' w (.ADTType s args') = true
@@ -200,7 +204,7 @@ theorem kindsOk_typed {C : Bool → Id → Bool} (hT : O.TypingWF P0) (hO : O.So
 /-- What the input constructs is of the values that the kinds are about, where it has the types of its
 sorts. -/
 theorem constructsOk_typed {Gs : Graph} (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
-    (hd : ∀ v, Cd.data v ↔ TypedData O Ps T E v) (hc : ConstructsTyped Gs O Ps) :
+    (hd : ∀ v, Cd.data v ↔ TypedData O Ps T E v) (hc : ConstructsTyped Gs O Ps T E) :
     ConstructsOk Gs O Ps T Cd := by
   intro A fuel env c tps vs w s ks hA h hT hv
   refine (hd w).2 ?_
@@ -210,7 +214,7 @@ theorem constructsOk_typed {Gs : Graph} (hQ : QuotKinds Ps T E D σ) (hK : KindT
   cases hw
   rw [hT] at hT'; cases hT'
   rw [e] at h ⊢
-  exact hc hA h (hK.fields hT hs) (by simp [has_tuple_length hv])
+  exact hc hA h hT hs (hK.fields hT hs) (by simp [has_tuple_length hv])
     ((hasE_of_has_aux hQ hK (fun v => (hd v).1) hv).2 _ _ rfl rfl (hQ.eqOk _ _ _ _ hT hs).1)
 
 /-- `source_of_assumption` of the representations that have the types of their sorts, at which
@@ -224,7 +228,8 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {code
     (hcmp : ∀ s, S.eqSorts s = true → cmpT C false (.ADTType (σ s) (S.dtargs s)) = true)
     (hA : QuotientAssumption (TypedRep (CmpArgs C) O Ps) O Ps (fieldShapes Ps) A vars qs)
     (hcon : ConstructsTyped (classGraph O Ps
-      (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A) O Ps)
+      (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A) O Ps
+      S.kinds S.eqSorts)
     (hsig : QuotSig (classGraph O Ps (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A) G
       Ps P S (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
       ⟨code, TypedData O Ps S.kinds S.eqSorts⟩ CT
