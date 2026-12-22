@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.Check
+import Inox.BagBase
 import Inox.BagValues
 import Inox.Merged
 
@@ -319,9 +320,10 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     pctorS := fun c s fs h => by simp [CSig.sig, hpc] at h
     pctor := fun c s fs h => by simp [CSig.sig, hpc] at h
     merge := fun f g h => by simp [CSig.sig, hm] at h
-    elemTyS := .of_simple trivial (fun _ h => by cases h)
-    elemTy := .of_simple trivial (fun _ h => by cases h)
-    adtK := fun _ h => by cases h
+    elemTyS := elemTy_of_plain hO (plainSorts_none _) rfl rfl fun _ => by wf_leaf
+    elemTy := elemTy_of_plain hO (plainSorts_none _) rfl rfl fun _ => by wf_leaf
+    noBag := ⟨rfl, rfl⟩
+    inhab := fun _ => ⟨.IntV 0, (has_type_int hO _ _ _).2 ⟨0, rfl⟩⟩
     noClosure := fun v ⟨n, hn⟩ => by subst hn; rfl
     elemsS := fun v => Bool.eq_iff_iff.2
       ((has_type_int hO _ _ v).trans (has_type_int hO _ _ v).symm)
@@ -374,7 +376,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
         .Ok (encBinds L.N bs) := by
       rw [varsOk_names _ _ _ hvars]
       exact bind_all_enc _ _ _ _ hbind
-    have henc := Coverage.encoded (coversAt_ok certificate "Int" (some L.N)) hB
+    have henc := Coverage.encoded (coversAt_ok certificate (.atom "Int") (some L.N)) hB
       (fun f _ _ _ _ _ _ _ hl _ => by simp [hf] at hl)
       (fun f _ _ _ hl => by simp [hu] at hl)
       (fun f tps _ _ _ _ _ _ hl _ => by

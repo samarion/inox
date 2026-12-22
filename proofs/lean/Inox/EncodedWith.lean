@@ -118,14 +118,27 @@ theorem primOp_congW {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : P
     subst_vars
     simp_all [eval_with, eval_rm_with, eval_int_with]
 
-/-- The value of an operator is of the kind of its result. -/
-theorem primOp_hasW {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : PrimK} {v : Value}
-    (hp : PrimOp e e' es es' ks k) (he : eval_with O qa P g fuel env e = .Ok v) : k.Has v := by
-  cases hp <;> simp only [eval_with, arith_plus, arith_minus, arith_times, arith_rem, arith_mod,
-      arith_neg, arith_lt, arith_le, bv_binary, bv_cast, fp_binary, fp_rel, fp_class, fp_fma,
-      fp_neg, fp_abs, fp_cast, fp_sqrt, fp_round_integral, real] at he <;>
-    (repeat' split at he) <;> (try (cases he; done)) <;> (cases he) <;>
-    simp [PrimK.Has, bv, bit_op]
+/-- The value of an operator is of the kind of its result, where those of its operands are of
+theirs. -/
+theorem primOp_hasW {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : PrimK}
+    {ws : List Value} {v : Value} (hp : PrimOp e e' es es' ks k)
+    (h1 : eval_list_with O qa P g fuel env es = .Ok ws) (hw : AllHas ks ws)
+    (he : eval_with O qa P g fuel env e = .Ok v) : k.Has v := by
+  cases hp
+  case plus | minus | times | rem | mod | uminus =>
+    rw [listA_consW] at h1
+    obtain ⟨w, ws', hw1, hr, rfl⟩ := h1
+    refine arith_class hw.1 ?_
+    simp only [eval_with, hw1] at he
+    (try split at he) <;> first | cases he | exact .inl ⟨_, he⟩ |
+      exact .inr (.inl ⟨_, he⟩) | exact .inr (.inr (.inl ⟨_, he⟩)) |
+      exact .inr (.inr (.inr (.inl ⟨_, he⟩))) | exact .inr (.inr (.inr (.inr (.inl ⟨_, he⟩)))) |
+      exact .inr (.inr (.inr (.inr (.inr (.inr he)))))
+  all_goals
+    simp only [eval_with, arith_lt, arith_le, bv_binary, bv_cast, fp_binary, fp_rel, fp_class,
+      fp_fma, fp_neg, fp_abs, fp_cast, fp_sqrt, fp_round_integral, real] at he
+    (repeat' split at he) <;> (try (cases he; done)) <;> cases he <;>
+      simp [PrimK.Has, PrimC.has, bv, bit_op]
 
 end Helpers
 
@@ -1004,8 +1017,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
         (Env.Env (bind_types [A] [Te] (env_types env)) bs)
         (Env.Env (bind_types [A] [Te] (env_types env')) bs')
         (by
-          have hte := teOk_of_simple (N := N) hO hB.elemTy.simple
-            (fun s h => (hB.adtK s h).2) hT.1
+          have hte := elem_noBag (N := N) hO hB.noBag hT.1
           have hb := TysRel.bind hT.2.2 [A] (tps := [Te]) (by simp [noBags, hte.2])
           simp only [encTys, hte.1] at hb
           simpa [env_types, resolve_bind hO] using And.intro hT.1 (And.intro hT.2.1 hb))
@@ -1139,7 +1151,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       rw [hr tys h]
       cases p
       · simp
-      · exact SimpleTy.erase_all hB.elemTy.simple
+      · exact hB.elemTy.erase_all
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_invW hIS (hr' _ hT.1) hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
       iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval_with, hvs])
@@ -1297,12 +1309,12 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
   | frac n d =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ (real_prim hv), fun _ _ => by simp only [eval_with, hv]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ (real_prim hv), fun _ _ => by simp only [eval_with, hv]⟩
   | bvLit sg w x =>
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ rfl, fun _ _ => by simp only [eval_with]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ rfl, fun _ _ => by simp only [eval_with]⟩
   | div _ _ iha ihb =>
     intro hu
     replace iha := (iha hu)
@@ -1315,9 +1327,11 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       · next vb hb =>
         obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
         obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn vb hb
-        cases hR1
         cases hR2
-        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ (arith_div_prim hv), fun f hf => by
+        cases hR1 with
+        | prim _ _ hw1 =>
+        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ _ 
+          (Inox.Prim.arith_class hw1 (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, hv⟩))))))), fun f hf => by
           simp only [eval_with, e1 f (by omega), e2 f (by omega), hv]⟩
       · cases hv
       · cases hv
@@ -1327,7 +1341,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
     intro hu env env' hT hΓ fuel hfn v hv
     simp only [eval_with] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ rfl, fun _ _ => by simp only [eval_with]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ rfl, fun _ _ => by simp only [eval_with]⟩
   | strConcat _ _ iha ihb =>
     intro hu
     replace iha := (iha hu)
@@ -1343,7 +1357,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
         cases hR1
         cases hR2
         cases hv
-        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ rfl, fun f hf => by
+        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ _ rfl, fun f hf => by
           simp only [eval_with, eval_string_with, e1 f (by omega), e2 f (by omega)]⟩
       · cases hv
       · cases hv
@@ -1382,8 +1396,8 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
           cases hR1
           cases hR2
           cases hR3
-          have hp : IsPrim v = true := by split at hv <;> (cases hv; rfl)
-          exact ⟨_, max n1 (max n2 n3), fun hu => by bnd hu, .prim _ hp, fun f hf => by
+          have hp : Inox.Prim.PrimC.string.has v = true := by split at hv <;> (cases hv; rfl)
+          exact ⟨_, max n1 (max n2 n3), fun hu => by bnd hu, .prim _ _ hp, fun f hf => by
             simp only [eval_with, eval_string_with, eval_int_with, e1 f (by omega), e2 f (by omega),
               e3 f (by omega)]
             exact hv⟩
@@ -1404,7 +1418,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       cases hR1
       split at hv
       · cases hv
-        exact ⟨_, n1, fun hu => by bnd hu, .prim _ rfl, fun f hf => by
+        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ rfl, fun f hf => by
           simp only [eval_with, e1 f hf]⟩
       · cases hv
     · cases hv
@@ -1420,7 +1434,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       cases hR1
       split at hv
       · cases hv
-        exact ⟨_, n1, fun hu => by bnd hu, .prim _ rfl, fun f hf => by
+        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ rfl, fun f hf => by
           simp only [eval_with, e1 f hf]⟩
       · cases hv
     · cases hv
@@ -1435,8 +1449,8 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       (by simp only [eval_with, hws])
     obtain ⟨_, ws', h1, rfl⟩ := rel_tuple_inv hR1 rfl
     cases h1
-    cases rel_primKinds hR1
-    exact ⟨_, n1, fun hu => by bnd hu, rel_of_has (primOp_hasW hp hv), fun f hf =>
+    obtain ⟨rfl, hws2⟩ := rel_primKinds hR1
+    exact ⟨_, n1, fun hu => by bnd hu, rel_of_has (primOp_hasW hp hws hws2 hv), fun f hf =>
       primOp_congW hp hws (eval_tuple_invW (e1 f hf)) hv⟩
   | mapEmpty hk hv hkt hvt _ ihd =>
     intro hu
@@ -2169,8 +2183,7 @@ theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
         (Env.Env (bind_types [Ap] [Te] (env_types env)) bs)
         (Env.Env (bind_types [Ap] [Te] (env_types env')) bs')
         (by
-          have hte := teOk_of_simple (N := N) hO hB.elemTy.simple
-            (fun s h => (hB.adtK s h).2) hT.1
+          have hte := elem_noBag (N := N) hO hB.noBag hT.1
           have hb := TysRel.bind hT.2.2 [Ap] (tps := [Te]) (by simp [noBags, hte.2])
           simp only [encTys, hte.1] at hb
           simpa [env_types, resolve_bind hO] using And.intro hT.1 (And.intro hT.2.1 hb))
@@ -2279,7 +2292,7 @@ theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
       rw [hr tys h]
       cases p
       · simp
-      · exact SimpleTy.erase_all hB.elemTy.simple
+      · exact hB.elemTy.erase_all
     obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_invW hIP (hr' _ hT.2.1) hv'
     obtain ⟨t, et⟩ := (iha hu) env env' hT hΓ fuel hfn _ (tuple_of_listW hvs')
     have hR := fwd_relW hB hF hQ ha hu hT hΓ et (tuple_of_listW hvs')
@@ -2402,7 +2415,7 @@ theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
     have hR := fwd_relW hB hF hQ ha hu hT hΓ et (tuple_of_listW hws')
     obtain ⟨ws, _, rfl, h1⟩ := rel_tuple_inv hR rfl
     cases h1
-    cases rel_primKinds hR
+    cases (rel_primKinds hR).1
     exact ⟨v', primOp_congW (primOp_symm hp) hws' (eval_tuple_invW et) hv'⟩
   | mapEmpty hk hv hkt hvt hd ihd =>
     intro hu env env' hT hΓ fuel hfn v' hv'

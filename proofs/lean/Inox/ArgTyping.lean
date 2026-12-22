@@ -15,7 +15,7 @@ environment of that binding: the same question on both sides.
 
 Two types in two environments are related (`TS`) where they are the same in the same environment,
 the same primitive type or datatype without type arguments, a type parameter and what its binding
-is related to (`TS.left`), two type parameters bound to related types (`TS.both`), or the same
+is related to (`TS.left`, `TS.right`), two type parameters bound to related types (`TS.both`), or the same
 constructor of related parts. Typings at related types are determined alike (`det_has_type_ts`):
 the questions they consult are related, the typing at a bound type parameter being that at its
 binding (`has_type_comm`). The questions consulted at related types consult answers only
@@ -84,6 +84,9 @@ inductive TS (ok : Id → Bool) :
   | left {e1 e2 u : List TypeBinding} {w1 w2 : List Binding} {x y : Id} {t T2 : Ty}
       (hl : lookup_type e1 x = some (.TypeBinding y t u)) (h : TS ok u [] t e2 w2 T2) :
       TS ok e1 w1 (.TypeParameter x) e2 w2 T2
+  | right {e1 e2 u : List TypeBinding} {w1 w2 : List Binding} {x y : Id} {t T1 : Ty}
+      (hl : lookup_type e2 x = some (.TypeBinding y t u)) (h : TS ok e1 w1 T1 u [] t) :
+      TS ok e1 w1 T1 e2 w2 (.TypeParameter x)
   | both {e1 e2 u u' : List TypeBinding} {w1 w2 : List Binding} {x y x' y' : Id} {t t' : Ty}
       (hl : lookup_type e1 x = some (.TypeBinding y t u))
       (hl' : lookup_type e2 x' = some (.TypeBinding y' t' u')) (h : TS ok u [] t u' [] t') :
@@ -181,6 +184,8 @@ theorem ts_resolve {ok : Id → Bool} : ∀ {e1 e2 : List TypeBinding} {w1 w2 : 
     rw [hO.resolve e1, hO.resolve e2]; simp only [hO.resolve_all e1, hO.resolve_all e2]
   | e1, _, _, _, _, _, .left hl h => by
     rw [hO.resolve e1]; simp only [hl]; exact ts_resolve h
+  | _, e2, _, _, _, _, .right hl h => by
+    rw [hO.resolve e2]; simp only [hl]; exact ts_resolve h
   | e1, e2, _, _, _, _, .both hl hl' h => by
     rw [hO.resolve e1, hO.resolve e2]; simp only [hl, hl']; exact ts_resolve h
   | e1, e2, _, _, _, _, .unbound hl hl' => by
@@ -323,6 +328,9 @@ theorem has_type_comm {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Progra
   | e1, _, w1, _, _, _, v, .left hl h, qa => by
     obtain ⟨g, hg, e⟩ := has_type_comm hO hP v h qa
     exact ⟨g, hg, by rw [e, Oracle.rhsWith_tparam (qa ∘ g) (env := .Env e1 w1) hl]⟩
+  | _, e2, _, w2, _, _, v, .right hl h, qa => by
+    obtain ⟨g, hg, e⟩ := has_type_comm hO hP v h qa
+    exact ⟨g, hg, by rw [Oracle.rhsWith_tparam qa (env := .Env e2 w2) hl, e]⟩
   | e1, e2, w1, w2, _, _, v, .both hl hl' h, qa => by
     obtain ⟨g, hg, e⟩ := has_type_comm hO hP v h qa
     exact ⟨g, hg, by
@@ -726,5 +734,95 @@ theorem has_type_argsC {O : Oracle} (hO : O.Sound) {P' : Program} (hT : O.Typing
     O.has_type P (.Env t2 []) v (tsubst (argS tparams tps) F) = true :=
   hT.detC _ _ (detC_arel hO hT hP (hT.det_has_type hO h) _ (QEquiv.sq_equivalence.refl _) _
     (.inr (.has_type (ts_args w hF))))
+
+/-! ## Types that resolve to a plain type -/
+
+mutual
+/-- A type that resolves to a plain type is related to it, in any environments, both ways. -/
+theorem ts_resolved {O : Oracle} (hO : O.Sound) {ok : Id → Bool} : ∀ {e : List TypeBinding} {T : Ty}
+    (w w' : List Binding), plainTy ok (fun _ => true) (O.resolve e T) = true →
+      TS ok e w T [] w' (O.resolve e T) ∧ TS ok [] w' (O.resolve e T) e w T
+  | e, .TypeParameter x, w, w', h => by
+    have hr := hO.resolve e (.TypeParameter x)
+    simp only at hr
+    cases hl : lookup_type e x with
+    | none =>
+      rw [hl] at hr
+      rw [hr]
+      exact ⟨.unbound hl (by simp [lookup_type]), .unbound (by simp [lookup_type]) hl⟩
+    | some b =>
+      cases b with
+      | TypeBinding y t u =>
+      rw [hl] at hr
+      simp only at hr
+      have := lookup_type_size hl
+      rw [hr] at h ⊢
+      have ih := ts_resolved hO [] w' h
+      exact ⟨.left hl ih.1, .right hl ih.2⟩
+  | e, .TupleType ts, w, w', h => by
+    rw [hO.resolve] at h ⊢
+    simp only [plainTy] at h
+    have ih := tss_resolved hO w w' h
+    exact ⟨.tuple ih.1, .tuple ih.2⟩
+  | e, .SetType t, w, w', h => by
+    rw [hO.resolve] at h ⊢
+    simp only [plainTy] at h
+    have ih := ts_resolved hO w w' h
+    exact ⟨.set ih.1, .set ih.2⟩
+  | e, .BagType t, w, w', h => by
+    rw [hO.resolve] at h ⊢
+    simp only [plainTy] at h
+    have ih := ts_resolved hO w w' h
+    exact ⟨.bag ih.1, .bag ih.2⟩
+  | e, .MapType k t, w, w', h => by
+    rw [hO.resolve] at h ⊢
+    simp only [plainTy, Bool.and_eq_true] at h
+    have ih1 := ts_resolved hO w w' h.1
+    have ih2 := ts_resolved hO w w' h.2
+    exact ⟨.map ih1.1 ih2.1, .map ih1.2 ih2.2⟩
+  | e, .ADTType s [], w, w', h => by
+    rw [hO.resolve]
+    simp only
+    rw [hO.resolve_all]
+    exact ⟨.adt0, .adt0⟩
+  | e, .ADTType s (t :: ts), w, w', h => by
+    rw [hO.resolve] at h ⊢
+    simp only [plainTy, Bool.or_eq_true, Bool.and_eq_true] at h
+    have h := h.resolve_left (by rw [hO.resolve_all]; simp)
+    have ih := tss_resolved hO [] [] h.2
+    exact ⟨.adt h.1 ih.1, .adt h.1 ih.2⟩
+  | e, .IntegerType, w, w', h | e, .BooleanType, w, w', h | e, .UnitType, w, w', h
+  | e, .CharType, w, w', h | e, .RealType, w, w', h | e, .StringType, w, w', h
+  | e, .BVType _ _, w, w', h | e, .FPType _ _, w, w', h | e, .RoundingModeType, w, w', h => by
+    rw [hO.resolve]
+    exact ⟨.prim rfl, .prim rfl⟩
+  | e, .FunctionType _ _, w, w', h | e, .RefinementType _ _ _, w, w', h | e, .PropType, w, w', h
+  | e, .PiType _ _, w, w', h | e, .SigmaType _ _, w, w', h => by
+    rw [hO.resolve] at h
+    simp [plainTy, primTy] at h
+termination_by e T => (sizeOf e, sizeOf T)
+/-- `ts_resolved` of each type. -/
+theorem tss_resolved {O : Oracle} (hO : O.Sound) {ok : Id → Bool} : ∀ {e : List TypeBinding} {ts : List Ty}
+    (w w' : List Binding), plainTys ok (fun _ => true) (O.resolve_all e ts) = true →
+      TSs ok e w ts [] w' (O.resolve_all e ts) ∧ TSs ok [] w' (O.resolve_all e ts) e w ts
+  | e, [], w, w', h => by rw [hO.resolve_all]; exact ⟨.nil, .nil⟩
+  | e, t :: ts, w, w', h => by
+    rw [hO.resolve_all] at h ⊢
+    simp only [plainTys, Bool.and_eq_true] at h
+    have ih1 := ts_resolved hO w w' h.1
+    have ih2 := tss_resolved hO w w' h.2
+    exact ⟨.cons ih1.1 ih2.1, .cons ih1.2 ih2.2⟩
+termination_by e ts => (sizeOf e, sizeOf ts)
+end
+
+/-- The typing at a type that resolves to a plain type is determined as that at the plain type,
+in any environment. -/
+theorem det_has_type_resolved {O : Oracle} (hO : O.Sound) {ok : Id → Bool} {P : Program}
+    (hP : PlainSorts P ok) {e : List TypeBinding} {w w' : List Binding} {T T0 : Ty} {v : Value}
+    (hr : O.resolve e T = T0) (hp : plainTy ok (fun _ => true) T0 = true) (β : Bool) :
+    O.Det (.has_type P (.Env e w) v T) β ↔ O.Det (.has_type P (.Env [] w') v T0) β := by
+  subst hr
+  have h := ts_resolved hO w w' hp
+  exact ⟨det_has_type_ts hO hP h.1, det_has_type_ts hO hP h.2⟩
 
 end Inox.Local

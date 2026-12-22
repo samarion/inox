@@ -38,7 +38,7 @@ inductive Kind where
   | tuple (ks : List Kind)
   | fn (ks : List Kind) (k : Kind)
   | set (k : Kind)
-  | prim
+  | prim (c : Inox.Prim.PrimC)
   | app (s : Id) (ks : List Kind)
   | param (i : Nat)
   | map (k v : Kind)
@@ -58,7 +58,7 @@ def kindEq : Kind → Kind → Bool
   | .tuple ks, .tuple ls => kindsEq ks ls
   | .fn ks k, .fn ls l => kindsEq ks ls && kindEq k l
   | .set k, .set l => kindEq k l
-  | .prim, .prim => true
+  | .prim c, .prim d => decide (c = d)
   | .app s ks, .app t ls => s == t && kindsEq ks ls
   | .param i, .param j => i == j
   | .map k v, .map l w => kindEq k l && kindEq v w
@@ -73,9 +73,10 @@ end
 
 mutual
 theorem kindEq_eq : ∀ {a b : Kind}, kindEq a b = true → a = b
-  | .elem, b, h | .int, b, h | .bool, b, h | .bag, b, h | .prim, b, h | .prop, b, h => by
+  | .elem, b, h | .int, b, h | .bool, b, h | .bag, b, h | .prop, b, h => by
     cases b <;> simp [kindEq] at h ⊢
-  | .adt s, b, h | .param s, b, h | .other s, b, h => by cases b <;> simp_all [kindEq]
+  | .adt s, b, h | .param s, b, h | .other s, b, h | .prim s, b, h => by
+    cases b <;> simp_all [kindEq]
   | .tuple ks, b, h => by
     cases b <;> simp [kindEq] at h ⊢
     exact kindsEq_eq h
@@ -135,7 +136,7 @@ def BagKind (κ : Kind) (k : Kind) : Prop := k = .elem ∨ k = κ
 /-- The kinds of the elements of sets and of the keys and values of maps: values that are the
 same in both programs. -/
 def setKind : Kind → Bool
-  | .elem | .int | .bool | .prim | .other _ => true
+  | .elem | .int | .bool | .prim _ | .other _ => true
   | .set k => setKind k
   | _ => false
 
@@ -143,7 +144,7 @@ def setKind : Kind → Bool
 def primKind : Inox.Prim.PrimK → Kind
   | .int => .int
   | .bool => .bool
-  | .prim => .prim
+  | .prim c => .prim c
 
 /-- The signature of a program: the sort of each constructor with the names and the kinds of
 its fields, and the type parameters of each function, the type of elements in its body, the
@@ -227,8 +228,13 @@ def pureKind (κ : Kind) : Ty → Kind
   | .ADTType s _ => .adt s
   | .RefinementType _ t _ => pureKind κ t
   | .MapType k v => .map (pureKind κ k) (pureKind κ v)
-  | .UnitType | .CharType | .RealType | .StringType | .BVType _ _ | .FPType _ _
-  | .RoundingModeType => .prim
+  | .UnitType => .prim .unit
+  | .CharType => .prim .char
+  | .RealType => .prim .real
+  | .StringType => .prim .string
+  | .BVType _ _ => .prim .bv
+  | .FPType _ _ => .prim .fp
+  | .RoundingModeType => .prim .rm
   | .TupleType ts => .tuple (pureKinds κ ts)
   | .SetType t => .set (pureKind κ t)
   | .SigmaType ps u => .tuple (pureKindsP κ ps ++ [pureKind κ u])
@@ -248,11 +254,11 @@ def paramId : Param → Id
   | .Param x _ => x
 
 /-- The kinds whose values relate only to themselves and any two of whose values can be compared:
-integers, booleans, and tuples and values of sorts of these. `prim` isn't one, as it doesn't tell
-primitive values of different types apart, whose comparison is stuck. -/
+integers, booleans, primitive values of a class, and tuples and values of sorts of these. -/
 inductive FlatKind (S : Sig) : Kind → Prop where
   | int : FlatKind S .int
   | bool : FlatKind S .bool
+  | prim (c : Inox.Prim.PrimC) : FlatKind S (.prim c)
   | tuple {ks : List Kind} (h : ∀ k ∈ ks, FlatKind S k) : FlatKind S (.tuple ks)
   | adt {s : Id} (h : ∀ c fs, S.ctors c = some (s, fs) → ∀ p ∈ fs, FlatKind S p.2) :
       FlatKind S (.adt s)
@@ -266,12 +272,22 @@ def Sig.Ok (S : Sig) : Prop :=
   (∀ s f, S.invs s = some f → ∃ ps body, S.calls f = some (ps, body)) ∧
   (S.elemKind = .elem ∨ FlatKind S S.elemKind)
 
+/-- `A` is the type `T`, or a refinement of it: of the whole type, or of the components of a type
+of tuples. -/
+inductive Refines : Ty → Ty → Prop where
+  | refl {T : Ty} : Refines T T
+  | refine {T : Ty} {x : Id} {t : Ty} {p : Expr} (h : Refines T t) :
+      Refines T (.RefinementType x t p)
+  | tupleCons {t t' : Ty} {ts ts' : List Ty} (h : Refines t t')
+      (hr : Refines (.TupleType ts) (.TupleType ts')) :
+      Refines (.TupleType (t :: ts)) (.TupleType (t' :: ts'))
+
 /-- A type of the elements of a bag that a quantifier ranges over: the type of elements `Te`, or a
 refinement of it, whose predicates call only the functions of `S.calls`. -/
 inductive BagElem (S : Sig) (Te : Ty) : Ty → Prop where
   | elem {a : Id} (h : Te = .TypeParameter a) : BagElem S Te (.TypeParameter a)
   | pure {A : Ty} (h : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] A)
-      (he : erase A = Te) : BagElem S Te A
+      (he : Refines Te A) : BagElem S Te A
 
 /-- The type of a parameter of a quantifier, and what the encoder makes of it: the type of elements
 `Te`, a type of `PureTy`, whose refinements have predicates that call only the functions of
@@ -302,33 +318,29 @@ inductive ParamsOk (S : Sig) (N : Names) (Te : Ty) :
       (hk : ParamKind S N Te t t' k) (hr : ParamsOk S N Te ps ps' ks) :
       ParamsOk S N Te (.Param x t :: ps) (.Param x t' :: ps') (k :: ks)
 
-/-- The types of the elements of bags: integers, booleans, the values of a type parameter, or
-those of a sort without type parameters. -/
-def SimpleTy : Ty → Prop
-  | .IntegerType | .BooleanType | .TypeParameter _ | .ADTType _ [] => True
-  | _ => False
-
-/-- A simple type has no refinements to erase. -/
-theorem SimpleTy.erase_all {T : Ty} (h : SimpleTy T) : erase_all [T] = [T] := by
-  cases T with
-  | ADTType s args =>
-    cases args with
-    | nil => simp [erase]
-    | cons => simp [SimpleTy] at h
-  | _ => simp_all [SimpleTy]
-
-/-- `T0` is a type of elements, and the typing of its values in the program `Q` is determined and
-depends on no environment: which is so of any program unless `T0` is a sort. -/
+/-- `T0` is a type of the elements of bags: it has no refinements, and in the program `Q`, the typing
+of values at a type that the environment makes `T0` is determined, and is that at `T0`. -/
 structure ElemTy (O : Oracle) (Q : Program) (T0 : Ty) : Prop where
-  simple : SimpleTy T0
-  wf : ∀ s, T0 = .ADTType s [] → ∀ tenv vars v, O.WF (.has_type Q (.Env tenv vars) v T0)
-  same : ∀ s, T0 = .ADTType s [] → ∀ tenv vars v,
-    O.has_type Q (.Env tenv vars) v T0 = O.has_type Q (.Env [] []) v T0
+  erased : erase T0 = T0
+  nil : O.resolve [] T0 = T0
+  wf : ∀ tenv vars T v, O.resolve tenv T = T0 → O.WF (.has_type Q (.Env tenv vars) v T)
+  same : ∀ tenv vars T v, O.resolve tenv T = T0 →
+    O.has_type Q (.Env tenv vars) v T = O.has_type Q (.Env [] []) v T0
 
-/-- A type of elements that isn't a sort is one in any program. -/
-theorem ElemTy.of_simple {O : Oracle} {Q : Program} {T0 : Ty} (h : SimpleTy T0)
-    (hn : ∀ s, T0 ≠ .ADTType s []) : ElemTy O Q T0 :=
-  ⟨h, fun s e => absurd e (hn s), fun s e => absurd e (hn s)⟩
+theorem ElemTy.erase_all {O : Oracle} {Q : Program} {T0 : Ty} (h : ElemTy O Q T0) :
+    erase_all [T0] = [T0] := by simp only [Semantics.erase_all, h.erased]
+
+mutual
+/-- The kinds whose types have values in any program: those without values of sorts, whose
+invariants may exclude all. -/
+def inhKind : Kind → Bool
+  | .elem | .int | .bool | .prim _ | .set _ => true
+  | .tuple ks => inhKinds ks
+  | _ => false
+def inhKinds : List Kind → Bool
+  | [] => true
+  | k :: ks => inhKind k && inhKinds ks
+end
 
 /-- Some parameter is a function. -/
 def HasFn (ps : List Param) : Prop := ∃ p ∈ ps, ∃ ts u, paramTy p = .FunctionType ts u
@@ -415,33 +427,36 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
   | assume {Γ : Id → Option Kind} {u : Bool} {p p' b b' : Expr} {k : Kind}
       (hp : Encodes N S Te Γ p p' .bool u) (hb : Encodes N S Te Γ b b' k u) :
       Encodes N S Te Γ (.Assume p b) (.Assume p' b') k u
-  | empty {Γ : Id → Option Kind} (base : Ty) (hbase : base = Te) :
-      Encodes N S Te Γ (.FiniteBag [] base) (.ADT N.wrap [Te] [.ADT N.leaf [Te] []]) .bag false
-  | single {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} (base : Ty)
-      (hbase : base = Te) (n : Int) (hn : 0 < n)
+  -- The literals of bags. Their types may be refined (`Refines`), which their values don't keep:
+  -- that of the input and that of its encoding need not be the same, as a certificate prints a bag of
+  -- one element without its type.
+  | empty {Γ : Id → Option Kind} {base A : Ty} (hbase : Refines Te base) (hA : Refines Te A) :
+      Encodes N S Te Γ (.FiniteBag [] base) (.ADT N.wrap [A] [.ADT N.leaf [A] []]) .bag false
+  | single {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {base A : Ty}
+      (hbase : Refines Te base) (hA : Refines Te A) (n : Int) (hn : 0 < n)
       (hk : BagKind S.elemKind k) (he : Encodes N S Te Γ e e' k false) :
       Encodes N S Te Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n)] base)
-        (.ADT N.wrap [Te] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [Te] [])
-          (.ADT N.node [Te] [.IntegerLiteral 0, .ADT N.leaf [Te] [],
-            .ADT N.elem [Te] [e', .IntegerLiteral n]])]) .bag false
+        (.ADT N.wrap [A] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A] [])
+          (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
+            .ADT N.elem [A] [e', .IntegerLiteral n]])]) .bag false
   /-- A bag of one element with a multiplicity that is a literal that isn't positive is empty,
   and the encoder drops the element. -/
-  | singleZero {Γ : Id → Option Kind} {e : Expr} (base : Ty)
-      (hbase : base = Te) (n : Int) (hn : n ≤ 0) :
+  | singleZero {Γ : Id → Option Kind} {e : Expr} {base A : Ty}
+      (hbase : Refines Te base) (hA : Refines Te A) (n : Int) (hn : n ≤ 0) :
       Encodes N S Te Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n)] base)
-        (.ADT N.wrap [Te] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [Te] [])
-          (.ADT N.node [Te] [.IntegerLiteral 0, .ADT N.leaf [Te] [],
-            .ADT N.leaf [Te] []])]) .bag false
+        (.ADT N.wrap [A] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A] [])
+          (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
+            .ADT N.leaf [A] []])]) .bag false
   /-- A bag of one element with a multiplicity that the encoder tests. -/
-  | singleIf {Γ : Id → Option Kind} {e e' m m' m'' : Expr} {k : Kind} (base : Ty)
-      (hbase : base = Te)
+  | singleIf {Γ : Id → Option Kind} {e e' m m' m'' : Expr} {k : Kind} {base A : Ty}
+      (hbase : Refines Te base) (hA : Refines Te A)
       (hk : BagKind S.elemKind k) (he : Encodes N S Te Γ e e' k false)
       (hm : Encodes N S Te Γ m m' .int false) (hm2 : Encodes N S Te Γ m m'' .int false) :
       Encodes N S Te Γ (.FiniteBag [.ExprPair e m] base)
-        (.ADT N.wrap [Te] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [Te] [])
-          (.ADT N.node [Te] [.IntegerLiteral 0, .ADT N.leaf [Te] [],
-            .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) (.ADT N.elem [Te] [e', m''])
-              (.ADT N.leaf [Te] [])])]) .bag false
+        (.ADT N.wrap [A] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A] [])
+          (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
+            .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) (.ADT N.elem [A] [e', m''])
+              (.ADT N.leaf [A] [])])]) .bag false
   | add {Γ : Id → Option Kind} {b b' b'' e e' : Expr} {k : Kind} (hk : BagKind S.elemKind k)
       (hb : Encodes N S Te Γ b b' .bag false) (ob : IsOperand N b' b'')
       (he : Encodes N S Te Γ e e' k false) :
@@ -544,7 +559,7 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
       Encodes N S Te Γ (.Forall ps body) (.Forall ps' body') .prop u
   | forallUnused {Γ : Id → Option Kind} {u : Bool} {ps : List Param} {body body' : Expr}
       {kb : Kind} (hps : ∀ p ∈ ps, Inhab Te (paramTy p))
-      (hne : ∀ s, S.elemKind ≠ .adt s) (hnf : ¬ HasFn ps)
+      (hne : inhKind S.elemKind = true) (hnf : ¬ HasFn ps)
       (hkb : kb = .bool ∨ Inox.FMono.propForm body = true)
       (hb : Encodes N S Te (fun x => if x ∈ param_ids ps then none else Γ x) body body'
         kb true) :
@@ -589,30 +604,30 @@ inductive Encodes (N : Names) (S : Sig) (Te : Ty) :
         (.UninterpretedCall f (if p then [Te] else []) es') k u
   | error {Γ : Id → Option Kind} {u : Bool} (k : Kind) : Encodes N S Te Γ .Error .Error k u
   | frac {Γ : Id → Option Kind} {u : Bool} (n d : Int) :
-      Encodes N S Te Γ (.FractionLiteral n d) (.FractionLiteral n d) .prim u
+      Encodes N S Te Γ (.FractionLiteral n d) (.FractionLiteral n d) (.prim .real) u
   | bvLit {Γ : Id → Option Kind} {u : Bool} (sg : Bool) (w x : Int) :
-      Encodes N S Te Γ (.BVLiteral sg w x) (.BVLiteral sg w x) .prim u
-  | div {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr}
-      (ha : Encodes N S Te Γ a a' .prim u) (hb : Encodes N S Te Γ b b' .prim u) :
-      Encodes N S Te Γ (.Division a b) (.Division a' b') .prim u
+      Encodes N S Te Γ (.BVLiteral sg w x) (.BVLiteral sg w x) (.prim .bv) u
+  | div {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {c : Inox.Prim.PrimC}
+      (ha : Encodes N S Te Γ a a' (.prim c) u) (hb : Encodes N S Te Γ b b' (.prim c) u) :
+      Encodes N S Te Γ (.Division a b) (.Division a' b') (.prim c) u
   | toSigned {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
-      (ha : Encodes N S Te Γ a a' .prim u) :
-      Encodes N S Te Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') .prim u
+      (ha : Encodes N S Te Γ a a' (.prim .bv) u) :
+      Encodes N S Te Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') (.prim .bv) u
   | strLit {Γ : Id → Option Kind} {u : Bool} (cs : List Int) :
-      Encodes N S Te Γ (.StringLiteral cs) (.StringLiteral cs) .prim u
+      Encodes N S Te Γ (.StringLiteral cs) (.StringLiteral cs) (.prim .string) u
   | strConcat {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr}
-      (ha : Encodes N S Te Γ a a' .prim u) (hb : Encodes N S Te Γ b b' .prim u) :
-      Encodes N S Te Γ (.StringConcat a b) (.StringConcat a' b') .prim u
+      (ha : Encodes N S Te Γ a a' (.prim .string) u) (hb : Encodes N S Te Γ b b' (.prim .string) u) :
+      Encodes N S Te Γ (.StringConcat a b) (.StringConcat a' b') (.prim .string) u
   | strLen {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
-      (ha : Encodes N S Te Γ a a' .prim u) :
+      (ha : Encodes N S Te Γ a a' (.prim .string) u) :
       Encodes N S Te Γ (.StringLength a) (.StringLength a') .int u
   | substr {Γ : Id → Option Kind} {u : Bool} {a a' b b' c c' : Expr}
-      (ha : Encodes N S Te Γ a a' .prim u) (hb : Encodes N S Te Γ b b' .int u)
+      (ha : Encodes N S Te Γ a a' (.prim .string) u) (hb : Encodes N S Te Γ b b' .int u)
       (hc : Encodes N S Te Γ c c' .int u) :
-      Encodes N S Te Γ (.SubString a b c) (.SubString a' b' c') .prim u
+      Encodes N S Te Γ (.SubString a b c) (.SubString a' b' c') (.prim .string) u
   | toUnsigned {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
-      (ha : Encodes N S Te Γ a a' .prim u) :
-      Encodes N S Te Γ (.BVSignedToUnsigned a) (.BVSignedToUnsigned a') .prim u
+      (ha : Encodes N S Te Γ a a' (.prim .bv) u) :
+      Encodes N S Te Γ (.BVSignedToUnsigned a) (.BVSignedToUnsigned a') (.prim .bv) u
   /-- The operators on primitive values, which the encoders keep: their operands are encoded at
   their kinds. -/
   | primOp {Γ : Id → Option Kind} {u : Bool} {e e' : Expr} {es es' : List Expr}
@@ -686,7 +701,8 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (K : Value → Prop)
       (hps : ps' = encParams N ps) (hnb : noBagPs N ps = true) :
       Rel O P N K E T0 Ko S (.fn ks k) (.ClosureV ps body (.Env tys vars))
         (.ClosureV ps' body' (.Env tys' vars'))
-  | prim (v : Value) (h : IsPrim v = true) : Rel O P N K E T0 Ko S .prim v v
+  | prim (c : Inox.Prim.PrimC) (v : Value) (h : c.has v = true) :
+      Rel O P N K E T0 Ko S (.prim c) v v
   | other (a : Id) (v : Value) (h : Ko v) : Rel O P N K E T0 Ko S (.other a) v v
   | app {c s : Id} {fs : List (Id × Kind)} {ks : List Kind} {tps tps' : List Ty}
       {vs vs' : List Value} (h : S.pctors c = some (s, fs))
@@ -776,9 +792,10 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   noClosure : ∀ v, K v → has_closure v = false
   elemTyS : ElemTy O Ps T0
   elemTy : ElemTy O P T0
-  /-- Where the type of the elements is a sort, the elements are the values of that sort, which
-  isn't the encoder's. -/
-  adtK : ∀ s, T0 = .ADTType s [] → S.elemKind = .adt s ∧ s ≠ N.wbag
+  /-- The type of the elements has no bags. -/
+  noBag : encTy N T0 = T0 ∧ noBag N T0 = true
+  /-- The type of the elements has values, unless their kind says that it may have none. -/
+  inhab : inhKind S.elemKind = true → ∃ v, O.has_type P (.Env [] []) v T0 = true
   elemsS : ∀ v, O.has_type Ps (.Env [] []) v T0 = O.has_type P (.Env [] []) v T0
   kindK : S.elemKind ≠ .elem → ∀ v, Rel O P N K E T0 Ko S S.elemKind v v → K v
   noFunEq : S.extEq = false → ∃ fns cs ss is ft, Ps = .Program fns cs ss is .NoFunctionEquality ft
@@ -786,17 +803,7 @@ structure Base (O : Oracle) (Ps P : Program) (N : Names) (K : Value → Prop)
   sortsP : SortsIn S.sorts S.invs P
 
 theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : ElemTy O P T0) (v : Value) :
-    O.WF (.has_type P (.Env [] []) v T0) := by
-  have h := hs.simple
-  cases T0 with
-  | ADTType s args =>
-    cases args with
-    | nil => exact hs.wf s rfl [] [] v
-    | cons => simp [SimpleTy] at h
-  | _ =>
-    first
-      | (simp [SimpleTy] at h; done)
-      | wf_leaf
+    O.WF (.has_type P (.Env [] []) v T0) := hs.wf [] [] T0 v hs.nil
 
 theorem tparam_wf {O : Oracle} {P : Program} {N : Names} {T0 : Ty} (hs : ElemTy O P T0)
     (bs : List Binding) (v : Value) :
@@ -844,11 +851,11 @@ theorem elem_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) :
       | elem _ hw => rw [hB.keyS.eq _ _ _ hv hw, hB.key.eq _ _ _ hv hw]
   | .int, _, _, _, ha, hb => by cases ha; cases hb; simp only [hB.sound.value_eq]
   | .bool, _, _, _, ha, hb => by cases ha; cases hb; simp only [hB.sound.value_eq]
-  | .prim, _, a, _, ha, _ => by
+  | .prim c, _, a, _, ha, _ => by
     cases ha with
-    | prim _ hv =>
+    | prim _ _ hv =>
       rw [hB.sound.value_eq, hB.sound.value_eq (P := P)]
-      cases a <;> simp_all [IsPrim]
+      cases a <;> cases c <;> simp_all [Inox.Prim.PrimC.has]
   | .other _, _, _, _, ha, hb => by
     cases ha with
     | other _ _ hv => cases hb with
@@ -1252,13 +1259,13 @@ theorem rel_value_eq (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {A : Id �
     intro hfo b b' _ r he
     rw [hB.sound.value_eq] at he
     cases he
-  | prim v hv =>
+  | prim c v hv =>
     intro hfo b b' hb r he
     cases hb with
-    | prim _ hw =>
+    | prim _ _ hw =>
       refine same ?_
       rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := Ps)]
-      cases v <;> simp_all [IsPrim]
+      cases v <;> cases c <;> simp_all [Inox.Prim.PrimC.has]
   | set t xs hk hxs _ =>
     intro hfo b b' hb r he
     cases hb with
@@ -1646,28 +1653,87 @@ theorem resolve_te (hO : O.Sound) {Te T0 : Ty} {tenv : List TypeBinding}
   simp only [List.cons.injEq] at h
   exact h.1
 
-/-- A type that resolves to a simple type is its own encoding, and doesn't use the datatype of
-the encoder. -/
-theorem teOk_of_simple (hO : O.Sound) {N : Names} {Te T0 : Ty} {tenv : List TypeBinding}
-    (hs : SimpleTy T0) (hb : ∀ s, T0 = .ADTType s [] → s ≠ N.wbag)
+mutual
+/-- A type that resolves to one without bags has none, and is its own encoding. -/
+theorem noBag_of_resolve (hO : O.Sound) {N : Names} {tenv : List TypeBinding} : ∀ {T : Ty},
+    encTy N (O.resolve tenv T) = O.resolve tenv T → noBag N (O.resolve tenv T) = true →
+      encTy N T = T ∧ noBag N T = true
+  | .TypeParameter _, _, _ => ⟨rfl, rfl⟩
+  | .TupleType ts, h1, h2 => by
+    rw [hO.resolve] at h1 h2
+    simp only [encTy, noBag, Ty.TupleType.injEq] at h1 h2 ⊢
+    exact noBags_of_resolve hO h1 h2
+  | .SetType t, h1, h2 => by
+    rw [hO.resolve] at h1 h2
+    simp only [encTy, noBag, Ty.SetType.injEq] at h1 h2 ⊢
+    exact noBag_of_resolve hO h1 h2
+  | .BagType t, h1, _ => by rw [hO.resolve] at h1; simp [encTy] at h1
+  | .MapType k t, h1, h2 => by
+    rw [hO.resolve] at h1 h2
+    simp only [encTy, noBag, Ty.MapType.injEq, Bool.and_eq_true] at h1 h2 ⊢
+    have a := noBag_of_resolve hO h1.1 h2.1
+    have b := noBag_of_resolve hO h1.2 h2.2
+    exact ⟨⟨a.1, b.1⟩, a.2, b.2⟩
+  | .FunctionType ts t, h1, h2 => by
+    rw [hO.resolve] at h1 h2
+    simp only [encTy, noBag, Ty.FunctionType.injEq, Bool.and_eq_true] at h1 h2 ⊢
+    have a := noBags_of_resolve hO h1.1 h2.1
+    have b := noBag_of_resolve hO h1.2 h2.2
+    exact ⟨⟨a.1, b.1⟩, a.2, b.2⟩
+  | .ADTType s ts, h1, h2 => by
+    rw [hO.resolve] at h1 h2
+    simp only [encTy, noBag, Ty.ADTType.injEq, true_and, Bool.and_eq_true] at h1 h2 ⊢
+    have a := noBags_of_resolve hO h1 h2.2
+    exact ⟨a.1, h2.1, a.2⟩
+  | .RefinementType _ t _, h1, h2 => by
+    rw [hO.resolve] at h1 h2
+    simp only [encTy, noBag, Ty.RefinementType.injEq, true_and, and_true] at h1 h2 ⊢
+    exact noBag_of_resolve hO h1 h2
+  | .PiType ps t, h1, h2 => by
+    rw [hO.resolve] at h1 h2
+    simp only [encTy, noBag, Ty.PiType.injEq, Bool.and_eq_true] at h1 h2 ⊢
+    have a := noBagPs_of_resolve hO h1.1 h2.1
+    have b := noBag_of_resolve hO h1.2 h2.2
+    exact ⟨⟨a.1, b.1⟩, a.2, b.2⟩
+  | .SigmaType ps t, h1, h2 => by
+    rw [hO.resolve] at h1 h2
+    simp only [encTy, noBag, Ty.SigmaType.injEq, Bool.and_eq_true] at h1 h2 ⊢
+    have a := noBagPs_of_resolve hO h1.1 h2.1
+    have b := noBag_of_resolve hO h1.2 h2.2
+    exact ⟨⟨a.1, b.1⟩, a.2, b.2⟩
+  | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _ | .RealType, _, _
+  | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _ | .RoundingModeType, _, _
+  | .PropType, _, _ => ⟨rfl, rfl⟩
+theorem noBags_of_resolve (hO : O.Sound) {N : Names} {tenv : List TypeBinding} : ∀ {ts : List Ty},
+    encTys N (O.resolve_all tenv ts) = O.resolve_all tenv ts →
+      noBags N (O.resolve_all tenv ts) = true → encTys N ts = ts ∧ noBags N ts = true
+  | [], _, _ => ⟨rfl, rfl⟩
+  | t :: ts, h1, h2 => by
+    rw [hO.resolve_all] at h1 h2
+    simp only [encTys, noBags, List.cons.injEq, Bool.and_eq_true] at h1 h2 ⊢
+    have a := noBag_of_resolve hO h1.1 h2.1
+    have b := noBags_of_resolve hO h1.2 h2.2
+    exact ⟨⟨a.1, b.1⟩, a.2, b.2⟩
+theorem noBagPs_of_resolve (hO : O.Sound) {N : Names} {tenv : List TypeBinding} :
+    ∀ {ps : List Param}, encParams N (O.resolve_params tenv ps) = O.resolve_params tenv ps →
+      noBagPs N (O.resolve_params tenv ps) = true → encParams N ps = ps ∧ noBagPs N ps = true
+  | [], _, _ => ⟨rfl, rfl⟩
+  | .Param x t :: ps, h1, h2 => by
+    rw [hO.resolve_params] at h1 h2
+    simp only [encParams, noBagPs, List.cons.injEq, Param.Param.injEq, true_and,
+      Bool.and_eq_true] at h1 h2 ⊢
+    have a := noBag_of_resolve hO h1.1 h2.1
+    have b := noBagPs_of_resolve hO h1.2 h2.2
+    exact ⟨⟨a.1, b.1⟩, a.2, b.2⟩
+end
+
+/-- The type of the elements is its own encoding, and doesn't use the datatype of the encoder. -/
+theorem elem_noBag (hO : O.Sound) {N : Names} {Te T0 : Ty} {tenv : List TypeBinding}
+    (hb : encTy N T0 = T0 ∧ noBag N T0 = true)
     (h : O.resolve_all tenv [Te] = [T0]) : encTy N Te = Te ∧ noBag N Te = true := by
-  rw [hO.resolve_all] at h
-  simp only [List.cons.injEq] at h
-  replace h := h.1
-  cases Te with
-  | ADTType s args =>
-    rw [hO.resolve] at h
-    dsimp only at h
-    cases args with
-    | nil =>
-      rw [hO.resolve_all] at h
-      simp [encTy, encTys, noBag, noBags, hb s h.symm]
-    | cons t ts => rw [hO.resolve_all] at h; subst h; simp [SimpleTy] at hs
-  | _ =>
-    rw [hO.resolve] at h
-    first
-      | (subst h; simp [SimpleTy] at hs; done)
-      | exact ⟨rfl, rfl⟩
+  have h := resolve_te hO h
+  subst h
+  exact noBag_of_resolve hO hb.1 hb.2
 
 /-- Types that are all the type of the elements resolve alike where it does. -/
 theorem resolve_all_te (hO : O.Sound) {Te T0 : Ty} {tenv : List TypeBinding}
@@ -1691,7 +1757,7 @@ theorem resolve_all_te (hO : O.Sound) {Te T0 : Ty} {tenv : List TypeBinding}
 theorem rel_flat {k : Kind} {v v' : Value} (h : Rel O P N K E T0 Ko S k v v') :
     FlatKind S k → v = v' := by
   induction h with
-  | int | bool | tupleNil => intro _; rfl
+  | int | bool | prim | tupleNil => intro _; rfl
   | tupleCons _ _ ih ihr =>
     intro hf
     cases hf with
@@ -1726,7 +1792,8 @@ theorem rel_bagKind (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
       subst e
       exact ⟨rfl, hB.kindK hκ v h⟩
 
-theorem real_prim {n d : Int} {v : Value} (h : real n d = .Ok v) : IsPrim v = true := by
+theorem real_prim {n d : Int} {v : Value} (h : real n d = .Ok v) :
+    Inox.Prim.PrimC.real.has v = true := by
   unfold real at h
   split at h
   · cases h
@@ -1753,15 +1820,6 @@ theorem eint_of {O : Oracle} {P : Program} {fuel : Int} {env : Env} {a : Expr} {
     · cases h
   · cases h
   · cases h
-
-theorem arith_div_prim {a b v : Value} (h : arith_div a b = .Ok v) : IsPrim v = true := by
-  unfold arith_div at h
-  simp only [] at h
-  repeat' split at h
-  all_goals first
-    | exact real_prim h
-    | (cases h; simp [bv, IsPrim])
-    | cases h
 
 theorem eval_set_ok {Q : Program} {fuel : Int} {env : Env} {e : Expr} {b : Value}
     (h : feval_setA A noGraph O Q fuel env e = .Ok b) :
@@ -1911,79 +1969,6 @@ theorem resolve_bind (hO : O.Sound) (A : Id) (Te : Ty) (tenv : List TypeBinding)
   rw [hO.resolve (bind_types [A] [Te] tenv) (.TypeParameter A)]
   simp [bind_types, lookup_type]
 
-theorem has_type_simple_wf (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : ElemTy O Q T0)
-    (v : Value) : ∀ (tenv : List TypeBinding) (vars : List Binding) (T : Ty),
-      O.resolve tenv T = T0 → O.WF (.has_type Q (.Env tenv vars) v T)
-  | tenv, vars, T, h => by
-    rw [hO.resolve] at h
-    cases T <;> simp only [] at h
-    case TypeParameter x =>
-      cases hl : lookup_type tenv x with
-      | none =>
-        have hl' : lookup_type (env_types (.Env tenv vars)) x = none := hl
-        exact Oracle.WF.intro fun qa hqa => by
-          rw [Oracle.rhsWith_tparam_none _ hl', Oracle.rhsWith_tparam_none _ hl']
-      | some b =>
-        cases b with
-        | TypeBinding y u uenv =>
-        rw [hl] at h
-        have := lookup_type_size hl
-        obtain ⟨β, d⟩ := has_type_simple_wf hO Q hs v uenv [] u h
-        exact ⟨β, Oracle.Det.tparam (env := .Env tenv vars) hl d⟩
-    case ADTType s args =>
-      obtain rfl : args = [] := by
-        have h0 := hs.simple
-        subst h
-        cases args with
-        | nil => rfl
-        | cons t ts => rw [hO.resolve_all] at h0; simp [SimpleTy] at h0
-      rw [hO.resolve_all] at h
-      subst h
-      exact hs.wf s rfl tenv vars v
-    all_goals first
-      | (subst h; have h0 := hs.simple; simp [SimpleTy] at h0; done)
-      | wf_leaf
-termination_by tenv => sizeOf tenv
-
-/-- Values of a simple type have it in an environment whatever the environment, when the type
-resolves to it there. -/
-theorem has_type_simple (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : ElemTy O Q T0) (v : Value) :
-    ∀ (tenv : List TypeBinding) (vars : List Binding) (T : Ty), O.resolve tenv T = T0 →
-      O.has_type Q (.Env tenv vars) v T = O.has_type Q (.Env [] []) v T0
-  | tenv, vars, T, h => by
-    have hw := has_type_simple_wf hO Q hs v tenv vars T h
-    rw [hO.resolve] at h
-    cases T <;> simp only [] at h
-    case TypeParameter x =>
-      cases hl : lookup_type tenv x with
-      | none =>
-        rw [hl] at h
-        subst h
-        rw [hO.has_type _ _ _ _ hw, hO.has_type _ _ _ _ (by wf_leaf)]
-        simp [env_types, hl, lookup_type]
-      | some b =>
-        cases b with
-        | TypeBinding y u uenv =>
-        rw [hl] at h
-        have := lookup_type_size hl
-        rw [hO.has_type _ _ _ _ hw]
-        simp only [env_types, hl]
-        exact has_type_simple hO Q hs v uenv [] u h
-    case ADTType s args =>
-      obtain rfl : args = [] := by
-        have h0 := hs.simple
-        subst h
-        cases args with
-        | nil => rfl
-        | cons t ts => rw [hO.resolve_all] at h0; simp [SimpleTy] at h0
-      rw [hO.resolve_all] at h
-      subst h
-      exact hs.same s rfl tenv vars v
-    all_goals first
-      | (subst h; have h0 := hs.simple; simp [SimpleTy] at h0; done)
-      | (subst h; (rw [hO.has_type, hO.has_type] <;> ewf))
-termination_by tenv => sizeOf tenv
-
 theorem map_has_type_mem (hO : O.Sound) {Q : Program} {env : Env} {u t : Ty} :
     ∀ {xs : List MapEntry}, O.WF (.map_has_type Q env xs u t) →
       O.map_has_type Q env xs u t = true →
@@ -2041,7 +2026,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
   | prim hp =>
     intro _ h
     cases hp <;> (rw [hO.has_type] at h <;> try (first | ewf)) <;>
-      (cases v <;> simp at h) <;> exact .prim _ rfl
+      (cases v <;> simp at h) <;> exact .prim _ _ rfl
   | @tparam a h =>
     intro hC hty
     cases n with
@@ -2269,71 +2254,31 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
 A quantifier over bags ranges over the encoder's datatype on the encoded side. Each value of a
 parameter relates to one of the encoded parameter, and the other way round. -/
 
-/-- A type that erases to one that resolves to a type of elements is that type, or a refinement of
-such a type. -/
-theorem elem_base (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} {B : List Id}
-    {Te T0 : Ty} (hs : SimpleTy T0) {tys : List TypeBinding} (hT : O.resolve tys Te = T0) {A : Ty}
-    (h : PureTy D ok R B A) (he : erase A = Te) :
-    A = Te ∨ ∃ x t p, A = .RefinementType x t p ∧ PureTy D ok R B t ∧ erase t = Te := by
-  have no : ∀ ts, O.resolve_all tys ts = [] → ts = [] := by
-    intro ts h
-    cases ts with
-    | nil => rfl
-    | cons _ _ => rw [hO.resolve_all] at h; simp at h
-  subst he
+/-- A refinement of a type resolves to the same type up to refinements. -/
+theorem refines_erase (hO : O.Sound) (tys : List TypeBinding) : ∀ {T A : Ty}, Refines T A →
+    erase (O.resolve tys A) = erase (O.resolve tys T)
+  | _, _, .refl => rfl
+  | _, _, .refine h => by
+    rw [hO.resolve]
+    simpa only [erase] using refines_erase hO tys h
+  | _, _, .tupleCons h hr => by
+    have e1 := refines_erase hO tys h
+    have e2 := refines_erase hO tys hr
+    simp only [hO.resolve tys (.TupleType _), erase, Ty.TupleType.injEq] at e2 ⊢
+    simp only [hO.resolve_all tys (_ :: _), erase_all, e1, e2]
+
+/-- The types of the elements that a refinement of the type of elements gives resolve to `T0`, up
+to refinements. -/
+theorem elem_erase (hO : O.Sound) {Te T0 : Ty} (hs : erase T0 = T0) {tys : List TypeBinding}
+    (hT : O.resolve tys Te = T0) {A : Ty} (hA : Refines Te A) :
+    erase_all (O.resolve_all tys [A]) = [T0] := by
+  simp only [hO.resolve_all, erase_all, List.cons.injEq, and_true]
+  rw [refines_erase hO tys hA, hT, hs]
+
+theorem BagElem.refines {Te A : Ty} (h : BagElem S Te A) : Refines Te A := by
   cases h with
-  | refine ht _ _ => exact .inr ⟨_, _, _, rfl, ht, by simp [erase]⟩
-  | int | bool | tparam _ => exact .inl (by simp [erase])
-  | prim h => cases h <;> exact .inl (by simp [erase])
-  | @adt s args _ _ _ _ _ _ =>
-    simp only [erase] at hT
-    rw [hO.resolve] at hT
-    subst hT
-    simp only [] at hs
-    have h1 : O.resolve_all tys (erase_all args) = [] := by
-      cases h : O.resolve_all tys (erase_all args) with
-      | nil => rfl
-      | cons _ _ => rw [h] at hs; simp [SimpleTy] at hs
-    have h2 := no _ h1
-    cases args with
-    | nil => exact .inl (by simp [erase, erase_all])
-    | cons _ _ => simp [erase_all] at h2
-  | _ => simp only [erase] at hT; rw [hO.resolve] at hT; subst hT; simp [SimpleTy] at hs
-
-/-- The types of the elements that a quantifier over bags may give resolve to `T0`, up to
-refinements. -/
-theorem elem_erase (hO : O.Sound) {Te T0 : Ty} (hs : SimpleTy T0) {tys : List TypeBinding}
-    (hT : O.resolve tys Te = T0) : ∀ {A : Ty}, BagElem S Te A →
-      erase_all (O.resolve_all tys [A]) = [T0]
-  | _, .elem h => by
-    subst h
-    simp only [hO.resolve_all, hT]
-    exact hs.erase_all
-  | A, .pure h he => by
-    rcases elem_base hO hs hT h he with rfl | ⟨x, t, p, rfl, ht, he'⟩
-    · simp only [hO.resolve_all, hT]
-      exact hs.erase_all
-    · have ih := elem_erase hO hs hT (.pure ht he')
-      simp only [hO.resolve_all, erase_all, List.cons.injEq, and_true] at ih ⊢
-      rw [hO.resolve]
-      simpa only [erase] using ih
-
-/-- A value of a type of elements has the type of the elements. -/
-theorem elem_typed (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts S.invs Q)
-    (hW : SortsWF S.sorts S.ok (Inox.CallPred.Pred S.calls))
-    (hD : Inox.CallPred.Defines S.calls Q) (hI : Inox.CallPred.InvCalls S.sorts S.calls Q)
-    {Te T0 : Ty} (hs : ElemTy O Q T0) {tys : List TypeBinding} (hT : O.resolve tys Te = T0)
-    (vars : List Binding) (v : Value) : ∀ {A : Ty}, BagElem S Te A →
-      O.has_type Q (.Env tys vars) v A = true → O.has_type Q (.Env [] []) v T0 = true
-  | _, .elem h, hv => by
-    subst h
-    rwa [has_type_simple hO Q hs v tys vars _ hT] at hv
-  | A, .pure h he, hv => by
-    rcases elem_base hO hs.simple hT h he with rfl | ⟨x, t, p, rfl, ht, he'⟩
-    · rwa [has_type_simple hO Q hs v tys vars _ hT] at hv
-    · rw [hO.has_type _ _ _ _ (pure_wf hO hQ hW (Inox.CallPred.pred_wf hD hI) (n := 0)
-        (tenv' := tys) vars h (by simp [Cond]) v), Bool.and_eq_true] at hv
-      exact elem_typed hO hQ hW hD hI hs hT vars v (.pure ht he') hv.1
+  | elem h => subst h; exact .refl
+  | pure _ h => exact h
 
 /-- The typing of a list of values, where that of their tuple is well-founded. -/
 theorem have_types_wf (hO : O.Sound) {Q : Program} {env : Env} {vs : List Value} {ts : List Ty}
@@ -2360,6 +2305,86 @@ theorem tuple_typed (hO : O.Sound) {Q : Program} {env : Env} {v : Value} {vs : L
   rw [hO.has_type _ _ _ _ w', hO.has_type _ _ _ _ h2]
   simp only
   rw [hO.have_types _ _ _ _ w]
+
+/-- A value of a refinement of a type is of the type. -/
+theorem refines_typed (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts S.invs Q)
+    (hW : SortsWF S.sorts S.ok (Inox.CallPred.Pred S.calls))
+    (hD : Inox.CallPred.Defines S.calls Q) (hI : Inox.CallPred.InvCalls S.sorts S.calls Q)
+    (tys : List TypeBinding) (vars : List Binding) : ∀ {T A : Ty}, Refines T A →
+      PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] A →
+      PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] T ∧
+        ∀ v, O.has_type Q (.Env tys vars) v A = true → O.has_type Q (.Env tys vars) v T = true
+  | _, _, .refl, h => ⟨h, fun _ hv => hv⟩
+  | _, .RefinementType _ t _, .refine he, h => by
+    have ht : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t := by
+      cases h with
+      | prim h => cases h
+      | refine ht _ _ => exact ht
+    obtain ⟨hp, ih⟩ := refines_typed hO hQ hW hD hI tys vars he ht
+    refine ⟨hp, fun v hv => ih v ?_⟩
+    rw [hO.has_type _ _ _ _ (pure_wf hO hQ hW (Inox.CallPred.pred_wf hD hI) (n := 0)
+      (tenv' := tys) vars h (by simp [Cond]) v), Bool.and_eq_true] at hv
+    exact hv.1
+  | _, _, .tupleCons (t := t) (t' := t') (ts := ts) (ts' := ts') he hr, h => by
+    have hc : ∀ u ∈ t' :: ts', PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] u := by
+      cases h with
+      | prim h => cases h
+      | tuple h => exact h
+    have h1 := hc t' (by simp)
+    have h2 : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] (.TupleType ts') :=
+      .tuple fun u hu => hc u (by simp [hu])
+    obtain ⟨p1, ih1⟩ := refines_typed hO hQ hW hD hI tys vars he h1
+    obtain ⟨p2, ih2⟩ := refines_typed hO hQ hW hD hI tys vars hr h2
+    have w : ∀ {A : Ty}, PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] A → ∀ v,
+        O.WF (.has_type Q (.Env tys vars) v A) := fun hA v =>
+      pure_wf hO hQ hW (Inox.CallPred.pred_wf hD hI) (n := 0) (tenv' := tys) vars hA
+        (by simp [Cond]) v
+    refine ⟨.tuple fun u hu => ?_, fun v hv => ?_⟩
+    · rcases List.mem_cons.1 hu with rfl | hu
+      · exact p1
+      · cases p2 with
+        | prim h => cases h
+        | tuple h => exact h u hu
+    · have wv := w h v
+      cases v
+      case TupleV vs =>
+        cases vs with
+        | nil =>
+          rw [hO.has_type _ _ _ _ wv] at hv
+          simp only at hv
+          rw [hO.have_types _ _ _ _ (have_types_wf hO wv)] at hv
+          simp at hv
+        | cons v vs =>
+          rw [(tuple_typed hO (w h1 v) (w h2 (.TupleV vs))).2, Bool.and_eq_true] at hv
+          rw [(tuple_typed hO (w p1 v) (w p2 (.TupleV vs))).2, ih1 v hv.1, ih2 _ hv.2]
+          rfl
+      all_goals
+        rw [hO.has_type _ _ _ _ wv] at hv
+        simp at hv
+
+/-- A value of a type of elements has the type of the elements. -/
+theorem elem_typed (hO : O.Sound) {Q : Program} (hQ : SortsIn S.sorts S.invs Q)
+    (hW : SortsWF S.sorts S.ok (Inox.CallPred.Pred S.calls))
+    (hD : Inox.CallPred.Defines S.calls Q) (hI : Inox.CallPred.InvCalls S.sorts S.calls Q)
+    {Te T0 : Ty} (hs : ElemTy O Q T0) {tys : List TypeBinding} (hT : O.resolve tys Te = T0)
+    (vars : List Binding) (v : Value) {A : Ty} (hA : BagElem S Te A)
+    (hv : O.has_type Q (.Env tys vars) v A = true) : O.has_type Q (.Env [] []) v T0 = true := by
+  rw [← hs.same tys vars _ v hT]
+  cases hA with
+  | elem h => rwa [h]
+  | pure h he => exact (refines_typed hO hQ hW hD hI tys vars he h).2 v hv
+
+/-- The type arguments of the construction of a bag, at a refinement of the type of elements. -/
+theorem lit_types (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {Te A : Ty}
+    {tys : List TypeBinding} (hT : O.resolve_all tys [Te] = [T0]) (hA : Refines Te A) :
+    erase_all (O.resolve_all tys [A]) = [T0] :=
+  elem_erase hB.sound hB.elemTyS.erased (resolve_te hB.sound hT) hA
+
+/-- The type of a literal of bags is that of the elements, up to refinements. -/
+theorem lit_erase (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {Te A : Ty}
+    {tys : List TypeBinding} (hT : O.resolve_all tys [Te] = [T0]) (hA : Refines Te A) :
+    erase (O.resolve tys A) = erase T0 := by
+  rw [refines_erase hB.sound tys hA, resolve_te hB.sound hT]
 
 /-- The typing of values as `t` in one program and as `t'` in the other: it is well-founded, and
 each value of one relates to one of the other. -/
@@ -2421,19 +2446,19 @@ theorem bag_alike (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
   have wS : ∀ vars v, O.WF (.has_type Ps (.Env tys vars) v A) := fun vars v => by
     cases hA with
-    | elem h => subst h; exact has_type_simple_wf hO Ps hB.elemTyS v tys vars _ hT
+    | elem h => subst h; exact hB.elemTyS.wf tys vars _ v hT
     | pure h _ => exact pure_wf hO hB.sortsS hSo.1 pS (n := 0) (tenv' := tys) vars h (by simp [Cond]) v
   have wP : ∀ vars v, O.WF (.has_type P (.Env tys' vars) v A) := fun vars v => by
     cases hA with
-    | elem h => subst h; exact has_type_simple_wf hO P hB.elemTy v tys' vars _ hT'
+    | elem h => subst h; exact hB.elemTy.wf tys' vars _ v hT'
     | pure h _ => exact pure_wf hO hB.sortsP hSo.1 pP (n := 0) (tenv' := tys') vars h (by simp [Cond]) v
   have same : ∀ vars vars' v, O.has_type Ps (.Env tys vars) v A = O.has_type P (.Env tys' vars') v A :=
     fun vars vars' v => by
       cases hA with
       | elem h =>
         subst h
-        rw [has_type_simple hO Ps hB.elemTyS v tys vars _ hT,
-          has_type_simple hO P hB.elemTy v tys' vars' _ hT']
+        rw [hB.elemTyS.same tys vars _ v hT,
+          hB.elemTy.same tys' vars' _ v hT']
         exact hB.elemsS v
       | pure h _ =>
         exact has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
@@ -2442,8 +2467,8 @@ theorem bag_alike (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   have toK : ∀ vars v, O.has_type Ps (.Env tys vars) v A = true → K v := fun vars v h =>
     hB.elems v ((hB.elemsS v).symm.trans (elem_typed hO hB.sortsS hSo.1 hC.1 (invCalls hSo hB.sortsS) hB.elemTyS hT
       vars v hA h))
-  have eS := elem_erase hO hB.elemTyS.simple hT hA
-  have eP := elem_erase hO hB.elemTy.simple hT' hA
+  have eS := elem_erase hO hB.elemTyS.erased hT hA.refines
+  have eP := elem_erase hO hB.elemTy.erased hT' hA.refines
   have wbS := fun vars v => bag_wf (wS vars) v
   have entries_wf : ∀ vars xs, O.WF (.bag_has_type Ps (.Env tys vars) xs A) := by
     intro vars xs
@@ -2456,8 +2481,7 @@ theorem bag_alike (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       wf_of [wx, ih]
   have eS' : erase (O.resolve tys A) = T0 := by
     simpa only [hO.resolve_all, erase_all, List.cons.injEq, and_true] using eS
-  have e0 : erase T0 = T0 := by
-    simpa only [erase_all, List.cons.injEq, and_true] using hB.elemTyS.simple.erase_all
+  have e0 : erase T0 = T0 := hB.elemTyS.erased
   refine ⟨wbS, fun vars v => wrap_wf hO hB.names hB.bags hB.sort hB.onlyTrees hB.wrap hB.onlyWrap
     (wP []) v vars, fun vars vars' v hv => ?_, fun vars vars' v' hv => ?_⟩
   · rw [hO.has_type _ _ _ _ (wbS vars v)] at hv
@@ -2557,13 +2581,13 @@ theorem param_alike (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
   induction h with
   | elem h =>
     subst h
-    refine self (fun vars v => has_type_simple_wf hO Ps hB.elemTyS v tys vars _ hT)
-      (fun vars v => has_type_simple_wf hO P hB.elemTy v tys' vars _ hT') (fun vars vars' v => ?_)
+    refine self (fun vars v => hB.elemTyS.wf tys vars _ v hT)
+      (fun vars v => hB.elemTy.wf tys' vars _ v hT') (fun vars vars' v => ?_)
       fun vars v hv => ?_
-    · rw [has_type_simple hO Ps hB.elemTyS v tys vars _ hT,
-        has_type_simple hO P hB.elemTy v tys' vars' _ hT']
+    · rw [hB.elemTyS.same tys vars _ v hT,
+        hB.elemTy.same tys' vars' _ v hT']
       exact hB.elemsS v
-    · rw [has_type_simple hO Ps hB.elemTyS v tys vars _ hT] at hv
+    · rw [hB.elemTyS.same tys vars _ v hT] at hv
       exact .elem v (hB.elems v ((hB.elemsS v).symm.trans hv))
   | pure h =>
     exact self
@@ -2743,79 +2767,32 @@ theorem ht_len (hO : O.Sound) (Q : Program) (env : Env) (vs : List Value) (ts : 
     (h : O.have_types Q env vs ts = true) : vs.length = ts.length :=
   Inox.Typing.have_types_length hO vs ts h
 
-/-- A value of a simple type, and a literal of it. -/
-def valOf : Ty → Value
-  | .BooleanType => .BoolV true
-  | _ => .IntV 0
-
-def litOf : Ty → Expr
-  | .BooleanType => .BooleanLiteral true
-  | _ => .IntegerLiteral 0
-
-theorem valOf_typed (hO : O.Sound) (Q : Program) {T0 : Ty} (hs : ElemTy O Q T0)
-    (hn : ∀ s, T0 ≠ .ADTType s []) : O.has_type Q (.Env [] []) (valOf T0) T0 = true := by
-  have h := hs.simple
-  cases T0 with
-  | ADTType s args =>
-    cases args with
-    | nil => exact absurd rfl (hn s)
-    | cons => simp [SimpleTy] at h
-  | _ =>
-    first
-      | (simp [SimpleTy] at h; done)
-      | ((rw [hO.has_type] <;> try wf_leaf); simp [valOf, env_types, lookup_type])
-
-theorem litOf_eval (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
-    eval O Q true fuel env (litOf T) = .Ok (valOf T) := by
-  cases T <;> simp [litOf, valOf, eval]
-
-theorem litOf_eval_with (qa : Question → Bool) (Q : Program) (fuel : Int) (env : Env) (T : Ty) :
-    eval_with O qa Q true fuel env (litOf T) = .Ok (valOf T) := by
-  cases T <;> simp [litOf, valOf, eval_with]
-
 theorem param_types_map : ∀ (ts : List Ty), param_types (ts.map (Param.Param "_")) = ts
   | [] => by simp [param_types]
   | t :: ts => by simp [param_types, param_types_map ts]
 
-/-- A type that the type arguments make simple has no refinements to erase. -/
-theorem erase_of_simple (hO : O.Sound) {T0 : Ty} (hs : SimpleTy T0) :
-    ∀ (tenv : List TypeBinding) (T : Ty), O.resolve tenv T = T0 → erase T = T
-  | tenv, T, h => by
-    rw [hO.resolve] at h
-    cases T with
-    | ADTType s args =>
-      subst h
-      cases args with
-      | nil => simp [erase, erase_all]
-      | cons t ts =>
-        simp only [] at hs
-        rw [hO.resolve_all] at hs
-        simp [SimpleTy] at hs
-    | _ =>
-      simp only [] at h
-      first | rfl | (simp [erase]; done) | (subst h; simp [SimpleTy] at hs)
-
 open Classical in
 /-- Types of `Inhab` have values in any program, of a determined typing. -/
 theorem inhab_det (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
-    (hn : ∀ s, T0 ≠ .ADTType s []) {t : Ty} (h : Inhab Te t) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
+    (hn : ∃ v, O.has_type Q (.Env [] []) v T0 = true) {t : Ty} (h : Inhab Te t) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
     ∃ v, O.Det (.has_type Q (.Env tys vars) v t) true := by
-  have hel : O.Det (.has_type Q (.Env tys vars) (valOf T0) Te) true :=
-    hO.det_true (has_type_simple_wf hO Q hs _ tys vars _ hT)
-      (by rw [Oracle.answer, has_type_simple hO Q hs _ tys vars _ hT]; exact valOf_typed hO Q hs hn)
+  obtain ⟨w, hw⟩ := hn
   cases h with
   | int => exact ⟨.IntV 0, Oracle.Det.leaf fun _ _ => rfl⟩
   | bool => exact ⟨.BoolV true, Oracle.Det.leaf fun _ _ => rfl⟩
-  | @elem a h => subst h; exact ⟨valOf T0, hel⟩
+  | @elem a h =>
+    subst h
+    exact ⟨w, hO.det_true (hs.wf tys vars _ w hT)
+      (by rw [Oracle.answer, hs.same tys vars _ w hT]; exact hw)⟩
 
 /-- Types of `Inhab` have values in any program. -/
 theorem inhab_typed (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
-    (hn : ∀ s, T0 ≠ .ADTType s []) {t : Ty} (h : Inhab Te t) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
+    (hn : ∃ v, O.has_type Q (.Env [] []) v T0 = true) {t : Ty} (h : Inhab Te t) (tys : List TypeBinding) (vars : List Binding) (hT : O.resolve tys Te = T0) :
     ∃ v, O.has_type Q (.Env tys vars) v t = true :=
   let ⟨v, hv⟩ := inhab_det hO Q hs hn h tys vars hT; ⟨v, hO.det hv⟩
 
 theorem params_inhab_det (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
-    (hn : ∀ s, T0 ≠ .ADTType s []) (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
+    (hn : ∃ v, O.has_type Q (.Env [] []) v T0 = true) (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
     ∀ (ps : List Param), (∀ p ∈ ps, Inhab Te (paramTy p)) → ∀ (vars : List Binding),
       ∃ vs, O.Det (.params_have_types Q (.Env tys vars) vs ps) true
   | [], _, vars => ⟨[], Oracle.Det.leaf fun _ _ => rfl⟩
@@ -2829,7 +2806,7 @@ theorem params_inhab_det (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy 
     simp only [Oracle.rhsWith, env_bind, hqa _ _ hv, hqa _ _ hvs, Bool.and_self]
 
 theorem params_inhab (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
-    (hn : ∀ s, T0 ≠ .ADTType s []) (tys : List TypeBinding) (hT : O.resolve tys Te = T0) (ps : List Param)
+    (hn : ∃ v, O.has_type Q (.Env [] []) v T0 = true) (tys : List TypeBinding) (hT : O.resolve tys Te = T0) (ps : List Param)
     (h : ∀ p ∈ ps, Inhab Te (paramTy p)) (vars : List Binding) :
     ∃ vs, O.params_have_types Q (.Env tys vars) vs ps = true :=
   let ⟨vs, hvs⟩ := params_inhab_det hO Q hs hn tys hT ps h vars; ⟨vs, hO.det hvs⟩
@@ -2839,14 +2816,14 @@ local macro "bnd" hu:ident : tactic => `(tactic| first
   | exact absurd $hu (by decide)
   | (subst $hu; (try simp only [eq_self_iff_true, true_implies, forall_const] at *); omega))
 
-theorem inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0) {t : Ty}
+theorem inhab_wf (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0) {t : Ty}
     (h : Inhab Te t) (hn : ∀ ts u, t ≠ .FunctionType ts u) (tys : List TypeBinding)
     (vars : List Binding) (hT : O.resolve tys Te = T0) (v : Value) :
     O.WF (.has_type Q (.Env tys vars) v t) := by
   cases h with
   | int => wf_leaf
   | bool => wf_leaf
-  | @elem a h => subst h; exact has_type_simple_wf hO Q hs v tys vars _ hT
+  | @elem a h => subst h; exact hs.wf tys vars _ v hT
 
 theorem params_inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O Q T0)
     (tys : List TypeBinding) (hT : O.resolve tys Te = T0) :
@@ -2857,7 +2834,7 @@ theorem params_inhab_wf (hO : O.Sound) (Q : Program) {Te T0 : Ty} (hs : ElemTy O
     cases vs with
     | nil => wf_leaf
     | cons v rest =>
-      have hw := inhab_wf hO Q hs (by simpa [paramTy] using h (.Param x t) (by simp))
+      have hw := inhab_wf Q hs (by simpa [paramTy] using h (.Param x t) (by simp))
         (fun ts u e => hn ⟨.Param x t, by simp, ts, u, by simpa [paramTy] using e⟩) tys vars hT v
       exact wf_params_cons (hO.det_answer hw) fun _ =>
         params_inhab_wf hO Q hs tys hT ps (fun p hp => h p (by simp [hp]))
@@ -2937,17 +2914,25 @@ theorem operand_truth {a a' : Expr} {ka : Kind} {u : Bool}
     · exact absurd hka hf
 
 open Classical in
-/-- Values that relate at the kinds of the operators on primitive values are equal. -/
+/-- Values that relate at the kinds of the operators on primitive values are equal, and of these
+kinds. -/
 theorem rel_primKind {k : Inox.Prim.PrimK} {v v' : Value}
-    (h : Rel O P N K E T0 Ko S (primKind k) v v') : v' = v := by
-  cases k <;> simp only [primKind] at h <;> cases h <;> rfl
+    (h : Rel O P N K E T0 Ko S (primKind k) v v') : v' = v ∧ k.Has v := by
+  cases k <;> simp only [primKind] at h <;> cases h
+  · exact ⟨rfl, _, rfl⟩
+  · exact ⟨rfl, _, rfl⟩
+  · exact ⟨rfl, ‹_›⟩
 
 theorem rel_primKinds : ∀ {ks : List Inox.Prim.PrimK} {vs vs' : List Value},
-    Rel O P N K E T0 Ko S (.tuple (ks.map primKind)) (.TupleV vs) (.TupleV vs') → vs' = vs
-  | [], _, _, h => by cases h; rfl
+    Rel O P N K E T0 Ko S (.tuple (ks.map primKind)) (.TupleV vs) (.TupleV vs') →
+      vs' = vs ∧ Inox.Prim.AllHas ks vs
+  | [], _, _, h => by cases h; exact ⟨rfl, trivial⟩
   | _ :: _, _, _, h => by
     cases h with
-    | tupleCons h hr => rw [rel_primKind h, rel_primKinds hr]
+    | tupleCons h hr =>
+      obtain ⟨rfl, h1⟩ := rel_primKind h
+      obtain ⟨rfl, h2⟩ := rel_primKinds hr
+      exact ⟨rfl, h1, h2⟩
 
 /-- A value of a kind of the operators on primitive values relates to itself. -/
 theorem rel_of_has {k : Inox.Prim.PrimK} {v : Value} (h : k.Has v) :
@@ -2955,7 +2940,7 @@ theorem rel_of_has {k : Inox.Prim.PrimK} {v : Value} (h : k.Has v) :
   cases k with
   | int => obtain ⟨n, rfl⟩ := h; exact .int n
   | bool => obtain ⟨b, rfl⟩ := h; exact .bool b
-  | prim => exact .prim v (by cases v <;> simp_all [Inox.Prim.PrimK.Has, IsPrim])
+  | prim c => exact .prim c v h
 
 theorem primOp_propForm {e e' : Expr} {es es' : List Expr} {ks : List Inox.Prim.PrimK}
     {k : Inox.Prim.PrimK} (hp : Inox.Prim.PrimOp e e' es es' ks k) :
@@ -3493,17 +3478,17 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp at hv
     · cases hv
     · cases hv
-  | empty base hbase =>
+  | empty hbase hA =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA, feval_bag_entriesA] at hv
     cases hv
     refine ⟨.ADTV N.wrap [T0] [.ADTV N.leaf [T0] []], 1, fun hu => by bnd hu,
       .bag _ [] N.leaf [] trivial (enc_empty _)
-      (Or.inr (Or.inr rfl)) (by rw [hbase, resolve_te hB.sound hT.1]), fun f hf => ?_⟩
+      (Or.inr (Or.inr rfl)) (lit_erase hB hT.1 hbase), fun f hf => ?_⟩
     simp only [fevalA, feval_listA, construct_leaf hB.names hB.sort (show 0 < f by omega),
-      construct_wrap hB.wrap, hT, hB.elemTy.simple.erase_all]
-  | single base hbase n hn hek _ ihe =>
+      construct_wrap hB.wrap, lit_types hB hT.2.1 hA]
+  | single hbase hA n hn hek _ ihe =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
     intro env env' hT hΓ fuel hfn v hv
@@ -3523,20 +3508,20 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             [.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.elem [T0] [ve, .IntV n]]],
           max n2 1, fun hu => by bnd hu,
           .bag _ _ N.node _ ⟨hk, hn, rfl, trivial⟩ (enc_single hB.key hk n _ _ _)
-            (Or.inl rfl) (by rw [hbase, resolve_te hB.sound hT.1]),
+            (Or.inl rfl) (lit_erase hB hT.1 hbase),
           fun f hf => ?_⟩
         simp only [fevalA, feval_boolA, feval_listA, e2 f (by omega),
           construct_leaf hB.names hB.sort (show 0 < f by omega),
-          construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [Te] ve
+          construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve
             (show (0 : Int) ≤ n by omega),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
-          construct_wrap hB.wrap, hT, hB.elemTy.simple.erase_all]
+          construct_wrap hB.wrap, lit_types hB hT.2.1 hA]
         rfl
       · cases hxs
       · cases hxs
     · cases hv
     · cases hv
-  | singleZero base hbase n hn =>
+  | singleZero hbase hA n hn =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA] at hv
@@ -3552,17 +3537,17 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
             [.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.leaf [T0] []]],
           1, fun hu => by bnd hu,
           .bag _ _ N.node _ trivial (enc_union hB.key (xs := []) (ys := []) trivial trivial (enc_empty _) (enc_empty _) _)
-            (Or.inl rfl) (by rw [hbase, resolve_te hB.sound hT.1]), fun f hf => ?_⟩
+            (Or.inl rfl) (lit_erase hB hT.1 hbase), fun f hf => ?_⟩
         simp only [fevalA, feval_boolA, feval_listA,
           construct_leaf hB.names hB.sort (show 0 < f by omega),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
-            construct_wrap hB.wrap, hT, hB.elemTy.simple.erase_all]
+            construct_wrap hB.wrap, lit_types hB hT.2.1 hA]
         rfl
       · cases hxs
       · cases hxs
     · cases hv
     · cases hv
-  | singleIf base hbase hek _ _ _ ihe ihm ihm2 =>
+  | singleIf hbase hA hek _ _ _ ihe ihm ihm2 =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := ihe.1
     replace ihm := ihm.1
@@ -3594,27 +3579,27 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               [.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.elem [T0] [ve, .IntV n]]],
               max (max (max n2 n3) n4) 1, fun hu => by bnd hu,
               .bag _ _ N.node _ ⟨hk, hpos, rfl, trivial⟩ (enc_single hB.key hk n _ _ _)
-                (Or.inl rfl) (by rw [hbase, resolve_te hB.sound hT.1]),
+                (Or.inl rfl) (lit_erase hB hT.1 hbase),
               fun f hf => ?_⟩
             simp only [fevalA, feval_boolA, feval_listA, e2 f (by omega), e3 f (by omega),
               e4 f (by omega), arith_lt, hpos, decide_true,
               construct_leaf hB.names hB.sort (show 0 < f by omega),
-              construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [Te] ve
+              construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve
                 (show (0 : Int) ≤ n by omega),
               construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
-            construct_wrap hB.wrap, hT, hB.elemTy.simple.erase_all]
+            construct_wrap hB.wrap, lit_types hB hT.2.1 hA]
             rfl
           · rw [ite_eq_right hpos]
             refine ⟨.ADTV N.wrap [T0]
             [.ADTV N.node [T0] [.IntV 0, .ADTV N.leaf [T0] [], .ADTV N.leaf [T0] []]],
               max n3 1, fun hu => by bnd hu,
               .bag _ _ N.node _ trivial (enc_union hB.key (xs := []) (ys := []) trivial trivial (enc_empty _) (enc_empty _) _)
-                (Or.inl rfl) (by rw [hbase, resolve_te hB.sound hT.1]), fun f hf => ?_⟩
+                (Or.inl rfl) (lit_erase hB hT.1 hbase), fun f hf => ?_⟩
             simp only [fevalA, feval_boolA, feval_listA, e3 f (by omega),
               arith_lt, hpos, decide_false,
               construct_leaf hB.names hB.sort (show 0 < f by omega),
               construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
-            construct_wrap hB.wrap, hT, hB.elemTy.simple.erase_all]
+            construct_wrap hB.wrap, lit_types hB hT.2.1 hA]
             rfl
         · cases hxs
         · cases hxs
@@ -3649,7 +3634,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [Te] ve
             (show (0 : Int) ≤ 1 by omega),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
-          construct_wrap hB.wrap, hT, hB.elemTy.simple.erase_all]
+          construct_wrap hB.wrap, hT, hB.elemTy.erase_all]
       · cases hv
       · cases hv
     · cases hv
@@ -3680,7 +3665,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [fevalA, feval_listA, operand_eval hB.wrap oa (e1 f (by omega)),
           operand_eval hB.wrap ob (e2 f (by omega)),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
-          construct_wrap hB.wrap, hT, hB.elemTy.simple.erase_all]
+          construct_wrap hB.wrap, hT, hB.elemTy.erase_all]
       · cases hv
       · cases hv
     · cases hv
@@ -3714,7 +3699,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [fevalA, feval_listA, operand_eval hB.wrap oa (e1 f (by omega)),
           operand_eval hB.wrap ob (e2 f (by omega)),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
-          construct_wrap hB.wrap, hT, hB.elemTy.simple.erase_all]
+          construct_wrap hB.wrap, hT, hB.elemTy.erase_all]
       · cases hv
       · cases hv
     · cases hv
@@ -3748,7 +3733,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         simp only [fevalA, feval_listA, operand_eval hB.wrap oa (e1 f (by omega)),
           operand_eval hB.wrap ob (e2 f (by omega)),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
-          construct_wrap hB.wrap, hT, hB.elemTy.simple.erase_all]
+          construct_wrap hB.wrap, hT, hB.elemTy.erase_all]
       · cases hv
       · cases hv
     · cases hv
@@ -3956,8 +3941,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         (Env.Env (bind_types [A] [Te] (env_types env)) bs)
         (Env.Env (bind_types [A] [Te] (env_types env')) bs')
         (by
-          have hte := teOk_of_simple (N := N) hO hB.elemTy.simple
-            (fun s h => (hB.adtK s h).2) hT.1
+          have hte := elem_noBag (N := N) hO hB.noBag hT.1
           have hb := TysRel.bind hT.2.2 [A] (tps := [Te]) (by simp [noBags, hte.2])
           simp only [encTys, hte.1] at hb
           simpa [env_types, resolve_bind hO] using And.intro hT.1 (And.intro hT.2.1 hb))
@@ -4209,7 +4193,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       rw [hr tys h]
       cases p
       · simp
-      · exact SimpleTy.erase_all hB.elemTy.simple
+      · exact hB.elemTy.erase_all
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_inv hIS (hr' _ hT.1) hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
       iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
@@ -4369,13 +4353,13 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA] at hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ (real_prim hv), fun _ _ => by simp only [fevalA, hv]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ (real_prim hv), fun _ _ => by simp only [fevalA, hv]⟩
   | bvLit sg w x =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ rfl, fun _ _ => by simp only [fevalA]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ rfl, fun _ _ => by simp only [fevalA]⟩
   | div _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -4388,9 +4372,11 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       · next vb hb =>
         obtain ⟨_, n1, bd1, hR1, e1⟩ := iha env env' hT hΓ fuel hfn va ha
         obtain ⟨_, n2, bd2, hR2, e2⟩ := ihb env env' hT hΓ fuel hfn vb hb
-        cases hR1
         cases hR2
-        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ (arith_div_prim hv), fun f hf => by
+        cases hR1 with
+        | prim _ _ hw1 =>
+        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ _ 
+          (Inox.Prim.arith_class hw1 (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, hv⟩))))))), fun f hf => by
           simp only [fevalA, e1 f (by omega), e2 f (by omega), hv]⟩
       · cases hv
       · cases hv
@@ -4401,7 +4387,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA] at hv
     cases hv
-    exact ⟨_, 0, fun hu => by bnd hu, .prim _ rfl, fun _ _ => by simp only [fevalA]⟩
+    exact ⟨_, 0, fun hu => by bnd hu, .prim _ _ rfl, fun _ _ => by simp only [fevalA]⟩
   | strConcat _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -4417,7 +4403,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         cases hR1
         cases hR2
         cases hv
-        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ rfl, fun f hf => by
+        exact ⟨_, max n1 n2, fun hu => by bnd hu, .prim _ _ rfl, fun f hf => by
           simp only [fevalA, feval_stringA, e1 f (by omega), e2 f (by omega)]⟩
       · cases hv
       · cases hv
@@ -4456,8 +4442,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
           cases hR1
           cases hR2
           cases hR3
-          have hp : IsPrim v = true := by split at hv <;> (cases hv; rfl)
-          exact ⟨_, max n1 (max n2 n3), fun hu => by bnd hu, .prim _ hp, fun f hf => by
+          have hp : Inox.Prim.PrimC.string.has v = true := by split at hv <;> (cases hv; rfl)
+          exact ⟨_, max n1 (max n2 n3), fun hu => by bnd hu, .prim _ _ hp, fun f hf => by
             simp only [fevalA, feval_stringA, feval_intA, e1 f (by omega), e2 f (by omega),
               e3 f (by omega)]
             exact hv⟩
@@ -4478,7 +4464,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       cases hR1
       split at hv
       · cases hv
-        exact ⟨_, n1, fun hu => by bnd hu, .prim _ rfl, fun f hf => by
+        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ rfl, fun f hf => by
           simp only [fevalA, e1 f hf]⟩
       · cases hv
     · cases hv
@@ -4494,7 +4480,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       cases hR1
       split at hv
       · cases hv
-        exact ⟨_, n1, fun hu => by bnd hu, .prim _ rfl, fun f hf => by
+        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ rfl, fun f hf => by
           simp only [fevalA, e1 f hf]⟩
       · cases hv
     · cases hv
@@ -4509,8 +4495,8 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       (by simp only [fevalA, hws])
     obtain ⟨_, ws', h1, rfl⟩ := rel_tuple_inv hR1 rfl
     cases h1
-    cases rel_primKinds hR1
-    exact ⟨_, n1, fun hu => by bnd hu, rel_of_has (Inox.Prim.primOp_has hp hv), fun f hf =>
+    obtain ⟨rfl, hws2⟩ := rel_primKinds hR1
+    exact ⟨_, n1, fun hu => by bnd hu, rel_of_has (Inox.Prim.primOp_has hp hws hws2 hv), fun f hf =>
       Inox.Prim.primOp_cong hp hws (eval_tuple_inv (e1 f hf)) hv⟩
   | mapEmpty hk hv hkt hvt _ ihd =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -5015,7 +5001,7 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         exact inst vs vs' hr _ _ hm
     | primOp hp _ _ => cases hp
     | @forallUnused _ _ _ _ _ kb hps hne hnf hkb hb =>
-      have hn : ∀ s, T0 ≠ .ADTType s [] := fun s h => hne s (hB.adtK s h).1
+      obtain ⟨vn, hvn⟩ := hB.inhab hne
       have r1 : O.resolve tys Te = T0 := by
         have := hT.1
         simp only [hO.resolve_all, env_types, List.cons.injEq] at this
@@ -5024,9 +5010,10 @@ theorem encodes_asm (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         have := hT.2.1
         simp only [hO.resolve_all, env_types, List.cons.injEq] at this
         exact this.1
-      obtain ⟨vsS, hvsS⟩ := params_inhab hO Ps hB.elemTyS hn tys r1 ps hps
+      obtain ⟨vsS, hvsS⟩ := params_inhab hO Ps hB.elemTyS ⟨vn, (hB.elemsS vn).trans hvn⟩
+        tys r1 ps hps
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))
-      obtain ⟨vsP, hvsP⟩ := params_inhab hO P hB.elemTy hn tys' r2 ps hps
+      obtain ⟨vsP, hvsP⟩ := params_inhab hO P hB.elemTy ⟨vn, hvn⟩ tys' r2 ps hps
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars'))
       have hwP := fun vs => params_inhab_wf hO P hB.elemTy tys' r2 ps hps hnf
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars')) vs

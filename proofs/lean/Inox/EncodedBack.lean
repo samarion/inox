@@ -215,12 +215,12 @@ theorem rel_value_eq_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) {B : 
     intro _ b b' _ r he
     rw [hB.sound.value_eq] at he
     cases he
-  | prim v hv =>
+  | prim c v hv =>
     intro _ b b' hb r he
     cases hb with
-    | prim _ hw =>
+    | prim _ _ hw =>
       rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := P)]
-      cases v <;> simp_all [IsPrim]
+      cases v <;> cases c <;> simp_all [Inox.Prim.PrimC.has]
   | set t xs hk hxs _ =>
     intro _ b b' hb r he
     cases hb with
@@ -931,8 +931,7 @@ theorem encodes_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         (Env.Env (bind_types [Ap] [Te] (env_types env)) bs)
         (Env.Env (bind_types [Ap] [Te] (env_types env')) bs')
         (by
-          have hte := teOk_of_simple (N := N) hO hB.elemTy.simple
-            (fun s h => (hB.adtK s h).2) hT.1
+          have hte := elem_noBag (N := N) hO hB.noBag hT.1
           have hb := TysRel.bind hT.2.2 [Ap] (tps := [Te]) (by simp [noBags, hte.2])
           simp only [encTys, hte.1] at hb
           simpa [env_types, resolve_bind hO] using And.intro hT.1 (And.intro hT.2.1 hb))
@@ -1048,7 +1047,7 @@ theorem encodes_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       rw [hr tys h]
       cases p
       · simp
-      · exact SimpleTy.erase_all hB.elemTy.simple
+      · exact hB.elemTy.erase_all
     obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_inv hIP (hr' _ hT.2.1) hv'
     obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
     have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
@@ -1192,7 +1191,7 @@ theorem encodes_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hws')
     obtain ⟨ws, _, rfl, h1⟩ := rel_tuple_inv hR rfl
     cases h1
-    cases rel_primKinds hR
+    cases (rel_primKinds hR).1
     exact ⟨v', Inox.Prim.primOp_cong (primOp_symm hp) hws' (eval_tuple_inv et) hv'⟩
   | mapEmpty hk hv hkt hvt hd ihd =>
     intro hu
@@ -1659,7 +1658,7 @@ theorem encodes_asm_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo :
         exact ⟨m, inst vs vs' hr _ _ hm⟩
     | primOp hp _ _ => cases hp
     | @forallUnused _ _ _ _ _ kb hps hne hnf hkb hb =>
-      have hn : ∀ s, T0 ≠ .ADTType s [] := fun s h => hne s (hB.adtK s h).1
+      obtain ⟨vn, hvn⟩ := hB.inhab hne
       have r1 : O.resolve tys Te = T0 := by
         have := hT.1
         simp only [hO.resolve_all, env_types, List.cons.injEq] at this
@@ -1668,9 +1667,10 @@ theorem encodes_asm_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo :
         have := hT.2.1
         simp only [hO.resolve_all, env_types, List.cons.injEq] at this
         exact this.1
-      obtain ⟨vsS, hvsS⟩ := params_inhab hO Ps hB.elemTyS hn tys r1 ps hps
+      obtain ⟨vsS, hvsS⟩ := params_inhab hO Ps hB.elemTyS ⟨vn, (hB.elemsS vn).trans hvn⟩
+        tys r1 ps hps
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars))
-      obtain ⟨vsP, hvsP⟩ := params_inhab hO P hB.elemTy hn tys' r2 ps hps
+      obtain ⟨vsP, hvsP⟩ := params_inhab hO P hB.elemTy ⟨vn, hvn⟩ tys' r2 ps hps
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars'))
       have hwS := fun vs => params_inhab_wf hO Ps hB.elemTyS tys r1 ps hps hnf
         (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)) vs

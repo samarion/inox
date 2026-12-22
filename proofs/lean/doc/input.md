@@ -136,20 +136,23 @@ encoded program.
   elements of bags when the elements are integers. A bag of one element has
   any multiplicity: a positive literal, a literal that isn't positive (the
   empty bag), or an expression that the encoder tests. The type of the elements
-  of a bag literal is that of the elements of the encoding. A bag of several
+  of a bag literal is that of the elements of the encoding, or a refinement of
+  it, whole or of the components of a tuple (`Refines`), which the value of the
+  literal doesn't keep. A bag of several
   elements is printed as the unions of the bags of its elements that no later
   element overrides (`bagUnions`), and the encoder encodes it as that print,
   so that the operations above cover it.
-- Bags of the values of a sort of the program, whose fields are integers,
-  booleans, tuples or values of such sorts (`FlatKind`): the
-  elements are then the values of that sort (`elemKind` is `.adt s`), and a
-  value of the sort is an element of a bag as integers are where the elements
-  are integers (`BagKind`). A field of another primitive type isn't covered, as
-  the kind `prim` doesn't tell values of different primitive types apart, whose
-  comparison is stuck. Values of such kinds relate only to themselves
-  (`rel_flat`), since constructions keep their type arguments, which are those
-  of the elements (`Encodes.adt`). The reader tries the sorts of the elements
-  of the bags of the variables as the elements (`covers`, `bestAt`).
+- Bags of booleans, of the other primitive values (units, characters, reals,
+  strings, bit-vectors, floating-point numbers and rounding modes), of tuples,
+  and of the values of a sort of the program, whose fields are of these kinds
+  or integers (`FlatKind`): `elemKind` is then the kind of the elements, and
+  values of that kind are the elements of bags as integers are where the
+  elements are integers (`BagKind`). The kind of a primitive value tells which
+  type it is of (`PrimC`), as the comparison of values of two of them is stuck.
+  Values of such kinds relate only to themselves (`rel_flat`), since
+  constructions keep their type arguments, which are those of the elements
+  (`Encodes.adt`). The reader tries the sorts that the bags of the input and
+  their encodings are of as the elements (`covers`, `bestAt`).
 - The operations of sets of elements, integers, booleans, other primitive
   values or sets of these, nested to any depth, the inclusion of such sets in
   others, and the operations of maps from these to these, which the encoders
@@ -211,7 +214,8 @@ encoded program.
 - Quantifiers over tuples of these types, as parameters, in the arguments of
   sorts and as fields of sorts.
 - Quantifiers over bags of the elements, or of refinements of the type of the
-  elements by the predicates above (`BagElem`), and over tuples of these and of the
+  elements by the predicates above, whole or of the components of a tuple
+  (`BagElem`), and over tuples of these and of the
   other types. The parameter of the encoded quantifier is of the encoder's
   datatype (`ParamKind`). Each bag of the type relates to a value of the datatype of the
   same type of elements, and each value of the datatype to a bag
@@ -261,17 +265,17 @@ functions whose bodies are of these.
   body calls an uninterpreted function that the program interprets as the
   merge.
 - One type of elements, which the type parameters of functions and of sorts
-  with one type parameter are instantiated with, and that is of integers,
-  booleans or a type parameter (integers where the input has no type
-  parameter), or the values of a sort, in the input as in the encoded program.
+  with one type parameter are instantiated with, and that is a type parameter
+  or a type whose values are of a flat kind (`ElemTy`), in the input as in the
+  encoded program.
 
 These hypotheses don't contradict each other: [`BagBase.lean`](../Inox/BagBase.lean)
 gives the predicate of the elements and their equality that `Base` is about,
-for each of these types of elements (`base_exists`).
+for each of these types of elements (`ElemOf`, `base_exists`).
 
-**What it doesn't cover yet.** Bags of bags, bags of tuples or of values of
-sorts with other fields, bags of the other primitive types, refinements of bags
-by a predicate, several types of elements in one input,
+**What it doesn't cover yet.** Bags of bags, sets, maps or functions, or of
+values that hold some, bags of values of sorts with type arguments, refinements
+of bags by a predicate, several types of elements in one input,
 quantifiers over other values, and the other theories.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
@@ -292,7 +296,8 @@ How the input is read:
 - **Sorts of parameters.** The sort of a parameter of a quantifier or of a
   lambda is read with its refinements. A tuple or a function sort with a named
   component is the dependent type that Inox reads it as (`SigmaType`,
-  `PiType`). A predicate may have comparisons, arithmetic, equalities,
+  `PiType`), but for a sort of the elements of bags in which no component
+  depends on another, which is a tuple of refined types (`readElemTy`). A predicate may have comparisons, arithmetic, equalities,
   connectives, assumptions, calls, applications and selections of components
   of tuples (`readPure`). A parameter whose sort has a refinement that isn't
   read is refused, where reading the sort without it would state the theorem of another
@@ -322,12 +327,28 @@ How the input is read:
   to the encoder's trees in the query yet, so that the lowering of a constraint
   with bags is trusted.
 
-On the corpus it covers 48 of the 72 constraints, among which that of
-`bags/split-preserves-content`, with its two recursive functions, and those
-with quantifiers, uninterpreted functions, errors, sets, maps, merges of maps,
-reals or bitvectors. The others are those of the `simplifications` scripts,
-which have operations that the reader doesn't read yet, such as `exists` or
-`str.++`, or compare functions extensionally.
+The constraints of the corpus that it doesn't cover compare functions
+extensionally, or have quantifiers over functions. The encoders change nothing
+in them.
+
+### Inputs that the encoders keep ([`Unchanged.lean`](../Inox/Unchanged.lean))
+
+The encoders change an input only where it has bags or merges of maps. A
+certificate names the definitions that they made (`encoderSymbols`). Where they
+made none, and the body of each function and each constraint are read as the
+same expression before and after them (`unchanged`), the encoded program is
+that of the input, and each encoded constraint has the truth of the constraint
+(`unchanged_encoded`). This has no conditions on the types and the operations of
+the input. Each constraint of the corpus is covered by it or by
+`covers_encoded`.
+
+`explicit` first gives the calls of uninterpreted functions that are printed
+with the sort of their result, such as `((as p Bool) w)`, their type arguments,
+which are those that make the sorts of the parameters those of the arguments.
+
+An input that has both bags and functions that are compared or quantified over
+is not covered: the encoded program has more definitions, and so more functions,
+than that of the input.
 
 ## The steps of the simplification
 
