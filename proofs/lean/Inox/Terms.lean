@@ -1758,7 +1758,7 @@ def namedVars (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
         | some A => fns.apps.any fun p => beqFnTy A p.2
         | none => match T with
           | .Int | .Bool | .Real | .BitVec _ | .Seq .Char => true
-          | .TypeRef _ | .Set _ | .Map _ _ => fns.fields.isEmpty
+          | .Datatype _ _ | .Set _ | .Map _ _ => fns.fields.isEmpty
           | _ => false
       | none => false
     | _ => false
