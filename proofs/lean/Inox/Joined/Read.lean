@@ -4441,9 +4441,77 @@ def renameBag (b : String) : Nat → Sexp → Sexp
   | n + 1, .expr items => .expr (items.map (renameBag b n))
   | _, s => s
 
+/-- The s-expressions of `text`, with the atoms that `names` renames. -/
+def sexpsOf (names : List (String × String)) (text : String) : List Sexp :=
+  match Logos.Sexp.Parser.sexp.run ("(" ++ text ++ ")") with
+  | .ok (.expr items) =>
+    items.map (sexpReplace (names.map fun (a, b) => (.atom a, .atom b)) 100)
+  | _ => []
+
+/-- The definitions of the encoder of bags that the definitions `sdefs` of the sources leave out,
+since the script doesn't use them, with their symbols: the function of the invariant of the
+datatype of the trees, and the datatype of the bags with its equality. They are of the first
+datatype and the first recursive function, and nothing relies on this choice:
+`Inox.BagInput.check` checks the definitions that it is given. -/
+def missingBagDefinitions (sdefs : List Sexp) : List Sexp × List Sexp :=
+  let tree := sdefs.findSome? fun
+    | .expr [.atom "declare-datatypes", .expr [.expr [.atom tree, _]],
+        .expr [.expr [.atom "par", _, .expr [
+          .expr (.atom node :: _ :: .expr (.atom left :: _) :: .expr (.atom right :: _) :: _),
+          .expr (.atom elem :: .expr (.atom key :: _) :: .expr (.atom value :: _) :: _), _]]]] =>
+      some [("Tree", tree), ("Node", node), ("left", left), ("right", right), ("Elem", elem),
+        ("key", key), ("value", value)]
+    | _ => none
+  let get := sdefs.findSome? fun
+    | .expr [.atom "define-fun-rec", .expr [.atom "par", _, .expr (.atom f :: .expr [_, _] :: _)]] =>
+      some f
+    | _ => none
+  match tree, get with
+  | some names, some get =>
+    let names := ("get", get) :: names
+    let inv := if sdefs.any fun
+        | .expr [.atom "datatype-invariant", .atom _, .atom _] => true
+        | _ => false
+      then ([], [])
+      else (sexpsOf names "
+        (define-fun (par (T) (inv!bag ((b!inv (Tree T))) Bool
+          (or (not ((as (_ is Elem) (Tree T)) b!inv)) (>= ((as value (Tree T)) b!inv) 0)))))
+        (datatype-invariant Tree inv!bag)",
+        sexpsOf [] "(inv!bag function \"inv!bag\" \"T\")")
+    let bag := if sdefs.any fun
+        | .expr (.atom "datatype-equality" :: _) => true
+        | _ => false
+      then ([], [])
+      else (sexpsOf names "
+        (declare-datatypes ((Bag!bag 1)) ((par (T) ((Of!bag (tree!bag (Tree T)))))))
+        (define-fun-rec (par (T) (sameOn!bag
+            ((keys!bag (Tree T)) (c1!bag (Tree T)) (c2!bag (Tree T))) Bool
+          (ite ((as (_ is Node) (Tree T)) keys!bag)
+            (and
+              ((as sameOn!bag (T)) ((as left (Tree T)) keys!bag) c1!bag c2!bag)
+              ((as sameOn!bag (T)) ((as right (Tree T)) keys!bag) c1!bag c2!bag))
+            (ite ((as (_ is Elem) (Tree T)) keys!bag)
+              (=
+                ((as get (T)) c1!bag ((as key (Tree T)) keys!bag))
+                ((as get (T)) c2!bag ((as key (Tree T)) keys!bag)))
+              true)))))
+        (define-fun (par (T) (equals!bag ((b1!bag (Tree T)) (b2!bag (Tree T))) Bool
+          (and
+            ((as sameOn!bag (T)) b1!bag b1!bag b2!bag)
+            ((as sameOn!bag (T)) b2!bag b1!bag b2!bag)))))
+        (datatype-equality Bag!bag equals!bag)",
+        sexpsOf [] "
+        (Bag!bag sort \"Bag!bag\")
+        (Of!bag constructor \"Of!bag\" \"Bag!bag\")
+        (tree!bag selector \"Of!bag\" \"Bag!bag\" \"0\")
+        (sameOn!bag function \"sameOn!bag\" \"T\")
+        (equals!bag function \"equals!bag\" \"T\")")
+    (inv.1 ++ bag.1, inv.2 ++ bag.2)
+  | _, _ => ([], [])
+
 /-- The certificate whose input is what the encoders make of it: the definitions of the sources
-of the script, among which the datatype and the functions of the encoder of bags, the encoded
-constraints, and the sorts, constructors, selectors and functions of the sources. -/
+of the script, among which the datatypes and the functions of the encoder of bags, with those that
+the script leaves out (`missingBagDefinitions`), the encoded constraints, and the sorts, constructors, selectors and functions of the sources. -/
 def encodedInput (certificate : Sexp) : Sexp :=
   match certificate with
   | .expr sections =>
@@ -4486,6 +4554,10 @@ def encodedInput (certificate : Sexp) : Sexp :=
       | .expr [.atom "declare-datatypes", _, .expr [.expr [.atom "par", .expr [t], _]]] => some t
       | _ => none
     let rename (t0 : Sexp) (d : Sexp) : Sexp := match d with
+      | .expr [.atom "declare-datatypes", sorts, .expr [.expr [.atom "par", .expr [t], ctors]]] =>
+        if t == t0 then d else
+        .expr [.atom "declare-datatypes", sorts,
+          .expr [.expr [.atom "par", .expr [t0], sexpReplace [(t, t0)] 100 ctors]]]
       | .expr [.atom k, .expr (.atom "par" :: .expr [t] :: rest)] =>
         if t == t0 then d else
         .expr [.atom k, .expr (.atom "par" :: .expr [t0] :: rest.map (sexpReplace [(t, t0)] 100))]
@@ -4504,8 +4576,14 @@ def encodedInput (certificate : Sexp) : Sexp :=
         | some f => .expr [.atom "datatype-invariant", .atom sort, .atom f]
         | none => d
       | d => d
+    let (missing, symbols) := missingBagDefinitions sdefs
+    let sdefs := sdefs ++ (match tp0 with
+      | some t0 => missing.map (rename t0)
+      | none => missing)
+    let ssyms := ssyms ++ symbols
+    -- the datatype of the bags is the one with an equality
     let b := (sdefs.findSome? fun
-      | .expr [.atom "declare-datatypes", .expr [.expr [.atom s, _]], _] => some s
+      | .expr [.atom "datatype-equality", .atom s, _] => some s
       | _ => none).getD "Bag"
     .expr (sections.map fun
       | .expr (.atom "input" :: items) => .expr (.atom "input" :: items.map fun
