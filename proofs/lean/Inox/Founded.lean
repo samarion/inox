@@ -1099,6 +1099,10 @@ quantifiers of Inox's solver range over all the closures that a program can writ
 structure Oracle.TypingWF (O : Oracle) (P : Program) : Prop extends O.Answered where
   admits : ∀ t v, O.admits P t v = true
 
+/-- An oracle that admits every closure answers as determined: the theorems that only need the
+latter take it. -/
+instance {P : Program} : CoeOut (O.TypingWF P) O.Answered := ⟨(·.toAnswered)⟩
+
 theorem Oracle.Answered.wf (hT : O.Answered) {q : Question}
     (h : O.answer q = true) (hq : ¬q.IsExt := by simp [Question.IsExt]) : O.WFC q :=
   ⟨true, hT.true_detC q hq h⟩

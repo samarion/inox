@@ -152,7 +152,7 @@ section Kinds
 
 /-- A closure of a type of function values from integers and Booleans to integers or Booleans,
 as `FunPlain` types it, is of `ABase` at the types of its parameters. -/
-theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.TypingWF R.program)
+theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Answered)
     {Ts : List Ty} {U : Ty}
     {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
     (h : FunPlain O R (.FunctionType Ts U) v) : ABase O R.program Ts v := by
@@ -173,7 +173,7 @@ theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Ty
 /-- The values of a closure of a type of function values from integers and Booleans to integers
 or Booleans, as `FunPlain` types it, at arguments of the types of its parameters, are of its
 type of results. -/
-theorem rt_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.TypingWF R.program)
+theorem rt_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.Answered)
     {Ts : List Ty} {U : Ty}
     {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
     (h : FunPlain O R (.FunctionType Ts U) v) :

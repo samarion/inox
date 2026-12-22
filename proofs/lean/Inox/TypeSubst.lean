@@ -522,7 +522,7 @@ variable {O : Oracle} {P : Program}
 /-- Values have a type in an environment that binds its type parameters exactly when they have the
 type with these replaced by the (closed) types they are bound to, in the empty type environment,
 with the same variables. -/
-theorem has_type_dsubst (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv : List TypeBinding}
+theorem has_type_dsubst (hT : O.Answered) {σ : Id → Option Ty} {tenv : List TypeBinding}
     (hE : ERc σ tenv) (w : List Binding) (v : Value) (T : Ty) :
     O.answer (.has_type P (.Env tenv w) v T) = O.answer (.has_type P (.Env [] w) v (dsubst σ T)) := by
   obtain ⟨ps, hps, hd⟩ := Equivalent.refl_type (Equivalent.TEq.self tenv) Equivalent.Diag.nil T
@@ -533,7 +533,7 @@ theorem has_type_dsubst (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv : List
   · exact Equivalent.Rel.same hd fun x => Equivalent.lookup_refl w x fun v _ => Equivalent.eqv_refl v
 
 /-- Where the type reads no variable, the variables of the two environments may differ. -/
-theorem has_type_dsubst_closed (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv : List TypeBinding}
+theorem has_type_dsubst_closed (hT : O.Answered) {σ : Id → Option Ty} {tenv : List TypeBinding}
     (hE : ERc σ tenv) (w1 w2 : List Binding) (v : Value) (T : Ty)
     (hc : pair_type tenv tenv [] T T = some []) :
     O.answer (.has_type P (.Env tenv w1) v T) = O.answer (.has_type P (.Env [] w2) v (dsubst σ T)) := by
@@ -548,7 +548,7 @@ theorem has_type_dsubst_closed (hT : O.TypingWF P) {σ : Id → Option Ty} {tenv
 
 /-- The type parameters `tparams` bound to closed types `Us`: a typing at `T` is one at `T` with
 these replaced. -/
-theorem has_type_bind_types (hT : O.TypingWF P) (tparams : List Id) (Us : List Ty)
+theorem has_type_bind_types (hT : O.Answered) (tparams : List Id) (Us : List Ty)
     (hU : ∀ U ∈ Us, pair_type [] [] [] U U = some []) (w : List Binding) (v : Value) (T : Ty) :
     O.answer (.has_type P (.Env (bind_types tparams Us []) w) v T) =
       O.answer (.has_type P (.Env [] w) v
@@ -556,7 +556,7 @@ theorem has_type_bind_types (hT : O.TypingWF P) (tparams : List Id) (Us : List T
   has_type_dsubst hT (erc_bind_types erc_nil tparams Us hU) w v T
 
 /-- The same, at a type that reads no variable, with any variables on the substituted side. -/
-theorem has_type_bind_types_closed (hT : O.TypingWF P) (tparams : List Id) (Us : List Ty)
+theorem has_type_bind_types_closed (hT : O.Answered) (tparams : List Id) (Us : List Ty)
     (hU : ∀ U ∈ Us, pair_type [] [] [] U U = some []) (vars : List Binding) (v : Value) (T : Ty)
     (hc : pair_type (bind_types tparams Us []) (bind_types tparams Us []) [] T T = some []) :
     O.has_type P (.Env (bind_types tparams Us []) []) v T =

@@ -44,7 +44,7 @@ def DecidedSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
 omit [FunTyping] in
 /-- The solutions of the input are the solutions of the semantics whose constraints the
 evaluator of the proofs decides. -/
-theorem inputSolution_iff {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead} {vs : List Value} :
+theorem inputSolution_iff {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {vs : List Value} :
     InputSolution O R vs ↔ DecidedSolution O R vs := by
   constructor
   · rintro ⟨h1, h2, bs, hbs, hq⟩
@@ -60,7 +60,7 @@ theorem inputSolution_iff {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
 omit [FunTyping] in
 /-- An input without solutions has no solution of the semantics whose constraints the evaluator
 of the proofs decides. -/
-theorem no_decided_solution {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead}
+theorem no_decided_solution {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : InputRead}
     (h : ∀ vs, ¬ InputSolution O R vs) : ∀ vs, ¬ DecidedSolution O R vs :=
   fun vs hs => h vs ((inputSolution_iff hO hTW).2 hs)
 
@@ -80,9 +80,9 @@ theorem no_input_solution_sem {O : Oracle} (sound : LogosSound) (hO : O.Sound) (
     {sk ms gd ps : Bool} (hR : readInput certificate sk ms gd ps = .ok R)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hTQ : O.TypingWF (linkProgram R r L)) :
+    (hTQ : O.Answered) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      O.TypingWF { R with interps := is }.program →
+      O.Answered →
       ∀ vs, ¬ DecidedSolution O { R with interps := is } vs := by
   intro is hit hTW
   exact no_decided_solution hO hTW

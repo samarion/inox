@@ -739,7 +739,7 @@ theorem bodyCapSitesM_capVarsOk (hS : SigOk D S) {Γ : List (Id × Ty)} {env : E
 
 /-- Generic soundness for `lamCapI` on an environment-free `bodyCapSites0With` check transferred
 via `CapSkel` to any semantically populated `cs`. -/
-theorem holds_bodyLamCap_skel (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_bodyLamCap_skel (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -766,7 +766,7 @@ theorem holds_bodyLamCap_skel (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
 
 /-- Soundness of `lamCapI` on `bodyCapSites0With Γ specs` under `FunCodes.classes` using the
 automatically constructed `Intended`-derived `bodyCapSitesM` environment and `CapVarsOk`. -/
-theorem holds_bodyLamCap (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_bodyLamCap (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hF : Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)

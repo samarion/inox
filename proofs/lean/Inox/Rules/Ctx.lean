@@ -44,7 +44,7 @@ structure RulesCtx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : L
     (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) (Rf : List Refinement) : Prop where
   sound : LogosSound
   hO : O.Sound
-  hTW : ∃ PW, O.TypingWF PW
+  hTW : O.Answered
   hty : LogosTyping
   hS : SigOk D S
   hP : ProgTy G O D S P

@@ -672,7 +672,7 @@ theorem ftruth_all_pair {A : Asm} {G : Graph} {P : Program} {m : Int} {env : Env
 /-- The input has no solution: where `lamAppXCheck` holds, the variable has the value `c` at `k`,
 so the lambda, which it is extensionally equal to, has it too, while its outcome at `k` fails or
 isn't `c`. -/
-theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem no_input_solution_lamAppX (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
     (h : lamAppXCheck R = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
   unfold lamAppXCheck at h

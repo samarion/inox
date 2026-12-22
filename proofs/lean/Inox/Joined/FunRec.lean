@@ -21,7 +21,7 @@ open Inox.Simplified (OfTy)
 results of the type of its result without its refinements, which are function values of it in
 turn where it is a type of function values. -/
 def FunRec (O : Oracle) (R : InputRead) : Ty → Value → Prop
-  | .FunctionType Ts U, v => admissible O R.program (.FunctionType Ts U) v = true ∧
+  | .FunctionType Ts U, v => admitted O R.program (.FunctionType Ts U) v = true ∧
       (∃ ps b e, v = .ClosureV ps b e ∧
         erase_all (O.resolve_all (env_types e) (param_types ps)) = erase_all Ts) ∧
       ∀ xs, List.Forall₂ (ArgOf O R) xs Ts → ResAll O R.program v xs fun r =>
@@ -30,7 +30,7 @@ def FunRec (O : Oracle) (R : InputRead) : Ty → Value → Prop
   | _, _ => True
 
 /-- A value that Inox gives the erasure of a type of `recOk` is of it as `FunRec` types it. -/
-theorem funRec_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem funRec_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
     {E : List Binding} : ∀ (T : Ty) (v : Value), recOk R.ctors R.sorts T = true →
       O.has_type R.program (.Env [] E) v (erase T) = true → FunRec O R T v
   | .FunctionType Ts U, v, hT, h => by
@@ -42,13 +42,10 @@ theorem funRec_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
-      rw [hTW.admitted] at hadm
       rw [env_types, Inox.Bridge.resolve_all_empty hO, erase_all_erase_all] at hps
       refine ⟨?_, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
-      · rw [admissible_of_erase (t := .FunctionType Ts U) (u := erase (.FunctionType Ts U))
-          (erase_erase _).symm]
-        exact hadm
-      have hr := (fht_with hO hTW.toAnswered hf hqa ha).1 (by
+      · exact (admitted_erase (erase_erase _).symm).trans hadm
+      have hr := (fht_with hO hTW hf hqa ha).1 (by
         simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO]
         rw [erase_all_erase_all]; exact have_types_argOf hO hTW hxs hTs)
       simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO] at hr
@@ -91,7 +88,7 @@ theorem funInner_of_funRec {O : Oracle} {R : InputRead} :
 
 /-- A value that Inox gives the erasure of a type of function values of `recOk` is of it as
 `FunPlain` types it. -/
-theorem funPlain_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem funPlain_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
     {E : List Binding} {Ts : List Ty} {U : Ty} {v : Value}
     (hT : recOk R.ctors R.sorts (.FunctionType Ts U) = true)
     (h : O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true) :
@@ -103,7 +100,7 @@ theorem funPlain_of_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.T
 /-- The results of a function value of the erasure of a type of function values, on arguments
 of the types of its parameters, are of the erasure of its result type, in every environment
 without types where the function value is of its type. -/
-theorem res_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem res_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
     {Ts : List Ty} {U : Ty} {v : Value} (hTs : ∀ T ∈ Ts, argFnOk R.ctors R.sorts T = true)
     {E : List Binding} (h : O.has_type R.program (.Env [] E) v (erase (.FunctionType Ts U)) = true)
     {xs : List Value} (hxs : List.Forall₂ (ArgOf O R) xs Ts) :
@@ -114,7 +111,7 @@ theorem res_erase {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨-, hf⟩, -, -⟩ := h
     intro qa hqa n r ha
-    have hr := (fht_with hO hTW.toAnswered hf hqa ha).1 (by
+    have hr := (fht_with hO hTW hf hqa ha).1 (by
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO]
       rw [erase_all_erase_all]; exact have_types_argOf hO hTW hxs hTs)
     simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO] at hr

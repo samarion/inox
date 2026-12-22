@@ -29,7 +29,7 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Encoded (IsPrim)
 
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Answered)
 
 /-! ## The unfolding of typing in the semantics -/
 

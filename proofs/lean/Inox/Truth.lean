@@ -162,13 +162,13 @@ theorem ex_eval_sets_eq (hO : O.Sound) {n : Int} {env : Env} {l r : Expr} {b1 b2
 
 /-- Answers that agree with determination by class give the oracle's answer to a question that
 is so determined. -/
-theorem wfc_qa (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+theorem wfc_qa (hT : O.Answered) {qa : Question → Bool} (hqa : O.ConsistentC qa)
     {q : Question} (h : O.WFC q) : qa q = O.answer q :=
   let ⟨_, hβ⟩ := h; (hqa.2 _ _ hβ).trans (hT.detC _ _ hβ).symm
 
 /-- An extensional equality whose answer is determined, or determined by class, is determined by
 class to be the oracle's answer. -/
-theorem detC_ext (hT : O.TypingWF P') {a b : Value}
+theorem detC_ext (hT : O.Answered) {a b : Value}
     (h : O.Det (.ext_equal P a b) (O.ext_equal P a b) ∨ O.WFC (.ext_equal P a b)) :
     O.DetC QEquiv.SQ (.ext_equal P a b) (O.ext_equal P a b) :=
   h.elim hT.detC_of_det fun ⟨β, hβ⟩ => by
@@ -205,7 +205,7 @@ theorem ext_subset_with_false {qa : Question → Bool} {xs ys : List Value} {x :
 
 /-- Membership in a set by extensional equality, read with answers that agree with
 determination by class, is membership by the oracle's answers, where it is decided. -/
-theorem ext_member_with_consistent (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+theorem ext_member_with_consistent (hT : O.Answered) {qa : Question → Bool} (hqa : O.ConsistentC qa)
     (xs : List Value) (a : Value) (hd : ExtMemDet O P xs a) :
     ext_member_with O qa P xs a = ext_member O P xs a := by
   rcases hd with hd | ⟨x, hx, hw, ht⟩ | hd
@@ -215,7 +215,7 @@ theorem ext_member_with_consistent (hT : O.TypingWF P') {qa : Question → Bool}
 
 /-- Inclusion of sets by extensional equality, read with answers that agree with determination by
 class, is inclusion by the oracle's answers, where it is decided. -/
-theorem ext_subset_with_consistent (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+theorem ext_subset_with_consistent (hT : O.Answered) {qa : Question → Bool} (hqa : O.ConsistentC qa)
     (xs ys : List Value) (hd : ExtSubDet O P xs ys) :
     ext_subset_with O qa P xs ys = ext_subset O P xs ys := by
   rcases hd with hd | ⟨x, hx, hm, hf⟩
@@ -259,7 +259,7 @@ theorem asm_of_td {env : Env} {p : Expr} (h : TD O P env p true) :
 
 /-- An expression whose value, with all answers that agree with determination, holds as `r` is
 determined to hold as `r`. -/
-theorem td_of_eval (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e : Expr} {v : Value} {r : Bool}
+theorem td_of_eval (hO : O.Sound) (hT : O.Answered) {n : Int} {env : Env} {e : Expr} {v : Value} {r : Bool}
     (he : ∀ qa, O.ConsistentC qa → eval_with O qa P true n env e = .Ok v) (hd : VD O P v r) :
     TD O P env e r := by
   refine ⟨hT.step fun qa hqa => ?_, hT.step fun qa hqa => ?_⟩
@@ -272,7 +272,7 @@ theorem td_of_eval (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e 
 
 /-- An expression whose value holds as `r` is determined to hold as `r`, where the assumptions
 that its evaluation goes through are determined to hold. -/
-theorem td_of_feval (hO : O.Sound) (hT : O.TypingWF P') {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
+theorem td_of_feval (hO : O.Sound) (hT : O.Answered) {A : Asm} {n : Int} {env : Env} {e : Expr} {v : Value}
     {r : Bool} (hv : fevalA A noGraph O P n env e = .Ok v)
     (hG : ∀ qa, O.ConsistentC qa → GuardOk A O qa P) (hd : VD O P v r) :
     TD O P env e r :=
@@ -283,7 +283,7 @@ theorem eval_with_propForm {n : Int} {env : Env} {e : Expr} (h : propForm e = tr
   cases e <;> simp [propForm] at h <;> rw [eval_with]
 
 /-- A proposition is determined to hold as its term is. -/
-theorem td_of_pd (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {e : Expr} {r : Bool} (hp : propForm e = true)
+theorem td_of_pd (hO : O.Sound) (hT : O.Answered) {env : Env} {e : Expr} {r : Bool} (hp : propForm e = true)
     (h : PD O P env e r) : TD O P env e r :=
   td_of_eval hO hT (n := 0) (fun _ _ => eval_with_propForm hp) (vd_prop (pd_capture h))
 
@@ -341,7 +341,7 @@ def TruthDet (O : Oracle) (P : Program) (A : Asm) (n : Int) : Prop :=
 set_option maxHeartbeats 1000000 in
 /-- One step of the proof that the truth of propositions is determined, at a fuel, given it with
 one unit of fuel less, for an assignment of quantifiers whose truth is determined. -/
-theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
+theorem truth_step (hO : O.Sound) (hT : O.Answered) {A : Asm}
     (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r)
     (hAs : ∀ env p, A.as env p = some true →
       O.DetC QEquiv.SQ (.assumption_holds P (capture env p) p) true) {n : Int}
@@ -563,7 +563,7 @@ theorem truth_step (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
           all_goals cases h
         all_goals cases h
 
-theorem truth_det_k (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
+theorem truth_det_k (hO : O.Sound) (hT : O.Answered) {A : Asm}
     (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r)
     (hAs : ∀ env p, A.as env p = some true →
       O.DetC QEquiv.SQ (.assumption_holds P (capture env p) p) true) :
@@ -572,7 +572,7 @@ theorem truth_det_k (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
   | k + 1 => fun _ hn => truth_step hO hT hA hAs fun _ m hm => truth_det_k hO hT hA hAs k m (by omega)
 
 /-- What `ftruthA A` says is determined, for an assignment of quantifiers whose truth is. -/
-theorem truth_det (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
+theorem truth_det (hO : O.Sound) (hT : O.Answered) {A : Asm}
     (hA : ∀ env ps b r, A env ps b = some r → PD O P env (.Forall ps b) r)
     (hAs : ∀ env p, A.as env p = some true →
       O.DetC QEquiv.SQ (.assumption_holds P (capture env p) p) true) (n : Int) :
@@ -581,7 +581,7 @@ theorem truth_det (hO : O.Sound) (hT : O.TypingWF P') {A : Asm}
 
 /-- The truth of quantifiers and of assumptions at each depth is determined: by induction on the
 depth, the truth of their instances and of the assumed propositions is. -/
-theorem asmD_pd_as (hO : O.Sound) (hT : O.TypingWF P') :
+theorem asmD_pd_as (hO : O.Sound) (hT : O.Answered) :
     ∀ (d : Depth),
       (∀ (env : Env) (ps : List Param) (b : Expr) (r : Bool),
         asmD noGraph O P d env ps b = some r → PD O P env (.Forall ps b) r) ∧
@@ -684,40 +684,40 @@ theorem asmD_pd_as (hO : O.Sound) (hT : O.TypingWF P') :
       rwa [capture_idem] at this⟩
 
 /-- The truth of quantifiers is determined. -/
-theorem asmC_pd (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {ps : List Param} {b : Expr} {r : Bool}
+theorem asmC_pd (hO : O.Sound) (hT : O.Answered) {env : Env} {ps : List Param} {b : Expr} {r : Bool}
     (h : asmC noGraph O P env ps b = some r) : PD O P env (.Forall ps b) r :=
   (asmD_pd_as hO hT _).1 env ps b r h
 
 /-- The assumptions that the evaluator of the proofs goes through are determined to hold. -/
-theorem asmC_as (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {p : Expr}
+theorem asmC_as (hO : O.Sound) (hT : O.Answered) {env : Env} {p : Expr}
     (h : (asmC noGraph O P).as env p = some true) :
     O.DetC QEquiv.SQ (.assumption_holds P (capture env p) p) true :=
   (asmD_pd_as hO hT _).2 env p h
 
 /-- What `ftruth` says of an expression is what its definitions in the semantics determine: it
 holds as `ftruth` says, and fails as it doesn't, and so does its term if it is a proposition. -/
-theorem ftruth_det (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e : Expr} {r : Bool}
+theorem ftruth_det (hO : O.Sound) (hT : O.Answered) {n : Int} {env : Env} {e : Expr} {r : Bool}
     (h : ftruth noGraph O P n env e = .Ok r) :
     TD O P env e r ∧ (propForm e = true → PD O P env e r) :=
   truth_det hO hT (fun _ _ _ _ => asmC_pd hO hT) (fun _ _ => asmC_as hO hT) n e env r h
 
 /-- Where `ftruth` gives an answer, the question whether the expression holds is well-founded,
 and a sound oracle answers it as `ftruth` does. -/
-theorem ftruth_holds (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e : Expr} {r : Bool}
+theorem ftruth_holds (hO : O.Sound) (hT : O.Answered) {n : Int} {env : Env} {e : Expr} {r : Bool}
     (h : ftruth noGraph O P n env e = .Ok r) :
     O.WFC (.holds P env e) ∧ O.holds P env e = r :=
   ⟨⟨_, (ftruth_det hO hT h).1.1⟩, hT.detC _ _ (ftruth_det hO hT h).1.1⟩
 
 /-- Where `ftruth` gives an answer, the question whether the expression fails is well-founded,
 and a sound oracle answers it as the negation of what `ftruth` says. -/
-theorem ftruth_fails (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e : Expr} {r : Bool}
+theorem ftruth_fails (hO : O.Sound) (hT : O.Answered) {n : Int} {env : Env} {e : Expr} {r : Bool}
     (h : ftruth noGraph O P n env e = .Ok r) :
     O.WFC (.fails P env e) ∧ O.fails P env e = !r :=
   ⟨⟨_, (ftruth_det hO hT h).1.2⟩, hT.detC _ _ (ftruth_det hO hT h).1.2⟩
 
 /-- Where `ftruth` gives an answer of a proposition, the oracle's `prop-holds` and `prop-fails`
 are well-founded on it, and answer as `ftruth` does. -/
-theorem ftruth_prop (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e : Expr} {r : Bool}
+theorem ftruth_prop (hO : O.Sound) (hT : O.Answered) {n : Int} {env : Env} {e : Expr} {r : Bool}
     (hp : propForm e = true) (h : ftruth noGraph O P n env e = .Ok r) :
     O.WFC (.prop_holds P env e) ∧ O.prop_holds P env e = r ∧
       O.WFC (.prop_fails P env e) ∧ O.prop_fails P env e = !r :=
@@ -726,7 +726,7 @@ theorem ftruth_prop (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e
 
 /-- Where `ftruth` decides an expression, with some fuel, the expression holds in the semantics
 exactly where `ftruth` says it does. -/
-theorem holds_iff_ftruth (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {e : Expr}
+theorem holds_iff_ftruth (hO : O.Sound) (hT : O.Answered) {env : Env} {e : Expr}
     (hdec : ∃ n r, ftruth noGraph O P n env e = .Ok r) :
     O.holds P env e = true ↔ ∃ n, ftruth noGraph O P n env e = .Ok true := by
   obtain ⟨n, r, h⟩ := hdec
@@ -741,43 +741,43 @@ theorem holds_iff_ftruth (hO : O.Sound) (hT : O.TypingWF P') {env : Env} {e : Ex
 /-- The answers that agree with determination say that the propositions that `ftruth` says hold
 hold: guarded evaluation goes through the assumptions that the evaluator of the proofs goes
 through. -/
-theorem guardOk_consistent (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa) :
+theorem guardOk_consistent (hO : O.Sound) (hT : O.Answered) {qa : Question → Bool} (hqa : O.ConsistentC qa) :
     GuardOk (asmC noGraph O P) O qa P :=
   fun _ _ h => hqa.2 _ _ (asmC_as hO hT h)
 
 /-- Without a graph, a value of the evaluator of the proofs is the value of guarded evaluation,
 with any answers that agree with determination. -/
-theorem feval_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+theorem feval_sound_guarded_with (hO : O.Sound) (hT : O.Answered) {qa : Question → Bool} (hqa : O.ConsistentC qa)
     {n : Int} {env : Env} {e : Expr} {v : Value} (h : feval noGraph O P n env e = .Ok v) :
     eval_with O qa P true n env e = .Ok v :=
   feval_sound_with (fun _ => guardOk_consistent hO hT hqa) h
 
 /-- Without a graph, a value of the evaluator of the proofs is the value of guarded evaluation. -/
-theorem feval_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {env : Env} {e : Expr} {v : Value}
+theorem feval_sound_guarded (hO : O.Sound) (hT : O.Answered) {n : Int} {env : Env} {e : Expr} {v : Value}
     (h : feval noGraph O P n env e = .Ok v) : eval O P true n env e = .Ok v := by
   have := feval_sound_guarded_with hO hT hT.consistentC h
   rwa [eval_with_answer] at this
 
-theorem fcall_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+theorem fcall_sound_guarded_with (hO : O.Sound) (hT : O.Answered) {qa : Question → Bool} (hqa : O.ConsistentC qa)
     {n : Int} {f : Id} {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value}
     (h : fcallA (asmC noGraph O P) noGraph O P n f tps tenv vs = .Ok v) :
     call_with O qa P true n f tps tenv vs = .Ok v :=
   fcall_sound_with (fun _ => guardOk_consistent hO hT hqa) h
 
-theorem fcall_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {f : Id} {tps : List Ty}
+theorem fcall_sound_guarded (hO : O.Sound) (hT : O.Answered) {n : Int} {f : Id} {tps : List Ty}
     {tenv : List TypeBinding} {vs : List Value} {v : Value}
     (h : fcallA (asmC noGraph O P) noGraph O P n f tps tenv vs = .Ok v) :
     call O P true n f tps tenv vs = .Ok v := by
   have := fcall_sound_guarded_with hO hT hT.consistentC h
   rwa [call_with_answer'] at this
 
-theorem fapply_sound_guarded_with (hO : O.Sound) (hT : O.TypingWF P') {qa : Question → Bool} (hqa : O.ConsistentC qa)
+theorem fapply_sound_guarded_with (hO : O.Sound) (hT : O.Answered) {qa : Question → Bool} (hqa : O.ConsistentC qa)
     {n : Int} {f : Value} {vs : List Value} {v : Value}
     (h : fapplyA (asmC noGraph O P) noGraph O P n f vs = .Ok v) :
     apply_with O qa P true n f vs = .Ok v :=
   fapply_sound_with (fun _ => guardOk_consistent hO hT hqa) h
 
-theorem fapply_sound_guarded (hO : O.Sound) (hT : O.TypingWF P') {n : Int} {f : Value} {vs : List Value} {v : Value}
+theorem fapply_sound_guarded (hO : O.Sound) (hT : O.Answered) {n : Int} {f : Value} {vs : List Value} {v : Value}
     (h : fapplyA (asmC noGraph O P) noGraph O P n f vs = .Ok v) :
     apply O P true n f vs = .Ok v := by
   have := fapply_sound_guarded_with hO hT hT.consistentC h

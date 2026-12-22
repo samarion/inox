@@ -80,6 +80,12 @@ theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) 
     Inox.Semantics.admitted O P t (.ClosureV ps b e) = Inox.Semantics.admissible O P t (.ClosureV ps b e) := by
   simp [Inox.Semantics.admitted, hT.admits]
 
+/-- An admitted value is admissible, whatever the oracle admits. -/
+theorem admissible_of_admitted {O : Oracle} {P : Program} {t : Ty} {v : Value}
+    (h : Inox.Semantics.admitted O P t v = true) : Inox.Semantics.admissible O P t v = true := by
+  simp only [Inox.Semantics.admitted, Bool.and_eq_true] at h; exact h.1
+
+
 
 /-- The substitution of the check, of the types of type parameters, gives them the types that
 `resolve` gives them. -/

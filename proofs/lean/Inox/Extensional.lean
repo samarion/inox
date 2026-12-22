@@ -196,7 +196,7 @@ theorem ExtEqn.of_wf (hO : O.Sound) {a b : Value} (hw : O.WF (.ext_equal P a b))
 
 /-- An extensional equality that is determined by class, by an oracle that answers as class
 determination does, is answered as its definition says. -/
-theorem ExtEqn.of_wfc (hO : O.Sound) {PW : Program} (hT : O.TypingWF PW) {a b : Value}
+theorem ExtEqn.of_wfc (hO : O.Sound) (hT : O.Answered) {a b : Value}
     (hw : O.WFC (.ext_equal P a b)) : ExtEqn O P a b := by
   have e := (hT.so hO).ext_equal _ _ _ hw
   unfold ExtEqn
