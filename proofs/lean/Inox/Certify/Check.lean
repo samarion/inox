@@ -128,6 +128,16 @@ def markRound (R : InputRead) (L : Link) : Nat → TermSteps → TermSteps
     if equations.map (·.safe) == r.equations.map (·.safe) && safe.length == r.safe.length then r
     else markRound R L n { r with equations, safe }
 
+/-- The marks change nothing that the assumptions of the proof depend on. -/
+theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSteps),
+    (markRound R L n r).assums = r.assums ∧ (markRound R L n r).trusted = r.trusted
+  | 0, _ => ⟨rfl, rfl⟩
+  | n + 1, r => by
+    simp only [markRound]
+    split
+    · exact ⟨rfl, rfl⟩
+    · exact markRound_fields R L n _
+
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
 that the link lowers from the input. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
