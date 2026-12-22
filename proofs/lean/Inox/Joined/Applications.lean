@@ -8932,7 +8932,7 @@ theorem argOfs_prims {O : Oracle} {R : InputRead} : ∀ {vs : List Value} {Ts : 
 theorem gfInfo_spec {R : InputRead} {f u : Id} {Ts : List Ty} {U : Ty}
     (hi : gfInfo R f = some (u, Ts, U)) :
     (∃ ps pts rt, lookup_fun R.funs f = .Ok (.FunDef f [] ps pts rt
-      (.UninterpretedCall u [] (ps.map .Variable))) ∧ ps.Nodup) ∧
+      (.UninterpretedCall u [] (ps.map .Variable))) ∧ ps.Nodup ∧ Ts.length = ps.length) ∧
     (∃ u' T, R.unintTys.find? (·.1 == u) = some (u', [], T) ∧ unintSigTys T = some (Ts, U)) ∧
     Ts.all keptTy = true ∧ keptTy (baseTy U) = true := by
   unfold gfInfo at hi
@@ -8952,7 +8952,7 @@ theorem gfInfo_spec {R : InputRead} {f u : Id} {Ts : List Ty} {U : Ty}
             simp only [Option.some.injEq, Prod.mk.injEq] at hi
             obtain ⟨rfl, rfl, rfl⟩ := hi
             simp only [Bool.and_eq_true] at hc2
-            exact ⟨⟨ps, pts, rt, hl, hnd⟩, ⟨u', T, hfd, hst⟩, hc2.1.2, hc2.2⟩
+            exact ⟨⟨ps, pts, rt, hl, hnd, by simpa using hc2.1.1⟩, ⟨u', T, hfd, hst⟩, hc2.1.2, hc2.2⟩
           · cases hi
         · cases hi
       · cases hi
@@ -9058,6 +9058,56 @@ theorem gf_unint_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     (hpr : List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) vs Ts) {fuel : Int} {v : Value}
     (hv : unintEval O R.program fuel u vs = .Ok v) : OfTy R.ctors R.sorts (baseTy U) v :=
   gf_unint_ofTy_sem hO hTW hit hi hpr (unintSem_of_eval hO hTW hv)
+
+/-- Where the evaluator of the proofs gets stuck on an uninterpreted function, the function has
+no value in the semantics, whatever the fuel. -/
+theorem unintSem_ne_of_stuck {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
+    {n : Int} {u : Id} {vs : List Value} (h : unintEval O Ps n u vs = .Stuck) (m : Int)
+    (v : Value) : unintSem O Ps m u vs ≠ .Ok v := by
+  intro hv
+  have hn : ¬ n ≤ 0 := by intro h0; simp [unintEval, h0] at h
+  have hm : ¬ m ≤ 0 := by intro h0; simp [unintSem, h0] at hv
+  unfold unintEval at h
+  unfold unintSem at hv
+  simp only [hn, hm, ite_false] at h hv
+  cases Ps with
+  | Program fs cs ss is eq fe =>
+  simp only at h hv
+  split at hv
+  · next f0 tps ps b hl =>
+    split at hv
+    · next bs hbs =>
+      simp only [hl, hbs] at h
+      refine Inox.Truth.fapply_stuck_no_apply (f := .ClosureV [] b (.Env [] bs)) (vs := [])
+        (n := n) hO hTW ?_ m v ?_
+      · rw [fapplyA]
+        simpa [hn, param_ids, bind_all, append_env] using h
+      · rw [apply]
+        simpa [hm, param_ids, bind_all, append_env] using hv
+    · cases hv
+    · cases hv
+  · cases hv
+  · cases hv
+
+/-- A call of a function of `gfInfo` that the evaluator of the proofs gets stuck on, with
+arguments of the types of its parameters, has no value: `gfFn` is stuck there. -/
+theorem gfFn_stuck {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {f u : Id} {Ts : List Ty} {U : Ty} (hi : gfInfo R f = some (u, Ts, U)) {vs : List Value}
+    (hpr : List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) vs Ts) {fuel : Int}
+    {tps : List Ty} {tenv : List TypeBinding}
+    (hs : fcall noGraph O R.program fuel f tps tenv vs = .Stuck) :
+    gfFn O R u U vs = .Stuck := by
+  obtain ⟨⟨ps, pts, rt, hfl, hnd, hlen⟩, -, -, -⟩ := gfInfo_spec hi
+  obtain ⟨-, hb | ⟨bs, hbs, hb⟩⟩ := Inox.Lowered.fcall_stuck_inv (G := noGraph) rfl
+    (show FunIn f [] ps (.UninterpretedCall u [] (ps.map .Variable)) R.program from
+      ⟨pts, rt, hfl⟩) hs
+  · obtain ⟨bs, hbs⟩ := bind_all_of_length ps vs (hpr.length_eq.trans hlen)
+    rw [hbs] at hb; cases hb
+  · rw [feval_unint hO (Inox.Subst.feval_vars (Inox.Lowered.bind_lookups hnd hbs))] at hb
+    unfold gfFn
+    rw [dite_eq_right]
+    rintro ⟨v, ⟨m, hv⟩, -⟩
+    exact unintSem_ne_of_stuck hO hTW hb m v hv
 
 /-- `gfFn` answers arguments where the uninterpreted function has, in the semantics, a value of
 the type that its result refines by that value. -/
@@ -13843,7 +13893,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · rename_i g0 u Ts U hl hi
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl, rfl⟩ := h
-        obtain ⟨⟨ps, pts, rt, hfl, hnd⟩, -, hTs, hU⟩ := gfInfo_spec hi
+        obtain ⟨⟨ps, pts, rt, hfl, hnd, -⟩, -, hTs, hU⟩ := gfInfo_spec hi
         have hpr := has_primKs hTs hHas
         obtain ⟨-, bs, hbs, hb⟩ := fcall_inv (G := noGraph) rfl
           (show FunIn f [] ps (.UninterpretedCall u [] (ps.map .Variable)) R.program from
@@ -13868,7 +13918,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · rename_i g0 u Ts U hl hi
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl, rfl⟩ := h
-        obtain ⟨⟨ps, pts, rt, hfl, hnd⟩, -, hTs, hU⟩ := gfInfo_spec hi
+        obtain ⟨⟨ps, pts, rt, hfl, hnd, -⟩, -, hTs, hU⟩ := gfInfo_spec hi
         have hpr := has_primKs hTs hHas
         obtain ⟨-, bs, hbs, hb⟩ := call_inv_sem
           (show FunIn f [] ps (.UninterpretedCall u [] (ps.map .Variable)) R.program from
@@ -14227,7 +14277,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         cases ht : R.total
         · rfl
         · simp [InputRead.program, partialFns, ht] at hp
-      refine ⟨by simp [Link.sig, hpt], hAppS, fun f c g h => ?_, fun f θ c g h => ?_⟩
+      refine ⟨by simp [Link.sig, hpt], hAppS, fun f c g h => ?_, fun f θ c g h => ?_, ?_⟩
       · simp only [Link.sig] at h
         split at h
         · next c0 g0 hc hg hθ =>
@@ -14244,6 +14294,18 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           obtain ⟨rfl, rfl, rfl⟩ := h
           obtain ⟨gc, hgc, hgcv, hS⟩ := hUnGS f c0 g0 θ0 hc hg (by rw [hθ]; rfl)
           exact ⟨gc, _, hgc, hgcv, hS⟩
+        · cases h
+      · intro f g ks k h fuel tps tenv vs hHas hs
+        simp only [Link.sig] at h
+        split at h
+        · rename_i g0 u Ts U hl hi
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl, rfl⟩ := h
+          have hm := Inox.Lowered.mem_of_lookup hl
+          obtain ⟨-, hT, hυc, hmc, hcs0, hfp0, hlm0, hlc0, hlf0, hty0, -, -⟩ :=
+            gfCheck_spec (hgfnd.2 _ hm)
+          exact ⟨_, gf_graph hgfnd.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0 hty0,
+            gfFn_stuck hO hTW hi (has_primKs (gfInfo_spec hi).2.2.1 hHas) hs⟩
         · cases h
     have hBase : (L.sig R).urefs ≠ [] →
         BaseSound (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
