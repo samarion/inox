@@ -2875,18 +2875,25 @@ object Semantics {
           }
       })
 
+    def both(a: Result[Boolean], b: Result[Boolean]): Result[Boolean] =
+      ((a) match {
+        case Ok(x) => (if (x) b else Ok(false))
+        case Stuck() => ((b) match {
+            case Ok(y) => (if (y) Stuck() else Ok(false))
+            case Stuck() => Stuck()
+            case OutOfFuel() => OutOfFuel()
+          })
+        case OutOfFuel() => ((b) match {
+            case Ok(y) => (if (y) OutOfFuel() else Ok(false))
+            case Stuck() => OutOfFuel()
+            case OutOfFuel() => OutOfFuel()
+          })
+      })
+
     def subset(v_P: Program, fuel: BigInt, xs: List[Value], ys: List[Value]): Result[Boolean] =
       ((xs) match {
         case Nil() => Ok(true)
-        case Cons(x, rest) => set_contains(v_P, fuel, ys, x) match {
-            case Ok(in) => subset(v_P, fuel, rest, ys) match {
-              case Ok(others) => Ok((in && others))
-              case Stuck() => Stuck()
-              case OutOfFuel() => OutOfFuel()
-            }
-            case Stuck() => Stuck()
-            case OutOfFuel() => OutOfFuel()
-          }
+        case Cons(x, rest) => both(set_contains(v_P, fuel, ys, x), subset(v_P, fuel, rest, ys))
       })
 
     def set_filter(v_P: Program, fuel: BigInt, xs: List[Value], ys: List[Value], keep: Boolean): Result[List[Value]] =

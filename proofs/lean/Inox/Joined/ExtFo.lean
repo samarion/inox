@@ -317,7 +317,8 @@ theorem distinct_key (hO : O.Sound) {n : Int} {T : Ty} (hT : keyTy T = true) (hF
         rw [(keyTy_val hT (h y (.tail _ hy))).1, (keyTy_val hT hx).1] at he
         exact he ▸ hy
       · exact fun hm => ⟨x, hm, rfl⟩
-    simp only [distinct_values, hc, hs, Bool.false_eq_true, dite_false, List.nodup_cons]
+    simp only [distinct_values, without_closures_eq fun y hy => fo_no_closure hF (h y (.tail _ hy)),
+      hc, hs, Bool.false_eq_true, dite_false, List.nodup_cons]
     by_cases hm : x ∈ xs
     · simp [hm]
     · simp [hm, ih]

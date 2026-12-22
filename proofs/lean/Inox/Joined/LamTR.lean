@@ -785,6 +785,34 @@ def GTOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop :=
 
 theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
 
+/-- What the type `T` says for `T` to be a type of `CmpTy`, whose components are of `S`. -/
+def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty → Prop
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .FunctionType _ _ => True
+  | .TupleType Ts => ∀ T ∈ Ts, S T
+  | .SetType T => S T
+  | .MapType K W => foTy ss (foSorts cs ss) K = true ∧ S W
+  | .ADTType s tps => sortEq ss s = false ∧
+    ∀ c Fs, ctorTys cs ss s tps c = some Fs → ∀ F ∈ erase_all Fs, S F
+  | .RefinementType _ T _ => S T
+  | _ => False
+
+/-- Types whose values without closures the semantics always compares with any value of the type,
+by their normal forms: built of scalars and function types by tuples, sets, maps of first-order
+keys and sorts without equalities of their own. The greatest such set of types. -/
+def CmpTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
+  ∃ S : Ty → Prop, S T ∧ ∀ U, S U → CmpStep cs ss S U
+
+/-- Values without closures that the equality finds the same. -/
+def CE (x y : Value) : Prop :=
+  canonD x = canonD y ∧ has_closure x = false ∧ has_closure y = false
+
+/-- The elements `xs` and `ys` of two sets are matched, each with one of the other: at the same
+position of `as` and `bs`, or as values without closures that the equality finds the same. -/
+def Mem2 (as bs xs ys : List Value) : Prop :=
+  (∀ x ∈ xs, ∃ y ∈ ys, (x, y) ∈ as.zip bs ∨ CE x y) ∧
+    ∀ y ∈ ys, ∃ x ∈ xs, (x, y) ∈ as.zip bs ∨ CE x y
+
 /-- A relation at types lifted to lists of values, position by position. -/
 def RelL (R : Ty → Value → Value → Prop) : List Ty → List Value → List Value → Prop
   | [], [], [] => True
@@ -843,6 +871,12 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
       (h : ∀ κ, TRMg O P R d K V (clsE κ xs) (clsE κ ys)) (hd : TRg O P R d V a b)
       (hok : MapOk K V k t xs ys) :
       TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
+  /-- sets that match each element of one with one of the other -/
+  | setS {T t : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
+      (hx : valAll (pCs P) (pSs P) T xs = true) (hy : valAll (pCs P) (pSs P) T ys = true)
+      (h : TREg O P R d T as bs) (hm : Mem2 as bs xs ys)
+      (hok : storedOk T t xs = true ∧ storedOk T t ys = true) :
+      TRg O P R d (.SetType T) (.SetV t xs) (.SetV t ys)
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
@@ -955,6 +989,14 @@ inductive TR (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
       (h : ∀ κ, TRM O P K V (clsE κ xs) (clsE κ ys)) (hd : TR O P V d d')
       (hok : MapOk K V k t xs ys) :
       TR O P (.MapType K V) (.MapV k t xs d) (.MapV k t ys d')
+  /-- sets that match each element of one with one of the other, related to it or, without
+  closures, the same up to the equality: sets that list their elements in another order, or keep
+  other elements among those that the equality finds the same -/
+  | setS {T t : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
+      (hx : valAll (pCs P) (pSs P) T xs = true) (hy : valAll (pCs P) (pSs P) T ys = true)
+      (h : TRE O P T as bs) (hm : Mem2 as bs xs ys)
+      (hok : storedOk T t xs = true ∧ storedOk T t ys = true) :
+      TR O P (.SetType T) (.SetV t xs) (.SetV t ys)
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
@@ -1087,6 +1129,8 @@ theorem tr_trk : ∀ {T : Ty} {a b : Value}, TR O P T a b → ∀ d, TRk O P d T
     exact .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => by
       have := tr_trk (hval x T a a' h1 h2 h3) d; rwa [trk_def] at this) hstk
   | _, _, _, .set h hok, d => by rw [trk_def]; exact .set (tre_trk h d) hok
+  | _, _, _, .setS hT hx hy h hm hok, d => by
+    rw [trk_def]; exact .setS hT hx hy (tre_trk h d) hm hok
   | _, _, _, .bag h, d => by rw [trk_def]; exact .bag (trb_trk h d)
   | _, _, _, .refine h, d => by
     rw [trk_def]
@@ -1453,7 +1497,8 @@ theorem tr_eq : ∀ {T : Ty} {a b : Value}, TR O P T a b → eqTy (pSs P) (eqSor
   | _, _, _, .bag h, hT => by
     simp only [eqTy] at hT
     rw [trb_eq h hT]
-  | _, _, _, .set _ _, hT | _, _, _, .map _ _ _, hT => by simp [eqTy] at hT
+  | _, _, _, .set _ _, hT | _, _, _, .setS .., hT | _, _, _, .map _ _ _, hT => by
+    simp [eqTy] at hT
   | _, _, _, .fo .., hT | _, _, _, .clo .., hT => by simp [eqTy] at hT
   | _, _, _, .prop .., hT => by simp [eqTy] at hT
   | _, _, _, .refine _, hT => by simp [eqTy] at hT
@@ -1497,6 +1542,7 @@ theorem tr_valTy : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) (p
     simp only [valTy, hF, Bool.and_eq_true]
     exact ⟨by simp [hta], trl_valTys h⟩
   | _, _, _, .set h hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨tre_valAll h, hok.1⟩
+  | _, _, _, .setS _ hx _ _ _ hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨hx, hok.1⟩
   | _, _, _, .bag h => by simp only [valTy]; exact trb_valBag h
   | _, _, _, .map h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
@@ -1541,6 +1587,7 @@ theorem tr_valTy_r : ∀ {T : Ty} {a b : Value}, TR O P T a b → valTy (pCs P) 
     simp only [valTy, hF, Bool.and_eq_true]
     exact ⟨by simp [hta], trl_valTys_r h⟩
   | _, _, _, .set h hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨tre_valAll_r h, hok.2⟩
+  | _, _, _, .setS _ _ hy _ _ hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨hy, hok.2⟩
   | _, _, _, .bag h => by simp only [valTy]; exact trb_valBag_r h
   | _, _, _, .map h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]

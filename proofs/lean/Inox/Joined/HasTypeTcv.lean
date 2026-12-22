@@ -211,7 +211,9 @@ theorem prims_distinct_of_distinct_values {O : Oracle} (hO : O.Sound) {P : Progr
           refine ⟨?_, prims_distinct_of_distinct_values hO h⟩
           cases hp : eq_prim x
           · exact Or.inl rfl
-          · exact Or.inr (mem_value_false (not_mem_of_set_contains' hO hp hb))
+          · have hx : has_closure x = false := by cases x <;> simp_all [has_closure, eq_prim]
+            exact Or.inr (mem_value_false fun hm =>
+              not_mem_of_set_contains' hO hp hb (mem_without_closures.mpr ⟨hm, hx⟩))
       · cases h
       · cases h
 

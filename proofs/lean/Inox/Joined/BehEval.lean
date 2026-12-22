@@ -233,9 +233,13 @@ theorem hv_has_closure : ∀ (v : Value) {w : Value}, HV O P v w → has_closure
     obtain ⟨ys, rfl, hl⟩ := hv_adt h; simp only [has_closure]; exact hl_any_closure xs hl
   | .ClosureV _ _ (.Env _ _), _, h => by
     obtain ⟨_, _, _, _, _, _, rfl⟩ := hv_clo h; simp [has_closure]
-  | .SetV _ _, _, h => by obtain ⟨_, rfl, _⟩ := hv_set h; simp [has_closure]
-  | .BagV _ _, _, h => by obtain ⟨_, rfl, _⟩ := hv_bag h; simp [has_closure]
-  | .MapV _ _ _ _, _, h => by obtain ⟨_, _, rfl, _⟩ := hv_map h; simp [has_closure]
+  | .SetV _ xs, _, h => by
+    obtain ⟨_, rfl, hl⟩ := hv_set h; simp only [has_closure]; exact hl_any_closure xs hl
+  | .BagV _ xs, _, h => by
+    obtain ⟨_, rfl, hl⟩ := hv_bag h; simp only [has_closure]; exact hb_any_closure xs hl
+  | .MapV _ _ xs d, _, h => by
+    obtain ⟨_, _, rfl, hl, hd⟩ := hv_map h
+    simp only [has_closure, hm_any_closure xs hl, hv_has_closure d hd]
   | .PropV _ (.Env _ _), _, h => by obtain ⟨_, rfl, _⟩ := hv_prop h; simp [has_closure]
   | .IntV _, _, h | .BoolV _, _, h | .UnitV, _, h | .CharV _, _, h | .RealV _ _, _, h
   | .StringV _, _, h | .BVV _ _ _, _, h | .FPV _ _ _, _, h | .RoundingModeV _, _, h
@@ -249,7 +253,28 @@ theorem hl_any_closure : ∀ (xs : List Value) {ys : List Value}, HL O P xs ys �
   | [], _, .nil => rfl
   | x :: xs, _, .cons h t => by
     simp only [any_has_closure, hv_has_closure x h, hl_any_closure xs t]
+
+theorem hb_any_closure : ∀ (xs : List BagEntry) {ys : List BagEntry}, HB O P xs ys →
+    any_has_closure_bag ys = any_has_closure_bag xs
+  | [], _, .nil => rfl
+  | .BagEntry x _ :: xs, _, .cons h t => by
+    simp only [any_has_closure_bag, hv_has_closure x h, hb_any_closure xs t]
+
+theorem hm_any_closure : ∀ (xs : List MapEntry) {ys : List MapEntry}, HM O P xs ys →
+    any_has_closure_map ys = any_has_closure_map xs
+  | [], _, .nil => rfl
+  | .MapEntry k v :: xs, _, .cons h hv t => by
+    simp only [any_has_closure_map, hv_has_closure k h, hv_has_closure v hv, hm_any_closure xs t]
 end
+
+theorem hl_without_closures : ∀ {xs ys : List Value}, HL O P xs ys →
+    HL O P (without_closures xs) (without_closures ys)
+  | _, _, .nil => .nil
+  | _, _, .cons (a := x) h t => by
+    simp only [without_closures, hv_has_closure x h]
+    split
+    · exact hl_without_closures t
+    · exact .cons h (hl_without_closures t)
 
 /-- The constructor of a value. -/
 def vkind : Value → Nat

@@ -50,7 +50,7 @@ theorem er2_set_insert {xs ys : List Value} {v w : Value} (hl : HL O P xs ys)
   by_cases hc : has_closure v = true
   · simp only [hc, dite_true]; exact er2_const (HL.cons hv hl)
   · simp only [hc]
-    refine er2_eq_bnd (hR.set_contains xs ys v w hl hv) fun b => ?_
+    refine er2_eq_bnd (hR.set_contains _ _ v w (hl_without_closures hl) hv) fun b => ?_
     by_cases hb : b = true
     · simp only [hb, dite_true]; exact er2_const hl
     · simp only [hb]; exact er2_const (HL.cons hv hl)

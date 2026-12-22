@@ -774,7 +774,7 @@ theorem distinct_values_prims (hO : O.Sound) {P P' : Program} {fuel : Int} :
           ih (fun z hz => hys z (List.mem_cons_of_mem _ hz))]
     have hxs : ∀ z ∈ xs, IsPrim z = true := fun z hz => h z (List.mem_cons_of_mem _ hz)
     simp only [distinct_values]
-    rw [hc xs hxs, distinct_values_prims hO hxs]
+    rw [hc _ fun z hz => hxs z (mem_without_closures.mp hz).1, distinct_values_prims hO hxs]
 
 theorem setElemPair_spec {U U' : Ty} (h : setElemPair U U' = true) :
     U = U' ∧ setElemTy U' = true := by

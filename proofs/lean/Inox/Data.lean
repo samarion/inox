@@ -2026,15 +2026,13 @@ theorem subset_ok {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value)
   | x :: xs, b, h, hb => by
     rw [hO.subset] at hb
     dsimp only at hb
-    split at hb <;> try contradiction
-    rename_i c hc
-    split at hb <;> try contradiction
-    rename_i o ho
-    cases hb
-    rw [set_contains_ok hO P x ys c (fun y hy => h x (.head _) y hy) hc,
-      subset_ok hO P ys xs o (fun a ha => h a (.tail _ ha)) ho, ← Bool.decide_and]
-    apply decide_eq_decide.mpr
-    simp only [List.map_cons, List.mem_cons, forall_eq_or_imp]
+    have h1 := fun c hc => set_contains_ok hO P x ys c (fun y hy => h x (.head _) y hy) hc
+    have h2 := fun o ho => subset_ok hO P ys xs o (fun a ha => h a (.tail _ ha)) ho
+    simp only [List.map_cons, List.forall_mem_cons]
+    rcases both_eq_ok.mp hb with ⟨rfl, hc, ho⟩ | ⟨rfl, hc | ho⟩
+    · exact (decide_eq_true ⟨of_decide_eq_true (h1 _ hc).symm, of_decide_eq_true (h2 _ ho).symm⟩).symm
+    · exact (decide_eq_false fun h => of_decide_eq_false (h1 _ hc).symm h.1).symm
+    · exact (decide_eq_false fun h => of_decide_eq_false (h2 _ ho).symm h.2).symm
 
 open Classical in
 theorem subset_of {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value) :
@@ -2045,11 +2043,8 @@ theorem subset_of {D : List Data} (hO : O.Sound) (P : Program) (ys : List Value)
   | x :: xs, h => by
     rw [hO.subset]
     dsimp only
-    rw [set_contains_of hO P x ys fun y hy => h x (.head _) y hy]
-    dsimp only
-    rw [subset_of hO P ys xs fun a ha => h a (.tail _ ha)]
-    dsimp only
-    rw [← Bool.decide_and]
+    rw [set_contains_of hO P x ys fun y hy => h x (.head _) y hy,
+      subset_of hO P ys xs fun a ha => h a (.tail _ ha), both_ok, ← Bool.decide_and]
     congr 1
     apply decide_eq_decide.mpr
     simp only [List.map_cons, List.forall_mem_cons]

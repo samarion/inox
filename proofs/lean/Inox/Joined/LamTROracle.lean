@@ -1,4 +1,4 @@
-import Inox.Joined.FoEq
+import Inox.Joined.CmpSet
 import Inox.Joined.Stored
 
 /-!
@@ -264,15 +264,54 @@ theorem tr_has_closure : ∀ {T : Ty} {a b : Value}, TR O P T a b → has_closur
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
   | _, _, _, .clo .. => rfl
   | _, _, _, .prop .. => rfl
-  | _, _, _, .set _ _ | _, _, _, .bag _ | _, _, _, .map _ _ _ | _, _, _, .mapS .. => rfl
+  | _, _, _, .set h _ => by simp only [has_closure]; exact tre_has_closure h
+  | _, _, _, .bag h => by simp only [has_closure]; exact trb_has_closure h
+  | _, _, _, .map h hd _ => by
+    simp only [has_closure]; rw [trm_has_closure h, tr_has_closure hd]
+  | _, _, _, .mapS (xs := xs) (ys := ys) _ h hd _ => by
+    simp only [has_closure]
+    rw [tr_has_closure hd]
+    congr 1
+    -- the entries of each class of keys are related
+    have hc := fun κ => trm_has_closure (h κ)
+    rw [Bool.eq_iff_iff, any_has_closure_map_iff, any_has_closure_map_iff]
+    have key : ∀ {xs ys : List MapEntry},
+        (∀ κ, any_has_closure_map (clsE κ xs) = any_has_closure_map (clsE κ ys)) →
+        (∃ k v, .MapEntry k v ∈ xs ∧ (has_closure k = true ∨ has_closure v = true)) →
+        ∃ k v, .MapEntry k v ∈ ys ∧ (has_closure k = true ∨ has_closure v = true) := by
+      rintro xs ys hc ⟨k, v, hm, hkv⟩
+      have h1 := any_has_closure_map_iff.mpr ⟨k, v,
+        List.mem_filter.mpr ⟨hm, decide_eq_true (Eq.refl (eqKey k))⟩, hkv⟩
+      obtain ⟨k', v', hm', h'⟩ := any_has_closure_map_iff.mp ((hc (eqKey k)).symm.trans h1)
+      exact ⟨k', v', (List.mem_filter.mp hm').1, h'⟩
+    exact ⟨key hc, key fun κ => (hc κ).symm⟩
   | _, _, _, .refine h => tr_has_closure h
-  | _, _, _, .perm _ _ _ h => has_closure_of_canonD h
+  | _, _, _, .perm hT ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
 
 theorem trl_has_closure : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
     any_has_closure xs = any_has_closure ys
   | _, _, _, .nil => rfl
   | _, _, _, .cons h t => by
     simp only [any_has_closure]; rw [tr_has_closure h, trl_has_closure t]
+
+theorem tre_has_closure : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+    any_has_closure xs = any_has_closure ys
+  | _, _, _, .nil => rfl
+  | _, _, _, .cons h t => by
+    simp only [any_has_closure]; rw [tr_has_closure h, tre_has_closure t]
+
+theorem trb_has_closure : ∀ {T : Ty} {xs ys : List BagEntry}, TRB O P T xs ys →
+    any_has_closure_bag xs = any_has_closure_bag ys
+  | _, _, _, .nil => rfl
+  | _, _, _, .cons h t => by
+    simp only [any_has_closure_bag]; rw [tr_has_closure h, trb_has_closure t]
+
+theorem trm_has_closure : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
+    any_has_closure_map xs = any_has_closure_map ys
+  | _, _, _, _, .nil => rfl
+  | _, _, _, _, .cons h hv t => by
+    simp only [any_has_closure_map]
+    rw [tr_has_closure h, tr_has_closure hv, trm_has_closure t]
 end
 
 /-! ## Maps related key class by key class -/
@@ -370,29 +409,6 @@ theorem tr_fo_hv {T : Ty} (hT : foI P T) (s : Nat) : HVr O P (TR O P T) n s := b
   dsimp only
   rw [value_eq_canonD hO hT (tr_valTy_r ha) (tr_valTy_r hb), tr_fo ha hT,
     tr_fo hb hT]
-
-/-- With first-order keys, the comparison of the entries of maps compares the values of the
-classes of the keys. -/
-theorem se_of {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {xs ys : List MapEntry}
-    {d e : Value} {m : Int} {B : Int → Bool}
-    (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) K (entryKey x) = true)
-    (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) K (entryKey y) = true) : ∀ {ks : List MapEntry},
-    (∀ k ∈ ks, valTy (pCs P) (pSs P) K (entryKey k) = true) →
-    (∀ k ∈ ks, O.value_eq P m (lookupK (eqKey (entryKey k)) xs d) (lookupK (eqKey (entryKey k)) ys e) =
-      .Ok (B (eqKey (entryKey k)))) →
-    O.same_entries P m ks xs d ys e = .Ok (ks.all fun k => B (eqKey (entryKey k)))
-  | [], _, _ => by rw [hO.same_entries]; rfl
-  | .MapEntry k w :: ks, hk, hv => by
-    have hk0 := hk _ List.mem_cons_self
-    simp only [entryKey] at hk0
-    have hv0 := hv _ List.mem_cons_self
-    simp only [entryKey, lookupK] at hv0
-    rw [hO.same_entries]; dsimp only
-    rw [map_get_fo hO hK hk0 hx, map_get_fo hO hK hk0 hy]; dsimp only
-    rw [hv0]; dsimp only
-    rw [se_of hK hx hy (fun z hz => hk z (List.mem_cons_of_mem _ hz))
-      (fun z hz => hv z (List.mem_cons_of_mem _ hz))]
-    simp [List.all_cons, entryKey]
 
 theorem se_ok {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {xs ys : List MapEntry}
     {d e : Value} (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) K (entryKey x) = true)

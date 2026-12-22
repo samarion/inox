@@ -10283,7 +10283,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
             (fun a c hm => List.all_eq_true.mpr (hwr (a, c) hm)) hDH
             (E := (L.sig R).eqSorts) (dataFo_link hC) hC.ctorInj ?_
             (fun h => hP ▸ Inox.Lowered.vh_eqOn (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h)
-            (fun h => Inox.Lowered.vh_noClo (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds (hP ▸ hC.noEq) h)
+            (fun h => Inox.Lowered.vh_noClo (K := (L.sig R).cmap) hC.eqKinds h)
             (fun s hs => (elemData_spec hs).2.1) hT ho
             (hasNA_has (fun Ts hTs => by subst hTs; simp [smKind] at hsk)
               (by revert hsk; cases T' <;> simp [smKind, isArrow]) ht)

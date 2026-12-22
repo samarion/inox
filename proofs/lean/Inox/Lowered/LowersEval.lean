@@ -740,7 +740,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     fun h => vh_eqOn (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h
   have hNC : ∀ {e : LK}, elK S.eqSorts e = true →
       NoClo fun a b => VH S.kinds Cd S.cmap C e a b CT :=
-    fun h => vh_noClo (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.noEq h
+    fun h => vh_noClo (K := S.cmap) hC.eqKinds h
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>

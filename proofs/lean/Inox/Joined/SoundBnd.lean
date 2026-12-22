@@ -176,10 +176,8 @@ theorem subset_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List Val
     | List.nil =>
       (Result.Ok true)
     | (List.cons x rest) =>
-      (bnd (O.set_contains P fuel ys x) (fun in_ =>
-        (bnd (O.subset P fuel rest ys) (fun others =>
-          (Result.Ok (in_ && others))))))) := by
-  rw [hS.subset]; repeat' (split <;> (simp only [bnd_ok, bnd_stuck, bnd_oof, *]))
+      (both (O.set_contains P fuel ys x) (O.subset P fuel rest ys))) := by
+  rw [hS.subset]
 
 theorem bag_get_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value) :
     O.bag_get P fuel xs v =

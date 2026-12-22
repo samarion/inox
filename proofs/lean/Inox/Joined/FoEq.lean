@@ -244,35 +244,6 @@ theorem lookupC_canonDE (κ d : Value) : ∀ es : List MapEntry,
     simp only [canonDE, lookupC, entryKey, entryVal, eqKey_eq_iff, lookupC_canonDE κ d es]
     split <;> rfl
 
-theorem has_closure_canonD : ∀ v : Value, has_closure (canonD v) = has_closure v := by
-  suffices h : ∀ s v, sizeOf v < s → has_closure (canonD v) = has_closure v from
-    fun v => h _ v (Nat.lt_succ_self _)
-  intro s
-  induction s with
-  | zero => intro v h; omega
-  | succ s ih =>
-    have hl : ∀ xs : List Value, (∀ x ∈ xs, sizeOf x < s) →
-        any_has_closure (canonDs xs) = any_has_closure xs := by
-      intro xs
-      induction xs with
-      | nil => intro _; rfl
-      | cons x xs ihs =>
-        intro h
-        simp only [canonDs, any_has_closure]
-        rw [ih x (h x List.mem_cons_self), ihs fun z hz => h z (List.mem_cons_of_mem _ hz)]
-    intro v hs
-    cases v <;> simp only [canonD, has_closure]
-    · rename_i xs
-      simp only [Value.TupleV.sizeOf_spec] at hs
-      exact hl xs fun x hx => by have := List.sizeOf_lt_of_mem hx; omega
-    · rename_i c t xs
-      simp only [Value.ADTV.sizeOf_spec] at hs
-      exact hl xs fun x hx => by have := List.sizeOf_lt_of_mem hx; omega
-
-theorem has_closure_of_canonD {a b : Value} (h : canonD a = canonD b) :
-    has_closure a = has_closure b := by
-  rw [← has_closure_canonD a, h, has_closure_canonD]
-
 section NoClosure
 variable {cs : List Constructor} {ss : List ADTSort}
 
@@ -315,10 +286,31 @@ theorem no_closure_step {s : Nat}
       exact any_no_closure IH (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
         (ctorTys_foTys hF hT) hv.2
     · simp at hv
+  | .SetType U, v, hs, hT, hv => by
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hv
+    rename_i t xs
+    simp only [foTy] at hT
+    simp only [Value.SetV.sizeOf_spec] at hs
+    simp only [has_closure]
+    exact any_no_closure_iff.mpr fun x hx => IH U x
+      (by have := List.sizeOf_lt_of_mem hx; omega) hT (valAll_iff.mp hv.1 x hx)
+  | .MapType K W, v, hs, hT, hv => by
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hv
+    rename_i k t xs d
+    simp only [foTy, Bool.and_eq_true] at hT
+    simp only [Value.MapV.sizeOf_spec] at hs
+    simp only [has_closure, Bool.or_eq_false_iff]
+    obtain ⟨⟨⟨h1, h3⟩, -⟩, -⟩ := hv
+    refine ⟨any_no_closure_map_iff.mpr fun a b hm => ?_, IH W d (by omega) hT.2 h3⟩
+    have hz := List.sizeOf_lt_of_mem hm
+    simp only [MapEntry.MapEntry.sizeOf_spec] at hz
+    have h2 := valMap_iff.mp h1 _ hm
+    simp only [entryKey, entryVal] at h2
+    exact ⟨IH K a (by omega) hT.1 h2.1, IH W b (by omega) hT.2 h2.2⟩
   | .IntegerType, v, _, _, hv | .BooleanType, v, _, _, hv | .UnitType, v, _, _, hv
   | .CharType, v, _, _, hv | .RealType, v, _, _, hv | .StringType, v, _, _, hv
   | .BVType _ _, v, _, _, hv | .FPType _ _, v, _, _, hv | .RoundingModeType, v, _, _, hv
-  | .TypeParameter _, v, _, _, hv | .SetType _, v, _, _, hv | .MapType _ _, v, _, _, hv => by
+  | .TypeParameter _, v, _, _, hv => by
     cases v <;> simp_all [valTy, baseV, has_closure]
   | .BagType _, _, _, hT, _ | .FunctionType _ _, _, _, hT, _ | .PropType, _, _, hT, _
   | .PiType _ _, _, _, hT, _ | .SigmaType _ _, _, _, hT, _ => by simp [foTy] at hT
@@ -412,7 +404,8 @@ theorem set_insert_fo {xs : List Value} {v : Value}
     (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) (hv : valTy (pCs P) (pSs P) T v = true) :
     set_insert O P n xs v = .Ok (if ∃ x ∈ xs, canonD x = canonD v then xs else v :: xs) := by
   unfold set_insert
-  rw [dite_eq_right (by rw [fo_no_closure hT hv]; simp), set_contains_fo hO hT hx hv]
+  rw [dite_eq_right (by rw [fo_no_closure hT hv]; simp),
+    without_closures_eq fun x hx' => fo_no_closure hT (hx x hx'), set_contains_fo hO hT hx hv]
   dsimp only
   by_cases h : ∃ x ∈ xs, canonD x = canonD v
   · rw [dite_eq_left (decide_eq_true h), ite_eq_left h]

@@ -1958,6 +1958,36 @@ def set_insert_all (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (vs
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
+def both (a : Result Bool) (b : Result Bool) : Result Bool :=
+  (match a with
+  | (Result.Ok x) =>
+    (if _h : x = true then
+      b
+    else
+      (Result.Ok false))
+  | Result.Stuck =>
+    (match b with
+    | (Result.Ok y) =>
+      (if _h : y = true then
+        Result.Stuck
+      else
+        (Result.Ok false))
+    | Result.Stuck =>
+      Result.Stuck
+    | Result.OutOfFuel =>
+      Result.OutOfFuel)
+  | Result.OutOfFuel =>
+    (match b with
+    | (Result.Ok y) =>
+      (if _h : y = true then
+        Result.OutOfFuel
+      else
+        (Result.Ok false))
+    | Result.Stuck =>
+      Result.OutOfFuel
+    | Result.OutOfFuel =>
+      Result.OutOfFuel))
+
 def set_elems (v : Value) : List Value :=
   (match v with
   | (Value.SetV _ xs) =>
@@ -8611,15 +8641,7 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
     | List.nil =>
       (Result.Ok true)
     | (List.cons x rest) =>
-      (match (O.set_contains P fuel ys x) with
-      | Result.Ok in_ =>
-        (match (O.subset P fuel rest ys) with
-        | Result.Ok others =>
-          (Result.Ok (in_ && others))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
-      | Result.Stuck => Result.Stuck
-      | Result.OutOfFuel => Result.OutOfFuel))
+      (both (O.set_contains P fuel ys x) (O.subset P fuel rest ys)))
     )
   bag_get : ∀ (P : Program) (fuel : Int) (xs : List BagEntry) (v : Value), O.bag_get P fuel xs v = (
     (match xs with

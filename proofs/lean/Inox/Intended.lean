@@ -357,15 +357,7 @@ def subsetOf (xs : List Value) (ys : List Value) : Result Bool :=
     | List.nil =>
       (Result.Ok true)
     | (List.cons x rest) =>
-      (match (contains eq ys x) with
-      | Result.Ok in_ =>
-        (match (subsetOf rest ys) with
-        | Result.Ok others =>
-          (Result.Ok (in_ && others))
-        | Result.Stuck => Result.Stuck
-        | Result.OutOfFuel => Result.OutOfFuel)
-      | Result.Stuck => Result.Stuck
-      | Result.OutOfFuel => Result.OutOfFuel))
+      (both (contains eq ys x) (subsetOf rest ys)))
 
 def bagGet (xs : List BagEntry) (v : Value) : Result Int :=
     (match xs with

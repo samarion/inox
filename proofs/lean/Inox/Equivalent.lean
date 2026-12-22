@@ -1261,8 +1261,8 @@ theorem has_closure_eqv_k : ∀ s : Nat,
       case MapV =>
         obtain ⟨_, _, _, _, rfl, hw⟩ := hi
         simp only [has_closure]
-        rw [ih.2.2.2 _ _ (by simp at hs; omega) (by grind),
-          ih.1 _ _ (by simp at hs; omega) (by grind)]
+        simp only [Value.MapV.sizeOf_spec] at hs
+        rw [ih.2.2.2 _ _ (by omega) hw.2.2.1, ih.1 _ _ (by omega) hw.2.2.2]
       all_goals subst hi; rfl
     · cases vs <;> cases ws
       · rfl
@@ -1838,6 +1838,7 @@ theorem map_get_rr {xs ys : List MapEntry} {k l d e : Value} (hx : EM xs ys) (hk
   simpa [respects_map_get, show equiv_map xs ys = true from hx,
     show equiv_value k l = true from hk, show equiv_value d e = true from hd] using this
 
+omit hR in
 theorem without_closures_ev : ∀ {xs ys : List Value}, EVs xs ys →
     EVs (without_closures xs) (without_closures ys)
   | [], [], _ => by simp [without_closures, EVs]

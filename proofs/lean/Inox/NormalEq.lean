@@ -40,7 +40,7 @@ theorem subset_c {ys : List Value} : ∀ {xs : List Value},
   | x :: xs, h => by
     rw [hO.subset]; dsimp only
     rw [set_contains_c hO (h x List.mem_cons_self),
-      subset_c fun z hz => h z (List.mem_cons_of_mem _ hz)]
+      subset_c fun z hz => h z (List.mem_cons_of_mem _ hz), both_ok]
     simp
 
 end Ops

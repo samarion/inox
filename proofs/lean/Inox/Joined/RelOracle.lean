@@ -127,20 +127,22 @@ theorem rr_subset {ys ys' : List Value} (hsy : ∀ y ∈ ys, sizeOf y < s) (hy :
     intro r hr
     rw [hO.subset] at hr
     dsimp only at hr
-    split at hr
-    · rename_i inn heq
-      refine absorbV (rr_set_contains hO HV (hsx x (.head _)) hx hsy hy inn heq) ?_
-      intro b hb; subst hb
-      split at hr
-      · rename_i others ho
-        refine absorbV (rr_subset hsy hy (fun z hz => hsx z (.tail _ hz)) tx others ho) ?_
-        intro c hc; subst hc
-        exact closeV 0 r (fun m _ h2 h1 => by dsimp only; rw [hO.subset]; simp only [h1, h2]; exact hr)
-          rfl
-      · cases hr
-      · cases hr
-    · cases hr
-    · cases hr
+    have h1 := rr_set_contains hO HV (hsx x (.head _)) hx hsy hy
+    have h2 := rr_subset hsy hy (fun z hz => hsx z (.tail _ hz)) tx
+    rcases both_eq_ok.mp hr with ⟨rfl, hc, ho⟩ | ⟨rfl, hc | ho⟩
+    · refine absorbV (h1 _ hc) fun b hb => ?_
+      subst hb
+      refine absorbV (h2 _ ho) fun c hc => ?_
+      subst hc
+      exact closeV 0 true (fun m _ h2 h1 => by dsimp only; rw [hO.subset]; simp only [h1, h2, both_ok]; rfl)
+        rfl
+    · refine absorbV (h1 _ hc) fun b hb => ?_
+      subst hb
+      exact closeV 0 false (fun m _ h1 => by dsimp only; rw [hO.subset]; simp only [h1, both_false]) rfl
+    · refine absorbV (h2 _ ho) fun b hb => ?_
+      subst hb
+      exact closeV 0 false (fun m _ h2 => by
+        dsimp only; rw [hO.subset]; simp only [h2, both_false_right]) rfl
 
 theorem rr_bag_get {v v' : Value} (hv : sizeOf v < s) (hvv : R v v') :
     ∀ {xs xs' : List BagEntry}, (∀ x k, BagEntry.BagEntry x k ∈ xs → sizeOf x < s) →
@@ -337,6 +339,16 @@ theorem rr_value_eq' {a b a' b' : Value} (ha : R a a') (hb : R b b') :
     ER Eq (O.value_eq P n a b) (fun m => O.value_eq P m a' b') :=
   HV (max (sizeOf a) (sizeOf b) + 1) a b a' b' (by omega) (by omega) ha hb
 
+omit hO HV in
+theorem rr_without_closures : ∀ {xs xs' : List Value}, RL R xs xs' →
+    RL R (without_closures xs) (without_closures xs')
+  | _, _, .nil => .nil
+  | _, _, .cons h t => by
+    simp only [without_closures, hRc _ _ h]
+    split
+    · exact rr_without_closures t
+    · exact .cons h (rr_without_closures t)
+
 theorem rr_set_insert {xs xs' : List Value} {v v' : Value} (hx : RL R xs xs')
     (hv : R v v') : ER (RL R) (set_insert O P n xs v) (fun m => set_insert O P m xs' v') := by
   intro r hr
@@ -350,7 +362,7 @@ theorem rr_set_insert {xs xs' : List Value} {v v' : Value} (hx : RL R xs xs')
     have hcl' : ¬ has_closure v' = true := hc ▸ hcl
     split at hr
     · rename_i inn heq
-      refine absorbV (rr_set_contains' hO HV hx hv inn heq) ?_
+      refine absorbV (rr_set_contains' hO HV (rr_without_closures hRc hx) hv inn heq) ?_
       intro b hb; subst hb
       by_cases hi : inn = true
       · rw [dite_eq_left hi] at hr; cases hr

@@ -775,6 +775,48 @@ theorem eqC2_low (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c
   exact vkn_eqC2 hO hK hE hne (max n m) k hk (vkn_le (Nat.le_max_left _ _) h1)
     (vkn_le (Nat.le_max_right _ _) h2)
 
+theorem rels_foV {R : LK → Value → Value → Prop}
+    (hR : ∀ k, elK E k = true → ∀ {a a'}, R k a a' → FoV a') :
+    ∀ {ks : List LK} {xs as : List Value}, elKs E ks = true → Rels R ks xs as → ∀ a ∈ as, FoV a
+  | [], xs, as, _, h => by cases xs <;> cases as <;> simp only [Rels] at h; simp
+  | k :: ks, xs, as, hk, h => by
+    cases xs <;> cases as <;> simp only [Rels] at h
+    simp only [elKs, Bool.and_eq_true] at hk
+    exact List.forall_mem_cons.2 ⟨hR _ hk.1 h.1, rels_foV hR hk.2 h.2⟩
+
+theorem vkn_foV (hE : ElCtors E K.kinds) : ∀ (n : Nat) (k : LK), elK E k = true →
+    ∀ {a a' : Value}, VKn K C CT n k a a' → FoV a'
+  | 0, _, _, _, _, h => h.elim
+  | n + 1, k, hk, a, a', h => by
+    have hR := vkn_foV hE n
+    simp only [VKn] at h
+    cases k <;> simp only [elK, Bool.false_eq_true, Bool.and_eq_true] at hk
+    case int | bool | bv | str => obtain ⟨⟨i, rfl⟩, rfl⟩ := h; exact .prim rfl
+    case real => obtain ⟨⟨i, _, rfl⟩, rfl⟩ := h; exact .prim rfl
+    case data s => cases h with | mk hc hks hr => exact .adt (rels_foV hR (hE _ _ _ _ hks hk) hr)
+    case wrap c =>
+      obtain ⟨i, _, rfl, rfl⟩ := h
+      exact .adt fun x hx => by rcases List.mem_singleton.mp hx with rfl; exact .prim rfl
+    case char | sbv | fp | rm => obtain ⟨i, rfl, rfl⟩ := h; exact .prim rfl
+    case unit => obtain ⟨rfl, rfl⟩ := h; exact .tuple (by simp)
+    case tuple ks =>
+      cases a <;> cases a' <;> try exact h.elim
+      exact .tuple (rels_foV hR hk h)
+    case mset A e =>
+      cases a <;> cases a' <;> try exact h.elim
+      exact .set fun x hx => let ⟨_, _, r⟩ := h.2 x hx; hR _ hk r
+    case mmap A B k w =>
+      cases a <;> cases a' <;> try exact h.elim
+      exact .map (hR _ hk.2 h.1)
+        (fun k v hm => let ⟨_, _, r, _⟩ := h.2.2.1 k (by rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, hm, rfl⟩); hR _ hk.1 r)
+        (fun k v hm => let ⟨_, r⟩ := h.2.2.2 k v hm; hR _ hk.2 r)
+
+/-- What values of a kind of elements are lowered to is first-order. -/
+theorem vk_foV (hE : ElCtors E K.kinds) {k : LK} (hk : elK E k = true) {a a' : Value}
+    (h : VK K C k a a' CT) : FoV a' :=
+  let ⟨n, h⟩ := vk_iff_vkw.mp h
+  vkn_foV hE n k hk h
+
 /-- The equality of the semantics compares values of a kind of elements as it compares what they are
 lowered to. -/
 theorem eq_low (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)

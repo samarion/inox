@@ -181,7 +181,7 @@ theorem set_insert_bnd (O : Oracle) (P : Program) (fuel : Int) (xs : List Value)
   (if _h : (has_closure v) = true then
     (Result.Ok (List.cons v xs))
   else
-    (bnd (O.set_contains P fuel xs v) (fun in_ =>
+    (bnd (O.set_contains P fuel (without_closures xs) v) (fun in_ =>
       (if _h : in_ = true then
         (Result.Ok xs)
       else

@@ -36,6 +36,8 @@ theorem trg_fo : ∀ {T : Ty} {a b : Value}, TRg O P R d T a b → FoTy P T → 
   | _, _, _, .tuple h, hT => .tuple (trlg_fo h (by simpa only [FoTy, foTy] using hT))
   | _, _, _, .adt hF h heq hta, hT => .adt hF (trlg_fo h (ctorTys_foTys hF hT)) heq hta
   | _, _, _, .set h hok, hT => .set (treg_fo h (by simpa only [FoTy, foTy] using hT)) hok
+  | _, _, _, .setS hC hx hy h hm hok, hT =>
+    .setS hC hx hy (treg_fo h (by simpa only [FoTy, foTy] using hT)) hm hok
   | _, _, _, .map h hd hok, hT => by
     simp only [FoTy, foTy, Bool.and_eq_true] at hT
     exact .map (trmg_fo h hT.1 hT.2) (trg_fo hd hT.2) hok

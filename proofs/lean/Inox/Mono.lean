@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Both
 import Inox.HasClosure
 import Inox.Semantics
 
@@ -209,15 +210,28 @@ theorem le_set_contains (hO : O.Sound) {v : Value} : ∀ {xs : List Value},
     · exact Le.refl _
     · exact le_set_contains hO fun a ha => h a (List.mem_cons_of_mem _ ha)
 
+/-- Whether two answers are `true` keeps the results it has where they have more. -/
+theorem le_both {a a' b b' : Result Bool} (ha : Le a a') (hb : Le b b') :
+    Le (both a b) (both a' b') := by
+  rcases ha with rfl | rfl
+  · rcases b with (_ | _) | _ | _
+    · obtain rfl := hb.ok rfl
+      exact .inr (by simp)
+    all_goals exact .inl rfl
+  · rcases hb with rfl | rfl
+    · rcases a' with (_ | _) | _ | _
+      · exact .refl _
+      all_goals exact .inl rfl
+    · exact .refl _
+
 theorem le_subset (hO : O.Sound) {ys : List Value} : ∀ {xs : List Value},
     (∀ x ∈ xs, ∀ y ∈ ys, VeLe O P n m y x) → Le (O.subset P n xs ys) (O.subset P m xs ys)
   | [], _ => by rw [hO.subset P n, hO.subset P m]; exact Le.refl _
   | x :: rest, h => by
     rw [hO.subset P n, hO.subset P m]
     dsimp only
-    le_step (le_set_contains hO fun y hy => h x List.mem_cons_self y hy)
-    le_step (le_subset hO fun a ha => h a (List.mem_cons_of_mem _ ha))
-    exact Le.refl _
+    exact le_both (le_set_contains hO fun y hy => h x List.mem_cons_self y hy)
+      (le_subset hO fun a ha => h a (List.mem_cons_of_mem _ ha))
 
 theorem le_bag_get (hO : O.Sound) {v : Value} : ∀ {xs : List BagEntry},
     (∀ x k, BagEntry.BagEntry x k ∈ xs → VeLe O P n m x v) →

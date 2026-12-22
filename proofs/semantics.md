@@ -1791,9 +1791,10 @@ distinct only among those without closures (`distinct-values`). Checking
 whether such an element is in a set is the proposition `ExtElementOfSet`, and whether a set of such
 elements is a subset of another the proposition `ExtSubsetOf` (see below). The
 other set operations still compare such elements with `value-eq`, and get
-stuck on them. `subset` looks for each element in turn, also after one that
-isn't in the other set, so that the order in which the sets list their elements
-doesn't decide whether it gets stuck. The arguments of an operation are
+stuck on them. A set isn't a subset of another as soon as one of its elements
+isn't in the other, also where looking for the elements before it gets stuck,
+so the order in which the sets list their elements doesn't decide whether
+`subset` does. The arguments of an operation are
 evaluated from left to right, so `ElementOfSet` and `MultiplicityInBag`
 evaluate the element before the collection. A collection carries the types
 that its literal gives, with the type parameters in scope replaced by what
@@ -1854,13 +1855,26 @@ operand. Equality doesn't look at them.
       (let! ((ys (set-insert P fuel xs v)))
         (set-insert-all P fuel ys rest)))))
 
+;; whether both answers are `true`: `false` as soon as one of them is `false`, whatever the other is
+(define (both (a (Result Bool)) (b (Result Bool))) (Result Bool)
+  (match a
+    ((Ok x) (if x b (Ok false)))
+    ((Stuck)
+      (match b
+        ((Ok y) (if y (Stuck) (Ok false)))
+        ((Stuck) (Stuck))
+        ((OutOfFuel) (OutOfFuel))))
+    ((OutOfFuel)
+      (match b
+        ((Ok y) (if y (OutOfFuel) (Ok false)))
+        ((Stuck) (OutOfFuel))
+        ((OutOfFuel) (OutOfFuel))))))
+
 (define (subset (P Program) (fuel Int) (xs (List Value)) (ys (List Value))) (Result Bool)
   (match xs
     ((Nil) (Ok true))
     ((Cons x rest)
-      (let! ((in (set-contains P fuel ys x))
-             (others (subset P fuel rest ys)))
-        (Ok (and in others))))))
+      (both (set-contains P fuel ys x) (subset P fuel rest ys)))))
 
 (define (set-filter (P Program) (fuel Int) (xs (List Value)) (ys (List Value)) (keep Bool)) (Result (List Value))
   (match xs
