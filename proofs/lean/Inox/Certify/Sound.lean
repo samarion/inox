@@ -155,7 +155,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     · next hbags =>
       have hu := Inox.BagInput.unintTys_of_check hbags
       obtain ⟨vs', hs'⟩ := Inox.BagInput.solution_encoded hO (R0 := { R0 with interps := is })
-        (hTW _) (hTW _) hbags hs
+        (hTW Re.program).toAnswered (by rw [Inox.BagInput.check_interps]; exact hbags) hs
       exact linkedWhy_sound_typingWF sound hty hO hEC hRsp hTW hAccept hr htrust
         (by simpa using h) Re.interps
         ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩ vs' hs'

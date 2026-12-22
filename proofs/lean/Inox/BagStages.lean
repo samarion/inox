@@ -130,6 +130,7 @@ theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
   | adt h _ htps ih => exact .adt h ih htps
   | closure hub hcb Γ0 hp hT hb _ hv hv' hps hnb hty ih =>
     exact .closure hub hcb Γ0 hp hT hb ih hv hv' hps hnb hty
+  | const hb hp ht hty => exact .const hb hp ht hty
   | prim c v h => exact .prim c v h
   | other a v h => exact .other a v h
   | app h _ htps hnb ih => exact .app h ih htps hnb
@@ -193,7 +194,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     intro hk
     obtain ⟨n, h'⟩ := ih (by simpa only [foKind] using hA.1 _ _ _ h (by simpa only [foKind] using hk))
     exact ⟨n, .adt h h' htps⟩
-  | closure | prop => intro hk; simp [foKind] at hk
+  | closure | const | prop => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ => ⟨0, .prim c v h⟩
   | other a v h => exact fun _ => ⟨0, .other a v h⟩
   | app h _ htps hnb ih =>
@@ -259,7 +260,7 @@ theorem rel_noClosure {A : Id → Bool} (hA : S.fo A)
     simpa only [has_closure] using ih (by
       simp only [foKind, substFields_snd]
       exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1))
-  | closure | prop => intro hk; simp [foKind] at hk
+  | closure | const | prop => intro hk; simp [foKind] at hk
   | prim c v h =>
     intro _
     cases c <;> cases v <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;>
@@ -286,10 +287,10 @@ variable {κ : Nat → Kind}
 theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWrap N eq P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hKo : KeyEq O Ps Ko (veq O Ps))
     (other : ∀ a b, Ko a → Ko b → ∀ fuel fuel', O.value_eq Ps fuel a b = O.value_eq P fuel' a b)
-    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Ps)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs P)
-    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs Ps)
-    (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn c s fs P)
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
+    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
     {A : Id → Bool} (hA : S.fo A) (hκ : ∀ i, foKind A (κ i) = true)
     (hf : ∀ i, S.flatElem i = true → Nb S (κ i)) : ∀ n,
       EqBase O Ps P N (stage O Ps P N T0 Ko S κ n) (fun _ => veq O Ps) Ko S eq b1 b2 ∧

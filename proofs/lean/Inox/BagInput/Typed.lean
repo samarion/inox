@@ -194,7 +194,7 @@ variable {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
 
 theorem ofTys_of_params (hO : O.Sound)
-    (hTW : O.TypingWF (.Program fns cs ss is eqs ft)) {tenv : List TypeBinding}
+    (hTW : O.Answered) {tenv : List TypeBinding}
     {tps : List Id} {args Gs : List Ty} (hG : At ss tenv (.TupleType args) (.TupleType Gs))
     (hl : tps.length = args.length) {vs : List Value}
     (ih : ∀ (v : Value) (T G : Ty) (vars : List Binding), v ∈ vs →
@@ -227,7 +227,7 @@ theorem ofTys_of_params (hO : O.Sound)
         (fun g U hq => hf g U (.tail _ hq)) h.2)
 
 /-- `ofTy_of_typed` for values of size up to `k`, given those that are smaller. -/
-theorem ofTy_at (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
+theorem ofTy_at (hO : O.Sound) (hTW : O.Answered)
     (hC : ctorsTyOk cs ss = true) (k : Nat)
     (ih : ∀ (v : Value) (T G : Ty) (tenv : List TypeBinding) (vars : List Binding),
       sizeOf v < k → At ss tenv T G →
@@ -330,7 +330,7 @@ theorem ofTy_at (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
       · simp at h
     | _ => simp at h
 
-theorem ofTy_at_all (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
+theorem ofTy_at_all (hO : O.Sound) (hTW : O.Answered)
     (hC : ctorsTyOk cs ss = true) : ∀ (k : Nat) (v : Value) (T G : Ty)
       (tenv : List TypeBinding) (vars : List Binding), sizeOf v < k → At ss tenv T G →
       O.has_type (.Program fns cs ss is eqs ft) (.Env tenv vars) v T = true → OfTy cs ss G v
@@ -340,7 +340,7 @@ theorem ofTy_at_all (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqs 
 
 /-- Inox types the values of a type of `closedOk` as `OfTy` does, where the fields of the
 constructors are of `fieldTyOk`. -/
-theorem ofTy_of_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
+theorem ofTy_of_typed (hO : O.Sound) (hTW : O.Answered)
     (hC : ctorsTyOk cs ss = true) {T : Ty} (hT : closedOk ss true T = true) {v : Value}
     {vars : List Binding}
     (h : O.has_type (.Program fns cs ss is eqs ft) (.Env [] vars) v T = true) : OfTy cs ss T v :=
