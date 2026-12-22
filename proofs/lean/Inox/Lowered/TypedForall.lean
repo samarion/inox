@@ -25,6 +25,8 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 
+variable {Gs : Graph}
+
 variable {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Id → Value → Prop}
 
 /-- Binding a parameter of the input to a value of its kind, and the parameter of the query to
@@ -140,18 +142,18 @@ values must not (`hns`). -/
 theorem forall_typed (hO : O.Sound) (hTW : O.TypingWF Ps) {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)}
     {B : Int} {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding}
     {vars vars' : List Binding} {ps : List Param} {b b' : Expr} {xs' : List Id} {ks : List LK}
-    {fuel : Int} (ht : ftruth noGraph O Ps fuel (.Env tys vars) (.Forall ps b) = .Ok true)
+    {fuel : Int} (ht : ftruth Gs O Ps fuel (.Env tys vars) (.Forall ps b) = .Ok true)
     (hΓ : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars'))
     (hK : KindsOk O Ps K C T Cd ks ps)
     (hb : ∀ env1 env1', EnvOk G O P K C T Cd B (forallsCtx Γ (param_ids ps) xs' ks) env1 env1' →
-      ∀ fuel, ftruth noGraph O Ps fuel env1 b = .Ok true →
+      ∀ fuel, ftruth Gs O Ps fuel env1 b = .Ok true →
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env1' b' = .Ok true)
     {us us' : List Value}
     (hu : LTypedPs O Ps K C (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) ks ps
       us us')
     {bs' : List Binding} (hbs' : bind_all xs' us' = .Ok bs')
     (hns : partialFns Ps = true → (∃ bs, bind_all (param_ids ps) us = .Ok bs) →
-      ¬ ∃ m, finstanceA (asmC noGraph O Ps) noGraph O Ps m (.Env tys vars) ps us b = .Stuck) :
+      ¬ ∃ m, finstanceA (asmC Gs O Ps) Gs O Ps m (.Env tys vars) ps us b = .Stuck) :
     ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f (.Env tys' (append_env bs' vars')) b' = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at ht
   have hp : O.params_have_types Ps (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))

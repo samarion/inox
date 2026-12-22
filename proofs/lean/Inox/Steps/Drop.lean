@@ -26,6 +26,8 @@ namespace Inox.Steps.Drop
 
 open Inox.Semantics Inox.Simplified Inox.Lowered
 
+variable {Gs : Graph}
+
 mutual
 /-- The expression reads no variable of `X`, and is made of literals, arithmetic, comparisons,
 equalities, connectives of Booleans, conditionals, assumptions, bindings, operations of sets,
@@ -467,7 +469,7 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partial
     {Fs : List Fact}
     {t t' : Expr} (h : dropCheck Fs t t' = true) :
     ∀ (fuel : Int) (env : Env) (r : Bool), (∀ f ∈ Fs, f.Holds O P fuel env) →
-      ftruth noGraph O P fuel env t = .Ok r → ∃ m, ftruth noGraph O P m env t' = .Ok r := by
+      ftruth Gs O P fuel env t = .Ok r → ∃ m, ftruth Gs O P m env t' = .Ok r := by
   intro fuel env r _ ht
   unfold dropCheck at h
   split at h
@@ -477,7 +479,7 @@ theorem dropCheck_sound {O : Oracle} {P : Program} (hO : O.Sound) (hpf : partial
     rw [← exprEq_eq _ _ _ hb]
     rw [Inox.FMono.ftruth_forall] at ht
     have key : ∀ vs m, O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) vs ps
-        = true → ftinstance noGraph O P m env ps vs b = ftruth noGraph O P m env b := by
+        = true → ftinstance Gs O P m env ps vs b = ftruth Gs O P m env b := by
       intro vs m hvs
       obtain ⟨bs, hbs⟩ := bind_of_length (param_ids ps) vs
         (by rw [param_ids_length]; exact params_length hO hvs)

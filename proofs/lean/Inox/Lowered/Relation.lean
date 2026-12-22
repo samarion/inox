@@ -2099,11 +2099,11 @@ the kinds `ks`, where a signed bit-vector is the signed view of its unsigned bit
 def paramsCtx (params params' : List Id) (ks : List LK) : Id → Option (Expr × LK) :=
   fun x => ((params.zip (params'.zip ks)).lookup x).map fun p => paramEntry p.1 p.2
 
-/-- The functions of `S` are those of `Ps`, and their bodies, at each of the instances that `S`
-lowers, are lowered to those of their functions in `P`, without type parameters, whose parameters
-are distinct. -/
-def Funs (Ps P : Program) (S : LSig) : Prop :=
-  ∀ f o g ks k, S.funs f o = some (g, ks, k) → ∃ tparams params params' body body',
+/-- The functions of `S` are those of `Ps`, and where the graph `Gs` of `Ps` doesn't answer them,
+their bodies, at each of the instances that `S` lowers, are lowered to those of their functions in
+`P`, without type parameters, whose parameters are distinct. -/
+def Funs (Gs : Graph) (Ps P : Program) (S : LSig) : Prop :=
+  ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → ∃ tparams params params' body body',
     FunIn f tparams params body Ps ∧ FunIn g [] params' body' P ∧ params'.Nodup ∧
       params.length = ks.length ∧ params'.length = ks.length ∧
       Lowers (S.scope o tparams) (paramsCtx params params' ks) body body' k

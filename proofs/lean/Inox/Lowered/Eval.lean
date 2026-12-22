@@ -6,18 +6,20 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Encoded (IsPrim FunIn)
 
+variable {Gs : Graph}
+
 /-! ## Evaluation -/
 
 /-- The value of a call of the uninterpreted function `f` without type arguments with the
 arguments `vs`, as the semantics evaluates it: its interpretation in `Ps`, where its parameters
 are the arguments. -/
-noncomputable def unintEval (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
+noncomputable def unintEval (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
     Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
     | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
-      | .Ok bs => feval noGraph O Ps (fuel - 1) (.Env [] bs) body
+      | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel
     | .Stuck => .Stuck
@@ -25,8 +27,8 @@ noncomputable def unintEval (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (v
 
 theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {es : List Expr} {vs : List Value}
-    (h : feval_list noGraph O Ps fuel env es = .Ok vs) :
-    feval noGraph O Ps fuel env (.UninterpretedCall f [] es) = unintEval O Ps fuel f vs := by
+    (h : feval_list Gs O Ps fuel env es = .Ok vs) :
+    feval Gs O Ps fuel env (.UninterpretedCall f [] es) = unintEval Gs O Ps fuel f vs := by
   rw [fevalA, h]
   simp only [hO.resolve_all, unintEval, erase_all]
   by_cases hf : fuel ≤ 0
@@ -43,26 +45,26 @@ theorem feval_unint {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env
 /-- The value of a call of the uninterpreted function `f` with the arguments `vs`, where its type
 arguments resolve to `θ`, as the semantics evaluates it: its interpretation at `θ` in `Ps`, where
 its parameters are the arguments. -/
-noncomputable def unintEvalAt (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (θ : List Ty)
+noncomputable def unintEvalAt (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (θ : List Ty)
     (vs : List Value) : Result Value :=
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f θ with
     | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
-      | .Ok bs => feval noGraph O Ps (fuel - 1) (.Env [] bs) body
+      | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel
     | .Stuck => .Stuck
     | .OutOfFuel => .OutOfFuel
 
 theorem unintEval_at (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
-    unintEvalAt O Ps fuel f [] vs = unintEval O Ps fuel f vs := rfl
+    unintEvalAt Gs O Ps fuel f [] vs = unintEval Gs O Ps fuel f vs := rfl
 
 theorem feval_unintAt {O : Oracle} {Ps : Program} {fuel : Int} {env : Env}
     {f : Id} {tps θ : List Ty} {es : List Expr} {vs : List Value}
     (ht : erase_all (O.resolve_all (env_types env) tps) = θ)
-    (h : feval_list noGraph O Ps fuel env es = .Ok vs) :
-    feval noGraph O Ps fuel env (.UninterpretedCall f tps es) = unintEvalAt O Ps fuel f θ vs := by
+    (h : feval_list Gs O Ps fuel env es = .Ok vs) :
+    feval Gs O Ps fuel env (.UninterpretedCall f tps es) = unintEvalAt Gs O Ps fuel f θ vs := by
   rw [fevalA, h]
   simp only [ht, unintEvalAt]
   by_cases hf : fuel ≤ 0
@@ -3184,11 +3186,11 @@ theorem list_sub {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {
 
 /-- The lowering of `S.base` is sound: what it lowers an expression to has the value of the
 expression, with enough fuel. -/
-def BaseSound (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
+def BaseSound (Gs : Graph) (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     (Cd : Id → Value → Prop) (S : LSig) (CT : DCodes := DCodes.all) : Prop :=
   ∀ n Γ e e' k, lowersCheck S.base n Γ e e' k = true → ∀ B env env',
     EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → ∀ fuel v,
-      feval noGraph O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' CT ∧
+      feval Gs O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.ctors C k v v' CT ∧
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
 
 theorem append_nil : ∀ xs : List Int, append_chars xs [] = xs
