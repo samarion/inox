@@ -53,31 +53,25 @@ inductive ElemOf (S : Sig) (N : Names) (oks : Id → Bool) (F : Id → List Ty �
       (hr : ElemOf S N oks F T0 κ (.TupleType ts) (.tuple ks)) :
       ElemOf S N oks F T0 κ (.TupleType (t :: ts)) (.tuple (k :: ks))
 
-/-- The sorts of `F` at their type arguments are without invariants, their fields of types of elements
+open Classical in
+/-- The sorts of `oks` and those of `F` with type arguments. -/
+noncomputable def sortsOks (oks : Id → Bool) (F : Id → List Ty → Kind → Prop) (s : Id) : Bool :=
+  oks s || decide (∃ args k, F s args k ∧ args ≠ [])
+
+open Inox.Local in
+/-- The sorts of `F` at their type arguments, which are plain types, have fields of types of elements
 that quantifiers may range over, and the encoded program `P` defines their encodings. -/
 def SortsOf (Ps P : Program) (S : Sig) (N : Names) (oks : Id → Bool) (F : Id → List Ty → Kind → Prop)
     (T0 : Nat → Ty) (κ : Nat → Kind) : Prop :=
-  ∀ s args k, F s args k → erase_all args = args ∧ ∃ tps, SortEnc Ps P N S
-    (fun T k => ElemOf S N oks F T0 κ T k ∧ erase T = T ∧ noBag N T = true) s args k tps
+  ∀ s args k, F s args k → erase_all args = args ∧
+    plainTys (sortsOks oks F) (fun _ => true) args = true ∧ ∃ tps, SortEnc Ps P N S
+      (fun T k => ElemOf S N oks F T0 κ T k ∧ erase T = T ∧ noBag N T = true) s args k tps
 
 open Inox.Local in
 /-- No sort is plain by assumption. -/
-theorem plainSorts_none (Q : Program) : PlainSorts Q fun _ => false := by
+theorem plainSorts_none (Q : Program) : PlainSorts O Q fun _ => false := by
   cases Q
   exact ⟨by simp, by simp⟩
-
-open Inox.Local in
-/-- The typing of the values of a plain type is that of a type of elements, in a program where it
-is well-founded. -/
-theorem elemTy_of_plain (hO : O.Sound) {oks : Id → Bool} (hP : PlainSorts Q oks) {T0 : Ty}
-    (he : erase T0 = T0) (hp : plainTy oks (fun _ => true) T0 = true)
-    (hw : ∀ v, O.WF (.has_type Q (.Env [] []) v T0)) : ElemTy O Q T0 := by
-  have key : ∀ tenv vars T v, O.resolve tenv T = T0 →
-      O.Det (.has_type Q (.Env tenv vars) v T) (O.has_type Q (.Env [] []) v T0) :=
-    fun tenv vars T v hr =>
-      (det_has_type_resolved hO hP (w' := []) hr hp _).2 (hO.det_answer (hw v))
-  exact ⟨he, Inox.Bridge.resolve_empty hO T0, fun tenv vars T v hr => ⟨_, key tenv vars T v hr⟩,
-    fun tenv vars T v hr => hO.det (key tenv vars T v hr)⟩
 
 theorem pow2_pos (n : Int) : 0 < pow2 n := by
   rw [pow2]
@@ -176,9 +170,6 @@ theorem Fixed.elemTy (hO : O.Sound) {T : Ty} (h : ∀ n, Fixed O Q T n) (he : er
   ⟨he, Inox.Bridge.resolve_empty hO T, fun _ vars _ _ hr => (h _).wf hr vars (Nat.lt_succ_self _),
     fun _ vars _ _ hr => (h _).same hO hr vars (Nat.lt_succ_self _)⟩
 
-theorem ElemTy.fixed (hO : O.Sound) {T : Ty} (h : ElemTy O Q T) (n : Nat) : Fixed O Q T n :=
-  fun tenv vars T v _ hr => h.same tenv vars T v hr ▸ hO.det_answer (h.wf tenv vars T v hr)
-
 /-- The values of a type parameter, which are integers. -/
 theorem tparam_iff (hO : O.Sound) (Q : Program) (vars : List Binding) (v : Value) (a : Id) :
     O.WF (.has_type Q (.Env [] vars) v (.TypeParameter a)) ∧
@@ -189,84 +180,250 @@ theorem tparam_iff (hO : O.Sound) (Q : Program) (vars : List Binding) (v : Value
   simp only [env_types, lookup_type]
   cases v <;> simp
 
-open Inox.Local in
-/-- The typing of values of a type of elements that quantifiers may range over depends only on what the
-type resolves to, in the input and in the encoded program. -/
-theorem elemOf_fixed {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool}
-    (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts Ps oks)
-    (hoP : PlainSorts P oks) {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
-    (hF : SortsOf Ps P S N oks F T0 κ) (n : Nat) : ∀ {T : Ty} {k : Kind}, ElemOf S N oks F T0 κ T k →
-      erase T = T → noBag N T = true → Fixed O Ps T n ∧ Fixed O P (encTy N T) n := by
-  have hO := hB.sound
-  induction n with
-  | zero => exact fun _ _ _ => ⟨fun _ _ _ _ h => absurd h (Nat.not_lt_zero _),
-      fun _ _ _ _ h => absurd h (Nat.not_lt_zero _)⟩
-  | succ n ihn =>
-  intro T k h
-  have up : ∀ {Q T}, Fixed O Q T (n + 1 + 1) → Fixed O Q T (n + 1) := fun h => h.mono (Nat.le_succ _)
+/-! ## Typings at types of elements depend only on what the types resolve to -/
+
+section Plain
+open Inox.Local
+
+mutual
+theorem plainTy_mono {ok ok' : Id → Bool} (h : ∀ s, ok s = true → ok' s = true) {bd : Id → Bool} :
+    ∀ {T : Ty}, plainTy ok bd T = true → plainTy ok' bd T = true
+  | .TypeParameter _, hT => by simpa only [plainTy] using hT
+  | .TupleType _, hT => by simp only [plainTy] at hT ⊢; exact plainTys_mono h hT
+  | .SetType _, hT | .BagType _, hT => by simp only [plainTy] at hT ⊢; exact plainTy_mono h hT
+  | .MapType _ _, hT => by
+    simp only [plainTy, Bool.and_eq_true] at hT ⊢
+    exact ⟨plainTy_mono h hT.1, plainTy_mono h hT.2⟩
+  | .ADTType s _, hT => by
+    simp only [plainTy, Bool.or_eq_true, Bool.and_eq_true] at hT ⊢
+    exact hT.imp id fun ⟨h1, h2⟩ => ⟨h s h1, plainTys_mono h h2⟩
+  | .RefinementType _ _ _, hT | .PiType _ _, hT | .SigmaType _ _, hT | .FunctionType _ _, hT => by
+    simp [plainTy, primTy] at hT
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by simp [plainTy, primTy]
+  | .PropType, hT => by simp [plainTy, primTy] at hT
+theorem plainTys_mono {ok ok' : Id → Bool} (h : ∀ s, ok s = true → ok' s = true) {bd : Id → Bool} :
+    ∀ {Ts : List Ty}, plainTys ok bd Ts = true → plainTys ok' bd Ts = true
+  | [], _ => rfl
+  | _ :: _, hT => by
+    simp only [plainTys, Bool.and_eq_true] at hT ⊢
+    exact ⟨plainTy_mono h hT.1, plainTys_mono h hT.2⟩
+end
+
+mutual
+/-- A type is plain where it is at type arguments. -/
+theorem plain_of_subst {ok : Id → Bool} (σ : Id → Option Ty) : ∀ {T : Ty},
+    plainTy ok (fun _ => true) (tsubst σ T) = true → plainTy ok (fun _ => true) T = true
+  | .TypeParameter _, _ => by simp only [plainTy]
+  | .TupleType _, hT => by simp only [tsubst, plainTy] at hT ⊢; exact plains_of_subst σ hT
+  | .SetType _, hT | .BagType _, hT => by
+    simp only [tsubst, plainTy] at hT ⊢; exact plain_of_subst σ hT
+  | .MapType _ _, hT => by
+    simp only [tsubst, plainTy, Bool.and_eq_true] at hT ⊢
+    exact ⟨plain_of_subst σ hT.1, plain_of_subst σ hT.2⟩
+  | .ADTType s ts, hT => by
+    simp only [tsubst, plainTy, Bool.or_eq_true, Bool.and_eq_true] at hT ⊢
+    refine hT.imp (fun h => ?_) fun ⟨h1, h2⟩ => ⟨h1, plains_of_subst σ h2⟩
+    cases ts with
+    | nil => rfl
+    | cons _ _ => simp [tsubsts] at h
+  | .RefinementType _ _ _, hT | .PiType _ _, hT | .SigmaType _ _, hT | .FunctionType _ _, hT => by
+    simp [tsubst, plainTy, primTy] at hT
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by simp [plainTy, primTy]
+  | .PropType, hT => by simp [tsubst, plainTy, primTy] at hT
+theorem plains_of_subst {ok : Id → Bool} (σ : Id → Option Ty) : ∀ {Ts : List Ty},
+    plainTys ok (fun _ => true) (tsubsts σ Ts) = true → plainTys ok (fun _ => true) Ts = true
+  | [], _ => rfl
+  | _ :: _, hT => by
+    simp only [tsubsts, plainTys, Bool.and_eq_true] at hT ⊢
+    exact ⟨plain_of_subst σ hT.1, plains_of_subst σ hT.2⟩
+end
+
+mutual
+/-- The encoding of a plain type is plain, with the sort of bags. -/
+theorem plain_enc (N : Names) {ok : Id → Bool} (h : ok N.wbag = true) {bd : Id → Bool} : ∀ {T : Ty},
+    plainTy ok bd T = true → plainTy ok bd (encTy N T) = true
+  | .TypeParameter _, hT => by simpa only [encTy] using hT
+  | .TupleType _, hT => by simp only [encTy, plainTy] at hT ⊢; exact plains_enc N h hT
+  | .SetType _, hT => by simp only [encTy, plainTy] at hT ⊢; exact plain_enc N h hT
+  | .BagType _, hT => by
+    simp only [encTy, plainTy, plainTys, Bool.or_eq_true, Bool.and_eq_true] at hT ⊢
+    exact .inr ⟨h, plain_enc N h hT, trivial⟩
+  | .MapType _ _, hT => by
+    simp only [encTy, plainTy, Bool.and_eq_true] at hT ⊢
+    exact ⟨plain_enc N h hT.1, plain_enc N h hT.2⟩
+  | .ADTType s ts, hT => by
+    simp only [encTy, plainTy, Bool.or_eq_true, Bool.and_eq_true] at hT ⊢
+    refine hT.imp (fun h => ?_) fun ⟨h1, h2⟩ => ⟨h1, plains_enc N h h2⟩
+    cases ts with
+    | nil => rfl
+    | cons _ _ => simp at h
+  | .RefinementType _ _ _, hT | .PiType _ _, hT | .SigmaType _ _, hT | .FunctionType _ _, hT => by
+    simp [plainTy, primTy] at hT
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by simp [encTy, plainTy, primTy]
+  | .PropType, hT => by simp [plainTy, primTy] at hT
+theorem plains_enc (N : Names) {ok : Id → Bool} (h : ok N.wbag = true) {bd : Id → Bool} : ∀ {Ts : List Ty},
+    plainTys ok bd Ts = true → plainTys ok bd (encTys N Ts) = true
+  | [], _ => rfl
+  | _ :: _, hT => by
+    simp only [encTys, plainTys, Bool.and_eq_true] at hT ⊢
+    exact ⟨plain_enc N h hT.1, plains_enc N h hT.2⟩
+end
+
+theorem plainPs_of {ok : Id → Bool} : ∀ {ps : List Param},
+    (∀ p ∈ ps, plainTy ok (fun _ => true) (paramTy p) = true) → plainPs ok ps = true
+  | [], _ => rfl
+  | .Param _ _ :: _, h => by
+    simp only [plainPs, Bool.and_eq_true]
+    exact ⟨h _ List.mem_cons_self, plainPs_of fun p hp => h p (List.mem_cons_of_mem _ hp)⟩
+
+theorem plainPs_mono {ok ok' : Id → Bool} (h : ∀ s, ok s = true → ok' s = true) : ∀ {ps : List Param},
+    plainPs ok ps = true → plainPs ok' ps = true
+  | [], _ => rfl
+  | .Param _ _ :: _, hp => by
+    simp only [plainPs, Bool.and_eq_true] at hp ⊢
+    exact ⟨plainTy_mono h hp.1, plainPs_mono h hp.2⟩
+
+/-- The types of elements that quantifiers may range over are plain. -/
+theorem elemOf_plain {oks : Id → Bool} {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
+    (hF : SortsOf Ps P S N oks F T0 κ) {T : Ty} {k : Kind} (h : ElemOf S N oks F T0 κ T k) :
+    plainTy (sortsOks oks F) (fun _ => true) T = true := by
   induction h with
-  | tparam a =>
-    have ty : ∀ Q : Program, ElemTy O Q (.TypeParameter a) := fun Q =>
-      elemTy_of_plain hO (plainSorts_none Q) rfl rfl fun v => (tparam_iff hO Q [] v a).1
-    exact fun _ _ => ⟨(ty Ps).fixed hO _, by simpa only [encTy] using (ty P).fixed hO _⟩
-  | @pure T h hb hp =>
-    intro he _
-    have wf : ∀ {Q : Program}, SortsIn S.sorts S.invs Q → Inox.CallPred.Defines S.calls Q →
-        ∀ v, O.WF (.has_type Q (.Env [] []) v T) := fun {Q} sQ dQ v =>
-      pure_wf hO sQ hSo.1 (Inox.CallPred.pred_wf (O := O) dQ (invCalls hSo sQ)) (n := 0)
-        (tenv' := []) [] h (by simp [Cond]) v
-    rw [hb]
-    exact ⟨(elemTy_of_plain hO hoS he hp (wf hB.sortsS hC.1)).fixed hO _,
-      (elemTy_of_plain hO hoP he hp (wf hB.sortsP hC.2)).fixed hO _⟩
+  | tparam a => simp only [plainTy]
+  | pure _ _ hp => exact plainTy_mono (fun s h => by simp [sortsOks, h]) hp
   | @sort s args k h =>
-    intro _ _
-    obtain ⟨_, tps, h⟩ := hF s args k h
-    obtain ⟨fS, fP⟩ := h.fixed fun T k h => ihn h.1 h.2.1 h.2.2
-    exact ⟨fixed_sort hO h.sortS h.len fS, by
-      simpa only [encTy] using fixed_sort hO h.sortP (by rw [encTys_length, h.len]) fP⟩
+    simp only [plainTy, Bool.or_eq_true, Bool.and_eq_true]
+    by_cases ha : args = []
+    · exact .inl (by simp [ha])
+    · exact .inr ⟨by simp only [sortsOks, Bool.or_eq_true, decide_eq_true_eq]; exact .inr ⟨_, _, h, ha⟩,
+        (hF s args k h).2.1⟩
   | elem _ _ ih => exact ih
-  | @bag i _ ih =>
-    intro _ _
-    have h := ih (hB.erased i) (hB.noBag i)
-    exact ⟨up (fixed_bag hO h.1), by
-      simpa only [encTy] using up (fixed_wrap hO hB.typing hB.names hB.bags hB.sort hB.onlyTrees
-        hB.wrap hB.onlyWrap h.2)⟩
-  | set _ hk ih =>
-    intro he hn
-    simp only [erase, Ty.SetType.injEq] at he
-    simp only [noBag] at hn
-    have h := ih he hn
-    exact ⟨up (fixed_set hO h.1), by simpa only [encTy] using up (fixed_set hO h.2)⟩
-  | map _ _ hk ihk ihv =>
-    intro he hn
-    simp only [erase, Ty.MapType.injEq] at he
-    simp only [noBag, Bool.and_eq_true] at hn
-    have h := ihk he.1 hn.1
-    have h' := ihv he.2 hn.2
-    exact ⟨up (fixed_map hO h.1 h'.1), by simpa only [encTy] using up (fixed_map hO h.2 h'.2)⟩
-  | tupleNil =>
-    intro _ _
-    have e : encTy N (.TupleType []) = .TupleType [] := by simp only [encTy, encTys]
-    exact ⟨fixed_tuple_nil hO _, e ▸ fixed_tuple_nil hO _⟩
+  | bag _ ih | set _ _ ih => simpa only [plainTy] using ih
+  | map _ _ _ ih1 ih2 => simp only [plainTy, ih1, ih2, Bool.and_self]
+  | tupleNil => simp only [plainTy, plainTys]
   | tupleCons _ _ ih ihr =>
-    intro he hn
-    simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at he
-    simp only [noBag, noBags, Bool.and_eq_true] at hn
-    have h := ih he.1 hn.1
-    have h' := ihr (by simp only [erase, he.2]) (by simp only [noBag, hn.2])
-    simp only [encTy] at h'
-    exact ⟨up (fixed_tuple_cons hO h.1 h'.1), by
-      simpa only [encTy, encTys] using up (fixed_tuple_cons hO h.2 h'.2)⟩
+    simp only [plainTy] at ihr
+    simp only [plainTy, plainTys, ih, ihr, Bool.and_self]
+
+/-- The invariant of the encoder's trees reads no types. -/
+theorem inv_moves {Q : Program} (hS : HasSort N inv bi Q) : InvMoves O Q inv := by
+  intro t1 t2 ts1 ts2 _ v qa
+  cases Q with
+  | Program fs cs ss is eqs ft =>
+  obtain ⟨⟨_, _, hinv⟩, -, -⟩ := hS
+  have e : ∀ n, call_with O qa (.Program fs cs ss is eqs ft) true n inv ts1 t1 [v] =
+      call_with O qa (.Program fs cs ss is eqs ft) true n inv ts2 t2 [v] := fun n => by
+    rw [call_with, call_with]
+    split
+    · rfl
+    · simp only [hinv, bind_all, invBody, eval_with, eval_or_with, eval_bool_with, env_vars]
+  simp only [Oracle.rhsWith, decide_eq_decide]
+  exact exists_congr fun n => by rw [e n]
+
+/-- The sorts of `F` with type arguments are plain in the input. -/
+theorem plainSorts_input {oks : Id → Bool} (hoS : PlainSorts O Ps oks) {F : Id → List Ty → Kind → Prop}
+    {κ : Nat → Kind} (hF : SortsOf Ps P S N oks F T0 κ)
+    (hi : ∀ s args k g, F s args k → args ≠ [] → S.invs s = some g → InvMoves O Ps g) :
+    PlainSorts O Ps (sortsOks oks F) := by
+  have pl := fun T k => elemOf_plain (T := T) (k := k) hF
+  have mono : ∀ s, oks s = true → sortsOks oks F s = true := fun s h => by simp [sortsOks, h]
+  cases Ps with
+  | Program fs cs ss is eqs ft =>
+  refine ⟨fun s s0 tparams I eq hs hl f hf => ?_, fun c c' s fields hs hl => ?_⟩ <;>
+    simp only [sortsOks, Bool.or_eq_true, decide_eq_true_eq] at hs
+  · rcases hs with hs | ⟨args, k, h, ha⟩
+    · exact hoS.1 s s0 tparams I eq hs hl f hf
+    · obtain ⟨-, -, tps, h1⟩ := hF s args k h
+      obtain ⟨_, _, h2⟩ := h1.sortS
+      rw [hl] at h2
+      cases h2
+      exact hi s args k f h ha hf
+  · rcases hs with hs | ⟨args, k, h, ha⟩
+    · exact plainPs_mono mono (hoS.2 c c' s fields hs hl)
+    · obtain ⟨-, -, tps, h1⟩ := hF s args k h
+      obtain ⟨ks, -, h2⟩ := h1.fields c fields ⟨_, hl⟩
+      refine plainPs_of fun p hp => ?_
+      obtain ⟨k, h3⟩ := forall₂_mem h2 p hp
+      exact plain_of_subst _ (pl _ _ h3.1)
+
+/-- The sorts of `F` with type arguments are plain in the encoded program, with those of the encoder. -/
+theorem plainSorts_encoded {oks : Id → Bool} (hoP : PlainSorts O P oks) {F : Id → List Ty → Kind → Prop}
+    {κ : Nat → Kind} (hF : SortsOf Ps P S N oks F T0 κ) (hP : HasBags N P) (hS : HasSort N inv bi P)
+    (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
+    (hi : ∀ s args k g, F s args k → args ≠ [] → S.invs s = some g → InvMoves O P g) :
+    PlainSorts O P (fun s => sortsOks oks F s || s == N.bag || s == N.wbag) := by
+  have pl := fun T k => elemOf_plain (T := T) (k := k) hF
+  have hmv := inv_moves (O := O) hS
+  have mono : ∀ s, oks s = true → (sortsOks oks F s || s == N.bag || s == N.wbag) = true := fun s h => by
+    simp [sortsOks, h]
+  cases P with
+  | Program fs cs ss is eqs ft =>
+  refine ⟨fun s s0 tparams I eq hs hl f hf => ?_, fun c c' s fields hs hl => ?_⟩ <;>
+    simp only [sortsOks, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at hs
+  · rcases hs with ((hs | ⟨args, k, h, ha⟩) | rfl) | rfl
+    · exact hoP.1 s s0 tparams I eq hs hl f hf
+    · obtain ⟨-, -, tps, h1⟩ := hF s args k h
+      obtain ⟨_, _, h2⟩ := h1.sortP
+      rw [hl] at h2
+      cases h2
+      exact hi s args k f h ha hf
+    · rw [hS.2.1] at hl
+      cases hl
+      cases hf
+      exact hmv
+    · rw [hW.2] at hl
+      cases hl
+      cases hf
+  · rcases hs with ((hs | ⟨args, k, h, ha⟩) | rfl) | rfl
+    · exact plainPs_mono mono (hoP.2 c c' s fields hs hl)
+    · obtain ⟨-, -, tps, h1⟩ := hF s args k h
+      obtain ⟨ps, hc⟩ := h1.ctorP c fields ⟨_, hl⟩
+      obtain rfl := CtorDef.eq ⟨_, hl⟩ (h1.ctorS c ps hc)
+      obtain ⟨ks, -, h2⟩ := h1.fields c ps hc
+      refine plainPs_of fun p hp => ?_
+      obtain ⟨q, hq, e⟩ := mem_encParams hp
+      obtain ⟨k, h3⟩ := forall₂_mem h2 q hq
+      rw [e]
+      exact plain_enc N (by simp) (plainTy_mono (fun s h => by simp [h]) (plain_of_subst _ (pl _ _ h3.1)))
+    · rcases hot c c' fields hl with rfl | rfl | rfl
+      · rw [hP.2.1] at hl; cases hl; simp [plainPs, plainTy, plainTys, primTy]
+      · rw [hP.2.2] at hl; cases hl; simp [plainPs, plainTy, primTy]
+      · rw [hS.2.2] at hl; cases hl; rfl
+    · obtain rfl := how c c' fields hl
+      rw [hW.1] at hl
+      cases hl
+      simp [plainPs, plainTy, plainTys]
+
+/-- Typings at a type of elements that quantifiers may range over depend only on what the type resolves
+to, in the input and in the encoded program. -/
+theorem elemOf_moves {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool}
+    (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
+    (hoP : PlainSorts O P oks) {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
+    (hF : SortsOf Ps P S N oks F T0 κ)
+    (hi : ∀ s args k g, F s args k → args ≠ [] → S.invs s = some g → InvMoves O Ps g ∧ InvMoves O P g)
+    {T : Ty} {k : Kind} (h : ElemOf S N oks F T0 κ T k) : Moves O Ps T ∧ Moves O P (encTy N T) := by
+  have hp := elemOf_plain hF h
+  have pS := plainSorts_input hoS hF fun s args k g h1 h2 h3 => (hi s args k g h1 h2 h3).1
+  have pP := plainSorts_encoded hoP hF hB.bags hB.sort hB.wrap hB.onlyTrees hB.onlyWrap
+    fun s args k g h1 h2 h3 => (hi s args k g h1 h2 h3).2
+  exact ⟨fun _ _ _ _ _ hr => det_has_type_resolved hB.sound pS hr hp _,
+    fun _ _ _ _ _ hr => det_has_type_resolved hB.sound pP hr
+      (plain_enc N (by simp) (plainTy_mono (fun s h => by simp [h]) hp)) _⟩
+
+end Plain
 
 open Inox.Local in
 /-- The values of a type of elements that quantifiers may range over relate to those of its encoding,
 where those of the kind `κ i` relate as elements `i`. -/
 theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool}
     (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts Ps oks)
-    (hoP : PlainSorts P oks) {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
+    (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
+    (hoP : PlainSorts O P oks) {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
     (hF : SortsOf Ps P S N oks F T0 κ)
+    (hm : ∀ s args k g, F s args k → args ≠ [] → S.invs s = some g → InvMoves O Ps g ∧ InvMoves O P g)
+    (hI : ∀ s args k, F s args k → InvAlike O Ps P N R E T0 Ko S s args k)
     (hκ : ∀ i v v', Rel O P N R E T0 Ko S (κ i) v v' → R i v v') (n : Nat) :
     ∀ {T : Ty} {k : Kind}, ElemOf S N oks F T0 κ T k → erase T = T → noBag N T = true →
       TypedBelow O Ps P N R E T0 Ko S [] [] T (encTy N T) k n := by
@@ -326,10 +483,9 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
         ⟨v, hO.det_true (w vars v) hv, rel vars v hv⟩⟩
   | @sort s args k h =>
     intro _ _
-    obtain ⟨he, tps, h⟩ := hF s args k h
-    have fx := fun n => h.fixed fun T k h => elemOf_fixed hB hSo hC hoS hoP hF n h.1 h.2.1 h.2.2
-    simpa only [encTy] using sort_below hO h he (fun n => (fx n).1) (fun n => (fx n).2)
-      fun T k h => ihn h.1 h.2.1 h.2.2
+    obtain ⟨he, -, tps, h'⟩ := hF s args k h
+    simpa only [encTy] using sort_below hO h' he (fun T k h => elemOf_moves hB hoS hoP hF hm h.1)
+      (hI s args k h) fun T k h => ihn h.1 h.2.1 h.2.2
   | elem _ _ ih => exact fun he hn => elem (ih he hn)
   | @bag i _ ih =>
     intro _ _
@@ -375,7 +531,7 @@ theorem elemOf_inhab (hO : O.Sound) {oks : Id → Bool} {F : Id → List Ty → 
     exact ⟨v, hv⟩
   | sort h =>
     intro _ _ hk
-    obtain ⟨_, _, h⟩ := hF _ _ _ h
+    obtain ⟨_, _, _, h⟩ := hF _ _ _ h
     rcases h.kind with rfl | ⟨κs, rfl⟩ <;> simp [inhKind] at hk
   | elem _ hi ih => exact fun he hn _ => ih he hn hi
   | @bag i h _ =>
@@ -437,8 +593,12 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     (hfe : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P))
     (closed : ∀ i, O.resolve [] (T0 i) = T0 i)
     (erased : ∀ i, erase (T0 i) = T0 i) (noBag : ∀ i, noBag N (T0 i) = true)
-    {oks : Id → Bool} (hoS : PlainSorts Ps oks) (hoP : PlainSorts P oks)
+    {oks : Id → Bool} (hoS : PlainSorts O Ps oks) (hoP : PlainSorts O P oks)
     {F : Id → List Ty → Kind → Prop} (hF : SortsOf Ps P S N oks F T0 κ)
+    (hm' : ∀ s args k g, F s args k → args ≠ [] → S.invs s = some g → InvMoves O Ps g ∧ InvMoves O P g)
+    (hI : BaseCore O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S inv bi eq b1 b2 →
+      ∀ s args k, F s args k →
+        InvAlike O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S s args k)
     (hq : ∀ i, S.quant i = true → ElemOf S N oks F T0 κ (T0 i) (κ i) ∧
       (S.elemKind i = .elem i → inhKind (κ i) = true))
     (hr : ∀ Te k x p p', ¬ S.refine Te k x p p') :
@@ -516,17 +676,21 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
       elems O Ps P N T0 Ko S κ i v v' := fun i v v' h =>
     let ⟨n, h⟩ := rel_lower hO hN hP up (fun n => (ok n).1.keyS) (fun n => (ok n).1.key) hA h (hfo i)
     ⟨n + 1, h⟩
-  have fixed := fun {T k} h he hn n => elemOf_fixed core hSo hC hoS hoP hF n (T := T) (k := k) h he hn
-  have alike := fun i hi n => elemOf_alike core hSo hC hoS hoP hF kind n (hq i hi).1 (erased i) (noBag i)
+  have alike := fun {T k} h he hn n =>
+    elemOf_alike core hSo hC hoS hoP hF hm' (hI core) kind n (T := T) (k := k) h he hn
+  have fixed := fun {T k} (h : ElemOf S N oks F T0 κ T k) he hn n =>
+    let ⟨m1, m2⟩ := elemOf_moves core hoS hoP hF hm' h
+    (⟨m1.fixed hO fun v hv => (alike h he hn n).wfS [] v hv,
+      m2.fixed hO fun v hv => (alike h he hn n).wfP [] v hv⟩ : Fixed O Ps T n ∧ Fixed O P (encTy N T) n)
   exact { core with
     refined := fun _ _ _ _ _ h => (hr _ _ _ _ _ h).elim
     typed := fun i hi =>
       let h := fixed (hq i hi).1 (erased i) (noBag i)
       ⟨Fixed.elemTy hO (fun n => (h n).1) (erased i),
         Fixed.elemTy hO (fun n => (h n).2) (by rw [erase_enc, erased i]),
-        fun v hv => let ⟨v', h1, h2⟩ := (alike i hi _).fwd [] [] v (Nat.lt_succ_self _) hv
+        fun v hv => let ⟨v', h1, h2⟩ := (alike (hq i hi).1 (erased i) (noBag i) _).fwd [] [] v (Nat.lt_succ_self _) hv
           ⟨v', hO.det h1, kind i _ _ h2⟩,
-        fun v hv => let ⟨v', h1, h2⟩ := (alike i hi _).back [] [] v (Nat.lt_succ_self _) hv
+        fun v hv => let ⟨v', h1, h2⟩ := (alike (hq i hi).1 (erased i) (noBag i) _).back [] [] v (Nat.lt_succ_self _) hv
           ⟨v', hO.det h1, kind i _ _ h2⟩⟩
     inhab := fun i hi hk => elemOf_inhab hO hF (fun h he hn n => (fixed h he hn n).1) erased noBag
       (hq i hi).1 (erased i) (noBag i) (by

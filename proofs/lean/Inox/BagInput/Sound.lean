@@ -301,10 +301,13 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hsig : sigEmpty C.sig = true) (hel : elemsOk C = true)
     (hF : rangesCheck L.N C.sig (elemTy C) C.ranges R0.program Re.program = true)
-    (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true) (hp : C.sig.preds = []) :
+    (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true) (hp : C.sig.preds = [])
+    (hI : ∀ {R E}, BaseCore O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig
+      L.inv L.bi L.eq L.b1 L.b2 → ∀ s args k, (s, args, k) ∈ C.ranges →
+        InvAlike O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig s args k) :
     ∃ R E, Base O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
-  rw [hnames]
+  rw [hnames] at hI ⊢
   obtain ⟨hN, hP, hS, hQ, h1, h2, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
   simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨hc, _⟩, _⟩, hs⟩, _⟩, hpc⟩, hm⟩, hcs⟩ := hsig
@@ -342,6 +345,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (fun i => Inox.Bridge.resolve_empty hO _)
     (fun i => tyEq_eq (ok i).1.1.1.1.2) (fun i => hnames ▸ (ok i).1.1.1.2)
     (plainSorts_none _) (plainSorts_none _) (rangesCheck_sound hF)
+    (rangesCheck_moves hF) (fun hB => hI hB)
     (fun i hi => by
       have h := (ok i).2
       simp only [hi, Bool.not_true, Bool.false_or] at h
@@ -362,15 +366,17 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     have hok := coversRead_ok (Inox.Input.readInput certificate (some L.N))
     generalize Inox.Input.coversRead (Inox.Input.readInput certificate (some L.N)) = C at *
     have hSo := sigOk_sound hok.1
-    obtain ⟨R, E, hB⟩ := base_of (O := O) (C := C.plain) hO hTW hSo hnames hb hsig hel hF hcmp rfl
-    simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
-    obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hcalls⟩ := hsig
+    have hsig' := hsig
+    simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig'
+    obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hcalls⟩ := hsig'
     have hFs : C.FunsIn O R0.program Re.program (elemTy C) :=
       ⟨fun f is _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hf, entryAt] at hl,
         fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl,
         fun f tps _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hfa, entryOf] at hl⟩
-    have hB := Coverage.base hok hB hFs
     have hT := elems_at (C := C.plain) hO hel
+    obtain ⟨R, E, hB⟩ := base_of (O := O) (C := C.plain) hO hTW hSo hnames hb hsig hel hF hcmp rfl
+      fun hB s args k hr => C.invs hok hB hFs (fun i T h => hT.1 i T h) hr
+    have hB := Coverage.base hok hB hFs
     obtain ⟨hty, _, bs, hbind, hq⟩ := hs
     have htyOf0 : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
       simp [InputRead.tyOf, hft0]

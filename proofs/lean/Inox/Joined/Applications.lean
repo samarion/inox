@@ -5622,7 +5622,7 @@ theorem bind_types_zip_nil : ∀ {tparams : List Id} {tps : List Ty} (tenv : Lis
   | _ :: _, _ :: _, _, h => by simp at h
 
 /-- The sorts of `plainOk` are plain (`Inox.Local.PlainSorts`). -/
-theorem plainOk_plain (R : InputRead) : Inox.Local.PlainSorts R.program (plainOk R) := by
+theorem plainOk_plain {O : Oracle} (R : InputRead) : Inox.Local.PlainSorts O R.program (plainOk R) := by
   unfold plainOk
   simp only
   split
@@ -5634,7 +5634,7 @@ theorem plainOk_plain (R : InputRead) : Inox.Local.PlainSorts R.program (plainOk
 /-- A field of the declared type `U`, typed where the type parameters of its datatype are bound
 to the type arguments `tps`, is of its type at these type arguments (`fieldTyAt`). -/
 theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {ok : Id → Bool} (hP : Inox.Local.PlainSorts P ok)
+    {ok : Id → Bool} (hP : Inox.Local.PlainSorts O P ok)
     {tparams : List Id} {tps : List Ty} {E : Env} {u : Value} {U T : Ty}
     (hE : env_types E = bind_types tparams tps [])
     (hT : fieldTyAt ok (tparams.zip tps) U = some T) (hu : O.has_type P E u U = true) :

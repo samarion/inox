@@ -90,11 +90,24 @@ def kindOfSort (s : Id) : Kind → Bool
   | .adt s' | .app s' _ => s' == s
   | _ => false
 
+/-- Whether `s` is one of the sorts `F` with type arguments. -/
+def rangeOks (F : List (Id × List Ty × Kind)) (s : Id) : Bool :=
+  F.any fun (s', args, _) => s' == s && !args.isEmpty
+
+theorem rangeOks_sound {F : List (Id × List Ty × Kind)} {s : Id} (h : rangeOks F s = true) :
+    sortsOks (fun _ => false) (fun s args k => (s, args, k) ∈ F) s = true := by
+  obtain ⟨⟨s', args, k⟩, hm, h⟩ := List.any_eq_true.1 h
+  simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
+  obtain ⟨rfl, ha⟩ := h
+  simp only [sortsOks, Bool.false_or, decide_eq_true_eq]
+  exact ⟨args, k, hm, ha⟩
+
 /-- Whether the values of the sort `s` at `args` are of the kind `k`, where `sorts` defines the sorts
-of the input that have no invariants and the fields may be of the sorts `F`. -/
+of the input and the fields may be of the sorts `F`. -/
 def sortCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (F : List (Id × List Ty × Kind))
     (sorts : List (Id × List Id × List (Id × List Param))) : Id × List Ty × Kind → Bool
   | (s, args, k) => tysEq (erase_all args) args && noBags N args && kindOfSort s k &&
+    Inox.Local.plainTys (rangeOks F) (fun _ => true) args &&
     match sorts.lookup s with
     | some (tps, ctors) => args.length == tps.length && ctors.all fun (c, ps) =>
         match ctorKinds S c s args k with
@@ -174,14 +187,14 @@ theorem ctorsAt_of_lookup {c c1 s : Id} {ps : List Param} : ∀ {cs : List Const
       · exact List.mem_cons_of_mem _ this
 
 /-- Whether the program `P` defines the sort `s` as the encoding of that of `Ps`, with the same type
-parameters, and neither has an invariant. -/
-def sortDefCheck (N : Inox.Bags.Names) (Ps P : Program) (s : Id) : Option (List Id × List (Id × List Param)) :=
+parameters, and both have the invariant `I`, if any. -/
+def sortDefCheck (N : Inox.Bags.Names) (Ps P : Program) (I : Option Id) (s : Id) : Option (List Id × List (Id × List Param)) :=
   match Ps, P with
   | .Program _ cs ss _ _ _, .Program _ cs' ss' _ _ _ =>
     match lookup_sort ss s, lookup_sort ss' s with
-    | .Ok (.Sort _ tps none _), .Ok (.Sort _ tps' none _) =>
+    | .Ok (.Sort _ tps inv _), .Ok (.Sort _ tps' inv' _) =>
       let ctors := ctorsAt cs s
-      if tps' == tps &&
+      if inv == I && inv' == I && tps' == tps &&
           (ctors.all fun (c, ps) => match lookup_ctor cs' c with
             | .Ok (.Constructor _ s' ps') => s' == s && paramsEq ps' (encParams N ps)
             | _ => false) &&
@@ -191,9 +204,9 @@ def sortDefCheck (N : Inox.Bags.Names) (Ps P : Program) (s : Id) : Option (List 
       then some (tps, ctors) else none
     | _, _ => none
 
-theorem sortDefCheck_sound {N : Inox.Bags.Names} {Ps P : Program} {s : Id} {tps : List Id}
-    {ctors : List (Id × List Param)} (h : sortDefCheck N Ps P s = some (tps, ctors)) :
-    SortDef Ps s tps ∧ SortDef P s tps ∧ (∀ c ps, CtorDef Ps c s ps → (c, ps) ∈ ctors) ∧
+theorem sortDefCheck_sound {N : Inox.Bags.Names} {Ps P : Program} {I : Option Id} {s : Id} {tps : List Id}
+    {ctors : List (Id × List Param)} (h : sortDefCheck N Ps P I s = some (tps, ctors)) :
+    SortDef Ps s tps I ∧ SortDef P s tps I ∧ (∀ c ps, CtorDef Ps c s ps → (c, ps) ∈ ctors) ∧
       (∀ c ps, CtorDef Ps c s ps → CtorDef P c s (encParams N ps)) ∧
       ∀ c ps, CtorDef P c s ps → ∃ ps', CtorDef Ps c s ps' := by
   cases Ps with | Program fs cs ss is eq ft =>
@@ -203,7 +216,7 @@ theorem sortDefCheck_sound {N : Inox.Bags.Names} {Ps P : Program} {s : Id} {tps 
   · next h1 h2 =>
     simp only [Option.ite_none_right_eq_some, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
       Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨⟨⟨rfl, hc⟩, hc'⟩, rfl, rfl⟩ := h
+    obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hc⟩, hc'⟩, rfl, rfl⟩ := h
     refine ⟨⟨_, _, h1⟩, ⟨_, _, h2⟩, fun c ps ⟨_, h⟩ => ctorsAt_of_lookup h, fun c ps ⟨_, h⟩ => ?_,
       fun c ps ⟨_, h⟩ => ?_⟩
     · have := hc _ (ctorsAt_of_lookup h)
@@ -270,10 +283,11 @@ theorem fieldsOk_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty}
 
 /-- The sorts `F` whose fields may hold bags are sorts that quantifiers may range over
 (`Inox.Encoded.SortsOf`), where the programs define them (`sortDefCheck`) and their fields are of the
-types of elements that quantifiers may range over (`sortCheck`). -/
+types of elements that quantifiers may range over (`sortCheck`). Those with type arguments have no
+invariants. -/
 def rangesCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (F : List (Id × List Ty × Kind))
     (Ps P : Program) : Bool :=
-  F.all fun (s, args, k) => match sortDefCheck N Ps P s with
+  F.all fun (s, args, k) => (args.isEmpty || (S.invs.lookup s).isNone) && match sortDefCheck N Ps P (S.invs.lookup s) s with
     | some d => sortCheck N S T0 F [(s, d)] (s, args, k)
     | none => false
 
@@ -282,14 +296,15 @@ theorem rangesCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty}
     SortsOf Ps P S.sig N (fun _ => false) (fun s args k => (s, args, k) ∈ F) T0 (elemKindAt S) := by
   intro s args k hF
   have h := List.all_eq_true.1 h _ hF
-  simp only at h
+  simp only [Bool.and_eq_true] at h
+  replace h := h.2
   split at h
   · next d hd =>
     obtain ⟨tps, ctors⟩ := d
     obtain ⟨h1, h2, h3, h4, h5⟩ := sortDefCheck_sound hd
     simp only [sortCheck, List.lookup_cons, beq_self_eq_true, Bool.and_eq_true, beq_iff_eq,
       List.all_eq_true] at h
-    obtain ⟨⟨⟨he, hn⟩, hk⟩, hl, hc⟩ := h
+    obtain ⟨⟨⟨⟨he, hn⟩, hk⟩, hp⟩, hl, hc⟩ := h
     have hc : ∀ c ps, CtorDef Ps c s ps → ∃ ks, ctorKinds S c s args k = some ks ∧
         fieldsOk N S T0 F tps args ps ks = true := fun c ps hd => by
       have := hc _ (h3 c ps hd)
@@ -302,11 +317,23 @@ theorem rangesCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty}
       · exact .inl (by rw [beq_iff_eq.1 hk])
       · exact .inr ⟨_, by rw [beq_iff_eq.1 hk]⟩
       · cases hk
-    refine ⟨tysEq_eq he, tps, hl, hn, hkind, h1, h2, h4, h5, fun c ps hd => ?_, fun c ps hd => ?_⟩
+    refine ⟨tysEq_eq he, plainTys_mono (fun s => rangeOks_sound) hp, tps, hl, hn, hkind, h1, h2, h4,
+      h5, fun c ps hd => ?_, fun c ps hd => ?_⟩
     · obtain ⟨ks, -, hk⟩ := hc c ps hd
       exact (fieldsOk_sound hk).1
     · obtain ⟨ks, hk, hf⟩ := hc c ps hd
       exact ⟨ks, ctorKinds_sound hk, (fieldsOk_sound hf).2⟩
   · cases h
+
+/-- The invariants of the sorts `F` with type arguments depend only on what these resolve to. -/
+theorem rangesCheck_moves {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty}
+    {F : List (Id × List Ty × Kind)} {Ps P : Program} (h : rangesCheck N S T0 F Ps P = true) {O : Oracle}
+    (s : Id) (args : List Ty) (k : Kind) (g : Id) (hF : (s, args, k) ∈ F) (ha : args ≠ [])
+    (hg : S.sig.invs s = some g) :
+    Inox.Local.InvMoves O Ps g ∧ Inox.Local.InvMoves O P g := by
+  have h := List.all_eq_true.1 h _ hF
+  simp only [Bool.and_eq_true] at h
+  replace hg : S.invs.lookup s = some g := hg
+  simp [ha, hg] at h
 
 end Inox.Input

@@ -123,9 +123,10 @@ def Sig.under (S S' : Sig) : Sig :=
     flatFns := S'.flatFns, totalFns := S'.totalFns, total := S'.total, totalAt := S'.totalAt
     refine := S'.refine }
 
-/-- Values without functions relate alike whatever the functions of the signature. -/
-theorem rel_under {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
-    (h : Rel O P N R E T0 Ko S k v v') : foKind A k = true → Rel O P N R E T0 Ko (S.under S') k v v' := by
+/-- Values without functions relate alike in signatures with the same constructors. -/
+theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) {A : Id → Bool} (hA : S.fo A)
+    {k : Kind} {v v' : Value} (h : Rel O P N R E T0 Ko S k v v') :
+    foKind A k = true → Rel O P N R E T0 Ko S' k v v' := by
   induction h with
   | elem i v v' h => exact fun _ => .elem i v v' h
   | int n => exact fun _ => .int n
@@ -136,14 +137,14 @@ theorem rel_under {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
     intro hk
     simp only [foKind, foKinds, Bool.and_eq_true] at hk ihr
     exact .tupleCons (ih hk.1) (ihr hk.2)
-  | adt h _ htps ih => exact fun hk => .adt (S := S.under S') h (ih (hA.1 _ _ _ h hk)) htps
+  | adt h _ htps ih => exact fun hk => .adt (h1 ▸ h) (ih (hA.1 _ _ _ h hk)) htps
   | closure => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ => .prim c v h
   | other a v h => exact fun _ => .other a v h
   | app h _ htps hnb ih =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
-    refine .app (S := S.under S') h (ih ?_) htps hnb
+    refine .app (h2 ▸ h) (ih ?_) htps hnb
     simp only [foKind, substFields_snd]
     exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1)
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
@@ -155,9 +156,11 @@ theorem rel_under {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
     exact fun hk => .set t t' xs xs' hl (fun x x' hm => ih x x' hm hk) ht
   | prop => intro hk; simp [foKind] at hk
 
+/-- Values without functions relate alike whatever the functions of the signature. -/
 theorem rel_under_iff {A : Id → Bool} (hA : S.fo A) {k : Kind} (hk : foKind A k = true) {v v' : Value} :
     Rel O P N R E T0 Ko S k v v' ↔ Rel O P N R E T0 Ko (S.under S') k v v' :=
-  ⟨fun h => rel_under hA h hk, fun h => rel_under (S := S.under S') (S' := S) hA h hk⟩
+  ⟨fun h => rel_ctors (S := S) (S' := S.under S') rfl rfl hA h hk,
+    fun h => rel_ctors (S := S.under S') (S' := S) rfl rfl hA h hk⟩
 
 /-- What the theorems assume of the programs doesn't depend on the functions of the signature, where the
 elements of bags have no functions, but for the predicates of refined types. -/
@@ -206,5 +209,70 @@ theorem refined_of (hB : Base O Ps P N R E T0 Ko (S.under S') inv bi eq b1 b2) (
     exact ⟨v, v', by simp [env_vars, lookup_var, e], by simp [env_vars, lookup_var, e],
       (rel_under_iff (S := S) hA hk).1 hv⟩
   · cases hy
+
+/-! ## The invariants of sorts -/
+
+/-- The signature with the functions of another, without quantifiers over the types of elements and without
+predicates of refined types. -/
+def Sig.bare (S S' : Sig) : Sig :=
+  { S.under S' with quant := fun _ => false, refine := fun _ _ _ _ _ => False }
+
+/-- What the theorems assume of the programs for a signature without quantifiers over the types of
+elements asks nothing of the typing of the values of these types. -/
+theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) :
+    Base O Ps P N R E T0 Ko (S.bare S') inv bi eq b1 b2 :=
+  have iff : ∀ {k v v'}, Fo S k → (Rel O P N R E T0 Ko S k v v' ↔ Rel O P N R E T0 Ko (S.bare S') k v v') :=
+    fun ⟨_, hA, hk⟩ => ⟨fun h => rel_ctors (S := S) (S' := S.bare S') rfl rfl hA h hk,
+      fun h => rel_ctors (S := S.bare S') (S' := S) rfl rfl hA h hk⟩
+  { hB with
+    kindR := fun i v v' h => hB.kindR i v v' ((iff (hE i)).2 h)
+    relK := fun i v v' h => (iff (hE i)).1 (hB.relK i v v' h)
+    keyK := fun k hk => by
+      obtain ⟨E', h⟩ := hB.keyK k hk
+      refine ⟨E', ?_⟩
+      have e : Dom (Rel O P N R E T0 Ko (S.bare S') k) = Dom (Rel O P N R E T0 Ko S k) := by
+        funext v
+        exact propext (exists_congr fun v' => (iff hk).symm)
+      rw [e]
+      exact h
+    typed := fun _ h => by cases h
+    inhab := fun _ h => by cases h
+    refined := fun _ _ _ _ _ h => h.elim }
+
+/-- The call of the invariant `g` on the value of `x`, at the type arguments `tps`. -/
+def invCall (g : Id) (tps : List Ty) (x : Id) : Expr := .FunctionInvocation g tps [.Variable x]
+
+/-- An invariant holds of a value where its call on it does. -/
+theorem rhs_inv (Q : Program) (g : Id) (tps : List Ty) (tenv : List TypeBinding) (v : Value) (x : Id)
+    (qa : Question → Bool) : O.rhsWith qa (.invariant_holds Q g tps tenv v) =
+      O.rhsWith qa (.holds Q (.Env tenv [.Binding x v]) (invCall g tps x)) := by
+  have e : ∀ n, eval_with O qa Q true n (.Env tenv [.Binding x v]) (invCall g tps x) =
+      call_with O qa Q true n g tps tenv [v] := fun n => by
+    simp only [invCall, eval_with, eval_list_with, env_vars, env_types, lookup_var, dite_true]
+  simp only [Oracle.rhsWith, decide_eq_decide]
+  exact exists_congr fun n => by rw [e n]
+
+/-- The invariant of a sort of the input, which is a function of a signature, and what the encoder makes of it
+have the same truth on values that relate, which is well-founded. -/
+theorem inv_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 (S.bare S')) {Te : Nat → Ty → Prop} (hTe : ∀ i T, Te i T → O.resolve [] T = T0 i)
+    {k : Kind} {x g : Id} {tps : List Ty}
+    (h : PredEnc N (S.bare S') Te k x (invCall g tps x) (invCall g (encTys N tps) x)) {v v' : Value}
+    (hv : Rel O P N R E T0 Ko S k v v') :
+    O.WF (.invariant_holds Ps g tps [] v) ∧ O.WF (.invariant_holds P g (encTys N tps) [] v') ∧
+      O.invariant_holds Ps g tps [] v = O.invariant_holds P g (encTys N tps) [] v' := by
+  obtain ⟨⟨A, hA, hk⟩, u, h⟩ := h
+  obtain ⟨⟨β, w⟩, ⟨γ, w'⟩, e⟩ := pred_alike (env := .Env [] [.Binding x v]) (env' := .Env [] [.Binding x v'])
+    (hB.bare (S' := S') hE) hSo hF h (.of hB.sound hTe (TysRel.nil N)) fun y ky hy => by
+      split at hy
+      · next e =>
+        cases hy
+        exact ⟨v, v', by simp [env_vars, lookup_var, e], by simp [env_vars, lookup_var, e],
+          rel_ctors (S := S) (S' := S.bare S') rfl rfl hA hv hk⟩
+      · cases hy
+  have d := w.of_rhs (rhs_inv Ps g tps [] v x)
+  have d' := w'.of_rhs (rhs_inv P g (encTys N tps) [] v' x)
+  exact ⟨⟨β, d⟩, ⟨γ, d'⟩, ((hB.sound.det d).trans (hB.sound.det w).symm).trans
+    (e.trans ((hB.sound.det w').trans (hB.sound.det d').symm))⟩
 
 end Inox.Encoded

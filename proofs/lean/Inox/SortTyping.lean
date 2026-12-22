@@ -8,10 +8,10 @@ import Inox.Mathlib.Forall2
 
 The values of a sort at given type arguments, in an environment that resolves these to closed types,
 are those that its constructors build of values of the types of their fields, where the type
-parameters are these closed types (`sort_iff`). So their typing depends only on the closed types
-(`fixed_sort`), and the values of the sort in the input relate to those of its encoding where those
-of the types of the fields do (`sort_below`). This is of values below a size, as sorts are
-recursive, and of sorts without invariants.
+parameters are these closed types, and of which the invariant holds, if the sort has one (`sort_iff`,
+`sort_true`). So the values of the sort in the input relate to those of its encoding where those of the
+types of the fields do and where the invariant and its encoding have the same truth (`sort_below`). This
+is of values below a size, as sorts are recursive.
 -/
 
 namespace Inox.Encoded
@@ -130,10 +130,10 @@ theorem params_det {tenv : List TypeBinding} {q : Value → Ty → Bool} : ∀ {
     simp only [Oracle.rhsWith, env_bind]
     rw [hqa _ _ h1, hqa _ _ hd]
 
-/-- The program defines the sort `s` with the type parameters `tps`, without an invariant. -/
-def SortDef (Q : Program) (s : Id) (tps : List Id) : Prop :=
+/-- The program defines the sort `s` with the type parameters `tps` and the invariant `I`, if any. -/
+def SortDef (Q : Program) (s : Id) (tps : List Id) (I : Option Id) : Prop :=
   match Q with
-  | .Program _ _ ss _ _ _ => ∃ s3 eqf, lookup_sort ss s = .Ok (.Sort s3 tps none eqf)
+  | .Program _ _ ss _ _ _ => ∃ s3 eqf, lookup_sort ss s = .Ok (.Sort s3 tps I eqf)
 
 /-- The program defines the constructor `c` of the sort `s` with the fields `ps`. -/
 def CtorDef (Q : Program) (c s : Id) (ps : List Param) : Prop :=
@@ -150,89 +150,139 @@ theorem CtorDef.eq {c s : Id} {ps ps' : List Param} (h : CtorDef Q c s ps) (h' :
   cases h'
   rfl
 
-/-- The types of the fields of the sort `s` at the type arguments `args`, without type parameters, are
-those of which the typing of values below the size `n` is `Fixed`. -/
-def FieldsFixed (O : Oracle) (Q : Program) (s : Id) (tps : List Id) (args : List Ty) (n : Nat) : Prop :=
+/-- The typing at a type that an environment makes `T0` is determined as that at `T0`. -/
+def Moves (O : Oracle) (Q : Program) (T0 : Ty) : Prop :=
+  ∀ tenv vars T v β, O.resolve tenv T = T0 →
+    (O.Det (.has_type Q (.Env tenv vars) v T) β ↔ O.Det (.has_type Q (.Env [] []) v T0) β)
+
+theorem Moves.fixed (hO : O.Sound) {T : Ty} (h : Moves O Q T) {n : Nat}
+    (hw : ∀ v, sizeOf v < n → O.WF (.has_type Q (.Env [] []) v T)) : Fixed O Q T n :=
+  fun tenv vars _ v hv hr => (h tenv vars _ v _ hr).2 (hO.det_answer (hw v hv))
+
+/-- The types of the fields of the sort `s` at the type arguments `args` have no refinements, and typings
+at these types are determined as `Moves` says. -/
+def FieldsMove (O : Oracle) (Q : Program) (s : Id) (tps : List Id) (args : List Ty) : Prop :=
   ∀ c ps, CtorDef Q c s ps → ∀ p ∈ ps, erase (paramTy p) = paramTy p ∧
-    Fixed O Q (fieldAt tps args (paramTy p)) n
+    Moves O Q (fieldAt tps args (paramTy p))
+
+/-- The typings of values below the size `n` at the types of the fields of the sort `s` are well-founded. -/
+def FieldsWF (O : Oracle) (Q : Program) (s : Id) (tps : List Id) (args : List Ty) (n : Nat) : Prop :=
+  ∀ c ps, CtorDef Q c s ps → ∀ p ∈ ps, ∀ v, sizeOf v < n →
+    O.WF (.has_type Q (.Env [] []) v (fieldAt tps args (paramTy p)))
+
+/-- The truth of the invariant `I`, if any, of the sort `s` at the type arguments `args` is well-founded on
+the values below the size `n` whose fields are of their types. -/
+def InvsWF (O : Oracle) (Q : Program) (s : Id) (tps : List Id) (args : List Ty) (I : Option Id) (n : Nat) :
+    Prop :=
+  ∀ g, I = some g → ∀ c ps vs, CtorDef Q c s ps → List.Forall₂ (fun v p =>
+    O.Det (.has_type Q (.Env [] []) v (fieldAt tps args (paramTy p))) true) vs ps →
+      sizeOf (Value.ADTV c (erase_all args) vs) < n →
+        O.WF (.invariant_holds Q g args [] (.ADTV c (erase_all args) vs))
+
+/-- A type of a field in the environment that binds the type arguments. -/
+theorem resolve_field (hO : O.Sound) {tps : List Id} {args : List Ty} (hl : args.length = tps.length)
+    {F : Ty} (he : erase F = F) : O.resolve (bind_types tps args []) F = fieldAt tps args F := by
+  rw [resolve_bind hO hl he, Inox.Bridge.resolve_all_empty hO]
+
+/-- A constructor of a sort gives a value of the sort, from values of its fields, where the invariant
+holds. -/
+theorem sort_true (hO : O.Sound) {s : Id} {tps : List Id} {args : List Ty} {I : Option Id}
+    (hs : SortDef Q s tps I) (hl : args.length = tps.length) (hm : FieldsMove O Q s tps args) {c : Id}
+    {ps : List Param} (hc : CtorDef Q c s ps) {vs : List Value} (hv : List.Forall₂ (fun v p =>
+      O.Det (.has_type Q (.Env [] []) v (fieldAt tps args (paramTy p))) true) vs ps)
+    (hi : ∀ g, I = some g → O.Det (.invariant_holds Q g args [] (.ADTV c (erase_all args) vs)) true)
+    (vars : List Binding) :
+    O.Det (.has_type Q (.Env [] vars) (.ADTV c (erase_all args) vs) (.ADTType s args)) true := by
+  have d : ∀ vars, O.Det (.params_have_types Q (.Env (bind_types tps args []) vars) vs ps) true := by
+    have hm := hm c ps hc
+    clear hc hi
+    induction hv with
+    | nil => exact fun _ => .params_nil
+    | @cons v p vs ps h _ ih =>
+      obtain ⟨x, F⟩ := p
+      obtain ⟨he, h1⟩ := hm _ List.mem_cons_self
+      exact fun vars => .params_cons ((h1 _ _ _ _ _ (resolve_field hO hl he)).2 h)
+        (ih (fun p hp => hm p (List.mem_cons_of_mem _ hp)) _)
+  cases Q with
+  | Program fs cs ss is eq ft =>
+  obtain ⟨s3, eqf, hs⟩ := hs
+  obtain ⟨c1, hc⟩ := hc
+  refine Oracle.Det.step fun qa hqa => ?_
+  have h1 := hqa _ _ (d [])
+  simp only [Oracle.rhsWith, hs, hc, env_types, Inox.Bridge.resolve_all_empty hO, decide_true, Bool.true_and,
+    h1]
+  cases I with
+  | none => rfl
+  | some g => exact hqa _ _ (hi g rfl)
 
 open Classical in
-/-- The values of a sort without an invariant. -/
-theorem sort_iff (hO : O.Sound) {s : Id} {tps : List Id} {args0 args : List Ty} {n : Nat}
-    (hs : SortDef Q s tps) (hl : args0.length = tps.length) (hf : FieldsFixed O Q s tps args0 n)
-    {tenv : List TypeBinding} (hr : O.resolve_all tenv args = args0) (vars : List Binding) {v : Value}
+/-- The values of a sort. -/
+theorem sort_iff (hO : O.Sound) {s : Id} {tps : List Id} {args : List Ty} {n : Nat} {I : Option Id}
+    (hs : SortDef Q s tps I) (hl : args.length = tps.length) (hm : FieldsMove O Q s tps args)
+    (hw : FieldsWF O Q s tps args n) (hi : InvsWF O Q s tps args I (n + 1)) (vars : List Binding) {v : Value}
     (hv : sizeOf v < n + 1) :
-    O.WF (.has_type Q (.Env tenv vars) v (.ADTType s args)) ∧
-      (O.has_type Q (.Env tenv vars) v (.ADTType s args) = true ↔ ∃ c ps vs,
-        v = .ADTV c (erase_all args0) vs ∧ CtorDef Q c s ps ∧ List.Forall₂ (fun v p =>
-          O.has_type Q (.Env [] []) v (fieldAt tps args0 (paramTy p)) = true) vs ps) := by
-  have hl' : args.length = tps.length := by
-    rw [← hl, ← hr]
-    clear hr
-    induction args with
-    | nil => rw [hO.resolve_all]
-    | cons t ts ih => rw [hO.resolve_all]; simp [ih]
+    O.WF (.has_type Q (.Env [] vars) v (.ADTType s args)) ∧
+      (O.has_type Q (.Env [] vars) v (.ADTType s args) = true → ∃ c ps vs,
+        v = .ADTV c (erase_all args) vs ∧ CtorDef Q c s ps ∧ List.Forall₂ (fun v p =>
+          O.Det (.has_type Q (.Env [] []) v (fieldAt tps args (paramTy p))) true) vs ps ∧
+        ∀ g, I = some g → O.invariant_holds Q g args [] v = true) := by
+  have r0 := Inox.Bridge.resolve_all_empty hO
   cases v with
   | ADTV c tps' vs =>
     cases Q with
     | Program fs cs ss is eq ft =>
     obtain ⟨s3, eqf, hs⟩ := hs
-    have det : ∀ ps, CtorDef (.Program fs cs ss is eq ft) c s ps → ∀ vars,
+    have wf : ∀ ps, CtorDef (.Program fs cs ss is eq ft) c s ps → ∀ p ∈ ps, ∀ v ∈ vs,
+        O.WF (.has_type (.Program fs cs ss is eq ft) (.Env [] []) v (fieldAt tps args (paramTy p))) :=
+      fun ps hc p hp v hv' => hw c ps hc p hp v (by
+        have := List.sizeOf_lt_of_mem hv'
+        simp at hv
+        omega)
+    have det : ∀ ps, CtorDef (.Program fs cs ss is eq ft) c s ps →
         ∃ β, O.Det (.params_have_types (.Program fs cs ss is eq ft)
-          (.Env (bind_types tps args tenv) vars) vs ps) β ∧ (β = true ↔ List.Forall₂ (fun v p =>
-          O.has_type (.Program fs cs ss is eq ft) (.Env [] []) v
-            (fieldAt tps args0 (paramTy p)) = true) vs ps) := fun ps hc vars =>
-      params_det (q := fun v F => O.has_type (.Program fs cs ss is eq ft) (.Env [] []) v
-        (fieldAt tps args0 F)) vars fun p hp v hv' vars => by
-          obtain ⟨he, hfx⟩ := hf c ps hc p hp
-          have hs := List.sizeOf_lt_of_mem hv'
-          exact hfx _ vars _ v (by simp at hv; omega) (by rw [resolve_bind hO hl' he, hr])
-    have w : O.WF (.has_type (.Program fs cs ss is eq ft) (.Env tenv vars) (.ADTV c tps' vs)
+          (.Env (bind_types tps args []) []) vs ps) β ∧ (β = true → List.Forall₂ (fun v p =>
+          O.Det (.has_type (.Program fs cs ss is eq ft) (.Env [] []) v
+            (fieldAt tps args (paramTy p))) true) vs ps) := fun ps hc => by
+      obtain ⟨β, d, hb⟩ := params_det (q := fun v F => O.has_type (.Program fs cs ss is eq ft) (.Env [] []) v
+        (fieldAt tps args F)) [] fun p hp v hv' vars =>
+          ((hm c ps hc p hp).2 _ vars _ v _ (resolve_field hO hl (hm c ps hc p hp).1)).2
+            (hO.det_answer (wf ps hc p hp v hv'))
+      refine ⟨β, d, fun h => ?_⟩
+      have h := hb.1 h
+      replace wf := wf ps hc
+      clear hb d hc hv
+      induction h with
+      | nil => exact .nil
+      | @cons v p vs ps h _ ih =>
+        exact .cons (hO.det_true (wf _ List.mem_cons_self v List.mem_cons_self) h)
+          (ih fun p hp v hv => wf p (List.mem_cons_of_mem _ hp) v (List.mem_cons_of_mem _ hv))
+    have w : O.WF (.has_type (.Program fs cs ss is eq ft) (.Env [] vars) (.ADTV c tps' vs)
         (.ADTType s args)) := by
-      refine wf_adt fun c1 s2 fields s4 tparams inv' eqf' hc hs' hss _ => ?_
+      refine wf_adt fun c1 s2 fields s4 tparams inv' eqf' hc hs' hss htps => ?_
       rw [hs] at hs'
       cases hs'
       subst hss
-      obtain ⟨β, d, _⟩ := det fields ⟨_, hc⟩ []
-      exact ⟨β, d, fun _ f hf => by cases hf⟩
-    refine ⟨w, ?_⟩
-    rw [hO.has_type _ _ _ _ w]
-    simp only [hs, env_types, hr]
-    constructor
-    · intro h
-      split at h
-      · next c1 s2 fields hc =>
-        simp only [Bool.and_eq_true, decide_eq_true_eq, and_true] at h
-        obtain ⟨⟨rfl, rfl⟩, h⟩ := h
-        obtain ⟨β, d, hb⟩ := det fields ⟨_, hc⟩ []
-        exact ⟨_, _, _, rfl, ⟨_, hc⟩, hb.1 ((hO.det d).symm.trans h)⟩
-      · cases h
-    · rintro ⟨c, ps, vs, h, hc, h2⟩
-      cases h
-      obtain ⟨β, d, hb⟩ := det ps hc []
-      obtain ⟨c1, hc⟩ := hc
-      simp only [hc, decide_true, Bool.true_and, Bool.and_true]
-      exact (hO.det d).trans (hb.2 h2)
+      obtain ⟨β, d, hb⟩ := det fields ⟨_, hc⟩
+      refine ⟨β, d, fun hβ g hg => ?_⟩
+      rw [env_types, r0] at htps
+      subst htps
+      exact hi g hg _ _ _ ⟨_, hc⟩ (hb hβ) hv
+    refine ⟨w, fun h => ?_⟩
+    rw [hO.has_type _ _ _ _ w] at h
+    simp only [hs, env_types, r0] at h
+    split at h
+    · next c1 s2 fields hc =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, h, h3⟩ := h
+      obtain ⟨β, d, hb⟩ := det fields ⟨_, hc⟩
+      refine ⟨_, _, _, rfl, ⟨_, hc⟩, hb ((hO.det d).symm.trans h), fun g hg => ?_⟩
+      subst hg
+      exact h3
+    · cases h
   | _ =>
     refine ⟨by wf_leaf, ?_⟩
     rw [hO.has_type _ _ _ _ (by wf_leaf)]
     simp
-
-/-- The typing of values of a sort depends only on what its type arguments resolve to, where that of
-its fields does. -/
-theorem fixed_sort (hO : O.Sound) {s : Id} {tps : List Id} {args : List Ty} {n : Nat}
-    (hs : SortDef Q s tps) (hl : args.length = tps.length) (hf : FieldsFixed O Q s tps args n) :
-    Fixed O Q (.ADTType s args) (n + 1) := by
-  refine fixed_of hO (fun a => by simp) fun tenv vars T v hv hT hr => ?_
-  cases T <;> try (rw [hO.resolve] at hr; simp at hr; done)
-  · exact absurd rfl (hT _)
-  · next s' args' =>
-    rw [hO.resolve] at hr
-    simp only [Ty.ADTType.injEq] at hr
-    obtain ⟨rfl, hr⟩ := hr
-    have h := sort_iff hO hs hl hf hr vars hv
-    exact ⟨h.1, Bool.eq_iff_iff.2 (h.2.trans
-      (sort_iff hO hs hl hf (Inox.Bridge.resolve_all_empty hO _) [] hv).2.symm)⟩
 
 end
 
@@ -306,15 +356,15 @@ def CtorKind (S : Sig) (c s : Id) (args : List Ty) (k : Kind) (ks : List Kind) :
   ∃ fs κs, k = .app s κs ∧ S.pctors c = some (s, fs) ∧ (substFields κs fs).map Prod.snd = ks
 
 /-- The sort `s` at the type arguments `args`, whose values are of the kind `k`, is defined by the
-program `P` as the encoding of the one of the program `Ps`, has no invariant, and the types and
-kinds of its fields are of `field`. -/
+program `P` as the encoding of the one of the program `Ps`, with the same invariant (`Sig.invs`), if any,
+and the types and kinds of its fields are of `field`. -/
 structure SortEnc (Ps P : Program) (N : Names) (S : Sig) (field : Ty → Kind → Prop) (s : Id)
     (args : List Ty) (k : Kind) (tps : List Id) : Prop where
   len : args.length = tps.length
   noBag : noBags N args = true
   kind : k = .adt s ∨ ∃ κs, k = .app s κs
-  sortS : SortDef Ps s tps
-  sortP : SortDef P s tps
+  sortS : SortDef Ps s tps (S.invs s)
+  sortP : SortDef P s tps (S.invs s)
   /-- The constructors of the sort in the input and those of its encoding. -/
   ctorS : ∀ c ps, CtorDef Ps c s ps → CtorDef P c s (encParams N ps)
   ctorP : ∀ c ps, CtorDef P c s ps → ∃ ps', CtorDef Ps c s ps'
@@ -343,13 +393,12 @@ theorem forall₂_mem {α β : Type} {r : α → β → Prop} : ∀ {xs : List �
     · exact ⟨_, h⟩
     · exact forall₂_mem hr x hx
 
-/-- The typing of the fields of a sort depends only on what the type arguments resolve to, where that
-of the types of `field` does. -/
-theorem SortEnc.fixed {O : Oracle} {Ps P : Program} {N : Names} {S : Sig} {field : Ty → Kind → Prop}
-    {s : Id} {args : List Ty} {k : Kind} {tps : List Id} {n : Nat}
-    (h : SortEnc Ps P N S field s args k tps)
-    (hf : ∀ T k, field T k → Fixed O Ps T n ∧ Fixed O P (encTy N T) n) :
-    FieldsFixed O Ps s tps args n ∧ FieldsFixed O P s tps (encTys N args) n := by
+/-- Typings at the types of the fields of a sort are determined as `Moves` says where those at the types of
+`field` are. -/
+theorem SortEnc.moves {O : Oracle} {Ps P : Program} {N : Names} {S : Sig} {field : Ty → Kind → Prop}
+    {s : Id} {args : List Ty} {k : Kind} {tps : List Id} (h : SortEnc Ps P N S field s args k tps)
+    (hf : ∀ T k, field T k → Moves O Ps T ∧ Moves O P (encTy N T)) :
+    FieldsMove O Ps s tps args ∧ FieldsMove O P s tps (encTys N args) := by
   refine ⟨fun c ps hc p hp => ?_, fun c ps' hc' p' hp' => ?_⟩
   · obtain ⟨ks, -, hks⟩ := h.fields c ps hc
     obtain ⟨k, hk⟩ := forall₂_mem hks p hp
@@ -362,6 +411,26 @@ theorem SortEnc.fixed {O : Oracle} {Ps P : Program} {N : Names} {S : Sig} {field
     obtain ⟨k, hk⟩ := forall₂_mem hks p hp
     rw [e, fieldAt_enc N he, erase_enc, he]
     exact ⟨rfl, (hf _ _ hk).2⟩
+
+/-- Typings at the types of the fields of a sort are well-founded where those at the types of `field`
+are. -/
+theorem SortEnc.wf {O : Oracle} {Ps P : Program} {N : Names} {S : Sig} {field : Ty → Kind → Prop}
+    {s : Id} {args : List Ty} {k : Kind} {tps : List Id} {n : Nat}
+    (h : SortEnc Ps P N S field s args k tps)
+    (hf : ∀ T k, field T k → ∀ v, sizeOf v < n → O.WF (.has_type Ps (.Env [] []) v T) ∧
+      O.WF (.has_type P (.Env [] []) v (encTy N T))) :
+    FieldsWF O Ps s tps args n ∧ FieldsWF O P s tps (encTys N args) n := by
+  refine ⟨fun c ps hc p hp v hv => ?_, fun c ps' hc' p' hp' v hv => ?_⟩
+  · obtain ⟨ks, -, hks⟩ := h.fields c ps hc
+    obtain ⟨k, hk⟩ := forall₂_mem hks p hp
+    exact (hf _ _ hk v hv).1
+  · obtain ⟨ps, hc⟩ := h.ctorP c ps' hc'
+    obtain rfl := hc'.eq (h.ctorS c ps hc)
+    obtain ⟨p, hp, e⟩ := mem_encParams hp'
+    obtain ⟨ks, -, hks⟩ := h.fields c ps hc
+    obtain ⟨k, hk⟩ := forall₂_mem hks p hp
+    rw [e, fieldAt_enc N (h.erased c ps hc p hp)]
+    exact (hf _ _ hk v hv).2
 
 /-- Values of the types of fields one by one, from those of others that they relate to. -/
 theorem fields_exists {p q : Value → Param → Prop} {r : Kind → Value → Value → Prop}
@@ -404,51 +473,92 @@ theorem rel_ctor {c s : Id} {args : List Ty} {k : Kind} {ks : List Kind} (h : Ct
   · exact .adt h hr (.inl (by simp only [encTys]))
   · exact .app h hr (by rw [erase_all_enc]) (by rw [he]; exact hn)
 
+/-- The invariant of the sort `s` at the type arguments `args`, if it has one, has the same truth on a value
+and on that of the encoding that it relates to, which is well-founded. -/
+def InvAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (s : Id) (args : List Ty)
+    (k : Kind) : Prop :=
+  ∀ g, S.invs s = some g → ∀ v v', Rel O P N R E T0 Ko S k v v' →
+    O.WF (.invariant_holds Ps g args [] v) ∧ O.WF (.invariant_holds P g (encTys N args) [] v') ∧
+      O.invariant_holds Ps g args [] v = O.invariant_holds P g (encTys N args) [] v'
+
+/-- Values of the fields of a constructor in the input have values of its encoding that relate, and
+conversely. -/
+theorem fields_alike (hO : O.Sound) {s : Id} {args : List Ty} {k : Kind} {tps : List Id} {n : Nat}
+    {field : Ty → Kind → Prop} (h : SortEnc Ps P N S field s args k tps) (he : erase_all args = args)
+    (hf : ∀ T k, field T k → TypedBelow O Ps P N R E T0 Ko S [] [] T (encTy N T) k n) {c : Id}
+    {ps : List Param} (hc : CtorDef Ps c s ps) {tys : List Ty} {vs : List Value}
+    (hs : sizeOf (Value.ADTV c tys vs) < n + 1) :
+    (List.Forall₂ (fun v p => O.Det (.has_type Ps (.Env [] []) v (fieldAt tps args (paramTy p))) true) vs ps →
+      ∃ vs', List.Forall₂ (fun v p => O.Det (.has_type P (.Env [] []) v
+          (fieldAt tps (encTys N args) (paramTy p))) true) vs' (encParams N ps) ∧
+        Rel O P N R E T0 Ko S k (.ADTV c (erase_all args) vs) (.ADTV c (erase_all (encTys N args)) vs')) ∧
+    (List.Forall₂ (fun v p => O.Det (.has_type P (.Env [] []) v
+        (fieldAt tps (encTys N args) (paramTy p))) true) vs (encParams N ps) →
+      ∃ vs', List.Forall₂ (fun v p => O.Det (.has_type Ps (.Env [] []) v
+          (fieldAt tps args (paramTy p))) true) vs' ps ∧
+        Rel O P N R E T0 Ko S k (.ADTV c (erase_all args) vs') (.ADTV c (erase_all (encTys N args)) vs)) := by
+  have size : ∀ {v}, v ∈ vs → sizeOf v < n := by
+    intro v hv
+    have := List.sizeOf_lt_of_mem hv
+    simp at hs
+    omega
+  obtain ⟨ks, hk, hks⟩ := h.fields c ps hc
+  have enc := fun vs => fields_enc (N := N) (q := fun v T => O.Det (.has_type P (.Env [] []) v T) true)
+    (tps := tps) (args := args) (vs := vs) (h.erased c ps hc)
+  constructor
+  · intro hvs
+    obtain ⟨vs', h1, h2⟩ := fields_exists
+      (q := fun v p => O.Det (.has_type P (.Env [] []) v (encTy N (fieldAt tps args (paramTy p)))) true)
+      (T := fun ks vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (r := Rel O P N R E T0 Ko S) .tupleNil .tupleCons
+      (hks.imp fun p k h v hv ht => (hf _ _ h).fwd [] [] v (size hv)
+        (hO.det (q := .has_type Ps (.Env [] []) v _) ht)) hvs
+    exact ⟨vs', (enc vs').2 h1, rel_ctor hk he h.noBag h2⟩
+  · intro hvs
+    obtain ⟨vs', h1, h2⟩ := fields_exists
+      (q := fun v p => O.Det (.has_type Ps (.Env [] []) v (fieldAt tps args (paramTy p))) true)
+      (T := fun ks vs' vs => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (r := fun k v' v => Rel O P N R E T0 Ko S k v v') .tupleNil .tupleCons
+      (hks.imp fun p k h v hv ht => (hf _ _ h).back [] [] v (size hv)
+        (hO.det (q := .has_type P (.Env [] []) v _) ht)) ((enc vs).1 hvs)
+    exact ⟨vs', h1, rel_ctor hk he h.noBag h2⟩
+
 /-- The values of a sort below a size, and those of its encoding, where the values of its fields
 relate. -/
 theorem sort_below (hO : O.Sound) {s : Id} {args : List Ty} {k : Kind} {tps : List Id} {n : Nat}
     {field : Ty → Kind → Prop} (h : SortEnc Ps P N S field s args k tps) (he : erase_all args = args)
-    (hS : ∀ n, FieldsFixed O Ps s tps args n) (hP : ∀ n, FieldsFixed O P s tps (encTys N args) n)
+    (hm : ∀ T k, field T k → Moves O Ps T ∧ Moves O P (encTy N T))
+    (hI : InvAlike O Ps P N R E T0 Ko S s args k)
     (hf : ∀ T k, field T k → TypedBelow O Ps P N R E T0 Ko S [] [] T (encTy N T) k n) :
     TypedBelow O Ps P N R E T0 Ko S [] [] (.ADTType s args) (.ADTType s (encTys N args)) k (n + 1) := by
   have hl' : (encTys N args).length = tps.length := by rw [encTys_length, h.len]
-  have r0 := Inox.Bridge.resolve_all_empty hO
-  have iS := fun vars v => sort_iff hO h.sortS h.len (hS (sizeOf v)) (r0 _) vars (Nat.lt_succ_self _)
-  have iP := fun vars v => sort_iff hO h.sortP hl' (hP (sizeOf v)) (r0 _) vars (Nat.lt_succ_self _)
-  have size : ∀ {c tps vs v}, v ∈ vs → sizeOf (Value.ADTV c tps vs) < n + 1 → sizeOf v < n := by
-    intro c tps vs v hv hs
-    have := List.sizeOf_lt_of_mem hv
-    simp at hs
-    omega
-  refine ⟨fun vars v _ => (iS vars v).1, fun vars v _ => (iP vars v).1, fun vars vars' v hs hv => ?_,
-    fun vars vars' v hs hv => ?_⟩
-  · obtain ⟨c, ps, vs, rfl, hc, hvs⟩ := (iS vars v).2.1 hv
-    obtain ⟨ks, hk, hks⟩ := h.fields c ps hc
-    obtain ⟨vs', h1, h2⟩ := fields_exists
-      (q := fun v p => O.has_type P (.Env [] []) v (encTy N (fieldAt tps args (paramTy p))) = true)
-      (T := fun ks vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (r := Rel O P N R E T0 Ko S) .tupleNil .tupleCons
-      (hks.imp fun p k h v hv ht =>
-        let ⟨v', h1, h2⟩ := (hf _ _ h).fwd [] [] v (size hv hs) ht
-        ⟨v', hO.det h1, h2⟩) hvs
-    refine ⟨_, hO.det_true (iP vars' _).1 ((iP vars' _).2.2 ⟨c, _, vs', rfl, h.ctorS c ps hc, ?_⟩),
-      rel_ctor hk he h.noBag h2⟩
-    exact (fields_enc (q := fun v T => O.has_type P (.Env [] []) v T = true) (h.erased c ps hc)).2 h1
-  · obtain ⟨c, ps', vs, rfl, hc', hvs⟩ := (iP vars' v).2.1 hv
+  obtain ⟨mS, mP⟩ := h.moves hm
+  obtain ⟨wS, wP⟩ := h.wf fun T k ht v hv => ⟨(hf T k ht).wfS [] v hv, (hf T k ht).wfP [] v hv⟩
+  have jS : InvsWF O Ps s tps args (S.invs s) (n + 1) := fun g hg c ps vs hc hvs hs => by
+    obtain ⟨_, _, h2⟩ := (fields_alike hO h he hf hc hs).1 hvs
+    exact (hI g hg _ _ h2).1
+  have jP : InvsWF O P s tps (encTys N args) (S.invs s) (n + 1) := fun g hg c ps' vs hc' hvs hs => by
     obtain ⟨ps, hc⟩ := h.ctorP c ps' hc'
     obtain rfl := hc'.eq (h.ctorS c ps hc)
-    obtain ⟨ks, hk, hks⟩ := h.fields c ps hc
-    have hvs := (fields_enc (q := fun v T => O.has_type P (.Env [] []) v T = true)
-      (h.erased c ps hc)).1 hvs
-    obtain ⟨vs', h1, h2⟩ := fields_exists
-      (q := fun v p => O.has_type Ps (.Env [] []) v (fieldAt tps args (paramTy p)) = true)
-      (T := fun ks vs' vs => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (r := fun k v' v => Rel O P N R E T0 Ko S k v v') .tupleNil .tupleCons
-      (hks.imp fun p k h v hv ht =>
-        let ⟨v', h1, h2⟩ := (hf _ _ h).back [] [] v (size hv hs) ht
-        ⟨v', hO.det h1, h2⟩) hvs
-    exact ⟨_, hO.det_true (iS vars _).1 ((iS vars _).2.2 ⟨c, _, vs', rfl, hc, h1⟩),
-      rel_ctor hk he h.noBag h2⟩
+    obtain ⟨_, _, h2⟩ := (fields_alike hO h he hf hc hs).2 hvs
+    exact (hI g hg _ _ h2).2.1
+  have iS := fun vars {v} hv => sort_iff (v := v) hO h.sortS h.len mS wS jS vars hv
+  have iP := fun vars {v} hv => sort_iff (v := v) hO h.sortP hl' mP wP jP vars hv
+  refine ⟨fun vars v hv => (iS vars hv).1, fun vars v hv => (iP vars hv).1, fun vars vars' v hs hv => ?_,
+    fun vars vars' v hs hv => ?_⟩
+  · obtain ⟨c, ps, vs, rfl, hc, hvs, hi⟩ := (iS vars hs).2 hv
+    obtain ⟨vs', h1, h2⟩ := (fields_alike hO h he hf hc hs).1 hvs
+    refine ⟨_, sort_true hO h.sortP hl' mP (h.ctorS c ps hc) h1 (fun g hg => ?_) vars', h2⟩
+    obtain ⟨_, w, e⟩ := hI g hg _ _ h2
+    exact hO.det_true w (e.symm.trans (hi g hg))
+  · obtain ⟨c, ps', vs, rfl, hc', hvs, hi⟩ := (iP vars' hs).2 hv
+    obtain ⟨ps, hc⟩ := h.ctorP c ps' hc'
+    obtain rfl := hc'.eq (h.ctorS c ps hc)
+    obtain ⟨vs', h1, h2⟩ := (fields_alike hO h he hf hc hs).2 hvs
+    refine ⟨_, sort_true hO h.sortS h.len mS hc h1 (fun g hg => ?_) vars, h2⟩
+    obtain ⟨w, _, e⟩ := hI g hg _ _ h2
+    exact hO.det_true w (e.trans (hi g hg))
 
 end
 
