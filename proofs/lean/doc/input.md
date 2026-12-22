@@ -1374,6 +1374,12 @@ with are merged with those of the body. The parameters may be of function types;
 are left out, as are the results of other function values, and total functions, where a closure has
 a type only if its applications terminate.
 
+In general, the values that `admissible` admits at a type are exactly the values of type-checked
+closures at the type without refinements (`admissible_iff_tcv`,
+[`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and in programs of
+total functions too. The values of an unbound type parameter carry the parameter (`GenericV`), so a
+closure may capture them, as `(y: T) => x == y` does.
+
 The converse, that a term is of a type, comes from the same types
 (`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
 call of a typing symbol at a term holds where the predicates of the type hold of
