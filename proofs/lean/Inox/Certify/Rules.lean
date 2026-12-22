@@ -1596,7 +1596,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         rcases List.mem_append.mp hc with hc | hc
         · exact hE c hc
         · exact viaClauses_hold hty hsat.1 (Inox.Rules.eval_baseCtx hsat fun _ h => h) hE c hc
-    · exact witClausesV_sound hS_sig hP hty hEnv hM.1 hsat.1 hWv c hc
+    · exact witClausesV_sound hEnv hM.1 hWv c hc
   -- and so do the clauses and the conditions that conclude the typings of terms
   have hBt : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
