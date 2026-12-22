@@ -1187,97 +1187,18 @@ in `env`, an expression has in `env'` the value of the expression where `x` is `
 theorem subst_eval_gen {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
     (htys : env_types env' = env_types env)
     (hvar : ∀ y, feval noGraph O P fuel env' (.Variable y) =
-      feval noGraph O P fuel env (if y = x then w else .Variable y)) :
-    ∀ n e e', subst x w n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e'
-  | 0, _, _, h => by simp [subst] at h
-  | n + 1, e, e', h => by
-    have ih := subst_eval_gen (x := x) htys hvar n
-    unfold subst at h
-    split at h
-    · next y =>
-      cases h
-      exact hvar y
-    all_goals try (cases h; simp only [fevalA])
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next c' a' b' hc ha hb =>
-        cases h; simp only [fevalA, feval_boolA, ih _ _ hc, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA]
-      exact (subst_list ih _ _ hes).2.1
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA]
-      exact (subst_list ih _ _ hes).2.2
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, (subst_list ih _ _ hes).1, htys]
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, (subst_list ih _ _ hes).1, construct_types fuel htys]
-    · split at h
-      · next f' es' hf hes =>
-        cases h; simp only [fevalA, ih _ _ hf, (subst_list ih _ _ hes).1]
-      · cases h
-    · cases h
+      feval noGraph O P fuel env (if y = x then w else .Variable y))
+    (n : Nat) (e e' : Expr) (h : subst x w n e = some e') :
+    feval noGraph O P fuel env' e = feval noGraph O P fuel env e' :=
+  subst_eval_genA (by simp) n htys hvar (by simp) e e' h
 
 /-- Where `w` has the value `vw`, an expression where the variable `x` is `vw` has the value of
 the expression where `x` is `w`. -/
 theorem subst_eval {x : Id} {w : Expr} {fuel : Int} {env : Env} {vw : Value}
-    (hw : feval noGraph O P fuel env w = .Ok vw) :
-    ∀ n e e', subst x w n e = some e' →
-      feval noGraph O P fuel (env_bind env x vw) e = feval noGraph O P fuel env e' :=
-  subst_eval_gen (env_types_bind env x vw) fun y => by
-    by_cases hy : y = x
-    · subst hy
-      cases env
-      simp [fevalA, env_bind, env_vars, lookup_var, hw]
-    · cases env
-      simp [fevalA, env_bind, env_vars, lookup_var, hy]
+    (hw : feval noGraph O P fuel env w = .Ok vw) (n : Nat) (e e' : Expr)
+    (h : subst x w n e = some e') :
+    feval noGraph O P fuel (env_bind env x vw) e = feval noGraph O P fuel env e' :=
+  subst_evalA hw n e e' h
 
 end
 

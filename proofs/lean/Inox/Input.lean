@@ -75,20 +75,11 @@ theorem tpsCheck_eq {Te : Ty} {p : Bool} {tps : List Ty} (h : tpsCheck Te p tps 
   | false, [], _ => rfl
 
 /-- The kind `k` is that of the elements of bags (`BagKind`). -/
-def bagKindCheck (κ k : Kind) : Bool :=
-  kindEq k .elem || (kindEq k .int && kindEq κ .int) ||
-    match k with
-    | .adt s => kindEq κ (.adt s)
-    | _ => false
+def bagKindCheck (κ k : Kind) : Bool := kindEq k .elem || kindEq k κ
 
 theorem bagKindCheck_sound {κ k : Kind} (h : bagKindCheck κ k = true) : BagKind κ k := by
-  simp only [bagKindCheck, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with (h | ⟨h1, h2⟩) | h
-  · exact .inl (kindEq_eq h)
-  · exact .inr (.inl ⟨kindEq_eq h1, kindEq_eq h2⟩)
-  · split at h
-    · next s => exact .inr (.inr ⟨s, rfl, kindEq_eq h⟩)
-    · cases h
+  simp only [bagKindCheck, Bool.or_eq_true] at h
+  exact h.imp kindEq_eq kindEq_eq
 
 theorem lookup_cons (x y : Id) (kx : Kind) (Γ : List (Id × Kind)) :
     ((x, kx) :: Γ).lookup y = if y = x then some kx else Γ.lookup y := by
@@ -429,7 +420,7 @@ def sortOk (S : CSig) : Id × List Id × List (Id × List Param) → Bool
 
 /-- Whether the values of a kind relate only to themselves (`FlatKind`). -/
 def flatKCheck (S : CSig) : Nat → Kind → Bool
-  | _, .int | _, .bool | _, .prim => true
+  | _, .int | _, .bool => true
   | n + 1, .tuple ks => ks.all fun k => flatKCheck S n k
   | n + 1, .adt s => S.ctors.all fun (_, s', fs) => s' != s || fs.all fun p => flatKCheck S n p.2
   | _, _ => false
@@ -438,7 +429,6 @@ theorem flatKCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, flatKCheck S n k
     Inox.Encoded.FlatKind S.sig k
   | _, .int, _ => .int
   | _, .bool, _ => .bool
-  | _, .prim, _ => .prim
   | n + 1, .tuple ks, h => by
     simp only [flatKCheck, List.all_eq_true] at h
     exact .tuple fun k hk => flatKCheck_sound n (h k hk)
@@ -450,14 +440,12 @@ theorem flatKCheck_sound {S : CSig} : ∀ (n : Nat) {k : Kind}, flatKCheck S n k
     simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at h1
     exact flatKCheck_sound n (h1 p hp)
   | 0, .tuple _, h | 0, .adt _, h => by simp [flatKCheck] at h
-  | _, .elem, h | _, .bag, h | _, .fn _ _, h | _, .set _, h | _, .app _ _, h | _, .param _, h
+  | _, .prim, h | _, .elem, h | _, .bag, h | _, .fn _ _, h | _, .set _, h | _, .app _ _, h | _, .param _, h
   | _, .map _ _, h | _, .prop, h | _, .other _, h => by simp [flatKCheck] at h
 
 def sigOk (S : CSig) : Bool :=
   S.sorts.all (sortOk S) && S.invs.all (fun (_, f) => (S.calls.lookup f).isSome) &&
-    match S.elemKind with
-    | .adt s => flatKCheck S 100 (.adt s)
-    | _ => true
+    (kindEq S.elemKind .elem || flatKCheck S 100 S.elemKind)
 
 theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
   have get : ∀ s tps ctors, S.sig.sorts s = some (tps, ctors) → ∀ c ps, (c, ps) ∈ ctors →
@@ -471,7 +459,7 @@ theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
       (mem_of_lookup (by simpa [CSig.sig] using hs))
     exact List.all_eq_true.1 h1 _ hc
   refine ⟨fun s tps ctors hs c ps hc p hp => ?_, fun s tps ctors hs c ps hc => ?_,
-    fun s f hf => ?_, fun s hs => ?_⟩
+    fun s f hf => ?_, ?_⟩
   rotate_left 2
   · simp only [sigOk, Bool.and_eq_true, List.all_eq_true] at h
     have := h.1.2 _ (mem_of_lookup (by simpa [CSig.sig] using hf))
@@ -479,10 +467,7 @@ theorem sigOk_sound {S : CSig} (h : sigOk S = true) : S.sig.Ok := by
     obtain ⟨⟨ps, body⟩, hb⟩ := this
     exact ⟨ps, body, by simpa [CSig.sig] using hb⟩
   · simp only [sigOk, Bool.and_eq_true] at h
-    have h3 := h.2
-    simp only [CSig.sig] at hs
-    rw [hs] at h3
-    exact flatKCheck_sound 100 h3
+    exact (Bool.or_eq_true_iff.1 h.2).imp kindEq_eq (flatKCheck_sound 100)
   · have h2 := get s tps ctors hs c ps hc
     simp only [Bool.and_eq_true, List.all_eq_true] at h2
     exact pureCheck_sound (h2.1 p hp)
@@ -637,51 +622,108 @@ theorem paramTyEq_eq {S : CSig} {t t' : Ty} : paramTyEq S t t' = true → t = t'
     unfold paramPsEq at h
     split at h <;> first | (simp at h; done) | (exfalso; solve_by_elim)
 
-/-- The kinds of the parameters of a quantifier, the same on both sides, of the type of
-elements `Te` or of `PureTy`, or refinements of these by predicates that call functions of `S.calls`. -/
-def paramsCheck (S : CSig) (Te : Ty) : List Param → List Param → Option (List Kind)
+/-- Whether a type is of `BagElem`. -/
+def elemCheck (S : CSig) (Te : Ty) : Ty → Bool
+  | .TypeParameter a => tyEq Te (.TypeParameter a)
+  | A => pureCheck S [] A && tyEq (erase A) Te
+
+theorem elemCheck_sound {S : CSig} {Te A : Ty} (h : elemCheck S Te A = true) :
+    BagElem S.sig Te A := by
+  unfold elemCheck at h
+  split at h
+  · exact .elem (tyEq_eq h)
+  · simp only [Bool.and_eq_true] at h
+    exact .pure (pureCheck_sound h.1) (tyEq_eq h.2)
+
+mutual
+/-- The kind of a parameter of a quantifier, of the type `t` in the input and `t'` in its encoding
+(`ParamKind`). -/
+def paramKindCheck (N : Inox.Bags.Names) (S : CSig) (Te : Ty) : Ty → Ty → Option Kind
+  | .TypeParameter a, .TypeParameter b =>
+    if a == b && tyEq Te (.TypeParameter a) then some .elem else none
+  | .BagType A, .ADTType s [A'] =>
+    if s == N.wbag && paramTyEq S A A' && elemCheck S Te A then some .bag else none
+  | .TupleType ts, .TupleType ts' => (paramKindsCheck N S Te ts ts').map .tuple
+  | t, t' => if paramTyEq S t t' && pureCheck S [] t then some (pureKind S.elemKind t) else none
+/-- The kinds of the components of a tuple. -/
+def paramKindsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Ty) :
+    List Ty → List Ty → Option (List Kind)
+  | [], [] => some []
+  | t :: ts, t' :: ts' =>
+    (paramKindCheck N S Te t t').bind fun k => (paramKindsCheck N S Te ts ts').map (k :: ·)
+  | _, _ => none
+end
+
+mutual
+theorem paramKindCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Ty} : ∀ {t t' : Ty} {k : Kind},
+    paramKindCheck N S Te t t' = some k → ParamKind S.sig N Te t t' k := by
+  intro t t' k h
+  unfold paramKindCheck at h
+  split at h
+  · split at h
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      obtain ⟨rfl, hT⟩ := hc
+      cases h
+      exact .elem (tyEq_eq hT)
+    · cases h
+  · split at h
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      obtain ⟨⟨rfl, hA⟩, he⟩ := hc
+      cases paramTyEq_eq hA
+      cases h
+      exact .bag (elemCheck_sound he)
+    · cases h
+  · obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.1 h
+    exact paramKindsCheck_sound hk
+  · split at h
+    · next hc =>
+      simp only [Bool.and_eq_true] at hc
+      cases paramTyEq_eq hc.1
+      cases h
+      exact .pure (pureCheck_sound hc.2)
+    · cases h
+theorem paramKindsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Ty} :
+    ∀ {ts ts' : List Ty} {ks : List Kind}, paramKindsCheck N S Te ts ts' = some ks →
+      ParamKind S.sig N Te (.TupleType ts) (.TupleType ts') (.tuple ks)
+  | [], [], ks, h => by
+    simp only [paramKindsCheck, Option.some.injEq] at h
+    subst h
+    exact .tupleNil
+  | t :: ts, t' :: ts', ks, h => by
+    simp only [paramKindsCheck] at h
+    obtain ⟨k, hk, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨ks', h', rfl⟩ := Option.map_eq_some_iff.1 h
+    exact .tupleCons (paramKindCheck_sound hk) (paramKindsCheck_sound h')
+  | [], _ :: _, _, h | _ :: _, [], _, h => by simp [paramKindsCheck] at h
+end
+
+/-- The kinds of the parameters of a quantifier (`ParamsOk`). -/
+def paramsCheck (N : Inox.Bags.Names) (S : CSig) (Te : Ty) :
+    List Param → List Param → Option (List Kind)
   | [], [] => some []
   | .Param x t :: ps, .Param x' t' :: ps' =>
-    if x == x' && paramTyEq S t t' then
-      let k : Option Kind := match t, Te with
-        | .TypeParameter a, .TypeParameter b => if a == b then some .elem else none
-        | _, _ =>
-          if pureCheck S [] t then some (pureKind S.elemKind t) else none
-      k.bind fun k => (paramsCheck S Te ps ps').map (k :: ·)
+    if x == x' then
+      (paramKindCheck N S Te t t').bind fun k => (paramsCheck N S Te ps ps').map (k :: ·)
     else none
   | _, _ => none
 
-theorem paramsCheck_sound {S : CSig} {Te : Ty} : ∀ {ps ps' : List Param} {ks : List Kind},
-    paramsCheck S Te ps ps' = some ks → ps' = ps ∧ ParamsOk S.sig Te ps ks
+theorem paramsCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Ty} :
+    ∀ {ps ps' : List Param} {ks : List Kind}, paramsCheck N S Te ps ps' = some ks →
+      ParamsOk S.sig N Te ps ps' ks
   | [], [], ks, h => by
     simp only [paramsCheck, Option.some.injEq] at h
     subst h
-    exact ⟨rfl, .nil⟩
+    exact .nil
   | .Param x t :: ps, .Param x' t' :: ps', ks, h => by
     simp only [paramsCheck] at h
     split at h
     · next hc =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at hc
-      obtain ⟨rfl, ht⟩ := hc
-      cases paramTyEq_eq ht
+      obtain rfl := beq_iff_eq.1 hc
       obtain ⟨k, hk, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨ks', h', rfl⟩ := Option.map_eq_some_iff.1 h
-      obtain ⟨rfl, hr⟩ := paramsCheck_sound h'
-      refine ⟨rfl, .cons ?_ hr⟩
-      split at hk
-      · next a b =>
-        split at hk
-        · next hab =>
-          simp only [beq_iff_eq] at hab
-          subst hab
-          cases hk
-          exact .elem rfl
-        · cases hk
-      · split at hk
-        · next hp =>
-          cases hk
-          exact .pure (pureCheck_sound hp)
-        · cases hk
+      exact .cons (paramKindCheck_sound hk) (paramsCheck_sound h')
     · cases h
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [paramsCheck] at h
 
@@ -1034,11 +1076,11 @@ def encodesCheck (N : Names) (S : CSig) (Te : Ty) (g : List (Id × Kind) → Exp
       | none => false)
   | _, .Error, .Error, _, _ => true
   | Γ, .Forall ps body, .Forall ps' body', .prop, _ =>
-    (match paramsCheck S Te ps ps' with
+    (match paramsCheck N S Te ps ps' with
       | some ks =>
         encodesCheck N S Te g ((param_ids ps).zip ks ++ Γ) body body' (propKind body) true
       | none => paramsEq ps ps' && ps.all (fun p => inhabCheck Te (paramTy p)) &&
-          noFnCheck ps &&
+          (match S.elemKind with | .adt _ => false | _ => true) && noFnCheck ps &&
           encodesCheck N S Te g (dropIds (param_ids ps) Γ) body body' (propKind body) true)
   | _, .FractionLiteral n d, .FractionLiteral n' d', .prim, _ => n == n' && d == d'
   | _, .BVLiteral sg w x, .BVLiteral sg' w' x', .prim, _ => sg == sg' && w == w' && x == x'
@@ -1430,17 +1472,20 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Ty}
     · cases h
   · exact .error _
   · next ih =>
-    obtain ⟨rfl, hok⟩ := paramsCheck_sound ‹paramsCheck S Te _ _ = some _›
+    have hok := paramsCheck_sound ‹paramsCheck N S Te _ _ = some _›
     have hb := ih h
     simp only [List.lookup_append] at hb
     exact .forall_ hok (propKind_ok _) hb
   · next ih =>
     simp only [Bool.and_eq_true, List.all_eq_true] at h
-    obtain ⟨⟨⟨hp, hi⟩, hnf⟩, hb⟩ := h
+    obtain ⟨⟨⟨⟨hp, hi⟩, hne⟩, hnf⟩, hb⟩ := h
     cases paramsEq_eq hp
     have hb := ih hb
     simp only [lookup_drop] at hb
-    exact .forallUnused (fun p hp => inhabCheck_sound (hi p hp))
+    have hne : ∀ s, S.sig.elemKind ≠ .adt s := fun s e => by
+      simp only [CSig.sig] at e
+      simp [e] at hne
+    exact .forallUnused (fun p hp => inhabCheck_sound (hi p hp)) hne
       (noFnCheck_sound hnf) (propKind_ok _) hb
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨rfl, rfl⟩ := h
@@ -2763,7 +2808,7 @@ theorem gate_ok (N : Names) (S : CSig) (defs : List (Id × List Id × Expr × Ex
   · next h =>
     simp only [Bool.and_eq_true] at h
     exact ⟨h.1, h.2, fun p hp => (List.mem_filter.1 hp).2⟩
-  · exact ⟨by simp [Coverage.none, sigOk], by simp [Coverage.none, defsCheck, callsCheck],
+  · exact ⟨by simp [Coverage.none, sigOk, flatKCheck], by simp [Coverage.none, defsCheck, callsCheck],
       fun p hp => by simp [Coverage.none] at hp⟩
 
 /-- `covers` where the elements are of the sort `top`, with the names `names` of the encoder

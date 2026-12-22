@@ -1,22 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEval
+import Inox.FLocal
 
 /-!
 # Substituting an expression for a variable
 
 `subst x w n e` is `e` where the variable `x` is `w`, for the expressions without binders. Where
 `w` has the value of `x`, the substituted expression has the value of `e`, for any assignment of
-the truth of quantifiers and any graph (`subst_evalA`): the simplifications inline lets with it,
-and the lowering inlines the lambdas of lets.
+the truth of quantifiers and any graph (`subst_evalA`): the simplifications inline lets with it.
+
+`substL` also takes expressions with lets and lambdas. A lambda that captures the variable keeps it,
+bound by a let around the lambda, so that the closure is the same value: the lowering inlines with it
+the lets of variables that lambdas capture (`substL_evalA`).
 -/
 
 namespace Inox.Simplified
 
 open Inox.Semantics
 
-/-- `e` where the variable `x` is the expression `w`, for the expressions without binders, `n`
-deep, or nothing. -/
-def subst (x : Id) (w : Expr) : Nat → Expr → Option Expr
+/-- `e` where the variable `x` is the expression `w`, `n` deep, or nothing: for the expressions
+without binders, and, where `lam`, for those whose binders are lets of variables that `w` doesn't
+read, and lambdas, which a let of `x` binds it in. -/
+def substW (lam : Bool) (x : Id) (w : Expr) : Nat → Expr → Option Expr
   | 0, _ => none
   | n + 1, e =>
     match e with
@@ -29,82 +33,100 @@ def subst (x : Id) (w : Expr) : Nat → Expr → Option Expr
     | .StringLiteral t => some (.StringLiteral t)
     | .UnitLiteral => some .UnitLiteral
     | .Error => some .Error
-    | .Not a => (subst x w n a).map .Not
-    | .UMinus a => (subst x w n a).map .UMinus
-    | .IsConstructor a c => (subst x w n a).map (.IsConstructor · c)
-    | .ADTSelector a f => (subst x w n a).map (.ADTSelector · f)
+    | .Not a => (substW lam x w n a).map .Not
+    | .UMinus a => (substW lam x w n a).map .UMinus
+    | .IsConstructor a c => (substW lam x w n a).map (.IsConstructor · c)
+    | .ADTSelector a f => (substW lam x w n a).map (.ADTSelector · f)
     | .Plus a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.Plus a' b')
       | _, _ => none
     | .Minus a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.Minus a' b')
       | _, _ => none
     | .Times a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.Times a' b')
       | _, _ => none
     | .Division a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.Division a' b')
       | _, _ => none
     | .Remainder a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.Remainder a' b')
       | _, _ => none
     | .Modulo a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.Modulo a' b')
       | _, _ => none
     | .LessThan a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.LessThan a' b')
       | _, _ => none
     | .GreaterThan a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.GreaterThan a' b')
       | _, _ => none
     | .LessEquals a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.LessEquals a' b')
       | _, _ => none
     | .GreaterEquals a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.GreaterEquals a' b')
       | _, _ => none
     | .Equals a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.Equals a' b')
       | _, _ => none
     | .Implies a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.Implies a' b')
       | _, _ => none
     | .Assume a b =>
-      match subst x w n a, subst x w n b with
+      match substW lam x w n a, substW lam x w n b with
       | some a', some b' => some (.Assume a' b')
       | _, _ => none
     | .IfExpr c a b =>
-      match subst x w n c, subst x w n a, subst x w n b with
+      match substW lam x w n c, substW lam x w n a, substW lam x w n b with
       | some c', some a', some b' => some (.IfExpr c' a' b')
       | _, _, _ => none
-    | .And es => (es.mapM (subst x w n)).map .And
-    | .Or es => (es.mapM (subst x w n)).map .Or
-    | .FunctionInvocation f tps es => (es.mapM (subst x w n)).map (.FunctionInvocation f tps)
-    | .ADT c tps es => (es.mapM (subst x w n)).map (.ADT c tps)
+    | .And es => (es.mapM (substW lam x w n)).map .And
+    | .Or es => (es.mapM (substW lam x w n)).map .Or
+    | .FunctionInvocation f tps es => (es.mapM (substW lam x w n)).map (.FunctionInvocation f tps)
+    | .ADT c tps es => (es.mapM (substW lam x w n)).map (.ADT c tps)
     | .Application f es =>
-      match subst x w n f, es.mapM (subst x w n) with
+      match substW lam x w n f, es.mapM (substW lam x w n) with
       | some f', some es' => some (.Application f' es')
       | _, _ => none
+    | .Let z a b =>
+      if lam && !decide (z = x) && !occurs_free z w then
+        match substW lam x w n a, substW lam x w n b with
+        | some a', some b' => some (.Let z a' b')
+        | _, _ => none
+      else none
+    | .Lambda ps b =>
+      if lam then
+        some (if occurs_free x (.Lambda ps b) then .Let x w (.Lambda ps b) else .Lambda ps b)
+      else none
     | _ => none
+
+/-- `e` where the variable `x` is the expression `w`, for the expressions without binders, `n`
+deep, or nothing. -/
+abbrev subst (x : Id) (w : Expr) : Nat → Expr → Option Expr := substW false x w
+
+/-- `e` where the variable `x` is the expression `w`, for the expressions whose binders are lets
+and lambdas, `n` deep, or nothing. -/
+abbrev substL (x : Id) (w : Expr) : Nat → Expr → Option Expr := substW true x w
 
 section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program}
 
-theorem subst_listA {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
-    (ih : ∀ e e', subst x w n e = some e' → fevalA A G O P fuel env' e = fevalA A G O P fuel env e') :
-    ∀ (es es' : List Expr), es.mapM (subst x w n) = some es' →
+theorem subst_listA {lam : Bool} {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
+    (ih : ∀ e e', substW lam x w n e = some e' → fevalA A G O P fuel env' e = fevalA A G O P fuel env e') :
+    ∀ (es es' : List Expr), es.mapM (substW lam x w n) = some es' →
       feval_listA A G O P fuel env' es = feval_listA A G O P fuel env es' ∧
       feval_andA A G O P fuel env' es = feval_andA A G O P fuel env es' ∧
       feval_orA A G O P fuel env' es = feval_orA A G O P fuel env es'
@@ -130,17 +152,30 @@ theorem construct_typesA (fuel : Int) {env env' : Env} (h : env_types env' = env
     fconstructA A G O P fuel env' c tps vs = fconstructA A G O P fuel env c tps vs := by
   rw [fconstructA, fconstructA, h]
 
+/-- The value of an expression doesn't depend on a variable that it doesn't read. -/
+theorem fevalA_bind (hA : Inox.FLocal.ALocal A) {x : Id} {w : Expr} {fuel : Int} {env : Env}
+    {v : Value} (hx : occurs_free x w = false) :
+    fevalA A G O P fuel (env_bind env x v) w = fevalA A G O P fuel env w := by
+  cases env
+  refine (Inox.FLocal.flocal_all hA _).1 w (Nat.lt_succ_self _) _ _ _ _ fun z hz => ?_
+  have : z ≠ x := fun he => by subst he; rw [hx] at hz; cases hz
+  simp [lookup_var, this]
+
 /-- Where the variables of `env'` are those of `env`, other than `x`, which is the value of `w`
-in `env`, an expression has in `env'` the value of the expression where `x` is `w` in `env`. -/
-theorem subst_eval_genA {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
-    (htys : env_types env' = env_types env)
-    (hvar : ∀ y, fevalA A G O P fuel env' (.Variable y) =
-      fevalA A G O P fuel env (if y = x then w else .Variable y)) :
-    ∀ n e e', subst x w n e = some e' → fevalA A G O P fuel env' e = fevalA A G O P fuel env e'
-  | 0, _, _, h => by simp [subst] at h
-  | n + 1, e, e', h => by
-    have ih := subst_eval_genA (x := x) htys hvar n
-    unfold subst at h
+in `env`, an expression has in `env'` the value of the expression where `x` is `w` in `env`. Where
+the expression has binders, `w` has a value, and the evaluation reads only the free variables of
+expressions (`ALocal`). -/
+theorem subst_eval_genA {lam : Bool} {x : Id} {w : Expr} {fuel : Int}
+    (hA : lam = true → Inox.FLocal.ALocal A) : ∀ (n : Nat) {env env' : Env},
+    env_types env' = env_types env →
+    (∀ y, fevalA A G O P fuel env' (.Variable y) =
+      fevalA A G O P fuel env (if y = x then w else .Variable y)) →
+    (lam = true → ∃ vw, fevalA A G O P fuel env w = .Ok vw) →
+    ∀ e e', substW lam x w n e = some e' → fevalA A G O P fuel env' e = fevalA A G O P fuel env e'
+  | 0, _, _, _, _, _, _, _, h => by simp [substW] at h
+  | n + 1, env, env', htys, hvar, hwv, e, e', h => by
+    have ih := subst_eval_genA hA n htys hvar hwv
+    unfold substW at h
     split at h
     · next y =>
       cases h
@@ -211,21 +246,100 @@ theorem subst_eval_genA {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
       · next f' es' hf hes =>
         cases h; simp only [fevalA, ih _ _ hf, (subst_listA ih _ _ hes).1]
       · cases h
+    · next z a b =>
+      split at h
+      · next hc =>
+        simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hc
+        obtain ⟨⟨hl, hzx⟩, hzw⟩ := hc
+        split at h
+        · next a' b' ha hb =>
+          cases h
+          simp only [fevalA, ih _ _ ha]
+          cases fevalA A G O P fuel env a' with
+          | Ok v =>
+            -- the value of `w` doesn't depend on the variable of the let
+            have hw : fevalA A G O P fuel (env_bind env z v) w = fevalA A G O P fuel env w :=
+              fevalA_bind (hA hl) hzw
+            refine subst_eval_genA hA n (by cases env; cases env'; exact htys) (fun y => ?_)
+              (fun _ => by rw [hw]; exact hwv hl) _ _ hb
+            by_cases hy : y = z
+            · subst hy
+              cases env; cases env'
+              simp [fevalA, env_bind, env_vars, lookup_var, hzx]
+            · have hb : ∀ env : Env, fevalA A G O P fuel (env_bind env z v) (.Variable y) =
+                  fevalA A G O P fuel env (.Variable y) := fun env => by
+                cases env
+                simp [fevalA, env_bind, env_vars, lookup_var, hy]
+              rw [hb, hvar]
+              split
+              · exact hw.symm
+              · exact (hb _).symm
+          | Stuck => rfl
+          | OutOfFuel => rfl
+        · cases h
+      · cases h
+    · next ps b =>
+      split at h
+      · next hl =>
+        obtain ⟨vw, hvw⟩ := hwv hl
+        -- what the lambda captures is what it captures where `x` is bound
+        have hlk : ∀ y, lookup_var (env_vars env') y =
+            lookup_var (env_vars (env_bind env x vw)) y := fun y => by
+          have h1 := hvar y
+          by_cases hy : y = x
+          · subst hy
+            rw [ite_eq_left rfl, hvw] at h1
+            cases env
+            simpa [fevalA, env_bind, env_vars, lookup_var] using h1
+          · rw [ite_eq_right hy] at h1
+            cases env
+            simpa [fevalA, env_bind, env_vars, lookup_var, hy] using h1
+        cases env with
+        | Env tys vars =>
+        cases env' with
+        | Env tys' vars' =>
+        cases htys
+        simp only [env_bind, env_vars] at hlk
+        split at h
+        · cases h
+          simp only [fevalA, hvw, env_bind, capture, Inox.Canon.sort_trim_eq fun z _ => hlk z]
+        · next hx =>
+          cases h
+          simp only [fevalA, capture]
+          rw [Inox.Canon.sort_trim_eq (v2 := vars) fun z hz => ?_]
+          rw [hlk]
+          have : z ≠ x := fun he => hx (he ▸ hz)
+          simp [lookup_var, this]
+      · cases h
     · cases h
 
 /-- Where `w` has the value `vw`, an expression where the variable `x` is `vw` has the value of
 the expression where `x` is `w`. -/
-theorem subst_evalA {x : Id} {w : Expr} {fuel : Int} {env : Env} {vw : Value}
-    (hw : fevalA A G O P fuel env w = .Ok vw) :
-    ∀ n e e', subst x w n e = some e' →
-      fevalA A G O P fuel (env_bind env x vw) e = fevalA A G O P fuel env e' :=
-  subst_eval_genA (by cases env; rfl) fun y => by
+theorem substW_evalA {lam : Bool} (hA : lam = true → Inox.FLocal.ALocal A) {x : Id} {w : Expr}
+    {fuel : Int} {env : Env} {vw : Value} (hw : fevalA A G O P fuel env w = .Ok vw)
+    (n : Nat) (e e' : Expr) (h : substW lam x w n e = some e') :
+    fevalA A G O P fuel (env_bind env x vw) e = fevalA A G O P fuel env e' :=
+  subst_eval_genA hA n (by cases env; rfl) (fun y => by
     by_cases hy : y = x
     · subst hy
       cases env
       simp [fevalA, env_bind, env_vars, lookup_var, hw]
     · cases env
-      simp [fevalA, env_bind, env_vars, lookup_var, hy]
+      simp [fevalA, env_bind, env_vars, lookup_var, hy]) (fun _ => ⟨vw, hw⟩) e e' h
+
+/-- `substW_evalA` of `subst`. -/
+theorem subst_evalA {x : Id} {w : Expr} {fuel : Int} {env : Env} {vw : Value}
+    (hw : fevalA A G O P fuel env w = .Ok vw) (n : Nat) (e e' : Expr)
+    (h : subst x w n e = some e') :
+    fevalA A G O P fuel (env_bind env x vw) e = fevalA A G O P fuel env e' :=
+  substW_evalA (by simp) hw n e e' h
+
+/-- `substW_evalA` of `substL`. -/
+theorem substL_evalA (hA : Inox.FLocal.ALocal A) {x : Id} {w : Expr} {fuel : Int} {env : Env}
+    {vw : Value} (hw : fevalA A G O P fuel env w = .Ok vw) (n : Nat) (e e' : Expr)
+    (h : substL x w n e = some e') :
+    fevalA A G O P fuel (env_bind env x vw) e = fevalA A G O P fuel env e' :=
+  substW_evalA (fun _ => hA) hw n e e' h
 
 end
 
