@@ -790,6 +790,132 @@ theorem pw_of_vks {e : LK} : ∀ {es : List Expr} {vs vs' : List Value},
   | [], [], _ :: _, _, h => by simp [VKs] at h
   | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
 
+/-! ### Maps of the kinds that the semantics compares -/
+
+section AtKinds
+open Classical
+variable (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+  (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none)
+  {A B : Option Ty} {kk w : LK} {A1 B1 A2 B2 : Ty} {xs xs' : List MapEntry} {d d' : Value}
+  {fuel : Int}
+
+theorem elK_of_key {k : LK} (h : k.key = true) : elK E k = true := by
+  cases k <;> first | rfl | simp [LK.key] at h
+
+theorem has_map_keys (h : Has T Cd (.mmap A B kk w) (.MapV A1 B1 xs d)) :
+    ∀ a ∈ entryKeys xs, Has T Cd kk a := by
+  cases h with
+  | mmap hk _ _ _ _ _ => intro a ha; obtain ⟨b, hb⟩ := entryKeys_mem ha; exact hk a b hb
+
+theorem has_mget (h : Has T Cd (.mmap A B kk w) (.MapV A1 B1 xs d)) (a : Value) :
+    Has T Cd w (mget xs d a) := by
+  cases h with
+  | mmap _ hw hd _ _ _ =>
+    rcases mget_mem xs d a with e | ⟨b, hb, _⟩
+    · rw [e]; exact hd
+    · exact hw _ _ hb
+
+include hO hK hE hs hne in
+/-- Related maps find related values at related keys. -/
+theorem map_get_vk (hk : elK E kk = true)
+    (hm : Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 xs d))
+    (rm : VK K C (.mmap A B kk w) (.MapV A1 B1 xs d) (.MapV A2 B2 xs' d') CT) {a a' : Value}
+    (ha : VH K.kinds Cd K C kk a a' CT) :
+    O.map_get Ps fuel xs a d = .Ok (mget xs d a) ∧
+      O.map_get P fuel xs' a' d' = .Ok (mget xs' d' a') ∧
+      VH K.kinds Cd K C w (mget xs d a) (mget xs' d' a') CT := by
+  simp only [VK] at rm
+  have hx := has_map_keys hm
+  have fo := elK_foK hk
+  refine ⟨map_get_m hO fun k hm => (eqC2_has hO hE hs hk (hx k hm) ha.1).1 fuel,
+    map_get_m hO fun k hm => ?_, has_mget hm a,
+    lookRel_get (A := A1) (B := B1) (vk_keepsD hK hE.fo fo) (vk_leftD w)
+      (.inr fun k h => has_foV hE.fo (hx k h) fo) rm (has_foV hE.fo ha.1 fo) ha.2⟩
+  obtain ⟨b, _, hb, _⟩ := rm.2.2.1 k hm
+  exact (eqC2_low hO hK hE hne hk hb ha.2).1 fuel
+
+include hO hK hE hs hne in
+/-- Related maps stay related where related keys are updated with related values. -/
+theorem map_put_vk (hk : elK E kk = true)
+    (hm : Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 xs d))
+    (rm : VK K C (.mmap A B kk w) (.MapV A1 B1 xs d) (.MapV A2 B2 xs' d') CT) {a a' v v' : Value}
+    (ha : VH K.kinds Cd K C kk a a' CT) (hv : VH K.kinds Cd K C w v v' CT) {ys : List MapEntry}
+    (h : map_put O Ps fuel xs a v = .Ok ys) :
+    Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 ys d) ∧
+      ∃ ys', map_put O P fuel xs' a' v' = .Ok ys' ∧
+        VK K C (.mmap A B kk w) (.MapV A1 B1 ys d) (.MapV A2 B2 ys' d') CT := by
+  simp only [VK] at rm ⊢
+  have hx := has_map_keys hm
+  have fo := elK_foK hk
+  have e := map_put_eraseP (O := O) (Ps := Ps) (fuel := fuel) (v := v)
+    fun k hm => (eqC2_has hO hE hs hk (hx k hm) ha.1).1 fuel
+  have hpd := h
+  rw [e] at h
+  cases h
+  refine ⟨?_, _, map_put_eraseP fun k hm => ?_,
+    lookRel_put (vk_keepsD hK hE.fo fo) (vk_leftD kk) (fun k h => has_foV hE.fo (hx k h) fo) rm
+      (has_foV hE.fo ha.1 fo) ha.2 hv.2⟩
+  · cases hm with
+    | mmap h1 h2 h3 hA hB hn =>
+      refine .mmap (fun k b h => ?_) (fun k b h => ?_) h3 hA hB (map_put_pd hO.toSoundRest hn hpd) <;>
+        rcases List.mem_cons.mp h with h | h
+      · cases h; exact ha.1
+      · exact h1 k b (List.mem_of_mem_eraseP h)
+      · cases h; exact hv.1
+      · exact h2 k b (List.mem_of_mem_eraseP h)
+  · obtain ⟨b, _, hb, _⟩ := rm.2.2.1 k hm
+    exact (eqC2_low hO hK hE hne hk hb ha.2).1 fuel
+
+include hO hK hE hs hne in
+/-- The merges of related maps at related sets of keys are related. -/
+theorem map_merge_vk (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : Ty}
+    {ks ks' : List Value} {ys ys' : List MapEntry} {d2 d2' : Value}
+    (hks : Pm (fun a b => VH K.kinds Cd K C kk a b CT) ks ks')
+    (hx : Has K.kinds Cd (.mmap A3 B3 kk w) (.MapV A4 B4 xs d))
+    (rx : VK K C (.mmap A3 B3 kk w) (.MapV A4 B4 xs d) (.MapV A5 B5 xs' d') CT)
+    (hy : Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 ys d2))
+    (ry : VK K C (.mmap A B kk w) (.MapV A1 B1 ys d2) (.MapV A2 B2 ys' d2') CT)
+    {rest zs : List MapEntry} (h1 : map_without O Ps fuel ys ks = .Ok rest)
+    (h2 : map_take O Ps fuel rest ks xs d = .Ok zs) :
+    Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 zs d2) ∧
+      ∃ rest' zs', map_without O P fuel ys' ks' = .Ok rest' ∧
+        map_take O P fuel rest' ks' xs' d' = .Ok zs' ∧
+        VK K C (.mmap A B kk w) (.MapV A1 B1 zs d2) (.MapV A2 B2 zs' d2') CT := by
+  simp only [VK] at rx ry ⊢
+  have fo := elK_foK hk
+  have ff : ∀ {k}, Has K.kinds Cd kk k → FoV k := fun h => has_foV hE.fo h fo
+  have kx := has_map_keys hx
+  have ky := has_map_keys hy
+  obtain ⟨rest0, zs0, e1, e2, hz⟩ := map_merge_m hO (Q := Has K.kinds Cd kk) (Ps := Ps)
+    (fuel := fuel) (fun a b ha hb => (eqC2_has hO hE hs hk ha hb).1 fuel) (pm_has hks) kx
+    (d1 := d) ky d2
+  rw [h1] at e1
+  cases e1
+  rw [h2] at e2
+  cases e2
+  obtain ⟨rest', zs', e1', e2', hz'⟩ := map_merge_m hO
+    (Q := fun a' => ∃ a, VK K C kk a a' CT) (Ps := P) (fuel := fuel)
+    (fun a b ⟨_, ha⟩ ⟨_, hb⟩ => (eqC2_low hO hK hE hne hk ha hb).1 fuel)
+    (fun x h => let ⟨a, _, r⟩ := hks.2 x h; ⟨a, r.2⟩)
+    (fun x h => let ⟨a, _, r, _⟩ := rx.2.2.1 x h; ⟨a, r⟩) (d1 := d')
+    (fun x h => let ⟨a, _, r, _⟩ := ry.2.2.1 x h; ⟨a, r⟩) d2'
+  refine ⟨?_, rest', zs', e1', e2', lookRel_merge (vk_keepsD hK hE.fo fo) (vk_leftD kk)
+    (vk_leftD w) (pm_vk hks) rx ry (fun a h => ff (pm_has hks a h)) (fun a h => ff (kx a h))
+    (fun a h => ff (ky a h)) hz hz'⟩
+  cases hx with
+  | mmap a1 a2 a3 _ _ _ =>
+  cases hy with
+  | mmap b1 b2 b3 hA hB hn =>
+  refine .mmap (fun a b h => ?_) (fun a b h => ?_) b3 hA hB
+    (map_take_pd hO.toSoundRest (map_without_pd hn h1) h2)
+  · exact (hz.key a (mem_entryKeys h)).elim (pm_has hks a) (ky a)
+  · rcases hz.val a b h with h | rfl | ⟨k, h⟩
+    · exact b2 a b h
+    · exact a3
+    · exact a2 k b h
+
+end AtKinds
+
 end Elements
 
 end Inox.Lowered

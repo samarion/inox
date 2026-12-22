@@ -352,6 +352,32 @@ theorem any_tuple_inv {K : CMap} {CT : DCodes} {vs : List Value} {t : Value}
 theorem any_bool {K : CMap} {CT : DCodes} {b : Bool} {t : Value}
     (h : VK K C .any (.BoolV b) t CT) : t = .BoolV b := any_prim h rfl
 
+/-- A proposition is lowered to a proposition. -/
+theorem any_prop {K : CMap} {CT : DCodes} {p : Expr} {env : Env} {t : Value}
+    (h : VK K C .any (.PropV p env) t CT) : ∃ p' env', t = .PropV p' env' := by
+  cases vk_any.mp h with
+  | prim hp => simp [IsPrim] at hp
+  | prop _ p' _ env' => exact ⟨p', env', rfl⟩
+  | @kind k _ _ hk h =>
+    cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
+    · cases vk_data.mp h
+    all_goals cases t <;> exact h.elim
+
+/-- Primitive values are lowered to themselves at the kinds in that of any value. -/
+theorem vk_prim_eq {K : CMap} {CT : DCodes} {k : LK} {v v' : Value} (h : VK K C k v v' CT)
+    (hp : IsPrim v = true) (hk : Sub k .any = true := by rfl) : v' = v := by
+  cases k <;> simp only [Sub, Bool.false_eq_true] at hk
+  case any => exact any_prim h hp
+  case code => cases h; cases hp
+  case data => cases vk_data.mp h; cases hp
+  case tuple | mset | mmap =>
+    cases v <;> first | (simp [IsPrim] at hp; done) | (cases v' <;> exact h.elim)
+  all_goals exact h.2
+
+theorem vk_bool_eq {K : CMap} {CT : DCodes} {k : LK} {b : Bool} {t : Value}
+    (h : VK K C k (.BoolV b) t CT) (hk : Sub k .any = true := by rfl) : t = .BoolV b :=
+  vk_prim_eq h rfl hk
+
 theorem vr_bool {K : CMap} {b : Bool} {t : Value} (h : VR K C (.BoolV b) t) :
     t = .BoolV b :=
   vr_prim h rfl

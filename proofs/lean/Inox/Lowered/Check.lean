@@ -49,7 +49,6 @@ theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hS0 : S.tenv = []) (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
     (hE : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (fuel : Int)
@@ -58,7 +57,7 @@ theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧ ∃ B' : Int,
       (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
       ∀ fuel' : Int, max fuel B' ≤ fuel' → feval G O P fuel' env' e' = .Ok v' :=
-  lowers_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk n (Θ := [])
+  lowers_eval hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase n (Θ := [])
     (by rw [LSig.at_self S hS0]; exact h) B env env' hE (tyOk_nil _ _) fuel hf v hv
 
 /-- `lowers_eval0` with a bound of the fuel uniform in the values, where no refinement of a
@@ -100,7 +99,6 @@ theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hS0 : S.tenv = []) (hNR : S.urefs = []) (n : Nat) {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
@@ -110,7 +108,7 @@ theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧
       ∀ fuel' : Int, max (max fuel 0 + 2) B ≤ fuel' → feval G O P fuel' env' e' = .Ok v' := by
   obtain ⟨hk, v', rv, B', hB, e⟩ :=
-    lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hS0 n h B env env' hE
+    lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hS0 n h B env env' hE
       fuel hf v hv
   have := hB hNR
   exact ⟨hk, v', rv, fun f hf => e f (by omega)⟩
@@ -153,7 +151,6 @@ theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
           ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hS0 : S.tenv = []) (n : Nat) {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
@@ -163,7 +160,7 @@ theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧
       ∃ N : Int, ∀ fuel' : Int, N ≤ fuel' → feval G O P fuel' env' e' = .Ok v' := by
   obtain ⟨hk, v', rv, B', -, e⟩ :=
-    lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hDk hS0 n h B env env' hE
+    lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLam hLamC hInl hRef hMerge hBase hS0 n h B env env' hE
       fuel hf v hv
   exact ⟨hk, v', rv, max fuel B', e⟩
 
@@ -195,15 +192,14 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     (hLam : LamOk CT S C Cd G O P)
     (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
-      ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) :
+      ∀ ts, S.inlT f = some ts → ts = tparams) :
     BaseSound G O Ps P C Cd S CT := by
   intro n Γ e e' k h B env env' hE fuel v hv
   obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0 (S := S.base) hO hTW hF
     ⟨hC.ctor, hC.ctorInj, hC.fieldInj, hC.kinds, hC.inv, hC.noEq, hC.eqKinds, hC.eqSrc, hC.tctor⟩ hG hApp hUn hUnT hGF hLam ⟨hLamC.lamC, hLamC.typ⟩ hInl
     (fun f xs r pred h => by simp [LSig.base] at h)
     ⟨fun g kk h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
-      fun g o h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hDk rfl fuel.toNat
+      fun g o h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) rfl fuel.toNat
     ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩
 
