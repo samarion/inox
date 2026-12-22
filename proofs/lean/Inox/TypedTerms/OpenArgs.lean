@@ -191,7 +191,8 @@ theorem result_open {tenv : List TypeBinding} {bs : List Binding} {T : Ty} {ps :
       have hp := (openAnswer_true (by simp [Question.IsAsm])).mpr (params_unrefuted hTW hvs)
       simp only [ha', hbs, decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
         Bool.and_eq_true, hp] at this
-      exact unrefuted_agree hTW (fun z _ => lookup_bindArgs hn hbs) ((openAnswer_true (by simp [Question.IsAsm])).mp this.2)
+      exact unrefuted_agree hTW (fun z _ => lookup_bindArgs hn hbs)
+        ((openAnswer_true (by simp [Question.IsAsm])).mp this.2)
     | _ => simp at hf
 
 /-- A type whose typings are determined has the values whose typing isn't refuted. -/
@@ -290,11 +291,13 @@ theorem openAlts_ok
     {tenv : List TypeBinding} :
     ∀ {ps : List Param} {As : List Ty} {ks : List LK} {us : List SmtTerm} {o : Bool} {ctx : List CVar}
       {bs : List Binding} {ws0 : List Value} {G : List SmtTerm} {ctx' : List CVar},
-      CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx bs → List.Forall₂ (HasV c.data) ws0 As →
+      CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx bs →
+      List.Forall₂ (HasV c.data) ws0 As →
       us.map (__smtx_model_eval M) = ws0.map (trV c.data) →
       (G, ctx') ∈ openAlts c tot kindTo known wits tenv o ctx ps As ks us →
       (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
-        ∃ vs ws, ParamsOpen O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv bs) vs ps ∧ List.Forall₂ (HasV c.data) ws As ∧
+        ∃ vs ws, ParamsOpen O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv bs) vs ps ∧
+          List.Forall₂ (HasV c.data) ws As ∧
           us.map (__smtx_model_eval M) = ws.map (trV c.data) ∧
           Has N Cd (.tuple ks) (.TupleV vs) ∧ VKs c.names C ks vs ws CT ∧
           CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx' (bindArgs ps vs bs)

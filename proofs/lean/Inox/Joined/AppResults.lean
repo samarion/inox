@@ -324,11 +324,9 @@ type, where one of the conditions of `alts` holds or the arguments have values o
 theorem appStepWith_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).ctors
-      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     {A : List AppTerm}
     (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A) {t : TRef}
     {bs : List Binding}
@@ -482,7 +480,7 @@ theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
   unfold appOpenAt
   split
   · exact fun _ _ h => absurd h List.not_mem_nil
-  refine appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht
+  refine appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht (ps := ps)
     (Q := fun vs ctx' => ParamsOpen O R.program (.Env t.tenv bs) vs ps ∧
       CtxOk (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
         (linkCT O (linkCd O R.program) R L) M t.tenv ctx' (bindArgs ps vs bs) ∧
@@ -494,11 +492,14 @@ theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
       (linkKindTo_ok (r := r) hO hTW) hk hws hctx hws0 hus0 hm).imp id
       fun ⟨vs, ws, h1, h2, h3, h4, h5, h6⟩ => ⟨vs, ws, ⟨h1, h6, hdec⟩, h2, h3, h4, h5, h6⟩
   · obtain ⟨hvs, hctx', hdec⟩ := hvs
-    refine typed_of_unrefuted hTW (wfc_refK hO hTW (fkOf_ok false _) (ctxK_ok hO hTW ?_) q hdec)
+    have hc : CtxOk (dataOf r) O R.program (L.sig R).ctors
+        (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M t.tenv
+        (if dep then ctx' else t.ctx) (if dep then bindArgs ps vs bs else bs) := by
+      cases dep
+      · exact hctx
+      · exact hctx'
+    exact typed_of_unrefuted hTW (wfc_refK hO hTW (fkOf_ok false _) (ctxK_ok hO hTW hc) q hdec)
       (result_open hO hTW hparts ht.2.2.1.1 hvs ha)
-    cases dep
-    · exact hctx
-    · exact hctx'
 
 /-- The typings that `appStep` gives of a term hold where the term holds a value of its type. -/
 theorem appStep_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
