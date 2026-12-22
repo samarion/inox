@@ -15,86 +15,96 @@ namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge
 
 /-- The literals, with their kinds. -/
-def litKind : Expr → Option Nat
-  | .IntegerLiteral _ => some 0
-  | .BooleanLiteral _ => some 1
-  | .UnitLiteral => some 2
-  | .CharLiteral _ => some 3
-  | .FractionLiteral _ _ => some 4
-  | .StringLiteral _ => some 5
-  | .BVLiteral _ _ _ => some 6
-  | .FPLiteral _ _ _ => some 7
+def litKind : Expr → Option Kind
+  | .IntegerLiteral _ => some .int
+  | .BooleanLiteral _ => some .bool
+  | .UnitLiteral => some .unit
+  | .CharLiteral _ => some .char
+  | .FractionLiteral _ _ => some .real
+  | .StringLiteral _ => some .str
+  | .BVLiteral s w _ => some (.bv s w)
+  | .FPLiteral e s _ => some (.fp e s)
   | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
-  | .RoundTowardNegative | .RoundTowardZero => some 8
+  | .RoundTowardNegative | .RoundTowardZero => some .rm
   | _ => none
 
+/-- A bit-vector of the same sign and another width. -/
+def Kind.resize (w : Int) : Kind → Kind
+  | .bv s _ => .bv s w
+  | k => k
+
+/-- A bit-vector of the same width and another sign. -/
+def Kind.sign (s : Bool) : Kind → Kind
+  | .bv _ w => .bv s w
+  | k => k
+
 /-- The operators on one scalar, and the kind of their results for that of the operand. -/
-inductive SOp1 : (Expr → Expr) → (Nat → Nat) → Prop where
-  | not : SOp1 .Not fun _ => 1
+inductive SOp1 : (Expr → Expr) → (Kind → Kind) → Prop where
+  | not : SOp1 .Not fun _ => .bool
   | neg : SOp1 .UMinus fun k => k
-  | len : SOp1 .StringLength fun _ => 0
-  | bvNot : SOp1 .BVNot fun _ => 6
-  | narrow (w : Int) : SOp1 (.BVNarrowingCast · w) fun _ => 6
-  | widen (w : Int) : SOp1 (.BVWideningCast · w) fun _ => 6
-  | toSigned : SOp1 .BVUnsignedToSigned fun _ => 6
-  | toUnsigned : SOp1 .BVSignedToUnsigned fun _ => 6
-  | bvToInt : SOp1 .BVToInt fun _ => 0
-  | intToBV (w : Int) (s : Bool) : SOp1 (.IntToBV w s) fun _ => 6
-  | fpNeg : SOp1 .FPUMinus fun _ => 7
-  | fpAbs : SOp1 .FPAbs fun _ => 7
-  | fromBinary (e s : Int) : SOp1 (.FPFromBinary e s) fun _ => 7
-  | fpToReal : SOp1 .FPToReal fun _ => 4
-  | isZero : SOp1 .FPIsZero fun _ => 1
-  | isInfinite : SOp1 .FPIsInfinite fun _ => 1
-  | isNaN : SOp1 .FPIsNaN fun _ => 1
-  | isNegative : SOp1 .FPIsNegative fun _ => 1
-  | isPositive : SOp1 .FPIsPositive fun _ => 1
-  | isNormal : SOp1 .FPIsNormal fun _ => 1
-  | isSubnormal : SOp1 .FPIsSubnormal fun _ => 1
+  | len : SOp1 .StringLength fun _ => .int
+  | bvNot : SOp1 .BVNot fun k => k
+  | narrow (w : Int) : SOp1 (.BVNarrowingCast · w) (.resize w)
+  | widen (w : Int) : SOp1 (.BVWideningCast · w) (.resize w)
+  | toSigned : SOp1 .BVUnsignedToSigned (.sign true)
+  | toUnsigned : SOp1 .BVSignedToUnsigned (.sign false)
+  | bvToInt : SOp1 .BVToInt fun _ => .int
+  | intToBV (w : Int) (s : Bool) : SOp1 (.IntToBV w s) fun _ => .bv s w
+  | fpNeg : SOp1 .FPUMinus fun k => k
+  | fpAbs : SOp1 .FPAbs fun k => k
+  | fromBinary (e s : Int) : SOp1 (.FPFromBinary e s) fun _ => .fp e s
+  | fpToReal : SOp1 .FPToReal fun _ => .real
+  | isZero : SOp1 .FPIsZero fun _ => .bool
+  | isInfinite : SOp1 .FPIsInfinite fun _ => .bool
+  | isNaN : SOp1 .FPIsNaN fun _ => .bool
+  | isNegative : SOp1 .FPIsNegative fun _ => .bool
+  | isPositive : SOp1 .FPIsPositive fun _ => .bool
+  | isNormal : SOp1 .FPIsNormal fun _ => .bool
+  | isSubnormal : SOp1 .FPIsSubnormal fun _ => .bool
 
 /-- The operators on two scalars. -/
-inductive SOp2 : (Expr → Expr → Expr) → (Nat → Nat → Nat) → Prop where
+inductive SOp2 : (Expr → Expr → Expr) → (Kind → Kind → Kind) → Prop where
   | plus : SOp2 .Plus fun k _ => k
   | minus : SOp2 .Minus fun k _ => k
   | times : SOp2 .Times fun k _ => k
   | div : SOp2 .Division fun k _ => k
   | rem : SOp2 .Remainder fun k _ => k
   | mod : SOp2 .Modulo fun k _ => k
-  | lt : SOp2 .LessThan fun _ _ => 1
-  | gt : SOp2 .GreaterThan fun _ _ => 1
-  | le : SOp2 .LessEquals fun _ _ => 1
-  | ge : SOp2 .GreaterEquals fun _ _ => 1
-  | concat : SOp2 .StringConcat fun _ _ => 5
-  | bvAnd : SOp2 .BVAnd fun _ _ => 6
-  | bvOr : SOp2 .BVOr fun _ _ => 6
-  | bvXor : SOp2 .BVXor fun _ _ => 6
-  | shl : SOp2 .BVShiftLeft fun _ _ => 6
-  | ashr : SOp2 .BVAShiftRight fun _ _ => 6
-  | lshr : SOp2 .BVLShiftRight fun _ _ => 6
-  | fpEq : SOp2 .FPEquals fun _ _ => 1
-  | fpLt : SOp2 .FPLessThan fun _ _ => 1
-  | fpGt : SOp2 .FPGreaterThan fun _ _ => 1
-  | fpLe : SOp2 .FPLessEquals fun _ _ => 1
-  | fpGe : SOp2 .FPGreaterEquals fun _ _ => 1
-  | fpMax : SOp2 .FPMax fun _ _ => 7
-  | fpMin : SOp2 .FPMin fun _ _ => 7
-  | fpRound : SOp2 .FPRound fun _ _ => 7
-  | sqrt : SOp2 .Sqrt fun _ _ => 7
-  | fpCast (e s : Int) : SOp2 (.FPCast e s) fun _ _ => 7
-  | fpToBV (w : Int) (s : Bool) : SOp2 (.FPToBV w s) fun _ _ => 6
+  | lt : SOp2 .LessThan fun _ _ => .bool
+  | gt : SOp2 .GreaterThan fun _ _ => .bool
+  | le : SOp2 .LessEquals fun _ _ => .bool
+  | ge : SOp2 .GreaterEquals fun _ _ => .bool
+  | concat : SOp2 .StringConcat fun _ _ => .str
+  | bvAnd : SOp2 .BVAnd fun k _ => k
+  | bvOr : SOp2 .BVOr fun k _ => k
+  | bvXor : SOp2 .BVXor fun k _ => k
+  | shl : SOp2 .BVShiftLeft fun k _ => k
+  | ashr : SOp2 .BVAShiftRight fun k _ => k
+  | lshr : SOp2 .BVLShiftRight fun k _ => k
+  | fpEq : SOp2 .FPEquals fun _ _ => .bool
+  | fpLt : SOp2 .FPLessThan fun _ _ => .bool
+  | fpGt : SOp2 .FPGreaterThan fun _ _ => .bool
+  | fpLe : SOp2 .FPLessEquals fun _ _ => .bool
+  | fpGe : SOp2 .FPGreaterEquals fun _ _ => .bool
+  | fpMax : SOp2 .FPMax fun k _ => k
+  | fpMin : SOp2 .FPMin fun k _ => k
+  | fpRound : SOp2 .FPRound fun _ l => l
+  | sqrt : SOp2 .Sqrt fun _ l => l
+  | fpCast (e s : Int) : SOp2 (.FPCast e s) fun _ _ => .fp e s
+  | fpToBV (w : Int) (s : Bool) : SOp2 (.FPToBV w s) fun _ _ => .bv s w
 
 /-- The operators on three scalars, with the kind of their results. -/
-inductive SOp3 : (Expr → Expr → Expr → Expr) → Nat → Prop where
-  | sub : SOp3 .SubString 5
-  | fpAdd : SOp3 .FPAdd 7
-  | fpSub : SOp3 .FPSub 7
-  | fpMul : SOp3 .FPMul 7
-  | fpDiv : SOp3 .FPDiv 7
+inductive SOp3 : (Expr → Expr → Expr → Expr) → (Kind → Kind → Kind → Kind) → Prop where
+  | sub : SOp3 .SubString fun _ _ _ => .str
+  | fpAdd : SOp3 .FPAdd fun _ l _ => l
+  | fpSub : SOp3 .FPSub fun _ l _ => l
+  | fpMul : SOp3 .FPMul fun _ l _ => l
+  | fpDiv : SOp3 .FPDiv fun _ l _ => l
 
 section
 variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
 
-theorem lit_ok {e : Expr} {k : Nat} (h : litKind e = some k) {v : Value}
+theorem lit_ok {e : Expr} {k : Kind} (h : litKind e = some k) {v : Value}
     (hv : fevalA A G O P n env e = .Ok v) : baseKind v = some k ∧
       ∀ A' G' m env', fevalA A' G' O P m env' e = .Ok v := by
   cases e <;> simp only [litKind, reduceCtorEq, Option.some.injEq] at h <;> subst h <;>
@@ -104,7 +114,7 @@ theorem lit_ok {e : Expr} {k : Nat} (h : litKind e = some k) {v : Value}
     | (cases hv; rfl)
     | (simp only [real] at hv; split at hv <;> cases hv; rfl)
 
-theorem op1_ok {op : Expr → Expr} {f : Nat → Nat} (h : SOp1 op f) {a : Expr} {v : Value}
+theorem op1_ok {op : Expr → Expr} {f : Kind → Kind} (h : SOp1 op f) {a : Expr} {v : Value}
     (hv : fevalA A G O P n env (op a) = .Ok v) : ∃ x, fevalA A G O P n env a = .Ok x ∧
       ∀ k, baseKind x = some k → baseKind v = some (f k) ∧ ∀ A' G' m env' a',
         fevalA A' G' O P m env' a' = .Ok x → fevalA A' G' O P m env' (op a') = .Ok v := by
@@ -117,7 +127,7 @@ theorem op1_ok {op : Expr → Expr} {f : Nat → Nat} (h : SOp1 op f) {a : Expr}
         (try simp only [arith_neg, fp_neg, fp_abs, fp_class, bv_cast, real, reduceCtorEq] at hv) <;>
         (repeat' split at hv) <;>
         first
-          | (cases hv; first | rfl | exact congrArg some hk)
+          | (cases hv; subst hk; first | rfl | (next e => cases e; rfl))
           | cases hv
     · cases h <;>
         simp only [fevalA, feval_boolA, feval_intA, feval_stringA, hx] at hv <;>
@@ -129,7 +139,7 @@ theorem op1_ok {op : Expr → Expr} {f : Nat → Nat} (h : SOp1 op f) {a : Expr}
     exfalso
     cases h <;> simp only [fevalA, feval_boolA, feval_intA, feval_stringA, hx, reduceCtorEq] at hv
 
-theorem real_kind {n d : Int} {v : Value} (h : real n d = .Ok v) : baseKind v = some 4 := by
+theorem real_kind {n d : Int} {v : Value} (h : real n d = .Ok v) : baseKind v = some .real := by
   simp only [real] at h; split at h <;> cases h; rfl
 
 /-- The arithmetic operators have results of the kind of their first operand. -/
@@ -147,23 +157,23 @@ theorem arith_kind {a b v : Value} (h : arith_plus a b = .Ok v ∨ arith_minus a
       | cases h
 
 theorem bv_kind {op : BitOp} {a b v : Value} (h : bv_binary op a b = .Ok v) :
-    baseKind v = some 6 := by
+    baseKind v = baseKind a := by
   simp only [bv_binary] at h
   (repeat' split at h) <;> cases h
   cases op <;> rfl
 
 theorem fp_kind {op : FPOp} {rm : RoundingMode} {a b v : Value}
-    (h : fp_binary op rm a b = .Ok v) : baseKind v = some 7 := by
+    (h : fp_binary op rm a b = .Ok v) : baseKind v = baseKind a := by
   simp only [fp_binary] at h
   (repeat' split at h) <;> cases h
   rfl
 
 theorem rel_kind {op : FPRel} {a b v : Value} (h : fp_rel op a b = .Ok v) :
-    baseKind v = some 1 := by
+    baseKind v = some .bool := by
   simp only [fp_rel] at h
   (repeat' split at h) <;> cases h <;> rfl
 
-theorem op2_ok {op : Expr → Expr → Expr} {f : Nat → Nat → Nat} (h : SOp2 op f) {a b : Expr}
+theorem op2_ok {op : Expr → Expr → Expr} {f : Kind → Kind → Kind} (h : SOp2 op f) {a b : Expr}
     {v : Value} (hv : fevalA A G O P n env (op a b) = .Ok v) :
     ∃ x y, fevalA A G O P n env a = .Ok x ∧ fevalA A G O P n env b = .Ok y ∧
       ∀ k l, baseKind x = some k → baseKind y = some l → baseKind v = some (f k l) ∧
@@ -183,10 +193,10 @@ theorem op2_ok {op : Expr → Expr → Expr} {f : Nat → Nat → Nat} (h : SOp2
             | exact (arith_kind (.inr (.inr (.inr (.inl hv))))).trans hk
             | exact (arith_kind (.inr (.inr (.inr (.inr (.inl hv)))))).trans hk
             | exact (arith_kind (.inr (.inr (.inr (.inr (.inr hv)))))).trans hk
-            | exact bv_kind hv
-            | exact fp_kind hv
+            | exact (bv_kind hv).trans hk
+            | exact (fp_kind hv).trans hk
             | exact rel_kind hv
-            | ((repeat' split at hv) <;> cases hv <;> rfl)
+            | ((repeat' split at hv) <;> cases hv <;> first | rfl | exact hl)
       · cases h <;>
           simp only [fevalA, feval_stringA, feval_rmA, hx, hy] at hv <;>
           simp only [fevalA, feval_stringA, feval_rmA, h', h''] <;> exact hv
@@ -205,10 +215,12 @@ theorem op2_ok {op : Expr → Expr → Expr} {f : Nat → Nat → Nat} (h : SOp2
     exfalso
     cases h <;> simp only [fevalA, feval_stringA, feval_rmA, hx, reduceCtorEq] at hv
 
-theorem op3_ok {op : Expr → Expr → Expr → Expr} {k : Nat} (h : SOp3 op k) {a b c : Expr}
+theorem op3_ok {op : Expr → Expr → Expr → Expr} {f : Kind → Kind → Kind → Kind} (h : SOp3 op f) {a b c : Expr}
     {v : Value} (hv : fevalA A G O P n env (op a b c) = .Ok v) :
     ∃ x y z, fevalA A G O P n env a = .Ok x ∧ fevalA A G O P n env b = .Ok y ∧
-      fevalA A G O P n env c = .Ok z ∧ baseKind v = some k ∧
+      fevalA A G O P n env c = .Ok z ∧
+        (∀ k l m, baseKind x = some k → baseKind y = some l → baseKind z = some m →
+          baseKind v = some (f k l m)) ∧
         ∀ A' G' m env' a' b' c', fevalA A' G' O P m env' a' = .Ok x →
           fevalA A' G' O P m env' b' = .Ok y → fevalA A' G' O P m env' c' = .Ok z →
             fevalA A' G' O P m env' (op a' b' c') = .Ok v := by
@@ -218,10 +230,10 @@ theorem op3_ok {op : Expr → Expr → Expr → Expr} {k : Nat} (h : SOp3 op k) 
     | Ok y =>
       cases hz : fevalA A G O P n env c with
       | Ok z =>
-        refine ⟨x, y, z, rfl, rfl, rfl, ?_, fun A' G' m env' a' b' c' h' h'' h3 => ?_⟩
+        refine ⟨x, y, z, rfl, rfl, rfl, fun k l m hk hl hm => ?_, fun A' G' m env' a' b' c' h' h'' h3 => ?_⟩
         · cases h <;>
             simp only [fevalA, feval_intA, feval_stringA, feval_rmA, hx, hy, hz, fp_binary] at hv <;>
-            (repeat' split at hv) <;> cases hv <;> rfl
+            (repeat' split at hv) <;> cases hv <;> first | rfl | exact hl
         · cases h <;>
             simp only [fevalA, feval_intA, feval_stringA, feval_rmA, hx, hy, hz] at hv <;>
             simp only [fevalA, feval_intA, feval_stringA, feval_rmA, h', h'', h3] <;> exact hv
@@ -249,7 +261,7 @@ theorem op3_ok {op : Expr → Expr → Expr → Expr} {k : Nat} (h : SOp3 op k) 
 theorem fma_ok {r a b c : Expr} {v : Value}
     (hv : fevalA A G O P n env (.FPFMA r a b c) = .Ok v) :
     ∃ u x y z, fevalA A G O P n env r = .Ok u ∧ fevalA A G O P n env a = .Ok x ∧
-      fevalA A G O P n env b = .Ok y ∧ fevalA A G O P n env c = .Ok z ∧ baseKind v = some 7 ∧
+      fevalA A G O P n env b = .Ok y ∧ fevalA A G O P n env c = .Ok z ∧ baseKind v = baseKind x ∧
         ∀ A' G' m env' r' a' b' c', fevalA A' G' O P m env' r' = .Ok u →
           fevalA A' G' O P m env' a' = .Ok x → fevalA A' G' O P m env' b' = .Ok y →
             fevalA A' G' O P m env' c' = .Ok z →

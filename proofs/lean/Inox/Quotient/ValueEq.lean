@@ -51,25 +51,34 @@ theorem sort_equality_same {P : Program} {c d s : Id} (hc : ctorSort P c = some 
     · cases hd
   · cases hc
 
+/-- The kinds of data, with the width and the sign of the bit-vectors and the format of the
+floating-point numbers. `none` is of no value. -/
+inductive Kind : Type where
+  | int | bool | unit | char | real | str | rm | none
+  | bv (signed : Bool) (w : Int)
+  | fp (e s : Int)
+  | generic (x : Id)
+  deriving DecidableEq
+
 /-- The kind of a value that is compared as data: values of different kinds are not
 compared. -/
-def baseKind : Value → Option Nat
-  | .IntV _ => some 0
-  | .BoolV _ => some 1
-  | .UnitV => some 2
-  | .CharV _ => some 3
-  | .RealV _ _ => some 4
-  | .StringV _ => some 5
-  | .BVV _ _ _ => some 6
-  | .FPV _ _ _ => some 7
-  | .RoundingModeV _ => some 8
-  | .GenericV _ _ => some 9
+def baseKind : Value → Option Kind
+  | .IntV _ => some .int
+  | .BoolV _ => some .bool
+  | .UnitV => some .unit
+  | .CharV _ => some .char
+  | .RealV _ _ => some .real
+  | .StringV _ => some .str
+  | .BVV s w _ => some (.bv s w)
+  | .FPV e s _ => some (.fp e s)
+  | .RoundingModeV _ => some .rm
+  | .GenericV x _ => some (.generic x)
   | _ => none
 
 /-- The shapes of the values that are compared: of a kind of data, tuples, sets, bags and maps of
 values of shapes, and the values of a sort at type arguments. -/
 inductive Shape : Type where
-  | base (k : Nat)
+  | base (k : Kind)
   | tuple (ss : List Shape)
   | set (s : Shape)
   | bag (s : Shape)
@@ -85,7 +94,7 @@ elements of a bag distinct; a value of a sort without an equivalence, whose cons
 the fields of shapes `F c tps`, or a value of a quotient of equivalence `f`, whose representation
 is of `Rep f tps`. -/
 inductive HasS : Shape → Value → Prop where
-  | base {k : Nat} {v : Value} : baseKind v = some k → HasS (.base k) v
+  | base {k : Kind} {v : Value} : baseKind v = some k → HasS (.base k) v
   | tuple {ss : List Shape} {xs : List Value} : xs.length = ss.length →
       (∀ p ∈ xs.zip ss, HasS p.2 p.1) → HasS (.tuple ss) (.TupleV xs)
   | set {s : Shape} {b : Ty} {xs : List Value} : (∀ x ∈ xs, HasS s x) → HasS (.set s) (.SetV b xs)
@@ -131,11 +140,11 @@ variable {O : Oracle} {P : Program} (hO : O.SoundRest)
 include hO
 
 open Classical in
-theorem ve_base {a b : Value} {k : Nat} (ha : baseKind a = some k) (hb : baseKind b = some k)
+theorem ve_base {a b : Value} {k : Kind} (ha : baseKind a = some k) (hb : baseKind b = some k)
     (n : Int) : O.value_eq P n a b = .Ok (decide (a = b)) := by
   rw [hO.value_eq]
   cases a <;> cases b <;> simp only [baseKind, Option.some.injEq, reduceCtorEq] at ha hb <;>
-    first | rfl | omega
+    first | rfl | (subst ha; cases hb)
 
 theorem ve_tuple (xs ys : List Value) (n : Int) :
     O.value_eq P n (.TupleV xs) (.TupleV ys) = O.values_eq P n xs ys := by
@@ -372,7 +381,7 @@ def TriBelow (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Sha
     HasS O P F Rep T y → HasS O P F Rep T z → Tri O P x y z
 
 open Classical in
-theorem tri_base (hO : O.SoundRest) {a b c : Value} {k : Nat} (ha : baseKind a = some k)
+theorem tri_base (hO : O.SoundRest) {a b c : Value} {k : Kind} (ha : baseKind a = some k)
     (hb : baseKind b = some k) (hc : baseKind c = some k) : Tri O P a b c := by
   have v : ∀ {x y}, baseKind x = some k → baseKind y = some k → Veq O P x y (decide (x = y)) :=
     fun hx hy => ev_const fun m => ve_base hO hx hy m

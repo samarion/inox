@@ -118,7 +118,9 @@ theorem pos_of_hasE (hC : SortsCmp E P) {T : Ty} {v : Value} (h : HasE O P T v) 
   | @prim T v h =>
     intro _
     cases T <;> simp only [prim_has_type] at h <;> try cases h
-    all_goals split at h <;> first | exact .base rfl | cases h
+    all_goals split at h <;> first
+      | exact .base rfl
+      | cases h
   | generic => intro _; exact .base rfl
   | tuple hl _ ih =>
     intro hc

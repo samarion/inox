@@ -110,7 +110,7 @@ variable (hO : O.Sound) (hL : Laws O P Rep)
 section
 include hO
 
-theorem r_base {k : Nat} {a b : Value} :
+theorem r_base {k : Kind} {a b : Value} :
     Rl (.sh (.base k)) a b ↔ baseKind a = some k ∧ b = a := r_sh.trans (alike_base hO)
 
 theorem r_bool {a b : Value} (h' : Rl .bool a b) : ∃ c, a = .BoolV c ∧ b = .BoolV c := by
@@ -127,12 +127,12 @@ theorem r_boolV (c : Bool) : Rl .bool (.BoolV c) (.BoolV c) := (r_base hO).2 ⟨
 
 theorem r_intV (c : Int) : Rl .int (.IntV c) (.IntV c) := (r_base hO).2 ⟨rfl, rfl⟩
 
-theorem val_lit {e : Expr} {k : Nat} (h : litKind e = some k) : Vl e (.sh (.base k)) := by
+theorem val_lit {e : Expr} {k : Kind} (h : litKind e = some k) : Vl e (.sh (.base k)) := by
   intro v hv
   obtain ⟨h1, h2⟩ := lit_ok h hv
   exact ⟨v, ev_const fun m => h2 _ _ _ _, (r_base hO).2 ⟨h1, rfl⟩⟩
 
-theorem val_op1 {op : Expr → Expr} {f : Nat → Nat} (h : SOp1 op f) {a : Expr} {k : Nat}
+theorem val_op1 {op : Expr → Expr} {f : Kind → Kind} (h : SOp1 op f) {a : Expr} {k : Kind}
     (ha : Vl a (.sh (.base k))) : Vl (op a) (.sh (.base (f k))) := by
   intro v hv
   obtain ⟨x, hx, h1⟩ := op1_ok h hv
@@ -140,8 +140,8 @@ theorem val_op1 {op : Expr → Expr} {f : Nat → Nat} (h : SOp1 op f) {a : Expr
   obtain ⟨hk, rfl⟩ := (r_base hO).1 r
   exact ⟨v, hw.step1 fun m h' => (h1 k hk).2 _ _ _ _ _ h', (r_base hO).2 ⟨(h1 k hk).1, rfl⟩⟩
 
-theorem val_op2 {op : Expr → Expr → Expr} {f : Nat → Nat → Nat} (h : SOp2 op f) {a b : Expr}
-    {k l : Nat} (ha : Vl a (.sh (.base k))) (hb : Vl b (.sh (.base l))) :
+theorem val_op2 {op : Expr → Expr → Expr} {f : Kind → Kind → Kind} (h : SOp2 op f) {a b : Expr}
+    {k l : Kind} (ha : Vl a (.sh (.base k))) (hb : Vl b (.sh (.base l))) :
     Vl (op a b) (.sh (.base (f k l))) := by
   intro v hv
   obtain ⟨x, y, hx, hy, h1⟩ := op2_ok h hv
@@ -152,29 +152,29 @@ theorem val_op2 {op : Expr → Expr → Expr} {f : Nat → Nat → Nat} (h : SOp
   exact ⟨v, hw.step2 hu fun m h' h'' => (h1 k l hk hl).2 _ _ _ _ _ _ h' h'',
     (r_base hO).2 ⟨(h1 k l hk hl).1, rfl⟩⟩
 
-theorem val_op3 {op : Expr → Expr → Expr → Expr} {i : Nat} (h : SOp3 op i) {a b c : Expr}
-    {k l m : Nat} (ha : Vl a (.sh (.base k))) (hb : Vl b (.sh (.base l)))
-    (hc : Vl c (.sh (.base m))) : Vl (op a b c) (.sh (.base i)) := by
+theorem val_op3 {op : Expr → Expr → Expr → Expr} {f : Kind → Kind → Kind → Kind} (h : SOp3 op f) {a b c : Expr}
+    {k l m : Kind} (ha : Vl a (.sh (.base k))) (hb : Vl b (.sh (.base l)))
+    (hc : Vl c (.sh (.base m))) : Vl (op a b c) (.sh (.base (f k l m))) := by
   intro v hv
   obtain ⟨x, y, z, hx, hy, hz, h1, h2⟩ := op3_ok h hv
   obtain ⟨w, hw, r⟩ := ha x hx
-  obtain ⟨-, rfl⟩ := (r_base hO).1 r
+  obtain ⟨ek, rfl⟩ := (r_base hO).1 r
   obtain ⟨u, hu, r⟩ := hb y hy
-  obtain ⟨-, rfl⟩ := (r_base hO).1 r
+  obtain ⟨el, rfl⟩ := (r_base hO).1 r
   obtain ⟨t, ht, r⟩ := hc z hz
-  obtain ⟨-, rfl⟩ := (r_base hO).1 r
+  obtain ⟨em, rfl⟩ := (r_base hO).1 r
   exact ⟨v, hw.step3 hu ht fun m e1 e2 e3 => h2 _ _ _ _ _ _ _ e1 e2 e3,
-    (r_base hO).2 ⟨h1, rfl⟩⟩
+    (r_base hO).2 ⟨h1 _ _ _ ek el em, rfl⟩⟩
 
-theorem val_fma {r a b c : Expr} {i k l m : Nat} (hr : Vl r (.sh (.base i)))
+theorem val_fma {r a b c : Expr} {i k l m : Kind} (hr : Vl r (.sh (.base i)))
     (ha : Vl a (.sh (.base k))) (hb : Vl b (.sh (.base l))) (hc : Vl c (.sh (.base m))) :
-    Vl (.FPFMA r a b c) (.sh (.base 7)) := by
+    Vl (.FPFMA r a b c) (.sh (.base k)) := by
   intro v hv
   obtain ⟨t, x, y, z, ht, hx, hy, hz, h1, h2⟩ := fma_ok hv
   obtain ⟨_, h3, r⟩ := hr t ht
   obtain ⟨-, rfl⟩ := (r_base hO).1 r
   obtain ⟨_, h4, r⟩ := ha x hx
-  obtain ⟨-, rfl⟩ := (r_base hO).1 r
+  obtain ⟨ek, rfl⟩ := (r_base hO).1 r
   obtain ⟨_, h5, r⟩ := hb y hy
   obtain ⟨-, rfl⟩ := (r_base hO).1 r
   obtain ⟨_, h6, r⟩ := hc z hz
@@ -185,7 +185,7 @@ theorem val_fma {r a b c : Expr} {i k l m : Nat} (hr : Vl r (.sh (.base i)))
     (hN m (Int.le_trans (Int.le_max_left _ _) hm)).1
     (hN m (Int.le_trans (Int.le_max_left _ _) hm)).2
     (hN' m (Int.le_trans (Int.le_max_right _ _) hm)).1
-    (hN' m (Int.le_trans (Int.le_max_right _ _) hm)).2⟩, (r_base hO).2 ⟨h1, rfl⟩⟩
+    (hN' m (Int.le_trans (Int.le_max_right _ _) hm)).2⟩, (r_base hO).2 ⟨h1.trans ek, rfl⟩⟩
 
 /-- The Boolean of an operand. -/
 theorem val_boolA {a : Expr} (ha : Vl a .bool) {b : Bool}

@@ -177,7 +177,7 @@ variable {O : Oracle} (hO : O.Sound)
 include hO
 
 theorem int_eq (n a b : Int) : O.value_eq prog n (.IntV a) (.IntV b) = .Ok (decide (a = b)) := by
-  rw [ve_base hO.toSoundRest (k := 0) rfl rfl]; simp
+  rw [ve_base hO.toSoundRest (k := .int) rfl rfl]; simp
 
 theorem eqv_call {n : Int} (hn : 0 < n) (tps : List Ty) (a b c d : Int) :
     call O prog false n "eqv" tps [] [pair a b, pair c d] =
@@ -400,7 +400,7 @@ theorem cmpR : CmpSort (D O) prog "R" [] := by
   intro c hc
   rcases of_sort hc with ⟨-, e⟩ | ⟨rfl, -⟩
   · simp at e
-  · exact ⟨pair_eq, [.base 0, .base 0], by simp [D, fieldShapes, fields_pair, shapeA, shapeT],
+  · exact ⟨pair_eq, [.base .int, .base .int], by simp [D, fieldShapes, fields_pair, shapeA, shapeT],
       by simp [D, fields_pair, stA, stT, shapeT]⟩
 
 omit hO in
@@ -505,7 +505,7 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
     cases hr
     obtain ⟨e1, rfl⟩ := (r_base hO).1 h1
     obtain ⟨e2, rfl⟩ := (r_base hO).1 h2
-    have int : ∀ {v : Value}, baseKind v = some 0 → ∃ a, v = .IntV a := fun {v} h => by
+    have int : ∀ {v : Value}, baseKind v = some .int → ∃ a, v = .IntV a := fun {v} h => by
       cases v <;> simp [baseKind] at h; exact ⟨_, rfl⟩
     obtain ⟨a, rfl⟩ := int e1
     obtain ⟨b, rfl⟩ := int e2
@@ -547,10 +547,10 @@ theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog 
     ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t))))
       q T := by
   have e : ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t))))
-      = [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base 0)))] := by
+      = [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base .int)))] := by
     simp [vars, resolveT, resolveA, erase, erase_all, stT, E, cmpT, cmpA, shapeT]
   rw [e]
-  have hq : J (D O) O prog [] [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base 0)))] repQ rep :=
+  have hq : J (D O) O prog [] [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base .int)))] repQ rep :=
     j_rep (.var rfl)
   intro q h
   refine ⟨.bool, .inl rfl, ?_⟩
@@ -570,7 +570,7 @@ theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog 
   · refine .eq (j_sum (j_rep ?_)) (.lit rfl)
     have t : tag O [] [] = [] := by simp [tag, hO.resolve_all]
     have h1 := J.ctorR (D := D O) (O := O) (P := prog) (tys := []) (c := "pair") (tps := [])
-      (Γ := [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base 0)))])
+      (Γ := [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base .int)))])
       (es := [.IntegerLiteral 1, .IntegerLiteral 2]) (g := "eqv") (Ts := [.int, .int])
       ⟨rfl, t, rfl, rfl⟩ rfl (fun p hp => by
         simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,

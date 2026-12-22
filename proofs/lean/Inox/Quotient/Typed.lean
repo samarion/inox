@@ -365,22 +365,22 @@ mutual
 /-- The shape of the values of an erased type. No value of a shape has a kind of data 10: it stands
 for the shape of functions and of propositions, which aren't compared. -/
 def shapeT : Ty → Shape
-  | .IntegerType => .base 0
-  | .BooleanType => .base 1
-  | .UnitType => .base 2
-  | .CharType => .base 3
-  | .RealType => .base 4
-  | .StringType => .base 5
-  | .BVType _ _ => .base 6
-  | .FPType _ _ => .base 7
-  | .RoundingModeType => .base 8
-  | .TypeParameter _ => .base 9
+  | .IntegerType => .base .int
+  | .BooleanType => .base .bool
+  | .UnitType => .base .unit
+  | .CharType => .base .char
+  | .RealType => .base .real
+  | .StringType => .base .str
+  | .BVType s w => .base (.bv s w)
+  | .FPType e s => .base (.fp e s)
+  | .RoundingModeType => .base .rm
+  | .TypeParameter x => .base (.generic x)
   | .TupleType ts => .tuple (shapeA ts)
   | .SetType u => .set (shapeT u)
   | .BagType u => .bag (shapeT u)
   | .MapType u w => .map (shapeT u) (shapeT w)
   | .ADTType s ts => .adt s ts
-  | .RefinementType _ _ _ | .FunctionType _ _ | .PiType _ _ | .SigmaType _ _ | .PropType => .base 10
+  | .RefinementType _ _ _ | .FunctionType _ _ | .PiType _ _ | .SigmaType _ _ | .PropType => .base .none
 def shapeA : List Ty → List Shape
   | [] => []
   | t :: ts => shapeT t :: shapeA ts
@@ -715,7 +715,10 @@ theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (h
   | @prim T v h =>
     intro _ _
     cases T <;> simp only [prim_has_type] at h <;> try cases h
-    all_goals split at h <;> first | exact .base rfl | cases h
+    all_goals split at h <;> first
+      | exact .base rfl
+      | (simp only [Bool.and_eq_true, decide_eq_true_eq] at h; obtain ⟨⟨rfl, rfl⟩, -⟩ := h; exact .base rfl)
+      | cases h
   | generic => intro _ _; exact .base rfl
   | tuple hl _ ih =>
     intro hk hc

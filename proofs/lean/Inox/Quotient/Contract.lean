@@ -101,9 +101,12 @@ def BodiesChosen (O : Oracle) (P : Program) (ch : Value → Value)
 
 /-- What the solver assumes of a program with quotients and of the constraints `qs` of a query on
 the variables `vars`, for the least members of the classes as the chosen ones, and the functions
-`A` answered by their results. The laws are assumed of the representations `Rep`, which are
-those of the values of the quotients' types at least (`TypedRep`): the laws of a program hold of
-more, as no function sees the type that a set holds, which its typing checks. -/
+`A` answered by their results. The laws are assumed of the representations
+`Rep`, which are those of the values of the quotients' types at least (`TypedRep`). Stainless proves
+them of these alone. A larger `Rep`, such as one that ignores the types that sets, bags and maps
+carry, needs the laws of its other representations as well: they hold because no function sees the
+types that collections carry, which only typing reads, but this is a step of its own that the user of
+a larger `Rep` has to prove. -/
 structure QuotientAssumption (Rep : Id → List Ty → Value → Prop) (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
     (A : Id → Option (List Ty)) (vars : List (Id × Ty)) (qs : List Expr) : Prop where
   /-- The equivalences are equivalences on the representations. -/

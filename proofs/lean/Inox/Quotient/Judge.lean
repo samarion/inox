@@ -34,8 +34,8 @@ inductive ST : Type where
   | prop
   | rep (f : Id) (θ : List Ty)
 
-abbrev ST.int : ST := .sh (.base 0)
-abbrev ST.bool : ST := .sh (.base 1)
+abbrev ST.int : ST := .sh (.base .int)
+abbrev ST.bool : ST := .sh (.base .bool)
 
 /-- The types of the expressions that hold or fail. -/
 def ST.Truthy (T : ST) : Prop := T = .bool ∨ T = .prop
@@ -136,10 +136,10 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   | op2 {Γ op f a b k l} : SOp2 op f → J tys Γ a (.sh (.base k)) → J tys Γ b (.sh (.base l)) →
       J tys Γ (op a b) (.sh (.base (f k l)))
   | op3 {Γ op a b c k l m r} : SOp3 op r → J tys Γ a (.sh (.base k)) → J tys Γ b (.sh (.base l)) →
-      J tys Γ c (.sh (.base m)) → J tys Γ (op a b c) (.sh (.base r))
+      J tys Γ c (.sh (.base m)) → J tys Γ (op a b c) (.sh (.base (r k l m)))
   | fma {Γ r a b c i k l m} : J tys Γ r (.sh (.base i)) → J tys Γ a (.sh (.base k)) →
       J tys Γ b (.sh (.base l)) → J tys Γ c (.sh (.base m)) →
-        J tys Γ (.FPFMA r a b c) (.sh (.base 7))
+        J tys Γ (.FPFMA r a b c) (.sh (.base k))
   | eq {Γ a b S} : J tys Γ a (.sh S) → J tys Γ b (.sh S) → J tys Γ (.Equals a b) .bool
   -- tuples
   | tuple {Γ es Ts} : es.length = Ts.length → (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) →

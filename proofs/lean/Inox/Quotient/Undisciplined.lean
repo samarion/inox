@@ -137,7 +137,7 @@ theorem checks : J D O prog [] ((vars.map Prod.fst).zip
       = [("f", .fn [.sh (.adt "Q" [])] .int), ("q", .sh (.adt "Q" []))] := by
     simp [vars, resolveT, resolveA, erase, erase_all, stT, stA, E, cmpA, shapeT]
   rw [e]
-  refine .eq (S := .base 0) (.app (Ts := [.sh (.adt "Q" [])]) (.var rfl) rfl fun p hp => ?_)
+  refine .eq (S := .base .int) (.app (Ts := [.sh (.adt "Q" [])]) (.var rfl) rfl fun p hp => ?_)
     (.lit rfl)
   simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_singleton] at hp
   subst hp; exact .var rfl
@@ -228,7 +228,7 @@ theorem truth {G : Graph} (hO : O.Sound) {z m k : Int} (hm : 2 < m) (hr : ∀ n,
     ftruth G O prog m (.Env [] [.Binding "f" (closure z), .Binding "q" (member (z + 1))])
       constraint = .Ok (decide (k ≠ z)) := by
   have hv : ∀ n (a b : Int), O.value_eq prog n (.IntV a) (.IntV b) = .Ok (decide (a = b)) := by
-    intro n a b; rw [ve_base hO.toSoundRest (k := 0) rfl rfl]; simp
+    intro n a b; rw [ve_base hO.toSoundRest (k := .int) rfl rfl]; simp
   have hr' := hr (m - 1) (by omega)
   have ha : fapply G O prog m (closure z) [member (z + 1)] = .Ok (.IntV (if k = z then 0 else 1)) := by
     rw [closure, fapplyA]
