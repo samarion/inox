@@ -223,9 +223,9 @@ variable {P0 : Program} (hT : O.TypingWF P0)
 
 include hT in
 /-- The representations are ordered pairs of integers. -/
-theorem rep_pair {f : Id} {tps : List Ty} {x : Value} (h : TypedRep O prog f tps x) :
+theorem rep_pair {f : Id} {tps : List Ty} {x : Value} (h : TypedRep (CmpArgs E) O prog f tps x) :
     ∃ a b, x = pair a b := by
-  obtain ⟨c, env, s, args, h1, h2⟩ := h
+  obtain ⟨-, c, env, s, args, h1, h2⟩ := h
   cases (eq_abs h1).1
   have h3 := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) h2
   rw [resolveT, erase] at h3
@@ -253,7 +253,7 @@ theorem rep_pair {f : Id} {tps : List Ty} {x : Value} (h : TypedRep O prog f tps
 
 include hT in
 /-- Ordered pairs of integers are representations. -/
-theorem pair_rep (a b : Int) : TypedRep O prog "eqv" [] (pair a b) := by
+theorem pair_rep (a b : Int) : TypedRep (CmpArgs E) O prog "eqv" [] (pair a b) := by
   have det : ∀ {q : Question}, (∀ qa : Question → Bool,
       (∀ r, O.DetC QEquiv.SQ r true → qa r = true) → O.rhsWith qa q = true) →
         O.DetC QEquiv.SQ q true := fun h =>
@@ -284,10 +284,10 @@ theorem pair_rep (a b : Int) : TypedRep O prog "eqv" [] (pair a b) := by
       have := fun env => hq _ (h5 env)
       simp only [prog] at this
       simp [Oracle.rhsWith, prog, lookup_ctor, lookup_sort, hO.resolve_all, this]
-  exact ⟨"abs", .Env [] [], "Q", [], abs_eq, hT.detC _ _ (h6 _)⟩
+  exact ⟨rfl, "abs", .Env [] [], "Q", [], abs_eq, hT.detC _ _ (h6 _)⟩
 
 include hT in
-theorem laws : Laws O prog (TypedRep O prog) where
+theorem laws : Laws O prog (TypedRep (CmpArgs E) O prog) where
   total c f tps x y h hx hy := by
     obtain ⟨-, rfl⟩ := eq_abs h
     obtain ⟨a, b, rfl⟩ := rep_pair hO hT hx
@@ -326,7 +326,7 @@ theorem laws : Laws O prog (TypedRep O prog) where
 
 include hT in
 theorem equal {c f : Id} {tps : List Ty} {x y : Value} (h : sort_equality prog c = some f)
-    (hx : TypedRep O prog f tps x) (hy : TypedRep O prog f tps y) (e : Veq O prog x y true) :
+    (hx : TypedRep (CmpArgs E) O prog f tps x) (hy : TypedRep (CmpArgs E) O prog f tps y) (e : Veq O prog x y true) :
     ∃ n, call O prog false n f tps [] [x, y] = .Ok (.BoolV true) := by
   obtain ⟨-, rfl⟩ := eq_abs h
   obtain ⟨a, b, rfl⟩ := rep_pair hO hT hx
@@ -341,7 +341,7 @@ theorem equal {c f : Id} {tps : List Ty} {x y : Value} (h : sort_equality prog c
 
 include hT in
 /-- Two representations of one unordered pair. -/
-theorem repR_pair {x y : Value} (h : RepR O prog (TypedRep O prog) "eqv" [] x y) :
+theorem repR_pair {x y : Value} (h : RepR O prog (TypedRep (CmpArgs E) O prog) "eqv" [] x y) :
     ∃ a b c d, x = pair a b ∧ y = pair c d ∧ ((a = c ∧ b = d) ∨ (a = d ∧ b = c)) := by
   obtain ⟨hx, hy, n, e⟩ := h
   obtain ⟨a, b, rfl⟩ := rep_pair hO hT hx
@@ -354,8 +354,8 @@ theorem repR_pair {x y : Value} (h : RepR O prog (TypedRep O prog) "eqv" [] x y)
 
 /-! ## The laws of the members -/
 
-local notation "Rl" => Inox.Quotient.R (D O) O prog (TypedRep O prog) (SameTys O)
-local notation "RLl" => Inox.Quotient.RL (D O) O prog (TypedRep O prog) (SameTys O)
+local notation "Rl" => Inox.Quotient.R (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
+local notation "RLl" => Inox.Quotient.RL (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
 
 include hT in
 /-- What the members give on related arguments, which they have one on whatever the pair. -/
@@ -479,7 +479,7 @@ theorem inst {f : Id} {θ : List Ty} {g : Id} {tparams params : List Id} {ptypes
 
 include hT in
 /-- The program satisfies what is asked of its functions and constructors. -/
-theorem checked : Checked (D O) O prog (TypedRep O prog) (SameTys O) A where
+theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O) A where
   ok := {
     rept := False.elim
     tag := fun h => h.tag hO _
@@ -582,7 +582,7 @@ theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog 
 /-- What the solver assumes holds of the program and the constraints, for an oracle that admits
 no closures in the program but those of literals. -/
 theorem assumption_of (hT : O.TypingWF P0) (ha : ∀ t v, O.admits prog t v = false) :
-    QuotientAssumption O prog (fieldShapes prog) A vars constraints := by
+    QuotientAssumption (CmpArgs E) O prog (fieldShapes prog) A vars constraints := by
   refine quotientAssumption_of (D := D O) (E := E) (Te := SameTys O) (W := fun _ _ => False)
     hO hT (laws hO hT) (fun c f tps x y => equal hO hT)
     (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
@@ -630,7 +630,7 @@ noncomputable def oracle : Oracle := admitting fun P _ _ => decide (P ≠ prog)
 
 open Classical in
 /-- What `quotientAssumption_of` asks can be satisfied by a program with members. -/
-theorem assumption : QuotientAssumption oracle prog (fieldShapes prog) A vars constraints := by
+theorem assumption : QuotientAssumption (CmpArgs E) oracle prog (fieldShapes prog) A vars constraints := by
   have h0 : ∀ (t : Ty) (v : Value), (fun (P : Program) (_ : Ty) (_ : Value) => decide (P ≠ prog))
       (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) t v = true := by simp [prog]
   exact assumption_of (admitting_sound (fun _ _ _ _ _ => rfl) h0)

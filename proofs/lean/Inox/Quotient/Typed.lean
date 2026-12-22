@@ -556,6 +556,10 @@ end
 
 end Bind
 
+/-- Type arguments whose values are compared, functions excluded also in the representations of
+quotients. -/
+def CmpArgs (E : Bool → Id → Bool) (tps : List Ty) : Prop := cmpA E true tps = true
+
 end Shapes
 
 /-- The sorts of `E` are comparable: the fields of a sort of `E b` have comparable types, but for
@@ -702,9 +706,9 @@ theorem distinct_pairwise (hO : O.SoundRest) {C : Value → Prop} {n : Int}
     · cases h
 
 /-- A value of a comparable type has its shape. -/
-theorem hasS_of_hasE (hO : O.Sound) (hL : Laws O P (TypedRep O P)) {T : Ty} {v : Value}
+theorem hasS_of_hasE (hO : O.Sound) (hL : Laws O P (TypedRep (CmpArgs E) O P)) {T : Ty} {v : Value}
     (h : HasE O P T v) : cmpT E false T = true →
-      HasS O P (fieldShapes P) (TypedRep O P) (shapeT T) v := by
+      HasS O P (fieldShapes P) (TypedRep (CmpArgs E) O P) (shapeT T) v := by
   induction h with
   | @prim T v h =>
     intro _
@@ -722,7 +726,7 @@ theorem hasS_of_hasE (hO : O.Sound) (hL : Laws O P (TypedRep O P)) {T : Ty} {v :
     simp only [cmpT] at hc
     have hx := fun x n hx => ih x n hx (cmpT_weak hC.weak hc false)
     obtain ⟨n, hn⟩ := hd
-    refine .bag hx (distinct_pairwise (C := HasS O P (fieldShapes P) (TypedRep O P) (shapeT u))
+    refine .bag hx (distinct_pairwise (C := HasS O P (fieldShapes P) (TypedRep (CmpArgs E) O P) (shapeT u))
       hO.toSoundRest (fun x y sx sy h => ?_) (fun x h => ?_) hn)
     · exact (veq_iff hO).1 (veq_symm hO hL sy sx ((veq_iff hO).2 h))
     · obtain ⟨k, hk⟩ := mem_bag_elems' h
@@ -742,16 +746,16 @@ theorem hasS_of_hasE (hO : O.Sound) (hL : Laws O P (TypedRep O P)) {T : Ty} {v :
     | some f =>
       have h1 := hl.trans (hC.one _ _ _ _ he hf)
       match vs, h1, ht with
-      | [x], _, ⟨env, args, ht⟩ => exact .quot hs he ⟨c, env, s, args, he, ht⟩
+      | [x], _, ⟨env, args, ht⟩ => exact .quot hs he ⟨hc.2, c, env, s, args, he, ht⟩
   | clo | prop => intro hc; simp [cmpT] at hc
 
-variable {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) (hL : QuotientLaws O P)
+variable {P0 : Program} (hT : O.TypingWF P0) (hO : O.Sound) (hL : QuotientLaws (CmpArgs E) O P)
 include hT hO hL
 
 /-- A typed value of a comparable type has the shape of its type. -/
 theorem hasS_of_type {env : Env} {T : Ty} (hc : cmpT E false (erase (resolveT (env_types env) T)) = true)
     {v : Value} (h : O.has_type P env v T = true) :
-    HasS O P (fieldShapes P) (TypedRep O P) (shapeT (erase (resolveT (env_types env) T))) v :=
+    HasS O P (fieldShapes P) (TypedRep (CmpArgs E) O P) (shapeT (erase (resolveT (env_types env) T))) v :=
   hasS_of_hasE hC hO hL.laws
     (hasE_of_type hT hO _ v (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) hc
 

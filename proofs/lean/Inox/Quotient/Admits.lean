@@ -133,7 +133,7 @@ theorem discipline_inert (hr : ∀ tys, Te tys tys) {Rep : Id → List Ty → Va
 theorem discipline_of_admits (hr : ∀ tys, Te tys tys)
     (h : HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admissible O P T v = true →
       O.admits P (.FunctionType ts u) v = true →
-        R D O P (TypedRep O P) Te (.fn (stA E ts) (stT E u)) v v) :
+        R D O P (TypedRep (CmpArgs E) O P) Te (.fn (stA E ts) (stT E u)) v v) :
     ReadDiscipline E D O P Te := by
   intro hQ T v ts u hT hv
   cases v <;> simp only [admitted, Bool.and_false, Bool.false_eq_true, Bool.and_eq_true,

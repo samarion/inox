@@ -8,12 +8,13 @@ import Inox.Mathlib.Forall2
 `semantics.md` ("The solver assumes more of a program with quotients") states it in words: the
 equivalence of each quotient gives a Boolean on all representations of its type and is
 reflexive, symmetric and transitive, and the functions of the program give equal results on equal
-values, though they may read their representations. `QuotientLaws O P` states it of the oracle
+values, though they may read their representations. `QuotientLaws C O P` states it of the oracle
 `O` and the program `P`:
 
 - `laws`: the laws of `Inox/Quotient/ValueEq.lean` on the representations of the values of the
   quotients (`TypedRep`): the representations `x` of the values `abs(x)` that have the type of
-  the quotient, at the type arguments `tps` that they hold, in some environment;
+  the quotient, at the type arguments `tps` that they hold, in some environment, where these are of
+  the type arguments `C` whose values are compared;
 - `congr`: a function of the program, other than one that only reads a representation
   (`readFn`), has results that can't be told apart on arguments that can't (`SameV`): equal
   values, or values, closures included, that hold equal ones at the same places. The arguments have the types of the parameters, since an equivalence is only one on the
@@ -54,9 +55,12 @@ noncomputable def readFn (P : Program) (f : Id) : Option Id :=
     | _ => none
 
 /-- `x` is the representation of a value `abs(x)` of a quotient of equivalence `f`, which holds the
-type arguments `tps`, and has the type of its sort in some environment. -/
-def TypedRep (O : Oracle) (P : Program) (f : Id) (tps : List Ty) (x : Value) : Prop :=
-  ∃ c env s args, sort_equality P c = some f ∧ O.has_type P env (.ADTV c tps [x]) (.ADTType s args)
+type arguments `tps`, and has the type of its sort in some environment. The type arguments are of
+`C`, those whose values are compared: an equivalence that compares values of a type parameter has no
+result where these are functions. -/
+def TypedRep (C : List Ty → Prop) (O : Oracle) (P : Program) (f : Id) (tps : List Ty) (x : Value) : Prop :=
+  C tps ∧ ∃ c env s args, sort_equality P c = some f ∧
+    O.has_type P env (.ADTV c tps [x]) (.ADTType s args)
 
 /-- Two type environments that give each type the same meaning. -/
 def SameTys (O : Oracle) (tys tys' : List TypeBinding) : Prop :=
@@ -136,8 +140,8 @@ theorem readFn_two {O : Oracle} {P : Program} {f : Id} {tps : List Ty} {tenv : L
 /-- What the solver assumes of a program with quotients: their equivalences are equivalences on
 the representations of the values of their types, and the functions of the program respect
 them. -/
-structure QuotientLaws (O : Oracle) (P : Program) : Prop where
-  laws : Laws O P (TypedRep O P)
+structure QuotientLaws (C : List Ty → Prop) (O : Oracle) (P : Program) : Prop where
+  laws : Laws O P (TypedRep C O P)
   congr : Congruent O P
 
 /-- A program without quotients satisfies the laws, on any representations. -/
