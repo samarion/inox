@@ -10010,7 +10010,7 @@ theorem fieldTyOk_varPlain {M : List (Ty × Id)} {T T' : Ty} (h : fieldTyOk M T 
     (varKindOfTy T).plain = true := by
   cases T with
   | BVType s _ => cases s <;> rfl
-  | _ => first | exact fieldTyOk_plain h | (cases T' <;> simp [fieldTyOk] at h)
+  | _ => exact fieldTyOk_plain h
 
 /-- A value of a sort of `fnSort`, of type arguments that erase to those of its instance, is
 lowered at its type to a value that respects the codes of the link. -/
