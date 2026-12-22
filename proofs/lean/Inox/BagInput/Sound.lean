@@ -84,6 +84,22 @@ theorem param_vars (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
         rw [(tuple_typed hO (wt vars u) (wr vars _)).2, (tuple_typed hO (wt vars' u) (wr vars' _)).2,
           iht vars vars' u, ihr vars vars' _]
     | _ => rw [hO.has_type _ _ _ _ (w vars _), hO.has_type _ _ _ _ (w vars' _)]
+  | @refine A A' k x p p' h hp ih =>
+    -- the truth of the predicate is that of the predicate of the input, whatever the variables
+    have ha := param_alike hB hSo hC hT h
+    have w := (param_alike hB hSo hC hT (.refine h hp)).wfP
+    intro vars vars' v
+    have iff : ∀ vars, O.has_type P (.Env tys' vars) v (.RefinementType x A' p') = true ↔
+        O.has_type P (.Env tys' vars) v A' = true ∧
+          O.holds P (.Env tys' (.Binding x v :: vars)) p' = true := fun vars => by
+      rw [hO.has_type _ _ _ _ (w vars v)]
+      cases v <;> simp only [env_bind, Bool.and_eq_true]
+    refine Bool.eq_iff_iff.2 ?_
+    rw [iff vars, iff vars', ih vars vars']
+    refine and_congr_right fun hv => ?_
+    obtain ⟨u, _, hu⟩ := ha.back [] vars' v hv
+    have e := fun vars => (hB.refined _ _ _ _ _ hp tys tys' hT [] vars u v hu).2.2
+    rw [← e vars, ← e vars']
 
 theorem closed_not_fn {ss : List ADTSort} {free : Bool} :
     ∀ T : Ty, closedOk ss free T = true → isFnTy T = false
@@ -285,7 +301,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hsig : sigEmpty C.sig = true) (hel : elemsOk C = true)
     (hF : rangesCheck L.N C.sig (elemTy C) C.ranges R0.program Re.program = true)
-    (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true) :
+    (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true) (hp : C.sig.preds = []) :
     ∃ R E, Base O R0.program Re.program C.names R E (elemTy C) (fun _ => False) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
   rw [hnames]
@@ -330,7 +346,8 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       have h := (ok i).2
       simp only [hi, Bool.not_true, Bool.false_or] at h
       rw [Bool.and_eq_true] at h
-      exact ⟨hnames ▸ elemOfCheck_sound _ h.1, fun he => by simpa [he] using h.2⟩)⟩
+      exact ⟨hnames ▸ elemOfCheck_sound _ h.1, fun he => by simpa [he] using h.2⟩)
+    (fun _ _ _ _ _ ⟨_, h, _⟩ => by simp [hp] at h)⟩
 
 /-- A solution of the input with bags gives one of the encoded input, where the check holds. -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
@@ -343,11 +360,17 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, hcs⟩, hcmp⟩, hft0⟩, hftE⟩, huE⟩, hvars⟩, hqs⟩ := h
     have hok := coversRead_ok (Inox.Input.readInput certificate (some L.N))
+    generalize Inox.Input.coversRead (Inox.Input.readInput certificate (some L.N)) = C at *
     have hSo := sigOk_sound hok.1
-    obtain ⟨R, E, hB⟩ := base_of (O := O) hO hTW hSo hnames hb hsig hel hF hcmp
+    obtain ⟨R, E, hB⟩ := base_of (O := O) (C := C.plain) hO hTW hSo hnames hb hsig hel hF hcmp rfl
     simp only [sigEmpty, Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at hsig
     obtain ⟨⟨⟨⟨⟨⟨⟨_, hf⟩, hu⟩, _⟩, hfa⟩, _⟩, _⟩, hcalls⟩ := hsig
-    have hT := elems_at hO hel
+    have hFs : C.FunsIn O R0.program Re.program (elemTy C) :=
+      ⟨fun f is _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hf, entryAt] at hl,
+        fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl,
+        fun f tps _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hfa, entryOf] at hl⟩
+    have hB := Coverage.base hok hB hFs
+    have hT := elems_at (C := C.plain) hO hel
     obtain ⟨hty, _, bs, hbind, hq⟩ := hs
     have htyOf0 : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
       simp [InputRead.tyOf, hft0]
@@ -356,10 +379,7 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
     rw [htyOf0] at hty
     obtain ⟨vs', bs', hbind', hrel, htys⟩ := vars_enc hB hSo (calls_same hcalls _ _) hT hcs _ _ _ vs
       bs hvars hbind (hty.imp fun _ _ h => h.elim (·.2.1) (·.1))
-    have henc := Coverage.encoded hok hB
-      ⟨fun f is _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hf, entryAt] at hl,
-        fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl,
-        fun f tps _ _ _ _ _ _ _ hl _ => by simp [CSig.sig, hfa, entryOf] at hl⟩
+    have henc := Coverage.encoded hok hB hFs
       (env := .Env [] bs) (env' := .Env [] bs') hT hrel
       (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
     refine ⟨vs', ?_, (htys []).2, bs', hbind', ?_⟩

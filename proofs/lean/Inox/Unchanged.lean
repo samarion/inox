@@ -161,8 +161,8 @@ def unchanged (certificate : Sexp) : Option Unchanged :=
   let tout := Table.of (sectionOf certificate "source-symbols")
   let bodies := encodedBodies input
   let read (e e' : Sexp) : Option (Expr × Expr) :=
-    match readExpr ⟨tin, [], some .IntegerType⟩ 1000 e,
-      readExpr ⟨tout, [], some .IntegerType⟩ 1000 e' with
+    match readExpr ⟨tin, [], some .IntegerType, fun _ => none⟩ 1000 e,
+      readExpr ⟨tout, [], some .IntegerType, fun _ => none⟩ 1000 e' with
     | .ok a, .ok b => some (a, b)
     | _, _ => none
   let defs := (definitions.filterMap bodyOf).mapM fun (f, body) => do

@@ -38,7 +38,6 @@ it correspond, where the encoded program admits the functions that relate to one
 types of the arguments may be of any kind that a quantifier may range over. Those of the results
 have no refinements in the elements of bags. -/
 theorem fn_type_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hw : S.sorts N.wbag = none)
     (hC : Inox.CallPred.Same S.calls Ps P) (hTS : O.TypingWF Ps) (hs : FnTyping.SameFns Ps P)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
@@ -79,21 +78,23 @@ theorem fn_type_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.
       PairTyped O Ps P N R E T0 Ko S tys tys' u u' k →
       FnTyping.PairAlike O Ps P (Rel O P N R E T0 Ko S k) (.Env tys vars) (.Env tys' vars') u u' :=
     fun vars vars' h h' => ⟨fun v' => hTP.wfc (h.wfP vars' v'), h' vars vars'⟩
-  have ets : ts' = encTys N ts := by
-    have h := (paramKind_enc hw hts).2
-    simp only [encTy, Ty.TupleType.injEq] at h
-    exact h.symm
-  have eu : u' = encTy N u := (paramKind_enc hw hu).2.symm
+  have ets : ∀ tys, erase_all (O.resolve_all tys ts') = erase_all (O.resolve_all tys (encTys N ts)) := by
+    intro tys
+    have h := paramKind_erase hO tys hts
+    rw [encTy, hO.resolve, hO.resolve tys (.TupleType (encTys N _))] at h
+    simpa only [erase, Ty.TupleType.injEq] using h
+  have eu := paramKind_erase hO tys' hu
   have a0 := arg_alike hB hSo hC hT hts0
   have r0 := arg_alike hB hSo hC hT hu0
   have hF0 : FnTyping.FnTys O Ps P
       (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
       (Rel O P N R E T0 Ko S k) (.Env tys vars) (.Env tys' vars') ts ts' u u' := by
     refine ⟨args vars vars' ?_, ?_, args vars vars' (param_alike hB hSo hC hT hts),
-      res vars vars' (param_alike hB hSo hC hT hu) (param_pair hB hSo hw hC hT he hu hp ho)⟩
+      res vars vars' (param_alike hB hSo hC hT hu) (param_pair hB hSo hC hT he hu hp ho)⟩
     · rw [hO.resolve, encTy, hO.resolve tys'] at a0
-      simpa only [erase, ets, env_types] using a0
-    · rw [eu]
+      simp only [env_types, ets]
+      simpa only [erase] using a0
+    · simp only [env_types, eu]
       exact res vars vars' r0 (arg_pair hB hSo hC hT he hu0 ho)
   refine FnTyping.fn_alike hO hTS hTP hs hF0 (fun f f' hr hf => ⟨ha f f' hr hf, ?_⟩) hadm hfwd
   rw [(hTS.so hO).has_type _ _ _ _ (hTS.wf (q := .has_type ..) hf)] at hf

@@ -231,6 +231,14 @@ gives each function at the elements it is called at).
   itself (`sort_below` in [`SortTyping.lean`](../Inox/SortTyping.lean)). The reader makes
   these sorts elements of bags (`rangesOf`), which `elemOfCheck` checks
   ([`ElemCheck.lean`](../Inox/ElemCheck.lean)).
+- Quantifiers over refinements of these types by predicates on the bags, such as
+  `{ b: Bag[BigInt] | multiplicity(1, b) > 0 }`. The encoder changes these
+  predicates, so they are checked as encodings themselves
+  (`Sig.refine`, `predsCheck`). A predicate and its encoding have the same truth where
+  each has a value where the other does, whatever the oracle answers
+  (`pred_alike` in [`Refined.lean`](../Inox/Refined.lean)), so that the types have values that
+  relate (`refine_alike`). They may call functions of the program that have values
+  where their encodings do.
 - Quantifiers over dependent tuples of these types (`SigmaType`), such as
   `(a: BigInt, b: { b: BigInt | pre(a) && b > 0 })`, whose components may
   have refinements whose predicates mention the earlier components, of the
@@ -246,7 +254,9 @@ gives each function at the elements it is called at).
 - Quantifiers whose bodies don't use their parameters, of types that have
   values in any program, such as functions to integers.
 - The connectives, conditionals and equalities of propositions, whose
-  operands are propositions or Boolean expressions that are encoded so.
+  operands are propositions or Boolean expressions that are encoded so. An
+  operand may also be a call of a function whose body is a quantifier, whose
+  truth is that of the proposition that it evaluates to (`TruthKind`, `kind_truth`).
 - Calls of uninterpreted functions without type arguments or at the elements,
   whose interpretations in the encoded program are what the encoder makes of
   their interpretations in the input.
@@ -302,9 +312,10 @@ that of others, so it is built in stages, by the depth of the values
 equivalence on them ([`ValueEq.lean`](../Inox/ValueEq.lean)).
 
 **What it doesn't cover yet.** Bags of values that hold functions, whose equality
-the semantics doesn't define, refinements of bags by a predicate, quantifiers
-over values of sorts whose fields hold bags where the sort has an invariant or its
-fields have refined types, and quantifiers over other values.
+the semantics doesn't define, predicates of refined types of bags that call
+uninterpreted functions, quantifiers over values of sorts whose fields hold bags
+where the sort has an invariant or its fields have refined types, and quantifiers
+over other values.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
@@ -326,9 +337,10 @@ How the input is read:
   lambda is read with its refinements. A tuple or a function sort with a named
   component is the dependent type that Inox reads it as (`SigmaType`,
   `PiType`), but for a sort of the elements of bags in which no component
-  depends on another, which is a tuple of refined types (`readElemTy`). A predicate may have comparisons, arithmetic, equalities,
-  connectives, assumptions, calls, applications and selections of components
-  of tuples (`readPure`). A parameter whose sort has a refinement that isn't
+  depends on another, which is a tuple of refined types (`readElemTy`). A
+  predicate may have comparisons, arithmetic, equalities, connectives,
+  assumptions, calls, applications and selections of components of tuples
+  (`readPure`). A parameter whose sort has a refinement that isn't
   read is refused, where reading the sort without it would state the theorem of another
   input.
 - **Uninterpreted sorts.** The sorts that no definition declares are read as

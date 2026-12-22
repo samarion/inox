@@ -462,10 +462,32 @@ theorem cons_pair (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts t
   exact (tuple_iff hO (fun x _ => hA.wfP vars' x) fun x _ => hr.wfP vars' x).2
     ⟨_, _, rfl, pA vars vars' _ _ r1 h1, pr vars vars' _ _ r2 h2⟩
 
+theorem refine_pair (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {k : Kind} {x : Id}
+    {p p' : Expr} (h : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k)
+    (pA : PairTyped O Ps P N R E T0 Ko S tys tys' t t' k)
+    (hp : ∀ vars vars' v v', Rel O P N R E T0 Ko S k v v' →
+      O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
+      O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
+      O.holds Ps (.Env tys (.Binding x v :: vars)) p =
+        O.holds P (.Env tys' (.Binding x v' :: vars')) p') :
+    PairTyped O Ps P N R E T0 Ko S tys tys' (.RefinementType x t p) (.RefinementType x t' p') k := by
+  intro vars vars' v v' hr hv
+  have h' := refine_alike hO h hp
+  have iff : ∀ (Q : Program) (tenv : List TypeBinding) (vars : List Binding) (v : Value) (t : Ty)
+      (p : Expr), O.WF (.has_type Q (.Env tenv vars) v (.RefinementType x t p)) →
+      (O.has_type Q (.Env tenv vars) v (.RefinementType x t p) = true ↔
+        O.has_type Q (.Env tenv vars) v t = true ∧
+          O.holds Q (.Env tenv (.Binding x v :: vars)) p = true) := fun Q tenv vars v t p hw => by
+    rw [hO.has_type _ _ _ _ hw]
+    cases v <;> simp only [env_bind, Bool.and_eq_true]
+  obtain ⟨h1, h2⟩ := (iff _ _ _ _ _ _ (h'.wfS vars v)).1 hv
+  exact (iff _ _ _ _ _ _ (h'.wfP vars' v')).2
+    ⟨pA vars vars' v v' hr h1, (hp vars vars' v v' hr).2.2 ▸ h2⟩
+
 /-- The elements of the bags in the type are of types without refinements. -/
 def BagsPlain : Ty → Prop
   | .BagType t => erase t = t
-  | .SetType t => BagsPlain t
+  | .SetType t | .RefinementType _ t _ => BagsPlain t
   | .MapType k v => BagsPlain k ∧ BagsPlain v
   | .TupleType [] => True
   | .TupleType (t :: ts) => BagsPlain t ∧ BagsPlain (.TupleType ts)
@@ -511,10 +533,65 @@ theorem refines_plain : ∀ {T A : Ty}, Refines T A → erase A = A → A = T
     have h2 := refines_plain h (by simp only [erase, e])
     cases h2; rfl
 
+/-- The encoder makes the type of `P` of a type without refinements. -/
+theorem paramKind_plain {Te : Nat → Ty → Prop} {t t' : Ty} {k : Kind}
+    (h : ParamKind S N Te t t' k) : erase t = t → t' = encTy N t := by
+  induction h with
+  | elem _ _ _ hT _ => exact fun _ => hT
+  | pure h => exact fun _ => (encTy_pure N h).symm
+  | bag _ _ _ _ _ ih =>
+    intro e
+    simp only [erase, Ty.BagType.injEq] at e
+    simp only [encTy, ih e]
+  | set _ _ _ _ _ ih =>
+    intro e
+    simp only [erase, Ty.SetType.injEq] at e
+    simp only [encTy, ih e]
+  | map _ _ _ _ _ _ _ _ _ ih ih' =>
+    intro e
+    simp only [erase, Ty.MapType.injEq] at e
+    simp only [encTy, ih e.1, ih' e.2]
+  | tupleNil => exact fun _ => by simp only [encTy, encTys]
+  | tupleCons _ _ ih ihr =>
+    intro e
+    simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at e
+    have h := ihr (by simp only [erase, e.2])
+    simp only [encTy, Ty.TupleType.injEq] at h
+    simp only [encTy, encTys, ih e.1, h]
+  | refine _ _ _ => exact fun e => absurd e (erase_ne _ _ _ _)
+
+/-- The type of `P` is what the encoder makes of the type, up to refinements. -/
+theorem paramKind_erase (hO : O.Sound) {Te : Nat → Ty → Prop} (tys : List TypeBinding) {t t' : Ty}
+    {k : Kind} (h : ParamKind S N Te t t' k) :
+    erase (O.resolve tys t') = erase (O.resolve tys (encTy N t)) := by
+  induction h with
+  | elem _ _ _ hT _ => rw [hT]
+  | pure h => rw [encTy_pure N h]
+  | bag _ _ _ _ _ ih =>
+    rw [encTy, hO.resolve, hO.resolve tys (.ADTType _ _)]
+    simp only [hO.resolve_all, erase, erase_all, ih]
+  | set _ _ _ _ _ ih =>
+    rw [encTy, hO.resolve, hO.resolve tys (.SetType (encTy N _))]
+    simp only [erase, ih]
+  | map _ _ _ _ _ _ _ _ _ ih ih' =>
+    rw [encTy, hO.resolve, hO.resolve tys (.MapType (encTy N _) (encTy N _))]
+    simp only [erase, ih, ih']
+  | tupleNil => rw [encTy, encTys]
+  | tupleCons _ _ ih ihr =>
+    rw [encTy, hO.resolve, hO.resolve tys (.TupleType (encTys N _))] at ihr
+    simp only [erase, Ty.TupleType.injEq] at ihr
+    rw [encTy, encTys, hO.resolve, hO.resolve tys (.TupleType (_ :: encTys N _))]
+    simp only []
+    rw [hO.resolve_all, hO.resolve_all tys (encTy N _ :: _)]
+    simp only [erase, erase_all, ih, ihr]
+  | refine _ _ ih =>
+    rw [encTy, hO.resolve, hO.resolve tys (.RefinementType _ (encTy N _) _)]
+    simp only [erase, ih]
+
 /-- The values of `P` that relate to a value of a type of the input are of the type that the
 encoder makes of it. -/
 theorem param_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hw : S.sorts N.wbag = none) (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop}
+    (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop}
     {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
@@ -530,7 +607,7 @@ theorem param_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [BagsPlain] at hp
     simp only [BagsOf] at ho
     obtain rfl := refines_plain hA hp
-    obtain ⟨_, rfl⟩ := paramKind_enc hw h
+    obtain rfl := paramKind_plain h hp
     exact bag_pair hB.toBaseCore (ho i hi) (hT.2.1 i _ hi)
   | set h hk hA hA' hn ih =>
     simp only [BagsPlain] at hp
@@ -549,6 +626,10 @@ theorem param_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [BagsOf] at ho
     exact cons_pair hO (param_alike hB hSo hC hT h) (param_alike hB hSo hC hT h') (iht hp.1 ho.1)
       (ihr hp.2 ho.2)
+  | refine h hq ih =>
+    simp only [BagsPlain] at hp
+    simp only [BagsOf] at ho
+    exact refine_pair hO (param_alike hB hSo hC hT h) (ih hp ho) (hB.refined _ _ _ _ _ hq _ _ hT)
 
 /-- `param_pair` for the values of a type without its refinements, in environments without
 bindings. -/

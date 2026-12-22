@@ -166,7 +166,7 @@ theorem rel_apply (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     · next bs hbs =>
       obtain ⟨bs', hbs', hl, hn⟩ := rel_bind_app vars vars' hR hbs
       obtain ⟨v', m, -, hRv, e⟩ :=
-        (encodes_both hB hSo hF hA.1 hA.2.2 hA.2.1 (n - 1).toNat hb fun _ => hcb ht).1
+        (encodes_both hB hSo hF hA.1 hA.2.2.2 hA.2.2.1 hA.2.1 (n - 1).toNat hb fun _ => hcb ht).1
           (Env.Env tys (append_env bs vars)) (Env.Env tys' (append_env bs' vars'))
           (by simpa [env_types] using hTc) (rel_body_vars hr hv1 hv2 hl hn) (n - 1)
           (Int.self_le_toNat _) v hv
@@ -248,7 +248,7 @@ theorem apply_fwd {n : Int} {v : Value} (h : apply_with O qa Ps true n f vs = .O
       ∀ l, m ≤ l → apply_with O qa' P true l f' vs' = .Ok v' := by
   rw [← fapply_with] at h
   obtain ⟨v', m, hR, e⟩ := rel_apply (A := Inox.FMono.asmW qa Ps) (A2 := Inox.FMono.asmW qa' P)
-    hB hSo hF ⟨fun _ _ _ _ _ _ h => (by cases h), by simp [ht.2], nofun⟩ ht.1 hf hv h
+    hB hSo hF ⟨fun _ _ _ _ _ _ h => (by cases h), by simp [ht.2], nofun, nofun⟩ ht.1 hf hv h
   exact ⟨v', m, hR, fun l hl => by rw [← fapply_with]; exact e l hl⟩
 
 /-- A function of the input has a value where its encoding does. -/
@@ -257,7 +257,7 @@ theorem apply_back {n : Int} {v' : Value} (h : apply_with O qa' P true n f' vs' 
   rw [← fapply_with] at h
   obtain ⟨v, e, _⟩ := rel_apply_back (A := Inox.FMono.asmW qa Ps) (A' := Inox.FMono.asmW qa' P)
     (A2 := Inox.FMono.asmW qa' P) hB hSo hF
-    ⟨fun _ _ _ _ _ _ h => (by cases h), by simp [ht.2], nofun⟩ (.refl _)
+    ⟨fun _ _ _ _ _ _ h => (by cases h), by simp [ht.2], nofun, nofun⟩ (.refl _)
     ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [ht.2]⟩ ht.1 hf hv h
   exact ⟨v, by rw [← fapply_with]; exact e⟩
 

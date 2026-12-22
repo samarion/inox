@@ -4714,7 +4714,7 @@ and the subterms of its steps where the encoding differs from the constraint are
 constraint: the steps rewrite the constraint as they rewrite its encoding, which they check. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
-  let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), [], some .IntegerType⟩
+  let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), [], some .IntegerType, fun _ => none⟩
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
@@ -5150,10 +5150,10 @@ def readInputKinds (certificate : Sexp) :
     | _ => none
   -- the sorts that no definition declares are uninterpreted sorts, which are type parameters
   let t0 := unintTable us symbols
-  let dts := (Inox.Input.sortsOf ⟨t0, [], none⟩ definitions).map (·.1)
+  let dts := (Inox.Input.sortsOf ⟨t0, [], none, fun _ => none⟩ definitions).map (·.1)
   let t : Table := { t0 with rows := t0.rows.map fun (a, k, d) =>
     if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d) }
-  let c : Ctx := ⟨t, [], some .IntegerType⟩
+  let c : Ctx := ⟨t, [], some .IntegerType, fun _ => none⟩
   let fs := funsOf c definitions
   let sorts := Inox.Input.sortsOf c definitions
   -- the invariants of the datatypes: the datatype, the parameter and the body
@@ -5444,7 +5444,7 @@ def readInputKinds (certificate : Sexp) :
       -- are named as the source symbols name them
       sortTy := fun s => ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
         Inox.Input.readSortTy
-          ⟨unintTable us (sectionOf certificate "source-symbols"), [], some .IntegerType⟩ [] 100 s).orElse
+          ⟨unintTable us (sectionOf certificate "source-symbols"), [], some .IntegerType, fun _ => none⟩ [] 100 s).orElse
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
         -- the input are read
         fun _ => uninterpTy t s },

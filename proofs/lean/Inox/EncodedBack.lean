@@ -38,12 +38,13 @@ abbrev AsmFwd (w : Bool) (A A2 : Asm) (O : Oracle) (Ps P : Program) (N : Names) 
         lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
       ∀ r, A env ps body = some r → A2 env' ps' body' = some r) ∧
   (w = false ∨ S.asms = true → ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
-    Encodes N S Te cl Γ p p' kp u → (kp = .bool ∨ Inox.FMono.propForm p = true) →
+    Encodes N S Te cl Γ p p' kp u → TruthKind kp p u cl →
     ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
       (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
         lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
       ∀ r, A.as env p = some r → A2.as env' p' = some r) ∧
-  (w = false → ExtAlike O Ps P N R E T0 Ko S)
+  (w = false → ExtAlike O Ps P N R E T0 Ko S) ∧
+  (w = false → Inox.FLocal.ALocal A ∧ Inox.FLocal.ALocal A2)
 
 /-- Its converse: where an encoded quantifier has a truth, `A` gives the quantifier of the input
 one. -/
@@ -56,7 +57,7 @@ abbrev AsmBack (w : Bool) (A A' : Asm) (O : Oracle) (P : Program) (N : Names) (R
         lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
       ∀ r, A' env' ps' body' = some r → ∃ r', A env ps body = some r') ∧
   (w = false ∨ S.asms = true → ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
-    Encodes N S Te cl Γ p p' kp u → u = true ∨ S.asms = true → (kp = .bool ∨ Inox.FMono.propForm p = true) →
+    Encodes N S Te cl Γ p p' kp u → u = true ∨ S.asms = true → TruthKind kp p u cl →
     ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
       (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
         lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
@@ -75,7 +76,7 @@ theorem fwd_rel (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     {fuel : Int} {v v' : Value} (hv : fevalA A noGraph O Ps fuel env e = .Ok v)
     (hv' : fevalA A' noGraph O P fuel env' e' = .Ok v') :
     Rel O P N R E T0 Ko S k v v' := by
-  obtain ⟨w', m, _, hR, ew⟩ := (encodes_both hB hSo hF hA.1 hA.2.2 hA.2.1 fuel.toNat h hu.2).1 env env' hT hΓ fuel
+  obtain ⟨w', m, _, hR, ew⟩ := (encodes_both hB hSo hF hA.1 hA.2.2.2 hA.2.2.1 hA.2.1 fuel.toNat h hu.2).1 env env' hT hΓ fuel
     (Int.self_le_toNat fuel) v hv
   have h1 := ew (max fuel m) (Int.le_max_right fuel m)
   have h2 := (Inox.FMono.feval_mono_allA hB.sound hle (Int.le_max_left fuel m) e'
@@ -97,7 +98,7 @@ theorem fwd_truth (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v')
     {fuel : Int} {r r' : Bool} (hr : ftruthA A noGraph O Ps fuel env e = .Ok r)
     (hr' : ftruthA A' noGraph O P fuel env' e' = .Ok r') : r = r' := by
-  have both := encodes_both hB hSo hF hA.1 hA.2.2 hA.2.1 fuel.toNat h hu.2
+  have both := encodes_both hB hSo hF hA.1 hA.2.2.2 hA.2.2.1 hA.2.1 fuel.toNat h hu.2
   obtain ⟨m, _, em⟩ := operand_truth hk (both.1 env env' hT hΓ)
     (fun hp => both.2 hw hp env env' hT hΓ) fuel (Int.self_le_toNat fuel) r hr
   have h1 := em (max fuel m) (Int.le_max_right fuel m)
@@ -388,19 +389,13 @@ theorem rel_closure_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (k : K
     SameClosure fun v' v => Rel O P N R E T0 Ko S k v v' :=
   fun v' v h => (rel_closure hB.toBaseCore k v v' h).symm
 
-/-- What the encoder makes of a term is a proposition where the term is. -/
-theorem encodes_propForm {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
-    (h : Encodes N S Te cl Γ e e' k u) : Inox.FMono.propForm e' = Inox.FMono.propForm e := by
-  cases h <;> try rfl
-  case primOp hp _ _ => cases hp <;> rfl
-
 /-- The converse of `operand_truth`. -/
 theorem operand_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hA : AsmFwd w A A2 O Ps P N R E T0 Ko S)
     (hle : A'.Le A2) {Te : Nat → Ty → Prop} {cl : Bool}
     {Γ : Id → Option Kind} {a a' : Expr} {ka : Kind} {u : Bool}
     (hE : Encodes N S Te cl Γ a a' ka u) (hw : w = false) (hu : Conv w u cl)
-    (hka : ka = .bool ∨ Inox.FMono.propForm a = true) {env env' : Env}
+    (hka : TruthKind ka a u cl) {env env' : Env}
     (hT : TysAt O N Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v')
@@ -411,6 +406,7 @@ theorem operand_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       ∃ r', ftruthA A noGraph O Ps fuel env a = .Ok r')
     {r : Bool} (hr : ftruthA A' noGraph O P fuel env' a' = .Ok r) :
     ftruthA A noGraph O Ps fuel env a = .Ok r := by
+  have hka := hka.strict hu.1
   by_cases hf : Inox.FMono.propForm a = true
   · obtain ⟨r', h⟩ := h2 hf r hr
     cases fwd_truth hB hSo hF hA hle hE hw hu hka hT hΓ h hr
@@ -1927,7 +1923,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     intro hu
     refine ⟨fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [fevalA]⟩, fun hut _ => ?_⟩
     intro env env' hT hΓ fuel hfn r hr
-    have hX : ExtAlike O Ps P N R E T0 Ko S := hA.2.2 hut.1
+    have hX : ExtAlike O Ps P N R E T0 Ko S := hA.2.2.1 hut.1
     rw [ftruthA] at hr
     split at hr
     · next va' hva =>
@@ -1949,7 +1945,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     intro hu
     refine ⟨fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [fevalA]⟩, fun hut _ => ?_⟩
     intro env env' hT hΓ fuel hfn r hr
-    have hX : ExtAlike O Ps P N R E T0 Ko S := hA.2.2 hut.1
+    have hX : ExtAlike O Ps P N R E T0 Ko S := hA.2.2.1 hut.1
     rw [ftruthA] at hr
     split at hr
     · next va' hva =>
@@ -1975,7 +1971,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     intro hu
     refine ⟨fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [fevalA]⟩, fun hut _ => ?_⟩
     intro env env' hT hΓ fuel hfn r hr
-    have hX : ExtAlike O Ps P N R E T0 Ko S := hA.2.2 hut.1
+    have hX : ExtAlike O Ps P N R E T0 Ko S := hA.2.2.1 hut.1
     rw [ftruthA] at hr
     split at hr
     · next t1 xs' hva =>
@@ -2032,7 +2028,8 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
     ∀ (d : Depth), AsmBack false (asmC noGraph O Ps) (asmD noGraph O P d) O P N R E T0 Ko S := by
   have hO := hB.sound
   have hA : AsmFwd false (asmC noGraph O Ps) (asmC noGraph O P) O Ps P N R E T0 Ko S :=
-    let h := encodes_asm hB hSo hF hX (dstar noGraph O Ps); ⟨h.1, fun _ => h.2, fun _ => hX⟩
+    let h := encodes_asm hB hSo hF hX (dstar noGraph O Ps); ⟨h.1, fun _ => h.2, fun _ => hX,
+      fun _ => ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩⟩
   intro d
   induction d with
   | zero =>
@@ -2191,7 +2188,8 @@ theorem encodes_eval_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo 
     {fuel : Int} {v' : Value} (hv' : feval noGraph O P fuel env' e' = .Ok v') :
     ∃ v, feval noGraph O Ps fuel env e = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
   have hA : AsmFwd false (asmC noGraph O Ps) (asmC noGraph O P) O Ps P N R E T0 Ko S :=
-    let h := encodes_asm hB hSo hF hX (dstar noGraph O Ps); ⟨h.1, fun _ => h.2, fun _ => hX⟩
+    let h := encodes_asm hB hSo hF hX (dstar noGraph O Ps); ⟨h.1, fun _ => h.2, fun _ => hX,
+      fun _ => ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩⟩
   have hle : (asmC noGraph O P).Le (asmC noGraph O P) := Asm.Le.refl _
   obtain ⟨v, hv⟩ := (encodes_back hB hSo hF hA hle
     (encodes_asm_back hB hSo hF hX hTS hs (dstar noGraph O P)) fuel.toNat h (conv_flat rfl)).1 env env' hT hΓ fuel
@@ -2204,14 +2202,15 @@ theorem encodes_truth_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo
     (hF : Funs O Ps P N T0 S) (hX : ExtAlike O Ps P N R E T0 Ko S) (hTS : O.TypingWF Ps)
     (hs : S.asms = false) {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind}
     {e e' : Expr} {k : Kind} (h : Encodes N S Te cl Γ e e' k true)
-    (hk : k = .bool ∨ Inox.FMono.propForm e = true) {env env' : Env}
+    (hk : TruthKind k e true cl) {env env' : Env}
     (hT : TysAt O N Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
       lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v')
     {fuel : Int} {r : Bool} (hr : ftruth noGraph O P fuel env' e' = .Ok r) :
     ftruth noGraph O Ps fuel env e = .Ok r := by
   have hA : AsmFwd false (asmC noGraph O Ps) (asmC noGraph O P) O Ps P N R E T0 Ko S :=
-    let h := encodes_asm hB hSo hF hX (dstar noGraph O Ps); ⟨h.1, fun _ => h.2, fun _ => hX⟩
+    let h := encodes_asm hB hSo hF hX (dstar noGraph O Ps); ⟨h.1, fun _ => h.2, fun _ => hX,
+      fun _ => ⟨Inox.FLocal.asmC_local, Inox.FLocal.asmC_local⟩⟩
   have hle : (asmC noGraph O P).Le (asmC noGraph O P) := Asm.Le.refl _
   have back := encodes_back hB hSo hF hA hle
     (encodes_asm_back hB hSo hF hX hTS hs (dstar noGraph O P)) fuel.toNat h (conv_flat rfl)
