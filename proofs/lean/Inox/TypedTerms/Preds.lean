@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Clauses
 import Inox.TypedTerms.PredKinds
+import Inox.TypedTerms.PredQuants
 import Inox.Lowered.Check
 import Inox.Lowered.LowerSound
 import Inox.Lowered.ConjunctsSound
@@ -23,8 +24,9 @@ translates any such predicate, as the translation of the rest of the input does:
   it, which are any terms without binders and variables: selections, elements that Logos chooses, …
 
 It gives a clause for each conjunct of the predicate, and nothing for those that the lowering or
-the translation refuses. A call of a function whose body is a proposition is its body at the
-arguments.
+the translation refuses, or whose quantifiers range over types that reach a refined field, whose
+values are fewer for the input than for the solver. A call of a function whose body is a
+proposition is its body at the arguments.
 
 `predTr_ok` is the one theorem about it (`PredOk`): in each model where the calls of the functions
 and of the predicates of the query agree with their evaluation, what it gives of a predicate that
@@ -63,6 +65,12 @@ structure PredSig where
   depth : Nat := 32
   /-- the lowering of `low` has no lambdas, so that it is sound in any type environment -/
   noLams : Bool := false
+  /-- the program of the query has no refined field, so that its quantifiers may range over any
+  type -/
+  plain : Bool := false
+  /-- the datatypes that quantifiers may range over where it has some: those that reach no refined
+  field -/
+  plainNs : List Id := []
 
 /-- The fresh variable of the query for the variable `i` of a context. -/
 def ctxName (i : Nat) : Id := "inox.ctx." ++ toString i
@@ -131,7 +139,8 @@ def predTr (c : PredSig) : PredTr := fun tenv ctx p =>
       (ctx.all fun v => plainHead v.t && noVarB v.t) then
     (lowPreds c (tenvTys tenv) (ctxLow c tenv ctx qs) p).filterMap fun p' =>
       let t := tr c.data c.sigs (ctxTys ctx qs) p'
-      if pinfer c.data c.sigs true (ctxTys ctx qs) p' && quantOnly t then
+      if pinfer c.data c.sigs true (ctxTys ctx qs) p' && quantOnly t &&
+          quantsB (bindsOk c.plain c.plainNs c.data) p' then
         some (substSmt (ctxSub c.data ctx qs) t)
       else none
   else []
@@ -436,7 +445,8 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
 functions and of the predicates agree with their evaluation. -/
 theorem predTr_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk c.data c.sigs) (hFo : FoData c.data) (hPD : ProgData c.data P)
-    (hpl : ProgPlain c.data P) (hct : ∀ m, CallTy G O P c.data c.sigs m)
+    (hpl : c.plain = true → ProgPlain c.data P) (hpn : PlainOn c.plainNs c.data P)
+    (hct : ∀ m, CallTy G O P c.data c.sigs m)
     (hH : HoldsEval O Ps) (hL : LowerTruth G O Ps P C Cd c.low CT)
     (hA : AtomsOk O Ps c.low.ctors C c.low.kinds Cd CT c.atomH c.atomR)
     (hnl : c.noLams = true → ∀ x, c.low.lams x = none ∧ c.low.lamsC x = none)
@@ -474,8 +484,9 @@ theorem predTr_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Log
           obtain ⟨u, q', h1, -, rfl⟩ := hi
           exact ⟨u, List.mem_of_getElem? h1, rfl⟩
         rw [hue]; exact hts u hu
-      rw [eval_substQ hσ M _ hpi.2]
-      exact pev hO hty hS hPD hpl hct (pinfer_sound hS.data hFo _ _ _ _ hpi.1) m _ true
+      rw [eval_substQ hσ M _ hpi.1.2]
+      exact pev_plain hO hTW hty hS hPD hpl hpn hct (pinfer_sound hS.data hFo _ _ _ _ hpi.1.1) hpi.2
+        m _ true
         (fun q A hqA v hqv => by
           obtain ⟨w, _, h1, h2, -⟩ := hv.vars q A hqA
           have hqv' : lookup_var bs' q = .Ok v := hqv

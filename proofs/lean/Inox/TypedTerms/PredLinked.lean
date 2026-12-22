@@ -57,6 +57,17 @@ def linkPred (R : InputRead) (r : TermSteps) (L : Link) : PredSig where
   atomR := linkAtomR R L
   atomC tenv T := match Intended.resolveT tenv T with | .ADTType s _ => [.data s] | _ => []
   noLams := L.lm.isEmpty && L.lc.isEmpty
+  plain := (L.refinements R).isEmpty
+  plainNs := plainNames (L.refinements R) (dataOf r)
+
+/-- The program of the query, whose constructors have the refinements of the fields of the input,
+has the datatypes that the quantifiers of `linkPred` range over without refinements. -/
+theorem linkPred_plain {R : InputRead} {r : TermSteps} {L : Link} {eqs : List Equation}
+    {extra : List FunDef} {fe : FunctionEquality} {P : Program}
+    (hP : P = programWithR (dataOf r) (L.refinements R) eqs extra fe) :
+    ((linkPred R r L).plain = true → ProgPlain (dataOf r) P) ∧
+      PlainOn (linkPred R r L).plainNs (dataOf r) P := by
+  exact ⟨fun h => progPlain_programWithR_nil hP (List.isEmpty_iff.mp h), hP ▸ plainOn_programWithR⟩
 
 /-- The constructors that have kinds are those of the input. -/
 theorem link_kinds_mem {R : InputRead} {L : Link} {c : Id} {x : Id × List Ty × List LK}
@@ -116,13 +127,14 @@ theorem linkPred_ok [FunTyping] [FunCodes] {G : Graph} {O : Oracle} (hO : O.Soun
     {P : Program} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes} {Γ : List (Id × Ty)}
     {env : Env} {M : SmtModel}
     (hS : SigOk (dataOf r) (sigsR r)) (hFo : FoData (dataOf r)) (hPD : ProgData (dataOf r) P)
-    (hpl : ProgPlain (dataOf r) P) (hct : ∀ m, CallTy G O P (dataOf r) (sigsR r) m)
+    (hpl : (linkPred R r L).plain = true → ProgPlain (dataOf r) P)
+    (hpn : PlainOn (linkPred R r L).plainNs (dataOf r) P) (hct : ∀ m, CallTy G O P (dataOf r) (sigsR r) m)
     (hH : HoldsEval O R.program) (hL : LowerTruth G O R.program P C Cd (L.sig R) CT)
     (hC : ∀ g T v, L.appTy R g = some T → FunPlain O R T v →
       (∀ E, O.has_type R.program (.Env [] E) v (erase T) = true) → Cd g v)
     (hw : model_wf M) (hM : Agrees G O P (dataOf r) (sigsR r) Γ env M) :
     PredOk (dataOf r) O R.program (L.sig R).ctors C CT M (predTr (linkPred R r L)) :=
-  predTr_ok (c := linkPred R r L) hO hTW hty hS hFo hPD hpl hct hH hL (atomsOk_link hO hTW hC)
+  predTr_ok (c := linkPred R r L) hO hTW hty hS hFo hPD hpl hpn hct hH hL (atomsOk_link hO hTW hC)
     (fun h x => by
       simp only [linkPred, Bool.and_eq_true, List.isEmpty_iff] at h ⊢
       simp [Link.sig, h.1, h.2])
