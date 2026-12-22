@@ -62,10 +62,10 @@ theorem fun_type_witness {P : Program} {E : List Binding} {f : Value} {As : List
       · refine ⟨vs, (have_types_iff hO hTW).mp hv, fun fuel' r' ha' hr' => hx (by
           rw [← Inox.Bridge.apply_ok_unique hO ha ha'] at hr'
           refine Bool.or_eq_true_iff.mpr (.inr ?_)
-          rw [Bool.and_eq_true, Bool.and_eq_true]
-          exact ⟨h.1, h.2.1, Bool.or_eq_true_iff.mpr (.inr hr')⟩)⟩
+          rw [Bool.and_eq_true]
+          exact ⟨h.1, Bool.or_eq_true_iff.mpr (.inr hr')⟩)⟩
       · exact absurd (Bool.or_eq_true_iff.mpr (.inr (by
-          rw [Bool.and_eq_true, Bool.and_eq_true]; exact ⟨h.1, h.2.1, by simp [hv]⟩))) hx
+          rw [Bool.and_eq_true]; exact ⟨h.1, by simp [hv]⟩))) hx
     · simp [ha] at hx
   · have hf := hr.rhs hTW.consistentC
     simp only [Oracle.rhsWith] at hf
@@ -104,17 +104,16 @@ theorem pi_type_witness {P : Program} {E : List Binding} {f : Value} {qs : List 
       erase_all_erase_params, erase_erase, apply_with_answer', Oracle.answer] at h hx
     by_cases ha : bind_all (param_ids qs) vs = .Ok bs ∧
         apply O P true fuel (.ClosureV ps body cenv) vs = .Ok r
-    · simp only [ha.1, ha.2, decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
-        Bool.and_eq_true] at h hx
+    · simp only [ha.1, ha.2, decide_true, Bool.and_self, Bool.not_true, Bool.false_or] at h hx
       by_cases hv : O.params_have_types P (.Env [] E) vs qs = true
       · refine ⟨vs, bs, (params_have_types_iff hO hTW).mp hv, ha.1,
           fun fuel' r' ha' hr' => hx (by
           rw [← Inox.Bridge.apply_ok_unique hO ha.2 ha'] at hr'
           refine Bool.or_eq_true_iff.mpr (.inr ?_)
-          rw [Bool.and_eq_true, Bool.and_eq_true]
-          exact ⟨h.1, h.2, Bool.or_eq_true_iff.mpr (.inr hr')⟩)⟩
+          rw [Bool.and_eq_true]
+          exact ⟨h, Bool.or_eq_true_iff.mpr (.inr hr')⟩)⟩
       · exact absurd (Bool.or_eq_true_iff.mpr (.inr (by
-          rw [Bool.and_eq_true, Bool.and_eq_true]; exact ⟨h.1, h.2, by simp [hv]⟩))) hx
+          rw [Bool.and_eq_true]; exact ⟨h, by simp [hv]⟩))) hx
     · refine absurd (Bool.or_eq_true_iff.mpr (.inl ?_)) hx
       rw [Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not, decide_eq_false_iff_not]
       simpa only [apply_with_answer', not_and_or] using ha

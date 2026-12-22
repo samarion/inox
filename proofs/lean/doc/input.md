@@ -1375,6 +1375,22 @@ two readings of the query: where it applies their codes, and where a dispatcher 
 checker uses the clauses with these typings (`typedAppsX`), as the calls that give values are known
 in the intended models of its steps.
 
+Where a function value isn't of a type, Inox names the arguments at which the type fails, with a
+constant that says that it fails (`ArgWit`, [`TypedTerms/Witness.lean`](../Inox/TypedTerms/Witness.lean)).
+Nothing else of the query mentions these constants, so its model can take them: a function value of
+the erasure of a type that Inox determines isn't of the type has arguments of the types of the
+parameters at which the application has no value of the type of the result (`type_witness`), for a
+type of any parameters and result, dependent or not (`choose_witnesses`). In this model,
+
+- a function value is of the type, or the constant says that it isn't (`witTyping_hold`);
+- the arguments hold values of the types of the parameters where it isn't (`witRefs_hold`);
+- an application of the function value to the arguments then has no value of the type of the result:
+  one of the conditions of a value of the type is false of it (`appFails_hold`).
+
+`witsOf` ([`Certify/Witnesses.lean`](../Inox/Certify/Witnesses.lean)) finds the arguments that the
+steps of a certificate name, of the function values of the variables of the input and of its lambdas
+(`lamRefs`).
+
 The values that `admissible` admits at a type are exactly the values of type-checked closures at
 the type without refinements (`admissible_iff_tcv`,
 [`Joined/AdmissibleIff.lean`](../Inox/Joined/AdmissibleIff.lean)), at every type and whatever the
@@ -1505,6 +1521,13 @@ the Booleans, `typing.` followed by the hexadecimal digits of `T`, and
 datatypes. The query declares it and gives it no definition: the intended model
 interprets it as the typing of the input (`Inox.Lowered.typingG`), for every
 type.
+
+The typing of a function value may have no answer: the semantics determines it from the values of the
+applications, which may ask for the same typing. The typing symbol of a type of function values
+holds of these function values too, as long as they are of the erasure of the type
+(`Inox.Joined.OpenAt`): Inox assumes that a function value is of the type unless it finds arguments
+where the type fails, and it finds none where the semantics doesn't determine that the type fails.
+What a typing symbol gives of a value is used only where the typing is determined.
 
 A typing of an element of a domain under a binder, such as the guard
 `((as typing!k T) "contract-domain" w)` of a quantifier, is part of the

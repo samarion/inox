@@ -275,11 +275,11 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
   have hGg := hG _ _ _ hf
   obtain ⟨k', hT', hF, hpq, hfN, hk⟩ := tupSym_spec hA
   cases hT'.symm.trans hT
-  obtain ⟨he, -, Ts, rfl⟩ := guardedTup_spec hT
+  obtain ⟨he, -, Ts, hTs⟩ := guardedTup_spec hT
   have hnfn : isFnTy T = false := by
     cases hf : isFnTy T with
     | false => rfl
-    | true => have := isFnTy_erase hf; rw [he] at this; cases this
+    | true => have := isFnTy_erase hf; rw [he, hTs] at this; cases this
   intro E' w
   have hwf : O.WF (.has_type P E' w T') := tup_wf w hk
   refine ⟨hwf, fun hwt => ⟨_, ⟨_, hGg, rfl⟩, fun hb E hE0 => ?_⟩⟩

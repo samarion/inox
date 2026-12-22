@@ -436,6 +436,14 @@ def refChain : Ty → Option (List (Id × Expr))
   | .RefinementType y t p => (refChain t).map (· ++ [(y, p)])
   | _ => none
 
+theorem refChain_isFnTy : ∀ T : Ty, (refChain T).isSome = true → isFnTy T = false
+  | .IntegerType, _ => rfl
+  | .RefinementType _ T _, h => refChain_isFnTy T (by simpa [refChain] using h)
+  | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
+  | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
+  | .PropType, h | .SigmaType _ _, h | .FunctionType _ _, h | .PiType _ _, h => by cases h
+
 /-- The conjuncts of a conjunction. -/
 def chainAnds : Expr → List Expr
   | .And gs => gs
