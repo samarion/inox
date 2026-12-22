@@ -6,13 +6,14 @@ import Inox.Bridge.Props
 # The expressions of the query that compare function values
 
 An equality of two function values is stuck in the semantics, which compares closures by the
-proposition `ext_equal`. `hasFnEq` says that an expression of the query has such an equality
-where the reading `QH` of `Inox/Bridge/Props.lean` takes it (under negations, connectives,
+proposition `ext_equal`, and so is a call of a function that says where the applications of
+function values fail (`Sig.fail`), which evaluation never answers. `hasFnEq` says that an
+expression of the query has such an equality or such a call where the reading `QH` of `Inox/Bridge/Props.lean` takes it (under negations, connectives,
 conditionals and assumptions): such an expression doesn't evaluate, and holds in that reading
 instead. The facts of the reached calls are about the expressions of the query that evaluate, so
 they leave out these expressions (`queryEv`) and the base clauses that are their terms
 (`baseEv`). They keep, though, the terms of the conjuncts of these expressions that are neither
-connectives nor equalities of function values (`atomsQ`, `conjEv`): where the expression holds in
+connectives, equalities of function values nor such calls (`atomsQ`, `conjEv`): where the expression holds in
 the reading `QH`, such a conjunct evaluates to `true` (`atomsQ_qh` of `Inox/PropQuery.lean`), so
 the calls that it reaches give values.
 -/
@@ -46,9 +47,15 @@ def boolQ : Expr → Bool
   | .Assume _ b | .PropAssume _ b => boolQ b
   | _ => false
 
-/-- Whether `e` has an equality of function values where `QH` reads it: under negations,
-connectives, assumptions, conditionals (in their conditions too) and equalities of expressions
-of the type of the Booleans. -/
+/-- Whether the function `f` says where the applications of function values fail (`Sig.fail`). -/
+def failS (S : List Sig) (f : Id) : Bool :=
+  match findSig S f with
+  | some s => s.fail
+  | none => false
+
+/-- Whether `e` has an equality of function values, or the failure of an application of one
+(`failS`), where `QH` reads it: under negations, connectives, assumptions, conditionals (in their
+conditions too) and equalities of expressions of the type of the Booleans. -/
 def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .Equals a b => arrowTyB (tyE D S Γ a) || boolTyE (tyE D S Γ a) && (hasFnEq D S Γ a || hasFnEq D S Γ b)
   | .Not a => hasFnEq D S Γ a
@@ -57,23 +64,26 @@ def hasFnEq (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Boo
   | .IfExpr c a b => hasFnEq D S Γ c || hasFnEq D S Γ a || hasFnEq D S Γ b
   | .And es => es.attach.any fun ⟨e, _⟩ => hasFnEq D S Γ e
   | .Or es => es.attach.any fun ⟨e, _⟩ => hasFnEq D S Γ e
+  | .FunctionInvocation f [] _ => failS S f
   | _ => false
 
-/-- Whether the expression `q` of the query of `r` has an equality of function values. -/
+/-- Whether the expression `q` of the query of `r` has an equality of function values, or the
+failure of an application of one. -/
 def fnEqOf (r : TermSteps) (q : Expr) : Bool :=
   hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q
 
-/-- `e` is neither a connective, an assumption, a conditional, an equality of Booleans nor an
-equality of function values: it holds or doesn't in the reading `QH` only as it evaluates. -/
+/-- `e` is neither a connective, an assumption, a conditional, an equality of Booleans, an equality
+of function values nor the failure of an application: it holds or doesn't in the reading `QH` only as it evaluates. -/
 def leafQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .And _ | .Or _ | .Not _ | .Implies _ _ | .Assume _ _ | .PropAssume _ _
   | .IfExpr _ _ _ => false
   | .Equals a _ => !arrowTyB (tyE D S Γ a) && !boolTyE (tyE D S Γ a)
+  | .FunctionInvocation f [] _ => !failS S f
   | _ => true
 
 /-- The conjuncts of `e`, through its conjunctions and the bodies of its assumptions, that are
-neither connectives, conditionals, equalities of Booleans nor equalities of function values, or
-negations of such, and its assumptions: where `e` holds in the reading `QH`, each of them evaluates
+neither connectives, conditionals, equalities of Booleans, equalities of function values nor
+failures of applications, or negations of such, and its assumptions: where `e` holds in the reading `QH`, each of them evaluates
 to `true`. -/
 def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List Expr
   | .And es => es.attach.flatMap fun ⟨e, _⟩ => atomsQ D S Γ e
@@ -83,6 +93,7 @@ def atomsQ (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → List
   | .Or _ | .Implies _ _ | .IfExpr _ _ _ => []
   | .Equals a b =>
     if arrowTyB (tyE D S Γ a) || boolTyE (tyE D S Γ a) then [] else [.Equals a b]
+  | .FunctionInvocation f [] args => if failS S f then [] else [.FunctionInvocation f [] args]
   | e => [e]
 
 /-- The expressions of the query of `r` that evaluate where it holds: those without equalities of

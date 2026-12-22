@@ -557,7 +557,9 @@ from the hints like the dispatchers).
 
 - The model interprets it by whether the application of the function value to
   the arguments has no value, whatever the fuel (`Fails`, the last part of
-  `CallsOk`, `failInterp`).
+  `CallsOk`, `failInterp`). So does the reading of the query by the structure
+  of its propositions, where they don't evaluate (`QH.fails`, `QF.called`,
+  [`Bridge/Props.lean`](../Inox/Bridge/Props.lean)).
 - The typing of the program asks that the graph doesn't answer its calls and
   that it is no function of the program (`FailSig`). Evaluation never calls it,
   and no graph could answer its calls so, as a closure may call it on itself
@@ -1578,7 +1580,12 @@ conclusion is.
   lowered to has a value, and so has every application that this evaluates
   (`evaluates_ok`,
   [`Lowered/Evaluated.lean`](../Inox/Lowered/Evaluated.lean)). The other
-  disjuncts are then false (`noFail`, `noFail_false`).
+  disjuncts are then false (`noFail`, `noFail_false`). Where the query reads
+  function values as such, the functions that say where applications fail
+  aren't evaluated, and the disjuncts that call them don't hold in the reading
+  of the query that answers these calls by `Fails` (`QF.called`): the check
+  takes them there (`noFailQ`, `noFailQ_false`,
+  [`FailQ.lean`](../Inox/Joined/FailQ.lean)).
 - **Nested refinements.** The typing of a witness of nested refinements is
   lowered to the conjunction of what their predicates are lowered to, the
   innermost first (`typCheck`).
@@ -1646,7 +1653,8 @@ certificate gives (`Checked.truths`, `statements`,
 - **The variable.** The link matches `y` with a quantifier `e` of the
   constraints, or a call of a function whose body is one (`Link.tv`,
   `Link.truth`), such that all that the query says of `y` follows from the truth
-  of `e` (`truthDef`).
+  of `e` (`truthDef`), as constraints that hold are lowered, or as propositions are
+  (`plowTo`), where the counterexample is about function values.
 - **Its value.** A quantifier may neither hold nor fail, where one of its
   instances has no value. Where the query says what follows from `y`, its value is
   whether `e` holds, and otherwise whether `e` doesn't fail (`truthVal`,

@@ -112,22 +112,28 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
-theorem truthDefOk_inBs : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
-  funext q
-  unfold truthDefOk truthDef
-  simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs]
-  rfl
-
 theorem plowR_inBs : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs]
   rfl
 
+theorem plowTo_inBs : plowTo R r (L.withInBs bs) = plowTo R r L := by
+  funext q q'
+  unfold plowTo
+  simp only [plowR_inBs]
+
 theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by
   funext q
   unfold plowOk
-  simp only [plowR_inBs]
+  simp only [plowTo_inBs]
+
+theorem truthDefOk_inBs : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
+  funext q
+  unfold truthDefOk truthDef
+  simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs,
+    plowTo_inBs]
+  rfl
 
 theorem branchesOk_inBs (F A M Q p σ) (cs : List Constructor) :
     ∀ e, branchesOk F A M (L.withInBs bs) Q p σ cs e = branchesOk F A M L Q p σ cs e := by

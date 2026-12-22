@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Witnesses
 import Inox.Joined.Operands
+import Inox.Joined.FailQ
 
 /-!
 # Negated quantifiers over propositions
@@ -18,6 +19,7 @@ namespace Inox.Joined
 set_option linter.unusedSectionVars false
 
 open Inox.Semantics Inox.Bridge Inox.Lowered
+open Inox.Lowered.Evaluated (noFail)
 
 /-- What the base check of `falseQ` lowers: a Boolean expression, or the negation of one, to
 the expression of the query with the constants of lambdas read as calls. -/
@@ -61,7 +63,9 @@ def letCtx (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) : 
 /-- Whether `e`, where it is false, is lowered to `b'`, which then doesn't hold in the reading
 `QF`, where the parameters of its quantifiers are the variables of the query that witness them
 (`ω`). The guard of a quantifier may be the typings of its parameters, which `τok` checks
-(`typedGuardsOk`). The declared types of the variables in scope are `Δ`. -/
+(`typedGuardsOk`). A disjunction of what `e` is lowered to and of where its assumptions or its
+applications fail doesn't hold either, as these have values where what it is lowered to has one
+(`noFailQ`). The declared types of the variables in scope are `Δ`. -/
 def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (τok : TypGuards) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
     Nat → (Id → Option (Expr × LK)) → (Id → Option Ty) → Expr → Expr → Bool
@@ -73,6 +77,12 @@ def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
     | _ => false) ||
     (match b' with
     | .Implies (.BooleanLiteral true) b'' => falseQ S R L D Sq Γt τok cg ω n Γ Δ e b''
+    | .Or (b'' :: ms) => falseQ S R L D Sq Γt τok cg ω n Γ Δ e b'' &&
+      !hasFnEq D Sq Γt b'' && evalShape false b'' &&
+      (let low := fun q => (heldAssumes S Γ e).any fun (Γ', p) =>
+          lowersCheck S 1000 Γ' p (lamSubW L true q) .prim
+       if hasFnEq D Sq Γt (.Or ms) then noFailQ Sq low S.nf b'' 1000 [] (.Or ms)
+       else noFail low S.nf b'' 1000 [] (.Or ms))
     | _ => false) ||
     (match e, b' with
     | .Forall ps body, .Implies τ b'' => [wctx Γ cg ω ps, wctxD S Γ cg ω ps].any fun Γ' =>
@@ -82,7 +92,8 @@ def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
     plowN S (letCtx S D Sq Γt) (fun c e e' => lowersCheck S 1000 c.Γ e (lamSubW L true e') .prim)
       (fun c e' b'' => falseB S L c.Γ e' b'' ||
         c.top && (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
-      (fun _ => false) (fun _ => false) (fun c => fkR S R L true D Sq Γt c.Γ c.Δ)
-      (fun c => fkR S R L true D Sq Γt c.Γ c.Δ) 1000 ⟨Γ, Δ, true⟩ e b'
+      (fun _ => false) (fun _ => false)
+      (fun c a a' k => R.extEq && fkR S R L true D Sq Γt c.Γ c.Δ a a' k)
+      (fun c a a' k => R.extEq && fkR S R L true D Sq Γt c.Γ c.Δ a a' k) 1000 ⟨Γ, Δ, true⟩ e b'
 
 end Inox.Joined
