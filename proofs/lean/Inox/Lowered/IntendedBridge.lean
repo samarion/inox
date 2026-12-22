@@ -1077,17 +1077,6 @@ theorem lookup_zipBind_mem :
         exact hz.resolve_left hzp
       exact lookup_zipBind_mem hnd.2 hr z hz'
 
-/-- The lowering of the constructors of `S` is injective, and the fields of the datatypes whose
-equality it keeps are of kinds whose equality it keeps (`Ctors`): captured values of datatypes
-lowered to the same value are equal. -/
-def CapInj (S : LSig) : Prop :=
-  (∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d) ∧
-    ∀ c s tps ks, S.kinds c = some (s, tps, ks) → S.eqSorts s = true →
-      ks.all (eqKind S.eqSorts) = true
-
-theorem Ctors.capInj {Ps P : Program} {S : LSig} (h : Ctors Ps P S) : CapInj S :=
-  ⟨h.ctorInj, h.eqKinds⟩
-
 theorem lamArgV_same {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Option Ty} {env0 : Env}
     (hO : O.Sound) (hF : FunTys Tg) (hI : CapInj S) {c x : Id} {u1 u2 v : Value}
     (h1 : LamArgV S classCodes (TypedCd O Ps env0 Tg) c x u1 v)

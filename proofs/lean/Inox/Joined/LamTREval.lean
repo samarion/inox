@@ -37,7 +37,7 @@ theorem tr_scalar {T : Ty} {a b : Value} (h : TR O P T a b)
     refine ⟨?_, ?_⟩ <;> rcases hT with rfl | rfl | rfl <;>
       (cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha) <;>
       (cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb) <;>
-      simp_all [canonP, baseV]
+      simp_all [canonD, baseV]
 
 theorem er_eq_of_tr {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType)
     {r : Result Value} {g : Int → Result Value} (h : ER (TR O P T) r g) : ER Eq r g := by

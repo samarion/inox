@@ -40,8 +40,8 @@ theorem falseQ_inBs (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id �
   induction n with
   | zero => rfl
   | succ n ih =>
-    funext Γ X e b'
-    have hk : fkQ R (L.withInBs bs) D Sq Γt Γ X = fkQ R L D Sq Γt Γ X := rfl
+    funext Γ Δ e b'
+    have hk : fkR S R (L.withInBs bs) true D Sq Γt Γ Δ = fkR S R L true D Sq Γt Γ Δ := rfl
     unfold falseQ
     simp only [ih, hk]
     rfl
@@ -118,11 +118,23 @@ theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L :
   rw [h]
   rfl
 
+theorem holdOf_inBs : holdOf R r (L.withInBs bs) = holdOf R r L := by
+  funext q
+  unfold holdOf
+  simp only [sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs]
+  rfl
+
+theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
+  unfold witsAt
+  simp only [holdOf_inBs, wkeys_inBs]
+  rfl
+
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
-    lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs]
+    lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,
+    holdOf_inBs]
   rfl
 
 end
