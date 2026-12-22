@@ -2944,12 +2944,10 @@ private theorem hasVs_of_forall₂
     simp only [Inox.Bridge.HasVs]
     exact ⟨hv, hasVs_of_forall₂ hvs⟩
 
-private theorem apps_trV_ext {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.Expr → Bool}
+private theorem apps_trV_ext {O : Inox.Semantics.Oracle}
     {R : InputRead} {r : Inox.TermSteps} {L L0 : Link}
     (hD : Inox.Bridge.DataOk (Inox.Bridge.dataOf r))
-    (hlc : linkCheckWith qOk R r L = true)
     (hDisp : intendedDispCheck R L = true)
-    (hfnT : L.fnT.isEmpty = true)
     (hSD : (plainDatas (Inox.Bridge.dataOf r)).all
       (plainData (Inox.Bridge.dataOf r) (plainDatas (Inox.Bridge.dataOf r))) = true)
     (hAppEq : ∀ h, L0.appTy R h = L.appTy R h) :
@@ -3112,8 +3110,8 @@ private theorem scalar_of_vk {T : Id → Option (Id × List Inox.Semantics.Ty ×
   have hpr : ∀ {x : Inox.Semantics.Value}, Inox.Encoded.IsPrim x → Scalar x := by
     intro x h; cases x <;> simp [Inox.Encoded.IsPrim] at h <;> trivial
   cases h with
-  | any _ | mset _ _ _ | tupd _ | str _ => simp [Inox.Lowered.FK] at hf
-  | set _ _ _ | map _ _ _ _ _ _ | mmap _ _ _ _ _ _ => exact hp.elim
+  | any _ | mset _ _ _ | mmap _ _ _ _ _ _ | tupd _ | str _ => simp [Inox.Lowered.FK] at hf
+  | set _ _ _ | map _ _ _ _ _ _ => exact hp.elim
   | tupleNil | tupleCons _ _ => exact .inl ⟨_, rfl⟩
   | fn _ => simp [Inox.Lowered.FK] at hf
   | code hc =>
@@ -3150,7 +3148,7 @@ private theorem eq_of_disp {D : List Inox.Bridge.Data} (hD : Inox.Bridge.DataOk 
     simp only [Inox.canonD, Inox.Semantics.Value.TupleV.injEq] at he
     rcases scalar_of_vk hCd hp hf hx hv with ⟨ks, rfl⟩ | h | h
     · cases x <;> simp only [Inox.Lowered.VK] at hv
-      rw [eqs_of_disp hD hS hCd As (by simpa only [qArg] using hq) hp hf hx hv h1 h2 he]
+      rw [eqs_of_disp hD hS hCd As (by simpa only [qArg] using hq) hp hf hx hv h1.2 h2.2 he]
     · cases h
       rename_i vs'
       cases vs' with
@@ -3169,16 +3167,18 @@ private theorem eq_of_disp {D : List Inox.Bridge.Data} (hD : Inox.Bridge.DataOk 
     · cases x <;> simp [Inox.Lowered.VK] at hv
     · cases h
     · exact h.elim
-  | .IntegerType, _, _, v, v', hq, _, _, _, _, h1, h2, he
-  | .BooleanType, _, _, v, v', hq, _, _, _, _, h1, h2, he
-  | .RealType, _, _, v, v', hq, _, _, _, _, h1, h2, he
-  | .StringType, _, _, v, v', hq, _, _, _, _, h1, h2, he
-  | .BVType _ _, _, _, v, v', hq, _, _, _, _, h1, h2, he
-  | .ADTType _ _, _, _, v, v', hq, _, _, _, _, h1, h2, he =>
-    trV_inj_plain hD hS v v' _ (by
-        first | rfl | (rename_i Us; cases Us with
-          | nil => exact hq
-          | cons _ _ => simp [qArg] at hq)) h1 h2
+  | .IntegerType, _, _, v, v', _, _, _, _, _, h1, h2, he
+  | .BooleanType, _, _, v, v', _, _, _, _, _, h1, h2, he
+  | .RealType, _, _, v, v', _, _, _, _, _, h1, h2, he
+  | .StringType, _, _, v, v', _, _, _, _, _, h1, h2, he
+  | .BVType _ _, _, _, v, v', _, _, _, _, _, h1, h2, he => by
+    cases v <;> first
+      | (simp [Inox.Bridge.HasV] at h1; done)
+      | cases v' <;> first
+        | (simp [Inox.Bridge.HasV] at h2; done)
+        | simpa only [Inox.canonD] using he
+  | .ADTType _ [], _, _, v, v', hq, _, _, _, _, h1, h2, he =>
+    trV_inj_plain hD hS v v' _ (by simpa only [qArg, plainQField] using hq) h1 h2
       ((trV_canonD hD h1 h2 (foV_qArg hD hS v _ hq h1) (foV_qArg hD hS v' _ hq h2)).mpr he)
   | .UnitType, _, _, _, _, hq, _, _, _, _, _, _, _ | .CharType, _, _, _, _, hq, _, _, _, _, _, _, _
   | .FPType _ _, _, _, _, _, hq, _, _, _, _, _, _, _
@@ -3186,6 +3186,7 @@ private theorem eq_of_disp {D : List Inox.Bridge.Data} (hD : Inox.Bridge.DataOk 
   | .TypeParameter _, _, _, _, _, hq, _, _, _, _, _, _, _
   | .BagType _, _, _, _, _, hq, _, _, _, _, _, _, _
   | .FunctionType _ _, _, _, _, _, hq, _, _, _, _, _, _, _
+  | .ADTType _ (_ :: _), _, _, _, _, hq, _, _, _, _, _, _, _
   | .RefinementType _ _ _, _, _, _, _, hq, _, _, _, _, _, _, _
   | .PropType, _, _, _, _, hq, _, _, _, _, _, _, _ | .PiType _ _, _, _, _, _, hq, _, _, _, _, _, _, _
   | .SigmaType _ _, _, _, _, _, hq, _, _, _, _, _, _, _ => by simp [qArg] at hq
@@ -3873,7 +3874,7 @@ private theorem freeOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantic
           · rw [hBt]; trivial
           · rw [hBt]; trivial
         · intro h hh g hg j vs vs' hvs hvs' htr
-          exact apps_trV_ext hD hlc hDisp hfnT hSD hAppEq hh hAsOk hg j vs vs' hvs hvs' htr
+          exact apps_trV_ext hD hDisp hSD hAppEq hh hAsOk hg j vs vs' hvs hvs' htr
       | _ => simp [hps] at hmatch
   · intro s hs hf
     obtain ⟨b, hzb⟩ := freeBodies_zip_mem (R := R) (r := r) (L := L) hs
@@ -3913,7 +3914,7 @@ private theorem freeOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantic
             (Inox.Lowered.typedDom O R.program (.Env [] []) (intendedTg R L)) h ks k,
             by simp [linkIntendedGraph, Inox.Lowered.intendedGraph, happs]⟩
         · intro h hh g hg j vs vs' hvs hvs' htr
-          exact apps_trV_ext hD hlc hDisp hfnT hSD hAppEq hh hAsOk hg j vs vs' hvs hvs' htr
+          exact apps_trV_ext hD hDisp hSD hAppEq hh hAsOk hg j vs vs' hvs hvs' htr
       | _ => simp [hps] at hmatch
 
 private theorem lookup_interpretation_mem_intended {is : List Inox.Semantics.Interpretation}
@@ -4252,7 +4253,7 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
               rw [hks_int] at hHas hVKs
               exact hall_int ps.length xs vs' hHas hVKs
             subst xs
-            have hk_int : k = kindOfTy B := by
+            have hk_int : k = valK L.τ (L.elemData R) B := by
               have hresNone : L.resCode g = none := by
                 cases hrc : L.resCode g with
                 | none => rfl
@@ -4271,7 +4272,7 @@ private theorem rrOk_intended {O : Inox.Semantics.Oracle} {qOk : Inox.Semantics.
                     rcases hBc with rfl | rfl <;>
                     (simp only [Inox.Lowered.ktCheck, intendedTg, hAppg1] at hkt
                      cases Inox.Lowered.tyEq_eq _ _ _ hkt)
-              rcases hBc with rfl | rfl <;> simp [happs.2.2, hresNone, resKind, valK, kindOfTy]
+              rcases hBc with rfl | rfl <;> simp [happs.2.2, hresNone, resKind, valK]
             obtain ⟨ps0, b0, hmem_it⟩ := hIT.1 f (.PiType ps (.RefinementType y B p)) hmem_ut
             obtain ⟨ps1, b1, hlkp_it, hmem_it1⟩ := lookup_interpretation_mem_intended hmem_it
             have hiAt : interpAt R f [] =
