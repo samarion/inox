@@ -3557,9 +3557,8 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
   · rcases h with h | h
     · subst hSr hΓr
       exact instQuery_sound hO hTW hty hS hP hpw hEnv hM hqs hTy h
-    · simp only [Bool.and_eq_true] at h
-      subst hSr hΓr
-      refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hM hqs (hTy h.1) ?_ ?_ h.2
+    · subst hSr hΓr
+      refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hM hqs hTy ?_ ?_ h
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
         obtain ⟨he, hr⟩ := List.mem_filter.mp he
@@ -3579,8 +3578,7 @@ theorem holds_reachedCovered0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW
     subst hSr hΓr
     rcases Bool.or_eq_true_iff.mp hi with hi | hi
     · exact instQuery_sound hO hTW hty hS hP hpw hEnv hM hqs hTy hi
-    · simp only [Bool.and_eq_true] at hi
-      refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hM hqs (hTy hi.1) ?_ ?_ hi.2
+    · refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hM hqs hTy ?_ ?_ hi
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
         obtain ⟨he, hr⟩ := List.mem_filter.mp he

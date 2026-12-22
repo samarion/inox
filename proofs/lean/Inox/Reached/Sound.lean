@@ -1616,15 +1616,6 @@ theorem param_ids_lamParams : ∀ xs : List (Id × Ty), param_ids (lamParams xs)
     simp only [lamParams, List.map_cons, param_ids]
     exact congrArg _ (param_ids_lamParams xs)
 
-theorem bindValues_triples : ∀ (ks : List (native_String × SmtType)) (ws : List SmtValue),
-    bindValues ks ws = triples ks ws
-  | [], _ => by simp [bindValues, triples]
-  | (_, _) :: _, [] => by simp [bindValues, triples]
-  | (s, T) :: ks, w :: ws => by
-    have := bindValues_triples ks ws
-    simp only [bindValues] at this
-    simp [bindValues, triples, this]
-
 /-- The equation `e` of the applications of a lambda is that of the closure of its body, up to
 the value of its code: its first parameter is the code `c` of the lambda, of the type of the
 function values that a dispatcher `s` of `S` applies, the others are the parameters `xs` of the
@@ -3962,6 +3953,81 @@ theorem instQuery_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty
       exact eval_imp_true hty hM.wf hg
   · simp at h
 
+set_option linter.internalConstructors false in
+/-- An instance "body or failure" at any terms (`orFailInstA`) of a quantifier that holds as
+`QHolds` says, in a program without refinements. -/
+theorem orFailInstA_sound (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P) (hpl : ProgPlain D P) {n : Int}
+    {B : List (Sig × Expr)}
+    (hBs : ∀ q ∈ B, q.1 ∈ S ∧ HasBody G P q.1 q.2 ∧ HasTy D S q.1.params q.2 q.1.ret)
+    {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) {M : SmtModel}
+    (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {C : List SmtTerm} (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
+    {K : List (SmtTerm × Bool)} (hK : KSound M K) {q : Expr} {Q ψ : Term}
+    (h : orFailInstA D S Γ B C K q Q ψ = true)
+    (hQ : QHolds G O P D S (qForalls q) n Γ env M (__eo_to_smt Q)) :
+    __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
+  unfold orFailInstA at h
+  split at h
+  swap
+  · cases h
+  next φ l =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨hφt, hl⟩, hR⟩, hi⟩, hm⟩ := h
+  split at hm
+  swap
+  · cases hm
+  next us _ =>
+  have hφl : __smtx_model_eval M (__eo_to_smt φ) = SmtValue.Boolean true ∨
+      __smtx_model_eval M (__eo_to_smt l) = SmtValue.Boolean true := by
+    have hQS : ∀ p, Formula D S Γ p → tr D S Γ p = __eo_to_smt Q → PHolds G O P n env p →
+        FSafe D S Γ p → __smtx_model_eval M (__eo_to_smt φ) = SmtValue.Boolean true :=
+      fun p hp htr hpv hs => Inox.Instantiate.instanceOf_sound hw hi
+        (htr ▸ ev_formula hO hty hS hP.data hpl (fun m => call_ty' hO hty hS hP m) hp
+          (htr ▸ hR) hE hBd hpv hs hw hc hV)
+    rcases hQ with hQ | ⟨p, hp, htr, hpv, _, hfs⟩
+    · exact .inl (Inox.Instantiate.instanceOf_sound hw hi hQ)
+    rcases hfs with hfs | hmem
+    · exact .inl (hQS p hp htr hpv hfs)
+    have hm' := List.all_eq_true.mp hm p hmem
+    simp only [htr, decide_true, Bool.not_true, Bool.false_or, Bool.or_eq_true] at hm'
+    rcases hm' with hs | hfa
+    · exact .inl (hQS p hp htr hpv (fsafeB_spec hs))
+    split at hfa
+    swap
+    · cases hfa
+    next b f hf =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hfa
+    obtain ⟨rfl, he⟩ := hfa
+    have hR' : qNoReal (tr D S Γ p) = true := htr ▸ hR
+    have key : __smtx_model_eval M (__eo_to_smt φ) = SmtValue.Boolean true ∨
+        __smtx_model_eval M f = SmtValue.Boolean true := by
+      cases hp with
+      | leaf hb =>
+        have := (ev hO hty hS hP.data (call_ty' hO hty hS hP n) hb env _ hE
+          (eval_of_pHolds hb hpv)).2 M hw (hc n) hV
+        rw [htr] at this
+        exact .inl (Inox.Instantiate.instanceOf_sound hw hi this)
+      | @forall_ x T b hB hb =>
+        have hR1 := qNoReal_forall hR'
+        exact forall_fail_at (ps := [(x, T)]) hO hty hS hP hpl hBs hE hBd hw hc hV
+          (by simpa using hB) (by simp) (fun p hp => hR1 p (by simpa [paramPairs] using hp)) hb hpv hf
+      | @foralls ps b hne hB hn hb =>
+        have hR1 := qNoReal_forall hR'
+        exact forall_fail_at hO hty hS hP hpl hBs hE hBd hw hc hV hB hn
+          (fun p hp => hR1 p (by simpa [paramPairs_map] using hp)) hb hpv hf
+    exact key.imp_right fun h1 => eval_of_entailed_imp hty hw hC hK hl he h1
+  show __smtx_model_eval_or (__smtx_model_eval M (__eo_to_smt φ))
+    (__smtx_model_eval M (__eo_to_smt l)) = _
+  obtain ⟨bl, hbl⟩ := eval_bool hty hw hl
+  rcases hφl with h1 | h1
+  · rw [h1, hbl]
+    cases bl <;> rfl
+  · rw [h1]
+    obtain ⟨bφ, hbφ⟩ := eval_bool hty hw hφt
+    rw [hbφ]
+    cases bφ <;> rfl
+
 /-- `orFailInst` under an optional guard (`orFailInstW`). -/
 theorem orFailInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
@@ -3971,16 +4037,24 @@ theorem orFailInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
     (hBs : ∀ q ∈ B, q.1 ∈ S ∧ HasBody G P q.1 q.2 ∧ HasTy D S q.1.params q.2 q.1.ret)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) {M : SmtModel}
     (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
-    (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
+    {typed : Bool}
+    (hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
     {C : List SmtTerm} (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {q : Expr} {Q ψ : Term}
-    (h : orFailInstW D S Γ B C K q Q ψ = true)
+    (h : orFailInstW D S Γ R.isEmpty typed B C K q Q ψ = true)
     (hQ : QHolds G O P D S (qForalls q) n Γ env M (__eo_to_smt Q)) :
     __smtx_model_eval M (__eo_to_smt ψ) = SmtValue.Boolean true := by
+  have hT : ∀ {φ}, orFailInstT D S Γ R.isEmpty typed B C K q Q φ = true →
+      __smtx_model_eval M (__eo_to_smt φ) = SmtValue.Boolean true := fun {φ} h => by
+    simp only [orFailInstT, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨ht, h⟩ | ⟨hR, h⟩
+    · exact orFailInst_sound hO hTW hty hS hP hpw hBs hE hBd hw hc hV (hTy ht) hC hK h hQ
+    · exact orFailInstA_sound hO hty hS hP
+        (progPlain_programWithR_nil hpw (List.isEmpty_iff.mp hR)) hBs hE hBd hw hc hV hC hK h hQ
   unfold orFailInstW at h
   rcases Bool.or_eq_true_iff.mp h with h | h
-  · exact orFailInst_sound hO hTW hty hS hP hpw hBs hE hBd hw hc hV hTy hC hK h hQ
+  · exact hT h
   · cases hi : impOf ψ with
     | none => rw [hi] at h; cases h
     | some q' =>
@@ -3990,7 +4064,7 @@ theorem orFailInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
       rw [impOf_eq hi]
       show __smtx_model_eval_imp (__smtx_model_eval M (__eo_to_smt τ))
         (__smtx_model_eval M (__eo_to_smt φ)) = _
-      rw [orFailInst_sound hO hTW hty hS hP hpw hBs hE hBd hw hc hV hTy hC hK h.2 hQ]
+      rw [hT h.2]
       exact eval_imp_true hty hw h.1
 
 /-- A query clause `g → ψ` where `ψ` is, possibly under a guard, an instance of a quantifier that
@@ -4002,12 +4076,13 @@ theorem orFailQuery_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {qs : List Expr}
     (hqs : ∀ q ∈ qs, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    (hTy : ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
+    {typed : Bool}
+    (hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true)
     {B : List (Sig × Expr)}
     (hBs : ∀ q ∈ B, q.1 ∈ S ∧ HasBody G P q.1 q.2 ∧ HasTy D S q.1.params q.2 q.1.ret)
     {C : List SmtTerm} (hC : ∀ c ∈ C, __smtx_model_eval M c = SmtValue.Boolean true)
-    {Qs : List Term} {t : Term} (h : p.orFailQuery D S Γ qs Qs B C t = true) :
+    {Qs : List Term} {t : Term} (h : p.orFailQuery D S Γ R.isEmpty typed qs Qs B C t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   unfold Paths.orFailQuery at h
   split at h

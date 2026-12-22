@@ -77,7 +77,7 @@ def asmClauses (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     if p.assumedQuery D S Γ qs plain (.imp (.Boolean true) ψ) then smtConjuncts ψ else []
 
 /-- The clauses that the lemmas of the query decide in the intended model, generalized to arbitrary
-refinements `Rf` and `typed`: `instQuery` (and, where `typed`, `orFailQuery`) directly or via
+refinements `Rf` and `typed`: `instQuery` (and `orFailQuery`) directly or via
 `substitutedE ++ foldedE`, and `assumedQuery`. -/
 def queryIT (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : Bool :=
   let p := pathsI r
@@ -87,7 +87,7 @@ def queryIT (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : B
   let qs := queryEv r
   let Qs := r.query.flatMap Inox.Instantiate.foralls
   let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
-    typed && p.orFailQuery D S Γ qs Qs
+    p.orFailQuery D S Γ Rf.isEmpty typed qs Qs
       (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t
   iq t ||
@@ -349,7 +349,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
   · subst hDr hSr hΓr
     rcases H with h | H
     · exact instQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy h
-    · refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hC hqs (hTy H.1) ?_ ?_ H.2
+    · refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy ?_ ?_ H
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
         obtain ⟨he, hr⟩ := List.mem_filter.mp he
@@ -368,7 +368,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     subst hDr hSr hΓr
     rcases H with hi | H
     · exact instQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy hi
-    · refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hC hqs (hTy H.1) ?_ ?_ H.2
+    · refine orFailQuery_sound hO hTW hty hS hP hpw hEnv hC hqs hTy ?_ ?_ H
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
         obtain ⟨he, hr⟩ := List.mem_filter.mp he

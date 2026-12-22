@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.PredCheck
 import Inox.Reached.BodyInst2
+import Inox.Reached.FailInst
 
 namespace Inox.Bridge
 
@@ -820,24 +821,50 @@ def orFailInst (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (B : List (
     | none => false
   | _ => false
 
-/-- `orFailInst`, maybe implied by a Boolean `τ`, `(=> τ ψ)`. -/
-def orFailInstW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (B : List (Sig × Expr))
+/-- `orFailInst` for an instance at any terms, of a quantifier of any number of parameters
+(`failInst`), none of them with reals, in a program without refinements. -/
+def orFailInstA (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (B : List (Sig × Expr))
     (C : List SmtTerm) (K : List (SmtTerm × Bool)) (q : Expr) (Q ψ : Term) : Bool :=
-  orFailInst D S Γ B C K q Q ψ || match impOf ψ with
-    | some (τ, φ) => decide (__smtx_typeof (__eo_to_smt τ) = .Bool) && orFailInst D S Γ B C K q Q φ
+  match ψ with
+  | .Apply (.Apply (.UOp .or) φ) l =>
+    decide (__smtx_typeof (__eo_to_smt φ) = .Bool) && decide (__smtx_typeof (__eo_to_smt l) = .Bool) &&
+    qNoReal (__eo_to_smt Q) && Inox.Instantiate.instanceOf Q φ && match instTermsOf Q φ with
+    | some us => (qForalls q).all fun p =>
+        !decide (tr D S Γ p = __eo_to_smt Q) || fsafeB D S Γ p ||
+          match failInst D S B Γ p us with
+          | some (b, f) => decide (b = __eo_to_smt φ) && entailedBy [] C K (.imp f (__eo_to_smt l))
+          | none => false
+    | none => false
+  | _ => false
+
+/-- `orFailInst` where the variables of the query are of their types in the program (`typed`), or
+`orFailInstA` where the program has no refinements (`plain`). -/
+def orFailInstT (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (plain typed : Bool)
+    (B : List (Sig × Expr)) (C : List SmtTerm) (K : List (SmtTerm × Bool)) (q : Expr)
+    (Q ψ : Term) : Bool :=
+  typed && orFailInst D S Γ B C K q Q ψ || plain && orFailInstA D S Γ B C K q Q ψ
+
+/-- `orFailInstT`, maybe implied by a Boolean `τ`, `(=> τ ψ)`. -/
+def orFailInstW (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (plain typed : Bool)
+    (B : List (Sig × Expr)) (C : List SmtTerm) (K : List (SmtTerm × Bool)) (q : Expr)
+    (Q ψ : Term) : Bool :=
+  orFailInstT D S Γ plain typed B C K q Q ψ || match impOf ψ with
+    | some (τ, φ) => decide (__smtx_typeof (__eo_to_smt τ) = .Bool) &&
+        orFailInstT D S Γ plain typed B C K q Q φ
     | none => false
 
 /-- `t` is `(=> g ψ)`, where `ψ` is an instance "body or failure" (`orFailInstW`) of a universal
 quantifier `Q` of `Qs` that is an assumption that the evaluation of an expression of the query
 `qs` goes through, under the literals that `g` makes known, by the clauses `C`. -/
 def Paths.orFailQuery (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
-    (qs : List Expr) (Qs : List Term) (B : List (Sig × Expr)) (C : List SmtTerm) : Term → Bool
+    (plain typed : Bool) (qs : List Expr) (Qs : List Term) (B : List (Sig × Expr))
+    (C : List SmtTerm) : Term → Bool
   | .Apply (.Apply (.UOp .imp) g) ψ =>
     decide (__smtx_typeof (__eo_to_smt g) = .Bool) &&
       decide (__smtx_typeof (__eo_to_smt ψ) = .Bool) &&
       let K := p.under (__eo_to_smt g)
       Qs.any fun Q => qs.any fun q =>
-        assumesW D S Γ (fun t => t) K (__eo_to_smt Q) q && orFailInstW D S Γ B C K q Q ψ
+        assumesW D S Γ (fun t => t) K (__eo_to_smt Q) q && orFailInstW D S Γ plain typed B C K q Q ψ
   | _ => false
 
 /-- `t` is `(=> g ψ)`, where `ψ` is an instance of a universal quantifier `Q` of `Qs` that is an
@@ -881,7 +908,7 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
   let Qs := r.query.flatMap Inox.Instantiate.foralls
   let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
-    typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
+    p.orFailQuery D S Γ R.isEmpty typed qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t
   let instE := Std.HashSet.ofList (((substitutedE r ++ foldedE r).filter fun q =>
     decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2).map (·.1))
