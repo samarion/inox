@@ -34,15 +34,16 @@ theorem freeBodies_inBs : freeBodies R r (L.withInBs bs) = freeBodies R r L := r
 theorem linkProgram_inBs : linkProgram R r (L.withInBs bs) = linkProgram R r L := rfl
 
 theorem falseQ_inBs (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
-    (cg : List (Ty × Id)) (ω : List (Id × Id)) :
-    falseQ S R (L.withInBs bs) D Sq Γt cg ω = falseQ S R L D Sq Γt cg ω := by
+    (τok : TypGuards) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+    falseQ S R (L.withInBs bs) D Sq Γt τok cg ω = falseQ S R L D Sq Γt τok cg ω := by
   funext n
   induction n with
   | zero => rfl
   | succ n ih =>
     funext Γ X e b'
     have hk : fkQ R (L.withInBs bs) D Sq Γt Γ X = fkQ R L D Sq Γt Γ X := rfl
-    simp only [falseQ, ih, hk]
+    unfold falseQ
+    simp only [ih, hk]
     rfl
 
 theorem pathsTo_inBs (S : LSig) (Γ : Id → Option (Expr × LK)) :
@@ -53,11 +54,28 @@ theorem pathsTo_inBs (S : LSig) (Γ : Id → Option (Expr × LK)) :
     simp only [pathsTo_inBs S Γ n]
     rfl
 
+theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) :
+    ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
+      unfTypingOk R (L.withInBs bs) Γ n es T κ a = unfTypingOk R L Γ n es T κ a
+  | 0, _, _, _, _ => rfl
+  | n + 1, es, T, κ, a => by
+    have ih : unfTypingOk R (L.withInBs bs) Γ n = unfTypingOk R L Γ n := by
+      funext es T κ a; exact unfTypingOk_inBs Γ n es T κ a
+    unfold unfTypingOk
+    simp only [ih]
+    rfl
+
+theorem typGuards_inBs : typGuards R (L.withInBs bs) = typGuards R L := by
+  funext Γ x T g; simp only [typGuards, unfTypingOk_inBs]
+
+theorem setTypingAsm_inBs (Γs : List (Id × Ty)) :
+    setTypingAsm R (L.withInBs bs) Γs = setTypingAsm R L Γs := rfl
+
 theorem typedAsm_inBs (Γs : List (Id × Ty)) :
     typedAsm R (L.withInBs bs) Γs = typedAsm R L Γs := by
   funext a
   unfold typedAsm pathTypedAsm witTypedAsm depTypedAsm pathTypedIn
-  simp only [pathsTo_inBs]
+  simp only [pathsTo_inBs, unfTypingOk_inBs, setTypingAsm_inBs]
   rfl
 
 theorem typedAsmsOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) (n : Nat) :
@@ -71,6 +89,15 @@ theorem typedAsmsOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) (n : Nat) 
 theorem strippedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     strippedOk R (L.withInBs bs) Γs ok = strippedOk R L Γs ok := by
   funext q; simp only [strippedOk, typedAsm_inBs]
+
+theorem lowerOkW_inBs (M : List (Id × List Ty × Id)) :
+    lowerOkW R r (L.withInBs bs) M = lowerOkW R r L M := rfl
+
+theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by
+  funext q
+  unfold plowOk
+  simp only [falseQ_inBs, typGuards_inBs]
+  rfl
 
 theorem branchesOk_inBs (F A M Q p σ) (cs : List Constructor) :
     ∀ e, branchesOk F A M (L.withInBs bs) Q p σ cs e = branchesOk F A M L Q p σ cs e := by
@@ -89,7 +116,7 @@ theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L :
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
-    falseQ_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs]
+    lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs]
   rfl
 
 end

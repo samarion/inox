@@ -420,28 +420,28 @@ def cxCoversI (r : TermSteps) (c : Refute.RCache) (t : Term) : Bool :=
   let cg := entailCacheR [] (Thunk.mk fun _ => c.extend (lits (__eo_to_smt (guardOf t)) true))
   cxCoveredByE r c0.entailedBy cg.entailedBy t || cxCongBE r cg.entailedBy t
 
-/-- What `cxCoversI` decides holds where the clauses before the fact and `CxOk` do. -/
+/-- What `cxCoversI` decides from a cache of clauses that hold does where the clauses before the
+fact and `CxOk` do. -/
 theorem cxCoversI_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hwf : model_wf M)
     (hcx : CxOk r M) {pre : List Term}
     (hA : ∀ a ∈ extend r.base r.fresh ++ pre,
-      __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) {t : Term}
-    (h : cxCoversI r (accOf r pre) t = true) :
+      __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) {c : Refute.RCache}
+    (hc : c.Sound M) {t : Term} (h : cxCoversI r c t = true) :
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   have hcx' := cxOkJ_of hcx hA (fun a ha => List.mem_append_left _ ha)
   have hgood : Good [] M := fun _ he => absurd he List.not_mem_nil
-  have hc := accOf_sound hty hwf hA
-  have hE0 : ∀ φ, (entailCacheR [] (Thunk.mk fun _ => accOf r pre)).entailedBy φ = true →
+  have hE0 : ∀ φ, (entailCacheR [] (Thunk.mk fun _ => c)).entailedBy φ = true →
       __smtx_model_eval M φ = SmtValue.Boolean true :=
-    fun _ he => entailCacheR_sound (rc := Thunk.mk fun _ => accOf r pre) hty hgood hwf hc he
+    fun _ he => entailCacheR_sound (rc := Thunk.mk fun _ => c) hty hgood hwf hc he
   have hEg : ∀ g φ, t = .Apply (.Apply (.UOp .imp) g) φ →
       __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean true →
       ∀ ψ, (entailCacheR [] (Thunk.mk fun _ =>
-        (accOf r pre).extend (lits (__eo_to_smt (guardOf t)) true))).entailedBy ψ = true →
+        c.extend (lits (__eo_to_smt (guardOf t)) true))).entailedBy ψ = true →
       __smtx_model_eval M ψ = SmtValue.Boolean true := by
     intro g φ ht hg ψ he
     subst ht
     exact entailCacheR_sound
-      (rc := Thunk.mk fun _ => (accOf r pre).extend (lits (__eo_to_smt g) true)) hty hgood hwf
+      (rc := Thunk.mk fun _ => c.extend (lits (__eo_to_smt g) true)) hty hgood hwf
       (Refute.RCache.extend_sound hty hwf hc (lits_sound _ true hg)) he
   simp only [cxCoversI, Bool.or_eq_true] at h
   rcases h with h | h

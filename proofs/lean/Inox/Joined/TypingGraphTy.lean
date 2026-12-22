@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Lowered.KindLike
 import Inox.Lowered.TypingClauses
 import Inox.Bridge.Translation
 
@@ -11,6 +12,10 @@ the same for arguments with the same SMT values (`GraphTy`). The typing of the l
 same elements in another order that are the same set. `typingGS` is its closure under the SMT
 values: the typing symbol of `T` holds of a value where some value of the same SMT value is the
 lowering of a value of `T`.
+
+A kind of function values names the graph that applies them, which is of a variable and not of its
+type, so the values of a type are those of all the kinds that are the same up to these graphs
+(`LK.like`, `TypingAt`).
 
 - `graphTy_typingGS`: a graph that answers a typing symbol, a function of one parameter to the
   Booleans, by `typingGS` answers it as `GraphTy` asks, for every type.
@@ -34,7 +39,7 @@ intended model, as a function of the SMT values: `true` at the values of the sam
 the lowering of a value of `T`. -/
 noncomputable def typingGS (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id)
     (C : Codes) (env : Env) (k : LK) (T : Ty) : List Value → Result Value
-  | [w] => .Ok (.BoolV (decide (∃ v', trV D v' = trV D w ∧ TypingOf O Ps K C env k T v')))
+  | [w] => .Ok (.BoolV (decide (∃ v', trV D v' = trV D w ∧ TypingAt O Ps K C env k T v')))
   | _ => .Stuck
 
 /-- A graph that answers a typing symbol by `typingGS` answers it as `GraphTy` asks. -/
@@ -61,37 +66,38 @@ theorem graphTy_typingGS {G : Graph} {D : List Data} {O : Oracle} {Ps : Program}
 
 open Classical in
 /-- Where the call of a typing symbol is `true`, a value of the same SMT value is the lowering of
-a value of the type. -/
+a value of the type, at a kind like that of the symbol. -/
 theorem typingGS_true {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value}
     (h : typingGS D O Ps K C env k T [w] = .Ok (.BoolV true)) :
-    ∃ v', trV D v' = trV D w ∧ ∃ v, LTyped O Ps K C env k T v v' := by
+    ∃ v', trV D v' = trV D w ∧ ∃ k', k.like k' = true ∧ ∃ v, LTyped O Ps K C env k' T v v' := by
   unfold typingGS at h
   simp only [Result.Ok.injEq, Value.BoolV.injEq] at h
   exact of_decide_eq_true h
 
 open Classical in
-/-- The call of a typing symbol is `true` at the lowering of a value of the type. -/
+/-- The call of a typing symbol is `true` at the lowering of a value of the type, at a kind like
+that of the symbol. -/
 theorem typingGS_of {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
-    {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
-    (h : LTyped O Ps K C env k T v v') :
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {v' : Value}
+    (h : TypingAt O Ps K C env k T v') :
     typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true) := by
   unfold typingGS
   exact congrArg (fun b => Result.Ok (Value.BoolV b))
-    (decide_eq_true (show ∃ u', trV D u' = trV D v' ∧ TypingOf O Ps K C env k T u' from
-      ⟨v', rfl, v, h⟩))
+    (decide_eq_true (show ∃ u', trV D u' = trV D v' ∧ TypingAt O Ps K C env k T u' from
+      ⟨v', rfl, h⟩))
 
 /-- Where the SMT values of the type are those of one value each (`trV` is injective on them),
 `typingGS` is `typingG`. -/
 theorem typingGS_eq {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
-    {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value} (hk : k.noFn = true)
     (hinj : ∀ v', trV D v' = trV D w → TypingOf O Ps K C env k T v' → v' = w) :
     typingGS D O Ps K C env k T [w] = typingG O Ps K C env k T [w] := by
   unfold typingGS typingG
   refine congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_decide.mpr ⟨?_, ?_⟩)
   · rintro ⟨v', he, ht⟩
-    exact hinj v' he ht ▸ ht
+    exact hinj v' he ((typingAt_iff hk).mp ht) ▸ (typingAt_iff hk).mp ht
   · intro ht
-    exact ⟨w, rfl, ht⟩
+    exact ⟨w, rfl, typingAt_of ht⟩
 
 end Inox.Joined
