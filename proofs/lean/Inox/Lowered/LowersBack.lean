@@ -370,6 +370,48 @@ theorem bool_match (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
     H.hO (show fuel ≤ max m fuel by omega) c' env')).ok hl
   rw [h1] at h2; exact h2
 
+/-- The arguments of the input, where they halt and the lowered ones have values: they get stuck,
+or have values of their kinds that relate to the lowered ones. -/
+theorem args_back (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
+    {Γ : Id → Option (Expr × LK)} {es es' : List Expr} {ks : List LK}
+    (ha : Lowers (S.at Θ) Γ (.Tuple es) (.Tuple es') (.tuple ks)) {B : Int} {env env' : Env}
+    (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (hTy : TyOk O Θ env)
+    (hT : Halts O Ps env (.Tuple es)) {fuel : Int} {ws : List Value}
+    (hws : feval_list G O P fuel env' es' = .Ok ws) :
+    ∃ N, (∀ f, N ≤ f → feval_list noGraph O Ps f env es = .Stuck) ∨
+      ∃ vs, (∀ f, N ≤ f → feval_list noGraph O Ps f env es = .Ok vs) ∧
+        Has S.kinds Cd (.tuple ks) (.TupleV vs) ∧ VKs S.ctors C ks vs ws CT := by
+  obtain ⟨N, r, hr, hN⟩ := halts_stable H.hO hT
+  cases r with
+  | OutOfFuel => exact absurd rfl hr
+  | Stuck => exact ⟨N, .inl fun f hf => tuple_stuck.mp (hN f hf)⟩
+  | Ok tv =>
+    have hT0 := hN N (Int.le_refl _)
+    have hl : ∃ vs, tv = .TupleV vs ∧
+        ∀ f, N ≤ f → feval_list noGraph O Ps f env es = .Ok vs := by
+      have h0 := hT0
+      simp only [fevalA] at h0
+      split at h0
+      · next vs hvs =>
+        cases h0
+        exact ⟨vs, rfl, fun f hf => by
+          have := hN f hf; simp only [fevalA] at this; split at this
+          · next vs2 hvs2 => cases this; exact hvs2
+          · cases this
+          · cases this⟩
+      · cases h0
+      · cases h0
+    obtain ⟨vs, rfl, hvs⟩ := hl
+    obtain ⟨hHas, t', rt, Ne1, -, e1⟩ :=
+      (H.both N.toNat ha).1 B env env' hΓ hTy N (Int.self_le_toNat N) _ hT0
+    obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+    have h1 := (Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) H.hO
+      (show fuel ≤ max fuel (max N Ne1) by omega) (.Tuple es') env').ok
+      (show feval G O P fuel env' (.Tuple es') = .Ok (.TupleV ws) by simp only [fevalA, hws])
+    rw [e1 _ (by omega)] at h1
+    cases h1
+    exact ⟨N, .inr ⟨vs, hvs, hHas, hvrs⟩⟩
+
 /-- `peel` of an expression that has a value has one. -/
 theorem peel_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     (e : Expr) : ∀ {v : Value}, fevalA A G O P fuel env e = .Ok v →
@@ -1519,7 +1561,41 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) :
     intro Bf env env' hΓ hTy fuel hfn v' hv
     exact ⟨0, by simp [fevalA]⟩
   case call f g ks k0 tps tps' es es' hf hi ha iha =>
-    sorry
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨tparams, params, params', body, body', hFS, hFP, hnd, hl1, hl2, hlow⟩ :=
+      H.hF f g ks k0 hf
+    simp only [peelK, peel, fevalA] at hv
+    split at hv
+    · next ws hws =>
+      have hT : feval G O P fuel env' (.Tuple es') = .Ok (.TupleV ws) := by
+        simp only [fevalA, hws]
+      obtain ⟨N0, hst | ⟨vs, hvs, hHas, hvrs⟩⟩ := args_back H ha hΓ hTy
+        (iha Bf env env' hΓ hTy fuel hfn _ hT) hws
+      · exact ⟨N0, by simp [fevalA, hst N0 (Int.le_refl _)]⟩
+      obtain ⟨hpos, bs', hbs', hbody⟩ := fcall_inv (H.hG f g ks k0 hf) hFP hv
+      obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := params) (vs := vs)
+        (by rw [hl1, (vks_length hvrs).2])
+      obtain ⟨bs'', hbs'', hl⟩ := bind_lowered hnd hl1 hl2 hHas hvrs hbs
+      rw [hbs''] at hbs'
+      cases hbs'
+      cases m with
+      | zero => omega
+      | succ m0 =>
+      have hTyf : TyOk O (match S.finst f with
+          | some θ => tparams.zip θ
+          | none => []) (Env.Env (bind_types tparams tps (env_types env)) bs) := by
+        rcases hfi : S.finst f with _ | θ
+        · exact tyOk_nil _ _
+        · exact tyOk_bind hO (tysAt_resolve hO hTy (hi θ hfi))
+      obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
+        (ihm m0 (Nat.lt_succ_self m0) hlow 0 _ _ (envOk_params hl 0) hTyf (fuel - 1) (by omega)
+          _ (peel_ok _ hbody).choose_spec)
+      refine ⟨max (max N0 (N1 + 1)) 1, ?_⟩
+      simp only [fevalA, hvs (max (max N0 (N1 + 1)) 1) (by omega)]
+      rw [fcall_fun (G := noGraph) rfl hFS (by omega) _ _ hbs, hN1 _ (by omega)]
+      exact hr1
+    · cases hv
+    · cases hv
   case inline f tps es e' k0 ps body hf h0 hl hb ht ihb =>
     sorry
   case beta ps b es e' k0 hb ht hl ihb =>
