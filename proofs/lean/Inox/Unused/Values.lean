@@ -139,7 +139,7 @@ theorem Vars.capture {e : Expr} {tys : List TypeBinding} {vars : List Binding}
 /-! ## The bindings of type parameters -/
 
 theorem tyOk_bind {dom : Nat → Prop} {tys : List TypeBinding} : ∀ {tparams : List Id}
-    {tps : List Ty}, RDat C (TyOk C tys) dom tps → ∀ x, bound dom tparams x →
+    {tps : List Ty}, RDat C (TyOk C tys) dom tps → ∀ x, domOk dom tparams x →
       TyOk C (bind_types tparams tps tys) x := by
   intro tparams
   induction tparams generalizing dom with

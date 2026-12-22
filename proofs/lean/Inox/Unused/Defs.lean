@@ -165,7 +165,7 @@ def Vars (C : Reach) (p : Id → Bool) (vars : List Binding) : Prop :=
   ∀ x v, p x = true → lookup_var vars x = .Ok v → RV C v
 
 /-- The type parameters `tparams` that are only at positions of `dom`, and all other names. -/
-def bound (dom : Nat → Prop) (tparams : List Id) (x : Id) : Prop :=
+def domOk (dom : Nat → Prop) (tparams : List Id) (x : Id) : Prop :=
   ∀ i, tparams[i]? = some x → dom i
 
 def funs : Program → List FunDef | .Program fs _ _ _ _ _ => fs
@@ -180,7 +180,7 @@ they share. -/
 structure Reach.Agree (C : Reach) (P Q : Program) : Prop where
   fn : ∀ f, C.fn f → lookup_fun (funs P) f = lookup_fun (funs Q) f ∧
     ∀ g tparams ps pts r b, lookup_fun (funs P) f = .Ok (.FunDef g tparams ps pts r b) →
-      RE C (bound (C.fnDom f) tparams) b
+      RE C (domOk (C.fnDom f) tparams) b
   interp : ∀ f, C.interp f → ∀ tps,
     lookup_interpretation (interps P) f tps = lookup_interpretation (interps Q) f tps ∧
     ∀ g ts ps b, lookup_interpretation (interps P) f tps = .Ok (.Interpretation g ts ps b) →
@@ -196,7 +196,7 @@ structure Reach.Agree (C : Reach) (P Q : Program) : Prop where
       lookup_ctor (ctors Q) c = .Ok (.Constructor d s fields) →
       C.ctor c ∧ (∀ i, C.ctorDom c i → C.sortDom s i) ∧
       ∀ s' tparams inv eq, lookup_sort (sorts P) s = .Ok (.Sort s' tparams inv eq) →
-        RDps C (bound (C.sortDom s) tparams) fields
+        RDps C (domOk (C.sortDom s) tparams) fields
   sameEq : feq P = feq Q
   sameTypes : ftypes P = ftypes Q
   noFunEq : C.noFunEq → feq P = .NoFunctionEquality
