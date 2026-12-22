@@ -30,10 +30,11 @@ def stripAll : List Value → List Value
   | v :: vs => strip v :: stripAll vs
 end
 
-/-- Values of flat kinds. -/
+/-- Values of flat kinds, and those of a type parameter. -/
 inductive FlatV (S : Sig) : Kind → Value → Prop where
   | int (n : Int) : FlatV S .int (.IntV n)
   | bool (b : Bool) : FlatV S .bool (.BoolV b)
+  | gen (a : Id) (i : Int) : FlatV S (.other a) (.GenericV a i)
   | tupleNil : FlatV S (.tuple []) (.TupleV [])
   | tupleCons {k : Kind} {ks : List Kind} {v : Value} {vs : List Value} (h : FlatV S k v)
       (hr : FlatV S (.tuple ks) (.TupleV vs)) : FlatV S (.tuple (k :: ks)) (.TupleV (v :: vs))
@@ -68,7 +69,7 @@ theorem flatV_closure {k : Kind} {v : Value} (h : FlatV S k v) : has_closure v =
       ∀ vs, v = .TupleV vs → any_has_closure vs = false := by
     intro k v h
     induction h with
-    | int | bool => exact ⟨rfl, by simp⟩
+    | int | bool | gen => exact ⟨rfl, by simp⟩
     | tupleNil => exact ⟨by simp [has_closure, any_has_closure], by simp [any_has_closure]⟩
     | tupleCons _ _ ih ihr =>
       have h2 := ihr.2 _ rfl
@@ -94,6 +95,11 @@ theorem flat_value_eq (hO : O.Sound) (hC : ∀ c s fs, S.ctors c = some (s, fs) 
       rw [hO.value_eq]
       simp [strip]
     | bool n =>
+      refine ⟨fun hw => ?_, by simp⟩
+      cases hw
+      rw [hO.value_eq]
+      simp [strip]
+    | gen a i =>
       refine ⟨fun hw => ?_, by simp⟩
       cases hw
       rw [hO.value_eq]
@@ -170,7 +176,7 @@ the programs. -/
 theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P)
+    (hC : Inox.CallPred.Same S.calls Ps P) (hpt : partialFns Ps = partialFns P)
     (hKoS : ∀ fuel a b, Ko a → Ko b → O.value_eq Ps fuel a b = .Ok (flatEq a b))
     (hKo : ∀ fuel a b, Ko a → Ko b → O.value_eq P fuel a b = .Ok (flatEq a b))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn c s fs Ps)
@@ -187,36 +193,37 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
   have simple : SimpleTy T0 := by cases hT0 <;> trivial
   -- the kind of the elements, whose values are flat
   have hκ : ∃ κ, (S.elemKind = .elem ∨ S.elemKind = κ) ∧
-      (∀ v, O.has_type P (.Env [] []) v T0 = true → FlatV S κ v) ∧ FlatKind S κ := by
+      (∀ v, O.has_type P (.Env [] []) v T0 = true → FlatV S κ v) := by
     cases hT0 with
     | int h =>
-      refine ⟨.int, h, fun v hv => ?_, .int⟩
+      refine ⟨.int, h, fun v hv => ?_⟩
       rw [hO.has_type _ _ _ _ (by wf_leaf)] at hv
       cases v <;> simp at hv
       exact .int _
     | bool h =>
-      refine ⟨.bool, h, fun v hv => ?_, .bool⟩
+      refine ⟨.bool, h, fun v hv => ?_⟩
       rw [hO.has_type _ _ _ _ (by wf_leaf)] at hv
       cases v <;> simp at hv
       exact .bool _
-    | tparam h =>
-      refine ⟨.int, .inl h, fun v hv => ?_, .int⟩
+    | @tparam a h =>
+      refine ⟨.other a, .inl h, fun v hv => ?_⟩
       rw [hO.has_type _ _ _ _ (by wf_leaf)] at hv
       simp only [env_types, lookup_type] at hv
       cases v <;> simp at hv
-      exact .int _
+      subst hv
+      exact .gen _ _
     | @adt s ctors h hs =>
       have hf : FlatKind S (.adt s) := by
         have := hSo.2.2.2
         rw [h] at this
         exact this.resolve_left (by simp)
-      refine ⟨.adt s, .inr h, fun v hv => ?_, hf⟩
+      refine ⟨.adt s, .inr h, fun v hv => ?_⟩
       have hp : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] (.ADTType s []) :=
         .adt hs rfl (by simp) (by simp)
       exact flatV_of_rel (rel_pure (P := P) (N := N) (K := fun _ => False)
         (E := fun _ _ => false) (T0 := .IntegerType) (Ko := Ko) hO hSo sP wP
         (sizeOf v) v (Nat.le_refl _) 0 [] hp (by simp [Cond]) hv) hf
-  obtain ⟨κ, hκ, typedV, flat⟩ := hκ
+  obtain ⟨κ, hκ, typedV⟩ := hκ
   let K' : Value → Prop := fun v =>
     O.has_type P (.Env [] []) v T0 = true ∨ (S.elemKind ≠ .elem ∧ FlatV S S.elemKind v)
   have toV : ∀ v, K' v → FlatV S κ v := by
@@ -259,7 +266,7 @@ theorem base_exists (hO : O.Sound) (hT : O.TypingWF P) (hN : N.Distinct) (hP : H
     adtK := fun s e => ?_
     elemsS := fun v => ?_
     kindK := fun h v hv => .inr ⟨h, flatV_of_rel hv (hSo.2.2.2.resolve_left h)⟩
-    noFunEq := hE, sortsS := sS, sortsP := sP }⟩
+    noFunEq := hE, partialP := hpt, sortsS := sS, sortsP := sP }⟩
   · subst e
     cases hT0 with
     | adt h hs =>

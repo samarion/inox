@@ -1653,7 +1653,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             obtain ⟨as, has, h⟩ := Option.map_eq_some_iff.mp h
             cases h
             exact .lam (LSig.lamOf_spec hl) (List.isEmpty_iff.mp hd) (capArgs_spec has)
-              (List.all_eq_true.mp hc)
+              (List.all_eq_true.mp hfr)
           · cases h
         · cases h
       · cases h
