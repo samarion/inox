@@ -4473,7 +4473,7 @@ theorem codeTy_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
     (hval : ∀ p ∈ (L.la.lookup c).getD [], ∃ T a, ibVarTy Γ p.1 = some T ∧
       lookup_var vs p.1 = .Ok a ∧ ((L.capAdm R = true → capTyped R.ctors R.sorts T = true) ∧
           TCV O R.program (erase T) a ∨ (c, ps, b, h) ∈ L.lc ++ L.lf ∧ isArrow T = true ∧
-          ∃ g, L.ψ.lookup p.1 = some g ∧ L.appTy R g = some T ∧ CodeTy O R L g a)) :
+          ∃ g, L.capG R p.1 = some g ∧ L.appTy R g = some T ∧ CodeTy O R L g a)) :
     CodeTy O R L h (.ClosureV ps b (.Env tys vs)) := by
   have hadm : L.capAdm R = true →
       admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true := by
@@ -4622,7 +4622,7 @@ theorem lamArg_tcv {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value �
 theorem capTyped_of_capAdm {R : InputRead} {L : Link} {c : Id} {l : List Param × Expr × Id}
     {as : List (Id × Id)} {p : Id × Id} {T : Ty} (h : L.capAdm R = true)
     (hm : (c, l) ∈ L.lc ++ L.lf) (hla : L.la.lookup c = some as) (hp : p ∈ as)
-    (hn : L.ψ.lookup p.1 = none) (hT : L.laTy R p.1 = some T) :
+    (hn : L.capG R p.1 = none) (hT : L.laTy R p.1 = some T) :
     capTyped R.ctors R.sorts T = true := by
   have h1 := List.all_eq_true.mp h _ hm
   simp only [hla, Option.getD_some] at h1

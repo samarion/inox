@@ -1277,7 +1277,7 @@ def Link.noRes (L : Link) (g : Id) : Bool := L.ψr.all (·.2 != g)
 result of another function value, and the other values are of types of `capTyped`. -/
 def Link.capAdm (L : Link) (R : InputRead) : Bool :=
   (L.lc ++ L.lf).all fun p => ((L.la.lookup p.1).getD []).all fun q =>
-    match L.ψ.lookup q.1 with
+    match L.capG R q.1 with
     | some g => L.noRes g
     | none => (L.lt.lookup q.1).all (capTyped R.ctors R.sorts)
 
