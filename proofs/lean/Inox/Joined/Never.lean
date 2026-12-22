@@ -1,0 +1,311 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Closures
+import Inox.Joined.Inhabited
+import Inox.Joined.Truth
+
+/-!
+# Propositions that never hold
+
+A proposition of `neverIs` at `b` never evaluates to `b` (`neverIs_sound`), whatever the variables
+are: it is the other literal, or a connective, a binding, an assumption or a quantifier whose parts
+don't evaluate to what `b` needs. A universal quantifier over types that have values
+(`inhabited`) doesn't hold where its body never does.
+-/
+
+namespace Inox.Joined
+
+open Inox.Semantics
+
+/-- Whether the proposition or Boolean expression never evaluates to `b`, as found within `n` of
+its connectives, where no type argument binds type parameters. -/
+def neverIs (cs : List Constructor) (ss : List ADTSort) : Nat → Bool → Expr → Bool
+  | 0, _, _ => false
+  | n + 1, b, e => match e with
+    | .BooleanLiteral c => c != b
+    | .Not a | .PropNot a => neverIs cs ss n (!b) a
+    | .Assume _ a | .PropAssume _ a | .Let _ _ a => neverIs cs ss n b a
+    | .IfExpr _ t f | .PropIf _ t f => neverIs cs ss n b t && neverIs cs ss n b f
+    | .And es | .PropAnd es =>
+      if b then es.any (neverIs cs ss n true) else es.all (neverIs cs ss n false)
+    | .Or es | .PropOr es =>
+      if b then es.all (neverIs cs ss n true) else es.any (neverIs cs ss n false)
+    | .Implies l r | .PropImplies l r =>
+      if b then neverIs cs ss n false l && neverIs cs ss n true r
+      else neverIs cs ss n true l || neverIs cs ss n false r
+    | .Forall ps body =>
+      if b then (ps.all fun | .Param _ T => inhabited cs ss 100 T) && neverIs cs ss n true body
+      else neverIs cs ss n false body
+    | _ => false
+
+section
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
+
+theorem feval_boolA_ftruth {e : Expr} {b : Bool} (h : feval_boolA A G O P f env e = .Ok b) :
+    ftruthA A G O P f env e = .Ok b := ftruth_of_boolA h
+
+theorem feval_andA_bool : ∀ {es : List Expr} {v : Value}, feval_andA A G O P f env es = .Ok v →
+    ∃ c, v = .BoolV c ∧ if c then ∀ e ∈ es, ftruthA A G O P f env e = .Ok true
+      else ∃ e ∈ es, ftruthA A G O P f env e = .Ok false
+  | [], v, h => by
+    rw [feval_andA] at h; cases h; exact ⟨true, rfl, by simp⟩
+  | e :: es, v, h => by
+    rw [feval_andA] at h
+    split at h
+    · next c hc =>
+      have ht := feval_boolA_ftruth hc
+      cases c
+      · simp only [Bool.false_eq_true, dite_false] at h
+        cases h; exact ⟨false, rfl, by simpa using .inl ht⟩
+      · simp only [dite_true] at h
+        obtain ⟨c, rfl, h2⟩ := feval_andA_bool h
+        refine ⟨c, rfl, ?_⟩
+        cases c
+        · simp only [Bool.false_eq_true, ↓reduceIte] at h2 ⊢
+          obtain ⟨x, hx, h2⟩ := h2; exact ⟨x, .tail _ hx, h2⟩
+        · simp only [↓reduceIte] at h2 ⊢
+          intro x hx
+          rcases List.mem_cons.mp hx with rfl | hx
+          · exact ht
+          · exact h2 x hx
+    · cases h
+    · cases h
+
+theorem feval_orA_bool : ∀ {es : List Expr} {v : Value}, feval_orA A G O P f env es = .Ok v →
+    ∃ c, v = .BoolV c ∧ if c then ∃ e ∈ es, ftruthA A G O P f env e = .Ok true
+      else ∀ e ∈ es, ftruthA A G O P f env e = .Ok false
+  | [], v, h => by
+    rw [feval_orA] at h; cases h; exact ⟨false, rfl, by simp⟩
+  | e :: es, v, h => by
+    rw [feval_orA] at h
+    split at h
+    · next c hc =>
+      have ht := feval_boolA_ftruth hc
+      cases c
+      · simp only [Bool.false_eq_true, dite_false] at h
+        obtain ⟨c, rfl, h2⟩ := feval_orA_bool h
+        refine ⟨c, rfl, ?_⟩
+        cases c
+        · simp only [Bool.false_eq_true, ↓reduceIte] at h2 ⊢
+          intro x hx
+          rcases List.mem_cons.mp hx with rfl | hx
+          · exact ht
+          · exact h2 x hx
+        · simp only [↓reduceIte] at h2 ⊢
+          obtain ⟨x, hx, h2⟩ := h2; exact ⟨x, .tail _ hx, h2⟩
+      · simp only [dite_true] at h
+        cases h; exact ⟨true, rfl, by simpa using .inl ht⟩
+    · cases h
+    · cases h
+
+theorem ftruth_allA_parts : ∀ {es : List Expr} {c : Bool}, ftruth_allA A G O P f env es = .Ok c →
+    if c then ∀ e ∈ es, ftruthA A G O P f env e = .Ok true
+      else ∃ e ∈ es, ftruthA A G O P f env e = .Ok false
+  | [], c, h => by rw [ftruth_allA] at h; cases h; simp
+  | e :: es, c, h => by
+    rw [ftruth_allA] at h
+    split at h
+    · next d ht =>
+      cases d
+      · simp only [Bool.false_eq_true, dite_false] at h
+        cases h; simpa using .inl ht
+      · simp only [dite_true] at h
+        have h2 := ftruth_allA_parts h
+        cases c
+        · simp only [Bool.false_eq_true, ↓reduceIte] at h2 ⊢
+          obtain ⟨x, hx, h2⟩ := h2; exact ⟨x, .tail _ hx, h2⟩
+        · simp only [↓reduceIte] at h2 ⊢
+          intro x hx
+          rcases List.mem_cons.mp hx with rfl | hx
+          · exact ht
+          · exact h2 x hx
+    · cases h
+    · cases h
+
+theorem ftruth_anyA_parts : ∀ {es : List Expr} {c : Bool}, ftruth_anyA A G O P f env es = .Ok c →
+    if c then ∃ e ∈ es, ftruthA A G O P f env e = .Ok true
+      else ∀ e ∈ es, ftruthA A G O P f env e = .Ok false
+  | [], c, h => by rw [ftruth_anyA] at h; cases h; simp
+  | e :: es, c, h => by
+    rw [ftruth_anyA] at h
+    split at h
+    · next d ht =>
+      cases d
+      · simp only [Bool.false_eq_true, dite_false] at h
+        have h2 := ftruth_anyA_parts h
+        cases c
+        · simp only [Bool.false_eq_true, ↓reduceIte] at h2 ⊢
+          intro x hx
+          rcases List.mem_cons.mp hx with rfl | hx
+          · exact ht
+          · exact h2 x hx
+        · simp only [↓reduceIte] at h2 ⊢
+          obtain ⟨x, hx, h2⟩ := h2; exact ⟨x, .tail _ hx, h2⟩
+      · simp only [dite_true] at h
+        cases h; simpa using .inl ht
+    · cases h
+    · cases h
+
+/-- The truth of an expression whose values are Booleans is its value. -/
+theorem leaf_bool {e : Expr} {b : Bool} (hf : Inox.FMono.propForm e = false)
+    (h : ftruthA A G O P f env e = .Ok b)
+    (hb : ∀ v, fevalA A G O P f env e = .Ok v → ∃ c, v = .BoolV c) :
+    fevalA A G O P f env e = .Ok (.BoolV b) :=
+  have _ := hf
+  Inox.FMono.ftruth_bool h hb
+
+theorem ftruth_not {a : Expr} {b : Bool} (h : ftruthA A G O P f env (.Not a) = .Ok b) :
+    ftruthA A G O P f env a = .Ok (!b) := by
+  have hv := leaf_bool rfl h fun v hv => by
+    rw [fevalA] at hv
+    split at hv <;> first | (cases hv; exact ⟨_, rfl⟩) | cases hv
+  rw [fevalA] at hv
+  split at hv
+  · next c hc => cases hv; rw [Bool.not_not]; exact feval_boolA_ftruth hc
+  · cases hv
+  · cases hv
+
+theorem ftruth_implies {l r : Expr} {b : Bool}
+    (h : ftruthA A G O P f env (.Implies l r) = .Ok b) :
+    (b = true ∧ ftruthA A G O P f env l = .Ok false) ∨
+      (ftruthA A G O P f env l = .Ok true ∧ ftruthA A G O P f env r = .Ok b) := by
+  have hv := leaf_bool rfl h fun v hv => by
+    rw [fevalA] at hv
+    repeat' (first | split at hv | (cases hv; exact ⟨_, rfl⟩) | (cases hv))
+  rw [fevalA] at hv
+  split at hv
+  · next c hc =>
+    have hl := feval_boolA_ftruth hc
+    cases c
+    · simp at hv; exact .inl ⟨hv, hl⟩
+    · simp only [dite_true] at hv
+      split at hv
+      · next d hd => cases hv; exact .inr ⟨hl, feval_boolA_ftruth hd⟩
+      · cases hv
+      · cases hv
+  · cases hv
+  · cases hv
+
+theorem ftruth_propImplies {l r : Expr} {b : Bool}
+    (h : ftruthA A G O P f env (.PropImplies l r) = .Ok b) :
+    (b = true ∧ ftruthA A G O P f env l = .Ok false) ∨
+      (ftruthA A G O P f env l = .Ok true ∧ ftruthA A G O P f env r = .Ok b) := by
+  rw [ftruthA] at h
+  split at h
+  · next c hc =>
+    cases c
+    · simp at h; exact .inl ⟨h, hc⟩
+    · simp only [dite_true] at h; exact .inr ⟨hc, h⟩
+  · cases h
+  · cases h
+
+end
+
+/-- A proposition of `neverIs` at `b` never evaluates to `b`. -/
+theorem neverIs_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+    ∀ (n : Nat) (b : Bool) (e : Expr), neverIs (pCs P) (pSs P) n b e = true →
+      ∀ fuel vars, ftruth noGraph O P fuel (.Env [] vars) e ≠ .Ok b
+  | 0, _, _, h => by simp [neverIs] at h
+  | n + 1, b, e, h => by
+    intro fuel vars hv
+    have ih := neverIs_sound hO hTW n
+    have hA := Inox.FLocal.asmC_local (G := noGraph) (O := O) (P := P)
+    have all : ∀ {c : Bool} {es : List Expr}, es.all (neverIs (pCs P) (pSs P) n c) = true →
+        ¬ ∃ e ∈ es, ftruth noGraph O P fuel (.Env [] vars) e = .Ok c := fun hn ⟨x, hx, hv⟩ =>
+      ih _ x (List.all_eq_true.mp hn x hx) fuel vars hv
+    have any : ∀ {c : Bool} {es : List Expr}, es.any (neverIs (pCs P) (pSs P) n c) = true →
+        ¬ ∀ e ∈ es, ftruth noGraph O P fuel (.Env [] vars) e = .Ok c := fun hn hv =>
+      let ⟨x, hx, hn⟩ := List.any_eq_true.mp hn
+      ih _ x hn fuel vars (hv x hx)
+    have imp : ∀ {l r : Expr}, (if b = true then neverIs (pCs P) (pSs P) n false l &&
+          neverIs (pCs P) (pSs P) n true r
+        else neverIs (pCs P) (pSs P) n true l || neverIs (pCs P) (pSs P) n false r) = true →
+        ¬ ((b = true ∧ ftruth noGraph O P fuel (.Env [] vars) l = .Ok false) ∨
+          (ftruth noGraph O P fuel (.Env [] vars) l = .Ok true ∧
+            ftruth noGraph O P fuel (.Env [] vars) r = .Ok b)) := by
+      intro l r h hv
+      cases b
+      · simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true] at h
+        rcases hv with ⟨h0, -⟩ | ⟨h1, h2⟩
+        · cases h0
+        · exact h.elim (fun h => ih _ _ h _ _ h1) fun h => ih _ _ h _ _ h2
+      · simp only [↓reduceIte, Bool.and_eq_true] at h
+        rcases hv with ⟨-, h1⟩ | ⟨-, h2⟩
+        · exact ih _ _ h.1 _ _ h1
+        · exact ih _ _ h.2 _ _ h2
+    unfold neverIs at h
+    split at h
+    · next c =>
+      have := Inox.FMono.ftruth_bool hv fun v hv => by
+        rw [fevalA] at hv; cases hv; exact ⟨_, rfl⟩
+      rw [fevalA] at this
+      cases this; simp at h
+    · exact ih _ _ h _ _ (ftruth_not hv)
+    · next a =>
+      rw [ftruthA] at hv
+      split at hv
+      · next c hc => cases hv; rw [Bool.not_not] at h; exact ih _ _ h _ _ hc
+      · cases hv
+      · cases hv
+    · exact ih _ _ h _ _ (ftruth_assume hO hA hv).2
+    · exact ih _ _ h _ _ (ftruth_propAssume hO hA hv).2
+    · obtain ⟨w, -, hv⟩ := ftruth_let hO hA hv
+      exact ih _ _ h _ _ hv
+    · obtain ⟨t, -, hv⟩ := ftruth_ite hO hA hv
+      rw [Bool.and_eq_true] at h
+      cases t
+      · exact ih _ _ h.2 _ _ hv
+      · exact ih _ _ h.1 _ _ hv
+    · obtain ⟨t, -, hv⟩ := ftruth_propIf hv
+      rw [Bool.and_eq_true] at h
+      cases t
+      · exact ih _ _ h.2 _ _ hv
+      · exact ih _ _ h.1 _ _ hv
+    · have hw := Inox.FMono.ftruth_bool hv fun v hv => by
+        rw [fevalA] at hv; exact (feval_andA_bool hv).imp fun _ h => h.1
+      rw [fevalA] at hw
+      obtain ⟨c, hc, h2⟩ := feval_andA_bool hw
+      cases hc
+      cases b
+      · exact all h h2
+      · exact any h h2
+    · rw [ftruthA] at hv
+      have h2 := ftruth_allA_parts hv
+      cases b
+      · exact all h h2
+      · exact any h h2
+    · have hw := Inox.FMono.ftruth_bool hv fun v hv => by
+        rw [fevalA] at hv; exact (feval_orA_bool hv).imp fun _ h => h.1
+      rw [fevalA] at hw
+      obtain ⟨c, hc, h2⟩ := feval_orA_bool hw
+      cases hc
+      cases b
+      · exact any h h2
+      · exact all h h2
+    · rw [ftruthA] at hv
+      have h2 := ftruth_anyA_parts hv
+      cases b
+      · exact any h h2
+      · exact all h h2
+    · exact imp h (ftruth_implies hv)
+    · exact imp h (ftruth_propImplies hv)
+    · next ps body =>
+      rw [Inox.FMono.ftruth_forall] at hv
+      cases b
+      · obtain ⟨vs, -, -, m, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 hv
+        simp only [ftinstanceA] at hm
+        split at hm
+        · exact ih _ _ h _ _ hm
+        · cases hm
+        · cases hm
+      · simp only [↓reduceIte, Bool.and_eq_true] at h
+        obtain ⟨vs, hvs⟩ := inhabited_params hO hTW ps h.1
+        obtain ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff hO).1 hv vs fun _ => by
+          simpa only [capture] using hvs _
+        simp only [ftinstanceA] at hm
+        split at hm
+        · exact ih _ _ h.2 _ _ hm
+        · cases hm
+        · cases hm
+    · cases h
+
+end Inox.Joined
