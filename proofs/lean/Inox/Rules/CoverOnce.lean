@@ -4,7 +4,7 @@ import Inox.Rules.Typed
 /-!
 # `coveredITX`, reading the certificate once
 
-`coveredITX r Rf Rr typed Ra X t` asks of a fact `t` whether the lemmas cover it, and computes
+`coveredITX r Rf typed X t` asks of a fact `t` whether the lemmas cover it, and computes
 along the way what depends only on the certificate: the facts of the sources, the paths of the
 steps (`pathsI`), the clauses of `clausesOfIT`, which ask `baseCovIT` of every fact, and what the
 entailment computes from them. A check that asks it of every fact computes these once per fact,
@@ -37,7 +37,7 @@ structure CoverIT where
   enables : Term → Bool
   /-- `queryIT` -/
   query : Term → Bool
-  /-- what the entailment computes from the clauses of `clausesOfIT`, and `refClausesI` -/
+  /-- what the entailment computes from the clauses of `clausesOfIT` -/
   clauses : Thunk (EntailCache × List SmtTerm)
   /-- the definitions of the constants of the paths -/
   defs : List (SmtTerm × SmtTerm)
@@ -52,9 +52,9 @@ def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
             (typedFn r.fresh c.defs r.baseLits c.clauses.get.2 t ||
               plainSubstC r.fresh c.clauses.get.1 t))))))
 
-/-- What `coveredITX r Rf Rr typed Ra X` reads from the certificate. -/
-def coverITX (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
-    (Ra : List AppRef) (X : List SmtTerm) : CoverIT :=
+/-- What `coveredITX r Rf typed X` reads from the certificate. -/
+def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (X : List SmtTerm) : CoverIT :=
   let src := Sources.sourceFacts r
   let p := pathsI r
   let J := callsI r
@@ -62,7 +62,6 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
   let r0 := fun φ => p.unreach D S J φ || guardedEq p.eqs J φ || p.assumed D S J φ ||
-    p.refined D S J Rr φ || p.refinedA D S Γ J Ra φ ||
     (Rf.isEmpty && p.bodyInst D S J φ) || (Rf.isEmpty && p.bodyInst2 D S J φ)
   let subR := (substituted r).filter fun q => r0 q.2
   let reached := fun t => r0 (__eo_to_smt t) || subR.any (fun q => decide (q.1 = t))
@@ -86,21 +85,20 @@ def coverITX (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed
         ((extend r.base r.fresh ++ (r.facts ++ r.cxInst).filter cov).map __eo_to_smt ++ onlyClauses r ++
           exhaustClauses D ((r.base ++ r.facts).map __eo_to_smt) ++ valueClauses r ++
           substClauses r cov ++
-          fieldClauses r Rf typed ++ refClausesI r Ra ++ asmClauses p D S Γ qs Rf.isEmpty ++ X)
+          asmClauses p D S Γ qs Rf.isEmpty ++ X)
           r.baseLits,
-        refClausesI r Ra)
+        X)
     defs := p.defs }
 
 theorem thunk_get_mk {α : Type} (f : Unit → α) : (Thunk.mk f).get = f () := rfl
 
-theorem baseCovIT_fun (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (typed : Bool)
-    (Ra : List AppRef) :
-    baseCovIT r Rf Rr typed Ra = fun t => (Sources.sourceFacts r).contains t ||
-      reachedIT r Rf Rr Ra t || enablesI r t || queryIT r Rf typed t := rfl
+theorem baseCovIT_fun (r : TermSteps) (Rf : List Refinement) (typed : Bool) :
+    baseCovIT r Rf typed = fun t => (Sources.sourceFacts r).contains t ||
+      reachedIT r Rf t || enablesI r t || queryIT r Rf typed t := rfl
 
-theorem coverITX_covers (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (X : List SmtTerm) (t : Term) :
-    (coverITX r Rf Rr typed Ra X).covers r t = coveredITX r Rf Rr typed Ra X t := by
+theorem coverITX_covers (r : TermSteps) (Rf : List Refinement)
+    (typed : Bool) (X : List SmtTerm) (t : Term) :
+    (coverITX r Rf typed X).covers r t = coveredITX r Rf typed X t := by
   simp only [CoverIT.covers, coverITX, thunk_get_mk, guardedSubstC_eq, plainSubstC_eq,
     entailCache_entailedBy, coveredITX, reachedIT, reachedIT0, enablesI, queryIT, clausesIT,
     clausesOfIT, baseCovIT_fun, Bool.or_assoc]

@@ -52,6 +52,19 @@ theorem capData_congr {L L' : Link} {R R' : InputRead}
   | ADTType s Us => simp only [Link.capData, h1, h3]
   | _ => rfl
 
+theorem lamCapsOk_interps (R : InputRead) (is : List Interpretation) (L : Link) (c : Id)
+    (ps : List Param) (b : Expr) :
+    lamCapsOk { R with interps := is } L c ps b = lamCapsOk R L c ps b := by
+  have h : L.capData { R with interps := is } = L.capData R :=
+    funext (capData_congr (fun _ => rfl) (fun _ => rfl))
+  simp only [lamCapsOk, Link.capOk, h]
+  rfl
+
+theorem lamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    lamRefs { R with interps := is } r L = lamRefs R r L := by
+  simp only [lamRefs, lamCapsOk_interps]
+  rfl
+
 section Sound
 variable [FunTyping]
 variable {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}

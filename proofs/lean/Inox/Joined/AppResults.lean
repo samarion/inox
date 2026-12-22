@@ -624,8 +624,8 @@ def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
 theorem typedAll_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) :
     typedAll { R with interps := is } r L J = typedAll R r L J := by
-  unfold typedAll codeResults appStep appStepAt linkBuild
-  rw [linkPredEval_interps]
+  unfold typedAll knownRefs codeResults appStep appStepAt linkBuild
+  rw [linkPredEval_interps, lamRefs_interps]
   rfl
 
 theorem typedAppsX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
