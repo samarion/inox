@@ -3828,6 +3828,19 @@ def lamsIn : Nat → Expr → List (List Param × Expr)
       | some (_, es) => all es
       | none => []
 
+/-- The types of the query that the results of the type `U` of function values may be lowered to:
+the type itself with its type parameters, datatypes and bit-vectors replaced, the bit-vectors that
+stand for characters, floating-point numbers and rounding modes, or a datatype of the query.
+`resOk` checks which of these is one. -/
+def resTys (D : List Data) (M : List (Ty × Id)) (τs : List (Id × Id)) (U : Ty) : List Ty :=
+  lowTy τs M U :: lowConstTy τs M U :: smTy τs M U ::
+    (match U with
+      | .CharType => .BVType false 16
+      | .FPType e s => .BVType false (e + s)
+      | .RoundingModeType => .BVType false 3
+      | U => U) ::
+    D.map fun d => .ADTType d.name []
+
 /-- The graphs of the link may apply function values of the type `T`: their parameters are of
 `argL`, or of types of function values that a graph of the link applies, and the query reads
 their result (`resOk`). -/
@@ -3836,7 +3849,7 @@ def Link.graphTy (L : Link) (R : InputRead) (r : TermSteps) : Ty → Bool
     let S := L.plainSorts R
     S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
     Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T || fnArg (L.cg R) T) &&
-    [Ty.IntegerType, .BooleanType].any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U)
+    (resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U)
   | _ => false
 
 /-- The lambdas without captures of the bodies of the functions of `φ` without type parameters,
@@ -4279,7 +4292,7 @@ def waCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
   | _ => false
 
 /-- The graph `p.1` of `gt` applies the function values of the type `p.2`, of parameters of
-`argL` and of a result that `resOk` reads as integers or Booleans: `fnT` gives it the number of
+`argL` and of a result that `resOk` reads as a type of the query: `fnT` gives it the number of
 parameters of the type, and it is no function of Logos and no function that the link names
 otherwise. -/
 def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
@@ -4288,7 +4301,7 @@ def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
     let S := L.plainSorts R
     S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
     Ts.all (argL S (L.instTargs R) L.τ) &&
-    [Ty.IntegerType, .BooleanType].any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U) &&
+    (resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) U) &&
     L.fnT.lookup p.1 == some Ts.length &&
     L.ψ.all (·.2 != p.1) && L.ψr.all (·.2 != p.1) && L.υ.all (·.2 != p.1) &&
     L.mg.all (fun m => m.h != p.1 && m.c != p.1) && L.cs.all (·.1 != p.1) &&
@@ -5064,11 +5077,20 @@ def guardStrip (hd : Expr → Bool) : Nat → Expr → Expr
       | some _ => .Not (.Implies a (guardStrip hd n b))
     | e => e
 
+/-- How many assumptions and negated implications `guardStrip` goes through in `q`, at most `n`: at
+a greater depth it gives the same expression. -/
+def guardDepth : Nat → Expr → Nat
+  | 0, _ => 0
+  | n + 1, .Assume _ b => guardDepth n b + 1
+  | n + 1, .Not (.Implies _ b) => guardDepth n b + 1
+  | _, _ => 0
+
 /-- The expression `q'` of the query is accepted by `ok` without the conditions of its assumptions
-and of its negated implications that hold (`typedAsm`), down to some depth (`guardStrip`). -/
+and of its negated implications that hold (`typedAsm`), down to some depth (`guardStrip`), of those
+that it has (`guardDepth`). -/
 def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool) (q' : Expr) :
     Bool :=
-  (List.range 101).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
+  (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
