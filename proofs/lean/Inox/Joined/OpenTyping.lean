@@ -113,6 +113,44 @@ theorem pi_result {bs : List Binding} (h : O.pi_has_type P env f ps U = true)
         Bool.and_eq_true] at this
       exact this.2
 
+/-- A result of a function value at arguments that aren't determined not to be of the erased types
+of its parameters is of the erased type of its results. -/
+theorem fn_result_erased (hO : O.Sound) {E : List Binding}
+    (h : O.function_has_type P (.Env [] E) f As U = true)
+    (ha : apply_with O qa P true n f vs = .Ok r)
+    (hvs : openAns O (.have_types P (.Env [] E) vs (erase_all As)) = true) :
+    O.has_type P (.Env [] E) r (erase U) = true :=
+  hTW.detC (.has_type P (.Env [] E) r (erase U)) _ <|
+    hTW.flip (q := .function_has_type P (.Env [] E) f As U)
+    (hTW.true_detC (.function_has_type P (.Env [] E) f As U) (by simp [Question.IsExt]) h)
+    (openAt_consistent hTW hqa) fun qa' _ hag hr => by
+      simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
+      have := hr vs n r
+      simp only [env_types, env_vars, resolve_all_empty hO, resolve_empty hO] at this
+      rw [← apply_with_congr' (fun _ => openAt_agree rfl hag), ha] at this
+      have hv := openAt_open rfl hag (by simp [qtag]) (by simp [Question.IsAsm]) hvs
+      simp only [hv, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
+      exact this.1
+
+/-- `fn_result_erased` for a dependent function type. -/
+theorem pi_result_erased (hO : O.Sound) {E bs : List Binding}
+    (h : O.pi_has_type P (.Env [] E) f ps U = true)
+    (hb : bind_all (param_ids ps) vs = .Ok bs) (ha : apply_with O qa P true n f vs = .Ok r)
+    (hvs : openAns O (.have_types P (.Env [] E) vs (erase_params ps)) = true) :
+    O.has_type P (.Env [] E) r (erase U) = true :=
+  hTW.detC (.has_type P (.Env [] E) r (erase U)) _ <|
+    hTW.flip (q := .pi_has_type P (.Env [] E) f ps U)
+    (hTW.true_detC (.pi_has_type P (.Env [] E) f ps U) (by simp [Question.IsExt]) h)
+    (openAt_consistent hTW hqa) fun qa' _ hag hr => by
+      simp only [Oracle.rhsWith, decide_eq_true_eq] at hr
+      have := hr vs n r bs
+      simp only [env_types, env_vars, resolve_params_empty hO, resolve_empty hO] at this
+      rw [← apply_with_congr' (fun _ => openAt_agree rfl hag), ha] at this
+      have hv := openAt_open rfl hag (by simp [qtag]) (by simp [Question.IsAsm]) hvs
+      simp only [hb, hv, decide_true, Bool.and_self, Bool.not_true, Bool.false_or,
+        Bool.and_eq_true] at this
+      exact this.1
+
 /-- Where functions are total, a function value that terminates on the arguments of `As` has a
 result with any answers that agree with determination, at arguments that aren't determined not to
 be of `As`. -/
@@ -121,6 +159,26 @@ theorem fn_terminates_open (hP : totalFns P = true)
     (hvs : openAns O (.have_types P env vs As) = true) :
     ∃ n r, apply_with O qa P true n f vs = .Ok r := by
   have he := (hTW.true_detC (.function_terminates P env f As) (by simp [Question.IsExt]) h).rhs
+    (openAt_consistent hTW hqa)
+  obtain ⟨_, _, _, _, _, ft⟩ := P
+  cases ft with
+  | PartialFunctions => cases hP
+  | TotalFunctions =>
+    simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at he
+    rcases he vs with h1 | ⟨n, r, h1⟩
+    · simp only [openAt, Question.IsAsm, ite_false, hvs, Bool.true_eq_false] at h1
+    · refine ⟨n, r, ?_⟩
+      rw [apply_with_congr' (qa' := openAt O qa) fun _ =>
+        ⟨fun _ _ _ => by simp [openAt, Question.IsAsm], fun _ _ _ => by
+          simp [openAt, Question.IsAsm]⟩]
+      exact h1
+
+/-- `fn_terminates_open` for a dependent function type. -/
+theorem pi_terminates_open (hP : totalFns P = true)
+    (h : O.pi_terminates P env f ps = true)
+    (hvs : openAns O (.params_have_types P env vs ps) = true) :
+    ∃ n r, apply_with O qa P true n f vs = .Ok r := by
+  have he := (hTW.true_detC (.pi_terminates P env f ps) (by simp [Question.IsExt]) h).rhs
     (openAt_consistent hTW hqa)
   obtain ⟨_, _, _, _, _, ft⟩ := P
   cases ft with
@@ -403,6 +461,43 @@ theorem open_eraseP : ∀ (ps : List Param), domOkP (totalFns P) ps →
     | cons v vs =>
       simp only [erase_params, Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
       exact ⟨open_erase hO hTW T hT.1 h.1, open_eraseP ps hT.2 h.2⟩
+
+/-- Open typings of lists at erased types don't depend on the environment. -/
+theorem opens_erased_env : ∀ {Ts : List Ty}, erase_all Ts = Ts → ∀ (E1 E2 : List Binding)
+    {vs : List Value}, openAns O (.have_types P (.Env [] E1) vs Ts) = true →
+      openAns O (.have_types P (.Env [] E2) vs Ts) = true
+  | [], _, _, _, vs, h => by
+    have h := open_types hTW h
+    refine open_of_rhs hTW ?_
+    cases vs <;> simp only [Oracle.rhsWith] at h ⊢; exact h
+  | T :: Ts, hT, E1, E2, vs, h => by
+    simp only [erase_all, List.cons.injEq] at hT
+    have h := open_types hTW h
+    refine open_of_rhs hTW ?_
+    cases vs with
+    | nil => simp only [Oracle.rhsWith] at h; cases h
+    | cons v vs =>
+      simp only [Oracle.rhsWith, Bool.and_eq_true] at h ⊢
+      exact ⟨open_erased_env hO hTW hT.1 E1 E2 h.1, opens_erased_env hT.2 E1 E2 h.2⟩
+
+/-- Arguments of the types of parameters without refinements are arguments for the parameters. -/
+theorem open_params_erased : ∀ {ps : List Param}, erase_all (param_types ps) = param_types ps →
+    ∀ (E1 E2 : List Binding) {vs : List Value},
+      openAns O (.have_types P (.Env [] E1) vs (param_types ps)) = true →
+        openAns O (.params_have_types P (.Env [] E2) vs ps) = true
+  | [], _, _, _, vs, h => by
+    have h := open_types hTW h
+    refine open_of_rhs hTW ?_
+    cases vs <;> simp only [param_types, Oracle.rhsWith] at h ⊢; exact h
+  | .Param x T :: ps, hT, E1, E2, vs, h => by
+    simp only [param_types, erase_all, List.cons.injEq] at hT
+    have h := open_types hTW h
+    refine open_of_rhs hTW ?_
+    cases vs with
+    | nil => simp only [param_types, Oracle.rhsWith] at h; cases h
+    | cons v vs =>
+      simp only [param_types, Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
+      exact ⟨open_erased_env hO hTW hT.1 E1 E2 h.1, open_params_erased hT.2 E1 _ h.2⟩
 
 end OpenErase
 
