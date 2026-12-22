@@ -2,6 +2,7 @@
 import Inox.Canon
 import Inox.Quotient.Equal
 import Inox.Quotient.Scalar
+import Inox.Quotient.Templates
 
 /-!
 # Expressions that can't tell the members of a class apart
@@ -57,8 +58,9 @@ type environments of their bodies, the constructors that satisfy the law of an e
 fields (`CLaw`), the constructors that the checked code builds values with, whose invariants are
 answered (`Con`), the types of the uninterpreted functions at resolved type arguments (`Int`), those
 of the parameters of quantifiers (`Bnd`), the types whose extensional
-equality can be asked (`Ext`), and those of the variables that closures and propositions capture
-(`Cap`). -/
+equality can be asked (`Ext`), those of the variables that closures and propositions capture
+(`Cap`), and the templates that satisfy a law, with the types of their holes and of their instances
+(`Exp`). -/
 structure Rules where
   F : Id → List Ty → Option (List Shape)
   FT : Id → List Ty → Option (List ST)
@@ -71,6 +73,7 @@ structure Rules where
   Bnd : List TypeBinding → List (Id × ST) → List Param → List ST → Prop
   Ext : ST → Prop
   Cap : ST → Prop
+  Exp : Tm → List ST → ST → Prop
 
 /-- The interpretations of the uninterpreted functions of a program. -/
 def interps : Program → List Interpretation
@@ -183,6 +186,9 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
       (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ (.FunctionInvocation f tps es) U
   | uninterp {Γ f tps es Ts U} : D.Int f (tag O tys tps) Ts U → es.length = Ts.length →
       (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ (.UninterpretedCall f tps es) U
+  -- instances of the templates that satisfy a law
+  | exp {Γ t e es Ts U} : D.Exp t Ts U → t.proper = true → Inst O D.Con tys es [] t e →
+      es.length = Ts.length → (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → J tys Γ e U
   -- sets, bags and maps
   | setLit {Γ es t S} : (∀ e ∈ es, J tys Γ e (.sh S)) → J tys Γ (.FiniteSet es t) (.sh (.set S))
   | setAdd {Γ a b S} : J tys Γ a (.sh (.set S)) → J tys Γ b (.sh S) →

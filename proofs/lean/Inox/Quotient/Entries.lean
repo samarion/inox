@@ -77,11 +77,13 @@ def CLawAt (p : Id × List Ty × Id × List ST) : Prop :=
 
 variable {dc P O Rep}
 
-/-- The laws that are declared, from the law of each function and of each constructor. -/
+/-- The laws that are declared, from the law of each function, of each constructor and of each
+template. -/
 theorem laws_of_entries (hO : O.Sound) (hs : ∀ s ∈ dc.sigs, s.law = true → LawAt dc P O Rep s)
     (hc : ∀ p ∈ dc.claws, CLawAt dc P O Rep p)
     (hr : ∀ {g θ T x y}, (g, θ, T) ∈ dc.reps →
-      R (dc.rules P O) O P Rep (SameTys O) T x y → RepR O P Rep g θ x y) :
+      R (dc.rules P O) O P Rep (SameTys O) T x y → RepR O P Rep g θ x y)
+    (he : ∀ p ∈ dc.exps, ExpLaw (dc.rules P O) O P Rep (SameTys O) p.1 p.2.1 p.2.2 := by exact nofun) :
     dc.Laws P O Rep := by
   have key : ∀ {f n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body},
       lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) →
@@ -105,6 +107,7 @@ theorem laws_of_entries (hO : O.Sound) (hs : ∀ s ∈ dc.sigs, s.law = true →
       exact ⟨m, w, hm⟩
     ctors := fun hm h hx _ => (hc _ hm h hx).2
     ctorsDef := fun hm h hx => (hc _ hm h hx).1
+    exps := he _
     reps := hr }
 
 end

@@ -66,6 +66,7 @@ def D : Rules where
   Bnd _ _ _ _ := False
   Ext _ := False
   Cap _ := False
+  Exp _ _ _ := False
 
 theorem eq_abs {c f : Id} (h : sort_equality prog c = some f) : c = "abs" ∧ f = "eqv" := by
   by_cases e : c = "abs"
@@ -113,7 +114,8 @@ theorem checked {Rep : Id → List Ty → Value → Prop} :
     body := False.elim
     interp := False.elim
     bnd := False.elim
-    ext := False.elim }
+    ext := False.elim
+    exp := False.elim }
   refl _ := rfl
   eucl := by rintro _ _ _ rfl rfl; rfl
   lawRel _ h := h.elim

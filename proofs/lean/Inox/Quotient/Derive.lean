@@ -339,6 +339,43 @@ theorem inv_self {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : List 
   · exact .inr ⟨_, _, rfl⟩
   · cases hv
 
+omit hO h in
+/-- A value is built where its invariant, if it has one, has a true result. -/
+theorem construct_of {G : Graph} {c : Id} {tps : List Ty} {tys : List TypeBinding}
+    {vars : List Binding} {xs : List Value} (h : InvAll O P c (tag O tys tps) xs)
+    (hc : ∀ {k s fs n tparams i eq}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
+      lookup_sort (sorts P) s = .Ok (.Sort n tparams (some i) eq) →
+        (∀ tps' tys', tag O tys' tps' = tag O tys tps → ∃ m r,
+          fcall noGraph O P m i tps' tys' [.ADTV c (tag O tys tps) xs] = .Ok r ∧
+            (r = .BoolV true ∨ ∃ t e, r = .PropV t e)) →
+          ∃ r, Ev (fun m => fcall G O P m i tps tys [.ADTV c (tag O tys tps) xs]) r ∧
+            (r = .BoolV true ∨ ∃ t e, r = .PropV t e)) :
+    Ev (fun m => fconstruct G O P m (.Env tys vars) c tps xs) (.ADTV c (tag O tys tps) xs) := by
+  obtain ⟨k, s, fs, n, tparams, inv, eq, hk, hs, hi⟩ := h
+  cases P with
+  | Program fs' cs ss is eqm ft =>
+  cases inv with
+  | none =>
+    refine ev_const fun m => ?_
+    simp only [ctors, sorts] at hk hs
+    rw [fconstructA]; simp only [hk, hs, env_types, tag]
+  | some i =>
+    obtain ⟨r, h1, h2⟩ := hc hk hs (hi i rfl)
+    simp only [ctors, sorts] at hk hs
+    refine h1.step1 fun m e => ?_
+    simp only [tag] at e
+    rw [fconstructA]
+    simp only [hk, hs, env_types, tag, e]
+    rcases h2 with rfl | ⟨t, e, rfl⟩ <;> rfl
+
+omit h in
+theorem build_self {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : List Binding}
+    {xs : List Value} (h : InvAll O P c (tag O tys tps) xs) :
+    Ev (fun m => fconstruct noGraph O P m (.Env tys vars) c tps xs) (.ADTV c (tag O tys tps) xs) :=
+  construct_of h fun _ _ H =>
+    let ⟨m, r, h1, h2⟩ := H _ _ rfl
+    ⟨r, ⟨m, fun _ hm => (fcall_mono_all hO hm _ _ _ _).ok h1⟩, h2⟩
+
 /-- The program relates with itself. -/
 theorem calls_self : Calls D O P Rep Te noGraph noGraph where
   law := h.law hO
@@ -346,6 +383,7 @@ theorem calls_self : Calls D O P Rep Te noGraph noGraph where
   ctor hc hr hv := h.ctor hc hr (inv_self hv)
   con _ hv := inv_self hv
   con' _ hv := inv_self hv
+  build _ hv := build_self hO hv
   read := by
     intro f sel s g θ a b n tps tys tps' tys' x hf hs hr hx
     obtain ⟨c, d, x', y, rfl, rfl, hc, hd, r⟩ := r_rep_of hO hs hr
@@ -407,6 +445,19 @@ theorem inv_class {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : List
   · exact .inr ⟨_, _, rfl⟩
   · cases hv
 
+theorem build_class {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : List Binding}
+    {xs : List Value} (hc : D.Con c (tag O tys tps)) (hv : InvAll O P c (tag O tys tps) xs) :
+    Ev (fun m => fconstruct (classGraph O P ch A) O P m (.Env tys vars) c tps xs)
+      (.ADTV c (tag O tys tps) xs) :=
+  construct_of hv fun {k s fs n tparams i eq} hk hs H => by
+    obtain ⟨θ', hA, ht⟩ := h.inv (.inr hc) hk hs
+    have hnr : readFn P i = none := by
+      cases hr : readFn P i with
+      | none => rfl
+      | some sel => rw [(h.noRead hr).1] at hA; cases hA
+    obtain ⟨m, r, h1, h2⟩ := H θ' [] ht
+    exact ⟨r, ⟨1, fun m' hm => (classGraph_answered hnr hA hO).2 ⟨by omega, m, h1⟩⟩, h2⟩
+
 include hL in
 /-- The results of the program are related to those with the reads of the chosen members. -/
 theorem calls_chosen (hch : Choice O P D.F Rep ch) :
@@ -424,7 +475,7 @@ theorem calls_chosen (hch : Choice O P D.F Rep ch) :
     exact ⟨w, ⟨1, fun m hm => (classGraph_answered (readFn_none h hE) hA hO).2
       ⟨by omega, hw.at⟩⟩, r⟩
   refine ⟨fun f => ?_, fun f => ?_, (calls_self hO h).ctor, fun _ hv => inv_self hv,
-    fun hc hv => inv_class hO h (.inr hc) hv, ?_⟩
+    fun hc hv => inv_class hO h (.inr hc) hv, fun hc hv => build_class hO h hc hv, ?_⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE _ hr hv
     obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
     exact ans hA hf (.inr hE) hr hv
@@ -472,7 +523,7 @@ theorem calls_actual (hch : Choice O P D.F Rep ch) :
       hE.elim (fun h' => ((h.inst hA hf).1 h').imp id .inl)
         fun h' => ((h.inst hA hf).2 h').imp id .inr
     exact calls_ok hO hL h.ok (calls_self hO h) f hf ht'.2 (h.eucl ht'.1 ht) hr hm
-  refine ⟨fun f => ?_, fun f => ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨fun f => ?_, fun f => ?_, ?_, ?_, ?_, fun _ hv => build_self hO hv, ?_⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
     obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
     exact ans hA hf (.inr hE) ht hr hv

@@ -18,11 +18,6 @@ namespace Inox.Quotient
 open Inox.Semantics Inox.Bridge
 open Inox.Semantics.Intended (resolveT resolveA resolveP)
 
-/-- The type is one of representations. -/
-def ST.isRep : ST → Bool
-  | .rep _ _ => true
-  | _ => false
-
 section
 variable (P : Program) (dc : Decls)
 
@@ -108,13 +103,14 @@ def Decls.check (vars : List (Id × Ty)) (qs : List Expr) : Bool :=
   qs.all fun q => isTruthy (infer (dc.table P [])
     (vars.map fun p => (p.1, stT dc.E (erase p.2))) false q)
 
-/-- What a program that is checked must satisfy: the laws of the functions and of the constructors
-that are declared, and that the declared plain types are of representations. -/
+/-- What a program that is checked must satisfy: the laws of the functions, of the constructors and
+of the templates that are declared, and that the declared plain types are of representations. -/
 structure Decls.Laws (O : Oracle) (Rep : Id → List Ty → Value → Prop) : Prop where
   funs : LawRel (dc.rules P O) O P Rep (SameTys O)
   funsDef : LawDef (dc.rules P O) O P Rep (SameTys O)
   ctors : CtorRel (dc.rules P O) O P Rep (SameTys O)
   ctorsDef : CtorDef (dc.rules P O) O P Rep (SameTys O)
+  exps : ∀ {t Ts U}, (t, Ts, U) ∈ dc.exps → ExpLaw (dc.rules P O) O P Rep (SameTys O) t Ts U
   reps : ∀ {g θ T x y}, (g, θ, T) ∈ dc.reps → R (dc.rules P O) O P Rep (SameTys O) T x y →
     RepR O P Rep g θ x y
 
@@ -232,7 +228,8 @@ theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List 
       exact ⟨⟨fun ⟨β, d⟩ => ⟨β, d.inv hT.rhs_sq q⟩,
         fun ⟨β, d⟩ => ⟨β, d.inv hT.rhs_sq (QEquiv.sq_equivalence.symm q)⟩⟩,
         hT.respecting _ _ q, hB h1 h2⟩
-    ext := False.elim }
+    ext := False.elim
+    exp := hL.exps }
   refl := .refl
   eucl := .eucl
   lawRel := hL.funs

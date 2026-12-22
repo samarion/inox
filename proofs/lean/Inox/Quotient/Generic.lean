@@ -525,6 +525,7 @@ theorem declared : decls.Laws prog O (Rep O) where
     refine ⟨mk a1 b1, mk a2 b2, (eqv_iff hO (laws hO) a1 b1 a2 b2).2 ?_⟩
     rw [eqB_of_veq e1, eqB_of_veq e2]; simp
   ctorsDef _ _ _ := noHolds
+  exps h := nomatch h
   reps h := by cases h
 
 /-- What the solver assumes holds of the program and the constraints, for an oracle that admits

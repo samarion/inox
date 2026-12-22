@@ -145,6 +145,7 @@ theorem j_tys {tys tys' : List TypeBinding} (ht : tag O tys = tag O' tys')
   | call h1 h2 _ i1 => exact .call (hs h1) h2 i1
   | uninterp h1 h2 _ i1 =>
     rw [ht] at *; exact .uninterp h1 h2 i1
+  | exp h1 h2 h3 h4 _ i1 => exact .exp h1 h2 (h3.tag ht) h4 i1
   | setLit _ i1 => exact .setLit i1
   | setAdd _ _ i1 i2 => exact .setAdd i1 i2
   | setMem _ _ i1 i2 => exact .setMem i1 i2

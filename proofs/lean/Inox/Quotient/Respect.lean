@@ -76,6 +76,9 @@ structure Rules.Stable (D : Rules) (P : Program) : Prop where
         D.Law f (bind_types xs tps' tys') Ts U
   bnd : ∀ {tys tys' rho ps as bs Γ Γ' Ts}, pair_params tys tys' rho as bs = some ps →
     CtxP rho ps Γ Γ' → D.Bnd tys Γ as Ts → D.Bnd tys' Γ' bs Ts
+  /-- No template satisfies a law. Two variables that match the same one hold equivalent values, but
+  have types on their own, and a template may need that they hold the same representation. -/
+  exp : ∀ {t Ts U}, ¬ D.Exp t Ts U
 
 section
 variable {ta tb : List TypeBinding} {rho : List IdPair}
@@ -411,6 +414,7 @@ theorem j_pair (hO : O.SoundRest) (hS : D.Stable P) {e : Expr} {T : ST} (hj : J 
     exact .forall_ (hc.captures h0 hx)
       (hS.bnd ‹pair_params _ _ _ _ _ = some _› (parts hc) hB) (hl.trans hq) hU
       (ih ‹pair_expr _ _ _ _ _ = some _› (CtxP.binds hq hl (parts hc)))
+  | exp hE => exact absurd hE hS.exp
   | setLit _ ih =>
     intro f rho ps Γ' hp hc; match_inv hp
     exact .setLit fun f hf => (jm_pair (T := fun _ => _) ‹pair_exprs _ _ _ _ _ = some _›

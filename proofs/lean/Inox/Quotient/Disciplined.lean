@@ -101,6 +101,7 @@ theorem disciplined_lam {tys : List TypeBinding} {Γ : List (Id × ST)} {ps : Li
     | (cases hx; done)
     | (cases hx; cases hU
        exact ⟨_, _, hT, r_clo ‹_› ‹_› (hr tys) .refl (he.capture _)⟩)
+    | (subst hx; have := ‹Inst _ _ _ _ _ _ _›.not_lambda; simp_all)
 
 include hO hL h
 

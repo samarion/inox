@@ -109,6 +109,7 @@ def D (O : Oracle) : Rules where
   Bnd _ _ _ _ := False
   Ext _ := False
   Cap _ := False
+  Exp _ _ _ := False
 
 /-- An ordered pair. -/
 def pair (a b : Int) : Value := .ADTV "pair" [] [.IntV a, .IntV b]
@@ -488,7 +489,8 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
     body := fun h hf => j_body h.1 hf
     interp := False.elim
     bnd := False.elim
-    ext := False.elim }
+    ext := False.elim
+    exp := False.elim }
   refl := .refl
   eucl := .eucl
   lawRel := by

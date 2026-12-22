@@ -28,6 +28,14 @@ abbrev typedQ (env : Env) (ps : List Param) (xs : List Value) : Question :=
 abbrev typedA (env : Env) (ps : List Param) (xs : List Value) : Bool :=
   O.params_have_types P (capture env (.Forall ps (.BooleanLiteral true))) xs ps
 
+/-- The template `t`, with holes of the types `Ts`, has related values of the type `U` for related
+values of its holes: where it has one for the first values, it has one for the others. -/
+def ExpLaw (t : Tm) (Ts : List ST) (U : ST) : Prop :=
+  ∀ (h h' : Nat → Option Value) v,
+    (∀ i x, h i = some x → ∃ T y, Ts[i]? = some T ∧ h' i = some y ∧ R D O P Rep Te T x y) →
+      t.den P (semHolds O P) h [] = some v →
+        ∃ w, t.den P (semAll O P) h' [] = some w ∧ R D O P Rep Te U v w
+
 /-- What the rules of the check must satisfy. -/
 structure Rules.Ok : Prop where
   /-- The equivalence of a quotient holds of representations that can't be told apart. -/
@@ -57,6 +65,8 @@ structure Rules.Ok : Prop where
     O.Det (.ext_equal P a b) (O.ext_equal P a b) ∨ O.WFC (.ext_equal P a b) →
       (O.Det (.ext_equal P a' b') (O.ext_equal P a' b') ∨ O.WFC (.ext_equal P a' b')) ∧
         O.ext_equal P a b = O.ext_equal P a' b'
+  /-- The templates satisfy their laws. -/
+  exp : ∀ {t Ts U}, D.Exp t Ts U → ExpLaw D O P Rep Te t Ts U
 
 /-- The calls of `f`, of a type that `E` gives it, have related results at related type arguments
 and on related arguments. -/
@@ -80,6 +90,9 @@ structure Calls (G G' : Graph) : Prop where
     fconstruct G O P n (.Env tys vars) c tps xs = .Ok v → InvHolds O P c (tag O tys tps) xs
   con' : ∀ {c tps tys vars xs n v}, D.Con c (tag O tys tps) →
     fconstruct G' O P n (.Env tys vars) c tps xs = .Ok v → InvHolds O P c (tag O tys tps) xs
+  /-- The values whose invariants hold are built. -/
+  build : ∀ {c tps tys vars xs}, D.Con c (tag O tys tps) → InvAll O P c (tag O tys tps) xs →
+    Ev (fun m => fconstruct G' O P m (.Env tys vars) c tps xs) (.ADTV c (tag O tys tps) xs)
   read : ∀ {f sel s g θ a b n tps tys tps' tys' x}, readFn P f = some sel → RepSel P s sel g →
     R D O P Rep Te (.sh (.adt s θ)) a b → fcall G O P n f tps tys [a] = .Ok x →
       ∃ y, Ev (fun m => fcall G' O P m f tps' tys' [b]) y ∧ RepR O P Rep g θ x y
@@ -296,6 +309,60 @@ theorem construct_ok {tys tys' : List TypeBinding} {vs vs' : List Binding} {c : 
     · obtain ⟨e, _, _, _, _, _, rfl, rfl, -⟩ := r_prop_inv r
       cases h; exact ⟨rfl, fin _ hw (.inr ⟨_, _, rfl⟩)⟩
 
+/-- The value that a constructor builds. -/
+theorem fconstruct_eq {G : Graph} {tys : List TypeBinding} {vars : List Binding} {c : Id}
+    {tps : List Ty} {xs : List Value} {v : Value}
+    (h : fconstructA A G O P n (.Env tys vars) c tps xs = .Ok v) : v = .ADTV c (tag O tys tps) xs := by
+  rw [fconstructA] at h
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  dsimp only at h
+  split at h <;> try cases h
+  split at h <;> try cases h
+  split at h <;> try cases h
+  · rfl
+  · split at h <;> try cases h
+    split at h <;> cases h <;> rfl
+
+include hO hD hC hA in
+/-- An instance of a template that satisfies a law has related values in two evaluations where the
+expressions in its holes do. -/
+theorem exp_ok (hl : FLocal.ALocal A) {tys tys' : List TypeBinding} {vs vs' : List Binding} {t : Tm}
+    {Ts : List ST} {U : ST} {es : List Expr} {e : Expr} (hE : D.Exp t Ts U) (ht : Te tys tys')
+    (hi : Inst O D.Con tys es [] t e) (hn : es.length = Ts.length)
+    (he : ∀ p ∈ es.zip Ts, Val D O P Rep Te A G G' n (.Env tys vs) (.Env tys' vs') p.1 p.2) :
+    Val D O P Rep Te A G G' n (.Env tys vs) (.Env tys' vs') e U := by
+  intro v hv
+  let h : Nat → Option Value := fun i => es[i]?.bind fun e => okOf (fevalA A G O P n (.Env tys vs) e)
+  have hh : ∀ i, ∃ o : Option Value, ∀ x, (h i = some x → ∃ T y, Ts[i]? = some T ∧ o = some y ∧
+      R D O P Rep Te T x y) ∧ (o = some x → ∃ e, es[i]? = some e ∧
+        Ev (fun m => feval G' O P m (.Env tys' vs') e) x) := by
+    intro i
+    cases hx : h i with
+    | none => exact ⟨none, fun x => ⟨nofun, nofun⟩⟩
+    | some x =>
+      simp only [h, Option.bind_eq_some_iff, okOf_iff] at hx
+      obtain ⟨e, h1, h2⟩ := hx
+      have h3 : i < Ts.length := hn ▸ (List.getElem?_eq_some_iff.1 h1).1
+      obtain ⟨w, h4, h5⟩ := he (e, Ts[i]) (mem_zip_iff.2 ⟨i, h1, List.getElem?_eq_getElem h3⟩) x h2
+      refine ⟨some w, fun y => ⟨fun hy => ?_, fun hy => ?_⟩⟩
+      · cases hy; exact ⟨_, w, List.getElem?_eq_getElem h3, rfl, h5⟩
+      · cases hy; exact ⟨e, h1, h4⟩
+  choose h' hh using hh
+  have hv := inst_up (S := semHolds O P) (h := h) hl
+    (fun i e v h1 h2 => by simp only [h, h1, Option.bind_some, okOf_iff]; exact h2)
+    (fun x y b h1 => eqV_of ⟨n, fun m hm => (value_eq_mono_all hO hm x y).ok h1⟩)
+    (fun hc h1 => by
+      cases fconstruct_eq h1
+      exact ⟨rfl, hC.con hc (fconstruct_ok hO hA h1)⟩) hi (β := []) rfl hv
+  obtain ⟨w, hw, r⟩ := hD.exp hE h h' v (fun i x hx => (hh i x).1 hx) hv
+  exact ⟨w, inst_down (S := semAll O P) (h := h') (fun i v hx => (hh i v).2 hx)
+    (fun x y v hx => by
+      simp only [semAll, eqV] at hx
+      split at hx <;> cases hx
+      next hb => exact ⟨_, rfl, veq_eqB hb⟩)
+    (fun hc h1 => hC.build hc h1) (hi.tag (funext fun _ => hD.tag ht)) (β := []) rfl hw, r⟩
+
 /-! ## The truth of expressions -/
 
 section
@@ -461,7 +528,7 @@ end
 /-! ## The induction on expressions -/
 
 include hO hD hC hA ih in
-theorem fund_step (hL : Laws O P Rep) (hT : Truths D O P Rep Te A G') :
+theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P Rep Te A G') :
     Fund D O P Rep Te A G G' n := by
   intro tys Γ e T tys' vs vs' hj ht he
   have lf : ∀ {vs vs' : List Binding} {e : Expr} {T : ST}, propForm e = false →
@@ -598,6 +665,8 @@ theorem fund_step (hL : Laws O P Rep) (hT : Truths D O P Rep Te A G') :
     obtain ⟨w, h3, r⟩ := call_ok hO hD hC hA ih hs ht r2 hv
     exact ⟨w, h2.step2 h3 fun m e1 e2 => by rw [fevalA, e1]; exact e2, r⟩
   | uninterp hI hl _ ihe => exact lf rfl (interp_ok hD ih hI ht hl fun p m => (ihe p m he).1)
+  | exp hE ht' hi hn _ ihe =>
+    exact lf (hi.propForm ht') (exp_ok hO hD hC hA hl hE ht hi hn fun p m => (ihe p m he).1)
   | setLit _ ihe => exact lf rfl (val_setLit hO hL fun e m => (ihe e m he).1)
   | setAdd _ _ iha ihb => exact lf rfl (val_setAdd hO hL (iha he).1 (ihb he).1)
   | setMem _ _ iha ihb => exact lf rfl (val_setMem hO hL (iha he).1 (ihb he).1)
@@ -671,14 +740,16 @@ theorem j_forall {tys : List TypeBinding} {Γ : List (Id × ST)} {ps : List Para
     | (cases hT; done)
     | (cases he; done)
     | (cases he; exact ⟨_, _, ‹_›, ‹_›, ‹_›, ‹_›⟩)
+    | (subst he; cases ‹Inst _ _ _ _ _ _ _›.propForm ‹_›)
 
 /-- Evaluations with the truth of `A` are related where this truth is. -/
 theorem fund_all (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
-    (hC : Calls D O P Rep Te G G') (hA : A.Le (asmC G O P)) (hT : Truths D O P Rep Te A G') :
+    (hC : Calls D O P Rep Te G G') (hA : A.Le (asmC G O P)) (hl : FLocal.ALocal A)
+    (hT : Truths D O P Rep Te A G') :
     ∀ (k : Nat) (n : Int), n.toNat ≤ k → Fund D O P Rep Te A G G' n
-  | 0, n, hn => fund_step hO hD hC hA (fun h => absurd h (by omega)) hL hT
+  | 0, n, hn => fund_step hO hD hC hA (fun h => absurd h (by omega)) hL hl hT
   | k + 1, n, hn =>
-    fund_step hO hD hC hA (fun _ => fund_all hO hL hD hC hA hT k (n - 1) (by omega)) hL hT
+    fund_step hO hD hC hA (fun _ => fund_all hO hL hD hC hA hl hT k (n - 1) (by omega)) hL hl hT
 
 /-- The quantifiers at each depth have the same truth in related environments. -/
 theorem truths_depth (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
@@ -686,7 +757,7 @@ theorem truths_depth (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
   | .zero => ⟨fun _ _ _ h => by simp [asmD] at h, fun _ _ _ _ h => by simp [asmD] at h⟩
   | .node g => by
     have fund : ∀ env ps b xs (n : Int), Fund D O P Rep Te (asmD G O P (g env ps b xs)) G G' n :=
-      fun env ps b xs n => fund_all hO hL hD hC (asmD_le_asmC hO _)
+      fun env ps b xs n => fund_all hO hL hD hC (asmD_le_asmC hO _) (FLocal.asmD_local _)
         (truths_depth hO hL hD hC (g env ps b xs)) n.toNat n (Nat.le_refl _)
     constructor
     · intro tys Γ ps b tys' vs vs' r hj ht he hr
@@ -722,7 +793,7 @@ theorem truths_depth (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
 are related, have related results and the same truth. -/
 theorem fundamental (hO : O.Sound) (hL : Laws O P Rep) (hD : D.Ok O P Rep Te)
     (hC : Calls D O P Rep Te G G') (n : Int) : Fund D O P Rep Te (asmC G O P) G G' n :=
-  fund_all hO hL hD hC (Asm.Le.refl _) (truths_depth hO hL hD hC (dstar G O P)) n.toNat n
+  fund_all hO hL hD hC (Asm.Le.refl _) FLocal.asmC_local (truths_depth hO hL hD hC (dstar G O P)) n.toNat n
     (Nat.le_refl _)
 
 /-- The calls of the functions whose bodies are checked or that satisfy a law, on related

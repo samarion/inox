@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Check
+import Inox.Quotient.Matching
 import Inox.Quotient.Bound
 
 /-!
@@ -200,7 +200,8 @@ representations of an equivalence (`reps`), the sorts at type arguments whose va
 (`data`), the functions that are answered by their results, at type arguments (`ans`), the sorts
 without invariants, at type arguments, that quantifiers range over (`det`), and the sorts that are
 only checked where their values are compared or at type arguments of `data`, as those whose
-invariants apply functions (`inv`). -/
+invariants apply functions (`inv`), and the templates that satisfy a law, with the types of their
+holes and of their instances (`exps`). The check looks for `depth` instances inside each other. -/
 structure Decls where
   cmp : List Id
   cmpS : List Id
@@ -213,6 +214,8 @@ structure Decls where
   ans : List (Id × List Ty)
   det : List (Id × List Ty) := []
   inv : List Id := []
+  exps : List (Tm × List ST × ST) := []
+  depth : Nat := 8
 
 /-- The type parameters of a function. -/
 def tparamsOf (P : Program) (f : Id) : List Id :=
@@ -265,6 +268,7 @@ def Decls.rules (O : Oracle) : Rules where
       Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
   Cap := ST.Plain
+  Exp t Ts U := (t, Ts, U) ∈ dc.exps
 
 /-- The types of the field `sel` in the constructors of a sort. -/
 def Decls.fieldTs (s : Id) (θ : List Ty) (sel : Id) : List ST :=
@@ -310,8 +314,9 @@ def find3 {α : Type} (f : Id) (θ : List Ty) : List (Id × List Ty × α) → O
   | [] => none
   | (g, η, a) :: r => if f = g ∧ tysBeq θ η = true then some a else find3 f θ r
 
-/-- The table of the bodies whose type parameters have the closed types that `σ` gives them. -/
-def Decls.table (σ : List Param) : Table where
+/-- The table of the bodies whose type parameters have the closed types that `σ` gives them, without
+the templates. -/
+def Decls.plainTable (σ : List Param) : Table where
   tg tps := erase_all (subst_types σ tps)
   ty t := stT dc.E (erase (subst_type σ t))
   csort := ctorSort P
@@ -340,6 +345,15 @@ def Decls.table (σ : List Param) : Table where
       some (stA dc.E ts) else none
   ext _ := false
   cap := ST.plain
+
+/-- The table that finds the instances of templates, of which `n` inside each other. -/
+def Decls.tableN (σ : List Param) : Nat → Table
+  | 0 => dc.plainTable P σ
+  | n + 1 => { dc.plainTable P σ with exp := fun Γ e => expT (Decls.tableN σ n) Γ e dc.exps }
+
+/-- The table of the bodies whose type parameters have the closed types that `σ` gives them. -/
+def Decls.table (σ : List Param) : Table :=
+  dc.tableN P σ (if dc.exps.isEmpty then 0 else dc.depth)
 
 variable {P} {dc}
 
@@ -447,8 +461,7 @@ theorem sigsAt_ok {f : Id} {tps : List Ty} {Ts : List ST} {U : ST}
   · exact .inl ⟨s, hm, e.1, rfl, rfl, hl, ht ▸ hE⟩
   · exact .inr ⟨s, hm, e.1, rfl, rfl, hl, ht ▸ hE⟩
 
-/-- The table of a program holds of the rules. -/
-theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P tys where
+theorem plainTable_sound : (dc.plainTable P (zip_params xs θ)).Sound (dc.rules P O) O P tys where
   tg tps := by
     rw [hs.tag hO, tag, Intended.soundRest_resolve_all_eq hO.toSoundRest,
       ← QEquiv.erase_subst_resolveA _ hO.toSoundRest, env_subst_closed hO.toSoundRest]
@@ -473,7 +486,7 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     rw [h.1.1, tysBeq_eq _ _ h.1.2, ST.same_eq h.2]; exact hp
   inv h := by
     intro k s fs n tparams i eq hk hl
-    simp only [Decls.table, hk, hl] at h
+    simp only [Decls.plainTable, hk, hl] at h
     obtain ⟨⟨Us, U⟩, hm, h⟩ := List.any_eq_true.1 h
     simp only [Bool.and_eq_true] at h
     obtain ⟨V, hV, hT⟩ := truthy_of h.2
@@ -481,7 +494,7 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     cases ST.sameL_eq h.1
     exact ⟨U, sigsAt_ok hO hs hm, hT⟩
   bnd {Γ ps Ts} h := by
-    simp only [Decls.table] at h
+    simp only [Decls.plainTable] at h
     split at h <;> cases h
     next h =>
     simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -489,6 +502,19 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     exact ⟨h.1.2, h.2, trivial⟩
   ext h := by cases h
   cap h := ST.plain_ok h
+  exp h := by cases h
+
+/-- The table of a program holds of the rules. -/
+theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P tys := by
+  have h : ∀ n, (dc.tableN P (zip_params xs θ) n).Sound (dc.rules P O) O P tys := by
+    intro n
+    have h0 := plainTable_sound (dc := dc) (P := P) hO hs
+    induction n with
+    | zero => exact h0
+    | succ n ih =>
+      exact ⟨h0.tg, h0.csort, h0.ceq, h0.ft, h0.cmp, h0.field, h0.rep, h0.read, h0.sig, h0.con,
+        h0.int, h0.claw, h0.rept, h0.inv, h0.bnd, h0.ext, h0.cap, expT_sound ih fun h => h⟩
+  exact h _
 
 end
 
