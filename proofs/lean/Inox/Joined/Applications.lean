@@ -9146,7 +9146,8 @@ theorem unintSem_ne_of_stuck {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O
     split at hv
     · next bs hbs =>
       simp only [hl, hbs] at h
-      refine Inox.Truth.fapply_stuck_no_apply (f := .ClosureV [] b (.Env [] bs)) (vs := [])
+      refine Inox.Truth.fapply_stuck_no_apply (P := .Program fs cs ss is eq fe)
+        (f := .ClosureV [] b (.Env [] bs)) (vs := [])
         (n := n) hO hTW ?_ m v ?_
       · rw [fapplyA]
         simpa [hn, param_ids, bind_all, append_env] using h
@@ -9169,7 +9170,7 @@ theorem gfFn_stuck {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
   obtain ⟨-, hb | ⟨bs, hbs, hb⟩⟩ := Inox.Lowered.fcall_stuck_inv (G := noGraph) rfl
     (show FunIn f [] ps (.UninterpretedCall u [] (ps.map .Variable)) R.program from
       ⟨pts, rt, hfl⟩) hs
-  · obtain ⟨bs, hbs⟩ := bind_all_of_length ps vs (hpr.length_eq.trans hlen)
+  · obtain ⟨bs, hbs⟩ := Inox.Typing.bind_all_of_length ps vs (hpr.length_eq.trans hlen)
     rw [hbs] at hb; cases hb
   · rw [feval_unint hO (Inox.Subst.feval_vars (Inox.Lowered.bind_lookups hnd hbs))] at hb
     unfold gfFn
