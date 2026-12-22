@@ -264,8 +264,10 @@ structure Checked (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty �
   /-- The preconditions and the invariants hold of a whole class or of no member of it. -/
   lawDef : LawDef D O P Rep Te
   ctorDef : CtorDef D O P Rep Te
-  /-- The invariants of the constructors with a law, and of those that the checked code builds
-  values with, are answered. -/
+  /-- The representations are those of equivalences of the program. -/
+  sort : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f
+  /-- The invariants of the constructors with a law, and of those that templates build values with,
+  are answered. -/
   inv : ∀ {c θ k s fs n tparams i eq}, (∃ g Ts, D.CLaw c θ g Ts) ∨ D.Con c θ →
     lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
       lookup_sort (sorts P) s = .Ok (.Sort n tparams (some i) eq) →
@@ -376,13 +378,14 @@ theorem build_self {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : Lis
     let ⟨m, r, h1, h2⟩ := H _ _ rfl
     ⟨r, ⟨m, fun _ hm => (fcall_mono_all hO hm _ _ _ _).ok h1⟩, h2⟩
 
+include hL in
 /-- The program relates with itself. -/
 theorem calls_self : Calls D O P Rep Te noGraph noGraph where
   law := h.law hO
   body _ := .inr ⟨rfl, rfl⟩
   ctor hc hr hv := h.ctor hc hr (inv_self hv)
   con _ hv := inv_self hv
-  con' _ hv := inv_self hv
+  inv := .inl ⟨r_left hO hL h.sort h.refl, h.refl, inv_self⟩
   build _ hv := build_self hO hv
   read := by
     intro f sel s g θ a b n tps tys tps' tys' x hf hs hr hx
@@ -471,11 +474,11 @@ theorem calls_chosen (hch : Choice O P D.F Rep ch) :
     intro f θ n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hA hf hE hr hv
     have ht : Te (bind_types tparams tps tys) (bind_types tparams θ []) :=
       hE.elim (fun h' => ((h.inst hA hf).1 h').1) fun h' => ((h.inst hA hf).2 h').1
-    obtain ⟨w, hw, r⟩ := calls_ok hO hL h.ok (calls_self hO h) f hf hE ht hr hv
+    obtain ⟨w, hw, r⟩ := calls_ok hO hL h.ok (calls_self hO hL h) f hf hE ht hr hv
     exact ⟨w, ⟨1, fun m hm => (classGraph_answered (readFn_none h hE) hA hO).2
       ⟨by omega, hw.at⟩⟩, r⟩
-  refine ⟨fun f => ?_, fun f => ?_, (calls_self hO h).ctor, fun _ hv => inv_self hv,
-    fun hc hv => inv_class hO h (.inr hc) hv, fun hc hv => build_class hO h hc hv, ?_⟩
+  refine ⟨fun f => ?_, fun f => ?_, (calls_self hO hL h).ctor, fun _ hv => inv_self hv,
+    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨inv_self hv, ?_⟩, ?_⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE _ hr hv
     obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
     exact ans hA hf (.inr hE) hr hv
@@ -486,6 +489,9 @@ theorem calls_chosen (hch : Choice O P D.F Rep ch) :
       cases hA : A f with
       | none => exact .inr ⟨rfl, classGraph_none' hr hA⟩
       | some θ => exact .inl fun hf hE _ hr hv => ans hA hf (.inl hE) hr hv
+  · obtain ⟨m, hm⟩ := (construct_ok (vs' := []) hO h.ok (calls_self hO hL h) (Asm.Le.refl _)
+      (fun _ => fundamental hO hL h.ok (calls_self hO hL h) _) (h.refl _) hi hr hv).2.at
+    exact inv_self hm
   · intro f sel s g θ a b n tps tys tps' tys' x hf hs hr hx
     obtain ⟨c, d, x', y, rfl, rfl, hc, hd, -⟩ := r_rep_of hO hs hr
     cases read_actual hO hf (readRep_of hs hc) hx
@@ -522,8 +528,8 @@ theorem calls_actual (hch : Choice O P D.F Rep ch) :
         (D.Body f (bind_types tparams θ []) Ts U ∨ D.Law f (bind_types tparams θ []) Ts U) :=
       hE.elim (fun h' => ((h.inst hA hf).1 h').imp id .inl)
         fun h' => ((h.inst hA hf).2 h').imp id .inr
-    exact calls_ok hO hL h.ok (calls_self hO h) f hf ht'.2 (h.eucl ht'.1 ht) hr hm
-  refine ⟨fun f => ?_, fun f => ?_, ?_, ?_, ?_, fun _ hv => build_self hO hv, ?_⟩
+    exact calls_ok hO hL h.ok (calls_self hO hL h) f hf ht'.2 (h.eucl ht'.1 ht) hr hm
+  refine ⟨fun f => ?_, fun f => ?_, ?_, ?_, fun _ hv => build_self hO hv, ?_, ?_⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
     obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
     exact ans hA hf (.inr hE) ht hr hv
@@ -537,7 +543,7 @@ theorem calls_actual (hch : Choice O P D.F Rep ch) :
   · intro c tps tys vars g Ts xs ys n v hc hr hv
     exact h.ctor hc hr (inv_class hO h (.inl ⟨_, _, hc⟩) hv)
   · exact fun hc hv => inv_class hO h (.inr hc) hv
-  · exact fun _ hv => inv_self hv
+  · exact .inl ⟨r_left hO hL h.sort h.refl, h.refl, inv_self⟩
   · intro f sel s g θ a b n tps tys tps' tys' x hf hs hr hx
     obtain ⟨c, d, x', y, rfl, rfl, hc, hd, -⟩ := r_rep_of hO hs hr
     have ha := (r_sh.1 hr).1
@@ -560,6 +566,23 @@ theorem calls_actual (hch : Choice O P D.F Rep ch) :
     rw [e1, readRep_of hs hc'] at hx
     cases hx
     exact ⟨y, ⟨2, fun m hm => call_readFn rfl hf (by omega) (readRep_of hs hd)⟩, r⟩
+
+include hL in
+/-- What is constructed where the chosen members are read satisfies its invariant in the program, as
+do the values related to it, if the invariant has a type that is checked. The graph may answer it,
+or unfold it. -/
+theorem inv_unfolded (hch : Choice O P D.F Rep ch) {X : Asm}
+    (hX : X.Le (asmC (classGraph O P ch A) O P)) {n : Int} {c : Id} {tps : List Ty}
+    {tys : List TypeBinding} {vars : List Binding} {xs ys : List Value} {T : ST} {v : Value}
+    (hi : InvOk D P tys c tps T)
+    (hr : R D O P Rep Te T (.ADTV c (tag O tys tps) xs) (.ADTV c (tag O tys tps) ys))
+    (hv : fconstructA X (classGraph O P ch A) O P n (.Env tys vars) c tps xs = .Ok v) :
+    v = .ADTV c (tag O tys tps) xs ∧ InvHolds O P c (tag O tys tps) ys := by
+  have hC := calls_actual hO hL h hch
+  obtain ⟨e, h1⟩ := construct_ok (vs' := []) hO h.ok hC (Asm.Le.refl _)
+    (fun _ => fundamental hO hL h.ok hC _) (h.refl _) hi hr (fconstruct_ok hO hX hv)
+  obtain ⟨m, hm⟩ := h1.at
+  exact ⟨e, inv_self hm⟩
 
 include hL in
 /-- The checked constraints have the same truth where the reads are of the chosen members. -/

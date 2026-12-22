@@ -126,8 +126,8 @@ theorem j_tys {tys tys' : List TypeBinding} (ht : tag O tys = tag O' tys')
   | proj _ h2 h3 i1 => exact .proj i1 h2 h3
   | tupS _ i1 => exact .tupS i1
   | tupU _ i1 => exact .tupU i1
-  | ctor h1 h2 h3 h4 _ h6 h7 i1 =>
-    rw [ht] at *; exact .ctor h1 h2 h3 h4 i1 h6 (hi h7)
+  | ctor h1 h2 h3 h4 _ h7 i1 =>
+    rw [ht] at *; exact .ctor h1 h2 h3 h4 i1 (hi h7)
   | adtW _ i1 => exact .adtW i1
   | isCtor _ i1 => exact .isCtor i1
   | field _ h2 i1 => exact .field i1 h2

@@ -102,7 +102,7 @@ def decls : Decls where
       ⟨"get", [SI], [shB, shS], .int, false⟩, ⟨"treeGet", [SI], [shT, shS], .int, false⟩,
       ⟨"sameOn", [SI], [shT, shT, shT], .bool, false⟩, ⟨"inv", [SI], [shT], .bool, false⟩])
   claws := Sets.claws names I (.base .int) ++ Bag.claws BagProgram.names "equals" SI (.adt "Set" [I])
-  cons := [("Sum", [I]), ("Empty", [I])]
+  cons := []
   ints := []
   reps := []
   data := []
@@ -210,6 +210,14 @@ theorem covered (c f : Id) (h : sort_equality prog c = some f) : ∃ p ∈ quots
   · exact ⟨_, .head _, rfl⟩
   · exact ⟨_, .tail _ (.head _), rfl⟩
 
+theorem sorted {f : Id} {θ : List Ty} {x : Value} :
+    RepP hO hT f θ x → ∃ c, sort_equality prog c = some f :=
+  repOf_sort fun p hp => by
+    simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact ⟨"Set", rfl⟩
+    · exact ⟨"Bag", rfl⟩
+
 theorem laws : Laws O prog (RepP hO hT) := laws_of_parts (apart hO hT) (covered hO hT)
 
 theorem rep_set (θ : List Ty) (x : Value) :
@@ -222,7 +230,8 @@ theorem rep_bag (θ : List Ty) (x : Value) :
 
 /-- The laws that are declared hold. -/
 theorem declared : decls.Laws prog O (RepP hO hT) := by
-  refine laws_of_entries hO (fun s hs hl => ?_) (fun p hp => ?_) fun hm _ => by cases hm
+  refine laws_of_entries hO (fun s hs hl => ?_) (fun p hp => ?_) (fun hm _ => by cases hm)
+    (sorted hO hT)
   · simp only [decls, List.mem_append] at hs
     rcases hs with hs | hs | hs
     · exact Sets.sigs_law sets hO (laws hO hT) (rep_set hO hT) rfl s hs

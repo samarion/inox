@@ -103,7 +103,7 @@ def decls : Decls where
       ⟨"treeIntersect", [Re], [shSTr, shSTr], shSTr, false⟩,
       ⟨"included", [Re], [shSTr, shSTr], .bool, false⟩, ⟨"remove", [Re], [shSTr, shR], shSTr, false⟩])
   claws := Reals.claws names ++ Sets.claws SetProgram.names Re (.adt "Real" [])
-  cons := Reals.cons names ++ [("Sum", [Re]), ("Empty", [Re])]
+  cons := Reals.cons names
   ints := [("div_by_zero", [], [shR], shR)]
   reps := []
   data := []
@@ -210,6 +210,14 @@ theorem covered (c f : Id) (h : sort_equality prog c = some f) : ∃ p ∈ quots
   · exact ⟨_, .head _, rfl⟩
   · exact ⟨_, .tail _ (.head _), rfl⟩
 
+theorem sorted {f : Id} {θ : List Ty} {x : Value} :
+    RepP hO hT f θ x → ∃ c, sort_equality prog c = some f :=
+  repOf_sort fun p hp => by
+    simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact ⟨"Real", rfl⟩
+    · exact ⟨"Set", rfl⟩
+
 theorem laws : Laws O prog (RepP hO hT) := laws_of_parts (apart hO hT) (covered hO hT)
 
 theorem rep_real (θ : List Ty) (x : Value) : RepP hO hT names.eq θ x ↔ Reals.Frac names x :=
@@ -222,7 +230,7 @@ theorem rep_set (θ : List Ty) (x : Value) : RepP hO hT SetProgram.names.equals 
 /-- The laws that are declared hold. -/
 theorem declared : decls.Laws prog O (RepP hO hT) := by
   refine laws_of_entries hO (fun s hs hl => ?_) (fun p hp => ?_) (fun hm _ => by cases hm)
-    (Reals.exps_law reals hO (rep_real hO hT))
+    (sorted hO hT) (Reals.exps_law reals hO (rep_real hO hT))
   · simp only [decls, List.mem_append] at hs
     rcases hs with hs | hs | hs
     · exact Reals.sigs_law reals hO (rep_real hO hT) s hs

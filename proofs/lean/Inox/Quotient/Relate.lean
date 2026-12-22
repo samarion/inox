@@ -376,6 +376,47 @@ theorem r_adt_raw {s : Id} {θ : List Ty} {a b : Value} (h : Rl (.adt s θ) a b)
   let ⟨_, _, _, _, e1, e2, h0, h1, h2, h3, _⟩ := r_adt_inv h
   e1 ▸ e2 ▸ r_raw h0 h1 h2 h3
 
+/-- A value that is related to another is related to itself. -/
+theorem r_left (hO : O.Sound) (hL : Laws O P Rep)
+    (hs : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f) (hr : ∀ tys, Te tys tys)
+    {T : ST} {a b : Value} (h : R D O P Rep Te T a b) : R D O P Rep Te T a a := by
+  induction h with
+  | sh h => exact .sh (alike_refl hO hL h.1)
+  | tup h1 h2 _ ih =>
+    refine .tup h1 h1 fun i T a b e1 e2 e3 => ?_
+    rw [e2] at e3; cases e3
+    have hi := (List.getElem?_eq_some_iff.1 e2).1
+    exact ih i T a _ e1 e2 (List.getElem?_eq_getElem (by omega))
+  | adt h0 h1 h2 h3 h4 _ v1 _ ih =>
+    refine .adt h0 h1 h2 h3 h3 (fun i T a b e1 e2 e3 => ?_) v1 v1
+    rw [e2] at e3; cases e3
+    have hi := (List.getElem?_eq_some_iff.1 e2).1
+    exact ih i T a _ e1 e2 (List.getElem?_eq_getElem (by omega))
+  | raw h0 h1 h2 h3 h4 _ ih =>
+    refine .raw h0 h1 h2 h3 h3 fun i T a b e1 e2 e3 => ?_
+    rw [e2] at e3; cases e3
+    have hi := (List.getElem?_eq_some_iff.1 e2).1
+    exact ih i T a _ e1 e2 (List.getElem?_eq_getElem (by omega))
+  | map l r h1 _ _ _ _ _ ih3 _ ih5 ih6 =>
+    exact .map id id h1 h1 (fun k v m => ih3 k v m) (fun k v m => ih3 k v m) ih5
+      fun k hk => ih6 k hk
+  | @clo ps b tys tys' vs vs' Ts U Γ τ hl hj _ hk _ _ _ _ ih =>
+    refine r_clo hl hj (hr tys) .refl ⟨CapR.refl (D := D) (O := O) (P := P) (Rep := Rep)
+      (Te := Te) |>.binds, fun x T v w hx hv hw => ?_⟩
+    rw [hv] at hw; cases hw
+    obtain ⟨w, hw⟩ := (bindR_of hk).lookup hv
+    exact ih x T v w hx hv hw
+  | @prop e tys tys' vs vs' Γ τ hj _ hk _ _ _ _ ih =>
+    refine r_prop hj (hr tys) .refl ⟨CapR.refl (D := D) (O := O) (P := P) (Rep := Rep)
+      (Te := Te) |>.binds, fun x T v w hx hv hw => ?_⟩
+    rw [hv] at hw; cases hw
+    obtain ⟨w, hw⟩ := (bindR_of hk).lookup hv
+    exact ih x T v w hx hv hw
+  | rep h =>
+    obtain ⟨c, hc⟩ := hs h.1
+    exact .rep ⟨h.1, h.1, hL.refl c _ _ _ hc h.1⟩
+  | both _ _ iha ihb => exact .both iha ihb
+
 section
 variable (hO : O.Sound) (hL : Laws O P Rep)
 include hO

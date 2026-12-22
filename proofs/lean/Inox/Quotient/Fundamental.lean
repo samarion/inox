@@ -85,14 +85,21 @@ structure Calls (G G' : Graph) : Prop where
   ctor : ∀ {c tps tys vars g Ts xs ys n v}, D.CLaw c (tag O tys tps) g Ts →
     RL D O P Rep Te Ts xs ys → fconstruct G O P n (.Env tys vars) c tps xs = .Ok v →
       RepR O P Rep g (tag O tys tps) (.ADTV c (tag O tys tps) xs) (.ADTV c (tag O tys tps) ys)
-  /-- The invariants of the values that are built hold in the program itself. -/
+  /-- The invariants of the values that templates build hold in the program itself. -/
   con : ∀ {c tps tys vars xs n v}, D.Con c (tag O tys tps) →
     fconstruct G O P n (.Env tys vars) c tps xs = .Ok v → InvHolds O P c (tag O tys tps) xs
-  con' : ∀ {c tps tys vars xs n v}, D.Con c (tag O tys tps) →
-    fconstruct G' O P n (.Env tys vars) c tps xs = .Ok v → InvHolds O P c (tag O tys tps) xs
   /-- The values whose invariants hold are built. -/
   build : ∀ {c tps tys vars xs}, D.Con c (tag O tys tps) → InvAll O P c (tag O tys tps) xs →
     Ev (fun m => fconstruct G' O P m (.Env tys vars) c tps xs) (.ADTV c (tag O tys tps) xs)
+  /-- The invariants of the values that checked code builds hold in the program itself, when they
+  do where the second graph is read, or when those of the first graph hold of related values. -/
+  inv : ((∀ {T a b}, R D O P Rep Te T a b → R D O P Rep Te T a a) ∧ (∀ tys, Te tys tys) ∧
+      ∀ {c tps tys vars xs n v}, fconstruct G' O P n (.Env tys vars) c tps xs = .Ok v →
+        InvHolds O P c (tag O tys tps) xs) ∨
+    ∀ {c s tps tys vars xs ys n v}, InvOk D P tys c tps (.raw s (tag O tys tps)) →
+      R D O P Rep Te (.raw s (tag O tys tps)) (.ADTV c (tag O tys tps) xs)
+        (.ADTV c (tag O tys tps) ys) → fconstruct G O P n (.Env tys vars) c tps xs = .Ok v →
+          InvHolds O P c (tag O tys tps) xs ∧ InvHolds O P c (tag O tys tps) ys
   read : ∀ {f sel s g θ a b n tps tys tps' tys' x}, readFn P f = some sel → RepSel P s sel g →
     R D O P Rep Te (.sh (.adt s θ)) a b → fcall G O P n f tps tys [a] = .Ok x →
       ∃ y, Ev (fun m => fcall G' O P m f tps' tys' [b]) y ∧ RepR O P Rep g θ x y
@@ -568,18 +575,24 @@ theorem fund_step (hL : Laws O P Rep) (hl : FLocal.ALocal A) (hT : Truths D O P 
     refine ⟨fun v hv => ?_, fun h => absurd h (not_truthy nofun nofun)⟩
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv
     exact ⟨w, hw, (r_tuple_sh hO hL).2 r⟩
-  | ctor hc hq hF hl _ hn hi ihe =>
+  | ctor hc hq hF hl _ hi ihe =>
     refine lf rfl fun v hv => ?_
     rw [fevalA] at hv
     split at hv <;> try cases hv
     next xs hxs =>
     obtain ⟨ys, h1, r⟩ := valsL hl (fun p m => (ihe p m he).1) hxs
-    obtain ⟨rfl, h2⟩ := construct_ok (vs' := vs') hO hD hC hA ih ht hi (r_raw hc hq hF r) hv
-    obtain ⟨m, hm⟩ := h2.at
-    have v2 := hC.con' (by rw [← hD.tag ht]; exact hn) hm
-    rw [← hD.tag ht] at v2
+    have r1 := r_raw hc hq hF r
+    obtain ⟨rfl, h2⟩ := construct_ok (vs' := vs') hO hD hC hA ih ht hi r1 hv
+    obtain ⟨v1, v2⟩ : InvHolds O P _ _ xs ∧ InvHolds O P _ _ ys := by
+      rcases hC.inv with ⟨left, refl, inv⟩ | inv
+      · obtain ⟨m, hm⟩ := h2.at
+        have v2 := inv hm
+        rw [← hD.tag ht] at v2
+        obtain ⟨m, hm⟩ := (construct_ok (vs' := vs) hO hD hC hA ih (refl _) hi (left r1) hv).2.at
+        exact ⟨inv hm, v2⟩
+      · exact inv hi r1 (fconstruct_ok hO hA hv)
     exact ⟨_, h1.step2 h2 fun m e1 e2 => by rw [fevalA, e1]; exact e2,
-      r_adt hc hq hF r (.inv (hC.con hn (fconstruct_ok hO hA hv))) (.inv v2)⟩
+      r_adt hc hq hF r (.inv v1) (.inv v2)⟩
   | adtW _ ihe =>
     refine ⟨fun v hv => ?_, fun h => absurd h (not_truthy nofun nofun)⟩
     obtain ⟨w, hw, r⟩ := (ihe he).1 v hv

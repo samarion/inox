@@ -110,7 +110,7 @@ theorem self_eval {tys : List TypeBinding} {Γ : List (Id × ST)} {e : Expr} {T 
     {vs : List Binding} {n : Int} {v : Value} (hj : J D O P tys Γ e T)
     (he : EnvR D O P Rep Te Γ vs vs) (hv : feval noGraph O P n (.Env tys vs) e = .Ok v) :
     R D O P Rep Te T v v := by
-  obtain ⟨w, hw, r⟩ := (fundamental hO hL h.ok (calls_self hO h) n hj (h.refl tys) he).1 v hv
+  obtain ⟨w, hw, r⟩ := (fundamental hO hL h.ok (calls_self hO hL h) n hj (h.refl tys) he).1 v hv
   cases hw.det (fun m hm => feval_mono_all hO hm _ _) hv
   exact r
 
@@ -119,8 +119,8 @@ theorem self_call {f : Id} {tps : List Ty} {tys : List TypeBinding} {Ts : List S
     {vs : List Value} {n : Int} {v : Value} (hs : SigAt D P tys f tps Ts U)
     (hr : RL D O P Rep Te Ts vs vs) (hv : fcall noGraph O P n f tps tys vs = .Ok v) :
     R D O P Rep Te U v v := by
-  obtain ⟨w, hw, r⟩ := call_ok hO h.ok (calls_self hO h) (Asm.Le.refl _)
-    (fun _ => fundamental hO hL h.ok (calls_self hO h) _) hs (h.refl tys) hr hv
+  obtain ⟨w, hw, r⟩ := call_ok hO h.ok (calls_self hO hL h) (Asm.Le.refl _)
+    (fun _ => fundamental hO hL h.ok (calls_self hO hL h) _) hs (h.refl tys) hr hv
   cases hw.det (fun m hm => fcall_mono_all hO hm _ _ _ _) hv
   exact r
 
@@ -128,7 +128,7 @@ theorem self_call {f : Id} {tps : List Ty} {tys : List TypeBinding} {Ts : List S
 theorem self_apply {f : Value} {Ts : List ST} {U : ST} {vs : List Value} {n : Int} {v : Value}
     (hf : R D O P Rep Te (.fn Ts U) f f) (hr : RL D O P Rep Te Ts vs vs)
     (hv : fapply noGraph O P n f vs = .Ok v) : R D O P Rep Te U v v := by
-  obtain ⟨w, hw, r⟩ := apply_ok (fun _ => fundamental hO hL h.ok (calls_self hO h) _) hf hr hv
+  obtain ⟨w, hw, r⟩ := apply_ok (fun _ => fundamental hO hL h.ok (calls_self hO hL h) _) hf hr hv
   cases hw.det (fun m hm => fapply_mono_allA hO (Asm.Le.refl _) hm _ _) hv
   exact r
 

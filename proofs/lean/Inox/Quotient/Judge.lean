@@ -55,7 +55,7 @@ def ST.Truthy (T : ST) : Prop := T = .bool ∨ T = .prop
 (`F`) and as types (`FT`), the types of the representations of an equivalence (`RepT`), the types
 of the functions whose bodies are checked (`Body`) and of those that satisfy a law (`Law`), in the
 type environments of their bodies, the constructors that satisfy the law of an equivalence on their
-fields (`CLaw`), the constructors that the checked code builds values with, whose invariants are
+fields (`CLaw`), the constructors that the templates build values with, whose invariants are
 answered (`Con`), the types of the uninterpreted functions at resolved type arguments (`Int`), those
 of the parameters of quantifiers (`Bnd`), the types whose extensional
 equality can be asked (`Ext`), those of the variables that closures and propositions capture
@@ -155,7 +155,7 @@ inductive J (tys : List TypeBinding) : List (Id × ST) → Expr → ST → Prop 
   -- values of the sorts without an equivalence
   | ctor {Γ c tps es s Ts} : ctorSort P c = some s → sort_equality P c = none →
       D.FT c (tag O tys tps) = some Ts → es.length = Ts.length →
-      (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) → D.Con c (tag O tys tps) →
+      (∀ p ∈ es.zip Ts, J tys Γ p.1 p.2) →
       InvOk D P tys c tps (.raw s (tag O tys tps)) →
       J tys Γ (.ADT c tps es) (.adt s (tag O tys tps))
   | adtW {Γ e s θ} : J tys Γ e (.adt s θ) → J tys Γ e (.raw s θ)

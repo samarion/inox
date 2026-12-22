@@ -464,7 +464,7 @@ def adtT (c : Id) (tps : List Ty) (s : Id) : Option (List ST) → Option ST
   | some Ts =>
     match K.ft c (K.tg tps) with
     | some Us =>
-      if coeL K Ts Us && K.con c (K.tg tps) && K.inv c tps (.raw s (K.tg tps)) then
+      if coeL K Ts Us && K.inv c tps (.raw s (K.tg tps)) then
         some (mkAdt K s (K.tg tps)) else none
     | none => none
   | none => none
@@ -898,13 +898,12 @@ theorem adtT_sound {c s : Id} {tps : List Ty} {es : List Expr} {r : Option (List
   split at h <;> cases h
   next hi =>
   simp only [Bool.and_eq_true] at hi
-  obtain ⟨hl, hj⟩ := coeL_sound hK hi.1.1 (he rfl)
+  obtain ⟨hl, hj⟩ := coeL_sound hK hi.1 (he rfl)
   have h1 := hK.ft hf
   have h2 := hK.inv hi.2
-  have h3 := hK.con hi.1.2
   refine mkAdt_sound hK ?_
-  rw [← hK.tg] at h1 h2 h3 ⊢
-  exact .ctor (hK.csort hc) ((hK.ceq hc).trans hg) h1 hl hj h3 h2
+  rw [← hK.tg] at h1 h2 ⊢
+  exact .ctor (hK.csort hc) ((hK.ceq hc).trans hg) h1 hl hj h2
 
 end
 

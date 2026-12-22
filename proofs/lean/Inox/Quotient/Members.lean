@@ -520,6 +520,7 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
     split at hs
     · cases hs
     · split at hs <;> cases hs
+  sort := fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩
   inv := by
     rintro c θ k s fs n tparams i eq _ _ hs
     simp only [sorts, prog, lookup_sort] at hs

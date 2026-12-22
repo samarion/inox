@@ -105,7 +105,8 @@ theorem laws {Rep : Id → List Ty → Value → Prop} : Laws O prog Rep where
 
 /-- The program satisfies what is asked of its functions, as it has none with a law or a body to
 check. -/
-theorem checked {Rep : Id → List Ty → Value → Prop} :
+theorem checked {Rep : Id → List Ty → Value → Prop}
+    (hs : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality prog c = some f) :
     Checked D O prog Rep (· = ·) fun _ => none where
   ok := {
     rept := False.elim
@@ -122,6 +123,7 @@ theorem checked {Rep : Id → List Ty → Value → Prop} :
   ctorRel h := h.elim
   lawDef _ h := h.elim
   ctorDef h := h.elim
+  sort h := hs h
   inv h := h.elim (fun ⟨_, _, h⟩ => h.elim) False.elim
   noRead _ := ⟨rfl, fun _ _ _ => ⟨id, id⟩⟩
   answered h := h.elim
@@ -313,7 +315,8 @@ theorem undisciplined :
       (J D O prog [] ((vars.map Prod.fst).zip
         ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) constraint .bool) ∧
       ¬ QuotientAssumption (TypedRep (CmpArgs E) O prog) O prog (fieldShapes prog) (fun _ => none) vars [constraint] :=
-  ⟨⟨"abs", "eqv", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩, laws, checked, sortsCmp,
+  ⟨⟨"abs", "eqv", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩, laws,
+    checked fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩, sortsCmp,
     checks, fun h => not_readsChosen hO hT (choice_least hO laws) h.reads⟩
 
 /-- The program has function values without the discipline. -/
@@ -321,7 +324,7 @@ theorem undisciplined_values : ¬ ReadDiscipline E D O prog (TypedRep (CmpArgs E
   refine (undisciplined hO hT).2.2.2.2.2 (quotientAssumption_of (W := fun _ _ => False) hO hT laws (fun _ _ _ h => h)
     (fun c f tps x y hc _ _ _ => by
       obtain ⟨-, rfl⟩ := eq_abs hc; exact ⟨1, eqv_true 1 (by omega) _ _ _⟩)
-    h (fun _ => rfl) (fun _ => checked) sortsCmp (fun _ _ _ _ _ h => h.elim) rfl
+    h (fun _ => rfl) (fun _ => checked fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩) sortsCmp (fun _ _ _ _ _ h => h.elim) rfl
     (fun _ _ _ _ _ _ h => by simp [D, h]) (by rintro _ _ rfl; exact .refl _) ?_ (fun _ h => h.elim)
     (fun _ _ h => by cases h) ?_ fun q hq => ?_)
   · intro c θ Ts hf T hT

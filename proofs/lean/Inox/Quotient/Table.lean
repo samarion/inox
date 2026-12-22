@@ -194,8 +194,8 @@ structure Sig where
 
 /-- What is declared of a program: the sorts whose values are compared (`cmp`), with those that
 hold no function in representations either (`cmpS`), the types of functions (`sigs`), the
-constructors that satisfy the law of an equivalence (`claws`) and those that build other values
-(`cons`), the types of uninterpreted functions (`ints`), the plain types whose values are
+constructors that satisfy the law of an equivalence (`claws`) and those that templates build other
+values with (`cons`), the types of uninterpreted functions (`ints`), the plain types whose values are
 representations of an equivalence (`reps`), the sorts at type arguments whose values aren't compared
 (`data`), the functions that are answered by their results, at type arguments (`ans`), the sorts
 without invariants, at type arguments, that quantifiers range over (`det`), and the sorts that are

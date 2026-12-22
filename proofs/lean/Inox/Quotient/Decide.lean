@@ -7,7 +7,9 @@ import Inox.Quotient.Table
 `Decls.check` decides what the derivation of the assumption on quotients asks of a program and of
 constraints, but for the laws: the bodies of the declared functions and the constraints have the
 types that `J` gives them (`infer`), the sorts whose values are compared hold values that are, the
-read functions are only used to read, and the invariants of the values that are built are answered.
+read functions are only used to read, and the invariants of the representations that are built with a
+law, and of the values that templates build, are answered. Those of the other values that are built
+have bodies of a declared type, and may be unfolded instead (`Decls.invSig`).
 
 What stays to prove is the laws of the equivalences, of the members and of the constructors
 (`Decls.Laws`), which Stainless proves of the program, and the discipline of the function values.
@@ -55,6 +57,22 @@ def Decls.invOk (c : Id) (θ : List Ty) : Bool :=
       | none => false
     | _ => true
   | _ => true
+
+/-- The invariant of the constructor has a body of a declared type, at the type arguments, that is a
+truth of the values of the sort, whose invariant may not hold. The sort has no equivalence, and its
+fields are of types that the check accepts. Such an invariant need not be answered. -/
+def Decls.invSig (c : Id) (θ : List Ty) : Bool :=
+  match lookup_ctor (ctors P) c with
+  | .Ok (.Constructor _ s _) =>
+    (sort_equality P c).isNone && (dc.ft P c θ).isSome &&
+    (match fieldTysB P c θ with
+      | some ts => ts.all (okB dc.E dc.data)
+      | none => false) &&
+    match lookup_sort (sorts P) s with
+    | .Ok (.Sort _ _ (some i) _) => (lookup_fun (funs P) i matches .Ok _) && dc.sigs.any fun p =>
+      p.f == i && tysBeq p.θ θ && !p.law && ST.sameL p.Ts [.raw s θ] && isTruthy (some p.U)
+    | _ => true
+  | _ => false
 
 /-- The sorts whose values are compared hold values that are, and quotients one representation. -/
 def Decls.ctorOk (c : Id) : Bool :=
@@ -113,6 +131,8 @@ structure Decls.Laws (O : Oracle) (Rep : Id → List Ty → Value → Prop) : Pr
   exps : ∀ {t Ts U}, (t, Ts, U) ∈ dc.exps → ExpLaw (dc.rules P O) O P Rep (SameTys O) t Ts U
   reps : ∀ {g θ T x y}, (g, θ, T) ∈ dc.reps → R (dc.rules P O) O P Rep (SameTys O) T x y →
     RepR O P Rep g θ x y
+  /-- The representations are those of equivalences of the program. -/
+  sort : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f
 
 end
 
@@ -236,6 +256,7 @@ theorem checked_of_check {P0 : Program} (hT : O.TypingWF P0) {Rep : Id → List 
   lawDef := hL.funsDef
   ctorRel := hL.ctors
   ctorDef := hL.ctorsDef
+  sort := hL.sort
   inv hc hk hs := by
     rcases hc with ⟨_, _, h⟩ | h
     · exact inv_ok hO (h3 _ h) hk hs
@@ -310,6 +331,101 @@ theorem detSorts_ok (h : ∀ p ∈ dc.det, dc.detOk P p = true) : DetSorts P (in
   · simpa [hl] using h1
   · simpa [fieldTysB_eq, hf] using h3
 
+/-- A program that the check accepts meets what is asked of its functions and constructors, if the
+laws that are declared hold. -/
+theorem checked_prog {P0 : Program} {Rep : Id → List Ty → Value → Prop}
+    {vars : List (Id × Ty)} {qs : List Expr} (hc : dc.check P vars qs = true) (hO : O.Sound)
+    (hT : O.TypingWF P0) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
+    (hD : dc.Laws P O Rep) (hR : ReadDiscipline dc.E (dc.rules P O) O P Rep (SameTys O))
+    (hQ : HasQuotients P) : Checked (dc.rules P O) O P Rep (SameTys O) dc.A := by
+  simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, c1⟩, c2⟩, c3⟩, c3'⟩, c4⟩, c5⟩, c6⟩, c7⟩, c8⟩, -⟩, -⟩ := hc
+  exact checked_of_check hO hT (fun h1 h2 h3 => rl_bound hO hT hL hS (sortsCmp_ok c1 c2)
+    (sortsOk_ok c3) (detSorts_ok c3') rfl
+    (fun c s θ ts hs hm h => by
+      simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some])
+    hQ hR h2 h1 h3) hD c4 c5 c6 c7 c8
+
+/-- The declared type of an invariant is one that it is checked to have, at type arguments that
+resolve without refinements. -/
+theorem invSig_ok (hO : O.Sound) {c : Id} {tps : List Ty} {tys : List TypeBinding}
+    (h : dc.invSig P c (tag O tys tps) = true) (ht : O.resolve_all tys tps = tag O tys tps) :
+    ∃ s ts, ctorSort P c = some s ∧ sort_equality P c = none ∧
+      fieldTys P c (tag O tys tps) = some ts ∧ (∀ t ∈ ts, okB dc.E dc.data t = true) ∧
+      dc.ft P c (tag O tys tps) = some (stA dc.E ts) ∧
+      InvOk (dc.rules P O) P tys c tps (.raw s (tag O tys tps)) := by
+  unfold Decls.invSig at h
+  split at h
+  case h_2 => cases h
+  next k s fs hk =>
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  split at h3
+  case h_2 => cases h3
+  next ts hts =>
+  refine ⟨s, ts, by cases P; simp only [ctors] at hk; simp only [ctorSort, hk], h1,
+    (fieldTysB_eq P c _).symm.trans hts, List.all_eq_true.1 h3, ?_, ?_⟩
+  · unfold Decls.ft at h2 ⊢
+    split at h2
+    · cases h2
+    · next hs => simp [hs, hts]
+  · intro k' s' fs' n tparams i eq e1 e2
+    rw [hk] at e1; cases e1
+    simp only [e2, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h4
+    obtain ⟨hf', p, hm, ⟨⟨⟨h5, h6⟩, h7⟩, h8⟩, h9⟩ := h4
+    obtain ⟨V, hV, hT⟩ := truthy_of h9
+    cases hV
+    refine ⟨p.U, ?_, hT⟩
+    cases hf : lookup_fun (funs P) p.f with
+    | Ok d =>
+      obtain ⟨g, tparams, params, ptypes, r, body⟩ := d
+      refine ⟨g, tparams, params, ptypes, r, body, h5 ▸ hf,
+        .inl ⟨p, hm, h5, ST.sameL_eq h8, rfl, h7, ?_⟩⟩
+      rw [show tparamsOf P i = tparams by simp [tparamsOf, ← h5, hf]]
+      exact sameTys_bind hO (by rw [ht, resolveAll_nil hO.toSoundRest, tysBeq_eq _ _ h6])
+    | _ => simp [← h5, hf] at hf'
+
+/-- What is constructed where the chosen members are read, in a program that the check accepts,
+satisfies its invariant in the program, whether the graph answers the invariant or unfolds it. The
+fields are of the erased types that are declared. -/
+theorem inv_checked {P0 : Program} {Rep : Id → List Ty → Value → Prop}
+    {vars : List (Id × Ty)} {qs : List Expr} (hc : dc.check P vars qs = true) (hO : O.Sound)
+    (hT : O.TypingWF P0) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x)
+    (hD : dc.Laws P O Rep) (hR : ReadDiscipline dc.E (dc.rules P O) O P Rep (SameTys O))
+    {ch : Value → Value} (hch : Choice O P (fieldShapes P) Rep ch) {X : Asm}
+    (hX : X.Le (asmC (classGraph O P ch dc.A) O P)) {n : Int} {c : Id} {tps ts : List Ty}
+    {tys : List TypeBinding} {bs : List Binding} {xs : List Value} {v : Value}
+    (hv : fconstructA X (classGraph O P ch dc.A) O P n (.Env tys bs) c tps xs = .Ok v)
+    (hi : dc.invSig P c (tag O tys tps) = true) (ht : O.resolve_all tys tps = tag O tys tps)
+    (hf : fieldTys P c (tag O tys tps) = some ts) (hl : xs.length = ts.length)
+    (hx : ∀ p ∈ xs.zip ts, HasE O P p.2 p.1) :
+    v = .ADTV c (tag O tys tps) xs ∧ InvHolds O P c (tag O tys tps) xs := by
+  have hc' := hc
+  simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hc
+  by_cases hQ : HasQuotients P
+  · obtain ⟨s, ts', h1, h2, h3, h4, h5, h6⟩ := invSig_ok hO hi ht
+    rw [hf] at h3; cases h3
+    refine inv_unfolded hO hL (checked_prog hc' hO hT hL hS hD hR hQ) hch hX h6
+      (r_raw h1 h2 h5 (.of (by rw [stA_length, hl]) (by rw [stA_length, hl])
+        fun i T a b e1 e2 e3 => ?_)) hv
+    rw [e2] at e3; cases e3
+    obtain ⟨t, ht, rfl⟩ := stA_get e1
+    have m : (a, t) ∈ xs.zip ts := mem_zip_iff.2 ⟨i, e2, ht⟩
+    exact r_refl hO hL hS (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl (fun c s θ ts hs hm h => by
+      simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some])
+      hQ hR (hx (a, t) m) (okB_ok (h4 t (List.of_mem_zip (a := a) m).2))
+  · have hA : dc.A = fun _ => none := by
+      rcases Bool.or_eq_true _ _ ▸ c0 with h | h
+      · funext f; simp [Decls.A, List.isEmpty_iff.1 h]
+      · obtain ⟨k, -, h⟩ := List.any_eq_true.1 h
+        obtain ⟨g, h⟩ := Option.isSome_iff_exists.1 h
+        exact absurd ⟨_, g, h⟩ hQ
+    rw [hA, classGraph_of_noEq hQ] at hv hX
+    exact ⟨fconstruct_eq hv, inv_self (fconstruct_ok hO hX hv)⟩
+
 /-- The assumption of the solver on a program with quotients that the check accepts, from the laws
 that are declared and the discipline of its function values. -/
 theorem assumption_of_check {P0 : Program} {Rep : Id → List Ty → Value → Prop}
@@ -320,14 +436,12 @@ theorem assumption_of_check {P0 : Program} {Rep : Id → List Ty → Value → P
       Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true))
     (hD : dc.Laws P O Rep) (hR : ReadDiscipline dc.E (dc.rules P O) O P Rep (SameTys O)) :
     QuotientAssumption Rep O P (fieldShapes P) dc.A vars qs := by
+  have hck := checked_prog hc hO hT hL hS hD hR
   simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c3'⟩, c4⟩, c5⟩, c6⟩, c7⟩, c8⟩, c9⟩, c10⟩ := hc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, -⟩, -⟩, -⟩, -⟩, -⟩, c8⟩, c9⟩, c10⟩ := hc
   refine quotientAssumption_of (D := dc.rules P O) (E := dc.E) (Te := SameTys O)
     (W := fun s ts => (s, ts) ∈ dc.data) hO hT hL hS hE hR (fun hn => ?_)
-    (fun hQ => checked_of_check hO hT (fun h1 h2 h3 => rl_bound hO hT hL hS (sortsCmp_ok c1 c2)
-      (sortsOk_ok c3) (detSorts_ok c3') rfl
-      (fun c s θ ts hs hm h => by
-        simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]) hQ hR h2 h1 h3) hD c4 c5 c6 c7 c8) (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
+    hck (sortsCmp_ok c1 c2) (sortsOk_ok c3) rfl
     (fun c s θ ts hs hm h => by
         simp only [Decls.rules, ft_data hs hm (dataOk_beq (c3 _ hm)), fieldTysB_eq, h, Option.map_some]) (fun _ _ h => h) ?_ (fun _ h => h) ?_ ?_ ?_
   · rcases Bool.or_eq_true _ _ ▸ c0 with h | h

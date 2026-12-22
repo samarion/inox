@@ -262,6 +262,14 @@ theorem covered (c f : Id) (h : sort_equality prog c = some f) : ∃ p ∈ quots
   · exact ⟨_, .head _, rfl⟩
   · exact ⟨_, .tail _ (.head _), rfl⟩
 
+theorem sorted {f : Id} {θ : List Ty} {x : Value} :
+    RepP hO hT f θ x → ∃ c, sort_equality prog c = some f :=
+  repOf_sort fun p hp => by
+    simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact ⟨"abs", rfl⟩
+    · exact ⟨"Bag", rfl⟩
+
 theorem laws : Laws O prog (RepP hO hT) := laws_of_parts (apart hO hT) (covered hO hT)
 
 theorem rep_own (θ : List Ty) (x : Value) : RepP hO hT "eqv" θ x ↔ Rep x :=
@@ -291,7 +299,8 @@ theorem square_law : LawAt decls prog O (RepP hO hT)
 /-- The laws that are declared hold. -/
 theorem declared : decls.Laws prog O (RepP hO hT) := by
   refine laws_of_entries hO (fun s hs hl => ?_)
-    (Bag.claws_law theory hO (laws hO hT) (rep_bag hO hT) rfl) fun {g θ T x y} hm h => ?_
+    (Bag.claws_law theory hO (laws hO hT) (rep_bag hO hT) rfl) (fun {g θ T x y} hm h => ?_)
+    (sorted hO hT)
   · simp only [decls, List.mem_append] at hs
     rcases hs with hs | hs
     · exact Bag.sigs_law theory hO (laws hO hT) (rep_bag hO hT) rfl s hs

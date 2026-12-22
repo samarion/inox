@@ -11,7 +11,9 @@ type of its sort at the type arguments that it carries, in the empty environment
 (`constructed_type`, and `constructed_checked` of what the checks accept), where
 
 - the invariant of the sort is answered at these type arguments (`Decls.invOk`), so that it holds in
-  the program too (`inv_graph`), and its results are the same Booleans whatever is assumed;
+  the program too (`inv_graph`), and its results are the same Booleans whatever is assumed. Or it is
+  unfolded, and its body is checked to be the same for values that can't be told apart
+  (`Decls.invSig`, `constructed_unfolded`);
 - the fields have the types that the constructor declares, which have no refinements: the
   construction doesn't check these.
 
@@ -27,8 +29,9 @@ Limits:
   `Untyped.not_typed` of `ConstructedUntyped.lean`), so that it has to be assumed to hold;
 - a function value in a field has to be known to have the declared type (`constructed_type`), as
   `HasE` only says that it is admitted at some type of the same erasure, which may be refined;
-- a function is answered at one instance of its type parameters, so that the values of a sort with
-  an invariant are only known to be typed at the type arguments of this instance.
+- a function is answered at one instance of its type parameters, so that the values of a sort whose
+  invariant is answered are only known to be typed at the type arguments of this instance. An
+  invariant that is unfolded may have several.
 -/
 
 namespace Inox.Quotient
@@ -311,6 +314,64 @@ theorem constructed_type {X : Asm} (hX : X.Le (asmC (classGraph O P ch A) O P)) 
   rintro i rfl
   exact (hi i rfl).2.elim (inv_closed hT hO hc hs hθ h) id
 
+omit ch in
+/-- A value whose invariant holds in a program that the checks accept has the type of its sort at the
+type arguments that it carries. The constructor is of data (`dataSort`), and declares fields without
+refinements, whose values are of the erased types, with collections that carry these (`Stored`), or
+have any types of these erasures. An invariant whose results may be propositions is assumed to hold,
+at any type arguments of the same meaning (`hp`). -/
+theorem typed_checked {dc : Decls} {I : InvDecls} {vars : List (Id × Ty)} {qs : List Expr}
+    (hC : dc.check P vars qs = true) (hI : checkInvs P dc I = true)
+    (hP : checkData dc.E P I = true) {θ ts : List Ty} {c k s : Id} {fs : List Param}
+    {xs : List Value} (hh : InvHolds O P c θ xs) (hθ : simpleA θ = true)
+    (hc : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs)) (hd : dataSort dc.E s θ = true)
+    (hs : simpleA (param_types fs) = true) (hf : fieldTys P c θ = some ts)
+    (hl : xs.length = ts.length)
+    (hx : ∀ p ∈ xs.zip ts, (HasE O P p.2 p.1 ∧ Stored O P p.2 p.1) ∨ ∃ env' T,
+      O.has_type P env' p.1 T = true ∧ erase (resolveT (env_types env') T) = p.2)
+    (hp : ∀ {m ys i eq}, lookup_sort (sorts P) s = .Ok (.Sort m ys (some i) eq) →
+      I.bools.contains i = true ∨ ∃ tps' tys', tag O tys' tps' = θ ∧
+        O.invariant_holds P i tps' tys' (.ADTV c θ xs) = true) :
+    O.has_type P (.Env [] []) (.ADTV c θ xs) (.ADTType s θ) = true := by
+  simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hC
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, c1⟩, c2⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hC
+  have hS := sortsCmp_ok c1 c2
+  have hD := checkData_ok hI hO.toSoundRest hP
+  have hW := hD.sorts hS
+  have hdet : InvDet O P (dataSort dc.E) := by
+    intro _ _ _ _ _ _ _ _ _ _ _ _
+    exact checkInvs_det hI hO.toSoundRest hT hW (checkData_bools hP)
+  have hds := dataSort_fields hS s _ c k fs hd hc ts hf
+  obtain ⟨m, ys, inv, eq, hl2, rfl⟩ : ∃ m ys inv eq,
+      lookup_sort (sorts P) s = .Ok (.Sort m ys inv eq) ∧
+      ts = erase_all (resolveA (bind_types ys θ []) (param_types fs)) := by
+    cases P
+    simp only [ctors, sorts] at hc ⊢
+    simp only [fieldTys, hc] at hf
+    split at hf
+    · next h => cases hf; exact ⟨_, _, _, _, h, rfl⟩
+    · cases hf
+  have hx : ∀ p ∈ xs.zip (erase_all (resolveA (bind_types ys θ []) (param_types fs))),
+      O.DetC SQ (.has_type P (.Env [] []) p.1 p.2) true := fun p m => by
+    have hdt := detBs_mem hds _ (List.of_mem_zip (a := p.1) m).2
+    rcases hx p m with ⟨h1, h2⟩ | ⟨env', T, h1, h2⟩
+    · exact hasE_closed hT hO hW hdet h1 hdt h2
+    · exact h2 ▸ closed_type hT hO hW hdet h1 (h2 ▸ hdt)
+  have hpar := params_closed hT hθ hs (by
+    rw [hl]
+    simp only [erase_all_length', resolveA_length, param_types_length]) hx
+  refine hT.detC _ _ (adt_closed hT hO hc hl2 hθ hpar ?_)
+  rintro i rfl
+  rcases hp hl2 with hb | ⟨tps', tys', ht, h⟩
+  · refine inv_closed hT hO hc hl2 hθ hh ?_
+    intro _ _ _ _ _ _ _ _
+    refine checkInvs_calls hI hO.toSoundRest (checkInvs_sort hI hl2).1 hb _ (.adt fun x m => ?_)
+    obtain ⟨t, ht, m⟩ := mem_zip_left hl x m
+    have hdt := detBs_mem hds t ht
+    refine noFn_typed hT hO.toSoundRest hW (hT.detC _ _ (hx _ m)) ?_
+    simpa only [env_types, resolveT_nil, erase_simple _ (detB_simple hdt)] using hdt
+  · exact inv_moved hT hO hdet hc hl2 hd hθ hpar ht h
+
 /-- What is constructed where the chosen members are read, in a program that the checks accept, has the
 type of its sort at the type arguments that it carries. The constructor is of data (`dataSort`), at
 type arguments at which the graph answers its invariant (`Decls.invOk`), and declares fields without
@@ -334,55 +395,49 @@ theorem constructed_checked {dc : Decls} {I : InvDecls} {vars : List (Id × Ty)}
     O.has_type P (.Env [] []) v (.ADTType s (tag O (env_types env) tps)) = true := by
   obtain ⟨tys, bs⟩ := env
   simp only [env_types] at *
+  have hC' := hC
   simp only [Decls.check, Bool.and_eq_true, List.all_eq_true] at hC
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, c1⟩, c2⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, c8⟩, -⟩, -⟩ := hC
-  have hS := sortsCmp_ok c1 c2
-  have hD := checkData_ok hI hO.toSoundRest hP
-  have hW := hD.sorts hS
-  have hdet : InvDet O P (dataSort dc.E) := by
-    intro _ _ _ _ _ _ _ _ _ _ _ _
-    exact checkInvs_det hI hO.toSoundRest hT hW (checkData_bools hP)
-  have hθ : simpleA (tag O tys tps) = true := simple_eraseA _
-  have hds := dataSort_fields hS s _ c k fs hd hc ts hf
-  obtain ⟨m, ys, inv, eq, hl2, rfl⟩ : ∃ m ys inv eq,
-      lookup_sort (sorts P) s = .Ok (.Sort m ys inv eq) ∧
-      ts = erase_all (resolveA (bind_types ys (tag O tys tps) []) (param_types fs)) := by
-    cases P
-    simp only [ctors, sorts] at hc ⊢
-    simp only [fieldTys, hc] at hf
-    split at hf
-    · next h => cases hf; exact ⟨_, _, _, _, h, rfl⟩
-    · cases hf
-  have hx : ∀ p ∈ xs.zip (erase_all (resolveA (bind_types ys (tag O tys tps) []) (param_types fs))),
-      O.DetC SQ (.has_type P (.Env [] []) p.1 p.2) true := fun p m => by
-    have hdt := detBs_mem hds _ (List.of_mem_zip (a := p.1) m).2
-    rcases hx p m with ⟨h1, h2⟩ | ⟨env', T, h1, h2⟩
-    · exact hasE_closed hT hO hW hdet h1 hdt h2
-    · exact h2 ▸ closed_type hT hO hW hdet h1 (h2 ▸ hdt)
-  have hpar := params_closed hT hθ hs (by
-    rw [hl]
-    simp only [erase_all_length', resolveA_length, param_types_length]) hx
-  have hans : ∀ {k' s' fs' m ys i eq}, lookup_ctor (ctors P) c = .Ok (.Constructor k' s' fs') →
-      lookup_sort (sorts P) s' = .Ok (.Sort m ys (some i) eq) →
-        Answered O P dc.A i (tag O tys tps) := fun h1 h2 => by
+  obtain ⟨rfl, hh⟩ := inv_graph hO hX (fun h1 h2 => by
     obtain ⟨θ', h3, h4⟩ := inv_ok hO ha h1 h2
     refine ⟨?_, θ', h3, h4⟩
-    have := c8 _ (A_mem h3)
+    have := hC.1.1.2 _ (A_mem h3)
     simp only [Decls.ansOk, Bool.and_eq_true, Option.isNone_iff_eq_none, readB_eq] at this
-    exact this.1
-  obtain rfl := (inv_graph hO hX hans hv).1
-  refine constructed_type hT hO hX hv hc hl2 hpar ?_
-  rintro i rfl
-  refine ⟨hans hc hl2, ?_⟩
-  rcases hp hl2 with hb | ⟨tps', tys', ht, h⟩
-  · refine .inl ?_
-    intro _ _ _ _ _ _ _ _
-    refine checkInvs_calls hI hO.toSoundRest (checkInvs_sort hI hl2).1 hb _ (.adt fun x m => ?_)
-    obtain ⟨t, ht, m⟩ := mem_zip_left hl x m
-    have hdt := detBs_mem hds t ht
-    refine noFn_typed hT hO.toSoundRest hW (hT.detC _ _ (hx _ m)) ?_
-    simpa only [env_types, resolveT_nil, erase_simple _ (detB_simple hdt)] using hdt
-  · exact .inr (inv_moved hT hO hdet hc hl2 hd hθ hpar ht h)
+    exact this.1) hv
+  exact typed_checked hT hO hC' hI hP hh (simple_eraseA _) hc hd hs hf hl hx hp
+
+/-- So has a value whose invariant isn't answered, but has a declared type (`Decls.invSig`), so that
+the graph may unfold it: this asks for the laws that are declared, and for the discipline of the
+function values, as the solver's assumption does. The type arguments are those of the constructor,
+once resolved. Any number of instances of the invariant may be declared. -/
+theorem constructed_unfolded {dc : Decls} {I : InvDecls} {vars : List (Id × Ty)} {qs : List Expr}
+    {Rep : Id → List Ty → Value → Prop} (hC : dc.check P vars qs = true)
+    (hI : checkInvs P dc I = true) (hP : checkData dc.E P I = true) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs dc.E) O P f tps x → Rep f tps x) (hD : dc.Laws P O Rep)
+    (hR : ReadDiscipline dc.E (dc.rules P O) O P Rep (SameTys O))
+    (hch : Choice O P (fieldShapes P) Rep ch) {X : Asm}
+    (hX : X.Le (asmC (classGraph O P ch dc.A) O P)) {n : Int} {tps ts : List Ty} {env : Env}
+    {c k s : Id} {fs : List Param} {xs : List Value} {v : Value}
+    (hv : fconstructA X (classGraph O P ch dc.A) O P n env c tps xs = .Ok v)
+    (hc : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs))
+    (hd : dataSort dc.E s (tag O (env_types env) tps) = true)
+    (ha : dc.invSig P c (tag O (env_types env) tps) = true)
+    (ht : O.resolve_all (env_types env) tps = tag O (env_types env) tps)
+    (hs : simpleA (param_types fs) = true)
+    (hf : fieldTys P c (tag O (env_types env) tps) = some ts) (hl : xs.length = ts.length)
+    (hx : ∀ p ∈ xs.zip ts, (HasE O P p.2 p.1 ∧ Stored O P p.2 p.1) ∨ ∃ env' T,
+      O.has_type P env' p.1 T = true ∧ erase (resolveT (env_types env') T) = p.2)
+    (hp : ∀ {m ys i eq}, lookup_sort (sorts P) s = .Ok (.Sort m ys (some i) eq) →
+      I.bools.contains i = true ∨ ∃ tps' tys', tag O tys' tps' = tag O (env_types env) tps ∧
+        O.invariant_holds P i tps' tys' v = true) :
+    v = .ADTV c (tag O (env_types env) tps) xs ∧
+      InvHolds O P c (tag O (env_types env) tps) xs ∧
+        O.has_type P (.Env [] []) v (.ADTType s (tag O (env_types env) tps)) = true := by
+  obtain ⟨tys, bs⟩ := env
+  simp only [env_types] at *
+  obtain ⟨rfl, hh⟩ := inv_checked hC hO hT hL hS hD hR hch hX hv ha ht hf hl fun p m =>
+    (hx p m).elim (·.1) fun ⟨env', T, h1, h2⟩ => h2 ▸
+      hasE_of_type hT hO _ p.1 (Nat.lt_succ_self _) _ env' T (Nat.lt_succ_self _) h1
+  exact ⟨rfl, hh, typed_checked hT hO hC hI hP hh (simple_eraseA _) hc hd hs hf hl hx hp⟩
 
 end
 

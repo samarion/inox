@@ -127,6 +127,13 @@ theorem repOf_iff (ha : Apart ps) {p : QuotientPart O P E} (hp : p ∈ ps) {θ :
     exact p.small h fun _ _ _ h _ => h.2
   · exact fun h => ⟨p, hp, rfl, p.small h fun _ _ _ h hs => ⟨hs, h⟩⟩
 
+/-- The representations are those of equivalences of the program, if the quotients are. -/
+theorem repOf_sort (h : ∀ p ∈ ps, ∃ c, sort_equality P c = some p.eq) {f : Id} {θ : List Ty}
+    {x : Value} (hx : RepOf ps f θ x) : ∃ c, sort_equality P c = some f := by
+  rw [RepOf] at hx
+  obtain ⟨p, hp, rfl, -⟩ := hx
+  exact h p hp
+
 variable (ha : Apart ps) (hs : ∀ c f, sort_equality P c = some f → ∃ p ∈ ps, p.eq = f)
 include ha hs
 

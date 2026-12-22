@@ -83,6 +83,7 @@ theorem laws_of_entries (hO : O.Sound) (hs : ∀ s ∈ dc.sigs, s.law = true →
     (hc : ∀ p ∈ dc.claws, CLawAt dc P O Rep p)
     (hr : ∀ {g θ T x y}, (g, θ, T) ∈ dc.reps →
       R (dc.rules P O) O P Rep (SameTys O) T x y → RepR O P Rep g θ x y)
+    (ho : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality P c = some f)
     (he : ∀ p ∈ dc.exps, ExpLaw (dc.rules P O) O P Rep (SameTys O) p.1 p.2.1 p.2.2 := by exact nofun) :
     dc.Laws P O Rep := by
   have key : ∀ {f n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body},
@@ -108,7 +109,8 @@ theorem laws_of_entries (hO : O.Sound) (hs : ∀ s ∈ dc.sigs, s.law = true →
     ctors := fun hm h hx _ => (hc _ hm h hx).2
     ctorsDef := fun hm h hx => (hc _ hm h hx).1
     exps := he _
-    reps := hr }
+    reps := hr
+    sort := ho }
 
 end
 
