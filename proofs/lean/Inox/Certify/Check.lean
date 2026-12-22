@@ -57,10 +57,18 @@ def loweredVars (certificate : Logos.Sexp) (checked : Checked) : List String :=
     (allDeclarations checked).flatMap fun c => (declaredNames c).getD []
   (names.filter fun x => isVar.contains x && declared.contains x).eraseDups
 
+/-- The constants of the script that give the codes of the uninterpreted functions of the program
+that the input is read as, by the lowering witness: a hint too (`FnHints.codes`). -/
+def loweredCodes (certificate : Logos.Sexp) (checked : Checked) : List String :=
+  match Inox.Joined.readLowering certificate checked with
+  | some N => (N.unints.map (·.2)).eraseDups
+  | none => []
+
 /-- The hints of the plain reading of the script, which reads function values as their codes: only
-the symbols of the variables of the input (`loweredVars`). -/
+the symbols of the variables of the input (`loweredVars`) and of the codes of its uninterpreted
+functions (`loweredCodes`). -/
 def plainHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
-  { named := loweredVars certificate checked }
+  { named := loweredVars certificate checked, codes := loweredCodes certificate checked }
 
 /-- The hints of the readings of the script: none, and, where the certificate's tables name
 datatypes of tuples or function values, these, with the names that Logos reads the symbols of
@@ -81,7 +89,8 @@ def hintsOf (certificate : Logos.Sexp) (checked : Checked) :
   let tups' := tups.map fun s => s.toList.map Char.toNat
   ([], plain) :: (tups',
     { vars := named fns.vars, apps := named fns.apps, fails := named fns.fails,
-      ords := named fns.ords, fields := fns.fields, named := plain.named }) ::
+      ords := named fns.ords, fields := fns.fields, named := plain.named,
+      codes := plain.codes }) ::
     (if tups.isEmpty || noFns then [] else [(tups', plain)])
 
 /-- The kinds of the readings of the input other than the default one (`readInput`): those of
