@@ -685,6 +685,37 @@ theorem flat_eval_ok {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
       all_goals cases hv
     all_goals cases hv
 
+/-- The call of the constant that names a lambda gives the lowering of the value of the lambda
+with the lets around it. -/
+theorem lam_eval {CT : DCodes} {Θ : List (Id × Ty)} (hLamC : ValuesOk CT S C Cd G O Ps)
+    {Γ : Id → Option (Expr × LK)} {c : Id} {ps : List Param} {b e : Expr} {k : LK}
+    {args : List Expr} (hvar : List.Forall₂ (CapArg (S.at Θ) c Γ) ((S.at Θ).lamArgs c) args)
+    {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
+    (hl : S.NamesLam c ps b k) (hd : letsE (S.lamDefs c) (.Lambda ps b) = e)
+    {fuel : Int} {v : Value} (hv : feval noGraph O Ps fuel env e = .Ok v) :
+    Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧
+      ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
+        ∀ fuel' : Int, max fuel B' ≤ fuel' →
+          feval G O P fuel' env' (.FunctionInvocation c [] args) = .Ok v' := by
+  obtain ⟨vs, hvs, hvsE⟩ : ∃ vs, List.Forall₂ (fun p v => ∃ w,
+      lookup_var (env_vars env) p.1 = .Ok w ∧ LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) vs ∧
+      ∀ f : Int, B ≤ f → feval_list G O P f env' args = .Ok vs := by
+    change List.Forall₂ (CapArg (S.at Θ) c Γ) (S.lamArgs c) args at hvar
+    generalize S.lamArgs c = l at hvar
+    induction hvar with
+    | nil => exact ⟨[], .nil, fun f _ => by simp [feval_listA]⟩
+    | cons hk _ ih =>
+      obtain ⟨vs, h1, h2⟩ := ih
+      obtain ⟨hK, hk⟩ := hk
+      obtain ⟨w, hw, hH, w', hr, he⟩ := hΓ _ _ _ hk
+      exact ⟨w' :: vs, .cons ⟨w, hw, hK, hH, hr⟩ h1, fun f hfB => by
+        simp only [feval_listA, he f hfB, h2 f hfB]⟩
+  obtain ⟨hHas, v', hvk, gc, hgc, hgcv⟩ := hLamC.lam c ps b k hl env vs hvs fuel v (hd ▸ hv)
+  refine ⟨hHas, v', hvk, max B 1, fun _ => by omega, fun f' hf' => ?_⟩
+  simp only [fevalA, hvsE f' (by omega)]
+  rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+  exact hgcv
+
 set_option maxHeartbeats 3200000 in
 /-- Where an expression of the input evaluates to a value with some fuel, the expression that it
 is lowered to evaluates to a value that relates to it with that fuel or more, when the variables
@@ -716,7 +747,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -729,7 +760,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
-    (hAle : A.Le (asmC noGraph O Ps))
+    (hAle : A.Le (asmC noGraph O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
       S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
@@ -817,13 +848,17 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
     · exact ihb Bf _ env' (envOk_letDrop hΓ) (tyOk_types hTy (by cases env; rfl)) fuel hfn v hv
     · cases hv
     · cases hv
-  | letLam hs _ ihb =>
+  | letSubst hs _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     simp only [fevalA] at hv
-    rw [Inox.Simplified.subst_evalA (by simp only [fevalA]) _ _ _ hs] at hv
-    exact ihb Bf env env' hΓ hTy fuel hfn v hv
+    split at hv
+    · next w hw =>
+      rw [Inox.Simplified.substL_evalA hAl hw _ _ _ hs] at hv
+      exact ihb Bf env env' hΓ hTy fuel hfn v hv
+    · cases hv
+    · cases hv
   | int n =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -3475,38 +3510,14 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
       have := (iha.1 Bf env env' hΓ hTy fuel hfn _ hx).1
       cases this; exact ⟨rfl, rfl⟩
     exact ih.1 Bf env env' hΓ hTy fuel hfn v (fevalA_toBvEnc hes hfmt hv)
-  | @lam Γ ps b c k hl args hvar hfreeA =>
+  | @lam Γ ps b c k hl hd args hvar _ =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
-    simp only [fevalA] at hv
-    cases hv
-    have hargs : ∀ (l : List (Id × Id)) (as : List Expr),
-        List.Forall₂ (CapArg S c Γ) l as →
-        (∀ p ∈ l, occurs_free p.1 (.Lambda ps b) = true) →
-        ∃ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars (capture env (.Lambda ps b))) p.1 =
-          .Ok w ∧ LamArgV CT S C Cd c p.1 w v) l vs ∧
-          ∀ f : Int, Bf ≤ f → feval_list G O P f env' as = .Ok vs := by
-      intro l as hl hf
-      induction hl with
-      | nil => exact ⟨[], .nil, fun f _ => by simp [feval_listA]⟩
-      | @cons p a l as hk _ ih =>
-        obtain ⟨vs, h1, h2⟩ := ih fun q hq => hf q (.tail _ hq)
-        have hf0 := hf p (.head _)
-        obtain ⟨hK, hk⟩ := hk
-        obtain ⟨w, hw, hH, w', hr, he⟩ := hΓ _ _ _ hk
-        refine ⟨w' :: vs, .cons ⟨w, ?_, hK, hH, hr⟩ h1, fun f hfB => ?_⟩
-        · cases env
-          simp only [capture, env_vars] at hw ⊢
-          rw [Inox.Canon.lookup_sort_trim hf0]; exact hw
-        · simp only [feval_listA, he f hfB, h2 f hfB]
-    obtain ⟨vs, hvs, hvsE⟩ := hargs ((S.at Θ).lamArgs c) _ hvar hfreeA
-    obtain ⟨hHas, v', hvk, gc, hgc, hgcv⟩ :=
-      hLamC.lam c ps b k hl (capture env (.Lambda ps b))
-        (Inox.Local.capture_capture (fun _ h => h) env) vs hvs
-    refine ⟨hHas, v', hvk, max Bf 1, fun _ => by omega, fun f' hf' => ?_⟩
-    simp only [fevalA, hvsE f' (by omega)]
-    rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
-    exact hgcv
+    exact lam_eval hLamC hvar hΓ hl (by rw [show S.lamDefs c = [] from hd]; rfl) (Inox.FMono.fevalA_le hO hAle hv)
+  | @lamLet Γ ps a b0 b x c k hl hd args hvar _ =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    exact lam_eval hLamC hvar hΓ ⟨_, _, hl, .inl rfl⟩ hd (Inox.FMono.fevalA_le hO hAle hv)
   | not _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -5296,7 +5307,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -5334,6 +5345,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       rw [Inox.FLocal.ftruth_capture (Inox.FLocal.asmD_local _)] at hm
       have both := lowers_both (A := asmD noGraph O Ps (g (capture env p) [] p []))
         hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Inox.FMono.asmD_le_asmC hO _)
+        (Inox.FLocal.asmD_local _)
         (ih _ _ _ []).1 (ih _ _ _ []).2 m.toNat hp
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ hTy)
         (fun hp => both.2 hp B _ _ hΓ hTy) m (Int.self_le_toNat m) r hm
@@ -5354,6 +5366,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       simp only [ftinstanceA, hbs] at hm
       have both := lowers_both (A := asmD noGraph O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Inox.FMono.asmD_le_asmC hO _)
+        (Inox.FLocal.asmD_local _)
         (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
         (ih _ _ _ vs).2
         m.toNat hb
@@ -5406,7 +5419,7 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -5428,6 +5441,7 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
             ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
               ∀ fuel' : Int, max fuel B' ≤ fuel' → feval G O P fuel' env' e' = .Ok v' :=
   fun n _ _ _ _ _ h => (lowers_both hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Asm.Le.refl _)
+    Inox.FLocal.asmC_local
     (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (dstar noGraph O Ps)).1
     (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (dstar noGraph O Ps)).2 n h).1
 
@@ -5457,7 +5471,7 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -5476,6 +5490,7 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     {fuel : Int} {r : Bool} (hr : ftruth noGraph O Ps fuel env e = .Ok r) :
     ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' e' = .Ok r := by
   have both := lowers_both hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Asm.Le.refl _)
+    Inox.FLocal.asmC_local
     (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (dstar noGraph O Ps)).1
     (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (dstar noGraph O Ps)).2 fuel.toNat h
   obtain ⟨B', _, em⟩ := operand_truth (both.1 B env env' hΓ hTy)
@@ -5510,7 +5525,7 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -5583,7 +5598,7 @@ theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G)
+    (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,

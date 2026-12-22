@@ -1154,143 +1154,29 @@ end
 /-! ## Substitution -/
 
 
-theorem env_types_bind (env : Env) (x : Id) (v : Value) :
-    env_types (env_bind env x v) = env_types env := by
-  cases env; rfl
-
 section
 variable {O : Oracle} {P : Program}
 
-theorem construct_bind (fuel : Int) (env : Env) (x : Id) (v : Value) (c : Id) (tps : List Ty)
-    (vs : List Value) :
-    fconstruct noGraph O P fuel (env_bind env x v) c tps vs = fconstruct noGraph O P fuel env c tps vs := by
-  rw [fconstructA, fconstructA, env_types_bind]
-
-theorem subst_list {x : Id} {w : Expr} {n : Nat} {fuel : Int} {env env' : Env}
-    (ih : ∀ e e', subst x w n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e') :
-    ∀ (es es' : List Expr), es.mapM (subst x w n) = some es' →
-      feval_list noGraph O P fuel env' es = feval_list noGraph O P fuel env es' ∧
-      feval_and noGraph O P fuel env' es = feval_and noGraph O P fuel env es' ∧
-      feval_or noGraph O P fuel env' es = feval_or noGraph O P fuel env es'
-  | [], es', h => by
-    simp at h; subst h
-    refine ⟨?_, ?_, ?_⟩
-    · rw [feval_listA, feval_listA]
-    · rw [feval_andA, feval_andA]
-    · rw [feval_orA, feval_orA]
-  | a :: as, es', h => by
-    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
-      Option.pure_def, Option.some.injEq] at h
-    obtain ⟨a', ha, as', has, rfl⟩ := h
-    obtain ⟨h1, h2, h3⟩ := subst_list ih as as' has
-    have hae := ih a a' ha
-    refine ⟨?_, ?_, ?_⟩
-    · rw [feval_listA, feval_listA, hae, h1]
-    · rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2]
-    · rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3]
-
-theorem construct_types (fuel : Int) {env env' : Env} (h : env_types env' = env_types env)
-    (c : Id) (tps : List Ty) (vs : List Value) :
-    fconstruct noGraph O P fuel env' c tps vs = fconstruct noGraph O P fuel env c tps vs := by
-  rw [fconstructA, fconstructA, h]
+theorem env_types_bind (env : Env) (x : Id) (v : Value) :
+    env_types (env_bind env x v) = env_types env := by cases env; rfl
 
 /-- Where the variables of `env'` are those of `env`, other than `x`, which is the value of `w`
 in `env`, an expression has in `env'` the value of the expression where `x` is `w` in `env`. -/
 theorem subst_eval_gen {x : Id} {w : Expr} {fuel : Int} {env env' : Env}
     (htys : env_types env' = env_types env)
     (hvar : ∀ y, feval noGraph O P fuel env' (.Variable y) =
-      feval noGraph O P fuel env (if y = x then w else .Variable y)) :
-    ∀ n e e', subst x w n e = some e' → feval noGraph O P fuel env' e = feval noGraph O P fuel env e'
-  | 0, _, _, h => by simp [subst] at h
-  | n + 1, e, e', h => by
-    have ih := subst_eval_gen (x := x) htys hvar n
-    unfold subst at h
-    split at h
-    · next y =>
-      cases h
-      exact hvar y
-    all_goals try (cases h; simp only [fevalA])
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next c' a' b' hc ha hb =>
-        cases h; simp only [fevalA, feval_boolA, ih _ _ hc, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA]
-      exact (subst_list ih _ _ hes).2.1
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA]
-      exact (subst_list ih _ _ hes).2.2
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, (subst_list ih _ _ hes).1, htys]
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, (subst_list ih _ _ hes).1, construct_types fuel htys]
-    · split at h
-      · next f' es' hf hes =>
-        cases h; simp only [fevalA, ih _ _ hf, (subst_list ih _ _ hes).1]
-      · cases h
-    · cases h
-
+      feval noGraph O P fuel env (if y = x then w else .Variable y))
+    (n : Nat) (e e' : Expr) (h : subst x w n e = some e') :
+    feval noGraph O P fuel env' e = feval noGraph O P fuel env e' :=
+  subst_eval_genA (by simp) n htys hvar (by simp) e e' h
 
 /-- Where `w` has the value `vw`, an expression where the variable `x` is `vw` has the value of
 the expression where `x` is `w`. -/
 theorem subst_eval {x : Id} {w : Expr} {fuel : Int} {env : Env} {vw : Value}
-    (hw : feval noGraph O P fuel env w = .Ok vw) :
-    ∀ n e e', subst x w n e = some e' →
-      feval noGraph O P fuel (env_bind env x vw) e = feval noGraph O P fuel env e' :=
-  subst_eval_gen (env_types_bind env x vw) fun y => by
-    by_cases hy : y = x
-    · subst hy
-      cases env
-      simp [fevalA, env_bind, env_vars, lookup_var, hw]
-    · cases env
-      simp [fevalA, env_bind, env_vars, lookup_var, hy]
+    (hw : feval noGraph O P fuel env w = .Ok vw) (n : Nat) (e e' : Expr)
+    (h : subst x w n e = some e') :
+    feval noGraph O P fuel (env_bind env x vw) e = feval noGraph O P fuel env e' :=
+  subst_evalA hw n e e' h
 
 end
 
@@ -4259,15 +4145,12 @@ theorem baseWitness_eval_with {T : Ty} {w : Expr} (h : baseWitness T = some w)
 
 theorem baseWitness_typed' (hO : O.Sound) {T : Ty} {w : Expr} (h : baseWitness T = some w)
     (fuel : Int) (env : Env) :
-    ∃ v, eval O P true fuel env w = .Ok v ∧ (∀ Q env', O.Det (.has_type Q env' v T) true) ∧
-      ∀ Q env', O.Det (.has_shape Q env' v T) true := by
+    ∃ v, eval O P true fuel env w = .Ok v ∧ ∀ Q env', O.Det (.has_type Q env' v T) true := by
   have _ := hO
   unfold baseWitness at h
   split at h
-  · cases h; exact ⟨.IntV 0, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl,
-      fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
-  · cases h; exact ⟨.BoolV true, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl,
-      fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
+  · cases h; exact ⟨.IntV 0, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
+  · cases h; exact ⟨.BoolV true, by simp only [eval], fun _ env' => Oracle.Det.leaf fun _ _ => rfl⟩
   · cases h
 
 open Classical in
@@ -4299,7 +4182,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
         · cases ha
         · split at ha
           · next bs hbs =>
-            obtain ⟨r', hr, hrt, hrs⟩ :=
+            obtain ⟨r', hr, hrt⟩ :=
               baseWitness_typed' (P := P) hO hu (fuel' - 1)
                 (Env.Env tys (append_env bs (sort_bindings (trim_vars (.Lambda (witParams Ts) wu) [] []))))
             rw [hr] at ha
@@ -4309,8 +4192,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
             rw [hg]
             have hq := hqa _ _ (hrt P env')
             have hq0 := hqa _ _ (hrt P (.Env [] (env_vars env')))
-            have hs0 := hqa _ _ (hrs P (.Env [] (env_vars env')))
-            exact ⟨.inr hs0, .inr hq0, .inr hq⟩
+            exact ⟨.inr hq0, .inr hq⟩
           · cases ha
           · cases ha
       · left; exact ha

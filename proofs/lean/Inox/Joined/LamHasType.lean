@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.AdmissibleIff
-import Inox.Joined.Shapes
+import Inox.Joined.TcvOfTyped
 
 /-!
 # Inox types the values of type-checked closures
@@ -9,8 +9,8 @@ Where the programs' functions are partial, Inox gives the values of type-checked
 a type of `typedTy` that type, in every environment (`typed_of_tcv`). They are admissible
 (`admissible_of_tcv`), whatever they capture, and the results of their applications are values of
 type-checked closures again, of the type of the result. The parameters of the function values may be
-of any types whose values the types tell: all but sets, bags and maps, whose shapes don't tell the
-types they are stored with. Where functions are total, a closure has a type only if its applications
+of any types whose values the types tell: all but sets, bags and maps, whose types don't tell those
+that they are stored with. Where functions are total, a closure has a type only if its applications
 terminate.
 -/
 
@@ -35,18 +35,6 @@ theorem erased_mem : ∀ {Ts : List Ty}, erase_all Ts = Ts → ∀ {T : Ty}, T �
 section
 variable {O : Oracle} {P : Program}
 
-theorem detC_shapes_of_tcvl (hTW : O.TypingWF P) {env : Env} : ∀ {Ts : List Ty} {xs : List Value},
-    (∀ T ∈ Ts, ∀ x, TCV O P T x → O.DetC QEquiv.SQ (.has_shape P env x T) true) →
-    TCVL O P Ts xs → O.DetC QEquiv.SQ (.have_shapes P env xs Ts) true
-  | [], _, _, h => by cases h; exact hTW.step fun _ _ => by simp only [Oracle.rhsWith]
-  | T :: Ts, _, ih, h => by
-    cases h with
-    | cons h hs =>
-      have h1 := ih T (.head _) _ h
-      have h2 := detC_shapes_of_tcvl hTW (fun U hU => ih U (.tail _ hU)) hs
-      exact hTW.step fun qa hqa => by
-        simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2, Bool.and_self]
-
 theorem detC_types_of_tcvl (hTW : O.TypingWF P) {env : Env} : ∀ {Ts : List Ty} {xs : List Value},
     (∀ T ∈ Ts, ∀ x, TCV O P T x → O.DetC QEquiv.SQ (.has_type P env x T) true) →
     TCVL O P Ts xs → O.DetC QEquiv.SQ (.have_types P env xs Ts) true
@@ -59,22 +47,17 @@ theorem detC_types_of_tcvl (hTW : O.TypingWF P) {env : Env} : ∀ {Ts : List Ty}
       exact hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2, Bool.and_self]
 
-/-- The values of type-checked closures of a type of `typedTy` are of its shape, and of the type as
-Inox types it, in every environment of variables, where functions are partial. -/
+/-- The values of type-checked closures of a type of `typedTy` are of the type as Inox types it,
+in every environment of variables, where functions are partial. -/
 theorem typed_of_tcv (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     (T : Ty) (hT : typedTy (pCs P) (pSs P) T = true) (hE : erase T = T) (E : List Binding)
     {v : Value} (h : TCV O P T v) :
-    O.DetC QEquiv.SQ (.has_shape P (.Env [] E) v T) true ∧
-      O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true := by
+    O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true := by
   have leaf : argTyOk0 (pCs P) (pSs P) T = true →
-      tcvTy false (pSs P) (tcvSorts false (pCs P) (pSs P)) T = true →
-      O.DetC QEquiv.SQ (.has_shape P (.Env [] E) v T) true ∧
-        O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true := fun h1 h2 => by
+      O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true := fun h1 => by
     have hv := ofTy_of_tcv (T := T) (hE.symm ▸ h)
     obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-    refine ⟨hTW.detC_of_det (det_has_shape_of_tcv hO v [] T E ?_ ?_),
-      hTW.detC_of_det (det_has_type_arg0 hO hv h1)⟩ <;>
-      rw [QEquiv.resolveT_nil, hE] <;> assumption
+    exact hTW.detC_of_det (det_has_type_arg0 hO hv h1)
   cases T with
   | TupleType Ts =>
     simp only [typedTy] at hT
@@ -82,14 +65,10 @@ theorem typed_of_tcv (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Parti
     cases h with
     | base h => simp [baseV] at h
     | @tuple _ xs h =>
-    have hs := detC_shapes_of_tcvl hTW (env := .Env [] E) (fun T hm x hx =>
-      have := List.sizeOf_lt_of_mem hm
-      (typed_of_tcv hO hTW hP T (typedTys_mem hT hm) (erased_mem hE hm) E hx).1) h
     have ht := detC_types_of_tcvl hTW (env := .Env [] E) (fun T hm x hx =>
       have := List.sizeOf_lt_of_mem hm
-      (typed_of_tcv hO hTW hP T (typedTys_mem hT hm) (erased_mem hE hm) E hx).2) h
-    exact ⟨hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ hs],
-      hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ ht]⟩
+      (typed_of_tcv hO hTW hP T (typedTys_mem hT hm) (erased_mem hE hm) E hx)) h
+    exact hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ ht]
   | FunctionType Ts U =>
     simp only [typedTy, Bool.and_eq_true] at hT
     obtain ⟨hTs, hU⟩ := hT
@@ -104,31 +83,16 @@ theorem typed_of_tcv (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Parti
     have hpe := tcv_params hO.toSoundRest h
     have hr := fun r (hr : TCV O P U r) => typed_of_tcv hO hTW hP U hU hE2 E hr
     obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-    have hmem : ∀ T ∈ Ts, tcvTy true ss (tcvSorts true cs ss)
+    have hmem : ∀ T ∈ Ts, tcvTy ss (tcvSorts cs ss)
         (erase (Intended.resolveT [] T)) = true := fun T hm => by
       rw [QEquiv.resolveT_nil, erased_mem hE1 hm]; exact tcvTys_all.mp hTs T hm
     have hE' : erase_all (Intended.resolveA [] Ts) = Ts := by rw [QEquiv.resolveA_nil, hE1]
-    have hS : ∀ vs, openAns O (.have_shapes _ (.Env [] E) vs Ts) = true →
-        TCVL O (.Program fs cs ss is eqs ft) Ts vs := fun vs hv => by
-      have := tcvl_of_shapes hTW (tenv := []) (fun x _ T hm hs =>
-        tcv_of_typed hO hTW x [] T E (hmem T hm) (.inl (open_shape hTW hs))) hv
-      rwa [hE'] at this
     have hV : ∀ vs, openAns O (.have_types _ (.Env [] E) vs Ts) = true →
         TCVL O (.Program fs cs ss is eqs ft) Ts vs := fun vs hv => by
       have := tcvl_of_types hTW (tenv := []) (fun x _ T hm hs =>
-        tcv_of_typed hO hTW x [] T E (hmem T hm) (.inr (open_type hTW hs))) hv
+        tcv_of_typed hO hTW x [] T E (hmem T hm) (open_type hTW hs)) hv
       rwa [hE'] at this
     have hres := fun vs (hv : TCVL O _ Ts vs) => resAll_tcv hO h hv
-    have hsd : O.DetC QEquiv.SQ (.function_has_shape (.Program fs cs ss is eqs ft) (.Env [] E)
-        (.ClosureV ps b e) Ts U) true := hTW.step fun qa hqa => by
-      simp only [Oracle.rhsWith, decide_eq_true_eq]
-      intro vs fuel r
-      by_cases ha : apply_with O qa (.Program fs cs ss is eqs ft) true fuel (.ClosureV ps b e) vs
-          = .Ok r
-      · cases hv : qa (.have_shapes (.Program fs cs ss is eqs ft) (.Env [] E) vs Ts)
-        · simp
-        · simp [hqa.2 _ _ (hr r (hres vs (hS vs (openAns_of hqa hv)) qa hqa fuel r ha)).1]
-      · simp [ha]
     have htd : O.DetC QEquiv.SQ (.function_has_type (.Program fs cs ss is eqs ft) (.Env [] E)
         (.ClosureV ps b e) Ts U) true := hTW.step fun qa hqa => by
       simp only [Oracle.rhsWith, decide_eq_true_eq]
@@ -137,17 +101,12 @@ theorem typed_of_tcv (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Parti
         Inox.Bridge.resolve_empty hO, hE1, hE2]
       by_cases ha : apply_with O qa (.Program fs cs ss is eqs ft) true fuel (.ClosureV ps b e) vs
           = .Ok r
-      · have h1 : (!qa (.have_shapes (.Program fs cs ss is eqs ft) (.Env [] E) vs Ts) ||
-            qa (.has_shape (.Program fs cs ss is eqs ft) (.Env [] E) r U)) = true := by
-          cases hv : qa (.have_shapes (.Program fs cs ss is eqs ft) (.Env [] E) vs Ts)
-          · rfl
-          · simp [hqa.2 _ _ (hr r (hres vs (hS vs (openAns_of hqa hv)) qa hqa fuel r ha)).1]
-        have h2 : (!qa (.have_types (.Program fs cs ss is eqs ft) (.Env [] E) vs Ts) ||
+      · have h1 : (!qa (.have_types (.Program fs cs ss is eqs ft) (.Env [] E) vs Ts) ||
             qa (.has_type (.Program fs cs ss is eqs ft) (.Env [] E) r U)) = true := by
           cases hv : qa (.have_types (.Program fs cs ss is eqs ft) (.Env [] E) vs Ts)
           · rfl
-          · simp [hqa.2 _ _ (hr r (hres vs (hV vs (openAns_of hqa hv)) qa hqa fuel r ha)).2]
-        simp only [h1, h2, Bool.and_self, Bool.or_true]
+          · simp [hqa.2 _ _ (hr r (hres vs (hV vs (openAns_of hqa hv)) qa hqa fuel r ha))]
+        simp only [h1, Bool.and_self, Bool.or_true]
       · simp [ha]
     have hterm := hTW.detC_of_det
       (Inox.Typing.function_terminates_of_partial_det (O := O) hP (env := .Env [] E)
@@ -158,15 +117,12 @@ theorem typed_of_tcv (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Parti
     have henv : env_types (.Env [] E) = [] := rfl
     have hadm' : admissible O (.Program fs cs ss is eqs ft) (O.resolve [] (.FunctionType Ts U))
         (.ClosureV ps b e) = true := by rw [Inox.Bridge.resolve_empty hO]; exact hadm
-    exact ⟨hTW.step fun qa hqa => by
-        simp only [Oracle.rhsWith, hTW.admitted, henv, hadm', hps, hqa.2 _ _ hsd, decide_true,
-          Bool.and_self],
-      hTW.step fun qa hqa => by
-        simp only [Oracle.rhsWith, hTW.admitted, henv, hadm', hps, hqa.2 _ _ htd,
-          hqa.2 _ _ hterm, decide_true, Bool.and_self]⟩
+    exact hTW.step fun qa hqa => by
+      simp only [Oracle.rhsWith, hTW.admitted, henv, hadm', hps, hqa.2 _ _ htd,
+        hqa.2 _ _ hterm, decide_true, Bool.and_self]
   | _ =>
-    simp only [typedTy, Bool.and_eq_true] at hT
-    exact leaf hT.1 hT.2
+    simp only [typedTy] at hT
+    exact leaf hT
 termination_by sizeOf T
 
 end
@@ -178,6 +134,6 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hT : typedTy R.ctors R.sorts (erase T) = true) (h : FunPlain O R T x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase T) = true :=
   hTW.detC _ _ (typed_of_tcv hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hP]) _ hT
-    (erase_erase T) E h.2).2
+    (erase_erase T) E h.2)
 
 end Inox.Joined
