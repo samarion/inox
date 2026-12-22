@@ -105,13 +105,6 @@ theorem fwd_truth (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   cases h2
   rfl
 
-theorem rel_tuple_len : ∀ {ks : List Kind} {vs vs' : List Value},
-    Rel O P N K E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') → vs.length = vs'.length
-  | [], _, _, h => by cases h; rfl
-  | _ :: _, _, _, h => by
-    cases h with
-    | tupleCons _ hr => simp [rel_tuple_len hr]
-
 theorem bind_all_len : ∀ {ps : List Id} {vs : List Value} {bs : List Binding},
     bind_all ps vs = .Ok bs → ps.length = vs.length
   | [], [], _, _ => rfl
@@ -1567,9 +1560,11 @@ theorem encodes_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
 /-- Where an encoded quantifier has a truth at a depth, the quantifier of the input has one, given
 that the input program has the typing of its values that is well-founded (`hTS`): the
 hypothesis `hA'` of `encodes_back`, by induction on the depth, with `encodes_back` for the
-instances, which are read at the depths below. -/
+instances, which are read at the depths below. For total programs (`hpt`): with partial
+functions, an encoded instance that gets stuck is skipped, and that the instance of the input
+is skipped too needs that it gets stuck where the encoded one does. -/
 theorem encodes_asm_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hTS : O.TypingWF Ps) :
+    (hF : Funs O Ps P N T0 S) (hTS : O.TypingWF Ps) (hpt : partialFns Ps = false) :
     ∀ (d : Depth), AsmBack (asmC noGraph O Ps) (asmD noGraph O P d) O P N K E T0 Ko S := by
   have hO := hB.sound
   have hA : AsmFwd (asmC noGraph O Ps) O P N K E T0 Ko S := encodes_asm hB hSo hF (dstar noGraph O Ps)
@@ -1652,12 +1647,13 @@ theorem encodes_asm_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo :
       · refine ⟨true, (Inox.FMono.asmC_true_iff hO).2 ?_⟩
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        refine fun vs hvs => ?_
+        refine fun vs hvs _ => ?_
         have hvsS := hvs (hTS.wfc (hwS vs))
         have hvsP : O.params_have_types P (.Env tys' (sort_bindings (trim_vars
             (.Forall ps (.BooleanLiteral true)) [] vars'))) vs ps = true := by
           rw [← (g' vs).1]; exact hvsS
         obtain ⟨m, hm⟩ := hall vs (fun _ => by simpa only [capture] using hvsP)
+          (fun hp => by rw [← hB.partialP, hpt] at hp; cases hp)
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact ⟨m, inst vs ((g' vs).2 hvsS) _ _ hm⟩
     | primOp hp _ _ => cases hp
@@ -1724,16 +1720,18 @@ theorem encodes_asm_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo :
       · refine ⟨true, (Inox.FMono.asmC_true_iff hO).2 ?_⟩
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
-        refine fun vs hvs => ?_
+        refine fun vs hvs _ => ?_
         have hvs' := hvs (hTS.wfc (hwS vs))
         obtain ⟨m, hm⟩ := hall vsP (fun _ => by simpa only [capture] using hvsP)
+          (fun hp => by rw [← hB.partialP, hpt] at hp; cases hp)
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
         exact ⟨m, inst vs vsP hvs' _ _ hm⟩
 
 /-- Where an encoded term without operations of bags evaluates at some fuel, the term of the
 input evaluates at that fuel, to a value that relates. -/
 theorem encodes_eval_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hTS : O.TypingWF Ps) {Te : Ty} {Γ : Id → Option Kind}
+    (hF : Funs O Ps P N T0 S) (hTS : O.TypingWF Ps) (hpt : partialFns Ps = false)
+    {Te : Ty} {Γ : Id → Option Kind}
     {e e' : Expr} {k : Kind} (h : Encodes N S Te Γ e e' k true) {env env' : Env}
     (hT : O.resolve_all (env_types env) [Te] = [T0] ∧
       O.resolve_all (env_types env') [Te] = [T0] ∧ TysRel N (env_types env) (env_types env'))
@@ -1745,14 +1743,15 @@ theorem encodes_eval_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo 
     encodes_asm hB hSo hF (dstar noGraph O Ps)
   have hle : (asmC noGraph O P).Le (asmC noGraph O P) := Asm.Le.refl _
   obtain ⟨v, hv⟩ := (encodes_back hB hSo hF hA hle
-    (encodes_asm_back hB hSo hF hTS (dstar noGraph O P)) fuel.toNat h rfl).1 env env' hT hΓ fuel
+    (encodes_asm_back hB hSo hF hTS hpt (dstar noGraph O P)) fuel.toNat h rfl).1 env env' hT hΓ fuel
     (Int.self_le_toNat fuel) v' hv'
   exact ⟨v, hv, fwd_rel hB hSo hF hA hle h rfl hT hΓ hv hv'⟩
 
 /-- An encoded proposition without operations of bags has the truth of the proposition of the
 input, where it has one. With `encodes_truth`, both have the same truths. -/
 theorem encodes_truth_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hTS : O.TypingWF Ps) {Te : Ty} {Γ : Id → Option Kind}
+    (hF : Funs O Ps P N T0 S) (hTS : O.TypingWF Ps) (hpt : partialFns Ps = false)
+    {Te : Ty} {Γ : Id → Option Kind}
     {e e' : Expr} {k : Kind} (h : Encodes N S Te Γ e e' k true)
     (hk : k = .bool ∨ Inox.FMono.propForm e = true) {env env' : Env}
     (hT : O.resolve_all (env_types env) [Te] = [T0] ∧
@@ -1765,7 +1764,7 @@ theorem encodes_truth_back (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo
     encodes_asm hB hSo hF (dstar noGraph O Ps)
   have hle : (asmC noGraph O P).Le (asmC noGraph O P) := Asm.Le.refl _
   have back := encodes_back hB hSo hF hA hle
-    (encodes_asm_back hB hSo hF hTS (dstar noGraph O P)) fuel.toNat h rfl
+    (encodes_asm_back hB hSo hF hTS hpt (dstar noGraph O P)) fuel.toNat h rfl
   exact operand_back hB hSo hF hA hle h rfl hk hT hΓ
     (back.1 env env' hT hΓ fuel (Int.self_le_toNat fuel))
     (fun hp => back.2 hp env env' hT hΓ fuel (Int.self_le_toNat fuel)) hr

@@ -1051,11 +1051,10 @@ theorem lamCodes_same {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
 
 end
 
-/-- The lambdas that the rules know of the query, for a program of total functions: the evaluator
-of the proofs decides what the oracle says of such a program (`decides_total`). -/
+/-- The lambdas that the rules know of the query. -/
 def lamTab (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
-  if R.total then ⟨lamCodesOf R r L ++ liftCodesOf R r L, lamFailsOf R r L,
-    fun q1 q2 => lamPairB L q1 q2 || liftPairB q1 q2⟩ else ⟨[], [], fun _ _ => false⟩
+  ⟨lamCodesOf R r L ++ liftCodesOf R r L, lamFailsOf R r L,
+    fun q1 q2 => lamPairB L q1 q2 || liftPairB q1 q2⟩
 
 theorem capData_congr {L L' : Link} {R R' : InputRead}
     (h1 : ∀ s, L'.dataKind R' s = L.dataKind R s)
@@ -1157,17 +1156,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
       (.Env [] bs) M) :
     (lamTab R r L0).Means G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
   unfold lamTab
-  split
-  swap
-  · exact ⟨fun _ h => (List.not_mem_nil h).elim, fun _ h => (List.not_mem_nil h).elim,
-      fun _ h => (List.not_mem_nil h).elim⟩
-  next hR' =>
-  have hD : Decides O R.program := by
-    have : R.program = .Program R.funs R.ctors R.sorts R.interps
-      (if R.extEq then .ExtensionalEquality else .NoFunctionEquality) .TotalFunctions := by
-      simp only [InputRead.program, hR', ↓reduceIte]
-    rw [this]
-    exact decides_total hO hR hTW
+  have hD : Decides O R.program := decides hO hR hTW _
   -- the lambdas of the table are ones of the link of the graph
   have hok : ∀ q ∈ lamCodesOf R r L0, ∃ e, lamOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e = true ∧

@@ -98,14 +98,16 @@ def lowerConj (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id 
 /-- The quantifiers `rf` lowers, and those that the query splits at their conjuncts: where `b` is a
 conjunction and the expression of the query for `∀ ps. b` (`hint`) a conjunction of at least two
 expressions, one for each conjunct of `b`, the conjunction of the guarded conjuncts (`splitConjs`),
-each lowered as `lowerConj` lowers it. -/
+each lowered as `lowerConj` lowers it. Only where the functions are total: under partial functions
+the quantifier skips the instances that get stuck, so a conjunct holds only under guards that get
+stuck where the conjuncts before it do, which the guards read off the query need not. -/
 def splitRf (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
     (bl : Expr → Bool) (n : Nat) (hint : Expr → Option Expr) (mt : Expr → Expr → Bool)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
   match hint (.Forall ps b), b with
   | some (.And qs), .And _ =>
-    if 2 ≤ qs.length then
+    if 2 ≤ qs.length && !S.isPartial then
       (splitConjs (lowerConj S lc M rf bl n Γ ps) mt [] none (topAnds 100 b) qs).map .And
     else rf Γ ps b xs
   | _, _ => rf Γ ps b xs

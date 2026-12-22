@@ -66,7 +66,7 @@ def argsAt (rec : Expr → Option (Expr × LK)) : List Expr → List LK → Opti
     pure (e' :: es')
   | _, _ => none
 
-/-- The arguments `es`, lowered by `rec` at any kind. -/
+/-- The operands `es` of a conjunction or a disjunction, lowered by `rec` at any kind. -/
 def anyAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Expr)
   | [] => some []
   | e :: es => do
@@ -82,7 +82,7 @@ def propAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Ex
     let es' ← propAll rec es
     pure (e' :: es')
 
-/-- The negations of `es`, lowered by `rec` at any kind. -/
+/-- The negations of the operands `es` of a conjunction, lowered by `rec` at any kind. -/
 def negAll (rec : Expr → Option (Expr × LK)) : List Expr → Option (List Expr)
   | [] => some []
   | e :: es => do
@@ -151,7 +151,7 @@ def bvBitsOk (w x : Int) : Bool := 0 < w && 0 ≤ x && x < 2 ^ w.toNat
 its neutral element where `unit?` gives it and `flatten` does not suppress it, or at `.prim` for
 signed views or general bit-vectors. -/
 def lowerBvBin (ra rb : Option (Expr × LK)) (mk : Expr → Expr → Expr) (flatten : Bool)
-    (unit? : Option (Int → Int)) : Option (Expr × LK) :=
+    (unit? : Option (Int → Int)) (ko : LK) : Option (Expr × LK) :=
   match ra, rb with
   | some (a', .bv false w), some (b', .bv false w') =>
     if w == w' then
@@ -170,7 +170,7 @@ def lowerBvBin (ra rb : Option (Expr × LK)) (mk : Expr → Expr → Expr) (flat
       else none
     | _, _ => match signedPrim ra, signedPrim rb with
       | some a0, some b0 => some (.BVUnsignedToSigned (mk a0 b0), .prim)
-      | _, _ => bin2 ra rb .any .any mk .prim
+      | _, _ => bin2 ra rb ko ko mk .prim
 
 /-- The sum of two integers, as Logos reads it: Inox prints a sum whose second operand is a sum
 as one sum of all the operands, which Logos reads back as nested sums that end with `+ 0`. -/
@@ -192,11 +192,11 @@ def timesRealE (b : Expr) (a' b' : Expr) : Expr :=
 /-- The negation of `a`, as Logos reads it back: the opposite comparison, the disjunction of the
 negations of a conjunction, and the conjunction of the premise and the negation of the
 conclusion of an implication. -/
-def lowerNot (rec : Expr → Option (Expr × LK)) : Expr → Option (Expr × LK)
-  | .LessThan x y => bin2 (rec x) (rec y) .any .any .GreaterEquals .prim
-  | .GreaterThan x y => bin2 (rec x) (rec y) .any .any .LessEquals .prim
-  | .LessEquals x y => bin2 (rec x) (rec y) .any .any .GreaterThan .prim
-  | .GreaterEquals x y => bin2 (rec x) (rec y) .any .any .LessThan .prim
+def lowerNot (rec : Expr → Option (Expr × LK)) (ko : LK) : Expr → Option (Expr × LK)
+  | .LessThan x y => bin2 (rec x) (rec y) ko ko .GreaterEquals .prim
+  | .GreaterThan x y => bin2 (rec x) (rec y) ko ko .LessEquals .prim
+  | .LessEquals x y => bin2 (rec x) (rec y) ko ko .GreaterThan .prim
+  | .GreaterEquals x y => bin2 (rec x) (rec y) ko ko .LessThan .prim
   | .And es => do
     let es' ← negAll rec es
     pure (.Or es', .prim)
@@ -455,6 +455,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
     | .Variable x => Γ x
     | .Let x a b =>
       (do
+        if S.isPartial && !totalB 1000 Γ a .any then none
         let (a', ka) ← lower S lc n Γ a
         lower S lc n (bindCtx Γ x (some (a', ka))) b) <|>
       (match a with
@@ -488,7 +489,9 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       match atK (lower S lc n Γ a) .prim with
       | some (.BVUnsignedToSigned a') => some (a', .prim)
       | _ => none
-    | .BVUnsignedToSigned a => un1 (lower S lc n Γ a) .any .BVUnsignedToSigned .prim
+    | .BVUnsignedToSigned a => match lower S lc n Γ a with
+      | some (a', .bv false _w) => some (.BVUnsignedToSigned a', .prim)
+      | r => if S.isPartial then none else un1 r .any .BVUnsignedToSigned .prim
     | .BVToInt a => un1 (lower S lc n Γ a) .any .BVToInt .int
     | .IntToBV w s a =>
       if s then un1 (lower S lc n Γ a) .int (fun a' => .BVUnsignedToSigned (.IntToBV w false a')) .prim
@@ -501,19 +504,19 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | some (.BVUnsignedToSigned a0, .bv true u) => some (.BVNot a0, .sbv u)
       | _ => match signedPrim ra with
         | some a0 => some (.BVUnsignedToSigned (.BVNot a0), .prim)
-        | none => un1 ra .any .BVNot .prim
+        | none => un1 ra (opK S) .BVNot .prim
     | .BVAnd a b =>
-      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVAnd false (some fun w => 2 ^ w.toNat - 1)
+      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVAnd false (some fun w => 2 ^ w.toNat - 1) (opK S)
     | .BVOr a b =>
-      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVOr false (some fun _ => 0)
+      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVOr false (some fun _ => 0) (opK S)
     | .BVXor a b =>
-      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVXor false (some fun _ => 0)
+      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVXor false (some fun _ => 0) (opK S)
     | .BVShiftLeft a b =>
-      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVShiftLeft false none
+      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVShiftLeft false none (opK S)
     | .BVAShiftRight a b =>
-      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVAShiftRight false none
+      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVAShiftRight false none (opK S)
     | .BVLShiftRight a b =>
-      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVLShiftRight false none
+      lowerBvBin (lower S lc n Γ a) (lower S lc n Γ b) .BVLShiftRight false none (opK S)
     | .BVWideningCast a v =>
       let ra := lower S lc n Γ a
       match ra with
@@ -521,7 +524,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | _ => match signedPrim ra with
         | some a0 =>
           some (.BVUnsignedToSigned (.BVSignedToUnsigned (.BVWideningCast (.BVUnsignedToSigned a0) v)), .prim)
-        | none => un1 ra .any (fun a' => .BVWideningCast a' v) .prim
+        | none => un1 ra (opK S) (fun a' => .BVWideningCast a' v) .prim
     | .BVNarrowingCast a v =>
       let ra := lower S lc n Γ a
       match ra with
@@ -534,7 +537,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         | some a0 => match bvWidthE a0 with
           | some u => if v ≤ u then some (.BVUnsignedToSigned (.BVNarrowingCast a0 v), .prim) else none
           | none => none
-        | none => un1 ra .any (fun a' => .BVNarrowingCast a' v) .prim
+        | none => un1 ra (opK S) (fun a' => .BVNarrowingCast a' v) .prim
     | .Plus a b =>
       let ra := lower S lc n Γ a
       let rb := lower S lc n Γ b
@@ -544,7 +547,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         | some r => some r
         | none =>
           if notIntReal ra && notIntReal rb then
-            lowerBvBin ra rb .Plus (isPlus b) (some fun _ => 0)
+            lowerBvBin ra rb .Plus (isPlus b) (some fun _ => 0) (opK S)
           else none
     | .Times a b =>
       let ra := lower S lc n Γ a
@@ -555,7 +558,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         | some r => some r
         | none =>
           if notIntReal ra && notIntReal rb then
-            lowerBvBin ra rb .Times (isTimes b) (some fun _ => 1)
+            lowerBvBin ra rb .Times (isTimes b) (some fun _ => 1) (opK S)
           else none
     | .Minus a b =>
       let ra := lower S lc n Γ a
@@ -565,7 +568,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | none => match bin2 ra rb .real .real .Minus .real with
         | some r => some r
         | none =>
-          if notIntReal ra && notIntReal rb then lowerBvBin ra rb .Minus false none
+          if notIntReal ra && notIntReal rb then lowerBvBin ra rb .Minus false none (opK S)
           else none
     | .Division a b =>
       let ra := lower S lc n Γ a
@@ -577,9 +580,9 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         | none =>
           if notIntReal ra && notIntReal rb then
             match signedPrim ra with
-            | some a0 => (atK rb .any).map fun b' =>
+            | some a0 => (atK rb (opK S)).map fun b' =>
               (.BVUnsignedToSigned (.BVSignedToUnsigned (.Division (.BVUnsignedToSigned a0) b')), .prim)
-            | none => bin2 ra rb .any .any .Division .prim
+            | none => bin2 ra rb (opK S) (opK S) .Division .prim
           else none
     | .Modulo a b =>
       let ra := lower S lc n Γ a
@@ -589,9 +592,9 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | none =>
         if notIntReal ra && notIntReal rb then
           match signedPrim ra with
-          | some a0 => (atK rb .any).map fun b' =>
+          | some a0 => (atK rb (opK S)).map fun b' =>
             (.BVUnsignedToSigned (.BVSignedToUnsigned (.Modulo (.BVUnsignedToSigned a0) b')), .prim)
-          | none => bin2 ra rb .any .any .Modulo .prim
+          | none => bin2 ra rb (opK S) (opK S) .Modulo .prim
         else none
     | .Remainder a b =>
       let ra := lower S lc n Γ a
@@ -601,9 +604,9 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | none =>
         if notIntReal ra && notIntReal rb then
           match signedPrim ra with
-          | some a0 => (atK rb .any).map fun b' =>
+          | some a0 => (atK rb (opK S)).map fun b' =>
             (.BVUnsignedToSigned (.BVSignedToUnsigned (.Remainder (.BVUnsignedToSigned a0) b')), .prim)
-          | none => bin2 ra rb .any .any .Remainder .prim
+          | none => bin2 ra rb (opK S) (opK S) .Remainder .prim
         else none
     | .UMinus a =>
       let ra := lower S lc n Γ a
@@ -615,18 +618,18 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       | some (.BVUnsignedToSigned a0, .bv true w) => some (.UMinus a0, .sbv w)
       | _ => match signedPrim ra with
         | some a0 => some (.BVUnsignedToSigned (.UMinus a0), .prim)
-        | none => un1 ra .any .UMinus .prim
-    | .LessThan a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .any .any .LessThan .prim
-    | .GreaterThan a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .any .any .GreaterThan .prim
-    | .LessEquals a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .any .any .LessEquals .prim
-    | .GreaterEquals a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) .any .any .GreaterEquals .prim
+        | none => un1 ra (opK S) .UMinus .prim
+    | .LessThan a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) (opK S) (opK S) .LessThan .prim
+    | .GreaterThan a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) (opK S) (opK S) .GreaterThan .prim
+    | .LessEquals a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) (opK S) (opK S) .LessEquals .prim
+    | .GreaterEquals a b => bin2 (lower S lc n Γ a) (lower S lc n Γ b) (opK S) (opK S) .GreaterEquals .prim
     | .Equals a b =>
       let ra := lower S lc n Γ a
       let rb := lower S lc n Γ b
       match signedPrim ra, signedPrim rb with
       | some a0, some b0 => some (.Equals a0 b0, .prim)
       | _, _ => lowerEq S ra rb
-    | .Not a => lowerNot (lower S lc n Γ) a
+    | .Not a => lowerNot (lower S lc n Γ) (opK S) a
     | .And es => do
       let es' ← anyAll (lower S lc n Γ) es
       pure (.And es', .prim)
@@ -649,13 +652,13 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
         else none
       | none => match S.gfuns f with
         | some (g, ks, k) =>
-          if k.primLike && ks.all LK.primLike then do
+          if k.primLike && ks.all LK.primLike && !S.isPartial then do
             let es' ← argsAt (lower S lc n Γ) es ks
             pure (.FunctionInvocation g [] es', k)
           else none
         | none => none
     | .ADT c tps es => match S.ctors c with
-      | some c' =>
+      | some c' => if S.isPartial && (S.invs c).isSome then none else
         let asAny := (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map
           fun es' => (Expr.ADT c' [] es', LK.any)
         match S.kinds c with
@@ -684,7 +687,9 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let (es', ks) ← lowerTuple (lower S lc n Γ) es
       pure (.Tuple es', .tuple ks)
     | .TupleSelect (.Tuple es) i => match nthE es i with
-      | some ei => lower S lc n Γ ei
+      | some ei =>
+        if S.isPartial && !(es.all fun a => exprEq 1000 a ei || totalB 1000 Γ a .any) then none
+        else lower S lc n Γ ei
       | none => none
     | .TupleSelect a i =>
       let ra := lower S lc n Γ a
@@ -751,7 +756,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
           match ps with
           | [] => pure (base, km)
           | _ :: _ =>
-            if elK S.eqSorts kk then do
+            if elK S.eqSorts kk && (!S.isPartial || defTotalB S Γ d) then do
               let m' ← lowerMapPairs S (lower S lc n Γ) kk w base ps
               pure (m', km)
             else none
@@ -943,7 +948,7 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let (a', ka) ← lower S lc n Γ a
       match ka with
       | .fp es ss =>
-        match lowerFpToBvEnc S w sg es ss r' a' with
+        match (if !S.isPartial || rmLit r then lowerFpToBvEnc S w sg es ss r' a' else none) with
         | some res => some res
         | none => fpToBvDirect S w sg es ss r' a'
       | _ => none
@@ -954,7 +959,8 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
     | .Lambda ps b => match lc ps b with
       | some c => match S.lamOf c ps b with
         | some k =>
-          if (S.lamDefs c).isEmpty && freeOk (.Lambda ps b) (S.lamArgs c) then
+          if (S.lamDefs c).isEmpty &&
+              freeOk (.Lambda ps b) (S.lamArgs c) then
             (capArgs S c Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, k)
           else none
         | none => none

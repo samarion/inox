@@ -49,6 +49,7 @@ hold in all such models. Here each gets one value, its meaning:
 | `SameLambda` representative | the lambda's value | the rule (already a step) |
 | an invariant symbol `inv$T` declared without a body | the program's invariant of `T` (the `invariants` of the lowering witness) | `(lowering (invariants ..))` |
 | a typing symbol (`tp!k`, typing functions) | `has_type` of its value at its type, not `true` | the template's `where` meanings |
+| a Boolean function that neither the query nor the program has (`fails!3` in `(= fails!2 (fails!3 f x))`) | `false` everywhere (`Silent`) | the clauses of the steps and the facts, `Inox/Rules/Silent.lean` |
 | unconstrained symbols (`rest`, `diverges`, open typings) | the meaning their junction states (`rest` of a dispatch: true) | `(unconstrained ...)` and `OpenJunctions` |
 
 The start of an instance is the one symbol whose meaning is semantic rather than a term: it is
@@ -239,6 +240,20 @@ one more theorem with the shared hypotheses.
   `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
   extra clauses `X` that hold in the intended models, and proves
   `no_agreeing_model_of_rulesITK_nf` through the rule `ruleIT`.
+- The extra clauses `X` have what is known of the calls of uninterpreted functions
+  (`typedAppsX` of `Inox/Joined/AppResults.lean`): their results are of the types of their results,
+  refinements included, unless the typing of an argument fails.
+  - The calls are those of the starts and of the facts, and those that the clauses only name, where
+    evaluation goes through them (`stepCalls` of `Inox/Rules/StepCalls.lean`).
+  - The typings of the arguments follow from the typing symbols that the clauses call
+    (`symRefs` of `Inox/TypedTerms/Symbols.lean`): those of the types of scalars, of sets, maps and
+    tuples of them (`collTy`), and of datatypes of integers, Booleans and such datatypes. A type with a
+    real has none: a real of the models needs not be a fraction, and the graph says nothing of the others.
+- `Inox/Rules/Silent.lean`: the models are those that also read as `false` the Boolean functions that
+  the query doesn't constrain, such as the ones that say where the applications of an uninterpreted
+  function fail. So a definition that calls such a function doesn't fail where its call has a value.
+  `exists_silent` changes a model of the query to one of these, and `silentClauses` are what they
+  add to the entailment of the facts (`silentX` in `rulesCheck`).
 
 ### The rules about lambdas (`Inox/Rules/LamRule.lean`, `Inox/Certify/Lambdas.lean`)
 
@@ -267,7 +282,7 @@ What is false, and what the checks ask instead:
 - **The lowered body may have a value where the body of the input has none.** The lowering of
   `let x = 1 / 0 in y` is `y`. `reflB` (`Inox/Joined/Reflect.lean`) checks that each part of the body
   that can have no value is read by the lowered body, so that the two fail together.
-- **An application to an integer that is the code of no function value fails**, where the body may
+- **An application to an integer that stands for no function value fails**, where the body may
   ignore its argument. The rule of failures is for arguments of types without function values
   (`lamArgsB`, `Inox/Joined/ArgKinds.lean`): the primitive types, tuples, and datatypes, recursive
   ones included.
@@ -309,9 +324,32 @@ which are the parameters of the outer one. The certificate names no such lambda,
 it by the definition of the function (`Inox.liftNested`, `Inox.nestedDefs`), and the link by the
 equation of the outer lambda (`nestedLams`).
 
-What the rules leave are the programs whose calls may give no value, since the theorems on the
-applications ask that every question of the evaluation is decided (`Decides`, `decides_total`), which
-`lamTab` takes from `R.total`.
+**Which applications the facts may speak of.** An unfolding holds where evaluation goes through the
+application. `callsLam` (`Inox/Rules/LamReach.lean`) follows the evaluation through the bodies of
+lambdas: from the calls that it goes through, an application of a known lambda adds the calls of the
+body at its arguments, so an application inside the body of a lambda, or of the result of a call, is
+covered too.
+
+**Bodies that the solver simplified.** The equation of a lambda that a function creates is that of the
+instance, where captured values may have been folded in: a lambda that captures one value twice, or a
+value that is also a literal of its body, can't be read back from it. The certificate has the
+equation of the function that lifts the lambda (`TermSteps.lifts`), and `liftLams` reads the body
+from there, and from the instance where the two differ.
+
+**Functions that return function values.** The applications of the codes that a dispatcher returns are
+those of another dispatcher, that of the type of the result (`Link.resCode`, `Link.wr`), to any depth
+of currying. Inox types such a result where it types the function value and its arguments
+(`codeTy_res`). One condition is on the lambdas: they return function values only at types that no
+quantifier of the query ranges over (`LamLow.noQf`). With `g` quantified, an integer that codes no
+function value stands for the default one (`CodeOf`), and the lambda `x => g` evaluates to that
+integer, while the graph can only answer the code of the default function value. The equality of the
+two is then false.
+
+**Partial functions.** The theorems ask that every question of the evaluation is decided (`Decides`),
+which holds of every program (`decides`, by `Inox.Complete.good_of_detC`), so the rules cover the
+programs whose functions may not terminate. An uninterpreted function without an interpretation at
+some type arguments stands for `noAppV`, a function value of its type whose applications have no
+value: the applications of its code get stuck, as its calls do.
 
 #### Steps that depend on each other (`Inox/Rules/Blocks.lean`, `Inox/Rules/Arrange.lean`)
 

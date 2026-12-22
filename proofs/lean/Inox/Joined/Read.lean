@@ -1102,12 +1102,12 @@ structure InputRead where
   /-- the functions, with the type parameters that their parameters and their results are, if
   they are type parameters -/
   ptps : List (Id × List (Option Id) × Option Id) := []
+  /-- whether the values of function types are total, as under `--assume-checked`, where the
+  instances of quantifiers don't get stuck, or partial (`function-types` of the certificate) -/
+  total : Bool := false
   /-- the type that a sort of the input reads as, with its refinements, such as the type of a
   typing symbol of the query (`Inox.typingSymbolType`) -/
   sortTy : Logos.Sexp → Option Ty := fun _ => none
-  /-- whether the functions of the input are total (`function-types total`): the front-end has
-  checked that nothing fails or diverges (`--assume-checked`) -/
-  total : Bool := false
   /-- the reading of the kinds of the parameters and of the results of the functions (`SigsAt`):
   of sets and maps, and of the instances of datatypes -/
   reading : Bool × Bool := (false, false)
@@ -2293,17 +2293,39 @@ theorem tyAt_nil (T : Ty) : tyAt [] T = T := by
   cases T <;> simp [tyAt, Inox.Simplified.substTy_nil, Inox.Simplified.substTys_nil,
     Inox.Simplified.substParams_nil]
 
+/-- The result `r` of a function value of the type `T` at the arguments `xs` is of the type of its
+result, refinements included, where the parameters of a dependent type are bound to the arguments. -/
+def ResultAt (O : Oracle) (R : InputRead) (T : Ty) (xs : List Value) (r : Value) : Prop :=
+  match T with
+  | .FunctionType _ U => O.has_type R.program (.Env [] []) r U = true
+  | .PiType ps U => ∀ bs, bind_all (param_ids ps) xs = .Ok bs →
+      O.has_type R.program (.Env [] (append_env bs [])) r U = true
+  | _ => True
+
+/-- The results of the function value `v` of the type `T` are of the type of its result, refinements
+included, at all arguments of the types of its parameters without their refinements. -/
+def ResultsRefined (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
+  ∀ xs, List.Forall₂ (ArgOf O R) xs (paramTys T) → ∀ n r,
+    apply O R.program true n v xs = .Ok r → ResultAt O R T xs r
+
 /-- The interpretations of the uninterpreted functions that the definitions call are function
 values of their types, at the type arguments of the interpretation: their results are of the
 type of the result, refinements included, as those of the variables of function values are,
-where they have results; those without type parameters have interpretations. -/
+where they have results; those without type parameters have interpretations.
+
+Under total functions, their results are of the type of the result also where the arguments don't
+have the refinements of the parameters (`ResultsRefined`): Logos assumes this of every call, whose
+arguments the encoding doesn't guard in that mode. Where the front-end has checked every call, this
+loses nothing: what an interpretation does outside the domain of its function changes no evaluation,
+and it may have no result there. -/
 def InputRead.InterpsTyped (O : Oracle) (R : InputRead) : Prop :=
   (∀ f T, (f, [], T) ∈ R.unintTys → ∃ ps b, Interpretation.Interpretation f [] ps b ∈ R.interps) ∧
   ∀ f tparams T, (f, tparams, T) ∈ R.unintTys → ∀ tps ps b,
     Interpretation.Interpretation f tps ps b ∈ R.interps → tparams.length = tps.length →
       let T' := tyAt (tparams.zip tps) T
       FunTyped O R T' (interpClosure T' ps b) ∧
-        O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true
+        O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true ∧
+        (R.total = true → ResultsRefined O R T' (interpClosure T' ps b))
 
 /-- The type of the result of a type of function values without its refinements, and without
 those of its own result where it is a type of function values. -/
@@ -3849,7 +3871,7 @@ def InputRead.neEmpty (R : InputRead) : Expr → Bool
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
 that never evaluates to `true`, or one of `neEmpty`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => neverIs R.ctors R.sorts 1000 true (R.partialOf q) || R.neEmpty q
+  R.query.any fun q => neverIs R.total R.ctors R.sorts 1000 true (R.partialOf q) || R.neEmpty q
 
 theorem bind_all_lookup : ∀ {xs : List Id} {as : List Value} {bs : List Binding} {x : Id}
     {w : Value}, bind_all xs as = .Ok bs → lookup_var bs x = .Ok w →
@@ -3992,7 +4014,8 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
     · exact Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (fun _ h => by simp at h) hv
-  exact neverIs_sound hO hTW (P := R.program) 1000 true _ hn m bs hm
+  exact neverIs_sound hO hTW (P := R.program) (tot := R.total)
+    (fun h => by simp [InputRead.program, h, partialFns]) 1000 true _ hn m bs hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
@@ -4777,6 +4800,9 @@ def readInputKinds (certificate : Sexp) :
   -- contains functions is extensional, a proposition (`Inox.PropRead.propify`)
   let extEq := !(sectionOf certificate "simplifications").contains
     (.expr [.atom "function-equality", .atom "none"])
+  -- the values of function types are total where the certificate says so
+  let total := (sectionOf certificate "simplifications").contains
+    (.expr [.atom "function-types", .atom "total"])
   let ctors : List Constructor := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
   let fnRets : List (Id × Ty) := fs.filterMap fun f =>
     (Inox.Input.readSortTy f.ctx f.tparams 100 f.ret).map (f.name, ·)
@@ -4815,9 +4841,6 @@ def readInputKinds (certificate : Sexp) :
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
-      -- the functions are total where the front-end has checked that nothing fails or diverges
-      total := (sectionOf certificate "simplifications").contains
-        (.expr [.atom "function-types", .atom "total"])
       simps := (readSimps certificate us c encs).map propSimp
       funTys := (funTys ++ varFunTys ++ sigVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts
@@ -4827,7 +4850,8 @@ def readInputKinds (certificate : Sexp) :
           ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s).orElse
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
         -- the input are read
-        fun _ => uninterpTy t s },
+        fun _ => uninterpTy t s
+      total },
     sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,

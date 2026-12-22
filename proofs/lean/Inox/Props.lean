@@ -40,7 +40,7 @@ inductive PTy (D : List Data) (S : List Sig) (pc : Bool) : List (Id × Ty) → E
   | bool {Γ : List (Id × Ty)} {e : Expr} : HasTy D S Γ e .BooleanType → PTy D S pc Γ e
   | all {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {q : Expr} : ps ≠ [] →
       (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, smtNoReal (trT D p.2) = true) →
-      (ps.map Prod.fst).Nodup → HasTy D S (ps ++ Γ) q .BooleanType →
+      (ps.map Prod.fst).Nodup → HasTy D S (ps ++ Γ) q .BooleanType → safeB D S (ps ++ Γ) q = true →
       PTy D S pc Γ (.Forall (ps.map fun p => .Param p.1 p.2) q)
   | and {Γ : List (Id × Ty)} {es : List Expr} : (∀ e ∈ es, PTy D S pc Γ e) → PTy D S pc Γ (.PropAnd es)
   | or {Γ : List (Id × Ty)} {es : List Expr} : (∀ e ∈ es, PTy D S pc Γ e) → PTy D S pc Γ (.PropOr es)
@@ -68,18 +68,20 @@ theorem HasBody.unique {G : Graph} {P : Program} {s : Sig} {b b' : Expr} (h : Ha
 
 /-- A formula of the fragment is a proposition of the fragment. -/
 theorem PTy.of_formula {pc : Bool} {Γ : List (Id × Ty)} {p : Expr} (h : Formula D S Γ p)
-    (hR : qNoReal (tr D S Γ p) = true) : PTy D S pc Γ p := by
+    (hR : qNoReal (tr D S Γ p) = true) (hs : FSafe D S Γ p) : PTy D S pc Γ p := by
   cases h with
   | leaf h => exact .bool h
   | @forall_ x T b hb hq =>
+    have hsq : safeB D S ((x, T) :: Γ) b = true := by simpa [FSafe, paramPairs] using hs
     have hR' := qNoReal_forall hR
     exact .all (ps := [(x, T)]) (by simp) (fun p hp => by
       simp only [List.mem_singleton] at hp; subst hp; exact hb) (fun p hp => by
       simp only [List.mem_singleton] at hp; subst hp; exact hR' _ (List.mem_singleton_self _))
-      (by simp) hq
-  | foralls hne hB hn hq =>
+      (by simp) hq hsq
+  | @foralls ps b hne hB hn hq =>
+    have hsq : safeB D S (ps ++ Γ) b = true := by simpa [FSafe, paramPairs_map] using hs
     have hR' := qNoReal_forall hR
-    exact .all hne hB (fun p hp => hR' p (by simpa [paramPairs_map] using hp)) hn hq
+    exact .all hne hB (fun p hp => hR' p (by simpa [paramPairs_map] using hp)) hn hq hsq
 
 theorem eval_exs_bool (M : SmtModel) (k : native_String × SmtType)
     (ks : List (native_String × SmtType)) (t : SmtTerm) :
@@ -101,7 +103,7 @@ theorem ptr_bool (hty : LogosTyping) {S : List Sig} (hS : SigOk D S) {Γ : List 
     ∃ b, __smtx_model_eval M (tr D S Γ e) = .Boolean b := by
   induction h with
   | bool h => exact Inox.Extend.eval_bool hty hw (tr_typeof hS h)
-  | @all ps q hne _ _ _ =>
+  | @all ps q hne _ _ _ _ =>
     obtain ⟨k, ks, hks⟩ : ∃ k ks, ptys D ps = k :: ks := by
       cases ps with
       | nil => exact absurd rfl hne
@@ -238,30 +240,31 @@ theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgDa
       ps ≠ [] → (∀ p ∈ ps, QBinder D S p.1 p.2) → (∀ p ∈ ps, smtNoReal (trT D p.2) = true) →
       (ps.map Prod.fst).Nodup → HasTy D S (ps ++ Γ) q .BooleanType →
       (∀ m, Ev G O P D S m (ps ++ Γ) q .BooleanType) →
+      (partialFns P = true → ∀ m, NS G O P D m (ps ++ Γ) q) →
       QAll G O P D S Γ (ps.map fun p => .Param p.1 p.2) q)
     {Γ : List (Id × Ty)} {e : Expr} {pc : Bool} (h : PTy D S pc Γ e)
-    (hk : quantsB ok e = true) : ∀ n env b, EnvTy D Γ env → ftruth G O P n env e = .Ok b →
+    (hk : quantsB ok e = true) : ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →
       ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
         VarsOk D Γ env M → __smtx_model_eval M (tr D S Γ e) = .Boolean b := by
   induction h with
   | bool he =>
-    intro n env b hE ht M hw hc _ hV
+    intro n env b hE hBd ht M hw hc _ hV
     have hev := ev hO hty hS hPD (hct n) he
     have hb := ftruth_bool ht (bool_of_ev hev hE)
     exact (hev env _ hE hb).2 M hw (hc n) hV
-  | @all ps q hne hB hR hn hq' =>
-    intro n env b hE ht M hw hc _ hV
+  | @all ps q hne hB hR hn hq' hsq =>
+    intro n env b hE hBd ht M hw hc _ hV
     rw [ftruthA] at ht
     split at ht
     · rename_i r hr
       cases ht
       exact hq _ ps q hk hne hB hR hn hq' (fun m => ev hO hty hS hPD (hct m) hq')
-        env _ hE hr M hw hc hV
+        (fun _ m => noStuck hO hty hS hPD (hct m) hq' hsq) env _ hE hBd hr M hw hc hV
     · cases ht
   | @and es hes ih =>
     replace ih := fun e he => ih e he (quantsAllB_mem (by simpa only [quantsB] using hk) e he)
     clear hk
-    intro n env b hE ht M hw hc hpc hV
+    intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     simp only [tr, trs_eq]
     induction es generalizing b with
@@ -270,7 +273,7 @@ theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgDa
       rw [ftruth_allA] at ht
       split at ht
       · rename_i c hc'
-        have he := ih e (.head _) n env c hE hc' M hw hc hpc hV
+        have he := ih e (.head _) n env c hE hBd hc' M hw hc hpc hV
         have hrest := ptr_bool hty hS (PTy.and (fun e' he' => hes e' (.tail _ he'))) hw
         simp only [tr, trs_eq] at hrest
         obtain ⟨r, hr⟩ := hrest
@@ -286,7 +289,7 @@ theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgDa
   | @or es hes ih =>
     replace ih := fun e he => ih e he (quantsAllB_mem (by simpa only [quantsB] using hk) e he)
     clear hk
-    intro n env b hE ht M hw hc hpc hV
+    intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     simp only [tr, trs_eq]
     induction es generalizing b with
@@ -295,7 +298,7 @@ theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgDa
       rw [ftruth_anyA] at ht
       split at ht
       · rename_i c hc'
-        have he := ih e (.head _) n env c hE hc' M hw hc hpc hV
+        have he := ih e (.head _) n env c hE hBd hc' M hw hc hpc hV
         have hrest := ptr_bool hty hS (PTy.or (fun e' he' => hes e' (.tail _ he'))) hw
         simp only [tr, trs_eq] at hrest
         obtain ⟨r, hr⟩ := hrest
@@ -310,45 +313,45 @@ theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgDa
       · cases ht
   | not _ ih =>
     replace ih := ih (by simpa only [quantsB] using hk)
-    intro n env b hE ht M hw hc hpc hV
+    intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     split at ht
     · rename_i c hc'
       cases ht
-      simp only [tr, __smtx_model_eval, ih n env c hE hc' M hw hc hpc hV]; rfl
+      simp only [tr, __smtx_model_eval, ih n env c hE hBd hc' M hw hc hpc hV]; rfl
     · cases ht
     · cases ht
   | implies ha hb iha ihb =>
     simp only [quantsB, Bool.and_eq_true] at hk
     replace iha := iha hk.1
     replace ihb := ihb hk.2
-    intro n env b hE ht M hw hc hpc hV
+    intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     split at ht
     · rename_i c hc'
-      have h1 := iha n env c hE hc' M hw hc hpc hV
+      have h1 := iha n env c hE hBd hc' M hw hc hpc hV
       obtain ⟨r, hr⟩ := ptr_bool hty hS hb hw
       cases c
       · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at ht
         cases ht
         simp only [tr, __smtx_model_eval, h1, hr]; rfl
       · rw [dite_eq_left_of_eq_true (eq_true rfl)] at ht
-        simp only [tr, __smtx_model_eval, h1, ihb n env b hE ht M hw hc hpc hV]; rfl
+        simp only [tr, __smtx_model_eval, h1, ihb n env b hE hBd ht M hw hc hpc hV]; rfl
     · cases ht
     · cases ht
   | equals _ _ iha ihb =>
     simp only [quantsB, Bool.and_eq_true] at hk
     replace iha := iha hk.1
     replace ihb := ihb hk.2
-    intro n env b hE ht M hw hc hpc hV
+    intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     split at ht
     · rename_i c hc'
       split at ht
       · rename_i d hd
         cases ht
-        simp only [tr, __smtx_model_eval, iha n env c hE hc' M hw hc hpc hV,
-          ihb n env d hE hd M hw hc hpc hV]
+        simp only [tr, __smtx_model_eval, iha n env c hE hBd hc' M hw hc hpc hV,
+          ihb n env d hE hBd hd M hw hc hpc hV]
         cases c <;> cases d <;> rfl
       · cases ht
       · cases ht
@@ -359,20 +362,20 @@ theorem pev_of (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgDa
     replace ihc := ihc hk.1.1
     replace iha := iha hk.1.2
     replace ihb := ihb hk.2
-    intro n env b hE ht M hw hc hpc hV
+    intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruthA] at ht
     split at ht
     · rename_i c hc'
-      have h1 := ihc n env c hE hc' M hw hc hpc hV
+      have h1 := ihc n env c hE hBd hc' M hw hc hpc hV
       cases c
       · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at ht
-        simp only [tr, __smtx_model_eval, h1, ihb n env b hE ht M hw hc hpc hV]; rfl
+        simp only [tr, __smtx_model_eval, h1, ihb n env b hE hBd ht M hw hc hpc hV]; rfl
       · rw [dite_eq_left_of_eq_true (eq_true rfl)] at ht
-        simp only [tr, __smtx_model_eval, h1, iha n env b hE ht M hw hc hpc hV]; rfl
+        simp only [tr, __smtx_model_eval, h1, iha n env b hE hBd ht M hw hc hpc hV]; rfl
     · cases ht
     · cases ht
   | @call s args hpc' hs hp _ hl hargs =>
-    intro n env b hE ht M hw hc hpc hV
+    intro n env b hE hBd ht M hw hc hpc hV
     rw [ftruth_call] at ht
     split at ht
     · rename_i vs hvs
@@ -390,11 +393,11 @@ in the models where the calls of the functions and of the predicates and the var
 program whose fields are not refined. -/
 theorem pev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P) (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {e : Expr}
-    {pc : Bool} (h : PTy D S pc Γ e) : ∀ n env b, EnvTy D Γ env → ftruth G O P n env e = .Ok b →
+    {pc : Bool} (h : PTy D S pc Γ e) : ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →
       ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
         VarsOk D Γ env M → __smtx_model_eval M (tr D S Γ e) = .Boolean b :=
   pev_of hO hty hS hPD hct (ok := fun _ => true)
-    (fun _ _ _ _ hne hB hR hn hq hev => ev_foralls hO hS hPD hpl hne hB hR hn hq hev) h
+    (fun _ _ _ _ hne hB hR hn hq hev hns => ev_foralls hO hS hPD hpl hne hB hR hn hq hev hns) h
     (quantsB_true e)
 
 /-- The bodies of the predicates are propositions of the fragment over their parameters that
@@ -453,8 +456,11 @@ theorem pcall_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : Pro
     intro x T hx w hw
     obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
     rw [lookup_var_det hw hu]; exact huT
+  have hBd : EnvBd s.params (Env.Env (bind_types [] [] []) bs) := fun x T hx => by
+    obtain ⟨u, hu, -⟩ := bind_lookup s.params vs bs hbs hvs x T hx
+    exact ⟨u, hu⟩
   exact pev hO hty hS hP.data hpl (fun m => call_ty' hO hty hS hP m) (hPB s hs hpr body hb)
-    n _ b hE ht _ hwf' (fun m => hcallsT m (hc m)) (fun h => by cases h) (hVgen bs hbs)
+    n _ b hE hBd ht _ hwf' (fun m => hcallsT m (hc m)) (fun h => by cases h) (hVgen bs hbs)
 
 open Classical in
 /-- The interpretation of the predicates of `S`: true on the arguments where a call holds. -/

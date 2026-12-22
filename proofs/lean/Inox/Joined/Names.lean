@@ -347,6 +347,9 @@ captures, with the code of the closure in the environment of these values, as fo
   names for these witnesses: lambdas may capture them, and their closures then capture the
   witnesses. -/
   ωg : List (Id × Id) := []
+  /-- the parameters of the functions of the input that are function values, by position, with
+  the kinds they are lowered at: the closures that apply their codes through a graph of `gt` -/
+  fpk : List (Id × List (Nat × LK)) := []
   /-- the typing symbols of the query, functions of one parameter to the Booleans without
   definitions, with the kind and the type of the input whose typing they state: the graph answers
   them with the typing of the lowered values of the type, up to the SMT values of the datatypes of
@@ -388,6 +391,13 @@ captures, with the code of the closure in the environment of these values, as fo
 
 /-- A quantifier of the query quantifies over the function values of the erased type `T`. -/
 def Link.qfTy (L : Link) (T : Ty) : Bool := L.qf.any (tyEq 100 · T)
+
+/-- The kinds of the parameters of the function `f` of the input, `ks`, where `fpk` gives those of
+its parameters of function values. -/
+def Link.fpKinds (L : Link) (f : Id) (ks : List LK) : List LK :=
+  match L.fpk.lookup f with
+  | some ps => ks.zipIdx.map fun (k, i) => (ps.lookup i).getD k
+  | none => ks
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -621,10 +631,10 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       | [(c, _)] => some (y, c, fieldsOf cs c)
       | _ => none
     | _, _ => none
-  ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
-    N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
-    ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, [], [], [], []⟩
+  { ρ, φ := N.funs.eraseDups, κ, σ, μ, ψ := N.apps.eraseDups, ω := N.vars.eraseDups,
+    τ := ((τv ++ τf).eraseDups).map fun (a, c, _) => (a, c),
+    τs := ((τv ++ τf).eraseDups).map fun (a, _, s) => (a, s),
+    υ := N.unints.eraseDups, θs := θu ++ θf, ψr := N.rapps.eraseDups, td }
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -1019,6 +1029,7 @@ value. -/
 theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     (hf : fnTyGraph (L.wg R) T = some h) :
     ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
+
       (∀ As W, U ≠ .FunctionType As W) ∧ R.total = false ∧ ∃ T0, (h, T0) ∈ L.wa := by
   unfold fnTyGraph at hf
   obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
@@ -1593,9 +1604,12 @@ def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
 
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
+  total := R.total
+  isPartial := !R.total
   eqSorts s := (L.eqList R).contains s
   funs f := match L.φ.lookup f, R.sigs.lookup f with
-    | some g, some (ks, k) => some (g, L.instKinds R f ks k)
+    | some g, some (ks, k) =>
+      some (g, (L.fpKinds f (L.instKinds R f ks k).1, (L.instKinds R f ks k).2))
     | _, _ => none
   finst f := L.θs.lookup f
   merges g kk := L.mg.any fun m => m.g == g && Inox.Lowered.mergeKeyMatch m.keyTy kk
@@ -1659,7 +1673,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | _ => none
   urefs := L.ur
   rfuns f := match L.rf.contains f, L.φ.lookup f, R.sigs.lookup f with
-    | true, some g, some (ks, k) => some (g, L.instKinds R f ks k)
+    | true, some g, some (ks, k) =>
+      some (g, (L.fpKinds f (L.instKinds R f ks k).1, (L.instKinds R f ks k).2))
     | _, _, _ => none
   held := heldSet R.funs
   typFns := L.typFns
@@ -1732,7 +1747,7 @@ def Link.refsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) 
     | some (_, [], .PiType ps (.RefinementType r _ pred)) =>
       if (L.θs.lookup f).isNone &&
           (param_types ps).all basicTy &&
-          boolExpr R.funs pred && heldE (heldSet R.funs) pred then
+          boolExpr R.funs pred then
         some (f, param_ids ps, r, pred)
       else none
     | _ => none
@@ -1742,7 +1757,7 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
     ∃ f' ps B, R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps (.RefinementType y B pred)) ∧
       xs = param_ids ps ∧
       (param_types ps).all basicTy = true ∧
-      boolExpr R.funs pred = true ∧ heldE (heldSet R.funs) pred = true := by
+      boolExpr R.funs pred = true := by
   have hm := Inox.Lowered.mem_of_lookup h
   simp only [Link.refsOf, List.mem_filterMap] at hm
   obtain ⟨⟨f0, c0⟩, -, he⟩ := hm
@@ -1753,7 +1768,7 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
       simp only [Option.some.injEq, Prod.mk.injEq] at he
       obtain ⟨rfl, rfl, rfl, rfl⟩ := he
       simp only [Bool.and_eq_true] at hc
-      exact ⟨f1, ps, B, hfd, rfl, hc.1.1.2, hc.1.2, hc.2⟩
+      exact ⟨f1, ps, B, hfd, rfl, hc.1.2, hc.2⟩
     · cases he
   · cases he
 
