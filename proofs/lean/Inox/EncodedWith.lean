@@ -20,7 +20,7 @@ open Inox.Semantics Inox.Bags Inox.Typing
 
 section With
 variable {qa qa' : Question → Bool} {O : Oracle} {Ps P : Program} {N : Names}
-  {K : Value → Prop} {E : Value → Value → Bool} {T0 : Ty} {Ko : Value → Prop} {S : Sig}
+  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 /-- The bound on the fuel of an encoding without operations of bags, from those of its parts. -/
@@ -32,14 +32,13 @@ local macro "bnd" hu:ident : tactic => `(tactic| first
 propositions agree where the propositions relate: one is what the encoder makes of the other
 and their variables have values that relate. -/
 abbrev QaRel (qa qa' : Question → Bool) (O : Oracle) (Ps P : Program) (N : Names)
-    (K : Value → Prop) (E : Value → Value → Bool) (T0 : Ty) (Ko : Value → Prop) (S : Sig) :
+    (R : Nat → Value → Value → Prop) (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) :
     Prop :=
-  ∀ {Te : Ty} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
+  ∀ {Te : Nat → Ty} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
     Encodes N S Te Γ p p' kp u →
-    ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
-      O.resolve_all (env_types env') [Te] = [T0] ∧ TysRel N (env_types env) (env_types env') →
+    ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
       (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
-        lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+        lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
       qa (.assumption_holds Ps (capture env p) p) =
           qa' (.assumption_holds P (capture env' p') p') ∧
         qa (.assumption_fails Ps (capture env p) p) =
@@ -333,17 +332,16 @@ theorem set_of_evalW {Q : Program} {fuel : Int} {env : Env} {e : Expr} {t : Ty}
 /-- `encodes_both` for the evaluator of the oracle, for the encodings without operations of
 bags: an encoded term evaluates, with no more fuel, to a value that relates to the value of the
 term of the input. -/
-theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
-    (hF : Funs O Ps P N T0 S) (hQ : QaRel qa qa' O Ps P N K E T0 Ko S) :
-    ∀ (n : Nat) {Te : Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
+theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
+    (hF : Funs O Ps P N T0 S) (hQ : QaRel qa qa' O Ps P N R E T0 Ko S) :
+    ∀ (n : Nat) {Te : Nat → Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
       Encodes N S Te Γ e e' k u → u = true →
-      ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
-        O.resolve_all (env_types env') [Te] = [T0] ∧ TysRel N (env_types env) (env_types env') →
+      ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
-          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
         ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), eval_with O qa Ps true fuel env e = .Ok v →
           ∃ (v' : Value) (m : Int), (u = true → m ≤ max fuel 0) ∧
-            Rel O P N K E T0 Ko S k v v' ∧
+            Rel O P N R E T0 Ko S k v v' ∧
             ∀ fuel' : Int, m ≤ fuel' → eval_with O qa' P true fuel' env' e' = .Ok v' := by
   have hO := hB.sound
   intro n
@@ -1684,17 +1682,16 @@ theorem encodes_fwd_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
 
 /-- Where both a term without operations of bags and its encoded term evaluate at the same
 fuel, with the evaluator of the oracle, their values relate. -/
-theorem fwd_relW (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
-    (hF : Funs O Ps P N T0 S) (hQ : QaRel qa qa' O Ps P N K E T0 Ko S) {Te : Ty}
+theorem fwd_relW (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
+    (hF : Funs O Ps P N T0 S) (hQ : QaRel qa qa' O Ps P N R E T0 Ko S) {Te : Nat → Ty}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
     (h : Encodes N S Te Γ e e' k u) (hu : u = true) {env env' : Env}
-    (hT : O.resolve_all (env_types env) [Te] = [T0] ∧
-      O.resolve_all (env_types env') [Te] = [T0] ∧ TysRel N (env_types env) (env_types env'))
+    (hT : TysAt O N Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
-      lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v')
+      lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v')
     {fuel : Int} {v v' : Value} (hv : eval_with O qa Ps true fuel env e = .Ok v)
     (hv' : eval_with O qa' P true fuel env' e' = .Ok v') :
-    Rel O P N K E T0 Ko S k v v' := by
+    Rel O P N R E T0 Ko S k v v' := by
   obtain ⟨w', m, bd, hR, ew⟩ := encodes_fwd_with hB hF hQ fuel.toNat h hu env env' hT hΓ fuel
     (Int.self_le_toNat fuel) v hv
   have h1 := ew (max fuel 0) (bd hu)
@@ -1705,14 +1702,13 @@ theorem fwd_relW (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
 
 /-- The converse of `encodes_fwd_with`: where the encoded term evaluates at some fuel, with the
 evaluator of the oracle, the term of the input does at that fuel. -/
-theorem encodes_back_with (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2)
-    (hF : Funs O Ps P N T0 S) (hQ : QaRel qa qa' O Ps P N K E T0 Ko S) :
-    ∀ (n : Nat) {Te : Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
+theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
+    (hF : Funs O Ps P N T0 S) (hQ : QaRel qa qa' O Ps P N R E T0 Ko S) :
+    ∀ (n : Nat) {Te : Nat → Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
       Encodes N S Te Γ e e' k u → u = true →
-      ∀ (env env' : Env), O.resolve_all (env_types env) [Te] = [T0] ∧
-        O.resolve_all (env_types env') [Te] = [T0] ∧ TysRel N (env_types env) (env_types env') →
+      ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
-          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N K E T0 Ko S k v v') →
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') →
         ∀ (fuel : Int), fuel ≤ n → ∀ (v' : Value),
           eval_with O qa' P true fuel env' e' = .Ok v' →
           ∃ v, eval_with O qa Ps true fuel env e = .Ok v := by

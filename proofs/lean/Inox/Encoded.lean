@@ -2043,6 +2043,20 @@ theorem lit_erase (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {Te : Nat →
     erase (O.resolve tys A) = erase (T0 i) := by
   rw [refines_erase hB.sound tys hA, hT.1]
 
+/-- The type argument of a call of an uninterpreted function that is given elements. -/
+theorem poly_type (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {Te : Nat → Ty}
+    {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') : ∀ p : Option Nat,
+      erase_all (O.resolve_all tys (p.map Te).toList) = (p.map T0).toList
+  | none => by simp [hB.sound.resolve_all]
+  | some i => by simp [hB.sound.resolve_all, erase_all, hT.1, hB.erased]
+
+theorem poly_type_enc (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {Te : Nat → Ty}
+    {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') : ∀ p : Option Nat,
+      erase_all (O.resolve_all tys' (p.map fun i => encTy N (Te i)).toList) =
+        (p.map fun i => encTy N (T0 i)).toList
+  | none => by simp [hB.sound.resolve_all]
+  | some _ => lit_types hB hT .refl
+
 /-- The typing of values as `t` in one program and as `t'` in the other: it is well-founded, and
 each value of one relates to one of the other. -/
 structure TypedAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -3848,15 +3862,8 @@ theorem encodes_both (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (_hSo : S.
     replace iha := iha.1
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
-    have hrS : erase_all (O.resolve_all (env_types env) (p.map Te).toList) = (p.map T0).toList := by
-      cases p with
-      | none => simp [hO.resolve_all]
-      | some i => simp [hO.resolve_all, erase_all, hT.1, hB.erased]
-    have hrP : erase_all (O.resolve_all (env_types env') (p.map fun i => encTy N (Te i)).toList) =
-        (p.map fun i => encTy N (T0 i)).toList := by
-      cases p with
-      | none => simp [hO.resolve_all]
-      | some i => exact lit_types hB hT .refl
+    have hrS := poly_type hB hT p
+    have hrP := poly_type_enc hB hT p
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_inv hIS hrS hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
       iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [fevalA, hvs])
