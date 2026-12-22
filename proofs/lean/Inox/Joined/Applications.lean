@@ -5626,7 +5626,7 @@ theorem plainOk_plain {O : Oracle} (R : InputRead) : Inox.Local.PlainSorts O R.p
   unfold plainOk
   simp only
   split
-  · next h => exact Inox.Local.plainSorts_of_check (P := R.sorted) h
+  · next h => exact Inox.Local.plainSorts_of_check h
   · generalize R.program = P
     cases P
     exact ⟨fun _ _ _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h⟩

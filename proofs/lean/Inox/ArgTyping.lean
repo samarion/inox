@@ -681,9 +681,11 @@ theorem sort_of_lookup : ∀ {ss : List ADTSort} {s s0 : Id} {tparams : List Id}
     · obtain ⟨h1, h2⟩ := sort_of_lookup h
       exact ⟨h1, List.mem_cons_of_mem _ h2⟩
 
-theorem plainSorts_of_check {O : Oracle} {P : Program} {S : List Id} (h : plainSortsCheck P S = true) :
-    PlainSorts O P (S.contains ·) := by
-  obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
+/-- The check reads only the constructors and the sorts of a program, so that it gives the plain
+sorts of each program with these. -/
+theorem plainSorts_of_check {O : Oracle} {fns fns' cs ss is is' eqs eqs' ft ft'} {S : List Id}
+    (h : plainSortsCheck (.Program fns cs ss is eqs ft) S = true) :
+    PlainSorts O (.Program fns' cs ss is' eqs' ft') (S.contains ·) := by
   simp only [plainSortsCheck, Bool.and_eq_true, List.all_eq_true] at h
   refine ⟨fun s s0 tparams inv eq hs hl => ?_, fun c c' s fields hs hl => ?_⟩
   · obtain ⟨rfl, hm⟩ := sort_of_lookup hl
