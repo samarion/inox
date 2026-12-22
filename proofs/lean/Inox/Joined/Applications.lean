@@ -4572,7 +4572,7 @@ theorem valK_ne_code (τ : List (Id × Id)) (ds : Id → Bool) (g : Id) : ∀ T 
   | .MapType A B => by simp only [valK]; split <;> simp
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .FPType _ _
   | .RoundingModeType | .ADTType _ _ | .TupleType _ | .FunctionType _ _ | .PiType _ _
-  | .SigmaType _ _ | .PropType => by simp [valK]
+  | .SigmaType _ _ | .PropType | .BagType _ => by simp [valK]
 
 /-- A captured value of a lambda of the link that is no function value is of the type that
 `Link.laTy` gives the variable. -/
@@ -5335,13 +5335,13 @@ theorem opCtx_val {O : Oracle} {R : InputRead} {L : Link}
   obtain ⟨y, -, U, hU, rfl, rfl⟩ := hm
   cases hk : (Γ y).bind fun p => kindVTy R L p.2 with
   | none =>
-    simp only [hk, Option.none_orElse, Option.orElse_eq_orElse, Option.map_eq_some_iff] at hU
-    obtain ⟨T, hT, rfl⟩ := hU
+    rw [hk] at hU
+    obtain ⟨T, hT, rfl⟩ := Option.map_eq_some_iff.mp (show (Δ y).map erase = some U from hU)
     rw [erase_erase]
     exact hΔ y T a hT ha
   | some V =>
-    simp only [hk, Option.some_orElse, Option.orElse_eq_orElse, Option.some.injEq] at hU
-    subst hU
+    rw [hk] at hU
+    obtain rfl : V = U := Option.some.inj hU
     obtain ⟨⟨z, k⟩, hΓ, hU⟩ := Option.bind_eq_some_iff.mp hk
     obtain ⟨u, hu, hH, -⟩ := hE _ _ _ hΓ
     simp only [env_vars] at hu
@@ -12232,7 +12232,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
                 exact .inl ⟨fun hA => capTyped_of_capAdm hA (lamsC_mem hl2) hla hp hn hT0,
                   lamArg_tcv hn hT0 hl.2.1⟩
               · have hk : (L.sig R).lamKind c p.1 = .code g := by simp only [Link.sig, hs]
-                have hH := hl.2.1
+                have hH : Has (L.sig R).kinds (CodeTy O R L) ((L.sig R).lamKind c p.1) u' := hl.2.1
                 rw [hk] at hH
                 cases hH with | code hcd =>
                 rw [hlt]
@@ -14249,6 +14249,7 @@ theorem falseQ_interps (S : LSig) (L : Link) (D : List Data) (Sq : List Sig)
     have hk : fkR S { R with interps := is } L true D Sq Γt Γ Δ = fkR S R L true D Sq Γt Γ Δ := rfl
     unfold falseQ
     simp only [ih, hk]
+    rfl
 theorem app_interps (r : TermSteps) (L : Link) (x g : Id) :
     appCheckL { R with interps := is } r L x g = appCheckL R r L x g := rfl
 theorem unints_interps (r : TermSteps) (L : Link) :
