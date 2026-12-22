@@ -103,6 +103,7 @@ theorem subset_ext {R : Value → Value → Prop} {m : Int} {xs ys xs' ys' : Lis
     fun x hxm x' hxx => contains_ext hO hy fun y hym y' hyy => H x hxm y hym x' y' hxx hyy
   rw [subset_of_ok hO.toSoundRest fun x' hx' =>
     let ⟨x, hxm, hxx⟩ := hx.2 x' hx'; ⟨_, hc x hxm x' hxx⟩]
+  classical
   congr 1
   cases hs : ext_subset O P xs ys with
   | true =>

@@ -3940,6 +3940,89 @@ def eq_sorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
     List.nil))
 
 mutual
+def fo_type (ss : List ADTSort) (es : List Id) (t : Ty) : Bool :=
+  (match t with
+  | Ty.IntegerType =>
+    true
+  | Ty.BooleanType =>
+    true
+  | Ty.UnitType =>
+    true
+  | Ty.CharType =>
+    true
+  | Ty.RealType =>
+    true
+  | Ty.StringType =>
+    true
+  | (Ty.BVType _ _) =>
+    true
+  | (Ty.FPType _ _) =>
+    true
+  | Ty.RoundingModeType =>
+    true
+  | (Ty.TypeParameter _) =>
+    true
+  | (Ty.TupleType ts) =>
+    (fo_types ss es ts)
+  | (Ty.SetType u) =>
+    (fo_type ss es u)
+  | (Ty.MapType k v) =>
+    ((fo_type ss es k) && (fo_type ss es v))
+  | (Ty.ADTType s tps) =>
+    (((!(sort_has_equality ss s)) && (mem_id s es)) && (fo_types ss es tps))
+  | (Ty.RefinementType _ u _) =>
+    (fo_type ss es u)
+  | _ =>
+    false)
+
+def fo_types (ss : List ADTSort) (es : List Id) (ts : List Ty) : Bool :=
+  (match ts with
+  | List.nil =>
+    true
+  | (List.cons t rest) =>
+    ((fo_type ss es t) && (fo_types ss es rest)))
+end
+
+def sort_fields_fo (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) : Bool :=
+  (match cs with
+  | List.nil =>
+    true
+  | (List.cons (Constructor.Constructor _ s2 fs) rest) =>
+    (((!(decide (s2 = s))) || (fo_types ss es (param_types fs))) && (sort_fields_fo rest ss es s)))
+
+def filter_fields_fo (cs : List Constructor) (ss : List ADTSort) (es : List Id) (xs : List Id) : List Id :=
+  (match xs with
+  | List.nil =>
+    List.nil
+  | (List.cons x rest) =>
+    (if _h : (sort_fields_fo cs ss es x) = true then
+      (List.cons x (filter_fields_fo cs ss es rest))
+    else
+      (filter_fields_fo cs ss es rest)))
+
+def all_fields_fo (cs : List Constructor) (ss : List ADTSort) (es : List Id) (xs : List Id) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    ((sort_fields_fo cs ss es x) && (all_fields_fo cs ss es rest)))
+
+def fo_sorts_iter (cs : List Constructor) (ss : List ADTSort) (k : Int) (es : List Id) : List Id :=
+  (if _h : k ≤ (0 : Int) then
+    es
+  else
+    (fo_sorts_iter cs ss (k - (1 : Int)) (filter_fields_fo cs ss es es)))
+termination_by k.toNat
+decreasing_by omega
+
+def fo_sorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
+  (let es := (fo_sorts_iter cs ss ((sort_count ss) + (1 : Int)) (sort_ids ss))
+  (if _h : (all_fields_fo cs ss es es) = true then
+    es
+  else
+    List.nil))
+
+mutual
 def comparable_type (es : List Id) (t : Ty) : Bool :=
   (match t with
   | Ty.IntegerType =>
@@ -4654,8 +4737,8 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         | (Option.some (Ty.MapType k v)) =>
           (match (type_of P gt sub ctx c) with
           | (Option.some (Ty.MapType k2 v2)) =>
-            (if _h : ((k0 = k) ∧ (k2 = k)) ∧ (v2 = v) then
-              (comparing cs ss k (Ty.MapType k v))
+            (if _h : (((k0 = k) ∧ (k2 = k)) ∧ (v2 = v)) ∧ ((fo_type ss (fo_sorts cs ss) k) = true) then
+              (Option.some (Ty.MapType k v))
             else
               Option.none)
           | _ =>

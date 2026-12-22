@@ -631,7 +631,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .MapMerge a b c =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b, tcE cs ss GT σ Γ c with
     | some (.SetType K0), some (.MapType K V), some (.MapType K2 V2) =>
-      if ebeq K0 K && ebeq K2 K && ebeq V2 V && compTy (compSorts cs ss) K
+      if ebeq K0 K && ebeq K2 K && ebeq V2 V && foTy ss (foSorts cs ss) K
       then some (.MapType K V) else none
     | _, _, _ => none
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _

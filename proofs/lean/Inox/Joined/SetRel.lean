@@ -1,13 +1,13 @@
-import Inox.Joined.CmpSet
+import Inox.Joined.CompTy
 
 /-!
 # Operations on sets matched in any order
 
 `SetRel` matches each element of a set with one of the other: related to it, or without closures
 and the same up to the equality. It is what the typed relation says of two sets whose elements are
-of a type of `CmpTy` (`tr_setRel`, `setRel_tr`), whatever the order of the elements. Membership,
-inclusion and equality give the same results on such sets, and insertion, union, intersection and
-difference keep them matched.
+of a type of `CmpTy` (`tr_setRel`, `setRel_tr`), whatever the order of the elements. Insertion and
+union keep such sets matched. Where their elements hold no functions, membership and inclusion give
+the same results on them, and intersection and difference keep them matched.
 -/
 
 namespace Inox.Joined
@@ -144,119 +144,100 @@ theorem setRel_tr {T t t' : Ty} {xs ys : List Value} (hT : CmpP P T) (h : SetRel
     refine ⟨(g y).1, (hg y hy).2.1, this.imp (fun h => ?_) (fun h => by rwa [he] at h)⟩
     rwa [show ((g y).1, y) = g y from Prod.ext rfl he.symm]
 
-/-- What holds of each member of a list from some fuel on holds of all of them from some fuel on. -/
-theorem eventually_all {α : Type} {Q : Int → α → Prop} : ∀ {l : List α},
-    (∀ x ∈ l, ∃ N, ∀ m, N ≤ m → Q m x) → ∃ N, ∀ m, N ≤ m → ∀ x ∈ l, Q m x
-  | [], _ => ⟨0, by simp⟩
-  | x :: l, h => by
-    obtain ⟨N, hN⟩ := h x (.head _)
-    obtain ⟨M, hM⟩ := eventually_all fun y hy => h y (.tail _ hy)
-    refine ⟨max N M, fun m hm y hy => ?_⟩
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact hN m (le_of_max_le_left hm)
-    · exact hM m (le_of_max_le_right hm) y hy
-
 variable (hO : O.SoundRest) {n : Int}
 include hO
 
-/-! ## Comparisons -/
+/-! ## Comparisons of values without closures -/
 
-/-- The equality gives the same results on matched values, if it does on related ones. -/
-theorem erel_hv {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P T) n s) :
-    HVr O P (ERel O P T) n s := by
-  intro a b a' b' hsa hsb ha hb r hr
-  by_cases hc : cfV a ∨ cfV b
-  · have hc' : cfV a' ∨ cfV b' := hc.imp
-      (fun h => (cfV_of_canonD (erel_cf hT ha (.inl h))).mp h)
-      (fun h => (cfV_of_canonD (erel_cf hT hb (.inl h))).mp h)
-    rw [value_eq_cmp hO hT ha.1 hb.1 hc] at hr; cases hr
-    refine ⟨0, _, rfl, fun m _ => ?_⟩
-    dsimp only
-    rw [value_eq_cmp hO hT ha.2.1 hb.2.1 hc']
-    congr 1; rw [decide_eq_decide]
-    constructor
-    · intro h
-      have hb0 : cfV b' := hc'.elim (fun hc => (cfV_of_canonD h).mp hc) id
-      rw [erel_cf hT ha (.inr ((cfV_of_canonD h).mpr hb0)), erel_cf hT hb (.inr hb0), h]
-    · intro h
-      have hb0 : cfV b := hc.elim (fun hc => (cfV_of_canonD h).mp hc) id
-      rw [← erel_cf hT ha (.inl ((cfV_of_canonD h).mpr hb0)), ← erel_cf hT hb (.inl hb0), h]
-  · have ha' := ha.2.2.resolve_right fun h => hc (.inl (cfV_of_noClo h.2.1))
-    have hb' := hb.2.2.resolve_right fun h => hc (.inr (cfV_of_noClo h.2.1))
-    exact HV a b a' b' hsa hsb ha' hb' r hr
+/-- Related values of which the first, and so the second, holds no functions. -/
+def SR (O : Oracle) (P : Program) (T : Ty) (x y : Value) : Prop :=
+  TR O P T x y ∧ contains_function x = false
 
-/-- Membership gives the same results on matched sets and values. -/
-theorem contains_setRel {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P T) n s)
-    {xs xs' : List Value} {v v' : Value} (hs : ∀ x ∈ xs, sizeOf x < s) (hsv : sizeOf v < s)
-    (hx : SetRel O P T xs xs') (hv : ERel O P T v v') :
+omit hO in
+theorem sr_right {T : Ty} {x y : Value} (h : SR O P T x y) : contains_function y = false :=
+  (tr_contains_function h.1).symm.trans h.2
+
+omit hO in
+theorem sr_canonD {T : Ty} (hT : CmpP P T) {x y : Value} (h : SR O P T x y) : canonD x = canonD y :=
+  tr_cf h.1 hT (.inl (cfV_of_noClo h.2))
+
+/-- The equality gives the same results on related values without closures of a type of `CmpTy`,
+which are the same up to it. -/
+theorem cmp_hv {T : Ty} (hT : CmpP P T) (s : Nat) : HVr O P (SR O P T) n s := by
+  intro a b a' b' _ _ ha hb r hr
+  rw [value_eq_cmp hO hT (tr_valTy ha.1) (tr_valTy hb.1) (.inl (cfV_of_noClo ha.2))] at hr
+  cases hr
+  refine ⟨0, _, rfl, fun m _ => ?_⟩
+  dsimp only
+  rw [value_eq_cmp hO hT (tr_valTy_r ha.1) (tr_valTy_r hb.1) (.inl (cfV_of_noClo (sr_right ha))),
+    sr_canonD hT ha, sr_canonD hT hb]
+
+/-- Membership of a value without closures compares normal forms. -/
+theorem contains_cf {T : Ty} (hT : CmpP P T) {xs : List Value} {v : Value}
+    (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) (hv : valTy (pCs P) (pSs P) T v = true)
+    (hc : contains_function v = false) (m : Int) :
+    O.set_contains P m xs v = .Ok (decide (∃ x ∈ xs, canonD x = canonD v)) :=
+  set_contains_c hO fun y hy => value_eq_cmp hO hT (hx y hy) hv (.inr (cfV_of_noClo hc))
+
+omit hO in
+/-- Matched sets have the same elements without closures. -/
+theorem setRel_mem {T : Ty} (hT : CmpP P T) {xs xs' : List Value} {v v' : Value}
+    (hx : SetRel O P T xs xs') (hv : ERel O P T v v') (hc : contains_function v = false) :
+    (∃ x ∈ xs, canonD x = canonD v) ↔ ∃ x ∈ xs', canonD x = canonD v' := by
+  have hcv := cfV_of_noClo hc
+  have hvv := erel_cf hT hv (.inl hcv)
+  have hcv' := (cfV_of_canonD hvv).mp hcv
+  constructor
+  · rintro ⟨x, hxm, he⟩
+    obtain ⟨y, hy, hxy⟩ := hx.1 x hxm
+    exact ⟨y, hy, by rw [← erel_cf hT hxy (.inl ((cfV_of_canonD he).mpr hcv)), he, hvv]⟩
+  · rintro ⟨y, hy, he⟩
+    obtain ⟨x, hxm, hxy⟩ := hx.2 y hy
+    exact ⟨x, hxm, by rw [erel_cf hT hxy (.inr ((cfV_of_canonD he).mpr hcv')), he, hvv]⟩
+
+/-- Membership gives the same results on matched sets and values without closures. -/
+theorem contains_setRel {T : Ty} (hT : CmpP P T) {xs xs' : List Value} {v v' : Value}
+    (hx : SetRel O P T xs xs') (hv : ERel O P T v v') (hc : contains_function v = false) :
     ER Eq (O.set_contains P n xs v) (fun m => O.set_contains P m xs' v') := by
   intro r hr
-  obtain ⟨h1, h2⟩ := contains_inv hO hr
-  cases r with
-  | true =>
-    obtain ⟨x, hxm, he⟩ := h1 rfl
-    obtain ⟨hc, hxv⟩ := value_eq_cf hO hT ((setRel_typed hx).1 x hxm) hv.1 he
-    have hcv := (cfV_of_canonD hxv).mp hc
-    have hvv := erel_cf hT hv (.inl hcv)
-    have hcv' := (cfV_of_canonD hvv).mp hcv
-    obtain ⟨x', hxm', hxx⟩ := hx.1 x hxm
-    refine ⟨0, _, rfl, fun m _ => ?_⟩
-    dsimp only
-    rw [set_contains_c hO fun y hy => value_eq_cmp hO hT ((setRel_typed hx).2 y hy) hv.2.1 (.inr hcv')]
-    congr 1; rw [decide_eq_true_eq]
-    exact ⟨x', hxm', by rw [← erel_cf hT hxx (.inl hc), hxv, hvv]⟩
-  | false =>
-    obtain ⟨N, hN⟩ := eventually_all (l := xs')
-      (Q := fun m x' => O.value_eq P m x' v' = .Ok false) fun x' hxm' => by
-        obtain ⟨x, hxm, hxx⟩ := hx.2 x' hxm'
-        obtain ⟨N, b, rfl, hN⟩ := erel_hv hO hT HV x v x' v' (hs x hxm) hsv hxx hv _ (h2 rfl x hxm)
-        exact ⟨N, hN⟩
-    exact ⟨N, _, rfl, fun m hm => contains_false_of hO (hN m hm)⟩
+  rw [contains_cf hO hT (setRel_typed hx).1 hv.1 hc] at hr
+  cases hr
+  refine ⟨0, _, rfl, fun m _ => ?_⟩
+  dsimp only
+  rw [contains_cf hO hT (setRel_typed hx).2 hv.2.1 ((erel_contains_function hv).symm.trans hc)]
+  congr 1; rw [decide_eq_decide]
+  exact (setRel_mem hT hx hv hc).symm
 
-/-- Inclusion gives the same results on matched sets. -/
-theorem subset_setRel {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P T) n s)
-    {xs xs' ys ys' : List Value} (hsx : ∀ x ∈ xs, sizeOf x < s) (hsy : ∀ y ∈ ys, sizeOf y < s)
-    (hx : SetRel O P T xs xs') (hy : SetRel O P T ys ys') :
+/-- Inclusion gives the same results on matched sets of values without closures. -/
+theorem subset_setRel {T : Ty} (hT : CmpP P T) {xs xs' ys ys' : List Value}
+    (hx : SetRel O P T xs xs') (hy : SetRel O P T ys ys')
+    (hc : ∀ x ∈ xs, contains_function x = false) :
     ER Eq (O.subset P n xs ys) (fun m => O.subset P m xs' ys') := by
+  have hc' : ∀ x ∈ xs', contains_function x = false := fun x hxm =>
+    let ⟨y, hym, h⟩ := hx.2 x hxm
+    (erel_contains_function h).symm.trans (hc y hym)
+  have h1 := fun m x hxm => contains_cf hO hT (setRel_typed hy).1 ((setRel_typed hx).1 x hxm) (hc x hxm) m
+  have h2 := fun m x hxm => contains_cf hO hT (setRel_typed hy).2 ((setRel_typed hx).2 x hxm) (hc' x hxm) m
   intro r hr
-  rcases (subset_iff hO).mp hr with ⟨rfl, h⟩ | ⟨rfl, x, hxm, h⟩
-  · obtain ⟨N, hN⟩ := eventually_all (l := xs')
-      (Q := fun m x' => O.set_contains P m ys' x' = .Ok true) fun x' hxm' => by
-        obtain ⟨x, hxm, hxx⟩ := hx.2 x' hxm'
-        obtain ⟨N, b, rfl, hN⟩ := contains_setRel hO hT HV hsy (hsx x hxm) hy hxx _ (h x hxm)
-        exact ⟨N, hN⟩
-    exact ⟨N, _, rfl, fun m hm => (subset_iff hO).mpr (.inl ⟨rfl, hN m hm⟩)⟩
-  · obtain ⟨x', hxm', hxx⟩ := hx.1 x hxm
-    obtain ⟨N, b, rfl, hN⟩ := contains_setRel hO hT HV hsy (hsx x hxm) hy hxx _ h
-    exact ⟨N, _, rfl, fun m hm => (subset_iff hO).mpr (.inr ⟨rfl, x', hxm', hN m hm⟩)⟩
-
-/-- The equality gives the same results on matched sets, if it does on related elements. -/
-theorem set_hv {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P T) n s) :
-    HVr O P (TR O P (.SetType T)) n (s + 1) := by
-  intro a b a' b' hsa hsb ha hb r hr
-  obtain ⟨t, t', xs, xs', rfl, rfl, hx, -⟩ := tr_setRel ha
-  obtain ⟨u, u', ys, ys', rfl, rfl, hy, -⟩ := tr_setRel hb
-  simp only [Value.SetV.sizeOf_spec] at hsa hsb
-  have sx : ∀ z ∈ xs, sizeOf z < s := fun z hz => by have := List.sizeOf_lt_of_mem hz; omega
-  have sy : ∀ z ∈ ys, sizeOf z < s := fun z hz => by have := List.sizeOf_lt_of_mem hz; omega
-  rw [hO.value_eq] at hr; dsimp only at hr
-  split at hr
-  · rename_i sub heq
-    refine absorbV (subset_setRel hO hT HV sx sy hx hy sub heq) ?_
-    intro c hc; subst hc
-    by_cases hs : sub = true
-    · subst hs
-      rw [dite_eq_left rfl] at hr
-      refine absorbV (subset_setRel hO hT HV sy sx hy hx r hr) ?_
-      intro c hc; subst hc
-      exact closeV 0 r (fun m _ h2 h1 => by
-        dsimp only; rw [hO.value_eq]; simp only [h1, dite_true]; exact h2) rfl
-    · rw [dite_eq_right hs] at hr
-      exact closeV 0 r (fun m _ h1 => by
-        dsimp only; rw [hO.value_eq]; simp only [h1, hs, Bool.false_eq_true, dite_false]
-        exact hr) rfl
-  · cases hr
-  · cases hr
+  rw [subset_of_ok hO fun x hxm => ⟨_, h1 n x hxm⟩] at hr
+  cases hr
+  refine ⟨0, _, rfl, fun m _ => ?_⟩
+  dsimp only
+  rw [subset_of_ok hO fun x hxm => ⟨_, h2 m x hxm⟩]
+  congr 1; rw [decide_eq_decide]
+  constructor
+  · intro h x hxm
+    obtain ⟨y, hym, hxy⟩ := hx.1 x hxm
+    have := h y hym
+    rw [h2 m y hym, Result.Ok.injEq, decide_eq_true_eq] at this
+    rw [h1 n x hxm, Result.Ok.injEq, decide_eq_true_eq]
+    exact (setRel_mem hT hy hxy (hc x hxm)).mpr this
+  · intro h x hxm
+    obtain ⟨y, hym, hxy⟩ := hx.2 x hxm
+    have := h y hym
+    rw [h1 n y hym, Result.Ok.injEq, decide_eq_true_eq] at this
+    rw [h2 m x hxm, Result.Ok.injEq, decide_eq_true_eq]
+    exact (setRel_mem hT hy hxy (hc y hym)).mp this
 
 /-! ## Insertion and union -/
 
@@ -349,47 +330,33 @@ theorem insOf_setRel {T : Ty} (hT : CmpP P T) {xs xs' vs vs' r r' : List Value}
 
 /-! ## Intersection and difference -/
 
-/-- Filters of matched sets by matched sets give matched sets. -/
-theorem filter_setRel {T : Ty} (hT : CmpP P T) {s : Nat} (HV : HVr O P (TR O P T) n s) (keep : Bool)
-    {xs xs' ys ys' : List Value} (hsx : ∀ x ∈ xs, sizeOf x < s) (hsy : ∀ y ∈ ys, sizeOf y < s)
-    (hx : SetRel O P T xs xs') (hy : SetRel O P T ys ys') :
+/-- Filters of matched sets of values without closures by matched sets give matched sets. -/
+theorem filter_setRel {T : Ty} (hT : CmpP P T) (keep : Bool) {xs xs' ys ys' : List Value}
+    (hx : SetRel O P T xs xs') (hy : SetRel O P T ys ys')
+    (hc : ∀ x ∈ xs, contains_function x = false) :
     ER (SetRel O P T) (set_filter O P n xs ys keep) (fun m => set_filter O P m xs' ys' keep) := by
+  have hc' : ∀ x ∈ xs', contains_function x = false := fun x hxm =>
+    let ⟨y, hym, h⟩ := hx.2 x hxm
+    (erel_contains_function h).symm.trans (hc y hym)
+  have h1 := fun m x hxm => contains_cf hO hT (setRel_typed hy).1 ((setRel_typed hx).1 x hxm) (hc x hxm) m
+  have h2 := fun m x hxm => contains_cf hO hT (setRel_typed hy).2 ((setRel_typed hx).2 x hxm) (hc' x hxm) m
   intro r hr
-  obtain ⟨hok, rfl⟩ := set_filter_iff.mp hr
-  -- the results for the elements of the second set are those for any element matched with them
-  obtain ⟨N, hN⟩ := eventually_all (l := xs')
-    (Q := fun m x' => ∀ x ∈ xs, ERel O P T x x' → O.set_contains P m ys' x' = O.set_contains P n ys x)
-    fun x' hxm' => by
-      obtain ⟨x, hxm, hxx⟩ := hx.2 x' hxm'
-      obtain ⟨b, hb⟩ := hok x hxm
-      obtain ⟨N, _, rfl, hN⟩ := contains_setRel hO hT HV hsy (hsx x hxm) hy hxx _ hb
-      refine ⟨N, fun m hm z hz hzx => ?_⟩
-      obtain ⟨b', hb'⟩ := hok z hz
-      obtain ⟨N', _, rfl, hN'⟩ := contains_setRel hO hT HV hsy (hsx z hz) hy hzx _ hb'
-      have h1 := hN (max N N') (le_max_left _ _)
-      have h2 := hN' (max N N') (le_max_right _ _)
-      dsimp only at h1 h2 hN
-      rw [h1] at h2; cases h2
-      rw [hN m hm, hb']
-  have hch : ∀ x' ∈ xs', ∃ b, ∀ m, N ≤ m → O.set_contains P m ys' x' = .Ok b := fun x' hxm' => by
-    obtain ⟨x, hxm, hxx⟩ := hx.2 x' hxm'
-    obtain ⟨b, hb⟩ := hok x hxm
-    exact ⟨b, fun m hm => by rw [hN m hm x' hxm' x hxm hxx, hb]⟩
-  refine ⟨N, xs'.filter fun x => decide (O.set_contains P N ys' x = .Ok keep), ⟨?_, ?_⟩,
-    fun m hm => set_filter_iff.mpr ⟨fun x' hxm' => (hch x' hxm').imp fun b hb => hb m hm, ?_⟩⟩
+  obtain ⟨-, rfl⟩ := set_filter_iff.mp hr
+  refine ⟨0, xs'.filter fun x => decide (O.set_contains P 0 ys' x = .Ok keep), ⟨?_, ?_⟩,
+    fun m _ => set_filter_iff.mpr ⟨fun x hxm => ⟨_, h2 m x hxm⟩, List.filter_congr fun x hxm => by
+      rw [h2 m x hxm, h2 0 x hxm]⟩⟩
   · intro x hxm
     obtain ⟨hxm, hk⟩ := List.mem_filter.mp hxm
-    obtain ⟨x', hxm', hxx⟩ := hx.1 x hxm
-    refine ⟨x', List.mem_filter.mpr ⟨hxm', ?_⟩, hxx⟩
-    rw [hN N le_rfl x' hxm' x hxm hxx]; exact hk
-  · intro x' hxm'
-    obtain ⟨hxm', hk⟩ := List.mem_filter.mp hxm'
-    obtain ⟨x, hxm, hxx⟩ := hx.2 x' hxm'
-    refine ⟨x, List.mem_filter.mpr ⟨hxm, ?_⟩, hxx⟩
-    rw [← hN N le_rfl x' hxm' x hxm hxx]; exact hk
-  · refine List.filter_congr fun x' hxm' => ?_
-    obtain ⟨b, hb⟩ := hch x' hxm'
-    rw [hb m hm, hb N le_rfl]
+    obtain ⟨y, hym, hxy⟩ := hx.1 x hxm
+    refine ⟨y, List.mem_filter.mpr ⟨hym, ?_⟩, hxy⟩
+    rw [h1 n x hxm] at hk
+    rw [h2 0 y hym, ← decide_eq_decide.mpr (setRel_mem hT hy hxy (hc x hxm))]; exact hk
+  · intro y hym
+    obtain ⟨hym, hk⟩ := List.mem_filter.mp hym
+    obtain ⟨x, hxm, hxy⟩ := hx.2 y hym
+    refine ⟨x, List.mem_filter.mpr ⟨hxm, ?_⟩, hxy⟩
+    rw [h2 0 y hym] at hk
+    rw [h1 n x hxm, decide_eq_decide.mpr (setRel_mem hT hy hxy (hc x hxm))]; exact hk
 
 end
 

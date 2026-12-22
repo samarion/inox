@@ -2691,8 +2691,10 @@ whose values hold no functions (`comparable-type`): equality, the operations of
 bags and maps, and those of sets but for literals, insertions and unions. Two
 related sets of functions may list them in another order, or one of them a
 different number of times, and comparing such sets gets stuck, or not,
-depending on that. A
-proposition is checked only for its free variables being in the context.
+depending on that. A merge of maps has keys that its mask, a set, may list in
+another order, so they hold no bags, propositions or data of a sort with an
+equality of its own either (`fo-type`). A proposition is checked only for its
+free variables being in the context.
 
 `value-checks` says that a value is of a type as far as the check goes: a
 scalar of the type, data of the type arguments of the type, as evaluation
@@ -2970,6 +2972,63 @@ they capture and read checked at the types that `value-type` gives them.
 (define (eq-sorts (cs (List Constructor)) (ss (List Sort))) (List Id)
   (let ((es (eq-sorts-iter cs ss (+ (sort-count ss) 1) (sort-ids ss))))
     (if (all-fields-eq cs ss es es) es (Nil))))
+
+;; types whose values hold no functions, propositions, bags or data of a sort with an equality of
+;; its own, given the sorts `es` whose fields are of such types
+(define (fo-type (ss (List Sort)) (es (List Id)) (t Type)) Bool
+  (match t
+    ((IntegerType) true)
+    ((BooleanType) true)
+    ((UnitType) true)
+    ((CharType) true)
+    ((RealType) true)
+    ((StringType) true)
+    ((BVType _ _) true)
+    ((FPType _ _) true)
+    ((RoundingModeType) true)
+    ((TypeParameter _) true)
+    ((TupleType ts) (fo-types ss es ts))
+    ((SetType u) (fo-type ss es u))
+    ((MapType k v) (and (fo-type ss es k) (fo-type ss es v)))
+    ((ADTType s tps)
+      (and (and (not (sort-has-equality ss s)) (mem-id s es)) (fo-types ss es tps)))
+    ((RefinementType _ u _) (fo-type ss es u))
+    (_ false)))
+
+(define (fo-types (ss (List Sort)) (es (List Id)) (ts (List Type))) Bool
+  (match ts
+    ((Nil) true)
+    ((Cons t rest) (and (fo-type ss es t) (fo-types ss es rest)))))
+
+;; the fields of every constructor of the sort `s` are of `fo-type` types, given the sorts `es`
+(define (sort-fields-fo (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (s Id)) Bool
+  (match cs
+    ((Nil) true)
+    ((Cons (Constructor _ s2 fs) rest)
+      (and (or (not (= s2 s)) (fo-types ss es (param-types fs))) (sort-fields-fo rest ss es s)))))
+
+(define (filter-fields-fo (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (xs (List Id))) (List Id)
+  (match xs
+    ((Nil) (Nil))
+    ((Cons x rest)
+      (if (sort-fields-fo cs ss es x)
+        (Cons x (filter-fields-fo cs ss es rest))
+        (filter-fields-fo cs ss es rest)))))
+
+(define (all-fields-fo (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (xs (List Id))) Bool
+  (match xs
+    ((Nil) true)
+    ((Cons x rest) (and (sort-fields-fo cs ss es x) (all-fields-fo cs ss es rest)))))
+
+;; removes, `k` times, the sorts of `es` whose fields are not of `fo-type` types given `es`
+(define (fo-sorts-iter (cs (List Constructor)) (ss (List Sort)) (k Int) (es (List Id))) (List Id)
+  (if (<= k 0) es (fo-sorts-iter cs ss (- k 1) (filter-fields-fo cs ss es es))))
+
+;; the sorts whose fields are of `fo-type` types given these sorts: the greatest such set,
+;; computed from all sorts, and checked
+(define (fo-sorts (cs (List Constructor)) (ss (List Sort))) (List Id)
+  (let ((es (fo-sorts-iter cs ss (+ (sort-count ss) 1) (sort-ids ss))))
+    (if (all-fields-fo cs ss es es) es (Nil))))
 
 ;; erased types whose values hold no functions, so that they can be compared, given the sorts `es`
 ;; whose fields are of such types
@@ -3369,8 +3428,8 @@ they capture and read checked at the types that `value-type` gives them.
                 ((Some (MapType k v))
                   (match (type-of P gt sub ctx c)
                     ((Some (MapType k2 v2))
-                      (if (and (and (= k0 k) (= k2 k)) (= v2 v))
-                        (comparing cs ss k (MapType k v))
+                      (if (and (and (and (= k0 k) (= k2 k)) (= v2 v)) (fo-type ss (fo-sorts cs ss) k))
+                        (Some (MapType k v))
                         (None)))
                     (_ (None))))
                 (_ (None))))

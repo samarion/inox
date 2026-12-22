@@ -147,6 +147,21 @@ theorem mem_foTys {E : List Id} : ∀ {Ts : List Ty}, foTys ss E Ts = true → �
     · exact h.1
     · exact mem_foTys h.2 T hm
 
+/-- What `CmpTy` says of the components of a type gives it for the type. -/
+theorem cmpTy_of_step {T : Ty} (h : CmpStep cs ss (CmpTy cs ss) T) : CmpTy cs ss T := by
+  have hm : ∀ U, CmpTy cs ss U → U = T ∨ CmpTy cs ss U := fun _ => .inr
+  refine ⟨fun U => U = T ∨ CmpTy cs ss U, .inl rfl, fun U hU => ?_⟩
+  rcases hU with rfl | hU
+  · exact cmpStep_mono hm h
+  · exact cmpStep_mono hm hU.step
+
+theorem cmpTy_set {T : Ty} (h : CmpTy cs ss T) : CmpTy cs ss (.SetType T) :=
+  cmpTy_of_step (by simpa only [CmpStep] using h)
+
+theorem cmpTy_map {K V : Ty} (hK : foTy ss (foSorts cs ss) K = true) (h : CmpTy cs ss V) :
+    CmpTy cs ss (.MapType K V) :=
+  cmpTy_of_step (by simpa only [CmpStep] using ⟨hK, h⟩)
+
 /-- First-order types have comparable values. -/
 theorem cmpTy_of_fo {T : Ty} (h : foTy ss (foSorts cs ss) T = true) : CmpTy cs ss T := by
   refine ⟨fun U => foTy ss (foSorts cs ss) U = true, h, fun U hU => ?_⟩

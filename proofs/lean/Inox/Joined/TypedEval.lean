@@ -971,7 +971,8 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
         split at hv
         · rename_i zs hzs
           cases hv
-          exact .bag (tcvb_iff.2 (tcv_bag_entries hzs (fun _ _ h => by cases h) hP
+          exact .bag (tcvb_iff.2 (tcv_bag_entries hzs (fun _ _ h => by cases h)
+            (Bool.and_eq_true _ _ ▸ hP).1
             (IHP es (by omega)))) (resolve_tag hO hag _)
         all_goals cases hv
       · cases hok
@@ -981,7 +982,7 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
         split at hok
         · rename_i hUT
           cases hok
-          have := ebeq_sound hUT; subst this
+          have := ebeq_sound (Bool.and_eq_true _ _ ▸ hUT).1; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -1005,7 +1006,7 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
         split at hok
         · rename_i hUT
           cases hok
-          have := ebeq_sound hUT; subst this
+          have := ebeq_sound (Bool.and_eq_true _ _ ▸ hUT).1; subst this
           rw [eval] at hv
           split at hv
           · rename_i u hu
@@ -1048,14 +1049,14 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
         · rename_i hP
           cases hok
           simp only [Bool.and_eq_true] at hP
-          have := ebeq_sound hP.2; subst this
+          have := ebeq_sound hP.1.2; subst this
           rw [eval] at hv
           split at hv
           · rename_i zs hzs
             split at hv
             · rename_i w hw
               cases hv
-              exact .map (tcvm_iff.2 (tcv_map_entries hzs (fun _ _ h => by cases h) hP.1
+              exact .map (tcvm_iff.2 (tcv_map_entries hzs (fun _ _ h => by cases h) hP.1.1
                 (IHP es (by omega)))) (IH d _ (by omega) hd w hw)
                 ⟨storedOk_iff.2 ⟨resolve_tag hO hag _, eval_map_entries_pd hO rfl hzs⟩,
                   resolve_tag hO hag _⟩
@@ -1085,8 +1086,8 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
         · rename_i hKV
           cases hok
           simp only [Bool.and_eq_true] at hKV
-          have h1 := ebeq_sound hKV.1; subst h1
-          have h2 := ebeq_sound hKV.2; subst h2
+          have h1 := ebeq_sound hKV.1.1; subst h1
+          have h2 := ebeq_sound hKV.1.2; subst h2
           rw [eval] at hv
           split at hv
           · rename_i u hu

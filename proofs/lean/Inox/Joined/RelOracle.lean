@@ -303,30 +303,26 @@ end
 
 section
 variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.SoundRest) {n : Int}
-  (HV : ∀ s, HVr O P R n s) (hRc : ∀ a b, R a b → contains_function a = contains_function b)
-include hO HV hRc
+  (HV : ∀ s, HVr O P R n s)
+include hO HV
 
-omit hRc in
 theorem rr_set_contains' {xs xs' : List Value} {v v' : Value} (hx : RL R xs xs')
     (hv : R v v') : ER Eq (O.set_contains P n xs v) (fun m => O.set_contains P m xs' v') :=
   rr_set_contains hO (HV (sizeOf xs + sizeOf v + 1)) (by omega) hv
     (fun x hm => by have := List.sizeOf_lt_of_mem hm; omega) hx
 
-omit hRc in
 theorem rr_subset' {xs xs' ys ys' : List Value} (hx : RL R xs xs') (hy : RL R ys ys') :
     ER Eq (O.subset P n xs ys) (fun m => O.subset P m xs' ys') :=
   rr_subset hO (HV (sizeOf xs + sizeOf ys + 1))
     (fun x hm => by have := List.sizeOf_lt_of_mem hm; omega) hy
     (fun x hm => by have := List.sizeOf_lt_of_mem hm; omega) hx
 
-omit hRc in
 theorem rr_bag_get' {xs xs' : List BagEntry} {v v' : Value} (hx : RB R xs xs')
     (hv : R v v') : ER Eq (O.bag_get P n xs v) (fun m => O.bag_get P m xs' v') :=
   rr_bag_get hO (HV (sizeOf xs + sizeOf v + 1)) (by omega) hv
     (fun x k hm => by
       have := List.sizeOf_lt_of_mem hm; simp only [BagEntry.BagEntry.sizeOf_spec] at this; omega) hx
 
-omit hRc in
 theorem rr_map_get' {xs xs' : List MapEntry} {k k' d d' : Value} (hx : RM R S xs xs')
     (hk : R k k') (hd : S d d') :
     ER S (O.map_get P n xs k d) (fun m => O.map_get P m xs' k' d') :=
@@ -334,21 +330,31 @@ theorem rr_map_get' {xs xs' : List MapEntry} {k k' d d' : Value} (hx : RM R S xs
     (fun x w hm => by
       have := List.sizeOf_lt_of_mem hm; simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega) hx
 
-omit hO hRc in
+omit hO in
 theorem rr_value_eq' {a b a' b' : Value} (ha : R a a') (hb : R b b') :
     ER Eq (O.value_eq P n a b) (fun m => O.value_eq P m a' b') :=
   HV (max (sizeOf a) (sizeOf b) + 1) a b a' b' (by omega) (by omega) ha hb
 
+end
+
+section
+variable {O : Oracle} {P : Program} {R : Value → Value → Prop} (hO : O.SoundRest) {n : Int}
+  (HV : ∀ s, HVr O P (fun a b => R a b ∧ contains_function a = false) n s)
+  (hRc : ∀ a b, R a b → contains_function a = contains_function b)
+include hO HV hRc
+
 omit hO HV in
 theorem rr_without_functions : ∀ {xs xs' : List Value}, RL R xs xs' →
-    RL R (without_functions xs) (without_functions xs')
+    RL (fun a b => R a b ∧ contains_function a = false) (without_functions xs) (without_functions xs')
   | _, _, .nil => .nil
   | _, _, .cons h t => by
     simp only [without_functions, hRc _ _ h]
     split
     · exact rr_without_functions t
-    · exact .cons h (rr_without_functions t)
+    · next hc => exact .cons ⟨h, (hRc _ _ h).trans (Bool.eq_false_iff.mpr hc)⟩ (rr_without_functions t)
 
+/-- Insertion compares only the elements without functions, so it keeps a relation that the
+equality respects on those. -/
 theorem rr_set_insert {xs xs' : List Value} {v v' : Value} (hx : RL R xs xs')
     (hv : R v v') : ER (RL R) (set_insert O P n xs v) (fun m => set_insert O P m xs' v') := by
   intro r hr
@@ -362,7 +368,7 @@ theorem rr_set_insert {xs xs' : List Value} {v v' : Value} (hx : RL R xs xs')
     have hcl' : ¬ contains_function v' = true := hc ▸ hcl
     split at hr
     · rename_i inn heq
-      refine absorbV (rr_set_contains' hO HV (rr_without_functions hRc hx) hv inn heq) ?_
+      refine absorbV (rr_set_contains' hO HV (rr_without_functions hRc hx) ⟨hv, Bool.eq_false_iff.mpr hcl⟩ inn heq) ?_
       intro b hb; subst hb
       by_cases hi : inn = true
       · rw [dite_eq_left hi] at hr; cases hr
@@ -394,7 +400,13 @@ theorem rr_set_insert_all : ∀ {vs ws xs ys : List Value}, RL R xs ys → RL R 
     · cases hr
     · cases hr
 
-omit hRc in
+end
+
+section
+variable {O : Oracle} {P : Program} {R S : Value → Value → Prop} (hO : O.SoundRest) {n : Int}
+  (HV : ∀ s, HVr O P R n s)
+include hO HV
+
 theorem rr_set_filter (keep : Bool) {ys ys' : List Value} (hy : RL R ys ys') :
     ∀ {xs xs' : List Value}, RL R xs xs' →
       ER (RL R) (set_filter O P n xs ys keep) (fun m => set_filter O P m xs' ys' keep)
@@ -424,7 +436,7 @@ theorem rr_set_filter (keep : Bool) {ys ys' : List Value} (hy : RL R ys ys') :
     · cases hr
     · cases hr
 
-omit hO hRc in
+omit hO in
 theorem rr_bag_remove {v v' : Value} (hv : R v v') : ∀ {xs ys : List BagEntry},
     RB R xs ys → ER (RB R) (bag_remove O P n xs v) (fun m => bag_remove O P m ys v')
   | _, _, .nil => fun r hr => by
@@ -454,7 +466,7 @@ theorem rr_bag_remove {v v' : Value} (hv : R v v') : ∀ {xs ys : List BagEntry}
     · cases hr
     · cases hr
 
-omit hO hRc in
+omit hO in
 theorem rr_bag_set (k : Int) {xs ys : List BagEntry} {v v' : Value} (hx : RB R xs ys)
     (hv : R v v') : ER (RB R) (bag_set O P n xs v k) (fun m => bag_set O P m ys v' k) := by
   intro r hr
@@ -473,7 +485,6 @@ theorem rr_bag_set (k : Int) {xs ys : List BagEntry} {v v' : Value} (hx : RB R x
   · cases hr
   · cases hr
 
-omit hRc in
 theorem rr_bag_merge (op : BagOp) {ys ys' : List BagEntry} (hy : RB R ys ys') :
     ∀ {xs xs' acc acc' : List BagEntry}, RB R acc acc' → RB R xs xs' →
       ER (RB R) (bag_merge O P n op acc xs ys) (fun m => bag_merge O P m op acc' xs' ys')
@@ -500,7 +511,6 @@ theorem rr_bag_merge (op : BagOp) {ys ys' : List BagEntry} (hy : RB R ys ys') :
     · cases hr
     · cases hr
 
-omit hRc in
 theorem rr_bag_add_all : ∀ {xs xs' acc acc' : List BagEntry}, RB R acc acc' →
     RB R xs xs' → ER (RB R) (bag_add_all O P n acc xs) (fun m => bag_add_all O P m acc' xs')
   | _, _, _, _, ha, .nil => fun r hr => by
@@ -526,7 +536,7 @@ theorem rr_bag_add_all : ∀ {xs xs' acc acc' : List BagEntry}, RB R acc acc' �
     · cases hr
     · cases hr
 
-omit hO hRc in
+omit hO in
 theorem rr_map_remove {k k' : Value} (hk : R k k') : ∀ {xs ys : List MapEntry},
     RM R S xs ys → ER (RM R S) (map_remove O P n xs k) (fun m => map_remove O P m ys k')
   | _, _, .nil => fun r hr => by
@@ -556,7 +566,7 @@ theorem rr_map_remove {k k' : Value} (hk : R k k') : ∀ {xs ys : List MapEntry}
     · cases hr
     · cases hr
 
-omit hO hRc in
+omit hO in
 theorem rr_map_put {xs ys : List MapEntry} {k k' v v' : Value} (hx : RM R S xs ys)
     (hk : R k k') (hv : S v v') :
     ER (RM R S) (map_put O P n xs k v) (fun m => map_put O P m ys k' v') := by
@@ -571,7 +581,6 @@ theorem rr_map_put {xs ys : List MapEntry} {k k' v v' : Value} (hx : RM R S xs y
   · cases hr
   · cases hr
 
-omit hRc in
 theorem rr_map_without {ks ks' : List Value} (hks : RL R ks ks') : ∀ {xs ys : List MapEntry},
     RM R S xs ys → ER (RM R S) (map_without O P n xs ks) (fun m => map_without O P m ys ks')
   | _, _, .nil => fun r hr => by
@@ -600,7 +609,6 @@ theorem rr_map_without {ks ks' : List Value} (hks : RL R ks ks') : ∀ {xs ys : 
     · cases hr
     · cases hr
 
-omit hRc in
 theorem rr_map_take {xs xs' : List MapEntry} {d d' : Value} (hx : RM R S xs xs')
     (hd : S d d') : ∀ {ks ks' : List Value} {acc acc' : List MapEntry}, RM R S acc acc' →
       RL R ks ks' →

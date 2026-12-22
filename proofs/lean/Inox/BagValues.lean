@@ -313,7 +313,7 @@ theorem canon_of_typed (hO : O.Sound) {P' : Program} (hT : O.TypingWF P') (hE : 
     have hx := hK _ h.1.2
     simp only [bag_elems] at hd
     rw [distinct_values, dite_eq_right (by simp [hnc _ hx]), without_functions_eq fun y hy => by
-      obtain ⟨m, hm⟩ := mem_bag_elems hy; exact hnc _ (hks y m hm)] at hd
+      obtain ⟨m, hm⟩ := mem_bag_elems hy; exact hnc _ (hks y m (List.mem_cons_of_mem _ hm))] at hd
     split at hd
     · next c hc =>
       split at hd
