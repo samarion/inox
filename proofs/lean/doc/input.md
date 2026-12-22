@@ -1385,7 +1385,8 @@ of such typed terms (`TRef`), by recursion on their types:
 
 - **The parts of a value** (`partSteps`). The members of a set are of its element
   type, under the membership, or where the set is not empty for the element that
-  Logos chooses of it; the values of a map at the keys that the script selects;
+  Logos chooses of it, and a subset of a typed set is typed: a difference, an
+  intersection, or the first set of an inclusion that holds (`subsOf`); the values of a map at the keys that the script selects;
   the components of a tuple; those of a dependent tuple with the ones before them
   bound; and the fields of a datatype, under the tester of its constructor. Each
   part comes with the conditions under which it may not be one, so types nest at
@@ -1475,7 +1476,12 @@ its parts (`buildClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
-positive integers is `(typing.T 1)`.
+positive integers is `(typing.T 1)`. A set of integers, Booleans, bit-vectors or
+strings is of a type of sets where it is empty, or where the element that Logos chooses of it
+is of the type of the elements and the others are a typed set, and a set of one element and a union
+are where their parts are (`setAlts`, `setElems_typed`,
+[`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). Sets of values of datatypes, of
+sets and of reals have no such clauses.
 
 ### Quantifiers that are false
 
