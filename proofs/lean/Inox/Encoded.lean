@@ -380,14 +380,14 @@ def BagKind (S : Sig) (i : Nat) (k : Kind) : Prop := k = .elem i ∨ k = S.elemK
 /-- The values of the kind have no functions in them, so that their equality is an equivalence. -/
 def Fo (S : Sig) (k : Kind) : Prop := ∃ A, S.fo A ∧ foKind A k = true
 
-/-- The type of a parameter of a quantifier, and what the encoder makes of it: a type of elements,
-a type of `PureTy`, whose refinements have predicates that call only the functions of `S.calls`, a
+/-- The type of a parameter of a quantifier, and what the encoder makes of it: a type of elements, such
+as a type parameter or a sort whose fields hold bags, a type of `PureTy`, whose refinements have predicates that call only the functions of `S.calls`, a
 type of bags, sets or maps whose elements, keys and values are of these types, or tuples of these. The
 type of the elements of a bag may refine that of the elements `i`, and those of the elements of a set
 and of the keys and values of a map may be refined. -/
 inductive ParamKind (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Ty → Kind → Prop where
-  | elem {i : Nat} {a : Id} {k : Kind} (h : Te i (.TypeParameter a)) (hq : S.quant i = true)
-      (hk : BagKind S i k) : ParamKind S N Te (.TypeParameter a) (.TypeParameter a) k
+  | elem {i : Nat} {T T' : Ty} {k : Kind} (h : Te i T) (hq : S.quant i = true)
+      (hk : BagKind S i k) (hT : T' = encTy N T) (hn : noBag N T = true) : ParamKind S N Te T T' k
   | pure {t : Ty} (h : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t) :
       ParamKind S N Te t t (pureKind S.paramKind t)
   | bag {i : Nat} {T A A' : Ty} {k : Kind} (h : ParamKind S N Te A A' k) (hk : BagKind S i k)
@@ -2666,15 +2666,14 @@ theorem param_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
         rw [← e vars vars' v] at hv
         exact ⟨v, hv, r vars v hv⟩⟩
   induction h with
-  | @elem i a k h hq hk =>
+  | @elem i T T' k h hq hk hT' hn =>
     have rel : ∀ v v', R i v v' → Rel O P N R E T0 Ko S k v v' := fun v v' h => by
       rcases hk with rfl | rfl
       · exact .elem i v v' h
       · exact hB.relK i v v' h
     have hA := hB.typed i hq
-    have eS : O.resolve tys (.TypeParameter a) = T0 i := hT.1 i _ h
-    have eP : O.resolve tys' (.TypeParameter a) = encTy N (T0 i) := by
-      simpa only [encTy] using hT.2.1 i _ h
+    have eS : O.resolve tys T = T0 i := hT.1 i _ h
+    have eP : O.resolve tys' T' = encTy N (T0 i) := hT' ▸ hT.2.1 i _ h
     refine ⟨fun vars v => hA.tyS.wf tys vars _ v eS, fun vars v => hA.tyP.wf tys' vars _ v eP,
       fun vars vars' v hv => ?_, fun vars vars' v hv => ?_⟩
     · rw [hA.tyS.same tys vars _ v eS] at hv

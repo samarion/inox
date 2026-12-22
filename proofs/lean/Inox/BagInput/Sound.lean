@@ -32,9 +32,8 @@ theorem param_vars (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   have hO := hB.sound
   have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
   induction h with
-  | @elem i a k h hq hk =>
-    have eP : O.resolve tys' (.TypeParameter a) = encTy N (T0 i) := by
-      simpa only [encTy] using hT.2.1 i _ h
+  | @elem i T T' k h hq hk hT' hn =>
+    have eP : O.resolve tys' T' = encTy N (T0 i) := hT' ▸ hT.2.1 i _ h
     intro vars vars' v
     rw [(hB.typed i hq).tyP.same tys' vars _ v eP, (hB.typed i hq).tyP.same tys' vars' _ v eP]
   | pure h =>
@@ -243,16 +242,21 @@ theorem elemKind_or (S : CSig) {T0 : Nat → Ty} {N : Inox.Bags.Names} {i : Nat}
   | _ => exact .inr rfl
 
 theorem elemOfCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} :
-    ∀ (n : Nat) {T : Ty} {k : Kind}, elemOfCheck N S T0 n T k = true →
-      ElemOf S.sig N (fun _ => false) T0 (elemKindAt S) T k
+    ∀ (n : Nat) {T : Ty} {k : Kind}, elemOfCheck N S T0 [] n T k = true →
+      ElemOf S.sig N (fun _ => false) (fun _ _ _ => False) T0 (elemKindAt S) T k
   | 0, _, _, h => by simp [elemOfCheck] at h
   | n + 1, T, k, h => by
     unfold elemOfCheck at h
-    rw [Bool.or_eq_true] at h
+    rw [Bool.or_assoc, Bool.or_eq_true] at h
     rcases h with h | h
     · simp only [Bool.and_eq_true] at h
       rw [kindEq_eq h.2]
       exact .pure (pureCheck_sound h.1.1.1) (tyEq_eq h.1.1.2) h.1.2
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    · split at h
+      · simp at h
+      · cases h
     split at h
     · simp only [Bool.and_eq_true] at h
       cases tyEq_eq h.1.1
@@ -362,7 +366,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (fun i hi => ⟨fun _ => true, ⟨fun c _ _ h => by simp [hc] at h, fun c _ _ h => by simp [hpc] at h⟩,
       by simpa [hi] using (ok i).1.2⟩)
     (fun i => tyEq_eq (ok i).1.1.1.1.2) (fun i => hnames ▸ (ok i).1.1.1.2)
-    (plainSorts_none _) (plainSorts_none _)
+    (plainSorts_none _) (plainSorts_none _) (F := fun _ _ _ => False) (fun _ _ _ h => h.elim)
     (fun i hi => by
       have h := (ok i).2
       simp only [hi, Bool.not_true, Bool.false_or] at h

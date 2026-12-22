@@ -3,7 +3,6 @@ import Inox.Input
 import Inox.BagNames
 import Inox.BagInput.Typed
 import Inox.EncTypes
-import Inox.ArgTyping
 
 /-!
 # The input with bags and its encoding: the check
@@ -70,44 +69,6 @@ def linkOf (syms : List Id) (Re : InputRead) : Option BagLink :=
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (C : Coverage) (i : Nat) : Ty := (C.elems.lookup i).getD .IntegerType
 
-/-- The kind of the values of the elements `i`: that of the signature, or that of the integers, which
-the values of type parameters are, where the signature knows them only as these elements. -/
-def elemKindAt (S : CSig) (i : Nat) : Kind :=
-  match S.sig.elemKind i with
-  | .elem _ => .int
-  | k => k
-
-/-- Whether `T` is a type of elements that quantifiers may range over, whose values are of the kind `k`
-(`Inox.Encoded.ElemOf`): a type parameter, whose values are integers, a type without bags, or a type of
-bags, sets, maps or tuples of these. The elements `i` of bags are of the type `T0 i`. -/
-def elemOfCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) : Nat → Ty → Kind → Bool
-  | 0, _, _ => false
-  | n + 1, T, k =>
-    (pureCheck S [] T && tyEq (encTy N T) T &&
-      Inox.Local.plainTy (fun _ => false) (fun _ => true) T && kindEq k (pureKind S.paramKind T)) ||
-    match k with
-    | .elem i => tyEq (T0 i) T && inhKind (elemKindAt S i) && elemOfCheck N S T0 n T (elemKindAt S i)
-    | .int => match T with
-      | .TypeParameter _ => true
-      | _ => false
-    | .bag i => match T with
-      | .BagType A => tyEq (T0 i) A && elemOfCheck N S T0 n A (elemKindAt S i)
-      | _ => false
-    | .set k => match T with
-      | .SetType A => foCheck S k && elemOfCheck N S T0 n A k
-      | _ => false
-    | .map k k' => match T with
-      | .MapType A B => foCheck S k && elemOfCheck N S T0 n A k && elemOfCheck N S T0 n B k'
-      | _ => false
-    | .tuple [] => match T with
-      | .TupleType [] => true
-      | _ => false
-    | .tuple (k :: ks) => match T with
-      | .TupleType (t :: ts) =>
-        elemOfCheck N S T0 n t k && elemOfCheck N S T0 n (.TupleType ts) (.tuple ks)
-      | _ => false
-    | _ => false
-
 /-- What the encoding theorem assumes of the elements `i` of bags (`Inox.Encoded.base_exists`):
 their type has no refinements and doesn't mention the datatype of the encoder, their values have no
 functions, nor bags where the signature says so, and they are of the kind of their type where
@@ -117,7 +78,7 @@ def elemOk (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (i : Nat) : Bool :
   (match S.sig.elemKind i with | .elem j => j == i | _ => true) &&
     tyEq (erase (T0 i)) (T0 i) && noBag N (T0 i) && foKind (fun _ => true) k &&
     (!S.sig.flatElem i || nbKind S.sig.flatElem (fun _ => true) k) &&
-    (!S.sig.quant i || (elemOfCheck N S T0 1000 (T0 i) k &&
+    (!S.sig.quant i || (elemOfCheck N S T0 [] 1000 (T0 i) k &&
       ((match S.sig.elemKind i with | .elem _ => false | _ => true) || inhKind k)))
 
 /-- Each element of the bags of the coverage is of one type, of `elemOk`. -/

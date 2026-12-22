@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reading
-import Inox.EncodesCheck
+import Inox.ElemCheck
 
 /-!
 # The input of a certificate in the semantics
@@ -445,8 +445,32 @@ structure Read where
   elems : List Ty
   calls : List (Id × List Ty)
 
-/-- The types of elements of bags and the calls of functions at type arguments in a term. -/
-partial def usesIn (c : Ctx) (I : Inner) (s : Sexp) (acc : List Ty × List (Id × List Ty)) :
+/-- The datatypes whose fields hold bags. -/
+def bagDatas (ds : List Data) : List Id :=
+  go ds.length []
+where
+  go : Nat → List Id → List Id
+    | 0, l => l
+    | n + 1, l => go n ((ds.filter fun d => d.ctors.any fun (_, fs) => fs.any fun (_, T) =>
+        (partsTy T).any fun
+          | .BagType _ => true
+          | .ADTType s _ => l.contains s
+          | _ => false).map (·.name))
+
+/-- The types of datatypes in a type of parameters of quantifiers that hold bags, or may at some type
+arguments. Quantifiers range over them as over types of elements of bags. -/
+def rangesOf (withBags : List Id) (T : Ty) : List Ty :=
+  let open_ (T : Ty) : Bool := (partsTy T).any fun
+    | .BagType _ | .TypeParameter _ => true
+    | .ADTType s _ => withBags.contains s
+    | _ => false
+  (partsTy T).filter fun
+    | .ADTType s args => withBags.contains s || args.any open_
+    | _ => false
+
+/-- The types of elements of bags and the calls of functions at type arguments in a term, with the types
+of datatypes that hold bags and that quantifiers range over. -/
+partial def usesIn (c : Ctx) (I : Inner) (withBags : List Id) (s : Sexp) (acc : List Ty × List (Id × List Ty)) :
     List Ty × List (Id × List Ty) :=
   let addTy (T : Option Ty) := (addTys acc.1 (elemsOf I T.toList), acc.2)
   let callOf (k : String) (tps : List Ty) (acc : List Ty × List (Id × List Ty)) :=
@@ -458,16 +482,23 @@ partial def usesIn (c : Ctx) (I : Inner) (s : Sexp) (acc : List Ty × List (Id �
   | .expr [.atom "Bag", _] => addTy (erasedTy c s)
   | .expr [.atom "as", .atom "bag.empty", t] => addTy (erasedTy c (.expr [.atom "Bag", t]))
   | .expr [.atom "bag.singletonOf", t, x, k] =>
-    usesIn c I k (usesIn c I x (addTy (erasedTy c (.expr [.atom "Bag", t]))))
+    usesIn c I withBags k (usesIn c I withBags x (addTy (erasedTy c (.expr [.atom "Bag", t]))))
   | .expr [.atom "as", .atom k, .expr ts] =>
     if ["function", "uninterpreted"].contains (c.table.kind k) then
-      let acc := ts.foldl (fun acc t => usesIn c I t acc) acc
+      let acc := ts.foldl (fun acc t => usesIn c I withBags t acc) acc
       callOf k (ts.map (tyOf c)) acc
-    else usesIn c I (.expr ts) acc
+    else usesIn c I withBags (.expr ts) acc
+  | .expr [.atom "forall", .expr ps, b] | .expr [.atom "exists", .expr ps, b] =>
+    let acc := ps.foldl (fun acc p => match p with
+      | .expr [.atom _, t] =>
+        let acc := usesIn c I withBags t acc
+        (addTys acc.1 ((erasedTy c t).toList.flatMap (rangesOf withBags)), acc.2)
+      | _ => acc) acc
+    usesIn c I withBags b acc
   | .expr (.atom a :: args) =>
     if c.table.kind a == "sort" then addTy (erasedTy c s)
-    else args.foldl (fun acc t => usesIn c I t acc) (callOf a [] acc)
-  | .expr xs => xs.foldl (fun acc t => usesIn c I t acc) acc
+    else args.foldl (fun acc t => usesIn c I withBags t acc) (callOf a [] acc)
+  | .expr xs => xs.foldl (fun acc t => usesIn c I withBags t acc) acc
 
 /-- The sorts in a term: those of its symbols and of its variables. -/
 partial def sortsIn : Sexp → List Sexp
@@ -549,6 +580,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let cout : Ctx := ⟨tout.unints same, used, none⟩
   let datas := datasOf cin definitions
   let I := innerOf datas
+  let withBags := bagDatas datas
   let ann := annotate N tin tout
   -- the function that the encoder of merges of maps calls, and the function that it calls
   let merge : Option (Id × Id) :=
@@ -578,7 +610,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     let e ← (readExpr f.ctx 1000 body).toOption
     let e' ← (readExpr { cout with table := { cout.table with sorts := f.ctx.table.sorts }
                                    params := f.ctx.params } 1000 body').toOption
-    let (elems, calls) := usesIn f.ctx I body (elemsOf I (ret :: sorts), [])
+    let (elems, calls) := usesIn f.ctx I withBags body (elemsOf I (ret :: sorts), [])
     pure ⟨f.name, f.tparams, f.params, sorts, ret, e, e', elems, calls⟩
   -- the invariants of the datatypes, by the names of their functions after the encoders
   let invNames : List (String × String) := (sectionOf certificate "lowering").flatMap fun
@@ -598,8 +630,9 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     readFun f (← bodies.lookup a)
   let vars := sorts.filterMap fun (x, s) => (erasedTy cin s).map (x, ·)
   let pairs := constraints.map fun (i, e) => (ann i e, e)
-  let (elems, calls) := pairs.foldl (fun acc (i, _) => usesIn cin I i acc)
-    (addTys (used.map .TypeParameter) (elemsOf I (vars.map (·.2))), [])
+  let (elems, calls) := pairs.foldl (fun acc (i, _) => usesIn cin I withBags i acc)
+    (addTys (addTys (used.map .TypeParameter) (elemsOf I (vars.map (·.2))))
+      (vars.flatMap fun x => rangesOf withBags x.2), [])
   { names := N, datas := datas, inner := I, sorts := sortsOf cin definitions, funs := funs
     unints := unints, invs := invNames.map fun (s, g) => (tin.id s, tout.id g)
     merge := merge, extEq := extEq, vars := vars
@@ -700,9 +733,34 @@ def coversAt (R : Read) (top : Ty) : Coverage :=
       let kept := ss.filter (sortOk { S with sorts := ss })
       if kept.length == ss.length then ss else okSorts n kept
   let S := { S with sorts := okSorts (R.sorts.length + 1) R.sorts }
+  -- the sorts whose fields may hold bags that quantifiers may range over, those of the elements and
+  -- of their fields, removing the others until none is removed
+  let sorts := R.sorts.filter fun (s, _, _) => !R.invs.any (·.1 == s)
+  let T0 (i : Nat) : Ty := elems[i]?.getD .IntegerType
+  let rec ranges : Nat → List Ty → List Ty → List Ty
+    | 0, _, done => done
+    | _, [], done => done
+    | n + 1, T :: rest, done => match T with
+      | .ADTType s args =>
+        if done.any (tyEq T) then ranges n rest done else
+          let fields := match sorts.lookup s with
+            | some (tps, ctors) => ctors.flatMap fun (_, ps) =>
+              ps.flatMap fun p => partsTy (fieldAt tps args (paramTy p))
+            | none => []
+          ranges n (rest ++ fields) (done ++ [T])
+      | _ => ranges n rest done
+  let rec okRanges : Nat → List (Id × List Ty × Kind) → List (Id × List Ty × Kind)
+    | 0, F => F
+    | n + 1, F =>
+      let kept := F.filter (sortCheck N S T0 F sorts)
+      if kept.length == F.length then F else okRanges n kept
+  let F := (ranges 400 (elems.flatMap partsTy) []).filterMap fun
+    | .ADTType s args => (E.of closed (.ADTType s args)).map (s, args, ·)
+    | _ => none
+  let F := okRanges (F.length + 1) F
   let S := { S with elems := (elems.zip E.elems).map fun (T, k) => (k, flatElem T k, match T with
     | .TypeParameter _ => true
-    | _ => pureCheck S [] T && noBag N T) }
+    | _ => (pureCheck S [] T && noBag N T) || elemOfCheck N S T0 F 1000 T k) }
   let index (T : Ty) : Option Nat := elems.findIdx? (tyEq T)
   -- the functions at their type arguments, with the types of elements in their bodies
   let entries : List Entry := insts.filterMap fun i => do
