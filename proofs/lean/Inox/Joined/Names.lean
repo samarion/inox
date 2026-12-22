@@ -2,6 +2,7 @@
 import Inox.Alpha
 import Inox.Joined.Read
 import Inox.Joined.LamTR
+import Inox.Joined.LamInstances
 import Inox.Joined.TcvOfTyped
 import Inox.Joined.DfltFns
 import Inox.Lowered.KindLike
@@ -1344,17 +1345,6 @@ def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
     else none
   | _ => none
 
-/-- The typing symbol of the query, of a primitive type, whose type is the one that the result of the uninterpreted function `f`, without type parameters, refines: the lowering of
-the refinements of the calls of `f` assumes it of their results (`LSig.rtyp`), as Inox does. -/
-def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
-  match R.unintTys.find? (·.1 == f) with
-  | some (_, [], .PiType _ U) =>
-    if basicTy (baseTy U) then
-      L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
-        | some (_, k, U') => if k.primLike && tyEq 100 U' (baseTy U) then some t else none
-        | _ => none
-    else none
-  | _ => none
 
 theorem primK_eq {τ : List (Id × Id)} {ds : Id → Bool} {fg cg : List (Ty × Id)} {T : Ty}
     (h : keptTy T = true) : primK T = paramKind τ ds fg cg T := by
@@ -1466,6 +1456,26 @@ def Link.argTyped (L : Link) (R : InputRead) (T : Ty) : Bool :=
     | some g => L.clTyped R g
     | none => false
 
+/-- The typing symbol of the query whose type is the one that the result of the uninterpreted
+function `f`, without type parameters, refines, of the kind of the results of the applications of
+`f` (`symKind`): the lowering of the refinements of the calls of `f` assumes it of their results
+(`LSig.rtyp`), as Inox does. -/
+def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
+  match R.unintTys.find? (·.1 == f), L.ψ.lookup f with
+  | some (_, [], .PiType _ U), some g =>
+    match (L.appTy R g).bind (funKinds L.τ (L.elemData R) L.fg (L.cg R)) with
+    | some (_, k) =>
+      if argTyOk R.ctors R.sorts (baseTy U) then
+        L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
+          | some (_, k', U') =>
+            if symKind k' (((L.resCode g).map LK.code).getD k) && tyEq 100 U' (baseTy U) &&
+                L.fnKindOk R U' (((L.resCode g).map LK.code).getD k) then some t
+            else none
+          | _ => none
+      else none
+    | none => none
+  | _, _ => none
+
 /-- The typing symbol `t` of the query holds of the results of the uninterpreted function `f`, of
 no type parameters: its type is the type of the results of `f`, a closed type, or the one that
 this type refines, its kind is the kind of the results of the applications of `f` (`symKind`),
@@ -1488,13 +1498,14 @@ arguments of function values: those whose values the lowering keeps as they are.
 def primElTy : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType => true
   | .BVType s w => !s && decide (0 < w)
+  | .RefinementType _ T _ => primElTy T
   | _ => false
 
 mutual
 /-- A type of values without function values that an argument of a function value may be, whose
 kind (`valK`) carries the typing of its values: scalars, a type parameter that `τ` wraps, a sort
-of the plain sorts `S` at its type arguments `A`, sets and maps of `primElTy`, and refinements and
-tuples of such types. -/
+of the plain sorts `S` at its type arguments `A`, sets and maps of `primElTy`, and refinements,
+tuples and dependent tuples of such types. -/
 def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .UnitType
   | .RoundingModeType => true
@@ -1504,6 +1515,7 @@ def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) : Ty → Bool
   | .ADTType s Us => S.contains s && tysEqB Us (A s)
   | .RefinementType _ T _ => argL S A τ T
   | .TupleType Ts => argLs S A τ Ts
+  | .SigmaType ps U => argLps S A τ ps && argL S A τ U
   | .SetType E => primElTy E
   | .MapType E F => primElTy E && primElTy F
   | _ => false
@@ -1511,7 +1523,141 @@ def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) : Ty → Bool
 def argLs (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) : List Ty → Bool
   | [] => true
   | T :: Ts => argL S A τ T && argLs S A τ Ts
+/-- `argL` of the type of each parameter. -/
+def argLps (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => argL S A τ T && argLps S A τ ps
 end
+
+theorem argLps_append {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {U : Ty} :
+    ∀ ps : List Param, argLs S A τ (param_types ps ++ [U]) = (argLps S A τ ps && argL S A τ U)
+  | [] => by simp [param_types, argLs, argLps]
+  | .Param _ _ :: ps => by
+    simp only [param_types, List.cons_append, argLs, argLps, argLps_append ps, Bool.and_assoc]
+
+theorem argL_sigma {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ps : List Param}
+    {U : Ty} (h : argL S A τ (.SigmaType ps U) = true) :
+    argLs S A τ (param_types ps ++ [U]) = true := by
+  rw [argLps_append]; simpa only [argL] using h
+
+/-- The components of a dependent tuple are no larger than its type. -/
+theorem sizeOf_sigma (U : Ty) : ∀ ps : List Param,
+    sizeOf (param_types ps ++ [U]) ≤ sizeOf (Ty.SigmaType ps U)
+  | [] => by simp [param_types]
+  | .Param x T :: ps => by
+    have := sizeOf_sigma U ps
+    simp only [param_types, List.cons_append, List.cons.sizeOf_spec, Ty.SigmaType.sizeOf_spec,
+      Param.Param.sizeOf_spec] at this ⊢
+    omega
+
+/-- A type of `primElTy` without refinements. -/
+def primKeyTy : Ty → Bool
+  | .RefinementType _ _ _ => false
+  | T => primElTy T
+
+theorem primKeyTy_spec {T : Ty} (h : primKeyTy T = true) :
+    primElTy T = true ∧ ∀ cs ss, argTyOk cs ss T = true := by
+  cases T <;> simp_all [primKeyTy, primElTy, argTyOk, argTyOk0]
+
+/-- The types of sets and maps that the typing symbols of the query decide at their lowerings: of
+primitive elements, maybe refined, keys without refinements, as the SMT value of a map says
+nothing of a key of the default, and refinements of such types by predicates that type check. -/
+def collTy (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .RefinementType x B p => collTy fs cs ss B &&
+    match tcE cs ss (gtOf fs cs ss p) [] [(x, B)] p with
+    | some .BooleanType => true
+    | _ => false
+  | .SetType E => primElTy E
+  | .MapType K V => primKeyTy K && primElTy V
+  | _ => false
+
+/-- The types of sets and maps without refinements. -/
+def freeColl : Ty → Bool
+  | .SetType E => primKeyTy E
+  | .MapType K V => primKeyTy K && primKeyTy V
+  | _ => false
+
+/-- The types of parameters of whose values Inox types all: of `argTyOk`, or of `freeColl`. -/
+def freeArg (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  argTyOk cs ss T || freeColl T
+
+/-- The parameters of the type `T` whose typing the query's typing symbol of `T` decides at their
+lowerings: those of types of `argL`, with refinements anywhere in them, whose values keep no sets
+or maps, whose elements have an order that their lowerings don't keep, and of the types of sets and
+maps of `collTy`. -/
+def Link.decTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  argL (L.plainSorts R) (L.instTargs R) L.τ T &&
+    (tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T) || collTy R.funs R.ctors R.sorts T)
+
+/-- The typing symbol of the query that says of the lowered argument of a parameter of the type `T`
+that the argument is of `T`, for types of `Link.decTy` that mention no variable: none for the types
+of whose values Inox types all (`freeArg`). -/
+def Link.paramSym (L : Link) (R : InputRead) (T : Ty) : Option (Option Id) :=
+  if freeArg R.ctors R.sorts T then some none
+  else if L.decTy R T && closedIn 1000 [] T then
+    (L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
+      | some (_, k, U) => if lkEqB k (valK L.τ (L.elemData R) T) && tyEq 100 U T then some t else none
+      | _ => none).map some
+  else none
+
+theorem paramSym_none {L : Link} {R : InputRead} {T : Ty} (h : L.paramSym R T = some none) :
+    freeArg R.ctors R.sorts T = true := by
+  unfold Link.paramSym at h
+  split at h
+  · assumption
+  · split at h
+    · rw [Option.map_eq_some_iff] at h
+      obtain ⟨_, -, h⟩ := h
+      cases h
+    · cases h
+
+theorem paramSym_some {L : Link} {R : InputRead} {T : Ty} {t : Id}
+    (h : L.paramSym R T = some (some t)) :
+    freeArg R.ctors R.sorts T = false ∧ L.decTy R T = true ∧ closedIn 1000 [] T = true ∧
+      ∃ g, L.tys.find? (·.1 == t) = some (g, valK L.τ (L.elemData R) T, T) := by
+  unfold Link.paramSym at h
+  split at h
+  · cases h
+  · next hn =>
+    split at h
+    · next hc =>
+      simp only [Bool.and_eq_true] at hc
+      simp only [Option.map_eq_some_iff, Option.some.injEq] at h
+      obtain ⟨_, h, rfl⟩ := h
+      obtain ⟨⟨t1, k1, T1⟩, -, he⟩ := List.exists_of_findSome?_eq_some h
+      simp only at he
+      split at he
+      · next g k U hf =>
+        split at he
+        · next hk =>
+          cases he
+          simp only [Bool.and_eq_true] at hk
+          obtain rfl := tyEq_eq _ _ _ hk.2
+          obtain rfl := lkEqB_eq hk.1
+          exact ⟨by simpa using hn, hc.1, hc.2, g, hf⟩
+        · cases he
+      · cases he
+    · cases h
+
+/-- What `f` gives of each of the types `Ts`, if it gives something of each. -/
+def symsBy (f : Ty → Option (Option Id)) : List Ty → Option (List (Option Id))
+  | [] => some []
+  | T :: Ts => match f T, symsBy f Ts with
+    | some t, some ts => some (t :: ts)
+    | _, _ => none
+
+/-- The typing symbols of the parameters of the types `Ts`, if they have them. -/
+def Link.paramSyms (L : Link) (R : InputRead) (Ts : List Ty) : Option (List (Option Id)) :=
+  symsBy (L.paramSym R) Ts
+
+/-- The typing symbols of the parameters of the uninterpreted function `f`, without type
+parameters, where some of these have refinements (`LSig.uguard`). -/
+def Link.uguardOf (L : Link) (R : InputRead) (f : Id) : Option (List (Option Id)) :=
+  match R.unintTys.find? (·.1 == f) with
+  | some (_, [], .PiType ps _) =>
+    if R.total || (param_types ps).all (freeArg R.ctors R.sorts) then none
+    else L.paramSyms R (param_types ps)
+  | _ => none
 
 /-- A type of an argument of a function value that is no function value: a type of `argL` of the
 plain sorts, or of `cloArg`. -/
@@ -1713,6 +1859,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | .Ok (.FunDef f0 tps _ _ _ _) => if f0 = f then some tps else none
     | _ => none
   urefs := L.ur
+  uguard f := L.uguardOf R f
   rfuns f := match L.rf.contains f, L.φ.lookup f, R.sigs.lookup f with
     | true, some g, some (ks, k) =>
       some (g, (L.fpKinds f (L.instKinds R f ks k).1, (L.instKinds R f ks k).2))
@@ -1781,13 +1928,16 @@ def Link.lmArgs (L : Link) : List (Id × List Id) :=
     fun q => (q.1, ((L.la.lookup q.1).getD []).map Prod.snd)
 
 /-- The uninterpreted functions of the input without type parameters whose results are refined,
-of parameters of primitive types, that have codes: their parameters, the result and the
+of parameters of types of values without function values (`argL`), whose refinements, if any, have
+typing symbols (`Link.paramSym`), that have codes: their parameters, the result and the
 refinement. -/
 def Link.refsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) :=
   L.υ.filterMap fun (f, _) => match R.unintTys.find? (·.1 == f) with
     | some (_, [], .PiType ps (.RefinementType r _ pred)) =>
       if (L.θs.lookup f).isNone &&
-          (param_types ps).all basicTy &&
+          (param_types ps).all (argL (L.plainSorts R) (L.instTargs R) L.τ) &&
+          (R.total || (param_types ps).all (freeArg R.ctors R.sorts) ||
+            (L.paramSyms R (param_types ps)).isSome) &&
           boolExpr R.funs pred then
         some (f, param_ids ps, r, pred)
       else none
@@ -1797,7 +1947,9 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
     (h : (L.refsOf R).lookup f = some (xs, y, pred)) :
     ∃ f' ps B, R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps (.RefinementType y B pred)) ∧
       xs = param_ids ps ∧
-      (param_types ps).all basicTy = true ∧
+      ((∀ T ∈ param_types ps, argL (L.plainSorts R) (L.instTargs R) L.τ T = true) ∧
+        ((R.total = true ∨ ∀ T ∈ param_types ps, freeArg R.ctors R.sorts T = true) ∨
+          (L.paramSyms R (param_types ps)).isSome = true)) ∧
       boolExpr R.funs pred = true := by
   have hm := Inox.Lowered.mem_of_lookup h
   simp only [Link.refsOf, List.mem_filterMap] at hm
@@ -1808,8 +1960,8 @@ theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} 
     · next hc =>
       simp only [Option.some.injEq, Prod.mk.injEq] at he
       obtain ⟨rfl, rfl, rfl, rfl⟩ := he
-      simp only [Bool.and_eq_true] at hc
-      exact ⟨f1, ps, B, hfd, rfl, hc.1.2, hc.2⟩
+      simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hc
+      exact ⟨f1, ps, B, hfd, rfl, ⟨hc.1.1.2, hc.1.2⟩, hc.2⟩
     · cases he
   · cases he
 
