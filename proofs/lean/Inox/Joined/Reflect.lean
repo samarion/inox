@@ -964,7 +964,8 @@ theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   · cases hK
   next Ts U hT =>
   have hks : ks = Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R)) := by
-    simp only [Link.sig, hT, Option.bind_some, funKinds, Option.map_some, Option.some.injEq,
+    replace hg := (sig_apps_inv hg).2
+    simp only [hT, Option.bind_some, funKinds, Option.map_some, Option.some.injEq,
       Prod.mk.injEq] at hg
     exact hg.1.symm
   subst hks

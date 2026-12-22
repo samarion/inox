@@ -976,6 +976,37 @@ theorem relTs_trans : ∀ {Ts : List Ty} {xs ys zs : List Value}, RelTs (CSame O
   | [], _ :: _, _, _, h, _ | [], [], _ :: _, _, h, _ | _ :: _, [], _, _, h, _
   | _ :: _, _ :: _, [], _, h, _ | [], _, [], _ :: _, _, h | _ :: _, _, _ :: _, [], _, h => h.elim
 
+/-- A map that keeps the steps of a relation keeps its chains. -/
+theorem gen_map {α β : Type} {R : α → α → Prop} {S : β → β → Prop} (f : α → β)
+    (h : ∀ a b, R a b → S (f a) (f b)) {a b : α} (hg : Inox.Classes.Gen R a b) :
+    Inox.Classes.Gen S (f a) (f b) := by
+  induction hg with
+  | step h1 => exact .step (h _ _ h1)
+  | symm _ ih => exact .symm ih
+  | trans _ _ ih1 ih2 => exact .trans ih1 ih2
+
+/-- Values of a constructor of a sort without an equality of its own, whose fields are of one
+class position by position at their types, are of one class. -/
+theorem csame_adt {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+    (heq : sortEq (pSs P) s = false) {xs ys : List Value}
+    (h : RelTs (CSame O P) (erase_all Fs) xs ys) :
+    CSame O P (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys) := by
+  have ha : ∀ {as bs}, TRL O P (erase_all Fs) as bs →
+      TR O P (.ADTType s tps) (.ADTV c tps as) (.ADTV c tps bs) := fun h =>
+    .adt hF h (by simp [heq]) rfl
+  refine gen_map (R := CStepL O P (erase_all Fs)) (S := CStep O P (.ADTType s tps)) (Value.ADTV c tps) ?_ (gen_of_relTs h)
+  rintro as bs ⟨h1, h2, h3⟩
+  refine ⟨ha h1, ha h2, h3.imp (fun h => ⟨ha h.1, ha h.2⟩) fun h => ?_⟩
+  rw [Inox.Equivalent.EV, Inox.Equivalent.eqv_iff]
+  exact ⟨bs, rfl, h⟩
+
+/-- Tuples of components of one class position by position are of one class. -/
+theorem csame_tuple {Ts : List Ty} {xs ys : List Value} (h : RelTs (CSame O P) Ts xs ys) :
+    CSame O P (.TupleType Ts) (.TupleV xs) (.TupleV ys) := by
+  refine gen_map (R := CStepL O P Ts) (S := CStep O P (.TupleType Ts)) Value.TupleV ?_ (gen_of_relTs h)
+  rintro as bs ⟨h1, h2, h3⟩
+  exact ⟨.tuple h1, .tuple h2, h3.imp (fun h => ⟨.tuple h.1, .tuple h.2⟩) ev_tuple_iff.mpr⟩
+
 /-- Tuples of one class are of one class component by component. -/
 theorem csame_tuple_inv {Ts : List Ty} {a b : Value} (h : CSame O P (.TupleType Ts) a b) :
     ∃ xs ys, a = .TupleV xs ∧ b = .TupleV ys ∧ RelTs (CSame O P) Ts xs ys := by

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FLocal
+import Inox.Joined.Never
 import Inox.Joined.TypedOfTy
 import Inox.Joined.ChainCodes
 import Inox.Reached
@@ -3908,172 +3909,6 @@ def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   | some (_, ss) => Inox.LamBodies.stepsPartialXL R.ctors R.sorts R.funs R.extEq [] ss q
   | none => q
 
-/-- The types that have literals of `literalOf`: integers and booleans. -/
-def baseInhabited : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | _ => false
-
-mutual
-/-- The types whose values `inhabitant` gives, at the top level of a constraint: those of
-`baseInhabited`, the type parameters, which no type argument binds there, such as the
-uninterpreted sorts of the input, the types of function values of integer or boolean results (a
-constant lambda, whose body the type check of closures accepts), and the tuples of such types. -/
-def inhabited : Ty → Bool
-  | .FunctionType _ .IntegerType | .FunctionType _ .BooleanType => true
-  | .TupleType Ts => inhabitedAll Ts
-  | .IntegerType | .BooleanType | .TypeParameter _ => true
-  | _ => false
-/-- Whether all the types are `inhabited`. -/
-def inhabitedAll : List Ty → Bool
-  | [] => true
-  | T :: Ts => inhabited T && inhabitedAll Ts
-end
-
-/-- The literal of a value of a type of `baseInhabited`. -/
-def literalOf : Ty → Expr
-  | .BooleanType => .BooleanLiteral false
-  | _ => .IntegerLiteral 0
-
-/-- The body of the lambda whose value `inhabitant` gives of a type of function values of the
-result type `U`: a literal of `U`, or an error where `U` has none, which has no value. -/
-def bodyOf (U : Ty) : Expr := if baseInhabited U then literalOf U else .Error
-
-mutual
-/-- A value of an `inhabited` type: a function value is that of a lambda whose body is a
-literal, or an error, and a tuple is that of such values. -/
-def inhabitant : Ty → Value
-  | .BooleanType => .BoolV false
-  | .FunctionType Ts U => .ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])
-  | .TupleType Ts => .TupleV (inhabitants Ts)
-  | .TypeParameter a => .GenericV a 0
-  | _ => .IntV 0
-/-- The values that `inhabitant` gives of the types. -/
-def inhabitants : List Ty → List Value
-  | [] => []
-  | T :: Ts => inhabitant T :: inhabitants Ts
-end
-
-theorem param_types_map (Ts : List Ty) : param_types (Ts.map (.Param "$x")) = Ts := by
-  induction Ts with
-  | nil => rfl
-  | cons T Ts ih => simp only [List.map_cons, param_types, ih]
-
-theorem param_ids_map_length (Ts : List Ty) :
-    (param_ids (Ts.map (.Param "$x"))).length = Ts.length := by
-  induction Ts with
-  | nil => rfl
-  | cons T Ts ih => simp only [List.map_cons, param_ids, List.length_cons, ih]
-
-/-- The value of the literal of a type of `baseInhabited` is of that type, where no type argument
-binds the type parameters. -/
-theorem literalOf_typed {O : Oracle} (hO : O.Sound) {P : Program} {U : Ty}
-    (hU : baseInhabited U = true) :
-    ∃ r, (∀ (qa : Question → Bool) fuel vars,
-        eval_with O qa P true fuel (.Env [] vars) (literalOf U) = .Ok r) ∧
-      ∀ Q vars, O.Det (.has_type Q (.Env [] vars) r U) true := by
-  have _ := hO
-  cases U <;> simp [baseInhabited] at hU <;>
-    simp only [literalOf, eval_with, Result.Ok.injEq, exists_eq_left', forall_const] <;>
-    exact fun _ _ => Oracle.Det.leaf fun _ _ => rfl
-
-mutual
-/-- The value that `inhabitant` gives of an `inhabited` type is of that type, where no type
-argument binds the type parameters. -/
-theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (hPf : Inox.Typing.PartialFns P) {T : Ty} (hT : inhabited T = true) (vars : List Binding) :
-    O.has_type P (.Env [] vars) (inhabitant T) T = true := by
-  cases T with
-  | FunctionType Ts U =>
-    have hUl : U = .IntegerType ∨ U = .BooleanType := by
-      cases U <;> simp [inhabited] at hT <;> simp
-    have hf : O.Det (.function_has_type P (.Env [] vars)
-        (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) Ts U) true := by
-      refine Oracle.Det.step fun qa hqa => ?_
-      simp only [Oracle.rhsWith, decide_eq_true_eq]
-      intro vs fuel r'
-      simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply_with O qa P true fuel
-          (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) vs = .Ok r'
-      · right
-        simp only [apply_with] at ha
-        split at ha
-        · cases ha
-        · split at ha
-          · by_cases hU : baseInhabited U = true
-            · obtain ⟨r, hr, ht⟩ := literalOf_typed hO (P := P) hU
-              simp only [bodyOf, hU, ↓reduceIte] at ha
-              rw [hr] at ha
-              cases ha
-              have hpl : erase (O.resolve [] U) = U := by
-                rw [Inox.Bridge.resolve_empty hO]
-                cases U <;> simp [baseInhabited] at hU <;> first | rfl
-              simp only [env_types, env_vars, hpl]
-              have hq := hqa _ _ (ht P vars)
-              exact ⟨.inr hq, .inr hq⟩
-            · simp only [bodyOf, hU, Bool.false_eq_true, ↓reduceIte, eval_with] at ha
-              cases ha
-          · cases ha
-          · cases ha
-      · left; exact ha
-    have hadm0 : admissible O P (O.resolve [] (.FunctionType Ts U))
-        (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true := by
-      unfold admissible
-      simp only [decide_eq_true_eq]
-      refine ⟨[], ?_⟩
-      have hU : O.resolve [] U = U := by
-        rw [hO.resolve]; rcases hUl with rfl | rfl <;> rfl
-      have hb : bodyOf U = literalOf U := by
-        rcases hUl with rfl | rfl <;> rfl
-      have hwt : ∀ ctx, type_of P [] (env_subst O []) ctx (literalOf U) = some U := by
-        intro ctx; rcases hUl with rfl | rfl <;> (unfold type_of; rfl)
-      have hpl : erase U = U := by rcases hUl with rfl | rfl <;> rfl
-      rw [hO.resolve, hb]
-      simp [instances_ok, erase, value_checks, value_type, captured_ctx, captured_check,
-        hwt, param_types_map, hU, hpl]
-      rw [erase_subst_resolve_all hO [] Ts]
-      simp [erase_all_erase_all]
-    have hadm : admitted O P (O.resolve [] (.FunctionType Ts U))
-        (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true :=
-      admitted_of_inert hadm0 (by rcases hUl with rfl | rfl <;> rfl)
-    refine hO.has_type_of_det (Oracle.Det.step fun qa hqa => ?_)
-    simp only [Oracle.rhsWith, inhabitant, param_types_map, env_types, decide_true,
-      hqa _ _ hf, hqa _ _ (Inox.Typing.function_terminates_of_partial_det hPf),
-      Bool.and_self, hadm]
-  | TupleType Ts =>
-    simp only [inhabited] at hT
-    have h := inhabitants_typed hO hTW hPf hT vars
-    exact hTW.answer_of_step (q := .has_type _ _ _ _) fun qa hqa => by
-      simp only [Oracle.rhsWith, inhabitant]; exact hqa.2 _ _ (hTW.det_have_types hO h)
-  | _ =>
-    refine hO.has_type_of_det (Oracle.Det.leaf fun _ _ => ?_)
-    simp_all [Oracle.rhsWith, inhabited, inhabitant, env_types, lookup_type]
-/-- The values that `inhabitants` gives of `inhabited` types are of those types. -/
-theorem inhabitants_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (hPf : Inox.Typing.PartialFns P) {Ts : List Ty} (hT : inhabitedAll Ts = true)
-    (vars : List Binding) :
-    O.have_types P (.Env [] vars) (inhabitants Ts) Ts = true := by
-  cases Ts with
-  | nil => exact hO.have_types_of_det Oracle.Det.have_types_nil
-  | cons T Ts =>
-    simp only [inhabitedAll, Bool.and_eq_true] at hT
-    exact hTW.have_types_cons_up hO (inhabitant_typed hO hTW hPf hT.1 vars)
-      (inhabitants_typed hO hTW hPf hT.2 vars)
-end
-
-
-/-- Whether a constraint never evaluates to `true` at the top level, where no type argument binds
-type parameters: as `never` finds, or it is a conjunction or an assumption of one that doesn't,
-or a universal quantifier over inhabited types of a body that is never `true`. -/
-def neverTop : Nat → Expr → Bool
-  | 0, _ => false
-  | n + 1, e => Inox.Closures.never 1000 true e ||
-    match e with
-    | .And es => es.any (neverTop n)
-    | .Assume _ a => neverTop n a
-    | .Forall ps body => ps.all (fun | .Param _ T => inhabited T) &&
-      Inox.Closures.never 1000 true body
-    | _ => false
-
 /-- The types of sets of a refinement whose predicate is `false`, whose only value is the empty
 set. -/
 def emptySetTy : Ty → Bool
@@ -4092,94 +3927,7 @@ def InputRead.neEmpty (R : InputRead) : Expr → Bool
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
 that never evaluates to `true`, or one of `neEmpty`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => !R.total && neverTop 1000 (R.partialOf q) || R.neEmpty q
-
-theorem pht_inhabitants {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (hPf : Inox.Typing.PartialFns P) :
-    ∀ (ps : List Param) (vars : List Binding),
-      ps.all (fun | .Param _ T => inhabited T) = true →
-      O.params_have_types P (.Env [] vars) (ps.map fun | .Param _ T => inhabitant T) ps = true
-  | [], _, _ => hO.params_of_det Oracle.Det.params_nil
-  | .Param x T :: ps, vars, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    simp only [List.map_cons]
-    exact hTW.params_cons_up hO (inhabitant_typed hO hTW hPf h.1 _)
-      (pht_inhabitants hO hTW hPf ps _ h.2)
-
-theorem never_bool {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
-    ∀ (n : Nat) (b : Bool) (e : Expr), Inox.Closures.never n b e = true →
-      ∀ v, feval noGraph O P fuel env e = .Ok v → ∃ c, v = .BoolV c
-  | 0, _, _, h => by simp [Inox.Closures.never] at h
-  | n + 1, b, e, h => by
-    unfold Inox.Closures.never at h
-    intro v hv
-    split at h
-    · simp only [fevalA, Result.Ok.injEq] at hv; exact ⟨_, hv.symm⟩
-    · simp only [fevalA] at hv
-      split at hv <;> first | (cases hv; exact ⟨_, rfl⟩) | cases hv
-    · next a =>
-      simp only [fevalA] at hv
-      split at hv
-      · split at hv
-        · exact never_bool n b a h v hv
-        · cases hv
-      · cases hv
-      · cases hv
-    · simp only [fevalA] at hv; exact Inox.Lowered.feval_and_bool _ hv
-    · simp only [fevalA] at hv; exact Inox.Lowered.feval_or_bool _ hv
-    · simp only [fevalA] at hv
-      repeat' (first | split at hv | (cases hv; exact ⟨_, rfl⟩) | (cases hv))
-    · cases h
-
-/-- An expression of `never` doesn't hold, or doesn't fail. -/
-theorem never_truth {O : Oracle} {P : Program} {fuel : Int} {env : Env} {n : Nat} {b : Bool}
-    {e : Expr} (h : Inox.Closures.never n b e = true) :
-    ftruth noGraph O P fuel env e ≠ .Ok b := fun ht =>
-  Inox.Closures.never_sound n b e h (Inox.FMono.ftruth_bool ht (never_bool n b e h))
-
-theorem neverTop_sound {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (hPf : Inox.Typing.PartialFns P) :
-    ∀ (n : Nat) (vars : List Binding) (e : Expr), neverTop n e = true →
-      ∀ fuel, ftruth noGraph O P fuel (.Env [] vars) e ≠ .Ok true
-  | 0, _, _, h => by simp [neverTop] at h
-  | n + 1, vars, e, h => by
-    unfold neverTop at h
-    simp only [Bool.or_eq_true] at h
-    intro fuel
-    rcases h with h | h
-    · exact never_truth h
-    · intro hv
-      split at h
-      · next es =>
-        obtain ⟨x, hx, hn⟩ := List.any_eq_true.mp h
-        have hb := Inox.FMono.ftruth_bool hv (fun v hv => by
-          simp only [fevalA] at hv; exact Inox.Lowered.feval_and_bool _ hv)
-        simp only [fevalA] at hb
-        exact neverTop_sound hO hTW hPf n vars x hn fuel
-          (Inox.FMono.ftruth_of_bool (Inox.Closures.eval_and_true hb x hx))
-      · next q a =>
-        obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hv
-        simp only [fevalA] at hev
-        split at hev
-        · split at hev
-          · obtain ⟨m, hm⟩ := Inox.Closures.vt_ftruth hO hev hvt
-            exact neverTop_sound hO hTW hPf n vars a h m hm
-          · cases hev
-        · cases hev
-        · cases hev
-      · next ps body =>
-        simp only [Bool.and_eq_true] at h
-        rw [Inox.FMono.ftruth_forall] at hv
-        have ht := (Inox.FLocal.asmC_true_iff hO).1 hv
-        obtain ⟨m, hm⟩ := ht _ (fun _ => by
-          simpa only [capture] using pht_inhabitants hO hTW hPf ps
-            (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] vars)) h.1)
-        simp only [ftinstanceA] at hm
-        split at hm
-        · exact never_truth h.2 hm
-        · cases hm
-        · cases hm
-      · cases h
+  R.query.any fun q => neverIs R.ctors R.sorts 1000 true (R.partialOf q) || R.neEmpty q
 
 theorem bind_all_lookup : ∀ {xs : List Id} {as : List Value} {bs : List Binding} {x : Id}
     {w : Value}, bind_all xs as = .Ok bs → lookup_var bs x = .Ok w →
@@ -4314,11 +4062,6 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
     | .Not _, _ =>
       simp only [fevalA] at hv
       split at hv <;> first | (cases hv; exact ⟨_, rfl⟩) | cases hv
-  rw [Bool.and_eq_true] at hn
-  obtain ⟨hpart, hn⟩ := hn
-  have hPf : Inox.Typing.PartialFns R.program := by
-    simp only [Bool.not_eq_true'] at hpart
-    simp [InputRead.program, Inox.Typing.PartialFns, hpart]
   have hr : Inox.Closures.RefinesT O R.program [] q (R.partialOf q) := by
     unfold InputRead.partialOf
     split
@@ -4327,7 +4070,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
     · exact Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (fun _ h => by simp at h) hv
-  exact neverTop_sound hO hTW (P := R.program) hPf 1000 bs _ hn m hm
+  exact neverIs_sound hO hTW (P := R.program) 1000 true _ hn m bs hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/

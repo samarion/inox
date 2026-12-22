@@ -709,10 +709,10 @@ def coveredITExt (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef) (t
     (Inox.Rules.bodyInstNI r Rf typed t || Inox.Rules.enablesEqB r t)) ||
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityI r (eqIdsOf r) t ||
-  Inox.Rules.factRulesWithB r Rf Rr typed Ra [] t ||
-  tagI r te t ||
   Inox.Rules.lamFactsB r (Inox.Rules.pathsI r)
-    (Inox.Rules.callsLam r (dataOf r) (sigsR r) T.run) (dataOf r) (sigsR r) T t
+    (Inox.Rules.callsLam r (dataOf r) (sigsR r) T.run) (dataOf r) (sigsR r) T t ||
+  Inox.Rules.factRulesWithB r Rf Rr typed Ra [] t ||
+  tagI r te t
 
 /-- The clauses that hold in the intended models of the query, whatever the facts: the typings of its
 variables and of the applications of function values that have values (`typedAppsX`), and what makes the values of its variables witnesses where the check of
@@ -759,9 +759,9 @@ def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (fo : Boo
   (fo && (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t)) ||
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityIP k ids t ||
+  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
   Inox.Rules.factRulesWithB r Rf Rr typed Ra [] t ||
-  tagI r te t ||
-  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t
+  tagI r te t
 
 theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
     (typed : Bool) (Ra : List AppRef) (X : List SmtTerm) (T : Inox.Rules.LamTab) (t : Term)
@@ -1432,8 +1432,8 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
     exact ⟨x, T, b, h1, h2.imp (qTyped_toFunAny inst hNF.1 (noFunTy_of_binder h3))
       (qGuarded_toFunAny inst hNF.1 (noFunTy_of_binder h3)), h3, h4⟩
   simp only [coveredITExt, Bool.or_eq_true, Bool.and_eq_true] at ht
-  rcases ht with ((((((hcov | hext) | ⟨hNF, hbi | hee⟩) | hoj) | heq) | hfr) | htag) | hlam
-  rotate_right
+  rcases ht with ((((((hcov | hext) | ⟨hNF, hbi | hee⟩) | hoj) | heq) | hlam) | hfr) | htag
+  pick_goal 7
   · exact .inr fun _ hsub => Inox.Rules.holds_lamFactsB C hT hlam hsub
   -- the other rules read the clauses of the steps only
   all_goals refine Or.imp_right (fun h assums hs =>
