@@ -656,6 +656,365 @@ theorem enc_encodes_lt (hM : Missing N S Te) (hF : Fit N S Te K cs ss gt sub) : 
       simp only [enc, kindOf]
       exact .primOp (.intToBV w sg _ _) (.tupleCons (ihc a (is_type_inv h)) .tupleNil) rfl
     · cases hT
+  | IfExpr d a b =>
+    simp only [type_of] at hT
+    split at hT
+    · rename_i hc
+      have ec := ihc d (is_type_inv hc)
+      split at hT
+      · rename_i he
+        cases a <;> simp [is_error] at he
+        simp only [enc]
+        exact .ite ec (.error _) (ihc b hT)
+      · split at hT
+        · rename_i _ he
+          cases b <;> simp [is_error] at he
+          simp only [enc]
+          exact .ite ec (ihc a hT) (.error _)
+        · cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+          | none => simp [ha] at hT
+          | some t =>
+            cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+            | none => simp [ha, hb] at hT
+            | some u =>
+              simp only [ha, hb] at hT
+              split at hT
+              · cases hT; rename_i h; subst h
+                simp only [enc]
+                exact .ite ec (ihc a ha) (ihc b hb)
+              · cases hT
+    · cases hT
+  | Let y v b =>
+    simp only [type_of] at hT
+    cases hv : type_of (.Program fs cs ss is' eqv ft) gt sub ctx v with
+    | none => simp [hv] at hT
+    | some t =>
+      simp only [hv] at hT
+      simp only [enc, hv]
+      refine .let_ y (ihc v hv) (IH b (by simp at hs; omega) _ _ _ hT
+        (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; simp [hg]) ?_)
+      intro x t' hx ht'
+      by_cases hxy : x = y
+      · subst hxy; simp only [ctx_type, dite_true, Option.some.injEq] at ht'; subst ht'; simp
+      · simp only [ctx_type, hxy, dite_false] at ht'
+        simp only [hxy, ite_false]
+        exact hA x t' (by simp [enc, hv, occurs_free, hxy, hx]) ht'
+  | And es =>
+    simp only [type_of] at hT
+    cases hts : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es with
+    | none => simp [hts] at hT
+    | some ts =>
+      simp only [hts] at hT
+      split at hT
+      · cases hT
+        rename_i hb
+        have ht := ihl es hts
+        simp only [enc, kindOf]
+        clear IH IHL hs hg hA hts
+        induction es generalizing ts with
+        | nil => exact .andNil
+        | cons a es ih =>
+          cases ts with
+          | nil => cases ht with | primOp hp => cases hp
+          | cons t ts =>
+            simp only [all_boolean, Bool.and_eq_true, decide_eq_true_eq] at hb
+            obtain ⟨rfl, hb⟩ := hb
+            simp only [encL, kindsOf, kindOf] at ht ⊢
+            cases ht with
+            | tupleCons he hr => exact .andCons he (ih ts hb hr)
+            | primOp hp => cases hp
+      · cases hT
+  | Or es =>
+    simp only [type_of] at hT
+    cases hts : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es with
+    | none => simp [hts] at hT
+    | some ts =>
+      simp only [hts] at hT
+      split at hT
+      · cases hT
+        rename_i hb
+        have ht := ihl es hts
+        simp only [enc, kindOf]
+        clear IH IHL hs hg hA hts
+        induction es generalizing ts with
+        | nil => exact .orNil
+        | cons a es ih =>
+          cases ts with
+          | nil => cases ht with | primOp hp => cases hp
+          | cons t ts =>
+            simp only [all_boolean, Bool.and_eq_true, decide_eq_true_eq] at hb
+            obtain ⟨rfl, hb⟩ := hb
+            simp only [encL, kindsOf, kindOf] at ht ⊢
+            cases ht with
+            | tupleCons he hr => exact .orCons he (ih ts hb hr)
+            | primOp hp => cases hp
+      · cases hT
+  | Tuple es =>
+    simp only [type_of] at hT
+    cases hts : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es with
+    | none => simp [hts, map_tuple_type] at hT
+    | some ts =>
+      simp only [hts, map_tuple_type, Option.some.injEq] at hT; subst hT
+      simp only [kindOf]
+      have := ihl es hts
+      simpa [enc] using this
+  | TupleSelect a i =>
+    simp only [type_of] at hT
+    cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+    | none => simp [ha] at hT
+    | some t =>
+      cases t <;> simp only [ha, reduceCtorEq] at hT
+      rename_i ts
+      split at hT
+      · simp only [enc]
+        exact .tupleSelect i (ihc a ha) (nthKind_of_type_at K hT)
+      · cases hT
+  | Application f es =>
+    simp only [type_of] at hT
+    cases hf : type_of (.Program fs cs ss is' eqv ft) gt sub ctx f with
+    | none => simp [hf] at hT
+    | some t =>
+      cases t <;> simp only [hf, reduceCtorEq] at hT
+      rename_i ts u
+      cases hes : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es with
+      | none => simp [hes] at hT
+      | some ats =>
+        simp only [hes] at hT
+        split at hT
+        · cases hT; rename_i h; subst h
+          simp only [enc]
+          have ef := ihc f hf
+          simp only [kindOf] at ef
+          exact .app (fun h => nomatch h) (fun _ => hF.totalFns) ef (ihl es hes)
+        · cases hT
+  | IsConstructor a ctor =>
+    simp only [type_of] at hT
+    cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+    | none => simp [ha] at hT
+    | some t =>
+      cases t <;> simp only [ha, reduceCtorEq, Option.some.injEq] at hT
+      subst hT
+      rename_i s tps
+      have ea := ihc a ha
+      simp only [enc, kindOf]
+      simp only [kindOf] at ea
+      by_cases hg' : K.gen s = true
+      · simp only [hg', ite_true] at ea; exact .isCtorApp ctor ea
+      · simp only [hg', ite_false, Bool.false_eq_true] at ea; exact .isCtor ctor ea
+  | ADTSelector a sel =>
+    simp only [type_of] at hT
+    cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+    | none => simp [ha] at hT
+    | some t =>
+      cases t <;> simp only [ha, reduceCtorEq] at hT
+      rename_i s tps
+      have ea := ihc a ha
+      have hsel := hF.sel s tps sel T hT
+      simp only [enc]
+      simp only [kindOf] at ea
+      by_cases hg' : K.gen s = true
+      · simp only [hg', ite_true] at ea; exact .selApp sel ea (hsel.2 hg')
+      · simp only [hg', ite_false, Bool.false_eq_true] at ea
+        exact .sel sel ea (hsel.1 (by simpa using hg'))
+  | FiniteSet es base =>
+    cases es with
+    | cons _ _ => simp [anyE, gapE] at hg
+    | nil =>
+      simp [type_of, type_of_list, all_same_type] at hT; subst hT
+      simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or, nbq, Bool.not_eq_false'] at hg
+      simp only [enc, encL, kindOf]
+      exact .setEmpty _ hg.2
+  | FiniteMap es d kt vt =>
+    cases es with
+    | cons _ _ => simp [anyE, gapE] at hg
+    | nil =>
+      simp only [type_of, type_of_pairs, true_and] at hT
+      cases hd : type_of (.Program fs cs ss is' eqv ft) gt sub ctx d with
+      | none => simp [hd] at hT
+      | some v =>
+        simp only [hd] at hT
+        split at hT
+        · cases hT; rename_i h
+          obtain ⟨-, rfl⟩ := h
+          have ed := ihc d hd
+          simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or, nbq, Bool.not_eq_false'] at hg
+          simp only [enc, encPairs, kindOf]
+          exact .mapEmpty hg.1.2 hg.2 ed
+        · cases hT
+  | SetAdd a b =>
+    simp only [type_of] at hT
+    cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+    | none => simp [ha] at hT
+    | some t =>
+      cases t <;> simp only [ha, reduceCtorEq] at hT
+      rename_i t
+      cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+      | none => simp [hb] at hT
+      | some u =>
+        simp only [hb] at hT
+        split at hT
+        · cases hT; rename_i h; subst h
+          have ea := ihc a ha
+          simp only [enc, kindOf] at ea ⊢
+          exact .setAdd (fun h => nomatch h) ea (ihc b hb)
+        · cases hT
+  | ElementOfSet a b =>
+    simp only [type_of] at hT
+    cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+    | none => simp [ha] at hT
+    | some u =>
+      simp only [ha] at hT
+      cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+      | none => simp [hb] at hT
+      | some t =>
+        cases t <;> simp only [hb, reduceCtorEq] at hT
+        rename_i t
+        split at hT
+        · cases hT; rename_i h; subst h
+          have eb := ihc b hb
+          simp only [enc, kindOf] at eb ⊢
+          exact .member (fun h => nomatch h) (ihc a ha) eb
+        · cases hT
+  | SubsetOf a b =>
+    simp only [type_of] at hT
+    cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+    | none => simp [ha] at hT
+    | some t =>
+      cases t <;> simp only [ha, reduceCtorEq] at hT
+      rename_i t
+      cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+      | none => simp [hb] at hT
+      | some u =>
+        cases u <;> simp only [hb, reduceCtorEq] at hT
+        rename_i u
+        split at hT
+        · cases hT; rename_i h; subst h
+          have ea := ihc a ha
+          have eb := ihc b hb
+          simp only [enc, kindOf] at ea eb ⊢
+          exact .subset (fun h => nomatch h) ea eb
+        · cases hT
+  | SetIntersection a b =>
+    simp only [type_of] at hT
+    obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv hT
+    have ea := ihc a ha
+    have eb := ihc b hb
+    simp only [enc, kindOf] at ea eb ⊢
+    exact .setInter (fun h => nomatch h) ea eb
+  | SetUnion a b =>
+    simp only [type_of] at hT
+    obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv hT
+    have ea := ihc a ha
+    have eb := ihc b hb
+    simp only [enc, kindOf] at ea eb ⊢
+    exact .setUnion (fun h => nomatch h) ea eb
+  | SetDifference a b =>
+    simp only [type_of] at hT
+    obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv hT
+    have ea := ihc a ha
+    have eb := ihc b hb
+    simp only [enc, kindOf] at ea eb ⊢
+    exact .setDiff (fun h => nomatch h) ea eb
+  | MapApply a b =>
+    simp only [type_of] at hT
+    cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+    | none => simp [ha] at hT
+    | some t =>
+      cases t <;> simp only [ha, reduceCtorEq] at hT
+      rename_i k v
+      cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+      | none => simp [hb] at hT
+      | some u =>
+        simp only [hb] at hT
+        split at hT
+        · cases hT; rename_i h; subst h
+          have ea := ihc a ha
+          simp only [enc, kindOf] at ea ⊢
+          exact .mapApply (fun h => nomatch h) ea (ihc b hb)
+        · cases hT
+  | MapUpdated a b d =>
+    simp only [type_of] at hT
+    cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+    | none => simp [ha] at hT
+    | some t =>
+      cases t <;> simp only [ha, reduceCtorEq] at hT
+      rename_i k v
+      cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+      | none => simp [hb] at hT
+      | some u =>
+        cases hd : type_of (.Program fs cs ss is' eqv ft) gt sub ctx d with
+        | none => simp [hb, hd] at hT
+        | some w =>
+          simp only [hb, hd] at hT
+          split at hT
+          · cases hT; rename_i h; obtain ⟨rfl, rfl⟩ := h
+            have ea := ihc a ha
+            simp only [enc, kindOf] at ea ⊢
+            exact .mapUpdated (fun h => nomatch h) ea (ihc b hb) (ihc d hd)
+          · cases hT
+  | ADT ctor tps args =>
+    simp only [type_of] at hT
+    cases hcs : ctor_sort cs ctor with
+    | none => simp [hcs] at hT
+    | some s =>
+      cases hfs : field_types cs ss s (erase_all (subst_types sub tps)) ctor with
+      | none => simp [hcs, hfs] at hT
+      | some fts =>
+        cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
+        | none => simp [hcs, hfs, hats] at hT
+        | some ats =>
+          simp only [hcs, hfs, hats] at hT
+          split at hT
+          · cases hT; rename_i h
+            have eh := ihl args hats
+            rw [h.1.2, kindsOf_erase] at eh
+            have hnb : noBags N tps = true := noBags_of_any (by
+              simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.1)
+            have hc := hF.ctor ctor s _ fts hcs hfs
+            simp only [enc, kindOf]
+            by_cases hg' : K.gen s = true
+            · obtain ⟨fs', hc', hfs'⟩ := hc.2 hg'
+              simp only [hg', ite_true]
+              exact .adtApp tps _ hc' (by rw [hfs']; exact eh) rfl hnb
+            · obtain ⟨fs', hc', hfs'⟩ := hc.1 (by simpa using hg')
+              simp only [hg', ite_false, Bool.false_eq_true]
+              exact .adt tps _ hc' rfl hnb (by rw [hfs']; exact eh)
+          · cases hT
+  | FunctionInvocation g tps args =>
+    simp only [type_of] at hT
+    cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
+    | none => simp [hfi] at hT
+    | some inst =>
+      obtain ⟨nm, itps, ts, u⟩ := inst
+      cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
+      | none => simp [hfi, hats] at hT
+      | some ats =>
+        simp only [hfi, hats] at hT
+        split at hT
+        · cases hT; rename_i h; subst h
+          have eh := ihl args hats
+          rw [kindsOf_erase] at eh
+          have hnb : noBags N tps = true := noBags_of_any (by
+            simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.1)
+          simp only [enc]; rw [kindOf_erase]
+          rcases hF.call g tps nm itps ts u hfi with ⟨is, hf, hts, htot⟩ | ⟨hf, htot⟩
+          · exact .callPoly hf hts hnb (fun h => nomatch h) (fun _ => htot) eh
+          · exact .callAt hf eh hnb (fun _ => htot)
+        · cases hT
+  | Forall _ _ => simp [anyE, gapE] at hg
+  | PropAnd _ => simp [anyE, gapE] at hg
+  | PropOr _ => simp [anyE, gapE] at hg
+  | PropImplies _ _ => simp [anyE, gapE] at hg
+  | PropNot _ => simp [anyE, gapE] at hg
+  | PropEquals _ _ => simp [anyE, gapE] at hg
+  | PropIf _ _ _ => simp [anyE, gapE] at hg
+  | PropAssume _ _ => simp [anyE, gapE] at hg
+  | ExtEquals _ _ => simp [anyE, gapE] at hg
+  | ExtElementOfSet _ _ => simp [anyE, gapE] at hg
+  | ExtSubsetOf _ _ => simp [anyE, gapE] at hg
+  | MapMerge _ _ _ => simp [anyE, gapE] at hg
+  | UninterpretedCall _ _ _ => simp [type_of] at hT
+  | Error => simp [type_of] at hT
   | _ => sorry
 
 end Main
