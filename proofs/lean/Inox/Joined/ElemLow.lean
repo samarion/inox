@@ -340,9 +340,13 @@ def DataHas (cd : Ty → Value → Int) (Cd : Id → Value → Prop) (K : CMap) 
   ∀ s, ds s = true → (∀ x, OfTy cs ss (.ADTType s []) x → Has K.kinds Cd (.data s) x) ∧
     ∀ y, Rep cs ss (.ADTType s []) y → VK K C (.data s) y (lowerT cs ss cd K (.ADTType s []) y) CT
 
+/-- The datatypes of `ds` are of some datatypes whose fields are of first-order kinds. -/
+def DataFo (ds : Id → Bool) (T : Id → Option (Id × List Ty × List LK)) : Prop :=
+  ∃ E : Id → Bool, (∀ s, ds s = true → E s = true) ∧ FoCtors E T
+
 mutual
-/-- The kinds of `ekOf` are first-order. -/
-theorem ekOf_foK : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → foK ds e = true
+/-- The kinds of `ekOf` are first-order, where the datatypes of `ds` are of `E`. -/
+theorem ekOf_foK {E : Id → Bool} (hdE : ∀ s, ds s = true → E s = true) : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → foK E e = true
   | .IntegerType, _, h | .BooleanType, _, h | .RealType, _, h | .StringType, _, h
   | .CharType, _, h | .UnitType, _, h | .RoundingModeType, _, h => by cases h; rfl
   | .BVType s w, _, h => by
@@ -358,26 +362,26 @@ theorem ekOf_foK : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → foK ds e = t
   | .ADTType s [], _, h => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hs => exact hs
-  | .RefinementType _ T _, _, h => ekOf_foK (A := T) h
+    next hs => exact hdE s hs
+  | .RefinementType _ T _, _, h => ekOf_foK hdE (A := T) h
   | .TupleType Ts, _, h => by
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
-    simp only [foK]; exact ekOfs_foK hk
+    simp only [foK]; exact ekOfs_foK hdE hk
   | .SetType A, _, h => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
-    simp only [foK]; exact ekOf_foK (A := A) hk
+    simp only [foK]; exact ekOf_foK hdE (A := A) hk
   | .MapType A B, _, h => by
     simp only [ekOf] at h
     split at h <;> cases h
-    next hk hw => simp only [foK, ekOf_foK hk, ekOf_foK hw, Bool.and_self]
+    next hk hw => simp only [foK, ekOf_foK hdE hk, ekOf_foK hdE hw, Bool.and_self]
   | .ADTType _ (_ :: _), _, h | .BagType _, _, h | .FunctionType _ _, _, h | .PropType, _, h
   | .PiType _ _, _, h | .SigmaType _ _, _, h => by simp [ekOf] at h
-theorem ekOfs_foK : ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → foKs ds es = true
+theorem ekOfs_foK {E : Id → Bool} (hdE : ∀ s, ds s = true → E s = true) : ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → foKs E es = true
   | [], _, h => by cases h; rfl
   | A :: As, _, h => by
     simp only [ekOfs] at h
     split at h <;> cases h
-    next hk hks => simp only [foKs, ekOf_foK hk, ekOfs_foK hks, Bool.and_self]
+    next hk hks => simp only [foKs, ekOf_foK hdE hk, ekOfs_foK hdE hks, Bool.and_self]
 end
 
 mutual
@@ -444,10 +448,11 @@ theorem eks_has (hD : DataHas cd Cd K C CT cs ss ds) : ∀ {As : List Ty} {es : 
 end
 
 /-- The values of a type that has a kind, and their normal forms, are first-order. -/
-theorem ek_foV (hD : DataHas cd Cd K C CT cs ss ds) (hE : FoCtors ds K.kinds) {A : Ty} {e : LK}
+theorem ek_foV (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds) {A : Ty} {e : LK}
     (he : ekOf τ ds A = some e) {y : Value} (hy : Rep cs ss A y) : FoV y := by
   obtain ⟨x, hx, hy⟩ := hy
-  have := has_foV hE (ek_has hD he hx) (ekOf_foK he)
+  obtain ⟨E, hdE, hE⟩ := hE
+  have := has_foV hE (ek_has hD he hx) (ekOf_foK hdE he)
   rcases hy with rfl | rfl
   · exact this
   · exact foV_canonD this
@@ -455,7 +460,7 @@ theorem ek_foV (hD : DataHas cd Cd K C CT cs ss ds) (hE : FoCtors ds K.kinds) {A
 mutual
 /-- The values of a type that has a kind, and their normal forms, are related by the kind to what
 they are lowered to. -/
-theorem ek_vk (hD : DataHas cd Cd K C CT cs ss ds) (hE : FoCtors ds K.kinds)
+theorem ek_vk (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
     ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ∀ {y : Value}, Rep cs ss A y →
       VK K C e y (lowC cs ss cd K τ τs M A y) CT
@@ -524,13 +529,13 @@ theorem ek_vk (hD : DataHas cd Cd K C CT cs ss ds) (hE : FoCtors ds K.kinds)
     next hk hw =>
     obtain ⟨A', B', es, d, rfl, hd, hes⟩ := rep_map hy
     simp only [lowC, VK]
-    exact lookRel_map (vk_keepsD hK hE (ekOf_foK hk)) (fun a b hm =>
+    exact lookRel_map (let ⟨_, hdE, hE'⟩ := hE; vk_keepsD hK hE' (ekOf_foK hdE hk)) (fun a b hm =>
       ⟨ek_foV hD hE hk (hes a b hm).1, ek_vk hD hE hK hk (hes a b hm).1,
         ek_vk hD hE hK hw (hes a b hm).2⟩) (ek_vk hD hE hK hw hd)
   | .ADTType _ (_ :: _), _, h, _, _ | .BagType _, _, h, _, _ | .FunctionType _ _, _, h, _, _
   | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _ | .SigmaType _ _, _, h, _, _ => by
     simp [ekOf] at h
-theorem eks_vk (hD : DataHas cd Cd K C CT cs ss ds) (hE : FoCtors ds K.kinds)
+theorem eks_vk (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
     ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → ∀ {ys : List Value},
       List.Forall₂ (Rep cs ss) As ys → VKs K C es ys (lowCs cs ss cd K τ τs M As ys) CT
@@ -545,7 +550,7 @@ end
 
 /-- The normal form of a value of a type that has a kind is lowered to what the kind relates the
 value to. -/
-theorem ek_vk_canon (hD : DataHas cd Cd K C CT cs ss ds) (hE : FoCtors ds K.kinds)
+theorem ek_vk_canon (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {A : Ty} {e : LK}
     (he : ekOf τ ds A = some e) {x : Value} (hx : OfTy cs ss A x) :
     VK K C e x (lowC cs ss cd K τ τs M A (canonD x)) CT :=
@@ -747,7 +752,7 @@ theorem smKind_ek {T : Ty} {k : LK} (h : smKind τ ds T = some k) : ekOf τ ds T
 
 /-- A variable of the input of a set or a map of elements of `ekOf` has the kind of its type,
 and is related by it to its value of the query (`lowerQ`). -/
-theorem sm_env (hD : DataHas cd Cd K C CT cs ss ds) (hE : FoCtors ds K.kinds)
+theorem sm_env (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {T : Ty} {k : LK}
     (hs : smKind τ ds T = some k) {v : Value} (hv : OfTy cs ss T v) :
     Has K.kinds Cd k v ∧ VK K C k v (lowerQ cs ss cd K τ τs M ds T v) CT := by

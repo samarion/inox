@@ -280,7 +280,7 @@ mutual
 type to what it is lowered to. -/
 theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
-    (hD : DataHas cd Cd K C CT cs ss ds) (hE : FoCtors ds K.kinds)
+    (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
     ∀ (U T' : Ty) {r : Value}, resTyOk D M τ τs ds fo U T' = true → OfTy cs ss U r →
       VK K C (resKind τ ds U) r (lowC cs ss cd K τ τs M U (canonD r)) CT
@@ -349,7 +349,7 @@ theorem resTy_vk (hM : dataMapOk cs ss K D M = true)
 /-- `resTy_vk` position by position. -/
 theorem resTys_vks (hM : dataMapOk cs ss K D M = true)
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
-    (hD : DataHas cd Cd K C CT cs ss ds) (hE : FoCtors ds K.kinds)
+    (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
     ∀ (Us Ts' : List Ty) {rs : List Value}, resTysOk D M τ τs ds fo Us Ts' = true →
       List.Forall₂ (fun v T => OfTy cs ss T v) rs Us →
@@ -543,7 +543,7 @@ theorem resOk_lower (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
 and is related by it to its lowering. -/
 theorem resOk_vk (hM : dataMapOk cs ss K D M = true)
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hD : DataHas cd Cd K C CT cs ss ds)
-    (hE : FoCtors ds K.kinds) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    (hE : DataFo ds K.kinds) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     {U T' : Ty} (h : resOk D M τ τs ds fo U T' = true) {r : Value} (hr : OfTy cs ss U r) :
     Has K.kinds Cd (resKind τ ds U) r ∧
       VK K C (resKind τ ds U) r (lowerR cs ss cd K τ τs M U r) CT := by
