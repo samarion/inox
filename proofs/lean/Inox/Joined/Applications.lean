@@ -12997,7 +12997,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
               exact congrArg _ (queryVal_laVal_wit (Link.capG_none hψq) hpq hwq (by
                 rw [List.lookup_append, hAWgnone q.2 (hwg q.2 _ hwq), Option.or_none]))
             · rcases hng with hall | hng
-              · rw [laVal_none hψq hpn fun T hT => by rw [hwg _ _ hT] at hgq; cases hgq]
+              · rw [laVal_none (Link.capG_none hψq) hpn fun T hT => by rw [hwg _ _ hT] at hgq; cases hgq]
                 exact hga hall _ _ hgq
               · exact absurd hqe (hng q hq q' hq')
             · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
