@@ -286,7 +286,7 @@ them with, without type arguments, its bit-vectors are unsigned, as Logos reads 
 function values are their codes, its tuples are the tuples of the values of the query of
 their components, and the element types its sets and maps store are erased, so that values that
 differ only in refinements of those types are lowered alike. -/
-noncomputable def lowerV (cd : Value → Int) (K : Id → Option Id) : Value → Value
+noncomputable def lowerV (cd : Value → Int) (K : Id → List Ty → Option Id) : Value → Value
   | .BVV _ w x => .BVV false w x
   | .CharV c => .BVV false 16 c
   | .UnitV => .TupleV []
@@ -299,7 +299,7 @@ noncomputable def lowerV (cd : Value → Int) (K : Id → Option Id) : Value →
   | .MapV a b es d => .MapV (erase a) (erase b) es d
   | v => v
 /-- `lowerV` of each value. -/
-noncomputable def lowerVs (cd : Value → Int) (K : Id → Option Id) : List Value → List Value
+noncomputable def lowerVs (cd : Value → Int) (K : Id → List Ty → Option Id) : List Value → List Value
   | [] => []
   | v :: vs => lowerV cd K v :: lowerVs cd K vs
 end
@@ -316,7 +316,7 @@ mutual
 /-- The value of the query of a value `v` of the type `T`, with the codes `cd T` of function
 values at their types. -/
 noncomputable def lowerT (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
-    (K : Id → Option Id) : Ty → Value → Value
+    (K : Id → List Ty → Option Id) : Ty → Value → Value
   | .FunctionType Ts U, .ClosureV ps b e => .IntV (cd (.FunctionType Ts U) (.ClosureV ps b e))
   | .TupleType Ts, .TupleV vs => .TupleV (lowerTs cs ss cd K Ts vs)
   | .ADTType s tps, .ADTV c t vs => match ctorTys cs ss s tps c with
@@ -329,14 +329,14 @@ noncomputable def lowerT (cs : List Constructor) (ss : List ADTSort) (cd : Ty �
 
 /-- `lowerT` position by position. -/
 noncomputable def lowerTs (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
-    (K : Id → Option Id) : List Ty → List Value → List Value
+    (K : Id → List Ty → Option Id) : List Ty → List Value → List Value
   | T :: Ts, v :: vs => lowerT cs ss cd K T v :: lowerTs cs ss cd K Ts vs
   | _, vs => lowerVs (cd .UnitType) K vs
 end
 
 mutual
 /-- Values without function values are lowered alike with every codes. -/
-theorem lowerV_noClo (cd cd' : Value → Int) (K : Id → Option Id) :
+theorem lowerV_noClo (cd cd' : Value → Int) (K : Id → List Ty → Option Id) :
     ∀ v : Value, has_closure v = false → lowerV cd K v = lowerV cd' K v
   | .ClosureV .., h => by simp [has_closure] at h
   | .TupleV vs, h => by
@@ -347,7 +347,7 @@ theorem lowerV_noClo (cd cd' : Value → Int) (K : Id → Option Id) :
   | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ | .SetV _ _, _ | .BagV _ _, _
   | .MapV _ _ _ _, _ | .PropV _ _, _ => by simp [lowerV]
 
-theorem lowerVs_noClo (cd cd' : Value → Int) (K : Id → Option Id) :
+theorem lowerVs_noClo (cd cd' : Value → Int) (K : Id → List Ty → Option Id) :
     ∀ vs : List Value, any_has_closure vs = false → lowerVs cd K vs = lowerVs cd' K vs
   | [], _ => rfl
   | v :: vs, h => by
@@ -358,7 +358,7 @@ end
 /-- Along a type that holds no function values, tuples or data values, a value is lowered as
 `lowerV` lowers it, with the codes of that type. -/
 theorem lowerT_base {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {T : Ty} (hf : ∀ Ts U, T ≠ .FunctionType Ts U)
+    {K : Id → List Ty → Option Id} {T : Ty} (hf : ∀ Ts U, T ≠ .FunctionType Ts U)
     (ht : ∀ Ts, T ≠ .TupleType Ts) (ha : ∀ s tps, T ≠ .ADTType s tps)
     (hr : ∀ x U p, T ≠ .RefinementType x U p) (hs : ∀ ps U, T ≠ .SigmaType ps U) (v : Value) :
     lowerT cs ss cd K T v = lowerV (cd T) K v := by
@@ -369,7 +369,7 @@ mutual
 where each function value is lowered to its code at a type of its own. The lowerings along
 types (`lowerT`) and with the codes of one type (`lowerV`) are such lowerings, and what holds of
 the lowering of a value for every such lowering is proved once, of `LowOf`. -/
-inductive LowOf (cd : Ty → Value → Int) (K : Id → Option Id) : Value → Value → Prop where
+inductive LowOf (cd : Ty → Value → Int) (K : Id → List Ty → Option Id) : Value → Value → Prop where
   | clo {ps : List Param} {b : Expr} {e : Env} (T : Ty) :
       LowOf cd K (.ClosureV ps b e) (.IntV (cd T (.ClosureV ps b e)))
   | tuple {vs ws : List Value} (h : LowOfs cd K vs ws) : LowOf cd K (.TupleV vs) (.TupleV ws)
@@ -378,20 +378,20 @@ inductive LowOf (cd : Ty → Value → Int) (K : Id → Option Id) : Value → V
   | other {v : Value} (hc : ∀ ps b e, v ≠ .ClosureV ps b e) (ht : ∀ vs, v ≠ .TupleV vs)
       (ha : ∀ c t vs, v ≠ .ADTV c t vs) : LowOf cd K v (lowerV (cd .UnitType) K v)
 /-- `LowOf` position by position. -/
-inductive LowOfs (cd : Ty → Value → Int) (K : Id → Option Id) : List Value → List Value → Prop where
+inductive LowOfs (cd : Ty → Value → Int) (K : Id → List Ty → Option Id) : List Value → List Value → Prop where
   | nil : LowOfs cd K [] []
   | cons {v w : Value} {vs ws : List Value} (h : LowOf cd K v w) (hs : LowOfs cd K vs ws) :
       LowOfs cd K (v :: vs) (w :: ws)
 end
 
-theorem lowerV_other {cd cd' : Value → Int} {K : Id → Option Id} {v : Value}
+theorem lowerV_other {cd cd' : Value → Int} {K : Id → List Ty → Option Id} {v : Value}
     (hc : ∀ ps b e, v ≠ .ClosureV ps b e) (ht : ∀ vs, v ≠ .TupleV vs)
     (ha : ∀ c t vs, v ≠ .ADTV c t vs) : lowerV cd K v = lowerV cd' K v := by
   cases v <;> simp_all [lowerV]
 
 mutual
 /-- The lowering with the codes of one type is a `LowOf`. -/
-theorem lowerV_low (cd : Ty → Value → Int) (K : Id → Option Id) (T : Ty) :
+theorem lowerV_low (cd : Ty → Value → Int) (K : Id → List Ty → Option Id) (T : Ty) :
     ∀ v : Value, LowOf cd K v (lowerV (cd T) K v)
   | .ClosureV ps b e => by simp only [lowerV]; exact .clo T
   | .TupleV vs => by simp only [lowerV]; exact .tuple (lowerVs_low cd K T vs)
@@ -400,7 +400,7 @@ theorem lowerV_low (cd : Ty → Value → Int) (K : Id → Option Id) (T : Ty) :
   | .RoundingModeV _ | .GenericV _ _ | .SetV _ _ | .BagV _ _ | .MapV _ _ _ _ | .PropV _ _ => by
     rw [lowerV_other (cd' := cd .UnitType) (by simp) (by simp) (by simp)]
     exact .other (by simp) (by simp) (by simp)
-theorem lowerVs_low (cd : Ty → Value → Int) (K : Id → Option Id) (T : Ty) :
+theorem lowerVs_low (cd : Ty → Value → Int) (K : Id → List Ty → Option Id) (T : Ty) :
     ∀ vs : List Value, LowOfs cd K vs (lowerVs (cd T) K vs)
   | [] => .nil
   | v :: vs => .cons (lowerV_low cd K T v) (lowerVs_low cd K T vs)
@@ -408,7 +408,7 @@ end
 
 mutual
 /-- A value without function values has one lowering: that of `lowerV`, with any codes. -/
-theorem lowOf_noClo {cd : Ty → Value → Int} {K : Id → Option Id} (cd' : Value → Int) :
+theorem lowOf_noClo {cd : Ty → Value → Int} {K : Id → List Ty → Option Id} (cd' : Value → Int) :
     ∀ {v w : Value}, LowOf cd K v w → has_closure v = false → w = lowerV cd' K v
   | _, _, .clo _, h => by simp [has_closure] at h
   | _, _, .tuple hs, h => by
@@ -416,7 +416,7 @@ theorem lowOf_noClo {cd : Ty → Value → Int} {K : Id → Option Id} (cd' : Va
   | _, _, .adt hs, h => by
     simp only [has_closure] at h; simp only [lowerV, lowOfs_noClo cd' hs h]
   | _, _, .other hc ht ha, _ => lowerV_other hc ht ha
-theorem lowOfs_noClo {cd : Ty → Value → Int} {K : Id → Option Id} (cd' : Value → Int) :
+theorem lowOfs_noClo {cd : Ty → Value → Int} {K : Id → List Ty → Option Id} (cd' : Value → Int) :
     ∀ {vs ws : List Value}, LowOfs cd K vs ws → any_has_closure vs = false → ws = lowerVs cd' K vs
   | _, _, .nil, _ => rfl
   | _, _, .cons hw hws, h => by
@@ -427,7 +427,7 @@ end
 mutual
 /-- The lowering along types is a `LowOf`. -/
 theorem lowerT_low (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
-    (K : Id → Option Id) : ∀ (T : Ty) (v : Value), LowOf cd K v (lowerT cs ss cd K T v)
+    (K : Id → List Ty → Option Id) : ∀ (T : Ty) (v : Value), LowOf cd K v (lowerT cs ss cd K T v)
   | .FunctionType Ts U, .ClosureV ps b e => by simp only [lowerT]; exact .clo _
   | .TupleType Ts, .TupleV vs => by simp only [lowerT]; exact .tuple (lowerTs_low cs ss cd K Ts vs)
   | .ADTType s tps, .ADTV c t vs => by
@@ -447,7 +447,7 @@ theorem lowerT_low (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Valu
          · exact lowerV_low cd K _ _)
       | exact lowerV_low cd K _ _
 theorem lowerTs_low (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
-    (K : Id → Option Id) : ∀ (Ts : List Ty) (vs : List Value), LowOfs cd K vs (lowerTs cs ss cd K Ts vs)
+    (K : Id → List Ty → Option Id) : ∀ (Ts : List Ty) (vs : List Value), LowOfs cd K vs (lowerTs cs ss cd K Ts vs)
   | T :: Ts, v :: vs => by
     simp only [lowerTs]; exact .cons (lowerT_low cs ss cd K T v) (lowerTs_low cs ss cd K Ts vs)
   | [], vs => by simp only [lowerTs]; exact lowerVs_low cd K _ vs
@@ -456,20 +456,20 @@ end
 
 /-- Along any type, a value without function values is lowered as `lowerV` lowers it. -/
 theorem lowerT_noClo {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} (cd' : Value → Int) {T : Ty} {v : Value} (h : has_closure v = false) :
+    {K : Id → List Ty → Option Id} (cd' : Value → Int) {T : Ty} {v : Value} (h : has_closure v = false) :
     lowerT cs ss cd K T v = lowerV cd' K v :=
   lowOf_noClo cd' (lowerT_low cs ss cd K T v) h
 
 mutual
 /-- With the same codes at every type, a `LowOf` is the lowering of `lowerV`. -/
-theorem lowOf_const {c : Value → Int} {K : Id → Option Id} :
+theorem lowOf_const {c : Value → Int} {K : Id → List Ty → Option Id} :
     ∀ {v w : Value}, LowOf (fun _ => c) K v w → w = lowerV c K v
   | _, _, .clo _ => by simp [lowerV]
   | _, _, .tuple h => by rw [lowOfs_const h]; simp [lowerV]
   | _, _, .adt h => by rw [lowOfs_const h]; simp [lowerV]
   | _, _, .other hc ht ha => lowerV_other hc ht ha
 /-- `lowOf_const` position by position. -/
-theorem lowOfs_const {c : Value → Int} {K : Id → Option Id} :
+theorem lowOfs_const {c : Value → Int} {K : Id → List Ty → Option Id} :
     ∀ {vs ws : List Value}, LowOfs (fun _ => c) K vs ws → ws = lowerVs c K vs
   | _, _, .nil => by simp [lowerVs]
   | _, _, .cons h hs => by rw [lowOf_const h, lowOfs_const hs]; simp [lowerVs]
@@ -477,14 +477,14 @@ end
 
 /-- With the same codes at every type, `lowerT` is `lowerV`. -/
 theorem lowerT_const (cs : List Constructor) (ss : List ADTSort) (c : Value → Int)
-    (K : Id → Option Id) (T : Ty) (v : Value) :
+    (K : Id → List Ty → Option Id) (T : Ty) (v : Value) :
     lowerT cs ss (fun _ => c) K T v = lowerV c K v :=
   lowOf_const (lowerT_low cs ss _ K T v)
 
 /-- The value of the query of a value of the input of the type `T`: the wrapper of an integer
 of a type parameter that `τ` matches, or as `lowerV` lowers it. -/
 noncomputable def lowerIn (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
-    (K : Id → Option Id) (τ : List (Id × Id)) (T : Ty) (v : Value) : Value :=
+    (K : Id → List Ty → Option Id) (τ : List (Id × Id)) (T : Ty) (v : Value) : Value :=
   match wrapTy τ T, v with
   | some w, .GenericV _ i => .ADTV w.2 [] [.IntV i]
   | _, _ => lowerT cs ss cd K T v
@@ -499,35 +499,35 @@ theorem wrapOk_hasV {D : List Data} {c s : Id} (h : wrapOk D c s = true) (i : In
   · cases h
 
 theorem lowerIn_none {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {τ : List (Id × Id)} {T : Ty} (h : wrapTy τ T = none)
+    {K : Id → List Ty → Option Id} {τ : List (Id × Id)} {T : Ty} (h : wrapTy τ T = none)
     (v : Value) : lowerIn cs ss cd K τ T v = lowerT cs ss cd K T v := by
   simp [lowerIn, h]
 
 /-- An element of the kind `e`, as Logos reads it: a value of a type parameter is wrapped
 (`wrapE`), and a value of a datatype is lowered as values are (`lowerV`). -/
-noncomputable def lowE (cd : Value → Int) (K : Id → Option Id) : EK → Value → Value
+noncomputable def lowE (cd : Value → Int) (K : Id → List Ty → Option Id) : EK → Value → Value
   | .data _, v => lowerV cd K v
   | .set e, .SetV A xs => .SetV A (xs.map (lowE cd K e))
   | e, v => wrapE e v
 
 /-- An element of the kind `e` and input type `A`, as Logos reads it: as `lowE`, while updating
 nested `SetV` type tags to `lowTy τs M`. -/
-noncomputable def lowET (cd : Value → Int) (K : Id → Option Id) (τs : List (Id × Id))
+noncomputable def lowET (cd : Value → Int) (K : Id → List Ty → Option Id) (τs : List (Id × Id))
     (M : List (Ty × Id)) : EK → Ty → Value → Value
   | .set e, .SetType A, .SetV _ xs => .SetV (lowTy τs M A) (xs.map (lowET cd K τs M e A))
   | e, _, v => lowE cd K e v
 
 /-- An entry of a map of keys of the kind `k` and values of the kind `w`, as Logos reads it. -/
-noncomputable def lowEntry (cd : Value → Int) (K : Id → Option Id) (k w : EK) : MapEntry → MapEntry
+noncomputable def lowEntry (cd : Value → Int) (K : Id → List Ty → Option Id) (k w : EK) : MapEntry → MapEntry
   | .MapEntry a b => .MapEntry (lowE cd K k a) (lowE cd K w b)
 
 /-- An entry of a map of keys of kind `k`/type `A` and values of kind `w`/type `B`, as Logos
 reads it (`lowET`). -/
-noncomputable def lowEntryT (cd : Value → Int) (K : Id → Option Id) (τs : List (Id × Id))
+noncomputable def lowEntryT (cd : Value → Int) (K : Id → List Ty → Option Id) (τs : List (Id × Id))
     (M : List (Ty × Id)) (k w : EK) (A B : Ty) : MapEntry → MapEntry
   | .MapEntry a b => .MapEntry (lowET cd K τs M k A a) (lowET cd K τs M w B b)
 
-theorem lowE_key {K : Id → Option Id} {e : EK} (h : e.key = true) (v : Value) :
+theorem lowE_key {K : Id → List Ty → Option Id} {e : EK} (h : e.key = true) (v : Value) :
     lowE cd K e v = wrapE e v := by
   cases e <;> simp_all [EK.key, lowE]
 
@@ -535,7 +535,7 @@ theorem lowE_key {K : Id → Option Id} {e : EK} (h : e.key = true) (v : Value) 
 of `ekOf` has its elements as Logos reads them (`lowET`), with the codes at the type of the set
 or the map, and the others are as `lowerIn` has them. -/
 noncomputable def lowerQ (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
-    (K : Id → Option Id) (τ τs : List (Id × Id)) (ds : Id → Bool)
+    (K : Id → List Ty → Option Id) (τ τs : List (Id × Id)) (ds : Id → Bool)
     (M : List (Ty × Id)) (T : Ty) (v : Value) : Value :=
   match smKind τ ds T, T, v with
   | some (.set e), .SetType A, .SetV _ xs =>
@@ -546,7 +546,7 @@ noncomputable def lowerQ (cs : List Constructor) (ss : List ADTSort) (cd : Ty �
   | _, _, _ => lowerIn cs ss cd K τ T v
 
 theorem lowerQ_none {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool}
+    {K : Id → List Ty → Option Id} {τ τs : List (Id × Id)} {ds : Id → Bool}
     {M : List (Ty × Id)} {T : Ty} (h : smKind τ ds T = none)
     (v : Value) : lowerQ cs ss cd K τ τs ds M T v = lowerIn cs ss cd K τ T v := by
   simp only [lowerQ, h]
@@ -554,7 +554,7 @@ theorem lowerQ_none {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Val
 /-! ### Canonical lowerings -/
 
 section Canonical
-variable (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int) (K : Id → Option Id)
+variable (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int) (K : Id → List Ty → Option Id)
   (τ τs : List (Id × Id)) (M : List (Ty × Id))
 
 mutual
@@ -711,7 +711,7 @@ def fieldsMatch (M : List (Ty × Id)) : List Param → List (Id × Ty) → Bool
 them: `K` matches each constructor of their sort with one of the datatype, of fields of the
 types of the fields of the constructor, where the type parameters of the sort are the type
 arguments, that are lowered to theirs. -/
-def dataMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id) (D : List Data)
+def dataMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id) (D : List Data)
     (M : List (Ty × Id)) : Bool :=
   M.all fun (T, s') => match T with
     | .ADTType s tps => match lookup_sort ss s with
@@ -728,7 +728,7 @@ def dataMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
 /-- The types of datatypes of the fields of the constructors of the types of `M` with the
 datatypes of the fields of the constructors that `K` matches them with, added to `M`, `n`
 times. -/
-def tyClosure (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id) (D : List Data) :
+def tyClosure (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id) (D : List Data) :
     Nat → List (Ty × Id) → List (Ty × Id)
   | 0, M => M
   | n + 1, M =>
@@ -3061,7 +3061,7 @@ theorem EK.storedOk_erase {e : EK} {A A' : Ty} (h : e.StoredOk A) (he : erase A'
 
 /-- Elements of a kind that `OfTy` finds distinct where they are primitive are distinct where
 their kind is primitive. -/
-theorem EK.distinct_of_ofTy {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem EK.distinct_of_ofTy {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {e : EK} {xs : List Value} (hx : ∀ x ∈ xs, Has T Cd e.lk x)
     (hn : (∀ x ∈ xs, eqPrim x = true) → xs.Nodup) : e.Distinct xs := by
   cases e with

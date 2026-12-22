@@ -66,7 +66,7 @@ theorem lookup_of_mem {α β : Type} [BEq α] [LawfulBEq α] :
 
 /-- A rational number is a reduced fraction of a positive denominator, as the semantics types
 the real numbers. -/
-theorem has_of_hasV {D : List Data} {K : Id → Option (Id × List Ty × List LK)} {T : Ty}
+theorem has_of_hasV {D : List Data} {K : Id → List Ty → Option (Id × List LK)} {T : Ty}
     (hT : isPrimTy T = true) {v : Value} (h : HasV D v T) : Has K Cd (kindOfTy T) v := by
   cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp only [HasV] at h <;>
     first
@@ -74,7 +74,7 @@ theorem has_of_hasV {D : List Data} {K : Id → Option (Id × List Ty × List LK
     | (obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q))
     | exact .prim rfl
 
-theorem prim_of_kind {K : Id → Option (Id × List Ty × List LK)} {T : Ty} (hT : isPrimTy T = true)
+theorem prim_of_kind {K : Id → List Ty → Option (Id × List LK)} {T : Ty} (hT : isPrimTy T = true)
     {v : Value} (h : Has K Cd (kindOfTy T) v) : IsPrim v = true := by
   cases T <;> simp [isPrimTy] at hT <;> simp only [kindOfTy] at h <;> cases h <;>
     first | rfl | assumption
@@ -86,7 +86,7 @@ def bagPropFree : Ty → Bool
   | _ => true
 
 /-- A value of a type has the kind of the type. -/
-theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
+theorem has_of_typed {K : Id → List Ty → Option (Id × List LK)} {cs : List Constructor}
     {ss : List ADTSort} : ∀ {T : Ty} {v : Value}, OfTy cs ss T v → isFnTy T = false →
       bagPropFree T = true → Has K Cd (kindOfTy T) v
   | _, _, .bag _, _, hb | _, _, .prop, _, hb => by simp [bagPropFree] at hb
@@ -111,7 +111,7 @@ theorem has_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List C
     exact has_of_typed h (by simpa [isFnTy] using hf) (by simpa [bagPropFree] using hb)
 
 /-- A value of a type has the kind of the variables of the type. -/
-theorem has_var_of_typed {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
+theorem has_var_of_typed {K : Id → List Ty → Option (Id × List LK)} {cs : List Constructor}
     {ss : List ADTSort} {T : Ty} {v : Value} (hv : OfTy cs ss T v) (hf : isFnTy T = false)
     (hb : bagPropFree T = true) : Has K Cd (varKindOfTy T) v := by
   cases T with
@@ -283,7 +283,7 @@ mutual
 /-- A value of a field type of the sorts `S`, which `plainSort` holds of at the type arguments
 `A`, is of the kind of the field, where the constructors of those sorts are of their fields'
 kinds in `K`, whatever the refinements of the type arguments of the type. -/
-theorem has_data_of_ofTy {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
+theorem has_data_of_ofTy {K : Id → List Ty → Option (Id × List LK)} {cs : List Constructor}
     {ss : List ADTSort} {S : List Id} {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true)
     (hK : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → s ∈ S →
       K c = some (s, A s, (instFieldsA ss A s fs).map fieldKindOf)) :
@@ -319,7 +319,7 @@ theorem has_data_of_ofTy {K : Id → Option (Id × List Ty × List LK)} {cs : Li
     rw [plainFieldE_subst, htp]
     exact plainFieldE_of hA this
 /-- `has_data_of_ofTy` of each field. -/
-theorem has_data_of_ofTys {K : Id → Option (Id × List Ty × List LK)} {cs : List Constructor}
+theorem has_data_of_ofTys {K : Id → List Ty → Option (Id × List LK)} {cs : List Constructor}
     {ss : List ADTSort} {S : List Id} {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true)
     (hK : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → s ∈ S →
       K c = some (s, A s, (instFieldsA ss A s fs).map fieldKindOf)) :
@@ -333,7 +333,7 @@ theorem has_data_of_ofTys {K : Id → Option (Id × List Ty × List LK)} {cs : L
 end
 
 /-- A value of a primitive type is lowered to its unsigned view. -/
-theorem lowerV_prim {K : Id → Option Id} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+theorem lowerV_prim {K : Id → List Ty → Option Id} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (hT : isPrimTy T = true) {v : Value} (h : OfTy cs ss T v) : lowerV cd K v = unsignedOf v := by
   cases h <;> simp [isPrimTy] at hT <;> rfl
 
@@ -354,7 +354,7 @@ theorem fieldTyOk_adt {M : List (Ty × Id)} {s : Id} {tps : List Ty} {T' : Ty}
   | _ => simp [fieldTyOk] at h
 
 section
-variable {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {D : List Data}
+variable {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id} {D : List Data}
   {M : List (Ty × Id)}
 
 /-- A value of a type of function values is a closure. -/

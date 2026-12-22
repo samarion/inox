@@ -657,12 +657,10 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
       let p' ← atK (lower S lc n Γ p) .any
       let (a', k) ← lower S lc n Γ a
       pure (.Assume p' a', k)
-    | .FunctionInvocation f tps es => match S.funs f with
-      | some (g, ks, k) =>
-        if finstOk S f tps then do
-          let es' ← argsAt (lower S lc n Γ) es ks
-          pure (.FunctionInvocation g [] es', k)
-        else none
+    | .FunctionInvocation f tps es => match S.funAt f tps with
+      | some (g, ks, k) => do
+        let es' ← argsAt (lower S lc n Γ) es ks
+        pure (.FunctionInvocation g [] es', k)
       | none => match S.gfuns f with
         | some (g, ks, k) =>
           if k.primLike && ks.all LK.primLike then do
@@ -670,35 +668,37 @@ def lower (S : LSig) (lc : List Param → Expr → Option Id) : Nat → (Id → 
             pure (.FunctionInvocation g [] es', k)
           else none
         | none => none
-    | .ADT c tps es => match S.ctors c with
+    | .ADT c tps es => match S.ctorAt c tps with
       | some c' =>
         let asAny := (argsAt (lower S lc n Γ) es (es.map fun _ => .any)).map
           fun es' => (Expr.ADT c' [] es', LK.any)
-        match S.kinds c with
-        | some (s, tps0, ks) =>
-          if closedTys (tps.map (tyAt S.tenv)) && tysEqB (erase_all (tps.map (tyAt S.tenv))) tps0 &&
-              ks.all LK.plain then
+        match S.kindsAt c tps with
+        | some (s, ks) =>
+          if ks.all LK.plain then
             match argsAt (lower S lc n Γ) es ks with
             | some es' => some (.ADT c' [] es', .data s)
             | none => asAny
           else asAny
         | none => asAny
       | none => none
-    | .IsConstructor a c => match S.ctors c with
-      | some c' => un1 (lower S lc n Γ a) .any (fun a' => .IsConstructor a' c') .prim
-      | none => none
-    | .ADTSelector a f => match S.fields f with
-      | some f' =>
-        let fallback := un1 (lower S lc n Γ a) .any (fun a' => .ADTSelector a' f') .any
-        match S.fieldKinds f with
-        | some (s, kf) =>
-          if kf.plain then
-            match atK (lower S lc n Γ a) (.data s) with
-            | some a' => some (.ADTSelector a' f', kf)
-            | none => fallback
-          else fallback
-        | none => fallback
-      | none => none
+    | .IsConstructor a c =>
+      match (S.instsOf Γ a c).findSome? fun s => match S.ctors c (S.dtargs s) with
+        | some c' => un1 (lower S lc n Γ a) (.data s) (fun a' => .IsConstructor a' c') .prim
+        | none => none with
+      | some r => some r
+      | none => match S.ctors1 c with
+        | some c' => un1 (lower S lc n Γ a) .any (fun a' => .IsConstructor a' c') .prim
+        | none => none
+    | .ADTSelector a f =>
+      match (S.instsOf Γ a f).findSome? fun s => match S.fields s f, S.fieldKinds s f with
+        | some f', some kf =>
+          if kf.plain then un1 (lower S lc n Γ a) (.data s) (fun a' => .ADTSelector a' f') kf
+          else none
+        | _, _ => none with
+      | some r => some r
+      | none => match S.fields1 f with
+        | some f' => un1 (lower S lc n Γ a) .any (fun a' => .ADTSelector a' f') .any
+        | none => none
     | .Tuple es => do
       let (es', ks) ← lowerTuple (lower S lc n Γ) es
       pure (.Tuple es', .tuple ks)

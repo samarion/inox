@@ -235,7 +235,7 @@ theorem storedOk_resolve (hO : O.Sound) {e : EK} {tenv : List TypeBinding} {T : 
   | _ => trivial
 
 /-- The values of a primitive kind of elements are of the kind of their values. -/
-theorem has_ek_pk {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {p : PK}
+theorem has_ek_pk {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {p : PK}
     {v : Value} (h : Has T Cd (EK.prim p).lk v) : p.ofV v := by
   cases p with
   | int => cases h; exact ⟨_, rfl⟩
@@ -247,7 +247,7 @@ theorem has_ek_pk {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
 theorem EK.distinct_nil (e : EK) : e.Distinct [] := by cases e <;> simp [EK.Distinct]
 
 section Kinds
-variable {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
 
 theorem has_set_inv {e : EK} {A : Ty} {xs : List Value} (h : Has T Cd (.set e) (.SetV A xs)) :
     (∀ x ∈ xs, Has T Cd e.lk x) ∧ e.StoredOk A ∧ e.Distinct xs := by
@@ -328,7 +328,7 @@ theorem tyElemOf_storedOk {S : LSig} :
     simp only [tyElemOf] at h
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h; trivial
   | .ADTType _ _, e, h => by
-    simp only [tyElemOf] at h
+    simp only [tyElemOf, LSig.elemOf] at h
     split at h <;> cases h; trivial
 
 theorem dataElemOf_storedOk {S : LSig} {Γ : Id → Option (Expr × LK)} {a : Expr} {e : EK}
@@ -358,7 +358,7 @@ theorem elemKindOf_finiteSet_storedOk {S : LSig} {Γ : Id → Option (Expr × LK
   split at h
   · cases h; rfl
   · cases h; rfl
-  · split at h <;> cases h; trivial
+  · simp only [LSig.elemOf] at h; split at h <;> cases h; trivial
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h; trivial
   · exact tyElemOf_storedOk (T := .RefinementType _ _ _) (by simpa [tyElemOf] using h)
   · exact findSome_dataElemOf_storedOk h T

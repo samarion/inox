@@ -194,7 +194,7 @@ theorem pwe_and {Rk Rw : Value → Value → Prop} {F : Value → Prop} :
 /-! ## The lowering keeps normal forms -/
 
 section Low
-variable {K : Id → Option Id} {C : Codes}
+variable {K : Id → List Ty → Option Id} {C : Codes}
 
 mutual
 /-- First-order values related by `VR` have the same normal form exactly when the values of Logos

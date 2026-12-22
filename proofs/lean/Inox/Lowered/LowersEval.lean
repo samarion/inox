@@ -16,7 +16,7 @@ open Inox.Encoded (IsPrim FunIn)
 section Evaluation
 variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
 
-theorem has_prop_any {T : Id → Option (Id × List Ty × List LK)} {k : LK} {p : Expr} {env : Env}
+theorem has_prop_any {T : Id → List Ty → Option (Id × List LK)} {k : LK} {p : Expr} {env : Env}
     (h : Has T Cd k (.PropV p env)) : k = .any ∨ (∃ g, k = .code g) ∨ ∃ g n, k = .fn g n := by
   cases h with
   | any _ => exact .inl rfl
@@ -24,7 +24,7 @@ theorem has_prop_any {T : Id → Option (Id × List Ty × List LK)} {k : LK} {p 
   | code _ => exact .inr (.inl ⟨_, rfl⟩)
   | fn _ => exact .inr (.inr ⟨_, _, rfl⟩)
 
-theorem vk_prop_vr {T : Id → Option (Id × List Ty × List LK)} {K : Id → Option Id} {k : LK}
+theorem vk_prop_vr {T : Id → List Ty → Option (Id × List LK)} {K : Id → List Ty → Option Id} {k : LK}
     {p : Expr} {env : Env} {v' : Value} (h : Has T Cd k (.PropV p env))
     (hR : VK K C k (.PropV p env) v' CT) :
     VR K C (.PropV p env) v' ∨ ∃ g ps j, v' = mkClo g ps j := by
@@ -54,7 +54,7 @@ theorem pht_one_wf (hO : O.Sound) {Q : Program} {env : Env} {x : Id} {T : Ty} {k
 /-- The truth of an operand of a proposition, which is a proposition or has a primitive value,
 from what the lowering keeps of its value and of its truth. -/
 theorem operand_truth {A : Asm} {a a' : Expr} {n : Nat} {Bf : Int} {env env' : Env}
-    {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)}
+    {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)}
     (h1 : ∀ (fuel : Int), fuel ≤ n → ∀ (v : Value), fevalA A noGraph O Ps fuel env a = .Ok v →
       Has T Cd (propK a) v ∧ ∃ v' : Value, VK K C (propK a) v v' CT ∧
         ∃ B' : Int, (S.urefs = [] → B' ≤ max (max fuel 0 + 2) Bf) ∧
@@ -348,7 +348,7 @@ theorem bv_mod_range {w x : Int} (hw : 0 < w) : 0 ≤ x % pow2 w ∧ x % pow2 w 
   rw [← FpRange.pow2_eq_pow w.toNat w rfl (by omega)]
   exact ⟨Int.emod_nonneg _ (by omega), Int.emod_lt_of_pos _ hp⟩
 
-theorem bv_has {T : Id → Option (Id × List Ty × List LK)} {sg : Bool} {w : Int} {v : Value}
+theorem bv_has {T : Id → List Ty → Option (Id × List LK)} {sg : Bool} {w : Int} {v : Value}
     (h : Has T Cd (.bv sg w) v) : ∃ x, v = .BVV sg w x ∧ 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat := by
   cases h; exact ⟨_, rfl, ‹_›⟩
 
@@ -389,7 +389,7 @@ theorem natAbs_div_dvd {n : Int} {g : Nat} (hg : (g : Int) ∣ n) :
       Nat.mul_div_cancel_left _ h0]
 
 /-- The real numbers that the semantics makes are reduced fractions of positive denominators. -/
-theorem real_rat {T : Id → Option (Id × List Ty × List LK)} {n d : Int} {v : Value}
+theorem real_rat {T : Id → List Ty → Option (Id × List LK)} {n d : Int} {v : Value}
     (h : real n d = .Ok v) : Has T Cd .real v := by
   unfold real at h
   split at h
@@ -458,7 +458,7 @@ theorem real_zero_div {d : Int} (hd : d ≠ 0) : real 0 d = .Ok (.RealV 0 1) := 
 
 /-- A sum, difference, product or quotient of the input evaluates to a reduced fraction of a
 positive denominator where its operands evaluate to some. -/
-theorem fevalA_ratBin {T : Id → Option (Id × List Ty × List LK)} {A : Asm} {G : Graph}
+theorem fevalA_ratBin {T : Id → List Ty → Option (Id × List LK)} {A : Asm} {G : Graph}
     {O : Oracle} {P : Program} {fuel : Int} {env : Env} {e a b : Expr}
     (ho : ratBinOf e = some (a, b)) {v : Value} (hv : fevalA A G O P fuel env e = .Ok v) :
     ∃ va vb, fevalA A G O P fuel env a = .Ok va ∧ fevalA A G O P fuel env b = .Ok vb ∧
@@ -489,7 +489,7 @@ theorem ratBinOf_prop {e a b : Expr} (ho : ratBinOf e = some (a, b)) :
   cases e <;> first | rfl | (simp [ratBinOf] at ho)
 
 /-- The negation of a reduced fraction of a positive denominator is one. -/
-theorem neg_rat {T : Id → Option (Id × List Ty × List LK)} {va v : Value}
+theorem neg_rat {T : Id → List Ty → Option (Id × List LK)} {va v : Value}
     (hf : arith_neg va = .Ok v) (ha : Has T Cd .real va) : Has T Cd .real v := by
   cases ha with
   | real h =>
@@ -500,7 +500,7 @@ theorem neg_rat {T : Id → Option (Id × List Ty × List LK)} {va v : Value}
       ← sem_abs_nat]
     exact h.2
 
-theorem fpToReal_rat {T : Id → Option (Id × List Ty × List LK)} {e s x : Int} {v : Value}
+theorem fpToReal_rat {T : Id → List Ty → Option (Id × List LK)} {e s x : Int} {v : Value}
     (h : fpToReal e s x = .Ok v) : Has T Cd .real v := by
   unfold fpToReal at h
   split at h
@@ -508,7 +508,7 @@ theorem fpToReal_rat {T : Id → Option (Id × List Ty × List LK)} {e s x : Int
   · split at h
     exact real_rat h
 
-theorem fp_has {T : Id → Option (Id × List Ty × List LK)} {e s x : Int}
+theorem fp_has {T : Id → List Ty → Option (Id × List LK)} {e s x : Int}
     (h : Has T Cd (.fp e s) (.FPV e s x)) : 0 ≤ x ∧ x < 2 ^ (e + s).toNat := by
   cases h; assumption
 
@@ -629,7 +629,7 @@ private theorem feval_map_entriesA_append {A : Asm} {G : Graph} {O : Oracle} {P 
 /-- A set that is built of elements (`flat`) of a kind of `EK` has the stored type of the finite
 set it starts from, and its elements are distinct where they are primitive. -/
 theorem flat_eval_ok {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program}
-    {fuel : Int} {env : Env} {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {fuel : Int} {env : Env} {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {e : EK} :
     ∀ (t : Expr) {es : List Expr} {B : Ty} {vs : List Value} {v : Value},
       flat t = some es → flatTy t = some B → fevalA Am G O Q fuel env t = .Ok v →

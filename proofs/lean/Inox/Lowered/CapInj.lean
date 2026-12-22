@@ -13,8 +13,8 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Encoded (IsPrim)
 
-variable {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-  {K : Id → Option Id} {C : Codes}
+variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+  {K : Id → List Ty → Option Id} {C : Codes}
 
 theorem has_prim_of {k : LK} {v : Value} (h : Has T Cd k v)
     (hk : k = .int ∨ k = .prim ∨ k = .bool ∨ (∃ s w, k = .bv s w) ∨ k = .real ∨ k = .char ∨
@@ -24,8 +24,10 @@ theorem has_prim_of {k : LK} {v : Value} (h : Has T Cd k v)
 
 /-- Values of a kind of `eqKindT` (whose datatypes are of `E`, with fields of `eqKind`) that are
 lowered to the same value are equal, where the lowering of constructors is injective. -/
-theorem vr_inj_eq {E : Id → Bool} (hK : ∀ c1 c2 c', K c1 = some c' → K c2 = some c' → c1 = c2)
-    (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
+theorem vr_inj_eq {E : Id → Bool} {D : Id → List Ty}
+    (hK : ∀ c1 tps1 c2 tps2 c', K c1 tps1 = some c' → K c2 tps2 = some c' → c1 = c2)
+    (hE : ∀ c s tps ks, T c tps = some (s, ks) → E s = true → ks.all (eqKind E) = true)
+    (hD : ∀ c s tps ks, T c tps = some (s, ks) → D s = tps)
     {k : LK} {v1 : Value} (h1 : Has T Cd k v1) :
     eqKindT E k = true → ∀ {v2 v' : Value}, Has T Cd k v2 → VR K C v1 v' → VR K C v2 v' →
       v1 = v2 := by
@@ -66,10 +68,11 @@ theorem vr_inj_eq {E : Id → Bool} (hK : ∀ c1 c2 c', K c1 = some c' → K c2 
     cases r2 with
     | prim hp => simp [IsPrim] at hp
     | adt hK2 hs2 =>
-    obtain rfl := hK _ _ _ hK1 hK2
+    obtain rfl := hK _ _ _ _ _ hK1 hK2
+    obtain rfl := (hD _ _ _ _ hc).symm.trans (hD _ _ _ _ hc2)
     rw [hc] at hc2
     simp only [Option.some.injEq, Prod.mk.injEq] at hc2
-    obtain ⟨-, rfl, rfl⟩ := hc2
+    obtain ⟨-, rfl⟩ := hc2
     have e := ih (by simpa [eqKindT] using hE _ _ _ _ hc (by simpa [eqKindT, eqKind] using hk))
       h2 (.tuple hs1) (.tuple hs2)
     cases e; rfl
@@ -89,11 +92,12 @@ theorem vr_inj_eq {E : Id → Bool} (hK : ∀ c1 c2 c', K c1 = some c' → K c2 
 equality it keeps are of kinds whose equality it keeps (`Ctors`): captured values of datatypes
 lowered to the same value are equal. -/
 def CapInj (S : LSig) : Prop :=
-  (∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d) ∧
-    ∀ c s tps ks, S.kinds c = some (s, tps, ks) → S.eqSorts s = true →
-      ks.all (eqKind S.eqSorts) = true
+  (∀ c tps d tps' c', S.ctors c tps = some c' → S.ctors d tps' = some c' → c = d) ∧
+    (∀ c s tps ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
+      ks.all (eqKind S.eqSorts) = true) ∧
+    ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps
 
 theorem Ctors.capInj {Ps P : Program} {S : LSig} (h : Ctors Ps P S) : CapInj S :=
-  ⟨h.ctorInj, h.eqKinds⟩
+  ⟨h.ctorInj, h.eqKinds, h.targs⟩
 
 end Inox.Lowered

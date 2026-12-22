@@ -61,7 +61,7 @@ theorem keyV_adt {c : Id} {d : Id × Id} {tps : List Ty} {i : Int} : KeyV (.wrap
   ⟨c, tps, i, rfl⟩
 
 /-- The values of the kind `e` of the input are lowered to keys. -/
-theorem keyV_of_ve {K : Id → Option Id} {C : Codes} {e : EK} (hk : e.key = true)
+theorem keyV_of_ve {K : Id → List Ty → Option Id} {C : Codes} {e : EK} (hk : e.key = true)
     {v v' : Value} (h : VE K C e v v') : KeyV e v' := by
   cases e with
   | prim p => obtain ⟨hp, rfl⟩ := h; exact hp
@@ -392,7 +392,7 @@ theorem lookK_keyV {w d : Value} (hd : KeyV e d) : ∀ {es : List MapEntry}, Val
     · exact h k v (by simp)
     · exact lookK_keyV hd (fun a b hm => h a b (by simp [hm]))
 
-theorem ves_keyV {K : Id → Option Id} {C : Codes} {e : EK} (hk : e.key = true) :
+theorem ves_keyV {K : Id → List Ty → Option Id} {C : Codes} {e : EK} (hk : e.key = true) :
     ∀ {xs0 xs : List Value}, VEs K C e xs0 xs → ∀ x ∈ xs, KeyV e x
   | [], [], _ => fun _ h => by cases h
   | _ :: _, _ :: _, ⟨hx, hr⟩ => fun y hy => by
@@ -401,7 +401,7 @@ theorem ves_keyV {K : Id → Option Id} {C : Codes} {e : EK} (hk : e.key = true)
     · exact ves_keyV hk hr y hy
   | [], _ :: _, h | _ :: _, [], h => by simp [Pw] at h
 
-theorem ventries_keyV {K : Id → Option Id} {C : Codes} {kk w : EK} (hkk : kk.key = true)
+theorem ventries_keyV {K : Id → List Ty → Option Id} {C : Codes} {kk w : EK} (hkk : kk.key = true)
     (hwk : w.key = true) : ∀ {xs0 xs : List MapEntry}, VEntries K C kk w xs0 xs →
     KeysV kk xs ∧ ValsV w xs
   | [], [], _ => ⟨fun _ _ h => (by cases h), fun _ _ h => (by cases h)⟩

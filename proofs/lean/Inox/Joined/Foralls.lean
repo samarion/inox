@@ -128,8 +128,8 @@ theorem tupKinds_of {Ts : List Ty} (hT : ∀ U ∈ Ts, U = .IntegerType ∨ U = 
     obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp ih
     rcases hT U (by simp) with rfl | rfl <;> simp [tupKinds, witKind, hks]
 
-theorem tupKinds_spec {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} :
+theorem tupKinds_spec {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} :
     ∀ {Ts : List Ty} {ks : List LK} {vs : List Value}, tupKinds Ts = some ks →
       List.Forall₂ WitV.WitV0 vs Ts → Has T Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs vs CT
   | [], ks, [], hk, _ => by
@@ -868,7 +868,7 @@ structure UpOk (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
 
 /-- The values `vs` of the parameters `ps` are of the kinds of the variables of the query that
 stand for them, in `vars`, and lowered to their values. -/
-def UOk (K : Id → Option Id) (C : Codes) (T : Id → Option (Id × List Ty × List LK))
+def UOk (K : Id → List Ty → Option Id) (C : Codes) (T : Id → List Ty → Option (Id × List LK))
     (Cd : Id → Value → Prop) (W : Id → Option (Id × Id)) (ω : List (Id × Id))
     (vars : List Binding) (CT : DCodes) : List Param → List Value → Prop
   | .Param x U :: ps, v :: vs => (∀ y k, uwitVar W ω x U = some (y, k) → Has T Cd k v ∧
@@ -1003,8 +1003,8 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
     refine ⟨?_, hl, ih2⟩
     exact hTW.params_cons_up hO hv ih1
 
-theorem envOk_uwctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
+theorem envOk_uwctx {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
     {W : Id → Option (Id × Id)} {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} :
     ∀ {ps : List Param} {vs : List Value} {bs vars : List Binding},
     EnvOk G O P K C T Cd B Γ (.Env tys vars) env' CT →
@@ -1118,8 +1118,8 @@ theorem tps_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
     · cases hb
     · cases hb
 
-theorem envOk_shadow {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)} {env : Env}
+theorem envOk_shadow {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)} {env : Env}
     {tys : List TypeBinding} {vars : List Binding} {ids : List Id} {ws : List Value}
     {bs : List Binding} (h : EnvOk G O P K C T Cd B Γ env (.Env tys vars) CT)
     (hb : bind_all ids ws = .Ok bs) :
@@ -1973,8 +1973,8 @@ theorem bindsEnv_kinds {vs : List Value} {Ts : List Ty} (hw : List.Forall₂ Wit
 
 /-- The lowering context of a part of a domain of tuples relates its variables to the selections
 of their components from the variable of the query. -/
-theorem envOk_selCtx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {B : Int} {env' : Env}
+theorem envOk_selCtx {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {B : Int} {env' : Env}
     {k : Id} {vs : List Value} {Ts : List Ty} (hw : List.Forall₂ WitV.WitV0 vs Ts)
     (hk : lookup_var (env_vars env') k = .Ok (.TupleV vs)) :
     ∀ (bs : Binds) (Γ : Id → Option (Expr × LK)) (env : Env), bindsOk Ts bs = true →
@@ -2002,7 +2002,7 @@ theorem envOk_selCtx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
       · exact envOk_letIn h (.prim rfl) (vk_prim rfl rfl) he
 
 /-- The components of a tuple of integers or Booleans are lowered only to themselves. -/
-theorem vks_prims {K : Id → Option Id} {C : Codes} :
+theorem vks_prims {K : Id → List Ty → Option Id} {C : Codes} :
     ∀ {Ts : List Ty} {ks : List LK} {vs vs' : List Value}, tupKinds Ts = some ks →
       List.Forall₂ WitV.WitV0 vs Ts → VKs K C ks vs vs' CT → vs' = vs
   | [], ks, [], vs', hk, _, h => by

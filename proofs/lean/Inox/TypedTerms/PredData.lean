@@ -32,7 +32,7 @@ def withData (A : List (Id × List Ty)) (atomH : List TypeBinding → Ty → LK 
 
 /-- The fields of the values of each type of `A`, a sort at type arguments, are of the kinds of
 `N`, where the values of the types of `A` in them are of the kinds of their sorts. -/
-def dataOk (cs : List Constructor) (ss : List ADTSort) (N : Id → Option (Id × List Ty × List LK))
+def dataOk (cs : List Constructor) (ss : List ADTSort) (N : Id → List Ty → Option (Id × List LK))
     (atomH : List TypeBinding → Ty → LK → Bool) (n : Nat) (A : List (Id × List Ty)) : Bool :=
   A.all fun (s, args) => cs.all fun
     | .Constructor c s' fs => s' != s || match N c, lookup_sort ss s with
@@ -83,7 +83,7 @@ def reachData (cs : List Constructor) (ss : List ADTSort) :
 
 /-- `atomH`, and that the values of the type of a datatype are of the kind of its sort, by the kinds
 of the fields that they reach. -/
-def dataH (cs : List Constructor) (ss : List ADTSort) (N : Id → Option (Id × List Ty × List LK))
+def dataH (cs : List Constructor) (ss : List ADTSort) (N : Id → List Ty → Option (Id × List LK))
     (atomH : List TypeBinding → Ty → LK → Bool) (n : Nat) (tenv : List TypeBinding) (T : Ty)
     (k : LK) : Bool :=
   atomH tenv T k || match k, Intended.resolveT tenv T with
@@ -108,14 +108,14 @@ def noClos (S : List Id) : List LK → Bool
 end
 
 /-- The values of the sorts `S` have no function values in them. -/
-def cloOk (cs : List Constructor) (N : Id → Option (Id × List Ty × List LK)) (S : List Id) : Bool :=
+def cloOk (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK)) (S : List Id) : Bool :=
   cs.all fun
     | .Constructor c _ _ => match N c with
       | some (s, _, ks) => !S.contains s || noClos S ks
       | none => true
 
 /-- The sorts among `S` that `cloOk` keeps, after at most `n` removals of those it doesn't. -/
-def cloSorts (cs : List Constructor) (N : Id → Option (Id × List Ty × List LK)) :
+def cloSorts (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK)) :
     Nat → List Id → List Id
   | 0, S => if cloOk cs N S then S else []
   | n + 1, S =>
@@ -125,7 +125,7 @@ def cloSorts (cs : List Constructor) (N : Id → Option (Id × List Ty × List L
         | some (s', _, ks) => s' != s || noClos S ks
         | none => true)
 
-theorem cloSorts_ok (cs : List Constructor) (N : Id → Option (Id × List Ty × List LK)) :
+theorem cloSorts_ok (cs : List Constructor) (N : Id → List Ty → Option (Id × List LK)) :
     ∀ (n : Nat) (S : List Id), cloOk cs N (cloSorts cs N n S) = true
   | 0, S => by
     unfold cloSorts
@@ -145,7 +145,7 @@ theorem cloSorts_ok (cs : List Constructor) (N : Id → Option (Id × List Ty ×
 section Sound
 variable {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
-  {N : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+  {N : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
   {atomH : List TypeBinding → Ty → LK → Bool}
 
 theorem paramsTyped_forall {P : Program} {tenv : List TypeBinding} : ∀ {bs : List Binding}

@@ -885,7 +885,7 @@ def nthI : List Id → Int → Option Id
 
 /-- The value `v` is of the kind `k`, where the constructors of `T` construct values of their
 datatypes from fields of their kinds. -/
-inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) :
+inductive Has (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) :
     LK → Value → Prop where
   | int (n : Int) : Has T Cd .int (.IntV n)
   | prim {v : Value} (h : IsPrim v = true) : Has T Cd .prim v
@@ -893,7 +893,7 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | tupleNil : Has T Cd (.tuple []) (.TupleV [])
   | tupleCons {k : LK} {ks : List LK} {v : Value} {vs : List Value} (h : Has T Cd k v)
       (hr : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.tuple (k :: ks)) (.TupleV (v :: vs))
-  | data {s c : Id} {tps : List Ty} {ks : List LK} {vs : List Value} (hc : T c = some (s, tps, ks))
+  | data {s c : Id} {tps : List Ty} {ks : List LK} {vs : List Value} (hc : T c tps = some (s, ks))
       (h : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.data s) (.ADTV c tps vs)
   | code {g : Id} {v : Value} (h : Cd g v) : Has T Cd (.code g) v
   | wrap {w : Id × Id} (i : Int) : Has T Cd (.wrap w) (.GenericV w.1 i)
@@ -976,7 +976,7 @@ def Sub : LK → LK → Bool
   | .tupd c ks, .tupd c' ks' => c == c' && LK.eqBs ks ks'
   | _, _ => false
 
-theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs : Sub k k' = true) {v : Value}
+theorem has_sub {T : Id → List Ty → Option (Id × List LK)} {k k' : LK} (hs : Sub k k' = true) {v : Value}
     (h : Has T Cd k v) : Has T Cd k' v := by
   cases k <;> cases k' <;> simp [Sub] at hs
   all_goals first
@@ -991,26 +991,46 @@ theorem has_sub {T : Id → Option (Id × List Ty × List LK)} {k k' : LK} (hs :
     | (obtain rfl := LK.eqBs_eq _ _ hs; exact h)
     | (obtain ⟨rfl, hs⟩ := hs; obtain rfl := LK.eqBs_eq _ _ hs; exact h)
 
-/-- What the lowering does with the names of the input: each function with the function that
-it is lowered to, the kinds of its parameters and the kind of its result, each constructor
-with the constructor that it is lowered to, and each field with its field. -/
+/-- What the lowering does with the names of the input. A datatype with type parameters is
+lowered to one datatype for each of its instances, the type arguments, without refinements, that
+its values have. An instance has a name of its own, which the kind `.data` of its values gives: the
+name of the datatype where it has one instance only. A function with type parameters is lowered to
+one function for each of its instances too. -/
 structure LSig where
-  funs : Id → Option (Id × List LK × LK)
-  ctors : Id → Option Id
-  fields : Id → Option Id
-  /-- the datatype of each constructor, with the type arguments of its values, without
-  refinements, and the kinds of its fields at these type arguments -/
-  kinds : Id → Option (Id × List Ty × List LK) := fun _ => none
-  /-- the datatype of each field, with its kind -/
-  fieldKinds : Id → Option (Id × LK) := fun _ => none
+  /-- each function at the type arguments of an instance, with the function that it is lowered to,
+  the kinds of its parameters and the kind of its result; without type arguments (`none`), the
+  function that its calls are lowered to calls of whatever their type arguments -/
+  funs : Id → Option (List Ty) → Option (Id × List LK × LK)
+  /-- each constructor, at the type arguments of the values that it constructs, with the
+  constructor that it is lowered to -/
+  ctors : Id → List Ty → Option Id
+  /-- the constructors that are lowered to the same constructor at all type arguments, to which no
+  other is lowered -/
+  ctors1 : Id → Option Id
+  /-- each field of the values of an instance of a datatype, with the field that it is lowered
+  to -/
+  fields : Id → Id → Option Id
+  /-- the fields that are lowered to the same field in all the instances that have them, to which
+  no other is lowered -/
+  fields1 : Id → Option Id
+  /-- the instance that the values of each constructor at the given type arguments are of, and the
+  kinds of its fields at these type arguments -/
+  kinds : Id → List Ty → Option (Id × List LK) := fun _ _ => none
+  /-- the kind of each field of the values of an instance of a datatype -/
+  fieldKinds : Id → Id → Option LK := fun _ _ => none
   /-- the parameter of the invariant of each constructor of a sort with an invariant, its fields
   and the body of the invariant -/
   invs : Id → Option (Id × List Param × Expr) := fun _ => none
   /-- the sorts without type parameters whose values the link relates to values of their
   datatypes as such, where they witness parameters of quantifiers -/
   dsorts : Id → Bool := fun _ => false
-  /-- the type arguments, without their refinements, of the instance of each sort of `dsorts` -/
+  /-- the type arguments, without their refinements, of the values of each instance -/
   dtargs : Id → List Ty := fun _ => []
+  /-- the instance that the values of a sort at the given type arguments are of -/
+  instOf : Id → List Ty → Id := fun s _ => s
+  /-- the instances of the values that have a constructor or a field of a name: candidates only,
+  which the checks of the lowering check -/
+  insts : Id → List Id := fun _ => []
   /-- the kinds of the arguments and of the result of each function that applications of
   function values are lowered to, whose first argument is the code of the function value -/
   apps : Id → Option (List LK × LK) := fun _ => none
@@ -1028,9 +1048,6 @@ structure LSig where
   /-- the types of the type parameters in scope: those of the instance of the function whose
   body is lowered -/
   tenv : List (Id × Ty) := []
-  /-- the type arguments of the one instance of each function of the input with type
-  parameters that the lowering lowers at an instance -/
-  finst : Id → Option (List Ty) := fun _ => none
   /-- the uninterpreted functions of the input that calls with type arguments call, with the
   type arguments of the one instance of the calls, the function of no parameters of Logos that
   gives the code of its interpretation, and the function that applications of function values of
@@ -1063,7 +1080,7 @@ structure LSig where
   urefs : List (Id × List Id × Id × Expr) := []
   /-- the functions of `funs` whose bodies are lowered without assuming refinements of results
   of calls, which the lowering of these refinements calls -/
-  rfuns : Id → Option (Id × List LK × LK) := fun _ => none
+  rfuns : Id → Option (List Ty) → Option (Id × List LK × LK) := fun _ _ => none
   /-- the functions of the lowered program that merges of maps are lowered to calls of, which
   evaluate to the merge of their arguments (`MergeOk`), at the key kinds that their quantifiers
   range over -/
@@ -1137,10 +1154,10 @@ theorem eqKindT_of {E : Id → Bool} {k : LK} (h : eqKind E k = true) : eqKindT 
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }
 
-/-- `S` in the body of the function `f` of the type parameters `tparams`: where these have the
-types of the instance of `f`, if the lowering lowers it at one, and no other. -/
-def LSig.scope (S : LSig) (f : Id) (tparams : List Id) : LSig :=
-  S.at (match S.finst f with
+/-- `S` in the body of a function of the type parameters `tparams`: where these have the types of
+the instance `o` of the function that the lowering lowers, if it is one, and no other. -/
+def LSig.scope (S : LSig) (o : Option (List Ty)) (tparams : List Id) : LSig :=
+  S.at (match o with
     | some θ => tparams.zip θ
     | none => [])
 
@@ -1157,13 +1174,49 @@ def atomTy : Ty → Bool
   | .IntegerType | .BooleanType => true
   | _ => false
 
-/-- The type arguments `tps` are the types `θ`, the integers or the Booleans, where the type
+mutual
+/-- A type at the instance `Θ` of the type parameters. The predicates of refinements and the
+components of dependent types are left as they are. -/
+def tyAt (Θ : List (Id × Ty)) : Ty → Ty
+  | .TypeParameter a => (Θ.lookup a).getD (.TypeParameter a)
+  | .TupleType ts => .TupleType (tysAt Θ ts)
+  | .SetType u => .SetType (tyAt Θ u)
+  | .BagType u => .BagType (tyAt Θ u)
+  | .MapType u w => .MapType (tyAt Θ u) (tyAt Θ w)
+  | .FunctionType ts u => .FunctionType (tysAt Θ ts) (tyAt Θ u)
+  | .ADTType s ts => .ADTType s (tysAt Θ ts)
+  | T => T
+/-- `tyAt` of each type. -/
+def tysAt (Θ : List (Id × Ty)) : List Ty → List Ty
+  | [] => []
+  | t :: ts => tyAt Θ t :: tysAt Θ ts
+end
+
+theorem tysAt_eq_map (Θ : List (Id × Ty)) : ∀ ts : List Ty, tysAt Θ ts = ts.map (tyAt Θ)
+  | [] => rfl
+  | t :: ts => by simp only [tysAt, List.map_cons, tysAt_eq_map Θ ts]
+
+mutual
+@[simp] theorem tyAt_nil : ∀ T : Ty, tyAt [] T = T
+  | .TypeParameter _ => rfl
+  | .TupleType ts => by simp only [tyAt, tysAt_nil ts]
+  | .SetType u => by simp only [tyAt, tyAt_nil u]
+  | .BagType u => by simp only [tyAt, tyAt_nil u]
+  | .MapType u w => by simp only [tyAt, tyAt_nil u, tyAt_nil w]
+  | .FunctionType ts u => by simp only [tyAt, tysAt_nil ts, tyAt_nil u]
+  | .ADTType _ ts => by simp only [tyAt, tysAt_nil ts]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .RefinementType _ _ _
+  | .PiType _ _ | .SigmaType _ _ => rfl
+theorem tysAt_nil : ∀ ts : List Ty, tysAt [] ts = ts
+  | [] => rfl
+  | t :: ts => by simp only [tysAt, tyAt_nil t, tysAt_nil ts]
+end
+
+/-- The type arguments `tps` are the types `θ`, closed and without refinements, where the type
 parameters have the types `Θ`. -/
-def TysAt (Θ : List (Id × Ty)) : List Ty → List Ty → Prop
-  | [], [] => True
-  | t :: ts, u :: us => (atomTy u = true ∧ (t = u ∨ ∃ a, t = .TypeParameter a ∧
-    Θ.lookup a = some u)) ∧ TysAt Θ ts us
-  | _, _ => False
+def TysAt (Θ : List (Id × Ty)) (tps θ : List Ty) : Prop :=
+  tps.map (tyAt Θ) = θ ∧ closedTys θ = true ∧ erase_all θ = θ
 
 /-- The type parameters have the types `Θ` in the type environment of `env`. -/
 def TyOk (O : Oracle) (Θ : List (Id × Ty)) (env : Env) : Prop :=
@@ -1175,30 +1228,68 @@ theorem tyOk_types {O : Oracle} {Θ : List (Id × Ty)} {env env' : Env} (h : TyO
     (he : env_types env' = env_types env) : TyOk O Θ env' := fun a u hu => by
   rw [he]; exact h a u hu
 
-theorem resolve_atom {O : Oracle} (hO : O.Sound) (tenv : List TypeBinding) {u : Ty}
-    (h : atomTy u = true) : O.resolve tenv u = u := by
-  cases u <;> simp [atomTy] at h <;> rw [hO.resolve]
+mutual
+/-- A type at the instance `Θ` of the type parameters, to which it resolves where it is closed
+there. -/
+theorem resolve_tyAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
+    (hT : TyOk O Θ env) : ∀ {t : Ty}, closedTy (tyAt Θ t) = true →
+      O.resolve (env_types env) t = tyAt Θ t
+  | .TypeParameter a, h => by
+    simp only [tyAt] at h ⊢
+    cases hl : Θ.lookup a with
+    | none => simp [hl, closedTy] at h
+    | some u => simp only [Option.getD_some]; exact hT a u hl
+  | .TupleType ts, h => by
+    simp only [tyAt, closedTy] at h ⊢
+    rw [hO.resolve]; dsimp only; rw [resolve_tysAt hO hT h]
+  | .SetType u, h => by
+    simp only [tyAt, closedTy] at h ⊢
+    rw [hO.resolve]; dsimp only; rw [resolve_tyAt hO hT h]
+  | .BagType u, h => by
+    simp only [tyAt, closedTy] at h ⊢
+    rw [hO.resolve]; dsimp only; rw [resolve_tyAt hO hT h]
+  | .MapType u w, h => by
+    simp only [tyAt, closedTy, Bool.and_eq_true] at h ⊢
+    rw [hO.resolve]; dsimp only; rw [resolve_tyAt hO hT h.1, resolve_tyAt hO hT h.2]
+  | .FunctionType ts u, h => by
+    simp only [tyAt, closedTy, Bool.and_eq_true] at h ⊢
+    rw [hO.resolve]; dsimp only; rw [resolve_tysAt hO hT h.1, resolve_tyAt hO hT h.2]
+  | .ADTType s ts, h => by
+    simp only [tyAt, closedTy] at h ⊢
+    rw [hO.resolve]; dsimp only; rw [resolve_tysAt hO hT h]
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .PropType, h
+  | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp only [tyAt] at h ⊢; exact resolve_closed hO _ h
+theorem resolve_tysAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
+    (hT : TyOk O Θ env) : ∀ {ts : List Ty}, closedTys (tysAt Θ ts) = true →
+      O.resolve_all (env_types env) ts = tysAt Θ ts
+  | [], _ => by rw [hO.resolve_all]; rfl
+  | t :: ts, h => by
+    simp only [tysAt, closedTys, Bool.and_eq_true] at h ⊢
+    rw [hO.resolve_all]
+    show O.resolve _ t :: O.resolve_all _ ts = _
+    rw [resolve_tyAt hO hT h.1, resolve_tysAt hO hT h.2]
+end
+
+/-- Type arguments at the instance `Θ` of the type parameters, which resolve to it where they
+are closed there. -/
+theorem resolve_all_tyAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
+    (hT : TyOk O Θ env) {tps : List Ty} (h : closedTys (tps.map (tyAt Θ)) = true) :
+    O.resolve_all (env_types env) tps = tps.map (tyAt Θ) := by
+  rw [← tysAt_eq_map] at h ⊢
+  exact resolve_tysAt hO hT h
 
 /-- Type arguments of their types resolve to them. -/
 theorem tysAt_resolve {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
-    (hT : TyOk O Θ env) : ∀ {tps θ : List Ty}, TysAt Θ tps θ →
-      O.resolve_all (env_types env) tps = θ
-  | [], [], _ => by rw [hO.resolve_all]
-  | t :: ts, u :: us, ⟨⟨hu, h⟩, hs⟩ => by
-    rw [hO.resolve_all]
-    show O.resolve _ t :: O.resolve_all _ ts = u :: us
-    rw [tysAt_resolve hO hT hs]
-    rcases h with rfl | ⟨a, rfl, ha⟩
-    · rw [resolve_atom hO _ hu]
-    · rw [hT a u ha]
-  | [], _ :: _, h | _ :: _, [], h => h.elim
+    (hT : TyOk O Θ env) {tps θ : List Ty} (h : TysAt Θ tps θ) :
+    O.resolve_all (env_types env) tps = θ := by
+  obtain ⟨rfl, hc, -⟩ := h
+  exact resolve_all_tyAt hO hT hc
 
 /-- Type arguments of their types erase to them. -/
-theorem tysAt_erase {Θ : List (Id × Ty)} : ∀ {tps θ : List Ty}, TysAt Θ tps θ → erase_all θ = θ
-  | [], [], _ => by simp [erase_all]
-  | _ :: _, u :: _, ⟨⟨hu, _⟩, hs⟩ => by
-    cases u <;> simp [atomTy] at hu <;> simp [erase_all, erase, tysAt_erase hs]
-  | [], _ :: _, h | _ :: _, [], h => h.elim
+theorem tysAt_erase {Θ : List (Id × Ty)} {tps θ : List Ty} (h : TysAt Θ tps θ) :
+    erase_all θ = θ := h.2.2
 
 /-- The type parameters of a function, where its type arguments resolve to `θ`, have the types
 of `θ` in the type environment of its body. -/
@@ -1232,10 +1323,10 @@ abbrev Codes := Int → Option (Value → Prop)
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program up to the names of
-the constructors, which are those of `K`. -/
-inductive VR (K : Id → Option Id) (C : Codes) : Value → Value → Prop where
+the constructors, which are those that `K` gives them at their type arguments. -/
+inductive VR (K : Id → List Ty → Option Id) (C : Codes) : Value → Value → Prop where
   | prim {v : Value} (h : IsPrim v = true) : VR K C v v
-  | adt {c c' : Id} {tps tps' : List Ty} {vs vs' : List Value} (h : K c = some c')
+  | adt {c c' : Id} {tps tps' : List Ty} {vs vs' : List Value} (h : K c tps = some c')
       (hs : VRs K C vs vs') : VR K C (.ADTV c tps vs) (.ADTV c' tps' vs')
   | tuple {vs vs' : List Value} (hs : VRs K C vs vs') : VR K C (.TupleV vs) (.TupleV vs')
   | code {ps : List Param} {body : Expr} {env : Env} {j : Int} {B : Value → Prop}
@@ -1253,7 +1344,7 @@ inductive VR (K : Id → Option Id) (C : Codes) : Value → Value → Prop where
       (hB : erase B = erase B')
       (hp : ∀ a b, MapEntry.MapEntry a b ∈ es → IsPrim a = true ∧ IsPrim b = true)
       (hd : IsPrim d = true) : VR K C (.MapV A B es d) (.MapV A' B' es d)
-inductive VRs (K : Id → Option Id) (C : Codes) : List Value → List Value → Prop where
+inductive VRs (K : Id → List Ty → Option Id) (C : Codes) : List Value → List Value → Prop where
   | nil : VRs K C [] []
   | cons {v v' : Value} {vs vs' : List Value} (h : VR K C v v') (hs : VRs K C vs vs') :
       VRs K C (v :: vs) (v' :: vs')
@@ -1287,11 +1378,11 @@ theorem pw_pm {R : Value → Value → Prop} :
   | [], _ :: _, h | _ :: _, [], h => by simp [Pw] at h
 
 /-- The value `v` is of the kind `e` of elements. -/
-abbrev HE (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (e : EK)
+abbrev HE (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (e : EK)
     (v : Value) : Prop := Has T Cd e.lk v
 
 /-- The value `v` of the input of the kind `e` is lowered to `v'`. -/
-def VE (K : Id → Option Id) (C : Codes) : EK → Value → Value → Prop
+def VE (K : Id → List Ty → Option Id) (C : Codes) : EK → Value → Value → Prop
   | .prim p, v, v' => p.ofV v ∧ v' = v
   | .wrap w, v, v' => ∃ i tps, v = .GenericV w.1 i ∧ v' = .ADTV w.2 tps [.IntV i]
   | .data _, v, v' => VR K C v v'
@@ -1300,27 +1391,27 @@ def VE (K : Id → Option Id) (C : Codes) : EK → Value → Value → Prop
 
 /-- The elements `xs` of a set of the input of the kind `e` are lowered to `xs'`, position by
 position. -/
-abbrev VEs (K : Id → Option Id) (C : Codes) (e : EK) : List Value → List Value → Prop :=
+abbrev VEs (K : Id → List Ty → Option Id) (C : Codes) (e : EK) : List Value → List Value → Prop :=
   Pw (VE K C e)
 
 /-- The entries `xs` of a map of the input are lowered to `xs'`, position by position, their
 keys of the kind `k` and their values of the kind `w`. -/
-abbrev VEntries (K : Id → Option Id) (C : Codes) (k w : EK) :
+abbrev VEntries (K : Id → List Ty → Option Id) (C : Codes) (k w : EK) :
     List MapEntry → List MapEntry → Prop :=
   PwE (VE K C k) (VE K C w)
 
 /-- The elements `xs` of a set of the input of the kind `e` are lowered to `xs'`, member by
 member: each of `xs` is lowered to one of `xs'`, and each of `xs'` is what one of `xs` is lowered
 to. -/
-def MS (K : Id → Option Id) (C : Codes) (e : EK) (xs xs' : List Value) : Prop :=
+def MS (K : Id → List Ty → Option Id) (C : Codes) (e : EK) (xs xs' : List Value) : Prop :=
   Pm (VE K C e) xs xs'
 
 /-- The value `v` of the input is of the kind `e` and is lowered to `v'`. -/
-def VH (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
-    (K : Id → Option Id) (C : Codes) (e : EK) (v v' : Value) : Prop :=
+def VH (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop)
+    (K : Id → List Ty → Option Id) (C : Codes) (e : EK) (v v' : Value) : Prop :=
   Has T Cd e.lk v ∧ VE K C e v v'
 
-theorem vr_prim {K : Id → Option Id} {v v' : Value} (h : VR K C v v') (hp : IsPrim v = true) :
+theorem vr_prim {K : Id → List Ty → Option Id} {v v' : Value} (h : VR K C v v') (hp : IsPrim v = true) :
     v' = v := by
   cases h with
   | prim _ => rfl
@@ -1331,7 +1422,7 @@ theorem vr_prim {K : Id → Option Id} {v v' : Value} (h : VR K C v v') (hp : Is
   | set _ _ => simp [IsPrim] at hp
   | map _ _ _ _ => simp [IsPrim] at hp
 
-theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {v v' : Value}
+theorem vr_has {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {v v' : Value}
     (h : VR K C v v') : ∀ {k : LK}, Has T Cd k v → k = .int ∨ k = .prim → v' = v
   | _, .int _, _ => vr_prim h rfl
   | _, .prim hp, _ => vr_prim h hp
@@ -1346,17 +1437,17 @@ theorem vr_has {K : Id → Option Id} {T : Id → Option (Id × List Ty × List 
     by simp at hk
 
 /-- The codes that the function values passed to each dispatcher may have (`ct`), checked also
-inside data, through the kinds of the fields of each constructor (`fk`); `plain` checks nothing,
+inside data, through the kinds of the fields of each constructor at its type arguments (`fk`); `plain` checks nothing,
 as by default. `wk` gives the types that the variables of the query that witness function values
 are coded at. -/
 structure DCodes where
   ct : Id → Int → Bool
-  fk : Id → Option (List LK)
+  fk : Id → List Ty → Option (List LK)
   plain : Bool
   wk : List (Id × Ty)
 
 /-- No check of the codes. -/
-def DCodes.all : DCodes := ⟨fun _ _ => true, fun _ => none, true, []⟩
+def DCodes.all : DCodes := ⟨fun _ _ => true, fun _ _ => none, true, []⟩
 
 /-- The codes `C` of the dispatcher `h` that `CT` accepts: the codes that the function values
 passed where `h` applies them may have. -/
@@ -1373,7 +1464,7 @@ inductive DF (CT : DCodes) : LK → Value → Value → Prop where
   | tuple {ks : List LK} {v v' : Value}
       (h : ∀ vs vs', v = .TupleV vs → v' = .TupleV vs' → DFs CT ks vs vs') : DF CT (.tuple ks) v v'
   | data {s c c' : Id} {tps tps' : List Ty} {ks : List LK} {vs vs' : List Value}
-      (hc : CT.fk c = some ks) (h : DFs CT ks vs vs') :
+      (hc : CT.fk c tps = some ks) (h : DFs CT ks vs vs') :
       DF CT (.data s) (.ADTV c tps vs) (.ADTV c' tps' vs')
   | dataNo {s : Id} {v v' : Value}
       (hv : ∀ c tps vs c' tps' vs', v = .ADTV c tps vs → v' = .ADTV c' tps' vs' → False) :
@@ -1390,13 +1481,13 @@ end
 
 /-- What the value `a` of the kind `w` of the input is lowered to, `b` is, with the codes that `CT`
 accepts: a lookup that finds `b` may find `a` in a map that is lowered in its place. -/
-def EntUp (K : Id → Option Id) (C : Codes) (CT : DCodes) (w : EK) (a b : Value) : Prop :=
+def EntUp (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes) (w : EK) (a b : Value) : Prop :=
   (∀ r, VE K C w a r → VE K C w b r) ∧ (CT.plain = true ∨ ∀ r, DF CT w.lk a r → DF CT w.lk b r)
 
-theorem entUp_refl {K : Id → Option Id} {C : Codes} {CT : DCodes} {w : EK} (a : Value) :
+theorem entUp_refl {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {w : EK} (a : Value) :
     EntUp K C CT w a a := ⟨fun _ h => h, .inr fun _ h => h⟩
 
-theorem EntUp.map {K : Id → Option Id} {C : Codes} {CT : DCodes} {w : EK} {a b r : Value}
+theorem EntUp.map {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {w : EK} {a b r : Value}
     (h : EntUp K C CT w a b) (hr : VE K C w a r ∧ (CT.plain = true ∨ DF CT w.lk a r)) :
     VE K C w b r ∧ (CT.plain = true ∨ DF CT w.lk b r) :=
   ⟨h.1 r hr.1, h.2.elim .inl fun h2 => hr.2.imp_right (h2 r)⟩
@@ -1407,7 +1498,7 @@ relates them, except that an integer of an uninterpreted sort is lowered to the 
 its wrapper, of any type arguments, and that the components of a tuple are of their kinds. The
 codes of function values of the kinds of a dispatcher `h` are those of `C` that `CT` accepts for
 `h`, also in data (by default all codes). -/
-def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
+def VK (K : Id → List Ty → Option Id) (C : Codes) (k : LK) (v v' : Value)
     (CT : DCodes := DCodes.all) : Prop :=
   match k, v, v' with
   | .int, v, v' => VR K C v v'
@@ -1446,7 +1537,7 @@ def VK (K : Id → Option Id) (C : Codes) (k : LK) (v v' : Value)
   | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
   | .str, v, v' => VR K C v v'
 /-- `VK` of each value, of the kind at its position. -/
-def VKs (K : Id → Option Id) (C : Codes) (ks : List LK) (vs vs' : List Value)
+def VKs (K : Id → List Ty → Option Id) (C : Codes) (ks : List LK) (vs vs' : List Value)
     (CT : DCodes := DCodes.all) : Prop :=
   match ks, vs, vs' with
   | [], [], [] => True
@@ -1491,8 +1582,8 @@ inductive NoCloK (S : Id → Prop) : LK → Prop where
   | tuple {ks : List LK} (h : ∀ k ∈ ks, NoCloK S k) : NoCloK S (.tuple ks)
 
 /-- A value of a kind of `NoCloK` has no function values in it. -/
-theorem has_noClo {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {S : Id → Prop} (hT : ∀ c s tps ks, T c = some (s, tps, ks) → S s → ∀ k ∈ ks, NoCloK S k)
+theorem has_noClo {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {S : Id → Prop} (hT : ∀ c s tps ks, T c tps = some (s, ks) → S s → ∀ k ∈ ks, NoCloK S k)
     {k : LK} {v : Value} (h : Has T Cd k v) (hg : NoCloK S k) : has_closure v = false := by
   induction h with
   | int => simp [has_closure]
@@ -1515,7 +1606,7 @@ theorem has_noClo {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
   | _ => cases hg
 
 mutual
-theorem vr_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
+theorem vr_mono {K : Id → List Ty → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
     ∀ {v v' : Value}, VR K C1 v v' → VR K C2 v v'
   | _, _, .prim h => .prim h
   | _, _, .adt h hs => .adt h (vrs_mono hle hs)
@@ -1524,32 +1615,32 @@ theorem vr_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
   | _, _, .prop p p' env env' => .prop p p' env env'
   | _, _, .set he hp => .set he hp
   | _, _, .map hA hB hp hd => .map hA hB hp hd
-theorem vrs_mono {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
+theorem vrs_mono {K : Id → List Ty → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
     ∀ {vs vs' : List Value}, VRs K C1 vs vs' → VRs K C2 vs vs'
   | _, _, .nil => .nil
   | _, _, .cons h hs => .cons (vr_mono hle h) (vrs_mono hle hs)
 end
 
-theorem vk_plain {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value} :
+theorem vk_plain {K : Id → List Ty → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value} :
     VK K C k v v' ↔ VR K C v v' := by
   cases k <;> simp [LK.plain] at hk <;> exact Iff.rfl
 
-theorem vk_of_vr {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
+theorem vk_of_vr {K : Id → List Ty → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
     (h : VR K C v v') : VK K C k v v' := (vk_plain hk).mpr h
 
 /-- A value of a kind of `LK.primLike` is primitive. -/
-theorem has_primLike {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem has_primLike {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {k : LK} (hk : k.primLike = true) {v : Value} (h : Has T Cd k v) : IsPrim v = true := by
   cases h <;> simp_all [LK.primLike, IsPrim]
 
 /-- A primitive value of a kind of `LK.primLike` is lowered to itself. -/
-theorem vk_primLike_eq {K : Id → Option Id} {k : LK} (hk : k.primLike = true) {v v' : Value}
+theorem vk_primLike_eq {K : Id → List Ty → Option Id} {k : LK} (hk : k.primLike = true) {v v' : Value}
     (hp : IsPrim v = true) (h : VK K C k v v' CT) : v' = v := by
   cases k <;> simp [LK.primLike] at hk <;> exact vr_prim h hp
 
 /-- Values of kinds of `LK.primLike` are lowered to themselves. -/
-theorem vks_primLike_eq {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.primLike = true →
+theorem vks_primLike_eq {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} : ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.primLike = true →
       Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT → vs' = vs
   | [], [], [], _, _, _ => rfl
   | [], [], _ :: _, _, _, h => by simp [VKs] at h
@@ -1565,7 +1656,7 @@ theorem vks_primLike_eq {T : Id → Option (Id × List Ty × List LK)} {Cd : Id 
 
 /-- `vk_of_vr` at a plain kind of no dispatcher and no data, whatever the codes of the
 dispatchers. -/
-theorem vk_of_vr_nc {K : Id → Option Id} {k : LK} (hk : k.plain = true)
+theorem vk_of_vr_nc {K : Id → List Ty → Option Id} {k : LK} (hk : k.plain = true)
     (hnc : ∀ h, k ≠ .code h) (hnd : ∀ s, k ≠ .data s) {v v' : Value} (h : VR K C v v') :
     VK K C k v v' CT := by
   cases k <;> simp [LK.plain] at hk
@@ -1574,13 +1665,13 @@ theorem vk_of_vr_nc {K : Id → Option Id} {k : LK} (hk : k.plain = true)
     | exact absurd rfl (hnc _)
     | exact absurd rfl (hnd _)
 
-theorem vk_code {K : Id → Option Id} {g : Id} {v v' : Value} :
+theorem vk_code {K : Id → List Ty → Option Id} {g : Id} {v v' : Value} :
     VK K C (.code g) v v' CT ↔ VR K C v v' ∧ (CT.plain = true ∨ DF CT (.code g) v v') := by
   simp only [VK]
   cases CT.plain <;> simp
 
 /-- A closure of the kind of a dispatcher has a code that `CT` accepts for it. -/
-theorem vk_code_clo {K : Id → Option Id} {g : Id} {ps : List Param} {b : Expr} {env : Env}
+theorem vk_code_clo {K : Id → List Ty → Option Id} {g : Id} {ps : List Param} {b : Expr} {env : Env}
     {v' : Value} (h : VK K C (.code g) (.ClosureV ps b env) v' CT) :
     ∃ j B, v' = .IntV j ∧ codesAt CT g C j = some B ∧ B (.ClosureV ps b env) := by
   obtain ⟨hr, hd⟩ := vk_code.mp h
@@ -1596,7 +1687,7 @@ theorem vk_code_clo {K : Id → Option Id} {g : Id} {ps : List Param} {b : Expr}
       | noClo hn => simp [has_closure] at hn
 
 /-- A closure with a code that `CT` accepts for a dispatcher is of its kind. -/
-theorem vk_code_of {K : Id → Option Id} {g : Id} {ps : List Param} {b : Expr} {env : Env}
+theorem vk_code_of {K : Id → List Ty → Option Id} {g : Id} {ps : List Param} {b : Expr} {env : Env}
     {j : Int} {B : Value → Prop} (hj : codesAt CT g C j = some B) (hb : B (.ClosureV ps b env)) :
     VK K C (.code g) (.ClosureV ps b env) (.IntV j) CT := by
   refine vk_code.mpr ⟨.code (codesAt_le _ _ _ _ _ hj) hb, ?_⟩
@@ -1609,7 +1700,7 @@ theorem vk_code_of {K : Id → Option Id} {g : Id} {ps : List Param} {b : Expr} 
     · cases hj
   · exact .inl rfl
 
-theorem vk_map_iff {K : Id → Option Id} {k w : EK} {A B A' B' : Ty} {xs xs' : List MapEntry}
+theorem vk_map_iff {K : Id → List Ty → Option Id} {k w : EK} {A B A' B' : Ty} {xs xs' : List MapEntry}
     {d d' : Value} :
     VK K C (.map k w) (.MapV A B xs d) (.MapV A' B' xs' d') CT ↔
       (VEntries K C k w xs xs' ∧ VE K C w d d') ∧
@@ -1617,14 +1708,14 @@ theorem vk_map_iff {K : Id → Option Id} {k w : EK} {A B A' B' : Ty} {xs xs' : 
   simp only [VK]
   cases CT.plain <;> simp
 
-theorem vk_data {K : Id → Option Id} {s : Id} {v v' : Value} :
+theorem vk_data {K : Id → List Ty → Option Id} {s : Id} {v v' : Value} :
     VK K C (.data s) v v' CT ↔ VR K C v v' ∧ (CT.plain = true ∨ DF CT (.data s) v v') := by
   simp only [VK]
   cases CT.plain <;> simp
 
 /-- A value of a plain kind relates to its lowered value where it does by `VR` and its codes of
 the kinds of the dispatchers are codes that `CT` accepts for them. -/
-theorem vk_of_vr_df {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
+theorem vk_of_vr_df {K : Id → List Ty → Option Id} {k : LK} (hk : k.plain = true) {v v' : Value}
     (h : VR K C v v') (hd : CT.plain = true ∨ DF CT k v v') : VK K C k v v' CT := by
   cases k <;> simp [LK.plain] at hk
   case data s => exact vk_data.mpr ⟨h, hd⟩
@@ -1632,7 +1723,7 @@ theorem vk_of_vr_df {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v v' 
   all_goals exact h
 
 /-- A primitive value relates to itself at every plain kind, whatever the codes. -/
-theorem vk_prim {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v : Value}
+theorem vk_prim {K : Id → List Ty → Option Id} {k : LK} (hk : k.plain = true) {v : Value}
     (hp : IsPrim v = true) : VK K C k v v CT := by
   refine vk_of_vr_df hk (.prim hp) ?_
   · cases hp' : CT.plain
@@ -1646,7 +1737,7 @@ theorem vk_prim {K : Id → Option Id} {k : LK} (hk : k.plain = true) {v : Value
 
 /-- A value of a plain kind relates to its lowered value as `VR` does, where the codes of each
 dispatcher are among the codes. -/
-theorem vr_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true)
+theorem vr_of_vk {K : Id → List Ty → Option Id} {k : LK} (hk : k.plain = true)
     {v v' : Value} (h : VK K C k v v' CT) : VR K C v v' := by
   cases k <;> simp [LK.plain] at hk
   case data s => exact (vk_data.mp h).1
@@ -1654,7 +1745,7 @@ theorem vr_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true)
   all_goals exact h
 
 /-- The codes of a value of a plain kind are codes that `CT` accepts. -/
-theorem df_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true) (hp : CT.plain = false)
+theorem df_of_vk {K : Id → List Ty → Option Id} {k : LK} (hk : k.plain = true) (hp : CT.plain = false)
     {v v' : Value} (h : VK K C k v v' CT) : DF CT k v v' := by
   cases k <;> simp [LK.plain] at hk
   case data s =>
@@ -1667,7 +1758,7 @@ theorem df_of_vk {K : Id → Option Id} {k : LK} (hk : k.plain = true) (hp : CT.
     · exact h
   all_goals exact .other (by simp) (by simp) (by simp)
 
-theorem vks_vrs {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value},
+theorem vks_vrs {K : Id → List Ty → Option Id} : ∀ {ks : List LK} {vs vs' : List Value},
     ks.all LK.plain = true → VKs K C ks vs vs' CT → VRs K C vs vs'
   | [], [], [], _, _ => .nil
   | k :: ks, v :: vs, v' :: vs', hp, h => by
@@ -1677,12 +1768,12 @@ theorem vks_vrs {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value
   | [], [], _ :: _, _, h | [], _ :: _, _, _, h | _ :: _, [], _, _, h
   | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
 
-theorem vk_tuple_inv {K : Id → Option Id} {ks : List LK} {vs : List Value} {t : Value}
+theorem vk_tuple_inv {K : Id → List Ty → Option Id} {ks : List LK} {vs : List Value} {t : Value}
     (h : VK K C (.tuple ks) (.TupleV vs) t CT) : ∃ vs', t = .TupleV vs' ∧ VKs K C ks vs vs' CT := by
   cases t <;> simp only [VK] at h
   exact ⟨_, rfl, h⟩
 
-theorem vks_length {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Value},
+theorem vks_length {K : Id → List Ty → Option Id} : ∀ {ks : List LK} {vs vs' : List Value},
     VKs K C ks vs vs' CT → vs.length = vs'.length ∧ ks.length = vs.length
   | [], [], [], _ => ⟨rfl, rfl⟩
   | _ :: _, _ :: _, _ :: _, h => by
@@ -1693,7 +1784,7 @@ theorem vks_length {K : Id → Option Id} : ∀ {ks : List LK} {vs vs' : List Va
     simp [VKs] at h
 
 /-- A value of a kind that is in another relates to its lowered value at both. -/
-theorem dfs_of_vks {K : Id → Option Id} (hp : CT.plain = false) :
+theorem dfs_of_vks {K : Id → List Ty → Option Id} (hp : CT.plain = false) :
     ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.plain = true → VKs K C ks vs vs' CT →
       DFs CT ks vs vs'
   | [], [], [], _, _ => .nil
@@ -1706,9 +1797,9 @@ theorem dfs_of_vks {K : Id → Option Id} (hp : CT.plain = false) :
 
 /-- Data constructed from fields of their kinds relates to its lowering at the kind of its
 datatype, where `CT` reads the kinds of the fields of the constructor. -/
-theorem vk_adt_df {K : Id → Option Id} {c c' s : Id} {tps tps' : List Ty} {ks : List LK}
-    {vs vs' : List Value} (hc : K c = some c') (hp : ks.all LK.plain = true)
-    (hfk : CT.plain = false → CT.fk c = some ks) (h : VKs K C ks vs vs' CT) :
+theorem vk_adt_df {K : Id → List Ty → Option Id} {c c' s : Id} {tps tps' : List Ty} {ks : List LK}
+    {vs vs' : List Value} (hc : K c tps = some c') (hp : ks.all LK.plain = true)
+    (hfk : CT.plain = false → CT.fk c tps = some ks) (h : VKs K C ks vs vs' CT) :
     VK K C (.data s) (.ADTV c tps vs) (.ADTV c' tps' vs') CT := by
   refine vk_data.mpr ⟨.adt hc (vks_vrs hp h), ?_⟩
   cases hpl : CT.plain
@@ -1717,7 +1808,7 @@ theorem vk_adt_df {K : Id → Option Id} {c c' s : Id} {tps tps' : List Ty} {ks 
 
 mutual
 /-- `VK` at some codes of the dispatchers is `VK` without checking the codes. -/
-theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+theorem vk_all {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} :
     ∀ {k : LK} {v v' : Value}, VK K C k v v' CT → VK K C k v v'
   | .tuple ks, v, v', h => by
     cases v <;> cases v' <;> first | exact vks_all h | exact (h : False).elim
@@ -1742,7 +1833,7 @@ theorem vk_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
   | .bv _ _, _, _, h | .real, _, _, h | .char, _, _, h
   | .unit, _, _, h | .sbv _, _, _, h | .fp _ _, _, _, h | .rm, _, _, h | .str, _, _, h => h
 /-- `vk_all` of each value. -/
-theorem vks_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+theorem vks_all {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} :
     ∀ {ks : List LK} {vs vs' : List Value}, VKs K C ks vs vs' CT → VKs K C ks vs vs'
   | [], [], [], h => h
   | _ :: _, _ :: _, _ :: _, h => ⟨vk_all h.1, vks_all h.2⟩
@@ -1750,7 +1841,7 @@ theorem vks_all {K : Id → Option Id} {C : Codes} {CT : DCodes} :
     (h : False).elim
 end
 
-theorem vk_sub {K : Id → Option Id} {k k' : LK} (hs : Sub k k' = true)
+theorem vk_sub {K : Id → List Ty → Option Id} {k k' : LK} (hs : Sub k k' = true)
     {v v' : Value} (h : VK K C k v v' CT) : VK K C k' v v' CT := by
   cases k <;> cases k' <;> simp [Sub] at hs
   all_goals first
@@ -1868,36 +1959,6 @@ def PrimPs (Θ : List (Id × Ty)) : List Param → List Param → List LK → Pr
     (T' = T ∨ ∃ a, T = .TypeParameter a ∧ Θ.lookup a = some T') ∧
     ((T' = .IntegerType ∧ k = .int) ∨ (T' = .BooleanType ∧ k = .prim)) ∧ PrimPs Θ ps ps' ks
   | _, _, _ => False
-
-/-- A type at the instance `Θ` of the type parameters. -/
-def tyAt (Θ : List (Id × Ty)) : Ty → Ty
-  | .TypeParameter a => (Θ.lookup a).getD (.TypeParameter a)
-  | T => T
-
-@[simp] theorem tyAt_nil (T : Ty) : tyAt [] T = T := by
-  cases T <;> rfl
-
-/-- Type arguments at the instance `Θ` of the type parameters, which resolve to it where they
-are closed there. -/
-theorem resolve_all_tyAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : Env}
-    (hT : TyOk O Θ env) : ∀ {tps : List Ty}, closedTys (tps.map (tyAt Θ)) = true →
-      O.resolve_all (env_types env) tps = tps.map (tyAt Θ)
-  | [], _ => by rw [hO.resolve_all]; rfl
-  | t :: ts, h => by
-    simp only [List.map_cons, closedTys, Bool.and_eq_true] at h
-    rw [hO.resolve_all]
-    show O.resolve _ t :: O.resolve_all _ ts = tyAt Θ t :: ts.map (tyAt Θ)
-    rw [resolve_all_tyAt hO hT h.2]
-    congr 1
-    cases t
-    all_goals first
-      | exact resolve_closed hO _ h.1
-      | (rename_i a
-         have h1 := h.1
-         simp only [tyAt] at h1 ⊢
-         cases hl : Θ.lookup a with
-         | none => simp [hl, closedTy] at h1
-         | some u => simp only [Option.getD_some]; exact hT a u hl)
 
 /-- The parameters `ps` at the instance `Θ` of the type parameters. -/
 def instParams (Θ : List (Id × Ty)) (ps : List Param) : List Param :=
@@ -2078,43 +2139,6 @@ def exprEq (_ : Nat) (e e' : Expr) : Bool := exprBeq e e'
 theorem exprEq_eq (n : Nat) (e e' : Expr) (h : exprEq n e e' = true) : e = e' :=
   exprBeq_eq e e' h
 
-/-- `TysAt`, as a check. -/
-def tysAtB (Θ : List (Id × Ty)) : List Ty → List Ty → Bool
-  | [], [] => true
-  | t :: ts, u :: us => atomTy u && (tyEq 100 t u || (match t with
-      | .TypeParameter a => (match Θ.lookup a with
-        | some u' => tyEq 100 u' u
-        | none => false)
-      | _ => false)) && tysAtB Θ ts us
-  | _, _ => false
-
-theorem tysAt_of {Θ : List (Id × Ty)} : ∀ {tps θ : List Ty}, tysAtB Θ tps θ = true →
-    TysAt Θ tps θ
-  | [], [], _ => trivial
-  | t :: ts, u :: us, h => by
-    simp only [tysAtB, Bool.and_eq_true, Bool.or_eq_true] at h
-    obtain ⟨⟨hu, h | h⟩, hs⟩ := h
-    · exact ⟨⟨hu, .inl (tyEq_eq _ _ _ h)⟩, tysAt_of hs⟩
-    · split at h
-      · next a =>
-        split at h
-        · next u' hl => exact ⟨⟨hu, .inr ⟨a, rfl, by rw [hl, tyEq_eq _ _ _ h]⟩⟩, tysAt_of hs⟩
-        · cases h
-      · cases h
-  | [], _ :: _, h | _ :: _, [], h => by simp [tysAtB] at h
-
-/-- The type arguments `tps` of a call of `f` are of the types of its instance, if it has one. -/
-def finstOk (S : LSig) (f : Id) (tps : List Ty) : Bool :=
-  match S.finst f with
-  | some θ => tysAtB S.tenv tps θ
-  | none => true
-
-theorem finstOk_spec {S : LSig} {f : Id} {tps : List Ty} (h : finstOk S f tps = true) :
-    ∀ θ, S.finst f = some θ → TysAt S.tenv tps θ := by
-  intro θ hθ
-  simp only [finstOk, hθ] at h
-  exact tysAt_of h
-
 theorem paramsEq_eq {n : Nat} {ps ps' : List Param} (h : paramsEq n ps ps' = true) :
     ps = ps' := by
   simp only [paramsEq, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
@@ -2125,6 +2149,79 @@ def tysEqB (Ts Ts' : List Ty) : Bool := tysBeq Ts Ts'
 
 theorem tysEqB_eq {Ts Ts' : List Ty} (h : tysEqB Ts Ts' = true) : Ts = Ts' :=
   tysBeq_eq Ts Ts' h
+
+/-- `TysAt`, as a check. -/
+def tysAtB (Θ : List (Id × Ty)) (tps θ : List Ty) : Bool :=
+  tysEqB (tps.map (tyAt Θ)) θ && closedTys θ && tysEqB (erase_all θ) θ
+
+theorem tysAt_of {Θ : List (Id × Ty)} {tps θ : List Ty} (h : tysAtB Θ tps θ = true) :
+    TysAt Θ tps θ := by
+  simp only [tysAtB, Bool.and_eq_true] at h
+  exact ⟨tysEqB_eq h.1.1, h.1.2, tysEqB_eq h.2⟩
+
+/-- The constructions of `c` with the type arguments `tps` are lowered to those of `c'`: at all type
+arguments, or at those that `tps` are where the type parameters have the types of `S.tenv`. -/
+def LSig.CtorAt (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Prop :=
+  S.ctors1 c = some c' ∨ (closedTys (tps.map (tyAt S.tenv)) = true ∧
+    S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c')
+
+/-- The constructor of `LSig.CtorAt`. -/
+def LSig.ctorAt (S : LSig) (c : Id) (tps : List Ty) : Option Id :=
+  match S.ctors1 c with
+  | some c' => some c'
+  | none => if closedTys (tps.map (tyAt S.tenv)) then S.ctors c (erase_all (tps.map (tyAt S.tenv)))
+    else none
+
+theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt c tps = some c') :
+    S.CtorAt c tps c' := by
+  unfold LSig.ctorAt at h
+  split at h
+  · next hc => cases h; exact .inl hc
+  · split at h
+    · next hc => exact .inr ⟨hc, h⟩
+    · cases h
+
+/-- `LSig.CtorAt`, as a check. -/
+def LSig.ctorAtB (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Bool :=
+  S.ctors1 c == some c' || (closedTys (tps.map (tyAt S.tenv)) &&
+    S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c')
+
+theorem ctorAtB_spec {S : LSig} {c c' : Id} {tps : List Ty} (h : S.ctorAtB c tps c' = true) :
+    S.CtorAt c tps c' := by
+  simpa [LSig.ctorAtB, LSig.CtorAt] using h
+
+/-- The instance of the constructions of `c` with the type arguments `tps`, where these are closed,
+and the kinds of its fields. -/
+def LSig.kindsAt (S : LSig) (c : Id) (tps : List Ty) : Option (Id × List LK) :=
+  if closedTys (tps.map (tyAt S.tenv)) then S.kinds c (erase_all (tps.map (tyAt S.tenv))) else none
+
+theorem kindsAt_spec {S : LSig} {c : Id} {tps : List Ty} {r : Id × List LK}
+    (h : S.kindsAt c tps = some r) : closedTys (tps.map (tyAt S.tenv)) = true ∧
+      S.kinds c (erase_all (tps.map (tyAt S.tenv))) = some r := by
+  unfold LSig.kindsAt at h
+  split at h
+  · next hc => exact ⟨hc, h⟩
+  · cases h
+
+/-- The function that the calls of `f` with the type arguments `tps` are lowered to calls of, with
+the kinds of its parameters and of its result: whatever the type arguments, or at the instance
+that they are of. -/
+def LSig.funAt (S : LSig) (f : Id) (tps : List Ty) : Option (Id × List LK × LK) :=
+  match S.funs f none with
+  | some r => some r
+  | none =>
+    if tysAtB S.tenv tps (tps.map (tyAt S.tenv)) then S.funs f (some (tps.map (tyAt S.tenv)))
+    else none
+
+theorem funAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × List LK × LK}
+    (h : S.funAt f tps = some r) :
+    ∃ o, S.funs f o = some r ∧ ∀ θ, o = some θ → TysAt S.tenv tps θ := by
+  unfold LSig.funAt at h
+  split at h
+  · next hr => cases h; exact ⟨none, hr, by simp⟩
+  · split at h
+    · next hc => exact ⟨_, h, fun θ hθ => by cases hθ; exact tysAt_of hc⟩
+    · cases h
 
 /-- The operations whose operands are matched position by position, by a tag. -/
 def kids : Expr → Option (Nat × List Expr)
@@ -2353,7 +2450,7 @@ def tupKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option (Li
   | .Variable x => match Γ x with
     | some (_, .tuple ks) => some ks
     | _ => none
-  | .FunctionInvocation f _ _ => match S.funs f with
+  | .FunctionInvocation f tps _ => match S.funAt f tps with
     | some (_, _, .tuple ks) => some ks
     | _ => none
   | .TupleSelect a i => match tupKindOf S Γ a with
@@ -2370,7 +2467,7 @@ def tupdKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option (I
   | .Variable x => match Γ x with
     | some (_, .tupd c ks) => some (c, ks)
     | _ => none
-  | .FunctionInvocation f _ _ => match S.funs f with
+  | .FunctionInvocation f tps _ => match S.funAt f tps with
     | some (_, _, .tupd c ks) => some (c, ks)
     | _ => none
   | .TupleSelect a i => match (tupKindOf S Γ a).orElse fun _ => (tupdKindOf S Γ a).map (·.2) with
@@ -2387,12 +2484,13 @@ def dataKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
   | .Variable x => match Γ x with
     | some (_, .data s) => some s
     | _ => none
-  | .FunctionInvocation f _ _ => match S.funs f with
+  | .FunctionInvocation f tps _ => match S.funAt f tps with
     | some (_, _, .data s) => some s
     | _ => none
-  | .ADT c _ _ => (S.kinds c).map (·.1)
-  | .ADTSelector _ f => match S.fieldKinds f with
-    | some (_, .data s) => some s
+  | .ADT c tps _ => (S.kindsAt c tps).map (·.1)
+  | .ADTSelector a f =>
+    match (dataKindOf S Γ a <|> (S.insts f).head?).bind (S.fieldKinds · f) with
+    | some (.data s) => some s
     | _ => none
   | .MapApply m _ => match mapKindOf Γ 100 m with
     | some (_, .data s) => some s
@@ -2407,9 +2505,22 @@ def dataKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option Id
   | .Assume _ b => dataKindOf S Γ b
   | _ => none
 
+/-- The instances that the value `a`, of which the constructor or the field `f` is read, may be
+of: its instance, where `dataKindOf` finds it, or any that has `f`. -/
+def LSig.instsOf (S : LSig) (Γ : Id → Option (Expr × LK)) (a : Expr) (f : Id) : List Id :=
+  match dataKindOf S Γ a with
+  | some s => [s]
+  | none => S.insts f
+
 /-- The kind of the elements of a datatype whose equality is kept that `a` is a value of. -/
 def dataElemOf (S : LSig) (Γ : Id → Option (Expr × LK)) (a : Expr) : Option EK :=
   (dataKindOf S Γ a).bind fun s => if S.eqSorts s then some (.data s) else none
+
+/-- The kind of the elements of the type of the sort `s` at the type arguments `tps`, where the
+equality of their instance is kept. -/
+def LSig.elemOf (S : LSig) (s : Id) (tps : List Ty) : Option EK :=
+  let i := S.instOf s (erase_all (tps.map (tyAt S.tenv)))
+  if S.eqSorts i then some (.data i) else none
 
 /-- The element kind of a type for `elemKindOf`. -/
 def tyElemOf (S : LSig) : Ty → Option EK
@@ -2419,7 +2530,7 @@ def tyElemOf (S : LSig) : Ty → Option EK
   | .BVType s w => some (.prim (.bv s w))
   | .StringType => some (.prim .str)
   | .TypeParameter a => (S.wraps a).map fun (c, _) => .wrap (a, c)
-  | .ADTType s _ => if S.eqSorts s then some (.data s) else none
+  | .ADTType s tps => S.elemOf s tps
   | .SetType A => (tyElemOf S A).map .set
   | .RefinementType _ U _ => tyElemOf S U
   | _ => none
@@ -2434,13 +2545,13 @@ def elemKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Nat → Expr → O
   | n + 1, .SetAdd t a => (elemKindOf S Γ n t).orElse fun _ => dataElemOf S Γ a
   | n + 1, .SetUnion t u | n + 1, .SetIntersection t u
   | n + 1, .SetDifference t u => (elemKindOf S Γ n t).orElse fun _ => elemKindOf S Γ n u
-  | _ + 1, .FunctionInvocation f _ _ => match S.funs f with
+  | _ + 1, .FunctionInvocation f tps _ => match S.funAt f tps with
     | some (_, _, .set e) | some (_, _, .mset e) => some e
     | _ => none
   | _ + 1, .FiniteSet es T => match T with
     | .IntegerType => some (.prim .int)
     | .BooleanType => some (.prim .bool)
-    | .ADTType s _ => if S.eqSorts s then some (.data s) else none
+    | .ADTType s tps => S.elemOf s tps
     | .SetType A => (tyElemOf S A).map .set
     | .RefinementType _ U _ => tyElemOf S U
     | _ => es.findSome? (dataElemOf S Γ)

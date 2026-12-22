@@ -24,7 +24,7 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
 /-- The values `us` of the parameters of a quantifier of the input and those, `us'`, of the
 parameters of the quantifier of the query, of the kinds `ks`: each is of its kind and related to
 the other. -/
-def DataVs (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
+def DataVs (K : Id → List Ty → Option Id) (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop)
     (C : Codes) (CT : DCodes) : List LK → List Value → List Value → Prop
   | [], [], [] => True
   | k :: ks, u :: us, u' :: us' => Has T Cd k u ∧ VK K C k u u' CT ∧ DataVs K T Cd C CT ks us us'
@@ -32,7 +32,7 @@ def DataVs (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK))
 
 /-- Binding a parameter of the input to a value of its kind and the parameter of the query to
 the value it is lowered to keeps the variables of `Γ` related. -/
-theorem envOk_forallV {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem envOk_forallV {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     {x x' : Id} {k : LK} {u u' : Value}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) (hk : Has T Cd k u)
@@ -71,7 +71,7 @@ theorem envOk_forallV {K : Id → Option Id} {T : Id → Option (Id × List Ty �
 
 /-- The variables of `Γ` in the body of a quantifier, where its parameters are the values `us` in
 the input and `us'` in the query. -/
-theorem envOk_forallsV {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem envOk_forallsV {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) :
     ∀ {xs xs' : List Id} {ks : List LK} {us us' : List Value} {bs bs' : List Binding},
@@ -209,7 +209,7 @@ theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
       simp only [Bool.and_eq_true]
       exact ⟨hPs, hr'⟩
 
-theorem dataVs_len {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} :
+theorem dataVs_len {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} :
     ∀ {ks : List LK} {us us' : List Value}, DataVs K T Cd C CT ks us us' → us.length = us'.length
   | [], [], [], _ => rfl
   | _ :: _, _ :: _, _ :: _, ⟨_, _, h⟩ => by simp only [List.length_cons, dataVs_len h]

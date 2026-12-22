@@ -27,12 +27,12 @@ theorem dfs_noClo {CT : DCodes} : ∀ {ks : List LK} {vs vs' : List Value},
   | [], _ :: _, _, _, h, _ | _ :: _, [], _, _, h, _ => by simp at h
   | [], [], _ :: _, _, _, h | _ :: _, _ :: _, [], _, _, h => by simp at h
 
-theorem vrs_length {K : Id → Option Id} {C : Codes} : ∀ {vs vs' : List Value}, VRs K C vs vs' →
+theorem vrs_length {K : Id → List Ty → Option Id} {C : Codes} : ∀ {vs vs' : List Value}, VRs K C vs vs' →
     vs.length = vs'.length
   | _, _, .nil => rfl
   | _, _, .cons _ h => by simp [vrs_length h]
 
-theorem vks_of_dfs {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+theorem vks_of_dfs {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} :
     ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.plain = true → VRs K C vs vs' →
       DFs CT ks vs vs' → VKs K C ks vs vs' CT
   | [], _, _, _, .nil, _ => by simp [VKs]
@@ -41,15 +41,15 @@ theorem vks_of_dfs {K : Id → Option Id} {C : Codes} {CT : DCodes} :
     simp only [VKs]
     exact ⟨vk_of_vr_df hp.1 h (.inr hd), vks_of_dfs hp.2 hs hds⟩
 
-theorem has_tuple_length {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} :
+theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
     ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → ks.length = vs.length
   | [], [], _ => rfl
   | _ :: _, _ :: _, .tupleCons _ h => by simp [has_tuple_length h]
 
 section
 variable {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {P Q : Program} {E : Id → Bool}
-  {Fn : Id → Ty → Bool} {D : Id → List Ty → Bool} {T : Id → Option (Id × List Ty × List LK)}
-  {Cd : Id → Value → Prop} {K : Id → Option Id} {C : Codes} {CT : DCodes}
+  {Fn : Id → Ty → Bool} {D : Id → List Ty → Bool} {T : Id → List Ty → Option (Id × List LK)}
+  {Cd : Id → Value → Prop} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes}
   (hD : ∀ s tps, D s tps = true → xSort P E Fn D T s tps = true)
   (hfk : ∀ c, CT.fk c = (T c).map (·.2.2)) (hp : CT.plain = false)
   (hInj : ∀ c d c', K c = some c' → K d = some c' → c = d)

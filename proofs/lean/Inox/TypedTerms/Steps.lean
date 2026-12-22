@@ -52,7 +52,7 @@ structure TRef where
   A : Ty
 
 section Defs
-variable [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+variable [FunTyping] [FunCodes] (D : List Data) (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes)
   (M : SmtModel)
 
 /-- The value of `t` in `M` is that of the lowering `w` of the value `v` of the type `T`, whose
@@ -428,7 +428,7 @@ def sigmaRefs (D : List Data) (r : TRef) (ps : List Param) (U : Ty) : List TRef 
 /-- The fields of the constructor `i` of the datatype `dd` of Logos in the sort `sI` of the input
 that `z` holds a value of, of the type arguments `args`, where one constructor of the input is
 lowered to it. -/
-def ctorRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+def ctorRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
     (r : TRef) (sI : Id) (args : List Ty) (s : native_String) (dd : SmtDatatypeDecl) (i : Nat) :
     List TRef :=
   match dataOfSort D s dd, lookup_sort ss sI with
@@ -443,7 +443,7 @@ def ctorRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id
 
 /-- The terms that hold values of the parts of the type of `r`, each with the conditions under
 which it may not. -/
-def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
     (sc : Scan) (r : TRef) : List (List SmtTerm × TRef) :=
   match r.T with
   | .RefinementType _ U _ => [([], { r with T := U })]
@@ -484,7 +484,7 @@ def aliasSteps (defs : List (SmtTerm × SmtTerm)) (r : TRef) : List (List SmtTer
     else if c = r.z then some ([], { r with z := d }) else none
 
 /-- One step from the term of `r`. -/
-def steps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+def steps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
     (sc : Scan) (r : TRef) : List (List SmtTerm × TRef) :=
   aliasSteps sc.defs r ++ partSteps D cs ss K sc r
 
@@ -493,7 +493,7 @@ def steps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id �
 section Sound
 variable [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {fns : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
-  {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
+  {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
 
 /-- The component `j` of a tuple. -/
 theorem eval_tupSel (hD : DataOk D) {t : SmtTerm} {ws : List Value} {As : List Ty}
@@ -1110,7 +1110,7 @@ def close (step : TRef → List (List SmtTerm × TRef)) :
     close step n (seen ++ new) new
 
 /-- What `close` reaches from terms that hold values of their types are such terms. -/
-theorem close_sound [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes}
+theorem close_sound [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes}
     {M : SmtModel} {step : TRef → List (List SmtTerm × TRef)}
     (hs : ∀ r, RefHold D O P K C CT M r → GHold D O P K C CT M (step r)) :
     ∀ (n : Nat) (seen front : List (List SmtTerm × TRef)), GHold D O P K C CT M seen →

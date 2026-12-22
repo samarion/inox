@@ -120,7 +120,7 @@ theorem close_complete {step : TRef → List (List SmtTerm × TRef)} :
 /-- The clauses of the type of each term that the steps reach from the typed terms `rs`, under the
 conditions of the steps, are among the clauses of `rs`. -/
 theorem clause_of_reach {D : List Data} {cs : List Constructor} {ss : List ADTSort}
-    {K : Id → Option Id} {leaf : Leaf} {n : Nat} {sc : Scan} {rs : List TRef} {r0 r : TRef}
+    {K : Id → List Ty → Option Id} {leaf : Leaf} {n : Nat} {sc : Scan} {rs : List TRef} {r0 r : TRef}
     {G : List SmtTerm} {c : SmtTerm} (h0 : r0 ∈ rs)
     (h : Reach (steps D cs ss K sc) n ([], r0) (G, r)) (hc : c ∈ leaf r)
     (hb : __smtx_typeof (orAll G c) = .Bool) :
@@ -133,7 +133,7 @@ theorem clause_of_reach {D : List Data} {cs : List Constructor} {ss : List ADTSo
 /-- The members of a set of the script are typed terms of its elements in one step, under the
 conditions under which they are members. -/
 theorem member_reach {D : List Data} {cs : List Constructor} {ss : List ADTSort}
-    {K : Id → Option Id} {sc : Scan} {G : List SmtTerm} {r : TRef} {U A : Ty}
+    {K : Id → List Ty → Option Id} {sc : Scan} {G : List SmtTerm} {r : TRef} {U A : Ty}
     (hT : r.T = .SetType U) (hA : r.A = .SetType A) {g a : SmtTerm}
     (hm : (g, a) ∈ setMembers sc r.z) :
     Reach (steps D cs ss K sc) 1 (G, r)
@@ -170,7 +170,7 @@ inductive NestMember (sc : Scan) : Nat → SmtTerm → List SmtTerm → SmtTerm 
 /-- The members of a set of sets, `k` deep, are typed terms of its innermost elements in `k` steps,
 under no condition but those of the memberships. -/
 theorem nestMember_reach {D : List Data} {cs : List Constructor} {ss : List ADTSort}
-    {K : Id → Option Id} {sc : Scan} {U A : Ty} {tenv : List TypeBinding} {ctx : List CVar} :
+    {K : Id → List Ty → Option Id} {sc : Scan} {U A : Ty} {tenv : List TypeBinding} {ctx : List CVar} :
     ∀ {k : Nat} {κ : LK} {z a : SmtTerm} {G : List SmtTerm} (G0 : List SmtTerm),
       NestMember sc k z G a → ∃ G', (∀ g ∈ G', g ∈ G0 ∨ g ∈ G) ∧
         Reach (steps D cs ss K sc) k (G0, ⟨tenv, ctx, z, κ, setN U k, setN A k⟩)
@@ -194,7 +194,7 @@ theorem nestMember_reach {D : List Data} {cs : List Constructor} {ss : List ADTS
 /-- The clauses of a set of refined elements, `k` deep: what `pr` gives of the predicate at each
 member of its members is a clause, under no condition but those of the memberships. -/
 theorem refined_member_clause {D : List Data} {cs : List Constructor} {ss : List ADTSort}
-    {K : Id → Option Id} {leaf : Leaf} {n : Nat} {sc : Scan} {rs : List TRef} {pr : PredTr}
+    {K : Id → List Ty → Option Id} {leaf : Leaf} {n : Nat} {sc : Scan} {rs : List TRef} {pr : PredTr}
     (hl : ∀ r, ∀ c ∈ predLeaf pr r, c ∈ leaf r) {k : Nat} (hk : k ≤ n) {tenv : List TypeBinding}
     {ctx : List CVar} {z a : SmtTerm} {κ : LK} {y : Id} {U A : Ty} {p : Expr}
     (h0 : ⟨tenv, ctx, z, κ, setN (.RefinementType y U p) k, setN A k⟩ ∈ rs) {G : List SmtTerm}

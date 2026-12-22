@@ -32,27 +32,27 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes}
 open Classical in
 /-- The interpretation of the typing symbol of the type `T` at the kind `k` in `env`, in the
 intended model: `true` at the lowerings of values of `T`. -/
-noncomputable def typingG (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+noncomputable def typingG (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes)
     (env : Env) (k : LK) (T : Ty) : List Value → Result Value
   | [v'] => .Ok (.BoolV (decide (TypingOf O Ps K C env k T v')))
   | _ => .Stuck
 
 /-- A graph that interprets the typing symbols `Tys`, each of its environment, kind and type, by
 `typingG`. -/
-def TypingGraph (G : Graph) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+def TypingGraph (G : Graph) (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes)
     (Tys : Id → Option (Env × LK × Ty)) : Prop :=
   ∀ f env k T, Tys f = some (env, k, T) → G f = some (typingG O Ps K C env k T)
 
 /-- The lowering at the kind `k` is a congruence for the typing of `T`: values of the input with
 the same lowering are both of the type or both not. -/
-def TypingCongr (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (env : Env)
+def TypingCongr (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes) (env : Env)
     (k : LK) (T : Ty) : Prop :=
   ∀ v1 v2 v', VK K C k v1 v' → VK K C k v2 v' →
     (O.has_type Ps env v1 T = true ↔ O.has_type Ps env v2 T = true)
 
 open Classical in
 /-- A call of a typing symbol, with fuel, is the typing of its argument. -/
-theorem typing_call {K : Id → Option Id} {Tys : Id → Option (Env × LK × Ty)}
+theorem typing_call {K : Id → List Ty → Option Id} {Tys : Id → Option (Env × LK × Ty)}
     (hG : TypingGraph G O Ps K C Tys) {f : Id} {env : Env} {k : LK} {T : Ty}
     (hf : Tys f = some (env, k, T)) {n : Int} (hn : ¬n ≤ 0) (tps : List Ty)
     (tenv : List TypeBinding) (v' : Value) :
@@ -63,7 +63,7 @@ theorem typing_call {K : Id → Option Id} {Tys : Id → Option (Env × LK × Ty
 
 open Classical in
 /-- A call of a typing symbol that is `true` is at the lowering of a value of its type. -/
-theorem typing_call_true {K : Id → Option Id} {Tys : Id → Option (Env × LK × Ty)}
+theorem typing_call_true {K : Id → List Ty → Option Id} {Tys : Id → Option (Env × LK × Ty)}
     (hG : TypingGraph G O Ps K C Tys) {f : Id} {env : Env} {k : LK} {T : Ty}
     (hf : Tys f = some (env, k, T)) {n : Int} {tps : List Ty} {tenv : List TypeBinding}
     {v' : Value} (h : fcall G O P n f tps tenv [v'] = .Ok (.BoolV true)) :
@@ -77,7 +77,7 @@ theorem typing_call_true {K : Id → Option Id} {Tys : Id → Option (Env × LK 
 open Classical in
 /-- Where the lowering is a congruence for the typing, the call of a typing symbol at the lowering
 of a value is the typing of that value. -/
-theorem typing_call_exact {K : Id → Option Id} {Tys : Id → Option (Env × LK × Ty)}
+theorem typing_call_exact {K : Id → List Ty → Option Id} {Tys : Id → Option (Env × LK × Ty)}
     (hG : TypingGraph G O Ps K C Tys) {f : Id} {env : Env} {k : LK} {T : Ty}
     (hf : Tys f = some (env, k, T)) (hc : TypingCongr O Ps K C env k T) {n : Int}
     (hn : ¬n ≤ 0) (tps : List Ty) (tenv : List TypeBinding) {v v' : Value}
@@ -94,7 +94,7 @@ theorem typing_call_exact {K : Id → Option Id} {Tys : Id → Option (Env × LK
 
 /-- At a primitive kind, whose values are lowered to themselves, the lowering is a congruence for
 every typing. -/
-theorem typingCongr_plain {K : Id → Option Id} {env : Env} {k : LK} {T : Ty}
+theorem typingCongr_plain {K : Id → List Ty → Option Id} {env : Env} {k : LK} {T : Ty}
     (hp : ∀ v v', VK K C k v v' → v' = v) : TypingCongr O Ps K C env k T :=
   fun v1 v2 v' h1 h2 => by rw [← hp _ _ h1, ← hp _ _ h2]
 

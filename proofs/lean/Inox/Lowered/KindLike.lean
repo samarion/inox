@@ -95,17 +95,17 @@ end
 
 /-- The value `v'` of the lowered program is the lowering of a value of the type `T` in `env`, at
 the kind `k` or one like it. -/
-def TypingAt (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (env : Env) (k : LK)
+def TypingAt (O : Oracle) (P : Program) (K : Id → List Ty → Option Id) (C : Codes) (env : Env) (k : LK)
     (T : Ty) (v' : Value) : Prop :=
   ∃ k', k.like k' = true ∧ TypingOf O P K C env k' T v'
 
-theorem typingAt_of {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes} {env : Env}
+theorem typingAt_of {O : Oracle} {P : Program} {K : Id → List Ty → Option Id} {C : Codes} {env : Env}
     {k : LK} {T : Ty} {v' : Value} (h : TypingOf O P K C env k T v') :
     TypingAt O P K C env k T v' :=
   ⟨k, like_refl k, h⟩
 
 /-- At a kind without function values, `TypingAt` is `TypingOf`. -/
-theorem typingAt_iff {O : Oracle} {P : Program} {K : Id → Option Id} {C : Codes} {env : Env}
+theorem typingAt_iff {O : Oracle} {P : Program} {K : Id → List Ty → Option Id} {C : Codes} {env : Env}
     {k : LK} {T : Ty} {v' : Value} (hk : k.noFn = true) :
     TypingAt O P K C env k T v' ↔ TypingOf O P K C env k T v' :=
   ⟨fun ⟨_, hl, h⟩ => like_eq hk hl ▸ h, typingAt_of⟩

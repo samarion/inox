@@ -54,7 +54,7 @@ def chosenClauses (sc : Scan) : List SmtTerm :=
       decide (__smtx_typeof c = .Bool) then some c else none
 
 /-- The clauses that the typings of the terms `rs`, and of their parts to the depth `n`, give. -/
-def typingClauses (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+def typingClauses (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
     (leaf : Leaf) (n : Nat) (sc : Scan) (rs : List TRef) : List SmtTerm :=
   let front := rs.map fun r => ([], r)
   leafClauses leaf (close (steps D cs ss K sc) n front front) ++ chosenClauses sc
@@ -85,7 +85,7 @@ def kindLe (k k' : LK) : Bool :=
   LK.eqB k k' || (k matches .any | .prim | .int | .bool | .data _ | .code _) &&
     (k' matches .any | .prim | .int | .bool | .data _ | .code _)
 
-theorem kindLe_sound {K : Id → Option Id} {C : Codes} {k k' : LK} (h : kindLe k k' = true)
+theorem kindLe_sound {K : Id → List Ty → Option Id} {C : Codes} {k k' : LK} (h : kindLe k k' = true)
     {v w : Value} (hv : VK K C k v w) : VK K C k' v w := by
   unfold kindLe at h
   rcases Bool.or_eq_true_iff.mp h with h | h
@@ -99,7 +99,7 @@ theorem kindLe_sound {K : Id → Option Id} {C : Codes} {k k' : LK} (h : kindLe 
 symbol, or of one that applies its function values by other graphs (`LK.like`). -/
 def symLe (k k' : LK) : Bool := kindLe k k' || k'.like k
 
-theorem symLe_sound {K : Id → Option Id} {C : Codes} {k k' : LK} (h : symLe k k' = true)
+theorem symLe_sound {K : Id → List Ty → Option Id} {C : Codes} {k k' : LK} (h : symLe k k' = true)
     {v w : Value} (hv : VK K C k v w) : ∃ k'', k'.like k'' = true ∧ VK K C k'' v w := by
   rcases Bool.or_eq_true_iff.mp h with h | h
   · exact ⟨k', like_refl k', kindLe_sound h hv⟩
@@ -122,23 +122,23 @@ variable [FunTyping] [FunCodes]
 /-! ## They hold -/
 
 section Sound
-variable {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes}
+variable {D : List Data} {O : Oracle} {Ps : Program} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes}
   {M : SmtModel}
 
 /-- What `leaf` gives of a term is true where it holds a value of its type. -/
-def LeafOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def LeafOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes)
     (M : SmtModel) (leaf : Leaf) : Prop :=
   ∀ r, RefHold D O Ps K C CT M r → ∀ c ∈ leaf r, __smtx_model_eval M c = .Boolean true
 
 /-- What `pr` gives of a predicate is true where the predicate holds, where its variables have
 values whose lowerings the terms of `ctx` hold. -/
-def PredOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def PredOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes)
     (M : SmtModel) (pr : PredTr) : Prop :=
   ∀ tenv ctx bs p, CtxOk D O Ps K C CT M tenv ctx bs → O.holds Ps (.Env tenv bs) p = true →
     ∀ c ∈ pr tenv ctx p, __smtx_model_eval M c = .Boolean true
 
 /-- `PredOk` for the predicates that the evaluator of the proofs evaluates to true. -/
-def PredEvalOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
+def PredEvalOk (D : List Data) (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes)
     (CT : DCodes) (M : SmtModel) (pr : PredTr) : Prop :=
   ∀ tenv ctx bs p, CtxOk D O Ps K C CT M tenv ctx bs →
     (∃ n, ftruth noGraph O Ps n (.Env tenv bs) p = .Ok true) →
@@ -336,7 +336,7 @@ theorem chosenClauses_sound (hty : LogosTyping) (hwf : model_wf M) (sc : Scan) :
   · cases hc
 
 /-- The terms `rs` hold values of their types. -/
-def RefsHold (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def RefsHold (D : List Data) (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes)
     (M : SmtModel) (rs : List TRef) : Prop := ∀ r ∈ rs, RefHold D O Ps K C CT M r
 
 /-- The clauses that typings give hold where the clauses `Cs` of the script hold and where the

@@ -346,7 +346,7 @@ theorem noColl_of_cloFree {v : Value} (h : CloFree v) : NoColl v := by
   | adt _ ih => simp only [NoColl]; exact noColls_iff.mpr ih
   | tuple _ ih => simp only [NoColl]; exact noColls_iff.mpr ih
 
-theorem has_tuple_inv {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem has_tuple_inv {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {ks : List LK} {v : Value} (h : Has T Cd (.tuple ks) v) : ∃ vs, v = .TupleV vs := by
   cases h <;> exact ⟨_, rfl⟩
 
@@ -367,7 +367,7 @@ theorem primEl_ek {E : Ty} (h : primElTy E = true) :
 
 /-- A value of the kind of a type of `primElTy` is of the type. -/
 theorem primEl_ofTy {cs : List Constructor} {ss : List ADTSort}
-    {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Ty} {p : PK}
+    {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Ty} {p : PK}
     (h : p.ty = E) {v : Value} (hv : Has Tk Cd (EK.prim p).lk v) : OfTy cs ss E v := by
   subst h
   cases p <;> simp only [EK.lk, PK.ty] at hv ⊢ <;> cases hv
@@ -632,7 +632,7 @@ end
 
 /-- Arguments of a type of `argL` that are lowered to values of the same normal form, so to the
 same value up to the order of sets and maps, are of one class. -/
-theorem argL_csame {O : Oracle} {P : Program} {A : Id → List Ty} {K : Id → Option Id} {C : Codes}
+theorem argL_csame {O : Oracle} {P : Program} {A : Id → List Ty} {K : Id → List Ty → Option Id} {C : Codes}
     {CT CT' : DCodes} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {T : Ty} (h : argL S A τ T = true)
     {x y a b : Value} (hx : OfTy (pCs P) (pSs P) T x) (hy : OfTy (pCs P) (pSs P) T y)

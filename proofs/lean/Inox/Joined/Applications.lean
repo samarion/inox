@@ -126,7 +126,7 @@ def Link.xCodeTy (L : Link) (R : InputRead) (x : Id) : Ty :=
 
 open Classical in
 /-- A value of the kind `k` that is lowered to `v`, and `v` where there is none. -/
-noncomputable def decodeK (T : Id → Option (Id × List Ty × List LK)) (K : Id → Option Id)
+noncomputable def decodeK (T : Id → List Ty → Option (Id × List LK)) (K : Id → List Ty → Option Id)
     (C : Codes) (k : LK) (v : Value) : Value :=
   if h : ∃ u, Has T (fun _ _ => True) k u ∧ VR K C u v then h.choose else v
 
@@ -446,7 +446,7 @@ theorem sdInts_eq {bs : List Binding} {x : Id} {B : Ty} {is0 : List Int}
   exact hn.dedup
 
 /-- Lists of integers related position by position as integers of the input lowered. -/
-theorem pw_prim_int {K : Id → Option Id} {C : Codes} :
+theorem pw_prim_int {K : Id → List Ty → Option Id} {C : Codes} :
     ∀ {xs xs' : List Value}, Pw (VE K C (.prim .int)) xs xs' →
       ∃ is : List Int, xs = is.map .IntV ∧ xs' = is.map .IntV
   | [], [], _ => ⟨[], rfl, rfl⟩
@@ -457,7 +457,7 @@ theorem pw_prim_int {K : Id → Option Id} {C : Codes} :
   | [], _ :: _, h => h.elim
   | _ :: _, [], h => h.elim
 
-theorem pw_int_refl {K : Id → Option Id} {C : Codes} :
+theorem pw_int_refl {K : Id → List Ty → Option Id} {C : Codes} :
     ∀ (is : List Int), Pw (VE K C (.prim .int)) (is.map .IntV) (is.map .IntV)
   | [] => trivial
   | i :: is => ⟨⟨⟨i, rfl⟩, rfl⟩, pw_int_refl is⟩
@@ -904,7 +904,7 @@ result type `U` call: of the code `j` of a function value and of arguments, the 
 value of the application of the value of the code `j` to the values of the types `Ts` that are
 related to the arguments by the kinds of the parameters, where it has one of the type `U`,
 and none where it has none: an application without a value has none in Logos either. -/
-noncomputable def appFun (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (K : Id → Option Id)
+noncomputable def appFun (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (K : Id → List Ty → Option Id)
     (C : Codes) (τ τs : List (Id × Id)) (μ : List (Ty × Id)) (ds : Id → Bool) (fg cg : List (Ty × Id)) (H : Ty → Bool) (Ts : List Ty) (U : Ty) (vs : List Value) :
     Result Value :=
   match vs with
@@ -925,7 +925,7 @@ variable {H : Ty → Bool} {ds : Id → Bool}
 /-- `appFun` answers a code and arguments as it answers the code and the same arguments up to
 closures of the same function and code (`SameArg`): it relates the values of the input to the
 arguments through their kinds only. -/
-theorem appFun_congr {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)}
+theorem appFun_congr {O : Oracle} {R : InputRead} {K : Id → List Ty → Option Id} {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)}
     {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {vs vs' : List Value}
     (hs : List.Forall₂ SameArg vs vs') :
     appFun cd O R K C τ τs μ ds fg cg H Ts U (.IntV j :: vs) = appFun cd O R K C τ τs μ ds fg cg H Ts U (.IntV j :: vs') := by
@@ -945,7 +945,7 @@ theorem appFun_congr {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Co
 
 /-- `appFun` answers arguments of the same normal forms alike: it relates the values of the input
 to the arguments up to the order of sets and maps. -/
-theorem appFun_congr_canonD {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes}
+theorem appFun_congr_canonD {O : Oracle} {R : InputRead} {K : Id → List Ty → Option Id} {C : Codes}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty} :
     ∀ {vs vs' : List Value}, canonDs vs = canonDs vs' →
       appFun cd O R K C τ τs μ ds fg cg H Ts U vs = appFun cd O R K C τ τs μ ds fg cg H Ts U vs'
@@ -968,7 +968,7 @@ theorem appFun_congr_canonD {O : Oracle} {R : InputRead} {K : Id → Option Id} 
   | [], _ :: _, h | _ :: _, [], h => by simp [canonDs] at h
 
 /-- Integers and Booleans whose lowerings have the same normal forms are the same. -/
-theorem args_ib_unique {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {C : Codes}
+theorem args_ib_unique {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id} {C : Codes}
     {τ : List (Id × Id)} {fg cg : List (Ty × Id)} :
     ∀ {Ts : List Ty} {xs xs0 xs' xs'' : List Value}, (∀ T ∈ Ts, intOrBool T = true) →
       List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts → List.Forall₂ (fun x T => OfTy cs ss T x) xs0 Ts →
@@ -993,7 +993,7 @@ theorem args_ib_unique {cs : List Constructor} {ss : List ADTSort} {K : Id → O
     cases T <;> simp [intOrBool] at ht <;> cases h <;> cases h0 <;> simpa [canonD] using hc.1
 
 /-- `args_ib_unique` for arguments that are related to values of the normal forms of `xs'`. -/
-theorem args_ib_eq {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {C : Codes}
+theorem args_ib_eq {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id} {C : Codes}
     {τ : List (Id × Id)} {fg cg : List (Ty × Id)} {Ts : List Ty} {xs xs0 xs' : List Value}
     (hT : ∀ T ∈ Ts, intOrBool T = true) (h : List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts)
     (h0 : List.Forall₂ (fun x T => OfTy cs ss T x) xs0 Ts)
@@ -2291,7 +2291,7 @@ theorem lookup_append_none {l l' : List (Id × Value)} {x : Id}
 
 /-- Integers of integer types are values of them, and related to themselves as values of their
 kinds. -/
-theorem ints_typed {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id}
+theorem ints_typed {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id}
     {C : Codes} {τ : List (Id × Id)} :
     ∀ {as : List Value} {Ts : List Ty}, (∀ a ∈ as, ∃ i, a = .IntV i) →
       (∀ T ∈ Ts, T = .IntegerType) → as.length = Ts.length →
@@ -2334,7 +2334,7 @@ theorem elemData_noClo {L : Link} {R : InputRead} {s : Id} {v : Value}
   refine cloFree_has (cloFree_plain hS hv ?_)
   simp [plainField, hsS, hta, Inox.Lowered.tysEqB, Inox.tysBeq]
 
-theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → Option Id}
+theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → List Ty → Option Id}
     {C : Codes} {M : List (Ty × Id)} {τ τs : List (Id × Id)} {fo : Ty → Bool} {Ts : List Ty}
     {U T' : Ty}
     (hM : dataMapOk R.ctors R.sorts K D M = true) (hF : FoData D)
@@ -2355,7 +2355,7 @@ theorem appFun_ty {O : Oracle} {R : InputRead} {D : List Data} {K : Id → Optio
 
 /-- The applications of function values of results of function values have integers, the
 codes of the results. -/
-theorem appFun_fn {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes}
+theorem appFun_fn {O : Oracle} {R : InputRead} {K : Id → List Ty → Option Id} {C : Codes}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts Ts1 : List Ty} {U1 : Ty} (vs : List Value) (v : Value)
     (h : appFun cd O R K C τ τs μ ds fg cg H Ts (.FunctionType Ts1 U1) vs = .Ok v) : ∃ i, v = .IntV i := by
   unfold appFun at h
@@ -2374,7 +2374,7 @@ theorem appFun_fn {O : Oracle} {R : InputRead} {K : Id → Option Id} {C : Codes
 
 /-- Where an application of function values of results of function values has a value, it is
 that of the application of the value of the code to values related to the arguments. -/
-theorem appFun_ok_fn {O : Oracle} {R : InputRead} {K : Id → Option Id}
+theorem appFun_ok_fn {O : Oracle} {R : InputRead} {K : Id → List Ty → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts Ts1 : List Ty} {U1 : Ty} {j : Int}
     {xs' : List Value} {v : Value}
     (h : appFun cd O R K C τ τs μ ds fg cg H Ts (.FunctionType Ts1 U1) (.IntV j :: xs') = .Ok v) :
@@ -2394,7 +2394,7 @@ theorem appFun_ok_fn {O : Oracle} {R : InputRead} {K : Id → Option Id}
 
 /-- Where an application of function values has a value, it is the lowering of that of the
 application of a value of the code to values related to the arguments. -/
-theorem appFun_ok {O : Oracle} {R : InputRead} {K : Id → Option Id}
+theorem appFun_ok {O : Oracle} {R : InputRead} {K : Id → List Ty → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int}
     {xs' : List Value} {v : Value}
     (h : appFun cd O R K C τ τs μ ds fg cg H Ts U (.IntV j :: xs') = .Ok v) :
@@ -2414,7 +2414,7 @@ theorem appFun_ok {O : Oracle} {R : InputRead} {K : Id → Option Id}
 
 /-- `appFun_ok`, with the arguments of the types of the parameters as `ArgT` asks: function
 values among them are of their types as Inox types them. -/
-theorem appFun_okA {O : Oracle} {R : InputRead} {K : Id → Option Id}
+theorem appFun_okA {O : Oracle} {R : InputRead} {K : Id → List Ty → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int}
     {xs' : List Value} {v : Value}
     (h : appFun cd O R K C τ τs μ ds fg cg H Ts U (.IntV j :: xs') = .Ok v) :
@@ -2437,7 +2437,7 @@ theorem appFun_okA {O : Oracle} {R : InputRead} {K : Id → Option Id}
 /-- `appFun` answers with the lowering of the value of an application whose function value has
 the code `j` and whose arguments are related to `xs'`, where all such applications that have
 values have values lowered alike: for codes by classes, values of one class at `U`. -/
-theorem appFun_appL {O : Oracle} {R : InputRead} {K : Id → Option Id}
+theorem appFun_appL {O : Oracle} {R : InputRead} {K : Id → List Ty → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hdet : ∀ w0 xs0 n0 r0, B w0 →
@@ -2463,7 +2463,7 @@ theorem appFun_appL {O : Oracle} {R : InputRead} {K : Id → Option Id}
 /-- `appFun` answers with the lowering of the value of an application whose function value has
 the code `j` and whose arguments are related to `xs'`, where all such applications that have
 values have the same one. -/
-theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
+theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → List Ty → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hdet : ∀ w0 xs0 n0 r0, B w0 →
@@ -2478,7 +2478,7 @@ theorem appFun_app' {O : Oracle} {R : InputRead} {K : Id → Option Id}
   appFun_appL hw hbw (fun w0 xs0 n0 r0 hb hv hx hm => by rw [hdet w0 xs0 n0 r0 hb hv hx hm])
     hvr hxs hxsS ha hr
 
-theorem appFun_app {O : Oracle} {R : InputRead} {K : Id → Option Id}
+theorem appFun_app {O : Oracle} {R : InputRead} {K : Id → List Ty → Option Id}
     {C : Codes} {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : C j = some B) (hbw : B w)
     (hTs : ∀ T ∈ Ts, intOrBool T = true)
@@ -2501,7 +2501,7 @@ theorem codes_some {cd : Ty → Value → Int} {j : Int} {B : Value → Prop} (h
   · cases h
 
 /-- A closure that `VR` relates to an integer is of the code of the integer. -/
-theorem vr_closure_code {K : Id → Option Id} {cd : Ty → Value → Int} {ps : List Param} {b : Expr}
+theorem vr_closure_code {K : Id → List Ty → Option Id} {cd : Ty → Value → Int} {ps : List Param} {b : Expr}
     {e : Env} {j : Int} (h : VR K (codesT cd) (.ClosureV ps b e) (.IntV j)) :
     ∃ T, cd T (.ClosureV ps b e) = j := by
   cases h with
@@ -2528,7 +2528,7 @@ theorem linkCT_ct_inv {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h 
 /-- A function value at a kind of a dispatcher `h`, related at the link codes to a lowered value
 that another function value is related to by the default codes: the two are of one class at the
 erased type of `h`, with codes by classes, where the first is related to itself there. -/
-theorem csame_of_vk {K : Id → Option Id} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
+theorem csame_of_vk {K : Id → List Ty → Option Id} {cd : Ty → Value → Int} {R : InputRead} {L : Link}
     {O : Oracle} (hC : ClassCodes O R.program cd) {k : LK} {h : Id}
     (hk : k = .code h ∨ ∃ n, k = .fn h n) {u w u' : Value}
     (hu : VK K (codesT cd) k u u' (linkCT cd R L)) (hw : VK K (codesT cd) k w u')
@@ -2766,7 +2766,7 @@ theorem lamTyped_code {O : Oracle} {R : InputRead} {L : Link} {h : Id}
 
 /-- A closure at the kind of a dispatcher is lowered to an integer or a closure, which its normal
 form is. -/
-theorem vk_fn_canonD {K : Id → Option Id} {C : Codes} {k : LK} {h : Id}
+theorem vk_fn_canonD {K : Id → List Ty → Option Id} {C : Codes} {k : LK} {h : Id}
     (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr} {e : Env} {u v : Value}
     (hu : VK K C k (.ClosureV ps b e) u) (hc : canonD u = canonD v) : v = u := by
   rcases hk with rfl | ⟨n, rfl⟩
@@ -2861,7 +2861,7 @@ theorem appGraph_ty {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
 /-- With codes at erased types that give the function values of one class one code, results of one
 class are lowered alike (`resOk_csame`), function values in their fields included. -/
 theorem appFun_app_classN {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
-    {R : InputRead} {K : Id → Option Id} (hC : ClassCd O R.program cd)
+    {R : InputRead} {K : Id → List Ty → Option Id} (hC : ClassCd O R.program cd)
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty} {j : Int} {w : Value}
     {B : Value → Prop} {xs xs' : List Value} {n : Int} {r : Value} (hw : codesT cd j = some B)
     (hbw : B w) (hjT : ∃ T0, erase T0 = erase (.FunctionType Ts U) ∧ cd T0 w = j)
@@ -4333,7 +4333,7 @@ theorem setTypingAsm_spec {R : InputRead} {L : Link} {Γs : List (Id × Ty)} {a 
 /-- The call of a function that the graph answers with the typing of a type at an expression whose
 value is the lowering of a value of the type is `true`. -/
 theorem typingGS_call {A : Asm} {G : Graph} {O : Oracle} {P Ps : Program} {D : List Data}
-    {K : Id → Option Id} {C : Codes} {g : Id} {k : LK} {T : Ty} {env0 : Env}
+    {K : Id → List Ty → Option Id} {C : Codes} {g : Id} {k : LK} {T : Ty} {env0 : Env}
     (hg : G g = some (typingGS D O Ps K C env0 k T)) {e : Expr} {env : Env} {w : Value} {n : Int}
     (hn : 0 < n) (he : fevalA A G O P n env e = .Ok w) (hw : TypingAt O Ps K C env0 k T w) :
     feval_boolA A G O P n env (.FunctionInvocation g [] [e]) = .Ok true := by
@@ -4346,7 +4346,7 @@ theorem typingGS_call {A : Asm} {G : Graph} {O : Oracle} {P Ps : Program} {D : L
 /-- The call of a typing symbol of the graph at an expression whose value is the lowering of a
 value of its type, at a kind like that of the symbol, is `true`. -/
 theorem typingSym_call {A : Asm} {G : Graph} {O : Oracle} {P Ps : Program} {D : List Data}
-    {K : Id → Option Id} {C : Codes} {tys : List (Id × LK × Ty)}
+    {K : Id → List Ty → Option Id} {C : Codes} {tys : List (Id × LK × Ty)}
     (hG : Inox.Rules.TysGraph G D O Ps K C tys) {g g0 : Id} {k : LK} {T : Ty}
     (hf : tys.find? (·.1 == g) = some (g0, k, T)) {e : Expr} {env : Env} {w : Value} {n : Int}
     (hn : 0 < n) (he : fevalA A G O P n env e = .Ok w)
@@ -6097,7 +6097,7 @@ theorem plainTy_piIB (ps : List Param) (y : Id) {B : Ty} (p : Expr) (hB : intOrB
   cases B <;> simp_all [intOrBool, plainTy, baseTy, isFunArrow]
 
 /-- The lowering of an integer or a Boolean is itself. -/
-theorem lower_intOrBool {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id}
+theorem lower_intOrBool {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {B : Ty} {r v : Value}
     (hB : intOrBool B = true) (hr : OfTy cs ss B r)
     (hv : v = lowerR cs ss cd K τ τs μ B r) : ((∃ i, r = .IntV i) ∨ ∃ b, r = .BoolV b) ∧ r = v := by
@@ -6299,12 +6299,12 @@ theorem raOk_link2 {O : Oracle} (hO : O.Sound) {R : InputRead} (hCC : ClassCd O 
   · next hxy =>
     simp [lookup_var] at hx
 
-theorem vk_int {K : Id → Option Id} {C : Codes} {τ : List (Id × Id)} {i : Int} {a : Value}
+theorem vk_int {K : Id → List Ty → Option Id} {C : Codes} {τ : List (Id × Id)} {i : Int} {a : Value}
     (h : VK K C (paramKind τ ds fg cg .IntegerType) (.IntV i) a) : a = .IntV i := by
   simp only [paramKind, valK, VK] at h
   exact vr_prim h rfl
 
-theorem vks_ints0 {K : Id → Option Id} {C : Codes} {τ : List (Id × Id)} :
+theorem vks_ints0 {K : Id → List Ty → Option Id} {C : Codes} {τ : List (Id × Id)} :
     ∀ {Ts : List Ty} {ws ws' : List Value}, (∀ T ∈ Ts, T = .IntegerType) →
       (∀ u ∈ ws, ∃ i, u = .IntV i) → VKs K C (valKs τ ds Ts) ws ws' → ws' = ws
   | [], [], [], _, _, _ => rfl
@@ -6334,7 +6334,7 @@ theorem eq_ints_of_canonDs : ∀ {ws vs : List Value}, (∀ u ∈ ws, ∃ i, u =
 
 /-- The lowered arguments of the integer parameters and of the tuples of integers are the
 values of the arguments. -/
-theorem vks_agree {cs : List Constructor} {ss : List ADTSort} {K : Id → Option Id} {C : Codes}
+theorem vks_agree {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id} {C : Codes}
     {τ : List (Id × Id)} : ∀ {ps : List Param} {xs as : List Value},
     List.Forall₂ (fun x T => OfTy cs ss T x) xs ((param_types ps).map baseTy) →
     (∃ as'', canonDs as'' = canonDs as ∧
@@ -7589,7 +7589,7 @@ end
 
 section
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-  {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id}
+  {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes} {K : Id → List Ty → Option Id}
   {D : List Data} {M : List (Ty × Id)} {Rf : List Refinement} {eqs : List Equation}
   {extra : List FunDef} {I : Id → Option Id}
 
@@ -7878,8 +7878,8 @@ theorem ekOf_ok {τ : List (Id × Id)} {ds E : Id → Bool}
   | .RefinementType _ _ _, _, he | .PropType, _, he | .PiType _ _, _, he
   | .SigmaType _ _, _, he => by simp [ekOf] at he
 
-theorem ekOf_vhsT {cd : Value → Int} {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
+theorem ekOf_vhsT {cd : Value → Int} {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {cs : List Constructor} {ss : List ADTSort}
     {τ τs : List (Id × Id)} {ds : Id → Bool} {M : List (Ty × Id)} {A : Ty}
     (hD : DataHas cd Tk Cd K C cs ss ds) {e : EK}
     (he : ekOf τ ds A = some e) :
@@ -7899,7 +7899,7 @@ theorem distinct_pw {O : Oracle} (hO : O.Sound) {Ps P : Program} {Rr : Value →
     rw [Inox.Lowered.set_contains_pw hO hq hx hr, distinct_pw hO hq hn hr]
   | [], _ :: _, h | _ :: _, [], h => by simp [Pw] at h
 
-theorem map_keys_lowT {cd : Value → Int} (K : Id → Option Id) (τs : List (Id × Id)) (M : List (Ty × Id))
+theorem map_keys_lowT {cd : Value → Int} (K : Id → List Ty → Option Id) (τs : List (Id × Id)) (M : List (Ty × Id))
     (k w : EK) (A B : Ty) : ∀ es : List MapEntry,
     map_keys (es.map (lowEntryT cd K τs M k w A B)) = (map_keys es).map (lowET cd K τs M k A)
   | [] => rfl
@@ -7920,10 +7920,10 @@ theorem mem_map_keys {x : Value} : ∀ {es : List MapEntry}, x ∈ map_keys es �
 Logos. -/
 theorem ek_has_type {cd : Value → Int} {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refinement}
     {eqs : List Equation} {extra : List FunDef} {τ τs : List (Id × Id)} {ds E : Id → Bool}
-    {M : List (Ty × Id)} {K : Id → Option Id} {P : Program}
+    {M : List (Ty × Id)} {K : Id → List Ty → Option Id} {P : Program}
     (hTW : O.TypingWF P) (hTQ : O.TypingWF (programWithR D Rf eqs extra fe))
     {cs : List Constructor} {ss : List ADTSort}
-    {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {C : Codes}
+    {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {C : Codes}
     (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true)
     (hD : DataHas cd Tk Cd K C cs ss ds)
     (hDt : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
@@ -8009,8 +8009,8 @@ the equality of the semantics compares the elements of the input as it compares 
 lowered to (`hQ`). -/
 theorem sm_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refinement}
     {eqs : List Equation} {extra : List FunDef} {τ τs : List (Id × Id)} {ds E : Id → Bool}
-    {M : List (Ty × Id)} {T' T : Ty} {K : Id → Option Id} {P : Program} (hTW : O.TypingWF P) (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) {cs : List Constructor}
-    {ss : List ADTSort} {Tk : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {M : List (Ty × Id)} {T' T : Ty} {K : Id → List Ty → Option Id} {P : Program} (hTW : O.TypingWF P) (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) {cs : List Constructor}
+    {ss : List ADTSort} {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {C : Codes}
     (hR : ∀ a c, (a, c) ∈ τ → Rf.all (·.1 != c) = true) (hD : DataHas (cd T') Tk Cd K C cs ss ds)
     (hDt : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x →
@@ -8120,7 +8120,7 @@ theorem resolve_awit {O : Oracle} (hO : O.Sound) {Q : Program} {v : Value} {T : 
   · exact resolve_closed hO tys (by simpa [closedTy] using hcl)
   · exact absurd hs hf
 
-theorem witV0s_low {cd : Value → Int} {K : Id → Option Id} {vs : List Value} {Ts : List Ty}
+theorem witV0s_low {cd : Value → Int} {K : Id → List Ty → Option Id} {vs : List Value} {Ts : List Ty}
     (h : List.Forall₂ WitV.WitV0 vs Ts) : lowerVs cd K vs = vs := by
   induction h with
   | nil => rfl
@@ -8128,7 +8128,7 @@ theorem witV0s_low {cd : Value → Int} {K : Id → Option Id} {vs : List Value}
     have : lowerV cd K v = v := by cases v <;> cases T <;> simp_all [WitV.WitV0, lowerV]
     simp [lowerVs, this, ih]
 
-theorem witV0s_vrs {K : Id → Option Id} {C : Codes} {vs : List Value} {Ts : List Ty}
+theorem witV0s_vrs {K : Id → List Ty → Option Id} {C : Codes} {vs : List Value} {Ts : List Ty}
     (h : List.Forall₂ WitV.WitV0 vs Ts) : VRs K C vs vs := by
   induction h with
   | nil => exact .nil
@@ -8146,7 +8146,7 @@ theorem witV0s_noClo {vs : List Value} {Ts : List Ty} (h : List.Forall₂ WitV.W
 is related to its lowering, which is of the type `T`: of a type of `fieldTyOk`, or a tuple of
 integers and Booleans that it lowers to itself. -/
 theorem awit_vh {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {L : Link} {y : Id} {v : Value}
-    {T' T : Ty} {K : Id → Option Id} {D : List Data} {Rf : List Refinement} {C : Codes}
+    {T' T : Ty} {K : Id → List Ty → Option Id} {D : List Data} {Rf : List Refinement} {C : Codes}
     {I : Id → Option Id}
     (hM : dataMapOk R.ctors R.sorts K D L.μ = true) (hRC : RefCtors R.funs R.ctors R.sorts K D Rf I L.μ)
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hw : AWitV O R.program v T')
@@ -8196,7 +8196,7 @@ theorem awit_vh {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {R : Inp
 `dataSorts` as `has_data_of_ofTy` gives them, and the function values as their codes, where
 `FieldFns` gives their types. -/
 theorem has_fn_fields {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value → Prop}
-    {S : List Id} {A : Id → List Ty} {K : Id → Option (Id × List Ty × List LK)}
+    {S : List Id} {A : Id → List Ty} {K : Id → List Ty → Option (Id × List LK)}
     (hS : S.all (plainSort R.ctors R.sorts S A) = true)
     (hK : ∀ c s fs, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) → s ∈ S →
       K c = some (s, A s, (instFieldsA R.sorts A s fs).map fieldKindOf))
@@ -8295,7 +8295,7 @@ theorem has_fnSort {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- A function value is lowered to its code at its type of function values. -/
 theorem lowerT_arrow {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {T : Ty} (hT : isArrow T = true) (ps : List Param) (b : Expr) (e : Env) :
+    {K : Id → List Ty → Option Id} {T : Ty} (hT : isArrow T = true) (ps : List Param) (b : Expr) (e : Env) :
     lowerT cs ss cd K T (.ClosureV ps b e) = .IntV (cd T (.ClosureV ps b e)) := by
   cases T <;> simp_all [isArrow, lowerT, lowerV]
 
@@ -8380,7 +8380,7 @@ theorem forall₂_of_params {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.T
         fun g U w E' hm => hS g U w E' (by simp [hm]))
 
 /-- The fields of a value are of their kinds. -/
-theorem has_tuple_fields {K : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem has_tuple_fields {K : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {σ : List (Id × Ty)} {k : Param → LK} :
     ∀ {fs : List Param} {vs : List Value},
       List.Forall₂ (fun p v => match p with
@@ -8498,7 +8498,7 @@ theorem has_primKs {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {Ts :
   exact has_prims (all_basicTy hT) h
 
 /-- A value of a type of `keptTy` is of its kind. -/
-theorem has_primK {K : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem has_primK {K : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value} (hT : keptTy T = true)
     (h : OfTy cs ss T v) : Has K Cd (primK T) v := by
   cases h with
@@ -8758,12 +8758,12 @@ theorem has_dataKind {L : Link} {R : InputRead} {Cd : Id → Value → Prop} {s 
 section HasData
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-  {S : List Id} {A : Id → List Ty} {K : Id → Option (Id × List Ty × List LK)}
+  {S : List Id} {A : Id → List Ty} {K : Id → List Ty → Option (Id × List LK)}
   {Cd : Id → Value → Prop}
 
 /-- The induction hypothesis of `has_data_of_has_type`. -/
 def HdIH (O : Oracle) (Pin : Program) (S : List Id) (A : Id → List Ty)
-    (K : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (n : Nat) : Prop :=
+    (K : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (n : Nat) : Prop :=
   ∀ v, sizeOf v < n → ∀ (m : Nat) (T : Ty) (E : Env), sizeOf (env_types E) + sizeOf T < m →
     O.has_type Pin E v T = true → PlainFieldE S A (O.resolve (env_types E) T) →
     Has K Cd (fieldKindOfTy (O.resolve (env_types E) T)) v
@@ -8996,7 +8996,7 @@ theorem keysIn_linkG {cd : Ty → Value → Int} {R : InputRead} {L : Link}
 
 /-- A function value is lowered to its code at its type. -/
 theorem lowerT_fnShape {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} {T : Ty} (h : FnShape T) (ps : List Param) (b : Expr) (e : Env) :
+    {K : Id → List Ty → Option Id} {T : Ty} (h : FnShape T) (ps : List Param) (b : Expr) (e : Env) :
     lowerT cs ss cd K T (.ClosureV ps b e) = .IntV (cd T (.ClosureV ps b e)) := by
   rcases h with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩
   · rw [lowerT]
@@ -9006,7 +9006,7 @@ theorem lowerT_fnShape {cs : List Constructor} {ss : List ADTSort} {cd : Ty → 
 
 /-- A function value is lowered to a code, whatever the type. -/
 theorem lowerT_closure (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
-    (K : Id → Option Id) (T : Ty) (ps : List Param) (b : Expr) (e : Env) :
+    (K : Id → List Ty → Option Id) (T : Ty) (ps : List Param) (b : Expr) (e : Env) :
     ∃ j, lowerT cs ss cd K T (.ClosureV ps b e) = .IntV j := by
   have h := lowerT_low cs ss cd K T (.ClosureV ps b e)
   generalize lowerT cs ss cd K T (.ClosureV ps b e) = w at h ⊢
@@ -9016,7 +9016,7 @@ theorem lowerT_closure (cs : List Constructor) (ss : List ADTSort) (cd : Ty → 
 
 /-- An integer is lowered to itself. -/
 theorem lowerT_int (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int)
-    (K : Id → Option Id) (T : Ty) (n : Int) : lowerT cs ss cd K T (.IntV n) = .IntV n := by
+    (K : Id → List Ty → Option Id) (T : Ty) (n : Int) : lowerT cs ss cd K T (.IntV n) = .IntV n := by
   have h := lowerT_low cs ss cd K T (.IntV n)
   generalize lowerT cs ss cd K T (.IntV n) = w at h ⊢
   cases h
@@ -9024,7 +9024,7 @@ theorem lowerT_int (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Valu
 
 /-- A witness of a function value, of a type of `wkeys`, lowered to its code at that type, is a
 code that the dispatcher of the type takes. -/
-theorem df_witFn {cd : Ty → Value → Int} {R : InputRead} {L : Link} {K : Id → Option Id}
+theorem df_witFn {cd : Ty → Value → Int} {R : InputRead} {L : Link} {K : Id → List Ty → Option Id}
     {y : Id} {v : Value} {T : Ty} {g : Id} (hT : (linkCT cd R L).wk.lookup y = some T)
     (hg : witFnKind (L.wg R) T = some (.code g)) :
     DF (linkCT cd R L) (.code g) v (lowerT R.ctors R.sorts cd K (L.witCodeTy R y) v) := by
@@ -9310,7 +9310,7 @@ mutual
 /-- A component of a tuple of a type of `compKind` is of its kind, and relates to the value it
 is lowered to as its kind does. -/
 theorem comp_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {CT : DCodes} {cd : Ty → Value → Int}
+    {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {cd : Ty → Value → Int}
     (hcf : ∀ T g w, L.compFn R T = some g → FnPlainAt O R T w → FnShape T →
       Cd g w ∧ DF CT (.code g) w (lowerT R.ctors R.sorts cd K T w)) :
     ∀ {T : Ty} {v : Value} {k : LK}, OfTy R.ctors R.sorts T v → CompFn O R T v →
@@ -9361,7 +9361,7 @@ theorem comp_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Id → Value �
     simp [compKind] at hk
 /-- `comp_has_vk` of each component. -/
 theorem comps_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {CT : DCodes} {cd : Ty → Value → Int}
+    {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {cd : Ty → Value → Int}
     (hcf : ∀ T g w, L.compFn R T = some g → FnPlainAt O R T w → FnShape T →
       Cd g w ∧ DF CT (.code g) w (lowerT R.ctors R.sorts cd K T w)) :
     ∀ {fs : List Param} {vs : List Value} {ks : List LK},
@@ -11059,7 +11059,7 @@ mutual
 SMT value of `v1`: the codes of its function values are codes at some type, which the lowering
 may take, and the rest of the lowering is fixed up to the type arguments of the data values, which
 the SMT value doesn't read. -/
-theorem vr_low {K : Id → Option Id} {cd : Ty → Value → Int} (D : List Data) :
+theorem vr_low {K : Id → List Ty → Option Id} {cd : Ty → Value → Int} (D : List Data) :
     ∀ {v v1 v2 : Value}, VR K (codesT cd) v v1 → VR K (codesT cd) v v2 → LowOf cd K v v2 →
       ∃ u, LowOf cd K v u ∧ trV D u = trV D v1
   | _, _, _, .prim hp, .prim _, hl => ⟨_, hl, rfl⟩
@@ -11099,7 +11099,7 @@ theorem vr_low {K : Id → Option Id} {cd : Ty → Value → Int} (D : List Data
   | _, _, _, .set he1 _, .set he2 _, hl => ⟨_, hl, by simp only [trV]; rw [← he1, ← he2]⟩
 
 /-- `vr_low`, member by member. -/
-theorem vrs_low {K : Id → Option Id} {cd : Ty → Value → Int} (D : List Data) :
+theorem vrs_low {K : Id → List Ty → Option Id} {cd : Ty → Value → Int} (D : List Data) :
     ∀ {vs vs1 vs2 : List Value}, VRs K (codesT cd) vs vs1 → VRs K (codesT cd) vs vs2 →
       LowOfs cd K vs vs2 → ∃ us, LowOfs cd K vs us ∧ us.map (trV D) = vs1.map (trV D)
   | _, _, _, .nil, .nil, _ => ⟨[], .nil, rfl⟩
@@ -11146,7 +11146,7 @@ open Classical in
 where the lowerings of the values of the type of the input are typed in the program `P` of the
 query at the type `T`, up to their SMT values (`hlow`). -/
 theorem guardOk_typing {G : Graph} {O : Oracle} {P : Program} {D : List Data} {Ps : Program}
-    {K : Id → Option Id} {C : Codes} {env0 : Env} {k : LK} {Tin : Ty} {f : Id}
+    {K : Id → List Ty → Option Id} {C : Codes} {env0 : Env} {k : LK} {Tin : Ty} {f : Id}
     (hG : G f = some (typingGS D O Ps K C env0 k Tin))
     (hk : k.noFn = true)
     {T : Ty} (hlow : ∀ v v', LTyped O Ps K C env0 k Tin v v' → ∀ w, trV D v' = trV D w →
@@ -11171,7 +11171,7 @@ and one that relates to it (`VR`) have the SMT value of a lowering of the value 
 is of `T` and typed in the program of Logos. -/
 theorem typed_lower_vr {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    {K : Id → Option Id} {D : List Data} {M : List (Ty × Id)} {Rf : List Refinement}
+    {K : Id → List Ty → Option Id} {D : List Data} {M : List (Ty × Id)} {Rf : List Refinement}
     {I : Id → Option Id} {eqs : List Equation} {extra : List FunDef}
     {fe : FunctionEquality} {cd : Ty → Value → Int} {Tin T : Ty}
     (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft))
@@ -11200,7 +11200,7 @@ input whose lowering is the sort `T` of the parameter (`fieldTyOk`), of a plain 
 (`vr_low`), which is of `T` and typed in the program of Logos. -/
 theorem hlow_lower {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
-    {K : Id → Option Id} {D : List Data} {M : List (Ty × Id)} {Rf : List Refinement}
+    {K : Id → List Ty → Option Id} {D : List Data} {M : List (Ty × Id)} {Rf : List Refinement}
     {I : Id → Option Id} {eqs : List Equation} {extra : List FunDef}
     {fe : FunctionEquality} {cd : Ty → Value → Int} {k : LK} {Tin T : Ty}
     (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft))
@@ -11690,7 +11690,7 @@ theorem ib_of_int {Ts : List Ty} (h : ∀ T ∈ Ts, T = .IntegerType) : ∀ T �
 to integer parameters and results of integers or Booleans, at integers, the function value has
 the same value there. -/
 theorem appFun_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
-    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     (hTs : ∀ T ∈ Ts, T = .IntegerType) (hU : intOrBool U = true) {T : Ty}
     (hT : erase T = .FunctionType Ts U) {v : Value} {xs : List Value}
@@ -11715,7 +11715,7 @@ theorem appFun_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty ×
 has a value at integers, the function of the graph has the same value of its code, made at a type
 of the same erasure. -/
 theorem appFun_ib_fwd {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
-    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     (hTs : ∀ T ∈ Ts, T = .IntegerType) (hU : intOrBool U = true) {T : Ty}
     (hT : erase T = .FunctionType Ts U) {v : Value} (hv : FunPlain O R (.FunctionType Ts U) v)
@@ -11744,7 +11744,7 @@ theorem appFun_ib_fwd {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × 
 parameters and results of integers or Booleans, applied at integers, has a value only where the
 function value has the same value. -/
 theorem mkClo_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
-    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {G : Graph} {h : Id}
     (hG : G h = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
     (hTs : ∀ T ∈ Ts, T = .IntegerType) (hU : intOrBool U = true) {T : Ty}
@@ -11759,7 +11759,7 @@ theorem mkClo_ib_back {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × 
 /-- A closure `mkClo h ps j` of the code of a function value of a type of integer parameters
 and results of integers or Booleans, applied at integers, has the values of the function value. -/
 theorem mkClo_ib_fwd {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
-    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {G : Graph} {h : Id}
     (hG : G h = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
     (hTs : ∀ T ∈ Ts, T = .IntegerType) (hU : intOrBool U = true) {T : Ty}
@@ -11788,7 +11788,7 @@ theorem has_ib {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') 
 differ at integers (`PDiff`) have closures of their codes that differ there as `WitVF` asks: one
 has a value and the other has none, or both have values of distinct SMT values. -/
 theorem witF_mkClo {H : Ty → Bool} {ds : Id → Bool} {fg cg : List (Ty × Id)} {O : Oracle} (hO : O.Sound) {P' Pq : Program} (hTW : O.TypingWF P')
-    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → Option Id}
+    {R : InputRead} (hC : ClassCodes O R.program cd) {K : Id → List Ty → Option Id}
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {Ts : List Ty} {U : Ty} {G : Graph} {h1 h2 : Id}
     (hG1 : G h1 = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
     (hG2 : G h2 = some (appFun cd O R K (codesT cd) τ τs μ ds fg cg H Ts U))
@@ -15277,7 +15277,7 @@ theorem pathsFrom_interps (R : InputRead) (is : List Interpretation) :
       funext (pathsFrom_interps R is n)
     simp only [pathsFrom, pathSels, depTy_interps, h]
 
-theorem selPathOf_interps (R : InputRead) (is : List Interpretation) (K : Id → Option Id)
+theorem selPathOf_interps (R : InputRead) (is : List Interpretation) (K : Id → List Ty → Option Id)
     (D : List Data) : ∀ n p, selPathOf { R with interps := is } K D n p = selPathOf R K D n p
   | 0, _ => rfl
   | n + 1, p => by

@@ -119,7 +119,7 @@ open Inox.Lowered in
 /-- The datatype `s` at the type arguments `tps` has no equality of its own, and the fields of its
 constructors are of kinds and types of `xk`. -/
 def xSort (P : Program) (E : Id → Bool) (Fn : Id → Ty → Bool) (D : Id → List Ty → Bool)
-    (K : Id → Option (Id × List Ty × List LK)) (s : Id) (tps : List Ty) : Bool :=
+    (K : Id → List Ty → Option (Id × List LK)) (s : Id) (tps : List Ty) : Bool :=
   (pCs P).all fun | .Constructor c s' _ => s' != s || (sort_equality P c).isNone &&
     (match K c, ctorTys (pCs P) (pSs P) s tps c with
       | some (_, _, ks), some Fs => ks.all LK.plain && xks (pCs P) (pSs P) E Fn D ks (erase_all Fs)

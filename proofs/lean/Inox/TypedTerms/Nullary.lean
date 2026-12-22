@@ -90,7 +90,7 @@ termination_by sizeOf t
 
 /-- The constructor `c'` of Logos lowers a constructor of the sort `sI` of the input of no fields,
 the first of its name, and `sI` has no type parameters and no invariant. -/
-def nullaryOf (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id) (sI c' : Id) :
+def nullaryOf (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id) (sI c' : Id) :
     Bool :=
   match (cs.filter fun ct => match ct with
       | .Constructor c s _ => K c == some c' && s == sI).head? with
@@ -101,7 +101,7 @@ def nullaryOf (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
 
 /-- The terms among `ts` that are constructors of no fields, with the sorts of the input that they
 are of. -/
-def nullaryRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → Option Id)
+def nullaryRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id)
     (ts : List SmtTerm) : List TRef :=
   ts.flatMap fun t => match litVal t with
     | some (.DtCons s dd i) => match (dataOfSort D s dd).bind fun d => d.ctors[i]? with
@@ -121,7 +121,7 @@ variable [FunTyping] [FunCodes] {O : Oracle}
 /-- A constructor that `nullaryOf` accepts lowers a value of the sort, of no fields. -/
 theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id} {C : Codes} {sI c' : Id}
+    {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → List Ty → Option Id} {C : Codes} {sI c' : Id}
     (h : nullaryOf cs ss K sI c' = true) :
     ∃ c, LTyped O (.Program fns cs ss is fe ft) K C (.Env [] []) .any (.ADTType sI [])
       (.ADTV c [] []) (.ADTV c' [] []) := by
@@ -145,7 +145,7 @@ theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 /-- The terms that `nullaryRefs` gives hold values of the sorts that it gives them. -/
 theorem nullaryRefs_hold {D : List Data} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
+    {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {M : SmtModel}
     {ts : List SmtTerm} :
     ∀ r ∈ nullaryRefs D cs ss K ts, RefHold D O (.Program fns cs ss is fe ft) K C CT M r := by
   intro r hr

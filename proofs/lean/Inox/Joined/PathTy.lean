@@ -21,7 +21,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 
 /-- Kinds that `vkSame` accepts relate values alike. -/
-theorem vk_of_vkSame {K : Id → Option Id} {C : Codes} {a b : LK} (h : vkSame a b = true)
+theorem vk_of_vkSame {K : Id → List Ty → Option Id} {C : Codes} {a b : LK} (h : vkSame a b = true)
     {v v' : Value} (hv : VK K C b v v') : VK K C a v v' := by
   unfold vkSame at h
   rcases Bool.or_eq_true_iff.mp h with h | h
@@ -395,7 +395,7 @@ theorem pathLowers_spec {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)} 
   · cases h
 
 /-- The values that the kind of a typing symbol relates (`symKind`), at one of the kinds like it. -/
-theorem vk_of_symKind {K : Id → Option Id} {C : Codes} {a b : LK} (h : symKind a b = true)
+theorem vk_of_symKind {K : Id → List Ty → Option Id} {C : Codes} {a b : LK} (h : symKind a b = true)
     {v v' : Value} (hv : VK K C b v v') : ∃ a', a.like a' = true ∧ VK K C a' v v' := by
   unfold symKind at h
   simp only [Bool.or_eq_true, Bool.and_eq_true] at h
@@ -769,7 +769,7 @@ the query of its lowering (`SelStep`): a component of a tuple is the component o
 tuple, and a field `f` of a value of a sort is the field of the constructor of Logos that `K`
 matches with the first constructor of the sort, at the index of `f` among the fields of that
 constructor, where `K` matches every constructor of the sort. -/
-def selPathOf (R : InputRead) (K : Id → Option Id) (D : List Data) : Nat → Expr →
+def selPathOf (R : InputRead) (K : Id → List Ty → Option Id) (D : List Data) : Nat → Expr →
     Option (Id × List SelStep)
   | 0, _ => none
   | n + 1, e => match e with
@@ -806,7 +806,7 @@ theorem selPathV_append {D : List Data} : ∀ (ps qs : List SelStep) (w w' : Val
 
 /-- A component of the values lowered along types is lowered along its type. -/
 theorem lowerTs_getElem? {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Value → Int}
-    {K : Id → Option Id} : ∀ (Ts : List Ty) (vs : List Value) (j : Nat) {T : Ty} {v : Value},
+    {K : Id → List Ty → Option Id} : ∀ (Ts : List Ty) (vs : List Value) (j : Nat) {T : Ty} {v : Value},
     Ts[j]? = some T → vs[j]? = some v →
     (lowerTs cs ss cd K Ts vs)[j]? = some (lowerT cs ss cd K T v)
   | [], _, _, _, _, h, _ => by simp at h
@@ -910,7 +910,7 @@ theorem erase_stripRefs : ∀ T : Ty, erase (stripRefs T) = erase T
 /-- With codes that read the types without refinements, values are lowered alike along types that
 are the same without refinements. -/
 theorem lowerT_congr {cs : List Constructor} {ss : List ADTSort} {c : Ty → Value → Int}
-    {K : Id → Option Id} {T U : Ty} (h : erase T = erase U) (v : Value) :
+    {K : Id → List Ty → Option Id} {T U : Ty} (h : erase T = erase U) (v : Value) :
     lowerT cs ss (fun T => c (erase T)) K T v = lowerT cs ss (fun T => c (erase T)) K U v := by
   rw [lowerT_erase T v, h, ← lowerT_erase U v]
 
@@ -932,7 +932,7 @@ theorem erase_tyOf {R : InputRead} (hR : R.funTysOk = true) {x : Id} {T : Ty}
 selections of `selPathOf` from the lowering of the value of its variable along the type of the
 variable, with codes that read the types without refinements. -/
 theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {c : Ty → Value → Int} {K : Id → Option Id} {D : List Data} (hD : DataOk D)
+    {c : Ty → Value → Int} {K : Id → List Ty → Option Id} {D : List Data} (hD : DataOk D)
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {bs : List Binding}
     (hV : ∀ x T0, R.vars.lookup x = some T0 →
       ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] bs) v (R.tyOf x T0) = true) :

@@ -90,7 +90,7 @@ theorem has_type_intRef {Ps : Program} {v : Value} :
 open Classical in
 include hO hTW in
 /-- The typing symbol of a refined type of integers, at an integer, is its typing. -/
-theorem typingGS_intRef {D : List Data} {Ps : Program} {K : Id → Option Id} {C : Codes}
+theorem typingGS_intRef {D : List Data} {Ps : Program} {K : Id → List Ty → Option Id} {C : Codes}
     {n : Nat} {T : Ty} (hT : intRef n T = true) (i : Int) :
     typingGS D O Ps K C (.Env [] []) .int T [.IntV i] =
       .Ok (.BoolV (O.has_type Ps (.Env [] []) (.IntV i) T)) := by
@@ -226,7 +226,7 @@ theorem guards_agree {x : Id} {i : Int} {env' : Env}
 
 include hO hTW hLE hLS hfk in
 /-- The typing symbol of a refined type of integers is what its guard evaluates to. -/
-theorem guard_agree {D : List Data} {K : Id → Option Id} {C' : Codes} {sym x : Id} {T : Ty}
+theorem guard_agree {D : List Data} {K : Id → List Ty → Option Id} {C' : Codes} {sym x : Id} {T : Ty}
     {g : Expr} (hg : typingGuardOk S fk x T g = true)
     (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) {n : Int} {tys : List TypeBinding}
     {vars : List Binding} {m : Int} {b : Bool} (tenv : List TypeBinding)
@@ -263,7 +263,7 @@ variable {G : Graph} {O : Oracle} {P Ps : Program}
 /-- The typing symbol of a refined type of integers has a Boolean value at every integer, with any
 fuel and in any environment of types. -/
 theorem typing_total (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data}
-    {K : Id → Option Id} {C' : Codes} {sym : Id} {T : Ty} (hT : intRef 100 T = true)
+    {K : Id → List Ty → Option Id} {C' : Codes} {sym : Id} {T : Ty} (hT : intRef 100 T = true)
     (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) (n : Int)
     (tenv : List TypeBinding) :
     ∃ b : Bool, ∀ k : Int, 0 < k → fcall G O P k sym [] tenv [.IntV n] = .Ok (.BoolV b) := by
@@ -306,7 +306,7 @@ variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
 symbol by `typingGS` of the type of its first entry of `tys`. -/
 theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
-    {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : Id → Option Id} {C' : Codes}
+    {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : Id → List Ty → Option Id} {C' : Codes}
     {tys : List (Id × LK × Ty)}
     (hTG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS D' O Ps K C' (.Env [] []) k T))

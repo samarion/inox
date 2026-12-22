@@ -87,8 +87,8 @@ theorem value_eq_mapV (hO : O.Sound) {P : Program} {A B A' B' : Ty} {xs ys : Lis
 /-- Values that are lowered to the same value have the same `canonD`, at the kinds whose equality
 the lowering keeps. -/
 theorem canonD_eq_of_vh {Ps P : Program} (hO : O.Sound)
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    {K : Id → Option Id} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    {K : Id → List Ty → Option Id} {C : Codes}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {w : EK} (hw : w.ok E = true)
     (hqw : EqOn O Ps P (VH T Cd K C w)) {a b r : Value} (ha : VH T Cd K C w a r)
@@ -138,8 +138,8 @@ theorem all_keyStableD {xs ys xr yr : List MapEntry} {d e : Value} (hde : canonD
 /-- Maps read member by member, of keys and values of kinds whose equality the lowering keeps,
 compare as their lowerings do. -/
 theorem mapeq_mmap (hO : O.Sound) {CT : DCodes} {Ps P : Program}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
-    {K : Id → Option Id} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    {K : Id → List Ty → Option Id} {C : Codes}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {kk w : EK}
     (hk : kk.ok E = true) (hw : w.ok E = true)

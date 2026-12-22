@@ -38,7 +38,7 @@ theorem lookup_tyOf (R : InputRead) (x : Id) (T : Ty) : ∀ {xs : List (Id × Ty
 variable [FunTyping] [FunCodes]
 
 theorem queryTyped_of_env {D : List Data} {G : Graph} {O : Oracle} {P : Program} {R : InputRead}
-    {L : Link} {K : Id → Option Id} {C : Codes} {CT : DCodes} {N : Id → Option (Id × List Ty × List LK)}
+    {L : Link} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {N : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} {n : Int} {Γ : List (Id × Ty)} {vs : List Value}
     {bs bs' : List Binding} (hsol : InputSolution O R vs)
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)

@@ -644,8 +644,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · split at h
           · next hf =>
             simp only [Bool.and_eq_true, beq_iff_eq] at h
-            obtain ⟨⟨⟨rfl, hs⟩, hi⟩, ha⟩ := h
-            exact .weaken (.call hf (finstOk_spec hi) (ihs _ _ _ _ ha)) hs
+            obtain ⟨⟨rfl, hs⟩, ha⟩ := h
+            obtain ⟨o, ho, hi⟩ := funAt_spec hf
+            exact .weaken (.call ho hi (ihs _ _ _ _ ha)) hs
           · cases h
         · split at h
           · next hf =>
@@ -735,59 +736,52 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           · cases h
         · split at h
           · simp only [Bool.and_eq_true, beq_iff_eq] at h
-            obtain ⟨⟨⟨rfl, hs⟩, hi⟩, ha⟩ := h
-            exact .weaken (.ofSbv (.call (by assumption) (finstOk_spec hi) (ihs _ _ _ _ ha))) hs
+            obtain ⟨⟨rfl, hs⟩, ha⟩ := h
+            obtain ⟨o, ho, hi⟩ := funAt_spec ‹S.funAt _ _ = some _›
+            exact .weaken (.ofSbv (.call ho hi (ihs _ _ _ _ ha))) hs
           · cases h
+      · simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+        obtain ⟨hc, h | ⟨hs, ha⟩⟩ := h
+        · split at h
+          · next s0 ks hk =>
+            simp only [Bool.and_eq_true] at h
+            obtain ⟨⟨hs, ha⟩, hp⟩ := h
+            obtain ⟨hcl, hk⟩ := kindsAt_spec hk
+            exact .weaken (.adtData (ctorAtB_spec hc) hk hcl (ihs _ _ _ _ ha) hp) hs
+          · cases h
+        · exact .weaken (.adt (ctorAtB_spec hc) (ihs _ _ _ _ ha) (by simp [LK.plain])) hs
       · split at h
-        · next hc =>
-          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-          obtain ⟨rfl, h | h⟩ := h
-          · split at h
-            · next s0 tps0 ks hk =>
-              simp only [Bool.and_eq_true] at h
-              obtain ⟨⟨⟨⟨hcl, htp⟩, hs⟩, ha⟩, hp⟩ := h
-              exact .weaken (.adtData hc hk ⟨hcl, tysEqB_eq htp⟩ (ihs _ _ _ _ ha) hp) hs
-            · cases h
-          · obtain ⟨hs, ha⟩ := h
-            exact .weaken (.adt hc (ihs _ _ _ _ ha) (by simp [LK.plain])) hs
-        · cases h
-      · split at h
-        · next c0 p fields B hc hv =>
-          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-          obtain ⟨⟨rfl, hI⟩, h⟩ := h
+        · next p fields B hv =>
+          simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+          obtain ⟨⟨hc, hI⟩, h⟩ := h
           split at hI
           · next I hI0 =>
             rcases h with h | ⟨hs, ha⟩
             · split at h
-              · next s0 tps0 ks hk =>
+              · next s0 ks hk =>
                 simp only [Bool.and_eq_true] at h
-                obtain ⟨⟨⟨⟨hcl, htp⟩, hs⟩, ha⟩, hp⟩ := h
-                exact .weaken (.adtInv hc hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha)
-                  (.inr ⟨s0, tps0, rfl, hk, hcl, tysEqB_eq htp⟩) hp) hs
+                obtain ⟨⟨hs, ha⟩, hp⟩ := h
+                obtain ⟨hcl, hk⟩ := kindsAt_spec hk
+                exact .weaken (.adtInv (ctorAtB_spec hc) hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha)
+                  (.inr ⟨s0, rfl, hk, hcl⟩) hp) hs
               · cases h
-            · exact .weaken (.adtInv hc hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha) (.inl rfl)
-                (by simp [LK.plain])) hs
+            · exact .weaken (.adtInv (ctorAtB_spec hc) hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha)
+                (.inl rfl) (by simp [LK.plain])) hs
           · cases hI
         · cases h
-      · split at h
-        · next hc =>
-          simp only [Bool.and_eq_true, beq_iff_eq] at h
-          obtain ⟨⟨rfl, hs⟩, ha⟩ := h
-          exact .weaken (.isCtor hc (ih _ _ _ _ ha)) hs
-        · cases h
-      · split at h
-        · next hf =>
-          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
-          obtain ⟨rfl, h | h⟩ := h
-          · split at h
-            · next s0 kf hk =>
-              simp only [Bool.and_eq_true] at h
-              obtain ⟨⟨hs, hp⟩, ha⟩ := h
-              exact .weaken (.selData hf hk hp (ih _ _ _ _ ha)) hs
-            · cases h
-          · obtain ⟨hs, ha⟩ := h
-            exact .weaken (.sel hf (ih _ _ _ _ ha)) hs
-        · cases h
+      · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
+        obtain ⟨hs, ⟨hc, ha⟩ | ⟨s0, -, hc, ha⟩⟩ := h
+        · exact .weaken (.isCtor hc (ih _ _ _ _ ha)) hs
+        · exact .weaken (.isCtorData hc (ih _ _ _ _ ha)) hs
+      · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
+        rcases h with ⟨s0, -, hf, h⟩ | ⟨⟨hf, hs⟩, ha⟩
+        · split at h
+          · next kf hk =>
+            simp only [Bool.and_eq_true] at h
+            obtain ⟨⟨hs, hp⟩, ha⟩ := h
+            exact .weaken (.selData hf hk hp (ih _ _ _ _ ha)) hs
+          · cases h
+        · exact .weaken (.sel hf (ih _ _ _ _ ha)) hs
       · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
         obtain ⟨⟨hs, hnr⟩, h⟩ := h
         split at h

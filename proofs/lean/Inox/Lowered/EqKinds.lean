@@ -13,14 +13,14 @@ open Inox.Encoded (IsPrim)
 variable {O : Oracle} {CT : DCodes}
 
 /-- Values of the kind `k` compare as their lowerings do. -/
-def EqK (O : Oracle) (Ps P : Program) (T : Id → Option (Id × List Ty × List LK))
-    (Cd : Id → Value → Prop) (K : Id → Option Id) (C : Codes) (CT : DCodes) (k : LK) : Prop :=
+def EqK (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (Id × List LK))
+    (Cd : Id → Value → Prop) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes) (k : LK) : Prop :=
   ∀ {fuel : Int} {a a' b b' : Value} {r : Bool}, Has T Cd k a → Has T Cd k b → VK K C k a a' CT →
     VK K C k b b' CT → O.value_eq Ps fuel a b = .Ok r → O.value_eq P fuel a' b' = .Ok r
 
 /-- Lists of values of the kinds `ks` compare as their lowerings do. -/
-def EqKs (O : Oracle) (Ps P : Program) (T : Id → Option (Id × List Ty × List LK))
-    (Cd : Id → Value → Prop) (K : Id → Option Id) (C : Codes) (CT : DCodes) (ks : List LK) : Prop :=
+def EqKs (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (Id × List LK))
+    (Cd : Id → Value → Prop) (K : Id → List Ty → Option Id) (C : Codes) (CT : DCodes) (ks : List LK) : Prop :=
   ∀ {fuel : Int} {vs vs' ws ws' : List Value} {r : Bool}, Has T Cd (.tuple ks) (.TupleV vs) →
     Has T Cd (.tuple ks) (.TupleV ws) → VKs K C ks vs vs' CT → VKs K C ks ws ws' CT →
     O.values_eq Ps fuel vs ws = .Ok r → O.values_eq P fuel vs' ws' = .Ok r
@@ -33,8 +33,8 @@ theorem value_eq_prims (hO : O.Sound) {Ps P : Program} {fuel : Int} {a b : Value
   cases a <;> simp_all [IsPrim]
 
 section
-variable (hO : O.Sound) {Ps P : Program} {T : Id → Option (Id × List Ty × List LK)}
-  {Cd : Id → Value → Prop} {E : Id → Bool} {K : Id → Option Id} {C : Codes}
+variable (hO : O.Sound) {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)}
+  {Cd : Id → Value → Prop} {E : Id → Bool} {K : Id → List Ty → Option Id} {C : Codes}
   (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
   (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
   (hQ : ∀ {e : EK}, e.ok E = true → EqOn O Ps P (VH T Cd K C e))

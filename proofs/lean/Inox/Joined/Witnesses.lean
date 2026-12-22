@@ -683,7 +683,7 @@ theorem ewitKind_nc {T : Ty} {k : LK} (hk : ewitKind T = some k) :
 
 /-- The kind of a witness relates it as `VR` does to the value of the variable of the query. -/
 theorem ewitKind_has {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {T : Ty} {k : LK}
-    {v : Value} {Kt : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {v : Value} {Kt : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     (hk : ewitKind T = some k) (ht : O.has_type Q E v T = true) :
     Has Kt Cd k v ∧ k.plain = true := by
   unfold ewitKind at hk
@@ -699,7 +699,7 @@ theorem ewitKind_has {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {T : Ty
 theorem witV0_prim {v : Value} {T : Ty} (h : WitV.WitV0 v T) : IsPrim v = true := by
   cases v <;> cases T <;> simp_all [WitV.WitV0, IsPrim]
 
-theorem vrs_witV0 {K : Id → Option Id} {C : Codes} {vs vs' : List Value} {Ts : List Ty}
+theorem vrs_witV0 {K : Id → List Ty → Option Id} {C : Codes} {vs vs' : List Value} {Ts : List Ty}
     (hw : List.Forall₂ WitV.WitV0 vs Ts) (hs : VRs K C vs vs') : vs' = vs := by
   induction hw generalizing vs' with
   | nil => cases hs; rfl
@@ -708,7 +708,7 @@ theorem vrs_witV0 {K : Id → Option Id} {C : Codes} {vs vs' : List Value} {Ts :
     | cons h1 h2 => rw [vr_prim h1 (witV0_prim hv), ih h2]
 
 /-- A witness of the integers, the Booleans or tuples of these is lowered only to itself. -/
-theorem vr_witV {K : Id → Option Id} {C : Codes} {v v' : Value} {T : Ty} (hw : WitV v T)
+theorem vr_witV {K : Id → List Ty → Option Id} {C : Codes} {v v' : Value} {T : Ty} (hw : WitV v T)
     (h : VR K C v v') : v' = v := by
   cases v <;> cases T <;> simp only [WitV] at hw
   · exact vr_prim h rfl
@@ -720,7 +720,7 @@ theorem vr_witV {K : Id → Option Id} {C : Codes} {v v' : Value} {T : Ty} (hw :
 /-- A value of a type of `witKind` is an integer or a Boolean of it, of its kind, and is lowered
 to itself. -/
 theorem wit0_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound)
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {K : Id → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {K : Id → List Ty → Option Id}
     {C : Codes} {U : Ty} {k : LK} (hk : witKind U = some k) {v : Value}
     (ht : O.has_type Q E v U = true) :
     WitV.WitV0 v U ∧ Has T Cd k v ∧ VK K C k v v CT ∧ IsPrim v = true ∧ k.plain = true := by
@@ -731,7 +731,7 @@ theorem wit0_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound)
 
 /-- `wit0_spec` of the components of a tuple. -/
 theorem wits0_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q)
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {K : Id → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {K : Id → List Ty → Option Id}
     {C : Codes} : ∀ {Us : List Ty} {ks : List LK} {vs : List Value}, witKinds Us = some ks →
     List.Forall₂ (fun v U => ∃ E, O.has_type Q E v U = true) vs Us →
     List.Forall₂ WitV.WitV0 vs (Us.map baseTy) ∧ Has T Cd (.tuple ks) (.TupleV vs) ∧
@@ -755,7 +755,7 @@ theorem wits0_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q
 /-- A value of a type of `witKindT` is of the type of its witness, of its kind, and is lowered to
 itself. -/
 theorem witT_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.TypingWF Q)
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {K : Id → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {K : Id → List Ty → Option Id}
     {C : Codes} {U : Ty} {k : LK} (hk : witKindT U = some k) {v : Value}
     (ht : O.has_type Q E v U = true) {ty0 : Prop} (h0 : ty0 → env_types E = []) :
     AWitV O Q v (witTy U) ty0 ∧ Has T Cd k v ∧ ∀ {v'}, VR K C v v' → VK K C k v v' CT := by
@@ -815,7 +815,7 @@ theorem awit_witV {O : Oracle} {Q : Program} {v : Value} {T : Ty} (h : AWitV O Q
 /-- The variable `p.1` of the query is of a value that the value `p.2` of the input is lowered
 to. Where the codes are checked, they are those of the dispatcher of the function type of the
 variable, or of the fields of its datatype, where `dk` holds of it. -/
-def WitL (K : Id → Option Id) (C : Codes) (env' : Env) (p : Id × Value)
+def WitL (K : Id → List Ty → Option Id) (C : Codes) (env' : Env) (p : Id × Value)
     (cg : List (Ty × Id) := []) (_ω : List (Id × Id) := []) (CT : DCodes := DCodes.all)
     (dk : Id → List Ty → Bool := fun _ _ => false) : Prop :=
   ∃ v', lookup_var (env_vars env') p.1 = .Ok v' ∧ VR K C p.2 v' ∧
@@ -838,7 +838,7 @@ theorem KeysIn.mono {CT : DCodes} {ks ks' : List (Id × Ty)} (h : KeysIn CT ks)
     (hs : ∀ k ∈ ks', k ∈ ks) : KeysIn CT ks' :=
   h.imp id fun h k hk => h k (hs k hk)
 
-theorem witL_of_eq {K : Id → Option Id} {C : Codes} {env' : Env} {p : Id × Value}
+theorem witL_of_eq {K : Id → List Ty → Option Id} {C : Codes} {env' : Env} {p : Id × Value}
     (h : lookup_var (env_vars env') p.1 = .Ok p.2) (hp : IsPrim p.2 = true) :
     WitL K C env' p cg ω CT dk :=
   have hn : has_closure p.2 = false := by
@@ -970,13 +970,13 @@ theorem fnKeys_of {CT : DCodes} {cg : List (Ty × Id)} {ω : List (Id × Id)} {p
   rwa [hwt] at this
 
 /-- A witness of a variable is one where no dispatcher reads it. -/
-theorem witL_nil {K : Id → Option Id} {env' : Env} {p : Id × Value} {cg : List (Ty × Id)}
+theorem witL_nil {K : Id → List Ty → Option Id} {env' : Env} {p : Id × Value} {cg : List (Ty × Id)}
     {ω ω' : List (Id × Id)} {dk : Id → List Ty → Bool} (h : WitL K C env' p cg ω CT dk) :
     WitL K C env' p [] ω' CT :=
   let ⟨v', h1, h2, h3⟩ := h
   ⟨v', h1, h2, h3.imp id fun _ => ⟨fun _ _ _ hw => by simp at hw, fun _ _ _ hw => by cases hw⟩⟩
 
-theorem WitL.toFalse {K : Id → Option Id} {C : Codes} {env' : Env} {p : Id × Value}
+theorem WitL.toFalse {K : Id → List Ty → Option Id} {C : Codes} {env' : Env} {p : Id × Value}
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {CT : DCodes} {dk : Id → List Ty → Bool}
     (h : WitL K C env' p cg ω CT dk) : WitL K C env' p cg ω CT :=
   let ⟨v', h1, h2, h3⟩ := h
@@ -1021,8 +1021,8 @@ theorem witVarK_cases {dk : Id → List Ty → Bool} {cg : List (Ty × Id)} {ω 
 
 /-- `envOk_wctx` for `wctxK`, where the values of a sort of `dk` that Inox types are of the kind
 of the sort. -/
-theorem envOk_wctxK {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
+theorem envOk_wctxK {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} {O' : Oracle} {Q : Program}
     {dk : Id → List Ty → Bool}
     (hO : O'.Sound) (hTW : O'.TypingWF Q)
@@ -1123,8 +1123,8 @@ theorem witVarK_noADT {dk : Id → List Ty → Bool} {cg : List (Ty × Id)} {ω 
   · next s tps hb => exact absurd hb (hT s tps)
   · rfl
 
-theorem envOk_wctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
+theorem envOk_wctx {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
     {cg : List (Ty × Id)} {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} {O' : Oracle} {Q : Program}
     (hO : O'.Sound) (hTW : O'.TypingWF Q)
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
@@ -1139,8 +1139,8 @@ theorem envOk_wctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
 
 /-- `EnvOk` of `dataCtx`, where the witness `v` of `x` is of the datatype of `s` and the variable
 of the query that `ω` matches with `x` is of a value related to it. -/
-theorem envOk_dctx {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
+theorem envOk_dctx {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
     {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} {vars : List Binding} {x s : Id}
     {v : Value} (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) env' CT)
     (hv : Has T Cd (.data s) v) (hnc : has_closure v = false)
@@ -2151,7 +2151,7 @@ theorem refChain_types {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.Typin
     | _ => simp [refChain] at h
 
 /-- A value of a kind of primitive values that holds or fails is the Boolean that says so. -/
-theorem vt_prim_bool {O : Oracle} {P : Program} {T : Id → Option (Id × List Ty × List LK)}
+theorem vt_prim_bool {O : Oracle} {P : Program} {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} {v : Value} {r : Bool}
     (hh : Has T Cd .prim v) (hvt : Inox.Closures.VT (O := O) (P := P) v r) : v = .BoolV r := by
   rcases hvt with rfl | ⟨p, e0, k, rfl, -⟩

@@ -747,8 +747,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | _ => false)
     | .Assume p a, .Assume p' a' => lowersCheck S n Γ p p' .any && lowersCheck S n Γ a a' k
     | .FunctionInvocation f tps es, .FunctionInvocation g _ es' =>
-      (match S.funs f with
-      | some (g0, ks, k0) => g0 == g && Sub k0 k && finstOk S f tps && lowersArgs S n Γ es es' ks
+      (match S.funAt f tps with
+      | some (g0, ks, k0) => g0 == g && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false) ||
       (match S.gfuns f with
       | some (g0, ks, k0) => g0 == g && Sub k0 k && k0.primLike && ks.all LK.primLike &&
@@ -825,47 +825,38 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (ps, b) => S.tenv.isEmpty && ps.length == es.length &&
         lowersCheck S n (inlineCtx Γ ps es) b e' k
       | none => false) ||
-      (match e', S.funs f with
+      (match e', S.funAt f tps with
       | .BVUnsignedToSigned (.FunctionInvocation g _ es'), some (g0, ks, .sbv w) =>
-        g0 == g && Sub (.bv true w) k && finstOk S f tps && lowersArgs S n Γ es es' ks
+        g0 == g && Sub (.bv true w) k && lowersArgs S n Γ es es' ks
       | _, _ => false)
     | .ADT c tps es, .ADT c' _ es' =>
-      match S.ctors c with
-      | some c0 => c0 == c' &&
-        ((match S.kinds c with
-          | some (s, tps0, ks) => closedTys (tps.map (tyAt S.tenv)) && tysEqB (erase_all (tps.map (tyAt S.tenv))) tps0 &&
-            Sub (.data s) k &&
-            lowersArgs S n Γ es es' ks &&
-            ks.all LK.plain
+      S.ctorAtB c tps c' &&
+        ((match S.kindsAt c tps with
+          | some (s, ks) => Sub (.data s) k && lowersArgs S n Γ es es' ks && ks.all LK.plain
           | none => false) ||
           (Sub .any k && lowersArgs S n Γ es es' (es.map fun _ => .any)))
-      | none => false
     | .ADT c tps es, .Assume J (.ADT c' _ es') =>
-      match S.ctors c, S.invs c with
-      | some c0, some (p, fields, B) => c0 == c' &&
+      match S.invs c with
+      | some (p, fields, B) => S.ctorAtB c tps c' &&
         (match instInv c p fields es 1000 B with
           | some I => lowersCheck S n Γ I J .prim
           | none => false) &&
-        ((match S.kinds c with
-          | some (s, tps0, ks) => closedTys (tps.map (tyAt S.tenv)) && tysEqB (erase_all (tps.map (tyAt S.tenv))) tps0 &&
-            Sub (.data s) k &&
-            lowersArgs S n Γ es es' ks &&
-            ks.all LK.plain
+        ((match S.kindsAt c tps with
+          | some (s, ks) => Sub (.data s) k && lowersArgs S n Γ es es' ks && ks.all LK.plain
           | none => false) ||
           (Sub .any k && lowersArgs S n Γ es es' (es.map fun _ => .any)))
-      | _, _ => false
+      | none => false
     | .IsConstructor a c, .IsConstructor a' c' =>
-      match S.ctors c with
-      | some c0 => c0 == c' && Sub .prim k && lowersCheck S n Γ a a' .any
-      | none => false
+      Sub .prim k &&
+        ((S.ctors1 c == some c' && lowersCheck S n Γ a a' .any) ||
+          (S.instsOf Γ a c).any fun s =>
+            S.ctors c (S.dtargs s) == some c' && lowersCheck S n Γ a a' (.data s))
     | .ADTSelector a f, .ADTSelector a' f' =>
-      match S.fields f with
-      | some f0 => f0 == f' &&
-        ((match S.fieldKinds f with
-          | some (s, kf) => Sub kf k && kf.plain && lowersCheck S n Γ a a' (.data s)
+      ((S.instsOf Γ a f).any fun s => S.fields s f == some f' &&
+        match S.fieldKinds s f with
+          | some kf => Sub kf k && kf.plain && lowersCheck S n Γ a a' (.data s)
           | none => false) ||
-          (Sub .any k && lowersCheck S n Γ a a' .any))
-      | none => false
+        (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any)
     | .Forall ps b, .Forall ps' b' =>
       Sub .any k && S.urefs.isEmpty &&
         match primKs S.tenv ps ps' with
@@ -1438,10 +1429,10 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {ks : List LK} (he : Lowers S Γ e e' k)
       (hr : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.Tuple (e :: es)) (.Tuple (e' :: es')) (.tuple (k :: ks))
-  /-- A call of a function, whatever its type arguments. -/
+  /-- A call of a function, whatever its type arguments or at those of an instance. -/
   | call {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {k : LK} {tps tps' : List Ty}
-      {es es' : List Expr} (hf : S.funs f = some (g, ks, k))
-      (hi : ∀ θ, S.finst f = some θ → TysAt S.tenv tps θ)
+      {es es' : List Expr} {o : Option (List Ty)} (hf : S.funs f o = some (g, ks, k))
+      (hi : ∀ θ, o = some θ → TysAt S.tenv tps θ)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
   /-- A call of a function of the input that is lowered to a call of a free function of the
@@ -1605,20 +1596,25 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ (.Tuple es) (.Tuple es') .any
   /-- A construction, of a constructor of a sort without an invariant (`Ctors`). -/
   | adt {Γ : Id → Option (Expr × LK)} {c c' : Id} {ks : List LK} {tps tps' : List Ty}
-      {es es' : List Expr} (hc : S.ctors c = some c')
+      {es es' : List Expr} (hc : S.CtorAt c tps c')
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hp : ks.all LK.plain = true) :
       Lowers S Γ (.ADT c tps es) (.ADT c' tps' es') .any
-  | isCtor {Γ : Id → Option (Expr × LK)} {e e' : Expr} {c c' : Id} (hc : S.ctors c = some c')
+  /-- A test of a constructor that is lowered to one constructor, of any value. -/
+  | isCtor {Γ : Id → Option (Expr × LK)} {e e' : Expr} {c c' : Id} (hc : S.ctors1 c = some c')
       (he : Lowers S Γ e e' .any) : Lowers S Γ (.IsConstructor e c) (.IsConstructor e' c') .prim
-  | sel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' : Id} (hf : S.fields f = some f')
+  /-- A test of a constructor of a value of an instance of a datatype. -/
+  | isCtorData {Γ : Id → Option (Expr × LK)} {e e' : Expr} {c c' s : Id}
+      (hc : S.ctors c (S.dtargs s) = some c') (he : Lowers S Γ e e' (.data s)) :
+      Lowers S Γ (.IsConstructor e c) (.IsConstructor e' c') .prim
+  /-- A selection of a field that is lowered to one field, of any value. -/
+  | sel {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' : Id} (hf : S.fields1 f = some f')
       (he : Lowers S Γ e e' .any) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') .any
   /-- A construction of a value of a datatype, from fields of their kinds. -/
   | adtData {Γ : Id → Option (Expr × LK)} {c c' s : Id} {ks : List LK} {tps tps' : List Ty}
-      {es es' : List Expr} {tps0 : List Ty} (hc : S.ctors c = some c')
-      (hk : S.kinds c = some (s, tps0, ks))
-      (htp : closedTys (tps.map (tyAt S.tenv)) = true ∧ erase_all (tps.map (tyAt S.tenv)) = tps0)
-      (ha : Lowers S Γ (.Tuple es) (.Tuple
-          es') (.tuple ks))
+      {es es' : List Expr} (hc : S.CtorAt c tps c')
+      (hk : S.kinds c (erase_all (tps.map (tyAt S.tenv))) = some (s, ks))
+      (htp : closedTys (tps.map (tyAt S.tenv)) = true)
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hp : ks.all LK.plain = true) :
       Lowers S Γ (.ADT c tps es) (.ADT c' tps' es') (.data s)
   /-- A construction of a constructor of a sort with an invariant, which holds of the arguments
@@ -1626,16 +1622,17 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   the arguments are of the kinds of its fields. -/
   | adtInv {Γ : Id → Option (Expr × LK)} {c c' p : Id} {fields : List Param} {B I J : Expr}
       {n : Nat} {ks : List LK} {k : LK} {tps tps' : List Ty} {es es' : List Expr}
-      (hc : S.ctors c = some c') (hv : S.invs c = some (p, fields, B))
+      (hc : S.CtorAt c tps c') (hv : S.invs c = some (p, fields, B))
       (hI : instInv c p fields es n B = some I) (hi : Lowers S Γ I J .prim)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
-      (hk : k = .any ∨ ∃ s tps0, k = .data s ∧ S.kinds c = some (s, tps0, ks) ∧
-        closedTys (tps.map (tyAt S.tenv)) = true ∧ erase_all (tps.map (tyAt S.tenv)) = tps0)
+      (hk : k = .any ∨ ∃ s, k = .data s ∧
+        S.kinds c (erase_all (tps.map (tyAt S.tenv))) = some (s, ks) ∧
+        closedTys (tps.map (tyAt S.tenv)) = true)
       (hp : ks.all LK.plain = true) :
       Lowers S Γ (.ADT c tps es) (.Assume J (.ADT c' tps' es')) k
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
   | selData {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' s : Id} {k : LK}
-      (hf : S.fields f = some f') (hk : S.fieldKinds f = some (s, k)) (hp : k.plain = true)
+      (hf : S.fields s f = some f') (hk : S.fieldKinds s f = some k) (hp : k.plain = true)
       (he : Lowers S Γ e e' (.data s)) : Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') k
   /-- Values of an uninterpreted sort are equal where their wrappers are. -/
   | eqWrap {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {c : Id × Id}
@@ -1903,14 +1900,14 @@ the kinds `ks`, where a signed bit-vector is the signed view of its unsigned bit
 def paramsCtx (params params' : List Id) (ks : List LK) : Id → Option (Expr × LK) :=
   fun x => ((params.zip (params'.zip ks)).lookup x).map fun p => paramEntry p.1 p.2
 
-/-- The functions of `S` are those of `Ps`, whose type parameters the relation ignores, and
-their bodies are lowered to those of their functions in `P`, without type parameters, whose
-parameters are distinct. -/
+/-- The functions of `S` are those of `Ps`, and their bodies, at each of the instances that `S`
+lowers, are lowered to those of their functions in `P`, without type parameters, whose parameters
+are distinct. -/
 def Funs (Ps P : Program) (S : LSig) : Prop :=
-  ∀ f g ks k, S.funs f = some (g, ks, k) → ∃ tparams params params' body body',
+  ∀ f o g ks k, S.funs f o = some (g, ks, k) → ∃ tparams params params' body body',
     FunIn f tparams params body Ps ∧ FunIn g [] params' body' P ∧ params'.Nodup ∧
       params.length = ks.length ∧ params'.length = ks.length ∧
-      Lowers (S.scope f tparams) (paramsCtx params params' ks) body body' k
+      Lowers (S.scope o tparams) (paramsCtx params params' ks) body body' k
 
 /-- The program has the constructor `c`, with the fields `fs`, of a sort without an
 invariant. -/
@@ -1933,32 +1930,40 @@ def FieldsOk (F : Id → Option Id) : List Id → List Id → Prop
   | f :: fs, f' :: fs' => F f = some f' ∧ FieldsOk F fs fs'
   | _, _ => False
 
-/-- The fields `fs` are of the datatype `s` and of the kinds `ks` in `F`, position by
-position. -/
-def FieldKinds (F : Id → Option (Id × LK)) (s : Id) : List Param → List LK → Prop
+/-- The fields `fs` are of the kinds `ks` in `F`, position by position. -/
+def FieldKinds (F : Id → Option LK) : List Param → List LK → Prop
   | [], [] => True
-  | .Param f _ :: fs, k :: ks => F f = some (s, k) ∧ FieldKinds F s fs ks
+  | .Param f _ :: fs, k :: ks => F f = some k ∧ FieldKinds F fs ks
   | _, _ => False
 
-/-- The constructors of `S` are those of `Ps`, and their constructors in `P` are of sorts
-without invariants, with the fields of `S` at the same positions. The constructors and the
-fields of `S` are distinct, as their names in `P` are. The constructors of `S.kinds` are those
-of `Ps` too, whose fields are of the kinds of `S.fieldKinds`, and the invariants of `S.invs` are
-those of the sorts of their constructors in `Ps`. -/
+/-- The constructors of `S` are those of `Ps`, at any type arguments, and their constructors in `P`
+are of sorts without invariants, with the fields of the instance in `S` at the same positions. The
+constructors and the fields of `S` are distinct, as their names in `P` are. The constructors of
+`S.kinds` are those of `Ps` too, whose fields are of the kinds of `S.fieldKinds`, and the invariants
+of `S.invs` are those of the sorts of their constructors in `Ps`. -/
 structure Ctors (Ps P : Program) (S : LSig) : Prop where
-  ctor : ∀ c c', S.ctors c = some c' → ∃ fs fs', CtorIn c fs Ps ∧ CtorOf c' fs' P ∧
-    FieldsOk S.fields (fieldNames fs) (fieldNames fs')
-  ctorInj : ∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d
-  fieldInj : ∀ f g f', S.fields f = some f' → S.fields g = some f' → f = g
-  kinds : ∀ c s tps ks, S.kinds c = some (s, tps, ks) →
-    ∃ fs, CtorIn c fs Ps ∧ FieldKinds S.fieldKinds s fs ks
+  ctor : ∀ c tps c', S.ctors c tps = some c' → ∃ s fs fs', CtorIn c fs Ps ∧ CtorOf c' fs' P ∧
+    FieldsOk (S.fields s) (fieldNames fs) (fieldNames fs') ∧
+      ∀ s' ks, S.kinds c tps = some (s', ks) → s' = s
+  ctorInj : ∀ c tps d tps' c', S.ctors c tps = some c' → S.ctors d tps' = some c' → c = d
+  /-- a constructor of `S.ctors1` is lowered to the same one at all type arguments -/
+  ctor1 : ∀ c c', S.ctors1 c = some c' → ∀ tps, S.ctors c tps = some c'
+  fieldInj : ∀ s f g f', S.fields s f = some f' → S.fields s g = some f' → f = g
+  /-- a field of `S.fields1` is lowered to the same one in all the instances that have it, and no
+  other field is -/
+  field1 : ∀ f f', S.fields1 f = some f' → ∀ s,
+    (S.fields s f = some f' ∨ S.fields s f = none) ∧ ∀ g, S.fields s g = some f' → g = f
+  /-- the values of an instance have its type arguments -/
+  targs : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.dtargs s = tps
+  kinds : ∀ c s tps ks, S.kinds c tps = some (s, ks) →
+    ∃ fs, CtorIn c fs Ps ∧ FieldKinds (S.fieldKinds s) fs ks
   inv : ∀ c p fs B, S.invs c = some (p, fs, B) → ∃ fns cs ss is eqm ft c0 s s0 tps eq inv tparams,
     Ps = .Program fns cs ss is eqm ft ∧ lookup_ctor cs c = .Ok (.Constructor c0 s fs) ∧
       lookup_sort ss s = .Ok (.Sort s0 tps (some inv) eq) ∧ FunIn inv tparams [p] B Ps
   /-- the sorts of `P` have no equalities of their own, as those of Logos don't -/
   noEq : ∀ c, sort_equality P c = none
   /-- the fields of the datatypes of `eqSorts` are of the kinds of `eqKind` -/
-  eqKinds : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → S.eqSorts s = true →
+  eqKinds : ∀ c s tps ks, S.kinds c tps = some (s, ks) → S.eqSorts s = true →
     ks.all (eqKind S.eqSorts) = true := by intros; simp_all
   /-- where the equality of a datatype is kept, the sorts of the input have no equalities of
   their own -/

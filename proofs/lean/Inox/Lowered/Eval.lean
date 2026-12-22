@@ -353,8 +353,8 @@ structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → P
   typ : ValTypOk CT S C Cd G
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
-def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
-    (C : Codes) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
+def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → List Ty → Option Id)
+    (C : Codes) (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop)
         (B : Int)
     (Γ : Id → Option (Expr × LK)) (env env' : Env) (CT : DCodes := DCodes.all) :
     Prop :=
@@ -362,24 +362,24 @@ def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : Id → Option Id)
     ∃ v' : Value, VK K C k v v' CT ∧ ∀ fuel : Int, B ≤ fuel → feval G O P fuel env' y = .Ok v'
 
 /-- `EnvOk` at some codes of the dispatchers is `EnvOk` without checking the codes. -/
-theorem envOk_all {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
+theorem envOk_all {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
     {env env' : Env} {CT : DCodes} (h : EnvOk G O P K C T Cd B Γ env env' CT) :
     EnvOk G O P K C T Cd B Γ env env' := by
   intro x y k hx
   obtain ⟨v, h1, h2, v', h3, h4⟩ := h x y k hx
   exact ⟨v, h1, h2, v', vk_all h3, h4⟩
 
-theorem envOk_mono {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)} {B B' : Int} {Γ : Id → Option (Expr × LK)} {env
+theorem envOk_mono {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {B B' : Int} {Γ : Id → Option (Expr × LK)} {env
         env' : Env}
     (h : EnvOk G O P K C T Cd B Γ env env' CT) (hB : B ≤ B') : EnvOk G O P K C T Cd B' Γ env env' CT := by
   intro x y k hx
   obtain ⟨v, h1, h2, v', h3, h4⟩ := h x y k hx
   exact ⟨v, h1, h2, v', h3, fun f hf => h4 f (by omega)⟩
 
-theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)}
+theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)}
     {params params' : List Id} {ks : List LK} {tys tys' : List TypeBinding} {bs bs' : List Binding}
     (h : ∀ x y k, (params.zip (params'.zip ks)).lookup x = some (y, k) →
       ∃ v v', lookup_var bs x = .Ok v ∧ lookup_var bs' y = .Ok v' ∧ VK K C k v v' CT ∧ Has T Cd k v)
@@ -402,8 +402,8 @@ theorem envOk_params {G : Graph} {O : Oracle} {P : Program} {K : Id → Option I
     obtain ⟨rfl, rfl⟩ := he
     exact ⟨v, h1, h4, v', h3, fun _ _ => by simp only [fevalA, env_vars, h2]⟩
 
-theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)}
+theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {x : Id} {a' : Expr} {ka : LK} {va va' : Value}
     {B : Int} (h : EnvOk G O P K C T Cd B Γ env env' CT) (hk : Has T Cd ka va) (hr : VK K C ka va va' CT)
     (he : ∀ fuel : Int, B ≤ fuel → feval G O P fuel env' a' = .Ok va') :
@@ -420,8 +420,8 @@ theorem envOk_letIn {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id
     obtain ⟨v, h1, h2, h3⟩ := h z y k hz
     exact ⟨v, by simpa [env_bind, env_vars, lookup_var, hzx] using h1, h2, h3⟩
 
-theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)} {Γ : Id → Option (Expr × LK)} {env env' : Env} {x :
+theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)} {Γ : Id → Option (Expr × LK)} {env env' : Env} {x :
         Id}
     {va : Value} {B : Int} (h : EnvOk G O P K C T Cd B Γ env env' CT) :
     EnvOk G O P K C T Cd B (bindCtx Γ x none) (env_bind env x va) env' CT := by
@@ -437,8 +437,8 @@ theorem envOk_letDrop {G : Graph} {O : Oracle} {P : Program} {K : Id → Option 
 
 /-- A let of the input lowered to a let of the program: the variable of the input stands for that
 of the program, where the context's other variables stand for other variables of the program. -/
-theorem envOk_letLet {G : Graph} {O : Oracle} {P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)}
+theorem envOk_letLet {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty → Option Id}
+    {T : Id → List Ty → Option (Id × List LK)}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {x x' : Id} {ka : LK} {va va' : Value}
     {B : Int} {CT : DCodes} (h : EnvOk G O P K C T Cd B Γ env env' CT)
     (hfr : ∀ z e kz, Γ z = some (e, kz) → ∃ w, e = .Variable w ∧ w ≠ x')
@@ -938,7 +938,7 @@ theorem twos_low {w v x : Int} (hvw : v ≤ w) : twos w x % pow2 v = x % pow2 v 
 
 /-- The variables of `Γ` in the body of a quantifier, where its parameter is the value `w` of
 its kind. -/
-theorem envOk_forall {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem envOk_forall {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     {x x' : Id} {k : LK} {w : Value}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) (hk : Has T Cd k w)
@@ -986,7 +986,7 @@ def primOf : Ty → Value → Bool
   | .IntegerType, .IntV _ | .BooleanType, .BoolV _ => true
   | _, _ => false
 
-theorem has_primOf {K : Id → Option (Id × List Ty × List LK)} {T : Ty} {k : LK} {w : Value}
+theorem has_primOf {K : Id → List Ty → Option (Id × List LK)} {T : Ty} {k : LK} {w : Value}
     (hT : (T = .IntegerType ∧ k = .int) ∨ (T = .BooleanType ∧ k = .prim))
     (h : primOf T w = true) : Has K Cd k w ∧ IsPrim w = true := by
   rcases hT with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases w <;> simp [primOf] at h
@@ -1134,7 +1134,7 @@ theorem bind_all_prims {Θ : List (Id × Ty)} : ∀ {ps ps' : List Param} {ks : 
 
 /-- The variables of `Γ` in the body of a quantifier over the integers and the Booleans, where
 its parameters are the values `vs`. -/
-theorem envOk_foralls {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem envOk_foralls {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) :
     ∀ {Θ : List (Id × Ty)} {ps ps' : List Param} {ks : List LK}, PrimPs Θ ps ps' ks →
@@ -1180,7 +1180,7 @@ theorem feval_list_cons_ok {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {a 
 
 /-- Binding the arguments of a call to the parameters of a refinement of its result gives these
 parameters the values of the lowered arguments. -/
-theorem bind_ref {Am : Asm} {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem bind_ref {Am : Asm} {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {env' : Env} :
     ∀ {xs : List Id} {es' : List Expr} {ks : List LK} {vs vs' : List Value} {bs : List Binding},
     Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT →
@@ -1215,7 +1215,7 @@ theorem bind_ref {Am : Asm} {K : Id → Option Id} {T : Id → Option (Id × Lis
       · cases hb
       · cases hb
 
-theorem envOk_ref {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem envOk_ref {K : Id → List Ty → Option Id} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {env' : Env} {xs : List Id} {ks : List LK} {es' : List Expr} {r : Id} {k : LK}
     {call : Expr} {vs vs' : List Value} {bs : List Binding} {v v' : Value}
     {tys : List TypeBinding}
@@ -1243,7 +1243,7 @@ lowered to, so that the membership of an element in a set, and the value of a ke
 those of what they are lowered to. -/
 
 /-- A value of a kind of integers, primitive values or Booleans is primitive. -/
-theorem has_eq_prim {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem has_eq_prim {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {k : LK} (hk : k = .int ∨ k = .prim ∨ k = .bool ∨ k = .real ∨ k = .str ∨ ∃ s w, k = .bv s w)
     {v : Value} (h : Has T Cd k v) : IsPrim v = true := by
   rcases hk with rfl | rfl | rfl | rfl | rfl | ⟨s, w, rfl⟩ <;> cases h <;> first | rfl | assumption
@@ -1257,7 +1257,7 @@ def LK.pk : LK → Option PK
   | .str => some .str
   | _ => none
 
-theorem has_pk {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {k : LK}
+theorem has_pk {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {k : LK}
     {p : PK} {v : Value} (h : Has T Cd k v) (hp : k.pk = some p) : p.ofV v := by
   cases h <;> simp [LK.pk] at hp <;> subst hp <;> first | exact ⟨_, rfl⟩ | exact ⟨_, _, rfl⟩
 
@@ -1281,8 +1281,8 @@ mutual
 /-- Values of a kind of `eqKind` are equal in the input where what they are lowered to are equal
 in the lowered program: the constructors of the lowered values are those of the values, up to
 the injective renaming `K`, and no sort has an equality of its own. -/
-theorem vr_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id} {C : Codes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+theorem vr_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → List Ty → Option Id} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ c, sort_equality Ps c = none) (hne : ∀ c, sort_equality P c = none) :
@@ -1326,8 +1326,8 @@ theorem vr_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id
       cases vr_prim rb (ofV_prim hpb)
       exact ⟨_, ofV_veq hO hpa hpb, ofV_veq hO hpa hpb⟩
 /-- `vr_eq` of the fields of a constructor. -/
-theorem vrs_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id} {C : Codes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+theorem vrs_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → List Ty → Option Id} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ c, sort_equality Ps c = none) (hne : ∀ c, sort_equality P c = none) :
@@ -1360,7 +1360,7 @@ mutual
 /-- The equality of the semantics compares values of a kind of `eqKind` as their `canonD`: as they
 are, but for the type arguments of their datatype values, which it doesn't compare. -/
 theorem veq_canonD {O : Oracle} (hO : O.Sound) {Ps : Program}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ c, sort_equality Ps c = none) :
     ∀ (n : Nat) {k : LK} {a b : Value}, sizeOf a < n → eqKind E k = true →
@@ -1389,7 +1389,7 @@ theorem veq_canonD {O : Oracle} (hO : O.Sound) {Ps : Program}
       rw [ofV_veq hO hpa hpb, canonD_ofV hpa, canonD_ofV hpb]
 /-- `veq_canonD` of the fields of a constructor. -/
 theorem veqs_canonD {O : Oracle} (hO : O.Sound) {Ps : Program}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ c, sort_equality Ps c = none) :
     ∀ (n : Nat) {ks : List LK} {vs ws : List Value}, sizeOf vs < n →
@@ -1451,7 +1451,7 @@ theorem subset_canonD {O : Oracle} (hO : O.Sound) {Ps : Program} {ys : List Valu
 /-- The equality of the semantics compares keys of a kind of `EK` whose equality the lowering
 keeps as their `canonD`. -/
 theorem ek_veq_canonD {O : Oracle} (hO : O.Sound) {Ps : Program}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {e : EK} (hok : e.ok E = true)
     {a b : Value} (ha : Has T Cd e.lk a) (hb : Has T Cd e.lk b) :
@@ -1515,7 +1515,7 @@ def eqK (E : Id → Bool) : LK → Bool
   | k => eqKind E k
 
 /-- A value of a kind whose equality the lowering keeps has no closure. -/
-theorem has_no_closure {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem has_no_closure {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {E : Id → Bool}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     {k : LK} {v : Value} (h : Has T Cd k v) : eqK E k = true → has_closure v = false := by
@@ -1539,7 +1539,7 @@ theorem has_no_closure {T : Id → Option (Id × List Ty × List LK)} {Cd : Id �
 
 mutual
 /-- The values that the lowering lowers values to have no closure. -/
-theorem vr_no_closure {K : Id → Option Id} {C : Codes} :
+theorem vr_no_closure {K : Id → List Ty → Option Id} {C : Codes} :
     ∀ {v v' : Value}, VR K C v v' → has_closure v' = false
   | _, _, .prim h => by rename_i v; cases v <;> simp_all [IsPrim, has_closure]
   | _, _, .adt _ hs => by simp only [has_closure]; exact vrs_no_closure hs
@@ -1548,7 +1548,7 @@ theorem vr_no_closure {K : Id → Option Id} {C : Codes} :
   | _, _, .prop _ _ _ _ => by simp [has_closure]
   | _, _, .set _ _ => by simp [has_closure]
   | _, _, .map _ _ _ _ => by simp [has_closure]
-theorem vrs_no_closure {K : Id → Option Id} {C : Codes} :
+theorem vrs_no_closure {K : Id → List Ty → Option Id} {C : Codes} :
     ∀ {vs vs' : List Value}, VRs K C vs vs' → any_has_closure vs' = false
   | _, _, .nil => by simp [any_has_closure]
   | _, _, .cons h hs => by simp [any_has_closure, vr_no_closure h, vrs_no_closure hs]
@@ -1556,8 +1556,8 @@ end
 
 /-- Values of a kind of elements whose equality is kept, and what they are lowered to, have no
 closures. -/
-theorem vh_no_closure {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {E : Id → Bool}
+theorem vh_no_closure {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {E : Id → Bool}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     {e : EK} (hok : e.ok E = true) : NoClo (VH T Cd K C e) := by
   intro a a' ⟨hk, hv⟩
@@ -1581,7 +1581,7 @@ theorem vh_no_closure {T : Id → Option (Id × List Ty × List LK)} {Cd : Id �
     | _ => simp [VE] at hv
 
 /-- A value that is lowered as an element of its kind is lowered as a value of that kind. -/
-theorem ve_vk {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value} (h : VE K C e v v')
+theorem ve_vk {K : Id → List Ty → Option Id} {C : Codes} {e : EK} {v v' : Value} (h : VE K C e v v')
     (hd : CT.plain = true ∨ DF CT e.lk v v') : VK K C e.lk v v' CT := by
   cases e with
   | prim p => obtain ⟨hp, rfl⟩ := h; cases p <;> exact .prim (ofV_prim hp)
@@ -1591,7 +1591,7 @@ theorem ve_vk {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value} (h : VE
 
 /-- The codes of a value of a kind of elements are codes that `CT` accepts, unless it checks
 nothing. -/
-theorem df_or_ek {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value}
+theorem df_or_ek {K : Id → List Ty → Option Id} {C : Codes} {e : EK} {v v' : Value}
     (h : VK K C e.lk v v' CT) : CT.plain = true ∨ DF CT e.lk v v' := by
   cases hp : CT.plain
   · right
@@ -1602,8 +1602,8 @@ theorem df_or_ek {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value}
     | set _ => exact .other (by simp [EK.lk]) (by simp [EK.lk]) (by simp [EK.lk])
   · exact .inl rfl
 
-theorem lk_ve {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value}
+theorem lk_ve {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {e : EK} {v v' : Value}
     (hk : Has T Cd e.lk v) (h : VK K C e.lk v v' CT) : VE K C e v v' := by
   cases e with
   | prim p =>
@@ -1615,12 +1615,12 @@ theorem lk_ve {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value 
 
 /-- A value of a kind of elements that is lowered as a value of that kind is related as the
 elements are. -/
-theorem lk_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {e : EK} {v v' : Value}
+theorem lk_vh {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {e : EK} {v v' : Value}
     (hk : Has T Cd e.lk v) (h : VK K C e.lk v v' CT) : VH T Cd K C e v v' := ⟨hk, lk_ve hk h⟩
 
-theorem pw_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {e : EK} :
+theorem pw_vh {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {e : EK} :
     ∀ {xs xs' : List Value}, (∀ x ∈ xs, Has T Cd e.lk x) → VEs K C e xs xs' →
       Pw (VH T Cd K C e) xs xs'
   | [], [], _, _ => trivial
@@ -1629,14 +1629,14 @@ theorem pw_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value 
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [Pw] at h
 
 /-- The set of the elements `xs` of a value of a kind of sets that is lowered. -/
-theorem set_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {e : EK} {A : Ty} {xs xs' : List Value}
+theorem set_vh {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {e : EK} {A : Ty} {xs xs' : List Value}
     (h : Has T Cd (.set e) (.SetV A xs)) (r : VEs K C e xs xs') : Pw (VH T Cd K C e) xs xs' := by
   cases h with
   | set h => exact pw_vh h r
 
-theorem vh_has {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {e : EK} :
+theorem vh_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {e : EK} :
     ∀ {xs xs' : List Value}, Pw (VH T Cd K C e) xs xs' → ∀ x ∈ xs, Has T Cd e.lk x
   | [], [], _, x, hx => by simp at hx
   | y :: ys, y' :: ys', ⟨h1, h2⟩, x, hx => by
@@ -1645,15 +1645,15 @@ theorem vh_has {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value
     · exact vh_has h2 x hx
   | [], _ :: _, h, _, _ | _ :: _, [], h, _, _ => by simp [Pw] at h
 
-theorem vh_ves {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {e : EK} :
+theorem vh_ves {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {e : EK} :
     ∀ {xs xs' : List Value}, Pw (VH T Cd K C e) xs xs' → VEs K C e xs xs'
   | [], [], _ => trivial
   | _ :: _, _ :: _, ⟨h1, h2⟩ => ⟨h1.2, vh_ves h2⟩
   | [], _ :: _, h | _ :: _, [], h => by simp [Pw] at h
 
-theorem pwe_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {k w : EK} :
+theorem pwe_vh {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {k w : EK} :
     ∀ {xs xs' : List MapEntry},
       (∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k.lk a ∧ Has T Cd w.lk b) →
       VEntries K C k w xs xs' → PwE (VH T Cd K C k) (VH T Cd K C w) xs xs'
@@ -1689,8 +1689,8 @@ theorem pwe_and_or_inv {Rk Rw R : Value → Value → Prop} {Q : Prop} :
       · exact .inr ⟨trivial, hr, hrs⟩
   | [], _ :: _, h | _ :: _, [], h => by simp [PwE] at h
 
-theorem vh_hasE {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {k w : EK} :
+theorem vh_hasE {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {k w : EK} :
     ∀ {xs xs' : List MapEntry}, PwE (VH T Cd K C k) (VH T Cd K C w) xs xs' →
       ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k.lk a ∧ Has T Cd w.lk b
   | [], [], _ => fun _ _ h => by cases h
@@ -1700,8 +1700,8 @@ theorem vh_hasE {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Valu
     · exact vh_hasE hr a b h
   | [], _ :: _, h | _ :: _, [], h => by simp [PwE] at h
 
-theorem vh_ventries {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {k w : EK} :
+theorem vh_ventries {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {k w : EK} :
     ∀ {xs xs' : List MapEntry}, PwE (VH T Cd K C k) (VH T Cd K C w) xs xs' →
       VEntries K C k w xs xs'
   | [], [], _ => trivial
@@ -1710,8 +1710,8 @@ theorem vh_ventries {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → 
 
 /-- Values of the kinds of elements that are lowered, as arguments are, are lowered as the
 elements of a set are. -/
-theorem ves_of_vks {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {e : EK} :
+theorem ves_of_vks {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {e : EK} :
     ∀ {es : List Expr} {vs vs' : List Value},
       Has T Cd (.tuple (es.map fun _ => e.lk)) (.TupleV vs) →
       VKs K C (es.map fun _ => e.lk) vs vs' CT → Pw (VH T Cd K C e) vs vs'
@@ -2139,7 +2139,7 @@ theorem map_take_mem {O : Oracle} (hO : O.Sound) {Ps : Program} {xs : List MapEn
 noncomputable def lookupF (l : List MapEntry) (k d : Value) : Value :=
   (l.find? fun e => decide (entryKey e = k)).elim d entryVal
 
-theorem ventries_prim_eq {K : Id → Option Id} {C : Codes} {p q : PK} :
+theorem ventries_prim_eq {K : Id → List Ty → Option Id} {C : Codes} {p q : PK} :
     ∀ {ys xs' : List MapEntry}, VEntries K C (.prim p) (.prim q) ys xs' → xs' = ys
   | [], [], _ => rfl
   | .MapEntry _ _ :: _, .MapEntry _ _ :: _, ⟨⟨_, h1⟩, ⟨_, h2⟩, h3⟩ => by
@@ -2187,7 +2187,7 @@ theorem clsVal_vk {Rk Rw : Value → Value → Prop} {d d' : Value} :
   | [], _ :: _, h, _, _ | _ :: _, [], h, _, _ => by simp [PwE] at h
 
 /-- A value of a kind of keys in whose place another is lowered is that value. -/
-theorem entUp_key_eq {K : Id → Option Id} {C : Codes} {CT : DCodes} {w : EK} (hw : w.key = true)
+theorem entUp_key_eq {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {w : EK} (hw : w.key = true)
     {a b : Value} (ha : ∃ r, VE K C w a r) (h : EntUp K C CT w a b) : a = b := by
   obtain ⟨r, ha⟩ := ha
   have hb := h.1 r ha
@@ -2201,7 +2201,7 @@ theorem entUp_key_eq {K : Id → Option Id} {C : Codes} {CT : DCodes} {w : EK} (
   | _ => simp [EK.key] at hw
 
 /-- Maps of values of a kind of keys whose lookups are related have the same lookups. -/
-theorem keyStableD_key {K : Id → Option Id} {C : Codes} {CT : DCodes} {k w : EK}
+theorem keyStableD_key {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {k w : EK}
     (hw : w.key = true) {d d' : Value} {ys xs xs' : List MapEntry} (he : VEntries K C k w ys xs')
     (hd : VE K C w d d') (h : KeyStableD (EntUp K C CT w) d ys xs) :
     KeyStableD (· = ·) d ys xs :=
@@ -2209,7 +2209,7 @@ theorem keyStableD_key {K : Id → Option Id} {C : Codes} {CT : DCodes} {k w : E
 
 /-- A map of primitive keys and values lowered member by member has the same default and the same
 first-match lookups as its lowering. -/
-theorem vk_mmap_prim_lookup {K : Id → Option Id} {C : Codes} {CT : DCodes} {p q : PK}
+theorem vk_mmap_prim_lookup {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {p q : PK}
     {A B A' B' : Ty} {xs xs' : List MapEntry} {d d' : Value}
     (hk : ∀ k b, MapEntry.MapEntry k b ∈ xs → p.ofV k)
     (h : VK K C (.mmap (.prim p) (.prim q)) (.MapV A B xs d) (.MapV A' B' xs' d') CT) :
@@ -2367,8 +2367,8 @@ mutual
 /-- A value of a kind of `eqKind` that the equality of the input finds equal to a value that is
 lowered is lowered to the same value: the lowering does not look at type arguments, and no sort
 has an equality of its own. -/
-theorem vr_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option Id} {C : Codes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+theorem vr_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → List Ty → Option Id} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ c, sort_equality Ps c = none) :
     ∀ (n : Nat) {k : LK} {x y y' : Value}, sizeOf x < n → eqKind E k = true →
@@ -2405,8 +2405,8 @@ theorem vr_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option I
       subst hxy
       exact ry
 /-- `vr_close` of the fields of a constructor. -/
-theorem vrs_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option Id} {C : Codes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+theorem vrs_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → List Ty → Option Id} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ c, sort_equality Ps c = none) :
     ∀ (n : Nat) {ks : List LK} {vs ws ws' : List Value}, sizeOf vs < n →
@@ -2440,8 +2440,8 @@ end
 
 /-- Elements of a kind that are lowered member by member are related member by member as the
 elements of the kind are. -/
-theorem pm_vh {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {e : EK} {xs xs' : List Value}
+theorem pm_vh {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {e : EK} {xs xs' : List Value}
     (hx : ∀ x ∈ xs, Has T Cd e.lk x) (h : Pm (VE K C e) xs xs') : Pm (VH T Cd K C e) xs xs' :=
   ⟨fun x hm => let ⟨x', hx', r⟩ := h.1 x hm; ⟨x', hx', hx x hm, r⟩,
     fun x' hx' => let ⟨x, hm, r⟩ := h.2 x' hx'; ⟨x, hm, hx x hm, r⟩⟩
@@ -2718,8 +2718,8 @@ theorem pm_append {R : Value → Value → Prop} {xs xs' ys ys' : List Value} (h
     · obtain ⟨y, hy, r⟩ := hx.2 x' hm; exact ⟨y, List.mem_append.mpr (.inl hy), r⟩
     · obtain ⟨y, hy, r⟩ := hy.2 x' hm; exact ⟨y, List.mem_append.mpr (.inr hy), r⟩
 
-theorem pm_has {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {e : EK} {xs xs' : List Value}
+theorem pm_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {K : Id → List Ty → Option Id} {C : Codes} {e : EK} {xs xs' : List Value}
     (h : Pm (VH T Cd K C e) xs xs') : ∀ x ∈ xs, Has T Cd e.lk x := fun x hx =>
   let ⟨_, _, r⟩ := h.1 x hx; r.1
 
@@ -2813,8 +2813,8 @@ open Classical
 
 /-- Values of a kind of elements whose equality is kept are equal in the input where what they
 are lowered to are equal in the lowered program. -/
-theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id} {C : Codes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+theorem vh_eq {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → List Ty → Option Id} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none)
@@ -2920,8 +2920,8 @@ theorem set_veq_subset {O : Oracle} (hO : O.Sound) {P : Program} {A B : Ty} {xs 
 
 /-- A value of a kind of elements whose equality is kept, that the equality of the input finds
 equal to a value that is lowered, is lowered to the same value. -/
-theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → Option Id} {C : Codes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
+theorem vh_close {O : Oracle} (hO : O.Sound) {Ps : Program} {K : Id → List Ty → Option Id} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {E : Id → Bool}
     (hE : ∀ c s tps ks, T c = some (s, tps, ks) → E s = true → ks.all (eqKind E) = true)
     (hs : ∀ s, E s = true → ∀ c, sort_equality Ps c = none) {e : EK} (hok : e.ok E = true)
     {x y y' : Value} (hx : Has T Cd e.lk x)

@@ -151,8 +151,8 @@ def varK (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool)
 /-- What the checks of the kinds of datatypes and of function values say: `atomH` of the values of
 their types, and `atomR` that the function values in their lowerings have codes that their
 dispatchers accept, whatever the kind of the term. -/
-structure AtomsOk (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
-    (N : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (CT : DCodes)
+structure AtomsOk (O : Oracle) (Ps : Program) (K : Id → List Ty → Option Id) (C : Codes)
+    (N : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (CT : DCodes)
     (atomH : List TypeBinding → Ty → LK → Bool) (atomR : LK → Bool) : Prop where
   has : ∀ tenv T k, atomH tenv T k = true → ∀ bs v,
     O.has_type Ps (.Env tenv bs) v T = true → Has N Cd k v
@@ -160,7 +160,7 @@ structure AtomsOk (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
 
 section Sound
 variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Ps : Program}
-  {K : Id → Option Id} {C : Codes} {N : Id → Option (Id × List Ty × List LK)}
+  {K : Id → List Ty → Option Id} {C : Codes} {N : Id → List Ty → Option (Id × List LK)}
   {Cd : Id → Value → Prop} {CT : DCodes} {atomH : List TypeBinding → Ty → LK → Bool}
   {atomR : LK → Bool}
 
