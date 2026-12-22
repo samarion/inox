@@ -342,10 +342,12 @@ theorem tcv_of_has_type_sz (hF : HasTyFields P) :
   | BagType u =>
     obtain ⟨b, xs, rfl, hb, hxs, fuel, hd⟩ := (has_type_bag hO hTW).mp h
     simp only [HasTyOk] at hT
+    rw [hR] at hb
     rw [Intended.resolveT]
     simp only [erase]
     exact .bag (tcvb_iff.mpr fun x k hx => IH x
       (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) env u hE hT (hxs x k hx).2)
+      (by rw [erase_erase]; exact hb)
   | MapType u w =>
     obtain ⟨kt, vt, xs, d, rfl, hk, hvt, hd, hxs, fuel, hdv⟩ := (has_type_map hO hTW).mp h
     simp only [HasTyOk, Bool.and_eq_true] at hT

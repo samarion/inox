@@ -949,9 +949,7 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
               have hk : k1 = fieldKindOfTy (.ADTType s Ts) := by
                 cases Ts <;> simp [pwitKind, uwitKind, fieldKindOfTy] at hk1 ⊢ <;> exact hk1.symm
               subst hk
-              have hnw : ¬ (fieldKindOfTy (.ADTType s Ts) matches .wrap _) := by
-                cases Ts <;> simp [fieldKindOfTy]
-              refine ⟨up v, by simp [pick, hv, hl, hnw], a, fun y' k' h => ?_⟩
+              refine ⟨up v, by simp [pick, hv, hl, fieldKindOfTy], a, fun y' k' h => ?_⟩
               simp only [Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
               exact ⟨c, v, vk_of_vr_df (fieldKindOfTy_plain _) b d, hl⟩
@@ -975,7 +973,7 @@ theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Code
                 refine ⟨.GenericV a i, by simp [pick, hv, hl, unwrapV], ?_, fun y' k' h => ?_⟩
                 · have hl : lookup_type (env_types E) a = none := by rw [hty]; rfl
                   exact hO.has_type_of_det (Oracle.Det.leaf fun qa _ => by
-                    rw [Oracle.rhsWith_tparam_none qa hl])
+                    rw [Oracle.rhsWith_tparam_none qa hl]; simp)
                 · simp only [Option.some.injEq, Prod.mk.injEq] at h
                   obtain ⟨rfl, rfl⟩ := h
                   exact ⟨.wrap i, _, ⟨i, [], rfl, rfl⟩, hl⟩

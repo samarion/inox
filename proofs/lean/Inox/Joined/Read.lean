@@ -803,7 +803,7 @@ def valK (τ : List (Id × Id)) (ds : Id → Bool) : Ty → LK
   | .FPType e s => .fp e s
   | .RoundingModeType => .rm
   | .TypeParameter a => match τ.lookup a with
-    | some c => .wrap c
+    | some c => .wrap (a, c)
     | none => .any
   | .ADTType s _ => .data s
   | .RefinementType _ T _ => valK τ ds T
@@ -3022,7 +3022,7 @@ theorem ofTy_tparam {O : Oracle} (hO : O.Sound) {P : Program} {vars : List Bindi
     OfTy cs ss (.TypeParameter a) r := by
   (rw [hO.has_type] at h <;> try twf)
   cases r <;> simp [env_types, lookup_type] at h
-  exact .tparam _ _
+  exact h ▸ .tparam _ _
 
 theorem eqPrim_of_ofV {p : PK} {x : Value} (h : p.ofV x) : eqPrim x = true := by
   cases p with
@@ -4006,17 +4006,16 @@ def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   | some (_, ss) => Inox.LamBodies.stepsPartialXL R.ctors R.sorts R.funs R.extEq [] ss q
   | none => q
 
-/-- The types of integers, booleans, and the type parameters, which no type argument binds at the
-top level of a constraint, such as the uninterpreted sorts of the input, whose values are the
-integers. -/
+/-- The types that have literals of `literalOf`: integers and booleans. -/
 def baseInhabited : Ty → Bool
-  | .IntegerType | .BooleanType | .TypeParameter _ => true
+  | .IntegerType | .BooleanType => true
   | _ => false
 
 mutual
 /-- The types whose values `inhabitant` gives, at the top level of a constraint: those of
-`baseInhabited`, the types of function values of integer or boolean results (a constant lambda,
-whose body the type check of closures accepts), and the tuples of such types. -/
+`baseInhabited`, the type parameters, which no type argument binds there, such as the
+uninterpreted sorts of the input, the types of function values of integer or boolean results (a
+constant lambda, whose body the type check of closures accepts), and the tuples of such types. -/
 def inhabited : Ty → Bool
   | .FunctionType _ .IntegerType | .FunctionType _ .BooleanType => true
   | .TupleType Ts => inhabitedAll Ts
@@ -4044,6 +4043,7 @@ def inhabitant : Ty → Value
   | .BooleanType => .BoolV false
   | .FunctionType Ts U => .ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])
   | .TupleType Ts => .TupleV (inhabitants Ts)
+  | .TypeParameter a => .GenericV a 0
   | _ => .IntV 0
 /-- The values that `inhabitant` gives of the types. -/
 def inhabitants : List Ty → List Value
