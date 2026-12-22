@@ -1352,6 +1352,15 @@ clause holds in each model of the definitions of the script where the terms hold
 values of their types. The theorems on the terms take these clauses as extra ones
 (`typedVarsX`).
 
+The typings go through the applications of function values too (`appStep`,
+[`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)): where a typed term holds a function
+value, and a call of the query that gives a value applies it to terms that hold values of the types
+of its parameters, the call holds a value of the type of the result. This is so for the function
+values of any type of parameters and results of the link, dependent on the arguments or not, in the
+two readings of the query: where it applies their codes, and where a dispatcher applies them. The
+checker uses the clauses with these typings (`typedAppsX`), as the calls that give values are known
+in the intended models of its steps.
+
 The converse, that a term is of a type, comes from the same types
 (`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
 call of a typing symbol at a term holds where the predicates of the type hold of
