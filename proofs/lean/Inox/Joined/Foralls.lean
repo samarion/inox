@@ -5086,25 +5086,34 @@ def guardOkN (R : InputRead) (r : TermSteps) (L : Link) : Nat → Expr → Bool
     | .And gs => gs.all (guardOkN R r L n)
     | _ => false
 
-/-- The expression `q'` of the query is what a proposition of the input is lowered to (`plowP`): it
-has an equality of function values, or it evaluates to what the proposition does (`evalShape`). -/
-def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+/-- Whether the proposition `q` of the input is lowered to `q'`, which holds where `q` does
+(`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its negated
+quantifiers at their witnesses (`falseQ`), and those under bindings, where the constraints of the
+input say nothing of the variables, by `lowersCheck`. -/
+def plowR (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
   let S := L.sig R
-  let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let D := dataOf r
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  let Fk := fun (c : LetCtx) a a' k => R.extEq && fkR S R L false D (sigsR r) Γt c.Γ c.Δ a a' k
+  plowP S (letCtx S) (fun c e e' => if c.top then
+        holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final) (L.wg R)
+          L.ω (Link.exs R) 1000 e (lamSub L e')
+      else lowersCheck S 1000 c.Γ e (lamSub L e') .prim)
+    (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim ||
+      c.top && R.extEq && (Link.exs R).any (exprEq 1000 e) &&
+      falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
+      (L.gkeys R).all fun (y, _) => !occurs_free y e')
+    (boolExpr R.funs) (guardOkN R r L 4) Fk Fk 1000 ⟨L.ctx R, R.declTys, true⟩ q q'
+
+/-- The expression `q'` of the query is what a proposition of the input is lowered to (`plowR`): it
+has an equality of function values, or it evaluates to what the proposition does (`evalShape`). -/
+def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let D := dataOf r
   ((Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq ||
     !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
-  (R.query.any fun q => Inox.PropRead.isPropE q &&
-    plowP S PCtx.plain (fun _ e e' =>
-        holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
-      (fun _ e e' => lowersCheck S 1000 Γ e (lamSub L e') .prim ||
-        R.extEq && (Link.exs R).any (exprEq 1000 e) &&
-        falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' &&
-        (L.gkeys R).all fun (y, _) => !occurs_free y e')
-      (boolExpr R.funs) (guardOkN R r L 4) (fun _ => fkX R L D (sigsR r) Γt)
-      (fun _ => fkX R L D (sigsR r) Γt) 1000 Γ q q')
+  (R.query.any fun q => Inox.PropRead.isPropE q && plowR R r L q q')
 
 /-- An expression, or the one that a conditional on `true` takes. -/
 def iteTrue : Expr → Expr
