@@ -90,7 +90,8 @@ def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
 def sigEmpty (C : Coverage) : Bool :=
   C.sig.ctors.isEmpty && C.sig.funs.isEmpty && C.sig.unint.isEmpty && C.sig.sorts.isEmpty &&
     C.sig.funsAt.isEmpty && C.sig.pctors.isEmpty && C.sig.merge.isNone &&
-    (match C.elem with | .IntegerType => true | _ => false)
+    (match C.elem with | .IntegerType => true | _ => false) &&
+    (kindEq C.sig.elemKind .elem || kindEq C.sig.elemKind .int)
 
 /-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded
 input `Re` (`Inox.BagInput.solution_encoded`). -/
