@@ -145,8 +145,11 @@ theorem set_keepsD {R : Value → Value → Prop} (hR : KeepsD R) {A B A' B' : T
       obtain ⟨x, hx2, r'⟩ := hx.2 x' hx'
       exact ⟨x, hx2, (hR _ _ _ _ (fx _ hx2) (fy _ hm) r' r).mpr e⟩
 
+/-- What `R` relates a value to, it relates each value of the same normal form to. -/
+def LeftD (R : Value → Value → Prop) : Prop := ∀ x y x', R x x' → canonD x = canonD y → R y x'
+
 /-- Related keys find related values in maps of related lookups. -/
-theorem lookRel_get {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {A B : Ty}
+theorem lookRel_get {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (hl : LeftD Rw) {A B : Ty}
     {xs xs' : List MapEntry} {d d' : Value} (fx : FoV (.MapV A B xs d) ∨ ∀ a ∈ entryKeys xs, FoV a)
     (h : LookRel Rk Rw xs d xs' d') {a a' : Value} (fa : FoV a) (ha : Rk a a') :
     Rw (mget xs d a) (mget xs' d' a') := by
@@ -156,16 +159,18 @@ theorem lookRel_get {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) {A B : T
       obtain ⟨w, hm⟩ := entryKeys_mem hb
       exact ((foV_map fx).2 _ _ hm).1
     · exact fx
-  by_cases h1 : ∃ b ∈ entryKeys xs, canonD b = canonD a
-  · obtain ⟨b, hb, e⟩ := h1
-    obtain ⟨b', r1, r2⟩ := h.2.1 b hb
+  by_cases h0 : canonD (mget xs d a) = canonD d
+  swap
+  · obtain ⟨b, hb, e⟩ : ∃ b ∈ entryKeys xs, canonD b = canonD a := by
+      by_contra h1; exact h0 (by rw [mget_none h1])
+    obtain ⟨b', r1, r2⟩ := h.2.1 b hb (by rwa [mget_congr e])
     rwa [mget_congr e, mget_congr ((hk _ _ _ _ (fk b hb) fa r1 ha).mp e)] at r2
   by_cases h2 : ∃ b' ∈ entryKeys xs', canonD b' = canonD a'
   · obtain ⟨b', hb, e⟩ := h2
     obtain ⟨b, fb, r1, r2⟩ := h.2.2.1 b' hb
     rwa [mget_congr e, mget_congr ((hk _ _ _ _ fb fa r1 ha).mpr e)] at r2
-  rw [mget_none h1, mget_none h2]
-  exact h.1
+  rw [mget_none h2]
+  exact hl _ _ _ h.1 h0.symm
 
 /-- Maps have the same normal form exactly when their defaults and what the key of each of their
 entries finds have. -/
@@ -186,7 +191,7 @@ theorem mget_canonD {A B A' B' : Ty} {xs ys : List MapEntry} {d e : Value}
 
 /-- Maps of related lookups have the same normal form exactly when those that they are related to
 have. -/
-theorem map_keepsD {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (hw : KeepsD Rw)
+theorem map_keepsD {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (hw : KeepsD Rw) (hl : LeftD Rw)
     {A B A' B' A2 B2 A2' B2' : Ty} {xs xs' ys ys' : List MapEntry} {d d' e e' : Value}
     (fx : FoV (.MapV A B xs d)) (fy : FoV (.MapV A2 B2 ys e)) (hx : LookRel Rk Rw xs d xs' d')
     (hy : LookRel Rk Rw ys e ys' e') :
@@ -195,8 +200,8 @@ theorem map_keepsD {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (hw : Kee
   have hd := hw _ _ _ _ (foV_map fx).1 (foV_map fy).1 hx.1 hy.1
   have key : ∀ {a a' : Value}, FoV a → Rk a a' → (canonD (mget xs d a) = canonD (mget ys e a) ↔
       canonD (mget xs' d' a') = canonD (mget ys' e' a')) := fun fa ha =>
-    hw _ _ _ _ (foV_mget fx _) (foV_mget fy _) (lookRel_get hk (.inl fx) hx fa ha)
-      (lookRel_get hk (.inl fy) hy fa ha)
+    hw _ _ _ _ (foV_mget fx _) (foV_mget fy _) (lookRel_get hk hl (.inl fx) hx fa ha)
+      (lookRel_get hk hl (.inl fy) hy fa ha)
   constructor
   · intro h
     refine canonD_map_get.mpr ⟨hd.mp (canonD_map_get.mp h).1, fun a' ha => ?_⟩
@@ -207,13 +212,49 @@ theorem map_keepsD {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (hw : Kee
     exact (key fa r).mp (mget_canonD h a)
   · intro h
     refine canonD_map_get.mpr ⟨hd.mpr (canonD_map_get.mp h).1, fun a ha => ?_⟩
-    obtain ⟨fa, a', r⟩ : FoV a ∧ ∃ a', Rk a a' := by
-      rcases ha with ha | ha
-      · obtain ⟨w, hm⟩ := entryKeys_mem ha
-        obtain ⟨a', r, -⟩ := hx.2.1 a ha; exact ⟨((foV_map fx).2 _ _ hm).1, a', r⟩
-      · obtain ⟨w, hm⟩ := entryKeys_mem ha
-        obtain ⟨a', r, -⟩ := hy.2.1 a ha; exact ⟨((foV_map fy).2 _ _ hm).1, a', r⟩
-    exact (key fa r).mpr (mget_canonD h a')
+    have hde := hd.mpr (canonD_map_get.mp h).1
+    have hn : ∀ {l : List MapEntry} {δ : Value}, canonD (mget l δ a) ≠ canonD δ →
+        ∃ b ∈ entryKeys l, canonD b = canonD a := fun h => by
+      by_contra h1; exact h (by rw [mget_none h1])
+    by_cases h1 : canonD (mget xs d a) = canonD d
+    · by_cases h2 : canonD (mget ys e a) = canonD e
+      · rw [h1, h2, hde]
+      · obtain ⟨b, hb, hba⟩ := hn h2
+        obtain ⟨w, hm⟩ := entryKeys_mem hb
+        obtain ⟨b', r, -⟩ := hy.2.1 b hb (by rwa [mget_congr hba])
+        rw [← mget_congr hba, ← mget_congr hba]
+        exact (key ((foV_map fy).2 _ _ hm).1 r).mpr (mget_canonD h b')
+    · obtain ⟨b, hb, hba⟩ := hn h1
+      obtain ⟨w, hm⟩ := entryKeys_mem hb
+      obtain ⟨b', r, -⟩ := hx.2.1 b hb (by rwa [mget_congr hba])
+      rw [← mget_congr hba, ← mget_congr hba]
+      exact (key ((foV_map fx).2 _ _ hm).1 r).mpr (mget_canonD h b')
+
+/-- What maps of related lookups are related to depends on their normal form only. -/
+theorem map_leftD {Rk Rw : Value → Value → Prop} (hk : LeftD Rk) (hw : LeftD Rw) {A B A' B' : Ty}
+    {xs ys xs' : List MapEntry} {d e d' : Value} (h : LookRel Rk Rw xs d xs' d')
+    (he : canonD (.MapV A B xs d) = canonD (.MapV A' B' ys e)) : LookRel Rk Rw ys e xs' d' := by
+  have hg := mget_canonD he
+  have hd := (canonD_map_get.mp he).1
+  refine ⟨hw _ _ _ h.1 hd, fun a ha hn => ?_, fun a' ha => ?_, h.2.2.2⟩
+  · rw [← hg, ← hd] at hn
+    obtain ⟨b, hb, e⟩ : ∃ b ∈ entryKeys xs, canonD b = canonD a := by
+      by_contra h1; exact hn (by rw [mget_none h1])
+    obtain ⟨b', r1, r2⟩ := h.2.1 b hb (by rwa [mget_congr e])
+    exact ⟨b', hk _ _ _ r1 e, hw _ _ _ r2 (by rw [mget_congr e, hg])⟩
+  · obtain ⟨a, fa, r1, r2⟩ := h.2.2.1 a' ha
+    exact ⟨a, fa, r1, hw _ _ _ r2 (hg a)⟩
+
+theorem set_leftD {R : Value → Value → Prop} (hR : LeftD R) {A A' : Ty} {xs ys xs' : List Value}
+    (h : Pm R xs xs') (he : canonD (.SetV A xs) = canonD (.SetV A' ys)) : Pm R ys xs' := by
+  obtain ⟨h1, h2⟩ := canonD_set_eq.mp he
+  refine ⟨fun y hy => ?_, fun x' hx' => ?_⟩
+  · obtain ⟨x, hx, e⟩ := h2 y hy
+    obtain ⟨x', hx', r⟩ := h.1 x hx
+    exact ⟨x', hx', hR _ _ _ r e⟩
+  · obtain ⟨x, hx, r⟩ := h.2 x' hx'
+    obtain ⟨y, hy, e⟩ := h1 x hx
+    exact ⟨y, hy, hR _ _ _ r e.symm⟩
 
 /-! ## The lowering keeps normal forms -/
 
@@ -222,6 +263,113 @@ theorem rmCode_inj {m m' : RoundingMode} (h : rmCode m = rmCode m') : m = m' := 
 
 section Low
 variable {K : CMap} {C : Codes} {CT CT' : DCodes} {E : Id → Bool}
+
+theorem rels_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k)) : ∀ {ks : List LK}
+    {xs ys xs' : List Value}, Rels R ks xs xs' → canonDs xs = canonDs ys → Rels R ks ys xs'
+  | [], [], ys, [], _, h => by cases ys <;> simp [canonDs] at h; trivial
+  | _ :: _, _ :: _, ys, _ :: _, hs, h => by
+    cases ys with
+    | nil => simp [canonDs] at h
+    | cons y ys =>
+      simp only [canonDs, List.cons.injEq] at h
+      exact ⟨hR _ _ _ _ hs.1 h.1, rels_leftD hR hs.2 h.2⟩
+  | [], [], _, _ :: _, hs, _ | [], _ :: _, _, _, hs, _ | _ :: _, [], _, _, hs, _
+  | _ :: _, _ :: _, _, [], hs, _ => hs.elim
+
+mutual
+theorem anyR_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k)) :
+    ∀ {x y x' : Value}, AnyR K C R x x' → canonD x = canonD y → AnyR K C R y x'
+  | x, y, _, .prim hp, h => by
+    rw [canonD_prim hp] at h
+    cases y <;> simp only [canonD] at h <;> subst h <;> first | exact .prim hp | simp [IsPrim] at hp
+  | _, y, _, .adt hc hs, h => by
+    cases y <;> simp only [canonD, Value.ADTV.injEq, reduceCtorEq] at h
+    obtain ⟨rfl, -, h⟩ := h
+    exact .adt hc (anyRs_leftD hR hs h)
+  | _, y, _, .tuple hs, h => by
+    cases y <;> simp only [canonD, Value.TupleV.injEq, reduceCtorEq] at h
+    exact .tuple (anyRs_leftD hR hs h)
+  | _, y, _, .code hj hb, h => by
+    cases y <;> simp only [canonD, reduceCtorEq] at h
+    rw [← h]; exact .code hj hb
+  | _, y, _, .prop p p' e e', h => by
+    cases y <;> simp only [canonD, reduceCtorEq] at h
+    rw [← h]; exact .prop p p' e e'
+  | _, _, _, .kind hk h', h => .kind hk (hR _ _ _ _ h' h)
+theorem anyRs_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k)) :
+    ∀ {xs ys xs' : List Value}, AnyRs K C R xs xs' → canonDs xs = canonDs ys → AnyRs K C R ys xs'
+  | _, ys, _, .nil, h => by cases ys <;> simp [canonDs] at h; exact .nil
+  | _, ys, _, .cons h' hs, h => by
+    cases ys with
+    | nil => simp [canonDs] at h
+    | cons y ys =>
+      simp only [canonDs, List.cons.injEq] at h
+      exact .cons (anyR_leftD hR h' h.1) (anyRs_leftD hR hs h.2)
+end
+
+theorem canonD_prim_eq {x y : Value} (hp : IsPrim x = true) (h : canonD x = canonD y) : y = x := by
+  rw [canonD_prim hp] at h
+  cases y <;> simp only [canonD] at h <;> subst h <;> first | rfl | simp [IsPrim] at hp
+
+theorem canonD_clo_eq {ps : List Param} {b : Expr} {env : Env} {y : Value}
+    (h : canonD (.ClosureV ps b env) = canonD y) : y = .ClosureV ps b env := by
+  cases y <;> simp only [canonD, reduceCtorEq] at h
+  exact h.symm
+
+theorem vkF_leftD {R : LK → Value → Value → Prop} (hR : ∀ k, LeftD (R k)) (k : LK) :
+    LeftD (VKF K C CT R k) := by
+  intro x y x' h he
+  cases k
+  case any => exact anyR_leftD hR h he
+  case data s =>
+    cases h with
+    | mk hc hk hs =>
+      cases y <;> simp only [canonD, Value.ADTV.injEq, reduceCtorEq] at he
+      obtain ⟨rfl, -, he⟩ := he
+      exact .mk hc hk (rels_leftD hR hs he)
+  case code g =>
+    have h0 := h
+    cases (h : CodeR _ _ _) with
+    | mk hj hb => rw [canonD_clo_eq he]; exact h0
+  case fn g n =>
+    obtain ⟨j, ps, h1, h2⟩ := h
+    cases h1 with
+    | mk hj hb => rw [canonD_clo_eq he]; exact ⟨_, _, .mk hj hb, h2⟩
+  case tuple ks =>
+    cases x <;> cases x' <;> try exact h.elim
+    cases y <;> simp only [canonD, Value.TupleV.injEq, reduceCtorEq] at he
+    exact rels_leftD hR h he
+  case tupd c ks =>
+    cases x <;> cases x' <;> try exact h.elim
+    cases y <;> simp only [canonD, Value.TupleV.injEq, reduceCtorEq] at he
+    exact ⟨h.1, rels_leftD hR h.2 he⟩
+  case mset A e =>
+    cases x <;> cases x' <;> try exact h.elim
+    cases y <;> try (simp only [canonD, reduceCtorEq] at he; done)
+    exact set_leftD (hR e) h he
+  case mmap A B k w =>
+    cases x <;> cases x' <;> try exact h.elim
+    cases y <;> try (simp only [canonD, reduceCtorEq] at he; done)
+    exact map_leftD (hR k) (hR w) h he
+  all_goals
+    have hp : IsPrim x = true := by
+      first
+        | exact h.1
+        | (obtain ⟨⟨_, rfl⟩, -⟩ := h; rfl)
+        | (obtain ⟨⟨_, _, rfl⟩, -⟩ := h; rfl)
+        | (obtain ⟨_, rfl, -⟩ := h; rfl)
+        | (obtain ⟨_, _, rfl, -⟩ := h; rfl)
+    rw [canonD_prim_eq hp he]; exact h
+
+theorem vkn_leftD : ∀ (n : Nat) (k : LK), LeftD (VKn K C CT n k)
+  | 0, _ => fun _ _ _ h _ => h.elim
+  | n + 1, k => vkF_leftD (vkn_leftD n) k
+
+/-- What a value is lowered to, each value of the same normal form is lowered to: the values that
+the semantics finds equal to it. -/
+theorem vk_leftD (k : LK) : LeftD fun x x' => VK K C k x x' CT := fun x y x' h he =>
+  let ⟨n, h⟩ := vk_iff_vkw.mp h
+  vk_iff_vkw.mpr ⟨n, vkn_leftD n k x y x' h he⟩
 
 /-- The constructors of the datatypes of `E` have fields of first-order kinds. -/
 def FoCtors (E : Id → Bool) (T : Id → Option (Id × List Ty × List LK)) : Prop :=
@@ -244,8 +392,8 @@ theorem rels_canonDs {R : LK → Value → Value → Prop} (hR : ∀ k, foK E k 
       (rels_canonDs hR hk.2 h1.2 h2.2 (fun x hx => fx x (.tail _ hx)) fun y hy => fy y (.tail _ hy))
 
 theorem vkF_keepsD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : FoCtors E K.kinds)
-    {R : LK → Value → Value → Prop} (hR : ∀ k, foK E k = true → KeepsD (R k)) {k : LK}
-    (hk : foK E k = true) : KeepsD (VKF K C CT R k) := by
+    {R : LK → Value → Value → Prop} (hR : ∀ k, foK E k = true → KeepsD (R k))
+    (hl : ∀ k, LeftD (R k)) {k : LK} (hk : foK E k = true) : KeepsD (VKF K C CT R k) := by
   intro x a y b fx fy h1 h2
   cases k <;> simp only [foK, Bool.false_eq_true, Bool.and_eq_true] at hk
   case int | prim | bool | bv | real | str => rw [h1.2, h2.2]
@@ -300,12 +448,12 @@ theorem vkF_keepsD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) 
   case mmap A B k w =>
     cases x <;> cases a <;> try exact h1.elim
     cases y <;> cases b <;> try exact h2.elim
-    exact map_keepsD (hR k hk.1) (hR w hk.2) fx fy h1 h2
+    exact map_keepsD (hR k hk.1) (hR w hk.2) (hl w) fx fy h1 h2
 
 theorem vkn_keepsD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
     (hE : FoCtors E K.kinds) : ∀ (n : Nat) (k : LK), foK E k = true → KeepsD (VKn K C CT n k)
   | 0, _, _ => fun _ _ _ _ _ _ h _ => h.elim
-  | n + 1, _, hk => vkF_keepsD hK hE (vkn_keepsD hK hE n) hk
+  | n + 1, _, hk => vkF_keepsD hK hE (vkn_keepsD hK hE n) (vkn_leftD n) hk
 
 /-- First-order values of a kind have the same normal form exactly when the values that they are
 lowered to have: values that are lowered to one value, up to the order of the elements of sets and

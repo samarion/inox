@@ -795,10 +795,6 @@ theorem storedAt_resolve {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)}
   · next hc => rw [resolve_instTy hO hT hc]; exact Option.some.inj h
   · cases h
 
-/-- The elements `xs` of a set, or the keys of a map, are distinct where all are primitive, as
-Inox's typing asks: the equality of the semantics compares primitive values as values. -/
-def PDistinct (xs : List Value) : Prop := (∀ x ∈ xs, eq_prim x = true) → xs.Nodup
-
 /-- The keys of the entries of a map, as the semantics lists them. -/
 abbrev entryKeys (xs : List MapEntry) : List Value := map_keys xs
 
@@ -853,16 +849,16 @@ inductive Has (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value 
   | wrap {c : Id} (i : Int) : Has T Cd (.wrap c) (.IntV i)
   | bool (b : Bool) : Has T Cd .bool (.BoolV b)
   /-- a set of elements of the kind `e`, of a stored type of the erasure of the kind (`StoredAt`),
-  whose elements are distinct where they are primitive (`PDistinct`) -/
+  whose elements are distinct where they are primitive (`prims_distinct`) -/
   | mset {e : LK} {A : Option Ty} {A' : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e x)
-      (hA : StoredAt A A') (hn : PDistinct xs) : Has T Cd (.mset A e) (.SetV A' xs)
+      (hA : StoredAt A A') (hn : prims_distinct xs = true) : Has T Cd (.mset A e) (.SetV A' xs)
   /-- a map of keys of the kind `k` and values of the kind `w`, of stored types of the erasures of
   the kind, whose keys are distinct where they are primitive -/
   | mmap {k w : LK} {A B : Option Ty} {A' B' : Ty} {xs : List MapEntry} {d : Value}
       (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k a)
       (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd w b)
       (hd : Has T Cd w d) (hA : StoredAt A A') (hB : StoredAt B B')
-      (hn : PDistinct (entryKeys xs)) : Has T Cd (.mmap A B k w) (.MapV A' B' xs d)
+      (hn : prims_distinct (entryKeys xs) = true) : Has T Cd (.mmap A B k w) (.MapV A' B' xs d)
   | bv {s : Bool} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
       Has T Cd (.bv s w) (.BVV s w x)
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
@@ -1321,19 +1317,20 @@ inductive FoV : Value → Prop where
       (hw : ∀ a b, MapEntry.MapEntry a b ∈ es → FoV b) : FoV (.MapV A B es d)
 
 /-- The entries `xs` with the default `d` have the lookups of `xs'` with the default `d'`, where
-keys are related by `Rk` and values by `Rw`: each key of either is related to one that finds a
-related value in the other, and the values of `xs'`, also those that no lookup finds, are what others
-are related to. -/
+keys are related by `Rk` and values by `Rw`: each key of `xs` that finds another value than the
+default, and each key of `xs'`, is related to one that finds a related value in the other, and the
+values of `xs'`, also those that no lookup finds, are what others are related to. -/
 def LookRel (Rk Rw : Value → Value → Prop) (xs : List MapEntry) (d : Value) (xs' : List MapEntry)
     (d' : Value) : Prop :=
-  Rw d d' ∧ (∀ a ∈ entryKeys xs, ∃ a', Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
+  Rw d d' ∧ (∀ a ∈ entryKeys xs, canonD (mget xs d a) ≠ canonD d →
+    ∃ a', Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
   (∀ a' ∈ entryKeys xs', ∃ a, FoV a ∧ Rk a a' ∧ Rw (mget xs d a) (mget xs' d' a')) ∧
   ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → ∃ b, Rw b b'
 
 theorem lookRel_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, Rk a b → Rk' a b)
     (hw : ∀ a b, Rw a b → Rw' a b) {xs xs' : List MapEntry} {d d' : Value}
     (h : LookRel Rk Rw xs d xs' d') : LookRel Rk' Rw' xs d xs' d' :=
-  ⟨hw _ _ h.1, fun a ha => let ⟨a', h1, h2⟩ := h.2.1 a ha; ⟨a', hk _ _ h1, hw _ _ h2⟩,
+  ⟨hw _ _ h.1, fun a ha hn => let ⟨a', h1, h2⟩ := h.2.1 a ha hn; ⟨a', hk _ _ h1, hw _ _ h2⟩,
     fun a' ha => let ⟨a, hf, h1, h2⟩ := h.2.2.1 a' ha; ⟨a, hf, hk _ _ h1, hw _ _ h2⟩,
     fun a' b' he => let ⟨b, h2⟩ := h.2.2.2 a' b' he; ⟨b, hw _ _ h2⟩⟩
 
@@ -1600,15 +1597,21 @@ theorem pm_cont {e : LK} {xs xs' : List Value} (h : Pm (VKw K C CT e) xs xs') :
     fun x hx => let ⟨x', hx', r⟩ := hn x hx; ⟨x', hx', vkn_le (Nat.le_max_left _ _) r⟩,
     fun x hx => let ⟨x', hx', r⟩ := hm x hx; ⟨x', hx', vkn_le (Nat.le_max_right _ _) r⟩⟩
 
+open Classical in
 theorem lookRel_cont {k w : LK} {xs xs' : List MapEntry} {d d' : Value}
     (h : LookRel (VKw K C CT k) (VKw K C CT w) xs d xs' d') :
     ∃ n, LookRel (VKn K C CT n k) (VKn K C CT n w) xs d xs' d' := by
   obtain ⟨⟨n0, h0⟩, h1, h2, h3⟩ := h
   obtain ⟨n1, h1⟩ := all_bound (l := entryKeys xs)
-    (P := fun n a => ∃ a', VKn K C CT n k a a' ∧ VKn K C CT n w (mget xs d a) (mget xs' d' a'))
-    (fun _ _ _ hle ⟨a', r1, r2⟩ => ⟨a', vkn_le hle r1, vkn_le hle r2⟩)
-    fun a ha => let ⟨a', ⟨n, r1⟩, m, r2⟩ := h1 a ha
-      ⟨max n m, a', vkn_le (Nat.le_max_left _ _) r1, vkn_le (Nat.le_max_right _ _) r2⟩
+    (P := fun n a => canonD (mget xs d a) ≠ canonD d →
+      ∃ a', VKn K C CT n k a a' ∧ VKn K C CT n w (mget xs d a) (mget xs' d' a'))
+    (fun _ _ _ hle hp hn => let ⟨a', r1, r2⟩ := hp hn; ⟨a', vkn_le hle r1, vkn_le hle r2⟩)
+    fun a ha => by
+      by_cases hn : canonD (mget xs d a) = canonD d
+      · exact ⟨0, fun h => absurd hn h⟩
+      · obtain ⟨a', ⟨n, r1⟩, m, r2⟩ := h1 a ha hn
+        exact ⟨max n m, fun _ => ⟨a', vkn_le (Nat.le_max_left _ _) r1,
+          vkn_le (Nat.le_max_right _ _) r2⟩⟩
   obtain ⟨n2, h2⟩ := all_bound (l := entryKeys xs')
     (P := fun n a' => ∃ a, FoV a ∧ VKn K C CT n k a a' ∧
       VKn K C CT n w (mget xs d a) (mget xs' d' a'))
@@ -1624,9 +1627,9 @@ theorem lookRel_cont {k w : LK} {xs xs' : List MapEntry} {d d' : Value}
       refine ⟨m, fun a'' b'' h => ?_⟩
       cases h
       exact ⟨b, r2⟩
-  refine ⟨max (max n0 n1) (max n2 n3), vkn_le (by omega) h0, fun a ha => ?_, fun a ha => ?_,
-    fun a' b' he => ?_⟩
-  · obtain ⟨a', r1, r2⟩ := h1 a ha; exact ⟨a', vkn_le (by omega) r1, vkn_le (by omega) r2⟩
+  refine ⟨max (max n0 n1) (max n2 n3), vkn_le (by omega) h0, fun a ha hn => ?_,
+    fun a ha => ?_, fun a' b' he => ?_⟩
+  · obtain ⟨a', r1, r2⟩ := h1 a ha hn; exact ⟨a', vkn_le (by omega) r1, vkn_le (by omega) r2⟩
   · obtain ⟨a', f, r1, r2⟩ := h2 a ha
     exact ⟨a', f, vkn_le (by omega) r1, vkn_le (by omega) r2⟩
   · obtain ⟨b, r2⟩ := h3 _ he a' b' rfl
