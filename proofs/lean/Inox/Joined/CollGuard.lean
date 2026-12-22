@@ -262,10 +262,10 @@ sort of the query at which the symbol is `true` are of the type `T` (`set_up`, `
 lowered to themselves. -/
 theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (hTW : O.TypingWF Ps) {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
-    (hres : ∀ T, O.resolve [] T = T) {S : LSig} {C C' : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
-    {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
+    (hres : ∀ T, O.resolve [] T = T) {S : LSig} {C : Codes} {C' : Ty → Codes}
+    {Cd : Id → Value → Prop} {CT : DCodes} {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
-      G g = some (typingGS D O Ps S.ctors C' (.Env [] []) k1 T1))
+      G g = some (typingGS D O Ps S.ctors (C' T1) (.Env [] []) k1 T1))
     (hg : collGuard tys T g = true) (hcl : closedIn 100 [] T = true)
     (hT : guardedColl T = some (T', k)) :
     GuardUp G O Ps P S C Cd CT (some g) T T' k := by

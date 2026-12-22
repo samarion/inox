@@ -256,10 +256,10 @@ typing symbol by `typingGS` at a plain kind: the values of the sort of the query
 is `true` are of the type `T`, and are lowered to themselves. -/
 theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (hTW : O.TypingWF Ps) {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
-    {S : LSig} {C C' : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
+    {S : LSig} {C : Codes} {C' : Ty → Codes} {Cd : Id → Value → Prop} {CT : DCodes}
     {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
-      G g = some (typingGS D O Ps S.ctors C' (.Env [] []) k1 T1))
+      G g = some (typingGS D O Ps S.ctors (C' T1) (.Env [] []) k1 T1))
     (hg : tyGuard tys T g = true) (hcl : closedDep 100 [] T = true)
     (hA : tupSym D T T' = true) (hT : guardedTup T = some (T', k))
     (hinj : ∀ v v', plainQField [] T' = true → HasV D v T' → HasV D v' T' → trV D v = trV D v' →
@@ -288,7 +288,7 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
   have hv : HasV D v T' := he ▸ tupPrim_hasV hO hTW (he ▸ hk) (he ▸ hF) ht
   obtain ⟨h1, h2, h3, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.ctors) (C := C)
     (CT := CT) hO hTW hk hw
-  obtain ⟨-, -, h4, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.ctors) (C := C')
+  obtain ⟨-, -, h4, -⟩ := tup_self (P := Ps) (F := S.kinds) (Cd := Cd) (K := S.ctors) (C := C' T)
     (CT := CT) hO hTW hk hv
   rw [h4 _ (vr_of_vk hpl hvk)] at htr
   rw [hinj _ _ hpq hv hw htr] at ht
