@@ -3,6 +3,7 @@ import Inox.FLocal
 import Inox.Joined.Never
 import Inox.Joined.TypedOfTy
 import Inox.Joined.ChainCodes
+import Inox.Joined.TypingGraphTy
 import Inox.Reached
 import Inox.Input
 import Inox.Lowered
@@ -261,12 +262,6 @@ def isFunArrow : Ty → Bool
 /-- A type of function values, not refined. -/
 def isArrow : Ty → Bool
   | .FunctionType _ _ | .PiType _ _ => true
-  | _ => false
-
-/-- A type of function values, possibly refined. -/
-def isFnTy : Ty → Bool
-  | .FunctionType _ _ | .PiType _ _ => true
-  | .RefinementType _ T _ => isFnTy T
   | _ => false
 
 /-- The integers or the Booleans. -/
@@ -574,6 +569,17 @@ def fieldTyOk (M : List (Ty × Id)) (T T' : Ty) : Bool :=
   | .ADTType _ _, .ADTType s' [] => M.any fun (U, t) => tyEq 100 U T && t == s'
   | .RefinementType _ U _, T' => fieldTyOk M U T'
   | _, _ => false
+
+/-- A type that is lowered to one of `fieldTyOk` is none of function values. -/
+theorem fieldTyOk_isFnTy {M : List (Ty × Id)} : ∀ {T T' : Ty}, fieldTyOk M T T' = true →
+    isFnTy T = false
+  | .RefinementType _ U _, T', h => by
+    rw [fieldTyOk] at h; exact fieldTyOk_isFnTy (T := U) h
+  | .IntegerType, _, _ | .BooleanType, _, _ | .RealType, _, _ | .ADTType _ _, _, _
+  | .UnitType, _, _ | .CharType, _, _ | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _
+  | .RoundingModeType, _, _ | .TypeParameter _, _, _ | .TupleType _, _, _ | .SetType _, _, _
+  | .BagType _, _, _ | .MapType _ _, _, _ | .PropType, _, _ | .SigmaType _ _, _, _ => rfl
+  | .FunctionType _ _, _, h | .PiType _ _, _, h => by simp [fieldTyOk] at h
 
 mutual
 /-- The elements of the type `A` of the input are lowered to values of Logos of their type

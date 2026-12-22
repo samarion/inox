@@ -669,7 +669,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       else none
     | none => match S.gfuns f with
       | some (g, ks, k) =>
-        if k.primLike && ks.all LK.primLike && !S.isPartial then do
+        if k.primLike && ks.all LK.primLike then do
           let es' ← argsAt (rec Γ) es ks
           pure (.FunctionInvocation g [] es', k)
         else none

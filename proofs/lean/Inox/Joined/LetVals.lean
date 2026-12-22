@@ -46,7 +46,7 @@ theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty ×
   have hc := tcv_lam hGT hcl (ps := []) (b := e) (Γ := Γ) (by simpa [param_ids, param_types] using hT)
     (vs := vs1) hbd hval tys
   have hcode := lam_code hGT (ps := []) (b := e) (Γ := Γ) (U := U)
-    (by simpa [param_ids, param_types] using hT) h rfl (tcv_tr hc) (ev_lam_tys hcl tys [] vs1)
+    (by simpa [param_ids, param_types] using hT) h rfl (selfT_of_tcv hc) (ev_lam_tys hcl tys [] vs1)
   -- the bodies of the closures are the expression
   have happ : ∀ {n : Int} {tys : List TypeBinding} {vs : List Binding} {v : Value},
       eval O P true n (.Env tys vs) e = .Ok v →
@@ -67,8 +67,8 @@ theorem let_val (hO : O.Sound) (hTW : O.TypingWF P) {GT : List (Id × List Ty ×
     split at h
     · cases h
     · exact h
-  have hcs := csame_apply_fun hO hTW (xs := []) (Ts := []) .nil
-    (csame_of_code (tcv_tr hc) hcode)
+  have hcs := csame_apply_fun hO hTW (xs := []) (Ts := []) (fun _ _ => .nil)
+    (csame_of_code (selfT_of_tcv hc) hcode)
   refine ⟨fun hv => ?_, fun hv => ?_⟩
   · obtain ⟨m, v', hv', hs⟩ := hcs.1 _ _ (happ hv).choose_spec
     exact ⟨eval_with_tcv hO O.answer hGT ((tcE_noTyParams _ (lamClosedIn_noTy hcl).2 _).trans hT)

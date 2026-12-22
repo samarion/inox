@@ -35,6 +35,19 @@ theorem trl_inv {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
   cases h with
   | cons h t => exact ⟨h, t⟩
 
+theorem selfT_tuple {Ts : List Ty} {xs : List Value} (h : SelfT O P (.TupleType Ts) (.TupleV xs)) :
+    SelfTs O P Ts xs := fun W hW => tr_tuple_inv (h W hW)
+
+theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List Value}
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : SelfT O P (.ADTType s tps) (.ADTV c t xs)) :
+    SelfTs O P (erase_all Fs) xs := fun W hW => by
+  obtain ⟨-, -, Fs', hF', h⟩ := tr_adt_inv (h W hW)
+  rw [hF] at hF'; cases hF'; exact h
+
+theorem selfTs_cons {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
+    (h : SelfTs O P (T :: Ts) (x :: xs)) : SelfT O P T x ∧ SelfTs O P Ts xs :=
+  ⟨fun W hW => (trl_inv (h W hW)).1, fun W hW => (trl_inv (h W hW)).2⟩
+
 theorem lowerT_unref {cd : Ty → Value → Int} {K : Id → Option Id} : ∀ (T : Ty) (v : Value),
     lowerT (pCs P) (pSs P) cd K (unrefTy T) v = lowerT (pCs P) (pSs P) cd K T v
   | .RefinementType _ T _, v => by simp only [unrefTy, lowerT]; exact lowerT_unref T v
@@ -144,24 +157,26 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → Option Id} {A : Ty → 
       (∀ x U p, T ≠ .RefinementType x U p) →
       lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a =
         lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b) :
-    ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → A T → Q a → TR O P T a a → TR O P T b b →
+    ∀ (s : Nat) (T : Ty) (a b : Value), sizeOf a < s → A T → Q a → SelfT O P T a → SelfT O P T b →
       Inox.Equivalent.EV a b →
       lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a =
         lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b
   | 0, _, _, _, hs, _, _, _, _, _ => by omega
   | s + 1, T0, a, b, hs, hA, hQ, ha, hb, h => by
     have hLs : ∀ (Ts : List Ty) (xs ys : List Value), (∀ x ∈ xs, sizeOf x < s) →
-        (∀ T ∈ Ts, A T) → (∀ x ∈ xs, Q x) → TRL O P Ts xs xs → TRL O P Ts ys ys →
+        (∀ T ∈ Ts, A T) → (∀ x ∈ xs, Q x) → SelfTs O P Ts xs → SelfTs O P Ts ys →
         Inox.Equivalent.EVs xs ys →
         lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts xs =
           lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys := by
       intro Ts
       induction Ts with
-      | nil => intro xs ys _ _ _ hx hy _; cases hx; cases hy; rfl
+      | nil => intro xs ys _ _ _ hx hy _; cases hx O world_self; cases hy O world_self; rfl
       | cons U Us ihs =>
         intro xs ys hsz hU hq hx hy he
-        cases hx with | cons h1 t1 =>
-        cases hy with | cons h2 t2 =>
+        cases hx O world_self with | cons _ _ =>
+        cases hy O world_self with | cons _ _ =>
+        obtain ⟨h1, t1⟩ := selfTs_cons hx
+        obtain ⟨h2, t2⟩ := selfTs_cons hy
         have he' : equiv_values _ _ = true := he
         unfold equiv_values at he'
         obtain ⟨e1, e2⟩ := Bool.and_eq_true_iff.mp he'
@@ -176,24 +191,25 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → Option Id} {A : Ty → 
     obtain ⟨-, -, hnr⟩ :=
       unref_fo_valTy (cs := pCs P) (ss := pSs P) (E := foSorts (pCs P) (pSs P)) T0 a
     rw [← lowerT_unref T0 a, ← lowerT_unref T0 b]
-    replace ha := tr_unref ha
-    replace hb := tr_unref hb
+    replace ha : SelfT O P (unrefTy T0) a := fun W hW => tr_unref (ha W hW)
+    replace hb : SelfT O P (unrefTy T0) b := fun W hW => tr_unref (hb W hW)
     replace hA := hAr _ hA
     generalize unrefTy T0 = T at ha hb hA hnr
     cases T with
     | TupleType Ts =>
-      obtain ⟨xs, xs', e1, e2, h1⟩ := tr_tuple_cases ha
-      obtain ⟨ys, ys', e3, e4, h2⟩ := tr_tuple_cases hb
+      obtain ⟨xs, xs', e1, e2, -⟩ := tr_tuple_cases ha.tr
+      obtain ⟨ys, ys', e3, e4, -⟩ := tr_tuple_cases hb.tr
       subst e1 e3
       cases e2; cases e4
       obtain ⟨zs, e, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
       simp only [Value.TupleV.sizeOf_spec] at hs
       simp only [lowerT]
-      rw [hLs Ts _ _ (hsz (by omega)) (hAt _ hA) (hQt _ hQ) h1 h2 he]
+      rw [hLs Ts _ _ (hsz (by omega)) (hAt _ hA) (hQt _ hQ)
+        (selfT_tuple ha) (selfT_tuple hb) he]
     | ADTType st tps =>
-      obtain ⟨k, t, xs, xs', Fs, e1, e2, hF1, h1, -⟩ := tr_adt_cases ha
-      obtain ⟨k', t', ys, ys', Fs', e3, e4, hF2, h2, -⟩ := tr_adt_cases hb
+      obtain ⟨k, t, xs, xs', Fs, e1, e2, hF1, -, -⟩ := tr_adt_cases ha.tr
+      obtain ⟨k', t', ys, ys', Fs', e3, e4, hF2, -, -⟩ := tr_adt_cases hb.tr
       subst e1 e3
       cases e2; cases e4
       obtain ⟨zs, e, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
@@ -202,14 +218,15 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → Option Id} {A : Ty → 
       simp only [Value.ADTV.sizeOf_spec] at hs
       simp only [lowerT, hF1]
       rw [lowerTs_erase Fs, lowerTs_erase Fs,
-        hLs _ _ _ (hsz (by omega)) (hAd _ _ _ _ hA hF1) (hQd _ _ _ hQ) h1 h2 he]
+        hLs _ _ _ (hsz (by omega)) (hAd _ _ _ _ hA hF1) (hQd _ _ _ hQ)
+          (selfT_adt hF1 ha) (selfT_adt hF1 hb) he]
     | FunctionType Ts U =>
-      obtain ⟨ps, bd, e, rfl⟩ := clo_of_tr_fn ha
-      obtain ⟨ps', bd', e', rfl⟩ := clo_of_tr_fn hb
+      obtain ⟨ps, bd, e, rfl⟩ := clo_of_tr_fn ha.tr
+      obtain ⟨ps', bd', e', rfl⟩ := clo_of_tr_fn hb.tr
       simp only [lowerT]
       rw [hF _ _ _ _ hA ⟨ha, hb, .inr h⟩]
     | RefinementType x U p => exact absurd rfl (hnr x U p)
-    | _ => exact hX _ _ _ hQ ha hb h (by simp) (by simp) (by simp) hnr
+    | _ => exact hX _ _ _ hQ ha.tr hb.tr h (by simp) (by simp) (by simp) hnr
 
 /-! ## Codes by classes that tell their type -/
 
@@ -217,7 +234,7 @@ open Classical in
 /-- The code of a value used at the type `T`, which tells `T`: odd from the class of the value
 at `T` where it is related to itself at `T`, even from the value otherwise, each with `T`. -/
 noncomputable def chainCodeT (O : Oracle) (P : Program) (T : Ty) (v : Value) : Int :=
-  if TR O P T v v then 2 * Inox.Countable.valueCode (.SetV T [crep O P T v]) + 1
+  if SelfT O P T v then 2 * Inox.Countable.valueCode (.SetV T [crep O P T v]) + 1
   else 2 * Inox.Countable.valueCode (.SetV T [v])
 
 /-- Values of one class at `T` have one code at `T`. -/
@@ -231,7 +248,7 @@ at that type. -/
 theorem chainCodeT_inv {T T' : Ty} {v w : Value} (h : chainCodeT O P T v = chainCodeT O P T' w) :
     T = T' ∧ (v = w ∨ CSame O P T v w) := by
   unfold chainCodeT at h
-  by_cases hv : TR O P T v v <;> by_cases hw : TR O P T' w w
+  by_cases hv : SelfT O P T v <;> by_cases hw : SelfT O P T' w
   · rw [ite_eq_left hv, ite_eq_left hw] at h
     have hr := Inox.Countable.valueCode_inj (show Inox.Countable.valueCode (.SetV T [crep O P T v])
       = Inox.Countable.valueCode (.SetV T' [crep O P T' w]) by omega)
@@ -251,7 +268,7 @@ position, have results of one class at the type of the results, the function val
 being related to itself. -/
 theorem chainCodeT_apply (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {Ts : List Ty} {U : Ty} {f g : Value}
     (hc : chainCodeT O P (.FunctionType Ts U) f = chainCodeT O P (.FunctionType Ts U) g)
-    (hg : TR O P (.FunctionType Ts U) g g) {xs ys : List Value} (hx : RelTs (CSame O P) Ts xs ys)
+    (hg : SelfT O P (.FunctionType Ts U) g) {xs ys : List Value} (hx : RelTs (CSame O P) Ts xs ys)
     {n m : Int} {a b : Value} (ha : apply O P true n f xs = .Ok a)
     (hb : apply O P true m g ys = .Ok b) : CSame O P U a b := by
   have hfg : CSame O P (.FunctionType Ts U) f g := by
@@ -276,7 +293,7 @@ theorem classCodes_chain : ClassCodes O P (fun T => chainCodeT O P (erase T)) :=
 itself there: of one class at that type. -/
 theorem classCodes_csame {cd : Ty → Value → Int} (hC : ClassCodes O P cd) {T T' T'' : Ty}
     {u w : Value} (hu : cd T u = cd T'' w) (hT : erase T = erase T')
-    (hw : TR O P (erase T') w w) : CSame O P (erase T') u w := by
+    (hw : SelfT O P (erase T') w) : CSame O P (erase T') u w := by
   obtain ⟨-, h | h⟩ := hC hu
   · subst h; exact .step (cstep_self hw)
   · exact hT ▸ h
@@ -285,7 +302,7 @@ theorem classCodes_csame {cd : Ty → Value → Int} (hC : ClassCodes O P cd) {T
 the first related to itself there. -/
 theorem classCodes_join {cd : Ty → Value → Int} (hC : ClassCodes O P cd) {T Tu Tw : Ty}
     {u w v : Value} (hu : cd Tu u = cd T v) (hw : cd Tw w = cd T v)
-    (hself : TR O P (erase T) u u) : CSame O P (erase T) u w := by
+    (hself : SelfT O P (erase T) u) : CSame O P (erase T) u w := by
   obtain ⟨e1, h1⟩ := hC hu
   obtain ⟨e2, h2⟩ := hC hw
   rw [e1] at h1; rw [e2] at h2

@@ -1098,6 +1098,9 @@ structure LSig where
   with the parameters and the result of the refinement and the refinement, which the lowering
   assumes of their calls -/
   urefs : List (Id × List Id × Id × Expr) := []
+  /-- the function of the lowered program that has no value at the arguments that a function of it
+  holds of, such as the function that says where the applications of codes fail -/
+  nf : Id → Option Id := fun _ => none
   /-- whether the functions of the input are total, so that no instance of a quantifier gets
   stuck -/
   total : Bool := false
@@ -1208,6 +1211,14 @@ def sK (S : LSig) (w : Int) : LK := if S.isPartial then .bv false w else .any
 theorem sub_sK (S : LSig) (w : Int) : Sub (sK S w) .any = true := by unfold sK; split <;> rfl
 
 def zeroK (S : LSig) : LK := if S.isPartial then .int else .any
+
+/-- `eqKind` of the kind, or of each component of the tuple of components that it is. -/
+def eqKindT (E : Id → Bool) : LK → Bool
+  | .tuple ks => ks.all (eqKind E)
+  | k => eqKind E k
+
+theorem eqKindT_of {E : Id → Bool} {k : LK} (h : eqKind E k = true) : eqKindT E k = true := by
+  cases k <;> simp_all [eqKindT, eqKind]
 
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }

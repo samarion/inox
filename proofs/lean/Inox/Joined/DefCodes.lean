@@ -170,7 +170,7 @@ theorem codeOf_csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
     (hu : CodeOf O P cd T u j) (hw : CodeOf O P cd T w j) (tu : TCV O P (erase T) u)
     (tw : TCV O P (erase T) w) : CSame O P (erase T) u w := by
   rcases codeOf_uniq hC hu hw tu tw with rfl | h
-  · exact .step (cstep_self (tcv_tr tu))
+  · exact .step (cstep_self fun _ _ => tcv_tr (tcv_oracle tu))
   · exact h
 
 /-- The function values that each integer stands for, at any type. -/
@@ -195,9 +195,10 @@ theorem TypedCodeOf.csame (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : I
   codeOf_csame hC hu.1 hw.1 hu.2 hw.2
 
 theorem trl_of_forall : ∀ {xs : List Value} {Ts : List Ty},
-    List.Forall₂ (fun x T => TR O P (erase T) x x) xs Ts → TRL O P (erase_all Ts) xs xs
-  | _, _, .nil => .nil
-  | _, _, .cons h hs => .cons h (trl_of_forall hs)
+    List.Forall₂ (fun x T => SelfT O P (erase T) x) xs Ts → SelfTs O P (erase_all Ts) xs
+  | _, _, .nil => fun _ _ => by simp only [erase_all]; exact .nil
+  | _, _, .cons h hs => fun W hW => by
+    simp only [erase_all]; exact .cons (h W hW) (trl_of_forall hs W hW)
 
 /-- No function value that the code of `stuckV` stands for has a value when applied: the default one
 isn't among them. -/
@@ -205,7 +206,7 @@ theorem typedCodeOf_stuckV (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     (hC : ClassCodes O P cd) {T T0 : Ty} (h0 : erase T0 = erase T) {Ts : List Ty} {U : Ty}
     (hT : erase T = .FunctionType Ts U) {w : Value}
     (hw : TypedCodeOf O P cd T w (cd T0 (stuckV (compP P) (erase T0)))) {xs : List Value}
-    (hxs : TRL O P Ts xs xs) (n : Int) (r : Value) : apply O P true n w xs ≠ .Ok r := by
+    (hxs : SelfTs O P Ts xs) (n : Int) (r : Value) : apply O P true n w xs ≠ .Ok r := by
   intro ha
   obtain ⟨⟨T1, h1, h⟩ | ⟨hd, hn⟩, -⟩ := hw
   · obtain ⟨-, rfl | hc⟩ := hC h
@@ -255,7 +256,7 @@ theorem codesT_all (cd : Ty → Value → Int) (T : Ty) (v : Value) :
 
 mutual
 /-- A lowering with codes is one with those of `allCd`. -/
-theorem lowOf_all {K : Id → Option Id} :
+theorem lowOf_all {K : CMap} :
     ∀ {v w : Value}, LowOf cd K v w → LowOf (allCd O P cd) K v w
   | .ClosureV ps b e, _, .clo T => by
     have h := LowOf.clo (cd := allCd O P cd) (K := K) (ps := ps) (b := b) (e := e)
@@ -267,7 +268,7 @@ theorem lowOf_all {K : Id → Option Id} :
     rw [lowerV_other (cd' := allCd O P cd .UnitType) hc ht ha]
     exact .other hc ht ha
 /-- `lowOf_all`, position by position. -/
-theorem lowOfs_all {K : Id → Option Id} :
+theorem lowOfs_all {K : CMap} :
     ∀ {vs ws : List Value}, LowOfs cd K vs ws → LowOfs (allCd O P cd) K vs ws
   | _, _, .nil => .nil
   | _, _, .cons h hs => .cons (lowOf_all h) (lowOfs_all hs)

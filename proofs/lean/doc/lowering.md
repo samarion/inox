@@ -5,11 +5,11 @@ Implemented so far: `lower` on the first-order theories supported by `Lowers` (b
 is `lowerC` (`Lowered/Conjuncts.lean`), and it is true where the typings and the constraints of the
 input are (`lowerC_true`, `Lowered/ConjunctsSound.lean`, from `lowers_eval` through `LowSound`).
 The link check accepts a query expression that is that conjunct (`lowerOk` in `linkCheckAt`),
-and `no_input_solution` covers it through `lowerC_eval`, so the lowering is already sound end to
-end where it applies. The input half of `no_input_solution` is its own theorem, `input_link_model`: a solution of
+and `no_input_solution_rules` covers it through `lowerC_eval`, so the lowering is already sound end to
+end where it applies. The input half is its own theorem, `input_link_model_base`: a solution of
 the input gives a model of the query (`LinkModelBase`: a graph and values that make the query true,
-with what the script half asks of them), and `no_input_solution_atTr` composes it with
-`no_solutionQ_of_reachedTrAt`, as `no_input_solution_rules` does with the rules theorem.
+with what the script half asks of them), which `no_input_solution_rules` composes with the rules
+theorem.
 `lowerCheck` is the link check that the lowering alone decides. Quantified constraints and
 `lower_solution`, below, are next.
 
@@ -157,7 +157,7 @@ Every special case of the link today is this lemma at one type:
 | Today | Is `typed_lower` at |
 | --- | --- |
 | `typings`, `var_typing_holds` (invariants of variables and fields) | an ADT with an invariant |
-| `L.refinements`, `appRefs`, `resultRefsOf` | a refined variable, a refined codomain |
+| `L.refinements` | a refined variable, a refined codomain |
 | `L.ur`, `unintRef` | the refined result of an uninterpreted function: the type of its interpretation |
 | `fnRefM`, `piRefM` (PRs 559, 560) | a function type whose codomain is refined, or a pi type |
 | the typing clauses (`typingClauses`, [`TypedTerms`](../Inox/TypedTerms)) | a variable of the query, at the type that the input or its constraints give it, and every part of its value |
@@ -390,7 +390,7 @@ occurs (`propify` for every input, with `isProp` knowing the functions that are 
 `(and (isCommutative f) …)` is a `PropAnd` and the input's quantified constraints have a truth.
 
 `lowerCheck` is the link check (`linkCheckWith`) where every expression of the query is the
-conjunct `lowerC` gives (`lowerOk`) and nothing else of `qArms`, and implies it (`linkCheckWith_mono`), so `input_link_model` is the input
+conjunct `lowerC` gives (`lowerOk`) and nothing else of `qArms`, and implies it (`linkCheckWith_mono`), so `input_link_model_base` is the input
 half under it. What remains of `linkCheckWith` names
 the functions and the variables of the query, and goes away with the types and the intended
 model of function values. Eventually `lowerCheck` checks
@@ -403,7 +403,7 @@ witness names, at its instance.
 - In `linkCheckAt`: the `any` over input constraints, `holdsCheck`, `letsCheck`, `plowP`, `litOk`,
   `witDefOk` and the retries with `withRefs`. They are replaced by one equality.
 - In `Link`: every field but the names read from the witness, once the cases above are covered.
-- The final theorems that exist for one input shape (`lamNe`, `lamApp`, the `LamInput` family) become instances of the one theorem, or stay as theorems about inputs that need no
+- The final theorems that exist for one input shape (the `LamInput` family) become instances of the one theorem, or stay as theorems about inputs that need no
   certificate.
 - The `Lowers` constructors that are simplifier rewrites, once the steps are recorded.
 

@@ -134,7 +134,7 @@ theorem fkR_relK {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty}
     {Tk : LK → Ty} {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
-    {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound)
+    {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound) (hE : IsExt P)
     (hOp : ∀ a v, fkE S R L all D Sq Γt Γ Δ a a' k = true →
       fevalA A noGraph O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P Tk X k v v' ∧ Ev v')
     {a : Expr} {v : Value} (hk : fkR S R L all D Sq Γt Γ Δ a a' k = true)
@@ -145,7 +145,7 @@ theorem fkR_relK {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link
     cases hv
     obtain ⟨v', hr, he⟩ := hOp (.Lambda ps' b')
       (.ClosureV ps' b' (capture (.Env [] vars) (.Lambda ps' b'))) h (by simp only [fevalA])
-    exact ⟨v', .inl ⟨hkf, relK_lamRen hO hren (relO_fn hr hkf)⟩, he⟩
+    exact ⟨v', .inl ⟨hkf, relK_lamRen hO hE hren (relO_fn hr hkf)⟩, he⟩
 
 theorem forall₂_of_map {α β : Type} {P : α → β → Prop} (f : α → β) :
     ∀ l : List α, (∀ a ∈ l, P a (f a)) → List.Forall₂ P l (l.map f)
@@ -564,7 +564,7 @@ theorem falseQ_sound :
         (X := letCtx S) (Inv := Inv)
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, hD, _⟩ a a' k hk v hv => by
           subst hE1
-          exact fkR_relK hO (fun a v h hv => hOp B1 c.Γ c.Δ vs a a' k fuel v h0 hE2 hD h hv)
+          exact fkR_relK hO hE (fun a v h hv => hOp B1 c.Γ c.Δ vs a a' k fuel v h0 hE2 hD h hv)
             (hk.elim id id) hv)
         (fun c E hI => hB c E hI fuel h0)
         (fun c E hI a a' ha hh => by

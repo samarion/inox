@@ -707,7 +707,8 @@ theorem argL_csame {O : Oracle} {P : Program} {A : Id → List Ty} {K : CMap} {C
   have fx := argL_tcv (O := O) hS hfo T h hx
   have fy := argL_tcv (O := O) hS hfo T h hy
   have hxy := (vk_canonD hK hE (argL_foK h) h1 h2 fx.2 fy.2).mpr hc
-  exact .step ⟨tcv_tr fx.1, tcv_tr fy.1, .inl ⟨argL_tr hS hfo T h hx hy hxy, argL_tr hS hfo T h hy hx hxy.symm⟩⟩
+  exact .step ⟨fun _ _ => tcv_tr (tcv_oracle fx.1), fun _ _ => tcv_tr (tcv_oracle fy.1),
+    .inl fun _ _ => ⟨argL_tr hS hfo T h hx hy hxy, argL_tr hS hfo T h hy hx hxy.symm⟩⟩
 
 /-- The kind of a type of a field of a plain sort is first-order. -/
 theorem plainField_foK {A : Id → List Ty} : ∀ T : Ty, plainField S A T = true →

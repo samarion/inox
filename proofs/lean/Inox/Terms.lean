@@ -1108,6 +1108,9 @@ structure FnHints where
   /-- the symbols of the script that stand for the variables of the input, which are variables of
   the query even where its clauses don't mention them (`namedVars`) -/
   named : List String := []
+  /-- the functions of the script that say where the applications of codes of function values fail,
+  each with the function that applies these codes -/
+  codeFails : List (SmtEval.native_String × SmtEval.native_String) := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for

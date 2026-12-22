@@ -27,17 +27,6 @@ set_option linter.unusedSectionVars false
 
 variable [FunTyping] [FunCodes]
 
-theorem collPrim_spec {E : Ty} {p : PK} (h : collPrim E = some p) :
-    QPrimTy E ∧ p.ty = E ∧ plainQField [] E = true := by
-  unfold collPrim at h
-  split at h
-  · cases h; exact ⟨.inl rfl, rfl, rfl⟩
-  · cases h; exact ⟨.inr (.inl rfl), rfl, rfl⟩
-  · cases h; exact ⟨.inr (.inr (.inr rfl)), rfl, rfl⟩
-  · split at h <;> cases h
-    next hw => exact ⟨.inr (.inr (.inl ⟨_, _, rfl⟩)), rfl, by simpa [plainQField] using hw⟩
-  · cases h
-
 theorem collKey_spec {D : List Data} {E : Ty} {p : PK} (h : collKey E = some p) :
     collPrim E = some p ∧ stripRefs E = E ∧ KeyInf D E := by
   unfold collKey at h
@@ -45,127 +34,6 @@ theorem collKey_spec {D : List Data} {E : Ty} {p : PK} (h : collKey E = some p) 
   · cases h; exact ⟨rfl, rfl, fun _ => by simp [trT, Smtm.__smtx_is_finite_type, Smtm.__smtx_type_bounded]⟩
   · cases h; exact ⟨rfl, rfl, fun _ => by simp [trT, Smtm.__smtx_is_finite_type, Smtm.__smtx_type_bounded]⟩
   · cases h
-
-/-- The types of `collPrim` are types of the bridge. -/
-theorem collPrim_frag {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p) :
-    FragTy D E ∧ EqTy D E ∧ fieldTyN [] E = true := by
-  unfold collPrim at h
-  split at h
-  · exact ⟨trivial, ⟨trivial, .inl trivial⟩, rfl⟩
-  · exact ⟨trivial, ⟨trivial, .inl trivial⟩, rfl⟩
-  · exact ⟨trivial, ⟨trivial, .inl trivial⟩, rfl⟩
-  · split at h <;> cases h
-    next hw => exact ⟨by simpa [FragTy] using hw, ⟨trivial, .inl trivial⟩, by simp [fieldTyN, hw]⟩
-  · cases h
-
-/-- The values of a type of `collPrim` are of its kind. -/
-theorem collPrim_has {D : List Data} {T : Id → Option (Id × List Ty × List LK)}
-    {Cd : Id → Value → Prop} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
-    (hv : HasV D v E) : Has T Cd p.lk v ∧ p.ofV v := by
-  unfold collPrim at h
-  split at h
-  · cases h; cases v <;> simp only [HasV] at hv
-    exact ⟨.int _, _, rfl⟩
-  · cases h; cases v <;> simp only [HasV] at hv
-    exact ⟨.bool _, _, rfl⟩
-  · cases h; cases v <;> simp only [HasV] at hv
-    exact ⟨.str hv, _, rfl⟩
-  · split at h <;> cases h
-    cases v <;> simp only [HasV] at hv
-    obtain ⟨rfl, rfl, h1⟩ := hv
-    exact ⟨.bv h1, _, rfl⟩
-  · cases h
-
-/-- Values of a type of `collPrim` are those of the bridge, in any program. -/
-theorem collPrim_hasV {O : Oracle} (hO : O.Sound) {D : List Data} {P : Program}
-    {E : Ty} {p : PK} (h : collPrim E = some p) {env : Env} {v : Value}
-    (hv : O.has_type P env v E = true) : HasV D v E := by
-  unfold collPrim at h
-  split at h
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at hv; cases v <;> simp_all [HasV]
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at hv; cases v <;> simp_all [HasV]
-  · exact (str_has_type_iff hO).mp hv
-  · rw [hO.has_type _ _ _ _ (by wf_leaf)] at hv
-    split at h <;> cases h
-    next hw =>
-      cases v <;> simp_all [HasV]
-      rw [← pow2_eq hw.le, ← hv.1.2]; exact hv.2.2
-  · cases h
-
-theorem PK.lk_primLike (p : PK) : p.lk.primLike = true := by cases p <;> rfl
-
-/-- The lowerings at a primitive kind are the values of the kind themselves. -/
-theorem vk_pk {K : CMap} {C : Codes} {CT : DCodes} {p : PK} {v v' : Value} :
-    VK K C p.lk v v' CT ↔ p.ofV v ∧ v' = v := by
-  cases p <;> simp only [PK.lk, VK, PK.ofV]
-
-theorem isPrim_ofV {p : PK} {v : Value} (h : p.ofV v) : IsPrim v = true := by
-  cases p with
-  | real => obtain ⟨_, _, rfl⟩ := h; rfl
-  | _ => obtain ⟨_, rfl⟩ := h; rfl
-
-/-- The values of kinds of `LK.primLike` are primitive. -/
-theorem isPrim_primLike {K : CMap} {C : Codes} {CT : DCodes} {k : LK} (hk : k.primLike = true)
-    {v v' : Value} (h : VK K C k v v' CT) : IsPrim v = true := by
-  cases k <;> simp only [LK.primLike, Bool.false_eq_true] at hk
-  case prim => exact h.1
-  case real => obtain ⟨⟨_, _, rfl⟩, -⟩ := h; rfl
-  all_goals obtain ⟨⟨_, rfl⟩, -⟩ := h; rfl
-
-/-- The kinds of `LK.primLike` have no function values. -/
-theorem noFn_primLike {k : LK} (hk : k.primLike = true) : k.noFn = true := by
-  cases k <;> simp_all [LK.primLike, LK.noFn]
-
-/-- A lookup by SMT values finds the default, or what the lookup of an equal key of an entry finds,
-where the keys are primitive. -/
-theorem getE_mget_prim {D : List Data} {d k : Value} : ∀ {es : List MapEntry},
-    (∀ a ∈ entryKeys es, IsPrim a = true) →
-      getE D d k es = d ∨ ∃ a ∈ entryKeys es, trV D a = trV D k ∧ getE D d k es = mget es d a
-  | [], _ => .inl rfl
-  | .MapEntry a b :: es, h => by
-    by_cases hk : trV D a = trV D k
-    · refine .inr ⟨a, by simp [map_keys], hk, ?_⟩
-      simp [getE, entKey, entVal, hk, mget, keyCls, entryKey, clsVal, entryVal]
-    · simp only [getE, entKey, hk, ite_false]
-      refine (getE_mget_prim fun a h' => h a (by simp [map_keys, h'])).imp id ?_
-      rintro ⟨a0, ha, he, hg⟩
-      refine ⟨a0, by simp [map_keys, ha], he, hg.trans ?_⟩
-      have hne : canonD a ≠ canonD a0 := fun hc => hk (by
-        rw [← canonD_prim_eq (h a (by simp [map_keys])) hc]; exact he)
-      simp [mget, keyCls, entryKey, hne]
-
-/-- Distinct values are distinct as the lowering checks sets and keys. -/
-theorem prims_distinct_of_nodup {xs : List Value} (h : xs.Nodup) : prims_distinct xs = true :=
-  (Inox.prims_distinct_iff xs).mpr
-    ((List.nodup_iff_pairwise_ne.mp h).imp fun {a b} (hab : a ≠ b) (_ : eq_prim a = true) => hab)
-
-section
-open Classical
-variable {O : Oracle} {P : Program} {fuel : Int}
-
-/-- The equality of the semantics compares primitive values of one kind as values. -/
-theorem value_eq_pk (hO : O.Sound) {p : PK} {a b : Value} (ha : p.ofV a) (hb : p.ofV b) :
-    O.value_eq P fuel a b = .Ok (decide (a = b)) := by
-  rw [hO.value_eq]
-  cases p with
-  | real => obtain ⟨_, _, rfl⟩ := ha; obtain ⟨_, _, rfl⟩ := hb; rfl
-  | _ => obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rfl
-
-theorem pk_noClo {p : PK} {v : Value} (h : p.ofV v) : contains_function v = false := by
-  cases p with
-  | real => obtain ⟨_, _, rfl⟩ := h; rfl
-  | _ => obtain ⟨_, rfl⟩ := h; rfl
-
-/-- The semantics finds primitive values of one kind distinct exactly where they are. -/
-theorem distinct_values_pk (hO : O.Sound) {p : PK} {xs : List Value} (hx : ∀ x ∈ xs, p.ofV x) :
-    distinct_values O P fuel xs = .Ok (decide xs.Nodup) := by
-  rw [distinct_of_eq hO (κ := id) (fun a ha => pk_noClo (hx a ha))
-    fun a ha b hb => value_eq_pk hO (hx a ha) (hx b hb), List.map_id]
-
-theorem nodup_of_distinct_pk (hO : O.Sound) {p : PK} {xs : List Value} (hx : ∀ x ∈ xs, p.ofV x)
-    (h : distinct_values O P fuel xs = .Ok true) : xs.Nodup := by
-  simpa [distinct_values_pk hO hx] using h
-end
 
 /-- Values of a type of `collPrim` that are the same SMT values are the same. -/
 theorem trV_inj_prim {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p) {v v' : Value}
@@ -363,7 +231,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     have hn : xs.Nodup := nodup_of_distinct_pk hO
       (fun x hx => (collPrim_has (T := S.kinds) (Cd := Cd) hA (hxs x hx)).2) hdist.choose_spec
     obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
-      typingGS_true (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
+      typingGS_true rfl (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
     have hk2 : ∃ A0 e, k2 = .mset A0 e ∧ e.primLike = true := by
       obtain ⟨b, ys, rfl, -⟩ := (has_type_set hO hTW).mp ht
       split at hkc
@@ -373,7 +241,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
         simp only [VK] at hvk
       · cases hkc
     obtain ⟨A0, e, rfl, he⟩ := hk2
-    refine ⟨.SetV B xs, hE _ E hE0 (set_up hO hTW hD hres hA he hw hdist ht hvk htr),
+    refine ⟨.SetV B xs, hTW.not_false (hE _ E hE0 (set_up hO hTW hD hres hA he hw hdist ht hvk htr)),
       .mset (fun x hx => (collPrim_has hA (hxs x hx)).1) ?_ (prims_distinct_of_nodup hn), ?_⟩
     · rintro _ ⟨⟩
       exact hB
@@ -406,7 +274,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     have hn : (map_keys es).Nodup := nodup_of_distinct_pk hO
       (fun x hx => (collPrim_has (T := S.kinds) (Cd := Cd) hA (hks x hx)).2) hdist.choose_spec
     obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
-      typingGS_true (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
+      typingGS_true rfl (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
     have hk2 : ∃ A0 B0 a b, k2 = .mmap A0 B0 a b ∧ a.primLike = true ∧ b.primLike = true := by
       obtain ⟨a, b, ys, d', rfl, -⟩ := (has_type_map hO hTW).mp ht
       split at hkc
@@ -423,7 +291,7 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     have hbe := fun a b hab => collPrim_has (T := S.kinds) (Cd := Cd) hB
       (hes (.MapEntry a b) hab).2
     have hdk := collPrim_has (T := S.kinds) (Cd := Cd) hB hd
-    refine ⟨.MapV A' B' es d, hE _ E hE0 (map_up hO hTW hres hA hB ha0 hb0 hw hdist hn ht hvk htr),
+    refine ⟨.MapV A' B' es d, hTW.not_false (hE _ E hE0 (map_up hO hTW hres hA hB ha0 hb0 hw hdist hn ht hvk htr)),
       .mmap (fun a b hab => (hae a b hab).1) (fun a b hab => (hbe a b hab).1) hdk.1 ?_ ?_
         (prims_distinct_of_nodup hn), ?_⟩
     · rintro _ ⟨⟩
