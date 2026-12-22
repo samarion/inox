@@ -3851,7 +3851,7 @@ def Link.graphTy (L : Link) (R : InputRead) (r : TermSteps) : Ty → Bool
   | .FunctionType Ts U =>
     let S := L.plainSorts R
     S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-    Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T || fnArg (L.cg R) T) &&
+    Ts.all (fun T => argL S (L.instTargs R) L.τ (L.elemData R) R.fo T || fnArg L.fg T || fnArg (L.cg R) T) &&
     (resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U)
   | _ => false
 
@@ -4037,7 +4037,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       | _ => []) ++ (lamsF.filterMap fun (y, _, _) => (Γt.lookup y).map (unTyμ L.μ)) ++
     -- and of the parameters of the functions that the equations of the query define
     (((sigsOf r.equations).flatMap (·.params.map fun p => unTyμ L.μ p.2)).filter fun
-      | .FunctionType Ts _ => Ts.all (argL (L.plainSorts R) (L.instTargs R) L.τ)
+      | .FunctionType Ts _ => Ts.all (argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo)
       | _ => false)
   let gTys := gTys.foldl (fun acc T =>
     if acc.any (fun U => tyEq 100 (erase U) (erase T)) then acc else acc ++ [T]) []
@@ -4328,7 +4328,7 @@ def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
   | .FunctionType Ts U =>
     let S := L.plainSorts R
     S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-    Ts.all (argL S (L.instTargs R) L.τ) &&
+    Ts.all (argL S (L.instTargs R) L.τ (L.elemData R) R.fo) &&
     (resTys (dataOf r) L.μ L.τs U).any (resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U) &&
     L.fnT.lookup p.1 == some Ts.length &&
     L.ψ.all (fun q => q.2 != p.1 || (L.xTy R q.1).any (tyEq 100 · p.2)) &&
@@ -4342,7 +4342,7 @@ def gtCheck (R : InputRead) (r : TermSteps) (L : Link) (p : Id × Ty) : Bool :=
 theorem gtCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (h : gtCheck R r L p = true) : ∃ Ts U, p.2 = .FunctionType Ts U ∧
     (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
-    (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true) ∧
+    (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo T = true) ∧
     (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s = true) ∧ L.fnT.lookup p.1 = some Ts.length ∧
     (∀ q ∈ L.ψ, q.2 = p.1 → L.xTy R q.1 = some p.2) ∧ (∀ q ∈ L.ψr, q.2 ≠ p.1) ∧
     (∀ q ∈ L.υ, q.2 ≠ p.1) ∧
@@ -4418,7 +4418,7 @@ theorem gtCheck_names {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
 theorem waCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Ty}
     (h : waCheck R r L p = true) : ∃ Ts U, p.2 = .FunctionType Ts U ∧
     (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) = true ∧
-    (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ T = true ∨ fnArg L.fg T = true ∨
+    (∀ T ∈ Ts, argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo T = true ∨ fnArg L.fg T = true ∨
       fnArg (L.cg R) T = true) ∧
     (∃ s, resOk (dataOf r) L.μ L.τ L.τs (L.elemData R) R.fo U s = true) ∧ (∀ s ∈ freeSigs r, waFree R r L Ts U p.1 s = true) ∧
     (∀ q ∈ L.ψ, q.2 ≠ p.1) ∧ (∀ q ∈ L.ψr, q.2 ≠ p.1) ∧ (∀ q ∈ L.υ, q.2 ≠ p.1) ∧

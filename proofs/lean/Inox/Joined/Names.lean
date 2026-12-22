@@ -1279,48 +1279,47 @@ def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
     | _, _ => false
   | _, _, _ => false
 
-/-- The types of the elements of the sets, and of the keys and the values of the maps, of
-arguments of function values: those whose values the lowering keeps as they are. -/
-def primElTy : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .StringType => true
-  | .BVType s w => !s && decide (0 < w)
-  | _ => false
-
 mutual
 /-- A type of values without function values that an argument of a function value may be, whose
 kind (`valK`) carries the typing of its values: scalars, a type parameter that `τ` wraps, a sort
-of the plain sorts `S` at its type arguments `A`, sets and maps of `primElTy`, and refinements and
-tuples of such types. -/
-def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) : Ty → Bool
+of the plain sorts `S` at its type arguments `A`, sets and maps of such types that `ekOf` has a kind
+for and `fo` says are first-order, and refinements and tuples of such types. -/
+def argL (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (ds : Id → Bool)
+    (fo : Ty → Bool) : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .StringType | .CharType | .UnitType
   | .RoundingModeType => true
   | .FPType e m => decide (1 ≤ e) && decide (2 ≤ m)
   | .BVType _ w => decide (0 < w)
   | .TypeParameter a => (τ.lookup a).isSome
   | .ADTType s Us => S.contains s && tysEqB Us (A s)
-  | .RefinementType _ T _ => argL S A τ T
-  | .TupleType Ts => argLs S A τ Ts
-  | .SetType E => primElTy E
-  | .MapType E F => primElTy E && primElTy F
+  | .RefinementType _ T _ => argL S A τ ds fo T
+  | .TupleType Ts => argLs S A τ ds fo Ts
+  | .SetType E => (ekOf τ ds E).isSome && fo (.SetType E) && argL S A τ ds fo E
+  | .MapType E F => (ekOf τ ds E).isSome && (ekOf τ ds F).isSome && fo (.MapType E F) &&
+    argL S A τ ds fo E && argL S A τ ds fo F
   | _ => false
 /-- `argL` of each type. -/
-def argLs (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) : List Ty → Bool
+def argLs (S : List Id) (A : Id → List Ty) (τ : List (Id × Id)) (ds : Id → Bool)
+    (fo : Ty → Bool) : List Ty → Bool
   | [] => true
-  | T :: Ts => argL S A τ T && argLs S A τ Ts
+  | T :: Ts => argL S A τ ds fo T && argLs S A τ ds fo Ts
 end
 
-theorem argLs_iff {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} :
-    ∀ {Ts : List Ty}, argLs S A τ Ts = true ↔ ∀ T ∈ Ts, argL S A τ T = true
+theorem argLs_iff {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
+    {fo : Ty → Bool} :
+    ∀ {Ts : List Ty}, argLs S A τ ds fo Ts = true ↔ ∀ T ∈ Ts, argL S A τ ds fo T = true
   | [] => by simp [argLs]
   | T :: Ts => by simp [argLs, argLs_iff (Ts := Ts)]
 
 /-- The primitive types are of `argL`. -/
-theorem argL_basicTy {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {T : Ty}
-    (h : basicTy T = true) : argL S A τ T = true := by
+theorem argL_basicTy {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
+    {fo : Ty → Bool} {T : Ty}
+    (h : basicTy T = true) : argL S A τ ds fo T = true := by
   cases T <;> simp_all [basicTy, argL]
 
-theorem argL_isFnTy {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} :
-    ∀ {T : Ty}, argL S A τ T = true → isFnTy T = false
+theorem argL_isFnTy {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
+    {fo : Ty → Bool} :
+    ∀ {T : Ty}, argL S A τ ds fo T = true → isFnTy T = false
   | .RefinementType _ T _, h => by
     simp only [argL] at h; simp only [isFnTy]; exact argL_isFnTy h
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
@@ -1340,7 +1339,7 @@ whose function values Inox types (`Link.clTyped`), as a code and as a closure. -
 def Link.valKindsOf (L : Link) (R : InputRead) (t : Id) : List LK :=
   match L.tys.find? (·.1 == t) with
   | some (_, k', U) =>
-    (if argTyOk R.ctors R.sorts U && argL (L.plainSorts R) (L.instTargs R) L.τ U &&
+    (if argTyOk R.ctors R.sorts U && argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo U &&
         (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) &&
         symKind k' (paramKind L.τ (L.elemData R) L.fg (L.cg R) U) then [paramKind L.τ (L.elemData R) L.fg (L.cg R) U] else []) ++
     match U with
@@ -1468,7 +1467,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
 carries their typing (`argL`), and at which a value of the query is that of one value. -/
 def Link.capTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.instTargs R)) &&
-    argL (L.plainSorts R) (L.instTargs R) L.τ T &&
+    argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo T &&
     eqKindT (L.sig R).eqSorts (valK L.τ (L.elemData R) T)
 
 theorem elemData_spec {L : Link} {R : InputRead} {s : Id} (h : L.elemData R s = true) :
@@ -1835,8 +1834,8 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let S := L.plainSorts R
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-      (Ts.all (argL S (L.instTargs R) L.τ) ||
-        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
+      (Ts.all (argL S (L.instTargs R) L.τ (L.elemData R) R.fo) ||
+        Ts.all (fun T => argL S (L.instTargs R) L.τ (L.elemData R) R.fo T || fnArg (L.cg R) T) &&
           (L.resCode g).isNone) &&
       SD.all (plainData (dataOf r) SD) &&
       (((freeSigs r).any fun s => s.name == g &&
@@ -1937,8 +1936,8 @@ def appCheckT (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       let S := L.plainSorts R
       let SD := plainDatas (dataOf r)
       S.all (plainSort R.ctors R.sorts S (L.instTargs R)) &&
-      (Ts.all (argL S (L.instTargs R) L.τ) ||
-        Ts.all (fun T => argL S (L.instTargs R) L.τ T || fnArg L.fg T) &&
+      (Ts.all (argL S (L.instTargs R) L.τ (L.elemData R) R.fo) ||
+        Ts.all (fun T => argL S (L.instTargs R) L.τ (L.elemData R) R.fo T || fnArg L.fg T) &&
           (L.resCode g).isNone) &&
       SD.all (plainData (dataOf r) SD) &&
       (sigsR r).all (·.name != g) && (L.resCode g).isNone &&
@@ -1961,7 +1960,7 @@ curried function value are function values whose arguments are as `appCheck` ask
 def rappCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   match L.xTy R x, L.appTy R g with
   | some (.FunctionType _ (.FunctionType Ts U)), some T' =>
-    Ts.all (fun T => argL (L.plainSorts R) (L.instTargs R) L.τ T || fnArg (L.cg R) T) &&
+    Ts.all (fun T => argL (L.plainSorts R) (L.instTargs R) L.τ (L.elemData R) R.fo T || fnArg (L.cg R) T) &&
     tyEq 100 (.FunctionType Ts U) T' &&
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && L.ψ.all (·.2 != g) &&
     let S := L.plainSorts R
