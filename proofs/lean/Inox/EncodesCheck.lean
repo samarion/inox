@@ -1492,12 +1492,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
           encodesCheck N S Te g false (dropIds (param_ids ps) Γ) body body'
             (truthKind (g (dropIds (param_ids ps) Γ) body) body u false) u)
   | _, _, .FractionLiteral n d, .FractionLiteral n' d', .prim .real, _ => n == n' && d == d'
-  | _, _, .BVLiteral sg w x, .BVLiteral sg' w' x', .prim .bv, _ => sg == sg' && w == w' && x == x'
+  | _, _, .BVLiteral sg w x, .BVLiteral sg' w' x', .prim .bv, _ =>
+    sg == sg' && w == w' && x == x' && decide (0 ≤ x ∧ x < pow2 w)
   | cl, Γ, .Division a b, .Division a' b', .prim c, u =>
     encodesCheck N S Te g cl Γ a a' (.prim c) u && encodesCheck N S Te g cl Γ b b' (.prim c) u
   | cl, Γ, .BVUnsignedToSigned a, .BVUnsignedToSigned a', .prim .bv, u =>
     encodesCheck N S Te g cl Γ a a' (.prim .bv) u
-  | _, _, .StringLiteral cs, .StringLiteral cs', .prim .string, _ => cs == cs'
+  | _, _, .StringLiteral cs, .StringLiteral cs', .prim .string, _ => cs == cs' && valid_chars cs
   | cl, Γ, .StringConcat a b, .StringConcat a' b', .prim .string, u =>
     encodesCheck N S Te g cl Γ a a' (.prim .string) u && encodesCheck N S Te g cl Γ b b' (.prim .string) u
   | cl, Γ, .StringLength a, .StringLength a', .int, u => encodesCheck N S Te g cl Γ a a' (.prim .string) u
@@ -1506,9 +1507,10 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
       encodesCheck N S Te g cl Γ c c' .int u
   | cl, Γ, .BVSignedToUnsigned a, .BVSignedToUnsigned a', .prim .bv, u =>
     encodesCheck N S Te g cl Γ a a' (.prim .bv) u
-  | _, _, .CharLiteral c, .CharLiteral c', .prim .char, _ => c == c'
+  | _, _, .CharLiteral c, .CharLiteral c', .prim .char, _ => c == c' && decide (0 ≤ c ∧ c < 65536)
   | _, _, .UnitLiteral, .UnitLiteral, .prim .unit, _ => true
-  | _, _, .FPLiteral e sg b, .FPLiteral e' sg' b', .prim .fp, _ => e == e' && sg == sg' && b == b'
+  | _, _, .FPLiteral e sg b, .FPLiteral e' sg' b', .prim .fp, _ =>
+    e == e' && sg == sg' && b == b' && decide (0 ≤ b ∧ b < pow2 (e + sg))
   | _, _, .RoundNearestTiesToEven, .RoundNearestTiesToEven, .prim .rm, _ => true
   | _, _, .RoundNearestTiesToAway, .RoundNearestTiesToAway, .prim .rm, _ => true
   | _, _, .RoundTowardPositive, .RoundTowardPositive, .prim .rm, _ => true
@@ -1899,15 +1901,15 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     obtain ⟨rfl, rfl⟩ := h
     exact .frac _ _
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
-    exact .bvLit _ _ _
+    obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hx⟩ := h
+    exact .bvLit _ _ _ (by simpa using hx)
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .div (iha h.1) (ihb h.2)
   · next iha => exact .toSigned (iha h)
-  · simp only [beq_iff_eq] at h
-    subst h
-    exact .strLit _
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨rfl, hc⟩ := h
+    exact .strLit _ hc
   · next iha ihb =>
     simp only [Bool.and_eq_true] at h
     exact .strConcat (iha h.1) (ihb h.2)
@@ -1916,13 +1918,13 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     simp only [Bool.and_eq_true] at h
     exact .substr (iha h.1.1) (ihb h.1.2) (ihc h.2)
   · next iha => exact .toUnsigned (iha h)
-  · simp only [beq_iff_eq] at h
-    subst h
-    exact .primOp (.char _) .tupleNil rfl
+  · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    obtain ⟨rfl, hc⟩ := h
+    exact .primOp (.char hc) .tupleNil rfl
   · exact .primOp .unit .tupleNil rfl
   · simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
-    exact .primOp (.fpLit _ _ _) .tupleNil rfl
+    obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩ := h
+    exact .primOp (.fpLit (by simpa using hb)) .tupleNil rfl
   · exact .primOp .rne .tupleNil rfl
   · exact .primOp .rna .tupleNil rfl
   · exact .primOp .rtp .tupleNil rfl
