@@ -32,23 +32,6 @@ theorem vk_fn_inv {K : Id → Option Id} {C : Codes} {CT : DCodes} {h : Id} {n :
   cases hr with
   | code hj hb => exact ⟨j, qs, _, hj, hb, rfl, hnd, hlen⟩
 
-/-- Values of the kinds `ks`, each with its lowering, are a tuple of these kinds with its. -/
-theorem tuple_of_kinds {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {K : Id → Option Id} {C : Codes} {CT : DCodes} :
-    ∀ {ks : List LK} {xs xs' : List Value}, xs.length = ks.length → xs'.length = ks.length →
-      (∀ (i : Nat) (k : LK) (x x' : Value), ks[i]? = some k → xs[i]? = some x → xs'[i]? = some x' →
-        Inox.Lowered.Has T Cd k x ∧ VK K C k x x' CT) →
-      Inox.Lowered.Has T Cd (.tuple ks) (.TupleV xs) ∧ VKs K C ks xs xs' CT
-  | [], [], [], _, _, _ => ⟨.tupleNil, by simp [VKs]⟩
-  | k :: ks, x :: xs, x' :: xs', h1, h2, h => by
-    obtain ⟨a, b⟩ := h 0 k x x' rfl rfl rfl
-    obtain ⟨c, d⟩ := tuple_of_kinds (T := T) (Cd := Cd) (K := K) (C := C) (CT := CT)
-      (ks := ks) (xs := xs) (xs' := xs') (by simpa using h1) (by simpa using h2)
-      fun i k x x' p q r => h (i + 1) k x x' p q r
-    exact ⟨.tupleCons a c, by simp only [VKs]; exact ⟨b, d⟩⟩
-  | [], _ :: _, _, h, _, _ | [], _, _ :: _, _, h, _ => by simp at h
-  | _ :: _, [], _, h, _, _ | _ :: _, _, [], _, h, _ => by simp at h
-
 /-- How the graph `G` answers the applications of the function values that the function `h` is
 called for, at arguments of the kinds `ks` and with results of the kind `k`: it has a value of the
 code of a function value and of the lowerings of arguments exactly where the application has one,
@@ -63,6 +46,7 @@ def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : Id → Option Id)
       ∀ n v, apply O Ps true n w xs = .Ok v → Inox.Lowered.Has T Cd k v ∧
         ∃ v', VK K C k v v' CT ∧ gg (.IntV j :: xs') = .Ok v'
 
+variable [FunTyping] in
 /-- Function values that differ at arguments (`PDiff`) are lowered to closures that differ at the
 lowerings of the arguments. -/
 theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id}

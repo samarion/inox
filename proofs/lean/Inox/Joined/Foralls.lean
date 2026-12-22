@@ -5544,13 +5544,13 @@ def Link.withRefs (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let L0 := { L with ur := L.refsOf R, rf := L.φ.map Prod.fst }
   { L0 with rf := Link.rfreeOf R r (L.φ.length + 1) L0 }
 
-/-- The variables `ys` of the query are matched with variables of the input of the same names, whose
-values are lowered to theirs at the kinds `ks`. -/
-def witArgsOk (R : InputRead) (L : Link) : List LK → List Id → Bool
+/-- The variables `ys` of the query are matched by `Γ` with variables of the input of the same names,
+whose values are lowered to theirs at the kinds `ks`. -/
+def witArgsOk (Γ : Id → Option (Expr × LK)) : List LK → List Id → Bool
   | [], [] => true
-  | k :: ks, y :: ys => (match L.ctx R y with
+  | k :: ks, y :: ys => (match Γ y with
       | some (.Variable y', k') => y' == y && Sub k' k
-      | _ => false) && witArgsOk R L ks ys
+      | _ => false) && witArgsOk Γ ks ys
   | _, _ => false
 
 /-- A witness with failures whose variables `a` and `b` the link reads from two variables `f` and
@@ -5573,7 +5573,7 @@ def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
         LK.eqBs ks' ks && LK.eqB k' k && n1 == ks.length && n2 == ks.length &&
           eqLK S.eqSorts k && eqTyCheck D w.2.1.ret &&
           resOk D L.μ L.τ L.τs (L.elemData R) R.fo U w.2.1.ret &&
-          resOk D L.μ L.τ L.τs (L.elemData R) R.fo U' w.2.1.ret && witArgsOk R L ks ys
+          resOk D L.μ L.τ L.τs (L.elemData R) R.fo U' w.2.1.ret && witArgsOk (L.ctx R) ks ys
       | _, _, _, _ => false
     | _, _ => false
   | _, _ => false

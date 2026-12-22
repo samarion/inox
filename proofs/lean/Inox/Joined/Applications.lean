@@ -4946,7 +4946,7 @@ theorem apply_has_type_tw {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
   simp only [decide_eq_true_eq] at h
   have h := h vs n r
   simp only [ha, decide_true, Bool.not_true, Bool.false_or, hvs, Bool.and_eq_true] at h
-  exact h.2.2
+  exact h.2
 
 set_option maxHeartbeats 400000 in
 /-- A result `v` of a function value of `CodeTy` is one of a function `g` that applies such results
@@ -11290,7 +11290,7 @@ theorem witArgsOk_spec {R : InputRead} {L : Link} {G : Graph} {O : Oracle} {P : 
     {K : Id → Option Id} {C : Codes} {T : Id → Option (Id × List Ty × List LK)}
     {Cd : Id → Value → Prop} {CT : DCodes} {bs bs' : List Binding}
     (hEnv : EnvOk G O P K C T Cd 0 (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') CT) :
-    ∀ {ks : List LK} {ys : List Id} {xs : List Value}, witArgsOk R L ks ys = true →
+    ∀ {ks : List LK} {ys : List Id} {xs : List Value}, witArgsOk (L.ctx R) ks ys = true →
       List.Forall₂ (fun y x => lookup_var bs y = .Ok x) ys xs →
       ∃ xs', List.Forall₂ (fun y x => lookup_var bs' y = .Ok x) ys xs' ∧ xs'.length = ks.length ∧
         Has T Cd (.tuple ks) (.TupleV xs) ∧ VKs K C ks xs xs' CT
@@ -13841,7 +13841,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · -- a Boolean expression that doesn't hold, lowered as the other constraints
             obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hh
             obtain ⟨hh', v', rv, B', -, hm⟩ := Inox.Lowered.lowers_eval0 hO hTW hF hC hGf hApp hUn
-              hUnT hGF hLam hLamC hInl hRef hMerge hBase (fun _ _ => rfl) rfl (max f0 0).toNat
+              hUnT hGF hLamC hInl hRef hMerge hBase (fun _ _ => rfl) rfl (max f0 0).toNat
               ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hq) _ _ _ hEnv (max f0 0)
               (Int.self_le_toNat _) _ hev
             obtain rfl := vt_prim_bool hh' hvt
@@ -13997,7 +13997,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             (.Variable y) = .Ok (g y) := by
           simp only [fevalA, env_vars] at hl ⊢; exact hl
         refine ⟨0, ?_⟩
-        rw [feval_equals_ok hly hly, value_eq_hasV (dataOk_of_check hsrc'.1.1.1.1) hO _
+        rw [feval_equals_ok hly hly, value_eq_hasV (P := linkProgram R r L0) (dataOk_of_check hsrc'.1.1.1.1) hO
           (progData_programWithR _ _ _ _ _) (eqTy_of_check (dataOk_of_check hsrc'.1.1.1.1) hET) ht ht]
         simp
       · cases hlit
@@ -14564,20 +14564,8 @@ theorem linkAlts_interps (R : InputRead) (is : List Interpretation) (r : TermSte
   rw [linkPredEval_interps, refs_interps]
   rfl
 
-theorem witArgsOk_interps (R : InputRead) (is : List Interpretation) (L : Link) :
-    witArgsOk { R with interps := is } L = witArgsOk R L := by
-  funext ks ys
-  induction ks generalizing ys with
-  | nil => cases ys <;> rfl
-  | cons k ks ih =>
-    cases ys with
-    | nil => rfl
-    | cons y ys => simp only [witArgsOk, ih, ctx_interps]
-
 theorem witFOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    witFOk { R with interps := is } r L = witFOk R r L := by
-  funext w
-  simp only [witFOk, witArgsOk_interps, sig_interps, ctx_interps]
+    witFOk { R with interps := is } r L = witFOk R r L :=
   rfl
 
 theorem witFlag_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
