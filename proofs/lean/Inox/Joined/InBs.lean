@@ -96,7 +96,7 @@ theorem lowerOkW_inBs (M : List (Id × List Ty × Id)) :
 theorem guardOk_inBs : guardOk R r (L.withInBs bs) = guardOk R r L := by
   funext q
   unfold guardOk
-  simp only [typGuards_inBs]
+  simp only [typGuards_inBs, typedAsm_inBs]
   rfl
 
 theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by

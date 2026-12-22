@@ -5309,10 +5309,12 @@ def typedAsmsOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr �
       | _ => false)
   | _ + 1, _ => false
 
-/-- The condition `g'` of an assumption of the query is entailed (`holdsCheck`) by a typing or a
-final constraint of the input, so it is true where the input holds. -/
+/-- The condition `g'` of an assumption of the query is an assumption of the typings of the
+variables (`typedAsm`), or is entailed (`holdsCheck`) by a typing or a final constraint of the
+input, so it is true where the input holds. -/
 def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
   let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  typedAsm R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g' ||
   (typings R ++ R.final).any fun e =>
     holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) (typings R ++ R.final)
       (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L g')
@@ -5328,12 +5330,14 @@ def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   ((Inox.Bridge.hasFnEq D (sigsR r) Γt q' || evalShape true q') && R.extEq ||
     !Inox.Bridge.hasFnEq D (sigsR r) Γt q' && evalShape true q') &&
   (R.query.any fun q => Inox.PropRead.isPropE q &&
-    plowP S Γ (fun e e' =>
+    plowP S PCtx.plain (fun _ e e' =>
         holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e'))
-      (fun e e' => R.extEq && (Link.exs R).any (exprEq 1000 e) &&
+      (fun _ e e' => lowersCheck S 1000 Γ e (lamSub L e') .prim ||
+        R.extEq && (Link.exs R).any (exprEq 1000 e) &&
         falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wg R) (L.ω ++ L.ωg) 1000 Γ R.declTys e e' &&
         (L.gkeys R).all fun (y, _) => !occurs_free y e')
-      (boolExpr R.funs) (guardOk R r L) (fkX R L D (sigsR r) Γt) (fkX R L D (sigsR r) Γt) 1000 q q')
+      (boolExpr R.funs) (guardOk R r L) (fun _ => fkX R L D (sigsR r) Γt)
+      (fun _ => fkX R L D (sigsR r) Γt) 1000 Γ q q')
 
 /-- An expression, or the one that a conditional on `true` takes. -/
 def iteTrue : Expr → Expr
