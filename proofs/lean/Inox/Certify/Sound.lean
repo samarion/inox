@@ -121,7 +121,8 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   · simp at h
   · next hc =>
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at hc
-    obtain ⟨starts, -, h⟩ := List.any_eq_true.mp (arm_isSome h)
+    obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
+    obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
     simp only [linkedCheck, Bool.and_eq_true] at h
     obtain ⟨hrules, ⟨⟨⟨hsrc, hplain⟩, hlink⟩, htyped⟩, hfnT⟩ := h
     have hassums := termSteps_parse hr

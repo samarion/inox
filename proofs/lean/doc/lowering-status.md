@@ -4,8 +4,8 @@ This note records the state of the lowering proof designed in [lowering.md](lowe
 inputs the total lowering function `lower` (`Lowered/Lower.lean`) relates to the query through
 `Lowers` (`Lowered/Relation.lean`) and so through `lower_solution` (`Joined/Applications.lean`),
 which it still rejects, and the plan to cover the rest. The goal is the whole language with no
-added trust: an input that `lower` rejects falls back to `no_input_solution_lowered`, which trusts
-its lowering (`LowerTrusted`, see [not-proved.md](not-proved.md)).
+added trust: an input that `lower` rejects, and that `linkCheck` doesn't relate to the query either, gets no
+theorem (see [not-proved.md](not-proved.md)).
 
 ## What is proved
 

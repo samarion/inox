@@ -18,11 +18,8 @@ The short version:
   ([Function values](#function-values)).
 - It relates the input after its steps to the query that Logos reads, and
   proves that a solution of the input gives one of the query, so that
-  `no_solution_of_reached` says that the input has no solution
+  `no_input_solution_rules` says that the input has no solution
   ([Lowering](#the-lowering-of-the-input-to-the-query)).
-- Where a check doesn't apply, variants of the theorem trust the facts or the
-  lowering that it doesn't cover, and say how many
-  ([Trusted variants](#the-variants-that-trust-something)).
 
 **The encoders in the final theorem.** A certificate comes from cvc5, whose
 encoders are `propositions`, `bags` and `map-merge` (the others are Princess's),
@@ -251,9 +248,7 @@ whether each encoded expression is what the encoder makes of its expression
 that are covered all evaluate to `true` in a program that has the functions of
 the input, so do their encoded terms in a program that has their bodies after
 the encoders and defines the encoder's datatype as the encoder does, on values
-of the free variables that relate. `inox-solution --input` says how many
-constraints of each certificate that covers, and what the first of the others
-has that isn't read.
+of the free variables that relate.
 
 How the input is read:
 
@@ -1287,10 +1282,8 @@ datatypes may have the kinds of sets and maps, in place of the kind of any
 value, so that the bodies read their members. `readInput` takes whether they
 do, and whether their sets are related member by member (`LK.mset`), which a
 set that is an argument needs where the script writes its elements in another
-order. The theorems are stated for all the readings, and `inox-solution`
-reports the reading with these kinds where the other trusts something and this
-one trusts less, and the reading by members where that still trusts something
-and this one trusts less (`joined`).
+order. The theorems are stated for all the readings, and `certify` tries them all
+(`inputReadings`).
 
 A parameter or a result of a function of the input of a refinement has the
 kind of its base sort (`peelRefs` in `readInput`), as a parameter or a result
@@ -1446,7 +1439,7 @@ hold, one that never evaluates to `true` (`never`):
 - that a variable of a set of a refinement whose predicate is `false` isn't the
   empty set (`neEmpty`): such a set is empty, as Inox types it.
 
-## Solutions of the types of the input ([`TypedSolutions/`](../Inox/TypedSolutions/Sound.lean))
+## The typing symbols
 
 The checker reads each typing of a value, `((as typing!k T) mode x)`, as the
 call of its typing symbol at `x` (`typingSymbol`): a function of the query to
@@ -1454,18 +1447,7 @@ the Booleans, `typing.` followed by the hexadecimal digits of `T`, and
 `typing.c` for the typings of contracts, which leave out the invariants of the
 datatypes. The query declares it and gives it no definition: the intended model
 interprets it as the typing of the input (`Inox.Lowered.typingG`), for every
-type. The theorems on the terms then don't cover the facts that state these
-typings (`Typed`, the clauses tagged `typing holds`) nor those that unfold them
-(`typing`, the unrollings of the types that these reach): they remain, as facts
-that hold where the typing symbols are the typings of the input.
-`no_typed_solution_tr` is about the solutions whose values have the types of
-the certificate's input (`Typed`), through the link of the input with the
-query: their types in the program with the refinements of the fields of the
-input, the refined results of the applications of the variables of function
-values, and members of the sets of refined integers that satisfy their
-predicates. The check covers these facts with the recognizers of the theorem on
-the input (`typedCovered`, in `Check.lean`), without the check that the input is
-lowered to the query; the link only selects the refinements.
+type.
 
 A typing of an element of a domain under a binder, such as the guard
 `((as typing!k T) "contract-domain" w)` of a quantifier, is part of the
@@ -1487,8 +1469,7 @@ bags no solution from the encoded input's: where `check` holds (in
 (`solution_encoded`), through `covers_encoded` with the names that
 `bagsCheck` checks, so that nothing of the encoder is trusted. The check takes
 inputs of variables of the integers, the Booleans and the bags of integers,
-with no functions or datatypes of their own. `no_input_solution_bagsTr` is the
-variant that trusts the facts that the check on the terms doesn't cover.
+with no functions or datatypes of their own.
 
 A bag literal of one element with a positive multiplicity, `(bag.singleton e
 n)`, is encoded as the `Node` of a `Leaf` and of the `Elem` of `e` and `n`, under
@@ -1497,24 +1478,6 @@ it, of which there are none): `Encodes.single`, which `encodesCheck` checks.
 
 The constraints of `expressions/bags` with one bag operation, and those with
 bag literals of one element, have no solution so.
-
-## The variants that trust something
-
-- `no_input_solution_tr` is `no_input_solution` where the facts that the check
-  doesn't cover are trusted, in the graph of the function values of the input
-  (`InputTrusted`). `inox-solution --input` says how many facts it trusts, by
-  the kinds of their rules.
-- `no_input_solution_lowered` ([`Trusted.lean`](../Inox/Trusted.lean)) also
-  trusts the lowering, where the input is read and the certificate is in the
-  fragment but the check doesn't match them (`LowerTrusted`): a solution of the
-  input gives one of the query, in a graph of the functions that no equation
-  defines, in which the facts that the check doesn't cover hold.
-
-On the corpus these two cover 3 more certificates, 68 of 72 in all. Of the
-others, 2 have functions of `Unit`, which are outside the fragment, and the 2
-of `domain-map-with-refined-values`, whose constant arrays Logos reads as
-declared symbols, are outside the fragment, as their base clauses are not the
-translations of the input.
 
 ## Inputs that compare or apply lambdas ([`LamInput.lean`](../Inox/LamInput.lean))
 
@@ -1542,38 +1505,3 @@ translations of the input.
   has the value at the integer, so the oracle's extensional equality, which
   holds, gives the lambda an equal value there
   ([`LamExt.lean`](../Inox/LamExt.lean)).
-
-## Where these theorems hold on the corpus
-
-As `inox-solution --input` says, these theorems hold of 65 certificates:
-
-- the 3 of `error-is-infeasible`;
-- the 5 of `lets-and-assumptions-around-partial-terms`;
-- the 5 of `ground-terms-that-evaluate`;
-- the 4 of `arithmetic-over-partial-operands`;
-- the 4 of `selections-of-constructions-with-partial-fields`;
-- the first of `real-division-by-zero-is-infeasible`;
-- the 3 of `constructions-under-invariants`;
-- that of `bitvector-division-by-zero-is-total`;
-- the 7 of `empty-function-codomains`;
-- that of `empty-type-parameter`;
-- that of `unification`;
-- the 5 of `quantifiers-in-connectives-over-partial-bodies`;
-- that of `size-negative`;
-- the first of `none-comparisons-with-constructors-without-functions`;
-- the 6 of `lambdas-with-partial-bodies-extensional`;
-- the 4 of `functions-in-sets-and-fields-extensional`;
-- that of `dependent-not-lucky`;
-- that of `refined-result-of-a-curried-function`;
-- the regression certificates of `LambdaPointers-Issue115`, `FunctionMatchers`,
-  `SchedulerMulti`, the second of `Lambdas3` and the third of `STLCTerms`;
-- the 3 of `propositional-bound-quantifier`;
-- that of `in-recursive-function-3`;
-- that of `element-in-mask`;
-- that of `sets-with-empty-base-type-are-empty`.
-
-The 5 of `cache-tree-inside-and-outside-of-a-quantifier-domain` and
-`cache-inductive-adt-inside-and-outside-of-a-quantifier-domain` trust their
-lowering: their variable of function values takes a datatype with a refined
-field, of which `OfTy` types more values than Inox does, so that the type that
-Inox gives the variable says nothing of its applications to them.

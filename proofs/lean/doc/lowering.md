@@ -327,8 +327,7 @@ witness names, at its instance.
   certificate.
 - The `Lowers` constructors that are simplifier rewrites, once the steps are recorded.
 
-Nothing here adds trust. `LowerTrusted` stays as it is until the new check covers what it is used
-for, and is then removed.
+Nothing here adds trust: an input that no lowering relates to the query gets no theorem.
 
 ## Order of work
 

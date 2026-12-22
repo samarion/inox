@@ -315,7 +315,7 @@ theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
     obtain ⟨e, he, heu⟩ := List.mem_filterMap.mp hu
     exact eval_callNoFail hO hty hS_sig hP (hEB e he) heu hsat.1 hM.1.1 hc
       (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM
-        (Inox.Rules.ctx_intended hM hnd hsub hsat hbase hE halls) q hq)
+        (Inox.Rules.ctx_intended hty hM hnd hsub hsat hbase hE halls) q hq)
 
 /-- The checks of the facts by the tags of their clauses. -/
 def tagCheckList : List TagCheck :=
@@ -404,25 +404,29 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement) (Rr : List Re
     ← Inox.Rules.extraRulesB_eq_P, ← Inox.Rules.bodyInstNI_eq_P r X,
     ← Inox.Rules.enablesEqB_eq_P r X, ← Inox.Rules.equalityI_eq_P r X]
 
+/-- What `k` makes of the check whether a rule covers a fact (`coveredITExt`), which reads the
+certificate once rather than once for each fact. -/
+def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link) (k : (Term → Bool) → α) : α :=
+  let Rf := L.refinements R
+  let Rr := resultRefsOf R r L
+  let typed := L.fnT.isEmpty
+  let Ra := appRefsOf R r L
+  let X := intendedX R r L
+  let c := Inox.Rules.coverITX r Rf Rr typed Ra X
+  let fo := noFunSigsCheck (dataOf r) (sigsR r)
+  let rc := Inox.Rules.ruleCtx r X
+  let ids := eqIdsOf r
+  k fun t => coveredITExtWith c rc fo ids r Rf Rr typed Ra t
+
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/
 def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    cxsOk R r L &&
-    (let Rf := L.refinements R
-     let Rr := resultRefsOf R r L
-     let typed := L.fnT.isEmpty
-     let Ra := appRefsOf R r L
-     let X := intendedX R r L
-     let c := Inox.Rules.coverITX r Rf Rr typed Ra X
-     let fo := noFunSigsCheck (dataOf r) (sigsR r)
-     let k := Inox.Rules.ruleCtx r X
-     let ids := eqIdsOf r
-     coverAll r true (setRefsOf R r L) fun t => coveredITExtWith c k fo ids r Rf Rr typed Ra t)
+    cxsOk R r L && withCovered R r L (coverAll r true (setRefsOf R r L))
 
 @[csimp] theorem rulesCheck_eq_once : @rulesCheck = @rulesCheckOnce := by
   funext R r L
-  simp only [rulesCheck, rulesCheckOnce, coveredITExtWith_eq]
+  simp only [rulesCheck, rulesCheckOnce, withCovered, coveredITExtWith_eq]
 
 theorem rulesCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     rulesCheck { R with interps := is } r L = rulesCheck R r L := by

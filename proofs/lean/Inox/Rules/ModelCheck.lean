@@ -107,9 +107,10 @@ holds. -/
 def semTargets (r : TermSteps) : List SmtTerm :=
   semTargetsP (pathsOf r) (startCands r) [] [] r.base (blocksOf r.fresh)
 
-/-- The paths of the intended model: the definitions of the steps, the calls of the query, and the
-targets that mean their blockers. -/
-def pathsI (r : TermSteps) : Paths := pathsSem r (semTargets r) r.fresh
+/-- The paths of the intended model: the definitions of the steps, the calls of the query, the
+targets that mean their blockers, and the literals that the clauses of the steps make known. -/
+def pathsI (r : TermSteps) : Paths :=
+  { pathsSem r (semTargets r) r.fresh with K0 := r.baseLits }
 
 /-- The starts of the instances with the calls that they start, of the targets that mean that
 these calls give values. -/

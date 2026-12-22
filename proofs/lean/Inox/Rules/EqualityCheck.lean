@@ -361,8 +361,8 @@ theorem holds_symmetryB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := fun _ hM hsat =>
   holds_symmetryBP hO hTW hty hS hP hEnv hlaws hM.1.1
-    (ctx_intended hM hnd hsub hsat hbase hE halls)
-    (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM (ctx_intended hM hnd hsub hsat hbase hE halls)) h
+    (ctx_intended hty hM hnd hsub hsat hbase hE halls)
+    (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM (ctx_intended hty hM hnd hsub hsat hbase hE halls)) h
 
 /-- A `Transitivity` fact that `transitivityB` accepts holds in the intended models under `EqLaws`. -/
 theorem holds_transitivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -382,8 +382,8 @@ theorem holds_transitivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := fun _ hM hsat =>
   holds_transitivityBP hO hTW hty hS hP hEnv hlaws hM.1.1
-    (ctx_intended hM hnd hsub hsat hbase hE halls)
-    (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM (ctx_intended hM hnd hsub hsat hbase hE halls)) h
+    (ctx_intended hty hM hnd hsub hsat hbase hE halls)
+    (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM (ctx_intended hty hM hnd hsub hsat hbase hE halls)) h
 
 /-- A `Reflexivity` fact that `reflexivityB` accepts holds in the intended models under `EqLaws`. -/
 theorem holds_reflexivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
@@ -403,8 +403,8 @@ theorem holds_reflexivityB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := fun _ hM hsat =>
   holds_reflexivityBP hO hTW hty hS hP hEnv hlaws hM.1.1
-    (ctx_intended hM hnd hsub hsat hbase hE halls)
-    (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM (ctx_intended hM hnd hsub hsat hbase hE halls)) h
+    (ctx_intended hty hM hnd hsub hsat hbase hE halls)
+    (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM (ctx_intended hty hM hnd hsub hsat hbase hE halls)) h
 
 /-- An equality fact that `equalityI` accepts holds in the intended models under `EqLaws`. -/
 theorem holds_equalityI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)

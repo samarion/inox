@@ -270,7 +270,7 @@ theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
   intro M hM hsat
-  have hC := ctx_intended hM hnd hsub hsat hbase hE halls
+  have hC := ctx_intended hty hM hnd hsub hsat hbase hE halls
   have hJ := inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM hC
   simp only [reachedIT, Bool.or_eq_true, List.any_eq_true, List.mem_filter,
     decide_eq_true_eq] at h
@@ -340,7 +340,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
   intro M hM hsat
-  have hC := ctx_intended hM hnd hsub hsat hbase hE halls
+  have hC := ctx_intended hty hM hnd hsub hsat hbase hE halls
   have hTy : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A → ∃ w,
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true :=
     fun ht => hTy_of_adtOkNF (htys ht) (hbound ht) (hAdt ht)
@@ -450,16 +450,16 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
           have h := hMK.1.2 st hst
           cases st <;> first | exact h | simp_all [isEnablesStep])
         (fun M hMK hsat d hd =>
-          (ctx_intended hMK.1 hnd hsub' hsat hbase hE halls).defs d hd)
+          (ctx_intended hty hMK.1 hnd hsub' hsat hbase hE halls).defs d hd)
         (fun M hMK hsat c hc =>
           refClausesI_sound hO hTW hty hS hP hEnv hDr hSr hΓr hRa
-            (ctx_intended hMK.1 hnd hsub' hsat hbase hE halls)
+            (ctx_intended hty hMK.1 hnd hsub' hsat hbase hE halls)
             (inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hMK.1
-              (ctx_intended hMK.1 hnd hsub' hsat hbase hE halls)) hc)
+              (ctx_intended hty hMK.1 hnd hsub' hsat hbase hE halls)) hc)
         fun M hMK hsat c hc => ?_
       have hM := hMK.1
       have hKM := hMK.2
-      have hC := ctx_intended hM hnd hsub' hsat hbase hE halls
+      have hC := ctx_intended hty hM hnd hsub' hsat hbase hE halls
       have hJ := inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM hC
       have hext : ∀ u ∈ extend r.base r.fresh,
           __smtx_model_eval M (__eo_to_smt u) = SmtValue.Boolean true :=

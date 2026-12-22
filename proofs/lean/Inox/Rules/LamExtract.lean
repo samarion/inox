@@ -1268,7 +1268,7 @@ theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
         rw [asNot_eq hn1] at hbool ⊢
         rw [asNot_eq hn2] at hbool ⊢
         refine eval_imp_of' hty hsat.1 hbool fun hprem => ?_
-        have hctx := ctx_intended hM hnd hsub hsat hbase hE halls
+        have hctx := ctx_intended hty hM hnd hsub hsat hbase hE halls
         have hK := kSound_under_prem' hty hctx hprem
         rw [← asNot_eq hn1] at hK hprem
         rcases h with (h | h) | h
@@ -1298,7 +1298,7 @@ theorem holds_sameLambdaB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   dsimp only at h
   rw [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨hbool, h⟩ := h
-  have hctx := ctx_intended hM hnd hsub hsat hbase hE halls
+  have hctx := ctx_intended hty hM hnd hsub hsat hbase hE halls
   cases himp : asImp (__eo_to_smt t) with
   | some pc =>
     rcases pc with ⟨prem, conc⟩
@@ -1461,7 +1461,7 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   dsimp only at h
   rw [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨hbool, h⟩ := h
-  have hctx := ctx_intended hM hnd hsub hsat hbase hE halls
+  have hctx := ctx_intended hty hM hnd hsub hsat hbase hE halls
   have core : ∀ {prem concl : SmtTerm},
       __smtx_model_eval M prem = SmtValue.Boolean true →
       (contraIn r ((pathsI r).under prem) prem (r.fresh.length + 4) ||
@@ -1674,7 +1674,7 @@ theorem holds_sameLambdaSitesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
   dsimp only at h
   rw [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨hbool, h⟩ := h
-  have hctx := ctx_intended hM.1.1 hnd hsub hsat hbase hE halls
+  have hctx := ctx_intended hty hM.1.1 hnd hsub hsat hbase hE halls
   have core : ∀ {prem conc lhs rhs : SmtTerm},
       asEq conc = some (lhs, rhs) →
       __smtx_model_eval M prem = SmtValue.Boolean true →

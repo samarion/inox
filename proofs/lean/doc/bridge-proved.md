@@ -671,54 +671,21 @@ function that doesn't terminate on negative integers, with a query that only
 calls it on 0 and 1, which `Total` leaves out. Like `sourceCheck`,
 `reachedCheck` is defined over the semantics, so `inox-check` doesn't run it.
 
-**Running the checks.** `inox-solution`, an executable of the verification
-package ([`SolutionMain.lean`](../SolutionMain.lean)), runs the hypotheses of
-`no_solution_of_reached` that are computed (`accept`, `r.check`, `sourceCheck`
-and `reachedCheck`) on each certificate of its files. It prints `no solution`
-for a certificate that they hold of: given the soundness of Logos, the query
-that it reads has no solution in the program that it reads. For another it
-prints which check fails: the part of `sourceCheck` that puts it outside the
-fragment, or how many facts `reachedCheck` doesn't cover, by the kinds of their
-rules, and with `--remaining` their clauses. It exits with 1 unless they hold
-of every certificate. Where the certificate's table of the solver's symbols
-has sorts for types of tuples, it reads the terms twice, with these datatypes
-as tuples and without, and reports the reading with tuples where it shows more
-and nothing less (`pickRead`); `--tuples` reports it whatever it shows. The
-second reading also has the dispatchers and the function variables of the
-table (`fnHints`): the rows of kind `application`, and the variables whose
-row has a function type or that the script gives a dispatcher as its first
-argument. A function type may be over the datatypes of the script, which the
-rows of kind `sort` name the types of (`dataSorts`). Each dispatcher of the
-hints has a signature, whether or not the query applies a function value of
-its type (`appHints`): the facts may apply one that the query only passes to
-another function. `no_input_solution` is of the reading without them. Where the
-equations of lambdas of that reading are those of closures (`lamsOf`), the
-reports are of `no_solution_of_reachedL` and say how many lambdas it takes as
-the closures of their bodies.
+**The verdict on a certificate.** `Inox.Certify.certify`
+([`Inox/Certify/Check.lean`](../Inox/Certify/Check.lean)) makes every choice of the readings of the
+script and of the input, of the link and of the theorem, and `Inox.Certify.certify_sound`
+([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)) says that where it holds, the input that
+`readInput` reads has no solution, given the soundness of Logos and an oracle of the semantics only.
+`certify_sound_intended` says it for the oracle of the semantics, `Oracle.intended`, and
+`certify_sound_closed` ([`Inox/Closed.lean`](../Inox/Closed.lean)) without the hypotheses on Logos.
+`certify_sound_sem`, `certify_sound_intended_sem` and `certify_sound_closed_sem` conclude about
+`DecidedSolution`. Inputs that assume a proposition (`PropAssume`) are covered like the others, as
+the truth of the proofs guards `PropAssume` as the semantics does.
 
-With `--input`, the verdict on the input is `Inox.Certify.certify`
-([`Inox/Certify/Check.lean`](../Inox/Certify/Check.lean)), which makes every
-choice of the readings of the script and of the input, of the link and of the
-theorem that the reports above make, and holds only where a theorem that trusts
-nothing applies: `Inox.Certify.certify_sound`
-([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)) says that the input
-that `readInput` reads then has no solution, given the soundness of Logos and an
-oracle of the semantics only, and `Inox.Certify.certify_sound_intended` says it for the oracle of the semantics,
-`Oracle.intended`, given the soundness and typing preservation of Logos only (and
-`Inox.Closed.certify_sound_closed` in [`Inox/Closed.lean`](../Inox/Closed.lean)
-discharges those Logos hypotheses against the trusted CPC kernel). The
-earlier `assumesNoPropOf` gate has been retired: `certify` now covers inputs
-that assume a proposition (`PropAssume`), since the proof-tree truth and
-joined-reading semantics guard `PropAssume` directly; `Inox.Certify.certify_sound_sem`,
-`Inox.Certify.certify_sound_intended_sem`, and `Inox.Closed.certify_sound_closed_sem`
-bridge directly to `DecidedSolution`. What `inox-solution` says of the theorems
-that trust something is a diagnostic.
-
-In [`Inox/Certify/Check.lean`](../Inox/Certify/Check.lean), `linkedWhy` has one arm for an input
-linked with the query, `rulesCheck` (`no_input_solution_rules`, in
-[`Inox/Certify/Rules.lean`](../Inox/Certify/Rules.lean)). It checks that the intended model of the
-steps exists (`intendedCheck`), and that each fact is covered in it by a rule (`coveredITExt`) or
-follows from the facts before it (`coverAll`, in
+An input linked with the query has one arm, `linkedWhy`, whose check is `rulesCheck`
+(`no_input_solution_rules`, in [`Inox/Certify/Rules.lean`](../Inox/Certify/Rules.lean)). It checks
+that the intended model of the steps exists (`intendedCheck`), and that each fact is covered in it by
+a rule (`coveredITExt`) or follows from the facts before it (`coverAll`, in
 [`Inox/Certify/Cover.lean`](../Inox/Certify/Cover.lean)): where the counterexamples of the query are
 ones, or from the predicates of the members of the sets of the input. The rules are
 
@@ -735,15 +702,15 @@ bags takes the same arm, through the encoding of its bags (`bagsWhy`).
 
 The section `LambdaRules` of `Inox/Certify/Rules.lean` (`coveredITExtLam`, `rulesITLamCheck`) has the
 checks of the sites of the lambdas, which no arm uses yet.
-With `--rules`, `inox-solution` also prints how the rules of `Inox/Rules` cover
-the facts of each certificate (the lines `enables`, `intended`, `sources`,
-`axioms`, `reachedI`, `rulesI`, `rulesL`, `rulesIT` and `rulesLam`); the
-`rulesIT` line reports coverage under `coveredITExt` with empty refinements and
-typed query variables, and the `rulesLam` line reports coverage under
-`coveredILam` at the sites of the lambdas of the query (`sitesOfLams0`, the
-coverage of `no_agreeing_model_of_rulesLam`), where it leaves a different number
-of facts than `rulesL`. These diagnostics take about as long as the verdicts,
-which don't depend on them.
+
+**Running it.** `inox-solution`, an executable of the verification package
+([`SolutionMain.lean`](../SolutionMain.lean)), prints `no solution` for each certificate of its files
+that `certify` holds of, and exits with 1 unless it holds of all. For another it prints what fails,
+of the choice of the readings that goes the furthest: the part of `sourceCheck` that puts it outside
+the fragment, what is not read of the input, the part of the link, or how many facts nothing covers,
+by the kinds of their rules and the tags of their clauses. `--remaining` prints the clauses of these
+facts, and `--links` where the lowering of the input to the query stops. Nothing relies on this
+report, and no answer of `inox-solution` trusts a fact.
 
 ```sh
 cd proofs/lean/verification && lake build inox-solution
@@ -754,10 +721,10 @@ cd proofs/lean/verification && lake build inox-solution
 writes what Inox prints for each `smtlib3` and `tip` regression file, with a
 `get-proof` after each `check-sat`, to `OUT`, with the `inox` script that
 `sbt script` makes. [`measure.sh`](../measure.sh)` ANSWERS` then runs
-`inox-solution --input` on them, a few files at a time, and counts the
-certificates of each suite by the theorem that applies: from the certificate
-without trust, a constraint that simplifies to false, a theorem on lambdas,
-trusting facts, trusting the lowering, or none. `-B` lists the verdicts that
+`inox-solution` on them, a few files at a time, and counts the certificates of
+each suite: those whose input has no solution, from the certificate, by a
+constraint that simplifies to false or by a theorem on lambdas, and the others
+by the check that fails. `-B` lists the verdicts that
 differ from an earlier run, and the other options restrict or time the run
 (`measure.sh` without arguments lists them). The workflow `lean-suite.yml` does
 this every night and reports the counts in its summary, without failing on
@@ -787,7 +754,7 @@ matched as its body when the query has its body in its place (`pairsI`), and the
 (`linkCheck`), so that a wrong witness makes the theorem not apply rather than
 apply wrongly. `--compare` says where the link that matching alone finds
 (`Link.of`) gives another answer, and `--links` prints both. For a
-certificate that the theorem doesn't apply to, `--input` prints the parts of
+certificate that the theorem doesn't apply to, `--links` prints the parts of
 `linkCheck` that fail, and the first constraint whose lowering is refused, by
 the shapes of the two terms.
 

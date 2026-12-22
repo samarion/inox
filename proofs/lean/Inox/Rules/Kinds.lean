@@ -83,7 +83,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The paths of the intended model have their meanings in the intended models of the clauses of
 the steps. -/
-theorem ctx_intended {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
+theorem ctx_intended (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
     (hM : Intended G O P D S Γ env r M) (hnd : (targetsOf r.fresh).Nodup) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
@@ -93,9 +93,10 @@ theorem ctx_intended {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : Smt
       (QTyped O P D T ∨ QGuarded G O P D env x T b) ∧ QBinder D S x T ∧
       HasTy D S ((x, T) :: Γ) b .BooleanType ∧ asmC G O P env [.Param x T] b = some true) :
     Ctx G O P D S Γ env (pathsI r) M :=
-  ctx_sem (all := r.fresh) (cands := startCands r) hM.1
-    (fun _st hst _t ht => hsub (clause_mem_extend hst ht)) hsat hnd (fun _ h => h)
-    hM.2 hbase hE halls
+  { ctx_sem (all := r.fresh) (cands := startCands r) hM.1
+      (fun _st hst _t ht => hsub (clause_mem_extend hst ht)) hsat hnd (fun _ h => h)
+      hM.2 hbase hE halls with
+    known := kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht) }
 
 /-- The guards of `callsI` imply that their calls give values, in the intended models. -/
 theorem inv_callsI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)

@@ -86,23 +86,27 @@ def startChoices (r : TermSteps) : List (List (Term × Term)) :=
 def linkedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   sourceCheck r && plainCheck r && linkCheck R r L && typedCheck R r L && fnTCheck R r L
 
+/-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
+each choice of the meanings of their targets (`startChoices`): with the typing symbols of the link
+as guards of the instances of quantifiers, and in an order where each target comes with what it
+means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
+constants. -/
+def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
+  let rg : TermSteps := { r with guards := L.tys.map (·.1) }
+  let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
+  (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
+
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`): each fact
-holds in the intended model of the steps, as `arranged` puts them, for one of the choices of the
-meanings of their targets (`startChoices`). A fact holds because a rule covers it, or because it
-follows from the facts before it, with the counterexamples of the query and the refinements of the
-members of the sets of the input (`coverAll`). -/
+holds in the intended model of the steps, for one of the choices of the meanings of their targets
+(`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
+it, with the counterexamples of the query and the refinements of the members of the sets of the
+input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L := Link.choose certificate checked R r
   -- the link of the steps as they are read, first, to give up early
   if !(R.funTysOk && linkedCheck R r L) then none else
-  -- the rules may instantiate quantifiers guarded by the typing symbols of the link
-  let rg : TermSteps := { r with guards := L.tys.map (·.1) }
-  -- the counterexamples of the query that aren't shown to be ones are read as any constants
-  let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
-  arm ((startChoices r).any fun starts =>
-      let r' := Inox.Rules.arranged { rk with starts }
-      rulesCheck R r' L && linkedCheck R r' L)
+  arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
     "the input has no solution"
 
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
