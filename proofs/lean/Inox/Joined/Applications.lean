@@ -14387,7 +14387,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         appGraph cd O R L (codesT cd) (dataOf r) h = some (appFun cd O R (L.sig R).ctors (codesT cd)
           L.τ L.τs L.μ (L.elemData R) L.fg (L.cg R) (L.argTyped R) Ts U) := by
       intro h hT
-      simp only [appGraph, hT]
+      exact appGraph_app hT (fnRes_ib hU)
     refine ⟨gS skW w.2.2.1.1, gS skW w.2.2.2.1.1, w.2.2.2.2.map fun q => gS skW q.1,
       hl0 _ ha, hl0 _ hb, List.forall₂_map_right_iff.mpr (List.forall₂_same.mpr fun q hq => by
         have h := hws q hq
