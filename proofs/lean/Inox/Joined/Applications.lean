@@ -10119,7 +10119,7 @@ private theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L 
     {bs : List Binding} {AW AWg : List (Id × Value)} {WD : Id → Option Bool} {sk : Id → Int} (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hsrc : sourceCheck r = true) (hlink : linkCheckAt R r L = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L0)) (hLap : L0.appTy R = L.appTy R)
-    (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (hLτs : L0.τs = L.τs) (hLed : L0.elemData R = L.elemData R)
+    (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (hLτs : L0.τs = L.τs) (hLed : L0.ds R = L.ds R)
     (hLfg : L0.fg = L.fg) (hLna : L0.na = L.na)
     (hlen : ∀ y ps b h, L.lm.lookup y = some (ps, b, h) → L.fnT.lookup h = some ps.length)
     (hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
@@ -10322,7 +10322,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
     (hTQ : O.TypingWF (linkProgram R r L0))
     (htyped : typedCheck R r L0 = true) (hlink : linkCheckAt R r L = true)
     (hLc : (L0.sig R).ctors = (L.sig R).ctors) (hLrefs : L0.refinements R = L.refinements R)
-    (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (_hLτs : L0.τs = L.τs) (_hLed : L0.elemData R = L.elemData R)
+    (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (_hLτs : L0.τs = L.τs) (_hLed : L0.ds R = L.ds R)
     (_hLfg : L0.fg = L.fg)
     (hLfnT : L0.fnT = L.fnT)
     (hLp0 : linkProgram R r L0 = linkProgram R r L)
@@ -12057,7 +12057,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       L0.lc = L.lc ∧ L0.tys = L.tys ∧
       (L = Link.withInBs { L0 with ur := [] } bs ∨ L = (L0.withRefs R r).withInBs bs) ∧
       (L0.accepted R r).sig R = L.sig R ∧
-      L0.τs = L.τs ∧ L0.elemData R = L.elemData R ∧ L0.fg = L.fg ∧ L0.na = L.na := by
+      L0.τs = L.τs ∧ L0.ds R = L.ds R ∧ L0.fg = L.fg ∧ L0.na = L.na := by
     have h := linkCheckAt_accepted hlink
     rcases accepted_cases L0 R r with hA | hA <;> rw [hA] at h
     · exact ⟨Link.withInBs { L0 with ur := [] } bs, (linkCheckAt_inBs R r _ bs).trans h, rfl, rfl,

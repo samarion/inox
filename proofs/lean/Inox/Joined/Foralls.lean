@@ -3991,8 +3991,8 @@ input, at the type arguments of the instances that are matched, that no graph of
 for each type without refinements, where the query has the function values of fields as codes. -/
 @[irreducible] def fieldOwnGraphs (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
   if !r.fns.fields.isEmpty then [] else
-  let fs := R.ctors.flatMap fun
-    | .Constructor _ _ fs => fs.map paramName
+  let fs := (L.instIds R).flatMap fun i => R.ctors.flatMap fun
+    | .Constructor _ s fs => if s == L.srt i then fs.map (L.fieldKey i <| paramName ·) else []
   (fs.foldl (fun (acc : List (Id × Id × Ty)) f =>
     if (L.ψ.lookup f).isSome || acc.any (·.1 == f) then acc else
     match L.fieldFnTy R f with
@@ -4009,9 +4009,10 @@ arguments of the instances that are matched, of types without refinements that a
 (`fnTyGraph`). A graph of `wa` is of function values that nothing else applies (`waCheck`), so none
 is matched with a field. -/
 @[irreducible] def fieldCodeGraphs (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
-  R.ctors.foldl (fun acc c => match c with
-    | .Constructor _ _ fs => fs.foldl (fun ψf p => match p with
-      | .Param f _ =>
+  (L.instIds R).foldl (fun acc i => R.ctors.foldl (fun acc c => match c with
+    | .Constructor _ s fs => if s != L.srt i then acc else fs.foldl (fun ψf p => match p with
+      | .Param f0 _ =>
+        let f := L.fieldKey i f0
         if (L.ψ.lookup f).isSome || ψf.any (·.1 == f) then ψf else
         match L.fieldFnTy R f with
         | some (.FunctionType As B) =>
@@ -4023,7 +4024,7 @@ is matched with a field. -/
           match fnTyGraph (L.cg R ++ L.wg R) T with
           | some g => if L.wa.any (·.1 == g) || !(L.appTy R g).any same then ψf else ψf ++ [(f, g)]
           | none => ψf
-        | _ => ψf) acc) []
+        | _ => ψf) acc) acc) []
 
 /-- The types of function values among the parameters and the result of the type of function values
 `T`, and among theirs, `n` deep. -/

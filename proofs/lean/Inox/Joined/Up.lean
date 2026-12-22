@@ -781,7 +781,7 @@ def UpIH (O : Oracle) (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)
     O.resolve_all (env_types E) args = Ts → O.has_type Q E' v (.ADTType s' []) = true →
       O.has_type R.program E (upV L L.targs v) (.ADTType s args) = true ∧
       VR (L.ctorAt R) C (upV L L.targs v) v ∧
-      Has (L.sig R).kinds Cd (fieldKindOfTy L.nm (.ADTType s args)) (upV L L.targs v) ∧
+      Has (L.sig R).kinds Cd (.data (L.nm s (erase_all Ts))) (upV L L.targs v) ∧
       has_closure (upV L L.targs v) = false
 
 theorem resolve_setElemTy (hO : O.Sound) (tenv : List TypeBinding) :
@@ -983,7 +983,7 @@ theorem up_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
       simp only at hp
       obtain ⟨s', rfl, hmem⟩ := fieldPair_adt hp
       obtain ⟨a, c, d, e⟩ := ih v hsz s _ s' E E' args hmem rfl h
-      exact ⟨a, c, (by rw [hO.resolve]; simpa only [fieldKindOfTy] using d), e⟩
+      exact ⟨a, c, (by rw [hO.resolve]; exact d), e⟩
     | RefinementType y U p =>
       simp only at hp
       have hnpT := fieldPair_np hp
@@ -1264,7 +1264,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                   (by simpa [bind_types] using hpv)
                 simp only [upV, hpre, Option.map_some, Option.getD_some]
                 refine ⟨?_, .adt (by
-                  rw [hA', ctorAt_eq hlc0, erase_all_erase_all, hnm]; exact hκ) c, ?_, by simp only [has_closure]; exact e⟩
+                  rw [hA', ctorAt_eq hlc0, hnm]; exact hκ) c, ?_, by simp only [has_closure]; exact e⟩
                 · simp only [InputRead.program] at a ⊢
                   refine hTW.answer_of_step (q := .has_type _ _ _ _) (fun qa hqa => ?_)
                   have ha := hqa.2 _ _ (hTW.det_params hO a)
@@ -1295,7 +1295,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
                     fieldKinds_inst hO L.nm tps4 args (env_types E) fs,
                     hres] at d
                   rw [hA']
-                  simp only [fieldKindOfTy, hres, hnm]
+                  rw [hnm]
                   exact .data hK d
               · cases hcc
             · cases hcc

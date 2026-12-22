@@ -336,6 +336,22 @@ captures, with the code of the closure in the environment of these values, as fo
   the functions: `φ`, `υ`, `ψ`, `rf` and `θs` are of names of instances -/
   fi : List (Id × Id) := []
 
+/-- `l` with the instance of a type of a datatype that is matched with the datatype `s'` of Logos,
+unless it has it: its name, its sort and its type arguments. The first instance of a sort is named
+as the sort. -/
+def addInst (l : List (Id × Id × List Ty)) : Ty × Id → List (Id × Id × List Ty)
+  | (.ADTType s Ts, s') =>
+    if l.any fun (_, s0, Us) => s0 == s && tysEqB (erase_all Us) (erase_all Ts) then l
+    else l ++ [(if l.any (·.2.1 == s) then s ++ "@" ++ s' else s, s, Ts)]
+  | _ => l
+
+/-- The name of the instance of the sort `s` among `l` at the type arguments `θ`, without
+refinements: that of the sort where `l` has none. -/
+def instName (l : List (Id × Id × List Ty)) (s : Id) (θ : List Ty) : Id :=
+  match l.find? fun (_, s0, Us) => s0 == s && tysEqB (erase_all Us) θ with
+  | some (i, _) => i
+  | none => s
+
 /-- The function of the input that `h` names an instance of. -/
 def Link.fn (L : Link) (h : Id) : Id := (L.fi.lookup h).getD h
 
@@ -400,7 +416,7 @@ theorem ctorAt_eq {L : Link} {R : InputRead} {c c0 s : Id} {fs : List Param} {θ
 
 /-- The names of the instances of the sorts of the input, and of the sorts. -/
 def Link.instIds (L : Link) (R : InputRead) : List Id :=
-  ((R.sorts.map fun | .Sort s _ _ _ => s) ++ L.insts.map (·.1)).eraseDups
+  ((R.sorts.map fun (d : ADTSort) => match d with | .Sort s _ _ _ => s) ++ L.insts.map Prod.fst).eraseDups
 
 /-- The types without refinements of the function values that the graphs of `gt` apply, with
 these graphs. -/
@@ -515,22 +531,6 @@ def ctorInsts : Nat → Expr → List (Id × List Ty)
       | some (_, es) => es.flatMap (ctorInsts n)
       | none => []
 
-/-- `l` with the instance of a type of a datatype that is matched with the datatype `s'` of Logos,
-unless it has it: its name, its sort and its type arguments. The first instance of a sort is named
-as the sort. -/
-def addInst (l : List (Id × Id × List Ty)) : Ty × Id → List (Id × Id × List Ty)
-  | (.ADTType s Ts, s') =>
-    if l.any fun (_, s0, Us) => s0 == s && tysEqB (erase_all Us) (erase_all Ts) then l
-    else l ++ [(if l.any (·.2.1 == s) then s ++ "@" ++ s' else s, s, Ts)]
-  | _ => l
-
-/-- The name of the instance of the sort `s` among `l` at the type arguments `θ`, without
-refinements: that of the sort where `l` has none. -/
-def instName (l : List (Id × Id × List Ty)) (s : Id) (θ : List Ty) : Id :=
-  match l.find? fun (_, s0, Us) => s0 == s && tysEqB (erase_all Us) θ with
-  | some (i, _) => i
-  | none => s
-
 /-- The link of the names `N` of the input with those of the query: the names themselves, and
 what follows from them, the constructors of the sorts of the variables and of their fields, the
 fields of the constructors, the datatypes of the types of the variables and the wrappers of the
@@ -600,15 +600,17 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   -- the constructors of each instance, and those of the sorts that `μ` has no instance of, which
   -- the names match
   let noInst (s : Id) : Bool := is.all fun (_, s0, _) => s0 != s
-  let κ : List ((Id × Id) × Id) := ((μ.flatMap fun
+  let κ : List ((Id × Id) × Id) := ((μ.flatMap fun (p : Ty × Id) => match p with
     | (.ADTType s Ts, s') =>
-      (sortPairs R.ctors D s s').map fun (c, c') => ((c, instName is s (erase_all Ts)), c')
+      (sortPairs R.ctors D s s').map fun (q : Id × Id) =>
+        ((q.1, instName is s (erase_all Ts)), q.2)
     | _ => []) ++ κ1.filterMap fun (c, c') => match lookup_ctor R.ctors c with
       | .Ok (.Constructor _ s _) => if noInst s then some ((c, s), c') else none
       | _ => none).eraseDups
   -- the fields of the constructors of each instance, position by position
-  let σ : List ((Id × Id) × Id) := ((κ.flatMap fun ((c, i), c') =>
-      ((fieldsOf R.ctors c).zip (fieldsOf cs c')).map fun (f, f') => ((i, f), f')) ++
+  let σ : List ((Id × Id) × Id) := ((κ.flatMap fun (p : (Id × Id) × Id) =>
+      ((fieldsOf R.ctors p.1.1).zip (fieldsOf cs p.2)).map fun (q : Id × Id) =>
+        ((p.1.2, q.1), q.2)) ++
     N.fields.filterMap fun (f, f') => match ctorOfField R.ctors f with
       | some (_, s) => if noInst s then some ((s, f), f') else none
       | none => none).eraseDups
@@ -660,7 +662,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   ⟨ρ, N.funs.eraseDups, κ, σ, μ, N.apps.eraseDups,
     N.vars.eraseDups, ((τv ++ τf).eraseDups).map (fun (a, c, _) => (a, c)),
     ((τv ++ τf).eraseDups).map (fun (a, _, s) => (a, s)), N.unints.eraseDups, θu ++ θf, [], [],
-    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, []⟩
+    N.rapps.eraseDups, [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], td, [], []⟩
 
 /-- The link of the input with the query that `pairs` finds. -/
 def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.found R r)
@@ -906,7 +908,7 @@ def Link.fieldFnTy (L : Link) (R : InputRead) (x : Id) : Option Ty :=
   if (R.fvTy x).isSome then none else
   (L.instIds R).findSome? fun i => R.ctors.findSome? fun
     | .Constructor _ s fs => if s != L.srt i then none else
-      (fs.find? (L.fieldKey i (paramName ·) == x)).bind fun
+      (fs.find? fun p => L.fieldKey i (paramName p) == x).bind fun
         | .Param _ T => if isArrow T then some (fnFieldTy (L.instArrow R i T)) else none
 
 /-- The type of the instance `f` of an uninterpreted function with type parameters, without the
@@ -1655,7 +1657,7 @@ theorem nameAt_spec {L : Link} {f h : Id} {o : Option (List Ty)} (hk : L.nameAt 
   cases o with
   | some θ => exact fkey_spec hk
   | none =>
-    unfold Link.nameAt at hk
+    simp only [Link.nameAt] at hk
     split at hk
     · next hp => cases hk; exact plainFn_spec hp
     · cases hk
@@ -1969,7 +1971,8 @@ def Link.ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) : Expr × LK :=
 theorem ctxVar_ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) :
     ctxVar (L.ctxD R y T).1 = some y := by
   unfold Link.ctxD; split
-  · split
+  · dsimp only
+    split
     · rfl
     · exact ctxVar_ctxOf _ _
   · split
@@ -1987,7 +1990,8 @@ theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
       ∃ Ts ks c fs, T = .TupleType Ts ∧ compKinds (L.dataArg R) (L.compFn R) Ts = some ks ∧
         L.td.lookup y = some (c, fs) ∧ L.ctxD R y T = (.Variable y, .tupd c ks) := by
   unfold Link.ctxD; split
-  · split
+  · dsimp only
+    split
     · next h =>
       simp only [Bool.and_eq_true] at h
       exact .inr (.inl ⟨_, _, _, rfl, h.1, h.2, rfl⟩)
@@ -2253,7 +2257,7 @@ theorem resFits_of_resOk {L : Link} {R : InputRead} {r : TermSteps} {B U : Ty}
   · exact h
 
 theorem fitsAt_congr {L L' : Link} {R : InputRead} {r : TermSteps} (hμ : L'.μ = L.μ)
-    (hτ : L'.τ = L.τ) (hτs : L'.τs = L.τs) (hed : L'.elemData R = L.elemData R)
+    (hτ : L'.τ = L.τ) (hτs : L'.τs = L.τs) (hed : L'.ds R = L.ds R)
     (hfg : L'.fg = L.fg) (hap : L'.appTy R = L.appTy R)
     (hna : L'.na = L.na) :
     ∀ {h : Id} {B U : Ty}, L'.fitsAt R r h B U = L.fitsAt R r h B U := by

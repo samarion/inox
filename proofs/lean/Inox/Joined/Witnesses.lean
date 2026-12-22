@@ -519,8 +519,8 @@ def falseCheck (S : LSig) (Pi : Program) (τok : TypGuards) (cg : List (Ty × Id
     | _ => false) ||
     (match e, b' with
     | .Forall [.Param x (.ADTType s tps)] body, .Implies τ b'' =>
-      (match typIn S.ctors S.fields (Inox.Simplified.ctorsOf Pi) (Inox.Simplified.sortsOf Pi) x s
-          tps 100 τ with
+      (match typIn (S.ctors · (erase_all tps)) (S.fields (S.instOf s (erase_all tps)))
+          (Inox.Simplified.ctorsOf Pi) (Inox.Simplified.sortsOf Pi) x s tps 100 τ with
         | some τi => lowersCheck S 1000 (wctx Γ cg ω [.Param x (.ADTType s tps)]) τi τ .prim ||
           (dataWit S s tps && lowersCheck S 1000 (dataCtx Γ ω x (S.instOf s (erase_all tps))) τi τ .prim)
         | none => false) &&
@@ -844,7 +844,7 @@ theorem witL_of_eq {K : Id → List Ty → Option Id} {C : Codes} {env' : Env} {
     WitL K C env' p cg ω CT dk :=
   have hn : has_closure p.2 = false := by
     cases hv : p.2 <;> rw [hv] at hp <;> simp_all [IsPrim, has_closure]
-  ⟨p.2, h, .prim hp, .inr ⟨fun _ _ _ _ => .noClo hn, fun _ _ _ _ _ => .noClo hn⟩⟩
+  ⟨p.2, h, .prim hp, .inr ⟨fun _ _ _ _ => .noClo hn, fun _ _ _ _ _ _ => .noClo hn⟩⟩
 
 /-- A witness of a parameter of the integers or the Booleans is a primitive value. -/
 theorem witKind_prim {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {E : Env} {T : Ty} {k : LK}
@@ -873,7 +873,7 @@ theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
         subst hp
         refine ⟨witTy (baseTy T), ?_, ?_⟩
         · simp [keysOf, witVar, *]
-        · exact (witT_spec (T := fun _ => none) (Cd := fun _ _ => True) (K := fun _ => none)
+        · exact (witT_spec (T := fun _ _ => none) (Cd := fun _ _ => True) (K := fun _ _ => none)
             (C := fun _ => none) (CT := DCodes.all) hO hTW hk (has_type_base hO hTW _ h.1) h0).1
       · next y _ _ =>
         cases hf : witFnKind cg (baseTy T) with
@@ -1138,7 +1138,7 @@ theorem envOk_wctx {G : Graph} {O : Oracle} {P : Program} {K : Id → List Ty �
     (hn : ∀ p ∈ named cg ω ps vs, WitL K C env' p cg ω CT) (hK : FnKeys CT cg ω ps) :
     EnvOk G O P K C T Cd B (wctx Γ cg ω ps) (.Env tys (append_env bs vars)) env' CT := by
   rw [← wctxK_false]
-  exact envOk_wctxK hO hTW hCg (fun _ _ _ _ h => by cases h) hE h hp hb hn hK
+  exact envOk_wctxK hO hTW hCg (fun _ _ _ _ _ h => by cases h) hE h hp hb hn hK
 
 /-- `EnvOk` of `dataCtx`, where the witness `v` of `x` is of the datatype of `s` and the variable
 of the query that `ω` matches with `x` is of a value related to it. -/

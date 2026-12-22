@@ -4516,7 +4516,7 @@ def elemOfSexp (t : Table) (B : List Id) : Nat → Sexp → Option EK
   | 0, _ => none
   | n + 1, s0 =>
     let s := (peelRefs 100 s0).1
-    match (primTy s).bind (ekOf [] fun _ => false), s with
+    match (primTy s).bind (ekOf [] {}), s with
     | some e, _ => some e
     | none, .atom a =>
       if !B.contains a && t.kind a == "sort" then some (.data (t.id a)) else none
