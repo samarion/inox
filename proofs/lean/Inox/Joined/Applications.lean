@@ -3114,8 +3114,8 @@ theorem csames_of_vks {R : InputRead} {L : Link}
       VKs (L.sig R).cmap (codesT O R.program cd) (Ts.map (paramKind L.τ (L.elemData R) fg (L.cg R))) xs xs' (linkCT O cd R L) →
       (∃ xs'', canonDs xs'' = canonDs xs' ∧ VKs (L.sig R).cmap (codesT O R.program cd) (Ts.map (paramKind L.τ (L.elemData R) fg (L.cg R))) xs0 xs'' (linkCT O cd R L)) →
       RelTs (CSame O R.program) (erase_all Ts) xs0 xs
-  | _, _, _, _, .nil, .nil, _, _, _, _, _ => trivial
-  | T :: Ts, x :: xs, x0 :: xs0, xs', .cons h hr, .cons h0 hr0, hT, .cons hs hsr, .cons hs0 hsr0, h1,
+  | [], _, _, _, .nil, .nil, _, _, _, _ => by simp [erase_all, RelTs]
+  | T :: Ts, x :: xs, x0 :: xs0, xs', .cons h hr, .cons h0 hr0, hT, .cons hs hsr, h1,
       ⟨xs'', hse, h2⟩ => by
     cases xs' with
     | nil => simp [VKs] at h1
@@ -6524,9 +6524,9 @@ theorem extS_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
             (by simpa only [foTy] using h.2) (tr_valTy (tcv_tr ty))
           rw [this] at hcl; cases hcl
         simp only [xFn, Bool.and_eq_true] at hg
-        obtain ⟨⟨harr, hext⟩, hT⟩ := hg
+        obtain ⟨⟨⟨harr, hext⟩, hqf⟩, hT⟩ := hg
         have hT := Inox.Lowered.tyEq_eq _ _ _ hT
-        have h2 := relK_of_vk hO hTW hEC hext ⟨harr, hT ▸ ty⟩ ry
+        have h2 := relK_of_vk hO hTW hEC hext (by simpa using hqf) ⟨harr, hT ▸ ty⟩ ry
         obtain ⟨-, i, rfl⟩ := relK_code_closure hv
         obtain ⟨-, j, rfl⟩ := relK_code_closure h2
         have := relK_code_eq hO hTW hEC hE hv h2
@@ -10001,7 +10001,8 @@ theorem fieldTyOk_plain {M : List (Ty × Id)} : ∀ {T T' : Ty}, fieldTyOk M T T
   | .StringType, _, _ | .TypeParameter _, _, _ | .TupleType _, _, _ | .SetType _, _, _
   | .BagType _, _, _ | .MapType _ _, _, _ | .FunctionType _ _, _, _ | .PropType, _, _
   | .PiType _ _, _, _ | .SigmaType _ _, _, _ => rfl
-  | .UnitType, T', h | .CharType, T', h | .BVType _ _, T', h | .FPType _ _, T', h
+  | .BVType s _, _, _ => by cases s <;> rfl
+  | .UnitType, T', h | .CharType, T', h | .FPType _ _, T', h
   | .RoundingModeType, T', h => by cases T' <;> simp [fieldTyOk] at h
 
 theorem fieldTyOk_varPlain {M : List (Ty × Id)} {T T' : Ty} (h : fieldTyOk M T T' = true) :
@@ -10257,7 +10258,7 @@ theorem comp_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Id → Value �
   | _, _, _, .int _, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.int _, ⟨_, rfl⟩, vr_prim h rfl⟩
   | _, _, _, .bool _, _, hk, h => by
-    simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.bool _, rfl, vr_prim h rfl⟩
+    simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.bool _, ⟨_, rfl⟩, vr_prim h rfl⟩
   | _, _, _, .real hr, _, hk, h => by
     simp only [compKind, Option.some.injEq] at hk
     subst hk
@@ -13368,14 +13369,15 @@ theorem appsBoth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true)
     (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (hDE : DataFo (L.elemData R) (L.sig R).kinds)
     {h : Id} {ks : List LK} {k : LK} (hk : (L.sig R).apps h = some (ks, k)) :
-    AppsBoth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R).ctors (L.sig R).kinds
+    AppsBoth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R).cmap (L.sig R).kinds
       (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k := by
   intro w hw j B hj hb xs xs' hxs hvr
   obtain ⟨gg, hgg, -, hex⟩ := app_link_ex hO hCC hTW hψ hψr hgt hwa hK hk hw hj hb hxs hvr
   refine ⟨gg, hgg, hex.1, fun n v hv => ?_⟩
   obtain ⟨hv1, v', hv', gg', hgg', hq'⟩ :=
-    app_link_sem hO hTW hCC rfl hdm hψ hψr hgt hwa hK h ks k hk w hw j B hj hb xs xs' hxs hvr n v hv
+    app_link_sem hO hTW hCC rfl hdm hψ hψr hgt hwa hK hDE h ks k hk w hw j B hj hb xs xs' hxs hvr n v hv
   rw [hgg] at hgg'
   cases hgg'
   exact ⟨hv1, v', hv', hq'⟩
@@ -13510,10 +13512,9 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
     rw [hv hpf hvf hψf hfl hfl', hv hpg hvg hψg hgl hgl']
     simp only [Link.fnVal, Link.xCodeTy, hψf, hψg, he]
   exact witF_apps hO hD hPD
-      (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj ha1)
-      (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj ha2)
-      (eqK_of hO hC.eqKinds hC.eqSrc
-        (fun h => vh_eq hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h) _ hE)
+      (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj (dataFo_link hC) ha1)
+      (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj (dataFo_link hC) ha2)
+      (eqK_link hO hC _ hE)
       (eqTy_of_check hD hU) (hret hT1 hr1) (hret hT2 hr2) hn1 hn2 hfc hgc hfk hgk hfv hgv
       hlen hxk hxv hd
 
@@ -14445,7 +14446,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     have hGFs : SemCalls (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R) (codesT O R.program cd)
         (CodeTy O R L) (linkCT O cd R L) :=
       ⟨hGFs0, app_link_sem (cd := cd) (CT := linkCT O cd R L) hO hTW hCC rfl hdm hψ hψr hgtc hwac
-        hC.ctorInj⟩
+        hC.ctorInj (dataFo_link hC)⟩
     -- the typing symbols of refinements are answered by the typing of their types
     have hTI : ∀ t T b0 rs, (L.sig R).tysI t = some T → refChainB T = some (b0, rs) →
         ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
@@ -14459,7 +14460,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨v', htr, hat⟩ := hb
       obtain ⟨u, hut, huk⟩ := (typingAt_iff (show (primK b0).noFn = true by cases b0 <;> rfl)).mp hat
       have hu := witV0_of_has hO (refChainB_kept hrs) (refChain_types hO hTW T b0 rs hrs hut).1
-      obtain rfl : v' = u := vk_primLike_eq (primK_primLike b0) (witV0_prim hu) huk
+      obtain rfl : v' = u := vk_primLike_eq (primK_primLike b0) huk
       obtain rfl := trV_inj_kept hu hv htr
       exact hut
     -- the closed lambdas that the link names by constants
@@ -16313,7 +16314,6 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             obtain rfl := ht hq.1
             exact hHF e e' (by simpa only [Bool.and_eq_true, and_assoc] using hq.2) hh)
         hO
-        (fun _ _ _ _ _ _ _ _ hfk hv hw => by
         (fun _ k a a' v v' A xs s' m hfk hv hs => by
           have hfx := hfk.elim id id
           simp only [Bool.and_eq_true] at hfx
@@ -16920,7 +16920,7 @@ theorem wa_interps (r : TermSteps) (L : Link) :
     waCheck { R with interps := is } r L = waCheck R r L := by
   have h : L.graphTy { R with interps := is } r = L.graphTy R r := by
     funext T; unfold Link.graphTy; simp only [argC_interps]; rfl
-  funext p; unfold waCheck; simp only [h]; rfl
+  funext p; unfold waCheck; simp only [argC_interps, h]; rfl
 theorem unints_interps (r : TermSteps) (L : Link) :
     unintsCheck { R with interps := is } r L = unintsCheck R r L := rfl
 end Interps
