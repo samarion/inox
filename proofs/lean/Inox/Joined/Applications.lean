@@ -4087,7 +4087,7 @@ theorem rtyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
           have hvT := has_type_arg (vars := []) hO hTW hv hat
           obtain ⟨a, hl, ha⟩ := vk_of_symKind hkk ((codesAtTy_link hO hTW).vk hkT hvT hvk)
           simp only [typingGS, Result.Ok.injEq, Value.BoolV.injEq, decide_eq_true_eq]
-          exact ⟨v', rfl, a, hl, v, hvT, ha⟩
+          exact ⟨v', rfl, .inl ⟨a, hl, v, hvT, ha⟩⟩
         · cases he
       · cases he
     · cases ht
@@ -12476,7 +12476,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       (ht0.elim (fun h => hTW.not_false
           (q := .has_type R.program (.Env [] []) (.ClosureV ps b e) T) h)
         fun h => h.2.2) (hf.inv hTW.rhs_sq (Inox.QEquiv.sq_equivalence.symm
-          (sq_has_type_closedDep (P := R.program) (v := .ClosureV ps b e) (tys := []) (E := [])
+          (sq_has_type_closed (P := R.program) (v := .ClosureV ps b e) (tys := []) (E := [])
             (E' := vars) hcl)))
     refine ⟨_, ht', ?_⟩
     cases hgf : (L.sig R).gfn T with
@@ -14474,9 +14474,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     have hAppSem := app_link_sem (cd := cd) (CT := linkCT O cd R L) hO hTW hCC rfl hdm hψ hψr hgtc hwac
       hC.ctorInj
     have hGFs : SemCalls (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R) (codesT O R.program cd)
-        (CodeTy O R L) (linkCT O cd R L) :=
-      ⟨hGFs0, hAppSem, fun u c g ks k h hk fuel vs vs' v hHas hvks hv => by
-        simp only [Link.sig] at h
+        (CodeTy O R L) (linkCT O cd R L) := by
+      refine ⟨hGFs0, hAppSem, fun u c g ks k h hk fuel vs vs' v hHas hvks hv => ?_, fun f g hfg => ?_⟩
+      · simp only [Link.sig] at h
         split at h
         · next c0 g0 hc hg hθ =>
           simp only [Option.some.injEq, Prod.mk.injEq] at h
@@ -14498,9 +14498,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             · cases hv
           · cases hv
           · cases hv
-        · cases h,
-        fun f g hfg => by
-        obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hfg
+        · cases h
+      · obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hfg
         obtain rfl : q.1 = f := by simpa using List.find?_some hq
         have hm := List.mem_of_find?_eq_some hq
         obtain ⟨gg, ff, -, -, h1, h2, -, h3⟩ := nf_graph_check (cd := cd) (O := O)
@@ -14509,7 +14508,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨b, hb, hbi⟩ := h3 vs
         cases b with
         | false => exact hb
-        | true => exact absurd ⟨v, hv⟩ (hbi.mp rfl)⟩
+        | true => exact absurd ⟨v, hv⟩ (hbi.mp rfl)
     -- the typing symbols of refinements are answered by the typing of their types
     have hTI : ∀ t T b0 rs, (L.sig R).tysI t = some T → refChainB T = some (b0, rs) →
         ∃ gt, appGraph cd O R L (codesT O R.program cd) (dataOf r) t = some gt ∧
