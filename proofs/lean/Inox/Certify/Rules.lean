@@ -769,8 +769,10 @@ theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qf : List Ino
 
 /-- What the tag checks know of the program of the link. -/
 def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
-  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX R r L,
-    alts := linkAlts R r L, vals := (valuesOf R r L).1 }
+  let J := (valuesOf R r L).1
+  let c := typBuild R r L J
+  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX R c,
+    alts := linkAlts R r L, vals := J }
 
 /-- The bodies of the functions without equations whose calls the graph doesn't answer have the
 checks that `freeChecks` reads off them. -/
@@ -835,13 +837,13 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let (J, K) := valuesOf R r L
   let E := defClauses r J K
   typedAppsX R r L J ++ (E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
-    typsX R r L ((symCalls r).flatMap smtArgs).eraseDups ++
+    typsX R (typBuild R r L J) ((symCalls r).flatMap smtArgs).eraseDups ++
     witClausesV r (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L)
 
 theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     intendedX { R with interps := is } r L = intendedX R r L := by
-  simp only [intendedX, typedAppsX_interps, valuesOf_interps, typsX_interps, witFlag_interps]
+  simp only [intendedX, typedAppsX_interps, valuesOf_interps, typBuild_interps, typsX_interps, witFlag_interps]
 
 /-- The quantifiers of the counterexamples are ones that the query assumes (`Paths.alls`): they
 hold in the models that agree with a solution (`eval_allForall`), whatever their instances. -/
@@ -932,7 +934,7 @@ theorem rulesCheck_interps (R : InputRead) (is : List Interpretation) (r : TermS
     rulesCheck { R with interps := is } r L = rulesCheck R r L := by
   have h : teOf { R with interps := is } r L = teOf R r L := by
     unfold teOf
-    rw [refs_interps, typsX_interps, linkAlts_interps, valuesOf_interps]
+    rw [refs_interps, typsX_interps, linkAlts_interps, valuesOf_interps, typBuild_interps]
     rfl
   simp only [rulesCheck, intendedX_interps, appRefsOf_interps, lamTab_interps, h]
   rfl
@@ -1639,7 +1641,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     rcases List.mem_append.mp hc with hc | hc
     · rcases List.mem_append.mp hc with hc | hc
       swap
-      · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 _ c hc
+      · exact typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hTV hM.1 hsat (hVal M hM hsat) _ c hc
       have hC := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
       have hJ := hVal M hM hsat
       rcases List.mem_append.mp hc with hc | hc
@@ -1654,7 +1656,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
       (teOf R r L).Holds G O (linkProgram R r L) (dataOf r) (sigsR r) M :=
-    fun M hM hsat => ⟨fun ks => typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hM.1 hsat.1 ks,
+    fun M hM hsat => ⟨fun ks => typsX_hold hO hRsp hTW hit hty hsrc hP hTysG hTr hTV hM.1 hsat
+        (hVal M hM hsat) ks,
       fun _ _ _ hFT hwT hwn hz =>
         linkAlts_hold hO hTW hty hsrc hP hTysG hTr hM.1 hsat.1 hFT hwT hwn hz,
       hVal M hM hsat⟩

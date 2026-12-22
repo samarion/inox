@@ -3504,6 +3504,23 @@ theorem const_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
   rw [ite_eq_right (by simp only [h1]; decide), ite_eq_right (by simp only [h2]; decide), hf]
   rfl
 
+/-- The functions that constant maps are lowered to calls of evaluate to the constant map of their
+argument. -/
+theorem constOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {C : Codes}
+    {P : Program} (hc : ∀ c ∈ L.cs, constCheck R r L c = true) {g : Id}
+    (h : L.cs.any (·.1 == g) = true) :
+    Inox.Lowered.ConstOk (appGraph cd O R L C D) O P g := by
+  obtain ⟨c0, hc0⟩ : ∃ c0, L.cs.find? (·.1 == g) = some c0 := by
+    rcases h' : L.cs.find? (·.1 == g) with _ | c0
+    · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
+      exact absurd he (by simpa using List.find?_eq_none.mp h' _ hc)
+    · exact ⟨c0, h'⟩
+  have he0 : c0.1 = g := by simpa using List.find?_some hc0
+  obtain ⟨-, -, hT, hυc, hmc, -, -⟩ := constCheck_spec (g := c0.1) (K := c0.2.1)
+    (V := c0.2.2) (hc _ (List.mem_of_find?_eq_some hc0))
+  rw [he0] at hT hυc hmc
+  exact Inox.Lowered.constOk_graph (const_graph hc0 hT hυc hmc)
+
 /-- What `tysCheck` checks of a typing symbol `g`: the free functions of the query named `g`
 are of one parameter to the Booleans, no other table of the graph answers `g`, and `g` is no
 function of the input and no equation of the query. -/
@@ -3534,11 +3551,12 @@ theorem tysCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : L
 
 /-- The parameter sort of a typing symbol that the check accepts lowers its type, at a plain
 kind, or is the integers of the codes of the values of a type of functions, or is a sort of sets,
-maps or tuples of primitive values, or a wrapper's, where the kind has no closures and the type is
-not of `parOnly`. -/
+maps or tuples of primitive values, or a wrapper's, where the kind has no closures and is not of
+`LK.parts`, and the type is not of `parOnly`. -/
 theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : LK} {T : Ty}
     (hc : tysCheck R r L (g, k, T) = true) (hk : k.noFn = true)
-    (hpo : parOnly T = false) {s} (hs : s ∈ freeSigs r) (hn : s.name = g) :
+    (hpo : parOnly T = false) (hpt : LK.parts k = false) {s} (hs : s ∈ freeSigs r)
+    (hn : s.name = g) :
     ∃ A, s.params.map Prod.snd = [A] ∧
       (k.plain = true ∧ (fieldTyOk L.μ T A = true ∨ A = .IntegerType) ∨
         (primSetSort A = true ∨ primMapSort A = true) ∨
@@ -3554,7 +3572,7 @@ theorem tysCheck_field {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k : 
     | [A] =>
       intro hm
       refine ⟨A, rfl, ?_⟩
-      simp only [Bool.or_eq_true, Bool.and_eq_true, hpo, Bool.false_eq_true, or_false] at hm
+      simp only [Bool.or_eq_true, Bool.and_eq_true, hpo, hpt, Bool.false_eq_true, or_false] at hm
       rcases hm with (((⟨hk, hm | ⟨-, hm⟩⟩ | ⟨-, hm⟩) | ⟨-, hm⟩) | hm) | hm
       · exact .inl ⟨hk, .inl hm⟩
       · exact .inl ⟨hk, .inr (by cases A <;> simp_all)⟩
@@ -3598,7 +3616,9 @@ theorem tysCheck_tup {R : InputRead} {r : TermSteps} {L : Link} {g : Id} {k k' :
       obtain ⟨h1, h2⟩ := fieldTyOk_tup (M := L.μ) (A := A) he
       simp only [Bool.or_eq_true, Bool.and_eq_true, h1, h2, Bool.false_eq_true, false_and,
         and_false, or_self, false_or] at hm
-      rcases hm with (((⟨hm, -⟩ | ⟨-, hm⟩) | hm) | hm) | hm
+      rcases hm with ((((⟨hm, -⟩ | ⟨-, hm⟩) | hm) | hm) | hm) | hm
+      rotate_right
+      · cases k <;> simp_all [LK.parts, LK.plain]
       · unfold smKindIs at hm
         split at hm <;> first | (simp [LK.plain] at hpl; done) | cases hm
       · obtain ⟨_, hg, -⟩ := tupSym_spec hm
@@ -8197,15 +8217,6 @@ theorem td_typed (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)
     exact params_of_have_types hO hTQ fs' _ _ hvt
 end
 
-/-- Characters of codes below `196608` are valid for Inox. -/
-theorem valid_chars_of : ∀ {xs : List Int}, (∀ c ∈ xs, 0 ≤ c ∧ c < 196608) → valid_chars xs = true
-  | [], _ => by unfold valid_chars; rfl
-  | c :: xs, h => by
-    unfold valid_chars
-    have := h c (.head _)
-    simp only [Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨this.1, by omega⟩, valid_chars_of fun d hd => h d (.tail _ hd)⟩
-
 /-- A primitive value of the input is lowered to a value of its type in any program. -/
 theorem prim_has_type {O : Oracle} (hO : O.Sound) {cs : List Constructor} {ss : List ADTSort}
     {P : Program} {E : Env} {T' T : Ty} {v : Value} (h : primEq T' T = true)
@@ -8221,7 +8232,7 @@ theorem prim_has_type {O : Oracle} (hO : O.Sound) {cs : List Constructor} {ss : 
       unfold Inox.Semantics.abs; split <;> omega
     rw [ha, gcd_nat]
     exact_mod_cast q.reduced
-  · next xs hw => exact valid_chars_of hw
+  · next xs hw => exact Inox.TypedTerms.valid_chars_of hw
   · next w x hw =>
     rw [pow2_eq (by omega)]
     exact hw.2.2
@@ -10366,6 +10377,8 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   codes : CodesTruth G O R L (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
   /-- the contracts of the functions of the input hold, and the interpretations are of their types -/
   interps : R.InterpsTyped O
+  /-- the functions that constant maps are lowered to calls of are the constant map -/
+  consts : ∀ g, (L.sig R).consts g = true → Inox.Lowered.ConstOk G O (linkProgram R r L) g
 
 /-- What holds in the program of an input holds in the evaluator of the proofs, under total and under
 partial functions. -/
@@ -10462,7 +10475,7 @@ open Eo SmtEval Smtm in
 def linkBuild (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.BuildSig :=
   { data := dataOf r, funs := R.funs, ctors := R.ctors, sorts := R.sorts, names := (L.sig R).ctors,
     sigs := sigsR r, tys := L.tys, fk := fkOf false R.program, pr := linkPredEval R r L,
-    allC := fun T => (fnTyGraph (L.cg R) T).isNone }
+    allC := fun T => (fnTyGraph (L.cg R) T).isNone, consts := (L.sig R).consts }
 
 open Eo SmtEval Smtm in
 /-- The conditions under which the value of the term `z` may not be one that the program of the query
@@ -10474,7 +10487,7 @@ def linkAlts (R : InputRead) (r : TermSteps) (L : Link) (T : Ty) (z : SmtTerm) :
   let ns := Inox.TypedTerms.plainNames (L.refinements R) (dataOf r)
   (if fieldDataN ns (dataOf r) && fieldTyN ns T then [[]] else []) ++
   (L.μ.map (·.1)).flatMap fun Tin =>
-    if fieldTyOk L.μ Tin T then Inox.TypedTerms.build (linkBuild R r L) 12 false [] [] z Tin T
+    if fieldTyOk L.μ Tin T then Inox.TypedTerms.build (linkBuild R r L) 12 .any false [] [] z Tin T
     else []
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
@@ -10512,7 +10525,8 @@ theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
   split at hA
   · next hf =>
     refine (Inox.TypedTerms.build_ok (c := linkBuild R r L) hO hTW hty hw
-      (dataOk_of_check hsrc'.1.1.1.1) (fkOf_ok false _) hpr hG fnCodes_le (hM.1 1) 12 _ [] [] [] z Tin T A
+      (dataOk_of_check hsrc'.1.1.1.1) (fkOf_ok false _) hpr hG fnCodes_le (hM.1 2)
+      (fun _ _ h => absurd h List.not_mem_nil) hL.consts 12 _ _ [] [] [] z Tin T A
       trivial ⟨w, hwT, hz⟩ hA).imp_right fun ⟨v, v', he, _, hT, hr⟩ => ?_
     exact hL.typed Tin T v v' w hf hT hr (he.symm.trans hz) hwT
   · cases hA
@@ -11911,8 +11925,8 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
       (freeDefs (freeSigs r) (freeBodies R r L0))) := by
     rw [← hLrefs]; exact hTQ
   intro s hs hc y A hp x
-  obtain ⟨⟨g0, k, T⟩, ht0, hkn, hpo⟩ : ∃ t, L.tys.find? (·.1 == s.name) = some t ∧
-      t.2.1.noFn = true ∧ parOnly t.2.2 = false := by
+  obtain ⟨⟨g0, k, T⟩, ht0, ⟨hkn, hpo⟩, hpt⟩ : ∃ t, L.tys.find? (·.1 == s.name) = some t ∧
+      (t.2.1.noFn = true ∧ parOnly t.2.2 = false) ∧ LK.parts t.2.1 = false := by
     unfold Link.guardSyms at hc
     simp only [List.contains_iff_mem, List.mem_filter, Option.any_eq_true, Bool.and_eq_true,
       Bool.not_eq_true'] at hc
@@ -11927,7 +11941,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs'
       exact absurd rfl (heq e he)
     · exact hs'
-  obtain ⟨A', hA', hf⟩ := tysCheck_field hck hkn hpo hsf rfl
+  obtain ⟨A', hA', hf⟩ := tysCheck_field hck hkn hpo hpt hsf rfl
   rw [hp] at hA'
   simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hA'
   subst hA'
@@ -13573,6 +13587,11 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       (linkCT O cd R L0) := by
     have h := codesTruth_link (cd := cd) hO hTW hCC hit hυ hψ hgtc hwac
     rcases hLL with rfl | rfl <;> exact h
+  have hConstsT : ∀ g, (L0.sig R).consts g = true → Inox.Lowered.ConstOk
+      (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) g := by
+    have h := fun g => constOk_link (cd := cd) (O := O) (C := codesT O R.program cd)
+      (D := dataOf r) (P := linkProgram R r L0) (g := g) hcsc
+    rcases hLL with rfl | rfl <;> exact h
   -- the values of the input of sorts that the values of the query of their datatypes are
   -- lowered from
   -- the counterexamples of quantifiers over function values that the graphs of `wa` apply are
@@ -14502,16 +14521,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           exact Inox.Lowered.fpOk_graph (fp_graph hq hT hυc hmc hcs0 hlm)
       swap
       · -- a free function that constant maps are lowered to calls of
-        obtain ⟨c0, hc0⟩ : ∃ c0, L.cs.find? (·.1 == g) = some c0 := by
-          rcases h' : L.cs.find? (·.1 == g) with _ | c0
-          · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
-            exact absurd he (by simpa using List.find?_eq_none.mp h' _ hc)
-          · exact ⟨c0, h'⟩
-        have he0 : c0.1 = g := by simpa using List.find?_some hc0
-        obtain ⟨-, -, hT, hυc, hmc, -, -⟩ := constCheck_spec (g := c0.1) (K := c0.2.1)
-          (V := c0.2.2) (hcsc _ (List.mem_of_find?_eq_some hc0))
-        rw [he0] at hT hυc hmc
-        exact Inox.Lowered.constOk_graph (const_graph hc0 hT hυc hmc)
+        exact constOk_link hcsc h
       simp only [Link.sig, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨m, hm, hg, hkm⟩ := h
       subst hg
@@ -16199,7 +16209,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         rcases hLL with rfl | rfl <;> rfl
       have hCd : CodeTy O R L0 = CodeTy O R L := by rcases hLL with rfl | rfl <;> rfl
       have hSg : (L0.accepted R r).sig R = L.sig R := hLA
-      exact ⟨by rw [hCT, hCd, hSg]; exact hTr0, hTy0, hAppsT, hCodesT, hit⟩, fun bs hb => by
+      exact ⟨by rw [hCT, hCd, hSg]; exact hTr0, hTy0, hAppsT, hCodesT, hit, hConstsT⟩, fun bs hb => by
       rw [hbs0] at hb; cases hb
       have hTVeq : ∀ Γ, Inox.TypedTerms.qVars R L0 Γ = Inox.TypedTerms.qVars R L Γ := by
         rcases hLL with rfl | rfl <;> exact fun _ => rfl

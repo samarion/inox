@@ -3414,24 +3414,33 @@ def parOnly (T : Ty) : Bool :=
   | .TupleType _ => true
   | _ => false
 
+/-- The kinds of `valK` of sets, maps and tuples, whose values are related to what they are lowered
+to part by part: a typing symbol of one guards the parameters of uninterpreted functions
+(`Link.uguardOf`) and no quantifier (`Link.guardSyms`), as the value it holds of is not one that the
+query types. -/
+def LK.parts : LK → Bool
+  | .mset _ | .mmap _ _ | .tuple _ => true
+  | _ => false
+
 /-- The typing symbol `g` of the link is a free function of the query of one parameter to the
 Booleans, of the sort that lowers its type (`fieldTyOk`, or a sort of sets, maps or tuples of
 primitive values for a type of these at its kind) or, for a type of functions, of the integers
-of their codes, or of any sort at a kind of closures (`LK.noFn`) or for a type of `parOnly`, where
+of their codes, or of any sort at a kind of closures (`LK.noFn`) or of parts (`LK.parts`), or for a
+type of `parOnly`, where
 the symbol guards no quantifier (`Link.guardSyms`), which no other table of the
 graph answers, and no function of the input or equation of the query is: the graph answers it
 with the typing of its type (`typingGraph`). -/
 def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) =>
   (k.plain || smKindIs L.τ (L.elemData R) (smBase T) k || (k matches .wrap _) || !k.noFn ||
-    parOnly T) &&
+    parOnly T || LK.parts k) &&
   (freeSigs r).all (fun s => s.name != g ||
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
       (match s.params.map Prod.snd with
         | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
           smKindIs L.τ (L.elemData R) (smBase T) k && (primSetSort A || primMapSort A) ||
           k.plain && tupSym (dataOf r) T A ||
-          wrapSymOk R r L k A || !k.noFn || parOnly T
+          wrapSymOk R r L k A || !k.noFn || parOnly T || LK.parts k
         | _ => false)) &&
   (freeSigs r).any (·.name == g) &&
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
@@ -3443,9 +3452,11 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
 /-- The typing symbols of the link that guard the quantifiers of the query (`GuardsOk`): the values
 that such a symbol holds of are typed in the program of the query. This leaves out the symbols at
 kinds of closures (`LK.noFn`), as the typing of a closure there would ask for that of its body, and
-those of the types of `parOnly`, whose values the lowering of the query is not read for. -/
+those of the types of `parOnly` and the kinds of `LK.parts`, whose values the lowering of the query is
+not read for. -/
 def Link.guardSyms (L : Link) : List Id :=
-  (L.tys.map (·.1)).filter fun g => (L.tys.find? (·.1 == g)).any fun t => t.2.1.noFn && !parOnly t.2.2
+  (L.tys.map (·.1)).filter fun g => (L.tys.find? (·.1 == g)).any fun t =>
+    t.2.1.noFn && !parOnly t.2.2 && !LK.parts t.2.1
 
 /-- What the link checks of a function `f` of the input whose calls are lowered to calls of the
 free function `g` of the query, which the graph answers by the evaluation of the uninterpreted

@@ -33,7 +33,7 @@ def argWays (c : BuildSig) (known : List TRef) (tenv : List TypeBinding) (ctx : 
   (known.filterMap fun r =>
     if r.z = u ∧ (r.tenv.isEmpty && tyBeq r.A A && sameClosed tenv T r.T) = true then some ([], r.k)
     else none).take 1 ++
-  (build c 12 true tenv ctx u T A).map (·, .any)
+  (build c 12 .any true tenv ctx u T A).map (·, .any)
 
 /-- The conditions under which the terms `us` may not hold values of the types of the parameters
 `ps`, each where those before it are bound, whose lowerings are of the types `As` of the query and of
@@ -91,7 +91,7 @@ theorem argWays_ok
     · cases h
   · obtain ⟨G', hG', h⟩ := List.mem_map.mp hG
     cases h
-    rcases hb 12 _ _ _ _ _ _ _ _ hc hu hG' with h | ⟨v, w, he, hA, ht, hv⟩
+    rcases hb 12 _ _ _ _ _ _ _ _ _ hc hu hG' with h | ⟨v, w, he, hA, ht, hv⟩
     · exact .inl h
     · exact .inr ⟨v, w, he, hA rfl, ⟨ht, hv⟩, hv⟩
 
