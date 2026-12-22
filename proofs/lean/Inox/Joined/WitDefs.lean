@@ -5,17 +5,11 @@ import Inox.Joined.PropKinds
 # The definitions of the query of whether two function values differ
 
 Where the input says that two function values differ, the query has a variable `d` of its own,
-defined as whether they differ at arguments `ws`, variables of its own too:
-`d = ¬(a(ws) = b(ws))`. The values of the query that the theorem gives these variables make the
-definition hold where the applications have values: the arguments are where the functions differ,
-if they do anywhere, and `d` is whether their values differ there.
-
-The check (`witDefOk`) takes such a definition where `a` and `b` are the variables of the query of
-two variables of the input of a type of function values of Booleans to integers or Booleans,
-which the input applies at every Boolean argument in the constraints that hold
-(`appsT`), so that their applications have values at any arguments: where the functions differ,
-they then differ at the values of two applications. The definition is the lowering of
-`¬(f(ws) = g(ws))` where the arguments of the input are the variables of the query.
+defined as whether they differ at arguments `ws`: `d = ¬(a(ws) = b(ws))`. The arguments are
+variables of the input extended by arguments where the two function values differ
+(`Inox/Joined/DiffCheck.lean`), whose constraint `¬(f(ws) = g(ws))` entails `¬(a(ws) = b(ws))`.
+The check (`witDefOk`) takes such a definition where a constraint of the input entails
+`¬(a(ws) = b(ws))`, and the value of `d` is `true`.
 -/
 
 namespace Inox.Joined
@@ -71,11 +65,6 @@ theorem witDefParts_spec {q : Expr} {d a b : Id} {ws : List Id}
     · cases h
   · cases h
 
-/-- `Γ` where the variables `ws` of the input are the variables of the query of the same names, of
-the Booleans. -/
-def witCtx (Γ : Id → Option (Expr × LK)) (ws : List Id) : Id → Option (Expr × LK) :=
-  fun z => if z ∈ ws then some (.Variable z, .bool) else Γ z
-
 /-- The Booleans of a list of literals. -/
 def boolLits : List Expr → Option (List Bool)
   | [] => some []
@@ -101,28 +90,6 @@ def appsE : Expr → List (Id × List Bool)
     | none => []
   | _ => []
 
-/-- The applications of variables at Boolean literals that hold where `e` holds: those of
-`appsE` of its conjuncts. -/
-def appsT : Expr → List (Id × List Bool)
-  | .PropAnd es => es.attach.flatMap fun ⟨e, _⟩ => appsT e
-  | e => appsE e
-
-/-- The lists of `n` Booleans. -/
-def boolVecs : Nat → List (List Bool)
-  | 0 => [[]]
-  | n + 1 => (boolVecs n).flatMap fun cs => [false :: cs, true :: cs]
-
-theorem mem_boolVecs : ∀ (cs : List Bool), cs ∈ boolVecs cs.length
-  | [] => by simp [boolVecs]
-  | c :: cs => by
-    simp only [boolVecs, List.length_cons, List.mem_flatMap, List.mem_cons, List.not_mem_nil,
-      or_false]
-    exact ⟨cs, mem_boolVecs cs, by cases c <;> simp⟩
-
-/-- The input applies `f` at all lists of `n` Booleans in the constraints that hold. -/
-def totalIn (R : InputRead) (f : Id) (n : Nat) : Bool :=
-  (boolVecs n).all fun cs => R.query.any fun q => (appsT q).contains (f, cs)
-
 /-- The pairs of variables of function values that differ where `e` holds: those of the
 conjuncts `¬(f = g)`. -/
 def neqT : Expr → List (Id × Id)
@@ -140,62 +107,35 @@ def witDefVars (q : Expr) : List Id :=
   | some (d, _, _, ws) => d :: ws
   | none => []
 
-/-- A variable of the input of a type of function values of Booleans to integers or Booleans,
-of `n` parameters. -/
-def boolFnVar (R : InputRead) (f : Id) (n : Nat) : Bool :=
-  match R.vars.lookup f with
-  | some (.FunctionType Ts U) => Ts.length == n && Ts.all (fun T => T matches .BooleanType) &&
-    intOrBool U
-  | _ => false
-
-/-- Whether the results of the variable `f` of the input of a type of function values are the
-Booleans, or the integers. -/
-def fnResB (R : InputRead) (f : Id) : Option Bool :=
-  match R.vars.lookup f with
-  | some (.FunctionType _ .IntegerType) => some false
-  | some (.FunctionType _ .BooleanType) => some true
-  | _ => none
-
 /-- A definition `d = ¬(a(ws) = b(ws))` of the query that the values of the query that the
-theorem gives `d` and `ws` make true: `a` and `b` are the variables of the query of two variables
-`f` and `g` of the input of a type of function values of Booleans to integers or Booleans
-(`boolFnVar`), which the input applies at all lists of Booleans (`totalIn`) and says differ
-(`neqIn`), of the same type; `d` and `ws` are Boolean variables of the query that are matched with no variable of
-the input, nor witnesses of quantifiers, distinct, in no other such definition and not literals of
-the query; and the definition is the lowering of `¬(f(ws) = g(ws))` where `ws` are the variables
-of the query. -/
-def witDefOk (R : InputRead) (L : Link) (W Γt : List (Id × Ty)) (Qt : List Expr) (q' : Expr) :
-    Bool :=
+theorem gives `d` make true: `d` is a Boolean variable of the query that is matched with no
+variable of the input, nor a witness of quantifiers, and not a literal of the query, and `hold`
+says that `¬(a(ws) = b(ws))` holds, as some constraint of the input entails it. The value of `d` is
+then `true`. Where the input says that two function values differ, the arguments `ws` are
+variables of the input extended by them (`Inox/Joined/DiffCheck.lean`). -/
+def witDefOk (L : Link) (W Γt : List (Id × Ty)) (Qt : List Expr) (hold : Expr → Bool)
+    (q' : Expr) : Bool :=
   match witDefParts q' with
   | some (d, a, b, ws) =>
-    match L.pre a, L.pre b with
-    | some f, some g =>
-      boolFnVar R f ws.length && boolFnVar R g ws.length && neqIn R f g &&
-        (d :: ws).all (fun z => L.pre z == none && (W.lookup z).isNone &&
-          (Γt.lookup z matches some .BooleanType) && z != f && z != g) &&
-        decide (d :: ws).Nodup &&
-        Qt.all (fun q => match q with
-          | .Variable z | .Not (.Variable z) => !(d :: ws).contains z
-          | q => witDefParts q == some (d, a, b, ws) ||
-            (witDefVars q).all fun z => !(d :: ws).contains z) &&
-        totalIn R f ws.length && totalIn R g ws.length &&
-        lowersCheck (L.sig R) 1000 (witCtx (L.ctx R) ws) (witNe f g ws) (witNe a b ws) .prim &&
-        decide (fnResB R f = fnResB R g)
-    | _, _ => false
+    L.pre d == none && (W.lookup d).isNone && (Γt.lookup d matches some .BooleanType) &&
+      Qt.all (fun q => match q with
+        | .Variable z | .Not (.Variable z) => z != d
+        | _ => true) &&
+      hold (witNe a b ws)
   | none => false
 
 /-- The definition `q` that the check takes defines `d`. -/
-def witDefines (R : InputRead) (L : Link) (W Γt : List (Id × Ty)) (Qt : List Expr) (d : Id)
+def witDefines (L : Link) (W Γt : List (Id × Ty)) (Qt : List Expr) (hold : Expr → Bool) (d : Id)
     (q : Expr) : Bool :=
-  R.extEq && witDefOk R L W Γt Qt q && match witDefParts q with
+  witDefOk L W Γt Qt hold q && match witDefParts q with
     | some (d', _, _, _) => d' == d
     | none => false
 
 /-- The definition `q` that the check takes defines `d` as whether `a` and `b`, in either order,
 differ at `ws`. -/
-def witDefinesAt (R : InputRead) (L : Link) (W Γt : List (Id × Ty)) (Qt : List Expr)
+def witDefinesAt (L : Link) (W Γt : List (Id × Ty)) (Qt : List Expr) (hold : Expr → Bool)
     (a b d : Id) (ws : List Id) (q : Expr) : Bool :=
-  R.extEq && witDefOk R L W Γt Qt q && match witDefParts q with
+  witDefOk L W Γt Qt hold q && match witDefParts q with
     | some (d', a', b', ws') => d' == d && ws' == ws &&
       ((a' == a && b' == b) || (a' == b && b' == a))
     | none => false

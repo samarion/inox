@@ -5257,6 +5257,12 @@ def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr →
     Bool :=
   (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
 
+/-- A constraint of the input entails the expression `q'` of the query (`holdsCheck`). -/
+def holdOf (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  R.final.any fun q => holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R)
+    (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q')
+
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
 a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowOk`) or the
@@ -5275,7 +5281,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
       holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
       S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
     plowOk R r L q' ||
-    R.extEq && witDefOk R L W Γt Qt q' ||
+    witDefOk L W Γt Qt (holdOf R r L) q' ||
     let ok := fun b => lowerOkW R r L (lowM R r L) b || (R.final.any fun q =>
       holdsCheck S R.sorted (qdOf R r L) (typGuards R L) M Γ (typings R ++ R.final) (L.wg R) L.ω (Link.exs R) 1000 q
         (lamSub L b)) || plowOk R r L b
@@ -5411,9 +5417,9 @@ def witsAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let Qt := queryOf r.tuples (appIds r) r.query
   ((witsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).all (fun w =>
-      Qt.any (witDefinesAt R L (L.wkeys R) Γt Qt w.2.1.1 w.2.2.1.1 w.2.2.2.2.1
+      Qt.any (witDefinesAt L (L.wkeys R) Γt Qt (holdOf R r L) w.2.1.1 w.2.2.1.1 w.2.2.2.2.1
         (w.2.2.2.1.map Prod.fst))) &&
-    (wits0Of r (dataOf r) Γt).all fun w => Qt.any (witDefines R L (L.wkeys R) Γt Qt w.2.2.1)
+    (wits0Of r (dataOf r) Γt).all fun w => Qt.any (witDefines L (L.wkeys R) Γt Qt (holdOf R r L) w.2.2.1)
 
 /-- Whether the reached calls read the witnesses that two function values differ (`wit`): where
 each is that of a definition of the query that the check takes, at the link and at the link with

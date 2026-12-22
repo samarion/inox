@@ -99,14 +99,19 @@ def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
-/-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`): each fact
+/-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
+the arguments where the function values that it says differ do (`diffDefsOf`): each fact
 holds in the intended model of the steps, for one of the choices of the meanings of their targets
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
 input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
-  let L := Link.choose certificate checked R r
+  let L0 := Link.choose certificate checked R r
+  -- the input extended by the arguments where the function values that it says differ do
+  let ds := diffDefsOf R r L0
+  let R := R.addDiffs ds
+  let L := L0.addDiffs ds
   -- the link of the steps as they are read, first, to give up early
   if !(R.funTysOk && linkedCheck R r L) then none else
   arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)

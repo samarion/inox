@@ -5872,9 +5872,9 @@ private theorem intended_solutionQ {O : Inox.Semantics.Oracle} (hO : O.Sound)
     exact refCtors_of ht.1
   have hDH := dataHas_intended (Cd := CodeTyE O R L) hL.dataMap
   let AW := (Link.exs R).flatMap (witsC O R.program (L.wg R) L.ω (.Env [] bs))
-  let WD := witVal R L (L.wkeys R)
+  let WD := witVal L (L.wkeys R)
     (Inox.Bridge.varsOf r.tuples (Inox.Bridge.fnVars r.tuples r.fns) (Inox.Bridge.sigsR r) r.query)
-    (Inox.Bridge.queryOf r.tuples (Inox.Bridge.appIds r) r.query) O bs
+    (Inox.Bridge.queryOf r.tuples (Inox.Bridge.appIds r) r.query) (holdOf R r L)
   let g := queryVal Inox.Classes.classCodeT R r L bs AW [] WD (fun _ => 0)
   have hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW := by
     intro y hy
