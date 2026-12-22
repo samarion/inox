@@ -39,13 +39,6 @@ theorem kept_has {K : Id → Option (Id × List Ty × List LK)} {Cd : Id → Val
     {T : Ty} (h : WitV.WitV0 v T) : Has K Cd (primK T) v :=
   (has_primOf ⟨h.1, rfl⟩ (primOf_iff.mpr h)).1
 
-/-- The values of the types of `keptTy` are of their kinds. -/
-theorem kept_valK {v : Value} {T : Ty} (h : WitV.WitV0 v T) : (valKOf T).has v := by
-  obtain ⟨hk, h⟩ := h
-  cases T <;> simp [keptTy] at hk <;> cases v <;> simp [prim_has_type] at h
-  case RealType => exact ⟨_, _, rfl, by omega⟩
-  all_goals simp_all [valKOf, ValK.has]
-
 /-- The types of `keptTy` are of the bridge. -/
 theorem kept_frag {D : List Data} {T : Ty} (h : keptTy T = true) : FragTy D T := by
   cases T <;> simp [keptTy] at h <;> try trivial
@@ -390,9 +383,6 @@ def gcheck (S : LSig) (kd : Id → Option ValK) (Γ : Id → Option (Expr × LK)
 /-- The predicate `p` of a refinement, of the variable `z`, as one of the variable `y`. -/
 def renTo (y : Id) (zp : Id × Expr) : Option Expr :=
   renV (fun x => if x = zp.1 then some y else none) zp.2
-
-/-- The kinds of the variables of a predicate on `y`, of the type `b`. -/
-def varK (y : Id) (b : Ty) : Id → Option ValK := fun z => if z = y then some (valKOf b) else none
 
 /-- Whether the predicates of a chain of refinements of the type `b` are lowered to their guards
 (`gcheck`), each where the predicates `pre` before it hold, of which their guards `pg` are, where
@@ -1307,19 +1297,6 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
         have e2' := (Inox.FMono.feval_mono_all hO (le_max_right fa f2) _ _).ok e2
         exact ⟨max fa f2, by simp [fevalA, feval_boolA, e1', e2']⟩
       · simp at h
-
-/-- The variable of a predicate on `y`, of the type `b`, is of its kind. -/
-theorem varK_has {b : Ty} {v : Value} (h : WitV.WitV0 v b) {tys : List TypeBinding}
-    {vars : List Binding} {y : Id} : ∀ z κ, varK y b z = some κ →
-      ∃ w, lookup_var (env_vars (.Env tys (.Binding y v :: vars))) z = .Ok w ∧ κ.has w := by
-  intro z κ hz
-  unfold varK at hz
-  split at hz
-  · next hzy =>
-    cases hz
-    subst hzy
-    exact ⟨v, by simp [env_vars, lookup_var], kept_valK h⟩
-  · cases hz
 
 /-- The guards of a chain of refinements that `chainCheck` relates to their
 predicates eventually have a conjunction, which is true only where each of the predicates holds,

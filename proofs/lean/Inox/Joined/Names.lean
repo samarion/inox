@@ -411,12 +411,18 @@ def qParams : Nat → Expr → List (Id × Ty)
       | some (_, es) => es.flatMap (qParams n)
       | none => []
 
-/-- A type argument of a quantifier's datatype that a datatype of Logos may stand for: the
-integers, the Booleans, or a refinement of one of these, maybe of a refinement in turn. -/
-def qArgTy : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | .RefinementType _ T _ => qArgTy T
-  | _ => false
+/-- A type argument of a sort of the input that is matched with a sort of Logos: a type without
+type parameters and dependent types that doesn't refine a type of function values. -/
+def argTy (T : Ty) : Bool := closedTy T && !isArrow (erase T)
+
+/-- `argTy` of each type. -/
+def argTys (Ts : List Ty) : Bool := Ts.all argTy
+
+theorem argTys_closed : ∀ {Ts : List Ty}, argTys Ts = true → closedTys Ts = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [argTys, List.all_cons, argTy, Bool.and_eq_true] at h
+    simp only [closedTys, h.1.1, argTys_closed (Ts := Ts) h.2, Bool.and_self]
 
 /-- The type `T` is of the sort `s`. -/
 def sortIs (s : Id) : Ty → Bool
@@ -424,11 +430,11 @@ def sortIs (s : Id) : Ty → Bool
   | _ => false
 
 /-- The type of datatype `T` of the parameter `x` of a quantifier of the input, of type arguments
-of `qArgTy`, with the datatype of Logos of the parameter `x` of a quantifier of the query among
+of `argTys`, with the datatype of Logos of the parameter `x` of a quantifier of the query among
 `qs`, unless `seen` has an instance of its sort. -/
 def qSortPair (seen : Id → Bool) (qs : List (Id × Ty)) (x : Id) : Ty → Option (Ty × Id)
   | .ADTType s tps@(_ :: _) =>
-    if !tps.all qArgTy || seen s then none
+    if !argTys tps || seen s then none
     else match qs.lookup x with
       | some (.ADTType s' []) => some (.ADTType s tps, s')
       | _ => none
@@ -741,27 +747,6 @@ theorem fvTy_var {R : InputRead} {x : Id} {T : Ty} (h : R.vars.lookup x = some T
 theorem fvTy_unint {R : InputRead} {f f' : Id} {T : Ty} (hv : R.vars.lookup f = none)
     (h : R.unintTys.find? (·.1 == f) = some (f', [], T)) : R.fvTy f = some (plainTy T) := by
   simp [InputRead.fvTy, hv, h]
-
-/-- The integers, the Booleans, and refinements of types of `refBase`. -/
-def refBase : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | .RefinementType _ T _ => refBase T
-  | _ => false
-
-mutual
-/-- A type argument of a sort of the input that is matched with a sort of Logos: the integers,
-the Booleans, refinements of them (also of refinements of them), and sorts of such type
-arguments. -/
-def argTy : Ty → Bool
-  | .IntegerType | .BooleanType => true
-  | .ADTType _ Ts => argTys Ts
-  | .RefinementType _ T _ => refBase T
-  | _ => false
-/-- `argTy` of each type. -/
-def argTys : List Ty → Bool
-  | [] => true
-  | T :: Ts => argTy T && argTys Ts
-end
 
 /-- The sorts of the input, of their type arguments, that `μ` matches with datatypes of Logos. -/
 def Link.sortPairs (L : Link) : List (Id × List Ty × Id) :=

@@ -257,7 +257,7 @@ end
 
 /-- The predicate `e`, where it is a conjunction or an assumption, with its assumptions as
 conjunctions, `¬(a → ¬b)`: it holds where `e` does (`eval_normTop`), and Logos takes conjunctions
-of its fields' refinements (`pIntKind`), not assumptions. -/
+of its fields' refinements, not assumptions. -/
 def normTop : Expr → Expr
   | .Assume a b => .Not (.Implies a (.Not (normTop b)))
   | .Not (.Implies a (.Not b)) => .Not (.Implies (normTop a) (.Not (normTop b)))
@@ -396,27 +396,6 @@ def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List
           | none => false
     | _ => false
 
-theorem refBase_erase_nfn : ∀ {V : Ty}, refBase V = true → isArrow (erase V) = false
-  | .IntegerType, _ | .BooleanType, _ => rfl
-  | .RefinementType _ T _, h => by
-    rw [erase_refinement]
-    exact refBase_erase_nfn (by simpa [refBase] using h)
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .ADTType _ _, h
-  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
-  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .TypeParameter _, h => by simp [refBase] at h
-
-theorem argTy_erase_nfn : ∀ {V : Ty}, argTy V = true → isArrow (erase V) = false
-  | .IntegerType, _ | .BooleanType, _ => rfl
-  | .ADTType _ _, _ => by simp [erase_adt, isArrow]
-  | .RefinementType _ T _, h => by
-    rw [erase_refinement]
-    exact refBase_erase_nfn (by simpa [argTy] using h)
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
-  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h | .SetType _, h
-  | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h | .TypeParameter _, h => by simp [argTy] at h
-
 theorem erase_all_mem : ∀ {Vs : List Ty} {U : Ty}, U ∈ erase_all Vs → ∃ V ∈ Vs, U = erase V
   | [], _, h => by simp [erase_all] at h
   | V :: Vs, U, h => by
@@ -425,14 +404,6 @@ theorem erase_all_mem : ∀ {Vs : List Ty} {U : Ty}, U ∈ erase_all Vs → ∃ 
     · exact ⟨V, by simp, rfl⟩
     · obtain ⟨W, hW, rfl⟩ := erase_all_mem h
       exact ⟨W, by simp [hW], rfl⟩
-
-theorem argTys_mem : ∀ {Vs : List Ty} {V : Ty}, argTys Vs = true → V ∈ Vs → argTy V = true
-  | [], _, _, h => by simp at h
-  | W :: Vs, V, h, hm => by
-    simp only [argTys, Bool.and_eq_true] at h
-    rcases List.mem_cons.mp hm with rfl | hm
-    · exact h.1
-    · exact argTys_mem h.2 hm
 
 theorem sortTargs_argTys (L : Link) (s : Id) : argTys (L.sortTargs s) = true := by
   unfold Link.sortTargs
@@ -523,7 +494,9 @@ theorem instTargs_nfn (L : Link) (s : Id) :
     ∀ U ∈ erase_all (L.sortTargs s), isArrow U = false := by
   intro U hU
   obtain ⟨V, hV, rfl⟩ := erase_all_mem hU
-  exact argTy_erase_nfn (argTys_mem (sortTargs_argTys L s) hV)
+  have h := List.all_eq_true.mp (sortTargs_argTys L s) V hV
+  simp only [argTy, Bool.and_eq_true, Bool.not_eq_true'] at h
+  exact h.2
 
 section Up
 variable {O : Oracle} {R : InputRead} {L : Link} {M : List (Id × List Ty × Id)}
@@ -578,42 +551,9 @@ theorem fieldPair_adt {F : List FunDef} {s : Id} {Ts : List Ty} {T' : Ty}
     | cons _ _ => simp [fieldPair] at h
   | _ => simp [fieldPair] at h
 
-theorem resolve_refBase (hO : O.Sound) (tenv : List TypeBinding) :
-    ∀ {T : Ty}, refBase T = true → O.resolve tenv T = T
-  | .IntegerType, _ | .BooleanType, _ => by rw [hO.resolve]
-  | .RefinementType x T p, h => by
-    rw [hO.resolve]
-    simp only [refBase] at h
-    simp only [resolve_refBase hO tenv h]
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h
-  | .PiType _ _, h | .SigmaType _ _, h | .ADTType _ _, h => by simp [refBase] at h
-
-mutual
-theorem resolve_argTy (hO : O.Sound) (tenv : List TypeBinding) :
-    ∀ {T : Ty}, argTy T = true → O.resolve tenv T = T
-  | .IntegerType, _ | .BooleanType, _ => by rw [hO.resolve]
-  | .ADTType s Ts, h => by
-    rw [hO.resolve]
-    simp only [argTy] at h
-    simp only [resolve_argTys hO tenv h]
-  | .RefinementType x T p, h => by
-    rw [hO.resolve]
-    simp only [argTy] at h
-    simp only [resolve_refBase hO tenv h]
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PropType, h
-  | .PiType _ _, h | .SigmaType _ _, h => by simp [argTy] at h
-theorem resolve_argTys (hO : O.Sound) (tenv : List TypeBinding) :
-    ∀ {Ts : List Ty}, argTys Ts = true → O.resolve_all tenv Ts = Ts
-  | [], _ => by rw [hO.resolve_all]
-  | T :: Ts, h => by
-    simp only [argTys, Bool.and_eq_true] at h
-    rw [hO.resolve_all]
-    simp only [resolve_argTy hO tenv h.1, resolve_argTys hO tenv h.2]
-end
+theorem resolve_argTys (hO : O.Sound) (tenv : List TypeBinding) {Ts : List Ty}
+    (h : argTys Ts = true) : O.resolve_all tenv Ts = Ts :=
+  Inox.Lowered.resolve_all_closed hO tenv (argTys_closed h)
 
 theorem lookup_bind (hO : O.Sound) (tenv : List TypeBinding) (a : Id) :
     ∀ (tps : List Id) (args : List Ty),
