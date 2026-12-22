@@ -104,6 +104,44 @@ def EqUp (O : Oracle) (Ps P : Program) (b : Prop) (fuel : Int) (R : Value → Va
 /-- Related values have functions in them both, or neither. -/
 def SameClosure (R : Value → Value → Prop) : Prop := ∀ v v', R v v' → has_closure v = has_closure v'
 
+section
+variable {O : Oracle} {fuel : Int}
+
+theorem map_remove_sub {Q : Program} {key : Value} :
+    ∀ {xs ys : List MapEntry}, map_remove O Q fuel xs key = .Ok ys → ∀ e ∈ ys, e ∈ xs
+  | [], ys, h => by simp only [map_remove] at h; cases h; simp
+  | .MapEntry x w :: xs, ys, h => by
+    simp only [map_remove] at h
+    split at h
+    · split at h
+      · cases h; intro e he; exact List.mem_cons_of_mem _ he
+      · split at h
+        · next zs hzs =>
+          cases h
+          intro e he
+          cases List.mem_cons.1 he with
+          | inl e1 => subst e1; exact List.mem_cons_self
+          | inr e1 => exact List.mem_cons_of_mem _ (map_remove_sub hzs e e1)
+        · cases h
+        · cases h
+    · cases h
+    · cases h
+
+theorem map_put_sub {Q : Program} {key w : Value} {xs ys : List MapEntry}
+    (h : map_put O Q fuel xs key w = .Ok ys) : ∀ e ∈ ys, e = .MapEntry key w ∨ e ∈ xs := by
+  simp only [map_put] at h
+  split at h
+  · next zs hzs =>
+    cases h
+    intro e he
+    cases List.mem_cons.1 he with
+    | inl e1 => exact .inl e1
+    | inr e1 => exact .inr (map_remove_sub hzs e e1)
+  · cases h
+  · cases h
+
+end
+
 variable {O : Oracle} (hO : O.Sound) {Ps P : Program} {b : Prop} {fuel : Int}
   {R R' : Value → Value → Prop}
 include hO

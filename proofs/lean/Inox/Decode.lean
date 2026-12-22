@@ -4,7 +4,7 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing
 
 section Inj
-variable {N : Names} {S : Sig} {Te : Nat → Ty} {Γ : Id → Option Kind}
+variable {N : Names} {S : Sig} {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
 
 theorem tuple_hd {a a' : Expr} {as as' : List Expr} {u : Bool}
     (h : ∃ k, Encodes N S Te Γ (.Tuple (a :: as)) (.Tuple (a' :: as')) k u) :
@@ -61,7 +61,7 @@ theorem paramKind_inj (hw : S.sorts N.wbag = none) {t t' : Ty} {k : Kind}
     intro t t' k h
     induction h with
     | elem _ _ | pure _ | tupleNil => intro _; rfl
-    | bag _ _ _ _ _ => intro hp; exact absurd hp hb
+    | bag _ _ _ _ _ _ => intro hp; exact absurd hp hb
     | tupleCons _ _ ih1 ih2 =>
       intro hp
       cases hp with
@@ -71,11 +71,11 @@ theorem paramKind_inj (hw : S.sorts N.wbag = none) {t t' : Ty} {k : Kind}
   induction h with
   | elem _ _ => intro t2 k2 h2; cases h2 <;> rfl
   | pure h => intro t2 k2 h2; exact (ht h2 h).symm
-  | bag _ _ _ _ ih =>
+  | bag _ _ _ _ _ ih =>
     intro t2 k2 h2
     cases h2 with
     | pure h => exact absurd h hb
-    | bag h2 _ _ _ => rw [ih h2]
+    | bag h2 _ _ _ _ => rw [ih h2]
   | tupleNil => intro t2 k2 h2; cases h2 <;> rfl
   | tupleCons h hr ih1 ih2 =>
     intro t2 k2 h2
@@ -124,15 +124,23 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) :
         u2 = true → e1 = e2 := by
   intro Γ e1 e' k1 u1 h1
   induction h1
-  case uninterp hf _ _ ih =>
+  case uninterp hf _ hnb _ _ ih =>
     intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2
-    cases h2 <;> (try (cases hE; done))
+    cases h2 <;> (try (cases hE; done)) <;> (try (cases hu2; done))
     case uninterp =>
-      have hf2 := ‹S.unint _ = some (_, _, k2)›
       simp only [Expr.UninterpretedCall.injEq] at hE
-      obtain ⟨rfl, _, rfl⟩ := hE
-      cases hf.symm.trans hf2
-      rw [Expr.Tuple.inj (ih hu _ _ _ _ ⟨_, ‹_›⟩ rfl hu2)]
+      obtain ⟨rfl, ht, rfl⟩ := hE
+      rw [encTys_inj hnb ‹noBags N _ = true› ht.symm,
+        Expr.Tuple.inj (ih hu _ _ _ _ ⟨_, ‹_›⟩ rfl hu2)]
+    subst hE; cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›
+  case callPoly hf _ hnb _ _ ih =>
+    intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2
+    cases h2 <;> (try (cases hE; done)) <;> (try (cases hu2; done))
+    case callPoly =>
+      simp only [Expr.FunctionInvocation.injEq] at hE
+      obtain ⟨rfl, ht, rfl⟩ := hE
+      rw [encTys_inj hnb ‹noBags N _ = true› ht.symm,
+        Expr.Tuple.inj (ih hu _ _ _ _ ⟨_, ‹_›⟩ rfl hu2)]
     subst hE; cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›
   case primOp =>
     rename_i ih
@@ -169,39 +177,6 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) :
       obtain ⟨rfl, ek, ev⟩ := hE
       rw [encTy_inj hkt hkt2 ek.symm, encTy_inj hvt hvt2 ev.symm,
         ih hu _ _ _ _ ⟨_, hd2⟩ rfl hu2]
-    subst hE; cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›
-  case callPoly hf hu0 _ ih =>
-    intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2
-    cases h2 <;> (try (cases hE; done)) <;> (try (cases hu2; done))
-    case callPoly =>
-      have hf2 := ‹S.funs _ = some (_, _, k2)›
-      simp only [Expr.FunctionInvocation.injEq] at hE
-      obtain ⟨rfl, _, rfl⟩ := hE
-      cases hf.symm.trans hf2
-      rw [Expr.Tuple.inj (ih hu _ _ _ _ ⟨_, ‹_›⟩ rfl hu2)]
-    case callMono =>
-      have hf2 := ‹S.funs _ = some (_, _, k2)›
-      simp only [Expr.FunctionInvocation.injEq] at hE
-      obtain ⟨rfl, _, rfl⟩ := hE
-      cases hf.symm.trans hf2
-      subst_vars
-      rw [Expr.Tuple.inj (ih rfl _ _ _ _ ⟨_, ‹_›⟩ rfl rfl)]; rfl
-    subst hE; cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›
-  case callMono tps es es' hf hu0 _ htps ih =>
-    intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2
-    cases h2 <;> (try (cases hE; done)) <;> (try (cases hu2; done))
-    case callPoly =>
-      have hf2 := ‹S.funs _ = some (_, _, k2)›
-      simp only [Expr.FunctionInvocation.injEq] at hE
-      obtain ⟨rfl, _, rfl⟩ := hE
-      cases hf.symm.trans hf2
-      subst_vars
-      rw [Expr.Tuple.inj (ih rfl _ _ _ _ ⟨_, ‹_›⟩ rfl rfl)]; rfl
-    case callMono =>
-      simp only [Expr.FunctionInvocation.injEq] at hE
-      obtain ⟨rfl, _, rfl⟩ := hE
-      subst_vars
-      rw [Expr.Tuple.inj (ih rfl _ _ _ _ ⟨_, ‹_›⟩ rfl rfl)]
     subst hE; cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›
   case lambda Γ0 ps ps' body body' ks k _ _ _ hp _ hps hnb ih =>
     intro hu Γ2 e2 e'' u2 ⟨k2, h2⟩ hE hu2

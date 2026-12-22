@@ -34,7 +34,7 @@ and their variables have values that relate. -/
 abbrev QaRel (qa qa' : Question → Bool) (O : Oracle) (Ps P : Program) (N : Names)
     (R : Nat → Value → Value → Prop) (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) :
     Prop :=
-  ∀ {Te : Nat → Ty} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
+  ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
     Encodes N S Te Γ p p' kp u →
     ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
       (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
@@ -334,7 +334,7 @@ bags: an encoded term evaluates, with no more fuel, to a value that relates to t
 term of the input. -/
 theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     (hF : Funs O Ps P N T0 S) (hQ : QaRel qa qa' O Ps P N R E T0 Ko S) :
-    ∀ (n : Nat) {Te : Nat → Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
+    ∀ (n : Nat) {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
       Encodes N S Te Γ e e' k u → u = true →
       ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
@@ -994,12 +994,12 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       exact ⟨_, n1, fun hu => by bnd hu, .bool _, fun f hf => by simp only [eval_with, e1 f hf]⟩
     · cases hv
     · cases hv
-  | @callPoly Γ u f ts ks k es es' hf hu0 _ iha =>
+  | @callPoly Γ u f is tps ks k es es' hf hts hnb hu0 _ iha =>
     intro hu
     replace iha := (iha hu)
     intro env env' hT hΓ fuel hfn v hv
-    obtain ⟨Tf, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    obtain ⟨hr1, hr2, hr3⟩ := poly_tys hB hT ts
+    obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
+    have hr1 := (poly_tys hB hT hts).1
     simp only [eval_with] at hv
     split at hv
     · next vs hvs =>
@@ -1013,40 +1013,10 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       | zero => omega
       | succ m =>
       obtain ⟨v', m2, bdm, hRv, e2⟩ := (ihn m (Nat.lt_succ_self m) hEnc (hu0 hu))
-        (Env.Env (bind_types (ts.map Prod.fst) (ts.map fun p => Te p.2) (env_types env)) bs)
-        (Env.Env (bind_types (ts.map Prod.fst) (ts.map fun p => encTy N (Te p.2)) (env_types env'))
+        (Env.Env (bind_types tparams tps (env_types env)) bs)
+        (Env.Env (bind_types tparams (encTys N tps) (env_types env'))
           bs')
-        (.of hO (hTf _ _ hr1) (hr2 ▸ hT.2.2.bind _ hr3))
-        (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
-      refine ⟨v', max (max n1 (m2 + 1)) 1,
-        fun hu => by have := bd1 hu; have := bdm (hu0 hu); omega, hRv, fun f' hf' => ?_⟩
-      simp only [eval_with, eval_tuple_invW (e1 f' (by omega))]
-      rw [call_funW hFP (by omega) _ _ hbs']
-      exact e2 (f' - 1) (by omega)
-    · cases hv
-    · cases hv
-  | @callMono Γ u f ks k tps es es' hf hu0 _ htps iha =>
-    subst htps
-    intro hu
-    replace iha := (iha hu)
-    intro env env' hT hΓ fuel hfn v hv
-    obtain ⟨Tf, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    simp only [eval_with] at hv
-    split at hv
-    · next vs hvs =>
-      obtain ⟨hpos, bs, hbs, hbody⟩ := call_invW hFS hv
-      obtain ⟨t', n1, bd1, hR, e1⟩ :=
-        iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval_with, hvs])
-      obtain ⟨_, vs', h1, rfl⟩ := rel_tuple_inv hR rfl
-      cases h1
-      obtain ⟨bs', hbs', hl⟩ := rel_bind hR hbs
-      cases n with
-      | zero => omega
-      | succ m =>
-      obtain ⟨v', m2, bdm, hRv, e2⟩ := (ihn m (Nat.lt_succ_self m) hEnc (hu0 hu))
-        (Env.Env (bind_types [] [] (env_types env)) bs)
-        (Env.Env (bind_types [] [] (env_types env')) bs')
-        (.of hO (hTf [] [] (by rw [hO.resolve_all]; rfl)) (TysRel.nil N))
+        (.of hO (hTf _ _ hr1) (hT.2.2.bind tparams hnb))
         (fun x k hx => hl x k hx) (fuel - 1) (by omega) v hbody
       refine ⟨v', max (max n1 (m2 + 1)) 1,
         fun hu => by have := bd1 hu; have := bdm (hu0 hu); omega, hRv, fun f' hf' => ?_⟩
@@ -1130,13 +1100,12 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       · cases hv
     · cases hv
     · cases hv
-  | @uninterp Γ u p f ks k es es' hf hu0 _ iha =>
+  | @uninterp Γ u is f tps ks k es es' hf hts _ hu0 _ iha =>
     intro hu
     replace iha := (iha hu)
     intro env env' hT hΓ fuel hfn v hv
     obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
-    have hrS := poly_type hB hT p
-    have hrP := poly_type_enc hB hT p
+    obtain ⟨_, hrS, hrP⟩ := poly_tys hB hT hts
     obtain ⟨vs, hvs, hpos, bs, hbs, hbody⟩ := uninterp_invW hIS hrS hv
     obtain ⟨t', n1, bd1, hR, e1⟩ :=
       iha env env' hT hΓ fuel hfn (.TupleV vs) (by simp only [eval_with, hvs])
@@ -1639,7 +1608,7 @@ theorem encodes_fwd_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
 /-- Where both a term without operations of bags and its encoded term evaluate at the same
 fuel, with the evaluator of the oracle, their values relate. -/
 theorem fwd_relW (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
-    (hF : Funs O Ps P N T0 S) (hQ : QaRel qa qa' O Ps P N R E T0 Ko S) {Te : Nat → Ty}
+    (hF : Funs O Ps P N T0 S) (hQ : QaRel qa qa' O Ps P N R E T0 Ko S) {Te : Nat → Ty → Prop}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
     (h : Encodes N S Te Γ e e' k u) (hu : u = true) {env env' : Env}
     (hT : TysAt O N Te T0 (env_types env) (env_types env'))
@@ -1660,7 +1629,7 @@ theorem fwd_relW (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
 evaluator of the oracle, the term of the input does at that fuel. -/
 theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
     (hF : Funs O Ps P N T0 S) (hQ : QaRel qa qa' O Ps P N R E T0 Ko S) :
-    ∀ (n : Nat) {Te : Nat → Ty} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
+    ∀ (n : Nat) {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
       Encodes N S Te Γ e e' k u → u = true →
       ∀ (env env' : Env), TysAt O N Te T0 (env_types env) (env_types env') →
         (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
@@ -2116,10 +2085,10 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       | app hc hr => exact ⟨_, by simp only [eval_with, ew]; rfl⟩
     · cases hv'
     · cases hv'
-  | @callPoly Γ u f ts ks k es es' hf hu0 ha iha =>
+  | @callPoly Γ u f is tps ks k es es' hf hts hnb hu0 ha iha =>
     intro hu env env' hT hΓ fuel hfn v' hv'
-    obtain ⟨Tf, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    obtain ⟨hr1, hr2, hr3⟩ := poly_tys hB hT ts
+    obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
+    have hr1 := (poly_tys hB hT hts).1
     simp only [eval_with] at hv'
     split at hv'
     · next vs' hvs' =>
@@ -2133,37 +2102,10 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       | zero => omega
       | succ m =>
       obtain ⟨v, ev⟩ := (ihn m (Nat.lt_succ_self m) hEnc (hu0 hu))
-        (Env.Env (bind_types (ts.map Prod.fst) (ts.map fun p => Te p.2) (env_types env)) bs)
-        (Env.Env (bind_types (ts.map Prod.fst) (ts.map fun p => encTy N (Te p.2)) (env_types env'))
+        (Env.Env (bind_types tparams tps (env_types env)) bs)
+        (Env.Env (bind_types tparams (encTys N tps) (env_types env'))
           bs')
-        (.of hO (hTf _ _ hr1) (hr2 ▸ hT.2.2.bind _ hr3))
-        (fun x k hx => hl x k hx) (fuel - 1) (by omega) v' hbody'
-      refine ⟨v, ?_⟩
-      simp only [eval_with, eval_tuple_invW et]
-      rw [call_funW hFS hpos _ _ hbs]
-      exact ev
-    · cases hv'
-    · cases hv'
-  | @callMono Γ u f ks k tps es es' hf hu0 ha htps iha =>
-    subst htps
-    intro hu env env' hT hΓ fuel hfn v' hv'
-    obtain ⟨Tf, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    simp only [eval_with] at hv'
-    split at hv'
-    · next vs' hvs' =>
-      obtain ⟨hpos, bs', hbs', hbody'⟩ := call_invW hFP hv'
-      obtain ⟨t, et⟩ := (iha hu) env env' hT hΓ fuel hfn _ (tuple_of_listW hvs')
-      have hR := fwd_relW hB hF hQ ha hu hT hΓ et (tuple_of_listW hvs')
-      obtain ⟨vs, _, rfl, h1⟩ := rel_tuple_inv hR rfl
-      cases h1
-      obtain ⟨bs, hbs, hl⟩ := rel_bind_back hR hbs'
-      cases n with
-      | zero => omega
-      | succ m =>
-      obtain ⟨v, ev⟩ := (ihn m (Nat.lt_succ_self m) hEnc (hu0 hu))
-        (Env.Env (bind_types [] [] (env_types env)) bs)
-        (Env.Env (bind_types [] [] (env_types env')) bs')
-        (.of hO (hTf [] [] (by rw [hO.resolve_all]; rfl)) (TysRel.nil N))
+        (.of hO (hTf _ _ hr1) (hT.2.2.bind tparams hnb))
         (fun x k hx => hl x k hx) (fuel - 1) (by omega) v' hbody'
       refine ⟨v, ?_⟩
       simp only [eval_with, eval_tuple_invW et]
@@ -2227,11 +2169,10 @@ theorem encodes_back_with (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       · cases hv'
     · cases hv'
     · cases hv'
-  | @uninterp Γ u p f ks k es es' hf hu0 ha iha =>
+  | @uninterp Γ u is f tps ks k es es' hf hts _ hu0 ha iha =>
     intro hu env env' hT hΓ fuel hfn v' hv'
     obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
-    have hrS := poly_type hB hT p
-    have hrP := poly_type_enc hB hT p
+    obtain ⟨_, hrS, hrP⟩ := poly_tys hB hT hts
     obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_invW hIP hrP hv'
     obtain ⟨t, et⟩ := (iha hu) env env' hT hΓ fuel hfn _ (tuple_of_listW hvs')
     have hR := fwd_relW hB hF hQ ha hu hT hΓ et (tuple_of_listW hvs')
