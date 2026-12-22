@@ -253,7 +253,7 @@ trait TemplateGenerator { self: Templates =>
       case adt @ ADT(id, tps, args) if guard(adt).isDefined =>
         val xs = args.map(a => sourceVariable(a.getType))
         val named = ADT(id, tps, xs).copiedFrom(adt)
-        constructionInvariant(named).map(inv => sourceLets(xs, args, Assume(inv, named)))
+        constructionInvariant(named, args.forall(isAlwaysPure)).map(inv => sourceLets(xs, args, Assume(inv, named)))
       // an equality that is unrolled is an application of the equality symbol of its type
       case Equals(e1, e2) if unrollEquality(e1.getType) => Some(Application(equalitySymbol(e1.getType)._1, Seq(e1, e2)))
       case _ => None
