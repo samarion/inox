@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.HigherOrder
+import Inox.Quotient.Propositions
 
 /-!
 # Invariants and refinements that don't hang on what is assumed
@@ -11,13 +11,19 @@ build and apply functions (`Clean`), and the check only accepts the sort where i
 function, as `Decls.inv` asks. A function that these values hold may assume propositions, so that
 the results of an invariant that applies it may hang on them.
 
+The results of the invariants of data may be propositions (`InvDecls.props`), as those of quantifiers,
+if the propositions nest at most as deep as is declared, and quantify over values that have their
+types whatever is assumed. The sorts of these values are declared in levels (`InvDecls.levels`): the
+invariants of one level may quantify over values of the levels below.
+
 Limits:
 
 - where a representation holds a function, all the invariants of the program have to be first-order
   (`exists_exact_reps`), and the laws of the equivalences on `AnyRep` are a hypothesis: they are not
   derived from those that Stainless proves;
-- so are they where an invariant or a refinement of the sorts of data has a proposition as its
-  result, as those of quantifiers (`anyRep_iff` asks for Boolean results);
+- so are they where a refinement of the fields of data has a proposition as its result, or where an
+  invariant of data has quantifiers over types with parameters, or propositions that nest without a
+  bound, as those of a recursive function do;
 - an invariant that builds or applies functions is only accepted on values that hold none;
 - `anyRep_iff` refuses fields of dependent tuple types.
 -/
@@ -29,52 +35,15 @@ open Inox.Semantics.Intended (resolveT resolveA resolveP)
 
 /-! ## Values without functions -/
 
-section
-variable {R : Value → Value → Prop}
-
-theorem rvs_self : ∀ {xs : List Value}, (∀ x ∈ xs, R x x) → RVs R xs xs
-  | [], _ => .nil
-  | _ :: _, h => .cons (h _ (.head _)) (rvs_self fun x m => h x (.tail _ m))
-
-theorem rbs_self : ∀ {xs : List BagEntry}, (∀ x n, BagEntry.BagEntry x n ∈ xs → R x x) → RBs R xs xs
-  | [], _ => .nil
-  | .BagEntry _ _ :: _, h => .cons (h _ _ (.head _)) (rbs_self fun x n m => h x n (.tail _ m))
-
-theorem rms_self : ∀ {xs : List MapEntry}, (∀ x v, MapEntry.MapEntry x v ∈ xs → R x x) →
-    (∀ x v, MapEntry.MapEntry x v ∈ xs → R v v) → RMs R xs xs
-  | [], _, _ => .nil
-  | .MapEntry _ _ :: _, h, h' => .cons (h _ _ (.head _)) (h' _ _ (.head _))
-      (rms_self (fun x n m => h x n (.tail _ m)) fun x n m => h' x n (.tail _ m))
-
-theorem renv_self : ∀ {vs : List Binding}, (∀ x v, Binding.Binding x v ∈ vs → R v v) → REnv R vs vs
-  | [], _ => .nil
-  | .Binding _ _ :: _, h => .cons (h _ _ (.head _)) (renv_self fun x n m => h x n (.tail _ m))
-
-end
-
-/-- A value without functions is related to itself. -/
-theorem NoFn.vr {H : Expr → Prop} {v : Value} (h : NoFn v) : VR H v v := by
-  induction h with
-  | scalar h => exact .scalar h
-  | tup _ ih => exact .tup (rvs_self ih)
-  | set _ ih => exact .set (rvs_self ih)
-  | bag _ ih => exact .bag (rbs_self ih)
-  | map _ _ _ i1 i2 i3 => exact .map (rms_self i1 i2) i3
-  | adt _ ih => exact .adt (rvs_self ih)
-  | prop => exact .prop
-
-theorem NoFnEnv.vr {H : Expr → Prop} {vs : List Binding} (h : NoFnEnv vs) : REnv (VR H) vs vs :=
-  renv_self fun x v m => (h x v m).vr
-
 mutual
 /-- The values of the type hold no function, where those of the sorts at type arguments of `N`
 don't. -/
 def noFnT (N : List (Id × List Ty)) : ST → Bool
-  | .sh _ | .prop | .rep _ _ => true
+  | .sh _ | .rep _ _ => true
   | .tup Ts => noFnA N Ts
   | .adt s θ | .raw s θ => inList N s θ
   | .map _ V => noFnT N V
-  | .fn _ _ => false
+  | .fn _ _ | .prop => false
   | .both T U => noFnT N T || noFnT N U
 def noFnA (N : List (Id × List Ty)) : List ST → Bool
   | [] => true
@@ -150,7 +119,7 @@ theorem noFn_related {D : Rules} {Te : List TypeBinding → List TypeBinding →
     exact ⟨.map (fun k v m => noFn_hasS hR (h1 k v m).1) (fun k v m => (i1 k v m hT).1) (i3 hT).1,
       .map (fun k v m => noFn_hasS hR (h2 k v m).1) (fun k v m => (i2 k v m hT).2) (i3 hT).2⟩
   | clo => intro hT; simp [noFnT] at hT
-  | prop => intro _; exact ⟨.prop, .prop⟩
+  | prop => intro hT; simp [noFnT] at hT
   | rep h => intro _; exact ⟨hR _ _ _ h.1, hR _ _ _ h.2.1⟩
   | both _ _ i1 i2 =>
     intro hT
@@ -267,36 +236,23 @@ theorem clean_field {t : Ty} (h : fieldB S B t = true) : FieldOk O P t :=
 
 end
 
-/-- The values of fields of data hold no function. -/
-theorem noFn_params {O : Oracle} {P P0 : Program} (hT : O.TypingWF P0) (hO : O.SoundRest)
-    {W : Id → List Ty → Bool} (hW : DetFields O P W) {tys : List TypeBinding} :
-    ∀ {vs : List Value} {ps : List Param} {bs : List Binding},
-      O.params_have_types P (.Env tys bs) vs ps = true →
-        (∀ t ∈ param_types ps, detB W (erase (resolveT tys t)) = true) → ∀ v ∈ vs, NoFn v
-  | [], _, _, _, _, _, m => by cases m
-  | v :: vs, ps, bs, h, hd, w, m => by
-    rw [(hT.sound hO).params_have_types _ _ _ _ (hT.wf (q := .params_have_types ..) h)] at h
-    cases ps with
-    | nil => cases h
-    | cons p ps =>
-      obtain ⟨x, t⟩ := p
-      simp only [Bool.and_eq_true, env_bind] at h
-      rcases List.mem_cons.1 m with rfl | m
-      · exact noFn_typed hT hO hW h.1 (hd t (.head _))
-      · exact noFn_params hT hO hW h.2 (fun t m => hd t (.tail _ m)) w m
-
 /-! ## The check -/
 
 /-- The names of functions that the check of invariants reads: those that are first-order (`fo`),
 those that don't assume propositions (`ho`), those that are called without checking assumptions
 (`un`), the equivalences and the functions of `ho` among them, and those that have Boolean results
-(`bools`), with sorts whose values hold no function, at type arguments (`noFn`). -/
+(`bools`), with sorts whose values hold no function, at type arguments (`noFn`). The results of the
+functions of `props` are propositions, which nest as deep as the number says and quantify over
+values of the sorts of the first of the `levels`. A level has sorts at type arguments, and the
+functions whose results are propositions that quantify over the values of the next level. -/
 structure InvDecls where
   fo : List Id := []
   ho : List Id := []
   un : List Id := []
   bools : List Id := []
   noFn : List (Id × List Ty) := []
+  props : List (Id × Nat) := []
+  levels : List (List (Id × List Ty) × List (Id × Nat)) := []
 
 /-- The bodies of the functions of the list satisfy `p`. -/
 def bodiesB (P : Program) (fs : List Id) (p : Expr → Bool) : Bool :=
@@ -316,6 +272,32 @@ def sortB (P : Program) (dc : Decls) (I : InvDecls) : ADTSort → Bool
     (inv.all fun f => I.ho.contains f &&
       (invOf P I.fo s || dc.inv.contains s)) && eq.all I.un.contains
 
+/-- How deep the propositions of a function of the list nest. -/
+def depth (l : List (Id × Nat)) (f : Id) : Option Nat := (l.find? fun p => p.1 == f).map (·.2)
+
+/-- The types that the invariants above these levels quantify over. -/
+def quantT (ls : List (List (Id × List Ty) × List (Id × Nat))) (t : Ty) : Bool :=
+  closedT t && detB (inList (ls.head?.elim [] (·.1))) t
+
+/-- The propositions of the functions of the list nest as deep as it says, and quantify over the
+types of `Q`. -/
+def propsB (P : Program) (S B : Id → Bool) (Q : Ty → Bool) (l : List (Id × Nat)) : Bool :=
+  l.all fun p => match lookup_fun (funs P) p.1 with
+    | .Ok (.FunDef _ _ _ _ _ b) => propE Q S B (depth l) b p.2
+    | _ => true
+
+/-- The sorts of the levels hold data without refinements that hang on what is assumed, at their type
+arguments, and their invariants have Boolean results, or propositions of the level. -/
+def levelsB (P : Program) (S B : Id → Bool) : List (List (Id × List Ty) × List (Id × Nat)) → Bool
+  | [] => true
+  | (V, l) :: ls => levelsB P S B ls && propsB P S B (quantT ls) l && V.all fun p =>
+    (match lookup_sort (sorts P) p.1 with
+      | .Ok (.Sort _ _ (some f) _) => B f || (depth l f).isSome
+      | _ => true) &&
+    allCtors P p.1 fun c => (match lookup_ctor (ctors P) c with
+      | .Ok (.Constructor _ _ fs) => (param_types fs).all (fieldB S B)
+      | _ => true) && (fieldTysB P c p.2).all (detBs (inList V))
+
 /-- The invariants of the program don't hang on what is assumed, on the values that the check
 accepts. -/
 def checkInvs (P : Program) (dc : Decls) (I : InvDecls) : Bool :=
@@ -324,17 +306,23 @@ def checkInvs (P : Program) (dc : Decls) (I : InvDecls) : Bool :=
   bodiesB P I.bools (boolE I.bools.contains) && I.ho.all I.un.contains &&
   (sorts P).all (sortB P dc I) &&
   I.noFn.all (fun p => allCtors P p.1 fun c => (dc.ft P c p.2).all (noFnA I.noFn)) &&
+  (levelsB P I.ho.contains I.bools.contains I.levels &&
+    propsB P I.ho.contains I.bools.contains (quantT I.levels) I.props) &&
   dc.data.all fun p => invOf P I.fo p.1 || inList I.noFn p.1 p.2
 
 /-- The quotients of the program are of data, the fields of the sorts of data are only refined by
-predicates that don't assume propositions, and these predicates and the invariants of these sorts
-have Boolean results. -/
-def checkData (E : Bool → Id → Bool) (P : Program) (S B : Id → Bool) : Bool :=
-  ((sorts P).all fun | .Sort s _ inv _ => !E true s || inv.all B) && (ctors P).all fun
+predicates that don't assume propositions and have Boolean results, and the invariants of these sorts
+have Boolean results, or propositions of `props`. -/
+def checkData (E : Bool → Id → Bool) (P : Program) (I : InvDecls) : Bool :=
+  (sorts P).all (fun
+    | .Sort s _ inv _ =>
+      !E true s || inv.all fun f => I.bools.contains f || (depth I.props f).isSome) &&
+  (ctors P).all fun
     | .Constructor c _ _ =>
       match lookup_ctor (ctors P) c with
       | .Ok (.Constructor _ s fs) =>
-        (!E true s || (param_types fs).all (fieldB S B)) && ((sort_equality P c).isNone || E true s)
+        (!E true s || (param_types fs).all (fieldB I.ho.contains I.bools.contains)) &&
+          ((sort_equality P c).isNone || E true s)
       | _ => true
 
 theorem bodiesB_ok {P : Program} {fs : List Id} {p : Expr → Bool} (h : bodiesB P fs p = true)
@@ -364,32 +352,32 @@ theorem checkInvs_sort {s n f : Id} {xs : List Id} {eq : Option Id}
   simp only [checkInvs, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨hm, _, _, _, e⟩ := lookup_sort_spec hl
   cases e
-  have := h.1.1.2 _ hm
+  have := h.1.1.1.2 _ hm
   simp only [sortB, Option.all_some, Bool.and_eq_true, Bool.or_eq_true, invOf, hl] at this
   exact this.1
 
 theorem checkInvs_sub {f : Id} (hf : I.ho.contains f = true) : I.un.contains f = true := by
   simp only [checkInvs, Bool.and_eq_true, List.all_eq_true] at h
-  exact h.1.1.1.2 f (by simpa using hf)
+  exact h.1.1.1.1.2 f (by simpa using hf)
 
 theorem checkInvs_fo : FirstOrder P I.fo.contains := by
   simp only [checkInvs, Bool.and_eq_true] at h
-  exact fun _ _ _ _ _ _ _ hf hl => bodiesB_ok h.1.1.1.1.1.1.1 hf hl
+  exact fun _ _ _ _ _ _ _ hf hl => bodiesB_ok h.1.1.1.1.1.1.1.1 hf hl
 
 theorem checkInvs_bools : Bools P I.bools.contains := by
   simp only [checkInvs, Bool.and_eq_true] at h
-  exact fun _ _ _ _ _ _ _ hf hl => bodiesB_ok h.1.1.1.1.2 hf hl
+  exact fun _ _ _ _ _ _ _ hf hl => bodiesB_ok h.1.1.1.1.1.2 hf hl
 
 theorem checkInvs_ho : Clean P true I.ho.contains := by
   refine ⟨fun _ _ _ _ _ hl => (checkInvs_sort h hl).1, fun _ _ _ _ _ _ _ hf hl => ?_⟩
   simp only [checkInvs, Bool.and_eq_true] at h
-  exact bodiesB_ok h.1.1.1.1.1.1.2 hf hl
+  exact bodiesB_ok h.1.1.1.1.1.1.1.2 hf hl
 
 theorem checkInvs_un : Clean P false I.un.contains := by
   refine ⟨fun _ _ _ _ _ hl => checkInvs_sub h (checkInvs_sort h hl).1,
     fun _ _ _ _ _ _ _ hf hl => ?_⟩
   simp only [checkInvs, Bool.and_eq_true] at h
-  exact bodiesB_ok h.1.1.1.1.1.2 hf hl
+  exact bodiesB_ok h.1.1.1.1.1.1.2 hf hl
 
 theorem checkInvs_eqs : EqsIn P I.un.contains := by
   simp only [checkInvs, Bool.and_eq_true, List.all_eq_true] at h
@@ -401,7 +389,7 @@ theorem checkInvs_eqs : EqsIn P I.un.contains := by
   · split at he
     · next hl =>
       subst he
-      have := h.1.1.2 _ (lookup_sort_spec hl).1
+      have := h.1.1.1.2 _ (lookup_sort_spec hl).1
       simp only [sortB, Option.all_some, Bool.and_eq_true] at this
       exact this.2
     · cases he
@@ -419,22 +407,64 @@ theorem checkInvs_taken {f : Id} (h1 : I.ho.contains f = true) (θ : List Ty) {v
     (hv : NoFn v) : CallsTaken O P f θ v :=
   clean_taken hO (checkInvs_ho h) (checkInvs_un h) (checkInvs_eqs h) (fun _ => checkInvs_sub h) h1 θ hv
 
+omit h hO in
+theorem propsB_ok {S B : Id → Bool} {Q : Ty → Bool} {l : List (Id × Nat)}
+    (h : propsB P S B Q l = true) : Props Q S B (depth l) P := by
+  intro f g xs ps pt r b k hk hl
+  simp only [depth, Option.map_eq_some_iff] at hk
+  obtain ⟨⟨f', k'⟩, h1, rfl⟩ := hk
+  have h2 := List.find?_some h1
+  simp only [beq_iff_eq] at h2
+  subst h2
+  have := List.all_eq_true.1 h _ (List.mem_of_find?_eq_some h1)
+  simpa only [hl] using this
+
+omit h hO in
+theorem depth_some {f : Id} {b : Bool} {l : List (Id × Nat)} (h : (b || (depth l f).isSome) = true) :
+    b = true ∨ ∃ k, depth l f = some k := by
+  rw [Bool.or_eq_true] at h
+  exact h.imp id Option.isSome_iff_exists.1
+
+omit h hO in
+theorem quantT_ok {ls : List (List (Id × List Ty) × List (Id × Nat))} (t : Ty)
+    (h : quantT ls t = true) :
+    closedT t = true ∧ detB (inList (ls.head?.elim [] (·.1))) t = true := by
+  simpa only [quantT, Bool.and_eq_true] using h
+
+/-- The values of the types that invariants quantify over have them whatever is assumed. -/
+theorem levels_ok (hT : O.TypingWF P0) : ∀ {ls : List (List (Id × List Ty) × List (Id × Nat))},
+    levelsB P I.ho.contains I.bools.contains ls = true →
+      DetFields O P (inList (ls.head?.elim [] (·.1))) ∧ InvDet O P (inList (ls.head?.elim [] (·.1)))
+  | [], _ => ⟨fun _ _ _ _ _ h => by simp [inList] at h, fun h => by simp [inList] at h⟩
+  | (V, l) :: ls, hl => by
+    simp only [levelsB, Bool.and_eq_true, List.all_eq_true] at hl
+    obtain ⟨⟨h1, h2⟩, h3⟩ := hl
+    obtain ⟨hW, hI⟩ := levels_ok hT h1
+    have hV : DetFields O P (inList V) := by
+      intro s θ c k fs hm hc
+      have hs : ctorSort P c = some s := by
+        cases P; simp only [ctors] at hc; simp only [ctorSort, hc]
+      have := allCtors_ok (h3 _ (inList_mem hm)).2 hs
+      simp only [hc, Bool.and_eq_true, List.all_eq_true] at this
+      refine ⟨fun t m => clean_field hO (checkInvs_ho h) (checkInvs_un h) (checkInvs_eqs h)
+        (fun _ => checkInvs_sub h) (checkInvs_bools h) (this.1 t m), fun ts hf => ?_⟩
+      simpa only [fieldTysB_eq, hf, Option.all_some] using this.2
+    refine ⟨hV, invDet_props hT hO (checkInvs_ho h) (checkInvs_un h) (checkInvs_eqs h)
+      (fun _ => checkInvs_sub h) (checkInvs_bools h) (propsB_ok h2) hW hI quantT_ok hV
+      fun s θ n xs f eq hm hs => ?_⟩
+    have := (h3 _ (inList_mem hm)).1
+    simp only [hs] at this
+    exact depth_some this
+
 theorem checkInvs_det {W : Id → List Ty → Bool} (hT : O.TypingWF P0) (hW : DetFields O P W)
     (hB : ∀ s θ n xs f eq, W s θ = true → lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) →
-      I.bools.contains f = true) : InvDet O P W := by
-  intro s θ c k fs n ys f eq xs args tys hw _ hc hl _ _ hθ hd
-  have h1 := (checkInvs_sort h hl).1
-  have h2 := hB _ _ _ _ _ _ hw hl
-  have ht : O.params_have_types P (.Env (bind_types ys args tys) []) xs fs = true := hT.detC _ _ hd
-  have hv : NoFn (.ADTV c θ xs) := .adt (noFn_params hT hO hW ht fun t m => ?_)
-  · intro _ _ _ _ _ _ _ _
-    exact checkInvs_calls h hO h1 h2 θ hv
-  have := (hW s θ c k fs hw hc).2 (erase_all (resolveA (bind_types ys args tys) (param_types fs))) (by
-    rw [Intended.soundRest_resolve_all_eq hO] at hθ
-    rw [erase_bindA, hθ]
-    cases P; simp only [ctors, sorts] at hc hl
-    simp only [fieldTys, hc, hl])
-  exact detBs_mem this _ (erase_all_mem (resolveA_mem m))
+      I.bools.contains f = true ∨ ∃ k, depth I.props f = some k) : InvDet O P W := by
+  have hl := h
+  simp only [checkInvs, Bool.and_eq_true] at hl
+  obtain ⟨h1, h2⟩ := levels_ok h hO hT hl.1.2.1
+  intro _ _ _ _ _ _ _ _ _ _ _ _
+  exact invDet_props hT hO (checkInvs_ho h) (checkInvs_un h) (checkInvs_eqs h)
+    (fun _ => checkInvs_sub h) (checkInvs_bools h) (propsB_ok hl.1.2.2) h1 h2 quantT_ok hW hB
 
 theorem checkInvs_alike {Rep : Id → List Ty → Value → Prop}
     (hR : ((sorts P).all fun | .Sort s _ _ _ => invOf P I.fo s) = true ∨ ∀ f θ x, Rep f θ x → NoFn x)
@@ -457,7 +487,7 @@ theorem checkInvs_alike {Rep : Id → List Ty → Value → Prop}
       (dc.rules P O).FT c θ = some Ts → noFnA I.noFn Ts = true := by
     intro c s θ Ts hc hm hT
     simp only [checkInvs, Bool.and_eq_true, List.all_eq_true] at h
-    have := allCtors_ok (h.1.2 _ (inList_mem hm)) hc
+    have := allCtors_ok (h.1.1.2 _ (inList_mem hm)) hc
     simp only [Decls.rules] at hT
     simpa only [hT, Option.all_some] using this
   cases hk with
@@ -497,19 +527,20 @@ theorem checkInvs_alike {Rep : Id → List Ty → Value → Prop}
   | tup h => exact .adt h
 
 omit h hO in
-theorem checkData_bools {E : Bool → Id → Bool} {S B : Id → Bool} (hP : checkData E P S B = true)
+theorem checkData_bools {E : Bool → Id → Bool} (hP : checkData E P I = true)
     (s : Id) (θ : List Ty) (n : Id) (xs : List Id) (f : Id) (eq : Option Id)
     (hs : dataSort E s θ = true) (hl : lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq)) :
-    B f = true := by
+    I.bools.contains f = true ∨ ∃ k, depth I.props f = some k := by
   simp only [checkData, Bool.and_eq_true, List.all_eq_true] at hP
   obtain ⟨hm, _, _, _, e⟩ := lookup_sort_spec hl
   cases e
   have := hP.1 _ hm
   simp only [dataSort, Bool.and_eq_true] at hs
-  simpa only [hs.1, Bool.not_true, Bool.false_or, Option.all_some] using this
+  simp only [hs.1, Bool.not_true, Bool.false_or, Option.all_some] at this
+  exact depth_some this
 
 theorem checkData_ok {E : Bool → Id → Bool}
-    (hP : checkData E P I.ho.contains I.bools.contains = true) : DataProgram E O P := by
+    (hP : checkData E P I = true) : DataProgram E O P := by
   simp only [checkData, Bool.and_eq_true, List.all_eq_true] at hP
   replace hP := hP.2
   have key : ∀ {c k s fs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
@@ -535,7 +566,7 @@ some oracle admits exactly the closures that obey its discipline, if the laws of
 hold for one oracle. -/
 theorem exists_exact_checked {E : Bool → Id → Bool} {P : Program} {dc : Decls}
     (hf : dc.flat = true) (hC : SortsCmp E P) {I : InvDecls} (hI : checkInvs P dc I = true)
-    (hP : checkData E P I.ho.contains I.bools.contains = true) {a₀ : Program → Ty → Value → Bool}
+    (hP : checkData E P I = true) {a₀ : Program → Ty → Value → Bool}
     (h₀ : Admission P a₀) (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P)) :
     ∃ O : Oracle, O.Sound ∧ (∃ P', O.TypingWF P') ∧ O.Respects ∧
       Laws O P (TypedRep (CmpArgs E) O P) ∧ ∀ T v, O.admits P T v = true ↔
@@ -575,11 +606,11 @@ theorem anyRep_noFn {E : Bool → Id → Bool} {P : Program} (hC : SortsCmp E P)
   let ⟨_, ha, h⟩ := h
   noFn_rep ha.typingWF ha.sound hQ hC h
 
-/-- Where the quotients are of data, and the invariants and the refinements of data have Boolean
-results, these are the representations of each oracle. -/
+/-- Where the quotients are of data, and the invariants and the refinements of data pass the check,
+these are the representations of each oracle. The invariants may have quantifiers. -/
 theorem anyRep_iff {E : Bool → Id → Bool} {P : Program} {dc : Decls} (hC : SortsCmp E P)
     {I : InvDecls} (hI : checkInvs P dc I = true)
-    (hP : checkData E P I.ho.contains I.bools.contains = true) {a : Program → Ty → Value → Bool}
+    (hP : checkData E P I = true) {a : Program → Ty → Value → Bool}
     (ha : Admission P a) {f : Id} {θ : List Ty} {x : Value} :
     AnyRep (CmpArgs E) P f θ x ↔ TypedRep (CmpArgs E) (admitting a) P f θ x := by
   refine ⟨fun ⟨a', ha', h⟩ => ?_, .of ha⟩

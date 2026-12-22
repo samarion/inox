@@ -455,17 +455,11 @@ theorem closed_type_of {v : Value} (sub : ∀ w : Value, sizeOf w < sizeOf v →
             rintro f rfl
             have hq : O.answer (.invariant_holds (.Program fs cs ss is eqm ft) f args
               (env_types env) (.ADTV c tps vs)) = true := hinv
-            have h2 := hT.answer (hT.wf hq)
-            rw [hq] at h2
-            have h2 := h2.symm
-            simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at h2
-            obtain ⟨m, r, h2⟩ := h2
-            refine hT.step fun qa _ => ?_
-            obtain ⟨b, m', rfl, h3⟩ := hI (args := tps) (tys := []) hd.2 hd.1 hc hs
-              (FieldsOk.simple hd.1) .nil e.symm this (qa' := qa)
-              (by rw [Intended.soundRest_resolve_all_eq hO.toSoundRest]; exact htps.symm) e.symm h2.1
-            simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
-            exact ⟨m', _, h3, h2.2⟩
+            obtain ⟨β, b, b'⟩ := hI (args := tps) (tys := []) hd.2 hd.1 hc hs
+              (FieldsOk.simple hd.1) .nil e.symm this hT hT (.refl O)
+              (by rw [Intended.soundRest_resolve_all_eq hO.toSoundRest]; exact htps.symm) e.symm
+            cases (hT.consistentC.2 _ _ b).symm.trans hq
+            exact b'
           refine hT.step fun qa hq => ?_
           simp only [Oracle.rhsWith, hc, hs, Bool.and_eq_true]
           exact ⟨⟨by simp, by simp only [decide_eq_true_eq]; exact e⟩,
@@ -614,16 +608,10 @@ theorem closed_field_of {v : Value} (hA : ∀ (env : Env) (T : Ty), O.has_type P
             rintro f rfl
             have hq : O.answer (.invariant_holds (.Program fs cs ss is eqm ft) f args
               T (.ADTV c tps vs)) = true := hinv
-            have h2 := hT.answer (hT.wf hq)
-            rw [hq] at h2
-            have h2 := h2.symm
-            simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq] at h2
-            obtain ⟨m, r, h2⟩ := h2
-            refine hT.step fun qa _ => ?_
-            obtain ⟨b, m', rfl, h3⟩ := hI (args := args) (tys := T') hd.2 hd.1 hc hs ht hE.ok
-              htps'.symm this (qa' := qa) htps.symm htps'.symm h2.1
-            simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
-            exact ⟨m', _, h3, h2.2⟩
+            obtain ⟨β, b, b'⟩ := hI (args := args) (tys := T') hd.2 hd.1 hc hs ht hE.ok
+              htps'.symm this hT hT (.refl O) htps.symm htps'.symm
+            cases (hT.consistentC.2 _ _ b).symm.trans hq
+            exact b'
           refine hT.step fun qa hq => ?_
           simp only [Oracle.rhsWith, hc, hs, Bool.and_eq_true]
           exact ⟨⟨by simp, by simp only [decide_eq_true_eq]; exact htps'⟩,

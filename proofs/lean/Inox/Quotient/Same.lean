@@ -453,9 +453,9 @@ theorem exists_exact_rep {dc : Decls} (hf : dc.flat = true) {Rep : Id → List T
   exact ⟨a, ha, laws_same (admitting_same a₀ a) hL, h⟩
 
 /-- Where the quotients are of data, some oracle admits exactly the closures that obey its
-discipline, if for one oracle the laws of the equivalences hold, and the invariants of the sorts have
-the same results whatever is assumed of propositions, on typed data (`InvDet`) and on the values that
-programs compute or compare (`InvAlike`). -/
+discipline, if for one oracle the laws of the equivalences hold, and the invariants of the sorts hold
+alike for all oracles of typed data (`InvDet`), and accept the same values whatever is assumed of
+propositions, among those that programs compute or compare (`InvAlike`). -/
 theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
     {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀) (hP : DataProgram E (admitting a₀) P)
     (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P))

@@ -421,8 +421,11 @@ theorem FirstOrder.invDet (hB : Bools P B) (hI : ∀ s n xs f eq,
     {W : Id → List Ty → Bool} : InvDet O P W := by
   intro s θ c k fs n ys f eq xs args tys _ _ _ hl _ _ _ _
   have h := hI _ _ _ _ _ hl
-  intro _ _ _ _ _ _ _ _
-  exact hP.calls hO hB h.1 h.2 θ _
+  have h : CallsAlike O P f θ (.ADTV c θ xs) := by
+    intro _ _ _ _ _ _ _ _
+    exact hP.calls hO hB h.1 h.2 θ _
+  intro _ _ _ _ _ _ _
+  exact h.same
 
 theorem FirstOrder.invAlike (hI : ∀ s n xs f eq,
     lookup_sort (sorts P) s = .Ok (.Sort n xs (some f) eq) → S f = true)

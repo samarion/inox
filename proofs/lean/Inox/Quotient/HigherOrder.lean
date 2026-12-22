@@ -596,7 +596,9 @@ theorem eval_vr_step (hg : g = false → gd = false ∧ gd' = false) : EvalAt O 
       simp only [EvA, eval_bnd_PropAnd, eval_bnd_PropOr, eval_bnd_PropImplies, eval_bnd_PropNot,
         eval_bnd_PropEquals, eval_bnd_PropIf, eval_bnd_ExtEquals, eval_bnd_ExtElementOfSet,
         eval_bnd_ExtSubsetOf, eval_bnd_Forall]
-      exact VR.prop
+      obtain ⟨_, _, h1, h2, h3⟩ := hcap _
+      rw [h1, h2]
+      exact VR.prop h3
     case Equals a b =>
       simp only [EvA, eval_bnd_Equals]
       exact rr_bnd (he a (by omega) hf.1) fun _ _ h => rr_bnd (he b (by omega) hf.2) fun _ _ h' =>
@@ -750,7 +752,11 @@ theorem vr_mono_size {H H' : Expr → Prop} (hH : ∀ b, H b → H' b) : ∀ (s 
       refine .clo (hH _ h) (renv_mono (fun x v m => ih ?_) h')
       have := List.sizeOf_lt_of_mem m
       simp only [Binding.Binding.sizeOf_spec] at this; omega
-    | prop => exact .prop
+    | prop h' =>
+      simp only [Value.PropV.sizeOf_spec, Env.Env.sizeOf_spec] at hs
+      refine .prop (renv_mono (fun x v m => ih ?_) h')
+      have := List.sizeOf_lt_of_mem m
+      simp only [Binding.Binding.sizeOf_spec] at this; omega
 
 theorem VR.mono {H H' : Expr → Prop} (hH : ∀ b, H b → H' b) {v w : Value} (h : VR H v w) :
     VR H' v w := vr_mono_size hH _ (Nat.lt_succ_self _) w h

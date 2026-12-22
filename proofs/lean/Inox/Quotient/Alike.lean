@@ -39,7 +39,7 @@ inductive REnv (R : Value → Value → Prop) : List Binding → List Binding �
   | cons {x : Id} {a b : Value} {as bs : List Binding} (h : R a b) (t : REnv R as bs) :
       REnv R (.Binding x a :: as) (.Binding x b :: bs)
 
-/-- The values differ only in types and propositions, and their closures have bodies of `H`. -/
+/-- The values differ only in types, and their closures have bodies of `H`. -/
 inductive VR (H : Expr → Prop) : Value → Value → Prop where
   | scalar {v : Value} : scalar v = true → VR H v v
   | tup {xs ys : List Value} : RVs (VR H) xs ys → VR H (.TupleV xs) (.TupleV ys)
@@ -51,7 +51,8 @@ inductive VR (H : Expr → Prop) : Value → Value → Prop where
       VR H (.ADTV c tps xs) (.ADTV c tps' ys)
   | clo {ps : List Param} {b : Expr} {t t' : List TypeBinding} {vs ws : List Binding} : H b →
       REnv (VR H) vs ws → VR H (.ClosureV ps b (.Env t vs)) (.ClosureV ps b (.Env t' ws))
-  | prop {p q : Expr} {e e' : Env} : VR H (.PropV p e) (.PropV q e')
+  | prop {p : Expr} {t t' : List TypeBinding} {vs ws : List Binding} : REnv (VR H) vs ws →
+      VR H (.PropV p (.Env t vs)) (.PropV p (.Env t' ws))
 
 section
 variable {H : Expr → Prop}
