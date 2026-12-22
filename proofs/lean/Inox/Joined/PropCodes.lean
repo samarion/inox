@@ -9,9 +9,7 @@ import Inox.Joined.FnArgs
 
 The query has a function value of the input as a closure `mkClo h ps j` of its code `j`, whose
 integers differ where the functions `h` or the codes do (`trV_mkClo_ne`), or as the code itself,
-as its kind says (`kindVal`, `fkL_ctx`). The closures of parameters of integers and Booleans whose
-values are integers, Booleans or bit-vectors (`ABase`) are those whose inequalities the query
-defines by arguments where they differ (`Inox/Joined/WitVals.lean`).
+as its kind says (`kindVal`, `fkL_ctx`).
 -/
 
 namespace Inox.Joined
@@ -22,20 +20,6 @@ open Inox.Lowered (mkClo fnParams LK)
 set_option linter.unusedSectionVars false
 variable [Inox.Bridge.FunTyping]
 variable {O : Oracle} {P : Program}
-
-/-- A closure of parameters of the types `As` of integers and Booleans, whose values at the
-arguments of these types are integers, Booleans or bit-vectors. -/
-def ABase (O : Oracle) (P : Program) (As : List Ty) (v : Value) : Prop :=
-  (∀ T ∈ As, intOrBool T = true) ∧ ptypes O v = some As ∧ BaseFun O P As v
-
-theorem intOrBool_base {As : List Ty} (h : ∀ T ∈ As, intOrBool T = true) :
-    ∀ T ∈ As, BaseTy T := fun T hT => by
-  have := h T hT
-  cases T <;> simp_all [intOrBool, BaseTy]
-
-/-- Where the oracle's answers to extensional equalities are those of their definitions, it
-answers the extensional equality of any two values as its definition does. -/
-theorem wf_ext_abase (hEC : O.ExtCoherent) (v w : Value) : ExtEqn O P v w := hEC P v w
 
 /-- Closures `mkClo` of distinct functions or codes have distinct integers. -/
 theorem trV_mkClo_ne {D : List Data} {h h' : Id} {ps qs : List Param} {j k : Int}
@@ -49,46 +33,6 @@ theorem trV_mkClo_ne {D : List Data} {h h' : Id} {ps qs : List Param} {j k : Int
 /-! ## The kinds of the link -/
 
 section Kinds
-
-/-- A closure of a type of function values from integers and Booleans to integers or Booleans,
-as `FunPlain` types it, is of `ABase` at the types of its parameters. -/
-theorem abase_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.TypingWF R.program)
-    {Ts : List Ty} {U : Ty}
-    {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
-    (h : FunPlain O R (.FunctionType Ts U) v) : ABase O R.program Ts v := by
-  have hr := fun vs hvs => funPlain_res hO h (xs := vs) hvs
-  obtain ⟨ps, b, e, rfl, hpe⟩ := funPlain_params hO.toSoundRest h
-  have hB := intOrBool_base hTs
-  refine ⟨hTs, ?_, fun vs hvs a ⟨n, ha⟩ => ?_⟩
-  · simp only [ptypes, hpe, erase_all_base hB]
-  · have hib : ∀ T ∈ Ts, intOrBool (baseTy T) = true := fun T hT => by
-      have := hTs T hT; cases T <;> simp_all [baseTy, intOrBool]
-    have hof := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hib
-      (by rw [erase_all_base hB]; exact hvs)
-    have := (hr vs (args_of_ib hof hib) _ hTW.consistentC n a
-      (by rw [apply_with_answer']; exact ha)).1
-    cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;> simp only [baseTy] at this <;>
-      cases this <;> trivial
-
-/-- The values of a closure of a type of function values from integers and Booleans to integers
-or Booleans, as `FunPlain` types it, at arguments of the types of its parameters, are of its
-type of results. -/
-theorem rt_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} (hTW : O.TypingWF R.program)
-    {Ts : List Ty} {U : Ty}
-    {v : Value} (hTs : ∀ T ∈ Ts, intOrBool T = true) (hU : intOrBool U = true)
-    (h : FunPlain O R (.FunctionType Ts U) v) :
-    ∀ vs, O.have_types R.program noEnv vs Ts = true → ∀ a, Has O R.program v vs a → RT U a := by
-  intro vs hvs a ⟨n, ha⟩
-  have hib : ∀ T ∈ Ts, intOrBool (baseTy T) = true := fun T hT => by
-    have := hTs T hT; cases T <;> simp_all [baseTy, intOrBool]
-  have hof := ofTys_of_have_types (cs := R.ctors) (ss := R.sorts) hO hTW hib
-    (by rw [erase_all_base (intOrBool_base hTs)]; exact hvs)
-  have := (funPlain_res hO h (args_of_ib hof hib) _ hTW.consistentC n a
-    (by rw [apply_with_answer']; exact ha)).1
-  cases U <;> simp only [intOrBool, Bool.false_eq_true] at hU <;> simp only [baseTy] at this <;>
-    cases this
-  · exact .inl ⟨rfl, _, rfl⟩
-  · exact .inr ⟨rfl, _, rfl⟩
 
 /-- The value of the query of a function value of the kind `k` of the code `j`. -/
 def kindVal : LK → Int → Value

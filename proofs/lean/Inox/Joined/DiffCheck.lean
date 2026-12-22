@@ -158,4 +158,86 @@ theorem no_solution_of_diffsCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) 
     (h : ∀ vs, ¬ InputSolution O (R.addDiffs ds) vs) : ∀ vs, ¬ InputSolution O R vs :=
   no_solution_of_addDiffs hO hR hEC hTW hE htot (diffsOk_of_check hO hEC ds hTW hE hok) h
 
+/-! ## The definitions that the query has, and the theorem through them -/
+
+/-- The definitions of where two function variables of the input differ that the query has, at the
+link `L`: for each definition `d = ¬(a(ws) = b(ws))` of the query where `a` and `b` are linked with
+variables `f` and `g` of the input of a type of function values, whose arguments are neither
+variables of the input nor those of an earlier one. -/
+def diffCands (R : InputRead) (L : Link) (Qt : List Expr) : List DiffDef :=
+  Qt.foldl (fun (acc : List DiffDef) q => match witDefParts q with
+    | some (_, a, b, ws) => match L.pre a, L.pre b with
+      | some f, some g => match R.vars.lookup f with
+        | some (.FunctionType Ts U) =>
+          if ws.any (fun w => (R.vars.lookup w).isSome || acc.any (·.ws.contains w)) then acc
+          else acc ++ [⟨.Variable f, .Variable g, ws, Ts, U⟩]
+        | _ => acc
+      | _, _ => acc
+    | none => acc) []
+
+/-- The definitions that the input is extended by (`diffCands`), where `diffsCheck` holds of them
+and the input compares functions by their values and its functions are total; none otherwise. -/
+def diffDefsOf (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
+  let ds := diffCands R L (queryOf r.tuples (appIds r) r.query)
+  if R.extEq && R.total && diffsCheck R ds then ds else []
+
+theorem diffDefsOf_ok (R : InputRead) (r : Inox.TermSteps) (L : Link) :
+    diffsCheck R (diffDefsOf R r L) = true ∧
+      (diffDefsOf R r L = [] ∨ R.extEq = true ∧ R.total = true) := by
+  unfold diffDefsOf
+  split
+  · next h =>
+    simp only [Bool.and_eq_true] at h
+    exact ⟨h.2, .inr h.1⟩
+  · exact ⟨rfl, .inl rfl⟩
+
+/-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
+names. -/
+def Link.addDiffs (L : Link) : List DiffDef → Link
+  | [] => L
+  | ds => { L with ρ := L.ρ ++ ds.flatMap fun d => d.ws.map fun w => (w, w) }
+
+theorem addDiff_interps (R : InputRead) (is : List Interpretation) (f g : Expr) (ws : List Id)
+    (Ts : List Ty) : ({ R with interps := is }).addDiff f g ws Ts =
+      { R.addDiff f g ws Ts with interps := is } := rfl
+
+theorem addDiffs_interps (is : List Interpretation) : ∀ (ds : List DiffDef) (R : InputRead),
+    ({ R with interps := is }).addDiffs ds = { R.addDiffs ds with interps := is }
+  | [], _ => rfl
+  | d :: ds, R => addDiffs_interps is ds (R.addDiff d.f d.g d.ws d.Ts)
+
+theorem interpsTyped_addDiffs {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
+    InputRead.InterpsTyped O R → InputRead.InterpsTyped O (R.addDiffs ds)
+  | [], _, h => h
+  | d :: ds, R, h => interpsTyped_addDiffs ds (R := R.addDiff d.f d.g d.ws d.Ts) h
+
+theorem diffStepCheck_interps (R : InputRead) (is : List Interpretation) (d : DiffDef) :
+    diffStepCheck { R with interps := is } d = diffStepCheck R d := rfl
+
+theorem diffsCheck_interps (is : List Interpretation) : ∀ (ds : List DiffDef) (R : InputRead),
+    diffsCheck { R with interps := is } ds = diffsCheck R ds
+  | [], _ => rfl
+  | d :: ds, R => by
+    simp only [diffsCheck, diffStepCheck_interps, addDiff_interps, diffsCheck_interps is ds]
+
+/-- An input has no solution, whatever the interpretations of its uninterpreted functions, where
+its extension by definitions of `diffsCheck` has none, in a program whose functions are total and
+that compares functions by their values. -/
+theorem no_solution_withDiffs {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hEC : O.ExtCoherent)
+    {R : InputRead} {ds : List DiffDef} (hok : diffsCheck R ds = true)
+    (hE : ds = [] ∨ R.extEq = true ∧ R.total = true)
+    (h : ∀ (is : List Interpretation), InputRead.InterpsTyped O { R.addDiffs ds with interps := is } →
+      O.TypingWF { R.addDiffs ds with interps := is }.program →
+      ∀ vs, ¬ InputSolution O { R.addDiffs ds with interps := is } vs) :
+    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      O.TypingWF { R with interps := is }.program →
+      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
+  intro is hit hTW
+  rcases hE with rfl | ⟨hx, ht⟩
+  · exact h is hit hTW
+  have h' := h is (by rw [← addDiffs_interps]; exact interpsTyped_addDiffs ds hit) hTW
+  rw [← addDiffs_interps] at h'
+  exact no_solution_of_diffsCheck hO hR hEC hTW (by simp [IsExt, InputRead.program, hx]) ht
+    (by rw [diffsCheck_interps]; exact hok) h'
+
 end Inox.Joined

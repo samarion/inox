@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Applications
 import Inox.Joined.WitDefs
+import Inox.Joined.DiffCheck
 
 /-!
 # The input has no solution

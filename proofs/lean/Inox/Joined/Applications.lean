@@ -13661,8 +13661,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   let AW := (Link.exs R).flatMap (witsC O R.program (L.wg R) L.ω (Env.Env [] bs))
   let AWg := (Link.exs R).flatMap (witsC O R.program (L.wg R) L.ωg (Env.Env [] bs))
   -- and the values of the variables of the definitions of whether two function values differ
-  let WD := witVal R L (L.wkeys R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (queryOf r.tuples (appIds r) r.query) O bs
+  let WD := witVal L (L.wkeys R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+    (queryOf r.tuples (appIds r) r.query) (holdOf R r L)
   let gS : (Id → Int) → Id → Value := queryVal cd R r L bs AW AWg WD
   have key : ∀ sk : Id → Int, ∃ bs',
       bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst)
@@ -15869,65 +15869,24 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       exact hPHq q' (hPlowF q' hplow)
     all_goals refine Exists.imp (fun _ h => Or.inl h) ?_
     pick_goal 3
-    · -- a definition of whether two function values differ, at arguments where they do
-      simp only [Bool.and_eq_true] at hwit
-      obtain ⟨hext, hok⟩ := hwit
-      have hE : IsExt R.program := by simp [IsExt, InputRead.program, hext]
-      obtain ⟨d, a, b, ws, f, f', hp, hf, hf', hbf, hbf', hne, hvars, hnd, -, htf, htf', hlow,
-        hsame⟩ := witDefOk_spec hok
+    · -- a definition of whether two function values differ, which a constraint entails
+      obtain ⟨d, a, b, ws, hp, hpre, hnw, hΓ, -, hhold⟩ := witDefOk_spec hwit
       rw [witDefParts_spec hp]
-      obtain ⟨U, hxf, hU⟩ := boolFnVar_spec hbf
-      obtain ⟨U', hxf', hU'⟩ := boolFnVar_spec hbf'
-      have hUU : U' = U := fnResB_eq hxf hxf' hU hU' hsame
-      subst U'
-      have hTs : ∀ T ∈ List.replicate ws.length Ty.BooleanType, T = .BooleanType :=
-        fun T hT => List.eq_of_mem_replicate hT
-      have hib : ∀ T ∈ List.replicate ws.length Ty.BooleanType, intOrBool T = true :=
-        fun T hT => by rw [hTs T hT]; rfl
-      obtain ⟨vf, hlf, hvfT⟩ := bind_lookup_typed R.vars vs bs hbs hvsI0 f _ hxf
-      obtain ⟨vg, hlg, hvgT⟩ := bind_lookup_typed R.vars vs bs hbs hvsI0 f' _ hxf'
-      have hfp : FunPlain O R (.FunctionType (List.replicate ws.length Ty.BooleanType) U) vf := by
-        rcases hvfT with ⟨-, -, hnf⟩ | hfp
-        · simp only [isFnTy] at hnf; cases hnf
-        · exact hfp
-      have hgp : FunPlain O R (.FunctionType (List.replicate ws.length Ty.BooleanType) U) vg := by
-        rcases hvgT with ⟨-, -, hnf⟩ | hfp
-        · simp only [isFnTy] at hnf; cases hnf
-        · exact hfp
-      have hvf := abase_of_funPlain hO hTW hib hU hfp
-      have hvg := abase_of_funPlain hO hTW hib hU hgp
-      have hfw : f ∉ ws := fun h => (hvars f (List.mem_cons_of_mem _ h)).2.2.2.1 rfl
-      have hgw : f' ∉ ws := fun h => (hvars f' (List.mem_cons_of_mem _ h)).2.2.2.2 rfl
-      have hnd' : ws.Nodup := (List.nodup_cons.mp hnd).2
-      -- the arguments where the input says the functions differ
-      obtain ⟨m0, hm0⟩ := witArgs_true hO hEC hE hTW hsol hnd' hfw hgw hlf hlg hTs (by simp) hvf hvg
-        (rt_of_funPlain hO hTW hib hU hfp) (rt_of_funPlain hO hTW hib hU hgp) hne htf htf'
-      -- which are the values of the query of the arguments, and `true` that of `d`
-      have hWV := witVal_def (O := O) (bs := bs) hq' hok hp hf hf'
-      have hqv : ∀ y c, y ∈ d :: ws →
-          witVal R L (L.wkeys R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-            (queryOf r.tuples (appIds r) r.query) O bs y = some c →
-          lookup_var (env_vars (Env.Env [] bs')) y = .Ok (.BoolV c) := by
-        intro y c hy hc
-        obtain ⟨hpre, hnw, hΓ, -, -⟩ := hvars y hy
-        have hym : y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
-          List.mem_map.mpr ⟨(y, Ty.BooleanType), Inox.Lowered.mem_of_lookup hΓ, rfl⟩
-        have hl := hl' y hym
-        simp only [g, queryVal, hpre, hAWnone y hnw, hnw, hΓ, WD, hc, Option.getD_some] at hl
+      have hWV : witVal L (L.wkeys R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+          (queryOf r.tuples (appIds r) r.query) (holdOf R r L) d = some true :=
+        witVal_def hq' hwit hp
+      have hqd : lookup_var (env_vars (Env.Env [] bs')) d = .Ok (.BoolV true) := by
+        have hym : d ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
+          List.mem_map.mpr ⟨(d, Ty.BooleanType), Inox.Lowered.mem_of_lookup hΓ, rfl⟩
+        have hl := hl' d hym
+        simp only [g, queryVal, hpre, hAWnone d hnw, hnw, hΓ, WD, hWV, Option.getD_some] at hl
         simpa only [env_vars] using hl
-      have hqd := hqv d true List.mem_cons_self hWV.1
-      have hqw : ∀ w c, (w, c) ∈ ws.zip (witArgs O R.program bs f f' ws) →
-          lookup_var (env_vars (Env.Env [] bs')) w = .Ok (.BoolV c) := fun w c hwc =>
-        hqv w c (List.mem_cons_of_mem _ (List.of_mem_zip hwc).1) (hWV.2 w c hwc)
-      -- the definition is the lowering of the inequality of the input
-      have hEnv' := envOk_witCtx hEnv hnd' (witArgs_length _ _ _ _ _ _) hqw
-      obtain ⟨-, v', hvk, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF hLam hLamC hInl hRef
-        hMerge hBase (fun _ _ => rfl) rfl m0.toNat ((lowers_sound _ 1000).1 _ _ _ _ hlow) 0 _ _ hEnv'
-        m0 (Int.self_le_toNat m0) _ hm0
-      rw [show v' = .BoolV true from vr_bool hvk] at hev
-      refine ⟨max m0 B', ?_⟩
-      rw [feval_equals_ok (by simp only [fevalA]; exact hqd) (hev _ (le_refl _))]
-      have : O.value_eq (linkProgram R r L0) (max m0 B') (.BoolV true) (.BoolV true) = .Ok true := by
+      simp only [holdOf] at hhold
+      rw [← hLp0] at hhold
+      obtain ⟨N, hN⟩ := hHoldF (witNe a b ws) hhold
+      refine ⟨N, ?_⟩
+      rw [feval_equals_ok (by simp only [fevalA]; exact hqd) (hN N (le_refl _))]
+      have : O.value_eq (linkProgram R r L0) N (.BoolV true) (.BoolV true) = .Ok true := by
         rw [hO.value_eq]; simp
       rw [this]
     · -- an expression that the solver assumed of its own
@@ -16081,7 +16040,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     cases hb
     have hwL : witsAt R r L = true := by
       simp only [witFlag, Bool.and_eq_true] at hwf
-      rcases hLL with rfl | rfl
+      rcases hLL with rfl | rfl <;> rw [witsAt_inBs]
       · exact hwf.1
       · exact hwf.2
     simp only [witsAt, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at hwL
@@ -16102,32 +16061,33 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         cases hy
     -- the variable of a definition that the check takes is true
     have hdv : ∀ q ∈ queryOf r.tuples (appIds r) r.query,
-        witDefOk R L (L.wkeys R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-          (queryOf r.tuples (appIds r) r.query) q = true → ∀ d a b ws, witDefParts q = some (d, a, b, ws) →
+        witDefOk L (L.wkeys R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+          (queryOf r.tuples (appIds r) r.query) (holdOf R r L) q = true →
+        ∀ d a b ws, witDefParts q = some (d, a, b, ws) →
         lookup_var (env_vars (Env.Env [] bs0)) d = .Ok (.BoolV true) := by
       intro q hq hok d a b ws hp
-      obtain ⟨d', a', b', ws', f, f', hp', hf, hf', -, -, -, hvars, -⟩ := witDefOk_spec hok
+      obtain ⟨d', a', b', ws', hp', hpre, hnw, hΓ, -⟩ := witDefOk_spec hok
       rw [hp] at hp'
       simp only [Option.some.injEq, Prod.mk.injEq] at hp'
       obtain ⟨rfl, rfl, rfl, rfl⟩ := hp'
-      have hWV := witVal_def (O := O) (bs := bs) hq hok hp hf hf'
-      obtain ⟨hpre, hnw, hΓ, -, -⟩ := hvars d List.mem_cons_self
+      have hWV := witVal_def hq hok hp
       have hym : d ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst :=
         List.mem_map.mpr ⟨(d, Ty.BooleanType), Inox.Lowered.mem_of_lookup hΓ, rfl⟩
       have hl := hl0 d hym
-      simp only [gS, queryVal, hpre, hAWnone0 d hnw, hnw, hΓ, WD, hWV.1, Option.getD_some] at hl
+      simp only [gS, queryVal, hpre, hAWnone0 d hnw, hnw, hΓ, WD, hWV, Option.getD_some] at hl
       simpa only [env_vars] using hl
     -- the definitions evaluate, so their applications have values
     have hev : ∀ q ∈ queryOf r.tuples (appIds r) r.query,
-        witDefOk R L (L.wkeys R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-          (queryOf r.tuples (appIds r) r.query) q = true → ∀ d a b ws, witDefParts q = some (d, a, b, ws) →
+        witDefOk L (L.wkeys R) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+          (queryOf r.tuples (appIds r) r.query) (holdOf R r L) q = true →
+        ∀ d a b ws, witDefParts q = some (d, a, b, ws) →
         ∃ m fa fb vs ra rb, lookup_var (env_vars (Env.Env [] bs0)) a = .Ok fa ∧
           lookup_var (env_vars (Env.Env [] bs0)) b = .Ok fb ∧
           List.Forall₂ (fun w v => lookup_var (env_vars (Env.Env [] bs0)) w = .Ok v) ws vs ∧
           fapply (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m fa vs = .Ok ra ∧
           fapply (appGraph cd O R L (codesT cd) (dataOf r)) O (linkProgram R r L0) m fb vs = .Ok rb := by
       intro q hq hok d a b ws hp
-      obtain ⟨d', a', b', ws', f, f', hp', -, -, -, -, -, hvars, -⟩ := witDefOk_spec hok
+      obtain ⟨d', a', b', ws', hp', -, -, hΓ, -⟩ := witDefOk_spec hok
       rw [hp] at hp'
       simp only [Option.some.injEq, Prod.mk.injEq] at hp'
       obtain ⟨rfl, rfl, rfl, rfl⟩ := hp'
@@ -16139,7 +16099,6 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         exact ⟨n, fa, fb, vs, ra, rb, h1, h2, feval_list_vars_inv h3, h4, h5⟩
       · exfalso
         rw [witDefParts_spec hp] at hfe
-        obtain ⟨-, -, hΓ, -, -⟩ := hvars d List.mem_cons_self
         simp [Inox.Bridge.hasFnEq, tyE, hΓ, arrowTyB] at hfe
     refine ⟨fun w hw => ?_, fun w hw => ?_, fun a ha => ?_⟩
     rotate_left 2
@@ -16155,7 +16114,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       exact ⟨cf, h1, n, x, h2⟩
     · obtain ⟨q, hq, hdq⟩ := hwL.1 w hw
       simp only [witDefinesAt, Bool.and_eq_true] at hdq
-      obtain ⟨⟨-, hok⟩, hm⟩ := hdq
+      obtain ⟨hok, hm⟩ := hdq
       split at hm
       · next d' a' b' ws' hp =>
         simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hm
@@ -16170,7 +16129,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · cases hm
     · obtain ⟨q, hq, hdq⟩ := hwL.2 w hw
       simp only [witDefines, Bool.and_eq_true] at hdq
-      obtain ⟨⟨-, hok⟩, hm⟩ := hdq
+      obtain ⟨hok, hm⟩ := hdq
       split at hm
       · next d' a' b' ws' hp =>
         simp only [beq_iff_eq] at hm
@@ -16495,13 +16454,21 @@ theorem plowOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
     typings_interps, exs_interps, falseQ_interps, typGuards_interps]
   rfl
 
+theorem holdOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    holdOf { R with interps := is } r L = holdOf R r L := by
+  funext q
+  unfold holdOf
+  simp only [sig_interps, ctx_interps, dlc_interps, lp_interps, final_interps, typings_interps,
+    exs_interps, typGuards_interps]
+  rfl
+
 theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : linkCheckAt { R with interps := is } r L = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
     fb_interps, final_interps, typings_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps, typedAsmsOk_interps, strippedOk_interps,
-    lowerOk_interps, lowerOkW_interps, plowOk_interps, lowM_interps]
+    lowerOk_interps, lowerOkW_interps, plowOk_interps, lowM_interps, holdOf_interps]
   rfl
 
 theorem accepted_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -16534,8 +16501,7 @@ theorem linkAlts_interps (R : InputRead) (is : List Interpretation) (r : TermSte
 
 theorem witFlag_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     witFlag { R with interps := is } r L = witFlag R r L := by
-  simp only [witFlag, withRefs_interps]
-  rfl
+  simp only [witFlag, witsAt, withRefs_interps, holdOf_interps, wkeys_interps]
 
 theorem pathsFrom_interps (R : InputRead) (is : List Interpretation) :
     ∀ n p, pathsFrom { R with interps := is } n p = pathsFrom R n p
