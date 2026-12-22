@@ -75,6 +75,18 @@ abbrev Names.fr (n d : Int) : Value := .ADTV N.pair [] [.IntV n, .IntV d]
 /-- The representations of reals: the fractions with a positive denominator. -/
 def Frac (x : Value) : Prop := ∃ n d, 0 < d ∧ x = N.fr n d
 
+/-- A value equivalent to a fraction is the fraction. -/
+theorem frac_ev {x y : Value} (h : Frac N x) (he : equiv_value x y = true) : Frac N y := by
+  obtain ⟨n, d, hd, rfl⟩ := h
+  obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 he
+  match ws, h with
+  | [a, b], h =>
+    simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+    cases Classes.Same.scalar (.step h.1) rfl
+    cases Classes.Same.scalar (.step h.2.1) rfl
+    exact ⟨n, d, hd, rfl⟩
+  | [], h | [_], h | _ :: _ :: _ :: _, h => simp at h
+
 end
 
 /-! ## Fractions of the same real -/

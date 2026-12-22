@@ -134,6 +134,73 @@ theorem repOf_sort (h : ∀ p ∈ ps, ∃ c, sort_equality P c = some p.eq) {f :
   obtain ⟨p, hp, rfl, -⟩ := hx
   exact h p hp
 
+/-- The representations of quotients that are the same for two oracles are the same. -/
+theorem repOf_same {O' : Oracle} {ps' : List (QuotientPart O' P E)}
+    (h : List.Forall₂ (fun p q => p.eq = q.eq ∧ p.reps = q.reps) ps ps') : RepOf ps = RepOf ps' := by
+  have mem : ∀ {ps ps'}, List.Forall₂ (fun (p : QuotientPart O P E) (q : QuotientPart O' P E) =>
+      p.eq = q.eq ∧ p.reps = q.reps) ps ps' →
+      (∀ p ∈ ps, ∃ q ∈ ps', p.eq = q.eq ∧ p.reps = q.reps) ∧
+        ∀ q ∈ ps', ∃ p ∈ ps, p.eq = q.eq ∧ p.reps = q.reps := by
+    intro ps ps' h
+    induction h with
+    | nil => exact ⟨fun _ h => (nomatch h), fun _ h => (nomatch h)⟩
+    | @cons p q _ _ hpq _ ih =>
+      refine ⟨fun r hr => ?_, fun r hr => ?_⟩ <;> rcases List.mem_cons.1 hr with rfl | hr
+      · exact ⟨q, .head _, hpq⟩
+      · obtain ⟨q', h1, h2⟩ := ih.1 r hr; exact ⟨q', .tail _ h1, h2⟩
+      · exact ⟨p, .head _, hpq⟩
+      · obtain ⟨p', h1, h2⟩ := ih.2 r hr; exact ⟨p', .tail _ h1, h2⟩
+  have key : ∀ k f θ x, sizeOf x < k → (RepOf ps f θ x ↔ RepOf ps' f θ x) := by
+    intro k
+    induction k with
+    | zero => intro _ _ _ h; omega
+    | succ k ih =>
+      intro f θ x hk
+      have e : (fun g η y => ∃ _ : sizeOf y < sizeOf x, RepOf ps g η y) =
+          fun g η y => ∃ _ : sizeOf y < sizeOf x, RepOf ps' g η y := by
+        funext g η y
+        exact propext ⟨fun ⟨h1, h2⟩ => ⟨h1, (ih g η y (by omega)).1 h2⟩,
+          fun ⟨h1, h2⟩ => ⟨h1, (ih g η y (by omega)).2 h2⟩⟩
+      rw [RepOf, RepOf, e]
+      constructor
+      · rintro ⟨p, hp, rfl, h2⟩
+        obtain ⟨q, hq, e1, e2⟩ := (mem h).1 p hp
+        exact ⟨q, hq, e1.symm, e2 ▸ h2⟩
+      · rintro ⟨q, hq, rfl, h2⟩
+        obtain ⟨p, hp, e1, e2⟩ := (mem h).2 q hq
+        exact ⟨p, hp, e1, e2 ▸ h2⟩
+  funext f θ x
+  exact propext (key _ f θ x (Nat.lt_succ_self _))
+
+/-- Equivalent values are representations of the program alike, where they are of each quotient from
+representations that they are alike. -/
+theorem repOf_resp (ha : Apart ps) (h : ∀ p ∈ ps, ∃ c, sort_equality P c = some p.eq)
+    (hr : ∀ p ∈ ps, ∀ {R : Reps} {θ x y}, RespRep P R → equiv_value x y = true →
+      p.reps R θ x → p.reps R θ y) : RespRep P (RepOf ps) where
+  sort := repOf_sort h
+  rep := by
+    have key : ∀ k f θ x y, sizeOf x < k → Classes.Same x y → RepOf ps f θ x → RepOf ps f θ y := by
+      intro k
+      induction k with
+      | zero => intro _ _ _ _ h; omega
+      | succ k ih =>
+        intro f θ x y hk hs hx
+        obtain ⟨p, hp, rfl⟩ : ∃ p ∈ ps, p.eq = f := by
+          rw [RepOf] at hx; obtain ⟨p, hp, e, -⟩ := hx; exact ⟨p, hp, e⟩
+        rw [repOf_iff ha hp] at hx ⊢
+        -- the values of the classes of the representations that `x` asks for
+        let R : Reps := fun g η z' => ∃ z, Classes.Same z z' ∧ RepOf ps g η z ∧ sizeOf z < sizeOf x
+        have hR : RespRep P R :=
+          ⟨fun e ⟨z, h1, h2⟩ => ⟨z, h1.trans (.step e), h2⟩, fun ⟨_, _, h2, _⟩ => repOf_sort h h2⟩
+        have h1 : p.reps R θ x := p.small hx fun g η z hz hs => ⟨z, .refl _, hz, hs⟩
+        have h2 : ∀ {u v}, Classes.Same u v → (p.reps R θ u ↔ p.reps R θ v) := fun hs => by
+          induction hs with
+          | step e => exact ⟨hr p hp hR e, hr p hp hR (Equivalent.eqv_symm e)⟩
+          | symm _ ih => exact ih.symm
+          | trans _ _ i1 i2 => exact i1.trans i2
+        exact p.small ((h2 hs).1 h1) fun g η z ⟨w, e1, e2, e3⟩ _ => ih g η w z (by omega) e1 e2
+    exact fun {_ _ _ _} he hx => key _ _ _ _ _ (Nat.lt_succ_self _) (.step he) hx
+
 variable (ha : Apart ps) (hs : ∀ c f, sort_equality P c = some f → ∃ p ∈ ps, p.eq = f)
 include ha hs
 

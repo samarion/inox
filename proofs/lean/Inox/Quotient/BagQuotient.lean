@@ -88,6 +88,34 @@ def Trees (O : Oracle) (P : Program) (N : Names) (Rep : Id → List Ty → Value
     Value → Prop :=
   Tree N (HasS O P (fieldShapes P) Rep (shapeT (argTy N.T θ)))
 
+/-- Equivalent values are trees alike, where they are of the shapes alike. -/
+theorem trees_ev {O : Oracle} {P : Program} {N : Names} (hR : O.Respects)
+    {Rep : Id → List Ty → Value → Prop} (hs : RespRep P Rep) {θ : List Ty} {x y : Value}
+    (h : Trees O P N Rep θ x) (he : equiv_value x y = true) : Trees O P N Rep θ y := by
+  unfold Trees at h ⊢
+  induction h generalizing y with
+  | leaf tps =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 he
+    cases ws with
+    | nil => exact .leaf tps
+    | cons => simp at h
+  | elem tps hk hn =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 he
+    match ws, h with
+    | [w, m], h =>
+      simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+      cases Classes.Same.scalar (.step h.2.1) rfl
+      exact .elem tps (hasS_ev hR hs hk h.1) hn
+    | [], h | [_], h | _ :: _ :: _ :: _, h => simp at h
+  | node tps op _ _ ihl ihr =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 he
+    match ws, h with
+    | [m, l, r], h =>
+      simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+      cases Classes.Same.scalar (.step h.1) rfl
+      exact .node tps op (ihl h.2.1) (ihr h.2.2.1)
+    | [], h | [_], h | [_, _], h | _ :: _ :: _ :: _ :: _, h => simp at h
+
 variable {Rep : Id → List Ty → Value → Prop} (hO : O.Sound)
 include T hO
 

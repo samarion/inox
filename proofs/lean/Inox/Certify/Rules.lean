@@ -11,6 +11,8 @@ import Inox.Rules.CycleBlock
 import Inox.Rules.EqLawsCheck
 import Inox.Rules.FactRules
 import Inox.Rules.BodyLam
+import Inox.ClassCodes
+import Inox.ExtCoherent
 import Inox.Rules.FRespectsGraph
 import Inox.Reached.BodyInstN
 import Inox.Reached.CondAlls

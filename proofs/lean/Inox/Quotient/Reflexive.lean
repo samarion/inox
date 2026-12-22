@@ -66,11 +66,52 @@ def ReadDiscipline (D : Rules) (O : Oracle) (P : Program)
   HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admitted O P T v = true →
     R D O P Rep Te (.fn (stA E ts) (stT E u)) v v
 
+/-- The value `v` is related to itself or, where `W` holds, is of the class of one that is. -/
+def NearV (W : Prop) (D : Rules) (O : Oracle) (P : Program) (Rep : Id → List Ty → Value → Prop)
+    (Te : List TypeBinding → List TypeBinding → Prop) (T : ST) (v : Value) : Prop :=
+  ∃ w, Classes.Same v w ∧ (w = v ∨ W) ∧ R D O P Rep Te T w w
+
+/-- The discipline, asked of the class of a function value where `W` holds: one that is equivalent
+obeys it. The values that are equivalent to one that satisfies this do too, which `ReadDiscipline`
+may not give: code that captures one value in a variable may be equivalent to code that captures
+equivalent values in two, and the check may need that these are the same. -/
+def ClassDiscipline (W : Prop) (D : Rules) (O : Oracle) (P : Program)
+    (Rep : Id → List Ty → Value → Prop) (Te : List TypeBinding → List TypeBinding → Prop) : Prop :=
+  HasQuotients P → ∀ T v ts u, erase T = .FunctionType ts u → admitted O P T v = true →
+    NearV W D O P Rep Te (.fn (stA E ts) (stT E u)) v
+
 end
 
 section
 variable {E : Bool → Id → Bool} {W : Id → List Ty → Prop} {D : Rules} {O : Oracle} {P : Program}
   {Te : List TypeBinding → List TypeBinding → Prop}
+
+theorem NearV.of {V : Prop} {Rep : Id → List Ty → Value → Prop} {T : ST} {v : Value}
+    (h : R D O P Rep Te T v v) : NearV V D O P Rep Te T v := ⟨v, .refl v, .inl rfl, h⟩
+
+theorem NearV.self {Rep : Id → List Ty → Value → Prop} {T : ST} {v : Value}
+    (h : NearV False D O P Rep Te T v) : R D O P Rep Te T v v :=
+  let ⟨_, _, hw, h⟩ := h; hw.resolve_right id ▸ h
+
+theorem ReadDiscipline.classes {V : Prop} {Rep : Id → List Ty → Value → Prop}
+    (h : ReadDiscipline E D O P Rep Te) : ClassDiscipline E V D O P Rep Te :=
+  fun hQ T v ts u hT ha => .of (h hQ T v ts u hT ha)
+
+/-- Values that are of the classes of values related to themselves are, as a list. -/
+theorem NearV.list {V : Prop} {Rep : Id → List Ty → Value → Prop} {f : Ty → ST} :
+    ∀ {ts : List Ty} {vs : List Value}, vs.length = ts.length →
+      (∀ p ∈ vs.zip ts, NearV V D O P Rep Te (f p.2) p.1) →
+        ∃ ws, Classes.Sames vs ws ∧ (ws = vs ∨ V) ∧ RL D O P Rep Te (ts.map f) ws ws
+  | [], [], _, _ => ⟨[], .nil, .inl rfl, .nil⟩
+  | t :: ts, v :: vs, hl, h => by
+    obtain ⟨w, h1, h2, h3⟩ := h (v, t) (by simp)
+    obtain ⟨ws, h4, h5, h6⟩ := NearV.list (f := f) (ts := ts) (vs := vs) (by simpa using hl)
+      fun p hp => h p (by simp [hp])
+    refine ⟨w :: ws, .cons h1 h4, ?_, .cons h3 h6⟩
+    rcases h2 with rfl | h2
+    · exact h5.imp (fun h => by rw [h]) id
+    · exact .inr h2
+  | [], _ :: _, hl, _ | _ :: _, [], hl, _ => by simp at hl
 
 /-- The discipline holds in a program without quotients. -/
 theorem discipline_of_noEq (h : ¬ HasQuotients P) : ReadDiscipline E D O P Rep Te :=
@@ -90,6 +131,10 @@ theorem discipline_closure {Rep : Id → List Ty → Value → Prop} {tys : List
 theorem stA_length : ∀ ts : List Ty, (stA E ts).length = ts.length
   | [] => rfl
   | t :: ts => by rw [stA, List.length_cons, stA_length ts, List.length_cons]
+
+theorem stA_eq_map : ∀ ts : List Ty, stA E ts = ts.map (stT E)
+  | [] => rfl
+  | t :: ts => by rw [stA, stA_eq_map ts, List.map_cons]
 
 theorem stA_get : ∀ {ts : List Ty} {i : Nat} {T : ST}, (stA E ts)[i]? = some T →
     ∃ t, ts[i]? = some t ∧ T = stT E t
@@ -185,24 +230,19 @@ variable (hO : O.Sound) (hL : Laws O P Rep)
   (hF : D.F = fieldShapes P)
   (hFT : ∀ c s θ ts, ctorSort P c = some s → W s θ → fieldTys P c θ = some ts →
     D.FT c θ = some (stA E ts))
-  (hQ : HasQuotients P) (hR : ReadDiscipline E D O P Rep Te)
+  (hQ : HasQuotients P) {V : Prop} (hR : ClassDiscipline E V D O P Rep Te)
 include hO hL hS hC hW hF hFT hQ hR
 
-/-- A typed value is related to itself. -/
-theorem r_refl {T : Ty} {v : Value} (h : HasE O P T v) :
-    okT E W T → R D O P Rep Te (stT E T) v v := by
+/-- A typed value is related to itself, or of the class of one that is. -/
+theorem r_near {T : Ty} {v : Value} (h : HasE O P T v) :
+    okT E W T → NearV V D O P Rep Te (stT E T) v := by
   have cmp : ∀ {T : Ty} {v : Value}, HasE O P T v → cmpT E false T = true →
-      R D O P Rep Te (stT E T) v v := fun h hc => by
+      NearV V D O P Rep Te (stT E T) v := fun h hc => by
     rw [stT_cmp hc]
-    refine .sh (alike_refl hO hL ⟨?_, pos_of_hasE hC h hc⟩)
+    refine .of (.sh (alike_refl hO hL ⟨?_, pos_of_hasE hC h hc⟩))
     rw [hF]; exact hasS_of_hasE hC hO hL hS h hc
-  have lists : ∀ {ts : List Ty} {vs : List Value}, vs.length = ts.length →
-      (∀ p ∈ vs.zip ts, R D O P Rep Te (stT E p.2) p.1 p.1) →
-        RL D O P Rep Te (stA E ts) vs vs := fun hl h =>
-    .of (by rw [stA_length, hl]) (by rw [stA_length, hl]) fun i T a b e1 e2 e3 => by
-      rw [e2] at e3; cases e3
-      obtain ⟨t, ht, rfl⟩ := stA_get e1
-      exact h (a, t) (mem_zip_iff.2 ⟨i, e2, ht⟩)
+  have eqs : ∀ {α : Type} {x y : α} (f : α → Value), y = x ∨ V → f y = f x ∨ V :=
+    fun f h => h.imp (congrArg f) id
   induction h with
   | @prim T v h =>
     intro hk
@@ -215,7 +255,10 @@ theorem r_refl {T : Ty} {v : Value} (h : HasE O P T v) :
     · exact cmp (.tuple hl h) hc
     · simp only [cmpT] at hc
       simp only [stT, hc, Bool.false_eq_true, ite_false]
-      exact r_tup (lists hl fun p hp => ih p hp (okA_mem hk _ (List.of_mem_zip (a := p.1) hp).2))
+      obtain ⟨ws, h1, h2, h3⟩ := NearV.list (f := stT E) hl fun p hp =>
+        ih p hp (okA_mem hk _ (List.of_mem_zip (a := p.1) hp).2)
+      rw [← stA_eq_map] at h3
+      exact ⟨.TupleV ws, h1.map Value.TupleV fun _ _ h => Equivalent.ev_tuple h, eqs _ h2, r_tup h3⟩
   | set h _ => intro hk; exact cmp (.set h) hk
   | bag h h1 h2 _ => intro hk; exact cmp (.bag h h1 h2) hk
   | @map u w kt vt xs d h1 h2 h3 _ ih2 ih3 =>
@@ -224,13 +267,45 @@ theorem r_refl {T : Ty} {v : Value} (h : HasE O P T v) :
     by_cases hc : cmpT E false w = true
     · exact cmp (.map h1 h2 h3) (by simp [cmpT, hk.1, hc])
     · simp only [stT, hc, hk.1, Bool.and_false, Bool.false_eq_true, ite_false]
-      have m : MapIn (Good O P D.F Rep (shapeT u))
-          (fun a => R D O P Rep Te (stT E w) a a) xs := fun x a hx =>
-        ⟨⟨by rw [hF]; exact hasS_of_hasE hC hO hL hS (h1 x a hx) hk.1, pos_of_hasE hC (h1 x a hx) hk.1⟩,
-          ih2 x a hx hk.2⟩
-      exact r_map.2 ⟨fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩,
-        fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩, ih3 hk.2, fun k _ =>
-          mapGetB_in (CV := fun a => R D O P Rep Te (stT E w) a a) (ih3 hk.2) m⟩
+      -- the same keys, with values related to themselves
+      have go : ∀ xs : List MapEntry, (∀ x a, MapEntry.MapEntry x a ∈ xs → HasE O P u x) →
+          (∀ x a, MapEntry.MapEntry x a ∈ xs → NearV V D O P Rep Te (stT E w) a) →
+          ∃ ys, Classes.Gen Equivalent.EM xs ys ∧ (ys = xs ∨ V) ∧
+            MapIn (Good O P D.F Rep (shapeT u)) (fun a => R D O P Rep Te (stT E w) a a) ys := by
+        intro xs
+        induction xs with
+        | nil => intro _ _; exact ⟨[], .step (Equivalent.map_refl' _), .inl rfl, fun x a hx => by cases hx⟩
+        | cons e xs ih =>
+          obtain ⟨k, a⟩ := e
+          intro g1 g2
+          obtain ⟨b, e1, e2, e3⟩ := g2 k a (.head _)
+          obtain ⟨ys, f1, f2, f3⟩ := ih (fun x a m => g1 x a (.tail _ m)) fun x a m => g2 x a (.tail _ m)
+          refine ⟨.MapEntry k b :: ys, ?_, ?_, fun x c hx => ?_⟩
+          · refine .trans (b := .MapEntry k b :: xs) (e1.map (fun a => .MapEntry k a :: xs)
+              fun a b h => ?_) (f1.map (fun l => .MapEntry k b :: l) fun l l' h => ?_)
+            · simp only [Equivalent.EM, Equivalent.map_cons, Bool.and_eq_true]
+              exact ⟨⟨Equivalent.eqv_refl k, h⟩, Equivalent.map_refl' xs⟩
+            · simp only [Equivalent.EM, Equivalent.map_cons, Bool.and_eq_true]
+              exact ⟨⟨Equivalent.eqv_refl k, Equivalent.eqv_refl b⟩, h⟩
+          · rcases e2 with rfl | e2
+            · exact f2.imp (fun h => by rw [h]) id
+            · exact .inr e2
+          · rcases List.mem_cons.1 hx with e | hx
+            · cases e
+              have hk' := g1 k a (.head _)
+              exact ⟨⟨by rw [hF]; exact hasS_of_hasE hC hO hL hS hk' hk.1, pos_of_hasE hC hk' hk.1⟩, e3⟩
+            · exact f3 x c hx
+      obtain ⟨ys, g1, g2, m⟩ := go xs h1 fun x a hx => ih2 x a hx hk.2
+      obtain ⟨d', d1, d2, d3⟩ := ih3 hk.2
+      refine ⟨.MapV kt vt ys d', .trans (g1.map (fun l => Value.MapV kt vt l d) fun l l' h =>
+          Equivalent.ev_map h (Equivalent.eqv_refl d)) (d1.map (fun d => Value.MapV kt vt ys d) fun a b h =>
+          Equivalent.ev_map (Equivalent.map_refl' ys) h), ?_, ?_⟩
+      · rcases g2 with rfl | g2
+        · exact eqs _ d2
+        · exact .inr g2
+      · exact r_map.2 ⟨fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩,
+          fun x a hx => ⟨(m x a hx).1, a, (m x a hx).2⟩, d3, fun k _ =>
+            mapGetB_in (CV := fun a => R D O P Rep Te (stT E w) a a) d3 m⟩
   | @adt s c tps ts vs hs hf hl h ht ih =>
     intro hk
     by_cases hc : cmpT E false (.ADTType s tps) = true
@@ -239,59 +314,76 @@ theorem r_refl {T : Ty} {v : Value} (h : HasE O P T v) :
       obtain ⟨he, hts⟩ := hW c s tps ts hs hw hf
       simp only [cmpT] at hc
       simp only [stT, hc, Bool.false_eq_true, ite_false]
-      have v : Valid O P c tps vs := let ⟨_, _, ht⟩ := ht; .typed ht
-      exact r_adt hs he (hFT c s tps ts hs hw hf)
-        (lists hl fun p hp => ih p hp (hts _ (List.of_mem_zip (a := p.1) hp).2)) v v
+      obtain ⟨ws, h1, h2, h3⟩ := NearV.list (f := stT E) hl fun p hp =>
+        ih p hp (hts _ (List.of_mem_zip (a := p.1) hp).2)
+      rw [← stA_eq_map] at h3
+      have v : Valid O P c tps ws := (valid_class h1).1 (let ⟨_, _, ht⟩ := ht; .typed ht)
+      exact ⟨.ADTV c tps ws, h1.map (Value.ADTV c tps) fun _ _ h => Equivalent.ev_adt h, eqs _ h2,
+        r_adt hs he (hFT c s tps ts hs hw hf) h3 v v⟩
   | clo e h => intro _; rw [stT]; exact hR hQ _ _ _ _ e h
   | prop => intro hk; simp [okT, cmpT] at hk
 
 variable {P0 : Program} (hT : O.TypingWF P0)
 include hT
 
-/-- A value of a type is related to itself. -/
-theorem r_refl_type {env : Env} {T : Ty} {v : Value}
+/-- A value of a type is related to itself, or of the class of one that is. -/
+theorem r_near_type {env : Env} {T : Ty} {v : Value}
     (hk : okT E W (erase (resolveT (env_types env) T))) (h : O.has_type P env v T = true) :
-    R D O P Rep Te (stT E (erase (resolveT (env_types env) T))) v v :=
-  r_refl hO hL hS hC hW hF hFT hQ hR
+    NearV V D O P Rep Te (stT E (erase (resolveT (env_types env) T))) v :=
+  r_near hO hL hS hC hW hF hFT hQ hR
     (hasE_of_type hT hO _ v (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) hk
 
-/-- Values of the types of a list are related to themselves. -/
-theorem rl_refl_types {env : Env} {ts : List Ty} {vs : List Value}
+/-- Values of the types of a list are related to themselves, or of the classes of such values. -/
+theorem rl_near_types {env : Env} {ts : List Ty} {vs : List Value}
     (hk : ∀ t ∈ erase_all (resolveA (env_types env) ts), okT E W t)
     (h : O.have_types P env vs ts = true) :
-    RL D O P Rep Te (stA E (erase_all (resolveA (env_types env) ts))) vs vs := by
+    ∃ ws, Classes.Sames vs ws ∧ (ws = vs ∨ V) ∧
+      RL D O P Rep Te (stA E (erase_all (resolveA (env_types env) ts))) ws ws := by
   obtain ⟨h1, h2⟩ := erased_types (H := HasE O P) hT hO rfl (fun w _ env T he h => he ▸
     hasE_of_type hT hO _ w (Nat.lt_succ_self _) _ env T (Nat.lt_succ_self _) h) h
-  refine .of (by rw [stA_length, h1]) (by rw [stA_length, h1]) fun i T a b e1 e2 e3 => ?_
-  rw [e2] at e3; cases e3
-  obtain ⟨t, ht, rfl⟩ := stA_get e1
-  exact r_refl hO hL hS hC hW hF hFT hQ hR (h2 (a, t) (mem_zip_iff.2 ⟨i, e2, ht⟩))
-    (hk t (List.mem_iff_getElem?.2 ⟨i, ht⟩))
+  rw [stA_eq_map]
+  exact NearV.list h1 fun p hp => r_near hO hL hS hC hW hF hFT hQ hR (h2 p hp)
+    (hk _ (List.of_mem_zip (a := p.1) hp).2)
 
-/-- Values of the types of the variables of a query are related to themselves. -/
-theorem rl_refl_vars {bs : List Binding} : ∀ {ts : List Ty} {vs : List Value},
-    (∀ t ∈ ts, okT E W (erase (resolveT [] t))) →
-      List.Forall₂ (fun v T => O.has_type P (.Env [] bs) v T = true) vs ts →
-        RL D O P Rep Te (ts.map fun t => stT E (erase (resolveT [] t))) vs vs := by
-  intro ts vs hk h
+/-- Values of the types of the variables of a query are related to themselves, or of the classes of
+such values. -/
+theorem rl_near_vars {bs : List Binding} {ts : List Ty} {vs : List Value}
+    (hk : ∀ t ∈ ts, okT E W (erase (resolveT [] t)))
+    (h : List.Forall₂ (fun v T => O.has_type P (.Env [] bs) v T = true) vs ts) :
+    ∃ ws, Classes.Sames vs ws ∧ (ws = vs ∨ V) ∧
+      RL D O P Rep Te (ts.map fun t => stT E (erase (resolveT [] t))) ws ws := by
+  refine NearV.list (f := fun t => stT E (erase (resolveT [] t))) h.length_eq ?_
   induction h with
-  | nil => exact .nil
+  | nil => intro p hp; cases hp
   | cons h _ ih =>
-    exact .cons (r_refl_type hO hL hS hC hW hF hFT hQ hR hT (env := .Env [] bs)
-      (hk _ List.mem_cons_self) h)
-      (ih fun t m => hk t (List.mem_cons_of_mem _ m))
+    intro p hp
+    rcases List.mem_cons.1 hp with rfl | hp
+    · exact r_near_type hO hL hS hC hW hF hFT hQ hR hT (env := .Env [] bs)
+        (hk _ List.mem_cons_self) h
+    · exact ih (fun t m => hk t (List.mem_cons_of_mem _ m)) p hp
 
 end
 
+/-- A typed value is related to itself, where the function values obey the discipline. -/
+theorem r_refl {Rep : Id → List Ty → Value → Prop} (hO : O.Sound) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x) (hC : SortsCmp E P)
+    (hW : SortsOk E P W) (hF : D.F = fieldShapes P)
+    (hFT : ∀ c s θ ts, ctorSort P c = some s → W s θ → fieldTys P c θ = some ts →
+      D.FT c θ = some (stA E ts))
+    (hQ : HasQuotients P) (hR : ReadDiscipline E D O P Rep Te) {T : Ty} {v : Value}
+    (h : HasE O P T v) (hk : okT E W T) : R D O P Rep Te (stT E T) v v :=
+  (r_near hO hL hS hC hW hF hFT hQ hR.classes h hk).self
+
 /-- The assumption of the solver on a program with quotients, from the laws of its functions, the
-check of its bodies and constraints and the discipline of its function values. -/
-theorem quotientAssumption_of {P0 : Program} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
+check of its bodies and constraints and the discipline of its function values, up to equivalent
+code where this has equivalent results. -/
+theorem quotientAssumption_of_classes {P0 : Program} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
     {qs : List Expr} (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
     (hS : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x)
     (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
       Rep f tps y → Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] =
         .Ok (.BoolV true))
-    (hR : ReadDiscipline E D O P Rep Te) (hA : ¬ HasQuotients P → A = fun _ => none)
+    (hR : ClassDiscipline E (Coded O P Rep) D O P Rep Te) (hA : ¬ HasQuotients P → A = fun _ => none)
     (h : HasQuotients P → Checked D O P Rep Te A)
     (hC : SortsCmp E P) (hW : SortsOk E P W) (hF : D.F = fieldShapes P)
     (hFT : ∀ c s θ ts, ctorSort P c = some s → W s θ → fieldTys P c θ = some ts →
@@ -321,9 +413,36 @@ theorem quotientAssumption_of {P0 : Program} {A : Id → Option (List Ty)} {vars
     obtain ⟨g', tparams', params', ptypes', r', body', bs, e1, -, e2⟩ := ht
     simp only [funs] at h1
     rw [h1] at e1; cases e1
-    exact rl_refl_types hO hL hS hC hW hF hFT hQ hR hT (env := .Env (bind_types tparams θ []) _) h3 e2
+    exact rl_near_types hO hL hS hC hW hF hFT hQ hR hT (env := .Env (bind_types tparams θ []) _) h3 e2
   · exact readsChosen_of hO hL (h hQ) hch
-      (fun vs bs _ ht => rl_refl_vars hO hL hS hC hW hF hFT hQ hR hT hv ht) hq
+      (fun vs bs _ ht => rl_near_vars hO hL hS hC hW hF hFT hQ hR hT hv ht) hq
+
+/-- The assumption of the solver on a program with quotients, from the laws of its functions, the
+check of its bodies and constraints and the discipline of its function values. -/
+theorem quotientAssumption_of {P0 : Program} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
+    {qs : List Expr} (hO : O.Sound) (hT : O.TypingWF P0) (hL : Laws O P Rep)
+    (hS : ∀ f tps x, TypedRep (CmpArgs E) O P f tps x → Rep f tps x)
+    (hE : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
+      Rep f tps y → Veq O P x y true → ∃ n, call O P false n f tps [] [x, y] =
+        .Ok (.BoolV true))
+    (hR : ReadDiscipline E D O P Rep Te) (hA : ¬ HasQuotients P → A = fun _ => none)
+    (h : HasQuotients P → Checked D O P Rep Te A)
+    (hC : SortsCmp E P) (hW : SortsOk E P W) (hF : D.F = fieldShapes P)
+    (hFT : ∀ c s θ ts, ctorSort P c = some s → W s θ → fieldTys P c θ = some ts →
+    D.FT c θ = some (stA E ts))
+    (hTe : ∀ a b, Te a b → SameTys O a b)
+    (hN : ∀ c θ Ts, D.FT c θ = some Ts → ∀ T ∈ Ts, T.Plain) (hCap : ∀ T, D.Cap T → T.Plain)
+    (hB : ∀ f θ, A f = some θ → ∃ g tparams params ptypes r body U,
+      lookup_fun (funs P) f = .Ok (.FunDef g tparams params ptypes r body) ∧
+        tparams.length = θ.length ∧
+        (∀ t ∈ erase_all (resolveA (bind_types tparams θ []) ptypes), okT E W t) ∧
+        D.Body f (bind_types tparams θ [])
+          (stA E (erase_all (resolveA (bind_types tparams θ []) ptypes))) U ∧ U.Plain)
+    (hv : ∀ t ∈ vars.map Prod.snd, okT E W (erase (resolveT [] t)))
+    (hq : ∀ q ∈ qs, ∃ T : ST, T.Truthy ∧ J D O P []
+      ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) q T) :
+    QuotientAssumption Rep O P (fieldShapes P) A vars qs :=
+  quotientAssumption_of_classes hO hT hL hS hE hR.classes hA h hC hW hF hFT hTe hN hCap hB hv hq
 
 end
 

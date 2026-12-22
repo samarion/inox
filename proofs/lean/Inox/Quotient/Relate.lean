@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Quotient.Judge
+import Inox.Quotient.RespRep
 
 /-!
 # The relation of values that can't be told apart
@@ -420,12 +421,6 @@ theorem r_left (hO : O.Sound) (hL : Laws O P Rep)
 section
 variable (hO : O.Sound) (hL : Laws O P Rep)
 include hO
-
-omit hO in
-theorem mem_zip_iff {α β : Type} {xs : List α} {ys : List β} {p : α × β} :
-    p ∈ xs.zip ys ↔ ∃ i : Nat, xs[i]? = some p.1 ∧ ys[i]? = some p.2 := by
-  rw [List.mem_iff_getElem?]
-  simp only [List.getElem?_zip_eq_some]
 
 /-- Lists of values of shapes that are alike position by position are those that compare
 equal. -/

@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Quotient.ClassAdmission
 import Inox.Quotient.RealQuotient
 import Inox.Quotient.SetProgram
 
@@ -10,6 +11,9 @@ reals. The operations on reals have no function in the encoding, so that the con
 fractions of reals. Without the laws of these operations, the check rejects them (`rejected`), as
 the parts of an operation differ between the fractions of a real. With the laws, which come from the
 encoder's reals (`Reals.exps_law`), the program and the constraints pass (`checks`).
+
+The assumption holds for an oracle that admits exactly the closures that are equivalent to ones that
+obey the discipline, and for all constraints that pass the check (`exact`).
 -/
 
 namespace Inox.Quotient.RealProgram
@@ -241,16 +245,74 @@ theorem declared : decls.Laws prog O (RepP hO hT) := by
     · exact Reals.claws_law reals hO (rep_real hO hT) p hp
     · exact Sets.claws_law sets hO (laws hO hT) (rep_set hO hT) rfl p hp
 
+/-- What the solver assumes holds of the program and of all constraints that pass the check, for an
+oracle whose closures are of the classes of some that obey the discipline. -/
+theorem assumption_of_classes {vars : List (Id × Ty)} {qs : List Expr}
+    (hc : decls.check prog vars qs = true)
+    (hR : ClassDiscipline decls.E (Coded O prog (RepP hO hT)) (decls.rules prog O) O prog (RepP hO hT)
+      (SameTys O)) :
+    QuotientAssumption (RepP hO hT) O prog (fieldShapes prog) decls.A vars qs :=
+  assumption_of_check_classes hc hO hT (laws hO hT)
+    (fun _ _ _ h => typed_of_parts (apart hO hT) (covered hO hT) h)
+    (fun _ _ _ _ _ hc hx hy h => equal_of_parts (apart hO hT) (covered hO hT) hc hx hy h)
+    (declared hO hT) hR
+
 /-- What the solver assumes holds of the program and the constraints, for an oracle that admits
 no closures in the program but those of literals. -/
 theorem assumption_of (ha : ∀ t v, O.admits prog t v = false) :
     QuotientAssumption (RepP hO hT) O prog (fieldShapes prog) decls.A vars constraints :=
-  assumption_of_check checks hO hT (laws hO hT)
-    (fun _ _ _ h => typed_of_parts (apart hO hT) (covered hO hT) h)
-    (fun _ _ _ _ _ hc hx hy h => equal_of_parts (apart hO hT) (covered hO hT) hc hx hy h)
-    (declared hO hT) (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
+  assumption_of_classes hO hT checks (ReadDiscipline.classes
+    (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h))
+
+/-- Equivalent values are representations alike. -/
+theorem resp (hR : O.Respects) : RespRep prog (RepP hO hT) :=
+  repOf_resp (apart hO hT) (fun p hp => by
+    simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact ⟨"Real", rfl⟩
+    · exact ⟨"Set", rfl⟩) fun p hp {_ _ _ _} hs he h => by
+    simp only [quots, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact Reals.frac_ev names h he
+    · exact Sets.trees_ev hR hs h he
+
+/-- The representations are the same for oracles that differ in the closures that they admit. -/
+theorem rep_same {O' : Oracle} (hO' : O'.Sound) {P1 : Program} (hT' : O'.TypingWF P1)
+    (h : SameData O O') : RepP hO hT = RepP hO' hT' :=
+  repOf_same (.cons ⟨rfl, rfl⟩ (.cons ⟨rfl, by
+    funext R θ
+    show Sets.Trees O prog SetProgram.names R θ = Sets.Trees O' prog SetProgram.names R θ
+    unfold Sets.Trees
+    rw [hasS_same h]⟩ .nil))
 
 end
+
+/-- The invariant of fractions is first-order. -/
+def invs : InvDecls where
+  fo := ["fraction_inv"]
+  ho := ["fraction_inv", "included", "treeContains", "subset"]
+  un := ["fraction_inv", "included", "treeContains", "subset", "fraction_eq", "sameElements"]
+
+theorem checks_inv : checkInvs prog decls invs = true := by decide +kernel
+
+/-- Some oracle admits exactly the closures that are equivalent to ones that obey its discipline,
+and what the solver assumes holds of the program and of all constraints that pass the check. The
+program has templates, whose laws are those of the operations on reals. -/
+theorem exact : ∃ (O : Oracle) (hO : O.Sound) (P0 : Program) (hT : O.TypingWF P0), O.Respects ∧
+    (∀ T v, O.admits prog T v = true ↔ ClassDisciplined decls.E (decls.rules prog O) O prog
+      (RepP hO hT) (SameTys O) T v) ∧
+    ∀ (vars : List (Id × Ty)) (qs : List Expr), decls.check prog vars qs = true →
+      QuotientAssumption (RepP hO hT) O prog (fieldShapes prog) decls.A vars qs := by
+  have h₀ : Admission prog fun _ _ _ => true := ⟨fun _ _ _ _ _ => rfl, fun _ _ => rfl⟩
+  obtain ⟨a, ha, -, h⟩ := exists_exact_classes_checked (E := decls.E) (dc := decls) checks_inv
+    (resp h₀.sound h₀.typingWF h₀.respects) (.inl (by decide +kernel)) h₀
+    (laws h₀.sound h₀.typingWF)
+  rw [rep_same h₀.sound h₀.typingWF ha.sound ha.typingWF (admitting_same _ a)] at h
+  exact ⟨_, ha.sound, _, ha.typingWF, ha.respects, h, fun vars qs hc =>
+    assumption_of_classes ha.sound ha.typingWF hc (classDiscipline_of_admits
+      (coded_of ha.sound ha.respects ha.typingWF
+        (Rules.extRespects_of_noExt ha.sound ha.respects rfl) (resp ha.sound ha.typingWF ha.respects))
+      .refl fun _ T v hv => (h T v).1 hv)⟩
 
 open Classical in
 /-- An oracle that admits no closures in the program but those of literals. -/

@@ -466,21 +466,28 @@ theorem checkInvs_det {W : Id → List Ty → Bool} (hT : O.TypingWF P0) (hW : D
   exact invDet_props hT hO (checkInvs_ho h) (checkInvs_un h) (checkInvs_eqs h)
     (fun _ => checkInvs_sub h) (checkInvs_bools h) (propsB_ok hl.1.2.2) h1 h2 quantT_ok hW hB
 
-theorem checkInvs_alike {Rep : Id → List Ty → Value → Prop}
+omit hO in
+/-- An invariant that the check accepts is first-order, or the values that programs compute or compare
+hold no function. -/
+theorem checkInvs_kept {Rep : Id → List Ty → Value → Prop}
     (hR : ((sorts P).all fun | .Sort s _ _ _ => invOf P I.fo s) = true ∨ ∀ f θ x, Rep f θ x → NoFn x)
-    {Te : List TypeBinding → List TypeBinding → Prop} : InvAlike (dc.rules P O) O P Rep Te := by
-  intro c k s fs n ys f eq θ xs hc hl ⟨s', hk⟩
-  obtain ⟨h1, h3⟩ := checkInvs_sort h hl
-  intro _ _ _ _ _ _ _ _
+    {Te : List TypeBinding → List TypeBinding → Prop} {c k s : Id} {fs : List Param} {n : Id}
+    {ys : List Id} {f : Id} {eq : Option Id} {θ : List Ty} {xs : List Value}
+    (hc : lookup_ctor (ctors P) c = .Ok (.Constructor k s fs))
+    (hl : lookup_sort (sorts P) s = .Ok (.Sort n ys (some f) eq))
+    (hk : Kept (dc.rules P O) O P Rep Te c θ xs) :
+    I.fo.contains f = true ∨ NoFn (.ADTV c θ xs) := by
+  obtain ⟨s', hk⟩ := hk
+  obtain ⟨-, h3⟩ := checkInvs_sort h hl
   by_cases hf : I.fo.contains f = true
-  · exact (checkInvs_fo h).taken hO hf θ _
+  · exact .inl hf
   have h3 := h3.resolve_left hf
   have hR := hR.resolve_left fun h => by
     obtain ⟨hm, _, _, _, e⟩ := lookup_sort_spec hl
     have := List.all_eq_true.1 h _ hm
     cases e
     simp only [invOf, hl, hf, Bool.false_eq_true] at this
-  refine checkInvs_taken h hO h1 θ ?_
+  refine .inr ?_
   rcases hk with hk | hk
   · exact noFn_hasS hR hk
   have hN : ∀ c s θ Ts, ctorSort P c = some s → inList I.noFn s θ = true →
@@ -525,6 +532,22 @@ theorem checkInvs_alike {Rep : Id → List Ty → Value → Prop}
   cases this with
   | scalar h => cases h
   | tup h => exact .adt h
+
+/-- The invariants that the check accepts accept the same values of the classes of those that programs
+compute or compare, whatever is assumed of propositions. -/
+theorem checkInvs_classes {Rep : Id → List Ty → Value → Prop}
+    (hR : ((sorts P).all fun | .Sort s _ _ _ => invOf P I.fo s) = true ∨ ∀ f θ x, Rep f θ x → NoFn x)
+    {Te : List TypeBinding → List TypeBinding → Prop} : InvClasses (dc.rules P O) O P Rep Te := by
+  intro c k s fs n ys f eq θ xs hc hl ⟨zs, hs, hk⟩ _ _ _ _ _ _ _ _
+  rcases checkInvs_kept h hR hc hl hk with hf | hn
+  · exact (checkInvs_fo h).taken hO hf θ _
+  · exact checkInvs_taken h hO (checkInvs_sort h hl).1 θ ((noFn_class (hs.map (Value.ADTV c θ)
+      fun _ _ h => Equivalent.ev_adt h)).2 hn)
+
+theorem checkInvs_alike {Rep : Id → List Ty → Value → Prop}
+    (hR : ((sorts P).all fun | .Sort s _ _ _ => invOf P I.fo s) = true ∨ ∀ f θ x, Rep f θ x → NoFn x)
+    {Te : List TypeBinding → List TypeBinding → Prop} : InvAlike (dc.rules P O) O P Rep Te :=
+  InvClasses.alike fun hc hl hk => checkInvs_classes h hO hR hc hl hk
 
 omit h hO in
 theorem checkData_bools {E : Bool → Id → Bool} (hP : checkData E P I = true)

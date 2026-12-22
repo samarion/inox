@@ -12,7 +12,7 @@ check accepts it when these values are related to themselves (`rl_bound`) and ar
 environments (`sq_bound`):
 
 - the values of a type without functions, whose sorts have no invariant, either have the type or
-  don't (`wfc_det`), and those that have it are related to themselves (`r_refl_type`);
+  don't (`wfc_det`), and those that have it are related to themselves (`r_near_type`);
 - the function values of a function type obey the discipline, which the oracle asks of those that it
   admits (`ReadDiscipline`), whether or not their typing is determined.
 -/
@@ -161,6 +161,50 @@ inductive NoFn : Value → Prop where
   | map {k t : Ty} {xs : List MapEntry} {d : Value} : (∀ x v, MapEntry.MapEntry x v ∈ xs → NoFn x) →
       (∀ x v, MapEntry.MapEntry x v ∈ xs → NoFn v) → NoFn d → NoFn (.MapV k t xs d)
   | adt {c : Id} {tps : List Ty} {xs : List Value} : (∀ x ∈ xs, NoFn x) → NoFn (.ADTV c tps xs)
+
+/-- Values equivalent to one that holds no function hold none. -/
+theorem noFn_ev {v w : Value} (h : NoFn v) (hw : equiv_value v w = true) : NoFn w := by
+  induction h generalizing w with
+  | scalar h =>
+    rcases Equivalent.eqv_scalar_or hw with rfl | ⟨h', -⟩
+    · exact .scalar h
+    · rw [h] at h'; cases h'
+  | tup _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .tup fun y hy => ?_
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
+    obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
+    exact ih x (List.mem_of_getElem? hx) e
+  | set _ ih =>
+    obtain ⟨u, ws, rfl, -, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .set fun y hy => ?_
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
+    obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
+    exact ih x (List.mem_of_getElem? hx) e
+  | bag _ ih =>
+    obtain ⟨u, ws, rfl, -, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .bag fun y n hy => ?_
+    obtain ⟨x, hx, e⟩ := bag_ev_mem h y n hy
+    exact ih x n hx e
+  | map _ _ _ ih1 ih2 ih3 =>
+    obtain ⟨k2, t2, ys, e, rfl, -, -, h, hd⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .map (fun k v hm => ?_) (fun k v hm => ?_) (ih3 hd)
+    · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
+      exact ih1 k' v' m e1
+    · obtain ⟨k', v', m, e1, e2⟩ := map_ev_mem h k v hm
+      exact ih2 k' v' m e2
+  | adt _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .adt fun y hy => ?_
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
+    obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
+    exact ih x (List.mem_of_getElem? hx) e
+
+theorem noFn_class {v w : Value} (h : Classes.Same v w) : NoFn v ↔ NoFn w := by
+  induction h with
+  | step h => exact ⟨fun hv => noFn_ev hv h, fun hw => noFn_ev hw (Equivalent.eqv_symm h)⟩
+  | symm _ ih => exact ih.symm
+  | trans _ _ i1 i2 => exact i1.trans i2
 
 /-- The values of the variables hold no function. -/
 def NoFnEnv (vs : List Binding) : Prop := ∀ x v, Binding.Binding x v ∈ vs → NoFn v
@@ -826,18 +870,19 @@ variable {E : Bool → Id → Bool} {W : List (Id × List Ty)} {V : Id → List 
   (hW : SortsOk E P fun s ts => (s, ts) ∈ W) (hV : DetSorts P V) (hF : D.F = fieldShapes P)
   (hFT : ∀ c s θ ts, ctorSort P c = some s → (s, θ) ∈ W → fieldTys P c θ = some ts →
     D.FT c θ = some (stA E ts))
-  (hQ : HasQuotients P) (hR : ReadDiscipline E D O P Rep Te)
+  (hQ : HasQuotients P) {C : Prop} (hR : ClassDiscipline E C D O P Rep Te)
 include hO hT hL hS hC hW hV hF hFT hQ hR
 
-/-- A value that an accepted type doesn't rule out is related to itself. -/
+/-- A value that an accepted type doesn't rule out is related to itself, or of the class of one that
+is. -/
 theorem r_open {v : Value} {t : Ty} (hb : bndB E W V t = true)
     (h : ¬O.DetC SQ (.has_type P (.Env [] []) v t) false) :
-    R D O P Rep Te (stT E t) v v := by
+    NearV C D O P Rep Te (stT E t) v := by
   simp only [bndB, Bool.and_eq_true, Bool.or_eq_true] at hb
   obtain ⟨⟨hs, hk⟩, hd | hf⟩ := hb
   · have e : erase (resolveT (env_types (.Env [] [])) t) = t := by
       simp only [env_types, resolveT_nil, erase_simple t hs]
-    have := r_refl_type hO hL hS hC hW hF hFT hQ hR hT (env := .Env [] []) (T := t) (v := v)
+    have := r_near_type hO hL hS hC hW hF hFT hQ hR hT (env := .Env [] []) (T := t) (v := v)
     rw [e] at this
     refine this (okB_ok hk) ?_
     obtain ⟨β, d⟩ := wfc_det hT hO.toSoundRest hV (v := v) (vs := []) hd
@@ -853,24 +898,29 @@ theorem r_open {v : Value} {t : Ty} (hb : bndB E W V t = true)
     exact hR hQ _ v ts u (erase_simple _ hs) hn
 
 /-- The values that a quantifier with variables of accepted types ranges over are related to
-themselves. -/
+themselves, or of the classes of such values. -/
 theorem rl_bound {tys : List TypeBinding} {bs : List Binding} {ps : List Param} {xs : List Value}
     (hb : ∀ t ∈ resolveA tys (param_types ps), bndB E W V t = true)
     (hs : simpleA (resolveA tys (param_types ps)) = true)
     (h : O.WFC (.params_have_types P (.Env tys bs) xs ps) →
       O.params_have_types P (.Env tys bs) xs ps = true) :
-    RL D O P Rep Te (stA E (resolveA tys (param_types ps))) xs xs := by
+    ∃ us, Classes.Sames xs us ∧ (us = xs ∨ C) ∧
+      RL D O P Rep Te (stA E (resolveA tys (param_types ps))) us us := by
   have hn := open_params hT hs fun d => by
     have := h ⟨_, d⟩
     rw [show O.params_have_types P (.Env tys bs) xs ps = false from hT.detC _ _ d] at this
     cases this
   clear h hs
   generalize resolveA tys (param_types ps) = ts at hb hn
+  rw [stA_eq_map]
+  refine NearV.list hn.length_eq ?_
   induction hn with
-  | nil => exact .nil
+  | nil => intro p hp; cases hp
   | cons h1 _ ih =>
-    exact .cons (r_open hO hT hL hS hC hW hV hF hFT hQ hR (hb _ (.head _)) h1)
-      (ih fun t m => hb t (.tail _ m))
+    intro p hp
+    rcases List.mem_cons.1 hp with rfl | hp
+    · exact r_open hO hT hL hS hC hW hV hF hFT hQ hR (hb _ (.head _)) h1
+    · exact ih (fun t m => hb t (.tail _ m)) p hp
 
 end
 
