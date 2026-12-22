@@ -3882,28 +3882,23 @@ one for each type without refinements. -/
         | _ => acc) acc
     | _ => acc) []
 
-/-- The graphs of their own of the types of the fields of function values of the sorts of the
-input, at the type arguments of the instances that are matched, of integers and Booleans, that
-neither `ψ` nor a graph of `L` applies (`fnTyGraph`), one for each type without refinements: the
-fields matched with them, and the graphs. -/
-@[irreducible] def fieldCodeGraphs (R : InputRead) (L : Link) : List (Id × Id) × List (Id × Ty) :=
+/-- The graphs that apply the function values of the fields of the sorts of the input, at the type
+arguments of the instances that are matched, of integers and Booleans, that `ψ` doesn't apply: those
+of `cg` and `wg` of the type of the field (`fnTyGraph`). A graph of `wa` is of function values that
+nothing else applies (`waCheck`), so none is matched with a field. -/
+@[irreducible] def fieldCodeGraphs (R : InputRead) (L : Link) : List (Id × Id) :=
   R.ctors.foldl (fun acc c => match c with
-    | .Constructor _ _ fs => fs.foldl (fun (ψf, wf) p => match p with
+    | .Constructor _ _ fs => fs.foldl (fun ψf p => match p with
       | .Param f _ =>
-        if (L.ψ.lookup f).isSome || ψf.any (·.1 == f) then (ψf, wf) else
+        if (L.ψ.lookup f).isSome || ψf.any (·.1 == f) then ψf else
         match L.fieldFnTy R f with
         | some (.FunctionType As B) =>
           let T := erase (.FunctionType As B)
-          if !(As.all intOrBool && intOrBool B) then (ψf, wf) else
-          if (fnTyGraph L.fg T).isSome then (ψf, wf) else
+          if !(As.all intOrBool && intOrBool B) || (fnTyGraph L.fg T).isSome then ψf else
           match fnTyGraph (L.cg R ++ L.wg R) T with
-          | some g => (ψf ++ [(f, g)], wf)
-          | none => match wf.find? (fun (_, U) => tyEq 100 U T) with
-            | some (g, _) => (ψf ++ [(f, g)], wf)
-            | none =>
-              let g := "lamD$" ++ toString wf.length
-              (ψf ++ [(f, g)], wf ++ [(g, T)])
-        | _ => (ψf, wf)) acc) ([], [])
+          | some g => if L.wa.any (·.1 == g) then ψf else ψf ++ [(f, g)]
+          | none => ψf
+        | _ => ψf) acc) []
 
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
@@ -4049,11 +4044,9 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the parameters of function values of the functions of the link, at their instances, of a
   -- type that no graph applies, are codes that graphs of their own apply
   let wa := wa ++ paramCodeGraphs R { L with ω, ωg, fnT, gt, wa }
-  -- the fields of function values of the sorts, at their instances, of a type that no graph
-  -- applies, are codes that graphs of their own apply
-  let (ψf, wf) := fieldCodeGraphs R { L with ω, ωg, fnT, gt, wa }
-  let wa := wa ++ wf
-  let L := { L with ψ := L.ψ ++ ψf }
+  -- the fields of function values of the sorts, at their instances, are codes that the graph of
+  -- their type applies
+  let L := { L with ψ := L.ψ ++ fieldCodeGraphs R { L with ω, ωg, fnT, gt, wa } }
   -- the lambdas lifted to functions of Logos, applied to the values that they capture, are
   -- compared in the same way
   let lf := F.lfs.foldl (fun acc (c, ps, b) =>
