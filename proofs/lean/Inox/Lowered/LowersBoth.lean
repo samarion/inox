@@ -4823,31 +4823,6 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
           (by omega)⟩
     · cases hv
     · cases hv
-  | @inlineAt Γ f tps θ es e' k ps tparams body m hf ht hθ hl hb =>
-    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
-    intro Bf env env' hΓ hTy fuel hfn v hv
-    obtain ⟨tparams', hFS, htp⟩ := hInl f ps body hf
-    have htp' : tparams = tparams' := htp tparams ht
-    subst htp'
-    simp only [fevalA] at hv
-    split at hv
-    · next vs hvs =>
-      obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv rfl hFS hv
-      have hE : EnvOk G O P S.ctors C S.kinds Cd Bf (inlineCtx Γ ps es)
-          (Env.Env (bind_types tparams tps (env_types env)) bs) env' CT := envOk_inline hΓ hvs hbs
-      have hTy0 : TyOk O (tparams.zip θ) (Env.Env (bind_types tparams tps (env_types env)) bs) :=
-        tyOk_bind hO (tysAt_resolve hO hTy hθ)
-      have hlow : Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body e' k :=
-        (lowers_sound _ m).1 _ _ _ _ hb
-      cases n with
-      | zero => omega
-      | succ n0 =>
-      obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := (ihn n0 (Nat.lt_succ_self n0) hlow).1 Bf _ env' hE
-        hTy0 (fuel - 1) (by omega) v hbody
-      exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; omega, fun f' hf' => e2 f'
-          (by omega)⟩
-    · cases hv
-    · cases hv
   | @beta Γ ps b es e' k _ _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
