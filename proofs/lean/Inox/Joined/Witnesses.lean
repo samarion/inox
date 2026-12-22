@@ -949,7 +949,7 @@ theorem moreKind_witV {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingW
     intro hk h
     unfold witTy at h
     split at h <;> cases h
-    simp [moreKind, witKindT, ewitKind, witKind] at hk
+    simp [moreKind, witKindT, ewitKind, witKind, keptTy] at hk
 
 /-- A witness of a parameter of a type of `witKind` is a primitive value. -/
 theorem witKind_prim {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {E : Env} {T : Ty} {k : LK}
