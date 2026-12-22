@@ -2105,6 +2105,10 @@ the kinds `ks`, where a signed bit-vector is the signed view of its unsigned bit
 def paramsCtx (params params' : List Id) (ks : List LK) : Id → Option (Expr × LK) :=
   fun x => ((params.zip (params'.zip ks)).lookup x).map fun p => paramEntry p.1 p.2
 
+/-- The program has the constructor `c`, with the fields `fs`. -/
+def CtorIn (c : Id) (fs : List Param) : Program → Prop
+  | .Program _ cs _ _ _ _ => ∃ s, lookup_ctor cs c = .Ok (.Constructor c s fs)
+
 /-- `v1` stands for the value `v` of a function whose result is of the kind `k`: it is `v`, or both
 are propositions, where the kind says nothing of their truth. -/
 def SameV (k : LK) (v v1 : Value) : Prop :=
@@ -2113,10 +2117,12 @@ def SameV (k : LK) (v v1 : Value) : Prop :=
 /-- The body `b1` may stand for `b`, the body of a function of the input of the parameters
 `params`, of the kinds `ks`, and of a result of the kind `k`: at arguments of their kinds, `b1`
 has the value of `b` where `b` has one, with the same fuel and whatever the quantifiers that are
-decided (`Asm`) from the variables that they capture, and in a program with partial functions it is stuck where `b` is. -/
+decided (`Asm`) from the variables that they capture, and in a program with partial functions it
+is stuck where `b` is. The constructors that the kinds of `S` are about are those of `Ps`. -/
 def BodyTo (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List LK) (k : LK)
     (b b1 : Expr) : Prop :=
-  ∀ A : Asm, A.Le (asmC noGraph O Ps) → Inox.FLocal.ALocal A → ∀ (Cd : Id → Value → Prop) tys vs bs,
+  ∀ A : Asm, A.Le (asmC noGraph O Ps) → Inox.FLocal.ALocal A →
+    (∀ c s tps ks, S.kinds c = some (s, tps, ks) → ∃ fs, CtorIn c fs Ps) → ∀ (Cd : Id → Value → Prop) tys vs bs,
     Has S.kinds Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ fuel,
       (∀ v, fevalA A noGraph O Ps fuel (.Env tys bs) b = .Ok v →
         ∃ v1, fevalA A noGraph O Ps fuel (.Env tys bs) b1 = .Ok v1 ∧ SameV k v v1) ∧
@@ -2125,7 +2131,7 @@ def BodyTo (O : Oracle) (Ps : Program) (S : LSig) (params : List Id) (ks : List 
 
 theorem BodyTo.refl {O : Oracle} {Ps : Program} {S : LSig} {params : List Id} {ks : List LK}
     {k : LK} {b : Expr} : BodyTo O Ps S params ks k b b :=
-  fun _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ h => h⟩
+  fun _ _ _ _ _ _ _ _ _ _ _ => ⟨fun v h => ⟨v, h, .inl rfl⟩, fun _ h => h⟩
 
 /-- The functions of `S` are those of `Ps`, whose type parameters the relation ignores, and
 their bodies, or what the simplifications of the input make of them (`BodyTo`), are lowered to
@@ -2142,10 +2148,6 @@ invariant. -/
 def CtorOf (c : Id) (fs : List Param) : Program → Prop
   | .Program _ cs ss _ _ _ => ∃ s tps eq, lookup_ctor cs c = .Ok (.Constructor c s fs) ∧
       lookup_sort ss s = .Ok (.Sort s tps none eq)
-
-/-- The program has the constructor `c`, with the fields `fs`. -/
-def CtorIn (c : Id) (fs : List Param) : Program → Prop
-  | .Program _ cs _ _ _ _ => ∃ s, lookup_ctor cs c = .Ok (.Constructor c s fs)
 
 /-- The names of the fields. -/
 def fieldNames : List Param → List Id
@@ -2200,5 +2202,11 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   names -/
   tctor : ∀ c fs, S.tctors c = some fs → ∃ ps, CtorOf c ps P ∧ fieldNames ps = fs ∧ fs.Nodup :=
     by intros; simp_all
+
+/-- The constructors that the kinds of `S` are about are those of `Ps`. -/
+theorem Ctors.kindsIn {Ps P : Program} {S : LSig} (h : Ctors Ps P S) (c s : Id) (tps : List Ty)
+    (ks : List LK) (hc : S.kinds c = some (s, tps, ks)) : ∃ fs, CtorIn c fs Ps :=
+  let ⟨fs, hi, _⟩ := h.kinds c s tps ks hc
+  ⟨fs, hi⟩
 
 end Inox.Lowered

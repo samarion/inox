@@ -432,7 +432,22 @@ truth of the quantifiers that are decided. The induction on the fuel that
 relates the calls of the input to those of the query (`lowers_both`) then goes
 through the simplified body. Under `PartialFunctions` a definition that gets
 stuck must stay stuck, so there a step is taken only where it keeps the result
-both ways (`revCheck`).
+both ways (`revCheck`, `exactCheck`).
+
+The kinds of the parameters say what [`Steps/Exact.lean`](../Inox/Steps/Exact.lean)
+needs for that. A field of a value of a datatype has a value where the testers
+around the selection, or the constructors of the datatype, leave one
+constructor (`kindOf`), so that a let of the selection is its body with the
+selection for the variable (`letInline`), and a tester that they decide is
+their answer (`tester`). The connectives also have the same results over calls
+of functions whose bodies only give Booleans (`boolFns`, `boolEquiv`). The
+facts around a let that don't mention its variable hold in its body
+(`letFacts`).
+
+A definition that checks a refinement of its result is simplified without the
+check: the steps are those of the value that it binds (`findSteps`). The steps
+of a definition with a type parameter are read with it as the type of the
+elements, as the definition is (`funCtx`).
 
 The steps are those that keep the values: the rules of `Simplified.lean` and
 those of the first table of `Steps/Table.lean`, whose lemmas hold for any truth

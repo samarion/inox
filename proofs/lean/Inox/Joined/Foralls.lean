@@ -2970,7 +2970,7 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f g : Id) (ks : List 
       ps.length == ks.length && ps'.length == ks.length &&
       (funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks) b b' k (paramsFresh ps' ks) ||
         funBodyCheck (S.scope f tp) (paramsCtx ps ps' ks)
-          (bodySimp R.ctors R.sorts S.isPartial R.simps ps ks b) b' k (paramsFresh ps' ks))
+          (bodySimp R.funs R.ctors R.sorts S.isPartial S.kinds R.simps ps ks b) b' k (paramsFresh ps' ks))
   | _, _ => false
 
 theorem funCheck_sound {O : Oracle} (hO : O.Sound) {S : LSig} {R : InputRead} {P : List FunDef}
@@ -2991,7 +2991,7 @@ theorem funCheck_sound {O : Oracle} (hO : O.Sound) {S : LSig} {R : InputRead} {P
     · exact ⟨tp, ps, ps', b, b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, .refl,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
-        bodySimp_to hO ⟨_, _, _, _, rfl⟩ S R.simps ps ks k b,
+        bodySimp_to hO S R.simps ps ks k b,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
   · cases h
 

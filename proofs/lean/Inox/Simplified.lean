@@ -217,6 +217,14 @@ inductive Fact where
   | binds (x : Id) (v : Expr)
   | prim (x : Id)
   | typed (x : Id) (T : Ty)
+  /-- `e` is `true`, from outside of a let around the position: `equivCheck` and `taut`, whose
+  cost is exponential in their atoms, don't take it (`Fact.expr?`) -/
+  | outer (e : Expr)
+  /-- the variable `x` has a value of the kind `k`, where `K` gives the datatypes of the
+  constructors and the kinds of their fields -/
+  | kinded (K : Id → Option (Id × List Ty × List Lowered.LK)) (x : Id) (k : Lowered.LK)
+  /-- the calls of the function `f` that have values have Boolean ones -/
+  | boolFn (f : Id)
 
 /-- The expression of a fact that an expression is `true`. -/
 def Fact.expr? : Fact → Option Expr
@@ -238,6 +246,12 @@ def Fact.Holds (fuel : Int) (env : Env) (f : Fact) (A : Asm := asmC noGraph O P)
   | .binds x v => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ fevalA A noGraph O P fuel env v = .Ok w
   | .prim x => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ primValue w = true
   | .typed x T => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ OfTy (ctorsOf P) (sortsOf P) T w
+  | .outer e => fevalA A noGraph O P fuel env e = .Ok (.BoolV true)
+  | .kinded K x k => ∃ w, lookup_var (env_vars env) x = .Ok w ∧ (∃ Cd, Lowered.Has K Cd k w) ∧
+      ∀ c s tps ks, K c = some (s, tps, ks) →
+        ∃ s' fs, lookup_ctor (ctorsOf P) c = .Ok (.Constructor c s' fs)
+  | .boolFn f => ∀ n tps tenv vs v, fcallA A noGraph O P n f tps tenv vs = .Ok v →
+      ∃ b, v = .BoolV b
 
 /-- `t'` refines `t` under the facts `Fs`: in every environment where the facts hold, wherever
 `t` has a value, `t'` has the same value with the same fuel. -/
@@ -655,6 +669,9 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
     | binds _ _ => cases he
     | prim _ => cases he
     | typed _ _ => cases he
+    | outer _ => cases he
+    | kinded _ _ _ => cases he
+    | boolFn _ => cases he
   unfold logicCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨hshape, hall⟩, hvals⟩ := h
@@ -1106,6 +1123,9 @@ theorem equivCheck_equiv {Gs : List Fact} {t t' : Expr}
     | binds _ _ => cases he
     | prim _ => cases he
     | typed _ _ => cases he
+    | outer _ => cases he
+    | kinded _ _ _ => cases he
+    | boolFn _ => cases he
   unfold equivCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨⟨hshape, hshape'⟩, hall⟩, hvals⟩ := h
@@ -1285,10 +1305,23 @@ end
 
 /-! ## Rewriting at a position -/
 
-/-- The facts in the body of `(let ((x v)) b)`: that `x` has the value of `v`, where `v` doesn't
-mention `x`. The facts around the let may mention `x`, which it rebinds, and are not kept. -/
-def letFacts (x : Id) (v : Expr) : List Fact :=
-  if (subst x v 1000 v).any (exprEq 1000 · v) then [.binds x v] else []
+/-- Whether `e` doesn't mention `x`, by the substitution of `v` for it. -/
+def letAvoids (x : Id) (v e : Expr) : Bool := (subst x v 1000 e).any (exprEq 1000 · e)
+
+/-- The fact in the body of `(let ((x v)) b)`, where it doesn't mention the variable `x`, which
+the let rebinds. -/
+def Fact.keep (x : Id) (v : Expr) : Fact → Option Fact
+  | .holds e | .outer e => if letAvoids x v e then some (.outer e) else none
+  | .binds y w => if y != x && letAvoids x v w then some (.binds y w) else none
+  | .prim y => if y != x then some (.prim y) else none
+  | .typed y T => if y != x then some (.typed y T) else none
+  | .kinded K y k => if y != x then some (.kinded K y k) else none
+  | .boolFn f => some (.boolFn f)
+
+/-- The facts in the body of `(let ((x v)) b)`, where `Fs` hold around it: that `x` has the value
+of `v`, where `v` doesn't mention `x`, and those of `Fs` that don't mention `x`. -/
+def letFacts (Fs : List Fact) (x : Id) (v : Expr) : List Fact :=
+  (if letAvoids x v v then [.binds x v] else []) ++ Fs.filterMap (Fact.keep x v)
 
 /-- The facts of the parameters of a quantifier, where their names are distinct: those of
 integers and booleans have primitive values. -/
@@ -1346,7 +1379,7 @@ def rewriteAt (r : List Fact → Expr → Option Expr) (qr : List Fact → Expr 
     | 3, .IfExpr c a b => (rewriteAt r qr (Fs ++ [.holds (.Not c)]) p b).map (.IfExpr c a ·)
     | 1, .Assume q a => (rewriteAt r qr Fs p q).map (.Assume · a)
     | 2, .Assume q a => (rewriteAt r qr (Fs ++ [.holds q]) p a).map (.Assume q ·)
-    | 2, .Let x v b => (rewriteAt r qr (letFacts x v) p b).map (.Let x v ·)
+    | 2, .Let x v b => (rewriteAt r qr (letFacts Fs x v) p b).map (.Let x v ·)
     | 1, .Let x v b =>
       match p with
       | 0 :: 1 :: p' => (rewriteAt r qr Fs p' v).map (.Let x · b)
@@ -1987,27 +2020,57 @@ theorem refines_Assume_2 {Fs : List Fact} {q a a' : Expr}
   · cases hv
   · cases hv
 
+theorem letAvoids_eval {fuel : Int} {env : Env} {x : Id} {v e : Expr} {vv : Value}
+    (hvv : fevalA As noGraph O P fuel env v = .Ok vv) (h : letAvoids x v e = true) :
+    fevalA As noGraph O P fuel (env_bind env x vv) e = fevalA As noGraph O P fuel env e := by
+  unfold letAvoids at h
+  cases hs : subst x v 1000 e with
+  | none => simp [hs] at h
+  | some e' =>
+    simp only [hs, Option.any_some] at h
+    rw [subst_eval hvv 1000 e e' hs, exprEq_eq _ _ _ h]
+
+theorem keep_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
+    (hvv : fevalA As noGraph O P fuel env v = .Ok vv) {f f' : Fact} (h : f.keep x v = some f')
+    (hf : f.Holds (A := As) O P fuel env) : f'.Holds (A := As) O P fuel (env_bind env x vv) := by
+  have hl : ∀ {y : Id} {w : Value}, y ≠ x → lookup_var (env_vars env) y = .Ok w →
+      lookup_var (env_vars (env_bind env x vv)) y = .Ok w := by
+    intro y w hy hw; cases env; simpa [env_bind, env_vars, lookup_var, hy] using hw
+  cases f <;> simp only [Fact.keep, Option.ite_none_right_eq_some, Option.some.injEq,
+    Bool.and_eq_true, bne_iff_ne] at h
+  case holds e => obtain ⟨h, rfl⟩ := h; exact (letAvoids_eval hvv h).trans hf
+  case outer e => obtain ⟨h, rfl⟩ := h; exact (letAvoids_eval hvv h).trans hf
+  case binds y w =>
+    obtain ⟨⟨hy, h⟩, rfl⟩ := h
+    obtain ⟨u, h1, h2⟩ := hf
+    exact ⟨u, hl hy h1, (letAvoids_eval hvv h).trans h2⟩
+  case prim y => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
+  case typed y T => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
+  case kinded K y k => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
+  case boolFn f => subst h; exact hf
+
+theorem letFacts_hold {Fs : List Fact} {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
+    (hvv : fevalA As noGraph O P fuel env v = .Ok vv)
+    (hF : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) :
+    ∀ f ∈ letFacts Fs x v, f.Holds (A := As) O P fuel (env_bind env x vv) := by
+  intro f hf
+  rcases List.mem_append.mp hf with hf | hf
+  · split at hf
+    · next hs =>
+      cases List.mem_singleton.mp hf
+      refine ⟨vv, ?_, (letAvoids_eval hvv hs).trans hvv⟩
+      cases env; simp [env_bind, env_vars, lookup_var]
+    · cases hf
+  · obtain ⟨g, hg, hk⟩ := List.mem_filterMap.mp hf
+    exact keep_hold hvv hk (hF g hg)
+
 theorem refines_Let_2 {Fs : List Fact} {x : Id} {v b b' : Expr}
-    (h : Refines (A := As) O P (letFacts x v) b b') : Refines (A := As) O P Fs (.Let x v b) (.Let x v b') := by
+    (h : Refines (A := As) O P (letFacts Fs x v) b b') :
+    Refines (A := As) O P Fs (.Let x v b) (.Let x v b') := by
   intro fuel env w hF hv
   simp only [fevalA] at hv ⊢
   split at hv
-  · next vv hvv =>
-    refine h fuel _ w ?_ hv
-    unfold letFacts
-    split
-    · next hs =>
-      intro f hf
-      simp only [List.mem_singleton] at hf
-      subst hf
-      obtain ⟨v', hv', he⟩ : ∃ v', subst x v 1000 v = some v' ∧ exprEq 1000 v' v = true := by
-        cases hs' : subst x v 1000 v with
-        | none => simp [hs'] at hs
-        | some v' => simp only [hs', Option.any_some] at hs; exact ⟨v', rfl, hs⟩
-      refine ⟨vv, ?_, ?_⟩
-      · cases env; simp [env_bind, env_vars, lookup_var]
-      · rw [subst_eval hvv 1000 v v' hv', exprEq_eq _ _ _ he, hvv]
-    · simp
+  · next vv hvv => exact h fuel _ w (letFacts_hold hvv hF) hv
   · cases hv
   · cases hv
 
@@ -2163,24 +2226,6 @@ theorem param_ids_mem {x : Id} {T : Ty} : ∀ {ps : List Param}, Param.Param x T
     rcases List.mem_cons.mp h with h | h
     · cases h; simp [param_ids]
     · simp [param_ids, param_ids_mem h]
-
-theorem letFacts_hold {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
-    (hvv : fevalA As noGraph O P fuel env v = .Ok vv) :
-    ∀ f ∈ letFacts x v, f.Holds (A := As) O P fuel (env_bind env x vv) := by
-  unfold letFacts
-  split
-  · next hs =>
-    intro f hf
-    simp only [List.mem_singleton] at hf
-    subst hf
-    obtain ⟨v', hv', he⟩ : ∃ v', subst x v 1000 v = some v' ∧ exprEq 1000 v' v = true := by
-      cases hs' : subst x v 1000 v with
-      | none => simp [hs'] at hs
-      | some v' => simp only [hs', Option.any_some] at hs; exact ⟨v', rfl, hs⟩
-    refine ⟨vv, ?_, ?_⟩
-    · cases env; simp [env_bind, env_vars, lookup_var]
-    · rw [subst_eval hvv 1000 v v' hv', exprEq_eq _ _ _ he, hvv]
-  · simp
 
 theorem refines_of_equiv {Fs : List Fact} {t t' : Expr} (h : Equiv (A := As) O P Fs t t') :
     Refines (A := As) O P Fs t t' := fun fuel env _ hF hv => (h fuel env hF) ▸ hv
@@ -2429,7 +2474,7 @@ theorem rewriteAt_equiv (hO : O.Sound) {r : List Fact → Expr → Option Expr}
       intro fuel env hF
       simp only [fevalA]
       cases hvv : fevalA As noGraph O P fuel env v with
-      | Ok vv => exact ih fuel _ (letFacts_hold hvv)
+      | Ok vv => exact ih fuel _ (letFacts_hold hvv hF)
       | _ => rfl
     · next x v b =>
       split at h
@@ -3250,6 +3295,9 @@ theorem expandCheck_refines {Fs : List Fact} {t t' : Expr} (h : expandCheck Fs t
     | holds _ => simp at hm
     | prim _ => simp at hm
     | typed _ _ => simp at hm
+    | outer _ => simp at hm
+    | kinded _ _ _ => simp at hm
+    | boolFn _ => simp at hm
     | binds y w =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hm
       obtain ⟨rfl, he⟩ := hm
