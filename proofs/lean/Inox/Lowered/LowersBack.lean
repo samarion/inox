@@ -1128,34 +1128,6 @@ theorem map_oof_list {env : Env} {ps : List ExprPair} {d : Expr} {K V : Ty}
 
 end Oof
 
-/-- The lowered lets of arguments of which one runs out of fuel run out of fuel. -/
-theorem lets_oof {b : Expr} {n : Int} {tys : List TypeBinding} :
-    ∀ {xs : List Id} {es : List Expr} {l : List Binding},
-      (∀ x ∈ xs, occurs_free_exprs x es = false) → xs.length = es.length →
-      feval_listA (asmC G O P) G O P n (.Env tys l) es = .OutOfFuel →
-      feval G O P n (.Env tys l) (lets xs es b) = .OutOfFuel
-  | [], [], l, _, _, h => by simp [feval_listA] at h
-  | x :: xs, e :: es, l, hf, hl, h => by
-    simp only [feval_listA] at h
-    have hfx := hf x (.head _)
-    simp only [occurs_free_exprs, Bool.or_eq_false_iff] at hfx
-    have hf' : ∀ y ∈ xs, occurs_free_exprs y es = false := fun y hy => by
-      have := hf y (.tail _ hy)
-      simp only [occurs_free_exprs, Bool.or_eq_false_iff] at this
-      exact this.2
-    split at h
-    · next v hv =>
-      simp only [lets, fevalA, hv, env_bind]
-      split at h
-      · cases h
-      · cases h
-      · next hws =>
-        exact lets_oof hf' (by simpa using hl)
-          (by rw [feval_list_bind_off tys l v n hfx.2]; exact hws)
-    · cases h
-    · next hv => simp only [lets, fevalA, hv]
-  | [], _ :: _, _, _, hl, _ | _ :: _, [], _, _, hl, _ => by simp at hl
-
 /-- The arguments of lowered lets that have a value have values. -/
 theorem lets_list_ok {xs : List Id} {es : List Expr} {b : Expr} {k : LK} {fuel : Int} {env : Env}
     {v : Value} (hf : ∀ x ∈ xs, occurs_free_exprs x es = false) (hl : xs.length = es.length)
