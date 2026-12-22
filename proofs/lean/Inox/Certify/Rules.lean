@@ -969,6 +969,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
   have hS_sig := sigOk_of_check hD hF hS'
   have hΓ := varsFresh_of_check hF hΓ'
   have hP := progTy_of_checkR (O := O) (L.refinements R) hD hF hS' hE' hG hU (freeSigs_prop r)
+    (freeSigs_safe r)
   have hPB := predBodies_of_check (L.refinements R) hD hF
     (extra := freeDefs (freeSigs r) (freeBodies R r L)) (fe := .NoFunctionEquality)
     hS' hE' hG (freeSigs_prop r)
@@ -1388,7 +1389,7 @@ private theorem progTy_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle}
     · rw [happ.1] at hsn; simp at hsn
   · have hsn := hS s hs
     rw [hf] at hsn; simp at hsn
-  · exact @ordOk_of_none FunTyping.any _ G S fun s hs => (hS s hs).1.1.2
+  · exact ⟨@ordOk_of_none FunTyping.any _ G S fun s hs => (hS s hs).1.1.2, h.2.2.2.2⟩
 
 private theorem intended_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}

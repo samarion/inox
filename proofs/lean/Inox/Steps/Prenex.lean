@@ -228,16 +228,22 @@ def prenexBare (Fs : List Fact) (t t' : Expr) : Bool :=
 section
 variable {O : Oracle} {P : Program}
 
-theorem inst_renStep (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} {b b' : Expr}
+/-- The instances of `b` and of `b'`, where `zs` are named `ys`, have the same truth. -/
+theorem inst_renStep_eq (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renStep zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
-    {m : Int} {c : Bool} (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
-    ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c := by
+    {m : Int} : ftinstance noGraph O P m E zs ws b = ftinstance noGraph O P m E (rn zs ys) ws b' := by
   unfold renStep at hn
   rcases Bool.or_eq_true_iff.mp hn with h1 | h2
   · simp only [Bool.and_eq_true, beq_iff_eq] at h1
     rw [h1.1, rn_self, ← exprEq_eq _ _ _ h1.2]
-    exact h
-  · exact inst_renOK hO hTW h2 hl h
+  · exact inst_renOK hO hTW h2 hl
+
+theorem inst_renStep (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param}
+    {ys : List Id} {b b' : Expr} (hn : renStep zs ys b b' = true) {E : Env} {ws : List Value}
+    (hl : ws.length = zs.length) {m : Int} {c : Bool}
+    (h : ftinstance noGraph O P m E zs ws b = .Ok c) :
+    ftinstance noGraph O P m E (rn zs ys) ws b' = .Ok c :=
+  (inst_renStep_eq hO hTW hn hl).symm.trans h
 
 theorem and_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {pre post : List Expr} {zs : List Param} {ys : List Id}
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true)
@@ -308,6 +314,35 @@ theorem and_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW
         rw [hE] at hb'
         exact tmono hO (show m1 ≤ max m m1 by omega) hb')) h
 
+/-- The part of `or_lift` where the connective fails, which doesn't need total functions. -/
+theorem or_lift_false (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List Expr} {zs : List Param} {ys : List Id}
+    {b b' : Expr} (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true)
+    (hpp : ∀ a ∈ pre, tav ys a = true) :
+    ∀ m E, ftruth noGraph O P m E (.PropOr (pre ++ [.Forall zs b])) = .Ok false → ∃ ws,
+      O.params_have_types P E ws (rn zs ys) = true ∧
+        ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropOr (pre ++ [b'])) = .Ok false := by
+  have hly := renStep_len hn
+  have hpp' : ∀ a ∈ pre ++ [], tav ys a = true := fun a ha => hpp a (by simpa using ha)
+  intro m E h
+  rw [ftruthA] at h
+  have hq := anyA_false_mem h (.Forall zs b) (by simp)
+  have hq' := hq
+  rw [Inox.FMono.ftruth_forall] at hq'
+  obtain ⟨ws, -, hws0, m1, hm1⟩ := (Inox.FLocal.asmC_false_iff hO).1 hq'
+  have hws0 : O.params_have_types P E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
+  have hl := params_length hO hws0
+  obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
+  have hb' := inst_renStep hO hTW hn hl hm1
+  rw [hE] at hb'
+  refine ⟨ws, by rw [pht_rn hO zs ys hzs hly]; exact hws0, max m m1, ?_⟩
+  rw [hE, ftruthA]
+  exact anyA_rel (f2_mid (post := []) (fun a ha c hc => tmono hO (show m ≤ max m m1 by omega)
+      (htr a m c (hpp' a ha) hc))
+    (fun c hc => by
+      rw [hq] at hc
+      cases hc
+      exact tmono hO (show m1 ≤ max m m1 by omega) hb')) h
+
 theorem or_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {pre : List Expr} {zs : List Param} {ys : List Id}
     {b b' : Expr} (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true)
     (hpp : ∀ a ∈ pre, tav ys a = true) :
@@ -319,44 +354,21 @@ theorem or_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW 
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropOr (pre ++ [b'])) = .Ok false) := by
   have hly := renStep_len hn
   have hpp' : ∀ a ∈ pre ++ [], tav ys a = true := fun a ha => hpp a (by simpa using ha)
-  constructor
-  · intro m E h ws hws
-    have hws0 : O.params_have_types P E ws zs = true := by
-      rw [← pht_rn hO zs ys hzs hly]; exact hws
-    have hl := params_length hO hws0
-    obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
-    rw [ftruthA] at h
-    by_cases hq : ftruth noGraph O P m E (.Forall zs b) = .Ok true
-    · have hq' := hq
-      rw [Inox.FMono.ftruth_forall] at hq'
-      obtain ⟨m1, hm1⟩ := (Inox.FLocal.asmC_true_iff_total hO hpf).1 hq' ws
-        (fun _ => (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
-      have hb' := inst_renStep hO hTW hn hl hm1
-      rw [hE] at hb'
-      refine ⟨max m m1, ?_⟩
-      rw [hE, ftruthA]
-      exact anyA_rel (f2_mid (post := []) (fun a ha c hc => tmono hO (show m ≤ max m m1 by omega)
-          (htr a m c (hpp' a ha) hc))
-        (fun c hc => by
-          rw [hq] at hc
-          cases hc
-          exact tmono hO (show m1 ≤ max m m1 by omega) hb')) h
-    · refine ⟨m, ?_⟩
-      rw [hE, ftruthA]
-      exact anyA_append_true _
-        (anyA_rel (forall2_self fun a ha c hc => htr a m c (hpp a ha) hc) (anyA_init h hq))
-  · intro m E h
-    rw [ftruthA] at h
-    have hq := anyA_false_mem h (.Forall zs b) (by simp)
-    have hq' := hq
+  refine ⟨?_, or_lift_false hO hTW hn hzs hpp⟩
+  intro m E h ws hws
+  have hws0 : O.params_have_types P E ws zs = true := by
+    rw [← pht_rn hO zs ys hzs hly]; exact hws
+  have hl := params_length hO hws0
+  obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
+  rw [ftruthA] at h
+  by_cases hq : ftruth noGraph O P m E (.Forall zs b) = .Ok true
+  · have hq' := hq
     rw [Inox.FMono.ftruth_forall] at hq'
-    obtain ⟨ws, -, hws0, m1, hm1⟩ := (Inox.FLocal.asmC_false_iff hO).1 hq'
-    have hws0 : O.params_have_types P E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
-    have hl := params_length hO hws0
-    obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
+    obtain ⟨m1, hm1⟩ := (Inox.FLocal.asmC_true_iff_total hO hpf).1 hq' ws
+      (fun _ => (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
     have hb' := inst_renStep hO hTW hn hl hm1
     rw [hE] at hb'
-    refine ⟨ws, by rw [pht_rn hO zs ys hzs hly]; exact hws0, max m m1, ?_⟩
+    refine ⟨max m m1, ?_⟩
     rw [hE, ftruthA]
     exact anyA_rel (f2_mid (post := []) (fun a ha c hc => tmono hO (show m ≤ max m m1 by omega)
         (htr a m c (hpp' a ha) hc))
@@ -364,6 +376,40 @@ theorem or_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW 
         rw [hq] at hc
         cases hc
         exact tmono hO (show m1 ≤ max m m1 by omega) hb')) h
+  · refine ⟨m, ?_⟩
+    rw [hE, ftruthA]
+    exact anyA_append_true _
+      (anyA_rel (forall2_self fun a ha c hc => htr a m c (hpp a ha) hc) (anyA_init h hq))
+
+/-- The part of `imp_lift` where the connective fails, which doesn't need total functions. -/
+theorem imp_lift_false (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} {zs : List Param} {ys : List Id} {b b' : Expr}
+    (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true) (ha : tav ys a = true) :
+    ∀ m E, ftruth noGraph O P m E (.PropImplies a (.Forall zs b)) = .Ok false → ∃ ws,
+      O.params_have_types P E ws (rn zs ys) = true ∧
+        ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropImplies a b') = .Ok false := by
+  have hly := renStep_len hn
+  intro m E h
+  rw [ftruthA] at h
+  cases hv : ftruthA (asmC noGraph O P) noGraph O P m E a with
+  | Ok d =>
+    cases d with
+    | true =>
+      simp only [hv, ↓reduceDIte] at h
+      rw [Inox.FMono.ftruth_forall] at h
+      obtain ⟨ws, -, hws0, m1, hm1⟩ := (Inox.FLocal.asmC_false_iff hO).1 h
+      have hws0 : O.params_have_types P E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
+      have hl := params_length hO hws0
+      obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
+      have hd := htr a m true ha hv
+      have hb' := inst_renStep hO hTW hn hl hm1
+      rw [hE] at hb'
+      refine ⟨ws, by rw [pht_rn hO zs ys hzs hly]; exact hws0, max m m1, ?_⟩
+      rw [hE, ftruthA, tmono hO (show m ≤ max m m1 by omega) hd]
+      simp only [↓reduceDIte]
+      exact tmono hO (show m1 ≤ max m m1 by omega) hb'
+    | false => simp [hv] at h
+  | Stuck => simp [hv] at h
+  | OutOfFuel => simp [hv] at h
 
 theorem imp_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {a : Expr} {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true) (ha : tav ys a = true) :
@@ -374,56 +420,34 @@ theorem imp_lift (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW
       O.params_have_types P E ws (rn zs ys) = true ∧
         ∃ m', ftinstance noGraph O P m' E (rn zs ys) ws (.PropImplies a b') = .Ok false) := by
   have hly := renStep_len hn
-  constructor
-  · intro m E h ws hws
-    have hws0 : O.params_have_types P E ws zs = true := by
-      rw [← pht_rn hO zs ys hzs hly]; exact hws
-    have hl := params_length hO hws0
-    obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
-    rw [ftruthA] at h
-    cases hv : ftruthA (asmC noGraph O P) noGraph O P m E a with
-    | Ok d =>
-      have hd := htr a m d ha hv
-      cases d with
-      | true =>
-        simp only [hv, ↓reduceDIte] at h
-        rw [Inox.FMono.ftruth_forall] at h
-        obtain ⟨m1, hm1⟩ := (Inox.FLocal.asmC_true_iff_total hO hpf).1 h ws
-          (fun _ => (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
-        have hb' := inst_renStep hO hTW hn hl hm1
-        rw [hE] at hb'
-        refine ⟨max m m1, ?_⟩
-        rw [hE, ftruthA, tmono hO (show m ≤ max m m1 by omega) hd]
-        simp only [↓reduceDIte]
-        exact tmono hO (show m1 ≤ max m m1 by omega) hb'
-      | false =>
-        refine ⟨m, ?_⟩
-        rw [hE, ftruthA, hd]
-        simp
-    | Stuck => simp [hv] at h
-    | OutOfFuel => simp [hv] at h
-  · intro m E h
-    rw [ftruthA] at h
-    cases hv : ftruthA (asmC noGraph O P) noGraph O P m E a with
-    | Ok d =>
-      cases d with
-      | true =>
-        simp only [hv, ↓reduceDIte] at h
-        rw [Inox.FMono.ftruth_forall] at h
-        obtain ⟨ws, -, hws0, m1, hm1⟩ := (Inox.FLocal.asmC_false_iff hO).1 h
-        have hws0 : O.params_have_types P E ws zs = true := (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0
-        have hl := params_length hO hws0
-        obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
-        have hd := htr a m true ha hv
-        have hb' := inst_renStep hO hTW hn hl hm1
-        rw [hE] at hb'
-        refine ⟨ws, by rw [pht_rn hO zs ys hzs hly]; exact hws0, max m m1, ?_⟩
-        rw [hE, ftruthA, tmono hO (show m ≤ max m m1 by omega) hd]
-        simp only [↓reduceDIte]
-        exact tmono hO (show m1 ≤ max m m1 by omega) hb'
-      | false => simp [hv] at h
-    | Stuck => simp [hv] at h
-    | OutOfFuel => simp [hv] at h
+  refine ⟨?_, imp_lift_false hO hTW hn hzs ha⟩
+  intro m E h ws hws
+  have hws0 : O.params_have_types P E ws zs = true := by
+    rw [← pht_rn hO zs ys hzs hly]; exact hws
+  have hl := params_length hO hws0
+  obtain ⟨E'', hE, htr⟩ := inst_env (P := P) hO hTW hly E hl
+  rw [ftruthA] at h
+  cases hv : ftruthA (asmC noGraph O P) noGraph O P m E a with
+  | Ok d =>
+    have hd := htr a m d ha hv
+    cases d with
+    | true =>
+      simp only [hv, ↓reduceDIte] at h
+      rw [Inox.FMono.ftruth_forall] at h
+      obtain ⟨m1, hm1⟩ := (Inox.FLocal.asmC_true_iff_total hO hpf).1 h ws
+        (fun _ => (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws0)
+      have hb' := inst_renStep hO hTW hn hl hm1
+      rw [hE] at hb'
+      refine ⟨max m m1, ?_⟩
+      rw [hE, ftruthA, tmono hO (show m ≤ max m m1 by omega) hd]
+      simp only [↓reduceDIte]
+      exact tmono hO (show m1 ≤ max m m1 by omega) hb'
+    | false =>
+      refine ⟨m, ?_⟩
+      rw [hE, ftruthA, hd]
+      simp
+  | Stuck => simp [hv] at h
+  | OutOfFuel => simp [hv] at h
 
 theorem lift1_sound (hO : O.Sound) (hpf : partialFns P = false) {PW : Program} (hTW : O.TypingWF PW) {ps : List Param} {body : Expr} {names : List Id}
     {ps' : List Param} {body' : Expr} (h : lift1 ps body names = some (ps', body')) :
