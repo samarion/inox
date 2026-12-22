@@ -255,7 +255,7 @@ theorem appStep_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTypin
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
-      (codesT O R.program (linkCd O R.program)) L.tys)
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
@@ -317,7 +317,7 @@ theorem appStep_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTypin
     exact ⟨vs1, hvs1, hus'.2⟩
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
-    build_ok (c := linkBuild R r L) hO hTW hD (fkOf_ok false _) hpr hG (hM.1 1)
+    build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr hG fnCodes_le (hM.1 1)
   rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
@@ -344,7 +344,7 @@ def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
   let rs := typedRefs R r L
   let front := rs.map fun t => ([], t)
   leafClauses
-    (fun t => typingLeaf D (sigsR r) L.tys t ++
+    (fun t => typingLeaf D (sigsR r) L.tys (L.fnKindOk R) t ++
       (predLeaf (linkPredTr R r L) t ++ invLeaf R.sorts (linkPredTr R r L) t))
     (close (fun t => steps D R.ctors R.sorts (L.sig R).cmap sc t ++ appStep R r L rs A t)
       (typedDepth sc rs + A.length) front front) ++ chosenClauses sc
@@ -397,7 +397,7 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
-      (codesT O R.program (linkCd O R.program)) L.tys)
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
@@ -417,7 +417,7 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     ((r.typingCalls.map __eo_to_smt).filterMap fun
       | .eq _ (.Apply _ t) => some t
       | _ => none).eraseDups
-  have hl := LeafOk.append (typingLeaf_ok (S := sigsR r) hTW (fun g g0 k T h => ⟨_, hG g g0 k T h,
+  have hl := LeafOk.append (typingLeaf_ok (S := sigsR r) hTW (codesAtTy_link hO hTW) (fun g g0 k T h => ⟨_, hG g g0 k T h,
       fun _ hv => typingGS_of hv⟩) (hM.1 1))
     (.append (predLeaf_ok hO hTW hpr) (invLeaf_ok hO hTW hpr))
   intro c hc

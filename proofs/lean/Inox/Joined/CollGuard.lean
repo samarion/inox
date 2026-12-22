@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.MapOrder
 import Inox.Joined.ForallTyped
 import Inox.Joined.PathTy
 import Inox.Joined.SameTrV
@@ -60,7 +61,7 @@ theorem collPrim_frag {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p
 /-- The values of a type of `collPrim` are of its kind. -/
 theorem collPrim_has {D : List Data} {T : Id → Option (Id × List Ty × List LK)}
     {Cd : Id → Value → Prop} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
-    (hv : HasV D v E) : Has T Cd (EK.prim p).lk v ∧ p.ofV v := by
+    (hv : HasV D v E) : Has T Cd p.lk v ∧ p.ofV v := by
   unfold collPrim at h
   split at h
   · cases h; cases v <;> simp only [HasV] at hv
@@ -91,30 +92,80 @@ theorem collPrim_hasV {O : Oracle} (hO : O.Sound) {D : List Data} {P : Program}
       rw [← pow2_eq hw.le, ← hv.1.2]; exact hv.2.2
   · cases h
 
-theorem veq_of_pw {K : Id → Option Id} {C : Codes} {p : PK} : ∀ {xs xs' : List Value},
-    VEs K C (.prim p) xs xs' → xs' = xs
-  | [], [], _ => rfl
-  | [], _ :: _, h | _ :: _, [], h => h.elim
-  | _ :: _, _ :: _, ⟨h, hs⟩ => by rw [h.2, veq_of_pw hs]
+theorem PK.lk_primLike (p : PK) : p.lk.primLike = true := by cases p <;> rfl
 
-theorem veq_of_pwE {K : Id → Option Id} {C : Codes} {p q : PK} : ∀ {xs xs' : List MapEntry},
-    VEntries K C (.prim p) (.prim q) xs xs' → xs' = xs
-  | [], [], _ => rfl
-  | [], _ :: _, h => by simp [PwE] at h
-  | .MapEntry _ _ :: _, [], h => by simp [PwE] at h
-  | .MapEntry _ _ :: _, .MapEntry _ _ :: _, ⟨h1, h2, hs⟩ => by rw [h1.2, h2.2, veq_of_pwE hs]
+/-- The lowerings at a primitive kind are the values of the kind themselves. -/
+theorem vk_pk {K : CMap} {C : Codes} {CT : DCodes} {p : PK} {v v' : Value} :
+    VK K C p.lk v v' CT ↔ p.ofV v ∧ v' = v := by
+  cases p <;> simp only [PK.lk, VK, PK.ofV]
 
-theorem pw_self {K : Id → Option Id} {C : Codes} {p : PK} : ∀ {xs : List Value},
-    (∀ x ∈ xs, p.ofV x) → VEs K C (.prim p) xs xs
-  | [], _ => trivial
-  | _ :: _, h => ⟨⟨h _ (.head _), rfl⟩, pw_self fun x hx => h x (.tail _ hx)⟩
+theorem isPrim_ofV {p : PK} {v : Value} (h : p.ofV v) : IsPrim v = true := by
+  cases p with
+  | real => obtain ⟨_, _, rfl⟩ := h; rfl
+  | _ => obtain ⟨_, rfl⟩ := h; rfl
 
-theorem pwE_self {K : Id → Option Id} {C : Codes} {p q : PK} : ∀ {xs : List MapEntry},
-    (∀ a b, MapEntry.MapEntry a b ∈ xs → p.ofV a ∧ q.ofV b) →
-      VEntries K C (.prim p) (.prim q) xs xs
-  | [], _ => trivial
-  | .MapEntry _ _ :: _, h => ⟨⟨(h _ _ (.head _)).1, rfl⟩, ⟨(h _ _ (.head _)).2, rfl⟩,
-      pwE_self fun a b hx => h a b (.tail _ hx)⟩
+/-- The values of kinds of `LK.primLike` are primitive. -/
+theorem isPrim_primLike {K : CMap} {C : Codes} {CT : DCodes} {k : LK} (hk : k.primLike = true)
+    {v v' : Value} (h : VK K C k v v' CT) : IsPrim v = true := by
+  cases k <;> simp only [LK.primLike, Bool.false_eq_true] at hk
+  case prim => exact h.1
+  case real => obtain ⟨⟨_, _, rfl⟩, -⟩ := h; rfl
+  all_goals obtain ⟨⟨_, rfl⟩, -⟩ := h; rfl
+
+/-- The kinds of `LK.primLike` have no function values. -/
+theorem noFn_primLike {k : LK} (hk : k.primLike = true) : k.noFn = true := by
+  cases k <;> simp_all [LK.primLike, LK.noFn]
+
+/-- A lookup by SMT values finds the default, or what the lookup of an equal key of an entry finds,
+where the keys are primitive. -/
+theorem getE_mget_prim {D : List Data} {d k : Value} : ∀ {es : List MapEntry},
+    (∀ a ∈ entryKeys es, IsPrim a = true) →
+      getE D d k es = d ∨ ∃ a ∈ entryKeys es, trV D a = trV D k ∧ getE D d k es = mget es d a
+  | [], _ => .inl rfl
+  | .MapEntry a b :: es, h => by
+    by_cases hk : trV D a = trV D k
+    · refine .inr ⟨a, by simp [map_keys], hk, ?_⟩
+      simp [getE, entKey, entVal, hk, mget, keyCls, entryKey, clsVal, entryVal]
+    · simp only [getE, entKey, hk, ite_false]
+      refine (getE_mget_prim fun a h' => h a (by simp [map_keys, h'])).imp id ?_
+      rintro ⟨a0, ha, he, hg⟩
+      refine ⟨a0, by simp [map_keys, ha], he, hg.trans ?_⟩
+      have hne : canonD a ≠ canonD a0 := fun hc => hk (by
+        rw [← canonD_prim_eq (h a (by simp [map_keys])) hc]; exact he)
+      simp [mget, keyCls, entryKey, hne]
+
+/-- Distinct values are distinct as the lowering checks sets and keys. -/
+theorem prims_distinct_of_nodup {xs : List Value} (h : xs.Nodup) : prims_distinct xs = true :=
+  (Inox.prims_distinct_iff xs).mpr
+    ((List.nodup_iff_pairwise_ne.mp h).imp fun {a b} (hab : a ≠ b) (_ : eq_prim a = true) => hab)
+
+section
+open Classical
+variable {O : Oracle} {P : Program} {fuel : Int}
+
+/-- The equality of the semantics compares primitive values of one kind as values. -/
+theorem value_eq_pk (hO : O.Sound) {p : PK} {a b : Value} (ha : p.ofV a) (hb : p.ofV b) :
+    O.value_eq P fuel a b = .Ok (decide (a = b)) := by
+  rw [hO.value_eq]
+  cases p with
+  | real => obtain ⟨_, _, rfl⟩ := ha; obtain ⟨_, _, rfl⟩ := hb; rfl
+  | _ => obtain ⟨_, rfl⟩ := ha; obtain ⟨_, rfl⟩ := hb; rfl
+
+theorem pk_noClo {p : PK} {v : Value} (h : p.ofV v) : has_closure v = false := by
+  cases p with
+  | real => obtain ⟨_, _, rfl⟩ := h; rfl
+  | _ => obtain ⟨_, rfl⟩ := h; rfl
+
+/-- The semantics finds primitive values of one kind distinct exactly where they are. -/
+theorem distinct_values_pk (hO : O.Sound) {p : PK} {xs : List Value} (hx : ∀ x ∈ xs, p.ofV x) :
+    distinct_values O P fuel xs = .Ok (decide xs.Nodup) := by
+  rw [distinct_of_eq hO (κ := id) (fun a ha => pk_noClo (hx a ha))
+    fun a ha b hb => value_eq_pk hO (hx a ha) (hx b hb), List.map_id]
+
+theorem nodup_of_distinct_pk (hO : O.Sound) {p : PK} {xs : List Value} (hx : ∀ x ∈ xs, p.ofV x)
+    (h : distinct_values O P fuel xs = .Ok true) : xs.Nodup := by
+  simpa [distinct_values_pk hO hx] using h
+end
 
 /-- Values of a type of `collPrim` that are the same SMT values are the same. -/
 theorem trV_inj_prim {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p) {v v' : Value}
@@ -163,20 +214,23 @@ theorem getE_entry {D : List Data} {A : Ty} {p : PK} (hA : collPrim A = some p) 
 /-- A set of a sort of the query with the SMT value of a set of the type `A` of refined elements is
 itself of the type, where its elements are distinct. -/
 theorem set_up {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps) {D : List Data}
-    (hD : DataOk D) (hres : ∀ T, O.resolve [] T = T) {K : Id → Option Id} {C : Codes} {A : Ty}
-    {p q : PK} (hA : collPrim (stripRefs A) = some p) {v v' : Value} {B : Ty} {xs : List Value}
+    (hD : DataOk D) (hres : ∀ T, O.resolve [] T = T) {K : CMap} {C : Codes} {A : Ty}
+    {p : PK} (hA : collPrim (stripRefs A) = some p) {A0 : Option Ty} {e : LK}
+    (hq : e.primLike = true) {v v' : Value} {B : Ty} {xs : List Value}
     (hw : HasV D (.SetV B xs) (.SetType (stripRefs A)))
     (hdist : ∃ fuel, distinct_values O P fuel xs = .Ok true)
-    (hv : O.has_type Ps (.Env [] []) v (.SetType A) = true) (hk : VK K C (.set (.prim q)) v v')
+    (hv : O.has_type Ps (.Env [] []) v (.SetType A) = true) (hk : VK K C (.mset A0 e) v v')
     (ht : trV D v' = trV D (.SetV B xs)) :
     O.has_type Ps (.Env [] []) (.SetV B xs) (.SetType A) = true := by
   obtain ⟨hF, -, -⟩ := collPrim_frag (D := D) hA
   obtain ⟨_, _, he, hB, -, hxs⟩ := hasV_set hw
   cases he
-  obtain ⟨b, ys, rfl, -, hys, -⟩ := (has_type_set hO hTW).mp hv
+  obtain ⟨b, ys0, rfl, -, hys0, -⟩ := (has_type_set hO hTW).mp hv
   cases v' <;> simp only [VK] at hk
-  rename_i b' ys'
-  cases veq_of_pw hk
+  rename_i b' ys
+  have hys : ∀ y ∈ ys, O.has_type Ps (.Env [] []) y A = true := fun y hy => by
+    obtain ⟨x, hx, hr⟩ := hk.2 y hy
+    rw [vk_primLike_eq hq hr]; exact hys0 x hx
   have hysV : ∀ y ∈ ys, HasV D y (stripRefs A) := fun y hy =>
     collPrim_hasV hO hA (has_type_stripRefs hO hTW (hys y hy))
   -- the two sets have the same sort of elements
@@ -201,14 +255,15 @@ theorem set_up {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps
 /-- A map of a sort of the query with the SMT value of a map of refined values is itself of the type
 of that map, where its keys are distinct. -/
 theorem map_up {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps) {D : List Data}
-    (hD : DataOk D) (hres : ∀ T, O.resolve [] T = T) {K : Id → Option Id} {C : Codes} {A B : Ty}
-    {p q p' q' : PK} (hA : collPrim A = some p) (hB : collPrim (stripRefs B) = some q)
+    (hres : ∀ T, O.resolve [] T = T) {K : CMap} {C : Codes} {A B : Ty}
+    {p q : PK} (hA : collPrim A = some p) (hB : collPrim (stripRefs B) = some q)
+    {A0 B0 : Option Ty} {k1 k2 : LK} (h1 : k1.primLike = true) (h2 : k2.primLike = true)
     {v v' : Value} {A' B' : Ty} {es : List MapEntry} {d : Value}
     (hw : HasV D (.MapV A' B' es d) (.MapType A (stripRefs B)))
     (hdist : ∃ fuel, distinct_values O P fuel (map_keys es) = .Ok true)
     (hn : (map_keys es).Nodup)
     (hv : O.has_type Ps (.Env [] []) v (.MapType A B) = true)
-    (hk : VK K C (.map (.prim p') (.prim q')) v v')
+    (hk : VK K C (.mmap A0 B0 k1 k2) v v')
     (ht : trV D v' = trV D (.MapV A' B' es d)) :
     O.has_type Ps (.Env [] []) (.MapV A' B' es d) (.MapType A B) = true := by
   obtain ⟨hFA, -, -⟩ := collPrim_frag (D := D) hA
@@ -216,25 +271,20 @@ theorem map_up {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps
   obtain ⟨_, _, _, _, he, hA', hB', -, -, hKI, hd, hes⟩ := hasV_map hw
   cases he
   obtain ⟨a1, b1, ys, dv, rfl, -, -, hdv, hys, -⟩ := (has_type_map hO hTW).mp hv
-  cases v' <;> simp only [VK, DCodes.all, Bool.cond_true] at hk
+  cases v' <;> simp only [VK] at hk
   rename_i a2 b2 ys' dv'
-  obtain ⟨hk1, hk2⟩ := hk
-  cases veq_of_pwE hk1
-  cases (show dv' = dv from hk2.2)
+  obtain ⟨hkd, -, hk1, -⟩ := hk
+  cases vk_primLike_eq h2 hkd
   have hdV : HasV D dv (stripRefs B) := collPrim_hasV hO hB (has_type_stripRefs hO hTW hdv)
-  have hysV : ∀ e ∈ ys, HasV D (entKey e) A ∧ HasV D (entVal e) (stripRefs B) := by
-    rintro ⟨a, b⟩ he
-    exact ⟨collPrim_hasV hO hA (hys a b he).1,
-      collPrim_hasV hO hB (has_type_stripRefs hO hTW (hys a b he).2)⟩
-  have hs : trT D (erase a2) = trT D (erase A') := by
-    simp only [trV, Smtm.SmtValue.Map.injEq] at ht
+  simp only [trV, Smtm.SmtValue.Map.injEq] at ht
+  have hde : trV D dv = trV D d := by
     have hl := congrArg Smtm.smt_map_default_leaf ht
     rw [mapOf_leaf, mapOf_leaf, Smtm.SmtMap.default.injEq] at hl
-    exact hl.1
-  obtain ⟨hde, hget⟩ := (trV_map_eq hD hFA hKI hdV hd hysV hes).mp (by
-    simp only [trV, hs] at ht
-    simpa only [trV, erase_frag hFA, hA'] using ht)
+    exact hl.2
   obtain rfl := trV_inj_prim hB hdV hd hde
+  -- the two maps find the same SMT value at each key
+  have hget : ∀ a, trV D (getE D dv a ys') = trV D (getE D dv a es) := fun a => by
+    rw [trV_getE, trV_getE, ← mapOf_lookup_any, ← mapOf_lookup_any, ht]
   refine (has_type_map hO hTW).mpr ⟨A', B', es, dv, rfl, ?_, ?_, hdv, fun a b hab => ?_, ?_⟩
   · simp only [env_types, hres]
     rw [hA', erase_frag hFA]
@@ -242,16 +292,22 @@ theorem map_up {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps
     rw [hB', ← erase_stripRefs B, erase_frag hFB]
   · have ha := (hes _ hab).1
     refine ⟨has_type_of_hasV_prim hO (collPrim_spec hA).1 ha _, ?_⟩
-    have hg := hget _ (List.mem_append_right _ hab)
-    simp only [entKey] at hg
+    have hg := hget a
     rw [getE_entry hA (fun e he => (hes e he).1) hn hab] at hg
-    rcases getE_mem D dv a ys with h | ⟨⟨a0, b0⟩, he0, h⟩
-    · rw [h] at hg
-      have he : dv = b := trV_inj_prim hB hdV (hes _ hab).2 hg
-      exact he ▸ hdv
-    · rw [h] at hg
-      have he : b0 = b := trV_inj_prim hB (hysV _ he0).2 (hes _ hab).2 hg
-      exact he ▸ (hys a0 b0 he0).2
+    -- what the other map finds is of the type of the values
+    have hty : O.has_type Ps (.Env [] []) (getE D dv a ys') B = true := by
+      rcases getE_mget_prim (D := D) (d := dv) (k := a) (es := ys') (fun a' ha' => by
+          obtain ⟨a0, -, hr, -⟩ := hk1 a' ha'
+          rw [vk_primLike_eq h1 hr]; exact isPrim_primLike h1 hr) with h | ⟨a0, ha0, -, h⟩
+      · rw [h]; exact hdv
+      · obtain ⟨a1, -, -, hr⟩ := hk1 a0 ha0
+        rw [h, vk_primLike_eq h2 hr]
+        rcases mget_mem ys dv a1 with h | ⟨b1, hm, -⟩
+        · rw [h]; exact hdv
+        · exact (hys _ _ hm).2
+    have he : getE D dv a ys' = b :=
+      trV_inj_prim hB (collPrim_hasV hO hB (has_type_stripRefs hO hTW hty)) (hes _ hab).2 hg
+    exact he ▸ hty
   · obtain ⟨fuel, hf⟩ := hdist
     exact ⟨fuel, (distinct_scalars hO fun x hx =>
       collPrim_scalar hA (keys_hasV hes x hx)).trans hf⟩
@@ -262,10 +318,10 @@ sort of the query at which the symbol is `true` are of the type `T` (`set_up`, `
 lowered to themselves. -/
 theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (hTW : O.TypingWF Ps) {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
-    (hres : ∀ T, O.resolve [] T = T) {S : LSig} {C C' : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
-    {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
+    (hres : ∀ T, O.resolve [] T = T) {S : LSig} {C : Codes} {C' : Ty → Codes}
+    {Cd : Id → Value → Prop} {CT : DCodes} {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →
-      G g = some (typingGS D O Ps S.ctors C' (.Env [] []) k1 T1))
+      G g = some (typingGS D O Ps S.cmap (C' T1) (.Env [] []) k1 T1))
     (hg : collGuard tys T g = true) (hcl : closedIn 100 [] T = true)
     (hT : guardedColl T = some (T', k)) :
     GuardUp G O Ps P S C Cd CT (some g) T T' k := by
@@ -308,20 +364,22 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
       (fun x hx => (collPrim_has (T := S.kinds) (Cd := Cd) hA (hxs x hx)).2) hdist.choose_spec
     obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
       typingGS_true (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
-    have hk2 : ∃ q, k2 = .set (.prim q) := by
+    have hk2 : ∃ A0 e, k2 = .mset A0 e ∧ e.primLike = true := by
       obtain ⟨b, ys, rfl, -⟩ := (has_type_set hO hTW).mp ht
       split at hkc
-      · next q => exact ⟨q, like_eq rfl hlk⟩
-      · cases like_eq rfl hlk
+      · next A0 e => exact ⟨A0, e, like_eq (by simpa only [LK.noFn] using noFn_primLike hkc) hlk, hkc⟩
+      · rw [Bool.and_eq_true] at hkc
+        cases like_eq (by simp [LK.noFn, noFn_primLike hkc.1, noFn_primLike hkc.2]) hlk
         simp only [VK] at hvk
       · cases hkc
-    obtain ⟨q, rfl⟩ := hk2
-    refine ⟨.SetV B xs, hE _ E hE0 (set_up hO hTW hD hres hA hw hdist ht hvk htr),
-      .set (fun x hx => (collPrim_has hA (hxs x hx)).1) ?_ hn, ?_⟩
-    · simp only [EK.StoredOk]
-      rw [hB, (collPrim_spec hA).2.1]
+    obtain ⟨A0, e, rfl, he⟩ := hk2
+    refine ⟨.SetV B xs, hE _ E hE0 (set_up hO hTW hD hres hA he hw hdist ht hvk htr),
+      .mset (fun x hx => (collPrim_has hA (hxs x hx)).1) ?_ (prims_distinct_of_nodup hn), ?_⟩
+    · rintro _ ⟨⟩
+      exact hB
     · simp only [VK]
-      exact pw_self fun x hx => (collPrim_has (T := S.kinds) (Cd := Cd) hA (hxs x hx)).2
+      have h := fun x hx => (collPrim_has (T := S.kinds) (Cd := Cd) hA (hxs x hx)).2
+      exact ⟨fun x hx => ⟨x, hx, vk_pk.mpr ⟨h x hx, rfl⟩⟩, fun x hx => ⟨x, hx, vk_pk.mpr ⟨h x hx, rfl⟩⟩⟩
   · next A B =>
     split at hT
     case h_2 => cases hT
@@ -349,31 +407,42 @@ theorem guardUp_coll {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
       (fun x hx => (collPrim_has (T := S.kinds) (Cd := Cd) hA (hks x hx)).2) hdist.choose_spec
     obtain ⟨v', htr, k2, hlk, v, ht, hvk⟩ :=
       typingGS_true (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
-    have hk2 : ∃ p' q', k2 = .map (.prim p') (.prim q') := by
+    have hk2 : ∃ A0 B0 a b, k2 = .mmap A0 B0 a b ∧ a.primLike = true ∧ b.primLike = true := by
       obtain ⟨a, b, ys, d', rfl, -⟩ := (has_type_map hO hTW).mp ht
       split at hkc
-      · cases like_eq rfl hlk
+      · cases like_eq (by simpa only [LK.noFn] using noFn_primLike hkc) hlk
         simp only [VK] at hvk
-      · next p' q' => exact ⟨p', q', like_eq rfl hlk⟩
+      · next A0 B0 a b =>
+        rw [Bool.and_eq_true] at hkc
+        exact ⟨A0, B0, a, b, like_eq (by simp [LK.noFn, noFn_primLike hkc.1, noFn_primLike hkc.2]) hlk,
+          hkc⟩
       · cases hkc
-    obtain ⟨p', q', rfl⟩ := hk2
+    obtain ⟨A0, B0, a0, b0, rfl, ha0, hb0⟩ := hk2
     have hae := fun a b hab => collPrim_has (T := S.kinds) (Cd := Cd) hA
       (hes (.MapEntry a b) hab).1
     have hbe := fun a b hab => collPrim_has (T := S.kinds) (Cd := Cd) hB
       (hes (.MapEntry a b) hab).2
     have hdk := collPrim_has (T := S.kinds) (Cd := Cd) hB hd
-    refine ⟨.MapV A' B' es d, hE _ E hE0 (map_up hO hTW hD hres hA hB hw hdist hn ht hvk htr),
-      .map (fun a b hab => (hae a b hab).1) (fun a b hab => (hbe a b hab).1) hdk.1 ?_ ?_ hn, ?_⟩
-    · simp only [EK.StoredOk]
-      rw [hA', (collPrim_spec hA).2.1]
-    · simp only [EK.StoredOk]
-      rw [hB', (collPrim_spec hB).2.1]
-    · refine vk_map_iff.mpr ⟨⟨pwE_self fun a b hab => ⟨(hae a b hab).2, (hbe a b hab).2⟩,
-        hdk.2, rfl⟩, .inr ⟨?_, Inox.TypedTerms.df_prim⟩⟩
-      clear hvk htr ht hwf hw hes hks hn hdist hwt hae hbe hb
-      induction es with
-      | nil => trivial
-      | cons e es ih => cases e; exact ⟨trivial, Inox.TypedTerms.df_prim, ih⟩
+    refine ⟨.MapV A' B' es d, hE _ E hE0 (map_up hO hTW hres hA hB ha0 hb0 hw hdist hn ht hvk htr),
+      .mmap (fun a b hab => (hae a b hab).1) (fun a b hab => (hbe a b hab).1) hdk.1 ?_ ?_
+        (prims_distinct_of_nodup hn), ?_⟩
+    · rintro _ ⟨⟩
+      exact hA'
+    · rintro _ ⟨⟩
+      exact hB'
+    · simp only [VK]
+      have hm : ∀ a, q.ofV (mget es d a) := fun a => by
+        rcases mget_mem es d a with h | ⟨_, hm, -⟩
+        · rw [h]; exact hdk.2
+        · exact (hbe _ _ hm).2
+      have hk : ∀ a ∈ entryKeys es, p.ofV a := fun a ha => by
+        obtain ⟨w, hm⟩ := entryKeys_mem ha
+        exact (hae _ _ hm).2
+      exact ⟨vk_pk.mpr ⟨hdk.2, rfl⟩,
+        fun a ha _ => ⟨a, vk_pk.mpr ⟨hk a ha, rfl⟩, vk_pk.mpr ⟨hm a, rfl⟩⟩,
+        fun a ha => ⟨a, .prim (isPrim_ofV (hk a ha)), vk_pk.mpr ⟨hk a ha, rfl⟩,
+          vk_pk.mpr ⟨hm a, rfl⟩⟩,
+        fun a b hab => ⟨b, vk_pk.mpr ⟨(hbe a b hab).2, rfl⟩⟩⟩
   · cases hT
 
 end Inox.Joined

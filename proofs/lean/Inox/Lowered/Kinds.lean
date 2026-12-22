@@ -791,6 +791,14 @@ def PK.ty : PK → Ty
   | .bv s w => .BVType s w
   | .str => .StringType
 
+/-- The kind of the values of the primitive kind `p`. -/
+def PK.lk : PK → LK
+  | .int => .int
+  | .bool => .bool
+  | .real => .real
+  | .bv s w => .bv s w
+  | .str => .str
+
 /-- The stored type `A'` of a set, or of the keys or the values of a map, erases to `A` where that
 is known, as Inox's typing asks. -/
 def StoredAt (A : Option Ty) (A' : Ty) : Prop := ∀ T, A = some T → erase A' = T
@@ -1125,6 +1133,9 @@ structure LSig where
   the lowering quantifies by the integers: every integer stands for a function value of the type
   (`Inox.Joined.CodeOf`) -/
   qfn : Ty → Option Id := fun _ => none
+  /-- The function that applies the codes of the function values of a type, for the parameters that a
+  typing symbol guards. -/
+  gfn : Ty → Option Id := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/

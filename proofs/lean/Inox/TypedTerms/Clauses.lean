@@ -97,12 +97,13 @@ theorem symLe_sound {K : CMap} {C : Codes} {k k' : LK} (h : symLe k k' = true)
   · exact ⟨k, h, hv⟩
 
 /-- The calls of the typing symbols of `tys`, functions of `S`, on the term of `r`, of those of its
-type and of a kind whose lowerings those of its kind are. -/
-def typingLeaf (D : List Data) (S : List Sig) (tys : List (Id × LK × Ty)) : Leaf := fun r =>
+type and of a kind whose lowerings those of its kind are, which `ok` allows for the type of the symbol. -/
+def typingLeaf (D : List Data) (S : List Sig) (tys : List (Id × LK × Ty)) (ok : Ty → LK → Bool) :
+    Leaf := fun r =>
   tys.filterMap fun (g, _) => match tys.find? (·.1 == g), S.find? (fun s => s.name == g) with
     | some (_, k, T), some s => match s.params.map Prod.snd with
       | [B] =>
-        if !s.prop && tyBeq B r.A && symLe r.k k && sameClosed r.tenv r.T T then
+        if !s.prop && tyBeq B r.A && symLe r.k k && sameClosed r.tenv r.T T && ok T r.k then
           some (.Apply (.UConst (nm s.name) (s.toDef D).ty) r.z)
         else none
       | _ => none
@@ -204,12 +205,13 @@ theorem has_type_sameClosed {PW : Program} (hTW : O.TypingWF PW) {P : Program}
   exact absurd (hm _ List.mem_cons_self) (by simp)
 
 theorem typingLeaf_ok {PW : Program} (hTW : O.TypingWF PW) {G : Graph} {P : Program}
-    {S : List Sig} {tys : List (Id × LK × Ty)}
+    {S : List Sig} {tys : List (Id × LK × Ty)} {CF : Ty → Codes} {ok : Ty → LK → Bool}
+    (hCF : CodesAtTy O Ps K C CT CF ok)
     (hG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) → ∃ gg, G g = some gg ∧
-      ∀ w, TypingAt O Ps K C (.Env [] []) k T w → gg [w] = .Ok (.BoolV true))
-    (hcalls : CallsOk G O P D S 1 M) : LeafOk D O Ps K C CT M (typingLeaf D S tys) := by
-  rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, -, v, w, he, hA, hT, -⟩ c hm
-  simp only at he hA hT
+      ∀ w, TypingAt O Ps K (CF T) (.Env [] []) k T w → gg [w] = .Ok (.BoolV true))
+    (hcalls : CallsOk G O P D S 1 M) : LeafOk D O Ps K C CT M (typingLeaf D S tys ok) := by
+  rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, -, v, w, he, hA, hT, hvc⟩ c hm
+  simp only at he hA hT hvc
   obtain ⟨⟨g, k0, T0⟩, -, hm⟩ := List.mem_filterMap.mp hm
   simp only at hm
   split at hm
@@ -220,17 +222,19 @@ theorem typingLeaf_ok {PW : Program} (hTW : O.TypingWF PW) {G : Graph} {P : Prog
       · next hok =>
         cases hm
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-        obtain ⟨⟨⟨hprop, hBA⟩, hk⟩, hsame⟩ := hok
+        obtain ⟨⟨⟨⟨hprop, hBA⟩, hk⟩, hsame⟩, hokT⟩ := hok
         have hBA := tyBeq_eq _ _ hBA
         subst hBA
+        have hT0 := hT.1
+        rw [has_type_sameClosed hTW hsame bs []] at hT0
         have hsS := List.mem_of_find?_eq_some hs
         have hname : s.name = g := by simpa using List.find?_some hs
         obtain ⟨gg, hGg, hgg⟩ := hG _ _ _ _ hf
         rw [← hname] at hGg
         have hcall : fcall G O P 1 s.name [] [] [w] = .Ok (.BoolV true) := by
           rw [fcall_graph hGg (by decide)]
-          obtain ⟨k'', hl, hv⟩ := symLe_sound hk hT.2
-          exact hgg w ⟨k'', hl, v, by rw [← has_type_sameClosed hTW hsame bs []]; exact hT.1, hv⟩
+          obtain ⟨k'', hl, hv⟩ := symLe_sound hk (hCF.vk hokT hT0 hvc)
+          exact hgg w ⟨k'', hl, v, hT0, hv⟩
         have hF : List.Forall₂ (HasV D) [w] (s.params.map Prod.snd) := by
           rw [hB]; exact .cons hA .nil
         have happ := hcalls.1 s hsS hprop [] [w] _ hF hcall

@@ -377,10 +377,10 @@ theorem envOk_bind {G : Graph} {O : Oracle} {P Pq : Program} {S : LSig} {C : Cod
     {Cd : Id → Value → Prop} {CT : DCodes} {B : Int} {vars : List Binding} {env' : Env}
     {c c' : LetCtx} {x : Id} {v : Expr} {w : Value}
     (hVal : ∀ e' k, lowersCheck S 1000 c.Γ v e' k = true → Has S.kinds Cd k w ∧
-      ∃ v', VK S.ctors C k w v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
-    (hE : EnvOk G O Pq S.ctors C S.kinds Cd B c.Γ (.Env [] vars) env' CT)
+      ∃ v', VK S.cmap C k w v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
+    (hE : EnvOk G O Pq S.cmap C S.kinds Cd B c.Γ (.Env [] vars) env' CT)
     (hΔ : DeclV O P c.Δ vars) (hc : c.bind S x v = some c') :
-    c'.top = false ∧ (∃ B', EnvOk G O Pq S.ctors C S.kinds Cd B' c'.Γ
+    c'.top = false ∧ (∃ B', EnvOk G O Pq S.cmap C S.kinds Cd B' c'.Γ
       (env_bind (.Env [] vars) x w) env' CT) ∧ DeclV O P c'.Δ (.Binding x w :: vars) := by
   unfold LetCtx.bind at hc
   split at hc
@@ -430,9 +430,9 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
   -- and so is that of the values of bindings
   (hVal : ∀ B Γ vars e e' k fuel w,
-    EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
+    EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
     lowersCheck S 1000 Γ e e' k = true → feval noGraph O Ps fuel (.Env [] vars) e = .Ok w →
-    Has S.kinds Cd k w ∧ ∃ v', VK S.ctors C k w v' CT ∧
+    Has S.kinds Cd k w ∧ ∃ v', VK S.cmap C k w v' CT ∧
       ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
   -- the constants of lambdas read as calls have the values of the constants
   (hσ : ∀ e' m v, 1 ≤ m → feval G O Pq m env' (lamSubW L true e') = .Ok v →
@@ -459,7 +459,7 @@ theorem falseQ_sound :
   | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by cases h
   | n + 1, Γ, Δ, vars, e, b', fuel, h0, hEo, hΔ, h, he, hw, hK => by
     -- what the base check lowers
-    have hFB : ∀ B Γ vars, EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
+    have hFB : ∀ B Γ vars, EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
         ∀ a a', falseB S L Γ a a' = true →
         ftruthA (asmC noGraph O Ps) noGraph O Ps fuel (.Env [] vars) a = .Ok false →
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
@@ -548,7 +548,7 @@ theorem falseQ_sound :
       -- a context and its environment: the lowering of its variables, their declared types, and
       -- outside bindings those of the proposition
       let Inv : LetCtx → Env → Prop := fun c E => ∃ vs, E = .Env [] vs ∧
-        (∃ B', EnvOk G O Pq S.ctors C S.kinds Cd B' c.Γ (.Env [] vs) env' CT) ∧
+        (∃ B', EnvOk G O Pq S.cmap C S.kinds Cd B' c.Γ (.Env [] vs) env' CT) ∧
         DeclV O Ps c.Δ vs ∧ (c.top = true → vs = vars)
       have hB : ∀ c E, Inv c E → ∀ fuel, 0 ≤ fuel → ∀ a a',
           lowersCheck S 1000 c.Γ a (lamSubW L true a') .prim = true →

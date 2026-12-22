@@ -857,7 +857,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) →
     RaOk G O (linkProgram R r L) (dataOf r) (sigsR r) (Env.Env [] bs) (appRefsOf R r L) →
     Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
-      (codesT O R.program (linkCd O R.program)) L.tys →
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys →
     LinkTruth O R r L G →
     Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
@@ -1061,7 +1061,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) →
     RaOk G O (linkProgram R r L) (dataOf r) (sigsR r) (Env.Env [] bs) (appRefsOf R r L) →
     Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
-      (codesT O R.program (linkCd O R.program)) L.tys →
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys →
     LinkTruth O R r L G →
     Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)

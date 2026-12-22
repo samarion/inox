@@ -84,8 +84,8 @@ theorem vk_mkClo {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x : Value} {h : I
     subst h2
     simp [mkClo] at h1
 
-theorem vk_sameArg {K : CMap} {C : Codes} {k : Inox.Lowered.LK} {x v v' : Value}
-    (hk : VK K C k x v) (hs : SameArg v v') : VK K C k x v' := by
+theorem vk_sameArg {K : CMap} {C : Codes} {CT : Inox.Lowered.DCodes} {k : Inox.Lowered.LK}
+    {x v v' : Value} (hk : VK K C k x v CT) (hs : SameArg v v') : VK K C k x v' CT := by
   rcases hs with rfl | ⟨h, ps, qs, j, rfl, rfl, -, hnd, hl⟩
   · exact hk
   · exact vk_mkClo hk hnd hl

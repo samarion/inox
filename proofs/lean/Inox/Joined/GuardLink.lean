@@ -305,10 +305,10 @@ variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
 symbol by `typingGS` of the type of its first entry of `tys`. -/
 theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
-    {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : CMap} {C' : Codes}
+    {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : CMap} {C' : Ty → Codes}
     {tys : List (Id × LK × Ty)}
     (hTG : ∀ g g0 k T, tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS D' O Ps K C' (.Env [] []) k T))
+      G g = some (typingGS D' O Ps K (C' T) (.Env [] []) k T))
     (lc : List Param → Expr → Option Id) (Ss : List Sig) :
     Inox.Rules.TypingGuards G O P D Ss (guardsOf S lc (fkOf true Ps) D Ss tys) := by
   intro q hq
