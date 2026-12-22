@@ -175,7 +175,7 @@ def fkE (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq :
     | .code _ => fnTyOk (kindTy R L k)
     | _ => !arrowTyB (tyE D Sq Γt a') && (xTy R L k).any fun U =>
       xOk R L k (erase U) && opTyped R L Γ Δ a U) &&
-  lowersCheck S 1000 [] Γ a (lamSubW L all a') k
+  lowersCheck S 1000 Γ a (lamSubW L all a') k
 where
   /-- The operand is of the type `T` of function values of `extTy`, over which no quantifier of the
   query quantifies: the codes of these are those of one class each. -/

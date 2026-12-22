@@ -755,7 +755,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (by simpa using hwsT.length_eq.symm)
   obtain ⟨k0, hlow, hk0⟩ := hl.low
   obtain ⟨hHr, r1, hr1, N, hN⟩ := hsim.low hlow (envOk_lamBody hE hl.ctx hl.nodup hH hvk'
-    hbs1 hbs2) rfl pathOk_nil _ _ hrb
+    hbs1 hbs2) rfl _ _ hrb
   obtain ⟨hHr, hr1⟩ : Has (L.sig R).kinds (CodeTy O R L) k r ∧
       VK (L.sig R).ctors (codesT O R.program cd) k r r1 (linkCT O cd R L) := by
     rcases hk0 with rfl | ⟨rfl, hU⟩

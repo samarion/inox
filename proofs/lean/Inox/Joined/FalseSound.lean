@@ -376,7 +376,7 @@ theorem ctx_target {L : Link} {R : InputRead} {x : Id} {e : Expr} {k : LK}
 theorem envOk_bind {G : Graph} {O : Oracle} {P Pq : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {CT : DCodes} {B : Int} {vars : List Binding} {env' : Env}
     {c c' : LetCtx} {x : Id} {v : Expr} {w : Value}
-    (hVal : ∀ e' k, lowersCheck S 1000 [] c.Γ v e' k = true → Has S.kinds Cd k w ∧
+    (hVal : ∀ e' k, lowersCheck S 1000 c.Γ v e' k = true → Has S.kinds Cd k w ∧
       ∃ v', VK S.ctors C k w v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
     (hE : EnvOk G O Pq S.ctors C S.kinds Cd B c.Γ (.Env [] vars) env' CT)
     (hΔ : DeclV O P c.Δ vars) (hc : c.bind S x v = some c') :
@@ -426,12 +426,12 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   -- the lowering of Boolean expressions is sound
   (hLow : ∀ B Γ env e e' fuel r, 0 ≤ fuel → env_types env = [] →
     EnvOk G O Pq S.ctors C S.kinds Cd B Γ env env' CT →
-    lowersCheck S 1000 [] Γ e e' .prim = true → ftruth noGraph O Ps fuel env e = .Ok r →
+    lowersCheck S 1000 Γ e e' .prim = true → ftruth noGraph O Ps fuel env e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
   -- and so is that of the values of bindings
   (hVal : ∀ B Γ vars e e' k fuel w,
     EnvOk G O Pq S.ctors C S.kinds Cd B Γ (.Env [] vars) env' CT →
-    lowersCheck S 1000 [] Γ e e' k = true → feval noGraph O Ps fuel (.Env [] vars) e = .Ok w →
+    lowersCheck S 1000 Γ e e' k = true → feval noGraph O Ps fuel (.Env [] vars) e = .Ok w →
     Has S.kinds Cd k w ∧ ∃ v', VK S.ctors C k w v' CT ∧
       ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok v')
   -- the constants of lambdas read as calls have the values of the constants
@@ -465,7 +465,7 @@ theorem falseQ_sound :
         ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m a' := by
       intro B Γ vars hEo a a' ha hh
       simp only [falseB, Bool.or_eq_true] at ha
-      have hlow : ∃ a0, lowersCheck S 1000 [] Γ a0 (lamSubW L true a') .prim = true ∧
+      have hlow : ∃ a0, lowersCheck S 1000 Γ a0 (lamSubW L true a') .prim = true ∧
           ftruth noGraph O Ps fuel (.Env [] vars) a0 = .Ok false := by
         rcases ha with ha | ha
         · exact ⟨a, ha, hh⟩
@@ -551,7 +551,7 @@ theorem falseQ_sound :
         (∃ B', EnvOk G O Pq S.ctors C S.kinds Cd B' c.Γ (.Env [] vs) env' CT) ∧
         DeclV O Ps c.Δ vs ∧ (c.top = true → vs = vars)
       have hB : ∀ c E, Inv c E → ∀ fuel, 0 ≤ fuel → ∀ a a',
-          lowersCheck S 1000 [] c.Γ a (lamSubW L true a') .prim = true →
+          lowersCheck S 1000 c.Γ a (lamSubW L true a') .prim = true →
           ftruthA (asmC noGraph O Ps) noGraph O Ps fuel E a = .Ok true →
           ∃ N, ∀ m, N ≤ m → feval G O Pq m env' a' = .Ok (.BoolV true) := by
         rintro c _ ⟨vs, rfl, ⟨B1, hE1⟩, -⟩ fuel h0 a a' ha hh

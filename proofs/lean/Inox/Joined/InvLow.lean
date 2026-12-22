@@ -90,7 +90,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       Has (L.sig R).kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O R.program fuel f tps tenv vs = .Ok v →
       Has (L.sig R).kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT (L.sig R) C Cd G (LamPath O R.program (L.sig R)))
+    (hLamC : ValuesOk CT (L.sig R) C Cd G)
     (hInl : ∀ f ps b, (L.sig R).inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b R.program ∧
       ∀ ts, (L.sig R).inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, (L.sig R).urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -131,7 +131,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
         simp only [Bool.and_eq_true, List.contains_iff_mem] at hc
         obtain ⟨⟨⟨hk1, hk0⟩, hgT⟩, hsig⟩ := hc
         -- the call of the invariant is lowered to the call of `g`
-        have hlow : Lowers (L.sig R) [] (invGamma (invKind R L s)) (.FunctionInvocation i [] [.Variable invVar])
+        have hlow : Lowers (L.sig R) (invGamma (invKind R L s)) (.FunctionInvocation i [] [.Variable invVar])
             (.FunctionInvocation g [] [.Variable invVar]) .prim :=
           .weaken (.call hfi (fun θ h => by rw [hfn] at h; cases h)
             (.tupleCons (.weaken (.var (by simp [invGamma])) hk1) .tupleNil)) hk0

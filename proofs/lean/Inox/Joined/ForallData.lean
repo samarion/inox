@@ -295,7 +295,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -316,7 +316,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) :
     DataTruthSound S M Γ O Ps env G P env' := by
-  intro ρ qs b qs' ks b' hD hnr hb hρ fuel ht
+  intro qs b qs' ks b' hD hnr hb fuel ht
   cases env with
   | Env tys vars =>
   cases env' with
@@ -342,7 +342,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     rw [← hS] at hb
     simp only [finstanceA, hbs] at hms
     obtain ⟨m', hm'⟩ := lowers_stuckC hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-      hDk (Θ := S.tenv) hPS hpf hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) (pathOk_bindAll hρ hbs) hms
+      hDk (Θ := S.tenv) hPS hpf hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) hms
     exact hns' (hC.partialP hpf) ⟨bs', hbs'⟩ ⟨m', by simp only [finstanceA, hbs']; exact hm'⟩)
   simp only [ftinstanceA] at hm
   split at hm
@@ -353,7 +353,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     have hS : S.at S.tenv = S := by cases S; rfl
     rw [← hS] at hb
     obtain ⟨m', hm'⟩ := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
-      (Θ := S.tenv) hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) (pathOk_bindAll hρ hbs) hm
+      (Θ := S.tenv) hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) hm
     exact ⟨m', by simp only [ftinstanceA, hbs']; exact hm' m' (Int.le_refl _)⟩
   · cases hm
   · cases hm

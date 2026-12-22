@@ -115,14 +115,14 @@ is a proposition, those of the parts of its body at the arguments. -/
 def lowPreds (c : PredSig) (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (p : Expr) :
     List Expr :=
   (conjs c.depth p).flatMap fun e =>
-    match atK (lower (c.low.at Θ) c.lams c.fuel [] Γ e) (propK e) with
+    match atK (lower (c.low.at Θ) c.lams c.fuel Γ e) (propK e) with
     | some e' => [e']
     | none => match e with
       | .FunctionInvocation f tps es => match c.low.inl f, c.low.inlT f with
         | some (ps, b), some tparams =>
           if Inox.FMono.propForm b && tysAtB Θ tps (instTys Θ tps) then
             (conjs c.depth b).filterMap fun b' =>
-              atK (lower (c.low.at (tparams.zip (instTys Θ tps))) c.lams c.fuel []
+              atK (lower (c.low.at (tparams.zip (instTys Θ tps))) c.lams c.fuel
                 (inlineCtx Γ ps es) (asProp b')) .any
           else []
         | _, _ => []
@@ -153,7 +153,7 @@ gives). -/
 structure LowerTruth (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     (Cd : Id → Value → Prop) (S : LSig) (CT : DCodes) : Prop where
   truth : ∀ (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (e e' : Expr),
-    Lowers (S.at Θ) [] Γ e e' (propK e) → ∀ (B : Int) (env env' : Env),
+    Lowers (S.at Θ) Γ e e' (propK e) → ∀ (B : Int) (env env' : Env),
       EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → TyOk O Θ env →
         ∀ (fuel : Int), ftruth noGraph O Ps fuel env e = .Ok true →
           ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' e' = .Ok true
@@ -163,7 +163,7 @@ structure LowerTruth (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
       Inox.FMono.propForm body' = true →
       (∀ fuel E, ftruth noGraph O Ps fuel E body = .Ok true →
         ∃ m, ftruth noGraph O Ps m E body' = .Ok true) →
-      Lowers (S.at (tparams.zip θ)) [] (inlineCtx Γ ps es) body' p' .any →
+      Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body' p' .any →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env →
         ∀ (fuel : Int), ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
@@ -410,7 +410,7 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
       Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
       fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
       Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G (LamPath O Ps S))
+    (hLamC : ValuesOk CT S C Cd G)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
@@ -425,7 +425,7 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hPS : PartialOk G O Ps P S C Cd CT) :
     LowerTruth G O Ps P C Cd S CT where
-  truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS h hE hT pathOk_nil hr
+  truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS h hE hT hr
   inline _ _ _ _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ _ _ hE hT _ hr :=
     inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hf ht hθ hp hp' himp h hE hT hr
 

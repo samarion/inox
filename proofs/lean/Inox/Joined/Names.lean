@@ -59,24 +59,6 @@ def conjs : Nat → Expr → List Expr
   | n + 1, .Assume p a | n + 1, .PropAssume p a => conjs n p ++ conjs n a
   | _ + 1, q => [q]
 
-mutual
-/-- `conjs`, each with the path of conditions it is under, where `q` is under `ρ`: an operand of a
-conjunction is under the operands before it, and the negation of the conclusion of a negated
-implication under its premise. -/
-def conjsP : Nat → List Expr → Expr → List (List Expr × Expr)
-  | 0, ρ, q => [(ρ, q)]
-  | n + 1, ρ, .And qs => conjsPL n ρ qs
-  | n + 1, ρ, .PropAnd qs => qs.flatMap (conjsP n ρ)
-  | n + 1, ρ, .Not (.Implies a b) => conjsP n ρ a ++ conjsP n (a :: ρ) (.Not b)
-  | _ + 1, ρ, q => [(ρ, q)]
-termination_by n => (n, 0)
-/-- `conjsP` of the operands of a conjunction, each under the operands before it. -/
-def conjsPL : Nat → List Expr → List Expr → List (List Expr × Expr)
-  | _, _, [] => []
-  | n, ρ, a :: qs => conjsP n ρ a ++ conjsPL n (a :: ρ) qs
-termination_by n _ qs => (n, qs.length + 1)
-end
-
 /-- Whether there are no names. -/
 def Names.isEmpty (N : Names) : Bool :=
   N.vars.isEmpty && N.funs.isEmpty && N.ctors.isEmpty && N.fields.isEmpty && N.apps.isEmpty &&
@@ -1606,28 +1588,6 @@ def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
     typedTy R.ctors R.sorts (erase T) && (dfltV (erase T)).isSome then fnTyGraph (L.cg R) T
   else none
 
-/-- The lambdas of the input, with the paths of conditions under which it creates them
-(`lamPathsOf`): those of its constraints and of the bodies of its functions. -/
-def InputRead.lamPaths (R : InputRead) : List (List Expr × List Param × Expr) :=
-  R.query.flatMap (Inox.Lowered.lamPathsOf 1000 []) ++
-    R.funs.flatMap fun | .FunDef _ _ _ _ _ b => Inox.Lowered.lamPathsOf 1000 [] b
-
-/-- The lowering accepts the lambda `λ ps. b` under the conditions `ρ` where the input creates
-it under conditions that are all among `ρ` (`InputRead.lamPaths`). -/
-def InputRead.lamOk (R : InputRead) (ρ : List Expr) (ps : List Param) (b : Expr) : Bool :=
-  R.lamPaths.any fun (ρ0, ps0, b0) => Inox.Lowered.paramsEq 1000 ps0 ps &&
-    Inox.Lowered.exprEq 1000 b0 b && ρ0.all fun c => ρ.any (Inox.Lowered.exprEq 1000 c)
-
-theorem InputRead.lamOk_spec {R : InputRead} {ρ : List Expr} {ps : List Param} {b : Expr}
-    (h : R.lamOk ρ ps b = true) : ∃ ρ0, (ρ0, ps, b) ∈ R.lamPaths ∧ ρ0 ⊆ ρ := by
-  simp only [InputRead.lamOk, List.any_eq_true, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨ρ0, ps0, b0⟩, hm, ⟨hp, hb⟩, hρ⟩ := h
-  cases Inox.Lowered.paramsEq_eq hp
-  cases Inox.Lowered.exprEq_eq _ _ _ hb
-  refine ⟨ρ0, hm, fun c hc => ?_⟩
-  obtain ⟨d, hd, he⟩ := hρ c hc
-  rwa [Inox.Lowered.exprEq_eq _ _ _ he]
-
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   total := R.total
@@ -1714,7 +1674,6 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | none => match L.lt.lookup x with
       | some T => valK L.τ (L.elemData R) T
       | none => .int
-  lamOk := R.lamOk
 
 /-- A lambda of `Link.lr` is that of its constant up to the names of the variables that they bind,
 and captures the variables of `Link.la`, as that of the constant does. -/

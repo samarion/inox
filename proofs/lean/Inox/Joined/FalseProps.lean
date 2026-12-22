@@ -22,10 +22,10 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 /-- What the base check of `falseQ` lowers: a Boolean expression, or the negation of one, to
 the expression of the query with the constants of lambdas read as calls. -/
 def falseB (S : LSig) (L : Link) (Γ : Id → Option (Expr × LK)) (e b' : Expr) : Bool :=
-  lowersCheck S 1000 [] Γ e (lamSubW L true b') .prim ||
+  lowersCheck S 1000 Γ e (lamSubW L true b') .prim ||
   match e with
   | .PropNot p =>
-    Inox.Simplified.boolShaped 1000 p && lowersCheck S 1000 [] Γ (.Not p) (lamSubW L true b') .prim
+    Inox.Simplified.boolShaped 1000 p && lowersCheck S 1000 Γ (.Not p) (lamSubW L true b') .prim
   | _ => false
 
 /-- The conclusions of the implications of `e`, in turn: the propositions inside it whose
@@ -46,9 +46,9 @@ structure LetCtx where
 /-- The context under a binding of `x` to `v`: `x` is lowered to what `v` is, which the query has in
 its place, and has no declared type. -/
 def LetCtx.bind (S : LSig) (c : LetCtx) (x : Id) (v : Expr) : Option LetCtx :=
-  match lower S (fun _ _ => none) 1000 [] c.Γ v with
+  match lower S (fun _ _ => none) 1000 c.Γ v with
   | some (v', k) =>
-    if lowersCheck S 1000 [] c.Γ v v' k then
+    if lowersCheck S 1000 c.Γ v v' k then
       some ⟨fun y => if y = x then some (v', k) else c.Γ y, fun y => if y = x then none else c.Δ y, false⟩
     else none
   | none => none
@@ -77,7 +77,7 @@ def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
       typedGuardsOk τok Γ' ps τ && falseQ S R L D Sq Γt τok cg ω n Γ'
         (declTy R.program (declParams ps) Δ) body b''
     | _, _ => false) ||
-    plowN S (letCtx S) (fun c e e' => lowersCheck S 1000 [] c.Γ e (lamSubW L true e') .prim)
+    plowN S (letCtx S) (fun c e e' => lowersCheck S 1000 c.Γ e (lamSubW L true e') .prim)
       (fun c e' b'' => falseB S L c.Γ e' b'' ||
         c.top && (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
       (fun _ => false) (fun _ => false) (fun c => fkR S R L true D Sq Γt c.Γ c.Δ)

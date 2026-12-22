@@ -115,7 +115,7 @@ theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
   unfold lowerQuant at h
   rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
   · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
-    · exact hCS.1 [] _ _ (lowerForall_lowers h) pathOk_nil (by simp [Inox.FMono.propForm]) fuel hg
+    · exact hCS.1 _ _ (lowerForall_lowers h) (by simp [Inox.FMono.propForm]) fuel hg
     · unfold lowerForallD at h
       split at h
       · next hnr =>
@@ -123,8 +123,8 @@ theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
         split at h
         · next ps' ks hdp =>
           obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
-          exact hDS hnr.2 [] ps g ps' ks b' (dataParams_spec hdp).1 hnr.1
-            (atK_lowers (fun _ _ h => lower_lowers n h) hb') pathOk_nil fuel hg
+          exact hDS hnr.2 ps g ps' ks b' (dataParams_spec hdp).1 hnr.1
+            (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel hg
         · cases h
       · cases h
   · exact hRS ps g xs q h fuel hg
@@ -233,7 +233,7 @@ theorem lowerConj_true (hO : O.Sound) (hpf : partialFns Ps = false) {PW : Progra
       · next hs =>
         obtain ⟨m, hm⟩ := Inox.Steps.DropPart.dropNames_sound hO hTW _ ps [] hd fuel env true hg
         obtain ⟨m', hm'⟩ := forall_nil_true hO hpf hm
-        refine hL [] _ _ (atK_lowers (fun _ _ h => lower_lowers n h) h) pathOk_nil m' true ?_
+        refine hL _ _ (atK_lowers (fun _ _ h => lower_lowers n h) h) m' true ?_
         rcases Bool.or_eq_true_iff.mp hs with hs | hs
         · exact (Inox.Steps.Quant.truth_bool hs).mp hm'
         · exact hbl g hs m' hm'
@@ -310,8 +310,8 @@ theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps
       split at h
       · next ps' ks hdp =>
         obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
-        exact (hDR hnr.2).1 [] qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
-          (atK_lowers (fun _ _ h => lower_lowers n h) hb') pathOk_nil m hb
+        exact (hDR hnr.2).1 qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
+          (atK_lowers (fun _ _ h => lower_lowers n h) hb') m hb
       · cases h
     · cases h
   · exact splitRf_sound (S := S.at (tparams.zip tps)) hO hpf hCS' (fun h0 => (hDR h0).1) (tenvRf_sound fun h0 => (hDR h0).2) hL' hTW
