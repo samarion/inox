@@ -598,4 +598,189 @@ end
 
 end Fv
 
+/-! ## Kinds -/
+
+theorem kindsOf_append (K : EncCfg) : ∀ ts us : List Ty,
+    kindsOf K (append_types ts us) = kindsOf K ts ++ kindsOf K us
+  | [], us => by simp [append_types, kindsOf]
+  | t :: ts, us => by simp [append_types, kindsOf, kindsOf_append K ts us]
+
+mutual
+theorem kindOf_erase (K : EncCfg) : ∀ t : Ty, kindOf K (erase t) = kindOf K t
+  | .BagType t => by simp only [erase, kindOf, erase_erase]
+  | .TupleType ts => by simp only [erase, kindOf, kindsOf_erase K ts]
+  | .SetType t => by simp only [erase, kindOf, kindOf_erase K t]
+  | .MapType k v => by simp only [erase, kindOf, kindOf_erase K k, kindOf_erase K v]
+  | .FunctionType ts t => by simp only [erase, kindOf, kindsOf_erase K ts, kindOf_erase K t]
+  | .ADTType s ts => by simp only [erase, kindOf, kindsOf_erase K ts]
+  | .RefinementType _ t _ => by simp only [erase, kindOf, kindOf_erase K t]
+  | .PiType ps t => by simp only [erase, kindOf, kindsOf_eraseP K ps, kindOf_erase K t]
+  | .SigmaType ps t => by
+    simp only [erase, kindOf, kindsOf_append, kindsOf_eraseP K ps, kindsOf, kindOf_erase K t]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .PropType => by simp [erase]
+theorem kindsOf_erase (K : EncCfg) : ∀ ts : List Ty, kindsOf K (erase_all ts) = kindsOf K ts
+  | [] => by simp [erase_all]
+  | t :: ts => by simp only [erase_all, kindsOf, kindOf_erase K t, kindsOf_erase K ts]
+theorem kindsOf_eraseP (K : EncCfg) : ∀ ps : List Param, kindsOf K (erase_params ps) = kindsOfP K ps
+  | [] => by simp [erase_params, kindsOf, kindsOfP]
+  | .Param _ t :: ps => by simp only [erase_params, kindsOf, kindsOfP, kindOf_erase K t, kindsOf_eraseP K ps]
+end
+
+/-- The kinds of the scalar values. -/
+def IsScalarK (k : Kind) : Prop := k = .int ∨ k = .bool ∨ ∃ c, k = .prim c
+
+theorem scalar_kind (K : EncCfg) {t : Ty} (h : scalar_type t = true) : IsScalarK (kindOf K t) := by
+  cases t <;> simp [scalar_type, kindOf, IsScalarK] at h ⊢
+
+/-! ## What `Encodes` doesn't cover yet -/
+
+/-- The operators of two scalar operands of one type, whose value is of that type. -/
+inductive Arith2 : (Expr → Expr → Expr) → Prop where
+  | plus : Arith2 .Plus
+  | minus : Arith2 .Minus
+  | times : Arith2 .Times
+  | division : Arith2 .Division
+  | remainder : Arith2 .Remainder
+  | modulo : Arith2 .Modulo
+  | bvAnd : Arith2 .BVAnd
+  | bvOr : Arith2 .BVOr
+  | bvXor : Arith2 .BVXor
+  | bvShl : Arith2 .BVShiftLeft
+  | bvAShr : Arith2 .BVAShiftRight
+  | bvLShr : Arith2 .BVLShiftRight
+  | fpMax : Arith2 .FPMax
+  | fpMin : Arith2 .FPMin
+
+/-- The operators of one scalar operand, whose value is of its type. -/
+inductive Arith1 : (Expr → Expr) → Prop where
+  | uminus : Arith1 .UMinus
+  | bvNot : Arith1 .BVNot
+  | fpNeg : Arith1 .FPUMinus
+  | fpAbs : Arith1 .FPAbs
+
+/-- The comparisons of two scalar operands of one type. -/
+inductive Cmp2 : (Expr → Expr → Expr) → Prop where
+  | lt : Cmp2 .LessThan
+  | le : Cmp2 .LessEquals
+  | gt : Cmp2 .GreaterThan
+  | ge : Cmp2 .GreaterEquals
+  | fpEq : Cmp2 .FPEquals
+  | fpLt : Cmp2 .FPLessThan
+  | fpGt : Cmp2 .FPGreaterThan
+  | fpLe : Cmp2 .FPLessEquals
+  | fpGe : Cmp2 .FPGreaterEquals
+
+/-- The tests of a scalar operand. -/
+inductive Test1 : (Expr → Expr) → Prop where
+  | isZero : Test1 .FPIsZero
+  | isInfinite : Test1 .FPIsInfinite
+  | isNaN : Test1 .FPIsNaN
+  | isNegative : Test1 .FPIsNegative
+  | isPositive : Test1 .FPIsPositive
+  | isNormal : Test1 .FPIsNormal
+  | isSubnormal : Test1 .FPIsSubnormal
+
+/-- The operators of a rounding mode and two scalar operands of one type. -/
+inductive Rnd2 : (Expr → Expr → Expr → Expr) → Prop where
+  | add : Rnd2 .FPAdd
+  | sub : Rnd2 .FPSub
+  | mul : Rnd2 .FPMul
+  | div : Rnd2 .FPDiv
+
+/-- The operators of a rounding mode and a scalar operand, whose value is of its type. -/
+inductive Rnd1 : (Expr → Expr → Expr) → Prop where
+  | round : Rnd1 .FPRound
+  | sqrt : Rnd1 .Sqrt
+
+section Missing
+variable (N : Names) (S : Sig) (Te : Nat → Ty → Prop)
+
+/-- The rules that `Encodes` lacks for the expressions that type check: the operators on scalar
+values at every scalar kind that `type_of` accepts them at, of which `Encodes` has those whose
+operands are of the kinds that the operator evaluates, and the bags of one element whose
+multiplicity isn't a positive literal, whose encoding binds the element to a variable `x` that the
+multiplicity doesn't read. -/
+structure Missing : Prop where
+  arith2 : ∀ {f : Expr → Expr → Expr}, Arith2 f → ∀ {Γ : Id → Option Kind} {a a' b b' : Expr} {k : Kind},
+    IsScalarK k → Encodes N S Te true Γ a a' k false → Encodes N S Te true Γ b b' k false →
+    Encodes N S Te true Γ (f a b) (f a' b') k false
+  arith1 : ∀ {f : Expr → Expr}, Arith1 f → ∀ {Γ : Id → Option Kind} {a a' : Expr} {k : Kind},
+    IsScalarK k → Encodes N S Te true Γ a a' k false → Encodes N S Te true Γ (f a) (f a') k false
+  cmp2 : ∀ {f : Expr → Expr → Expr}, Cmp2 f → ∀ {Γ : Id → Option Kind} {a a' b b' : Expr} {k : Kind},
+    IsScalarK k → Encodes N S Te true Γ a a' k false → Encodes N S Te true Γ b b' k false →
+    Encodes N S Te true Γ (f a b) (f a' b') .bool false
+  test1 : ∀ {f : Expr → Expr}, Test1 f → ∀ {Γ : Id → Option Kind} {a a' : Expr} {k : Kind},
+    IsScalarK k → Encodes N S Te true Γ a a' k false → Encodes N S Te true Γ (f a) (f a') .bool false
+  rnd2 : ∀ {f : Expr → Expr → Expr → Expr}, Rnd2 f → ∀ {Γ : Id → Option Kind} {r r' a a' b b' : Expr}
+    {k : Kind}, IsScalarK k → Encodes N S Te true Γ r r' (.prim .rm) false →
+    Encodes N S Te true Γ a a' k false → Encodes N S Te true Γ b b' k false →
+    Encodes N S Te true Γ (f r a b) (f r' a' b') k false
+  fma : ∀ {Γ : Id → Option Kind} {r r' a a' b b' c c' : Expr} {k : Kind}, IsScalarK k →
+    Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
+    Encodes N S Te true Γ b b' k false → Encodes N S Te true Γ c c' k false →
+    Encodes N S Te true Γ (.FPFMA r a b c) (.FPFMA r' a' b' c') k false
+  rnd1 : ∀ {f : Expr → Expr → Expr}, Rnd1 f → ∀ {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind},
+    IsScalarK k → Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
+    Encodes N S Te true Γ (f r a) (f r' a') k false
+  fpCast : ∀ (ex m : Int) {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
+    Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
+    Encodes N S Te true Γ (.FPCast ex m r a) (.FPCast ex m r' a') (.prim .fp) false
+  fpFromBinary : ∀ (ex m : Int) {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
+    Encodes N S Te true Γ a a' k false →
+    Encodes N S Te true Γ (.FPFromBinary ex m a) (.FPFromBinary ex m a') (.prim .fp) false
+  fpToBV : ∀ (w : Int) (sg : Bool) {Γ : Id → Option Kind} {r r' a a' : Expr} {k : Kind}, IsScalarK k →
+    Encodes N S Te true Γ r r' (.prim .rm) false → Encodes N S Te true Γ a a' k false →
+    Encodes N S Te true Γ (.FPToBV w sg r a) (.FPToBV w sg r' a') (.prim .bv) false
+  fpToReal : ∀ {Γ : Id → Option Kind} {a a' : Expr} {k : Kind}, IsScalarK k →
+    Encodes N S Te true Γ a a' k false →
+    Encodes N S Te true Γ (.FPToReal a) (.FPToReal a') (.prim .real) false
+  singleLet : ∀ {Γ : Id → Option Kind} (i : Nat) {T : Ty}, Te i T → ∀ {e e' m m' : Expr} {k : Kind}
+    {base A : Ty}, Refines T base → Refines (encTy N T) A → BagKind S i k →
+    Encodes N S Te true Γ e e' k false → Encodes N S Te true Γ m m' .int false →
+    ∀ x : Id, occurs_free x m' = false →
+    Encodes N S Te true Γ (.FiniteBag [.ExprPair e m] base)
+      (.Let x e' (singleTree N A (.Variable x) m')) (.bag i) false
+
+end Missing
+
+/-! ## The signature of the program -/
+
+/-- The signature `S` describes the constructors `cs` of the sorts `ss`, the instances `gt` of the
+functions that the expression calls in the substitution `sub` of its type parameters, and the
+types of the elements of bags, at the kinds of `K`. The trees of bags have types without free
+variables, and `K.fresh` gives variables that don't occur free. -/
+structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs : List Constructor)
+    (ss : List ADTSort) (gt : List Instance) (sub : List Param) : Prop where
+  totalFns : S.totalFns = true
+  flatFns : S.flatFns = false
+  ctor : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
+    (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
+    (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
+      (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts)
+  sel : ∀ s tps sel T, selector_type cs ss s tps sel = some T →
+    (K.gen s = false → ∀ c fs, S.ctors c = some (s, fs) → ∀ k', fieldKind fs sel = some k' →
+      k' = kindOf K T) ∧
+    (K.gen s = true → ∀ c fs, S.pctors c = some (s, fs) → ∀ k', fieldKind fs sel = some k' →
+      substKind (kindsOf K tps) k' = kindOf K T)
+  call : ∀ g tps nm itps ts u, find_instance gt g (erase_all (subst_types sub tps)) =
+      some (.Instance nm itps ts u) →
+    (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total g is = true) ∨
+    (S.funsAt g tps = some (kindsOf K ts, kindOf K u) ∧ S.totalAt g tps = true)
+  bagOp : ∀ t, Te (K.bag (erase t)) (K.elemTy t)
+  bagLit : ∀ base, Te (K.bag (erase (subst_type sub base))) (K.elemTy base) ∧ Refines (K.elemTy base) base
+  bagKind : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t)
+  cmp : ∀ ps, S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
+    ArgTy S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
+  closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
+  fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
+
+/-- `Γ` gives the variables that are free in `e'` the kinds of their types in `ctx`. -/
+def Agree (K : EncCfg) (Γ : Id → Option Kind) (ctx : List Param) (e' : Expr) : Prop :=
+  ∀ x t, occurs_free x e' = true → ctx_type ctx x = some t → Γ x = some (kindOf K t)
+
+theorem Agree.of {K : EncCfg} {Γ : Id → Option Kind} {ctx : List Param} {e e' : Expr}
+    (h : Agree K Γ ctx e') (hs : ∀ x, occurs_free x e = true → occurs_free x e' = true) :
+    Agree K Γ ctx e := fun x t hx ht => h x t (hs x hx) ht
+
 end Inox.Encoded
