@@ -273,8 +273,10 @@ an application has that bound too.
 - The function of the encoder of merges of maps in the encoded program, whose
   body calls an uninterpreted function that the program interprets as the
   merge.
-- Types of elements without functions, and, for those that are type parameters
-  that quantifiers range over, without bags (`Base.typed`).
+- Types of elements without functions. Those that quantifiers range over, as the
+  type of the parameter or as what a call instantiates a type parameter with, may
+  hold bags, sets, maps and tuples of these, but not values of sorts whose fields hold
+  bags (`ElemOf`, `Base.typed`).
 
 These hypotheses don't contradict each other: [`BagBase.lean`](../Inox/BagBase.lean)
 gives the relations of the elements and their equality that `Base` is about,
@@ -286,9 +288,7 @@ equivalence on them ([`ValueEq.lean`](../Inox/ValueEq.lean)).
 
 **What it doesn't cover yet.** Bags of values that hold functions, whose equality
 the semantics doesn't define, refinements of bags by a predicate, quantifiers
-over values of sorts whose fields hold bags, quantifiers over a type parameter that
-a call instantiates with a type that holds bags, and quantifiers over other
-values.
+over values of sorts whose fields hold bags, and quantifiers over other values.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
