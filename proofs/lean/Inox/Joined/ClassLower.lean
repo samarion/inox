@@ -37,20 +37,6 @@ theorem plains_iff : ∀ {xs : List Value}, Plains xs ↔ ∀ x ∈ xs, Plain x
 theorem plain_of_prim {v : Value} (h : Inox.Encoded.IsPrim v = true) : Plain v := by
   cases v <;> simp_all [Inox.Encoded.IsPrim, Plain]
 
-mutual
-/-- `v` holds no bag, proposition, set nor map outside closures: `lowerT` lowers values related by
-`TR` alike (`lowerT_cstepN`), as it keeps sets and maps as they are. -/
-def NoColl : Value → Prop
-  | .SetV _ _ | .MapV _ _ _ _ | .BagV _ _ | .PropV _ _ => False
-  | .TupleV vs => NoColls vs
-  | .ADTV _ _ vs => NoColls vs
-  | _ => True
-/-- `NoColl` of each value. -/
-def NoColls : List Value → Prop
-  | [] => True
-  | v :: vs => NoColl v ∧ NoColls vs
-end
-
 /-- Erasing gives no refinement type. -/
 theorem erase_ne_refine (x : Id) (U : Ty) (p : Expr) : ∀ T : Ty, erase T ≠ .RefinementType x U p
   | .RefinementType _ T _ => by rw [erase_refinement]; exact erase_ne_refine x U p T

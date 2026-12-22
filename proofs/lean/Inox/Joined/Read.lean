@@ -565,20 +565,43 @@ theorem lowerQ_none {cs : List Constructor} {ss : List ADTSort} {cd : Ty → Val
 
 /-! ### Canonical lowerings -/
 
+mutual
+/-- `v` holds no bag, proposition, set nor map outside closures: `lowerT` lowers values related by
+`TR` alike (`lowerT_cstepN`), as it keeps sets and maps as they are. -/
+def NoColl : Value → Prop
+  | .SetV _ _ | .MapV _ _ _ _ | .BagV _ _ | .PropV _ _ => False
+  | .TupleV vs => NoColls vs
+  | .ADTV _ _ vs => NoColls vs
+  | _ => True
+/-- `NoColl` of each value. -/
+def NoColls : List Value → Prop
+  | [] => True
+  | v :: vs => NoColl v ∧ NoColls vs
+end
+
+open Classical in
+/-- The value of the type `T` without collections whose normal form for the equality of the semantics
+is `w`, where there is one: the normal form of a value of a datatype has no type arguments, which
+tell the constructor of Logos that it is lowered to. -/
+noncomputable def unCanon (cs : List Constructor) (ss : List ADTSort) (T : Ty) (w : Value) : Value :=
+  if h : ∃ v, NoColl v ∧ valTy cs ss (erase T) v = true ∧ canonD v = w then h.choose else w
+
 section Canonical
 variable (cs : List Constructor) (ss : List ADTSort) (cd : Ty → Value → Int) (K : Id → List Ty → Option Id)
   (τ τs : List (Id × Id)) (M : List (Ty × Id))
 
 mutual
 /-- The value of the query of a value of the input of the type `T`: sets, maps and tuples are
-lowered through their elements, their entries and their components at their types, and the
-other values as `lowerIn` lowers them. -/
+lowered through their elements, their entries and their components at their types, the normal
+forms of values of datatypes as the values themselves (`unCanon`), and the other values as
+`lowerIn` lowers them. -/
 noncomputable def lowC : Ty → Value → Value
   | .SetType E, .SetV _ xs => .SetV (lowTy τs M E) (xs.map (lowC E))
   | .MapType A B, .MapV _ _ es d => .MapV (lowTy τs M A) (lowTy τs M B)
       (es.map fun e => .MapEntry (lowC A (entryKey e)) (lowC B (entryVal e))) (lowC B d)
   | .TupleType Ts, .TupleV vs => .TupleV (lowCs Ts vs)
   | .RefinementType _ T _, v => lowC T v
+  | .ADTType s tps, v => lowerIn cs ss cd K τ (.ADTType s tps) (unCanon cs ss (.ADTType s tps) v)
   | T, v => lowerIn cs ss cd K τ T v
 /-- `lowC` position by position. -/
 noncomputable def lowCs : List Ty → List Value → List Value
@@ -722,7 +745,8 @@ def fieldsMatch (M : List (Ty × Id)) : List Param → List (Id × Ty) → Bool
 /-- The types of datatypes of the input that `M` matches with datatypes of `D` are lowered to
 them: `K` matches each constructor of their sort with one of the datatype, of fields of the
 types of the fields of the constructor, where the type parameters of the sort are the type
-arguments, that are lowered to theirs. -/
+arguments, that are lowered to theirs. These types are, without refinements, those that the
+semantics types the fields at (`ctorTys`). -/
 def dataMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty → Option Id) (D : List Data)
     (M : List (Ty × Id)) : Bool :=
   M.all fun (T, s') => match T with
@@ -731,7 +755,10 @@ def dataMapOk (cs : List Constructor) (ss : List ADTSort) (K : Id → List Ty �
         | .Constructor c s1 fs => s1 != s || match K c (erase_all tps) with
           | some c' => match findCtor D c' with
             | some (d, _, fs') =>
-              d.name == s' && fieldsMatch M (substParams (tparams.zip tps) fs) fs'
+              d.name == s' && (fieldsMatch M (substParams (tparams.zip tps) fs) fs' &&
+                fs.all fun
+                  | .Param _ T => tyEq 100 (erase (substTy (tparams.zip tps) T))
+                      (erase (esubst (fun x => (tparams.zip tps).lookup x) T)))
             | none => false
           | none => false
       | _ => false

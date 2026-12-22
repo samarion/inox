@@ -117,7 +117,7 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     {T T' : Ty} {k : LK}
     (hk : (T = .IntegerType ∧ T' = .IntegerType ∧ k = .int) ∨
       (T = .BooleanType ∧ T' = .BooleanType ∧ k = .prim) ∨
-      (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
+      (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data (S.instOf s (erase_all Ts)) ∧ (s, Ts, s') ∈ M) ∨
       ∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧ S.wraps a = some (c, s'))
     {E : Env} (E' : Env) (hE : env_types E = []) (w : Value) :
     O.WF (.has_type P E' w T') ∧
@@ -161,7 +161,7 @@ theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
     {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' []))) :
-    ∀ {qs qs' : List Param} {ks : List LK}, DataPs S.wraps M qs qs' ks → ∀ (E E' : Env),
+    ∀ {qs qs' : List Param} {ks : List LK}, DataPs S.wraps M S.instOf qs qs' ks → ∀ (E E' : Env),
       env_types E = [] →
       (∀ vs', O.WF (.params_have_types P E' vs' qs')) ∧
       ∀ vs', O.params_have_types P E' vs' qs' = true →
@@ -214,8 +214,9 @@ theorem dataVs_len {K : Id → List Ty → Option Id} {T : Id → List Ty → Op
   | [], [], [], _ => rfl
   | _ :: _, _ :: _, _ :: _, ⟨_, _, h⟩ => by simp only [List.length_cons, dataVs_len h]
 
-theorem dataPs_ids_len {W : Id → Option (Id × Id)} {M : List (Id × List Ty × Id)} :
-    ∀ {qs qs' : List Param} {ks : List LK}, DataPs W M qs qs' ks →
+theorem dataPs_ids_len {W : Id → Option (Id × Id)} {M : List (Id × List Ty × Id)}
+    {I : Id → List Ty → Id} :
+    ∀ {qs qs' : List Param} {ks : List LK}, DataPs W M I qs qs' ks →
       (param_ids qs').length = (param_ids qs).length
   | [], [], [], _ => rfl
   | .Param _ _ :: _, .Param _ _ :: _, _ :: _, ⟨_, h⟩ => by

@@ -109,8 +109,8 @@ theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by
   simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs]
   rfl
 
-theorem branchesOk_inBs (F A M Q p σ) (cs : List Constructor) :
-    ∀ e, branchesOk F A M (L.withInBs bs) Q p σ cs e = branchesOk F A M L Q p σ cs e := by
+theorem branchesOk_inBs (F A M Q p i σ) (cs : List Constructor) :
+    ∀ e, branchesOk F A M (L.withInBs bs) Q p i σ cs e = branchesOk F A M L Q p i σ cs e := by
   induction cs with
   | nil => intro; rfl
   | cons c cs ih => intro e; cases c; simp only [branchesOk, ih]; rfl

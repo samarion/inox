@@ -365,7 +365,7 @@ theorem lower_tyL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true
       split at hk
       · next d i fs' hf =>
         simp only [Bool.and_eq_true, beq_iff_eq] at hk
-        obtain ⟨hn, hfs⟩ := hk
+        obtain ⟨hn, hfs, -⟩ := hk
         cases hw with
         | adt hws =>
           obtain ⟨hr, hv⟩ := lower_tysL hM hC hvs hfs hws

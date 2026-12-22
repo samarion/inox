@@ -104,7 +104,7 @@ theorem noColl_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Construc
     · split at hk
       · simp only [Bool.and_eq_true] at hk
         simp only [NoColl]
-        exact noColls_fieldsMatch hM hvs hk.2
+        exact noColls_fieldsMatch hM hvs hk.2.1
       · cases hk
     · cases hk
 /-- `noColl_fieldTy` of each field. -/
@@ -157,108 +157,84 @@ theorem noColls_tupTys {D : List Data} {M : List (Ty × Id)} {cs : List Construc
 end
 
 mutual
-/-- A value without collections outside closures is lowered as its normal form is. -/
-theorem lowerV_canonD (c : Value → Int) (K : Id → List Ty → Option Id) : ∀ {v : Value}, NoColl v →
-    lowerV c K (canonD v) = lowerV c K v
-  | .TupleV _, h => by simp only [NoColl] at h; simp only [canonD, lowerV, lowerVs_canonDs c K h]
-  | .ADTV _ _ _, h => by simp only [NoColl] at h; simp only [canonD, lowerV, lowerVs_canonDs c K h]
-  | .SetV _ _, h | .MapV _ _ _ _, h | .PropV _ _, h | .BagV _ _, h => by simp [NoColl] at h
-  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
-  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ | .ClosureV _ _ _, _ => by simp only [canonD]
-/-- `lowerV_canonD` of each value. -/
-theorem lowerVs_canonDs (c : Value → Int) (K : Id → List Ty → Option Id) : ∀ {vs : List Value}, NoColls vs →
-    lowerVs c K (canonDs vs) = lowerVs c K vs
-  | [], _ => rfl
-  | _ :: _, h => by simp only [canonDs, lowerVs, lowerV_canonD c K h.1, lowerVs_canonDs c K h.2]
+/-- A value of a type of the input that is lowered to a type of Logos is of the type for the
+semantics (`valTy`), without its refinements. -/
+theorem valTy_fieldTy {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
+    {ss : List ADTSort} {K : Id → List Ty → Option Id} (hM : dataMapOk cs ss K D M = true) :
+    ∀ {T : Ty} {v : Value} {T' : Ty}, OfTy cs ss T v → fieldTyOk M T T' = true →
+      valTy cs ss (erase T) v = true
+  | _, _, _, .int _, _ | _, _, _, .bool _, _ => by simp [erase, valTy, baseV]
+  | _, _, _, .real h, _ => by
+    obtain ⟨q, rfl, rfl⟩ := h
+    simpa [erase, valTy, baseV, value_in_range] using rat_canon q
+  | _, _, T', .bv _, h | _, _, T', .char _, h | _, _, T', .unit, h | _, _, T', .fp _ _ _, h
+  | _, _, T', .rm _, h | _, _, T', .str _, h | _, _, T', .tparam _ _, h | _, _, T', .fn, h | _, _, T', .pi, h | _, _, T', .sigma _, h
+  | _, _, T', .set _ _ _, h | _, _, T', .map _ _ _ _ _ _, h => by cases T' <;> simp [fieldTyOk] at h
+  | _, _, T', .refine hv, h => by
+    rw [erase_refinement]; exact valTy_fieldTy hM hv (by rw [fieldTyOk] at h; exact h)
+  | _, _, T', @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs vtps he, h => by
+    subst he
+    obtain ⟨s', rfl, hm⟩ := fieldTyOk_adt h
+    have hd := List.all_eq_true.mp hM _ hm
+    simp only [hs] at hd
+    have hk := List.all_eq_true.mp hd _ (lookup_ctor_mem hc).1
+    simp only [bne_self_eq_false, Bool.false_or] at hk
+    split at hk
+    · split at hk
+      · simp only [Bool.and_eq_true] at hk
+        have hF : ctorTys cs ss s tps c =
+            some ((param_types fs).map (esubst fun x => (tparams.zip tps).lookup x)) := by
+          simp [ctorTys, hc, hs, hl]
+        obtain ⟨Fs', hF', he'⟩ := ctorTys_erase hF
+        simp only [erase, valTy, hF', he', decide_true, Bool.true_and]
+        exact valTys_fieldsMatch hM hvs rfl hk.2.1 hk.2.2
+      · cases hk
+    · cases hk
+/-- `valTy_fieldTy` of each field. -/
+theorem valTys_fieldsMatch {D : List Data} {M : List (Ty × Id)} {cs : List Constructor}
+    {ss : List ADTSort} {K : Id → List Ty → Option Id} (hM : dataMapOk cs ss K D M = true)
+    {σ : List (Id × Ty)} : ∀ {gs : List Param} {vs : List Value} {fs : List Param}
+      {fs' : List (Id × Ty)}, OfTys cs ss gs vs → gs = Inox.Simplified.substParams σ fs →
+      fieldsMatch M gs fs' = true →
+      (fs.all fun
+        | .Param _ T => Inox.Lowered.tyEq 100 (erase (Inox.Simplified.substTy σ T))
+            (erase (esubst (fun x => σ.lookup x) T))) = true →
+      valTys cs ss (erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) vs = true
+  | _, _, [], _, .nil, _, _, _ => by simp [param_types, valTys]
+  | _, _, .Param _ _ :: _, _, .nil, he, _, _ => by simp [Inox.Simplified.substParams] at he
+  | _, _, [], _, .cons _ _, he, _, _ => by simp [Inox.Simplified.substParams] at he
+  | _, _, _, [], .cons _ _, _, h, _ => by simp [fieldsMatch] at h
+  | _, _, .Param f T :: fs, (_, _) :: _, .cons hv hr, he, h, hs => by
+    simp only [Inox.Simplified.substParams, List.cons.injEq, Param.Param.injEq] at he
+    obtain ⟨⟨rfl, rfl⟩, hgs⟩ := he
+    simp only [fieldsMatch, Bool.and_eq_true, Bool.or_eq_true] at h
+    simp only [List.all_cons, Bool.and_eq_true] at hs
+    simp only [param_types, List.map_cons, erase_all, valTys, Bool.and_eq_true]
+    refine ⟨?_, valTys_fieldsMatch hM hr hgs h.2 hs.2⟩
+    rw [← Inox.Lowered.tyEq_eq _ _ _ hs.1]
+    rcases h.1 with h1 | ⟨h1, -⟩
+    · exact valTy_fieldTy hM hv h1
+    · obtain ⟨_, _, _, rfl⟩ := ofTy_arrow_clo hv h1
+      revert h1
+      cases Inox.Simplified.substTy σ T <;> simp [isArrow, erase, valTy]
 end
 
-section
-variable {cs : List Constructor} {ss : List ADTSort} {K : Id → List Ty → Option Id}
-
-mutual
-/-- A value without collections outside closures is lowered along a type as its normal form is. -/
-theorem lowerT_canonD (T : Ty) (v : Value) (h : NoColl v) :
-    lowerT cs ss cd K T (canonD v) = lowerT cs ss cd K T v := by
-  by_cases hs : lowSpec T v = true
-  · match T, v with
-    | .RefinementType x T p, v => simp only [lowerT]; exact lowerT_canonD T v h
-    | .TupleType Ts, .TupleV vs =>
-      simp only [NoColl] at h
-      simp only [canonD, lowerT]; rw [lowerTs_canonDs Ts vs h]
-    | .SigmaType ps U, .TupleV vs =>
-      simp only [NoColl] at h
-      simp only [canonD, lowerT]; rw [lowerTs_canonDs _ vs h]
-    | .ADTType s tps, .ADTV d t vs =>
-      simp only [NoColl] at h
-      simp only [canonD, lowerT]
-      split
-      · rw [lowerTs_canonDs _ vs h]
-      · simp only [lowerV, lowerVs_canonDs _ K h]
-    | .FunctionType _ _, .ClosureV ps b e | .PiType _ _, .ClosureV ps b e => simp only [canonD]
-  · simp only [Bool.not_eq_true] at hs
-    have hs' : lowSpec T (canonD v) = false := by
-      cases T <;> cases v <;> simp_all [lowSpec, canonD]
-    rw [lowerT_dflt hs, lowerT_dflt hs', lowerV_canonD _ K h]
-termination_by (sizeOf v, sizeOf T)
-decreasing_by all_goals simp_wf; omega
-/-- `lowerT_canonD` position by position. -/
-theorem lowerTs_canonDs (Ts : List Ty) (vs : List Value) (h : NoColls vs) :
-    lowerTs cs ss cd K Ts (canonDs vs) = lowerTs cs ss cd K Ts vs := by
-  match Ts, vs with
-  | T :: Ts, v :: vs =>
-    simp only [canonDs, lowerTs]; rw [lowerT_canonD T v h.1, lowerTs_canonDs Ts vs h.2]
-  | [], vs => simp only [lowerTs]; exact lowerVs_canonDs _ K h
-  | _ :: _, [] => simp only [canonDs]
-termination_by (sizeOf vs, 0)
-decreasing_by all_goals simp_wf; omega
-end
-
-theorem lowerIn_canonD {τ : List (Id × Id)} (T : Ty) {v : Value} (h : NoColl v) :
-    lowerIn cs ss cd K τ T (canonD v) = lowerIn cs ss cd K τ T v := by
-  cases hw : wrapTy τ T with
-  | none => rw [lowerIn_none hw, lowerIn_none hw, lowerT_canonD T v h]
-  | some c =>
-    simp only [lowerIn, hw]
-    have h' := lowerT_canonD (cs := cs) (ss := ss) (cd := cd) (K := K) T v h
-    cases v <;> first | exact h' | simp_all [NoColl, canonD]
-
-end
+/-- A value of a type without collections is the one that `unCanon` gives of its normal form. -/
+theorem unCanon_eq {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
+    (hN : NoColl v) (hv : valTy cs ss (erase T) v = true) : unCanon cs ss T (canonD v) = v := by
+  unfold unCanon
+  have h : ∃ v', NoColl v' ∧ valTy cs ss (erase T) v' = true ∧ canonD v' = canonD v :=
+    ⟨v, hN, hv, rfl⟩
+  rw [dite_eq_left h]
+  exact eq_of_canonD_noColl _ _ _ h.choose_spec.1 h.choose_spec.2.1 hv h.choose_spec.2.2
 
 /-! ## Values with the same normal form are lowered alike -/
 
-mutual
-/-- What a value without collections outside closures is lowered to, every value with its normal
-form is. -/
-theorem vr_same {K : Id → List Ty → Option Id} {C : Codes} : ∀ {v a v' : Value}, VR K C v a → NoColl v →
-    canonD v = canonD v' → VR K C v' a
-  | .TupleV _, _, v', .tuple hs, hN, h => by
-    cases v' <;> simp only [canonD, reduceCtorEq, Value.TupleV.injEq] at h
-    exact .tuple (vrs_same hs hN h)
-  | .ADTV _ _ _, _, v', .adt hc hs, hN, h => by
-    cases v' <;> simp only [canonD, reduceCtorEq, Value.ADTV.injEq, true_and] at h
-    obtain ⟨rfl, h⟩ := h
-    exact .adt hc (vrs_same hs hN h)
-  | .SetV _ _, _, _, _, hN, _ | .MapV _ _ _ _, _, _, _, hN, _ | .PropV _ _, _, _, _, hN, _
-  | .BagV _ _, _, _, _, hN, _ => by simp [NoColl] at hN
-  | .IntV _, _, v', hr, _, h | .BoolV _, _, v', hr, _, h | .UnitV, _, v', hr, _, h
-  | .CharV _, _, v', hr, _, h | .RealV _ _, _, v', hr, _, h | .StringV _, _, v', hr, _, h
-  | .BVV _ _ _, _, v', hr, _, h | .FPV _ _ _, _, v', hr, _, h
-  | .RoundingModeV _, _, v', hr, _, h | .GenericV _ _, _, v', hr, _, h | .ClosureV _ _ _, _, v', hr, _, h => by
-    cases v' <;> simp only [canonD, reduceCtorEq] at h
-    first | exact hr | (rw [← h]; exact hr)
-/-- `vr_same` position by position. -/
-theorem vrs_same {K : Id → List Ty → Option Id} {C : Codes} : ∀ {vs as vs' : List Value}, VRs K C vs as →
-    NoColls vs → canonDs vs = canonDs vs' → VRs K C vs' as
-  | _, _, vs', .nil, _, h => by cases vs' <;> simp [canonDs] at h; exact .nil
-  | _, _, vs', .cons hr hs, hN, h => by
-    cases vs' <;> simp only [canonDs, reduceCtorEq, List.cons.injEq] at h
-    exact .cons (vr_same hr hN.1 h.1) (vrs_same hs hN.2 h.2)
-end
-
-/-- The values of datatypes that `v`, an element of the kind `e`, holds have no collections. -/
-def DataNC : EK → Value → Prop
-  | .data _, v => NoColl v
-  | .set e, .SetV _ xs => ∀ x ∈ xs, DataNC e x
+/-- The values of datatypes that `v`, an element of the kind `e`, holds are what `tg` gives of their
+normal forms. -/
+def DataNC (tg : Id → Value → Value) : EK → Value → Prop
+  | .data s, v => tg s (canonD v) = v
+  | .set e, .SetV _ xs => ∀ x ∈ xs, DataNC tg e x
   | _, _ => True
 
 theorem isPrim_of_ofV {p : PK} {x : Value} (h : p.ofV x) : IsPrim x = true := by
@@ -266,11 +242,12 @@ theorem isPrim_of_ofV {p : PK} {x : Value} (h : p.ofV x) : IsPrim x = true := by
   cases x <;> simp_all [Inox.Simplified.eqPrim, IsPrim]
 
 /-- What an element is lowered to, every value with its normal form is. -/
-theorem ve_same {K : Id → List Ty → Option Id} {C : Codes} (e : EK) : ∀ {v a v' : Value}, VE K C e v a →
-    DataNC e v → canonD v = canonD v' → VE K C e v' a := by
+theorem ve_same {K : Id → List Ty → Option Id} {C : Codes} {tg : Id → Value → Value} (e : EK) :
+    ∀ {v a v' : Value}, VE K C e v a → DataNC tg e v → DataNC tg e v' → canonD v = canonD v' →
+      VE K C e v' a := by
   induction e with
   | prim p =>
-    rintro v a v' ⟨hp, rfl⟩ - h
+    rintro v a v' ⟨hp, rfl⟩ - - h
     have hi := isPrim_of_ofV hp
     rw [canonD_prim hi] at h
     have : v' = a := by
@@ -279,25 +256,29 @@ theorem ve_same {K : Id → List Ty → Option Id} {C : Codes} (e : EK) : ∀ {v
     subst this
     exact ⟨hp, rfl⟩
   | wrap c =>
-    rintro v a v' ⟨i, tps, rfl, rfl⟩ - h
+    rintro v a v' ⟨i, tps, rfl, rfl⟩ - - h
     cases v' <;> simp only [canonD, reduceCtorEq] at h
     cases h
     exact ⟨_, _, rfl, rfl⟩
-  | data s => exact fun hr hN h => vr_same hr hN h
+  | data s =>
+    intro v a v' hr hN hN' h
+    simp only [DataNC] at hN hN'
+    rw [← hN', ← h, hN]
+    exact hr
   | set e ih =>
-    intro v a v' hr hN h
+    intro v a v' hr hN hN' h
     cases v <;> cases a <;> simp only [VE] at hr
     cases v' <;> try (simp only [canonD, reduceCtorEq] at h; done)
     obtain ⟨h1, h2⟩ := canonD_set_eq.mp h
-    simp only [DataNC] at hN
+    simp only [DataNC] at hN hN'
     simp only [VE]
     refine ⟨fun y hy => ?_, fun a ha => ?_⟩
     · obtain ⟨x, hx, he⟩ := h2 y hy
       obtain ⟨a, ha, hr⟩ := hr.1 x hx
-      exact ⟨a, ha, ih hr (hN x hx) he⟩
+      exact ⟨a, ha, ih hr (hN x hx) (hN' y hy) he⟩
     · obtain ⟨x, hx, hr⟩ := hr.2 a ha
       obtain ⟨y, hy, he⟩ := h1 x hx
-      exact ⟨y, hy, ih hr (hN x hx) he.symm⟩
+      exact ⟨y, hy, ih hr (hN x hx) (hN' y hy) he.symm⟩
 
 /-! ## Maps in their normal form -/
 
@@ -314,17 +295,17 @@ theorem filter_eq_single {α β : Type} [DecidableEq β] {f : α → β} : ∀ {
       simp [hne, filter_eq_single h.2 hn]
 
 /-- What `fa` says of a value of the kind `e`: it is lowered to `l` of its normal form, and holds
-no function values, and its values of datatypes no collections. -/
-def Low (K : Id → List Ty → Option Id) (C : Codes) (e : EK) (l : Value → Value) (x : Value) : Prop :=
-  VE K C e x (l (canonD x)) ∧ has_closure x = false ∧ DataNC e x
+no function values, and its values of datatypes are what `tg` gives of their normal forms. -/
+def Low (tg : Id → Value → Value) (K : Id → List Ty → Option Id) (C : Codes) (e : EK) (l : Value → Value) (x : Value) : Prop :=
+  VE K C e x (l (canonD x)) ∧ has_closure x = false ∧ DataNC tg e x
 
 open Classical in
 /-- A map is related, by its lookups, to the entries of its normal form, lowered by `la` and
 `lb`. -/
-theorem vk_mmap_canon {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {k w : EK}
+theorem vk_mmap_canon {tg : Id → Value → Value} {K : Id → List Ty → Option Id} {C : Codes} {CT : DCodes} {k w : EK}
     {la lb : Value → Value} {t u t' u' : Ty} {es : List MapEntry} {d : Value}
-    (fe : ∀ a b, MapEntry.MapEntry a b ∈ es → Low K C k la a ∧ Low K C w lb b)
-    (fd : Low K C w lb d) :
+    (fe : ∀ a b, MapEntry.MapEntry a b ∈ es → Low tg K C k la a ∧ Low tg K C w lb b)
+    (fd : Low tg K C w lb d) :
     VK K C (.mmap k w) (.MapV t u es d) (.MapV t' u'
       ((sortE (mapNF (canonDE es) (canonD d))).map fun e =>
         .MapEntry (la (entryKey e)) (lb (entryVal e))) (lb (canonD d))) CT := by
@@ -357,7 +338,7 @@ theorem vk_mmap_canon {K : Id → List Ty → Option Id} {C : Codes} {CT : DCode
   have hsub : N.map g ⊆ es := fun e he => by
     obtain ⟨n, hn, rfl⟩ := List.mem_map.mp he
     exact (hg n hn).1
-  have hent : ∀ n ∈ N, Low K C k la (entryKey (g n)) ∧ Low K C w lb (entryVal (g n)) := fun n hn =>
+  have hent : ∀ n ∈ N, Low tg K C k la (entryKey (g n)) ∧ Low tg K C w lb (entryVal (g n)) := fun n hn =>
     fe _ _ (mapEntry_eta (g n) ▸ (hg n hn).1)
   simp only [VK]
   refine ⟨fd.1, N.map g, hsub, fun v => ?_, ?_, .inr ⟨?_, .noClo fd.2.1⟩⟩
@@ -382,13 +363,14 @@ theorem vk_mmap_canon {K : Id → List Ty → Option Id} {C : Codes} {CT : DCode
         rw [← lookupC_cls]
         by_contra hne
         exact hv ⟨_, (hNm v _).mpr ⟨rfl, Ne.symm hne⟩, rfl⟩
-      have hb : has_closure (clsVal d (keyCls v es)) = false := by
+      have hb : has_closure (clsVal d (keyCls v es)) = false ∧
+          DataNC tg w (clsVal d (keyCls v es)) := by
         simp only [clsVal]
         cases hc : (keyCls v es).head? with
-        | none => exact fd.2.1
+        | none => exact fd.2
         | some f =>
-          exact (fe _ _ (mapEntry_eta f ▸ (mem_keyCls.mp (List.mem_of_mem_head? hc)).1)).2.2.1
-      exact ⟨fun r hr => ve_same w hr fd.2.2 hd, .inr fun r _ => .noClo hb⟩
+          exact (fe _ _ (mapEntry_eta f ▸ (mem_keyCls.mp (List.mem_of_mem_head? hc)).1)).2.2
+      exact ⟨fun r hr => ve_same w hr fd.2.2 hb.2 hd, .inr fun r _ => .noClo hb.1⟩
   · clear hN hNn hNm hf hsub
     induction N with
     | nil => trivial
@@ -423,7 +405,7 @@ theorem el_low (hM : dataMapOk cs ss K D M = true) (hC : ∀ T v, ∃ B, C (cd T
     (hDs : ∀ s, ds s = true → fieldTyOk M (.ADTType s []) (.ADTType (lowData M s) []) = true)
     (hNC : ∀ s, ds s = true → ∀ x, OfTy cs ss (.ADTType s []) x → has_closure x = false) :
     ∀ {E : Ty} {e : EK}, ekOf τ ds E = some e → ∀ {x : Value}, OfTy cs ss E x →
-      Low K C e (lowC cs ss cd K τ τs M E) x
+      Low (fun s => unCanon cs ss (.ADTType s [])) K C e (lowC cs ss cd K τ τs M E) x
   | .IntegerType, e, he, x, hx => by
     cases he; cases hx
     exact ⟨⟨⟨_, rfl⟩, by simp [lowC, canonD, lowerIn, wrapTy, lowerT, lowerV]⟩, by simp [has_closure],
@@ -459,10 +441,10 @@ theorem el_low (hM : dataMapOk cs ss K D M = true) (hC : ∀ T v, ∃ B, C (cd T
       split at he <;> cases he
       next hds =>
       have hf := hDs s hds
-      have hN := noColl_fieldTy hM hx hf
+      have hN := unCanon_eq (noColl_fieldTy hM hx hf) (valTy_fieldTy hM hx hf)
       refine ⟨?_, hNC s hds x hx, hN⟩
       simp only [lowC, VE]
-      rw [lowerIn_canonD _ hN, lowerIn_none (by simp [wrapTy])]
+      rw [hN, lowerIn_none (by simp [wrapTy])]
       exact (lower_tyL hM hC hx hf (lowerT_low cs ss cd K (.ADTType s []) x)).1
   | .SetType E, e, he, x, hx => by
     simp only [ekOf, Option.map_eq_some_iff] at he
@@ -561,7 +543,7 @@ theorem el_hasV (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
       next hds =>
       have hf := hDs s hds
       simp only [lowC, lowTy]
-      rw [lowerIn_canonD _ (noColl_fieldTy hM hx hf), lowerIn_none (by simp [wrapTy])]
+      rw [unCanon_eq (noColl_fieldTy hM hx hf) (valTy_fieldTy hM hx hf), lowerIn_none (by simp [wrapTy])]
       exact (lower_tyL (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hx hf
         (lowerT_low cs ss cd K (.ADTType s []) x)).2
   | .SetType E, e, he, hel, x, hx => by
@@ -659,7 +641,7 @@ theorem resTy_vk {CT : DCodes} (hM : dataMapOk cs ss K D M = true)
   | .ADTType s Us, T', r, h, hr => by
     simp only [resTyOk] at h
     simp only [resKind, lowC, VK]
-    rw [lowerIn_canonD _ (noColl_fieldTy hM hr h), lowerIn_none (by simp [wrapTy])]
+    rw [unCanon_eq (noColl_fieldTy hM hr h) (valTy_fieldTy hM hr h), lowerIn_none (by simp [wrapTy])]
     exact (lower_tyL hM hC hr h (lowerT_low _ _ _ _ _ _)).1
   | .TypeParameter a, T', r, h, hr => by
     simp only [resTyOk] at h
@@ -829,7 +811,7 @@ theorem resTy_hasV (hM : dataMapOk cs ss K D M = true) (hF : FoData D)
   | .ADTType s Us, T', r, h, hr => by
     simp only [resTyOk] at h
     simp only [lowC]
-    rw [lowerIn_canonD _ (noColl_fieldTy hM hr h), lowerIn_none (by simp [wrapTy])]
+    rw [unCanon_eq (noColl_fieldTy hM hr h) (valTy_fieldTy hM hr h), lowerIn_none (by simp [wrapTy])]
     exact (lower_tyL (C := fun _ => some fun _ => True) hM (fun _ _ => ⟨_, rfl, trivial⟩) hr h
       (lowerT_low _ _ _ _ _ _)).2
   | .TypeParameter a, T', r, h, hr => by
@@ -1036,9 +1018,14 @@ theorem lowerR_clo (hC : ClassCd O P cd) {U : Ty} (hU : isArrow U = true) {r : V
     {b : Expr} {e : Env} (hc : CSame O P (erase U) r (.ClosureV ps b e)) :
     lowerR (pCs P) (pSs P) cd K τ τs M U r = lowerR (pCs P) (pSs P) cd K τ τs M U (.ClosureV ps b e) := by
   have hN : NoColl (.ClosureV ps b e) := by simp [NoColl]
+  have hr : canonD r = r := by
+    have h1 := (noColl_csame hc).mpr hN
+    have h2 := tr_valTy (csame_self hc).1
+    cases r <;> simp only [NoColl] at h1
+    all_goals cases U <;> simp_all [isArrow, erase, valTy, baseV, canonD]
   cases U <;> simp only [isArrow, Bool.false_eq_true] at hU <;>
     simp only [lowerR, lowC] <;>
-    rw [lowerIn_canonD _ hN, lowerIn_canonD _ ((noColl_csame hc).mpr hN), lowerIn_csame_cd hC hc hN]
+    rw [hr, show canonD (.ClosureV ps b e) = .ClosureV ps b e by simp [canonD], lowerIn_csame_cd hC hc hN]
 
 mutual
 /-- Results of one class of a type that `resOk` accepts, or components of ones, are lowered to one
@@ -1070,7 +1057,8 @@ theorem resTy_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M 
     simp only [resTyOk] at h
     have hN := noColl_fieldTy hM hr h
     simp only [lowerR, lowC]
-    rw [lowerIn_canonD _ hN, lowerIn_canonD _ ((noColl_csame hc).mpr hN), lowerIn_csame_cd hC hc hN]
+    rw [unCanon_eq hN (valTy_fieldTy hM hr h),
+      unCanon_eq ((noColl_csame hc).mpr hN) (tr_valTy (csame_self hc).1), lowerIn_csame_cd hC hc hN]
   | .FunctionType As B, T', r, r0, h, hr, hc | .PiType As B, T', r, r0, h, hr, hc => by
     obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hr rfl
     exact lowerR_clo hC rfl hc

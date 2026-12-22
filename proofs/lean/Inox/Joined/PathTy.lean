@@ -778,12 +778,12 @@ def selPathOf (R : InputRead) (K : Id → List Ty → Option Id) (D : List Data)
       if 1 ≤ i then (selPathOf R K D n a).map fun (x, ps) => (x, ps ++ [.tup (i - 1).toNat])
       else none
     | .ADTSelector a f => match (depTy R n a).map fun t => stripRefs t.1, selPathOf R K D n a with
-      | some (.ADTType s _), some (x, ps) =>
+      | some (.ADTType s tps), some (x, ps) =>
         match R.ctors.find? (fun | .Constructor _ s' _ => s' == s) with
-        | some (.Constructor c0 _ _) => match lookup_ctor R.ctors c0, K c0 with
+        | some (.Constructor c0 _ _) => match lookup_ctor R.ctors c0, K c0 (erase_all tps) with
           | .Ok (.Constructor _ _ fs), some c' => match findCtor D c' with
             | some (d, i, _) =>
-              if R.ctors.all (fun | .Constructor c1 s1 _ => s1 != s || (K c1).isSome) then
+              if R.ctors.all (fun | .Constructor c1 s1 _ => s1 != s || (K c1 (erase_all tps)).isSome) then
                 some (x, ps ++ [.adt d.name i ((fs.map paramName).idxOf f)])
               else none
             | none => none
@@ -933,7 +933,7 @@ selections of `selPathOf` from the lowering of the value of its variable along t
 variable, with codes that read the types without refinements. -/
 theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {c : Ty → Value → Int} {K : Id → List Ty → Option Id} {D : List Data} (hD : DataOk D)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {bs : List Binding}
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {bs : List Binding}
     (hV : ∀ x T0, R.vars.lookup x = some T0 →
       ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] bs) v (R.tyOf x T0) = true) :
     ∀ n p T δ x ps, depTy R n p = some (T, δ) → selPathOf R K D n p = some (x, ps) →
@@ -1025,8 +1025,10 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       obtain ⟨va, hva, hvaT⟩ := depTy_eval hO hTW hV n a _ _ hTa
       replace hvaT := has_type_stripRefs hO hTW hvaT
       rw [hts] at hvaT
-      obtain ⟨c1, vtps, vs, c2, fields, s1, tparams, inv, eq, rfl, hlc, hsrt, -, hpt, -⟩ :=
+      obtain ⟨c1, vtps, vs, c2, fields, s1, tparams, inv, eq, rfl, hlc, hsrt, htps, hpt, -⟩ :=
         (Inox.Lowered.has_type_adt hO hTW).mp hvaT
+      rw [show env_types (Env.Env [] (depEnv O R bs δa)) = [] from rfl, resolve_all_empty hO] at htps
+      subst htps
       obtain ⟨hmem, sk, fk, hk1⟩ := Inox.Simplified.lookup_ctor_mem hlc
       injection hk1 with hk1a hk1b hk1c
       subst hk1a
@@ -1058,7 +1060,7 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       simp only [Option.some.injEq, Prod.mk.injEq] at he
       have hc4' := hc4
       rw [hc2e, he.1] at hc4'
-      have hcc := hK _ _ _ hc4' hK0
+      have hcc := hK _ _ _ _ _ hc4' hK0
       subst hcc
       rw [hlc] at hlc0
       simp only [Result.Ok.injEq, Constructor.Constructor.injEq] at hlc0

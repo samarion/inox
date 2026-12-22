@@ -527,7 +527,7 @@ theorem lower_typed {cd : Ty → Value → Int} (hO : O.Sound) (hTW : O.TypingWF
               split at hk
               · next d i fs' hf =>
                 simp only [Bool.and_eq_true, beq_iff_eq] at hk
-                obtain ⟨hn, hfs⟩ := hk
+                obtain ⟨hn, hfs, -⟩ := hk
                 have hvs : ∀ w ∈ vs, sizeOf w < n := fun w hw => by
                   have := List.sizeOf_lt_of_mem hw
                   simp only [Value.ADTV.sizeOf_spec] at hsz
@@ -724,7 +724,7 @@ theorem lower_vhL {cd : Ty → Value → Int} (hO : O.Sound)
               split at hk
               · next d i fs' hf =>
                 simp only [Bool.and_eq_true, beq_iff_eq] at hk
-                obtain ⟨hn, hfs⟩ := hk
+                obtain ⟨hn, hfs, -⟩ := hk
                 have hvs : ∀ w ∈ vs, sizeOf w < n := fun w hw => by
                   have := List.sizeOf_lt_of_mem hw
                   simp only [Value.ADTV.sizeOf_spec] at hsz

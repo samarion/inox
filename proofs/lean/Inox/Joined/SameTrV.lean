@@ -20,6 +20,16 @@ open Classical
 set_option linter.unusedSectionVars false
 variable [Inox.Bridge.FunTyping]
 
+/-- A lookup in a map of first-order values is a first-order value. -/
+theorem foV_clsVal {d v : Value} {es : List MapEntry} (hd : FoV d)
+    (h : ∀ a b, MapEntry.MapEntry a b ∈ es → FoV a ∧ FoV b) : FoV (clsVal d (keyCls v es)) := by
+  simp only [clsVal]
+  cases hc : (keyCls v es).head? with
+  | none => exact hd
+  | some e =>
+    obtain ⟨a, b⟩ := e
+    exact (h a b (mem_keyCls.mp (List.mem_of_mem_head? hc)).1).2
+
 open Smtm in
 /-- Strings of characters of nonnegative codes that are the same SMT values are the same. -/
 theorem pack_string_inj : ∀ {xs ys : List Int}, (∀ c ∈ xs, 0 ≤ c) → (∀ c ∈ ys, 0 ≤ c) →
