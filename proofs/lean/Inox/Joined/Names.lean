@@ -1701,7 +1701,7 @@ theorem refChainB_kept : ∀ {T b : Ty} {rs : List (Id × Expr)}, refChainB T = 
 /-- The type of a typing symbol of `L.tys` for a chain of refinements of a type of `keptTy`, at the
 kind of that type. -/
 def tysKept : Option (Id × LK × Ty) → Option Ty
-  | some (_, k, T) => (refChainB T).bind fun r => if lkEqB k (primK r.1) then some T else none
+  | some (_, k, T) => (refChainB T).bind fun r => if LK.eqB k (primK r.1) then some T else none
   | none => none
 
 theorem tysKept_spec {q : Option (Id × LK × Ty)} {T b : Ty} {rs : List (Id × Expr)}
@@ -1716,7 +1716,7 @@ theorem tysKept_spec {q : Option (Id × LK × Ty)} {T b : Ty} {rs : List (Id × 
       cases h
       rw [hb] at hr
       cases hr
-      exact ⟨g, by rw [lkEqB_eq hk]⟩
+      exact ⟨g, by rw [LK.eqB_eq _ _ hk]⟩
     · cases h
 /-- The function that applies the codes of the function values of the type `T`, where every integer
 stands for a function value of `T`, as Inox types it: a type without refinements over which a
