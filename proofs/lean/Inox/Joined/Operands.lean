@@ -35,7 +35,7 @@ def Link.lmArgsW (L : Link) (all : Bool) : List (Id × List Id) :=
 
 /-- The conjunct `e` of the query with the constants that name the closures of lambdas
 (`Link.lmArgsW`) read as calls, where `e` binds none of them, makes no closure and quantifies
-over nothing; otherwise `e`. The graph answers these calls with the values that the query's
+only where it assumes a quantifier; otherwise `e`. The graph answers these calls with the values that the query's
 variables have (`Inox.Subst.feval_substC`). -/
 def lamSubW (L : Link) (all : Bool) (e : Expr) : Expr :=
   if Inox.Subst.subOk (L.lmArgsW all) e then Inox.Subst.substC (L.lmArgsW all) e else e

@@ -1115,6 +1115,10 @@ structure LSig where
   /-- the names of the fields of each constructor of the lowered program that tuples may be
   lowered to (kind `tupd`) -/
   tctors : Id → Option (List Id) := fun _ => none
+  /-- the function that applies the codes of the function values of a type of the input over which
+  the lowering quantifies by the integers: every integer stands for a function value of the type
+  (`Inox.Joined.CodeOf`) -/
+  qfn : Ty → Option Id := fun _ => none
 
 /-- The kinds of values whose equality the lowering keeps: integers, primitive values, Booleans
 and the values of the datatypes of `E`. -/
