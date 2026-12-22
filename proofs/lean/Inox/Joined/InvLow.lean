@@ -110,7 +110,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     (hRC : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) Rf I L.μ)
     (hCd : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
     (hLD : ∀ s E v w', (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
-      O.has_type R.program E v (.ADTType s []) = true → LowOf cd (L.sig R).ctors v w' →
+      O.has_type R.program E v (.ADTType s []) = true → VR (L.sig R).cmap C v w' →
       VK (L.sig R).cmap C (.data s) v w' CT)
     (hDK : ∀ s E v, (L.sig R).dsorts s = true → (L.sig R).dtargs s = [] →
       O.has_type R.program E v (.ADTType s []) = true → Has (L.sig R).kinds Cd (.data s) v) :
@@ -165,7 +165,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
                 split
                 · next hd =>
                   simp only [Bool.and_eq_true, List.isEmpty_iff] at hd
-                  exact hLD s E2 w w' hd.1 hd.2 hw2 hw'
+                  exact hLD s E2 w w' hd.1 hd.2 hw2 hvr
                 · exact vk_any_of_vr hvr
               · unfold invKind
                 split

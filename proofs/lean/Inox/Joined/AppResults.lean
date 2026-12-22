@@ -342,7 +342,7 @@ def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
     List SmtTerm :=
   let D := dataOf r
   let A := appTermsOf D (sigsR r) J
-  let sc := typedScan r
+  let sc := typedScan R r L
   let rs := typedRefs R r L
   let front := rs.map fun t => ([], t)
   leafClauses
@@ -396,6 +396,7 @@ query holds where the input does (`LinkTruth`), the variables are lowerings of v
 types, and the calls of `J` have values where their guards hold. -/
 theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (codesT (linkCd O R.program)) L.tys)
@@ -431,8 +432,8 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
       exact .inr (hrs _ hr')
     refine leafClauses_sound hty hsat.1 hl (close_sound (fun t ht G' t' hm => ?_) _ _ _ h0 h0) c hc
     rcases List.mem_append.mp hm with hm | hm
-    · refine steps_sound hO hTW hD hty hsat.1 (constDefs_ok hty hsat.1 fun c hc => ?_)
-        (fun _ h => absurd h List.not_mem_nil) ht G' t' hm
+    · refine steps_sound hO hTW hD hK hty hsat.1 (constDefs_ok hty hsat.1 fun c hc => ?_)
+        (fun _ h => absurd h List.not_mem_nil) (foCtors_plain (plainSorts_ok L R)) ht G' t' hm
       obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
       exact hsat.2 t ht
     · exact appStep_ok hO hTW hty hsrc' hP hG hL hM hsat.1 hrs

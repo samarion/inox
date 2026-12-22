@@ -1187,19 +1187,28 @@ def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
   | some (_, [], T) =>
     if isFnTy T && (!R.total || totalFnTy T) then
       L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
-        | some (_, .prim, U) => if tyEq 100 U (erase T) then some t else none
+        | some (_, .any, U) => if tyEq 100 U (erase T) then some t else none
         | _ => none
     else none
   | _ => none
 
-/-- The typing symbol of the query, of a primitive type, whose type is the one that the result of the uninterpreted function `f`, without type parameters, refines: the lowering of
+/-- The kind `k` is that of the primitive values of the type `T`, which are lowered to
+themselves. -/
+def primKindOk : LK → Ty → Bool
+  | .int, .IntegerType | .bool, .BooleanType | .real, .RealType | .str, .StringType
+  | .prim, _ => true
+  | .bv s w, .BVType s' w' => s == s' && w == w'
+  | _, _ => false
+
+/-- The typing symbol of the query, of a primitive type, whose type is the one that the result of
+the uninterpreted function `f`, without type parameters, refines: the lowering of
 the refinements of the calls of `f` assumes it of their results (`LSig.rtyp`), as Inox does. -/
 def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
   match R.unintTys.find? (·.1 == f) with
   | some (_, [], .PiType _ U) =>
     if basicTy (baseTy U) then
       L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
-        | some (_, k, U') => if k.primLike && tyEq 100 U' (baseTy U) then some t else none
+        | some (_, k, U') => if primKindOk k U' && tyEq 100 U' (baseTy U) then some t else none
         | _ => none
     else none
   | _ => none
