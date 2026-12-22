@@ -888,6 +888,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     | .IfExpr c a (.BooleanLiteral true), .Or [nc, a'] =>
       Sub .prim k && boolHead a && lowersCheck S n Γ (.Not c) nc .any &&
         lowersCheck S n Γ a a' .any
+    | .IfExpr c (.BooleanLiteral true) b, .Or [c', b'] =>
+      Sub .prim k && boolHead b && lowersCheck S n Γ c c' .any && lowersCheck S n Γ b b' .any
     | .Not (.Implies a b), .And [a', nb] =>
       Sub .prim k && lowersCheck S n Γ a a' .any && lowersCheck S n Γ (.Not b) nb .any
     | .ElementOfSet a t, .ElementOfSet a' t' =>
@@ -1267,6 +1269,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | iteOr {Γ : Id → Option (Expr × LK)} {c a nc a' : Expr} (hh : boolHead a = true)
       (hc : Lowers S Γ (.Not c) nc .any) (ha : Lowers S Γ a a' .any) :
       Lowers S Γ (.IfExpr c a (.BooleanLiteral true)) (.Or [nc, a']) .prim
+  /-- A conditional whose then branch is `true` and whose else branch is a Boolean, as the
+  disjunction of its condition and its else branch. -/
+  | iteOrElse {Γ : Id → Option (Expr × LK)} {c b c' b' : Expr} (hh : boolHead b = true)
+      (hc : Lowers S Γ c c' .any) (hb : Lowers S Γ b b' .any) :
+      Lowers S Γ (.IfExpr c (.BooleanLiteral true) b) (.Or [c', b']) .prim
   /-- The negation of an implication, as the conjunction of its premise and the negation of its
   conclusion. -/
   | notImpl {Γ : Id → Option (Expr × LK)} {a b a' nb : Expr} (ha : Lowers S Γ a a' .any)

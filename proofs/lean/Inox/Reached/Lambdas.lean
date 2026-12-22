@@ -169,6 +169,73 @@ def witOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) 
 def witsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Wit :=
   (r.facts.map __eo_to_smt).filterMap (witOf r D S Γ)
 
+/-- A witness that two lambdas differ whose applications may fail, where whether their values
+differ at the arguments is a step of its own rather than a variable of the query: the function of
+failures of their applications, the function that applies them, and the variables of the query of
+the two lambdas and of the arguments where they differ. -/
+abbrev WitF := Sig × Sig × (Id × Ty) × (Id × Ty) × List (Id × Ty)
+
+/-- The right-hand side of the guarded definition `(=> g (= c rhs))` of the constant `c` among the
+steps. -/
+def gdefOf (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
+  r.fresh.findSome? fun st => match st with
+    | .defineGuarded c' _ rhs => if __eo_to_smt c' = c then some (__eo_to_smt rhs) else none
+    | _ => none
+
+/-- The witness of the applications `FA` and `FB` of a function of failures of `S` to two variables
+of the query and to the same variables of the query, compared by the applications `A` and `B` of a
+function of `S` that applies function values. -/
+def witFOfDefs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (FA FB A : SmtTerm) :
+    Option WitF :=
+  match smtArgs FA, smtArgs FB with
+  | a :: as, b :: bs => do
+    let s ← S.find? fun s => decide (smtHead FA = .UConst (nm s.name) (s.toDef D).ty)
+    let t ← S.find? fun t => decide (smtHead A = .UConst (nm t.name) (t.toDef D).ty)
+    let av ← gvar D Γ a
+    let bv ← gvar D Γ b
+    let ws ← as.mapM (gvar D Γ)
+    if as = bs ∧ smtHead FA = smtHead FB ∧ (!s.prop && t.app && !t.prop &&
+        tysEqB D (s.params.map Prod.snd) (av.2 :: ws.map Prod.snd) &&
+        tysEqB D (t.params.map Prod.snd) (av.2 :: ws.map Prod.snd) && tyEqB D bv.2 av.2) = true then
+      some (s, t, av, bv, ws)
+    else none
+  | _, _ => none
+
+/-- The witness of a fact `(=> g (or (not (= fa fb)) (or (and (not fa) (and (not fb) (and d
+true))) false)))` of a `Witness` rule with failures, where the steps define `fa` and `fb` as
+applications of a function of failures to two variables of the query and to the same variables
+of the query, and `d`, under a guard, as `(not (= A B))`, where `A` applies a function value. -/
+def witFOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) :
+    SmtTerm → Option WitF
+  | .imp _ (.or (.not (.eq fa fb))
+      (.or (.and (.not fa') (.and (.not fb') (.and d (.Boolean true)))) (.Boolean false))) =>
+    if fa' = fa ∧ fb' = fb then
+      (defOf r fa).bind fun FA => (defOf r fb).bind fun FB => (gdefOf r d).bind fun δ =>
+        match δ with
+        | .not (.eq A _) => witFOfDefs D S Γ FA FB A
+        | _ => none
+    else none
+  | _ => none
+
+/-- The witnesses with failures of the facts whose `d` is a step. -/
+def witFsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List WitF :=
+  (r.facts.map __eo_to_smt).filterMap (witFOf r D S Γ)
+
+/-- The clause of such a witness: where the two lambdas differ, their applications at the
+arguments fail differently, or neither fails and their values differ. -/
+def witClauseF (D : List Data) (w : WitF) : SmtTerm :=
+  let F := SmtTerm.UConst (nm w.1.name) (w.1.toDef D).ty
+  let T := SmtTerm.UConst (nm w.2.1.name) (w.2.1.toDef D).ty
+  let args := w.2.2.2.2.map (gconst D)
+  let FA := spine F (gconst D w.2.2.1 :: args)
+  let FB := spine F (gconst D w.2.2.2.1 :: args)
+  let A := spine T (gconst D w.2.2.1 :: args)
+  let B := spine T (gconst D w.2.2.2.1 :: args)
+  .imp (.not (.eq (gconst D w.2.2.1) (gconst D w.2.2.2.1)))
+    (.or (.not (.eq FA FB))
+      (.or (.and (.not FA) (.and (.not FB) (.and (.not (.eq A B)) (.Boolean true))))
+        (.Boolean false)))
+
 /-- The clause of a witness in terms of the constants `fa` and `fb` of the applications, where
 they are those applications. -/
 def witClauseC (D : List Data) (w : Wit) (fa fb : SmtTerm) : SmtTerm :=
@@ -272,7 +339,8 @@ def witClausesV (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id ×
   if wit then ((witsOf r D S Γ).filter fun w => w.1.fail).map (witClause D) ++
     ((witConstsOf r D S Γ).filter fun q => q.1.1.fail).map
       (fun (w, fa, fb) => witClauseC D w fa fb) ++ (wits0Of r D Γ).map (wit0Clause D) ++
-    (appOksOf r D S Γ).map (appOkClause D)
+    (appOksOf r D S Γ).map (appOkClause D) ++
+    ((witFsOf r D S Γ).filter fun w => w.1.fail).map (witClauseF D)
   else []
 
 /-- `o` is the type `T` of integers or of Booleans. -/

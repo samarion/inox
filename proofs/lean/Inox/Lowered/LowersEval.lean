@@ -2941,6 +2941,37 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Ps P S) (hC : Ctors Ps P
         simp [feval_boolA, e1 f (by omega)]
     · cases hv
     · cases hv
+  | iteOrElse hh _ _ ihc ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihc := ihc.1
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next c hc =>
+      obtain ⟨_, _, r1, Ne1, Ue1, e1⟩ := ihc Bf env env' hΓ hTy fuel hfn _ (eval_bool_ok hc)
+      rw [vr_bool r1] at e1
+      cases c with
+      | true =>
+        simp at hv
+        cases hv
+        refine ⟨.prim rfl, _, .prim rfl, (max Bf Ne1), fun hu => by have := Ue1 hu; omega, fun f
+            hf => ?_⟩
+        simp only [fevalA]
+        rw [feval_orA]
+        simp [feval_boolA, e1 f (by omega)]
+      | false =>
+        simp only [Bool.false_eq_true, dite_false] at hv
+        obtain ⟨d, rfl⟩ := boolHead_bool hh hv
+        obtain ⟨_, _, r2, Ne2, Ue2, e2⟩ := ihb Bf env env' hΓ hTy fuel hfn _ hv
+        rw [vr_bool r2] at e2
+        refine ⟨.prim rfl, _, .prim rfl, (max Bf (max Ne1 Ne2)),
+            fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
+        simp only [fevalA]
+        rw [feval_orA, feval_orA, feval_orA]
+        cases d <;> simp [feval_boolA, e1 f (by omega), e2 f (by omega)]
+    · cases hv
+    · cases hv
   | notImpl _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1

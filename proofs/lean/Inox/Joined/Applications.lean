@@ -126,11 +126,11 @@ noncomputable def decodeK (K : CMap) (C : Codes) (k : LK) (v : Value) : Value :=
   if h : ∃ u, Has K.kinds (fun _ _ => True) k u ∧ VK K C k u v then h.choose else v
 
 /-- The value of the variable `x` that a lambda captures, from the one that the query passes: a
-function value of its code, where `ψ` reads `x` as one, the value of the type of `Link.lt` that is
+function value of its code, where `capG` reads `x` as one, the value of the type of `Link.lt` that is
 lowered to it, or the integer itself. -/
 noncomputable def Link.dec (L : Link) (cd : Ty → Value → Int) (R : InputRead) (x : Id) :
     Value → Value :=
-  match L.ψ.lookup x with
+  match L.capG R x with
   | some _ => fun
     | .IntV j => decodeT cd j
     | .ClosureV _ (.FunctionInvocation _ _ (.IntegerLiteral j :: _)) _ => decodeT cd j
@@ -1976,7 +1976,7 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
 /-- A lambda that the certificate lifts to a function `c` of the query (`Link.lf`): every
 function of the query of that name is of integers to an integer and neither applies function
 values nor says where applications fail, `c` names nothing else of the link, the variables that
-the lambda captures are integers that `ψ` doesn't read as codes, and the lambda is as in
+the lambda captures are of the types of `laTy`, and the lambda is as in
 `lcCheck`. -/
 def lfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Expr × Id → Bool
   | (c, ps, b, h) =>
@@ -1988,7 +1988,7 @@ def lfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     L.υ.all (·.2 != c) && L.mg.all (fun m => m.h != c && m.c != c) &&
     L.cs.all (·.1 != c) && L.φ.all (·.2 != c) && r.equations.all (fun e => (sigOf e).name != c) &&
     (L.lm.lookup c).isNone && (L.lc.lookup c).isNone && L.fps.all (·.1 != c) &&
-    as.all (fun p => (L.ψ.lookup p.1).isNone && (L.laTy R p.1).isSome) &&
+    as.all (fun p => (L.laTy R p.1).isSome) &&
     decide (as.map Prod.fst).Nodup &&
     lamClosedIn (as.map Prod.fst) ps b &&
     (L.fnT.lookup h).isNone &&
@@ -1999,17 +1999,33 @@ def lfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
       lamBodyB R (L.laCtx R as) ps b U
     | _ => false
 
-/-- A variable that a lambda of the link captures: one that is no function variable, or a function
-variable of the input of `laTy`. -/
+/-- A variable that a lambda of the link captures: one that `capG` doesn't read as a function
+value, or a function value of `laTy`. -/
 def LaW (R : InputRead) (L : Link) (p : Id × Id) : Prop :=
-  L.ψ.lookup p.1 = none ∧ (L.laTy R p.1).isSome = true ∨ ∃ g Ts U, L.ψ.lookup p.1 = some g ∧
+  L.capG R p.1 = none ∧ (L.laTy R p.1).isSome = true ∨ ∃ g Ts U, L.capG R p.1 = some g ∧
     L.appTy R g = some (.FunctionType Ts U) ∧ L.laTy R p.1 = some (.FunctionType Ts U)
 
 theorem laW_of_laOk {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id}
     (h : LaOk R r L p) : LaW R L p := by
   rcases h with ⟨hn, hl, -⟩ | ⟨g, Ts, U, hg, hA, hl, -⟩
   · exact .inl ⟨hn, hl⟩
-  · exact .inr ⟨g, Ts, U, hg, hA, hl⟩
+  · exact .inr ⟨g, Ts, U, Link.capG_some hg, hA, hl⟩
+
+/-- A variable that `laTy` gives a type is as `LaW` asks. -/
+theorem laW_of_laTy {R : InputRead} {L : Link} {p : Id × Id} (h : (L.laTy R p.1).isSome = true) :
+    LaW R L p := by
+  cases hg : L.capG R p.1 with
+  | none => exact .inl ⟨hg, h⟩
+  | some g =>
+    obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp h
+    have hT' := hT
+    simp only [Link.laTy, hg] at hT'
+    split at hT'
+    · next Ts U hA =>
+      split at hT'
+      · next hf => cases hT'; exact .inr ⟨g, Ts, U, hg, hA, Option.isNone_iff_eq_none.mp hf, hT⟩
+      · cases hT'
+    · cases hT'
 
 /-- What the link says of a lambda `c` that it names by a constant, in either reading, of its
 captured variables and of its type: of `lamCheck`, of `lcCheck` and of `lfCheck`. -/
@@ -2050,8 +2066,7 @@ theorem lfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
     (∀ m ∈ L.mg, m.h ≠ c ∧ m.c ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
     (∀ e ∈ r.equations, (sigOf e).name ≠ c) ∧
     L.lm.lookup c = none ∧ L.lc.lookup c = none ∧ (∀ q ∈ L.fps, q.1 ≠ c) ∧
-    (∀ p ∈ (L.la.lookup c).getD [], L.ψ.lookup p.1 = none ∧
-      (L.laTy R p.1).isSome = true) ∧
+    (∀ p ∈ (L.la.lookup c).getD [], (L.laTy R p.1).isSome = true) ∧
     (((L.la.lookup c).getD []).map Prod.fst).Nodup ∧
     lamClosedIn (((L.la.lookup c).getD []).map Prod.fst) ps b = true ∧
     L.fnT.lookup h = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
@@ -2081,7 +2096,7 @@ theorem lamTOk_of_lf {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
     {b : Expr} {h : Id} (hc : lfCheck R r L (c, ps, b, h) = true) : LamTOk R L c ps b h := by
   obtain ⟨-, -, -, -, -, -, -, -, -, -, hψ, hnd, hsc, -, Ts, U, hT, hpe, -, hgt⟩ :=
     lfCheck_spec hc
-  exact ⟨fun p hp => .inl (hψ p hp), hnd, hsc, Ts, U, hT, hpe, hgt⟩
+  exact ⟨fun p hp => laW_of_laTy (hψ p hp), hnd, hsc, Ts, U, hT, hpe, hgt⟩
 
 /-- `Link.appRefs` of the link of the input to the query, of the functions of the query: a
 refinement of the applications of another function is of no term of the query. -/
@@ -4416,7 +4431,7 @@ theorem codeTy_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
     (hval : ∀ p ∈ (L.la.lookup c).getD [], ∃ T a, ibVarTy Γ p.1 = some T ∧
       lookup_var vs p.1 = .Ok a ∧ ((L.capIn R (L.typedGs R) = true → capTyped R.ctors R.sorts T = true) ∧
           TCV O R.program (erase T) a ∨ isArrow T = true ∧
-          ∃ g, L.ψ.lookup p.1 = some g ∧ L.appTy R g = some T ∧ CodeTy O R L g a)) :
+          ∃ g, L.capG R p.1 = some g ∧ L.appTy R g = some T ∧ CodeTy O R L g a)) :
     CodeTy O R L h (.ClosureV ps b (.Env tys vs)) := by
   have hadm : L.capIn R (L.typedGs R) = true →
       admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true := by
@@ -4524,7 +4539,7 @@ theorem valK_ne_fn (τ : List (Id × Id)) (ds : Id → Bool) (g : Id) :
 /-- A captured value of a lambda of the link that is no function value is of the type that
 `Link.laTy` gives the variable. -/
 theorem lamArg_tcv {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {c x : Id}
-    {u : Value} {T : Ty} (hψ : L.ψ.lookup x = none) (hT : L.laTy R x = some T)
+    {u : Value} {T : Ty} (hψ : L.capG R x = none) (hT : L.laTy R x = some T)
     (h : Has (L.sig R).kinds Cd ((L.sig R).lamKind c x) u) : TCV O R.program (erase T) u := by
   simp only [Link.laTy, hψ] at hT
   have hk : (L.sig R).lamKind c x = match L.lt.lookup x with
@@ -4553,7 +4568,7 @@ theorem lamArg_tcv {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value �
 theorem capTyped_of_capIn {R : InputRead} {L : Link} {c : Id} {l : List Param × Expr × Id}
     {p : Id × Id} {T : Ty} (h : L.capIn R (L.typedGs R) = true)
     (hm : (c, l) ∈ L.lm ++ (L.lc ++ L.lf)) (hp : p ∈ (L.la.lookup c).getD [])
-    (hn : L.ψ.lookup p.1 = none) (hT : L.laTy R p.1 = some T) :
+    (hn : L.capG R p.1 = none) (hT : L.laTy R p.1 = some T) :
     capTyped R.ctors R.sorts T = true := by
   have h2 := List.all_eq_true.mp (List.all_eq_true.mp h _ hm) p hp
   simp only [hn] at h2
@@ -4618,8 +4633,8 @@ theorem lamArgs_dec {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {c :
       List.Forall₂ (fun p v => ∃ w, lookup_var vars p.1 = .Ok w ∧
         Inox.Lowered.LamArgV CT (L.sig R) (codesT cd) Cd c p.1 w v) as ws →
       List.Forall₂ (fun p d => ∃ u, lookup_var vars p.1 = .Ok u ∧
-          (L.ψ.lookup p.1 = none ∧ Has (L.sig R).kinds Cd ((L.sig R).lamKind c p.1) u ∧ u = d ∨
-            ∃ g, L.ψ.lookup p.1 = some g ∧ Cd g u ∧ ∃ T T', cd T d = cd T' u ∧
+          (L.capG R p.1 = none ∧ Has (L.sig R).kinds Cd ((L.sig R).lamKind c p.1) u ∧ u = d ∨
+            ∃ g, L.capG R p.1 = some g ∧ Cd g u ∧ ∃ T T', cd T d = cd T' u ∧
               CT.ct g (cd T' u) = true))
         as (decArgs (L.decs cd R as) ws)
   | [], [], .nil => by simp [decArgs, Link.decs]
@@ -4627,7 +4642,7 @@ theorem lamArgs_dec {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {c :
     have h2 := lamArgs_dec hCd hI hr
     obtain ⟨hlk, hH, hvk⟩ := hl
     refine .cons ⟨w, hw, ?_⟩ h2
-    cases hs : L.ψ.lookup p.1 with
+    cases hs : L.capG R p.1 with
     | none =>
       refine .inl ⟨rfl, hH, ?_⟩
       have hk : (L.sig R).lamKind c p.1 = match L.lt.lookup p.1 with
@@ -14234,7 +14249,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · exfalso
         rw [witDefParts_spec hp] at hfe
         simp [Inox.Bridge.hasFnEq, tyE, hΓ, arrowTyB] at hfe
-    refine ⟨fun w hw => ?_, fun w hw => ?_, fun a ha => ?_⟩
+    refine ⟨fun w hw => ?_, fun w hw => ?_, fun a ha => ?_, fun w hw => ?_⟩
     rotate_left 2
     · -- the applications that the constraints of the query need have values, as these hold
       simp only [appOksOf, List.mem_flatMap] at ha
@@ -14246,7 +14261,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨n, hn⟩ := hsol0 q hq
       obtain ⟨cf, x, h1, h2⟩ := query_apps (hn.imp id (fun h => h.2)) (f, cs) hfc
       exact ⟨cf, h1, n, x, h2⟩
-    · obtain ⟨q, hq, hdq⟩ := hwL.1 w hw
+    · -- no witness with failures has a step for whether its values differ
+      rw [List.isEmpty_iff.mp hwL.2] at hw
+      cases hw
+    · obtain ⟨q, hq, hdq⟩ := hwL.1.1 w hw
       simp only [witDefinesAt, Bool.and_eq_true] at hdq
       obtain ⟨hok, hm⟩ := hdq
       split at hm
@@ -14261,7 +14279,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         · exact ⟨fb, fa, vs, _, h2, h1, h3', hdv q hq hok _ _ _ _ hp, fun _ =>
             .inr (.inr ⟨⟨m, rb, h5⟩, ⟨m, ra, h4⟩, rfl⟩)⟩
       · cases hm
-    · obtain ⟨q, hq, hdq⟩ := hwL.2 w hw
+    · obtain ⟨q, hq, hdq⟩ := hwL.1.2 w hw
       simp only [witDefines, Bool.and_eq_true] at hdq
       obtain ⟨hok, hm⟩ := hdq
       split at hm
