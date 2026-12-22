@@ -1646,11 +1646,9 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · rename_i k hl
           split at h
           · rename_i hc
-            simp only [Bool.and_eq_true] at hc
-            have hfr := hc
             obtain ⟨as, has, h⟩ := Option.map_eq_some_iff.mp h
             cases h
-            exact .lam (LSig.lamOf_spec hl) (capArgs_spec has) (List.all_eq_true.mp hfr)
+            exact .lam (LSig.lamOf_spec hl) (capArgs_spec has) (List.all_eq_true.mp hc)
           · cases h
         · cases h
       · cases h
