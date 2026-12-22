@@ -382,11 +382,12 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let Qt := queryOf r.tuples (appIds r) r.query
   -- the expressions of the query that are those of the constraints, position by position
   let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
-  -- under an assumption that is not `true`, the names of `typings`, which it may assume
-  let under (q q' : Expr) : Names := match q' with
+  -- under assumptions that are not `true`, the names of `typings`, which they may assume
+  let rec under (q : Expr) : Expr → Names
     | .Assume _ (.BooleanLiteral true) => {}
     | .Assume p b' =>
-      (typings R).foldl (fun acc e => acc.app (pairs 1000 e p)) (pairs 1000 q b')
+      ((typings R).foldl (fun acc e => acc.app (pairs 1000 e p)) (pairs 1000 q b')).app
+        (under q b')
     | _ => {}
   -- the functions of the input, which a constraint may call where the query has their bodies
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
