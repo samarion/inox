@@ -759,10 +759,10 @@ theorem smKind_ek {T : Ty} {k : LK} (h : smKind τ ds T = some k) : ekOf τ ds T
 
 /-- A variable of the input of a set or a map of elements of `ekOf` has the kind of its type,
 and is related by it to its value of the query (`lowerQ`). -/
-theorem sm_env (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
+theorem sm_env {fk : Ty → Option LK} (hr : C.Plain) (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} {k : LK}
     (hs : smKind τ ds T = some k) {v : Value} (hv : OfTy cs ss T v) :
-    Has K.kinds Cd k v ∧ VK K C k v (lowerQ cs ss cd K τ τs M ds T v) CT := by
+    Has K.kinds Cd k v ∧ VK K C k v (lowerQ cs ss cd K τ τs M ds fk T v) CT := by
   refine ⟨ek_has hD (smKind_ek hs) hv, ?_⟩
   simp only [lowerQ, hs, Option.isSome_some, ite_true]
   exact ek_vk hr hD hE hK (smKind_ek hs) (rep_self hv)
@@ -775,9 +775,9 @@ theorem smTyOk_spec {T' T : Ty} (h : smTyOk D τ τs ds M T' T = true) :
 
 /-- The value of the query of a variable of the input of a set or a map is of the type of the
 variable of the query. -/
-theorem sm_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) {T' T : Ty}
+theorem sm_hasV {fk : Ty → Option LK} (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) {T' T : Ty}
     (hT : smTyOk D τ τs ds M T' T = true) {v : Value} (hv : OfTy cs ss T' v) :
-    HasV D (lowerQ cs ss cd K τ τs M ds T' v) T := by
+    HasV D (lowerQ cs ss cd K τ τs M ds fk T' v) T := by
   obtain ⟨k, hk, rfl, hok⟩ := smTyOk_spec hT
   simp only [lowerQ, hk, Option.isSome_some, ite_true]
   exact ek_hasV hF hD (smKind_ek hk) hok (rep_self hv)

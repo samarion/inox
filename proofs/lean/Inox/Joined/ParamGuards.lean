@@ -261,7 +261,7 @@ typing at a type with contracts at any depth, in the components of tuples and of
 that is first-order when erased. The lowerings of the values of the type are of a type `A` of the
 query without function values. -/
 theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
+    (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
     (hTW : O.TypingWF P) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
     (hr : C.Plain) {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
@@ -296,7 +296,7 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
 contracts in their components. The typing symbol of such a type reads all the codes of the link
 (`fnCodes_none`). -/
 theorem param_typed_fo {s : Bool} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
+    (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
     (hTW : O.TypingWF P) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
     (hr : C.Plain) {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}

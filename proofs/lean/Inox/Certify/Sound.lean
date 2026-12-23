@@ -108,8 +108,10 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   intro is hit
   unfold linkedWhy at h
   simp only at h
-  obtain ⟨hws, hEw⟩ := witDiffs_ok R r (Link.choose input checked R r)
-  refine no_solution_withWits hO hEC (L := Link.choose input checked R r) hws hEw ?_ is hit (hTW _)
+  obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addParts (chooseParts R r (Link.choose input checked R r))) r
+    ((Link.choose input checked R r).addParts (chooseParts R r (Link.choose input checked R r)))
+  refine no_solution_withParts hO hEC (L := (Link.choose input checked R r).addParts _)
+    (chooseParts_ok R r _) hws hEw rfl ?_ is hit (hTW _)
   intro is hit _
   split at h
   · simp at h

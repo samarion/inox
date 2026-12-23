@@ -1,6 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LinkModel
 import Inox.Joined.DiffCheck
+import Inox.Joined.PartsInput
+import Inox.Joined.FnFields
 import Inox.Joined.HasTypeTcv
 
 /-!

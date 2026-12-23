@@ -643,6 +643,22 @@ theorem lowAe_eq (A B : Ty) : ∀ es : List MapEntry, lowAe cs ss cd K τ τs M 
 end Def
 
 mutual
+/-- The keys of maps in a kind have kinds without function values, and its
+datatypes are of `P`. -/
+def keysFo (E P : Id → Bool) : LK → Bool
+  | .any => false
+  | .data s => P s
+  | .mset _ e => keysFo E P e
+  | .mmap _ _ k w => foK E k && keysFo E P k && keysFo E P w
+  | .tuple ks | .tupd _ ks => keysFos E P ks
+  | _ => true
+/-- `keysFo` of each kind. -/
+def keysFos (E P : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => keysFo E P k && keysFos E P ks
+end
+
+mutual
 /-- The kind of the values of a type of the input, where it has one: `dom` are the datatypes that
 the link lowers, at their type arguments, whose kinds are those of the names `nm`, and `cg` gives
 the dispatchers of the types of functions. -/
@@ -707,14 +723,17 @@ equal are lowered to one value. -/
 noncomputable def lowerR (T : Ty) (v : Value) : Value := lowC cs ss cd K τ τs M T (canonD v)
 
 /-- The value of the query of a value of a variable of the input of the type `T`: a set or a map of
-elements of `ekOf` is lowered through its elements (`lowC`), and the others are as `lowerIn` has
+elements of `ekOf` is lowered through its elements (`lowC`), a value of a type that `fk` gives a kind
+with function values inside is lowered along the type (`lowA`), and the others are as `lowerIn` has
 them. -/
-noncomputable def lowerQ (ds : Insts) (T : Ty) (v : Value) : Value :=
-  if (smKind τ ds T).isSome then lowC cs ss cd K τ τs M T v else lowerIn cs ss cd K τ T v
+noncomputable def lowerQ (ds : Insts) (fk : Ty → Option LK) (T : Ty) (v : Value) : Value :=
+  if (smKind τ ds T).isSome then lowC cs ss cd K τ τs M T v
+  else if (fk T).isSome then lowA cs ss cd K τ τs M T v else lowerIn cs ss cd K τ T v
 
-theorem lowerQ_none {ds : Insts} {T : Ty} (h : smKind τ ds T = none) (v : Value) :
-    lowerQ cs ss cd K τ τs M ds T v = lowerIn cs ss cd K τ T v := by
-  simp [lowerQ, h]
+theorem lowerQ_none {ds : Insts} {fk : Ty → Option LK} {T : Ty} (h : smKind τ ds T = none)
+    (hf : fk T = none) (v : Value) :
+    lowerQ cs ss cd K τ τs M ds fk T v = lowerIn cs ss cd K τ T v := by
+  simp [lowerQ, h, hf]
 
 end Canonical
 
@@ -833,6 +852,34 @@ theorem tdTyOk_spec {D : List Data} {M : List (Ty × Id)} {c : Id} {T T' : Ty}
       exact ⟨_, _, d, i, fs, rfl, rfl, hc, h.1, h.2⟩
     · cases h
   · cases h
+
+mutual
+/-- The type is one of sets or maps, of a datatype that `M` matches with a datatype of Logos along the
+types of its fields, or of tuples with a component of such a type: the names of the constructors of the
+values alone don't say what these are lowered to. -/
+def alongTy (M : List (Ty × Id)) : Ty → Bool
+  | .SetType _ | .MapType _ _ => true
+  | .ADTType s Us => richIn M s Us
+  | .TupleType Ts => alongTys M Ts
+  | _ => false
+/-- `alongTy` of one of the types. -/
+def alongTys (M : List (Ty × Id)) : List Ty → Bool
+  | [] => false
+  | T :: Ts => alongTy M T || alongTys M Ts
+end
+
+/-- A variable of the input of a type that `fk` gives a kind with function values inside is lowered
+to a variable of the query of the type `T` that its values are lowered to along their type. -/
+def fnTyOk (D : List Data) (τ τs : List (Id × Id)) (fk : Ty → Option LK) (M : List (Ty × Id))
+    (T' T : Ty) : Bool :=
+  (fk T').isSome && Inox.Lowered.tyEq 100 (lowTy τs M T') T && ekTyOk D τ τs M T'
+
+theorem fnTyOk_spec {D : List Data} {τ τs : List (Id × Id)} {fk : Ty → Option LK} {M : List (Ty × Id)}
+    {T' T : Ty} (h : fnTyOk D τ τs fk M T' T = true) :
+    ∃ k, fk T' = some k ∧ T = lowTy τs M T' ∧ ekTyOk D τ τs M T' = true := by
+  simp only [fnTyOk, Bool.and_eq_true] at h
+  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1.1
+  exact ⟨k, hk, (Inox.Lowered.tyEq_eq _ _ _ h.1.2).symm, h.2⟩
 
 /-- The value of the query of a value `v` of the input of the type `T`, where the variable of the
 input is lowered to a construction of the constructor `c` of its components (`Link.td`): the
@@ -1292,32 +1339,32 @@ def plainDataOf (D : List Data) : Nat → List Id → List Id
 /-- The datatypes of Logos whose values are integers, Booleans and values of such datatypes. -/
 def plainDatas (D : List Data) : List Id := plainDataOf D (D.length + 1) (D.map (·.name))
 
+/-- The fields of the constructors of the datatype `s` of `D` are of the types `qArg S`: they hold no
+function values where the values of the datatypes of `S` hold none. -/
+def foData (D : List Data) (S : List Id) (s : Id) : Bool :=
+  match findData D s with
+  | some d => d.ctors.all fun c => c.2.all fun f => qArg S f.2
+  | none => false
+
+/-- The datatypes of Logos whose values hold no function values, in sets, maps and tuples of their
+fields included. -/
+def foDatas (D : List Data) : List Id := filterFix (foData D) (D.length + 1) (D.map (·.name))
+
 /-- The name of a field. -/
 def paramName : Param → Id
   | .Param f _ => f
 
-/-- Two kinds that are the same, other than of tuples. -/
-def kindEq : LK → LK → Bool
-  | .int, .int | .prim, .prim | .any, .any | .bool, .bool => true
-  | .data s, .data s' => s == s'
-  | .code g, .code g' => g == g'
-  | _, _ => false
-
-theorem kindEq_eq {a b : LK} (h : kindEq a b = true) : a = b := by
-  unfold kindEq at h
-  split at h <;> simp_all
-
 /-- `F` gives the field `p` the datatype `s` and its kind. -/
 def fieldKindOk (F : Id → Option LK) (K : Param → LK) (p : Param) : Bool :=
   match F (paramName p) with
-  | some k => kindEq k (K p)
+  | some k => LK.eqB k (K p)
   | none => false
 
 theorem fieldKindOk_eq {F : Id → Option LK} {K : Param → LK} {p : Param}
     (h : fieldKindOk F K p = true) : F (paramName p) = some (K p) := by
   unfold fieldKindOk at h
   split at h
-  · next k he => rw [he, kindEq_eq h]
+  · next k he => rw [he, LK.eqB_eq _ _ h]
   · cases h
 
 /-- The input: its functions, with the kinds of their parameters and of their results, its
@@ -4580,7 +4627,7 @@ def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
       | (.expr [.atom "!", .atom "Int", .atom ":var", .atom x], _) =>
         if outs.contains x then none else some (Param.Param x .IntegerType)
       | (.expr [.atom "!", .atom "Int", .atom ":var", .atom x, .atom ":restrict", q], i) => do
-        let q' ← Inox.Input.readPure c 100 q
+        let q' ← Inox.Input.readPure c (Inox.Input.readSortTy c [] 100) 100 q
         -- the parameters before it
         let before := (ps.take i).filterMap fun
           | .expr (.atom "!" :: _ :: .atom ":var" :: .atom z :: _) => some z
@@ -4592,7 +4639,7 @@ def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
       -- their components
       | (.expr [.atom "!", s, .atom ":var", .atom x, .atom ":restrict", q], i) => do
         let T ← piParamTy (← Inox.Input.readSortTy c [] 100 s)
-        let q' ← Inox.Input.readPure c 100 q
+        let q' ← Inox.Input.readPure c (Inox.Input.readSortTy c [] 100) 100 q
         let before := (ps.take i).filterMap fun
           | .expr (.atom "!" :: _ :: .atom ":var" :: .atom z :: _) => some z
           | _ => none

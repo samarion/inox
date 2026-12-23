@@ -106,7 +106,8 @@ def noAdtWits (R : InputRead) (L : Link) : Bool :=
 and datatypes, and which the query reads by no witness. -/
 def firstOrderCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   linkCheckWith (firstOrderArm R r L) R r L && L.firstOrder && (L.wkeys R).isEmpty &&
-  R.vars.all (fun p => (isPrimTy p.2 || isDataTy p.2) && (smKind L.τ (L.ds R) p.2).isNone) &&
+  R.vars.all (fun p => (isPrimTy p.2 || isDataTy p.2) && (smKind L.τ (L.ds R) p.2).isNone &&
+    (L.fk R p.2).isNone) &&
   noFnFields R.ctors &&
   R.sorts.all (fun | .Sort s _ _ _ => (invLowFn R r L s).isNone && (invLowFnA R r L s).isNone) &&
   noAdtWits R L &&

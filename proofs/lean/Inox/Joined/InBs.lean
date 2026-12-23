@@ -53,13 +53,13 @@ theorem pathsTo_inBs (S : LSig) (Γ : Id → Option (Expr × LK)) :
     simp only [pathsTo_inBs S Γ n]
     rfl
 
-theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) :
+theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
-      unfTypingOk R (L.withInBs bs) Γ n es T κ a = unfTypingOk R L Γ n es T κ a
+      unfTypingOk R (L.withInBs bs) Γ ps n es T κ a = unfTypingOk R L Γ ps n es T κ a
   | 0, _, _, _, _ => rfl
   | n + 1, es, T, κ, a => by
-    have ih : unfTypingOk R (L.withInBs bs) Γ n = unfTypingOk R L Γ n := by
-      funext es T κ a; exact unfTypingOk_inBs Γ n es T κ a
+    have ih : unfTypingOk R (L.withInBs bs) Γ ps n = unfTypingOk R L Γ ps n := by
+      funext es T κ a; exact unfTypingOk_inBs Γ ps n es T κ a
     unfold unfTypingOk
     simp only [ih]
     rfl
@@ -193,12 +193,17 @@ theorem lamFree_inBs : lamFree R r (L.withInBs bs) = lamFree R r L := by
   simp only [laCheck_inBs, wkeys_inBs]
   rfl
 
+theorem tdFnOk_inBs : (L.withInBs bs).tdFnOk R = L.tdFnOk R := by
+  funext D c T' T
+  unfold Link.tdFnOk
+  rfl
+
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,
-    appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs]
+    appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs, tdFnOk_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 

@@ -22,10 +22,6 @@ open Inox.Encoded (IsPrim)
 
 variable {cd : Ty → Value → Int}
 
-/-- The type at which the codes of the function values that the dispatcher `g` applies are
-taken: the type of its function values. -/
-def Link.dTy (L : Link) (R : InputRead) (g : Id) : Ty := (L.appTy R g).getD .UnitType
-
 open Classical in
 /-- The codes of the link: a dispatcher `h` takes the codes of function values made at a type
 with the erasure of its type (`dTy`), and, where the query quantifies over function values of this

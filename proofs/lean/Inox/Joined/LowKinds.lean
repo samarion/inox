@@ -86,31 +86,48 @@ theorem ofTys_forall : ∀ {fs : List Param} {vs : List Value},
   | [], _, h => by cases h; exact .nil
   | .Param _ _ :: _, _, h => by cases h with | cons h hr => exact .cons h (ofTys_forall hr)
 
-/-- The values of a type that has a kind are of the kind. -/
-theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
-    (hC : ∀ As B g ps b e, cg (erase (.FunctionType As B)) = some g → Cd g (.ClosureV ps b e))
+/-- `H` holds of the parts of the values that it holds of, at the types of the parts: the components
+of tuples, the elements of sets, the keys, the values and the defaults of maps, and the fields of
+datatypes. -/
+structure PartsH (cs : List Constructor) (ss : List ADTSort) (dom : Id → List Ty → Bool)
+    (H : Ty → Value → Prop) : Prop where
+  refine : ∀ {x T p v}, H (.RefinementType x T p) v → H T v
+  tuple : ∀ {Ts vs}, H (.TupleType Ts) (.TupleV vs) →
+    List.Forall₂ H Ts vs
+  set : ∀ {A t xs}, H (.SetType A) (.SetV t xs) → ∀ x ∈ xs, H A x
+  map : ∀ {A B k t es d}, H (.MapType A B) (.MapV k t es d) →
+    (∀ a b, MapEntry.MapEntry a b ∈ es → H A a ∧ H B b) ∧ H B d
+  adt : ∀ {s tps c t vs}, dom s tps = true → H (.ADTType s tps) (.ADTV c t vs) →
+    List.Forall₂ H (fieldsAt cs ss s tps c) vs
+
+/-- The values of a type that has a kind are of the kind, where the code kinds hold of the
+function values of `H`. -/
+theorem kA_hasH {H : Ty → Value → Prop} (hH : PartsH cs ss dom H) (hT : KindsA cs ss T τ dom nm cg)
+    (hC : ∀ As B g ps b e, cg (erase (.FunctionType As B)) = some g →
+      H (.FunctionType As B) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
     (hCd : ∀ s tps c vtps vs, OfTy cs ss (.ADTType s tps) (.ADTV c vtps vs) →
       Cd.data (.ADTV c vtps vs)) :
-    ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → OfTy cs ss A x → ∀ {k : LK},
+    ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → OfTy cs ss A x → H A x → ∀ {k : LK},
       kA τ dom nm cg A = some k → Lowered.Has T Cd k x
-  | 0, _, _, h, _, _, _ => absurd h (Nat.not_lt_zero _)
-  | n + 1, x, A, hsz, hx, k, hk => by
+  | 0, _, _, h, _, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | n + 1, x, A, hsz, hx, hh, k, hk => by
     have hl : ∀ (Ts : List Ty) (ys : List Value) (ks : List LK), (∀ y ∈ ys, sizeOf y < n) →
-        List.Forall₂ (OfTy cs ss) Ts ys → kAs τ dom nm cg Ts = some ks →
+        List.Forall₂ (OfTy cs ss) Ts ys → List.Forall₂ H Ts ys → kAs τ dom nm cg Ts = some ks →
         List.Forall₂ (Lowered.Has T Cd) ks ys := by
-      intro Ts ys ks hs h
+      intro Ts ys ks hs h hh
       induction h generalizing ks with
       | nil => intro h; cases h; exact .nil
       | @cons A y Ts ys h _ ih =>
         intro h1
+        cases hh with | cons hh hhr =>
         simp only [kAs] at h1
         split at h1 <;> cases h1
         next hk1 hks =>
-        exact .cons (kA_has hT hC hCd n y A (hs _ (.head _)) h hk1)
-          (ih _ (fun z hz => hs z (.tail _ hz)) hks)
+        exact .cons (kA_hasH hH hT hC hCd n y A (hs _ (.head _)) h hh hk1)
+          (ih _ (fun z hz => hs z (.tail _ hz)) hhr hks)
     induction A using bareTy.induct with
     | case1 y A p ih =>
-      cases hx with | refine hx => exact ih hx (by simpa only [kA] using hk)
+      cases hx with | refine hx => exact ih hx (hH.refine hh) (by simpa only [kA] using hk)
     | case2 A hne =>
     cases hx with
     | int => cases hk; exact .int _
@@ -134,20 +151,21 @@ theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
     | refine => exact absurd rfl (hne _ _ _)
     | fn =>
       obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
-      exact .code (hC _ _ g _ _ _ hg)
+      exact .code (hC _ _ g _ _ _ hg hh)
     | pi | sigma => simp [kA] at hk
     | bag | prop => simp [kA] at hk
     | tuple h =>
+      have hh := hH.tuple hh
       obtain ⟨ks, hks, rfl⟩ := Option.map_eq_some_iff.mp hk
       have h := forall_ofTys h
       rw [map_paramTy] at h
-      refine has_tuple_of (hl _ _ ks (fun y hy => ?_) h hks)
+      refine has_tuple_of (hl _ _ ks (fun y hy => ?_) h hh hks)
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.TupleV.sizeOf_spec] at hsz
       omega
     | @set A A' xs h he hn =>
       obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp hk
-      refine .mset (fun y hy => kA_has hT hC hCd n y A ?_ (h y hy) hkk) (fun T hT => by cases hT; exact he)
+      refine .mset (fun y hy => kA_hasH hH hT hC hCd n y A ?_ (h y hy) (hH.set hh y hy) hkk) (fun T hT => by cases hT; exact he)
         (prims_distinct_ofTy h hn)
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.SetV.sizeOf_spec] at hsz
@@ -161,9 +179,10 @@ theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
         have := List.sizeOf_lt_of_mem h
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
-      exact .mmap (fun a b hm => kA_has hT hC hCd n a A (hs a b hm).1 (h1 a b hm) hk1)
-        (fun a b hm => kA_has hT hC hCd n b B (hs a b hm).2 (h2 a b hm) hk2)
-        (kA_has hT hC hCd n d B (by omega) hd hk2) (fun T hT => by cases hT; exact hA)
+      exact .mmap (fun a b hm => kA_hasH hH hT hC hCd n a A (hs a b hm).1 (h1 a b hm) ((hH.map hh).1 a b hm).1 hk1)
+        (fun a b hm => kA_hasH hH hT hC hCd n b B (hs a b hm).2 (h2 a b hm)
+          ((hH.map hh).1 a b hm).2 hk2)
+        (kA_hasH hH hT hC hCd n d B (by omega) hd (hH.map hh).2 hk2) (fun T hT => by cases hT; exact hA)
         (fun T hT => by cases hT; exact hB) (prims_distinct_ofTy (fun x hm => by
           obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn)
     | @adt c s tps fs vs tparams inv eq hc hs hlen hvs vtps he =>
@@ -173,11 +192,36 @@ theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
       next hd =>
       obtain ⟨ks, hks, hK⟩ := hT.fwd s tps hd c fs hc
       refine .data hK (has_tuple_of (hl _ _ ks (fun y hy => ?_) (forall_ofTys hvs)
+        (by simpa only [fieldsAt, hc, hs] using hH.adt hd hh)
         (by simpa only [fieldsAt, hc, hs] using hks)))
         (hCd _ _ _ _ _ (.adt hc hs hlen hvs rfl))
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.ADTV.sizeOf_spec] at hsz
       omega
+
+/-- The parts of the values of a type are of the types of the parts. -/
+theorem partsH_ofTy : PartsH cs ss dom (OfTy cs ss) where
+  refine h := by cases h with | refine h => exact h
+  tuple h := by
+    cases h with
+    | tuple h =>
+      have h := forall_ofTys h
+      rwa [map_paramTy] at h
+  set h := by cases h with | set h => exact h
+  map h := by cases h with | map h1 h2 hd => exact ⟨fun a b hm => ⟨h1 a b hm, h2 a b hm⟩, hd⟩
+  adt _ h := by
+    cases h with
+    | adt hc hs _ h => simpa only [fieldsAt, hc, hs] using forall_ofTys h
+
+/-- The values of a type that has a kind are of the kind, where the code kinds hold of all function
+values. -/
+theorem kA_has (hT : KindsA cs ss T τ dom nm cg)
+    (hC : ∀ As B g ps b e, cg (erase (.FunctionType As B)) = some g → Cd g (.ClosureV ps b e))
+    (hCd : ∀ s tps c vtps vs, OfTy cs ss (.ADTType s tps) (.ADTV c vtps vs) →
+      Cd.data (.ADTV c vtps vs))
+    (n : Nat) (x : Value) (A : Ty) (hn : sizeOf x < n) (hx : OfTy cs ss A x) {k : LK}
+    (hk : kA τ dom nm cg A = some k) : Lowered.Has T Cd k x :=
+  kA_hasH partsH_ofTy hT (fun As B g ps b e hg _ => hC As B g ps b e hg) hCd n x A hn hx hx hk
 
 /-- The values of the kind of a type are of the type. -/
 theorem kA_ofTy (hT : KindsA cs ss T τ dom nm cg)

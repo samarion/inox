@@ -228,18 +228,19 @@ def FreshFor (R : InputRead) (ws : List Id) : Prop :=
     (∀ q ∈ R.query, occurs_free w q = false) ∧
     (∀ p ∈ R.vars, occurs_free_type w (R.tyOf p.1 p.2) = false)
 
-/-- A solution of `R` extends to one of `R.addVars ws Ts` by values of the types `Ts` of `Sh`
-(related to themselves), for fresh variables `ws`, whether or not functions are total. -/
-theorem inputSolution_addVars (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+/-- A solution of `R` extends to one of `R.addVars ws Ts` by values of the types `Ts`, which mention
+no variables, for fresh variables `ws`. -/
+theorem inputSolution_addTyped {R : InputRead} (hTW : O.TypingWF R.program)
     {vs : List Value} (hsol : InputSolution O R vs) {ws : List Id} {Ts : List Ty}
-    {xs : List Value} (hTs : ∀ T ∈ Ts, Sh R.program T) (hlen : ws.length = Ts.length)
-    (hxs : TRL O R.program Ts xs xs) (hfr : FreshFor R ws) {bs : List Binding}
+    {xs : List Value} (hlen : ws.length = Ts.length)
+    (hxs : List.Forall₂ (fun T x => Inox.Simplified.OfTy R.ctors R.sorts (sigPlain T) x ∧
+      ∀ E, O.has_type R.program (.Env [] E) x T = true) Ts xs) (hfr : FreshFor R ws) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     InputSolution O (R.addVars ws Ts) (vs ++ xs) ∧
       bind_all ((R.addVars ws Ts).vars.map Prod.fst) (vs ++ xs) = .Ok (bs ++ zipBinds ws xs) := by
   obtain ⟨hty, bs0, hbs0, hq⟩ := hsol
   rw [hbs] at hbs0; cases hbs0
-  have hxl : xs.length = Ts.length := hxs.length.1
+  have hxl : xs.length = Ts.length := hxs.length_eq.symm
   have hwx : ws.length = xs.length := hlen.trans hxl.symm
   have hids : (R.vars ++ ws.zip Ts).map Prod.fst = R.vars.map Prod.fst ++ ws := by
     rw [List.map_append, List.map_fst_zip (by omega)]
@@ -270,40 +271,69 @@ theorem inputSolution_addVars (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       rw [← heq]
       exact h
     · have key : ∀ (E : List Binding) {ws : List Id} {Ts : List Ty} {xs : List Value},
-          (∀ w ∈ ws, R.funTys.lookup w = none) →
-          ws.length = Ts.length → TRL O R.program Ts xs xs → (∀ T ∈ Ts, Sh R.program T) →
+          (∀ w ∈ ws, R.funTys.lookup w = none) → ws.length = Ts.length →
+          List.Forall₂ (fun T x => Inox.Simplified.OfTy R.ctors R.sorts (sigPlain T) x ∧
+            ∀ E, O.has_type R.program (.Env [] E) x T = true) Ts xs →
           List.Forall₂ (fun v T => (Inox.Simplified.OfTy R.ctors R.sorts (sigPlain T) v ∧
             O.has_type R.program (.Env [] E) v T = true ∧ isFnTy T = false) ∨
             (O.has_type R.program (.Env [] E) v T = true ∧ isFnTy T = true))
             xs ((ws.zip Ts).map fun p => R.tyOf p.1 p.2) := by
         intro E ws
         induction ws with
-        | nil => intro Ts xs _ hl hx _; cases Ts <;> simp at hl; cases hx; exact .nil
+        | nil => intro Ts xs _ hl hx; cases Ts <;> simp at hl; cases hx; exact .nil
         | cons w ws ih =>
-          intro Ts xs hw hl hx hT
-          cases Ts with
+          intro Ts xs hw hl hx
+          cases hx with
           | nil => simp at hl
-          | cons T Ts =>
-            cases hx with
-            | cons h t =>
-              simp only [List.zip_cons_cons, List.map_cons]
-              have hT1 : Sh R.program T := hT T List.mem_cons_self
-              have hty1 : R.tyOf w T = T := by
-                simp [InputRead.tyOf, hw w List.mem_cons_self]
-              rw [hty1]
-              have hv := tr_valTy h
-              refine .cons (.inl ⟨?_, ?_, isFnTy_sh hT1⟩)
-                (ih (fun w' hw' => hw w' (List.mem_cons_of_mem _ hw')) (by simpa using hl) t
-                  fun U hU => hT U (List.mem_cons_of_mem _ hU))
-              · rw [sigPlain_sh hT1]
-                exact ofTy_of_valTy_erase T _ (by rw [sh_erase hT1]; exact hv)
-              · exact (has_type_sh hO hTW hTW _ T _ _ (Nat.lt_succ_self _) hT1).2 hv
-      exact key _ (fun w hw => (hfr w hw).2.1) hlen hxs hTs
+          | @cons T x Ts xs h t =>
+            simp only [List.zip_cons_cons, List.map_cons]
+            have hty1 : R.tyOf w T = T := by
+              simp [InputRead.tyOf, hw w List.mem_cons_self]
+            rw [hty1]
+            have hd : (Inox.Simplified.OfTy R.ctors R.sorts (sigPlain T) x ∧
+                O.has_type R.program (.Env [] E) x T = true ∧ isFnTy T = false) ∨
+                (O.has_type R.program (.Env [] E) x T = true ∧ isFnTy T = true) := by
+              cases hf : isFnTy T with
+              | false => exact .inl ⟨h.1, h.2 _, rfl⟩
+              | true => exact .inr ⟨h.2 _, rfl⟩
+            exact .cons hd
+              (ih (fun w' hw' => hw w' (List.mem_cons_of_mem _ hw')) (by simpa using hl) t)
+      exact key _ (fun w hw => (hfr w hw).2.1) hlen hxs
   · obtain ⟨m, hm⟩ := hq q hq'
     refine ⟨m, ?_⟩
     rw [← (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).2 q (Nat.lt_succ_self _) m [] _ _
       (agree_append hbs fun w hw => (hfr w hw).2.2.1 q hq')]
     exact hm
+
+/-- A solution of `R` extends to one of `R.addVars ws Ts` by values of the types `Ts` of `Sh`
+(related to themselves), for fresh variables `ws`, whether or not functions are total. -/
+theorem inputSolution_addVars (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {vs : List Value} (hsol : InputSolution O R vs) {ws : List Id} {Ts : List Ty}
+    {xs : List Value} (hTs : ∀ T ∈ Ts, Sh R.program T) (hlen : ws.length = Ts.length)
+    (hxs : TRL O R.program Ts xs xs) (hfr : FreshFor R ws) {bs : List Binding}
+    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
+    InputSolution O (R.addVars ws Ts) (vs ++ xs) ∧
+      bind_all ((R.addVars ws Ts).vars.map Prod.fst) (vs ++ xs) = .Ok (bs ++ zipBinds ws xs) := by
+  refine inputSolution_addTyped hTW hsol hlen ?_ hfr hbs
+  have key : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O R.program Ts xs ys → xs = ys →
+      (∀ T ∈ Ts, Sh R.program T) →
+      List.Forall₂ (fun T x => Inox.Simplified.OfTy R.ctors R.sorts (sigPlain T) x ∧
+        ∀ E, O.has_type R.program (.Env [] E) x T = true) Ts xs := by
+    intro Ts
+    induction Ts with
+    | nil => intro xs ys h _ _; cases h; exact .nil
+    | cons T Ts ih =>
+      intro xs ys h he hT
+      cases h with
+      | cons h t =>
+        simp only [List.cons.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        have hT1 : Sh R.program T := hT T List.mem_cons_self
+        have hv := tr_valTy h
+        refine .cons ⟨?_, fun E => (has_type_sh hO hTW hTW _ T _ _ (Nat.lt_succ_self _) hT1).2 hv⟩ (ih t rfl fun U hU => hT U (List.mem_cons_of_mem _ hU))
+        rw [sigPlain_sh hT1]
+        exact ofTy_of_valTy_erase T _ (by rw [sh_erase hT1]; exact hv)
+  exact key hxs rfl hTs
 
 /-- What `inputSolution_addVarsL` asks of a definition, in every solution of `R`: `f`
 and `g` are function values of its types, which may be equal if the types of their parameters have
@@ -366,17 +396,6 @@ theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
     refine ⟨ys ++ zs, by simpa [InputRead.addVarsL, List.append_assoc] using hzs,
       ys, zs, rfl, ?_, ⟨n, fv, gv, hf, hg, hd⟩, hh⟩
     rw [hlen]; exact hys.length.1
-
-/-- An input has no solution where its extension by the arguments of definitions of `DiffsOkP`
-has none where they are where the function values differ. -/
-theorem no_solution_of_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hE : IsExt R.program) {ds : List DiffDef} (hok : DiffsOkP O R ds)
-    (h : ∀ vs xs bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → DiffsHold O R ds bs xs →
-      ¬ InputSolution O (R.addVarsL ds) (vs ++ xs)) :
-    ∀ vs, ¬ InputSolution O R vs := fun vs hsol => by
-  obtain ⟨-, bs, hbs, -⟩ := id hsol
-  obtain ⟨xs, hx, hh⟩ := inputSolution_addVarsL hO hEC ds hTW hE hok hsol hbs
-  exact h vs xs bs hbs hh hx
 
 end
 
