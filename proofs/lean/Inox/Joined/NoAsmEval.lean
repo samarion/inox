@@ -7,28 +7,30 @@ import Inox.Local
 /-!
 # Evaluation without assumptions of propositions
 
-In a program of `noAsmProg`, an expression of `noAsm`, in an environment that gives its free
-variables values of `noAsmV`, comes to no `PropAssume`: evaluation reads no answers. Its values are
-then of `noAsmV` too (`eval_with_noAsmV`), with any answers, and so are the values of the
-applications of closures of `noAsmV` to such values (`apply_with_noAsmV`) and of the calls of the
-functions of the program on such values (`call_with_noAsmV`). With more fuel, and any other answers,
-its result is the same, unless the first one is `OutOfFuel` (`eval_with_noAsm_le`,
-`apply_with_noAsm_le`, `call_with_noAsm_le`): the proof of `Inox/QaFree.lean`, with applications,
-lambdas and calls of uninterpreted functions, whose environments are of such values by the first
-part.
+In a program where the functions, interpretations and constructors of the names of `S` are safe
+(`SafeIn S P`), an expression of `noAsm S`, in an environment that gives its free variables values
+of `noAsmV S`, comes to no `PropAssume`: evaluation reads no answers. Its values are then of
+`noAsmV S` too (`eval_with_noAsmV`), with any answers, and so are the values of the applications of
+closures of `noAsmV S` to such values (`apply_with_noAsmV`) and of the calls of the functions of
+names of `S` on such values (`call_with_noAsmV`). With more fuel, and any other answers, its result
+is the same, unless the first one is `OutOfFuel` (`eval_with_noAsm_le`, `apply_with_noAsm_le`,
+`call_with_noAsm_le`): the proof of `Inox/QaFree.lean`, with applications, lambdas and calls of
+uninterpreted functions, whose environments are of such values by the first part.
 -/
 
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.AnswerMono
 
+variable {S : Id → Bool}
+
 /-! ## Values, bindings and environments -/
 
-theorem noAsmVs_iff : ∀ {xs : List Value}, noAsmVs xs = true ↔ ∀ x ∈ xs, noAsmV x = true
+theorem noAsmVs_iff : ∀ {xs : List Value}, noAsmVs S xs = true ↔ ∀ x ∈ xs, noAsmV S x = true
   | [] => by simp [noAsmVs]
   | x :: xs => by simp [noAsmVs, noAsmVs_iff (xs := xs)]
 
 theorem noAsmBs_iff : ∀ {bs : List Binding},
-    noAsmBs bs = true ↔ ∀ y v, Binding.Binding y v ∈ bs → noAsmV v = true
+    noAsmBs S bs = true ↔ ∀ y v, Binding.Binding y v ∈ bs → noAsmV S v = true
   | [] => by simp [noAsmBs]
   | .Binding y v :: bs => by
     simp only [noAsmBs, Bool.and_eq_true, noAsmBs_iff (bs := bs), List.mem_cons,
@@ -41,7 +43,7 @@ theorem noAsmBs_iff : ∀ {bs : List Binding},
       exact ⟨h y v (.inl ⟨rfl, rfl⟩), fun z w hm => h z w (.inr hm)⟩
 
 theorem noAsmBag_iff : ∀ {xs : List BagEntry},
-    noAsmBag xs = true ↔ ∀ v k, BagEntry.BagEntry v k ∈ xs → noAsmV v = true
+    noAsmBag S xs = true ↔ ∀ v k, BagEntry.BagEntry v k ∈ xs → noAsmV S v = true
   | [] => by simp [noAsmBag]
   | .BagEntry v k :: xs => by
     simp only [noAsmBag, Bool.and_eq_true, noAsmBag_iff (xs := xs), List.mem_cons,
@@ -54,7 +56,7 @@ theorem noAsmBag_iff : ∀ {xs : List BagEntry},
       exact ⟨h v k (.inl ⟨rfl, rfl⟩), fun w j hm => h w j (.inr hm)⟩
 
 theorem noAsmMap_iff : ∀ {xs : List MapEntry},
-    noAsmMap xs = true ↔ ∀ k w, MapEntry.MapEntry k w ∈ xs → noAsmV k = true ∧ noAsmV w = true
+    noAsmMap S xs = true ↔ ∀ k w, MapEntry.MapEntry k w ∈ xs → noAsmV S k = true ∧ noAsmV S w = true
   | [] => by simp [noAsmMap]
   | .MapEntry k w :: xs => by
     simp only [noAsmMap, Bool.and_eq_true, noAsmMap_iff (xs := xs), List.mem_cons,
@@ -68,8 +70,8 @@ theorem noAsmMap_iff : ∀ {xs : List MapEntry},
 
 /-- The free variables of `e` that the bindings bind have values of `noAsmV`: what the evaluation
 of `e` reads of them. -/
-def NAE (e : Expr) (bs : List Binding) : Prop :=
-  ∀ x v, occurs_free x e = true → lookup_var bs x = .Ok v → noAsmV v = true
+def NAE (S : Id → Bool) (e : Expr) (bs : List Binding) : Prop :=
+  ∀ x v, occurs_free x e = true → lookup_var bs x = .Ok v → noAsmV S v = true
 
 theorem lookup_var_mem : ∀ {bs : List Binding} {x : Id} {v : Value},
     lookup_var bs x = .Ok v → Binding.Binding x v ∈ bs
@@ -88,8 +90,8 @@ theorem lookup_var_ne_oof : ∀ (bs : List Binding) (x : Id), lookup_var bs x �
     · exact lookup_var_ne_oof bs x
 
 theorem noAsmFree_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
-    noAsmFree e seen bs = true ↔ ∀ x v, occurs_free x e = true → mem_id x seen = false →
-      lookup_var bs x = .Ok v → noAsmV v = true
+    noAsmFree S e seen bs = true ↔ ∀ x v, occurs_free x e = true → mem_id x seen = false →
+      lookup_var bs x = .Ok v → noAsmV S v = true
   | seen, [] => by simp [noAsmFree, lookup_var]
   | seen, .Binding y w :: bs => by
     rw [noAsmFree, Bool.and_eq_true, noAsmFree_iff e (y :: seen) bs]
@@ -109,27 +111,27 @@ theorem noAsmFree_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
       · simp only [Inox.Local.mem_id_cons, Bool.or_eq_false_iff, decide_eq_false_iff_not] at hs
         exact h x v hx hs.2 (by rw [lookup_var, dite_eq_right_of_eq_false (eq_false hs.1)]; exact hl)
 
-theorem nae_iff (e : Expr) (bs : List Binding) : noAsmFree e [] bs = true ↔ NAE e bs := by
+theorem nae_iff (e : Expr) (bs : List Binding) : noAsmFree S e [] bs = true ↔ NAE S e bs := by
   rw [noAsmFree_iff]; simp [NAE, mem_id]
 
-theorem NAE.sub {e a : Expr} {bs : List Binding} (h : NAE e bs)
-    (hs : ∀ x, occurs_free x a = true → occurs_free x e = true) : NAE a bs :=
+theorem NAE.sub {e a : Expr} {bs : List Binding} (h : NAE S e bs)
+    (hs : ∀ x, occurs_free x a = true → occurs_free x e = true) : NAE S a bs :=
   fun x v hx hl => h x v (hs x hx) hl
 
-theorem nae_of_noAsmBs {e : Expr} {bs : List Binding} (h : noAsmBs bs = true) : NAE e bs :=
+theorem nae_of_noAsmBs {e : Expr} {bs : List Binding} (h : noAsmBs S bs = true) : NAE S e bs :=
   fun _ _ _ hl => noAsmBs_iff.1 h _ _ (lookup_var_mem hl)
 
-theorem nae_of_noAsmEnv {e : Expr} {env : Env} (h : noAsmEnv env = true) : NAE e (env_vars env) := by
+theorem nae_of_noAsmEnv {e : Expr} {env : Env} (h : noAsmEnv S env = true) : NAE S e (env_vars env) := by
   cases env; exact nae_of_noAsmBs h
 
 theorem noAsmFree_of_noAsmBs {e : Expr} {seen : List Id} {bs : List Binding}
-    (h : noAsmBs bs = true) : noAsmFree e seen bs = true :=
+    (h : noAsmBs S bs = true) : noAsmFree S e seen bs = true :=
   (noAsmFree_iff e seen bs).2 fun _ _ _ _ hl => noAsmBs_iff.1 h _ _ (lookup_var_mem hl)
 
-theorem NAE.bind {e b : Expr} {bs : List Binding} (h : NAE e bs) (y : Id) {w : Value}
-    (hw : noAsmV w = true)
+theorem NAE.bind {e b : Expr} {bs : List Binding} (h : NAE S e bs) (y : Id) {w : Value}
+    (hw : noAsmV S w = true)
     (hs : ∀ x, occurs_free x b = true → x ≠ y → occurs_free x e = true) :
-    NAE b (.Binding y w :: bs) := fun x v hx hl => by
+    NAE S b (.Binding y w :: bs) := fun x v hx hl => by
   rw [lookup_var] at hl
   split at hl
   · cases hl; exact hw
@@ -165,7 +167,7 @@ theorem bind_all_stuck : ∀ {ids : List Id} {xs : List Value} {bs : List Bindin
     all_goals cases h
 
 theorem bind_all_noAsmBs : ∀ {ids : List Id} {xs : List Value} {bs : List Binding},
-    bind_all ids xs = .Ok bs → (∀ x ∈ xs, noAsmV x = true) → noAsmBs bs = true
+    bind_all ids xs = .Ok bs → (∀ x ∈ xs, noAsmV S x = true) → noAsmBs S bs = true
   | [], [], bs, h, _ => by simp [bind_all] at h; subst h; rfl
   | [], _ :: _, bs, h, _ => by simp [bind_all] at h
   | y :: ids, [], bs, h, _ => by simp [bind_all] at h
@@ -178,7 +180,7 @@ theorem bind_all_noAsmBs : ∀ {ids : List Id} {xs : List Value} {bs : List Bind
       exact ⟨hx w List.mem_cons_self, bind_all_noAsmBs hbs fun x hm => hx x (.tail _ hm)⟩
     all_goals cases h
 
-theorem inert_noAsm {b : Expr} (h : inert_expr b = true) : noAsm b = true := by
+theorem inert_noAsm {b : Expr} (h : inert_expr b = true) : noAsm S b = true := by
   cases b <;> simp_all [inert_expr, noAsm]
 
 theorem inert_occurs {b : Expr} (h : inert_expr b = true) (x : Id) : occurs_free x b = false := by
@@ -187,9 +189,9 @@ theorem inert_occurs {b : Expr} (h : inert_expr b = true) (x : Id) : occurs_free
 /-- The body of a closure of `noAsmV` is of `noAsm`, and its environment, applied to values of
 `noAsmV`, gives its free variables such values. -/
 theorem clo_body {ps : List Param} {b : Expr} {tys : List TypeBinding} {vars : List Binding}
-    (hf : noAsmV (.ClosureV ps b (.Env tys vars)) = true) {xs : List Value} {bs : List Binding}
-    (hbs : bind_all (param_ids ps) xs = .Ok bs) (hx : ∀ x ∈ xs, noAsmV x = true) :
-    noAsm b = true ∧ NAE b (append_env bs vars) := by
+    (hf : noAsmV S (.ClosureV ps b (.Env tys vars)) = true) {xs : List Value} {bs : List Binding}
+    (hbs : bind_all (param_ids ps) xs = .Ok bs) (hx : ∀ x ∈ xs, noAsmV S x = true) :
+    noAsm S b = true ∧ NAE S b (append_env bs vars) := by
   simp only [noAsmV, Bool.or_eq_true, Bool.and_eq_true] at hf
   rcases hf with hi | ⟨hb, hfree⟩
   · exact ⟨inert_noAsm hi, fun x _ hx' _ => by simp [inert_occurs hi x] at hx'⟩
@@ -207,14 +209,14 @@ theorem clo_body {ps : List Param} {b : Expr} {tys : List TypeBinding} {vars : L
         | OutOfFuel => exact absurd h (lookup_var_ne_oof _ _)
       exact (noAsmFree_iff b _ vars).1 hfree x v hxb (bind_all_stuck hbs hs) hl
 
-theorem noAsmBs_sort {l : List Binding} (h : noAsmBs l = true) : noAsmBs (sort_bindings l) = true :=
+theorem noAsmBs_sort {l : List Binding} (h : noAsmBs S l = true) : noAsmBs S (sort_bindings l) = true :=
   noAsmBs_iff.2 fun y v hm => noAsmBs_iff.1 h y v (Inox.Canon.mem_sort.1 hm)
 
 /-- A lambda of a body of `noAsm`, whose free variables have values of `noAsmV`, captures a closure
 of `noAsmV`. -/
-theorem lambda_noAsmV {ps : List Param} {b : Expr} (hb : noAsm b = true) (env : Env)
-    (h : NAE (.Lambda ps b) (env_vars env)) :
-    noAsmV (.ClosureV ps b (capture env (.Lambda ps b))) = true := by
+theorem lambda_noAsmV {ps : List Param} {b : Expr} (hb : noAsm S b = true) (env : Env)
+    (h : NAE S (.Lambda ps b) (env_vars env)) :
+    noAsmV S (.ClosureV ps b (capture env (.Lambda ps b))) = true := by
   obtain ⟨tys, vars⟩ := env
   simp only [capture, noAsmV, Bool.or_eq_true, Bool.and_eq_true]
   refine .inr ⟨hb, noAsmFree_of_noAsmBs (noAsmBs_sort ?_)⟩
@@ -231,38 +233,38 @@ macro "na_prim" : tactic => `(tactic| ((repeat' ((try dsimp only at h); split at
 section
 variable {v : Value}
 
-theorem na_real {a b : Int} (h : real a b = .Ok v) : noAsmV v = true := by unfold real at h; na_prim
+theorem na_real {a b : Int} (h : real a b = .Ok v) : noAsmV S v = true := by unfold real at h; na_prim
 
 set_option hygiene false in
 macro "na_prim'" : tactic => `(tactic| ((repeat' ((try dsimp only at h); split at h)) <;>
   first | (cases h; done) | (cases h; simp [noAsmV, bv]; done) | exact na_real h))
 
-theorem na_arith_plus {a b : Value} (h : arith_plus a b = .Ok v) : noAsmV v = true := by
+theorem na_arith_plus {a b : Value} (h : arith_plus a b = .Ok v) : noAsmV S v = true := by
   unfold arith_plus at h; na_prim'
-theorem na_arith_minus {a b : Value} (h : arith_minus a b = .Ok v) : noAsmV v = true := by
+theorem na_arith_minus {a b : Value} (h : arith_minus a b = .Ok v) : noAsmV S v = true := by
   unfold arith_minus at h; na_prim'
-theorem na_arith_neg {a : Value} (h : arith_neg a = .Ok v) : noAsmV v = true := by
+theorem na_arith_neg {a : Value} (h : arith_neg a = .Ok v) : noAsmV S v = true := by
   unfold arith_neg at h; na_prim'
-theorem na_arith_times {a b : Value} (h : arith_times a b = .Ok v) : noAsmV v = true := by
+theorem na_arith_times {a b : Value} (h : arith_times a b = .Ok v) : noAsmV S v = true := by
   unfold arith_times at h; na_prim'
-theorem na_arith_div {a b : Value} (h : arith_div a b = .Ok v) : noAsmV v = true := by
+theorem na_arith_div {a b : Value} (h : arith_div a b = .Ok v) : noAsmV S v = true := by
   unfold arith_div at h; na_prim'
-theorem na_arith_rem {a b : Value} (h : arith_rem a b = .Ok v) : noAsmV v = true := by
+theorem na_arith_rem {a b : Value} (h : arith_rem a b = .Ok v) : noAsmV S v = true := by
   unfold arith_rem at h; na_prim'
-theorem na_arith_mod {a b : Value} (h : arith_mod a b = .Ok v) : noAsmV v = true := by
+theorem na_arith_mod {a b : Value} (h : arith_mod a b = .Ok v) : noAsmV S v = true := by
   unfold arith_mod at h; na_prim'
 theorem na_bv_binary {op : BitOp} {a b : Value} (h : bv_binary op a b = .Ok v) :
-    noAsmV v = true := by
+    noAsmV S v = true := by
   unfold bv_binary at h; (repeat' split at h) <;>
     first | (cases h; done) | (cases h; unfold bit_op; split <;> simp [noAsmV, bv])
-theorem na_bv_cast {a : Value} {w : Int} (h : bv_cast a w = .Ok v) : noAsmV v = true := by
+theorem na_bv_cast {a : Value} {w : Int} (h : bv_cast a w = .Ok v) : noAsmV S v = true := by
   unfold bv_cast at h; na_prim'
-theorem na_fp_rel {r : FPRel} {a b : Value} (h : fp_rel r a b = .Ok v) : noAsmV v = true := by
+theorem na_fp_rel {r : FPRel} {a b : Value} (h : fp_rel r a b = .Ok v) : noAsmV S v = true := by
   unfold fp_rel at h; na_prim'
 theorem na_fp_binary {op : FPOp} {rm : RoundingMode} {a b : Value} (h : fp_binary op rm a b = .Ok v) :
-    noAsmV v = true := by
+    noAsmV S v = true := by
   unfold fp_binary at h; na_prim'
-theorem na_fp_class {k : FPClass} {a : Value} (h : fp_class k a = .Ok v) : noAsmV v = true := by
+theorem na_fp_class {k : FPClass} {a : Value} (h : fp_class k a = .Ok v) : noAsmV S v = true := by
   unfold fp_class at h; na_prim'
 
 end
@@ -279,7 +281,7 @@ macro "na_leaf" : tactic => `(tactic| first
 
 /-! ## Evaluation gives values of `noAsmV` -/
 
-theorem noAsmL_mem : ∀ {es : List Expr} {a : Expr}, noAsmL es = true → a ∈ es → noAsm a = true
+theorem noAsmL_mem : ∀ {es : List Expr} {a : Expr}, noAsmL S es = true → a ∈ es → noAsm S a = true
   | [], _, _, h => by cases h
   | e :: es, a, h, hm => by
     simp only [noAsmL, Bool.and_eq_true] at h
@@ -287,8 +289,8 @@ theorem noAsmL_mem : ∀ {es : List Expr} {a : Expr}, noAsmL es = true → a ∈
     · exact h.1
     · exact noAsmL_mem h.2 hm
 
-theorem noAsmE_mem : ∀ {es : List ExprPair} {a b : Expr}, noAsmE es = true →
-    ExprPair.ExprPair a b ∈ es → noAsm a = true ∧ noAsm b = true
+theorem noAsmE_mem : ∀ {es : List ExprPair} {a b : Expr}, noAsmE S es = true →
+    ExprPair.ExprPair a b ∈ es → noAsm S a = true ∧ noAsm S b = true
   | [], _, _, _, h => by cases h
   | .ExprPair c d :: es, a, b, h, hm => by
     simp only [noAsmE, Bool.and_eq_true] at h
@@ -296,37 +298,65 @@ theorem noAsmE_mem : ∀ {es : List ExprPair} {a b : Expr}, noAsmE es = true →
     · cases he; exact ⟨h.1.1, h.1.2⟩
     · exact noAsmE_mem h.2 hm
 
-theorem lookup_fun_mem : ∀ {fs : List FunDef} {f : Id} {fd : FunDef},
-    lookup_fun fs f = .Ok fd → fd ∈ fs
-  | [], _, _, h => by simp [lookup_fun] at h
-  | .FunDef a b c d e' k :: rest, f, fd, h => by
+theorem lookup_fun_mem : ∀ {fs : List FunDef} {f g' : Id} {tps ps : List Id} {pts : List Ty}
+    {r : Ty} {b : Expr}, lookup_fun fs f = .Ok (.FunDef g' tps ps pts r b) →
+      g' = f ∧ FunDef.FunDef g' tps ps pts r b ∈ fs
+  | [], _, _, _, _, _, _, _, h => by simp [lookup_fun] at h
+  | .FunDef a _ _ _ _ _ :: rest, f, _, _, _, _, _, _, h => by
     simp only [lookup_fun] at h
     split at h
-    · cases h; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (lookup_fun_mem h)
+    · rename_i hfa; cases h; exact ⟨hfa.symm, List.mem_cons_self⟩
+    · exact (lookup_fun_mem h).imp_right (List.mem_cons_of_mem _)
 
 theorem lookup_interpretation_mem : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
-    {i : Interpretation}, lookup_interpretation is f tps = .Ok i → i ∈ is
-  | [], _, _, _, h => by simp [lookup_interpretation] at h
-  | .Interpretation a b c d :: rest, f, tps, i, h => by
+    {a : Id} {us : List Ty} {ps : List Id} {b : Expr},
+    lookup_interpretation is f tps = .Ok (.Interpretation a us ps b) →
+      a = f ∧ Interpretation.Interpretation a us ps b ∈ is
+  | [], _, _, _, _, _, _, h => by simp [lookup_interpretation] at h
+  | .Interpretation _ _ _ _ :: rest, f, tps, _, _, _, _, h => by
     simp only [lookup_interpretation] at h
     split at h
-    · cases h; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (lookup_interpretation_mem h)
+    · rename_i hfa; cases h; exact ⟨hfa.1.symm, List.mem_cons_self⟩
+    · exact (lookup_interpretation_mem h).imp_right (List.mem_cons_of_mem _)
+
+theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c d s : Id} {fl : List Param},
+    lookup_ctor cs c = .Ok (.Constructor d s fl) → d = c ∧ Constructor.Constructor d s fl ∈ cs
+  | [], _, _, _, _, h => by simp [lookup_ctor] at h
+  | .Constructor _ _ _ :: rest, c, _, _, _, h => by
+    simp only [lookup_ctor] at h
+    split at h
+    · rename_i hfa; cases h; exact ⟨hfa.symm, List.mem_cons_self⟩
+    · exact (lookup_ctor_mem h).imp_right (List.mem_cons_of_mem _)
 
 theorem fun_noAsm {fs : List FunDef} {cs ss is eqs ft}
-    (hP : noAsmProg (.Program fs cs ss is eqs ft) = true) {f : Id} {g' : Id} {tps : List Id}
-    {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr}
-    (h : lookup_fun fs f = .Ok (.FunDef g' tps ps pts r b)) : noAsm b = true := by
-  simp only [noAsmProg, Bool.and_eq_true, List.all_eq_true] at hP
-  exact hP.1 _ (lookup_fun_mem h)
+    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {f : Id} (hS : S f = true) {g' : Id}
+    {tps : List Id} {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr}
+    (h : lookup_fun fs f = .Ok (.FunDef g' tps ps pts r b)) : noAsm S b = true := by
+  simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
+  obtain ⟨rfl, hm⟩ := lookup_fun_mem h
+  simpa [hS] using hP.1.1 _ hm
 
 theorem interp_noAsm {fs : List FunDef} {cs ss is eqs ft}
-    (hP : noAsmProg (.Program fs cs ss is eqs ft) = true) {f : Id} {tps : List Ty} {a : Id}
-    {us : List Ty} {ps : List Id} {b : Expr}
-    (h : lookup_interpretation is f tps = .Ok (.Interpretation a us ps b)) : noAsm b = true := by
-  simp only [noAsmProg, Bool.and_eq_true, List.all_eq_true] at hP
-  exact hP.2 _ (lookup_interpretation_mem h)
+    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {f : Id} (hS : S f = true) {tps : List Ty}
+    {a : Id} {us : List Ty} {ps : List Id} {b : Expr}
+    (h : lookup_interpretation is f tps = .Ok (.Interpretation a us ps b)) : noAsm S b = true := by
+  simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
+  obtain ⟨rfl, hm⟩ := lookup_interpretation_mem h
+  simpa [hS] using hP.1.2 _ hm
+
+/-- The invariant of the sort of a constructor of a name of `S` is of a name of `S`. -/
+theorem inv_safe {fs : List FunDef} {cs ss is eqs ft}
+    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {c : Id} (hS : S c = true) {d s : Id}
+    {fl : List Param} (h : lookup_ctor cs c = .Ok (.Constructor d s fl)) {s' : Id} {tps : List Id}
+    {i : Id} {eq' : Option Id} (hs : lookup_sort ss s = .Ok (.Sort s' tps (some i) eq')) :
+    S i = true := by
+  simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
+  obtain ⟨rfl, hm⟩ := lookup_ctor_mem h
+  have := hP.2 _ hm
+  simp only [hS, Bool.not_true, Bool.false_or] at this
+  unfold Semantics.invOk at this
+  rw [hs] at this
+  exact this
 
 theorem nth_mem : ∀ {vs : List Value} {i : Int} {v : Value}, nth vs i = .Ok v → v ∈ vs
   | [], _, _, h => by simp [nth] at h
@@ -346,25 +376,25 @@ theorem select_field_mem : ∀ {fs : List Param} {vs : List Value} {sel : Id} {v
     · cases h; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (select_field_mem h)
 
-theorem na_set_with {s : Value} (hs : noAsmV s = true) {ys : List Value}
-    (hy : ∀ y ∈ ys, noAsmV y = true) : noAsmV (set_with s ys) = true := by
+theorem na_set_with {s : Value} (hs : noAsmV S s = true) {ys : List Value}
+    (hy : ∀ y ∈ ys, noAsmV S y = true) : noAsmV S (set_with s ys) = true := by
   unfold set_with; split
   · simp only [noAsmV]; exact noAsmVs_iff.2 hy
   · exact hs
 
-theorem na_set_elems {s : Value} (hs : noAsmV s = true) : ∀ x ∈ set_elems s, noAsmV x = true := by
+theorem na_set_elems {s : Value} (hs : noAsmV S s = true) : ∀ x ∈ set_elems s, noAsmV S x = true := by
   unfold set_elems; split
   · simp only [noAsmV] at hs; exact noAsmVs_iff.1 hs
   · simp
 
-theorem na_bag_with {s : Value} (hs : noAsmV s = true) {ys : List BagEntry}
-    (hy : ∀ v k, BagEntry.BagEntry v k ∈ ys → noAsmV v = true) : noAsmV (bag_with s ys) = true := by
+theorem na_bag_with {s : Value} (hs : noAsmV S s = true) {ys : List BagEntry}
+    (hy : ∀ v k, BagEntry.BagEntry v k ∈ ys → noAsmV S v = true) : noAsmV S (bag_with s ys) = true := by
   unfold bag_with; split
   · simp only [noAsmV]; exact noAsmBag_iff.2 hy
   · exact hs
 
-theorem na_bag_entries' {s : Value} (hs : noAsmV s = true) :
-    ∀ v k, BagEntry.BagEntry v k ∈ bag_entries s → noAsmV v = true := by
+theorem na_bag_entries' {s : Value} (hs : noAsmV S s = true) :
+    ∀ v k, BagEntry.BagEntry v k ∈ bag_entries s → noAsmV S v = true := by
   unfold bag_entries; split
   · simp only [noAsmV] at hs; exact noAsmBag_iff.1 hs
   · simp
@@ -397,7 +427,7 @@ theorem eval_bag_with_ok {e : Expr} {v : Value} (h : eval_bag_with O qa P g n en
   all_goals cases h
 
 theorem na_and : ∀ {es : List Expr} {v : Value}, eval_and_with O qa P g n env es = .Ok v →
-    noAsmV v = true
+    noAsmV S v = true
   | [], v, h => by rw [eval_and_with] at h; cases h; simp [noAsmV]
   | e :: es, v, h => by
     rw [eval_and_with] at h
@@ -408,7 +438,7 @@ theorem na_and : ∀ {es : List Expr} {v : Value}, eval_and_with O qa P g n env 
     all_goals cases h
 
 theorem na_or : ∀ {es : List Expr} {v : Value}, eval_or_with O qa P g n env es = .Ok v →
-    noAsmV v = true
+    noAsmV S v = true
   | [], v, h => by rw [eval_or_with] at h; cases h; simp [noAsmV]
   | e :: es, v, h => by
     rw [eval_or_with] at h
@@ -419,8 +449,8 @@ theorem na_or : ∀ {es : List Expr} {v : Value}, eval_or_with O qa P g n env es
     all_goals cases h
 
 theorem na_list {es : List Expr}
-    (h : ∀ a ∈ es, ∀ v, eval_with O qa P g n env a = .Ok v → noAsmV v = true) :
-    ∀ {vs : List Value}, eval_list_with O qa P g n env es = .Ok vs → ∀ x ∈ vs, noAsmV x = true := by
+    (h : ∀ a ∈ es, ∀ v, eval_with O qa P g n env a = .Ok v → noAsmV S v = true) :
+    ∀ {vs : List Value}, eval_list_with O qa P g n env es = .Ok vs → ∀ x ∈ vs, noAsmV S x = true := by
   induction es with
   | nil => intro vs hv; rw [eval_list_with] at hv; cases hv; simp
   | cons e rest ih =>
@@ -439,10 +469,10 @@ theorem na_list {es : List Expr}
 theorem na_bag_entries :
     ∀ {es : List ExprPair} {acc ys : List BagEntry},
       eval_bag_entries_with O qa P g n env acc es = .Ok ys →
-      (∀ v k, BagEntry.BagEntry v k ∈ acc → noAsmV v = true) →
+      (∀ v k, BagEntry.BagEntry v k ∈ acc → noAsmV S v = true) →
       (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ v, eval_with O qa P g n env k = .Ok v →
-        noAsmV v = true) →
-      ∀ v k, BagEntry.BagEntry v k ∈ ys → noAsmV v = true
+        noAsmV S v = true) →
+      ∀ v k, BagEntry.BagEntry v k ∈ ys → noAsmV S v = true
   | [], acc, ys, h, ha, _ => by rw [eval_bag_entries_with] at h; cases h; exact ha
   | .ExprPair k c :: rest, acc, ys, h, ha, he => by
     rw [eval_bag_entries_with] at h
@@ -460,10 +490,10 @@ theorem na_bag_entries :
 theorem na_map_entries :
     ∀ {es : List ExprPair} {acc ys : List MapEntry},
       eval_map_entries_with O qa P g n env acc es = .Ok ys →
-      (∀ k w, MapEntry.MapEntry k w ∈ acc → noAsmV k = true ∧ noAsmV w = true) →
+      (∀ k w, MapEntry.MapEntry k w ∈ acc → noAsmV S k = true ∧ noAsmV S w = true) →
       (∀ k c, ExprPair.ExprPair k c ∈ es → ∀ a ∈ [k, c], ∀ v,
-        eval_with O qa P g n env a = .Ok v → noAsmV v = true) →
-      ∀ k w, MapEntry.MapEntry k w ∈ ys → noAsmV k = true ∧ noAsmV w = true
+        eval_with O qa P g n env a = .Ok v → noAsmV S v = true) →
+      ∀ k w, MapEntry.MapEntry k w ∈ ys → noAsmV S k = true ∧ noAsmV S w = true
   | [], acc, ys, h, ha, _ => by rw [eval_map_entries_with] at h; cases h; exact ha
   | .ExprPair k c :: rest, acc, ys, h, ha, he => by
     rw [eval_map_entries_with] at h
@@ -474,7 +504,7 @@ theorem na_map_entries :
         split at h
         · rename_i acc2 hacc
           exact na_map_entries h
-            (all_map_put_kv (p := fun k w => noAsmV k = true ∧ noAsmV w = true) hacc ha
+            (all_map_put_kv (p := fun k w => noAsmV S k = true ∧ noAsmV S w = true) hacc ha
               ⟨he k c List.mem_cons_self k (by simp) kv hk,
                 he k c List.mem_cons_self c (by simp) vv hvv⟩)
             fun k c hm => he k c (List.mem_cons_of_mem _ hm)
@@ -482,8 +512,8 @@ theorem na_map_entries :
       all_goals cases h
     all_goals cases h
 
-theorem na_construct {c : Id} {tps : List Ty} {vs : List Value} (hx : ∀ x ∈ vs, noAsmV x = true)
-    {v : Value} (h : construct_with O qa P g n env c tps vs = .Ok v) : noAsmV v = true := by
+theorem na_construct {c : Id} {tps : List Ty} {vs : List Value} (hx : ∀ x ∈ vs, noAsmV S x = true)
+    {v : Value} (h : construct_with O qa P g n env c tps vs = .Ok v) : noAsmV S v = true := by
   rw [construct_with] at h
   (repeat' split at h) <;>
     first | (cases h; done) | (cases h; simp only [noAsmV]; exact noAsmVs_iff.2 hx)
@@ -492,18 +522,18 @@ end
 
 /-- Evaluation with the fuel `n` gives expressions of `noAsm`, where their free variables have
 values of `noAsmV`, values of `noAsmV`. -/
-def NaH (O : Oracle) (qa : Question → Bool) (P : Program) (g : Bool) (n : Int) : Prop :=
-  ∀ e env, noAsm e = true → NAE e (env_vars env) → ∀ v, eval_with O qa P g n env e = .Ok v →
-    noAsmV v = true
+def NaH (S : Id → Bool) (O : Oracle) (qa : Question → Bool) (P : Program) (g : Bool) (n : Int) : Prop :=
+  ∀ e env, noAsm S e = true → NAE S e (env_vars env) → ∀ v, eval_with O qa P g n env e = .Ok v →
+    noAsmV S v = true
 
 section
 variable {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n : Int}
-  (hpred : 0 < n → NaH O qa P g (n - 1))
+  (hpred : 0 < n → NaH S O qa P g (n - 1))
 include hpred
 
-theorem na_apply {f : Value} (hf : noAsmV f = true) {xs : List Value}
-    (hx : ∀ x ∈ xs, noAsmV x = true) {r : Value} (h : apply_with O qa P g n f xs = .Ok r) :
-    noAsmV r = true := by
+theorem na_apply {f : Value} (hf : noAsmV S f = true) {xs : List Value}
+    (hx : ∀ x ∈ xs, noAsmV S x = true) {r : Value} (h : apply_with O qa P g n f xs = .Ok r) :
+    noAsmV S r = true := by
   unfold apply_with at h
   split at h
   · split at h
@@ -515,9 +545,9 @@ theorem na_apply {f : Value} (hf : noAsmV f = true) {xs : List Value}
       all_goals cases h
   · cases h
 
-theorem na_call (hP : noAsmProg P = true) (f : Id) (tps : List Ty) (tenv : List TypeBinding)
-    {vs : List Value} (hx : ∀ x ∈ vs, noAsmV x = true) {r : Value}
-    (h : call_with O qa P g n f tps tenv vs = .Ok r) : noAsmV r = true := by
+theorem na_call (hP : SafeIn S P) (f : Id) (hS : S f = true) (tps : List Ty) (tenv : List TypeBinding)
+    {vs : List Value} (hx : ∀ x ∈ vs, noAsmV S x = true) {r : Value}
+    (h : call_with O qa P g n f tps tenv vs = .Ok r) : noAsmV S r = true := by
   rw [call_with] at h
   split at h
   · cases h
@@ -530,7 +560,7 @@ theorem na_call (hP : noAsmProg P = true) (f : Id) (tps : List Ty) (tenv : List 
         dsimp only at h
         split at h
         · rename_i bs hbs
-          exact hpred (by omega) body _ (fun_noAsm hP hfd)
+          exact hpred (by omega) body _ (fun_noAsm hP hS hfd)
             (nae_of_noAsmBs (bind_all_noAsmBs hbs hx)) r h
         all_goals cases h
       all_goals cases h
@@ -539,32 +569,32 @@ end
 
 section
 variable {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n : Int}
-  (hO : O.SoundRest) (hP : noAsmProg P = true) (hpred : 0 < n → NaH O qa P g (n - 1))
+  (hO : O.SoundRest) (hP : SafeIn S P) (hpred : 0 < n → NaH S O qa P g (n - 1))
 include hO hP hpred
 
 set_option maxHeartbeats 4000000 in
-theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm e = true →
-    NAE e (env_vars env) → ∀ v, eval_with O qa P g n env e = .Ok v → noAsmV v = true := by
+theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm S e = true →
+    NAE S e (env_vars env) → ∀ v, eval_with O qa P g n env e = .Ok v → noAsmV S v = true := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs env hq hE v hv
-    have IH : ∀ a, sizeOf a < s → noAsm a = true →
+    have IH : ∀ a, sizeOf a < s → noAsm S a = true →
         ∀ v, eval_with O qa P g n env a = .Ok v →
         (_ : ∀ x, occurs_free x a = true → occurs_free x e = true := by
-          intro x hx; simp [occurs_free, hx]) → noAsmV v = true :=
+          intro x hx; simp [occurs_free, hx]) → noAsmV S v = true :=
       fun a ha hqa v hv hf => ih a ha env hqa (hE.sub hf) v hv
-    have IHL : ∀ es : List Expr, sizeOf es < s → noAsmL es = true →
+    have IHL : ∀ es : List Expr, sizeOf es < s → noAsmL S es = true →
         (_ : ∀ x, occurs_free_exprs x es = true → occurs_free x e = true := by
           intro x hx; simp [occurs_free, hx]) → ∀ a ∈ es,
-        ∀ v, eval_with O qa P g n env a = .Ok v → noAsmV v = true :=
+        ∀ v, eval_with O qa P g n env a = .Ok v → noAsmV S v = true :=
       fun es hes hqs hf a ha v hv => IH a (by have := List.sizeOf_lt_of_mem ha; omega)
         (noAsmL_mem hqs ha) v hv fun x hx => hf x (Inox.Local.occurs_exprs_mem ha hx)
-    have IHP : ∀ es : List ExprPair, sizeOf es < s → noAsmE es = true →
+    have IHP : ∀ es : List ExprPair, sizeOf es < s → noAsmE S es = true →
         (_ : ∀ x, occurs_free_entries x es = true → occurs_free x e = true := by
           intro x hx; simp [occurs_free, hx]) → ∀ k c, ExprPair.ExprPair k c ∈ es →
-        ∀ a ∈ [k, c], ∀ v, eval_with O qa P g n env a = .Ok v → noAsmV v = true := by
+        ∀ a ∈ [k, c], ∀ v, eval_with O qa P g n env a = .Ok v → noAsmV S v = true := by
       intro es hes hqs hf k c hm a ha v hv
       have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
       have hkc := noAsmE_mem hqs hm
@@ -612,6 +642,7 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm e = tru
       cases hv
       exact lambda_noAsmV ‹_› env hE
     case UninterpretedCall f tps args =>
+      obtain ⟨hSf, hq⟩ := hq
       split at hv
       · rename_i xs hxs
         split at hv
@@ -625,21 +656,23 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm e = tru
               dsimp only at hv
               split at hv
               · rename_i bs hbs
-                exact hpred (by omega) body _ (interp_noAsm hP hi)
+                exact hpred (by omega) body _ (interp_noAsm hP hSf hi)
                   (nae_of_noAsmBs (bind_all_noAsmBs hbs (na_list (IHL args (by omega) ‹_›) hxs)))
                   v hv
               all_goals cases hv
             all_goals cases hv
       all_goals cases hv
     case FunctionInvocation f tps args =>
+      obtain ⟨hSf, hq⟩ := hq
       split at hv
       · rename_i xs hxs
-        exact na_call hpred hP _ _ _ (na_list (IHL args (by omega) ‹_›) hxs) hv
+        exact na_call hpred hP _ hSf _ _ (na_list (IHL args (by omega) hq) hxs) hv
       all_goals cases hv
     case ADT c tps args =>
+      obtain ⟨-, hq⟩ := hq
       split at hv
       · rename_i xs hxs
-        exact na_construct (na_list (IHL args (by omega) ‹_›) hxs) hv
+        exact na_construct (na_list (IHL args (by omega) hq) hxs) hv
       all_goals cases hv
     case ADTSelector a sel =>
       split at hv
@@ -818,7 +851,7 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm e = tru
                 cases hv
                 simp only [noAsmV, Bool.and_eq_true] at hm ⊢
                 exact ⟨noAsmMap_iff.2 (all_map_put_kv
-                  (p := fun k w => noAsmV k = true ∧ noAsmV w = true) hzs (noAsmMap_iff.1 hm.1)
+                  (p := fun k w => noAsmV S k = true ∧ noAsmV S w = true) hzs (noAsmMap_iff.1 hm.1)
                   ⟨IH b (by omega) ‹_› k hk, IH c (by omega) ‹_› w hw⟩), hm.2⟩
               all_goals cases hv
             · cases hv
@@ -848,7 +881,7 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm e = tru
                     refine ⟨noAsmMap_iff.2 ?_, h2.2⟩
                     exact all_map_take hO h1.2 (fun k w hm => (noAsmMap_iff.1 h1.1 k w hm).2) hzs
                       (na_set_elems hks)
-                      (all_map_without_kv (p := fun k w => noAsmV k = true ∧ noAsmV w = true)
+                      (all_map_without_kv (p := fun k w => noAsmV S k = true ∧ noAsmV S w = true)
                         hrest (noAsmMap_iff.1 h2.1))
                   all_goals cases hv
                 all_goals cases hv
@@ -861,8 +894,8 @@ theorem na_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm e = tru
 
 end
 
-theorem na_eval_k {O : Oracle} {P : Program} (hO : O.SoundRest) (hP : noAsmProg P = true) {qa : Question → Bool} {g : Bool} :
-    ∀ (k : Nat) (n : Int), n.toNat ≤ k → NaH O qa P g n
+theorem na_eval_k {O : Oracle} {P : Program} (hO : O.SoundRest) (hP : SafeIn S P) {qa : Question → Bool} {g : Bool} :
+    ∀ (k : Nat) (n : Int), n.toNat ≤ k → NaH S O qa P g n
   | 0, _, _ => fun e env hq hE v hv => na_step_s hO hP (fun h => absurd h (by omega))
       _ e (Nat.lt_succ_self _) env hq hE v hv
   | k + 1, n, _ => fun e env hq hE v hv =>
@@ -874,29 +907,29 @@ variable {O : Oracle} {qa : Question → Bool} {P : Program} {g : Bool} {n : Int
 
 /-- An expression of `noAsm`, whose free variables have values of `noAsmV`, has, with any answers,
 values of `noAsmV`. -/
-theorem eval_with_noAsmV (hO : O.SoundRest) (hP : noAsmProg P = true) {env : Env} {e : Expr}
-    (he : noAsm e = true) (hE : noAsmFree e [] (env_vars env) = true) {v : Value}
-    (hv : eval_with O qa P g n env e = .Ok v) : noAsmV v = true :=
+theorem eval_with_noAsmV (hO : O.SoundRest) (hP : SafeIn S P) {env : Env} {e : Expr}
+    (he : noAsm S e = true) (hE : noAsmFree S e [] (env_vars env) = true) {v : Value}
+    (hv : eval_with O qa P g n env e = .Ok v) : noAsmV S v = true :=
   na_eval_k hO hP _ n (Nat.le_refl _) e env he ((nae_iff _ _).1 hE) v hv
 
 /-- `eval_with_noAsmV`, in an environment of `noAsmEnv`. -/
-theorem eval_with_noAsmV' (hO : O.SoundRest) (hP : noAsmProg P = true) {env : Env} {e : Expr}
-    (he : noAsm e = true) (hE : noAsmEnv env = true) {v : Value}
-    (hv : eval_with O qa P g n env e = .Ok v) : noAsmV v = true :=
+theorem eval_with_noAsmV' (hO : O.SoundRest) (hP : SafeIn S P) {env : Env} {e : Expr}
+    (he : noAsm S e = true) (hE : noAsmEnv S env = true) {v : Value}
+    (hv : eval_with O qa P g n env e = .Ok v) : noAsmV S v = true :=
   na_eval_k hO hP _ n (Nat.le_refl _) e env he (nae_of_noAsmEnv hE) v hv
 
 /-- A closure of `noAsmV`, applied with any answers to values of `noAsmV`, has values of `noAsmV`. -/
-theorem apply_with_noAsmV (hO : O.SoundRest) (hP : noAsmProg P = true) {f : Value}
-    (hf : noAsmV f = true) {xs : List Value} (hx : noAsmVs xs = true) {r : Value}
-    (h : apply_with O qa P g n f xs = .Ok r) : noAsmV r = true :=
+theorem apply_with_noAsmV (hO : O.SoundRest) (hP : SafeIn S P) {f : Value}
+    (hf : noAsmV S f = true) {xs : List Value} (hx : noAsmVs S xs = true) {r : Value}
+    (h : apply_with O qa P g n f xs = .Ok r) : noAsmV S r = true :=
   na_apply (fun _ => na_eval_k hO hP _ _ (Nat.le_refl _)) hf (noAsmVs_iff.1 hx) h
 
 /-- A call of a function of the program, with any answers, on values of `noAsmV` has values of
 `noAsmV`. -/
-theorem call_with_noAsmV (hO : O.SoundRest) (hP : noAsmProg P = true) (f : Id) (tps : List Ty)
-    (tenv : List TypeBinding) {vs : List Value} (hx : noAsmVs vs = true) {r : Value}
-    (h : call_with O qa P g n f tps tenv vs = .Ok r) : noAsmV r = true :=
-  na_call (fun _ => na_eval_k hO hP _ _ (Nat.le_refl _)) hP f tps tenv (noAsmVs_iff.1 hx) h
+theorem call_with_noAsmV (hO : O.SoundRest) (hP : SafeIn S P) (f : Id) (hS : S f = true) (tps : List Ty)
+    (tenv : List TypeBinding) {vs : List Value} (hx : noAsmVs S vs = true) {r : Value}
+    (h : call_with O qa P g n f tps tenv vs = .Ok r) : noAsmV S r = true :=
+  na_call (fun _ => na_eval_k hO hP _ _ (Nat.le_refl _)) hP f hS tps tenv (noAsmVs_iff.1 hx) h
 
 end
 
@@ -905,17 +938,17 @@ end
 /-- Evaluation of expressions of `noAsm`, where their free variables have values of `noAsmV`, with
 the answers `qa` and the fuel `n`, then with `qa'` and `m`, has the same result unless the first is
 `OutOfFuel`. -/
-def LeH (O : Oracle) (qa qa' : Question → Bool) (P : Program) (g : Bool) (n m : Int) : Prop :=
-  ∀ e env, noAsm e = true → NAE e (env_vars env) →
+def LeH (S : Id → Bool) (O : Oracle) (qa qa' : Question → Bool) (P : Program) (g : Bool) (n m : Int) : Prop :=
+  ∀ e env, noAsm S e = true → NAE S e (env_vars env) →
     Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e)
 
 section
 variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n m : Int}
-  (hP : noAsmProg P = true) (hnm : n ≤ m) (hpred : 0 < n → LeH O qa qa' P g (n - 1) (m - 1))
+  (hP : SafeIn S P) (hnm : n ≤ m) (hpred : 0 < n → LeH S O qa qa' P g (n - 1) (m - 1))
 include hP hnm hpred
 
-theorem le_call_na (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs : List Value}
-    (hx : ∀ x ∈ vs, noAsmV x = true) :
+theorem le_call_na (f : Id) (hS : S f = true) (tps : List Ty) (tenv : List TypeBinding) {vs : List Value}
+    (hx : ∀ x ∈ vs, noAsmV S x = true) :
     Le (call_with O qa P g n f tps tenv vs) (call_with O qa' P g m f tps tenv vs) := by
   by_cases h0 : n ≤ 0
   · rw [call_with, dite_eq_left_of_eq_true (eq_true h0)]; exact Or.inl rfl
@@ -931,7 +964,7 @@ theorem le_call_na (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs : List
       dsimp only
       split
       · rename_i bs hbs
-        exact hpred (by omega) body (.Env _ bs) (fun_noAsm hP hfd)
+        exact hpred (by omega) body (.Env _ bs) (fun_noAsm hP hS hfd)
           (nae_of_noAsmBs (bind_all_noAsmBs hbs hx))
       · exact Le.refl _
       · exact Le.refl _
@@ -939,8 +972,8 @@ theorem le_call_na (f : Id) (tps : List Ty) (tenv : List TypeBinding) {vs : List
     · exact Le.refl _
 
 omit hP in
-theorem le_apply_na {f : Value} (hf : noAsmV f = true) {xs : List Value}
-    (hx : ∀ x ∈ xs, noAsmV x = true) :
+theorem le_apply_na {f : Value} (hf : noAsmV S f = true) {xs : List Value}
+    (hx : ∀ x ∈ xs, noAsmV S x = true) :
     Le (apply_with O qa P g n f xs) (apply_with O qa' P g m f xs) := by
   unfold apply_with
   split
@@ -956,8 +989,8 @@ theorem le_apply_na {f : Value} (hf : noAsmV f = true) {xs : List Value}
       · exact Le.refl _
   · exact Le.refl _
 
-theorem le_construct_na (env : Env) (c : Id) (tps : List Ty) {vs : List Value}
-    (hx : ∀ x ∈ vs, noAsmV x = true) :
+theorem le_construct_na (env : Env) (c : Id) (hS : S c = true) (tps : List Ty) {vs : List Value}
+    (hx : ∀ x ∈ vs, noAsmV S x = true) :
     Le (construct_with O qa P g n env c tps vs) (construct_with O qa' P g m env c tps vs) := by
   have hcall := le_call_na hP hnm hpred
   cases P with
@@ -965,7 +998,7 @@ theorem le_construct_na (env : Env) (c : Id) (tps : List Ty) {vs : List Value}
     rw [construct_with, construct_with]
     dsimp only
     split
-    · rename_i k _
+    · rename_i k hk
       obtain ⟨_, s, _⟩ := k
       dsimp only
       split
@@ -975,7 +1008,7 @@ theorem le_construct_na (env : Env) (c : Id) (tps : List Ty) {vs : List Value}
         | none => exact Le.refl _
         | some i =>
           dsimp only
-          le_step (hcall i _ _ (List.forall_mem_cons.2 ⟨by simp only [noAsmV]; exact noAsmVs_iff.2 hx,
+          le_step (hcall i (inv_safe hP hS hk hs) _ _ (List.forall_mem_cons.2 ⟨by simp only [noAsmV]; exact noAsmVs_iff.2 hx,
             fun _ h => by cases h⟩))
           exact Le.refl _
       · exact Le.refl _
@@ -1049,24 +1082,24 @@ macro "na_le_auto" : tactic => `(tactic| repeat' (first
 
 section
 variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n m : Int}
-  (hO : O.Sound) (hP : noAsmProg P = true) (hnm : n ≤ m)
-  (hpred : 0 < n → LeH O qa qa' P g (n - 1) (m - 1))
+  (hO : O.Sound) (hP : SafeIn S P) (hnm : n ≤ m)
+  (hpred : 0 < n → LeH S O qa qa' P g (n - 1) (m - 1))
 include hO hP hnm hpred
 
 set_option maxHeartbeats 4000000 in
-theorem le_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm e = true →
-    NAE e (env_vars env) → Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e) := by
+theorem le_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm S e = true →
+    NAE S e (env_vars env) → Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e) := by
   have hcall := le_call_na hP hnm hpred
   have hve : ∀ a b, VeLe O P n m a b := Inox.Bridge.value_eq_mono_all hO hnm
-  have hna : NaH O qa P g n := na_eval_k hO.toSoundRest hP _ n (Nat.le_refl _)
+  have hna : NaH S O qa P g n := na_eval_k hO.toSoundRest hP _ n (Nat.le_refl _)
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
     intro e hs env hq hE
-    have hnl : ∀ es : List Expr, noAsmL es = true →
+    have hnl : ∀ es : List Expr, noAsmL S es = true →
         (∀ x, occurs_free_exprs x es = true → occurs_free x e = true) → ∀ {vs : List Value},
-        eval_list_with O qa P g n env es = .Ok vs → ∀ x ∈ vs, noAsmV x = true :=
+        eval_list_with O qa P g n env es = .Ok vs → ∀ x ∈ vs, noAsmV S x = true :=
       fun es hqs hf _ hvs => na_list (fun a ha v hv => hna a env (noAsmL_mem hqs ha)
         (hE.sub fun x hx => hf x (Inox.Local.occurs_exprs_mem ha hx)) v hv) hvs
     cases e <;> (simp at hs) <;>
@@ -1087,10 +1120,11 @@ theorem le_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm e = tru
         (noAsmL_mem ‹_› ha)
         (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx]))
       rename_i xs hxs
-      exact le_apply_na hP hnm hpred
+      exact le_apply_na hnm hpred
         (hna f env ‹_› (hE.sub fun x hx => by simp [occurs_free, hx]) fv hfv)
         (hnl args ‹_› (fun x hx => by simp [occurs_free, hx]) hxs)
     case UninterpretedCall f tps args =>
+      obtain ⟨hSf, hq⟩ := hq
       le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
         (noAsmL_mem hq ha)
         (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx]))
@@ -1109,31 +1143,33 @@ theorem le_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ env, noAsm e = tru
           dsimp only
           split
           · rename_i bs hbs
-            exact hpred (by omega) body (.Env [] bs) (interp_noAsm hP hi)
+            exact hpred (by omega) body (.Env [] bs) (interp_noAsm hP hSf hi)
               (nae_of_noAsmBs (bind_all_noAsmBs hbs hx))
           · exact Le.refl _
           · exact Le.refl _
         · exact Le.refl _
         · exact Le.refl _
     case FunctionInvocation f tps args =>
+      obtain ⟨hSf, hq⟩ := hq
       le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
         (noAsmL_mem hq ha)
         (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx]))
       rename_i xs hxs
-      exact hcall _ _ _ (hnl args hq (fun x hx => by simp [occurs_free, hx]) hxs)
+      exact hcall _ hSf _ _ (hnl args hq (fun x hx => by simp [occurs_free, hx]) hxs)
     case ADT c tps args =>
+      obtain ⟨hSf, hq⟩ := hq
       le_step (le_list fun a ha => ih a (by have := List.sizeOf_lt_of_mem ha; omega) _
         (noAsmL_mem hq ha)
         (hE.sub fun x hx => by simp [occurs_free, Inox.Local.occurs_exprs_mem ha hx]))
       rename_i xs hxs
-      exact le_construct_na hP hnm hpred _ _ _ (hnl args hq (fun x hx => by simp [occurs_free, hx]) hxs)
+      exact le_construct_na hP hnm hpred _ _ hSf _ (hnl args hq (fun x hx => by simp [occurs_free, hx]) hxs)
     all_goals (try casesm* _ ∧ _); na_le_auto
 
 end
 
 theorem le_eval_k {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} (hO : O.Sound)
-    (hP : noAsmProg P = true) :
-    ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → LeH O qa qa' P g n m
+    (hP : SafeIn S P) :
+    ∀ k : Nat, ∀ n m : Int, n.toNat ≤ k → n ≤ m → LeH S O qa qa' P g n m
   | 0 => fun _ _ _ hnm e env hq hE =>
     le_step_s hO hP hnm (fun h => absurd h (by omega)) _ e (Nat.lt_succ_self _) env hq hE
   | k + 1 => fun _ _ _ hnm e env hq hE =>
@@ -1145,31 +1181,31 @@ variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n m
 
 /-- An expression of `noAsm`, whose free variables have values of `noAsmV`, has the same result
 with more fuel and any other answers, unless the first is `OutOfFuel`. -/
-theorem eval_with_noAsm_le (hO : O.Sound) (hP : noAsmProg P = true) (hnm : n ≤ m) {env : Env}
-    {e : Expr} (he : noAsm e = true) (hE : noAsmFree e [] (env_vars env) = true) :
+theorem eval_with_noAsm_le (hO : O.Sound) (hP : SafeIn S P) (hnm : n ≤ m) {env : Env}
+    {e : Expr} (he : noAsm S e = true) (hE : noAsmFree S e [] (env_vars env) = true) :
     Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e) :=
   le_eval_k hO hP _ n m (Nat.le_refl _) hnm e env he ((nae_iff _ _).1 hE)
 
 /-- `eval_with_noAsm_le`, in an environment of `noAsmEnv`. -/
-theorem eval_with_noAsm_le' (hO : O.Sound) (hP : noAsmProg P = true) (hnm : n ≤ m) {env : Env}
-    {e : Expr} (he : noAsm e = true) (hE : noAsmEnv env = true) :
+theorem eval_with_noAsm_le' (hO : O.Sound) (hP : SafeIn S P) (hnm : n ≤ m) {env : Env}
+    {e : Expr} (he : noAsm S e = true) (hE : noAsmEnv S env = true) :
     Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e) :=
   le_eval_k hO hP _ n m (Nat.le_refl _) hnm e env he (nae_of_noAsmEnv hE)
 
 /-- A closure of `noAsmV`, applied to values of `noAsmV`, has the same result with more fuel and
 any other answers, unless the first is `OutOfFuel`. -/
-theorem apply_with_noAsm_le (hO : O.Sound) (hP : noAsmProg P = true) (hnm : n ≤ m) {f : Value}
-    (hf : noAsmV f = true) {xs : List Value} (hx : noAsmVs xs = true) :
+theorem apply_with_noAsm_le (hO : O.Sound) (hP : SafeIn S P) (hnm : n ≤ m) {f : Value}
+    (hf : noAsmV S f = true) {xs : List Value} (hx : noAsmVs S xs = true) :
     Le (apply_with O qa P g n f xs) (apply_with O qa' P g m f xs) :=
-  le_apply_na hP hnm (fun _ => le_eval_k hO hP _ _ _ (Nat.le_refl _) (by omega)) hf
+  le_apply_na hnm (fun _ => le_eval_k hO hP _ _ _ (Nat.le_refl _) (by omega)) hf
     (noAsmVs_iff.1 hx)
 
 /-- A call of a function of the program on values of `noAsmV` has the same result with more fuel
 and any other answers, unless the first is `OutOfFuel`. -/
-theorem call_with_noAsm_le (hO : O.Sound) (hP : noAsmProg P = true) (hnm : n ≤ m) (f : Id)
-    (tps : List Ty) (tenv : List TypeBinding) {vs : List Value} (hx : noAsmVs vs = true) :
+theorem call_with_noAsm_le (hO : O.Sound) (hP : SafeIn S P) (hnm : n ≤ m) (f : Id) (hS : S f = true)
+    (tps : List Ty) (tenv : List TypeBinding) {vs : List Value} (hx : noAsmVs S vs = true) :
     Le (call_with O qa P g n f tps tenv vs) (call_with O qa' P g m f tps tenv vs) :=
-  le_call_na hP hnm (fun _ => le_eval_k hO hP _ _ _ (Nat.le_refl _) (by omega)) f tps tenv
+  le_call_na hP hnm (fun _ => le_eval_k hO hP _ _ _ (Nat.le_refl _) (by omega)) f hS tps tenv
     (noAsmVs_iff.1 hx)
 
 end
