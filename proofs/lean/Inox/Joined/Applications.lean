@@ -12496,6 +12496,34 @@ theorem nf_noAnswer {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {
     nf_graph_check (cd := cd) (O := O) (C := C) (D := D) hnf.1 hp (hnf.2 p hp)
   exact ⟨h.1 ▸ hnf.2 p hp, gg, ff, h1, h2, h3⟩
 
+theorem dataWit_congr {S S' : LSig} (hs : S.dsorts = S'.dsorts) (hi : S.instOf = S'.instOf) :
+    (dataWit S, S.instOf) = (dataWit S', S'.instOf) := by
+  refine Prod.ext (funext₂ fun s tps => ?_) hi
+  simp only [dataWit, hs]
+
+/-- The witnesses of the query are the same for a link with other refinements of results. -/
+theorem witGroups_refs (R : InputRead) (L : Link) (ur : List (Id × List Id × Id × Expr))
+    (rf : List Id) (Γ : List (Id × Ty)) :
+    Inox.TypedTerms.witGroups R { L with ur := ur, rf := rf } Γ = Inox.TypedTerms.witGroups R L Γ := by
+  refine Inox.TypedTerms.witGroups_congr (L := { L with ur := ur, rf := rf }) (L' := L)
+    (dataWit_congr ?_ ?_) ?_ ?_ ?_
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+
+/-- The witnesses of the query are the same for a link with another solution of the input. -/
+theorem witGroups_inBs (R : InputRead) (L : Link) (bs : List Binding) (Γ : List (Id × Ty)) :
+    Inox.TypedTerms.witGroups R (L.withInBs bs) Γ = Inox.TypedTerms.witGroups R L Γ := by
+  refine Inox.TypedTerms.witGroups_congr (L := L.withInBs bs) (L' := L)
+    (dataWit_congr ?_ ?_) ?_ ?_ ?_
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+
 set_option maxHeartbeats 8000000 in
 /-- The core of `input_link_model_base`, retaining
 the full `(L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B)` typing conclusion from `noInput_typed`. -/
@@ -15693,10 +15721,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
         rcases hLL with rfl | rfl <;> rfl
       have hWGeq : ∀ Γ, Inox.TypedTerms.witGroups R L0 Γ = Inox.TypedTerms.witGroups R L Γ := by
-        rcases hLL with rfl | rfl <;> intro Γ
-        · exact Inox.TypedTerms.witGroups_congr (L := L0) (L' := { L0 with ur := [] })
-            rfl rfl rfl rfl
-        · exact Inox.TypedTerms.witGroups_congr (L := L0) (L' := L0.withRefs R r) rfl rfl rfl rfl
+        rcases hLL with rfl | rfl <;> intro Γ <;>
+          exact ((witGroups_inBs R _ bs Γ).trans (witGroups_refs R L0 _ _ Γ)).symm
       rw [hLcm, hTVeq, hWGeq, hCT]; exact hTV0,
       ⟨_, hLL⟩, hSim0, hAB, hLift0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hEnv0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLV0,
@@ -15957,6 +15983,9 @@ end Interps
 theorem sig_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     L.sig { R with interps := is } = L.sig R := rfl
 
+theorem ds_interps (R : InputRead) (is : List Interpretation) (L : Link) :
+    L.ds { R with interps := is } = L.ds R := rfl
+
 theorem invLowFn_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     invLowFn { R with interps := is } r L = invLowFn R r L := rfl
 
@@ -16078,9 +16107,24 @@ theorem lowerOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
     (M : List (Id × List Ty × Id)) :
     lowerOk { R with interps := is } L M = lowerOk R L M := rfl
 
+theorem guardElem_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    L.guardElem { R with interps := is } r = L.guardElem R r := rfl
+
+theorem lowerConsWBy_interps (R : InputRead) (is : List Interpretation) (L : Link)
+    (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
+    lowerConsWBy rfm { R with interps := is } L = lowerConsWBy rfm R L := by
+  funext M gs cs q'
+  unfold lowerConsWBy
+  simp only [sig_interps, ctx_interps]
+  rfl
+
 theorem lowerOkW_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (M : List (Id × List Ty × Id)) :
-    lowerOkW { R with interps := is } r L M = lowerOkW R r L M := rfl
+    lowerOkW { R with interps := is } r L M = lowerOkW R r L M := by
+  funext q'
+  unfold lowerOkW lowerConsW
+  simp only [lowerConsWBy_interps, guardElem_interps, typings_interps]
+  rfl
 
 theorem lowM_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lowM { R with interps := is } r L = lowM R r L := rfl
@@ -16182,7 +16226,10 @@ theorem linkAlts_interps (R : InputRead) (is : List Interpretation) (r : TermSte
   rfl
 
 theorem witFOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    witFOk { R with interps := is } r L = witFOk R r L :=
+    witFOk { R with interps := is } r L = witFOk R r L := by
+  funext w
+  unfold witFOk
+  simp only [sig_interps, ctx_interps, ds_interps]
   rfl
 
 theorem witFlag_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
