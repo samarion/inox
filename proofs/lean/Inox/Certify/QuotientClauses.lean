@@ -3,6 +3,7 @@ import Inox.Certify.ClassOk
 import Inox.Rules.Model
 import Inox.Joined.ParamTyping
 import Inox.Joined.TotalRules
+import Inox.TypedTerms.Build
 
 /-!
 # The clauses that the solver states of quotients
@@ -50,7 +51,7 @@ structure ClassShape where
 /-- The types whose SMT values are those of values (`typed_inv1`), on which these are injective
 (`trV_inj_plain`). -/
 def valTyB (D : List Data) (T : Ty) : Bool :=
-  (kind D T).isSome && noRealB T
+  (kind D T).isSome && Inox.TypedTerms.noRealT T
 
 /-- The shape of the quotient `q` in the datatypes `D` and the signatures `S`, where it has the one
 that the clauses need: its datatype has the constructor `q.c` of one field, the class function is a
@@ -62,7 +63,7 @@ def classShape (D : List Data) (S : List Sig) (q : ClassSig) : Option ClassShape
     | some sg, some sf =>
       if decide (d.name = q.d) && !sg.prop && !sf.prop &&
           tyBeq (.TupleType (sg.params.map Prod.snd)) (.TupleType [.ADTType q.d []]) &&
-          tyBeq (.TupleType (sf.params.map Prod.snd)) (.TupleType [T, T]) && dataCheck D && realFreeB D &&
+          tyBeq (.TupleType (sf.params.map Prod.snd)) (.TupleType [T, T]) && dataCheck D && Inox.TypedTerms.realFreeT D &&
           valTyB D (.ADTType q.d []) && valTyB D T &&
           (plainDatas D).all (plainData D (plainDatas D)) &&
           plainQField (plainDatas D) (.ADTType q.d []) then
@@ -192,7 +193,7 @@ theorem classShape_spec {q : ClassSig} {k : ClassShape} (h : classShape D S q = 
       k.sg ∈ S ∧ k.sg.name = q.g ∧ k.sg.prop = false ∧
       k.sg.params.map Prod.snd = [.ADTType q.d []] ∧
       k.sf ∈ S ∧ k.sf.name = q.f ∧ k.sf.prop = false ∧ k.sf.params.map Prod.snd = [k.T, k.T] ∧
-      dataCheck D = true ∧ realFreeB D = true ∧ valTyB D (.ADTType q.d []) = true ∧
+      dataCheck D = true ∧ Inox.TypedTerms.realFreeT D = true ∧ valTyB D (.ADTType q.d []) = true ∧
       valTyB D k.T = true ∧ (plainDatas D).all (plainData D (plainDatas D)) = true ∧
       plainQField (plainDatas D) (.ADTType q.d []) = true := by
   unfold classShape at h
@@ -219,14 +220,14 @@ theorem classShape_spec {q : ClassSig} {k : ClassShape} (h : classShape D S q = 
   · cases h
 
 /-- A value of the type `T` of `valTyB`, in the sort of its SMT term, is that of a value. -/
-theorem val_of_typed (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFreeB D = true)
+theorem val_of_typed (hty : LogosTyping) (hD : dataCheck D = true) (hR : Inox.TypedTerms.realFreeT D = true)
     {T : Ty} (hT : valTyB D T = true) {M : SmtModel} (hw : model_wf M) {u : SmtTerm}
     (hu : __smtx_typeof u = trT D T) : ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
   simp only [valTyB, Bool.and_eq_true] at hT
   have hF := fragTy_of_kind (foData_of_check hD) hT.1
   have hne : __smtx_typeof u ≠ SmtType.None := hu ▸ trT_ne (dataOk_of_check hD) hF
   obtain ⟨h1, h2⟩ := hty.1 M u hw hne
-  obtain ⟨v, hv, he⟩ := typed_inv1 (dataOk_of_check hD) (realFree_of hR) hF (noRealB_sound hT.2)
+  obtain ⟨v, hv, he⟩ := typed_inv1 (dataOk_of_check hD) (Inox.TypedTerms.realFreeT_of hR) hF (Inox.TypedTerms.noRealT_sound hT.2)
     (h1.trans hu) h2
   exact ⟨v, hv, he⟩
 
@@ -263,7 +264,7 @@ theorem eval_sel1 (hD : DataOk D) {q : ClassSig} {k : ClassShape} {x : Id}
   simpa using this
 
 /-- The representation of a construction of the constructor of `k` is its field. -/
-theorem eval_rep (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFreeB D = true)
+theorem eval_rep (hty : LogosTyping) (hD : dataCheck D = true) (hR : Inox.TypedTerms.realFreeT D = true)
     {q : ClassSig} {k : ClassShape} {x : Id} (hc : findCtor D q.c = some (k.d, k.i, [(x, k.T)]))
     (hT : valTyB D k.T = true) {M : SmtModel} (hw : model_wf M) {a : SmtTerm} {v : Value}
     (ha : __smtx_model_eval M a = trV D (.ADTV q.c [] [v])) :
