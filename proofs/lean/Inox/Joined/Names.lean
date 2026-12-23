@@ -133,6 +133,18 @@ def lamsIn : Nat → Expr → List (List Param × Expr)
 def lamCaptures (x : Id) (e : Expr) : Bool :=
   (lamsIn 1000 e).any fun (ps, b) => occurs_free x (.Lambda ps b)
 
+/-- The operands of the operations on sets and maps, with the index of the operation. -/
+def collKids : Expr → Option (Nat × List Expr)
+  | .ElementOfSet a b => some (0, [a, b])
+  | .SubsetOf a b => some (1, [a, b])
+  | .SetAdd a b => some (2, [a, b])
+  | .SetUnion a b => some (3, [a, b])
+  | .SetIntersection a b => some (4, [a, b])
+  | .SetDifference a b => some (5, [a, b])
+  | .MapApply a b => some (6, [a, b])
+  | .MapUpdated a b c => some (7, [a, b, c])
+  | _ => none
+
 /-- The names of `e` with those of `e'` at the same positions. They are only candidates, which
 the check checks. A call of a function that `I` inlines, which isn't lowered to a call, is
 inlined: its parameters are then its arguments. -/
@@ -230,7 +242,9 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | e, e' =>
       match kids e, kids e' with
       | some (i, es), some (j, es') => if i == j then all es es' else {}
-      | _, _ => {}
+      | _, _ => match collKids e, collKids e' with
+        | some (i, es), some (j, es') => if i == j then all es es' else {}
+        | _, _ => {}
 
 /-- `pairsI` without inlining. -/
 def pairs : Nat → Expr → Expr → Names := pairsI fun _ => none
@@ -783,6 +797,23 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           | .MapType A B, .MapType A' B' => dataOfEl A A' ++ dataOfEl B B'
           | T, T' => tupPairs 100 T T'
       | _ => []).filter fun (T, _) => !μ0.any fun p => sameInst p.1 T)
+  -- and those of the parameters and the results of the functions that the input calls, with those of
+  -- the functions of the query that these calls are matched with, of the instances that nothing above
+  -- gives: a function may build the only values of an instance
+  let μ0 := μ0 ++ ((N.funs.eraseDups.flatMap fun (f, g) =>
+    match lookup_fun R.funs f, (sigsR r).find? (·.name == g) with
+    | .Ok (.FunDef _ tparams _ Ts T _), some s =>
+      let θ := ((N.finsts.find? fun (f0, _, g0) => f0 == f && g0 == g).map (·.2.1)).getD []
+      if tparams.length == θ.length && (θ.isEmpty || argTys θ) then
+        let Ts := (Inox.Simplified.substParams (tparams.zip θ) ((Ts ++ [T]).map (Param.Param ""))).map paramTy
+        (Ts.zip (s.params.map Prod.snd ++ [s.ret])).flatMap fun (T, T') => match T, T' with
+          | .SetType A, .SetType A' => dataOfEl A A'
+          | .MapType A B, .MapType A' B' => dataOfEl A A' ++ dataOfEl B B'
+          | T, T' => (tupPairs 100 T T').filter fun p => match p.1 with
+            | .ADTType _ tps => !tps.isEmpty
+            | _ => false
+      else []
+    | _, _ => []).filter fun (T, _) => !μ0.any fun p => sameInst p.1 T)
   let μ1 := tyClosure (fun U U' => match U, U' with
     | .ADTType s tps, .ADTType s' [] => [(.ADTType s tps, s')]
     | _, _ => []) R.ctors R.sorts D (R.ctors.length + 1) μ0
@@ -848,7 +879,8 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let inColls := Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
     | some x => ((R.vars.lookup x).map fun T => if alongTy [] T then dataPairs 100 T T' else []).getD []
     | none => []
-  let anyRich := (kfs.any fun e => !among plain e) || inColls.any fun e => among kfs e && !among kds e
+  let anyRich := (kfs.any fun e => !among plain e) || inColls.any fun e =>
+    among kfs e && (!among kds e || match e.1 with | .ADTType _ tps => !tps.isEmpty | _ => false)
   let μp := if anyRich then μ1 ++ kfs.filter (!among μ1 ·) else μ1
   let μ := if anyRich then μp.map fun e =>
       if among kfs e && !among plain e then (richTy e.1, e.2) else e
