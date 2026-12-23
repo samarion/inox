@@ -83,12 +83,6 @@ section Sound
 variable [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 omit [FunTyping] [FunCodes] in
-/-- The equality of two values is a Boolean. -/
-theorem eval_eq_bool (v w : SmtValue) : ∃ b, __smtx_model_eval_eq v w = .Boolean b := by
-  unfold __smtx_model_eval_eq
-  split <;> exact ⟨_, rfl⟩
-
-omit [FunTyping] [FunCodes] in
 /-- A clause under tests is a Boolean, and holds where it does if the tests hold. -/
 theorem impsOf_holds {M : SmtModel} {c : SmtTerm} (hb : ∃ b, __smtx_model_eval M c = .Boolean b) :
     ∀ {gs : List SmtTerm}, (∀ g ∈ gs, ∃ b, __smtx_model_eval M g = .Boolean b) →

@@ -1,6 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.BuiltClauses
-import Inox.Rules.LamReach
 
 /-!
 # The calls in the bodies of functions on values of quotients that are built in place
@@ -17,20 +16,6 @@ call of `builtCalls`. `inv_builtVals` proves that they have values.
 namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
-
-/-- The term `t` with the selections of fields of constructions as the fields (`selR`), in the arguments
-of applications too. -/
-def selIn : SmtTerm → SmtTerm
-  | .Apply (.DtSel s d i j) x => selR (.Apply (.DtSel s d i j) (selIn x))
-  | .Apply (.DtTester s d i) x => .Apply (.DtTester s d i) (selIn x)
-  | .Apply (.Apply g y) x => match selIn (.Apply g y) with
-    | .Apply g' y' => .Apply (.Apply g' y') (selIn x)
-    | _ => .Apply (.Apply g y) (selIn x)
-  | .Apply f x => .Apply f (selIn x)
-  | t => t
-
-/-- The normal form of `t`, by the definitions of `p` and the fields of constructions. -/
-def _root_.Inox.Bridge.Paths.normSel (p : Paths) (t : SmtTerm) : SmtTerm := selIn (p.norm t)
 
 /-- The calls that evaluation goes through in the body of the function of `b` with the signature `s`,
 at the call `c`, where the arguments that its body reads are the classes `its`, given `U`. -/
@@ -76,26 +61,6 @@ def builtVals (r : TermSteps) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm
   (C.filter fun c => heads.contains (smtHead c) && N.contains (norm c)).map (.Boolean true, ·)
 
 /-! ## The calls have values -/
-
-theorem eval_selIn (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (t : SmtTerm) :
-    __smtx_model_eval M (selIn t) = __smtx_model_eval M t := by
-  fun_induction selIn t with
-  | case1 s d i j x ih =>
-    rw [eval_selR hty hw]
-    simp only [__smtx_model_eval, ih]
-  | case2 s d i x ih => simp only [__smtx_model_eval, ih]
-  | case3 g y x g' y' h ih1 ih2 =>
-    rw [h] at ih1
-    simp only [__smtx_model_eval] at ih1 ⊢
-    simp only [ih1, ih2]
-  | case4 g y x h ih1 ih2 => simp only [__smtx_model_eval, ih2]
-  | case5 f x h1 h2 h3 ih => 
-    cases f <;> first
-      | exact absurd rfl (h1 _ _ _ _)
-      | exact absurd rfl (h2 _ _ _)
-      | exact absurd rfl (h3 _ _)
-      | simp only [__smtx_model_eval, ih]
-  | case6 => rfl
 
 section Sound
 variable [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -197,8 +162,7 @@ theorem inv_builtVals [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Progr
   have hN := (List.mem_filter.mp hc).2
   simp only [Bool.and_eq_true, List.contains_iff_mem, List.mem_eraseDups, List.mem_map] at hN
   obtain ⟨-, a, ha, he⟩ := hN
-  have hev : ∀ t, __smtx_model_eval M ((Inox.Rules.pathsI r).normSel t) = __smtx_model_eval M t := fun t =>
-    (eval_selIn hty hctx.wf _).trans (Inox.Rules.eval_norm hctx hty t)
+  have hev := eval_normSel hctx hty
   have h := builtCalls_called hO hty hS hP hB hok hvars hctx.wf hC hV (unitsOf_true hX 4) hJ a ha
   exact (Inox.Rules.called_map hev).mp (he ▸ (Inox.Rules.called_map hev).mpr h)
 

@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Certify.QuotientClauses
-import Inox.Certify.UnitClauses
+import Inox.Certify.DefClauses
 
 /-!
 # The calls of functions on values of quotients that are built in place
@@ -98,36 +98,51 @@ def leastGuards (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   J.filter fun q => (q.1 matches .Boolean true) || !free.contains q.2
 
 /-- The clauses `X`, with those that the clauses `f ts` of the classes `ts` of their conclusions add to
-the conclusions, `n` times over. -/
-def addClasses (f : List SmtTerm → List SmtTerm) : Nat → List SmtTerm → List SmtTerm
+the conclusions, and those that `g` gives of these, `n` times over. -/
+def addClasses (f g : List SmtTerm → List SmtTerm) : Nat → List SmtTerm → List SmtTerm
   | 0, X => X
   | n + 1, X =>
     let U := unitsOf X 4
     let Y := (f (U.flatMap quotSubterms).eraseDups).filter fun c => (leafOf U c).isSome && !X.contains c
-    if Y.isEmpty then X else addClasses f n (X ++ Y)
+    let Z := (g U).filter fun c => !X.contains c
+    if Y.isEmpty && Z.isEmpty then X else addClasses f g n (X ++ Y ++ Z)
 
 /-- The equations that the unrolling states of the calls of `J` of the functions `Bs`, for the classes of
-the terms of the steps of `r`, and for those that these equations give the results of such calls. -/
+the terms of the steps of `r`, and for those that these equations give the results of such calls, up to
+the definitions of the steps. -/
 def builtX (r : TermSteps) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   if Bs.isEmpty then [] else
   let f := fun ts => builtClausesWith (dataOf r) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ts Bs J
-  addClasses f 4 (f ((stepTerms r).flatMap quotSubterms).eraseDups)
+  let ts := ((stepTerms r).flatMap quotSubterms).eraseDups
+  let qs := Bs.flatMap fun b => b.reads.map Prod.snd
+  let norm := (Inox.Rules.pathsI r).normSel
+  let C := (qs.flatMap fun q => (itemsOf (dataOf r) (sigsR r) [] ts q).map Prod.fst).eraseDups
+  let C := C.map fun t => (t, norm t)
+  let heads := (C.map fun p => smtHead p.1).eraseDups
+  let known := C.map Prod.snd
+  -- the classes of the steps stand for those with the same normal forms
+  let new := fun t => !(heads.contains (smtHead t) && known.contains (norm t))
+  addClasses (fun ts => f (ts.filter new)) (defUnits norm C) 4 (f ts)
 
 /-! ## The clauses hold -/
 
-/-- The clauses of `addClasses` hold where `X` and those that `f` gives do. -/
-theorem addClasses_true {M : SmtModel} {f : List SmtTerm → List SmtTerm}
-    (hf : ∀ ts, ∀ c ∈ f ts, __smtx_model_eval M c = .Boolean true) :
+/-- The clauses of `addClasses` hold where `X` and those that `f` and `g` give do. -/
+theorem addClasses_true {M : SmtModel} {f g : List SmtTerm → List SmtTerm}
+    (hf : ∀ ts, ∀ c ∈ f ts, __smtx_model_eval M c = .Boolean true)
+    (hg : ∀ U, (∀ u ∈ U, __smtx_model_eval M u = .Boolean true) →
+      ∀ c ∈ g U, __smtx_model_eval M c = .Boolean true) :
     ∀ (n : Nat) {X : List SmtTerm}, (∀ c ∈ X, __smtx_model_eval M c = .Boolean true) →
-      ∀ c ∈ addClasses f n X, __smtx_model_eval M c = .Boolean true
+      ∀ c ∈ addClasses f g n X, __smtx_model_eval M c = .Boolean true
   | 0, _, hX => hX
   | n + 1, X, hX => by
     simp only [addClasses]
     split
     · exact hX
-    · exact addClasses_true hf n fun c hc => (List.mem_append.mp hc).elim (hX c) fun h =>
-        hf _ c (List.mem_filter.mp h).1
+    · refine addClasses_true hf hg n fun c hc => ?_
+      rcases List.mem_append.mp hc with hc | hc
+      · exact (List.mem_append.mp hc).elim (hX c) fun h => hf _ c (List.mem_filter.mp h).1
+      · exact hg _ (unitsOf_true hX 4) c (List.mem_filter.mp hc).1
 
 theorem mem_choices {α : Type} : ∀ {ls : List (List α)} {t : List α}, t ∈ choices ls →
     List.Forall₂ (fun l a => a ∈ l) ls t

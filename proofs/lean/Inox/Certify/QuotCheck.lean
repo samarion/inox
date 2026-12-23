@@ -70,11 +70,15 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
           Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (V J)
 
 /-- The clauses that the solver states of the classes of the terms of the steps `r` (`quotX`), of those
-inside of the variables `ps` (`partX`), and of the calls of the functions `Bs` on them (`builtX`), given
+inside of the variables `ps` (`partX`), and of the calls of the functions `Bs` on them (`builtX`), with those of the equalities of such
+calls (`eqClauses`), given
 the calls that have values. -/
 def quotXs (r : TermSteps) (qs : List ClassSig) (Bs : List BuiltSig) (ps : List Id) : OfCalls SmtTerm :=
-  let X := quotX r qs ++ partX r ps qs
-  fun J => X ++ builtX r Bs (leastGuards J)
+  let Q := quotX r qs ++ partX r ps qs
+  let T := ((stepTerms r).flatMap quotSubterms).eraseDups
+  fun J =>
+    let B := builtX r Bs (leastGuards J)
+    Q ++ (B ++ eqClauses T (unitsOf B 4) Q)
 
 /-- The calls of the class functions and of the equivalences of the quotients `qs` (`quotCalls`), and those
 in the bodies of the functions `Bs` (`builtVals`), given the calls that have values. -/
@@ -103,12 +107,14 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
     · have hf := fun ts => builtClausesWith_hold (ts := ts) hO hty hS hP (hBs hS hP)
         (fun b hb rd h => hok _ (hB b hb rd h)) (fun b hb rd h => hvars' _ (hB b hb rd h)) hsat.1 hM.1.1
         hM.1.2.1 (J := leastGuards J) (fun q hq => hJ q (List.mem_of_mem_filter hq))
-      exact addClasses_true hf 4 (hf _) c hc
+      exact addClasses_true (fun _ => hf _) (fun _ hU => defUnits_true (eval_normSel hctx hty)
+        (fun p hp => by obtain ⟨t, -, rfl⟩ := List.mem_map.mp hp; rfl) hU) 4 (hf _) c hc
   refine ⟨fun c hc => ?_, inv_append (inv_quotCalls hty hok hvars' hsat.1 hM.1.2.1) fun q hq h => inv_builtVals hO hty hS hP
     (hBs hS hP) (fun b hb rd h => hok _ (hB b hb rd h)) (fun b hb rd h => hvars' _ (hB b hb rd h)) hctx
     hM.1.1 hM.1.2.1 hbX hJ q hq h⟩
-  rcases List.mem_append.mp hc with hc | hc
-  · rcases List.mem_append.mp hc with hc | hc
+  have hQ : ∀ c ∈ quotX r qs ++ partX r ps qs, __smtx_model_eval M c = SmtValue.Boolean true := by
+    intro c hc
+    rcases List.mem_append.mp hc with hc | hc
     · exact quotX_holds hty hok hvars' M hM hsat c hc
     · refine partX_holds (env := .Env [] bs) hty hok hXs (fun q hq x hx v hv => ?_)
         (fun q hq y hy T v w hl hv hw => ?_) M hM hsat c hc
@@ -118,7 +124,9 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
       · obtain ⟨v', hv', hT⟩ := hXs y T hl
         cases hv.symm.trans hv'
         exact hps q hq y hy T v w hv hT hw
-  exact hbX c hc
+  rcases List.mem_append.mp hc with hc | hc
+  · exact hQ c hc
+  · exact (List.mem_append.mp hc).elim (hbX c) (eqClauses_true (unitsOf_true hbX 4) hQ c)
 
 /-- The clauses of the typings of sets of quotients (`setX`) hold. -/
 theorem setX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}

@@ -660,7 +660,7 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
       have hE := Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _
         (Nat.lt_succ_self _) ht
       rw [show env_types (.Env [] []) = [] from rfl, resolveT_nil, ← he, erase_erase, he] at hE
-      refine ⟨?_, fnTyped_of_type hO hTW hTW hD.fields hD.inv
+      refine ⟨?_, fnTyped_of_type hO hTW hTW hD hDi
         (detBs_of fun t h => (h8.1.1 t h).1.1) (List.all_eq_true.mpr fun t h => (h8.1.1 t h).2) h8.1.2 ht⟩
       cases hE with
       | prim h => simp at h
