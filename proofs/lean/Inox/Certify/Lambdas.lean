@@ -320,7 +320,7 @@ def lamFailOkB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) : Bool 
           (xs.map Prod.snd) &&
         decide (ps.length = xs.length) &&
         (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
-          reflB (L.sig R) (srcFun R) (qryFun r) 1000
+          reflB R.program (L.sig R) (srcFun R) (qryFun r) 1000
             (lamBodyCtx (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps)
               (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
       | none => false
@@ -1106,7 +1106,7 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSte
     lamLow_of_B hO hTW (q := lamCodeOf (dataOf r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e c C) hpar hlow
   simp only [hl.kinds, Bool.and_eq_true, decide_eq_true_eq] at hfe
-  obtain ⟨⟨⟨hA, hargs⟩, hlen⟩, hr⟩ := hfe
+  obtain ⟨⟨hargs, hlen⟩, hr⟩ := hfe
   obtain ⟨b2, hb2, hr⟩ := List.any_eq_true.mp hr
   have hb2 : RunTo O R.program false b2 b := by
     obtain ⟨b1, hb1, -, h1⟩ := runTo_of_opBodies (P := R.program) hO hb2
@@ -1124,7 +1124,7 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSte
   · cases hCf
   next As B' =>
   refine failsAs_of_clo hinst hO hD hTW classCd_link.1 hG hL.sim hL.apps (defines_srcFun R)
-    (defines_qryFun hEB) hl hpar (tysBeq_eq _ _ hCf) hA hargs hr hlen hj hB hcd hbb hb2
+    (defines_qryFun hEB) hl hpar (tysBeq_eq _ _ hCf) hargs hr hlen hj hB hcd hbb hb2
     (envOk_caps hcap)
     ⟨hEnv, fun z T hz => ?_⟩ ⟨_, hfT, hcode.symm⟩ hcode
   obtain ⟨v, hv⟩ := bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hz))

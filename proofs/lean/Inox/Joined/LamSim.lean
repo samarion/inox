@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Check
+import Inox.Lowered.StuckValues
 
 /-!
 # The simulation of the link, as one property
@@ -32,6 +32,10 @@ structure LinkSim (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Code
       ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r'
   eqk : ∀ k, eqLK S.eqSorts S.clSorts k = true → EqK O Ps P S.kinds Cd S.cmap C CT k
   vals : ValuesOk CT S C Cd G O Ps
+  stuck : CtorsNoInv Ps S → ∀ {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
+    Lowers S.vals Γ e e' k → ∀ {B : Int} {env env' : Env},
+    EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT → ∀ {fuel : Int},
+    fevalA noAsm noGraph O Ps fuel env e = .Stuck → ∃ m : Int, feval G O P m env' e' = .Stuck
 
 /-- Values of the kinds whose equality the lowering keeps compare as their lowerings do, where
 `Ctors` holds. -/

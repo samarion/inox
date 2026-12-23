@@ -592,7 +592,7 @@ def bodyReflB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) (kd : Id
   | some (ks, _) => lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks (xs.map Prod.snd) &&
     decide (ps.length = xs.length) &&
     (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
-      reflB (L.sig R) (srcFun R) (qryFun r) 1000
+      reflB R.program (L.sig R) (srcFun R) (qryFun r) 1000
         (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
   | none => false
 
@@ -657,7 +657,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
         ((∃ n a, SRes G O (linkProgram R r L0) n s (f :: ws) a) ↔
           Val G O (linkProgram R r L0) (.Env tys (append_env bs vars)) (bodyOf q.eq)) := by
   simp only [bodyReflB, hl.kinds, Bool.and_eq_true, decide_eq_true_eq] at hr
-  obtain ⟨⟨⟨hA, hargs⟩, hlen⟩, hr⟩ := hr
+  obtain ⟨⟨hargs, hlen⟩, hr⟩ := hr
   obtain ⟨b2, hb2, hr⟩ := List.any_eq_true.mp hr
   have hb2 : RunTo O R.program false b2 b := by
     obtain ⟨b1, hb1, -, h1⟩ := runTo_of_opBodies (P := R.program) hO hb2
@@ -684,7 +684,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     obtain ⟨m, ha⟩ := hap' ha
     exact ⟨m, v, ha, he⟩
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW classCd_link.1 hG hL.sim hL.apps (defines_srcFun R)
-    (defines_qryFun hEB) hl hA hr hlen hj hB hcd (appsTo_of_runTo hO hbb hap) hback hE hH hVk hbs'
+    (defines_qryFun hEB) hl hr hlen hj hB hcd (appsTo_of_runTo hO hbb hap) hback hE hH hVk hbs'
   have hsn : s.name = h := hh.name.trans hname
   refine Iff.trans ⟨fun ⟨n, a, hres⟩ => ⟨a, ?_⟩, fun ⟨a, ha⟩ => ⟨1, a, .inl ⟨hsp, ?_⟩⟩⟩ hiff
   · rcases hres with ⟨-, hres⟩ | ⟨-, f, xs', he, hres⟩
