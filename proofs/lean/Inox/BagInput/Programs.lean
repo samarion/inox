@@ -332,12 +332,71 @@ theorem funsIn_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {
     exact resolvesTo_sound hO
       (bind_resolves hO tparams tps _ (Inox.Local.resolve_all_ground hO tys hg)) T (T0 i) (h3 _ hm)
 
+/-! ## Merges of maps -/
+
+/-- The encoded program `R` has the function `f` of the encoder of merges of maps, with two type
+parameters and three parameters, whose body calls the uninterpreted function `g`
+(`Inox.Encoded.MergeIn`). -/
+def mergeCheck (S : CSig) (R : InputRead) : Bool :=
+  match S.merge with
+  | none => true
+  | some (f, g) => match lookup_fun R.funs f with
+    | .Ok (.FunDef _ [A, B] [x, y, z] _ _ _) =>
+      decide (A ≠ B) && decide (x ≠ y) && decide (x ≠ z) && decide (y ≠ z) &&
+        funIn R f [A, B] [x, y, z] (.UninterpretedCall g [.TypeParameter A, .TypeParameter B]
+          [.Variable x, .Variable y, .Variable z])
+    | _ => false
+
+/-- The interpretations of the uninterpreted function of merges as the merge, at the type arguments of
+the merges of maps (`CSig.mergeAt`), with the parameters of the encoder's function of merges. -/
+def mergeInterps (S : CSig) (R : InputRead) : List Interpretation :=
+  match S.merge with
+  | some (f, g) => match lookup_fun R.funs f with
+    | .Ok (.FunDef _ _ [x, y, z] _ _ _) => S.mergeAt.map fun tps =>
+      .Interpretation g tps [x, y, z] (.MapMerge (.Variable x) (.Variable y) (.Variable z))
+    | _ => []
+  | none => []
+
+theorem lookup_mergeInterps (g : Id) (ps : List Id) (b : Expr) {tps : List Ty} :
+    ∀ {L : List (List Ty)}, L.any (tysEq tps) = true →
+      lookup_interpretation (L.map fun us => .Interpretation g us ps b) g tps =
+        .Ok (.Interpretation g tps ps b)
+  | [], h => by simp at h
+  | us :: L, h => by
+    simp only [List.map_cons, lookup_interpretation]
+    by_cases e : tps = us
+    · subst e; simp
+    · rw [dite_eq_right_of_eq_false (by simp [e])]
+      simp only [List.any_cons, Bool.or_eq_true] at h
+      exact lookup_mergeInterps g ps b (h.resolve_left fun h' => e (tysEq_eq h'))
+
+/-- Where `mergeCheck` holds, the program of `R` with the interpretations `mergeInterps` has the
+encoder's function of merges, and interprets its uninterpreted function as the merge at the type
+arguments of the merges of maps. -/
+theorem mergeIn_of {S : CSig} {R : InputRead} (h : mergeCheck S R = true) (T0 : Nat → Ty) :
+    ∀ f g, S.merge = some (f, g) →
+      MergeIn f g (S.sig.mergeTys T0) { R with interps := mergeInterps S R }.program := by
+  intro f g hS
+  unfold mergeCheck at h
+  rw [hS] at h
+  simp only at h
+  split at h
+  · next A B x y z _ _ _ hl =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨⟨⟨hAB, hxy⟩, hxz⟩, hyz⟩, hf⟩ := h
+    refine ⟨A, B, x, y, z, x, y, z, hAB, hxy, hxz, hyz, hxy, hxz, hyz,
+      funIn_sound (R := { R with interps := mergeInterps S R }) hf, fun tps htps => ?_⟩
+    show lookup_interpretation (mergeInterps S R) g tps = _
+    simp only [mergeInterps, hS, hl]
+    exact lookup_mergeInterps g _ _ htps
+  · cases h
+
 /-- Both programs define the signature of the coverage `C` as the encoding theorem assumes: the
 constructors and the sorts (`ctorsIn`, `sortsIn`), of fields without functions where `foOf` says so (`foCtors`), and
-without bags where `nbOf` says so (`nbCheck`), the functions (`funsCheck`), and the signature has no merges of maps,
-whose encoder needs an interpretation at every type. -/
+without bags where `nbOf` says so (`nbCheck`), the functions (`funsCheck`), and the encoded program has the
+encoder's function of merges of maps where the signature has one (`mergeCheck`). -/
 def programsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=
-  C.sig.merge.isNone && foCtors C.sig && nbCheck C.sig && ctorsIn C.sig R0 && ctorsIn C.sig Re &&
+  mergeCheck C.sig Re && foCtors C.sig && nbCheck C.sig && ctorsIn C.sig R0 && ctorsIn C.sig Re &&
     sortsIn C.sig R0 && sortsIn C.sig Re && funsCheck C T0 R0 Re
 
 end Inox.BagInput

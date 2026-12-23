@@ -134,12 +134,13 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
   split at h
   · next Re _ =>
     split at h
-    · next hbags =>
-      have hu := Inox.BagInput.unintTys_of_check hbags
+    · next hc =>
+      simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
+      obtain ⟨hbags, hu⟩ := hc
       obtain ⟨vs', hs'⟩ := Inox.BagInput.solution_encoded hO (R0 := { R0 with interps := is })
         (hTW Re.program).toAnswered (by rw [Inox.BagInput.check_interps]; exact hbags) hs
       exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust
-        (by simpa using h) Re.interps
+        (by simpa using h) _
         ⟨fun f T h => by simp [hu] at h, fun f tparams T h => by simp [hu] at h⟩ vs' hs'
     · simp at h
   · simp at h

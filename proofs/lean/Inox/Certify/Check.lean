@@ -116,7 +116,9 @@ def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   let encoded := encodedInput certificate
   match readInput encoded false false true with
   | .ok Re =>
-    if Inox.BagInput.check certificate R0 Re then
+    -- the encoded input has no uninterpreted functions: those of merges of maps wait for the typing of
+    -- their interpretations
+    if Inox.BagInput.check certificate R0 Re && Re.unintTys.isEmpty then
       (linkedWhy encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none

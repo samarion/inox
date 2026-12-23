@@ -50,7 +50,7 @@ def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) : Prop :=
 /-- A solution of the input with bags gives one of the encoded input for the oracle `fnOracle`, where
 the check holds. -/
 theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total)
+    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re) (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total)
     (hf : FnsForward O C R0 Re) {plain : Ty → Prop} (he : FnsEncoded (fnOracle O C R0 Re) C R0 Re plain)
     {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution (fnOracle O C R0 Re) Re vs' := by
   have hO1 : (fnOracle O C R0 Re).Sound := encOracle_sound hO hTW hR hne
@@ -59,8 +59,8 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   have hs1 : SameRest O (fnOracle O C R0 Re) := encOracle_same hO
   have hrel : relOf O C R0 Re = relOf (fnOracle O C R0 Re) C R0 Re := elems_oracle hs1
   have hveq : veq O R0.program = veq (fnOracle O C R0 Re) R0.program := veq_oracle hs1
-  obtain ⟨hF, -, hB⟩ := coverCheck_base hO1 hT1 hok h
-  refine solution_of hO1 hT1 hok h ?_ (hs.sameAt (encOracle_sameAt hO hTW hR hne))
+  obtain ⟨hF, -, hB⟩ := coverCheck_base hO1 hT1 hok h hi
+  refine solution_of hO1 hT1 hok h hi ?_ (hs.sameAt (encOracle_sameAt hO hTW hR hne))
   refine C.oneWay hok hB hF (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
     he.own fun t k hm => ?_
   · simp only [FnTyping.SameFns, InputRead.program, htot]
