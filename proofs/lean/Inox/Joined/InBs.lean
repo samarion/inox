@@ -130,6 +130,7 @@ theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by
   unfold plowOk
   simp only [plowTo_inBs]
 
+set_option maxHeartbeats 1000000 in
 theorem truthDefOk_inBs : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
   funext q
   unfold truthDefOk truthDef
