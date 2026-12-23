@@ -367,6 +367,18 @@ def linkParts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List (Str
    ("the functions of Booleans are invariant", invsBool R.funs R.sorts),
    ("the variables of lambdas are fresh", L.lm.all (fun p => lamFree R r L p.1)),
    ("the graphs of the types of function values are checked", L.gt.all (gtCheck R r L)),
+   ("the functions that apply function values are linked", L.wa.all (waCheck R r L)),
+   ("the functions of the input are lowered without the refinements of results of calls",
+    L.φ.all (fun (f, _) => match S.rfuns (L.fn f) (L.θs.lookup f) with
+      | some (g, ks, k) => funCheck S.base R
+          (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) (L.fn f)
+          (L.θs.lookup f) g ks k
+      | none => true)),
+   ("the types of datatypes with function values are matched",
+    richMapOk R.ctors R.sorts S.ctors (dataOf r) L.τ L.τs L.μ L.kd &&
+      richMapOk R.ctors R.sorts S.ctors (dataOf r) L.τ L.τs L.μ L.kf),
+   ("the free functions of the query that applications are read through are safe",
+    ((freeSigs r).zip (freeBodies R r L)).all fun (s, b) => !s.safe || safeFree r L s b),
    ("the lambdas named by function values are checked", L.lm.all (lamCheck R L)),
    ("the lambdas named by codes are checked", L.lc.all (lcCheck R r L)),
    ("the renamed lambdas are checked", L.lr.all (lrCheck R L)),

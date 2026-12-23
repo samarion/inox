@@ -615,9 +615,31 @@ theorem setOk_spec {c : ValClass}
     (h : (match c with | .set d => d.eqOk | _ => false) = true) : ∃ d, c = .set d ∧ d.eqOk = true := by
   cases c <;> first | cases h | exact ⟨_, rfl, h⟩
 
+/-- The functions that `F` gives, with their parameters and bodies, are those of `P`, of any type
+parameters, which the graph `G` doesn't answer. -/
+def DefinesAny (G : Graph) (P : Program) (F : Id → Option (List Id × Expr)) : Prop :=
+  ∀ f ps b, F f = some (ps, b) → G f = none ∧ match P with
+    | .Program fs _ _ _ _ _ => ∃ f0 tparams Ts U, lookup_fun fs f = .Ok (.FunDef f0 tparams ps Ts U b)
+
+/-- A call has a value of the class that its body has values of, whatever the types of the type parameters. -/
+theorem call_of_class (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : DefinesAny G P F)
+    {f : Id} {ps : List Id} {b : Expr} (hf : F f = some (ps, b)) {vs : List Value}
+    {bs : List Binding} (hbs : bind_all ps vs = .Ok bs) {c : ValClass}
+    (hv : ∀ tys, HasClass G O P (.Env tys bs) b c) (n : Int) (tps : List Ty)
+    (tenv : List TypeBinding) : ∃ m v, n ≤ m ∧ fcall G O P m f tps tenv vs = .Ok v ∧ c.Is v := by
+  obtain ⟨hG, hl⟩ := hF f ps b hf
+  cases P with
+  | Program fs _ _ _ _ _ =>
+  obtain ⟨f0, tparams, Ts, U, hl⟩ := hl
+  obtain ⟨k, v, hv, hc⟩ := hv (bind_types tparams tps tenv)
+  refine ⟨max (max k n) 0 + 1, v, by omega, ?_, hc⟩
+  rw [fcallA, dite_eq_right (by omega)]
+  simp only [hG, hl, hbs]
+  exact (feval_mono_all hO (by omega) b _).ok hv
+
 /-- An expression that `classOf` accepts has a value of its class wherever its variables have ones
 of theirs. -/
-theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : Defines G P F) :
+theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : DefinesAny G P F) :
     ∀ {n : Nat} {Γ : List (Id × ValClass)} {e : Expr} {c : ValClass}, classOf F n Γ e = some c →
       ∀ {env : Env}, ClassEnv Γ env → HasClass G O P env e c
   | 0, _, _, _, h, _, _ => by simp [classOf] at h
@@ -873,8 +895,8 @@ theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : D
       obtain ⟨m, vs, hvs, hcs⟩ := hasClass_list hO (g := fun e => (classOf F n Γ e).getD .any)
         fun e he => ih (eq_some_getD (List.all_eq_true.mp hc.1 e he)) hE
       obtain ⟨bs, hbs, hE'⟩ := classEnv_bind hcs hc.2
-      obtain ⟨k0, v0, hv0, hcv⟩ := ih h hE'
-      obtain ⟨k, hk, hv⟩ := call_of_val hO hF hf hbs hv0 m tps (env_types env)
+      obtain ⟨k, v0, hk, hv, hcv⟩ := call_of_class hO hF hf hbs
+        (fun tys => ih h (env := .Env tys bs) hE') m tps (env_types env)
       exact ⟨k, v0, by rw [fevalA, feval_list_le hO hk hvs]; exact hv, hcv⟩
     · cases h
 
