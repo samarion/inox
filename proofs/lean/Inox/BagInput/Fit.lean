@@ -437,6 +437,43 @@ def elemsFit (C : Coverage) : Bool :=
     | some k => kindEq k (C.sig.sig.elemKind l)
     | none => false
 
+mutual
+/-- The types that `u` has where `T` has type parameters, position by position. -/
+def argsAt : Ty → Ty → List (Id × Ty)
+  | .TypeParameter a, u => [(a, u)]
+  | .TupleType ts, .TupleType us => argsAtL ts us
+  | .SetType t, .SetType u => argsAt t u
+  | .BagType t, .BagType u => argsAt t u
+  | .MapType t t', .MapType u u' => argsAt t u ++ argsAt t' u'
+  | .FunctionType ts t, .FunctionType us u => argsAtL ts us ++ argsAt t u
+  | .ADTType _ ts, .ADTType _ us => argsAtL ts us
+  | .RefinementType _ t _, u => argsAt t u
+  | _, _ => []
+/-- `argsAt` of each type. -/
+def argsAtL : List Ty → List Ty → List (Id × Ty)
+  | t :: ts, u :: us => argsAt t u ++ argsAtL ts us
+  | _, _ => []
+end
+
+/-- Whether quantifiers range over the elements of type `u` of the coverage, or `u` is a type
+parameter without elements of the coverage: `quantOf` at `bagOf C u`. -/
+def qArg (C : Coverage) (u : Ty) : Bool :=
+  match indexOf C u with
+  | some l => C.sig.sig.quant l
+  | none => isTParam C u
+
+/-- An element `p` of the body of a function with type parameters `xs` takes the types of the elements
+that quantifiers range over only from type arguments at such elements: where its type mentions `xs`, it
+has no types of dependent functions, and where it has the type of an element of the coverage that
+quantifiers range over, the types it has at the type parameters of `xs` are of such elements
+(`qArg`). Where its type doesn't mention `xs`, quantifiers range over it as over the elements of its
+type. Every instance at elements of such types then has `polyQOk` (`polyQOk_canon`). -/
+def polyQElem (C : Coverage) (xs : List Id) (p : Nat × Ty) : Bool :=
+  if mentionsIn xs p.2 then
+    paramsAll (fun _ => true) p.2 && (List.range (top C)).all fun j => !C.sig.sig.quant j ||
+      (argsAt p.2 (elemTy C.elems j)).all fun au => !xs.contains au.1 || qArg C au.2
+  else C.sig.sig.quant p.1 == qArg C (elemTy C.elems p.1)
+
 /-- A function of the coverage with type parameters has no entries, or an entry at the elements of its
 type parameters as `polyOk` asks, and its other entries are what `instSub` makes of this one. Its body has
 no quantifiers, and no lambdas where the signature compares functions (`cmpArgs`): the kinds of a lambda
@@ -450,7 +487,7 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
         (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body)) &&
       c.types.all (fun p => decide (p.1 < top C) && tyEq p.2 (elemTy C.elems p.1) && tyEq (erase p.2) p.2 &&
         okTyC C p.2 && bagsIn C xs p.2 && tpsIn xs p.2) &&
-      c.types.all (fun p => !mentionsIn xs p.2) && genK C xs k && genKs C xs ks &&
+      c.types.all (polyQElem C xs) && genK C xs k && genKs C xs ks &&
       C.sig.funs.all fun e => e.1 != d.1 || (e.2.1.length == xs.length && e.2.1.all (· < top C) &&
         (match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
           | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
