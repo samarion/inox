@@ -316,7 +316,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es) :
     Inox.Certify.ClassOk (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q := by
   obtain ⟨W, hW, e, he⟩ := quotClasses_mem h
-  obtain ⟨c, θ, s, k, f, kr, -, h1, h2, h3, hkr, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, -, -⟩ := classAt_spec he
+  obtain ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3, hkr, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, -, -⟩ := classAt_spec he
   have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
   have hty0 := hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty0

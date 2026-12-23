@@ -306,7 +306,8 @@ structure ClassHyps (O : Oracle) (Ps P : Program) (Cd : Vals) (K : CMap) (C : Co
   /-- the keys of the maps in the representations of the quotients are of kinds of elements -/
   keys : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → keysIns E' ks = true
   /-- the representations of the quotients are of kinds over the datatypes that are compared -/
-  repb : ∀ c tps s k, K.kinds c tps = some (s, [k]) → E s = true → repKind (boolSorts E E'') k = true
+  repb : ∀ c f tps s k, sort_equality Ps c = some f → K.kinds c tps = some (s, [k]) → E s = true →
+    repKind (boolSorts E E'') k = true
   /-- the values of these kinds have shapes whose equivalences give Booleans -/
   bools : ∀ {k : LK} {v : Value}, repKind (boolSorts E E'') k = true → Has K.kinds Cd k v →
     HasS O Ps F (BoolRep O Ps Rep) (kShape σ T k) v
