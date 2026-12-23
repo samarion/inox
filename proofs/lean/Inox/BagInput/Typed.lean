@@ -90,7 +90,7 @@ def fnClosedOk (ss : List ADTSort) : Ty → Bool
   | .TupleType Ts => fnClosedsOk ss Ts
   | .ADTType s args => sortOf ss s args.length && fnClosedsOk ss args
   | .TypeParameter _ => false
-  | T => Joined.readTy T
+  | T => readTy T
 /-- `fnClosedOk` of each type. -/
 def fnClosedsOk (ss : List ADTSort) : List Ty → Bool
   | [] => true
@@ -189,10 +189,10 @@ theorem at_fnClosed {ss : List ADTSort} {tenv : List TypeBinding} :
     simp only [fnClosedOk, Bool.and_eq_true] at h
     exact .adt h.1 (ats_fnClosed args h.2)
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .RoundingModeType, _ | .FPType _ _, _ => .prim rfl
-  | .BVType _ _, h => .prim (by simpa only [fnClosedOk] using h)
+  | .StringType, _ | .RoundingModeType, _ => .prim rfl
+  | .BVType _ _, h | .FPType _ _, h => .prim (by simpa only [fnClosedOk] using h)
   | .TypeParameter _, h | .BagType _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [fnClosedOk, Joined.readTy] at h
+    simp [fnClosedOk, readTy] at h
 theorem ats_fnClosed {ss : List ADTSort} {tenv : List TypeBinding} :
     ∀ Ts : List Ty, fnClosedsOk ss Ts = true → At ss tenv (.TupleType Ts) (.TupleType Ts)
   | [], _ => .tupleNil
@@ -256,6 +256,38 @@ theorem substTys_closed {ss : List ADTSort} (σ : List (Id × Ty)) :
     simp only [Inox.Simplified.substTys, substTy_closed σ T h.1, substTys_closed σ Ts h.2]
 end
 
+mutual
+/-- `substTy_closed` for the types that may be of functions. -/
+theorem substTy_fnClosed {ss : List ADTSort} (σ : List (Id × Ty)) :
+    ∀ T : Ty, fnClosedOk ss T = true → Inox.Simplified.substTy σ T = T
+  | .RefinementType _ T _, h => by
+    simp only [Inox.Simplified.substTy, substTy_fnClosed σ T (by simpa only [fnClosedOk] using h)]
+  | .SetType T, h => by
+    simp only [Inox.Simplified.substTy, substTy_fnClosed σ T (by simpa only [fnClosedOk] using h)]
+  | .MapType K V, h => by
+    simp only [fnClosedOk, Bool.and_eq_true] at h
+    simp only [Inox.Simplified.substTy, substTy_fnClosed σ K h.1, substTy_fnClosed σ V h.2]
+  | .FunctionType Ts U, h => by
+    simp only [fnClosedOk, Bool.and_eq_true] at h
+    simp only [Inox.Simplified.substTy, substTys_fnClosed σ Ts h.1, substTy_fnClosed σ U h.2]
+  | .TupleType Ts, h => by
+    simp only [Inox.Simplified.substTy, substTys_fnClosed σ Ts (by simpa only [fnClosedOk] using h)]
+  | .ADTType s args, h => by
+    simp only [fnClosedOk, Bool.and_eq_true] at h
+    simp only [Inox.Simplified.substTy, substTys_fnClosed σ args h.2]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .RoundingModeType, _ | .FPType _ _, _ | .BVType _ _, _ | .PropType, _ => by
+    simp only [Inox.Simplified.substTy]
+  | .TypeParameter _, h | .BagType _, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [fnClosedOk, readTy] at h
+theorem substTys_fnClosed {ss : List ADTSort} (σ : List (Id × Ty)) :
+    ∀ Ts : List Ty, fnClosedsOk ss Ts = true → Inox.Simplified.substTys σ Ts = Ts
+  | [], _ => by simp only [Inox.Simplified.substTys]
+  | T :: Ts, h => by
+    simp only [fnClosedsOk, Bool.and_eq_true] at h
+    simp only [Inox.Simplified.substTys, substTy_fnClosed σ T h.1, substTys_fnClosed σ Ts h.2]
+end
+
 theorem at_closed_subst {ss : List ADTSort} {tenv : List TypeBinding} (σ : List (Id × Ty)) (T : Ty)
     (h : closedOk ss false T = true) : At ss tenv T (Inox.Simplified.substTy σ T) := by
   rw [substTy_closed σ T h]
@@ -278,7 +310,7 @@ theorem at_field {ss : List ADTSort} {tenv : List TypeBinding} {tps : List Id}
     exact .adt h.1 (ats_field hG hl args' h.2)
   | .FunctionType Ts U, h => by
     simp only [fieldTyOk, Bool.and_eq_true] at h
-    simp only [substTy]
+    simp only [Inox.Simplified.substTy, substTys_fnClosed _ Ts h.1, substTy_fnClosed _ U h.2]
     exact .fn (ats_fnClosed Ts h.1) (at_fnClosed U h.2)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .RoundingModeType, h | .FPType _ _, h | .BVType _ _, h | .TupleType _, h

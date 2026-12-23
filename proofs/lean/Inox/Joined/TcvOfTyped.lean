@@ -199,7 +199,7 @@ theorem openAns_of {O : Oracle} {qa : Question → Bool}
 
 /-- The definition of a question of `openAns`, one that consults the answers only positively, holds
 with these answers. -/
-theorem openAns_rhs {O : Oracle} {P : Program} (hTW : O.TypingWF P) {q : Question}
+theorem openAns_rhs {O : Oracle} (hTW : O.Answered) {q : Question}
     (hm : ∀ qa qa' : Question → Bool, (∀ r, qa r = true → qa' r = true) →
       O.rhsWith qa q = true → O.rhsWith qa' q = true)
     (h : openAns O q = true) : O.rhsWith (openAns O) q = true := by
@@ -212,24 +212,24 @@ theorem openAns_rhs {O : Oracle} {P : Program} (hTW : O.TypingWF P) {q : Questio
 section
 variable {O : Oracle} {P Q : Program}
 
-theorem open_type (hTW : O.TypingWF Q) : ∀ {env : Env} {v : Value} {T : Ty},
+theorem open_type (hTW : O.Answered) : ∀ {env : Env} {v : Value} {T : Ty},
     openAns O (.has_type P env v T) = true →
       O.rhsWith (openAns O) (.has_type P env v T) = true := fun h =>
   openAns_rhs hTW (fun _ _ hm h => Oracle.rhs_has_type_mono (fun r _ => hm r) h) h
 
-theorem open_types (hTW : O.TypingWF Q) {env : Env} {vs : List Value} {Ts : List Ty}
+theorem open_types (hTW : O.Answered) {env : Env} {vs : List Value} {Ts : List Ty}
     (h : openAns O (.have_types P env vs Ts) = true) :
     O.rhsWith (openAns O) (.have_types P env vs Ts) = true :=
   openAns_rhs hTW (fun _ _ hm h =>
     Oracle.rhs_list_mono (fun r _ => hm r) (.inl ⟨_, _, _, _, rfl⟩) h) h
 
-theorem open_params (hTW : O.TypingWF Q) {env : Env} {vs : List Value} {ps : List Param}
+theorem open_params (hTW : O.Answered) {env : Env} {vs : List Value} {ps : List Param}
     (h : openAns O (.params_have_types P env vs ps) = true) :
     O.rhsWith (openAns O) (.params_have_types P env vs ps) = true :=
   openAns_rhs hTW (fun _ _ hm h =>
     Oracle.rhs_list_mono (fun r _ => hm r) (.inr (.inl ⟨_, _, _, _, rfl⟩)) h) h
 
-theorem open_sigma (hTW : O.TypingWF Q) {env : Env} {vs : List Value} {ps : List Param} {U : Ty}
+theorem open_sigma (hTW : O.Answered) {env : Env} {vs : List Value} {ps : List Param} {U : Ty}
     (h : openAns O (.sigma_has_type P env vs ps U) = true) :
     O.rhsWith (openAns O) (.sigma_has_type P env vs ps U) = true :=
   openAns_rhs hTW (fun qa qa' hm h => by
@@ -238,7 +238,7 @@ theorem open_sigma (hTW : O.TypingWF Q) {env : Env} {vs : List Value} {ps : List
 
 end
 
-theorem tcvl_of_types {O : Oracle} {P : Program} (hTW : O.TypingWF P)
+theorem tcvl_of_types {O : Oracle} {P : Program} (hTW : O.Answered)
     {tenv : List TypeBinding} {env : Env} : ∀ {xs : List Value} {Ts : List Ty},
       (∀ x ∈ xs, ∀ T ∈ Ts, openAns O (.has_type P env x T) = true →
         TCV O P (erase (Intended.resolveT tenv T)) x) →
@@ -256,7 +256,7 @@ theorem tcvl_of_types {O : Oracle} {P : Program} (hTW : O.TypingWF P)
     exact .cons (ih x (.head _) T (.head _) h.1)
       (tcvl_of_types hTW (fun y hy U hU => ih y (.tail _ hy) U (.tail _ hU)) h.2)
 
-theorem tcvl_of_params {O : Oracle} {P : Program} (hTW : O.TypingWF P)
+theorem tcvl_of_params {O : Oracle} {P : Program} (hTW : O.Answered)
     {tenv : List TypeBinding} : ∀ {xs : List Value} {ps : List Param} {vars : List Binding},
       (∀ x ∈ xs, ∀ T ∈ param_types ps, ∀ vars, openAns O (.has_type P (.Env tenv vars) x T) = true →
         TCV O P (erase (Intended.resolveT tenv T)) x) →
@@ -274,7 +274,7 @@ theorem tcvl_of_params {O : Oracle} {P : Program} (hTW : O.TypingWF P)
     exact .cons (ih x (.head _) T (.head _) _ h.1)
       (tcvl_of_params hTW (fun y hy U hU => ih y (.tail _ hy) U (.tail _ hU)) h.2)
 
-theorem tcvl_of_sigma {O : Oracle} {P : Program} (hTW : O.TypingWF P)
+theorem tcvl_of_sigma {O : Oracle} {P : Program} (hTW : O.Answered)
     {tenv : List TypeBinding} {U : Ty} : ∀ {ps : List Param} {xs : List Value}
       {vars : List Binding},
       (∀ x ∈ xs, ∀ T, T ∈ param_types ps ∨ T = U → ∀ vars,
@@ -319,7 +319,7 @@ theorem mem_resolveP {tenv : List TypeBinding} : ∀ {ps : List Param} {T : Ty},
 function types are values of type-checked closures of it. -/
 theorem tcv_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
-    (hTW : O.TypingWF (.Program fs cs ss is eqs ft)) (v : Value) (tenv : List TypeBinding)
+    (hTW : O.Answered) (v : Value) (tenv : List TypeBinding)
     (T : Ty) (vars : List Binding)
     (hT : tcvTy ss (tcvSorts cs ss)
       (erase (Intended.resolveT tenv T)) = true)
@@ -331,7 +331,8 @@ theorem tcv_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List C
       (∃ ps b e, v = .ClosureV ps b e) →
       TCV O (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv t)) v := by
     rintro t h ⟨ps, b, e, rfl⟩
-    rw [hTW.admitted, Intended.soundRest_resolve_eq hO.toSoundRest] at h
+    replace h := admissible_of_admitted h
+    rw [Intended.soundRest_resolve_eq hO.toSoundRest] at h
     exact (tcv_of_admissible hO.toSoundRest h).choose_spec.2
   cases T with
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | RoundingModeType

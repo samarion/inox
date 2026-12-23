@@ -4472,7 +4472,7 @@ theorem neEmpty_sound {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answe
     · cases hv
 
 /-- The facts of `varFacts` hold where the variables have values of their types. -/
-theorem varFacts_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem varFacts_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
     {vs : List Value} {bs : List Binding} {E : Ty → List Binding}
     (hvs : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
       O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = false) ∨

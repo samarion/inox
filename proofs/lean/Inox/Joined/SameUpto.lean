@@ -366,7 +366,7 @@ def TakesSame (O : Oracle) (P : Program) (ps : List Param) (b : Expr) (e : Env) 
 
 /-- A closure is congruent where it takes arguments that are the same to results that are, whatever
 the answers to the questions that agree with determination. -/
-theorem congruent_of_takesSame {P' : Program} (hTW : O.TypingWF P') {ps : List Param} {b : Expr}
+theorem congruent_of_takesSame (hTW : O.Answered) {ps : List Param} {b : Expr}
     {e : Env} (h : ∀ qa, O.ConsistentC qa → TakesSame (O.withAnswers qa) P ps b e) :
     O.congruent P (.ClosureV ps b e) = true := by
   refine hTW.detC (.congruent P (.ClosureV ps b e)) _ (hTW.step fun qa hqa => ?_)

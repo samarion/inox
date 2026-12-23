@@ -296,13 +296,22 @@ theorem typed_lt
   | FPCast ex m r a | FPToBV ex m r a =>
     simp only [type_of] at hT
     split at hT
-    · rename_i hr; cases hT
+    · rename_i hr; cases hT; replace hr := hr.2
       obtain ⟨t, hta⟩ := is_some_type_inv hr.2
       obtain ⟨ha, -⟩ := scalar_1_inv hta
       have er := ihc r (is_type_inv hr.1); have ea := ihc a ha
       exact ⟨by simp [noBag], fun h => by simp only [bagsOk, Bool.and_eq_true]; exact ⟨er.2 h, ea.2 h⟩⟩
     · cases hT
-  | FPFromBinary ex m a | FPToReal a =>
+  | FPFromBinary ex m a =>
+    simp only [type_of] at hT
+    split at hT
+    · rename_i hr; cases hT
+      obtain ⟨t, hta⟩ := is_some_type_inv hr.2
+      obtain ⟨ha, -⟩ := scalar_1_inv hta
+      have ea := ihc a ha
+      exact ⟨by simp [noBag], fun h => by simp only [bagsOk]; exact ea.2 h⟩
+    · cases hT
+  | FPToReal a =>
     simp only [type_of] at hT
     split at hT
     · rename_i hr; cases hT
@@ -311,7 +320,17 @@ theorem typed_lt
       have ea := ihc a ha
       exact ⟨by simp [noBag], fun h => by simp only [bagsOk]; exact ea.2 h⟩
     · cases hT
-  | BVNarrowingCast a w | BVWideningCast a w | BVUnsignedToSigned a | BVSignedToUnsigned a
+  | BVNarrowingCast a w | BVWideningCast a w =>
+    simp only [type_of] at hT
+    split at hT
+    · rename_i ha
+      split at hT
+      · cases hT
+        have ea := ihc a ha
+        exact ⟨by simp [noBag], fun h => by simp only [bagsOk]; exact ea.2 h⟩
+      · cases hT
+    · cases hT
+  | BVUnsignedToSigned a | BVSignedToUnsigned a
   | BVToInt a =>
     simp only [type_of] at hT
     split at hT
@@ -319,7 +338,14 @@ theorem typed_lt
       have ea := ihc a ha
       exact ⟨by simp [noBag], fun h => by simp only [bagsOk]; exact ea.2 h⟩
     · cases hT
-  | IntToBV w sg a | StringLength a =>
+  | IntToBV w sg a =>
+    simp only [type_of] at hT
+    split at hT
+    · rename_i ha; cases hT
+      have ea := ihc a (is_type_inv ha.2)
+      exact ⟨by simp [noBag], fun h => by simp only [bagsOk]; exact ea.2 h⟩
+    · cases hT
+  | StringLength a =>
     simp only [type_of] at hT
     split at hT
     · rename_i ha; cases hT
@@ -435,7 +461,7 @@ theorem typed_lt
       | some u =>
         simp only [ha, hb] at hT
         split at hT
-        · cases hT
+        · obtain rfl := comparing_inv hT
           have ea := ihc a ha; have eb := ihc b hb
           exact ⟨by simp [noBag], fun h => by
             simp only [bagsOk, Bool.and_eq_true]; exact ⟨ea.2 h, eb.2 h⟩⟩
@@ -577,16 +603,21 @@ theorem typed_lt
       split at hT
       · rename_i hb
         split at hT
-        · cases hT
+        · obtain rfl := comparing_inv hT
           have ea := ihc a ha; have eb := ihc b hb
           exact ⟨by simp [noBag], fun h => by
             simp only [bagsOk, Bool.and_eq_true]; exact ⟨ea.2 h, eb.2 h⟩⟩
         · cases hT
       · cases hT
     · cases hT
-  | SetIntersection a b | SetUnion a b | SetDifference a b =>
+  | SetUnion a b =>
     simp only [type_of] at hT
     obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv hT
+    have ea := ihc a ha; have eb := ihc b hb
+    exact ⟨ea.1, fun h => by simp only [bagsOk, Bool.and_eq_true]; exact ⟨ea.2 h, eb.2 h⟩⟩
+  | SetIntersection a b | SetDifference a b =>
+    simp only [type_of] at hT
+    obtain ⟨t, ha, hb, rfl⟩ := set_op_type_inv (comparing_set_inv hT)
     have ea := ihc a ha; have eb := ihc b hb
     exact ⟨ea.1, fun h => by simp only [bagsOk, Bool.and_eq_true]; exact ⟨ea.2 h, eb.2 h⟩⟩
   | FiniteBag es base =>
@@ -642,7 +673,7 @@ theorem typed_lt
     split at hT
     · rename_i v2 hd
       split at hT
-      · rename_i hc; cases hT
+      · rename_i hc; obtain rfl := comparing_inv hT
         have ed := ihc d hd
         have hk : noBag N kt = true ∧ noBag N vt = true := by
           simp only [anyE, Bool.or_eq_false_iff] at hg; simp only [nbq] at hg
@@ -660,7 +691,7 @@ theorem typed_lt
       split at hT
       · rename_i k2 hb
         split at hT
-        · cases hT
+        · obtain rfl := comparing_inv hT
           have ea := ihc a ha; have eb := ihc b hb
           refine ⟨?_, fun h => by simp only [bagsOk, Bool.and_eq_true]; exact ⟨ea.2 h, eb.2 h⟩⟩
           have := ea.1; simp only [noBag, Bool.and_eq_true] at this; exact this.2
@@ -676,7 +707,7 @@ theorem typed_lt
         split at hT
         · rename_i v2 hc
           split at hT
-          · cases hT
+          · obtain rfl := comparing_inv hT
             have ea := ihc a ha; have eb := ihc b hb; have ec := ihc c hc
             exact ⟨ea.1, fun h => by
               simp only [bagsOk, Bool.and_eq_true]; exact ⟨⟨ea.2 h, eb.2 h⟩, ec.2 h⟩⟩

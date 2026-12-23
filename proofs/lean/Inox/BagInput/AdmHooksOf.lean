@@ -59,6 +59,16 @@ theorem instances_declared {fs : List FunDef} {cs : List Constructor} {ss : List
       · cases h1
     · exact instances_declared hfun h2 g us ts u hm
 
+/-- The scalars of the elements of every stage are their own encodings. -/
+theorem primSame_relAt {O : Oracle} {C : Coverage} {R0 Re : InputRead} : PrimSame (relAt O C R0 Re) := by
+  have h : ∀ n, PrimSame (stage O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C) n) := by
+    intro n
+    induction n with
+    | zero => intro _ _ _ h; exact h.elim
+    | succ n ih => intro _ _ _ h hp; exact rel_prim ih h hp
+  intro i v v' ⟨n, hn⟩ hp
+  exact h n i v v' hn hp
+
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
@@ -73,10 +83,10 @@ theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW hok h hi hc
   have hF := progFit_of hb hpf hef
   intro gt hgt
-  exact qHooksD hB.toBaseCore hF hgt hO.toSoundRest (fun _ => rfl)
+  exact qHooksD hB.toBaseCore hF hgt hO.toSoundRest primSame_relAt
     (fun t ht => by show erase (erase t) = t; rw [erase_erase, ht]) refines_erase_self
     (fun x e hx => hx ▸ freshOf_not_free e) rfl (fun x t => fv_erase x t)
-    (fun t ht => declared_erase _ _ ht) (fun s ⟨d, hd⟩ => ⟨d, hF.sort s d hd⟩) ⟨_, hF.wrap.2⟩
+    (fun t ht => declared_erase _ _ ht)
     (declCheck_ctors hdc)
     (instances_declared (fun g nm tparams ids pts r body hl =>
       ⟨(hF.funs g nm tparams ids pts r body hl).1, declCheck_funs hdc g nm tparams ids pts r body hl⟩) hgt)

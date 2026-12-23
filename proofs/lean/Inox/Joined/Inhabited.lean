@@ -318,7 +318,8 @@ def _root_.Inox.Semantics.Oracle.AdmitsConsts (O : Oracle) (P : Program) : Prop 
     admitted O P (.FunctionType Ts U) (constV Ts v) = true
 
 theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsConsts {P' : Program} (hT : O.TypingWF P') :
-    O.AdmitsConsts P' := fun _ _ _ h => by rw [hT.admitted]; exact h
+    O.AdmitsConsts P' := fun _ _ _ h => by
+    simp only [constV] at h ⊢; rw [hT.admitted]; exact h
 
 open Classical in
 /-- A type of `inhabitedR` has a value, which is the same as itself if `r`. -/

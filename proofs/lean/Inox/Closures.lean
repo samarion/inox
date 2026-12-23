@@ -5250,7 +5250,7 @@ theorem ruleV_sound {fns : List FunDef}
 
 /-- `bodyFacts_hold` of a program of the constructors `cs` and the sorts `ss`. -/
 theorem bodyFacts_program {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.TypingWF P)
+    {is : List Interpretation} {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.Answered)
     (hP : P = .Program fns cs ss is eqm ft) (Fs : List Fact) (ps : List Param) :
     BodyFacts O P Fs (bodyFacts cs ss Fs ps) ps := by
   subst hP; exact bodyFacts_hold hO hTW Fs ps
@@ -5259,7 +5259,7 @@ theorem bodyFacts_program {fns : List FunDef} {cs : List Constructor} {ss : List
 closures. -/
 theorem stepV_refines {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (_hTW : O.Answered)
+    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.Answered)
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (s : Step) (Fs : List Fact) (p : List Nat) (e e1 : Expr)
     (h : stepV cs ss fns fe s Fs p e = some e1) :
@@ -5299,7 +5299,7 @@ theorem stepV_refines {fns : List FunDef}
 stuckness. -/
 theorem stepQ_sound {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.TypingWF P) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.Answered) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (s : Step) (Fs : List Fact) (B : List Id) (p : List Nat) (e e1 : Expr)
     (h : stepQ cs ss fns fe s Fs B p e = some e1) :
     RefinesG (O := O) (P := P) (S := true) Fs [] e e1 ∧ StuckG (O := O) (P := P) Fs B [] e e1 := by

@@ -6,7 +6,6 @@ import Inox.RelOracle
 import Inox.ResolvedTyping
 import Inox.CoverageMove
 import Inox.FnsData
-import Inox.Joined.FunRec
 
 /-!
 # The input with bags and its encoding: soundness
@@ -305,7 +304,7 @@ theorem elemOk_all {C : Coverage} (h : elemsOk C = true) (i : Nat) :
         simp only [Bool.and_eq_true, decide_eq_true_eq] at this
         exact absurd this.1 hi
     have hn : C.sig.elems[i]? = none := List.getElem?_eq_none (by omega)
-    have hT : elemTy C.elems i = .IntegerType := by simp [elemTy, hl]
+    have hT : elemTy C.elems i = .IntegerType := by simp [Input.elemTy, hl]
     have hk : C.sig.sig.elemKind i = .elem i := by simp [CSig.sig, hn]
     have hf : C.sig.sig.flatElem i = false := by simp [CSig.sig, hn]
     have hq : C.sig.sig.quant i = false := by simp [CSig.sig, hn]

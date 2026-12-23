@@ -335,7 +335,8 @@ that what `enc` makes of an expression of the type `T` relates to it by `Encodes
 `T`, with `cl = true`, so that the encoding evaluates only where the expression does. Where a bag
 of one element has a multiplicity that isn't a positive literal, `enc` binds the element to a
 variable before it tests the multiplicity, so that an element that fails makes the encoding fail
-too.
+too. A multiplicity calls `get` on the element and then on the tree of the bag, for the same reason:
+evaluation goes through the arguments of a call in order.
 A bag of several elements adds each element after the first by binding the bag so far, the
 element and its multiplicity to variables and setting the multiplicity of the element in the tree
 (`snocs`, `Encodes.snoc`).
@@ -2166,6 +2167,9 @@ n)`, is encoded as the bag of the `Node` of a `Leaf` and of the `Elem` of `e` an
 elements before it, of which there are none): `Encodes.single`, which
 `encodesCheck` checks. The operand of an operation is the tree of a bag: the
 tree that a bag is built of, or the field `tree` of another bag (`IsOperand`).
+A multiplicity, `(bag.multiplicity e b)`, is encoded as the call `(get e' (tree b'))`, whose first
+argument is the element, so that the encoding evaluates the element before the bag, as the input
+does: an element that fails makes the multiplicity fail even where the bag doesn't end.
 
 The constraints of `expressions/bags` with one bag operation, and those with
 bag literals of one element, have no solution so.

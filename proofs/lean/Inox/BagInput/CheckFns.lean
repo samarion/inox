@@ -18,13 +18,14 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.
 def ownFuel : Nat := 1000
 
 /-- The computed hypotheses of `no_solution_fns`, each with its name. -/
-def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
+noncomputable def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
     (G0 : List Instance) (R0 Re : InputRead) : List (String × Bool) :=
   [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
     ("the elements of bags are those of the coverage", sigOfCheck C),
     ("the definitions fit the coverage", fitCheck C R0),
     ("the compared functions are of types of the input", fnKindsDeclaredCheck C R0),
     ("the input doesn't use the datatype of the encoder", plainCheck C.names R0),
+    ("the sorts have the type parameters of the coverage", sortArityCheck C R0),
     ("the input declares its types", declCheck R0),
     ("the encoder's functions on bags are as defined",
       bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program),
@@ -43,7 +44,7 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
     ("the sorts whose fields hold functions are encoded", fnSortsOk C R0 Re)]
 
 /-- Whether the hypotheses of `no_solution_fns` that are computed hold. -/
-def checkFns (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
+noncomputable def checkFns (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
     (G0 : List Instance) (R0 Re : InputRead) : Bool := (fnsChecks L C lams es G0 R0 Re).all (·.2)
 
 section
@@ -58,6 +59,7 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
   fit : fitCheck C R0 = true
   fnDeclared : fnKindsDeclaredCheck C R0 = true
   plain : plainCheck C.names R0 = true
+  arity : sortArityCheck C R0 = true
   declared : declCheck R0 = true
   bags : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true
   eqFns : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true
@@ -74,14 +76,14 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
 theorem checkFns_sound (h : checkFns L C lams es G0 R0 Re = true) : FnsChecked L C lams es G0 R0 Re := by
   simp only [checkFns, fnsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h1, h2, h3, hfd, hpl, hd, hb, hef, hpf, h4, h5, h6, h7, h8, h9, h10, hfs⟩ := h
-  refine ⟨h1, h2, h3, hfd, hpl, hd, hb, hef, hpf, h4, h5, h6, h7, fun e => h8 ?_, h9, h10, hfs⟩
+  obtain ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, h4, h5, h6, h7, h8, h9, h10, hfs⟩ := h
+  refine ⟨h1, h2, h3, hfd, hpl, har, hd, hb, hef, hpf, h4, h5, h6, h7, fun e => h8 ?_, h9, h10, hfs⟩
   simp only [InputRead.program, Program.Program.injEq] at e
   rw [e.2.1]
 
 /-- **`checkFns` decides that the input has no solution where the encoded input has none.** What is
-left is about evaluation, not about the certificate: the lambdas of the input have encodings (`LamsEnc`), evaluation keeps closures admissible in the encoded program
-(`Keeps`), and the input admits its lambdas. -/
+left is about evaluation, not about the certificate: the lambdas of the input have
+encodings (`LamsEnc`), evaluation keeps closures admissible in the encoded program (`Keeps`), and the input admits its lambdas. -/
 theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (hi : Re.interps = mergeInterps C.plain.sig Re) (h : checkFns L C lams es G0 R0 Re = true)
@@ -107,7 +109,7 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     ∀ vs, ¬ InputSolution O R0 vs := by
   have H := checkFns_sound h
   have hf : FnsForward O C R0 Re Ls := fnsForward_of_checks hO hTW0 hok H.cover hi H.sig
-    (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.declared H.bags H.prog H.eqFns hL
+    (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.arity H.declared H.bags H.prog H.eqFns hL
   exact no_solution_fns hO hTW hR hE hTW0 hTWF hok H.cover hi (by rw [hi]; exact H.merges) H.fit H.sig
     (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).2.1 H.own H.elems hk hp H.fns H.fnSorts hin hno
 

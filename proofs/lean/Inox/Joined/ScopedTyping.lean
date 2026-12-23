@@ -3,6 +3,7 @@ import Inox.ScopedSubst
 import Inox.BoundTyping
 import Inox.Joined.FreeVars
 import Inox.Joined.TypedClosures
+import Inox.Joined.LamTREval
 
 /-!
 # Lambdas that name no type parameter
