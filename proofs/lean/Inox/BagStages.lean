@@ -137,7 +137,7 @@ theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
     exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt
   | set t t' xs xs' hl _ ht ih => exact .set t t' xs xs' hl ih ht
-  | prop p p' he hT hd _ ih => exact .prop p p' he hT hd ih
+  | prop p p' he hcl hT hd _ ih => exact .prop p p' he hcl hT hd ih
 
 /-- Finitely many facts that hold from some stage on hold at one. -/
 theorem exists_stage {α : Type _} {p : Nat → α → Prop} (hm : ∀ n m x, n ≤ m → p n x → p m x) :
