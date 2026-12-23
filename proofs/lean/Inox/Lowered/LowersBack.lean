@@ -1433,6 +1433,37 @@ theorem strictL_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Progr
 
 end
 
+/-- Where `a` runs out of fuel, an expression that always evaluates what `a` can run out of fuel on has
+no value. -/
+theorem drop_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
+    {fuel : Int}
+    (hni : ∀ c tps vs, ni c tps = true → fconstructA A G O P fuel env c tps vs ≠ .OutOfFuel)
+    {e : Expr} : ∀ (n : Nat) (a : Expr), dropB ni n Γ a e = true →
+      fevalA A G O P fuel env a = .OutOfFuel → fevalA A G O P fuel env e = .Stuck ∨
+        fevalA A G O P fuel env e = .OutOfFuel
+  | 0, _, h, _ => by simp [dropB] at h
+  | n + 1, a, h, ha => by
+    unfold dropB at h
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact strict_oof hO hΓ hni ha _ _ h
+    · split at h
+      · next c tps es h =>
+        simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
+        obtain ⟨x, hx, hxs⟩ : ∃ x ∈ es, fevalA A G O P fuel env x = .OutOfFuel := by
+          rw [fevalA] at ha
+          split at ha
+          · next vs _ => exact absurd ha (hni c tps vs h.1)
+          · cases ha
+          · next hs => exact list_oof hs
+        rcases h.2 x hx with ht | hd
+        · obtain ⟨v, hv, -⟩ := total_ok hO (A := A) (G := G) (O := O) (P := P) hΓ
+            (totalB_sound ht) fuel
+          rw [hv] at hxs; cases hxs
+        · exact drop_oof hO hΓ hni n x hd hxs
+      · cases h
+
 /-- `BackHyps.unint` and `BackHyps.unintT`, of an uninterpreted function at its type arguments. -/
 theorem BackHyps.unintA {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
     {Cd : Vals} {CT : DCodes} (H : BackHyps G O Ps P S C Cd CT) {f c g : Id} {θ : List Ty}
@@ -1483,7 +1514,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
           hO hΓ.has ht N
         rw [hva] at ha; cases ha
       · -- the body has a value, as what it is lowered to does, so its operand has one
-        rcases strict_oof hO hΓ.has (H.hC.noInv_nof hSP) ha m b' ht with h1 | h1
+        rcases drop_oof hO hΓ.has (H.hC.noInv_nof hSP) m _ ht ha with h1 | h1
         · obtain ⟨M, hM⟩ := H.stuckAt hb Bf env env' hΓ hTy N h1
           have h2 := hM (max M fuel) (by omega)
           rw [(Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO
@@ -3382,7 +3413,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
         · obtain ⟨va, hva, -⟩ := total_ok (A := asmC noGraph O Ps) (G := noGraph) (O := O) (P := Ps)
             hO hΓ.has ht N
           rw [hva] at hoa; cases hoa
-        · rcases strict_oof hO hΓ.has (H.hC.noInv_nof hSP) hoa m b0 ht with h1 | h1
+        · rcases drop_oof hO hΓ.has (H.hC.noInv_nof hSP) m _ ht hoa with h1 | h1
           · obtain ⟨M, hM⟩ := H.stuckAt (hs0 hst) Bf env env' hΓ hTy N h1
             have h2 := hM (max M fuel) (by omega)
             rw [(Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) hO

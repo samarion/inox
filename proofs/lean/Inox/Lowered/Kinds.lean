@@ -4400,6 +4400,14 @@ def strictL (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)
 
 end
 
+/-- `strictB`, also of an expression that isn't an operand of `e`, a construction by constructors of `ni`:
+it can't get stuck (`totalB`) but in the arguments that `e` always evaluates. -/
+def dropB (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
+  | 0, _, _, _ => false
+  | n + 1, Γ, a, e => strictB ni 1000 Γ a e || match a with
+    | .ADT c tps es => ni c tps && es.all fun x => totalB 1000 Γ x .any || dropB ni n Γ x e
+    | _ => false
+
 /-- The values of the lets of `ds` can't get stuck (`TotalK`) where the variables of `Γ` have values
 of their kinds and those of the lets before each have any values. -/
 def LetsTotal : (Id → Option (Expr × LK)) → List (Id × Expr) → Prop

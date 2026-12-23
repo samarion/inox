@@ -200,6 +200,36 @@ theorem list_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
     · next he => exact ⟨e, .head _, he⟩
     · cases h
 
+/-- Where `a` gets stuck, so does an expression that always evaluates what `a` can get stuck on. -/
+theorem drop_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
+    {fuel : Int}
+    (hni : ∀ c tps vs, ni c tps = true → ∃ v, fconstructA A G O P fuel env c tps vs = .Ok v)
+    {e : Expr} : ∀ (n : Nat) (a : Expr), dropB ni n Γ a e = true →
+      fevalA A G O P fuel env a = .Stuck → fevalA A G O P fuel env e = .Stuck
+  | 0, _, h, _ => by simp [dropB] at h
+  | n + 1, a, h, ha => by
+    unfold dropB at h
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact strict_stuck hO hΓ (fun c tps vs hc h' => by
+        obtain ⟨v, hv⟩ := hni c tps vs hc; rw [hv] at h'; cases h') ha _ _ h
+    · split at h
+      · next c tps es h =>
+        simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h
+        obtain ⟨x, hx, hxs⟩ : ∃ x ∈ es, fevalA A G O P fuel env x = .Stuck := by
+          rw [fevalA] at ha
+          split at ha
+          · next vs _ => obtain ⟨v, hv⟩ := hni c tps vs h.1; rw [hv] at ha; cases ha
+          · next hs => exact list_stuck hs
+          · cases ha
+        rcases h.2 x hx with ht | hd
+        · obtain ⟨v, hv, -⟩ := total_ok hO (A := A) (G := G) (O := O) (P := P) hΓ
+            (totalB_sound ht) fuel
+          rw [hv] at hxs; cases hxs
+        · exact drop_stuck hO hΓ hni n x hd hxs
+      · cases h
+
 theorem nth_ok_of {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ {es : List Expr} {vs : List Value} {i : Int} {e : Expr},
       feval_listA A G O P fuel env es = .Ok vs → nthE es i = some e → nth vs i ≠ .Stuck
@@ -1082,7 +1112,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       rcases ht hSP with ht | ⟨m, ht⟩
       · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
       · exact ihb Bf env env' hΓ hTy fuel hfn
-          (strict_stuck hO (envOk_all hΓ).has (hC.noInv_nof hSP) hsa m b' ht)
+          (drop_stuck hO (envOk_all hΓ).has (hC.noInv_ok hSP) m _ ht hsa)
     · cases hst
   case lamLet a b0 x c k hl args hvar hfr ht =>
     intro Bf env env' hΓ hTy fuel hfn hst
@@ -3322,7 +3352,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       rcases ht (by simpa [LSig.at] using hSP) a ha' with ht | ⟨hst, m, ht⟩
       · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
       · exact ihs hst Bf env env' hΓ hTy fuel hfn
-          (strict_stuck hO (envOk_all hΓ).has (hC.noInv_nof hSP) hsa m b0 ht)
+          (drop_stuck hO (envOk_all hΓ).has (hC.noInv_ok hSP) m _ ht hsa)
     · cases hs
   case beta ps b es e' k0 hβ hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
