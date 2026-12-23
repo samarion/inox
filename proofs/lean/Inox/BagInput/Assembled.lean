@@ -1,0 +1,69 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Inox.BagInput.Functions
+import Inox.BagInput.EncodedAdmits
+
+/-!
+# A solution of the input with bags gives an oracle and a solution of the encoded input
+
+`solution_admitsLams`: where the checks of the coverage hold, a solution of the input with bags gives
+an oracle that is sound, answered and respecting, admits the closures of lambdas `es` of the encoded
+input (`Oracle.AdmitsLams`; `InputRead.lams Re` in the assembly), and under which the encoded input has a solution. This is the form that
+`linkedWhy_sound` takes.
+
+The oracle is `fnOracle`. The facts that remain to be derived from checks are hypotheses here:
+`FnsForward` (from `fnsForward_of`, where `AdmHooks` and `Ann` remain), `FnsEncoded` (where `congr`
+remains), and the hypotheses of `encOracle_admitsLams` for the lambdas of the encoded input.
+-/
+
+namespace Inox.BagInput
+
+open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
+
+section
+variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
+
+/-- **A solution of the input with bags gives an oracle that admits the lambdas of the encoded input
+and a solution of the encoded input under it**, where the checks hold. -/
+theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
+    (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
+    (htot : R0.total = Re.total)
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
+    (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
+    (ha : ∀ ks k f f', Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
+        (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) (.fn ks k) f f' →
+      FnTyping.ApplyBack (fnOracle O C R0 Re Ls) R0.program Re.program
+        (fun vs vs' => Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
+          (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) (.tuple ks) (.TupleV vs)
+          (.TupleV vs'))
+        (Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
+          (elemsAt C) (fun _ => False) (sigOf C) k) f f')
+    {S : CSig} (hS : S.sig = sigOf C) {Te : Types} {g : List (Id × Kind) → Expr → Kind}
+    {lams : List (List Param × Expr)} {es : List LamEntry}
+    (hcl : capLamsCheck C.names S Te g lams C.fnKinds es = true)
+    (hG : ∀ T k, (T, k) ∈ C.fnKinds → ∀ ts u, encTy C.names T = .FunctionType ts u →
+      (∀ t ∈ ts, intOrBool t = true) → intOrBool u = true →
+      T = .FunctionType ts u ∧ k = .fn (ts.map ibKind) (ibKind u))
+    (hA : ∀ t k, (t, k) ∈ C.fnKinds → Admits (fnOracle O C R0 Re Ls) R0.program Re.program C.names
+      (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) t k)
+    (hTy : TysAt O C.names (TeOf Te) (elemsAt C) [] [])
+    (hArg : ∀ ts : List Ty, (∀ t ∈ ts, intOrBool t = true) → (sigOf C).cmpArgs (ts.map ibKind) = true →
+      ArgTy (sigOf C) C.names (fun i T => T = elemsAt C i) (.TupleType ts) (.tuple (ts.map ibKind)))
+    (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u vars,
+      (∀ x kx, (capKinds C.names C.fnKinds ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
+        ∃ v, lookup_var vars x = .Ok v ∧ CapQ O R0.program C.names C.fnKinds ctx x v) →
+      admitted O R0.program (.FunctionType (param_types ps) u) (.ClosureV ps b (.Env [] vars)) = true)
+    (hP : ∀ ps b ctx, (ps, b, ctx) ∈ es → ∀ t vs,
+      (¬ ∃ T k, (T, k) ∈ C.fnKinds ∧ t = encTy C.names T) →
+      O.admits Re.program t (.ClosureV ps b (.Env [] vs)) = true)
+    {vs : List Value} (hs : Solves O R0 vs) :
+    ∃ O1 : Oracle, O1.Sound ∧ O1.Answered ∧ O1.Respects ∧ O1.AdmitsLams Re.program es ∧
+      ∃ vs', InputSolution O1 Re vs' := by
+  have hsame : FnTyping.SameFns R0.program Re.program := by
+    simp only [FnTyping.SameFns, InputRead.program, htot]
+  refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
+    encOracle_respects hO hTW hR hne, ?_, solution_fns hO hTW hR hok h hc hne htot hf he hs⟩
+  exact encOracle_admitsLams hO hTW hR hne hsame ha hS hcl hG hA hTy hArg hin hP
+
+end
+
+end Inox.BagInput
