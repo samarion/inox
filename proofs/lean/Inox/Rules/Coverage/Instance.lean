@@ -130,19 +130,19 @@ termination_by sizeOf p
 
 /-- A term that the literals give a value reduces to it. -/
 theorem red_of_known {K : List (SmtTerm × Bool)} {t : SmtTerm} {b : Bool}
-    (h : known K t = some b) : red K t = .Boolean b := by
+    (h : Inox.known K t = some b) : red K t = .Boolean b := by
   unfold red
   split <;> simp only [lookupOr, h]
 
 /-- An equality of a term with itself reduces to true, unless the literals make it false. -/
 theorem red_eq_self {K : List (SmtTerm × Bool)} {x : SmtTerm}
-    (h : known K (.eq x x) = none) : red K (.eq x x) = .Boolean true := by
+    (h : Inox.known K (.eq x x) = none) : red K (.eq x x) = .Boolean true := by
   simp only [red, lookupOr, h, eqR, ite_true]
 
 /-- An equality whose sides reduce to the same term reduces to true, unless the literals give it a
 value. -/
 theorem red_eq_same {K : List (SmtTerm × Bool)} {x y : SmtTerm}
-    (h : known K (.eq x y) = none) (hxy : red K x = red K y) : red K (.eq x y) = .Boolean true := by
+    (h : Inox.known K (.eq x y) = none) (hxy : red K x = red K y) : red K (.eq x y) = .Boolean true := by
   simp only [red, lookupOr, h, eqR, hxy, ite_true]
 
 /-! ## What `verifyS` accepts -/
@@ -157,7 +157,7 @@ theorem verifyS_eq (K : List (SmtTerm × Bool)) (φ : SmtTerm) :
       | .imp p q => (decide (__smtx_typeof p = .Bool) && decide (__smtx_typeof q = .Bool) &&
           verifyUnder (fun K' => verifyS eqs starts K' q) K p)
       | φ => (decide (red K φ = .Boolean true) || eqInstS eqs starts K φ || congEq K φ ||
-          setSplit K φ || clash K) := by
+          setSplit K φ || Inox.clash K) := by
   cases φ <;> rfl
 
 /-- A term that is no implication, and reduces to true, is accepted. -/
@@ -171,17 +171,17 @@ theorem verifyS_of_red {K : List (SmtTerm × Bool)} {φ : SmtTerm}
 
 /-- The literals clash where they make an equality of a term with itself false. -/
 theorem clash_of_eq_self_false {K : List (SmtTerm × Bool)} {x : SmtTerm}
-    (h : known K (.eq x x) = some false) : clash K = true := by
-  simp only [clash, List.any_eq_true, decide_eq_true_eq]
+    (h : Inox.known K (.eq x x) = some false) : Inox.clash K = true := by
+  simp only [Inox.clash, List.any_eq_true, decide_eq_true_eq]
   refine ⟨(.eq x x, false), known_mem h, ?_⟩
-  simp only [red, lookupOr, known, eqR, ite_true, Bool.not_false]
+  simp only [red, lookupOr, Inox.known, eqR, ite_true, Bool.not_false]
 
 /-- An equality of a term with itself is accepted, whatever the literals. -/
 theorem verifyS_eq_self (K : List (SmtTerm × Bool)) (x : SmtTerm) :
     verifyS eqs starts K (.eq x x) = true := by
   rw [verifyS_eq]
   simp only [Bool.or_eq_true, decide_eq_true_eq]
-  cases hk : known K (.eq x x) with
+  cases hk : Inox.known K (.eq x x) with
   | none => exact Or.inl (Or.inl (Or.inl (Or.inl (red_eq_self hk))))
   | some b =>
     cases b with
@@ -221,12 +221,12 @@ inductive Shape : List (SmtTerm × Bool) → SmtTerm → Prop
 
 /-- A conclusion that the literals make known true. -/
 theorem Shape.known {K : List (SmtTerm × Bool)} {φ : SmtTerm} (hφ : ∀ a b, φ ≠ .imp a b)
-    (h : known K φ = some true) : Shape K φ :=
+    (h : Inox.known K φ = some true) : Shape K φ :=
   .reduced hφ (red_of_known h)
 
 /-- The literals give no value to the terms `ts`. -/
 def GapUnknown (K : List (SmtTerm × Bool)) (ts : List SmtTerm) : Prop :=
-  ∀ t ∈ ts, known K t = none
+  ∀ t ∈ ts, Inox.known K t = none
 
 /-- An equality whose sides reduce to the same term. -/
 theorem Shape.sameRed {K : List (SmtTerm × Bool)} {x y : SmtTerm}
@@ -278,9 +278,9 @@ theorem coveredITX_instance {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {
 
 /-! ## Reductions of the shapes of the roles -/
 
-theorem red_true {K : List (SmtTerm × Bool)} (h : known K (.Boolean true) ≠ some false) :
+theorem red_true {K : List (SmtTerm × Bool)} (h : Inox.known K (.Boolean true) ≠ some false) :
     red K (.Boolean true) = .Boolean true := by
-  cases hk : known K (.Boolean true) with
+  cases hk : Inox.known K (.Boolean true) with
   | none => simp only [red, lookupOr, hk, cmpR]
   | some b =>
     cases b with
@@ -305,31 +305,31 @@ theorem andR_true_right {x : SmtTerm} (hx : __smtx_typeof x = .Bool) :
 
 /-- A conjunction whose left side reduces to true reduces as its right side. -/
 theorem red_and_true_left {K : List (SmtTerm × Bool)} {x y : SmtTerm}
-    (hu : known K (.and x y) = none) (hx : red K x = .Boolean true)
+    (hu : Inox.known K (.and x y) = none) (hx : red K x = .Boolean true)
     (hy : __smtx_typeof (red K y) = .Bool) : red K (.and x y) = red K y := by
   simp only [red, lookupOr, hu, hx, andR_true_left hy]
 
 /-- A conjunction whose right side reduces to true reduces as its left side. -/
 theorem red_and_true_right {K : List (SmtTerm × Bool)} {x y : SmtTerm}
-    (hu : known K (.and x y) = none) (hy : red K y = .Boolean true)
+    (hu : Inox.known K (.and x y) = none) (hy : red K y = .Boolean true)
     (hx : __smtx_typeof (red K x) = .Bool) : red K (.and x y) = red K x := by
   simp only [red, lookupOr, hu, hy, andR_true_right hx]
 
 /-- A negation of a term that reduces to true reduces to false. -/
 theorem red_not_of_true {K : List (SmtTerm × Bool)} {x : SmtTerm}
-    (hu : known K (.not x) = none) (hx : red K x = .Boolean true) :
+    (hu : Inox.known K (.not x) = none) (hx : red K x = .Boolean true) :
     red K (.not x) = .Boolean false := by
   simp only [red, lookupOr, hu, hx]; rfl
 
 /-- A conditional whose condition reduces to true reduces as its then branch. -/
 theorem red_ite_true {K : List (SmtTerm × Bool)} {c a b : SmtTerm}
-    (hu : known K (.ite c a b) = none) (hc : red K c = .Boolean true) :
+    (hu : Inox.known K (.ite c a b) = none) (hc : red K c = .Boolean true) :
     red K (.ite c a b) = red K a := by
   simp only [red, lookupOr, hu, hc]
 
 /-- A conditional whose condition reduces to false reduces as its else branch. -/
 theorem red_ite_false {K : List (SmtTerm × Bool)} {c a b : SmtTerm}
-    (hu : known K (.ite c a b) = none) (hc : red K c = .Boolean false) :
+    (hu : Inox.known K (.ite c a b) = none) (hc : red K c = .Boolean false) :
     red K (.ite c a b) = red K b := by
   simp only [red, lookupOr, hu, hc]
 
@@ -347,7 +347,7 @@ def Lits (K : List (SmtTerm × Bool)) (b : SmtTerm) (k : List (SmtTerm × Bool) 
 /-- The conditions that a failure literal's reduction needs under the literals `K'`: the guard is
 known true, `true` is not known false, and the literals give no value to the compound terms. -/
 def FailOk (K' : List (SmtTerm × Bool)) (b c : SmtTerm) : Prop :=
-  red K' b = .Boolean true ∧ known K' (.Boolean true) ≠ some false ∧
+  red K' b = .Boolean true ∧ Inox.known K' (.Boolean true) ≠ some false ∧
     GapUnknown K' [.eq (.and b (.and (.not c) (.Boolean true))) (.not c),
       .and b (.and (.not c) (.Boolean true)), .and (.not c) (.Boolean true)] ∧
     __smtx_typeof (red K' (.not c)) = .Bool

@@ -67,7 +67,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hF : Defines G (linkProgram R r L0) (qryFun R r L0))
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)
@@ -79,6 +79,8 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     (lamTab R r L0).Means G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
   unfold lamTab
   have hD : Decides O R.program := decides hO hR hTW _
+  have hF0 : Defines G (linkProgram R r L0) (qryFun R r L) := by
+    obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hF
   -- the lambdas of the table are ones of the link of the graph
   have hok : ∀ q ∈ lamCodesOf R r L0, ∃ u e, lamOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) u e = true ∧
@@ -111,7 +113,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     obtain ⟨u, e, he, hqe⟩ := hok q hq
     obtain ⟨rfl, rfl⟩ := lamCode_eq hqe
     simp only [Bool.and_eq_true] at hf
-    refine lamCode_failsAs hO hR hD hTW hL hinst hty hS hP hEB hbs hEnv hw hcalls hV he ?_ hqe
+    refine lamCode_failsAs hO hR hD hTW hL hinst hty hS hP hF0 hbs hEnv hw hcalls hV he ?_ hqe
     obtain ⟨_, rfl | rfl⟩ := hL.link
     · exact (congrFun (congrFun (lamFailOkB_inBs R r _ _) _) _).trans hf.1
     · exact (congrFun (congrFun (lamFailOkB_inBs R r _ _) _) _).trans hf.2

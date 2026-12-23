@@ -210,16 +210,70 @@ def diffPasses [ByResults] (L : Link) : Nat → InputRead → List Id → List (
     if q.1.isEmpty then [] else
       q.1 ++ diffPasses L n (R.addVarsL q.1) (q.1.flatMap (·.ws) ++ known) q.2
 
+/-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
+names, and are where the function values of the definitions differ if they do. Those that are
+function values are applied through the graph of their type. -/
+def Link.addWits (L : Link) (ds : List DiffDef) : Link :=
+  { L with
+    ρ := L.ρ ++ ds.flatMap fun d => d.ws.map fun w => (w, w)
+    ψ := L.ψ ++ ds.flatMap fun d => (d.ws.zip d.Ts).filterMap fun (w, T) =>
+      if isFunArrow T then (fnTyGraph L.fg T).map (w, ·) else none
+    dw := ds.map DiffDef.dw }
+
+/-- The types of the arguments of the function values of the type `T`, and of those that these take
+or return, to the depth `n`. -/
+def argTysOf : Nat → Ty → List Ty
+  | 0, _ => []
+  | n + 1, T => match T with
+    | .FunctionType As B => As ++ (As ++ [B]).flatMap (argTysOf n)
+    | .TupleType Ts | .ADTType _ Ts => Ts.flatMap (argTysOf n)
+    | .SetType A | .BagType A => argTysOf n A
+    | .MapType A B => argTysOf n A ++ argTysOf n B
+    | _ => []
+
+/-- The definition of the variable `y` as any value of the type `T`: as an argument where a function
+value differs from itself. -/
+def anyDef (y : Id) (T : Ty) : DiffDef :=
+  let f := Expr.Lambda [.Param (y ++ "'") T] (.BooleanLiteral true)
+  ⟨f, f, [y], [T], .BooleanType⟩
+
+/-- The definition of a variable of the query, matched with none of the input `R`, that the expression
+`q` of the query only says to be typed, `(assume (typing y) true)`: the solver compares the bodies of
+two lambdas at such values of the types of their parameters. It is a value of the first type of `Ts`
+for which the assumption holds (`typedAsm`). -/
+def anyDefOf [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) (R : InputRead) (L : Link)
+    (q : Expr) : Option DiffDef :=
+  match q with
+  | .Assume a (.BooleanLiteral true) =>
+    ((fvE a).filter fun y => (L.pre y).isNone && (Γs.lookup y).isSome).findSome? fun y =>
+      (Ts.map (anyDef y)).find? fun d => diffStepCheckP R d &&
+        typedAsm (R.addVarsL [d]) (L.addWits [d]) Γs a
+  | _ => none
+
+/-- `anyDefOf` of the expressions of the query, each in the input extended by those before it. -/
+def anyDefs [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) :
+    InputRead → Link → List Expr → List DiffDef
+  | _, _, [] => []
+  | R, L, q :: qs => match anyDefOf Γs Ts R L q with
+    | some d => d :: anyDefs Γs Ts (R.addVars d.ws d.Ts) (L.addWits [d]) qs
+    | none => anyDefs Γs Ts R L qs
+
 /-- The definitions of the arguments of the witnesses of `r` whose definitions are steps, at the
 link `L`: of each witness whose function values are those of expressions of the input
-(`Link.sideOf`) or arguments of other witnesses, of a type of function values. -/
+(`Link.sideOf`) or arguments of other witnesses, of a type of function values, after those of the
+values that the query only types (`anyDefs`). -/
 def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
   if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let ps := (witFsC r (dataOf r) (sigsR r) Γ ++
       witTsOf r (dataOf r) (sigsR r) Γ).map fun w =>
     (w.2.2.1.1, w.2.2.2.1.1, w.2.2.2.2.map Prod.fst)
-  diffPasses L ps.length R [] ps
+  let Ts := (R.final ++ R.query).flatMap fun q => (lamsIn 1000 q).flatMap fun (qs, _) =>
+    (param_types qs).flatMap fun T => T :: argTysOf 100 T
+  let vs := anyDefs Γ (((Ts ++ L.tys.map (·.2.2)).map erase).foldl (init := []) fun acc T =>
+    if acc.any (tyEq 100 T) then acc else acc ++ [T]) R L
+    (queryOf r.tuples (appIds r) r.query)
+  vs ++ diffPasses L ps.length (R.addVarsL vs) (vs.flatMap (·.ws)) ps
 
 theorem diffPass_ok [ByResults] (L : Link) : ∀ (ps : List (Id × Id × List Id)) (R : InputRead)
     (known : List Id), diffsCheckP R (diffPass L R known ps).1 = true
@@ -249,22 +303,34 @@ theorem diffPasses_ok [ByResults] (L : Link) : ∀ (n : Nat) (R : InputRead) (kn
     · rfl
     · exact diffsCheckP_append _ _ _ (diffPass_ok L ps R known) (diffPasses_ok L n _ _ _)
 
+theorem anyDefOf_ok [ByResults] {Γs : List (Id × Ty)} {Ts : List Ty} {R : InputRead} {L : Link}
+    {q : Expr} {d : DiffDef} (h : anyDefOf Γs Ts R L q = some d) : diffStepCheckP R d = true := by
+  unfold anyDefOf at h
+  split at h
+  · obtain ⟨y, -, hy⟩ := List.exists_of_findSome?_eq_some h
+    have h' := List.find?_some hy
+    rw [Bool.and_eq_true] at h'
+    exact h'.1
+  · cases h
+
+theorem anyDefs_ok [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) :
+    ∀ (qs : List Expr) (R : InputRead) (L : Link), diffsCheckP R (anyDefs Γs Ts R L qs) = true
+  | [], _, _ => rfl
+  | q :: qs, R, L => by
+    unfold anyDefs
+    split
+    · next d hd =>
+      rw [diffsCheckP, anyDefOf_ok hd, Bool.true_and]
+      exact anyDefs_ok Γs Ts qs _ _
+    · exact anyDefs_ok Γs Ts qs _ _
+
 theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) :
     diffsCheckP R (witDiffs R r L) = true ∧ (witDiffs R r L = [] ∨ R.extEq = true) := by
   unfold witDiffs
   split
   · exact ⟨rfl, .inl rfl⟩
-  · next h => exact ⟨diffPasses_ok _ _ _ _ _, .inr (by simpa using h)⟩
-
-/-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
-names, and are where the function values of the definitions differ if they do. Those that are
-function values are applied through the graph of their type. -/
-def Link.addWits (L : Link) (ds : List DiffDef) : Link :=
-  { L with
-    ρ := L.ρ ++ ds.flatMap fun d => d.ws.map fun w => (w, w)
-    ψ := L.ψ ++ ds.flatMap fun d => (d.ws.zip d.Ts).filterMap fun (w, T) =>
-      if isFunArrow T then (fnTyGraph L.fg T).map (w, ·) else none
-    dw := ds.map DiffDef.dw }
+  · next h => exact ⟨diffsCheckP_append _ _ _ (anyDefs_ok _ _ _ _ _) (diffPasses_ok _ _ _ _ _),
+      .inr (by simpa using h)⟩
 
 theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :
     ∀ (ds : List DiffDef) {R : InputRead}, O.TypingWF R.program → IsExt R.program →

@@ -49,7 +49,9 @@ assumptions, of local values and of the branches of conditionals whose condition
 def qasms (D : List Data) (S : List Sig) (K : List (SmtTerm × Bool)) :
     List (Id × Ty) → List (native_String × SmtType × SmtTerm) → Expr → List QAsm
   | Γ, σ, .PropAssume p b =>
-    (match p with | .Forall ps q => [⟨Γ, σ, ps, q⟩] | _ => []) ++ qasms D S K Γ σ b
+    (match p with
+      | .Forall ps q => if safeB D S (paramPairs ps ++ Γ) q then [⟨Γ, σ, ps, q⟩] else []
+      | _ => []) ++ qasms D S K Γ σ b
   | Γ, σ, .Assume _ b => qasms D S K Γ σ b
   | Γ, σ, .Let x v b =>
     qasms D S K ((x, tyE D S Γ v) :: Γ)
@@ -180,17 +182,33 @@ theorem qasms_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : Pr
   | @assumeAll Γ x T U q b hB hq hsq _ _ ihb =>
     intro σ bs v hC he a hm
     obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv hO he
-    simp only [qasms, List.cons_append, List.nil_append, List.mem_cons] at hm
+    simp only [qasms, hsq, paramPairs, ↓reduceIte, List.cons_append,
+      List.nil_append, List.mem_cons] at hm
     rcases hm with rfl | hm
     · exact ⟨[(x, T)], bs, rfl, by simp, by simpa using hB, by simp, hq, hsq, hC, hy⟩
     · exact ihb hC he a hm
   | @assumeAlls Γ ps U q b hne hB hn hq hsq _ _ ihb =>
     intro σ bs v hC he a hm
     obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv hO he
-    simp only [qasms, List.cons_append, List.nil_append, List.mem_cons] at hm
+    simp only [qasms, hsq, paramPairs_map, ↓reduceIte, List.cons_append,
+      List.nil_append, List.mem_cons] at hm
     rcases hm with rfl | hm
     · exact ⟨ps, bs, rfl, fun h => by simp [h] at hne, hB, hn, hq, hsq, hC, hy⟩
     · exact ihb hC he a hm
+  | @assumeP Γ p b U hp _ ihb =>
+    intro σ bs v hC he a hm
+    have hn : qasms D S K Γ σ (.PropAssume p b) = qasms D S K Γ σ b := by
+      simp only [qasms]
+      split
+      · next ps q =>
+        simp only [trackB] at hp
+        simp [hp]
+      · rfl
+    rw [hn] at hm
+    obtain ⟨w, he⟩ : ∃ w, fevalA (asmC G O P) G O P n (Env.Env (bind_types [] [] []) bs) b = .Ok w := by
+      rw [fevalA] at he
+      split at he <;> first | exact ⟨_, he⟩ | cases he
+    exact ihb hC he a hm
   | _ => intro σ bs v hC he a hm; simp [qasms] at hm
 
 /-- The quantifiers that the body of the function of a call assumes, with the terms of its arguments
