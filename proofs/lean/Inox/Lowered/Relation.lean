@@ -3,6 +3,7 @@ import Inox.Lowered.Kinds
 import Inox.Lowered.Shape
 import Inox.Lowered.SubstA
 import Inox.FLocal
+import Inox.Joined.FreeVars
 
 namespace Inox.Lowered
 
@@ -744,9 +745,13 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     -- has its typing, which holds of every value of the kind
     (match e' with
     | .Assume (.FunctionInvocation t _ [x']) e0 => !Inox.FMono.propForm e &&
-      (S.valKinds t).any (fun kk => lowersCheck S n Γ e x' kk || match e with
+      ((S.valKinds t).any (fun kk => lowersCheck S n Γ e x' kk || match e with
         | .Application f _ => lowersCheck S n Γ f x' kk
-        | _ => false) && lowersCheck S n Γ e e0 k
+        | _ => false) ||
+        -- or of what a variable of `e` is lowered to
+        (Inox.Joined.fvE e).any fun y => match Γ y with
+          | some (y', ky) => exprEq 1000 y' x' && (S.valKinds t).any (·.eqB ky)
+          | none => false) && lowersCheck S n Γ e e0 k
     | _ => false) || (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     match e, e' with
     | .Error, e' => !S.isPartial || match e' with
@@ -1775,6 +1780,14 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   holds of every value of the kind (`ValTypOk`): the expression lowered as without it. -/
   | valTyp {Γ : Id → Option (Expr × LK)} {t : Id} {kk k : LK} {tpt : List Ty} {e x' e' : Expr}
       (hp : Inox.FMono.propForm e = false) (ht : kk ∈ S.valKinds t) (hx : Lowers S Γ e x' kk)
+      (h : Lowers S Γ e e' k) :
+      Lowers S Γ e (.Assume (.FunctionInvocation t tpt [x']) e') k
+  /-- An expression under the assumption that what a variable `y` of the input is lowered to, `x'`,
+  has the typing `t`, which holds of every value of the kind of `y` (`ValTypOk`): the expression
+  lowered as without it. Inox assumes so the typings of the variables of a constraint, such as those
+  of the values of a type parameter, whose typing is uninterpreted. -/
+  | varTyp {Γ : Id → Option (Expr × LK)} {t y : Id} {kk k : LK} {tpt : List Ty} {e x' e' : Expr}
+      (hp : Inox.FMono.propForm e = false) (hy : Γ y = some (x', kk)) (ht : kk ∈ S.valKinds t)
       (h : Lowers S Γ e e' k) :
       Lowers S Γ e (.Assume (.FunctionInvocation t tpt [x']) e') k
   /-- An application under the assumption that the function value, what `x'` gives, has the typing
