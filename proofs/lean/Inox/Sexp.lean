@@ -283,58 +283,6 @@ partial def substAtoms (σ : List (String × Sexp)) : Sexp → Sexp
   | .atom a => (σ.lookup a).getD (.atom a)
   | .expr es => .expr (es.map (substAtoms σ))
 
-/-- The invariant of the datatype type `T`: its variable and its body at the type arguments. -/
-def invariantOf (defs : List Sexp) (T : Sexp) : Option (String × Sexp) :=
-  let (s, Ts) := match T with
-    | .expr (.atom s :: Ts) => (s, Ts)
-    | .atom s => (s, [])
-    | _ => ("", [])
-  defs.findSome? fun
-    | .expr [.atom "datatype-invariant", .atom p, .atom s', body] =>
-      if s' == s && Ts.isEmpty then some (p, body) else none
-    | .expr [.atom "datatype-invariant",
-        .expr [.atom "par", .expr ps, .atom p, .expr (.atom s' :: _), body]] =>
-      if s' == s && ps.length == Ts.length then
-        let tps := ps.filterMap fun | .atom a => some a | _ => none
-        some (p, substAtoms (tps.zip Ts) body)
-      else none
-    | .expr [.atom "datatype-invariant", .atom s', .atom f] =>
-      if s' == s && Ts.isEmpty then some ("inv.arg", .expr [.atom f, .atom "inv.arg"]) else none
-    | _ => none
-
-/-- The invariant of the datatype type `T` in the terms of a session, at a variable: the call of the
-function of the definitions that is the invariant, or its body, whichever comes first of those that
-`lower` gives. -/
-def loweredInvariant (defs : List Sexp) (lower : String → Sexp → Option Sexp) (T : Sexp) :
-    Option (String × Sexp) := do
-  let (x, p) ← invariantOf defs T
-  let calls := defs.filterMap fun
-    | .expr [.atom "define-fun", .atom f, .expr [.expr [.atom y, T']], .atom "Bool", body] =>
-      if T' == T && substAtoms [(y, .atom x)] body == p then some (.expr [.atom f, .atom x]) else none
-    | _ => none
-  (calls ++ [p]).findSome? fun p => (lower x p).map (x, ·)
-
-/-- The sorts of the variables that the quantifiers of `e` bind. -/
-partial def boundSorts : Sexp → List Sexp
-  | .expr [.atom "forall", .expr bs, b] =>
-    (bs.filterMap fun | .expr [.atom _, S] => some S | _ => none) ++ boundSorts b
-  | .expr es => es.flatMap boundSorts
-  | _ => []
-
-/-- `e` with each quantifier over a sort of `guards` over the values of the sort of which its
-predicate `p` of the variable `x` holds: `(forall ((w S)) (=> p[w/x] b))` in place of
-`(forall ((w S)) b)`, where `guards` has `(S, x, p)`. -/
-partial def guardSorts (guards : List (Sexp × String × Sexp)) : Sexp → Sexp
-  | .expr [.atom "forall", .expr bs, b] =>
-    let preds := bs.filterMap fun
-      | .expr [w, S] => (guards.find? (·.1 == S)).map fun (_, x, p) =>
-        substAtoms [(x, w)] p
-      | _ => none
-    .expr [.atom "forall", .expr bs,
-      preds.foldr (fun p b => .expr [.atom "=>", p, b]) (guardSorts guards b)]
-  | .expr es => .expr (es.map (guardSorts guards))
-  | a => a
-
 /-- The invariants of the datatypes that the declarations `defs` state: the datatype, its type
 parameters, the variable of the invariant and its body. -/
 def datatypeInvariants (defs : List Sexp) : List (String × List String × String × Sexp) :=
