@@ -101,8 +101,8 @@ theorem link_backExtra (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
     BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R)
       (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) where
-  own c s tps ks hk hs := link_noOwnEq (L.accepted R r) R c s tps ks hk
-    (Bool.or_eq_true_iff.mpr (.inl hs))
+  own := eqHalts_of hO (link_elKinds (L.accepted R r) R) (ownHalts_of_noOwn fun c s tps ks hk hs =>
+    link_noOwnEq (L.accepted R r) R c s tps ks hk (Bool.or_eq_true_iff.mpr (.inl hs)))
   app g ks k hg w hw j B hj hB vs vs' hHas hvks := by
     obtain ⟨ha, -, -, hk, hc, -⟩ := accepted_sig_parts L R r
     rw [ha] at hg
