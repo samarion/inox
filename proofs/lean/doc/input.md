@@ -498,7 +498,7 @@ values (sets and bags keep all those that are added to them).
   before gets stuck, the one after does.
 - `StepCtx.lean` starts from the constraint: it keeps the types of the variables
   under its connectives, quantifiers and lets, and takes the step in the Boolean
-  term that it reaches (`stepC`, `stepC_refines`). The rule keeps the value of the
+  term that it reaches (`stepK`, `stepK_refines`). The rule keeps the value of the
   term that it rewrites (`oneWay`), this term type checks, and so does the Boolean
   term after the step.
 
@@ -517,7 +517,8 @@ Two checks at the position of a step in a term go by no rule of values alone:
   compares two terms of any type by the results of their conditions: `true`,
   `false`, stuck or divergent. It evaluates the connectives, conditionals,
   assumptions and lets of both terms from left to right, and tells the results of
-  a condition apart only when it needs them. The types of the variables exclude
+  a condition apart only when it needs them. The conditions under a let have its value
+  in the places of its variable, where they can take it (`bindIn`). The types of the variables exclude
   some of them (`possRes`): a condition that always has a value is not stuck and
   doesn't diverge, and a test for the only constructor of a sort is not `false`.
 - `unfoldCheck` in [`Joined/UnfoldStep.lean`](../Inox/Joined/UnfoldStep.lean)
@@ -531,6 +532,15 @@ the conditions whose values are Booleans and the other propositions, such as
 quantifiers, which hold, fail, or do neither. So negations move through
 conjunctions and disjunctions of any length. Where all functions are total,
 `stepC` takes the rules of propositions that need this too (`truthCheck`).
+
+Propositions also hold and fail alike where they match up to the names of the variables that they
+bind, whatever the types of their terms (`alphaLets` in
+[`Joined/UnfoldProp.lean`](../Inox/Joined/UnfoldProp.lean)), and a call of a proposition does as the
+body of its function at the type arguments (`unfoldAt`), in both directions (`matchCheck`).
+`stepC` takes a step at any position, inside of a term too, where the constraints before and after it
+match so. The value of a let may also take the places of its variable in the bodies of quantifiers,
+which then capture other variables (`inlineProp` in
+[`Joined/InlineLets.lean`](../Inox/Joined/InlineLets.lean)).
 
 A variable has values of its type at all types but those of propositions
 (`ctxTy`), so sets, bags and maps of any elements are among them: the elements of
@@ -548,6 +558,14 @@ exponential in the atoms. Where functions are partial, the body of a
 quantifier that isn't a proposition must be one that never gets stuck
 (`unstuck`), because a step in an argument may turn a body that gets stuck into
 one that diverges.
+
+In the body of a quantifier, the lets around it are known where their values are
+literals, variables or selections of these, which are the same with any fuel
+(`plainTerm` in [`ParamFacts.lean`](../Inox/ParamFacts.lean)).
+
+A step that changes a function value inside of a term that doesn't type check
+(`tcE`) is left out: a term with a call of an uninterpreted function, or with a
+lambda whose body is a proposition.
 
 ### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
 

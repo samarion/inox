@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Closures
+import Inox.Joined.FreeVars
 import Inox.Joined.SimStep
 
 /-!
@@ -73,10 +74,23 @@ def Out.sameAs (keep : Bool) : Out → Out → Compared
     | .term d' => if exprEq 1000 d d' then .ok else .fail
     | _ => .fail
 
-/-- `e` under the lets of `C`, the last of them first. -/
+/-- Whether `a` is a negation of propositions, whose atom is whether it holds. -/
+def isNeg : Expr → Bool
+  | .PropNot _ => true
+  | _ => false
+
+/-- The term `e` with `v` in the place of `x`, or under the let of `x` where it can't take the place. -/
+def bindIn (x : Id) (v e : Expr) : Expr :=
+  if x ∉ fvE e then e else
+  match Inox.Simplified.substL x v 1000 e with
+  | some e' => if isNeg e' then .Let x v e else e'
+  | none => .Let x v e
+
+/-- `e` under the lets of `C`, the last of them first, with their values in the places of their
+variables where these can take them. -/
 def wrapLets : List (Id × Expr) → Expr → Expr
   | [], e => e
-  | (x, v) :: C, e => wrapLets C (.Let x v e)
+  | (x, v) :: C, e => wrapLets C (bindIn x v e)
 
 /-- The result of the atom `a`, if `ρ` has it. -/
 def atomOut (ρ : List (Expr × Res4)) (a : Expr) : Out :=
@@ -158,11 +172,6 @@ noncomputable def atomRes (O : Oracle) (P : Program) (k : Int) (env : Env) : Exp
   | .PropNot a => truth4 (ftruth noGraph O P k env a)
   | a => res4 (feval noGraph O P k env a)
 
-/-- Whether the term is a negation of a proposition. -/
-def isNeg : Expr → Bool
-  | .PropNot _ => true
-  | _ => false
-
 theorem atomRes_of {k : Int} {env : Env} {a : Expr} (h : isNeg a = false) :
     atomRes O P k env a = res4 (feval noGraph O P k env a) := by
   cases a <;> first | rfl | simp [isNeg] at h
@@ -170,7 +179,14 @@ theorem atomRes_of {k : Int} {env : Env} {a : Expr} (h : isNeg a = false) :
 theorem wrapLets_neg : ∀ {C : List (Id × Expr)} {e : Expr}, isNeg e = false →
     isNeg (wrapLets C e) = false
   | [], _, h => h
-  | (_, _) :: C, _, _ => wrapLets_neg (C := C) rfl
+  | (x, v) :: C, e, h => wrapLets_neg (C := C) (by
+    unfold bindIn; split
+    · exact h
+    split
+    · split
+      · rfl
+      · next hn => simpa using hn
+    · rfl)
 
 /-- What the evaluation finds is right for the result `r` of the term. -/
 def Out.Good (O : Oracle) (P : Program) (k : Int) (env : Env) (b : Bool) (o : Out)
@@ -207,6 +223,25 @@ theorem good_cond {k : Int} {env env' : Env} {b : Bool} {o tt ff : Out} {c : Exp
       rw [hc] at h; subst h
       rw [h4 hc]
       cases b <;> simp [Out.cond, Out.Good, res4]
+
+/-- Where the value of the let is defined, the term under it has the value of the term where `x` has
+this value. -/
+theorem bindIn_eval {k : Int} {env : Env} {x : Id} {v e : Expr} {w : Value}
+    (hw : feval noGraph O P k env v = .Ok w) :
+    feval noGraph O P k env (bindIn x v e) = feval noGraph O P k (env_bind env x w) e := by
+  unfold bindIn
+  split
+  · next hx =>
+    obtain ⟨tys, vs⟩ := env
+    refine Inox.FLocal.feval_local (fun z hz => ?_) k
+    have hzx : z ≠ x := fun h => hx (h ▸ fvE_sound e hz)
+    simp only [lookup_var, hzx, dite_false]
+  split
+  · next e' he =>
+    split
+    · simp only [fevalA, hw]
+    · exact (Inox.Simplified.substL_eval Inox.FLocal.asmC_local hw 1000 e e' he).symm
+  · simp only [fevalA, hw]
 
 /-- Terms under the lets of `C` have in `env` the results that they have in `env'`. -/
 def UnderLets (O : Oracle) (P : Program) (k : Int) (env env' : Env) (C : List (Id × Expr)) : Prop :=
@@ -264,8 +299,7 @@ theorem sev_good {ρ : List (Expr × Res4)} {k : Int} {env : Env}
         · next w hw =>
           refine ih b ((x, v) :: C) a _ fun e => ?_
           simp only [wrapLets]
-          rw [hC]
-          simp only [fevalA, hw]
+          rw [hC, bindIn_eval hw]
         all_goals cases h
       all_goals
         simp only [feval_boolA, fevalA] at h ⊢
