@@ -95,6 +95,12 @@ structure EvalOk (O : Oracle) (P : Program) : Prop where
   apply : ∀ {n m : Int}, n ≤ m → ∀ f vs, Le (apply O P true n f vs) (apply O P true m f vs)
   call : CallMono O P
 
+theorem evalOk_of_sound (hO : O.Sound) : EvalOk O P where
+  rest := hO.toSoundRest
+  eval h e env := eval_mono_all hO h e env
+  apply h f vs := Inox.Bridge.apply_mono_all hO h f vs
+  call := callMono_of_sound hO
+
 theorem evalOk_withAnswers (hO : O.Sound) (qa : Question → Bool) : EvalOk (O.withAnswers qa) P where
   rest := Oracle.soundRest_withAnswers hO.toSoundRest qa
   eval h e env := by rw [← Inox.QEquiv.eval_with_eq]; exact Inox.BridgeWith.eval_mono_all hO h e env
@@ -162,12 +168,12 @@ theorem param_ids_length : ∀ ps : List Param, (param_ids ps).length = ps.lengt
   | [] => by simp [param_ids]
   | .Param _ _ :: ps => by simp [param_ids, param_ids_length ps]
 
-theorem append_env_eq : ∀ bs vars : List Binding, append_env bs vars = bs ++ vars
+theorem append_env_list : ∀ bs vars : List Binding, append_env bs vars = bs ++ vars
   | [], _ => by rw [append_env]; rfl
-  | b :: bs, vars => by rw [append_env, append_env_eq bs vars]; rfl
+  | b :: bs, vars => by rw [append_env, append_env_list bs vars]; rfl
 
 /-- Distinct parameters have the values that they are bound to. -/
-theorem lookup_params (vars : List Binding) : ∀ {ids : List Id} {vs : List Value}
+theorem lookup_args (vars : List Binding) : ∀ {ids : List Id} {vs : List Value}
     {bs : List Binding}, ids.Nodup → bind_all ids vs = .Ok bs →
     List.Forall₂ (fun x v => lookup_var (bs ++ vars) x = .Ok v) ids vs
   | [], [], _, _, h => by cases h; exact .nil
@@ -190,10 +196,10 @@ theorem lookup_params (vars : List Binding) : ∀ {ids : List Id} {vs : List Val
           intro hm
           refine .cons ?_ (ih fun hm' => hm (.tail _ hm'))
           rw [List.cons_append, lookup_var, dite_eq_right (by rintro rfl; exact hm (.head _)), h]
-      exact key (lookup_params vars hn hb) hx
+      exact key (lookup_args vars hn hb) hx
     | _ => rw [hb] at h; cases h
 
-theorem eval_list_vars {fuel : Int} {E : Env} {ids : List Id} {vs : List Value}
+theorem eval_list_args {fuel : Int} {E : Env} {ids : List Id} {vs : List Value}
     (h : List.Forall₂ (fun x v => lookup_var (env_vars E) x = .Ok v) ids vs) :
     eval_list O P true fuel E (ids.map .Variable) = .Ok vs := by
   induction h with
@@ -206,7 +212,7 @@ theorem apply_body {m : Int} {ps : List Param} {b : Expr} {tys : List TypeBindin
     apply O P true (m + 1) (.ClosureV ps b (.Env tys vars)) vs =
       eval O P true m (.Env tys (bs ++ vars)) b := by
   rw [apply, dite_eq_right (by omega), hb]
-  simp only [append_env_eq, show m + 1 - 1 = m by omega]
+  simp only [append_env_list, show m + 1 - 1 = m by omega]
 
 /-- A closure has a value where its body does. -/
 theorem apply_iff (hO : EvalOk O P) {ps : List Param} {b : Expr} {tys : List TypeBinding}
@@ -218,7 +224,7 @@ theorem apply_iff (hO : EvalOk O P) {ps : List Param} {b : Expr} {tys : List Typ
     rw [apply] at h
     split at h
     · cases h
-    · rw [hb] at h; simp only [append_env_eq] at h; exact ⟨_, h⟩
+    · rw [hb] at h; simp only [append_env_list] at h; exact ⟨_, h⟩
   · rintro ⟨m, h⟩
     exact ⟨max m 0 + 1, by rw [apply_body (Int.le_max_right ..) hb]; exact eval_le hO (Int.le_max_left ..) h⟩
 
@@ -248,7 +254,7 @@ theorem strict_apply (hO : EvalOk O P) {k : Nat} {op : List Expr → Expr} (hop 
   have hlen : (param_ids ps).length = vs.length := by rw [param_ids_length, hk, ← hes, hl hv]
   obtain ⟨bs, hb⟩ := bind_all_ok hlen
   have he : ∀ n, eval_list O P true n (.Env tys (bs ++ vars0)) ((param_ids ps).map .Variable) = .Ok vs :=
-    fun n => eval_list_vars (lookup_params vars0 hn hb)
+    fun n => eval_list_args (lookup_args vars0 hn hb)
   have hk' : ((param_ids ps).map Expr.Variable).length = k := by simp [param_ids_length, hk]
   rw [apply_iff hO hb]
   constructor
@@ -282,7 +288,7 @@ theorem takesSame_of_congruent {P' : Program} (hTW : O.TypingWF P') {ps : List P
   · exact .inr ⟨m, x, y, h1, h2, h3⟩
 
 /-- The types that a closure asks Inox for of its arguments. -/
-abbrev argTys (O : Oracle) (tys : List TypeBinding) (ps : List Param) : List Ty :=
+abbrev askedTys (O : Oracle) (tys : List TypeBinding) (ps : List Param) : List Ty :=
   erase_all (O.resolve_all tys (param_types ps))
 
 /-- Operands that have the same values, of the types `ps`, may replace each other in an operation
@@ -295,9 +301,9 @@ theorem sameVal_strict (hO : EvalOk O P) {k : Nat} {op : List Expr → Expr} (ho
     (hs : List.Forall₂ (fun e e' => SameVal O P (fun m => eval O P true m (.Env tys vars) e)
       (fun m => eval O P true m (.Env tys vars') e')) es es')
     (hT : ∀ m vs, eval_list O P true m (.Env tys vars) es = .Ok vs →
-      O.have_types P (.Env [] []) vs (argTys O tys ps) = true)
+      O.have_types P (.Env [] []) vs (askedTys O tys ps) = true)
     (hT' : ∀ m vs, eval_list O P true m (.Env tys vars') es' = .Ok vs →
-      O.have_types P (.Env [] []) vs (argTys O tys ps) = true) :
+      O.have_types P (.Env [] []) vs (askedTys O tys ps) = true) :
     SameVal O P (fun m => eval O P true m (.Env tys vars) (op es))
       (fun m => eval O P true m (.Env tys vars') (op es')) := by
   have hes' : es'.length = k := by rw [← hs.length_eq, hes]
@@ -420,7 +426,7 @@ theorem list_nil {n : Int} {E : Env} {vs : List Value} :
     eval_list O P true n E [] = .Ok vs ↔ vs = [] := by
   rw [eval_list]; simp [eq_comm]
 
-theorem list_cons {n : Int} {E : Env} {e : Expr} {es : List Expr} {vs : List Value} :
+theorem evals_cons {n : Int} {E : Env} {e : Expr} {es : List Expr} {vs : List Value} :
     eval_list O P true n E (e :: es) = .Ok vs ↔
       ∃ x xs, eval O P true n E e = .Ok x ∧ eval_list O P true n E es = .Ok xs ∧ vs = x :: xs := by
   rw [eval_list]
@@ -432,12 +438,12 @@ theorem strict1 {c : Expr → Expr} (h : Op1 c) : Strict O P 1 (ofOp1 c) := by
   · intro fuel E es v hes hv
     obtain ⟨a, rfl⟩ := List.length_eq_one_iff.1 hes
     cases ha : eval O P true fuel E a with
-    | Ok x => exact ⟨[x], list_cons.2 ⟨x, [], ha, list_nil.2 rfl, rfl⟩⟩
+    | Ok x => exact ⟨[x], evals_cons.2 ⟨x, [], ha, list_nil.2 rfl, rfl⟩⟩
     | _ => cases h <;> (rw [ofOp1, eval] at hv; simp [eval_int, eval_string, eval_bool, ha] at hv)
   · intro fuel tys vars vars' es es' vs hes hes' hv hv'
     obtain ⟨a, rfl⟩ := List.length_eq_one_iff.1 hes
     obtain ⟨a', rfl⟩ := List.length_eq_one_iff.1 hes'
-    simp only [list_cons, list_nil] at hv hv'
+    simp only [evals_cons, list_nil] at hv hv'
     obtain ⟨x, _, ha, rfl, rfl⟩ := hv
     obtain ⟨_, _, ha', rfl, e⟩ := hv'
     cases e
@@ -450,7 +456,7 @@ theorem strict2 {c : Expr → Expr → Expr} (h : Op2 c) : Strict O P 2 (ofOp2 c
     cases ha : eval O P true fuel E a with
     | Ok x =>
       cases hb : eval O P true fuel E b with
-      | Ok y => exact ⟨[x, y], list_cons.2 ⟨x, _, ha, list_cons.2 ⟨y, [], hb, list_nil.2 rfl, rfl⟩, rfl⟩⟩
+      | Ok y => exact ⟨[x, y], evals_cons.2 ⟨x, _, ha, evals_cons.2 ⟨y, [], hb, list_nil.2 rfl, rfl⟩, rfl⟩⟩
       | _ =>
         cases h <;> (rw [ofOp2, eval] at hv; simp only [eval_string, eval_rm, eval_set, eval_bag, ha, hb] at hv) <;>
           first
@@ -461,7 +467,7 @@ theorem strict2 {c : Expr → Expr → Expr} (h : Op2 c) : Strict O P 2 (ofOp2 c
   · intro fuel tys vars vars' es es' vs hes hes' hv hv'
     obtain ⟨a, b, rfl⟩ := List.length_eq_two.1 hes
     obtain ⟨a', b', rfl⟩ := List.length_eq_two.1 hes'
-    simp only [list_cons, list_nil] at hv hv'
+    simp only [evals_cons, list_nil] at hv hv'
     obtain ⟨x, _, ha, ⟨y, _, hb, rfl, rfl⟩, rfl⟩ := hv
     obtain ⟨_, _, ha', ⟨_, _, hb', rfl, rfl⟩, e⟩ := hv'
     cases e
@@ -478,8 +484,8 @@ theorem strict3 {c : Expr → Expr → Expr → Expr} (h : Op3 c) : Strict O P 3
       | Ok y =>
         cases hd : eval O P true fuel E d with
         | Ok z =>
-          exact ⟨[x, y, z], list_cons.2 ⟨x, _, ha, list_cons.2 ⟨y, _, hb,
-            list_cons.2 ⟨z, [], hd, list_nil.2 rfl, rfl⟩, rfl⟩, rfl⟩⟩
+          exact ⟨[x, y, z], evals_cons.2 ⟨x, _, ha, evals_cons.2 ⟨y, _, hb,
+            evals_cons.2 ⟨z, [], hd, list_nil.2 rfl, rfl⟩, rfl⟩, rfl⟩⟩
         | _ =>
           cases h <;> (rw [ofOp3, eval] at hv; simp only [eval_int, eval_string, eval_rm, eval_set, ha, hb, hd] at hv) <;>
             first
@@ -494,7 +500,7 @@ theorem strict3 {c : Expr → Expr → Expr → Expr} (h : Op3 c) : Strict O P 3
   · intro fuel tys vars vars' es es' vs hes hes' hv hv'
     obtain ⟨a, b, d, rfl⟩ := List.length_eq_three.1 hes
     obtain ⟨a', b', d', rfl⟩ := List.length_eq_three.1 hes'
-    simp only [list_cons, list_nil] at hv hv'
+    simp only [evals_cons, list_nil] at hv hv'
     obtain ⟨x, _, ha, ⟨y, _, hb, ⟨z, _, hd, rfl, rfl⟩, rfl⟩, rfl⟩ := hv
     obtain ⟨_, _, ha', ⟨_, _, hb', ⟨_, _, hd', rfl, rfl⟩, rfl⟩, e⟩ := hv'
     cases e
@@ -527,12 +533,12 @@ theorem strict_app (k : Nat) : Strict O P (k + 1) ofApp := by
     rw [ofApp, eval] at hv
     cases hf : eval O P true fuel E f <;> rw [hf] at hv <;> try cases hv
     cases hs : eval_list O P true fuel E es <;> rw [hs] at hv <;> try cases hv
-    exact ⟨_, list_cons.2 ⟨_, _, hf, hs, rfl⟩⟩
+    exact ⟨_, evals_cons.2 ⟨_, _, hf, hs, rfl⟩⟩
   · intro fuel tys vars vars' es es' vs hes hes' hv hv'
     obtain ⟨f, es, rfl⟩ := List.exists_cons_of_length_eq_add_one hes
     obtain ⟨f', es', rfl⟩ := List.exists_cons_of_length_eq_add_one hes'
-    obtain ⟨x, xs, hf, hs, rfl⟩ := list_cons.1 hv
-    obtain ⟨_, _, hf', hs', e⟩ := list_cons.1 hv'
+    obtain ⟨x, xs, hf, hs, rfl⟩ := evals_cons.1 hv
+    obtain ⟨_, _, hf', hs', e⟩ := evals_cons.1 hv'
     cases e
     rw [ofApp, ofApp, eval, eval, hf, hs, hf', hs']
 
@@ -569,7 +575,7 @@ theorem bag_operands {fuel : Int} {E : Env} : ∀ {k : Nat} {es : List Expr} {ac
     simp only at h
     cases hc : bag_set O P fuel acc v n <;> rw [hc] at h <;> try cases h
     obtain ⟨vs, hv⟩ := bag_operands hl h
-    exact ⟨_, list_cons.2 ⟨_, _, ha, list_cons.2 ⟨_, _, hb, hv, rfl⟩, rfl⟩⟩
+    exact ⟨_, evals_cons.2 ⟨_, _, ha, evals_cons.2 ⟨_, _, hb, hv, rfl⟩, rfl⟩⟩
 
 theorem map_operands {fuel : Int} {E : Env} : ∀ {k : Nat} {es : List Expr} {acc r : List MapEntry},
     es.length = 2 * k → eval_map_entries O P true fuel E acc (pairsOf es) = .Ok r →
@@ -585,7 +591,7 @@ theorem map_operands {fuel : Int} {E : Env} : ∀ {k : Nat} {es : List Expr} {ac
     simp only at h
     cases hc : map_put O P fuel acc v w <;> rw [hc] at h <;> try cases h
     obtain ⟨vs, hv⟩ := map_operands hl h
-    exact ⟨_, list_cons.2 ⟨_, _, ha, list_cons.2 ⟨_, _, hb, hv, rfl⟩, rfl⟩⟩
+    exact ⟨_, evals_cons.2 ⟨_, _, ha, evals_cons.2 ⟨_, _, hb, hv, rfl⟩, rfl⟩⟩
 
 theorem entries_only {fuel : Int} {E E' : Env} : ∀ {k : Nat} {es es' : List Expr} {vs : List Value},
     es.length = 2 * k → es'.length = 2 * k → eval_list O P true fuel E es = .Ok vs →
@@ -602,7 +608,7 @@ theorem entries_only {fuel : Int} {E E' : Env} : ∀ {k : Nat} {es es' : List Ex
   | k + 1, es, es', vs, hk, hk', h, h' => by
     obtain ⟨a, b, l, rfl, hl⟩ := length_pairs hk
     obtain ⟨a', b', l', rfl, hl'⟩ := length_pairs hk'
-    simp only [list_cons] at h h'
+    simp only [evals_cons] at h h'
     obtain ⟨x, _, ha, ⟨y, ys, hb, hs, rfl⟩, rfl⟩ := h
     obtain ⟨_, _, ha', ⟨_, _, hb', hs', rfl⟩, e⟩ := h'
     cases e
@@ -632,12 +638,12 @@ theorem strict_map (k : Nat) (K V : Ty) : Strict O P (2 * k + 1) (ofMap K V) := 
     cases hs : eval_map_entries O P true fuel E [] (pairsOf es) <;> rw [hs] at hv <;> try cases hv
     cases hd : eval O P true fuel E d <;> rw [hd] at hv <;> cases hv
     obtain ⟨vs, h⟩ := map_operands (k := k) (by simpa using hes) hs
-    exact ⟨_, list_cons.2 ⟨_, _, hd, h, rfl⟩⟩
+    exact ⟨_, evals_cons.2 ⟨_, _, hd, h, rfl⟩⟩
   · intro fuel tys vars vars' es es' vs hes hes' hv hv'
     obtain ⟨d, es, rfl⟩ := List.exists_cons_of_length_eq_add_one hes
     obtain ⟨d', es', rfl⟩ := List.exists_cons_of_length_eq_add_one hes'
-    obtain ⟨x, xs, hd, hs, rfl⟩ := list_cons.1 hv
-    obtain ⟨_, _, hd', hs', e⟩ := list_cons.1 hv'
+    obtain ⟨x, xs, hd, hs, rfl⟩ := evals_cons.1 hv
+    obtain ⟨_, _, hd', hs', e⟩ := evals_cons.1 hv'
     cases e
     rw [ofMap, ofMap, eval, eval, hd, hd',
       (entries_only (k := k) (by simpa using hes) (by simpa using hes') hs hs').2]
@@ -678,9 +684,9 @@ theorem sameVal_let (hO : EvalOk O P) {x : Id} {T : Ty} {e e' b : Expr} {tys : L
     (hs : SameVal O P (fun m => eval O P true m (.Env tys vars) e)
       (fun m => eval O P true m (.Env tys vars) e'))
     (hT : ∀ m v, eval O P true m (.Env tys vars) e = .Ok v →
-      O.have_types P (.Env [] []) [v] (argTys O tys [.Param x T]) = true)
+      O.have_types P (.Env [] []) [v] (askedTys O tys [.Param x T]) = true)
     (hT' : ∀ m v, eval O P true m (.Env tys vars) e' = .Ok v →
-      O.have_types P (.Env [] []) [v] (argTys O tys [.Param x T]) = true) :
+      O.have_types P (.Env [] []) [v] (askedTys O tys [.Param x T]) = true) :
     SameVal O P (fun m => eval O P true m (.Env tys vars) (.Let x e b))
       (fun m => eval O P true m (.Env tys vars) (.Let x e' b)) := by
   have none : ∀ {e : Expr} {m : Int} {y : Value},
@@ -739,7 +745,7 @@ theorem mem_bkeys {z : Id} : ∀ {bs : List Binding}, z ∈ Inox.Scoped.bkeys bs
 /-- Lambdas whose bodies have the same values at the arguments of their types are the same. -/
 theorem sameVal_lambda (hO : EvalOk O P) {ps ps' : List Param} {b b' : Expr} {tys : List TypeBinding}
     {vars vars' : List Binding} (hl : ps.length = ps'.length)
-    (h : ∀ vs bs bs', O.have_types P (.Env [] []) vs (argTys O tys ps) = true →
+    (h : ∀ vs bs bs', O.have_types P (.Env [] []) vs (askedTys O tys ps) = true →
       bind_all (param_ids ps) vs = .Ok bs → bind_all (param_ids ps') vs = .Ok bs' →
       SameVal O P (fun m => eval O P true m (.Env tys (bs ++ vars)) b)
         (fun m => eval O P true m (.Env tys (bs' ++ vars')) b')) :

@@ -1934,7 +1934,7 @@ theorem ref_field_true {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
     · next hzy => cases hz; subst hzy; exact ⟨u, he, kept_valK hv⟩
     · cases hz
   obtain ⟨_, hw, c, rfl⟩ := pkind_eval (A := asmC Gs O P) (G := Gs) (P := P)
-    (fuel := fuel) hO q env _ _ (hk hy) hq
+    (fuel := fuel) hO.toSoundRest q env _ _ (hk hy) hq
   -- the predicate has the same value where `y` is bound to `u`
   have he := pkind_eq (A := asmC Gs O P) (G := Gs) (A' := asmC noGraph O P) (G' := noGraph) (O := O)
     (P := P) (fuel := fuel) q

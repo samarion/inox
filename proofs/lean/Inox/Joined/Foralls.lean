@@ -1247,7 +1247,7 @@ theorem argValsK {O : Oracle} {Ps : Program} {env : Env} {kd : Id → Option Val
     obtain ⟨vs, hl, hvs⟩ := argValsK (O := O) (Ps := Ps) hO hy es h.2
     obtain ⟨κ, hκ⟩ := h.1
     obtain ⟨w, hw, -⟩ := pkind_eval (A := asmC Gs O Ps) (G := Gs) (P := Ps) (fuel := 0)
-      hO e env kd κ hy hκ
+      hO.toSoundRest e env kd κ hy hκ
     exact ⟨w :: vs, by simp [hl], fun f hf => by
       simp [feval_listA, (Inox.FMono.feval_mono_all hO hf _ _).ok hw, hvs f hf]⟩
 
@@ -1296,7 +1296,7 @@ theorem evalsB_eval {O : Oracle} {Ps : Program} {S : LSig} (hO : O.Sound)
       simp only [hk, Option.some.injEq] at h
       subst h
       obtain ⟨w, hev, h1⟩ := pkind_eval (A := asmC Gs O Ps) (G := Gs) (P := Ps)
-        (fuel := 0) hO e env kd _ hy hk
+        (fuel := 0) hO.toSoundRest e env kd _ hy hk
       exact ⟨0, w, fun f hf => (Inox.FMono.feval_mono_all hO hf _ _).ok hev, h1⟩
     | none =>
       simp only [hk] at h
@@ -1337,7 +1337,7 @@ theorem evalsB_eval {O : Oracle} {Ps : Program} {S : LSig} (hO : O.Sound)
               obtain ⟨e, he, hk⟩ := hz
               obtain ⟨w, h1, h2⟩ := hlk z e he
               obtain ⟨w', h2', h3⟩ := pkind_eval (A := asmC Gs O Ps) (G := Gs) (P := Ps)
-                (fuel := 0) hO e env kd κ hy hk
+                (fuel := 0) hO.toSoundRest e env kd κ hy hk
               rw [h2] at h2'
               cases h2'
               exact ⟨w, h1, h3⟩
