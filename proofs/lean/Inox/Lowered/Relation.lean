@@ -655,7 +655,7 @@ def setLetArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr �
   | some es, some (.mset _ el) =>
     let ks := es.map fun _ => el
     let ef := fun x => ((((es.zip u.2.1).find? fun q => exprEq 1000 q.1 x).map Prod.snd).getD x)
-    letsOk u.1 u.2.1 && u.1.length == es.length && elK S.eqSorts el && args es u.2.1 ks &&
+    letsOk u.1 u.2.1 && u.1.length == es.length && S.insOk el && args es u.2.1 ks &&
       es.all (fun x => chk Γ x (ef x) el) &&
       chk (varsCtx u.1 ks) (setFillR t u.1.reverse) u.2.2 k
   | _, _ => false
@@ -1182,11 +1182,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match collKind S Γ k (.SetAdd t a) with
       | some (.mset A e) => Sub (.mset A e) k &&
         (foldArm S Γ (fun el x x' => lowersCheck S n Γ x x' el) (.mset A e) (.SetAdd t a) (.SetAdd t' a') ||
-          (S.clOk e && lowersCheck S n Γ t t' (.mset A e) && lowersCheck S n Γ a a' e))
+          (S.insOk e && lowersCheck S n Γ t t' (.mset A e) && lowersCheck S n Γ a a' e))
       | _ => false
     | .SetUnion a b, .SetUnion a' b' =>
       match collKind S Γ k (.SetUnion a b) with
-      | some (.mset A e) => Sub (.mset A e) k && S.clOk e &&
+      | some (.mset A e) => Sub (.mset A e) k && S.insOk e &&
         lowersCheck S n Γ a a' (.mset A e) && lowersCheck S n Γ b b' (.mset A e)
       | _ => false
     | .SetIntersection a b, .SetIntersection a' b' =>
@@ -1993,7 +1993,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   lowered to, in any order, with or without repetitions. Under partial functions, the elements are
   variables, which have values, or both sets evaluate them in the same order (`LitOf`). -/
   | foldSet {Γ : Id → Option (Expr × LK)} {t t' : Expr} {es es1' es' : List Expr}
-      {A : Option Ty} {e : LK} {T : Ty} (hok : S.clOk e = true) (hf : flat t = some es)
+      {A : Option Ty} {e : LK} {T : Ty} (hok : S.insOk e = true) (hf : flat t = some es)
       (hT : flatTy t = some T) (hTo : storedAtB S.tenv A T = true)
       (h : Lowers S Γ (.Tuple es) (.Tuple es1') (.tuple (es.map fun _ => e)))
       (hf' : flat t' = some es')
@@ -2005,10 +2005,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   order in which the set evaluates them, around a lowering of the set of these variables
   (`setFillR`): the lowered expression evaluates the elements in the order of the input, so the
   set of variables may be reordered under partial functions (`foldSet`). The elements are
-  lowered at `e` (`ef`), whose values are compared without getting stuck. -/
+  lowered at `e` (`ef`), whose values without function values inside are compared without getting
+  stuck. -/
   | setLet {Γ : Id → Option (Expr × LK)} {t b' : Expr} {es es' : List Expr} {e : LK}
       {ef : Expr → Expr} {xs : List Id} {ks : List LK} {k : LK}
-      (hok : elK S.eqSorts e = true) (hs : setArgs t = some es)
+      (hok : S.insOk e = true) (hs : setArgs t = some es)
       (hef : ∀ x ∈ es, Lowers S Γ x (ef x) e)
       (hx : xs.Nodup) (hl : xs.length = es'.length) (hlk : xs.length = ks.length)
       (hfr : ∀ x ∈ xs, occurs_free_exprs x es' = false)
@@ -2017,11 +2018,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ t (lets xs es' b') k
   /-- A set with one more element. -/
   | setAdd {Γ : Id → Option (Expr × LK)} {t t' a a' : Expr} {A : Option Ty} {e : LK}
-      (hok : S.clOk e = true) (ht : Lowers S Γ t t' (.mset A e)) (ha : Lowers S Γ a a' e) :
+      (hok : S.insOk e = true) (ht : Lowers S Γ t t' (.mset A e)) (ha : Lowers S Γ a a' e) :
       Lowers S Γ (.SetAdd t a) (.SetAdd t' a') (.mset A e)
   /-- The union of two sets. -/
   | setUnion {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {A B : Option Ty} {e : LK}
-      (hok : S.clOk e = true) (ha : Lowers S Γ a a' (.mset A e))
+      (hok : S.insOk e = true) (ha : Lowers S Γ a a' (.mset A e))
       (hb : Lowers S Γ b b' (.mset B e)) :
       Lowers S Γ (.SetUnion a b) (.SetUnion a' b') (.mset A e)
   /-- The intersection of two sets. -/

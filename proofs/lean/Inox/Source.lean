@@ -2677,14 +2677,26 @@ def ordHints (r : TermSteps) : List (native_String × SmtType) :=
     | .FunctionType _ _ => some (p.1, SmtType.Bool)
     | _ => none
 
+/-- The functions of one argument that the conjuncts of the branches of `t` apply, with their sorts. -/
+def callsUnder : SmtTerm → List (native_String × SmtType)
+  | .ite _ a b | .and a b => callsUnder a ++ callsUnder b
+  | .Apply (.UConst s T) _ => [(s, T)]
+  | _ => []
+
 /-- The typing symbols that the typings of terms in the unrollings of typings (`r.typingCalls`)
 apply, as `c = g x`. Some, such as the typings of contract modes, which leave out the invariants
 of the datatypes, only these mention: they are free functions too, which the link can then answer
-with the typing of their type. -/
+with the typing of their type. So are those that the unrolling of the typing of a set or of a datatype
+applies in its branches, such as that of the function values that are the elements of a set, which
+nothing else may name. -/
 def typingHeads (r : TermSteps) : List (native_String × SmtType) :=
-  r.typingCalls.filterMap fun t => match __eo_to_smt t with
+  (r.typingCalls.filterMap fun t => match __eo_to_smt t with
     | .eq _ (.Apply (.UConst s T) _) => some (s, T)
-    | _ => none
+    | _ => none) ++ r.fresh.flatMap fun
+      | .define _ rhs => match __eo_to_smt rhs with
+        | .ite _ a b => callsUnder a ++ callsUnder b
+        | _ => []
+      | _ => []
 
 /-- The function that a call applies, or a constant, with its sort. -/
 def callHead : SmtTerm → Option (native_String × SmtType)

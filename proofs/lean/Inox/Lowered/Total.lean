@@ -277,7 +277,7 @@ end
 
 /-- Expressions that always have values, as a tuple. -/
 theorem total_tuple {A : Asm} {G : Graph} {O : Oracle} {P : Program}
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    (hO : O.Sound) {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {es : List Expr} {ks : List LK} (h : List.Forall₂ (TotalK Γ) es ks) (fuel : Int) :
     ∃ vs, fevalA A G O P fuel env (.Tuple es) = .Ok (.TupleV vs) := by
@@ -286,7 +286,7 @@ theorem total_tuple {A : Asm} {G : Graph} {O : Oracle} {P : Program}
   induction h with
   | nil => exact ⟨[], by rw [feval_listA]⟩
   | cons he _ ih =>
-    obtain ⟨v, hv, -⟩ := total_ok (A := A) (G := G) (O := O) (P := P) hΓ he fuel
+    obtain ⟨v, hv, -⟩ := total_ok (A := A) (G := G) (O := O) (P := P) hO hΓ he fuel
     obtain ⟨vs, hvs⟩ := ih
     exact ⟨v :: vs, by simp only [feval_listA, hv, hvs]⟩
 

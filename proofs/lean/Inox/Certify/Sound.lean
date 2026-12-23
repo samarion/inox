@@ -127,7 +127,7 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     · obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
       obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
       simp only [linkedCheck, Bool.and_eq_true] at h
-      have hPL := h.2.2
+      have hPL := h.1.2.2
       simp only [perLinkOk, on, ite_true, perLinkCheck, Bool.and_eq_true] at hPL
       have ht := hPL.1.1.1.1.1
       rwa [addVarsL_total, (addParts_same _ _).2.1] at ht

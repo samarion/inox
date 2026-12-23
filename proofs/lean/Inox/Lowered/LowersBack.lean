@@ -81,10 +81,11 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
       TyOk O Θ env → ∀ r, asmC noGraph O Ps env ps b = some r → asmC G O P env' ps' b' = some r
   hSP : S.isPartial = true
   hSrc : Source noGraph G O Ps P S C Cd CT
-  /-- The comparisons of the values of the kinds of `LSig.eqSorts` return in the input: that of the
+  /-- The comparisons of the values of the kinds of `LSig.eqSorts` return in the input, and those of
+  the values without function values inside of the kinds of `LSig.clSorts`: that of the
   values of a quotient calls its equivalence, which can diverge where the lowered program compares
   representatives. -/
-  own : EqHalts O Ps S.kinds Cd S.eqSorts
+  own : EqHalts O Ps S.kinds Cd S.eqSorts S.clSorts
   hF : Funs noGraph O Ps P S
   hC : Ctors Ps P S
   hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none
@@ -125,10 +126,11 @@ graphs of the lowered applications and uninterpreted calls only answer where the
 that the quantifiers of the assumptions of the input have a truth (`QD`). -/
 structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) : Prop where
-  /-- The comparisons of the values of the kinds of `LSig.eqSorts` return in the input: that of the
+  /-- The comparisons of the values of the kinds of `LSig.eqSorts` return in the input, and those of
+  the values without function values inside of the kinds of `LSig.clSorts`: that of the
   values of a quotient calls its equivalence, which can diverge where the lowered program compares
   representatives. -/
-  own : EqHalts O Ps S.kinds Cd S.eqSorts
+  own : EqHalts O Ps S.kinds Cd S.eqSorts S.clSorts
   /-- The graph of the applications of function values of the code kind `g` answers only where
   the application halts (as `AppsTruth` of the link). -/
   app : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -3827,7 +3829,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     obtain ⟨_, hw1⟩ : ∃ w, fevalA Al G O P fuel env' b' = .Ok w := by lowok
     obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
       (ihb Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
-    obtain ⟨Nc, hNc⟩ := EqHalts.list H.own (cmpVals r0 ++ cmpVals r1)
+    obtain ⟨Nc, hNc⟩ := EqHalts.listFree H.own (cmpVals r0 ++ cmpVals r1)
     refine ⟨max (max N0 N1) Nc, ?_⟩
     have hR0 := hN0 (max (max N0 N1) Nc) (by omega)
     clear hN0
@@ -3844,7 +3846,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     obtain ⟨A1, xs, rfl⟩ := has_setV hka
     obtain ⟨hkb, vb', rb, -⟩ := (both _ hb).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) vb hR1
     obtain ⟨B1, ys, rfl⟩ := has_setV hkb
-    obtain ⟨zs, hz⟩ := Compared.so_insert_all hO (fuel := F) (hc (LSig.clOk_el hok hSP)) (inVals (has_set_inv hka).1 (by intro x hx; simp [cmpVals, valParts, hx])) (inVals (has_set_inv hkb).1 (by intro x hx; simp [cmpVals, valParts, hx]))
+    obtain ⟨zs, hz⟩ := Compared.so_insert_all hO (fuel := F) (hc hok) (inVals (has_set_inv hka).1 (by intro x hx; simp [cmpVals, valParts, hx])) (inVals (has_set_inv hkb).1 (by intro x hx; simp [cmpVals, valParts, hx]))
     simp [set_elems, hz])
   case setInter a a' b b' A B e hok ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
@@ -3940,11 +3942,11 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
   case foldSet t t' es es1' es' A0 e T0 hok hf hT0 hTo h hf' h1 h2 hnp ih =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨L, hL⟩ := vals_fin (Ps := Ps) hO env es
-    obtain ⟨Nc, hNc⟩ := EqHalts.list H.own L
+    obtain ⟨Nc, hNc⟩ := EqHalts.listFree H.own L
     have hins : ∀ (fuel : Int), Nc ≤ fuel → ∀ xs0 v, (∀ x ∈ xs0, x ∈ L ∧ Has S.kinds Cd e x) →
         v ∈ L ∧ Has S.kinds Cd e v →
           ∃ ys, set_insert O Ps fuel xs0 v = .Ok ys ∧ ∀ y ∈ ys, y ∈ L ∧ Has S.kinds Cd e y :=
-      fun fuel hf xs0 v hx0 hv => Compared.so_insert hO (hNc fuel hf (LSig.clOk_el hok hSP)) hx0 hv
+      fun fuel hf xs0 v hx0 hv => Compared.so_insert hO (hNc fuel hf hok) hx0 hv
     rcases hnp (by simpa [LSig.at] using hSP) with hv0 | ⟨hl, T', rfl⟩
     swap
     · -- both sets evaluate the elements in the same order
@@ -4012,7 +4014,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     obtain ⟨N, r, hr, hN⟩ := halts_stable hO
       (iha Bf env env' hΓ hTy fuel hfn (.TupleV vs) (by simp only [peelK, peel, fevalA, hvs]))
     obtain ⟨L, hL⟩ := vals_fin (Ps := Ps) hO env es
-    obtain ⟨Nc, hNc⟩ := EqHalts.list H.own L
+    obtain ⟨Nc, hNc⟩ := EqHalts.listFree H.own L
     refine ⟨max N Nc, fun hst => ?_⟩
     have hR := hN (max N Nc) (by omega)
     have hc := @hNc (max N Nc) (by omega)
@@ -4037,7 +4039,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     obtain ⟨_, hw1⟩ : ∃ w, fevalA Al G O P fuel env' a' = .Ok w := by lowok
     obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
       (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw1).choose_spec)
-    obtain ⟨Nc, hNc⟩ := EqHalts.list H.own (cmpVals r0 ++ cmpVals r1)
+    obtain ⟨Nc, hNc⟩ := EqHalts.listFree H.own (cmpVals r0 ++ cmpVals r1)
     refine ⟨max (max N0 N1) Nc, ?_⟩
     have hR0 := hN0 (max (max N0 N1) Nc) (by omega)
     clear hN0
@@ -4053,7 +4055,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     obtain ⟨hkt, tv', rt, -⟩ := (both _ ht).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) sv hR0
     obtain ⟨A1, xs, rfl⟩ := has_setV hkt
     obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR1
-    obtain ⟨ys, hy, -⟩ := Compared.so_insert hO (fuel := F) (hc (LSig.clOk_el hok hSP)) (inVals (has_set_inv hkt).1 (by intro x hx; simp [cmpVals, valParts, hx])) ⟨by simp [cmpVals], hka⟩
+    obtain ⟨ys, hy, -⟩ := Compared.so_insert hO (fuel := F) (hc hok) (inVals (has_set_inv hkt).1 (by intro x hx; simp [cmpVals, valParts, hx])) ⟨by simp [cmpVals], hka⟩
     simp [set_elems, hy])
   case mapApply m m' x x' A B kk w hok hm hx ihm ihx =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
