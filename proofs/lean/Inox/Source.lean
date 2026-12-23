@@ -400,29 +400,6 @@ def heads : SmtTerm → List (native_String × SmtType)
   | .Apply f a => heads f ++ heads a
   | _ => []
 
-/-- The constants that `t` applies to a constant of `vs` alone, with the type that `vs` gives
-that constant. -/
-def fnArgHeads (vs : List (native_String × Ty)) : SmtTerm → List (native_String × Ty)
-  | .ite c a b => fnArgHeads vs c ++ fnArgHeads vs a ++ fnArgHeads vs b
-  | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
-  | .sign_extend _ a | .set_singleton a | .exists _ _ a | .ubv_to_int a | .sbv_to_int a
-  | .int_to_bv _ a | .str_len a => fnArgHeads vs a
-  | .xor a b | .str_concat a b => fnArgHeads vs a ++ fnArgHeads vs b
-  | .str_substr a b c => fnArgHeads vs a ++ fnArgHeads vs b ++ fnArgHeads vs c
-  | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b | .lt a b
-  | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .bvadd a b | .bvsub a b | .bvmul a b
-  | .bvudiv a b | .bvurem a b | .bvult a b | .bvugt a b | .bvule a b | .bvuge a b
-  | .qdiv a b | .bvsdiv a b | .bvsrem a b | .bvsmod a b | .bvslt a b | .bvsgt a b | .bvsle a b
-  | .bvsge a b | .bvand a b | .bvor a b | .bvxor a b | .bvshl a b | .bvashr a b
-  | .bvlshr a b | .set_union a b | .set_inter a b | .set_minus a b | .set_member a b
-  | .set_subset a b | .select a b => fnArgHeads vs a ++ fnArgHeads vs b
-  | .store a b c => fnArgHeads vs a ++ fnArgHeads vs b ++ fnArgHeads vs c
-  | .Apply (.UConst s _) (.UConst v _) => match vs.lookup v with
-    | some T => [(s, T)]
-    | none => []
-  | .Apply f a => fnArgHeads vs f ++ fnArgHeads vs a
-  | _ => []
-
 /-! ## Typing -/
 
 /-- The types of the fragment: the integers, the Booleans, the reals, the bit-vectors, the
@@ -2626,12 +2603,11 @@ def freeSig (tl : List native_String) (h : native_String × SmtType) : Sig where
 /-- The signature of the constant `h` that no equation defines: that of a function that applies
 the function values of a type, where `apps` gives it one, whose first parameter is the function
 value, that of one that says where their applications fail (`fails`) or that orders them
-(`ords`), that of a function of one parameter applied to function values of a type (`fargs`),
-such as the typing of a function value, whose parameter is of that type, and that of `freeSig`
-otherwise. -/
+(`ords`), that of a function whose arguments hold function values (`fargs`), such as the typing of a function
+value, whose parameters are of the types of these arguments, and that of `freeSig` otherwise. -/
 def freeSigH (tl : List native_String) (apps : List (native_String × Ty))
     (h : native_String × SmtType) (fails : List (native_String × Ty) := [])
-    (ords : List (native_String × Ty) := []) (fargs : List (native_String × Ty) := []) : Sig :=
+    (ords : List (native_String × Ty) := []) (fargs : List (native_String × List Ty) := []) : Sig :=
   match apps.lookup h.1 with
   | some (.FunctionType As B) =>
     { name := idOf h.1
@@ -2655,12 +2631,14 @@ def freeSigH (tl : List native_String) (apps : List (native_String × Ty))
           ret := .IntegerType
           ord := true }
       | _ =>
-        match fargs.lookup h.1, argSorts h.2 with
-        | some (.FunctionType As B), [_] =>
-          { name := idOf h.1
-            params := [("@p0", .FunctionType As B)]
-            ret := (freeSig tl h).ret }
-        | _, _ => freeSig tl h
+        match fargs.lookup h.1 with
+        | some As =>
+          if As.length == (argSorts h.2).length then
+            { name := idOf h.1
+              params := ((List.range As.length).zip As).map fun p => ("@p" ++ toString p.1, p.2)
+              ret := (freeSig tl h).ret }
+          else freeSig tl h
+        | none => freeSig tl h
 
 /-- The definition `(= c rhs)` of `c` among the steps. -/
 def defOf (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
@@ -2724,13 +2702,50 @@ def liftHeads (r : TermSteps) : List (native_String × SmtType) :=
       | .define k rhs => if k == c then callHead (__eo_to_smt rhs) else none
       | _ => none
 
-/-- The functions that the query and the equations of `r` apply to a variable of function
-values alone (`fnArgHeads`), such as the typings of these, with the type of that variable. -/
-def fnArgs (r : TermSteps) : List (native_String × Ty) :=
-  ((r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap
-    (fnArgHeads (fnVars r.tuples r.fns))).filter fun p => match p.2 with
-      | .FunctionType _ _ => true
-      | _ => false
+/-- The arguments of the call `t`, in order. -/
+def callArgs : SmtTerm → List SmtTerm
+  | .Apply f a => callArgs f ++ [a]
+  | _ => []
+
+/-- The function that the call `t` applies, with the types of its arguments, if it has all of them and
+some are constants of `vs`: these have the types of `vs`, and the others those of their sorts. -/
+def argTypes (tl : List native_String) (vs : List (native_String × Ty)) (t : SmtTerm) :
+    Option (native_String × List Ty) :=
+  match callHead t with
+  | some (s, T) =>
+    let ts := ((callArgs t).zip (argSorts T)).map fun (a, A) => match a with
+      | .UConst v _ => (vs.lookup v, tyOf tl A)
+      | _ => (none, tyOf tl A)
+    if (callArgs t).length == (argSorts T).length && ts.any (·.1.isSome) then
+      some (s, ts.map fun (U, A) => U.getD A) else none
+  | none => none
+
+/-- The functions that `t` applies to all their arguments, some of which are constants of `vs`, with
+the types of these arguments (`argTypes`). -/
+def fnArgHeads (tl : List native_String) (vs : List (native_String × Ty)) :
+    SmtTerm → List (native_String × List Ty)
+  | .ite c a b => fnArgHeads tl vs c ++ fnArgHeads tl vs a ++ fnArgHeads tl vs b
+  | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
+  | .sign_extend _ a | .set_singleton a | .exists _ _ a | .ubv_to_int a | .sbv_to_int a
+  | .int_to_bv _ a | .str_len a => fnArgHeads tl vs a
+  | .xor a b | .str_concat a b => fnArgHeads tl vs a ++ fnArgHeads tl vs b
+  | .str_substr a b c => fnArgHeads tl vs a ++ fnArgHeads tl vs b ++ fnArgHeads tl vs c
+  | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b | .lt a b
+  | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .bvadd a b | .bvsub a b | .bvmul a b
+  | .bvudiv a b | .bvurem a b | .bvult a b | .bvugt a b | .bvule a b | .bvuge a b
+  | .qdiv a b | .bvsdiv a b | .bvsrem a b | .bvsmod a b | .bvslt a b | .bvsgt a b | .bvsle a b
+  | .bvsge a b | .bvand a b | .bvor a b | .bvxor a b | .bvshl a b | .bvashr a b
+  | .bvlshr a b | .set_union a b | .set_inter a b | .set_minus a b | .set_member a b
+  | .set_subset a b | .select a b => fnArgHeads tl vs a ++ fnArgHeads tl vs b
+  | .store a b c => fnArgHeads tl vs a ++ fnArgHeads tl vs b ++ fnArgHeads tl vs c
+  | .Apply f a => (argTypes tl vs (.Apply f a)).toList ++ fnArgHeads tl vs f ++ fnArgHeads tl vs a
+  | _ => []
+
+/-- The functions that the query and the equations of `r` apply to variables of function values
+(`fnArgHeads`), such as the typings of these, with the types of their parameters. -/
+def fnArgs (r : TermSteps) : List (native_String × List Ty) :=
+  (r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap
+    (fnArgHeads r.tuples (fnVars r.tuples r.fns))
 
 /-- The constants that the query mentions of those that give the codes of uninterpreted functions
 (`FnHints.codes`). -/
