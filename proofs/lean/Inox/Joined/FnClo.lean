@@ -104,23 +104,24 @@ theorem vks_sameArgs {K : CMap} {C : Codes} {CT : Inox.Lowered.DCodes} :
 
 variable {Hs : List Ty → Ty → Id → Prop} {D : List Data}
 
-/-- Arguments of the types `As` with the same SMT values, where the types are plain types on
-which the SMT values are injective (`hpl`) or types of function values, are the same up to
-closures of the same function and code. -/
+/-- Arguments of the types `As` with the same SMT values, where the types are those on which the
+SMT values are injective up to the equality of the semantics (`hpl`) or types of function values,
+are the same up to that equality and up to closures of the same function and code. -/
 theorem sameArgs_of_trV {S : List Id}
-    (hpl : ∀ v v' A, plainQField S A = true → @HasV (mkTyping Hs) D v A →
-      @HasV (mkTyping Hs) D v' A → trV D v = trV D v' → v = v') :
+    (hpl : ∀ v v' A, qArg S A = true → @HasV (mkTyping Hs) D v A →
+      @HasV (mkTyping Hs) D v' A → trV D v = trV D v' → canonD v = canonD v') :
     ∀ {vs vs' : List Value} {As : List Ty},
-      (∀ A ∈ As, plainQField S A = true ∨ ∃ As' B', A = .FunctionType As' B') →
+      (∀ A ∈ As, qArg S A = true ∨ ∃ As' B', A = .FunctionType As' B') →
       List.Forall₂ (@HasV (mkTyping Hs) D) vs As → List.Forall₂ (@HasV (mkTyping Hs) D) vs' As →
-      vs.map (trV D) = vs'.map (trV D) → List.Forall₂ SameArg vs vs'
-  | [], [], [], _, _, _, _ => .nil
+      vs.map (trV D) = vs'.map (trV D) →
+      ∃ vs1, List.Forall₂ SameArg vs vs1 ∧ canonDs vs1 = canonDs vs'
+  | [], [], [], _, _, _, _ => ⟨[], .nil, rfl⟩
   | v :: vs, v' :: vs', A :: As, hA, .cons h1 h1s, .cons h2 h2s, he => by
     simp only [List.map_cons, List.cons.injEq] at he
-    refine .cons ?_ (sameArgs_of_trV hpl (fun A hA' => hA A (List.mem_cons_of_mem _ hA')) h1s h2s
-      he.2)
+    obtain ⟨vs1, hs, hcs⟩ := sameArgs_of_trV hpl
+      (fun A hA' => hA A (List.mem_cons_of_mem _ hA')) h1s h2s he.2
     rcases hA A List.mem_cons_self with hp | ⟨As', B', rfl⟩
-    · exact .inl (hpl v v' A hp h1 h2 he.1)
+    · exact ⟨v :: vs1, .cons (.inl rfl) hs, by simp only [canonDs, hpl v v' A hp h1 h2 he.1, hcs]⟩
     · obtain ⟨h, ps, j, rfl, -, hnd, hlen⟩ := mkTyping_fun h1
       obtain ⟨h', qs, k, rfl, -, hnd', hlen'⟩ := mkTyping_fun h2
       have hc : funCode (mkClo h ps j) = funCode (mkClo h' qs k) := by
@@ -128,7 +129,8 @@ theorem sameArgs_of_trV {S : List Id}
         simp only [mkClo, trV] at this
         injection this
       obtain ⟨rfl, rfl⟩ := mkClo_same (funCode_eq_iff.1 hc)
-      exact .inr ⟨h, ps, qs, j, rfl, rfl, hnd, hnd', hlen.trans hlen'.symm⟩
+      exact ⟨_ :: vs1, .cons (.inr ⟨h, ps, qs, j, rfl, rfl, hnd, hnd', hlen.trans hlen'.symm⟩) hs,
+        by simp only [canonDs, hcs]⟩
   | [], _ :: _, _, _, h1, h2, _ => by cases h1; cases h2
   | _ :: _, [], _, _, h1, h2, _ => by cases h1; cases h2
 

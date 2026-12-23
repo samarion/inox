@@ -71,8 +71,8 @@ end
 function values, and that of the sort for data without function values. -/
 def kindVTy (R : InputRead) (L : Link) : LK → Option Ty :=
   kindVTyOf (L.appTy R) fun s =>
-    if plainField (L.plainSorts R) (L.instTargs R) (.ADTType s (L.instTargs R s)) then
-      some (.ADTType s (L.instTargs R s)) else none
+    if plainField (L.plainSorts R) (L.ins R) (.ADTType (L.srt s) (L.instTargs R s)) then
+      some (.ADTType (L.srt s) (L.instTargs R s)) else none
 
 /-- The types of the free variables of `e`: those of the kinds at which `Γ` lowers them, and where
 a kind has none, their declared types (`Δ`). -/
@@ -110,7 +110,7 @@ end
 the type parameters that `L.τ` wraps, and of the sorts at the type arguments of their instances. -/
 def xTy (R : InputRead) (L : Link) : LK → Option Ty :=
   xTyOf (L.appTy R) (fun c => (L.τ.find? (·.2 == c)).map fun p => .TypeParameter p.1)
-    fun s => some (.ADTType s (L.instTargs R s))
+    fun s => some (.ADTType (L.srt s) (L.instTargs R s))
 
 /-- The function values of the dispatcher `g` are of the erased type `U`, a type of functions of
 `extTy` over which no quantifier of the query quantifies. -/
@@ -119,27 +119,27 @@ def xFn (R : InputRead) (L : Link) (g : Id) (U : Ty) : Bool :=
     !L.qfTy (erase (kindTy R L (.code g))) &&
     tyEq 100 U (erase (kindTy R L (.code g)))
 
-/-- The datatype `s` is one of `S`, and `tps` are the type arguments of its instance. -/
-def xDt (R : InputRead) (L : Link) (S : List Id) (s : Id) (tps : List Ty) : Bool :=
-  S.contains s && tysEqB tps (erase_all (L.instTargs R s))
+/-- The instance `i` is one of `S`, of the sort `s` at the type arguments `tps`. -/
+def xDt (R : InputRead) (L : Link) (S : List Id) (i s : Id) (tps : List Ty) : Bool :=
+  S.contains i && s == L.srt i && tysEqB tps (erase_all (L.instTargs R i))
 
-/-- The sorts whose constructions are extensionally equal where their fields are, and whose fields
+/-- The instances of sorts whose constructions are extensionally equal where their fields are, and whose fields
 are of kinds of `xk`. -/
 def xSorts (R : InputRead) (L : Link) : List Id :=
-  filterFix (fun S s => xSort R.program (L.sig R).eqSorts (xFn R L) (xDt R L S) (L.sig R).kinds s
-    (erase_all (L.instTargs R s))) (R.sorts.length + 1) (R.sorts.map fun | .Sort s _ _ _ => s)
+  filterFix (fun S i => xSort R.program (L.sig R).eqSorts (xFn R L) (xDt R L S) (L.sig R).kinds (L.srt i)
+    (erase_all (L.instTargs R i))) ((L.instIds R).length + 1) (L.instIds R)
 
 /-- The kind `k` of values of the erased type `U` whose extensional equality is the equality of the
 values of the query that they are lowered to (`xk_ext`). -/
 def xOk (R : InputRead) (L : Link) (k : LK) (U : Ty) : Bool :=
   xk R.ctors R.sorts (L.sig R).eqSorts (xFn R L) (xDt R L (xSorts R L)) k U
 
-theorem xDt_ok {R : InputRead} {L : Link} {s : Id} {tps : List Ty}
-    (h : xDt R L (xSorts R L) s tps = true) :
+theorem xDt_ok {R : InputRead} {L : Link} {i s : Id} {tps : List Ty}
+    (h : xDt R L (xSorts R L) i s tps = true) :
     xSort R.program (L.sig R).eqSorts (xFn R L) (xDt R L (xSorts R L)) (L.sig R).kinds s tps = true := by
-  simp only [xDt, Bool.and_eq_true, List.contains_iff_mem] at h
-  rw [Inox.Lowered.tysEqB_eq h.2]
-  exact List.all_eq_true.mp (filterFix_all (by simp)) s h.1
+  simp only [xDt, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h
+  rw [Inox.Lowered.tysEqB_eq h.2, h.1.2]
+  exact List.all_eq_true.mp (filterFix_all (by simp)) i h.1.1
 
 /-- The variable `y` of the query (of `Γt`) names the closure of a lambda, or stands for a variable of
 function values of the input: the closures that are its values have the parameters `fnParams`. -/

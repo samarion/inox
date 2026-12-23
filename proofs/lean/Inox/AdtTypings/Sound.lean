@@ -32,6 +32,6 @@ theorem adtOk_of_forall₂ {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {vs
     {bs : List Binding} (h : List.Forall₂ (fun v T => O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) v T) true)
       vs (Γ.map Prod.snd))
     (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) : AdtOk O P Γ (Env.Env [] bs) :=
-  fun _ _ _ hT hw => forall₂_lookup (P := fun v T => O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) v T) true) h hT (bind_all_lookup hbs hw).1
+  fun _ _ _ hT hw => forall₂_lookup (P := fun v T => O.DetC QEquiv.SQ (.has_type P (Env.Env [] []) v T) true) h hT (Inox.Joined.bind_all_lookup hbs hw).1
 
 end Inox.AdtTypings

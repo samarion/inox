@@ -39,13 +39,13 @@ def backsB (A : List (Id × Id)) : List LK → List Ty → Bool
   | _, _ => false
 end
 
-/-- Each constructor of a datatype of `A` is that of a constructor of its sort of the input, one of
-`cs`, whose fields `backB` accepts. -/
-def dataBackB (D : List Data) (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK))
-    (cs : List Id) (A : List (Id × Id)) : Bool :=
+/-- Each constructor of a datatype of `A` is that of a constructor of its sort of the input, at the
+type arguments of one of `cs`, whose fields `backB` accepts. -/
+def dataBackB (D : List Data) (K : Id → List Ty → Option Id) (T : Id → List Ty → Option (Id × List LK))
+    (cs : List (Id × List Ty)) (A : List (Id × Id)) : Bool :=
   A.all fun (s, s') => D.all fun d => decide (d.name ≠ s') || d.ctors.all fun (c', fs) =>
-    cs.any fun c => decide (K c = some c') && (match T c with
-      | some (s1, _, ks) => decide (s1 = s) && backsB A ks (fs.map Prod.snd)
+    cs.any fun (c, θ) => decide (K c θ = some c') && (match T c θ with
+      | some (s1, ks) => decide (s1 = s) && backsB A ks (fs.map Prod.snd)
       | none => false)
 
 mutual
@@ -62,24 +62,24 @@ def kindsPairs : List LK → List Ty → List (Id × Id)
 end
 
 /-- The pairs `A` with those that the fields of their constructors reach in `n` steps. -/
-def closePairs (D : List Data) (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK))
-    (cs : List Id) : Nat → List (Id × Id) → List (Id × Id)
+def closePairs (D : List Data) (K : Id → List Ty → Option Id) (T : Id → List Ty → Option (Id × List LK))
+    (cs : List (Id × List Ty)) : Nat → List (Id × Id) → List (Id × Id)
   | 0, A => A
   | n + 1, A => closePairs D K T cs n (A ++ A.flatMap fun (s, s') =>
       (D.filter (·.name == s')).flatMap fun (d : Data) => d.ctors.flatMap fun (c', fs) =>
-        cs.flatMap fun c => if K c = some c' then (match T c with
-          | some (s1, _, ks) => if s1 = s then kindsPairs ks (fs.map Prod.snd) else []
+        cs.flatMap fun (c, θ) => if K c θ = some c' then (match T c θ with
+          | some (s1, ks) => if s1 = s then kindsPairs ks (fs.map Prod.snd) else []
           | none => []) else []).eraseDups
 
 /-- Every value of the types `Ts` of the query is one that values of the kinds `ks` of the input are
-lowered to, for the constructors `cs` of the input. -/
-def lamArgsB (D : List Data) (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK))
-    (cs : List Id) (ks : List LK) (Ts : List Ty) : Bool :=
+lowered to, for the constructors `cs` of the input at type arguments. -/
+def lamArgsB (D : List Data) (K : Id → List Ty → Option Id) (T : Id → List Ty → Option (Id × List LK))
+    (cs : List (Id × List Ty)) (ks : List LK) (Ts : List Ty) : Bool :=
   let A := closePairs D K T cs (D.length + 1) (kindsPairs ks Ts)
   dataBackB D K T cs A && backsB A ks Ts
 
 section
-variable [FunTyping] {D : List Data} {K : CMap} {cs : List Id} {A : List (Id × Id)}
+variable [FunTyping] {D : List Data} {K : CMap} {cs : List (Id × List Ty)} {A : List (Id × Id)}
   {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes}
 
 mutual
@@ -101,11 +101,11 @@ theorem back_val (hA : dataBackB D K K.kinds cs A = true) : ∀ (w : Value) {k :
         have h2 := List.all_eq_true.mp h1 _ hdD
         simp only [hd, ne_eq, not_true_eq_false, decide_false, Bool.false_or] at h2
         have h3 := List.all_eq_true.mp h2 _ (List.mem_of_getElem? hci)
-        obtain ⟨c, -, h4⟩ := List.any_eq_true.mp h3
+        obtain ⟨⟨c, tps⟩, -, h4⟩ := List.any_eq_true.mp h3
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
         obtain ⟨hK, h4⟩ := h4
         split at h4
-        · next s1 tps ks hT =>
+        · next s1 ks hT =>
           simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
           obtain ⟨rfl, h4⟩ := h4
           obtain ⟨us, hH, hV⟩ := back_vals hA vs h4 hvs

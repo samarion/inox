@@ -83,10 +83,11 @@ theorem vkF_fnD (hE : FoCtors E K.kinds)
     | mk hc hks hs =>
     cases h2 with
     | mk hc' hks' hs' =>
+      obtain rfl := hE.1 hks hks'
       rw [hks] at hks'; cases hks'
       rw [hc] at hc'; cases hc'
       simp only [canonD, Value.ADTV.injEq, true_and]
-      exact rels_fnD hf (hE _ _ _ _ hks hk) hs hs'
+      exact rels_fnD hf (hE.2 _ _ _ _ hks hk) hs hs'
   case wrap c =>
     obtain ⟨i, _, rfl, rfl⟩ := h1
     obtain ⟨j, _, h, rfl⟩ := h2
@@ -119,13 +120,13 @@ theorem vkF_fnD (hE : FoCtors E K.kinds)
     cases b <;> try exact h2.elim
     exact map_fnD (hR k hk.1) (hl k) (hf k hk.1) (hl w) (hf w hk.2) h1 h2
 
-theorem vkn_fnD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+theorem vkn_fnD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FoCtors E K.kinds) : ∀ (n : Nat) (k : LK), foK E k = true → FnD (VKn K C CT n k)
   | 0, _, _ => fun _ _ _ h _ => h.elim
   | n + 1, _, hk => vkF_fnD hE (vkn_keepsD hK hE n) (vkn_leftD n) (vkn_fnD hK hE n) hk
 
 /-- The values that a value is lowered to at a first-order kind have one normal form. -/
-theorem vk_fnD (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : FoCtors E K.kinds)
+theorem vk_fnD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : FoCtors E K.kinds)
     {k : LK} (hk : foK E k = true) : FnD fun x x' => VK K C k x x' CT := by
   intro x a b h1 h2
   obtain ⟨n, h1⟩ := vk_iff_vkw.mp h1

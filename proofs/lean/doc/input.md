@@ -1558,9 +1558,7 @@ are where their parts are (`setAlts`, `setElems_typed`,
 elements without functions are distinct, which it finds by their normal forms (`eqC2_typed`,
 [`TypedTerms/Compared.lean`](../Inox/TypedTerms/Compared.lean)): elements whose type reaches a bag,
 or a datatype with an equality of its own, have no such clauses, and bags and function values
-are elements only where typing symbols hold of them. Where the elements are not
-primitive, a typing symbol says that a set is typed only as a premise of typings that need no
-value of the type of the query (`setSymKind`).
+are elements only where typing symbols hold of them.
 A map is of a type of maps where its parts are (`mapAlts`, `mapIs_typed`,
 [`TypedTerms/MapParts.lean`](../Inox/TypedTerms/MapParts.lean)): a constant map where its value is,
 and an updated map where the key, the value and the map are, this one by its own parts or by a typing
@@ -1568,6 +1566,12 @@ symbol. The keys are of types that reach no function (`foV_typed`), and of kinds
 lowering keeps (`KeyOk`), as an update takes the place of the entry of an equal key. The keys and the
 values are of types of the query without reals, whose values in a model need not be those of Inox. A map
 that is neither constant nor updated is typed only by a typing symbol.
+The predicate of a refinement and the types that depend on a value read the value of the term, which has
+to be that of a lowering of the type of the term in the query. A typing symbol says that there is one
+(`symTy_ok`, [`TypedTerms/SymTypes.lean`](../Inox/TypedTerms/SymTypes.lean)) at the primitive types, at
+the types that are lowered to datatypes of the query (`Link.upTy`), and at refinements, tuples and sets of
+such types. It doesn't at the types of maps, nor at refinements of sets, whose values may have
+elements that no value of the query has.
 
 ### Quantifiers that are false
 
