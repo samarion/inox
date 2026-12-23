@@ -477,7 +477,7 @@ theorem congruent_of_settled (hT : O.TypingWF P) {F : Id → Bool} (hF : QaProg 
 data. -/
 theorem eval_checked [EvalAdmits (.admitted O P) P] {F : Id → Bool} (hF : QaProg F P)
     (hB : InvsBool O P) {qa : Question → Bool} (hqa : O.ConsistentC qa)
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) (hL : LamsOk (.admitted O P) P GT σ Γ e)
     {tys : List TypeBinding} {vs : List Binding} (hE : CtxVA (.checked O P) P Γ vs)
     (hb : CtxBound Γ vs e) (hag : TyAgree σ tys) {n : Int} {v : Value}
