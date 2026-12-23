@@ -29,7 +29,7 @@ open Inox.Encoded (FunIn IsPrim)
 variable {fe : FunctionEquality} {cd : Ty → Value → Int}
 
 /-- A value of a type that resolves to a datatype without type arguments is of that datatype. -/
-theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered)
     {s : Id} : ∀ (m : Nat) (T : Ty) (E : Env) (v : Value), sizeOf (env_types E) + sizeOf T < m →
       O.has_type P E v T = true → O.resolve (env_types E) T = .ADTType s [] →
         ∃ E2, O.has_type P E2 v (.ADTType s []) = true
@@ -61,7 +61,7 @@ theorem has_type_adt_resolved {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O
 /-- The functions of `invLowFn` hold of the lowerings of the values of their sorts. -/
 theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
     {Rf : List Refinement} {I : Id → Option Id} {extra : List FunDef} {C : Codes}
-    {Cd : Id → Value → Prop} (hO : O.Sound) (hTW : O.TypingWF R.program)
+    {Cd : Id → Value → Prop} (hO : O.Sound) (hTW : O.Answered)
     (hBI : InvsBool O R.program) (hIH : InvsHeld O R.program)
     (hF : Funs R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hC : Ctors R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))

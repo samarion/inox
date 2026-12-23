@@ -55,7 +55,7 @@ def guardOf (S : LSig) (lc : List Param → Expr → Option Id) (x : Id) (T : Ty
     .And
 
 section
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Answered)
 
 include hO hTW in
 /-- A value of a refined type of integers is an integer that satisfies the predicates of the
@@ -155,7 +155,7 @@ def LowStuck (G : Graph) (O : Oracle) (P Ps : Program) (S : LSig) (C : Codes)
     ∀ B env env', EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → LamTy S env →
     ∀ fuel, feval noGraph O Ps fuel env e = .Stuck → ∃ m, feval G O P m env' e' = .Stuck
 
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable (hO : O.Sound) {PW : Program} (hTW : O.Answered)
   (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
   {fk : GFK} (hfk : fkOk Ps fk = true)
 
@@ -261,7 +261,7 @@ variable {G : Graph} {O : Oracle} {P Ps : Program}
 
 /-- The typing symbol of a refined type of integers has a Boolean value at every integer, with any
 fuel and in any environment of types. -/
-theorem typing_total (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data}
+theorem typing_total (hO : O.Sound) (hTW : O.Answered) {D : List Data}
     {K : Id → Option Id} {C' : Codes} {sym : Id} {T : Ty} (hT : intRef 100 T = true)
     (hG : G sym = some (typingGS D O Ps K C' (.Env [] []) .int T)) (n : Int)
     (tenv : List TypeBinding) :
@@ -341,7 +341,7 @@ variable {G : Graph} {O : Oracle} {P Ps : Program} {S : LSig} {C : Codes}
 
 /-- The typing symbols of `guardsOf` agree with their guards, where the graph interprets each
 symbol by `typingGS` of the type of its first entry of `tys`. -/
-theorem typingGuards_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem typingGuards_of (hO : O.Sound) (hTW : O.Answered)
     (hLE : LowEval G O P Ps S C Cd CT) (hLS : LowStuck G O P Ps S C Cd CT)
     {D D' : List Data} (hD : DataOk D) (hF : FoData D) {K : Id → Option Id} {C' : Codes}
     {tys : List (Id × LK × Ty)}

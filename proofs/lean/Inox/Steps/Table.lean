@@ -81,33 +81,33 @@ def TruthRefines (O : Oracle) (P : Program) (Fs : List Fact) (t t' : Expr) : Pro
 structure TruthCheck where
   check : List Fact → Expr → Expr → Bool
   sound : ∀ {O : Oracle} {P : Program} {Fs : List Fact} {t t' : Expr}, O.Sound →
-    ∀ (PW : Program), O.TypingWF PW → check Fs t t' = true → TruthRefines O P Fs t t'
+    O.Answered → check Fs t t' = true → TruthRefines O P Fs t t'
 
 /-- The checks of the steps at the positions of propositions, by the name of their rule. -/
 def truthTable : List (String × List TruthCheck) :=
-  [("drop-variables", [⟨Drop.dropCheck, fun hO _ _ h => Drop.dropCheck_sound hO h⟩,
-     ⟨DropPart.dropSome, fun hO _ hTW h => DropPart.dropSome_sound hO hTW h⟩,
-     ⟨DropPart.trueBody, fun hO _ _ h => DropPart.trueBody_sound hO h⟩]),
-   ("unused", [⟨Drop.dropCheck, fun hO _ _ h => Drop.dropCheck_sound hO h⟩,
-     ⟨DropPart.dropSome, fun hO _ hTW h => DropPart.dropSome_sound hO hTW h⟩,
-     ⟨DropPart.trueBody, fun hO _ _ h => DropPart.trueBody_sound hO h⟩]),
-   ("lift-assumptions", [⟨LiftAsm.liftAsm, fun hO _ hTW h => LiftAsm.liftAsm_sound hO hTW h⟩,
-     ⟨LiftAsm.liftAsmBare, fun hO _ hTW h => LiftAsm.liftAsmBare_sound hO hTW h⟩,
-     ⟨LiftAsm.liftPropAsm, fun hO _ hTW h => LiftAsm.liftPropAsm_sound hO hTW h⟩]),
-   ("merge", [⟨Merge.mergeCheck, fun hO _ hTW h => Merge.mergeCheck_sound hO hTW h⟩]),
-   ("prenex", [⟨Prenex.prenexCheck, fun hO _ hTW h => Prenex.prenexCheck_sound hO hTW h⟩,
-     ⟨Prenex.prenexBare, fun hO _ hTW h => Prenex.prenexBare_sound hO hTW h⟩])]
+  [("drop-variables", [⟨Drop.dropCheck, fun hO _ h => Drop.dropCheck_sound hO h⟩,
+     ⟨DropPart.dropSome, fun hO hTW h => DropPart.dropSome_sound hO hTW h⟩,
+     ⟨DropPart.trueBody, fun hO _ h => DropPart.trueBody_sound hO h⟩]),
+   ("unused", [⟨Drop.dropCheck, fun hO _ h => Drop.dropCheck_sound hO h⟩,
+     ⟨DropPart.dropSome, fun hO hTW h => DropPart.dropSome_sound hO hTW h⟩,
+     ⟨DropPart.trueBody, fun hO _ h => DropPart.trueBody_sound hO h⟩]),
+   ("lift-assumptions", [⟨LiftAsm.liftAsm, fun hO hTW h => LiftAsm.liftAsm_sound hO hTW h⟩,
+     ⟨LiftAsm.liftAsmBare, fun hO hTW h => LiftAsm.liftAsmBare_sound hO hTW h⟩,
+     ⟨LiftAsm.liftPropAsm, fun hO hTW h => LiftAsm.liftPropAsm_sound hO hTW h⟩]),
+   ("merge", [⟨Merge.mergeCheck, fun hO hTW h => Merge.mergeCheck_sound hO hTW h⟩]),
+   ("prenex", [⟨Prenex.prenexCheck, fun hO hTW h => Prenex.prenexCheck_sound hO hTW h⟩,
+     ⟨Prenex.prenexBare, fun hO hTW h => Prenex.prenexBare_sound hO hTW h⟩])]
 
 /-- Whether a check of `truthTable` for the rule `rule` accepts the step that rewrites the
 proposition `t` into `t'` under the facts `Fs`. -/
 def truthCheck (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
   ((truthTable.lookup rule).getD []).any fun c => c.check Fs t t'
 
-theorem truthCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {rule : String}
+theorem truthCheck_refines {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered) {rule : String}
     {Fs : List Fact} {t t' : Expr} (h : truthCheck rule Fs t t' = true) :
     TruthRefines O P Fs t t' := by
   unfold truthCheck at h
   obtain ⟨c, _, hc⟩ := List.any_eq_true.mp h
-  exact c.sound hO _ hTW hc
+  exact c.sound hO hTW hc
 
 end Inox.Steps

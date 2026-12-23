@@ -202,7 +202,7 @@ theorem forall_nil_true (hO : O.Sound) {fuel : Int} {env : Env} {g : Expr}
 
 /-- What `lowerConj` lowers a conjunct of a quantifier to is `true` where the guarded conjunct
 holds at each instance of the quantifier. -/
-theorem lowerConj_true (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
+theorem lowerConj_true (hO : O.Sound) (hTW : O.Answered) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hCS : TruthSound S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound S M Γ O Ps env G P env')
     (hRS : RefTruthSound rf Γ O Ps env G P env') (hL : LowSound S Γ O Ps env G P env')
@@ -246,7 +246,7 @@ theorem splitRf_sound (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)}
     {hint : Expr → Option Expr} {mt : Expr → Expr → Bool}
     (hCS : TruthSound S Γ O Ps env G P env') (hDS : S.tenv = [] → DataTruthSound S M Γ O Ps env G P env')
     (hRS : RefTruthSound rf Γ O Ps env G P env') (hL : LowSound S Γ O Ps env G P env')
-    {PW : Program} (hTW : O.TypingWF PW) {bl : Expr → Bool}
+    (hTW : O.Answered) {bl : Expr → Bool}
     (hbl : ∀ e, bl e = true → ∀ fuel, ftruth noGraph O Ps fuel env e = .Ok true →
       feval noGraph O Ps fuel env e = .Ok (.BoolV true)) :
     RefTruthSound (splitRf S lc M rf bl n hint mt) Γ O Ps env G P env' := by
@@ -281,7 +281,7 @@ theorem tenvRf_sound {rfm : LSig → (Id → Option (Expr × LK)) → List Param
 /-- `CallRefSound` of `callRc`, given that, where such a call holds, its body holds in an
 environment where the lowerings of the body are sound (`hIn`), as in the environment of the call
 (`inline_env`). -/
-theorem callRc_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
+theorem callRc_sound (hO : O.Sound) (hTW : O.Answered) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {hint : Expr → Option Expr}
     {mt : Expr → Expr → Bool} {bl : Expr → Bool}
     {rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr}

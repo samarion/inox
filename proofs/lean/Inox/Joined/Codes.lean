@@ -250,7 +250,7 @@ theorem has_type_erase_ib (hO : O.Sound) {env : Env} {cs : List Constructor}
   | _, _, .tparam _ _, hT | _, _, .fn, hT | _, _, .set _ _ _, hT | _, _, .map _ _ _ _ _ _, hT
   | _, _, .adt .., hT | _, _, .tuple _, hT => by simp [erase, intOrBool] at hT
 
-theorem have_types_erase_ib (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {cs : List Constructor}
+theorem have_types_erase_ib (hO : O.Sound) (hTW : O.Answered) {env : Env} {cs : List Constructor}
     {ss : List ADTSort} : ∀ {xs : List Value} {Ts : List Ty},
       List.Forall₂ (fun x T => OfTy cs ss T x) xs Ts →
       (∀ T ∈ erase_all Ts, intOrBool T = true) → O.have_types P env xs (erase_all Ts) = true
@@ -262,7 +262,7 @@ theorem have_types_erase_ib (hO : O.Sound) (hTW : O.TypingWF P) {env : Env} {cs 
 
 /-- Arguments of the types `Ts` are of the types of the parameters of a closure of parameters of
 the same erased types, where these are integers and Booleans. -/
-theorem ptypes_args (hO : O.Sound) (hTW : O.TypingWF P) {cs : List Constructor} {ss : List ADTSort} {v : Value}
+theorem ptypes_args (hO : O.Sound) (hTW : O.Answered) {cs : List Constructor} {ss : List ADTSort} {v : Value}
     {Ts : List Ty} {xs : List Value}
     (hv : ∃ ps b e, v = .ClosureV ps b e ∧
       erase_all (O.resolve_all (env_types e) (param_types ps)) = erase_all Ts)

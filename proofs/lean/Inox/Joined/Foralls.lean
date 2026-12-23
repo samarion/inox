@@ -555,7 +555,7 @@ def trueCheck (S : LSig) (M : List (Id × List Ty × Id)) (ω : List (Id × Id))
 
 /-- An integer is of a chain of refinements of the integers where it satisfies each of their
 predicates. -/
-theorem refChain_has_type {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {i : Int} :
+theorem refChain_has_type {O : Oracle} (hTW : O.Answered) {Ps : Program} {env : Env} {i : Int} :
     ∀ (T : Ty) (rs : List (Id × Expr)), refChain T = some rs →
       (∀ a ∈ rs, O.DetC QEquiv.SQ (.holds Ps (env_bind env a.1 (.IntV i)) a.2) true) →
       O.DetC QEquiv.SQ (.has_type Ps env (.IntV i) T) true
@@ -752,7 +752,7 @@ theorem witV0_det {O : Oracle} {Q : Program} {E : Env} {v : Value} {T : Ty}
 theorem witV0_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) {v : Value} {T : Ty}
     (h : WitV.WitV0 v T) : O.has_type Q E v T = true := hO.has_type_of_det (witV0_det h)
 
-theorem witV_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (_hTW : O.TypingWF Q) {v : Value} {T : Ty}
+theorem witV_has {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (_hTW : O.Answered) {v : Value} {T : Ty}
     (h : WitV v T) : O.has_type Q E v T = true := by
   refine hO.has_type_of_det ?_
   unfold WitV at h
@@ -833,7 +833,7 @@ def UOk (K : Id → Option Id) (C : Codes) (T : Id → Option (Id × List Ty × 
   | _, _ => True
 
 theorem pick_spec {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
-    {Cd : Id → Value → Prop} {up : Value → Value} {M : List (Id × List Ty × Id)} (hO : O.Sound) (hTW : O.TypingWF Ps)
+    {Cd : Id → Value → Prop} {up : Value → Value} {M : List (Id × List Ty × Id)} (hO : O.Sound) (hTW : O.Answered)
     (hU : UpOk G O Ps Q S C Cd up M CT) {ω : List (Id × Id)}
     {tps : List (Id × Ty)} {vars : List Binding}
     (htps : ∀ y T, tps.lookup y = some T → (uwitKind T).isSome = true →
@@ -1010,7 +1010,7 @@ theorem pht_len {O : Oracle} {Q : Program} (hO : O.Sound) :
 
 /-- The components of a tuple of integers or Booleans that the oracle types are values of their
 types. -/
-theorem tupWit_of {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.TypingWF Q) :
+theorem tupWit_of {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.Answered) :
     ∀ {Ts : List Ty} {vs : List Value}, (tupKinds Ts).isSome = true →
       O.have_types Q E vs Ts = true → List.Forall₂ WitV.WitV0 vs Ts
   | [], [], _, _ => .nil
@@ -1029,7 +1029,7 @@ theorem tupWit_of {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
       cases T <;> simp [witKind] at hk1 <;> cases v <;> simp_all [WitV, WitV.WitV0]
     · simp at hk
 
-theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.TypingWF Q)
+theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.Answered)
     {v : Value} {T : Ty}
     (h : O.has_type Q E v T = true) (hk : (uwitKind T).isSome = true) : UWitV O Q v T := by
   cases T with
@@ -1047,7 +1047,7 @@ theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
     exact tupWit_of hO hTW hk h'
   | _ => exact .inl (has_witV hO h (by simpa [uwitKind] using hk))
 
-theorem tps_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (vars : List Binding) :
+theorem tps_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.Answered) (vars : List Binding) :
     ∀ {ps : List Param} {ws : List Value} {bs : List Binding} {E : Env},
       O.params_have_types Q E ws ps = true → bind_all (param_ids ps) ws = .Ok bs →
       ∀ y T, (ps.map pparam).lookup y = some T → (uwitKind T).isSome = true →
@@ -1488,7 +1488,7 @@ theorem evalsB_eval {O : Oracle} {Ps : Program} {S : LSig} (hO : O.Sound)
 
 /-- A guard that `gcheck` relates to a predicate has a value, and where it is true, so is the
 predicate. -/
-theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.Answered)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -1671,7 +1671,7 @@ theorem chainCheck_eval {S : LSig} {Γ : Id → Option (Expr × LK)} {W : Id →
 
 /-- A value of the base of a chain of refinements that satisfies each of their predicates is of
 the chain. -/
-theorem refChainB_has_type {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {v : Value} :
+theorem refChainB_has_type {O : Oracle} (hTW : O.Answered) {Ps : Program} {env : Env} {v : Value} :
     ∀ (T b : Ty) (rs : List (Id × Expr)), refChainB T = some (b, rs) → WitV.WitV0 v b →
       (∀ a ∈ rs, O.DetC QEquiv.SQ (.holds Ps (env_bind env a.1 v) a.2) true) →
       O.DetC QEquiv.SQ (.has_type Ps env v T) true
@@ -1726,7 +1726,7 @@ theorem drop_cons_spec {full us : List Value} {v : Value} {i : Nat} (hi : 1 ≤ 
 
 /-- The components of a tuple of the bases of a domain of tuples that satisfy the predicates of
 their refinements are of their types. -/
-theorem domParts_tuple {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {full : List Value} :
+theorem domParts_tuple {O : Oracle} (hTW : O.Answered) {Ps : Program} {env : Env} {full : List Value} :
     ∀ (Ts : List Ty) (i : Nat) (us : List Value) (bs : List Ty) (parts : List (Binds × Expr)),
       domParts [] i (Ts.map fun T => (none, T)) = some (bs, parts) → 1 ≤ i →
       full.drop (i - 1) = us → List.Forall₂ WitV.WitV0 us bs →
@@ -1761,7 +1761,7 @@ theorem domParts_tuple {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : P
 
 /-- The components of a dependent tuple of the bases of a domain of tuples that satisfy the
 predicates of their refinements are of their types. -/
-theorem domParts_sigma {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {full : List Value} (U : Ty) :
+theorem domParts_sigma {O : Oracle} (hTW : O.Answered) {Ps : Program} {env : Env} {full : List Value} (U : Ty) :
     ∀ (ps : List Param) (names : Binds) (i : Nat) (us : List Value) (bs : List Ty)
       (parts : List (Binds × Expr)),
       domParts names i (ps.map (fun | .Param y T => (some y, T)) ++ [(none, U)]) =
@@ -1810,7 +1810,7 @@ theorem domParts_sigma {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : P
 
 /-- A tuple of the bases of a domain of tuples that satisfies the predicates of their refinements
 is of the domain. -/
-theorem tupDom_has_type {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {T : Ty} {bs : List Ty}
+theorem tupDom_has_type {O : Oracle} (hTW : O.Answered) {Ps : Program} {env : Env} {T : Ty} {bs : List Ty}
     {parts : List (Binds × Expr)} {vs : List Value} (h : tupDom T = some (bs, parts))
     (hw : List.Forall₂ WitV.WitV0 vs bs)
     (hall : ∀ a ∈ parts, O.DetC QEquiv.SQ (.holds Ps (bindsEnv env vs a.1) a.2) true) :
@@ -2000,7 +2000,7 @@ theorem vks_prims {K : Id → Option Id} {C : Codes} :
 variable of the query of that type stands for, is the value of that variable. -/
 theorem tup_pick {G : Graph} {O : Oracle} {Ps Q : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {up : Value → Value} {M : List (Id × List Ty × Id)} (hO : O.Sound)
-    (hTW : O.TypingWF Ps) (hU : UpOk G O Ps Q S C Cd up M CT) {ω : List (Id × Id)}
+    (hTW : O.Answered) (hU : UpOk G O Ps Q S C Cd up M CT) {ω : List (Id × Id)}
     {tps : List (Id × Ty)} {vars : List Binding}
     (htps : ∀ y T, tps.lookup y = some T → (uwitKind T).isSome = true →
       ∃ v, lookup_var vars y = .Ok v ∧ UWitV O Q v T)
@@ -2052,7 +2052,7 @@ theorem sq_has_type_alpha {P : Program} {tys : List TypeBinding} {v1 v2 : List B
 
 /-- Where `e` holds, what `trueCheck` lowers it to holds, where the variables of the query that
 its quantifiers bind are of values of their types. -/
-theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.Answered)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →

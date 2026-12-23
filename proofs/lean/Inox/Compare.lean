@@ -118,6 +118,26 @@ theorem rel_body_vars {Γ0 : List (Id × Kind)} {ids : List Id} {ks : List Kind}
     obtain ⟨g1, g2⟩ := hn x hz
     exact ⟨u, u', by rw [g1, h1], by rw [g2, h2], h3⟩
 
+theorem param_types_enc (N : Names) : ∀ ps : List Param,
+    param_types (encParams N ps) = encTys N (param_types ps)
+  | [] => rfl
+  | .Param _ t :: ps => by simp only [encParams, param_types, encTys, param_types_enc N ps]
+
+/-- Functions that relate are closures with parameters of types that relate. -/
+theorem rel_fn_inv (hO : O.Sound) {ks : List Kind} {k : Kind} {f f' : Value}
+    (h : Rel O P N R E T0 Ko S (.fn ks k) f f') : ∃ ps b tys vars ps' b' tys' vars',
+      f = .ClosureV ps b (.Env tys vars) ∧ f' = .ClosureV ps' b' (.Env tys' vars') ∧
+        erase_all (O.resolve_all tys' (param_types ps')) =
+          encTys N (erase_all (O.resolve_all tys (param_types ps))) ∧
+        (S.cmpArgs ks = true → ArgTy S N (fun i T => T = T0 i)
+          (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks)) := by
+  cases h with
+  | closure hub hcb Γ0 hids hT hb hr hv hv' hps hnb hty =>
+    refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, ?_, hty⟩
+    subst hps
+    rw [param_types_enc, hT.2.2.1, resolve_all_enc hO, erase_all_enc]
+  | const hb _ hp ht hty => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, ht, hty⟩
+
 /-- A function has a value where one that it relates to has, and both values relate. -/
 theorem rel_apply (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hA : AsmFwd true A A2 O Ps P N R E T0 Ko S)
@@ -149,6 +169,10 @@ theorem rel_apply (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       exact e (m' - 1) (by omega)
     · cases hv
     · cases hv
+  | const hb hw hp _ _ =>
+    obtain ⟨hf0, bs, hbs, rfl⟩ := const_apply hb hv
+    obtain ⟨bs', hbs', -⟩ := rel_bind hR hbs
+    exact ⟨_, 1, hw, fun m' hm => const_eval hb (by omega) (hp ▸ hbs')⟩
 
 /-- A function has a value where one that relates to it has. -/
 theorem rel_apply_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
@@ -194,6 +218,11 @@ theorem rel_apply_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S
       exact ⟨v, e, hRv⟩
     · cases hv'
     · cases hv'
+  | const hb hw hp _ _ =>
+    obtain ⟨hf0, bs', hbs', rfl⟩ := const_apply hb hv'
+    obtain ⟨bs, hbs⟩ := bind_all_of_len (ps := param_ids _) (vs := vs)
+      (by rw [hp, bind_all_len hbs', rel_tuple_len hR])
+    exact ⟨_, const_eval hb hf0 hbs, hw⟩
 
 /-- Guarded application with the answers `qa` is `fapplyA` with the assignment of `qa`. -/
 theorem fapply_with (qa : Question → Bool) (Q : Program) (n : Int) (f : Value) (vs : List Value) :
@@ -237,11 +266,6 @@ theorem apply_back {n : Int} {v' : Value} (h : apply_with O qa' P true n f' vs' 
 end
 
 /-! ## Functions -/
-
-theorem param_types_enc (N : Names) : ∀ ps : List Param,
-    param_types (encParams N ps) = encTys N (param_types ps)
-  | [] => rfl
-  | .Param _ t :: ps => by simp only [encParams, param_types, encTys, param_types_enc N ps]
 
 /-- The values of a tuple type are the tuples of values of its types. -/
 theorem have_types_tuple (hO : O.Sound) {Q : Program} {env : Env} {vs : List Value} {ts : List Ty}
@@ -308,14 +332,13 @@ theorem fn_sameExt (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   obtain ⟨Q', hQ'⟩ : ∃ Q : List Value → Prop, ∀ vs, SameAt O qa' P f' g' vs ↔ Q vs :=
     ⟨_, fun _ => Iff.rfl⟩
   simp only [hQ, hQ'] at same
-  cases hf with
-  | @closure Te _ _ _ _ _ ps ps' body body' _ _ tys tys' vars vars' _ _ _ hT _ _ _ _ hps _ hty =>
+  obtain ⟨ps, body, tys, vars, ps', body', tys', vars', rfl, rfl, het, hty⟩ := rel_fn_inv hO hf
   -- the arguments, which relate
   have al := arg_alike hB hSo hF.2.2.2 (tysAt_nil hB.toBaseCore) (hty ha)
   have eP : erase (O.resolve [] (encTy N (erase (O.resolve tys (.TupleType (param_types ps)))))) =
       erase (O.resolve tys' (.TupleType (param_types ps'))) := by
-    rw [Inox.Bridge.resolve_empty hO, ← erase_enc, erase_erase, ← resolve_enc hO,
-      ← hT.2.2.1, encTy, ← param_types_enc, ← hps]
+    rw [Inox.Bridge.resolve_empty hO, erase_enc, erase_erase, hO.resolve tys, hO.resolve tys']
+    simp only [erase, encTy, het]
   rw [eP, Inox.Bridge.resolve_empty hO, erase_erase, hO.resolve tys, hO.resolve tys'] at al
   simp only [erase] at al
   generalize eT : erase_all (O.resolve_all tys (param_types ps)) = Ts at al
@@ -345,8 +368,7 @@ theorem fn_sameExt (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
         rw [(wP vs').agree hqa' hO.consistent, Oracle.answer,
           ← have_types_tuple hO (al.wfP [] _)]
         exact h1))
-  cases hg with
-  | closure =>
+  obtain ⟨qs, c, uys, wars, qs', c', uys', wars', rfl, rfl, -, -⟩ := rel_fn_inv hO hg
   obtain ⟨fs, cs, ss, is, eq, ft⟩ := Ps
   obtain ⟨fs', cs', ss', is', eq', ft'⟩ := P
   simp only [Oracle.rhsWith]
@@ -474,7 +496,7 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2)
   cases ha with
   | elem i _ _ h => cases hb with | elem _ _ _ h' => exact ext i _ _ _ _ h h'
   | other a _ h => cases hb with | other _ _ h' => exact extO _ _ h h'
-  | closure => exact hF _ _ hp _ _ _ _ ha0 hb
+  | closure | const => exact hF _ _ hp _ _ _ _ ha0 hb
   | prop => exact hp.elim
   | int n => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.int n) hb
   | bool c => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.bool c) hb

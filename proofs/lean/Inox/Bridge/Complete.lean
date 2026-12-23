@@ -398,8 +398,8 @@ theorem subset_true {O : Oracle} {P : Program} {ys : List Value} :
 /-! ## Propositions other than quantifiers -/
 
 section
-variable {O : Oracle} {P : Program} {qa : Question → Bool} {PW : Program}
-  (hO : O.Sound) (hT : O.TypingWF PW) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
+variable {O : Oracle} {P : Program} {qa : Question → Bool}
+  (hO : O.Sound) (hT : O.Answered) (hG : ∀ r, ¬ r.IsExt → OnP P r → qa r = true → Good O r)
 include hO hT hG
 
 omit hO hG in
@@ -706,7 +706,7 @@ def Mot (O : Oracle) (q : Question) (β : Bool) : Prop :=
     (β = true → ∀ c d f g h, OnP (.Program c d f g h .TotalFunctions) q' → Good O q')
 
 section
-variable {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects) (hT : O.TypingWF PW)
+variable {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects) (hT : O.Answered)
 include hO hR hT
 
 theorem mot_step (q : Question) (β : Bool) (hst : O.stepC SQ (Mot O) q β) : Mot O q β := by
@@ -817,8 +817,8 @@ def HoldsComplete (O : Oracle) (P : Program) : Prop :=
   ∀ env e, O.DetC SQ (.holds P env e) true → ∃ n, ftruth noGraph O P n env e = .Ok true
 
 /-- The evaluator of the proofs is complete for programs whose functions are total. -/
-theorem holdsComplete_total {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects)
-    (hT : O.TypingWF PW) {c d f g h} :
+theorem holdsComplete_total {O : Oracle} (hO : O.Sound) (hR : O.Respects)
+    (hT : O.Answered) {c d f g h} :
     HoldsComplete O (.Program c d f g h .TotalFunctions) :=
   fun _ _ hd => ftruth_of_detC_holds hO hR hT hd
 

@@ -1,0 +1,39 @@
+-- SPDX-License-Identifier: Apache-2.0
+import Inox.Input
+import Inox.EncodesMove
+
+/-!
+# The constraints of a coverage at a signature with more elements
+
+`Coverage.encoded` at `C.sig.sig.withElems ek fa ta`, a signature that keeps that of the coverage
+(`Sig.Extends`) and may have more elements and functions at type arguments: the encodings that the checks
+of the coverage give carry over to it (`Encodes.move`).
+-/
+
+namespace Inox.Input
+
+open Inox.Semantics Inox.Bags Inox.Encoded Inox.Typing Logos
+
+/-- `Coverage.encoded` at a signature that keeps that of the coverage. -/
+theorem Coverage.encoded_at {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
+    {Ko : Value → Prop} {inv bi eq b1 b2 : Id} {ek : Nat → Kind}
+    {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
+    (hX : C.sig.sig.Extends ek fa ta)
+    (hB : Base O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) inv bi eq b1 b2)
+    (hF : Funs O Ps P C.names T0 (C.sig.sig.withElems ek fa ta))
+    (hW : OneWay O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta)) {env env' : Env}
+    (hT : TysAt O C.names (TeOf C.elems) T0 (env_types env) (env_types env'))
+    (hΓ : ∀ x k, C.vars.lookup x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+      lookup_var (env_vars env') x = .Ok v' ∧
+        Rel O P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) k v v')
+    (hsol : ∀ p ∈ C.covered, ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
+    ∀ p ∈ C.covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true := by
+  intro p hp
+  obtain ⟨n, hn⟩ := hsol p hp
+  have hSo : (C.sig.sig.withElems ek fa ta).Ok := sigOk_sound hC.1
+  obtain ⟨m, hm⟩ := encodes_truth hB hSo hF hW (ext_alike hB hSo hF) rfl
+    ((encodesCheck_sound (hC.2.2.1 p hp)).move hX) (truthKind_ok _ _ _ _) hT hΓ hn
+  exact ⟨m, hm m (Int.le_refl m)⟩
+
+end Inox.Input

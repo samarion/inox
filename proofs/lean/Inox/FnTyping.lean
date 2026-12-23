@@ -142,11 +142,13 @@ def ParamsAre (O : Oracle) (env : Env) (ts : List Ty) : Value → Prop
       erase_all (O.resolve_all (env_types env) ts)
   | _ => False
 
-/-- A function is of the type that corresponds to one of which a function that it relates to is. -/
+/-- A function that has equal results at equal arguments (`hcg`) is of the type that corresponds to one of
+which a function that it relates to is. -/
 theorem fn_typed (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
     {RA : List Value → List Value → Prop} {RR : Value → Value → Prop} {env env' : Env}
     {ts ts' : List Ty} {u u' : Ty} (hF : FnTys O Ps P RA RR env env' ts ts' u u') {f f' : Value}
     (ha : ApplyAlike O Ps P RA RR f f') (hp : ParamsAre O env' ts' f')
+    (hcg : O.DetC QEquiv.SQ (.congruent P f') true)
     (hadm : admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' = true)
     (h : O.has_type Ps env f (.FunctionType ts u) = true) :
     O.DetC QEquiv.SQ (.has_type P env' f' (.FunctionType ts' u')) true := by
@@ -157,9 +159,10 @@ theorem fn_typed (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
     | ClosureV ps' b' e' =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       have h1 := function_typed hO hT hF ha h.1.2
-      have h2 := function_total hO hT hs hF.args ha h.2.1
+      have h2 := function_total hO hT hs hF.args ha h.2.1.1
       refine hT.step fun qa hqa => ?_
-      simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2, hadm, Bool.and_true, decide_eq_true_eq]
+      simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2, hqa.2 _ _ hcg, hadm, Bool.and_true,
+        decide_eq_true_eq]
       exact hp
     | _ => exact hp.elim
   | _ => simp at h
@@ -170,14 +173,14 @@ theorem fn_alike (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
     {RA : List Value → List Value → Prop} {RR RF : Value → Value → Prop} {env env' : Env}
     {ts ts' : List Ty} {u u' : Ty} (hF : FnTys O Ps P RA RR env env' ts ts' u u')
     (ha : ∀ f f', RF f f' → O.has_type Ps env f (.FunctionType ts u) = true →
-      ApplyAlike O Ps P RA RR f f' ∧ ParamsAre O env' ts' f')
+      ApplyAlike O Ps P RA RR f f' ∧ ParamsAre O env' ts' f' ∧ O.DetC QEquiv.SQ (.congruent P f') true)
     (hadm : ∀ f', admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' = true ↔
       ∃ f, O.has_type Ps env f (.FunctionType ts u) = true ∧ RF f f')
     (hfwd : ∀ f, O.has_type Ps env f (.FunctionType ts u) = true → ∃ f', RF f f') :
     Alike O Ps P RF env env' (.FunctionType ts u) (.FunctionType ts' u') := by
   have typed : ∀ f f', RF f f' → O.has_type Ps env f (.FunctionType ts u) = true →
       O.DetC QEquiv.SQ (.has_type P env' f' (.FunctionType ts' u')) true := fun f f' hr h =>
-    fn_typed hO hT hs hF (ha f f' hr h).1 (ha f f' hr h).2 ((hadm f').2 ⟨f, h, hr⟩) h
+    fn_typed hO hT hs hF (ha f f' hr h).1 (ha f f' hr h).2.1 (ha f f' hr h).2.2 ((hadm f').2 ⟨f, h, hr⟩) h
   have out : ∀ f', admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' = false →
       O.DetC QEquiv.SQ (.has_type P env' f' (.FunctionType ts' u')) false := fun f' h =>
     hT.step fun qa _ => by

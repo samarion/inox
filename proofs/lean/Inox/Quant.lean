@@ -153,7 +153,7 @@ theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
 /-- Where a universal quantifier is true, its body is true at each value of its type, in the
 program, in the models where the calls and the variables agree: whether or not the fields of the
 datatypes are refined, which `ev_forall` doesn't allow. -/
-theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigOk D S) (hPD : ProgData D P)
+theorem forall_at (hO : O.Sound) (hTW : O.Answered) (hS : SigOk D S) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
@@ -189,7 +189,7 @@ theorem forall_at (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigO
 
 /-- `forall_at` for a body that may get stuck: at each value of its type, the body is true, or
 its instance gets stuck, which the quantifier skips where the functions are partial. -/
-theorem forall_at_or_stuck (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hS : SigOk D S)
+theorem forall_at_or_stuck (hO : O.Sound) (hTW : O.Answered) (hS : SigOk D S)
     (hPD : ProgData D P) {Γ : List (Id × Ty)} {x : Id} {T : Ty} {b : Expr} (hB : QBinder D S x T)
     (hb : HasTy D S ((x, T) :: Γ) b .BooleanType)
     (ih : ∀ m, Ev G O P D S m ((x, T) :: Γ) b .BooleanType) {env : Env}

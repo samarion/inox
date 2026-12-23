@@ -3486,7 +3486,7 @@ def stepsPartialX (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef
 closures. -/
 theorem stepV_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (_hTW : O.TypingWF PW)
+    {eqm : FunctionEquality} (hO : O.Sound) (_hTW : O.Answered)
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (s : Step) (Fs : List Fact) (p : List Nat) (e e1 : Expr)
     (h : stepV cs ss fns fe s Fs p e = some e1) : RefinesX (O := O) (P := P) Fs e e1 := by
@@ -3545,7 +3545,7 @@ theorem stepV_refines {O : Oracle} {P : Program} {fns : List FunDef}
 /-- A step that holds refines the expression that it starts from as a proposition. -/
 theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.Answered) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
     (h : stepX cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
   simp only [stepX] at h
@@ -3567,7 +3567,7 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
 /-- The steps that hold refine the expression that they start from as a proposition. -/
 theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.Answered) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e e' : Expr), stepsApplyX cs ss fns fe Fs steps e = some e' →
       RefinesT O P Fs e e'
@@ -3583,7 +3583,7 @@ theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
 proposition. -/
 theorem stepsPartialX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.Answered)
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e : Expr),

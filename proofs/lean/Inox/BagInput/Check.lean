@@ -3,6 +3,7 @@ import Inox.Input
 import Inox.PredInput
 import Inox.BagNames
 import Inox.BagInput.Typed
+import Inox.BagInput.Programs
 import Inox.EncTypes
 
 /-!
@@ -18,8 +19,11 @@ has `R0`:
 * `Re` defines the encoder's datatypes and its functions as the encoder does (`bagsCheck`), with
   the names that its function `treeGet` gives, among the definitions that the witness of the
   certificate gives for the encoder of bags (`encoderSymbols`, `linkOf`);
-* the constraints of `R0` and of `Re` are those that `covers_encoded` covers, with these names,
-  and nothing else is in its signature: the input has no functions or datatypes of its own;
+* the constraints of `R0` and of `Re` are those that `covers_encoded` covers, with these names;
+* both define the constructors, the sorts and the functions of its signature as the coverage reads
+  them, `R0` with their bodies in the input and `Re` with their encoded bodies (`programsCheck`, in
+  `Programs.lean`), and it has no uninterpreted functions, of which the theorems take any
+  interpretation;
 * the types of the elements of bags are types of elements (`elemsOk`), such as sets, tuples and
   bags;
 * the sorts that quantifiers range over and whose fields hold bags are defined in both, in `Re` as the
@@ -69,9 +73,6 @@ def linkOf (syms : List Id) (Re : InputRead) : Option BagLink :=
     | _, _ => none
   | none => none
 
-/-- The types of the elements of bags of the coverage, by their number. -/
-def elemTy (C : Coverage) (i : Nat) : Ty := (C.elems.lookup i).getD .IntegerType
-
 /-- The coverage without the predicates of refined types. -/
 def _root_.Inox.Input.Coverage.plain (C : Coverage) : Coverage := { C with sig := C.sig.noPreds }
 
@@ -84,21 +85,25 @@ def elemOk (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (F : List (Id × L
   let k := elemKindAt S i
   (match S.sig.elemKind i with | .elem j => j == i | _ => true) &&
     tyEq (erase (T0 i)) (T0 i) && noBag N (T0 i) && foKind (fun _ => true) k &&
-    (!S.sig.flatElem i || nbKind S.sig.flatElem (fun _ => true) k) &&
+    (!S.sig.flatElem i || nbKind S.sig.flatElem (nbOf S) k) &&
     (!S.sig.quant i || (elemOfCheck N S T0 F 1000 (T0 i) k &&
       ((match S.sig.elemKind i with | .elem _ => false | _ => true) || inhKind k)))
 
 /-- Each element of the bags of the coverage is of one type, of `elemOk`. -/
 def elemsOk (C : Coverage) : Bool :=
-  C.elems.all (fun (i, T) => decide (i < C.sig.elems.length) && tyEq (elemTy C i) T) &&
-    (List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C) C.ranges i
+  C.elems.all (fun (i, T) => decide (i < C.sig.elems.length) && tyEq (elemTy C.elems i) T) &&
+    (List.range C.sig.elems.length).all fun i => elemOk C.names C.sig (elemTy C.elems) C.ranges i
 
 /-- A variable of the type `T` in the input with bags and `U` in the encoded input is of the
-kind `k`, and the types of its values in the encoded input are those of `OfTy`. -/
+kind `k`, and the types of its values in the encoded input are those of `OfTy`, or it is a function of
+a type whose functions correspond (`fnsCheck`). -/
 def varOk (C : Coverage) (ss : List ADTSort) (T U : Ty) (k : Kind) : Bool :=
-  closedOk ss true U && match paramKindCheck C.names C.sig C.elems T U with
+  (closedOk ss true U && match paramKindCheck C.names C.sig C.elems T U with
     | some k' => kindEq k' k
-    | none => false
+    | none => false) ||
+  (isFnTy U && tyEq (erase U) U && C.sig.fns.any fun (Te, k', t, t') =>
+    tyEq t T && tyEq t' U && kindEq k' k && Te.all fun p => C.elems.any fun q =>
+      q.1 == p.1 && tyEq q.2 p.2)
 
 /-- The variables of the two inputs and of the coverage are the same, one by one (`varOk`). -/
 def varsOk (C : Coverage) (ss : List ADTSort) :
@@ -115,11 +120,17 @@ def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
     Inox.Lowered.exprEq 1000 p.1 q && Inox.Lowered.exprEq 1000 p.2 q' && queriesOk r0 re rc
   | _, _, _ => false
 
-/-- The signature of the coverage is empty but for the elements of bags. -/
-def sigEmpty (S : CSig) : Bool :=
-  S.ctors.isEmpty && S.funs.isEmpty && S.unint.isEmpty && S.sorts.isEmpty && S.funsAt.isEmpty &&
-    S.pctors.isEmpty && S.merge.isNone && S.calls.isEmpty &&
-    S.fns.isEmpty
+/-- The checks of `check` for the names `L` of the encoder and the coverage `C`. -/
+def coverCheck (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
+  decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program &&
+    programsCheck C.plain (elemTy C.elems) R0 Re && elemsOk C.plain &&
+    rangesCheck L.N C.sig.noPreds C.refs (elemTy C.elems) C.ranges R0.program Re.program &&
+    ctorsTyOk Re.ctors Re.sorts &&
+    (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) &&
+    (C.sig.fns.isEmpty || (R0.total == Re.total && R0.ctors.length != Re.ctors.length)) &&
+    R0.funTys.isEmpty && Re.funTys.isEmpty &&
+    Re.unintTys.isEmpty && varsOk C Re.sorts R0.vars Re.vars C.vars &&
+    queriesOk R0.query Re.query C.covered
 
 /-- A solution of the input `R0` of the certificate, with its bags, gives one of the encoded
 input `Re` (`Inox.BagInput.solution_encoded`). -/
@@ -127,13 +138,16 @@ def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
     let C := coversRead (Inox.Input.readInput certificate (some L.N))
-    decide (C.names = L.N) && bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program &&
-      sigEmpty C.sig && elemsOk C.plain &&
-      rangesCheck L.N C.sig.noPreds (elemTy C) C.ranges R0.program Re.program && ctorsTyOk Re.ctors Re.sorts &&
-      (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) &&
-      R0.funTys.isEmpty && Re.funTys.isEmpty &&
-      Re.unintTys.isEmpty && varsOk C Re.sorts R0.vars Re.vars C.vars &&
-      queriesOk R0.query Re.query C.covered
+    C.sig.fns.isEmpty && coverCheck L C R0 Re
   | none => false
+
+/-- `check` doesn't read the interpretations of the input. -/
+theorem check_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (is : List Interpretation) :
+    check certificate { R0 with interps := is } Re = check certificate R0 Re := by
+  have h : ∀ {N S refs T0 F P}, rangesCheck N S refs T0 F ({ R0 with interps := is } : InputRead).program P =
+      rangesCheck N S refs T0 F R0.program P := rangesCheck_same
+  have h' : ∀ C T0, programsCheck C T0 { R0 with interps := is } Re = programsCheck C T0 R0 Re :=
+    fun _ _ => rfl
+  simp only [check, coverCheck, h, h']
 
 end Inox.BagInput

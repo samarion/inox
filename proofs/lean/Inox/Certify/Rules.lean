@@ -125,7 +125,7 @@ the steps, under the hypotheses that `no_input_solution_rules_at` has of that mo
 def TagSound (check : TermSteps → Term → Bool) : Prop :=
   ∀ {G : Graph} {O : Oracle} (_hO : O.Sound) (_hty : LogosTyping)
     {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
-    (_hTQ : O.TypingWF (linkProgram R r L)) [Inox.Bridge.FunTyping]
+    (_hTQ : O.Answered) [Inox.Bridge.FunTyping]
     (_hS_sig : SigOk (dataOf r) (sigsR r))
     (_hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (_hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -447,8 +447,8 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hsol : InputSolution O R vs)
+    (hit : R.InterpsTyped O) (hTW : O.Answered)
+    (hL : O.AdmitsLams R.program L.lamsOf) (hTQ : O.Answered) {vs : List Value} (hsol : InputSolution O R vs)
     (k : ∀ {G : Graph} {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
       ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
@@ -500,7 +500,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     False := by
   have ⟨_, _, bs0, hbs0, _⟩ := hsol
   obtain ⟨G, vs', ⟨hG, hU, hRr, hGd, hNA, hT, hRa, hWv, ⟨-, -, -, hTysG, hTVs⟩, hSS, hS⟩, hNest⟩ :=
-    input_link_model_base_nest hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hsol
+    input_link_model_base_nest hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hL hTQ vs hsol
   have hsrc0 := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc0
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, hΓ'⟩, _⟩ := hsrc0
@@ -639,8 +639,8 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hsol : InputSolution O R vs)
+    (hit : R.InterpsTyped O) (hTW : O.Answered)
+    (hL : O.AdmitsLams R.program L.lamsOf) (hTQ : O.Answered) {vs : List Value} (hsol : InputSolution O R vs)
     (k : ∀ {G : Graph} {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
       ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
@@ -695,7 +695,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
     exact hin.1
   exact with_rulesIT_model_base hO hEC hRsp hty hsrc L hgL hplain hsk hlink htyped hft hfnT
-    hinst hit hTW hTQ hsol fun {G} {bs} hS_sig hP hEnv => k (G := G) (bs := bs) hS_sig hP hEnv hnd
+    hinst hit hTW hL hTQ hsol fun {G} {bs} hS_sig hP hEnv => k (G := G) (bs := bs) hS_sig hP hEnv hnd
 
 mutual
 private theorem hasV_toFunAny (inst : FunTyping) (D : List Data) :
@@ -955,7 +955,7 @@ private theorem intended_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle} {P
 
 private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
-    (hTQ : O.TypingWF (linkProgram R r L)) [inst : Inox.Bridge.FunTyping]
+    (hTQ : O.Answered) [inst : Inox.Bridge.FunTyping]
     (hS_sig : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -1023,7 +1023,7 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
   · refine .inr fun assums hsub =>
       Inox.Rules.holds_extraRulesB hO hTQ hty hS_sig hP hEnv hnd hbase hE halls hX hext hsub
   · refine .inr fun assums hsub M hM hsat =>
-      @Inox.Rules.holds_bodyInstNI G O (linkProgram R r L) (linkProgram R r L) (dataOf r) (sigsR r)
+      @Inox.Rules.holds_bodyInstNI G O (linkProgram R r L) (dataOf r) (sigsR r)
         hO hTQ hty hS_sig (progTy_toFunAny inst hNF hP) (L.refinements R) r.equations
         (freeDefs (freeSigs r) (freeBodies R r L)) .NoFunctionEquality rfl
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
@@ -1032,7 +1032,7 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
         M (intended_toFunAny inst hNF hM) assums hsub hsat t hbi
   · refine .inr fun assums hsub M hM hsat =>
       @Inox.Rules.holds_enablesEqB G O (linkProgram R r L) (dataOf r) (sigsR r)
-        hO (linkProgram R r L) hTQ hty hS_sig (progTy_toFunAny inst hNF hP)
+        hO hTQ hty hS_sig (progTy_toFunAny inst hNF hP)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
         (envTy_toFunAny inst hEnv) r rfl rfl hnd hbase hE hEB (hallsAny hNF) t hee assums hsub
         M (intended_toFunAny inst hNF hM) hsat
@@ -1060,15 +1060,15 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
-    (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF (linkProgram R r L))
+    (hit : R.InterpsTyped O) (hTW : O.Answered)
+    (hL : O.AdmitsLams R.program L.lamsOf) (hTQ : O.Answered)
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
   simp only [rulesCheck, cxsOk, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hrules
   obtain ⟨⟨⟨⟨hcheck, hin⟩, hapart⟩, hsk⟩, hall⟩ := hrules
   refine with_rulesIT_model hO hEC hRsp hty hsrc L hgL hplain hin hsk hlink htyped hft hfnT hinst
-    hit hTW hTQ hsol fun {G} {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs hRr hNA
+    hit hTW hL hTQ hsol fun {G} {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs hRr hNA
     htot hAdt hRa hSetN hTysG hTV => ?_
   have hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
@@ -1129,12 +1129,12 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (htrust : r.TrustedHold) (hsrc : sourceCheck r = true) {R : InputRead} (L : Link)
     (hplain : plainCheck r = true) (hrules : rulesCheck R r L = true)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
-    (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L))
+    (hfnT : fnTCheck R r L = true) (hTQ : O.Answered)
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      O.TypingWF { R with interps := is }.program →
+      O.Answered → O.AdmitsLams { R with interps := is }.program L.lamsOf →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW
+  intro is hit hTW hL
   let _ : Inox.Bridge.FunTyping := mkTyping (linkHs R r L)
   have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
     unfold linkCheck
@@ -1146,7 +1146,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   exact no_input_solution_rules_at sound hO hEC hRsp hty hAccept hassums htrust hsrc L hplain
     (by rw [rulesCheck_interps]; exact hrules) (by rw [e2]; exact hlink)
     (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) rfl
-    hit hTW (by rw [lp_interps]; exact hTQ) hgL
+    hit hTW hL hTQ hgL
 
 end
 
@@ -1172,14 +1172,13 @@ theorem appGraph_eq_noGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputR
     List.find?_nil, List.lookup_nil, List.any_nil, Bool.false_eq_true, ↓reduceIte, noGraph]
 
 /-- When `G = noGraph`, `linkProgram R r L` has `NoExt`, yielding `Inox.FEquivalent.FRespects` via
-`Inox.Rules.fRespects_noGraph` whenever the oracle preserves `WF` across `QEquiv.SQ`. -/
+`Inox.Rules.fRespects_noGraph`. -/
 theorem fRespects_linkProgram_noGraph {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {r : TermSteps} {L : Link} (hTQ : O.TypingWF (linkProgram R r L))
-    (hSQ : ∀ q q', QEquiv.SQ q q' → O.WF q → O.WF q') :
+    {R : InputRead} {r : TermSteps} {L : Link} (hTQ : O.Answered) :
     Inox.FEquivalent.FRespects noGraph O (linkProgram R r L) :=
   Inox.Rules.fRespects_noGraph hO hRsp
     (Inox.Rules.extRespects_of_noExt hO hRsp rfl)
-    (Inox.Rules.typesRespect_of_sq hTQ hSQ)
+    (Inox.Rules.typesRespect_of_answered hTQ)
 
 /-- The non-`AppInj` lambda rules (`lamFailsB`, `lamEqExtCapB`, `lamEqIntCapB`, `lamNeIntB`)
 over capture sites `cs`, requiring no `FRespects`. -/
@@ -1410,8 +1409,8 @@ theorem holds_lamINoUnfold {G : Graph} {O : Oracle} {P : Program}
   exact holds_lamCapINoUnfold hO hty hS hP hnd hbase hE hEB halls hEnv' hTys' h hsub
     M ⟨hI', hSV', hCap⟩ hsat
 
-theorem holds_bodyLamCap_gated {G : Graph} {O : Oracle} {P PW : Program}
-    {D : List Data} {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_bodyLamCap_gated {G : Graph} {O : Oracle} {P : Program}
+    {D : List Data} {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {withUnfold : Bool} (hF : withUnfold = true → Inox.FEquivalent.FRespects G O P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)

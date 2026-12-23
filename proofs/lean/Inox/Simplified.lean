@@ -1,7 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered
 import Inox.Lowered.SubstA
-import Inox.Equivalent
 
 /-!
 # The steps of the simplifications
@@ -4279,19 +4278,21 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
     have hadm0 : admissible O P (O.lambdas P) (O.resolve tys (.FunctionType Ts U))
         (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) = true := by
       unfold admissible
-      refine decide_eq_true ⟨.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu)), [], ?_⟩
+      refine decide_eq_true ⟨.ClosureV (witParams Ts) wu
+        (capture (.Env tys []) (.Lambda (witParams Ts) wu)), [], ?_⟩
+      rw [Inox.Equivalent.eqv_refl, Bool.true_and]
       have hwt : ∀ ctx, type_of P [] (env_subst O tys) ctx wu = some U := by
         intro ctx; cases U <;> simp [baseWitness] at hu <;> subst hu <;> (unfold type_of; rfl)
-      have hpure : pure_expr wu = true := by
+      have hpu : pure_expr wu = true := by
         cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl
-      rw [hO.resolve]
-      simp [Inox.Equivalent.eqv_refl, instances_ok, erase, value_checks, capture, trim_vars, sort_bindings,
-        captured_typed, hwt, hpure, param_types_wit]
       have hU : O.resolve tys U = U := by
         rw [hO.resolve]; cases U <;> simp [baseWitness] at hu <;> rfl
-      rw [erase_subst_resolve_all hO tys Ts, hU, hpl, hpl]
-      refine ⟨by rw [erase_all_erase_all], .inl ⟨⟨[], rfl⟩, ?_⟩⟩
-      cases U <;> simp [baseWitness] at hu <;> simp [is_type]
+      rw [hO.resolve]
+      simp only [instances_ok, erase, value_checks, capture, trim_vars, sort_bindings, param_types_wit,
+        hpu, hU, hpl, Bool.true_and, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
+      rw [erase_subst_resolve_all hO tys Ts]
+      exact ⟨(Inox.Semantics.erase_all_erase_all _).symm,
+        .inl ⟨[], by simp [ctx_bound, captured_typed, hwt, is_type]⟩⟩
     have hadm : admitted O P (O.resolve tys (.FunctionType Ts U))
         (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) = true :=
       admitted_of_inert hadm0 (by cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl)

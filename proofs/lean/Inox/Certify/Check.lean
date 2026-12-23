@@ -96,7 +96,8 @@ def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
-/-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`): each fact
+/-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), whose
+lambdas are lambdas of the input (`lamsInCheck`): each fact
 holds in the intended model of the steps, for one of the choices of the meanings of their targets
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
@@ -105,7 +106,7 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
     Option String :=
   let L := Link.choose certificate checked R r
   -- the link of the steps as they are read, first, to give up early
-  if !(R.funTysOk && linkedCheck R r L) then none else
+  if !(R.funTysOk && linkedCheck R r L && lamsInCheck R L) then none else
   arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L)
     "the input has no solution"
 

@@ -40,7 +40,7 @@ theorem adtOk_of_forall₂ {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {vs
 input through the link, in the environment of the query's variables. -/
 theorem adtOk_of_typed {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
     {L : Link} {extra : List FunDef} {fe : FunctionEquality} {vs : List Value} {bs : List Binding}
-    (hTW : O.TypingWF (progT R r L extra fe)) (hT : Inox.TypedSolutions.Typed G O R r L extra fe vs)
+    (hTW : O.Answered) (hT : Inox.TypedSolutions.Typed G O R r L extra fe vs)
     (hbs : bind_all ((varsR r).map Prod.fst) vs = .Ok bs) :
     AdtOk O (progT R r L extra fe) (varsR r) (Env.Env [] bs) :=
   adtOk_of_forall₂ (hT.1.imp fun _ _ h => hTW.det hO h) hbs
@@ -51,11 +51,11 @@ theorem adtOk_of_typedA {G : Graph} {O : Oracle} (hO : O.Sound) {certificate : S
     {checked : Checked} {R : InputRead} {r : TermSteps} {extra : List FunDef}
     {fe : FunctionEquality} {vs : List Value} {bs : List Binding}
     (hin : readInput certificate = .ok R)
-    (hTW : O.TypingWF (progA certificate checked r extra fe))
+    (hTW : O.Answered)
     (hT : Inox.TypedSolutions.Typed G O R r (Link.choose certificate checked R r) extra fe vs)
     (hbs : bind_all ((varsR r).map Prod.fst) vs = .Ok bs) :
     AdtOk O (progA certificate checked r extra fe) (varsR r) (Env.Env [] bs) := by
-  rw [progA_eq hin] at hTW ⊢
+  rw [progA_eq hin]
   exact adtOk_of_typed hO hTW hT hbs
 
 /-- Values that have the non-function types of the variables `Γ`, bound to them, satisfy `AdtOkNF`
@@ -82,7 +82,7 @@ theorem adtOkNF_of_nonFunTyped {O : Oracle} {P : Program} {Γ : List (Id × Ty)}
 the input through the link, in the environment of the query's variables. -/
 theorem adtOkNF_of_typedNF {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
     {L : Link} {extra : List FunDef} {fe : FunctionEquality} {vs : List Value} {bs : List Binding}
-    (hTW : O.TypingWF (progT R r L extra fe))
+    (hTW : O.Answered)
     (hT : Inox.TypedSolutions.TypedNF G O R r L extra fe vs)
     (hbs : bind_all ((varsR r).map Prod.fst) vs = .Ok bs) :
     AdtOkNF O (progT R r L extra fe) (varsR r) (Env.Env [] bs) :=
@@ -94,11 +94,11 @@ theorem adtOkNF_of_typedNFA {G : Graph} {O : Oracle} (hO : O.Sound) {certificate
     {checked : Checked} {R : InputRead} {r : TermSteps} {extra : List FunDef}
     {fe : FunctionEquality} {vs : List Value} {bs : List Binding}
     (hin : readInput certificate = .ok R)
-    (hTW : O.TypingWF (progA certificate checked r extra fe))
+    (hTW : O.Answered)
     (hT : Inox.TypedSolutions.TypedNF G O R r (Link.choose certificate checked R r) extra fe vs)
     (hbs : bind_all ((varsR r).map Prod.fst) vs = .Ok bs) :
     AdtOkNF O (progA certificate checked r extra fe) (varsR r) (Env.Env [] bs) := by
-  rw [progA_eq hin] at hTW ⊢
+  rw [progA_eq hin]
   exact adtOkNF_of_typedNF hO hTW hT hbs
 
 end Inox.AdtTypings

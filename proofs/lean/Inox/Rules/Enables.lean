@@ -331,7 +331,7 @@ theorem inv_sem {all done : List Step} {cands : List (SmtTerm × SmtTerm)} {cyc 
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
 model of the definitions of the steps `done` where the calls and the variables agree and the targets before it
 hold where their meanings do, each call that the target guards gives a value. -/
-theorem enables_sem_obligation_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem enables_sem_obligation_of (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
     {all done : List Step} {c : Term} {bs : List Term}
@@ -365,7 +365,7 @@ theorem enables_sem_obligation_of (hO : O.Sound) {PW : Program} (hTW : O.TypingW
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
 model of the clauses before it where the calls and the variables agree and the targets before it
 hold where their meanings do, each call that the target guards gives a value. -/
-theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem enables_sem_obligation (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
     {all done : List Step} {c : Term} {bs : List Term}
@@ -388,7 +388,7 @@ theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
 /-- A fact `(=> b c)` of a target of `cyc`, whose blocker `enablesSemB` accepts with all the steps,
 holds in the models of all the clauses of the steps where the calls and the variables agree and
 the targets hold where their meanings do. -/
-theorem enables_fact_sem (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem enables_fact_sem (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm} {b c : Term}
     {bs : List Term} (hst : Step.enables c bs ∈ r.fresh) (hcy : isCyc cyc c = true)
@@ -419,7 +419,7 @@ theorem enables_fact_sem (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
 /-- The steps that `enablesSemAll` accepts, fresh, of constants that keep the models where the
 calls and the variables agree, can follow the clauses before them with the meanings of their
 targets (`StepsSemOk`). -/
-theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm} {all : List Step}
     (hnd : (targetsOf all).Nodup)
@@ -478,7 +478,7 @@ theorem stepsSemOk_of_enablesSemAll (hO : O.Sound) {PW : Program} (hTW : O.Typin
 /-- The steps of an accepted certificate whose `Enables` steps `enablesCheck` accepts can follow
 the base clauses with the meanings of their targets, in the models where the calls and the
 variables agree. -/
-theorem stepsSemOk_of_check (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem stepsSemOk_of_check (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hcheck : r.check = true)
     (hapart : apart D S Γ r = true) (hen : enablesCheck r = true)
@@ -534,7 +534,7 @@ calls and the variables agree, given that its facts hold in the models of the cl
 where, too, each target holds exactly where its meaning does (`mixMeans`): there, the steps whose
 targets are not of `cycTargets` have `Step.Only` (`onlyNC_of_mix`), and the facts `cyclicFactB`
 accepts hold (`enables_fact_sem`). -/
-theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem no_agreeing_model_of_accept_mix (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
@@ -587,7 +587,7 @@ theorem all_coveredMix {r : TermSteps} {covered : Term → Bool} {ts : List Term
 facts that `covered` covers hold where, besides, the steps but those of cyclic targets have
 `Step.Only` (`OnlyNC`), and that the others but the cyclic facts that `enablesCheck` shows hold in
 the models that `RulesGood` says. -/
-theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem no_agreeing_model_of_accept_rules (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
