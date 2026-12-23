@@ -17,8 +17,8 @@ open Inox.Semantics Inox.Lowered Inox.FMono
 open Inox.Bridge (Le Le.ok Le.stuck Le.refl)
 
 /-- The lets of the names `ys` for the expressions `as` around `e`. -/
-def letsOf : List Id → List Expr → Expr → Expr
-  | y :: ys, a :: as, e => .Let y a (letsOf ys as e)
+def argLets : List Id → List Expr → Expr → Expr
+  | y :: ys, a :: as, e => .Let y a (argLets ys as e)
   | _, _, e => e
 
 /-- `n` names for the arguments of the call of a function of the parameters `xs`, none of `used`. -/
@@ -64,7 +64,7 @@ def inlE (fs : List FunDef) (keep : Id → Bool) : Nat → List (Id × Id) → E
         | n + 1, .Ok (.FunDef _ _ ps _ _ body) =>
           if ps.length = es'.length then
             match argNames n (σ.map Prod.snd) ps with
-            | some ys => (inlE fs keep n (ps.zip ys) body).map (letsOf ys es')
+            | some ys => (inlE fs keep n (ps.zip ys) body).map (argLets ys es')
             | none => none
           else none
         | _, _ => none
@@ -155,16 +155,16 @@ theorem lets_le {t1 t2 : List TypeBinding} {v1 : List Binding} {σ : List (Id ×
         Le (k vs) (fevalA A noGraph O P m (.Env t2 (bindNames ys vs v2)) e')) →
       Le (match feval_listA A noGraph O P n (.Env t1 v1) es with
         | .Ok vs => k vs | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
-        (fevalA A noGraph O P m (.Env t2 v2) (letsOf ys es' e'))
+        (fevalA A noGraph O P m (.Env t2 v2) (argLets ys es' e'))
   | [], [], [], v2, _, _, _, _, _, _, hk => by
-    simp only [feval_listA, letsOf]
+    simp only [feval_listA, argLets]
     exact hk [] rfl
   | [], [], _ :: _, _, _, _, hl, _, _, _, _ => by simp at hl
   | [], _ :: _, _, _, _, hl, _, _, _, _, _ => by simp at hl
   | _ :: _, [], _, _, _, hl, _, _, _, _, _ => by simp at hl
   | _ :: _, _ :: _, [], _, _, _, hl, _, _, _, _ => by simp at hl
   | e :: es, a :: es', y :: ys, v2, k, hl, hl', hS, hf, he, hk => by
-    rw [feval_listA, letsOf, fevalA]
+    rw [feval_listA, argLets, fevalA]
     rcases he (e, a) (by simp) v2 hS with h | h
     · simp only at h; rw [h]; exact .inl rfl
     · simp only at h; rw [h]
@@ -207,7 +207,7 @@ theorem inlL_zip {fs : List FunDef} {keep : Id → Bool} {d : Nat} {σ : List (I
       · exact inlL_zip hs p hp
     · cases h
 
-theorem list_le {E1 E2 : Env} : ∀ {es es' : List Expr}, es.length = es'.length →
+theorem inl_list_le {E1 E2 : Env} : ∀ {es es' : List Expr}, es.length = es'.length →
     (∀ p ∈ es.zip es', Le (fevalA A noGraph O P n E1 p.1) (fevalA A noGraph O P m E2 p.2)) →
     Le (feval_listA A noGraph O P n E1 es) (feval_listA A noGraph O P m E2 es')
   | [], [], _, _ => by simp only [feval_listA]; exact Le.refl _
@@ -215,37 +215,37 @@ theorem list_le {E1 E2 : Env} : ∀ {es es' : List Expr}, es.length = es'.length
   | e :: es, a :: es', hl, h => by
     rw [feval_listA, feval_listA]
     le_step (h (e, a) (by simp))
-    le_step (list_le (by simpa using hl) fun p hp => h p (by simp [hp]))
+    le_step (inl_list_le (by simpa using hl) fun p hp => h p (by simp [hp]))
     exact Le.refl _
 
-theorem bool_le {E1 E2 : Env} {a b : Expr}
+theorem inl_bool_le {E1 E2 : Env} {a b : Expr}
     (h : Le (fevalA A noGraph O P n E1 a) (fevalA A noGraph O P m E2 b)) :
     Le (feval_boolA A noGraph O P n E1 a) (feval_boolA A noGraph O P m E2 b) := by
   rw [feval_boolA, feval_boolA]; le_step h; exact Le.refl _
 
-theorem and_le {E1 E2 : Env} : ∀ {es es' : List Expr}, es.length = es'.length →
+theorem inl_and_le {E1 E2 : Env} : ∀ {es es' : List Expr}, es.length = es'.length →
     (∀ p ∈ es.zip es', Le (fevalA A noGraph O P n E1 p.1) (fevalA A noGraph O P m E2 p.2)) →
     Le (feval_andA A noGraph O P n E1 es) (feval_andA A noGraph O P m E2 es')
   | [], [], _, _ => by simp only [feval_andA]; exact Le.refl _
   | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp at h
   | e :: es, a :: es', hl, h => by
     rw [feval_andA, feval_andA]
-    le_step (bool_le (h (e, a) (by simp)))
+    le_step (inl_bool_le (h (e, a) (by simp)))
     split
-    · exact and_le (by simpa using hl) fun p hp => h p (by simp [hp])
+    · exact inl_and_le (by simpa using hl) fun p hp => h p (by simp [hp])
     · exact Le.refl _
 
-theorem or_le {E1 E2 : Env} : ∀ {es es' : List Expr}, es.length = es'.length →
+theorem inl_or_le {E1 E2 : Env} : ∀ {es es' : List Expr}, es.length = es'.length →
     (∀ p ∈ es.zip es', Le (fevalA A noGraph O P n E1 p.1) (fevalA A noGraph O P m E2 p.2)) →
     Le (feval_orA A noGraph O P n E1 es) (feval_orA A noGraph O P m E2 es')
   | [], [], _, _ => by simp only [feval_orA]; exact Le.refl _
   | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp at h
   | e :: es, a :: es', hl, h => by
     rw [feval_orA, feval_orA]
-    le_step (bool_le (h (e, a) (by simp)))
+    le_step (inl_bool_le (h (e, a) (by simp)))
     split
     · exact Le.refl _
-    · exact or_le (by simpa using hl) fun p hp => h p (by simp [hp])
+    · exact inl_or_le (by simpa using hl) fun p hp => h p (by simp [hp])
 
 theorem bind_all_some : ∀ {xs : List Id} {vs : List Value}, xs.length = vs.length →
     ∃ bs, bind_all xs vs = .Ok bs
@@ -307,7 +307,7 @@ theorem inlE_le (hO : O.Sound) {fs : List FunDef}
         cases h
         obtain rfl : tps = [] := by simpa using ht
         rw [fevalA, fevalA]
-        le_step (list_le hlen fun p hp => hz p hp v2 hS)
+        le_step (inl_list_le hlen fun p hp => hz p hp v2 hS)
         simp only [env_types]
         rw [call_tenv f t1 t2]
         exact fcall_mono_all hO hnm _ _ _ _
@@ -344,17 +344,17 @@ theorem inlE_le (hO : O.Sound) {fs : List FunDef}
     simp only [Expr.And.sizeOf_spec] at hs
     obtain ⟨es', hes, rfl⟩ := h
     rw [fevalA, fevalA]
-    exact and_le (inlL_length hes) fun p hp => hl (by omega) hes p hp v2 hS
+    exact inl_and_le (inlL_length hes) fun p hp => hl (by omega) hes p hp v2 hS
   case Or es =>
     simp only [Expr.Or.sizeOf_spec] at hs
     obtain ⟨es', hes, rfl⟩ := h
     rw [fevalA, fevalA]
-    exact or_le (inlL_length hes) fun p hp => hl (by omega) hes p hp v2 hS
+    exact inl_or_le (inlL_length hes) fun p hp => hl (by omega) hes p hp v2 hS
   case IfExpr c a b =>
     simp only [Expr.IfExpr.sizeOf_spec] at hs
     obtain ⟨c', hc, a', ha, b', hb, rfl⟩ := h
     rw [fevalA, fevalA]
-    le_step (bool_le (ih c (by omega) hc hnm hS))
+    le_step (inl_bool_le (ih c (by omega) hc hnm hS))
     split
     · exact ih a (by omega) ha hnm hS
     · exact ih b (by omega) hb hnm hS
@@ -378,7 +378,7 @@ theorem inlE_le (hO : O.Sound) {fs : List FunDef}
     simp only [Expr.Not.sizeOf_spec] at hs
     obtain ⟨a', ha, rfl⟩ := h
     rw [fevalA, fevalA]
-    le_step (bool_le (ih a (by omega) ha hnm hS))
+    le_step (inl_bool_le (ih a (by omega) ha hnm hS))
     exact Le.refl _
   case Equals a b =>
     simp only [Expr.Equals.sizeOf_spec] at hs
@@ -392,16 +392,16 @@ theorem inlE_le (hO : O.Sound) {fs : List FunDef}
     simp only [Expr.Implies.sizeOf_spec] at hs
     obtain ⟨a', ha, b', hb, rfl⟩ := h
     rw [fevalA, fevalA]
-    le_step (bool_le (ih a (by omega) ha hnm hS))
+    le_step (inl_bool_le (ih a (by omega) ha hnm hS))
     split
-    · le_step (bool_le (ih b (by omega) hb hnm hS))
+    · le_step (inl_bool_le (ih b (by omega) hb hnm hS))
       exact Le.refl _
     · exact Le.refl _
   case Assume a b =>
     simp only [Expr.Assume.sizeOf_spec] at hs
     obtain ⟨a', ha, b', hb, rfl⟩ := h
     rw [fevalA, fevalA]
-    le_step (bool_le (ih a (by omega) ha hnm hS))
+    le_step (inl_bool_le (ih a (by omega) ha hnm hS))
     split
     · exact ih b (by omega) hb hnm hS
     · exact Le.refl _
