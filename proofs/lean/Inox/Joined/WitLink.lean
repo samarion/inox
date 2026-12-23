@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.DiffArgs
-import Inox.Lowered.EqKinds
-import Inox.Lowered.Mk
-import Inox.Reached.Steps
-import Inox.Joined.Names
+module
+
+public import Inox.Joined.DiffArgs
+public import Inox.Lowered.EqKinds
+public import Inox.Lowered.Mk
+public import Inox.Reached.Steps
+public import Inox.Joined.Names
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Witnesses with failures at linked arguments

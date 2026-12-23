@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
-import Inox.Local
+module
+
+public import Inox.Founded
+public import Inox.Local
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typing reads only the free variables of a type

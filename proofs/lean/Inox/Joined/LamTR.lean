@@ -1,11 +1,25 @@
-import Inox.Joined.RelOracle
-import Inox.NormalForm
-import Inox.BoundTyping
-import Inox.Joined.FreeVars
-import Inox.Joined.ValueParts
-import Inox.Intended
-import Inox.Canon
-import Inox.QEquiv
+module
+
+public import Inox.Joined.RelOracle
+public import Inox.NormalForm
+public import Inox.BoundTyping
+public import Inox.Joined.FreeVars
+public import Inox.Joined.ValueParts
+public import Inox.Intended
+public import Inox.Canon
+public import Inox.QEquiv
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A type check of bodies and a typed relation of values

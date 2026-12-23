@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.AdmHooksOf
-import Inox.BagInput.ClosureHook
-import Inox.Joined.FreeVars
-import Inox.LamCheck
-import Inox.BagInput.LamEncOf
+module
+
+public import Inox.BagInput.AdmHooksOf
+public import Inox.BagInput.ClosureHook
+public import Inox.Joined.FreeVars
+public import Inox.LamCheck
+public import Inox.BagInput.LamEncOf
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encoded closures of the lambdas of the input pass value checks

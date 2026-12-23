@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnApply
-import Inox.SortTyping
-import Inox.Joined.Read
-import Inox.Lowered.TypingOf
+module
+
+public import Inox.FnApply
+public import Inox.SortTyping
+public import Inox.Joined.Read
+public import Inox.Lowered.TypingOf
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The functions of constants of the encoded program

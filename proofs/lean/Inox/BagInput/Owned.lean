@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagOwned
-import Inox.BagInput.SolutionAt
-import Inox.PairTy
+module
+
+public import Inox.BagOwned
+public import Inox.BagInput.SolutionAt
+public import Inox.PairTy
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The elements of bags whose values check are typed: the check

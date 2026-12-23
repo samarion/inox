@@ -1,7 +1,21 @@
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.Functions
-import Inox.BagInput.EncodedAdmits
-import Inox.BagInput.FnsForward
+public import Inox.BagInput.Functions
+public import Inox.BagInput.EncodedAdmits
+public import Inox.BagInput.FnsForward
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A solution of the input with bags gives an oracle and a solution of the encoded input

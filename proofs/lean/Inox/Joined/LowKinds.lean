@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ElemLow
-import Inox.Joined.FoEq
-import Inox.Joined.Stored
-import Inox.Joined.ValueRange
-import Inox.Joined.LamTREval
+module
+
+public import Inox.Joined.ElemLow
+public import Inox.Joined.FoEq
+public import Inox.Joined.Stored
+public import Inox.Joined.ValueRange
+public import Inox.Joined.LamTREval
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The kinds of types are those of their values

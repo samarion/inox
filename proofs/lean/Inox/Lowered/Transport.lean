@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.KeepsEq
+module
+
+public import Inox.Lowered.KeepsEq
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The comparisons of values, read at other values in another program

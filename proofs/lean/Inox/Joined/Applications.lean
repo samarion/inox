@@ -1,80 +1,96 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Truth
-import Inox.ExprEqRefl
-import Inox.Joined.LinkRich
-import Inox.Joined.FnLink
-import Inox.Joined.KindTyped
-import Inox.Joined.FnResults
-import Inox.Joined.LowTyped
-import Inox.Joined.RichGuard
-import Inox.Joined.ArgLow
-import Inox.Joined.EraseKinds
-import Inox.Bridge.Complete
-import Inox.Joined.ChainLower
-import Inox.Joined.ClassLower
-import Inox.Joined.SameTrV
-import Inox.Joined.ClassExt
-import Inox.Joined.DiffInput
-import Inox.Joined.Down
-import Inox.Joined.Fails
-import Inox.Joined.ForallData
-import Inox.Joined.ForallRef
-import Inox.Lowered.CapInj
-import Inox.Lowered.ConjunctsSound
-import Inox.Lowered.SplitSound
-import Inox.Joined.InvLow
-import Inox.Joined.Held
-import Inox.Joined.Mk
-import Inox.Joined.LamRen
-import Inox.Joined.PathTy
-import Inox.Joined.Parts
-import Inox.Joined.InBs
-import Inox.Joined.LetVals
-import Inox.Joined.ScopedTyping
-import Inox.Joined.IbValues
-import Inox.Joined.Admissible
-import Inox.Joined.LamTCongr
-import Inox.Joined.LamInstances
-import Inox.Joined.LamHasType
-import Inox.Joined.FnArgs
-import Inox.Joined.FnTyErase
-import Inox.Joined.FnSorts
-import Inox.Joined.FnClo
-import Inox.Joined.PropCodes
-import Inox.Joined.CollParams
-import Inox.Joined.GuardElem
-import Inox.Joined.GuardFn
-import Inox.Joined.GuardLink
-import Inox.Joined.TypingGraphTy
-import Inox.Joined.QueryGuards
-import Inox.Joined.ForallTyped
-import Inox.Joined.SetGuard
-import Inox.Joined.ElemGuard
-import Inox.Joined.TupleGuard
-import Inox.Reached.Sound
-import Inox.Rules.TypingFacts
-import Inox.TypedTerms.Linked
-import Inox.TypedTerms.Witnessed
-import Inox.TypedTerms.Compared
-import Inox.TypedTerms.PredLinked
-import Inox.TypedTerms.Build
-import Inox.TypedTerms.Values
-import Inox.TypedTerms.Witness
-import Inox.Bridge.Complete
-import Inox.Joined.FalseSound
-import Inox.Joined.WitVals
-import Inox.Joined.TruthVals
-import Inox.Joined.PiDepSound
-import Inox.Joined.WitFns
-import Inox.Joined.SameTrV
-import Inox.Joined.TupleSel
-import Inox.Joined.TypeOfBridge
-import Inox.Joined.ExtKinds
-import Inox.Joined.WitLink
-import Inox.Joined.KindClasses
-import Inox.Joined.LamSim
-import Inox.Joined.LinkCodes
-import Inox.Joined.ParamSyms
+module
+
+public import Inox.Truth
+public import Inox.ExprEqRefl
+public import Inox.Joined.LinkRich
+public import Inox.Joined.FnLink
+public import Inox.Joined.KindTyped
+public import Inox.Joined.FnResults
+public import Inox.Joined.LowTyped
+public import Inox.Joined.RichGuard
+public import Inox.Joined.ArgLow
+public import Inox.Joined.EraseKinds
+public import Inox.Bridge.Complete
+public import Inox.Joined.ChainLower
+public import Inox.Joined.ClassLower
+public import Inox.Joined.SameTrV
+public import Inox.Joined.ClassExt
+public import Inox.Joined.DiffInput
+public import Inox.Joined.Down
+public import Inox.Joined.Fails
+public import Inox.Joined.ForallData
+public import Inox.Joined.ForallRef
+public import Inox.Lowered.CapInj
+public import Inox.Lowered.ConjunctsSound
+public import Inox.Lowered.SplitSound
+public import Inox.Joined.InvLow
+public import Inox.Joined.Held
+public import Inox.Joined.Mk
+public import Inox.Joined.LamRen
+public import Inox.Joined.PathTy
+public import Inox.Joined.Parts
+public import Inox.Joined.InBs
+public import Inox.Joined.LetVals
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.IbValues
+public import Inox.Joined.Admissible
+public import Inox.Joined.LamTCongr
+public import Inox.Joined.LamInstances
+public import Inox.Joined.LamHasType
+public import Inox.Joined.FnArgs
+public import Inox.Joined.FnTyErase
+public import Inox.Joined.FnSorts
+public import Inox.Joined.FnClo
+public import Inox.Joined.PropCodes
+public import Inox.Joined.CollParams
+public import Inox.Joined.GuardElem
+public import Inox.Joined.GuardFn
+public import Inox.Joined.GuardLink
+public import Inox.Joined.TypingGraphTy
+public import Inox.Joined.QueryGuards
+public import Inox.Joined.ForallTyped
+public import Inox.Joined.SetGuard
+public import Inox.Joined.ElemGuard
+public import Inox.Joined.TupleGuard
+public import Inox.Reached.Sound
+public import Inox.Rules.TypingFacts
+public import Inox.TypedTerms.Linked
+public import Inox.TypedTerms.Witnessed
+public import Inox.TypedTerms.Compared
+public import Inox.TypedTerms.PredLinked
+public import Inox.TypedTerms.Build
+public import Inox.TypedTerms.Values
+public import Inox.TypedTerms.Witness
+public import Inox.Bridge.Complete
+public import Inox.Joined.FalseSound
+public import Inox.Joined.WitVals
+public import Inox.Joined.TruthVals
+public import Inox.Joined.PiDepSound
+public import Inox.Joined.WitFns
+public import Inox.Joined.SameTrV
+public import Inox.Joined.TupleSel
+public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.ExtKinds
+public import Inox.Joined.WitLink
+public import Inox.Joined.KindClasses
+public import Inox.Joined.LamSim
+public import Inox.Joined.LinkCodes
+public import Inox.Joined.ParamSyms
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 namespace Inox.Joined
 

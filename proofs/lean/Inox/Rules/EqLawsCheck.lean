@@ -1,7 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Equality
-import Inox.Rules.Theorem
-import Inox.Reached.Total
+module
+
+public import Inox.Rules.Equality
+public import Inox.Rules.Theorem
+public import Inox.Reached.Total
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Computable equality-laws checker (`eqLawsCheck`) and `trV` injectivity
@@ -857,7 +872,7 @@ private theorem sel_eval_getElem {O : Oracle} {P : Program} {D : List Data} {S :
   exact ⟨w, hw, hwT, sizeOf_field rfl (List.mem_of_getElem? hw), hfe'⟩
 
 /-- Two field lists of a constructor agree on all fields whose names appear in `covered`. -/
-private def FieldsAgree (D : List Data) (fs : List (Id × Ty)) (vs ws : List Value)
+def FieldsAgree (D : List Data) (fs : List (Id × Ty)) (vs ws : List Value)
     (covered : List Id) : Prop :=
   ∀ (j : Nat) (f : Id × Ty) (w1 w2 : Value), fs[j]? = some f → f.1 ∈ covered →
     vs[j]? = some w1 → ws[j]? = some w2 → trV D w1 = trV D w2

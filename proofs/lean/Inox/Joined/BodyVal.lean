@@ -1,8 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.RefCall
-import Inox.Joined.Applications
-import Inox.Rules.Kinds
-import Inox.Bridge.NoStuck
+module
+
+public import Inox.Rules.RefCall
+public import Inox.Joined.Applications
+public import Inox.Rules.Kinds
+public import Inox.Bridge.NoStuck
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+import all Inox.Reached.Total
+
+@[expose] public section
+
 
 /-!
 # The calls of definitions have values where the calls of their bodies do

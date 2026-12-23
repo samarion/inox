@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Representatives
-import Inox.Quotient.Chosen
+module
+
+public import Inox.Lowered.Representatives
+public import Inox.Quotient.Chosen
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The representatives that the lowering of quotients chooses

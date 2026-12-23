@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Kinds
+module
+
+public import Inox.Lowered.Kinds
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typed values among those that the lowering relates

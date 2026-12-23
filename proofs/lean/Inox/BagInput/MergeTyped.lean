@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Read
-import Inox.ClosedTyping
-import Inox.Canon
-import Inox.ExprEq
-import Inox.Equivalent
-import Inox.BagInput.PlainTy
-import Inox.Joined.SameUpto
+module
+
+public import Inox.Joined.Read
+public import Inox.ClosedTyping
+public import Inox.Canon
+public import Inox.ExprEq
+public import Inox.Equivalent
+public import Inox.BagInput.PlainTy
+public import Inox.Joined.SameUpto
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The interpretation of the function of merges is typed

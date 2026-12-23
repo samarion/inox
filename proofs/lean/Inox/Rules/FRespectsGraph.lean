@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEquivalent
-import Inox.Classes
-import Inox.IntendedClass
+module
+
+public import Inox.FEquivalent
+public import Inox.Classes
+public import Inox.IntendedClass
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Bridges from oracle laws to `FRespects`

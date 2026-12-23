@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reading
+module
+
+public import Inox.Reading
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Propositions of the input

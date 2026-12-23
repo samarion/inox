@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Laws
+module
+
+public import Inox.Quotient.Laws
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The classes of a quotient, as the solver encodes them

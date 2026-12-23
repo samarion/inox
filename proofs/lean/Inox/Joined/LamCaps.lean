@@ -1,6 +1,20 @@
-import Inox.Joined.LamTy
-import Inox.Joined.GTCombine
-import Inox.EquivTrans
+module
+
+public import Inox.Joined.LamTy
+public import Inox.Joined.GTCombine
+public import Inox.EquivTrans
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Closures that capture function values

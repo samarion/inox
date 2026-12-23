@@ -1,7 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Simplified
-import Inox.FLocal
-import Inox.SameUpTo
+module
+
+public import Inox.Simplified
+public import Inox.FLocal
+public import Inox.SameUpTo
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Operations as applications of lambdas

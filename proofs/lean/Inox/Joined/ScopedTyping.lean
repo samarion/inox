@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ScopedSubst
-import Inox.BoundTyping
-import Inox.Joined.FreeVars
-import Inox.Joined.TypedClosures
-import Inox.Joined.LamTREval
+module
+
+public import Inox.ScopedSubst
+public import Inox.BoundTyping
+public import Inox.Joined.FreeVars
+public import Inox.Joined.TypedClosures
+public import Inox.Joined.LamTREval
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Lambdas that name no type parameter

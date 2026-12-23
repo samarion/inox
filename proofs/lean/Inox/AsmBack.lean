@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.AsmPartial
+module
+
+public import Inox.AsmPartial
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Questions of the input are determined as their encodings

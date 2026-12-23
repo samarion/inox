@@ -1,9 +1,15 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Kinds
-import Inox.Lowered.Shape
-import Inox.Lowered.SubstA
-import Inox.FLocal
-import Inox.Joined.FreeVars
+module
+
+public import Inox.Lowered.Kinds
+public import Inox.Lowered.Shape
+public import Inox.Lowered.SubstA
+public import Inox.FLocal
+public import Inox.Joined.FreeVars
+import all Inox.Semantics
+
+@[expose] public section
+
 
 namespace Inox.Lowered
 

@@ -1,6 +1,12 @@
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.Input
-import Inox.EncodesMove
+public import Inox.Input
+public import Inox.EncodesMove
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The constraints of a coverage at a signature with more elements

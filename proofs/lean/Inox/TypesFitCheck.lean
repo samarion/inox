@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedEncTyping
-import Inox.DeclaredTypes
-import Inox.EncPure
-import Inox.Joined.GTMonoSpec
-import Inox.Joined.InstComplete
-import Inox.Joined.GTCombine
-import Inox.Joined.InstOk
+module
+
+public import Inox.TypedEncTyping
+public import Inox.DeclaredTypes
+public import Inox.EncPure
+public import Inox.Joined.GTMonoSpec
+public import Inox.Joined.InstComplete
+public import Inox.Joined.GTCombine
+public import Inox.Joined.InstOk
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # What the two programs give the typing of encodings

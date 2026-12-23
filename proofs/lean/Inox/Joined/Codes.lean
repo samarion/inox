@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Values
+module
+
+public import Inox.Lowered.Values
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Values lowered up to the names of constructors, at their kinds

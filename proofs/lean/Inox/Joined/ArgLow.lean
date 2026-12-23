@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CollLow
-import Inox.Joined.LowKinds
-import Inox.Joined.OfTyAll
-import Inox.Joined.ExtFo
-import Inox.Joined.FnClo
-import Inox.Joined.SameTrV
+module
+
+public import Inox.Joined.CollLow
+public import Inox.Joined.LowKinds
+public import Inox.Joined.OfTyAll
+public import Inox.Joined.ExtFo
+public import Inox.Joined.FnClo
+public import Inox.Joined.SameTrV
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The arguments of function values

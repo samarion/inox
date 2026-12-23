@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Decide
-import Inox.Quotient.Invariants
+module
+
+public import Inox.Quotient.Decide
+public import Inox.Quotient.Invariants
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The values that are constructed where the chosen members are read have their types

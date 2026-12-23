@@ -1,8 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.FactRules
-import Inox.Rules.Flat
-import Inox.Rules.LamExtract
-import Inox.Rules.LamMeaning
+module
+
+public import Inox.Rules.FactRules
+public import Inox.Rules.Flat
+public import Inox.Rules.LamExtract
+public import Inox.Rules.LamMeaning
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The calls that evaluation goes through, also in the bodies of lambdas

@@ -1,5 +1,15 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.SetMaps
+module
+
+public import Inox.SetMaps
+import all Cpc.Proofs.Canonical.Maps
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+
+@[expose] public section
+
 
 /-!
 # The sets of Logos, from lists

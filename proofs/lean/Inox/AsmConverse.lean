@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodedBack
-import Inox.Hopeful
-import Inox.Bridge.Complete
+module
+
+public import Inox.EncodedBack
+public import Inox.Hopeful
+public import Inox.Bridge.Complete
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Encoded questions are determined as those of the input

@@ -1,10 +1,27 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Mono
-import Inox.Model
-import Inox.Sets
-import Inox.Maps
-import Inox.Classes
-import Cpc.Proofs.TypePreservation.Helpers
+module
+
+public import Inox.Mono
+public import Inox.Model
+public import Inox.Sets
+public import Inox.Maps
+public import Inox.Classes
+public import Cpc.Proofs.TypePreservation.Helpers
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.Proofs.Canonical.Maps
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The types and the values of the bridge: integers, Booleans, reals, bit-vectors, datatypes, sets

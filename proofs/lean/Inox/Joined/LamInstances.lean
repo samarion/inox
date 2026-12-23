@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Admissible
-import Inox.Joined.GtOf
-import Inox.Joined.LamsPure
-import Inox.Joined.Read
-import Inox.Joined.ScopedTyping
-import Inox.Joined.TcvEquiv
-import Inox.Joined.TypeOfBridge
+module
+
+public import Inox.Joined.Admissible
+public import Inox.Joined.GtOf
+public import Inox.Joined.LamsPure
+public import Inox.Joined.Read
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.TcvEquiv
+public import Inox.Joined.TypeOfBridge
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The instances of the functions that a lambda calls

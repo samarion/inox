@@ -1,9 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ClassClo
-import Inox.Joined.ScopedTyping
-import Inox.Joined.TypedEval
-import Inox.Truth
-import Inox.Bridge.Complete
+module
+
+public import Inox.Joined.ClassClo
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.TypedEval
+public import Inox.Truth
+public import Inox.Bridge.Complete
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The closures of lambdas with lets around them

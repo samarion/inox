@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypedOfTcva
-import Inox.QaFree
-import Inox.Unguarded
+module
+
+public import Inox.Joined.TypedOfTcva
+public import Inox.QaFree
+public import Inox.Unguarded
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Invariants that evaluation finds to hold

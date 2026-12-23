@@ -1,9 +1,15 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Decode
-import Inox.ResolvedTyping
-import Inox.BagStages
-import Inox.Compare
-import Inox.FnTyping
+module
+
+public import Inox.Decode
+public import Inox.ResolvedTyping
+public import Inox.BagStages
+public import Inox.Compare
+public import Inox.FnTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing of values that relate

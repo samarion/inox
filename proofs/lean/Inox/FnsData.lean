@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.SameAlike
-import Inox.SortTyping
+module
+
+public import Inox.SameAlike
+public import Inox.SortTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Values that hold functions anywhere in them

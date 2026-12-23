@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehRel
-import Inox.Equivalent
+module
+
+public import Inox.Joined.BehRel
+public import Inox.Equivalent
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Howe's closure is kept by evaluation

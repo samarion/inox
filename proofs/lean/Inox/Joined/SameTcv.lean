@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LeafTcv
-import Inox.Joined.MapRel
-import Inox.Joined.SetRel
+module
+
+public import Inox.Joined.LeafTcv
+public import Inox.Joined.MapRel
+public import Inox.Joined.SetRel
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Type-checked closures take the same values to the same values

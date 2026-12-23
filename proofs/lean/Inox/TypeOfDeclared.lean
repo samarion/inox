@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedEncodes
+module
+
+public import Inox.TypedEncodes
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The types that `type_of` gives are declared

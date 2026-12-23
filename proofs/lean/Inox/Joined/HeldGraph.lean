@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Held
-import Inox.Truth
+module
+
+public import Inox.Joined.Held
+public import Inox.Truth
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Held expressions on a graph

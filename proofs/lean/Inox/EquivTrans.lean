@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EquivSymm
+module
+
+public import Inox.EquivSymm
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Equivalence of values is transitive

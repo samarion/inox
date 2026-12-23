@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ClassParts
-import Inox.Joined.ExtCanon
-import Inox.Joined.SameTcv
-import Inox.Lowered.TypingOf
+module
+
+public import Inox.Joined.ClassParts
+public import Inox.Joined.ExtCanon
+public import Inox.Joined.SameTcv
+public import Inox.Lowered.TypingOf
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Extensional equality and classes, at types of functions of any order

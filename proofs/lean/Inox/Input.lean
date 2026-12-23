@@ -1,9 +1,16 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reading
-import Inox.ElemCheck
-import Inox.Refined
-import Inox.PropRead
-import Inox.EncodesTruth
+module
+
+public import Inox.Reading
+public import Inox.ElemCheck
+public import Inox.Refined
+public import Inox.PropRead
+public import Inox.EncodesTruth
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The input of a certificate in the semantics

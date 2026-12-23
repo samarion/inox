@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.ConstructedTypes
-import Inox.Quotient.SetProgram
+module
+
+public import Inox.Quotient.ConstructedTypes
+public import Inox.Quotient.SetProgram
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # A sort whose invariant asks for a non-empty set, and isn't answered

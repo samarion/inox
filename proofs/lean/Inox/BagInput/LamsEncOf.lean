@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Admitting
-import Inox.TypeParams
-import Inox.BagInput.FnsForwardOf
-import Inox.BagInput.LamCheckC
+module
+
+public import Inox.Admitting
+public import Inox.TypeParams
+public import Inox.BagInput.FnsForwardOf
+public import Inox.BagInput.LamCheckC
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the closures of the lambdas of the input, from a certificate
