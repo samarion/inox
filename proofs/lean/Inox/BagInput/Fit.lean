@@ -511,7 +511,7 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
       xs == d.2.1 && (!anyE isQ (fun _ => false) body &&
         (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body)) &&
       c.types.all (fun p => decide (p.1 < top C) && tyEq p.2 (elemTy C.elems p.1) && tyEq (erase p.2) p.2 &&
-        okTyC C p.2 && bagsIn C xs p.2 && tpsIn xs p.2) &&
+        okTyC C p.2 && bagsIn C xs p.2) &&
       c.types.all (polyQElem C xs) && genK C xs k && genKs C xs ks &&
       C.sig.funs.all fun e => e.1 != d.1 || (e.2.1.length == xs.length && e.2.1.all (· < top C) &&
         (match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
