@@ -101,8 +101,22 @@ theorem strippedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     strippedOk R (L.withInBs bs) Γs ok = strippedOk R L Γs ok := by
   funext q; simp only [strippedOk, typedAsm_inBs]
 
+theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := rfl
+
+theorem lowerConsWBy_inBs
+    (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
+    lowerConsWBy rfm R (L.withInBs bs) = lowerConsWBy rfm R L := by
+  funext M gs cs q'
+  unfold lowerConsWBy
+  simp only [sig_inBs, ctx_inBs]
+  rfl
+
 theorem lowerOkW_inBs (M : List (Id × List Ty × Id)) :
-    lowerOkW R r (L.withInBs bs) M = lowerOkW R r L M := rfl
+    lowerOkW R r (L.withInBs bs) M = lowerOkW R r L M := by
+  funext q'
+  unfold lowerOkW lowerConsW
+  simp only [lowerConsWBy_inBs, guardElem_inBs]
+  rfl
 
 theorem guardOk_inBs : guardOk R r (L.withInBs bs) = guardOk R r L := by
   funext q
