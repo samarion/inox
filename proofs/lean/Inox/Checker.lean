@@ -1286,15 +1286,7 @@ def check (certificate : Sexp) : Check Checked := do
       lambdaSources := lambdaSources.map (callsTrue undeclared)
       resultChecks := resultChecks.map fun (f, S, cs) =>
         (f, S, cs.map fun (y, p) => (y, callsTrue undeclared p))
-    -- the quantifiers of the query over a datatype with an invariant are over the values of the
-    -- type, those of which the invariant holds, and not over all the values of its sort
-    let guards := (templateLines.flatMap boundSorts).eraseDups.filterMap fun T => do
-      let (x, p) ← loweredInvariant sourceDefinitions
-        (fun x p => (tables.lower (Std.HashSet.ofList [x]) p).toOption) T
-      let S ← (tables.lowerSort T).toOption
-      pure (S, x, testers p)
-    let queryExpressions := state.expressions.toList.map fun e =>
-      guardSorts guards (callsTrue undeclared e)
+    let queryExpressions := state.expressions.toList.map (callsTrue undeclared)
     -- the datatypes that the lowered sources leave as they write them, as the session has no
     -- sort of them (`Lowering.Tables.written`), which Logos reads these sources with
     let absent := tables.absentDecls sourceDefinitions
