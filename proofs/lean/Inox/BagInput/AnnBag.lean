@@ -108,7 +108,7 @@ theorem annHooks_of (hel : elemsOk C.plain = true) {O : Oracle} {P : Program}
         LamEnc O C.names S (elemsAt C) (K_of C) (Pin fs cs ss is' eqv ft) gt L QL ps b tys ∧
         ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
               LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
-          occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp C.names (erase t)) :
+          ctx_type c x = some t → NoBagProp C.names (erase t)) :
     AnnHooks O P C.names R E (elemsAt C) S (K_of C) fs cs ss is' eqv ft gt L Q QL (NoBagProp C.names) :=
   annHooks_noBag hcs (fun _ _ _ h hc => bagHook_of hel hgen (by simpa [noBag] using h.1) hc) hclo
 
