@@ -203,10 +203,31 @@ theorem plowOk_inBs [ByResults] : plowOk R r (L.withInBs bs) = plowOk R r L := b
   unfold plowOk
   simp only [plowTo_inBs]
 
+theorem pqLow0_inBs : (L.withInBs bs).pqLow0 R = L.pqLow0 R := by
+  unfold Link.pqLow0 Link.predPairs
+  simp only [sig_inBs]
+  rfl
+
+theorem typingP_inBs (Γ : Id → Option (Expr × LK)) :
+    ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
+      typingP R (L.withInBs bs) Γ n es T κ a = typingP R L Γ n es T κ a
+  | 0, _, _, _, _ => rfl
+  | n + 1, es, T, κ, a => by
+    have ih : typingP R (L.withInBs bs) Γ n = typingP R L Γ n := by
+      funext es T κ a; exact typingP_inBs Γ n es T κ a
+    unfold typingP invLeafP
+    simp only [ih, unfTypingOk_inBs, pqLow0_inBs]
+    rfl
+
+theorem guardQ_inBs : (L.withInBs bs).guardQ R = L.guardQ R := by
+  funext γ p'
+  unfold Link.guardQ
+  simp only [typingP_inBs]
+
 theorem pqOk_inBs [ByResults] : pqOk R r (L.withInBs bs) = pqOk R r L := by
   funext q'
   unfold pqOk Link.pqLow Link.predPairs
-  simp only [sig_inBs, ctx_inBs, freeBodies_inBs]
+  simp only [sig_inBs, ctx_inBs, freeBodies_inBs, guardQ_inBs]
   rfl
 
 set_option maxHeartbeats 1000000 in

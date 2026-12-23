@@ -6928,9 +6928,119 @@ def pqLeaf (S : LSig) (γ : QCtx) (_ : Bool) (e e' : Expr) : Bool :=
   lowersCheck S 1000 γ.2 e e' (Inox.Lowered.propK e)
 
 /-- The lowering of the propositions of the input to propositions of the query of the link, with
-the calls of the predicates of `Link.predPairs`. -/
-def Link.pqLow (R : InputRead) (L : Link) : PolLow QCtx :=
+the calls of the predicates of `Link.predPairs`, where no condition of an assumption of the query
+is said to hold of its own. -/
+def Link.pqLow0 (R : InputRead) (L : Link) : PolLow QCtx :=
   qLowB (L.sig R) (L.predPairs R) (pqLeaf (L.sig R)) fun _ _ => false
+
+/-- A bound of the number of fields that a proposition selects one of another: that of its
+operands, through the connectives of propositions, `n` deep. -/
+def fieldDepthP : Nat → Expr → Nat
+  | 0, _ => 1000
+  | n + 1, e => match e with
+    | .PropAnd es | .PropOr es => es.foldl (fun m a => max m (fieldDepthP n a)) 0
+    | .PropNot a => fieldDepthP n a
+    | .PropImplies a b | .PropEquals a b | .PropAssume a b => max (fieldDepthP n a) (fieldDepthP n b)
+    | .PropIf c a b => max (fieldDepthP n c) (max (fieldDepthP n a) (fieldDepthP n b))
+    | e => fieldDepth 1000 e
+
+/-- The proposition `a` of the query is what the call of the invariant of the datatype of the type
+`T` on the expression `es` of the input is lowered to (`Link.pqLow0`), in the context `Γ`, not at
+the top of the query. -/
+def invLeafP (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (es : Expr) (T : Ty)
+    (a : Expr) : Bool :=
+  match T with
+  | .ADTType s tps => match lookup_sort R.sorts s with
+    | .Ok (.Sort _ _ (some f) _) =>
+      (L.pqLow0 R).low 1000 (false, Γ) true (.FunctionInvocation f tps [es]) a
+    | _ => false
+  | _ => false
+
+/-- The proposition `a` of the query holds where the value of the expression `es` of the input is
+of the type `T`, and a construction of the constructor and of the fields of `κ` where there is
+one: `a` is the typing of `T` unfolded, to any depth, written with propositions. It is an
+expression that `unfTypingOk` accepts, the lowering of the call of the invariant of the datatype
+of `T` (`invLeafP`), a conjunction of such propositions, or one of the typing of the type that `T`
+refines, of a component where `T` is a tuple type, and, where `T` is a datatype, it is one for each
+constructor of the datatype: the branch that is taken where the value is of this constructor
+(`testAt`), or the typing of a field, at the type arguments of `T` (`fieldTyAt`). As in
+`unfTypingOk`, fields are only tried down to the depth at which `a` selects them
+(`fieldDepthP`). -/
+def typingP (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) :
+    Nat → Expr → Ty → Option (Id × List Param) → Expr → Bool
+  | 0, _, _, _, _ => false
+  | n + 1, es, T, κ, a =>
+    (!Inox.FMono.propForm a && unfTypingOk R L Γ [] 40 es T κ a) || invLeafP R L Γ es T a ||
+    (match a with
+      | .PropAnd as => as.all (typingP R L Γ n es T κ)
+      | .PropIf g a1 a2 => match κ, T with
+        | some (cI, _), .ADTType _ tps => match testAt R L Γ es cI (erase_all tps) g with
+          | some b => typingP R L Γ n es T κ (if b then a1 else a2)
+          | none => false
+        | _, _ => false
+      | _ => false) ||
+    (match T, κ with
+      | .RefinementType _ B _, _ => typingP R L Γ n es B κ a
+      | .TupleType Ts, _ => (List.range Ts.length).any fun i => match Ts[i]? with
+        | some U => typingP R L Γ n (.TupleSelect es (i + 1)) U none a
+        | none => false
+      | .SigmaType Ps U, _ => (List.range (Ps.length + 1)).any fun i =>
+        match (param_types Ps ++ [U])[i]? with
+        | some V => typingP R L Γ n (.TupleSelect es (1 + i)) V none a
+        | none => false
+      | .ADTType s _, none => R.ctors.all fun
+        | .Constructor cI s' fs => s' != s || typingP R L Γ n es T (some (cI, fs)) a
+      | .ADTType s tps, some (_, fs) => decide (fieldSels es ≤ fieldDepthP 1000 a) && fs.any fun
+        | .Param sel _ => match (fieldTy fs sel).bind (fieldTyAt (plainOk R) (sortSub R.sorts s tps)) with
+          | some U => typingP R L Γ n (.ADTSelector es sel) U none a
+          | none => false
+      | _, _ => false)
+
+/-- The conditions of the assumptions of the query that hold at its top (`Link.pqLow`): the
+typings of the variables of the input, of closed types, unfolded and written with propositions
+(`typingP`), such as the refinement typing of a variable of a datatype with an invariant, which
+says that the invariant holds of the variable and of its fields. -/
+def Link.guardQ (R : InputRead) (L : Link) (γ : QCtx) (p' : Expr) : Bool :=
+  γ.1 && R.vars.any fun (x, _) => match R.vars.lookup x with
+    | some T => closedIn 100 [] (R.tyOf x T) && typingP R L γ.2 40 (.Variable x) (R.tyOf x T) none p'
+    | none => false
+
+/-- The lowering of the propositions of the input to propositions of the query of the link, with
+the calls of the predicates of `Link.predPairs`, and the conditions of the assumptions of the query
+that hold at its top (`Link.guardQ`). -/
+def Link.pqLow (R : InputRead) (L : Link) : PolLow QCtx :=
+  qLowB (L.sig R) (L.predPairs R) (pqLeaf (L.sig R)) (L.guardQ R)
+
+/-- `qLowB` reads its conditions only in the context it is given, which its lowering keeps. -/
+theorem qLowB_low_congr {S : LSig} {prs : List (Id × Id × List LK)}
+    {leaf : QCtx → Bool → Expr → Expr → Bool} {Gq Gq' : QCtx → Expr → Bool} {γ : QCtx}
+    (h : ∀ p', Gq γ p' = Gq' γ p') :
+    ∀ n b e e', (qLowB S prs leaf Gq).low n γ b e e' = (qLowB S prs leaf Gq').low n γ b e e' := by
+  intro n
+  induction n with
+  | zero => intro b e e'; simp only [PolLow.low.eq_1]
+  | succ n ih =>
+    have hl : ∀ b es es', (qLowB S prs leaf Gq).lows n γ b es es' =
+        (qLowB S prs leaf Gq').lows n γ b es es' := by
+      intro b es
+      induction es with
+      | nil => intro es'; cases es' <;> simp only [PolLow.lows]
+      | cons e es ihs => intro es'; cases es' <;> simp only [PolLow.lows, ih, ihs]
+    intro b e e'
+    rw [PolLow.low.eq_def, PolLow.low.eq_def]
+    simp only [qLowB, qLow] at ih hl ⊢
+    simp only [ih, hl, h]
+
+/-- Away from the top of the query, `Link.pqLow` is `Link.pqLow0`. -/
+theorem pqLow_inner (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) :
+    ∀ n b e e', (L.pqLow R).low n (false, Γ) b e e' = (L.pqLow0 R).low n (false, Γ) b e e' :=
+  qLowB_low_congr fun _ => by simp only [Link.guardQ, Bool.false_and]
+
+/-- The predicates that `Link.pqLow` links are those that `Link.pqLow0` does. -/
+theorem predPairOk_pqLow (R : InputRead) (L : Link) (Ps Pqs : List FunDef) (p : Id × Id × List LK) :
+    predPairOk (L.pqLow R) Ps Pqs p = predPairOk (L.pqLow0 R) Ps Pqs p := by
+  unfold predPairOk
+  simp only [pqLow_inner]
 
 /-- The expression `q'` of the query is a proposition under assumptions, not of `QTy`, that a
 proposition of the input is lowered to where it holds (`Link.pqLow`), where the predicates of the
