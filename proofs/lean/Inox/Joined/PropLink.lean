@@ -132,14 +132,16 @@ def extSubLow (S : LSig) (Γ : Id → Option (Expr × LK)) (H : Expr → Expr �
 
 /-- The expressions of the query that a proposition is lowered to whose values follow from the
 reading `QH` where they have no equality of function values: negations, conjunctions where they
-are positive, and the other expressions. -/
+are positive, implications where they are negative, whose premises hold, and the other
+expressions. -/
 def evalShape : Bool → Expr → Bool
   | pos, .Not a => evalShape (!pos) a
   | false, .And es => es.attach.all fun ⟨e, _⟩ => evalShape false e && evalShape true e
   | pos, .And es => pos && es.attach.all fun ⟨e, _⟩ => evalShape pos e
   | false, .Or es => es.attach.all fun ⟨e, _⟩ => evalShape false e
   | pos, .Implies (.BooleanLiteral true) b => evalShape pos b
-  | _, .Implies _ _ => false
+  | false, .Implies _ b => evalShape false b
+  | true, .Implies _ _ => false
   | _, _ => true
 
 /-- The contexts in which `plowP` reads propositions: the lowering of the variables in scope (`Γ`),
@@ -431,10 +433,15 @@ theorem evalShape_or {es : List Expr} (h : evalShape false (.Or es) = true) :
   simp only [evalShape, List.all_eq_true] at h
   exact h ⟨e, he⟩ (List.mem_attach _ _)
 
-theorem evalShape_implies {pos : Bool} {l r : Expr} (h : evalShape pos (.Implies l r) = true) :
-    l = .BooleanLiteral true ∧ evalShape pos r = true := by
+theorem evalShape_implies {l r : Expr} (h : evalShape true (.Implies l r) = true) :
+    l = .BooleanLiteral true ∧ evalShape true r = true := by
   cases l <;> try simp [evalShape] at h
   case BooleanLiteral b => cases b <;> simp_all [evalShape]
+
+theorem evalShape_impliesN {l r : Expr} (h : evalShape false (.Implies l r) = true) :
+    evalShape false r = true := by
+  unfold evalShape at h
+  split at h <;> simp_all
 
 theorem evalShape_and {es : List Expr} (h : evalShape true (.And es) = true) :
     ∀ e ∈ es, evalShape true e = true := by
@@ -523,6 +530,15 @@ theorem feval_implies_true {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {
   rw [fevalA]
   simp only [feval_boolA, h]
   rw [fevalA]
+  simp
+
+/-- An implication whose premise holds evaluates as its conclusion. -/
+theorem feval_implies_ok {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {g b : Expr} {c : Bool} (hg : feval G O P fuel env g = .Ok (.BoolV true))
+    (h : feval G O P fuel env b = .Ok (.BoolV c)) :
+    feval G O P fuel env (.Implies g b) = .Ok (.BoolV c) := by
+  rw [fevalA]
+  simp only [feval_boolA, h, hg]
   simp
 
 /-- An implication that doesn't hold has a premise that holds and a conclusion that doesn't. -/
@@ -1378,9 +1394,8 @@ theorem ph_implies {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.Bo
 theorem nf_implies {m : Int} {g b : Expr} (hg : feval G O Pq m env' g = .Ok (.BoolV true))
     (h : NF O G Pq D Sq Γq env' m b) : NF O G Pq D Sq Γq env' m (.Implies g b) :=
   ⟨.imp (.bool hg) h.1, fun hf hs => by
-    obtain ⟨rfl, hs'⟩ := evalShape_implies hs
     simp only [hasFnEq, Bool.or_eq_false_iff] at hf
-    exact feval_implies_true (h.2 hf.2 hs')⟩
+    exact feval_implies_ok hg (h.2 hf.2 (evalShape_impliesN hs))⟩
 
 theorem ph_iteT {m : Int} {c a b : Expr} (hc : PH O G Pq D Sq Γq env' m c)
     (hsc : evalShape true c = true) (ha : PH O G Pq D Sq Γq env' m a)
@@ -2014,7 +2029,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           rcases he with rfl | rfl
           · exact (h1 m (le_trans (le_max_left _ _) hm)).1
           · exact (h2 m (le_trans (le_max_right _ _) hm)).1
-        · obtain ⟨-, hs⟩ := evalShape_implies hs
+        · have hs := evalShape_impliesN hs
           simp only [evalShape, List.all_eq_true] at hs
           have hf' := hasFnEq_and (es := [l', r']) (by simpa [hasFnEq] using hf)
           exact feval_implies_true (feval_or2_false
@@ -2062,7 +2077,7 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
         · exact ⟨N, hor⟩
         · refine ⟨N, fun m hm => ⟨.imp (.bool (by rw [fevalA])) (hor m hm).1, fun hf hs => ?_⟩⟩
           exact feval_implies_true ((hor m hm).2 (by simpa [hasFnEq] using hf)
-            (evalShape_implies hs).2)
+            (evalShape_impliesN hs))
       · -- an extensional membership that doesn't hold
         obtain ⟨N, hN⟩ := extMemLow_eval hO hB' (fun e e' g h => hL e e' (.code g) (.inr h)) hCode
           (fun g a a' v w i j h => hCodeEq g a a' v w i j (.inr h)) hq hh

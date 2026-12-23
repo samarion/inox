@@ -497,7 +497,7 @@ theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
     (hv : OfTy R.ctors R.sorts T v) (hk : VK K C (valK τ ds T) v v' CT)
     (h : typingGS D O R.program K C (.Env [] vars) (valK τ ds T) T [v'] = .Ok (.BoolV true)) :
     O.has_type R.program (.Env [] vars) v T = true := by
-  obtain ⟨u', he, k', hl, u, hu, huk⟩ := typingGS_true h
+  obtain ⟨u', he, k', hl, u, hu, huk⟩ := typingGS_true (argL_isFnTy hA) h
   obtain rfl := like_eq (argL_noFn hA) hl
   have ho := coll_typed_ofTy hO hTW hT hu
   exact coll_typed hO hTW hS hA hT ho hv (coll_canonD hD hK hT ho hv huk hk he) hu

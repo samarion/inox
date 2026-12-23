@@ -23,7 +23,8 @@ argument itself is of the type where its lowering determines its typing (`LowDec
   with contracts in their components.
 - `lowDecides_fn`: with the codes of the link it does for function values, as codes and as the
   closures that apply them, and `typed_of_fn_symbol`: an argument that the typing symbol of a
-  function type accepts is of that type, where a check accepts the type (`param_typed_fn`).
+  function type accepts is of that type, where a check accepts the type (`param_typed_fn`) and no
+  typing at it is undetermined (`NoOpenFn`).
 - `params_of_guards`: arguments that the typing symbols accept, each in the environment of those
   before it, are of the types of the parameters (`params_have_types`), the premise of
   `unint_typed_of_args`.
@@ -53,22 +54,29 @@ theorem lowDecides_unique {D : List Data} {O : Oracle} {Ps : Program} {K : Id �
     LowDecides D O Ps K C env k T v v' :=
   fun k' u u' hk hu he => h k' u u' hk hu he ▸ hu.1
 
+/-- No typing of a function value at the type `T` is undetermined: the typing symbol of `T` is `true`
+at the function values of `OpenFn` too. -/
+def NoOpenFn (O : Oracle) (Ps : Program) (env : Env) (T : Ty) : Prop := ∀ u, ¬OpenFn O Ps env T u
+
+theorem noOpenFn_of {O : Oracle} {Ps : Program} {env : Env} {T : Ty} (h : isFnTy T = false) :
+    NoOpenFn O Ps env T := fun _ hu => by rw [hu.1] at h; cases h
+
 /-- A typing symbol that is `true` at the lowering of a value whose typing it determines says that
 the value is of the type. -/
 theorem typed_of_typingGS {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
-    (hd : LowDecides D O Ps K C env k T v v')
+    (hd : LowDecides D O Ps K C env k T v v') (hop : NoOpenFn O Ps env T)
     (h : typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true)) : O.has_type Ps env v T = true :=
-  let ⟨u', he, k', hk, u, hu⟩ := typingGS_true h
-  hd k' u u' hk hu he
+  let ⟨u', he, k', hk, u, hu, hvk⟩ := typingGS_true_or h
+  hd k' u u' hk ⟨hu.resolve_right (hop u), hvk⟩ he
 
 /-- The call of a typing symbol at the lowering of a value whose typing it determines is `true`
 exactly where the value is of the type. -/
 theorem typingGS_iff {D : List Data} {O : Oracle} {Ps : Program} {K : Id → Option Id}
     {C : Codes} {env : Env} {k : LK} {T : Ty} {v v' : Value}
-    (hd : LowDecides D O Ps K C env k T v v') (hv : VK K C k v v') :
+    (hd : LowDecides D O Ps K C env k T v v') (hop : NoOpenFn O Ps env T) (hv : VK K C k v v') :
     typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true) ↔ O.has_type Ps env v T = true :=
-  ⟨typed_of_typingGS hd, fun h => typingGS_of (typingAt_of ⟨_, h, hv⟩)⟩
+  ⟨typed_of_typingGS hd hop, fun h => typingGS_of (typingAt_of ⟨_, h, hv⟩)⟩
 
 /-- Values of one class at the erased type are of the same types with contracts at any depth, where
 the program doesn't compare functions: `has_type_csame` for the classes of the codes, in one
@@ -189,9 +197,10 @@ theorem typed_of_fn_symbol {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.pr
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hvk : VK K (codesT O R.program cd) k v v' (linkCT O cd R L))
+    (hop : NoOpenFn O R.program (.Env [] vars) T)
     (h : typingGS D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
       [v'] = .Ok (.BoolV true)) : O.has_type R.program (.Env [] vars) v T = true :=
-  typed_of_typingGS (lowDecides_fn hO hTW hX hC hGT hE hT hg hk hv hvk) h
+  typed_of_typingGS (lowDecides_fn hO hTW hX hC hGT hE hT hg hk hv hvk) hop h
 
 /-- `typed_of_fn_symbol` for a type that mentions no variables, whose contracts a check accepts
 (`ctOk`): the type of a parameter that the link guards with a typing symbol. -/
@@ -202,14 +211,25 @@ theorem param_typed_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.progra
     (hg : (fnTyGraph (L.cg R) T).isSome = true) (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
     (hvk : VK K (codesT O R.program cd) k v v' (linkCT O cd R L))
+    (hop : NoOpenFn O R.program (.Env [] vars) T)
     (h : typingGS D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
       [v'] = .Ok (.BoolV true)) : O.has_type R.program (.Env [] vars) v T = true :=
   typed_of_fn_symbol hO hTW hX hC (gtOk_of_instances_ok hgt) (Γ := [])
-    (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) hg hk hv hvk h
+    (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) hg hk hv hvk hop h
 
 end Link
 
 /-! ## First-order values -/
+
+theorem foTy_noFn {ss : List ADTSort} {E : List Id} : ∀ {T : Ty}, foTy ss E T = true →
+    isFnTy T ≠ true
+  | .RefinementType _ B _, h => by
+    simp only [foTy] at h; simp only [isFnTy]; exact foTy_noFn h
+  | .FunctionType _ _, h | .PiType _ _, h => by simp [foTy] at h
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ | .CharType, _ | .UnitType, _
+  | .RoundingModeType, _ | .FPType _ _, _ | .BVType _ _, _ | .TypeParameter _, _ | .ADTType _ _, _
+  | .TupleType _, _ | .SigmaType _ _, _ | .SetType _, _ | .MapType _ _, _ | .BagType _, _
+  | .PropType, _ => by simp [isFnTy]
 
 theorem foV_vals {cs : List Constructor} {ss : List ADTSort} {s : Nat}
     (IH : ∀ T v, sizeOf v < s → foTy ss (foSorts cs ss) T = true → valTy cs ss T v = true →
@@ -338,7 +358,8 @@ theorem param_typed_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (h : typingGS D O P K C (.Env [] vars) k T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true :=
   typed_of_typingGS (lowDecides_fo hD hS hO hTW hK (gtOk_of_instances_ok hgt) (Γ := [])
-    (fun _ _ _ hx => by simp [ibVarTy] at hx) hk (ctOk_sound hT) hfo htc hA hlow hv hv' hvk) h
+    (fun _ _ _ hx => by simp [ibVarTy] at hx) hk (ctOk_sound hT) hfo htc hA hlow hv hv' hvk)
+    (noOpenFn_of (Bool.eq_false_iff.mpr fun hf => foTy_noFn hfo (isFnTy_erase hf))) h
 
 /-- The kinds of primitive values that are lowered to values of other types determine them: at
 these kinds, the lowering determines the typing of every value, of any type. -/
@@ -372,7 +393,7 @@ def ParamGuards (D : List Data) (O : Oracle) (Ps : Program) (K : Id → Option I
     Env → List LK → List Param → List Value → List Value → Prop
   | _, [], [], [], [] => True
   | env, k :: ks, .Param x T :: ps, v :: vs, v' :: vs' =>
-    (O.has_type Ps env v T = true ∨ (LowDecides D O Ps K C env k T v v' ∧
+    (O.has_type Ps env v T = true ∨ (LowDecides D O Ps K C env k T v v' ∧ NoOpenFn O Ps env T ∧
       typingGS D O Ps K C env k T [v'] = .Ok (.BoolV true))) ∧
       ParamGuards D O Ps K C (env_bind env x v) ks ps vs vs'
   | _, _, _, _, _ => False
@@ -384,7 +405,7 @@ theorem paramsTyped_of_guards {D : List Data} {O : Oracle} {Ps : Program} {K : I
     fun_cases ParamGuards D O Ps K C env ks ps vs vs' with
     | case1 => trivial
     | case2 =>
-      exact ⟨h.1.elim id fun ⟨hd, ht⟩ => typed_of_typingGS hd ht, paramsTyped_of_guards h.2⟩
+      exact ⟨h.1.elim id fun ⟨hd, hop, ht⟩ => typed_of_typingGS hd hop ht, paramsTyped_of_guards h.2⟩
     | case3 => simp only [ParamGuards] at h
 
 /-- Arguments that the typing symbols of the parameters accept are of the types of the

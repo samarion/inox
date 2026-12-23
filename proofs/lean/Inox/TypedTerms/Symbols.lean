@@ -80,8 +80,10 @@ def noRealTys : List Ty → Bool
 end
 
 /-- The values of the type `B` of the query are determined by their SMT values among the lowerings of
-values of the type `T` of the input, or these lowerings are of the type `B`. -/
-def symTy (N : List Id) (T B : Ty) : Bool := symField N B || collTy T B
+values of the type `T` of the input, or these lowerings are of the type `B`. The type `T` isn't one of
+function values. -/
+def symTy (N : List Id) (T B : Ty) : Bool :=
+  !isFnTy T && (symField N B || collTy T B)
 
 /-- The typings of the terms of the calls `cs` of typing symbols, each unless the call is false. -/
 def symRefs (c : BuildSig) (cs : List SmtTerm) : List (List SmtTerm × TRef) :=
@@ -466,13 +468,14 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
     show __smtx_model_eval_not _ = _
     rw [hev]; rfl
   | true =>
-    obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGS_true hb
+    simp only [symTy, Bool.and_eq_true, Bool.not_eq_true'] at hsym
+    obtain ⟨hfn, hsym⟩ := hsym
+    obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGS_true hfn hb
     have hk' : k' = k := by
       refine like_eq ?_ hkk
       revert hk; cases k <;> simp [kindLe, LK.eqB, LK.noFn]
     subst hk'
-    have hr : VR c.names C v w' := vr_mono (hle _) (kindLe_sound (k' := .any) hk hT.2)
-    unfold symTy at hsym
+    have hr : VR c.names C v w' := vr_mono (hle T) (kindLe_sound (k' := .any) hk hT.2)
     rcases Bool.or_eq_true_iff.mp hsym with hB' | hB'
     · have hvw := vr_of_trV hS.data hN w v w' B hB' hw hr hv'
       exact .inr ⟨[], trivial, v, w, he, hw, ⟨hT.1, hvw⟩, hvw⟩

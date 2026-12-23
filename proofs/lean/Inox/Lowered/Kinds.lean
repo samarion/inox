@@ -1084,6 +1084,9 @@ structure LSig where
   with the parameters and the result of the refinement and the refinement, which the lowering
   assumes of their calls -/
   urefs : List (Id × List Id × Id × Expr) := []
+  /-- the function of the lowered program that has no value at the arguments that a function of it
+  holds of, such as the function that says where the applications of codes fail -/
+  nf : Id → Option Id := fun _ => none
   /-- the uninterpreted functions of `urefs` that have parameters with refinements, whose results
   are only refined where the arguments are of the types of the parameters (`RefsOk`): for each
   parameter, the typing symbol of the query that says so of its lowered argument, if its type has

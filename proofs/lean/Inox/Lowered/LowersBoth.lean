@@ -4430,7 +4430,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Ps P S) (hC :
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
-  | @callG _ f g ks k tps tps' es es' hf hk hks _ _ iha =>
+  | @callG _ f g ks k tps tps' es es' hf hk hks _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv

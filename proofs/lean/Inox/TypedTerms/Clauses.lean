@@ -198,20 +198,26 @@ theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : Li
     · cases hm
   · cases hm
 
+/-- Whether a value has a type, in an environment, and whether it has the same type that reads no
+variable are equivalent questions. -/
+theorem sq_sameClosed {P : Program} {tenv : List TypeBinding} {T T' : Ty}
+    (h : sameClosed tenv T T' = true) (bs bs' : List Binding) (v : Value) :
+    QEquiv.SQ (.has_type P (.Env tenv bs) v T) (.has_type P (.Env [] bs') v T') := by
+  have hp := sameClosed_pairs h
+  refine .inr (Classes.Gen.step (QEquiv.QE.has_type (Equivalent.eqv_refl v)
+      ⟨tenv, [], bs, bs', [], rfl, rfl, [], hp, ?_⟩))
+  intro x y qs hq hm
+  simp only [pair_var, Option.some.injEq] at hq
+  subst hq
+  exact absurd (hm _ List.mem_cons_self) (by simp)
+
 /-- Values have a type, in an environment, exactly when they have the same type that reads no
 variable. -/
 theorem has_type_sameClosed {PW : Program} (hTW : O.TypingWF PW) {P : Program}
     {tenv : List TypeBinding} {T T' : Ty} (h : sameClosed tenv T T' = true)
     (bs bs' : List Binding) (v : Value) :
-    O.has_type P (.Env tenv bs) v T = O.has_type P (.Env [] bs') v T' := by
-  have hp := sameClosed_pairs h
-  refine hTW.respecting (.has_type P (.Env tenv bs) v T) (.has_type P (.Env [] bs') v T')
-    (.inr (Classes.Gen.step (QEquiv.QE.has_type (Equivalent.eqv_refl v)
-      ⟨tenv, [], bs, bs', [], rfl, rfl, [], hp, ?_⟩)))
-  intro x y qs hq hm
-  simp only [pair_var, Option.some.injEq] at hq
-  subst hq
-  exact absurd (hm _ List.mem_cons_self) (by simp)
+    O.has_type P (.Env tenv bs) v T = O.has_type P (.Env [] bs') v T' :=
+  hTW.respecting _ _ (sq_sameClosed h bs bs' v)
 
 theorem typingLeaf_ok {PW : Program} (hTW : O.TypingWF PW) {G : Graph} {P : Program}
     {S : List Sig} {tys : List (Id × LK × Ty)} {CF : Ty → Codes} {ok : Ty → LK → Bool}
