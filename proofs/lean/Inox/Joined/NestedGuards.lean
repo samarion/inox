@@ -71,7 +71,7 @@ mutual
 /-- The types whose predicates type check in `Γ`, and that have refinements at the top, in the
 components of tuples and in those of dependent tuples only: typings at them that aren't
 determined to be false are such in all environments of one class (`open_env`). -/
-def PredEnvOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) : Ty → Prop
+def PredEnvOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) : Ty → Prop
   | .RefinementType x B p => PredEnvOk P GT Γ B ∧
     (tcE (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = some .BooleanType ∧
       lamsPure (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = true) ∧
@@ -80,12 +80,12 @@ def PredEnvOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (Γ : L
   | .SigmaType ps U => PredEnvOkP P GT Γ ps ∧ PredEnvOk P GT (sctx Γ ps) U
   | T => erase T = T
 /-- `PredEnvOk` of each type. -/
-def PredEnvOks (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) :
+def PredEnvOks (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) :
     List Ty → Prop
   | [] => True
   | T :: Ts => PredEnvOk P GT Γ T ∧ PredEnvOks P GT Γ Ts
 /-- `PredEnvOk` of the types of parameters, each in the variables of those before it. -/
-def PredEnvOkP (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) :
+def PredEnvOkP (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (Γ : List (Id × Ty)) :
     List Param → Prop
   | [] => True
   | .Param x T :: ps => PredEnvOk P GT Γ T ∧
@@ -136,7 +136,7 @@ theorem tcvl_of_openP : ∀ {ps : List Param} {E : List Binding} {vs : List Valu
       simp only [erase_params]
       exact .cons (tcv_of_open hO hTW hT.1 h.1) (tcvl_of_openP hT.2 h.2)
 
-variable {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+variable {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
 include hGT
 
 /-- A predicate that type checks, and holds in an environment with `openAns`, evaluates to
@@ -318,7 +318,7 @@ are of types whose values their typings tell.
   type whose contracts are all in parameters (`FreeTy`) asks nothing else then.
 - With `same`, the values are typed in one environment: the components of a dependent tuple are
   typed in two. -/
-def CtOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (er opn both same : Bool)
+def CtOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (er opn both same : Bool)
     (Γ : List (Id × Ty)) : Ty → Prop
   | .RefinementType x B p => CtOk P GT er opn both same Γ B ∧
     (tcE (pCs P) (pSs P) GT [] ((x, B) :: Γ) p = some .BooleanType ∧
@@ -342,12 +342,12 @@ def CtOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (er opn both
     CtOk P GT er opn both (same && ps.isEmpty) (sctx Γ ps) U
   | T => erase T = T ∧ (er = true ∨ argTyOk0 (pCs P) (pSs P) T = true)
 /-- `CtOk` of each type. -/
-def CtOks (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (er opn both same : Bool)
+def CtOks (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (er opn both same : Bool)
     (Γ : List (Id × Ty)) : List Ty → Prop
   | [] => True
   | T :: Ts => CtOk P GT er opn both same Γ T ∧ CtOks P GT er opn both same Γ Ts
 /-- `CtOk` of the components of a dependent tuple but the last. -/
-def CtOkP (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (er opn both same : Bool)
+def CtOkP (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (er opn both same : Bool)
     (Γ : List (Id × Ty)) : List Param → Prop
   | [] => True
   | .Param x T :: ps => CtOk P GT er opn both same Γ T ∧
@@ -550,7 +550,7 @@ theorem raws_csame (hP : totalFns P = true) : ∀ (Ts : List Ty),
     exact .cons (raw_csame hP T hT.1 hE.1 hS.1 h hu) (raws_csame hP Ts hT.2 hE.2 hS.2 hs hus)
 end
 
-variable {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+variable {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
 include hGT
 
 mutual

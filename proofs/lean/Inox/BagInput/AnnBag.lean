@@ -74,7 +74,7 @@ end
 the type of their elements is that of the elements of the index that `K_of C` gives them. -/
 theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality}
-    {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
+    {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
     (hgen : EqSorts C ss (eq_sorts cs ss true)) {u t : Ty} {xs : List BagEntry}
     (hn : noBag C.names u = true)
     (hc : value_checks O (.Program fs cs ss is' eqv ft) gt L (.BagType u) (.BagV t xs) = true) :
@@ -128,7 +128,7 @@ theorem closureFit_nil_of {R0 : InputRead} (hel : elemsOk C.plain = true)
 
 /-- `closureFit_nil_of` at the `Fit` of `fit_of`. -/
 theorem closureFit_nil {R0 : InputRead} (hel : elemsOk C.plain = true)
-    (hf : fitCheck C R0 = true) {gt : List Instance} (hgt : instances_ok R0.program gt gt = true)
+    (hf : fitCheck C R0 = true) {gt : List Inst} (hgt : instances_ok R0.program gt gt = true)
     {O : Oracle} (hO : O.Sound) :
     ∃ Te : Nat → Ty → Prop, TysAt O C.names Te (elemsAt C) [] (encTBs C.names []) ∧
       Fit C.names (sigOf C) Te (K_of C) R0.ctors R0.sorts gt (env_subst O []) ∧

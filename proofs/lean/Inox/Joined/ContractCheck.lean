@@ -99,7 +99,7 @@ theorem typed_of_freeFnTy {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
   typed_of_free hO hTW T (freeFnTy_sound hT) hv
 
 theorem predCheck_sound {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} {Γ : List (Id × Ty)} {p : Expr}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {Γ : List (Id × Ty)} {p : Expr}
     (h : predCheck cs ss GT Γ p = true) :
     tcE cs ss GT [] Γ p = some .BooleanType ∧ lamsPure cs ss GT [] Γ p = true := by
   unfold predCheck at h
@@ -109,7 +109,7 @@ theorem predCheck_sound {cs : List Constructor} {ss : List ADTSort}
   · cases h
 
 section Sound
-variable {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
 
 mutual
 theorem envCheck_sound : ∀ {T : Ty} {Γ : List (Id × Ty)},

@@ -99,7 +99,7 @@ theorem hv_case_UninterpretedCall (f : Id) (tps : List Ty) (args : List Expr)
   | Program fs cs ss is eqs ft =>
     refine er2_eq_bnd (er2_refl _) fun i => ?_
     cases i with
-    | Interpretation _ _ params body =>
+    | Interpretation _ _ params _ _ body =>
       exact er2_bnd (er2_const (he_bind_all _ hl)) fun bs cs hbc =>
         er2_shift (hpred (by omega) [] _ _ body hbc)
 

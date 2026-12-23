@@ -1148,7 +1148,7 @@ def InputRead.unintTy (R : InputRead) (f : Id) : Ty :=
 arguments, if it has one, and otherwise a function value whose applications get stuck. -/
 noncomputable def interpOf (R : InputRead) (f : Id) : Value :=
   match lookup_interpretation R.interps f [] with
-  | .Ok (.Interpretation _ _ ps b) => interpClosure (R.unintTy f) ps b
+  | .Ok (.Interpretation _ _ ps _ _ b) => interpClosure (R.unintTy f) ps b
   | _ => stuckV (dfltTys R.ctors R.sorts) (erase (R.unintTy f))
 
 /-- The type parameters of the uninterpreted function `f` that definitions call. -/
@@ -1159,7 +1159,7 @@ def InputRead.unintTparams (R : InputRead) (f : Id) : List Id :=
 `θ`, if it has one, and a function value without results otherwise. -/
 noncomputable def interpAt (R : InputRead) (f : Id) (θ : List Ty) : Value :=
   match lookup_interpretation R.interps f θ with
-  | .Ok (.Interpretation _ _ ps b) =>
+  | .Ok (.Interpretation _ _ ps _ _ b) =>
     interpClosure (tyAt ((R.unintTparams f).zip θ) (R.unintTy f)) ps b
   | _ => stuckV (dfltTys R.ctors R.sorts) (erase (tyAt ((R.unintTparams f).zip θ) (R.unintTy f)))
 
@@ -2055,10 +2055,10 @@ def linkHs (R : InputRead) (r : TermSteps) (L : Link) (_As : List Ty) (B : Ty) (
   ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ L.fitsAt R r h B U = true
 
 theorem lookup_interpretation_some : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
-    {ps : List Id} {b : Expr}, Interpretation.Interpretation f tps ps b ∈ is →
-      ∃ i, lookup_interpretation is f tps = .Ok i
-  | [], _, _, _, _, h => by cases h
-  | .Interpretation g us ps' b' :: is, f, tps, ps, b, h => by
+    {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr},
+      Interpretation.Interpretation f tps ps pts r b ∈ is → ∃ i, lookup_interpretation is f tps = .Ok i
+  | [], _, _, _, _, _, _, h => by cases h
+  | .Interpretation g us ps' pts' r' b' :: is, f, tps, ps, pts, r, b, h => by
     rw [lookup_interpretation]
     split
     · exact ⟨_, rfl⟩
@@ -3276,13 +3276,13 @@ theorem utyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
           have hfm := List.mem_of_find?_eq_some hfd
           have hff : f' = f := by simpa using List.find?_some hfd
           subst hff
-          obtain ⟨ps0, b0, hmi0⟩ := hit.2.1 f' _ hfm
+          obtain ⟨ps0, _, _, b0, hmi0⟩ := hit.2.1 f' _ hfm
           obtain ⟨i0, hl⟩ := lookup_interpretation_some hmi0
-          obtain ⟨hmi, ps', b', rfl⟩ := lookup_interpretation_mem hl
+          obtain ⟨hmi, ps', _, _, b', rfl⟩ := lookup_interpretation_mem hl
           have hty : R.unintTy f' = T := by simp [InputRead.unintTy, hfd]
           have hw : interpAt R f' [] = interpClosure T ps' b' := by
             rw [interpAt_nil]; simp only [interpOf, hl, hty]
-          have hit2 := (hit.2.2 f' [] T hfm [] ps' b' hmi rfl).2.1
+          have hit2 := (hit.2.2 f' [] T hfm [] ps' _ _ b' hmi rfl).2.1
           simp only [List.zip_nil_left, tyAt_nil] at hit2
           have hT : interpTy R f' [] = T := by
             simp only [interpTy, List.zip_nil_right, tyAt_nil, hty]
@@ -3468,14 +3468,14 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         · simp [hpos] at hv
         simp only [hpos, ite_false, InputRead.program] at hv
         split at hv
-        · next f0 tps0 ps' b hl =>
-          obtain ⟨hmi, ps'', b', hi⟩ := lookup_interpretation_mem hl
+        · next f0 tps0 ps' _ _ b hl =>
+          obtain ⟨hmi, ps'', _, _, b', hi⟩ := lookup_interpretation_mem hl
           simp only [Interpretation.Interpretation.injEq] at hi
-          obtain ⟨h1, h2, rfl, rfl⟩ := hi
+          obtain ⟨h1, h2, rfl, -, -, rfl⟩ := hi
           subst f0 tps0
           split at hv
           · next bs' hbs' =>
-            have hft := (hit.2.2 f' [] _ hfm [] ps' b hmi rfl).1
+            have hft := (hit.2.2 f' [] _ hfm [] ps' _ _ b hmi rfl).1
             simp only [List.zip_nil_left, tyAt_nil] at hft
             have happ : apply O R.program true fuel (interpClosure T ps' b) vs = .Ok v :=
               Inox.Truth.fapply_sound_guarded hO hTW (by rw [fapply_interp hpos hbs']; exact hv)
@@ -6583,17 +6583,17 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     rw [hθs, Option.getD_none] at hθ
     subst hθ
     obtain ⟨rfl, -⟩ := htp0 hθs
-    obtain ⟨ps0, b0, hmi0⟩ := hit.2.1 (L.fn f) _ hfm
+    obtain ⟨ps0, _, _, b0, hmi0⟩ := hit.2.1 (L.fn f) _ hfm
     obtain ⟨i0, hl⟩ := lookup_interpretation_some hmi0
     exact hw _ hl
   cases hl : lookup_interpretation R.interps (L.fn f) θ with
   | Stuck => exact .inr ⟨hne (by simp [hl]), hun (by simp only [interpAt, hl, interpTy])⟩
   | OutOfFuel => exact .inr ⟨hne (by simp [hl]), hun (by simp only [interpAt, hl, interpTy])⟩
   | Ok i =>
-    obtain ⟨hmi, ps, b, rfl⟩ := lookup_interpretation_mem hl
+    obtain ⟨hmi, ps, _, _, b, rfl⟩ := lookup_interpretation_mem hl
     have hw : interpAt R (L.fn f) θ = interpClosure (tyAt (tps.zip θ) T) ps b := by
       simp only [interpAt, hl, hty, htps]
-    obtain ⟨hft, hht, hrr⟩ := hit.2.2 (L.fn f) tps T hfm θ ps b hmi hlen.1
+    obtain ⟨hft, hht, hrr⟩ := hit.2.2 (L.fn f) tps T hfm θ ps _ _ b hmi hlen.1
     rw [← hw] at hft hht hrr
     obtain ⟨_, hBj, hBw⟩ := codesAt_cd (O := O) (cd := cd) hdT (interpAt R (L.fn f) θ)
     refine .inl ⟨interpAt R (L.fn f) θ, _, ?_, hBj, hBw, hht, fun ht ks k hk vs hHas n r ha => ?_,
@@ -7446,14 +7446,14 @@ theorem gf_unint_ofTy_sem {O : Oracle} (_ : O.Sound) {R : InputRead} (hTW : O.Ty
   · simp [hpos] at hv
   simp only [hpos, ite_false, InputRead.program] at hv
   split at hv
-  · next f0 tps0 ps' b hl =>
-    obtain ⟨hmi, ps'', b', hi'⟩ := lookup_interpretation_mem hl
+  · next f0 tps0 ps' _ _ b hl =>
+    obtain ⟨hmi, ps'', _, _, b', hi'⟩ := lookup_interpretation_mem hl
     simp only [Interpretation.Interpretation.injEq] at hi'
-    obtain ⟨h1, h2, rfl, rfl⟩ := hi'
+    obtain ⟨h1, h2, rfl, -, -, rfl⟩ := hi'
     subst f0 tps0
     split at hv
     · next bs' hbs' =>
-      have hft := (hit.2.2 u' [] _ hfm [] ps' b hmi rfl).1
+      have hft := (hit.2.2 u' [] _ hfm [] ps' _ _ b hmi rfl).1
       simp only [List.zip_nil_left, tyAt_nil] at hft
       have happ : apply O R.program true fuel (interpClosure T ps' b) vs = .Ok v := by
         rw [apply_interp hpos hbs']; exact hv
@@ -7824,10 +7824,10 @@ theorem unintEval_apply {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
   · simp [hpos] at hv
   simp only [hpos, ite_false, InputRead.program] at hv
   split at hv
-  · next f0 tps0 ps' b hl =>
-    obtain ⟨hmi, ps'', b', hi⟩ := lookup_interpretation_mem hl
+  · next f0 tps0 ps' _ _ b hl =>
+    obtain ⟨hmi, ps'', _, _, b', hi⟩ := lookup_interpretation_mem hl
     simp only [Interpretation.Interpretation.injEq] at hi
-    obtain ⟨h1, h2, rfl, rfl⟩ := hi
+    obtain ⟨h1, h2, rfl, -, -, rfl⟩ := hi
     subst f0 tps0
     split at hv
     · next bs' hbs' =>
@@ -7852,7 +7852,7 @@ theorem unint_answer {O : Oracle} (hO : O.Sound) {R : InputRead}
         bind_all (param_ids ps) vs = .Ok bs ∧
           O.has_type R.program (.Env [] (append_env bs [])) v U = true) := by
   obtain ⟨ps', b, hmi, happ⟩ := unintEval_apply hO hTW (.PiType ps U) hv
-  have hft := (hit.2.2 f [] _ hfm [] ps' b hmi rfl).1
+  have hft := (hit.2.2 f [] _ hfm [] ps' _ _ b hmi rfl).1
   simp only [List.zip_nil_left, tyAt_nil] at hft
   unfold FunTyped FunTypedE at hft
   obtain ⟨hof, hty⟩ := (hft.2.2 vs hargs).answer hTW fuel v happ
@@ -7870,7 +7870,7 @@ theorem unint_typed {O : Oracle} (hO : O.Sound) {R : InputRead}
       O.has_type R.program (.Env [] (append_env bs [])) v U = true := by
   rcases hpt with htot | hpt
   · obtain ⟨ps', b, hmi, happ⟩ := unintEval_apply hO hTW (.PiType ps U) hv
-    have hrr := (hit.2.2 f [] _ hfm [] ps' b hmi rfl).2.2 htot
+    have hrr := (hit.2.2 f [] _ hfm [] ps' _ _ b hmi rfl).2.2 htot
     simp only [List.zip_nil_left, tyAt_nil] at hrr
     obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids ps) vs (by
       rw [hargs.length_eq, param_types_len, Inox.Simplified.param_ids_length])
@@ -13602,14 +13602,14 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     -- an uninterpreted function that has an interpretation at the type arguments that the link
     -- gives it is answered by the code of that interpretation
     have hUnI : ∀ f c g θ, L.υ.lookup f = some c → L.ψ.lookup f = some g →
-        (L.θs.lookup f).getD [] = θ → ∀ {f0 tps0 ps b},
-        lookup_interpretation R.interps (L.fn f) θ = .Ok (.Interpretation f0 tps0 ps b) →
+        (L.θs.lookup f).getD [] = θ → ∀ {f0 tps0 ps pts0 r0 b},
+        lookup_interpretation R.interps (L.fn f) θ = .Ok (.Interpretation f0 tps0 ps pts0 r0 b) →
         ∃ T, interpAt R (L.fn f) θ = interpClosure T ps b ∧ CodeTy O R L g (interpAt R (L.fn f) θ) ∧
           ∃ B, codesAt (linkCT O cd R L) g (codesT O R.program cd)
               (cd (interpTy R (L.fn f) θ) (interpAt R (L.fn f) θ)) = some B ∧ B (interpAt R (L.fn f) θ) ∧
             ∃ gc, appGraph cd O R L (codesT O R.program cd) (dataOf r) c = some gc ∧
               gc [] = .Ok (.IntV (cd (interpTy R (L.fn f) θ) (interpAt R (L.fn f) θ))) := by
-      intro f c0 g θ hc hg hθ f0 tps0 ps b hl
+      intro f c0 g θ hc hg hθ f0 tps0 ps _ _ b hl
       have hm := Inox.Lowered.mem_of_lookup hc
       obtain ⟨⟨f', tps, T, hfd, htp0, htpθ, htot⟩, hvn, -, -, -, hψc, hψrc, -⟩ := hU.2 _ _ hm
       have hfm := List.mem_of_find?_eq_some hfd
@@ -13627,16 +13627,16 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           subst hθ
           obtain ⟨hl, hnv, hnf⟩ := htpθ θ' hθs
           exact ⟨hl.symm, by simp [Link.xTy, hnv, hnf, Link.unintAtTy, hθs, hfd]⟩
-      obtain ⟨hmi, ps', b', hi⟩ := lookup_interpretation_mem hl
+      obtain ⟨hmi, ps', _, _, b', hi⟩ := lookup_interpretation_mem hl
       simp only [Interpretation.Interpretation.injEq] at hi
-      obtain ⟨h1, h2, rfl, rfl⟩ := hi
+      obtain ⟨h1, h2, rfl, -, -, rfl⟩ := hi
       subst f0 tps0
       have hty : R.unintTy (L.fn f) = T := by simp [InputRead.unintTy, hfd]
       have htps : R.unintTparams (L.fn f) = tps := by simp [InputRead.unintTparams, hfd]
       have hw : interpAt R (L.fn f) θ = interpClosure (tyAt (tps.zip θ) T) ps b := by
         simp only [interpAt, hl, hty, htps]
-      have hft := (hit.2.2 (L.fn f) tps T hfm θ ps b hmi hlen.1).1
-      have hht := (hit.2.2 (L.fn f) tps T hfm θ ps b hmi hlen.1).2.1
+      have hft := (hit.2.2 (L.fn f) tps T hfm θ ps _ _ b hmi hlen.1).1
+      have hht := (hit.2.2 (L.fn f) tps T hfm θ ps _ _ b hmi hlen.1).2.1
       have happ : L.appTy R g = some (plainTy (tyAt (tps.zip θ) T)) := by
         obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
         rw [hlen.2] at hxT
@@ -13678,7 +13678,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · simp [hpos] at hr
       simp only [hpos, ite_false, InputRead.program] at hr
       split at hr
-      · next f0 tps0 ps b hl =>
+      · next f0 tps0 ps _ _ b hl =>
         obtain ⟨T, hw, hcd, B, hB, hb, gc, hgc, hgcv⟩ := hUnI f c g θ hc hg hθ hl
         split at hr
         · next bs hbs =>
@@ -13746,11 +13746,11 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       cases hl : lookup_interpretation R.interps (L.fn f) θ with
       | Ok i =>
         rw [hl] at hst
-        obtain ⟨hmi, ps, b, rfl⟩ := lookup_interpretation_mem hl
+        obtain ⟨hmi, ps, _, _, b, rfl⟩ := lookup_interpretation_mem hl
         have hw : interpAt R (L.fn f) θ = interpClosure (tyAt (tps.zip θ) T) ps b := by
           simp only [interpAt, hl, hty, htps]
-        have hft := (hit.2.2 (L.fn f) tps T hfm θ ps b hmi hlen.1).1
-        have hht := (hit.2.2 (L.fn f) tps T hfm θ ps b hmi hlen.1).2.1
+        have hft := (hit.2.2 (L.fn f) tps T hfm θ ps _ _ b hmi hlen.1).1
+        have hht := (hit.2.2 (L.fn f) tps T hfm θ ps _ _ b hmi hlen.1).2.1
         have hcd : CodeTy O R L g (interpAt R (L.fn f) θ) := by
           rw [hw]
           refine codeTy_of_typed happ (funTyped_plain hO hft) fun hlo E => ?_
@@ -13904,7 +13904,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           · simp [hpos] at hv
           simp only [hpos, ite_false, InputRead.program] at hv
           split at hv
-          · next f0 tps0 ps b hl =>
+          · next f0 tps0 ps _ _ b hl =>
             obtain ⟨T, hw, hcd, B, hB, hb, gc, hgc, hgcv⟩ :=
               hUnI u _ _ [] hc hg (by rw [(plainFn_spec hθ).2]; rfl)
                 (by rw [(plainFn_spec hθ).1]; exact hl)

@@ -31,7 +31,7 @@ structure CodeOk (Gr : Graph) (O : Oracle) (P : Program) : Prop where
       O.params_have_types P e vs ps = O.params_have_types P e' vs qs
 
 theorem CodeOk.of {Gr : Graph} {O : Oracle} {P : Program} (h : FRespects Gr O P) : CodeOk Gr O P :=
-  ⟨h.sound, h.oracle, h.graph, h.ext, fun vs he => (h.types _ _ _ _ vs he).2⟩
+  ⟨h.sound, h.oracle, h.graph, h.ext, fun vs he => h.types _ _ _ _ vs he⟩
 
 /-- Equivalent code has equivalent results in the program, and equivalent values are
 representations alike. -/

@@ -285,7 +285,7 @@ theorem map_remove_agree (he : EqBack O P Ps fuel R) {k' k : Value} (hk : R k' k
       obtain ⟨_, e1, rfl⟩ := a
       rw [e1]
       by_cases hs : s = true
-      · subst hs; simp only [dite_true]; exact ⟨_, rfl, hxs⟩
+      · subst hs; simp only [dite_true]; exact ih
       · rw [Bool.not_eq_true] at hs; subst hs; simp only [Bool.false_eq_true, dite_false]
         cases e2 : map_remove O P fuel xs' k' with
         | Ok zs' =>

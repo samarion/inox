@@ -176,7 +176,7 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
     simpa [mget, keyCls, clsVal, entryKey, entryVal] using this
   have hhb : Has K.kinds Cd kw b := by
     cases hh with | mmap _ hw _ _ _ _ => exact hw _ _ (.head _)
-  have hsame : ∀ c, canonD (mget (.MapEntry a' b' :: bs.eraseP (keyIs a')) b0 c) =
+  have hsame : ∀ c, canonD (mget (.MapEntry a' b' :: bs.filter (keyOut a')) b0 c) =
       canonD (mget bs b0 c) := by
     intro c
     rw [mget_put]
@@ -185,7 +185,7 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
       rw [mget_congr hc]
       exact vk_canon hK hE hF hC hkw hg'.2 hhb hb (hget (v := V1) (by simp only [VK]; exact h2))
     · rfl
-  have hc : canonD (.MapV V1 V2 (.MapEntry a' b' :: bs.eraseP (keyIs a')) b0) =
+  have hc : canonD (.MapV V1 V2 (.MapEntry a' b' :: bs.filter (keyOut a')) b0) =
       canonD (.MapV V1 V2 bs b0) := canonD_map_get.mpr ⟨rfl, fun c _ => hsame c⟩
   have hv : ∀ {l : List MapEntry} {δ : Value} {T1 T2 : Ty} {l0 : List MapEntry} {δ0 : Value},
       LookRel (fun x x' => VK K C kk x x' CT) (fun x x' => VK K C kw x x' CT) l0 δ0 l δ →
@@ -194,9 +194,9 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
     · exact ⟨_, h.1⟩
     · exact h.2.2.2 _ _ hm
   have hp := eqC2_map hO (P := P) (A := U1) (B := U2) (A' := V1) (B' := V2) (xs := as) (d := a0)
-    (ys := .MapEntry a' b' :: bs.eraseP (keyIs a')) (e := b0) (fun x y hx hy => ?_) (fun x y hx hy => ?_)
+    (ys := .MapEntry a' b' :: bs.filter (keyOut a')) (e := b0) (fun x y hx hy => ?_) (fun x y hx hy => ?_)
   · rw [hp.1 n, hc, vk_canon hK hE hF hC hk hg hh hab hbb]; simp
-  · have hs : ∀ x, (x ∈ entryKeys as ∨ x ∈ entryKeys (.MapEntry a' b' :: bs.eraseP (keyIs a'))) →
+  · have hs : ∀ x, (x ∈ entryKeys as ∨ x ∈ entryKeys (.MapEntry a' b' :: bs.filter (keyOut a'))) →
         ∃ y, VK K C kk y x CT := by
       rintro x (hx | hx)
       · obtain ⟨y, _, r, _⟩ := h1.2.2.1 x hx; exact ⟨y, r⟩
@@ -212,7 +212,7 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
       · exact ⟨_, h2.1⟩
       · rcases List.mem_cons.mp hm with e | hm
         · cases e; exact ⟨_, hb⟩
-        · exact h2.2.2.2 _ _ (List.mem_of_mem_eraseP hm)
+        · exact h2.2.2.2 _ _ (List.mem_of_mem_filter hm)
     exact eqC2_cl hO hK hF hne hkw r r'
 
 end

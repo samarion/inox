@@ -97,7 +97,7 @@ theorem typingGB_iff {s : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K : 
 functions, the classes are those of the oracle's answers only, and `opn` is `false`: the contracts
 of the results of its functions are then those of total functions. -/
 theorem has_type_of_csame {O : Oracle} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
-    {opn : Bool} (hX : opn = true → ¬IsExt P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+    {opn : Bool} (hX : opn = true → ¬IsExt P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {vars : List Binding}
     (hE : ∀ W, EnvV W P Γ vars)
     {T : Ty}
@@ -116,7 +116,7 @@ theorem has_type_of_csame {O : Oracle} [KeepsAdmitted O P] (hO : O.Sound) (hTW :
 /-- The lowering of a value determines its typing at a type with contracts at any depth whose
 predicates type check, where it determines the class of the value at the erased type. -/
 theorem lowDecides_csame {D : List Data} {O : Oracle} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {opn : Bool} (hX : opn = true → ¬IsExt P) {K : CMap} {C : Codes}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ W, EnvV W P Γ vars)
     {k : LK} {T : Ty} (hT : CtOk P GT true opn true true Γ T) {v v' : Value}
@@ -146,7 +146,7 @@ the function value does (`symKind`). -/
 theorem lowDecides_fn
     [KeepsAdmitted O R.program] {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ W, EnvV W R.program Γ vars) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
     (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
@@ -226,7 +226,7 @@ typing has the same lowering (`OpenNear`). -/
 theorem typed_of_fn_symbol
     [KeepsAdmitted O R.program] {s : Mng} {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ W, EnvV W R.program Γ vars) {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty}
     (hT : CtOk R.program GT true opn true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
@@ -243,7 +243,7 @@ theorem typed_of_fn_symbol
 theorem param_typed_fn
     [KeepsAdmitted O R.program] {s : Mng} {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Bool} (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
-    {gt : List Instance} (hgt : instances_ok R.program gt gt = true) {vars : List Binding}
+    {gt : List Inst} (hgt : instances_ok R.program gt gt = true) {vars : List Binding}
     {k0 k : LK} (hk0 : symKind k0 k = true) {T : Ty} (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hg : (fnTyGraph (L.cg R) T).isSome = true) (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
@@ -281,7 +281,7 @@ query without function values. -/
 theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) {O : Oracle} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
-    (hr : C.Plain) {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+    (hr : C.Plain) {CT : DCodes} {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ W, EnvV W P Γ vars)
     {k : LK} {T A : Ty} (hT : CtOk P GT true true true true Γ T)
@@ -314,7 +314,7 @@ contracts in their components. The typing symbol of such a type reads all the co
 theorem param_typed_fo {s : Mng} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) {O : Oracle} [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
-    (hr : C.Plain) {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}
+    (hr : C.Plain) {CT : DCodes} {gt : List Inst} (hgt : instances_ok P gt gt = true) {vars : List Binding}
     {k : LK} {T A : Ty}
     (hT : ctOk (pCs P) (pSs P) (instL gt) (totalFns P) true T = true)
     (hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true)

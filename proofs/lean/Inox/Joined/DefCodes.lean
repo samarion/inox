@@ -28,7 +28,7 @@ theorem param_types_dflt (Ts : List Ty) : param_types (Ts.map (.Param "$x")) = T
 
 mutual
 theorem dfltE_tc {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} :
+    {GT : List (Callee × List Ty × List Ty × Ty)} :
     ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE (dfltTys cs ss) T = some e →
       tcE cs ss GT [] Γ e = some (erase T)
   | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .RealType, _, _, h => by
@@ -65,7 +65,7 @@ theorem dfltE_tc {cs : List Constructor} {ss : List ADTSort}
   | .RefinementType _ _ _, _, _, h | .PropType, _, _, h | .PiType _ _, _, _, h
   | .SigmaType _ _, _, _, h => by simp [dfltE] at h
 theorem dfltEs_tc {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} :
+    {GT : List (Callee × List Ty × List Ty × Ty)} :
     ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs (dfltTys cs ss) Ts = some es →
       tcL cs ss GT [] Γ es = some (erase_all Ts)
   | [], _, _, h => by simp only [dfltEs, Option.some.injEq] at h; subst h; simp [tcL, erase_all]

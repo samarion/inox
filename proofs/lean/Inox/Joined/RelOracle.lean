@@ -450,9 +450,11 @@ theorem rr_bag_remove {v v' : Value} (hv : R v v') : ∀ {xs ys : List BagEntry}
       refine absorbV (rr_value_eq' HV hx hv same heq) ?_
       intro b hb; subst hb
       by_cases hs : same = true
-      · rw [dite_eq_left hs] at hr; cases hr
-        exact closeV 0 _ (fun m _ h1 => by
-          dsimp only; rw [bag_remove]; simp only [h1, hs, dite_true]) t
+      · rw [dite_eq_left hs] at hr
+        refine absorbV (rr_bag_remove hv t r hr) ?_
+        intro zs' hzz
+        exact closeV 0 _ (fun m _ h2 h1 => by
+          dsimp only; rw [bag_remove]; simp only [h1, h2, hs, dite_true]) hzz
       · rw [dite_eq_right hs] at hr
         split at hr
         · rename_i zs hz
@@ -550,9 +552,11 @@ theorem rr_map_remove {k k' : Value} (hk : R k k') : ∀ {xs ys : List MapEntry}
       refine absorbV (rr_value_eq' HV hx hk same heq) ?_
       intro b hb; subst hb
       by_cases hs : same = true
-      · rw [dite_eq_left hs] at hr; cases hr
-        exact closeV 0 _ (fun m _ h1 => by
-          dsimp only; rw [map_remove]; simp only [h1, hs, dite_true]) t
+      · rw [dite_eq_left hs] at hr
+        refine absorbV (rr_map_remove hk t r hr) ?_
+        intro zs' hzz
+        exact closeV 0 _ (fun m _ h2 h1 => by
+          dsimp only; rw [map_remove]; simp only [h1, h2, hs, dite_true]) hzz
       · rw [dite_eq_right hs] at hr
         split at hr
         · rename_i zs hz

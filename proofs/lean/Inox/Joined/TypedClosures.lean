@@ -79,7 +79,7 @@ inductive TCVA (A : Ask) (P : Program) : Ty → Value → Prop where
   | refine {x : Id} {T : Ty} {p : Expr} {v : Value} (h : TCVA A P T v) :
       TCVA A P (.RefinementType x T p) v
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs : List Binding}
-      (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
+      (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
@@ -229,7 +229,7 @@ def valKids : Expr → List Expr
 
 /-- The evaluation of `e` in the context `Γ` may come to the lambda of parameters `ps` and
 body `b`, in the context `Δ`. -/
-inductive LamIn (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) :
+inductive LamIn (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty)) :
     List (Id × Ty) → Expr → List (Id × Ty) → List Param → Expr → Prop where
   | lam {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} : LamIn P GT σ Γ (.Lambda ps b) Γ ps b
   | kid {Γ Δ : List (Id × Ty)} {e a : Expr} {ps : List Param} {b : Expr} (ha : a ∈ valKids e)
@@ -243,7 +243,7 @@ inductive LamIn (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (σ :
 /-- The semantics admits the closures that the evaluation of `e` makes itself, in environments of
 the context `Γ` and the type environments of `σ`, where they capture values of type-checked
 closures. -/
-def LamsOk (A : Ask) (P : Program) (GT : List (Id × List Ty × List Ty × Ty))
+def LamsOk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∀ U, tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U →
@@ -257,10 +257,10 @@ relation asks nothing that `TCVA A` doesn't give. -/
 class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
   syn : ∀ L, l = some L → L.syn
   asks : ∀ {T v}, TCVA A P T v → leafAsks l T v
-  parts : ∀ {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr},
+  parts : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr},
     LamsOk A P GT σ Γ e →
       partsOk (leafParts l GT σ) (tcE (pCs P) (pSs P) GT σ) Γ e = true
-  body : ∀ {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
+  body : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
     {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty}, GTOk P GT →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →

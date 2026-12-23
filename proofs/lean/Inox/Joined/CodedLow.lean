@@ -39,7 +39,7 @@ mutual
 /-- The default expression of a type is of the type, where the types of type parameters are those of
 the input. -/
 theorem dfltE_tcS {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
     ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE (dfltTys cs ss) T = some e →
       tcE cs ss GT σ Γ e = some (erase T)
@@ -73,7 +73,7 @@ theorem dfltE_tcS {cs : List Constructor} {ss : List ADTSort}
   | .RefinementType _ _ _, _, _, h | .PropType, _, _, h | .PiType _ _, _, _, h
   | .SigmaType _ _, _, _, h => by simp [dfltE] at h
 theorem dfltEs_tcS {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
     ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs (dfltTys cs ss) Ts = some es →
       tcL cs ss GT σ Γ es = some (erase_all Ts)

@@ -83,7 +83,7 @@ theorem ctxBound_of_vars {ctx : List Param} {vars : List Binding} {e : Expr}
 
 /-- The values that a closure or a proposition captures and reads, and that are not hidden by an
 earlier binding, are checked at the erased types of the context. -/
-theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry}
+theorem captured_vals {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry}
     {ctx : List Param} : ∀ {seen : List Id} {vars : List Binding},
     captured_typed O P gt L ctx seen vars = true → ∀ x T a, mem_id x seen = false →
     ibVarTy (ctxL ctx) x = some T → lookup_var vars x = .Ok a →
@@ -108,7 +108,7 @@ theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {L : List 
       · simp only [hxy, ↓reduceDIte] at ha
         exact captured_vals hk.2 x T a (by simp [mem_id, hxy, hs]) hx ha
 
-theorem tcvl_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry} :
+theorem tcvl_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry} :
     ∀ {ts : List Ty} {xs : List Value}, erase_all ts = ts →
     (∀ a ∈ xs, ∀ t, erase t = t → value_checks O P gt L t a = true → TCVA A P t a) →
     values_check O P gt L ts xs = true → TCVLA A P ts xs
@@ -121,7 +121,7 @@ theorem tcvl_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Instance}
     exact .cons (ih a (.head _) t he.1 h.1)
       (tcvl_of_checks he.2 (fun b hb => ih b (.tail _ hb)) h.2)
 
-theorem tcve_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry} {t : Ty}
+theorem tcve_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry} {t : Ty}
     (he : erase t = t) : ∀ {xs : List Value},
     (∀ a ∈ xs, ∀ t, erase t = t → value_checks O P gt L t a = true → TCVA A P t a) →
     all_check O P gt L t xs = true → TCVEA A P t xs
@@ -130,7 +130,7 @@ theorem tcve_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Instance}
     simp only [all_check, Bool.and_eq_true] at h
     exact .cons (ih a (.head _) t he h.1) (tcve_of_checks he (fun b hb => ih b (.tail _ hb)) h.2)
 
-theorem tcvb_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry} {t : Ty}
+theorem tcvb_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry} {t : Ty}
     (he : erase t = t) : ∀ {xs : List BagEntry},
     (∀ a k, BagEntry.BagEntry a k ∈ xs → ∀ t, erase t = t → value_checks O P gt L t a = true →
       TCVA A P t a) →
@@ -141,7 +141,7 @@ theorem tcvb_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Instance}
     exact .cons (ih a k (.head _) t he h.1.2)
       (tcvb_of_checks he (fun b j hb => ih b j (.tail _ hb)) h.2)
 
-theorem tcvm_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry} {k w : Ty}
+theorem tcvm_of_checks {A : Ask} {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry} {k w : Ty}
     (hk : erase k = k) (hw : erase w = w) : ∀ {xs : List MapEntry},
     (∀ a c, MapEntry.MapEntry a c ∈ xs → ∀ t, erase t = t →
       (value_checks O P gt L t a = true → TCVA A P t a) ∧
@@ -195,7 +195,7 @@ theorem bag_counts_ev : ∀ {xs ys : List BagEntry}, EB xs ys → (∀ x k, BagE
     · cases hx; exact hk a _ (.head _)
     · exact bag_counts_ev h (fun y i hy => hk y i (.tail _ hy)) x k' hx
 
-theorem bag_counts_of_checks {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry} {t : Ty} :
+theorem bag_counts_of_checks {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry} {t : Ty} :
     ∀ {xs : List BagEntry}, bag_check O P gt L t xs = true → ∀ x k, BagEntry.BagEntry x k ∈ xs → 0 < k
   | [], _ => fun _ _ h => by simp at h
   | .BagEntry a j :: xs, h => by
@@ -290,7 +290,7 @@ theorem askChecked_of_admits {O : Oracle} {P : Program} (hR : DistinctEv O P)
   | _ => simp [Ask.admitted]
 
 /-- What a value checks at depends on the erasure of a type of functions. -/
-theorem value_checks_fn_erase {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry}
+theorem value_checks_fn_erase {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry}
     {Ts : List Ty} {U : Ty} {v : Value} :
     value_checks O P gt L (erase (.FunctionType Ts U)) v = value_checks O P gt L (.FunctionType Ts U) v := by
   simp only [erase]
@@ -301,7 +301,7 @@ set_option linter.unusedTactic false in
 open Classical in
 /-- A value that the semantics checks at `t`, with instances whose bodies type check, is a value of
 `TCW` at `t`, which has no refinements. -/
-theorem tcva_of_checks {A : Ask} {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List Instance}
+theorem tcva_of_checks {A : Ask} {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List Inst}
     (hAd : AskChecked A O P) (hgt : instances_ok P gt gt = true) :
     ∀ n, ∀ v : Value, sizeOf v < n → ∀ t, erase t = t →
       value_checks O P gt (O.lambdas P) t v = true → TCVA A P t v := by

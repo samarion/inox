@@ -92,7 +92,7 @@ local macro "slist " x:ident : tactic => do
     on_goal 1 => (have $n := tcL_stuck hU $x _ Xs hx; rw [hx] at h; clear hx)))
 
 variable {cs : List Constructor} {ss : List ADTSort} {σ : List (Id × Ty)}
-  {GT : List (Id × List Ty × List Ty × Ty)} {U : Id → Bool}
+  {GT : List (Callee × List Ty × List Ty × Ty)} {U : Id → Bool}
 
 set_option maxHeartbeats 10000000 in
 mutual
@@ -641,7 +641,7 @@ def stuckFns (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Na
 
 /-- Consistent instances have none of the functions `stuckFns`. -/
 theorem stuckFns_no_instance {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+    {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
     (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true) : ∀ (n : Nat) (g : Id),
     g ∈ stuckFns fs cs ss n → ∀ us ts u, Instance.Instance g us ts u ∉ gt
   | 0, _, h => by simp [stuckFns] at h

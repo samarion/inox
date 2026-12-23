@@ -417,7 +417,7 @@ def funLams : FunDef → List Entry
 /-- The lambdas of an interpretation of an uninterpreted function, whose parameters the
 interpretation doesn't type. -/
 def interpLams : Interpretation → List Entry
-  | .Interpretation _ tps _ b => tysLams tyOf [] tps ++ exprLams tyOf [] b
+  | .Interpretation _ tps _ _ _ b => tysLams tyOf [] tps ++ exprLams tyOf [] b
 
 /-- The lambdas of the types of the fields of a constructor. -/
 def ctorLams : Constructor → List Entry
@@ -429,7 +429,7 @@ theorem funLams_closed : ∀ f, LamsClosed tyOf (funLams tyOf f)
       (tyLams_closed tyOf (zip_params xs pts) r)) (exprLams_closed tyOf (zip_params xs pts) b)
 
 theorem interpLams_closed : ∀ i, LamsClosed tyOf (interpLams tyOf i)
-  | .Interpretation _ tps _ b =>
+  | .Interpretation _ tps _ _ _ b =>
     lamsClosed_append tyOf (tysLams_closed tyOf [] tps) (exprLams_closed tyOf [] b)
 
 theorem ctorLams_closed : ∀ c, LamsClosed tyOf (ctorLams tyOf c)

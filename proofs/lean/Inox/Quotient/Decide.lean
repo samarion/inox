@@ -43,7 +43,7 @@ def Decls.sigOk (s : Sig) : Bool :=
 /-- The interpretation of an uninterpreted function has the declared type. -/
 def Decls.intOk (p : Id × List Ty × List ST × ST) : Bool :=
   tysBeq p.2.1 p.2.1 && (interps P).all fun
-    | .Interpretation f θ params body => !(p.1 == f && tysBeq p.2.1 θ) ||
+    | .Interpretation f θ params _ _ body => !(p.1 == f && tysBeq p.2.1 θ) ||
         (p.2.2.1.length == params.length && dc.has P [] (params.zip p.2.2.1) body p.2.2.2)
 
 /-- The invariant of the constructor is answered at the type arguments. -/
@@ -173,20 +173,20 @@ theorem body_ok (h : ∀ s ∈ dc.sigs, dc.sigOk P s = true) {f : Id} {tys : Lis
   exact ⟨this.2.1, has_ok hO hs this.2.2⟩
 
 omit hO in
-theorem lookup_interpretation_mem {f g : Id} {θ ts : List Ty} {params : List Id} {body : Expr} :
-    ∀ {is : List Interpretation}, lookup_interpretation is f θ =
-      .Ok (.Interpretation g ts params body) → .Interpretation f θ params body ∈ is
+theorem lookup_interpretation_mem {f g : Id} {θ ts : List Ty} {params : List Id} {pts : List Ty} {r : Ty}
+    {body : Expr} : ∀ {is : List Interpretation}, lookup_interpretation is f θ =
+      .Ok (.Interpretation g ts params pts r body) → .Interpretation f θ params pts r body ∈ is
   | [], h => by simp [lookup_interpretation] at h
-  | .Interpretation g' us ps b :: is, h => by
+  | .Interpretation g' us ps _ _ b :: is, h => by
     simp only [lookup_interpretation] at h
     split at h
     · next e => cases h; rw [e.1, e.2]; exact .head _
     · exact .tail _ (lookup_interpretation_mem h)
 
 theorem int_ok (h : ∀ p ∈ dc.ints, dc.intOk P p = true) {f : Id} {θ : List Ty}
-    {Ts : List ST} {U : ST} {g : Id} {ts : List Ty} {params : List Id} {body : Expr}
-    (hB : (dc.rules P O).Int f θ Ts U)
-    (hf : lookup_interpretation (interps P) f θ = .Ok (.Interpretation g ts params body)) :
+    {Ts : List ST} {U : ST} {g : Id} {ts : List Ty} {params : List Id} {pts : List Ty} {r : Ty}
+    {body : Expr} (hB : (dc.rules P O).Int f θ Ts U)
+    (hf : lookup_interpretation (interps P) f θ = .Ok (.Interpretation g ts params pts r body)) :
     Ts.length = params.length ∧ J (dc.rules P O) O P [] (params.zip Ts) body U := by
   have := h _ hB
   simp only [Decls.intOk, Bool.and_eq_true] at this

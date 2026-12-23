@@ -77,7 +77,7 @@ def everyField (cs : List Constructor) (s f : Id) : Bool :=
 
 /-- The expression has a value, as found within `n` of its nested expressions and calls. -/
 def valued (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
-    (GT : List (Id × List Ty × List Ty × Ty)) :
+    (GT : List (Callee × List Ty × List Ty × Ty)) :
     Nat → List (Id × Ty) → List (Id × List Ty) → List (Id × Ty) → Expr → Bool
   | 0, _, _, _, _ => false
   | n + 1, σ, F, Γ, e =>
@@ -201,13 +201,13 @@ theorem lookup_filter_some {β : Type} {q : Id → Bool} : ∀ {F : List (Id × 
       · exact lookup_filter_some h
 
 /-- The value of a typed expression, of its type. -/
-def Val (A : Ask) (O : Oracle) (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
+def Val (A : Ask) (O : Oracle) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (σ : List (Id × Ty))
     (tys : List TypeBinding) (Γ : List (Id × Ty)) (vs : List Binding) (e : Expr) : Prop :=
   ∃ v, (∃ m, eval O P true m (.Env tys vs) e = .Ok v) ∧
     ∀ T, tcE (pCs P) (pSs P) GT σ Γ e = some T → TCVA A P T v
 
 section
-variable {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {tys : List TypeBinding}
+variable {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)} {tys : List TypeBinding}
   {Γ : List (Id × Ty)} {vs : List Binding}
 
 theorem valued_list (hO : EvalOk O P) : ∀ {es : List Expr} {As : List Ty}, (∀ e ∈ es, Val A O P GT σ tys Γ vs e) →
@@ -420,7 +420,7 @@ theorem tcvl_same {T : Ty} : ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts 
       · exact hA A (.head _) ▸ h
       · exact tcvl_same hs (fun B hB => hA B (.tail _ hB)) x hm
 
-theorem tcP_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem tcP_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
     {σ Γ : List (Id × Ty)} {K V : Ty} : ∀ {es : List ExprPair}, tcP cs ss GT σ Γ K V es = true →
       ∀ {k c : Expr}, ExprPair.ExprPair k c ∈ es →
         tcE cs ss GT σ Γ k = some K ∧ tcE cs ss GT σ Γ c = some V
@@ -490,7 +490,7 @@ macro "kid_mem" : tactic => `(tactic| first
 
 /-- An expression of `valued` has a value, where the type parameters of `σ` are bound as in `tys`,
 and the closures that its evaluation makes are as `A` asks. -/
-theorem valued_sound (hO : EvalOk O P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) :
+theorem valued_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) :
     ∀ (n : Nat) {A : Ask} [EvalAdmits A P] [CollsOk A O P] {σ : List (Id × Ty)} {tys : List TypeBinding} (_ : TyAgree σ tys)
       (F : List (Id × List Ty)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding),
       valued (pFs P) (pCs P) (pSs P) GT n σ F Γ e = true → LamsOk A P GT σ Γ e → CtxVA A P Γ vs → CtxBound Γ vs e → FunsV A O P F vs →

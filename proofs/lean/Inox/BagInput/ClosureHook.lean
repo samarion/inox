@@ -216,7 +216,7 @@ end Unerase
 
 section Pure
 variable {C : Coverage} {R0 : InputRead} {O : Oracle} {fs : List FunDef} {is' : List Interpretation}
-  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
+  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
 
 /-- What `closure_rel` asks of the pure closures that check at a type without the datatype of the
 encoder, where the bags of their bodies pass `bagsOk` by their typing. -/
@@ -226,7 +226,7 @@ theorem pureEnc_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (hO : 
     (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
-    (hgtB : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag C.names u = true)
+    (hgtB : ∀ g us ts u, Inst.Instance g us ts u ∈ gt → noBag C.names u = true)
     {ts : List Ty} {u : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vars : List Binding} (hD : declared_type R0.sorts (.FunctionType ts u) = true)
     (hc : value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
@@ -303,7 +303,7 @@ theorem ctx_type_entry (s : List Param) : ∀ {ctx : List Param} {x : Id} {t : T
 
 section Hook
 variable {C : Coverage} {R0 : InputRead} {O : Oracle} {fs : List FunDef} {is' : List Interpretation}
-  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
+  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
   {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
 
 /-- `AnnHooks` for the configuration of a coverage, at the types of the sorts of the input
@@ -313,7 +313,7 @@ holds. Propositions are left out: a captured proposition is an arbitrary formula
 theorem annHooks_declared {C : Coverage} (hel : elemsOk C.plain = true) {O : Oracle} {P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {S : Sig}
     {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
-    {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
+    {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
     {Q : Ty → Value → Prop}
     {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
     (hgen : EqSorts C ss (eq_sorts cs ss true)) (hW : ∀ a, lookup_sort ss C.names.wbag ≠ .Ok a)
@@ -371,7 +371,7 @@ theorem closureHook_of_fit (hel : elemsOk C.plain = true) (hFA : FitAll C R0) (h
     (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a)
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ R0.ctors →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
-    (hgtB : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag C.names u = true)
+    (hgtB : ∀ g us ts u, Inst.Instance g us ts u ∈ gt → noBag C.names u = true)
     (hlam : ∀ ts u ps b tys vars, declared_type R0.sorts (.FunctionType ts u) = true →
       value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars)) = true →

@@ -33,7 +33,7 @@ theorem fn_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs
     (hO : O.Sound) (hnc : ∀ i v v', R i v v' → contains_function v = false)
     (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n) (.GenericV a n))
     (hTW : O.TypingWF (Pin fs cs ss is' eqv ft)) {env : Env} {ts : List Ty} {u : Ty} {f : Value}
-    {Q : List Instance → Ty → Value → Prop}
+    {Q : List Inst → Ty → Value → Prop}
     {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
     (hQ : ∀ gt, instances_ok (Pin fs cs ss is' eqv ft) gt gt = true →
       QHooks O P N R E T0 S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL)

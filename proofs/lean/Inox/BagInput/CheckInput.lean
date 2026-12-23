@@ -24,7 +24,7 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.
 
 section
 variable {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is js : List Interpretation}
-  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {sub : List Param}
+  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {sub : List Param}
 
 theorem type_of_interps_lt : ∀ n : Nat,
     (∀ e ctx, sizeOf e < n → type_of (.Program fs cs ss is eqv ft) gt sub ctx e =
@@ -61,7 +61,7 @@ theorem type_of_interps (ctx : List Param) (e : Expr) :
     type_of (.Program fs cs ss is eqv ft) gt sub ctx e = type_of (.Program fs cs ss js eqv ft) gt sub ctx e :=
   (type_of_interps_lt (sizeOf e + 1)).1 e ctx (Nat.lt_succ_self _)
 
-theorem instances_ok_interps : ∀ insts : List Instance,
+theorem instances_ok_interps : ∀ insts : List Inst,
     instances_ok (.Program fs cs ss is eqv ft) gt insts = instances_ok (.Program fs cs ss js eqv ft) gt insts
   | [] => rfl
   | .Instance g tps ts u :: rest => by
@@ -71,7 +71,7 @@ theorem instances_ok_interps : ∀ insts : List Instance,
 end
 
 /-- `checkVars` doesn't read the interpretations of the input. -/
-theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert)
+theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : LamsCert)
     (R0 Re : InputRead) (is : List Interpretation) :
     checkVars L C G0 LC { R0 with interps := is } Re = checkVars L C G0 LC R0 Re := by
   have h : ∀ {N S refs T0 F P}, rangesCheck N S refs T0 F ({ R0 with interps := is } : InputRead).program P =

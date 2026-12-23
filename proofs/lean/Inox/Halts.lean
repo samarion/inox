@@ -262,7 +262,7 @@ theorem dn_map_remove {k : Value} : ∀ {xs : List MapEntry}, Dn (map_remove O P
     rw [map_remove]
     dn_step (hve x k)
     split
-    · exact Dn.ok _
+    · exact dn_map_remove (xs := rest)
     · dn_step (dn_map_remove (xs := rest)); exact Dn.ok _
 
 omit hO in
@@ -284,7 +284,7 @@ theorem dn_bag_remove {v : Value} : ∀ {xs : List BagEntry}, Dn (bag_remove O P
     rw [bag_remove]
     dn_step (hve x v)
     split
-    · exact Dn.ok _
+    · exact dn_bag_remove (xs := rest)
     · dn_step (dn_bag_remove (xs := rest)); exact Dn.ok _
 
 omit hO in

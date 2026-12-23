@@ -277,7 +277,7 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing
 
 section
-variable {O : Oracle} {P : Program} {N : Names} {gt : List Instance}
+variable {O : Oracle} {P : Program} {N : Names} {gt : List Inst}
 
 end
 end Inox.Encoded
@@ -388,7 +388,7 @@ theorem Exact.checked {S : Sig} {T0 : Nat → Ty} {κ : Nat → Kind} {D : Nat �
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {gt : List Instance}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {gt : List Inst}
 
 /-- The fields of the sorts of `SortsChecked`: types of `Checked` whose typing in the encoded program is
 fixed. -/

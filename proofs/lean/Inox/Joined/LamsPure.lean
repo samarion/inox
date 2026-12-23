@@ -24,14 +24,14 @@ def pureParts (ss : List ADTSort) : Parts where
     Γ.all fun p => !occurs_free p.1 (.Lambda ps b) || declared_type ss (erase p.2)
 
 /-- The lambdas that the evaluation of `e` comes to are of `pureParts`. -/
-def lamsPure (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+def lamsPure (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (e : Expr) : Bool :=
   partsOk (pureParts ss) (tcE cs ss GT σ) Γ e
 
 /-- The semantics admits the closures that the evaluation of an expression of `lamsPure` makes. -/
 theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : DistinctEv O P)
     (hAd : AskChecked (.admitted O P) O P) (hE : AskEv (.admitted O P))
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) : LamsOk (.admitted O P) P GT σ Γ e := by
   intro Δ ps b hm U hb tys vs _ hbd hval
   have hl := partsOk_lam hm h
@@ -51,7 +51,7 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
 
 /-- `lamsOk_of_pure`, where the oracle admits each closure that type checks. -/
 theorem KeepsAdmitted.lamsOk {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound)
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     (h : lamsPure (pCs P) (pSs P) GT σ Γ e = true) : LamsOk (.admitted O P) P GT σ Γ e :=
   lamsOk_of_pure hO.toSoundRest KeepsAdmitted.distinct KeepsAdmitted.checked KeepsAdmitted.ev hGT h
 
