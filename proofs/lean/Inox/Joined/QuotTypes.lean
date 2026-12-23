@@ -171,7 +171,7 @@ def varInst (P : Program) (V W : List (Id × List Ty)) (p : Id × List Ty) : Boo
 
 /-- The types of variables: those whose datatypes are of `V`. -/
 theorem varTys_closed {P : Program} {V W : List (Id × List Ty)} (hV : ∀ p ∈ V, varInst P V W p = true) :
-    ClosedTys (pCs P) (pSs P) (fun T => varTyB V T = true) where
+    ClosedUnder (pCs P) (pSs P) (fun T => varTyB V T = true) where
   tuple h t ht := varTysB_mem (by simpa only [varTyB] using h) t ht
   set h := by simpa only [varTyB] using h
   map h := by simpa only [varTyB, Bool.and_eq_true] using h

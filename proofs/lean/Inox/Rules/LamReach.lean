@@ -564,7 +564,7 @@ theorem lamAppsIn_spec {qs : List LamCode} {K : List (SmtTerm × Bool)} (hK : KS
         (eval_eq_of_termEqIn_left hK hu (ne_regLan_of_valueSortB C.hty hctx.wf hv))⟩
   · cases ha
 
-theorem kSound_lamEqs (hD : dataCheck D = true) {qs : List LamCode}
+theorem kSound_lamEqs [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) : KSound M (p.lamEqs D S qs J K) := by
   intro d hd
@@ -586,7 +586,7 @@ theorem kSound_lamEqs (hD : dataCheck D = true) {qs : List LamCode}
   · simp only [__smtx_model_eval, he, eval_norm hctx C.hty, hb]
     exact eval_eq_refl _
 
-theorem kSound_lamIn (hD : dataCheck D = true) {qs : List LamCode}
+theorem kSound_lamIn [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) (hs : List SmtTerm) :
     ∀ (n : Nat) {K : List (SmtTerm × Bool)}, KSound M K → KSound M (p.lamIn D S qs J hs n K)
   | 0, _, hK => hK
@@ -600,7 +600,7 @@ theorem kSound_lamIn (hD : dataCheck D = true) {qs : List LamCode}
           kSound_lamEqs C hctx hJ hD hqs hK d (List.mem_filter.mp hd).1
       exact kSound_lamIn hD hqs hs n (kSound_append h (kSound_altEqs C hctx h hs))
 
-theorem kSound_knowLam (hD : dataCheck D = true) {qs : List LamCode}
+theorem kSound_knowLam [G.Reads] (hD : dataCheck D = true) {qs : List LamCode}
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) (hs : List SmtTerm) : KSound M (p.knowLam D S qs J hs K) :=
   kSound_lamIn C hctx hJ hD hqs hs _ (kSound_knowEq C hctx hJ hK hs)

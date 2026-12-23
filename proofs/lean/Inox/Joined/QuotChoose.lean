@@ -130,7 +130,7 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
     | _ => false).map (·.2)
   let Q : Quots := { abs, reads, selReads, sels := fields, readFns := readFns.map (·.1), ans }
   -- the typing symbols hold of every value here (`typingSyms`), so that none is of the function variables
-  let L : Link := { L with quots := some Q, tys := [], nf := [] }
+  let L : Link := { L with quots := some Q, tys := [], tysD := [], nf := [], qt := false }
   -- the datatypes whose values are lowered along the types of their fields, also those of variables
   -- (`richVarTy`): only the link with the quotients keeps the equality of these
   let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)

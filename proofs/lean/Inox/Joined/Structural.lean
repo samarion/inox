@@ -81,7 +81,8 @@ def recIter (D : List Data) (S : List Sig) (T : List Id) (s : Sig) (k : Nat) (C 
     J ++ (recCalls D S T s k J C).filter fun q => !J.contains q
 
 /-- What holds of the call `q.2` where its guard `q.1` does, as it has a value then: that of the body of
-the function, one of the equations `es`, where `eqs` asks for it, and the refinements of its result. -/
+the function, one of the equations `es`, where `eqs` asks for it, and the refinements of its result.
+Nothing of the calls that the graph may answer (`Equation.answered`). -/
 def callFacts (D : List Data) (S : List Sig) (es : List Equation) (eqs : Bool) (q : SmtTerm × SmtTerm) :
     List SmtTerm :=
   match es.find? fun e => decide (q.2 = spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
@@ -89,7 +90,7 @@ def callFacts (D : List Data) (S : List Sig) (es : List Equation) (eqs : Bool) (
   | some e =>
     let s := sigOf e
     let us := smtArgs q.2
-    if !s.app && paramsB (ptys D s.params) us then
+    if !e.answered && !s.app && paramsB (ptys D s.params) us then
       let R : List SmtTerm := (Inox.Bridge.refsOf e).filterMap fun (y, p) =>
         let Γ := resultFirst s y
         if !Inox.FMono.propForm p && S.all (fun s' => y != s'.name) &&
@@ -132,7 +133,7 @@ def structAt (D : List Data) (S : List Sig) (es : List Equation) (T : List Id) (
       (substSmt (bindParams (ptys D (resultFirst s y)) (tr D S s.params (bodyOf e) :: xs)))).eraseDups
   let J := recIter D S T s k C 3
   let G := defConds D S J e xs
-  paramsB e.params xs && !G.contains (.Boolean true) && (G.all (neverB []) ||
+  !e.answered && paramsB e.params xs && !G.contains (.Boolean true) && (G.all (neverB []) ||
     let F := J.flatMap (callFacts D S es true)
     G.all (neverB (F ++ memClauses F (Inox.Rules.groundsSmt (G ++ F)).eraseDups)))
 
@@ -379,9 +380,9 @@ theorem imp_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {g t : Smt
       __smtx_model_eval_or, native_not, native_or]
 
 /-- The facts of `callFacts` hold where the calls have values. -/
-theorem callFacts_hold (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+theorem callFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {es : List Equation} (hE : ∀ e ∈ es, EqBody G P D S e) {J : List (SmtTerm × SmtTerm)}
+    {es : List Equation} (hE : ∀ e ∈ es, EqBody G O P D S e) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) (eqs : Bool) :
     ∀ t ∈ J.flatMap (callFacts D S es eqs), __smtx_model_eval M t = .Boolean true := by
   intro t ht
@@ -400,7 +401,9 @@ theorem callFacts_hold (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : 
   · cases ht
   next hap =>
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hap
-  obtain ⟨happ, hpar⟩ := hap
+  obtain ⟨⟨hna, happ⟩, hpar⟩ := hap
+  rw [hna] at hbody
+  replace hbody := hbody.hasBodyW
   obtain ⟨ht, hb⟩ := List.mem_filter.mp ht
   simp only [decide_eq_true_eq] at hb
   -- where the guard holds, the call has a value, that of the body with the checks of its result
@@ -542,14 +545,14 @@ theorem memClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {F 
     rfl
 
 /-- A function that `structAt` accepts is total. -/
-theorem tot_of_structAt (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+theorem tot_of_structAt [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {es : List Equation} (hE : ∀ e ∈ es, EqBody G P D S e) {T : List Id}
-    (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) {e : Equation} (he : EqBody G P D S e)
+    {es : List Equation} (hE : ∀ e ∈ es, EqBody G O P D S e) {T : List Id}
+    (hT : ∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) {e : Equation} (he : EqBody G O P D S e)
     {k : Nat} (h : structAt D S es T e k = true) : TotalSig G O P D (sigOf e) := by
   have hes : sigOf e ∈ S := he.1
-  simp only [structAt, Bool.and_eq_true] at h
-  obtain ⟨⟨hpar, -⟩, hnev⟩ := h
+  simp only [structAt, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨hna, hpar⟩, -⟩, hnev⟩ := h
   have key : ∀ (m : Nat) (vs : List Value), List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd) →
       (∀ w, (vs.map (trV D))[k]? = some w → sizeOf w < m) → ∃ vs', vs'.map (trV D) = vs.map (trV D) ∧
         List.Forall₂ (HasV D) vs' ((sigOf e).params.map Prod.snd) ∧
@@ -590,7 +593,7 @@ theorem tot_of_structAt (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS :
         (appTerms (tr D S (resultFirst (sigOf e) y) p)).map (substSmt (bindParams
           (ptys D (resultFirst (sigOf e) y))
             (tr D S (sigOf e).params (bodyOf e) :: paramConsts D (sigOf e))))).eraseDups 3
-    rcases called_of_defConds hO hty hF hS hP hw' (fun n => hc' n (hC n)) hJ' he hpar hvs hxs with
+    rcases called_of_defConds hO hty hF hS hP hw' (fun n => hc' n (hC n)) hJ' he hna hpar hvs hxs with
       ⟨g, hg, h⟩ | ⟨s', hs', us, vs', hc, hus, hvs', hr⟩
     · refine absurd h ?_
       rcases Bool.or_eq_true _ _ ▸ hnev with hnev | hnev
@@ -610,9 +613,9 @@ theorem tot_of_structAt (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS :
     rw [hw]; exact Nat.lt_succ_self _
 
 /-- The functions of `structFns` are total. -/
-theorem structFns_ok (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+theorem structFns_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {es : List Equation} (hE : ∀ e ∈ es, EqBody G P D S e) : ∀ (n : Nat) {T : List Id},
+    {es : List Equation} (hE : ∀ e ∈ es, EqBody G O P D S e) : ∀ (n : Nat) {T : List Id},
       (∀ s ∈ S, s.name ∈ T → TotalSig G O P D s) → ∀ s ∈ S, s.name ∈ structFns D S es n T → TotalSig G O P D s
   | 0, _, hT => hT
   | n + 1, T, hT => by

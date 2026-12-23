@@ -195,7 +195,7 @@ theorem assumesQD_of [ByResults] (htot : R.total = false) (hp : R.propAsm = fals
 /-- Where the call of the query of the function `g` that a function `f` of the input is lowered to
 has a value, at the lowerings of values bound to the names `ids`, the call of `f` has a value in
 the input, under partial functions, which it lowers to: the converse of `def_call`. -/
-theorem def_call_back [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) (htot : R.total = false) (hAsQ : AssumesQD G O R r L)
     {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
     (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}

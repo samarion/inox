@@ -453,7 +453,7 @@ macro "val_set " ha:ident hb:ident iha:ident ihb:ident hA:ident hO:ident hty:ide
        exact .inr ⟨max n m, _, by rw [fevalA]; simp only [feval_setA, hx, hy, set_elems, hz]; rfl⟩)))
 
 /-- An expression has a value unless the condition of `failC` holds. -/
-theorem failC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem failC_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
     Hit M (failC D S Γ w e) ∨ ∃ n v, feval G O P n env e = .Ok v := by
@@ -742,7 +742,7 @@ theorem valC_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
     cases P with
     | Program fns cs ss is eq _ =>
     obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c d i fs hc
-    simp only [hlc]
+    simp only [hlc, Graph.Reads.sel (G := G)]
     rw [select_field_params hps]
     exact hv
   | setUnion ha hb _ iha ihb =>

@@ -142,7 +142,7 @@ omit [FunTyping] in
 after their simplifications (`InputRead.final`). -/
 theorem final_of_solution (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : R.funTysOk = true)
     (hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨
-      isFunArrow p.2 = true) {vs : List Value}
+      (isFunArrow p.2 = true ∧ R.loose p.2 = false)) {vs : List Value}
     (hsol : InputSolution O R vs) : ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.final, ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true := by
   obtain ⟨hvsT, bs, hbs, hq⟩ := hsol
@@ -347,7 +347,7 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hty : Inox.Extend.Logo
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hHQ : HasQuotients R.program)
     {E : Bool → Id → Bool} {F I : Value → Prop} (hS : SortsCmp E R.program)
     (hcmp : ∀ s, es.contains s = true → cmpT E false (.ADTType (L.srt s) (L.instTargs R s)) = true)
-    {GT : Ty → Prop} (hGT : ClosedTys R.ctors R.sorts GT)
+    {GT : Ty → Prop} (hGT : ClosedUnder R.ctors R.sorts GT)
     (hvG : ∀ p ∈ R.vars, isFunArrow p.2 = false → GT (erase p.2))
     (hRO : RepsOfTy R.ctors R.sorts GT
       (chosenRep O R.program (fieldShapes R.program) (LinkRep E O R.program)))
@@ -408,8 +408,9 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hty : Inox.Extend.Logo
       obtain ⟨g', hg', -⟩ := lams_closed hlc h'
       exact absurd rfl (hg _ (Inox.Lowered.mem_of_lookup hg'))
   have hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨
-      isFunArrow p.2 = true := fun p hp => (Bool.or_eq_true_iff.mp (hvT0 p hp)).imp
-    (fun h => (dataVarTy_spec h).1) fun h => by simp only [fnVarQ, Bool.and_eq_true] at h; exact h.1.1
+      (isFunArrow p.2 = true ∧ R.loose p.2 = false) := fun p hp => (Bool.or_eq_true_iff.mp (hvT0 p hp)).imp
+    (fun h => (dataVarTy_spec h).1) fun h => by
+      simp only [fnVarQ, Bool.and_eq_true, Bool.not_eq_true'] at h; exact ⟨h.1.1.1, h.2⟩
   -- the dispatchers are those of the variables and those that the certificate states, which are
   -- neither functions of the input nor of the equations
   have hdisp : ∀ g p, (L.sig R).apps g = some p → g ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst ∧
@@ -687,7 +688,7 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hty : Inox.Extend.Logo
   have hCc : C.code = (codesT O R.program cd).code := by rw [← hflat]; rfl
   have hqf : L.qf = [] := by
     simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO
-    exact hFO.1.2
+    exact hFO.1.1.1.2
   have hGl : ∀ c ps b k, (L.sig R).lams c = some (ps, b, k) →
       G c = some (lamBy CT (L.sig R) C Cd Gs O R.program c k) := by
     intro c ps b k hl

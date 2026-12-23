@@ -36,7 +36,7 @@ def notBagMap : Ty → Bool
 
 /-- The erased types `N` hold the types of the components of their tuples, of the elements of their
 sets, of the keys and the values of their maps and of the fields of their constructors. -/
-structure ClosedTys (cs : List Constructor) (ss : List ADTSort) (N : Ty → Prop) : Prop where
+structure ClosedUnder (cs : List Constructor) (ss : List ADTSort) (N : Ty → Prop) : Prop where
   tuple : ∀ {ts : List Ty}, N (.TupleType ts) → ∀ t ∈ ts, N t
   set : ∀ {t : Ty}, N (.SetType t) → N t
   map : ∀ {t u : Ty}, N (.MapType t u) → N t ∧ N u
@@ -44,7 +44,7 @@ structure ClosedTys (cs : List Constructor) (ss : List ADTSort) (N : Ty → Prop
     ∀ F ∈ erase_all Fs, N F
 
 /-- The types `N` hold no bag nor map, and are those that `TCV` is about. -/
-structure FlatTys (P : Program) (N : Ty → Prop) : Prop extends ClosedTys (pCs P) (pSs P) N where
+structure FlatTys (P : Program) (N : Ty → Prop) : Prop extends ClosedUnder (pCs P) (pSs P) N where
   ok : ∀ {T : Ty}, N T → HasTyOk (pSs P) T = true
   noBagMap : ∀ {T : Ty}, N T → notBagMap T = true
 

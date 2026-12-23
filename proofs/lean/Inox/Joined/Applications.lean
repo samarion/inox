@@ -9563,7 +9563,8 @@ theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr →
     {Γq : List (Id × Ty)} (hlink : linkCheckOn Γq qOk R r L = true) (hLp0 : linkProgram R r L0 = linkProgram R r L)
     (hFb0 : freeBodies R r L0 = freeBodies R r L)
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
-    (hff : List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd))
+    (hff : List.Forall₂ (fun v T => FieldFns O R T v ∨
+      ((∀ Ts, T ≠ .TupleType Ts) ∧ L.fnSorts R = [])) vs (R.vars.map Prod.snd))
     (hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
       ∃ v, lookup_var bs x = .Ok v ∧
         ((OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ (FunPlain O R T v ∧ (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true))) ∧
@@ -9772,6 +9773,7 @@ theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr →
         rw [hv1] at hv1'
         cases hv1'
         have hF' : CompFn O R (.TupleType Ts) (.TupleV vs0) := by
+          replace hF := hF.resolve_right fun h => h.1 _ rfl
           cases hv2; simpa only [FieldFns, CompFn] using hF
         obtain ⟨hh, hvk⟩ := comp_has_vk (L := L) (R := R) (Cd := CodeTy O R L)
           (CT := CT) (cd := cd) codesT_plain (fun _ _ h => codeTy_clo h)
@@ -9869,7 +9871,8 @@ theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr →
           rw [hv1] at hv1'
           cases hv1'
           obtain ⟨hfn, hUs⟩ := Bool.and_eq_true_iff.mp hfn
-          obtain ⟨hcl, E, ht⟩ := fieldFns_adt hF
+          obtain ⟨hcl, E, ht⟩ := fieldFns_adt (hF.resolve_right fun h => by
+            simp [Link.fnSort, h.2] at hfn)
           have h := fnSort_of_has_type hO hTW hψ hfn hi hcl
             (fun ht ha => tysEqB_eq (by simpa [ht, ha] using hUs)) ht
           have hh := has_cd_mono CodeTyE.codeTy (fun _ h => h) h.1
@@ -9890,6 +9893,7 @@ theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr →
         rw [hv1] at hv1'
         cases hv1'
         have hF' : CompFn O R (.TupleType Ts) v := by
+          replace hF := hF.resolve_right fun h => h.1 _ rfl
           cases hv2; simpa only [FieldFns, CompFn] using hF
         obtain ⟨hh, hvk⟩ := comp_has_vk (L := L) (R := R) (Cd := CodeTy O R L)
           (CT := CT) (cd := cd) codesT_plain (fun _ _ h => codeTy_clo h)

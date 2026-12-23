@@ -79,19 +79,25 @@ theorem underIn_eq (p : Inox.Bridge.Paths) (gs : List SmtTerm) : underIn p (unde
     rw [this]
   · rfl
 
-/-- The calls among `C` of the steps with the paths `p`, whose literals `u` gives (`Paths.under`), that evaluation goes through, given that the calls
-of `J` have values, after `J`, `n` times over: those that the bodies of the calls of `J` reach, those that
-their bodies do, and so on. -/
+/-- The calls among `C` of the steps with the paths `p`, whose literals `u` gives (`Paths.under`), that
+evaluation goes through, given that the calls of `J` have values, after `J`, `n` times over: those that
+the bodies of the calls of `J` reach, those that their bodies do, and so on. `N` are the calls of `J` that
+no round has read yet, and `all` says that none has read the clauses and quantifiers of `p`. -/
 def stepIter (p : Inox.Bridge.Paths) (u : SmtTerm → List (SmtTerm × Bool)) (C : List (SmtTerm × SmtTerm)) :
-    Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
-  | 0, J => J
-  | n + 1, J =>
+    Nat → Bool → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | 0, _, J, _ => J
+  | n + 1, all, J, N =>
+    let base := bif all then p.base else []
+    let alls := bif all then p.alls else []
     let B := C.filter fun q => !(J.any fun j => decide (j.2 = q.2) && (decide (j.1 = q.1) || (j.1 matches .Boolean true))) &&
-      (let J := atGuards (q.1 :: (p.enab.filter fun e => decide (e.1 = q.1)).flatMap (·.2)).eraseDups J
-       (p.enab.any fun e => decide (e.1 = q.1) && !e.2.isEmpty && e.2.all fun b =>
-          Inox.Bridge.reachedBy p.eqs p.base p.alls J (u b) q.2) ||
-        Inox.Bridge.reachedBy p.eqs p.base p.alls J (u q.1) q.2)
-    if B.isEmpty then J else stepIter p u C n (J ++ B)
+      (let gs := (q.1 :: (p.enab.filter fun e => decide (e.1 = q.1)).flatMap (·.2)).eraseDups
+       let N := atGuards gs N
+       (p.enab.any fun e => decide (e.1 = q.1) && match e.2 with
+          | [] => false
+          | [b] => Inox.Bridge.reachedBy p.eqs base alls N (u b) q.2
+          | bs => bs.all fun b => Inox.Bridge.reachedBy p.eqs p.base p.alls (atGuards gs J) (u b) q.2) ||
+        Inox.Bridge.reachedBy p.eqs base alls N (u q.1) q.2)
+    if B.isEmpty then J else stepIter p u C n false (J ++ B) B
 
 /-- Clauses and calls of a query that a certificate reads, given the calls that have values where their
 guards hold. -/
@@ -107,8 +113,7 @@ def callVals (r : TermSteps) (V : OfCalls (SmtTerm × SmtTerm)) : List (SmtTerm 
   let S := Inox.Rules.clauseCalls r fun _ => true
   let T := underTable p (S.map Prod.fst ++ p.enab.flatMap (·.2)).eraseDups
   leastGuards (callsIter r (bodyCands (srcCalls es D) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups) 3
-    (leastGuards (stepIter p (underIn p T) S 8
-      (queryVals r ++ V (queryVals r)))))
+    (leastGuards (let J := queryVals r ++ V (queryVals r); stepIter p (underIn p T) S 8 true J J)))
 
 /-- The clauses `X`, and the equations of the calls of `J`, each under the least guards, with the
 equalities that they give two results of a call, and what the clauses say of the equalities of the
@@ -132,16 +137,18 @@ def noLams : Inox.Rules.LamTab := ⟨[], [], fun _ _ => false⟩
 /-- Whether the steps of `r` are those of the certificate (`closedCheck`), about symbols that the
 query doesn't have (`apart`), the intended model of these steps exists, its counterexamples are ones
 (`cxAllsCheck`), no typing symbols guard its quantifiers, and each fact is covered in that model
-(`coveredITExt`) or follows from the facts before it (`coverAll`), where the symbols that the query
+(`coveredITX`, or `coveredITExt`, which takes longer) or follows from the facts before it (`coverAll`), where the symbols that the query
 doesn't constrain are false (`silentX`) and the clauses `X` hold. -/
 def queryRulesCheck (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
     (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
     cxAllsCheck r && r.guards.isEmpty &&
+    (coverAll r true (callsX r (callVals r V) X ++ silentX r)
+      (Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V) X)) ||
     coverAll r true (callsX r (callVals r V) X ++ silentX r)
       (coveredITExt r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V) X) noLams ·
-        (queryTe R r L (callVals r V)))
+        (queryTe R r L (callVals r V))))
 
 /-- `queryRulesCheck`, reading the certificate once rather than once for each fact. -/
 def queryRulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
@@ -159,11 +166,13 @@ def queryRulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls 
     let ids := eqIdsOf r
     let te := queryTe R r L J
     let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) noLams.run te.vals
-    coverAll r true (X ++ silentX r) fun t => coveredITExtWith c rc fo ids r Rf typed noLams Jl t te
+    coverAll r true (X ++ silentX r) (c.covers r) ||
+      coverAll r true (X ++ silentX r) fun t => coveredITExtWith c rc fo ids r Rf typed noLams Jl t te
 
 @[csimp] theorem queryRulesCheck_eq_once : @queryRulesCheck = @queryRulesCheckOnce := by
   funext R r L X V
-  simp only [queryRulesCheck, queryRulesCheckOnce, coveredITExtWith_eq]
+  simp only [queryRulesCheck, queryRulesCheckOnce, coveredITExtWith_eq,
+    funext (Inox.Rules.coverITX_covers r _ _ _)]
 
 /-- The calls of `callsIter` have values where their guards hold, where those of `J` do. -/
 theorem inv_callsIter {G : Graph} [G.Reads] {O : Oracle} {P : Program} {r : TermSteps}
@@ -197,30 +206,64 @@ theorem inv_atGuards {G : Graph} {O : Oracle} {P : Program} [Inox.Bridge.FunTypi
   · cases List.mem_singleton.mp hq
     exact h _ hp hg
 
+/-- What more clauses, quantifiers and calls reach. -/
+theorem reachedBy_mono {eqs : List Equation} {base base' : List Term}
+    {alls alls' : List (native_String × SmtType × SmtTerm)} {J J' : List (SmtTerm × SmtTerm)}
+    (hb : ∀ t ∈ base, t ∈ base') (ha : ∀ a ∈ alls, a ∈ alls') (hJ : ∀ q ∈ J, q ∈ J')
+    {K : List (SmtTerm × Bool)} {c : SmtTerm} (h : reachedBy eqs base alls J K c = true) :
+    reachedBy eqs base' alls' J' K c = true := by
+  have h0 : ∀ {c}, reachedBy0 eqs base alls J K c = true → reachedBy0 eqs base' alls' J' K c = true := by
+    intro c h
+    simp only [reachedBy0, Bool.or_eq_true, List.any_eq_true] at h ⊢
+    exact h.imp (·.imp (fun ⟨t, ht, h⟩ => ⟨t, hb t ht, h⟩) fun ⟨a, hm, h⟩ => ⟨a, ha a hm, h⟩)
+      fun ⟨q, hq, h⟩ => ⟨q, hJ q hq, h⟩
+  simp only [reachedBy, Bool.or_eq_true, List.any_eq_true] at h ⊢
+  exact h.imp h0 fun ⟨c, hc, h⟩ => ⟨c, hc, h0 h⟩
+
+theorem atGuards_mono {gs : List SmtTerm} {J J' : List (SmtTerm × SmtTerm)} (h : ∀ q ∈ J, q ∈ J') :
+    ∀ q ∈ atGuards gs J, q ∈ atGuards gs J' := fun _ hq =>
+  let ⟨p, hp, hq⟩ := List.mem_flatMap.mp hq
+  List.mem_flatMap.mpr ⟨p, h p hp, hq⟩
+
 /-- The calls of `stepIter` have values where their guards hold, where those of `J` do. -/
 theorem inv_stepIter {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {r : TermSteps}
     [Inox.Bridge.FunTyping] (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P) {Γ : List (Id × Ty)}
     {env : Env} (hEnv : EnvTy (dataOf r) Γ env) {M : SmtModel}
     (hC : Ctx G O P (dataOf r) (sigsR r) Γ env (Inox.Rules.pathsI r) M) :
-    ∀ (n : Nat) {J : List (SmtTerm × SmtTerm)}, Inv G O P (dataOf r) (sigsR r) M J →
-      Inv G O P (dataOf r) (sigsR r) M
-        (stepIter (Inox.Rules.pathsI r) (Inox.Rules.pathsI r).under (Inox.Rules.clauseCalls r fun _ => true) n J)
-  | 0, _, h => h
-  | n + 1, J, h => by
+    ∀ (n : Nat) (all : Bool) {J N : List (SmtTerm × SmtTerm)}, Inv G O P (dataOf r) (sigsR r) M J →
+      (∀ q ∈ N, q ∈ J) → Inv G O P (dataOf r) (sigsR r) M
+        (stepIter (Inox.Rules.pathsI r) (Inox.Rules.pathsI r).under (Inox.Rules.clauseCalls r fun _ => true) n all J N)
+  | 0, _, _, _, h, _ => h
+  | n + 1, all, J, N, h, hN => by
     simp only [stepIter]
     split
     · exact h
-    · refine inv_stepIter hO hTW hty hS hP hEnv hC n (inv_append h fun q hq => ?_)
+    · refine inv_stepIter hO hTW hty hS hP hEnv hC n false (inv_append h fun q hq => ?_)
+        fun _ hq => List.mem_append_right _ hq
       obtain ⟨hq, hb⟩ := List.mem_filter.mp hq
       replace hb := (Bool.and_eq_true_iff.mp hb).2
-      generalize atGuards _ J = J', inv_atGuards (gs := _) h = hJ' at hb
+      generalize (List.eraseDups (α := SmtTerm) _) = gs at hb
+      have hJ' := inv_atGuards gs h
+      have hNJ := atGuards_mono (gs := gs) hN
+      generalize atGuards gs J = J' at hb hJ' hNJ
+      have hmono : ∀ {K c}, reachedBy (Inox.Rules.pathsI r).eqs (bif all then (Inox.Rules.pathsI r).base else [])
+          (bif all then (Inox.Rules.pathsI r).alls else []) (atGuards gs N) K c = true →
+          reachedBy (Inox.Rules.pathsI r).eqs (Inox.Rules.pathsI r).base (Inox.Rules.pathsI r).alls J' K c =
+            true := fun h => reachedBy_mono (by cases all <;> simp) (by cases all <;> simp) hNJ h
       by_cases hm : q ∈ J'
       · exact hJ' q hm
       · refine Inox.Rules.inv_stepCalls hO hTW hty hS hP hEnv hC hJ' (fun _ => true) q
           (List.mem_append_right _ (List.mem_filter.mpr ⟨hq, ?_⟩))
         rw [Bool.and_eq_true]
-        exact ⟨by simpa using hm, hb⟩
+        refine ⟨by simpa using hm, ?_⟩
+        simp only [Paths.guards, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true] at hb ⊢
+        refine hb.imp (fun ⟨e, he, hd, hb⟩ => ⟨e, he, ⟨hd, ?_⟩, ?_⟩) hmono
+        · split at hb <;> simp_all
+        · split at hb
+          · cases hb
+          · next h => simp only [h, List.all_cons, List.all_nil, Bool.and_true]; exact hmono hb
+          · exact hb
 
 /-- The query of `r` has no solution under a graph that answers the calls of a function of its
 equations only where the equation is marked `answered`, with values of its type that its body has
@@ -291,8 +334,8 @@ theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       (fun J hJ => Inox.TypedTerms.queryVals_ok hO hty hS_sig (foData_of_source hsrc) hP hsat.1 hM.1.1
         hEnv hM.1.2.1 (fun x T h => (htot x T h)) hJ fun _ _ _ h => by cases h) _ _
       (fun q h => ?_) q (List.mem_of_mem_filter h)
-    exact inv_stepIter hO hTQ hty hS_sig hP hEnv hctx _
-      (inv_append hq (hX hbs hS_sig hP M hM hsat hctx _ hq).2) q
+    exact inv_stepIter hO hTQ hty hS_sig hP hEnv hctx _ _
+      (inv_append hq (hX hbs hS_sig hP M hM hsat hctx _ hq).2) (fun _ h => h) q
       (List.mem_of_mem_filter (underIn_eq _ _ ▸ h))
   have hX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
@@ -322,12 +365,15 @@ theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
         K M)
       (Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V) X0))
       (extend r.base r.fresh) r.facts := by
-    have hfacts' := coverAll_sound (cx := true) hty
+    have hcov := fun cov => coverAll_sound (cx := true) (cov := cov) hty
       (Good := fun M => Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M ∧ K M)
       (fun _ M hM hsat => hcx M hM.1 hsat.1 fun a ha => hsat.2 a (base_subset_extend _ _ ha))
       (fun M hM hsat c hc => (List.mem_append.mp hc).elim (hX M hM.1 hsat c)
-        (Inox.Rules.silentClauses_hold hty hsat.1 hM.2 c)) hall
+        (Inox.Rules.silentClauses_hold hty hsat.1 hM.2 c))
+    rcases Bool.or_eq_true_iff.mp hall with hall | hall
+    · exact hcov _ hall
+    have hfacts' := hcov _ hall
     have := Inox.Justified.factsHoldExcept_weaken
       (cov1 := Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V) X0))
       (cov2 := (coveredITExt r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V) X0) noLams · (queryTe R r L (callVals r V))))
