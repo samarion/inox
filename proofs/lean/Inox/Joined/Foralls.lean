@@ -4263,13 +4263,12 @@ def quantTys : Nat → Expr → List Ty
     | _ => []
 
 /-- The types of functions inside the maps and the datatypes of the type, `n` deep, whose codes in the
-values of its sort a typing symbol may say nothing of (`rightTy`), and those inside of the sets of a
-type without refinements, over which the query quantifies without a typing symbol (`Link.freeElem`). -/
+values of its sort a typing symbol may say nothing of (`rightTy`), and all those inside of it where
+`inside` holds. -/
 def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
   | 0, _, _ => []
   | n + 1, inside, T => match T with
-    | .RefinementType _ T _ => partFnTys R n inside T
-    | .SetType T => partFnTys R n (inside || cloTy T && tyEq 100 (erase T) T) T
+    | .RefinementType _ T _ | .SetType T => partFnTys R n inside T
     | .TupleType Ts => Ts.flatMap (partFnTys R n inside)
     | .SigmaType ps U => (param_types ps ++ [U]).flatMap (partFnTys R n inside)
     | .MapType A B => partFnTys R n true A ++ partFnTys R n true B
@@ -4282,10 +4281,12 @@ def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
 
 /-- The types of functions without refinements over which the quantifiers of the constraints
 quantify, or inside the types over which they do (`partFnTys`), each once, that have a default function
-value (`Link.qf`): those of functions that are partial. -/
+value (`Link.qf`): those of functions that are partial. The query quantifies over the values of a type
+without refinements without a typing symbol (`Link.freeElem`). -/
 def quantFnTys (R : InputRead) : List Ty :=
   if R.total then [] else
-  ((R.final.flatMap (quantTys 20)).flatMap fun T => T :: partFnTys R 5 false T).foldl (fun acc T =>
+  ((R.final.flatMap (quantTys 20)).flatMap fun T =>
+      T :: partFnTys R 5 (tyEq 100 (erase T) T) T).foldl (fun acc T =>
     if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && typedTy R.ctors R.sorts (erase T) &&
       (dfltV (compSorts R.ctors R.sorts) (erase T)).isSome && !acc.any (tyEq 100 · T) then acc ++ [T] else acc) []
 
