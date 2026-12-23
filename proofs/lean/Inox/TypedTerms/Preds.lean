@@ -154,7 +154,7 @@ structure LowerTruth (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     (Cd : Id → Value → Prop) (S : LSig) (CT : DCodes) : Prop where
   truth : ∀ (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (e e' : Expr),
     Lowers (S.at Θ) Γ e e' (propK e) → ∀ (B : Int) (env env' : Env),
-      EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → TyOk O Θ env →
+      EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT → TyOk O Θ env →
         ∀ (fuel : Int), ftruth noGraph O Ps fuel env e = .Ok true →
           ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' e' = .Ok true
   inline : ∀ (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (f : Id) (tps θ : List Ty)
@@ -164,16 +164,16 @@ structure LowerTruth (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
       (∀ fuel E, ftruth noGraph O Ps fuel E body = .Ok true →
         ∃ m, ftruth noGraph O Ps m E body' = .Ok true) →
       Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body' p' .any →
-      ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+      ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env →
         ∀ (fuel : Int), ftruth noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok true →
           ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok true
   /-- an expression that has a value is lowered to one that has a value it relates to -/
   value : ∀ (Θ : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK),
     Lowers (S.at Θ) Γ e e' k → ∀ (B : Int) (env env' : Env),
-      EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT → TyOk O Θ env →
+      EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT → TyOk O Θ env →
         ∀ (fuel : Int) (v : Value), feval noGraph O Ps fuel env e = .Ok v →
-          Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.ctors C k v v' CT ∧
+          Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧
             ∃ m : Int, ∀ f : Int, m ≤ f → feval G O P f env' e' = .Ok v'
 
 /-- What holds in the semantics of the program `P` of the input holds in the evaluator of the
@@ -202,7 +202,7 @@ context. -/
 structure CtxVals (c : PredSig) (C : Codes) (Cd : Id → Value → Prop) (CT : DCodes) (M : SmtModel)
     (tenv : List TypeBinding) (ctx : List CVar) (qs : List Id) (bs bs' : List Binding) : Prop where
   low : ∀ x y k, ctxLow c tenv ctx qs x = some (y, k) → ∃ v, lookup_var bs x = .Ok v ∧
-    Has c.low.kinds Cd k v ∧ ∃ w, VK c.low.ctors C k v w CT ∧
+    Has c.low.kinds Cd k v ∧ ∃ w, VK c.low.cmap C k v w CT ∧
       ∃ q ∈ qs, y = .Variable q ∧ lookup_var bs' q = .Ok w
   vars : ∀ q A, (ctxTys ctx qs).lookup q = some A → ∃ w t, lookup_var bs' q = .Ok w ∧
     HasV c.data w A ∧ bindingOf (ctxSub c.data ctx qs) (nm q) (trT c.data A) =
@@ -212,9 +212,9 @@ structure CtxVals (c : PredSig) (C : Codes) (Cd : Id → Value → Prop) (CT : D
 
 /-- The bridge from the typed terms of a context to values of fresh variables of the query. -/
 theorem ctxVals_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    (hA : AtomsOk O Ps c.low.ctors C c.low.kinds Cd CT c.atomH c.atomR)
+    (hA : AtomsOk O Ps c.low.cmap C c.low.kinds Cd CT c.atomH c.atomR)
     {tenv : List TypeBinding} : ∀ {ctx : List CVar} {qs : List Id} {bs : List Binding},
-      qs.Nodup → qs.length = ctx.length → CtxOk c.data O Ps c.low.ctors C CT M tenv ctx bs →
+      qs.Nodup → qs.length = ctx.length → CtxOk c.data O Ps c.low.cmap C CT M tenv ctx bs →
         ∃ bs', CtxVals c C Cd CT M tenv ctx qs bs bs'
   | [], _, _, _, _, _ => ⟨[],
       ⟨by simp [ctxLow], by simp [ctxTys], by simp [ctxSub]⟩⟩
@@ -263,7 +263,7 @@ theorem ctxVals_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 values of the fresh variables of the query. -/
 theorem envOk_ctx {tenv : List TypeBinding} {ctx : List CVar} {qs : List Id}
     {bs bs' : List Binding} (h : CtxVals c C Cd CT M tenv ctx qs bs bs') :
-    EnvOk G O P c.low.ctors C c.low.kinds Cd 0 (ctxLow c tenv ctx qs) (.Env tenv bs) (.Env [] bs')
+    EnvOk G O P c.low.cmap C c.low.kinds Cd 0 (ctxLow c tenv ctx qs) (.Env tenv bs) (.Env [] bs')
       CT := by
   intro x y k hx
   obtain ⟨v, h1, h2, w, h3, q, -, rfl, h4⟩ := h.low x y k hx
@@ -365,7 +365,7 @@ theorem propForm_asProp (e : Expr) : Inox.FMono.propForm (asProp e) = true := by
 /-- What the lowering gives of the parts of a predicate that holds is true in the query. -/
 theorem lowPreds_true (hO : O.Sound) (hL : LowerTruth G O Ps P C Cd c.low CT)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p : Expr} {B : Int} {env env' : Env}
-    (hE : EnvOk G O P c.low.ctors C c.low.kinds Cd B Γ env env' CT)
+    (hE : EnvOk G O P c.low.cmap C c.low.kinds Cd B Γ env env' CT)
     (hT : TyOk O Θ env) {n : Int} (h : ftruth noGraph O Ps n env p = .Ok true) :
     ∀ p' ∈ lowPreds c Θ Γ p, ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' p' = .Ok true := by
   intro p' hp'
@@ -393,13 +393,13 @@ theorem lowPreds_true (hO : O.Sound) (hL : LowerTruth G O Ps P C Cd c.low CT)
     · cases hp'
 
 /-- The hypotheses of `lowers_eval` give the soundness of the lowering that predicates need. -/
-theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
@@ -407,9 +407,9 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
         ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.ctors C k r v' CT →
+          ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
@@ -423,15 +423,14 @@ theorem lowerTruth_of {S : LSig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (hRef : RefsOk G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hPS : PartialOk G O Ps P S C Cd CT) :
     LowerTruth G O Ps P C Cd S CT where
-  truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS h hE hT hr
+  truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS h hE hT hr
   inline _ _ _ _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ _ _ hE hT _ hr :=
-    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hf ht hθ hp hp' himp h hE hT hr
+    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hf ht hθ hp hp' himp h hE hT hr
   value _ _ _ _ _ h B env env' hE hT fuel v hv := by
     obtain ⟨hk, v', rv, B', -, e⟩ := lowers_eval hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef
-      hMerge hBase hDk hPS fuel.toNat h B env env' hE hT fuel (by omega) v hv
+      hMerge hBase hPS fuel.toNat h B env env' hE hT fuel (by omega) v hv
     exact ⟨hk, v', rv, max fuel B', e⟩
 
 /-- What `predTr` gives of a predicate that evaluates to true is true, in the models where the calls
@@ -441,10 +440,10 @@ theorem predTr_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : L
     (hpl : c.plain = true → ProgPlain c.data P) (hpn : PlainOn c.plainNs c.data P)
     (hct : ∀ m, CallTy G O P c.data c.sigs m)
     (hL : LowerTruth G O Ps P C Cd c.low CT)
-    (hA : AtomsOk O Ps c.low.ctors C c.low.kinds Cd CT c.atomH c.atomR)
+    (hA : AtomsOk O Ps c.low.cmap C c.low.kinds Cd CT c.atomH c.atomR)
     (hw : model_wf M) (hc : ∀ m, CallsOk G O P c.data c.sigs m M)
     (hp : ∀ m, PCallsOk G O P c.data c.sigs m M) :
-    PredEvalOk c.data O Ps c.low.ctors C CT M (predTr c) := by
+    PredEvalOk c.data O Ps c.low.cmap C CT M (predTr c) := by
   intro tenv ctx bs p hctx hold t ht
   simp only [predTr] at ht
   split at ht

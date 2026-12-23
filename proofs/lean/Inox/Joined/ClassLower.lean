@@ -34,23 +34,6 @@ theorem plains_iff : ∀ {xs : List Value}, Plains xs ↔ ∀ x ∈ xs, Plain x
   | [] => by simp [Plains]
   | _ :: _ => by simp only [Plains, List.mem_cons, forall_eq_or_imp]; rw [plains_iff]
 
-theorem plain_of_prim {v : Value} (h : Inox.Encoded.IsPrim v = true) : Plain v := by
-  cases v <;> simp_all [Inox.Encoded.IsPrim, Plain]
-
-mutual
-/-- `v` holds no bag, proposition, set nor map outside closures: `lowerT` lowers values related by
-`TR` alike (`lowerT_cstepN`), as it keeps sets and maps as they are. -/
-def NoColl : Value → Prop
-  | .SetV _ _ | .MapV _ _ _ _ | .BagV _ _ | .PropV _ _ => False
-  | .TupleV vs => NoColls vs
-  | .ADTV _ _ vs => NoColls vs
-  | _ => True
-/-- `NoColl` of each value. -/
-def NoColls : List Value → Prop
-  | [] => True
-  | v :: vs => NoColl v ∧ NoColls vs
-end
-
 /-- Erasing gives no refinement type. -/
 theorem erase_ne_refine (x : Id) (U : Ty) (p : Expr) : ∀ T : Ty, erase T ≠ .RefinementType x U p
   | .RefinementType _ T _ => by rw [erase_refinement]; exact erase_ne_refine x U p T
@@ -157,7 +140,7 @@ theorem tr_plain : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → Pl
     rcases hp with hp | hp
     · exact eq_of_canonD_noColl a b _ (noColl_of_plain hp) ha hb h
     · exact (eq_of_canonD_noColl b a _ (noColl_of_plain hp) hb ha h.symm).symm
-  | _, _, _, _, .mapS .., hp => by simp [Plain] at hp
+  | _, _, _, _, .mapS .., hp | _, _, _, _, .setS .., hp => by simp [Plain] at hp
   | _, _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
     subst hf hg; simp [Plain] at hp
   | _, _, _, _, .comp _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
@@ -233,7 +216,8 @@ theorem noColl_tr : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → (
   | _, _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, _, .comp _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, _, .prop (hsd := _) .. => by simp [NoColl]
-  | _, _, _, _, .set _ _ | _, _, _, _, .bag (hsd := _) _ | _, _, _, _, .map _ _ _ | _, _, _, _, .mapS .. => by simp [NoColl]
+  | _, _, _, _, .set _ _ | _, _, _, _, .setS .. | _, _, _, _, .bag (hsd := _) _ | _, _, _, _, .map _ _ _
+  | _, _, _, _, .mapS .. => by simp [NoColl]
   | _, _, _, _, .refine h => noColl_tr h
   | _, _, a, b, .perm _ _ _ h => by rw [← noColl_canonD a, h, noColl_canonD b]
   | _, _, _, _, .clo (hsd := _) .. => by simp [NoColl]
@@ -345,7 +329,7 @@ theorem boths_cons {W : Oracle} {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : L
   exact ⟨⟨l, hl, h1, h2⟩, l, hl, t1, t2⟩
 
 section
-variable {c : Ty → Value → Int} {K : Id → Option Id}
+variable {c : Ty → Value → Int} {K : Id → List Ty → Option Id}
   (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
     CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b)
 
@@ -385,7 +369,8 @@ theorem lowerT_cstepN
   | _, _, _, _, _, .base _, _, _, _, _ => rfl
   | _, _, _, _, hT, .refine _, _, _, _, _ => absurd hT (erase_ne_refine _ _ _ _)
   | _, _, _, _, _, .prop (hsd := _) .., _, _, _, hN => by simp [NoColl] at hN
-  | _, _, _, _, _, .set _ _, _, _, _, hN | _, _, _, _, _, .bag (hsd := _) _, _, _, _, hN
+  | _, _, _, _, _, .set _ _, _, _, _, hN | _, _, _, _, _, .setS .., _, _, _, hN
+  | _, _, _, _, _, .bag (hsd := _) _, _, _, _, hN
   | _, _, _, _, _, .mapS .., _, _, _, hN | _, _, _, _, _, .map _ _ _, _, _, _, hN => by simp [NoColl] at hN
   | _, _, a, b, _, .perm _ ha hb h, _, _, _, hN => by rw [eq_of_canonD_noColl a b _ hN ha hb h]
 /-- `lowerT_cstepN` position by position. -/
@@ -447,7 +432,7 @@ theorem csame_tparam {x : Id} {a b : Value} (h : CSame O P (.TypeParameter x) a 
       | base _ => rfl
       | perm _ ha hb hc =>
         exact eq_of_canonD_noColl a b _ (by cases a <;> simp_all [valTy, baseV, NoColl]) ha hb hc
-    · have hv := tr_valTy (tcv_tr (l := none) (h0 O world_self))
+    · have hv := tcv_valTy (h0 O world_self)
       cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at hv
       exact ((Inox.Equivalent.eqv_iff _ _).1 h).symm
   | symm _ ih => exact ih.symm
@@ -456,7 +441,7 @@ theorem csame_tparam {x : Id} {a b : Value} (h : CSame O P (.TypeParameter x) a 
 /-- Values of one class at the erasure of `U`, the second without collections, are lowered
 alike at `U`, as the results of applications are, by codes at erased types that give the function
 values of one class one code. -/
-theorem lowerIn_csame {c : Ty → Value → Int} {K : Id → Option Id} {τ : List (Id × Id)}
+theorem lowerIn_csame {c : Ty → Value → Int} {K : Id → List Ty → Option Id} {τ : List (Id × Id)}
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b)
     {U : Ty} {a b : Value} (h : CSame O P (erase U) a b) (hN : NoColl b) :
@@ -491,7 +476,7 @@ theorem classCd_chain : ClassCd O P (fun T => chainCodeT O P (erase T)) :=
   ⟨classCodes_chain, _, rfl, fun _ _ _ _ hT h => chainCodeT_cstep hT h⟩
 
 /-- `lowerIn_csame` for `ClassCd`. -/
-theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : Id → Option Id}
+theorem lowerIn_csame_cd {cd : Ty → Value → Int} (hC : ClassCd O P cd) {K : Id → List Ty → Option Id}
     {τ : List (Id × Id)} {U : Ty} {a b : Value} (h : CSame O P (erase U) a b) (hN : NoColl b) :
     lowerIn (pCs P) (pSs P) cd K τ U a = lowerIn (pCs P) (pSs P) cd K τ U b := by
   obtain ⟨-, c, rfl, hF⟩ := hC

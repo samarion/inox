@@ -1714,29 +1714,36 @@ quantifiers, and the connectives, conditions, equalities and assumptions of prop
 reader makes them as the embedding of Inox in the semantics does (`Embedding.isProposition`). -/
 
 /-- Whether an expression that is read is a proposition, where the functions of `props` are
-those whose bodies are propositions, so that their calls are too. -/
-def isProp (e : Expr) (props : List Id := []) : Bool := match e with
+those whose bodies are propositions, so that their calls are too, and the variables of `vars` are
+bound to propositions. -/
+def isProp (e : Expr) (props : List Id := []) (vars : List Id := []) : Bool := match e with
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
+  | .Variable x => vars.contains x
   | .FunctionInvocation f _ _ => props.contains f
-  | .IfExpr _ t f | .PropIf _ t f => isProp t props || isProp f props
-  | .Assume _ b | .PropAssume _ b | .Let _ _ b => isProp b props
+  | .IfExpr _ t f | .PropIf _ t f => isProp t props vars || isProp f props vars
+  | .Assume _ b | .PropAssume _ b => isProp b props vars
+  | .Let x v b => isProp b props (letVars x (isProp v props vars) vars)
   | _ => false
+where
+  /-- The variables bound to propositions under a `let` of `x`, to one where `p`. -/
+  letVars (x : Id) (p : Bool) (vars : List Id) : List Id :=
+    if p then x :: vars else vars.filter (· != x)
 
-def mkNot (a : Expr) (props : List Id := []) : Expr :=
-  if isProp a props then .PropNot a else .Not a
-def mkAnd (es : List Expr) (props : List Id := []) : Expr :=
-  if es.any (isProp · props) then .PropAnd es else .And es
-def mkOr (es : List Expr) (props : List Id := []) : Expr :=
-  if es.any (isProp · props) then .PropOr es else .Or es
-def mkImplies (a b : Expr) (props : List Id := []) : Expr :=
-  if isProp a props || isProp b props then .PropImplies a b else .Implies a b
-def mkEquals (a b : Expr) (props : List Id := []) : Expr :=
-  if isProp a props || isProp b props then .PropEquals a b else .Equals a b
-def mkIte (c a b : Expr) (props : List Id := []) : Expr :=
-  if isProp c props then .PropIf c a b else .IfExpr c a b
-def mkAssume (p b : Expr) (props : List Id := []) : Expr :=
-  if isProp p props then .PropAssume p b else .Assume p b
+def mkNot (a : Expr) (props vars : List Id := []) : Expr :=
+  if isProp a props vars then .PropNot a else .Not a
+def mkAnd (es : List Expr) (props vars : List Id := []) : Expr :=
+  if es.any (isProp · props vars) then .PropAnd es else .And es
+def mkOr (es : List Expr) (props vars : List Id := []) : Expr :=
+  if es.any (isProp · props vars) then .PropOr es else .Or es
+def mkImplies (a b : Expr) (props vars : List Id := []) : Expr :=
+  if isProp a props vars || isProp b props vars then .PropImplies a b else .Implies a b
+def mkEquals (a b : Expr) (props vars : List Id := []) : Expr :=
+  if isProp a props vars || isProp b props vars then .PropEquals a b else .Equals a b
+def mkIte (c a b : Expr) (props vars : List Id := []) : Expr :=
+  if isProp c props vars then .PropIf c a b else .IfExpr c a b
+def mkAssume (p b : Expr) (props vars : List Id := []) : Expr :=
+  if isProp p props vars then .PropAssume p b else .Assume p b
 
 /-! ## Reading the input -/
 
@@ -1826,8 +1833,9 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
       if let some i := c.params.idxOf? a then .ok (.param i)
       else if a == c.elem then .ok (if c.ints then .int else .elem)
       else if c.table.kind a == "sort" then .ok (.adt (c.table.id a))
-      -- another type parameter of the input
-      else if c.table.kind a == "" && a.contains '!' then .ok (.other a)
+      -- another type parameter of the input, or an uninterpreted sort, which Inox reads as one
+      else if (c.table.kind a == "" || c.table.kind a == "usort") && a.contains '!' then
+        .ok (.other a)
       else .error s!"the sort {a}"
     | .expr [.atom "Bag", x] =>
       if x == .atom c.elem || x == .atom (sortElem c.elem) then .ok .bag
@@ -1974,7 +1982,7 @@ def scalarOp1 : String → Option (Expr → Expr)
   | "fp.to_real" => some .FPToReal
   | _ => none
 
-/-- The operations of two operands on values of scalar types. -/
+/-- The operations of two operands on values of scalar types, sets, bags and maps. -/
 def scalarOp2 : String → Option (Expr → Expr → Expr)
   | "div" | "/" | "bvudiv" | "bvsdiv" => some .Division
   | "mod" | "bvsmod" => some .Modulo
@@ -2002,15 +2010,29 @@ def scalarOp2 : String → Option (Expr → Expr → Expr)
   | "fp.min" => some .FPMin
   | "fp.sqrt" => some .Sqrt
   | "fp.roundToIntegral" => some .FPRound
+  | "select" => some .MapApply
+  | "insert" => some .SetAdd
+  | "member" => some .ElementOfSet
+  | "subset" => some .SubsetOf
+  | "union" => some .SetUnion
+  | "intersection" => some .SetIntersection
+  | "setminus" => some .SetDifference
+  | "bag.insert" => some .BagAdd
+  | "bag.union" => some .BagUnion
+  | "bag.difference" => some .BagDifference
+  | "bag.intersection" => some .BagIntersection
+  | "bag.multiplicity" => some .MultiplicityInBag
   | _ => none
 
-/-- The operations of three operands on values of scalar types. -/
+/-- The operations of three operands on values of scalar types and maps. -/
 def scalarOp3 : String → Option (Expr → Expr → Expr → Expr)
   | "str.substr" => some .SubString
   | "fp.add" => some .FPAdd
   | "fp.sub" => some .FPSub
   | "fp.mul" => some .FPMul
   | "fp.div" => some .FPDiv
+  | "store" => some .MapUpdated
+  | "map.merge" => some .MapMerge
   | _ => none
 
 /-- The literal of a scalar type, or the operation on values of scalar types, that `s` reads as,
@@ -2093,8 +2115,8 @@ partial def sexpMentions (a : String) : Sexp → Bool
   | .atom b => b == a
   | .expr xs => xs.any (sexpMentions a)
 
-/-- The type that a sort reads as, of integers, booleans, the type parameters `B`, the elements,
-sorts and refinements, where it is one of these. -/
+/-- The type that a sort reads as, of integers, booleans, the type parameters `B` and those of `c`,
+the elements, sorts and refinements, where it is one of these. -/
 def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
   | 0, _ => none
   | n + 1, s =>
@@ -2111,7 +2133,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       if !w.isEmpty && w.all Char.isDigit then some (.BVType false w.toNat!) else none
     | .atom a =>
       if let some t := fpSortTy (.atom a) then some t else
-      if B.contains a then some (.TypeParameter a)
+      if B.contains a || c.params.contains a then some (.TypeParameter a)
       else if a == c.elem then some (if c.ints then .IntegerType else .TypeParameter a)
       else if c.table.kind a == "sort" then some (.ADTType (c.table.id a) [])
       else if c.table.kind a == "usort" then some (.TypeParameter a)
@@ -2182,7 +2204,11 @@ def refinedIn : Nat → Sexp → Bool
 def tyOf (c : Ctx) (s : Sexp) : Ty :=
   match s with
   | .atom a =>
-    if a != c.elem && c.table.kind a == "sort" then .ADTType (c.table.id a) [] else readTy s
+    if a != c.elem && c.table.kind a == "sort" then .ADTType (c.table.id a) []
+    -- the other sorts of a symbol, such as the reals, the strings or an uninterpreted sort, as
+    -- the sorts of the parameters are read
+    else if a != c.elem then (readSortTy c [] 100 s).getD (readTy s)
+    else readTy s
   | _ => (readSortTy c [] 100 s).getD (readTy s)
 
 /-- The type of the elements: that of `elem`, or the sort that it gives (`sortElem`). -/
@@ -2744,14 +2770,17 @@ structure Fun where
 def Fun.entry (f : Fun) : Id × List Id × Ty × List Kind × Kind :=
   (f.name, f.tparams, f.elem, f.kinds, f.kind)
 
-/-- The functions that the definitions of the input give, where their sorts have kinds. -/
-def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp) : List Fun :=
+/-- The functions that the definitions of the input give, where their sorts have kinds. Those of
+several type parameters, which have no type of elements, are read where `several`. -/
+def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp)
+    (several : Bool := false) : List Fun :=
   definitions.filterMap fun d =>
     let read (tparams : List String) (elem : String) (f : String) (params : List Sexp)
         (ret body : Sexp) : Option Fun :=
       -- the sorts of the parameters, which give the widths of the bit-vectors (`widthOf`)
       let ss := params.filterMap fun | .expr [.atom p, sort] => some (p, sort) | _ => none
-      let c : Ctx := ⟨{ t with sorts := ss ++ t.sorts }, elem, ints, []⟩
+      let c : Ctx := ⟨{ t with sorts := ss ++ t.sorts }, elem, ints,
+        if tparams.length > 1 then tparams else []⟩
       match params.mapM fun
         | .expr [.atom p, sort] => (kindOfSort c 100 sort).toOption.map fun k => (p, k)
         | _ => none, (kindOfSort c 100 ret).toOption with
@@ -2763,6 +2792,10 @@ def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp) : 
     | .expr [.atom def_, .expr [.atom "par", .expr [.atom a],
         .expr [.atom f, .expr params, ret, body]]] =>
       if def_ == "define-fun" || def_ == "define-fun-rec" then read [a] a f params ret body
+      else none
+    | .expr [.atom def_, .expr [.atom "par", .expr tps, .expr [.atom f, .expr params, ret, body]]] =>
+      if several && (def_ == "define-fun" || def_ == "define-fun-rec") then
+        read (tps.filterMap fun | .atom a => some a | _ => none) "" f params ret body
       else none
     | .expr [.atom def_, .atom f, .expr params, ret, body] =>
       if def_ == "define-fun" || def_ == "define-fun-rec" then read [] top f params ret body

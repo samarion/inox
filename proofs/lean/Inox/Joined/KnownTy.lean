@@ -50,6 +50,20 @@ def sameTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
 end
 
 mutual
+/-- Types of `sameTy` whose functions have parameters of `shTy` only, whose typings don't ask that
+functions terminate: their values are told apart where functions are total too (`sameTy_of_congTy`). -/
+def congTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => Ts.all (fun T => shTy ss (shSorts cs ss) (fun _ => true) T &&
+      knTy ss (shSorts cs ss) (tcvSorts cs ss) T) && congTy cs ss U
+  | .TupleType Ts => congTys cs ss Ts
+  | T => foTy ss (foSorts cs ss) T
+/-- `congTy` of each type. -/
+def congTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+  | [] => true
+  | T :: Ts => congTy cs ss T && congTys cs ss Ts
+end
+
+mutual
 /-- A type without refinements whose values are those of type-checked closures, as Inox types them
 where functions are partial, or where the type has no function values (`typed_of_tcv`): of
 `argTyOk0`, tuples, sets and maps of such types, whose elements and keys equality compares as values
@@ -91,6 +105,11 @@ theorem sameTys_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List
     sameTys cs ss Ts = true ↔ ∀ T ∈ Ts, sameTy cs ss T = true
   | [] => by simp [sameTys]
   | T :: Ts => by simp [sameTys, sameTys_iff (Ts := Ts)]
+
+theorem congTys_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
+    congTys cs ss Ts = true ↔ ∀ T ∈ Ts, congTy cs ss T = true
+  | [] => by simp [congTys]
+  | T :: Ts => by simp [congTys, congTys_iff (Ts := Ts)]
 
 theorem knTy_same {cs : List Constructor} {ss : List ADTSort} : ∀ (T : Ty),
     knTy ss (shSorts cs ss) (tcvSorts cs ss) T = true → sameTy cs ss T = true
@@ -334,6 +353,43 @@ theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.Fun
   rw [tcv_params hS hf'] at hv hw
   exact same_results hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
     (sameUpto_sameR hS) hf' (hTs qa hqa) (hU qa hqa) (hq _ hv) (hq _ hw) h
+
+/-- Types of `congTy` are of `SameTy` with any answers that agree with determination, whether or not
+functions are total. -/
+theorem sameTy_of_congTy {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty),
+    congTy (pCs P) (pSs P) T = true → SameTy (O.withAnswers qa) P T
+  | .FunctionType Ts U, h => by
+    simp only [congTy, Bool.and_eq_true, List.all_eq_true] at h
+    exact .of_step (.fn (argsTold_with hO hTW hqa (fun T hT => (h.1 T hT).2) fun T hT v =>
+      (has_type_sh hO hTW hTW _ T v [] (Nat.lt_succ_self _) (h.1 T hT).1).trans
+        ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (sh_fo (h.1 T hT).1), tcv_valTy⟩)
+      (sameTy_of_congTy hqa U h.2))
+  | .TupleType Ts, h => by
+    simp only [congTy, congTys_iff] at h
+    exact .of_step (.tuple fun T hT =>
+      have := List.sizeOf_lt_of_mem hT
+      sameTy_of_congTy hqa T (h T hT))
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h =>
+    .of_step (.fo (by simpa only [congTy] using h))
+
+/-- A type-checked closure is congruent where its parameters and its results are of `congTy`,
+whether or not functions are total. -/
+theorem congruent_of_congTy {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
+    (hT : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE : erase_all Ts = Ts)
+    (hTs : congTys (pCs P) (pSs P) Ts = true) (hU : congTy (pCs P) (pSs P) U = true) :
+    O.congruent P f = true :=
+  congruent_of_tcv hO hTW hf (fun _ hqa T hm => sameTy_of_congTy hO hTW hqa T (congTys_iff.1 hTs T hm))
+    (fun _ hqa => sameTy_of_congTy hO hTW hqa U hU)
+    fun _ h => tcvl_of_openTcv hTW (fun T hm => openTcv_tcvTy hO hTW (tcvTys_all.mp hT T hm)
+      (he hE hm)) (fun _ h => h) h
+where
+  he : ∀ {Ts : List Ty}, erase_all Ts = Ts → ∀ {T : Ty}, T ∈ Ts → erase T = T
+    | _ :: _, h, _, .head _ => by simp only [erase_all, List.cons.injEq] at h; exact h.1
+    | _ :: _, h, _, .tail _ hm => by
+      simp only [erase_all, List.cons.injEq] at h; exact he h.2 hm
 
 /-- Where functions are partial, a type-checked closure of a type of functions, whose parameters and
 results are of `SameTy`, is of the type, if its results are of the type of the results. -/

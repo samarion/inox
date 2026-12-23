@@ -194,7 +194,7 @@ theorem closure_admissible (z : Int) :
     rw [Intended.soundRest_resolve_eq hO.toSoundRest]
   simp only [admissible, decide_eq_true_eq]
   refine ⟨[.Instance "read" [] [Q] .IntegerType], ?_⟩
-  simp [instances_ok, prog, lookup_fun, zip_params, ids_fit_exactly, erase_all, erase, subst_types,
+  simp [comparing, comparable_type, instances_ok, prog, lookup_fun, zip_params, ids_fit_exactly, erase_all, erase, subst_types,
     subst_type, is_type, type_of, closure, body, value_checks, value_type, env_subst, param_types,
     captured_ctx, captured_check, param_ids, append_params, ctx_type, erase_type, selector_type,
     find_instance, type_of_list, lookup_sort, selector_types, field_type, all_same_type, occurs_free, occurs_free_params, occurs_free_types,

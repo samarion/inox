@@ -88,6 +88,77 @@ theorem tcv_of_valTy : ∀ (s : Nat) (T : Ty) (v : Value), sizeOf v < s → FoTy
       | (simp [FoTy, foTy] at hT; done)
       | exact .base (by simpa only [valTy] using h)
 
+theorem tcvl_of_noFn : ∀ {Ts : List Ty} {xs : List Value},
+    (∀ T ∈ Ts, ∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true → contains_function x = false → TCV O P T x) →
+      valTys (pCs P) (pSs P) Ts xs = true → (∀ x ∈ xs, contains_function x = false) → TCVL O P Ts xs
+  | [], [], _, _, _ => .nil
+  | [], _ :: _, _, h, _ | _ :: _, [], _, h, _ => by simp [valTys] at h
+  | T :: Ts, x :: xs, ih, h, hc => by
+    simp only [valTys, Bool.and_eq_true] at h
+    exact .cons (ih T (.head _) x (.head _) h.1 (hc x (.head _)))
+      (tcvl_of_noFn (fun U hU y hy => ih U (.tail _ hU) y (.tail _ hy)) h.2 fun y hy => hc y (.tail _ hy))
+
+/-- Values without functions of the shape of a type of `CmpTy` are values of type-checked closures
+of the type. -/
+theorem tcv_of_noFn : ∀ (T : Ty) (v : Value), CmpTy (pCs P) (pSs P) T →
+    valTy (pCs P) (pSs P) T v = true → contains_function v = false → TCV O P T v
+  | .RefinementType _ T _, v, hT, h, hc => by
+    have hT := hT.step
+    simp only [CmpStep] at hT
+    simp only [valTy] at h
+    exact .refine (tcv_of_noFn T v hT h hc)
+  | .TupleType Ts, v, hT, h, hc => by
+    have hT := hT.step
+    simp only [CmpStep] at hT
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
+    simp only [contains_function, any_no_closure_iff] at hc
+    exact .tuple (tcvl_of_noFn (fun T hm x hx =>
+      have := List.sizeOf_lt_of_mem hx
+      tcv_of_noFn T x (hT T hm)) h hc)
+  | .ADTType s tps, v, hT, h, hc => by
+    have hT := hT.step
+    simp only [CmpStep] at hT
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true] at h
+    split at h
+    · rename_i Fs hFs
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      simp only [contains_function, any_no_closure_iff] at hc
+      exact .adt hFs (tcvl_of_noFn (fun T hm x hx =>
+        have := List.sizeOf_lt_of_mem hx
+        tcv_of_noFn T x (hT.2 _ _ hFs T hm)) h.2 hc) h.1
+    · simp at h
+  | .SetType T, v, hT, h, hc => by
+    have hT := hT.step
+    simp only [CmpStep] at hT
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at h
+    simp only [contains_function, any_no_closure_iff] at hc
+    exact .set (tcve_iff.2 fun x hx =>
+      have := List.sizeOf_lt_of_mem hx
+      tcv_of_noFn T x hT (valAll_iff.mp h.1 x hx) (hc x hx)) h.2
+  | .MapType K V, v, hT, h, hc => by
+    have hT := hT.step
+    simp only [CmpStep] at hT
+    cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [contains_function, Bool.or_eq_false_iff] at hc
+    refine .map (tcvm_iff.2 fun a b hm => ?_) (tcv_of_noFn V _ hT.2 h.1.1.2 hc.2) ⟨h.1.2, h.2⟩
+    have hs := List.sizeOf_lt_of_mem hm
+    have hv := valMap_iff.mp h.1.1.1 _ hm
+    have hcb : contains_function b = false := by
+      rw [← Bool.not_eq_true]
+      intro hb
+      rw [← Bool.not_eq_true, any_contains_function_map_iff] at hc
+      exact hc.1 ⟨a, b, hm, .inr hb⟩
+    exact ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hT.1 hv.1, tcv_of_noFn V b hT.2 hv.2 hcb⟩
+  | .FunctionType _ _, v, hT, h, hc => by
+    cases v <;> simp_all [valTy, baseV, contains_function]
+  | .IntegerType, v, _, h, _ | .BooleanType, v, _, h, _ | .UnitType, v, _, h, _ | .CharType, v, _, h, _
+  | .RealType, v, _, h, _ | .StringType, v, _, h, _ | .BVType _ _, v, _, h, _ | .FPType _ _, v, _, h, _
+  | .RoundingModeType, v, _, h, _ | .TypeParameter _, v, _, h, _ => .base (by simpa only [valTy] using h)
+  | .BagType _, _, hT, _, _ | .PropType, _, hT, _, _ | .PiType _ _, _, hT, _, _
+  | .SigmaType _ _, _, hT, _, _ => by have := hT.step; simp [CmpStep] at this
+termination_by T v => (sizeOf v, sizeOf T)
+decreasing_by all_goals first | decreasing_tactic | (subst_vars; simp_wf; left; simp only [MapEntry.MapEntry.sizeOf_spec] at *; omega)
+
 theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
     TRL O P Ts xs ys → TCVL O P Ts xs
   | _, _, _, _, .nil => .nil
@@ -147,6 +218,15 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
     have hs := (‹Side _ (CtxBound Γ _ _ ∧ CtxBound Γ _ _)›).out L h1
     exact ⟨.prop Γ hfv hs.1 hv.1, .prop Γ hfv hs.2 hv.2⟩
   | _, _, _, _, .set h hok, hL => ⟨.set (treq_tcv h hL).1 hok.1, .set (treq_tcv h hL).2 hok.2⟩
+  | _, _, _, _, .setS hT hx hy h hm hok, hL => by
+    have hv := treq_tcv h hL
+    refine ⟨.set (tcve_iff.2 fun x hx' => ?_) hok.1, .set (tcve_iff.2 fun y hy' => ?_) hok.2⟩
+    · obtain ⟨y, -, h | h⟩ := hm.1 x hx'
+      · exact tcve_iff.1 hv.1 x (List.of_mem_zip h).1
+      · exact tcv_of_noFn _ _ hT (valAll_iff.mp hx x hx') h.2.1
+    · obtain ⟨x, -, h | h⟩ := hm.2 y hy'
+      · exact tcve_iff.1 hv.2 y (List.of_mem_zip h).2
+      · exact tcv_of_noFn _ _ hT (valAll_iff.mp hy y hy') h.2.2
   | _, _, _, _, .bag (hsd := _) h, hL => by
     have hv := trbq_tcv h hL
     obtain ⟨L, h1, -⟩ := hL
@@ -155,10 +235,10 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
   | _, _, _, _, .map h hd hok, hL =>
     ⟨.map (trmq_tcv h hL).1 (trq_tcv hd hL).1 ⟨hok.1, hok.2.2⟩,
       .map (trmq_tcv h hL).2 (trq_tcv hd hL).2 ⟨hok.2.1, hok.2.2⟩⟩
-  | _, _, _, _, .mapS _ h hd hok, hL => by
-    have hv := fun κ => trmq_tcv (h κ) hL
-    refine ⟨.map (tcvm_iff.2 fun k w hm => ?_) (trq_tcv hd hL).1 ⟨hok.1, hok.2.2⟩,
-      .map (tcvm_iff.2 fun k w hm => ?_) (trq_tcv hd hL).2 ⟨hok.2.1, hok.2.2⟩⟩
+  | _, _, _, _, .mapS hK h hd hok, hL => by
+    have hv := fun κ => trcq_tcv hK (h κ) hL
+    refine ⟨.map (tcvm_iff.2 fun k w hm => ?_) (trq_tcv hd hL).1 ⟨hok.1.1, hok.2.1⟩,
+      .map (tcvm_iff.2 fun k w hm => ?_) (trq_tcv hd hL).2 ⟨hok.1.2, hok.2.2⟩⟩
     · exact tcvm_iff.1 (hv _).1 k w (mem_clsE_self hm)
     · exact tcvm_iff.1 (hv _).2 k w (mem_clsE_self hm)
   | _, _, _, _, .refine h, hL => ⟨.refine (trq_tcv h hL).1, .refine (trq_tcv h hL).2⟩
@@ -198,6 +278,16 @@ theorem trmq_tcv : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P l
   | _, _, _, _, _, .cons h hv t, hL =>
     ⟨.cons (trq_tcv h hL).1 (trq_tcv hv hL).1 (trmq_tcv t hL).1,
       .cons (trq_tcv h hL).2 (trq_tcv hv hL).2 (trmq_tcv t hL).2⟩
+
+theorem trcq_tcv : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
+    FoTy P K → TRCq O P l K V d d' xs ys →
+    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
+    TCVM O P K V xs ∧ TCVM O P K V ys
+  | _, _, _, _, _, _, _, _, .same h, hL => trmq_tcv h hL
+  | _, _, _, _, _, _, _, hK, .left _ hk h, hL =>
+    ⟨.cons (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hK hk) (trq_tcv h hL).1 .nil, .nil⟩
+  | _, _, _, _, _, _, _, hK, .right _ hk h, hL =>
+    ⟨.nil, .cons (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hK hk) (trq_tcv h hL).2 .nil⟩
 end
 
 end

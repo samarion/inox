@@ -8,24 +8,33 @@ import Inox.Lowered.Eval
 # The typed terms of a query that is linked to its input
 
 The link gives each variable of the input the variable of the query that it is lowered to, and its
-kind (`Link.ctx`): `Link.qVars` are these variables. `queryTyped_of_env` proves that they have
+kind (`Link.ctx`): `qVars` are these variables. `qVarsTyped_low` proves that they have
 values of their types where the link lowers the values of the variables of a solution of the input
-(`EnvOk`), whose constraints then hold too.
+(`EnvOk`).
 -/
 
 namespace Inox.TypedTerms
 
 open Inox.Semantics Inox.Lowered Inox.Joined Inox.Bridge
 
-/-- The variables of the input `R` that the link `L` lowers to variables of the query, of the types
-`Γ`: each is one of them, or the signed view of an unsigned bit-vector. -/
-def qVars (R : InputRead) (L : Link) (Γ : List (Id × Ty)) : List QVar :=
-  R.vars.filterMap fun (x, _) => match R.vars.lookup x, L.ctx R x with
-    | some T, some (.Variable q, k) => (Γ.lookup q).map fun B => ⟨x, q, k, R.tyOf x T, B, B⟩
-    | some T, some (.BVUnsignedToSigned (.Variable q), k) => match Γ.lookup q with
-      | some (.BVType s w) => some ⟨x, q, k, R.tyOf x T, .BVType s w, .BVType true w⟩
+/-- The variables among `xs`, each with its type, that `Γc` lowers to variables of the query, of the
+types `Γ`: each is one of them, or the signed view of an unsigned bit-vector. -/
+def lowVars (Γc : Id → Option (Expr × LK)) (Γ : List (Id × Ty)) (xs : List (Id × Ty)) : List QVar :=
+  xs.filterMap fun (x, T) => match Γc x with
+    | some (.Variable q, k) => (Γ.lookup q).map fun B => ⟨x, q, k, T, B, B⟩
+    | some (.BVUnsignedToSigned (.Variable q), k) => match Γ.lookup q with
+      | some (.BVType s w) => some ⟨x, q, k, T, .BVType s w, .BVType true w⟩
       | _ => none
-    | _, _ => none
+    | _ => none
+
+/-- The variables of the input `R`, with the types that they have there. -/
+def inputVars (R : InputRead) : List (Id × Ty) :=
+  R.vars.filterMap fun (x, _) => (R.vars.lookup x).map fun T => (x, R.tyOf x T)
+
+/-- The variables of the input `R` that the link `L` lowers to variables of the query, of the types
+`Γ`. -/
+def qVars (R : InputRead) (L : Link) (Γ : List (Id × Ty)) : List QVar :=
+  lowVars (L.ctx R) Γ (inputVars R)
 
 theorem lookup_tyOf (R : InputRead) (x : Id) (T : Ty) : ∀ {xs : List (Id × Ty)},
     xs.lookup x = some T → (xs.map fun p => (p.1, R.tyOf p.1 p.2)).lookup x = some (R.tyOf x T)
@@ -37,38 +46,23 @@ theorem lookup_tyOf (R : InputRead) (x : Id) (T : Ty) : ∀ {xs : List (Id × Ty
 
 variable [FunTyping] [FunCodes]
 
-theorem queryTyped_of_env {D : List Data} {G : Graph} {O : Oracle} {P : Program} {R : InputRead}
-    {L : Link} {K : Id → Option Id} {C : Codes} {CT : DCodes} {N : Id → Option (Id × List Ty × List LK)}
-    {Cd : Id → Value → Prop} {n : Int} {Γ : List (Id × Ty)} {vs : List Value}
-    {bs bs' : List Binding} (hsol : InputSolution O R vs)
-    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
-    (hEnv : EnvOk G O P K C N Cd n (L.ctx R) (.Env [] bs) (.Env [] bs') CT)
+/-- Where `E` gives the variables `xs` values of their types, those of the query that `Γc` lowers
+them to have the lowerings of these. -/
+theorem qVarsTyped_low {D : List Data} {G : Graph} {O : Oracle} {P Ps : Program}
+    {K : CMap} {C : Codes} {CT : DCodes} {N : Id → List Ty → Option (Id × List LK)}
+    {Cd : Id → Value → Prop} {n : Int} {Γ : List (Id × Ty)} {Γc : Id → Option (Expr × LK)}
+    {E bs' : List Binding} {xs : List (Id × Ty)}
+    (hEnv : EnvOk G O P K C N Cd n Γc (.Env [] E) (.Env [] bs') CT)
+    (hxs : ∀ p ∈ xs, ∃ v, lookup_var E p.1 = .Ok v ∧ O.has_type Ps (.Env [] E) v p.2 = true)
     (hV : ∀ q A, Γ.lookup q = some A → ∃ w, lookup_var bs' q = .Ok w ∧ HasV D w A) :
-    QueryTyped D O R.program K C CT Γ (.Env [] bs') (qVars R L Γ) R.query := by
-  obtain ⟨hvs, bs0, hbs0, hq⟩ := hsol
-  rw [hbs] at hbs0
-  cases hbs0
-  refine ⟨bs, ?_, hq⟩
+    QVarsTyped D O Ps K C CT Γ E (.Env [] bs') (lowVars Γc Γ xs) := by
   intro c hc
-  obtain ⟨⟨x, T0⟩, -, hc⟩ := List.mem_filterMap.mp hc
-  have hty : ∀ T, R.vars.lookup x = some T → ∃ v, lookup_var bs x = .Ok v ∧
-      O.has_type R.program (.Env [] bs) v (R.tyOf x T) = true := by
-    intro T hT
-    obtain ⟨v, h1, h2⟩ := bind_lookup_typed
-      (Q := fun v T => O.has_type R.program (.Env [] bs) v T = true)
-      (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs (by rw [List.map_map]; exact hbs)
-      (by
-        rw [List.map_map]
-        refine hvs.imp fun {v T} h => ?_
-        rw [bindsOf_eq hbs] at h
-        rcases h with ⟨-, h, -⟩ | ⟨h, -⟩ <;> exact h) x (R.tyOf x T)
-      (lookup_tyOf R x T hT)
-    exact ⟨v, h1, h2⟩
-  simp only at hc
+  obtain ⟨⟨x, T⟩, hm, hc⟩ := List.mem_filterMap.mp hc
+  obtain ⟨v, hx, hv⟩ := hxs _ hm
+  simp only at hc hx hv
   split at hc
-  · next T q k hT hctx =>
+  · next q k hctx =>
     obtain ⟨B, hB, rfl⟩ := Option.map_eq_some_iff.mp hc
-    obtain ⟨v, hx, hv⟩ := hty T hT
     obtain ⟨v0, hx0, -, v', hvk, hfe⟩ := hEnv x _ _ hctx
     obtain ⟨u, hu, hA⟩ := hV q B hB
     have hy := hfe n (Int.le_refl _)
@@ -80,11 +74,10 @@ theorem queryTyped_of_env {D : List Data} {G : Graph} {O : Oracle} {P : Program}
     rw [hx] at hx0
     cases hx0
     exact ⟨hB, v, _, _, hx, hu, rfl, hA, ⟨hv, vk_all hvk⟩, hvk⟩
-  · next T q k hT hctx =>
+  · next q k hctx =>
     split at hc
     · next s w hB =>
       cases hc
-      obtain ⟨v, hx, hv⟩ := hty T hT
       obtain ⟨v0, hx0, -, v', hvk, hfe⟩ := hEnv x _ _ hctx
       obtain ⟨u, hu, hA⟩ := hV q _ hB
       have hy := hfe n (Int.le_refl _)
@@ -102,5 +95,24 @@ theorem queryTyped_of_env {D : List Data} {G : Graph} {O : Oracle} {P : Program}
       | _ => cases hy
     · cases hc
   · cases hc
+
+omit [FunCodes] in
+/-- A solution of an input gives its variables values of their types. -/
+theorem inputVars_typed {O : Oracle} {R : InputRead} {vs : List Value} {bs : List Binding}
+    (hsol : InputSolution O R vs) (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
+    ∀ p ∈ inputVars R, ∃ v, lookup_var bs p.1 = .Ok v ∧
+      O.has_type R.program (.Env [] bs) v p.2 = true := by
+  intro p hp
+  obtain ⟨⟨x, T0⟩, -, hp⟩ := List.mem_filterMap.mp hp
+  obtain ⟨T, hT, rfl⟩ := Option.map_eq_some_iff.mp hp
+  exact bind_lookup_typed
+    (Q := fun v T => O.has_type R.program (.Env [] bs) v T = true)
+    (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs (by rw [List.map_map]; exact hbs)
+    (by
+      rw [List.map_map]
+      refine hsol.1.imp fun {v T} h => ?_
+      rw [bindsOf_eq hbs] at h
+      rcases h with ⟨-, h, -⟩ | ⟨h, -⟩ <;> exact h) x (R.tyOf x T)
+    (lookup_tyOf R x T hT)
 
 end Inox.TypedTerms

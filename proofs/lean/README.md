@@ -35,7 +35,7 @@ of most constraints over floating-point numbers, is refused unless the checker
 is run with `--trusted` (so is `inox-solution`). Logos then reads each trusted
 step as an assumption of what it concludes, and `TermSteps.check` takes these
 as assumptions of the proof besides the clauses. The theorems that rest on the
-proof (from `no_good_model_of_accept` to `no_input_solution`) take as a
+proof (from `no_good_model_of_accept` to `no_input_solution_rules`) take as a
 hypothesis that what they conclude holds in every model
 (`TermSteps.TrustedHold`), which holds of a proof without any.
 

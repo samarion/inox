@@ -4,7 +4,10 @@ import Inox.TypedTerms.Literals
 import Inox.TypedTerms.Negation
 import Inox.TypedTerms.PredKinds
 import Inox.TypedTerms.Query
+import Inox.TypedTerms.Leaves
+import Inox.TypedTerms.MapParts
 import Inox.TypedTerms.SetParts
+import Inox.TypedTerms.SymTypes
 import Inox.Reached.Total
 import Inox.Joined.TypingGraphTy
 
@@ -26,9 +29,12 @@ one that holds, unless `z` holds the lowering of a value of `T` (`RecOk`):
   the sort gives it, for each constructor of the input, where each field is in scope of the types
   of those after it, and likewise the components of tuples and of dependent tuples;
 - a type parameter is what it stands for, in its own type environment;
-- a set of primitive values is of a type of sets where it is empty, or where the element that Logos
-  chooses of it and the others are of the types that they should be, and the empty set, a set of one
-  element and a union are where their parts are (`setAlts`);
+- a set is of a type of sets where it is empty, or where the element that Logos chooses of it and the
+  others are of the types that they should be, and the empty set, a set of one element and a union are
+  where their parts are, for elements that the semantics compares where they have no functions
+  (`setAlts`);
+- a map is of a type of maps where the keys, the values and the maps that it is made of are, for keys
+  that the lowering keeps apart (`mapAlts`);
 - a value is of any type, functions too, that a typing symbol of the query says it is of.
 -/
 
@@ -52,30 +58,6 @@ def fieldT (s : native_String) (dd : SmtDatatypeDecl) (i : Nat) (z : SmtTerm) (j
   match spineC z with
   | some (_, as) => (as[j]?).getD (.Apply (.DtSel s dd i j) z)
   | none => .Apply (.DtSel s dd i j) z
-
-/-- The number of arguments of an application. -/
-def nApp : SmtValue → Nat
-  | .Apply f _ => nApp f + 1
-  | _ => 0
-
-theorem nApp_applyVs : ∀ (as : List SmtValue) (f : SmtValue),
-    nApp (applyVs f as) = nApp f + as.length
-  | [], _ => rfl
-  | a :: as, f => by
-    show nApp (applyVs (.Apply f a) as) = _
-    rw [nApp_applyVs as (.Apply f a)]
-    simp only [nApp, List.length_cons]
-    omega
-
-theorem applyVs_cons_inj {s s' : native_String} {dd dd' : SmtDatatypeDecl} {i i' : Nat}
-    {as bs : List SmtValue}
-    (h : applyVs (.DtCons s dd i) as = applyVs (.DtCons s' dd' i') bs) :
-    (s, dd, i) = (s', dd', i') ∧ as = bs := by
-  have hl := congrArg nApp h
-  simp only [nApp_applyVs, nApp, Nat.zero_add] at hl
-  obtain ⟨h1, h2⟩ := applyVs_inj _ _ _ _ hl h
-  cases h1
-  exact ⟨rfl, h2⟩
 
 theorem spineC_plain {f : SmtTerm} (h : (spineC f).isSome = true) : plainHead f = true := by
   cases f <;> first | rfl | simp [spineC] at h
@@ -153,26 +135,47 @@ def ctxK (tenv : List TypeBinding) : List CVar → List (Id × SK)
     | some k => (c.x, k) :: ctxK tenv cs
     | none => (ctxK tenv cs).filter fun p => !decide (p.1 = c.x)
 
+/-- What is known of the applications of the variable `y` of a context to arguments: the conditions
+under which one may have no value, the term of the query that holds its value where it has one, and
+the kind of the value. -/
+abbrev AppWays := List TypeBinding → List CVar → Id → List Expr → List (List SmtTerm × SmtTerm × SK)
+
 /-- What `build` reads: the datatypes of the query, the functions, the constructors and
 the sorts of the input, the names of
-the constructors that these are lowered to, the functions of the query and its typing symbols, the
-functions of the input whose calls have values, and the translation of its predicates. -/
+the constructors that these are lowered to at their type arguments, the functions of the query and its typing symbols, the
+functions of the input whose calls have values, the translation of its predicates, and the
+applications of function values that the query has. -/
 structure BuildSig where
   data : List Data
   funs : List FunDef
   ctors : List Constructor
   sorts : List ADTSort
-  names : Id → Option Id
+  names : CMap
   sigs : List Sig
   tys : List (Id × LK × Ty)
   fk : GFK
   pr : PredTr
   /-- the types whose typing symbols read all the codes of function values (`CodesAtTy`) -/
   allC : Ty → Bool
+  /-- the types of the query of the lowerings that the typing symbols of the types hold of, where these
+  say so (`Mng.ty`) -/
+  typed : Ty → Option Ty
+  /-- the types whose values without functions the semantics compares by their normal forms (`CmpOk`) -/
+  cmp : List TypeBinding → Ty → Bool
+  /-- the types and the kinds of the keys of the maps whose typings are concluded (`KeyOk`) -/
+  key : List TypeBinding → Ty → LK → Bool
+  /-- the functions to the constant maps of their argument, with the types of the keys and of the values -/
+  consts : Id → Option (Ty × Ty)
+  /-- the types, the kinds of their typing symbols, the kinds and the types of the query whose values are
+  lowered to values of that type (`UpOk`) -/
+  up : Ty → LK → LK → Ty → Bool
+  /-- the ways to know a refinement that applies the value (`AppsOk`) -/
+  apps : AppWays := fun _ _ _ _ => []
 
 /-- The conditions under which a term may not hold a value of a type, in several ways, for a term
-whose value is of a type of the query. The flag asks for a value of that type. -/
-abbrev Alts := Bool → List TypeBinding → List CVar → SmtTerm → Ty → Ty → List (List SmtTerm)
+whose value is of a type of the query, and is the lowering at a kind. The flag asks for a value of
+that type, with codes that the dispatchers accept. -/
+abbrev Alts := Bool → List TypeBinding → List CVar → SmtTerm → LK → Ty → Ty → List (List SmtTerm)
 
 /-- The most ways that are kept. -/
 def altCap : Nat := 8
@@ -181,17 +184,18 @@ def altCap : Nat := 8
 def occursP (x : Id) (ps : List Param) : Bool :=
   ps.any fun | .Param _ T => (fvT T).contains x
 
-/-- The conditions of the values of the parameters `ps`, of the types `As` of the query, whose
-terms are `sel j`, `sel (j + 1)`, …: each in the scope of those before it that it mentions. -/
+/-- The conditions of the values of the parameters `ps`, of the kinds `ks` and of the types `As` of
+the query, whose terms are `sel j`, `sel (j + 1)`, …: each in the scope of those before it that it
+mentions. -/
 def fieldAlts (rec : Alts) (full : Bool) (sel : Nat → SmtTerm) (tenv : List TypeBinding) :
-    List CVar → Nat → List Param → List Ty → List (List SmtTerm)
-  | _, _, [], [] => [[]]
-  | ctx, j, .Param x T :: ps, A :: As =>
+    List CVar → Nat → List LK → List Param → List Ty → List (List SmtTerm)
+  | _, _, [], [], [] => [[]]
+  | ctx, j, k :: ks, .Param x T :: ps, A :: As =>
     let dep := occursP x ps
     let rest := fieldAlts rec full sel tenv
-      (if dep then ⟨x, .any, T, A, sel j⟩ :: ctx else ctx) (j + 1) ps As
-    ((rec (full || dep) tenv ctx (sel j) T A).flatMap fun G => rest.map (G ++ ·)).take altCap
-  | _, _, _, _ => []
+      (if dep then ⟨x, k, T, A, sel j⟩ :: ctx else ctx) (j + 1) ks ps As
+    ((rec (full || dep) tenv ctx (sel j) k T A).flatMap fun G => rest.map (G ++ ·)).take altCap
+  | _, _, _, _, _ => []
 
 /-- The condition that `z` is not of the constructor `(s, dd, i)`, or none where it is an
 application of it; nothing where it is one of another. -/
@@ -210,47 +214,74 @@ def selDepth : SmtTerm → Nat
 without invariant, for each constructor of the datatype `n` of the query, but for terms under more
 than two selections, which would not end. -/
 def adtAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) (z : SmtTerm)
-    (sI : Id) (args : List Ty) (n : Id) : List (List SmtTerm) :=
+    (k : LK) (sI : Id) (args : List Ty) (n : Id) : List (List SmtTerm) :=
   match findData c.data n, lookup_sort c.sorts sI with
   | some d, .Ok (.Sort _ tparams none _) => if 2 < selDepth z then [] else (List.range d.ctors.length).flatMap fun i =>
     match d.ctors[i]?, ctorCond z (nm d.name) d.decl i with
     | some (c', fs'), some cond =>
-      match c.ctors.find? fun | .Constructor cn s _ => c.names cn == some c' && s == sI with
+      match c.ctors.find? fun
+        | .Constructor cn s _ =>
+          c.names cn (erase_all (Intended.resolveA tenv args)) == some c' && s == sI with
       | some (.Constructor cn _ _) => match lookup_ctor c.ctors cn with
         | .Ok (.Constructor _ s1 fields) =>
-          if s1 = sI ∧ c.names cn = some c' then
-            (fieldAlts rec full (fieldT (nm d.name) d.decl i z) (bind_types tparams args tenv) [] 0
-              fields (fs'.map Prod.snd)).map (cond ++ ·)
-          else []
+          match fieldKinds c.names k cn (erase_all (Intended.resolveA tenv args)) fs'.length with
+          | some ks => if s1 = sI ∧ c.names cn (erase_all (Intended.resolveA tenv args)) = some c' then
+              (fieldAlts rec full (fieldT (nm d.name) d.decl i z) (bind_types tparams args tenv) []
+                0 ks fields (fs'.map Prod.snd)).map (cond ++ ·)
+            else []
+          | none => []
         | _ => []
       | none => []
     | _, _ => []
   | _, _ => []
 
-/-- The conditions that a typing symbol of the type `T`, of a kind that `kOk` accepts, does not hold
-of `z`, of one symbol at most. -/
-def symsFor (kOk : LK → Bool) (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (T A : Ty) :
+/-- The conditions that a typing symbol of the type `T`, of a kind and of a type that `kOk` accepts, does
+not hold of `z`, of one symbol at most. The symbol of a type of function values other than its own erasure
+also holds of function values whose typing isn't determined (`Inox.Joined.OpenAt`). -/
+def symsFor (kOk : LK → Ty → Bool) (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (T A : Ty) :
     List (List SmtTerm) :=
   (c.tys.filterMap fun (g, _) =>
     match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
-    | some (_, k, T'), some s => match s.params.map Prod.snd with
+    | some (_, k', T'), some s => match s.params.map Prod.snd with
       | [B] =>
-        if !s.prop && tyBeq B A && kOk k && sameClosed tenv T T' then
+        if !s.prop && tyBeq B A && kOk k' T' && sameClosed tenv T T' &&
+            (!Inox.Joined.isFnTy T' || tyEq 100 (erase T') T') then
           some [.not (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)]
         else none
       | _ => none
     | _, _ => none).take 1
 
-/-- The condition that a typing symbol of the type `T` does not hold of `z`. -/
-def symAlts (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (T A : Ty) :
-    List (List SmtTerm) := symsFor (kindLe · .any) c tenv z T A
+/-- The typing symbols of the type `T'` and of the kind `k'` say of a term of the type `A` of the query that it
+holds the lowering, at the kind `k`, of a value of the type, which is of the type `A` where `full` asks for it. -/
+def holdsKind (c : BuildSig) (full : Bool) (k : LK) (A : Ty) (k' : LK) (T' : Ty) : Bool :=
+  k'.noFn && if full then symTy c.cmp c.up false T' k' k A else kindLe k' k
 
-/-- The condition that a typing symbol of the sets of `U` does not hold of the set `z` of primitive
-values of the type `A`. -/
-def setSyms (c : BuildSig) (tenv : List TypeBinding) (U A : Ty) (z : SmtTerm) :
+/-- `holdsKind` for the elements of sets, at the kind `e`. -/
+def holdsElemKind (c : BuildSig) (full : Bool) (U A : Ty) (e : LK) (k' : LK) (T' : Ty) : Bool :=
+  setSymKind full U A e k' || full && match k', T' with
+    | .mset _ e', .SetType U' => e'.noFn && symTy c.cmp c.up false U' e' e A
+    | _, _ => false
+
+theorem holdsElemKind_noFn {c : BuildSig} {full : Bool} {U A : Ty} {e k' : LK} {T' : Ty}
+    (h : holdsElemKind c full U A e k' T' = true) : k'.noFn = true := by
+  simp only [holdsElemKind, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with h | ⟨-, h⟩
+  · exact setSymKind_noFn h
+  · split at h
+    · simp only [Bool.and_eq_true] at h; simpa only [LK.noFn] using h.1
+    · cases h
+
+/-- The condition that a typing symbol of the type `T`, of a kind that `holdsKind` accepts, does not hold
+of `z`. -/
+def symAlts (c : BuildSig) (full : Bool) (tenv : List TypeBinding) (z : SmtTerm) (k : LK) (T A : Ty) :
+    List (List SmtTerm) := symsFor (holdsKind c full k A) c tenv z T A
+
+/-- The condition that a typing symbol of the sets of `U` does not hold of the set `z` of values of the
+type `A`, for elements of the kind `e`. -/
+def setSyms (c : BuildSig) (full : Bool) (tenv : List TypeBinding) (e : LK) (U A : Ty) (z : SmtTerm) :
     List (List SmtTerm) :=
   if decide (__smtx_typeof z = trT c.data (.SetType A)) then
-    symsFor (setKind · A) c tenv z (.SetType U) (.SetType A)
+    symsFor (holdsElemKind c full U A e) c tenv z (.SetType U) (.SetType A)
   else []
 
 /-- Each way of `L1` with each of `L2`. -/
@@ -264,70 +295,29 @@ def partAlts (T : SmtType) (one sym : SmtTerm → List (List SmtTerm)) :
   | .set_empty T' => if T' = T then [[]] else []
   | .set_singleton a => one a
   | .set_union a b =>
-    bothAlts (sym a ++ partAlts T one sym a) (sym b ++ partAlts T one sym b)
+    if __smtx_typeof a = .Set T ∧ __smtx_typeof b = .Set T then
+      bothAlts (sym a ++ partAlts T one sym a) (sym b ++ partAlts T one sym b)
+    else []
   | _ => []
 
-/-- The conditions under which the set `z` of primitive values may not be one of elements of the
-type `U`: by its parts, that it is not empty, and those of the element that Logos chooses of it and
-of the others. -/
-def setAlts (c : BuildSig) (rec : Alts) (tenv : List TypeBinding) (ctx : List CVar) (z : SmtTerm)
-    (U A : Ty) : List (List SmtTerm) :=
-  if primOn U A then
-    let T := trT c.data A
-    let one := fun a => if decide (__smtx_typeof a = T) then rec true tenv ctx a U A else []
-    let ch := SmtTerm.map_diff z (.set_empty T)
-    partAlts T one (setSyms c tenv U A) z ++ [[.not (.eq z (.set_empty T))]] ++
-      bothAlts (setSyms c tenv U A (.set_minus z (.set_singleton ch))) (one ch)
-  else []
-
-/-- One step of `build`, without the typing symbols of `T` itself. -/
-def buildStep (c : BuildSig) (rec : Alts) : Alts := fun full tenv ctx z T A =>
-  match T, A with
-  | .IntegerType, .IntegerType => [[]]
-  | .BooleanType, .BooleanType => [[]]
-  | .BVType s w, .BVType s' w' => if s = s' ∧ w = w' then [[]] else []
-  | .RefinementType y U p, A =>
-    let ctx' := ⟨y, .any, U, A, z⟩ :: ctx
-    match (negs tenv.isEmpty c.funs c.fk 32 (ctxK tenv ctx') p).bind
-        (allSome fun q => ((c.pr tenv ctx' q).head?.map ([·]))) with
-    | some ts => (rec true tenv ctx z U A).map (· ++ ts)
-    | none => []
-  | .TypeParameter x, A => match lookup_type tenv x with
-    | some (.TypeBinding _ U uenv) => rec full uenv [] z U A
-    | none => []
-  | .TupleType Ts, .TupleType As => match trT c.data (.TupleType As) with
-    | .Datatype s dd =>
-      if Ts.all fun T => !(fvT T).contains "" then
-        fieldAlts rec full (fieldT s dd 0 z) tenv ctx 0 (Ts.map (.Param "")) As
-      else []
-    | _ => []
-  | .SigmaType ps U, .TupleType As => match trT c.data (.TupleType As) with
-    | .Datatype s dd => fieldAlts rec full (fieldT s dd 0 z) tenv ctx 0 (ps ++ [.Param "" U]) As
-    | _ => []
-  | .ADTType sI args, .ADTType n [] => adtAlts c rec full tenv z sI args n
-  | .SetType U, .SetType A => setAlts c rec tenv ctx z U A
-  | _, _ => []
-
-/-- The conditions under which `z`, a value of the type `A` of the query, may not hold a value of
-the type `T` of the input, where the variables of `ctx` have the values of their terms, to the
-depth `n`: in several ways, each with a condition that holds then. -/
-def build (c : BuildSig) : Nat → Alts
-  | 0 => fun _ _ _ _ _ _ => []
-  | n + 1 => fun full tenv ctx z T A =>
-    (if full then [] else symAlts c tenv z T A) ++ buildStep c (build c n) full tenv ctx z T A
-
-mutual
-/-- The lowerings of values of the type `A` of the query are of the kind `k`. -/
-def anyTo : LK → Ty → Bool
-  | .tuple ks, .TupleType As => anyTos ks As
-  | .set (.prim p), .SetType A | .mset (.prim p), .SetType A => decide (collPrim A = some p)
-  | k, _ => kindLe .any k
-/-- `anyTo` of the components of a tuple. -/
-def anyTos : List LK → List Ty → Bool
-  | [], [] => true
-  | k :: ks, A :: As => anyTo k A && anyTos ks As
-  | _, _ => false
-end
+/-- The conditions under which the set `z` may not be, at the kind `k`, one of elements of the type
+`U`: by its parts, that it is not empty, and those of the element that Logos chooses of it and of the
+others. -/
+def setAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) (ctx : List CVar)
+    (z : SmtTerm) (k : LK) (U A : Ty) : List (List SmtTerm) :=
+  match setKind k with
+  | some e0 =>
+    let e := elemKind A e0
+    if c.cmp tenv U then
+      let T := trT c.data A
+      let one := fun a =>
+        if decide (__smtx_typeof a = T) then rec full tenv ctx a e U A else []
+      let sym := setSyms c full tenv e U A
+      let ch := SmtTerm.map_diff z (.set_empty T)
+      partAlts T one sym z ++ [[.not (.eq z (.set_empty T))]] ++
+        bothAlts (sym (.set_minus z (.set_singleton ch))) (one ch)
+    else []
+  | none => []
 
 mutual
 /-- No real nor function value is in the type (`Inox.Bridge.NoReal`). -/
@@ -342,6 +332,89 @@ def noRealTs : List Ty → Bool
   | [] => true
   | T :: Ts => noRealT T && noRealTs Ts
 end
+
+/-- No real nor function value is among the fields of the datatypes `D`. -/
+def realFreeT (D : List Data) : Bool :=
+  D.all fun d => d.ctors.all fun c => c.2.all fun f => noRealT f.2
+
+/-- The argument of a constant map of keys of the type `A` and values of the type `B` of the query, which
+is a call of a function of `consts`. -/
+def constArg (c : BuildSig) (A B : Ty) : SmtTerm → Option SmtTerm
+  | .Apply (.UConst n T) a =>
+    match c.sigs.find? fun s => decide (nm s.name = n ∧ (s.toDef c.data).ty = T) with
+    | some s => match s.params.map Prod.snd, c.consts s.name with
+      | [V], some (K, _) => if !s.prop && tyBeq V B && tyBeq K A then some a else none
+      | _, _ => none
+    | none => none
+  | _ => none
+
+/-- The conditions of a map of the sort `T` by its parts, from those of its keys, of its values and of
+the maps that it is made of, where `cst` gives the arguments of constant maps. -/
+def mapPartAlts (T : SmtType) (key val sym : SmtTerm → List (List SmtTerm))
+    (cst : SmtTerm → Option SmtTerm) : SmtTerm → List (List SmtTerm)
+  | .store m a v =>
+    if __smtx_typeof m = T then
+      bothAlts (sym m ++ mapPartAlts T key val sym cst m) (bothAlts (key a) (val v))
+    else []
+  | z => match cst z with
+    | some a => val a
+    | none => []
+
+/-- The conditions under which the map `z` may not be, at the kind `k`, one of keys of the type `U` and
+values of the type `W`: those of the keys and the values that it is made of. Every value of a model at
+the types `A` and `B` of the query is one of Inox where no real is among them. -/
+def mapAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) (ctx : List CVar)
+    (z : SmtTerm) (k : LK) (U W A B : Ty) : List (List SmtTerm) :=
+  match mapKinds k with
+  | some (a0, b) =>
+    let a := elemKind A a0
+    if c.key tenv U a && realFreeT c.data && noRealT A && noRealT B then
+      let one := fun k T A y =>
+        if decide (__smtx_typeof y = trT c.data A) then rec full tenv ctx y k T A else []
+      mapPartAlts (trT c.data (.MapType A B)) (one a U A) (one b W B)
+        (fun m => if full then [] else symsFor (fun k _ => mapSymKind a b k) c tenv m (.MapType U W) (.MapType A B))
+        (constArg c A B) z
+    else []
+  | none => []
+
+/-- One step of `build`, without the typing symbols of `T` itself. -/
+def buildStep (c : BuildSig) (rec : Alts) : Alts := fun full tenv ctx z k T A =>
+  match T, A with
+  | .IntegerType, .IntegerType => if Sub .int k then [[]] else []
+  | .BooleanType, .BooleanType => if Sub .bool k then [[]] else []
+  | .BVType s w, .BVType s' w' =>
+    if s = s' ∧ w = w' ∧ Sub (.bv s w) k = true then [[]] else leafAlts c.data z k T A
+  | .RefinementType y U p, A =>
+    let ctx' := ⟨y, k, U, A, z⟩ :: ctx
+    match (negs tenv.isEmpty c.funs c.fk 32 (ctxK tenv ctx') p).bind
+        (allSome fun q => ((c.pr tenv ctx' q).head?.map ([·]))) with
+    | some ts => (rec true tenv ctx z k U A).map (· ++ ts)
+    | none => []
+  | .TypeParameter x, A => match lookup_type tenv x with
+    | some (.TypeBinding _ U uenv) => rec full uenv [] z k U A
+    | none => leafAlts c.data z k T A
+  | .TupleType Ts, .TupleType As => match trT c.data (.TupleType As), tupKinds k As.length with
+    | .Datatype s dd, some ks =>
+      if Ts.all fun T => !(fvT T).contains "" then
+        fieldAlts rec full (fieldT s dd 0 z) tenv ctx 0 ks (Ts.map (.Param "")) As
+      else []
+    | _, _ => []
+  | .SigmaType ps U, .TupleType As => match trT c.data (.TupleType As), tupKinds k As.length with
+    | .Datatype s dd, some ks =>
+      fieldAlts rec full (fieldT s dd 0 z) tenv ctx 0 ks (ps ++ [.Param "" U]) As
+    | _, _ => []
+  | .ADTType sI args, .ADTType n [] => adtAlts c rec full tenv z k sI args n
+  | .SetType U, .SetType A => setAlts c rec full tenv ctx z k U A
+  | .MapType U W, .MapType A B => mapAlts c rec full tenv ctx z k U W A B
+  | _, _ => leafAlts c.data z k T A
+
+/-- The conditions under which `z`, a value of the type `A` of the query, may not hold a value of
+the type `T` of the input that it is the lowering of at the kind `k`, where the variables of `ctx` have the values of their terms, to the
+depth `n`: in several ways, each with a condition that holds then. -/
+def build (c : BuildSig) : Nat → Alts
+  | 0 => fun _ _ _ _ _ _ _ => []
+  | n + 1 => fun full tenv ctx z k T A =>
+    symAlts c full tenv z k T A ++ buildStep c (build c n) full tenv ctx z k T A
 
 mutual
 theorem noRealT_sound : ∀ {T : Ty}, noRealT T = true → NoReal T
@@ -362,10 +435,6 @@ theorem noRealTs_sound : ∀ {Ts : List Ty}, noRealTs Ts = true → NoReals Ts
     simpa only [NoReals] using ⟨noRealT_sound h.1, noRealTs_sound h.2⟩
 end
 
-/-- No real nor function value is among the fields of the datatypes `D`. -/
-def realFreeT (D : List Data) : Bool :=
-  D.all fun d => d.ctors.all fun c => c.2.all fun f => noRealT f.2
-
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols, each from
 the conditions that `alts` gives. A condition on literals that never holds is left out: the clause for
 `1` and the integers above zero is its typing, without `(not (> 1 0))`. -/
@@ -374,10 +443,11 @@ def altsClauses (c : BuildSig) (alts : Alts) (ks : List SmtTerm) : List SmtTerm 
     match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
     | some (_, k, T), some s => match s.params.map Prod.snd with
       | [B] =>
-        if !s.prop && realFreeT c.data && noRealT B && anyTo k B && c.allC T then
+        if !s.prop && realFreeT c.data && noRealT B && c.allC T &&
+            (c.typed T).all (tyBeq · B) then
           ks.flatMap fun z =>
             if decide (__smtx_typeof z = trT c.data B) && decide (__smtx_typeof z ≠ .None) then
-              (alts (!kindLe .any k) [] [] z T B).filterMap fun L =>
+              (alts (c.typed T).isSome [] [] z k T B).filterMap fun L =>
                 let t := orAll (L.filter (!refuted ·)) (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
                 if __smtx_typeof t = .Bool then some t else none
             else []
@@ -435,23 +505,20 @@ variable [FunTyping] [FunCodes] {c : BuildSig} {O : Oracle}
 def AtTy (D : List Data) (M : SmtModel) (z : SmtTerm) (A : Ty) : Prop :=
   ∃ w, HasV D w A ∧ __smtx_model_eval M z = trV D w
 
-/-- `z` holds the lowering of a value of the type `T` of the input, which is of the type `A` of the
-query where `full` says so. -/
-def Got (D : List Data) (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (M : SmtModel)
-    (full : Bool) (E : Env) (z : SmtTerm) (T A : Ty) : Prop :=
-  ∃ v w, __smtx_model_eval M z = trV D w ∧ (full = true → HasV D w A) ∧
-    O.has_type P E v T = true ∧ VR K C v w
+/-- `z` holds the lowering at the kind `k` of a value of the type `T` of the input, which is of the
+type `A` of the query, with codes that the dispatchers accept, where `full` says so. -/
+def Got (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
+    (M : SmtModel) (full : Bool) (E : Env) (z : SmtTerm) (k : LK) (T A : Ty) : Prop :=
+  ∃ v w, __smtx_model_eval M z = trV D w ∧ (full = true → HasV D w A ∧ VK K C k v w CT) ∧
+    O.has_type P E v T = true ∧ VK K C k v w
 
 /-- One of the conditions holds, or the term holds a value of the type. -/
-def RecOk (D : List Data) (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+def RecOk (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (M : SmtModel) (rec : Alts) : Prop :=
-  ∀ full tenv ctx bs z T A G, CtxOk D O P K C CT M tenv ctx bs → AtTy D M z A →
-    G ∈ rec full tenv ctx z T A →
-    (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨ Got D O P K C M full (.Env tenv bs) z T A
-
-theorem trV_tuple_congr {D : List Data} {ws ws' : List Value}
-    (h : ws'.map (trV D) = ws.map (trV D)) : trV D (.TupleV ws') = trV D (.TupleV ws) := by
-  simp only [trV, trVl_eq, trVs_eq, h]
+  ∀ full tenv ctx bs z k T A G, CtxOk D O P K C CT M tenv ctx bs → AtTy D M z A →
+    G ∈ rec full tenv ctx z k T A →
+    (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+      Got D O P K C CT M full (.Env tenv bs) z k T A
 
 /-- The components of a tuple of the query, as terms, have their values. -/
 theorem tuple_fields {D : List Data} (hD : DataOk D) {z : SmtTerm} {ws : List Value}
@@ -468,67 +535,23 @@ theorem tuple_fields {D : List Data} (hD : DataOk D) {z : SmtTerm} {ws : List Va
   rw [Nat.zero_add]
   exact fieldT_eval (by rw [he, trV_tuple hD hf hvs]) (by simp [hi]) (eval_tupSel hD he hA hT hi)
 
-theorem vks_of_anyTos {D : List Data} {K : Id → Option Id} : ∀ {ks : List LK} {As : List Ty}
-    {vs ws : List Value}, (∀ k ∈ ks, ∀ A v w, HasV D w A → anyTo k A = true → VR K C v w →
-      VK K C k v w) → anyTos ks As = true → List.Forall₂ (HasV D) ws As → VRs K C vs ws →
-      VKs K C ks vs ws
-  | [], [], _, _, _, _, .nil, .nil => trivial
-  | k :: ks, A :: As, _, _, h, ha, .cons hw hws, .cons hr hrs => by
-    simp only [anyTos, Bool.and_eq_true] at ha
-    exact ⟨h k List.mem_cons_self _ _ _ hw ha.1 hr,
-      vks_of_anyTos (fun k hk => h k (List.mem_cons_of_mem _ hk)) ha.2 hws hrs⟩
-  | [], _ :: _, _, _, _, ha, _, _ | _ :: _, [], _, _, _, ha, _, _ => by simp [anyTos] at ha
-
-/-- A lowering is one of each kind that `anyTo` accepts for its type. -/
-theorem vk_of_anyTo {D : List Data} {K : Id → Option Id} (k : LK) (A : Ty) (v w : Value)
-    (hw : HasV D w A) (ha : anyTo k A = true) (hr : VR K C v w) : VK K C k v w := by
-  by_cases hk : kindLe .any k = true
-  · exact kindLe_sound (k := .any) hk hr
-  cases k with
-  | tuple ks =>
-    cases A with
-    | TupleType As =>
-      simp only [anyTo] at ha
-      obtain ⟨ws, rfl, hvs⟩ := hasV_tuple hw
-      cases hr with
-      | prim h => simp [Inox.Encoded.IsPrim] at h
-      | tuple hs => exact vks_of_anyTos (fun k hk A v w => vk_of_anyTo k A v w) ha hvs hs
-    | _ => exact absurd ha hk
-  | set e =>
-    cases e with
-    | prim p =>
-      cases A with
-      | SetType A =>
-        simp only [anyTo, decide_eq_true_eq] at ha
-        obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set hw
-        cases hr with
-        | prim h => simp [Inox.Encoded.IsPrim] at h
-        | set _ _ =>
-          simp only [VK]
-          exact pw_self fun x hx => ⟨ofV_collPrim ha (hxs x hx), rfl⟩
-      | _ => exact absurd ha hk
-    | _ => exact absurd ha hk
-  | mset e =>
-    cases e with
-    | prim p =>
-      cases A with
-      | SetType A =>
-        simp only [anyTo, decide_eq_true_eq] at ha
-        obtain ⟨B, xs, rfl, -, -, hxs⟩ := hasV_set hw
-        cases hr with
-        | prim h => simp [Inox.Encoded.IsPrim] at h
-        | set _ _ =>
-          simp only [VK, MS]
-          exact pw_pm (pw_self fun x hx => ⟨ofV_collPrim ha (hxs x hx), rfl⟩)
-      | _ => exact absurd ha hk
-    | _ => exact absurd ha hk
-  | _ => exact absurd ha hk
-termination_by sizeOf k
-decreasing_by
-  have := List.sizeOf_lt_of_mem hk
-  subst_vars
-  simp_wf
-  omega
+/-- A construction of fields that are lowered at the kinds of `fieldKinds` is so at the kind. -/
+theorem vk_of_fieldKinds {K : CMap} {CT : DCodes} {k : LK} {cn c' : Id} {θ : List Ty} {n : Nat}
+    {ks : List LK} (hk : fieldKinds K k cn θ n = some ks) (hc : K cn θ = some c') {vs ws : List Value}
+    {tps tps' : List Ty} (h : VKs K C ks vs ws CT) :
+    VK K C k (.ADTV cn tps vs) (.ADTV c' tps' ws) CT := by
+  unfold fieldKinds at hk
+  split at hk
+  · split at hk
+    · next hN =>
+      split at hk <;> cases hk
+      next hs =>
+        subst hs
+        exact vk_data.mpr (.mk hc hN (vks_rels.mp h))
+    · cases hk
+  · split at hk <;> cases hk
+    exact vk_any.mpr (.adt hc (vks_rep_any h))
+  · cases hk
 
 open Classical in
 /-- The clauses of conditions that are sound hold in the models where the typing symbols of the query
@@ -536,9 +559,12 @@ are those of its types. -/
 theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
     (hS : SigOk c.data c.sigs) {alts : Alts} (halts : RecOk c.data O P c.names C CT M alts)
     {Pq : Program} {G : Graph} {CF : Ty → Codes}
+    {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
+      G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
     (hallC : ∀ T, c.allC T = true → CF T = C)
+    (hopn : ∀ g g0 k T A, c.tys.find? (·.1 == g) = some (g0, k, T) → (opn g).ty = some A →
+      c.typed T = some A)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (ks : List SmtTerm) :
     ∀ t ∈ altsClauses c alts ks, __smtx_model_eval M t = .Boolean true := by
   intro t ht
@@ -556,7 +582,7 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
   · cases ht
   next hok =>
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-  obtain ⟨⟨⟨⟨hprop, hR⟩, hflat⟩, hk⟩, hall⟩ := hok
+  obtain ⟨⟨⟨⟨hprop, hR⟩, hflat⟩, hall⟩, hsym⟩ := hok
   obtain ⟨z, -, ht⟩ := List.mem_flatMap.mp ht
   split at ht
   swap
@@ -580,20 +606,22 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
   rw [hzt.1] at hT
   obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFreeT_of hR) hBf (noRealT_sound hflat) hT.1 hT.2
   refine orAll_true hty hwf hb (Or.imp_left holds_not_refuted ?_)
-  refine (halts _ [] [] [] z T B L trivial ⟨w, hw, he⟩ hL).imp_right
-    fun ⟨v, w', he', hf', hT', hr⟩ => ?_
+  refine (halts _ [] [] [] z k T B L trivial ⟨w, hw, he⟩ hL).imp_right
+    fun ⟨v, w', he', hfl, hT', hVK⟩ => ?_
   have hGg := hG _ _ _ _ hf
   rw [← hname, hallC T hall] at hGg
-  have hVK : VK c.names C k v w' := by
-    by_cases hk1 : kindLe .any k = true
-    · exact kindLe_sound (k := .any) hk1 hr
-    · exact vk_of_anyTo k B v w' (hf' (by simpa using hk1)) hk hr
   have hcall : fcall G O Pq 1 s.name [] [] [w] = .Ok (.BoolV true) := by
     rw [fcall_graph hGg (by decide)]
-    unfold typingGS
+    unfold typingGB
     exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_true
-      (show ∃ v', trV c.data v' = trV c.data w ∧ TypingAt O _ c.names C (.Env [] []) k T v'
-        from ⟨w', he'.symm.trans he, typingAt_of ⟨v, hT', hVK⟩⟩))
+      (show ∃ v', trV c.data v' = trV c.data w ∧
+        (TypingAt O _ c.names C (.Env [] []) k T v' ∨ (opn s.name).opn = true ∧
+          OpenAt O _ c.names C (.Env [] []) k T v') ∧ TyKept c.data (opn s.name).ty v' w
+        from ⟨w', he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩), fun A hA _ => by
+          have h1 := hopn g _ _ _ A hf (hname ▸ hA)
+          rw [h1, Option.all_some] at hsym
+          obtain rfl := tyBeq_eq _ _ hsym
+          exact (hfl (by rw [h1]; rfl)).1⟩))
   have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
   rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
       = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,
@@ -633,7 +661,7 @@ theorem tyK_has {P : Program} {v : Value} : ∀ {n : Nat} {tenv : List TypeBindi
       exact ⟨_, rfl⟩
 
 /-- The variables of a context have values of their kinds. -/
-theorem ctxK_ok {D : List Data} {P : Program} {K : Id → Option Id} {tenv : List TypeBinding} :
+theorem ctxK_ok {D : List Data} {P : Program} {K : CMap} {tenv : List TypeBinding} :
     ∀ {ctx : List CVar} {bs : List Binding}, CtxOk D O P K C CT M tenv ctx bs →
       EnvK (ctxK tenv ctx) (.Env tenv bs)
   | [], [], _ => fun x k h => by simp [ctxK] at h
@@ -653,24 +681,27 @@ theorem ctxK_ok {D : List Data} {P : Program} {K : Id → Option Id} {tenv : Lis
 
 /-- The conditions of the values of parameters: one holds, or the values are of the types of the
 parameters, each where those before it are bound. -/
-theorem fieldAlts_ok {D : List Data} {P : Program} {K : Id → Option Id} {rec : Alts}
+theorem fieldAlts_ok {D : List Data} {P : Program} {K : CMap} {rec : Alts}
     (hrec : RecOk D O P K C CT M rec) {full : Bool} {sel : Nat → SmtTerm}
-    {tenv : List TypeBinding} : ∀ {ps : List Param} {As : List Ty} {ctx : List CVar}
+    {tenv : List TypeBinding} : ∀ {ks : List LK} {ps : List Param} {As : List Ty} {ctx : List CVar}
     {bs bs' : List Binding} {j : Nat} {ws : List Value} {G : List SmtTerm},
     CtxOk D O P K C CT M tenv ctx bs →
     (∀ x T, Param.Param x T ∈ ps → ∀ z ∈ fvT T, lookup_var bs z = lookup_var bs' z) →
     List.Forall₂ (HasV D) ws As →
     (∀ i w, ws[i]? = some w → __smtx_model_eval M (sel (j + i)) = trV D w) →
-    G ∈ fieldAlts rec full sel tenv ctx j ps As →
+    G ∈ fieldAlts rec full sel tenv ctx j ks ps As →
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
-      ∃ vs ws', ParamsTyped O P (.Env tenv bs') vs ps ∧ VRs K C vs ws' ∧
-        ws'.map (trV D) = ws.map (trV D) ∧ (full = true → List.Forall₂ (HasV D) ws' As)
-  | [], [], _, _, _, _, ws, _, _, _, hw, _, _ => by
+      ∃ vs ws', ParamsTyped O P (.Env tenv bs') vs ps ∧ VKs K C ks vs ws' ∧
+        ws'.map (trV D) = ws.map (trV D) ∧
+          (full = true → List.Forall₂ (HasV D) ws' As ∧ VKs K C ks vs ws' CT)
+  | [], [], [], _, _, _, _, ws, _, _, _, hw, _, _ => by
     cases hw
-    exact .inr ⟨[], [], trivial, .nil, rfl, fun _ => .nil⟩
-  | [], _ :: _, _, _, _, _, _, _, _, _, _, _, hG => by simp [fieldAlts] at hG
-  | .Param _ _ :: _, [], _, _, _, _, _, _, _, _, _, _, hG => by simp [fieldAlts] at hG
-  | .Param x T :: ps, A :: As, ctx, bs, bs', j, _, G, hc, hfv, .cons (a := w) (l₁ := ws) hw hws, hs, hG => by
+    exact .inr ⟨[], [], trivial, trivial, rfl, fun _ => ⟨.nil, trivial⟩⟩
+  | [], [], _ :: _, _, _, _, _, _, _, _, _, _, _, hG => by simp [fieldAlts] at hG
+  | [], _ :: _, _, _, _, _, _, _, _, _, _, _, _, hG => by simp [fieldAlts] at hG
+  | _ :: _, [], _, _, _, _, _, _, _, _, _, _, _, hG => by simp [fieldAlts] at hG
+  | _ :: _, _ :: _, [], _, _, _, _, _, _, _, _, _, _, hG => by simp [fieldAlts] at hG
+  | k :: ks, .Param x T :: ps, A :: As, ctx, bs, bs', j, _, G, hc, hfv, .cons (a := w) (l₁ := ws) hw hws, hs, hG => by
     simp only [fieldAlts] at hG
     obtain ⟨G1, hG1, hG⟩ := List.mem_flatMap.mp (List.mem_of_mem_take hG)
     obtain ⟨G2, hG2, rfl⟩ := List.mem_map.mp hG
@@ -679,18 +710,19 @@ theorem fieldAlts_ok {D : List Data} {P : Program} {K : Id → Option Id} {rec :
       intro i w' hi
       have := hs (i + 1) w' (by simpa using hi)
       rwa [show j + (i + 1) = j + 1 + i by omega] at this
-    rcases hrec _ _ _ _ _ _ _ _ hc ⟨w, hw, h0⟩ hG1 with ⟨g, hg, hgt⟩ | ⟨v, w', he, hf, ht, hr⟩
+    rcases hrec _ _ _ _ _ _ _ _ _ hc ⟨w, hw, h0⟩ hG1 with ⟨g, hg, hgt⟩ | ⟨v, w', he, hf, ht, hr⟩
     · exact .inl ⟨g, List.mem_append_left _ hg, hgt⟩
     have ht' : O.has_type P (.Env tenv bs') v T = true := by
       rw [← has_type_agree hTW (hfv x T List.mem_cons_self)]; exact ht
     have hrest : (∃ g ∈ G2, __smtx_model_eval M g = .Boolean true) ∨
-        ∃ vs ws', ParamsTyped O P (.Env tenv (.Binding x v :: bs')) vs ps ∧ VRs K C vs ws' ∧
-          ws'.map (trV D) = ws.map (trV D) ∧ (full = true → List.Forall₂ (HasV D) ws' As) := by
+        ∃ vs ws', ParamsTyped O P (.Env tenv (.Binding x v :: bs')) vs ps ∧ VKs K C ks vs ws' ∧
+          ws'.map (trV D) = ws.map (trV D) ∧
+            (full = true → List.Forall₂ (HasV D) ws' As ∧ VKs K C ks vs ws' CT) := by
       cases hd : occursP x ps with
       | true =>
         simp only [hd, ↓reduceIte] at hG2
-        refine fieldAlts_ok hrec (ctx := ⟨x, .any, T, A, sel j⟩ :: ctx) (bs := .Binding x v :: bs)
-          ⟨rfl, ⟨w', h0.symm ▸ he, hf (by simp [hd]), ⟨ht, hr⟩, hr⟩, hc⟩ (fun y U hy z hz => ?_)
+        refine fieldAlts_ok hrec (ctx := ⟨x, k, T, A, sel j⟩ :: ctx) (bs := .Binding x v :: bs)
+          ⟨rfl, ⟨w', h0.symm ▸ he, (hf (by simp [hd])).1, ⟨ht, hr⟩, (hf (by simp [hd])).2⟩, hc⟩ (fun y U hy z hz => ?_)
           hws hs' hG2
         rw [lookup_var, lookup_var]
         split
@@ -705,7 +737,8 @@ theorem fieldAlts_ok {D : List Data} {P : Program} {K : Id → Option Id} {rec :
         · rfl
     rcases hrest with ⟨g, hg, hgt⟩ | ⟨vs, ws', hp, hrs, hes, hfs⟩
     · exact .inl ⟨g, List.mem_append_right _ hg, hgt⟩
-    · refine .inr ⟨v :: vs, w' :: ws', ⟨ht', hp⟩, .cons hr hrs, ?_, fun h => .cons (hf (by simp [h])) (hfs h)⟩
+    · refine .inr ⟨v :: vs, w' :: ws', ⟨ht', hp⟩, ⟨hr, hrs⟩, ?_, fun h =>
+        ⟨.cons (hf (by simp [h])).1 (hfs h).1, (hf (by simp [h])).2, (hfs h).2⟩⟩
       simp only [List.map_cons, hes, ← he, h0]
 
 /-- The values of a tuple are of the types of parameters without names. -/
@@ -743,12 +776,12 @@ theorem sigmaTyped_of_params {P : Program} {U : Ty} : ∀ {ps : List Param} {E :
 /-- The conditions of the values of a sort of the input. -/
 theorem adtAlts_ok (hD : DataOk c.data) {rec : Alts}
     (hrec : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec)
-    {full : Bool} {tenv : List TypeBinding} {z : SmtTerm} {sI : Id} {args : List Ty} {n : Id}
+    {full : Bool} {tenv : List TypeBinding} {z : SmtTerm} {k : LK} {sI : Id} {args : List Ty} {n : Id}
     {G : List SmtTerm} {bs : List Binding} (hz : AtTy c.data M z (.ADTType n []))
-    (hG0 : G ∈ adtAlts c rec full tenv z sI args n) :
+    (hG0 : G ∈ adtAlts c rec full tenv z k sI args n) :
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
-      Got c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C M full (.Env tenv bs) z
-        (.ADTType sI args) (.ADTType n []) := by
+      Got c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M full (.Env tenv bs) z
+        k (.ADTType sI args) (.ADTType n []) := by
   unfold adtAlts at hG0
   split at hG0
   · next d s0 tparams eq0 hfd hls =>
@@ -762,6 +795,9 @@ theorem adtAlts_ok (hD : DataOk c.data) {rec : Alts}
       · next cn sn fsn hfind =>
         split at hG
         · next cn1 s1 fields hlc =>
+          split at hG
+          case h_2 => cases hG
+          next ks hks =>
           split at hG
           · next hs1 =>
             obtain ⟨rfl, hK⟩ := hs1
@@ -803,10 +839,12 @@ theorem adtAlts_ok (hD : DataOk c.data) {rec : Alts}
                 (fun _ _ _ _ _ => rfl) hvs hsel hG1 with
                 ⟨g, hg, hgt⟩ | ⟨vs, ws', hp, hrs, hes, hfs⟩
               · exact .inl ⟨g, List.mem_append_right _ hg, hgt⟩
-              · refine .inr ⟨.ADTV cn (erase_all (O.resolve_all tenv args)) vs, .ADTV c' [] ws',
-                  ?_, fun h => ?_, ?_, .adt hK hrs⟩
+              · rw [← Intended.soundRest_resolve_all_eq hO.toSoundRest] at hK hks
+                refine .inr ⟨.ADTV cn (erase_all (O.resolve_all tenv args)) vs, .ADTV c' [] ws',
+                  ?_, fun h => ⟨?_, vk_of_fieldKinds hks hK (hfs h).2⟩, ?_,
+                  vk_of_fieldKinds hks hK hrs⟩
                 · rw [he]; simp only [trV, hc2, trVs_eq, hes]
-                · rw [← hn2]; exact hasV_adt hc2 (hfs h)
+                · rw [← hn2]; exact hasV_adt hc2 (hfs h).1
                 · exact (Lowered.has_type_adt hO hTW).mpr ⟨cn, _, vs, cn1, fields, s0, tparams, none, eq0,
                     rfl, hlc, hls, rfl, hp, fun f hf => by cases hf⟩
             · left
@@ -841,33 +879,35 @@ theorem adtAlts_ok (hD : DataOk c.data) {rec : Alts}
 
 /-- The condition that a typing symbol does not hold of a term, or the term has the value of a
 lowering of a value of its type. -/
-theorem symsFor_ok {kOk : LK → Bool} (hkOk : ∀ k, kOk k = true → k.noFn = true)
+theorem symsFor_ok {kOk : LK → Ty → Bool} (hkOk : ∀ k T, kOk k T = true → k.noFn = true)
     {P Pq : Program} {G : Graph} {CF : Ty → Codes}
+    {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
+      G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {tenv : List TypeBinding} {bs : List Binding}
     {z : SmtTerm} {T A : Ty} {L : List SmtTerm} {w : Value} (hw : HasV c.data w A)
     (he : __smtx_model_eval M z = trV c.data w) (hL : L ∈ symsFor kOk c tenv z T A) :
-    (∃ g ∈ L, __smtx_model_eval M g = .Boolean true) ∨ ∃ C' k v v', (∃ T', C' = CF T') ∧ kOk k = true ∧
-      trV c.data v' = trV c.data w ∧ LTyped O P c.names C' (.Env tenv bs) k T v v' := by
+    (∃ g ∈ L, __smtx_model_eval M g = .Boolean true) ∨ ∃ T' k v v', kOk k T' = true ∧
+      (∀ v, O.has_type P (.Env tenv bs) v T = O.has_type P (.Env [] []) v T') ∧
+      trV c.data v' = trV c.data w ∧ LTyped O P c.names (CF T') (.Env tenv bs) k T v v' := by
   obtain ⟨⟨g, k0, T0⟩, -, hm⟩ := List.mem_filterMap.mp (List.mem_of_mem_take hL)
   simp only at hm
   split at hm
-  · next g1 k T' s hf hs =>
+  · next g1 k' T' s hf hs =>
     split at hm
     · next B hB =>
       split at hm
       · next hok =>
         cases hm
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-        obtain ⟨⟨⟨hprop, hBA⟩, hk⟩, hsame⟩ := hok
+        obtain ⟨⟨⟨⟨hprop, hBA⟩, hk⟩, hsame⟩, hfn⟩ := hok
         have hBA := tyBeq_eq _ _ hBA
         subst hBA
         have hsS := List.mem_of_find?_eq_some hs
         have hname : s.name = g := by simpa using List.find?_some hs
         have hGg := hG _ _ _ _ hf
         rw [← hname] at hGg
-        obtain ⟨b, hb⟩ : ∃ b, typingGS c.data O P c.names (CF T') (.Env [] []) k T' [w] =
+        obtain ⟨b, hb⟩ : ∃ b, typingGB (opn s.name) c.data O P c.names (CF T') (.Env [] []) k' T' [w] =
             .Ok (.BoolV b) := ⟨_, rfl⟩
         have hcall : fcall G O Pq 1 s.name [] [] [w] = .Ok (.BoolV b) := by
           rw [fcall_graph hGg (by decide)]; exact hb
@@ -887,37 +927,91 @@ theorem symsFor_ok {kOk : LK → Bool} (hkOk : ∀ k, kOk k = true → k.noFn = 
           show __smtx_model_eval_not _ = _
           rw [hev]; rfl
         | true =>
-          obtain ⟨v', hv', k', hkk, v, hT⟩ := typingGS_true hb
-          have hk' : k' = k := like_eq (hkOk k hk) hkk
-          subst hk'
-          refine .inr ⟨_, k', v, v', ⟨T', rfl⟩, hk, hv', ?_, hT.2⟩
-          rw [has_type_sameClosed hTW hsame bs []]
+          obtain ⟨v', hv', k'', hkk, v, hT0, hvk⟩ := typingGB_true_or hb
+          have hT : LTyped O P c.names (CF T') (.Env [] []) k'' T' v v' := by
+            refine ⟨hT0.elim id fun ho => ?_, hvk⟩
+            rcases Bool.or_eq_true_iff.mp hfn with h | h
+            · rw [ho.1] at h; cases h
+            · exact tyEq_eq _ _ _ h ▸ ho.2.1
+          have hk'' := like_eq (hkOk k' T' hk) hkk
+          subst hk''
+          have hsc := has_type_sameClosed (P := P) hTW hsame bs []
+          refine .inr ⟨T', _, v, v', hk, hsc, hv', ?_, hT.2⟩
+          rw [hsc]
           exact hT.1
       · cases hm
     · cases hm
   · cases hm
 
 /-- The condition that a typing symbol does not hold of a term. -/
-theorem symAlts_ok {P Pq : Program} {G : Graph} {CF : Ty → Codes}
+theorem symAlts_ok (hD : DataOk c.data) {P Pq : Program} {G : Graph} {CF : Ty → Codes}
+    {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
-    (hle : ∀ T, CodesLe (CF T) C)
-    (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {tenv : List TypeBinding} {bs : List Binding}
-    {z : SmtTerm} {T A : Ty} {L : List SmtTerm} (hz : AtTy c.data M z A)
-    (hL : L ∈ symAlts c tenv z T A) :
+      G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
+    (hle : ∀ T, CodesLe (CF T) C) (hcmp : CmpOk O P c.cmp) (hup : UpOk c.data O P c.names C CT c.up)
+    (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {full : Bool} {tenv : List TypeBinding}
+    {bs : List Binding} {z : SmtTerm} {k : LK} {T A : Ty} {L : List SmtTerm} (hz : AtTy c.data M z A)
+    (hL : L ∈ symAlts c full tenv z k T A) :
     (∃ g ∈ L, __smtx_model_eval M g = .Boolean true) ∨
-      Got c.data O P c.names C M false (.Env tenv bs) z T A := by
+      Got c.data O P c.names C CT M full (.Env tenv bs) z k T A := by
   obtain ⟨w, hw, he⟩ := hz
-  refine (symsFor_ok hO hTW (fun k hk => ?_) hG hcalls (bs := bs) hw he hL).imp_right
-    fun ⟨_, k, v, v', ⟨_, rfl⟩, hk, hv', hT⟩ =>
-      ⟨v, v', by rw [he, hv'], fun h => (by cases h), hT.1,
-        vr_mono (hle _) (kindLe_sound (k' := .any) hk hT.2)⟩
-  revert hk; cases k <;> simp [kindLe, LK.eqB, LK.noFn]
+  refine (symsFor_ok hO hTW (fun k _ hk => (Bool.and_eq_true_iff.mp hk).1) hG hcalls (bs := bs) hw he
+    hL).imp_right fun ⟨T', k', v, v', hk, hsc, hv', hT⟩ => ?_
+  have hk := (Bool.and_eq_true_iff.mp hk).2
+  have hr := vk_mono (hle _) (CT' := .all) (fun h => by simpa only [codesAt_all] using hle _) hT.2
+  cases full with
+  | false => exact ⟨v, v', by rw [he, hv'], fun h => (by cases h), hT.1, kindLe_sound hk hr⟩
+  | true =>
+    obtain ⟨v1, u, -, h1, h2, h3, h4, h5⟩ :=
+      symTy_ok hO hTW hD hup hcmp hk v v' w (hsc v ▸ hT.1) hr hw hv'
+    exact ⟨v1, u, by rw [he, h2], fun _ => ⟨h3, h4⟩, hsc v1 ▸ h1, h5⟩
 
-/-- `z` is a set of elements of the type `U`, unless one of the conditions holds. -/
-def SetOk (D : List Data) (O : Oracle) (P : Program) (M : SmtModel) (E : Env) (U A : Ty)
+/-- A set of one typed element is typed. -/
+theorem has_type_single {P : Program} {E : Env} {v : Value} {U : Ty} :
+    O.has_type P E (.SetV (O.resolve (env_types E) U) [v]) (.SetType U) = true ↔
+      O.has_type P E v U = true := by
+  refine (has_type_set hO hTW).trans ⟨fun ⟨_, _, h, _, hx, _⟩ => ?_, fun h => ⟨_, _, rfl, rfl, by simpa, 0, ?_⟩⟩
+  · cases h; exact hx v (.head _)
+  · rw [distinct_values, distinct_values]
+    split
+    · rfl
+    · rw [set_contains_c hO.toSoundRest (by simp [without_functions])]
+      simp [without_functions]
+
+/-- The set of a term that a typing symbol holds of is one of typed elements. -/
+theorem setSym_ok (hD : DataOk c.data) {P : Program} {C' : Codes} (hle : CodesLe C' C)
+    (hcmp : CmpOk O P c.cmp) (hup : UpOk c.data O P c.names C CT c.up) {full : Bool} {tenv : List TypeBinding}
+    {bs : List Binding} {z : SmtTerm} {k e : LK} {U A T' : Ty} {v v' w : Value}
+    (hk : holdsElemKind c full U A e k T' = true)
+    (hsc : ∀ v, O.has_type P (.Env tenv bs) v (.SetType U) = O.has_type P (.Env [] []) v T')
+    (hv' : trV c.data v' = trV c.data w) (hT : LTyped O P c.names C' (.Env tenv bs) k (.SetType U) v v')
+    (hw : HasV c.data w (.SetType A)) (he : __smtx_model_eval M z = trV c.data w) :
+    SetElems c.data O P c.names C CT full M (.Env tenv bs) e z U A := by
+  simp only [holdsElemKind, Bool.or_eq_true, Bool.and_eq_true] at hk
+  rcases hk with hk | ⟨rfl, hk⟩
+  · exact setElems_of_typed hO hTW hle hk hT hw he hv' hD
+  · split at hk
+    · next o e' U' =>
+      simp only [Bool.and_eq_true] at hk
+      have hr := vk_mono hle (CT' := .all) (fun h => by simpa only [codesAt_all] using hle) hT.2
+      obtain ⟨ws, h1, h2⟩ := setElems_of_sym hO hTW hD (full := true)
+        (symTy_ok hO hTW hD hup hcmp (bs := []) hk.2) (hsc v ▸ hT.1) hr hw hv'
+      refine ⟨ws, he.trans h1, fun s hs => ?_⟩
+      obtain ⟨hy, v1, u, h3, h4, h5, h6⟩ := h2 s hs
+      refine ⟨hy, v1, u, h3, h4, ?_, h6⟩
+      have h := (has_type_single hO hTW).mpr h5
+      rw [← hsc] at h
+      obtain ⟨_, _, h, -, hx, -⟩ := (has_type_set hO hTW).mp h
+      cases h
+      exact hx v1 (.head _)
+    · cases hk
+
+/-- The set `z` of values of the type `A` is one of elements of the type `U`, unless one of the conditions holds. -/
+def SetOk (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
+    (full : Bool) (M : SmtModel) (E : Env) (e : LK) (U A : Ty)
     (f : SmtTerm → List (List SmtTerm)) : Prop :=
-  ∀ z, ∀ G ∈ f z, (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨ SetElems D O P M E z U A
+  ∀ z, AtTy D M z (.SetType A) → ∀ G ∈ f z, (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+    SetElems D O P K C CT full M E e z U A
 
 omit [FunTyping] [FunCodes] hO hTW in
 theorem bothAlts_mem {L1 L2 : List (List SmtTerm)} {G : List SmtTerm} (h : G ∈ bothAlts L1 L2) :
@@ -937,146 +1031,346 @@ theorem or_both {G1 G2 : List SmtTerm} {p q r : Prop} (hr : p → q → r)
   · exact .inl ⟨g, List.mem_append_right _ hg, h⟩
   exact .inr (hr h1 h2)
 
+omit [FunTyping] [FunCodes] hO hTW in
+/-- A term of the sort of a type is a canonical value of it. -/
+theorem canonical_of_typeof (hty : LogosTyping) (hwf : model_wf M) {T : SmtType} {a : SmtTerm}
+    (ht : __smtx_typeof a = T) (hT : T ≠ .None) :
+    __smtx_typeof_value (__smtx_model_eval M a) = T ∧
+      __smtx_value_canonical M.usortDom (__smtx_model_eval M a) = true := by
+  have h := hty.1 M a hwf (by rw [ht]; exact hT)
+  rw [ht] at h
+  exact h
+
 omit hO hTW in
 /-- The conditions of a set by its parts are those of its elements. -/
-theorem partAlts_ok (hD : DataOk c.data) {P : Program} {E : Env} {U A : Ty}
-    {one sym : SmtTerm → List (List SmtTerm)}
-    (hone : ∀ a, ∀ G ∈ one a, (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
-      ElemTyped c.data O P E U A (__smtx_model_eval M a))
-    (hsym : SetOk c.data O P M E U A sym) :
-    SetOk c.data O P M E U A (partAlts (trT c.data A) one sym) := by
-  let rec go : ∀ z, ∀ G ∈ partAlts (trT c.data A) one sym z,
-      (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨ SetElems c.data O P M E z U A
-    | z, G, hG => by
+theorem partAlts_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data) {P : Program}
+    {full : Bool} {E : Env} {e : LK} {U A : Ty} {one sym : SmtTerm → List (List SmtTerm)}
+    (hT : trT c.data A ≠ .None)
+    (ht : ∀ a, ∀ G ∈ one a, __smtx_typeof a = trT c.data A)
+    (hone : ∀ a, AtTy c.data M a A → ∀ G ∈ one a,
+      (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+        ElemTyped c.data O P c.names C CT full E e U A (__smtx_model_eval M a))
+    (hsym : SetOk c.data O P c.names C CT full M E e U A sym) :
+    SetOk c.data O P c.names C CT full M E e U A (partAlts (trT c.data A) one sym) := by
+  let rec go : ∀ z, AtTy c.data M z (.SetType A) → ∀ G ∈ partAlts (trT c.data A) one sym z,
+      (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+        SetElems c.data O P c.names C CT full M E e z U A
+    | z, hz, G, hG => by
       unfold partAlts at hG
       split at hG
       · split at hG
         · next h => subst h; exact .inr setElems_empty
         · cases hG
-      · exact (hone _ G hG).imp_right (setElems_singleton hD)
+      · next a =>
+        obtain ⟨w, hw, he⟩ := hz
+        have hc := canonical_of_typeof hty hwf (ht _ G hG) hT
+        rw [__smtx_model_eval.eq_def] at he
+        exact (hone _ (hasV_singleton hD M.usortDom hw he hc.1 hc.2) G hG).imp_right
+          (setElems_singleton hD)
       · next a b =>
+        split at hG
+        swap
+        · cases hG
+        next hab =>
+        obtain ⟨w, hw, he⟩ := hz
+        have ha := canonical_of_typeof hty hwf hab.1 (by simp)
+        have hb := canonical_of_typeof hty hwf hab.2 (by simp)
+        rw [__smtx_model_eval.eq_def] at he
+        obtain ⟨za, zb⟩ := hasV_union hD M.usortDom hw he ha.1 ha.2 hb.1 hb.2
         obtain ⟨G1, h1, G2, h2, rfl⟩ := bothAlts_mem hG
         exact or_both (setElems_union hD)
-          ((List.mem_append.mp h1).elim (hsym a G1) (go a G1))
-          ((List.mem_append.mp h2).elim (hsym b G2) (go b G2))
+          ((List.mem_append.mp h1).elim (hsym a za G1) (go a za G1))
+          ((List.mem_append.mp h2).elim (hsym b zb G2) (go b zb G2))
       · cases hG
   exact go
 
-/-- The conditions of a set of primitive values. -/
+/-- The conditions of a set. -/
 theorem setAlts_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
-    {P Pq : Program} {G : Graph} {CF : Ty → Codes}
+    {P Pq : Program} (hcmp : CmpOk O P c.cmp)
+    (hup : UpOk c.data O P c.names C CT c.up) {G : Graph} {CF : Ty → Codes}
+    {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O P c.names (CF T) (.Env [] []) k T))
+      G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
+    (hle : ∀ T, CodesLe (CF T) C)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M)
     {rec : Alts} (hrec : RecOk c.data O P c.names C CT M rec)
     {full : Bool} {tenv : List TypeBinding} {ctx : List CVar} {bs : List Binding} {z : SmtTerm}
-    {U A : Ty} {L : List SmtTerm} (hc : CtxOk c.data O P c.names C CT M tenv ctx bs)
-    (hz : AtTy c.data M z (.SetType A)) (hL : L ∈ setAlts c rec tenv ctx z U A) :
+    {k : LK} {U A : Ty} {L : List SmtTerm} (hc : CtxOk c.data O P c.names C CT M tenv ctx bs)
+    (hz : AtTy c.data M z (.SetType A)) (hL : L ∈ setAlts c rec full tenv ctx z k U A) :
     (∃ g ∈ L, __smtx_model_eval M g = .Boolean true) ∨
-      Got c.data O P c.names C M full (.Env tenv bs) z (.SetType U) (.SetType A) := by
+      Got c.data O P c.names C CT M full (.Env tenv bs) z k (.SetType U) (.SetType A) := by
   unfold setAlts at hL
   split at hL
   swap
   · cases hL
+  next e0 hk =>
+  simp only at hL
+  split at hL
+  swap
+  · cases hL
   next hUA =>
-  have hUA' := hUA
-  simp only [primOn, Bool.and_eq_true] at hUA'
-  obtain ⟨hpk, hU⟩ := hUA'
-  have hU := tyBeq_eq _ _ hU
-  obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hpk
   have hzz := hz
   obtain ⟨w, hw, he⟩ := hz
   obtain ⟨-, -, -, -, hF, -⟩ := hasV_set hw
   have hFS : FragTy c.data (.SetType A) := hasV_fragTy hw
-  have hQ := (collPrim_spec hp).1.base (D := c.data)
-  have hN : trT c.data A ≠ .None ∧ smtNoReal (trT c.data A) = true := by
-    rcases (collPrim_spec hp).1 with h | h | ⟨_, _, h⟩ | h <;> rw [h] <;> simp [trT, smtNoReal]
-  have hsym : SetOk c.data O P M (.Env tenv bs) U A (setSyms c tenv U A) := by
-    intro a G1 hG1
+  have hSE : SetEl c.data A := by simp only [FragTy] at hFS; exact hFS.2
+  have hsym : SetOk c.data O P c.names C CT full M (.Env tenv bs) (elemKind A e0) U A
+      (setSyms c full tenv (elemKind A e0) U A) := by
+    rintro a ⟨wa, hwa, hea⟩ G1 hG1
     unfold setSyms at hG1
     split at hG1
     · next ht =>
-      simp only [decide_eq_true_eq] at ht
-      have hT := hty.1 M a hwf (by rw [ht]; simp [trT])
-      rw [ht] at hT
-      obtain ⟨wa, hea, hwa, -⟩ := QBindTy.value_of_typeof hD (.set (.base hQ)) hFS
-        (by simpa only [trT, smtNoReal] using hN.2) hT.1 hT.2
-      have hea := hea.symm
-      exact (symsFor_ok hO hTW (fun _ => setKind_noFn) hG hcalls hwa hea hG1).imp_right
-        fun ⟨_, k, v, v', _, hk, hv', hT⟩ => setElems_of_typed hO hTW hUA hk hT hwa hea hv' hD
+      exact (symsFor_ok hO hTW (fun _ _ => holdsElemKind_noFn) hG hcalls hwa hea hG1).imp_right
+        fun ⟨_, k, v, v', hk, hsc, hv', hT⟩ =>
+          setSym_ok hO hTW hD (hle _) hcmp hup hk hsc hv' hT hwa hea
     · cases hG1
-  have hone : ∀ a, ∀ G ∈ (if decide (__smtx_typeof a = trT c.data A) then rec true tenv ctx a U A
-      else []), (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
-        ElemTyped c.data O P (.Env tenv bs) U A (__smtx_model_eval M a) := by
-    intro a G1 hG1
+  have hone : ∀ a, AtTy c.data M a A → ∀ G ∈ (if decide (__smtx_typeof a = trT c.data A) then
+      rec full tenv ctx a (elemKind A e0) U A else []),
+      (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+        ElemTyped c.data O P c.names C CT full (.Env tenv bs) (elemKind A e0) U A
+          (__smtx_model_eval M a) := by
+    intro a hat G1 hG1
     split at hG1
-    · next ht =>
-      simp only [decide_eq_true_eq] at ht
-      have hT := hty.1 M a hwf (by rw [ht]; exact hN.1)
-      rw [ht] at hT
-      obtain ⟨wa, hea, hwa, -⟩ := QBindTy.value_of_typeof hD (.base hQ) hF hN.2 hT.1 hT.2
-      refine (hrec _ _ _ _ _ _ _ _ hc ⟨wa, hwa, hea.symm⟩ hG1).imp_right fun ⟨v, w', he', hf', hT', hr⟩ => ?_
-      have hv := isPrim_ofV (ofV_has hO hTW hp hU hT')
-      have := vr_prim hr hv
-      subst this
-      exact ⟨w', hf' rfl, he'.symm, hT'⟩
+    · refine (hrec _ _ _ _ _ _ _ _ _ hc hat hG1).imp_right fun ⟨v, w', he', hf', hT', hr⟩ => ?_
+      obtain ⟨wa, hwa, hea⟩ := hat
+      exact ⟨⟨wa, hwa, hea.symm⟩, v, w', he'.symm, hf', hT', hr⟩
     · cases hG1
   suffices h : (∃ g ∈ L, __smtx_model_eval M g = .Boolean true) ∨
-      SetElems c.data O P M (.Env tenv bs) z U A from
-    h.imp_right fun h => by
-      obtain ⟨v, w', he', hw', hT, hr⟩ := setElems_typed hO hTW hD (C := C) (K := c.names) hUA hw he h
-      exact ⟨v, w', he', fun _ => hw', hT, hr⟩
+      SetElems c.data O P c.names C CT full M (.Env tenv bs) (elemKind A e0) z U A from
+    h.imp_right fun ⟨ws, hws, hel⟩ =>
+      setElems_typed hO hTW hk (hcmp _ _ hUA bs) hF hSE ⟨ws, hws, fun s hs =>
+        let ⟨h1, v, w, h2, h3, h4, h5⟩ := hel s hs
+        ⟨h1, v, w, h2, fun h => ⟨(h3 h).1, vk_elemKind (h3 h).2⟩, h4, vk_elemKind h5⟩⟩
+  obtain ⟨m, hm⟩ : ∃ m, __smtx_model_eval M z = .Set m := by
+    obtain ⟨B, xs, rfl, -⟩ := hasV_set hw
+    exact ⟨_, by rw [he, trV]⟩
+  by_cases h0 : m = .default (trT c.data A) (.Boolean false)
+  · exact .inr ⟨[], by rw [hm, h0]; rfl, fun _ h => by cases h⟩
   rcases List.mem_append.mp hL with hL | hL
   · rcases List.mem_append.mp hL with hL | hL
-    · exact partAlts_ok hD hone hsym z L hL
+    · refine partAlts_ok hty hwf hD (trT_ne hD hF) (fun a G hG => ?_) hone hsym z hzz L hL
+      split at hG
+      · next h => exact of_decide_eq_true h
+      · cases hG
     · rw [List.mem_singleton.mp hL]
-      obtain ⟨m, hm⟩ : ∃ m, __smtx_model_eval M z = .Set m := by
-        obtain ⟨B, xs, rfl, -⟩ := hasV_set hw
-        exact ⟨_, by rw [he, trV]⟩
-      by_cases h0 : m = .default (trT c.data A) (.Boolean false)
-      · exact .inr ⟨[], by rw [hm, h0]; rfl, fun _ h => by cases h⟩
-      · refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
-        show __smtx_model_eval_not (__smtx_model_eval_eq _ _) = _
-        rw [hm, eval_set_empty]
-        simp [__smtx_model_eval_eq, native_veq, h0, __smtx_model_eval_not, native_not]
+      refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
+      show __smtx_model_eval_not (__smtx_model_eval_eq _ _) = _
+      rw [hm, eval_set_empty]
+      simp [__smtx_model_eval_eq, native_veq, h0, __smtx_model_eval_not, native_not]
   · obtain ⟨G1, h1, G2, h2, rfl⟩ := bothAlts_mem hL
-    exact or_both (fun h1 h2 => setElems_rest hD hzz h2 h1) (hsym _ G1 h1) (hone _ G2 h2)
+    -- the element that Logos chooses is one of the set
+    obtain ⟨v, hv, hve⟩ := hasV_choose hD hwf.2.2.2 hw (hm.symm.trans he) h0
+    have hch : __smtx_model_eval M (.map_diff z (.set_empty (trT c.data A))) = trV c.data v := by
+      rw [__smtx_model_eval.eq_def]
+      simp only
+      rw [hm, eval_set_empty]
+      exact hve
+    obtain ⟨u, hu, hue⟩ := hasV_minus hD hw hv
+    refine or_both (fun h1 h2 => setElems_rest hD hzz h2 h1) (hsym _ ⟨u, hu, ?_⟩ G1 h1)
+      (hone _ ⟨v, hv, hch⟩ G2 h2)
+    rw [__smtx_model_eval.eq_def]
+    simp only
+    conv => lhs; arg 2; rw [__smtx_model_eval.eq_def]
+    simp only
+    rw [he, hch, hue]
+
+omit [FunTyping] [FunCodes] hO hTW in
+/-- The conditions of a map by its parts are those of its keys, of its values and of the maps that it is
+made of. -/
+theorem mapPartAlts_ok {T : SmtType} {key val sym : SmtTerm → List (List SmtTerm)}
+    {cst : SmtTerm → Option SmtTerm} {Q Rk Rv : SmtTerm → Prop}
+    (hk : ∀ y, ∀ G ∈ key y, (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨ Rk y)
+    (hv : ∀ y, ∀ G ∈ val y, (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨ Rv y)
+    (hs : ∀ m, __smtx_typeof m = T → ∀ G ∈ sym m,
+      (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨ Q m)
+    (hst : ∀ m y v, Q m → Rk y → Rv v → Q (.store m y v))
+    (hc : ∀ z a, cst z = some a → Rv a → Q z) :
+    ∀ z, ∀ G ∈ mapPartAlts T key val sym cst z,
+      (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨ Q z := by
+  intro z
+  fun_induction mapPartAlts T key val sym cst z with
+  | case1 m y v ht ih =>
+    intro G hG
+    obtain ⟨G1, h1, G2, h2, rfl⟩ := bothAlts_mem hG
+    obtain ⟨G3, h3, G4, h4, rfl⟩ := bothAlts_mem h2
+    exact or_both (fun hm h => hst _ _ _ hm h.1 h.2)
+      ((List.mem_append.mp h1).elim (hs m ht G1) (ih G1))
+      (or_both And.intro (hk y G3 h3) (hv v G4 h4))
+  | case2 => intro G hG; cases hG
+  | case3 z _ a ha => intro G hG; exact (hv a G hG).imp_right (hc z a ha)
+  | case4 => intro G hG; cases hG
+
+omit hO hTW in
+/-- A call of a function to constant maps has the value of the constant map of its argument. -/
+theorem constArg_ok {Pq : Program} {G : Graph} {A B : Ty}
+    (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
+    (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {z a : SmtTerm} (h : constArg c A B z = some a) :
+    ∀ v, HasV c.data v B → __smtx_model_eval M a = trV c.data v →
+      __smtx_model_eval M z = trV c.data (.MapV A B [] v) := by
+  intro v hv he
+  unfold constArg at h
+  split at h
+  swap
+  · cases h
+  next n T a' =>
+  split at h
+  swap
+  · cases h
+  next s hs =>
+  split at h
+  swap
+  · cases h
+  next V K V' hV hc =>
+  split at h
+  swap
+  · cases h
+  next hok =>
+  cases h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
+  obtain ⟨⟨hprop, hVB⟩, hKA⟩ := hok
+  have hVB := tyBeq_eq _ _ hVB
+  have hKA := tyBeq_eq _ _ hKA
+  subst hVB hKA
+  have hsS := List.mem_of_find?_eq_some hs
+  have hn : nm s.name = n ∧ (s.toDef c.data).ty = T := by simpa using List.find?_some hs
+  obtain ⟨rfl, rfl⟩ := hn
+  have hcall : fcall G O Pq 1 s.name [] [] [v] = .Ok (.MapV K V' [] v) := by
+    rw [fcall_graph (hcst _ _ _ hc) (by decide)]; rfl
+  have happ := hcalls.1 s hsS hprop [] [v] _ (by rw [hV]; exact .cons hv .nil) hcall
+  rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) a)
+      = spine (.UConst (nm s.name) (s.toDef c.data).ty) [a] from rfl, eval_spine M _ _ rfl]
+  simp only [List.map_cons, List.map_nil, he]
+  simp only [List.map_cons, List.map_nil] at happ
+  rw [happ]
+  simp only [trV]
+
+/-- The conditions of a map. -/
+theorem mapAlts_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
+    {P Pq : Program} (hkey : KeyOk O P c.names C c.key) {G : Graph} {CF : Ty → Codes}
+    {opn : Id → Inox.Joined.Mng}
+    (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
+      G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
+    (hle : ∀ T, CodesLe (CF T) C)
+    (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
+    (hcalls : CallsOk G O Pq c.data c.sigs 1 M)
+    {rec : Alts} (hrec : RecOk c.data O P c.names C CT M rec)
+    {full : Bool} {tenv : List TypeBinding} {ctx : List CVar} {bs : List Binding} {z : SmtTerm}
+    {k : LK} {U W A B : Ty} {L : List SmtTerm} (hc : CtxOk c.data O P c.names C CT M tenv ctx bs)
+    (hz : AtTy c.data M z (.MapType A B)) (hL : L ∈ mapAlts c rec full tenv ctx z k U W A B) :
+    (∃ g ∈ L, __smtx_model_eval M g = .Boolean true) ∨
+      Got c.data O P c.names C CT M full (.Env tenv bs) z k (.MapType U W) (.MapType A B) := by
+  unfold mapAlts at hL
+  split at hL
+  swap
+  · cases hL
+  next a0 b hk =>
+  simp only at hL
+  split at hL
+  swap
+  · cases hL
+  next hok =>
+  simp only [Bool.and_eq_true] at hok
+  obtain ⟨⟨⟨hU, hR⟩, hnA⟩, hnB⟩ := hok
+  have hF : FragTy c.data (.MapType A B) := let ⟨_, hw, _⟩ := hz; hasV_fragTy hw
+  have hF' := hF
+  simp only [FragTy] at hF'
+  -- the values of the parts are those of values of their types
+  have inv : ∀ {y : SmtTerm} {A' : Ty}, FragTy c.data A' → NoReal A' →
+      __smtx_typeof y = trT c.data A' → AtTy c.data M y A' := fun hF hn ht => by
+    have h := canonical_of_typeof hty hwf ht (trT_ne hD hF)
+    obtain ⟨w, hw, he⟩ := typed_inv1 hD (realFreeT_of hR) hF hn h.1 h.2
+    exact ⟨w, hw, he⟩
+  have hone : ∀ {k T A'}, FragTy c.data A' → NoReal A' → ∀ y, ∀ G ∈ (if decide (__smtx_typeof y =
+      trT c.data A') then rec full tenv ctx y k T A' else []),
+      (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+        ElemTyped c.data O P c.names C CT full (.Env tenv bs) k T A' (__smtx_model_eval M y) := by
+    intro k T A' hF hn y G1 hG1
+    split at hG1
+    · next ht =>
+      have hat := inv hF hn (of_decide_eq_true ht)
+      refine (hrec _ _ _ _ _ _ _ _ _ hc hat hG1).imp_right fun ⟨v, w', he', hf', hT', hr⟩ => ?_
+      obtain ⟨wa, hwa, hea⟩ := hat
+      exact ⟨⟨wa, hwa, hea.symm⟩, v, w', he'.symm, hf', hT', hr⟩
+    · cases hG1
+  have hkeys := hone (k := elemKind A a0) (T := U) hF'.1 (noRealT_sound hnA)
+  have hvals := hone (k := b) (T := W) hF'.2.1 (noRealT_sound hnB)
+  have hn : NoReal (.MapType A B) := ⟨noRealT_sound hnA, noRealT_sound hnB⟩
+  refine (mapPartAlts_ok (Q := fun z => MapIs c.data O P c.names C CT full M (.Env tenv bs)
+    (elemKind A a0) b z U W A B) hkeys hvals (fun m ht G1 h1 => ?_)
+    (fun _ _ _ hm hy hv => mapIs_store hkey hU hm hy hv) (fun z a ha h => ?_) z L hL).imp_right
+      fun ⟨xs, d, ys, e, he, hx, hd, hn, hr, hf⟩ => ?_
+  · split at h1
+    · cases h1
+    · next hf =>
+      rw [Bool.not_eq_true] at hf
+      subst hf
+      obtain ⟨w, hw, he⟩ := inv hF hn ht
+      exact (symsFor_ok hO hTW (fun _ _ => mapSymKind_noFn) hG hcalls (bs := bs) hw he h1).imp_right
+        fun ⟨_, k, v, v', hk, _, hv', hT⟩ =>
+          mapIs_of_typed hO hTW (hle _) hkey hU hk hT hw he hv'
+  · exact mapIs_const hF (constArg_ok hcst hcalls ha) h
+  · exact mapIs_typed hO hTW hk hkey hU ⟨xs, d, ys, e, he, hx, hd, hn,
+      lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) hr, fun h => ⟨(hf h).1,
+        lookRel_mono (fun _ _ => vk_elemKind) (fun _ _ h => h) (hf h).2⟩⟩
 
 /-- One step of `build` is sound where the steps under it are. -/
 theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
+    (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key)
+    (hup : UpOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT c.up)
     {Pq : Program} {Gr : Graph} {CF : Ty → Codes}
+    {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      Gr g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
+      Gr g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
+    (hle : ∀ T, CodesLe (CF T) C)
+    (hcst : ∀ g K V, c.consts g = some (K, V) → Gr g = some (constG K V))
     (hcalls : CallsOk Gr O Pq c.data c.sigs 1 M)
     {rec : Alts} (hrec : RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec) :
     RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildStep c rec) := by
   have hGr := hG
   clear hG
-  intro full tenv ctx bs z T A G hc hz hG
+  intro full tenv ctx bs z k T A G hc hz hG
+  have leaf : (∀ x, T = .TypeParameter x → lookup_type tenv x = none) →
+      G ∈ leafAlts c.data z k T A → (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+        Got c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M full (.Env tenv bs) z k
+          T A := fun hx hG => by
+    obtain ⟨w, hw, he⟩ := hz
+    exact (leafAlts_ok hD hO hTW hx hw he hG).imp_right fun ⟨v, hT, hV⟩ =>
+      ⟨v, w, he, fun _ => ⟨hw, hV _⟩, hT, hV _⟩
   unfold buildStep at hG
   split at hG
   · -- an integer
-    obtain ⟨w, hw, he⟩ := hz
-    cases w <;> try no_hasV hw
-    exact .inr ⟨_, _, he, fun _ => hw, (has_type_prim hO hTW (by simp)).mpr rfl, .prim rfl⟩
+    split at hG
+    · next hk =>
+      obtain ⟨w, hw, he⟩ := hz
+      cases w <;> try no_hasV hw
+      exact .inr ⟨_, _, he, fun _ => ⟨hw, vk_sub hk ⟨⟨_, rfl⟩, rfl⟩⟩,
+        (has_type_prim hO hTW (by simp)).mpr rfl, vk_sub hk ⟨⟨_, rfl⟩, rfl⟩⟩
+    · cases hG
   · -- a Boolean
-    obtain ⟨w, hw, he⟩ := hz
-    cases w <;> try no_hasV hw
-    exact .inr ⟨_, _, he, fun _ => hw, (has_type_prim hO hTW (by simp)).mpr rfl, .prim rfl⟩
+    split at hG
+    · next hk =>
+      obtain ⟨w, hw, he⟩ := hz
+      cases w <;> try no_hasV hw
+      exact .inr ⟨_, _, he, fun _ => ⟨hw, vk_sub hk ⟨⟨_, rfl⟩, rfl⟩⟩,
+        (has_type_prim hO hTW (by simp)).mpr rfl, vk_sub hk ⟨⟨_, rfl⟩, rfl⟩⟩
+    · cases hG
   · -- a bit-vector
     split at hG
     · next h =>
-      obtain ⟨rfl, rfl⟩ := h
+      obtain ⟨rfl, rfl, hk⟩ := h
       obtain ⟨w, hw, he⟩ := hz
       cases w <;> try no_hasV hw
-      refine .inr ⟨_, _, he, fun _ => hw, (has_type_prim hO hTW (by simp)).mpr ?_, .prim rfl⟩
+      have hw' := hw
       simp only [HasV] at hw
       obtain ⟨rfl, rfl, h1, h2, h3⟩ := hw
+      refine .inr ⟨_, _, he, fun _ => ⟨hw', vk_sub hk ⟨⟨_, rfl, h1, h2, h3⟩, rfl⟩⟩,
+        (has_type_prim hO hTW (by simp)).mpr ?_, vk_sub hk ⟨⟨_, rfl, h1, h2, h3⟩, rfl⟩⟩
       simp [prim_has_type, pow2_eq (Int.le_of_lt h1), h2, h3]
-    · cases hG
+    · exact leaf (fun _ hx => by cases hx) hG
   · -- a refinement
     next y U p =>
     simp only at hG
@@ -1084,11 +1378,11 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     · next ts hts =>
       obtain ⟨qs, hqs, hts⟩ := Option.bind_eq_some_iff.mp hts
       obtain ⟨G1, hG1, rfl⟩ := List.mem_map.mp hG
-      rcases hrec _ _ _ _ _ _ _ _ hc hz hG1 with ⟨g, hg, hgt⟩ | ⟨v, w, he, hf, hT, hr⟩
+      rcases hrec _ _ _ _ _ _ _ _ _ hc hz hG1 with ⟨g, hg, hgt⟩ | ⟨v, w, he, hf, hT, hr⟩
       · exact .inl ⟨g, List.mem_append_left _ hg, hgt⟩
       have hc' : CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv
-          (⟨y, .any, U, A, z⟩ :: ctx) (.Binding y v :: bs) :=
-        ⟨rfl, ⟨w, he, hf rfl, ⟨hT, hr⟩, hr⟩, hc⟩
+          (⟨y, k, U, A, z⟩ :: ctx) (.Binding y v :: bs) :=
+        ⟨rfl, ⟨w, he, (hf rfl).1, ⟨hT, hr⟩, (hf rfl).2⟩, hc⟩
       rcases negs_ok hO hfk 32 hqs (ctxK_ok hO hTW hc')
           (fun h => by simpa [env_types] using h) with ⟨m, hm⟩ | ⟨q, hq, m, hm⟩
       · exact .inr ⟨v, w, he, fun _ => hf rfl,
@@ -1102,14 +1396,14 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     next x =>
     split at hG
     · next y U uenv hl =>
-      rcases hrec _ uenv [] [] _ _ _ _ trivial hz hG with h | ⟨v, w, he, hf, hT, hr⟩
+      rcases hrec _ uenv [] [] _ _ _ _ _ trivial hz hG with h | ⟨v, w, he, hf, hT, hr⟩
       · exact .inl h
       · exact .inr ⟨v, w, he, hf, (has_type_tparam_bound hO hTW (env := .Env _ _) hl).mpr hT, hr⟩
-    · cases hG
+    · next hl => exact leaf (fun x' hx => by cases hx; exact hl) hG
   · -- a tuple
     next Ts As =>
     split at hG
-    · next s dd hTT =>
+    · next s dd ks hTT hks =>
       split at hG
       · next hn =>
         obtain ⟨w, hw, he⟩ := hz
@@ -1117,9 +1411,10 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
         rcases fieldAlts_ok hO hTW hrec hc (bs' := bs) (fun _ _ _ _ _ => rfl) hvs
           (tuple_fields hD he hw hTT) hG with h | ⟨vs, ws', hp, hrs, hes, hfs⟩
         · exact .inl h
-        · refine .inr ⟨.TupleV vs, .TupleV ws', ?_, fun h => ?_, ?_, .tuple hrs⟩
+        · refine .inr ⟨.TupleV vs, .TupleV ws', ?_,
+          fun h => ⟨?_, vk_of_tupKinds hks (hfs h).2⟩, ?_, vk_of_tupKinds hks hrs⟩
           · rw [he, trV_tuple_congr hes]
-          · exact hasV_tuple_of (hasV_fragTy hw) (hfs h)
+          · exact hasV_tuple_of (hasV_fragTy hw) (hfs h).1
           · refine (has_type_tuple hO hTW).mpr ⟨vs, rfl, forall₂_of_params hO hTW (fun T hT => ?_)
               (fun _ _ => rfl) hp⟩
             simpa using List.all_eq_true.mp hn T hT
@@ -1128,46 +1423,50 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
   · -- a dependent tuple
     next ps U As =>
     split at hG
-    · next s dd hTT =>
+    · next s dd ks hTT hks =>
       obtain ⟨w, hw, he⟩ := hz
       obtain ⟨ws, rfl, hvs⟩ := hasV_tuple hw
       rcases fieldAlts_ok hO hTW hrec hc (bs' := bs) (fun _ _ _ _ _ => rfl) hvs
         (tuple_fields hD he hw hTT) hG with h | ⟨vs, ws', hp, hrs, hes, hfs⟩
       · exact .inl h
-      · refine .inr ⟨.TupleV vs, .TupleV ws', ?_, fun h => ?_, ?_, .tuple hrs⟩
+      · refine .inr ⟨.TupleV vs, .TupleV ws', ?_,
+          fun h => ⟨?_, vk_of_tupKinds hks (hfs h).2⟩, ?_, vk_of_tupKinds hks hrs⟩
         · rw [he, trV_tuple_congr hes]
-        · exact hasV_tuple_of (hasV_fragTy hw) (hfs h)
+        · exact hasV_tuple_of (hasV_fragTy hw) (hfs h).1
         · exact (has_type_sigma hO hTW).mpr ⟨vs, rfl, sigmaTyped_of_params hO hTW hp⟩
     · cases hG
   · -- a datatype
     exact adtAlts_ok hO hTW hD hrec hz hG
   · -- a set
-    exact setAlts_ok hO hTW hty hwf hD hGr hcalls hrec hc hz hG
-  · cases hG
+    exact setAlts_ok hO hTW hty hwf hD hcmp hup hGr hle hcalls hrec hc hz hG
+  · -- a map
+    exact mapAlts_ok hO hTW hty hwf hD hkey hGr hle hcst hcalls hrec hc hz hG
+  · -- a value without parts
+    exact leaf (fun x hx => by simp_all) hG
 
 /-- What `build` gives is sound at every depth. -/
 theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
+    (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key)
+    (hup : UpOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT c.up)
     {Pq : Program} {G : Graph} {CF : Ty → Codes}
+    {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
+      G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
+    (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) :
     ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (build c n)
-  | 0 => fun _ _ _ _ _ _ _ _ _ _ h => by cases h
+  | 0 => fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h
   | n + 1 => by
-    intro full tenv ctx bs z T A L hc hz hL0
+    intro full tenv ctx bs z k T A L hc hz hL0
     rcases List.mem_append.mp hL0 with hL | hL
-    · split at hL
-      · cases hL
-      · next hf =>
-        rw [Bool.not_eq_true] at hf
-        subst hf
-        exact symAlts_ok hO hTW hG hle hcalls hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hG hcalls
-        (build_ok hty hwf hD hfk hpr hG hle hcalls n) _ _ _ _ _ _ _ _ hc hz hL
+    · exact symAlts_ok hO hTW hD hG hle hcmp hup hcalls hz hL
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hup hG hle hcst hcalls
+        (build_ok hty hwf hD hfk hpr hcmp hkey hup hG hle hcst hcalls n) _ _ _ _ _ _ _ _ _ hc hz hL
 
 
 /-- The clauses that conclude typings hold in the models where the typing symbols of the query are
@@ -1175,16 +1474,23 @@ those of its types: for every type and every term of the sort of the parameter o
 theorem buildClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
+    (hkey : KeyOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C c.key)
+    (hup : UpOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT c.up)
     {Pq : Program} {G : Graph} {CF : Ty → Codes}
+    {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
+      G g = some (typingGB (opn g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
         (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
+    (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
     (hallC : ∀ T, c.allC T = true → CF T = C)
+    (hopn : ∀ g g0 k T A, c.tys.find? (·.1 == g) = some (g0, k, T) → (opn g).ty = some A →
+      c.typed T = some A)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (n : Nat) (ks : List SmtTerm) :
     ∀ t ∈ buildClauses c n ks, __smtx_model_eval M t = .Boolean true :=
-  altsClauses_sound hty hwf hS (buildStep_ok hO hTW hty hwf hS.data hfk hpr hG hcalls
-    (build_ok hO hTW hty hwf hS.data hfk hpr hG hle hcalls n)) hG hallC hcalls ks
+  altsClauses_sound hty hwf hS (buildStep_ok hO hTW hty hwf hS.data hfk hpr hcmp hkey hup hG hle hcst hcalls
+    (build_ok hO hTW hty hwf hS.data hfk hpr hcmp hkey hup hG hle hcst hcalls n)) hG hallC hopn hcalls ks
 
 end
 end Sound

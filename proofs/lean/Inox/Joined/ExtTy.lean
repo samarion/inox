@@ -359,7 +359,7 @@ theorem csame_of_results {T : Ty} (hT : ExtT O P T) {f g : Value} (hf : TCV O P 
   cases hT with
   | fo hT =>
     obtain ⟨ps, b, e, rfl⟩ := hfc
-    exact absurd (fo_no_closure hT (tcv_valTy hf)) (by simp [has_closure])
+    exact absurd (fo_no_closure hT (tcv_valTy hf)) (by simp [contains_function])
   | tuple _ =>
     obtain ⟨ps, b, e, rfl⟩ := hfc
     obtain ⟨_, h, -⟩ := tcv_tuple hf

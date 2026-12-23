@@ -22,7 +22,7 @@ open Inox.Semantics Inox.Bridge Inox.Classes Inox.Lowered
 
 /-- The closure that a function value is lowered to calls the function of its kind at the code of
 the function value. -/
-theorem vk_fn_inv {K : Id → Option Id} {C : Codes} {CT : DCodes} {h : Id} {n : Nat}
+theorem vk_fn_inv {K : CMap} {C : Codes} {CT : DCodes} {h : Id} {n : Nat}
     {ps : List Param} {b : Expr} {e : Env} {v' : Value}
     (hv : VK K C (.fn h n) (.ClosureV ps b e) v' CT) :
     ∃ j qs B, codesAt CT h C j = some B ∧ B (.ClosureV ps b e) ∧ v' = mkClo h qs j ∧
@@ -30,14 +30,14 @@ theorem vk_fn_inv {K : Id → Option Id} {C : Codes} {CT : DCodes} {h : Id} {n :
   simp only [VK] at hv
   obtain ⟨j, qs, hr, rfl, hnd, hlen⟩ := hv
   cases hr with
-  | code hj hb => exact ⟨j, qs, _, hj, hb, rfl, hnd, hlen⟩
+  | mk hj hb => exact ⟨j, qs, _, hj, hb, rfl, hnd, hlen⟩
 
 /-- How the graph `G` answers the applications of the function values that the function `h` is
 called for, at arguments of the kinds `ks` and with results of the kind `k`: it has a value of the
 code of a function value and of the lowerings of arguments exactly where the application has one,
 and its value is the lowering of that of the application. -/
-def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : Id → Option Id)
-    (T : Id → Option (Id × List Ty × List LK)) (C : Codes) (Cd : Id → Value → Prop) (CT : DCodes)
+def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : CMap)
+    (T : Id → List Ty → Option (Id × List LK)) (C : Codes) (Cd : Id → Value → Prop) (CT : DCodes)
     (h : Id) (ks : List LK) (k : LK) : Prop :=
   ∀ w, Cd h w → ∀ j B, codesAt CT h C j = some B → B w → ∀ xs xs',
     Inox.Lowered.Has T Cd (.tuple ks) (.TupleV xs) → VKs K C ks xs xs' CT →
@@ -49,8 +49,8 @@ def AppsBoth (G : Graph) (O : Oracle) (Ps : Program) (K : Id → Option Id)
 variable [FunTyping] in
 /-- Function values that differ at arguments (`PDiff`) are lowered to closures that differ at the
 lowerings of the arguments, where both have values if both function values do. -/
-theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : Id → Option Id}
-    {T : Id → Option (Id × List Ty × List LK)} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
+theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
+    {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
     {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {ks : List LK} {k : LK} {h1 h2 : Id}
     (hA1 : AppsBoth G O Ps K T C Cd CT h1 ks k) (hA2 : AppsBoth G O Ps K T C Cd CT h2 ks k)
     (hEq : EqK O Ps P T Cd K C CT k) {U : Ty} (hU : EqTy D U)
@@ -120,9 +120,35 @@ def DiffAt (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
     List.Forall₂ (fun y x => lookup_var bs y = .Ok x) p.2.2.1 xs ∧
     (WDiff O P tot fv gv xs ∨ CSame O P (erase p.2.2.2) fv gv)
 
+/-- The bindings `bs` give the variables of the definition the parts of the value `v`: the first
+element of a set, or the first key of a map, its value and the default, where there are some, and `v`
+itself for the rest. -/
+def PartBinds (bs : List Binding) (v : Value) : PartDef → Prop
+  | .set _ e rest _ => lookup_var bs rest = .Ok v ∧ ∃ B xs, v = .SetV B xs ∧
+      ∀ x xs', xs = x :: xs' → lookup_var bs e = .Ok x
+  | .map _ k w d rest _ _ => lookup_var bs rest = .Ok v ∧ ∃ k0 v0 es δ, v = .MapV k0 v0 es δ ∧
+      lookup_var bs d = .Ok δ ∧ ∀ a b es', es = .MapEntry a b :: es' →
+        lookup_var bs k = .Ok a ∧ lookup_var bs w = .Ok b
+
+/-- Where the path of the definition `d` has a value at the values `bs` of the variables of the
+input, it is of the type of the definition, whose values can be compared, and `bs` gives the
+variables of the definition its parts. -/
+def PartAt (O : Oracle) (R : InputRead) (bs : List Binding) (d : PartDef) : Prop :=
+  ∀ v, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) →
+    foTy R.sorts (foSorts R.ctors R.sorts) (erase d.ty) = true ∧
+    Inox.Simplified.OfTy R.ctors R.sorts d.ty v ∧ PartBinds bs v d
+
+/-- `PartAt` of an input is that of the input with other variables. -/
+theorem partAt_vars {O : Oracle} {R R' : InputRead} (hP : R'.program = R.program) (hc : R'.ctors = R.ctors)
+    (hs : R'.sorts = R.sorts) {bs : List Binding} {d : PartDef} (h : PartAt O R bs d) :
+    PartAt O R' bs d := by
+  unfold PartAt at h ⊢
+  rw [hP, hc, hs]; exact h
+
 /-- The values `vs` of the variables of the input are as the link `L` says of the function values
-of `Link.dw`. -/
+of `Link.dw` and of the parts of `Link.parts`. -/
 def WitFIn (O : Oracle) (R : InputRead) (L : Link) (vs : List Value) : Prop :=
-  ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ p ∈ L.dw, DiffAt O R.program R.total bs p
+  ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs →
+    (∀ p ∈ L.dw, DiffAt O R.program R.total bs p) ∧ ∀ d ∈ L.parts, PartAt O R bs d
 
 end Inox.Joined
