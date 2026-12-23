@@ -86,7 +86,7 @@ theorem noAsmV_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : Lis
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | RoundingModeType
   | BVType _ _ | FPType _ _ =>
     simp only [Intended.resolveT, erase] at hT
-    have hb := baseV_of_prim hT (by simp only [Oracle.rhsWith] at h; exact h)
+    have hb := (tcvTy_parts cs ss).base hT (by simp only [Oracle.rhsWith] at h; exact h)
     cases v <;> first | (simp only [noAsmV]; done) | (simp [baseV] at hb)
   | TypeParameter x =>
     cases hl : lookup_type tenv x with
@@ -129,7 +129,7 @@ theorem noAsmV_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : Lis
       subst ht
       exact ⟨_, _, _, _, _, _, _, _, rfl, by assumption, by assumption, h⟩
     obtain ⟨c, xs, c', s3, fs', tparams, inv, eqf, rfl, hc, hs, h⟩ := key
-    obtain ⟨Fs, hF, he, hTs⟩ := fields_bound hc hs hT
+    obtain ⟨Fs, hF, he, hTs⟩ := (tcvTy_parts cs ss).fields hc hs hT
     simp only [noAsmV]
     refine noAsmVs_iff.2 fun x hx => ?_
     have := List.sizeOf_lt_of_mem hx

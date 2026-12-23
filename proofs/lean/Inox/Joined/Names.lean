@@ -178,6 +178,17 @@ def lamsIn : Nat → Expr → List (List Param × Expr)
 def lamCaptures (x : Id) (e : Expr) : Bool :=
   (lamsIn 1000 e).any fun (ps, b) => occurs_free x (.Lambda ps b)
 
+/-- The expression `e'` of the query without its premise where that is variables, and the body `b` of
+the quantifier that it is matched with has no premise: the query has such a premise for whether the
+types of the parameters have values. -/
+def skipVars (b e' : Expr) : Expr :=
+  let isVar : Expr → Bool := fun e => e matches .Variable _
+  match b, e' with
+  | .Implies _ _, _ | .PropImplies _ _, _ => e'
+  | _, .Implies (.And ps) c => if ps.all isVar then c else e'
+  | _, .Implies p c => if isVar p then c else e'
+  | _, _ => e'
+
 /-- The names of `e` with those of `e'` at the same positions. They are only candidates, which
 the check checks. A call of a function that `I` inlines, which isn't lowered to a call, is
 inlined: its parameters are then its arguments. -/
@@ -252,14 +263,14 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Forall _ b, .Implies τ b' =>
       let N := pairsI I n b (.Implies τ b')
       if N.isEmpty && N.lams.isEmpty then pairsI I n b b' else N
-    | .Forall _ b, e' => pairsI I n b e'
+    | .Forall _ b, e' => pairsI I n b (skipVars b e')
     | .Not (.Implies a b), .And [a', b'] => all [a, .Not b] [a', b']
     | .Not (.Implies a b), .And qs' => alignBy (pairsI I n) (conjs 1000 (.Not (.Implies a b))) qs'
     | .Not (.PropImplies a b), .And [a', b'] => all [a, .PropNot b] [a', b']
     | .Not (.PropImplies a b), .And qs' =>
       alignBy (pairsI I n) (conjs 1000 a ++ [.PropNot b]) qs'
     | .Not (.Forall [.Param _ (.RefinementType _ _ _)] b), .Not (.Implies _ b') => pairsI I n b b'
-    | .Not (.Forall _ b), .Not b' => pairsI I n b b'
+    | .Not (.Forall _ b), .Not b' => pairsI I n b (skipVars b b')
     | .Not (.Not a), e' => pairsI I n a e'
     | .Implies a b, .Implies (.BooleanLiteral true) (.Or [na, b']) => all [.Not a, b] [na, b']
     | .Implies a b, .Or [na, b'] => all [.Not a, b] [na, b']
@@ -3048,6 +3059,9 @@ def Link.fieldKindAt (L : Link) (R : InputRead) (i f : Id) : Option LK := R.ctor
   | .Constructor _ s fs => if s != L.srt i then none else
     ((L.instFields R i fs).find? (paramName · == f)).map (L.fieldKind R i)
 
+/-- The typing symbols of the link, with their kinds and types. -/
+def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
   total := R.total
@@ -3118,6 +3132,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   rtyp f := L.rtypOf R f
   restyp f t := L.restypOf R f t
   valKinds t := L.valKindsOf R t
+  typs t := L.tysAll.any (·.1 == t)
   gfuns f := match L.gf.lookup f, gfInfo R f with
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
     | _, _ => none

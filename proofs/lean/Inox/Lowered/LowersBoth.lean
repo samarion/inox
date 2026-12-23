@@ -8,6 +8,7 @@ import Inox.Lowered.FpCanon
 import Inox.FLocal
 import Inox.Lowered.CheckSound
 import Inox.Lowered.Lets
+import Inox.Lowered.Total
 
 namespace Inox.Lowered
 
@@ -720,12 +721,13 @@ structure Source (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
 theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S : LSig}
     {C : Codes} {Cd : Vals} {CT : DCodes} (hC : Ctors Ps P S)
     (hs : NoOwnEq S.clSorts S.kinds Ps) (hr : C.Plain)
+    (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
     (hcd : ∀ v, Cd.data v) (ha : ∀ c tps, S.absf c tps = none) (hd : ∀ f s, S.reads f s = none) :
     Source noGraph G O Ps P S C Cd CT where
   inl _ _ _ _ := rfl
   inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
   ans _ _ _ _ _ _ _ h := by cases h
-  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq hr
+  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq hr hcl
   good _ _ _ _ := hcd _
   own _ _ _ _ := by rw [hr]
   abs _ _ _ _ _ h := by rw [ha] at h; cases h
@@ -937,9 +939,8 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
         TyOk O Θ env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r) :
     ∀ n : Nat, n ≤ N → BothAt Gs G O Ps P S A C Cd CT n := by
-  have hR : ∀ {e : LK}, S.clOk e = true →
-      ElRel O Ps P fun a b => VH S.kinds Cd S.cmap C e a b CT :=
-    fun h => hSrc.keeps.el (LSig.clOk_cl h)
+  have hR : ∀ {e : LK}, clK S.eqSorts S.clSorts e = true →
+      ElRel O Ps P fun a b => VH S.kinds Cd S.cmap C e a b CT := hSrc.keeps.el
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn' =>
@@ -2246,7 +2247,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
               cases w' <;> simp only [VK] at rs
               next A' xs' =>
               simp only [set_elems] at hr
-              have hc := (hR hok).contains hO ⟨hka, ra⟩ (set_vh hsw rs) hr
+              have hc := (hR (LSig.clOk_cl hok)).contains hO ⟨hka, ra⟩ (set_vh hsw rs) hr
               refine ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
                   fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
               simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hc, Inox.Bridge.set_contains_fuel hO hC.noEq f fuel]
@@ -2290,7 +2291,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
                   cases wb' <;> simp only [VK] at rb
                   next B' ys' =>
                   simp only [set_elems] at hr
-                  replace hr := (hR hok).subset hO (set_vh hsa' ra) (set_vh hsb' rb) hr
+                  replace hr := (hR (LSig.clOk_cl hok)).subset hO (set_vh hsa' ra) (set_vh hsb' rb) hr
                   refine ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
                   simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, Inox.Bridge.subset_fuel hO hC.noEq f fuel]
@@ -2481,7 +2482,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
                   obtain ⟨hxa, hA, hn⟩ := has_set_inv hsa'
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
-                    (hR hok).filter (fuel := fuel) hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
+                    (hR (LSig.clOk_cl hok)).filter (fuel := fuel) hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
                   simp only [set_with]
                   refine ⟨.mset (pm_has hz) hA (set_filter_pd hn hzs), .SetV A' zs', by
                       simp only [VK]; exact pm_vk hz,
@@ -2529,7 +2530,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
                   obtain ⟨hxa, hA, hn⟩ := has_set_inv hsa'
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
-                    (hR hok).filter (fuel := fuel) hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
+                    (hR (LSig.clOk_cl hok)).filter (fuel := fuel) hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
                   simp only [set_with]
                   refine ⟨.mset (pm_has hz) hA (set_filter_pd hn hzs), .SetV A' zs', by
                       simp only [VK]; exact pm_vk hz,
@@ -4413,6 +4414,43 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
       rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
       exact hgtv v w' hk2 rw'
     simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
+  | @guardTyp _ k ts ks as as' p e e' hpf hts _ hat _ _ iha ih ihp =>
+    refine ⟨?_, fun h => by rw [hpf] at h; cases h⟩
+    replace iha := iha.1
+    replace ih := ih.1
+    replace ihp := ihp.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨vs, hvs⟩ : ∃ vs, fevalA A Gs O Ps fuel env (.Tuple as) = .Ok (.TupleV vs) := by
+      rcases hat with hat | ⟨-, f, es, rfl, hsub⟩
+      · exact total_tuple hO (envOk_all hΓ).has hat fuel
+      · simp only [fevalA] at hv
+        split at hv
+        · split at hv
+          · next ws hws => exact tuple_sub hws hsub
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+    obtain ⟨hk, v', rv, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨-, v1, rv1, Ne2, Ue2, e2⟩ := ihp Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨-, t', rt, Ne3, Ue3, e3⟩ := iha Bf env env' hΓ hTy fuel hfn _ hvs
+    obtain ⟨vs', rfl, -⟩ := vk_tuple_inv rt
+    refine ⟨hk, v', rv, max 1 (max Ne1 (max Ne2 Ne3)), fun hu => by
+      have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega, fun f' hf' => ?_⟩
+    obtain ⟨b, hb⟩ := guard_ok (P := P) (O := O) (fuel := f') (by omega)
+      (fun t ht => hLamC.bool t (hts t ht)) (eval_tuple_inv (e3 f' (by omega)))
+    have hpt : feval_bool G O P f' env' p = .Ok true := by
+      have h2 := e2 f' (by omega)
+      simp only [fevalA] at h2
+      cases hp : feval_bool G O P f' env' p with
+      | Ok c => rw [hp] at h2; cases c <;> simp at h2 ⊢
+      | Stuck => rw [hp] at h2; cases h2
+      | OutOfFuel => rw [hp] at h2; cases h2
+    have himp : feval_bool G O P f' env' (.Implies (andE (guardCalls ts as')) p) = .Ok true := by
+      rw [feval_boolA]
+      cases b <;> simp [fevalA, feval_boolA, hb, hpt]
+    rw [fevalA, himp]
+    exact e1 f' (by omega)
   | @varTyp _ t y kk k tpt e x' e' hp hy ht _ ih =>
     refine ⟨?_, fun h => by rw [hp] at h; cases h⟩
     replace ih := ih.1

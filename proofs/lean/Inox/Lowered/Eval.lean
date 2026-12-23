@@ -367,12 +367,17 @@ def ValTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (G : Graph) : Prop
   ∀ t, ∀ k ∈ S.valKinds t, ∃ gt, G t = some gt ∧ ∀ v v', Has S.kinds Cd k v →
     VK S.cmap C k v v' CT → gt [v'] = .Ok (.BoolV true)
 
+/-- The calls of the typing symbols `S.typs` have a Boolean value at every value. -/
+def TypBoolOk (S : LSig) (G : Graph) : Prop :=
+  ∀ t, S.typs t = true → ∃ gt, G t = some gt ∧ ∀ v, ∃ b, gt [v] = .Ok (.BoolV b)
+
 /-- What the graph gives of the values that the expressions of the query build: the lowerings of
 the closures of the lambdas that the query names, and the typings of values. -/
 structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph)
     (O : Oracle) (Ps : Program) : Prop where
   lam : LamOk CT S C Cd Gs G O Ps
   typ : ValTypOk CT S C Cd G
+  bool : TypBoolOk S G
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : CMap)
@@ -1915,6 +1920,43 @@ theorem guard_and_settles {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {e
       refine .inr ?_
       simp only [feval_boolA, fevalA, feval_listA, hv]
     | OutOfFuel => exact absurd (by simp only [feval_listA, hv]) hs
+
+/-- The conjunction of the calls of the typing symbols at expressions that have values has a Boolean
+value. -/
+theorem guard_ok {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    (hf : ¬ fuel ≤ 0) {ts : List (Option Id)} {es : List Expr} {vs : List Value}
+    (hT : ∀ t, some t ∈ ts → ∃ gt, G t = some gt ∧ ∀ v, ∃ b, gt [v] = .Ok (.BoolV b))
+    (he : feval_list G O P fuel env es = .Ok vs) :
+    ∃ b, feval G O P fuel env (andE (guardCalls ts es)) = .Ok (.BoolV b) := by
+  suffices h : ∃ bs, List.Forall₂ (fun e b => feval G O P fuel env e = .Ok (.BoolV b))
+      (guardCalls ts es) bs from h.elim fun _ h => ⟨_, andE_eval h⟩
+  induction ts generalizing es vs with
+  | nil => exact ⟨[], by simp only [guardCalls]; exact .nil⟩
+  | cons t ts ih =>
+    cases es with
+    | nil => exact ⟨[], by cases t <;> simp only [guardCalls] <;> exact .nil⟩
+    | cons e es =>
+      simp only [feval_listA] at he
+      split at he
+      · next v hv =>
+        split at he
+        · next ws hws =>
+          obtain ⟨bs, h⟩ := ih (fun t ht => hT t (List.mem_cons_of_mem _ ht)) hws
+          cases t with
+          | none => exact ⟨bs, by simpa only [guardCalls] using h⟩
+          | some t =>
+            obtain ⟨gt, hgt, hgv⟩ := hT t List.mem_cons_self
+            obtain ⟨b, hb⟩ := hgv v
+            refine ⟨b :: bs, ?_⟩
+            simp only [guardCalls]
+            refine .cons ?_ h
+            simp only [fevalA, feval_listA, hv]
+            rw [fcallA, dite_eq_right_of_eq_false (eq_false hf), hgt]
+            exact hb
+        · cases he
+        · cases he
+      · cases he
+      · cases he
 
 /-- `guard_and_settles` for the conjunction `andE` of these calls. -/
 theorem guard_settles {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
