@@ -119,14 +119,10 @@ theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
   exact tysAt_elemsAt (fun p hp => elems_lt hel p.1 p.2 hp) hT
 
 /-- Functions that relate at `sigOf C` correspond for `fnOracle` in both directions, where the checks
-hold, the functions of the signature are total, and, with assumptions, determination goes back from
-the encoded program (`HypsB`). -/
+hold and the functions of the signature are total. -/
 theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
-    (htot : R0.total = Re.total) {Ls : List LambdaEntry} {plain : Ty → Prop}
-    (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain) (ht : (sigOf C).totalFns = true)
-    (hHB : C.sig.asms = true →
-      Inox.AsmConverse.HypsB (fnOracle O C R0 Re Ls) R0.program C.names (elemsAt C) (sigOf C)) :
+    (htot : R0.total = Re.total) {Ls : List LambdaEntry} (ht : (sigOf C).totalFns = true) :
     ∀ ks k f f', Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
         (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) (.fn ks k) f f' →
       FnTyping.ApplyBack (fnOracle O C R0 Re Ls) R0.program Re.program
@@ -155,9 +151,7 @@ theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
     simp only [FnTyping.SameFns, InputRead.program, htot]
   rw [hrel, hveq]
   intro ks k f f' hf
-  exact applyBack hB hSo hFn ht (fun ha =>
-    ⟨Inox.AsmConverse.detEncoded hB hSo hFn ha hR1 (he.hyps ha) (ftOf_same hsame),
-      Inox.AsmConverse.detBacked hB hSo hFn ha hR1 (he.hyps ha) (hHB ha) (ftOf_same hsame)⟩) hf
+  exact applyBack_base hB hSo hFn hR1 (ftOf_same hsame) ht hf
 
 /-- The checks of the functions of a coverage that the assembled solution takes: of the lambdas `es`
 of the encoded input (`capLamsCheck`), of the types of functions (`fnKindsIbCheck`,
@@ -183,8 +177,6 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
-    (hHB : C.sig.asms = true →
-      Inox.AsmConverse.HypsB (fnOracle O C R0 Re Ls) R0.program C.names (elemsAt C) (sigOf C))
     {S : CSig} (hS : S.sig = sigOf C) {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry}
     (hfc : fnsCheck C S g lams es = true)
@@ -201,7 +193,7 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [FnTyping.SameFns, InputRead.program, htot]
   refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
     encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, solution_fns hO hTW hR hok h hc hne htot hf he hs⟩
-  exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hc hne htot he ht hHB) hS hcl (fnKindsIbCheck_sound hG)
+  exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hc hne htot ht) hS hcl (fnKindsIbCheck_sound hG)
     (fnKinds_admits hO hTW hR hok h hc hne hf hS (tysAt_cover hO hTW hok h hc) hk)
     (tysAt_cover hO hTW hok h hc)
     (fun ts hts _ => argTy_ib ts hts) hin
