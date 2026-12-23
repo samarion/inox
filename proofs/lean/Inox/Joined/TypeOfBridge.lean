@@ -213,6 +213,35 @@ theorem find_instance_eq (g : Id) (tps : List Ty) : ∀ gt : List Instance,
       simp only [this]
       exact ih
 
+theorem append_types_eq : ∀ ts us : List Ty, append_types ts us = ts ++ us
+  | [], _ => by simp [append_types]
+  | t :: ts, us => by simp [append_types, append_types_eq ts us]
+
+open Classical in
+theorem equality_ok_eq (ss : List ADTSort) (gt : List Instance) (s : Id) (tps fs : List Ty) :
+    equality_ok ss gt s tps fs = eqOk ss (instL gt) s tps fs := by
+  unfold equality_ok eqOk
+  generalize lookup_sort ss s = r
+  rcases r with ⟨⟨_, _, _, eq⟩⟩ | _ | _
+  · cases eq with
+    | none => rfl
+    | some f =>
+      dsimp only
+      rw [← find_instance_eq]
+      cases find_instance gt f tps with
+      | none => rfl
+      | some i =>
+        cases i with
+        | Instance _ _ ts r =>
+          simp only [Option.map_some, tysSame, append_types_eq]
+          congr 1
+          · exact Bool.eq_iff_iff.mpr ⟨fun h => (ebeq_iff_l (erase_erase r)).2 (of_decide_eq_true h),
+              fun h => decide_eq_true ((ebeq_iff_l (erase_erase r)).1 h)⟩
+          · exact Bool.eq_iff_iff.mpr ⟨fun h => (ebeqs_iff_l (erase_all_erase_all ts)).2 (of_decide_eq_true h),
+              fun h => decide_eq_true ((ebeqs_iff_l (erase_all_erase_all ts)).1 h)⟩
+  · rfl
+  · rfl
+
 open Classical in
 theorem invariant_ok_eq (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List Ty) :
     invariant_ok ss gt s tps = invOk ss (instL gt) s tps := by
@@ -643,7 +672,7 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
     cases e <;> simp at hs <;> unfold type_of <;> simp (disch := first | omega | rfl | simp only [erase_erase]) only [tcE, ih, IHL, IHP,
       ctxL_cons, ctxL_append, ctxL_zip, ctx_type_eq, erase_type_eq, scalar_1_eq, scalar_2_eq,
       boolean_of_eq, map_tuple_type_eq, is_error_eq, is_some_type_eq, all_boolean_eq,
-      selector_type_eq, ctor_sort_eq, field_types_eq, invariant_ok_eq, sort_has_equality_eq,
+      selector_type_eq, ctor_sort_eq, field_types_eq, invariant_ok_eq, equality_ok_eq, sort_has_equality_eq,
       eq_type_eq, eq_types_eq, eq_sorts_eq, subst_types_map, subst_type_eq, ctx_vars_eq, eq_vars_eq,
       ← find_instance_eq, set_op_type, bag_op_type, bag_elem_type, dite_eq_ite, is_type_eq (u := Ty.BooleanType) rfl, is_type_eq (u := Ty.IntegerType) rfl,
       is_type_eq (u := Ty.StringType) rfl, is_type_eq (u := Ty.RoundingModeType) rfl]

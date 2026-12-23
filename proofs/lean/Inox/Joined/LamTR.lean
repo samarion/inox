@@ -454,6 +454,17 @@ def invOk (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (s : 
       | _ => false
     | _ => false
 
+/-- The custom equality of the sort `s`, if any, has an instance at `tps` from two lists of fields
+of the types `Fs` to Booleans (`equality-ok`). -/
+def eqOk (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) (s : Id) (tps : List Ty)
+    (Fs : List Ty) : Bool :=
+    match lookup_sort ss s with
+    | .Ok (.Sort _ _ _ none) => true
+    | .Ok (.Sort _ _ _ (some f)) => match findInst GT f tps with
+      | some (Ts, B) => ebeq (erase B) .BooleanType && tysSame (erase_all Ts) (erase_all Fs ++ erase_all Fs)
+      | _ => false
+    | _ => false
+
 /-- The type of the parameter `sel` of `fs`. -/
 def pTyOf (sel : Id) : List Param → Option Ty
   | [] => none
@@ -592,7 +603,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
     match ctorSortP cs c with
     | some s => match ctorTys cs ss s tps' c, tcL cs ss GT σ Γ args with
-      | some Fs, some As => if invOk ss GT s tps' && tysSame As (erase_all Fs) && (!sortEq ss s || eqTys ss (eqSorts cs ss true) true Fs) then
+      | some Fs, some As => if invOk ss GT s tps' && eqOk ss GT s tps' Fs && tysSame As (erase_all Fs) && (!sortEq ss s || eqTys ss (eqSorts cs ss true) true Fs) then
           some (.ADTType s tps')
         else none
       | _, _ => none
