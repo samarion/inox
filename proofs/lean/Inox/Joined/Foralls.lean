@@ -3268,11 +3268,40 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
     | _, _ => freeBodyRen R L0 s
   | none => none
 
-/-- The body of a free function of the result type `T` that the input gives none: a literal of
-the integers where `T` is, and `true` otherwise. -/
-def dfltBody : Ty → Expr
-  | .IntegerType => .IntegerLiteral 0
-  | _ => .BooleanLiteral true
+mutual
+/-- A literal of the type `T`, where `ds` gives values of the datatypes. -/
+def literalOf (ds : List (Id × Expr)) : Ty → Option Expr
+  | .IntegerType => some (.IntegerLiteral 0)
+  | .BooleanType => some (.BooleanLiteral true)
+  | .RealType => some (.FractionLiteral 0 1)
+  | .StringType => some (.StringLiteral [])
+  | .BVType s w => some (.BVLiteral s w 0)
+  | .ADTType d [] => ds.lookup d
+  | .SetType A => some (.FiniteSet [] A)
+  | .TupleType Ts => (literalsOf ds Ts).map .Tuple
+  | _ => none
+
+/-- Literals of the types `Ts`. -/
+def literalsOf (ds : List (Id × Expr)) : List Ty → Option (List Expr)
+  | [] => some []
+  | T :: Ts => do pure ((← literalOf ds T) :: (← literalsOf ds Ts))
+end
+
+/-- Values of the datatypes `D`, each of the first constructor whose fields have values already. A
+round finds the values of the datatypes that need only those of the rounds before it, so that as
+many rounds as there are datatypes find them all. -/
+def dataLiterals (D : List Data) : List (Id × Expr) :=
+  D.foldl (fun ds _ => D.foldl (fun ds d =>
+    if (ds.lookup d.name).isSome then ds else
+      match d.ctors.findSome? fun (c, fs) =>
+          (literalsOf ds (fs.map Prod.snd)).map (Expr.ADT c []) with
+      | some v => (d.name, v) :: ds
+      | none => ds) ds) []
+
+/-- The body of the free function `s` that the input gives none: a literal of its result type, or
+a call of itself where its result type has no literal in the fragment (maps). -/
+def dfltBody (ds : List (Id × Expr)) (s : Sig) : Expr :=
+  (literalOf ds s.ret).getD (.FunctionInvocation s.name [] (s.params.map (.Variable ·.1)))
 
 /-- The function `s` that no equation defines says where a function that merges maps (`Link.mg`) fails:
 it is a predicate of the parameters of such a function. -/
@@ -3283,7 +3312,9 @@ def mergeFails (r : TermSteps) (L : Link) (s : Sig) : Bool :=
 
 /-- The bodies of the functions of the query that no equation defines. -/
 def freeBodies (R : InputRead) (r : TermSteps) (L : Link) : List Expr :=
-  (freeSigs r).map fun s => ((freeBody R L s).getD (if mergeFails r L s then .BooleanLiteral false else dfltBody s.ret))
+  let ds := dataLiterals (dataOf r)
+  (freeSigs r).map fun s => (freeBody R L s).getD
+    (if mergeFails r L s then .BooleanLiteral false else dfltBody ds s)
 
 /-- The variable of the lowering of an invariant. -/
 def invVar : Id := "inv$x"

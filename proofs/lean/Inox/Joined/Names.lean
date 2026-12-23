@@ -1146,6 +1146,20 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     let Ts := (R.vars.map Prod.snd ++ ps.map Prod.snd ++ μ2.map Prod.fst).flatMap
       (fnCollDatas 100 false false)
     μ2.filter fun (T, _) => Ts.any (tyEq 100 T)
+  -- the function values that the query applies read the datatypes of their arguments by their names only
+  -- where the fields are integers, Booleans and such datatypes (`plainSort`): where the fields of one hold
+  -- other scalars, all datatypes with such fields are lowered along the types of their fields
+  let plainA := filterFix (fun S (T, s') => (fieldsOfInst T s').any (·.all fun (fs, fs') =>
+    fieldsMatch S fs fs' && fs.all fun p => match erase (paramTy p) with
+      | .IntegerType | .BooleanType | .ADTType _ _ => true
+      | _ => false)) (plain.length + 1) plain
+  let appArgs := N.apps.eraseDups.flatMap fun (x, g) =>
+    match R.vars.lookup x, (freeSigs r).find? (·.name == g) with
+    | some (.FunctionType Ts _), some s =>
+      (Ts.zip ((s.params.map Prod.snd).drop 1)).flatMap fun (T, T') => dataPairs 100 T T'
+    | _, _ => []
+  let plain := if appArgs.any fun e => among kfs e && among plain e && !among plainA e then plainA
+    else plain
   let anyRich := !μq.isEmpty || (kfs.any fun e => !among plain e) ||
     (inColls.any fun e => among kfs e && (!among kds e || e.1 matches .ADTType _ (_ :: _))) ||
     inQuants.any fun e => among kfs e && !among kds e

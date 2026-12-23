@@ -1057,6 +1057,25 @@ theorem tdTyOk_spec {D : List Data} {M : List (Ty × Id)} {c : Id} {T T' : Ty}
     · cases h
   · cases h
 
+/-- The types of the scalars, and of the values of type parameters, that are lowered to values of
+another type: those of a component of a tuple are lowered along the type of the tuple. -/
+def recodedTy : Ty → Bool
+  | .CharType | .UnitType | .RoundingModeType | .FPType _ _ | .BVType true _ | .TypeParameter _ => true
+  | .RefinementType _ T _ => recodedTy T
+  | _ => false
+
+/-- No type of `fieldTyOk` is of `recodedTy`. -/
+theorem recodedTy_field {M : List (Ty × Id)} : ∀ {T T' : Ty}, fieldTyOk M T T' = true → recodedTy T = false
+  | .RefinementType _ U _, T', h => by
+    rw [fieldTyOk] at h; exact recodedTy_field (T := U) h
+  | .BVType false _, _, _ => rfl
+  | .IntegerType, _, _ | .BooleanType, _, _ | .RealType, _, _ | .ADTType _ _, _, _
+  | .StringType, _, _ | .TupleType _, _, _ | .SetType _, _, _
+  | .BagType _, _, _ | .MapType _ _, _, _ | .PropType, _, _ | .SigmaType _ _, _, _
+  | .FunctionType _ _, _, _ | .PiType _ _, _, _ => rfl
+  | .UnitType, _, h | .CharType, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
+  | .TypeParameter _, _, h | .BVType true _, _, h => by simp [fieldTyOk] at h
+
 mutual
 /-- The type is one of sets or maps, of a datatype that `M` matches with a datatype of Logos along the
 types of its fields, or of tuples with a component of such a type: the names of the constructors of the
@@ -1066,10 +1085,10 @@ def alongTy (M : List (Ty × Id)) : Ty → Bool
   | .ADTType s Us => richIn M s Us
   | .TupleType Ts => alongTys M Ts
   | _ => false
-/-- `alongTy` of one of the types. -/
+/-- `alongTy` or `recodedTy` of one of the types. -/
 def alongTys (M : List (Ty × Id)) : List Ty → Bool
   | [] => false
-  | T :: Ts => alongTy M T || alongTys M Ts
+  | T :: Ts => alongTy M T || recodedTy T || alongTys M Ts
 end
 
 /-- A variable of the input of a type that `fk` gives a kind with function values inside is lowered
