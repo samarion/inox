@@ -246,6 +246,28 @@ def trustedStep : Sexp → Option (Sexp × List Sexp × Sexp)
     | _, _, _ => none
   | _ => none
 
+/-- The names of the assumptions and the steps of a CPC proof whose conclusions it writes, with
+these. -/
+def conclusions (cpc : List Sexp) : List (Sexp × Sexp) := cpc.filterMap fun
+  | .expr (.atom "assume" :: name :: formula :: _) => some (name, formula)
+  | .expr (.atom "assume-push" :: name :: formula :: _) => some (name, formula)
+  | .expr (.atom "step" :: _ :: .atom ":rule" :: _) => none
+  | .expr (.atom "step" :: name :: formula :: _) => some (name, formula)
+  | _ => none
+
+/-- The trusted step `name` of the premises `ps` and the conclusion `formula`, as what it trusts,
+that the premises, of the conclusions `known`, imply the conclusion, and the steps that conclude
+`formula` from it: none where a premise has no conclusion that the proof writes. -/
+def trustPremises (known : List (Sexp × Sexp)) (name : String) (ps : List Sexp) (formula : Sexp) :
+    Option (Sexp × Sexp × List Sexp) :=
+  (ps.mapM fun p => (known.lookup p).map (p, ·)).map fun qs =>
+    let concls := qs.foldr (fun q acc => (Sexp.expr [.atom "=>", q.2, acc.headD formula]) :: acc) [formula]
+    let trusted := concls.headD formula
+    let label (k : Nat) : Sexp := .atom (if k == qs.length then name else s!"{name}.trusted.{k}")
+    (.atom s!"{name}.trusted.0", trusted, qs.zipIdx.map fun (q, k) =>
+      .expr [.atom "step", label (k + 1), (concls.drop (k + 1)).headD formula, .atom ":rule",
+        .atom "modus_ponens", .atom ":premises", .expr [q.1, label k]])
+
 /-- The text of the proof of a certificate, for a CPC checker. -/
 def Checked.proof (c : Checked) : String := "\n".intercalate (c.cpc.map text) ++ "\n"
 
@@ -1276,7 +1298,9 @@ def check (certificate : Sexp) : Check Checked := do
     -- a trusted step concludes what it trusts: Logos reads it as an assumption, which the
     -- theorems then take as a hypothesis that holds in every model (`TermSteps.TrustedHold`)
     -- (Logos reads the assumptions before the first step, and the declarations and definitions
-    -- before them)
+    -- before them). Of one with premises, that they imply its conclusion is trusted
+    -- (`trustPremises`)
+    let known := if cpc.any (fun s => (trustedStep s).any (!·.2.1.isEmpty)) then conclusions cpc else []
     let mut trusted : Array Sexp := #[]
     let mut assumes : Array Sexp := #[]
     let mut steps : Array Sexp := #[]
@@ -1286,7 +1310,16 @@ def check (certificate : Sexp) : Check Checked := do
       | some (name, [], formula), _ =>
         trusted := trusted.push formula
         assumes := assumes.push (.expr [.atom "assume", name, formula])
-      | some (_, _ :: _, _), _ => fail s!"the trusted step {text step} has premises"
+      | some (name, ps@(_ :: _), formula), _ =>
+        match name with
+        | .atom n =>
+          match trustPremises known n ps formula with
+          | some (label, implied, derived) =>
+            trusted := trusted.push implied
+            assumes := assumes.push (.expr [.atom "assume", label, implied])
+            steps := steps ++ derived.toArray
+          | none => fail s!"the trusted step {text step} has a premise whose conclusion the proof doesn't write"
+        | _ => fail s!"the trusted step {text step} has no name"
       | none, .expr (.atom "step" :: _) | none, .expr (.atom "assume-push" :: _)
       | none, .expr (.atom "step-pop" :: _) => steps := steps.push step
       | none, .expr (.atom "assume" :: _) => assumes := assumes.push step

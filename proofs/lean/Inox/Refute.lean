@@ -84,7 +84,7 @@ def boolAt (T : Nodes) (i : Nat) : Bool :=
   | none => false
 
 /-- The value of a term that needs no other to be known: a literal, an equality of a term with
-itself or of two different integers, the tester of a constructor applied to a constructor, and a
+itself, of two different integers or of the empty set and a set of one element, the tester of a constructor applied to a constructor, and a
 comparison of two integers, or of two terms that differ by a number that is known
 (`LinArith.cmpL`). -/
 def decided (t : SmtTerm) : Option Bool :=
@@ -94,6 +94,7 @@ def decided (t : SmtTerm) : Option Bool :=
     if smtBEq.beq x y then some true
     else match x, y with
       | .Numeral _, .Numeral _ => some false
+      | .set_empty _, .set_singleton _ | .set_singleton _, .set_empty _ => some false
       | _, _ => LinArith.cmpL (.eq x y)
   | .Apply (.DtTester s d i) x => match testerR s d i x with
     | .Boolean b => some b
@@ -120,6 +121,10 @@ theorem decided_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {t :
         have hij : i ≠ j := fun e => hne ((smtBEq_iff _ _).mpr (by rw [e]))
         simp only [__smtx_model_eval, __smtx_model_eval_eq, native_veq]
         simp [hij]
+      · cases h
+        simp [__smtx_model_eval, __smtx_model_eval_set_singleton, __smtx_model_eval_eq, native_veq]
+      · cases h
+        simp [__smtx_model_eval, __smtx_model_eval_set_singleton, __smtx_model_eval_eq, native_veq]
       · exact LinArith.cmpL_sound hty hwf h
   · next s d i x =>
     split at h

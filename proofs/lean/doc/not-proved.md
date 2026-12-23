@@ -58,7 +58,9 @@ asked is not proved.
 [`measure.sh`](../measure.sh) counts the reasons over the answers of the test suite, as the
 `Lean checker on the regression suite` workflow does.
 
-- **Trusted steps.** A proof with trusted steps is refused, which includes the proofs about
+- **Trusted steps.** A proof with a trusted step is refused unless what the step trusts, that its
+  premises imply its conclusion, holds in every model by the entailment that the rules use
+  (`trustOk` of [`Trust.lean`](../Inox/Certify/Trust.lean)). This refuses the proofs about
   floating-point numbers that cvc5 doesn't check ([README](../README.md)).
 - **The facts that no rule covers.** Each clause of the certificate that is neither a defining
   equation, a base clause nor the clause of a step that introduces a fresh symbol is a fact, which
