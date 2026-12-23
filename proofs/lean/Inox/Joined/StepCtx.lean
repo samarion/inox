@@ -362,7 +362,7 @@ variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty �
 /-- Whether a step of the rule from `t` to `t'` keeps the value of `t`. -/
 def oneWay (rule : String) (Fs : List Fact) (t t' : Expr) : Bool :=
   ruleCheck cs ss rule Fs t t' || Inox.Steps.stepCheck rule Fs t t' ||
-    rule == "beta" && (betaCheck t t' || betaVarCheck t t') ||
+    rule == "beta" && (betaCheck t t' || betaVarCheck t t' || betaLetsCheck t t') ||
     rule == "logic" && (letLitCheck t t' || testerCheck t t') ||
     (rule == "evaluate" || rule == "unfold" || rule == "rename") && memberCheck cs ss Fs t t'
 
@@ -500,11 +500,12 @@ theorem oneWay_ok {rule : String} {Fs : List Fact} {t t' : Expr}
     (h : oneWay (pCs P) (pSs P) rule Fs t t' = true) :
     Inox.Simplified.Refines (A := asmC noGraph O P) O P Fs t t' := by
   simp only [oneWay, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with (((h | h) | ⟨_, h | h⟩) | ⟨_, h | h⟩) | ⟨_, h⟩
+  rcases h with (((h | h) | ⟨_, (h | h) | h⟩) | ⟨_, h | h⟩) | ⟨_, h⟩
   · exact ruleCheck_refines hO (by cases P; exact ⟨_, _, _, _, rfl⟩) h
   · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local h
   · exact betaCheck_refines hO h
   · exact betaVarCheck_refines hO h
+  · exact betaLetsCheck_refines hO h
   · exact letLitCheck_refines hO h
   · exact testerCheck_refines h
   · cases P; exact memberCheck_refines hO rfl h
@@ -1063,7 +1064,7 @@ include hO hTW hR hP hfe hfe' ht
 theorem stepXC_refines (e : Expr) (s0 : Step) (e1 : Expr)
     (h : stepXC cs ss fns fe tot Γ Fs e s0 = some e1) : RefinesH O P (CtxH O P Γ) Fs e e1 := by
   rcases Option.or_eq_some_iff.mp h with h | ⟨_, h⟩
-  · exact refinesH_of (Inox.LamBodies.stepXL_refines hO hTW hP hfe hfe' Fs s0 e e1 h)
+  · exact refinesH_of (Inox.LamBodies.stepXL_refines hO hR hTW hP hfe hfe' Fs s0 e e1 h)
   · subst hP
     exact stepC_refines hO hTW hR ht Γ Fs e s0 e1 h
 
