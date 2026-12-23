@@ -430,20 +430,21 @@ theorem lookup_diag {xs : List Id} {x y : Id} (h : (xs.map fun x => (x, x)).look
     · next hx => cases h; exact (eq_of_beq hx).symm
     · exact ih h
 
-/-- Where `b1` stands for the body of a function, so does it with its calls inlined. -/
+/-- Where `b1` stands for the body of a function of a program without partial functions, so does it with
+its calls inlined. -/
 theorem inlBody_to (hO : O.Sound) {S : LSig} {params ps : List Id} {ks : List LK} {k : LK}
     {b b1 : Expr} {fs : List FunDef} (hP : ∃ cs ss is eq ft, P = .Program fs cs ss is eq ft)
-    (keep : Id → Bool) (h : BodyTo O P S params ks k b b1) :
-    BodyTo O P S params ks k b (inlBody fs keep ps b1) := by
+    (keep : Id → Bool) (hN : S.isPartial = false) (h : BodyTo noGraph O P S params ks k b b1) :
+    BodyTo noGraph O P S params ks k b (inlBody fs keep ps b1) := by
   unfold inlBody
   cases hi : inlE fs keep 20 (ps.map fun x => (x, x)) b1 with
   | none => exact h
   | some b2 =>
     intro A hA hl hK Cd tys vs bs hv hb fuel
-    obtain ⟨h1, h2⟩ := h A hA hl hK Cd tys vs bs hv hb fuel
+    obtain ⟨h1, -⟩ := h A hA hl hK Cd tys vs bs hv hb fuel
     have hle := inlE_le (A := A) hO hP 20 _ b1 (Nat.lt_succ_self _) hi (Int.le_refl fuel)
       (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs) fun x y hxy => by rw [lookup_diag hxy]
     exact ⟨fun v hv => let ⟨v1, hv1, hs⟩ := h1 v hv; ⟨v1, hle.ok hv1, hs⟩,
-      fun hp hs => hle.stuck (h2 hp hs)⟩
+      fun hp => by rw [hN] at hp; cases hp⟩
 
 end Inox.Joined

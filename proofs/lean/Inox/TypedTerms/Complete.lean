@@ -106,7 +106,7 @@ theorem close_complete {step : TRef → List (List SmtTerm × TRef)} :
     | step h _ ih =>
       obtain ⟨w, hw, hw'⟩ := hu.next h
       obtain ⟨w', hs, hw2⟩ := hI' _ hx _ hw
-      exact ih hs (hw2.trans hw')
+      exact ih _ hs (hw2.trans hw')
   | n + 1, seen, g :: gs, x', x, y, hI, hx, hu, h => by
     simp only [close]
     have hnew : ∀ z ∈ g :: gs, ∀ w ∈ next step z, ∃ w' ∈ seen ++
