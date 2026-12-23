@@ -34,10 +34,6 @@ def resTyOf : Ty → Ty
   | .PiType _ U => U
   | T => T
 
-/-- The type of the uninterpreted function `f` of the input, where it has no type parameters. -/
-def unintTyOf (R0 : InputRead) (f : Id) : Option Ty :=
-  (R0.unintTys.find? fun u => u.1 == f && u.2.1.isEmpty).map (·.2.2)
-
 /-- The context of the parameters `ps` of an interpretation of a function of type `T`. -/
 def interpCtx (T : Ty) (ps : List Id) : List Param := zip_params ps (erase_all (paramTysOf T))
 

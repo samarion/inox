@@ -9,8 +9,7 @@ takes functions with type parameters of the coverage (`funFitsP`): those whose b
 `polyOk`, whose element types don't mention their type parameters (`polyPlain`), and whose
 parameters and result have the kinds of the generic entry of the coverage. Their calls are in
 `sigOf C` at any type arguments (`polyAt`), so `fit_of_poly` gives `Fit` for any well typed list of
-instances whose instances of those functions have as many type arguments as they have type
-parameters (`PolyArity`).
+instances.
 -/
 
 namespace Inox.BagInput
@@ -22,24 +21,6 @@ variable {C : Coverage} {R0 : InputRead}
 theorem freeTPs_append : ∀ ts us : List Ty, freeTPs (append_types ts us) = (freeTPs ts || freeTPs us)
   | [], _ => by simp [append_types, freeTPs]
   | t :: ts, us => by simp only [append_types, freeTPs, freeTPs_append ts us, Bool.or_assoc]
-
-theorem find_instance_key : ∀ {gt : List Inst} {g : Id} {tps : List Ty} {g' : Id} {us ts : List Ty} {u : Ty},
-    find_instance gt g tps = some (.Instance g' us ts u) → g' = g ∧ erase_all us = tps
-  | [], _, _, _, _, _, _, h => by simp [find_instance] at h
-  | .Instance h vs ws w :: gt, g, tps, g', us, ts, u, hf => by
-    by_cases hm : h = g ∧ erase_all vs = tps
-    · simp only [find_instance, hm, and_self, ↓reduceDIte, Option.some.injEq, Inst.Instance.injEq] at hf
-      obtain ⟨rfl, rfl, -, -⟩ := hf
-      exact ⟨rfl, hm.2⟩
-    · simp only [find_instance, hm, ↓reduceDIte] at hf
-      exact find_instance_key hf
-
-/-- The instances of the functions with type parameters of the coverage have as many type arguments
-as these have type parameters. -/
-def PolyArity (C : Coverage) (gt : List Inst) : Prop :=
-  ∀ g us ts u, Inst.Instance g us ts u ∈ gt → ∀ xs, polyOf C g = some xs → us.length = xs.length
-
-theorem PolyArity.nil (C : Coverage) : PolyArity C [] := fun _ _ _ _ h => by cases h
 
 mutual
 theorem freeTP_erase : ∀ t : Ty, freeTP (erase t) = freeTP t
@@ -88,22 +69,21 @@ theorem fitCheckP_of (h : fitCheck C R0 = true) : fitCheckP C R0 = true := by
   simp only [fitCheckP, hb, Bool.true_and, List.all_eq_true]
   exact fun d hd => by simp [funFitsP, h.1.1.1.2 d hd]
 
-/-- **The calls of functions with type parameters**: where the instances are of `PolyArity`, the calls
+/-- **The calls of functions with type parameters**: the calls
 of the functions of `funFitsP` are in `sigOf C`. -/
 theorem callFit_poly (hf : R0.funs.all (funFitsP C) = true)
-    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (har : PolyArity C gt) :
+    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
     CallFit C gt := by
   have hfun := List.all_eq_true.1 hf
   intro g tps nm itps ts u hfi
-  obtain ⟨hm, us, ts', u', he⟩ := find_instance_some hfi
+  obtain ⟨hm, us, ts', u', he, hkey⟩ := find_instance_mem hfi
   cases he
-  have hkey := (find_instance_key hfi).2
   rw [subst_nils, erase_all_erase_all] at hkey
-  have hok := instances_ok_of_mem hgt _ hm
-  simp only [instances_ok, InputRead.program, Bool.and_true] at hok
-  split at hok
-  · rename_i name tparams ids pts r body hl
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+  obtain ⟨name, tparams, ids, pts, r, body, hl, ht1, ht2⟩ := instDecl_of_all hgt _ hm
+  obtain ⟨_, _, _, _, _, _, hl2, hlen⟩ := instances_ok_arity (instances_ok_mem hgt _ hm)
+  · dsimp only at hl ht1 ht2
+    cases hl.symm.trans hl2
+    replace hlen := (ids_fit_exactly_length hlen).symm
     obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
     cases hfd
     have hfi' := hfun _ hmf
@@ -119,10 +99,10 @@ theorem callFit_poly (hf : R0.funs.all (funFitsP C) = true)
         cases kindEq_eq hfi'.2
         refine .inr ⟨?_, ?_⟩
         · have h1 : kindsOf (K_of C) ts = ks := by
-            rw [← kindsOf_erase, hok.1.2.1, show zip_params [] itps = [] from rfl, subst_nils,
+            rw [← kindsOf_erase, ht1, show zip_params [] itps = [] from rfl, subst_nils,
               erase_all_erase_all, kindsOf_erase, pkinds_kind C _ _ hks]
           have h2 : kindOf (K_of C) u = k := by
-            rw [← kindOf_erase, hok.1.2.2, show zip_params [] itps = [] from rfl, subst_nil, erase_erase,
+            rw [← kindOf_erase, ht2, show zip_params [] itps = [] from rfl, subst_nil, erase_erase,
               kindOf_erase, pkind_kind C _ _ hk]
           simp only [sigOf, hfa, Option.some_or, h1, h2]
         · simp only [sigOf, hta, Bool.true_or]
@@ -130,7 +110,6 @@ theorem callFit_poly (hf : R0.funs.all (funFitsP C) = true)
     · simp only [Bool.and_eq_true, beq_iff_eq] at hfi'
       obtain ⟨⟨⟨⟨⟨⟨⟨hpo, hpf⟩, hpl⟩, hpt⟩, hfa⟩, hbp⟩, hbr⟩, hfi'⟩ := hfi'
       have hel := polyOk_elems hpo
-      have hlen := har _ _ _ _ hm _ hpf
       rcases polyOk_gen hel hpo hpf with hn | ⟨js, ks, k, c, ps, b, b', hP⟩
       · split at hfi'
         · rename_i js' _
@@ -166,10 +145,10 @@ theorem callFit_poly (hf : R0.funs.all (funFitsP C) = true)
             simp [hef] at this
           refine .inr ⟨?_, ?_⟩
           · have h1 : kindsOf (K_of C) ts = ks.map (instSub C tparams itps).kind := by
-              rw [← kindsOf_erase, hok.1.2.1, kindsOf_erase, kindsOf_subst hel _ _ _ (bagsInL_sound hel _ _ hbp),
+              rw [← kindsOf_erase, ht1, kindsOf_erase, kindsOf_subst hel _ _ _ (bagsInL_sound hel _ _ hbp),
                 pkinds_kind C _ _ hks, ← e1]
             have h2 : kindOf (K_of C) u = (instSub C tparams itps).kind k := by
-              rw [← kindOf_erase, hok.1.2.2, kindOf_erase, kindOf_subst hel _ _ _ (bagsIn_sound hel _ _ hbr),
+              rw [← kindOf_erase, ht2, kindOf_erase, kindOf_subst hel _ _ _ (bagsIn_sound hel _ _ hbr),
                 pkind_kind C _ _ hk, ← e2]
             show ((C.sig.sig.funs g []).or (C.sig.sig.funsAt g tps)).or (polyAt C g tps) = _
             rw [h0, hna, hpa, h1, h2]; rfl
@@ -177,18 +156,13 @@ theorem callFit_poly (hf : R0.funs.all (funFitsP C) = true)
               ((polyAt C g tps).isSome && polyTotal C g)) = true
             rw [hpa, hpt]; simp
         · cases hfi'
-  · cases hok
 
-/-- **`Fit` with functions with type parameters**, at instances of `PolyArity`. -/
+/-- **`Fit` with functions with type parameters.** -/
 theorem fit_of_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true)
-    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (har : PolyArity C gt) :
+    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (hU : UnintDecl C R0) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheckP, Bool.and_eq_true] at hf
-  exact fit_of_with hel hf.1 (callFit_poly hf.2 hgt har)
-
-/-- The instances of every well typed list of instances of the input are of `PolyArity`. -/
-def ArityOk (C : Coverage) (R0 : InputRead) : Prop :=
-  ∀ gt, instances_ok R0.program gt gt = true → PolyArity C gt
+  exact fit_of_with hel hf.1 (callFit_poly hf.2 hgt) (ucallFit_of hU (instDecl_of_all hgt))
 
 /-- `Fit` at every well typed list of instances of the input, without type bindings: what the
 consumers of `fit_of` take. -/
@@ -196,13 +170,14 @@ def FitAll (C : Coverage) (R0 : InputRead) : Prop :=
   ∀ gt, instances_ok R0.program gt gt = true →
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt []
 
-theorem fitAll_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true) : FitAll C R0 :=
-  fun _ hgt => fit_of hel hf hgt
+theorem fitAll_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true) (hU : UnintDecl C R0) :
+    FitAll C R0 :=
+  fun _ hgt => fit_of hel hf hgt hU
 
 /-- **`FitAll` with functions with type parameters.** -/
-theorem fitAll_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true) (ha : ArityOk C R0) :
+theorem fitAll_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true) (hU : UnintDecl C R0) :
     FitAll C R0 :=
-  fun gt hgt => fit_of_poly hel hf hgt (ha gt hgt)
+  fun gt hgt => fit_of_poly hel hf hgt hU
 
 theorem fitBase_of_P (hf : fitCheckP C R0 = true) : fitBase C R0 = true := by
   simp only [fitCheckP, Bool.and_eq_true] at hf; exact hf.1

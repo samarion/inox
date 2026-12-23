@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.Sound
 import Inox.EncodesSubst
-import Inox.TypedEncoder
+import Inox.TypesFitCheck
 import Inox.BagInput.TyParams
 import Inox.Countable
 import Inox.Joined.FreeVars
@@ -1173,27 +1173,6 @@ theorem lookup_fun_some : ∀ {fs : List FunDef} {f : Id} {fd : FunDef}, lookup_
     · obtain ⟨hm, hk⟩ := lookup_fun_some h
       exact ⟨List.mem_cons_of_mem _ hm, hk⟩
 
-theorem find_instance_some : ∀ {gt : List Inst} {g : Id} {tps : List Ty} {i : Inst},
-    find_instance gt g tps = some i → i ∈ gt ∧ ∃ us ts u, i = .Instance g us ts u
-  | [], _, _, _, h => by simp [find_instance] at h
-  | .Instance h us ts u :: gt, g, tps, i, hf => by
-    rw [find_instance] at hf
-    split at hf
-    · next hc => cases hf; exact ⟨List.mem_cons_self, us, ts, u, by rw [hc.1]⟩
-    · obtain ⟨hm, hk⟩ := find_instance_some hf
-      exact ⟨List.mem_cons_of_mem _ hm, hk⟩
-
-theorem instances_ok_of_mem {P : Program} {gt : List Inst} : ∀ {insts : List Inst},
-    instances_ok P gt insts = true → ∀ i ∈ insts, instances_ok P gt [i] = true
-  | [], _, _, hi => by cases hi
-  | i :: rest, h, j, hj => by
-    simp only [instances_ok, Bool.and_eq_true] at h
-    rcases List.mem_cons.mp hj with rfl | hj
-    · cases j
-      simp only [instances_ok, Bool.and_true]
-      exact h.1
-    · exact instances_ok_of_mem h.2 j hj
-
 theorem fieldsOf_kinds {C : Coverage} {xs : List Id} {bs : List Ty} : ∀ {ps : List Param} {fs : List (Id × Kind)},
     fieldsOf C xs bs ps = some fs → pkindsIn C xs bs (param_types ps) = some (fs.map Prod.snd)
   | [], fs, h => by simp only [fieldsOf, Option.some.injEq] at h; subst h; rfl
@@ -1622,6 +1601,41 @@ def CallFit (C : Coverage) (gt : List Inst) : Prop :=
       (sigOf C).total g is = true) ∨
     ((sigOf C).funsAt g tps = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ (sigOf C).totalAt g tps = true)
 
+/-- The calls of uninterpreted functions of `Fit` at the instances `gt` in `sigOf C`, with no type
+parameters in scope. -/
+def UCallFit (C : Coverage) (gt : List Inst) : Prop :=
+  ∀ f tps nm itps ts u, find_interp gt f (erase_all (subst_types [] tps)) =
+      some (.Interp nm itps ts u) →
+    ∃ is, (sigOf C).unint f is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ ElemTys (teOf C) is tps ∧
+      (sigOf C).total f is = true
+
+/-- The type of the uninterpreted function `f` of the input, where it has no type parameters. -/
+def unintTyOf (R0 : InputRead) (f : Id) : Option Ty :=
+  (R0.unintTys.find? fun u => u.1 == f && u.2.1.isEmpty).map (·.2.2)
+
+/-- **The instances of the uninterpreted functions of the input are of the types that it declares**: the
+functions have no type parameters, are of a type of functions without refinements, and are in the
+coverage at the kinds of their types, where they are total. The interpretations of an input give this
+where they are of the declared types (`unintDecl_of`). -/
+def UnintDecl (C : Coverage) (R0 : InputRead) : Prop :=
+  ∀ f us ts u, InstDecl R0.program (.Interp f us ts u) → us = [] ∧ ∃ ts' u',
+    unintTyOf R0 f = some (.FunctionType ts' u') ∧ erase_all ts = ts' ∧ erase u = u' ∧
+      declared_type R0.sorts (.FunctionType ts' u') = true ∧
+      C.sig.sig.unint f [] = some (kindsOf (K_of C) ts', kindOf (K_of C) u') ∧ C.sig.sig.total f [] = true
+
+theorem ucallFit_of (hU : UnintDecl C R0) {gt : List Inst}
+    (hgt : ∀ i ∈ gt, InstDecl R0.program i) : UCallFit C gt := by
+  intro f tps nm itps ts u hfi
+  obtain ⟨hm, us, ts', u', he, hus⟩ := find_interp_mem hfi
+  cases he
+  obtain ⟨rfl, ts1, u1, -, rfl, rfl, -, h1, h2⟩ := hU _ _ _ _ (hgt _ hm)
+  obtain rfl : tps = [] := by
+    cases tps with
+    | nil => rfl
+    | cons _ _ => simp [erase_all, subst_types] at hus
+  rw [kindsOf_erase, kindOf_erase] at h1
+  exact ⟨[], h1, .nil, by simp [sigOf, h2]⟩
+
 /-- `fitCheck` without the check of the functions of the input (`funFits`). -/
 def fitBase (C : Coverage) (R0 : InputRead) : Bool :=
   C.sig.totalFns && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
@@ -1639,13 +1653,10 @@ theorem callFit_of (hf : R0.funs.all (funFits C) = true)
     {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) : CallFit C gt := by
   have hfun := List.all_eq_true.1 hf
   intro g tps nm itps ts u hfi
-  obtain ⟨hm, us, ts', u', he⟩ := find_instance_some hfi
+  obtain ⟨hm, us, ts', u', he, hus⟩ := find_instance_mem hfi
   cases he
-  have hok := instances_ok_of_mem hgt _ hm
-  simp only [instances_ok, InputRead.program, Bool.and_true] at hok
-  split at hok
-  · rename_i name tparams ids pts r body hl
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+  obtain ⟨name, tparams, ids, pts, r, body, hl, ht1, ht2⟩ := instDecl_of_all hgt _ hm
+  · dsimp only at hl ht1 ht2
     obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
     cases hfd
     have hfi := hfun _ hmf
@@ -1659,20 +1670,19 @@ theorem callFit_of (hf : R0.funs.all (funFits C) = true)
       cases kindEq_eq hfi.2
       refine .inr ⟨?_, ?_⟩
       · have h1 : kindsOf (K_of C) ts = ks := by
-          rw [← kindsOf_erase, hok.1.2.1, show zip_params [] itps = [] from rfl, subst_nils,
+          rw [← kindsOf_erase, ht1, show zip_params [] itps = [] from rfl, subst_nils,
             erase_all_erase_all, kindsOf_erase, pkinds_kind C _ _ hks]
         have h2 : kindOf (K_of C) u = k := by
-          rw [← kindOf_erase, hok.1.2.2, show zip_params [] itps = [] from rfl, subst_nil, erase_erase,
+          rw [← kindOf_erase, ht2, show zip_params [] itps = [] from rfl, subst_nil, erase_erase,
             kindOf_erase, pkind_kind C _ _ hk]
         simp only [sigOf, hfa, Option.some_or, h1, h2]
       · simp only [sigOf, hta, Bool.true_or]
     · cases hfi
-  · cases hok
 
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/
 theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
-    {gt : List Inst} (hcall : CallFit C gt) :
+    {gt : List Inst} (hcall : CallFit C gt) (hucall : UCallFit C gt) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitBase, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨htot, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hek⟩, -⟩, -⟩ := hf
@@ -1684,6 +1694,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       inv := ?_
       sel := ?_
       call := hcall
+      ucall := hucall
       bagOp := fun t hok => (elemsAt_bagOf hel (erase t) (erase_erase t) hok).1
       bagLit := fun base hok => ?_
       bagKind := fun t hok => ?_
@@ -1831,10 +1842,10 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
 
 /-- `fit_of_with` at the calls of `funFits`. -/
 theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
-    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
+    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (hU : UnintDecl C R0) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] :=
   fit_of_with hel (fitBase_of hf) (callFit_of (by
-    simp only [fitCheck, Bool.and_eq_true] at hf; exact hf.1.1.1.2) hgt)
+    simp only [fitCheck, Bool.and_eq_true] at hf; exact hf.1.1.1.2) hgt) (ucallFit_of hU (instDecl_of_all hgt))
 
 /-- The types of elements of `sigOf` are those of the environments without type bindings. -/
 theorem tysAt_nil {O : Oracle} (hO : O.Sound) (N : Names) :
