@@ -943,6 +943,17 @@ def typedWith (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × S
   typedAll R r L J (codeFailTerms r L (linkVals R r L J) ((lamTab R r L).run.map (·.code)))
     (lamRefs R r L) []
 
+/-- Whether a call of `J` is `c`, under a guard that says no more than that none of the conditions `G`
+holds. -/
+def knownUnder (J : List (SmtTerm × SmtTerm)) (G : List SmtTerm) (c : SmtTerm) : Bool :=
+  let N := SmtTerm.Boolean true :: G.map Inox.Rules.negOf
+  J.any fun q => decide (q.2 = c) && (Inox.TypedTerms.andParts q.1).all N.contains
+
+/-- `Q`, without the calls that are also there under fewer conditions. -/
+def leastCalls (Q : List (List SmtTerm × SmtTerm)) : List (List SmtTerm × SmtTerm) :=
+  Q.filter fun (G, c) => !Q.any fun (G', c') =>
+    decide (c' = c) && decide (G'.length < G.length) && G'.all G.contains
+
 /-- The calls, other than those of `J`, that the predicates of the typings of the terms go through
 (`Inox.TypedTerms.leafCalls`): the applications of function values, and the calls of the functions with
 equations. They have values where the terms are typed, as the predicates hold there. -/
@@ -951,11 +962,10 @@ def typedCalls (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
   let D := dataOf r
   let S := sigsR r
   let es := funEqs r
-  ((Inox.TypedTerms.leafCalls R.sorts (Inox.TypedTerms.linkPredCalls R r L)
-    (Inox.TypedTerms.dropRefuted (typedWith R r L J))).filterMap fun (G, c) =>
-      let q := (Inox.Rules.guardOf G, c)
-      if (appCallIn R L D S c || (defEqIn es D c).isSome) && !J.contains q then some q
-      else none).eraseDups
+  let Q := ((Inox.TypedTerms.leafCalls R.sorts (Inox.TypedTerms.linkPredCalls R r L)
+    (Inox.TypedTerms.dropRefuted (typedWith R r L J))).filter fun (G, c) =>
+      (appCallIn R L D S c || (defEqIn es D c).isSome) && !knownUnder J G c).eraseDups
+  (leastCalls Q).map fun (G, c) => (Inox.Rules.guardOf G, c)
 
 /-- The calls `J`, whose values the steps give, with those that need no step: those of `totalK`,
 which it also adds to `K`, the applications of lambdas at the arguments of the calls `C` whose
@@ -1042,12 +1052,8 @@ theorem inv_typedCalls [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp
       (typedWith R r L J)) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (typedCalls R r L J) := by
   intro q hq hg
-  obtain ⟨⟨Gs, c⟩, hm, hq⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp hq)
-  simp only at hq
-  split at hq
-  swap
-  · cases hq
-  cases hq
+  obtain ⟨⟨Gs, c⟩, hm, rfl⟩ := List.mem_map.mp hq
+  have hm := (List.mem_filter.mp (List.mem_eraseDups.mp (List.mem_filter.mp hm).1)).1
   exact (Inox.TypedTerms.leafCalls_ok hO hTW
     (Inox.TypedTerms.linkPredCalls_ok hO hRsp hTW hty hsrc hP hL hM hw)
     (Inox.TypedTerms.dropRefuted_ok hty hw hgs) _ hm).resolve_left
