@@ -320,10 +320,10 @@ theorem mapM_forall₂ {α β : Type} {f : α → Option β} : ∀ {xs : List α
 /-- The abstraction evaluates as the expression does, where the variables have the values of the
 subexpressions that they stand for. -/
 theorem absE_alike {A A' : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
-    {M : Slots} {vs : List Value} (ht : env_types env = [])
+    {M : Slots} {vs : List Value}
     (hM : List.Forall₂ (fun p v => fevalA A G O P n env p.1 = .Ok v) M vs) :
     ∀ (m : Nat) {e e1 : Expr}, absE P M m e = some e1 →
-      Alike A A' G O P n env (.Env [] (slotVals 0 vs)) e e1
+      Alike A A' G O P n env (.Env (env_types env) (slotVals 0 vs)) e e1
   | 0, _, _, h => by cases h
   | m + 1, e, e1, h => by
     unfold absE at h
@@ -342,7 +342,7 @@ theorem absE_alike {A A' : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int}
       next hc =>
       rw [Bool.not_eq_true, Bool.or_eq_false_iff, Bool.not_eq_false'] at hc
       obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact rebuild_alike hs hc.1 (fun c θ args he => by subst he; exact noInvB_sound (by simpa [ctorNoInvB] using hc.2)) ht
-        ((mapM_forall₂ hes).imp fun a b hab => absE_alike ht hM m hab)
+      exact rebuild_alike hs hc.1 (fun c θ args he => by subst he; exact noInvB_sound (by simpa [ctorNoInvB] using hc.2)) rfl
+        ((mapM_forall₂ hes).imp fun a b hab => absE_alike hM m hab)
 
 end Inox.Halts

@@ -320,7 +320,7 @@ def lamFailOkB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) : Bool 
           (xs.map Prod.snd) &&
         decide (ps.length = xs.length) &&
         (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
-          reflB R.program (L.sig R) (srcFun R) (qryFun r) 1000
+          reflB R.program (L.sig R) (qryFun r) 1000
             (lamBodyCtx (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps)
               (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
       | none => false

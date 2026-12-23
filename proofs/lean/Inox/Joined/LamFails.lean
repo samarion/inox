@@ -52,7 +52,7 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     {ps : List Param} {b b' : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
     (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k)
-    (hr : reflB R.program (L.sig R) F F' 1000
+    (hr : reflB R.program (L.sig R) F' 1000
       (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b' (Inox.Bridge.bodyOf q.eq) = true)
     (hlen : ps.length = xs0.length)
     {vs : List Binding} {i : Int} {w : Value}
@@ -88,7 +88,7 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     obtain ⟨k0, hlow, -⟩ := hl.low
     obtain ⟨-, r1, -, N, hN⟩ := hsim.low hlow hE' rfl _ _ hv
     exact ⟨N, r1, hN N le_rfl⟩
-  · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim hF hF' hrefl 1000 hr hE' rfl hv
+  · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim.ops hF' hrefl 1000 hr hE' (tyOk_nil _ _) hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b' (.Env [] vs)) xs = .Ok v := by
       rw [fapplyA, dite_eq_right (by omega), hbs1]
       exact (feval_mono_all hO (by omega) b' _).ok hv
@@ -120,7 +120,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     (hpar : (sigOf q.eq).params = (c, .FunctionType As B') :: xs0) (hAs : xs0.map Prod.snd = As)
     {cs : List (Id × List Ty)}
     (hargs : lamArgsB D (L.sig R).ctors (L.sig R).kinds cs ks (xs0.map Prod.snd) = true)
-    (hr : reflB R.program (L.sig R) F F' 1000
+    (hr : reflB R.program (L.sig R) F' 1000
       (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b' (Inox.Bridge.bodyOf q.eq) = true)
     (hlen : ps.length = xs0.length)
     {vs : List Binding} {j : Int}

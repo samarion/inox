@@ -592,7 +592,7 @@ def bodyReflB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) (kd : Id
   | some (ks, _) => lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks (xs.map Prod.snd) &&
     decide (ps.length = xs.length) &&
     (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
-      reflB R.program (L.sig R) (srcFun R) (qryFun r) 1000
+      reflB R.program (L.sig R) (qryFun r) 1000
         (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
   | none => false
 

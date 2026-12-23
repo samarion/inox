@@ -21,7 +21,7 @@ def LSig.vals (S : LSig) : LSig :=
   { S with
     funs := fun _ _ => none, rfuns := fun _ _ => none, apps := fun _ => none,
     unints := fun _ => none, unintsT := fun _ _ => none, inl := fun _ => none,
-    gfuns := fun _ => none, urefs := [], tenv := [], total := false, isPartial := true }
+    gfuns := fun _ => none, urefs := [], total := false, isPartial := true }
 
 /-- The constructors of `Ps` are of sorts without invariants, apart from those of `S.invs`. -/
 def CtorsNoInv (Ps : Program) (S : LSig) : Prop :=
@@ -64,9 +64,10 @@ def noAsm : Asm := ⟨fun _ _ _ => none, fun _ _ => none⟩
 the input are partial. -/
 theorem lowers_stuckV (hO : O.Sound) (hC : Ctors Ps P S) (hN : CtorsNoInv Ps S)
     (hLamC : ValuesOk CT S C Cd G O Ps) (hMerge : MapsOk G O P S)
-    {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
-    (h : Lowers S.vals Γ e e' k) {B : Int} {env env' : Env}
-    (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) {fuel : Int}
+    {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    (h : Lowers (S.vals.at Θ) Γ e e' k) {B : Int} {env env' : Env}
+    (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (hTy : TyOk O Θ env)
+    {fuel : Int}
     (hs : fevalA noAsm noGraph O Ps fuel env e = .Stuck) :
     ∃ m : Int, feval G O P m env' e' = .Stuck := by
   obtain ⟨m, hm⟩ := lowers_stuck (S := S.vals) (CT := CT)
@@ -86,8 +87,7 @@ theorem lowers_stuckV (hO : O.Sound) (hC : Ctors Ps P S) (hN : CtorsNoInv Ps S)
     ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩ (fun _ _ _ _ _ _ _ _ _ h => by simp [noAsm] at h)
     (fun _ _ _ _ _ _ _ h => by simp [noAsm] at h) rfl (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
-    (fun _ _ _ _ h => by simp [LSig.vals] at h) fuel.toNat (Θ := []) h B env env' hE
-    (tyOk_nil _ _) fuel (Int.self_le_toNat fuel) hs
+    (fun _ _ _ _ h => by simp [LSig.vals] at h) fuel.toNat h B env env' hE hTy fuel (Int.self_le_toNat fuel) hs
   exact ⟨m, peelK_stuck (hm m (Int.le_refl _))⟩
 
 end Inox.Lowered
