@@ -1379,7 +1379,8 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
              totalAt := total
              funs := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.kinds, e.kind)
              funsAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.kinds, e.kind)
-             flat := unints.map (fun u => (u.1, u.2.1)) ++ flat }
+             -- the uninterpreted functions aren't flat: their interpretations may have bags
+             flat := flat }
   -- those whose encoded bodies are what the encoder makes of them, given the others, and
   -- among them those whose bodies have no operations of bags (`flat`), and, where the input
   -- compares functions, those whose bodies have values where their encodings do (`total`)
