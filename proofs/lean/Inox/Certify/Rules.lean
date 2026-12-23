@@ -1440,18 +1440,19 @@ def silentX (r : TermSteps) : List SmtTerm :=
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
 
 /-- What the failures of the applications of the lambdas of the query are, by the terms of the failures
-of their bodies (`Inox.Rules.lamFailClauses`). -/
+of their bodies (`Inox.Rules.lamFailClauses`), and which of the lambdas that it names are equal
+(`lamEqX`). -/
 def lamFailX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let T := lamTab R r L
   Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r)
     (Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run (teOf R r L).vals)
-    (dataOf r) (sigsR r) T.fail
+    (dataOf r) (sigsR r) T.fail ++ lamEqX R r L
 
 /-- Whether the steps of `r` are those of the certificate (`closedCheck`), about symbols that the
 query doesn't have (`apart`), the intended model of these steps exists, its
 counterexamples are ones (`cxsOk`, `cxAllsCheck`), and each fact is covered in it (`coveredITExt`) or follows from the
 clauses that hold in it, where the symbols that the query doesn't constrain are false (`silentX`), with
-the failures of the applications of lambdas (`lamFailX`), and the facts before it (`coverAll`). -/
+the failures of the applications of lambdas and their equalities (`lamFailX`), and the facts before it (`coverAll`). -/
 def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
@@ -1546,7 +1547,8 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let ids := eqIdsOf r
   let T := lamTab R r L
   let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
-  k (X ++ silentX r ++ Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail)
+  k (X ++ silentX r ++ (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail ++
+      lamEqX R r L))
     fun t => coveredITExtWith c rc fo ids r Rf typed T Jl t te
 
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/
@@ -1563,7 +1565,7 @@ omit [ByResults] in
 
 theorem rulesCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     rulesCheck { R with interps := is } r L = rulesCheck R r L := by
-  simp only [rulesCheck, intendedX_interps, lamFailX, lamTab_interps, teOf_interps]
+  simp only [rulesCheck, intendedX_interps, lamFailX, lamTab_interps, lamEqX_interps, teOf_interps]
   rfl
 
 section
@@ -1626,8 +1628,9 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       model_wf M →
       (lamTab R r L).Means G O (linkProgram R r L) (dataOf r) (sigsR r) M ∧
-        ∀ all, ∀ q ∈ lamCodeFailsOf all R r L,
-          q.FailsIn (CodeArgs O R L all) G O (linkProgram R r L) (dataOf r) (sigsR r) M) →
+        (∀ all, ∀ q ∈ lamCodeFailsOf all R r L,
+          q.FailsIn (CodeArgs O R L all) G O (linkProgram R r L) (dataOf r) (sigsR r) M) ∧
+        Inox.Rules.LamsEq (lamNames R r L) (refPairs R r L) M) →
     (∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       FnRefsOk (dataOf r) O R.program (L.sig R).cmap
@@ -1784,7 +1787,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (checksOk_freeChecks hsrc hAns) (freeOk_freeFns hsrc hAns)
     (fun M hM hw => ⟨lamTab_means hO hRsp hTW hGL hLams hinst hty hS_sig hP hEB hbs hEnv hw hM.1.1
       hM.1.2.1, fun all => lamCodeFailsOf_ok all hO hRsp hTW hGL hLams hty hS_sig hP hEB hbs hEnv hw
-        hM.1.1 hM.1.2.1⟩)
+        hM.1.1 hM.1.2.1, lamNames_eq hO hTW hLams hty hS_sig hP hbs hEnv hw hM.1.1 hM.1.2.1⟩)
     (fun M hw hM => ⟨lamRefsD_hold hO hRsp hTW hTr.interps (cloSorts_link hlink) hLams hty hS_sig hD' hP hbs hEnv hw hM.1 hM.2.1,
       inv_liftCalls hO hLams hty hS_sig hD' hP hbs hEnv hw hM.1 hM.2.1⟩)
     M ⟨hcalls, hvars, hpcalls⟩
@@ -1849,8 +1852,9 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       model_wf M →
       (lamTab R r L).Means G O (linkProgram R r L) (dataOf r) (sigsR r) M ∧
-        ∀ all, ∀ q ∈ lamCodeFailsOf all R r L,
-          q.FailsIn (CodeArgs O R L all) G O (linkProgram R r L) (dataOf r) (sigsR r) M) →
+        (∀ all, ∀ q ∈ lamCodeFailsOf all R r L,
+          q.FailsIn (CodeArgs O R L all) G O (linkProgram R r L) (dataOf r) (sigsR r) M) ∧
+        Inox.Rules.LamsEq (lamNames R r L) (refPairs R r L) M) →
     (∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       FnRefsOk (dataOf r) O R.program (L.sig R).cmap
@@ -2358,7 +2362,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     intro M hM hK hK' hsat
     refine withSel_hold hty hsat.1 fun c hc => ?_
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
-    obtain ⟨hLm, hLf⟩ := hLam M hM hsat.1
+    obtain ⟨hLm, hLf, -⟩ := hLam M hM hsat.1
     have hJ := hVal M hM hsat
     have hBs := codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ hJ)
       (zs := (lamTab R r L).run.map (·.code))
@@ -2418,7 +2422,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (fun M hM hsat c hc => (List.mem_append.mp hc).elim
         (fun hc => (List.mem_append.mp hc).elim (hX M hM.1 hM.2.1.1 hM.2.1.2 hsat c)
           (Inox.Rules.silentClauses_hold hty hsat.1 hM.2.2 c))
-        (Inox.Rules.holds_lamFailClauses hC hM.1 (hLam M hM.1 hsat.1).1 hsat (hVal M hM.1 hsat) c)) hall
+        fun hc => (List.mem_append.mp hc).elim
+          (Inox.Rules.holds_lamFailClauses hC hM.1 (hLam M hM.1 hsat.1).1 hsat (hVal M hM.1 hsat) c)
+          (Inox.Rules.lamEqClauses_hold hty hsat.1 (hLam M hM.1 hsat.1).2.2 c)) hall
     have := Inox.Justified.factsHoldExcept_weaken
       (cov1 := Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty
         (intendedX R r L))
