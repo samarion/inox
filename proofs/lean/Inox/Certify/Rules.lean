@@ -634,6 +634,24 @@ def failInstClauses (r : TermSteps) (te : TagEnv) (ks : List SmtTerm) : List Smt
         else []
     else []
 
+/-- What holds of the part `e` of the query where it has a value: its assumption, or that its failure,
+where that has a term (`failT`), doesn't. The parts through which `condParts` goes say it of theirs. -/
+def partHolds (D : List Data) (S : List Sig) (call : Id → List SmtTerm → Option SmtTerm)
+    (Γ : List (Id × Ty)) : Expr → Option SmtTerm
+  | .Assume p _ => some (tr D S Γ p)
+  | .PropAssume _ _ | .And _ | .Or _ | .Not _ | .Implies _ _ | .IfExpr _ _ _ => none
+  | e => if safeB D S Γ e then none else (failT D S call (fun _ _ => none) Γ e).map .not
+
+/-- That the query has values: the parts that its evaluation reaches (`condParts`) don't fail, and
+their assumptions hold, each under the conditions with which evaluation reaches them. -/
+def partClauses (r : TermSteps) (te : TagEnv) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
+  ((queryEv r).flatMap condParts).filterMap fun c => (partHolds D S te.call Γ c.e).bind fun t =>
+    let u := Inox.TypedTerms.orAll ((condGuards D S Γ c.conds).filter (!Inox.TypedTerms.refuted ·)) t
+    if __smtx_typeof u = .Bool then some u else none
+
 /-- The applications in the clauses `C` of a function to the two sides of an equation of `ks` are equal
 where the equation holds: what `C` has of the one says it of the other. -/
 def congClauses (ks C : List SmtTerm) : List SmtTerm :=
@@ -797,14 +815,87 @@ theorem failInstClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (h
     halls.1 hasm hp hvs hv hcl hft hnf.1 hnf.2).symm.imp_left fun h =>
       ⟨_, List.mem_append_right _ (List.mem_singleton_self _), h⟩
 
+/-- What `partHolds` says of a part that has a value is true. -/
+theorem partHolds_true [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} {P : Program}
+    {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {env : Env} (hO : O.Sound)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) (hE : EnvTy D Γ env)
+    (hBd : EnvBd Γ env) {M : SmtModel} (hw : model_wf M) (hc : ∀ n, CallsOk G O P D S n M)
+    (hV : VarsOk D Γ env M) {call : Id → List SmtTerm → Option SmtTerm}
+    (hcl : CallSpec G O P D S call) {e : Expr} (hq : ∃ e', QTy D S Γ e e') {n : Int} {v : Value}
+    (he : feval G O P n env e = .Ok v) {t : SmtTerm} (ht : partHolds D S call Γ e = some t) :
+    __smtx_model_eval M t = SmtValue.Boolean true := by
+  unfold partHolds at ht
+  split at ht
+  · next p b =>
+    cases ht
+    obtain ⟨⟨hp, hv⟩, -⟩ := assume_inv hq he
+    obtain ⟨g, hg, hgt⟩ := CondHolds.terms (conds := [(p, true)]) hO hty hS hP.data
+      (call_ty' hO hty hS hP) hE hw hc hV ⟨_, List.mem_singleton_self _, hp, n, hv⟩
+    cases List.mem_singleton.mp hg
+    exact hgt
+  all_goals try cases ht
+  rename_i hA hP' hAnd hOr hNot _ hIte
+  split at ht
+  · cases ht
+  obtain ⟨ft, hft, rfl⟩ := Option.map_eq_some_iff.mp ht
+  obtain ⟨_, hq⟩ := hq
+  have hT : HasTy D S Γ e .BooleanType := by
+    cases hq with
+    | leaf h => exact h
+    | assume => exact absurd rfl (hA _ _)
+    | assumeQ => exact absurd rfl (hP' _ _)
+    | ite => exact absurd rfl (hIte _ _ _)
+    | and => exact absurd rfl (hAnd _)
+    | or => exact absurd rfl (hOr _)
+    | not => exact absurd rfl (hNot _)
+  obtain ⟨b, hb, hiff⟩ := failT_spec hO hty hS hP hcl hT hE hBd hw hc hV appSpec_none hft
+  cases hiff.mpr ⟨n, v, he⟩
+  simp only [__smtx_model_eval, hb]
+  rfl
+
+/-- The clauses of `partClauses` hold where the query has values. -/
+theorem partClauses_hold [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound)
+    (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
+    (hS_sig : SigOk (dataOf r) (sigsR r))
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (Env.Env [] bs))
+    (halls : AllsOk G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) (pathsOf r).alls)
+    (hqs : ∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
+      ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v)
+    {te : TagEnv} {M : SmtModel}
+    (hC : Ctx G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
+      (Inox.Rules.pathsI r) M)
+    (hcl : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) te.call) :
+    ∀ u ∈ partClauses r te, __smtx_model_eval M u = SmtValue.Boolean true := by
+  intro u hu
+  obtain ⟨c, hc, hu⟩ := List.mem_filterMap.mp hu
+  obtain ⟨t, ht, hu⟩ := Option.bind_eq_some_iff.mp hu
+  dsimp only at hu
+  split at hu
+  swap
+  · cases hu
+  rename_i hbt
+  cases hu
+  obtain ⟨q, hq, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨hqt, n, v, hv⟩ := hqs q hq
+  refine Inox.TypedTerms.orAll_true hty hC.wf hbt
+    (Or.imp_left Inox.TypedTerms.holds_not_refuted ?_)
+  rcases condParts_sound hO q hqt hv c hc with h | ⟨he, m, w, hw⟩
+  · exact .inl (h.terms hO hty hS_sig hP.data (call_ty' hO hty hS_sig hP) hEnv hC.wf hC.calls hC.vars)
+  · exact .inr (partHolds_true hO hty hS_sig hP hEnv halls.1 hC.wf hC.calls hC.vars hcl he hw ht)
+
 /-- An instance of a quantifier that the query assumes, at any terms of the sorts of its parameters
 (`eval_allInst`, `eval_allsInstC`), where the clauses `te.typs` of its terms conclude that they are of the type that
 the quantifier ranges over, or the conditions `te.alts` do, up to the equations of its terms
-(`congClauses`). -/
+(`congClauses`), and given that the query has values (`partClauses`). -/
 def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   let ks := instTerms r (__eo_to_smt t)
   let C := allInstClauses r ks ++ te.typs ks ++ altInstClauses r te ks ++
-    failInstClauses r te ks
+    failInstClauses r te ks ++ partClauses r te
   entailedBy [] (ctxI r ++ (C ++ congClauses ks C)) [] (__eo_to_smt t)
 
 theorem holds_allInstCheck : TagSound allInstCheck := by
@@ -820,6 +911,9 @@ theorem holds_allInstCheck : TagSound allInstCheck := by
   rcases List.mem_append.mp hu with hu | hu
   swap
   · exact congClauses_hold hty hsat.1 _ _ u hu
+  rcases List.mem_append.mp hu with hu | hu
+  swap
+  · exact partClauses_hold hO hty hS_sig hP hEnv halls hqs hC hcl _ hu
   rcases List.mem_append.mp hu with hu | hu
   swap
   · exact failInstClauses_hold hO hty hTQ hS_sig hP hEnv halls hqs hC hte hcl _ u hu
@@ -1007,7 +1101,8 @@ steps give to their bodies (`viaClauses`), the converses of those of the terms o
 values of its variables witnesses where the check of its witnesses accepts them (`witFlag`), and
 that the targets of the `Enables` steps hold only where a blocker does (`blockClauses`), and the
 instances of the quantifiers of the query at the function values that may not be of their types
-(`witInsts`). -/
+(`witInsts`), and that the parts of the query that its evaluation reaches have values
+(`partClauses`). -/
 def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let (J, K) := valuesOf R r L
   let E := defClauses r J K
@@ -1016,7 +1111,7 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
       (typsX R r L ((symCalls r).flatMap smtArgs).eraseDups ++
         (codeFailClauses R r L J (lamTab R r L).run ++ witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L)))) ++
-    (blockClauses (Inox.Rules.pathsI r) ++ witInsts R r L)
+    (blockClauses (Inox.Rules.pathsI r) ++ (partClauses r (teOf R r L) ++ witInsts R r L))
 
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     teOf { R with interps := is } r L = teOf R r L := by
@@ -1859,6 +1954,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     swap
     · rcases List.mem_append.mp hc with hc | hc
       · exact blockClauses_hold hty hctx c hc
+      rcases List.mem_append.mp hc with hc | hc
+      · exact partClauses_hold hO hty hS_sig hP hEnv halls hqs hctx hCl c hc
       unfold witInsts at hc
       simp only at hc
       split at hc

@@ -22,56 +22,82 @@ structure CondAll where
   ps : List (Id × Ty)
   body : Expr
 
-/-- The quantifier is assumed unless `e` has the value `b`, too. -/
-def CondAll.unless (e : Expr) (b : Bool) (c : CondAll) : CondAll :=
+/-- An expression `e` that the evaluation of an expression of the query reaches unless one of the
+expressions of `conds` has the value that it comes with. -/
+structure CondPart where
+  /-- the expressions with the values with which evaluation doesn't reach the part -/
+  conds : List (Expr × Bool) := []
+  /-- the part -/
+  e : Expr
+
+/-- The part isn't reached where `e` has the value `b`, too. -/
+def CondPart.unless (e : Expr) (b : Bool) (c : CondPart) : CondPart :=
   { c with conds := (e, b) :: c.conds }
 
 mutual
-/-- The universal quantifiers that an expression of the query that has a value
-assumes, wherever they are in it: those of the parts that evaluation reaches only for some values
-of others are assumed unless these have the other values. -/
-def condAlls : Expr → List CondAll
-  | .PropAssume p b => (match p with
-      | .Forall ps q => [{ ps := paramPairs ps, body := q }]
-      | _ => []) ++ condAlls b
-  | .Assume p b => condAlls p ++ condAlls b
-  | .And es => condAllsL false es
-  | .Or es => condAllsL true es
-  | .Not a => condAlls a
-  | .Implies a b => condAlls a ++ (condAlls b).map (·.unless a false)
-  | .IfExpr c a b =>
-    condAlls c ++ ((condAlls a).map (·.unless c false) ++ (condAlls b).map (·.unless c true))
-  | _ => []
-/-- `condAlls` of the operands of a conjunction, or of a disjunction where `s` holds, which ends at
+/-- The parts of an expression of the query that its evaluation reaches, `e` included, through the
+operations on Booleans and the assumptions: the parts that evaluation reaches only for some values
+of others are reached unless these have the other values. -/
+def condParts : Expr → List CondPart
+  | .PropAssume p b => { e := .PropAssume p b } :: condParts b
+  | .Assume p b => { e := .Assume p b } :: (condParts p ++ condParts b)
+  | .And es => { e := .And es } :: condPartsL false es
+  | .Or es => { e := .Or es } :: condPartsL true es
+  | .Not a => { e := .Not a } :: condParts a
+  | .Implies a b => { e := .Implies a b } :: (condParts a ++ (condParts b).map (·.unless a false))
+  | .IfExpr c a b => { e := .IfExpr c a b } ::
+    (condParts c ++ ((condParts a).map (·.unless c false) ++ (condParts b).map (·.unless c true)))
+  | e => [{ e }]
+/-- `condParts` of the operands of a conjunction, or of a disjunction where `s` holds, which ends at
 the first operand of the value `s`. -/
-def condAllsL (s : Bool) : List Expr → List CondAll
+def condPartsL (s : Bool) : List Expr → List CondPart
   | [] => []
-  | e :: es => condAlls e ++ (condAllsL s es).map (·.unless e s)
+  | e :: es => condParts e ++ (condPartsL s es).map (·.unless e s)
 end
+
+/-- The universal quantifier that the part assumes. -/
+def CondPart.all? (c : CondPart) : Option CondAll :=
+  match c.e with
+  | .PropAssume (.Forall ps q) _ => some { conds := c.conds, ps := paramPairs ps, body := q }
+  | _ => none
+
+/-- The universal quantifiers that an expression of the query that has a value
+assumes, wherever they are in it: those of the parts that evaluation reaches. -/
+def condAlls (e : Expr) : List CondAll := (condParts e).filterMap CondPart.all?
 
 variable [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data}
   {S : List Sig} {Γ : List (Id × Ty)} {env : Env}
 
+/-- The conditions `conds` of a part, as terms. -/
+def condGuards (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (conds : List (Expr × Bool)) :
+    List SmtTerm :=
+  conds.map fun p => if p.2 then tr D S Γ p.1 else .not (tr D S Γ p.1)
+
 /-- The conditions of the quantifier, as terms. -/
 def CondAll.guards (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (c : CondAll) :
-    List SmtTerm :=
-  c.conds.map fun p => if p.2 then tr D S Γ p.1 else .not (tr D S Γ p.1)
+    List SmtTerm := condGuards D S Γ c.conds
+
+/-- One of the conditions `conds` of a part has its value. -/
+def CondHolds (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (env : Env) (conds : List (Expr × Bool)) : Prop :=
+  ∃ p ∈ conds, (∃ e', QTy D S Γ p.1 e') ∧ ∃ n, feval G O P n env p.1 = .Ok (.BoolV p.2)
+
+/-- One of the conditions of the part has its value, or the part has a value. -/
+def CondPart.Ok (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (env : Env) (c : CondPart) : Prop :=
+  CondHolds G O P D S Γ env c.conds ∨
+    (∃ e', QTy D S Γ c.e e') ∧ ∃ n v, feval G O P n env c.e = .Ok v
 
 /-- One of the conditions of the quantifier has its value, or the quantifier holds. -/
 def CondAll.Ok (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (env : Env) (c : CondAll) : Prop :=
-  (∃ p ∈ c.conds, (∃ e', QTy D S Γ p.1 e') ∧ ∃ n, feval G O P n env p.1 = .Ok (.BoolV p.2)) ∨
+  CondHolds G O P D S Γ env c.conds ∨
     ((∀ p ∈ c.ps, QBinder D S p.1 p.2) ∧ (c.ps.map Prod.fst).Nodup ∧
       HasTy D S (c.ps ++ Γ) c.body .BooleanType ∧
       asmC G O P env (c.ps.map fun p => .Param p.1 p.2) c.body = some true)
 
 omit [FunTyping] [FunCodes] in
-theorem CondAll.Ok.unless {c : CondAll} {e : Expr} {b : Bool} (h : c.Ok G O P D S Γ env) :
-    (c.unless e b).Ok G O P D S Γ env :=
-  h.imp_left fun ⟨p, hp, h⟩ => ⟨p, List.mem_cons_of_mem _ hp, h⟩
-
-omit [FunTyping] [FunCodes] in
-theorem CondAll.ok_unless {l : List CondAll} {e : Expr} {b : Bool} {n : Int} {bb : Bool}
+theorem CondPart.ok_unless {l : List CondPart} {e : Expr} {b : Bool} {n : Int} {bb : Bool}
     (hq : ∃ e', QTy D S Γ e e') (he : feval G O P n env e = .Ok (.BoolV bb))
     (h : bb = !b → ∀ c ∈ l, c.Ok G O P D S Γ env) :
     ∀ c ∈ l.map (·.unless e b), c.Ok G O P D S Γ env := by
@@ -80,7 +106,8 @@ theorem CondAll.ok_unless {l : List CondAll} {e : Expr} {b : Bool} {n : Int} {bb
   by_cases hb : bb = b
   · subst hb
     exact .inl ⟨(e, bb), List.mem_cons_self, hq, n, he⟩
-  · exact CondAll.Ok.unless (h (by cases bb <;> cases b <;> simp_all) _ hcl)
+  · exact (h (by cases bb <;> cases b <;> simp_all) _ hcl).imp_left
+      fun ⟨p, hp, h⟩ => ⟨p, List.mem_cons_of_mem _ hp, h⟩
 
 theorem qTy_and {es : List Expr} (h : ∃ e', QTy D S Γ (.And es) e') :
     ∀ e ∈ es, ∃ e', QTy D S Γ e e' := by
@@ -102,16 +129,14 @@ theorem qTy_or {es : List Expr} (h : ∃ e', QTy D S Γ (.Or es) e') :
     obtain ⟨e', hz⟩ := exists_zip_left hl he
     exact ⟨e', h _ hz⟩
 
-/-- One of the terms of the conditions is true, or the quantifier holds. -/
-theorem CondAll.Ok.guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+/-- One of the terms of the conditions of a part is true where one of the conditions has its value. -/
+theorem CondHolds.terms (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hct : ∀ n, CallTy G O P D S n) (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
-    (hc : ∀ n, CallsOk G O P D S n M) (hV : VarsOk D Γ env M) {c : CondAll}
-    (h : c.Ok G O P D S Γ env) :
-    (∃ g ∈ c.guards D S Γ, __smtx_model_eval M g = SmtValue.Boolean true) ∨
-      ((∀ p ∈ c.ps, QBinder D S p.1 p.2) ∧ (c.ps.map Prod.fst).Nodup ∧
-      HasTy D S (c.ps ++ Γ) c.body .BooleanType ∧
-        asmC G O P env (c.ps.map fun p => .Param p.1 p.2) c.body = some true) := by
-  refine h.imp_left fun ⟨p, hp, ⟨e', hq⟩, n, he⟩ => ⟨_, List.mem_map_of_mem hp, ?_⟩
+    (hc : ∀ n, CallsOk G O P D S n M) (hV : VarsOk D Γ env M) {conds : List (Expr × Bool)}
+    (h : CondHolds G O P D S Γ env conds) :
+    ∃ g ∈ condGuards D S Γ conds, __smtx_model_eval M g = SmtValue.Boolean true := by
+  obtain ⟨p, hp, ⟨e', hq⟩, n, he⟩ := h
+  refine ⟨_, List.mem_map_of_mem hp, ?_⟩
   have hev : __smtx_model_eval M (tr D S Γ p.1) = .Boolean p.2 := by
     rw [tr_of_q hq]
     exact (ev hO hty hS hPD (hct n) (hasTy_of_q hq) env _ hE (eval_of_q hq env _ he)).2 M hw (hc n)
@@ -120,80 +145,109 @@ theorem CondAll.Ok.guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
   · simp only [Bool.false_eq_true, ↓reduceIte, __smtx_model_eval, hev]; rfl
   · simpa using hev
 
+/-- One of the terms of the conditions is true, or the quantifier holds. -/
+theorem CondAll.Ok.guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+    (hct : ∀ n, CallTy G O P D S n) (hE : EnvTy D Γ env) {M : SmtModel} (hw : model_wf M)
+    (hc : ∀ n, CallsOk G O P D S n M) (hV : VarsOk D Γ env M) {c : CondAll}
+    (h : c.Ok G O P D S Γ env) :
+    (∃ g ∈ c.guards D S Γ, __smtx_model_eval M g = SmtValue.Boolean true) ∨
+      ((∀ p ∈ c.ps, QBinder D S p.1 p.2) ∧ (c.ps.map Prod.fst).Nodup ∧
+      HasTy D S (c.ps ++ Γ) c.body .BooleanType ∧
+        asmC G O P env (c.ps.map fun p => .Param p.1 p.2) c.body = some true) :=
+  h.imp_left fun h => h.terms hO hty hS hPD hct hE hw hc hV
+
+/-- What an expression that has a value assumes, and its body, where it assumes a proposition. -/
+theorem propAssume_inv (hO : O.Sound) {p b : Expr} (hq : ∃ e', QTy D S Γ (.PropAssume p b) e')
+    {n : Int} {v : Value} (he : feval G O P n env (.PropAssume p b) = .Ok v) :
+    (∀ ps q, p = .Forall ps q → (∀ p ∈ paramPairs ps, QBinder D S p.1 p.2) ∧
+        ((paramPairs ps).map Prod.fst).Nodup ∧
+        HasTy D S (paramPairs ps ++ Γ) q .BooleanType ∧
+        asmC G O P env ((paramPairs ps).map fun p => .Param p.1 p.2) q = some true) ∧
+      (∃ b', QTy D S Γ b b') ∧ feval G O P n env b = .Ok v := by
+  obtain ⟨_, hq⟩ := hq
+  cases hq with
+  | leaf h =>
+    cases h with
+    | @assumeAll _ x T q _ _ hB hq _ hb =>
+      obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
+      refine ⟨fun ps' q' h => ?_, ⟨b, .leaf hb⟩, he⟩
+      cases h
+      exact ⟨by simpa [paramPairs] using hB, by simp [paramPairs], hq, hasm⟩
+    | assumeAlls hl hB hn hq _ hb =>
+      obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
+      refine ⟨fun ps' q' h => ?_, ⟨b, .leaf hb⟩, he⟩
+      cases h
+      rw [paramPairs_map]
+      exact ⟨hB, hn, hq, hasm⟩
+  | assumeQ hF hb =>
+    obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
+    refine ⟨fun ps' q' h => ?_, ⟨_, hb⟩, he⟩
+    cases h
+    generalize hf : Expr.Forall _ _ = f at hF
+    cases hF with
+    | leaf h => subst hf; cases h
+    | @forall_ x T b' hB hb =>
+      cases hf
+      exact ⟨by simpa [paramPairs] using hB, by simp [paramPairs], hb, hasm⟩
+    | foralls hne hB hn hb =>
+      cases hf
+      rw [paramPairs_map]
+      exact ⟨hB, hn, hb, hasm⟩
+
+/-- An assumption that has a value holds, and its body has the value. -/
+theorem assume_inv {p b : Expr} (hq : ∃ e', QTy D S Γ (.Assume p b) e') {n : Int} {v : Value}
+    (he : feval G O P n env (.Assume p b) = .Ok v) :
+    ((∃ p', QTy D S Γ p p') ∧ feval G O P n env p = .Ok (.BoolV true)) ∧
+      (∃ b', QTy D S Γ b b') ∧ feval G O P n env b = .Ok v := by
+  obtain ⟨_, hq⟩ := hq
+  obtain ⟨hp, hb⟩ : (∃ p', QTy D S Γ p p') ∧ ∃ b', QTy D S Γ b b' := by
+    cases hq with
+    | assume hp hb => exact ⟨⟨_, .leaf hp⟩, _, hb⟩
+    | leaf h => cases h with | assume hp hb => exact ⟨⟨_, .leaf hp⟩, _, .leaf hb⟩
+  rw [fevalA] at he
+  ok_split he
+  rename_i x hx
+  cases x
+  · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
+    cases he
+  rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
+  exact ⟨⟨hp, eval_bool_ok hx⟩, hb, he⟩
+
 mutual
-/-- The quantifiers of `condAlls` are assumed as they say. -/
-theorem condAlls_sound (hO : O.Sound) : ∀ (e : Expr), (∃ e', QTy D S Γ e e') →
+/-- Evaluation reaches the parts of `condParts` as they say. -/
+theorem condParts_sound (hO : O.Sound) : ∀ (e : Expr), (∃ e', QTy D S Γ e e') →
     ∀ {n : Int} {v : Value}, feval G O P n env e = .Ok v →
-      ∀ c ∈ condAlls e, c.Ok G O P D S Γ env := by
+      ∀ c ∈ condParts e, c.Ok G O P D S Γ env := by
   intro e hq n v he c hc
+  have h0 : CondPart.Ok G O P D S Γ env { e } := .inr ⟨hq, n, v, he⟩
   cases e
   case PropAssume p b =>
-    obtain ⟨_, hq⟩ := hq
-    obtain ⟨hp, hb⟩ : (∀ ps q, p = .Forall ps q → CondAll.Ok G O P D S Γ env
-        { ps := paramPairs ps, body := q }) ∧
-        ((∃ b', QTy D S Γ b b') ∧ ∃ v, feval G O P n env b = .Ok v) := by
-      cases hq with
-      | leaf h =>
-        cases h with
-        | @assumeAll _ x T q _ _ hB hq _ hb =>
-          obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
-          refine ⟨fun ps' q' h => ?_, ⟨b, .leaf hb⟩, v, he⟩
-          cases h
-          exact .inr ⟨by simpa [paramPairs] using hB, by simp [paramPairs], hq, hasm⟩
-        | assumeAlls hl hB hn hq _ hb =>
-          obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
-          refine ⟨fun ps' q' h => ?_, ⟨b, .leaf hb⟩, v, he⟩
-          cases h
-          rw [paramPairs_map]
-          exact .inr ⟨hB, hn, hq, hasm⟩
-      | assumeQ hF hb =>
-        obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
-        refine ⟨fun ps' q' h => ?_, ⟨_, hb⟩, v, he⟩
-        cases h
-        generalize hf : Expr.Forall _ _ = f at hF
-        cases hF with
-        | leaf h => subst hf; cases h
-        | @forall_ x T b' hB hb =>
-          cases hf
-          exact .inr ⟨by simpa [paramPairs] using hB, by simp [paramPairs], hb, hasm⟩
-        | foralls hne hB hn hb =>
-          cases hf
-          rw [paramPairs_map]
-          exact .inr ⟨hB, hn, hb, hasm⟩
-    unfold condAlls at hc
-    rcases List.mem_append.mp hc with hc | hc
-    · split at hc
-      · cases List.mem_singleton.mp hc
-        exact hp _ _ rfl
-      · cases hc
-    · obtain ⟨hb, v, hv⟩ := hb
-      exact condAlls_sound hO b hb hv c hc
+    obtain ⟨-, hb, hv⟩ := propAssume_inv hO hq he
+    unfold condParts at hc
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact h0
+    · exact condParts_sound hO b hb hv c hc
   case Assume p b =>
-    obtain ⟨_, hq⟩ := hq
-    obtain ⟨hp, hb⟩ : (∃ p', QTy D S Γ p p') ∧ ∃ b', QTy D S Γ b b' := by
-      cases hq with
-      | assume hp hb => exact ⟨⟨_, .leaf hp⟩, _, hb⟩
-      | leaf h => cases h with | assume hp hb => exact ⟨⟨_, .leaf hp⟩, _, .leaf hb⟩
-    rw [fevalA] at he
-    ok_split he
-    rename_i x hx
-    cases x
-    · rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-      cases he
-    rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-    unfold condAlls at hc
+    obtain ⟨⟨hp, hx⟩, hb, he⟩ := assume_inv hq he
+    unfold condParts at hc
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact h0
     rcases List.mem_append.mp hc with hc | hc
-    · exact condAlls_sound hO p hp (eval_bool_ok hx) c hc
-    · exact condAlls_sound hO b hb he c hc
+    · exact condParts_sound hO p hp hx c hc
+    · exact condParts_sound hO b hb he c hc
   case And es =>
-    unfold condAlls at hc
+    unfold condParts at hc
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact h0
     rw [fevalA] at he
-    exact condAllsL_sound hO false es (qTy_and hq) (n := n) (v := v)
+    exact condPartsL_sound hO false es (qTy_and hq) (n := n) (v := v)
       (by simpa using he) c hc
   case Or es =>
-    unfold condAlls at hc
+    unfold condParts at hc
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact h0
     rw [fevalA] at he
-    exact condAllsL_sound hO true es (qTy_or hq) (n := n) (v := v)
+    exact condPartsL_sound hO true es (qTy_or hq) (n := n) (v := v)
       (by simpa using he) c hc
   case Not a =>
     obtain ⟨_, hq⟩ := hq
@@ -201,29 +255,33 @@ theorem condAlls_sound (hO : O.Sound) : ∀ (e : Expr), (∃ e', QTy D S Γ e e'
       cases hq with
       | not h => exact ⟨_, h⟩
       | leaf h => cases h with | not h => exact ⟨_, .leaf h⟩
-    unfold condAlls at hc
+    unfold condParts at hc
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact h0
     rw [fevalA] at he
     ok_split he
     rename_i b hb
-    exact condAlls_sound hO a ha (eval_bool_ok hb) c hc
+    exact condParts_sound hO a ha (eval_bool_ok hb) c hc
   case Implies a b =>
     obtain ⟨_, hq⟩ := hq
     obtain ⟨ha, hb⟩ : (∃ p', QTy D S Γ a p') ∧ ∃ b', QTy D S Γ b b' := by
       cases hq with
       | leaf h => cases h with | implies hp hb => exact ⟨⟨_, .leaf hp⟩, _, .leaf hb⟩
-    unfold condAlls at hc
+    unfold condParts at hc
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact h0
     rw [fevalA] at he
     ok_split he
     rename_i x hx
     rcases List.mem_append.mp hc with hc | hc
-    · exact condAlls_sound hO a ha (eval_bool_ok hx) c hc
-    · refine CondAll.ok_unless ha (eval_bool_ok hx) (fun hx' => ?_) c hc
+    · exact condParts_sound hO a ha (eval_bool_ok hx) c hc
+    · refine CondPart.ok_unless ha (eval_bool_ok hx) (fun hx' => ?_) c hc
       simp only [Bool.not_false] at hx'
       subst hx'
       rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
       ok_split he
       rename_i y hy
-      exact condAlls_sound hO b hb (eval_bool_ok hy)
+      exact condParts_sound hO b hb (eval_bool_ok hy)
   case IfExpr p a b =>
     obtain ⟨_, hq⟩ := hq
     obtain ⟨hp, ha, hb⟩ : (∃ p', QTy D S Γ p p') ∧ (∃ b', QTy D S Γ a b') ∧
@@ -231,34 +289,39 @@ theorem condAlls_sound (hO : O.Sound) : ∀ (e : Expr), (∃ e', QTy D S Γ e e'
       cases hq with
       | ite hp ha hb => exact ⟨⟨_, .leaf hp⟩, ⟨_, ha⟩, _, hb⟩
       | leaf h => cases h with | ite hp ha hb => exact ⟨⟨_, .leaf hp⟩, ⟨_, .leaf ha⟩, _, .leaf hb⟩
-    unfold condAlls at hc
+    unfold condParts at hc
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact h0
     rw [fevalA] at he
     ok_split he
     rename_i x hx
     rcases List.mem_append.mp hc with hc | hc
-    · exact condAlls_sound hO p hp (eval_bool_ok hx) c hc
+    · exact condParts_sound hO p hp (eval_bool_ok hx) c hc
     rcases List.mem_append.mp hc with hc | hc
-    · refine CondAll.ok_unless hp (eval_bool_ok hx) (fun hx' => ?_) c hc
+    · refine CondPart.ok_unless hp (eval_bool_ok hx) (fun hx' => ?_) c hc
       simp only [Bool.not_false] at hx'
       subst hx'
       rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-      exact condAlls_sound hO a ha he
-    · refine CondAll.ok_unless hp (eval_bool_ok hx) (fun hx' => ?_) c hc
+      exact condParts_sound hO a ha he
+    · refine CondPart.ok_unless hp (eval_bool_ok hx) (fun hx' => ?_) c hc
       simp only [Bool.not_true] at hx'
       subst hx'
       rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-      exact condAlls_sound hO b hb he
-  all_goals simp [condAlls] at hc
+      exact condParts_sound hO b hb he
+  all_goals
+    simp only [condParts, List.mem_singleton] at hc
+    subst hc
+    exact h0
 termination_by e => sizeOf e
 
-theorem condAllsL_sound (hO : O.Sound) (s : Bool) : ∀ (es : List Expr),
+theorem condPartsL_sound (hO : O.Sound) (s : Bool) : ∀ (es : List Expr),
     (∀ e ∈ es, ∃ e', QTy D S Γ e e') → ∀ {n : Int} {v : Value},
       (if s then feval_orA (asmC G O P) G O P n env es
         else feval_andA (asmC G O P) G O P n env es) = .Ok v →
-      ∀ c ∈ condAllsL s es, c.Ok G O P D S Γ env
-  | [], _, _, _, _, c, hc => by simp [condAllsL] at hc
+      ∀ c ∈ condPartsL s es, c.Ok G O P D S Γ env
+  | [], _, _, _, _, c, hc => by simp [condPartsL] at hc
   | e :: es, hq, n, v, he, c, hc => by
-    unfold condAllsL at hc
+    unfold condPartsL at hc
     cases s with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte] at he
@@ -266,26 +329,44 @@ theorem condAllsL_sound (hO : O.Sound) (s : Bool) : ∀ (es : List Expr),
       ok_split he
       rename_i x hx
       rcases List.mem_append.mp hc with hc | hc
-      · exact condAlls_sound hO e (hq e (by simp)) (eval_bool_ok hx) c hc
-      · refine CondAll.ok_unless (hq e (by simp)) (eval_bool_ok hx) (fun hx' => ?_) c hc
+      · exact condParts_sound hO e (hq e (by simp)) (eval_bool_ok hx) c hc
+      · refine CondPart.ok_unless (hq e (by simp)) (eval_bool_ok hx) (fun hx' => ?_) c hc
         simp only [Bool.not_false] at hx'
         subst hx'
         rw [dite_eq_left_of_eq_true (eq_true rfl)] at he
-        exact condAllsL_sound hO false es (fun e he => hq e (by simp [he])) (by simpa using he)
+        exact condPartsL_sound hO false es (fun e he => hq e (by simp [he])) (by simpa using he)
     | true =>
       simp only [↓reduceIte] at he
       rw [feval_orA] at he
       ok_split he
       rename_i x hx
       rcases List.mem_append.mp hc with hc | hc
-      · exact condAlls_sound hO e (hq e (by simp)) (eval_bool_ok hx) c hc
-      · refine CondAll.ok_unless (hq e (by simp)) (eval_bool_ok hx) (fun hx' => ?_) c hc
+      · exact condParts_sound hO e (hq e (by simp)) (eval_bool_ok hx) c hc
+      · refine CondPart.ok_unless (hq e (by simp)) (eval_bool_ok hx) (fun hx' => ?_) c hc
         simp only [Bool.not_true] at hx'
         subst hx'
         rw [dite_eq_right_of_eq_false (eq_false Bool.false_ne_true)] at he
-        exact condAllsL_sound hO true es (fun e he => hq e (by simp [he])) (by simpa using he)
+        exact condPartsL_sound hO true es (fun e he => hq e (by simp [he])) (by simpa using he)
 termination_by es => sizeOf es
 end
+
+/-- The quantifiers of `condAlls` are assumed as they say. -/
+theorem condAlls_sound (hO : O.Sound) (e : Expr) (hq : ∃ e', QTy D S Γ e e') {n : Int} {v : Value}
+    (he : feval G O P n env e = .Ok v) : ∀ c ∈ condAlls e, c.Ok G O P D S Γ env := by
+  intro c hc
+  obtain ⟨p, hp, hc⟩ := List.mem_filterMap.mp hc
+  have h := condParts_sound hO e hq he p hp
+  obtain ⟨conds, e⟩ := p
+  unfold CondPart.all? at hc
+  split at hc
+  swap
+  · cases hc
+  rename_i he'
+  cases hc
+  simp only at he'
+  subst he'
+  exact h.imp_right fun ⟨hq, n, v, he⟩ => (propAssume_inv hO hq he).1 _ _ rfl
+
 omit [FunTyping] [FunCodes] in
 theorem triples_eq_bindValues : ∀ (ks : List (native_String × SmtType)) (ws : List SmtValue),
     triples ks ws = bindValues ks ws
