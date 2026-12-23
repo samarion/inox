@@ -3157,7 +3157,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     repeat' (split at hv <;> try cases hv)
     rename_i hl
     simp only [feval_listA] at hl
-    repeat' (split at hl <;> try cases hl)
+    repeat' (split at hl <;> cases hl)
     obtain ⟨_, hw0⟩ : ∃ w, fevalA Al G O P fuel env' a' = .Ok w := by lowok
     obtain ⟨N, r, hr, hN⟩ := halts_stable hO
       (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hw0).choose_spec)

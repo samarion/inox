@@ -159,7 +159,7 @@ variable {O : Oracle} {C : Codes} {CT : DCodes}
 the input are lowered to by those of their fields (`kind_onto`), and those of the others by `UpOk`. -/
 theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
-    {fe : FunctionEquality} {G : Graph} {Cd : Id → Value → Prop} {up : Value → Value}
+    {fe : FunctionEquality} {G : Graph} {Cd : Vals} {up : Value → Value}
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)
     (hU : UpOk G O R.program (programWithR (dataOf r) Rf eqs extra fe) (L.sig R) C Cd up (lowM R r L) CT)

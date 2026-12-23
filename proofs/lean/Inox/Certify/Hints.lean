@@ -254,6 +254,13 @@ def fnHints : Logos.Sexp → FnHints
     -- the functions of the failures of applications: the uninterpreted symbols that a rule
     -- defines a literal as the application of to a function value, of the type of that value, or,
     -- where this is no variable, of the function that the script applies to the same arguments
+    -- (a variable, or what the application of one gives)
+    let valueTy : Logos.Sexp → Option FnTy
+      | .atom l => vars.lookup (nat l)
+      | .expr (.atom g :: _ :: _) => match apps.lookup g with
+        | some (.fn _ b@(.fn _ _)) => some b
+        | _ => none
+      | _ => none
     let rules := items.flatMap fun
       | .expr (.atom "rules" :: rules) => rules
       | _ => []
@@ -270,7 +277,7 @@ def fnHints : Logos.Sexp → FnHints
           | _ => none
       | _ => none).foldl (fun acc (f, l, as) =>
         if acc.any (·.1 == nat f) then acc else
-          match (match l with | .atom l => vars.lookup (nat l) | _ => none).or
+          match (valueTy l).or
               (script.findSome? (appliedAt apps (l :: as))) with
           | some T => acc ++ [(nat f, T)]
           | none => acc) []
