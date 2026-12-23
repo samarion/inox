@@ -3,7 +3,9 @@
 The theorem of an UNSAT answer in [`semantics.md`](../../semantics.md) is
 `certify_sound` ([The verdict on a certificate](bridge-proved.md)): where
 `certify` holds of a certificate, its input has no solution. `certify` is
-computed, and the only hypotheses are on Logos and on the oracle (below).
+computed, and the only hypotheses are on Logos and on the oracle (below), and
+that the interpretations and, under `--assume-checked`, the calls are typed
+([The theorem on inputs](input.md): `InterpsOfTypes`, `CallsTyped`).
 `inox-solution` says of each certificate whether it holds, and otherwise which
 check fails. What is left are the reasons why it may not.
 [`measure.sh`](../measure.sh) counts them over the answers of the test suite, as

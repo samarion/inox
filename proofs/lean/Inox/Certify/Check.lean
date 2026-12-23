@@ -184,20 +184,26 @@ def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
+/-- The number of the variables of `R` whose function values are of `InputRead.CallsTyped`: all of them
+where `own` says so, and none otherwise. -/
+def ownVars (own : Bool) (R : InputRead) : Nat := if own then R.vars.length else 0
+
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
 the parts of its sets and maps that the query names (`chooseParts`) and by the arguments where
 function values differ if they do (`witDiffs`): each fact
 holds in the intended model of the steps, for one of the choices of the meanings of their targets
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
-input (`coverAll`). -/
-def linkedWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+input (`coverAll`). The function values of the variables of `R` are of `InputRead.CallsTyped` where
+`own` says so. -/
+def linkedWhy [ByResults] (own : Bool) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L0 := Link.choose certificate checked R r
+  let n := ownVars own R
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
   let R := R.addParts ps
-  let L0 := L0.addParts ps
+  let L0 := { L0.addParts ps with outer := n }
   -- the input extended by the arguments where function values differ if they do, which the
   -- witnesses read
   let ws := witDiffs R r L0
@@ -217,7 +223,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
   | .ok Re =>
     -- the contracts that are assumed are those of the functions of `R0`
     if Inox.BagInput.check certificate R0 { Re with contracts := [] } then
-      (linkedWhy encoded checked r { Re with contracts := [] }).map fun _ =>
+      (linkedWhy false encoded checked r { Re with contracts := [] }).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
   | .error _ => none
@@ -228,7 +234,7 @@ def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
   if !(r.trusted.isEmpty && sourceCheck r) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
-    (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy certificate checked r) <|>
+    (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy true certificate checked r) <|>
       bagsWhy certificate checked r R0
   | .error _ => none
 

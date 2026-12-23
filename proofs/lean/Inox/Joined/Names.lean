@@ -396,6 +396,9 @@ structure Link where
   values are arguments where the applications of the two differ if the two do (`WitFIn`), and the
   type of the two -/
   dw : List (Expr × Expr × List Id × Ty) := []
+  /-- the number of the variables of the input before those that name arguments where function values
+  differ (`dw`) and parts of sets and maps (`parts`) -/
+  outer : Nat := 0
   /-- the variables of the query that name the closures of lambdas without captures, with the
   parameters and the body of the lambda and the function of `fnT` that applications of its
   closures call: the graph answers the call of the variable with the closure that applies the
