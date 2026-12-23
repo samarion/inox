@@ -6,8 +6,8 @@ import Inox.Joined.TypedOfRanked
 /-!
 # Inox types the values of type-checked closures of ranked types
 
-The types that `rankedOk` accepts are ranked (`ranked_of_ok`), and the values of those marked with
-`true` are told apart (`sameTy_of_ranked`), so that Inox gives the values of type-checked closures
+The types that `rankedOk` accepts are ranked (`ranked_of_ok`), and the values of those marked as
+arguments and results are told apart (`sameTy_of_ranked`), so that Inox gives the values of type-checked closures
 their type (`typed_of_tcad_terminates`), and at types of `opensTy` no others (`has_type_iff_tcad`).
 -/
 
@@ -29,17 +29,17 @@ theorem mem_holdTys_adt {P : Program} {s c : Id} {tps Fs : List Ty}
   · cases hF'
 
 /-- Types that `rankedOk` accepts are ranked. -/
-theorem ranked_of_ok {P : Program} {L : List (Nat × Bool × Ty)}
-    (h : rankedOk (pCs P) (pSs P) L = true) :
-    Ranked P fun n T => (n, false, T) ∈ L := by
-  have key : ∀ {n T}, (n, false, T) ∈ L → (∀ U ∈ holdTys (pCs P) (pSs P) T, (n, false, U) ∈ L) ∧
-      ∀ Ts U, T = .FunctionType Ts U → ∃ m, m < n ∧ (m, false, U) ∈ L := fun {n T} hm => by
+theorem ranked_of_ok {P : Program} {eqs : Id → Bool} {L : Ranks}
+    (h : rankedOk (pCs P) (pSs P) eqs L = true) :
+    Ranked P fun n T => (n, .typed, T) ∈ L := by
+  have key : ∀ {n T}, (n, .typed, T) ∈ L → (∀ U ∈ holdTys (pCs P) (pSs P) T, (n, .typed, U) ∈ L) ∧
+      ∀ Ts U, T = .FunctionType Ts U → ∃ m, m < n ∧ (m, .typed, U) ∈ L := fun {n T} hm => by
     have := List.all_eq_true.mp h _ hm
     simp only [typedOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at this
     refine ⟨this.1, fun Ts U hT => ?_⟩
     subst hT
     have h2 := this.2
-    simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h2
+    simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h2
     obtain ⟨⟨⟨m, b, V⟩, hm', ⟨hlt, rfl⟩, rfl⟩, -⟩ := h2.1
     exact ⟨m, hlt, hm'⟩
   exact ⟨fun n => ⟨fun hk T hm => (key hk).1 T hm, fun hk => (key hk).1 _ (.head _),
@@ -49,9 +49,9 @@ theorem ranked_of_ok {P : Program} {L : List (Nat × Bool × Ty)}
 
 /-- The type that `rankTypes` starts from is among those that it collects, which `rankedOk`
 accepts. -/
-theorem rankTypes_ok {P : Program} {k n : Nat} {T : Ty} {L : List (Nat × Bool × Ty)}
-    (h : rankTypes (pCs P) (pSs P) k n T = some L) :
-    (n, false, T) ∈ L ∧ rankedOk (pCs P) (pSs P) L = true := by
+theorem rankTypes_ok {P : Program} {k n : Nat} {T : Ty} {eqs : Id → Bool} {L : Ranks}
+    (h : rankTypes (pCs P) (pSs P) eqs k n T = some L) :
+    (n, .typed, T) ∈ L ∧ rankedOk (pCs P) (pSs P) eqs L = true := by
   simp only [rankTypes] at h
   split at h
   · next hk => cases h; exact hk
@@ -94,14 +94,14 @@ theorem opensTy_open (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P) {T 
   · exact kn_open hO hT T h
 
 omit [KeepsAdmitted O P] in
-/-- The equality compares the values without closures of the types of `rankedOk` marked with `true`
-by their normal forms. -/
-theorem cmpTy_of_ranked {L : List (Nat × Bool × Ty)} (hL : rankedOk (pCs P) (pSs P) L = true)
-    {n : Nat} {T : Ty} (h : (n, true, T) ∈ L) : CmpP P T := by
-  refine ⟨fun T => (n, true, T) ∈ L ∨ CmpP P T, .inl h, fun T h => ?_⟩
+/-- The equality compares the values without closures of the types of `rankedOk` of the mark `cmp` by
+their normal forms. -/
+theorem cmpTy_of_ranked {eqs : Id → Bool} {L : Ranks} (hL : rankedOk (pCs P) (pSs P) eqs L = true)
+    {n : Nat} {T : Ty} (h : (n, .cmp, T) ∈ L) : CmpP P T := by
+  refine ⟨fun T => (n, .cmp, T) ∈ L ∨ CmpP P T, .inl h, fun T h => ?_⟩
   rcases h with h | h
   · have h := List.all_eq_true.mp hL _ h
-    simp only [toldOk, Bool.or_eq_true] at h
+    simp only [cmpOk, Bool.or_eq_true] at h
     rcases h with h | h
     · exact cmpStep_mono (fun _ h => .inr h) (cmpTy_of_fo h).step
     · split at h
@@ -111,22 +111,39 @@ theorem cmpTy_of_ranked {L : List (Nat × Bool × Ty)} (hL : rankedOk (pCs P) (p
         exact ⟨h.1, fun c Fs hc T hT => .inl (h.2 T (mem_holdTys_adt hc hT))⟩
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         exact ⟨h.1, .inl h.2⟩
+      · simp only [decide_eq_true_eq] at h
+        exact .inl h
       · trivial
       · cases h
   · exact cmpStep_mono (fun _ h => .inr h) h.step
 
-/-- The types of `rankedOk` marked with `true` are told apart by what evaluation finds of their
-values, where Inox gives the marked with `false` of smaller ranks to the values of type-checked
+/-- The equalities of the sorts of `eqs` find the values of type-checked closures of the sorts equal
+to themselves, whatever the answers to the questions that agree with determination. -/
+def ReflEqs (O : Oracle) (P : Program) (eqs : Id → Bool) : Prop :=
+  ∀ s, eqs s = true → ∀ qa, O.ConsistentC qa → ∀ tps v, TCV O P (.ADTType s tps) v →
+    ∃ m, (O.withAnswers qa).value_eq P m v v = .Ok true
+
+omit [KeepsAdmitted O P] in
+theorem reflEqs_none (O : Oracle) (P : Program) : ReflEqs O P fun _ => false :=
+  fun _ h => by cases h
+
+/-- The types of `rankedOk` marked as arguments and results are told apart by what evaluation finds
+of their values, where Inox gives the typed ones of smaller ranks to the values of type-checked
 closures. -/
 theorem sameTy_of_ranked (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P)
-    {L : List (Nat × Bool × Ty)} (hL : rankedOk (pCs P) (pSs P) L = true) {n : Nat}
-    (ih : ∀ m, m < n → ∀ {T v}, (m, false, T) ∈ L → TCV O P T v → erase T = T →
+    {eqs : Id → Bool} (hR : ReflEqs O P eqs) {L : Ranks} (hL : rankedOk (pCs P) (pSs P) eqs L = true)
+    {n : Nat} (ih : ∀ m, m < n → ∀ {T v}, (m, .typed, T) ∈ L → TCV O P T v → erase T = T →
       O.DetC QEquiv.SQ (.has_type P (.Env [] []) v T) true)
-    {qa : Question → Bool} (hqa : O.ConsistentC qa) {T : Ty} (h : (n, true, T) ∈ L) :
-    SameTy (.admitted O P) (O.withAnswers qa) P T := by
-  refine ⟨fun T => (n, true, T) ∈ L, h, fun T h => ?_⟩
-  have hcmp := fun {T} (h : (n, true, T) ∈ L) => cmpTy_of_ranked hL h
+    {qa : Question → Bool} (hqa : O.ConsistentC qa) {b : Mark} (hb : b ≠ .typed ∧ b ≠ .cmp) {T : Ty}
+    (h : (n, b, T) ∈ L) :
+    SameTyW (b ≠ .arg) (b ≠ .res false) (.admitted O P) (O.withAnswers qa) P T := by
+  refine ⟨fun T => (n, b, T) ∈ L, h, fun T h => ?_⟩
   have h := List.all_eq_true.mp hL _ h
+  replace h : toldOk (pCs P) (pSs P) eqs L n b T = true := by
+    cases b with
+    | typed => exact absurd rfl hb.1
+    | cmp => exact absurd rfl hb.2
+    | _ => exact h
   simp only [toldOk, Bool.or_eq_true] at h
   by_cases hfo : FoTy P T
   · exact .fo hfo
@@ -134,13 +151,20 @@ theorem sameTy_of_ranked (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P)
     split at h
     · simp only [List.all_eq_true, decide_eq_true_eq] at h
       exact .tuple h
-    · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
-      exact .adt h.1 fun c Fs hc T hT => h.2 T (mem_holdTys_adt hc hT)
+    · next s tps _ =>
+      split at h
+      · next heq =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        exact .eq h.1 heq (hR s h.2 qa hqa tps)
+      · next heq =>
+        simp only [List.all_eq_true, decide_eq_true_eq] at h
+        exact .adt (by simpa using heq) fun c Fs hc T hT => h T (mem_holdTys_adt hc hT)
+    · simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+      exact .map h.1.1 (h.2.imp_right (cmpTy_of_ranked hL)) hfo (fun k t xs d hA hx κ =>
+        let ⟨_, hd⟩ := hA; cls_of_distinct hO h.1.1 hx hd κ) h.1.2
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      exact .map h.1 (hcmp h.2) hfo (fun k t xs d hA hx κ =>
-        let ⟨_, hd⟩ := hA; cls_of_distinct hO h.1 hx hd κ) h.2
-    · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, List.any_eq_true,
-        Bool.not_eq_true'] at h
+      exact .set h.1.1 (cmpTy_of_ranked hL h.2) hfo h.1.2
+    · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, List.any_eq_true] at h
       refine .fn (argsTold_with hO hT hqa (fun T hm => opensTy_open hO hT hF (h.2 T hm).1)
         fun T hm v => ⟨fun hv => opensTy_open hO hT hF (h.2 T hm).1 [] v
           (openAns_true hT (by simp [Question.IsExt]) hv), fun hv => ?_⟩) h.1
@@ -153,9 +177,10 @@ theorem sameTy_of_ranked (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P)
 finitely many types are reached from the type (`rankTypes`), whose data has no invariants and
 refinements, and applications of the function values terminate where functions are total. -/
 theorem typed_of_tcad_terminates (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P)
-    {k n : Nat} {T : Ty} {L : List (Nat × Bool × Ty)} (hr : rankTypes (pCs P) (pSs P) k n T = some L)
+    {eqs : Id → Bool} (hEq : ReflEqs O P eqs) {k n : Nat} {T : Ty} {L : Ranks}
+    (hr : rankTypes (pCs P) (pSs P) eqs k n T = some L)
     (hS : bareTypes (pCs P) (pSs P) L = true)
-    (hterm : ∀ n Ts U f, (n, false, .FunctionType Ts U) ∈ L → TCV O P (.FunctionType Ts U) f →
+    (hterm : ∀ n Ts U f, (n, .typed, .FunctionType Ts U) ∈ L → TCV O P (.FunctionType Ts U) f →
       O.DetC QEquiv.SQ (.function_terminates P (.Env [] []) f Ts) true)
     {v : Value} (h : TCV O P T v) (hE : erase T = T) :
     O.DetC QEquiv.SQ (.has_type P (.Env [] []) v T) true := by
@@ -164,15 +189,15 @@ theorem typed_of_tcad_terminates (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyF
   clear hr
   induction n using Nat.strongRecOn generalizing T v with
   | ind n ih =>
-  have hfn : ∀ {j Ts U}, (j, false, .FunctionType Ts U) ∈ L →
-      ((j, true, U) ∈ L ∧ ∀ V ∈ Ts, (j, true, V) ∈ L ∧ opensTy (pCs P) (pSs P) V = true) := fun hj => by
+  have hfn : ∀ {j Ts U}, (j, .typed, .FunctionType Ts U) ∈ L →
+      ((j, .res (foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts), U) ∈ L ∧ ∀ V ∈ Ts, (j, .arg, V) ∈ L ∧ opensTy (pCs P) (pSs P) V = true) := fun hj => by
     have := List.all_eq_true.mp hL _ hj
     simp only [typedOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at this
     exact ⟨this.2.1.2, this.2.2⟩
-  have hargs : ∀ {j Ts U}, (j, false, .FunctionType Ts U) ∈ L → ∀ xs,
+  have hargs : ∀ {j Ts U}, (j, .typed, .FunctionType Ts U) ∈ L → ∀ xs,
       openAns O (.have_types P (.Env [] []) xs Ts) = true → TCVL O P Ts xs := fun hj xs hx =>
     tcvl_of_openTcv hT (fun V hV => opensTy_open hO hT hF ((hfn hj).2 V hV).2) (fun _ h => h) hx
-  refine typed_of_ranked (ok := fun j T => j ≤ n ∧ (j, false, T) ∈ L) hO hT
+  refine typed_of_ranked (ok := fun j T => j ≤ n ∧ (j, .typed, T) ∈ L) hO hT
     (fun qa hq => KeepsAdmitted.collsWith hq)
     ⟨fun j => ⟨fun hk T hm => ⟨hk.1, (hR.parts j).tuple hk.2 T hm⟩,
       fun hk => ⟨hk.1, (hR.parts j).set hk.2⟩, fun hk => ⟨hk.1, (hR.parts j).bag hk.2⟩,
@@ -186,19 +211,21 @@ theorem typed_of_tcad_terminates (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyF
     (fun j Ts U hk qa hq vs hv => hargs hk.2 vs (openAns_of hq hv))
     (fun j Ts U f hk h => ⟨hterm j Ts U f hk.2 h, ?_⟩) n ⟨Nat.le_refl _, hm⟩ h hE
   · subst e; exact List.all_eq_true.mp hS _ hk.2
-  · have hs := fun qa (hq : O.ConsistentC qa) V (hV : (j, true, V) ∈ L) =>
-      sameTy_of_ranked hO hT hF hL (fun m hlt {T v} hm h hE =>
-        ih m (by have := hk.1; omega) h hE hm) hq hV
+  · have hs := fun qa (hq : O.ConsistentC qa) b (hb : b ≠ .typed ∧ b ≠ .cmp) V (hV : (j, b, V) ∈ L) =>
+      sameTy_of_ranked hO hT hF hEq hL (fun m hlt {T v} hm h hE =>
+        ih m (by have := hk.1; omega) h hE hm) hq hb hV
     exact hT.true_detC (.congruent P f) (by simp [Question.IsExt]) (congruent_of_tcv hO hT h
-      (fun qa hq V hV => hs qa hq V ((hfn hk.2).2 V hV).1) (fun qa hq => hs qa hq U (hfn hk.2).1)
+      (fun qa hq V hV => (hs qa hq _ (by simp) V ((hfn hk.2).2 V hV).1).mono (by simp) (by simp))
+      (fun qa hq => (hs qa hq _ (by simp) U (hfn hk.2).1).mono (fun _ => trivial)
+        fun h => foTys_all.mp (by simpa using h))
       (hargs hk.2))
 
 /-- `typed_of_tcad_terminates`, where functions are partial. -/
 theorem typed_of_tcad (hO : O.Sound) (hT : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
-    (hF : HasTyFields P) {k n : Nat} {T : Ty} {L : List (Nat × Bool × Ty)}
-    (hr : rankTypes (pCs P) (pSs P) k n T = some L) (hS : bareTypes (pCs P) (pSs P) L = true) {v : Value} (h : TCV O P T v)
+    (hF : HasTyFields P) {eqs : Id → Bool} (hEq : ReflEqs O P eqs) {k n : Nat} {T : Ty} {L : Ranks}
+    (hr : rankTypes (pCs P) (pSs P) eqs k n T = some L) (hS : bareTypes (pCs P) (pSs P) L = true) {v : Value} (h : TCV O P T v)
     (hE : erase T = T) : O.DetC QEquiv.SQ (.has_type P (.Env [] []) v T) true := by
-  refine typed_of_tcad_terminates hO hT hF hr hS (fun _ _ _ _ _ _ => ?_) h hE
+  refine typed_of_tcad_terminates hO hT hF hEq hr hS (fun _ _ _ _ _ _ => ?_) h hE
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
   simp only [Inox.Typing.PartialFns] at hP
   subst hP
@@ -207,17 +234,18 @@ theorem typed_of_tcad (hO : O.Sound) (hT : O.TypingWF P) (hP : Inox.Typing.Parti
 /-- Inox gives a type that `rankTypes` accepts exactly to the values of type-checked closures of it
 that the semantics admits, where functions are partial. -/
 theorem has_type_iff_tcad (hO : O.Sound) (hT : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
-    (hF : HasTyFields P) {k n : Nat} {T : Ty} {L : List (Nat × Bool × Ty)}
-    (hr : rankTypes (pCs P) (pSs P) k n T = some L) (hS : bareTypes (pCs P) (pSs P) L = true) (ho : opensTy (pCs P) (pSs P) T = true)
+    (hF : HasTyFields P) {eqs : Id → Bool} (hEq : ReflEqs O P eqs) {k n : Nat} {T : Ty} {L : Ranks}
+    (hr : rankTypes (pCs P) (pSs P) eqs k n T = some L) (hS : bareTypes (pCs P) (pSs P) L = true) (ho : opensTy (pCs P) (pSs P) T = true)
     {v : Value} : O.has_type P (.Env [] []) v T = true ↔ TCV O P T v :=
   ⟨fun hv => opensTy_open hO hT hF ho [] v (openAns_true hT (by simp [Question.IsExt]) hv),
-    fun hv => hT.consistentC.2 _ _ (typed_of_tcad hO hT hP hF hr hS hv (by
+    fun hv => hT.consistentC.2 _ _ (typed_of_tcad hO hT hP hF hEq hr hS hv (by
       simp only [opensTy, Bool.and_eq_true, decide_eq_true_eq] at ho; exact ho.1))⟩
 
 /-- Inox gives the values of type-checked closures of the types of `rankTy` their type, in every
 environment of variables, where functions are partial if the type reaches types of functions. -/
-theorem typed_of_rankTy (hO : O.Sound) (hT : O.TypingWF P) {part : Bool}
-    (hP : part = true → Inox.Typing.PartialFns P) {T : Ty} (h : rankTy (pCs P) (pSs P) part T = true)
+theorem typed_of_rankTy (hO : O.Sound) (hT : O.TypingWF P) {eqs : Id → Bool} (hEq : ReflEqs O P eqs)
+    {part : Bool} (hP : part = true → Inox.Typing.PartialFns P) {T : Ty}
+    (h : rankTy (pCs P) (pSs P) eqs part T = true)
     (hE : erase T = T) (E : List Binding) {v : Value} (hv : TCV O P T v) :
     O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true := by
   simp only [rankTy, Bool.and_eq_true] at h
@@ -228,8 +256,8 @@ theorem typed_of_rankTy (hO : O.Sound) (hT : O.TypingWF P) {part : Bool}
     · next L hr =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
       obtain ⟨hS, h | h⟩ := h
-      · exact typed_of_tcad hO hT (hP h) hF hr hS hv hE
-      · refine typed_of_tcad_terminates hO hT hF hr hS (fun n Ts U f hm => ?_) hv hE
+      · exact typed_of_tcad hO hT (hP h) hF hEq hr hS hv hE
+      · refine typed_of_tcad_terminates hO hT hF hEq hr hS (fun n Ts U f hm => ?_) hv hE
         have := List.all_eq_true.mp h _ hm
         simp at this
     · cases h

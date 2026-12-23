@@ -88,6 +88,19 @@ theorem tcva_lookupK {A : Ask} {xs : List MapEntry} {d : Value} (κ : Int)
     · obtain ⟨a, b⟩ := e; exact (h a b (.head _)).2
     · exact ih fun k w hm => h k w (.tail _ hm)
 
+theorem lookupK_no_closure {κ : Int} {xs : List MapEntry} {d : Value}
+    (h : any_contains_function_map xs = false) (hd : contains_function d = false) :
+    contains_function (lookupK κ xs d) = false := by
+  induction xs with
+  | nil => simpa [lookupK, clsE] using hd
+  | cons e xs ih =>
+    obtain ⟨a, b⟩ := e
+    simp only [any_contains_function_map, Bool.or_eq_false_iff] at h
+    rw [lookupK_cons]
+    split
+    · exact h.1.2
+    · exact ih h.2
+
 /-- What the maps give the classes of the keys of the first is related by `R`. -/
 def LookR (R : Value → Value → Prop) (xs ys : List MapEntry) (d e : Value) : Prop :=
   ∀ x ∈ xs, R (lookupK (eqKey (entryKey x)) xs d) (lookupK (eqKey (entryKey x)) ys e)
