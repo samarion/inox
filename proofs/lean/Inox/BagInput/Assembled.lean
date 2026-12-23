@@ -13,7 +13,8 @@ input (`Oracle.AdmitsLams`; `InputRead.lams Re` in the assembly), and under whic
 The oracle is `fnOracle`. The facts that remain to be derived from checks are hypotheses here:
 `FnsForward` (from `fnsForward_of`, where `AdmHooks` and `Ann` remain), `FnsEncoded` (where `congr`
 remains), and the hypotheses of `encOracle_admitsLams` for the lambdas of the encoded input other than
-`hG` (`fnKindsIbCheck`) and `hA` (`fnKinds_admits`, from `fnKindsAdmitCheck`).
+`hG` (`fnKindsIbCheck`), `hA` (`fnKinds_admits`, from `fnKindsAdmitCheck`), `hTy`, `hArg` and `hP`
+(from `O.TypingWF Re.program`): `ha` and `hin`.
 -/
 
 namespace Inox.BagInput
@@ -89,6 +90,20 @@ theorem fnKinds_admits (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
           exact argTyCheck_sound _ (Nat.lt_succ_self _) hk1⟩
     exact this
 
+/-- Tuples of integers and Booleans are arguments of compared functions, at the kinds of `ibKind`. -/
+theorem argTy_ib {S : Sig} {N : Names} {Te : Nat → Ty → Prop} :
+    ∀ ts : List Ty, (∀ t ∈ ts, intOrBool t = true) →
+      ArgTy S N Te (.TupleType ts) (.tuple (ts.map ibKind))
+  | [], _ => .tupleNil
+  | t :: ts, h => by
+    have hr := argTy_ib (S := S) (N := N) (Te := Te) ts fun t ht => h t (List.mem_cons_of_mem _ ht)
+    have ht := h t List.mem_cons_self
+    simp only [List.map_cons]
+    refine .tupleCons ?_ hr
+    cases t <;> simp only [intOrBool, Bool.false_eq_true] at ht
+    · exact .pure (.int []) (by simp [closedTy]) (by simp [encTy])
+    · exact .pure (.bool []) (by simp [closedTy]) (by simp [encTy])
+
 /-- The types of the elements of the coverage are those of `elemsAt C`, where the checks hold. -/
 theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hc : sigOfCheck C = true) : TysAt O C.names (TeOf C.elems) (elemsAt C) [] [] := by
@@ -105,7 +120,7 @@ theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
 /-- **A solution of the input with bags gives an oracle that admits the lambdas of the encoded input
 and a solution of the encoded input under it**, where the checks hold. -/
 theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hE : O.ExtCoherent) (hok : C.Ok)
+    (hE : O.ExtCoherent) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
@@ -122,15 +137,10 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     {lams : List (List Param × Expr)} {es : List LamEntry}
     (hcl : capLamsCheck C.names S C.elems g lams C.fnKinds es = true)
     (hG : fnKindsIbCheck C.names C.fnKinds = true) (hk : fnKindsAdmitCheck C S C.elems = true)
-    (hArg : ∀ ts : List Ty, (∀ t ∈ ts, intOrBool t = true) → (sigOf C).cmpArgs (ts.map ibKind) = true →
-      ArgTy (sigOf C) C.names (fun i T => T = elemsAt C i) (.TupleType ts) (.tuple (ts.map ibKind)))
     (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u vars,
       (∀ x kx, (capKinds C.names C.fnKinds ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
         ∃ v, lookup_var vars x = .Ok v ∧ CapQ O R0.program C.names C.fnKinds ctx x v) →
       admitted O R0.program (.FunctionType (param_types ps) u) (.ClosureV ps b (.Env [] vars)) = true)
-    (hP : ∀ ps b ctx, (ps, b, ctx) ∈ es → ∀ t vs,
-      (¬ ∃ T k, (T, k) ∈ C.fnKinds ∧ t = encTy C.names T) →
-      O.admits Re.program t (.ClosureV ps b (.Env [] vs)) = true)
     {vs : List Value} (hs : Solves O R0 vs) :
     ∃ O1 : Oracle, O1.Sound ∧ O1.Answered ∧ O1.Respects ∧ O1.ExtCoherent ∧
       O1.AdmitsLams Re.program es ∧
@@ -141,7 +151,9 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, solution_fns hO hTW hR hok h hc hne htot hf he hs⟩
   exact encOracle_admitsLams hO hTW hR hne hsame ha hS hcl (fnKindsIbCheck_sound hG)
     (fnKinds_admits hO hTW hR hok h hc hne hf hS (tysAt_cover hO hTW hok h hc) hk)
-    (tysAt_cover hO hTW hok h hc) hArg hin hP
+    (tysAt_cover hO hTW hok h hc)
+    (fun ts hts _ => argTy_ib ts hts) hin
+    fun _ _ _ _ _ _ _ => hTWF.admits _ _
 
 end
 
