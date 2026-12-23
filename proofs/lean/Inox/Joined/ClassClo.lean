@@ -116,12 +116,12 @@ theorem clo_cstep {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b
       EnvRel (fun T a b => TRq W P l T a b ∧ TRq W P l T b a) Γ vs1 vs2) :
     CStep O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) := by
-  have tr : ∀ {W : Oracle} {l : Leaf} {l1 l2 : List Binding}, CtxBound Γ l1 (.Lambda ps b) →
+  have tr : ∀ {W : Oracle} {l : Leaf} {l1 l2 : List Binding}, LeafOk W P l → CtxBound Γ l1 (.Lambda ps b) →
       CtxBound Γ l2 (.Lambda ps b) → EnvRel (TRq W P l) Γ l1 l2 →
       TRq W P l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U)) (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) :=
-    fun b1 b2 h => have h := tenv_of_vals h
-      .clo (hsd := ⟨fun _ _ => ⟨b1, b2⟩⟩) GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
+    fun hl b1 b2 h => have h := tenv_of_vals h
+      .clo (hsd := ⟨fun L h => ⟨(hl L h).1, b1, b2⟩⟩) GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
   refine ⟨clo_self GT hGT σ Γ tys hb htag hbd1 fun x T a hx ha => ?_,
     clo_self GT hGT σ Γ tys hb htag hbd2 fun x T a hx ha => ?_, .inl fun W hW => ?_⟩
   · rcases hs x T hx with ⟨_, _, h1, -, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at ha <;> cases ha
@@ -129,7 +129,7 @@ theorem clo_cstep {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b
   · rcases hs x T hx with ⟨_, _, -, h1, h2⟩ | ⟨-, h1⟩ <;> rw [h1] at ha <;> cases ha
     exact h2.2
   · obtain ⟨l, hl, h⟩ := h W hW
-    exact ⟨l, hl, tr hbd1 hbd2 (h.mono fun _ _ _ h => h.1), tr hbd2 hbd1 fun x T hx =>
+    exact ⟨l, hl, tr hl hbd1 hbd2 (h.mono fun _ _ _ h => h.1), tr hl hbd2 hbd1 fun x T hx =>
       (h x T hx).imp (fun ⟨a, a', h1, h2, h3⟩ => ⟨a', a, h2, h1, h3.2⟩) And.symm⟩
 
 /-- Closures of one lambda whose variables of `Γ` have values of one class in their
@@ -201,7 +201,7 @@ theorem clo_csame {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b
         obtain ⟨h11, h22, h12 | hev⟩ := hc
         · exact .step (clo_cstep GT hGT σ Γ tys hb htag b1 b2 hs fun W hW =>
             let ⟨l, hl, h⟩ := h12 W hW
-            ⟨l, hl, env h fun _ _ h => ⟨tcv_tr (h W hW), tcv_tr (h W hW)⟩⟩)
+            have := hl.syn; ⟨l, hl, env h fun _ _ h => ⟨tcv_tr (h W hW), tcv_tr (h W hW)⟩⟩)
         · refine .step ⟨clo_self GT hGT σ Γ tys hb htag b1 fun x T a hx ha => ?_,
             clo_self GT hGT σ Γ tys hb htag b2 fun x T a hx ha => ?_, .inr (clo_ev fun x _ => ?_)⟩
           · rcases hs x T hx with ⟨_, _, h1, -, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at ha <;> cases ha

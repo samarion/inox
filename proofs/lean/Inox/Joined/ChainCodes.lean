@@ -1,11 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypedEval
-import Inox.QEquiv
-import Inox.EquivSymm
+import Inox.Joined.PerClass
 import Inox.Countable
-import Inox.Extensional
-import Inox.MonoWith
-
 
 /-!
 # Codes by chains of the typed relation
@@ -37,151 +32,6 @@ def RelTs (R : Ty → Value → Value → Prop) : List Ty → List Value → Lis
   | [], [], [] => True
   | T :: Ts, x :: xs, y :: ys => R T x y ∧ RelTs R Ts xs ys
   | _, _, _ => False
-
-/-! ## Applications of equivalent values -/
-
-/-- Evaluation doesn't read which closures the oracle admits. -/
-def withAdmits (O : Oracle) (a : Program → Ty → Value → Bool) : Oracle := { O with admits := a }
-
-set_option smartUnfolding false in
-theorem apply_withAdmits (a : Program → Ty → Value → Bool) :
-    apply (withAdmits O a) = apply O := by
-  with_unfolding_all rfl
-
-set_option smartUnfolding false in
-theorem call_withAdmits (a : Program → Ty → Value → Bool) :
-    call (withAdmits O a) = call O := by
-  with_unfolding_all rfl
-
-/-- Equivalent function values give equivalent results at equivalent arguments, with an oracle
-that answers equivalent questions alike. -/
-theorem apply_ev (hO : O.SoundRest) {P' : Program} (hT : O.TypingWF P') {gd : Bool} {n : Int}
-    {f g : Value} {xs ys : List Value} (hf : Inox.Equivalent.EV f g)
-    (hx : Inox.Equivalent.EVs xs ys) :
-    Inox.Equivalent.RR Inox.Equivalent.EV (apply O P gd n f xs) (apply O P gd n g ys) := by
-  have hO' : (withAdmits O Oracle.base.admits).SoundRest :=
-    { value_eq := fun P n a b => by rw [call_withAdmits]; exact hO.value_eq P n a b
-      values_eq := hO.values_eq, set_contains := hO.set_contains,
-      subset := hO.subset, bag_get := hO.bag_get, sub_bag := hO.sub_bag, map_get := hO.map_get,
-      same_entries := hO.same_entries, resolve := hO.resolve,
-      resolve_params := hO.resolve_params, resolve_all := hO.resolve_all }
-  have hR : (withAdmits O Oracle.base.admits).Respects := by
-    rw [hO'.eq_base rfl]
-    refine Inox.QEquiv.respects_withAnswers Oracle.base_respects fun P env p env2 q hpq => ?_
-    exact ⟨hT.respecting (.assumption_holds P env p) (.assumption_holds P env2 q)
-        (.inr (.step (.assumption_holds hpq))),
-      hT.respecting (.assumption_fails P env p) (.assumption_fails P env2 q)
-        (.inr (.step (.assumption_fails hpq)))⟩
-  rw [← apply_withAdmits Oracle.base.admits]
-  exact (Inox.Equivalent.eqr_iff _ _).1 (Inox.Equivalent.apply_respects hR n hf hx)
-
-/-- Environments that give each variable equivalent values. -/
-def LookEV (E1 E2 : List Binding) : Prop :=
-  ∀ x, Inox.Semantics.equiv_lookup x E1 x E2 = true
-
-theorem lookEV_cons {E1 E2 : List Binding} (h : LookEV E1 E2) (x : Id) {a b : Value}
-    (hab : Inox.Equivalent.EV a b) : LookEV (.Binding x a :: E1) (.Binding x b :: E2) := by
-  intro y
-  have := h y
-  rw [Inox.Equivalent.lookup_eq] at this ⊢
-  by_cases hy : y = x
-  · subst hy; simpa [lookup_var, Inox.Equivalent.lk] using hab
-  · simpa only [lookup_var, hy, dite_false] using this
-
-theorem lookEV_refl (E : List Binding) : LookEV E E := fun x =>
-  Inox.Equivalent.lookup_refl E x fun v _ => Inox.Equivalent.eqv_refl v
-
-/-- Such environments are related for every match of an expression with itself. -/
-theorem LookEV.rel {E1 E2 : List Binding} (h : LookEV E1 E2) {ps : List IdPair}
-    (hd : Inox.Equivalent.Diag ps) : Inox.Equivalent.Rel [] ps E1 E2 := by
-  intro x y qs hq hm
-  simp only [pair_var, Option.some.injEq] at hq
-  subst hq
-  cases hd x y (hm _ List.mem_cons_self)
-  exact h x
-
-/-- What the classes of `CSame` need of an oracle: that evaluation with it is monotone in the fuel, and
-gives equivalent results at equivalent values. A sound oracle is one (`runs_of_sound`), and so is one
-of any answers that agree with determination (`runs_withAnswers`), which needn't be sound. -/
-structure Runs (O : Oracle) (P : Program) : Prop where
-  rest : O.SoundRest
-  mono : CallMono O P
-  uniq : ∀ {n m : Int} {f : Value} {vs : List Value} {v w : Value},
-    apply O P true n f vs = .Ok v → apply O P true m f vs = .Ok w → v = w
-  ev : ∀ {n : Int} {f g : Value} {xs ys : List Value}, Inox.Equivalent.EV f g →
-    Inox.Equivalent.EVs xs ys →
-    Inox.Equivalent.RR Inox.Equivalent.EV (apply O P true n f xs) (apply O P true n g ys)
-  eval_ev : ∀ {n : Int} {E1 E2 : List Binding} {e : Expr}, LookEV E1 E2 →
-    Inox.Equivalent.RR Inox.Equivalent.EV (eval O P true n (.Env [] E1) e)
-      (eval O P true n (.Env [] E2) e)
-
-set_option smartUnfolding false in
-theorem eval_withAdmits (a : Program → Ty → Value → Bool) :
-    eval (withAdmits O a) = eval O := by
-  with_unfolding_all rfl
-
-/-- An oracle of answers that are alike on equivalent questions evaluates as one that answers
-alike on equivalent values. -/
-theorem respects_answers (hO : O.SoundRest) {qa : Question → Bool}
-    (hqa : Respecting QEquiv.SQ qa) :
-    ((withAdmits O Oracle.base.admits).withAnswers qa).Respects := by
-  have hO' : (withAdmits O Oracle.base.admits).SoundRest :=
-    { value_eq := fun P n a b => by rw [call_withAdmits]; exact hO.value_eq P n a b
-      values_eq := hO.values_eq, set_contains := hO.set_contains,
-      subset := hO.subset, bag_get := hO.bag_get, sub_bag := hO.sub_bag, map_get := hO.map_get,
-      same_entries := hO.same_entries, resolve := hO.resolve,
-      resolve_params := hO.resolve_params, resolve_all := hO.resolve_all }
-  rw [show (withAdmits O Oracle.base.admits).withAnswers qa = Oracle.base.withAnswers qa by
-    rw [hO'.eq_base rfl]; rfl]
-  exact Inox.QEquiv.respects_withAnswers Oracle.base_respects fun P env p env2 q hpq =>
-    ⟨hqa (.assumption_holds P env p) (.assumption_holds P env2 q)
-        (.inr (.step (.assumption_holds hpq))),
-      hqa (.assumption_fails P env p) (.assumption_fails P env2 q)
-        (.inr (.step (.assumption_fails hpq)))⟩
-
-/-- The oracle of answers that agree with determination by class. -/
-theorem runs_withAnswers (hO : O.Sound) {qa : Question → Bool} (hqa : O.ConsistentC qa) :
-    Runs (O.withAnswers qa) P where
-  rest := O.soundRest_withAnswers hO.toSoundRest qa
-  mono := fun g _ _ hnm f tps tenv vs => by
-    rw [← Inox.QEquiv.call_with_eq]
-    exact Inox.BridgeWith.call_mono_all hO hnm f tps tenv vs
-  uniq := fun h h' => by
-    rw [← Inox.QEquiv.apply_with_eq] at h h'
-    exact Inox.BridgeWith.apply_ok_unique hO h h'
-  ev := fun {n f g xs ys} hf hx => by
-    rw [show apply (O.withAnswers qa) = apply ((withAdmits O Oracle.base.admits).withAnswers qa)
-      from (apply_withAdmits (O := O.withAnswers qa) Oracle.base.admits).symm]
-    exact (Inox.Equivalent.eqr_iff _ _).1
-      (Inox.Equivalent.apply_respects (respects_answers hO.toSoundRest hqa.1) n hf hx)
-  eval_ev := fun {n E1 E2 e} h => by
-    rw [show eval (O.withAnswers qa) = eval ((withAdmits O Oracle.base.admits).withAnswers qa)
-      from (eval_withAdmits (O := O.withAnswers qa) Oracle.base.admits).symm]
-    obtain ⟨ps, hp, hd⟩ := Inox.Equivalent.refl_expr (Inox.Equivalent.TEq.self [])
-      Inox.Equivalent.Diag.nil e
-    exact (Inox.Equivalent.eqr_iff _ _).1 (Inox.Equivalent.eval_respects
-      (respects_answers hO.toSoundRest hqa.1) n [] [] hp (h.rel hd))
-
-theorem runs_of_sound (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') : Runs O P := by
-  have := runs_withAnswers (P := P) hO hTW.consistentC
-  exact this
-
-/-- Applications eventually related, with the oracle's fuel lemmas: `tr_apply_leaf` at every fuel. -/
-theorem tr_apply_allR (hO : Runs O P) {l : Leaf} (hl : LeafOk O P l) {Ts : List Ty} {U : Ty}
-    {f g : Value} (hfg : TRq O P l (.FunctionType Ts U) f g) {xs ys : List Value}
-    (hxy : TRLq O P l Ts xs ys) {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
-    ∃ m b, apply O P true m g ys = .Ok b ∧ TRq O P l U a b := by
-  obtain ⟨N, b, hab, hN⟩ :=
-    tr_apply_leaf (n := n) (fun _ => tr_congr_leaf hO.rest hO.mono hl (n - 1)) hl hfg hxy a ha
-  exact ⟨N, b, hN N (Int.le_refl _), hab⟩
-
-/-- `tr_apply_allR` for a sound oracle. -/
-theorem tr_apply_all (hO : O.Sound) {Ts : List Ty} {U : Ty} {f g : Value}
-    (hfg : TR O P (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRL O P Ts xs ys)
-    {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
-    ∃ m b, apply O P true m g ys = .Ok b ∧ TR O P U a b := by
-  obtain ⟨N, b, hab, hN⟩ := tr_apply (n := n) (fun _ => tr_congr hO.toSoundRest (callMono_of_sound hO) (n - 1)) hfg hxy a ha
-  exact ⟨N, b, hN N (Int.le_refl _), hab⟩
 
 /-! ## Steps with several oracles, and classes -/
 
@@ -311,7 +161,7 @@ theorem stepW_fun (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f g : Value}
     ∃ m b, apply O P true m g xs = .Ok b ∧ StepW Ws P U a b :=
   hf.2.2.elim
     (fun h => results_tr hW hf.1 hf.2.1 hs hs (fun W hW => let ⟨l, hl, h⟩ := h W hW
-      ⟨l, hl, h, tcvl_tr (hs W hW), tcvl_tr (hs W hW)⟩) ha)
+      have := hl.syn; ⟨l, hl, h, tcvl_tr (hs W hW), tcvl_tr (hs W hW)⟩) ha)
     fun h => results_ev hW hf.1 hf.2.1 h hs hs (Inox.Equivalent.values_refl' xs) ha
 
 /-- One function value, applied to lists of arguments of one step, gives results of one step. -/
@@ -321,7 +171,7 @@ theorem stepW_args (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f : Value}
     ∃ m b, apply O P true m f ys = .Ok b ∧ StepW Ws P U a b :=
   hs.2.2.elim
     (fun h => results_tr hW hf hf hs.1 hs.2.1 (fun W hW => let ⟨l, hl, h⟩ := h W hW
-      ⟨l, hl, ⟨tcv_tr (hf W hW), tcv_tr (hf W hW)⟩, h⟩) ha)
+      have := hl.syn; ⟨l, hl, ⟨tcv_tr (hf W hW), tcv_tr (hf W hW)⟩, h⟩) ha)
     fun h => results_ev hW hf hf (Inox.Equivalent.eqv_refl f) hs.1 hs.2.1 h ha
 
 /-- Results that the steps of a chain keep, the chain keeps, both ways. -/
@@ -377,7 +227,7 @@ theorem gen_head {T : Ty} {Ts : List Ty} {xs : List Value} (hxs : SelfsW Ws P Ts
   | step h =>
     exact .step ⟨fun W hW => .cons (h.1 W hW) (hxs W hW), fun W hW => .cons (h.2.1 W hW) (hxs W hW),
       h.2.2.imp (fun h W hW => let ⟨l, hl, h1, h2⟩ := h W hW
-        ⟨l, hl, .cons h1 (tcvl_tr (hxs W hW)), .cons h2 (tcvl_tr (hxs W hW))⟩) fun h => by
+        have := hl.syn; ⟨l, hl, .cons h1 (tcvl_tr (hxs W hW)), .cons h2 (tcvl_tr (hxs W hW))⟩) fun h => by
         show equiv_values _ _ = true
         unfold equiv_values
         exact Bool.and_eq_true_iff.mpr ⟨h, Inox.Equivalent.values_refl' xs⟩⟩
@@ -391,7 +241,7 @@ theorem gen_tail {T : Ty} {Ts : List Ty} {a : Value} (ha : SelfW Ws P T a) {xs y
   | step h =>
     exact .step ⟨fun W hW => .cons (ha W hW) (h.1 W hW), fun W hW => .cons (ha W hW) (h.2.1 W hW),
       h.2.2.imp (fun h W hW => let ⟨l, hl, h1, h2⟩ := h W hW
-        ⟨l, hl, .cons (tcv_tr (ha W hW)) h1, .cons (tcv_tr (ha W hW)) h2⟩) fun h => by
+        have := hl.syn; ⟨l, hl, .cons (tcv_tr (ha W hW)) h1, .cons (tcv_tr (ha W hW)) h2⟩) fun h => by
         show equiv_values _ _ = true
         unfold equiv_values
         exact Bool.and_eq_true_iff.mpr ⟨Inox.Equivalent.eqv_refl a, h⟩⟩

@@ -130,7 +130,8 @@ mutual
 /-- Values related with a leaf relation that relates to values of type-checked closures are such
 values. -/
 theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
+      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
     TCV O P T a ∧ TCV O P T b
   | _, _, _, _, .base h, _ => ⟨.base h, .base h⟩
   | _, _, _, _, .tuple h, hL => ⟨.tuple (trlq_tcv h hL).1, .tuple (trlq_tcv h hL).2⟩
@@ -140,11 +141,14 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
   | _, _, _, _, .comp h hl _ _, hL => by
     refine ⟨(trq_tcv h hL).1, ?_⟩
     obtain ⟨L, h1, h2⟩ := hL
-    cases h1; exact h2 _ _ _ _ hl
+    cases h1; exact (h2 _ _ _ _ hl).2
+  | _, _, _, _, .sem h _ _, hL => by
+    obtain ⟨L, h1, h2⟩ := hL
+    cases h1; exact h2 _ _ _ _ h
   | _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk, hL => by
     have hv := ctxV_both hdom hstk fun x T a a' h1 h2 h3 => trq_tcv (hval x T a a' h1 h2 h3) hL
     obtain ⟨L, h1, -⟩ := hL
-    have hs := (‹Side _ (CtxBound Γ _ _ ∧ CtxBound Γ _ _)›).out L h1
+    have hs := ((‹SideC _ (CtxBound Γ _ _ ∧ CtxBound Γ _ _)›).out L h1).2
     exact ⟨.prop Γ hfv hs.1 hv.1, .prop Γ hfv hs.2 hv.2⟩
   | _, _, _, _, .set h hok, hL => ⟨.set (treq_tcv h hL).1 hok.1, .set (treq_tcv h hL).2 hok.2⟩
   | _, _, _, _, .bag (hsd := _) h, hL => by
@@ -167,32 +171,36 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hL => by
     have hv := ctxV_both hdom hstk fun x T a a' h1 h2 h3 => trq_tcv (hval x T a a' h1 h2 h3) hL
     obtain ⟨L, h1, -⟩ := hL
-    have hs := (‹Side _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).out L h1
+    have hs := ((‹SideC _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).out L h1).2
     exact ⟨.clo GT hGT σ Γ hb hs.1 hv.1 hag, .clo GT hGT σ Γ hb hs.2 hv.2 hag⟩
 
 theorem trlq_tcv : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
+      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
     TCVL O P Ts xs ∧ TCVL O P Ts ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (trlq_tcv t hL).1, .cons (trq_tcv h hL).2 (trlq_tcv t hL).2⟩
 
 theorem treq_tcv : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs ys →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
+      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
     TCVE O P T xs ∧ TCVE O P T ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (treq_tcv t hL).1, .cons (trq_tcv h hL).2 (treq_tcv t hL).2⟩
 
 theorem trbq_tcv : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq O P l T xs ys →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
+      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
     TCVB O P T xs ∧ TCVB O P T ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (trbq_tcv t hL).1, .cons (trq_tcv h hL).2 (trbq_tcv t hL).2⟩
 
 theorem trmq_tcv : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P l K V xs ys →
-    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
+    (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →
+      TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c) →
     TCVM O P K V xs ∧ TCVM O P K V ys
   | _, _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, _, .cons h hv t, hL =>

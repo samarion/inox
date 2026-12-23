@@ -177,17 +177,20 @@ inductive ExtT (O : Oracle) (P : Program) : Ty → Prop where
       ExtT O P (.FunctionType Ts U)
 
 /-- Function values of type-checked closures that are extensionally equal, as a leaf relation. -/
-def extLeaf (O : Oracle) (P : Program) : List Ty → Ty → Value → Value → Prop :=
-  fun Ts U b c => O.ext_equal P b c = true ∧ TCV O P (.FunctionType Ts U) b ∧
+def extLeaf (O : Oracle) (P : Program) : LeafRel where
+  rel Ts U b c := O.ext_equal P b c = true ∧ TCV O P (.FunctionType Ts U) b ∧
     TCV O P (.FunctionType Ts U) c ∧ ExtT O P (.FunctionType Ts U)
+  syn := True
+
+instance : Syn (some (extLeaf O P)) := ⟨fun _ h => by cases h; trivial⟩
 
 theorem trq_extLeaf {T : Ty} {a b : Value} (h : TRq O P (some (extLeaf O P)) T a b) :
     TCV O P T a ∧ TCV O P T b :=
-  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => h.2.2.1⟩
+  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1, h.2.2.1⟩⟩
 
 theorem trlq_extLeaf {Ts : List Ty} {xs ys : List Value}
     (h : TRLq O P (some (extLeaf O P)) Ts xs ys) : TCVL O P Ts xs ∧ TCVL O P Ts ys :=
-  trlq_tcv h ⟨_, rfl, fun _ _ _ _ h => h.2.2.1⟩
+  trlq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1, h.2.2.1⟩⟩
 
 theorem tcvl_cons {T : Ty} {Ts : List Ty} {v : Value} {vs : List Value}
     (h : TCVL O P (T :: Ts) (v :: vs)) : TCV O P T v ∧ TCVL O P Ts vs := by
@@ -259,13 +262,15 @@ theorem trq_ext {T : Ty} (hT : ExtT O P T) : ∀ {a b c : Value},
   | @fn Ts U hTs hU _ =>
     intro f g k h he hc
     have hb := trq_extLeaf h
-    exact .comp h ⟨he, hb.2, hc, .fn hTs hU⟩ (tcv_closure hb.1) (tcv_closure hc)
+    exact .comp (hs := trivial) h ⟨he, hb.2, hc, .fn hTs hU⟩ (tcv_closure hb.1) (tcv_closure hc)
 
 include hTW in
 /-- Extensionally equal function values give related results at related arguments. -/
 theorem extLeaf_ok : LeafOk O P (some (extLeaf O P)) := by
-  rintro L hL Ts U b c hbc xs ys hxy n r hr
+  rintro L hL
   cases hL
+  refine ⟨trivial, ?_⟩
+  rintro Ts U b c hbc xs ys hxy n r hr
   obtain ⟨he, hb, hc, hT⟩ := hbc
   cases hT with
   | fo h => simp [FoTy, foTy] at h
