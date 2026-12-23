@@ -543,12 +543,12 @@ def scriptEqs (r : TermSteps) : List (SmtTerm × SmtTerm) :=
     | .eq a (.UConst n T) => some (a, .UConst n T)
     | _ => none
 
-/-- The fields that the script selects of the terms that it says equal to applications of
-constructors: the arguments of these. -/
+/-- The fields that the script selects of applications of constructors, and of the terms that it says
+equal to these: the arguments of these. -/
 def selClauses (r : TermSteps) : List SmtTerm :=
   let es := scriptEqs r
   ((scriptTerms r).flatMap fun
-    | .Apply (.DtSel s d i j) x => es.filterMap fun (a, b) =>
+    | .Apply (.DtSel s d i j) x => ((x, selR x) :: es).filterMap fun (a, b) =>
         let b := if a = x then b else a
         match notSame x b, selArg s d i j b with
         | some G, some t => some (Inox.TypedTerms.orAll G (.eq (.Apply (.DtSel s d i j) x) t))
