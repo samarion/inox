@@ -22,7 +22,7 @@ Of the 1,020 refusals, 455 are also refused for a bare variable of the same type
 | Outcome | Reason | Scripts | Operations | Types |
 |---|---|---|---|---|
 | refused | the input isn't read: the variable N is of a sort that isn't read | 457 | Let 61, IfExpr 61, Assume 61, Error 60, ... | Pi 437, Ref 20 |
-| refused | the input isn't read: a constraint has `N` | 142 | Let 19, Assume 19, IfExpr 17, FunctionInvocation 16, ... | Fn 51, Pi 39, Map 21, Tuple 9, ... |
+| refused | the input isn't read: a constraint applies the observer `g` to a value of the type | 142 | Let 19, Assume 19, IfExpr 17, FunctionInvocation 16, ... | Fn 51, Pi 39, Map 21, Tuple 9, ... |
 | refused | the input is not linked with the query | 124 | Forall 47, Lambda 30, Let 29, FiniteBag 12, ... | Bag 38, Fn 30, Sigma 18, Tuple 10, ... |
 | refused | N of N facts are not covered [Instance (forall body) N] | 94 | Forall 94 | Fn 66, Set 12, Map 10, Tuple 6 |
 | refused | N of N facts are not covered [SameLambda N] | 84 | Lambda 84 | Fn 84 |
