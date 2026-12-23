@@ -2049,4 +2049,28 @@ end
 
 end StuckBack
 
+section
+variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {inv bi eq b1 b2 : Id}
+
+/-- **Where an encoding with the converse ends, the expression of the input ends too**, where its
+assumptions stop evaluation where the encoded ones do: at the same fuel, an encoding with a value
+comes from an input with a value or stuck (`ok_back`), and one that is stuck from one that is
+stuck (`StuckBack.stuck_back`). -/
+theorem endsBack (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) : EndsBack O Ps P N R E T0 Ko S := by
+  intro A A' hA Te Γ e e' k u h env env' hE n hn
+  refine ⟨n, ?_⟩
+  cases hr : fevalA A' noGraph O P n env' e' with
+  | OutOfFuel => exact absurd hr hn
+  | Stuck =>
+    rw [StuckBack.stuck_back hB hSo hF hasms hA n.toNat h env env' hE n (by omega) hr]
+    exact fun h => (nomatch h)
+  | Ok v' =>
+    rcases ok_back hB hSo hF hasms hA h hE hr with ⟨v, _, e⟩ | e <;> rw [e] <;>
+      exact fun h => (nomatch h)
+
+end
+
 end Inox.AsmConverse
