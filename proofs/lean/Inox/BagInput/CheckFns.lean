@@ -24,8 +24,8 @@ structure LamsCert where
   entries : List LambdaEntry
   certs : List (LambdaEntry × LamCert)
   poly : List (LambdaEntry × List Id × LamCert)
-  inst : List Instance
-  instE : List Instance
+  inst : List Inst
+  instE : List Inst
 
 /-- The entries of the input of a certificate. -/
 def LamsCert.lams (LC : LamsCert) : List LambdaEntry := LC.certs.map Prod.fst ++ LC.poly.map Prod.fst
@@ -37,7 +37,7 @@ def LamsCert.Subst (LC : LamsCert) (N : Names) (Pi Pe : Program) : Prop :=
 
 /-- The computed hypotheses of `no_solution_fns`, each with its name. -/
 def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
-    (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) : List (String × Bool) :=
+    (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) : List (String × Bool) :=
   [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
     ("the elements of bags are those of the coverage", sigOfCheck C),
     ("the definitions fit the coverage", fitCheckP C R0),
@@ -68,15 +68,15 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
 
 /-- Whether the hypotheses of `no_solution_fns` that are computed hold. -/
 def checkFns (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
-    (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) : Bool := (fnsChecks L C lams es G0 LC R0 Re).all (·.2)
+    (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) : Bool := (fnsChecks L C lams es G0 LC R0 Re).all (·.2)
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {lams : List (List Param × Expr)}
-  {es : List LamEntry} {G0 : List Instance} {LC : LamsCert} {R0 Re : InputRead}
+  {es : List LamEntry} {G0 : List Inst} {LC : LamsCert} {R0 Re : InputRead}
 
 /-- What `checkFns` shows, in the form that `no_solution_fns` takes. -/
 structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Expr))
-    (es : List LamEntry) (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) : Prop where
+    (es : List LamEntry) (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) : Prop where
   cover : coverCheck L C R0 Re = true
   sig : sigOfCheck C = true
   fit : fitCheckP C R0 = true

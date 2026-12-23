@@ -161,7 +161,7 @@ attribute [local instance] FunCodes.classes
 
 variable (hO : O.Sound) (hTW : O.TypingWF P) (hC : ClassCodes O P cd)
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-  {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hF : HasTyFields P) {opn : Bool} (hX : opn = true → ¬IsExt P)
+  {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hF : HasTyFields P) {opn : Bool} (hX : opn = true → ¬IsExt P)
 include hO hTW hC hK hGT hF hX
 
 /-- `typed_of_low` for the types of `ctOk`, whose contracts say the same of all values of one class. -/
@@ -176,7 +176,7 @@ theorem typed_of_low_class {E : List Binding} {T : Ty}
   rw [erase_erase] at tv
   have tu := tcv_of_has_type_nil hO hTW hF ht hu
   exact has_type_of_csame hO hTW hX hGT (Γ := []) (fun _ => envV_nil _)
-    (ctOk_sound hT) ((coded_csame hC hK (erase_erase T) tu tv ha hb hc).resolve_right hn)
+    (ctOk_sound hT) ((coded_csame hO hC hK (erase_erase T) tu tv ha hb hc).resolve_right hn)
     tv hu hv
 
 mutual
@@ -199,8 +199,8 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) hv
     rw [erase_erase] at tv
     have tu := tcv_of_has_type_nil hO hTW hF ht hu.1
-    have hs := (coded_csame hC hK (erase_erase B) tu tv ha hb hc).resolve_right hn
-    have hE : CEnv O P [] E E := cenv_nil _ _
+    have hs := (coded_csame hO hC hK (erase_erase B) tu tv ha hb hc).resolve_right hn
+    have hE : CEnv (.admitted O P) O P [] E E := cenv_nil _ _
     have hE' := cenv_cons hE x (sameW_mono (fun _ hW => .inl hW) hs)
     have hp := predCheck_sound hT.2
     have hself := cenv_self hE'

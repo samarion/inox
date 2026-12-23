@@ -58,7 +58,7 @@ def predTy (R : InputRead) (tenv : List TypeBinding) (Γ : List (Id × Ty)) (q :
   | some .BooleanType => true
   | _ => false
 
-theorem boolV_of_tcv {P : Program} {v : Value} (h : TCV O P .BooleanType v) :
+theorem boolV_of_tcv {A : Ask} {P : Program} {v : Value} (h : TCVA A P .BooleanType v) :
     ∃ b, v = .BoolV b := by
   cases h; rename_i hb
   cases v <;> simp [baseV] at hb
@@ -72,11 +72,11 @@ theorem predTy_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
   rcases h with ⟨hv, h⟩ | h
   · split at h
     · next hT =>
-      refine boolV_of_tcv (O := O) (P := R.program) ?_
+      refine boolV_of_tcv (A := .none O) (P := R.program) ?_
       have := eval_with_tcv hO O.answer (gtOf_ok R.program q) hT (tys := tenv) (vs := vs) (n := n) (v := w)
         (fun x U a hx ha => by
           obtain ⟨b, hb, ht⟩ := hE x U hx
-          rw [ha] at hb; cases hb; exact ht)
+          rw [ha] at hb; cases hb; exact ht.weak)
         (fun x hx => by
           have hs := hv x (fvE_sound _ hx)
           obtain ⟨U, hU⟩ := Option.isSome_iff_exists.mp hs

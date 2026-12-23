@@ -38,11 +38,11 @@ theorem declCheck_funs {R0 : InputRead} (h : declCheck R0 = true) :
 /-- The instances that `instances-ok` accepts of functions without type parameters and with declared
 results have declared results. -/
 theorem instances_declared {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt0 : List Instance}
+    {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt0 : List Inst}
     (hfun : ∀ g nm tparams ids pts r body, lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) →
       tparams = [] ∧ declared_type ss r = true) :
-    ∀ {gt : List Instance}, instances_ok (.Program fs cs ss is' eqv ft) gt0 gt = true →
-      ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_type ss u = true
+    ∀ {gt : List Inst}, instances_ok (.Program fs cs ss is' eqv ft) gt0 gt = true →
+      ∀ g us ts u, Inst.Instance g us ts u ∈ gt → declared_type ss u = true
   | [], _, _, _, _, _, hm => by cases hm
   | .Instance g0 us0 ts0 u0 :: gt, h, g, us, ts, u, hm => by
     simp only [instances_ok, Bool.and_eq_true] at h
@@ -73,7 +73,7 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) {G0 : List Instance}
+    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) {G0 : List Inst}
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)

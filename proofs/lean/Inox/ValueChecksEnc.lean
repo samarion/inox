@@ -46,10 +46,10 @@ theorem prims_distinct_rel (hR : PrimSame R) {k : Kind} {xs xs' : List Value}
     exact hd.1 y (List.of_mem_zip hy).1 hp e.symm
 
 /-- A base value is its own encoding, checked in any program. -/
-theorem base_check (hR : PrimSame R) {P0 : Program} {gt0 : List Instance}
+theorem base_check (hR : PrimSame R) {P0 : Program} {gt0 : List Inst}
     {L0 : List LambdaEntry} {t : Ty} {v v' : Value} (hb : base_value t v = true)
     (hc : value_checks O P0 gt0 L0 t v = true) (hr : Rel O P N R E T0 S (kindOf K t) v v')
-    (P' : Program) (gt' : List Instance) (L' : List LambdaEntry) :
+    (P' : Program) (gt' : List Inst) (L' : List LambdaEntry) :
     value_checks O P' gt' L' (encTy N (erase t)) v' = true := by
   have e : v = v' := by
     cases t with
@@ -64,7 +64,7 @@ theorem base_check (hR : PrimSame R) {P0 : Program} {gt0 : List Instance}
     simp_all [value_checks, erase, encTy, base_value]
 
 /-- Bindings whose values are checked at the types of the context are captured. -/
-theorem captured_typed_of {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry}
+theorem captured_typed_of {P0 : Program} {gt0 : List Inst} {L0 : List LambdaEntry}
     {c : List Param} : ∀ {seen : List Id} {bs : List Binding},
     (∀ x v t, mem_id x seen = false → lookup_var bs x = .Ok v → ctx_type c x = some t →
       value_checks O P0 gt0 L0 (erase t) v = true) → captured_typed O P0 gt0 L0 c seen bs = true
@@ -117,7 +117,7 @@ theorem ctx_covers_of {c : List Param} {e : Expr} : ∀ {bs : List Binding},
 
 /-- An encoded closure without type bindings, of a pure body that has the encoded type of the
 result in a context of the captured values, is checked at the encoded type. -/
-theorem closure_check {P' : Program} {gt' : List Instance} {L' : List LambdaEntry}
+theorem closure_check {P' : Program} {gt' : List Inst} {L' : List LambdaEntry}
     {ts : List Ty} {u : Ty} {ps : List Param} {b' : Expr} {vars' : List Binding} {c' : List Param}
     (hpts : erase_all (param_types ps) = erase_all ts) (hpure : pure_expr (program_sorts P') b' = true)
     (hbound : ctx_bound c' vars' = true) (hcov : ctx_covers c' vars' (.Lambda (encParams N ps) b') = true)
@@ -144,7 +144,7 @@ theorem rel_tuple_length : ∀ {ks : List Kind} {xs xs' : List Value},
     cases h with
     | tupleCons _ hr => have := rel_tuple_length hr; simp [this.1, this.2]
 
-theorem values_check_length {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry} :
+theorem values_check_length {P0 : Program} {gt0 : List Inst} {L0 : List LambdaEntry} :
     ∀ {ts : List Ty} {xs : List Value}, values_check O P0 gt0 L0 ts xs = true → ts.length = xs.length
   | [], [], _ => rfl
   | [], _ :: _, h => by simp [values_check] at h
@@ -154,7 +154,7 @@ theorem values_check_length {P0 : Program} {gt0 : List Instance} {L0 : List Lamb
     simp [values_check_length h.2]
 
 /-- Values each checked at the encoded type are checked together. -/
-theorem values_check_enc {P' : Program} {gt' : List Instance} {L' : List LambdaEntry} :
+theorem values_check_enc {P' : Program} {gt' : List Inst} {L' : List LambdaEntry} :
     ∀ {ts : List Ty} {xs' : List Value}, ts.length = xs'.length →
     (∀ p ∈ ts.zip xs', value_checks O P' gt' L' (encTy N (erase p.1)) p.2 = true) →
     values_check O P' gt' L' (encTys N (erase_all ts)) xs' = true
@@ -168,8 +168,8 @@ theorem values_check_enc {P' : Program} {gt' : List Instance} {L' : List LambdaE
       values_check_enc (by simpa using hl) fun p hp => h p (List.mem_cons_of_mem _ hp)⟩
 
 /-- The encoding of a tuple whose encoded elements are checked. -/
-theorem tuple_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry}
-    {P' : Program} {gt' : List Instance} {L' : List LambdaEntry} {ts : List Ty} {xs xs' : List Value}
+theorem tuple_check {P0 : Program} {gt0 : List Inst} {L0 : List LambdaEntry}
+    {P' : Program} {gt' : List Inst} {L' : List LambdaEntry} {ts : List Ty} {xs xs' : List Value}
     (hc : values_check O P0 gt0 L0 ts xs = true)
     (hr : Rel O P N R E T0 S (.tuple (kindsOf K ts)) (.TupleV xs) (.TupleV xs'))
     (h : ∀ p ∈ ts.zip xs', value_checks O P' gt' L' (encTy N (erase p.1)) p.2 = true) :
@@ -182,7 +182,7 @@ theorem tuple_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry}
 
 /-! ## Sets, maps and bags -/
 
-theorem all_check_of {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {t : Ty} :
+theorem all_check_of {P0 : Program} {gt0 : List Inst} {L0 : List LambdaEntry} {t : Ty} :
     ∀ {xs : List Value}, (∀ x ∈ xs, value_checks O P0 gt0 L0 t x = true) →
     all_check O P0 gt0 L0 t xs = true
   | [], _ => by simp [all_check]
@@ -190,7 +190,7 @@ theorem all_check_of {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry
     rw [all_check, Bool.and_eq_true]
     exact ⟨h x List.mem_cons_self, all_check_of fun y hy => h y (List.mem_cons_of_mem _ hy)⟩
 
-theorem map_check_of {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {k w : Ty} :
+theorem map_check_of {P0 : Program} {gt0 : List Inst} {L0 : List LambdaEntry} {k w : Ty} :
     ∀ {xs : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ xs →
       value_checks O P0 gt0 L0 k a = true ∧ value_checks O P0 gt0 L0 w b = true) →
     map_check O P0 gt0 L0 k w xs = true
@@ -211,7 +211,7 @@ theorem tyEnc_check {t t' u : Ty} (ht : TyEnc N t t') (hu : erase t = erase u) :
 
 /-- The encoding of entries whose elements are checked at `A` is checked at the encoder's datatype
 of trees. -/
-theorem entries_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {inv bi : Id}
+theorem entries_check {P0 : Program} {gt0 : List Inst} {L0 : List LambdaEntry} {inv bi : Id}
     (hP : HasBags N P0) (hS : HasSort N inv bi P0) {A : Ty} (hA : erase A = A) :
     ∀ {ys : List BagEntry}, (∀ y n, BagEntry.BagEntry y n ∈ ys → value_checks O P0 gt0 L0 A y = true) →
     value_checks O P0 gt0 L0 (.ADTType N.bag [A]) (encodeEntries N A ys) = true := by
@@ -252,7 +252,7 @@ theorem rel_bag_ty {i : Nat} {t : Ty} {xs : List BagEntry} {v' : Value}
 /-- The encoding of a bag whose encoded elements are checked, in a program with the datatypes of the
 encoder, where the type of the elements of the bags is erased and their trees have an equality. -/
 theorem bag_check {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) (hW : HasWrap N eq P)
-    {Ps : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {gt' : List Instance}
+    {Ps : Program} {gt0 : List Inst} {L0 : List LambdaEntry} {gt' : List Inst}
     {L' : List LambdaEntry} {u t : Ty} {xs ys : List BagEntry}
     (hT : erase (T0 (K.bag (erase u))) = T0 (K.bag (erase u)))
     (hQ : equality_ok (program_sorts P) gt' N.wbag [encTy N (erase u)]
@@ -365,7 +365,7 @@ theorem lookup_of_ctx_bound {bs : List Binding} {x : Id} : ∀ {c : List Param} 
 
 /-- A body types alike in the context of the variables that the closure reads, where the body
 reads only variables of `b`. -/
-theorem type_of_keep (hO : O.SoundRest) {P' : Program} {gt' : List Instance} {ps : List Param}
+theorem type_of_keep (hO : O.SoundRest) {P' : Program} {gt' : List Inst} {ps : List Param}
     {pts : List Ty} (hl : (param_ids ps).length = pts.length) {b b' : Expr}
     (hfv : ∀ x, occurs_free x b' = true → occurs_free x b = true) (c : List Param) :
     type_of P' gt' [] (append_params (zip_params (param_ids ps) pts)
@@ -415,8 +415,8 @@ theorem bodyCtx_declared {ss : List ADTSort} {c ps : List Param} (hps : declared
 /-- The encoding of a closure without type bindings, of a pure body, whose captured values that the
 body reads are encoded to values checked at the encoded types of the check's context `c`, and whose
 encoded body has the encoded type of the result. -/
-theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Instance}
-    {L' : List LambdaEntry} {Pi : Program} {gti : List Instance}
+theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Inst}
+    {L' : List LambdaEntry} {Pi : Program} {gti : List Inst}
     (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false)
     (hD : ∀ t, declared_type (program_sorts Pi) t = true →
       declared_type (program_sorts P') (encTy N t) = true)

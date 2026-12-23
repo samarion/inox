@@ -118,7 +118,7 @@ theorem map_remove_to (hR : EqTo O Ps P n Rk) {a a' : Value} (ha : Rk a a') :
       rw [e] at h
       rw [hR _ _ _ _ _ hx ha e]
       cases s with
-      | true => cases h; exact ⟨_, rfl, hs⟩
+      | true => simp only [dite_true] at h ⊢; exact map_remove_to hR ha hs h
       | false =>
         dsimp only at h ⊢
         cases e2 : map_remove O Ps n xs a with

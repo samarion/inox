@@ -142,7 +142,7 @@ theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hpl : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
-    {gt : List Instance} (hgt : instances_ok R.program gt gt = true)
+    {gt : List Inst} (hgt : instances_ok R.program gt gt = true)
     {Dk : Id → Option Ty → Id → Bool} (hDk : RkData O R.program D (L.sig R).cmap Dk) {E : List Binding}
     {T A : Ty} (hT : deepOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hF : HasTyFields R.program) (hok : HasTyOk R.sorts T = true) (hfn : isFnTy T = false)

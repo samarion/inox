@@ -222,7 +222,7 @@ theorem map_remove_sub {Q : Program} {key : Value} :
     simp only [map_remove] at h
     split at h
     · split at h
-      · cases h; intro e he; exact List.mem_cons_of_mem _ he
+      · intro e he; exact List.mem_cons_of_mem _ (map_remove_sub h e he)
       · split at h
         · next zs hzs =>
           cases h
@@ -444,7 +444,9 @@ theorem map_remove_up (he : EqUp O Ps P b fuel R) {k k' : Value} (hk : R k k')
     · next c h1 =>
       have e1 := he _ _ _ _ _ hx.1 hk h1
       split at hr
-      · next hc => cases hr; exact ⟨_, hxs, e1.mono fun f e => by simp only [e, hc, dite_true]⟩
+      · next hc =>
+        obtain ⟨zs', h3, e2⟩ := ih hr
+        exact ⟨_, h3, (e1.and e2).mono fun f e => by simp only [e.1, hc, dite_true, e.2]⟩
       · next hc =>
         split at hr
         · next zs h2 =>

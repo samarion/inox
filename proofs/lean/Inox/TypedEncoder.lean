@@ -289,7 +289,7 @@ def snocs (N : Names) (K : EncCfg) (A : Ty) : Expr → List ExprPair → Expr
   | acc, .ExprPair e' m' :: qs => snocs N K A (snocStep N K A acc e' m') qs
 
 section Enc
-variable (N : Names) (K : EncCfg) (P : Program) (gt : List Instance) (sub : List Param)
+variable (N : Names) (K : EncCfg) (P : Program) (gt : List Inst) (sub : List Param)
 
 /-- The type of the elements of the bag `b`, as the encoder gives it to the trees. -/
 noncomputable def bagElemTy (ctx : List Param) (b : Expr) : Ty :=
@@ -616,7 +616,7 @@ theorem fvPs_enc (N : Names) (x : Id) : ∀ ps : List Param,
 end
 
 section Fv
-variable (N : Names) (K : EncCfg) (P : Program) (gt : List Instance) (sub : List Param)
+variable (N : Names) (K : EncCfg) (P : Program) (gt : List Inst) (sub : List Param)
 
 theorem fv_encSingle {N : Names} {K : EncCfg} {A : Ty} {m e' m' : Expr} {x : Id}
     (hA : occurs_free_type x A = false) (h : occurs_free x (encSingle N K A m e' m') = true) :
@@ -1045,7 +1045,7 @@ functions that the expression calls in the substitution `sub` of its type parame
 types of the elements of bags, at the kinds of `K`. The trees of bags have types without free
 variables, and `K.fresh` gives variables that don't occur free. -/
 structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs : List Constructor)
-    (ss : List ADTSort) (gt : List Instance) (sub : List Param) : Prop where
+    (ss : List ADTSort) (gt : List Inst) (sub : List Param) : Prop where
   totalFns : S.totalFns = true
   flatFns : S.flatFns = false
   ctor : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →

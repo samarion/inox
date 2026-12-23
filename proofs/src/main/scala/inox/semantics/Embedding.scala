@@ -431,7 +431,7 @@ object Embedding {
     def congruent(P: S.Program, f: S.Value): Boolean = throw Unsupported()
     def same_upto(P: S.Program, n: BigInt, a: S.Value, b: S.Value): Boolean = throw Unsupported()
     def admissible(P: S.Program, L: S.List[S.LambdaEntry], t: S.Type, v: S.Value): Boolean = throw Unsupported()
-    def value_checks(P: S.Program, gt: S.List[S.Instance], L: S.List[S.LambdaEntry], t: S.Type, v: S.Value): Boolean =
+    def value_checks(P: S.Program, gt: S.List[S.Inst], L: S.List[S.LambdaEntry], t: S.Type, v: S.Value): Boolean =
       throw Unsupported()
     def lambdas(P: S.Program): S.List[S.LambdaEntry] = throw Unsupported()
     // the variables of a term: those that occur free in it are among them

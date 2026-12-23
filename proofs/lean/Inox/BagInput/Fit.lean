@@ -1173,7 +1173,7 @@ theorem lookup_fun_some : ∀ {fs : List FunDef} {f : Id} {fd : FunDef}, lookup_
     · obtain ⟨hm, hk⟩ := lookup_fun_some h
       exact ⟨List.mem_cons_of_mem _ hm, hk⟩
 
-theorem find_instance_some : ∀ {gt : List Instance} {g : Id} {tps : List Ty} {i : Instance},
+theorem find_instance_some : ∀ {gt : List Inst} {g : Id} {tps : List Ty} {i : Inst},
     find_instance gt g tps = some i → i ∈ gt ∧ ∃ us ts u, i = .Instance g us ts u
   | [], _, _, _, h => by simp [find_instance] at h
   | .Instance h us ts u :: gt, g, tps, i, hf => by
@@ -1183,7 +1183,7 @@ theorem find_instance_some : ∀ {gt : List Instance} {g : Id} {tps : List Ty} {
     · obtain ⟨hm, hk⟩ := find_instance_some hf
       exact ⟨List.mem_cons_of_mem _ hm, hk⟩
 
-theorem instances_ok_of_mem {P : Program} {gt : List Instance} : ∀ {insts : List Instance},
+theorem instances_ok_of_mem {P : Program} {gt : List Inst} : ∀ {insts : List Inst},
     instances_ok P gt insts = true → ∀ i ∈ insts, instances_ok P gt [i] = true
   | [], _, _, hi => by cases hi
   | i :: rest, h, j, hj => by
@@ -1615,7 +1615,7 @@ theorem paramTysOk_all {S : CSig} : ∀ {ts : List Ty}, ts.all (paramTyOk S) = t
     simp only [paramTysOk, h.1, paramTysOk_all h.2, Bool.and_self]
 
 /-- The calls of `Fit` at the instances `gt` in `sigOf C`, with no type parameters in scope. -/
-def CallFit (C : Coverage) (gt : List Instance) : Prop :=
+def CallFit (C : Coverage) (gt : List Inst) : Prop :=
   ∀ g tps nm itps ts u, find_instance gt g (erase_all (subst_types [] tps)) =
       some (.Instance nm itps ts u) →
     (∃ is, (sigOf C).funs g is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ ElemTys (teOf C) is tps ∧
@@ -1636,7 +1636,7 @@ theorem fitBase_of {R0 : InputRead} (h : fitCheck C R0 = true) : fitBase C R0 = 
 
 /-- The calls of the input are in `sigOf C` when its functions have no type parameters (`funFits`). -/
 theorem callFit_of (hf : R0.funs.all (funFits C) = true)
-    {gt : List Instance} (hgt : instances_ok R0.program gt gt = true) : CallFit C gt := by
+    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) : CallFit C gt := by
   have hfun := List.all_eq_true.1 hf
   intro g tps nm itps ts u hfi
   obtain ⟨hm, us, ts', u', he⟩ := find_instance_some hfi
@@ -1672,7 +1672,7 @@ theorem callFit_of (hf : R0.funs.all (funFits C) = true)
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/
 theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
-    {gt : List Instance} (hcall : CallFit C gt) :
+    {gt : List Inst} (hcall : CallFit C gt) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitBase, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨htot, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hek⟩, -⟩, -⟩ := hf
@@ -1831,7 +1831,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
 
 /-- `fit_of_with` at the calls of `funFits`. -/
 theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
-    {gt : List Instance} (hgt : instances_ok R0.program gt gt = true) :
+    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] :=
   fit_of_with hel (fitBase_of hf) (callFit_of (by
     simp only [fitCheck, Bool.and_eq_true] at hf; exact hf.1.1.1.2) hgt)

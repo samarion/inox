@@ -56,7 +56,7 @@ body `b`, is one that the encoder covers with the instances `gt`: the body is pu
 checks without type bindings at the type of the result of the function, in the context of its
 parameters, and is one that the encoder covers (`gapFree`, `bagsOk`). -/
 def InterpEncodable (C : Coverage) (R0 : InputRead) (T : Ty) (ps : List Id) (b : Expr)
-    (gt : List Instance) : Prop :=
+    (gt : List Inst) : Prop :=
   instances_ok R0.program gt gt = true ∧ pure_expr R0.sorts b = true ∧
     type_of R0.program gt [] (interpCtx T ps) b = some (erase (resTyOf T)) ∧
     gapFree C.names (K_of C) b = true ∧ bagsOk (K_of C) R0.program gt [] (interpCtx T ps) b = true
@@ -72,11 +72,11 @@ def InterpsEncodable (C : Coverage) (R0 : InputRead) : Prop :=
 open Classical in
 /-- Instances with which the encoder covers an interpretation, where there are some. -/
 noncomputable def interpInsts (C : Coverage) (R0 : InputRead) (T : Ty) (ps : List Id) (b : Expr) :
-    List Instance :=
+    List Inst :=
   if h : ∃ gt, InterpEncodable C R0 T ps b gt then h.choose else []
 
 theorem interpInsts_spec {C : Coverage} {R0 : InputRead} {T : Ty} {ps : List Id} {b : Expr}
-    {gt : List Instance} (h : InterpEncodable C R0 T ps b gt) :
+    {gt : List Inst} (h : InterpEncodable C R0 T ps b gt) :
     InterpEncodable C R0 T ps b (interpInsts C R0 T ps b) := by
   have h' : ∃ gt, InterpEncodable C R0 T ps b gt := ⟨gt, h⟩
   rw [interpInsts, dite_eq_left h']; exact h'.choose_spec

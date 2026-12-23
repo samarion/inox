@@ -37,10 +37,11 @@ def tcvTys (ss : List ADTSort) (E : List Id) : List Ty → Bool
   | T :: Ts => tcvTy ss E T && tcvTys ss E Ts
 end
 
-/-- The fields of every constructor of the sort `s` are of `tcvTy` types, given the sorts `E`. -/
+/-- The sort `s` has no equality of its own, and the fields of its constructors are of `tcvTy` types,
+given the sorts `E`. -/
 def sortFieldsTcv (cs : List Constructor) (ss : List ADTSort) (E : List Id)
     (s : Id) : Bool :=
-  cs.all fun
+  !sortEq ss s && cs.all fun
     | .Constructor _ s' fs => s' != s || (param_types fs).all (tcvTy ss E)
 
 /-- Removes, `k` times, the sorts of `E` whose fields are not of `tcvTy` types given `E`. -/
@@ -166,9 +167,15 @@ theorem fields_bound {cs : List Constructor} {ss : List ADTSort} {s c c' s3 : Id
     tyAgree_map hag _, fun T hm => ?_⟩
   rw [tyAgree_erase hag T]
   refine tcvTy_erase (tcvTy_tsubst (fun x u h => lookup_zip_tcvTy ha h) _ (tcvTy_erase ?_))
-  have := List.all_eq_true.mp (tcvSorts_fields cs ss s hE) _ (lookup_ctor_mem' hc)
+  have := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (tcvSorts_fields cs ss s hE)).2 _ (lookup_ctor_mem' hc)
   simp only [bne_self_eq_false, Bool.false_or, List.all_eq_true] at this
   exact this T hm
+
+/-- The sort of a type of `tcvTy` has no equality of its own. -/
+theorem tcvTy_noEq {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty}
+    (h : tcvTy ss (tcvSorts cs ss) (.ADTType s tps) = true) : sortEq ss s = false := by
+  simp only [tcvTy, Bool.and_eq_true, decide_eq_true_eq] at h
+  simpa using (Bool.and_eq_true_iff.mp (tcvSorts_fields cs ss s h.1.1)).1
 
 theorem lookup_ctor_name {cs : List Constructor} {c c' s : Id} {fs : List Param}
     (h : lookup_ctor cs c = .Ok (.Constructor c' s fs)) : c' = c := by
@@ -238,12 +245,12 @@ theorem open_sigma (hTW : O.Answered) {env : Env} {vs : List Value} {ps : List P
 
 end
 
-theorem tcvl_of_types {O : Oracle} {P : Program} (hTW : O.Answered)
+theorem tcvl_of_types {A : Ask} {O : Oracle} {P : Program} (hTW : O.Answered)
     {tenv : List TypeBinding} {env : Env} : ∀ {xs : List Value} {Ts : List Ty},
       (∀ x ∈ xs, ∀ T ∈ Ts, openAns O (.has_type P env x T) = true →
-        TCV O P (erase (Intended.resolveT tenv T)) x) →
+        TCVA A P (erase (Intended.resolveT tenv T)) x) →
       openAns O (.have_types P env xs Ts) = true →
-        TCVL O P (erase_all (Intended.resolveA tenv Ts)) xs
+        TCVLA A P (erase_all (Intended.resolveA tenv Ts)) xs
   | [], [], _, _ => by simp only [Intended.resolveA, erase_all]; exact .nil
   | [], _ :: _, _, h | _ :: _, [], _, h => by
     replace h := open_types hTW h
@@ -256,12 +263,12 @@ theorem tcvl_of_types {O : Oracle} {P : Program} (hTW : O.Answered)
     exact .cons (ih x (.head _) T (.head _) h.1)
       (tcvl_of_types hTW (fun y hy U hU => ih y (.tail _ hy) U (.tail _ hU)) h.2)
 
-theorem tcvl_of_params {O : Oracle} {P : Program} (hTW : O.Answered)
+theorem tcvl_of_params {A : Ask} {O : Oracle} {P : Program} (hTW : O.Answered)
     {tenv : List TypeBinding} : ∀ {xs : List Value} {ps : List Param} {vars : List Binding},
       (∀ x ∈ xs, ∀ T ∈ param_types ps, ∀ vars, openAns O (.has_type P (.Env tenv vars) x T) = true →
-        TCV O P (erase (Intended.resolveT tenv T)) x) →
+        TCVA A P (erase (Intended.resolveT tenv T)) x) →
       openAns O (.params_have_types P (.Env tenv vars) xs ps) = true →
-        TCVL O P (erase_all (Intended.resolveA tenv (param_types ps))) xs
+        TCVLA A P (erase_all (Intended.resolveA tenv (param_types ps))) xs
   | [], [], _, _, _ => by simp only [param_types, Intended.resolveA, erase_all]; exact .nil
   | [], _ :: _, _, _, h | _ :: _, [], _, _, h => by
     replace h := open_params hTW h
@@ -274,14 +281,14 @@ theorem tcvl_of_params {O : Oracle} {P : Program} (hTW : O.Answered)
     exact .cons (ih x (.head _) T (.head _) _ h.1)
       (tcvl_of_params hTW (fun y hy U hU => ih y (.tail _ hy) U (.tail _ hU)) h.2)
 
-theorem tcvl_of_sigma {O : Oracle} {P : Program} (hTW : O.Answered)
+theorem tcvl_of_sigma {A : Ask} {O : Oracle} {P : Program} (hTW : O.Answered)
     {tenv : List TypeBinding} {U : Ty} : ∀ {ps : List Param} {xs : List Value}
       {vars : List Binding},
       (∀ x ∈ xs, ∀ T, T ∈ param_types ps ∨ T = U → ∀ vars,
         openAns O (.has_type P (.Env tenv vars) x T) = true →
-        TCV O P (erase (Intended.resolveT tenv T)) x) →
+        TCVA A P (erase (Intended.resolveT tenv T)) x) →
       openAns O (.sigma_has_type P (.Env tenv vars) xs ps U) = true →
-        TCVL O P (append_types (erase_params (Intended.resolveP tenv ps))
+        TCVLA A P (append_types (erase_params (Intended.resolveP tenv ps))
           [erase (Intended.resolveT tenv U)]) xs
   | [], [x], vars, ih, h => by
     replace h := open_sigma hTW h
@@ -317,23 +324,24 @@ theorem mem_resolveP {tenv : List TypeBinding} : ∀ {ps : List Param} {T : Ty},
 
 /-- The values that Inox gives a type of `tcvTy` that keeps no sets, bags or maps outside of
 function types are values of type-checked closures of it. -/
-theorem tcv_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Constructor}
+theorem tcv_of_typed {A : Ask} {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
+    [hC : AdmitsCaptured A O (.Program fs cs ss is eqs ft)]
     (hTW : O.Answered) (v : Value) (tenv : List TypeBinding)
     (T : Ty) (vars : List Binding)
     (hT : tcvTy ss (tcvSorts cs ss)
       (erase (Intended.resolveT tenv T)) = true)
     (h : O.rhsWith (openAns O) (.has_type (.Program fs cs ss is eqs ft) (.Env tenv vars) v T) = true) :
-    TCV O (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv T)) v := by
+    TCVA A (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv T)) v := by
   have prim : ∀ T, prim_has_type v T = true → tcvTy ss (tcvSorts cs ss) T =
-      true → TCV O (.Program fs cs ss is eqs ft) T v := fun T h hT => .base (baseV_of_prim hT h)
+      true → TCVA A (.Program fs cs ss is eqs ft) T v := fun T h hT => .base (baseV_of_prim hT h)
   have fnc : ∀ t, admitted O (.Program fs cs ss is eqs ft) (O.resolve tenv t) v = true →
       (∃ ps b e, v = .ClosureV ps b e) →
-      TCV O (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv t)) v := by
+      TCVA A (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv t)) v := by
     rintro t h ⟨ps, b, e, rfl⟩
-    replace h := admissible_of_admitted h
     rw [Intended.soundRest_resolve_eq hO.toSoundRest] at h
-    exact (tcv_of_admissible hO.toSoundRest h).choose_spec.2
+    exact hC.tcv hO.toSoundRest h
+  have : ∀ s tps c t xs, Asked (A (.ADTType s tps) (.ADTV c t xs)) := fun _ _ _ _ _ => ⟨hC.data _ _ _ _ _⟩
   cases T with
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | RoundingModeType
   | BVType _ _ | FPType _ _ =>
@@ -385,7 +393,10 @@ theorem tcv_of_typed {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List C
     obtain ⟨c, xs, c', s3, fs', tparams, inv, eqf, rfl, hc, hs, h⟩ := key
     obtain ⟨Fs, hF, he, hTs⟩ := fields_bound hc hs hT
     simp only [Intended.resolveT, erase]
-    refine .adt hF ?_ rfl
+    refine .adt hF ?_ (fun hq => ?_) rfl
+    swap
+    · simp only [Intended.resolveT, erase] at hT
+      simp [pSs, tcvTy_noEq hT] at hq
     rw [← he]
     exact tcvl_of_params hTW (fun x hx T hm vars' hs =>
       have := List.sizeOf_lt_of_mem hx

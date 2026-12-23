@@ -44,28 +44,28 @@ theorem ApplyMono.unique {O : Oracle} {P : Program} (h : ApplyMono O P) {n m : I
   have h2 := h m (max n m) (by omega) _ _ _ hy
   rw [h1] at h2; cases h2; rfl
 
-/-- Types whose values are of type-checked closures exactly where Inox types them. -/
-def ArgsTold (O : Oracle) (P : Program) (Ts : List Ty) : Prop :=
-  ∀ xs, O.have_types P (.Env [] []) xs Ts = true ↔ TCVL O P Ts xs
+/-- Types whose values are those of `TCVA A` exactly where Inox types them. -/
+def ArgsTold (A : Ask) (O : Oracle) (P : Program) (Ts : List Ty) : Prop :=
+  ∀ xs, O.have_types P (.Env [] []) xs Ts = true ↔ TCVLA A P Ts xs
 
 /-- One step of `SameTy`: what a type is made of, of types of `E`. -/
-inductive SameStep (O : Oracle) (P : Program) (E : Ty → Prop) : Ty → Prop where
-  | fo {T : Ty} (h : FoTy P T) : SameStep O P E T
-  | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, E T) : SameStep O P E (.TupleType Ts)
+inductive SameStep (A : Ask) (O : Oracle) (P : Program) (E : Ty → Prop) : Ty → Prop where
+  | fo {T : Ty} (h : FoTy P T) : SameStep A O P E T
+  | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, E T) : SameStep A O P E (.TupleType Ts)
   | adt {s : Id} {tps : List Ty} (heq : sortEq (pSs P) s = false)
       (h : ∀ c Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ T ∈ erase_all Fs, E T) :
-      SameStep O P E (.ADTType s tps)
-  | fn {Ts : List Ty} {U : Ty} (hG : ArgsTold O P Ts) (h : E U) :
-      SameStep O P E (.FunctionType Ts U)
+      SameStep A O P E (.ADTType s tps)
+  | fn {Ts : List Ty} {U : Ty} (hG : ArgsTold A O P Ts) (h : E U) :
+      SameStep A O P E (.FunctionType Ts U)
 
 /-- Types whose values are told apart by what evaluation finds of them: first-order types, tuples,
 datatypes without an equality of their own, recursive ones included, and function types of such
 results. -/
-def SameTy (O : Oracle) (P : Program) (T : Ty) : Prop :=
-  ∃ E : Ty → Prop, E T ∧ ∀ T, E T → SameStep O P E T
+def SameTy (A : Ask) (O : Oracle) (P : Program) (T : Ty) : Prop :=
+  ∃ E : Ty → Prop, E T ∧ ∀ T, E T → SameStep A O P E T
 
-theorem SameTy.step {O : Oracle} {P : Program} {T : Ty} (h : SameTy O P T) :
-    SameStep O P (SameTy O P) T := by
+theorem SameTy.step {A : Ask} {O : Oracle} {P : Program} {T : Ty} (h : SameTy A O P T) :
+    SameStep A O P (SameTy A O P) T := by
   obtain ⟨E, h, hE⟩ := h
   cases hE T h with
   | fo h1 => exact .fo h1
@@ -73,9 +73,9 @@ theorem SameTy.step {O : Oracle} {P : Program} {T : Ty} (h : SameTy O P T) :
   | adt heq h1 => exact .adt heq fun c Fs hF T hT => ⟨E, h1 c Fs hF T hT, hE⟩
   | fn hG h1 => exact .fn hG ⟨E, h1, hE⟩
 
-theorem SameTy.of_step {O : Oracle} {P : Program} {T : Ty} (h : SameStep O P (SameTy O P) T) :
-    SameTy O P T := by
-  refine ⟨fun T => SameStep O P (SameTy O P) T, h, fun T h => ?_⟩
+theorem SameTy.of_step {A : Ask} {O : Oracle} {P : Program} {T : Ty} (h : SameStep A O P (SameTy A O P) T) :
+    SameTy A O P T := by
+  refine ⟨fun T => SameStep A O P (SameTy A O P) T, h, fun T h => ?_⟩
   cases h with
   | fo h => exact .fo h
   | tuple h => exact .tuple fun T hT => (h T hT).step
@@ -83,38 +83,35 @@ theorem SameTy.of_step {O : Oracle} {P : Program} {T : Ty} (h : SameStep O P (Sa
   | fn hG h => exact .fn hG h.step
 
 /-- Closures of a function type that are the same, as a leaf relation. -/
-def sameLeaf (O : Oracle) (P : Program) (S : Int → Value → Value → Prop) :
-    LeafRel where
-  rel Ts U b c := (∀ n, S n b c) ∧ TCV O P (.FunctionType Ts U) b ∧
-    TCV O P (.FunctionType Ts U) c ∧ ArgsTold O P Ts ∧ SameTy O P U
-  syn := True
-
-instance {O : Oracle} {P : Program} {S : Int → Value → Value → Prop} :
-    Syn (some (sameLeaf O P S)) := ⟨fun _ h => by cases h; trivial⟩
+def sameLeaf (A : Ask) (O : Oracle) (P : Program) (S : Int → Value → Value → Prop) : LeafRel :=
+  askLeaf A P fun Ts U b c => (∀ n, S n b c) ∧ TCVA A P (.FunctionType Ts U) b ∧
+    TCVA A P (.FunctionType Ts U) c ∧ ArgsTold A O P Ts ∧ SameTy A O P U
 
 section
-variable {O : Oracle} {P : Program} {S : Int → Value → Value → Prop}
+variable {A : Ask} {O : Oracle} {P : Program} {S : Int → Value → Value → Prop}
 
-theorem tcv_valTy {T : Ty} {v : Value} (h : TCV O P T v) : valTy (pCs P) (pSs P) T v = true :=
-  tr_valTy (tcv_tr (Ws := (· = O)) (l := none) h)
+set_option linter.unusedSectionVars false
 
-theorem trq_sameLeaf {T : Ty} {a b : Value} (h : TRq (· = O) P (some (sameLeaf O P S)) T a b) :
-    TCV O P T a ∧ TCV O P T b :=
-  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1, h.2.2.1⟩⟩
+instance [EvalAdmits A P] : Takes A P (some (sameLeaf A O P S)) :=
+  inferInstanceAs (Takes A P (some (askLeaf A P _)))
 
-theorem trlq_sameLeaf {Ts : List Ty} {xs ys : List Value}
-    (h : TRLq (· = O) P (some (sameLeaf O P S)) Ts xs ys) : TCVL O P Ts xs ∧ TCVL O P Ts ys :=
-  trlq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1, h.2.2.1⟩⟩
+theorem tcv_valTy {T : Ty} {v : Value} (h : TCVA A P T v) : valTy (pCs P) (pSs P) T v = true :=
+  tr_valTy (tcv_tr (Ws := fun _ => True) (l := none) h)
 
-variable (hO : O.SoundRest) (hM : CallMono O P) (hA : ApplyMono O P) (hS : SameUpto O P S)
+theorem trq_sameLeaf {T : Ty} {a b : Value} (h : TRq (· = O) P (some (sameLeaf A O P S)) T a b) :
+    TCW O P T a ∧ TCW O P T b :=
+  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1.weak, h.2.2.1.weak⟩⟩
+
+variable [EvalAdmits A P] [CollsOk A O P] (hO : O.SoundRest) (hM : CallMono O P)
+  (hA : ApplyMono O P) (hS : SameUpto O P S)
 include hO hM hA hS
 
 omit hM hA in
 /-- Applications of closures that are the same, to arguments of their types: both have no value, or
 both have one and these are the same. -/
 theorem same_apply {Ts : List Ty} {U : Ty} {f g : Value} {n : Int} (hn : 0 < n) (h : S n f g)
-    (hf : TCV O P (.FunctionType Ts U) f) (hG : ArgsTold O P Ts) {vs : List Value}
-    (hv : TCVL O P Ts vs) :
+    (hf : TCVA A P (.FunctionType Ts U) f) (hG : ArgsTold A O P Ts) {vs : List Value}
+    (hv : TCVLA A P Ts vs) :
     (∀ m x, apply O P true m f vs ≠ .Ok x ∧ apply O P true m g vs ≠ .Ok x) ∨
       ∃ m x y, apply O P true m f vs = .Ok x ∧ apply O P true m g vs = .Ok y ∧ S (n - 1) x y := by
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
@@ -124,8 +121,8 @@ theorem same_apply {Ts : List Ty} {U : Ty} {f g : Value} {n : Int} (hn : 0 < n) 
 
 omit hO hM hA hS in
 theorem forall₂_symm {n : Int} : ∀ {Ts : List Ty} {xs ys : List Value},
-    (∀ T ∈ Ts, ∀ a ∈ xs, ∀ b, TCV O P T a → TCV O P T b → S n a b → S n b a) →
-    TCVL O P Ts xs → TCVL O P Ts ys → List.Forall₂ (S n) xs ys → List.Forall₂ (S n) ys xs
+    (∀ T ∈ Ts, ∀ a ∈ xs, ∀ b, TCVA A P T a → TCVA A P T b → S n a b → S n b a) →
+    TCVLA A P Ts xs → TCVLA A P Ts ys → List.Forall₂ (S n) xs ys → List.Forall₂ (S n) ys xs
   | _, _, _, _, .nil, .nil, _ => .nil
   | _, _, _, ih, .cons ha ta, .cons hb tb, .cons h t =>
     .cons (ih _ (.head _) _ (.head _) _ ha hb h)
@@ -133,27 +130,32 @@ theorem forall₂_symm {n : Int} : ∀ {Ts : List Ty} {xs ys : List Value},
 
 omit hO hM hA hS in
 theorem forall₂_of_trq {n : Int} {l : Leaf} : ∀ {Ts : List Ty} {xs ys : List Value},
-    (∀ T ∈ Ts, ∀ a ∈ xs, ∀ b, TRq Ws P l T a b → TRq Ws P l T b a → S n a b) →
+    (∀ T ∈ Ts, ∀ a ∈ xs, ∀ b, TCVA A P T a → TCVA A P T b → TRq Ws P l T a b → TRq Ws P l T b a →
+      S n a b) → TCVLA A P Ts xs → TCVLA A P Ts ys →
     TRLq Ws P l Ts xs ys → TRLq Ws P l Ts ys xs → List.Forall₂ (S n) xs ys
-  | [], _, _, _, h, _ => by cases h; exact .nil
-  | _ :: _, _, _, ih, h, h' => by
+  | [], _, _, _, _, _, h, _ => by cases h; exact .nil
+  | _ :: _, _, _, ih, hx, hy, h, h' => by
+    cases hx with | cons hx tx =>
+    cases hy with | cons hy ty =>
     cases h with | cons h t =>
     cases h' with | cons h' t' =>
-    exact .cons (ih _ (.head _) _ (.head _) _ h h')
-      (forall₂_of_trq (fun T hT a hm => ih T (.tail _ hT) a (.tail _ hm)) t t')
+    exact .cons (ih _ (.head _) _ (.head _) _ hx hy h h')
+      (forall₂_of_trq (fun T hT a hm => ih T (.tail _ hT) a (.tail _ hm)) tx ty t t')
 
 omit hO hM hA hS in
 theorem trlq_same : ∀ {l : Leaf} {Ts : List Ty} {xs ys zs : List Value},
-    (∀ T ∈ Ts, ∀ a ∈ xs, ∀ b c, TRq Ws P l T a b → (∀ n, S n b c) → TCV O P T c →
+    (∀ T ∈ Ts, ∀ a ∈ xs, ∀ b c, TRq Ws P l T a b → (∀ n, S n b c) → TCVA A P T b → TCVA A P T c →
       TRq Ws P l T a c) →
     TRLq Ws P l Ts xs ys → (∀ n, 0 < n → List.Forall₂ (S n) ys zs) → (∀ {n a b}, n ≤ 0 → S n a b) →
-    TCVL O P Ts zs → TRLq Ws P l Ts xs zs
-  | _, _, _, _, _, _, .nil, _, _, hc => by cases hc; exact .nil
-  | _, _, _, _, _, ih, .cons h t, hs, h0, hc => by
+    TCVLA A P Ts ys → TCVLA A P Ts zs → TRLq Ws P l Ts xs zs
+  | _, _, _, _, _, _, .nil, _, _, _, hc => by cases hc; exact .nil
+  | _, _, _, _, _, ih, .cons h t, hs, h0, hb, hc => by
+    cases hb with
+    | cons hb tb =>
     cases hc with
     | cons hc tc =>
-      refine .cons (ih _ (.head _) _ (.head _) _ _ h (fun n => ?_) hc) (trlq_same
-        (fun T hT a hm => ih T (.tail _ hT) a (.tail _ hm)) t (fun n hn => ?_) h0 tc)
+      refine .cons (ih _ (.head _) _ (.head _) _ _ h (fun n => ?_) hb hc) (trlq_same
+        (fun T hT a hm => ih T (.tail _ hT) a (.tail _ hm)) t (fun n hn => ?_) h0 tb tc)
       · by_cases hn : 0 < n
         · cases hs n hn with | cons h _ => exact h
         · exact h0 (by omega)
@@ -161,56 +163,58 @@ theorem trlq_same : ∀ {l : Leaf} {Ts : List Ty} {xs ys zs : List Value},
 
 omit hO hM hA in
 /-- A value that is the same as a related one is related. -/
-theorem trq_same : ∀ {T : Ty} (_ : SameTy O P T) (a : Value) {b c : Value},
-    TRq (· = O) P (some (sameLeaf O P S)) T a b → (∀ n, S n b c) → TCV O P T c →
-    TRq (· = O) P (some (sameLeaf O P S)) T a c := by
-  intro T hT a b c h hs hc
+theorem trq_same : ∀ {T : Ty} (_ : SameTy A O P T) (a : Value) {b c : Value},
+    TRq (· = O) P (some (sameLeaf A O P S)) T a b → (∀ n, S n b c) → TCVA A P T b →
+    TCVA A P T c → TRq (· = O) P (some (sameLeaf A O P S)) T a c := by
+  intro T hT a b c h hs hb hc
   cases hT.step with
   | fo hT =>
     have h1 := (hS.fo (n := 1) (by omega) hT (tr_valTy_r h) (tcv_valTy hc)).mp (hs 1)
     exact .perm hT (tr_valTy h) (tcv_valTy hc) ((tr_fo h hT).trans h1)
   | @tuple Ts hTs =>
     obtain ⟨xs, ys, rfl, rfl, hl⟩ := tr_tuple_cases h
+    obtain ⟨_, h1, hy⟩ := tcv_tuple hb
+    cases h1
     obtain ⟨zs, rfl, hz⟩ := tcv_tuple hc
     have hs := fun n (hn : 0 < n) => (hS.tuple hn).mp (hs n)
     exact .tuple (trlq_same (fun T hT a hm _ _ =>
       have := List.sizeOf_lt_of_mem hm
-      trq_same (hTs T hT) a) hl hs hS.zero hz)
+      trq_same (hTs T hT) a) hl hs hS.zero hy hz)
   | @adt s tps heq hTs =>
     obtain ⟨c', t, xs, ys, Fs, rfl, rfl, hF, hl, _⟩ := tr_adt_cases h
+    obtain ⟨_, _, Gs, h1, hG, hy⟩ := tcv_adt hb
+    cases h1
+    rw [hF] at hG; cases hG
     obtain ⟨d, zs, Gs, rfl, hG, hz⟩ := tcv_adt hc
     have hz' := fun n (hn : 0 < n) => (hS.adt hn heq hF).mp (hs n)
     obtain rfl := (hz' 1 (by omega)).1
     rw [hF] at hG; cases hG
-    obtain ⟨_, _, _, ht, _, _⟩ := tcv_adt (trq_sameLeaf h).1
-    simp only [Value.ADTV.injEq] at ht
-    obtain ⟨-, rfl, -⟩ := ht
     refine .adt hF ?_ (by simp [heq]) rfl
     exact trlq_same (fun T hT a hm _ _ =>
       have := List.sizeOf_lt_of_mem hm
-      trq_same (hTs _ _ hF T hT) a) hl (fun n hn => (hz' n hn).2) hS.zero hz
+      trq_same (hTs _ _ hF T hT) a) hl (fun n hn => (hz' n hn).2) hS.zero hy hz
   | fn hG hU =>
-    have hb := trq_sameLeaf h
-    exact .comp (hs := trivial) h ⟨hs, hb.2, hc, hG, hU⟩ (tcv_closure hb.1) (tcv_closure hc)
+    exact .comp (hs := trivial) h ⟨hs, hb, hc, hG, hU⟩ (tcv_closure (trq_sameLeaf h).1)
+      (tcv_closure hc)
 termination_by _ _ a => sizeOf a
 
 /-- Closures that are the same give related results at related arguments. -/
-theorem sameLeaf_ok : LeafOk (· = O) P (some (sameLeaf O P S)) := by
+theorem sameLeaf_ok : LeafOk (· = O) P (some (sameLeaf A O P S)) := by
   rintro L hL
   cases hL
-  refine ⟨trivial, ?_⟩
-  rintro Ts U b c hbc xs ys hxy W hW n r hr
+  refine ⟨trivial, askLeaf_keeps (Ws := (· = O)) rfl (by rintro _ rfl; exact ⟨hO, hM, inferInstance⟩), ?_⟩
+  rintro Ts U b c hbc xs ys hxy hy W hW n r hr
   cases hW
   obtain ⟨hs, hb, hc, hG, hU⟩ := hbc
-  have hy := (trlq_sameLeaf hxy).2
+  have hy := leafAsksL_ask.1 hy
   have hn : ∀ n, 0 < n → ∃ m y, apply O P true m c ys = .Ok y ∧ S (n - 1) r y := fun n hn => by
     rcases same_apply hO hS hn (hs n) hb hG hy with h | ⟨m, x, y, hx, hy, h⟩
     · exact absurd hr (h _ _).1
     · rw [hA.unique hr hx]; exact ⟨m, y, hy, h⟩
   obtain ⟨N, r', hr', -⟩ := hn 1 (by omega)
   refine ⟨N, r', fun m hm => hA _ _ hm _ _ _ hr', fun a ha => ?_⟩
-  refine trq_same hS hU _ ha (fun n => ?_)
-    (tcv_apply (fun _ => tcv_eval hO hM _) hc hy hr')
+  refine trq_same hS hU _ ha (fun n => ?_) (tcva_apply (fun _ => tcva_eval hO hM _) hb hy hr)
+    (tcva_apply (fun _ => tcva_eval hO hM _) hc hy hr')
   by_cases h0 : 0 ≤ n
   · obtain ⟨m, y, hy, h⟩ := hn (n + 1) (by omega)
     rw [hA.unique hr' hy]
@@ -219,17 +223,18 @@ theorem sameLeaf_ok : LeafOk (· = O) P (some (sameLeaf O P S)) := by
 
 /-- Applications of values related with the leaf relation of closures that are the same. -/
 theorem trq_apply {Ts : List Ty} {U : Ty} {f g : Value}
-    (hfg : TRq (· = O) P (some (sameLeaf O P S)) (.FunctionType Ts U) f g) {xs ys : List Value}
-    (hxy : TRLq (· = O) P (some (sameLeaf O P S)) Ts xs ys) (n : Int) :
-    ER (TRq (· = O) P (some (sameLeaf O P S)) U) (apply O P true n f xs)
+    (hfg : TRq (· = O) P (some (sameLeaf A O P S)) (.FunctionType Ts U) f g) {xs ys : List Value}
+    (hxy : TRLq (· = O) P (some (sameLeaf A O P S)) Ts xs ys) (hx : TCVLA A P Ts xs)
+    (hy : TCVLA A P Ts ys) (n : Int) :
+    ER (TRq (· = O) P (some (sameLeaf A O P S)) U) (apply O P true n f xs)
       (fun m => apply O P true m g ys) :=
   tr_apply_leaf (Ws := (· = O)) rfl (fun _ => tr_congr_leaf (Ws := (· = O)) rfl hO hM (sameLeaf_ok hO hM hA hS) _)
-    (sameLeaf_ok hO hM hA hS) hfg hxy
+    (sameLeaf_ok hO hM hA hS) hfg hxy (leafAsksL_ask.2 hx) (leafAsksL_ask.2 hy)
 
 omit hA in
 /-- Values that are the same are so the other way around. -/
-theorem same_symm : ∀ {T : Ty} (_ : SameTy O P T) (n : Int) (a : Value) {b : Value},
-    TCV O P T a → TCV O P T b → S n a b → S n b a := by
+theorem same_symm : ∀ {T : Ty} (_ : SameTy A O P T) (n : Int) (a : Value) {b : Value},
+    TCVA A P T a → TCVA A P T b → S n a b → S n b a := by
   intro T hT n a b ha hb h
   by_cases hn : 0 < n
   case neg => exact hS.zero (by omega)
@@ -259,14 +264,15 @@ theorem same_symm : ∀ {T : Ty} (_ : SameTy O P T) (n : Int) (a : Value) {b : V
     rcases same_apply hO hS hn h ha hG hv with h | ⟨m, x, y, hx, hy, h⟩
     · exact .inl fun m x => (h m x).symm
     · exact .inr ⟨m, y, x, hy, hx, same_symm hU (n - 1) x
-        (tcv_apply (fun _ => tcv_eval hO hM _) ha hv hx)
-        (tcv_apply (fun _ => tcv_eval hO hM _) hb hv hy) h⟩
+        (tcva_apply (fun _ => tcva_eval hO hM _) ha hv hx)
+        (tcva_apply (fun _ => tcva_eval hO hM _) hb hv hy) h⟩
 termination_by _ _ n a => (n.toNat, sizeOf a)
 
+set_option maxRecDepth 2000 in
 /-- Values related both ways are the same. -/
-theorem same_of_trq : ∀ {T : Ty} (_ : SameTy O P T) (n : Int) (a : Value) {b : Value},
-    TRq (· = O) P (some (sameLeaf O P S)) T a b → TRq (· = O) P (some (sameLeaf O P S)) T b a → S n a b := by
-  intro T hT n a b h h'
+theorem same_of_trq : ∀ {T : Ty} (_ : SameTy A O P T) (n : Int) (a : Value) {b : Value},
+    TCVA A P T a → TCVA A P T b → TRq (· = O) P (some (sameLeaf A O P S)) T a b → TRq (· = O) P (some (sameLeaf A O P S)) T b a → S n a b := by
+  intro T hT n a b ha hb h h'
   by_cases hn : 0 < n
   case neg => exact hS.zero (by omega)
   cases hT.step with
@@ -275,59 +281,70 @@ theorem same_of_trq : ∀ {T : Ty} (_ : SameTy O P T) (n : Int) (a : Value) {b :
     obtain ⟨xs, ys, rfl, rfl, hl⟩ := tr_tuple_cases h
     obtain ⟨_, _, e1, e2, hl'⟩ := tr_tuple_cases h'
     cases e1; cases e2
-    exact (hS.tuple hn).mpr (forall₂_of_trq (fun T hT a hm _ =>
+    obtain ⟨_, e1, hx⟩ := tcv_tuple ha
+    obtain ⟨_, e2, hy⟩ := tcv_tuple hb
+    cases e1; cases e2
+    exact (hS.tuple hn).mpr (forall₂_of_trq (fun T hT a hm _ ha hb =>
       have := List.sizeOf_lt_of_mem hm
-      same_of_trq (hTs T hT) n a) hl hl')
+      same_of_trq (hTs T hT) n a ha hb) hx hy hl hl')
   | @adt s tps heq hTs =>
     obtain ⟨c, t, xs, ys, Fs, rfl, rfl, hF, hl, _⟩ := tr_adt_cases h
     obtain ⟨_, _, _, _, Gs, e1, e2, hG, hl', _⟩ := tr_adt_cases h'
     cases e1; cases e2
     rw [hF] at hG; cases hG
-    exact (hS.adt hn heq hF).mpr ⟨rfl, forall₂_of_trq (fun T hT a hm _ =>
+    obtain ⟨_, _, _, e1, hG, hx⟩ := tcv_adt ha
+    cases e1
+    rw [hF] at hG; cases hG
+    obtain ⟨_, _, _, e2, hG, hy⟩ := tcv_adt hb
+    cases e2
+    rw [hF] at hG; cases hG
+    exact (hS.adt hn heq hF).mpr ⟨rfl, forall₂_of_trq (fun T hT a hm _ ha hb =>
       have := List.sizeOf_lt_of_mem hm
-      same_of_trq (hTs _ _ hF T hT) n a) hl hl'⟩
+      same_of_trq (hTs _ _ hF T hT) n a ha hb) hx hy hl hl'⟩
   | fn hG hU =>
-    obtain ⟨ha, hb⟩ := trq_sameLeaf h
     obtain ⟨ps, bd, e, rfl⟩ := tcv_closure ha
     refine (hS.clo hn).mpr ⟨tcv_closure hb, fun vs hv => ?_⟩
     rw [tcv_params hO ha] at hv
-    have hr := tcvl_tr (Ws := (· = O)) (l := some (sameLeaf O P S)) ((hG vs).mp hv)
+    have hv := (hG vs).mp hv
+    have hr := tcvl_tr (Ws := (· = O)) (l := some (sameLeaf A O P S)) hv
     by_cases hx : ∃ m x, apply O P true m (.ClosureV ps bd e) vs = .Ok x
     · obtain ⟨m, x, hx⟩ := hx
-      obtain ⟨N, y, hxy, hN⟩ := trq_apply hO hM hA hS h hr m x hx
+      obtain ⟨N, y, hxy, hN⟩ := trq_apply hO hM hA hS h hr hv hv m x hx
       have hy := hN N (Int.le_refl _)
-      obtain ⟨N', x', hyx, hN'⟩ := trq_apply hO hM hA hS h' hr N y hy
+      obtain ⟨N', x', hyx, hN'⟩ := trq_apply hO hM hA hS h' hr hv hv N y hy
       rw [← hA.unique hx (hN' N' (Int.le_refl _))] at hyx
       exact .inr ⟨max m N, x, y, hA _ _ (by omega) _ _ _ hx, hN _ (by omega),
-        same_of_trq hU (n - 1) x hxy hyx⟩
+        same_of_trq hU (n - 1) x (tcva_apply (fun _ => tcva_eval hO hM _) ha hv hx)
+          (tcva_apply (fun _ => tcva_eval hO hM _) hb hv hy) hxy hyx⟩
     · refine .inl fun m x => ⟨fun h => hx ⟨m, x, h⟩, fun hy => ?_⟩
-      obtain ⟨N', x', -, hN'⟩ := trq_apply hO hM hA hS h' hr m x hy
+      obtain ⟨N', x', -, hN'⟩ := trq_apply hO hM hA hS h' hr hv hv m x hy
       exact hx ⟨N', x', hN' N' (Int.le_refl _)⟩
 termination_by _ _ n a => (n.toNat, sizeOf a)
 
 /-- A type-checked closure takes arguments that are the same to results that are the same: at both,
 it has no value, or it has one at both and these are the same. -/
-theorem same_results {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
-    (hTs : ∀ T ∈ Ts, SameTy O P T) (hU : SameTy O P U) {vs ws : List Value}
-    (hv : TCVL O P Ts vs) (hw : TCVL O P Ts ws) (h : ∀ n, 0 < n → List.Forall₂ (S n) vs ws) :
+theorem same_results {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.FunctionType Ts U) f)
+    (hTs : ∀ T ∈ Ts, SameTy A O P T) (hU : SameTy A O P U) {vs ws : List Value}
+    (hv : TCVLA A P Ts vs) (hw : TCVLA A P Ts ws) (h : ∀ n, 0 < n → List.Forall₂ (S n) vs ws) :
     (∀ m x, apply O P true m f vs ≠ .Ok x ∧ apply O P true m f ws ≠ .Ok x) ∨
       ∃ m x y, apply O P true m f vs = .Ok x ∧ apply O P true m f ws = .Ok y ∧ ∀ n, S n x y := by
-  have hl : TRLq (· = O) P (some (sameLeaf O P S)) Ts vs ws :=
-    trlq_same (fun T hT a _ _ _ => trq_same hS (hTs T hT) a) (tcvl_tr hv) h hS.zero hw
-  have hl' : TRLq (· = O) P (some (sameLeaf O P S)) Ts ws vs := by
+  have hl : TRLq (· = O) P (some (sameLeaf A O P S)) Ts vs ws :=
+    trlq_same (fun T hT a _ _ _ => trq_same hS (hTs T hT) a) (tcvl_tr hv) h hS.zero hv hw
+  have hl' : TRLq (· = O) P (some (sameLeaf A O P S)) Ts ws vs := by
     refine trlq_same (fun T hT a _ _ _ => trq_same hS (hTs T hT) a) (tcvl_tr hw) (fun n hn => ?_)
-      hS.zero hv
+      hS.zero hw hv
     exact forall₂_symm (fun T hT a _ _ => same_symm hO hM hS (hTs T hT) n a) hv hw (h n hn)
-  have hr := tcv_tr (Ws := (· = O)) (l := some (sameLeaf O P S)) hf
+  have hr := tcv_tr (Ws := (· = O)) (l := some (sameLeaf A O P S)) hf
   by_cases hx : ∃ m x, apply O P true m f vs = .Ok x
   · obtain ⟨m, x, hx⟩ := hx
-    obtain ⟨N, y, hxy, hN⟩ := trq_apply hO hM hA hS hr hl m x hx
-    obtain ⟨N', x', hyx, hN'⟩ := trq_apply hO hM hA hS hr hl' N y (hN N (Int.le_refl _))
+    obtain ⟨N, y, hxy, hN⟩ := trq_apply hO hM hA hS hr hl hv hw m x hx
+    obtain ⟨N', x', hyx, hN'⟩ := trq_apply hO hM hA hS hr hl' hw hv N y (hN N (Int.le_refl _))
     rw [← hA.unique hx (hN' N' (Int.le_refl _))] at hyx
     exact .inr ⟨max m N, x, y, hA _ _ (by omega) _ _ _ hx, hN _ (by omega),
-      fun n => same_of_trq hO hM hA hS hU n x hxy hyx⟩
+      fun n => same_of_trq hO hM hA hS hU n x (tcva_apply (fun _ => tcva_eval hO hM _) hf hv hx)
+        (tcva_apply (fun _ => tcva_eval hO hM _) hf hw (hN N (Int.le_refl _))) hxy hyx⟩
   · refine .inl fun m x => ⟨fun h => hx ⟨m, x, h⟩, fun hy => ?_⟩
-    obtain ⟨N', x', -, hN'⟩ := trq_apply hO hM hA hS hr hl' m x hy
+    obtain ⟨N', x', -, hN'⟩ := trq_apply hO hM hA hS hr hl' hw hv m x hy
     exact hx ⟨N', x', hN' N' (Int.le_refl _)⟩
 
 end

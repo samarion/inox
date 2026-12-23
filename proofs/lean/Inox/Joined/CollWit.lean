@@ -267,7 +267,7 @@ theorem entKeys_hasV {D : List Data} {E F : Ty} {es : List MapEntry}
   exact (h e he).1
 
 /-- A value of a type of `collWit` is one of its witness. -/
-theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env}
+theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered) {E : Env}
     {T T' : Ty} {k : LK} (h : collWit T = some (T', k)) {v : Value}
     (hv : O.has_type P E v T = true) : CollV v T' k := by
   unfold collWit at h

@@ -141,8 +141,8 @@ theorem distinct_fwd {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv
   exact ⟨m, hm m (Int.le_refl _)⟩
 
 /-- The encoding of a set whose encoded elements are checked. -/
-theorem set_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : PrimSame R) {gt0 : List Instance}
-    {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {u t t' : Ty}
+theorem set_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : PrimSame R) {gt0 : List Inst}
+    {L0 : List LambdaEntry} {gt' : List Inst} {L' : List LambdaEntry} {u t t' : Ty}
     {xs xs' : List Value}
     (hc : value_checks O Ps gt0 L0 (.SetType u) (.SetV t xs) = true)
     (hr : Rel O P N R E T0 S (kindOf K (.SetType u)) (.SetV t xs) (.SetV t' xs'))
@@ -159,8 +159,8 @@ theorem set_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv b
   exact ⟨⟨tyEnc_check ht hu, ⟨prims_distinct_rel hR hE hd.1, distinct_fwd hB hE hd.2⟩⟩, all_check_of h⟩
 
 /-- The encoding of a map whose encoded keys, values and default are checked. -/
-theorem map_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : PrimSame R) {gt0 : List Instance}
-    {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {k w kt vt kt' vt' : Ty}
+theorem map_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : PrimSame R) {gt0 : List Inst}
+    {L0 : List LambdaEntry} {gt' : List Inst} {L' : List LambdaEntry} {k w kt vt kt' vt' : Ty}
     {xs xs' : List MapEntry} {d d' : Value}
     (hc : value_checks O Ps gt0 L0 (.MapType k w) (.MapV kt vt xs d) = true)
     (hr : Rel O P N R E T0 S (kindOf K (.MapType k w)) (.MapV kt vt xs d) (.MapV kt' vt' xs' d'))
@@ -216,7 +216,7 @@ variable {O : Oracle} {N : Bags.Names} {R : Nat → Value → Value → Prop}
   {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
   {eqv : FunctionEquality} {ft : FunctionTypes}
   {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort} {is2 : List Interpretation}
-  {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt : List Instance} {L L' : List LambdaEntry}
+  {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt : List Inst} {L L' : List LambdaEntry}
   {inv bi eq b1 b2 : Id}
 
 /-- `combine_gen` for checks of encodings, which agreeing instances keep. -/
@@ -289,7 +289,7 @@ theorem qHooksD
     (hKv : ∀ x t, occurs_free_type x (K.elemTy t) = false)
     (hKd : ∀ t, declared_type ss t = true → declared_type ss (K.elemTy t) = true)
     (hcsd : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → declared_params ss fl = true)
-    (hgtd : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_type ss u = true) :
+    (hgtd : ∀ g us ts u, Inst.Instance g us ts u ∈ gt → declared_type ss u = true) :
     QHooks O (.Program fs' cs' ss' is2 eqv2 ft2) N R E T0 S K fs cs ss is' eqv ft gt L
       (QD O (.Program fs' cs' ss' is2 eqv2 ft2) L' ss N)
       (QLD O (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) L' ss N) where

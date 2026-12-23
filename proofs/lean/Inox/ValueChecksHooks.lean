@@ -21,7 +21,7 @@ variable {P : Program}
 
 /-- Properties of lists of instances that agreeing instances keep, each given by instances that
 `instances-ok` accepts, hold together under one such list. -/
-theorem combine_gen {α : Type} (C : α → List Instance → Prop)
+theorem combine_gen {α : Type} (C : α → List Inst → Prop)
     (hm : ∀ a g g', InstAgree (instL g) (instL g') → C a g → C a g') :
     ∀ l : List α, (∀ a ∈ l, ∃ g, instances_ok P g g = true ∧ FunsOk P g ∧ C a g) →
       ∃ g, instances_ok P g g = true ∧ FunsOk P g ∧ ∀ a ∈ l, C a g
@@ -105,7 +105,7 @@ theorem adt_check {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {eqv2 : FunctionEquality} {ft2 : FunctionTypes}
     (hfields : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
       field_types cs' ss' s (encTys N tps) c = some (encTys N fts))
-    {gt0 : List Instance} {L0 : List LambdaEntry} {g : List Instance} {L' : List LambdaEntry}
+    {gt0 : List Inst} {L0 : List LambdaEntry} {g : List Inst} {L' : List LambdaEntry}
     {s c : Id} {tps vtps fts tps' : List Ty} {xs xs' : List Value}
     (hf : field_types cs ss s tps c = some fts)
     (hc : value_checks O (.Program fs cs ss is' eqv ft) gt0 L0 (.ADTType s tps) (.ADTV c vtps xs) = true)

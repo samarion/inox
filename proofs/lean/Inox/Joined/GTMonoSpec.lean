@@ -13,9 +13,9 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-variable {O : Oracle} {P : Program} {gt gt' : List Instance}
+variable {O : Oracle} {P : Program} {gt gt' : List Inst}
 
-theorem instL_append (gt1 gt2 : List Instance) : instL (gt1 ++ gt2) = instL gt1 ++ instL gt2 := by
+theorem instL_append (gt1 gt2 : List Inst) : instL (gt1 ++ gt2) = instL gt1 ++ instL gt2 := by
   simp [instL]
 
 /-- `type-of` gives the same types with instances that agree with those of `gt`. -/

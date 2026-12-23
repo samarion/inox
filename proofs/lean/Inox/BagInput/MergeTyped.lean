@@ -160,7 +160,7 @@ noncomputable def lookD (x d : Value) : List MapEntry → Value
 /-- The entries without the first one of the key `x`. -/
 noncomputable def removeD (x : Value) : List MapEntry → List MapEntry
   | [] => []
-  | .MapEntry k v :: rest => if k = x then rest else .MapEntry k v :: removeD x rest
+  | .MapEntry k v :: rest => if k = x then removeD x rest else .MapEntry k v :: removeD x rest
 
 /-- The entries without those of the keys of `ks`. -/
 noncomputable def withoutD (ks : List Value) : List MapEntry → List MapEntry
@@ -185,7 +185,7 @@ theorem mem_removeD {x : Value} {e : MapEntry} : ∀ {es : List MapEntry}, e ∈
   | .MapEntry k v :: rest, h => by
     simp only [removeD] at h
     split at h
-    · exact List.mem_cons_of_mem _ h
+    · exact List.mem_cons_of_mem _ (mem_removeD h)
     · rcases List.mem_cons.mp h with rfl | h
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ (mem_removeD h)
@@ -231,7 +231,7 @@ theorem lookD_removeD {x k d : Value} (h : k ≠ x) :
   | .MapEntry k' v :: rest => by
     simp only [removeD]
     by_cases hk : k' = k
-    · subst hk; simp [lookD, h]
+    · subst hk; simp [lookD, h, lookD_removeD h rest]
     · simp [hk, lookD, lookD_removeD h rest]
 
 theorem lookD_withoutD {x d : Value} {ks : List Value} (hx : x ∉ ks) :
@@ -267,12 +267,12 @@ theorem lookD_merge (x d1 d2 : Value) (ks : List Value) (xs ys : List MapEntry) 
   · simp [hx, lookD_withoutD hx]
 
 theorem keys_removeD (x : Value) : ∀ es : List MapEntry,
-    (removeD x es).map ekey = (es.map ekey).erase x
+    (removeD x es).map ekey = (es.map ekey).filter (fun k => k != x)
   | [] => rfl
   | .MapEntry k v :: rest => by
     simp only [removeD]
     by_cases hk : k = x
-    · subst hk; simp [ekey]
+    · subst hk; simp [ekey, keys_removeD k rest]
     · simp [hk, ekey, keys_removeD x rest]
 
 theorem nodup_withoutD {ks : List Value} : ∀ {es : List MapEntry}, (es.map ekey).Nodup →
@@ -296,7 +296,7 @@ theorem nodup_takeD {xs : List MapEntry} {d : Value} :
     simp only [takeD]
     refine nodup_takeD ?_
     simp only [List.map_cons, List.nodup_cons, ekey, keys_removeD]
-    exact ⟨List.Nodup.not_mem_erase h, h.erase k⟩
+    exact ⟨by simp [List.mem_filter], h.filter _⟩
 
 /-! ## The semantics of the operations of maps on keys of one shape -/
 
@@ -1504,12 +1504,12 @@ theorem mergeInterp_refined (hO : O.Sound) {R : InputRead} {T : Ty}
 
 /-- An interpretation that is the merge of its three distinct parameters. -/
 def mergeInterpOk : Interpretation → Bool
-  | .Interpretation _ _ ps (.MapMerge (.Variable m) (.Variable a) (.Variable b)) =>
+  | .Interpretation _ _ ps _ _ (.MapMerge (.Variable m) (.Variable a) (.Variable b)) =>
     decide (ps = [m, a, b]) && decide [m, a, b].Nodup
   | _ => false
 
-theorem mergeInterpOk_spec {f : Id} {tps : List Ty} {ps : List Id} {b : Expr}
-    (h : mergeInterpOk (.Interpretation f tps ps b) = true) :
+theorem mergeInterpOk_spec {f : Id} {tps : List Ty} {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr}
+    (h : mergeInterpOk (.Interpretation f tps ps pts r b) = true) :
     ∃ m a c, ps = [m, a, c] ∧ b = mergeBody m a c ∧ [m, a, c].Nodup := by
   unfold mergeInterpOk at h
   split at h

@@ -21,7 +21,7 @@ namespace Inox.Joined
 open Inox.Semantics
 open Inox.TypeSubst (unitS)
 
-variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+variable {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
 
 /-- The expression names no type parameter: replacing them all by a type changes nothing. -/
 def NoTyParams (e : Expr) : Prop := Inox.TypeSubst.esubst unitS e = e
@@ -201,7 +201,7 @@ theorem tyAgree_tysOf : ∀ tys : List TypeBinding, TyAgree (tysOf tys) tys
         obtain ⟨z, w, wenv⟩ := b
         rw [resolveT_tp_some hr, resolveT_tp_some (ht.trans hr)]
 
-variable {O : Oracle} {P : Program}
+variable {A : Ask} {P : Program}
 
 /-- The lambda captures only variables of `X` and names no type parameter. -/
 def lamClosedIn (X : List Id) (ps : List Param) (b : Expr) : Bool :=
@@ -223,18 +223,19 @@ theorem lamClosedIn_noTy {X : List Id} {ps : List Param} {b : Expr}
 
 /-- The closures of a lambda that type checks and names no type parameter are values of its type
 in any type environment, where the variables that it captures have such values of their types. -/
-theorem tcv_lam {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+theorem tcv_lam {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {U : Ty} {ps : List Param} {b : Expr} {X : List Id} (hcl : lamClosedIn X ps b = true)
     (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip (erase_all (param_types ps)) ++ Γ) b =
       some U) {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
-    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a)
-    (tys : List TypeBinding) :
-    TCV O P (.FunctionType (erase_all (param_types ps)) (erase U)) (.ClosureV ps b (.Env tys vs)) := by
+    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a)
+    (tys : List TypeBinding)
+    [hA : Asked (A (.FunctionType (erase_all (param_types ps)) (erase U)) (.ClosureV ps b (.Env tys vs)))] :
+    TCVA A P (.FunctionType (erase_all (param_types ps)) (erase U)) (.ClosureV ps b (.Env tys vs)) := by
   obtain ⟨h1, h2⟩ := lamClosedIn_noTy hcl
   have hps : erase_all ((param_types ps).map (esubst fun x => (tysOf tys).lookup x)) =
       erase_all (param_types ps) := by
     rw [esubsts_noTy _ (dsubsts_param_types h1), erase_all_map_erase]
-  rw [← hps] at hb ⊢
+  rw [← hps] at hb hA ⊢
   exact .clo GT hGT (tysOf tys) Γ ((tcE_noTyParams _ h2 _).trans hb) hbd hval (tyAgree_tysOf tys)
 
 /-- The closures of a lambda that names no type parameter over the same values are equivalent,

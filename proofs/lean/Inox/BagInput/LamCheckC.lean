@@ -34,7 +34,7 @@ theorem memLambdaC_sound {ps : List Param} {b : Expr} {ctx : List Param} :
 
 /-- `lamCheck` at `K_of C`, computed: the kinds are those of `pkind`. -/
 def lamCheckC (C : Coverage) (S : CSig) (Te : Types) (g : List (Id × Kind) → Expr → Kind) (P : Program)
-    (gt : List Instance) (Le : List LambdaEntry) (ps : List Param) (b : Expr) (ctx : List Param)
+    (gt : List Inst) (Le : List LambdaEntry) (ps : List Param) (b : Expr) (ctx : List Param)
     (c : LamCert) : Bool :=
   match type_of P gt c.sub (append_params (zip_params (param_ids ps)
       (erase_all (subst_types c.sub (param_types ps)))) (entryCtxS c.sub ctx)) b with
@@ -54,12 +54,12 @@ def lamCheckC (C : Coverage) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
 
 /-- `lamsCheck` at `K_of C`, computed. -/
 def lamsCheckC (C : Coverage) (S : CSig) (Te : Types) (g : List (Id × Kind) → Expr → Kind) (P : Program)
-    (gt : List Instance) (Le : List LambdaEntry) (Cc : List (LambdaEntry × LamCert)) : Bool :=
+    (gt : List Inst) (Le : List LambdaEntry) (Cc : List (LambdaEntry × LamCert)) : Bool :=
   Cc.all fun p => match p.1 with
     | .LambdaEntry ps b ctx => lamCheckC C S Te g P gt Le ps b ctx p.2
 
 theorem lamCheckC_sound {C : Coverage} {S : CSig} {Te : Types} {g : List (Id × Kind) → Expr → Kind} {P : Program}
-    {gt : List Instance} {Le : List LambdaEntry} {ps : List Param} {b : Expr} {ctx : List Param}
+    {gt : List Inst} {Le : List LambdaEntry} {ps : List Param} {b : Expr} {ctx : List Param}
     {c : LamCert} (h : lamCheckC C S Te g P gt Le ps b ctx c = true) :
     lamCheck C.names S Te g (K_of C) P gt Le ps b ctx c = true := by
   simp only [lamCheckC] at h
@@ -96,7 +96,7 @@ theorem lamCheckC_sound {C : Coverage} {S : CSig} {Te : Types} {g : List (Id × 
     rw [hU]
 
 theorem lamsCheckC_sound {C : Coverage} {S : CSig} {Te : Types} {g : List (Id × Kind) → Expr → Kind} {P : Program}
-    {gt : List Instance} {Le : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)}
+    {gt : List Inst} {Le : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)}
     (h : lamsCheckC C S Te g P gt Le Cc = true) :
     lamsCheck C.names S Te g (K_of C) P gt Le Cc = true := by
   simp only [lamsCheckC, lamsCheck, List.all_eq_true] at h ⊢

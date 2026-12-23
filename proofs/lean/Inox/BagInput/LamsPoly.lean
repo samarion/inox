@@ -254,7 +254,7 @@ body have type parameters among `xs` and bags whose elements are of the coverage
 the types of the parameters don't mention `xs` and the body has no lambdas, so that the kinds of the
 closures that are compared are those of the entry. -/
 def lamPolyCheck (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 Re : InputRead)
-    (Gi Ge : List Instance) (Le : List LambdaEntry) (ps : List Param) (b : Expr) (ctx : List Param)
+    (Gi Ge : List Inst) (Le : List LambdaEntry) (ps : List Param) (b : Expr) (ctx : List Param)
     (xs : List Id) (c : LamCert) : Bool :=
   c.sub.isEmpty && lamCheckC C C.sig (closedElems C) g R0.program Gi Le ps b ctx c &&
     lamTypedCheck C.names R0.program Gi Re.program Ge [(.LambdaEntry ps b ctx, c)] &&
@@ -267,7 +267,7 @@ def lamPolyCheck (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 Re
 
 /-- `lamPolyCheck` of each entry of a certificate of lambdas with type parameters. -/
 def lamsPolyCheck (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 Re : InputRead)
-    (Gi Ge : List Instance) (Le : List LambdaEntry) (Cp : List (LambdaEntry × List Id × LamCert)) : Bool :=
+    (Gi Ge : List Inst) (Le : List LambdaEntry) (Cp : List (LambdaEntry × List Id × LamCert)) : Bool :=
   Cp.all fun p => match p.1 with
     | .LambdaEntry ps b ctx => lamPolyCheck C g R0 Re Gi Ge Le ps b ctx p.2.1 p.2.2
 
@@ -276,7 +276,7 @@ types of bodies under substitutions: where the body has the type `U0` at the sub
 the instances `Gi`, its type at a substitution `σ`, under any instances, is `U0` under `σ`, and where
 `σ` is declared, the encoded body has the encoding of that type at the encoded substitution, under
 some instances of the encoded program. -/
-def LamSubst (N : Bags.Names) (Pi Pe : Program) (Gi : List Instance) (ps : List Param) (b : Expr)
+def LamSubst (N : Bags.Names) (Pi Pe : Program) (Gi : List Inst) (ps : List Param) (b : Expr)
     (ctx : List Param) (c : LamCert) : Prop :=
   ∀ U0, type_of Pi Gi [] (lamBodyCtx [] ps ctx) b = some U0 → ∀ σ : List Param,
     (∀ gt0 U, instances_ok Pi gt0 gt0 = true → type_of Pi gt0 σ (lamBodyCtx σ ps ctx) b = some U →
@@ -292,11 +292,11 @@ variable {O : Oracle} {R0 Re : InputRead}
 /-- **The closures of a lambda with type parameters have encodings, from an entry of a certificate at
 the substitution `[]`.** -/
 theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : C.sig.funsAt = [])
-    {g : List (Id × Kind) → Expr → Kind} {Gi Ge : List Instance} {Le : List LambdaEntry}
+    {g : List (Id × Kind) → Expr → Kind} {Gi Ge : List Inst} {Le : List LambdaEntry}
     {ps : List Param} {b : Expr} {ctx : List Param} {xs : List Id} {c : LamCert}
     (hlc : lamPolyCheck C g R0 Re Gi Ge Le ps b ctx xs c = true)
     (hLS : LamSubst C.names R0.program Re.program Gi ps b ctx c) {tys : List TypeBinding}
-    (hT : TysAt O C.names (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys)) {gt : List Instance}
+    (hT : TysAt O C.names (TeOf (closedElems C)) (elemsAt C) tys (encTBs C.names tys)) {gt : List Inst}
     (hgt : instances_ok R0.program gt gt = true) :
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) R0.program gt [.LambdaEntry ps b ctx]
       (QLt O C.names R0.program Re.program Le) ps b tys := by
@@ -396,16 +396,16 @@ lambdas without type parameters (`lamsEncCheck`), and `Cp` for those with type p
 (`lamsPolyCheck`), with what `LamSubst` asks of the types of their bodies under substitutions. -/
 theorem lamsEnc_of_checks (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
-    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a) {G0 : List Instance}
+    (hW : ∀ a, lookup_sort R0.sorts C.names.wbag ≠ .Ok a) {G0 : List Inst}
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
-    {g : List (Id × Kind) → Expr → Kind} {Gi Ge : List Instance} {Le : List LambdaEntry}
+    {g : List (Id × Kind) → Expr → Kind} {Gi Ge : List Inst} {Le : List LambdaEntry}
     {Cc : List (LambdaEntry × LamCert)} (hlc : lamsEncCheck C g R0 Re Gi Ge Le Cc = true)
     {Cp : List (LambdaEntry × List Id × LamCert)} (hlp : lamsPolyCheck C g R0 Re Gi Ge Le Cp = true)
     (hLS : ∀ ps b ctx xs c, (LambdaEntry.LambdaEntry ps b ctx, xs, c) ∈ Cp →
       LamSubst C.names R0.program Re.program Gi ps b ctx c)
-    (hL : O.LamsIn R0.program (Cc.map Prod.fst ++ Cp.map Prod.fst)) {gt : List Instance}
+    (hL : O.LamsIn R0.program (Cc.map Prod.fst ++ Cp.map Prod.fst)) {gt : List Inst}
     (hgt : instances_ok R0.program gt gt = true) :
     LamsEnc O C R0 gt (QLD O R0.program Re.program Le R0.sorts C.names) := by
   intro ps b tys hd

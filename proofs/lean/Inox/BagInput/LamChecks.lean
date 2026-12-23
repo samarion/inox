@@ -27,8 +27,8 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 /-! ## Lemmas -/
 
-theorem funsOk_of_ok {P : Program} {g0 : List Instance} :
-    ∀ {gt : List Instance}, instances_ok P g0 gt = true → FunsOk P gt
+theorem funsOk_of_ok {P : Program} {g0 : List Inst} :
+    ∀ {gt : List Inst}, instances_ok P g0 gt = true → FunsOk P gt
   | [], _ => fun _ _ _ _ h => by cases h
   | .Instance g tps ts u :: gt, h => by
     simp only [instances_ok, Bool.and_eq_true] at h
@@ -51,7 +51,7 @@ theorem env_subst_encTBs {O : Oracle} (hO : O.Sound) (N : Bags.Names) :
     simp only [encTBs, encTB, env_subst, encParams, resolve_enc hO, env_subst_encTBs hO N rest]
 
 /-- Two lists of instances that `instances-ok` accepts give a body the same type. -/
-theorem type_of_unique {P : Program} {g1 g2 : List Instance} (h1 : instances_ok P g1 g1 = true)
+theorem type_of_unique {P : Program} {g1 g2 : List Inst} (h1 : instances_ok P g1 g1 = true)
     (h2 : instances_ok P g2 g2 = true) {sub ctx : List Param} {e : Expr} {T1 T2 : Ty}
     (e1 : type_of P g1 sub ctx e = some T1) (e2 : type_of P g2 sub ctx e = some T2) : T1 = T2 := by
   have a1 := type_of_mono (by rw [instL_append]; exact instAgree_append _ _) e1 (gt' := g1 ++ g2)
@@ -79,7 +79,7 @@ theorem optTyIs_eq : ∀ {o : Option Ty} {t : Ty}, optTyIs o t = true → o = so
 parameters, and its encoded body has, in the encoded program `Pe` under the instances `Ge`, at the
 encoded substitution and in the encoded context, the encoding of the type of the body of the entry
 in the input `Pi` under the instances `Gi`. -/
-def lamTypedCheck (N : Bags.Names) (Pi : Program) (Gi : List Instance) (Pe : Program) (Ge : List Instance)
+def lamTypedCheck (N : Bags.Names) (Pi : Program) (Gi : List Inst) (Pe : Program) (Ge : List Inst)
     (C : List (LambdaEntry × LamCert)) : Bool :=
   instances_ok Pi Gi Gi && instances_ok Pe Ge Ge &&
     C.all fun p => match p.1 with
@@ -106,7 +106,7 @@ def QLt (O : Oracle) (N : Bags.Names) (Pi Pe : Program) (Le : List LambdaEntry) 
           some (encTy N U)
 
 theorem lamEnc_mono {O : Oracle} {N : Bags.Names} {S : Sig} {T0 : Nat → Ty} {K : EncCfg} {P : Program}
-    {gt : List Instance} {L : List LambdaEntry}
+    {gt : List Inst} {L : List LambdaEntry}
     {QL1 QL2 : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
     {ps : List Param} {b : Expr} {tys : List TypeBinding}
     (hm : ∀ ctx ps' b' tys', mem_lambda ps b ctx L = true → QL1 ps b ctx tys ps' b' tys' →
@@ -119,8 +119,8 @@ theorem lamEnc_mono {O : Oracle} {N : Bags.Names} {S : Sig} {T0 : Nat → Ty} {K
 /-- `lamsCheck_sound` with `lamTypedCheck`: `LamEnc` with `QLt`. -/
 theorem lamsCheckT_sound {O : Oracle} (hO : O.Sound) {N : Bags.Names} {S : CSig} {S0 : Sig}
     (hS : S.sig.Grows S0) {Te : Types} {T0 : Nat → Ty} (he : ∀ i, erase (T0 i) = T0 i)
-    {g : List (Id × Kind) → Expr → Kind} {K : EncCfg} {P : Program} {gt : List Instance}
-    {Le L : List LambdaEntry} {C : List (LambdaEntry × LamCert)} {Pe : Program} {Gi Ge : List Instance}
+    {g : List (Id × Kind) → Expr → Kind} {K : EncCfg} {P : Program} {gt : List Inst}
+    {Le L : List LambdaEntry} {C : List (LambdaEntry × LamCert)} {Pe : Program} {Gi Ge : List Inst}
     (h : lamsCheck N S Te g K P gt Le C = true) (ht : lamTypedCheck N P Gi Pe Ge C = true)
     {ps : List Param} {b : Expr} {tys : List TypeBinding}
     (hTy : TysAt O N (TeOf Te) T0 tys (encTBs N tys))
@@ -286,12 +286,12 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 bindings make an instantiation that the certificate lists, have the encodings that `LamEnc` asks with `QLD`, which `admHooks_of` takes. -/
 theorem lamEncD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
-    (hcl : elemsClosedCheck C = true) {G0 : List Instance}
+    (hcl : elemsClosedCheck C = true) {G0 : List Inst}
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
-    {g : List (Id × Kind) → Expr → Kind} {gt : List Instance}
-    {Le Ls : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)} {Gi Ge : List Instance}
+    {g : List (Id × Kind) → Expr → Kind} {gt : List Inst}
+    {Le Ls : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)} {Gi Ge : List Inst}
     (hlc : lamsCheck C.names C.sig C.elems g (K_of C) R0.program gt Le Cc = true)
     (hlt : lamTypedCheck C.names R0.program Gi Re.program Ge Cc = true)
     {ps : List Param} {b : Expr} {tys : List TypeBinding} (hn : TysRel C.names tys (encTBs C.names tys))

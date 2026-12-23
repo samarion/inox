@@ -23,12 +23,12 @@ theorem freeTPs_append : ∀ ts us : List Ty, freeTPs (append_types ts us) = (fr
   | [], _ => by simp [append_types, freeTPs]
   | t :: ts, us => by simp only [append_types, freeTPs, freeTPs_append ts us, Bool.or_assoc]
 
-theorem find_instance_key : ∀ {gt : List Instance} {g : Id} {tps : List Ty} {g' : Id} {us ts : List Ty} {u : Ty},
+theorem find_instance_key : ∀ {gt : List Inst} {g : Id} {tps : List Ty} {g' : Id} {us ts : List Ty} {u : Ty},
     find_instance gt g tps = some (.Instance g' us ts u) → g' = g ∧ erase_all us = tps
   | [], _, _, _, _, _, _, h => by simp [find_instance] at h
   | .Instance h vs ws w :: gt, g, tps, g', us, ts, u, hf => by
     by_cases hm : h = g ∧ erase_all vs = tps
-    · simp only [find_instance, hm, and_self, ↓reduceDIte, Option.some.injEq, Instance.Instance.injEq] at hf
+    · simp only [find_instance, hm, and_self, ↓reduceDIte, Option.some.injEq, Inst.Instance.injEq] at hf
       obtain ⟨rfl, rfl, -, -⟩ := hf
       exact ⟨rfl, hm.2⟩
     · simp only [find_instance, hm, ↓reduceDIte] at hf
@@ -36,8 +36,8 @@ theorem find_instance_key : ∀ {gt : List Instance} {g : Id} {tps : List Ty} {g
 
 /-- The instances of the functions with type parameters of the coverage have as many type arguments
 as these have type parameters. -/
-def PolyArity (C : Coverage) (gt : List Instance) : Prop :=
-  ∀ g us ts u, Instance.Instance g us ts u ∈ gt → ∀ xs, polyOf C g = some xs → us.length = xs.length
+def PolyArity (C : Coverage) (gt : List Inst) : Prop :=
+  ∀ g us ts u, Inst.Instance g us ts u ∈ gt → ∀ xs, polyOf C g = some xs → us.length = xs.length
 
 theorem PolyArity.nil (C : Coverage) : PolyArity C [] := fun _ _ _ _ h => by cases h
 
@@ -91,7 +91,7 @@ theorem fitCheckP_of (h : fitCheck C R0 = true) : fitCheckP C R0 = true := by
 /-- **The calls of functions with type parameters**: where the instances are of `PolyArity`, the calls
 of the functions of `funFitsP` are in `sigOf C`. -/
 theorem callFit_poly (hf : R0.funs.all (funFitsP C) = true)
-    {gt : List Instance} (hgt : instances_ok R0.program gt gt = true) (har : PolyArity C gt) :
+    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (har : PolyArity C gt) :
     CallFit C gt := by
   have hfun := List.all_eq_true.1 hf
   intro g tps nm itps ts u hfi
@@ -181,7 +181,7 @@ theorem callFit_poly (hf : R0.funs.all (funFitsP C) = true)
 
 /-- **`Fit` with functions with type parameters**, at instances of `PolyArity`. -/
 theorem fit_of_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true)
-    {gt : List Instance} (hgt : instances_ok R0.program gt gt = true) (har : PolyArity C gt) :
+    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (har : PolyArity C gt) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheckP, Bool.and_eq_true] at hf
   exact fit_of_with hel hf.1 (callFit_poly hf.2 hgt har)

@@ -18,7 +18,7 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 /-- The computed hypotheses of `no_solution_of_checkVars`, each with its name. -/
-def varsChecks (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) :
+def varsChecks (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) :
     List (String × Bool) :=
   [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
     ("the elements of bags are those of the coverage", sigOfCheck C),
@@ -52,7 +52,7 @@ def varsChecks (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert)
       lamsPolyCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re LC.inst LC.instE LC.entries LC.poly)]
 
 /-- Whether the hypotheses of `no_solution_of_checkVars` that are computed hold. -/
-def checkVars (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) :
+def checkVars (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) :
     Bool :=
   (varsChecks L C G0 LC R0 Re).all (·.2)
 
@@ -64,7 +64,7 @@ bodies of lambdas with type parameters keep their types under substitutions (`La
 (`VarKeeps`). -/
 theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
     (hTW : ∀ Q, O.TypingWF Q) (hok : C.Ok) (hi : Re.interps = allInterps C R0 Re)
-    {G0 : List Instance} {LC : LamsCert} (h : checkVars L C G0 LC R0 Re = true)
+    {G0 : List Inst} {LC : LamsCert} (h : checkVars L C G0 LC R0 Re = true)
     (hA : ArityOk C R0)
     (hL : O.LamsIn R0.program LC.lams) (hLS : LC.Subst C.names R0.program Re.program) (hit : InputRead.InterpsTyped O R0) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re LC.entries) C R0 Re plain)

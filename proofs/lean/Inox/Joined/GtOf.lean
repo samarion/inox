@@ -68,21 +68,21 @@ end
 
 /-- The instance of the function `g` at the type arguments `tps`, from its declared types, as
 `instances-ok` takes them (`esubst`). -/
-def tcInstOf (fs : List FunDef) (g : Id) (tps : List Ty) : Option ((Id × List Ty × List Ty × Ty) × Expr × List (Id × Ty)) :=
+def tcInstOf (fs : List FunDef) (g : Id) (tps : List Ty) : Option ((Callee × List Ty × List Ty × Ty) × Expr × List (Id × Ty)) :=
   match lookup_fun fs g with
   | .Ok (.FunDef _ tparams _ pts r body) =>
     let σ := tparams.zip tps
     let s := esubst fun x => σ.lookup x
-    some ((g, tps, pts.map s, s r), body, σ)
+    some ((.DefinedFun g, tps, pts.map s, s r), body, σ)
   | _ => none
 
 /-- `k` rounds of adding the instances of the calls of the bodies of the instances. -/
 def tcInstIter (fs : List FunDef) (cs : List Constructor)
-    (ss : List ADTSort) : Nat → List (Id × List Ty × List Ty × Ty) → List (Id × List Ty) →
-    List (Id × List Ty × List Ty × Ty)
+    (ss : List ADTSort) : Nat → List (Callee × List Ty × List Ty × Ty) → List (Id × List Ty) →
+    List (Callee × List Ty × List Ty × Ty)
   | 0, GT, _ => GT
   | k + 1, GT, todo =>
-    let new := todo.filter fun (g, tps) => !GT.any fun q => q.1 == g && Inox.Lowered.tysEqB q.2.1 tps
+    let new := todo.filter fun (g, tps) => !GT.any fun q => q.1 == .DefinedFun g && Inox.Lowered.tysEqB q.2.1 tps
     let insts := new.filterMap fun (g, tps) => tcInstOf fs g tps
     if insts.isEmpty then GT
     else tcInstIter fs cs ss k (GT ++ insts.map (·.1))
@@ -90,28 +90,36 @@ def tcInstIter (fs : List FunDef) (cs : List Constructor)
 
 /-- The instances of `GT` are of functions of the program at their declared types, and have bodies
 that type check at their result types. -/
-def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty)) : Bool :=
-  GT.all fun q => match lookup_fun fs q.1 with
+def tcGtCheck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty)) : Bool :=
+  GT.all fun q => match q.1 with
+    | .UninterpretedFun _ => false
+    | .DefinedFun g => match lookup_fun fs g with
     | .Ok (.FunDef _ tparams ids pts r body) =>
       let s := esubst fun x => (tparams.zip q.2.1).lookup x
       ids.length == q.2.2.1.length && etysEq q.2.2.1 (pts.map s) && etyEq q.2.2.2 (s r) &&
+        declared_types ss q.2.1 &&
         match tcE cs ss GT (tparams.zip q.2.1)
           (ids.zip q.2.2.1) body with
         | some U => ebeq U (erase q.2.2.2)
         | none => false
     | _ => false
 
-theorem tcGtCheck_ok {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem tcGtCheck_ok {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     (h : tcGtCheck (progFuns P) (pCs P) (pSs P) GT = true) : GTOk P GT := by
   intro q hq
   have := List.all_eq_true.mp h q hq
+  obtain ⟨k, tps, Ts, U⟩ := q
+  cases k with
+  | UninterpretedFun => cases this
+  | DefinedFun g =>
+  dsimp only at this
   split at this
   rotate_left
   · cases this
   rename_i nm tparams ids pts r body hl
   simp only [Bool.and_eq_true, beq_iff_eq] at this
-  obtain ⟨⟨⟨hlen, hts⟩, hu⟩, hty⟩ := this
-  refine ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨ebeqs_sound hts, ebeq_sound hu⟩, ?_⟩
+  obtain ⟨⟨⟨⟨hlen, hts⟩, hu⟩, hd⟩, hty⟩ := this
+  refine ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨ebeqs_sound hts, ebeq_sound hu, hd⟩, ?_⟩
   split at hty
   · rename_i U hU
     rw [ebeq_sound hty] at hU
@@ -120,7 +128,7 @@ theorem tcGtCheck_ok {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
 
 /-- The instances that the body `b` of a lambda calls, if their bodies type check. -/
 def gtOf (fs : List FunDef) (cs : List Constructor)
-    (ss : List ADTSort) (b : Expr) : List (Id × List Ty × List Ty × Ty) :=
+    (ss : List ADTSort) (b : Expr) : List (Callee × List Ty × List Ty × Ty) :=
   let GT := tcInstIter fs cs ss (fs.length * 4 + 8) [] (tcCallsE cs ss [] b)
   if tcGtCheck fs cs ss GT then GT else []
 

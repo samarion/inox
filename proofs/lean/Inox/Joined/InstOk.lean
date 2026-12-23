@@ -11,15 +11,14 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-theorem instances_ok_mem {P : Program} {gt : List Instance} : ∀ {insts : List Instance},
+theorem instances_ok_mem {P : Program} {gt : List Inst} : ∀ {insts : List Inst},
     instances_ok P gt insts = true → ∀ i ∈ insts, instances_ok P gt [i] = true
   | [], _, _, hi => by cases hi
   | i :: rest, h, j, hj => by
-    simp only [instances_ok, Bool.and_eq_true] at h
+    have h' : instances_ok P gt [i] = true ∧ instances_ok P gt rest = true := by
+      cases i <;> simpa only [instances_ok, Bool.and_eq_true, Bool.and_true] using h
     rcases List.mem_cons.mp hj with rfl | hj
-    · cases j
-      simp only [instances_ok, Bool.and_true]
-      exact h.1
-    · exact instances_ok_mem h.2 j hj
+    · exact h'.1
+    · exact instances_ok_mem h'.2 j hj
 
 end Inox.Joined

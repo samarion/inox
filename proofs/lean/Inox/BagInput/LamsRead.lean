@@ -31,17 +31,17 @@ def inputLams (R : InputRead) : List LambdaEntry :=
       fun (ps, b, ctx) => .LambdaEntry ps b ctx
 
 /-- The instances of the functions `calls` and of those that their bodies call. -/
-def instsOf (R : InputRead) (calls : List (Id × List Ty)) : List Instance :=
+def instsOf (R : InputRead) (calls : List (Id × List Ty)) : List Inst :=
   (tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] calls).map
     fun (g, tps, ts, u) => .Instance g tps ts u
 
 /-- The instances that the bodies of the lambdas `Ls` call. -/
-def lamInsts (R : InputRead) (Ls : List LambdaEntry) : List Instance :=
+def lamInsts (R : InputRead) (Ls : List LambdaEntry) : List Inst :=
   instsOf R (Ls.flatMap fun | .LambdaEntry _ b _ => tcCallsE R.ctors R.sorts [] b)
 
 /-- An instance of each function of `R0` in `Re`, at integers for the type parameters, and those that
 the bodies of these call, but of the functions that have none (`stuckFns`). -/
-def funInsts (R0 Re : InputRead) : List Instance :=
+def funInsts (R0 Re : InputRead) : List Inst :=
   let stuck := Inox.Joined.stuckFns Re.funs Re.ctors Re.sorts Re.funs.length
   (instsOf Re (R0.funs.map fun | .FunDef g tparams _ _ _ _ => (g, tparams.map fun _ => .IntegerType))).filter
     fun | .Instance g _ _ _ => !stuck.contains g
@@ -53,7 +53,7 @@ def capturedKinds (C : Coverage) (ps : List Param) (b : Expr) (ctx : List Param)
       if occurs_free x (.Lambda ps b) then (pkind C [] (erase t)).map (x, ·) else none
 
 /-- The encoding of the lambda `ps`, `b` of the input among the lambdas `Le` of the encoded input. -/
-def lamCertOf (C : Coverage) (R0 : InputRead) (Gi : List Instance) (Le : List LambdaEntry) (ps : List Param)
+def lamCertOf (C : Coverage) (R0 : InputRead) (Gi : List Inst) (Le : List LambdaEntry) (ps : List Param)
     (b : Expr) (ctx : List Param) : Option LamCert :=
   let ks := capturedKinds C ps b ctx
   Le.findSome? fun
@@ -84,7 +84,7 @@ end
 
 /-- The type parameters of the entry `ps`, `b`, `ctx` of the input: those of the types of its parameters, of
 its context and of its body. -/
-def entryTps (R0 : InputRead) (Gi : List Instance) (ps : List Param) (b : Expr) (ctx : List Param) : List Id :=
+def entryTps (R0 : InputRead) (Gi : List Inst) (ps : List Param) (b : Expr) (ctx : List Param) : List Id :=
   (tpsOfP ps ++ tpsOfP ctx ++ ((type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b).map tpsOf).getD []).eraseDups
 
 /-- The certificate of the lambdas of the input. A lambda without an encoding gets one that no check

@@ -466,7 +466,7 @@ theorem le_map_remove {k : Value} : ∀ {xs : List MapEntry},
     rw [map_remove, map_remove]
     le_step (hve x k)
     split
-    · exact Le.refl _
+    · exact le_map_remove (xs := rest)
     · le_step (le_map_remove (xs := rest)); exact Le.refl _
 
 omit hO in
@@ -491,7 +491,7 @@ theorem le_bag_remove {v : Value} : ∀ {xs : List BagEntry},
     rw [bag_remove, bag_remove]
     le_step (hve x v)
     split
-    · exact Le.refl _
+    · exact le_bag_remove (xs := rest)
     · le_step (le_bag_remove (xs := rest)); exact Le.refl _
 
 omit hO in

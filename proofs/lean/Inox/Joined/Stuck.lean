@@ -641,9 +641,9 @@ def stuckFns (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) : Na
 
 /-- Consistent instances have none of the functions `stuckFns`. -/
 theorem stuckFns_no_instance {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+    {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
     (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true) : ∀ (n : Nat) (g : Id),
-    g ∈ stuckFns fs cs ss n → ∀ us ts u, Instance.Instance g us ts u ∉ gt
+    g ∈ stuckFns fs cs ss n → ∀ us ts u, Inst.Instance g us ts u ∉ gt
   | 0, _, h => by simp [stuckFns] at h
   | n + 1, g, h => by
     intro us ts u hm

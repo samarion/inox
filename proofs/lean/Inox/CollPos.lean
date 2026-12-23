@@ -88,7 +88,7 @@ end Needs
 /-! ## Elements of sets and maps that type check -/
 
 section Admissible
-variable {L : List LambdaEntry} {gt : List Instance}
+variable {L : List LambdaEntry} {gt : List Inst}
 
 theorem all_check_at {A : Ty} {x : Value} : ∀ {xs ys : List Value}, equiv_values xs ys = true →
     all_check O P gt L A ys = true → x ∈ xs → ∃ y, equiv_value x y = true ∧ value_checks O P gt L A y = true
