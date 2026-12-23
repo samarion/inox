@@ -3424,6 +3424,15 @@ theorem smKindIs_eq {τ : List (Id × Id)} {ds : Id → Bool} {T : Ty} {k : LK}
   · simp only [Bool.and_eq_true, beq_iff_eq] at h; obtain ⟨rfl, rfl⟩ := h; assumption
   · cases h
 
+/-- The kind of a typing symbol of the type `T`, which is of no type parameter: that of the sets and maps
+of the query (`smKind`), and for rounding modes and floating-point numbers that of their codes and
+bits, which the predicates of refinements of these are lowered at. -/
+def symTyKind (τ : List (Id × Id)) (ds : Id → Bool) (T : Ty) : LK :=
+  (smKind τ ds (smBase T)).getD (match baseTy T with
+    | .RoundingModeType => .rm
+    | .FPType e s => .fp e s
+    | _ => kindOfTy T)
+
 /-- A typing symbol of the kind of the wrapper `c` of a type parameter, whose parameter is the
 datatype `s` of `c`, which wraps the integers (`wrapOk`) and whose field has no refinement. -/
 def wrapSymOk (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (A : Ty) : Bool :=
@@ -4422,10 +4431,9 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
         -- the function values of the reading with the hints for them, at any graph (`LK.like`)
         | some { params := [(_, .FunctionType As _)], .. } => .fn "" As.length
         | _ => if L.decTy R T && R.guardTys.any (tyEq 100 · T) then valK L.τ (L.elemData R) T
-          else (smKind L.τ (L.elemData R) (smBase T)).getD (kindOfTy T)
+          else symTyKind L.τ (L.elemData R) T
     pure (g, k, T)
-  let L := { L with tys := tys.filter fun t => tysCheck R r L t &&
-    (!parOnly t.2.2 || R.guardTys.any (tyEq 100 · t.2.2)) }
+  let L := { L with tys := tys.filter (tysCheck R r L) }
   -- the element and the rest of the unfolded typings of the sets of the input in the query
   let sd := ((queryOf r.tuples (appIds r) r.query).flatMap (sdOf 8)).filterMap fun (q, e, rest) =>
     (R.vars.find? fun (x, _) => match L.ctx R x with
@@ -5938,7 +5946,7 @@ def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSte
   let Qt := queryOf r.tuples (appIds r) r.query
   let kindAt (T : Ty) : LK := match wrapTy L.τ T with
     | some c => .wrap c
-    | none => (smKind L.τ (L.elemData R) (smBase T)).getD (kindOfTy T)
+    | none => symTyKind L.τ (L.elemData R) T
   -- the function values of a path are of the kind that the path is lowered at
   let kindOf (p : Expr) (T : Ty) : LK := if !isFnTy T then kindAt T else
     match Inox.Lowered.lower (L.sig R) L.lamCode 1000 (L.ctx R) p with

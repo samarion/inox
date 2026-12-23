@@ -172,6 +172,7 @@ mutual
 the kinds that may have codes of function values, and none for those that do. -/
 def boundK : LK → Option LK
   | .data _ | .code _ => some .any
+  | .mmap (.prim p) (.prim q) => some (.mmap (.prim p) (.prim q))
   | .fn _ _ | .map _ _ | .mmap _ _ => none
   | .tuple ks => (boundKs ks).map .tuple
   | .tupd c ks => (boundKs ks).map (.tupd c)
@@ -188,6 +189,7 @@ mutual
 /-- The kinds whose lowerings, where some codes of function values are left out, are lowerings with
 all the codes. -/
 def monoK : LK → Bool
+  | .set (.prim _) | .mset (.prim _) | .map (.prim _) (.prim _) | .mmap (.prim _) (.prim _) => true
   | .fn _ _ | .map _ _ | .mmap _ _ | .set _ | .mset _ => false
   | .tuple ks | .tupd _ ks => monoKs ks
   | _ => true
@@ -223,6 +225,9 @@ structure BuildSig where
   known : List (List SmtTerm × TRef) := []
   /-- the functions of the query that give the constant map of their argument -/
   consts : Id → Bool := fun _ => false
+  /-- the predicates that have a Boolean value where the variables of the context have values of their
+  types (`BoolsOk`) -/
+  bools : List TypeBinding → List CVar → Expr → Bool := fun _ _ _ => false
   apps : AppWays := fun _ _ _ _ => []
 
 /-- The conditions under which a term may not hold a value of a type, at a kind, in several ways, for
@@ -410,6 +415,10 @@ def anyTos : List LK → List Ty → Bool
   | _, _ => false
 end
 
+/-- The negation of the predicate `p`, where it has a Boolean value. -/
+def boolNeg (c : BuildSig) (tenv : List TypeBinding) (ctx : List CVar) (p : Expr) : List SmtTerm :=
+  if c.bools tenv ctx p then (c.pr tenv ctx (.Not p)).head?.toList else []
+
 /-- One step of `build`, without the typing symbols of `T` itself. -/
 def buildStep (c : BuildSig) (rec : Alts) : Alts := fun k full tenv ctx z T A =>
   if leafOk k T A then [[]] else
@@ -420,7 +429,7 @@ def buildStep (c : BuildSig) (rec : Alts) : Alts := fun k full tenv ctx z T A =>
       match (negs tenv.isEmpty c.funs c.fk 32 (ctxK tenv ctx') p).bind
           (allSome fun q => ((c.pr tenv ctx' q).head?.map ([·]))) with
       | some ts => (rec k true tenv ctx z U A).map (· ++ ts)
-      | none => []
+      | none => (boolNeg c tenv ctx' p).flatMap fun t => (rec k true tenv ctx z U A).map (· ++ [t])
     | none => []
   | .TypeParameter x, A => match lookup_type tenv x with
     | some (.TypeBinding _ U uenv) => rec k full uenv [] z U A
@@ -571,6 +580,13 @@ def Got (D : List Data) (O : Oracle) (P : Program) (K : Id → Option Id) (C : C
   ∃ v w, __smtx_model_eval M z = trV D w ∧ (full = true → HasV D w A) ∧
     O.has_type P E v T = true ∧ VK K C k v w
 
+/-- The predicates that `bools` accepts have a Boolean value, where the variables of the context have
+values of their types. -/
+def BoolsOk (D : List Data) (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
+    (M : SmtModel) (bools : List TypeBinding → List CVar → Expr → Bool) : Prop :=
+  ∀ tenv ctx bs p, bools tenv ctx p = true → CtxOk D O P K C CT M tenv ctx bs →
+    ∃ b, Evs O P (.Env tenv bs) p (.BoolV b)
+
 /-- One of the conditions holds, or the term holds a value of the type. -/
 def RecOk (D : List Data) (O : Oracle) (P : Program) (K : Id → Option Id) (C : Codes) (CT : DCodes)
     (M : SmtModel) (rec : Alts) : Prop :=
@@ -581,6 +597,18 @@ def RecOk (D : List Data) (O : Oracle) (P : Program) (K : Id → Option Id) (C :
 theorem vrK_iff {K : Id → Option Id} {k : LK} (h : vrK k = true) {v w : Value} :
     VK K C k v w ↔ VR K C v w := by
   cases k <;> first | exact Iff.rfl | simp [vrK] at h
+
+/-- A primitive value has no codes. -/
+theorem df_primK {p : PK} {v w : Value} : DF CT (EK.prim p).lk v w := by
+  cases p <;> (refine .other ?_ ?_ ?_ <;> simp [EK.lk])
+
+/-- A map of primitive keys and values is lowered to the same whatever the codes. -/
+theorem mmap_prim_ok {K : Id → Option Id} {C1 C2 : Codes} {p q : PK} {v w : Value}
+    (h : VK K C1 (.mmap (.prim p) (.prim q)) v w) : VK K C2 (.mmap (.prim p) (.prim q)) v w CT := by
+  cases v <;> cases w <;> try exact (h : False).elim
+  obtain ⟨hd, ys, hsub, hst, hes, -⟩ := h
+  exact ⟨hd, ys, hsub, fun k => ⟨⟨(hst k).1.1, .inr fun _ _ => df_primK⟩, (hst k).2⟩, hes,
+    .inr ⟨pwE_mono (fun _ _ _ => trivial) (fun _ _ _ => df_primK) hes, df_primK⟩⟩
 
 mutual
 theorem boundK_ok {K : Id → Option Id} : ∀ {k k' : LK} {v w : Value}, boundK k = some k' →
@@ -595,11 +623,15 @@ theorem boundK_ok {K : Id → Option Id} : ∀ {k k' : LK} {v w : Value}, boundK
     cases v <;> cases w <;> first
       | exact (hv : False).elim
       | exact ⟨⟨hv.1, (boundKs_ok h hv.2).1⟩, hv.1, (boundKs_ok h hv.2).2⟩
+  | .mmap a b, _, v, w, h, hv => by
+    cases a <;> cases b <;> simp only [boundK, reduceCtorEq, Option.some.injEq] at h
+    subst h
+    exact ⟨hv, mmap_prim_ok hv⟩
   | .set _, _, v, w, h, hv | .mset _, _, v, w, h, hv => by
     simp only [boundK, Option.some.injEq] at h
     subst h
     cases v <;> cases w <;> exact ⟨hv, hv⟩
-  | .fn _ _, _, _, _, h, _ | .map _ _, _, _, _, h, _ | .mmap _ _, _, _, _, h, _ => by
+  | .fn _ _, _, _, _, h, _ | .map _ _, _, _, _, h, _ => by
     simp [boundK] at h
   | .data _, _, _, _, h, hv | .code _, _, _, _, h, hv | .int, _, _, _, h, hv | .prim, _, _, _, h, hv
   | .any, _, _, _, h, hv | .wrap _, _, _, _, h, hv | .bool, _, _, _, h, hv
@@ -632,8 +664,16 @@ theorem monoK_ok {K : Id → Option Id} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
     cases v <;> cases w <;> first | exact (hv : False).elim | exact monoKs_ok hle h hv
   | .tupd _ ks, v, w, h, hv => by
     cases v <;> cases w <;> first | exact (hv : False).elim | exact ⟨hv.1, monoKs_ok hle h hv.2⟩
-  | .set _, _, _, h, _ | .mset _, _, _, h, _ | .fn _ _, _, _, h, _ | .map _ _, _, _, h, _
-  | .mmap _ _, _, _, h, _ => by simp [monoK] at h
+  | .set e, v, w, h, hv | .mset e, v, w, h, hv => by
+    cases e <;> simp only [monoK, Bool.false_eq_true] at h
+    cases v <;> cases w <;> exact hv
+  | .mmap a b, _, _, h, hv => by
+    cases a <;> cases b <;> simp only [monoK, Bool.false_eq_true] at h
+    exact mmap_prim_ok hv
+  | .map a b, v, w, h, hv => by
+    cases a <;> cases b <;> simp only [monoK, Bool.false_eq_true] at h
+    cases v <;> cases w <;> exact hv
+  | .fn _ _, _, _, h, _ => by simp [monoK] at h
   | .data _, _, _, _, hv | .code _, _, _, _, hv | .int, _, _, _, hv | .prim, _, _, _, hv
   | .any, _, _, _, hv | .bool, _, _, _, hv | .bv _ _, _, _, _, hv | .real, _, _, _, hv
   | .str, _, _, _, hv => (vrK_iff rfl).mpr (vr_mono hle ((vrK_iff rfl).mp hv))
@@ -1494,10 +1534,31 @@ theorem leafOk_ok {D : List Data} {P : Program} {K : Id → Option Id} {E : Env}
     · cases h
   · cases h
 
+omit hO hTW in
+/-- The negation that `boolNeg` gives of a predicate holds, or the predicate does. -/
+theorem boolNeg_ok {P : Program} (hpr : PredEvalOk c.data O P c.names C CT M c.pr)
+    (hbl : BoolsOk c.data O P c.names C CT M c.bools) {tenv : List TypeBinding} {ctx : List CVar}
+    {bs : List Binding} (hc : CtxOk c.data O P c.names C CT M tenv ctx bs) {p : Expr} {t : SmtTerm}
+    (ht : t ∈ boolNeg c tenv ctx p) :
+    __smtx_model_eval M t = .Boolean true ∨ Evs O P (.Env tenv bs) p (.BoolV true) := by
+  unfold boolNeg at ht
+  split at ht
+  swap
+  · cases ht
+  next hk =>
+  obtain ⟨b, m, hm⟩ := hbl _ _ _ _ hk hc
+  cases b with
+  | true => exact .inr ⟨m, hm⟩
+  | false =>
+    obtain ⟨m, hm⟩ := evs_not ⟨m, hm⟩
+    exact .inl (hpr tenv _ _ _ hc ⟨m, Inox.FMono.ftruth_of_bool hm⟩ t
+      (List.mem_of_mem_head? (Option.mem_toList.mp ht)))
+
 /-- One step of `build` is sound where the steps under it are. -/
 theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hbl : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.bools)
     {Pq : Program} {Gr : Graph} {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       Gr g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
@@ -1537,7 +1598,18 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
         obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp hl
         exact .inl ⟨t, List.mem_append_right _ (hsub (List.mem_singleton_self _)),
           hpr tenv _ _ _ hc' ⟨m, Inox.FMono.ftruth_of_bool hm⟩ t (List.mem_of_mem_head? ht)⟩
-    · cases hG
+    · obtain ⟨t, ht, hG⟩ := List.mem_flatMap.mp hG
+      obtain ⟨G1, hG1, rfl⟩ := List.mem_map.mp hG
+      rcases hrec _ _ _ _ _ _ _ _ _ hc hz hG1 with ⟨g, hg, hgt⟩ | ⟨v, w, he, hf, hT, hr⟩
+      · exact .inl ⟨g, List.mem_append_left _ hg, hgt⟩
+      have hc' : CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv
+          (⟨y, k', U, A, z⟩ :: ctx) (.Binding y v :: bs) :=
+        have hr' := boundK_ok hk' hr
+        ⟨rfl, ⟨w, he, hf rfl, ⟨hT, hr'.1⟩, hr'.2⟩, hc⟩
+      rcases boolNeg_ok hpr hbl hc' ht with h | ⟨m, hm⟩
+      · exact .inl ⟨t, List.mem_append_right _ (List.mem_singleton_self _), h⟩
+      · exact .inr ⟨v, w, he, fun _ => hf rfl,
+          (has_type_ref hO hTW).mpr ⟨hT, holds_of_feval hO hTW hm⟩, hr⟩
   · -- a type parameter
     next x =>
     split at hG
@@ -1609,6 +1681,7 @@ theorem buildStep_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
 theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
     (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hbl : BoolsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.bools)
     {Pq : Program} {G : Graph} {CF : Ty → Codes}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
@@ -1630,8 +1703,8 @@ theorem build_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
         rw [Bool.not_eq_true] at hf
         subst hf
         exact symAlts_ok hO hTW hG hle hcalls hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hG hcalls hcs
-        (build_ok hty hwf hD hfk hpr hG hle hcalls hknown hcs n) _ _ _ _ _ _ _ _ _ hc hz hL
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hbl hG hcalls hcs
+        (build_ok hty hwf hD hfk hpr hbl hG hle hcalls hknown hcs n) _ _ _ _ _ _ _ _ _ hc hz hL
 
 
 end

@@ -516,7 +516,9 @@ only. It does, and `reachedCheckU` decides it:
   without a guard of the symbols that are not Booleans in place
   (`plainSubst`, `plainSubst_sound`): a fact states the value of the
   application of a lambda as the local symbol of its body, where the clause
-  of the closure states it as the body.
+  of the closure states it as the body. In both, the fields are also put in place of
+  their selections from the constructions that the definitions put under them (`selAll`,
+  `Inox/SelFold.lean`).
   The counterexample `(=> g (= c u))` of a quantifier
   that the query negates defines its symbol `c`, a fresh-symbol step, and the
   source expressions have `u` in its place (`cxDefs`), so that the constants of

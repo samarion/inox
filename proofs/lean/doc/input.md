@@ -1496,14 +1496,23 @@ arguments: those of the typing symbols, and the codes of the uninterpreted funct
 A body with an expression that `valC`
 has no case for, such as a division or a selection of a field, gets no such calls.
 
-A predicate that calls uninterpreted functions, itself or through definitions, has a value then, too
-(`kindU`, `kindU_ok`, [`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)), so a term is of a
-refinement by it where the predicate is true of the term. The checker takes the clauses that say so
-(`typsX`, `typsX_hold`): with them it knows the terms that are in the domain of a quantifier over such a
-refinement, and has the instances at them. `kindU` has the fragment of integers and Booleans, and
-the uninterpreted functions whose parameters are of these types without refinements. It has no case
-for assumptions, so a predicate that both assumes and calls an uninterpreted function gets no such
-clause.
+Predicates of strings, bit-vectors, reals and rounding modes, and those that call uninterpreted
+functions, themselves or through definitions, have a Boolean value where their expressions have values of
+their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A term is
+then of a refinement by such a predicate unless the negation of the predicate is true of the term
+(`boolNeg`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)). The checker takes the clauses
+that say so (`typsX`, `typsX_hold`,
+[`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)): with them it knows the terms that are in the
+domain of a quantifier over such a refinement, and has the instances at them. The same conditions
+type the arguments of uninterpreted functions and of function values (`appBuild`,
+[`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)), along with the typings that the
+typing symbols of the query give (`symRefs`).
+
+The constant maps of the query are calls of a function that the checker declares, as Logos doesn't
+read them, and the steps of a proof that select from one are steps that it trusts. The equations of
+these selections with the values of the maps hold where the graph answers the calls with the constant
+maps, and the checker takes them as clauses (`constSelects`,
+[`Joined/ConstSelect.lean`](../Inox/Joined/ConstSelect.lean)).
 
 The values that `admissible` admits at a type are exactly the values of type-checked closures at
 the type without refinements (`admissible_iff_tcv`,

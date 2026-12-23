@@ -188,24 +188,25 @@ end Sound
 /-! ## The calls -/
 
 /-- The guards of the candidates `C` that apply the function value of the term `t`, of the type `T`
-unless one of the conditions `G` holds, where the terms `known` hold values of their types. -/
-def totalAt (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (C : List SmtTerm)
-    (G : List SmtTerm) (t : TRef) : List (SmtTerm × SmtTerm) :=
+unless one of the conditions `G` holds, where the terms `known` hold values of their types and `c` builds the
+conditions of the arguments. -/
+def totalAt (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig)
+    (known : List TRef) (C : List SmtTerm) (G : List SmtTerm) (t : TRef) : List (SmtTerm × SmtTerm) :=
   match fnParts t.T with
   | none => []
-  | some (ps, _, _) => C.flatMap fun c => match smtArgs c with
+  | some (ps, _, _) => C.flatMap fun a => match smtArgs a with
     | [] => []
     | z :: us => if z = t.z then
-        match (sigsR r).find? fun s => decide (smtHead c = .UConst (nm s.name) (s.toDef (dataOf r)).ty)
+        match (sigsR r).find? fun s => decide (smtHead a = .UConst (nm s.name) (s.toDef (dataOf r)).ty)
           with
         | none => []
         | some s =>
           match (appHead (dataOf r) s us.length t.k).bind (L.sig R).apps, s.params.map Prod.snd with
           | some (ks, _), A0 :: As =>
             if tyBeq A0 t.A && (s.app || !s.prop) && linkKindTo R r L t.tenv t.T t.k t.k &&
-                argsTyped (dataOf r) us As && decide (spine (smtHead c) (z :: us) = c) then
-              (argAlts (linkBuild R r L) R.total (linkKindTo R r L) known t.tenv t.ctx ps As ks us).map
-                fun (G', _) => (guardOf (G ++ G'), c)
+                argsTyped (dataOf r) us As && decide (spine (smtHead a) (z :: us) = a) then
+              (argAlts c R.total (linkKindTo R r L) known t.tenv t.ctx ps As ks us).map
+                fun (G', _) => (guardOf (G ++ G'), a)
             else []
           | _, _ => []
       else []
@@ -218,14 +219,15 @@ def totalApps (R : InputRead) (r : TermSteps) (L : Link) (C : List SmtTerm)
   if R.total && !C.isEmpty && realFreeB (dataOf r) then
     let ts := typedAll R r L J [] [] []
     let known := ts.filterMap fun (G, t) => if G.isEmpty then some t else none
-    (ts.flatMap fun (G, t) => totalAt R r L known C G t).eraseDups
+    let c := appBuild R r L ts []
+    (ts.flatMap fun (G, t) => totalAt R r L c known C G t).eraseDups
   else []
 
 theorem totalApps_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (C : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
     totalApps { R with interps := is } r L C J = totalApps R r L C J := by
-  unfold totalApps totalAt linkBuild
-  rw [linkPredEval_interps, typedAll_interps]
+  unfold totalApps totalAt
+  simp only [typedAll_interps, appBuild_interps, linkKindTo_interps]
   rfl
 
 section Sound
@@ -246,10 +248,10 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
-    {J : List (SmtTerm × SmtTerm)}
+    (hit : R.InterpsTyped O) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (totalApps R r L C J) := by
-  have hall := typedAll_ok hO hRsp hTW hty hsrc hP hG hL hV hM hsat hJ (B := []) (ls := []) (ws := [])
+  have hall := typedAll_ok hO hRsp hTW hty hsrc hP hG hL hV hM hsat hit hJ (B := []) (ls := []) (ws := [])
     (fun _ h => absurd h List.not_mem_nil) (fun _ h => absurd h List.not_mem_nil)
     (fun _ h => absurd h List.not_mem_nil)
   have hk : RefsHold (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
@@ -262,13 +264,16 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     exact (hall _ _ h0).resolve_left fun ⟨_, h, _⟩ => List.not_mem_nil h
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hsat.1
   have hFo := foData_of_source hsrc
+  have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
+  have happs := linkApps_ok hO hRsp hTW hty hsrc' hP hL hM (A := []) fun _ h => absurd h List.not_mem_nil
   have hS := sigOk_of_check hD hFo hsrc.1.1.1.2
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).ctors (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
-    build_ok (c := linkBuild R r L) hO hTW hty hsat.1 hD (fkOf_ok false _) hpr hG fnCodes_le (hM.1 2)
-      (fun _ _ h => absurd h List.not_mem_nil) hL.consts
+      (linkCT O (linkCd O R.program) R L) M 
+        (build (appBuild R r L (typedAll R r L J [] [] []) []) n) :=
+    build_ok (c := appBuild R r L (typedAll R r L J [] [] []) []) hO hTW hty hsat.1 hD
+      (fkOf_ok false _) hpr (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) hG fnCodes_le (hM.1 2) hall hL.consts
   rintro ⟨gd, c⟩ hq hgd
   unfold totalApps at hq
   split at hq
@@ -325,7 +330,8 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       simp only [List.map_cons, List.cons.injEq] at hps
       obtain ⟨-, rfl⟩ := hps
       exact argsTyped_ok hty hD hrf hsat.1 hat fun p hp => hpp p (List.mem_cons_of_mem _ hp)
-  rcases argAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr appsOk_nil
+  rcases argAlts_ok (c := appBuild R r L (typedAll R r L J [] [] []) []) hO hTW (fkOf_ok false _) hpr
+    (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) happs
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
     (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩

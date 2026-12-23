@@ -3594,7 +3594,13 @@ theorem guardedSubst_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel}
   · next g φ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨⟨⟨_, hg⟩, hφ⟩, hnb⟩, hent⟩ := h
-    have he := entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK hent
+    have he : __smtx_model_eval M (.imp (__eo_to_smt g) (substN (guardedBindings r.fresh g)
+        ((guardedBindings r.fresh g).length + 1) (__eo_to_smt φ))) = SmtValue.Boolean true := by
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at hent
+      rcases hent with hent | ⟨-, hent⟩
+      · exact entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK hent
+      · have := entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK hent
+        simpa only [__smtx_model_eval, eval_selAll hty hsat.1] using this
     obtain ⟨bg, hbg⟩ := eval_bool hty hsat.1 hg
     obtain ⟨bφ, hbφ⟩ := eval_bool hty hsat.1 hφ
     show __smtx_model_eval M (__eo_to_smt (mkImp g φ)) = _
@@ -3634,7 +3640,13 @@ theorem plainSubst_sound (hty : LogosTyping) {r : TermSteps} {M : SmtModel}
     __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   simp only [plainSubst, Bool.and_eq_true] at h
   obtain ⟨⟨⟨_, _⟩, hnb⟩, hent⟩ := h
-  have he := entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK hent
+  have he : __smtx_model_eval M (substN (valueBindings r.fresh) 4 (__eo_to_smt t)) =
+      SmtValue.Boolean true := by
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at hent
+    rcases hent with hent | ⟨-, hent⟩
+    · exact entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK hent
+    · rw [← eval_selAll hty hsat.1]
+      exact entailedBy_sound hty (eqs := []) (fun e he => by cases he) hsat.1 hC hK hent
   have hσ : ∀ e ∈ valueBindings r.fresh, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
       M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2 := by
     intro e he'
