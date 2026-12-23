@@ -411,6 +411,53 @@ theorem quotClasses_vars {vs' : List Value}
     exact quotClasses_low H.toQuotBase h1 h2 h3 h5 h6 h7 h8 h13 hu hv' hT
   · exact (hP _ hy hyc v hv).2.2 q h rfl
 
+/-- The variables of the query whose values are those of sets of the input, and the variables of the rests
+of the sets whose typings the query unfolds. -/
+def ownSetVars (R : InputRead) (r : TermSteps) (L : Link) : List Id :=
+  ((queryVars r).map Prod.fst).filter fun y =>
+    R.vars.any (fun (x, _) => match L.ctx R x with
+      | some (.Variable y', _) => y' == y
+      | _ => false) ||
+    ((setPartsR r).any (fun t => y == t.2.1 || y == t.2.2) && (queryVars r).all fun p => p.1 != y ||
+      match p.2 with
+      | .SetType A => setElTy R r L A
+      | _ => true)
+
+/-- The elements of the sets `ownSetVars` of values of the datatype of a quotient are their own classes. -/
+theorem quotClasses_sets {vs' : List Value}
+    (H : QuotCtx (cmpSorts R.program) O R r L Q es F (OwnClass O R r L Q es F) vs')
+    {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es) {bs' : List Binding}
+    (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs') {y : Id} (hy : y ∈ ownSetVars R r L)
+    (hyT : (y, Ty.SetType (.ADTType q.d [])) ∈ queryVars r) {B : Ty} {xs : List Value}
+    (hv : lookup_var bs' y = .Ok (.SetV B xs))
+    (hT : HasV (dataOf r) (.SetV B xs) (.SetType (.ADTType q.d []))) :
+    ∀ x ∈ xs, Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R L Q es F) O
+      (linkProgram R r L) q x x := by
+  obtain ⟨bs, bs1, e1, hE, hP⟩ := H.vars
+  rw [hbs] at e1; cases e1
+  have hy := (List.mem_filter.mp hy).2
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at hy
+  rcases hy with hy | ⟨hp, hall⟩
+  · obtain ⟨⟨x, T⟩, hx, hc⟩ := List.any_eq_true.mp hy
+    dsimp only at hc
+    split at hc
+    · next y' k he =>
+      simp only [beq_iff_eq] at hc
+      subst hc
+      obtain ⟨u, -, hu, v', hv', h0⟩ := hE x _ _ he
+      have h0 := h0 0 (Int.le_refl _)
+      rw [fevalA] at h0
+      cases hv.symm.trans h0
+      exact fun x' hx' => ownClass_set H.toQuotBase x _ k u _ _ (List.mem_map_of_mem hx) he hyT hu hv' hT
+        B xs rfl x' hx' q h rfl
+    · cases hc
+  · have hn : (y, Ty.SetType (.ADTType q.d [])) ∉ coreVars r := fun hm => by
+      have := (List.mem_filter.mp hm).2
+      simp [hp] at this
+    have hA := List.all_eq_true.mp hall _ hyT
+    simp only [bne_self_eq_false, Bool.false_or] at hA
+    exact fun x hx => (hP _ hyT hn _ hv).2.2 hA B xs rfl x hx q h rfl
+
 end
 
 end Inox.Joined

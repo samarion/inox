@@ -185,6 +185,7 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
     (linkCodes E O R.program (linkCd O R.program)) (linkVals E O R L es F)
     (linkCT O (linkCd O R.program) R L)
   held : HeldOn (linkSrc E O R F) R.funs R.sorts
+  typing : ∀ g ∈ typingSyms r L, linkGraph E O R L Q es F g = none
 
 /-- What a solution `vs'` of the query, which comes from one of the input, has besides (`QuotBase`): its
 values are those that the ones `bs` of the variables of the input are lowered to, and `Own` holds of
@@ -479,6 +480,17 @@ theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     firstOrder_lowers hO hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
       fun f o g ks k h _ => (hfn f o g ks k h).2
   have hrepK := repKinds_typed (Cd := Cd) hTW hO hQ hK (fun _ => .rfl) hS hcmp hA.laws
+  have hGt : ∀ g ∈ typingSyms r L, G g = none := by
+    intro g hg
+    obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
+    have hs := (List.mem_filter.mp hs).2
+    simp only [Bool.and_eq_true, hQL, Option.all_some, List.all_eq_true, bne_iff_ne] at hs
+    refine (hno0 _ (by simpa using hs.2)).trans (appsBy_none ?_)
+    cases ha : (L.sig R).apps s.name with
+    | none => rfl
+    | some p =>
+      obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO ha
+      exact absurd rfl (hs.1.2 _ hx)
   have hBase : QuotBase E O R r L Q es F := {
     hyps := {
       sound := hO, kinds := hQ, reps := hrepK, laws := hA.laws, ctors := hsig.ctors, rep := hCrep
@@ -496,18 +508,8 @@ theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     held := heldOn_srcGraph fun f hf => ⟨by
       have := q5 f (List.contains_iff_mem.mp hf)
       rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
-      exact this, rfl⟩ }
-  have hGt : ∀ g ∈ typingSyms r L, G g = none := by
-    intro g hg
-    obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
-    have hs := (List.mem_filter.mp hs).2
-    simp only [Bool.and_eq_true, hQL, Option.all_some, List.all_eq_true, bne_iff_ne] at hs
-    refine (hno0 _ (by simpa using hs.2)).trans (appsBy_none ?_)
-    cases ha : (L.sig R).apps s.name with
-    | none => rfl
-    | some p =>
-      obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO ha
-      exact absurd rfl (hs.1.2 _ hx)
+      exact this, rfl⟩
+    typing := hGt }
   obtain ⟨vs', h1, h2, h3, bs', h5, h6, h7⟩ := firstOrder_model hO hTW hTQ hsrc0 hchk htyped hft hinst (Gs := Gs)
     (G := G) (C := C) (Cd := Cd) hflat
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
