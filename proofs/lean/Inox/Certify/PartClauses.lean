@@ -217,14 +217,15 @@ theorem partClausesOf_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List
       ClassOf G O P D q v v)
     (hparts : ∀ y ∈ ys, ∀ T v w, Γ.lookup y = some T → lookup_var (env_vars env) y = .Ok v →
       PartOf D v T w (.ADTType q.d []) → ClassOf G O P D q w w)
-    {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
+    (hPC : ∀ m, PCallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
     ∀ c ∈ partClausesOf D S Γ ys ts q, __smtx_model_eval M c = .Boolean true := by
   intro c hc
   unfold partClausesOf at hc
   split at hc
   · cases hc
   next k hk =>
-  obtain ⟨fx, hct, -, -, -, -, -, -, -, -, -, hDc, -⟩ := classShape_spec hk
+  obtain ⟨fx, hct, -, -, -, -, -, -, -, -, hDc, -⟩ := classShape_spec hk
   have hD := dataOk_of_check hDc
   -- the fields are items where their tests hold
   have hps : ∀ p ∈ partItems D q k Γ ys ts, (∀ g ∈ p.1, ∃ b, __smtx_model_eval M g = .Boolean b) ∧
@@ -269,7 +270,7 @@ theorem partClausesOf_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List
       __smtx_model_eval M (impsOf (a.1 ++ b.1) (.eq (.eq a.2.1 b.2.1) (k.eqv D a.2.2 b.2.2))) =
         .Boolean true := fun a b ha hb =>
     (impsOf_holds (hbool _ _) fun g hg =>
-      (List.mem_append.mp hg).elim ((hall a ha).1 g) ((hall b hb).1 g)).2 fun h => pair_holds hk hq hC ((hall a ha).2 fun g hg => h g (List.mem_append_left _ hg))
+      (List.mem_append.mp hg).elim ((hall a ha).1 g) ((hall b hb).1 g)).2 fun h => pair_holds hk hq hC hPC ((hall a ha).2 fun g hg => h g (List.mem_append_left _ hg))
         ((hall b hb).2 fun g hg => h g (List.mem_append_right _ hg))
   simp only [List.mem_append, List.mem_map, List.mem_flatMap, List.mem_cons, List.not_mem_nil,
     or_false] at hc
@@ -297,7 +298,7 @@ theorem partX_holds (hty : LogosTyping) {r : TermSteps} {ys : List Id} {qs : Lis
       ∀ c ∈ partX r ys qs, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro M hM hsat c hc
   obtain ⟨q, hq, hc⟩ := List.mem_flatMap.mp hc
-  exact partClausesOf_hold hty (hok q hq) hvars (hown q hq) (hparts q hq) hsat.1 hM.1.1 hM.1.2.1 c hc
+  exact partClausesOf_hold hty (hok q hq) hvars (hown q hq) (hparts q hq) hsat.1 hM.1.1 hM.1.2.2 hM.1.2.1 c hc
 
 end Sound
 

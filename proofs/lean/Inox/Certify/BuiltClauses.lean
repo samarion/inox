@@ -229,7 +229,7 @@ theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
       obtain ⟨hT, p, hp, hpT⟩ := hz
       have hT := tyBeq_eq _ _ hT
       have hpT := tyBeq_eq _ _ hpT
-      obtain ⟨fx, hf, -, -, -, -, -, -, -, -, -, -, -, -, -⟩ := classShape_spec hk
+      obtain ⟨fx, hf, -, -, -, -, -, -, -, -, -, -, -, -⟩ := classShape_spec hk
       obtain ⟨x, w, hx, ⟨n1, w1, hc1, hw1, hcl⟩, -, -, he1, he2⟩ := hit
       -- the argument that is read
       obtain ⟨hi, hp⟩ := List.getElem?_eq_some_iff.mp hp
