@@ -316,7 +316,8 @@ def exactFnsCheck (C : Coverage) : Bool :=
 
 mutual
 /-- Whether the type `t` of the kind `k` is encoded as `t'` and is a type of `RefTy`, where `pos`, `pred`, `fn` and
-`pi` check its parts and the variables `Γ` are in scope, and, where `a`, `bag` does for the elements of bags. -/
+`pi` check its parts and the variables `Γ` are in scope, and `bag` does for the elements of bags, which, but where
+`a`, are refined types whose values are compared as they are (`baseRef`). -/
 def refTyOf (N : Names) (pos : Ty → Kind → Bool) (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool)
     (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool) (bag : Ty → Ty → Nat → Bool)
@@ -333,7 +334,7 @@ def refTyOf (N : Names) (pos : Ty → Kind → Bool) (pred : List (Id × Kind) �
     | .TupleType (t :: ts), .TupleType (t' :: ts'), .tuple (k :: ks) =>
       refTyOf N pos pred fn pi bag srt a Γ t t' k &&
         refTyOf N pos pred fn pi bag srt a Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
-    | .BagType A, .ADTType s [A'], .bag i => a && s == N.wbag && bag A A' i
+    | .BagType A, .ADTType s [A'], .bag i => s == N.wbag && bag A A' i && (a || !tyEq (erase A) A && baseRef A')
     | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi bag srt a Γ A A' k && noBag N (erase A)
     | .MapType A B, .MapType A' B', .map kk kv =>
       refTyOf N pos pred fn pi bag srt a Γ A A' kk && refTyOf N pos pred fn pi bag srt a Γ B B' kv &&
@@ -388,9 +389,12 @@ theorem refTyOf_sound {N : Names} {pos : Ty → Kind → Bool} {pred : List (Id 
       · simp only [Bool.and_eq_true] at hc
         exact .tupleCons (refTyOf_sound n (by simp at hn; omega) hc.1)
           (refTyOf_sound n (by simp at hn ⊢; omega) hc.2)
-      · simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨⟨rfl, rfl⟩, h⟩ := hc
-        exact .bag h
+      · simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true'] at hc
+        obtain ⟨⟨rfl, h⟩, rfl | ⟨h1, h2⟩⟩ := hc
+        · exact .bag h
+        · cases a
+          · exact .resBag h h1 h2
+          · exact .bag h
       · simp only [Bool.and_eq_true] at hc
         exact .set (refTyOf_sound n (by simp at hn; omega) hc.1) hc.2
       · simp only [Bool.and_eq_true] at hc
@@ -495,11 +499,12 @@ def argsCheck (C : Coverage) (Te : Types) (args : List (Id × Kind) → Ty → T
 
 /-- Whether quantifiers may range over the functions of a type of the parameters `As`, without refinements, and the
 result `u`, whose arguments are the tuples of `t`, and of `t'` in the encoding (`FnDet`): without refinements it is a
-type of functions that quantifiers may range over, and the arguments are as `argsCheck` says. -/
+type of functions that quantifiers may range over, the arguments are as `argsCheck` says, and every encoding is tidy at
+`u` (`tidyFree`). -/
 def fnDetCheck (C : Coverage) (args : List (Id × Kind) → Ty → Ty → Kind → Bool) (Γ : List (Id × Kind)) (As : List Ty)
     (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig)
-      (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems args Γ t t' ks
+      (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems args Γ t t' ks && tidyFree u
 
 /-- Whether quantifiers may range over the bags of elements `A`, encoded as the trees of elements `A'`, where `A` may
 refine a type that has no functions. -/
@@ -532,13 +537,15 @@ def refParamsCheck (C : Coverage) (Γ : List (Id × Kind)) (t t' : Ty) (k : Kind
 
 /-- Whether the functions of a type of the parameters `As`, without refinements, and the result `u`, whose arguments
 are the tuples of `t`, and of `t'` in the encoding, are those of a type of functions of the coverage once refinements
-are erased, and their arguments are as `argsCheck` says, or functions as `refParamsCheck` does (`FnEnc`). -/
+are erased, their arguments are as `argsCheck` says, or functions as `refParamsCheck` does, and every encoding is
+tidy at `u` (`FnEnc`). -/
 def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (Γ : List (Id × Kind)) (As : List Ty)
     (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   C.fnKinds.any (fun p => tyEq p.1 (atTy (elemTy C.elems) Te (.FunctionType As (erase u))) &&
       kindEq p.2 (.fn ks k)) &&
     fnTyCheck C.names C.sig (elemTy C.elems) Te C.own (exactFns C) (.TupleType As) (.tuple ks) &&
-    argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k && argsCheck C Te (refParamsCheck C) Γ t t' ks
+    argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k && argsCheck C Te (refParamsCheck C) Γ t t' ks &&
+    tidyFree u
 
 /-- Whether the functions of the dependent type `ps → u`, of parameters `ps'` in the encoding, are as `fnEncCheck` says,
 where the encoder keeps the names of the parameters. Where bodies may assume propositions and the encoded program

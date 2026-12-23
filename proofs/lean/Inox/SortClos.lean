@@ -330,9 +330,11 @@ theorem noBags_at : ∀ {ts : List Ty} {j : Nat} {A : Ty}, noBags N (erase_all t
     exact noBags_at h.2 (by simpa using h')
 
 theorem ClosEnc.of_refEnc (hO : O.Sound) {a : Bool} {T T' : Ty} {k : Kind} (h : RefEnc O Ps P N R E T0 S a [] T T' k)
-    (hn : noBag N (erase T) = true) (n : Nat) : ClosEnc O Ps P N R E T0 S a n [] [] T T' k (erase T) := by
+    (hn : noBag N (erase T) = true) (ht : a = false → tidyFree T = true) (n : Nat) :
+    ClosEnc O Ps P N R E T0 S a n [] [] T T' k (erase T) := by
   have r0 := Inox.Bridge.resolve_empty hO
-  exact ⟨by rw [r0], by rw [r0, h.erased], hn, fun ha vars vars' v v' _ => h.pair ha vars vars' v v' (varsRel_nil _ _),
+  exact ⟨by rw [r0], by rw [r0, h.erased], hn, fun ha vars vars' v v' _ hr =>
+      h.pair ha vars vars' v v' (varsRel_nil _ _) hr (.free (ht ha)),
     fun vars v _ hv =>
       let ⟨w, v', h1, h2, h3⟩ := h.fwd vars vars v (varsRel_nil _ _) hv
       ⟨w, v', h1, h2, fun vars' => h3 vars' (varsRel_nil _ _)⟩⟩
@@ -470,7 +472,7 @@ theorem ClosEnc.closed (hT : O.Answered) {a : Bool} {n : Nat} {t : Ty} {k : Kind
     fun Q tys vars v => hT.respecting _ _ (hc.2 Q tys vars v)
   refine ⟨by rw [hc.1, he], by rw [hc.1, he, henc], hn, fun ha vars vars' v v' _ hr hv => ?_, fun vars v _ hv => ?_⟩
   · rw [e] at hv ⊢
-    exact h.pair ha vars vars' v v' (varsRel_nil _ _) (by rwa [he]) hv
+    exact h.pair ha vars vars' v v' (varsRel_nil _ _) (by rwa [he]) (.free (tidyFree_of_erase t he)) hv
   · rw [e] at hv
     obtain ⟨w, v', h1, h2, h3⟩ := h.fwd vars vars v (varsRel_nil _ _) hv
     exact ⟨w, v', h1, h2, fun vars' => by rw [e]; exact h3 vars' (varsRel_nil _ _)⟩
@@ -487,11 +489,15 @@ theorem sort_refEnc {B : Ty → Kind → Prop} {D : Id → List Id → Prop} (hF
   have hO := hB.sound
   have hT := hB.typing
   have r0 := Inox.Bridge.resolve_empty hO
-  have key : ∀ n, ClosEnc O Ps P N R E T0 S a n [] [] (.ADTType s args) (.ADTType s args') (.app s ks)
-      (.ADTType s (args.map erase)) := fun n => by
-    refine (fieldTy_induct (G := ClosEnc O Ps P N R E T0 S a) hFB hD ?_ ?_ ?_ ?_ ?_ ?_ n).2 hs hl
+  -- where the type arguments may have bags of refined elements, only the encodings of values are typed alike
+  have key : ∀ a', (a' = false → a = false ∧ tidyFrees args = true) → ∀ n,
+      ClosEnc O Ps P N R E T0 S a' n [] [] (.ADTType s args) (.ADTType s args') (.app s ks)
+        (.ADTType s (args.map erase)) := fun a' ht n => by
+    have wk : ∀ {Γ T T' k}, RefEnc O Ps P N R E T0 S a Γ T T' k → RefEnc O Ps P N R E T0 S a' Γ T T' k :=
+      fun h => ⟨h.erased, fun h' => h.pair (ht h').1, h.fwd⟩
+    refine (fieldTy_induct (G := ClosEnc O Ps P N R E T0 S a') hFB hD ?_ ?_ ?_ ?_ ?_ ?_ n).2 hs hl
       (Clos4.of_each (by rw [hl', hl]) (by rw [hk, hl]) fun j A A' k h1 h2 h3 =>
-        ClosEnc.of_refEnc hO (ha j A A' k h1 h2 h3) (noBags_at hn h1) n)
+        ClosEnc.of_refEnc hO (wk (ha j A A' k h1 h2 h3)) (noBags_at hn h1) (fun h => tidyFrees_at (ht h).2 h1) n)
     · exact fun n tys tys' T T' k U h => ⟨h.eS, h.eP, h.nb, fun ha vars vars' v v' hs => h.pair ha vars vars' v v' (by omega),
         fun vars v hs => h.fwd vars v (by omega)⟩
     · intro n tys tys' a y y' T T' u u' k U h1 h2 h
@@ -506,7 +512,7 @@ theorem sort_refEnc {B : Ty → Kind → Prop} {D : Id → List Id → Prop} (hF
     · intro n tys tys' t k h
       obtain ⟨h1, -, -, -, h2, h3⟩ := hFB t k h
       obtain ⟨h4, h5⟩ := hBE t k h
-      exact ClosEnc.closed hT h4 h1 h2 h3 h5 tys tys'
+      exact ClosEnc.closed hT h4 h1 h2 h3 (wk h5) tys tys'
     · intro n tys tys'
       refine ⟨by rw [hO.resolve]; dsimp only; rw [hO.resolve_all]; simp only [erase, erase_all],
         by rw [hO.resolve]; dsimp only; rw [hO.resolve_all]; simp only [erase, erase_all, encTy, encTys], by simp only [noBag, noBags],
@@ -556,12 +562,13 @@ theorem sort_refEnc {B : Ty → Kind → Prop} {D : Id → List Id → Prop} (hF
     induction args with
     | nil => rfl
     | cons t ts ih => simp only [erase_all, List.map_cons, ih]
-  refine ⟨?_, fun ha0 vars vars' v v' _ hr hv => ?_, fun vars vars0 v _ hv => ?_⟩
-  · have := (key 0).eP
+  refine ⟨?_, fun ha0 vars vars' v v' _ hr htv hv => ?_, fun vars vars0 v _ hv => ?_⟩
+  · have := (key true (by simp) 0).eP
     rw [r0] at this
     rw [this]; simp only [erase, em]
-  · exact (key (sizeOf v + 1)).pair ha0 vars vars' v v' (Nat.lt_succ_self _) (by simpa only [erase, em] using hr) hv
-  · obtain ⟨w, v', q, r, t⟩ := (key (sizeOf v + 1)).fwd vars v (Nat.lt_succ_self _) hv
+  · exact (key a (fun h => ⟨h, htv.adt_inv⟩) (sizeOf v + 1)).pair ha0 vars vars' v v' (Nat.lt_succ_self _)
+      (by simpa only [erase, em] using hr) hv
+  · obtain ⟨w, v', q, r, t⟩ := (key true (by simp) (sizeOf v + 1)).fwd vars v (Nat.lt_succ_self _) hv
     exact ⟨w, v', q, r, fun vars' _ => t vars'⟩
 
 end

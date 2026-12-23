@@ -223,6 +223,10 @@ theorem refTy_det {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Kee
         admissible O Ps (O.lambdas Ps) (.BagType (erase A)) v = true) ∧
       ∀ vars v', O.has_type P (.Env [] vars) v' (.ADTType N.wbag [A']) = true →
         admissible O P (O.lambdas P) (encTy N (.BagType (erase A))) v' = true)
+    (hrbag : ∀ A A' i, bag A A' i → Inox.Input.tyEq (erase A) A = false → baseRef A' = true →
+      ∀ vars vars' v v', RelE O P N R E T0 S (.bag i) v v' →
+        admissible O Ps (O.lambdas Ps) (.BagType (erase A)) v = true →
+        O.has_type P (.Env [] vars') v' (.ADTType N.wbag [A']) = true → O.has_type Ps (.Env [] vars) v (.BagType A) = true)
     {fld : Ty → Kind → Prop} (hFB : FieldBase N fld) (hD : FieldSorts S N fld srt)
     (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt a Γ T T' k) :
     RefDet O Ps P N R E T0 S a Γ T T' k := by
@@ -308,6 +312,16 @@ theorem refTy_det {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Kee
     obtain ⟨h, h1, h2⟩ := hbag _ _ _ h
     refine ⟨fun vars vars' v' _ => hT.wfc (h.wfP vars' v'), fun _ vars vars' v _ => hT.wfc (h.wfS vars v),
       fun h => (by cases h), fun vars vars' v' _ hv => ?_, fun vars v hv => ?_, fun vars' v' hv => ?_⟩
+    · obtain ⟨v, t1, hr⟩ := h.back vars vars' v' hv
+      exact ⟨v, hr.toE, t1⟩
+    · simp only [erase]; exact h1 vars v hv
+    · simp only [erase]; exact h2 vars' v' hv
+  | @resBag Γ A A' i h hrf hb =>
+    have hr := hrbag A A' i h hrf hb
+    obtain ⟨h, h1, h2⟩ := hbag _ _ _ h
+    refine ⟨fun vars vars' v' _ => hT.wfc (h.wfP vars' v'), fun _ vars vars' v _ => hT.wfc (h.wfS vars v),
+      fun _ vars vars' v v' _ hr' hc hv => hr vars vars' v v' hr' (by simpa only [erase] using hc) hv,
+      fun vars vars' v' _ hv => ?_, fun vars v hv => ?_, fun vars' v' hv => ?_⟩
     · obtain ⟨v, t1, hr⟩ := h.back vars vars' v' hv
       exact ⟨v, hr.toE, t1⟩
     · simp only [erase]; exact h1 vars v hv
