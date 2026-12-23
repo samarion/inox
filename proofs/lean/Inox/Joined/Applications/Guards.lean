@@ -1033,38 +1033,31 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   intro x T p k g h
   simp only [guardedParam] at h
   split at h
-  case h_1 y g0 T' k0 hγ he =>
+  case h_1 g0 T' k0 he =>
     -- a parameter of a type of elements
     split at h
     case isFalse => cases h
     case isTrue hcl =>
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl, rfl⟩ := h
-    have hq := List.find?_some hγ
-    simp only [Bool.and_eq_true] at hq
-    have hg := hq.2
+    have hg := elemGuardOf_spec he
     unfold elemGuard at hg
-    rw [he] at hg
     split at hg
     case h_2 => cases hg
-    case h_1 g1 k1 T1 _ k2 hf he' =>
-    cases he'
-    simp only [Bool.and_eq_true, Bool.or_eq_true] at hg
-    obtain ⟨hk, hT | ⟨⟨hal, hcl1⟩, hany⟩⟩ := hg
+    case h_1 g1 k1 T1 hf =>
+    split at hg
+    case isFalse => cases hg
+    case isTrue hT =>
+    obtain ⟨he1, hk⟩ := Option.filter_eq_some_iff.mp hg
+    simp only at hk
+    cases LK.eqB_eq _ _ hk
+    simp only [Bool.or_eq_true, Bool.and_eq_true] at hT
+    rcases hT with hT | ⟨hal, hcl1⟩
     · cases Inox.Lowered.tyEq_eq _ _ _ hT
-      cases LK.eqB_eq _ _ hk
       subst hCd hCT
-      exact ⟨_, rfl, guardUp_elem hO hTW hCs hTQ hD hdm hC hrm hrmF hLrefs hU he hcl
+      exact ⟨_, rfl, guardUp_elem hO hTW hCs hTQ hD hdm hC hrm hrmF hLrefs hU he1 hcl
         (by simp only [Link.mngC, Link.mng, hf, Option.bind_some]) rfl (hTys _ _ _ _ hf)⟩
     · -- the symbol of a type that is `T` up to the names of its bound variables
-      cases LK.eqB_eq _ _ hk
-      cases he1 : L.guardElem R r T1 with
-      | none => simp [he1] at hany
-      | some p =>
-      obtain ⟨A1, k3⟩ := p
-      simp only [he1, Option.any_some, Bool.and_eq_true] at hany
-      cases LK.eqB_eq _ _ hany.1
-      cases Inox.Lowered.tyEq_eq _ _ _ hany.2
       subst hCd hCT
       exact ⟨_, rfl, guardUp_alpha hTW hal (guardUp_elem hO hTW hCs hTQ hD hdm hC hrm hrmF hLrefs hU
         he1 hcl1 (by simp only [Link.mngC, Link.mng, hf, Option.bind_some]) rfl (hTys _ _ _ _ hf))⟩

@@ -5984,15 +5984,40 @@ applies (`LSig.gfn`), or that nothing applies, where there is none. -/
 def guardedFn (S : LSig) (T : Ty) : Option (Ty × LK) :=
   if isFnTy T then some (.IntegerType, ((S.gfn T).map LK.code).getD .any) else none
 
-/-- The typing symbol `g` of `tys` is one of the type `T`, at the kind of its values that `ge`
-gives: of `T` itself, or of a closed type that is `T` up to the names of the variables that they
-bind (`tyAlpha`), such as another occurrence of a dependent tuple, which `ge` lowers alike. -/
-def elemGuard (tys : List (Id × LK × Ty)) (T : Ty) (ge : Ty → Option (Ty × LK)) (g : Id) : Bool :=
-  match tys.find? (·.1 == g), ge T with
-  | some (_, k, T'), some (A, k') => k.eqB k' && (Inox.Lowered.tyEq 100 T' T ||
-      tyAlpha T' T && closedIn 100 [] T' &&
-        (ge T').any fun (A', k'') => k''.eqB k' && Inox.Lowered.tyEq 100 A' A)
-  | _, _ => false
+/-- The sort and the kind of the values of the type `T` that the typing symbol `g` of `tys` guards,
+where it is one of `T`, at the kind of its values that `ge` gives: of `T` itself, or of a closed type
+that is `T` up to the names of the variables that they bind (`tyAlpha`), such as another occurrence
+of a dependent tuple, as `ge` gives them for the type of the symbol. -/
+def elemGuard (tys : List (Id × LK × Ty)) (T : Ty) (ge : Ty → Option (Ty × LK)) (g : Id) :
+    Option (Ty × LK) :=
+  match tys.find? (·.1 == g) with
+  | some (_, k, T') =>
+    if Inox.Lowered.tyEq 100 T' T || tyAlpha T' T && closedIn 100 [] T' then
+      (ge T').filter fun (_, k') => k.eqB k'
+    else none
+  | none => none
+
+/-- The first typing symbol of `γ` for `x` that guards the values of `T` (`elemGuard`), with their
+sort and kind. -/
+def elemGuardOf (tys : List (Id × LK × Ty)) (T : Ty) (ge : Ty → Option (Ty × LK)) (x : Id) :
+    List (Id × Id) → Option (Id × Ty × LK)
+  | [] => none
+  | (y, g) :: γ =>
+    match y == x, elemGuard tys T ge g with
+    | true, some (A, k) => some (g, A, k)
+    | _, _ => elemGuardOf tys T ge x γ
+
+theorem elemGuardOf_spec {tys : List (Id × LK × Ty)} {T : Ty} {ge : Ty → Option (Ty × LK)} {x : Id} :
+    ∀ {γ : List (Id × Id)} {g : Id} {A : Ty} {k : LK},
+      elemGuardOf tys T ge x γ = some (g, A, k) → elemGuard tys T ge g = some (A, k)
+  | (y, g') :: γ, g, A, k, h => by
+    simp only [elemGuardOf] at h
+    split at h
+    · next he =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      exact he
+    · exact elemGuardOf_spec h
 
 /-- The parameter of the type `T` of a quantifier of the input, under the name `x`, as the query
 has it, with its kind and the typing symbol that guards it: at the sort that `T` is lowered to
@@ -6002,9 +6027,9 @@ it, or at the sort that `fe` gives, where all its values are what values of `T` 
 def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
     (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (x : Id) (T : Ty) :
     Option (Param × LK × Option Id) :=
-  match γ.find? fun e => e.1 == x && elemGuard tys T ge e.2, ge T with
-  | some (_, g), some (T', k) => if closedIn 100 [] T then some (.Param x T', k, some g) else none
-  | _, _ =>
+  match elemGuardOf tys T ge x γ with
+  | some (g, T', k) => if closedIn 100 [] T then some (.Param x T', k, some g) else none
+  | none =>
   match γ.find? fun e => e.1 == x && tyGuard tys T e.2 with
   | some (_, g) =>
     if closedIn 100 [] T then
