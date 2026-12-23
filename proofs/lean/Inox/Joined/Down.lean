@@ -2064,7 +2064,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       · cases hf
     unfold holdsCheck at h
     simp only [Bool.or_eq_true] at h
-    rcases h with ((((h | h) | h) | h) | h) | h
+    rcases h with (((((h | h) | h) | h) | h) | h) | h
     · obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hq
       obtain ⟨hh, v', rv, B', -, hm⟩ :=
         lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 fuel.toNat ((lowers_sound _
@@ -2101,6 +2101,9 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         (fun ht => hC.totalP ht) hty ha hq
       exact holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx
         n a q' m hm0 hT hh hm
+    · split at h
+      · exact ⟨0, fun f _ => by rw [fevalA]⟩
+      · cases h
     · split at h
       · next p =>
         obtain ⟨B1, h1⟩ :=

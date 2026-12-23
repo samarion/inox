@@ -2860,6 +2860,8 @@ def holdsCheck (S : LSig) (bx : Expr → Bool) (Pi : Program) (qd : Id → Bool)
       (conjs 1000 q).any (fun a => holdsCheck S bx Pi qd τok M Γ T cg ω X n a q') ||
     (pullQ bx q).any (fun q1 => holdsCheck S bx Pi qd τok M Γ T cg ω X n q1 q') ||
     (closedQ S.total Pi q).any (fun a => holdsCheck S bx Pi qd τok M Γ T cg ω X n a q') ||
+    -- `true`, which holds whatever `q`
+    (q' matches .BooleanLiteral true) ||
     match q, q' with
     | q, .Assume p (.BooleanLiteral true) => holdsCheck S bx Pi qd τok M Γ T cg ω X n q p
     | q, .Assume p b' =>
