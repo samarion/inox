@@ -593,6 +593,49 @@ def namedLambdas : Nat → Sexp → Sexp → List (String × Sexp)
       | _, _ => []
   | _, _, _ => []
 
+/-- The quantifiers of `e`, to the depth `n`: the variables that each binds, and its body. -/
+def forallsOf : Nat → Sexp → List (List String × Sexp)
+  | 0, _ => []
+  | n + 1, .expr es =>
+    (match es with
+      | [.atom "forall", .expr bs, b] =>
+        [(bs.filterMap fun | .expr (.atom x :: _) => some x | _ => none, b)]
+      | _ => []) ++ es.flatMap (forallsOf n)
+  | _, _ => []
+
+/-- The symbols of the term `v` of a template that stand for lambdas of `e`, with these lambdas, to
+the depth `n`, where `v` is `e` but for them, for assumptions, and for symbols that stand for what
+`ms` gives. -/
+def lambdasFor (ms : List (Sexp × Sexp)) : Nat → Sexp → Sexp → Option (List (String × Sexp))
+  | 0, _, _ => none
+  | n + 1, .expr [.atom "assume", _, v], e | n + 1, v, .expr [.atom "assume", _, e] =>
+    lambdasFor ms n v e
+  | _ + 1, .atom v, l@(.expr (.atom "lambda" :: _)) => some [(v, l)]
+  | n + 1, .atom v, e => if e == .atom v then some [] else (ms.lookup (.atom v)).bind (lambdasFor ms n · e)
+  | n + 1, .expr vs, .expr es =>
+    if vs.length != es.length then none
+    else ((vs.zip es).mapM fun (v, e) => lambdasFor ms n v e).map List.flatten
+  | _, _, _ => none
+
+/-- The symbols of the template of the source `t`, with the meanings `ms` and the parameters
+`params`, that stand for the lambdas of the body of one of the quantifiers `qs`, which `t` is
+at the last parameters, with the lambdas and these parameters by the variables of the quantifier
+(`lambdaIn`). -/
+def quantifiedLambdas (qs : List (List String × Sexp)) (params : List Sexp) (t : Sexp)
+    (ms : List (Sexp × Sexp)) : List (String × Sexp) :=
+  (qs.findSome? fun (xs, b) =>
+    let as := params.drop (params.length - xs.length)
+    let b := substitute (Std.HashMap.ofList (xs.zip as)) [] b
+    if as.length != xs.length then none else
+    match (lambdasFor ms 1000 t b).or (match t with
+      | .expr [.atom "=>", _, t] => lambdasFor ms 1000 t b
+      | _ => none) with
+    | some (v :: vs) => some ((v :: vs).map fun (v, l) => (v, l, xs.zip as))
+    | _ => none).getD [] |>.map fun (v, l, xs) =>
+      (v, .expr [.atom lambdaIn, substitute (Std.HashMap.ofList (xs.filterMap fun
+        | (x, .atom a) => some (a, .atom x)
+        | _ => none)) [] l, .expr (xs.map fun (x, a) => .expr [.atom x, a])])
+
 /-- The meaning of the lambda that an application of a lambda gives, `(inox.nested call body)`: the
 body of that lambda, as the source of its template has it, at the arguments of the call, where the
 symbol that this is the meaning of is in the place of the lambda. -/
@@ -706,11 +749,17 @@ def checkRule (clauses : Array Sexp) (templates : Array Template)
         (m == .atom "true" || (typingSymbol m).isSome) && !locals.contains v && !(params.map text).contains v &&
           !ms.any (·.1 == v))
       -- the lambdas that the body of the source creates, which the template names
+      let inTemplate (l : Sexp) : Sexp := .expr [.atom lambdaIn, testers l,
+        .expr ((pairs.take params.length).map fun (x, a) => .expr [x, testers a])]
       let named := ((lambdas[ti]?.getD []).filter fun (v, _) =>
           v != nestedIn && !ms.any (·.1 == v)).map fun (v, l) =>
-        (testers (substitute values terms (.atom v)),
-          Sexp.expr [.atom lambdaIn, testers l, .expr ((pairs.take params.length).map fun (x, a) =>
-            .expr [x, testers a])])
+        (testers (substitute values terms (.atom v)), match l with
+          | .expr [.atom h, l, .expr xs] => if h == lambdaIn then
+              .expr [.atom lambdaIn, testers l, .expr (xs.map fun
+                | .expr [x, a] => .expr [x, testers (substitute values terms a)]
+                | x => x)]
+            else inTemplate (.expr [.atom h, l, .expr xs])
+          | l => inTemplate l)
       -- those that the body of a lambda creates, which the template doesn't name
       let nested := match (givens[ti]?.getD ([], none)).2, (lambdas[ti]?.getD []).lookup nestedIn with
         | some call, some b => (locals.filter fun v => (symbols b).contains v && !ms.any (·.1 == v)).map fun v =>
@@ -993,6 +1042,12 @@ def check (certificate : Sexp) : Check Checked := do
             if tables.hasMarker l then none else some (testers l)
           | .error _ => none
       | _ => []
+    -- the quantifiers of the source expressions, whose instances have templates of their own
+    let quantified := templateLines.flatMap fun
+      | .expr (_ :: _ :: s :: _) => match Lowering.Source.ofSexp s with
+        | some (.expression t ms) => (t :: ms.map (·.2)).flatMap (forallsOf 1000)
+        | _ => []
+      | _ => []
     let mut templates : Array Template := #[]
     let mut templateTags : Array (List ClauseTag) := #[]
     let mut lowered : Array Lowering.Source := #[]
@@ -1041,6 +1096,16 @@ def check (certificate : Sexp) : Check Checked := do
                 let l := tables.strip l
                 if tables.hasMarker l then acc else acc ++ [(v, l)]
               | _ => acc
+          -- those of the body of a quantifier, at the values of its variables
+          | .expression t ms => (quantifiedLambdas quantified params t ms).filterMap fun
+            | (v, .expr [h, l, .expr xs]) => match tables.lower (Std.HashSet.ofList (xs.filterMap fun
+              | .expr (.atom x :: _) => some x
+              | _ => none)) l with
+              | .ok l =>
+                let l := tables.strip l
+                if tables.hasMarker l then none else some (v, .expr [h, l, .expr xs])
+              | _ => none
+            | _ => none
           | _ => []
         match tables.lowerSource source with
         | .ok source =>

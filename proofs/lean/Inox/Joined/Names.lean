@@ -278,7 +278,7 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Plus a b, .Plus a' (.Plus b' (.IntegerLiteral 0)) => all [a, b] [a', b']
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
     | .Forall _ b, .Forall _ b' => pairsI I n b b'
-    | e, .Assume p (.BooleanLiteral true) => pairsI I n e p
+    | e, .Assume p (.BooleanLiteral true) | e, .PropAssume p (.BooleanLiteral true) => pairsI I n e p
     -- under the premise that its parameters are of their types, or that these types have values, where
     -- the query has one
     | .Forall _ b, .Implies τ b' =>

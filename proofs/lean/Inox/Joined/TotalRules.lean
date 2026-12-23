@@ -129,12 +129,16 @@ def instTuples (ks : List SmtTerm) (cs : Unit → List SmtTerm) (D : List Data) 
     (us.flatMap fun u => (instTuples ks cs D ps).map (u :: ·)).take 256
 
 /-- The calls that `keep` accepts of the instances of the quantifiers that the query assumes
-(`condAlls`), at the arguments of the calls `C`. -/
+(`condAlls`), at the arguments of the calls `C`, and at those of the calls that the constants among these
+are defined as, such as the captures of a lambda. -/
 def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : List SmtTerm :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let ks := (C.flatMap smtArgs).eraseDups
+  let as := C.flatMap smtArgs
+  let ks := (as ++ r.fresh.flatMap fun
+    | .define c t => if as.contains (__eo_to_smt c) then smtArgs (__eo_to_smt t) else []
+    | _ => []).eraseDups
   ((queryEv r).flatMap condAlls).flatMap fun a =>
     let ts := (appTerms (tr D S (a.ps ++ Γ) a.body)).eraseDups
     (instTuples ks (fun _ => []) D a.ps).flatMap fun us =>
@@ -159,20 +163,20 @@ functions `T`, which recurse on a part of an argument, and those of the
 functions whose bodies have values with them, also of those of `fs`, which no equation defines, `n`
 times over. -/
 def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List (Sig × Expr)) (T : List Id)
-    (Ca Cd Cf : List SmtTerm)
+    (Ca Cd Cf : List SmtTerm) (ls : List TRef)
     (J : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, K => K
   | n + 1, K =>
-    let K1 := K ++ (totalApps R r L Ca (J ++ K)).filter fun q => !(J ++ K).contains q
+    let K1 := K ++ (totalApps R r L ls Ca (J ++ K)).filter fun q => !(J ++ K).contains q
     let V := linkVals R r L (J ++ K1)
     let B := (structCalls (dataOf r) (sigsR r) T V Cd ++ defCalls r V (J ++ K1) Cd ++ freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Cf).filter
       fun q => !(J ++ K1).contains q
-    if B.isEmpty then K1 else totalIter R r L fs T Ca Cd Cf J n (K1 ++ B)
+    if B.isEmpty then K1 else totalIter R r L fs T Ca Cd Cf ls J n (K1 ++ B)
 
 /-- The calls that have values where their guards hold, other than those of `J`: `totalApps` adds
-applications of function values only under total functions. -/
-def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
+applications of function values only under total functions, also of those of the typings `ls`. -/
+def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
     List (SmtTerm × SmtTerm) :=
   let C := totalCands R r L
   let D := dataOf r
@@ -180,7 +184,7 @@ def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (Smt
   let es := funEqs r
   let fs := freeFns R r L
   totalIter R r L fs (structFns D S es (es.length + 1) []) (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome)
-    (C.filter fun c => (freeOf fs D c).isSome) J 3
+    (C.filter fun c => (freeOf fs D c).isSome) ls J 3
     (modelCalls R r L (linkVals R r L J) C)
 
 /-- The equations of the calls of functions of `K`, under their guards, where the calls of `J` have
@@ -242,17 +246,17 @@ theorem viaClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {B 
     · cases hc
 
 theorem totalIter_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (fs : List (Sig × Expr)) (T : List Id) (Ca Cd Cf : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
+    (fs : List (Sig × Expr)) (T : List Id) (Ca Cd Cf : List SmtTerm) (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
     ∀ (n : Nat) (K : _),
-    totalIter { R with interps := is } r L fs T Ca Cd Cf J n K = totalIter R r L fs T Ca Cd Cf J n K
+    totalIter { R with interps := is } r L fs T Ca Cd Cf ls J n K = totalIter R r L fs T Ca Cd Cf ls J n K
   | 0, _ => rfl
   | n + 1, K => by
     simp only [totalIter, totalApps_interps, linkVals_interps,
-      totalIter_interps R is r L fs T Ca Cd Cf J n]
+      totalIter_interps R is r L fs T Ca Cd Cf ls J n]
 
 theorem totalK_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (J : List (SmtTerm × SmtTerm)) :
-    totalK { R with interps := is } r L J = totalK R r L J := by
+    (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
+    totalK { R with interps := is } r L ls J = totalK R r L ls J := by
   simp only [totalK, totalIter_interps, totalCands]
   rfl
 
@@ -375,9 +379,12 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
     (hit : R.InterpsTyped O) (hVals : ValsHold G O R r L M)
+    {ls : List TRef}
+    (hls : RefsHold (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M ls)
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) :
-    Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalK R r L J) := by
+    Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalK R r L ls J) := by
   have hFo := foData_of_source hsrc
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
@@ -391,7 +398,7 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
   have hiter : ∀ (Ca Cd Cf : List SmtTerm) (n : Nat) (K : List (SmtTerm × SmtTerm)),
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ K) →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L (freeFns R r L)
-          (structFns (dataOf r) (sigsR r) (funEqs r) ((funEqs r).length + 1) []) Ca Cd Cf J n K) := by
+          (structFns (dataOf r) (sigsR r) (funEqs r) ((funEqs r).length + 1) []) Ca Cd Cf ls J n K) := by
     intro Ca Cd Cf n
     induction n with
     | zero => exact fun _ h => h
@@ -400,7 +407,7 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
       simp only [totalIter]
       have hA := inv_append hK
         (hf (fun q => !(J ++ K).contains q)
-          (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hit hVals hK Ca))
+          (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hit hVals hK hls Ca))
       rw [List.append_assoc] at hA
       split
       · exact hA

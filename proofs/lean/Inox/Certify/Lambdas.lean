@@ -1131,7 +1131,9 @@ theorem liftCall_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
           (Inox.Classes.zipBind (as.map src) (as.map wf))) v' (linkCT O (linkCd O R.program) R L) ∧
       HasV (dataOf r) v' s.ret ∧
       __smtx_model_eval M (spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (as.map tm)) =
-        trV (dataOf r) v' := by
+        trV (dataOf r) v' ∧
+      Called G O (linkProgram R r L0) (dataOf r) (sigsR r) M
+        (spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (as.map tm)) := by
   have hb : ∀ a ∈ as,
       lookup_var (Inox.Classes.zipBind (as.map src) (as.map wf)) (src a) = .Ok (wf a) := by
     intro a ha
@@ -1155,10 +1157,12 @@ theorem liftCall_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
   have hsr : SRes G O (linkProgram R r L0) 1 s (as.map f) v' := .inl ⟨hsp, by
     rw [Inox.Bridge.fcall_graph hgc (by decide)]
     exact hgv⟩
-  refine ⟨hds, hb, hhas, v', hvk, sres_hasV hO hty hS hP hs hvs hsr, ?_⟩
-  rw [eval_spine _ _ _ rfl, ← eval_of_sres hcalls hs hvs hsr]
-  simp only [List.map_map]
-  exact congrArg _ (List.map_congr_left hfe)
+  have hfe' : (as.map tm).map (__smtx_model_eval M) = (as.map f).map (trV (dataOf r)) := by
+    simp only [List.map_map]
+    exact List.map_congr_left hfe
+  refine ⟨hds, hb, hhas, v', hvk, sres_hasV hO hty hS hP hs hvs hsr, ?_,
+    s, hs, _, _, rfl, hfe', hvs, 1, v', hsr⟩
+  rw [eval_spine _ _ _ rfl, ← eval_of_sres hcalls hs hvs hsr, hfe']
 
 /-- The call `u` of the function that lifts a lambda of the body of a function has the value of the
 code of the function value of the lambda (`letsFn`) in values of the variables that it captures, of
@@ -1185,7 +1189,8 @@ theorem liftTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
       Has (L.sig R).kinds (CodeTy O R L) k (letsFn O R.program ((L.sig R).lamDefs s.name) ps b vs) ∧
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k
         (letsFn O R.program ((L.sig R).lamDefs s.name) ps b vs) v'
-        (linkCT O (linkCd O R.program) R L) := by
+        (linkCT O (linkCd O R.program) R L) ∧
+      Called G O (linkProgram R r L0) (dataOf r) (sigsR r) M u := by
   generalize hl : (smtArgs u).zip (((L.sig R).lamArgs s.name).zip s.params) = l at hargs
   have hl1 : l.map (·.1) = smtArgs u := by
     rw [← hl]; exact List.map_fst_zip (by simp; omega)
@@ -1201,13 +1206,15 @@ theorem liftTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
       simp only [List.map_map]; rfl, hl2, List.map_snd_zip (by omega)]
   have : Nonempty Value := ⟨.UnitV⟩
   choose! q w hq hqe hwh hwk using hargs
-  obtain ⟨-, hb, hh, v', hvk, hvT, hve⟩ := liftCall_spec hO hL hty hS hP hcalls hs hsp hlk
+  obtain ⟨-, hb, hh, v', hvk, hvT, hve, hcd⟩ := liftCall_spec hO hL hty hS hP hcalls hs hsp hlk
     hsrc hst (hsrc ▸ hnd) hq hqe hwh hwk
-  refine ⟨_, v', fun p hp => ?_, hvT, ?_, hh, hvk⟩
+  refine ⟨_, v', fun p hp => ?_, hvT, ?_, hh, hvk, ?_⟩
   · rw [hl3] at hp
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hp
     exact ⟨_, hb a ha, hwh a ha⟩
   · rw [hu, ← hve, hl1]
+  · rw [hu, ← hl1]
+    exact hcd
 
 /-- A term that `capTermB` accepts has the value of a value of its type, which one of the input of
 the kind `k` is lowered to. -/
@@ -1270,7 +1277,7 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
       simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
       obtain ⟨⟨⟨⟨hk, hla⟩, hlu⟩, hnd⟩, hargs⟩ := h
       cases LK.eqB_eq _ _ hk
-      obtain ⟨_, v', -, hvT, hve, hh, hvk⟩ := liftTerm_spec hO hL hty hS hP hcalls hs hsp hu hlk hla
+      obtain ⟨_, v', -, hvT, hve, hh, hvk, -⟩ := liftTerm_spec hO hL hty hS hP hcalls hs hsp hu hlk hla
         hlu hnd fun a ha => capTerm_spec hO hL hty hS hD hP hbs hEnv hw hcalls hV hΔ (hargs a ha)
       exact ⟨v', _, hvT, hve, hh, hvk⟩
     · simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
@@ -1424,7 +1431,7 @@ theorem liftLam_at {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRea
   have hbQ := lookups_zipBind LiftCap.id hni hvs
   -- the function value of the lambda in these values, whose code the graph gives
   let vsI := Inox.Classes.zipBind (l.caps.map LiftCap.src) (l.caps.map wf)
-  obtain ⟨hds, hbI, hhas, v', hvk, -, hcode⟩ := liftCall_spec hO hL hty hS hP hcalls hs
+  obtain ⟨hds, hbI, hhas, v', hvk, -, hcode, -⟩ := liftCall_spec hO hL hty hS hP hcalls hs
     (by simpa using hsp) (hsn ▸ hlk) (hsn ▸ hla) hst hns hf hfe
     (hsn ▸ hwf) (hsn ▸ hwfk)
   rw [hsn] at hds hhas hvk hcode
