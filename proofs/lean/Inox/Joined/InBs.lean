@@ -99,7 +99,10 @@ theorem droppedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
   funext q; simp only [droppedOk, heldConds, typedAsm_inBs]
 
 theorem lowerOkW_inBs (M : List (Id × List Ty × Id)) :
-    lowerOkW R r (L.withInBs bs) M = lowerOkW R r L M := rfl
+    lowerOkW R r (L.withInBs bs) M = lowerOkW R r L M := by
+  funext q'
+  unfold lowerOkW lowerConsW
+  rfl
 
 theorem guardOk_inBs : guardOk R r (L.withInBs bs) = guardOk R r L := by
   funext q
