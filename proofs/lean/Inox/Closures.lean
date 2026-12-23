@@ -35,7 +35,7 @@ other. Comparisons, negations, selectors, applications, memberships and insertio
 up to closures are calls with literal arguments to the values of their bodies (`callCheck`), the
 renamings of lambdas and of the closures in sets (`vfCheck`), applications of lambdas to
 literals (`betaCheck`), renamings of lets of literals (`letLitCheck`) and memberships of
-closures (`memberCheck`). `stepsApplyX` applies the steps of a simplification with those of
+closures (`memberCheck`); `ruleV0` also decides testers by the facts (`Exact.tester`). `stepsApplyX` applies the steps of a simplification with those of
 `Inox.Simplified` and these.
 
 At the positions of propositions, through their connectives and quantifiers, a step only needs to
@@ -4882,7 +4882,8 @@ def ruleV0 (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (s : 
         (callCheck cs ss fns t s.result ||
         vfCheck cs ss [] 100 t s.result || memberCheck cs ss Fs t s.result)) ||
       (s.rule == "beta" && (betaCheck t s.result || betaVarCheck t s.result)) ||
-      (s.rule == "logic" && (letLitCheck t s.result || testerCheck t s.result)) ||
+      (s.rule == "logic" && (letLitCheck t s.result || testerCheck t s.result ||
+        Inox.Steps.Exact.tester cs Fs t s.result)) ||
       (s.rule == "expand" && gExpand G t s.result) then
     if !sp || noStuck fns cs (noInvCtor cs ss) (B ++ G.map Prod.fst) 100 t ||
         keepsStuck cs (noInvCtor cs ss)
@@ -5326,9 +5327,12 @@ theorem ruleV0_sound {fns : List FunDef}
         · rcases hc with hc | hc
           · exact refinesG_of (refinesX_of (betaCheck_refines hO hc))
           · exact refinesG_of (refinesX_of (betaVarCheck_refines hO hc))
-        · rcases hc with hc | hc
+        · rcases hc with (hc | hc) | hc
           · exact refinesG_of (refinesX_of (letLitCheck_refines hO hc))
           · exact refinesG_of (refinesX_of (testerCheck_refines hc))
+          · subst hP
+            exact refinesG_of (refinesX_of (refines_of_equiv
+              (Inox.Steps.Exact.exactCheck_equiv (by simp [Inox.Steps.Exact.exactCheck, hc]))))
         · exact gExpand_refines hc
       · subst hsp
         simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true] at hs
