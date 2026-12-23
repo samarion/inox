@@ -50,7 +50,7 @@ def paramReads (gs ss xs : List Id) : Nat → Expr → List (Id × List Ty × Id
     | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => go es
     | .Let _ v b => go [v, b]
     | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => go [a]
-    | e => match kids e with
+    | e => match Inox.Joined.operands e with
       | some (_, es) => go es
       | none => []
 
@@ -95,6 +95,17 @@ def nameReads (rs : NamedReads) : Nat → Expr → Expr
     | .GreaterThan a b => .GreaterThan (go a) (go b)
     | .LessEquals a b => .LessEquals (go a) (go b)
     | .GreaterEquals a b => .GreaterEquals (go a) (go b)
+    | .FiniteSet es T => .FiniteSet (es.map go) T
+    | .SetAdd a b => .SetAdd (go a) (go b)
+    | .ElementOfSet a b => .ElementOfSet (go a) (go b)
+    | .SubsetOf a b => .SubsetOf (go a) (go b)
+    | .SetUnion a b => .SetUnion (go a) (go b)
+    | .SetIntersection a b => .SetIntersection (go a) (go b)
+    | .SetDifference a b => .SetDifference (go a) (go b)
+    | .MapApply a b => .MapApply (go a) (go b)
+    | .FiniteMap [] d K V => .FiniteMap [] (go d) K V
+    | .MapUpdated m a b => .MapUpdated (go m) (go a) (go b)
+    | .MapMerge s a b => .MapMerge (go s) (go a) (go b)
     | e => e
 
 /-! ## The functions -/

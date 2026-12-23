@@ -78,7 +78,7 @@ def selFieldsIn : Nat → Expr → List Id
     | .Lambda _ b | .Forall _ b => go [b]
     | .Application g es => go (g :: es)
     | .IsConstructor a _ | .TupleSelect a _ => go [a]
-    | e => match kids e with
+    | e => match operands e with
       | some (_, es) => go es
       | none => []
 
