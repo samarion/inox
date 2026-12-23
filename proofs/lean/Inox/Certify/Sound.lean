@@ -98,8 +98,8 @@ include sound hty hO hEC hRsp hTW
 
 /-- The arm of an input linked with the query, which the link of any certificate `input` may give:
 the one that Logos accepts, or the one of its input with the bags encoded. The oracle answers as
-determined (`Oracle.Answered`), and admits the closures of the lambdas of the link
-(`Link.lamsOf`, `Oracle.AdmitsLams`), which an oracle that admits every closure does
+determined (`Oracle.Answered`), and admits the closures of the lambdas of the input
+(`InputRead.lams`, `Oracle.AdmitsLams`), which an oracle that admits every closure does
 (`linkedWhy_sound_typingWF`). -/
 omit hTW in
 theorem linkedWhy_sound (hTW : O.Answered) {certificate input : Logos.Sexp} {checked : Checked}
@@ -108,7 +108,7 @@ theorem linkedWhy_sound (hTW : O.Answered) {certificate input : Logos.Sexp} {che
     (hr : termSteps checked tups fns = .ok r) (htrust : r.TrustedHold) {R : InputRead}
     (h : (linkedWhy input checked r R).isSome = true)
     (hL : ∀ is : List Interpretation, O.AdmitsLams { R with interps := is }.program
-      ((Link.choose input checked R r).lamsOf R)) :
+      { R with interps := is }.lams) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
@@ -126,7 +126,8 @@ theorem linkedWhy_sound (hTW : O.Answered) {certificate input : Logos.Sexp} {che
     exact no_input_solution_rules sound hO hEC hRsp hty hAccept
       (by rw [Inox.Rules.arranged_assums]; exact hassums)
       (fun t ht => htrust t (by rw [Inox.Rules.arranged_trusted] at ht; exact ht)) hsrc _
-      hplain hrules hlink htyped hc.1 hfnT hTW (fun _ h => h) is hit hTW (hL is)
+      hplain hrules hlink htyped hc.1.1 hfnT hTW (fun _ h => h) is hit hTW
+      ((hL is).mono (lamsOf_sub (R := { R with interps := is }) hc.2))
 
 /-- `linkedWhy_sound`, for an oracle that admits every closure. -/
 theorem linkedWhy_sound_typingWF {certificate input : Logos.Sexp} {checked : Checked}

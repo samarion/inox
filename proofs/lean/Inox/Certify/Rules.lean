@@ -448,7 +448,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hit : R.InterpsTyped O) (hTW : O.Answered)
-    (hL : O.AdmitsLams R.program (L.lamsOf R)) (hTQ : O.Answered) {vs : List Value} (hsol : InputSolution O R vs)
+    (hL : O.AdmitsLams R.program L.lamsOf) (hTQ : O.Answered) {vs : List Value} (hsol : InputSolution O R vs)
     (k : ∀ {G : Graph} {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
       ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
@@ -640,7 +640,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hit : R.InterpsTyped O) (hTW : O.Answered)
-    (hL : O.AdmitsLams R.program (L.lamsOf R)) (hTQ : O.Answered) {vs : List Value} (hsol : InputSolution O R vs)
+    (hL : O.AdmitsLams R.program L.lamsOf) (hTQ : O.Answered) {vs : List Value} (hsol : InputSolution O R vs)
     (k : ∀ {G : Graph} {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
       ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
@@ -1061,7 +1061,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hfnT : fnTCheck R r L = true) [Inox.Bridge.FunTyping]
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hit : R.InterpsTyped O) (hTW : O.Answered)
-    (hL : O.AdmitsLams R.program (L.lamsOf R)) (hTQ : O.Answered)
+    (hL : O.AdmitsLams R.program L.lamsOf) (hTQ : O.Answered)
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ vs, ¬ InputSolution O R vs := by
   intro vs hsol
@@ -1132,7 +1132,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hfnT : fnTCheck R r L = true) (hTQ : O.Answered)
     (hgL : ∀ g ∈ r.guards, g ∈ L.tys.map (·.1)) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
-      O.Answered → O.AdmitsLams { R with interps := is }.program (L.lamsOf R) →
+      O.Answered → O.AdmitsLams { R with interps := is }.program L.lamsOf →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW hL
   let _ : Inox.Bridge.FunTyping := mkTyping (linkHs R r L)
@@ -1146,7 +1146,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   exact no_input_solution_rules_at sound hO hEC hRsp hty hAccept hassums htrust hsrc L hplain
     (by rw [rulesCheck_interps]; exact hrules) (by rw [e2]; exact hlink)
     (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) rfl
-    hit hTW (by rw [lamsOf_interps]; exact hL) (by rw [lp_interps]; exact hTQ) hgL
+    hit hTW hL (by rw [lp_interps]; exact hTQ) hgL
 
 end
 

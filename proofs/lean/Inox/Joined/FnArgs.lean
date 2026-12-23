@@ -141,7 +141,7 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       (.ClosureV ps b e) = true := by
     rw [Inox.Bridge.resolve_empty hO, admitted_erase (erase_erase _)]; exact hadm
   simp only [erase] at hadm' ⊢
-  have hfs := fns_of_plain hO hTW hTs hU hP (fun xs hxs => (happ xs hxs).mono fun _ h => h.1) E
+  have hfs := fns_of_plain hO hTW hTs hU hP (fun xs hxs qa hqa n r ha => (happ xs hxs qa hqa n r ha).1) E
   exact hTW.up_has_type hO fun qa hqa => by
     simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨by
@@ -153,9 +153,9 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
 parameters and result, whose applications to values of the types of its parameters have values
 of its result type, is admitted where it is admissible. -/
 theorem admitted_of_lams {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
-    {lams : List (List (Id × Ty) × List Param × Expr)} (hL : O.AdmitsLams R.program lams)
+    {lams : List (List Param × Expr)} (hL : O.AdmitsLams R.program lams)
     {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {vs : List Binding} {Ts : List Ty} {U : Ty}
-    (hm : (Γ, ps, b) ∈ lams) (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
+    (hm : (ps, b) ∈ lams) (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
     (hcap : CapsTyped O R.program Γ ps b vs)
     (hpe0 : erase_all (param_types ps) = erase_all Ts)
     (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
@@ -164,7 +164,7 @@ theorem admitted_of_lams {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.An
     (happ : ∀ xs, List.Forall₂ (ArgOf O R) xs Ts → ResAll O R.program
       (.ClosureV ps b (.Env [] vs)) xs fun r => OfTy R.ctors R.sorts (baseTy U) r) :
     admitted O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
-  hL Γ ps b hm vs Ts U hpi hcap hpe0 hA
+  hL ps b hm Γ vs Ts U hpi hcap hpe0 hA
     (fun E => (fns_of_plain hO hTW hTs hU hP happ E).1)
     (fun E => (fns_of_plain hO hTW hTs hU hP happ E).2)
 

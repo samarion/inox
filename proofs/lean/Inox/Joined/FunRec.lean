@@ -78,7 +78,7 @@ theorem funInner_of_funRec {O : Oracle} {R : InputRead} :
   | .FunctionType Ts U, r, h => by
     intro hTs _
     obtain ⟨hadm, hcl, happ⟩ := h
-    refine ⟨hadm, hcl, fun xs hxs qa hqa n r' ha => ?_⟩
+    refine ⟨admissible_of_admitted hadm, hcl, fun xs hxs qa hqa n r' ha => ?_⟩
     exact (happ xs (argOfs_ib hTs hxs) qa hqa n r' ha).1
   | .RefinementType _ _ _, _, _ | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _
   | .CharType, _, _ | .RealType, _, _ | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _

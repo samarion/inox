@@ -1581,7 +1581,6 @@ theorem typing_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answer
       have := onlyCtor_eq hc hmem rfl
       cases this
       obtain ⟨w, env', hw, hwt, hwe⟩ := select_typed hO hTW fs vs _ hp hU
-      simp only [InputRead.program] at hwt
       have hwt0 := hwt
       (rw [(hTW.so hO).has_type] at hwt <;> try twf)
       cases w with
@@ -1771,18 +1770,17 @@ def CapsTyped (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (ps : List Param
     ((T = .IntegerType ∧ ∃ i, w = .IntV i) ∨
       ((∃ As B, T = .FunctionType As B) ∧ ∀ E, O.has_type P (.Env [] E) w (erase T) = true))
 
-/-- The oracle admits in `P` the closures of the lambdas `lams` that the proofs build: those of
-a lambda `(Γ, ps, b)` of `lams`, of parameters of integers and Booleans, whose captured variables
-are those of `Γ`, with integers as values where `Γ` gives them the type of integers, and function
-values that Inox types at their types otherwise, wherever such a closure is admissible at a type
+/-- The oracle admits in `P` the closures of the lambdas `lams` (`Lambda ps b`) that the proofs
+build: those of parameters of integers and Booleans whose captured variables are those of some
+`Γ`, with integers as values where `Γ` gives them the type of integers, and function values that
+Inox types at their types otherwise (`CapsTyped`), wherever such a closure is admissible at a type
 of function values `Ts → U` with the types of its parameters, and Inox types its applications
-(`function_has_type`, `function_terminates`) in every environment without types. An oracle
-that admits every closure does (`Oracle.TypingWF.admitsLams`); an oracle that admits fewer
-closures, as that of an encoded program, needs it of the lambdas whose closures the proofs
-type. -/
+(`function_has_type`, `function_terminates`) in every environment without types. An oracle that
+admits every closure does (`Oracle.TypingWF.admitsLams`); an oracle that admits fewer closures, as
+that of an encoded program, needs it of the lambdas of the input (`InputRead.lams`). -/
 def _root_.Inox.Semantics.Oracle.AdmitsLams (O : Oracle) (P : Program)
-    (lams : List (List (Id × Ty) × List Param × Expr)) : Prop :=
-  ∀ Γ ps b, (Γ, ps, b) ∈ lams → ∀ (vs : List Binding) (Ts : List Ty) (U : Ty),
+    (lams : List (List Param × Expr)) : Prop :=
+  ∀ ps b, (ps, b) ∈ lams → ∀ (Γ : List (Id × Ty)) (vs : List Binding) (Ts : List Ty) (U : Ty),
     (∀ T ∈ param_types ps, intOrBool T = true) → CapsTyped O P Γ ps b vs →
     erase_all (param_types ps) = erase_all Ts →
     admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true →
@@ -1793,13 +1791,13 @@ def _root_.Inox.Semantics.Oracle.AdmitsLams (O : Oracle) (P : Program)
 
 /-- An oracle that admits every closure admits those of any lambdas. -/
 theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsLams {O : Oracle} {P : Program} (hT : O.TypingWF P)
-    (lams : List (List (Id × Ty) × List Param × Expr)) : O.AdmitsLams P lams :=
+    (lams : List (List Param × Expr)) : O.AdmitsLams P lams :=
   fun _ _ _ _ _ _ _ _ _ _ hA _ _ => by rw [hT.admitted]; exact hA
 
 theorem _root_.Inox.Semantics.Oracle.AdmitsLams.mono {O : Oracle} {P : Program}
-    {lams lams' : List (List (Id × Ty) × List Param × Expr)} (h : O.AdmitsLams P lams')
+    {lams lams' : List (List Param × Expr)} (h : O.AdmitsLams P lams')
     (hs : ∀ l ∈ lams, l ∈ lams') : O.AdmitsLams P lams :=
-  fun Γ ps b hm => h Γ ps b (hs _ hm)
+  fun ps b hm => h ps b (hs _ hm)
 
 /-- The value `v` is a function value of the type `T` of function values without refinements:
 a closure that, applied to values of the types of its parameters, has values of the type of its
@@ -2622,7 +2620,7 @@ theorem plainRes_of {O : Oracle} {R : InputRead} {U : Ty} {r : Value}
 theorem funTyped_plain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered) {T : Ty} {v : Value}
     {E : List Binding} (h : FunTypedE O R E T v) : FunPlain O R (plainTy T) v := by
   obtain ⟨hadm, h⟩ := h
-  refine ⟨(admissible_of_erase (erase_plainTy T)).trans hadm, ?_⟩
+  refine ⟨(admitted_erase (erase_plainTy T)).trans hadm, ?_⟩
   cases T
   case FunctionType Ts U =>
     refine ⟨?_, fun xs hxs qa hqa n r ha => ?_⟩

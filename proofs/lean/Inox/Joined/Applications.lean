@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Lams
 import Inox.Truth
 import Inox.Joined.ChainLower
 import Inox.Joined.ClassLower
@@ -3926,28 +3927,58 @@ theorem laCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id}
 def Link.laCtx (L : Link) (R : InputRead) (as : List (Id × Id)) : List (Id × Ty) :=
   as.map fun p => (p.1, (L.laTy R p.1).getD .IntegerType)
 
-/-- The lambdas of the link (`lm`, `lc`), each with the variables that it captures (`la`), at the
-type of integers and at the types that `laTy` gives them: the lambdas whose closures the proofs
-type (`Oracle.AdmitsLams`). -/
-def Link.lamsOf (L : Link) (R : InputRead) : List (List (Id × Ty) × List Param × Expr) :=
-  (L.lm ++ L.lc).flatMap fun (c, ps, b, _) =>
-    let as := (L.la.lookup c).getD []
-    [(as.map fun p => (p.1, .IntegerType), ps, b), (L.laCtx R as, ps, b)]
+/-- The lambdas of the link (`lm`, `lc`): the lambdas whose closures the proofs type
+(`Oracle.AdmitsLams`). -/
+def Link.lamsOf (L : Link) : List (List Param × Expr) :=
+  (L.lm ++ L.lc).map fun (_, ps, b, _) => (ps, b)
 
-theorem Link.lamsOf_congr {L L' : Link} {R : InputRead} (hlm : L.lm = L'.lm) (hlc : L.lc = L'.lc)
-    (hla : L.la = L'.la) (hψ : L.ψ = L'.ψ) (hap : L.appTy R = L'.appTy R) (hfnT : L.fnT = L'.fnT) :
-    L.lamsOf R = L'.lamsOf R := by
-  simp only [Link.lamsOf, Link.laCtx, Link.laTy, hlm, hlc, hla, hψ, hap, hfnT]
+theorem Link.mem_lamsOf {L : Link} {c : Id} {ps : List Param} {b : Expr} {h : Id}
+    (hm : (c, ps, b, h) ∈ L.lm ∨ (c, ps, b, h) ∈ L.lc) : (ps, b) ∈ L.lamsOf :=
+  List.mem_map.mpr ⟨_, List.mem_append.mpr hm, rfl⟩
 
-theorem Link.mem_lamsOf_ints {L : Link} {R : InputRead} {c : Id} {ps : List Param} {b : Expr}
-    {h : Id} (hm : (c, ps, b, h) ∈ L.lm ∨ (c, ps, b, h) ∈ L.lc) :
-    (((L.la.lookup c).getD []).map fun p => (p.1, Ty.IntegerType), ps, b) ∈ L.lamsOf R :=
-  List.mem_flatMap.mpr ⟨_, List.mem_append.mpr hm, List.mem_cons_self⟩
+/-- Whether the lambda `ps b` is one of `l`. -/
+def lamIn (l : List (List Param × Expr)) (ps : List Param) (b : Expr) : Bool :=
+  l.any fun (qs, c) => Inox.Lowered.paramsEq 1000 qs ps && Inox.Lowered.exprEq 1000 c b
 
-theorem Link.mem_lamsOf_ctx {L : Link} {R : InputRead} {c : Id} {ps : List Param} {b : Expr}
-    {h : Id} (hm : (c, ps, b, h) ∈ L.lm ∨ (c, ps, b, h) ∈ L.lc) :
-    (L.laCtx R ((L.la.lookup c).getD []), ps, b) ∈ L.lamsOf R :=
-  List.mem_flatMap.mpr ⟨_, List.mem_append.mpr hm, List.mem_cons_of_mem _ List.mem_cons_self⟩
+theorem mem_of_lamIn {l : List (List Param × Expr)} {ps : List Param} {b : Expr}
+    (h : lamIn l ps b = true) : (ps, b) ∈ l := by
+  obtain ⟨⟨qs, c⟩, hm, he⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true] at he
+  rw [← Inox.Lowered.paramsEq_eq he.1, ← Inox.Lowered.exprEq_eq _ _ _ he.2]
+  exact hm
+
+/-- The lambdas of the input that don't depend on its interpretations: those of its functions,
+of the fields of its constructors, of the types of its variables, and of its constraints, before
+and after their simplifications. -/
+def InputRead.srcLams (R : InputRead) : List (List Param × Expr) :=
+  R.funs.flatMap Inox.Lams.funLams ++ R.ctors.flatMap Inox.Lams.ctorLams ++
+    Inox.Lams.tysLams (R.vars.map Prod.snd) ++ Inox.Lams.exprsLams R.query ++
+    Inox.Lams.exprsLams R.final
+
+/-- The lambdas of the input (see `Inox/Lams.lean`): those of `srcLams`, and of the
+interpretations of its uninterpreted functions. -/
+def InputRead.lams (R : InputRead) : List (List Param × Expr) :=
+  R.srcLams ++ R.interps.flatMap Inox.Lams.interpLams
+
+/-- The lambdas of the input hold the lambdas of the parameters and bodies of each of them. -/
+theorem InputRead.lams_closed (R : InputRead) : Inox.Lams.LamsClosed R.lams :=
+  Inox.Lams.lamsClosed_append (Inox.Lams.lamsClosed_append (Inox.Lams.lamsClosed_append
+    (Inox.Lams.lamsClosed_append (Inox.Lams.lamsClosed_append
+      (Inox.Lams.lamsClosed_flatMap Inox.Lams.funLams_closed _)
+      (Inox.Lams.lamsClosed_flatMap Inox.Lams.ctorLams_closed _)) (Inox.Lams.tysLams_closed _))
+      (Inox.Lams.exprsLams_closed _)) (Inox.Lams.exprsLams_closed _))
+    (Inox.Lams.lamsClosed_flatMap Inox.Lams.interpLams_closed _)
+
+theorem InputRead.srcLams_sub (R : InputRead) : ∀ x ∈ R.srcLams, x ∈ R.lams :=
+  fun _ h => List.mem_append_left _ h
+
+/-- The lambdas of the link are lambdas of the input. -/
+def lamsInCheck (R : InputRead) (L : Link) : Bool :=
+  L.lamsOf.all fun (ps, b) => lamIn R.srcLams ps b
+
+theorem lamsOf_sub {R : InputRead} {L : Link} (h : lamsInCheck R L = true) :
+    ∀ x ∈ L.lamsOf, x ∈ R.lams := fun ⟨ps, b⟩ hx =>
+  R.srcLams_sub _ (mem_of_lamIn (List.all_eq_true.mp h _ hx))
 
 /-- The variables of `laCheck` that `ψ` doesn't read as codes are integer witnesses. -/
 theorem laOk_ext {R : InputRead} {r : TermSteps} {L : Link} {p : Id × Id} (h : LaOk R r L p)
@@ -6044,11 +6075,11 @@ theorem fp_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
 /-- `funPlain_lam`, at parameters of integers and Booleans, with the typing of the closure at the
 erasure of its type in every environment without types. -/
 theorem funPlainE_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
-    (hP : R.total = false) {lams : List (List (Id × Ty) × List Param × Expr)}
+    (hP : R.total = false) {lams : List (List Param × Expr)}
     (hL : O.AdmitsLams R.program lams)
     {Γ : List (Id × Ty)} {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr}
     {vs : List Binding} {F : List (Id × List Ty × Ty)}
-    {gt : List Instance} (hm : (Γ, ps, b) ∈ lams)
+    {gt : List Instance} (hm : (ps, b) ∈ lams)
     (hcap : CapsTyped O R.program Γ ps b vs)
     (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
     (hpe0 : erase_all (param_types ps) = erase_all Ts)
@@ -6067,7 +6098,7 @@ theorem funPlainE_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answe
     exact hpi P hP
   have hres := res_lamB (tys := []) hO hpe0 hU hE hF hTs hC tyAgree_nil
   have hA' := admitted_of_lams hO hTW hL hm hpi hcap hpe0 hpib hU.ib hP hA
-    fun xs hxs => (hres xs hxs).mono fun _ h => h.1
+    fun xs hxs qa hqa n r ha => (hres xs hxs qa hqa n r ha).1
   have h := funPlain_lamB hO hpe0 hpe hU hE hF hTs hA' hC
   exact ⟨h, has_type_of_funPlain hO hTW hpib hU.ib hP h⟩
 
@@ -11481,7 +11512,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.Answered)
-    (hL0 : O.AdmitsLams R.program (L0.lamsOf R))
+    (hL0 : O.AdmitsLams R.program L0.lamsOf)
     (hTQ : O.Answered) :
     ∀ vs, InputSolution O R vs → ∃ G vs',
       (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
@@ -11548,9 +11579,8 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
     · exact ⟨_, (Bool.and_eq_true_iff.mp h).2, (withRefs_refinements _).symm,
         (withRefs_ctors _).symm, rfl, rfl, (withRefs_resultRefs _).symm, .inr (withRefs_ur _),
         (withRefs_appRefs _).symm, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inr rfl, rfl, rfl⟩
-  have hL : O.AdmitsLams R.program (L.lamsOf R) := by
-    have hψ : L0.ψ = L.ψ := by rcases hLL with h | h <;> rw [h] <;> rfl
-    rwa [← Link.lamsOf_congr hLlm hLlc hLla hψ hLap hLfnT]
+  have hL : O.AdmitsLams R.program L.lamsOf := by
+    rwa [Link.lamsOf, ← hLlm, ← hLlc]
   have hlinkL := hlink
   unfold linkCheckAt linkCheckWith qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
@@ -12264,7 +12294,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           simp only [Option.getD_none, List.map_nil] at hib
           obtain ⟨gt, hgt, hT0, htyp⟩ := lamBodyB_spec hib
           · refine ⟨.fn ⟨_, hT, funPlainE_lam hO hTW (lamTyped_partial htyp) hL
-                (by simpa [hla] using Link.mem_lamsOf_ints (R := R) (Or.inl hmem))
+                (Link.mem_lamsOf (Or.inl hmem))
                 (capsTyped_closed hpi (by simpa [hla] using hsc)) (List.all_eq_true.mp hpi)
                 (Inox.Lowered.tysEqB_eq hpe) (by
                   rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := [])
@@ -12307,7 +12337,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               simp only [env_vars] at hw1
               rw [hw1, hw2]
             refine ⟨.fn ⟨_, hT, funPlainE_lam hO hTW (lamTyped_partial htyp) hL
-                (by simpa [hla] using Link.mem_lamsOf_ints (R := R) (Or.inl hmem))
+                (Link.mem_lamsOf (Or.inl hmem))
                 (capsTyped_ints hpi (by simpa [hla] using hsc) (by simpa only [env_vars] using hws))
                 (List.all_eq_true.mp hpi)
                 (Inox.Lowered.tysEqB_eq hpe) (by
@@ -12353,7 +12383,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
         have hcaps := hcapsN hla
         simp only [hla, Option.getD_none, List.map_nil, List.append_nil, Link.laCtx] at hsc hT0 htyp
         refine ⟨.code ⟨_, hT, funPlainE_lam hO hTW (lamTyped_partial htyp) hL
-                (by simpa [hla] using Link.mem_lamsOf_ints (R := R) (Or.inr hmem))
+                (Link.mem_lamsOf (Or.inr hmem))
                 (capsTyped_closed hpi hsc) (List.all_eq_true.mp hpi)
                 (Inox.Lowered.tysEqB_eq hpe) (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := [])
@@ -12447,7 +12477,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               exact .inr ⟨⟨Ts', U', by simp [hlt]⟩, by simpa [hlt] using hTE⟩
         have hTs := noFn_of_params (List.all_eq_true.mp hpi) (Inox.Lowered.tysEqB_eq hpe)
         refine ⟨.code ⟨_, hT, funPlainE_lam hO hTW (lamTyped_partial htyp) hL
-                (by simpa [hla] using Link.mem_lamsOf_ctx (R := R) (Or.inr hmem)) hcapT
+                (Link.mem_lamsOf (Or.inr hmem)) hcapT
                 (List.all_eq_true.mp hpi)
                 (Inox.Lowered.tysEqB_eq hpe) (by
               rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe)
@@ -13909,7 +13939,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               have hkT : kindTys R L (.fn h ps.length) = Ts := by simp [kindTys, hT]
               have hfp : FunPlain O R (.FunctionType Ts U)
                   (.ClosureV ps b (capture (.Env [] bs) (.Lambda ps b))) :=
-                (funPlainE_lam hO hTW (lamTyped_partial htyp) hL (by simpa [hla] using Link.mem_lamsOf_ints (R := R) (by first | exact Or.inl hmem | exact Or.inr hmem))
+                (funPlainE_lam hO hTW (lamTyped_partial htyp) hL (Link.mem_lamsOf (by first | exact Or.inl hmem | exact Or.inr hmem))
                   (capsTyped_closed hpi (by simpa [hla] using hsc)) (List.all_eq_true.mp hpi) (Inox.Lowered.tysEqB_eq hpe) (by
                 rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := []) hT0
                   (fun x T hx => by simp [ibVarTy] at hx)
@@ -13946,7 +13976,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           have hkT : kindTys R L (.code h) = Ts := by simp [kindTys, hT]
           have hfp : FunPlain O R (.FunctionType Ts U)
               (.ClosureV ps b (capture (.Env [] bs) (.Lambda ps b))) :=
-            (funPlainE_lam hO hTW (lamTyped_partial htyp) hL (by simpa [hla] using Link.mem_lamsOf_ints (R := R) (by first | exact Or.inl hmem | exact Or.inr hmem))
+            (funPlainE_lam hO hTW (lamTyped_partial htyp) hL (Link.mem_lamsOf (by first | exact Or.inl hmem | exact Or.inr hmem))
               (capsTyped_closed hpi' (by simpa [hla] using hsc)) hpi (Inox.Lowered.tysEqB_eq hpe) (by
             rw [Inox.Bridge.resolve_all_empty hO]; exact Inox.Lowered.tysEqB_eq hpe) (Γ := []) hT0
               (fun x T hx => by simp [ibVarTy] at hx)
@@ -14228,7 +14258,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
               have hkT : kindTys R L (.fn h ps.length) = Ts := by simp [kindTys, hT]
               have hfp : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env []
                   (capEnv ps b (as.map Prod.fst) (as.map fun p => awVal cd R L (AW ++ AWg) p.2)))) :=
-                (funPlainE_lam hO hTW (lamTyped_partial htyp) hL (by simpa [hla] using Link.mem_lamsOf_ints (R := R) (by first | exact Or.inl hmem | exact Or.inr hmem))
+                (funPlainE_lam hO hTW (lamTyped_partial htyp) hL (Link.mem_lamsOf (by first | exact Or.inl hmem | exact Or.inr hmem))
                   (fun z hz => by
                   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped hpi hsc hz)
                   obtain ⟨w', ⟨-, i, rfl⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
@@ -14317,7 +14347,7 @@ private theorem input_link_model_base_nest_core {O : Oracle} (hO : O.Sound) (hEC
           have hkT : kindTys R L (.code h) = Ts := by simp [kindTys, hT]
           have hfp : FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env []
               (capEnv ps b (as.map Prod.fst) (as.map fun p => laVal cd R L bs (AW ++ AWg) p)))) :=
-            (funPlainE_lam hO hTW (lamTyped_partial htyp) hL (by simpa [hla] using Link.mem_lamsOf_ints (R := R) (by first | exact Or.inl hmem | exact Or.inr hmem))
+            (funPlainE_lam hO hTW (lamTyped_partial htyp) hL (Link.mem_lamsOf (by first | exact Or.inl hmem | exact Or.inr hmem))
               (fun z hz => by
                   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (free_lam_scoped hpi hsc hz)
                   obtain ⟨w', ⟨-, i, rfl⟩, hw2⟩ := lookup_zipB hF2 hnd p hp
@@ -14802,7 +14832,7 @@ theorem input_link_model_base_nest {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.Answered)
-    (hL : O.AdmitsLams R.program (L0.lamsOf R))
+    (hL : O.AdmitsLams R.program L0.lamsOf)
     (hTQ : O.Answered) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelBase O R r L0 G vs' ∧
       (∀ bsIn bsOut,
@@ -14829,7 +14859,7 @@ theorem input_link_model_base {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) 
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.Answered)
-    (hL : O.AdmitsLams R.program (L0.lamsOf R))
+    (hL : O.AdmitsLams R.program L0.lamsOf)
     (hTQ : O.Answered) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelBase O R r L0 G vs' :=
   fun vs hsol =>
@@ -14847,7 +14877,7 @@ theorem input_link_model {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.Answered)
-    (hL : O.AdmitsLams R.program (L0.lamsOf R))
+    (hL : O.AdmitsLams R.program L0.lamsOf)
     (hTQ : O.Answered) :
     ∀ vs, InputSolution O R vs → ∃ G vs', LinkModelWith O R r L0 X G vs' := by
   intro vs hsol
@@ -14874,7 +14904,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
     (hlink : linkCheck R r L0 = true) (htyped : typedCheck R r L0 = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L0 = true) (hinst : ‹FunTyping› = mkTyping (linkHs R r L0))
     (hit : R.InterpsTyped O) (hTW : O.Answered)
-    (hL : O.AdmitsLams R.program (L0.lamsOf R))
+    (hL : O.AdmitsLams R.program L0.lamsOf)
     (hTQ : O.Answered)
     (hgL : ∀ g ∈ r.guards, g ∈ L0.tys.map (·.1)) :
     ∀ vs, ¬ InputSolution O R vs := by
@@ -14895,7 +14925,7 @@ theorem no_input_solution_atTr {O : Oracle} (sound : LogosSound) (hO : O.Sound) 
 section Interps
 variable (R : InputRead) (is : List Interpretation)
 theorem wkeys_interps (L : Link) : L.wkeys { R with interps := is } = L.wkeys R := rfl
-theorem lamsOf_interps (L : Link) : L.lamsOf { R with interps := is } = L.lamsOf R := rfl
+theorem srcLams_interps : InputRead.srcLams { R with interps := is } = R.srcLams := rfl
 theorem dlc_interps (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
     dataLinkCheck { R with interps := is } L P M = dataLinkCheck R L P M := rfl
 theorem refs_interps (L : Link) : L.refinements { R with interps := is } = L.refinements R := by
