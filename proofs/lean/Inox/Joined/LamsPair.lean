@@ -148,12 +148,21 @@ def LetsPair (P : Program) (GT GT' : List (Callee × List Ty × List Ty × Ty)) 
     tcE (pCs P) (pSs P) GT σ Γ1 a1 = some U1 → tcE (pCs P) (pSs P) GT' σ' Γ2 a2 = some U2 →
     erase U1 = erase U2
 
+/-- The variable of the first expression that a pair pairs. -/
+def _root_.Inox.Semantics.IdPair.fst : IdPair → Id
+  | .IdPair a _ => a
+
+/-- The variable of the second expression that a pair pairs. -/
+def _root_.Inox.Semantics.IdPair.snd : IdPair → Id
+  | .IdPair _ b => b
+
 variable {P : Program} {GT GT' : List (Callee × List Ty × List Ty × Ty)} {σ σ' : List (Id × Ty)}
 
 /-- The lambdas that the evaluation of an expression comes to, the evaluation of a matching one
 that type checks comes to as well: matching lambdas, which type check, under a match `rho'` of
 their contexts by pairs among those of the match of the expressions, in contexts related by `rho'`
-as the starting ones are by `rho`, for the pairs `Q`. -/
+as the starting ones are by `rho`, for the pairs `Q`. The context of the first lambda extends the
+starting one with the variables that `rho'` adds to `rho`. -/
 theorem lamIn_pair_of (HT : LetsPair P GT GT' σ σ' ta tb) {Q : List IdPair} :
     ∀ {Γ1 : List (Id × Ty)} {e1 : Expr} {Δ1 : List (Id × Ty)} {ps1 : List Param} {b1 : Expr},
     LamIn P GT σ Γ1 e1 Δ1 ps1 b1 →
@@ -163,13 +172,15 @@ theorem lamIn_pair_of (HT : LetsPair P GT GT' σ σ' ta tb) {Q : List IdPair} :
     ∃ Δ2 ps2 b2 rho' ps', LamIn P GT' σ' Γ2 e2 Δ2 ps2 b2 ∧
       pair_expr ta tb rho' (.Lambda ps1 b1) (.Lambda ps2 b2) = some ps' ∧ (∀ q ∈ ps', q ∈ ps) ∧
       CRel rho' Q (eCtx Δ1) (eCtx Δ2) ∧
-      ∃ T, tcE (pCs P) (pSs P) GT' σ' Δ2 (.Lambda ps2 b2) = some T := by
+      (∃ T, tcE (pCs P) (pSs P) GT' σ' Δ2 (.Lambda ps2 b2) = some T) ∧
+      ∃ D D2 R, Δ1 = D ++ Γ1 ∧ Δ2 = D2 ++ Γ2 ∧ rho' = R ++ rho ∧ D.map Prod.fst = R.map IdPair.fst ∧
+        D2.map Prod.fst = R.map IdPair.snd := by
   intro Γ1 e1 Δ1 ps1 b1 hin
   induction hin with
   | lam =>
     intro rho ps e2 Γ2 T2 hp _ hc ht
     obtain ⟨qs, c, rfl⟩ := pair_lambda_inv hp
-    exact ⟨_, _, _, rho, ps, .lam, hp, fun _ h => h, hc, _, ht⟩
+    exact ⟨_, _, _, rho, ps, .lam, hp, fun _ h => h, hc, ⟨_, ht⟩, [], [], [], rfl, rfl, rfl, rfl, rfl⟩
   | kid ha hin ih =>
     intro rho ps e2 Γ2 T2 hp hQ hc ht
     obtain ⟨a2, ha2, qs, hq, hm⟩ := forall₂_mem (pair_valKids hp) ha
@@ -180,9 +191,9 @@ theorem lamIn_pair_of (HT : LetsPair P GT GT' σ σ' ta tb) {Q : List IdPair} :
         have := lamIn_not_error hin
         rw [pair_error_inv hq] at this; cases this
     obtain ⟨U, hU⟩ := tcE_kid ht ha2 hne
-    obtain ⟨Δ2, ps2, b2, rho', ps', h1, h2, h3, h4, h5⟩ :=
+    obtain ⟨Δ2, ps2, b2, rho', ps', h1, h2, h3, h4, h5, h6⟩ :=
       ih hq (fun q h => hQ q (hm q h)) hc hU
-    exact ⟨Δ2, ps2, b2, rho', ps', .kid ha2 h1, h2, fun q h => hm q (h3 q h), h4, h5⟩
+    exact ⟨Δ2, ps2, b2, rho', ps', .kid ha2 h1, h2, fun q h => hm q (h3 q h), h4, h5, h6⟩
   | @letV Γ Δ y a c U ps b ha hin ih =>
     intro rho ps e2 Γ2 T2 hp hQ hc ht
     obtain ⟨y', a', c', xs, ys, rfl, h1, h2, rfl⟩ := pair_let_inv hp
@@ -190,18 +201,19 @@ theorem lamIn_pair_of (HT : LetsPair P GT GT' σ σ' ta tb) {Q : List IdPair} :
     have hE := HT rho xs _ _ _ _ _ _ h1 (hc.mono fun q h => hQ q (List.mem_append_left _ h)) ha hU'
     have hc2 : CRel (.IdPair y y' :: rho) Q (eCtx ((y, U) :: Γ)) (eCtx ((y', U') :: Γ2)) := by
       rw [eCtx_cons, eCtx_cons, ← hE]; exact hc.cons _ _ _
-    obtain ⟨Δ2, ps2, b2, rho', ps', r1, r2, r3, r4, r5⟩ :=
+    obtain ⟨Δ2, ps2, b2, rho', ps', r1, r2, r3, r4, r5, D, D2, R, rfl, rfl, rfl, hDR, hDR2⟩ :=
       ih h2 (fun q h => hQ q (List.mem_append_right _ h)) hc2 hc'
-    exact ⟨Δ2, ps2, b2, rho', ps', .letV hU' r1, r2, fun q h => List.mem_append_right _ (r3 q h),
-      r4, r5⟩
+    exact ⟨_, ps2, b2, _, ps', .letV hU' r1, r2, fun q h => List.mem_append_right _ (r3 q h),
+      r4, r5, D ++ [(y, U)], D2 ++ [(y', U')], R ++ [.IdPair y y'], by simp, by simp, by simp,
+      by simp [hDR, IdPair.fst], by simp [hDR2, IdPair.snd]⟩
   | letA hin ih =>
     intro rho ps e2 Γ2 T2 hp hQ hc ht
     obtain ⟨y', a', c', xs, ys, rfl, h1, h2, rfl⟩ := pair_let_inv hp
     obtain ⟨U', hU', -⟩ := tcE_let_inv ht
-    obtain ⟨Δ2, ps2, b2, rho', ps', r1, r2, r3, r4, r5⟩ :=
+    obtain ⟨Δ2, ps2, b2, rho', ps', r1, r2, r3, r4, r5, r6⟩ :=
       ih h1 (fun q h => hQ q (List.mem_append_left _ h)) hc hU'
     exact ⟨Δ2, ps2, b2, rho', ps', .letA r1, r2, fun q h => List.mem_append_left _ (r3 q h),
-      r4, r5⟩
+      r4, r5, r6⟩
 
 /-- The type check of the semantics gives the values of matching `Let`s one type, for type checks
 whose instances agree with one list of instances and whose substitutions agree with the type
@@ -234,7 +246,9 @@ theorem lamIn_pair {O : Oracle} (hO : O.SoundRest) {gt : List Inst}
     ∃ Δ2 ps2 b2 rho' ps', LamIn P GT' σ' Γ2 e2 Δ2 ps2 b2 ∧
       pair_expr ta tb rho' (.Lambda ps1 b1) (.Lambda ps2 b2) = some ps' ∧ (∀ q ∈ ps', q ∈ ps) ∧
       CRel rho' Q (eCtx Δ1) (eCtx Δ2) ∧
-      ∃ T, tcE (pCs P) (pSs P) GT' σ' Δ2 (.Lambda ps2 b2) = some T :=
+      (∃ T, tcE (pCs P) (pSs P) GT' σ' Δ2 (.Lambda ps2 b2) = some T) ∧
+      ∃ D D2 R, Δ1 = D ++ Γ1 ∧ Δ2 = D2 ++ Γ2 ∧ rho' = R ++ rho ∧ D.map Prod.fst = R.map IdPair.fst ∧
+        D2.map Prod.fst = R.map IdPair.snd :=
   lamIn_pair_of (letsPair_of hO hA hA' hag hag') hin hp hQ hc ht
 
 end

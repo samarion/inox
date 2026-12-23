@@ -332,7 +332,7 @@ theorem results_self (hW : Worlds Ws A O P) {Ts : List Ty} {U : Ty} {f : Value}
   have := hW.admits
   have := hW.colls hW.mem
   have hO := hW.runs hW.mem
-  tcva_apply (fun _ => tcva_eval hO.rest hO.mono _) hf hx ha
+  tcva_apply (fun _ => tcva_eval_at hO.rest hO.mono _) hf hx ha
 
 /-- Function values related both ways, applied to arguments related both ways, with one leaf
 relation, have results related both ways. -/

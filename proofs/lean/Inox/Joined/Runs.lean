@@ -184,7 +184,8 @@ theorem evals_cenv (hO : Runs O P) {GT : List (Callee × List Ty × List Ty × T
       leafEnv l Γ E1 ∧ leafEnv l Γ E2 → CtxBound Γ E1 p → CtxBound Γ E2 p → Evals O P E1 p → Evals O P E2 p := by
     rintro l hl E1 E2 h hG b1 b2 ⟨n, hn⟩
     obtain ⟨N, w, hw, hN⟩ := tr_congr_leaf (Ws := (· = O)) rfl hO.rest hO.mono (hl.ok (Ws := (· = O)) (O := O) rfl) n GT hGT [] _ p _ [] _ _ hp h
-      tyAgree_nil (hl.1.tysOk tysOk_nil) ⟨fun _ _ => ⟨⟨b1, b2⟩, hG, hl.1.parts hL⟩⟩ _ hn
+      tyAgree_nil (hl.1.tysOk tysOk_nil) ⟨fun _ _ => ⟨⟨b1, b2⟩, hG, ⟨[], [], E1, E2⟩,
+        ⟨rfl, rooted_self, rooted_self⟩, hl.1.parts hL _⟩⟩ _ hn
     obtain ⟨rfl, -⟩ := tr_scalar hw (.inr (.inl rfl))
     exact ⟨N, hN N (Int.le_refl _)⟩
   have trN : ∀ {E1 E2 : List Binding}, TEnv (· = O) P Γ E1 E2 → Evals O P E1 p → Evals O P E2 p := by

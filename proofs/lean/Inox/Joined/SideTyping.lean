@@ -333,7 +333,7 @@ theorem side_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
     subst hev
     obtain ⟨a, ⟨k, hk⟩, -⟩ := valuedS_sound (A := .none O) (evalOk_of_sound hO) (gtOk_of_instances_ok (lamGt_ok R (.Lambda ps b)))
       _ tyAgree_nil (.inl fun _ _ => trivial) _ _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
-      (lamsOk_none (O := O)) (ctxV_bind (ctxV_trim (fun x T a hx ha => (hV x T a hx ha).weak) _) (by have := hyt.weak (O := O); rwa [erase_all_id fun T hT => inTy_erase (hTs T hT)]) hcs)
+      ((lamsOk_none (O := O)).root (Γ0 := []) (vs0 := append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs)))) rooted_self (ctxV_bind (ctxV_trim (fun x T a hx ha => (hV x T a hx ha).weak) _) (by have := hyt.weak (O := O); rwa [erase_all_id fun T hT => inTy_erase (hTs T hT)]) hcs)
       (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))
       (funsV_bind hF hcs (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
         simp [Inox.Canon.mem_id_iff.mpr hm] at hf) hS

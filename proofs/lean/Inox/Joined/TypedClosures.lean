@@ -300,24 +300,47 @@ def LamsOk (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × T
         (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs))
 
+/-- `LamsOk` in the body of a closure of the context `Γ0`, the type bindings `tys` and the
+environment `vs0`: of the closures that the evaluation of `e` makes with these type bindings, in
+environments that agree with `vs0` on the variables that the body doesn't bind. -/
+def LamsAt (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
+    (σ Γ0 : List (Id × Ty)) (tys : List TypeBinding) (vs0 : List Binding) (Γ : List (Id × Ty))
+    (e : Expr) : Prop :=
+  ∀ Δ ps b, LamIn P GT σ Γ e Δ ps b → ∀ U, tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U →
+    TyAgree σ tys → TysOk P σ tys → ∀ vs, CtxBound Δ vs (.Lambda ps b) → CtxVA A P Δ vs →
+      RootAt Γ0 vs0 Δ vs (.Lambda ps b) →
+      ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
+      A (.FunctionType
+        (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+        (.ClosureV ps b (.Env tys vs))
+
+theorem LamsOk.root {A : Ask} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ Γ0 Γ : List (Id × Ty)} {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
+    (h : LamsOk A P GT σ Γ e) : LamsAt A P GT σ Γ0 tys vs0 Γ e :=
+  fun Δ ps b hm U hU hag hT vs hB hV _ => h Δ ps b hm U hU tys vs hag hT hB hV
+
 /-- The typed relation lets closures be related by their bodies and environments, and its leaf
 relation asks nothing that `TCVA A` doesn't give. -/
 class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
   syn : ∀ L, l = some L → L.syn
   asks : ∀ {T v}, TCVA A P T v → leafAsks l T v
   parts : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr},
-    LamsOk A P GT σ Γ e →
-      partsOk (leafParts l GT σ) (tcE (pCs P) (pSs P) GT σ) Γ e = true
+    LamsOk A P GT σ Γ e → ∀ r : Root,
+      partsOk (leafParts l GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true
   body : ∀ {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {ps : List Param}
-    {b : Expr} {tys : List TypeBinding} {vs : List Binding} {U : Ty}, GTOk P GT →
+    {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} {U : Ty}, GTOk P GT →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →
-    CtxBound Γ vs (.Lambda ps b) →
-    (∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCVA A P (erase T) a) →
+    CtxBound Γ vs1 (.Lambda ps b) → CtxBound Γ vs2 (.Lambda ps b) →
+    (∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → TCVA A P (erase T) a) →
+    (∀ x T a, ibVarTy Γ x = some T → lookup_var vs2 x = .Ok a → TCVA A P (erase T) a) →
     TyAgree σ tys →
     A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
-      (.ClosureV ps b (.Env tys vs)) →
-    partsOk (leafParts l GT σ) (tcE (pCs P) (pSs P) GT σ) ((param_ids ps).zip
+      (.ClosureV ps b (.Env tys vs1)) →
+    A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      (.ClosureV ps b (.Env tys vs2)) →
+    partsOk (leafParts l GT σ ⟨Γ, tys, vs1, vs2⟩) (tcE (pCs P) (pSs P) GT σ) ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = true
   /-- a closure that `A` asks for has a typing substitution, at the same types up to erasure, at
   which the leaf relation takes its type bindings -/
@@ -330,7 +353,7 @@ class Takes (A : Ask) (P : Program) (l : Leaf) : Prop where
 
 instance {A : Ask} {P : Program} : Takes A P none :=
   ⟨fun _ h => (by cases h), fun _ => leafAsks_none,
-    fun _ => by rw [leafParts_none]; exact partsOk_all _ _, fun _ _ _ _ _ _ => by
+    fun _ _ => by rw [leafParts_none]; exact partsOk_all _ _, fun _ _ _ _ _ _ _ _ _ => by
     rw [leafParts_none]; exact partsOk_all _ _,
     fun {σ _ _ _ _ _} hag _ => ⟨σ, substAgree_refl σ, hag, leafTys_none⟩, fun _ => leafTys_none⟩
 
@@ -362,7 +385,7 @@ theorem tcv_tr [hl : Takes A P l] : ∀ {T : Ty} {v : Value}, TCVA A P T v → T
     rw [← he] at hc hA' ⊢
     exact .clo (hsd := ⟨fun L h => ⟨hl.syn L h, ⟨hbd, hbd⟩,
       ⟨fun x T a hx ha => hl.asks (hval x T a hx ha), fun x T a hx ha => hl.asks (hval x T a hx ha)⟩,
-      ⟨hl.asks hc, hl.asks hc⟩, hl.body hGT hb' hbd hval hag' hA', htys⟩⟩) GT hGT σ' Γ hb'
+      ⟨hl.asks hc, hl.asks hc⟩, hl.body hGT hb' hbd hbd hval hval hag' hA' hA', htys⟩⟩) GT hGT σ' Γ hb'
       (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h) hag'

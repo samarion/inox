@@ -97,8 +97,17 @@ theorem lamsOk_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ :
       checked_admitted (hv x T a hx ha)
     ⟨.inr (hd.resolve_left admitted_not_all), hA, fun _ _ e => by cases e⟩
 
+/-- `lamsOk_checked`, at a root. -/
+theorem lamsAt_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
+    {tys : List TypeBinding} {vs0 : List Binding} {e : Expr}
+    (h : LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ e) : LamsAt (.checked O P) P GT σ Γ0 tys vs0 Γ e :=
+  fun Δ ps b hm U hb hag hTI vs hbd hv hR =>
+    let ⟨hd, hA⟩ := h Δ ps b hm U hb hag hTI vs hbd (fun x T a hx ha =>
+      checked_admitted (hv x T a hx ha)) hR
+    ⟨.inr (hd.resolve_left admitted_not_all), hA, fun _ _ e => by cases e⟩
+
 instance [EvalAdmits (.admitted O P) P] : EvalAdmits (.checked O P) P where
-  apply hGT hb hbd hv hag hA := lamsOk_checked (EvalAdmits.apply hGT hb hbd
+  apply hGT hb hbd hv hag hA := lamsAt_checked (EvalAdmits.apply hGT hb hbd
     (fun x T a hx ha => checked_admitted (hv x T a hx ha)) hag hA.1)
   call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_checked (EvalAdmits.call hGT q hq g hg _ _ _ _ _ _ hf)
   interp hGT q hq f hf _ _ _ _ _ _ hl :=
