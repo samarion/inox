@@ -20,7 +20,7 @@ open Inox.Semantics
 /-- Whether the body `e` of a quantifier over the parameters `ps` never gets stuck: a term of
 `noStuck` where the parameters have values, or a ground term that has a value. -/
 def neverStuck (cs : List Constructor) (ss : List ADTSort) (ps : List Param) (e : Expr) : Bool :=
-  Inox.Closures.noStuck (Inox.Closures.noInvCtor cs ss) (param_ids ps) 100 e ||
+  Inox.Closures.noStuck [] cs (Inox.Closures.noInvCtor cs ss) (param_ids ps) 100 e ||
     (Inox.Simplified.geval 1000 e).isSome
 
 /-- Whether the proposition or Boolean expression never evaluates to `b`, as found within `n` of
@@ -219,7 +219,7 @@ theorem neverStuck_sound {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Pa
   unfold neverStuck at h
   rcases Bool.or_eq_true _ _ ▸ h with h | h
   · obtain ⟨fns, cs, ss, is, eqm, ft⟩ := P
-    exact Inox.Closures.noStuck_never
+    exact Inox.Closures.noStuck_never rfl (fun f d h => by simp [lookup_fun] at h)
       (fun c hc tps => Inox.Closures.construct_noinv' hO rfl hc) 100 _ e fuel _ h
       (Inox.Closures.boundIn_params hbs _ _)
   · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
