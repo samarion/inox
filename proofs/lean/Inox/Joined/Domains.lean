@@ -52,7 +52,7 @@ inductive Reached (O : Oracle) (P : Program) (S : Env → Ty → Value → Prop)
 refinements included, at all arguments where they have results, whether the contracts of the parameters
 hold of these or not. -/
 def ResultsTyped (O : Oracle) (P : Program) (S : Env → Ty → Value → Prop) : Prop :=
-  ∀ {E T v}, Reached O P S E T v → ∀ {xs n r E' U}, resultTy E T xs = some (E', U) →
+  ∀ E T v, Reached O P S E T v → ∀ xs n r E' U, resultTy E T xs = some (E', U) →
     ArgsOfClo O P v xs → apply O P true n v xs = .Ok r → O.has_type P E' r U = true
 
 theorem Reached.mono {O : Oracle} {P : Program} {S S' : Env → Ty → Value → Prop}
@@ -66,7 +66,7 @@ theorem Reached.mono {O : Oracle} {P : Program} {S S' : Env → Ty → Value →
 
 theorem ResultsTyped.mono {O : Oracle} {P : Program} {S S' : Env → Ty → Value → Prop}
     (hS : ∀ E T v, S E T v → Reached O P S' E T v) (h : ResultsTyped O P S') : ResultsTyped O P S :=
-  fun hr => h (hr.mono hS)
+  fun E T v hr => h E T v (hr.mono hS)
 
 /-- `v` is the interpretation of an uninterpreted function of the type `T`, at the type arguments of the
 interpretation. -/
@@ -93,14 +93,17 @@ in tuples, collections and datatypes, or give as results.
 Logos assumes this of every application, whose arguments the encoding doesn't guard in that mode. What
 justifies it is that the front-end has checked every call of the input against the contracts of the
 parameters: no evaluation then applies a function value outside of its domain, so what it does there
-changes no solution, and a function value that has no result there meets the condition. Nothing here
+changes no evaluation, and a function value that has no result there meets the condition. Nothing here
 checks that the front-end did so.
 
-Where the input compares function values, this may exclude solutions whose calls are all checked, so it
-stays an assumption: for `g` and `h` of the type `(x: {x > 0}) => {y | 0 <= y && y < x}`, the constraints
-`g != h` and `forall x: {x > 0}. g(x) == h(x)` have a solution with `g(-1) = 5` and `h(-1) = 6`, as
-function values that differ outside of their domain are different, but none that meets the condition,
-as there is no result at `-1` of the type of the results. -/
+The intended form is weaker: that the applications which the evaluations of the constraints make, where
+the values of a solution make them hold, are at arguments that the contracts allow. It is what the
+front-end checks, and says nothing of what the function values do at other arguments. To use it, the
+applications of the query of Logos have to be related to those of these evaluations, which the link
+doesn't do. The two differ where the input compares function values: for `g` and `h` of the type
+`(x: {x > 0}) => {y | 0 <= y && y < x}`, the constraints `g != h` and `forall x: {x > 0}. g(x) == h(x)`
+have a solution with `g(-1) = 5` and `h(-1) = 6`, whose applications are all inside of the domain, but
+none that meets this condition, as no result at `-1` is of the type of the results. -/
 def InputRead.CallsTyped (O : Oracle) (R : InputRead) (n : Nat) (bs : List Binding) : Prop :=
   R.total = true → ResultsTyped O R.program (R.Given n bs)
 
@@ -113,8 +116,8 @@ theorem lookup_append_left {bs cs : List Binding} {x : Id} {v : Value}
     rw [List.cons_append]
     rw [lookup_var] at h ⊢
     split at h
-    · next hy => rw [if_pos hy]; exact h
-    · next hy => rw [if_neg hy]; exact ih h
+    · next hy => rw [dite_eq_left hy]; exact h
+    · next hy => rw [dite_eq_right hy]; exact ih h
 
 /-- `CallsTyped` of an input is that of the input with more variables, which `cs` gives values. -/
 theorem callsTyped_vars {O : Oracle} {R R' : InputRead} {n : Nat} {vs : List Value}
@@ -181,7 +184,7 @@ theorem resultsRefined_of {O : Oracle} (hO : O.Sound) {R : InputRead} {n : Nat} 
   intro xs hxs m r ha
   have hargs := argsOfClo_of hO.toSoundRest (funTyped_funPlain hO ht) hxs
   have hr := fun {E' U} (hT : resultTy (.Env [] []) T xs = some (E', U)) =>
-    h htot (.base (.code hv)) hT hargs ha
+    h htot _ _ _ (.base (.code hv)) _ _ _ _ _ hT hargs ha
   cases T <;> simp only [ResultAt]
   · exact hr rfl
   · intro cs hcs

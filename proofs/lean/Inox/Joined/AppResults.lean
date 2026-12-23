@@ -943,6 +943,7 @@ theorem param_ids_bare : ∀ ps : List Param,
   | [] => rfl
   | .Param _ _ :: ps => by simp only [List.map_cons, param_ids, param_ids_bare ps]
 
+omit [FunTyping] in
 /-- The type of the result of a function value at arguments of the types of the parameters of
 `bareParams`. -/
 theorem resultTy_bare (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty} {ps : List Param} {U : Ty}
@@ -1001,7 +1002,7 @@ theorem givenStep_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
     rcases appHead_spec hg with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [h] at hh <;> cases hh <;> assumption
   have hargs := hL.args g ks k v vs hgk hcv hHas
   obtain ⟨vars', hT, hl⟩ := resultTy_bare hO hTW hparts hvs
-  exact ⟨(has_type_agree hTW fun z _ => hl z).trans (hS hr hT hargs ha),
+  exact ⟨(has_type_agree hTW fun z _ => hl z).trans (hS _ _ _ hr _ _ _ _ _ hT hargs ha),
     .agree (.result hr hT hargs ha) fun z _ => hl z⟩
 
 /-- The typings of `givenAll` hold. -/

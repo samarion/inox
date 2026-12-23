@@ -486,8 +486,8 @@ theorem no_solution_withParts (hO : O.Sound) (hEC : O.ExtCoherent)
     rw [← addParts_interps]
     exact partAt_vars (addParts_same ps _).1 (addParts_same ps _).2.2.1 (addParts_same ps _).2.2.2.1
       (h3 d hd cs')
-  · rw [bindsOf_eq hbs] at hcalls
-    rw [← addParts_interps, bindsOf_eq h2]
+  · rw [show InputRead.bindsOf { R with interps := is } vs = bs from bindsOf_eq hbs] at hcalls
+    rw [bindsOf_eq h2, ← addParts_interps]
     obtain ⟨e1, e2, e3⟩ := addParts_fields ps { R with interps := is }
     exact callsTyped_vars (addParts_same ps _).1 (addParts_same ps _).2.1 e1 e2 e3
       (addParts_take ps { R with interps := is } hn) hbs hcalls

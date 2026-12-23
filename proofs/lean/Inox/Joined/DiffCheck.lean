@@ -339,7 +339,7 @@ theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
   · refine h' vs fun bs hbs => ⟨fun p hp => by simp [Link.addWits] at hp, fun d hd => ?_, ?_⟩
     · have := hparts bs hbs [] d hd
       rwa [List.append_nil] at this
-    · rw [bindsOf_eq hbs] at hcalls
+    · rw [show InputRead.bindsOf { R with interps := is } vs = bs from bindsOf_eq hbs] at hcalls
       exact hcalls
   rw [← addVarsL_interps] at h'
   have hc : diffsCheckP { R with interps := is } ds = true := by rw [diffsCheckP_interps]; exact hok
@@ -355,7 +355,7 @@ theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
   cases hbs'
   refine ⟨fun p hp => ?_, fun d hd' => ?_, ?_⟩
   rotate_left 2
-  · rw [bindsOf_eq hbs] at hcalls
+  · rw [show InputRead.bindsOf { R with interps := is } vs = bs from bindsOf_eq hbs] at hcalls
     obtain ⟨h1, h2, h3⟩ := addVarsL_fields ds { R with interps := is }
     exact callsTyped_vars (addVarsL_program ds _) (addVarsL_total ds _) h1 h2 h3
       (addVarsL_take ds { R with interps := is } hn) hbs hcalls
