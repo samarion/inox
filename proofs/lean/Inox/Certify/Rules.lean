@@ -1064,7 +1064,8 @@ def witInsts (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
 
 /-- The clauses that hold in the intended models of the query, whatever the facts: the typings of its
 variables, of its lambdas and of the applications of function values that have values
-(`typedAppsX`), with the arguments where function values aren't of their types, the equations of the
+(`typedAppsX`), also through the equations of the calls that have values, with the arguments where
+function values aren't of their types, the equations of the
 calls that have values under total functions (`totalK`, `defClauses`), also for the names that the
 steps give to their bodies (`viaClauses`), the converses of those of the terms of the typing symbols
 (`typsX`), what the failures of the applications of codes are (`codeFailClauses`), also at arguments
@@ -1079,7 +1080,7 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let E := defClauses r J K
   let B := codeFailTerms r L V ((lamTab R r L).run.map (·.code))
   let ws := witsOf R r L
-  let gs := typedAll R r L J B (lamRefs R r L) ws
+  let gs := typedAll R r L J B (lamRefs R r L) ws (defClauses r J J)
   typedAppsX R r L J B ws gs ++
     ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
       (typsX R r L V ((symCalls r).flatMap smtArgs).eraseDups ++
@@ -1938,7 +1939,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     have hBs := codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ hJ)
       (zs := (lamTab R r L).run.map (·.code))
     have hgs := typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat
-      (hVls M hM hsat.1) hJ hBs (hLr M hM.1.2.1) hK
+      (hVls M hM hsat.1) hJ hBs (hLr M hM.1.2.1) hK (defClauses_hold hO hty hS_sig hP hctx hJ _)
     unfold intendedX at hc
     simp only at hc
     rcases List.mem_append.mp hc with hc | hc

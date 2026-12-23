@@ -391,8 +391,8 @@ theorem unintAtB_spec {O : Oracle} (hO : O.Sound) {S : LSig} {env : Env}
     simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
     rcases h with ⟨rfl, h⟩ | h
     · exact ⟨[], c, tpc, rfl, .inl ⟨rfl, h⟩, by rw [hO.resolve_all]; rfl⟩
-    · obtain ⟨θ, h1, h2⟩ := unintAt_spec h
-      exact ⟨θ, c, tpc, rfl, .inr h1, by rw [tysAt_resolve hO ht h2]; exact h2.2.2⟩
+    · obtain ⟨θ, h1, h2, h3⟩ := unintAt_spec h
+      exact ⟨θ, c, tpc, rfl, .inr h1, by rw [tysAt_resolve hO ht h2]; exact h3⟩
   · cases h
 
 /-- Functions of the input at instances, each with the function of the query that its calls are
