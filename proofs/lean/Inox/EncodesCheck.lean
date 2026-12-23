@@ -525,7 +525,14 @@ theorem lookup_drop (ids : List Id) : ∀ (Γ : List (Id × Kind)) (x : Id),
       · have hb : (x == y) = false := by simpa using hxy
         simp only [List.lookup, hb, ih]
 
+theorem lookup_drop1 (x : Id) (Γ : List (Id × Kind)) :
+    (fun z => (dropIds [x] Γ).lookup z) = fun z => if z = x then none else Γ.lookup z := by
+  funext z
+  rw [lookup_drop]
+  simp
+
 mutual
+
 /-- Whether two types of quantified parameters are the same: equal types of `tyEq`, where
 refinements, also in the arguments of sorts and in maps, may have equal predicates of
 `CallExpr`. -/
@@ -1516,6 +1523,15 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
         (encodesCheck N S Te g cl Γ b (unop N t b') (.bag i) false ||
           encodesCheck N S Te g cl Γ b (.ADT N.wrap [t] [b']) (.bag i) false)
     | _ => false
+  | cl, Γ, .MultiplicityInBag e b,
+      .Let x e' (.FunctionInvocation f [t] [b', .Variable y]), .int, false =>
+    match g Γ b with
+    | .bag i =>
+      x == y && f == N.get && encAt N Te i t && bagKindCheck S i (g Γ e) &&
+        encodesCheck N S Te g cl Γ e e' (g Γ e) false &&
+        (encodesCheck N S Te g cl (dropIds [x] Γ) b (unop N t b') (.bag i) false ||
+          encodesCheck N S Te g cl (dropIds [x] Γ) b (.ADT N.wrap [t] [b']) (.bag i) false)
+    | _ => false
   | _, _, .Tuple [], .Tuple [], .tuple [], _ => true
   | cl, Γ, .Tuple (e :: es), .Tuple (e' :: es'), .tuple (k :: ks), u =>
     encodesCheck N S Te g cl Γ e e' k u &&
@@ -1888,6 +1904,15 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     obtain ⟨_, hb, ob⟩ := operand_sound (N := N)
       (P := fun x => Encodes N S.sig (TeOf Te) _ _ _ x (.bag _) false) ihb1 ihb2 hb
     exact .mult _ hT (bagKindCheck_sound hk) (ihe he) hb ob (totalCheck_sound hs)
+  · cases h
+  · next ihe ihb1 ihb2 =>
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, ht⟩, hk⟩, he⟩, hb⟩ := h
+    obtain ⟨T, hT, rfl⟩ := encAt_sound ht
+    obtain ⟨_, hb, ob⟩ := operand_sound (N := N)
+      (P := fun x => Encodes N S.sig (TeOf Te) _ _ _ x (.bag _) false) ihb1 ihb2 hb
+    rw [lookup_drop1] at hb
+    exact .multLet _ hT (bagKindCheck_sound hk) (ihe he) _ hb ob
   · cases h
   · exact .tupleNil
   · next iha ihb =>
