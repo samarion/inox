@@ -152,8 +152,8 @@ def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 : List Instance
     N.get != inv &&
     instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 G0 &&
     fs.all (fun d => match d with
-      | .FunDef g _ _ _ _ _ => G0.any fun i => match i with
-        | .Instance h _ _ _ => h == g)
+      | .FunDef g _ _ _ _ _ => (G0.any fun i => match i with
+        | .Instance h _ _ _ => h == g) || (Inox.Joined.stuckFns fs cs ss fs.length).contains g)
 
 /-- What `ProgFit` asks of the encoder's `equals` and `sameOn` in the encoded program: their types,
 and names apart from each other and from `get` and `inv`. -/
@@ -298,11 +298,12 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
     · cases h
   · obtain ⟨hm, a, b, c, d', e, rfl⟩ := lookup_fun_some hl
     have h := hg0 _ hm
-    simp only [List.any_eq_true] at h
-    obtain ⟨⟨h', us, ts, u⟩, hm', h⟩ := h
-    simp only [beq_iff_eq] at h
-    subst h
-    exact ⟨us, ts, u, hm'⟩
+    simp only [Bool.or_eq_true, List.any_eq_true] at h
+    rcases h with ⟨⟨h', us, ts, u⟩, hm', h⟩ | h
+    · simp only [beq_iff_eq] at h
+      subst h
+      exact .inl ⟨us, ts, u, hm'⟩
+    · exact .inr ⟨_, List.contains_iff_mem.1 h⟩
 
 open Inox.Joined in
 /-- `progFit_of` for the input and the encoded input of a certificate, with the names `L` of the

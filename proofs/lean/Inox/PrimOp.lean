@@ -17,15 +17,16 @@ namespace Inox.Prim
 
 open Inox.Semantics
 
-/-- The classes of the primitive values other than integers and booleans. Two values of the same
-class can be compared, and the comparison of two of different classes is stuck. -/
+/-- The classes of the primitive values other than integers and booleans, one for each of their types: bit
+vectors have a sign and a width, and floating-point numbers the widths of their parts. Two values of the
+same class can be compared. -/
 inductive PrimC where
   | unit
   | char
   | real
   | string
-  | bv
-  | fp
+  | bv (sg : Bool) (w : Int)
+  | fp (e s : Int)
   | rm
 deriving DecidableEq
 
@@ -38,8 +39,9 @@ def PrimC.has : PrimC → Value → Bool
   | .char, .CharV c => decide (0 ≤ c ∧ c < 65536)
   | .real, .RealV n d => decide (0 < d ∧ gcd (abs n) d = 1)
   | .string, .StringV cs => valid_chars cs
-  | .bv, .BVV _ w x => decide (0 ≤ x ∧ x < pow2 w)
-  | .fp, .FPV e s x => decide (1 ≤ e → 2 ≤ s → (0 ≤ x ∧ x < pow2 (e + s)) ∧ fp_canonical e s x = x)
+  | .bv sg w, .BVV sg' w' x => decide (sg' = sg ∧ w' = w ∧ 0 ≤ x ∧ x < pow2 w)
+  | .fp e s, .FPV e' s' x => decide (e' = e ∧ s' = s ∧
+      (1 ≤ e → 2 ≤ s → (0 ≤ x ∧ x < pow2 (e + s)) ∧ fp_canonical e s x = x))
   | _, _ => false
 
 /-- The kinds of the operands and results of the operators on primitive values. -/
@@ -63,7 +65,7 @@ inductive PrimOp : Expr → Expr → List Expr → List Expr → List PrimK → 
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : PrimOp (.CharLiteral c) (.CharLiteral c) [] [] [] (.prim .char)
   | unit : PrimOp .UnitLiteral .UnitLiteral [] [] [] (.prim .unit)
   | fpLit {e s b : Int} (h : 0 ≤ fp_canonical e s b ∧ fp_canonical e s b < pow2 (e + s)) :
-      PrimOp (.FPLiteral e s b) (.FPLiteral e s b) [] [] [] (.prim .fp)
+      PrimOp (.FPLiteral e s b) (.FPLiteral e s b) [] [] [] (.prim (.fp e s))
   | rne : PrimOp .RoundNearestTiesToEven .RoundNearestTiesToEven [] [] [] (.prim .rm)
   | rna : PrimOp .RoundNearestTiesToAway .RoundNearestTiesToAway [] [] [] (.prim .rm)
   | rtp : PrimOp .RoundTowardPositive .RoundTowardPositive [] [] [] (.prim .rm)
@@ -103,13 +105,14 @@ inductive PrimOp : Expr → Expr → List Expr → List Expr → List PrimK → 
       PrimOp (.BVAShiftRight a b) (.BVAShiftRight a' b') [a, b] [a', b'] [k, k] k
   | bvLShr {k : PrimK} (a b a' b' : Expr) :
       PrimOp (.BVLShiftRight a b) (.BVLShiftRight a' b') [a, b] [a', b'] [k, k] k
-  | narrow (a a' : Expr) (w : Int) :
-      PrimOp (.BVNarrowingCast a w) (.BVNarrowingCast a' w) [a] [a'] [.prim .bv] (.prim .bv)
-  | widen (a a' : Expr) (w : Int) :
-      PrimOp (.BVWideningCast a w) (.BVWideningCast a' w) [a] [a'] [.prim .bv] (.prim .bv)
-  | bvToInt (a a' : Expr) : PrimOp (.BVToInt a) (.BVToInt a') [a] [a'] [.prim .bv] .int
+  | narrow {sg : Bool} {w0 : Int} (a a' : Expr) (w : Int) :
+      PrimOp (.BVNarrowingCast a w) (.BVNarrowingCast a' w) [a] [a'] [.prim (.bv sg w0)] (.prim (.bv sg w))
+  | widen {sg : Bool} {w0 : Int} (a a' : Expr) (w : Int) :
+      PrimOp (.BVWideningCast a w) (.BVWideningCast a' w) [a] [a'] [.prim (.bv sg w0)] (.prim (.bv sg w))
+  | bvToInt {sg : Bool} {w : Int} (a a' : Expr) :
+      PrimOp (.BVToInt a) (.BVToInt a') [a] [a'] [.prim (.bv sg w)] .int
   | intToBV (w : Int) (s : Bool) (a a' : Expr) :
-      PrimOp (.IntToBV w s a) (.IntToBV w s a') [a] [a'] [.int] (.prim .bv)
+      PrimOp (.IntToBV w s a) (.IntToBV w s a') [a] [a'] [.int] (.prim (.bv s w))
   | fpEq {k : PrimK} (a b a' b' : Expr) :
       PrimOp (.FPEquals a b) (.FPEquals a' b') [a, b] [a', b'] [k, k] .bool
   | fpAdd {k : PrimK} (m a b m' a' b' : Expr) :
@@ -134,11 +137,11 @@ inductive PrimOp : Expr → Expr → List Expr → List Expr → List PrimK → 
   | sqrt {k : PrimK} (m a m' a' : Expr) :
       PrimOp (.Sqrt m a) (.Sqrt m' a') [m, a] [m', a'] [.prim .rm, k] k
   | fpCast {k : PrimK} (e s : Int) (m a m' a' : Expr) :
-      PrimOp (.FPCast e s m a) (.FPCast e s m' a') [m, a] [m', a'] [.prim .rm, k] (.prim .fp)
+      PrimOp (.FPCast e s m a) (.FPCast e s m' a') [m, a] [m', a'] [.prim .rm, k] (.prim (.fp e s))
   | fpFromBinary {k : PrimK} (e s : Int) (a a' : Expr) :
-      PrimOp (.FPFromBinary e s a) (.FPFromBinary e s a') [a] [a'] [k] (.prim .fp)
+      PrimOp (.FPFromBinary e s a) (.FPFromBinary e s a') [a] [a'] [k] (.prim (.fp e s))
   | fpToBV {k : PrimK} (w : Int) (sg : Bool) (m a m' a' : Expr) :
-      PrimOp (.FPToBV w sg m a) (.FPToBV w sg m' a') [m, a] [m', a'] [.prim .rm, k] (.prim .bv)
+      PrimOp (.FPToBV w sg m a) (.FPToBV w sg m' a') [m, a] [m', a'] [.prim .rm, k] (.prim (.bv sg w))
   | fpToReal {k : PrimK} (a a' : Expr) : PrimOp (.FPToReal a) (.FPToReal a') [a] [a'] [k] (.prim .real)
   | fpLt {k : PrimK} (a b a' b' : Expr) :
       PrimOp (.FPLessThan a b) (.FPLessThan a' b') [a, b] [a', b'] [k, k] .bool
@@ -318,19 +321,21 @@ theorem arith_class {c : PrimC} {a v : Value} (ha : c.has a = true)
     | (cases h
        first
        | exact ha
-       | (simp only [PrimC.has, bv, decide_eq_true_eq]; exact Valid.bv_range _ _)
+       | (simp only [PrimC.has, bv, decide_eq_true_eq] at ha ⊢
+          obtain ⟨rfl, rfl, -⟩ := ha
+          exact ⟨rfl, rfl, Valid.bv_range _ _⟩)
        | (simp only [PrimC.has, decide_eq_true_eq, Valid.abs_neg] at ha ⊢; exact ha))
 
 /-- A floating-point value whose bits are in range and canonical at widths of at least one bit of
 exponent and two of significand is valid. -/
 theorem fp_has_of {e s r : Int}
     (h : 1 ≤ e → 2 ≤ s → Lowered.FpRange.InR e s r ∧ fp_canonical e s r = r) :
-    PrimC.has .fp (.FPV e s r) = true := by
-  simp only [PrimC.has, decide_eq_true_eq]; exact h
+    PrimC.has (.fp e s) (.FPV e s r) = true := by
+  simp only [PrimC.has, decide_eq_true_eq, true_and]; exact h
 
-theorem fp_of_has {e s x : Int} (h : PrimC.has .fp (.FPV e s x) = true) (he : 1 ≤ e)
+theorem fp_of_has {e s x : Int} (h : PrimC.has (.fp e s) (.FPV e s x) = true) (he : 1 ≤ e)
     (hs : 2 ≤ s) : Lowered.FpRange.InR e s x := by
-  simp only [PrimC.has, decide_eq_true_eq] at h; exact (h he hs).1
+  simp only [PrimC.has, decide_eq_true_eq, true_and] at h; exact (h he hs).1
 
 set_option hygiene false in
 /-- Splits the operands of an operator and the cases of its evaluation. -/
@@ -345,18 +350,18 @@ local macro "prim_pre" : tactic => `(tactic| (
   (try simp only [has_bvv, has_fpv, has_realv, true_and] at *) <;> (try casesm* _ ∧ _) <;>
   (try subst_vars)))
 
-/-- A bit vector is of the kind of bit vectors only. -/
+/-- A bit vector is of the kind of bit vectors of its sign and width only. -/
 theorem has_bvv {k : PrimK} {s : Bool} {w x : Int} :
-    k.Has (.BVV s w x) ↔ k = .prim .bv ∧ PrimC.has .bv (.BVV s w x) = true := by
+    k.Has (.BVV s w x) ↔ k = .prim (.bv s w) ∧ PrimC.has (.bv s w) (.BVV s w x) = true := by
   cases k with
-  | prim c => cases c <;> simp [PrimK.Has, PrimC.has]
+  | prim c => cases c <;> simp [PrimK.Has, PrimC.has]; grind
   | _ => simp [PrimK.Has]
 
-/-- A floating-point value is of the kind of floating-point values only. -/
+/-- A floating-point value is of the kind of floating-point values of its widths only. -/
 theorem has_fpv {k : PrimK} {e s x : Int} :
-    k.Has (.FPV e s x) ↔ k = .prim .fp ∧ PrimC.has .fp (.FPV e s x) = true := by
+    k.Has (.FPV e s x) ↔ k = .prim (.fp e s) ∧ PrimC.has (.fp e s) (.FPV e s x) = true := by
   cases k with
-  | prim c => cases c <;> simp [PrimK.Has, PrimC.has]
+  | prim c => cases c <;> simp [PrimK.Has, PrimC.has]; grind
   | _ => simp [PrimK.Has]
 
 /-- A real is of the kind of reals only. -/
@@ -424,8 +429,10 @@ theorem primOp_has {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : Pri
         Bool.and_eq_true] at *
       (try casesm* _ ∧ _)
       subst_vars
+      simp only [true_and]
     all_goals first
       | exact Valid.bv_range _ _
+      | exact ⟨by simp_all, Valid.bv_range _ _⟩
       | omega
       | exact Valid.bit_and_range ⟨by assumption, by assumption⟩
       | exact Valid.bit_or_range ⟨by assumption, by assumption⟩ ⟨by assumption, by assumption⟩
@@ -471,7 +478,7 @@ theorem primOp_has {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : Pri
   case fpFromBinary =>
     prim_pre
     cases he
-    simp only [PrimC.has, decide_eq_true_eq] at *
+    simp only [PrimC.has, decide_eq_true_eq, true_and] at *
     exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_canonical_range a b (by assumption),
       Lowered.FpCanon.canon_canonical⟩
 end

@@ -71,7 +71,8 @@ def contractFun (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
     | .Ok (.FunDef g tps ps _ _ b) => decide (g = d.f) && decide (tps = d.tparams) &&
         decide (ps = param_ids d.ps) && exprEq 1000 b (postBody d.U d.body)
     | _ => false) &&
-  decide (param_ids d.ps).Nodup && decide (d.tparams.length = θ.length) && tysAtB [] θ θ
+  decide (param_ids d.ps).Nodup && decide (d.tparams.length = θ.length) && tysAtB [] θ θ &&
+    R.contractArgs θ
 
 /-- What `build` reads, with the terms `Y` that hold values of their types and the predicates that have a
 Boolean value. -/
@@ -243,6 +244,42 @@ theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) [KeepsAdmitted O
   · exact LK.eqB_eq _ _ h2 ▸ hw
   · exact relK_sound hA _ h2 hh hw
 
+/-- The contracts of the functions of the input hold where the closures of their bodies are of the
+types of the functions (the statement of `InputRead.ContractsHold` before it was weakened to what
+its uses need). -/
+theorem contractsHold_of_typed (hO : O.Sound) (hTW : O.TypingWF R.program)
+    (h : ∀ c ∈ R.contracts, ∀ θ, c.tparams.length = θ.length →
+      let env : Env := .Env (bind_types c.tparams θ []) []
+      O.has_type R.program env (.ClosureV c.ps c.body env) (.PiType c.ps c.U) = true) :
+    R.ContractsHold O := by
+  intro c hc θ hl _ vs bs hvs hbs
+  have hdt := h c hc θ hl
+  simp only at hdt
+  have happ : ∀ n, apply O R.program true (n + 1) (.ClosureV c.ps c.body
+      (.Env (bind_types c.tparams θ []) [])) vs =
+      eval O R.program true n (.Env (bind_types c.tparams θ []) bs) c.body := fun n => by
+    rw [apply]
+    simp only [show ¬ n + 1 ≤ 0 ∨ True from Or.inr trivial, hbs, append_env_nil]
+    split
+    · omega
+    · simp
+  by_cases hnd : (param_ids c.ps).Nodup
+  swap
+  · exact absurd (Inox.Simplified.bind_nodup hbs) hnd
+  have hparts : fnParts (.PiType c.ps c.U) = some (c.ps, c.U, true) := by simp [fnParts, hnd]
+  refine ⟨fun n r hr => ?_, fun htot => ?_⟩
+  · have := has_type_result hO hTW hparts hdt hvs (n := n + 1) (r := r) (by rw [happ]; exact hr)
+    simp only [ite_true] at this
+    rw [← this]
+    exact has_type_agree hTW fun z _ => by rw [← lookup_bindArgs (E := []) hnd hbs, append_env_nil]
+  · obtain ⟨n, a, ha⟩ := has_of_parts hO hTW
+      ⟨_, _, _, _, _, by rw [InputRead.program, htot]; rfl⟩ hparts hdt hvs
+    rw [apply] at ha
+    split at ha
+    · cases ha
+    · simp only [hbs, append_env_nil] at ha
+      exact ⟨_, _, ha⟩
+
 omit [FunTyping] in
 /-- Where the contract of a function holds, the arguments are of the types of the parameters and its
 call has a value in the input, this is one of the type of the result. -/
@@ -254,7 +291,7 @@ theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Cont
       (.FunctionInvocation d.f θ ((param_ids d.ps).map .Variable)) = .Ok a) :
     O.has_type R.program (.Env (bind_types d.tparams θ []) (bindArgs d.ps vs [])) a d.U = true := by
   simp only [contractFun, Bool.and_eq_true, decide_eq_true_eq] at hok
-  obtain ⟨⟨⟨hfd, hnd⟩, hlθ⟩, -⟩ := hok
+  obtain ⟨⟨⟨⟨hfd, hnd⟩, hlθ⟩, -⟩, hθ⟩ := hok
   split at hfd
   swap
   · cases hfd
@@ -263,9 +300,6 @@ theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Cont
   obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩ := hfd
   have hb := exprEq_eq _ _ _ hb
   subst hb
-  have hdt := hC d hd θ hlθ
-  simp only at hdt
-  have hparts : fnParts (.PiType d.ps d.U) = some (d.ps, d.U, true) := by simp [fnParts, hnd]
   have hl : eval_list O R.program true n (.Env [] bs) ((param_ids d.ps).map .Variable) =
       .Ok vs := eval_list_vars (bind_lookups hnd hbs)
   rw [eval, hl] at ha
@@ -277,11 +311,8 @@ theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Cont
   · cases ha
   simp only [InputRead.program, hlk', hbs] at ha
   have hb := eval_of_postBody ha
-  refine has_type_result hO hTW hparts hdt hvs (n := n) (r := a) ?_
-  rw [apply]
-  next hn =>
-  simp only [hn, dite_false, hbs, append_env_nil]
-  exact hb
+  rw [← (hC d hd θ hlθ hθ vs bs hvs hbs).1 _ _ hb]
+  exact has_type_agree hTW fun z _ => by rw [← lookup_bindArgs (E := []) hnd hbs, append_env_nil]
 
 /-- The typings of `contractRuns` hold: the calls of the functions of the input that have a value
 where their guards hold, at arguments of the types of the parameters, hold the lowering of a value

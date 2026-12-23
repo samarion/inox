@@ -455,8 +455,9 @@ theorem base_rel (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n)
        simp only [Inox.Prim.PrimC.has, decide_eq_true_eq]
        first
        | exact hr
-       | exact hr.2
-       | exact fun _ _ => ⟨hr.1.2, hr.2⟩)
+       | (simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          first | exact ⟨rfl, rfl, hr.2⟩ | exact ⟨rfl, rfl, fun _ _ => ⟨hr.1.2, hr.2⟩⟩))
 
 theorem tuple_rel : ∀ {ts : List Ty} {xs : List Value}, ts.length = xs.length →
     (∀ p ∈ ts.zip xs, ∃ v', Rel O P N R E T0 S (kindOf K p.1) p.2 v' ∧ Q p.1 v') →
@@ -531,7 +532,7 @@ lambdas of `L`. -/
 theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
-        (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
+        (substFields (argKinds K s tps) fs).map Prod.snd = kindsOf K fts))
     (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
     (hKS : ∀ i, KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
@@ -737,7 +738,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
 theorem admitted_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
-        (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
+        (substFields (argKinds K s tps) fs).map Prod.snd = kindsOf K fts))
     (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
     (hKS : ∀ i, KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))

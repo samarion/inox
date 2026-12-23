@@ -1641,6 +1641,10 @@ structure InputRead where
 
   /-- whether an expression of the input may assume a proposition (`LSig.propAsm`) -/
   propAsm : Bool := true
+  /-- the type arguments that the contracts of the functions are assumed at (`ContractsHold`): all
+  of them, but for an encoded input, whose contracts are those of the input at the types that it
+  encodes the same -/
+  contractArgs : List Ty → Bool := fun _ => true
 
 mutual
 /-- Whether `T` is an instance of `p`, a type without refinements. -/
@@ -2908,17 +2912,25 @@ def ResultsRefined (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
     apply O R.program true n v xs = .Ok r → ResultAt O R T xs r
 
 /-- The contracts of the functions of the input hold: at arguments of the types of the parameters,
-refinements included, a value of the body, before the check of the result, is of the type of the
-result, refinements included. So the precondition implies the postcondition, which the front-end
-checks for each function on its own, and the solver assumes of the calls.
+refinements included, so where the precondition holds, a value of the body, before the check of the
+result, is of the type of the result, refinements included. So the precondition implies the
+postcondition, which the front-end checks for each function on its own, and the solver assumes of
+the calls. This is at the type arguments `R.contractArgs`, which are all of them for an input.
 
 Under partial functions, the function may diverge or get stuck at such arguments. Under total ones,
-as under `--assume-checked`, the body has a value there: it is of its type as a function value, and
-those are total. -/
+as under `--assume-checked`, the body has a value there.
+
+This is what the closure of the body, of the type of the function, gives of these arguments
+(`contractsHold_of_typed`): its typing also asks for its results at the arguments of the types
+without refinements, and for its congruence, which no use of the contracts needs. -/
 def InputRead.ContractsHold (O : Oracle) (R : InputRead) : Prop :=
-  ∀ c ∈ R.contracts, ∀ θ, c.tparams.length = θ.length →
-    let env : Env := .Env (bind_types c.tparams θ []) []
-    O.has_type R.program env (.ClosureV c.ps c.body env) (.PiType c.ps c.U) = true
+  ∀ c ∈ R.contracts, ∀ θ, c.tparams.length = θ.length → R.contractArgs θ = true →
+    ∀ vs bs, ParamsTyped O R.program (.Env (bind_types c.tparams θ []) []) vs c.ps →
+      bind_all (param_ids c.ps) vs = .Ok bs →
+      (∀ n r, eval O R.program true n (.Env (bind_types c.tparams θ []) bs) c.body = .Ok r →
+        O.has_type R.program (.Env (bind_types c.tparams θ []) bs) r c.U = true) ∧
+      (R.total = true →
+        ∃ n r, eval O R.program true n (.Env (bind_types c.tparams θ []) bs) c.body = .Ok r)
 
 /-- The interpretations of the uninterpreted functions that the definitions call are function
 values of their types, at the type arguments of the interpretation: their results are of the

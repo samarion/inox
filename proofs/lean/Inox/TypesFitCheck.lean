@@ -3,6 +3,7 @@ import Inox.TypedEncTyping
 import Inox.DeclaredTypes
 import Inox.EncPure
 import Inox.Joined.GTMonoSpec
+import Inox.Joined.Stuck
 import Inox.Joined.GTCombine
 import Inox.Joined.InstOk
 
@@ -392,10 +393,11 @@ structure ProgFit (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Con
   /-- The encoder's `equals` and `sameOn`. -/
   eqFns : ∃ b1 b2 same keys c1 c2, EqNames N inv eq b1 b2 same keys c1 c2 ∧
     HasEqFns N eq b1 b2 same keys c1 c2 (.Program fs' cs' ss' is2 eqv2 ft2)
-  /-- Instances of the encoded program's functions, among which one of each function of the input,
-  that `instances_ok` accepts. -/
+  /-- Instances of the encoded program's functions, that `instances_ok` accepts, among which one of each
+  function of the input that can have an instance. -/
   g0 : ∃ G0 : List Instance, instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 G0 = true ∧
-    ∀ g d, lookup_fun fs g = .Ok d → ∃ us ts u, Instance.Instance g us ts u ∈ G0
+    ∀ g d, lookup_fun fs g = .Ok d → (∃ us ts u, Instance.Instance g us ts u ∈ G0) ∨
+      ∃ n, g ∈ Inox.Joined.stuckFns fs cs ss n
 
 theorem field_type_mem {sel : Id} {t : Ty} : ∀ {fs : List Param}, field_type sel fs = some t →
     Param.Param sel t ∈ fs
@@ -969,8 +971,7 @@ theorem ProgFit.declEnc (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 
 /-- A copy of an instance of a function of the input is accepted with the instances `G0`. -/
 theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G0 : List Instance}
     (h0 : instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 G0 = true)
-    (hhas : ∀ g d, lookup_fun fs g = .Ok d → ∃ us ts u, Instance.Instance g us ts u ∈ G0)
-    {g : Id} {us ts : List Ty} {u : Ty} {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty}
+    {g : Id} (hhas : ∃ us ts u, Instance.Instance g us ts u ∈ G0) {us ts : List Ty} {u : Ty} {nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty}
     {body : Expr} (hl : lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body))
     (hd : declared_types ss us = true) :
     instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 [copyI N G0 (.Instance g us ts u)] = true ∧
@@ -980,7 +981,7 @@ theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G
         (match G0.find? (fun | .Instance h _ _ _ => decide (h = g)) with
           | some (.Instance _ _ _ u0) => u0 | none => u) := by
   obtain ⟨-, nm', ids', pts', r', body', hl', -⟩ := hF.funs g _ _ _ _ _ _ hl
-  obtain ⟨us0, ts0, u0, hm0⟩ := hhas g _ hl
+  obtain ⟨us0, ts0, u0, hm0⟩ := hhas
   have hsome : (G0.find? (fun | .Instance h _ _ _ => decide (h = g))).isSome := by
     rw [List.find?_isSome]; refine ⟨_, hm0, ?_⟩; simp
   obtain ⟨⟨h1, us1, ts1, u1⟩, hf⟩ := Option.isSome_iff_exists.1 hsome
@@ -1022,7 +1023,9 @@ theorem value_insts (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     obtain ⟨d, hd⟩ := funsOk_of_ok hgt g us ts u hi
     obtain ⟨nm, tparams, ids, pts, r, body⟩ := d
     simp only [Inox.Joined.instFuns] at hd
-    obtain ⟨h1, h2⟩ := copyI_ok hF h0 hhas (us := us) (ts := ts) (u := u) hd
+    have hg0 := (hhas g _ hd).resolve_right fun ⟨n, hn⟩ =>
+      Inox.Joined.stuckFns_no_instance hgt n g hn _ _ _ hi
+    obtain ⟨h1, h2⟩ := copyI_ok hF h0 hg0 (us := us) (ts := ts) (u := u) hd
       (instances_ok_declared (Inox.Joined.instances_ok_mem hgt _ hi))
     exact ⟨h1, g, us, ts, u, rfl, _, _, h2⟩
   have hcopies : ∀ l : List Instance, (∀ i ∈ l, i ∈ gt) →

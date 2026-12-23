@@ -145,7 +145,8 @@ gives each function at the elements it is called at).
 - The bag operations above and multiplicities, where integers may be the
   elements of bags when the elements are integers. A bag of one element has
   any multiplicity: a positive literal, a literal that isn't positive (the
-  empty bag), or an expression that the encoder tests. The type of the elements
+  empty bag, whose encoding keeps the element with the multiplicity 0), or an
+  expression that the encoder tests, and replaces by 0 where it isn't positive. The type of the elements
   of a bag literal is that of the elements of the encoding, or a refinement of
   it, whole or of the components of a tuple (`Refines`), which the value of the
   literal doesn't keep. A bag of several
@@ -460,16 +461,37 @@ oracles that don't admit every closure.
 
 Where no quantifier ranges over functions, only the functions that the variables of a solution
 hold need encodings, in one direction: `VarsFwd` says that each value of the type of a variable has one.
-These types are functions of first-order arguments (`foPosTyCheck`) and datatypes that hold such
-functions (`varSortsCheck`), recursive ones included. No oracle is restricted then: `varOracle` admits
-every closure of the encoded program.
+These types are functions of first-order arguments, tuples, sets and maps of these whose types mention no bags,
+and datatypes that hold such functions, recursive ones included (`PosTy`, `foPosTyCheck`). No oracle is restricted then: `varOracle` admits every closure of the
+encoded program.
+
+A function may give values of a datatype that holds functions, also of the one that holds the function, such as
+a stream with a function for its tail (`dataSorts_pos` in [`DataResults.lean`](../Inox/DataResults.lean)).
+The encoded values that relate to typed results are typed, by induction on what a typing needs (`needs_induct`
+in [`Needs.lean`](../Inox/Needs.lean)), and results are the same where their encodings are, by induction on
+the depth at which the semantics compares them. `dataSorts` are the datatypes of the coverage that these cover.
+
+Two encodings of a set may hold distinct elements where the set of the input holds them once, so the elements
+of the encoded set are distinct only because equality gives the same answer on related values, functions
+included (`distinct_rel` in [`CollPos.lean`](../Inox/CollPos.lean)).
 
 - `checkVars` decides from the certificate that the definitions and the lambdas of the input have
   encodings that type check, that the types of the values of the elements of bags are those of the
   coverage, and that the interpretations of merges of maps are typed. `varsChecks` names each check.
+- The values of the elements that quantifiers range over are typed in the encoded program where they relate to
+  typed values and check: `elemsCheck` ([`BagInput/Owned.lean`](../Inox/BagInput/Owned.lean)) decides that their types
+  are of `PairTy` ([`PairTy.lean`](../Inox/PairTy.lean)), which includes datatypes with an invariant or with fields
+  whose types predicates refine, sets, maps and bit vectors (`elems_pair`).
 - `no_solution_of_checkVars` then says that the input has no solution where the encoded input has none.
 - `varsOf` computes what `checkVars` takes from a certificate (`lamsCertOf` encodes the lambdas), and
   `no_solution_of_varsOf` states the theorem whatever the interpretations of the input.
+
+**Uninterpreted functions.** `Inox.Joined.readInput` reads an uninterpreted function without type
+parameters that no definition calls as a variable that holds a function. Those that definitions call stay
+in both programs, and `varsOf` covers their interpretations at the types of `unintKinds`. `unintsAsVars`
+([`BagInput/UnintVars.lean`](../Inox/BagInput/UnintVars.lean)) writes the certificate so for the reading
+of what the encoder makes of the input, so that these functions are covered as variables are. Nothing is
+trusted of the rewritten certificate: the checks compare what is read of it with the input.
 
 **What is left as hypotheses.** The oracle lists for the input its own lambdas (`Oracle.LamsIn`), and
 evaluation keeps closures admissible in the encoded program (`VarKeeps`). Until the second is proven,
@@ -477,13 +499,38 @@ the certificate check doesn't use `varsOf`.
 
 **Limits.** Next to bags, these inputs are refused:
 
-- variables of functions that take functions, of functions whose results are datatypes that hold
-  functions, and of maps and sets of functions or of datatypes that hold some;
-- datatypes that hold functions and have an invariant, refined fields, or function fields whose types mention
-  the type parameters of the sort;
+- variables of functions that take functions, and of maps and sets of functions whose types mention bags;
 - sorts with an equality of their own that have type parameters or function fields;
-- functions and lambdas with type parameters, uninterpreted functions, and functions with contracts;
-- partial functions together with assumptions of propositions.
+- sorts with an invariant that have type parameters (`invIn`);
+- merges of maps whose keys or values aren't primitive values or type parameters (`keyTy`);
+- contracts of functions whose parameters or result are of types with bags or functions, or whose
+  refinements don't encode to themselves (the encoded input drops these contracts; see below);
+- lambdas with type parameters are taken from one entry of a certificate at the substitution `[]`
+  (`lamsPolyCheck`, `lamPolyEnc`, `lamsEnc_of_checks` in
+  [`LamsPoly.lean`](../Inox/BagInput/LamsPoly.lean)), where their bodies have no quantifiers, the kinds
+  of the signature don't mention their type parameters (`sigFixed`), and the bags of their types whose
+  elements mention them have elements of the coverage. Where the input compares functions (`cmpArgs`),
+  the types of their parameters don't mention their type parameters and their bodies have no lambdas: at
+  a substitution, a kind such as `.other A` can become one of the functions that are compared, whose
+  arguments `ArgTyAt` asks for at every type bindings (`KSub.FitsCmp`). What this takes of
+  the typing of their bodies under substitutions, in the input and in the encoded program, is a
+  hypothesis (`LamSubst`);
+- functions with type parameters whose bodies have elements whose types mention them (`polyPlain`
+  fails), such as bags of a type parameter: the entries of their instances need the types of those
+  elements exactly, so refined type arguments aren't covered. Functions with type parameters whose
+  elements don't mention them are taken at any type arguments (`fitCheckP`, `fit_of_poly`), where the
+  instances have as many type arguments as their functions have type parameters (`ArityOk`, which
+  `instances_ok` doesn't check yet). Where the input compares functions (`cmpArgs`, whose kinds are fixed
+  by `polyOk`), the bodies of functions with type parameters have no lambdas, for the same reason as for
+  lambdas with type parameters;
+- uninterpreted functions with type parameters are taken at the elements of their entries in the
+  signature (`unintsAtCheckP`, `unints_sigOf_poly` in [`UnintsPoly.lean`](../Inox/BagInput/UnintsPoly.lean)),
+  where the input interprets them at the types of these elements; functions with type parameters don't
+  call them at elements that mention their own type parameters (`polyOk_unint`);
+- partial functions together with assumptions of propositions: whether an assumption that recursion goes
+  through holds may be undetermined, and answers may then differ on two trees of one bag. A function that
+  assumes it has a value on one tree only, so it isn't congruent in the encoded program, while it is in the
+  input. Where functions are total, a function that type checks has a value everywhere (`terminates_at`).
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
@@ -564,7 +611,18 @@ interpretations of that function as the merge at the type arguments of the merge
 (`Sig.mergeTys`, `MergeIn`, `mergeIn_of`), here two types without type parameters
 (`mergeTysCheck`, `CSig.mergeAt`, which the coverage fills with the merges of the encoded constraints
 and bodies). `bagsWhy` still takes encoded inputs without uninterpreted functions, until these
-interpretations are typed (`InterpsTyped`). The
+interpretations are typed (`InterpsTyped`). The encoded input assumes the contracts of its functions
+that encode those of the input ([`BagInput/ContractsEnc.lean`](../Inox/BagInput/ContractsEnc.lean)):
+`keepContract` keeps a contract of a function without type parameters of the coverage, total and
+without assumptions, of a contract of the input at the same parameters and result, whose parameters
+and result are of pure types with refinements that encode to themselves (`paramsCheck`, `refsCheck`);
+`bagsWhy` drops the others (`keptContracts`) and checks that all those left are kept
+(`contractsCheck`). These hold where those of the input do (`contractsHold_of_keep`): the closures of
+the two bodies relate (`Encoded.Rel.closure`), the values of the parameters and results relate to
+themselves, and the types of these are the same in both programs (`refsOver_iff`), so the contract of
+the input gives that of the encoded input both ways (`contract_of_rel`, `contract_enc`). The same
+check (`unintInterpsCheck`) keeps them next to uninterpreted functions, under the oracle of the encoded
+input (`allInterps_typed`). The
 types of its variables are those that quantifiers may range over (`ParamKind`), so
 that each value of a variable relates to a value of the encoded type
 (`param_alike`), with the relation of elements that `base_exists` gives. The values
@@ -585,7 +643,9 @@ all elements. `sigOf C` is the signature of the coverage
 with these elements, of the kinds of their types, where quantifiers don't range, and with the
 functions without type parameters at every type argument, as `type_of` doesn't check the arity of
 calls. `K_of C` numbers bags so (`bagOf`), gives the trees the erased types of the elements, the
-kind of the integers to type parameters, and type parameters to the sorts of `C.sig.pctors`.
+kind of the integers to type parameters, and type parameters to the sorts of `C.sig.pctors`. The
+values of such a sort, as `Box[T]` with a field `Bag[T]`, are of the kinds of its type arguments and,
+after these, of the bags in its fields that depend on them (`EncCfg.inner`, `argKinds`, `innerElems`).
 
 `fitCheck C R0` says that the constructors and functions of the input are those of the
 signature of the coverage, with the kinds that `K_of C` gives their types, that the invariants of
@@ -615,8 +675,7 @@ are for now hypotheses of the theorems rather than a check that runs.
 - Closures whose environments bind type parameters, such as those that a generic function
   returns: `Fit` takes the types of the elements of all closures at once, but `TysAt` reads them
   in the environment of each. This is the first limit to remove.
-- Functions with type parameters, the invariants of sorts with type parameters, and sorts with
-  type parameters whose fields hold bags of these, whose kinds depend on the type arguments.
+- The invariants of sorts with type parameters.
 - Comparisons of functions (`cmpArgs`).
 
 ### Inputs that the encoders keep ([`Unchanged.lean`](../Inox/Unchanged.lean))
@@ -1302,7 +1361,11 @@ refinements of the types may mention.
   whose result type is refined, at arguments of the types of the parameters, a
   value of the body is of the type of the result, refinements included. Such a
   function may diverge or get stuck, but under `--assume-checked`, where
-  functions are total: there its body has a value at these arguments.
+  functions are total: there its body has a value at these arguments. This is
+  at every type argument of an input (`contractArgs`), and less than the
+  typing of the closure of the body at the type of the function, which also
+  asks for its results at arguments without refinements and for its congruence
+  (`contractsHold_of_typed`).
 
 **What it covers, in short.** Inputs, with type parameters, over integers,
 booleans, reals and datatypes, whose constructors, testers and selectors have
@@ -1704,8 +1767,11 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   (`parCallsOk`), its type parameters are these sorts at every call, and it is
   read as the uninterpreted function of these sorts, without type parameters.
   The sorts of these functions may be sorts that no definition declares, read
-  as type parameters (`uninterpTy`), and the unit type: the link doesn't
-  relate a function of `Unit` to the query, whose lowering is then trusted.
+  as type parameters (`uninterpTy`), the unit type, and types that the link
+  doesn't relate to the query, such as bags, sets and maps. Bags are related by
+  the encoded input, whose functions take the datatype of the encoder. The link
+  doesn't relate the functions of the other types to the query: their lowering
+  stays trusted, which the certificate check doesn't accept.
 - **Calls without type parameters.** A call of one without type parameters is
   lowered to the application of the code of its interpretation, which a
   function of Logos of no parameters gives (`Lowers.unint`, `unintsCheck`), so

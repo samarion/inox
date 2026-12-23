@@ -226,7 +226,7 @@ def contractOk (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
   decide (param_ids d.ps).Nodup && (tenvOk R.sorts 32 (bind_types d.tparams θ []) &&
       hasTyFieldsB R.program && postTy R (bind_types d.tparams θ [])
         (paramsT R.sorts (bind_types d.tparams θ []) d.ps []) d.U) &&
-    decide (d.tparams.length = θ.length) && tysAtB [] θ θ
+    decide (d.tparams.length = θ.length) && tysAtB [] θ θ && R.contractArgs θ
 
 /-- The typings of the calls among `C` of the functions of the input whose results are of refined
 types, by their contracts (`InputRead.ContractsHold`), under total functions, where these calls have
@@ -1298,7 +1298,7 @@ theorem contract_call (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.Typing
         (.FunctionInvocation d.f θ ((param_ids d.ps).map .Variable)) = .Ok a ∧
       O.has_type R.program (.Env (bind_types d.tparams θ []) (bindArgs d.ps vs [])) a d.U = true := by
   simp only [contractOk, Bool.and_eq_true, decide_eq_true_eq] at hok
-  obtain ⟨⟨⟨⟨hfd, hnd⟩, ⟨hE, hF⟩, hpo⟩, hlθ⟩, -⟩ := hok
+  obtain ⟨⟨⟨⟨⟨hfd, hnd⟩, ⟨hE, hF⟩, hpo⟩, hlθ⟩, -⟩, hθ⟩ := hok
   split at hfd
   swap
   · cases hfd
@@ -1307,28 +1307,16 @@ theorem contract_call (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.Typing
   obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩ := hfd
   have hb := exprEq_eq _ _ _ hb
   subst hb
-  have hdt := hC.1 d hd θ hlθ
-  simp only at hdt
-  have hparts : fnParts (.PiType d.ps d.U) = some (d.ps, d.U, true) := by simp [fnParts, hnd]
-  obtain ⟨n, a, ha⟩ := has_of_parts hO hTW
-    ⟨_, _, _, _, _, by rw [InputRead.program, htot]; rfl⟩ hparts hdt hvs
-  have hres := has_type_result hO hTW hparts hdt hvs ha
-  obtain ⟨n', bs, hbs, hev⟩ : ∃ n' bs, bind_all (param_ids d.ps) vs = .Ok bs ∧
-      eval O R.program true n' (.Env (bind_types d.tparams θ []) bs) d.body = .Ok a := by
-    rw [apply] at ha
-    split at ha
-    · cases ha
-    · split at ha
-      · next bs hbs =>
-        simp only [append_env_nil] at ha
-        exact ⟨_, bs, hbs, ha⟩
-      · cases ha
-      · cases ha
-  have hres' : O.has_type R.program (.Env (bind_types d.tparams θ []) bs) a d.U = true := by
-    have h : ∀ z, lookup_var bs z = lookup_var (bindArgs d.ps vs []) z := fun z => by
-      rw [← lookup_bindArgs (E := []) hnd hbs, append_env_nil]
-    rw [← hres]
-    exact has_type_agree hTW fun z _ => h z
+  obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids d.ps) vs (by
+    rw [Inox.Simplified.param_ids_length]
+    exact Inox.Typing.params_have_types_length hO _ _ (params_have_types_of hTW.toAnswered hvs))
+  have hdt := hC.1 d hd θ hlθ hθ vs bs hvs hbs
+  obtain ⟨n', a, hev⟩ := hdt.2 htot
+  have hres' := hdt.1 _ _ hev
+  have hres : O.has_type R.program (.Env (bind_types d.tparams θ []) (bindArgs d.ps vs [])) a d.U =
+      true := by
+    rw [← hres']
+    exact has_type_agree hTW fun z _ => by rw [← lookup_bindArgs (E := []) hnd hbs, append_env_nil]
   have hF := hasTyFieldsB_ok hF
   have hE := tenvOk_sound 32 hE
   have hEs : EnvT O R.program (paramsT R.sorts (bind_types d.tparams θ []) d.ps []) bs := by

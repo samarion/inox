@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.SolutionAt
+import Inox.BagInput.FitPoly
 import Inox.EncodesCl
 import Inox.TypedEncodes
 
@@ -14,8 +15,7 @@ interpret them, and the encoded body encodes the body (`enc_encodes`, at `cl = t
 encoding at the totality of the signature, `Encodes.mono_cl`; the functions aren't flat).
 
 This covers the uninterpreted functions without type parameters (`unintsAtCheck`), and takes of the
-interpretations of the input that they are pure and typed (`InterpsEncodable`, which the theorems
-that use this assume and the checks don't establish).
+interpretations of the input that they are pure and typed (`InterpsEncodable`).
 -/
 
 namespace Inox.BagInput
@@ -51,25 +51,43 @@ def unintsAtCheck (C : Coverage) (R0 : InputRead) : Bool :=
       | _, _ => false
     | none => false
 
-/-- **The interpretations of the uninterpreted functions of the coverage are pure and typed.** This is
-an assumption on the interpretations of the input, which the checks don't establish: each
-uninterpreted function of the coverage has an interpretation whose body is pure (`pure_expr`), type
-checks without type bindings or instances at the type of the result of the function, in the context
-of its parameters, and is one that the encoder covers (`gapFree`, `bagsOk`). -/
+/-- The interpretation of an uninterpreted function of the type `T`, of the parameters `ps` and the
+body `b`, is one that the encoder covers with the instances `gt`: the body is pure (`pure_expr`), type
+checks without type bindings at the type of the result of the function, in the context of its
+parameters, and is one that the encoder covers (`gapFree`, `bagsOk`). -/
+def InterpEncodable (C : Coverage) (R0 : InputRead) (T : Ty) (ps : List Id) (b : Expr)
+    (gt : List Instance) : Prop :=
+  instances_ok R0.program gt gt = true ∧ pure_expr R0.sorts b = true ∧
+    type_of R0.program gt [] (interpCtx T ps) b = some (erase (resTyOf T)) ∧
+    gapFree C.names (K_of C) b = true ∧ bagsOk (K_of C) R0.program gt [] (interpCtx T ps) b = true
+
+/-- **The interpretations of the uninterpreted functions of the coverage are pure and typed**: each
+uninterpreted function of the coverage has an interpretation that the encoder covers, with some
+instances (`InterpEncodable`). -/
 def InterpsEncodable (C : Coverage) (R0 : InputRead) : Prop :=
   ∀ f is ks k, (f, is, ks, k) ∈ C.sig.unint → ∀ T, unintTyOf R0 f = some T →
-    ∃ ps b, lookup_interpretation R0.interps f [] = .Ok (.Interpretation f [] ps b) ∧
-      pure_expr R0.sorts b = true ∧
-      type_of R0.program [] [] (interpCtx T ps) b = some (erase (resTyOf T)) ∧
-      gapFree C.names (K_of C) b = true ∧
-      bagsOk (K_of C) R0.program [] [] (interpCtx T ps) b = true
+    ∃ ps b gt, lookup_interpretation R0.interps f [] = .Ok (.Interpretation f [] ps b) ∧
+      InterpEncodable C R0 T ps b gt
+
+open Classical in
+/-- Instances with which the encoder covers an interpretation, where there are some. -/
+noncomputable def interpInsts (C : Coverage) (R0 : InputRead) (T : Ty) (ps : List Id) (b : Expr) :
+    List Instance :=
+  if h : ∃ gt, InterpEncodable C R0 T ps b gt then h.choose else []
+
+theorem interpInsts_spec {C : Coverage} {R0 : InputRead} {T : Ty} {ps : List Id} {b : Expr}
+    {gt : List Instance} (h : InterpEncodable C R0 T ps b gt) :
+    InterpEncodable C R0 T ps b (interpInsts C R0 T ps b) := by
+  have h' : ∃ gt, InterpEncodable C R0 T ps b gt := ⟨gt, h⟩
+  rw [interpInsts, dite_eq_left h']; exact h'.choose_spec
 
 /-- The interpretation of the uninterpreted function `f` in the encoded input: what the encoder
 makes of its interpretation in the input. -/
 noncomputable def encInterp (C : Coverage) (R0 : InputRead) (f : Id) : Option Interpretation :=
   match lookup_interpretation R0.interps f [], unintTyOf R0 f with
   | .Ok (.Interpretation _ _ ps b), some T =>
-    some (.Interpretation f [] ps (enc C.names (K_of C) R0.program [] [] (interpCtx T ps) b))
+    some (.Interpretation f [] ps
+      (enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b))
   | _, _ => none
 
 /-- The interpretations of the uninterpreted functions of the coverage in the encoded input. -/
@@ -97,10 +115,10 @@ variable {O : Oracle} {C : Coverage} {R0 : InputRead}
 /-- **What `Funs` assumes of the uninterpreted functions at `sigOf C`**, where the checks hold, the
 interpretations of the input are pure and typed (`InterpsEncodable`), and the encoded program `P`
 interprets the functions as `encInterp`. -/
-theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
-    (hgt : instances_ok R0.program [] [] = true) (hc : unintsAtCheck C R0 = true)
+theorem unints_sigOf_fit (hFA : FitAll C R0)
+    (hc : unintsAtCheck C R0 = true)
     (hE : InterpsEncodable C R0) {P : Program}
-    (hP : ∀ f ps b', encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
+    (hP : ∀ f ps b', (∃ u ∈ C.sig.unint, u.1 = f) → encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
     UnintsAt C R0.program P (elemsAt C) := by
   intro f is ks k hu
   have hm : (f, is, ks, k) ∈ C.sig.unint := entryAt_mem hu
@@ -115,16 +133,18 @@ theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true
       obtain ⟨hks', hk'⟩ := hck
       cases kindsEq_eq hks'
       cases kindEq_eq hk'
-      obtain ⟨ps, b, hl, -, hty, hg, hbo⟩ := hE f [] ks k hm T hT
-      have hF := fit_of hel hfit hgt
+      obtain ⟨ps, b, gt, hl, hE⟩ := hE f [] ks k hm T hT
+      obtain ⟨hgt, -, hty, hg, hbo⟩ := interpInsts_spec hE
+      have hF := hFA _ hgt
       have he := enc_encodes_ctx hF hty hg hbo
       rw [pkind_kind C _ _ hk] at he
       have hΓ : ctxKinds (K_of C) (interpCtx T ps) = fun x => (ps.zip ks).lookup x := by
         funext x
         rw [interpCtx, ctxKinds_zip, pkinds_kind C _ _ hks]
       rw [hΓ] at he
-      refine ⟨teOf C, ps, b, enc C.names (K_of C) R0.program [] [] (interpCtx T ps) b, hl,
-        hP f ps _ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
+      refine ⟨teOf C, ps, b,
+        enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, hl,
+        hP f ps _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']
@@ -136,6 +156,14 @@ theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true
     · cases hck
   · cases hck
 
+
+/-- `unints_sigOf_fit` at the `Fit` of `fit_of`. -/
+theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
+    (hc : unintsAtCheck C R0 = true)
+    (hE : InterpsEncodable C R0) {P : Program}
+    (hP : ∀ f ps b', (∃ u ∈ C.sig.unint, u.1 = f) → encInterp C R0 f = some (.Interpretation f [] ps b') → InterpIn f [] ps b' P) :
+    UnintsAt C R0.program P (elemsAt C) :=
+  unints_sigOf_fit (fitAll_of hel hfit) hc hE hP
 end
 
 end Inox.BagInput

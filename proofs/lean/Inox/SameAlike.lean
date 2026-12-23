@@ -44,7 +44,31 @@ def SameTy (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Valu
     O.has_type Ps (.Env [] []) a t = true → O.has_type Ps (.Env [] []) b t = true →
     SameUp O Ps P a a' b b'
 
+/-- `SameUp` at the depth `d`. -/
+def SameUpAt (O : Oracle) (Ps P : Program) (d : Int) (a a' b b' : Value) : Prop :=
+  ∀ qa, O.ConsistentC qa → same_upto_with O O.answer Ps d a b = same_upto_with O qa P d a' b'
+
+/-- `SameTy` at the depth `d`. -/
+def SameTyAt (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (d : Int) (t : Ty)
+    (k : Kind) : Prop :=
+  ∀ a a' b b', Rel O P N R E T0 S k a a' → Rel O P N R E T0 S k b b' →
+    O.has_type Ps (.Env [] []) a t = true → O.has_type Ps (.Env [] []) b t = true →
+    SameUpAt O Ps P d a a' b b'
+
+theorem SameTy.at {t : Ty} {k : Kind} (h : SameTy O Ps P N R E T0 S t k) (d : Int) :
+    SameTyAt O Ps P N R E T0 S d t k := fun _ _ _ _ h1 h2 t1 t2 qa hqa => h _ _ _ _ h1 h2 t1 t2 qa hqa d
+
+theorem SameTy.of_at {t : Ty} {k : Kind} (h : ∀ d, SameTyAt O Ps P N R E T0 S d t k) :
+    SameTy O Ps P N R E T0 S t k := fun _ _ _ _ h1 h2 t1 t2 qa hqa d => h d _ _ _ _ h1 h2 t1 t2 qa hqa
+
 /-- Sameness in the encoded program reads values up to equivalence. -/
+theorem SameUpAt.ev (hO : O.Sound) (hR : O.Respects) {d : Int} {a a' b b' a2 b2 : Value}
+    (h : SameUpAt O Ps P d a a' b b') (ha : equiv_value a' a2 = true) (hb : equiv_value b' b2 = true) :
+    SameUpAt O Ps P d a a2 b b2 := fun qa hqa => by
+  rw [h qa hqa, Inox.QEquiv.same_upto_ev hR hqa.1 hO.toSoundRest d ha hb]
+
+/-- `SameUpAt.ev`, at all depths. -/
 theorem SameUp.ev (hO : O.Sound) (hR : O.Respects) {a a' b b' a2 b2 : Value}
     (h : SameUp O Ps P a a' b b') (ha : equiv_value a' a2 = true) (hb : equiv_value b' b2 = true) :
     SameUp O Ps P a a2 b b2 := fun qa hqa d => by
@@ -237,15 +261,16 @@ theorem relE_of_tuple {ks : List Kind} {vs : List Value} {v' : Value}
   obtain ⟨ys, rfl, h⟩ := (Inox.Equivalent.eqv_iff _ _).1 he
   exact ⟨ws', ys, rfl, hr, h⟩
 
-/-- Functions of the input are the same where their encodings are, where they relate at arguments
-that relate in both directions and their values are the same where those of their encodings are. -/
-theorem fn_sameTy (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+/-- Functions of the input are the same at a depth where their encodings are, where they relate at arguments
+that relate in both directions and their values are the same at the depth below where those of their
+encodings are. -/
+theorem fn_sameTyAt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
     (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
     (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
     (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
-    (hres : SameTy O Ps P N R E T0 S u k) :
-    SameTy O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k) := by
+    {d : Int} (hd : 0 < d) (hres : SameTyAt O Ps P N R E T0 S (d - 1) u k) :
+    SameTyAt O Ps P N R E T0 S d (.FunctionType ts u) (.fn ks k) := by
   have hO := hB.sound
   have hT := hB.typing
   intro g g' h h' hg hh tg th
@@ -262,7 +287,7 @@ theorem fn_sameTy (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true →
       apply_with O O.answer Ps true n f vs = .Ok x → O.has_type Ps (.Env [] []) x u = true :=
     fun hf _ _ _ tv e => (Inox.Joined.fht_with hO hT hf hT.consistentC e).2 ((tupleV_iff hO hT).1 tv)
-  refine SameUp.nonpos fun qa hqa d hd => ?_
+  intro qa hqa
   -- the values of both functions at arguments that relate up to equivalence
   have same : ∀ {vs ws' vs'}, O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true →
       Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV ws') → equiv_values ws' vs' = true →
@@ -304,7 +329,7 @@ theorem fn_sameTy (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         obtain ⟨m2, y', y2, r2, hE2, ey⟩ := fwd hh e2
         have su := (hres _ _ _ _ r1 r2 (res fg tv e1) (res fh tv e2)).ev hO hR hE1 hE2
         refine .inr ⟨max m1 m2, x2, y2, ex _ (Int.le_max_left ..), ey _ (Int.le_max_right ..), ?_⟩
-        rw [← su qa hqa (d - 1)]
+        rw [← su qa hqa]
         exact hs
     · rintro (hn | ⟨n, x2, y2, e1, e2, hs⟩)
       · refine .inl fun n x => ⟨fun e => ?_, fun e => ?_⟩
@@ -318,7 +343,7 @@ theorem fn_sameTy (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         refine .inr ⟨max n1 n2, x, y,
           (Inox.BridgeWith.apply_mono_all hO (Int.le_max_left n1 n2) _ vs).ok ex,
           (Inox.BridgeWith.apply_mono_all hO (Int.le_max_right n1 n2) _ vs).ok ey, ?_⟩
-        rw [su qa hqa (d - 1)]
+        rw [su qa hqa]
         exact hs
   -- the arguments of the encoded program at which both programs compare the functions
   have wP : ∀ vs', qa (.have_types P (.Env [] []) vs' (encTys N ts)) =
@@ -351,6 +376,18 @@ theorem fn_sameTy (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     have tv' := al.pair _ _ hr tw
     obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1
     exact sameApp_ev hO hR hT.respecting hvs ((same tw hr' hve).2 (H vs' (by rw [wP]; exact tv')))
+
+/-- Functions of the input are the same where their encodings are, where they relate at arguments
+that relate in both directions and their values are the same where those of their encodings are. -/
+theorem fn_sameTy (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hR : O.Respects)
+    (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
+    (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
+    (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (hres : SameTy O Ps P N R E T0 S u k) :
+    SameTy O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k) := fun _ _ _ _ h1 h2 t1 t2 =>
+  SameUp.nonpos fun qa hqa d hd =>
+    fn_sameTyAt hB hSo hF ht hR hFt hA hets hargs hd (hres.at (d - 1)) _ _ _ _ h1 h2 t1 t2 qa hqa
 
 /-! ## Congruence -/
 

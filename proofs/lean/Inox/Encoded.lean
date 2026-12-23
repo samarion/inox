@@ -343,8 +343,8 @@ def pureKind (κ : Kind) : Ty → Kind
   | .CharType => .prim .char
   | .RealType => .prim .real
   | .StringType => .prim .string
-  | .BVType _ _ => .prim .bv
-  | .FPType _ _ => .prim .fp
+  | .BVType s w => .prim (.bv s w)
+  | .FPType e s => .prim (.fp e s)
   | .RoundingModeType => .prim .rm
   | .TupleType ts => .tuple (pureKinds κ ts)
   | .SetType t => .set (pureKind κ t)
@@ -706,7 +706,7 @@ inductive Total (S : Sig) : (Id → Option Kind) → Expr → Kind → Prop wher
   | var {Γ : Id → Option Kind} (x : Id) (k : Kind) (h : Γ x = some k) : Total S Γ (.Variable x) k
   | int {Γ : Id → Option Kind} (n : Int) : Total S Γ (.IntegerLiteral n) .int
   | bool {Γ : Id → Option Kind} (b : Bool) : Total S Γ (.BooleanLiteral b) .bool
-  | bvLit {Γ : Id → Option Kind} (sg : Bool) (w x : Int) : Total S Γ (.BVLiteral sg w x) (.prim .bv)
+  | bvLit {Γ : Id → Option Kind} (sg : Bool) (w x : Int) : Total S Γ (.BVLiteral sg w x) (.prim (.bv sg w))
   | strLit {Γ : Id → Option Kind} (cs : List Int) : Total S Γ (.StringLiteral cs) (.prim .string)
   | plus {Γ : Id → Option Kind} {a b : Expr} (ha : Total S Γ a .int) (hb : Total S Γ b .int) : Total S Γ (.Plus a b) .int
   | minus {Γ : Id → Option Kind} {a b : Expr} (ha : Total S Γ a .int) (hb : Total S Γ b .int) :
@@ -857,27 +857,27 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
           (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
             .ADT N.elem [A] [e', .IntegerLiteral n]])]) (.bag i) false
   /-- A bag of one element with a multiplicity that is a literal that isn't positive is empty,
-  and the encoder drops the element. -/
-  | singleZero {cl : Bool} {Γ : Id → Option Kind} (i : Nat) {T : Ty} (hT : Te i T) {e : Expr} {base A : Ty}
+  and the encoder keeps the element with the multiplicity 0, so that the encoding evaluates it. -/
+  | singleZero {cl : Bool} {Γ : Id → Option Kind} (i : Nat) {T : Ty} (hT : Te i T) {e e' : Expr} {k : Kind} {base A : Ty}
       (hbase : Refines T base)
-      (hA : Refines (encTy N T) A) (n : Int) (hn : n ≤ 0) {k : Kind}
-      (hs : cl = true → Total S Γ e k) :
+      (hA : Refines (encTy N T) A) (n : Int) (hn : n ≤ 0)
+      (hk : BagKind S i k) (he : Encodes N S Te cl Γ e e' k false) :
       Encodes N S Te cl Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n)] base)
         (.ADT N.wrap [A] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A] [])
           (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
-            .ADT N.leaf [A] []])]) (.bag i) false
-  /-- A bag of one element with a multiplicity that the encoder tests. -/
+            .ADT N.elem [A] [e', .IntegerLiteral 0]])]) (.bag i) false
+  /-- A bag of one element with a multiplicity that the encoder tests: the multiplicity of the
+  element is the multiplicity where it is positive, and 0 otherwise. -/
   | singleIf {cl : Bool} {Γ : Id → Option Kind} (i : Nat) {T : Ty} (hT : Te i T) {e e' m m' m'' : Expr} {k : Kind} {base A : Ty}
       (hbase : Refines T base)
       (hA : Refines (encTy N T) A)
       (hk : BagKind S i k) (he : Encodes N S Te cl Γ e e' k false)
-      (hm : Encodes N S Te cl Γ m m' .int false) (hm2 : Encodes N S Te cl Γ m m'' .int false)
-      (hs : cl = true → Total S Γ e k) :
+      (hm : Encodes N S Te cl Γ m m' .int false) (hm2 : Encodes N S Te cl Γ m m'' .int false) :
       Encodes N S Te cl Γ (.FiniteBag [.ExprPair e m] base)
         (.ADT N.wrap [A] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A] [])
           (.ADT N.node [A] [.IntegerLiteral 0, .ADT N.leaf [A] [],
-            .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) (.ADT N.elem [A] [e', m''])
-              (.ADT N.leaf [A] [])])]) (.bag i) false
+            .ADT N.elem [A] [e', .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) m''
+              (.IntegerLiteral 0)]])]) (.bag i) false
   /-- A bag of one element with a multiplicity that the encoder tests, whose element it binds
   first to `x`, so that the encoding evaluates the element where the input does, whatever the
   multiplicity. The encodings of the multiplicity don't read `x`: they are of the context without
@@ -1070,13 +1070,13 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       Encodes N S Te cl Γ (.FractionLiteral n d) (.FractionLiteral n d) (.prim .real) u
   | bvLit {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (sg : Bool) (w x : Int)
       (h : 0 ≤ x ∧ x < pow2 w) :
-      Encodes N S Te cl Γ (.BVLiteral sg w x) (.BVLiteral sg w x) (.prim .bv) u
+      Encodes N S Te cl Γ (.BVLiteral sg w x) (.BVLiteral sg w x) (.prim (.bv sg w)) u
   | div {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' b b' : Expr} {c : Inox.Prim.PrimC}
       (ha : Encodes N S Te cl Γ a a' (.prim c) u) (hb : Encodes N S Te cl Γ b b' (.prim c) u) :
       Encodes N S Te cl Γ (.Division a b) (.Division a' b') (.prim c) u
-  | toSigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
-      (ha : Encodes N S Te cl Γ a a' (.prim .bv) u) :
-      Encodes N S Te cl Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') (.prim .bv) u
+  | toSigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {sg : Bool} {w : Int}
+      (ha : Encodes N S Te cl Γ a a' (.prim (.bv sg w)) u) :
+      Encodes N S Te cl Γ (.BVUnsignedToSigned a) (.BVUnsignedToSigned a') (.prim (.bv true w)) u
   | strLit {cl : Bool} {Γ : Id → Option Kind} {u : Bool} (cs : List Int)
       (h : valid_chars cs = true) :
       Encodes N S Te cl Γ (.StringLiteral cs) (.StringLiteral cs) (.prim .string) u
@@ -1090,9 +1090,9 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (ha : Encodes N S Te cl Γ a a' (.prim .string) u) (hb : Encodes N S Te cl Γ b b' .int u)
       (hc : Encodes N S Te cl Γ c c' .int u) :
       Encodes N S Te cl Γ (.SubString a b c) (.SubString a' b' c') (.prim .string) u
-  | toUnsigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr}
-      (ha : Encodes N S Te cl Γ a a' (.prim .bv) u) :
-      Encodes N S Te cl Γ (.BVSignedToUnsigned a) (.BVSignedToUnsigned a') (.prim .bv) u
+  | toUnsigned {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {a a' : Expr} {sg : Bool} {w : Int}
+      (ha : Encodes N S Te cl Γ a a' (.prim (.bv sg w)) u) :
+      Encodes N S Te cl Γ (.BVSignedToUnsigned a) (.BVSignedToUnsigned a') (.prim (.bv false w)) u
   /-- The operators on primitive values, which the encoders keep: their operands are encoded at
   their kinds. -/
   | primOp {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {e e' : Expr} {es es' : List Expr}
@@ -2507,7 +2507,10 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
     cases hp <;> (rw [hO.has_type] at h <;> try (first | ewf)) <;>
       (cases v <;> simp at h) <;> refine .prim _ _ ?_ <;>
       simp only [Prim.PrimC.has, decide_eq_true_eq] <;>
-      first | exact h | (obtain ⟨⟨rfl, rfl⟩, h⟩ := h; first | exact h | exact fun _ _ => ⟨h.1, h.2.symm⟩)
+      first
+      | exact h
+      | (obtain ⟨⟨rfl, rfl⟩, h⟩ := h; exact ⟨rfl, rfl, h⟩)
+      | (obtain ⟨⟨rfl, rfl⟩, h⟩ := h; exact ⟨rfl, rfl, fun _ _ => ⟨h.1, h.2.symm⟩⟩)
   | @tparam a h =>
     intro hC hty
     cases n with
@@ -3838,6 +3841,17 @@ theorem bag_entries_append {A : Asm} {G : Graph} {Q : Program} {fuel : Int} {env
     · rfl
     · rfl
 
+/-- An element with the multiplicity 0 encodes the empty bag. -/
+theorem enc_single_zero {R : Value → Value → Prop} {E : Value → Value → Bool} (hR : KeyRel O P R E)
+    {v v' : Value} (hv : R v v') (tps tps' tps'' : List Ty) :
+    Enc O P N R E []
+      (.ADTV N.node tps [.IntV 0, .ADTV N.leaf tps'' [], .ADTV N.elem tps' [v', .IntV 0]]) := by
+  refine ⟨⟨_, _, .node tps _ _ _ _ _ _ _ (.leaf tps'') (.elem tps' v' 0 ⟨v, hv⟩)⟩, fun w w' hw => ?_⟩
+  have h1 := Mult.leaf (O := O) (P := P) (N := N) tps'' w'
+  obtain ⟨d2, h2⟩ := mult_elem (N := N) hR hv hw 0 tps'
+  have := Mult.node tps 0 _ _ w' 0 d2 _ _ h1 h2
+  exact ⟨max 0 d2 + 1, by by_cases hvw : E v w = true <;> simpa [mult, Bags.combine, hvw] using this⟩
+
 /-- The encoding of a bag in which the multiplicity of an element is set: `setTree`. -/
 theorem enc_set (hE : KeyEq O Ps (Dom (R i)) (E i)) (hR : KeyRel O P (R i) (E i))
     {xs : List BagEntry} (hxs : Canon (E i) (Dom (R i)) xs) {t v v' : Value}
@@ -4824,9 +4838,10 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       · cases hxs
     · cases hv
     · cases hv
-  | singleZero i hi hbase hA n hn _ =>
+  | singleZero i hi hbase hA n hn hek _ ihe =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihe := (ihe hw).1
     intro env env' hT hΓ fuel hfn v hv
     simp only [fevalA] at hv
     split at hv
@@ -4835,24 +4850,27 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       simp only [feval_bag_entriesA] at hxs
       split at hxs
       · next ve he =>
+        obtain ⟨ve', n2, bd2, hR2, e2⟩ := ihe env env' hT hΓ fuel hfn ve he
+        have hr := rel_bagKind hB.toBaseCore hek hR2
         simp only [feval_intA, fevalA, bag_set, bag_remove, dite_eq_right (show ¬ 0 < n by omega)] at hxs
         cases hxs
         refine ⟨.ADTV N.wrap [encTy N (T0 i)]
-            [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.leaf [encTy N (T0 i)] []]],
-          1, fun hu => by bnd hu,
-          .bag i _ _ N.node _ trivial (enc_union (hB.keyS i) (xs := []) (ys := []) trivial trivial (enc_empty _) (enc_empty _) _)
+            [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.elem [encTy N (T0 i)] [ve', .IntV 0]]],
+          max n2 1, fun hu => by bnd hu,
+          .bag i _ _ N.node _ trivial (enc_single_zero (hB.key i) hr _ _ _)
             (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
-            (.node 0 .leaf .leaf), fun f hf => ?_⟩
-        simp only [fevalA, feval_boolA, feval_listA,
+            (.node 0 .leaf (.elem _ _ (Int.le_refl 0))), fun f hf => ?_⟩
+        simp only [fevalA, feval_boolA, feval_listA, e2 f (by omega),
           construct_leaf hB.names hB.sort (show 0 < f by omega),
+          construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve' (Int.le_refl 0),
           construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
-            construct_wrap hB.wrap, lit_types hB.toBaseCore hT hi hA]
+          construct_wrap hB.wrap, lit_types hB.toBaseCore hT hi hA]
         rfl
       · cases hxs
       · cases hxs
     · cases hv
     · cases hv
-  | singleIf i hi hbase hA hek _ _ _ _ ihe ihm ihm2 =>
+  | singleIf i hi hbase hA hek _ _ _ ihe ihm ihm2 =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihe := (ihe hw).1
@@ -4889,27 +4907,26 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
                 (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
                 (.node 0 .leaf (.elem _ _ (Int.le_of_lt hpos))),
               fun f hf => ?_⟩
-            simp only [fevalA, feval_boolA, feval_listA, e2 f (by omega), e3 f (by omega),
+            simp only [fevalA, feval_boolA, Bool.false_eq_true, dite_true, dite_false, feval_listA, e2 f (by omega), e3 f (by omega),
               e4 f (by omega), arith_lt, hpos, decide_true,
               construct_leaf hB.names hB.sort (show 0 < f by omega),
               construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve'
                 (show (0 : Int) ≤ n by omega),
               construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
             construct_wrap hB.wrap, lit_types hB.toBaseCore hT hi hA]
-            rfl
           · rw [ite_eq_right hpos]
             refine ⟨.ADTV N.wrap [encTy N (T0 i)]
-            [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.leaf [encTy N (T0 i)] []]],
-              max n3 1, fun hu => by bnd hu,
-              .bag i _ _ N.node _ trivial (enc_union (hB.keyS i) (xs := []) (ys := []) trivial trivial (enc_empty _) (enc_empty _) _)
+            [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV N.leaf [encTy N (T0 i)] [], .ADTV N.elem [encTy N (T0 i)] [ve', .IntV 0]]],
+              max (max n2 n3) 1, fun hu => by bnd hu,
+              .bag i _ _ N.node _ trivial (enc_single_zero (hB.key i) hr _ _ _)
                 (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
-                (.node 0 .leaf .leaf), fun f hf => ?_⟩
-            simp only [fevalA, feval_boolA, feval_listA, e3 f (by omega),
+                (.node 0 .leaf (.elem _ _ (Int.le_refl 0))), fun f hf => ?_⟩
+            simp only [fevalA, feval_boolA, Bool.false_eq_true, dite_false, feval_listA, e2 f (by omega), e3 f (by omega),
               arith_lt, hpos, decide_false,
               construct_leaf hB.names hB.sort (show 0 < f by omega),
+              construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve' (Int.le_refl 0),
               construct_node hB.names hB.bags hB.sort (show 0 < f by omega),
             construct_wrap hB.wrap, lit_types hB.toBaseCore hT hi hA]
-            rfl
         · cases hxs
         · cases hxs
       · cases hxs
@@ -5999,7 +6016,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       cases hR1 with | prim _ _ hc1 =>
       split at hv
       · cases hv
-        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ hc1, fun f hf => by
+        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ (by
+          simp only [Inox.Prim.PrimC.has, decide_eq_true_eq] at hc1 ⊢; exact ⟨trivial, hc1.2⟩), fun f hf => by
           simp only [fevalA, e1 f hf]⟩
       · cases hv
     · cases hv
@@ -6016,7 +6034,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       cases hR1 with | prim _ _ hc1 =>
       split at hv
       · cases hv
-        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ hc1, fun f hf => by
+        exact ⟨_, n1, fun hu => by bnd hu, .prim _ _ (by
+          simp only [Inox.Prim.PrimC.has, decide_eq_true_eq] at hc1 ⊢; exact ⟨trivial, hc1.2⟩), fun f hf => by
           simp only [fevalA, e1 f hf]⟩
       · cases hv
     · cases hv

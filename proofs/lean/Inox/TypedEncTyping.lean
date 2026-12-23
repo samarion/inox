@@ -1506,7 +1506,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
             refine ⟨by simp [erase, erase_all_erase_all], ?_⟩
             · subst hat
               have heq' : ¬ sort_has_equality ss' s = true ∨
-                  eq_types ss' (eq_sorts cs' ss' true) true (encTys N fts) = true := by
+                  eq_types ss' (eq_sorts cs' ss' true) true (encTys N (erase_all fts)) = true := by
                 rw [hF.ctorEq ctor s hcs]
                 rcases heq with h | h
                 · exact .inl h

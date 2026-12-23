@@ -1308,6 +1308,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
             by_cases hg' : K.gen s = true
             · obtain ⟨fs', hc', hfs'⟩ := hc.2 hg'
               simp only [hg', ite_true]
+              rw [← argKinds]
               exact .adtApp tps _ hc' (by rw [hfs']; exact eh) rfl hnb
                 fun g h => (hF.inv s g tps h).2 hg'
             · obtain ⟨fs', hc', hfs'⟩ := hc.1 (by simpa using hg')

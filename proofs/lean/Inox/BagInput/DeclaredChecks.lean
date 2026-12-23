@@ -131,8 +131,17 @@ section Collections
 variable {O : Oracle} {Ps P : Program} {N : Bags.Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {K : EncCfg}
 
+/-- Values that relate to distinct values are distinct, whatever their kind. -/
+theorem distinct_fwd {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {k : Kind}
+    {xs xs' : List Value} (h : SetOps.Each (Rel O P N R E T0 S k) xs xs')
+    (hd : ∃ fuel, distinct_values O Ps fuel xs = .Ok true) :
+    ∃ fuel, distinct_values O P fuel xs' = .Ok true := by
+  obtain ⟨fuel, hf⟩ := hd
+  obtain ⟨m, _, hm⟩ := SetOps.distinct_up hB.sound (rel_value_eq hB) (rel_closure hB k) h hf
+  exact ⟨m, hm m (Int.le_refl _)⟩
+
 /-- The encoding of a set whose encoded elements are checked. -/
-theorem set_checkD (hR : PrimSame R) {gt0 : List Instance}
+theorem set_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : PrimSame R) {gt0 : List Instance}
     {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {u t t' : Ty}
     {xs xs' : List Value}
     (hc : value_checks O Ps gt0 L0 (.SetType u) (.SetV t xs) = true)
@@ -147,10 +156,10 @@ theorem set_checkD (hR : PrimSame R) {gt0 : List Instance}
   simp only [erase, encTy]
   rw [value_checks]
   simp only [Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨⟨tyEnc_check ht hu, prims_distinct_rel hR hE hd⟩, all_check_of h⟩
+  exact ⟨⟨tyEnc_check ht hu, ⟨prims_distinct_rel hR hE hd.1, distinct_fwd hB hE hd.2⟩⟩, all_check_of h⟩
 
 /-- The encoding of a map whose encoded keys, values and default are checked. -/
-theorem map_checkD (hR : PrimSame R) {gt0 : List Instance}
+theorem map_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : PrimSame R) {gt0 : List Instance}
     {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {k w kt vt kt' vt' : Ty}
     {xs xs' : List MapEntry} {d d' : Value}
     (hc : value_checks O Ps gt0 L0 (.MapType k w) (.MapV kt vt xs d) = true)
@@ -168,7 +177,7 @@ theorem map_checkD (hR : PrimSame R) {gt0 : List Instance}
   simp only [erase, encTy]
   rw [value_checks]
   simp only [Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨⟨⟨tyEnc_check hkt hku, tyEnc_check hvt hwu⟩, prims_distinct_rel hR hE.keys hdis⟩,
+  exact ⟨⟨⟨tyEnc_check hkt hku, tyEnc_check hvt hwu⟩, ⟨prims_distinct_rel hR hE.keys hdis.1, distinct_fwd hB hE.keys hdis.2⟩⟩,
     map_check_of h, hd⟩
 
 end Collections
@@ -218,6 +227,52 @@ theorem combine_valChecks {P : Program} {α : Type} (f : α → Ty) (w : α → 
   combine_gen (fun a g => value_checks O P g L' (f a) (w a) = true)
     (fun _ _ _ hA h => value_checks_mono hA _ _ (Nat.lt_succ_self _) _ h) l h
 
+/-- The sorts of the input have the equalities in the encoded program that they have in the input. -/
+theorem _root_.Inox.Encoded.ProgFit.sameEq (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {s : Id}
+    (hs : ∃ srt, lookup_sort ss s = .Ok srt) : sort_has_equality ss' s = sort_has_equality ss s := by
+  obtain ⟨srt, hs⟩ := hs
+  simp only [sort_has_equality, hs, hF.sort _ _ hs]
+
+/-- The encodings of types with an equality have one in the encoded program. -/
+theorem _root_.Inox.Encoded.ProgFit.eqEnc (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) :
+    (∀ t, eq_type ss (eq_sorts cs ss true) true t = true →
+      eq_type ss' (eq_sorts cs' ss' true) true (encTy N t) = true) ∧
+    ∀ ts, eq_types ss (eq_sorts cs ss true) true ts = true →
+      eq_types ss' (eq_sorts cs' ss' true) true (encTys N ts) = true := by
+  have hw : (true && sort_has_equality ss' N.wbag) = true := by
+    obtain ⟨_, hwbag⟩ := hF.wrap
+    simp [sort_has_equality, hwbag]
+  have hE : ∀ s, sort_has_equality ss s = true → sort_has_equality ss' s = true := fun s h => by
+    rw [hF.sameEq, h]
+    simp only [sort_has_equality] at h
+    split at h
+    · next hs => exact ⟨_, hs⟩
+    · cases h
+  have hA : ∀ s ts, sort_arity_fits ss s ts = true → sort_arity_fits ss' s (encTys N ts) = true := by
+    intro s ts h
+    rw [arity_congr _ _ (encTys_len N ts)]
+    simp only [sort_arity_fits] at h ⊢
+    split at h
+    · next hs => rw [hF.sort s _ hs]; exact h
+    · cases h
+  exact ⟨eq_type_encTy hw hE hF.eqSorts hA, eq_types_encTys hw hE hF.eqSorts hA⟩
+
+/-- The encoded fields of a sort have an equality where the check asks for one. -/
+theorem _root_.Inox.Encoded.ProgFit.fieldsEq (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {s : Id}
+    (hs : ∃ srt, lookup_sort ss s = .Ok srt) {ts : List Ty}
+    (h : (!sort_has_equality ss s || eq_types ss (eq_sorts cs ss true) true ts) = true) :
+    (!sort_has_equality ss' s || eq_types ss' (eq_sorts cs' ss' true) true (encTys N ts)) = true := by
+  rw [hF.sameEq hs]
+  simp only [Bool.or_eq_true] at h ⊢
+  exact h.imp id (hF.eqEnc.2 ts)
+
+/-- The trees of the encodings of the elements of bags have an equality. -/
+theorem _root_.Inox.Encoded.ProgFit.treeEq (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {t : Ty}
+    (h : eq_type ss (eq_sorts cs ss true) true t = true) :
+    eq_type ss' (eq_sorts cs' ss' true) true (.ADTType N.bag [encTy N t]) = true := by
+  obtain ⟨_, hbag, _⟩ := hF.bagSort
+  simp [eq_type, eq_types, sort_has_equality, hbag, hF.bagEq, sort_arity_fits, ids_fit, hF.eqEnc.1 t h]
+
 /-- The hooks of `value_rel` for `QD`, for an input whose functions have no type parameters
 (`ProgFit`), whose constructors have fields of declared types, and whose instances `instances-ok`
 accepts. -/
@@ -263,13 +318,18 @@ theorem qHooksD
       adt_check (fun _ _ _ _ _ h => hF.fieldsEnc h) hf hc hr
         (fun hqk _ hfe => equality_ok_append _
           (equality_ok_enc hF hgt hokE hcall hfe (equality_ok_erase hqk)))
+        (hF.fieldsEq (by simp only [field_types] at hf; split at hf
+                         · split at hf
+                           · next hs => exact ⟨_, hs⟩
+                           · cases hf
+                         · cases hf))
         fun p hp => value_checks_mono hA _ _ (Nat.lt_succ_self _) _ (hall p hp)⟩
   set := by
     intro u t xs t' xs' hc hr hq hd
     simp only [erase, declared_type] at hd
     obtain ⟨g, hok, hfo, hall⟩ := combine_valChecks (P := .Program fs' cs' ss' is2 eqv2 ft2) (L' := L')
       (fun _ => encTy N (erase u)) id xs' (fun x hx => hq x hx hd)
-    exact ⟨g, hok, hfo, set_checkD hRp hc hr hall⟩
+    exact ⟨g, hok, hfo, set_checkD hB hRp hc hr hall⟩
   bag := by
     intro u t xs ys hc hys hr hd
     simp only [erase, declared_type] at hd
@@ -295,7 +355,7 @@ theorem qHooksD
     exact ⟨gE ++ g, instances_ok_append hokE hok hfoE, funsOk_append hfoE hfo,
       bag_check hF.bags hF.bagSort hF.wrap (hB.erased _)
         (equality_ok_append _ (wrap_equality_ok hF (erase_encTy_erase u)
-          (heq _ (by simp) (hF.cmpEnc hq hdE)))) hc
+          (heq _ (by simp) (hF.cmpEnc hq hdE)))) (hF.treeEq hq) hc
         (entriesRel_mono hys fun y n hm _ =>
           value_checks_mono hA _ _ (Nat.lt_succ_self _) _ (hall (.BagEntry y n) hm)) hr⟩
   map := by
@@ -319,7 +379,7 @@ theorem qHooksD
     obtain ⟨gd, hokd, hfod, hcd⟩ := hd hdd.2
     refine ⟨g ++ gd, instances_ok_append hok hokd hfo, funsOk_append hfo hfod, ?_⟩
     have hA1 : InstAgree (instL g) (instL (g ++ gd)) := by rw [instL_append]; exact instAgree_append _ _
-    refine map_checkD hRp hc hr (fun a' b' hm => ?_)
+    refine map_checkD hB hRp hc hr (fun a' b' hm => ?_)
       (value_checks_mono (instAgree_shadow hok hokd hfo) _ _ (Nat.lt_succ_self _) _ hcd)
     have := hall _ hm
     exact ⟨value_checks_mono hA1 _ _ (Nat.lt_succ_self _) _ this.1,
