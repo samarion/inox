@@ -163,7 +163,7 @@ theorem not_true_of_bool (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {g
   | true => exact .inr hb
   | false => exact .inl (by simp only [__smtx_model_eval, hb]; rfl)
 
-theorem argConds_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true) (hS : SigOk D S)
+theorem argConds_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hB : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
@@ -320,7 +320,7 @@ theorem calledClauses_ok (hty : LogosTyping) (hS : SigOk D S) {M : SmtModel} (hw
     simp only [__smtx_model_eval, failPair_called hS hC (hps p hp) hcl]
     rfl
 
-theorem failTerms_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true) (hS : SigOk D S)
+theorem failTerms_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env) (hV : VarsOk D Γ env M)
     (hB : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v)
@@ -435,7 +435,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The term of the failure of the body of the lambda of `q`, with the terms of its constants in
 place, is false exactly where the application of the code has a value. -/
-theorem lamCode_failsIn (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamCode_failsIn [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
     (hh : LamHead D S q c C xs s) (hp : s.prop = false) (hq : q.FailsIn G O P D S M)
@@ -505,7 +505,7 @@ theorem lamAt_spec (hty : LogosTyping) (hD : dataCheck D = true) (hS : SigOk D S
   have hxs : xs = q.lamPars := by rw [LamCode.lamPars, hh.params]; rfl
   exact (notLam_ok hty hw hg hv hu).imp_right fun ⟨h1, h2⟩ => ⟨hpar, h1, h2, c, C, hxs ▸ hh⟩
 
-theorem lamClauses_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true)
+theorem lamClauses_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
     (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hEnv : EnvTy D Γ env)
     (hV : VarsOk D Γ env M)
@@ -804,7 +804,7 @@ theorem codeFailClauses_interps (R : InputRead) (is : List Interpretation) (r : 
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
-theorem codeFailTerms_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+theorem codeFailTerms_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hL : LinkTruth O R r L G) {env : Env} {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
@@ -824,7 +824,7 @@ theorem codeFailTerms_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck 
   · exact failTerms_ok hO hty hsrc'.1.1.1.1 hS hP hw hC hEnv hV hB
       (failPairsOf_ok fun p hp => (hL.fails p hp).2) hJ
 
-theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
+theorem codeFailCall_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
     {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes}
     (hG : Inox.Rules.TysGraph G (dataOf r) O Ps K C L.tys)
@@ -841,7 +841,7 @@ theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf
         (hEB e he).2.2.1⟩)
     ((funEqs r).length + 1)
 
-theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+theorem codeFailClauses_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hL : LinkTruth O R r L G) {env : Env} {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)

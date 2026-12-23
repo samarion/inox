@@ -114,7 +114,7 @@ def queryRulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls 
   simp only [queryRulesCheck, queryRulesCheckOnce, coveredITExtWith_eq]
 
 /-- The calls of `callsIter` have values where their guards hold, where those of `J` do. -/
-theorem inv_callsIter {G : Graph} {O : Oracle} {P : Program} {r : TermSteps}
+theorem inv_callsIter {G : Graph} [G.Reads] {O : Oracle} {P : Program} {r : TermSteps}
     [Inox.Bridge.FunTyping] (hO : O.Sound) (hty : LogosTyping)
     (hF : FoData (dataOf r)) (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
@@ -142,7 +142,7 @@ theorem inv_underAll {G : Graph} {O : Oracle} {P : Program} [Inox.Bridge.FunTypi
   · cases hg
 
 /-- The calls of `stepIter` have values where their guards hold, where those of `J` do. -/
-theorem inv_stepIter {G : Graph} {O : Oracle} {P PW : Program} {r : TermSteps}
+theorem inv_stepIter {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {r : TermSteps}
     [Inox.Bridge.FunTyping] (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P) {Γ : List (Id × Ty)}
     {env : Env} (hEnv : EnvTy (dataOf r) Γ env) {M : SmtModel}
@@ -171,7 +171,7 @@ theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hplain : plainCheck r = true) {X0 : OfCalls SmtTerm}
     {V : OfCalls (SmtTerm × SmtTerm)}
     (hrules : queryRulesCheck R r L X0 V = true)
-    [Inox.Bridge.FunTyping] (hTQ : O.TypingWF (linkProgram R r L)) {G : Graph} {vs' : List Value}
+    [Inox.Bridge.FunTyping] (hTQ : O.TypingWF (linkProgram R r L)) {G : Graph} [G.Reads] {vs' : List Value}
     (hG : ∀ e ∈ r.equations, AnswerOk G O (linkProgram R r L) (dataOf r) e)
     (hU : FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r))
     (hT : List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'

@@ -224,7 +224,7 @@ variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : Program}
 
 /-- The calls of `defCalls` have values where their guards hold. -/
-theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+theorem inv_defCalls [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {J : List (SmtTerm × SmtTerm)}
@@ -302,7 +302,7 @@ theorem inv_modelCalls (hty : LogosTyping) (hsrc : sourceCheck r = true) {M : Sm
       .inl ⟨hpr, by rw [fcall_graph (hG s.name g0 k T ht) (by decide)]; rfl⟩⟩
 
 /-- The equations of `defClauses` hold. -/
-theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
+theorem defClauses_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
     (hC : Ctx G O P (dataOf r) (sigsR r) Γ env (Inox.Rules.pathsI r) M)
@@ -317,7 +317,7 @@ theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
   · cases h
 
 /-- The calls of `totalK` have values where their guards hold. -/
-theorem inv_totalK [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem inv_totalK [G.Reads] [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hKi : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)

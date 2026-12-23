@@ -1336,7 +1336,7 @@ theorem evalsB_eval {O : Oracle} {Ps : Program} {S : LSig} (hO : O.Sound)
 
 /-- A guard that `gcheck` relates to a predicate has a value, and where it is true, so is the
 predicate. -/
-theorem gcheck_eval {G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem gcheck_eval {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -1881,7 +1881,7 @@ theorem sq_has_type_alpha {P : Program} {tys : List TypeBinding} {v1 v2 : List B
 
 /-- Where `e` holds, what `trueCheck` lowers it to holds, where the variables of the query that
 its quantifiers bind are of values of their types. -/
-theorem true_sound {G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem true_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -5253,7 +5253,7 @@ evaluators agree on (`heldE`). -/
 def refTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
     (es : Expr) (T : Ty) (c : Expr) : Bool :=
   let rs := refsOf 100 T
-  rs.all (fun r => heldE (L.sig R).held r.2.2) &&
+  rs.all (fun r => heldE (L.sig R).heldSel (L.sig R).held r.2.2) &&
   match Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es with
   | some (e', k) => rs.any fun r =>
     lowersCheck (L.sig R) 1000 (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
@@ -5528,7 +5528,7 @@ its variable bound to the expression `e'` of the query, of the kind `k`, lowered
 evaluators agree on (`heldE`). -/
 def refTypingAt (R : InputRead) (L : Link) (e' : Expr) (k : LK) (T : Ty) (c : Expr) : Bool :=
   let rs := refsOf 100 T
-  rs.all (fun r => heldE (L.sig R).held r.2.2) &&
+  rs.all (fun r => heldE (L.sig R).heldSel (L.sig R).held r.2.2) &&
   rs.any fun r => lowersCheck (L.sig R) 1000 (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
 
 /-- The type `U` is that of the integers, refined. -/
@@ -5668,7 +5668,7 @@ def pathTypings (R : InputRead) : List Expr :=
   R.vars.flatMap fun (x, _) => (pathsFrom R 3 (.Variable x)).flatMap fun p =>
     match pathTy R 1000 p with
     | some T =>
-      if (refsOf 100 T).all fun r => heldE (heldSet R.funs R.sorts) r.2.2 && boolExpr R.funs r.2.2 then
+      if (refsOf 100 T).all fun r => heldE (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) r.2.2 && boolExpr R.funs r.2.2 then
         (refsOf 100 T).filterMap fun r => Inox.Simplified.subst r.1 p 1000 r.2.2
       else []
     | none => []
@@ -5993,7 +5993,7 @@ def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r
     L.lm.all (fun p => lamFree R r L p.1) &&
     L.gt.all (gtCheck R r L) &&
     L.wa.all (waCheck R r L) &&
-    (heldOk R.funs R.sorts && typFnsCheck R r L) &&
+    (heldOk R.funs R.ctors R.sorts && typFnsCheck R r L) &&
     (decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
       (L.gkeys R).all (fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y)) &&
       L.td.all fun (_, c, fs) => tdCtorCheck ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))

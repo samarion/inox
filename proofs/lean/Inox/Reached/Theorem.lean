@@ -70,7 +70,7 @@ theorem flatTy_ne_fun {A : Ty} (hA : flatTy A = true) :
   simp [flatTy] at hA
 
 /-- The base clauses are true in a model that agrees with a solution, in the reading `QH`. -/
-theorem base_true_of_solutionQR {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
+theorem base_true_of_solutionQR {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {r : TermSteps} {Rf : List Refinement} (hsrc : sourceCheck r = true)
     (hplain : plainCheck r = true) {extra : List FunDef}
     (hG : ∀ e ∈ r.equations,

@@ -126,8 +126,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     hgtc⟩, hwac⟩, ⟨hheld, htyp⟩⟩, ⟨hgnd, hgk⟩, htdc⟩ := hlink
   have hBI : InvsBool O R.program := invsBool_sound hO hinvb
   have hIH : InvsOn noGraph O R.program := invsOn_noGraph (invsHeld_of_heldOk hheld)
-  have hRH0 : RefsHeld O R.program (heldSet R.funs R.sorts) := refsHeld_of_heldOk hheld
-  have hRH : RefsOn noGraph O R.program (heldSet R.funs R.sorts) (!(L.sig R).hasQuots) :=
+  have hRH0 : RefsHeld O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) := refsHeld_of_heldOk hheld
+  have hRH : RefsOn noGraph O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) (!(L.sig R).hasQuots) :=
     refsOn_noGraph hO hTW hRH0
   have hTr : TruthOn noGraph O R.program (truthOk (L.sig R)) := truthOn_noGraph hO hTW
   have hF : Funs noGraph O R.program (linkProgram R r L0) (L.sig R) := by
@@ -347,7 +347,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
   have hSrc : Source noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
       (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) :=
     source_none hO hC hEqS codesT_plain (fun _ => trivial)
-      (fun _ _ => by simp [Link.sig, hnq]) fun _ _ => by simp [Link.sig, hnq]
+      (fun _ _ => by simp [Link.sig, hnq]) (fun _ _ => by simp [Link.sig, hnq])
+      fun _ _ => by simp [Link.sig, hnq]
   have hGe : ∀ e ∈ r.equations,
       appGraph cd O R L (codesT O R.program cd) (dataOf r) (sigOf e).name = none := by
     intro e he
@@ -2275,7 +2276,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         obtain ⟨-, u, hu, hut⟩ := pathTy_eval hO hTW hVO 1000 p T hpT
         obtain ⟨-, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
           hLamC hInl hRef hMerge hBase hPS rfl 0
-          (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv 0 (le_refl _) _ (hu _ _ 0)
+          (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv 0 (le_refl _) _ (hu _ _ inferInstance 0)
         exact ⟨max (max 0 B') 1, fun m hm => typingSym_call hTG hf (by omega)
           (hev m (by omega)) ((vk_of_symKind hkk
             ((codesAtTy_link hO hTW).vk hkT hut hvku)).imp fun _ h => ⟨h.1, _, hut, h.2⟩)⟩
@@ -2295,7 +2296,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
               has_type_open (E := append_env [.Binding x v] bs) hTW hcl1 hv1⟩) 1000 p T hpT
         obtain ⟨-, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
           hLamC hInl hRef hMerge hBase hPS rfl 0
-          (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnvW 0 (le_refl _) _ (hu _ _ 0)
+          (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnvW 0 (le_refl _) _ (hu _ _ inferInstance 0)
         exact ⟨max (max 0 B') 1, fun m hm => typingSym_call hTG hf (by omega)
           (hev m (by omega)) ((vk_of_symKind hkk
             ((codesAtTy_link hO hTW).vk hkT hut hvku)).imp fun _ h => ⟨h.1, _, hut, h.2⟩)⟩
@@ -2305,7 +2306,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
         obtain ⟨u, hu, hut⟩ := depTy_eval hO hTW hVO 1000 p T δ hpT
         obtain ⟨-, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGn hSrc hApp hUn hUnT hGF
           hLamC hInl hRef hMerge hBase hPS rfl 0
-          (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv 0 (le_refl _) _ (hu _ _ 0)
+          (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv 0 (le_refl _) _ (hu _ _ inferInstance 0)
         have hG := typingD_graph (cd := cd) (O := O) (C := codesT O R.program cd) (D := dataOf r) htysA h0 hf
         rw [hinBs] at hG
         exact ⟨max (max 0 B') 1, fun m hm => typingGS_call hG (by omega)

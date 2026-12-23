@@ -359,7 +359,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
    ("the lambdas named by codes are checked", L.lc.all (lcCheck R r L)),
    ("the renamed lambdas are checked", L.lr.all (lrCheck R L)),
    ("the typed function variables are checked", fnTCheck R r L),
-   ("the held refinements", heldOk R.funs R.sorts),
+   ("the held refinements", heldOk R.funs R.ctors R.sorts),
    ("the typing functions are those of the types of parameters",
     typFnOk R L (linkProgram R r L) M L.typFns &&
       L.typFns.all fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g),

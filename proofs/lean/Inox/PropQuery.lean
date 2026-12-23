@@ -285,7 +285,7 @@ theorem atomsQ_qh {n : Int} {Γ : List (Id × Ty)} {env : Env} {e : Expr}
 
 /-- The base clauses are true in the models that agree with the calls and with a solution of the
 query in the reading `QH`. -/
-theorem base_true_of_solutionQ (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem base_true_of_solutionQ [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) (hct : ∀ n, CallTy G O P D S n) {Γ : List (Id × Ty)} {qs : List Expr}
     {base : List Term} (hB : BaseFor D S Γ qs base) {bs : List Binding}
     (hE : EnvTy D Γ (Env.Env [] bs))

@@ -613,19 +613,21 @@ def invLetChk (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr �
     (xs : List Id) (ks : List LK) (J : Expr) : Bool :=
   match S.invs c with
   | some (p, fields, B) => match instInv c p fields (xs.map .Variable) 1000 B with
-    | some I => chk (varsCtx xs ks) I J .prim
+    | some I => S.plainFields fields && chk (varsCtx xs ks) I J .prim
     | none => false
   | none => false
 
 theorem invLetChk_spec {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
     {c : Id} {xs : List Id} {ks : List LK} {J : Expr} (h : invLetChk S chk c xs ks J = true) :
-    ∃ p fields B I, S.invs c = some (p, fields, B) ∧
+    ∃ p fields B I, S.invs c = some (p, fields, B) ∧ S.plainFields fields = true ∧
       instInv c p fields (xs.map .Variable) 1000 B = some I ∧ chk (varsCtx xs ks) I J .prim = true := by
   unfold invLetChk at h
   split at h
   · next p fields B hv =>
     split at h
-    · next I hI => exact ⟨p, fields, B, I, hv, hI, h⟩
+    · next I hI =>
+      simp only [Bool.and_eq_true] at h
+      exact ⟨p, fields, B, I, hv, h.1, hI, h.2⟩
     · cases h
   · cases h
 
@@ -1048,7 +1050,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | some (p, fields, B) => S.ctorAtB c tps c' &&
         (!S.isPartial || es.all (totalB 1000 Γ · .any)) &&
         (match instInv c p fields es 1000 B with
-          | some I => lowersCheck S n Γ I J .prim
+          | some I => S.plainFields fields && lowersCheck S n Γ I J .prim
           | none => false) &&
         ((match S.kindsAt c tps with
           | some (s, ks) => Sub (.data s) k && lowersArgs S n Γ es es' ks
@@ -1061,11 +1063,14 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           (S.instsOf Γ a c).any fun s =>
             S.ctors c (S.dtargs s) == some c' && lowersCheck S n Γ a a' (.data s))
     | .ADTSelector a f, .ADTSelector a' f' =>
-      !S.quotf f && (((S.instsOf Γ a f).any fun s => S.fields s f == some f' &&
+      (!S.quotf f && (((S.instsOf Γ a f).any fun s => S.fields s f == some f' &&
         match S.fieldKinds s f with
           | some kf => Sub kf k && lowersCheck S n Γ a a' (.data s)
           | none => false) ||
-        (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any))
+        (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any))) ||
+      (S.instsOf Γ a f).any fun s => match S.selReads f s with
+        | some (f0, k0) => f0 == f' && Sub k0 k && lowersCheck S n Γ a a' (.data s)
+        | none => false
     | .Forall ps b, .Forall ps' b' =>
       Sub .any k && S.urefs.isEmpty &&
         match primKs S.tenv ps ps' with
@@ -1891,7 +1896,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   the arguments are of the kinds of its fields. -/
   | adtInv {Γ : Id → Option (Expr × LK)} {c c' p : Id} {fields : List Param} {B I J : Expr}
       {n : Nat} {ks : List LK} {k : LK} {tps tps' : List Ty} {es es' : List Expr}
-      (hc : S.CtorAt c tps c') (hv : S.invs c = some (p, fields, B))
+      (hc : S.CtorAt c tps c') (hv : S.invs c = some (p, fields, B)) (hq : S.plainFields fields = true)
       (hI : instInv c p fields es n B = some I) (hi : Lowers S Γ I J .prim)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hk : k = .any ∧ SubAny ks = true ∨ ∃ s, k = .data s ∧
@@ -1904,7 +1909,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   the input does, so it needs no total arguments under partial functions. -/
   | adtInvLet {Γ : Id → Option (Expr × LK)} {c c' p : Id} {fields : List Param} {B I J : Expr}
       {n : Nat} {ks : List LK} {k : LK} {tps tps' : List Ty} {es es' : List Expr} {xs : List Id}
-      (hc : S.CtorAt c tps c') (hv : S.invs c = some (p, fields, B))
+      (hc : S.CtorAt c tps c') (hv : S.invs c = some (p, fields, B)) (hq : S.plainFields fields = true)
       (hx : xs.Nodup) (hl : xs.length = es'.length) (hlk : xs.length = ks.length)
       (hf : ∀ x ∈ xs, occurs_free_exprs x es' = false)
       (hI : instInv c p fields (xs.map .Variable) n B = some I)
@@ -1933,6 +1938,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | read {Γ : Id → Option (Expr × LK)} {f f' s : Id} {k : LK} {tps : List Ty} {a a' : Expr}
       (hr : S.reads f s = some (f', k)) (ha : Lowers S Γ a a' (.data s)) :
       Lowers S Γ (.FunctionInvocation f tps [a]) (.ADTSelector a' f') k
+  /-- A selection of the representation of a value of a quotient, which is a selection of the field
+  that has its representative (`LSig.selReads`). -/
+  | selRead {Γ : Id → Option (Expr × LK)} {f f' s : Id} {k : LK} {a a' : Expr}
+      (hr : S.selReads f s = some (f', k)) (ha : Lowers S Γ a a' (.data s)) :
+      Lowers S Γ (.ADTSelector a f) (.ADTSelector a' f') k
   /-- The equality of values of a kind whose equality the lowering keeps (`eqLK`). -/
   | eqKept {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {k : LK}
       (hk : S.eqOk k = true) (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :

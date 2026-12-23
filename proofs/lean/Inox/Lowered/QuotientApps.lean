@@ -58,11 +58,14 @@ noncomputable def appsBy (Gs : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C 
   | some (ks, k) => some (appBy Gs O Ps S C Cd CT N g ks k)
   | none => G g
   app := G.app
+  sel := G.sel
 
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
   {N : LK → Value → Prop}
 
 instance [h : G.Unfolds] : (appsBy Gs O Ps S C Cd CT N G).Unfolds := ⟨h.app⟩
+
+instance [h : G.Reads] : (appsBy Gs O Ps S C Cd CT N G).Reads := ⟨h.sel⟩
 
 theorem appsBy_app {g : Id} {ks : List LK} {k : LK} (h : S.apps g = some (ks, k)) :
     appsBy Gs O Ps S C Cd CT N G g = some (appBy Gs O Ps S C Cd CT N g ks k) := by

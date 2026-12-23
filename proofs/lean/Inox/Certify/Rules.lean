@@ -168,7 +168,7 @@ structure TagEnv.Holds (te : TagEnv) [Inox.Bridge.FunTyping] (G : Graph) (O : Or
 /-- The soundness of a check of facts: every fact that it accepts holds in the intended model of
 the steps, under the hypotheses that `no_input_solution_rules_at` has of that model. -/
 def TagSound (check : TermSteps → TagEnv → Term → Bool) : Prop :=
-  ∀ {G : Graph} {O : Oracle} (_hO : O.Sound) (_hty : LogosTyping)
+  ∀ {G : Graph} [G.Reads] {O : Oracle} (_hO : O.Sound) (_hty : LogosTyping)
     {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
     (_hTQ : O.TypingWF (linkProgram R r L)) [Inox.Bridge.FunTyping]
     (_hS_sig : SigOk (dataOf r) (sigsR r))
@@ -229,7 +229,7 @@ def noFailCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
   entailedBy [] (Inox.Rules.baseCtx r ++ noFailClauses r) [] (__eo_to_smt t)
 
 theorem holds_noFailCheck : TagSound noFailCheck := by
-  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv _ _ _ _ _ _ _ hqs htot te _ _ _ _ t ht assums hsub M hM hsat
+  intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv _ _ _ _ _ _ _ hqs htot te _ _ _ _ t ht assums hsub M hM hsat
   refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
     (fun _ h => absurd h List.not_mem_nil) ht
   intro u hu
@@ -272,7 +272,7 @@ def callNoFailCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
   entailedBy [] (Inox.Rules.baseCtx r ++ callNoFailClauses r) [] (__eo_to_smt t)
 
 /-- A clause of `callNoFail` holds where its start means that its call gives a value. -/
-theorem eval_callNoFail {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+theorem eval_callNoFail {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     [Inox.Bridge.FunTyping] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {q : SmtTerm × SmtTerm} {e : Equation} {u : SmtTerm} (hEB : EqBody G O P D S e)
     (h : callNoFail D S q e = some u) {M : SmtModel} (hwf : model_wf M)
@@ -343,7 +343,7 @@ theorem eval_callNoFail {G : Graph} {O : Oracle} {P : Program} {D : List Data} {
   rfl
 
 theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
-  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ te _ _ _ _ t ht assums hsub M hM
+  intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ te _ _ _ _ t ht assums hsub M hM
     hsat
   refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
     (fun _ h => absurd h List.not_mem_nil) ht
@@ -372,7 +372,7 @@ def refFactCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
       (__eo_to_smt t)
 
 theorem holds_refFactCheck : TagSound refFactCheck := by
-  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ te hpl hfr _ _ t ht
+  intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ te hpl hfr _ _ t ht
     assums hsub M hM hsat
   simp only [refFactCheck, Bool.and_eq_true] at ht
   obtain ⟨⟨hplain, hDc⟩, ht⟩ := ht
@@ -470,7 +470,7 @@ def forallBodyCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
   entailedBy [] (Inox.Rules.baseCtx r ++ baseInstClauses r (__eo_to_smt t)) [] (__eo_to_smt t)
 
 theorem holds_forallBodyCheck : TagSound forallBodyCheck := by
-  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ te hpl hfr _ _ t ht
+  intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ te hpl hfr _ _ t ht
     assums hsub M hM hsat
   refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
     (fun _ h => absurd h List.not_mem_nil) ht
@@ -659,7 +659,7 @@ def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   entailedBy [] (Inox.Rules.baseCtx r ++ (C ++ congClauses ks C)) [] (__eo_to_smt t)
 
 theorem holds_allInstCheck : TagSound allInstCheck := by
-  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ hqs _ te hpl hfr hcl htyp t
+  intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ hqs _ te hpl hfr hcl htyp t
     ht assums hsub M hM hsat
   have hC := Inox.Rules.ctx_intended hty hM hnd hsub hsat hbase hE halls
   have hte := htyp M hM ⟨hsat.1, fun a ha => hsat.2 a (hsub ha)⟩
@@ -777,7 +777,7 @@ def tagI (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
   (r.facts.zip r.tags).any fun (u, tag) => u == t && tagChecks r te tag t
 
 theorem holds_tagI : TagSound tagI := by
-  intro G O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls hbound hAdt hqs htot
+  intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls hbound hAdt hqs htot
     te hpl hfr hcl htyp t ht
   simp only [tagI, tagChecks, List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true,
     List.mem_filter] at ht
@@ -1041,7 +1041,7 @@ that there is none. -/
 theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {r : TermSteps} (hsrc : sourceCheck r = true) {R : InputRead} (L : Link)
     (hplain : plainCheck r = true) [Inox.Bridge.FunTyping]
-    {G : Graph} {vs' : List Value}
+    {G : Graph} [G.Reads] {vs' : List Value}
     (hG : ∀ e ∈ r.equations, AnswerOk G O (linkProgram R r L) (dataOf r) e)
     (hU : FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r))
     (hGd : ∀ env, GuardsOk G O (linkProgram R r L) (dataOf r) (sigsR r) env r.guards)
@@ -1188,7 +1188,7 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
 /-- The quantifiers of the counterexamples that the query assumes (`cxAllsCheck`) hold in the
 intended models, so that the counterexamples are ones. -/
 theorem cxOk_of_alls {O : Oracle} (hO : O.Sound) (hty : LogosTyping) {r : TermSteps} {R : InputRead}
-    {L : Link} (hTQ : O.TypingWF (linkProgram R r L)) [Inox.Bridge.FunTyping] {G : Graph}
+    {L : Link} (hTQ : O.TypingWF (linkProgram R r L)) [Inox.Bridge.FunTyping] {G : Graph} [G.Reads]
     {bs : List Binding} (hS_sig : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -1228,7 +1228,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hWI : WitFIn O R L vs)
     (hsol : InputSolution O R vs)
-    (k : ∀ {G : Graph} [G.Unfolds] {bs : List Binding},
+    (k : ∀ {G : Graph} [G.Reads] [G.Unfolds] {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
       ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
       EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) →
@@ -1281,6 +1281,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
   obtain ⟨G, vs', ⟨hG, hU, hGd, hT, hWv, ⟨L', -, hGL, hTysG, hTr, hTVs, hLams⟩, hSS, hS⟩, hAns⟩ :=
     input_link_model_base_free hO hEC hRsp hty hsrc hplain hlink htyped hft hfnT hinst hit hTW hTQ vs hWI hsol
   have : G.Unfolds := by rw [hGL]; infer_instance
+  have : G.Reads := by rw [hGL]; infer_instance
   refine with_solutionQ_model hO hty hsrc L hplain (fun e he => .inl (hG e he)) hU
     (fun env => guardsOk_mono (hGd env) hgL) hS
     fun {bs} hbs hS_sig hP hEnv hbase hE hEB halls hsolP M hA hsat => ?_
@@ -1321,7 +1322,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) {vs : List Value} (hWI : WitFIn O R L vs)
     (hsol : InputSolution O R vs)
-    (k : ∀ {G : Graph} [G.Unfolds] {bs : List Binding},
+    (k : ∀ {G : Graph} [G.Reads] [G.Unfolds] {bs : List Binding},
       SigOk (dataOf r) (sigsR r) →
       ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L) →
       EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) →
@@ -1376,7 +1377,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     simp only [Inox.Rules.intendedCheck, Bool.and_eq_true, decide_eq_true_eq] at hin
     exact hin.1
   exact with_rulesIT_model_base hO hEC hRsp hty hsrc L hgL hplain hsk hlink htyped hft hfnT
-    hinst hit hTW hTQ hWI hsol fun {G} [_] {bs} hS_sig hP hEnv => k (G := G) (bs := bs) hS_sig hP hEnv hnd
+    hinst hit hTW hTQ hWI hsol fun {G} [_] [_] {bs} hS_sig hP hEnv => k (G := G) (bs := bs) hS_sig hP hEnv hnd
 
 mutual
 private theorem hasV_toFunAny (inst : FunTyping) (D : List Data) :
@@ -1661,7 +1662,7 @@ private theorem intended_toFunAny (inst : FunTyping) {G : Graph} {O : Oracle} {P
 
 /-- Each fact that `coveredITExt` accepts is one that the typed rules cover (`coveredITX`), or holds
 in the intended models, where what the tag checks know of the link (`te`) does. -/
-theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
+theorem holds_coveredITExt {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
     (hTQ : O.TypingWF (linkProgram R r L)) [inst : Inox.Bridge.FunTyping]
     (hS_sig : SigOk (dataOf r) (sigsR r))
@@ -1742,7 +1743,7 @@ theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosT
           assums t) ?_
   · exact .inl hcov
   · refine .inr fun assums hsub M hM hsat =>
-      @Inox.Rules.holds_bodyInstNI G O (linkProgram R r L) (linkProgram R r L) (dataOf r) (sigsR r)
+      @Inox.Rules.holds_bodyInstNI G _ O (linkProgram R r L) (linkProgram R r L) (dataOf r) (sigsR r)
         hO hTQ hty hS_sig (progTy_toFunAny inst hNF hP) (L.refinements R) r.equations
         (freeDefs (freeSigs r) (freeBodies R r L)) .NoFunctionEquality rfl
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
@@ -1752,7 +1753,7 @@ theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosT
         (hallsAny hNF)
         M (intended_toFunAny inst hNF hM) assums hsub hsat t hbi
   · refine .inr fun assums hsub M hM hsat =>
-      @Inox.Rules.holds_enablesEqB G O (linkProgram R r L) (dataOf r) (sigsR r)
+      @Inox.Rules.holds_enablesEqB G _ O (linkProgram R r L) (dataOf r) (sigsR r)
         hO (linkProgram R r L) hTQ hty hS_sig (progTy_toFunAny inst hNF hP)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
         (envTy_toFunAny inst hEnv) r rfl rfl hnd hbase
@@ -1799,7 +1800,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
   simp only [rulesCheck, cxsOk, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hrules
   obtain ⟨⟨⟨⟨hcheck, hin⟩, hapart⟩, hsk⟩, hall⟩ := hrules
   refine with_rulesIT_model hO hEC hRsp hty hsrc L hgL hplain hin hsk hlink htyped hft hfnT hinst
-    hit hTW hTQ hWI hsol fun {G} [_] {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs
+    hit hTW hTQ hWI hsol fun {G} [_] [_] {bs} hS_sig hP hEnv hnd hbase hE hEB halls hcx hWv hqs
     htot hAdt hTysG hTr hTV hFC hLam hLr => ?_
   have hbound : L.fnT.isEmpty = true → ∀ x A, flatTy A = true →
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →

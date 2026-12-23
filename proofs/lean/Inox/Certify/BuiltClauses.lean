@@ -203,7 +203,7 @@ theorem itemsOf_ok (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {q : C
 
 /-- Where a call of `J` has a value, and the arguments that the body of its function reads are the classes
 `its`, the body has the value of the call. -/
-theorem built_run (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s)
+theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s)
     (hsh : builtShape D S b s = true) (hb : BuiltOk G O P D S b) (hty : LogosTyping) {M : SmtModel}
     (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) {c : SmtTerm}
     (hc : smtHead c = ClassShape.head D s) (hgv : Called G O P D S M c) {its : List (SmtTerm × SmtTerm)}
@@ -341,7 +341,7 @@ theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
 /-- **The equations of the calls on values that are built in place hold** in a model of a solution of the
 query, where the graph and the program say of the quotients what `ClassOk` says, and of the functions
 what `BuiltOk` does. -/
-theorem builtClausesWith_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem builtClausesWith_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {ts : List SmtTerm} {Bs : List BuiltSig}
     (hB : ∀ b ∈ Bs, BuiltOk G O P D S b)
     (hok : ∀ b ∈ Bs, ∀ rd ∈ b.reads, ClassOk G O P D rd.2)

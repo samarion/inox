@@ -52,6 +52,22 @@ def invsOf (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id)
     | _ => none).eraseDups
   (gs.flatMap fun (g, d) => ys.map fun y => (g, y, d)).filter fun i => invPartsCheck R r L { Q with invs := [i] } es
 
+/-- The fields that `e` selects, `n` deep. -/
+def selFieldsIn : Nat → Expr → List Id
+  | 0, _ => []
+  | n + 1, e =>
+    let go (es : List Expr) : List Id := es.flatMap (selFieldsIn n)
+    match e with
+    | .ADTSelector a f => f :: go [a]
+    | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es | .ADT _ _ es => go es
+    | .Let _ v b => go [v, b]
+    | .Lambda _ b | .Forall _ b => go [b]
+    | .Application g es => go (g :: es)
+    | .IsConstructor a _ | .TupleSelect a _ => go [a]
+    | e => match kids e with
+      | some (_, es) => go es
+      | none => []
+
 /-- The link `L` with the quotients of the input `R`, and the instances whose equality it keeps, where
 each quotient that the link lowers has one class function in the query. -/
 def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × List Id) :=
@@ -81,6 +97,12 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
     match (L.ctorAt R c θ).bind (findCtor D), ks with
     | some (_, _, [(f', _)]), [k] => some (f, s, f', k)
     | _, _ => none
+  -- the selections of the representations of quotients, which read them as the read functions do
+  let selReads := sels.flatMap fun (c0, sel) => quot.filterMap fun (c, θ, s, ks) =>
+    if c != c0 then none else
+    match (L.ctorAt R c θ).bind (findCtor D), ks with
+    | some (_, _, [(f', _)]), [k] => some (sel, s, f', k)
+    | _, _ => none
   let es := keptInsts tab (tab.length + 1) (tab.map (·.2.2.1)).eraseDups
   let fields := sels.map (·.2)
   let abs := abs.filterMap id
@@ -89,9 +111,10 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
     (r.equations.all fun e => (sigOf e).name != g || !(sigOf e).prop && e.refs.isEmpty) &&
     match lookup_fun R.funs (L.fn h) with
     | .Ok (.FunDef _ _ xs _ _ b) => !xs.isEmpty && (readB P (L.fn h)).isNone &&
-      (callInsts [] 10000 b).any fun c => readFns.any (·.1 == c.1)
+      ((callInsts [] 10000 b).any (fun c => readFns.any (·.1 == c.1)) ||
+        (selFieldsIn 10000 b).any fields.contains)
     | _ => false).map (·.2)
-  let Q : Quots := { abs, reads, sels := fields, readFns := readFns.map (·.1), ans }
+  let Q : Quots := { abs, reads, selReads, sels := fields, readFns := readFns.map (·.1), ans }
   -- the typing symbols hold of every value here (`typingSyms`), so that none is of the function variables
   let L : Link := { L with quots := some Q, tys := [], nf := [] }
   -- the datatypes whose values are lowered along the types of their fields, also those of variables

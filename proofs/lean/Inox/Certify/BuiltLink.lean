@@ -432,6 +432,8 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
   dsimp only at hms' hbs'
   have : (L.sig R).Applies (Inox.Quotient.classGraph O R.program
       (leastRep (cmpSorts R.program) O R.program) (fun _ => none) (R.Answers O)) := H.applies
+  have : (L.sig R).Selects (Inox.Quotient.classGraph O R.program
+      (leastRep (cmpSorts R.program) O R.program) (fun _ => none) (R.Answers O)) := H.selects
   obtain rfl : g0 = g := by
     have : (h0, g0) ∈ L.φ.filter (·.2 == g) := by rw [hφ]; exact .head _
     simpa using (List.mem_filter.mp this).2

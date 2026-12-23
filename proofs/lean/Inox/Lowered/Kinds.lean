@@ -1097,6 +1097,9 @@ structure LSig where
   /-- the functions of the input that read the representative of the class of a value of an instance
   of a quotient, with the field that reads it in the lowered program and its kind -/
   reads : Id → Id → Option (Id × LK) := fun _ _ => none
+  /-- the fields of quotients whose selections of a value of an instance of a quotient read its
+  representative, with the field that reads it in the lowered program and its kind -/
+  selReads : Id → Id → Option (Id × LK) := fun _ _ => none
   /-- the kinds of the arguments and of the result of each function that applications of
   function values are lowered to, whose first argument is the code of the function value -/
   apps : Id → Option (List LK × LK) := fun _ => none
@@ -1194,6 +1197,9 @@ structure LSig where
   of the refinements that the checks read are held with them, so that they have the same values
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
   held : List Id := []
+  /-- the fields that held expressions may select: none of the representations of quotients
+  (`Inox.Joined.nonRep`) -/
+  heldSel : Id → Bool := fun _ => true
   /-- whether the input has quotients, whose representations a graph reads, so that a predicate has
   the same value on the graph as in the semantics only where it is held -/
   hasQuots : Bool := false
@@ -1345,6 +1351,17 @@ def LSig.base (S : LSig) : LSig :=
     fpOf := fun _ => none }
 
 instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.base.Applies Gs := ⟨h.clo, h.beta⟩
+
+/-- The graph `Gs` of the input answers the selections of the fields of quotients only, which the
+lowering lowers as reads. -/
+class LSig.Selects (S : LSig) (Gs : Graph) : Prop where
+  none : ∀ f, S.quotf f = false → Gs.sel f = none
+
+instance {S : LSig} {Gs : Graph} [h : Gs.Reads] : S.Selects Gs := ⟨fun f _ => h.sel f⟩
+
+instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.base.Selects Gs := ⟨h.none⟩
+
+instance {S : LSig} {Θ : List (Id × Ty)} {Gs : Graph} [h : S.Selects Gs] : (S.at Θ).Selects Gs := ⟨h.none⟩
 
 /-- The calls of the typing symbols `ts` of the parameters at the lowered arguments `es`. -/
 def guardCalls (ts : List (Option Id)) (es : List Expr) : List Expr :=
@@ -2883,6 +2900,21 @@ def pick : List Param → List Expr → Id → Option Expr
   | .Param f _ :: fs, a :: as, sel => if f = sel then some a else pick fs as sel
   | _, _, _ => none
 
+/-- The fields `fields` select no field of a quotient, which the input's graph may answer. -/
+def LSig.plainFields (S : LSig) (fields : List Param) : Bool :=
+  fields.all fun | .Param f _ => !S.quotf f
+
+theorem LSig.plainFields_pick {S : LSig} : ∀ {fields : List Param} {args : List Expr} {f : Id}
+    {a : Expr}, S.plainFields fields = true → pick fields args f = some a → S.quotf f = false
+  | .Param g _ :: fs, b :: bs, f, a, h, hp => by
+    simp only [LSig.plainFields, List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at h
+    simp only [pick] at hp
+    split at hp
+    · next he => subst he; exact h.1
+    · exact LSig.plainFields_pick (fields := fs) (args := bs) (by simpa [LSig.plainFields] using h.2) hp
+  | [], _, _, _, _, hp => by simp [pick] at hp
+  | .Param _ _ :: _, [], _, _, _, hp => by simp [pick] at hp
+
 /-- A comparison, whose value is a Boolean wherever it has one. -/
 def cmpShaped : Expr → Bool
   | .GreaterEquals _ _ | .GreaterThan _ _ | .LessEquals _ _ | .LessThan _ _ => true
@@ -3530,7 +3562,7 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
     | _ => none
   | .ADT c tps _ => (S.kindsAt c tps).map fun p => .data p.1
   | .ADTSelector a f => match kindOf S Γ a with
-    | some (.data i) => S.fieldKinds i f
+    | some (.data i) => ((S.selReads f i).map (·.2)).orElse fun _ => S.fieldKinds i f
     | _ => (S.insts f).head?.bind (S.fieldKinds · f)
   | .Tuple _ => none
   | .TupleSelect a i => match kindOf S Γ a with

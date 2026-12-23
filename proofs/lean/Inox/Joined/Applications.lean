@@ -1265,6 +1265,9 @@ noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRe
 instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
     (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl⟩
 
+instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
+    (appGraph cd O R L C D).Reads := ⟨fun _ => rfl⟩
+
 /-- The graph of the applications whose results no graph applies. -/
 theorem appGraph_app {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} {g : Id}
     {Ts : List Ty} {U : Ty} (hT : L.appTy R g = some (.FunctionType Ts U))
@@ -3923,7 +3926,7 @@ def LowerEval (G : Graph) (O : Oracle) (P : Program) (R : InputRead) (L : Link) 
 theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
     (hTG : Inox.Rules.TysGraph G D O R.program (L.sig R).cmap CF L.tys)
-    {fn : Bool} (hRH : RefsOn noGraph O R.program (heldSet R.funs R.sorts) fn) (hBI : InvsBool O R.program)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) {es : Expr} {T : Ty} {c : Expr}
@@ -4351,7 +4354,7 @@ constructor of `κ` where there is one. -/
 theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
     (hTG : Inox.Rules.TysGraph G D O R.program (L.sig R).cmap CF L.tys)
-    {fn : Bool} (hRH : RefsOn noGraph O R.program (heldSet R.funs R.sorts) fn) (hBI : InvsBool O R.program)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
     (hLE : LowerEval G O P R L C Cd CT) {ps : List PartDef}
@@ -4466,7 +4469,7 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
 theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
     (hTG : Inox.Rules.TysGraph G D O R.program (L.sig R).cmap CF L.tys)
-    {fn : Bool} (hRH : RefsOn noGraph O R.program (heldSet R.funs R.sorts) fn) (hBI : InvsBool O R.program)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (nonRep R.ctors R.sorts) (heldSet R.funs R.ctors R.sorts) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program) (hLE : LowerEval G O P R L C Cd CT) :
     TypGuardsOk G O P R.program (L.sig R) C Cd CT B0 env' (typGuards R L) := by
   intro Γ x T g h vars hEnv v bsE hv ht
@@ -8889,7 +8892,7 @@ theorem holdsEval_program {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : I
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The translations of the predicates of the input hold where the predicates evaluate to true, in
 the models that agree with the evaluation. -/
-theorem linkPredEval_ok {G : Graph} {O : Oracle} (hO : O.Sound)
+theorem linkPredEval_ok {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
     {R : InputRead} {r : TermSteps} {L : Link}
     (hTW : O.TypingWF R.program) (hty : Inox.Extend.LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
@@ -8920,7 +8923,7 @@ theorem linkPredEval_ok {G : Graph} {O : Oracle} (hO : O.Sound)
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The translations of the predicates of the input hold where the predicates do, in the models that
 agree with the evaluation. -/
-theorem linkPredEval_holds {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+theorem linkPredEval_holds {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link}
     (hTW : O.TypingWF R.program) (hty : Inox.Extend.LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
@@ -8966,7 +8969,7 @@ def builtX (R : InputRead) (r : TermSteps) (L : Link) (ks : List SmtTerm) : List
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The clauses of `builtX` hold in the models that agree with the evaluation, where the graph
 interprets the typing symbols by `typingGS`. -/
-theorem builtX_hold {G : Graph} {O : Oracle} (hO : O.Sound)
+theorem builtX_hold {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
     {R : InputRead} {r : TermSteps} {L : Link}
     (hTW : O.TypingWF R.program) (hty : Inox.Extend.LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
@@ -9003,7 +9006,7 @@ def linkAlts (R : InputRead) (r : TermSteps) (L : Link) (T : Ty) (z : SmtTerm) :
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- One of the conditions of `linkAlts` holds, or the program of the query gives the type `T` to a
 value of the value of the term. -/
-theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
+theorem linkAlts_hold {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
     {R : InputRead} {r : TermSteps} {L : Link}
     (hTW : O.TypingWF R.program) (hty : Inox.Extend.LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))

@@ -713,7 +713,11 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | none => match S.ctors1 c with
       | some c' => un1 (rec Γ a) .any (fun a' => .IsConstructor a' c') .prim
       | none => none
-  | .ADTSelector a f => if S.quotf f then none else
+  | .ADTSelector a f => if S.quotf f then
+      (S.instsOf Γ a f).findSome? fun s => match S.selReads f s with
+        | some (f', k) => un1 (rec Γ a) (.data s) (fun a' => .ADTSelector a' f') k
+        | none => none
+    else
     match (S.instsOf Γ a f).findSome? fun s => match S.fields s f, S.fieldKinds s f with
       | some f', some kf =>
         un1 (rec Γ a) (.data s) (fun a' => .ADTSelector a' f') kf

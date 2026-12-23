@@ -73,7 +73,7 @@ theorem quantOnly_tr_foralls {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {q : 
 /-- An instance of a universal quantifier of two variables that a body assumes, where evaluation
 goes through the assumption in a call that gives a value, holds, in a program without
 refinements. -/
-theorem bodyInst2B_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem bodyInst2B_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
@@ -139,7 +139,7 @@ theorem bodyInst2B_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- A clause that states an instance of a universal quantifier of two variables that a body
 assumes, where the guard of the call holds, is true, in a program without refinements. -/
-theorem bodyInst2_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem bodyInst2_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     (hE : ∀ e ∈ p.eqs, EqBody G O P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)

@@ -140,7 +140,7 @@ end FactRule
 calls and the variables agree with a solution, and that the rule `R` is about, satisfies the base
 clauses of the certificate, given that the facts that `R` doesn't cover hold in the intended models
 that it is about. -/
-theorem no_agreeing_model_of_rules {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem no_agreeing_model_of_rules {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
     (C : RulesCtx G O P D S Γ env r Rf) (R : FactRule G O P D S Γ env r Rf)
     (hfacts : FactsHoldExcept (fun M => Intended G O P D S Γ env r M ∧ R.Good M) R.covers

@@ -37,7 +37,7 @@ of the datatypes of quotients, those inside of the values of the variables `ps`,
 sets of these (`ownSetVars`) are their own classes, and nothing answers the typing symbols. -/
 def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
     (Bs : List BuiltSig) (ps : List Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Prop :=
-  ∀ [FunTyping] {O : Oracle} {G : Graph} {vs' : List Value} {bs : List Binding},
+  ∀ [FunTyping] {O : Oracle} {G : Graph} [G.Reads] {vs' : List Value} {bs : List Binding},
     O.Sound → O.TypingWF (linkProgram R r L) → sourceCheck r = true →
     (∀ g ∈ typingSyms r L, G g = none) →
     FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) →
@@ -86,7 +86,7 @@ def quotVs (r : TermSteps) (qs : List ClassSig) (Bs : List BuiltSig) : OfCalls (
 theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs : List ClassSig} {Bs : List BuiltSig} {ps : List Id} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
     ClausesHold R r L qs Bs ps (quotXs r qs Bs ps) (quotVs r qs Bs) := by
-  intro _ O G vs' bs hO _ _ _ _ _ hvs hok hBs hbs hvars hps _ hS hP M hM hsat hctx J hJ
+  intro _ O G _ vs' bs hO _ _ _ _ _ hvs hok hBs hbs hvars hps _ hS hP M hM hsat hctx J hJ
   have hvars' : ∀ q ∈ qs, ∀ x,
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
         some (.ADTType q.d []) →
@@ -129,7 +129,7 @@ theorem setX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L 
     {qs : List ClassSig} {Bs : List BuiltSig} {ps : List Id} :
     ClausesHold R r L qs Bs ps (fun _ => setX r (typingSyms r L) (ownSetVars R r L) (qs.filter (·.full)))
       (fun _ => []) := by
-  intro _ O G vs' bs _ _ hsrc hG _ _ hvs _ _ hbs _ _ hsets _ _
+  intro _ O G _ vs' bs _ _ hsrc hG _ _ hvs _ _ hbs _ _ hsets _ _
   refine fun M hM hsat _ _ _ => ⟨setX_holds hty
     (fun g hg v => ⟨1, typingSyms_true hsrc hg (hG g hg) (le_refl _) v⟩)
     (fun q hq y hy hT => ?_) M hM hsat, fun _ h => by cases h⟩
@@ -150,7 +150,7 @@ def linkX (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) (Bs : 
 theorem linkX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs : List ClassSig} {Bs : List BuiltSig} {ps : List Id} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
     ClausesHold R r L qs Bs ps (linkX R r L qs Bs ps) (quotVs r qs Bs) := by
-  intro _ O G vs' bs a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat hctx J hJ
+  intro _ O G _ vs' bs a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat hctx J hJ
   obtain ⟨b1, b2⟩ := quotX_clausesHold hty hB a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat hctx J hJ
   have c1 := (setX_clausesHold hty a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 M hM hsat hctx J hJ).1
   exact ⟨fun c hc => (List.mem_append.mp hc).elim (b1 c) (c1 c), b2⟩
@@ -174,7 +174,7 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
   simp only [quotCheck, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, hinv⟩, hft⟩, hqt⟩, hrules⟩ := h
   have hI := hI (hasQuotients_of_check hqt)
-  have hh : heldOk R.funs R.sorts = true := by
+  have hh : heldOk R.funs R.ctors R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hfo
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hfo
     unfold linkCheckOn at hl

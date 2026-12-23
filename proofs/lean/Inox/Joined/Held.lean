@@ -8,7 +8,7 @@ import Inox.FLocal
 The evaluator of the proofs (`fevalA`) differs from that of the semantics (`eval`) only where it
 goes through the assumption of a proposition (`PropAssume`), and so, without a graph, also where
 it applies a closure or calls an uninterpreted function, whose bodies the program doesn't give.
-A held expression (`heldE B`, `Inox/Joined/HeldExpr.lean`) does none of these. Where the
+A held expression (`heldE Q B`, `Inox/Joined/HeldExpr.lean`) does none of these. Where the
 functions of `B` have held bodies and the invariants of the sorts are of `B` (`heldOk`), a held
 expression has in the evaluator of the proofs, without a graph and
 whatever the truth of quantifiers, the value that it has in the semantics (`eval_held`).
@@ -24,13 +24,13 @@ open Inox.Semantics Inox.FMono
 
 section
 variable {A : Asm} {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-  {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {B : List Id} {n : Int} {gd : Bool}
+  {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {Q : Id → Bool} {B : List Id} {n : Int} {gd : Bool}
 
 local notation "P" => Program.Program fs cs ss is eqs ft
 local notation "F" => fevalA A noGraph O P n
 
-theorem held_body (hB : heldFuns fs B = true) {f g : Id} {tps ps pts r} {body : Expr} (hf : B.contains f = true) (hl : lookup_fun fs f = .Ok (.FunDef g tps ps pts r body)) :
-    heldE B body = true := by
+theorem held_body (hB : heldFuns Q fs B = true) {f g : Id} {tps ps pts r} {body : Expr} (hf : B.contains f = true) (hl : lookup_fun fs f = .Ok (.FunDef g tps ps pts r body)) :
+    heldE Q B body = true := by
   have := List.all_eq_true.mp hB f (List.contains_iff_mem.mp hf)
   simpa [hl] using this
 
@@ -119,8 +119,8 @@ theorem map_entries_held {env : Env} :
     sub_step (Sub.refl _)
     exact map_entries_held _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
-theorem call_held_of (hB : heldFuns fs B = true)
-    (hpred : 0 < n → ∀ e env, heldE B e = true →
+theorem call_held_of (hB : heldFuns Q fs B = true)
+    (hpred : 0 < n → ∀ e env, heldE Q B e = true →
       Sub (eval O P gd (n - 1) env e) (fevalA A noGraph O P (n - 1) env e))
     (f : Id) (hf : B.contains f = true) (tps tenv vs) :
     Sub (call O P gd n f tps tenv vs) (fcallA A noGraph O P n f tps tenv vs) := by
@@ -190,11 +190,11 @@ macro "held_auto" : tactic => `(tactic| repeat' (first
       ih a (by have := List.sizeOf_lt_of_mem ha; omega) (heldL_mem (by simp only [he]) ha) _)
   | sub_step (bag_entries_held _ fun k c hm => by
       have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
-      have h2 := heldP_mem (B := B) (by simp only [he]) hm
+      have h2 := heldP_mem (Q := Q) (B := B) (by simp only [he]) hm
       exact ⟨ih k (by omega) h2.1 _, ih c (by omega) h2.2 _⟩)
   | sub_step (map_entries_held _ fun k c hm => by
       have h1 := List.sizeOf_lt_of_mem hm; rw [ExprPair.ExprPair.sizeOf_spec] at h1
-      have h2 := heldP_mem (B := B) (by simp only [he]) hm
+      have h2 := heldP_mem (Q := Q) (B := B) (by simp only [he]) hm
       exact ⟨ih k (by omega) h2.1 _, ih c (by omega) h2.2 _⟩)
   | sub_step (hcall _ (by simp only [he]) _ _ _)
   | exact construct_held hI hcall _ _ _ _
@@ -203,12 +203,12 @@ macro "held_auto" : tactic => `(tactic| repeat' (first
   | (exfalso; omega)))
 
 set_option maxHeartbeats 1000000 in
-theorem eval_held_step (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true)
-    (hpred : 0 < n → ∀ e env, heldE B e = true →
+theorem eval_held_step (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+    (hpred : 0 < n → ∀ e env, heldE Q B e = true →
       Sub (eval O P gd (n - 1) env e) (fevalA A noGraph O P (n - 1) env e)) :
-    ∀ e env, heldE B e = true → Sub (eval O P gd n env e) (F env e) := by
+    ∀ e env, heldE Q B e = true → Sub (eval O P gd n env e) (F env e) := by
   have hcall := call_held_of hB hpred
-  suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → heldE B e = true → ∀ env,
+  suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → heldE Q B e = true → ∀ env,
       Sub (eval O P gd n env e) (F env e) from
     fun e env he => h _ e (Nat.lt_succ_self _) he env
   intro s
@@ -221,9 +221,9 @@ theorem eval_held_step (hB : heldFuns fs B = true) (hI : (invNames ss).all B.con
 
 end
 
-theorem eval_held_k {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {B : List Id}
-    (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true) :
-    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env, heldE B e = true →
+theorem eval_held_k {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
+    (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true) :
+    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → ∀ e env, heldE Q B e = true →
       Sub (eval O (.Program fs cs ss is eqs ft) gd n env e)
         (fevalA A noGraph O (.Program fs cs ss is eqs ft) n env e)
   | 0 => fun _ hn => eval_held_step hB hI fun h => absurd h (by omega)
@@ -232,16 +232,16 @@ theorem eval_held_k {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {B :
 /-- A held expression has, in the evaluator of the proofs without a graph and whatever the truth
 of quantifiers, the value that it has in the semantics, where the functions that it may call
 have held bodies and the invariants of the sorts are among them. -/
-theorem eval_held {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {B : List Id}
-    (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true) {n : Int} {env : Env}
-    {e : Expr} (he : heldE B e = true) {v : Value}
+theorem eval_held {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
+    (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true) {n : Int} {env : Env}
+    {e : Expr} (he : heldE Q B e = true) {v : Value}
     (h : eval O (.Program fs cs ss is eqs ft) gd n env e = .Ok v) :
     fevalA A noGraph O (.Program fs cs ss is eqs ft) n env e = .Ok v :=
   eval_held_k hB hI _ n (Nat.le_refl _) e env he v h
 
 /-- A call of a function of `B` has the same value in both evaluators. -/
-theorem call_held {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {B : List Id}
-    (hB : heldFuns fs B = true) (hI : (invNames ss).all B.contains = true) {n : Int} {f : Id}
+theorem call_held {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {Q : Id → Bool} {B : List Id}
+    (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true) {n : Int} {f : Id}
     (hf : B.contains f = true) {tps : List Ty} {tenv : List TypeBinding} {vs : List Value}
     {v : Value} (h : call O (.Program fs cs ss is eqs ft) gd n f tps tenv vs = .Ok v) :
     fcallA A noGraph O (.Program fs cs ss is eqs ft) n f tps tenv vs = .Ok v :=
@@ -249,7 +249,7 @@ theorem call_held {A : Asm} {O : Oracle} {gd : Bool} {fs cs ss is eqs ft} {B : L
 
 /-- Where `heldOk` holds of the functions and the sorts of a program, the invariants of its
 sorts have the same values in both evaluators, at any values. -/
-theorem invsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss = true) :
+theorem invsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs cs ss = true) :
     InvsHeld O (.Program fs cs ss is eqs ft) := by
   simp only [heldOk, Bool.and_eq_true] at h
   intro s s0 tps f eq hs fuel targs tenv vs r hc
@@ -258,16 +258,16 @@ theorem invsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss =
 /-- Where `heldOk` holds of the functions and the sorts of a program, the predicates of
 refinements that are held with the functions of `heldSet` have the same values in both
 evaluators (`RefsHeld`). -/
-theorem refsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss = true) :
-    RefsHeld O (.Program fs cs ss is eqs ft) (heldSet fs ss) := by
+theorem refsHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs cs ss = true) :
+    RefsHeld O (.Program fs cs ss is eqs ft) (nonRep cs ss) (heldSet fs cs ss) := by
   simp only [heldOk, Bool.and_eq_true] at h
   intro E p hp fuel w he
   exact eval_held h.1 h.2 hp he
 
 /-- Where `heldOk` holds of the functions and the sorts of a program, a predicate of a refinement
 that is held has the same values in both evaluators, at any value and in any environment. -/
-theorem refHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs ss = true)
-    {p : Expr} (hp : heldE (heldSet fs ss) p = true) {E : Env} {fuel : Int} {w : Value}
+theorem refHeld_of_heldOk {O : Oracle} {fs cs ss is eqs ft} (h : heldOk fs cs ss = true)
+    {p : Expr} (hp : heldE (nonRep cs ss) (heldSet fs cs ss) p = true) {E : Env} {fuel : Int} {w : Value}
     (he : eval O (.Program fs cs ss is eqs ft) true fuel E p = .Ok w) :
     feval noGraph O (.Program fs cs ss is eqs ft) fuel E p = .Ok w := by
   simp only [heldOk, Bool.and_eq_true] at h

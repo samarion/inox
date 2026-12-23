@@ -2583,7 +2583,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       some (g, (L.fpKinds h (L.instKinds R h ks k).1, (L.instKinds R h ks k).2))
       | _, _, _ => none
     | none => none
-  held := heldSet R.funs R.sorts
+  held := heldSet R.funs R.ctors R.sorts
+  heldSel := nonRep R.ctors R.sorts
   typFns := L.typFns
   lams c := ((L.lm.lookup c).map fun (ps, b, h) => (ps, b, .fn h ps.length)) <|>
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)
@@ -2611,6 +2612,9 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   reads f s := match L.quots with
     | some Q => Q.readAt f s
     | none => none
+  selReads f s := match L.quots with
+    | some Q => Q.selReadAt f s
+    | none => none
 
 /-- A signature reads the quotients of `L.quots` as the lowering of quotients does. -/
 theorem sig_readsQuots {L : Link} {R : InputRead} {Q : Inox.Lowered.Quots} (h : L.quots = some Q) :
@@ -2620,6 +2624,7 @@ theorem sig_readsQuots {L : Link} {R : InputRead} {Q : Inox.Lowered.Quots} (h : 
   quotf f := by simp only [Link.sig, h]
   absf c θ := by simp only [Link.sig, h]
   reads f s := by simp only [Link.sig, h]
+  selReads f s := by simp only [Link.sig, h]
 
 /-- A lambda of `Link.lr` is that of its constant up to the names of the variables that they bind,
 and captures the variables of `Link.la`, as that of the constant does. -/

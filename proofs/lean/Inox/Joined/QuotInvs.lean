@@ -58,7 +58,7 @@ def invPartsCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
       (typedInsts R L es).contains s && (sort_equality R.program c).isNone &&
       match ctorSort R.program c with
       | some s0 => match lookup_sort R.sorts s0 with
-        | .Ok (.Sort _ _ (some i) _) => (heldSet R.funs R.sorts).contains i && closedTys θ &&
+        | .Ok (.Sort _ _ (some i) _) => (heldSet R.funs R.ctors R.sorts).contains i && closedTys θ &&
           tysEqB (erase_all θ) θ && match (L.sig R).funs i (funTargs R L i θ) with
             | some (g', [.data s'], kr) => g' == g && s' == s && (kr.eqB .bool || kr.eqB .prim)
             | _ => false
@@ -71,7 +71,7 @@ variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q 
 
 /-- **The invariants that the query states of the parts of its variables hold** of the values of the input. -/
 theorem invsHold_of_check (hO : O.Sound) (hTW : O.TypingWF R.program) (hQL : L.quots = some Q)
-    (hty : quotTypesCheck R L es = true) (hh : heldOk R.funs R.sorts = true)
+    (hty : quotTypesCheck R L es = true) (hh : heldOk R.funs R.ctors R.sorts = true)
     (hchk : invPartsCheck R r L Q es = true) (H : QuotBase (cmpSorts R.program) O R r L Q es F) :
     InvsHold (cmpSorts R.program) O R r L es F := by
   intro G _ hL hsrc hAp g x y k v v' T0 w T hq hx hctx hv hvk hT hw

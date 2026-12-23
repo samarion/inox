@@ -260,7 +260,7 @@ structure At (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Si
   tys : env_types env = []
 
 /-- The value of an expression is of its type, and that of its term. -/
-theorem At.val (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem At.val [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {e : Expr} {T : Ty} (h : HasTy D S Γ e T) {n : Int} {v : Value}
     (hv : feval G O P n env e = .Ok v) :
@@ -269,7 +269,7 @@ theorem At.val (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy 
   exact ⟨h1, (hA.through e T h).trans (h2 N hA.wf (hA.calls n) hA.vars)⟩
 
 /-- `At.val`, of a Boolean. -/
-theorem At.bool (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem At.bool [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {e : Expr} (h : HasTy D S Γ e .BooleanType) {n : Int}
     {v : Value} (hv : feval G O P n env e = .Ok v) :
@@ -280,7 +280,7 @@ theorem At.bool (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
 
 /-- Expressions that each have a value unless some conditions hold have values unless one of these
 holds. -/
-theorem vals_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem vals_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {c : Expr → List SmtTerm} :
     ∀ {es : List Expr} {Ts : List Ty}, es.length = Ts.length →
@@ -307,7 +307,7 @@ theorem vals_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy
 
 /-- The chain of the operands of a conjunction, or of a disjunction, has a value unless one of the
 conditions of `chainC` holds. -/
-theorem and_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem and_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {c : Expr → List SmtTerm} :
     ∀ {es : List Expr}, (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
@@ -331,7 +331,7 @@ theorem and_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy 
       simp only [feval_boolA, ev_mono hO (le_max_left n m) hv, dite_true]
       exact andA_eval.andA_mono hO (le_max_right n m) hu
 
-theorem or_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem or_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M N : SmtModel} {Γ : List (Id × Ty)} {w : SmtTerm → SmtTerm} {env : Env}
     (hA : At G O P D S M Γ w N env) {c : Expr → List SmtTerm} :
     ∀ {es : List Expr}, (∀ e ∈ es, HasTy D S Γ e .BooleanType) →
@@ -376,7 +376,7 @@ macro "val_bin " ha:ident hb:ident iha:ident ihb:ident hO:ident hty:ident hS:ide
     arith_minus, arith_times, arith_lt, arith_le, bv_binary, same_bv, real, Rat.den_nz]))
 
 /-- An expression has a value unless one of the conditions of `valC` holds. -/
-theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem valC_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M : SmtModel} (hw : model_wf M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
     ∀ {w : SmtTerm → SmtTerm} {N : SmtModel} {env : Env}, At G O P D S M Γ w N env →
@@ -644,7 +644,7 @@ theorem wrapRefs_val (hO : O.Sound) {env : Env} {v : Value} :
 /-- The call of a function whose calls are unfolded (its equation isn't marked `answered`), at terms
 that hold values of the types of its parameters, has a value unless one of the conditions of
 `defConds` holds. -/
-theorem called_of_defConds (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+theorem called_of_defConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {e : Equation} (he : EqBody G O P D S e)
     (ha : e.answered = false) {us : List SmtTerm} (hpar : paramsB e.params us = true) {vs : List Value}

@@ -51,7 +51,7 @@ def refAt (D : List Data) (S : List Sig) (s : Sig) (y : Id) (us : List SmtTerm) 
 /-- A predicate of the parameters of a function and of its result holds of a call where the call
 gives a value and the predicate holds, in the semantics, of the values of its arguments and of its
 result. -/
-theorem eval_ref_of_called {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+theorem eval_ref_of_called {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} (hs : s ∈ S) (happ : s.app = false) {y : Id} (hy : ∀ s' ∈ S, y ≠ s'.name)
     {p : Expr} (hp : HasTy D S (withResult s y) p .BooleanType)
@@ -142,7 +142,7 @@ theorem noVarB_spine' : ∀ (us : List SmtTerm) (f : SmtTerm), noVarB f = true �
 the refinement `forall x. mem x ys ==> x > 0` of the result of a Boolean function at `true`: its
 term at the arguments of a call and at the call holds wherever the call gives a value and the
 predicate holds of the values. The arguments have no variables, as the terms of the clauses. -/
-theorem eval_formula_of_called {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem eval_formula_of_called {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P)
     {s : Sig} (hs : s ∈ S) (happ : s.app = false) {y : Id} (hy : ∀ s' ∈ S, y ≠ s'.name)
@@ -260,7 +260,7 @@ def checkAt (D : List Data) (S : List Sig) (s : Sig) (y : Id) (us : List SmtTerm
 function checks it (`HasBodyW`), and where it holds or fails in the semantics, its term is true or
 false (`pev`), for a check that is a proposition of the fragment (`PTy`), such as the equality
 of the result with a universal quantifier. -/
-theorem eval_check_of_called [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem eval_check_of_called [FunTyping] {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P)
     {s : Sig} (hs : s ∈ S) (happ : s.app = false) {y : Id} (hy : ∀ s' ∈ S, y ≠ s'.name)

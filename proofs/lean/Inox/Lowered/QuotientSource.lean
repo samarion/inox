@@ -19,7 +19,7 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 open Inox.Encoded (IsPrim)
-open Inox.Quotient (Ev Veq Shape HasS Laws least readRep readChosen QuotientAssumption)
+open Inox.Quotient (Ev Veq Shape HasS Laws least readRep readChosen selChosen QuotientAssumption)
 
 open Classical in
 /-- A value that `p` holds of, the same one for the same `p`, and nothing where there is none. -/
@@ -307,6 +307,19 @@ structure QuotSig (Gs G : Graph) (Ps P : Program) (S : LSig) (C : Codes) (Cd : V
     ∀ c tps ks, S.kinds c tps = some (s, ks) → ks = [k] ∧
       (∃ f ps, sort_equality Ps c = some f ∧ CtorIn c ps Ps ∧ fieldNames ps = [sel]) ∧
       ∀ c', S.ctors c tps = some c' → ∃ ps, CtorIn c' ps P ∧ fieldNames ps = [f']
+  selRead : ∀ f s f' k, S.selReads f s = some (f', k) → Gs.sel f = some (selChosen Ps ch f) ∧
+    ∀ c tps ks, S.kinds c tps = some (s, ks) → ks = [k] ∧
+      (∃ g ps, sort_equality Ps c = some g ∧ CtorIn c ps Ps ∧ fieldNames ps = [f]) ∧
+      ∀ c', S.ctors c tps = some c' → ∃ ps, CtorIn c' ps P ∧ fieldNames ps = [f']
+
+/-- The selection of the chosen member is its read, where the read has a value. -/
+theorem selChosen_of_readChosen {P : Program} {ch : Value → Value} {sel : Id} {v r : Value}
+    (h : readChosen P ch sel [v] = .Ok r) : selChosen P ch sel v = .Ok r := by
+  simp only [readChosen] at h
+  simp only [selChosen]
+  split at h
+  · exact h
+  · next hv => exact (hv _ h).elim
 
 /-- A program with quotients is read as the lowering needs it, with the least members of the classes
 as their representatives, where the equivalences of the quotients are equivalences of their
@@ -328,12 +341,16 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
     S.clSorts := keepsEq_reps (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.noEq hR
   refine ⟨hS.inl, hS.inv, hS.ans, hkeep, hCd, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
-    fun c tps g s k h => ?_, fun f s f' k h => ?_⟩
+    fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h
     exact ⟨hS.ctors _ _ _ _ hc (hQ.quot hf hc), hc, _, hg, fun x x' hx hd hv =>
       abs_chosen (K := S.cmap) hO hQ hK hL hN hG rfl hR hE hkeep hcongr hf hc hx hd hv⟩
   · obtain ⟨sel, hg, hf⟩ := hS.read f s f' k h
     exact ⟨_, hg, fun v v' hv h => read_chosen (K := S.cmap) hO hQ hK hL rfl hf hv h⟩
+  · obtain ⟨hg, hf⟩ := hS.selRead f s f' k h
+    refine ⟨_, hg, fun v v' hv h => ?_⟩
+    obtain ⟨r, r', h1, h2⟩ := read_chosen (K := S.cmap) hO hQ hK hL rfl hf hv h
+    exact ⟨r, r', selChosen_of_readChosen h1, h2⟩
 
 /-- `source_chosen` of what the solver assumes of a program with quotients, for the graph
 (`classGraph`) that reads the chosen members of the classes and answers the functions `A` and the

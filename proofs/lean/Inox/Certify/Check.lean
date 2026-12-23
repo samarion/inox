@@ -274,14 +274,12 @@ def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   { fns with codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
       (y.toList.map Char.toNat, y.toList.map Char.toNat) }
 
-/-- The arm of the reading `R0` of an input with quotients, with its reads of representations by read
-functions (`InputRead.readForm`), and of the steps `r`, linked by the class functions of the quotients
+/-- The arm of the reading `R` of an input with quotients, and of the steps `r`, linked by the class functions of the quotients
 (`Link.withQuots`). Each fact holds in the intended model of the steps, by the
 rules or the clauses of the solver about quotients, where the solver's assumption of the quotients
 holds (`no_input_solution_quotients`). -/
-def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
+def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
-  let R := R0.readForm
   withCalls R r (Link.choose certificate checked R r) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>

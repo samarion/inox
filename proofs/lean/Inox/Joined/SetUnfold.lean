@@ -337,7 +337,7 @@ theorem varPart_root {Γ : List (Id × Ty)} {K : List (Expr × Id)} : ∀ {e : E
   | _ => exact fun h => nomatch h
 
 /-- The parts of variables have values of their types, which are parts of the values of the variables. -/
-theorem varPart_eval (hD : DataOk D) (hPD : ProgData D P)
+theorem varPart_eval [G.Reads] (hD : DataOk D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {K : List (Expr × Id)} (hK : KnownCtors G O P (.Env [] bs) K) :
@@ -391,7 +391,7 @@ theorem varPart_eval (hD : DataOk D) (hPD : ProgData D P)
     | Program fns cs ss is eq _ =>
     obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 _ _ _ _ hc'
     rw [fevalA, he]
-    simp only [hlc]
+    simp only [hlc, Graph.Reads.sel]
     rw [select_field_params hps]
     exact hw
   | case5 a i Ts ha hi ih =>
@@ -422,7 +422,7 @@ theorem all_eventually {α : Type} {p : Int → α → Prop} : ∀ (l : List α)
     · exact hM m (le_trans (le_max_left _ _) hm)
     · exact hN m (le_trans (le_max_right _ _) hm) b hb
 
-theorem typingAtom_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
+theorem typingAtom_eval [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} (hts : ∀ g ∈ ts, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true))
@@ -461,7 +461,7 @@ theorem typingAtom_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : Pr
   · cases h
 
 /-- The typings hold of the values of the parts of the sets. -/
-theorem isTyping_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
+theorem isTyping_eval [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} (hts : ∀ g ∈ ts, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true))
@@ -534,7 +534,7 @@ theorem isTyping_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : Prog
     · exact key c (by rw [conjsOf_not_and hA]; exact List.mem_singleton_self _)
 
 /-- **A constraint of the query holds where it does without the typings that it assumes.** -/
-theorem dropTypings_sound (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
+theorem dropTypings_sound [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} (hts : ∀ g ∈ ts, ∀ v m, 1 ≤ m → fcall G O P m g [] [] [v] = .Ok (.BoolV true))

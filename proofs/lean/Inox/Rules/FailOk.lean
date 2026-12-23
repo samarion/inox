@@ -195,7 +195,7 @@ variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D 
 
 include hO hty hS hP in
 /-- `failO_ok`, of a conjunction. -/
-theorem failAndO_ok : ∀ (es : List Expr), (∀ e ∈ es, ∃ e', QTy D S Γ e e') →
+theorem failAndO_ok [G.Reads] : ∀ (es : List Expr), (∀ e ∈ es, ∃ e', QTy D S Γ e e') →
     (∀ e ∈ es, FailO G O P D S call Γ e) →
     ∀ {env : Env} {M : SmtModel}, EnvTy D Γ env →
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
@@ -224,7 +224,7 @@ theorem failAndO_ok : ∀ (es : List Expr), (∀ e ∈ es, ∃ e', QTy D S Γ e 
 
 include hO hty hS hP in
 /-- `failO_ok`, of a disjunction. -/
-theorem failOrO_ok : ∀ (es : List Expr), (∀ e ∈ es, ∃ e', QTy D S Γ e e') →
+theorem failOrO_ok [G.Reads] : ∀ (es : List Expr), (∀ e ∈ es, ∃ e', QTy D S Γ e e') →
     (∀ e ∈ es, FailO G O P D S call Γ e) →
     ∀ {env : Env} {M : SmtModel}, EnvTy D Γ env →
     (∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v) →
@@ -277,7 +277,7 @@ include hO hty hS hP in
 /-- The term `failO` of an expression of the fragment is false, in the models that agree with the
 calls and the variables, wherever the expression has a value, given terms of the calls that are
 (`CallOk`). -/
-theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+theorem failO_ok [G.Reads] (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : FailO G O P D S call Γ e := by
   induction h with
   | not _ iha => unop_ok iha
@@ -585,7 +585,7 @@ theorem mem_zip_left_ex {α β : Type} :
 include hO hty hS hP in
 /-- `failO_ok`, of an expression of the query: a Boolean of the fragment under assumptions, some
 of them quantified (`QTy`). -/
-theorem failO_q (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e e' : Expr}
+theorem failO_q [G.Reads] (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e e' : Expr}
     (h : QTy D S Γ e e') : FailO G O P D S call Γ e := by
   induction h with
   | leaf h => exact failO_ok hO hty hS hP hcall h

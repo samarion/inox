@@ -40,7 +40,7 @@ variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd
 /-- `holds_applyOnly` where the signature names lambdas by constants, which the graph of the query
 answers with the lowerings of their closures (`hLam`), and lowers constant maps to calls of functions
 that the graph answers with these maps (`hK`). -/
-theorem holds_applyLams [G.Unfolds] [S.Applies Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem holds_applyLams [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P) (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g)
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)

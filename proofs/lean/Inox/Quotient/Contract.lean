@@ -59,9 +59,19 @@ def readChosen (P : Program) (ch : Value → Value) (sel : Id) : List Value → 
     | r => r
   | _ => .Stuck
 
-/-- The graph of the read functions of `P`: they read the members that `ch` chooses. -/
+/-- The selection `sel` of the member `ch v` of the class of `v`, where `v` is a value of a quotient
+that can be read, and of `v` itself otherwise. -/
+def selChosen (P : Program) (ch : Value → Value) (sel : Id) (v : Value) : Result Value :=
+  match readRep P sel v with
+  | .Ok _ => readRep P sel (ch v)
+  | _ => selectField P v sel
+
+open Classical in
+/-- The graph of the read functions of `P`: they read the members that `ch` chooses. So do the
+selections of the representations of quotients. -/
 noncomputable def readGraph (P : Program) (ch : Value → Value) : Graph where
   call f := (readFn P f).map (readChosen P ch)
+  sel s := if IsRep P s then some (selChosen P ch s) else none
 
 open Classical in
 /-- The graph of the results that the functions `A` of `P` have in `P` with some fuel, each at the
@@ -96,6 +106,7 @@ noncomputable def classGraph (O : Oracle) (P : Program) (ch : Value → Value)
     (A : Id → Option (List Ty)) (F : Value → Prop := fun _ => False) : Graph where
   call f := (readGraph P ch f).or (resultGraph O P A f)
   app := resultApps O P F
+  sel := (readGraph P ch).sel
 
 instance (P : Program) (ch : Value → Value) : (readGraph P ch).Unfolds := ⟨fun _ => rfl⟩
 
@@ -185,10 +196,18 @@ theorem readFn_of_noEq {P : Program} (h : ¬ HasQuotients P) (f : Id) : readFn P
     · rfl
   · rfl
 
+/-- A program without quotients has no representation. -/
+theorem isRep_of_noEq {P : Program} (h : ¬ HasQuotients P) (sel : Id) : ¬ IsRep P sel := by
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  rintro ⟨c, _, _, _, hc, _⟩
+  obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 hc
+  exact h ⟨c, e, he⟩
+
 /-- The graph of a program without quotients answers nothing. -/
 theorem readGraph_of_noEq {P : Program} (h : ¬ HasQuotients P) (ch : Value → Value) :
     readGraph P ch = noGraph := by
-  simp only [readGraph, readFn_of_noEq h, Option.map_none, noGraph]
+  simp only [readGraph, readFn_of_noEq h, Option.map_none, isRep_of_noEq h, ite_false, noGraph]
 
 /-- A graph that answers no function with its results only reads the chosen members. -/
 theorem classGraph_none (O : Oracle) (P : Program) (ch : Value → Value) :
@@ -353,7 +372,7 @@ theorem readChosen_low {a a' x : Value} {sel : Id} (h : readChosen Ps ch sel [a]
 
 /-- A read function reads its argument where no graph answers it: the assumption is about the
 graph alone. -/
-theorem call_readFn {f sel : Id} {g : Graph} (hg : g f = none) (h : readFn P f = some sel)
+theorem call_readFn {f sel : Id} {g : Graph} [g.Reads] (hg : g f = none) (h : readFn P f = some sel)
     {A : Asm} {n : Int} (hn : 1 < n) {tps : List Ty} {tenv : List TypeBinding} {v x : Value}
     (hx : readRep P sel v = .Ok x) : fcallA A g O P n f tps tenv [v] = .Ok x := by
   cases P with
@@ -369,7 +388,7 @@ theorem call_readFn {f sel : Id} {g : Graph} (hg : g f = none) (h : readFn P f =
       rw [fcallA]
       simp only [show ¬ n ≤ 0 by omega, hg, hf, bind_all, dite_false]
       rw [fevalA, fevalA]
-      simp only [env_vars, lookup_var, dite_true]
+      simp only [env_vars, lookup_var, dite_true, Graph.Reads.sel]
       split at hx
       · rename_i hc; simp only [hc]; exact hx
       · cases hx

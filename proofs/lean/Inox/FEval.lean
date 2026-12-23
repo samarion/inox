@@ -52,18 +52,44 @@ noncomputable section
 
 open Classical
 
-/-- A graph answers the calls of some functions and the applications of some function values:
-`G f = some g` gives the result `g vs` to the calls of `f` to the values `vs`, and `G.app v = some g`
-to the applications of `v` to them. -/
+/-- A graph answers the calls of some functions, the applications of some function values and the
+selections of some fields: `G f = some g` gives the result `g vs` to the calls of `f` to the values
+`vs`, `G.app v = some g` to the applications of `v` to them, and `G.sel s = some g` the result `g v`
+to the selections of the field `s` of the value `v`. -/
 structure Graph where
   call : Id → Option (List Value → Result Value)
   app : Value → Option (List Value → Result Value) := fun _ => none
+  sel : Id → Option (Value → Result Value) := fun _ => none
 
 instance : CoeFun Graph (fun _ => Id → Option (List Value → Result Value)) := ⟨Graph.call⟩
 
 /-- The graph answers no application: those of closures evaluate their bodies. -/
 class Graph.Unfolds (G : Graph) : Prop where
   app : ∀ v, G.app v = none
+
+/-- The graph answers no selection: selections read the fields of the values. -/
+class Graph.Reads (G : Graph) : Prop where
+  sel : ∀ s, G.sel s = none
+
+/-- The field `sel` of the value `v` of `P`, as a selection reads it where no graph answers it. -/
+def selectField (P : Program) (v : Value) (sel : Id) : Result Value :=
+  match v with
+  | .ADTV c _ vs => match P with
+    | .Program _ cs _ _ _ _ => match lookup_ctor cs c with
+      | .Ok (.Constructor _ _ fields) => select_field fields vs sel
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+  | _ => .Stuck
+
+/-- The selection `sel` of the value `v` of `P`, which the graph `G` answers where it has an answer. -/
+def Graph.select (G : Graph) (P : Program) (sel : Id) (v : Value) : Result Value :=
+  match G.sel sel with
+  | some g => g v
+  | none => selectField P v sel
+
+theorem Graph.select_reads (G : Graph) [h : G.Reads] (P : Program) (sel : Id) (v : Value) :
+    G.select P sel v = selectField P v sel := by
+  simp only [Graph.select, h.sel]
 
 /-- A truth assignment says of some quantifiers, of an environment, parameters and a body, whether
 they hold (`fa`), and of some propositions assumed in an environment whether they hold (`as`). -/
@@ -269,6 +295,9 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
   | (Expr.ADTSelector adt sel) =>
     (match (fevalA A G O P fuel env adt) with
     | Result.Ok v =>
+      (match G.sel sel with
+      | (Option.some g) => (g v)
+      | Option.none =>
       (match v with
       | (Value.ADTV c _ vs) =>
         (match P with
@@ -281,7 +310,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
           | Result.Stuck => Result.Stuck
           | Result.OutOfFuel => Result.OutOfFuel))
       | _ =>
-        Result.Stuck)
+        Result.Stuck))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
   | (Expr.Equals lhs rhs) =>
@@ -1636,5 +1665,34 @@ notation:max "ftruth " G:max O:max P:max => ftruthA (asmC G O P) G O P
 notation:max "ftruth_all " G:max O:max P:max => ftruth_allA (asmC G O P) G O P
 notation:max "ftruth_any " G:max O:max P:max => ftruth_anyA (asmC G O P) G O P
 notation:max "ftinstance " G:max O:max P:max => ftinstanceA (asmC G O P) G O P
+
+end Inox.Semantics
+
+namespace Inox.Semantics
+
+/-- A selection is the one that the graph answers, of the value of the selected expression. -/
+theorem fevalA_select (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env)
+    (e : Expr) (sel : Id) :
+    fevalA A G O P fuel env (.ADTSelector e sel) = match fevalA A G O P fuel env e with
+      | .Ok v => G.select P sel v
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel := by
+  rw [fevalA]
+  rcases fevalA A G O P fuel env e with v | _ | _
+  · dsimp only [Graph.select]
+    cases G.sel sel with
+    | some g => rfl
+    | none =>
+      dsimp only [selectField]
+      cases v <;> try rfl
+      cases P with
+      | Program _ cs _ _ _ _ =>
+      dsimp only
+      cases lookup_ctor cs _ with
+      | Ok k => cases k; rfl
+      | Stuck => rfl
+      | OutOfFuel => rfl
+  · rfl
+  · rfl
 
 end Inox.Semantics

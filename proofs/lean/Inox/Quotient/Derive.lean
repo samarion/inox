@@ -338,6 +338,29 @@ theorem readRep_ev (sel : Id) {v w : Value} (h : equiv_value v w = true) :
     rw [e v hv, e w hw]
     trivial
 
+/-- Equivalent values have equivalent fields selected of them. -/
+theorem selectField_ev (sel : Id) {v w : Value} (h : equiv_value v w = true) :
+    Equivalent.RR Equivalent.EV (selectField P v sel) (selectField P w sel) := by
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  by_cases hv : ∃ c tps vs, v = .ADTV c tps vs
+  · obtain ⟨c, tps, vs, rfl⟩ := hv
+    obtain ⟨ws, rfl, h'⟩ := (Equivalent.eqv_iff _ _).1 h
+    simp only [selectField]
+    split
+    · exact Equivalent.select_field_rr sel _ _ _ h'
+    · trivial
+    · trivial
+  · have hw : ¬ ∃ c tps vs, w = .ADTV c tps vs := by
+      rintro ⟨c, tps, vs, rfl⟩
+      obtain ⟨ws, rfl, -⟩ := (Equivalent.eqv_iff _ _).1 (Equivalent.eqv_symm h)
+      exact hv ⟨_, _, _, rfl⟩
+    have e : ∀ u : Value, (¬ ∃ c tps vs, u = .ADTV c tps vs) →
+        selectField (.Program fs cs ss is eqm ft) u sel = .Stuck := fun u hu => by
+      cases u <;> first | rfl | exact absurd ⟨_, _, _, rfl⟩ hu
+    rw [e v hv, e w hw]
+    trivial
+
 /-- The graph that reads the chosen members gives equivalent results to equivalent code, where the
 program does. -/
 theorem classGraph_code (hch : Choice O P D.F Rep ch) (h : Coded O P Rep)
@@ -346,7 +369,15 @@ theorem classGraph_code (hch : Choice O P D.F Rep ch) (h : Coded O P Rep)
   have hO := h.code.sound
   have hC : FEquivalent.AsmRespects (asmC noGraph O P) (asmC noGraph O P) :=
     asmD_code h.code (dstar noGraph O P)
-  refine { h.code with graph := ⟨fun f g hg vs ws hv => ?_, fun f f' hf => ?_⟩ }
+  refine { h.code with graph := ⟨fun f g hg vs ws hv => ?_, fun f f' hf => ?_,
+    fun s g hg v w hv => ?_⟩ }
+  case refine_3 =>
+    simp only [classGraph, readGraph] at hg
+    split at hg <;> cases hg
+    have h1 := readRep_ev (P := P) s hv
+    simp only [selChosen, hch.code h.code.oracle h.rep hv]
+    cases ha : readRep P s v <;> cases hb : readRep P s w <;> rw [ha, hb] at h1 <;>
+      first | exact absurd h1 id | exact FEquivalent.RL.refl_ev _ | exact .inr (selectField_ev s hv)
   case refine_2 =>
     by_cases ha : F f
     case neg =>
@@ -483,6 +514,48 @@ theorem build_self {c : Id} {tps : List Ty} {tys : List TypeBinding} {vars : Lis
     let ⟨m, r, h1, h2⟩ := H _ _ rfl
     ⟨r, ⟨m, fun _ hm => (fcall_mono_all hO hm _ _ _ _).ok h1⟩, h2⟩
 
+omit hO h in
+theorem isRep_of_repSel {s sel g c : Id} (hs : RepSel P s sel g) (hc : ctorSort P c = some s) :
+    IsRep P sel := by
+  obtain ⟨h1, k, t, h2⟩ := hs c hc
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  exact ⟨c, k, s, t, by rw [h1]; rfl, h2⟩
+
+omit hO h in
+theorem readRep_plain {c : Id} (hq : sort_equality P c = none) (sel : Id) (tps : List Ty)
+    (vs : List Value) : readRep P sel (.ADTV c tps vs) = .Stuck := by
+  cases P with
+  | Program fs cs ss is eqm ft => simp only [readRep, hq]
+
+omit hO h in
+theorem selectField_of_readRep {sel : Id} {v x : Value} (hr : readRep P sel v = .Ok x) :
+    selectField P v sel = .Ok x := by
+  cases P with
+  | Program fs cs ss is eqm ft =>
+  cases v <;> simp only [readRep, reduceCtorEq] at hr
+  simp only [selectField]
+  split at hr
+  · next k hk => rw [hk]; exact hr
+  · cases hr
+
+omit hO h in
+theorem select_classGraph {sel : Id} (hs : IsRep P sel) (v : Value) :
+    (classGraph O P ch A F).select P sel v = selChosen P ch sel v := by
+  simp only [Graph.select, classGraph, readGraph, hs, ite_true]
+
+omit hO h in
+theorem sel_classGraph_none {sel : Id} (hs : ¬ IsRep P sel) : (classGraph O P ch A F).sel sel = none := by
+  simp only [classGraph, readGraph, hs, ite_false]
+
+omit hO h in
+theorem select_classGraph_plain {sel c : Id} (hq : sort_equality P c = none) (tps : List Ty)
+    (vs : List Value) : (classGraph O P ch A F).select P sel (.ADTV c tps vs) =
+      selectField P (.ADTV c tps vs) sel := by
+  by_cases hs : IsRep P sel
+  · rw [select_classGraph hs, selChosen, readRep_plain hq]
+  · simp only [Graph.select, sel_classGraph_none hs]
+
 include hL in
 /-- The program relates with itself. -/
 theorem calls_self : Calls D O P Rep Te noGraph noGraph where
@@ -502,6 +575,9 @@ theorem calls_self : Calls D O P Rep Te noGraph noGraph where
     obtain ⟨c, d, x', y, rfl, rfl, hc, hd, r⟩ := r_rep_of hO hs hr
     cases read_actual hO hf (readRep_of hs hc) hx
     exact ⟨y, ⟨2, fun m hm => call_readFn rfl hf (by omega) (readRep_of hs hd)⟩, r⟩
+  sel hs r hx := sel_reads hO hs r hx
+  nonrep _ := ⟨rfl, rfl⟩
+  plain _ := ⟨Graph.select_reads _ _ _ _, Graph.select_reads _ _ _ _⟩
 
 omit hO h in
 theorem classGraph_answered {f : Id} {θ : List Ty} (hr : readFn P f = none) (hA : A f = some θ)
@@ -589,7 +665,9 @@ theorem calls_chosen (hch : Choice O P D.F Rep ch) :
       ⟨by omega, hw.at⟩⟩, r⟩
   refine ⟨fun hc => ⟨hc.code, classGraph_code hch hc (h.fnClass hc)⟩, fun f => ?_, fun f => ?_,
     (calls_self hO hL h).ctor, fun _ hv => inv_self hv,
-    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨inv_self hv, ?_⟩, ?_, ?_⟩
+    fun hc hv => build_class hO h hc hv, .inr fun hi hr hv => ⟨inv_self hv, ?_⟩, ?_, ?_, ?_,
+    fun h => ⟨rfl, sel_classGraph_none h⟩,
+    fun hq => ⟨Graph.select_reads _ _ _ _, select_classGraph_plain hq _ _⟩⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE _ hr hv
     obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
     exact ans hA hf (.inr hE) hr hv
@@ -631,6 +709,25 @@ theorem calls_chosen (hch : Choice O P D.F Rep ch) :
     rw [call_readGraph hf (by omega), readChosen, readRep_of hs hd]
     dsimp only
     rw [e2]; exact readRep_of hs hd'
+  · intro sel s g θ a b x hs hr hx
+    obtain ⟨c, d, x', y, rfl, rfl, hc, hd, -⟩ := r_rep_of hO hs hr
+    rw [Graph.select_reads, selectField_of_readRep (readRep_of hs hc)] at hx
+    cases hx
+    have hb := (r_sh.1 hr).2.1
+    obtain ⟨m1, m2⟩ := hch.mem _ _ _ hb.1
+    have good : Good O P D.F Rep (.adt s θ) (ch (.ADTV d θ [y])) := by
+      refine ⟨m1, ?_⟩
+      generalize ch (.ADTV d θ [y]) = z at m1
+      cases m1 with
+      | adt h1 h2 => rw [(hs _ h1).1] at h2; cases h2
+      | quot h1 h2 _ => exact .quot h2
+    have hr' := alike_trans hO hL (r_sh.1 hr) ⟨hb, good, m2⟩
+    obtain ⟨c', d', x'', z, e1, e2, -, hd', r⟩ := r_rep_of hO hs (.sh hr' : R D O P Rep Te _ _ _)
+    cases e1
+    refine ⟨z, ?_, r⟩
+    rw [select_classGraph (isRep_of_repSel hs hd), selChosen, readRep_of hs hd]
+    dsimp only
+    rw [e2]; exact readRep_of hs hd'
 
 include hL in
 /-- The results with the reads of the chosen members are related to those of the program. -/
@@ -650,7 +747,9 @@ theorem calls_actual (hch : Choice O P D.F Rep ch) :
         fun h' => ((h.inst hA hf).2 h').imp id .inr
     exact calls_ok hO hL h.ok (calls_self hO hL h) f hf ht'.2 (h.eucl ht'.1 ht) hr hm
   refine ⟨fun hc => ⟨classGraph_code hch hc (h.fnClass hc), hc.code⟩, fun f => ?_, fun f => ?_, ?_, ?_,
-    fun _ hv => build_self hO hv, ?_, ?_, ?_⟩
+    fun _ hv => build_self hO hv, ?_, ?_, ?_, ?_,
+    fun h => ⟨sel_classGraph_none h, rfl⟩,
+    fun hq => ⟨select_classGraph_plain hq _ _, Graph.select_reads _ _ _ _⟩⟩
   · intro n tps tys tps' tys' Ts U vs vs' v g tparams params ptypes r body hf hE ht hr hv
     obtain ⟨θ, hA⟩ := Option.ne_none_iff_exists'.1 (h.answered hE)
     exact ans hA hf (.inr hE) ht hr hv
@@ -696,6 +795,24 @@ theorem calls_actual (hch : Choice O P D.F Rep ch) :
     rw [e1, readRep_of hs hc'] at hx
     cases hx
     exact ⟨y, ⟨2, fun m hm => call_readFn rfl hf (by omega) (readRep_of hs hd)⟩, r⟩
+  · intro sel s g θ a b x hs hr hx
+    obtain ⟨c, d, x', y, rfl, rfl, hc, hd, -⟩ := r_rep_of hO hs hr
+    have ha := (r_sh.1 hr).1
+    obtain ⟨m1, m2⟩ := hch.mem _ _ _ ha.1
+    have good : Good O P D.F Rep (.adt s θ) (ch (.ADTV c θ [x'])) := by
+      refine ⟨m1, ?_⟩
+      generalize ch (.ADTV c θ [x']) = z at m1
+      cases m1 with
+      | adt h1 h2 => rw [(hs _ h1).1] at h2; cases h2
+      | quot h1 h2 _ => exact .quot h2
+    have hr' := alike_trans hO hL (alike_symm hO hL ⟨ha, good, m2⟩) (r_sh.1 hr)
+    obtain ⟨c', d', z, y', e1, e2, hc', -, r⟩ := r_rep_of hO hs (.sh hr' : R D O P Rep Te _ _ _)
+    cases e2
+    rw [select_classGraph (isRep_of_repSel hs hc), selChosen, readRep_of hs hc] at hx
+    dsimp only at hx
+    rw [e1, readRep_of hs hc'] at hx
+    cases hx
+    exact ⟨y, by rw [Graph.select_reads, selectField_of_readRep (readRep_of hs hd)], r⟩
 
 include hL in
 /-- What is constructed where the chosen members are read satisfies its invariant in the program, as

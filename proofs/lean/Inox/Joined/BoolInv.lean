@@ -95,8 +95,8 @@ theorem invsOn_noGraph {O : Oracle} {P : Program} (h : InvsHeld O P) : InvsOn no
 /-- The predicates of refinements, where they are held with the functions of `B` (`heldE`),
 have, in the evaluator of the proofs and in any environment, the values that they have in the
 semantics. -/
-def RefsHeld (O : Oracle) (P : Program) (B : List Id) : Prop :=
-  ∀ E p, heldE B p = true → ∀ fuel w,
+def RefsHeld (O : Oracle) (P : Program) (Q : Id → Bool) (B : List Id) : Prop :=
+  ∀ E p, heldE Q B p = true → ∀ fuel w,
     eval O P true fuel E p = .Ok w → feval noGraph O P fuel E p = .Ok w
 
 variable {O : Oracle}
