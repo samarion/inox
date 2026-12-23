@@ -1771,13 +1771,17 @@ def liftedCall (lams : List (Sexp × List (String × Sexp))) (σ : String → Op
   pure (if as.isEmpty then f else .expr (f :: as))
 
 /-- The symbols of `e` in the places of the lambdas of `b`, with the calls that the lambdas are
-(`liftedCall`), to the depth `n`. The lets around `b` that `e` doesn't have are left out. -/
+(`liftedCall`), to the depth `n`: none where they are applications of other functions. The lets
+around `b` that `e` doesn't have are left out. -/
 def nestedCalls (lams : List (Sexp × List (String × Sexp))) (σ : String → Option Sexp) :
     Nat → Sexp → Sexp → List (String × Sexp)
   | 0, _, _ => []
   | _ + 1, l@(.expr (.atom "lambda" :: _)), .atom v => ((liftedCall lams σ l).map (v, ·)).toList
   | n + 1, a@(.expr as), b@(.expr bs) =>
-    let ds := if as.length != bs.length then [] else
+    let same : Bool := match as, bs with
+      | .atom f :: _, .atom g :: _ => f == g
+      | _, _ => true
+    let ds := if as.length != bs.length || !same then [] else
       (as.zip bs).flatMap fun (a, b) => nestedCalls lams σ n a b
     match ds, a, b with
     | [], .expr [.atom "let", _, a], _ => nestedCalls lams σ n a b
@@ -1957,17 +1961,17 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let calls : List (Sexp × Sexp) := defined.flatMap (·.filter fun (_, m) => match m with
       | .expr (.atom f :: _) | .atom f => "inox.lam.".isPrefixOf f
       | _ => false)
-  -- the lambdas of the query, which are constants of it, with the lambdas of the constraints
-  let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
-    match c with
-    | .expr (_ :: v :: _) =>
-      if calls.any (·.1 == v) then none else (queryCall lams c e).map (v, ·)
-    | _ => none
   -- the lambdas that applications give, whose applications may give others: those that an instance
   -- makes, and those of the bodies of the lambdas, which don't mention their parameters
   let nested : List (Sexp × Sexp × Sexp) := defined.flatMap (·.filterMap fun (v, m) => match m with
     | .expr [.atom h, c, e] => if h == nestedIn then some (v, c, e) else none
     | _ => none)
+  -- the lambdas of the query, which are constants of it, with the lambdas of the constraints
+  let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
+    match c with
+    | .expr (_ :: v :: _) =>
+      if calls.any (·.1 == v) || nested.any (·.1 == v) then none else (queryCall lams c e).map (v, ·)
+    | _ => none
   let known := definedCalls (fun known => (nested.flatMap fun (v, c, e) => match v with
       | .atom a => ((nestedDefs lams known c e).lookup a).toList.map (v, ·)
       | _ => []) ++
