@@ -352,6 +352,35 @@ element and its multiplicity to variables and setting the multiplicity of the el
 `type_of` doesn't type, merges of maps and assumptions of propositions, which have no encoding with `cl = true`, and types
 that mention the datatype of the encoder.
 
+### The encodings of typed expressions type check ([`TypedEncTyping.lean`](../Inox/TypedEncTyping.lean), [`EncTypeLaws.lean`](../Inox/EncTypeLaws.lean))
+
+`enc_typed` shows that what `enc` makes of an expression of the type `T` type checks in the
+encoded program at `encTy N T`, in the encodings of the context and of the substitution of type
+parameters (`encParams`), with instances `gt'` of the encoded program. The bags of the encoding
+are values of `Bag(tree)`, whose sort has an equality, so that the type checker asks the type of
+its field, the trees of the elements, to have one: the theorem asks the elements of bags to have
+types with an equality in the input (`bagsEq`), and shows it of the type of the expression
+(`enc_typed_lt`), as well as that this type is erased.
+
+**What it assumes.**
+
+- The encoded program defines the encoder's datatypes (`HasBags`, `HasSort`, `HasWrap`).
+- What it gives the input (`TypesFit`): the constructors of the input with the encodings of their
+  fields, the selectors and the invariants of their sorts at the encoded type arguments, the same
+  sorts with an equality (`sort_has_equality`, `eq_sorts`), and instances of the functions of the
+  input at the encoded type arguments, of the encoded parameters and results.
+- What it gives the encoder's trees, at the types of elements with an equality: the selector
+  `tree` of `Bag`, the instances of the invariant of the trees and of `get`, and the sort of the
+  trees among those with an equality.
+- The elements of bags have types with an equality in the types of the context, of the
+  substitution, of the results of the instances and selectors of the input, and of the annotations
+  and literal bags of the expression (`eqElems`).
+- The encoder's configuration: the types of the elements of trees are those of the elements once
+  substituted and erased (`elemOp`, and `Refines` for literals), and the variables that it binds
+  are fresh.
+
+It doesn't cover the gaps of `gapFree`, as `enc_encodes`.
+
 ### An encoding of every value that checks ([`ClosureEncodes.lean`](../Inox/ClosureEncodes.lean), [`ValueEncodes.lean`](../Inox/ValueEncodes.lean))
 
 A closure that `has_type` admits at a type of functions is admissible, so it checks
