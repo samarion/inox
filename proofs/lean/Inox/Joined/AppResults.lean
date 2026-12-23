@@ -97,7 +97,7 @@ def primTerms (tenv : List TypeBinding) (ctx : List CVar) : List Expr → Option
 and Booleans of the kinds `ss`. -/
 def argKindsOk : List Ty → List LK → List SK → Bool
   | [], [], [] => true
-  | A :: As, k :: ks, s :: ss => tyBeq A (skTy s) && (match k with
+  | A :: As, k :: ks, s :: ss => tyBeq A (skTy s) && s.prim && (match k with
     | .int => decide (s = .int)
     | .bool => decide (s = .bool)
     | .prim | .any => true
@@ -473,7 +473,7 @@ theorem primTerms_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data}
         obtain ⟨bs0, v, w, hl, he, -, ⟨ht, -⟩, hvk⟩ := ctx_find hc hu
         have hh := tyK_has hO hTW hk ht
         have hpv : Inox.Encoded.IsPrim v = true := by
-          cases k <;> obtain ⟨_, rfl⟩ := hh <;> rfl
+          rcases SK.prim_cases (tyK_prim hk) with rfl | rfl <;> obtain ⟨_, rfl⟩ := hh <;> rfl
         rw [vk_prim_eq hvk hpv hpl] at he
         exact ⟨v, by rw [eval]; simp only [env_vars, hl], he, hh⟩
       · cases hp
@@ -488,10 +488,11 @@ theorem argKindsOk_ok {D : List Data} {T : Id → Option (Id × List Ty × List 
   | [], [], [], [], _, _ => ⟨.nil, .tupleNil, trivial⟩
   | A :: As, k :: ks, s :: ss, v :: vs, h, ⟨hv, hvs⟩ => by
     simp only [argKindsOk, Bool.and_eq_true] at h
-    obtain ⟨⟨hA, hk⟩, h⟩ := h
+    obtain ⟨⟨⟨hA, hs⟩, hk⟩, h⟩ := h
+    have hs := SK.prim_cases hs
     obtain ⟨h1, h2, h3⟩ := argKindsOk_ok (D := D) (T := T) (Cd := Cd) (K := K) (C := C) (CT := CT) h hvs
     have hp : Inox.Encoded.IsPrim v = true := by
-      cases s <;> obtain ⟨_, rfl⟩ := hv <;> rfl
+      rcases hs with rfl | rfl <;> obtain ⟨_, rfl⟩ := hv <;> rfl
     have hvv : VK K C k v v CT := by
       cases k <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hk
       · subst hk; obtain ⟨_, rfl⟩ := hv; exact ⟨⟨_, rfl⟩, rfl⟩
@@ -506,7 +507,7 @@ theorem argKindsOk_ok {D : List Data} {T : Id → Option (Id × List Ty × List 
       · subst hk; obtain ⟨_, rfl⟩ := hv; exact .bool _
     refine ⟨.cons ?_ h1, .tupleCons hh h2, hvv, h3⟩
     rw [tyBeq_eq _ _ hA]
-    cases s <;> obtain ⟨_, rfl⟩ := hv <;> simp [skTy, HasV]
+    rcases hs with rfl | rfl <;> obtain ⟨_, rfl⟩ := hv <;> simp [skTy, HasV]
   | _ :: _, _ :: _, _ :: _, [], _, h => by simp [SK.hasL] at h
   | [], [], [], _ :: _, _, h => by simp [SK.hasL] at h
   | [], _ :: _, _, _, h, _ | [], [], _ :: _, _, h, _ | _ :: _, [], _, _, h, _
@@ -564,7 +565,7 @@ theorem linkApps_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
     app_value hO hty hS hP hL hM.1 has hps hcall hg hgk (hz ▸ hzv) (tyBeq_eq _ _ hA0 ▸ hwA) hvh hvk
       (hau ▸ hevs) hws hh hvks
   -- the value is an integer or a Boolean, as the type of the function value says
-  have hk' : k.has v' := by
+  have hk' : k.prim = true ∧ k.has v' := by
     unfold appK at hk2
     split at hk2
     swap
@@ -575,11 +576,13 @@ theorem linkApps_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
     · cases hk2
     next hpk =>
     have hf' := has_type_fnBase hO hTW hf
-    exact tyK_has hO hTW hk2 (has_type_result hO hTW hparts hf'
-      (paramsTyped_prims hO hTW (tenv := tenv) (bs := bs0) hpk hkvs) hv')
-  have hp : Inox.Encoded.IsPrim v' = true := by cases k <;> obtain ⟨_, rfl⟩ := hk' <;> rfl
+    exact ⟨tyK_prim hk2, tyK_has hO hTW hk2 (has_type_result hO hTW hparts hf'
+      (paramsTyped_prims hO hTW (tenv := tenv) (bs := bs0) hpk hkvs) hv')⟩
+  obtain ⟨hpk, hk'⟩ := hk'
+  have hp : Inox.Encoded.IsPrim v' = true := by
+    rcases SK.prim_cases hpk with rfl | rfl <;> obtain ⟨_, rfl⟩ := hk' <;> rfl
   rw [vk_prim_eq hvk' hp hpl] at hev
-  exact .inr ⟨v', evs_of_apply hO hTW (holdsEval_program hO hRsp hTW) hl hvs hv' hk', hk', hac ▸ hev⟩
+  exact .inr ⟨v', evs_of_apply hO hTW (holdsEval_program hO hRsp hTW) hl hvs hv' hpk hk', hk', hpk, hac ▸ hev⟩
 
 /-- The typings that `appStepWith` gives of a term `t` hold where the term holds a value `v` of its
 type, where one of the conditions of `alts` holds or the arguments have values of which `Q` is true
