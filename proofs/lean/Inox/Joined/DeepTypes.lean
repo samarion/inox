@@ -86,24 +86,6 @@ theorem coded_map {A B t u : Ty} {ys : List MapEntry} {d b : Value}
 
 /-! ## Keys of maps -/
 
-/-- The elements of a set of a first-order type are distinct up to their normal forms. -/
-theorem distinct_fo (hO : O.Sound) {n : Int} {T : Ty} (hF : FoTy P T) :
-    ∀ {xs : List Value}, (∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) →
-      distinct_values O P n xs = .Ok true → xs.Pairwise fun a b => canonD a ≠ canonD b
-  | [], _, _ => .nil
-  | x :: xs, h, hd => by
-    classical
-    have hx := h x (.head _)
-    have hs := set_contains_c hO.toSoundRest (n := n) fun y hy =>
-      value_eq_canonD hO.toSoundRest hF (h y (.tail _ hy)) hx
-    simp only [distinct_values, without_functions_eq fun y hy => fo_no_closure hF (h y (.tail _ hy)),
-      fo_no_closure hF hx, hs, Bool.false_eq_true, dite_false] at hd
-    by_cases hm : ∃ y ∈ xs, canonD y = canonD x
-    · simp [hm] at hd
-    · simp only [hm, decide_false] at hd
-      exact .cons (fun y hy he => hm ⟨y, hy, he.symm⟩)
-        (distinct_fo hO hF (fun y hy => h y (.tail _ hy)) (by simpa using hd))
-
 /-- The value of an entry is what its key finds, where the keys are distinct. -/
 theorem mget_of_mem {xs : List MapEntry} {d k w : Value}
     (h : (map_keys xs).Pairwise fun a b => canonD a ≠ canonD b) (hm : MapEntry.MapEntry k w ∈ xs) :

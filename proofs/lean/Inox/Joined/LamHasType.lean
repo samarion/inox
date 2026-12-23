@@ -67,7 +67,7 @@ theorem detC_types_of_tcvl (hTW : O.TypingWF P) {env : Env} : ∀ {Ts : List Ty}
 /-- The value of a type-checked closure of a type of function values is of the type as Inox types it,
 in every environment of variables, where its applications terminate, their results are of the type of
 the result, and it is congruent. -/
-theorem typed_of_flat_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
+theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
     (hTs : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE1 : erase_all Ts = Ts) (hE2 : erase U = U)
     (E : List Binding) {ps : List Param} {b : Expr} {e : Env}
     (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e))

@@ -52,13 +52,14 @@ def typedOk (cs : List Constructor) (ss : List ADTSort) (L : List (Nat × Bool �
 /-- What `rankedOk` asks of a type `T` whose values must be told apart by what evaluation finds of
 them, at the rank `n`: that it is first-order, or that the parts of its values and the results of its
 function values are told apart, and the parameters of the latter have their types at a smaller
-rank. -/
+rank; the keys of maps must be first-order. -/
 def toldOk (cs : List Constructor) (ss : List ADTSort) (L : List (Nat × Bool × Ty))
     (n : Nat) (T : Ty) : Bool :=
   foTy ss (foSorts cs ss) T || match T with
     | .TupleType Ts => Ts.all fun U => decide ((n, true, U) ∈ L)
     | .ADTType s _ => !sortEq ss s &&
         (holdTys cs ss T).all fun U => decide ((n, true, U) ∈ L)
+    | .MapType K V => foTy ss (foSorts cs ss) K && decide ((n, true, V) ∈ L)
     | .FunctionType Ts U => decide ((n, true, U) ∈ L) && Ts.all fun V => opensTy cs ss V &&
         L.any fun (m, b, W) => decide (m < n) && !b && decide (W = V)
     | _ => false
@@ -76,6 +77,7 @@ def rankNext (cs : List Constructor) (ss : List ADTSort) : Nat × Bool × Ty →
   | (n, false, T) => (holdTys cs ss T).map fun U => (n, false, U)
   | (n, true, T) => if foTy ss (foSorts cs ss) T = true then [] else match T with
     | .FunctionType Ts U => (n, true, U) :: Ts.map fun V => (n - 1, false, V)
+    | .MapType _ V => [(n, true, V)]
     | T => (holdTys cs ss T).map fun U => (n, true, U)
 
 /-- The types that the types `w` reach, with their ranks, added to `L`, in some steps. -/

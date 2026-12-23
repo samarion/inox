@@ -93,6 +93,28 @@ theorem opensTy_open (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P) {T 
     rwa [QEquiv.resolveT_nil, hE] at this
   · exact kn_open hO hT T h
 
+omit [KeepsAdmitted O P] in
+/-- The equality compares the values without closures of the types of `rankedOk` marked with `true`
+by their normal forms. -/
+theorem cmpTy_of_ranked {L : List (Nat × Bool × Ty)} (hL : rankedOk (pCs P) (pSs P) L = true)
+    {n : Nat} {T : Ty} (h : (n, true, T) ∈ L) : CmpP P T := by
+  refine ⟨fun T => (n, true, T) ∈ L ∨ CmpP P T, .inl h, fun T h => ?_⟩
+  rcases h with h | h
+  · have h := List.all_eq_true.mp hL _ h
+    simp only [toldOk, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact cmpStep_mono (fun _ h => .inr h) (cmpTy_of_fo h).step
+    · split at h
+      · simp only [List.all_eq_true, decide_eq_true_eq] at h
+        exact fun T hT => .inl (h T hT)
+      · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
+        exact ⟨h.1, fun c Fs hc T hT => .inl (h.2 T (mem_holdTys_adt hc hT))⟩
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        exact ⟨h.1, .inl h.2⟩
+      · trivial
+      · cases h
+  · exact cmpStep_mono (fun _ h => .inr h) h.step
+
 /-- The types of `rankedOk` marked with `true` are told apart by what evaluation finds of their
 values, where Inox gives the marked with `false` of smaller ranks to the values of type-checked
 closures. -/
@@ -103,15 +125,20 @@ theorem sameTy_of_ranked (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P)
     {qa : Question → Bool} (hqa : O.ConsistentC qa) {T : Ty} (h : (n, true, T) ∈ L) :
     SameTy (.admitted O P) (O.withAnswers qa) P T := by
   refine ⟨fun T => (n, true, T) ∈ L, h, fun T h => ?_⟩
+  have hcmp := fun {T} (h : (n, true, T) ∈ L) => cmpTy_of_ranked hL h
   have h := List.all_eq_true.mp hL _ h
   simp only [toldOk, Bool.or_eq_true] at h
-  rcases h with h | h
-  · exact .fo h
-  · split at h
+  by_cases hfo : FoTy P T
+  · exact .fo hfo
+  · replace h := h.resolve_left hfo
+    split at h
     · simp only [List.all_eq_true, decide_eq_true_eq] at h
       exact .tuple h
     · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
       exact .adt h.1 fun c Fs hc T hT => h.2 T (mem_holdTys_adt hc hT)
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      exact .map h.1 (hcmp h.2) hfo (fun k t xs d hA hx κ =>
+        let ⟨_, hd⟩ := hA; cls_of_distinct hO h.1 hx hd κ) h.2
     · simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, List.any_eq_true,
         Bool.not_eq_true'] at h
       refine .fn (argsTold_with hO hT hqa (fun T hm => opensTy_open hO hT hF (h.2 T hm).1)
