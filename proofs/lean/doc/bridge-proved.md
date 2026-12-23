@@ -631,12 +631,23 @@ calls it on 0 and 1, which `Total` leaves out. Like `sourceCheck`,
 ([`Inox/Certify/Check.lean`](../Inox/Certify/Check.lean)) makes every choice of the readings of the
 script and of the input, of the link and of the theorem, and `Inox.Certify.certify_sound`
 ([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)) says that where it holds, the input that
-`readInput` reads has no solution, given the soundness of Logos and an oracle of the semantics only.
+`readInput` reads has no solution, given the soundness of Logos and an oracle of the semantics only,
+and, for an input that has quotients (sorts with an equality of their own), what the solver assumes
+of these (`InputRead.QuotientsAssumed`, below).
 `certify_sound_intended` says it for the oracle of the semantics, `Oracle.intended`, and
 `certify_sound_closed` ([`Inox/Closed.lean`](../Inox/Closed.lean)) without the hypotheses on Logos.
 `certify_sound_sem`, `certify_sound_intended_sem` and `certify_sound_closed_sem` conclude about
 `DecidedSolution`. Inputs that assume a proposition (`PropAssume`) are covered like the others, as
 the truth of the proofs guards `PropAssume` as the semantics does.
+
+An input with quotients has an arm of its own, `quotientWhy` (`no_input_solution_quotients`, in
+[`Inox/Certify/QuotCheck.lean`](../Inox/Certify/QuotCheck.lean)). The solver gives each value of a
+quotient a representation, so the query has a function that gives the class of one, and the link
+relates the constructions of the input to its calls ([Quotients](lowering-status.md#quotients)). Its
+hypothesis, `QuotientAssumption` ([`Inox/Quotient/Contract.lean`](../Inox/Quotient/Contract.lean)),
+says that the equivalences are equivalences and that the functions and the constraints can't tell
+the members of a class apart. Inputs without quotients satisfy `QuotientsAssumed` as it is
+(`quotientsAssumed_of_none`).
 
 An input linked with the query has one arm, `linkedWhy`, whose check is `rulesCheck`
 (`no_input_solution_rules`, in [`Inox/Certify/Rules.lean`](../Inox/Certify/Rules.lean)). It checks

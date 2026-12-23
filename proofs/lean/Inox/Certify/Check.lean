@@ -25,6 +25,8 @@ choice that the verdict needs:
   through their unrolling or without (`FnHints.fold`);
 - how the input is read: with the kinds of each of its readings (`readInputKinds`, `SigsAt`),
   and through the encoding of its bags (`encodedInput`);
+- how the constructions of quotients are read, as the classes of the representations that they are
+  given (`quotientRead`);
 - the link of the input with the query: the certificate's lowering witness (`Link.choose`);
 - which theorem: one arm for each theorem, whose checks are the hypotheses of the theorem that
   are computed.

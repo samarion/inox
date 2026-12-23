@@ -3,7 +3,8 @@
 The theorem of an UNSAT answer in [`semantics.md`](../../semantics.md) is
 `certify_sound` ([The verdict on a certificate](bridge-proved.md)): where
 `certify` holds of a certificate, its input has no solution. `certify` is
-computed, and the only hypotheses are on Logos and on the oracle (below).
+computed, and the only hypotheses are on Logos, on the oracle and on the quotients
+of the input, if it has some (below).
 `inox-solution` says of each certificate whether it holds, and otherwise which
 check fails. What is left are the reasons why it may not.
 [`measure.sh`](../measure.sh) counts them over the answers of the test suite, as
@@ -54,6 +55,12 @@ the `Lean checker on the regression suite` workflow does.
   sound oracle agrees with it on the well-founded questions
   (`Oracle.Sound.answer_intended`); `certify_sound_intended` is
   `certify_sound` of that oracle, with no hypothesis on it.
+- **The hypothesis on quotients.** Of an input with quotients, sorts whose
+  values are compared by an equivalence that the program gives, `certify_sound`
+  takes what the solver assumes of them (`InputRead.QuotientsAssumed`): that the
+  equivalences are ones and that no function or constraint tells the members of a
+  class apart. Inox doesn't check it, and Stainless proves it of its quotient
+  classes with their laws. An input without quotients satisfies it.
 - **Cycles of `Enables` rules through a value.** Steps that depend on each other are
   introduced together, as the least model of their definitions
   ([`Inox/Rules/Blocks.lean`](../Inox/Rules/Blocks.lean)), where each of them defines a Boolean

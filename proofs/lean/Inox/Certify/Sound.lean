@@ -13,9 +13,10 @@ import Inox.IntendedClass
 
 `certify_sound`: where `certify` holds of a certificate, the input that it reads has no solution,
 whatever the interpretations of its uninterpreted functions, given the soundness of Logos and an
-oracle that gives the semantics. It has no other hypothesis: each arm of `certify` is a theorem
-whose computed hypotheses are the arm's checks (`linkedWhy_sound`, `bagsWhy_sound`,
-`inputWhy_sound`), the readings of the script are any (`termsWhy_sound`, of any
+oracle that gives the semantics. Its only other hypothesis is what the solver assumes of the
+quotients of the input, where it has some (`InputRead.QuotientsAssumed`): each arm of `certify` is a
+theorem whose computed hypotheses are the arm's checks (`linkedWhy_sound`, `bagsWhy_sound`,
+`inputWhy_sound`, `quotientWhy_sound`), the readings of the script are any (`termsWhy_sound`, of any
 hints), and the readings of the input other than the default one differ from it in their kinds
 only, which a solution doesn't read.
 
