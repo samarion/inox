@@ -4,8 +4,8 @@ import Inox.Certify.Rules
 /-!
 # The rules theorem on a solution of the query
 
-`no_solutionQ_rules`: the query has no solution whose graph defines none of its functions with
-equations, where the intended model of the steps exists and each fact is covered in it or follows
+`no_solutionQ_rules`: the query has no solution whose graph answers the functions with equations
+as these say (`AnswerOk`), where the intended model of the steps exists and each fact is covered in it or follows
 from the facts before it (`queryRulesCheck`). Unlike `no_input_solution_rules`, it asks nothing of
 how the query comes from an input, so that it applies to any link of inputs that gives such
 solutions: that of the inputs with quotients (`Inox.Joined.quot_model`).
@@ -93,7 +93,7 @@ def queryRulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls 
 theorem inv_callsIter {G : Graph} {O : Oracle} {P : Program} {r : TermSteps}
     [Inox.Bridge.FunTyping] (hO : O.Sound) (hty : LogosTyping)
     (hF : FoData (dataOf r)) (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) (C : List SmtTerm) :
     ∀ (n : Nat) {J : List (SmtTerm × SmtTerm)}, Inv G O P (dataOf r) (sigsR r) M J →
       Inv G O P (dataOf r) (sigsR r) M (callsIter r C n J)
@@ -105,10 +105,13 @@ theorem inv_callsIter {G : Graph} {O : Oracle} {P : Program} {r : TermSteps}
     · exact inv_callsIter hO hty hF hS hP hE hw hC C n (inv_append h fun q hq =>
         inv_defCalls hO hty hF hS hP hE hw hC h C q (List.mem_filter.mp hq).1)
 
-/-- The query of `r` has no solution under a graph that answers none of the functions of its
-equations, where the values are typed in its program, `queryRulesCheck` accepts its steps, and the
-clauses `X` that it reads hold in the intended models. -/
-theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+/-- The query of `r` has no solution under a graph that answers the calls of a function of its
+equations only where the equation is marked `answered`, with values of its type that its body has
+(`AnswerOk`), where the values are typed in its program, `queryRulesCheck` accepts its steps, and the
+clauses `X` that it reads hold in the intended models. The rules that go from a body that has a
+value to the call of its function leave the functions of these equations out. -/
+theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
+    (hty : LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
@@ -117,7 +120,7 @@ theorem no_solutionQ_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hty
     {V : OfCalls (SmtTerm × SmtTerm)}
     (hrules : queryRulesCheck R r L X0 V = true)
     [Inox.Bridge.FunTyping] (hTQ : O.TypingWF (linkProgram R r L)) {G : Graph} {vs' : List Value}
-    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hG : ∀ e ∈ r.equations, AnswerOk G O (linkProgram R r L) (dataOf r) e)
     (hU : FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r))
     (hT : List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
       ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd))

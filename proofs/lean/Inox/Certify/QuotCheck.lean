@@ -160,7 +160,8 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
   obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO hty (hTW _) (hTW _) hsrc hQ hq hfo htyped hft hqt
     rfl hA hR hS hI (fun H x y k v v' A hx hc hy _ => ownClass_set H x y k v v' A hx hc hy)
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
-  exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _) h1 h2 h3
+  exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _)
+    (H.toQuotBase.answerOk hO hty (hTW _) hsrc hq h2 h1) h2 h3
     (fun hbs => hX hO (hTW _) hsrc H.typing h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq)
       (quotBuilts_ok hO hty (hTW _) hqt (hA (hasQuotients_of_check hqt)) H.toQuotBase) hbs
       (fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT)
@@ -175,7 +176,7 @@ variable (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) (
 
 theorem quotLinkCheck_interps :
     quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
-  unfold quotLinkCheck
+  unfold quotLinkCheck ansOk ansEqOk
   rw [lp_interps, sig_interps]
   rfl
 

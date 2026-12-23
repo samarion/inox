@@ -84,7 +84,7 @@ def queryIT (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : B
   let Qs := r.query.flatMap Inox.Instantiate.foralls
   let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
     typed && p.orFailQuery D S Γ qs Qs
-      (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
+      (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t
   iq t ||
     ((substitutedE r ++ foldedE r).filter fun q =>
@@ -165,7 +165,7 @@ private theorem hTy_of_adtOk {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {
 
 private theorem eval_of_foldedE_intended {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsI r) M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
     {q : Term × SmtTerm × Term} (hq : q ∈ foldedE r) :
@@ -202,7 +202,7 @@ private theorem holds_reachedIT0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     {M : SmtModel} (hC : Ctx G O P D S Γ env (pathsI r) M) (hJ : Inv G O P D S M (callsI r))
     {φ : SmtTerm} (h : reachedIT0 r Rf φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
@@ -228,8 +228,8 @@ theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (h : reachedIT r Rf t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -290,8 +290,8 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
@@ -317,7 +317,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
         obtain ⟨he, hr⟩ := List.mem_filter.mp he
-        exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (List.isEmpty_iff.mp hr)),
+        exact ⟨(hEB e he).1, hasBody_of_unfolds (hEB e he).2.1 hr,
           (hEB e he).2.2.1⟩
       · intro c hc
         obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
@@ -336,7 +336,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
         obtain ⟨he, hr⟩ := List.mem_filter.mp he
-        exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (List.isEmpty_iff.mp hr)),
+        exact ⟨(hEB e he).1, hasBody_of_unfolds (hEB e he).2.1 hr,
           (hEB e he).2.2.1⟩
       · intro c hc
         obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
@@ -489,8 +489,8 @@ theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →

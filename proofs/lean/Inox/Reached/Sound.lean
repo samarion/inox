@@ -718,7 +718,7 @@ structure Ctx (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List S
   enab : ∀ q ∈ p.enab, q.2 ≠ [] → __smtx_model_eval M q.1 = SmtValue.Boolean true →
     ∃ b ∈ q.2, __smtx_model_eval M b = SmtValue.Boolean true
   known : KSound M p.K0
-  eqs : ∀ e ∈ p.eqs, ∃ s ∈ S, EqFor G P D S s e
+  eqs : ∀ e ∈ p.eqs, ∃ s ∈ S, EqFor G O P D S s e
   alls : AllsOk G O P D S Γ env p.alls
 
 /-- What a true constant makes true: its definition, or its only blocker. -/
@@ -752,7 +752,7 @@ theorem uconst_inj {a b : native_String} {A B : SmtType}
 
 /-- A call that the body of a call that gives a value reaches gives a value. -/
 theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
-    (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
+    (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G O P D S s e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c c' : SmtTerm}
     (hpar : Called G O P D S M c') (h : reachesBody eqs K c c' = true) : Called G O P D S M c := by
@@ -1342,17 +1342,27 @@ theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
   · simp at h
 
 /-- The equation `e` is that of the function read from it, with the body read from it, which is
-not a predicate. -/
-def EqBody (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : Equation) : Prop :=
-  sigOf e ∈ S ∧ HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) ∧
+not a predicate. Its calls are unfolded, or, for an equation marked `answered`, answered by the graph
+with values of the body (`BodyOk`). -/
+def EqBody (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : Equation) :
+    Prop :=
+  sigOf e ∈ S ∧ BodyOk G O P D e.answered (sigOf e) (refsOf e) (bodyOf e) ∧
     HasTy D S (sigOf e).params (bodyOf e) (sigOf e).ret ∧ e.params = ptys D (sigOf e).params ∧
     __eo_to_smt e.term = .eq
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty)
         ((ptys D (sigOf e).params).map fun q => .UConst q.1 q.2))
       (tr D S (sigOf e).params (bodyOf e)) ∧ (sigOf e).prop = false
 
-theorem EqBody.prop {G : Graph} {P : Program} {D : List Data} {S : List Sig} {e : Equation}
-    (h : EqBody G P D S e) : (sigOf e).prop = false := h.2.2.2.2.2
+theorem EqBody.prop {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {e : Equation} (h : EqBody G O P D S e) : (sigOf e).prop = false := h.2.2.2.2.2
+
+/-- The function of an equation that isn't marked `answered` is unfolded. -/
+theorem EqBody.hasBodyW {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {e : Equation} (h : EqBody G O P D S e) (ha : e.answered = false) :
+    HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) := by
+  have hb := h.2.1
+  rw [ha] at hb
+  exact hb.hasBodyW
 
 set_option maxHeartbeats 1000000 in
 /-- An expression that `totalB` accepts, of the integers or the Booleans or a variable, gets a
@@ -1813,7 +1823,7 @@ def WitOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env)
 
 /-- An assumption that the body of a call that gives a value goes through holds. -/
 theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
     {ψ c' : SmtTerm} (hpar : Called G O P D S M c') (h : assumesBody D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
@@ -1836,7 +1846,7 @@ theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
     intro e' T' h'
     rw [← hM']
     exact eval_subst hσ M _ (noBinder_tr h')
-  obtain ⟨_, _, h | ⟨x, T, q, _, _, _, rfl, _⟩ | ⟨ps, q, hl, _, _, _, _, rfl, _⟩⟩ :=
+  obtain ⟨_, _, _, h | ⟨x, T, q, _, _, _, rfl, _⟩ | ⟨ps, q, hl, _, _, _, _, rfl, _⟩⟩ :=
     assumed_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
   · exact h.2
   · simp [tr, exs, ptys, paramPairs, substSmt, noBinder] at hnb
@@ -1908,7 +1918,7 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
 assumption in a call that gives a value, holds, in a program without refinements. -/
 theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
     {ψ c' : SmtTerm} (hpar : Called G O P D S M c') (h : bodyInstB D S eqs K ψ c' = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
@@ -1940,7 +1950,7 @@ theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · next s T b hφ =>
     simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hm
     obtain ⟨kc, _, ⟨hRT, hpk⟩, rfl⟩ := hm
-    obtain ⟨bs, hbs, hA⟩ :=
+    obtain ⟨bs, _, hbs, hA⟩ :=
       assumed_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
     rcases hA with ⟨hnb, _⟩ | ⟨x, T', q, hB, hq, hsq, hφ', hF⟩ | ⟨ps, q, hl, _, _, _, _, hφ', _⟩
     · have := hnb hWB
@@ -1974,7 +1984,7 @@ guard of the call holds, is true, in a program without refinements. -/
 theorem bodyInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
-    (hE : ∀ e ∈ p.eqs, EqBody G P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    (hE : ∀ e ∈ p.eqs, EqBody G O P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {φ : SmtTerm} (h : p.bodyInst D S J φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.bodyInst at h
@@ -2008,7 +2018,7 @@ theorem bodyInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP :
 /-- A clause that states an assumption of a call whose guard holds is true. -/
 theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
-    (hE : ∀ e ∈ p.eqs, EqBody G P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
+    (hE : ∀ e ∈ p.eqs, EqBody G O P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {φ : SmtTerm} (h : p.assumed D S J φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold Paths.assumed at h

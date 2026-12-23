@@ -1589,13 +1589,15 @@ theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D 
         obtain ⟨m, hm'⟩ := (hfg a c ha hc').2
         exact ⟨m, .BoolV (decide (trV D a = trV D c)), hm', by simp [hac, trV]⟩ }
 
-/-- Soundness theorem for `eqLawsCheck` from `EqBody` on every equation in `eqs`. -/
+/-- Soundness theorem for `eqLawsCheck` from `EqBody` on every equation in `eqs`, none of which is
+marked `answered`. -/
 theorem eqLaws_of_check (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {eqs : List Equation} (hEB : ∀ e ∈ eqs, EqBody G P D S e)
+    {eqs : List Equation} (hEB : ∀ e ∈ eqs, EqBody G O P D S e)
+    (ha : ∀ e ∈ eqs, e.answered = false)
     {eqIds : List Id} (hc : eqLawsCheck D S eqs eqIds = true) :
     EqLaws G O P D S eqIds :=
   eqLaws_of_check_body hO hS hP (fun e he =>
-    let ⟨hs, hb, _, _, _, hp⟩ := hEB e he; ⟨hs, hb, hp⟩) hc
+    ⟨(hEB e he).1, (hEB e he).hasBodyW (ha e he), (hEB e he).prop⟩) hc
 
 end Soundness
 

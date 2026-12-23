@@ -53,9 +53,12 @@ class, the least member (`Lowered/QuotientReps.lean`):
   and truths (`RefsOn`, `InvsOn`, `TruthOn`) is proved for the graph that answers nothing, and
   `Joined/HeldGraph.lean` proves it of the expressions that hold for any other.
 
-The representations are of primitive values, and of datatypes and tuples of these (`repKind`,
-`Lowered/QuotientReps.lean`), which may hold values of other quotients. Those with function values, sets
-or maps inside aren't lowered yet: the lowering of a set is unique only up to the order of its elements.
+The representations are of primitive values, and of datatypes, tuples and sets of these (`repKind`,
+`Lowered/QuotientReps.lean`), which may hold values of other quotients. The lowering of a set is unique only
+up to the order of its elements, so the class functions choose a lowering, and agree on values that are the
+same SMT value (`graphTy_abs`, `Joined/QuotFacts.lean`). The sets are of integers, Booleans, strings and
+unsigned bit-vectors where the input constructs them (`flatTyB`, `Joined/QuotTypes.lean`), and the results of
+the dispatchers hold none (`plainTyB`). Representations with function values or maps inside aren't lowered yet.
 Sets and maps of values of quotients are lowered with the representatives of their
 elements, keys and values (`Joined/ElemRep.lean`), which keeps their comparisons and their types.
 
@@ -81,8 +84,11 @@ value of a quotient that the input constructs, with the representation that it c
 of the query answers the calls of such a function by their results in the input (`Quots.ans`,
 `Lowered/Answered.lean`), and `builtX` (`Certify/BuiltClauses.lean`) gives the equations of these calls, which
 hold where the solver assumes that the function gives one result on the members of a class
-(`InputRead.QuotientsOk.builts`). That is false of a function that returns a representation, and a certificate
-that needs it of one says nothing of the input.
+(`InputRead.QuotientsOk.builts`). Where the query defines such a function by an equation, the equation is
+marked `answered`: it holds from a call that has a value to the body, which has the same value
+(`QuotBase.answerOk`, `Joined/BuiltFacts.lean`), and the rules use it in no other way
+(`no_solutionQ_rules`). The assumption of the solver is false of a function that returns a representation, and a certificate
+that needs this assumption of one says nothing of the input.
 
 The clauses that the solver states of the classes of the terms of a query hold in its intended models
 (`quotX_holds`, `Certify/QuotientClauses.lean`), and the calls of the class functions and of the
@@ -103,12 +109,12 @@ classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certif
 clauses of the terms that select them, under the tests of the constructors that they are fields of.
 
 The checks take quotients with type parameters, quotients inside datatypes and representations,
-representations that are tuples, function variables, and variables of sets and maps of quotients. They
-reject lambdas next to quotients. The certificates of these are refused too:
+representations that are tuples or sets, function variables, and variables of sets, maps and tuples of
+quotients. They reject lambdas next to quotients. The certificates of these are refused too:
 
 - those whose query unfolds the typing of a map of quotients, whose keys and values the query names,
-- those that unfold a function that the query defines by an equation at a value of a quotient that the
-  input constructs, as the graph only answers functions without equations (`ansOk`).
+- those that unfold a function whose results are sets, maps or function values, and that the query defines
+  by an equation, at a value of a quotient that the input constructs (`ansEqOk`).
 
 The full build of `Lowered/` has no `sorry`.
 

@@ -69,8 +69,9 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let es := keptInsts tab (tab.length + 1) (tab.map (·.2.2.1)).eraseDups
   let fields := sels.map (·.2)
   let abs := abs.filterMap id
-  -- the functions that no equation defines and that read representations of their arguments
-  let ans := (L.φ.filter fun (h, g) => !abs.any (·.2.2 == g) && !(sigsOf r.equations).any (·.name == g) &&
+  -- the functions that read representations of their arguments
+  let ans := (L.φ.filter fun (h, g) => !abs.any (·.2.2 == g) && 
+    (r.equations.all fun e => (sigOf e).name != g || !(sigOf e).prop && e.refs.isEmpty) &&
     match lookup_fun R.funs (L.fn h) with
     | .Ok (.FunDef _ _ xs _ _ b) => !xs.isEmpty && (readB P (L.fn h)).isNone &&
       (callInsts [] 10000 b).any fun c => readFns.any (·.1 == c.1)

@@ -157,9 +157,9 @@ def markRound (r : TermSteps) : Nat → List Equation → List Equation
     let eqs' := eqs.map fun e => { e with safe := e.safe && safeCheck (dataOf r) S e }
     if eqs'.map (·.safe) == eqs.map (·.safe) then eqs else markRound r n eqs'
 
-/-- `r` with its functions that never get stuck marked. -/
+/-- `r` with its functions that never get stuck marked, but those that are `answered`. -/
 def markSafe (r : TermSteps) : TermSteps :=
-  let all := r.equations.map fun e => { e with safe := true }
+  let all := r.equations.map fun e => { e with safe := !e.answered }
   { r with equations := markRound r (all.length + 1) all }
 
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
@@ -284,7 +284,7 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   let R := R0.readForm
   withCalls R r (Link.choose certificate checked R r) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
-    | some Q => arm ((choicesOf R r L).any fun r' =>
+    | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>
         let qs := quotClasses R r' L Q es
         quotCheck R r' L Q es (linkX R r' L qs (quotBuilts R r' L Q es) (partVars R L es))
           (fun _ => quotCalls r' qs))
