@@ -133,14 +133,14 @@ end Kinds
 /-- The operands of `fkR` have the values that `RelO` relates, where those of `fkE` have: the
 closures of a lambda and of its renaming have one code, as the expressions of `opTyped` have
 type-checked values (`hTy`). -/
-theorem fkR_relK {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link} {all : Bool}
+theorem fkR_relK {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link} {all : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty}
     {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
     {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound) {P' : Program}
     (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P)
     (hTy : ∀ a v, opTyped R L Γ Δ a (kindTy R L k) = true →
-      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → TCV O P (erase (kindTy R L k)) v)
+      fevalA A Gs O P f (.Env [] vars) a = .Ok v → TCV O P (erase (kindTy R L k)) v)
     (hOp : ∀ a v, fkE S R L all D Sq Γt Γ Δ a a' k = true →
       fevalA A Gs O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P (kindTy R L) X k v v' ∧ Ev v')
     {a : Expr} {v : Value} (hk : fkR S R L all D Sq Γt Γ Δ a a' k = true)
@@ -564,7 +564,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   -- the expressions that type check have type-checked values
   (hTy : ∀ B Γ Δ vars a U f v,
     EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
-    opTyped R L Γ Δ a U = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
+    opTyped R L Γ Δ a U = true → feval Gs O Ps f (.Env [] vars) a = .Ok v →
     TCV O Ps (erase U) v)
   (hX : R.extEq = true → ExtX O Ps Pq X)
   (hXS : R.extEq = true → ExtS O Ps Pq (RelO O Ps (kindTy R L) X))

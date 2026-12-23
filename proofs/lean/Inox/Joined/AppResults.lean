@@ -6,6 +6,7 @@ import Inox.Joined.DeepRefs
 import Inox.Joined.DiffInput
 import Inox.Joined.PostTyped
 import Inox.Joined.TotalPred
+import Inox.TypedTerms.CollWitness
 import Inox.TypedTerms.OpenArgs
 import Inox.TypedTerms.Refuted
 import Inox.TypedTerms.Symbols
@@ -1661,16 +1662,17 @@ of the terms of the typing symbols (`knownRefs`), of the uninterpreted functions
 `contractRuns`)
 give, through the parts of values and through the applications of function values among the calls of
 `J` and among `B` (`appStep`); and those of the arguments `ws` where function values aren't of their
-types (`witRefs`), also through the equations of the clauses `E` (`eqSteps`). -/
+types (`witRefs`), and of the elements and the keys `es` where sets and maps aren't
+(`collRefs`), also through the equations of the clauses `E` (`eqSteps`). -/
 def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
-    (B : List AppTerm) (ls : List TRef) (ws : List ArgWit) (E : List SmtTerm := []) :
+    (B : List AppTerm) (ls : List TRef) (ws : List ArgWit) (es : List CollWit := []) (E : List SmtTerm := []) :
     List (List SmtTerm × TRef) :=
   let D := dataOf r
   let A := appTermsOf D (sigsR r) J ++ B
   let sc := typedScan R r L
   let rs := typedRefs R r L ++ ls
   let V := linkVals R r L J
-  let Y := knownRefs R r L V (ws.flatMap (fnRefs R)) rs A
+  let Y := knownRefs R r L V (ws.flatMap (fnRefs R) ++ es.flatMap (collRefs (linkBuild R r L V))) rs A
   let cs := codeRefs R r L A ++ Y ++
     contractResults R r L V Y rs (J.map Prod.snd ++ typedArgs r).eraseDups ++
     contractRuns R r L V Y rs J
@@ -1780,10 +1782,10 @@ theorem contractRuns_interps (known : List TRef) (J : List (SmtTerm × SmtTerm))
   rfl
 
 theorem typedAll_interps (J : List (SmtTerm × SmtTerm)) (B : List AppTerm) (ls : List TRef)
-    (ws : List ArgWit) (E : List SmtTerm) :
-    typedAll { R with interps := is } r L J B ls ws E = typedAll R r L J B ls ws E := by
+    (ws : List ArgWit) (es : List CollWit) (E : List SmtTerm) :
+    typedAll { R with interps := is } r L J B ls ws es E = typedAll R r L J B ls ws es E := by
   unfold typedAll
-  simp only [linkVals_interps, appStep_interps, givenAll_interps, contractResults_interps,
+  simp only [linkVals_interps, linkBuild_interps, appStep_interps, givenAll_interps, contractResults_interps,
     contractRuns_interps, knownRefs_interps]
   rfl
 
@@ -1982,9 +1984,12 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
     {ws : List ArgWit}
     (hws : ∀ w ∈ ws, WitOk (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M w)
+    {es : List CollWit}
+    (hes : ∀ w ∈ es, CollOk (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M w)
     {E : List SmtTerm} (hE : ∀ c ∈ E, __smtx_model_eval M c = SmtValue.Boolean true) :
     GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (typedAll R r L J B ls ws E) := by
+      (linkCT O (linkCd O R.program) R L) M (typedAll R r L J B ls ws es E) := by
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
@@ -2002,23 +2007,39 @@ theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
     (List.mem_append.mp ha).elim (appTermsOf_ok hty hsat.1 hJ a) (hB a)
   have hS := sigOk_of_check hD (foData_of_source hsrc') hsrc.1.1.1.2
   have hkn : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (ws.flatMap (fnRefs R)) := fun G t h => by
-    obtain ⟨w, hw, h⟩ := List.mem_flatMap.mp h
-    exact fnRefs_hold hO hTW (hws w hw) G t h
+      (linkCT O (linkCd O R.program) R L) M (ws.flatMap (fnRefs R) ++
+        es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) := fun G t h => by
+    rcases List.mem_append.mp h with h | h
+    · obtain ⟨w, hw, h⟩ := List.mem_flatMap.mp h
+      exact fnRefs_hold hO hTW (hws w hw) G t h
+    · obtain ⟨w, hw, h⟩ := List.mem_flatMap.mp h
+      have hb := build_ok (c := linkBuild R r L (linkVals R r L J)) hO hTW hty hsat.1 hD (fkOf_ok false _)
+        (linkPredEval_ok hO hTW hty hsrc' hP hL hM hsat.1) (fun _ _ _ _ h => by cases h)
+        (cmpTy_ok hO hTW) (linkBuild_key (r := r) (V := linkVals R r L J) hO hTW hL.typed.inj.1)
+        hL.typed.syms (hVals J hJ) hG fnCodes_le
+        (linkBuild_fnSym (r := r) (V := linkVals R r L J) hO hTW) hL.consts
+        (hM.1 1) (fun _ _ h => absurd h List.not_mem_nil) 12
+      exact collRefs_hold (c := linkBuild R r L (linkVals R r L J)) hO hTW hD (hVals J hJ)
+        (cmpTy_ok hO hTW) (linkBuild_key (r := r) (V := linkVals R r L J) hO hTW hL.typed.inj.1) hb
+        (hes w hw) G t h
   have hY := knownRefs_ok hO hRsp hTW hty hsrc' hK hP hG hL hM hsat.1 hit (hVals J hJ) hkn hrs hA
   have h0 : ∀ n, GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M ((typedRefs R r L ++ ls).map (fun t => ([], t)) ++
         ((codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J ++ B) ++
-            knownRefs R r L (linkVals R r L J) (ws.flatMap (fnRefs R)) (typedRefs R r L ++ ls)
+            knownRefs R r L (linkVals R r L J) (ws.flatMap (fnRefs R) ++
+              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (typedRefs R r L ++ ls)
               (appTermsOf (dataOf r) (sigsR r) J ++ B) ++
             contractResults R r L (linkVals R r L J) (knownRefs R r L (linkVals R r L J)
-              (ws.flatMap (fnRefs R)) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B))
+              (ws.flatMap (fnRefs R) ++
+              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B))
               (typedRefs R r L ++ ls) (J.map Prod.snd ++ typedArgs r).eraseDups ++
             contractRuns R r L (linkVals R r L J) (knownRefs R r L (linkVals R r L J)
-              (ws.flatMap (fnRefs R)) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B))
+              (ws.flatMap (fnRefs R) ++
+              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B))
               (typedRefs R r L ++ ls) J) ++
           givenAll R r L (linkVals R r L J) (knownRefs R r L (linkVals R r L J)
-              (ws.flatMap (fnRefs R)) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B))
+              (ws.flatMap (fnRefs R) ++
+              es.flatMap (collRefs (linkBuild R r L (linkVals R r L J)))) (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B))
             (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B) (typedScan R r L) n) ++
         ws.flatMap (witRefs (dataOf r))) := by
     intro n G r' hm

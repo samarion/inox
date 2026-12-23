@@ -286,6 +286,7 @@ private theorem certify_sound_link {O : Oracle} (sound : LogosSound) (hty : Inox
       ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
   intro is hit
+  replace hR := (readInput_shareTuples certificate _ _ _).trans hR
   unfold certify certifyWhy inputSolutionWhy at h
   split at h
   · next checked hAccept =>

@@ -233,8 +233,9 @@ inductive Fact where
   | binds (x : Id) (v : Expr)
   | prim (x : Id)
   | typed (x : Id) (T : Ty)
-  /-- `e` is `true`, from outside of a let around the position: `equivCheck` and `taut`, whose
-  cost is exponential in their atoms, don't take it (`Fact.expr?`) -/
+  /-- `e` is `true`, from outside of a let around the position: the cost of `logicCheck` and
+  `equivCheck` is exponential in their atoms, so they only take it where it says something of the
+  atoms of the step (`outerFacts`) -/
   | outer (e : Expr)
   /-- the variable `x` has a value of the kind `k`, where `K` gives the datatypes of the
   constructors and the kinds of their fields -/
@@ -4846,6 +4847,53 @@ theorem tupleEtaCheck_refines {fns : List FunDef} {cs : List Constructor} {ss : 
     · cases h
   · cases h
 
+/-- The conditions among `Fs` that share atoms with those of `A`, with a condition that does, and
+so on, as long as there are at most `k` atoms. The others say nothing of the atoms of `A`. -/
+def nearFacts (k : Nat) : Nat → List Expr → List Fact → List Fact
+  | 0, _, _ => []
+  | n + 1, A, Fs =>
+    let near : Fact → Bool
+      | .holds e | .outer e => (atoms 1000 e).any fun a => A.any (exprEq 1000 a)
+      | _ => false
+    let new := (Fs.filter near).filterMap fun
+      | .holds e | .outer e => some e
+      | _ => none
+    let A' := dedup (A ++ new.flatMap (atoms 1000))
+    if new.isEmpty || k < A'.length then []
+    else new.map .holds ++ nearFacts k n A' (Fs.filter (!near ·))
+
+/-- The conditions that `logic` takes from outside of the lets and lambdas around `t`, where there
+are any: those that say something of the atoms of `t` and `t'`. -/
+def outerFacts (k : Nat) (Fs : List Fact) (t t' : Expr) : List Fact :=
+  if Fs.any (fun | .outer _ => true | _ => false) then
+    nearFacts k Fs.length (dedup (atoms 1000 t ++ atoms 1000 t')) Fs
+  else []
+
+theorem nearFacts_hold {As : Asm} {O : Oracle} {P : Program} {fuel : Int} {env : Env} {k : Nat} :
+    ∀ (n : Nat) (A : List Expr) (Fs : List Fact), (∀ f ∈ Fs, f.Holds (A := As) O P fuel env) →
+      ∀ f ∈ nearFacts k n A Fs, f.Holds (A := As) O P fuel env
+  | 0, _, _, _, f, hf => by simp [nearFacts] at hf
+  | n + 1, A, Fs, h, f, hf => by
+    rw [nearFacts] at hf
+    simp only at hf
+    split at hf
+    · simp at hf
+    · rcases List.mem_append.1 hf with hf | hf
+      · obtain ⟨e, he, rfl⟩ := List.mem_map.1 hf
+        obtain ⟨g, hg, he⟩ := List.mem_filterMap.1 he
+        have hg := h g (List.mem_filter.1 hg).1
+        cases g <;> simp only [Option.some.injEq, reduceCtorEq] at he
+        all_goals subst he; exact hg
+      · exact nearFacts_hold n _ _ (fun g hg => h g (List.mem_filter.1 hg).1) f hf
+
+theorem outerFacts_hold {As : Asm} {O : Oracle} {P : Program} {fuel : Int} {env : Env} {k : Nat}
+    {Fs : List Fact} {t t' : Expr} (h : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) :
+    ∀ f ∈ outerFacts k Fs t t', f.Holds (A := As) O P fuel env := by
+  unfold outerFacts
+  split
+  · exact nearFacts_hold _ _ _ h
+  · intro f hf; simp at hf
+
 /-- Whether the step of the rule `rule` that rewrites `t` into `t'` under the facts `Fs` holds,
 for the rules that are checked, in a program whose constructors are `cs`. A step of `logic`
 first binds the variables of the lets around its subterm to their values. -/
@@ -4854,7 +4902,10 @@ def ruleCheck (cs : List Constructor) (ss : List ADTSort) :
   | "logic", Fs, t, t' =>
     exprEq 1000 (unlet 100 t) t' || logicCheck (Fs.filterMap Fact.expr?) (unlet 100 t) t' ||
       iteCheck t t' ||
-      logicCheck (Fs.filterMap Fact.expr?) (qnorm 100 (unlet 100 t)) (qnorm 100 t')
+      logicCheck (Fs.filterMap Fact.expr?) (qnorm 100 (unlet 100 t)) (qnorm 100 t') ||
+      match outerFacts 10 Fs (unlet 100 t) t' with
+      | [] => false
+      | Gs => logicCheck (Gs.filterMap Fact.expr?) (unlet 100 t) t'
   | "select", _, t, t' => selectCheck cs t t'
   | "bind", _, t, t' => bindCheck t t'
   | "expand", Fs, t, t' => expandCheck Fs t t'
@@ -4872,11 +4923,15 @@ theorem ruleCheck_refines {As : Asm} {O : Oracle} {P : Program} {cs : List Const
   unfold ruleCheck at h
   split at h
   · simp only [Bool.or_eq_true] at h
-    rcases h with ((h | h) | h) | h
+    rcases h with (((h | h) | h) | h) | h
     · exact refines_trans (unlet_refines 100 t) (by rw [exprEq_eq _ _ _ h]; exact refines_refl)
     · exact refines_trans (unlet_refines 100 t) (logicCheck_refines h)
     · exact iteCheck_refines h
     · exact refines_trans (unlet_refines 100 t) (qnorm_refines hO (logicCheck_refines h))
+    · split at h
+      · cases h
+      · exact refines_trans (unlet_refines 100 t) fun fuel env v hF hv =>
+          logicCheck_refines h fuel env v (outerFacts_hold hF) hv
   · exact selectCheck_refines ⟨fns, ss, is, eqm, ft, hP'⟩ h
   · exact bindCheck_refines h
   · exact expandCheck_refines h
@@ -4922,7 +4977,10 @@ the steps in the bodies of lambdas need: `t` has the value of `t'` wherever `t'`
 where neither has one, both get stuck or both run out of fuel. -/
 def revCheck (cs : List Constructor) (ss : List ADTSort) :
     String → List Fact → Expr → Expr → Bool
-  | "logic", Fs, t, t' => exprEq 1000 t t' || equivCheck (Fs.filterMap Fact.expr?) t t'
+  | "logic", Fs, t, t' => exprEq 1000 t t' || equivCheck (Fs.filterMap Fact.expr?) t t' ||
+      match outerFacts 5 Fs t t' with
+      | [] => false
+      | Gs => equivCheck (Gs.filterMap Fact.expr?) t t'
   | "select", _, t, t' => selectRev cs ss t t'
   | _, _, _, _ => false
 
@@ -5056,9 +5114,12 @@ theorem revCheck_equiv {fns : List FunDef} {cs : List Constructor} {ss : List AD
   unfold revCheck at h
   split at h
   · simp only [Bool.or_eq_true] at h
-    rcases h with h | h
+    rcases h with (h | h) | h
     · rw [exprEq_eq _ _ _ h]; exact fun _ _ _ => rfl
     · exact equivCheck_equiv h
+    · split at h
+      · cases h
+      · exact fun fuel env hF => equivCheck_equiv h fuel env (outerFacts_hold hF)
   · exact selectRev_equiv hP hf h
   · cases h
 

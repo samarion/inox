@@ -286,12 +286,12 @@ theorem kA_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
 /-- The values of the datatypes of `kd`, and their normal forms, are related by their kinds to what
 they are lowered to. -/
 theorem kdom_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
-      (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} {CT : DCodes}
+      (L.sig R).cmap d tps' = some c' → c = d) {C : Codes} (hrp : C.Plain) {CT : DCodes}
     {cd : Ty → Value → Int} {τs : List (Id × Id)} (hk : L.kdOk R = true) {s : Id} {Us : List Ty}
     (h : L.kdom s Us = true) {y : Value} (hy : Rep R.ctors R.sorts (.ADTType s Us) y) :
     VK (L.sig R).cmap C (.data (L.nmE s Us)) y
       (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ (.ADTType s Us) y) CT :=
-  kA_vk hK hk (kA_kdom h) (kdOk_spec hk h).choose_spec.choose_spec.2.2.2.2.1 hy
+  kA_vk hK hrp hk (kA_kdom h) (kdOk_spec hk h).choose_spec.choose_spec.2.2.2.2.1 hy
 
 /-- The values of a datatype that is lowered along the types of its fields, and their normal forms, are
 related by its kind to what they are lowered to. -/

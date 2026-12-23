@@ -637,7 +637,7 @@ end
 /-- The results of function values of the types that are lowered along the type (`Insts.low`) are of
 the kinds that it gives, for the results `P`, which these relate to the lowering of each value whose
 lowering has the same normal form. -/
-structure LowRes (cd : Ty → Value → Int) (Cd : Id → Value → Prop) (K : CMap) (C : Codes)
+structure LowRes (cd : Ty → Value → Int) (Cd : Vals) (K : CMap) (C : Codes)
     (CT : DCodes) (cs : List Constructor) (ss : List ADTSort) (τ τs : List (Id × Id))
     (M : List (Ty × Id)) (ds : Insts) (P : Ty → Value → Prop) : Prop where
   has : ∀ {U k r}, ds.lowOf U = some k → OfTy cs ss U r → P U r → Has K.kinds Cd k r
