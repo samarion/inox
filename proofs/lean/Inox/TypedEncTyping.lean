@@ -38,7 +38,7 @@ theorem subst_types_append_types (s : List Param) : ∀ ts us : List Ty,
 
 /-- A substitution doesn't read refinements. -/
 theorem subst_of_refines (s : List Param) {T A : Ty} (h : Refines T A) :
-    erase (subst_type s A) = erase (subst_type s T) := by
+    subst_type s A = subst_type s T := by
   induction h with
   | refl => rfl
   | refine _ ih => simp only [subst_type]; exact ih
