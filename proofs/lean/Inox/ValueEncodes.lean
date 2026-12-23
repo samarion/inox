@@ -224,7 +224,8 @@ inductive Ann (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
   | set (u t : Ty) (xs : List Value) (ht : encTy N (erase t) = erase t ∨ noBag N (erase t) = true)
       (h : ∀ x ∈ xs, Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt u x) :
       Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.SetType u) (.SetV t xs)
-  | bag (u t : Ty) (xs : List BagEntry) (ht : erase t = erase (T0 (K.bag (erase u))))
+  | bag (u t : Ty) (xs : List BagEntry) (hok : K.elemOk u = true)
+      (ht : erase t = erase (T0 (K.bag (erase u))))
       (hp : ∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n)
       (hd : ∃ fuel, distinct_values O (.Program fs cs ss is' eqv ft) fuel (bag_elems xs) = .Ok true)
       (h : ∀ x n, BagEntry.BagEntry x n ∈ xs → Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt u x) :
@@ -241,6 +242,8 @@ inductive Ann (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
       Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.RefinementType x u p) v
   | closure (ts : List Ty) (u : Ty) (ps : List Param) (b : Expr) (tys : List TypeBinding)
       (vars : List Binding) (hg : gapFree N K (.Lambda ps b) = true)
+      (hbo : ∀ ctx, captured_ctx O (.Program fs cs ss is' eqv ft) gt (.Lambda ps b) [] vars = some ctx →
+        bagsOk K (.Program fs cs ss is' eqv ft) gt (env_subst O tys) ctx (.Lambda ps b) = true)
       (hTy : TysAt O N Te T0 tys (encTBs N tys))
       (hF : Fit N S Te K cs ss gt (env_subst O tys))
       (hArg : S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
@@ -287,7 +290,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
-    (hBK : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t))
+    (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
     (hKS : ∀ i, KeyEq O (.Program fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
     (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
@@ -338,13 +341,13 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
     obtain ⟨t', ht'⟩ := tyEnc_ex ht
     simp only [kindOf]
     exact ⟨_, .set t t' xs xs' hl hxs ht'⟩
-  | bag u t xs ht hpos hdis _ ih =>
+  | bag u t xs hok ht hpos hdis _ ih =>
     simp only [value_checks] at hc
     have hcs := bag_check_mem hc
     obtain ⟨ys, hys⟩ := entries_choose (Q := R (K.bag (erase u))) xs fun x n hx => by
       obtain ⟨x', hx'⟩ := ih x n hx (hcs x n hx)
       refine ⟨x', ?_⟩
-      rcases hBK u with h | h
+      rcases hBK u hok with h | h
       · rw [h] at hx'; cases hx'; assumption
       · rw [h] at hx'; exact hkR _ _ _ hx'
     have hcn : Canon (E (K.bag (erase u))) (Dom (R (K.bag (erase u)))) xs := by
@@ -353,7 +356,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
       intro x n hx
       obtain ⟨x', hx'⟩ := ih x n hx (hcs x n hx)
       refine ⟨⟨x', ?_⟩, hpos x n hx⟩
-      rcases hBK u with h | h
+      rcases hBK u hok with h | h
       · rw [h] at hx'; cases hx'; assumption
       · rw [h] at hx'; exact hkR _ _ _ hx'
     obtain ⟨c, args, he, hcc⟩ := encodeEntries_ctor (N := N) (encTy N (T0 (K.bag (erase u)))) ys
@@ -387,7 +390,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
     simp only [value_checks] at hc
     simp only [kindOf]
     exact ih hc
-  | closure ts u ps b tys vars hg hTy hF hArg _ ih =>
+  | closure ts u ps b tys vars hg hbo hTy hF hArg _ ih =>
     simp only [value_checks] at hc
     cases hvt : value_type O (.Program fs cs ss is' eqv ft) gt (.ClosureV ps b (.Env tys vars)) with
     | none => simp [hvt] at hc
@@ -422,7 +425,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
           have hs := hex'.choose_spec
           rw [← hfw, hwt] at hs
           exact hs
-        have hr := closure_value_rel hF hcx hv hg hTy hArg f hf
+        have hr := closure_value_rel hF hcx hv hg (hbo ctx hcx) hTy hArg f hf
         rw [← kindOf_erase, hTe, kindOf_erase] at hr
         exact ⟨_, hr⟩
 
@@ -468,7 +471,7 @@ theorem lambda_value_rel
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
-    (hBK : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t))
+    (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
     (hKS : ∀ i, KeyEq O (.Program fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
     (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
@@ -504,7 +507,7 @@ theorem admitted_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_ty
       (K.gen s = false → ∃ fs, S.ctors c = some (s, fs) ∧ fs.map Prod.snd = kindsOf K fts) ∧
       (K.gen s = true → ∃ fs, S.pctors c = some (s, fs) ∧
         (substFields (kindsOf K tps) fs).map Prod.snd = kindsOf K fts))
-    (hBK : ∀ t, BagKind S (K.bag (erase t)) (kindOf K t))
+    (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
     (hKS : ∀ i, KeyEq O (.Program fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
     (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')

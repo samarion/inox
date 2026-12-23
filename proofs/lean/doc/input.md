@@ -358,6 +358,12 @@ of that function at the encoded types of the keys and the values (`mergeTys`), w
 merges of maps where the encoder has no function for them, and types that mention the datatype
 of the encoder.
 
+**Which bags it takes** (`bagsOk`): the configuration names the types of elements whose bags the
+encoder takes (`EncCfg.elemOk`), and `Fit` describes the elements of bags only at these. `bagsOk`
+checks, in the contexts that `type_of` gives the subexpressions, that the elements of the operands
+of the operations on bags and the types of bag literals pass `elemOk`. The rule of typing that
+asks the elements of bags to have an equality (`bag_elem_type`) is to replace this check.
+
 ### The encodings of typed expressions type check ([`TypedEncTyping.lean`](../Inox/TypedEncTyping.lean), [`EncTypeLaws.lean`](../Inox/EncTypeLaws.lean))
 
 `enc_typed` shows that what `enc` makes of an expression of the type `T` type checks in the
@@ -378,8 +384,10 @@ types with an equality in the input (`bagsEq`), and shows it of the type of the 
 - The instances of the encoder's function for merges of maps, where it has one, at the encoded
   types of the keys and the values, of a set and two maps of these and a map of these (`merge`).
 - What it gives the encoder's trees, at the types of elements with an equality: the selector
-  `tree` of `Bag`, the instances of the invariant of the trees and of `get`, and the sort of the
-  trees among those with an equality.
+  `tree` of `Bag`, the instances of the invariant of the trees and of `get` at the types `U` that
+  the encoding annotates its calls and constructions with (`tysE`), and the sort of the trees among
+  those with an equality. Instances are monomorphic and finite in number, so they are given at the
+  types that the encoding uses only.
 - The elements of bags have types with an equality in the types of the context, of the
   substitution, of the results of the instances and selectors of the input, and of the annotations
   and literal bags of the expression (`eqElems`).
@@ -388,6 +396,25 @@ types with an equality in the input (`bagsEq`), and shows it of the type of the 
   are fresh.
 
 It doesn't cover the gaps of `gapFree`, as `enc_encodes`.
+
+### What the two programs give the typing of encodings ([`TypesFitCheck.lean`](../Inox/TypesFitCheck.lean))
+
+`enc_typed_insts` is `enc_typed` without type parameters to substitute, with `TypesFit` and the
+instances of the encoded program derived from finite conditions on the input and the encoded
+program (`ProgFit`), which a check decides: the constructors and sorts of the input are those of the
+encoded program, with the encoded fields, and the constructors of each of the input's sorts are the
+encodings of the input's; the sorts with an equality are kept; the encoder's datatypes and its
+functions `get` and `inv` are defined as the encoder does, with distinct names of fields; the elements
+of bags in the fields and results of the input have an equality; the functions of the input have no
+type parameters and functions of the same names, without type parameters, of the encoded types in the
+encoded program; and some instances `G0` of the encoded program, one of each function of the input
+among them, are accepted by `instances_ok`. For instances `gt` of the input that `instances_ok`
+accepts, `value_insts` builds those of the encoded program: `get` and `inv` at the types of elements
+that the encoding uses (`bagIs`, whose bodies type check by `getBody_typed` and `invBody_typed`),
+`G0`, and a copy of an instance of `G0` for each instance of `gt`, at the encoded type arguments.
+
+**Limits.** Functions of the input with type parameters, and substitutions of type parameters in
+the expression (as for closures whose environments bind type parameters), are not covered.
 
 ### An encoding of every value that checks ([`ClosureEncodes.lean`](../Inox/ClosureEncodes.lean), [`ValueEncodes.lean`](../Inox/ValueEncodes.lean))
 
@@ -515,6 +542,53 @@ that each value of a variable relates to a value of the encoded type
 of the types of the encoded input, which has the encoder's datatypes, are also of these types as the
 bridge types them (`OfTy`), which [`Typed.lean`](../Inox/BagInput/Typed.lean) proves for any
 sorts whose fields have no functions (`ofTy_of_typed`).
+
+### The encoder of a coverage ([`BagInput/Fit.lean`](../Inox/BagInput/Fit.lean))
+
+`enc_encodes` needs a configuration of the encoder and a signature that describe the program
+(`Fit`). A coverage has a finite table of the elements of bags, but a function of the input may
+build bags of any type in its body, so the elements are extended by an enumeration of all types
+(`tyCode`, from `Countable Ty`): the elements of the coverage keep their numbers, and those of
+every other type that doesn't mention the datatype of the encoder and whose values have no
+functions (`okTy`) are numbered past them (`elemsAt`); the encoder takes the bags of these
+(`elemOkOf`), so that the elements of every bag it takes satisfy what `base_exists` assumes of
+all elements. `sigOf C` is the signature of the coverage
+with these elements, of the kinds of their types, where quantifiers don't range, and with the
+functions without type parameters at every type argument, as `type_of` doesn't check the arity of
+calls. `K_of C` numbers bags so (`bagOf`), gives the trees the erased types of the elements, the
+kind of the integers to type parameters, and type parameters to the sorts of `C.sig.pctors`.
+
+`fitCheck C R0` says that the constructors and functions of the input are those of the
+signature of the coverage, with the kinds that `K_of C` gives their types, that the invariants of
+its sorts are functions of the signature, that the elements of the coverage are of the kinds of
+their types, and that so are the types of functions that quantifiers range over (`fnKinds`).
+`fit_of` gives `Fit` from it and from `elemsOk`, for every list of instances that the program
+accepts, and `tysAt_nil` the types of the elements of an environment without type bindings.
+
+`base_sigOf` ([`BagInput/FitBase.lean`](../Inox/BagInput/FitBase.lean)) gives what
+`Coverage.encoded` assumes of the elements of bags (`Base`) in `sigOf C`, with the elements
+`elemsAt C` of the kinds `κOf C`, from what `base_of` takes in the signature of the coverage. The two
+signatures differ in the kinds of the elements past those of the coverage, which the coverage reads
+as elements, and in the functions. The typings of elements, the encodings of sorts and the
+invariants and predicates of their fields carry over where their kinds mention only the elements of
+the coverage and have no functions (`belowCheck`, `elemOf_move`, `sortsOf_move`,
+`BaseCore.restrict`). `coverCheck_base_sigOf` gives it where `coverCheck` holds, for a coverage
+without predicates of refined types.
+
+`progFitCheck` ([`BagInput/ProgFitCheck.lean`](../Inox/BagInput/ProgFitCheck.lean)) decides
+what the typing of encodings needs of the input and of the encoded program (`ProgFit`), given the
+instances `G0` of the encoded program that it asks for, and `progFit_of` gives `ProgFit` from it and
+`bagsCheck`. It reads `instances_ok`, which isn't computable, so `G0` and that part of the check
+are for now hypotheses of the theorems rather than a check that runs.
+
+**What it doesn't cover yet.**
+
+- Closures whose environments bind type parameters, such as those that a generic function
+  returns: `Fit` takes the types of the elements of all closures at once, but `TysAt` reads them
+  in the environment of each. This is the first limit to remove.
+- Functions with type parameters, the invariants of sorts with type parameters, and sorts with
+  type parameters whose fields hold bags of these, whose kinds depend on the type arguments.
+- Comparisons of functions (`cmpArgs`).
 
 ### Inputs that the encoders keep ([`Unchanged.lean`](../Inox/Unchanged.lean))
 
