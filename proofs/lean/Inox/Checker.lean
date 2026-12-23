@@ -852,12 +852,22 @@ def check (certificate : Sexp) : Check Checked := do
           if !names.contains name then bySort := bySort.insert k (name :: names)
       let fns : Std.HashSet String :=
         bySort.fold (fun acc _ names => if names.length ≥ 2 then acc.insertMany names else acc) {}
-      -- and those of the datatypes with invariants that quantifiers are over
+      -- and those of the datatypes with invariants that quantifiers which the templates assume
+      -- are over (`statedTypes`)
+      let stated (rest : List Sexp) : List Sexp := match rest with
+        | .expr (.atom "expression" :: e :: opts) :: _ =>
+          let defs := opts.flatMap fun o => match o with
+            | .expr (.atom "where" :: ps) => ps.filterMap fun p => match p with
+              | .expr [.atom x, d] => some (x, d)
+              | _ => none
+            | _ => []
+          statedTypes defs 20 true e
+        | _ => rest.flatMap binderTypes
       let decls := tables.datatypes
       let invs := tables.invariants
       let withInvariants := (templateLines.flatMap fun line => match line with
         | .expr (_ :: .expr (.atom "params" :: params) :: rest) =>
-          (rest.flatMap binderTypes).filter fun T =>
+          (stated rest).filter fun T =>
             invariantData decls invs 100 T && !(atomsS T).any fun a => params.contains (.atom a)
         | _ => []).eraseDups
       let fns := fns.insertMany (withInvariants.map typingFnName)

@@ -410,12 +410,12 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
 
 /-- The calls of the typing symbols (`typingFnName`) of the variables `bs` of a quantifier whose
 sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
-`(List (! Int :var y :restrict (> y 0)))`, or are of datatypes with invariants
-(`invariantData`): the quantifier is over the values of these types only,
+`(List (! Int :var y :restrict (> y 0)))`, or of which the certificate has the typing function,
+as that of a datatype with an invariant: the quantifier is over the values of these types only,
 as Inox means it, and its body is guarded by them. -/
 def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
   match bs.filterMap fun (x, s) =>
-      if (atomsS s).contains ":restrict" || invariantData t.datatypes t.invariants 100 s then some (app (typingFnName s) [.atom x]) else none with
+      if (atomsS s).contains ":restrict" || t.typingFns.contains (typingFnName s) then some (app (typingFnName s) [.atom x]) else none with
   | [] => none
   | [g] => some g
   | gs => some (app "and" gs)
@@ -460,8 +460,16 @@ def symbol (head : Sexp) (key : Option Sexp) : Lower Sexp :=
       e.kind == "selector" && e.descriptions.length == 2 && e.descriptions[1]? == some (index i)
   | .expr [.atom "_", .atom "is", .atom c] =>
     match (t.source c "constructor").bind (·.descriptions.head?) with
-    | some id => pick s!"tester of {id}" fun e =>
-        e.kind == "tester" && e.descriptions.length == 2 && e.descriptions.head? == some id
+    | some id =>
+      let isTester (e : Entry) := e.kind == "tester" && e.descriptions.length == 2 &&
+        e.descriptions.head? == some id
+      -- the session only has the testers that its clauses mention, but a typing function tests
+      -- values for constructors of which the session may only have the symbol
+      let ctors := t.session.toList.filter fun e => e.kind == "constructor" &&
+        e.descriptions.length == 2 && e.descriptions.head? == some id && key.all (e.sort == some ·)
+      match t.session.any (p' isTester), ctors with
+      | false, [e] => pure (.atom ("is-" ++ e.name))
+      | _, _ => pick s!"tester of {id}" isTester
     | none => refuse s!"{c} is not a constructor of the sources"
   | .atom a => match t.sources.get? a with
     | some ⟨_, "constructor", id :: _, _⟩ =>

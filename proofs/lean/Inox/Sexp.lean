@@ -397,6 +397,28 @@ partial def binderTypes : Sexp → List Sexp
       | _ => []) ++ es.flatMap binderTypes
   | _ => []
 
+/-- The types of the variables of the quantifiers that `e` states where it holds, or where it doesn't
+if `pos` is false: of the universal ones there, and of the existential ones of its negation. The
+symbols that `defs` defines stand for their definitions, `n` deep, and those of the other operands
+of Booleans, such as those of equalities, are stated both ways. The counterexample of a quantifier
+that is negated is a value of its type, so nothing has to say which values are. -/
+partial def statedTypes (defs : List (String × Sexp)) (n : Nat) (pos : Bool) : Sexp → List Sexp
+  | .atom a => match n, defs.lookup a with
+    | n + 1, some d => statedTypes defs n pos d
+    | _, _ => []
+  | .expr [.atom "not", e] => statedTypes defs n (!pos) e
+  | .expr [.atom "=>", a, b] => statedTypes defs n (!pos) a ++ statedTypes defs n pos b
+  | .expr [.atom "ite", c, a, b] => both c ++ statedTypes defs n pos a ++ statedTypes defs n pos b
+  | .expr (.atom "and" :: es) | .expr (.atom "or" :: es) => es.flatMap (statedTypes defs n pos)
+  | .expr [.atom "forall", .expr bs, e] => (if pos then types bs else []) ++ statedTypes defs n pos e
+  | .expr [.atom "exists", .expr bs, e] => (if pos then [] else types bs) ++ statedTypes defs n pos e
+  | .expr es => es.flatMap both
+where
+  both (e : Sexp) : List Sexp := statedTypes defs n true e ++ statedTypes defs n false e
+  types (bs : List Sexp) : List Sexp := bs.filterMap fun b => match b with
+    | .expr [.atom _, T] => some T
+    | _ => none
+
 /-- The body of the typing function of the datatype type `T`, with refined type arguments or with
 values that have to satisfy invariants of `invs` (`invariantData`), at the
 variable `x`, in the syntax of the sources, as Inox unfolds its typing: for each constructor of

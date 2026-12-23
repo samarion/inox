@@ -4254,7 +4254,7 @@ def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
       (Inox.LamBodies.stepsApplyXL R.ctors R.sorts R.funs R.extEq R.facts ss q).getD q
     | none => q)
 
-/-- The constraints after their simplifications, with the bodies of the calls of propositions at type
+/-- The constraints after their simplifications, with the bodies of the calls of propositions with type
 parameters in their places (`inlineCalls`). -/
 def InputRead.final (R : InputRead) : List Expr := R.query.map fun q => inlineCalls R.funs (R.finalOf q)
 
