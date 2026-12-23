@@ -32,19 +32,19 @@ def primParam : LK → Bool
   | .int | .bool | .bv _ _ | .char | .unit | .real | .str | .sbv _ => true
   | _ => false
 
-theorem primParam_value {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {k : LK}
+theorem primParam_value {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {k : LK}
     {v : Value} (hk : primParam k = true) (h : Has T Cd k v) : primValue v = true := by
   cases h <;> simp_all [primParam, primValue]
 
 /-- The facts that the kinds `ks` of the parameters `params` give in the body of a function, where
 `K` gives the kinds of the fields of the constructors. -/
-def kindFacts (K : Id → Option (Id × List Ty × List LK)) (params : List Id) (ks : List LK) :
+def kindFacts (K : KindTab) (params : List Id) (ks : List LK) :
     List Fact :=
   params.flatMap fun x => match (params.zip ks).lookup x with
     | some k => .kinded K x k :: if primParam k then [.prim x] else []
     | none => []
 
-theorem bind_kind {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} :
+theorem bind_kind {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
     ∀ {params : List Id} {ks : List LK} {vs : List Value} {bs : List Binding},
       Has T Cd (.tuple ks) (.TupleV vs) → bind_all params vs = .Ok bs → ∀ {x k},
         (params.zip ks).lookup x = some k → ∃ v, lookup_var bs x = .Ok v ∧ Has T Cd k v
@@ -71,10 +71,10 @@ theorem bind_kind {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Va
       · cases hb
 
 theorem kindFacts_hold {As : Asm} {O : Oracle} {P : Program}
-    {K : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {params : List Id}
+    {K : KindTab} {Cd : Id → Value → Prop} {params : List Id}
     {ks : List LK} {vs : List Value} {bs : List Binding} {tys : List TypeBinding}
-    (hK : ∀ c s tps ks, K c = some (s, tps, ks) → ∃ fs, CtorIn c fs P)
-    (h : Has K Cd (.tuple ks) (.TupleV vs)) (hb : bind_all params vs = .Ok bs) (fuel : Int) :
+    (hK : ∀ c s tps ks, K.kinds c tps = some (s, ks) → K.targs s = tps ∧ ∃ fs, CtorIn c fs P)
+    (h : Has K.kinds Cd (.tuple ks) (.TupleV vs)) (hb : bind_all params vs = .Ok bs) (fuel : Int) :
     ∀ f ∈ kindFacts K params ks, f.Holds (A := As) O P fuel (.Env tys bs) := by
   intro f hf
   obtain ⟨x, -, hx⟩ := List.mem_flatMap.mp hf
@@ -83,10 +83,10 @@ theorem kindFacts_hold {As : Asm} {O : Oracle} {P : Program}
     obtain ⟨v, hv, hkv⟩ := bind_kind h hb hk
     rcases List.mem_cons.mp hx with rfl | hx
     · refine ⟨v, hv, ⟨Cd, hkv⟩, fun c s tps ks hc => ?_⟩
-      obtain ⟨fs, hi⟩ := hK c s tps ks hc
+      obtain ⟨ht, fs, hi⟩ := hK c s tps ks hc
       cases P
       obtain ⟨s', hi⟩ := hi
-      exact ⟨s', fs, hi⟩
+      exact ⟨ht, s', fs, hi⟩
     · split at hx
       · next hp =>
         cases List.mem_singleton.mp hx
@@ -134,7 +134,7 @@ def findSteps (simps : List (Expr × List Step)) (b : Expr) : Option (List Step)
 its simplification among `simps`. The functions of the program are `fns`, and `K` gives the kinds
 of the fields of its constructors. -/
 def bodySimp (fns : List FunDef) (cs : List Constructor) (ss : List ADTSort) (part : Bool)
-    (K : Id → Option (Id × List Ty × List LK)) (simps : List (Expr × List Step))
+    (K : KindTab) (simps : List (Expr × List Step))
     (params : List Id) (ks : List LK) (b : Expr) : Expr :=
   match findSteps simps b with
   | some steps =>
@@ -205,12 +205,12 @@ theorem bodySimp_to {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss
     {is : List Interpretation} {eqm : FunctionEquality} {ft : _} (hO : O.Sound) (S : LSig)
     (simps : List (Expr × List Step)) (params : List Id) (ks : List LK) (k : LK) (b : Expr) :
     BodyTo O (.Program fns cs ss is eqm ft) S params ks k b
-      (bodySimp fns cs ss S.isPartial S.kinds simps params ks b) := by
+      (bodySimp fns cs ss S.isPartial ⟨S.kinds, S.dtargs⟩ simps params ks b) := by
   unfold bodySimp
   split
   · next steps _ =>
     intro A _ hA hK Cd tys vs bs hHas hbs fuel
-    have hF : ∀ f ∈ kindFacts S.kinds params ks ++
+    have hF : ∀ f ∈ kindFacts ⟨S.kinds, S.dtargs⟩ params ks ++
         (Inox.Steps.Exact.boolFns fns).map Fact.boolFn,
         f.Holds (A := A) O (.Program fns cs ss is eqm ft) fuel (.Env tys bs) := fun f hf =>
       (List.mem_append.mp hf).elim (kindFacts_hold hK hHas hbs fuel f)

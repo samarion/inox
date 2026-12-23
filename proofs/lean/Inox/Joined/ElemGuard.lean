@@ -362,7 +362,7 @@ section
 variable {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTWs : O.TypingWF Ps)
   (hTW : O.TypingWF P) {D : List Data}
   (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P) {ns : List Id} (hP : PlainData D ns P)
-  {K : CMap} {C : Codes} {CT : DCodes} {τ τs : List (Id × Id)} {ds : Id → Bool}
+  {K : CMap} {C : Codes} {CT : DCodes} {τ τs : List (Id × Id)} {ds : Insts}
   {M : List (Ty × Id)} {E : Env}
   (hW : ∀ c s, (∃ a, τ.lookup a = some c) → wrapOk D c s = true → ∀ i env',
     O.has_type P env' (.ADTV c [] [.IntV i]) (.ADTType s []) = true)

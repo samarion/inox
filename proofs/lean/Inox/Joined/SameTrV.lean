@@ -20,6 +20,16 @@ open Classical
 set_option linter.unusedSectionVars false
 variable [Inox.Bridge.FunTyping] [Inox.Bridge.FunCodes]
 
+/-- A lookup in a map of first-order values is a first-order value. -/
+theorem foV_clsVal {d v : Value} {es : List MapEntry} (hd : FoV d)
+    (h : ∀ a b, MapEntry.MapEntry a b ∈ es → FoV a ∧ FoV b) : FoV (clsVal d (keyCls v es)) := by
+  simp only [clsVal]
+  cases hc : (keyCls v es).head? with
+  | none => exact hd
+  | some e =>
+    obtain ⟨a, b⟩ := e
+    exact (h a b (mem_keyCls.mp (List.mem_of_mem_head? hc)).1).2
+
 open Smtm in
 /-- Strings of characters of nonnegative codes that are the same SMT values are the same. -/
 theorem pack_string_inj : ∀ {xs ys : List Int}, (∀ c ∈ xs, 0 ≤ c) → (∀ c ∈ ys, 0 ≤ c) →
@@ -35,15 +45,6 @@ theorem pack_string_inj : ∀ {xs ys : List Int}, (∀ c ∈ xs, 0 ≤ c) → (�
     have e : x.toNat = y.toNat := by simpa using h.1
     rw [show x = y by omega, pack_string_inj (fun c hc => hx c (.tail _ hc))
       (fun c hc => hy c (.tail _ hc)) h.2]
-
-theorem foV_clsVal {d v : Value} {es : List MapEntry} (hd : FoV d)
-    (h : ∀ a b, MapEntry.MapEntry a b ∈ es → FoV a ∧ FoV b) : FoV (clsVal d (keyCls v es)) := by
-  simp only [clsVal]
-  cases hc : (keyCls v es).head? with
-  | none => exact hd
-  | some e =>
-    obtain ⟨a, b⟩ := e
-    exact (h a b (mem_keyCls.mp (List.mem_of_mem_head? hc)).1).2
 
 /-- A lookup by the values of Logos finds the first entry of the class of the key, where the keys
 that are the same in Logos are of one class. -/

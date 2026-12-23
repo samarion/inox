@@ -81,7 +81,7 @@ def symCallOk (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
 of no parameters. -/
 def codeCalls (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   L.υ.filterMap fun (f, c) =>
-    match R.unintTys.find? (·.1 == f), L.ψ.lookup f,
+    match R.unintTys.find? (·.1 == L.fn f), L.ψ.lookup f,
       (sigsR r).find? fun s => decide (s.name = c) && s.params.isEmpty && !s.prop with
     | some _, some _, some s => some (.UConst (nm s.name) (s.toDef (dataOf r)).ty)
     | _, _, _ => none
@@ -318,7 +318,8 @@ theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
 /-- The calls of `totalK` have values where their guards hold. -/
 theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hKi : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (hKi : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hE : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
     {env : Env} {M : SmtModel}

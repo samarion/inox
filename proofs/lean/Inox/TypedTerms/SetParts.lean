@@ -108,7 +108,7 @@ variable [FunTyping] [FunCodes]
 
 theorem ofV_collPrim {D : List Data} {A : Ty} {p : PK} (h : collPrim A = some p) {v : Value}
     (hv : HasV D v A) : p.ofV v :=
-  (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) h hv).2
+  (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) h hv).2
 
 section
 variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
