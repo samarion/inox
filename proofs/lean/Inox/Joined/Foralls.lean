@@ -6697,7 +6697,8 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
       (kind D s.ret).isSome && infer D (sigsR r) s.params (splitRefs b).2 == kind D s.ret) &&
     R.vars.all (fun p => (isPrimTy p.2 || isDataTy p.2 || isFunArrow p.2 ||
       (smKind L.τ (L.ds R) p.2).isSome || isTupTy p.2 || isConvTy p.2 || (L.fk R p.2).isSome) &&
-      ((L.fk R p.2).isNone || Inox.Lowered.tyEq 1000 (erase (R.tyOf p.1 p.2)) (erase p.2))) &&
+      ((L.fk R p.2).isNone || Inox.Lowered.tyEq 1000 (erase (R.tyOf p.1 p.2)) (erase p.2) &&
+        L.innerTy R (R.tyOf p.1 p.2) p.2)) &&
     Qt.all qOk &&
     L.φ.all (fun (f, _) => match S.funs (L.fn f) (L.θs.lookup f) with
       | some (g, ks, k) => funCheck S R
