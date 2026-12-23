@@ -78,3 +78,6 @@ src/it/resources/regression/smtlib3/quotients/variables-that-are-pairs-of-generi
 src/it/resources/regression/smtlib3/quotients/generic-pairs-in-another-quotient.smt3
 src/it/resources/regression/smtlib3/quotients/generic-sets-as-lists-membership.smt3
 src/it/resources/regression/smtlib3/quotients/sets-of-pairs-in-datatypes.smt3
+src/it/resources/regression/smtlib3/quotients/sets-of-the-parts-of-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/maps-of-the-parts-of-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/sets-of-the-elements-of-lists.smt3
