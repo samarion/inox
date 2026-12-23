@@ -4536,7 +4536,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
     · exact Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold hO hTW hvs hbs _) hv
   exact neverIs_sound hO hTW (P := R.program) (tot := R.total)
-    (fun h => by simp [InputRead.program, h, partialFns]) 1000 true _ hn m bs hm
+    (by cases h : R.total <;> simp [InputRead.program, h, partialFns]) 1000 true _ hn m bs hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/

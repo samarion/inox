@@ -16,7 +16,8 @@ A type of `inhabited` has a value, which is a value of type-checked closures (`T
 Inox gives the type, whether functions are partial or total (`inhabited_typed`): scalars, type
 parameters, empty sets and bags, and tuples, maps, function values and data values of such types.
 A function value is that of a lambda that returns a variable that it captures, whose value is one of
-the type of its results. Inox gives a function its type only where it takes the same arguments to the
+the type of its results, or, where functions are partial, that of a lambda that returns on no
+argument. Inox gives a function its type only where it takes the same arguments to the
 same results, so that value must be the same as itself: it can't be of a datatype whose own equality
 may tell a value from itself.
 
@@ -56,10 +57,30 @@ theorem pair_closed {n : Nat} {T : Ty} (h : closedIn n [] T = true) :
       (Nat.lt_succ_self _) [] T) _ hps x y List.mem_cons_self
     exact absurd (fv_closedIn n [] T h hf.2.2.1) (by simp)
 
+/-- Whether a value of type-checked closures of the erasure of the type is found at a depth of at
+most `n`, which Inox needn't give the type: it may not satisfy the invariants and the refinements. -/
+def tcvB (cs : List Constructor) (ss : List ADTSort) : Nat → Ty → Bool
+  | 0, _ => false
+  | n + 1, T => match T with
+    | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+    | .RoundingModeType | .TypeParameter _
+    | .SetType _ | .BagType _ => true
+    | .BVType _ w => decide (0 < w)
+    | .FPType e s => fp_format e s
+    | .MapType _ V => tcvB cs ss n V
+    | .TupleType Ts => Ts.all (tcvB cs ss n)
+    | .FunctionType _ U => tcvB cs ss n U
+    | .RefinementType _ U _ => tcvB cs ss n U
+    | .ADTType s args => cs.any fun | .Constructor c _ _ => match ctorTys cs ss s (erase_all args) c with
+      | some Fs => Fs.all (tcvB cs ss n)
+      | none => false
+    | _ => false
+
 /-- Whether a value of the type is found at a depth of at most `n`: a data value is one of a
 constructor whose fields have values of their types, of a sort without invariant. If `r`, the value
-is the same as itself: its data values are of sorts without an equality of their own. -/
-def inhabitedR (cs : List Constructor) (ss : List ADTSort) : Nat → Bool → Ty → Bool
+is the same as itself: its data values are of sorts without an equality of their own. If `pt`,
+functions are partial, and a function type has the values that return on no argument. -/
+def inhabitedR (pt : Bool) (cs : List Constructor) (ss : List ADTSort) : Nat → Bool → Ty → Bool
   | 0, _, _ => false
   | n + 1, r, T => match T with
     | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
@@ -67,21 +88,22 @@ def inhabitedR (cs : List Constructor) (ss : List ADTSort) : Nat → Bool → Ty
     | .SetType _ | .BagType _ => true
     | .BVType _ w => decide (0 < w)
     | .FPType e s => fp_format e s
-    | .MapType _ V => inhabitedR cs ss n r V
-    | .TupleType Ts => Ts.all (inhabitedR cs ss n r)
-    | .FunctionType _ U => Inox.Lowered.tyEq 0 (erase U) U && inhabitedR cs ss n true U
+    | .MapType _ V => inhabitedR pt cs ss n r V
+    | .TupleType Ts => Ts.all (inhabitedR pt cs ss n r)
+    | .FunctionType _ U => Inox.Lowered.tyEq 0 (erase U) U && inhabitedR pt cs ss n true U ||
+      pt && tcvB cs ss n U
     | .ADTType s args => args.all (closedIn 1000 []) && match lookup_sort ss s with
       | .Ok (.Sort _ tparams none eq) => !(r && eq.isSome) && tparams.length == args.length &&
         cs.any fun | .Constructor c _ _ => match lookup_ctor cs c with
           | .Ok (.Constructor _ s' fs) => s' == s && fs.all fun
-            | .Param _ F => inhabitedR cs ss n r (dsubst (bindS noS (bind_types tparams args [])) F)
+            | .Param _ F => inhabitedR pt cs ss n r (dsubst (bindS noS (bind_types tparams args [])) F)
           | _ => false
       | _ => false
     | _ => false
 
 /-- Whether a value of the type is found at a depth of at most `n`. -/
-def inhabited (cs : List Constructor) (ss : List ADTSort) (n : Nat) (T : Ty) : Bool :=
-  inhabitedR cs ss n false T
+def inhabited (pt : Bool) (cs : List Constructor) (ss : List ADTSort) (n : Nat) (T : Ty) : Bool :=
+  inhabitedR pt cs ss n false T
 
 /-- The variable that the lambda of a constant function captures. -/
 def constVar : Id := "$c"
@@ -207,6 +229,57 @@ theorem tcv_constV {Ts : List Ty} {U : Ty} {v : Value} (h : TCV O P (erase U) v)
       · simp [ibVarTy, hx] at hT) tyAgree_nil
   rwa [hps, erase_erase] at this
 
+/-- The value of a lambda of the parameter types `Ts` that captures `v` and returns on no argument. -/
+def neverV (Ts : List Ty) (v : Value) : Value :=
+  .ClosureV (constParams Ts) (.Assume (.BooleanLiteral false) (.Variable constVar))
+    (.Env [] [.Binding constVar v])
+
+theorem apply_neverV {qa : Question → Bool} {fuel : Int} {Ts : List Ty} {v r : Value}
+    {vs : List Value} : apply_with O qa P true fuel (neverV Ts v) vs ≠ .Ok r := by
+  intro h
+  simp only [neverV, apply_with] at h
+  split at h
+  · cases h
+  · split at h
+    · simp [eval_with, eval_bool_with] at h
+    · cases h
+    · cases h
+
+theorem tcv_neverV {Ts : List Ty} {U : Ty} {v : Value} (h : TCV O P (erase U) v) :
+    TCV O P (.FunctionType (erase_all Ts) (erase U)) (neverV Ts v) := by
+  have hps : erase_all ((param_types (constParams Ts)).map (esubst fun x => List.lookup x [])) =
+      erase_all Ts := by
+    rw [param_types_const]
+    induction Ts with
+    | nil => rfl
+    | cons T Ts ih => simp only [List.map_cons, erase_all, ih, esubst_nil, erase_erase]
+  have hz : ∀ (ids : List Id) (Us : List Ty), mem_id constVar ids = false →
+      ibVarTy (ids.zip Us ++ [(constVar, U)]) constVar = some U := by
+    intro ids
+    induction ids with
+    | nil => intro Us _; simp [ibVarTy]
+    | cons y ids ih =>
+      intro Us hm
+      simp only [mem_id, Bool.or_eq_false_iff, decide_eq_false_iff_not] at hm
+      cases Us with
+      | nil => simp [ibVarTy]
+      | cons V Us =>
+        simp only [List.zip_cons_cons, List.cons_append, ibVarTy]
+        rw [ite_eq_right hm.1]; exact ih Us hm.2
+  have := TCV.clo (O := O) (P := P) (ps := constParams Ts)
+    (b := .Assume (.BooleanLiteral false) (.Variable constVar)) (tys := [])
+    (vs := [.Binding constVar v]) [] gtOk_nil [] [(constVar, U)] (U := erase U)
+    (by simp only [tcE, isTy]; rw [hz _ _ (const_id_free Ts)]; rfl)
+    (fun x _ => by by_cases hx : x = constVar <;> simp [ibVarTy, lookup_var, hx])
+    (fun x T a hT ha => by
+      by_cases hx : x = constVar
+      · subst hx
+        simp only [ibVarTy, ↓reduceIte, Option.some.injEq] at hT
+        simp only [lookup_var, ↓reduceDIte, Result.Ok.injEq] at ha
+        subst hT; subst ha; exact h
+      · simp [ibVarTy, hx] at hT) tyAgree_nil
+  rwa [hps, erase_erase] at this
+
 /-- `v` is a value of type-checked closures of the type `T`, and Inox gives it the type in every
 environment of variables. -/
 def Inhab (O : Oracle) (P : Program) (T : Ty) (v : Value) : Prop :=
@@ -273,6 +346,78 @@ theorem constV_congruent (hO : O.Sound) (hTW : O.TypingWF P) (Ts : List Ty) {v :
       · exact .inr ⟨m, v, v, h1, h2, hv qa hqa _⟩
     · exact hS.zero (by omega)
 
+/-- A function that returns on no argument is congruent, and the same as itself. -/
+theorem neverV_congruent (hO : O.Sound) (hTW : O.TypingWF P) (Ts : List Ty) (v : Value) :
+    O.congruent P (neverV Ts v) = true ∧ SelfSame O P (neverV Ts v) := by
+  have hno : ∀ (O : Oracle) vs m x, apply O P true m (neverV Ts v) vs ≠ .Ok x := fun O vs m x h =>
+    apply_neverV (qa := O.answer) (by rw [apply_with_answer']; exact h)
+  constructor
+  · exact congruent_of_takesSame hTW fun qa hqa vs ws _ _ h =>
+      .inl fun m x => ⟨hno _ _ m x, hno _ _ m x⟩
+  · intro qa hqa n
+    have hS := sameUpto_sameR (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)
+    by_cases hn : 0 < n
+    · exact (hS.clo hn).2 ⟨⟨_, _, _, rfl⟩, fun vs _ => .inl fun m x => ⟨hno _ _ m x, hno _ _ m x⟩⟩
+    · exact hS.zero (by omega)
+
+theorem tcvB_list {f : Ty → Bool} (ih : ∀ T, f T = true → ∃ v, TCV O P (erase T) v) :
+    ∀ Ts : List Ty, Ts.all f = true → ∃ vs, TCVL O P (erase_all Ts) vs
+  | [], _ => ⟨[], .nil⟩
+  | T :: Ts, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    obtain ⟨v, h1⟩ := ih T h.1
+    obtain ⟨vs, h2⟩ := tcvB_list ih Ts h.2
+    exact ⟨v :: vs, .cons h1 h2⟩
+
+/-- The erasure of a type of `tcvB` has a value of type-checked closures. -/
+theorem tcvB_typed : ∀ (n : Nat) (T : Ty), tcvB (pCs P) (pSs P) n T = true → ∃ v, TCV O P (erase T) v
+  | 0, _, h => by simp [tcvB] at h
+  | n + 1, T, h => by
+    have ih := tcvB_typed n
+    unfold tcvB at h
+    split at h
+    · exact ⟨.IntV 0, .base rfl⟩
+    · exact ⟨.BoolV false, .base rfl⟩
+    · exact ⟨.UnitV, .base rfl⟩
+    · exact ⟨.CharV 0, .base (by simp [erase, baseV, value_in_range])⟩
+    · exact ⟨.RealV 0 1, .base (by
+        have ha : Inox.Semantics.abs (0 : Int) = 0 := by decide
+        have hg1 : gcd (1 : Int) 0 = 1 := by unfold gcd; simp
+        have hg : gcd (0 : Int) 1 = 1 := by unfold gcd; simp [hg1]
+        simp only [erase, baseV, value_in_range, ha, hg]; decide)⟩
+    · exact ⟨.StringV [], .base (by simp [erase, baseV, value_in_range, valid_chars])⟩
+    · exact ⟨.RoundingModeV .RNE, .base rfl⟩
+    · next a => exact ⟨.GenericV a 0, .base (by simp [erase, baseV])⟩
+    · next U => exact ⟨.SetV U [], .set .nil (by simp [storedOk, prims_distinct, erase_erase])⟩
+    · next U => exact ⟨.BagV U [], .bag .nil (erase_erase U).symm⟩
+    · next s w =>
+      exact ⟨.BVV s w 0, .base (by
+        simp [erase, baseV, value_in_range, Inox.Steps.Drop.pow2_pos, of_decide_eq_true h])⟩
+    · next e m =>
+      exact ⟨.FPV e m 0, .base (by
+        simp [erase, baseV, value_in_range, fp_bits_ok, h, fp_canonical, fp_nan, fp_frac,
+          Inox.Steps.Drop.pow2_pos])⟩
+    · next K V =>
+      obtain ⟨d, h1⟩ := ih V h
+      exact ⟨.MapV K V [] d, .map .nil h1
+        ⟨by simp [storedOk, map_keys, prims_distinct, erase_erase], (erase_erase V).symm⟩⟩
+    · next Ts =>
+      obtain ⟨vs, h1⟩ := tcvB_list ih Ts h
+      exact ⟨.TupleV vs, .tuple h1⟩
+    · next Ts U =>
+      obtain ⟨v, h1⟩ := ih U h
+      exact ⟨neverV Ts v, tcv_neverV h1⟩
+    · next U _ => exact ih U h
+    · next s args =>
+      obtain ⟨⟨c, s1, fs1⟩, -, hf⟩ := List.any_eq_true.mp h
+      dsimp only at hf
+      split at hf
+      · next Fs hF =>
+        obtain ⟨vs, h1⟩ := tcvB_list ih Fs hf
+        exact ⟨.ADTV c (erase_all args) vs, .adt hF h1 rfl⟩
+      · cases hf
+    · cases h
+
 theorem inhab_list (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
     (ih : ∀ T, f T = true → ∃ v, InhabR O P r T v) :
     ∀ Ts : List Ty, Ts.all f = true → ∃ vs, TCVL O P (erase_all Ts) vs ∧
@@ -313,11 +458,12 @@ theorem inhab_fields (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
 
 open Classical in
 /-- A type of `inhabitedR` has a value, which is the same as itself if `r`. -/
-theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
-    ∀ (n : Nat) (r : Bool) (T : Ty), inhabitedR (pCs P) (pSs P) n r T = true → ∃ v, InhabR O P r T v
+theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) {pt : Bool}
+    (hP : pt = true → partialFns P = true) :
+    ∀ (n : Nat) (r : Bool) (T : Ty), inhabitedR pt (pCs P) (pSs P) n r T = true → ∃ v, InhabR O P r T v
   | 0, _, _, h => by simp [inhabitedR] at h
   | n + 1, r, T, h => by
-    have ih := inhabitedR_typed hO hTW n
+    have ih := inhabitedR_typed hO hTW hP n
     have scalar : ∀ v, baseV (erase T) v = true →
         (∀ E, O.Det (.has_type P (.Env [] E) v T) true) → ∃ v, InhabR O P r T v :=
       fun v hb ht => inhab_of_det hTW (.base hb) (fun qa _ _ =>
@@ -379,6 +525,36 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
       · exact (hS.tuple hn).2 (hs hr qa hq n)
       · exact hS.zero (by omega)
     · next Ts U =>
+      rcases Bool.or_eq_true _ _ ▸ h with h | h
+      swap
+      · -- a function that returns on no argument
+        simp only [Bool.and_eq_true] at h
+        obtain ⟨v, h1⟩ := tcvB_typed (O := O) (P := P) n U h.2
+        obtain ⟨hcg, hss⟩ := neverV_congruent hO hTW Ts v
+        have hcg := hTW.true_detC (.congruent P (neverV Ts v)) (by simp [Question.IsExt]) hcg
+        have ht := tcv_neverV (Ts := Ts) h1
+        refine ⟨neverV Ts v, ⟨ht, fun E => ?_⟩, fun _ => hss⟩
+        have hf : O.DetC QEquiv.SQ (.function_has_type P (.Env [] E) (neverV Ts v) Ts U) true :=
+          hTW.step fun qa hqa => by
+            simp only [Oracle.rhsWith, decide_eq_true_eq]
+            intro vs fuel r
+            simp [apply_neverV]
+        have h4' : O.DetC QEquiv.SQ (.function_terminates P (.Env [] E) (neverV Ts v) Ts) true :=
+          hTW.step fun qa hqa => by
+            have hp := hP h.1
+            obtain ⟨_, _, _, _, _, ft⟩ := P
+            cases ft
+            · simp only [Oracle.rhsWith]
+            · simp [partialFns] at hp
+        have hadm : admissible O P (.FunctionType Ts U) (neverV Ts v) = true :=
+          admissible_of_tcv hO.toSoundRest ht
+        exact hTW.step fun qa hqa => by
+          have h3 := hqa.2 _ _ hf
+          have h4 := hqa.2 _ _ h4'
+          have h5 := hqa.2 _ _ hcg
+          simp only [neverV] at h3 h4 h5 hadm ⊢
+          simp only [Oracle.rhsWith, hTW.admitted, env_types, Inox.Bridge.resolve_empty hO, hadm,
+            param_types_const, h3, h4, h5, decide_true, Bool.and_self]
       simp only [Bool.and_eq_true] at h
       have hU := Inox.Lowered.tyEq_eq _ _ _ h.1
       obtain ⟨v, ⟨h1, h2⟩, hs⟩ := ih true U h.2
@@ -442,15 +618,17 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
     · cases h
 
 /-- A type of `inhabited` has a value. -/
-theorem inhabited_typed (hO : O.Sound) (hTW : O.TypingWF P) (n : Nat) (T : Ty)
-    (h : inhabited (pCs P) (pSs P) n T = true) : ∃ v, Inhab O P T v :=
-  (inhabitedR_typed hO hTW n false T h).imp fun _ h => h.1
+theorem inhabited_typed (hO : O.Sound) (hTW : O.TypingWF P) {pt : Bool}
+    (hP : pt = true → partialFns P = true) (n : Nat) (T : Ty)
+    (h : inhabited pt (pCs P) (pSs P) n T = true) : ∃ v, Inhab O P T v :=
+  (inhabitedR_typed hO hTW hP n false T h).imp fun _ h => h.1
 
 /-- The parameters of `inhabited` types have values of their types. -/
-theorem inhabited_params (hO : O.Sound) (hTW : O.TypingWF P) {n : Nat} :
-    ∀ ps : List Param, (ps.all fun | .Param _ T => inhabited (pCs P) (pSs P) n T) = true →
+theorem inhabited_params (hO : O.Sound) (hTW : O.TypingWF P) {pt : Bool}
+    (hP : pt = true → partialFns P = true) {n : Nat} :
+    ∀ ps : List Param, (ps.all fun | .Param _ T => inhabited pt (pCs P) (pSs P) n T) = true →
       ∃ vs, ∀ E, O.params_have_types P (.Env [] E) vs ps = true := by
-  have key : ∀ ps : List Param, (ps.all fun | .Param _ T => inhabited (pCs P) (pSs P) n T) = true →
+  have key : ∀ ps : List Param, (ps.all fun | .Param _ T => inhabited pt (pCs P) (pSs P) n T) = true →
       ∃ vs, ∀ E, O.DetC QEquiv.SQ (.params_have_types P (.Env [] E) vs ps) true := by
     intro ps
     induction ps with
@@ -459,7 +637,7 @@ theorem inhabited_params (hO : O.Sound) (hTW : O.TypingWF P) {n : Nat} :
       obtain ⟨x, T⟩ := p
       intro h
       simp only [List.all_cons, Bool.and_eq_true] at h
-      obtain ⟨v, -, h1⟩ := inhabited_typed hO hTW n T h.1
+      obtain ⟨v, -, h1⟩ := inhabited_typed hO hTW hP n T h.1
       obtain ⟨vs, h2⟩ := ihp h.2
       exact ⟨v :: vs, fun E => hTW.step fun qa hqa => by
         simp only [Oracle.rhsWith, env_bind, hqa.2 _ _ (h1 E), hqa.2 _ _ (h2 _), Bool.and_self]⟩

@@ -45,12 +45,12 @@ def diffNeq (R : InputRead) (d : DiffDef) : Bool :=
 /-- `inhabited` at some depth up to 100, from the smallest: the check of a datatype takes time
 exponential in the depth where it has a constructor with several fields of the datatype. -/
 def hasValue (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  (List.range 100).any fun n => inhabited cs ss n T
+  (List.range 100).any fun n => inhabited false cs ss n T
 
 theorem hasValue_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (T : Ty)
     (h : hasValue (pCs P) (pSs P) T = true) : ∃ v, Inhab O P T v :=
   let ⟨n, _, hn⟩ := List.any_eq_true.mp h
-  inhabited_typed hO hTW n T hn
+  inhabited_typed hO hTW (pt := false) (by simp) n T hn
 
 /-- The definition `d` is of `diffTyCheck`, of variables that the input says differ or whose
 parameters are of types that have values. -/
