@@ -4918,7 +4918,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
               .bag i _ _ N.node _ trivial (enc_single_zero (hB.key i) hr _ _ _)
                 (Or.inl rfl) (lit_erase hB.toBaseCore hT hi hbase)
                 (.node 0 .leaf (.elem _ _ (Int.le_refl 0))), fun f hf => ?_⟩
-            simp only [fevalA, feval_boolA, Bool.false_eq_true, dite_true, dite_false, feval_listA, e2 f (by omega), e3 f (by omega),
+            simp only [fevalA, feval_boolA, Bool.false_eq_true, dite_false, feval_listA, e2 f (by omega), e3 f (by omega),
               arith_lt, hpos, decide_false,
               construct_leaf hB.names hB.sort (show 0 < f by omega),
               construct_elem hB.names hB.bags hB.sort (show 0 < f by omega) env' [_] ve' (Int.le_refl 0),
