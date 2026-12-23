@@ -5360,7 +5360,7 @@ theorem resTyped_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
         · rw [erase_adt] at h2
           obtain ⟨hnm, hsrt, htp⟩ := instIs_spec hi
           have h := fnSort_of_has_type hO hTW hψ hfn (Us := erase_all Us)
-            (by simp [Link.instIs, hnm, hsrt, htp, ← htp, erase_all_erase_all, Inox.Lowered.tysEqB_refl])
+            (by unfold Link.instIs; rw [erase_all_erase_all, hnm, hsrt, ← htp]; simp [Inox.Lowered.tysEqB_refl])
             (List.all_eq_true.mp hcl) (fun _ => erase_all_erase_all _) (h2 [])
           exact ⟨has_cd_mono CodeTyE.codeTy h.1, h.2 cd _ (by simp only [erase_adt, erase_all_erase_all])⟩
         · have h := has_fnSorts (Cd := CodeTy O R L) (fnSort_dataSorts hfn) (fnFam_ok L R i)
@@ -8843,10 +8843,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
           rw [hv1] at hv1'
           cases hv1'
           obtain ⟨hfn, hUs⟩ := Bool.and_eq_true_iff.mp hfn
-          have ht : (∀ U ∈ _, closedIn 99 [] U = true) ∧
-              ∃ E, O.has_type R.program (.Env [] E) v (.ADTType _ _) = true := by
-            cases v <;> exact hF
-          obtain ⟨hcl, E, ht⟩ := ht
+          obtain ⟨hcl, E, ht⟩ := fieldFns_adt hF
           have h := fnSort_of_has_type hO hTW hψ hfn hi hcl
             (fun ht => tysEqB_eq (by simpa [ht] using hUs)) ht
           have hh := has_cd_mono CodeTyE.codeTy h.1
@@ -12284,7 +12281,7 @@ theorem nf_noAnswer {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {
     nf_graph_check (cd := cd) (O := O) (C := C) (D := D) hnf.1 hp (hnf.2 p hp)
   exact ⟨h.1 ▸ hnf.2 p hp, gg, ff, h1, h2, h3⟩
 
-set_option maxHeartbeats 3200000 in
+set_option maxHeartbeats 8000000 in
 /-- The core of `input_link_model_base`, retaining
 the full `(L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B)` typing conclusion from `noInput_typed`. -/
 private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (_hRsp : O.Respects)

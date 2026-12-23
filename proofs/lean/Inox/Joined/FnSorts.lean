@@ -309,11 +309,11 @@ theorem erase_substTy_dsubst (tparams : List Id) (Us : List Ty) (T0 : Ty) :
   cases o <;> simp [erase_erase]
 
 /-- A type whose erasure is a datatype is a datatype but for its refinements. -/
-theorem baseTy_of_erase {s : Id} {Us : List Ty} : ∀ {T : Ty}, erase T = .ADTType s Us →
+theorem baseTy_of_erase_adt {s : Id} {Us : List Ty} : ∀ {T : Ty}, erase T = .ADTType s Us →
     ∃ Us', baseTy T = .ADTType s Us' ∧ erase_all Us' = Us
   | .RefinementType _ B _, h => by
     rw [erase_refinement] at h
-    exact baseTy_of_erase (T := B) h
+    exact baseTy_of_erase_adt (T := B) h
   | .ADTType _ Us', h => by
     simp only [erase, Ty.ADTType.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
@@ -392,11 +392,11 @@ theorem fnSorts_fields {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C
     refine ⟨.tupleCons h.1 h1, fun O => .cons (h.2 O _ _ ?_) (h2 O)⟩
     rw [erase_fnField, hU, erase_fnFieldTy, erase_arrowAt_dsubst]
 
-theorem forall₂_mem {α β : Type _} {P : α → β → Prop} : ∀ {xs : List α} {ys : List β},
+theorem forall₂_both_mem {α β : Type _} {P : α → β → Prop} : ∀ {xs : List α} {ys : List β},
     List.Forall₂ P xs ys → List.Forall₂ (fun x y => P x y ∧ x ∈ xs ∧ y ∈ ys) xs ys
   | _, _, .nil => .nil
   | _, _, .cons h hs => .cons ⟨h, by simp, by simp⟩
-    ((forall₂_mem hs).imp fun _ _ h => ⟨h.1, by simp [h.2.1], by simp [h.2.2]⟩)
+    ((forall₂_both_mem hs).imp fun _ _ h => ⟨h.1, by simp [h.2.1], by simp [h.2.2]⟩)
 
 /-- The values of the instances `F`, whose sorts are of `fnSortOk`, that a predicate of `FnStep` holds
 of are of the kinds of their sorts, and respect the codes of the link where they are lowered at types
@@ -448,7 +448,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F :
       rw [← hif]
       simp [Link.sig, Link.ctorKinds, hc', hc, hnm, ← htp, Inox.Lowered.tysEqB_refl]
     -- each field is of its kind, and respects the codes
-    have key := (forall₂_mem hfs).imp (S := fun p w => match p with
+    have key := (forall₂_both_mem hfs).imp (S := fun p w => match p with
         | .Param f T0 => Has (L.sig R).kinds Cd (L.fieldKind R i
             (.Param f (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0))) w ∧
           ∀ (O : Oracle) (cd : Ty → Value → Int) (T' : Ty), erase T' = erase (dsubst (fun x => (tparams.zip Us).lookup x) T0) →
@@ -514,7 +514,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F :
         obtain ⟨⟨hin', hcl⟩, htot⟩ := hcond
         rw [hk]
         rw [erase_arrowAt_dsubst] at he
-        obtain ⟨Us2, hb, hU2⟩ := baseTy_of_erase he
+        obtain ⟨Us2, hb, hU2⟩ := baseTy_of_erase_adt he
         obtain ⟨h1, h2, h3⟩ := instIs_spec hin'
         have hUe : erase_all Us' = Us' := by rw [← hU2, erase_all_erase_all]
         rw [hUe, ← hU2] at h1 h3
@@ -525,7 +525,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F :
         · exact Inox.Lowered.tyEq_eq _ _ _ h
     refine ⟨.data hkc (fnSorts_fields (cd := fun _ _ => 0) (Us' := Us) rfl key).1, fun O cd T' hT' => ?_⟩
     rw [erase_baseTy T, hT, erase_adt] at hT'
-    obtain ⟨Us2, hb, hU2⟩ := baseTy_of_erase hT'
+    obtain ⟨Us2, hb, hU2⟩ := baseTy_of_erase_adt hT'
     have hct : ctorTys R.ctors R.sorts (L.srt i) Us2 c =
         some ((param_types fs).map (esubst fun x => (tparams.zip Us2).lookup x)) := by
       have hl2 : tparams.length = Us2.length := by
@@ -647,6 +647,12 @@ theorem closedTys_args {σ : Id → Option Ty} {tenv : List TypeBinding} (h : Cl
         exact ⟨_, _, _, h0.bind ids Vs hV, fun U hm => ⟨n, hc U hm⟩, rfl⟩
       · exact absurd rfl (hU _ _ _)
 
+/-- What `FieldFns` says of a value of a datatype. -/
+theorem fieldFns_adt {O : Oracle} {R : InputRead} {s : Id} {Us : List Ty} {v : Value}
+    (h : FieldFns O R (.ADTType s Us) v) : (∀ U ∈ Us, closedIn 99 [] U = true) ∧
+      ∃ E, O.has_type R.program (.Env [] E) v (.ADTType s Us) = true := by
+  cases v <;> exact h
+
 /-! ## The two predicates -/
 
 /-- Inox types the value `v` at the type `T`, which mentions no variable, and has no refinements under
@@ -728,7 +734,7 @@ theorem fnStep_tcv {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value �
   simp only [Link.dataSortsOk, Bool.and_eq_true, List.all_eq_true] at hD
   obtain ⟨hS, hκS⟩ := hD
   rw [erase_baseTy T, hT, erase_adt] at hv hT'
-  obtain ⟨Us', hb, hU'⟩ := baseTy_of_erase hT'
+  obtain ⟨Us', hb, hU'⟩ := baseTy_of_erase_adt hT'
   have ho := ofTy_baseTy ho
   rw [hb] at ho
   obtain ⟨c, xs, Fs, rfl, hF, hxs⟩ := tcv_adt hv
