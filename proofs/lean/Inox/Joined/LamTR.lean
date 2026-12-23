@@ -907,7 +907,7 @@ theorem GTOk.fn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} (
       ids.length = q.2.2.1.length ∧
       (erase_all q.2.2.1 = erase_all (pts.map (esubst fun x => (tparams.zip q.2.1).lookup x)) ∧
         erase q.2.2.2 = erase (esubst (fun x => (tparams.zip q.2.1).lookup x) r) ∧
-        declared_types (pSs P) q.2.1 = true) ∧
+        declared_types (pSs P) q.2.1 = true ∧ tparams.length = q.2.1.length) ∧
       tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) := by
   obtain ⟨k, tps, Ts, U⟩ := q
   dsimp only at hg; subst hg

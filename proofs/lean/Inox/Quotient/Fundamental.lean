@@ -219,7 +219,7 @@ theorem interp_ok {tys tys' : List TypeBinding} {vars vars' : List Binding} {f :
   simp only [env_types] at hv
   split at hv <;> try cases hv
   next i hi =>
-  obtain ⟨g, ts, params, pts, r, body⟩ := i
+  obtain ⟨g, ts, params, pts, r0, body⟩ := i
   dsimp only at hv
   split at hv <;> try cases hv
   next bs hbs =>
