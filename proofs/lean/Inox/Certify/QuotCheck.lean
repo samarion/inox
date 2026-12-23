@@ -196,12 +196,17 @@ theorem quotLinkCheck_interps :
   simp only [lp_interps, sig_interps, typedInsts_interps]
   rfl
 
+theorem lamsClosed_interps : lamsClosed { R with interps := is } r L = lamsClosed R r L := by
+  unfold lamsClosed
+  simp only [lcCheck_interps]
+  rfl
+
 theorem firstOrderCheck_interps :
     firstOrderCheck { R with interps := is } r L = firstOrderCheck R r L := by
   unfold firstOrderCheck firstOrderArm setElTy coreSets dropQ linkCheckOn
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps, fb_interps,
     final_interps, refs_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
-    rapp_interps, gt_interps, wa_interps, lamFree_interps]
+    rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps]
   rfl
 
 theorem typedCheck_interps : typedCheck { R with interps := is } r L = typedCheck R r L := by

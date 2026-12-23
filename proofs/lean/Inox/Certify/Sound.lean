@@ -313,6 +313,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
     · simp at h
   · simp at h
 
+set_option maxHeartbeats 2000000 in
 /-- The arms of the inputs with quotients, under what the solver assumes of these. -/
 theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}

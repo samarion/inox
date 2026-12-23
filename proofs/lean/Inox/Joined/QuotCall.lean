@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FirstOrder
+import Inox.Joined.LamFirstOrder
 import Inox.Joined.HeldGraph
 import Inox.Joined.Held
 
@@ -34,7 +34,7 @@ theorem call_heldOn {fs : List FunDef} {cs : List Constructor} {ss : List ADTSor
 
 /-- A call of a function that a link without lambdas lowers has in the query the lowering of its value. -/
 theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : ApplyOnly S) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hsrc : Source Gs G O Ps P S C Cd CT)
@@ -78,7 +78,7 @@ theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
     (fun f _ _ h => by rw [hS.unints] at h; cases h)
     (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
-    ⟨fun c _ _ _ h => (by obtain ⟨_, _, h, -⟩ := h; rw [hS.lams] at h; cases h),
+    ⟨hLam,
       fun t k h => (by rw [hS.valKinds] at h; cases h)⟩
     hInl
     (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
@@ -95,7 +95,7 @@ theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
 
 /-- **The equivalence of a quotient has the same value in the query**: what `classOk_of` needs of it. -/
 theorem eqv_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
-    (hS : ApplyOnly S) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hsrc : Source Gs G O Ps P S C Cd CT)
@@ -118,7 +118,7 @@ theorem eqv_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
     | Program fs cs ss is eqs ft =>
       obtain ⟨h1, h2⟩ := hheld _ _ _ _ _ _ rfl
       exact call_heldOn h1 h2 (hh _ _ _ _ _ _ rfl) h
-  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hAp hF hC hG hsrc hInl hpt hf ho hcl her hx hy hvx hvy h0
+  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hLam hAp hF hC hG hsrc hInl hpt hf ho hcl her hx hy hvx hvy h0
   rcases hkr with rfl | rfl
   · obtain ⟨-, rfl⟩ := h1
     exact ⟨m, h2⟩

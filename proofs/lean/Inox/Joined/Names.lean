@@ -9,6 +9,7 @@ import Inox.Joined.DfltFns
 import Inox.Lowered.KindLike
 import Inox.Lowered.Quots
 import Inox.ExprEqRefl
+import Inox.Joined.CodedLams
 
 namespace Inox.Joined
 
@@ -2531,8 +2532,9 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       | some n => .fn g n
       | none => .code g
     | none => argK L.τ (L.ds R) (L.cg R) (L.ltTy x)
-  -- next to quotients, the graph of the input answers the applications of the function values
-  betas _ := L.quots.isNone || L.ψ.isEmpty
+  -- next to quotients, the graph of the input answers the applications of the function values, and of the
+  -- closures of the lambdas that the query may name by codes
+  betas e := L.quots.isNone || L.ψ.isEmpty && !R.codes e
   hasQuots := L.quots.isSome
   quots c := L.quots.isSome && (sort_equality R.sorted c).isSome
   quotf f := match L.quots with

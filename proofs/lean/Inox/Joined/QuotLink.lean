@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FirstOrder
+import Inox.Joined.LamFirstOrder
 import Inox.Joined.RepLow
 import Inox.Joined.LinkModel
 import Inox.Joined.SetUnfold
@@ -24,18 +24,20 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Extend
 open Inox.Simplified (OfTy OfTys substParams)
 open Inox.Encoded (FunIn)
 
-/-- The link lowers no function values but the variables of the input, no uninterpreted functions, no merges of maps, no operations
-on floating-point numbers, no typing symbols and no refinements of results. -/
+/-- The link lowers no function values but the variables of the input and the closures of the lambdas
+that it names by codes (`Link.lc`), which the dispatchers of the variables or those that the certificate
+states (`Link.wa`) apply, no uninterpreted functions, no merges of maps, no operations on
+floating-point numbers, no typing symbols and no refinements of results. -/
 def Link.firstOrder (L : Link) : Bool :=
-  L.ψr.isEmpty && L.gt.isEmpty && L.wa.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
-  L.lm.isEmpty && L.lc.isEmpty && L.lf.isEmpty && L.tys.isEmpty && L.ur.isEmpty && L.mg.isEmpty &&
+  L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
+  L.lm.isEmpty && L.lf.isEmpty && L.tys.isEmpty && L.ur.isEmpty && L.mg.isEmpty &&
   L.cs.isEmpty && L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
   L.fnT.isEmpty
 
 theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead) :
-    ApplyOnly (L.sig R) := by
+    ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hυ⟩, hgf⟩, hlm⟩, hlc⟩, hlf⟩, htys⟩, hur⟩, hmg⟩, hcs⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩, hmg⟩, hcs⟩,
     hfps⟩, hnf⟩, htf⟩, hqf⟩, -⟩ := h
   exact {
     tenv := rfl
@@ -44,7 +46,6 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
       simp only [Link.sig, hυ, List.lookup_nil]
       split <;> rfl
     gfuns := fun f => by simp [Link.sig, hgf]
-    lams := fun c => by simp [Link.sig, hlm, hlc, hlf]
     valKinds := fun t => by
       simp [Link.sig, Link.valKindsOf, htys]
     urefs := hur
@@ -56,20 +57,29 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     typFns := htf
     qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf] }
 
-/-- The dispatchers of such a link are those of the variables of the input. -/
+/-- The dispatchers of such a link are those of the variables of the input and those that the
+certificate states (`Link.wa`). -/
 theorem Link.apps_firstOrder {L : Link} (h : L.firstOrder = true) {R : InputRead} {g : Id}
-    {p : List LK × LK} (hg : (L.sig R).apps g = some p) : ∃ x, (x, g) ∈ L.ψ := by
+    {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
+    (∃ x, (x, g) ∈ L.ψ) ∨ ∃ T, (g, T) ∈ L.wa := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψr, hgt⟩, hwa⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψr, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   obtain ⟨-, hg⟩ := sig_apps_inv hg
   obtain ⟨T, hT, -⟩ := Option.bind_eq_some_iff.mp hg
-  unfold Link.appTy at hT
-  split at hT
-  · next x g' hf =>
-    have h1 := List.mem_of_find?_eq_some hf
-    have h2 : g' = g := by simpa using List.find?_some hf
-    exact ⟨x, h2 ▸ h1⟩
-  · simp [hψr, hgt, hwa] at hT
+  rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
+  · have h1 := List.mem_of_find?_eq_some hf
+    exact .inl ⟨x, h1⟩
+  · rw [hψr] at hf; cases hf
+  · rw [hgt] at hgl; cases hgl
+  · exact .inr ⟨T, Inox.Lowered.mem_of_lookup hwl⟩
+
+/-- The dispatchers of such a link, as a list. -/
+theorem Link.apps_disp {L : Link} (h : L.firstOrder = true) {R : InputRead} {g : Id}
+    {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
+    g ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst := by
+  rcases L.apps_firstOrder h hg with ⟨x, hx⟩ | ⟨T, hx⟩
+  · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
+  · exact List.mem_append_right _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
 
 /-- The variables of the query. -/
 abbrev queryVars (r : TermSteps) : List (Id × Ty) :=
@@ -87,7 +97,7 @@ def coreVars (r : TermSteps) : List (Id × Ty) :=
 the input has no function for them: the typing symbols. -/
 def typingSyms (r : TermSteps) (L : Link) : List Id :=
   ((freeSigs r).filter fun s => !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
-    L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) &&
+    L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
     L.quots.all fun Q => Q.abs.all (·.2.2 != s.name)).map (·.name)
 
 /-- The constraint `q'` of the query without the typings that it assumes. -/
@@ -122,7 +132,7 @@ for the typings that it assumes, or an assumption of a Boolean variable of the s
 def firstOrderArm (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   solverLit r L q' || R.final.any fun q => holdsCheck (L.sig R) R.sorted (fun _ => false) (fun _ _ _ _ => false) []
     (L.ctx R) [] [] [] [] 1000 q
-    (dropQ r L q')
+    (lamSub L (dropQ r L q'))
 
 /-- The constructors have no fields of function types. -/
 def noFnFields (cs : List Constructor) : Bool :=
@@ -221,6 +231,27 @@ def fnVarQ (R : InputRead) (L : Link) (p : Id × Ty) : Bool :=
   isFunArrow p.2 && (L.fk R p.2).isNone &&
     ((L.ψ.lookup p.1).isSome || (fnTyGraph (L.cg R) p.2).isNone)
 
+/-- The lambdas that the link names by codes are variables of the query, capture no variables, have no
+other names and are lambdas of the input that the query may name by codes (`InputRead.codes`), with
+dispatchers of the variables or that the certificate states, whose function values have their types.
+The link names no lambdas by closures or lifted functions. -/
+def lamsClosed (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  L.lc.all (fun p => lcCheck R r L p && ((L.la.lookup p.1).getD []).isEmpty &&
+    (coreVars r).any (·.1 == p.1) && R.codes (.Lambda p.2.1 p.2.2.1) && L.clTyped R p.2.2.2 &&
+    (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).contains p.2.2.2) &&
+  L.lr.isEmpty && L.lm.isEmpty && L.lf.isEmpty
+
+theorem lamsClosed_spec {R : InputRead} {r : TermSteps} {L : Link} (h : lamsClosed R r L = true) :
+    (∀ p ∈ L.lc, lcCheck R r L p = true ∧ (L.la.lookup p.1).getD [] = [] ∧
+      p.1 ∈ (coreVars r).map Prod.fst ∧ R.codes (.Lambda p.2.1 p.2.2.1) = true ∧
+      L.clTyped R p.2.2.2 = true ∧ p.2.2.2 ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) ∧
+    L.lr = [] ∧ L.lm = [] ∧ L.lf = [] := by
+  simp only [lamsClosed, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
+  refine ⟨fun p hp => ?_, h.1.1.2, h.1.2, h.2⟩
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h.1.1.1 p hp
+  obtain ⟨q, hq, he⟩ := List.any_eq_true.mp h3
+  exact ⟨h1, h2, List.mem_map.mpr ⟨q, hq, beq_iff_eq.mp he⟩, h4, h5, List.contains_iff_mem.mp h6⟩
+
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. -/
 def firstOrderCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
@@ -230,7 +261,7 @@ def firstOrderCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   noFnFields R.ctors &&
   R.sorts.all (fun | .Sort s _ _ _ => (invLowFn R r L s).isNone && (invLowFnA R r L s).isNone) &&
   noAdtWits R L &&
-  (freeSigs r).all (fun s => !s.app && !s.fail && !s.ord)
+  ((freeSigs r).all (fun s => !s.app && !s.fail && !s.ord) && lamsClosed R r L)
 
 /-- An environment that is lowered as the one with the representatives of its values. -/
 theorem envOk_reps {G : Graph} {O : Oracle} {P P0 : Program} {K : CMap} {C : Codes}
@@ -513,11 +544,13 @@ theorem ctxD_tup_ne {y : Id} {Ts : List Ty} {ks : List LK}
   simp only [Link.ctxD, h]
   split <;> simp [ctxOf, isSignedTy, varKindOfTy, kindOfTy]
 
-/-- What the lowering of a link of an input without lambdas says of the functions and the constructors of the
-input and the query, on the graphs `Gs` and `G`, with the codes `C` of the values. -/
+/-- What the lowering of a link of an input without function values but those of its variables and its
+lambdas says of the functions, the constructors and the lambdas of the input and the query, on the graphs
+`Gs` and `G`, with the codes `C` of the values. -/
 structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
     (CT : DCodes) : Prop where
-  first : ApplyOnly S
+  first : ApplyLams S
+  lam : LamOk CT S C Cd Gs G O Ps
   funs : Funs Gs O Ps P S
   ctors : Ctors Ps P S
   none : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
@@ -531,7 +564,8 @@ theorem firstOrder_lowers (hO : O.Sound) (hchk : firstOrderCheck R r L = true) {
     (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
       ∀ f ∈ fieldNames fs, (L.sig R).quotf f = true)
     (hGs : (L.sig R).hasQuots = false → Gs = noGraph)
-    (hGn : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none) :
+    (hGn : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hLam : LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program) :
     LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L) := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
@@ -558,6 +592,7 @@ theorem firstOrder_lowers (hO : O.Sound) (hchk : firstOrderCheck R r L = true) {
     · cases h
   exact {
     first := L.sig_firstOrder hFO R
+    lam := hLam
     funs := by
       intro f o g ks k hf
       obtain ⟨h, hn, hm⟩ := funs_name hf
@@ -586,7 +621,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
   obtain ⟨hs, h⟩ := List.mem_filter.mp hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true, bne_iff_ne] at h
-  obtain ⟨⟨⟨⟨⟨⟨ha, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨ha, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩ := h
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hnd := (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2).nodup
   simp only [sigsR, List.map_append] at hnd
@@ -690,6 +725,8 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
         CodeTy O R L g v → Cd g v)
     (hAp : AppsOk Gs G O R.program (L.sig R) C Cd (linkCT O (linkCd O R.program) R L))
     (hGa : ∀ g p, (L.sig R).apps g = some p → G g ≠ none)
+    (hGc : ∀ c ps b h, L.lc.lookup c = some (ps, b, h) → ∃ gc, G c = some gc ∧
+      gc [] = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b (capture (.Env [] []) (.Lambda ps b))))))
     (hsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true) :
     ∃ vs', FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) ∧
       List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
@@ -706,11 +743,11 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
   have hRTμ := repsTyped_unRich hO hRT
   simp only [firstOrderCheck, noAdtWits, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff,
     Bool.not_eq_true'] at hchk
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlinkL, hparts⟩, hFO⟩, hwk⟩, hvT⟩, hnf⟩, hinv⟩, hnaw⟩, hfs⟩ := hchk
-  obtain ⟨hS, hF, hC, hGn, hInl, hpt⟩ := hL
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlinkL, hparts⟩, hFO⟩, hwk⟩, hvT⟩, hnf⟩, hinv⟩, hnaw⟩, hfs, hlc⟩ := hchk
+  obtain ⟨hS, hLam, hF, hC, hGn, hInl, hpt⟩ := hL
   have hFO' := hFO
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψre, hgte⟩, hwae⟩, hυe⟩, hgfe⟩, hlme⟩, hlce⟩, hlfe⟩, htyse⟩, hure⟩, hmge⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψre, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩, hmge⟩,
     hcse⟩, hfpse⟩, hnfe⟩, htfe⟩, hqfe⟩, hfnTe⟩ := hFO'
   have hlink := hlinkL
   unfold linkCheckOn at hlink
@@ -1207,8 +1244,23 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
           simp only [fevalA, feval_boolA, env_vars, hlv y hy hpre hyb, hn, Bool.not_true,
             Bool.not_false]))⟩
       · cases hy
+    -- the graph answers the constants of the lambdas with their values in the query
+    have hcs : Inox.Subst.ConstsOk G (L.lmArgsW false) bs' := by
+      intro p hp
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+      have hq : q ∈ L.lc := by simpa only [hlme, List.nil_append] using (List.mem_filter.mp hq).1
+      obtain ⟨-, hla, hcore, -⟩ := (lamsClosed_spec hlc).1 q hq
+      obtain ⟨⟨ps, b, h⟩, hlk⟩ := Inox.Typing.lookup_of_mem' (c := q.1) (v := q.2) hq
+      obtain ⟨hcq, hla', -⟩ := (lamsClosed_spec hlc).1 _ (Inox.Lowered.mem_of_lookup hlk)
+      obtain ⟨gc, hG, hgc⟩ := hGc _ _ _ _ hlk
+      refine ⟨gc, _, [], hG, by simp only [hla, List.map_nil]; exact .nil, hgc, ?_⟩
+      rw [hl' _ hcore]
+      obtain ⟨hv, hpre, -⟩ := lcCheck_spec hcq
+      simp only at hla' hv hpre
+      simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, hla']
+      rfl
     obtain ⟨n, hn⟩ := hsol q hqm
-    obtain ⟨B, hB⟩ := holds_applyOnly (Pc := R.sorted) hO hTW hTQ hS hAp hF hC hGn hIn
+    obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hAp hF hC hGn hIn
       hInl hpt ⟨rfl, rfl⟩
       (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
         (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
@@ -1222,9 +1274,16 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
           simp only [h2] at hc
           exact wrap_typed hO hTQ hc h
         · cases hw) hBI rfl hEnv hc hn
+    have hB2 : ∀ m, B ≤ m → 1 ≤ m → feval G O (linkProgram R r L) m (.Env [] bs') (dropQ r L q') =
+        .Ok (.BoolV true) := fun m h1 h2 => by
+      have h := hB m h1
+      unfold lamSub lamSubW at h
+      split at h
+      · next hsc => exact (Inox.Subst.feval_substC_eq hO (by omega) hsc hcs).trans h
+      · exact h
     exact ⟨max B 1, .inl (Inox.FMono.ftruth_of_bool (dropTypings_sound hO hDo hFd hPD hHV hbs'
       (fun g hg v => typingSyms_true hsrc hg (hGt g hg) (le_max_right _ _) v) hSP
-      (hB _ (le_max_left _ _))))⟩
+      (hB2 _ (le_max_left _ _) (le_max_right _ _))))⟩
 
 end
 
