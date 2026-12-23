@@ -68,6 +68,13 @@ theorem instances_ok_interps : ∀ insts : List Instance,
     simp only [instances_ok, instances_ok_interps rest, type_of_interps (is := is) (js := js)]
     rfl
 
+
+/-- `keepContract` doesn't read the interpretations of the encoded input. -/
+theorem keepContract_interps (C : Coverage) (R0 Re : InputRead) (js : List Interpretation) (adm : Bool)
+    (c : Contract) : keepContract C R0 { Re with interps := js } adm c = keepContract C R0 Re adm c := by
+  simp only [keepContract, keepsCheck, InputRead.program, type_of_interps (is := js) (js := Re.interps)]
+  rfl
+
 end
 
 /-- `checkVars` doesn't read the interpretations of the input. -/
@@ -197,7 +204,7 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) 
     rw [a]
     exact congrArg (fun p => keepAll p _ _) rfl
   have h9 : ∀ F, unintInterpsCheck C F R0 { Re with interps := js } = unintInterpsCheck C F R0 Re :=
-    fun _ => rfl
+    fun _ => by simp only [unintInterpsCheck, funext (keepContract_interps C R0 Re js true)]; rfl
   unfold checkVars varsChecks
   rw [hc, hl, hp, hv, h11, h6, h7, h8, h9, hb]
 
@@ -232,7 +239,8 @@ theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR
         (elemTy C.elems) :=
       ⟨hFs0.1, fun f is _ _ hl => by simp [CSig.sig, hun, entryAt] at hl, hFs0.2⟩
     exact contractsHold_of_keep (Sig.Extends.refl _) hB (sigOk_sound hok.1) (Coverage.funs hok hFs) hR hTW
-      hT hC0 hcc
+      hT (adm := false) (fun h => by cases h) hC0
+      (by simpa only [funext (keepContract_interps C R0 Re (encodedInterps certificate R0 Re) false)] using hcc)
   · cases hcc
 
 /-- **The input of a certificate that `check` accepts has no solution, where the encoded input has

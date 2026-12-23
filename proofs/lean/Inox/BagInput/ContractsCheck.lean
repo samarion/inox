@@ -1,14 +1,16 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.Check
+import Inox.TypeCheck
 
 /-!
 # The checks of the contracts of the encoded input
 
 The encoded input keeps the contracts of its functions that encode those of the input (`keepContract`):
-of functions without type parameters, at the same parameters and result, of pure types with refinements
-that encode to themselves. `Inox.BagInput.contractsHold_of_keep` proves that they hold where those of the
-input do.
+of functions without type parameters, whose parameters encode those of the function of the input,
+with results of the same pure types, or, where evaluation keeps closures admissible in the encoded program
+(`adm`), of types of compared arguments whose bags hold elements that the coverage owns.
+`Inox.BagInput.contractsHold_of_keep` proves that they hold where those of the input do.
 -/
 
 namespace Inox.BagInput
@@ -47,6 +49,26 @@ def argBaseCheck (C : Coverage) (T T' : Ty) (k : Kind) : Bool :=
 def pureBaseCheck (C : Coverage) (T T' : Ty) (k : Kind) : Bool :=
   pureCheck C.sig [] T && kindEq k (pureKind C.sig.paramKind T) && tyEq T' T && !isRefTy T
 
+/-- The bases of the types of results where evaluation keeps closures admissible in the encoded program
+(`adm`): those of `pureBaseCheck`, and those of `argBaseCheck` whose bags hold elements that the
+coverage owns. -/
+def resBaseCheck (C : Coverage) (adm : Bool) (T T' : Ty) (k : Kind) : Bool :=
+  pureBaseCheck C T T' k || adm && argBaseCheck C T T' k && bagsOfCheck C.elems C.own T
+
+/-- Whether the encoded function of the contract `c'` of `Re`, of the contract `c` of the input at the
+kinds `ks` of its parameters, keeps closures admissible: its parameters have the encodings of those of
+`c` once without refinements, these are of types of compared arguments whose bags hold elements that
+the coverage owns, and the body of `c'` is pure and of the type of its result without refinements. -/
+def keepsCheck (C : Coverage) (Re : InputRead) (c c' : Contract) (ks : List Kind) : Bool :=
+  let ts := erase_all (param_types c'.ps)
+  let t0 := Ty.TupleType (erase_all (param_types c.ps))
+  tyEq (.TupleType (erase_all (param_types (encParams C.names c.ps)))) (.TupleType ts) &&
+  tyEq (encTy C.names t0) (.TupleType ts) && argTyCheck C.names C.sig C.elems t0 (.tuple ks) &&
+  bagsOfCheck C.elems C.own t0 && pure_expr (program_sorts Re.program) c'.body &&
+  (match type_of Re.program [] [] (zip_params (param_ids c.ps) ts) c'.body with
+    | some u => tyEq u (erase c'.U)
+    | none => false)
+
 /-- `refsEncCheck` of the parameters `ps` of the input and `ps'` of the encoded program at the kinds
 `ks`, with bases of `argBaseCheck`, each in the context of the ones before it. -/
 def paramsEncCheck (C : Coverage) : List (Id × Kind) → List Param → List Param → List Kind → Bool
@@ -60,8 +82,10 @@ have no assumptions, and are total in `R0` where they are in `Re`; `c'` is of a 
 parameters of the coverage, of a contract of the input `R0` of the same function, which `R0` assumes
 at no type arguments; the parameters of `c` have no bags of the encoder's datatype, and are of types
 of compared arguments, which those of `c'` encode (`paramsEncCheck`); the result of `c` is of a pure
-type, the same as that of `c'`; and the refinements of the types of `c` encode to those of `c'`. -/
-def keepContract (C : Coverage) (R0 Re : InputRead) (c' : Contract) : Bool :=
+type, the same as that of `c'`, or, where evaluation keeps closures admissible in the encoded program
+(`adm`), of a base of `resBaseCheck` where the encoded function keeps closures admissible
+(`keepsCheck`); and the refinements of the types of `c` encode to those of `c'`. -/
+def keepContract (C : Coverage) (R0 Re : InputRead) (adm : Bool) (c' : Contract) : Bool :=
   C.sig.totalFns && !C.sig.asms && (!Re.total || R0.total) && c'.tparams.isEmpty && R0.contractArgs [] &&
   R0.contracts.any (fun c => c.f == c'.f && c.tparams.isEmpty && param_ids c'.ps == param_ids c.ps &&
     funBodyIs R0.program c.f (param_ids c.ps) (postBody c.U c.body) &&
@@ -69,20 +93,22 @@ def keepContract (C : Coverage) (R0 Re : InputRead) (c' : Contract) : Bool :=
     (match C.sig.sig.funs c'.f [] with
       | some (ks, k) => C.sig.sig.total c'.f [] && !C.sig.sig.cmpArgs ks &&
           paramsEncCheck C [] c.ps c'.ps ks &&
-          refsEncCheck C (pureBaseCheck C) ((param_ids c.ps).zip ks) k c.U c'.U
+          (refsEncCheck C (pureBaseCheck C) ((param_ids c.ps).zip ks) k c.U c'.U ||
+            adm && refsEncCheck C (resBaseCheck C adm) ((param_ids c.ps).zip ks) k c.U c'.U &&
+              keepsCheck C Re c c' ks)
       | none => false))
 
 /-- The contracts of the encoded input `Re` that it keeps at the coverage of the certificate
 (`keepContract`). -/
 def keptContracts (certificate : Logos.Sexp) (R0 Re : InputRead) : List Contract :=
   match coverageOf certificate R0 Re with
-  | some (_, C) => Re.contracts.filter (keepContract C R0 Re)
+  | some (_, C) => Re.contracts.filter (keepContract C R0 Re false)
   | none => []
 
 /-- Whether the encoded input `Re` keeps all its contracts at the coverage of the certificate. -/
 def contractsCheck (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   match coverageOf certificate R0 Re with
-  | some (_, C) => Re.contracts.all (keepContract C R0 Re)
+  | some (_, C) => Re.contracts.all (keepContract C R0 Re false)
   | none => false
 
 end Inox.BagInput
