@@ -1090,7 +1090,7 @@ theorem itemOk_of_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigO
   have hM : __smtx_model_eval M (spine (.UConst (nm s.name) (s.toDef D).ty) us) = trV D v := by
     rw [eval_spine M _ _ rfl, hus]
     exact (hC n).1 s hs hp [] vs v hvs hcall
-  obtain ⟨fx, hc, -, -, -, -, -, -, -, -, -, hD, -, -⟩ := classShape_spec hk
+  obtain ⟨fx, hc, -, -, -, -, -, -, -, -, hD, -, -⟩ := classShape_spec hk
   obtain ⟨x, rfl⟩ := hok.shape v hvT
   exact ⟨x, _, hvT, hcl, hvT, hcl, hM, eval_sel1 (dataOk_of_check hD) hc hM⟩
 

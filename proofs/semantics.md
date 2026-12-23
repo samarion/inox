@@ -4086,7 +4086,11 @@ differ on an input on which one of them gets stuck and the other has a value,
 as in Inox. Under `NoFunctionEquality`, no two closures are equal. Tuples, and
 values of sorts without an equality of their own, are equal when their parts
 are, sets when each is `ext-subset` of the other (see below), and other values
-when `value-eq` says so.
+when `value-eq` says so. So are the values of a quotient, and also where its
+equivalence is a proposition, such as one whose body is a quantifier, on which
+`value-eq` gets stuck: they are equal when the call of the equivalence on their
+representations, at the type arguments of the first one, holds. The equality of
+values of a type that holds such a quotient is then a proposition too.
 
 ```inox-sem
 (case eval (ExtEquals lhs rhs) (Ok (PropV e (capture env e))))
@@ -4113,9 +4117,20 @@ when `value-eq` says so.
         (_ false)))
     ((TupleV xs) (match b ((TupleV ys) (all-ext-equal P xs ys)) (_ false)))
     ((SetV _ xs) (match b ((SetV _ ys) (and (ext-subset P xs ys) (ext-subset P ys xs))) (_ false)))
-    ((ADTV c _ xs)
+    ((ADTV c tps xs)
       (match (sort-equality P c)
-        ((Some _) (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))
+        ((Some f)
+          (or (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true)))
+            ;; the call of an equivalence that is a proposition holds
+            (match xs
+              ((Cons x (Nil))
+                (match b
+                  ((ADTV _ _ (Cons y (Nil)))
+                    (exists ((fuel Int) (t Expr) (cenv Env))
+                      (and (= (call P false fuel f tps (Nil) (Cons x (Cons y (Nil)))) (Ok (PropV t cenv)))
+                        (prop-holds P cenv t))))
+                  (_ false)))
+              (_ false))))
         ((None) (match b ((ADTV d _ ys) (and (= c d) (all-ext-equal P xs ys))) (_ false)))))
     (_ (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))))
 
@@ -5422,8 +5437,9 @@ the part that the types of functions require (`congruent`): function values
 give equal results on equal arguments. Neither the semantics nor Inox's checks
 give the rest:
 
-- the equivalence of each quotient gives a boolean on all representations and
-  is reflexive, symmetric and transitive, and holds of equal representations;
+- the equivalence of each quotient gives a boolean on all representations, or a
+  proposition that holds or fails on all of them, and is reflexive, symmetric
+  and transitive, and holds of equal representations;
 - a representation that is read of a value is only passed to functions, and to
   the fields of constructors, that have a law: on equivalent representations
   and equal other arguments, they give equal results, or equivalent ones for a
