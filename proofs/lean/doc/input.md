@@ -491,7 +491,6 @@ the certificate check doesn't use `varsOf`.
 
 - variables of functions that take functions, of functions whose results are datatypes that hold
   functions, and of maps and sets of functions or of datatypes that hold some;
-- datatypes that hold functions and have function fields whose types mention the type parameters of the sort;
 - sorts with an equality of their own that have type parameters or function fields;
 - functions and lambdas with type parameters, and functions with contracts;
 - uninterpreted functions whose types have type parameters;

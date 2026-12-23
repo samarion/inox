@@ -444,19 +444,17 @@ private theorem fields_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → 
         (by rw [resolve_field hO hl (by rw [erase_enc, hB]), fieldAt_enc N hB])
       rwa [t] at d
 
-/-- A value of a sort that checks is built by a constructor of the sort, at the type arguments, with
-fields that check. -/
-theorem adt_checks {s c : Id} {tparams : List Id} {tps vtps : List Ty} {xs : List Value}
-    {I : Option Id} (hs : SortDef P s tparams I)
-    (h : ValChecks O P gt (.ADTType s tps) (.ADTV c vtps xs)) :
+/-- A value of a sort that `value_checks` accepts is built by a constructor of the sort, at the type
+arguments, with fields that it accepts. -/
+theorem adt_checks_at {L : List LambdaEntry} {s c : Id} {tparams : List Id} {tps vtps : List Ty}
+    {xs : List Value} {I : Option Id} (hs : SortDef P s tparams I)
+    (h : value_checks O P gt L (.ADTType s tps) (.ADTV c vtps xs) = true) :
     ∃ fields, CtorDef P c s fields ∧ vtps = erase_all tps ∧
-      ValChecks O P gt (.TupleType (erase_all (subst_types (zip_params tparams tps)
-        (param_types fields)))) (.TupleV xs) := by
+      value_checks O P gt L (.TupleType (erase_all (subst_types (zip_params tparams tps)
+        (param_types fields)))) (.TupleV xs) = true := by
   cases P with
   | Program fs cs ss is eqs ft =>
   obtain ⟨s3, eqf, hs⟩ := hs
-  obtain ⟨L, w, hw, h⟩ := h
-  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   simp only [value_checks, field_types, hs] at h
   cases hl : lookup_ctor cs c
   case Ok d =>
@@ -467,10 +465,21 @@ theorem adt_checks {s c : Id} {tparams : List Id} {tps vtps : List Ty} {xs : Lis
       by_cases har : same_arity tparams tps = true
       case neg => simp [har] at h
       simp only [har, and_self, dite_true, Bool.and_eq_true, decide_eq_true_eq] at h
-      exact ⟨fields, ⟨c1, hl⟩, h.1.1, L, .TupleV ws, (Inox.Equivalent.eqv_iff _ _).2 ⟨ws, rfl, hE⟩,
-        by simpa only [value_checks] using h.2⟩
+      exact ⟨fields, ⟨c1, hl⟩, h.1.1, by simpa only [value_checks] using h.2⟩
     · simp [he] at h
   all_goals simp [hl] at h
+
+/-- `adt_checks_at`, of the values that check (`ValChecks`). -/
+theorem adt_checks {s c : Id} {tparams : List Id} {tps vtps : List Ty} {xs : List Value}
+    {I : Option Id} (hs : SortDef P s tparams I)
+    (h : ValChecks O P gt (.ADTType s tps) (.ADTV c vtps xs)) :
+    ∃ fields, CtorDef P c s fields ∧ vtps = erase_all tps ∧
+      ValChecks O P gt (.TupleType (erase_all (subst_types (zip_params tparams tps)
+        (param_types fields)))) (.TupleV xs) := by
+  obtain ⟨L, w, hw, h⟩ := h
+  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
+  obtain ⟨fields, h1, h2, h3⟩ := adt_checks_at hs h
+  exact ⟨fields, h1, h2, L, .TupleV ws, (Inox.Equivalent.eqv_iff _ _).2 ⟨ws, rfl, hE⟩, h3⟩
 
 /-- The values of the encoded program that relate at the kind of a type of `Checked` and check at what
 the encoder makes of it are of that type, where those that relate to the elements `i` of `Checked`
