@@ -11204,7 +11204,7 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   · next k0 hk =>
     obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
     cases h
-    exact guardUp_ek hO hTW hTQ hD hF hPD rfl
+    exact guardUp_ek hO hTW hTQ hD hF hPD rfl codesT_plain
       (fun _ _ _ he _ _ ht => linkInsts_wit.ofTy hO hTW (fun _ hs => (witData_spec hs).2) he ht)
       (linkInsts_wit.dataOnto hO hTQ hC.ctorInj hrm hU codesT_plain fun _ => trivial) linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
       (fun _ _ _ he => dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he))
@@ -11238,7 +11238,7 @@ theorem guardUp_free_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermStep
   obtain ⟨k0, hk, -⟩ := Option.map_eq_some_iff.mp h'
   simp only [Bool.and_eq_true] at hc
   have hfn := fnOnto_link (L := L) (cd := cd) hO hTW
-  exact guardUp_free hO hTW hTQ hfn (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial) hC.ctorInj hrmF hfn (fnK_spec hk).1 hU)
+  exact guardUp_free hO hTW hTQ codesT_plain hfn (dataOnto_kf hO hTQ codesT_plain (fun _ => trivial) hC.ctorInj hrmF hfn (fnK_spec hk).1 hU)
     hC.ctorInj (fun _ _ => codeTy_clo) (fun F g v hg hc => by rw [cgFn_dTy hg]; exact codeTy_tcv hc) h
     (sortTyped_wf hO hD hLrefs hc.1.2)
 

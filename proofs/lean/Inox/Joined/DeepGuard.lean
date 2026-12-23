@@ -160,7 +160,7 @@ theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
   rw [fnCodes_none hg] at h
   obtain ⟨u', he, hu', k', -, u, hu, huk⟩ := typingGB_retype hfn hs h
   have hw : HasV D (retype D A v') A :=
-    hasV_retype hD hDk hr hFA (fun U hU => by cases hU; exact tv) hvk
+    hasV_retype hD hDk hr hFA (fun U hU => by cases hU; exact tv) codesT_plain hvk
   have hu' := hu' hw
   have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)).mp he
   rw [canonD_retype] at hc

@@ -87,7 +87,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
   have htc : TCV O R.program (erase T) v := tcv_of_clTy hO hTW hclT ht
   have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
   have hvw : VK (L.sig R).cmap (codesT O R.program cd) k v w (linkCT O cd R L) :=
-    kA_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) (cg := L.cgFn R) hO hTP hrp (hU _) hfn hK
+    kA_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) (cg := L.cgFn R) hO hTP codesT_plain (hU _) hfn hK
       hEl.fo foA_spec
       (fun s Us _ h => by
         obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf (hdk s Us h); exact hE) hEl.1
@@ -122,7 +122,7 @@ omit [FunTyping] [FunCodes] in
 sort that `T` is lowered to is what a value of the kind along `T` is lowered to (`kA_onto`), one that
 Inox types (`typesTcv_has`). -/
 theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
-    (hTP : O.TypingWF P) {Cd : Vals} {C : Codes} {CT : DCodes} {r : TermSteps}
+    (hTP : O.TypingWF P) {Cd : Vals} {C : Codes} (hrp : C.Plain) {CT : DCodes} {r : TermSteps}
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R))
     (hU : ∀ n, DataOnto O P (L.sig R).cmap C Cd CT L.τ L.τs L.kfdom L.nmE (L.sig R).eqSorts
       (L.ontoKf R r) L.μ n)
