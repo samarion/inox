@@ -112,6 +112,9 @@ theorem adt_check {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     (hr : Rel O P N R E T0 S (kindOf K (.ADTType s tps)) (.ADTV c vtps xs) (.ADTV c tps' xs'))
     (hq : equality_ok ss gt0 s tps fts = true → ∀ fts', erase_all fts' = encTys N (erase_all fts) →
       equality_ok ss' g s (encTys N (erase_all tps)) fts' = true)
+    (hE : (!sort_has_equality ss s || eq_types ss (eq_sorts cs ss true) true (erase_all fts)) = true →
+      (!sort_has_equality ss' s ||
+        eq_types ss' (eq_sorts cs' ss' true) true (encTys N (erase_all fts))) = true)
     (h : ∀ p ∈ (erase_all fts).zip xs',
       value_checks O (.Program fs' cs' ss' is2 eqv2 ft2) g L' (encTy N (erase p.1)) p.2 = true) :
     value_checks O (.Program fs' cs' ss' is2 eqv2 ft2) g L' (encTy N (erase (.ADTType s tps)))
@@ -119,7 +122,7 @@ theorem adt_check {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   have hc' := hc
   rw [value_checks] at hc'
   simp only [hf, Bool.and_eq_true, decide_eq_true_eq] at hc'
-  obtain ⟨⟨rfl, hqk⟩, hvs⟩ := hc'
+  obtain ⟨⟨rfl, hqk, hek⟩, hvs⟩ := hc'
   obtain ⟨htps, hlen⟩ := rel_adt_tps hr
   subst htps
   obtain ⟨fts0, hf0, he0⟩ := field_types_erase hf
@@ -128,7 +131,7 @@ theorem adt_check {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   rw [value_checks]
   simp only [hf', Bool.and_eq_true, decide_eq_true_eq]
   refine ⟨⟨by rw [erase_all_enc, erase_all_erase_all],
-    hq hqk _ (by rw [erase_all_enc, he0])⟩, ?_⟩
+    hq hqk _ (by rw [erase_all_enc, he0]), by rw [erase_all_enc, he0]; exact hE hek⟩, ?_⟩
   rw [erase_all_enc, he0]
   have := values_check_enc (O := O) (N := N) (P' := .Program fs' cs' ss' is2 eqv2 ft2) (gt' := g)
     (L' := L') (ts := erase_all fts) (xs' := xs')

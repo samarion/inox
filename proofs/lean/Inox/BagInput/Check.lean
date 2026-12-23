@@ -121,9 +121,10 @@ def queriesOk : List Expr → List Expr → List (Expr × Expr) → Bool
     Inox.Lowered.exprEq 1000 p.1 q && Inox.Lowered.exprEq 1000 p.2 q' && queriesOk r0 re rc
   | _, _, _ => false
 
-/-- The uninterpreted functions of the encoded input: that of the encoder of merges of maps, if any. -/
+/-- The uninterpreted functions of the encoded input: that of the encoder of merges of maps, if any, and
+those of the coverage. -/
 def unintsOk (S : CSig) (Re : InputRead) : Bool :=
-  Re.unintTys.all fun u => match S.merge with
+  Re.unintTys.all fun u => S.unint.any (·.1 == u.1) || match S.merge with
     | some (_, g) => u.1 == g
     | none => false
 

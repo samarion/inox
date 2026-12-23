@@ -97,7 +97,7 @@ theorem sim_adt (W : Two O P S GT σ Γ tys vs vs') {c : Id} {tps : List Ty} {es
         obtain ⟨f, hf⟩ := Option.ne_none_iff_exists'.1 hne
         simp only [sortEq_of_ctorTys hF hf, Bool.not_true, Bool.false_or] at hce
         have := vr_eq _ (Nat.lt_succ_self _) (VR.tuple hx) (.tuple hX)
-          (by rw [eqTy]; exact eqTys_erase hce)
+          (by rw [eqTy]; exact hce)
         cases this; rfl
       obtain ⟨Fs', hF', he⟩ := ctorTys_erase hF
       have hA : ∀ {t : List Ty}, VR O P S (.ADTV c t xs) (.ADTV c t ys) := .adt hx hyx

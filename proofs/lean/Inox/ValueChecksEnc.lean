@@ -224,7 +224,7 @@ theorem entries_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntr
   | nil =>
     intro _
     simp [encodeEntries, value_checks, field_types, hleaf, hbag, subst_types, param_types,
-      erase_all, hA, values_check, equality_ok, same_arity]
+      erase_all, hA, values_check, equality_ok, same_arity, sort_has_equality]
   | cons e ys ih =>
     obtain ⟨y, n⟩ := e
     intro h
@@ -232,8 +232,8 @@ theorem entries_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntr
     have hys := ih fun z m hz => h z m (List.mem_cons_of_mem _ hz)
     simp only [encodeEntries] at hys ⊢
     simp [value_checks, field_types, hnode, helem, hbag, subst_types, param_types, subst_type,
-      zip_params, ctx_type, erase_all, erase, hA, values_check, hy, hys, equality_ok, same_arity, value_in_range,
-      base_value]
+      zip_params, ctx_type, erase_all, erase, hA, values_check, hy, hys, equality_ok, same_arity, sort_has_equality,
+      value_in_range, base_value]
 
 /-- The elements on the right of entries that relate. -/
 theorem entriesRel_right {Q : Value → Prop} : ∀ {xs ys : List BagEntry},
@@ -250,13 +250,14 @@ theorem rel_bag_ty {i : Nat} {t : Ty} {xs : List BagEntry} {v' : Value}
   | bag _ _ _ _ _ _ _ _ ht _ => exact ht
 
 /-- The encoding of a bag whose encoded elements are checked, in a program with the datatypes of the
-encoder, where the type of the elements of the bags is erased. -/
+encoder, where the type of the elements of the bags is erased and their trees have an equality. -/
 theorem bag_check {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) (hW : HasWrap N eq P)
     {Ps : Program} {gt0 : List Instance} {L0 : List LambdaEntry} {gt' : List Instance}
     {L' : List LambdaEntry} {u t : Ty} {xs ys : List BagEntry}
     (hT : erase (T0 (K.bag (erase u))) = T0 (K.bag (erase u)))
     (hQ : equality_ok (program_sorts P) gt' N.wbag [encTy N (erase u)]
       [.ADTType N.bag [encTy N (erase u)]] = true)
+    (hE : bag_elem_type P (.ADTType N.bag [encTy N (erase u)]) = true)
     (hc : value_checks O Ps gt0 L0 (.BagType u) (.BagV t xs) = true)
     (hys : EntriesRel (fun _ y => value_checks O P gt' L' (encTy N (erase u)) y = true) xs ys)
     (hr : Rel O P N R E T0 S (kindOf K (.BagType u)) (.BagV t xs)
@@ -275,10 +276,11 @@ theorem bag_check {inv bi eq : Id} (hP : HasBags N P) (hS : HasSort N inv bi P) 
   | Program fs cs ss is eqs ft =>
   obtain ⟨hwrap, hwbag⟩ := hW
   simp only [program_sorts] at hQ
+  simp only [bag_elem_type] at hE
   simp only [erase, encTy]
   rw [value_checks]
   simp [field_types, hwrap, hwbag, subst_types, param_types, subst_type, zip_params, ctx_type,
-    erase_all, erase, hA, values_check, htr, hQ, same_arity]
+    erase_all, erase, hA, values_check, htr, hQ, hE, same_arity, eq_types]
 
 /-! ## Contexts of the variables that a closure reads -/
 

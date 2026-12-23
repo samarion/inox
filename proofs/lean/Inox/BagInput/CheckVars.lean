@@ -1,0 +1,108 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+-- SPDX-License-Identifier: Apache-2.0
+import Inox.BagInput.UnintInterps
+
+/-!
+# The check of inputs with bags whose variables are functions
+
+`checkVars` computes the hypotheses of `solution_vars` and of the typing of the interpretations of the
+encoded input, and `no_solution_of_checkVars` gives that the input has no solution where the encoded input
+has none.
+-/
+
+namespace Inox.BagInput
+
+open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.MergeTyped
+
+section
+variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
+
+/-- The computed hypotheses of `no_solution_of_checkVars`, each with its name. -/
+def varsChecks (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) :
+    List (String × Bool) :=
+  [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
+    ("the elements of bags are those of the coverage", sigOfCheck C),
+    ("the definitions fit the coverage", fitCheck C R0),
+    ("the kinds of the types of functions are those of the coverage", fnsForwardCheck C),
+    ("the types of functions are of types of the input", fnKindsDeclaredCheck C R0),
+    ("the input doesn't use the datatype of the encoder", plainCheck C.names R0),
+    ("the sorts have the type parameters of the coverage", sortArityCheck C R0),
+    ("the input declares its types", declCheck R0),
+    ("the encoder's functions on bags are as defined",
+      bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program),
+    ("the encoder's equality of bags is as defined",
+      eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs),
+    ("the definitions of the encoded input are encodings",
+      progFitCheck C.names L.inv L.bi R0.program Re.program G0),
+    ("the values of the elements of functions are typed", ownCheck C R0 Re ownFuel),
+    ("the values of the elements of quantifiers are typed", elemsCheck C R0 Re ownFuel),
+    ("no quantifier ranges over functions", C.sig.fns.isEmpty),
+    ("functions are total in both or neither", R0.total == Re.total),
+    ("the programs differ", R0.ctors.length != Re.ctors.length),
+    ("the interpretations of uninterpreted functions are typed", unintInterpsCheck C R0 Re),
+    ("the lambdas of the input are pure where it has uninterpreted functions",
+      C.sig.unint.isEmpty || LC.certs.all fun p => match p.1 with
+        | .LambdaEntry _ b _ => pure_expr R0.sorts b),
+    ("the functions of the signature are total", varSigCheck C R0.program),
+    ("the functions of the variables have encodings", varFnsCheck C),
+    ("the datatypes that hold functions have encodings", varSortsCheck C R0.program Re.program),
+    ("the lambdas of the input have encodings",
+      lamsEncCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re LC.inst LC.instE LC.entries LC.certs)]
+
+/-- Whether the hypotheses of `no_solution_of_checkVars` that are computed hold. -/
+def checkVars (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) :
+    Bool :=
+  (varsChecks L C G0 LC R0 Re).all (·.2)
+
+/-- **`checkVars` decides that the input, whose variables may be functions, has no solution where the
+encoded input has none** under the oracles that admit every function. What is left is about evaluation and
+the oracle, not about the certificate: the lambdas that the oracle lists for the input are those of
+the certificate (`O.LamsIn`), the interpretations of the input are typed (`InterpsTyped`), and evaluation keeps closures admissible in the encoded program
+(`VarKeeps`). -/
+theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
+    (hTW : ∀ Q, O.TypingWF Q) (hok : C.Ok) (hi : Re.interps = allInterps C R0 Re)
+    {G0 : List Instance} {LC : LamsCert} (h : checkVars L C G0 LC R0 Re = true)
+    (hL : O.LamsIn R0.program (LC.certs.map Prod.fst)) (hit : InputRead.InterpsTyped O R0) {plain : Ty → Prop}
+    (hk : VarKeeps (varOracle O C R0 Re LC.entries) C R0 Re plain)
+    (hno : ∀ O1 : Oracle, O1.Sound → (∀ Q, O1.TypingWF Q) → O1.Respects → O1.ExtCoherent →
+      InputRead.InterpsTyped O1 Re → ∀ vs, ¬ InputSolution O1 Re vs) :
+    ∀ vs, ¬ InputSolution O R0 vs := by
+  have hTA : O.Answered := (hTW R0.program).toAnswered
+  simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
+    List.isEmpty_iff, beq_iff_eq, bne_iff_ne] at h
+  obtain ⟨h, hc, hfit, hfc, hfd, hpl, har, hdc, hb, hef, hpf, how, hel, hfns, htot, hlen, hm, hlp, hsc, hvc,
+    hvs, hls⟩ := h
+  have hne : R0.program ≠ Re.program := fun e => hlen (by
+    simp only [InputRead.program, Program.Program.injEq] at e
+    rw [e.2.1])
+  have hi' := allInterps_merges hi
+  have hP : C.sig.unint ≠ [] → O.LamsPure R0 := fun hu ps b ctx hl => by
+    simp only [Bool.or_eq_true, List.isEmpty_iff, List.all_eq_true] at hlp
+    obtain ⟨p, hp, e⟩ := List.mem_map.1 (hL ps b ctx hl)
+    have := hlp.resolve_left hu p hp
+    obtain ⟨e1, e2⟩ := p
+    cases e
+    exact this
+  have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checks hO (hTW _) hok h hi' hc hfc
+    hfd hfit hpl har hdc hb hpf hef
+    fun _ hgt => lamsEnc_of_check hO hTA hok h hi' hc (plainCheck_sort hpl) hb hpf hef hls hL hgt
+  have hW1 : ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun Q =>
+    varOracle_typingWF hO hTA hR hne (hTW Q)
+  have h1 : (varOracle O C R0 Re LC.entries).Sound := encOracle_sound hO hTA hR hne
+  intro vs hs
+  have hs' : Solves O R0 vs := by
+    simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
+    obtain ⟨hty, hq⟩ := hs
+    have e : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
+      simp [InputRead.tyOf, h.1.1.1.1.2]
+    rw [e] at hty
+    exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
+  obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc (unintsAt_of hO hTA hok h hi hc hfit hpl har hdc hb hpf hef hm hit hP) hne htot
+    hfns hsc hvc hvs (sigOfCheck_sound hc).2.1 how hel hf hk hs'
+  exact hno _ h1 hW1 (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
+    (allInterps_typed hO hTA hR hTW hok h hi hc hfit hpl har hdc hb hpf hef hne htot hsc
+      (sigOfCheck_sound hc).2.1 how hel hf hk hm hit hP) vs' hs1
+
+end
+
+end Inox.BagInput
