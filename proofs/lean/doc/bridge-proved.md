@@ -859,5 +859,13 @@ models, so the program has no refinements where the certificate has predicates
 (`propsOk`, which `reachedCheckU` checks). The steps of the check cover nothing
 from the equations of the predicates (`funEqs`), nor from the base clauses and
 the expressions of the query that are propositions (`plainBase`, `plainQuery`):
-their facts are trusted. The theorems of the input (`Inox/Joined`) still take a
-certificate without predicates (`plainCheck`).
+their facts are trusted.
+
+The theorems of the input (`Inox/Joined`, `Inox/Certify`) take a certificate whose expressions of the
+query are of `QTy` and whose base clauses are their translations, as without predicates, but whose
+equations may define predicates (`predsCheck`, `Inox/Joined/LinkPreds.lean`). The program of a linked
+query refines the fields of its constructors as the input does, so the quantifiers of the bodies of
+the predicates range over the values of the models only where their parameters are of types that
+reach no refined field (`linkQuants`, `bindsPlain`), or where the input has no refinements; the calls
+of the predicates then agree with the intended model (`pcallsOk_star_of`). The reader gives a
+predicate of the input the kind of any value (`.any`), at which propositions are lowered.

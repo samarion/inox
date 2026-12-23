@@ -152,7 +152,8 @@ def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) 
   let L := L0.addWits ws
   (match firstFailing [
       ("the types of its function variables are not read", fun _ => R.funTysOk),
-      ("the query has predicates", fun _ => plainCheck r),
+      ("a predicate quantifies over refined values, or the query has propositions",
+        fun _ => predsCheck (Inox.Joined.linkQuants R r L) r),
       ("the input is not linked with the query", fun _ => Inox.Joined.linkCheck R r L),
       ("the refinements of the fields of Logos are not those of the input", fun _ =>
         Inox.Joined.typedCheck R r L),
