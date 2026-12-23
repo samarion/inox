@@ -769,6 +769,11 @@ theorem erase_mergeTy {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true) {
     erase (mergeTy K V s x y m a b) = mergeFnTy K V := by
   simp [mergeTy, mergeFnTy, erase, erase_params, erase_key hK, erase_key hV]
 
+/-- The oracle admits the merges of maps in `P`, at their type. -/
+def MergeAdm (O : Oracle) (P : Program) (K V : Ty) : Prop :=
+  ∀ m a b : Id, m ≠ a → m ≠ b → a ≠ b → O.admits P (mergeFnTy K V)
+    (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) = true
+
 /-- The interpretation type checks at the type of the function, whatever the lambdas `L`. -/
 theorem admissible_merge {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true) {x y m0 a0 b0 : Id}
     {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (P : Program) (L : List LambdaEntry) :
@@ -1158,9 +1163,8 @@ theorem det_congruent_merge {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = tru
         exact ey k
     · simp [hl]
 
-/-- Inox types the interpretation at the type of the function, where the oracle admits the
-closures of its type. -/
-theorem det_has_type_merge {K V s : Ty} (hadm : ∀ v, O.admits P (mergeFnTy K V) v = true) (hK : keyTy K = true)
+/-- Inox types the interpretation at the type of the function, where the oracle admits it. -/
+theorem det_has_type_merge {K V s : Ty} (hadm : MergeAdm O P K V) (hK : keyTy K = true)
     (hV : keyTy V = true) (hs : subKey s K = true) {x y m0 a0 b0 m a b : Id} (hma : m ≠ a)
     (hmb : m ≠ b) (hab : a ≠ b) (hxy : x ≠ y) (hxm : x ≠ m0) (hxa : x ≠ a0) (hxb : x ≠ b0)
     (hym : y ≠ m0) (hya : y ≠ a0) (hyb : y ≠ b0) (hma0 : m0 ≠ a0) (hmb0 : m0 ≠ b0)
@@ -1176,7 +1180,7 @@ theorem det_has_type_merge {K V s : Ty} (hadm : ∀ v, O.admits P (mergeFnTy K V
       hK hV hma hmb hab P (O.lambdas P)
     have ec := hqa _ _ (det_congruent_merge hO (P := P) hK hV hma hmb hab)
     simp only [Oracle.rhsWith]
-    simp only [env_types, Bridge.resolve_empty hO, admitted, ea, erase_mergeTy hK hV, hadm, Bool.or_true, Bool.and_true]
+    simp only [env_types, Bridge.resolve_empty hO, admitted, ea, erase_mergeTy hK hV, hadm m a b hma hmb hab, Bool.or_true, Bool.and_true]
     rw [mergeTy_eq]
     simp [e1, e2, ec, erase_mergeParams hO hK hV, erase_mergeParams_all hO hK hV]
 
@@ -1201,9 +1205,9 @@ theorem ofTy_kinds {cs : List Constructor} {ss : List ADTSort} {K V : Ty} (hK : 
   exact ⟨fun k hk' => ofTy_kind hK (h k hk'), fun ⟨a, b⟩ he => ofTy_kind hK (hk a b he)⟩
 
 /-- The interpretation is a function value of the type of the function, as `FunTyped` asks, where
-the oracle admits the closures of its type. -/
+the oracle admits it. -/
 theorem funTyped_merge {R : InputRead} {K V s : Ty}
-    (hadm : ∀ v, O.admits R.program (mergeFnTy K V) v = true)
+    (hadm : MergeAdm O R.program K V)
     (hK : keyTy K = true) (hV : keyTy V = true) (hs : subKey s K = true) {x y m0 a0 b0 m a b : Id}
     (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (hxy : x ≠ y) (hxm : x ≠ m0) (hxa : x ≠ a0)
     (hxb : x ≠ b0) (hym : y ≠ m0) (hya : y ≠ a0) (hyb : y ≠ b0) (hma0 : m0 ≠ a0) (hmb0 : m0 ≠ b0)
@@ -1211,7 +1215,7 @@ theorem funTyped_merge {R : InputRead} {K V s : Ty}
     FunTyped O R (mergeTy K V s x y m0 a0 b0)
       (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) := by
   refine ⟨?_, ?_⟩
-  · simp only [admitted, admissible_merge hK hV hma hmb hab, erase_mergeTy hK hV, hadm, Bool.or_true, Bool.true_and]
+  · simp only [admitted, admissible_merge hK hV hma hmb hab, erase_mergeTy hK hV, hadm m a b hma hmb hab, Bool.or_true, Bool.true_and]
   rw [mergeTy_eq]
   refine ⟨⟨_, _, _, rfl, ?_⟩, ?_⟩
   · simp only [env_types, erase_mergeParams_all hO hK hV, erase_mergeParams hO hK hV]
@@ -1289,7 +1293,7 @@ theorem tyAt_mergeTy (σ : List (Id × Ty)) (K V s : Ty) (x y m a b : Id) :
 of each interpretation: where the type `T` of the function passes `mergeTyOk`, the closure that
 the interpretation is at `T` is a function value of `T` for `FunTyped`, and Inox types it so. -/
 theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} 
-    (hadm : ∀ K V v, O.admits R.program (mergeFnTy K V) v = true) {T : Ty}
+    (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O R.program K V) {T : Ty}
     (hT : mergeTyOk T = true) (σ : List (Id × Ty)) {m a b : Id} (hn : [m, a, b].Nodup) :
     let T' := tyAt σ T
     FunTyped O R T' (interpClosure T' [m, a, b] (mergeBody m a b)) ∧
@@ -1300,8 +1304,8 @@ theorem mergeInterp_typed (hO : O.Sound) {R : InputRead}
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
   obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
   simp only [tyAt_mergeTy, interpClosure_merge]
-  exact ⟨funTyped_merge hO (hadm _ _) hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0,
-    hO.det (det_has_type_merge hO (hadm _ _) hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb
+  exact ⟨funTyped_merge hO (hadm _ _ hK hV) hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0,
+    hO.det (det_has_type_merge hO (hadm _ _ hK hV) hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb
       hma0 hmb0 hab0)⟩
 
 /-! ## Inputs whose uninterpreted functions are those of merges -/
@@ -1329,7 +1333,7 @@ def interpsTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
   R.unintTys.all (fun u => !u.2.1.isEmpty && mergeTyOk u.2.2) && is.all mergeInterpOk
 
 theorem interpsTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation}
-    (hadm : ∀ K V v, O.admits { R with interps := is }.program (mergeFnTy K V) v = true)
+    (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O { R with interps := is }.program K V)
     (h : interpsTypedCheck R is = true) :
     InputRead.InterpsTyped O { R with interps := is } := by
   simp only [interpsTypedCheck, Bool.and_eq_true, List.all_eq_true] at h

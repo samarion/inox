@@ -206,20 +206,15 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     {vs : List Value} (hs : Solves O R0 vs) :
     ∃ O1 : Oracle, O1.Sound ∧ O1.Answered ∧ O1.Respects ∧ O1.ExtCoherent ∧
       O1.AdmitsLams Re.program es ∧
-      (∀ t v, (∀ T k, (T, k) ∈ C.fnKinds → t ≠ encTy C.names T) → O1.admits Re.program t v = true) ∧
+      O1.admits Re.program = encAdmits O R0.program Re.program C.names (relAt O C R0 Re)
+        (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) C.fnKinds Re.program ∧
       ∃ vs', InputSolution O1 Re vs' := by
   obtain ⟨hcl, hG, hk, -, ht, hpk, hak, hna⟩ := fnsCheck_sound hfc
   have hsame : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
-    encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, fun t v ht => ?_,
+    encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, rfl,
     solution_fns hO hTW hR hok h hi hc hU hne htot hpk hak hna hf he hs⟩
-  swap
-  · show encAdmits O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
-      (elemsAt C) (fun _ => False) (sigOf C) C.fnKinds Re.program t v = true
-    unfold encAdmits
-    rw [ite_eq_right fun ⟨_, T, k, hm, e⟩ => ht T k hm e]
-    exact hTWF.admits t v
   exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hi hc hU hne htot ht) hS hcl (fnKindsIbCheck_sound hG)
     (fnKinds_admits hO hTW hR hok h hi hc hne hf hS (tysAt_cover hO hTW hok h hi hc) hk)
     (tysAt_cover hO hTW hok h hi hc)
