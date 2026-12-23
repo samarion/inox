@@ -1586,7 +1586,6 @@ theorem linkPred_interps : linkPred { R with interps := is } r L = linkPred R r 
 theorem linkKindTo_interps : linkKindTo { R with interps := is } r L = linkKindTo R r L := by
   unfold linkKindTo
   rw [linkPred_interps]
-  rfl
 
 theorem linkBuild_interps : linkBuild { R with interps := is } r L V = linkBuild R r L V := by
   unfold linkBuild
