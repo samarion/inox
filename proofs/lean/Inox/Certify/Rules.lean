@@ -1180,19 +1180,55 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
     ← Inox.Rules.enablesEqB_eq_P r X, ← Inox.Rules.equalityI_eq_P r X]
   simp only [Inox.Rules.ruleCtx]
 
+/-- `teOf`, given the calls `J` of `valuesOf`. -/
+def teOfWith (J : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
+  let V := linkVals R r L J
+  let c := knownBuild R r L V (typedAll R r L J (codeFailTerms r L V ((lamTab R r L).run.map (·.code)))
+    (lamRefs R r L) [])
+  { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsX c,
+    alts := linkAlts R r L V, vals := J, call := codeFailCall r L }
+
+/-- `intendedX`, given what `valuesOf` and `teOf` read from the certificate. -/
+def intendedXWith (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
+    (r : TermSteps) (L : Link) : List SmtTerm :=
+  let (J, K) := JK
+  let V := linkVals R r L J
+  let E := defClauses r J K
+  let T := (lamTab R r L).run
+  let B := codeFailTerms r L V (T.map (·.code))
+  let ws := witsOf R r L
+  let ks := (ws.map (·.t.z)).eraseDups
+  let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L)
+  withSel <| typedAppsX R r L J B ws gs ++
+    ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
+      (typsX (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
+        (codeFailClauses R r L V J T ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
+          (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
+          constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
+    (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r te ++
+      ((if ks.isEmpty then [] else altInstClauses r te ks ++ failInstClauses r te ks) ++
+        codeArgClauses R r L J gs ws)))
+
+theorem teOfWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
+    teOfWith (valuesOf R r L).1 R r L = teOf R r L := rfl
+
+theorem intendedXWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
+    intendedXWith (valuesOf R r L) (teOf R r L) R r L = intendedX R r L := rfl
+
 /-- What `k` makes of the clauses that hold in the intended models (`intendedX`, `silentX`, `lamFailX`) and of the check
 whether a rule covers a fact (`coveredITExt`), which read the certificate once rather than once for each fact. -/
 def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
     (k : List SmtTerm → (Term → Bool) → α) : α :=
   let Rf := L.refinements R
   let typed := L.fnT.isEmpty
-  let X := intendedX R r L
+  let JK := valuesOf R r L
+  let te := teOfWith JK.1 R r L
+  let X := intendedXWith JK te R r L
   let c := Inox.Rules.coverITX r Rf typed X
   let fo := noFunSigsCheck (dataOf r) (sigsR r)
   let rc := Inox.Rules.ruleCtx r X
   let ids := eqIdsOf r
   let T := lamTab R r L
-  let te := teOf R r L
   let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
   k (X ++ silentX r ++ Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail)
     fun t => coveredITExtWith c rc fo ids r Rf typed T Jl t te
@@ -1205,7 +1241,8 @@ def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 
 @[csimp] theorem rulesCheck_eq_once : @rulesCheck = @rulesCheckOnce := by
   funext R r L
-  simp only [rulesCheck, rulesCheckOnce, withCovered, coveredITExtWith_eq, lamFailX]
+  simp only [rulesCheck, rulesCheckOnce, withCovered, teOfWith_eq, intendedXWith_eq, coveredITExtWith_eq,
+    lamFailX]
 
 theorem rulesCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     rulesCheck { R with interps := is } r L = rulesCheck R r L := by
