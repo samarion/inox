@@ -6238,7 +6238,7 @@ codes of function values at the type of their kind, and at the other kinds the v
 lowered to (`XRel`). The closures of the query that `fnVarOk` names have the parameters `fnParams`
 (`hCan`), and the ordinary lowering is sound (`hLow`). -/
 theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hEC : O.ExtCoherent) {L : Link} {all : Bool} {D : List Data} {Sq : List Sig}
+    {L : Link} {all : Bool} {D : List Data} {Sq : List Sig}
     {Γt : List (Id × Ty)} {G : Graph} {Pq : Program} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env}
     (hCan : ∀ y v, fnVarOk R L Γt y = true → lookup_var (env_vars env') y = .Ok v →
@@ -15776,7 +15776,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m
             (Env.Env [] bsX) a' = .Ok v' := by
       intro all bsX hga hlX B Γ Δ vars a a' k f v h0 hE hΔ hk hv
-      exact fkE_rel hO hTW hEC (hCanX bsX hlX) (hσX all bsX hga hlX)
+      exact fkE_rel hO hTW (hCanX bsX hlX) (hσX all bsX hga hlX)
         (fun v hv hlc => by
           obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF
             hLamC hInl hRef hMerge hBase (fun _ _ => rfl) hPS rfl f.toNat
