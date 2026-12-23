@@ -337,12 +337,13 @@ partial def annotate (N : Names) (tin tout : Table) (i e : Sexp) : Sexp :=
 def CSig.noPreds (S : CSig) : CSig := { S with preds := [] }
 
 /-- The signature of the predicates of refined types: with the functions `fs` and those of `gs`, which have
-values in the input where their encodings do, and without predicates. -/
+values in the input where their encodings do, and without predicates. Their truth may read any answers,
+so they assume no proposition. -/
 def CSig.low (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List Ty)) : CSig :=
   { S with
     funs := S.funs.filter fun e => fs.contains (e.1, e.2.1)
     funsAt := S.funsAt.filter fun e => gs.any fun g => g.1 == e.1 && tysEq g.2 e.2.1
-    unint := [], flat := [], totalFns := true, total := fs, totalAt := gs, preds := []
+    unint := [], flat := [], totalFns := true, asms := false, total := fs, totalAt := gs, preds := []
     fns := [] }
 
 /-- The signature `CSig.low`, without quantifiers over the types of elements, for the invariants of sorts and
@@ -600,8 +601,8 @@ def Coverage.none (n : Nat) (why : String) : Coverage :=
 /-- What the checks give of a coverage. -/
 def Coverage.Ok (C : Coverage) : Prop :=
   sigOk C.sig = true ∧ defsCheck C.names C.sig C.kinds C.defs C.scopes C.scopesAt = true ∧
-    (∀ p ∈ C.covered, encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) false C.vars
-      p.1 p.2 (truthKind (kindOf C.kinds C.sig ⟨C.elems, []⟩ C.vars p.1) p.1 false false) false = true) ∧
+    (∀ p ∈ C.covered, encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) C.sig.asms C.vars
+      p.1 p.2 (truthKind (kindOf C.kinds C.sig ⟨C.elems, []⟩ C.vars p.1) p.1 false C.sig.asms) false = true) ∧
     predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt = true ∧
     invsCheck C.names C.sig (C.sig.bare C.bare C.bareAt) C.elems C.kinds C.defs C.scopes C.scopesAt
       C.ranges C.refs = true ∧
@@ -616,8 +617,8 @@ def gate (C : Coverage) : Coverage :=
         C.ranges C.refs &&
       fnsCheck C.names C.sig C.elems C.own C.fnKinds then
     let covered := C.covered.filter fun p =>
-      encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) false C.vars p.1 p.2
-        (truthKind (kindOf C.kinds C.sig ⟨C.elems, []⟩ C.vars p.1) p.1 false false) false
+      encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) C.sig.asms C.vars p.1 p.2
+        (truthKind (kindOf C.kinds C.sig ⟨C.elems, []⟩ C.vars p.1) p.1 false C.sig.asms) false
     { C with covered := covered, first := if covered.length == C.constraints then none else C.first }
   else Coverage.none C.constraints "its functions are not checked"
 
@@ -1451,8 +1452,8 @@ theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program
   intro p hp
   obtain ⟨n, hn⟩ := hsol p hp
   obtain ⟨m, hm⟩ := encodes_truth hB (sigOk_sound hC.1) (C.funs hC hF) hW
-    (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF)) rfl
-    (encodesCheck_sound (hC.2.2.1 p hp)) (truthKind_ok _ _ _ _) hT hΓ hn
+    (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF))
+    (encodesCheck_sound (hC.2.2.1 p hp)) id (truthKind_ok _ _ _ _) hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 /-- `Coverage.encoded` for the constraints of a certificate that `covers` gives. -/
