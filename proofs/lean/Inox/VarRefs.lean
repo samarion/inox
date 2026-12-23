@@ -67,7 +67,10 @@ def nestSetPred (x y : Id) (T : Ty) (e : Expr) : Nat → Id → Expr
 variables and the predicates of its refinements, and the constraint that these give once they are read. A
 refinement of a primitive sort is `(let y x p)`, several, or those of another sort that `sortTy` reads, are
 the conjunction of such constraints, and a set of refined elements is a set of the base sort whose
-members satisfy the predicate, `(forall ((y B)) (=> (member y x) p))`, also in nested sets. -/
+members satisfy the predicate, `(forall ((y B)) (=> (member y x) p))`, also in nested sets. A tuple
+with refined components, whose predicates may mention the components before them, is the tuple of the
+base sorts, and its constraint binds each named component to its variable around the conjunction of the
+predicates. -/
 def varRefs (sortTy : Sexp → Option Ty) (x : Id) (s : Sexp) :
     Option (Ty × List (String × Sexp) × (List Expr → Expr)) :=
   match s with
@@ -80,6 +83,20 @@ def varRefs (sortTy : Sexp → Option Ty) (x : Id) (s : Sexp) :
         | some T => some T
         | none => sortTy b
       T?.map fun T => (T, rs, fun es => .And ((rs.zip es).map fun (r, e) => .Let r.1 (.Variable x) e))
+  | .expr (.atom "Tuple" :: xs) =>
+    -- a tuple with a refined component is read as the tuple of the base sorts of its components, and
+    -- the refinements as the predicates of its named components, each at the component and those
+    -- before it, which the predicates of the components after them may mention
+    let comps := xs.map fun
+      | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => (some (y, p), base)
+      | .expr [.atom "!", base, .atom ":var", .atom y] => (some (y, .atom "true"), base)
+      | c => (none, c)
+    if !xs.any (fun | .expr [.atom "!", _, .atom ":var", _, .atom ":restrict", _] => true | _ => false)
+    then none else do
+      let Ts ← comps.mapM fun (_, b) => (primTy b).orElse fun _ => sortTy b
+      let named := comps.zipIdx.filterMap fun ((r, _), i) => r.map fun (y, p) => (y, p, i + 1)
+      some (.TupleType Ts, named.map fun (y, p, _) => (y, p), fun es =>
+        named.foldr (fun (y, _, i) e => .Let y (.TupleSelect (.Variable x) i) e) (.And es))
   | .expr [.atom "Set", _] => match peelSetRef s with
     | some (k, base, y, p) => (primTy base).map fun T => (nestSetTy k T, [(y, p)], fun es =>
         nestSetPred x y T (es.headD (.BooleanLiteral true)) k x)

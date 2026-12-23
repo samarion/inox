@@ -1141,7 +1141,7 @@ partial def fnParamPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) 
   | _, _ => []
 
 /-- Whether functions may be parts of the values of the type `t`, other than in the fields of sorts. -/
-def mentionsFns (t : Ty) : Bool := (partsTy t).any fun | .FunctionType _ _ => true | _ => false
+def mentionsFns (t : Ty) : Bool := (partsTy t).any fun | .FunctionType _ _ | .PiType _ _ => true | _ => false
 
 /-- Whether the values of the kind of the type `t` of elements of bags are all of the type: it has no
 types that don't show in the kinds, such as those of bit vectors of a width. -/

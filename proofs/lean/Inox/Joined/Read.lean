@@ -5087,9 +5087,9 @@ def peelPost : Nat → Expr → Option (Expr × List (Id × Expr))
     if y = z then (peelPost n b).map fun (b, qs) => (b, qs ++ [(y, q)]) else none
   | _, _ => none
 
-/-- The refinements of the type mention no variable other than their own: a sort of function
-values whose refinements mention the variable of a parameter is a dependent type, which this
-type doesn't say. -/
+/-- The refinements of the type mention no variable other than their own, or, in a dependent tuple, also
+those of the components before them: a sort of function values whose refinements mention the variable of
+a parameter is a dependent type, which this type doesn't say. -/
 def closedRefs : Nat → Ty → Bool
   | 0, _ => false
   | n + 1, T => match T with
@@ -5099,7 +5099,14 @@ def closedRefs : Nat → Ty → Bool
     | .SetType A | .BagType A => closedRefs n A
     | .MapType K V => closedRefs n K && closedRefs n V
     | .ADTType _ Ts => Ts.all (closedRefs n)
-    | .PiType _ _ | .SigmaType _ _ => false
+    -- a dependent tuple whose refinements of components mention those before them only
+    | .SigmaType ps U =>
+      let top (xs : List Id) (A : Ty) : Bool := match A with
+        | .RefinementType y B p => ownOnly (y :: xs) p && closedRefs n B
+        | A => closedRefs n A
+      let (ok, xs) := ps.foldl (fun (ok, xs) (.Param x A) => (ok && top xs A, x :: xs)) (true, [])
+      ok && top xs U
+    | .PiType _ _ => false
     | _ => true
 
 /-- The predicate of a refinement mentions the variables `xs` only: as `ownOnly`, with selections, and
@@ -5112,7 +5119,9 @@ def predIn (eqs : Bool) (xs : List Id) : Nat → Expr → Bool
     | .Not a | .UMinus a | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ =>
       predIn eqs xs n a
     | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-    | .GreaterEquals a b | .Implies a b | .Assume a b => predIn eqs xs n a && predIn eqs xs n b
+    | .GreaterEquals a b | .Implies a b | .Assume a b
+    | .MultiplicityInBag a b | .BagAdd a b | .BagUnion a b | .BagIntersection a b | .BagDifference a b =>
+      predIn eqs xs n a && predIn eqs xs n b
     | .Equals a b => eqs && predIn eqs xs n a && predIn eqs xs n b
     | .IfExpr a b c => predIn eqs xs n a && predIn eqs xs n b && predIn eqs xs n c
     | .And es | .Or es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es =>
@@ -5666,8 +5675,9 @@ def readInputKinds (certificate : Sexp) :
     | none, some (.PiType ps U) =>
       ((readPiSort c intVars s).map fun T => (x, T)).orElse fun _ => written (.PiType ps U)
     | _, _ => none
-  -- a variable of a refined sort whose predicates mention their own variables only is read as a
-  -- variable of the sort, and its refinements as a constraint of the input (`varRefs`)
+  -- a variable of a refined sort whose predicates mention their own variables only, or also those of
+  -- the components before them in a tuple, is read as a variable of the sort, and its refinements as
+  -- a constraint of the input (`varRefs`)
   let refinedVars : List (String × Ty × Expr) := declared.filterMap fun (x, s) => do
     let baseTy (b : Sexp) : Option Ty := match Inox.Input.readSortTy c [] 100 b with
       | some (.ADTType a tps) => some (.ADTType a tps)
@@ -5679,9 +5689,13 @@ def readInputKinds (certificate : Sexp) :
       | some (.PiType ps U) => some (plainTy (.PiType ps U))
       | _ => none
     let (T, rs, mk) ← varRefs baseTy x s
-    let es : List Expr ← rs.mapM fun (y, p) => do
+    -- the predicate of a component of a tuple may mention the components before it
+    let scope (i : Nat) (y : String) : List Id := match s with
+      | .expr (.atom "Tuple" :: _) => (rs.take (i + 1)).map (·.1)
+      | _ => [y]
+    let es : List Expr ← rs.zipIdx.mapM fun ((y, p), i) => do
       let e ← (readExpr c 1000 p).toOption
-      if ownOnly [y] e then some e else none
+      if ownOnly (scope i y) e then some e else none
     -- but a set of no elements, whose predicate is `false`, which `neEmpty` reads as the empty set
     match s, es with
     | .expr [.atom "Set", .expr (.atom "!" :: _)], [.BooleanLiteral false] => none

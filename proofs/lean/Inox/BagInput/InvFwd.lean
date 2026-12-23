@@ -74,12 +74,16 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 /-! ## The check -/
 
+/-- Whether the term `p`, on the variables `Γ` of their kinds, is encoded as `p'` for the signature of the
+coverage, in the types of elements `Te`. -/
+def termsCheck (C : Coverage) (Te : Types) (Γ : List (Id × Kind)) (p p' : Expr) : Bool :=
+  let K := Input.kindOf C.kinds C.sig ⟨Te, []⟩
+  encodesCheck C.names C.sig Te K C.sig.asms Γ p p' (truthKind (K Γ p) p false C.sig.asms) false
+
 /-- Whether the term `p`, on the variable `x` of the kind `k`, is encoded as `p'` for the signature of the
 coverage, in the types of elements `Te`. -/
 def termCheck (C : Coverage) (Te : Types) (k : Kind) (x : Id) (p p' : Expr) : Bool :=
-  let K := Input.kindOf C.kinds C.sig ⟨Te, []⟩
-  encodesCheck C.names C.sig Te K C.sig.asms [(x, k)] p p' (truthKind (K [(x, k)] p) p false C.sig.asms)
-    false
+  termsCheck C Te [(x, k)] p p'
 
 /-- Whether the invariants of the sorts `C.fnSorts` are encoded. -/
 def invsFwdCheck (C : Coverage) : Bool :=
@@ -157,6 +161,16 @@ variable {O : Oracle} {C : Coverage} {Ps P : Program} {R : Nat → Value → Val
   (hpe : partialFns P = partialFns Ps) (hsk : partialFns P = true → C.sig.skips = true)
   (hR : O.Respects) (hTW : O.Answered)
 include hB hok hfa hF hW hpe hsk hR hTW
+
+/-- A term that `termsCheck` accepts holds in an environment whose variables have values that relate to those
+of an environment where it holds. -/
+theorem termsCheck_fwd {Te : Types} {Γ : List (Id × Kind)} {p p' : Expr} (h : termsCheck C Te Γ p p' = true)
+    {env env' : Env} (hT : TysAt O C.names (sigOf C).quant (TeOf Te) (elemsAt C) (env_types env) (env_types env'))
+    (hΓ : ∀ y ky, Γ.lookup y = some ky → ∃ w w', lookup_var (env_vars env) y = .Ok w ∧
+      lookup_var (env_vars env') y = .Ok w' ∧ Rel O P C.names R E (elemsAt C) (sigOf C) ky w w')
+    (hp : O.holds Ps env p = true) : O.holds P env' p' = true :=
+  holds_fwd hB (sigOk_sound hok.1) hF hW hpe hsk hR hTW
+    ((encodesCheck_sound h).move (sigOf_extends hfa)) (fun h => h) (truthKind_ok _ _ _ _) hT hΓ hp
 
 /-- A term that `termCheck` accepts holds of the encodings of the values of which it holds. -/
 theorem termCheck_fwd {Te : Types} {k : Kind} {x : Id} {p p' : Expr} (h : termCheck C Te k x p p' = true)
