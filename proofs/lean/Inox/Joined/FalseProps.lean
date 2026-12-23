@@ -67,7 +67,7 @@ def letCtx (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) : 
 applications fail doesn't hold either, as these have values where what it is lowered to has one
 (`noFailQ`). The declared types of the variables in scope are `Δ`. -/
 def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
-    (Γt : List (Id × Ty)) (τok : TypGuards) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+    (Γt : List (Id × Ty)) (τok : TypGuards) (cg : Wits) (ω : List (Id × Id)) :
     Nat → (Id → Option (Expr × LK)) → (Id → Option Ty) → Expr → Expr → Bool
   | 0, _, _, _, _ => false
   | n + 1, Γ, Δ, e, b' => falseB S L Γ e b' ||

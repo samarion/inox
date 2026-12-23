@@ -105,7 +105,7 @@ def ekOf (τ : List (Id × Id)) (ds : Id → Bool) : Ty → Option LK
   | .UnitType => some .unit
   | .RoundingModeType => some .rm
   | .BVType s w => if 0 < w then some (if s then .sbv w else .bv false w) else none
-  | .FPType e s => if 0 < e + s then some (.fp e s) else none
+  | .FPType e s => if 1 ≤ e ∧ 2 ≤ s then some (.fp e s) else none
   | .TypeParameter a => (τ.lookup a).map fun c => .wrap (a, c)
   | .ADTType s [] => if ds s then some (.data s) else none
   | .RefinementType _ T _ => ekOf τ ds T
